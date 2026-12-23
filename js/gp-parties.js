@@ -42,7 +42,7 @@ function _gppToday() { try { return new Date(Date.now() + 5 * 3600000).toISOStri
 function _gppIsPerm(e) { return !!e && (e.code === 'permission-denied' || /permission/i.test(String(e.message || ''))); }
 function _gppReadErr(col, e) {
   if (e && e.gppTimeout) return 'Could not read ' + col + ': it took too long. Check the connection and press Retry.';
-  if (_gppIsPerm(e)) return 'Could not read ' + col + ': permission denied. Republish firestore.rules from the repo (Gate Pass Publish A adds this collection), then press Retry.';
+  if (_gppIsPerm(e)) return 'Could not read ' + col + ': permission denied. The gp_parties rules need publishing by the rules publisher (Afnan\'s session); tell them, then press Retry.';
   return 'Could not read ' + col + ': ' + String((e && (e.message || e.code)) || 'unknown error').slice(0, 160) + '. Press Retry.';
 }
 function _gppWithTimeout(p) {

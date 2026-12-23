@@ -7,9 +7,9 @@
      faizan (QC Ops), haris (QC Manager)   EQUAL RIGHTS (M2, owner: 'haris and faizan have equal rights'): every tab, receive, record dispositions
      anyone else (Arfat, Raees, Umair, Sami ...)   nothing: no nav entry, the page says so
    WHAT: the Live POs tab is the list of NEW-STYLE (flow:2) POs at QC and those closed in the last 7 days. It decides nothing itself: stage,
-   received total and tolerance come from js/ph-core.js through phqcModel (js/ph-mod-afloat.js). The one write is the Phase 1 writer
-   phQcStartReceiving, behind the same check. The other four tabs HOST the classic screens (js/production.js paints into #qcd-host while
-   the department hosts them); receiving and closing a PO is the next phase. */
+   received total and tolerance come from js/ph-core.js through phqcModel (js/ph-mod-afloat.js). The Live POs tab and the PO detail also
+   write, behind qcdCan: receiving (phQcStartReceiving, phQcAddLot), closing / reopening a PO (phQcClose, phQcReopen), and voiding a lot or an entry (phQcVoidLot, qcwVoidEntry). The other
+   four tabs HOST the classic screens (js/production.js paints into #qcd-host while the department hosts them). */
 
 const QCD_ALL_TABS=Object.freeze(['live','barcode','bstock','disposition','older']);
 const QCD_FULL=Object.freeze({tabs:QCD_ALL_TABS,receive:true,dispRecord:true});   // the ONE access shape: managers and the QC floor share it
@@ -525,10 +525,6 @@ function _qcdRepaintDetail(){
   if(currentPage!=='qc-dept'||!_qcd.detail||!_qcdHostEl())return;
   _qcdPaintDetail(_qcdHostEl());
 }
-function qcdDetailRetry(){
-  if(typeof _phqcBundles!=='undefined')delete _phqcBundles[_qcd.detail];
-  _qcdKick(true);_qcdKickDetail(_qcd.detail);_qcdRepaintDetail();
-}
 // everything the screen shows, or {err}. pure over the loaded state.
 function _qcdDetailData(id){
   const p=_qcd.pos;
@@ -968,7 +964,7 @@ function _qcdReloadQc(){
   if(typeof qclIsLive==='function'&&qclIsLive('qc'))return;   // the recon / lots listeners already hold the newer revision
   if(typeof phLoadStage==='function'){phLoadStage('recon',{force:true});phLoadStage('lots',{force:true});}
 }
-async function _qcdDlgRun(kind,btn,call){
+async function _qcdDlgRun(btn,call){
   const id=_qcd.detail,D=_qcdUi.dlg,key='dlg:'+id;
   if(_qcd.busy[key])return{ok:false,code:'busy'};
   const setMsg=function(t){if(D)D.msg=t;const m=document.getElementById('qcd-dlg-msg');if(m){m.textContent=t;m.className='qcd-msg qcd-msg-err';}};
@@ -1003,7 +999,7 @@ async function qcdCloseSave(btn){
     o.reason=reason;o.cause=D.cause;
   }
   if(typeof phQcClose!=='function')return{ok:false,code:'missing',error:'The close writer did not load.'};
-  const res=await _qcdDlgRun('close',btn,function(){return phQcClose(id,o);});
+  const res=await _qcdDlgRun(btn,function(){return phQcClose(id,o);});
   if(res&&res.ok&&typeof showToast==='function')showToast(id+(res.action==='close'?' closed as Ready.':' closed short.'));
   return res;
 }
@@ -1015,7 +1011,7 @@ async function qcdVoidSave(btn){
   const reason=String(D.reason||'').trim();
   if(reason.length<3){const m=document.getElementById('qcd-dlg-msg');D.msg='Enter a reason of at least 3 characters.';if(m){m.textContent=D.msg;m.className='qcd-msg qcd-msg-err';}return{ok:false,code:'invalid'};}
   if(typeof phQcVoidLot!=='function')return{ok:false,code:'missing',error:'The void writer did not load.'};
-  const res=await _qcdDlgRun('void',btn,function(){return phQcVoidLot(D.lotId,reason,{expectedRev:d.recon.rev});});
+  const res=await _qcdDlgRun(btn,function(){return phQcVoidLot(D.lotId,reason,{expectedRev:d.recon.rev});});
   if(res&&res.ok&&typeof showToast==='function')showToast('Receipt voided.');
   return res;
 }
@@ -1027,7 +1023,7 @@ async function qcdVoidEntrySave(btn){
   const reason=String(D.reason||'').trim();
   if(reason.length<3){const m=document.getElementById('qcd-dlg-msg');D.msg='Enter a reason of at least 3 characters.';if(m){m.textContent=D.msg;m.className='qcd-msg qcd-msg-err';}return{ok:false,code:'invalid'};}
   if(typeof qcwVoidEntry!=='function')return{ok:false,code:'missing',error:'The entry void writer did not load.'};
-  const res=await _qcdDlgRun('voidEntry',btn,function(){return qcwVoidEntry(D.entryId,reason,{expectedRev:d.recon.rev});});
+  const res=await _qcdDlgRun(btn,function(){return qcwVoidEntry(D.entryId,reason,{expectedRev:d.recon.rev});});
   if(res&&res.ok&&typeof showToast==='function')showToast('Entry voided.');
   return res;
 }
@@ -1039,7 +1035,7 @@ async function qcdReopenSave(btn){
   const reason=String(D.reason||'').trim();
   if(reason.length<5){const m=document.getElementById('qcd-dlg-msg');D.msg='Enter a reason of at least 5 characters.';if(m){m.textContent=D.msg;m.className='qcd-msg qcd-msg-err';}return{ok:false,code:'invalid'};}
   if(typeof phQcReopen!=='function')return{ok:false,code:'missing',error:'The reopen writer did not load.'};
-  const res=await _qcdDlgRun('reopen',btn,function(){return phQcReopen(id,{expectedRev:d.recon.rev,reason:reason});});
+  const res=await _qcdDlgRun(btn,function(){return phQcReopen(id,{expectedRev:d.recon.rev,reason:reason});});
   if(res&&res.ok&&typeof showToast==='function')showToast(id+' reopened.');
   return res;
 }
