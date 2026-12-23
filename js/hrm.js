@@ -1486,7 +1486,7 @@ function renderAttendanceDaily(){
     <div class="card" style="padding:16px;text-align:center" title="Active employees with a K40 device ID. Only these are tracked by attendance."><div style="font-size:29px;font-weight:700;color:var(--text)">${allEmployees.filter(e=>e.status!=='inactive'&&String(e.k40UserId||'').trim()).length}</div><div style="font-size:12px;color:var(--muted);margin-top:4px">Tracked Staff</div></div>
   </div>
   <div class="section-title">Staff Presence</div>
-  <div id="att-grid-wrap"><div class="empty">Loading attendance…</div></div>
+  <div id="att-grid-wrap">${gvLoaderSection('Loading attendance')}</div>
   ${session.role==='owner'?`<div id="att-log-wrap" style="margin-top:20px"></div><div id="att-late-wrap" style="margin-top:16px"></div>`:''}`;
 }
 
@@ -1830,12 +1830,12 @@ function renderAttendanceMonthly(){
     </div>
     <div style="font-size:13px;color:var(--muted)">Late→Absent rule: 3 lates count as 1 absent</div>
   </div>
-  <div id="att-month-wrap"><div class="empty">Loading monthly attendance…</div></div>`;
+  <div id="att-month-wrap">${gvLoaderSection('Loading monthly attendance')}</div>`;
 }
 
 async function _renderAttendanceMonthly(){
   const wrap=document.getElementById('att-month-wrap');
-  if(wrap)wrap.innerHTML='<div class="empty">Loading monthly attendance…</div>';
+  if(wrap)wrap.innerHTML=gvLoaderSection('Loading monthly attendance');
   const summary=await _computeMonthlyAttendance(attendanceMonth);
   _attMonthSummary=summary;
   const policies=hrmPolicies||HRM_DEFAULT_POLICIES;
@@ -2710,9 +2710,9 @@ window.payrollSetView=function(v){
 function renderPayrollPage(){
   if(!_canViewPayroll())return'<div class="empty">Payroll is restricted to Afnan, Ammar and Mustafa.</div>';
   const tabs=_hrmAPayrollTabsHTML();
-  if(_payrollView==='history')return tabs+'<div id="payroll-history-host"><div class="empty">Loading history…</div></div>';
-  if(_payrollView==='due')return _payPaidThroughStripHTML()+tabs+'<div id="payroll-due-host"><div class="empty">Loading…</div></div>';
-  if(_payrollView==='staff')return _payPaidThroughStripHTML()+tabs+'<div id="payroll-staff-host"><div class="empty">Loading…</div></div>';
+  if(_payrollView==='history')return tabs+'<div id="payroll-history-host">'+gvLoaderSection('Loading history')+'</div>';
+  if(_payrollView==='due')return _payPaidThroughStripHTML()+tabs+'<div id="payroll-due-host">'+gvLoaderSection('Loading')+'</div>';
+  if(_payrollView==='staff')return _payPaidThroughStripHTML()+tabs+'<div id="payroll-staff-host">'+gvLoaderSection('Loading')+'</div>';
   // ── the Period sheet: one period at a time, READ-ONLY (nothing here creates or pays a payslip) ──
   const period=_payCurrentPeriod();
   const cyc=HRM_PAY_CYCLES[period.cycle];
@@ -2771,7 +2771,7 @@ function renderPayrollPage(){
           <th style="padding:10px 8px;text-align:center"></th>
         </tr>
       </thead>
-      <tbody id="payroll-tbody"><tr><td colspan="14" style="padding:18px;text-align:center;color:var(--muted)">Loading payroll…</td></tr></tbody>
+      <tbody id="payroll-tbody"><tr><td colspan="14" style="padding:0;text-align:center">${gvLoaderSection('Loading payroll')}</td></tr></tbody>
       <tfoot id="payroll-tfoot"></tfoot>
     </table>
   </div>`;

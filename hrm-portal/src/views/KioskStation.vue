@@ -14,6 +14,7 @@ import { useSession } from '@/auth/session'
 import { useFeature } from '@/composables'
 import { findItem, itemAllowed } from '@/nav'
 import { KIOSK_DENY, KIOSK_IDLE_MS, KIOSK_LEAVE_TYPES, kioskAllowed, kioskRef, lookupByMachineId, mid4, stationDetails } from '@/logic/kiosk'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const k = useKioskStore()
 const lv = useLeaveStore()
@@ -83,7 +84,7 @@ async function finish() {
 </script>
 
 <template>
-  <div v-if="me.status === 'idle' || me.status === 'loading'" class="pgw muted">Loading.</div>
+  <div v-if="me.status === 'idle' || me.status === 'loading'" class="pgw"><LoaderLogo label="Loading" /></div>
   <div v-else-if="!allowed" class="pgw"><NeedsRules title="Not for your role" :text="KIOSK_DENY" /></div>
   <div v-else-if="!on" class="pgw"><NeedsRules title="Kiosk requests are not switched on yet" text="The station saves into kiosk_requests, whose rules still have to be published." flag="VITE_KIOSK_REQUESTS" /></div>
   <div v-else class="pgw" style="padding: 0" data-testid="kiosk-station" @pointerdown="touched" @keydown="touched" @input="touched">

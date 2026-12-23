@@ -14,6 +14,7 @@ import { useSession } from '@/auth/session'
 import { useToast } from '@/composables'
 import { LEAVE_STATUSES, NOTE_MAX, NOTE_MIN, type LeaveAction, type LeaveInput, type LeaveRow } from '@/logic/leave'
 import { isActiveEmployee } from '@/logic/active'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const lv = useLeaveStore()
 const session = useSession()
@@ -61,7 +62,7 @@ const rowsFor = (id: string) => lv.rows.filter((r) => r.employeeId === id)
 <template>
   <div v-if="blocked" class="pgw" data-testid="leave-blocked"><NeedsRules title="Owners and managers only" text="Workers use Leave requests for their own days." /></div>
   <div v-else class="pgw" data-testid="leave">
-    <div v-if="lv.status === 'loading' || lv.status === 'idle'" class="muted">Loading leave.</div>
+    <LoaderLogo v-if="lv.status === 'loading' || lv.status === 'idle'" label="Loading leave" />
     <div v-else-if="lv.status === 'error'" class="bn red" role="alert"><span>{{ lv.error }}</span></div>
     <template v-else>
       <NeedsRules v-if="lv.state !== 'on'" title="Leave is not switched on yet" :text="lv.state === 'unknown' ? 'The leave switch could not be read, so nothing is shown or saved.' : 'Leave is off in Policy Engine (Leave Active, or before its start date). Nothing is listed and nothing is saved until an owner turns it on.'" />

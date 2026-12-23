@@ -15,6 +15,7 @@ import * as S from '@/logic/shifts'
 import * as O from '@/logic/overtime'
 import { fmtDate, fmtTime12 } from '@/logic/format'
 import { isActiveEmployee } from '@/logic/active'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const ot = useOvertimeStore()
 const att = useAttendanceStore()
@@ -173,7 +174,7 @@ const rule = computed(() => {
 
 <template>
   <div class="otm pgw" data-testid="overtime">
-    <div v-if="ot.status === 'loading' || ot.status === 'idle'" class="muted">Loading overtime.</div>
+    <LoaderLogo v-if="ot.status === 'loading' || ot.status === 'idle'" label="Loading overtime" />
     <NeedsRules v-else-if="att.baseStatus === 'denied'" title="This login cannot read overtime" text="The rules let owners and managers read the people list and overtime approvals." />
     <div v-else-if="ot.status === 'error'" class="bn red" role="alert"><span>Could not load overtime. Check your connection and try again.</span></div>
     <template v-else>

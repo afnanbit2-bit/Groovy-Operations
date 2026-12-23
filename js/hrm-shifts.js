@@ -1311,7 +1311,7 @@ if(typeof window!=='undefined'){
   window.hshiftLoadOutList=async function(){
     const host=document.getElementById('hs-outlist');
     if(!host)return;
-    host.innerHTML='<div style="font-size:13px;color:var(--muted)">Loading…</div>';
+    host.innerHTML=gvLoaderSection('Loading');
     try{
       const key=_payTodayPkt().slice(0,7);
       const summary=await _computeMonthlyAttendance(key);

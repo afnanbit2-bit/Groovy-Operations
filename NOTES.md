@@ -751,3 +751,12 @@
 - tests/rules-emulator-qc.js: haris now accepted for receive/over-lot; still refused for close short (manager step). Not in run.js.
 - tests/qc-dept-receiving.test.js: 'void ownership' break target made unique (lot void only; the entry-void twin is not covered there).
 - docs/claude/qc-department.md: M2 + QA sections, phase-2 Haris text marked superseded.
+
+## G wing loader (23 Dec 2026, branch claude/project-thread-a3b1w4)
+- Goal: animated G wing GIF (assets/groovy-loader.gif, byte copy of the FAST 240x150 GIF) replaces the app's loading indicators. Owner (Ammar) rules: logo BARE (no box/card/pill/backing), NO visible text near it (hidden label + role=status), inline button busy keeps its label with the logo beside it (22px). No dark-mode filter.
+- Helpers in js/shared.js: gvLoaderHtml(px,label,inline), gvLoaderSection(label,px), gvLoaderNode(label,px) (DOM version for modules that never use innerHTML: hrm-exit/leave/corrections). showLoader overlay (#gv-overlay) keeps dim backdrop + ref count + 25s safety; label only as hidden text. Fabric's own #fab-busy overlay uses the same bare logo.
+- Replaced ~30 pure 'Loading…' placeholders (activity, hrm, hrm-leave/exit/corrections/overtime/shifts, patterns, master-accounts, marketing, boards preview, store, store-accounts, fabric drawstrings). Removed .spinner + @keyframes spin (no users left). CSS lives ABOVE the 'Inventory Intel ▸ Needs Attention (Oct 2026)' marker.
+- Portal (Afnan's HRM code): src/components/LoaderLogo.vue (bound :src string, NOT a literal, or Vite tries to bundle /assets/...); App.vue loading gate = bare 120px logo; ~35 views/components use it for text-only loading placeholders. Edge-gated /hrm does not touch /assets, so the GIF loads from the main site.
+- Gotchas: tests/harness.js now stubs gvLoaderHtml/Section/Node (modules under test are loaded without shared.js). hrm-exit test forbids innerHTML in that module -> gvLoaderNode. hrm-portal/scripts/serve.mjs got a .gif MIME type. CACHE_VERSION v509 (origin/main was v508 at last fetch); re-read origin/main before pushing.
+- Left alone: #gv-progress bar, all skeletons, .si-ld-* rail loader, .ptr, login sheen, .board-card-busy, status chips (hrm.js att-status / wrk-att-label), ReportTile 'Loading' header label, Departments 'Loading people' tooltip, purchases/warehouse-sales 'Loading the X…' notes that name what is read, ph-* 'Reading…' messages.
+- Next: owner review of screenshots in /mnt/project-files/loader/pr-shots/; real-phone/Safari check not done.

@@ -11,6 +11,7 @@ import { useRecruitmentStore } from '@/stores/recruitment'
 import { useToast } from '@/composables'
 import * as R from '@/logic/recruitment'
 import { fmtDate } from '@/logic/format'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const rs = useRecruitmentStore()
 const toast = useToast()
@@ -85,7 +86,7 @@ async function saveNew() {
       <button v-if="canWrite && rs.status === 'ready'" class="btn out" type="button" data-testid="schedule-open" @click="scheduling = true">Schedule interview</button>
       <button v-if="canWrite && rs.status === 'ready'" class="btn pri" type="button" data-testid="add-candidate" @click="startAdd">+ Add Candidate</button>
     </PageActions>
-    <div v-if="rs.status === 'idle' || rs.status === 'loading'" class="muted">Loading candidates.</div>
+    <LoaderLogo v-if="rs.status === 'idle' || rs.status === 'loading'" label="Loading candidates" />
     <NeedsRules v-else-if="rs.status === 'denied'" title="Recruitment is not switched on on the server yet" text="The server refused the read: the recruitment collections have no published rules yet, or this login is not allowed. Nothing was loaded or saved." flag="VITE_RECRUITMENT_WRITE" />
     <div v-else-if="rs.status === 'error'" class="bn red" role="alert"><span>Could not load the candidates. Check your connection and try again.</span></div>
     <template v-else>

@@ -20,6 +20,7 @@ import { useFeature } from '@/composables'
 import { LEAVE_TYPE_INFO, type LeaveInput } from '@/logic/leave'
 import { whenText } from '@/logic/dates'
 import { whyOff } from '@/data/offReasons'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const lv = useLeaveStore()
 const session = useSession()
@@ -58,7 +59,7 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
 
 <template>
   <div class="pgw" data-testid="leave-self">
-    <div v-if="lv.status === 'loading' || lv.status === 'idle'" class="muted">Loading your leave.</div>
+    <LoaderLogo v-if="lv.status === 'loading' || lv.status === 'idle'" label="Loading your leave" />
     <div v-else-if="lv.status === 'error'" class="bn red" role="alert"><span>{{ lv.error }}</span></div>
 
     <template v-else-if="worker">

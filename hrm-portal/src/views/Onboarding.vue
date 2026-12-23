@@ -11,6 +11,7 @@ import { useRecruitmentStore } from '@/stores/recruitment'
 import { useToast } from '@/composables'
 import * as R from '@/logic/recruitment'
 import { whyOff } from '@/data/offReasons'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const rs = useRecruitmentStore()
 const toast = useToast()
@@ -68,7 +69,7 @@ async function removeStep(i: number) {
   <div v-if="!rs.isStaff" class="pgw" data-testid="recruit-denied"><NeedsRules title="Owners and managers only." text="This screen is for owners and managers. Ask one of them if you need something here." /></div>
   <div v-else class="pgw" data-testid="onboarding">
     <PageActions><button v-if="canWrite && rs.status === 'ready'" class="btn pri" type="button" data-testid="start-onboarding" @click="start">Start onboarding</button></PageActions>
-    <div v-if="rs.status === 'idle' || rs.status === 'loading'" class="muted">Loading checklists.</div>
+    <LoaderLogo v-if="rs.status === 'idle' || rs.status === 'loading'" label="Loading checklists" />
     <NeedsRules v-else-if="rs.status === 'denied'" title="Recruitment is not switched on on the server yet" text="The server refused the read: the recruitment collections have no published rules yet, or this login is not allowed. Nothing was loaded or saved." flag="VITE_RECRUITMENT_WRITE" />
     <div v-else-if="rs.status === 'error'" class="bn red" role="alert"><span>Could not load the checklists. Check your connection and try again.</span></div>
     <template v-else>

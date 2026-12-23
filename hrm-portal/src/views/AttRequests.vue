@@ -15,6 +15,7 @@ import { ATT_FIXES, ATT_NOTE_MAX, ATT_REASONS, attFixText, attNoteText, type Att
 import { whenText } from '@/logic/dates'
 import { todayKarachi } from '@/logic/leave'
 import { staffLabel } from '@/logic/staffLabel'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const rq = useRequestsStore()
 const session = useSession()
@@ -64,7 +65,7 @@ function open(row: AttRequest, action: 'approve' | 'reject') {
 
 <template>
   <div class="pgw" data-testid="att-requests">
-    <div v-if="rq.attStatus === 'loading' || rq.attStatus === 'idle'" class="muted">Loading requests.</div>
+    <LoaderLogo v-if="rq.attStatus === 'loading' || rq.attStatus === 'idle'" label="Loading requests" />
     <NeedsRules v-else-if="rq.attStatus === 'denied'" title="Attendance requests are not switched on yet" text="There is no rule for this collection yet, so the server refuses the read. Until the new rules are published, ask HR to correct a day for you." flag="VITE_SELF_SERVICE" />
     <div v-else-if="rq.attStatus === 'error'" class="bn red" role="alert"><span>Could not load requests. Check your connection and try again.</span></div>
 

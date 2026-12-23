@@ -10,6 +10,7 @@ import { usePieceRatesStore } from '@/stores/pieceRates'
 import { useToast } from '@/composables'
 import { fmtDate } from '@/logic/format'
 import { ppieceRatePaisaText } from '@/logic/pieceRates'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const rs = usePieceRatesStore()
 const toast = useToast()
@@ -41,7 +42,7 @@ async function go() {
   <div v-if="!rs.canView" class="pgw" data-testid="rates-denied"><NeedsRules title="Owners and Mustafa only." text="The piece rate card is for owners and Mustafa. Ask one of them if you need something here." /></div>
   <div v-else class="pgw" data-testid="piece-rates">
     <PageActions><button v-if="rs.status === 'ready' && rs.isOwner" class="btn pri" type="button" data-testid="add-rate" :title="whyOff({ off: !rs.writeOn })" @click="show('add')">Add rate</button></PageActions>
-    <div v-if="rs.status === 'idle' || rs.status === 'loading'" class="muted">Loading the rate card.</div>
+    <LoaderLogo v-if="rs.status === 'idle' || rs.status === 'loading'" label="Loading the rate card" />
     <NeedsRules v-else-if="rs.status === 'denied'" title="This login cannot read piece rates" text="The rules let owners and Mustafa read the rate card. Nothing was loaded." />
     <div v-else-if="rs.status === 'error'" class="bn red" role="alert"><span>Could not load the rate card. Check your connection and try again.</span></div>
     <template v-else>

@@ -542,7 +542,7 @@ function _hcorrPaint(){
   const emp=_hcorrEmp();
   if(!emp||!_hcorrIsDay(u.date)){box.appendChild(_hcorrN('div','sub','Pick a person and a day.'));_hcorrFoot(box,null);return;}
   if(u.rawErr){const w=_hcorrN('div',null,u.rawErr);w.id='hcorr-raw-err';w.setAttribute('style','color:var(--accent-urgent);margin:8px 0');box.appendChild(w);_hcorrFoot(box,null);return;}
-  if(u.raw===null||u.slips===null){box.appendChild(_hcorrN('div','sub','Loading…'));_hcorrFoot(box,null);return;}
+  if(u.raw===null||u.slips===null){box.appendChild(gvLoaderNode('Loading'));_hcorrFoot(box,null);return;}
 
   // the original punches, read-only
   const orig=_hcorrN('div');orig.id='hcorr-orig';orig.setAttribute('style','margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2)');

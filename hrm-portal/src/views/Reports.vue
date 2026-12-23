@@ -21,6 +21,7 @@ import { useIsPhone, useToast } from '@/composables'
 import * as R from '@/logic/reports'
 import * as CH from '@/logic/charts'
 import { toCsv, csvFileName, type Cell } from '@/logic/csv'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const store = useReportsStore()
 const route = useRoute()
@@ -307,7 +308,7 @@ const GRADES: Array<[string, string]> = [['', 'All grades'], ['1', 'P1'], ['2', 
 
 <template>
   <div data-testid="reports">
-    <div v-if="store.status === 'loading' || store.status === 'idle'" class="pgw muted">Loading reports.</div>
+    <div v-if="store.status === 'loading' || store.status === 'idle'" class="pgw"><LoaderLogo label="Loading reports" /></div>
     <NeedsRules v-else-if="store.status === 'denied'" title="This login cannot read the people list" text="Reports are worked out from the employee list, which the rules let owners and managers read." />
     <div v-else-if="store.status === 'error'" class="pgw"><div class="bn red" role="alert"><span>Could not load the people for reports. Check your connection and try again.</span></div></div>
 
@@ -379,7 +380,7 @@ const GRADES: Array<[string, string]> = [['', 'All grades'], ['1', 'P1'], ['2', 
 
         <div id="sc-rb" ref="body" class="sc-rbd">
           <div v-if="loadErr" class="bn red" role="alert"><span>Could not work out this report. Check your connection and try again.</span></div>
-          <div v-else-if="!run" class="muted">Loading the report.</div>
+          <LoaderLogo v-else-if="!run" label="Loading the report" />
           <div v-else-if="run.range.error" class="la-note warn" role="status" data-testid="range-error"><Icon name="alert" :size="16" /><span>{{ run.range.error }}</span></div>
           <div v-else-if="!cur.length" class="kcard"><div class="kcb"><div class="emp"><b>No one matches these filters.</b><p>Change the filters or reset them to see the report again.</p><button id="sc-clr" class="btn out" type="button" @click="resetFilters">Reset filters</button></div></div></div>
 

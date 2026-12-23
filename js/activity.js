@@ -6,7 +6,7 @@
 
 async function loadActivity(){
   const m=document.getElementById('main-content');
-  m.innerHTML='<div class="page-head"><div class="page-title">Activity Log</div></div><div class="empty">Loading…</div>';
+  m.innerHTML='<div class="page-head"><div class="page-title">Activity Log</div></div>'+gvLoaderSection('Loading');
   try{
     const snap=await getDocs(query(collection(db,'activity'),orderBy('ts','desc'),limit(150)));
     const items=snap.docs.map(d=>d.data());
@@ -145,7 +145,7 @@ function _monitorWithTimeout(promise,ms){
 async function loadMonitor(){
   const m=document.getElementById('main-content');
   if(!session||session.role!=='owner'){m.innerHTML='<div class="empty">Owners only.</div>';return;}
-  m.innerHTML='<div class="page-head"><div class="page-title">Monitor</div></div><div class="empty">Loading…</div>';
+  m.innerHTML='<div class="page-head"><div class="page-title">Monitor</div></div>'+gvLoaderSection('Loading');
   try{
     const snap=await _monitorWithTimeout(getDocs(query(collection(db,'activity'),orderBy('ts','desc'),limit(_MONITOR_FETCH_LIMIT))),12000);
     _monitorItems=snap.docs.map(d=>({...d.data(),_id:d.id}));
@@ -201,7 +201,7 @@ function _monitorEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&'
 function _renderMonitorPage(){
   const m=document.getElementById('main-content');
   if(!m)return;
-  if(!_monitorLoaded){m.innerHTML='<div class="empty">Loading…</div>';return;}
+  if(!_monitorLoaded){m.innerHTML=gvLoaderSection('Loading');return;}
   const rangeItems=_monitorRangeItems();
   const oldestFetched=_monitorItems.length?_monitorItems[_monitorItems.length-1].ts:Date.now();
   const[rangeFrom]=_monitorRangeMs();
@@ -413,7 +413,7 @@ function renderMonitorDashboardWidget(){
       <div style="font-weight:700;font-size:14px">👁 Monitor</div>
       <div style="font-size:12px;color:var(--muted)">View all ›</div>
     </div>
-    <div id="monitor-dash-body" style="font-size:13px;color:var(--muted);margin-top:6px">Loading…</div>
+    <div id="monitor-dash-body" style="font-size:13px;color:var(--muted);margin-top:6px">${gvLoaderSection('Loading')}</div>
   </div>`;
 }
 async function _monitorPopulateDashboard(){

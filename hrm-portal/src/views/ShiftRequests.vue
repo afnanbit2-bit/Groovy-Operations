@@ -17,6 +17,7 @@ import { fmtDate } from '@/logic/format'
 import * as R from '@/logic/shiftRequests'
 import * as D from '@/logic/departments'
 import * as S from '@/logic/shifts'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const st = useShiftRequestsStore()
 const att = useAttendanceStore()
@@ -83,7 +84,7 @@ async function create() {
     <PageActions>
       <button v-if="canAct && st.status === 'ready'" class="btn pri" type="button" data-testid="new-shift-request" @click="start">New request</button>
     </PageActions>
-    <div v-if="st.status === 'idle' || st.status === 'loading'" class="muted">Loading shift requests.</div>
+    <LoaderLogo v-if="st.status === 'idle' || st.status === 'loading'" label="Loading shift requests" />
     <NeedsRules v-else-if="st.status === 'denied'" title="Shift requests are not switched on on the server yet" text="The server refused the read: the shift_requests rules are not published (or this login is not allowed). Nothing was loaded or saved." flag="VITE_SHIFT_REQUESTS_WRITE" />
     <div v-else-if="st.status === 'error'" class="bn red" role="alert"><span>Could not load shift requests. Check your connection and try again.</span></div>
     <template v-else>

@@ -8,6 +8,7 @@ import { useNotificationsStore } from '@/stores/notifications'
 import { useSession } from '@/auth/session'
 import { useToast } from '@/composables'
 import { portalRoute, timeAgo } from '@/logic/notifications'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const n = useNotificationsStore()
 const session = useSession()
@@ -22,7 +23,7 @@ async function read(id: string | undefined) {
 
 <template>
   <div class="pgw" data-testid="notifications">
-    <div v-if="n.status === 'loading' || n.status === 'idle'" class="muted">Loading notifications.</div>
+    <LoaderLogo v-if="n.status === 'loading' || n.status === 'idle'" label="Loading notifications" />
     <NeedsRules v-else-if="n.status === 'denied'" title="Notifications could not be read" text="The server refused the request. Sign out and in again." />
     <div v-else-if="n.status === 'error'" class="bn red" role="alert"><span>Could not load notifications. Check your connection and try again.</span></div>
     <template v-else>
