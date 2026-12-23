@@ -869,8 +869,8 @@ function _pslipRender(st){
   if(edit&&_pslipOwner()){
     // the owner's override of the deduction cap (mockup approved by Ammar): a checkbox, then a required reason
     const box=_pslipEl('div','pslip-note');box.id='pslip-cap-box';box.style.display='none';
-    const lab=_pslipEl('label','pslip-flabel','');lab.style.cursor='pointer';
-    const cb=document.createElement('input');cb.setAttribute('type','checkbox');cb.id='pslip-cap-override';cb.checked=st.input.capOn===true;cb.style.marginRight='6px';
+    const lab=_pslipEl('label','pslip-flabel pslip-cap-label','');
+    const cb=document.createElement('input');cb.setAttribute('type','checkbox');cb.id='pslip-cap-override';cb.checked=st.input.capOn===true;
     const lt=document.createElement('span');lt.id='pslip-cap-label';
     lab.appendChild(cb);lab.appendChild(lt);box.appendChild(lab);
     const why=_pslipInput('pslip-cap-reason','text',st.input.capWhy,{maxlength:'200',placeholder:'Why is the cap being lifted for this payslip?'});

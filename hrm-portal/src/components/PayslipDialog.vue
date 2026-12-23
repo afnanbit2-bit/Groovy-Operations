@@ -293,8 +293,8 @@ function startPay() {
 <style scoped>
 .cap-flag { align-items: center; flex-wrap: wrap; gap: 8px 10px; }
 .cap-flag span { min-width: 0; overflow-wrap: anywhere; }
-.cap-ovr { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--text, inherit); font-size: 12.5px; cursor: pointer; }
-.cap-ovr input { width: 15px; height: 15px; accent-color: currentColor; }
+.cap-ovr { margin-left: auto; display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--text, inherit); font-size: 12.5px; cursor: pointer; }
+.cap-ovr input { width: 20px; height: 20px; flex-shrink: 0; accent-color: currentColor; }
 .cap-bad textarea { border-color: var(--a-fg, #9a5a06); }
 .cap-err { color: var(--a-fg, #9a5a06); }
 textarea.inp { min-height: 56px; resize: vertical; font: inherit; }
