@@ -5,6 +5,7 @@
    WHO (by USERNAME, never by role; fails closed):
      afnan, ammar, mustafa   every tab, may receive / record dispositions
      faizan (QC Ops), haris (QC Manager)   EQUAL RIGHTS (M2, owner: 'haris and faizan have equal rights'): every tab, receive, record dispositions
+     claude (the QA harness, claude@groovy.op): every tab, READ-ONLY (QCD_VIEW: receive and dispRecord false; no write control is drawn, every writer refuses)
      anyone else (Arfat, Raees, Umair, Sami ...)   nothing: no nav entry, the page says so
    WHAT: the Live POs tab is the list of NEW-STYLE (flow:2) POs at QC and those closed in the last 7 days. It decides nothing itself: stage,
    received total and tolerance come from js/ph-core.js through phqcModel (js/ph-mod-afloat.js). The Live POs tab and the PO detail also
@@ -13,7 +14,8 @@
 
 const QCD_ALL_TABS=Object.freeze(['live','barcode','bstock','disposition','older']);
 const QCD_FULL=Object.freeze({tabs:QCD_ALL_TABS,receive:true,dispRecord:true});   // the ONE access shape: managers and the QC floor share it
-const QCD_USERS=Object.freeze({afnan:QCD_FULL,ammar:QCD_FULL,mustafa:QCD_FULL,faizan:QCD_FULL,haris:QCD_FULL});
+const QCD_VIEW=Object.freeze({tabs:QCD_ALL_TABS,receive:false,dispRecord:false});   // the QA harness: sees every tab, writes nothing
+const QCD_USERS=Object.freeze({afnan:QCD_FULL,ammar:QCD_FULL,mustafa:QCD_FULL,faizan:QCD_FULL,haris:QCD_FULL,claude:QCD_VIEW});
 const QCD_TAB_LABELS=Object.freeze({live:'Live POs',barcode:'Ready to Barcode',bstock:'B-Stock',disposition:'Disposition',older:'Older POs'});
 // the classic page each hosted tab paints (js/production.js _qcdSlot asks qcdHostsPage)
 const QCD_HOSTED=Object.freeze({barcode:'packing',older:'packing',bstock:'bstock',disposition:'qc-disposition'});
@@ -1044,7 +1046,7 @@ async function qcdReopenSave(btn){
 function _qcdStage(s){
   const st=typeof phLoadState==='function'?phLoadState(s):null;
   const g=typeof phGet==='function'?phGet(s):{ok:false,rows:null};
-  return{state:st?st.state:'idle',ok:!!g.ok&&Array.isArray(g.rows),rows:g.ok?g.rows:null,text:g.text||null};
+  return{state:st?st.state:'idle',ok:!!g.ok&&Array.isArray(g.rows),rows:g.ok?g.rows:null,text:g.text||null,truncated:!!(st&&st.truncated)};
 }
 function _qcdKick(force){
   if(typeof phqcLoadPos==='function')phqcLoadPos(force===true).then(function(s){_qcd.pos=s;if(typeof qclReapply==='function')qclReapply();_qcdRepaintLive();});
@@ -1108,6 +1110,9 @@ function _qcdPaintList(){
   if(p.state==='error')list.appendChild(_qcdBanner('err','Could not refresh pos: '+((p.err&&p.err.message)||'unknown')+'. Showing the earlier copy.',true));
   if(rc.state==='error')list.appendChild(_qcdBanner('err',(rc.text||'po_qc_recon could not be read')+'. Received figures are not shown as zero: they are unread.',true));
   if(lt.state==='error')list.appendChild(_qcdBanner('err',(lt.text||'po_qc_lots could not be read')+'. Received figures are not shown as zero: they are unread.',true));
+  // the listeners read only the newest 1500 reconciliations / 3000 lots (qc-live.js qclWant): past that an old open PO can show LESS received than it has
+  if(rc.ok&&rc.truncated)list.appendChild(_qcdBanner('warn','Only the newest '+PH_COLLECTIONS.recon.limit+' QC reconciliations are loaded. An older PO can show less received than it really has. Do not close from this list; tell Afnan.',false));
+  if(lt.ok&&lt.truncated)list.appendChild(_qcdBanner('warn','Only the newest '+PH_COLLECTIONS.lots.limit+' QC lots are loaded. An older PO can show less received than it really has. Do not close from this list; tell Afnan.',false));
   const model=qcdBuild(p,rc.ok?rc.rows:null,lt.ok?lt.rows:null,Date.now());
   _qcd.rows=model.rows;
   if(_qcd.liveCount!==model.count){_qcd.liveCount=model.count;qcdPaintTabs();}

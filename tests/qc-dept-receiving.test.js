@@ -299,7 +299,7 @@ async function suiteBody(mut){
 }
 const DAY2=86400000;
 const MUTS=[
-  ['void button hidden/allowed for anyone (no ownership/window check)','js/qc-dept.js',[["if(_qcdIsManager())return true;\n  const win","if(true)return true;\n  const win"]],'void ownership'],
+  ['void button hidden/allowed for anyone (no ownership/window check)','js/qc-dept.js',[["l.status!=='live')return false;\n  if(_qcdIsManager())return true;","l.status!=='live')return false;\n  if(true)return true;"]],'void ownership'],
   ['Faizan may close short (plan always short)','js/qc-dept.js',[["return mgr?{kind:'short',why:''}:{kind:'blocked',why:ov?'Close over: ask an owner or Mustafa':'Close short: ask an owner or Mustafa'};","return {kind:'short',why:''};"]],'Faizan sees the disabled'],
   ['reopen shown to managers, not only owners','js/qc-dept.js',[["if(_qcdIsOwner()&&closed){","if(_qcdIsManager()&&closed){"]],'Mustafa never sees Reopen'],
   ['double press not guarded on the close dialog','js/qc-dept.js',[["if(_qcd.busy[key])return{ok:false,code:'busy'};\n  const setMsg=function(t){if(D)","const setMsg0=0;\n  const setMsg=function(t){if(D)"]],'ONE write'],

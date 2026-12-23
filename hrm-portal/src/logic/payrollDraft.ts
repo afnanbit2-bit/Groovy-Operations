@@ -131,6 +131,8 @@ export function inputOfDraft(slip: Row | null | undefined): Row {
   if (Number(a.manualDays) > 0) { out.manualDays = Number(a.manualDays); out.manualNote = a.manualNote }
   if (Number(slip.otherDeductions) > 0) { out.other = Number(slip.otherDeductions); out.otherNote = slip.otherNote }
   if (l.variable === true && l.entered === true) out.loanDeduction = l.installment
+  const co = slip.deductionDetail && slip.deductionDetail.capOverride
+  if (co && typeof co.reason === 'string' && co.reason.trim()) out.capOverride = { on: true, reason: co.reason }
   return out
 }
 

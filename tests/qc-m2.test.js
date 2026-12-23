@@ -34,7 +34,7 @@ module.exports=async function(){
     s.ok(u+': sees the department, receives, records dispositions, all five tabs (incl. Live POs with write)',acc[u].see&&acc[u].recv&&acc[u].disp&&acc[u].tabs===5);
   s.eq('haris and faizan have the identical access object',a.run('JSON.stringify(qcdAccess("haris"))'),a.run('JSON.stringify(qcdAccess("faizan"))'));
   s.ok('haris and faizan are both QC floor + QC ops for the writers',acc.haris.floor&&acc.haris.ops&&acc.faizan.floor&&acc.faizan.ops);
-  const others=Object.keys(acc).filter(u=>!['haris','faizan','afnan','ammar','mustafa'].includes(u));
+  const others=Object.keys(acc).filter(u=>!['haris','faizan','afnan','ammar','mustafa','claude'].includes(u));   // claude = the QA harness, read-only: tests/qc-qa-readonly.test.js
   s.ok('nobody else ('+others.join(',')+') sees, receives or records',others.every(u=>!acc[u].see&&!acc[u].recv&&!acc[u].disp&&!acc[u].floor));
   s.ok('arfat in particular is refused everything',!acc.arfat.see&&!acc.arfat.recv&&!acc.arfat.disp&&!acc.arfat.ops);
   s.ok('only the QC floor list (faizan, haris) is the floor; managers are ops but not floor',!acc.afnan.floor&&acc.afnan.ops);

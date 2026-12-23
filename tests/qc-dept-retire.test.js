@@ -93,7 +93,8 @@ module.exports=async function(){
         if(u.u==='claude')s.ok('claude (the QA harness) is owner-styled since 17 Dec 2026, so its navigation is the owner\'s and is held by tests/qa-access.test.js, not the pre-change golden',true);
         else if(u.role==='denim_partner')s.ok(u.u+' (external Project Denim login, added Dec 2026 after the golden): its navigation is the Denim page only, held by tests/project-denim-roles.test.js and gatepass-nav',true);
         else s.ok(u.u+' ('+u.role+'): navigation is byte-identical to origin/main before this change (sidebar + phone bar + More sheet)',gold[u.u]===digest(x));
-        s.ok(u.u+': no QC Department entry',!/qc-dept/.test(x.side+x.mob+x.sheet));
+        if(u.u==='claude')s.ok('claude (QA, read-only since 23 Dec 2026): the QC Department entry is present (the write fences are held by tests/qc-qa-readonly.test.js)',/qc-dept/.test(x.side+x.mob+x.sheet));
+        else s.ok(u.u+': no QC Department entry',!/qc-dept/.test(x.side+x.mob+x.sheet));
       }
     }
     s.ok('the golden covers every account that is not in the department',users.filter(u=>ALLOWED.indexOf(u.u)<0&&u.role!=='denim_partner').every(u=>typeof gold[u.u]==='string'));

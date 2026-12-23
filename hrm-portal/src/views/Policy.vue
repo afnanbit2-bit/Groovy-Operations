@@ -37,6 +37,7 @@ const GROUPS: Array<[string, string[]]> = [
   ['Overtime', ['overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otCountFrom', 'otRoundMinutes', 'otDailyCapMinutes', 'otOffDayCapMinutes', 'otMultiplier', 'otMinGrade', 'lunchMinutes']],
   ['Leave', LEAVE_KEYS],
   ['Exit', ['exitActive', 'exitNoticeDays']],
+  ['Payslip deductions', ['deductionCapOn', 'deductionCapPct']],
   ['Pay days', ['payrollStartDate', 'payDayMonthly', 'payDayFortnightlyFirst', 'payDayFortnightlySecond', 'payDayWeeklyWeekday', 'autoIncrementActive']],
 ]
 const byKey = (k: string) => POLICY_DEFS.find((d: PolicyDef) => d.key === k) as PolicyDef
@@ -66,6 +67,8 @@ const shown = (d: PolicyDef) => {
   if (d.type === 'date') return v ? fmtDate(v) : 'Not set'
   return v === '' ? 'Not set' : v
 }
+/** A number that only matters while another switch is ON (the deduction cap percent follows its on/off switch): disabled while that switch reads Off, saved or typed. */
+const gated = (d: PolicyDef) => !!(d as { disabledWhen?: string }).disabledWhen && val(byKey((d as { disabledWhen?: string }).disabledWhen as string)) !== 'true'
 const set = (d: PolicyDef, v: string) => (drafts.value = { ...drafts.value, [d.key]: v })
 
 function ask(d: PolicyDef) {
@@ -105,7 +108,7 @@ async function go() {
               <div v-if="ps.isOwner" class="kf">
                 <select v-if="d.type === 'toggle'" :id="'p-' + d.key" class="inp" :aria-label="clean(d.label)" :value="val(d)" @change="set(d, ($event.target as HTMLSelectElement).value)"><option value="true">On</option><option value="false">Off</option></select>
                 <select v-else-if="d.type === 'select'" :id="'p-' + d.key" class="inp" :aria-label="clean(d.label)" :value="val(d)" @change="set(d, ($event.target as HTMLSelectElement).value)"><option v-for="o in d.options" :key="o" :value="o">{{ o }}</option></select>
-                <input v-else :id="'p-' + d.key" class="inp" :aria-label="clean(d.label)" :type="d.type === 'time' ? 'time' : d.type === 'date' ? 'date' : 'text'" :inputmode="d.type === 'number' ? 'decimal' : undefined" :value="val(d)" @input="set(d, ($event.target as HTMLInputElement).value)" :aria-invalid="fieldErr(d) ? 'true' : undefined" :aria-describedby="fieldErr(d) ? 'perr-' + d.key : undefined" />
+                <input v-else :id="'p-' + d.key" class="inp" :aria-label="clean(d.label)" :type="d.type === 'time' ? 'time' : d.type === 'date' ? 'date' : 'text'" :inputmode="d.type === 'number' ? 'decimal' : undefined" :disabled="gated(d)" :value="val(d)" @input="set(d, ($event.target as HTMLInputElement).value)" :aria-invalid="fieldErr(d) ? 'true' : undefined" :aria-describedby="fieldErr(d) ? 'perr-' + d.key : undefined" />
               </div>
               <div v-if="ps.isOwner && fieldErr(d)" :id="'perr-' + d.key" class="se-err" role="alert" :data-err="d.key">{{ fieldErr(d) }}</div>
               <div v-if="ps.isOwner && changed(d)" class="sc-save on"><button class="btn pri sm" type="button" :data-save="d.key" :title="whyOff({ off: !ps.writeOn })" :disabled="!!fieldErr(d)" @click="ask(d)">Save</button><button class="btn out sm" type="button" @click="set(d, saved(d))">Undo</button></div>

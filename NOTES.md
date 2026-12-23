@@ -745,3 +745,17 @@
 - Proof: hrm-portal/tests/perf.equivalence.test.ts runs OLD vs NEW (frozen copies in tests/legacy/*.legacy.ts) over thousands of random inputs. Do not edit the legacy copies. Delete them (and the test) only together.
 - Gotcha: remaining Reports/Overtime time is mostly the Firebase RTDB SDK decoding ~92 day nodes (~3 s CPU). Only a different read path (REST, or a server-side aggregate) would cut it. K40 sync and rules untouched.
 - Rig scripts used (NOT in the PR): tools/sim/sessions/perf-pages.cjs, perf-flows.cjs, halt-sweep.cjs (kept local, in claude/project-thread-gzun2z's rig).
+
+## Deduction cap: owner override + Policy switch (branch claude/project-thread-bvazdb, after PR #189)
+- Goal: owner-only "Override N% cap" on the payslip (portal dialog + main-app payslip screen) with a required reason, and a Policy Engine on/off switch plus percent for the cap.
+- Decisions: override needs a DRAFT/preview slip and a cut slip (or an override already on it); non-owner never sees the box; writers refuse a non-owner setting a NEW override (js `_pindSave` forbidden; portal saveDraft is owner-only already); a ticked box with no reason blocks Save/Recalculate/Approve and the figures stay capped; reason stored in `deductionDetail.capOverride`, shown as "Cap overridden by owner: <reason>", logged in the activity row of the save.
+- Policy: `deductionCapOn` (toggle, default On) and `deductionCapPct` (whole 1-100, default 50, `disabledWhen:'deductionCapOn'`) added to POLICY_DEFS in js/hrm.js and hrm-portal/src/logic/policy.ts (parity test compares them); no firestore.rules change (hrm_policies update is owner-only for any key).
+- Files: js/payslip-screen.js, js/payroll-individual.js, js/hrm.js; hrm-portal PayslipDialog.vue, DraftBar.vue, Policy.vue, logic/{payslip,payrollDraft,policy}.ts, stores/payrollWriter.ts, data/devFixtures.ts (?devcap=1 capped slip is now a draft); tests/payslip-cap-override.test.js, hrm-portal/tests/payroll.capOverride.test.ts.
+- Gotcha: the dev fixture is in memory, so a full page reload resets a saved policy change (checked in the browser test).
+
+## QC small PR (23 Dec 2026, branch claude/project-thread-krq7xu, cache v505)
+- QA (claude, session.qa) READ-ONLY in QC dept + data check: js/qc-dept.js QCD_VIEW + QCD_USERS.claude; js/qc-datacheck.js QCDC_USERS; js/production.js _qcQaView/_qcQaRefused (6 classic writers + 4 buttons); tests/qc-qa-readonly.test.js (new); shell/retire/m2/datacheck tests adjusted.
+- Live POs banner when recon>=1500 / lots>=3000 (qc-dept.js _qcdPaintList, _qcdStage.truncated). B-Stock standalone cold load: "Reading B-stock…" line (shared.js).
+- tests/rules-emulator-qc.js: haris now accepted for receive/over-lot; still refused for close short (manager step). Not in run.js.
+- tests/qc-dept-receiving.test.js: 'void ownership' break target made unique (lot void only; the entry-void twin is not covered there).
+- docs/claude/qc-department.md: M2 + QA sections, phase-2 Haris text marked superseded.
