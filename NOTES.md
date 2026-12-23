@@ -798,3 +798,8 @@
 - Load: REST runQuery + field mask + 3-day parallel slices, SDK fallback. 19.5-24.8 s -> about 3 s warm; reads unchanged (~16.8k). Option (c) summary doc needs a rules change, described in docs/claude/support-lookup.md, not built.
 - Files: js/order-lookup.js, tests/order-lookup.test.js, tests/e2e/order-lookup.e2e.js, docs/claude/support-lookup.md, sw.js, index.html (?v=olk4).
 - Next: owners run the courier backfill (1,338 late rows still "courier data not synced yet"); EX223673 and #222794 have no postex_orders doc under any ref form.
+
+## Order lookup REST loader (23 Dec)
+- js/order-lookup.js REST loader derives its base from `window.__GV_ENV.restBase` (set in js/env.js); no literal Firestore host in the module (qa-access test forbids it). No base = SDK paging fallback.
+- e2e stub fetch returns 501 for `runQuery`; the REST section sets its own base and fetch.
+- Gotcha: the test harness shares host Date into the sandbox; any test that assigns Date.now must restore it in `finally` (a frozen clock hung qc-dept-receiving in CI).
