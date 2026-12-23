@@ -1,0 +1,52 @@
+/* Logins (read-only, inside the Policy Engine) and the sign-up request reason line. Markup and look follow the approved mock
+   (logins-list-mock). Two neutral colours plus the orange accent (--acc*, tokens.css); no blue or green. */
+.lg-wrap{display:flex;flex-direction:column;gap:14px}
+.lg-chips{display:flex;gap:8px;flex-wrap:wrap}
+.lg-chips .chp{height:28px;padding:0 10px;font-size:12px}
+.lg-chips .chp i{font-style:normal;opacity:.75}
+.lg-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lg-bar .inp{height:32px;min-width:0}
+.lg-bar .sp{flex:1}
+.lg-cnt{color:var(--muted);font-size:12.5px}
+.lg-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+.pill.lg-out{background:transparent;border:1px solid var(--border2)}
+.pill.lg-acc{background:var(--acc-bg);color:var(--acc-text)}
+.lg-tw .kt th,.lg-tw .kt td{height:44px}
+.lg-tw .kt th{height:34px}
+.lg-tw .kt tr.lg-sel td{background:var(--hover)}
+.lg-empty{height:auto!important;white-space:normal!important}
+.lg-lnk{color:var(--text);text-decoration:underline;text-underline-offset:2px;font-weight:500}
+.lg-lnk:hover{color:var(--acc-text)}
+.lg-why{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:8px;background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--acc);font-size:13px;line-height:1.45}
+.lg-why .ic{margin-top:2px;color:var(--acc-text)}
+.lg-why b{font-weight:600}
+.lg-fyi{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:8px;background:var(--surface2);color:var(--text2);font-size:13px;line-height:1.45}
+.lg-fyi .ic{margin-top:2px;color:var(--muted);flex:none}
+.lg-dl{display:grid;grid-template-columns:120px minmax(0,1fr);margin:0;font-size:13px}
+.lg-dl dt,.lg-dl dd{margin:0;padding:10px 0;border-bottom:1px solid var(--border);min-height:40px;display:flex;align-items:center}
+.lg-dl dt{color:var(--muted);font-size:12.5px}
+.lg-dl dd{overflow-wrap:anywhere;flex-wrap:wrap;gap:6px}
+.lg-dl dt:nth-last-of-type(1),.lg-dl dd:last-of-type{border-bottom:0}
+.lg-db{display:flex;flex-direction:column;gap:14px}
+@media (max-width:760px){
+  .lg-chips .chp{height:44px;padding:0 12px;font-size:13px}
+  .lg-bar .inp{flex:1 1 140px;min-height:44px}
+  .lg-bar .sp{display:none}
+  .lg-bar .btn,.lg-wrap .btn{min-height:44px}
+  .lg-cnt{width:100%}
+  .lg-dl{grid-template-columns:104px minmax(0,1fr)}
+  .lg-tw.lg-rsp{border:0;background:none;overflow:visible}
+  .lg-rsp table,.lg-rsp tbody{display:block;min-width:0!important;width:100%}
+  .lg-rsp thead{display:none}
+  .lg-rsp tr.lg-row{display:grid;grid-template-columns:minmax(0,1fr);gap:2px 10px;padding:12px;margin-bottom:10px;background:var(--surface);border:1px solid var(--border);border-radius:12px}
+  .lg-rsp tr.lg-row td{display:flex;height:auto;padding:0;border:0;background:none;position:static;white-space:normal;align-items:center;gap:8px;min-height:24px;font-size:13px}
+  .lg-rsp td[data-l]::before{content:attr(data-l);color:var(--muted);font-size:12px;min-width:84px;flex:none}
+  .lg-rsp td.lg-nm{grid-column:1/-1;font-size:14px;margin-bottom:4px}
+  .lg-rsp td.lg-nm::before{display:none}
+  .lg-rsp td.lg-act{grid-column:1/-1;margin-top:8px}
+  .lg-rsp td.lg-act .btn{width:100%}
+  .lg-rsp tr.lg-row.lg-sel{border-color:var(--acc)}
+  .lg-rsp tr:not(.lg-row){display:block}
+  .lg-rsp tr:not(.lg-row) td{display:block;border:1px solid var(--border);background:var(--surface);border-radius:12px;height:auto}
+}
+.lg-sr{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}

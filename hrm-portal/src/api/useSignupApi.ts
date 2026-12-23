@@ -27,6 +27,7 @@ export function readOnlySignup(api: SignupApi): SignupApi {
     approve: async () => refuse(),
     reject: async () => refuse(),
     regenerate: async () => refuse(),
+    logins: () => api.logins(),
   }
 }
 

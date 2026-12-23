@@ -21,7 +21,7 @@ const busy = ref(false)
 const toast = useToast()
 const blocked = computed(() => session.role.value === 'worker')
 const THEME: Record<string, string> = { Pending: 'amber', Approved: 'green', Rejected: 'red', Activated: 'blue', Expired: 'gray' }
-const FTHEME: Record<string, string> = { 'Ambiguous match': 'amber', 'Already has a login': 'blue', 'Name differs': 'violet' }
+const FTHEME: Record<string, string> = { 'Ambiguous match': 'amber', 'Already has a login': 'lg-acc', 'Name differs': 'violet' }
 const count = (k: string) => (k === 'All' ? s.requests.length : s.requests.filter((r) => r.status === k).length)
 
 onMounted(() => {
