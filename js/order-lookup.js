@@ -618,11 +618,17 @@ function olkSlices(cutoffYmd, nowMs, days) {
   for (let t = start; t < end; t += days * OLK_DAY_MS) out.push({ from: olkYmdOf(t), to: t + days * OLK_DAY_MS < end ? olkYmdOf(t + days * OLK_DAY_MS) : null });
   return out;
 }
+/* The REST documents base (host, project, database) comes from the app's own switch, window.__GV_ENV.restBase (js/env.js: live host,
+   or the emulator when QA runs ?env=emulator), the same base js/store.js uses. No literal host here; no base = no REST = SDK paging. */
+function olkRestBase() {
+  try {
+    const b = typeof window !== 'undefined' && window.__GV_ENV && window.__GV_ENV.restBase;
+    return typeof b === 'string' && /^https?:\/\/.+\/documents$/.test(b) ? b : null;
+  } catch (e) { return null; }
+}
 function olkRestAvailable() {
   try {
-    if (typeof window !== 'undefined' && window.__GV_ENV && window.__GV_ENV.mode === 'emulator') return false;
-    return typeof fetch === 'function' && typeof auth !== 'undefined' && !!(auth && auth.currentUser && typeof auth.currentUser.getIdToken === 'function')
-      && !!(db && db.app && db.app.options && db.app.options.projectId);
+    return !!olkRestBase() && typeof fetch === 'function' && typeof auth !== 'undefined' && !!(auth && auth.currentUser && typeof auth.currentUser.getIdToken === 'function');
   } catch (e) { return false; }
 }
 /* One REST page: documents of `col` with field >= lower (and < upper when given), ordered by field ascending, at most `size`, only `fields`. */
@@ -631,7 +637,7 @@ async function olkRestPage(col, field, lower, upper, size, fields, token) {
   const filters = [flt('GREATER_THAN_OR_EQUAL', lower)]; if (upper) filters.push(flt('LESS_THAN', upper));
   const body = { structuredQuery: { from: [{ collectionId: col }], select: { fields: fields.concat([field]).filter((f, i, a) => a.indexOf(f) === i).map(f => ({ fieldPath: f })) },
     where: filters.length > 1 ? { compositeFilter: { op: 'AND', filters } } : filters[0], orderBy: [{ field: { fieldPath: field }, direction: 'ASCENDING' }], limit: size } };
-  const res = await fetch('https://firestore.googleapis.com/v1/projects/' + db.app.options.projectId + '/databases/(default)/documents:runQuery',
+  const res = await fetch(olkRestBase() + ':runQuery',
     { method: 'POST', headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!res.ok) throw new Error('rest-http-' + res.status);
   return olkFsDocs(await res.json()).map(x => ({ id: x.id, key: x.d[field], d: x.d }));
@@ -699,7 +705,7 @@ const OLK_LINE_FIELDS = ['order_id', 'sku', 'quantity'];
 async function olkRestLines(ids, token) {
   const body = { structuredQuery: { from: [{ collectionId: 'shopify_line_items' }], select: { fields: OLK_LINE_FIELDS.map(f => ({ fieldPath: f })) },
     where: { fieldFilter: { field: { fieldPath: 'order_id' }, op: 'IN', value: { arrayValue: { values: ids.map(n => ({ integerValue: String(n) })) } } } } } };
-  const res = await fetch('https://firestore.googleapis.com/v1/projects/' + db.app.options.projectId + '/databases/(default)/documents:runQuery',
+  const res = await fetch(olkRestBase() + ':runQuery',
     { method: 'POST', headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!res.ok) throw new Error('rest-http-' + res.status);
   return olkFsDocs(await res.json()).map(x => x.d);

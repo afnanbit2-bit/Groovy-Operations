@@ -415,7 +415,11 @@ module.exports = async function () {
       const keep = b.select.fields.map(f => f.fieldPath);
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(docs.map(d => ({ document: { name: 'projects/p/databases/(default)/documents/' + col + '/' + d.id, fields: Object.fromEntries(Object.entries(d.fields).filter(([k]) => keep.indexOf(k) >= 0)) } })).concat([{ readTime: 't' }])) });
     };
-    const mk2 = (extra) => { const a = boot('claude', false, { globals: Object.assign({ getDoc: () => Promise.resolve({ exists: () => false, data: () => null }), getDocs: () => Promise.resolve({ forEach() {}, empty: true, size: 0 }), query: (c) => ({ path: c.path }), collection: (d, n) => ({ path: n }), where: () => ({}), orderBy: () => ({}), limit: () => ({}), doc: () => ({}) }, extra) }); return a; };
+    const mk2 = (extra) => { const a = boot('claude', false, { globals: Object.assign({ getDoc: () => Promise.resolve({ exists: () => false, data: () => null }), getDocs: () => Promise.resolve({ forEach() {}, empty: true, size: 0 }), query: (c) => ({ path: c.path }), collection: (d, n) => ({ path: n }), where: () => ({}), orderBy: () => ({}), limit: () => ({}), doc: () => ({}) }, extra) });
+      // the REST base is the app's own switch (js/env.js): the live-style base for the project the stub db names, none when the stub has no db
+      const pid = extra && extra.db && extra.db.app && extra.db.app.options && extra.db.app.options.projectId;
+      if (pid) a.run('window.__GV_ENV = { mode: "live", restBase: "https://firestore.googleapis.com/v1/projects/' + pid + '/databases/(default)/documents" }');
+      return a; };
     const NOWX = pkt(23, 12, 0);
     const a = mk2({ auth: { currentUser: { getIdToken: () => Promise.resolve('TOK') } }, db: { app: { options: { projectId: 'groovy-test' } } }, fetch: fakeFetch });
     // the harness hands the HOST Date to the sandbox, so this freeze would leak into every later suite in the same
@@ -461,8 +465,13 @@ module.exports = async function () {
     s.eq('no signed-in user: SDK path, REST untouched', via, 'sdk');
     const em = mk2({ auth: { currentUser: { getIdToken: () => Promise.resolve('T') } }, db: { app: { options: { projectId: 'x' } } }, fetch: fakeFetch });
     s.eq('with a user, a project and fetch, REST is available', await em.run('olkRestAvailable()'), true);
-    em.run('window.__GV_ENV = { mode: "emulator" }');
-    s.eq('emulator mode never uses REST', await em.run('olkRestAvailable()'), false);
+    em.run('window.__GV_ENV = { mode: "emulator", restBase: "http://127.0.0.1:8080/v1/projects/demo-groovy-ops/databases/(default)/documents" }');
+    s.eq('emulator mode: REST base follows the switch (emulator host, demo project)', await em.run('olkRestBase()'), 'http://127.0.0.1:8080/v1/projects/demo-groovy-ops/databases/(default)/documents');
+    s.eq('emulator mode: REST is available against that base', await em.run('olkRestAvailable()'), true);
+    em.run('window.__GV_ENV = { mode: "live" }');
+    s.eq('no restBase in the switch: no REST (SDK paging), nothing is guessed', await em.run('olkRestAvailable() + "|" + olkRestBase()'), 'false|null');
+    em.run('delete window.__GV_ENV');
+    s.eq('no switch at all: no REST', await em.run('olkRestAvailable()'), false);
     } finally { Date.now = realNow; }
     s.ok('the host clock is restored after the frozen-time REST section (no leak into later suites)', Math.abs(Date.now() - new Date().getTime()) < 1000 && Date.now() > Date.UTC(2026, 0, 1) && Date.now() !== pkt(23, 12, 0));
   }

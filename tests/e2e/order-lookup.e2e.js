@@ -156,7 +156,7 @@ function appPage(u, theme) {
     + 'window.getDoc=function(r){window.__READS.push(r.col);return d(r);};'
     + (WRITE_DENIED ? 'window.setDoc=function(){var e=new Error("Missing or insufficient permissions.");e.code="permission-denied";return Promise.reject(e);};' : 'window.__WRITES=[];window.setDoc=function(r,x,o){window.__WRITES.push([r.path,x]);return s(r,x,o);};')
     + '})();'
-    + 'window.fetch=function(u){var s=String(u),b=s.indexOf("firestore.googleapis")>-1?(s.indexOf(":runQuery")>-1?[]:{documents:[]}):{};return Promise.resolve({ok:true,status:200,headers:{get:function(){return null}},json:function(){return Promise.resolve(b)},text:function(){return Promise.resolve(JSON.stringify(b))}});};'
+    + 'window.fetch=function(u){var s=String(u);if(s.indexOf(":runQuery")>-1)return Promise.resolve({ok:false,status:501,headers:{get:function(){return null}},json:function(){return Promise.resolve([])},text:function(){return Promise.resolve("")}});var b=s.indexOf("firestore.googleapis")>-1?(s.indexOf(":runQuery")>-1?[]:{documents:[]}):{};return Promise.resolve({ok:true,status:200,headers:{get:function(){return null}},json:function(){return Promise.resolve(b)},text:function(){return Promise.resolve(JSON.stringify(b))}});};'
     + '</script>';
   return idx.replace('<head>', '<head>' + pre);
 }
@@ -402,6 +402,7 @@ async function lookup(page, q, expectText, shotName, label) {
           : { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, val(x)])) } };
         window.__REST = { n: 0, docs: 0, select: null };
         window.db.app = { options: { projectId: 'e2e-project' } };
+        window.__GV_ENV = Object.assign({}, window.__GV_ENV, { restBase: 'https://firestore.googleapis.com/v1/projects/e2e-project/databases/(default)/documents' });
         window.fetch = function (u, init) {
           if (!/:runQuery$/.test(String(u))) return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}), text: () => Promise.resolve('{}') });
           const b = JSON.parse(init.body).structuredQuery, col = b.from[0].collectionId, f = b.orderBy[0].field.fieldPath;
