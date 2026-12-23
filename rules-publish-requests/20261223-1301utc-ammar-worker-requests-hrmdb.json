@@ -1,0 +1,27 @@
+{
+ "mode": "publish",
+ "who": "Ammar's Claude",
+ "what_changed": "hrm-db: workers may create own pending advance_requests/loan_requests (wish only); replaces limit-checked loan_requests; only owners+Mustafa decide",
+ "session": "ammar",
+ "database": "hrm-db",
+ "expires_at": "2026-12-24T12:48:04Z",
+ "patch": {
+  "edits": [
+   {
+    "label": "advance_requests worker create",
+    "old_text": "match /advance_requests/{doc} {\nallow read:  if qom() || psReadOwn();\nallow write: if isOM();\n}\n",
+    "new_text": "match /advance_requests/{doc} {\nallow read:  if qom() || psReadOwn();\nallow create: if isOM() || wrqAdvOk();\nallow update, delete: if isOM();\n}\n"
+   },
+   {
+    "label": "replace lnReqOk with the wish helpers",
+    "old_text": "function lnReqOk(id) {\nlet n = rqd();\nlet e = get(dp('employees', id)).data;\nlet l = get(dp('loan_limits', id)).data;\nreturn signedIn() && n.employeeId == id\n&& kOnly(n, ['id','requestNote','employeeId','employeeName','startMonth','endMonth','reason','approvedBy','approvedAt','status','paidVia','paidOn','remainingBalance','paymentHistory','notes','eligibility','override','requestedBy','requestedByName','requestedAt','createdVia','calcInstallment','calcMonths','gradeAtApproval','principal','interestAmount','totalAmount','monthlyDeduction','totalMonths','basisAmount','basisKind'])\n&& lnCalcCore(n)\n&& (rtk().get('empId', '') == id || empIsMine(e))\n&& e.get('status', '') != 'inactive' && e.get('loanBalance', 0) == 0\n&& l.ok == true && n.gradeAtApproval == l.grade && n.basisAmount == l.basisAmount\n&& n.principal <= l.maxAmount && n.calcMonths <= l.maxMonths && n.calcInstallment <= l.cap\n&& math.abs(n.interestAmount * 100 - n.principal * l.interestPct) <= 50\n&& n.requestedBy == pbuyUser()\n&& n.status == 'pending' && n.approvedBy == '' && n.get('approvedAt', null) == null && n.get('override', null) == null\n&& n.createdVia == 'policy'\n&& strB(n.reason, 5, 300) && strB(n.employeeName, 0, 80) && strB(n.get('requestNote', ''), 0, 300)\n&& pbuyNear(n.requestedAt);\n}\n",
+    "new_text": "function wrqOwn(e) { return e is string && e.size() > 0 && signedIn() && (rtk().get('empId', '') == e || empIsMine(get(dp('employees', e)).data)); }\nfunction wrqAdvOk() {\nlet n = rqd();\nreturn kEq(n, ['employeeId','employeeName','reason','wishAmount','amount','monthDeductionPlan','requestedBy','requestedAt','status'])\n&& n.status == 'pending' && n.amount == 0 && n.monthDeductionPlan == 1\n&& intB(n.wishAmount, 0, 1000000) && strB(n.reason, 5, 300) && strB(n.employeeName, 0, 80)\n&& n.requestedBy == pbuyUser() && pbuyNear(n.requestedAt) && wrqOwn(n.employeeId);\n}\nfunction wrqLoanOk(id) {\nlet n = rqd();\nreturn kEq(n, ['employeeId','employeeName','reason','wishAmount','requestedBy','requestedAt','status'])\n&& n.status == 'pending' && intB(n.wishAmount, 0, 100000000) && strB(n.reason, 5, 300) && strB(n.employeeName, 0, 80)\n&& n.requestedBy == pbuyUser() && pbuyNear(n.requestedAt) && wrqOwn(n.employeeId)\n&& id == n.employeeId + '_' + string(n.requestedAt);\n}\nfunction wrqDecideOk() {\nlet n = rqd();\nreturn rsd().status == 'pending' && n.status in ['approved','declined']\n&& dko(['status','decidedBy','decidedAt','decisionNote','approvedAmount','approvedMonths'])\n&& n.decidedBy == pbuyUser() && pbuyNear(n.decidedAt) && strB(n.get('decisionNote', ''), 0, 300)\n&& (n.status == 'declined' ? !('approvedAmount' in n) : intB(n.approvedAmount, 1, 100000000) && intB(n.approvedMonths, 1, 60));\n}\n"
+   },
+   {
+    "label": "loan_requests wish only",
+    "old_text": "match /loan_requests/{id} {\nallow read: if qom() || psReadOwn();\nallow create: if lnReqOk(id);\nallow update: if (isOwner() || isMustafa()) && resource.data.status == 'pending' && rqd().status == 'rejected'\n&& dk(rqd(), rsd()).hasOnly(['status','rejectedBy','rejectedAt','rejectReason'])\n&& rqd().rejectedBy == pbuyUser() && rqd().rejectedAt is int;\nallow delete: if isOwner() || isMustafa() || rtk().get('empId', '') == id || empIsMine(get(dp('employees', id)).data);\n}\n",
+    "new_text": "match /loan_requests/{id} {\nallow read: if qom() || psReadOwn();\nallow create: if wrqLoanOk(id);\nallow update: if (isOwner() || isMustafa()) && wrqDecideOk();\nallow delete: if isOwner() || isMustafa();\n}\n"
+   }
+  ]
+ }
+}
