@@ -3,6 +3,7 @@
 // the ONE pure function `merge`. The K40 punches themselves are never altered. Parity: tests/corrections.parity.test.ts loads the ORIGINAL file.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { PunchMap, PunchRec } from '@/data/attendanceSource'
+import { memoBy } from './dayMemo'
 type Rec = Record<string, any>
 
 export const USERS = ['afnan', 'ammar', 'mustafa'] as const // HCORR_USERS = firestore.rules isHrmExcuser()
@@ -39,10 +40,13 @@ export interface Correction {
 
 export const can = (u: unknown) => (USERS as readonly string[]).indexOf(String(u == null ? '' : u)) >= 0 // hcorrCan
 export const corrId = (empId: string, date: string) => String(empId) + '_' + String(date) // hcorrId
-function isDay(s: unknown): s is string {
-  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
+const isDayStr = memoBy((s: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
   const d = new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)))
   return d.getUTCFullYear() === +s.slice(0, 4) && d.getUTCMonth() === +s.slice(5, 7) - 1 && d.getUTCDate() === +s.slice(8, 10)
+})
+function isDay(s: unknown): s is string {
+  return typeof s === 'string' && isDayStr(s)
 }
 const timeOk = (t: unknown): t is string => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t)
 const minOf = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5)
@@ -231,10 +235,23 @@ export function merge(emp: unknown, date: string, punches: PunchMap | PunchRec[]
   return res
 }
 
+// the days that have a key in a corrections map ('<empId>|<date>'), kept per map object and rebuilt when its number of keys changes (a map is built fresh on every load)
+const corrDayIdx = new WeakMap<object, { n: number; days: Set<string> }>()
+function daysWithCorrection(corrMap: Record<string, Rec>): Set<string> {
+  const keys = Object.keys(corrMap)
+  const hit = corrDayIdx.get(corrMap)
+  if (hit && hit.n === keys.length) return hit.days
+  const days = new Set<string>()
+  for (const k of keys) days.add(k.slice(k.lastIndexOf('|') + 1))
+  corrDayIdx.set(corrMap, { n: keys.length, days })
+  return days
+}
 /** hcorrApplyDay: the whole day for every reader. `corrMap` = map(rows), `emps` = the employees. Returns {data, flags}; data is `dayData` ITSELF when nothing changed. */
 export function applyDay(dayData: Rec | null, date: string, corrMap: Record<string, Rec> | null, emps: Rec[] | null): { data: Rec | null; flags: Record<string, DayFlags> } {
   const out: { data: Rec | null; flags: Record<string, DayFlags> } = { data: dayData, flags: {} }
   if (!corrMap || !emps) return out
+  // a day nobody has a correction for is the common case, and the walk below builds a key for every person: skip it when no key of the map ends in this day
+  if (typeof date === 'string' && date.indexOf('|') < 0 && !daysWithCorrection(corrMap).has(date)) return out
   for (const e of emps) {
     if (!e) continue
     const c = corrMap[(e._id || e.id) + '|' + date]

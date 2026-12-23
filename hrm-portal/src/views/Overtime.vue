@@ -160,7 +160,9 @@ function jump(date: string) {
 }
 const notEligible = computed(() => {
   const emps = att.people.filter(isActiveEmployee)
-  return { top: emps.filter((p) => S.otEligible(p, att.rawPolicy).reason === 'grade').length, piece: emps.filter((p) => S.otEligible(p, att.rawPolicy).reason === 'piece').length }
+  // the cleaned policy (ot.policy is shiftPolicy of the same raw one): otEligible would otherwise rebuild it for every person, twice
+  const reasons = emps.map((p) => S.otEligible(p, ot.policy).reason)
+  return { top: reasons.filter((r) => r === 'grade').length, piece: reasons.filter((r) => r === 'piece').length }
 })
 const rule = computed(() => {
   const o = ot.policy.ot
