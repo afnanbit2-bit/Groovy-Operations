@@ -224,10 +224,10 @@ function seedFirestore() {
     workingDaysPerMonth: 26, defaultShiftStart: '09:00', defaultShiftEnd: '17:00', lateGraceMinutes: 30, lateCountBeforeAbsent: 3, earlyLeaveCountBeforeAbsent: 3, missingOutCountBeforeAbsent: 3,
     shiftTemplatesActive: true, shiftTemplatesFrom: day(-DAYS - 30), earlyLeaveDeductFrom: day(-30), earlyLeaveMaxMinutes: 240, lateCutoffActive: true, attendanceCountsFrom: day(-DAYS - 30),
     shiftTemplates: Object.fromEntries(Object.entries(TPL).map(([k, v]) => [k, tplDoc(v)])),
-    overtimeActive: true, overtimeFrom: day(-60), otThresholdMinutes: 30, otCountFrom: 'afterThreshold', otRoundMinutes: 15, otDailyCapMinutes: 180, otOffDayCapMinutes: 480, otMultiplier: 1.5, otMinGrade: 'P4', lunchMinutes: 60,
+    overtimeActive: true, overtimeFrom: day(-60), otThresholdMinutes: 60, otCountFrom: 'afterThreshold', otRoundMinutes: 15, otDailyCapMinutes: 180, otOffDayCapMinutes: 480, otMultiplier: 1, otMinGrade: 'P4', lunchMinutes: 60,
     managerialExemptFromDeductions: true,
-    // leave: 7 annual / 5 casual / 7 sick
-    leaveActive: true, leaveFrom: day(-DAYS - 30), leaveYearStart: '01-01', leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7, leaveAnnualAfterMonths: 12, leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1,
+    // leave: 10 annual / 8 casual / 6 sick (Ammar's live Policy Engine values, 23 Dec 2026; OT: starts after 60 min = minute 61, 1x, as live)
+    leaveActive: true, leaveFrom: day(-DAYS - 30), leaveYearStart: '01-01', leaveDaysAnnual: 10, leaveDaysCasual: 8, leaveDaysSick: 6, leaveAnnualAfterMonths: 12, leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1,
     leaveAutoDeduct: true, leaveApprovers: 'owners,mustafa', holidays: hol,
     exitActive: true, exitNoticeDays: 30, absentDeductionFormula: 'salary_div_workingdays', autoIncrementActive: false,
     payrollStartDate: day(-DAYS - 30).slice(0, 8) + '01', payDayMonthly: 5, payDayFortnightlyFirst: 15, payDayFortnightlySecond: 5, payDayWeeklyWeekday: 2,

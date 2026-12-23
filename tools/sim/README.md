@@ -56,7 +56,7 @@ Portal side: `hrm-portal/src/auth/emulator.ts` is a **build-time-only** switch (
 12 departments (Management + 11 floor/office departments), hierarchy owners -> Mustafa -> department managers (P4/P5) -> team leaders (P3, ~12 per team) -> workers P1-P5; ~4% inactive leavers; ~6% piece-rate (weekly) in Stitching/Cutting; synthetic names, placeholder CNIC (`00000-NNNNNNN-0`), phone (`0300-555xxxx`), bank (`SIM-...`); salaries random inside the grade bands (P1 25-35k ... P5 100-200k).
 
 Written to **both** databases when the collection is an HRM one (`hrmDb.ts` list), to `(default)` only otherwise:
-`employees, staff_directory, loan_limits, hrm_policies/main` (shift templates, OT rules, leave 7/5/7, 50% deduction cap, grace 30 min, grade bands, loan table, holidays), `hrm_policy_public/leave, hrm_public/{shifts,holidays,birthdays}, hrm_discounts/current, leave_requests, advance_requests, loans, attendance_requests, shift_requests, attendance_corrections, attendance_excuses, overtime_approvals, employee_exits, announcements, increment_logs, payslips + payroll_runs` (the previous calendar month, a finished cycle); default only: `user_profiles, user_accounts, settings/hrm_departments`. Auth: one user per active employee. RTDB: `attendance/{date}/{k40}/{pushId}` for 92 days (~290k punches: ~4.5% absent, ~12% late, ~7% early leave, ~2% no punch-out, some overtime), `attendance/live`, `attendance/_meta`.
+`employees, staff_directory, loan_limits, hrm_policies/main` (shift templates, OT rules, leave 10/8/6, OT after 60 min at 1x, 50% deduction cap, grace 30 min, grade bands, loan table, holidays), `hrm_policy_public/leave, hrm_public/{shifts,holidays,birthdays}, hrm_discounts/current, leave_requests, advance_requests, loans, attendance_requests, shift_requests, attendance_corrections, attendance_excuses, overtime_approvals, employee_exits, announcements, increment_logs, payslips + payroll_runs` (the previous calendar month, a finished cycle); default only: `user_profiles, user_accounts, settings/hrm_departments`. Auth: one user per active employee. RTDB: `attendance/{date}/{k40}/{pushId}` for 92 days (~290k punches: ~4.5% absent, ~12% late, ~7% early leave, ~2% no punch-out, some overtime), `attendance/live`, `attendance/_meta`.
 
 ## Known limits / gotchas
 
@@ -65,3 +65,10 @@ Written to **both** databases when the collection is an HRM one (`hrmDb.ts` list
 - No Netlify functions run (sign-up admin, passkeys, Cloudinary uploads): those calls 404 or fail by design.
 - Worker names in the portal header come from the `USER_DEFS` table, else the email local part (so a synthetic worker greets as `jawad.iqbal2`, not their employee name).
 - The admin SDK prints a harmless `MetadataLookupWarning` (no GCE metadata server) while seeding.
+
+## Role sessions, payroll oracle, perf (23 Dec)
+
+- `sessions/managers.cjs` (dept managers, team leaders, Mustafa, Arfat) and `sessions/owners.cjs` (owners): Playwright with writes, read-back from the emulator. `--n --conc --minutes --portal http://127.0.0.1:4173 --only <flows> --out <file>`. Summary: `node sessions/summarize-roles.cjs managers-results.jsonl owners-results.jsonl`. Shared harness: `sessions/lib.cjs`.
+- `sessions/workers.cjs --hrmdb 0` uses the default database only (what the portal really uses); `SIM_RULES_DEFAULT=<file>` / `SIM_RULES_HRM=<file>` make `load-rules.mjs` load other rule files (e.g. a live-approx copy).
+- `payroll-oracle.cjs` + `payroll-portal-run.mjs`: independent payroll oracle vs the portal engine (`cd hrm-portal && ./node_modules/.bin/vite-node --root .. --config vite.config.ts ../tools/sim/payroll-portal-run.mjs`, then `node tools/sim/payroll-oracle.cjs --sample 100 --probes --portal tools/sim/out/payroll-portal.json`).
+- `sessions/perf-owner.cjs`: owner Home/Reports/Payroll/Employees on a prod build with sourcemaps, V8 CPU profile mapped to source lines.

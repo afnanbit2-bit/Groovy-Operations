@@ -15,6 +15,7 @@ const argv = process.argv.slice(2)
 const arg = (k, d) => { const i = argv.indexOf('--' + k); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : d }
 const BASE = arg('base', 'http://127.0.0.1:5173')
 if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE)) throw new Error('refusing non-loopback base ' + BASE)
+const HRMDB_P = +arg('hrmdb', 0.2) // share of sessions routed to hrm-db (0 = default db only, as live today)
 const N = +arg('n', 320), CONC = +arg('conc', 6), MINUTES = +arg('minutes', 80), SEED = +arg('seed', 20261223)
 const FS_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080'
 if (!/^(127\.0\.0\.1|localhost|\[?::1\]?):\d+$/.test(FS_HOST)) throw new Error('refusing non-loopback emulator host ' + FS_HOST)
@@ -76,7 +77,7 @@ async function buildPlan() {
   const plan = [...chosen.values()].slice(0, N).map((x, i) => {
     const e = emp.get(x.empId)
     const phone = chance(0.65)
-    return { i, ...x, name: e.name, username: e.username, uid: 'sim-' + x.empId, join: e.joinDate, view: phone ? 'phone' : 'desktop', theme: chance(0.5) ? 'dark' : 'light', hrmDb: chance(0.2), team: (reports.get(x.empId) || []).map((id) => emp.get(id).name), teamIds: reports.get(x.empId) || [] }
+    return { i, ...x, name: e.name, username: e.username, uid: 'sim-' + x.empId, join: e.joinDate, view: phone ? 'phone' : 'desktop', theme: chance(0.5) ? 'dark' : 'light', hrmDb: chance(HRMDB_P), team: (reports.get(x.empId) || []).map((id) => emp.get(id).name), teamIds: reports.get(x.empId) || [] }
   })
   return shuffle(plan)
 }
