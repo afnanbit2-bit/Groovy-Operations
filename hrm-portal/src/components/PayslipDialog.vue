@@ -33,7 +33,7 @@ async function loadPreview() {
   if (curId.value || !props.empId || !props.periodStart) return
   loading.value = true
   previewMsg.value = ''
-  const r = await ps.previewDraft(props.empId, props.periodStart, loanInput.value)
+  const r = await ps.previewDraft(props.empId, props.periodStart, slipInput.value)
   loading.value = false
   if (r.ok) preview.value = r.slip
   else { preview.value = null; previewMsg.value = r.message }
@@ -68,22 +68,47 @@ const loanTaken = computed(() => Number(s.value?.loanDeduction) || 0)
 const loanTypedNum = computed(() => (loanStr.value.trim() === '' ? NaN : Number(loanStr.value)))
 const loanCapped = computed(() => loanDirty.value && Number.isFinite(loanTypedNum.value) && Math.round(loanTypedNum.value) > loanTaken.value)
 const loanMsg = ref('')
+// ---- the owner's override of the deduction cap: only for owners, only on a slip that can still change, only where the cap applies (or an override is already on it) ----
+const capD = computed(() => (base.value?.deductionDetail || {}) as Record<string, any>)
+const capSaved = computed(() => String(capD.value.capOverride?.reason || '').trim())
+const capPct = computed(() => Number(capD.value.cap?.pct) || 50)
+const capShown = computed(() => ps.canProcess && draftOpen.value && !!capD.value.cap && (capD.value.cap.applied === true || !!capSaved.value || capOn.value))
+const capEditable = computed(() => capShown.value && ps.writeOn)
+const capOn = ref(false)
+const capWhy = ref('')
+const capTouched = ref(false)
+const capDirty = computed(() => capShown.value && (capOn.value !== !!capSaved.value || capWhy.value.trim() !== capSaved.value))
+/** A ticked box with no reason blocks Save draft, Recalculate and Approve (and the figures keep the cap until a reason is typed). */
+const capBlocked = computed(() => (capShown.value && capOn.value && !capWhy.value.trim() ? 'Type the reason for lifting the cap first.' : ''))
+/** What the writer is told about the override: the ticked box with its reason, or an explicit "off" when a stored override is being taken away. */
+const capInput = computed<Record<string, unknown>>(() => {
+  if (!capShown.value) return {}
+  if (capOn.value && capWhy.value.trim()) return { capOverride: { on: true, reason: capWhy.value.trim() } }
+  if (!capOn.value && capSaved.value) return { capOverride: { on: false } }
+  return {}
+})
+/** Everything typed on the slip that Save draft, Recalculate, Approve and the preview carry. */
+const slipInput = computed<Record<string, unknown>>(() => ({ ...loanInput.value, ...capInput.value }))
+const inputDirty = computed(() => loanDirty.value || capDirty.value)
 function resetLoanText() {
   loanText.value = loanTypedText(base.value)
   loanBase.value = loanStr.value
+  capOn.value = !!capSaved.value
+  capWhy.value = capSaved.value
+  capTouched.value = false
   typedSlip.value = null
   loanMsg.value = ''
 }
 let loanTimer: ReturnType<typeof setTimeout> | undefined
 let loanSeq = 0
-watch(loanText, () => {
-  if (!loanEditable.value) return
+watch([loanText, capOn, capWhy], () => {
+  if (!loanEditable.value && !capEditable.value) return
   clearTimeout(loanTimer)
   const seq = ++loanSeq
   loanTimer = setTimeout(async () => {
-    if (!loanDirty.value) { typedSlip.value = null; loanMsg.value = ''; return }
+    if (!inputDirty.value || capBlocked.value) { typedSlip.value = null; loanMsg.value = ''; return }
     const b = base.value
-    const r = await ps.previewDraft(String(b!.employeeId), String(b!.periodStart), loanInput.value)
+    const r = await ps.previewDraft(String(b!.employeeId), String(b!.periodStart), slipInput.value)
     if (seq !== loanSeq) return
     if (r.ok) { typedSlip.value = r.slip; loanMsg.value = '' } else { typedSlip.value = null; loanMsg.value = r.message }
   }, 300)
@@ -144,18 +169,19 @@ async function act(p: Promise<Done>) {
 }
 /** With no stored draft, Approve saves the previewed slip as a draft (owners only; the writer refuses anyone else) and approves that draft in one action. */
 async function approve() {
+  if (capBlocked.value) { err.value = capBlocked.value; return }
   if (unsaved.value) {
     err.value = ''
-    const r = await ps.saveDraft(String(s.value!.employeeId), String(s.value!.periodStart), undefined, loanInput.value)
+    const r = await ps.saveDraft(String(s.value!.employeeId), String(s.value!.periodStart), undefined, slipInput.value)
     if (!r.ok) { err.value = r.message; return }
     toast('Draft saved')
     savedAs(r.id)
     return act(ps.approve(r.id, Number(ps.byId(r.id)?.rev ?? r.rev) || 0))
   }
   // a typed installment that is not saved yet: the draft is made again with it first, so the amount approved is the amount shown
-  if (loanDirty.value) {
+  if (inputDirty.value) {
     err.value = ''
-    const r = await ps.saveDraft(String(s.value!.employeeId), String(s.value!.periodStart), Number(stored.value?.rev) || 0, loanInput.value)
+    const r = await ps.saveDraft(String(s.value!.employeeId), String(s.value!.periodStart), Number(stored.value?.rev) || 0, slipInput.value)
     if (!r.ok) { err.value = r.message; return }
     toast('Draft saved')
     return act(ps.approve(curId.value, Number(ps.byId(curId.value)?.rev ?? r.rev) || 0))
@@ -209,7 +235,17 @@ function startPay() {
         <div class="sc-st">PURCHASES ON THIS PAYSLIP</div>
         <div v-for="p in purchases" :key="p.id" class="sc-ln"><span>{{ p.id }}</span><span class="a neg">- {{ pkr(p.finalPrice) }}</span></div>
       </section>
-      <p v-if="capNote" class="muted" style="margin: 0; font-size: 12.5px" data-testid="slip-capped">{{ capNote.en }}</p>
+      <p v-if="capNote && !capShown" class="muted" style="margin: 0; font-size: 12.5px" data-testid="slip-capped">{{ capNote.en }}</p>
+      <div v-if="capShown" class="bn amber cap-flag" role="status" data-testid="cap-flag">
+        <b>{{ capOn && capWhy.trim() && !capBlocked ? 'Overridden' : 'Capped' }}</b>
+        <span data-testid="slip-capped">{{ capNote ? capNote.en : `Capped at ${capPct}% of pay, rest carried to next payslip` }}</span>
+        <label class="cap-ovr"><input v-model="capOn" type="checkbox" :disabled="!capEditable" data-testid="cap-override" /> Override {{ capPct }}% cap (owner only)</label>
+      </div>
+      <div v-if="capShown && capOn" class="kf" :class="{ 'cap-bad': capTouched && !!capBlocked }" data-testid="cap-reason-box">
+        <label for="cap-why">Reason for the override (required, saved with the payslip)</label>
+        <textarea id="cap-why" v-model="capWhy" class="inp" maxlength="200" rows="2" placeholder="Why is the cap being lifted for this payslip?" :disabled="!capEditable" data-testid="cap-reason" @blur="capTouched = true" @input="capTouched = true"></textarea>
+        <small v-if="capTouched && capBlocked" class="cap-err" role="alert" data-testid="cap-reason-error">A reason is needed before the cap can be lifted.</small>
+      </div>
       <p v-if="s.otherNote" class="muted" style="margin: 0; font-size: 12.5px">Other deduction: {{ s.otherNote }}</p>
       <p v-if="applied" class="muted" style="margin: 0; font-size: 12.5px" data-testid="applied">{{ applied }}</p>
       <section v-if="loanVar" class="sc-sec" data-testid="loan-variable">
@@ -233,7 +269,7 @@ function startPay() {
         <div class="kf"><label for="pf-by">Handed over by</label><input id="pf-by" v-model="form.by" class="inp kin" type="text" maxlength="60" placeholder="Name" /></div>
         <div class="krow" style="grid-column: 1 / -1"><button class="btn pri" type="button" data-act="paynow" :disabled="ps.busy || off" :title="offTip" @click="pay">Pay now</button><button class="btn" type="button" data-act="paycancel" @click="paying = false">Cancel</button></div>
       </div>
-      <DraftBar v-if="ps.canView && (state === 'draft' || state === 'approved')" :slip-id="curId" :emp-id="String(s.employeeId)" :period-start="String(s.periodStart)" :input="loanInput" @approve="approve" @saved="savedAs" @refresh="loadPreview" />
+      <DraftBar v-if="ps.canView && (state === 'draft' || state === 'approved')" :slip-id="curId" :emp-id="String(s.employeeId)" :period-start="String(s.periodStart)" :input="slipInput" :blocked-why="capBlocked" @approve="approve" @saved="savedAs" @refresh="loadPreview" />
     </div>
     <template #footer>
       <template v-if="ps.canView">
@@ -253,3 +289,13 @@ function startPay() {
     <template #footer><button class="btn pri" type="button" data-close @click="emit('close')">Close</button></template>
   </Dialog>
 </template>
+
+<style scoped>
+.cap-flag { align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.cap-flag span { min-width: 0; overflow-wrap: anywhere; }
+.cap-ovr { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--text, inherit); font-size: 12.5px; cursor: pointer; }
+.cap-ovr input { width: 15px; height: 15px; accent-color: currentColor; }
+.cap-bad textarea { border-color: var(--a-fg, #9a5a06); }
+.cap-err { color: var(--a-fg, #9a5a06); }
+textarea.inp { min-height: 56px; resize: vertical; font: inherit; }
+</style>

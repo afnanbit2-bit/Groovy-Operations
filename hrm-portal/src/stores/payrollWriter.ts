@@ -654,7 +654,7 @@ export async function saveDraft(env: PayEnv, empId: string, periodStart: string,
       tx.set('Payslip Record', targetId, clean(d))
       return { doc: d, created: !live }
     })
-    if (!opts.dry) logLater(env, out.created ? 'Payslip draft saved' : 'Payslip draft recalculated', `${emp0.name || empId} · ${period.label} · ${fmtPKR(out.doc.netPayable)}`)
+    if (!opts.dry) logLater(env, out.created ? 'Payslip draft saved' : 'Payslip draft recalculated', `${emp0.name || empId} · ${period.label} · ${fmtPKR(out.doc.netPayable)}${out.doc.deductionDetail && out.doc.deductionDetail.capOverride ? ' · deduction cap overridden by owner: ' + out.doc.deductionDetail.capOverride.reason : ''}`)
     return { ok: true, code: 'ok', message: out.created ? 'Saved as a draft.' : 'Recalculated.', id: targetId, rev: out.doc.rev, status: 'draft', created: out.created, recalculated: !out.created, slip: { ...out.doc, _id: targetId } }
   } catch (e) {
     return fail(e)

@@ -187,7 +187,7 @@ function _pslipFailedOf(s){
 }
 // The inputs the screen shows, from a stored payslip.
 function _pslipInputOf(s){
-  const out={manualDays:'',manualNote:'',other:'',otherNote:'',loanDeduction:'',pieceAdj:'',pieceAdjReason:''};
+  const out={manualDays:'',manualNote:'',other:'',otherNote:'',loanDeduction:'',pieceAdj:'',pieceAdjReason:'',capOn:false,capWhy:''};
   if(!s)return out;
   const pa=s.pieceAdjustment&&typeof s.pieceAdjustment==='object'?s.pieceAdjustment:null;      // Phase E: the owner's adjustment, as stored
   if(pa&&Number.isSafeInteger(pa.amount)){out.pieceAdj=String(pa.amount);out.pieceAdjReason=String(pa.reason||'');}
@@ -199,6 +199,8 @@ function _pslipInputOf(s){
   const lv=!!(s.loanVariable||(dd&&dd.loan&&dd.loan.variable));
   const entered=!!(dd&&dd.loan&&dd.loan.entered===true);          // a deliberate 0 was typed: show the 0, so saving again keeps it entered
   if(lv&&(_pslipNum(s.loanDeduction)>0||entered))out.loanDeduction=String(s.loanDeduction);
+  const co=dd&&dd.capOverride&&typeof dd.capOverride==='object'?String(dd.capOverride.reason||'').trim():'';    // the owner's override of the deduction cap, as stored
+  if(co){out.capOn=true;out.capWhy=co;}
   return out;
 }
 
@@ -249,6 +251,7 @@ async function _pslipLoadPurchases(st){
 /* Phase E: the piece side of a payslip for a PIECE person (read from the server into st.piece by _pslipLoadPiece). The owner's adjustment is what the
    boxes hold when an owner is editing, else what is stored. With no plan (not read yet, or the read failed) the payslip is made with an EMPTY piece
    context that cannot be saved: the core says 'unread' (names unchecked), so the screen never shows a fixed-style payslip for a piece person. */
+function _pslipOwner(){return typeof _canProcessPayroll==='function'&&!!_canProcessPayroll();}
 function _pslipPieceOwner(){return typeof _canProcessPayroll==='function'&&!!_canProcessPayroll();}
 function _pslipPieceAdjInput(st){
   if(!_pslipPieceOwner()||!(st.kind==='preview'||st.kind==='draft'))return undefined;      // not an owner, or not editable: the stored one stands
@@ -288,8 +291,14 @@ function _pslipCompute(st){
     advances:(typeof allAdvances!=='undefined'&&Array.isArray(allAdvances)?allAdvances:[]).filter(a=>a&&a.employeeId===st.empId),
     user:{u:session.u,name:session.name},now:Date.now(),rev:((st.slip&&Number(st.slip.rev))||0)+1,existing:st.slip||null,failedDays:st.failedDays},ded,_pslipPurCtx(st,ded),_pslipPieceCtx(st),_pslipOtCtx(st));
   const emp=Object.assign({},st.emp,{provisional:_isProvisionalJoinDate(st.emp)});
-  return pcoreComputeSlip(emp,st.att,_pslipPolicy(),st.period,st.input,ctx);
+  return pcoreComputeSlip(emp,st.att,_pslipPolicy(),st.period,Object.assign({},st.input,_pslipCapArg(st)),ctx);
 }
+// The deduction cap override the engine and the writer are told: a ticked box with a reason, nothing otherwise (a ticked box with no reason changes nothing and blocks saving, see _pslipCapBlocked).
+function _pslipCapArg(st){
+  const i=st.input||{},why=String(i.capWhy||'').trim();
+  return i.capOn===true&&why?{capOverride:{on:true,reason:why}}:{};
+}
+function _pslipCapBlocked(st){return !!(st.input&&st.input.capOn===true&&!String(st.input.capWhy||'').trim());}
 function _pslipRecompute(st){
   st.doc=_pslipCompute(st);
   st.problems=(st.doc&&st.doc.problems)||[];
@@ -308,6 +317,7 @@ function _pslipWriterInput(st){
   const out={manualDays:_pslipVal(i.manualDays),manualNote:String(i.manualNote||'').trim(),other:_pslipVal(i.other),otherNote:String(i.otherNote||'').trim(),loanDeduction:loan===''?'':_pslipVal(loan)};
   // Phase E: the adjustment goes to the writer only when an owner is editing a piece payslip (anyone else leaves the stored one alone)
   if(st.emp&&st.emp.payType==='piece'){const pa=_pslipPieceAdjInput(st);if(pa!==undefined)out.pieceAdjustment=pa;}
+  Object.assign(out,_pslipCapArg(st));
   return out;
 }
 
@@ -671,7 +681,22 @@ function _pslipPaintDeductions(st,v){
       const cap=v.dd.cap&&v.dd.cap.applied===true?v.dd.cap:null;
       const c=_pslipNote((cap?'Capped at '+cap.pct+'% of pay, rest carried to the next payslip: ':'The pay is not enough for every deduction. Carried to the next payslip: ')+parts.join(', ')+'.','pslip-warn');c.id='ps-carry-note';r.orderNote.appendChild(c);
     }
+    // an owner lifted the cap on this payslip: say so, with the reason
+    const co=v.dd.capOverride&&typeof v.dd.capOverride==='object'?String(v.dd.capOverride.reason||'').trim():'';
+    if(co){const o2=_pslipNote('Cap overridden by owner: '+co,'pslip-warn');o2.id='ps-cap-override';r.orderNote.appendChild(o2);}
   }
+  _pslipPaintCap(st,v);
+}
+// The owner's control: shown only where the cap applies to this payslip (or an override is already on it), and only to an owner.
+function _pslipPaintCap(st,v){
+  const r=st.refs;if(!r.capBox)return;
+  const cap=v.dd&&v.dd.cap&&typeof v.dd.cap==='object'?v.dd.cap:null;
+  const show=!!cap&&(cap.applied===true||!!(v.dd.capOverride)||st.input.capOn===true);
+  r.capBox.style.display=show?'':'none';
+  if(!show)return;
+  r.capLabel.textContent='Override '+(Number(cap.pct)||50)+'% cap (owner only)';
+  r.capWhyWrap.style.display=st.input.capOn===true?'':'none';
+  r.capErr.style.display=st.capTouched&&_pslipCapBlocked(st)?'':'none';
 }
 
 function _pslipPaintNet(st,v){
@@ -758,12 +783,13 @@ function _pslipPaintNotes(st,v){
 // enable / disable the inputs and the buttons from the state (called after every change)
 function _pslipApplyEnabled(st){
   const r=st.refs,edit=_pslipEditable(st);
-  ['unpaid','unpaidNote','otherInput','otherNote','loanTyped','pieceAdj','pieceAdjReason'].forEach(k=>{if(r[k])r[k].disabled=!edit;});
+  ['unpaid','unpaidNote','otherInput','otherNote','loanTyped','pieceAdj','pieceAdjReason','capOn','capWhy'].forEach(k=>{if(r[k])r[k].disabled=!edit;});
   const stale=_pslipStale(st),f=st.doc?_pslipAttFailed(st):{unread:false};
   const b=r.btn||{};
-  if(b.save)b.save.disabled=st.busy||stale||!st.emp;
-  if(b.approve)b.approve.disabled=st.busy||stale||!st.emp||f.unread;
-  if(b.recalc)b.recalc.disabled=st.busy||!st.emp;
+  const capBad=_pslipCapBlocked(st);       // a ticked override with no reason blocks Save draft, Approve and Recalculate
+  if(b.save){b.save.disabled=st.busy||stale||!st.emp||capBad;b.save.title=capBad?'Type the reason for lifting the cap first.':'';}
+  if(b.approve){b.approve.disabled=st.busy||stale||!st.emp||f.unread||capBad;b.approve.title=capBad?'Type the reason for lifting the cap first.':'';}
+  if(b.recalc){b.recalc.disabled=st.busy||!st.emp||capBad;b.recalc.title=capBad?'Type the reason for lifting the cap first.':'';}
   if(b.unapprove)b.unapprove.disabled=st.busy;
   if(b.markpaid)b.markpaid.disabled=st.busy;
   if(b.print)b.print.disabled=false;
@@ -790,6 +816,8 @@ function _pslipOnEdit(st){
   if(r.loanTyped)i.loanDeduction=String(r.loanTyped.value==null?'':r.loanTyped.value).trim();
   if(r.pieceAdj)i.pieceAdj=String(r.pieceAdj.value==null?'':r.pieceAdj.value).trim();
   if(r.pieceAdjReason)i.pieceAdjReason=String(r.pieceAdjReason.value==null?'':r.pieceAdjReason.value);
+  if(r.capOn)i.capOn=!!r.capOn.checked;
+  if(r.capWhy){i.capWhy=String(r.capWhy.value==null?'':r.capWhy.value);if(i.capWhy.trim()||i.capOn===false)st.capTouched=true;}
   if(!st.emp)return;
   _pslipRecompute(st);
   _pslipPaint(st);
@@ -838,6 +866,19 @@ function _pslipRender(st){
 
   const ded=_pslipSection('DEDUCTIONS · کٹوتیاں','ps-deductions');
   r.orderNote=_pslipEl('div','pslip-rows');ded.appendChild(r.orderNote);
+  if(edit&&_pslipOwner()){
+    // the owner's override of the deduction cap (mockup approved by Ammar): a checkbox, then a required reason
+    const box=_pslipEl('div','pslip-note');box.id='pslip-cap-box';box.style.display='none';
+    const lab=_pslipEl('label','pslip-flabel','');lab.style.cursor='pointer';
+    const cb=document.createElement('input');cb.setAttribute('type','checkbox');cb.id='pslip-cap-override';cb.checked=st.input.capOn===true;cb.style.marginRight='6px';
+    const lt=document.createElement('span');lt.id='pslip-cap-label';
+    lab.appendChild(cb);lab.appendChild(lt);box.appendChild(lab);
+    const why=_pslipInput('pslip-cap-reason','text',st.input.capWhy,{maxlength:'200',placeholder:'Why is the cap being lifted for this payslip?'});
+    const ww=_pslipField('Reason for the override (required, saved with the payslip)',why);
+    const er=_pslipEl('div','pslip-hint','A reason is needed before the cap can be lifted.');er.id='pslip-cap-err';er.setAttribute('role','alert');er.style.display='none';ww.appendChild(er);
+    box.appendChild(ww);ded.appendChild(box);
+    r.capBox=box;r.capLabel=lt;r.capWhyWrap=ww;r.capErr=er;r.capOn=cb;r.capWhy=why;_pslipWire(st,cb);_pslipWire(st,why);
+  }
   const adv=_pslipDetails('ps-advance','ps-advance-sum');r.advSum=adv.s;r.advRows=adv.rows;
   const loan=_pslipDetails('ps-loan','ps-loan-sum');r.loanSum=loan.s;r.loanRows=loan.rows;
   if(edit&&v.loan.variable){
@@ -966,6 +1007,7 @@ async function _pslipRun(st,name,call,okText){
 async function _pslipSave(st,approve){
   if(st.busy||st.closed||!_pslipEditable(st))return;
   if(!st.emp)return;
+  if(_pslipCapBlocked(st)){st.capTouched=true;_pslipPaint(st);_pslipSay(st,'Type the reason for lifting the cap first.',true);return;}
   _pslipRecompute(st);_pslipPaint(st);
   if(st.problems&&st.problems.length){_pslipSay(st,st.problems.map(p=>p.message).join(' '),true);return;}
   if(approve&&_pslipAttFailed(st).unread){_pslipSay(st,'Attendance could not be read for every counted day, so this cannot be approved yet. Recalculate to try again, or save it as a draft.',true);return;}
