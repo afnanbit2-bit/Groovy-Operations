@@ -14,6 +14,7 @@ import { useReportsStore, type Run } from '@/stores/reports'
 import { useSession } from '@/auth/session'
 import { useMeStore } from '@/stores/me'
 import { useLeaveStore } from '@/stores/leave'
+import { useEmployeesStore } from '@/stores/employees'
 import { useRequestsStore } from '@/stores/requests'
 import { usePayslipsStore } from '@/stores/payslips'
 import { useKioskStore } from '@/stores/kiosk'
@@ -38,6 +39,7 @@ const router = useRouter()
 const toast = useToast()
 const me = useMeStore()
 const lv = useLeaveStore()
+const emps = useEmployeesStore()
 const rq = useRequestsStore()
 const ps = usePayslipsStore()
 const k = useKioskStore()
@@ -96,12 +98,16 @@ async function loadStaffIn() {
 const leaveWaiting = computed(() => (lv.status === 'ready' && lv.state === 'on' ? lv.rows.filter((r) => r.status === 'pending').length : null))
 const attWaiting = computed(() => (rq.attStatus === 'ready' ? rq.att.filter((r) => r.status === 'waiting').length : null))
 const kioskOpen = computed(() => (k.status === 'ready' ? k.rows.filter((r) => r.status === 'Open').length : null))
-const people = computed(() => (lv.status === 'ready' && lv.people.length ? lv.people.filter(isActiveEmployee).length : null))
+// People comes from the employees store, not the leave store: the leave store skips its people read while the leave switch is off.
+const people = computed(() => (emps.status === 'ready' ? emps.rows.filter(isActiveEmployee).length : null))
 // Reports card (owner / manager): three reports with their figure, worked out from the data this login may read. A report that cannot be worked
 // out (feed unreadable) still shows its tile, without a figure. Worker sessions never create the store's data.
 const reportsStore = useReportsStore()
 const homeRuns = ref<Record<string, Run>>({})
 const homeReports = computed(() => (staff.value && reportsStore.status === 'ready' ? reportsStore.homePick() : []))
+onMounted(() => {
+  if (staff.value) void emps.load()
+})
 onMounted(async () => {
   if (!staff.value) return
   await reportsStore.init()

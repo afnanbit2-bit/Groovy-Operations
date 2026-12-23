@@ -93,29 +93,31 @@ export const useReportsStore = defineStore('reports', () => {
     if (loaded && loaded.lo <= lo && loaded.hi >= hi) return loaded.env
     const a = loaded ? (loaded.lo < lo ? loaded.lo : lo) : lo
     const b = loaded ? (loaded.hi > hi ? loaded.hi : hi) : hi
-    const input = await att.loadSpanInput(a, b)
-    let approvals: Record<string, any> = {}
-    let unread = false
-    try {
-      const rows = await store.value.listRange<any>('Overtime Approval', 'date', a, b)
-      approvals = S.otApprovalMap(rows.map((r) => storedRow<any>('Overtime Approval', r)))
-    } catch {
-      unread = true
+    // the attendance span, the approvals and the leave data are independent reads: started together (each keeps its own failure handling), then joined
+    const readApprovals = async () => {
+      try {
+        const rows = await store.value.listRange<any>('Overtime Approval', 'date', a, b)
+        return { approvals: S.otApprovalMap(rows.map((r) => storedRow<any>('Overtime Approval', r))), unread: false }
+      } catch {
+        return { approvals: {} as Record<string, any>, unread: true }
+      }
     }
     // the Leave report's balances need every leave request (staff may read them all); only while leave is on
-    let leave: R.Env['leave']
-    if (leavePolicy(att.rawPolicy).active) {
+    const readLeaveEnv = async (): Promise<R.Env['leave']> => {
+      const lp = leavePolicy(att.rawPolicy)
+      if (!lp.active) return undefined
+      let leave: R.Env['leave']
       try {
+        const adjustmentsP = autoOn(lp, att.today) ? store.value.list<any>('Leave Adjustment') : null
+        adjustmentsP?.catch(() => undefined) // a failure is handled below, where it is awaited
         leave = { rows: (await store.value.list<any>('Leave Application')).map((r) => storedRow<LeaveRow>('Leave Application', r)), unread: false }
         // what an absence with no request came off (leave rules v2): the same function payroll uses; unread = the balances are shown without it and the note says so
-        const lp = leavePolicy(att.rawPolicy)
-        if (autoOn(lp, att.today)) {
+        if (adjustmentsP) {
           try {
-            const adjustments = (await store.value.list<any>('Leave Adjustment')).map((r) => storedRow<AdjustmentLike>('Leave Adjustment', r))
             const from = autoFromDay(lp, att.today)
             const end = addDays(att.today, -1)
-            const got = end < from ? { byEmp: {} as Record<string, Absence[]>, unread: false } : await att.loadAbsences(from, end)
-            leave.auto = { absences: got.byEmp, adjustments }
+            const [adj, got] = await Promise.all([adjustmentsP, end < from ? { byEmp: {} as Record<string, Absence[]>, unread: false } : att.loadAbsences(from, end)])
+            leave.auto = { absences: got.byEmp, adjustments: adj.map((r) => storedRow<AdjustmentLike>('Leave Adjustment', r)) }
             if (got.unread) leave.autoUnread = true
           } catch {
             leave.autoUnread = true
@@ -124,7 +126,11 @@ export const useReportsStore = defineStore('reports', () => {
       } catch {
         leave = { rows: [], unread: true }
       }
+      return leave
     }
+    const [input, ap, leave] = await Promise.all([att.loadSpanInput(a, b), readApprovals(), readLeaveEnv()])
+    const approvals = ap.approvals
+    const unread = ap.unread
     const env: R.Env = { people: people.value, policies: att.rawPolicy, input, approvals, approvalsUnread: unread, today: att.today, leave }
     loaded = { lo: a, hi: b, env }
     return env
