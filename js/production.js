@@ -241,6 +241,7 @@ window.packBack=function(){_packSel=null;const m=_qcdMain('packing');if(m)m.inne
 // overwrite a colleague's receipt). A new-style (flow:2) PO is refused here.
 window.packRecord=async function(fbKey){
   if(_qcQaRefused())return;
+  if(_qcRoleRefused())return;
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
   if(po.flow===2){showToast(po.id+' is a new-style PO: QC receives it in the QC Department, not here. Nothing was saved.',true);return;}   // QC Department Phase 1
@@ -382,6 +383,7 @@ async function _stnFloorNow(){
 }
 window.bookTransfer=async function(fbKey){
   if(_qcQaRefused())return;
+  if(_qcRoleRefused())return;
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
   const entries=[];
@@ -533,6 +535,20 @@ function _qcListCard(p){
 // and its write buttons are not drawn. isQaSession (js/auth.js) is the one test; the Firestore rules refuse its writes as well.
 function _qcQaView(){return typeof isQaSession==='function'&&isQaSession()===true;}
 function _qcQaRefused(){if(!_qcQaView())return false;showToast('View only — the QA account cannot write.',true);return true;}
+// Who may write Packing / B-Stock / stock transfers (24 Dec 2026, client side of the rules tightening drafted for bstock_items, bstock_cartons, stock_transfers):
+// owners and managers (afnan, ammar, mustafa, arfat: Arfat's access is exactly as before), the packing role (Faizan), and the QC Department people who
+// record (qcdCan 'disposition-record': afnan, ammar, mustafa, faizan, haris; Haris is the one of them who is neither manager nor packing).
+// The screens draw their buttons with (isPacking || owner/manager); this is that test plus Haris, so no screen a person can use today loses a writer.
+// Everyone else (Sami csr_lead, other workers, viewers, store, fulfilment, designers, partners, signed-out) is refused with nothing written.
+function _qcStockWriter(){
+  const r=typeof session!=='undefined'&&session?session.role:'';
+  if(r==='owner'||r==='manager'||r==='packing')return true;
+  return typeof qcdCan==='function'&&qcdCan('disposition-record')===true;
+}
+function _qcRoleRefused(){
+  if(_qcStockWriter())return false;
+  showToast('Your account cannot record this. Packing and B-Stock are for the QC team and managers. Nothing was saved.',true);return true;
+}
 // Everyone who can reach the page may record, except the view-only CSR role and the QA harness.
 function _qcCanRecord(){
   if(_qcQaView())return false;
@@ -974,6 +990,7 @@ function _bstockBoxedMap(live,freshItems){
 }
 window.bstockAssign=async function(fbKey,size){
   if(_qcQaRefused())return;
+  if(_qcRoleRefused())return;
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);if(!po){showToast('PO not found.',true);return;}
   const qty=parseInt(document.getElementById(`bs-qty-${fbKey}-${size}`)?.value)||0;
   const cartonSel=document.getElementById(`bs-carton-${fbKey}-${size}`)?.value||'';
@@ -1044,6 +1061,7 @@ window.bstockAssign=async function(fbKey,size){
 // read again inside the transaction, and the carton's own itemCount must match: a line boxed in meanwhile makes it refuse.
 window.bstockTransferCarton=async function(cartonId){
   if(_qcQaRefused())return;
+  if(_qcRoleRefused())return;
   const bkey='cartonout:'+cartonId;
   if(_qcBusy[bkey])return;
   if(_qcOfflineRefused())return;

@@ -444,6 +444,61 @@ const SC={
       if(!c.ok||c.classic.written!==false||m.store['pos/'+P].currentStage!==st||c.classic.why!=='PO is still at '+st)return false;
     }
     return true;
+  },
+  // ── 24 Dec 2026: the close verdict is checked against the committed lots before it is written (phQcCloseVerdictProblem) ──
+  'CV: the verdict boundaries, exactly as the rules draft will judge them (cut 120 -> tolerance 2; cut 39 -> none; plain close inside only, close-short outside only)':async(o)=>{
+    const m=mk(o);
+    // the snapshot is built to LIE (phase ready, state exact for a plain close; receiving / short for a close-short) so only the tolerance arithmetic can refuse it
+    const chk=(cut,recv,action,allow)=>m.run('(function(){const lots=[{id:"L1",poId:"'+P+'",status:"live",sizes:{M:'+recv+'},total:'+recv+'}];'
+      +'const t={cut:'+cut+',recv:'+recv+',diff:'+(recv-cut)+',allow:'+(allow===undefined?'phQcTolerance('+cut+',2).pieces':allow)+',state:"x"};'
+      +'const snap={state:"'+(action==='close'?'exact':'short')+'",phase:"'+(action==='close'?'ready':'receiving')+'",total:t,sizes:{},tolBasis:"total",tolPct:2};'
+      +'return phQcCloseVerdictProblem({},snap,"'+action+'",lots);})()');
+    const okRows=[[120,120,'close'],[120,118,'close'],[120,122,'close'],[39,39,'close'],[1000,980,'close'],[1000,1020,'close']];
+    const badRows=[[120,117,'close'],[120,123,'close'],[39,38,'close'],[39,40,'close'],[1000,979,'close'],[1000,1021,'close'],[120,120,'close',5]];
+    const shortOk=[[120,117,'close_short'],[120,123,'close_short'],[39,38,'close_short']];
+    const shortBad=[[120,118,'close_short'],[120,120,'close_short'],[39,39,'close_short']];
+    return okRows.every(r=>chk(...r)==='')&&badRows.every(r=>chk(...r)!=='')&&shortOk.every(r=>chk(...r)==='')&&shortBad.every(r=>chk(...r)!=='');
+  },
+  'CV: an OLDER per-size PO (no flow) is not judged on the total: a plain close still needs phase ready and an exact / within / over state, and a lying phase is refused':async(o)=>{
+    const m=mk(o);seedPo(m);
+    const a=await add(m,'faizan',{S:20,M:20,L:40,XL:20},0);if(!a.ok)return false;      // 100 of 120, per-size basis
+    m.run('(function(){const f=phQcReconcile;phQcReconcile=function(po,r,l,x){const rc=f(po,r,l,x);if(rc&&rc.ok&&rc.phase==="receiving")rc.phase="ready";return rc;};})()');
+    const n=m.log.writes.length;
+    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    return!c.ok&&/do not allow a plain close/.test(c.error||c.message||J(c))&&m.log.writes.length===n;
+  },
+  'CV: a verdict whose received total is not the sum of the committed lots is refused, nothing is written (a lie in the snapshot)':async(o)=>{
+    const m=mk(o);seedPo(m,{flow:2});
+    const a=await add(m,'faizan',{S:20,M:39,L:40,XL:20},0);if(!a.ok)return false;
+    m.run('(function(){const f=phQcVerdictSnap;phQcVerdictSnap=function(rc){const s=f(rc);s.total.recv+=5;s.total.diff+=5;return s;};})()');
+    const n=m.log.writes.length;
+    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    return!c.ok&&/committed lots add up to 119/.test(c.error||c.message||J(c))&&m.log.writes.length===n&&m.store['po_qc_recon/'+P].status==='locked';
+  },
+  'CV: "ready" is refused when the numbers say short (a phase that lies), plain close, nothing is written':async(o)=>{
+    const m=mk(o);seedPo(m,{flow:2});
+    const a=await add(m,'faizan',{S:20,M:20,L:40,XL:20},0);if(!a.ok)return false;      // 100 of 120: outside the tolerance
+    m.run('(function(){const f=phQcReconcile;phQcReconcile=function(po,r,l,x){const rc=f(po,r,l,x);if(rc&&rc.ok&&rc.phase==="receiving")rc.phase="ready";return rc;};})()');
+    const n=m.log.writes.length;
+    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    return!c.ok&&/outside the tolerance|do not allow a plain close/.test(c.error||c.message||J(c))&&m.log.writes.length===n&&m.store['po_qc_recon/'+P].status==='locked';
+  },
+  'CV: "ready" with a verdict state that lies (exact) on a short total is refused by the tolerance check alone':async(o)=>{
+    const m=mk(o);seedPo(m,{flow:2});
+    const a=await add(m,'faizan',{S:20,M:20,L:40,XL:20},0);if(!a.ok)return false;
+    m.run('(function(){const f=phQcReconcile;phQcReconcile=function(po,r,l,x){const rc=f(po,r,l,x);if(rc&&rc.ok&&rc.phase==="receiving"){rc.phase="ready";rc.verdict.state="exact";}return rc;};})()');
+    const n=m.log.writes.length;
+    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    return!c.ok&&/outside the tolerance of 2/.test(c.error||c.message||J(c))&&m.log.writes.length===n;
+  },
+  'CV: the honest closes still go through: 118 of 120 plain, 117 of 120 by a manager with a reason':async(o)=>{
+    const m=mk(o);seedPo(m,{flow:2});
+    const a=await add(m,'faizan',{S:20,M:38,L:40,XL:20},0);if(!a.ok)return false;
+    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const m2=mk(o);seedPo(m2,{flow:2});
+    const b=await add(m2,'faizan',{S:20,M:37,L:40,XL:20},0);if(!b.ok)return false;
+    const d=await m2.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1,reason:'three lost in line',cause:'lost_in_line'})+')');
+    return c.ok&&c.action==='close'&&d.ok&&d.action==='close_short';
   }
 };
 
@@ -530,5 +585,15 @@ module.exports=async function(){
   await brk2('activity: the void reason written into the detail',{[Q]:[["+out.lot.total+' pcs');","+out.lot.total+' pcs '+why);"]]},N('activity: the eight QC actions'));
   await brk2('activity: the adopt logged under the old string (ph-write.js)',{[W]:[["'QC legacy receipts adopted'","'QC old receipts adopted'"]]},N('activity: the eight QC actions'));
   await brk2('activity: the relock logged under the old string',{[Q]:[["_phLog('QC cut relocked',","_phLog('QC cut snapshot replaced',"]]},N('activity: the eight QC actions'));
+  // ── 24 Dec 2026: the close verdict check, each guard undone fails its named check ──
+  await brk2('CV: the lots total not compared with the verdict',{[Q]:[["  if(t.recv!==rv.total)return","  if(false)return"]]},N('CV: a verdict whose received total'));
+  await brk2('CV: the check never called by the close',{[Q]:[["{const vp=phQcCloseVerdictProblem(rc,snap,action,lr.rows);if(vp)throw _phRefuse('refused',vp);}",""]]},N('CV: a verdict whose received total'));
+  await brk2('CV: the check never called by the close (phase that lies)',{[Q]:[["{const vp=phQcCloseVerdictProblem(rc,snap,action,lr.rows);if(vp)throw _phRefuse('refused',vp);}",""]]},N('CV: "ready" is refused when the numbers say short'));
+  await brk2('CV: a plain close not required to be in phase ready',{[Q]:[["  if(action==='close'&&(snap.phase!=='ready'||['exact','within','over'].indexOf(snap.state)<0))return","  if(false)return"]]},N('CV: an OLDER per-size PO'));
+  await brk2('CV: the tolerance not applied to a plain close',{[Q]:[["    if(action==='close'&&!inside)return","    if(false)return"]]},N('CV: "ready" with a verdict state that lies'));
+  await brk2('CV: the tolerance not applied to a plain close (boundaries)',{[Q]:[["    if(action==='close'&&!inside)return","    if(false)return"]]},N('CV: the verdict boundaries'));
+  await brk2('CV: a close-short inside the tolerance allowed',{[Q]:[["    if(action==='close_short'&&inside)return","    if(false)return"]]},N('CV: the verdict boundaries'));
+  await brk2('CV: the tolerance taken as 3 %',{[Q]:[["const tol=phQcTolerance(t.cut,snap.tolPct).pieces;","const tol=phQcTolerance(t.cut,3).pieces;"]]},N('CV: the verdict boundaries'));
+  await brk2('CV: a wrong allowance in the verdict accepted',{[Q]:[["    if(t.allow!==tol)return","    if(false)return"]]},N('CV: the verdict boundaries'));
   return s;
 };
