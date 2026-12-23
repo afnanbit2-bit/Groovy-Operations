@@ -1696,7 +1696,7 @@ function renderPage(id){
   else if(id==='packing')m.innerHTML=renderPacking();
   else if(id==='qc-dept'){if(typeof qcdRenderPage==='function')qcdRenderPage(m);else m.textContent='';}   // QC Department (js/qc-dept.js, loads after this file: typeof, fails closed)
   else if(id==='qc-disposition')m.innerHTML=renderQCDisposition();
-  else if(id==='bstock'){if(!_bstockLoaded){m.innerHTML=gvSkeleton(6);loadBstockData().then(()=>{if(currentPage===id)m.innerHTML=renderBstock();});}else m.innerHTML=renderBstock();}
+  else if(id==='bstock'){if(!_bstockLoaded){m.innerHTML='<div class="empty" style="padding:12px;text-align:center">Reading B-stock…</div>'+gvSkeleton(6);loadBstockData().then(()=>{if(currentPage===id)m.innerHTML=renderBstock();});}else m.innerHTML=renderBstock();}
   else if(id==='fulfillment'){if(!fulfillReportsLoaded){m.innerHTML=gvSkeleton(6);loadFulfillmentData().then(()=>{if(currentPage===id)m.innerHTML=renderFulfillmentPage();});}else m.innerHTML=renderFulfillmentPage();}
   else if(id==='activity'){loadActivity();return;}
   else if(id==='monitor'){loadMonitor();return;}

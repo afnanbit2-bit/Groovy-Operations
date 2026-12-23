@@ -116,7 +116,7 @@ function checks(S){
   r=run(GOOD_ACT(),drop('packingReceipts',()=>false));
   ok('totals: PO with suspected counted',r.totals.poWithSuspected===1&&r.totals.suspected===2);
   // gate
-  ok('access: only afnan, ammar, mustafa',S.qcdcCan('afnan')&&S.qcdcCan('Ammar')&&S.qcdcCan('mustafa')&&!S.qcdcCan('arfat')&&!S.qcdcCan('')&&!S.qcdcCan('constructor')&&!S.qcdcCan('faizan'));
+  ok('access: only afnan, ammar, mustafa, and claude (the QA harness: it reads, this screen writes nothing)',S.qcdcCan('claude')&&S.qcdcCan('afnan')&&S.qcdcCan('Ammar')&&S.qcdcCan('mustafa')&&!S.qcdcCan('arfat')&&!S.qcdcCan('')&&!S.qcdcCan('constructor')&&!S.qcdcCan('faizan'));
   return C;
 }
 
@@ -150,7 +150,7 @@ brk('size not compared','String(c.e.size)===String(ex.size)','true','flagged');
 brk('unknown PO counted as a loss','T.unknownPo++;slot(P.po).unparsed.push','T.suspected++;slot(P.po).unparsed.push','unknown-PO');
 brk('exact quantity not required','const exact=cands.find(c=>c.qty===ex.qty);','const exact=cands[0];','different quantity');
 brk('unreadable rows ignored','T.unparsed++;','','unreadable');
-brk('gate widened','QCDC_USERS=Object.freeze([\'afnan\',\'ammar\',\'mustafa\'])','QCDC_USERS=Object.freeze([\'afnan\',\'ammar\',\'mustafa\',\'arfat\'])','access');
+brk('gate widened','QCDC_USERS=Object.freeze([\'afnan\',\'ammar\',\'mustafa\',\'claude\'])','QCDC_USERS=Object.freeze([\'afnan\',\'ammar\',\'mustafa\',\'claude\',\'arfat\'])','access');
 brk('B-stock voided item counted','if(_qcdcIsVoidRow(it))return;','','voided B-stock');
 brk('first " by " not used','detail.indexOf(\' by \')','detail.lastIndexOf(\' by \')','contains');
 

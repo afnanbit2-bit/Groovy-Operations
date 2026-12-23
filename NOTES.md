@@ -744,3 +744,10 @@
 - Policy: `deductionCapOn` (toggle, default On) and `deductionCapPct` (whole 1-100, default 50, `disabledWhen:'deductionCapOn'`) added to POLICY_DEFS in js/hrm.js and hrm-portal/src/logic/policy.ts (parity test compares them); no firestore.rules change (hrm_policies update is owner-only for any key).
 - Files: js/payslip-screen.js, js/payroll-individual.js, js/hrm.js; hrm-portal PayslipDialog.vue, DraftBar.vue, Policy.vue, logic/{payslip,payrollDraft,policy}.ts, stores/payrollWriter.ts, data/devFixtures.ts (?devcap=1 capped slip is now a draft); tests/payslip-cap-override.test.js, hrm-portal/tests/payroll.capOverride.test.ts.
 - Gotcha: the dev fixture is in memory, so a full page reload resets a saved policy change (checked in the browser test).
+
+## QC small PR (23 Dec 2026, branch claude/project-thread-krq7xu, cache v505)
+- QA (claude, session.qa) READ-ONLY in QC dept + data check: js/qc-dept.js QCD_VIEW + QCD_USERS.claude; js/qc-datacheck.js QCDC_USERS; js/production.js _qcQaView/_qcQaRefused (6 classic writers + 4 buttons); tests/qc-qa-readonly.test.js (new); shell/retire/m2/datacheck tests adjusted.
+- Live POs banner when recon>=1500 / lots>=3000 (qc-dept.js _qcdPaintList, _qcdStage.truncated). B-Stock standalone cold load: "Reading B-stock…" line (shared.js).
+- tests/rules-emulator-qc.js: haris now accepted for receive/over-lot; still refused for close short (manager step). Not in run.js.
+- tests/qc-dept-receiving.test.js: 'void ownership' break target made unique (lot void only; the entry-void twin is not covered there).
+- docs/claude/qc-department.md: M2 + QA sections, phase-2 Haris text marked superseded.

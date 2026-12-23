@@ -9,7 +9,7 @@
    are not looked at. The activity read is bounded (newest QCDC_LIMIT rows); older rows are not checked and the screen says so.
    The activity strings are the EXACT templates of js/production.js (packRecord, bookTransfer, qcRecord, qcResolveRework, bstockAssign). */
 
-const QCDC_USERS=Object.freeze(['afnan','ammar','mustafa']);   // by USERNAME, fails closed
+const QCDC_USERS=Object.freeze(['afnan','ammar','mustafa','claude']);   // by USERNAME, fails closed; 'claude' = the QA harness (this screen only reads)
 const QCDC_LIMIT=3000;
 const QCDC_WINDOW_MS=15*60*1000;   // the entry's ts is taken before the write, the log row after it
 const QCDC_ACTIONS=Object.freeze({'Packing receipt':'receipt','Stock transfer':'transfer','QC disposition':'disposition','QC rework resolved':'rework','B-stock boxed':'bstock','B-stock carton transferred':'carton'});
