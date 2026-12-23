@@ -28,6 +28,7 @@ It previews on `live/LATEST.rules` of `origin/rules-live-log` (no key, no Google
 | `allow_removed_blocks` | match paths removed on purpose, comma separated; `ALL` for a rollback |
 | `max_nodes` | lower the node ceiling for this request (it cannot raise it) |
 | `override_lock` | reason to publish although the other session holds a fresh `PUBLISHING:` line |
+| `database` | `(default)` (absent) or a named database id (4-63 chars). Per-database files on the log branch: `live/<id>/LATEST.*`, `LEDGER-<id>.md`. Protocol doc, "Named databases" |
 | `expected_live_md5` | optional pin on the BASE for a patch; required for a snapshot |
 | `candidate_ref`, `candidate_path`, `expected_candidate_md5` | SNAPSHOT (a finished file): rollback only. Stops when live is not `expected_live_md5` |
 
@@ -112,5 +113,6 @@ Workload Identity Federation: GitHub's OIDC token is exchanged for a Google toke
     node tools/rules/publish/test/unit.test.js          # strip = the shell pipeline, block list, error classes, ledger row
     node tools/rules/publish/test/patch.unit.test.js    # edits, request files, lock, expiry, diff, the diet + its proof on real texts
     node tools/rules/publish/test/e2e.test.js           # snapshot flow against the mock Rules API: sequence, every stop
+    node tools/rules/publish/test/database.e2e.test.js  # named database: release path, FIRST release (POST), patch (PATCH), default untouched, request.js validation
     node tools/rules/publish/test/patch.e2e.test.js     # patch flow: preview, stale base, conflict, pin, lock, expiry, concurrent publish, resolve.js, record.sh
-All four run in job `preview` before anything else. The two patch suites take real live files as arguments (`live-A.rules live-B.rules`).
+All five run in job `preview` before anything else. The two patch suites take real live files as arguments (`live-A.rules live-B.rules`).

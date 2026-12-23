@@ -1,0 +1,1048 @@
+// Groovy Operations -- Firestore rules for the NAMED DATABASE `hrm` (project groovy-gatepass). NOT the default database.
+// Publish target: database "hrm" via the publish-firestore-rules workflow (database input). Never firebase deploy from a computer.
+// Source of every block: the LIVE (default) ruleset, md5 6cd1f06b54fec280e486e66db336715d (rules-candidates/live-2026-12-22-6cd1f06b.rules), kept in its compacted form.
+// Cross-database reads do not exist in rules: every get()/exists()/getAfter()/existsAfter() below names an HRM-database collection only
+// (employees, staff_directory, payslips, hrm_discounts, loan_limits, job_openings, purchase_prices). Default-deny: no catch-all.
+// Helpers are copied from the default file (pure email / claim based). Keep them in step by hand when roles change.
+rules_version = '2';
+service cloud.firestore {
+match /databases/{database}/documents {
+function isQa() {
+return request.auth != null
+&& (rtk().get('email', '') == 'claude@groovy.op'
+|| ruid() == '8TKOO3GKhBb0NSEEK15LFTIAshI2');
+}
+function isDenimExternal() {
+return request.auth != null
+&& request.auth.token.get('email', '') in ['baberb26@gmail.com','takhlique@baberenterprises.biz','accounts@baberenterprises.biz','ahmed@baberenterprises.biz'];
+}
+function signedIn() { return request.auth != null && !isQa() && !isDenimExternal(); }
+function strM(v, hi) { return v is string && v.size() <= hi; }
+function intB(v, lo, hi) { return v is int && v >= lo && v <= hi; }
+function kEq(m, l) { return m.keys().hasOnly(l) && m.keys().hasAll(l); }
+function dko(l) { return dk(rqd(), rsd()).hasOnly(l); }
+function qin() { return isQaRead() || signedIn(); }
+function qom() { return isQaRead() || isOM(); }
+function ruid() { return request.auth.uid; }
+function dp(c, id) { return /databases/$(database)/documents/$(c)/$(id); }
+function isQaRead() { return isQa() && request.method in ['get', 'list']; }
+function rqd() { return request.resource.data; }
+function rsd() { return resource.data; }
+function rtk() { return request.auth.token; }
+function strB(v, lo, hi) { return v is string && v.size() >= lo && v.size() <= hi; }
+function kOnly(m, l) { return m.keys().hasOnly(l); }
+function kAll(m, l) { return m.keys().hasAll(l); }
+function dk(a, b) { return a.diff(b).affectedKeys(); }
+function rqg(k, dflt) { return rqd().get(k, dflt); }
+function rsg(k, dflt) { return rsd().get(k, dflt); }
+function nearMs(v, n) { return math.abs(v - request.time.toMillis()) <= n; }
+function userEmail() { return rtk().email; }
+function isOwner() {
+return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op'];
+}
+function isManager() {
+return signedIn() && userEmail() in ['mustafa@groovy.op','arfat@groovy.op'];
+}
+function isOM() { return isOwner() || isManager(); }
+function isMustafa() {
+return signedIn() && userEmail() == 'mustafa@groovy.op';
+}
+function isPatternAdmin() { return isOwner() || isMustafa(); }
+function isFulfil() { return signedIn() && rtk().get('email', '') == 'umair@groovy.op'; }
+function phBy(u) { return u is string && (u + '@groovy.op') == userEmail(); }
+function phIsDayStr(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
+function dsLadderShape(l) {
+return l is map && kEq(l, ['P1','P2','P3','P4','P5'])
+&& intB(l.P1, 0, 100)
+&& intB(l.P2, 0, 100)
+&& intB(l.P3, 0, 100)
+&& intB(l.P4, 0, 100)
+&& intB(l.P5, 0, 100);
+}
+function dsMirrorsPolicy(l) {
+let pl = getAfter(/databases/$(database)/documents/hrm_policies/main).data.get('discountLadder', {});
+return l.P1 == pl.get('P1', 10) && l.P2 == pl.get('P2', 15) && l.P3 == pl.get('P3', 20)
+&& l.P4 == pl.get('P4', 25) && l.P5 == pl.get('P5', 25);
+}
+function dsOk() {
+let n = rqd();
+return isOwner()
+&& kEq(n, ['ladder','updatedAt','updatedBy'])
+&& n.updatedAt is int
+&& n.updatedBy == userEmail().split('@')[0]
+&& dsLadderShape(n.ladder)
+&& dsMirrorsPolicy(n.ladder);
+}
+function hppOk(d) {
+return kEq(d, ['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveAnnualAfterMonths','leaveHolidays','updatedAt'])
+&& d.leaveActive is bool && strM(d.leaveFrom, 10) && strB(d.leaveYearStart, 5, 5)
+&& intB(d.leaveDaysAnnual, 0, 366) && intB(d.leaveDaysCasual, 0, 366) && intB(d.leaveDaysSick, 0, 366)
+&& d.leaveHalfDayValue in [0.5, 1] && intB(d.leaveHalfDayMonthlyCap, 0, 31) && d.leaveAutoDeduct is bool && intB(d.leaveAnnualAfterMonths, 0, 36)
+&& d.leaveHolidays is list && d.leaveHolidays.size() <= 60
+&& d.updatedAt is int;
+}
+function pieceOwnerKeys() {
+return ['cutMasterAlias','referenceIncome','referenceIncomeBasis','referenceIncomeWeeks',
+'referenceIncomeFromSlips','referenceIncomeSetAt','referenceIncomeSetBy','referenceIncomeNote'];
+}
+function empMe() { return userEmail().split('@')[0].lower(); }
+function empIsMine(d) { return d.get('username', '') is string && d.get('username', '').lower().trim() == empMe(); }
+function empSelfKeys() {
+return ['username','basicSalary','paygrade','paygradeBasis','paygradeFrom','paygradeSetAt','paygradeSetBy',
+'payType','payCycle','onPayroll','bankAccount','cnic','status','deactivatedReason','deactivatedAt','exitDate',
+'advanceBalance','advanceClears','loanBalance','loanMonthlyDeduction','purchasingDeduction'];
+}
+function empSelfOk() {
+return isOwner()
+|| !(empIsMine(rsd()) || empIsMine(rqd()))
+|| !dk(rqd(), rsd()).hasAny(empSelfKeys());
+}
+function empReadOwn(id) {
+return signedIn()
+&& ( empIsMine(rsd()) || rtk().get('empId', '') == id );
+}
+function psExt(d) { return d.get('paidExternally', false) == true; }
+function psExtOk(id) {
+let d = rqd();
+return d.id == id && d.status == 'paid'
+&& d.recordedBy == userEmail().split('@')[0]
+&& d.advanceDeduction == 0 && d.loanDeduction == 0
+&& d.grossSalary is int && d.totalDeductions is int && d.netPayable is int
+&& d.netPayable >= 0
+&& d.netPayable == d.grossSalary - d.totalDeductions
+&& d.paidOn is string && d.paidOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+}
+function pieceAdjOk(d, old) {
+return isOwner() || d.get('pieceAdjustment', null) == old.get('pieceAdjustment', null);
+}
+function psReadOwn() {
+let e = rsg('employeeId', '');
+return signedIn() && e is string && e.size() > 0
+&& ( rtk().get('empId', '') == e
+|| empIsMine(get(dp('employees', e)).data) );
+}
+function sdMirrors(id) {
+let d = rqd();
+let e = get(dp('employees', id)).data;
+return kEq(d, ['employeeId','name','department','designation','grade','active','updatedAt','updatedBy'])
+&& d.employeeId == id
+&& d.name == e.get('name', '')
+&& d.department == e.get('department', '')
+&& d.designation == e.get('designation', '')
+&& d.grade == e.get('paygrade', '')
+&& d.active == (e.get('status', 'active') != 'inactive')
+&& d.updatedAt is int
+&& d.updatedBy == userEmail().split('@')[0];
+}
+function pbuyUser() { return userEmail().split('@')[0]; }
+function pbuyNear(ms) { return ms is int && nearMs(ms, 300000); }
+function pbuyPktDay(ahead) {
+let m = request.time.toMillis() + 18000000 + ahead;
+return m - m % 86400000;
+}
+function pbuyDayMs(s) {
+let p = s.split('-');
+return timestamp.date(int(p[0]), int(p[1]), int(p[2])).toMillis();
+}
+function pbuyDateOk(s) {
+return s is string && s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+&& pbuyDayMs(s) <= pbuyPktDay(300000)               // not in the future (5 minutes of clock slack)
+&& pbuyDayMs(s) >= pbuyPktDay(0) - 604800000;       // at most 7 days back
+}
+function pbuyCreateOk(id) {
+let d  = rqd();
+let sd = get(dp('staff_directory', d.employeeId)).data;
+let pr = get(dp('purchase_prices', d.variantId)).data;
+let ld = get(/databases/$(database)/documents/hrm_discounts/current).data.ladder;
+return id.matches('^EP-[0-9]{8}-[A-Za-z0-9]{8}$')
+&& kEq(d, ['employeeId','employeeName','grade','discountPct','variantId','sku','productTitle','color','size','articleName',
+'qty','unitPrice','listTotal','discount','finalPrice','date','createdAt','enteredBy','enteredByName','status','billedOnPayslip','billedAt',
+'erpStockDone','stockAtEntry','snapshotDay','stockWarn','note'])
+&& d.status == 'recorded' && d.billedOnPayslip == '' && d.billedAt == null && d.erpStockDone == false
+&& d.employeeId is string && d.employeeId.matches('^[A-Za-z0-9_-]{1,64}$')
+&& sd.active == true && d.employeeName == sd.name && d.grade == sd.grade
+&& d.grade in ['P1','P2','P3','P4','P5'] && d.discountPct is int && d.discountPct == ld[d.grade]
+&& d.variantId is string && d.variantId.matches('^[0-9]{1,24}$')
+&& pr.get('status', '') == 'active'
+&& d.sku == pr.get('sku', '') && d.productTitle == pr.get('product_title', '')
+&& d.color == pr.get('color', '') && d.size == pr.get('size', '')
+&& pr.price is number && pr.price > 0 && math.floor(pr.price) == pr.price
+&& d.unitPrice is int && d.unitPrice == math.floor(pr.price)
+&& intB(d.qty, 1, 50)
+&& d.listTotal is int && d.listTotal == d.unitPrice * d.qty
+&& d.discount is int && d.discount == math.floor((d.listTotal * d.discountPct + 50) / 100)
+&& d.finalPrice is int && d.finalPrice == d.listTotal - d.discount
+&& pbuyDateOk(d.date)
+&& pbuyNear(d.createdAt)
+&& d.enteredBy == pbuyUser() && strB(d.enteredByName, 0, 60)
+&& strB(d.articleName, 1, 200)
+&& strB(d.note, 0, 200)
+&& (d.stockAtEntry == null || d.stockAtEntry is int)
+&& strB(d.snapshotDay, 0, 10)
+&& d.stockWarn in ['','zero','negative','stale','missing','unread'];
+}
+function pbuyVoidOk() {
+let r = rsd(); let n = rqd();
+return isOwner()
+&& r.status in ['recorded','billed'] && n.status == 'void'
+&& dko(['status','voidReason','voidedBy','voidedByName','voidedAt','voidedFrom','creditAmount','creditOpen','creditSlipId'])
+&& strB(n.voidReason, 1, 300)
+&& n.voidedBy == pbuyUser() && strB(n.voidedByName, 0, 60)
+&& pbuyNear(n.voidedAt) && n.voidedFrom == r.status
+&& n.creditAmount is int && n.creditAmount == (r.status == 'billed' ? r.finalPrice : 0)
+&& (n.creditOpen == (r.status == 'billed') || (r.finalPrice == 0 && n.creditOpen == false))
+&& n.creditSlipId == '';
+}
+function pbuyBillOk() {
+let r = rsd(); let n = rqd();
+let s = getAfter(dp('payslips', n.billedOnPayslip)).data;
+return (isOwner() || isMustafa())
+&& r.status == 'recorded' && n.status == 'billed'
+&& dko(['status','billedOnPayslip','billedAt'])
+&& strB(n.billedOnPayslip, 1, 120)
+&& pbuyNear(n.billedAt)
+&& s.status == 'paid' && s.employeeId == r.employeeId
+&& resource.id in s.purchaseIds
+&& s.periodEnd >= r.date;
+}
+function pbuyCreditOk() {
+let r = rsd(); let n = rqd();
+let s = getAfter(dp('payslips', n.creditSlipId)).data;
+return (isOwner() || isMustafa())
+&& r.status == 'void' && r.creditOpen == true && r.creditAmount is int && r.creditAmount > 0 && n.creditOpen == false
+&& dko(['creditOpen','creditSlipId','creditAppliedAt'])
+&& strB(n.creditSlipId, 1, 120)
+&& pbuyNear(n.creditAppliedAt)
+&& s.status == 'paid' && s.employeeId == r.employeeId
+&& resource.id in s.creditIds;
+}
+function pbuyReturnOk() {
+let r = rsd(); let n = rqd();
+return (isFulfil() || isOwner())
+&& r.status == 'void' && r.erpStockDone == true && r.get('erpReturnDone', false) == false
+&& n.erpReturnDone == true
+&& dko(['erpReturnDone','erpReturnAt','erpReturnBy'])
+&& n.erpReturnBy == pbuyUser() && pbuyNear(n.erpReturnAt);
+}
+function pbuyErpOk() {
+let r = rsd(); let n = rqd();
+return (isFulfil() || isOwner())
+&& r.status != 'void' && r.erpStockDone == false && n.erpStockDone == true
+&& dko(['erpStockDone','erpDoneAt','erpDoneBy'])
+&& n.erpDoneBy == pbuyUser() && pbuyNear(n.erpDoneAt);
+}
+function prateCreateOk() {
+let d = rqd();
+return kEq(d, ['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
+&& d.operation == 'cutting' && d.status == 'active'
+&& d.articleCode is string && (d.articleCode == '' || d.articleCode.matches('^[A-Z0-9-]{2,20}$'))
+&& d.unit in ['piece','dozen']
+&& intB(d.ratePaisa, 1, 10000000)
+&& d.effectiveFrom is string && d.effectiveFrom.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+&& pbuyDayMs(d.effectiveFrom) > 0
+&& pbuyNear(d.createdAt)
+&& d.createdBy == pbuyUser()
+&& strB(d.createdByName, 0, 60)
+&& strB(d.note, 0, 200);
+}
+function prateVoidOk() {
+let n = rqd();
+return isOwner()
+&& rsg('status', '') == 'active' && n.status == 'void'
+&& dk(n, rsd()).hasOnly(['status','voidReason','voidedBy','voidedAt'])
+&& dk(n, rsd()).hasAll(['status','voidReason','voidedBy','voidedAt'])
+&& strB(n.voidReason, 1, 300)
+&& n.voidedBy == pbuyUser() && pbuyNear(n.voidedAt);
+}
+function pieceLockOk(gpId) {
+let d = rqd();
+return kEq(d, ['gpId','slipId','employeeId','qty','paidAt','by'])
+&& d.gpId == gpId
+&& strB(d.slipId, 1, 200)
+&& strB(d.employeeId, 1, 200)
+&& intB(d.qty, 0, 1000000)
+&& pbuyNear(d.paidAt)
+&& d.by == pbuyUser();
+}
+function lnCalcCore(n) {
+return n.employeeId is string && n.employeeId.size() > 0
+&& n.calcInstallment is int && n.calcInstallment > 0
+&& intB(n.calcMonths, 1, 60)
+&& n.gradeAtApproval in ['P1','P2','P3','P4','P5']
+&& n.principal is int && n.principal > 0
+&& n.interestAmount is int && n.interestAmount >= 0
+&& n.totalAmount is int && n.totalAmount > 0
+&& n.totalAmount == n.principal + n.interestAmount
+&& n.monthlyDeduction == n.calcInstallment
+&& n.remainingBalance == n.totalAmount
+&& n.paymentHistory == [];
+}
+function lnCreateOk() {
+let n = rqd();
+return (isOwner() || isMustafa())
+&& lnCalcCore(n)
+&& n.requestedBy == pbuyUser()
+&& ((n.status == 'pending' && n.get('approvedAt', null) == null)
+|| (isOwner() && n.status == 'active' && n.approvedAt is int && n.approvedByU == pbuyUser()));
+}
+function lnOwnerUpdateOk() {
+let d = rsd();
+let n = rqd();
+return isOwner()
+&& (n.get('status', '') != 'pending' || d.get('status', '') == 'pending')
+&& (d.get('status', '') != 'pending' || n.get('status', '') == 'pending'
+|| (n.get('status', '') == 'active' && lnCalcCore(n) && n.approvedAt is int && n.approvedByU == pbuyUser()
+&& n.get('requestedBy', null) == d.get('requestedBy', null))
+|| (n.get('status', '') == 'rejected' && n.rejectedAt is int && n.rejectedBy == pbuyUser())
+|| n.get('status', '') == 'removed');
+}
+function lnMustafaUpdateOk() {
+let d = rsd();
+let n = rqd();
+let k = dk(n, d);
+return isMustafa()
+&& ((d.status == 'active' && n.status == 'paused' && k.hasOnly(['status']))
+|| (d.status == 'paused' && n.status == 'active' && k.hasOnly(['status']))
+|| (d.status == 'active' && n.status == 'active' && k.hasOnly(['remainingBalance','paymentHistory']))
+|| (d.status == 'active' && n.status == 'completed' && k.hasOnly(['remainingBalance','paymentHistory','status','completedAt'])
+&& n.remainingBalance == 0 && n.completedAt is int)
+|| (!empIsMine(get(dp('employees', d.employeeId)).data) && ((d.status == 'pending' && n.status == 'active' && n.approvedAt is int && n.approvedByU == pbuyUser() && n.get('editedBy', '') != pbuyUser()
+&& n.get('override', null) == null
+&& k.hasOnly(['status','approvedBy','approvedByU','approvedAt','startMonth','endMonth','policySnapshot','eligibility','override','gradeAtApproval','basisAmount','basisKind']))
+|| (n.get('editedBy', '') == pbuyUser() && d.status == n.status
+&& (k.hasOnly(['reason','notes','requestNote','editedAt','editedBy','editedByName']) && d.status in ['pending','active','paused']
+|| d.status == 'pending' && lnCalcCore(n) && k.hasOnly(['reason','requestNote','eligibility','calcInstallment','calcMonths','gradeAtApproval','principal','interestAmount','totalAmount','monthlyDeduction','totalMonths','basisAmount','basisKind','remainingBalance','editedAt','editedBy','editedByName']))))));
+}
+function isHrmExcuser() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }
+function hrmExcuseOk(d, id) {
+return kEq(d, ['employeeId','employeeName','date','kind','reason','by','byName','at'])
+&& strB(d.employeeId, 1, 64)
+&& strB(d.employeeName, 0, 80)
+&& phIsDayStr(d.date)
+&& d.kind in ['early','missingOut']
+&& d.reason in ['machine_fault','genuine_mistake']
+&& id == d.employeeId + '_' + d.date + '_' + d.kind
+&& phBy(d.by)
+&& strB(d.byName, 0, 60)
+&& d.at is number && nearMs(d.at, 300000);
+}
+function hrmOtMinutesOk(d) {
+return intB(d.computedMinutes, 1, 1440)
+&& d.approvedMinutes is int && d.approvedMinutes >= 0 && d.approvedMinutes <= d.computedMinutes
+&& (d.status == 'approved' || d.approvedMinutes == 0);
+}
+function hrmOtCommonOk(d, id) {
+return strB(d.employeeId, 1, 64)
+&& strB(d.employeeName, 0, 80)
+&& phIsDayStr(d.date)
+&& id == d.employeeId + '_' + d.date
+&& d.kind in ['weekday','sunday','holiday']
+&& d.status in ['approved','rejected']
+&& hrmOtMinutesOk(d)
+&& phBy(d.by)
+&& strB(d.byName, 0, 60)
+&& d.at is number && nearMs(d.at, 300000);
+}
+function hrmOtCreateOk(d, id) {
+return kEq(d, ['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
+&& hrmOtCommonOk(d, id)
+&& d.edits is list && d.edits.size() == 0;
+}
+function hrmOtUpdateOk(d, r, id) {
+let n = r.edits.size();
+return kEq(d, ['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
+&& dk(d, r).hasOnly(['status','approvedMinutes','by','byName','at','edits'])
+&& hrmOtCommonOk(d, id)
+&& n <= 19
+&& d.edits is list && d.edits.size() == n + 1 && (n == 0 || d.edits[0:n] == r.edits)
+&& d.edits[n].keys().hasOnly(['status','approvedMinutes','by','byName','at'])
+&& d.edits[n].status == r.status && d.edits[n].approvedMinutes == r.approvedMinutes
+&& d.edits[n].by == r.by && d.edits[n].byName == r.byName && d.edits[n].at == r.at;
+}
+function hcorrTimeOk(t) { return t is string && t.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'); }
+function hcorrOpOk(o, act) {
+return o is map
+&& kEq(o, ['action','from','time','punchType'])
+&& o.action == act
+&& hcorrTimeOk(o.time)
+&& o.punchType in ['in','out']
+&& ((act == 'add' && o.from == '') || (act == 'replace' && hcorrTimeOk(o.from)));
+}
+function hcorrOpsOk(d) {
+let act = d.type == 'fix_time' ? 'replace' : 'add';
+return d.ops is list && d.ops.size() <= 2
+&& (d.ops.size() < 1 || hcorrOpOk(d.ops[0], act))
+&& (d.ops.size() < 2 || hcorrOpOk(d.ops[1], act))
+&& (d.ops.size() < 2 || d.ops[0].punchType != d.ops[1].punchType)
+&& ((d.type in ['add_punch','fix_time'] && d.ops.size() >= 1)
+|| d.type == 'day_present'
+|| (d.type == 'day_unpaid' && d.ops.size() == 0));
+}
+function hcorrCommonOk(d, id) {
+return strB(d.employeeId, 1, 64)
+&& strB(d.employeeName, 0, 80)
+&& phIsDayStr(d.date)
+&& id == d.employeeId + '_' + d.date
+&& d.type in ['add_punch','fix_time','day_present','day_unpaid']
+&& d.dayStatus == (d.type == 'day_present' ? 'present' : (d.type == 'day_unpaid' ? 'unpaid' : 'none'))
+&& hcorrOpsOk(d)
+&& strB(d.reason, 10, 300) && !d.reason.matches(' +')
+&& d.status in ['active','void']
+&& phBy(d.by)
+&& strB(d.byName, 0, 60)
+&& d.at is number && nearMs(d.at, 300000);
+}
+function hcorrCreateOk(d, id) {
+return kEq(d, ['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
+&& hcorrCommonOk(d, id)
+&& d.status == 'active'
+&& d.edits is list && d.edits.size() == 0;
+}
+function hcorrUpdateOk(d, r, id) {
+let n = r.edits.size();
+return kEq(d, ['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
+&& dk(d, r).hasOnly(['type','ops','dayStatus','reason','status','by','byName','at','edits'])
+&& hcorrCommonOk(d, id)
+&& n <= 18
+&& d.edits is list && d.edits.size() == n + 1 && (n == 0 || d.edits[0:n] == r.edits)
+&& d.edits[n].keys().hasOnly(['type','ops','dayStatus','reason','status','by','byName','at'])
+&& d.edits[n].type == r.type && d.edits[n].ops == r.ops && d.edits[n].dayStatus == r.dayStatus
+&& d.edits[n].reason == r.reason && d.edits[n].status == r.status
+&& d.edits[n].by == r.by && d.edits[n].byName == r.byName && d.edits[n].at == r.at;
+}
+function hleaveCommonOk(d) {
+return strB(d.employeeId, 1, 64)
+&& strB(d.employeeName, 0, 80)
+&& strB(d.employeeUsername, 0, 64)
+&& d.type in ['annual','casual','sick','unpaid']
+&& phIsDayStr(d.from) && phIsDayStr(d.to) && d.from <= d.to
+&& d.halfDay is bool && (!d.halfDay || d.from == d.to)
+&& d.dates is list && d.dates.size() >= 1 && d.dates.size() <= 60
+&& d.dates[0] >= d.from && d.dates[d.dates.size() - 1] <= d.to
+&& d.days is number && ((d.halfDay == true && d.days == 0.5) || (d.halfDay == false && d.days == d.dates.size()))
+&& strB(d.reason, 5, 300) && !d.reason.matches(' +')
+&& strB(d.requestedBy, 1, 64)
+&& strB(d.requestedByName, 0, 60)
+&& d.onBehalf is bool
+&& d.createdAt is number
+&& d.status in ['pending','approved','rejected','cancelled']
+&& d.decidedBy is string && strB(d.decidedByName, 0, 60)
+&& d.decidedAt is number
+&& strB(d.note, 0, 300)
+&& d.rev is number && d.edits is list;
+}
+function hleaveCreateOk(d) {
+return kEq(d, ['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+&& hleaveCommonOk(d)
+&& phBy(d.requestedBy)
+&& d.status == 'pending'
+&& d.createdAt > 0 && nearMs(d.createdAt, 300000)
+&& d.decidedBy == '' && d.decidedByName == '' && d.decidedAt == 0 && d.note == ''
+&& d.rev == 1 && d.edits.size() == 0;
+}
+function hleaveUpdateOk(d, r) {
+let n = r.edits.size();
+return kEq(d, ['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+&& dk(d, r).hasOnly(['status','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+&& hleaveCommonOk(d)
+&& ((r.status == 'pending' && d.status in ['approved','rejected','cancelled']) || (r.status == 'approved' && d.status == 'cancelled'))
+&& phBy(d.decidedBy)
+&& d.decidedAt > 0 && nearMs(d.decidedAt, 300000)
+&& (d.status == 'approved' || (d.note.size() >= 10 && !d.note.matches(' +')))
+&& (d.status != 'approved' || (d.decidedBy != d.employeeUsername
+&& d.decidedBy != get(dp('employees', d.employeeId)).data.get('username', '')))
+&& d.rev == r.rev + 1
+&& n <= 4
+&& d.edits.size() == n + 1 && (n == 0 || d.edits[0:n] == r.edits)
+&& d.edits[n].keys().hasOnly(['status','decidedBy','decidedByName','decidedAt','note','rev'])
+&& d.edits[n].status == r.status && d.edits[n].decidedBy == r.decidedBy && d.edits[n].decidedByName == r.decidedByName
+&& d.edits[n].decidedAt == r.decidedAt && d.edits[n].note == r.note && d.edits[n].rev == r.rev;
+}
+function hexitAuditOk(a) {
+return a is map && kEq(a, ['at','by','byName','action','note'])
+&& phBy(a.by) && a.byName is string && a.byName.size() <= 60
+&& a.at is number && math.abs(a.at - request.time.toMillis()) <= 300000
+&& a.action is string && a.action.size() >= 1 && a.action.size() <= 40
+&& a.note is string && a.note.size() <= 300;
+}
+function hexitItemOk(it, k) {
+return it is map && kEq(it, ['key','label','done','by','byName','at','note'])
+&& it.key == k && it.label is string && it.label.size() <= 60
+&& it.done is bool && it.by is string && it.byName is string && it.byName.size() <= 60 && it.at is number
+&& it.note is string && it.note.size() <= 200
+&& (it.done ? (it.by.size() >= 1 && it.at > 0) : (it.by == '' && it.at == 0 && it.note == ''));
+}
+function hexitFreshList() {
+return [
+{'key':'loans','label':'Loans cleared','done':false,'by':'','byName':'','at':0,'note':''},
+{'key':'advances','label':'Advances cleared','done':false,'by':'','byName':'','at':0,'note':''},
+{'key':'store','label':'Store items returned','done':false,'by':'','byName':'','at':0,'note':''},
+{'key':'idcard','label':'ID card returned','done':false,'by':'','byName':'','at':0,'note':''},
+{'key':'keys','label':'Keys / locker returned','done':false,'by':'','byName':'','at':0,'note':''},
+{'key':'other','label':'Other (write what in the note)','done':false,'by':'','byName':'','at':0,'note':''}
+];
+}
+function hexitItemMoveOk(n, o, k) {
+return n == o || (hexitItemOk(n, k) && (n.done ? (phBy(n.by) && math.abs(n.at - request.time.toMillis()) <= 300000) : true));
+}
+function hexitCommonOk(d, id) {
+return d.employeeId is string && d.employeeId == id && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
+&& d.employeeName is string && d.employeeName.size() <= 80
+&& d.employeeUsername is string && d.employeeUsername.size() <= 64
+&& d.type in ['resignation','termination','end_of_contract','other']
+&& phIsDayStr(d.noticeGivenDate) && phIsDayStr(d.lastWorkingDay) && d.noticeGivenDate <= d.lastWorkingDay
+&& d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300 && !d.reason.matches(' +')
+&& d.noticeNote is string && d.noticeNote.size() <= 300
+&& d.status in ['draft','notice','clearance','settled','closed','void']
+&& d.voidReason is string && d.voidReason.size() <= 300
+&& (d.status != 'void' || (d.voidReason.size() >= 10 && !d.voidReason.matches(' +')))
+&& (d.status == 'void' || d.voidReason == '')
+&& d.settlement is map
+&& d.checklist is list && d.checklist.size() == 6
+&& d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 64
+&& d.createdByName is string && d.createdByName.size() <= 60
+&& d.createdAt is number && d.updatedAt is number && d.rev is number
+&& d.audit is list && d.audit.size() >= 1 && d.audit.size() <= 80;
+}
+function hexitCreateOk(d, id) {
+return kEq(d, ['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
+&& hexitCommonOk(d, id)
+&& d.checklist == hexitFreshList()
+&& d.status == 'draft' && d.settlement.size() == 0
+&& phBy(d.createdBy)
+&& d.createdAt > 0 && math.abs(d.createdAt - request.time.toMillis()) <= 300000
+&& d.updatedAt == d.createdAt
+&& d.rev == 1 && d.audit.size() == 1 && hexitAuditOk(d.audit[0]);
+}
+function hexitSettlePrepOk(n) {
+return n is map && kEq(n, ['state','net','figures','warnings','input','policy','preparedBy','preparedByName','preparedAt','approvedBy','approvedByName','approvedAt'])
+&& n.state == 'prepared' && n.net is number && n.net >= 0 && n.net == math.floor(n.net)
+&& n.figures is map && n.warnings is list && n.input is map && n.policy is map
+&& phBy(n.preparedBy) && n.preparedByName is string && n.preparedByName.size() <= 60
+&& n.preparedAt is number && math.abs(n.preparedAt - request.time.toMillis()) <= 300000
+&& n.approvedBy == '' && n.approvedByName == '' && n.approvedAt == 0;
+}
+function hexitSettleApproveOk(n, o) {
+return o.size() > 0 && o.state == 'prepared' && n.state == 'approved'
+&& dk(n, o).hasOnly(['state','approvedBy','approvedByName','approvedAt'])
+&& phBy(n.approvedBy) && n.approvedByName is string && n.approvedByName.size() <= 60
+&& n.approvedAt is number && math.abs(n.approvedAt - request.time.toMillis()) <= 300000
+&& (o.net == 0 || n.approvedBy != o.preparedBy);
+}
+function hexitSettleMoveOk(d, r) {
+return (r.status == 'void' && d.status == 'draft' && d.settlement.size() == 0)
+|| (r.status == 'clearance' && d.status == 'clearance'
+&& ((r.settlement.size() == 0 || r.settlement.state == 'prepared') && hexitSettlePrepOk(d.settlement)
+|| hexitSettleApproveOk(d.settlement, r.settlement)));
+}
+function hexitSettledOk(d) {
+return d.settlement.size() > 0 && d.settlement.state == 'approved'
+&& d.checklist[0].done && d.checklist[1].done && d.checklist[2].done && d.checklist[3].done && d.checklist[4].done && d.checklist[5].done;
+}
+function hexitMoveOk(a, b) {
+return (a == b && a in ['draft','notice','clearance'])
+|| (a == 'draft' && b in ['notice','void'])
+|| (a == 'notice' && b in ['clearance','void'])
+|| (a == 'clearance' && b in ['settled','void'])
+|| (a == 'settled' && b in ['closed','void'])
+|| (a == 'closed' && b == 'void')
+|| (a == 'void' && b == 'draft');
+}
+function hexitUpdateOk(d, r, id) {
+let n = r.audit.size();
+return kEq(d, ['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
+&& dk(d, r).hasOnly(['type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','voidReason','checklist','settlement','updatedAt','rev','audit'])
+&& hexitCommonOk(d, id)
+&& hexitMoveOk(r.status, d.status)
+&& ((d.type == r.type && d.noticeGivenDate == r.noticeGivenDate && d.lastWorkingDay == r.lastWorkingDay && d.reason == r.reason && d.noticeNote == r.noticeNote)
+|| (r.status in ['draft','notice'] && d.status == r.status)
+|| (r.status == 'void' && d.status == 'draft'))
+&& (r.status == 'void'
+? d.checklist == hexitFreshList()
+: (d.checklist == r.checklist
+|| (r.status in ['notice','clearance'] && d.status == r.status
+&& hexitItemMoveOk(d.checklist[0], r.checklist[0], 'loans') && hexitItemMoveOk(d.checklist[1], r.checklist[1], 'advances') && hexitItemMoveOk(d.checklist[2], r.checklist[2], 'store')
+&& hexitItemMoveOk(d.checklist[3], r.checklist[3], 'idcard') && hexitItemMoveOk(d.checklist[4], r.checklist[4], 'keys') && hexitItemMoveOk(d.checklist[5], r.checklist[5], 'other'))))
+&& (r.status == 'void' ? d.settlement.size() == 0 : (d.settlement == r.settlement || hexitSettleMoveOk(d, r)))
+&& (d.status != 'settled' || (r.status == 'clearance' && d.settlement == r.settlement && hexitSettledOk(d)))
+&& (d.status != 'closed' || (r.status == 'settled' && d.settlement == r.settlement && d.checklist == r.checklist && hexitSettledOk(d)))
+&& d.updatedAt > 0 && math.abs(d.updatedAt - request.time.toMillis()) <= 300000
+&& d.rev == r.rev + 1
+&& n <= 79
+&& d.audit.size() == n + 1 && d.audit[0:n] == r.audit && hexitAuditOk(d.audit[n]);
+}
+function anApproved() { return signedIn(); }
+function anReader() { return isOM() || anApproved(); }
+function anFieldsOk(d) {
+return strB(d.title, 1, 120)
+&& strB(d.body, 1, 1000)
+&& strB(d.audience, 1, 60)
+&& d.pinned is bool && d.important is bool
+&& d.expiresOn is string && d.expiresOn.size() == 10
+&& d.expired is bool;
+}
+function anCreateOk(d) {
+return kEq(d, ['title','body','audience','pinned','important','postedBy','postedByName','createdAt','expiresOn','expired','rev'])
+&& anFieldsOk(d)
+&& d.postedBy == userEmail().split('@')[0]
+&& strB(d.postedByName, 0, 60)
+&& d.createdAt is int
+&& d.expired == false
+&& d.rev == 1;
+}
+function anEditOk(o, n) {
+return dk(n, o).hasOnly(['title','body','audience','pinned','important','expiresOn','expired','rev'])
+&& anFieldsOk(n)
+&& n.rev == o.rev + 1;
+}
+function krGrade() {
+return get(dp('employees', rtk().get('empId', 'none'))).data.get('paygrade', '');
+}
+function krStaff() {
+return isOwner()
+|| (isManager() && rtk().get('empId', '') != '' && krGrade() in ['P4', 'P5']);
+}
+function krCreateOk(d) {
+return kEq(d, ['employeeId','employeeName','machineId','department','type','details','loggedBy','loggedByName','via','sentTo','status','createdAt','seenAt','doneAt','rev','history'])
+&& strB(d.employeeId, 1, 64)
+&& strB(d.employeeName, 1, 80)
+&& d.machineId is string && d.machineId.size() == 4
+&& strB(d.department, 0, 60)
+&& d.type in ['Leave','Advance','Attendance correction','Shift change','Document (salary slip copy)','Other']
+&& d.details is list && d.details.size() >= 1 && d.details.size() <= 6
+&& d.loggedBy == userEmail().split('@')[0]
+&& strB(d.loggedByName, 0, 60)
+&& d.via in ['supervisor','kiosk']
+&& d.sentTo in ['HR','Accounts']
+&& d.status == 'Open'
+&& d.createdAt is int && d.seenAt == 0 && d.doneAt == 0
+&& d.rev == 1
+&& d.history is list && d.history.size() == 1;
+}
+function krMoveOk(o, n) {
+return dk(n, o).hasOnly(['status','seenAt','doneAt','rev','history'])
+&& n.rev == o.rev + 1
+&& n.history is list && n.history.size() == o.history.size() + 1
+&& n.seenAt is int && n.doneAt is int
+&& ((o.status == 'Open' && n.status in ['In progress','Done'])
+|| (o.status == 'In progress' && n.status in ['Done','Open'])
+|| (o.status == 'Done' && n.status == 'Open'));
+}
+function rcDate(s) { return s is string&&(s.size() == 0||s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')); }
+function rcStrs(l,n) { return l is list&&l.size() <= n; }
+function joKeys() {
+return ['ref','title','dept','desig','reportsTo','location','employmentType','workplaceType','vacancies','shift','issueDate','closeDate','urgent','description',
+'responsibilities','education','expMin','expMax','mustSkills','niceSkills','languages','machines','physical','docsNeeded','questions','salaryMin','salaryMax',
+'payType','overtime','benefits','probationMonths','sources','reviewer','rounds','autoReject','status','posted','createdBy','createdByName','createdAt','updatedAt','rev','channels','grade','notes','neededBy'];
+}
+function joChOk(c) {
+return c.keys().hasOnly(['channel','name','postedOn','link','responses','postedBy','status','note'])
+&&c.channel.matches('^(LinkedIn|Rozee|Facebook group|HR group|Other)$')&&c.postedOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')&&c.responses is int&&c.responses >= 0&&c.status.matches('^(Live|Not posted yet|Closed)$')
+&&c.link.matches('(?s)^.{0,300}$')&&c.postedBy.matches('(?s)^.{0,60}$')&&c.get('name','').matches('(?s)^.{0,60}$')&&c.get('note','').matches('(?s)^.{0,200}$');
+}
+function joChsOk(l) {
+return l is list&&l.size() <= 10&&(l.size() < 1||joChOk(l[0])&&(l.size() < 2||joChOk(l[1])&&(l.size() < 3||joChOk(l[2])&&(l.size() < 4||joChOk(l[3])&&(l.size() < 5||joChOk(l[4])
+&&(l.size() < 6||joChOk(l[5])&&(l.size() < 7||joChOk(l[6])&&(l.size() < 8||joChOk(l[7])&&(l.size() < 9||joChOk(l[8])&&(l.size() < 10||joChOk(l[9])))))))))));
+}
+function joSal(a,b) { return (a == null||intB(a,0,10000000))&&(b == null||intB(b,0,10000000)&&(a == null||b == 0||b >= a)); }
+function joShapeOk(d) {
+return kOnly(d,joKeys())&&d.get('channels',[]) == []
+&&strB(d.ref,4,12)
+&&strB(d.title,1,120)
+&&strB(d.dept,0,60)
+&&strB(d.desig,0,120)
+&&strB(d.reportsTo,0,80)
+&&d.location in ['Karachi factory','Office','Remote']
+&&d.employmentType in ['Full time','Part time','Contract','Piece rate']
+&&d.workplaceType == 'On site'
+&&intB(d.vacancies,1,999)
+&&strB(d.shift,0,60)
+&&rcDate(d.issueDate)&&rcDate(d.closeDate)
+&&(d.issueDate.size() == 0||d.closeDate.size() == 0||d.closeDate >= d.issueDate)
+&&intB(d.get('grade',1),1,5)&&strB(d.get('notes',''),0,1000)&&rcDate(d.get('neededBy',''))
+&&(d.get('neededBy','').size() == 0||d.issueDate.size() == 0||d.get('neededBy','') >= d.issueDate)
+&&d.urgent is bool
+&&strB(d.description,0,4000)
+&&rcStrs(d.responsibilities,8)&&rcStrs(d.mustSkills,20)&&rcStrs(d.niceSkills,20)&&rcStrs(d.languages,8)&&rcStrs(d.machines,8)
+&&rcStrs(d.docsNeeded,8)&&rcStrs(d.benefits,10)&&rcStrs(d.get('sources',[]),8)&&rcStrs(d.get('rounds',[]),5)
+&&d.get('questions',[]) is list&&d.get('questions',[]).size() <= 5
+&&d.education in ['No formal education','Primary','Matric','Intermediate','Bachelor','Master']
+&&d.expMin is int&&d.expMin >= 0&&d.expMax is int&&d.expMax >= d.expMin
+&&strB(d.physical,0,200)
+&&joSal(d.get('salaryMin',0),d.get('salaryMax',0))
+&&d.payType in ['Fixed salary','Piece rate']
+&&d.overtime is bool
+&&d.probationMonths in [0,1,2,3,6]
+&&strB(d.get('reviewer',''),0,80)
+&&d.get('autoReject',false) is bool
+&&d.status in ['Draft','Open','On hold','Closed','Filled']
+&&rcDate(d.posted)
+&&strB(d.createdBy,0,64)&&strB(d.createdByName,0,80)
+&&d.createdAt is int&&d.updatedAt is int&&d.rev is int
+&&(d.status == 'Draft'||(d.dept.size() >= 1&&d.posted != ''));
+}
+function joCreateOk(d) {
+return joShapeOk(d)&&d.rev == 1&&d.status in ['Draft','Open']&&d.createdBy == pbuyUser();
+}
+function joMoveOk(o,n) {
+return o.status == n.status||(o.status + '>' + n.status).matches('^(Draft>Open|Open>(On hold|Closed|Filled)|On hold>(Open|Closed|Filled)|Closed>(Open|Filled)|Filled>Open)$');
+}
+function joUpdateOk(o,n) {
+return n.rev == o.rev + 1
+&&!dk(n,o).hasAny(['ref','createdBy','createdByName','createdAt'])
+&&joMoveOk(o,n)
+&&(o.status == 'Draft' ? joShapeOk(n) : dk(n,o).hasOnly(['status','posted','updatedAt','rev','channels'])&&n.posted.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')&&n.updatedAt is int&&joChsOk(n.get('channels',[])));
+}
+function jaKeys() {
+return ['ref','fullName','opening','stage','stageAt','source','phone','cnicLast6','expectedSalary','applied','docs','notes','createdBy','createdAt','updatedAt','rev'];
+}
+function jaShapeOk(d) {
+return kOnly(d, jaKeys()) && kAll(d, jaKeys())
+&& strB(d.ref, 4, 12)
+&& strB(d.fullName, 1, 80)
+&& strB(d.opening, 1, 64)
+&& d.stage in ['Applied','Screening','Interview','Offer','Hired','Rejected']
+&& d.stageAt is int
+&& d.source in ['Walk-in','Referral','Rozee','LinkedIn','Instagram']
+&& strB(d.phone, 0, 20)
+&& d.cnicLast6 is string && (d.cnicLast6.size() == 0 || d.cnicLast6.matches('^[0-9]{6}$'))
+&& intB(d.expectedSalary, 0, 10000000)
+&& d.applied is string && d.applied.size() == 10
+&& rcStrs(d.docs, 8)
+&& d.notes is list && d.notes.size() >= 1 && d.notes.size() <= 200
+&& strB(d.createdBy, 0, 64)
+&& d.createdAt is int && d.updatedAt is int && d.rev is int;
+}
+function jaCreateOk(d) {
+return jaShapeOk(d) && d.rev == 1 && d.stage == 'Applied' && d.notes.size() == 1 && d.createdBy == pbuyUser()
+&& get(dp('job_openings', d.opening)).data.status == 'Open';
+}
+function jaUpdateOk(o, n) {
+return jaShapeOk(n) && n.rev == o.rev + 1
+&& dk(n, o).hasOnly(['stage','stageAt','notes','docs','updatedAt','rev'])
+&& n.notes.size() >= o.notes.size() && n.notes.size() <= o.notes.size() + 2
+&& n.notes[0:o.notes.size()] == o.notes;
+}
+function ivKeys() {
+return ['ref','applicant','opening','round','interviewer','mode','date','time','status','rating','recommendation','feedback','createdBy','createdAt','doneAt','rev'];
+}
+function ivShapeOk(d) {
+return kOnly(d, ivKeys()) && kAll(d, ivKeys())
+&& strB(d.ref, 4, 12)
+&& strB(d.applicant, 1, 64)
+&& strB(d.opening, 0, 64)
+&& d.round in ['Round 1','Round 2','Final']
+&& strB(d.interviewer, 1, 80)
+&& d.mode in ['In person','Phone']
+&& d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.time is string && d.time.matches('^[0-9]{2}:[0-9]{2}$')
+&& d.status in ['Scheduled','Done']
+&& intB(d.rating, 0, 5)
+&& d.recommendation in ['','Hire','No hire']
+&& strB(d.feedback, 0, 1000)
+&& strB(d.createdBy, 0, 64)
+&& d.createdAt is int && d.doneAt is int && d.rev is int
+&& (d.status == 'Scheduled' ? (d.rating == 0 && d.recommendation == '' && d.feedback == '' && d.doneAt == 0)
+: (d.rating >= 1 && d.recommendation in ['Hire','No hire'] && d.doneAt > 0));
+}
+function ivCreateOk(d) {
+return ivShapeOk(d) && d.rev == 1 && d.status == 'Scheduled' && d.createdBy == pbuyUser();
+}
+function ivUpdateOk(o, n) {
+return ivShapeOk(n) && n.rev == o.rev + 1 && n.status == 'Done'
+&& dk(n, o).hasOnly(['status','rating','recommendation','feedback','doneAt','rev'])
+&& (o.status == 'Scheduled' || n.doneAt == o.doneAt);
+}
+function obHireOk(id, d) {
+return kEq(d, ['kind','employee','employeeName','designation','joined','items','startedBy','startedAt','updatedAt','rev'])
+&& d.kind == 'hire' && d.employee == id
+&& strB(d.employeeName, 1, 80)
+&& strB(d.designation, 0, 80)
+&& d.joined is string && (d.joined.size() == 0 || d.joined.size() == 10)
+&& d.items is list && d.items.size() >= 1 && d.items.size() <= 40
+&& strB(d.startedBy, 0, 64)
+&& d.startedAt is int && d.updatedAt is int && d.rev is int;
+}
+function obTemplateOk(d) {
+return kEq(d, ['kind','items','updatedBy','updatedAt','rev'])
+&& d.kind == 'template'
+&& d.items is list && d.items.size() >= 1 && d.items.size() <= 40
+&& strB(d.updatedBy, 0, 64)
+&& d.updatedAt is int && d.rev is int;
+}
+function srqKeys() {
+return ['employeeId','employeeName','department','shift','fromDate','toDate','reason','status','requestedBy','requestedByName','createdAt','decidedBy','decidedByName','decidedAt','decisionNote'];
+}
+function srqCreateOk(d) {
+return kOnly(d, srqKeys().concat(['scope','customStart','customEnd','customLunch'])) && kAll(d, srqKeys())
+&& d.get('scope','person') in ['person','department']
+&& strB(d.employeeId, 1, 64)
+&& strB(d.employeeName, 1, 80)
+&& strB(d.department, 0, 60)
+&& d.shift in ['cutting','stitching','quality_check','fulfilment','store_room','cleaning','office','custom']
+&& (d.shift == 'custom' ? d.customStart.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') && d.customEnd.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') && d.customEnd > d.customStart && d.customLunch in [45,60]
+: d.get('customStart','') == '' && d.get('customEnd','') == '' && d.get('customLunch',0) == 0)
+&& (d.fromDate == '' && d.toDate == '' ? d.get('scope','person') == 'department'
+: phIsDayStr(d.fromDate) && phIsDayStr(d.toDate) && d.toDate >= d.fromDate)
+&& strB(d.reason, 5, 300)
+&& d.status == 'waiting'
+&& phBy(d.requestedBy)
+&& strB(d.requestedByName, 0, 60)
+&& d.createdAt is number && nearMs(d.createdAt, 300000)
+&& d.decidedBy == '' && d.decidedByName == '' && d.decidedAt == 0 && d.decisionNote == '';
+}
+function srqMoveOk(o, n) {
+return dk(n, o).hasOnly(['status','decidedBy','decidedByName','decidedAt','decisionNote'])
+&& ((o.status == 'waiting' && n.status in ['approved','rejected','cancelled'])
+|| (o.status == 'approved' && n.status == 'cancelled'))
+&& phBy(n.decidedBy)
+&& strB(n.decidedByName, 0, 60)
+&& n.decidedAt is number && nearMs(n.decidedAt, 300000)
+&& strB(n.decisionNote, 0, 200);
+}
+function atrKeys() { return ['employeeId','employeeName','employeeUsername','day','reason','fix','time','note','status','createdAt','decidedBy','decidedByName','decidedAt','decisionNote']; }
+function lnReqOk(id) {
+let n = rqd();
+let e = get(dp('employees', id)).data;
+let l = get(dp('loan_limits', id)).data;
+return signedIn() && n.employeeId == id
+&& kOnly(n, ['id','requestNote','employeeId','employeeName','startMonth','endMonth','reason','approvedBy','approvedAt','status','paidVia','paidOn','remainingBalance','paymentHistory','notes','eligibility','override','requestedBy','requestedByName','requestedAt','createdVia','calcInstallment','calcMonths','gradeAtApproval','principal','interestAmount','totalAmount','monthlyDeduction','totalMonths','basisAmount','basisKind'])
+&& lnCalcCore(n)
+&& (rtk().get('empId', '') == id || empIsMine(e))
+&& e.get('status', '') != 'inactive' && e.get('loanBalance', 0) == 0
+&& l.ok == true && n.gradeAtApproval == l.grade && n.basisAmount == l.basisAmount
+&& n.principal <= l.maxAmount && n.calcMonths <= l.maxMonths && n.calcInstallment <= l.cap
+&& math.abs(n.interestAmount * 100 - n.principal * l.interestPct) <= 50
+&& n.requestedBy == pbuyUser()
+&& n.status == 'pending' && n.approvedBy == '' && n.get('approvedAt', null) == null && n.get('override', null) == null
+&& n.createdVia == 'policy'
+&& strB(n.reason, 5, 300) && strB(n.employeeName, 0, 80) && strB(n.get('requestNote', ''), 0, 300)
+&& pbuyNear(n.requestedAt);
+}
+function lnLimitOk(id) {
+let n = rqd();
+return kOnly(n, ['employeeId','grade','ok','maxAmount','maxMonths','cap','interestPct','basisAmount','basisKind','updatedAt','updatedBy'])
+&& n.employeeId == id && n.grade in ['P1','P2','P3','P4','P5'] && n.ok is bool
+&& intB(n.maxAmount, 0, 100000000) && intB(n.maxMonths, 0, 60) && intB(n.cap, 0, 100000000)
+&& n.interestPct is number && n.interestPct >= 0 && n.interestPct <= 100
+&& intB(n.basisAmount, 0, 100000000) && n.basisKind is string && n.updatedAt is int && n.updatedBy == pbuyUser();
+}
+// HRM blocks, copied from the LIVE text (rules-candidates/live-2026-12-22-6cd1f06b.rules, md5 6cd1f06b), not from the repo firestore.rules (the repo file is behind live).
+match /hrm_policies/{doc} {
+allow read:   if isQaRead() || (isOM());
+allow create: if isOM();
+allow update: if isOwner();
+allow delete: if isOwner();
+}
+// CHANGED vs live: hppOk also requires leaveAnnualAfterMonths (int 0..36). This is repo firestore.rules (commit 7673981, annual leave after 12 months), merged in main, not yet in live.
+match /hrm_policy_public/{doc} {
+allow read: if qin();
+allow create, update: if isOwner() && doc == 'leave' && hppOk(rqd());
+}
+match /hrm_discounts/{doc} {
+allow read:   if qin();
+allow create: if doc == 'current' && dsOk();
+allow update: if doc == 'current' && dsOk();
+}
+match /increment_logs/{doc} {
+allow read:  if isQaRead() || (isOM());
+allow write: if isOwner();   // only owners record increments
+}
+match /employees/{doc} {
+allow read:   if qom() || empReadOwn(doc);
+allow create: if isOM()
+&& (isOwner() || (!rqd().keys().hasAny(pieceOwnerKeys()) && !empIsMine(rqd())));
+allow update: if isOM()
+&& (isOwner() || !dk(rqd(), rsd()).hasAny(pieceOwnerKeys()))
+&& empSelfOk();
+allow delete: if isOwner();
+}
+match /payroll_runs/{doc} {
+allow read:  if isQaRead() || (isOM());
+allow write: if isOwner();
+}
+match /payslips/{doc} {
+allow read:   if qom() || psReadOwn();
+allow create: if (isOwner() || isMustafa())
+&& (!psExt(rqd()) || (isOwner() && psExtOk(doc)))
+&& (isOwner() || rqg('pieceAdjustment', null) == null);
+allow update: if (isOwner() || isMustafa())
+&& !psExt(rsd()) && !psExt(rqd())
+&& rsg('status','draft') != 'paid'
+&& pieceAdjOk(rqd(), rsd());
+allow delete: if (isOwner() || isMustafa())
+&& (!psExt(rsd()) || isOwner())
+&& rsg('status','draft') != 'paid';
+}
+match /staff_directory/{empId} {
+allow read: if isQaRead() || isOwner() || isMustafa() || isFulfil();
+allow create, update: if isOM()
+&& empId.matches('^[A-Za-z0-9_-]{1,64}$')
+&& sdMirrors(empId);
+allow delete: if isOwner()
+&& !existsAfter(dp('employees', empId));
+}
+// CHANGED vs live: pbuyCreateOk reads purchase_prices/{variantId} (see the purchase_prices block) instead of shopify_products, which lives in the (default) database.
+match /employee_purchases/{id} {
+allow read:   if isQaRead() || isOwner() || isMustafa() || isFulfil();
+allow create: if (isOwner() || isMustafa() || isFulfil()) && pbuyCreateOk(id);
+allow update: if pbuyErpOk() || pbuyVoidOk() || pbuyBillOk() || pbuyCreditOk() || pbuyReturnOk();
+}
+match /pay_rates/{id} {
+allow read:   if isQaRead() || isOwner() || isMustafa();
+allow create: if isOwner() && prateCreateOk();
+allow update: if prateVoidOk();
+}
+match /piece_paid/{gpId} {
+allow read:   if isQaRead() || isOwner() || isMustafa();
+allow create: if (isOwner() || isMustafa()) && pieceLockOk(gpId);
+}
+match /hrm_public/{doc} {
+allow read: if qin();
+allow write: if isOM();
+}
+match /advance_requests/{doc} {
+allow read:  if qom() || psReadOwn();
+allow write: if isOM();
+}
+match /loans/{doc} {
+allow read:   if qom() || psReadOwn();
+allow create: if lnCreateOk();
+allow update: if lnOwnerUpdateOk() || lnMustafaUpdateOk();
+allow delete: if isOwner();
+}
+match /policy_change_log/{doc} {
+allow read:  if isQaRead() || (isOM());
+allow write: if isOwner();   // only owners log changes
+}
+// CHANGED vs live: read = qom() || psReadOwn() (hrm-portal/rules/worker_excuses.rules.txt, queued, unpublished).
+match /attendance_excuses/{id} {
+allow read:   if qom() || psReadOwn();
+allow create: if isHrmExcuser() && hrmExcuseOk(rqd(), id);
+allow delete: if isOwner();
+}
+match /overtime_approvals/{id} {
+allow read:   if qom();
+allow create: if isHrmExcuser() && hrmOtCreateOk(rqd(), id);
+allow update: if isHrmExcuser() && hrmOtUpdateOk(rqd(), rsd(), id);
+allow delete: if isOwner();
+}
+match /attendance_corrections/{id} {
+allow read:   if qom() || psReadOwn();
+allow create: if isHrmExcuser() && hcorrCreateOk(rqd(), id);
+allow update: if isHrmExcuser() && hcorrUpdateOk(rqd(), rsd(), id);
+allow delete: if isOwner();
+}
+match /leave_adjustments/{id} {
+allow read: if qom()
+|| (signedIn() && rsg('employeeUsername', '') != '' && (rsd().employeeUsername + '@groovy.op') == userEmail());
+allow create: if isHrmExcuser() && hladjOk(rqd(), id);
+function hladjOk(d, id) {
+return kEq(d, ['employeeId','employeeName','employeeUsername','date','type','days','reason','by','byName','createdAt'])
+&& strB(d.employeeId, 1, 64) && phIsDayStr(d.date) && id == d.employeeId + '_' + d.date
+&& strM(d.employeeName, 80) && strM(d.employeeUsername, 64) && d.type in ['annual','casual']
+&& d.days is number && d.days > 0 && d.days <= 1
+&& strB(d.reason, 5, 300) && phBy(d.by) && strM(d.byName, 60)
+&& d.createdAt is number && math.abs(d.createdAt - request.time.toMillis()) <= 300000;
+}
+}
+match /leave_requests/{id} {
+allow read:   if qom()
+|| (signedIn() && rsg('employeeUsername', '') != '' && (rsd().employeeUsername + '@groovy.op') == userEmail());
+allow create: if isHrmExcuser() && hleaveCreateOk(rqd());
+allow update: if isHrmExcuser() && hleaveUpdateOk(rqd(), rsd());
+allow delete: if isOwner();
+}
+match /employee_exits/{id} {
+allow read:   if qom();
+allow create: if isHrmExcuser() && hexitCreateOk(rqd(), id);
+allow update: if isHrmExcuser() && hexitUpdateOk(rqd(), rsd(), id);
+allow delete: if isOwner();
+}
+// Already live in (default): announcements, announcement_reads, kiosk_requests, shift_requests, recruitment. Copied as live has them.
+match /announcements/{id} {
+allow read: if isQaRead() || anReader();
+allow create: if isPatternAdmin() && anCreateOk(rqd());
+allow update: if isPatternAdmin() && anEditOk(rsd(), rqd());
+}
+match /announcement_reads/{rid} {
+allow read: if qom()
+|| (anApproved() && rsd().username == userEmail().split('@')[0]);
+allow create: if anReader()
+&& kEq(rqd(), ['announcementId','username','readAt'])
+&& rqd().announcementId is string && rqd().announcementId.size() >= 1
+&& rqd().username == userEmail().split('@')[0]
+&& rqd().readAt is int
+&& rid == rqd().announcementId + '_' + rqd().username;
+}
+match /kiosk_requests/{id} {
+allow read: if isQaRead() || krStaff();
+allow create: if krStaff() && krCreateOk(rqd());
+allow update: if krStaff() && krMoveOk(rsd(), rqd());
+}
+match /job_openings/{id} {
+allow read: if isQaRead()||isOM();
+allow create: if isOwner()&&joCreateOk(rqd());
+allow update: if isOwner()&&joUpdateOk(rsd(),rqd());
+}
+match /job_applicants/{id} {
+allow read: if qom();
+allow create: if isOM() && jaCreateOk(rqd());
+allow update: if isOM() && jaUpdateOk(rsd(), rqd());
+}
+match /interviews/{id} {
+allow read: if qom();
+allow create: if isOM() && ivCreateOk(rqd());
+allow update: if isOM() && ivUpdateOk(rsd(), rqd());
+}
+match /onboarding_tasks/{id} {
+allow read: if qom();
+allow create: if (id == 'template' && isOwner() && obTemplateOk(rqd()) && rqd().rev == 1)
+|| (id != 'template' && isOM() && obHireOk(id, rqd()) && rqd().rev == 1 && rqd().startedBy == pbuyUser());
+allow update: if (id == 'template' && isOwner() && obTemplateOk(rqd()) && rqd().rev == rsd().rev + 1)
+|| (id != 'template' && isOM() && obHireOk(id, rqd()) && rqd().rev == rsd().rev + 1
+&& dko(['items','updatedAt','rev'])
+&& rqd().items.size() == rsd().items.size());
+}
+// CHANGED vs live: a dateless request must be scope department (srqCreateOk; hrm-portal/rules/shift_requests.rules.txt).
+match /shift_requests/{id} {
+allow read: if qom()
+|| (signedIn() && rtk().get('empId', '') != '' && rtk().get('empId', '') == rsd().employeeId);
+allow create: if isHrmExcuser() && srqCreateOk(rqd());
+allow update: if isHrmExcuser() && srqMoveOk(rsd(), rqd());
+}
+match /attendance_requests/{id} {
+allow read: if qom() || psReadOwn();
+allow create: if signedIn() && kOnly(rqd(), atrKeys().concat(['outTime'])) && kAll(rqd(), atrKeys())
+&& phBy(rqd().employeeUsername) && (rtk().get('empId', '') == rqd().employeeId || empIsMine(get(dp('employees', rqd().employeeId)).data))
+&& phIsDayStr(rqd().day) && rqd().reason in ['Machine fault','Forgot to punch','On duty outside'] && rqd().fix in ['IN','OUT','Whole day']
+&& strB(rqd().time, 0, 5) && strB(rqd().note, 10, 300) && strB(rqd().employeeName, 0, 80)
+&& (!('outTime' in rqd()) || rqd().outTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))
+&& rqd().status == 'waiting' && nearMs(rqd().createdAt, 300000)
+&& rqd().decidedBy == '' && rqd().decidedByName == '' && rqd().decidedAt == 0 && rqd().decisionNote == '';
+allow update: if isHrmExcuser() && rsd().status == 'waiting' && rqd().status in ['approved','rejected']
+&& dko(['status','decidedBy','decidedByName','decidedAt','decisionNote'])
+&& phBy(rqd().decidedBy) && rqd().decidedBy != rsd().employeeUsername
+&& strB(rqd().decidedByName, 0, 60) && nearMs(rqd().decidedAt, 300000) && strB(rqd().decisionNote, 0, 300);
+}
+// NEW. Price mirror of shopify_products for the employee_purchases create rule. Written by the Shopify sync with the admin SDK (bypasses rules); an owner may also write by hand. Same field names as shopify_products docs.
+match /purchase_prices/{variantId} {
+allow read:   if qin();
+allow create, update: if isOwner();
+allow delete: if isOwner();
+}
+// NEW (not live anywhere): from branch claude/loan-requests-rules, hrm-portal/rules/loan_requests.rules.txt (+ lnReqOk, lnLimitOk). Worker reads own only; owner/Mustafa decide and write limits.
+match /loan_requests/{id} {
+allow read: if qom() || psReadOwn();
+allow create: if lnReqOk(id);
+allow update: if (isOwner() || isMustafa()) && resource.data.status == 'pending' && rqd().status == 'rejected'
+&& dk(rqd(), rsd()).hasOnly(['status','rejectedBy','rejectedAt','rejectReason'])
+&& rqd().rejectedBy == pbuyUser() && rqd().rejectedAt is int;
+allow delete: if isOwner() || isMustafa() || rtk().get('empId', '') == id || empIsMine(get(dp('employees', id)).data);
+}
+match /loan_limits/{id} {
+allow read: if qom() || (signedIn() && (rtk().get('empId', '') == id || empIsMine(get(dp('employees', id)).data)));
+allow create, update: if (isOwner() || isMustafa()) && lnLimitOk(id);
+allow delete: if isOwner();
+}
+}
+}

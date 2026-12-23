@@ -349,7 +349,7 @@ async function _ppeSaveKeys(entries,reason,opts){
   try{
     const now=Date.now(),polRef=doc(db,'hrm_policies','main'),written=[],logs=[];
     let mirrorLadder=null;
-    await runTransaction(db,async tx=>{
+    await runTransaction(hdb,async tx=>{
       written.length=0;logs.length=0;mirrorLadder=null;
       const snap=await tx.get(polRef);
       if(!snap.exists())_ppeThrow('missing','The policy document was not found. Open the HR pages once so it is created, then try again.');
@@ -395,7 +395,7 @@ async function ppePublishDiscounts(){
   _ppeBusy=true;
   try{
     const now=Date.now();
-    await runTransaction(db,async tx=>{
+    await runTransaction(hdb,async tx=>{
       const snap=await tx.get(doc(db,'hrm_policies','main'));
       if(!snap.exists())_ppeThrow('missing','The policy document was not found.');
       const live=snap.data()||{};
@@ -586,7 +586,7 @@ async function _ppeRegradeRun(plan,nu,why,trigger){
   const now=Date.now(),polRef=doc(db,'hrm_policies','main'),logs=[],patches=[];
   const changes=re.rows.map(r=>({employeeId:r.employeeId,employeeName:r.name,from:r.from,to:r.to,basis:r.basis}));
   // 4. ONE transaction: re-check every person and the policy, then every write
-  await runTransaction(db,async tx=>{
+  await runTransaction(hdb,async tx=>{
     logs.length=0;patches.length=0;
     const ps=await tx.get(polRef);
     const es=await Promise.all(re.rows.map(r=>tx.get(doc(db,'employees',r.employeeId))));

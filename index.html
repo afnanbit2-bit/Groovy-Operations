@@ -338,6 +338,7 @@ window.__vendorFallback=function(url){
 <script src="/assets/vendor/flatpickr-4.6.13.min.js" onerror="window.__vendorFallback&&window.__vendorFallback('https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js')"></script>
 <script src="/js/diagnostics.js?v=20260917type"></script>
 <script src="/js/env.js?v=20260929qa"></script>
+<script src="/js/hrm-db.js?v=20261223hdb1"></script>
 <script src="/js/shared.js?v=20261219aa6vswap"></script>
 <script src="/js/print-engine.js?v=20261217m07f"></script>
 <script src="/js/auth.js?v=20261219aa3"></script>
@@ -463,6 +464,21 @@ try{
   firestoreDb=getFirestore(app);
 }
 }
+// HRM second database (js/hrm-db.js; flag OFF by default). Created only when the flag is on.
+let firestoreHrmDb=null;
+if(typeof window.hrmDbEnabled==='function'&&window.hrmDbEnabled()){
+  if(EMU){
+    firestoreHrmDb=getFirestore(app,'hrm-db');
+    connectFirestoreEmulator(firestoreHrmDb,GVENV.firestore.host,GVENV.firestore.port);
+  }else{
+    try{
+      firestoreHrmDb=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})},'hrm-db');
+    }catch(e){
+      console.warn('[firestore:hrm] persistent cache unavailable, falling back to in-memory cache:',e&&e.code||e);
+      firestoreHrmDb=getFirestore(app,'hrm-db');
+    }
+  }
+}
 const authInst=getAuth(app);
 const rtdbInst=getDatabase(app);
 if(EMU){
@@ -478,6 +494,8 @@ Object.assign(window,{
   setPersistence,browserLocalPersistence,browserSessionPersistence,signInWithCustomToken,
   rtdbRef,rtdbGet,rtdbChild,rtdbOnValue,rtdbOff
 });
+window.hrmdb=firestoreHrmDb;
+if(typeof window.hrmDbInstall==='function')window.hrmDbInstall(window);
 if(typeof window.__bootApp==='function')window.__bootApp();
 </script>
 </body>

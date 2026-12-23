@@ -221,7 +221,7 @@ async function plnRequest(input){
     },_plnCalcFields(plan));
     if(note)data.requestNote=note;
     try{
-      await runTransaction(db,async tx=>{
+      await runTransaction(hdb,async tx=>{
         const eSnap=await tx.get(doc(db,'employees',empId));
         if(!eSnap.exists())throw _plnErr('missing','This employee no longer exists. Reload the page.');
         const cur=Object.assign({},eSnap.data(),{_id:empId});
@@ -263,7 +263,7 @@ async function _plnApprovalRun(o){
   const s=_plnSession();
   let res;
   try{
-    res=await runTransaction(db,async tx=>{
+    res=await runTransaction(hdb,async tx=>{
       // ── every read first ──
       let cur=null;
       if(!direct){
@@ -372,7 +372,7 @@ async function plnReject(loanId,reason){
     const s=_plnSession(),ref=doc(db,'loans',id);
     let res;
     try{
-      res=await runTransaction(db,async tx=>{
+      res=await runTransaction(hdb,async tx=>{
         const snap=await tx.get(ref);
         if(!snap.exists())throw _plnErr('missing','This loan no longer exists. Reload the page.');
         const cur=snap.data();
@@ -422,7 +422,7 @@ async function plnSetLegacyInstallment(loanId,amount){
     const s=_plnSession();
     let res;
     try{
-      res=await runTransaction(db,async tx=>{
+      res=await runTransaction(hdb,async tx=>{
         const lSnap=await tx.get(lRef);
         if(!lSnap.exists())throw _plnErr('missing','This loan no longer exists. Reload the page.');
         const cur=Object.assign({},lSnap.data(),{_id:id});

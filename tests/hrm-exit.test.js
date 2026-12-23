@@ -671,7 +671,7 @@ module.exports=async function(){
     M=loadMut("const empPatch={status:'inactive'","const empPatch={status:'active'");
     s.ok('the person becomes inactive: undone, the patch leaves them active',M.hexitCloseBuild(r,'','afnan','O',1,CC()).empPatch.status==='active'&&HX.hexitCloseBuild(r,'','afnan','O',1,CC()).empPatch.status==='inactive');
     // mutated source, run against the fake Firestore with the globals the module needs
-    const runMutG=(from,to,g)=>{const src=read('js/hrm-exit.js');if(src.indexOf(from)<0)throw new Error('mutation target not found: '+from.slice(0,50));const sb=Object.assign({module:{exports:{}},console},g);vm.runInNewContext(src.replace(from,to),sb,{filename:'hrm-exit.mut.js'});return sb.module.exports;};
+    const runMutG=(from,to,g)=>{const src=read('js/hrm-exit.js');if(src.indexOf(from)<0)throw new Error('mutation target not found: '+from.slice(0,50));const sb=Object.assign({module:{exports:{}},console,hdb:g&&g.db},g);vm.runInNewContext(src.replace(from,to),sb,{filename:'hrm-exit.mut.js'});return sb.module.exports;};
     const mkG=()=>{const a=SC.mkApp({exit:true,policies:Object.assign({},SC.ON,POLICY,{workingDaysPerMonth:30}),employees:[SC.EMP('e1','Employee A',{joinDate:'2024-03-01',basicSalary:30000})],exits:[settledRow()]});
       return{a,g:Object.assign({},a.db.api,{hrmEnsureServerClock:async()=>0,hrmServerNow:()=>Date.now(),session:{uid:'u1',name:'Owner One',u:'afnan',role:'owner',email:'afnan@groovy.op'},hrmPolicies:Object.assign({},SC.ON,POLICY),allEmployees:[SC.EMP('e1','Employee A',{joinDate:'2024-03-01',basicSalary:30000})],db:{}})};};
     {const {a,g}=mkG();const Mx=runMutG("tx.update(doc(db,'employees',p.employeeId),b.empPatch);","/* removed */",g);const x=await Mx.hexitClose('e1','');

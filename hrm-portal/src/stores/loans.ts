@@ -319,7 +319,7 @@ export const useLoansStore = defineStore('loans', () => {
       const plan = res.plan
       later(notify({ type: 'loan_added', title: 'New loan added', message: `A loan of ${money(plan.total)} has been recorded. ${money(plan.installment)}/month for ${plan.months} months starting ${(res.loanDoc as unknown as LoanRow).startMonth}.`, forUser: res.emp.username || '', relatedTo: loanId }))
       const rb = (res.loanDoc as unknown as LoanRow).requestedBy
-      if (!direct && rb && rb !== who.u.value) later(notify({ type: 'loan_decision', title: 'Loan approved', message: `The loan of ${money(plan.total)} for ${res.emp.name} was approved by ${who.name.value}.`, forUser: rb, relatedTo: loanId }))
+      if (!direct && rb && rb !== who.u.value) later(notify({ type: 'loan_decision', title: 'Loan approved', message: `The loan of ${money(plan.total)} for ${res.emp.name} was approved by HR.`, forUser: rb, relatedTo: loanId }))
       later(logActivity('Loan approved', `${res.emp.name} · ${money(plan.total)} over ${plan.months} months · ${money(plan.installment)}/month (${plan.grade})${res.override ? ' · override: ' + res.override.reason : ''}`, who.actor.value, who.session.title.value))
       return ok('Loan approved.')
     } catch (e) {
@@ -349,7 +349,7 @@ export const useLoansStore = defineStore('loans', () => {
         tx.update('Loan', id, patch)
       }),
       after: () => {
-        if (cur.requestedBy && cur.requestedBy !== who.u.value) later(notify({ type: 'loan_decision', title: 'Loan request rejected', message: `The loan request for ${cur.employeeName || ''} was rejected by ${who.name.value}: ${why}`, forUser: cur.requestedBy, relatedTo: id, priority: 'normal' }))
+        if (cur.requestedBy && cur.requestedBy !== who.u.value) later(notify({ type: 'loan_decision', title: 'Loan request rejected', message: `The loan request for ${cur.employeeName || ''} was rejected by HR: ${why}`, forUser: cur.requestedBy, relatedTo: id, priority: 'normal' }))
         later(logActivity('Loan rejected', `${cur.employeeName || ''} · ${money(cur.totalAmount)} · ${why}`, who.actor.value, who.session.title.value))
       },
     })

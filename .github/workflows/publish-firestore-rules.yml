@@ -37,6 +37,10 @@ on:
         description: "Commit that holds the request file (set by the relay; empty = tip of main)"
         type: string
         default: ""
+      database:
+        description: "Target Firestore database: (default) or a named database id such as hrm. A request file carries its own; the relay passes it"
+        type: string
+        default: "(default)"
       candidate_ref:
         description: "SNAPSHOT only (rollback): branch or full sha that holds the finished file"
         type: string
@@ -141,6 +145,7 @@ jobs:
         env:
           FIREBASE_RULES_SA_KEY: ${{ secrets.FIREBASE_RULES_SA_KEY }}
           MODE: fetch
+          DATABASE: ${{ inputs.database || '(default)' }}
           OUT_DIR: ${{ runner.temp }}/read-out
         run: node tools/rules/publish/publish.js
       - name: Summary
@@ -178,6 +183,7 @@ jobs:
           node tools/rules/publish/test/patch.unit.test.js
           node tools/rules/publish/test/e2e.test.js
           node tools/rules/publish/test/patch.e2e.test.js
+          node tools/rules/publish/test/database.e2e.test.js
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
@@ -191,6 +197,7 @@ jobs:
           REQUEST_ID: ${{ inputs.request_id }}
           REQUEST_SHA: ${{ inputs.request_sha }}
           INPUT_MODE: ${{ inputs.mode }}
+          INPUT_DATABASE: ${{ inputs.database }}
           INPUT_CANDIDATE_REF: ${{ inputs.candidate_ref }}
           INPUT_CANDIDATE_PATH: ${{ inputs.candidate_path }}
           INPUT_EXPECTED_LIVE_MD5: ${{ inputs.expected_live_md5 }}
@@ -290,6 +297,7 @@ jobs:
           REQUEST_ID: ${{ inputs.request_id }}
           REQUEST_SHA: ${{ inputs.request_sha }}
           INPUT_MODE: ${{ inputs.mode }}
+          INPUT_DATABASE: ${{ inputs.database }}
           INPUT_CANDIDATE_REF: ${{ inputs.candidate_ref }}
           INPUT_CANDIDATE_PATH: ${{ inputs.candidate_path }}
           INPUT_EXPECTED_LIVE_MD5: ${{ inputs.expected_live_md5 }}

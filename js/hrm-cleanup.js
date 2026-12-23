@@ -387,7 +387,7 @@ function _hclLiveProblem(it,snaps){
 }
 // One chunk = one transaction: every read first, then the deletes. A callback that runs again (contention) starts clean.
 async function _hclDeleteChunk(items){
-  return runTransaction(db,async tx=>{
+  return runTransaction(hdb,async tx=>{
     const need=Object.create(null);
     items.forEach(it=>{need[it.id]=1;it.holders.forEach(h=>{need[h]=1;});it.keepers.forEach(k=>{need[k.id]=1;});});
     const ids=Object.keys(need);

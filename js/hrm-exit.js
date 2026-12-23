@@ -351,7 +351,7 @@ async function _hexitMutate(id,build,what,opts){
       if(pre.error)return _hexitNo('invalid',pre.error);
       if(typeof opts.before==='function'){const g=await opts.before(prev,pre,ctx);if(g&&g.ok===false)return g;}
       let built=null;
-      await runTransaction(db,async tx=>{
+      await runTransaction(hdb,async tx=>{
         const ref=doc(db,'employee_exits',id);
         const sn=await tx.get(ref);
         if(!sn.exists())throw Object.assign(new Error('That exit no longer exists.'),{hexitCode:'missing'});

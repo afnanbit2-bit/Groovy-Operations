@@ -56,6 +56,11 @@ const fs=require('fs');
 const path=require('path');
 const lib=require('./qa-snapshot-lib.js');
 const REPO=path.join(__dirname,'..');
+/* Second-database support (docs: groovy-project-files/hrm/second-db). Set QA_HRM_DB=<database id> (normally "hrm-db") in the environment and
+   the HRM collections that the run already selects are read from that named database on the source and written to the same-named
+   database on the emulator. Unset (the default): nothing changes. It never ADDS a collection (the PII rules above still decide). */
+const HRM_DB_ID=(process.env.QA_HRM_DB||'').trim();
+const HRM_ROOTS=new Set(HRM_DB_ID?require('../netlify/lib/hrm-firestore.js').HRM_COLLECTIONS:[]);
 
 function dep(p){return require(require.resolve(p,{paths:[process.env.EMU_DEPS,REPO,process.cwd()].filter(Boolean)}));}
 function refuse(lines){
@@ -101,14 +106,15 @@ class Target{
   constructor(db,FirestoreCls){this.db=db;this.F=FirestoreCls;this.w=db.bulkWriter();this.w.onWriteError(e=>{console.error('  write failed on '+e.documentRef.path+': '+e.code);return false;});}
   ref(p){return this.db.doc(p);}
   // References cannot cross Firestore instances; rebuild them on this one.
-  convert(v){
+  convert(v,db){
+    db=db||this.db;
     if(v==null)return v;
-    if(v instanceof this.F.DocumentReference)return this.db.doc(v.path);
-    if(Array.isArray(v))return v.map(x=>this.convert(x));
-    if(typeof v==='object'&&v.constructor===Object){const o={};for(const k of Object.keys(v))o[k]=this.convert(v[k]);return o;}
+    if(v instanceof this.F.DocumentReference)return db.doc(v.path);
+    if(Array.isArray(v))return v.map(x=>this.convert(x,db));
+    if(typeof v==='object'&&v.constructor===Object){const o={};for(const k of Object.keys(v))o[k]=this.convert(v[k],db);return o;}
     return v;
   }
-  set(p,data){return this.w.set(this.ref(p),this.convert(data));}
+  set(p,data,hrm){const db=hrm&&this.hrm?this.hrm:this.db;return this.w.set(db.doc(p),this.convert(data,db));}
   async flush(){await this.w.close();}
 }
 
@@ -166,13 +172,21 @@ async function main(){
     ?{projectId:source.projectId,host:source.host+':'+source.port,ssl:false,customHeaders:{Authorization:'Bearer owner'}}
     :{projectId:source.projectId,keyFilename:source.credentialsPath});
   const src=new Source(srcDb);
+  const srcHrm=HRM_DB_ID?new Firestore((source.emulator
+    ?{projectId:source.projectId,host:source.host+':'+source.port,ssl:false,customHeaders:{Authorization:'Bearer owner'},databaseId:HRM_DB_ID}
+    :{projectId:source.projectId,keyFilename:source.credentialsPath,databaseId:HRM_DB_ID})):null;
   let tgt=null;
   if(!a.dryRun){
     const tgtDb=new Firestore({projectId:target.projectId,host:target.host+':'+target.port,ssl:false,customHeaders:{Authorization:'Bearer owner'}});
     tgt=new Target(tgtDb,dep('@google-cloud/firestore'));
+    if(HRM_DB_ID)tgt.hrm=new Firestore({projectId:target.projectId,host:target.host+':'+target.port,ssl:false,customHeaders:{Authorization:'Bearer owner'},databaseId:HRM_DB_ID});
     if(a.clearTarget){
       const r=await fetch('http://'+target.host+':'+target.port+'/emulator/v1/projects/'+target.projectId+'/databases/(default)/documents',{method:'DELETE'});
       console.log('  cleared the emulator ('+r.status+')');
+      if(HRM_DB_ID){
+        const r2=await fetch('http://'+target.host+':'+target.port+'/emulator/v1/projects/'+target.projectId+'/databases/'+HRM_DB_ID+'/documents',{method:'DELETE'});
+        console.log('  cleared the emulator database "'+HRM_DB_ID+'" ('+r2.status+')');
+      }
     }
   }
   const masker=lib.makeMasker(a.salt);
@@ -184,7 +198,7 @@ async function main(){
     const data=docSnap.data();
     const why=lib.secretScan(data);
     if(why){stat.skippedSecret++;skips.push(docSnap.ref.path+' — '+why);return;}
-    if(tgt){tgt.set(docSnap.ref.path,a.maskPii?masker.maskDoc(coll,data):data);stat.written++;}
+    if(tgt){tgt.set(docSnap.ref.path,a.maskPii?masker.maskDoc(coll,data):data,HRM_ROOTS.has(coll));stat.written++;}
     // sub-collections (comments, activity, revisions, trash…) — presence is transient
     for(const sub of await docSnap.ref.listCollections()){
       if(sub.id==='presence'||lib.isSecretCollection(sub.id))continue;
@@ -194,7 +208,7 @@ async function main(){
   for(const c of colls){
     if(lib.isSecretCollection(c)){stat.skippedColl++;console.log('  '+c.padEnd(28)+'SKIPPED (secret-bearing collection)');continue;}
     const before={...stat};
-    for await(const d of src.docs(srcDb.collection(c),a.limit))await copyDoc(c,d);
+    for await(const d of src.docs((HRM_ROOTS.has(c)?srcHrm:srcDb).collection(c),a.limit))await copyDoc(c,d);
     console.log('  '+c.padEnd(28)+'read '+String(stat.read-before.read).padStart(6)+'   written '+String(stat.written-before.written).padStart(6)+(stat.skippedSecret>before.skippedSecret?'   skipped '+(stat.skippedSecret-before.skippedSecret)+' (secret-shaped)':''));
   }
   if(tgt)await tgt.flush();
