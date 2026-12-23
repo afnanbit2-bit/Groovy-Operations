@@ -1,0 +1,8 @@
+{
+  "name": "grvy-sim-rig",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Local simulation rig: Firebase emulators + synthetic seed + the real HRM portal. Never touches live. See README.md.",
+  "scripts": { "seed": "node seed.mjs", "smoke": "node smoke.cjs" },
+  "dependencies": { "firebase-admin": "13.0.0", "firebase-tools": "15.40.0" }
+}

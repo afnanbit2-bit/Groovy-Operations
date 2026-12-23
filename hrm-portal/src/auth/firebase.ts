@@ -7,6 +7,7 @@
 // exactly as index.html does, or the two apps can fight over one IndexedDB.
 import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app'
 import { getAuth, type Auth } from 'firebase/auth'
+import { EMULATOR_ON, EMULATOR_CONFIG, emulatorAuth } from './emulator'
 
 export const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyAcIrudpSPLbZMmoWMyTM1l8Z7GnxwelFw',
@@ -19,11 +20,17 @@ export const FIREBASE_CONFIG = {
 } as const
 
 export function getFirebaseApp(): FirebaseApp {
-  return getApps().length ? getApp() : initializeApp({ ...FIREBASE_CONFIG })
+  return getApps().length ? getApp() : initializeApp(EMULATOR_ON ? { ...EMULATOR_CONFIG } : { ...FIREBASE_CONFIG })
 }
 
 // getAuth() restores whichever persistence already holds the user (indexedDB, localStorage or sessionStorage),
 // so it honours the main app's "Remember me" choice. We never call setPersistence here.
+let emuAuth = false
 export function getPortalAuth(): Auth {
-  return getAuth(getFirebaseApp())
+  const auth = getAuth(getFirebaseApp())
+  if (EMULATOR_ON && !emuAuth) {
+    emuAuth = true
+    emulatorAuth(auth)
+  }
+  return auth
 }

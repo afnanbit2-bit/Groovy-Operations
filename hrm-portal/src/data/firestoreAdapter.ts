@@ -2,6 +2,7 @@
 // main app and the portal do not fight over one IndexedDB (index.html:336).
 import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, collection, query, where as fsWhere, limit as fsLimit, runTransaction, type Firestore } from 'firebase/firestore'
 import { getFirebaseApp } from '@/auth/firebase'
+import { EMULATOR_ON, emulatorFirestore } from '@/auth/emulator'
 import { dbIdFor, hrmDbEnabled, HRM_DB_ID, CrossDbTransactionError } from './hrmDb'
 import type { DataAdapter, QueryOpts, RawDoc, Tx, Where } from './types'
 
@@ -9,6 +10,12 @@ let db: Firestore | null = null
 function getDb(): Firestore {
   if (db) return db
   const app = getFirebaseApp()
+  if (EMULATOR_ON) {
+    // Simulation rig: in-memory cache (a persistent one would keep documents of a previous emulator run alive), pointed at the emulator.
+    db = getFirestore(app)
+    emulatorFirestore(db)
+    return db
+  }
   try {
     db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) })
   } catch {
@@ -24,6 +31,11 @@ function getHrmDb(): Firestore {
   if (hrmDb) return hrmDb
   const app = getFirebaseApp()
   getDb() // make sure the default handle exists first (it owns the page's initialisation)
+  if (EMULATOR_ON) {
+    hrmDb = getFirestore(app, HRM_DB_ID)
+    emulatorFirestore(hrmDb)
+    return hrmDb
+  }
   try {
     hrmDb = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }, HRM_DB_ID)
   } catch {

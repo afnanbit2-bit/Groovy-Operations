@@ -10,9 +10,9 @@
 // Data is shown AS STORED. Known open bug, not fixed here (the K40 sync is never touched by portal work): attendance-sync/sync.js lines 107-108
 // derive the day with `dt.toISOString().split('T')[0]` (the UTC day) while the time comes from `toTimeString()` (the sync PC's local time), so a
 // punch made between midnight and 5 am Karachi time is filed under the PREVIOUS date. The portal does not move it. See DECISIONS.md P3-3.
-import { getApps, getApp, initializeApp } from 'firebase/app'
 import { getDatabase, ref, get, type Database } from 'firebase/database'
-import { FIREBASE_CONFIG } from '@/auth/firebase'
+import { getFirebaseApp } from '@/auth/firebase'
+import { EMULATOR_ON, emulatorDatabase } from '@/auth/emulator'
 
 export interface PunchRec {
   userId?: string
@@ -70,8 +70,9 @@ function okDay(date: string) {
 let db: Database | null = null
 function getDb(): Database {
   if (db) return db
-  const app = getApps().length ? getApp() : initializeApp({ ...FIREBASE_CONFIG })
-  return (db = getDatabase(app))
+  db = getDatabase(getFirebaseApp())
+  if (EMULATOR_ON) emulatorDatabase(db)
+  return db
 }
 
 export class RtdbAttendanceSource implements AttendanceSource {
