@@ -135,7 +135,8 @@ describe('the payslip says it', () => {
     expect(n!.ur).toContain('50')
     expect(slipCapNote(rec(slip(EMP({ advanceBalance: 100 }))))).toBeNull()
     expect(slipCapNote({ name: 'x' } as any)).toBeNull()
-    expect(slipCapNote(rec(slip(BIG(), { ctx: { purchasesDue: 5000 }, input: { capOverride: { on: true, reason: 'ok' } } })))).toBeNull()
+    // an owner's override says so, with the reason (no longer silent)
+    expect(slipCapNote(rec(slip(BIG(), { ctx: { purchasesDue: 5000 }, input: { capOverride: { on: true, reason: 'ok' } } })))!.en).toBe('Cap overridden by owner: ok')
   })
   it('the PDF document and html carry it only when capped', () => {
     const doc = buildPayslipDoc({ slip: rec(cut()), now: 1796000000000 })
