@@ -245,7 +245,6 @@ function _phGateRead(g){
   if(lo!==null&&hi!==null&&lo>=50&&lo<100&&hi>100&&hi<=200)return{gate:[lo,hi],fallback:false};
   return{gate:PH_CUT_GATE_PCT.slice(),fallback:true};
 }
-function _phGateOf(g){return _phGateRead(g).gate;}
 function _phBrief(x){
   if(x==null||typeof x==='number'||typeof x==='string'||typeof x==='boolean')return x==null?null:x;
   if(Array.isArray(x))return'list of '+x.length;

@@ -669,7 +669,6 @@ function phmLoadPos(force){
   _phmPos.p=p;
   return p;
 }
-function phmReset(){_phmPos={state:'idle',rows:null,at:null,err:null,errText:'',truncated:false,p:null,refreshing:false};_phmRange={preset:'month',from:'',to:'',error:''};_phmDrawer=null;}
 
 /* ── open a PO's detail page from a row (managers only) ────────────────── */
 // openPODetail (js/pos.js) bypasses page scoping and sets currentPage itself, so the takeover comes down first (the same
