@@ -87,6 +87,7 @@ exports.handler = async function (event) {
 
     switch (body.action) {
       case 'list': return await doList(db, hdb);
+      case 'logins': return await doLogins(db, hdb);
       case 'approve': return await doApprove(admin, db, body, owner, now, pep);
       case 'username-available': return await doUsernameAvailable(admin, db, body);
       case 'reject': return await doReject(db, body, owner, now);
@@ -111,7 +112,7 @@ async function doList(db, hdb) {
       if (!(eid in emps)) {
         const e = await hdb.collection('employees').doc(eid).get();
         const a = e.exists ? await db.collection('user_accounts').where('employeeId', '==', eid).get() : null;
-        emps[eid] = e.exists ? { data: e.data(), hasAcct: a.size > 0 } : null;
+        emps[eid] = e.exists ? { data: e.data(), hasAcct: a.size > 0, accts: a.docs.map(d => ({ id: d.id, data: d.data() })) } : null;
       }
       const x = emps[eid];
       if (!x) continue;
@@ -123,7 +124,11 @@ async function doList(db, hdb) {
         // tail still agrees with the request. The CNIC itself is never returned.
         cnicMatches: !!tail && core.digitsOnly(e.cnic).slice(-6) === tail,
         // Live: a user_accounts doc, or a legacy USER_DEFS username. A pre-filled username alone is not a login.
-        hasLogin: core.employeeHasLogin(eid, e, x.hasAcct ? new Set([eid]) : null)
+        hasLogin: core.employeeHasLogin(eid, e, x.hasAcct ? new Set([eid]) : null),
+        // The plain reason (who/where), for the request screen: {source:'signup'|'builtin', username, createdAt} or null. Names
+        // the login only; no password data. usernamePrefilled: a username sits on the record but it is not a login.
+        login: core.loginReasonFor(eid, e, x.accts),
+        usernamePrefilled: !core.loginReasonFor(eid, e, x.accts) && !!String(e.username == null ? '' : e.username).trim()
       });
     }
     // The stored flags were computed at submit time (older requests used a wrong rule), so alreadyHasLogin is
@@ -139,6 +144,14 @@ async function doList(db, hdb) {
     out.push(v);
   }
   return srv.json(200, { ok: true, signupEnabled: srv.signupEnabled(), requests: out, roles: Object.keys(core.ROLE_TEMPLATES), defaultRole: core.DEFAULT_ROLE });
+}
+
+// Read-only Logins list for the Policy Engine (owner only, checked above). Reads user_accounts and employees with the Admin SDK
+// because the rules give clients only own-read on user_accounts. Returns no password data and no personal fields (see core.buildLogins).
+async function doLogins(db, hdb) {
+  const [accs, emps] = await Promise.all([db.collection('user_accounts').get(), hdb.collection('employees').get()]);
+  const out = core.buildLogins(accs.docs.map(d => ({ id: d.id, data: d.data() })), emps.docs.map(d => ({ id: d.id, data: d.data() })));
+  return srv.json(200, { ok: true, logins: out.logins, noLogin: out.noLogin });
 }
 
 // Advisory pre-check for the approve dialog (owner only, read only). Mirrors doApprove's username rules: usernameError,

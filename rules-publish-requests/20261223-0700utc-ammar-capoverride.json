@@ -1,0 +1,16 @@
+{
+ "mode": "publish",
+ "who": "Ammar's Claude",
+ "what_changed": "Payslips: capOverride owners only, reason required",
+ "session": "ammar",
+ "patch": {
+  "edits": [
+   {
+    "old_text": "match /payslips/{doc} {\nallow read:   if qom() || psReadOwn();\nallow create: if (isOwner() || isMustafa())\n&& (!psExt(rqd()) || (isOwner() && psExtOk(doc)))\n&& (isOwner() || rqg('pieceAdjustment', null) == null);\nallow update: if (isOwner() || isMustafa())\n&& !psExt(rsd()) && !psExt(rqd())\n&& rsg('status','draft') != 'paid'\n&& pieceAdjOk(rqd(), rsd());",
+    "new_text": "function psCapOv(d) { let x = d.get('deductionDetail', {}); return x is map ? x.get('capOverride', null) : null; }\nfunction psCapOk(old) {\nlet v = psCapOv(rqd());\nreturn v == old || (isOwner() && (v == null || (v is map && kOnly(v, ['on','reason'])\n&& v.get('on', true) is bool && v.get('reason', '') is string && v.get('reason', '').size() <= 300\n&& (v.get('on', true) == false || !v.get('reason', '').matches('\\\\s*')))));\n}\nmatch /payslips/{doc} {\nallow read:   if qom() || psReadOwn();\nallow create: if (isOwner() || isMustafa())\n&& (!psExt(rqd()) || (isOwner() && psExtOk(doc)))\n&& (isOwner() || rqg('pieceAdjustment', null) == null)\n&& psCapOk(null);\nallow update: if (isOwner() || isMustafa())\n&& !psExt(rsd()) && !psExt(rqd())\n&& rsg('status','draft') != 'paid'\n&& pieceAdjOk(rqd(), rsd())\n&& psCapOk(psCapOv(rsd()));",
+    "label": "payslips: capOverride owners only and reason required"
+   }
+  ]
+ },
+ "pin_result_md5": "beee9cf14a209044e547356d30c10088"
+}

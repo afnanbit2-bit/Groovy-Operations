@@ -33,6 +33,43 @@ export interface MatchRecord {
   department: string
   grade: number
   hasLogin: boolean
+  /** Why hasLogin is true: a sign-up account (with its created date) or a built-in login. Null when there is no login. */
+  login?: LoginReason | null
+  /** A username sits on the employee record but it is not a login. */
+  usernamePrefilled?: boolean
+}
+
+export interface LoginReason {
+  source: 'signup' | 'builtin'
+  username: string
+  /** Epoch ms; sign-up accounts only. */
+  createdAt: number | null
+}
+
+/** One row of the read-only Logins list (netlify/functions/signup-admin.js `logins`). No password data, no personal fields. */
+export interface LoginRow {
+  source: 'signup' | 'builtin'
+  username: string
+  name: string
+  employeeId: string
+  machineId: string
+  department: string
+  role: string
+  createdAt: number | null
+  /** Only what user_accounts really carries ('active'); empty for built-in logins. */
+  status: string
+}
+export interface NoLoginRow {
+  employeeId: string
+  name: string
+  machineId: string
+  department: string
+  joinDate: string
+  usernamePrefilled: boolean
+}
+export interface LoginsData {
+  logins: LoginRow[]
+  noLogin: NoLoginRow[]
 }
 
 export interface SignupRequest {
@@ -81,6 +118,8 @@ export interface SignupApi {
   approve(input: { id: string; employeeId: string; role: SignupRole; username: string }): Promise<ApprovalResult>
   reject(input: { id: string; reason: string }): Promise<SignupRequest>
   regenerate(input: { id: string }): Promise<ApprovalResult>
+  /** Owner only, read only: who already has a login and where it came from. */
+  logins(): Promise<LoginsData>
 }
 
 const SERVER_STATUS: Record<string, SignupStatus> = { pending: 'Pending', approved: 'Approved', activating: 'Approved', activated: 'Activated', rejected: 'Rejected', expired: 'Expired' }
@@ -92,6 +131,26 @@ function dmy(v: unknown): string {
   return `${pad2(d.getDate())}-${pad2(d.getMonth() + 1)}-${d.getFullYear()}`
 }
 const str = (v: unknown) => (v == null ? '' : String(v))
+
+function normLogin(v: unknown): LoginReason | null {
+  if (!v || typeof v !== 'object') return null
+  const x = v as Record<string, unknown>
+  if (x.source !== 'signup' && x.source !== 'builtin') return null
+  return { source: x.source, username: str(x.username), createdAt: typeof x.createdAt === 'number' && isFinite(x.createdAt) ? x.createdAt : null }
+}
+
+/** The server reply of the `logins` action, cleaned so a half-filled row cannot blank the screen. Only the known fields are kept. */
+export function normalizeLogins(raw: unknown): LoginsData {
+  const v = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const arr = (a: unknown) => (Array.isArray(a) ? a.filter((r) => r && typeof r === 'object') as Array<Record<string, unknown>> : [])
+  return {
+    logins: arr(v.logins).map((r) => ({
+      source: r.source === 'builtin' ? 'builtin' : 'signup', username: str(r.username), name: str(r.name), employeeId: str(r.employeeId), machineId: str(r.machineId),
+      department: str(r.department), role: str(r.role), createdAt: typeof r.createdAt === 'number' && isFinite(r.createdAt) ? r.createdAt : null, status: str(r.status),
+    })),
+    noLogin: arr(v.noLogin).map((r) => ({ employeeId: str(r.employeeId), name: str(r.name), machineId: str(r.machineId), department: str(r.department), joinDate: str(r.joinDate), usernamePrefilled: r.usernamePrefilled === true })),
+  }
+}
 
 /**
  * One request as the screens need it, from EITHER shape: the portal shape (fake API, mock) or the real server view
@@ -105,13 +164,13 @@ export function normalizeRequest(raw: unknown): SignupRequest {
   let candidates: MatchRecord[]
   if (Array.isArray(v.candidates)) candidates = v.candidates.filter((c) => c && typeof c === 'object').map((c) => {
     const x = c as Partial<MatchRecord>
-    return { employeeId: str(x.employeeId), name: str(x.name), machineId: str(x.machineId), cnicLast6: str(x.cnicLast6), mobileOnFile: str(x.mobileOnFile), department: str(x.department), grade: Number(x.grade) || 0, hasLogin: !!x.hasLogin }
+    return { employeeId: str(x.employeeId), name: str(x.name), machineId: str(x.machineId), cnicLast6: str(x.cnicLast6), mobileOnFile: str(x.mobileOnFile), department: str(x.department), grade: Number(x.grade) || 0, hasLogin: !!x.hasLogin, login: normLogin(x.login), usernamePrefilled: x.usernamePrefilled === true }
   })
   else candidates = (Array.isArray(v.matchedEmployees) ? v.matchedEmployees : []).filter((m) => m && typeof m === 'object').map((m) => {
     const x = m as Record<string, unknown>
     // The server matched on machine ID + CNIC last 6 before listing this employee and says whether the CNIC tail still agrees
     // (`cnicMatches`; the CNIC itself never leaves the server). When it does, show the request's own typed digits so the row reads as a match.
-    return { employeeId: str(x.id), name: str(x.name), machineId: str(x.k40UserId), cnicLast6: x.cnicMatches === true ? str(v.cnicLast6) : '', mobileOnFile: str(x.sendTo), department: str(x.department), grade: 0, hasLogin: typeof x.hasLogin === 'boolean' ? x.hasLogin : !!flagObj.alreadyHasLogin }
+    return { employeeId: str(x.id), name: str(x.name), machineId: str(x.k40UserId), cnicLast6: x.cnicMatches === true ? str(v.cnicLast6) : '', mobileOnFile: str(x.sendTo), department: str(x.department), grade: 0, hasLogin: typeof x.hasLogin === 'boolean' ? x.hasLogin : !!flagObj.alreadyHasLogin, login: normLogin(x.login), usernamePrefilled: x.usernamePrefilled === true }
   })
   let flags: SignupFlag[]
   if (Array.isArray(fl)) flags = fl.filter((f): f is SignupFlag => SIGNUP_FLAGS.includes(f as SignupFlag))
@@ -191,6 +250,9 @@ export class HttpSignupApi implements SignupApi {
   async list() {
     const res = await this.call<{ requests?: unknown }>('list')
     return (Array.isArray(res?.requests) ? res.requests : []).map(normalizeRequest)
+  }
+  async logins() {
+    return normalizeLogins(await this.call<unknown>('logins'))
   }
   async add(input: AddRequestInput) {
     return normalizeRequest((await this.call<{ request: unknown }>('add', { ...input })).request)

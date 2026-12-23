@@ -9,6 +9,8 @@ import LoanTableEditor from '@/components/LoanTableEditor.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import LeaveRulesCard from '@/components/LeaveRulesCard.vue'
 import Icon from '@/components/Icon.vue'
+import LoginsSection from '@/components/LoginsSection.vue'
+import { useSession } from '@/auth/session'
 import { useDefsStore, type PolicyDef } from '@/stores/policy'
 import { POLICY_DEFS, policyParse } from '@/logic/policy'
 import { useToast } from '@/composables'
@@ -16,7 +18,12 @@ import { whyOff } from '@/data/offReasons'
 import { fmtDate, fmtTime12, karachiWhen } from '@/logic/format'
 
 const ps = useDefsStore()
+// Logins is read only but owner only: managers read the rest of the Policy Engine, not who has a login (the server refuses them too).
+const showLogins = computed(() => useSession().role.value === 'owner')
 const toast = useToast()
+function jumpLogins() {
+  document.getElementById('logins')?.scrollIntoView?.({ block: 'start' })
+}
 const drafts = ref<Record<string, string>>({})
 const asking = ref('')
 const reason = ref('')
@@ -81,7 +88,7 @@ async function go() {
 <template>
   <div v-if="!ps.isStaff" class="pgw" data-testid="policy-denied"><NeedsRules title="Owners and managers only." text="Policy is for owners and managers. Ask one of them if you need something here." /></div>
   <div v-else class="pgw" data-testid="policy">
-    <span class="muted" style="font-size: 12.5px">Configurable HR rules. Changes are logged and everyone is told.</span>
+    <span class="muted" style="font-size: 12.5px">Configurable HR rules. Changes are logged and everyone is told.<template v-if="showLogins"> <a href="#logins" data-testid="jump-logins" @click.prevent="jumpLogins">Jump to Logins</a></template></span>
     <div v-if="ps.status === 'idle' || ps.status === 'loading'" class="muted">Loading policy.</div>
     <NeedsRules v-else-if="ps.status === 'denied'" title="This login cannot read the policy" text="The rules let owners and managers read it. Nothing was loaded." />
     <div v-else-if="ps.status === 'error'" class="bn red" role="alert"><span>Could not load the policy. Check your connection and try again.</span></div>
@@ -123,6 +130,11 @@ async function go() {
         </tbody></table></div>
         <p style="margin: 8px 0 0"><RouterLink to="/policy-log">See the full change log</RouterLink></p>
       </div></section>
+
+      <template v-if="showLogins">
+        <h3 id="logins" class="rc-sec" style="margin: 16px 0 0; scroll-margin-top: 12px">Logins</h3>
+        <LoginsSection />
+      </template>
     </template>
 
     <Dialog v-if="asking" :title="'Save ' + clean(byKey(asking).label)" @close="asking = ''">

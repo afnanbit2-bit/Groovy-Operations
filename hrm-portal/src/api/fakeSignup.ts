@@ -5,7 +5,7 @@
 import { checkUsername } from '@/logic/username'
 import {
   SignupApiError, CODE_VALID_HOURS, MAX_WRONG_TRIES,
-  type AddRequestInput, type ApprovalResult, type MatchRecord, type SignupApi, type SignupFlag, type SignupRequest, type SignupRole, type SignupStatus,
+  type AddRequestInput, type ApprovalResult, type LoginRow, type LoginsData, type NoLoginRow, type MatchRecord, type SignupApi, type SignupFlag, type SignupRequest, type SignupRole, type SignupStatus,
 } from './signup'
 
 const ALNUM = '23456789ABCDEFGHJKMNPQRSTUVWXYZ' // 31 symbols: digits 2-9 plus A-Z without I, L, O
@@ -19,11 +19,13 @@ export function makeCode(rand: () => number = Math.random): string {
 const DIR: MatchRecord[] = [
   { employeeId: 'EMP-0231', name: 'Worker A', machineId: '0412', cnicLast6: '123456', mobileOnFile: '0300 0000000', department: 'Stitching', grade: 2, hasLogin: false },
   { employeeId: 'EMP-0240', name: 'Worker A', machineId: '0412', cnicLast6: '654321', mobileOnFile: '0311 1111111', department: 'Cutting', grade: 1, hasLogin: false },
-  { employeeId: 'EMP-0232', name: 'Worker B', machineId: '0388', cnicLast6: '245781', mobileOnFile: '0301 2000001', department: 'Cutting', grade: 1, hasLogin: true },
+  { employeeId: 'EMP-0232', name: 'Worker B', machineId: '0388', cnicLast6: '245781', mobileOnFile: '0301 2000001', department: 'Cutting', grade: 1, hasLogin: true, login: { source: 'signup', username: 'worker.b', createdAt: Date.UTC(2026, 10, 3, 7) } },
   { employeeId: 'EMP-0233', name: 'Worker C Ali', machineId: '0457', cnicLast6: '318842', mobileOnFile: '0302 3000002', department: 'Fulfilment', grade: 2, hasLogin: false },
   { employeeId: 'EMP-0234', name: 'Worker D', machineId: '0301', cnicLast6: '402913', mobileOnFile: '0303 4000003', department: 'Stitching', grade: 3, hasLogin: false },
   { employeeId: 'EMP-0235', name: 'Worker E', machineId: '0299', cnicLast6: '517264', mobileOnFile: '0304 5000004', department: 'Quality Check', grade: 4, hasLogin: false },
   { employeeId: 'EMP-0242', name: 'Worker K', machineId: '0451', cnicLast6: '273820', mobileOnFile: '', department: 'Cutting', grade: 2, hasLogin: false },
+  { employeeId: 'EMP-0250', name: 'Worker P', machineId: '0500', cnicLast6: '111222', mobileOnFile: '0314 5500013', department: 'Stitching', grade: 2, hasLogin: true, login: { source: 'builtin', username: 'imran', createdAt: null } },
+  { employeeId: 'EMP-0251', name: 'Worker Q', machineId: '0510', cnicLast6: '333444', mobileOnFile: '0315 5500014', department: 'Stitching', grade: 2, hasLogin: false, usernamePrefilled: true },
   { employeeId: 'EMP-0244', name: 'Worker N', machineId: '0366', cnicLast6: '495042', mobileOnFile: '0313 4400012', department: 'Quality Check', grade: 3, hasLogin: false },
 ]
 const TAKEN = ['ammar', 'afnan', 'mustafa', 'admin', 'test.worker']
@@ -59,6 +61,8 @@ export class FakeSignupApi implements SignupApi {
       build('SR-005', T('Worker D', '0301', '402913', '0303 4999999'), 'Approved', '15-12-2026', { ...O, decidedOn: '16-12-2026', username: 'worker.d', role: 'Supervisor' }),
       build('SR-008', T('Worker H', '0420', '999999', '0307 8000007'), 'Rejected', '11-12-2026', { ...O, decidedOn: '11-12-2026', rejectReason: 'CNIC digits do not match the record.' }),
       build('SR-011', T('Worker K', '0451', '273820', '0310 2200010'), 'Pending', '14-12-2026'),
+      build('SR-015', T('Worker P', '0500', '111222', '0314 5500013'), 'Pending', '18-12-2026'),
+      build('SR-016', T('Worker Q', '0510', '333444', '0315 5500014'), 'Pending', '18-12-2026'),
       build('SR-014', T('Worker N', '0366', '495042', '0313 4400012'), 'Approved', '16-12-2026', { ...O, decidedOn: '16-12-2026', username: 'worker.n', role: 'Supervisor', wrongTries: MAX_WRONG_TRIES }),
     ]
   }
@@ -86,6 +90,11 @@ export class FakeSignupApi implements SignupApi {
     this.calls.push('list')
     if (this.role === 'worker') throw new SignupApiError('Only owners and managers can see this.', 403, 'forbidden')
     return this.list_.map((r) => ({ ...r }))
+  }
+  async logins(): Promise<LoginsData> {
+    this.calls.push('logins')
+    this.owner()
+    return { logins: FAKE_LOGINS.map((r) => ({ ...r })), noLogin: FAKE_NO_LOGIN.map((r) => ({ ...r })) }
   }
   async add(input: AddRequestInput) {
     this.calls.push('add')
@@ -129,3 +138,31 @@ export class FakeSignupApi implements SignupApi {
     return this.issue(r)
   }
 }
+
+// Fake people for the Logins list (`?devsignup=fake`): made-up names and ids, nothing real. Sign-up accounts show the one status the
+// server really writes ('active'); built-in logins carry no role or status, as on the server.
+const su = (name: string, username: string, employeeId: string, machineId: string, department: string, role: string, d: [number, number, number]): LoginRow =>
+  ({ source: 'signup', username, name, employeeId, machineId, department, role, createdAt: Date.UTC(d[0], d[1] - 1, d[2], 7), status: 'active' })
+const bi = (username: string, name: string, employeeId: string, machineId: string, department: string): LoginRow =>
+  ({ source: 'builtin', username, name, employeeId, machineId, department, role: '', createdAt: null, status: '' })
+const FAKE_LOGINS: LoginRow[] = [
+  su('Worker R', 'worker.r', 'EMP-0260', '0601', 'Finishing', 'Worker', [2026, 12, 16]),
+  su('Worker K2', 'kamran.j', 'EMP-0261', '0602', 'Production', 'Manager', [2026, 12, 5]),
+  su('Worker N2', 'nimra.abro', 'EMP-0262', '0603', 'Embroidery', 'Worker', [2026, 12, 2]),
+  su('Worker F', 'faraz.s', 'EMP-0263', '0604', 'Warehouse', 'Worker', [2026, 11, 24]),
+  su('Worker S', 'sana.memon', 'EMP-0264', '0605', 'Customer Support', 'Worker', [2026, 11, 18]),
+  su('Worker M', 'mehr.l', 'EMP-0265', '0606', 'Quality Check', 'Supervisor', [2026, 11, 11]),
+  su('Worker D2', 'danish.rao', 'EMP-0266', '0607', 'Cutting', 'Worker', [2026, 11, 9]),
+  su('Worker B', 'worker.b', 'EMP-0232', '0388', 'Cutting', 'Worker', [2026, 11, 3]),
+  bi('afnan', 'Owner A', 'EMP-0001', '0001', 'Management'),
+  bi('ammar', 'Owner B', 'EMP-0002', '0002', 'Management'),
+  bi('imran', 'Worker P', 'EMP-0250', '0500', 'Stitching'),
+  bi('haris', 'Worker H', 'EMP-0003', '0003', 'Quality Check'),
+  bi('claude', '', '', '', ''),
+]
+const FAKE_NO_LOGIN: NoLoginRow[] = [
+  { employeeId: 'EMP-0251', name: 'Worker Q', machineId: '0510', department: 'Stitching', joinDate: '2026-12-18', usernamePrefilled: true },
+  { employeeId: 'EMP-0270', name: 'Worker T', machineId: '0377', department: 'Packing', joinDate: '2026-12-12', usernamePrefilled: false },
+  { employeeId: 'EMP-0271', name: 'Worker U', machineId: '0391', department: 'Cutting', joinDate: '2026-12-12', usernamePrefilled: false },
+  { employeeId: 'EMP-0272', name: 'Worker V', machineId: '0263', department: 'Warehouse', joinDate: '2026-08-02', usernamePrefilled: false },
+]
