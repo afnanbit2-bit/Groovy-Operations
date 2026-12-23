@@ -1,9 +1,9 @@
-// Second Firestore database for HRM (PLAN: groovy-project-files/hrm/second-db/PLAN.md). OFF by default: with the flag off every collection goes to the (default) database,
+// Second Firestore database for HRM (PLAN: groovy-project-files/hrm/second-db/PLAN.md). ON by default since cutover; localStorage 'gv_hrm_db' = '0' forces it OFF (QA / kill switch). With the flag off every collection goes to the (default) database,
 // exactly as before. Turn on for one browser with localStorage 'gv_hrm_db' = '1' (no URL switch, so a shared link can never flip it); '0' or anything else leaves the constant.
 // The ONE routing decision lives here; firestoreAdapter.ts asks `dbIdFor(collection)`.
 
 /** Build-time default. Flip to true only at cutover (after the data is copied and verified). */
-export const HRM_DB_ENABLED = false
+export const HRM_DB_ENABLED = true
 export const HRM_DB_ID = 'hrm-db'
 export const HRM_DB_STORAGE_KEY = 'gv_hrm_db'
 
@@ -16,14 +16,18 @@ export const HRM_DB_COLLECTIONS: ReadonlySet<string> = new Set([
 ])
 // Deliberately NOT here (stay in the default database): hrm_notifications, user_profiles, user_accounts, signup_requests, activity, settings, pos, gatepasses.
 
-/** The flag: the constant, or '1' in localStorage (a missing/blocked storage means the constant). */
+/** The flag: localStorage '0' forces OFF, '1' forces ON, otherwise the constant (a missing/blocked storage means the constant). */
 export function hrmDbEnabled(): boolean {
-  if (HRM_DB_ENABLED) return true
   try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(HRM_DB_STORAGE_KEY) === '1'
+    if (typeof localStorage !== 'undefined') {
+      const v = localStorage.getItem(HRM_DB_STORAGE_KEY)
+      if (v === '0') return false // QA / kill switch for one browser: forces OFF
+      if (v === '1') return true
+    }
   } catch {
-    return false
+    // blocked storage: fall through to the constant
   }
+  return HRM_DB_ENABLED
 }
 
 /** Database id for a collection: 'hrm-db' when the flag is on and the collection moved, else '(default)'. */

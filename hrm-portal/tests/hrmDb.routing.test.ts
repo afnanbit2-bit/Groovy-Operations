@@ -48,14 +48,15 @@ beforeEach(() => {
 })
 
 describe('HRM second database routing', () => {
-  it('the build constant is OFF and the list is exactly the moved collections', () => {
-    expect(HRM_DB_ENABLED).toBe(false)
+  it('the build constant is ON (cutover) and the list is exactly the moved collections', () => {
+    expect(HRM_DB_ENABLED).toBe(true)
     expect(HRM_DB_COLLECTIONS.size).toBe(33)
     for (const c of NOT_MOVED) expect(HRM_DB_COLLECTIONS.has(c)).toBe(false)
     for (const c of ['employees', 'payslips', 'loan_limits', 'purchase_prices', 'hrm_public']) expect(HRM_DB_COLLECTIONS.has(c)).toBe(true)
   })
 
-  it('flag off: every collection goes to the default database', async () => {
+  it('flag off via the localStorage kill switch gv_hrm_db=0: every collection goes to the default database', async () => {
+    localStorage.setItem('gv_hrm_db', '0')
     expect(hrmDbEnabled()).toBe(false)
     const a = new FirestoreAdapter()
     await a.get('employees', 'e1')
@@ -79,8 +80,11 @@ describe('HRM second database routing', () => {
     ])
   })
 
-  it("only the exact value '1' turns it on", () => {
+  it("on by default; only the exact value '0' turns it off", () => {
+    expect(hrmDbEnabled()).toBe(true)
     localStorage.setItem('gv_hrm_db', 'true')
+    expect(hrmDbEnabled()).toBe(true)
+    localStorage.setItem('gv_hrm_db', '0')
     expect(hrmDbEnabled()).toBe(false)
     localStorage.setItem('gv_hrm_db', '1')
     expect(hrmDbEnabled()).toBe(true)
@@ -88,6 +92,7 @@ describe('HRM second database routing', () => {
 
   it('transactions: default when off; hrm when on; a cross-database touch throws before any write', async () => {
     const a = new FirestoreAdapter()
+    localStorage.setItem('gv_hrm_db', '0')
     await a.transact(async (tx) => { await tx.get('employees', 'e1'); tx.update('loans', 'l1', {}) })
     expect(calls.every((c) => c.db === '(default)')).toBe(true)
 

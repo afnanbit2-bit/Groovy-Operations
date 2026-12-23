@@ -1,9 +1,9 @@
 /* The HRM database handle for admin-SDK functions (second-database plan, /Users/ammarshah/groovy-project-files/hrm/second-db/PLAN.md).
 
    hrmFirestore(admin)  ->  the Firestore that holds the HRM collections:
-     · env HRM_DB === '1'  : the named database 'hrm-db'  (getFirestore(app, 'hrm-db'))
-     · anything else       : the default database, by the SAME call the functions made before (admin.firestore()).
-   So with the flag off a function behaves exactly as it did.
+     · default (HRM_DB unset or '1') : the named database 'hrm-db'  (getFirestore(app, 'hrm-db'))
+     · env HRM_DB === '0' (KILL SWITCH) : the default database, by the SAME call the functions made before (admin.firestore()).
+   So with the kill switch set a function behaves exactly as it did before cutover.
 
    Use it ONLY for the collections in HRM_COLLECTIONS. hrm_notifications, user_profiles, user_accounts, signup_requests and every other
    collection stay on the default handle. A batch or transaction belongs to ONE database: never mix a default doc and an HRM doc in one.
@@ -21,7 +21,9 @@ const HRM_COLLECTIONS = Object.freeze([
   'purchase_prices', 'loan_requests', 'loan_limits'
 ]);
 
-const hrmDbOn = (env) => !!env && env.HRM_DB === '1';
+// Default ON (no Netlify env access at cutover). Kill switch: env HRM_DB='0' sends everything back to the default database.
+const HRM_DB_DEFAULT_ON = true;
+const hrmDbOn = (env) => !(env && env.HRM_DB === '0') && (HRM_DB_DEFAULT_ON || !!(env && env.HRM_DB === '1'));
 
 function hrmFirestore(admin, opts) {
   const o = opts || {};

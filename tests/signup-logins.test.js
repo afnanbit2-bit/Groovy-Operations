@@ -5,7 +5,7 @@ const { suite } = require('./harness');
 const stub = require('./signup-stub');
 const J = JSON.stringify;
 
-module.exports = async function () {
+const hrmDbLegacySuite = async function () {
   const s = suite('signup-logins');
   const env = stub.make();
   process.env.FIREBASE_SERVICE_ACCOUNT = '{"project_id":"demo-test","private_key":"not-a-real-key"}';
@@ -84,4 +84,13 @@ module.exports = async function () {
     s.eq('the request flag is on only because of E1/E2', row.flags.alreadyHasLogin, true);
   } finally { L.restore(); }
   return s;
+};
+
+// These suites stub ONE in-memory database (the pre-cutover shape). HRM_DB='0' is the kill switch that routes the HRM collections
+// back to the default database; the default (ON) and the 'hrm-db' routing are proved in tests/hrm-db-netlify.test.js.
+module.exports = async function () {
+  const prev = process.env.HRM_DB;
+  process.env.HRM_DB = '0';
+  try { return await hrmDbLegacySuite(); }
+  finally { if (prev === undefined) delete process.env.HRM_DB; else process.env.HRM_DB = prev; }
 };

@@ -28,13 +28,13 @@ module.exports = async function () {
     const admin = { firestore: () => dflt, app: () => ({ appName: 'A' }) };
     const calls = [];
     const getFirestore = (app, id) => { calls.push([app.appName, id]); return { name: 'hrm-db' }; };
-    s.eq('flag unset: the default handle, by admin.firestore()', hrmLib.hrmFirestore(admin, { env: {}, getFirestore }), dflt);
-    s.eq('flag "0": default', hrmLib.hrmFirestore(admin, { env: { HRM_DB: '0' }, getFirestore }), dflt);
-    s.eq('flag "true" (not exactly "1"): default', hrmLib.hrmFirestore(admin, { env: { HRM_DB: 'true' }, getFirestore }), dflt);
+    s.eq('flag unset: the hrm database (default ON)', hrmLib.hrmFirestore(admin, { env: {}, getFirestore }).name, 'hrm-db');
+    s.eq('flag "0" (kill switch): the default handle, by admin.firestore()', hrmLib.hrmFirestore(admin, { env: { HRM_DB: '0' }, getFirestore }), dflt);
+    s.eq('flag "true" (only "0" turns it off): the hrm database', hrmLib.hrmFirestore(admin, { env: { HRM_DB: 'true' }, getFirestore }).name, 'hrm-db');
     s.eq('flag "1": the hrm database', hrmLib.hrmFirestore(admin, { env: { HRM_DB: '1' }, getFirestore }).name, 'hrm-db');
-    s.eq('...asked for by the app and the id "hrm-db"', J(calls), J([['A', 'hrm-db']]));
+    s.eq('...asked for by the app and the id "hrm-db" (unset, "true", "1" each once; "0" never)', J(calls), J([['A', 'hrm-db'], ['A', 'hrm-db'], ['A', 'hrm-db']]));
     s.eq('with no admin.app() the object itself is passed as the app', J((() => { const c = []; hrmLib.hrmFirestore({ firestore: () => 1, tag: 'x' }, { env: { HRM_DB: '1' }, getFirestore: (a, i) => { c.push([a.tag, i]); } }); return c; })()), J([['x', 'hrm-db']]));
-    s.eq('process.env is the default env', hrmLib.hrmDbOn({ HRM_DB: '1' }) && !hrmLib.hrmDbOn({}) && !hrmLib.hrmDbOn(undefined), true);
+    s.eq('process.env is the default env', hrmLib.hrmDbOn({ HRM_DB: '1' }) && hrmLib.hrmDbOn({}) && hrmLib.hrmDbOn(undefined) && !hrmLib.hrmDbOn({ HRM_DB: '0' }), true);
     s.ok('the list holds the 22 moved collections and the 3 new ones, and not the stay-behind ones', hrmLib.HRM_COLLECTIONS.length === 25 && ['loan_requests', 'loan_limits', 'purchase_prices'].every((c) => hrmLib.HRM_COLLECTIONS.indexOf(c) >= 0) && ['hrm_notifications', 'user_profiles', 'user_accounts', 'signup_requests'].every((c) => hrmLib.HRM_COLLECTIONS.indexOf(c) < 0));
     const toolList = require('../tools/migrations/hrm-second-db.js').HRM_MOVED_COLLECTIONS;
     s.ok('the migration tool list is exactly the 22 existing ones of it', toolList.every((c) => hrmLib.HRM_COLLECTIONS.indexOf(c) >= 0) && hrmLib.HRM_COLLECTIONS.filter((c) => toolList.indexOf(c) < 0).join() === 'purchase_prices,loan_requests,loan_limits');
@@ -90,7 +90,7 @@ module.exports = async function () {
       dbCalls.length = 0;
       const L = load(D, H, '../netlify/functions/signup-request.js');
       try {
-        await withEnvVars({ HRM_DB: undefined }, async () => {
+        await withEnvVars({ HRM_DB: '0' }, async () => {
           const r = await post(L.mod.handler, good);
           s.eq('a request is received', r.code, 200);
           s.eq('matched against the DEFAULT employees (E1, not the hrm one)', J(reqDocs(D)[0].flags.matchedEmployeeIds), J(['E1']));
@@ -196,7 +196,7 @@ module.exports = async function () {
       } finally { Module._load = orig; global.fetch = sf; console.log = oe; console.error = oerr; delete require.cache[f]; }
       return { res, D, H };
     }
-    const off = await runSync(undefined), on = await runSync('1');
+    const off = await runSync('0'), on = await runSync('1');
     s.eq('flag off: 200', off.res.statusCode, 200);
     s.eq('flag off: nothing in the hrm database', J(off.H.docs) + J(off.H.batches), '{}[]');
     s.eq('flag on: 200', on.res.statusCode, 200);
@@ -244,7 +244,7 @@ module.exports = async function () {
     const ENV = { FIREBASE_SERVICE_ACCOUNT: FAKE_SA, MA_BACKUP_BUCKET: 'groovy-books-backups' };
 
     const off = mkRun();
-    await off.run(T0, ENV);
+    await off.run(T0, Object.assign({ HRM_DB: '0' }, ENV));
     s.eq('flag off: one export, of (default), all collections, as before', J(off.exports().map((c) => [c.url.split('/databases/')[1], c.body.collectionIds.length])), J([['(default):exportDocuments', off.fn._test.MA_BACKUP_COLLECTIONS.length]]));
     s.ok('flag off: the row has no hrmOperation', off.row().hrmOperation === undefined && off.row().state === 'running');
 
