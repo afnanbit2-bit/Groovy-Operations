@@ -291,6 +291,58 @@ module.exports = async function () {
     ['sami', 'umair', 'mustafa', 'afnan'].forEach(u => s.eq(u + ': the phone More sheet lists Order Lookup', /order-lookup/.test(sheet(u)), true));
   }
 
+  s.section('10b paging the late-list window (olkPageAll)');
+  {
+    const mk = (n, keyOf) => Array.from({ length: n }, (_, i) => ({ id: 'd' + i, key: keyOf(i), d: { i } }));
+    const server = docs => { const log = []; const f = (after, size) => { log.push(after); return Promise.resolve(docs.filter(x => after == null || x.key >= after).slice(0, size)); }; f.log = log; return f; };
+    const uniq = i => 'k' + String(i).padStart(6, '0');
+    const run = (docs, o) => { const f = server(docs); return olkP(f, o).then(r => Object.assign(r, { calls: f.log.length })); };
+    const olkP = olk.olkPageAll;
+    let r = await run([], { pageSize: 1000, ceiling: 15000 });
+    s.eq('empty window: no items, one read, not cut', r.items.length + '/' + r.pages + '/' + r.truncated, '0/1/false');
+    r = await run(mk(999, uniq), { pageSize: 1000, ceiling: 15000 });
+    s.eq('one short page: all items, one read', r.items.length + '/' + r.pages + '/' + r.truncated, '999/1/false');
+    r = await run(mk(1000, uniq), { pageSize: 1000, ceiling: 15000 });
+    s.eq('exactly one page: all 1000, a second read proves the end (1 doc), not cut', r.items.length + '/' + r.pages + '/' + r.truncated, '1000/2/false');
+    r = await run(mk(3000, uniq), { pageSize: 1000, ceiling: 15000 });
+    s.eq('exactly 3 page-size multiples: all 3000 once each, not cut', r.items.length + '/' + new Set(r.items.map(x => x.id)).size + '/' + r.truncated, '3000/3000/false');
+    s.eq('3000 = 4 reads (the last is a 1 doc probe)', r.pages, 4);
+    s.eq('items stay oldest first (ascending keys)', r.items.every((x, i) => i === 0 || r.items[i - 1].key <= x.key), true);
+    r = await run(mk(8819, uniq), { pageSize: 1000, ceiling: 15000 });
+    s.eq('8,819 orders (the real window) all come back', r.items.length + '/' + r.truncated, '8819/false');
+    s.eq('...including the oldest and the newest', r.items[0].id + '/' + r.items[8818].id, 'd0/d8818');
+    r = await run(mk(9000, i => 'k' + String(Math.floor(i / 3)).padStart(6, '0')), { pageSize: 1000, ceiling: 15000 });
+    s.eq('three documents share every key (ties across page boundaries): none lost, none doubled', r.items.length + '/' + new Set(r.items.map(x => x.id)).size, '9000/9000');
+    r = await run(mk(16000, uniq), { pageSize: 1000, ceiling: 15000 });
+    s.eq('ceiling hit (16,000 docs): stops at the first page past 15,000, says it is cut, 16 reads', r.truncated + '/' + (r.items.length >= 15000 && r.items.length < 16000) + '/' + r.pages, 'true/true/16');
+    s.eq('ceiling hit: what was read is the OLDEST part (d0 first, the newest are missing)', r.items[0].id + '/' + (r.items[r.items.length - 1].id !== 'd15999'), 'd0/true');
+    r = await run(mk(15000, uniq), { pageSize: 1000, ceiling: 15000 });
+    s.eq('exactly 15,000 docs: the last page is short, so all are read and it is not reported as cut', r.items.length + '/' + r.truncated, '15000/false');
+    r = await run(mk(2500, () => 'same'), { pageSize: 1000, ceiling: 15000 });
+    s.eq('one key fills a whole page: cannot move on, reported as cut, no endless loop', r.truncated + '/' + r.pages, 'true/2');
+    r = await run(mk(2500, () => undefined), { pageSize: 1000, ceiling: 15000 });
+    s.eq('documents without a key stop the paging safely', r.truncated, true);
+    const seen = []; await olkP(server(mk(2500, uniq)), { pageSize: 1000, ceiling: 15000, onPage: n => seen.push(n) });
+    s.eq('onPage reports the running count', seen.join(','), '1000,1999,2500');
+    s.eq('olkNum groups thousands', olk.olkNum(8819) + '|' + olk.olkNum(15000) + '|' + olk.olkNum(7), '8,819|15,000|7');
+    const mod = read('js/order-lookup.js');
+    s.ok('the ceilings are at least 15,000 for orders and for PostEx documents', Number((/const OLK_LATE_LIMIT = (\d+)/.exec(mod) || [])[1]) >= 15000 && Number((/const OLK_PX_LIMIT = (\d+)/.exec(mod) || [])[1]) >= 15000);
+    s.ok('no query filters on Shopify fulfilment status', !/where\(\s*'(fulfillment_status|fulfil_open)'/.test(mod));
+    s.ok('the late window pages by created_at and transactionDate with limit(size), not one big limit', /pageOf\('shopify_orders', 'created_at'\)/.test(mod) && /pageOf\('postex_orders', 'transactionDate'\)/.test(mod) && /limit\(size\)/.test(mod));
+    s.ok('the late list is cached for the session: render does not clear it, a Refresh button reloads', !/_olk\.late = null/.test(mod) && /data-act="refresh"/.test(mod) && /olkLoadLate\(true\)/.test(mod));
+  }
+  {   // the cached list is not re-read when the tab is shown again; Refresh reads again
+    const calls = [];
+    const a = boot('afnan', false, { globals: { getDoc: () => Promise.resolve({ exists: () => false, data: () => null }), getDocs: q => { calls.push(q.path); return Promise.resolve({ forEach() {}, empty: true, size: 0 }); }, query: (c, ...x) => ({ path: c.path, x }), collection: (d, n) => ({ path: n }), doc: (d, c, i) => ({ col: c, id: i }), where: () => 0, orderBy: () => 0, limit: () => 0 } });
+    await a.run('olkShowTab("late")');
+    const n1 = calls.filter(c => c === 'shopify_orders').length;
+    await a.run('olkShowTab("hold")'); await a.run('olkShowTab("late")');
+    s.eq('first open reads the orders window once (one empty page)', n1, 1);
+    s.eq('showing the tab again reads no orders', calls.filter(c => c === 'shopify_orders').length, 1);
+    await a.run('olkLoadLate(true)');
+    s.eq('Refresh reads the window again', calls.filter(c => c === 'shopify_orders').length, 2);
+  }
+
   s.section('11 source guards');
   const src = read('js/order-lookup.js');
   s.ok('no em dash in the module', src.indexOf('\u2014') < 0);

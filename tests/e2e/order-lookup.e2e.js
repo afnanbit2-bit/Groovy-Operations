@@ -12,7 +12,8 @@ const { chromium } = require('playwright');
 const ROOT = path.join(__dirname, '..', '..');
 const sb = require(path.join(ROOT, 'tests', 'smoke-board.js'));
 const OUT = process.argv[2] || '/tmp/olk-shots';
-fs.mkdirSync(OUT, { recursive: true });
+const OUT_BIG = process.argv[3] || OUT;     // screenshots of the 9,000-order run
+fs.mkdirSync(OUT, { recursive: true }); fs.mkdirSync(OUT_BIG, { recursive: true });
 
 /* ---------- fixture data (times are PKT) ---------- */
 const NOW_UTC = Date.UTC(2026, 11, 23, 7, 0, 0);   // Wed 23 Dec 2026 12:00 PKT
@@ -63,7 +64,37 @@ order(220400, 'EX220400', t(19, 16, 0), { tags: ['Exchange_order'], exchange_of:
 order(220377, 'EX220377', t(19, 15, 0), { tags: ['Exchange_order'], exchange_of: '#48071' }); pxdoc('PXE220377', 'EX220377', { status: 'Picked', orderPickupDate: naive(20, 10, 0) });
 order(219845, 'EX219845', t(21, 10, 30), { tags: ['Exchange_order'], exchange_of: '#48055' }); pxdoc('PXE219845', 'EX219845', {});
 
+/* ---------- the big window: ~9,000 Shopify orders and ~9,000 PostEx documents over the last 45 days (cap-fix run) ----------
+   Orders #10000.. are spread evenly from 8 Nov 00:00 PKT (the window start) to 21 Dec. Almost all are delivered (PostEx or Bridge) or cancelled.
+   OVERDUE_BULK are open with no courier booking, spread from the very OLDEST order of the window to the NEWEST third. #9999 is placed
+   the evening before the window starts, is overdue too, and must NOT be on the list. */
+const BIG_N = 9000, OVERDUE_BULK = [3, 1503, 3003, 4503, 6003, 7503];
+function bigFixture() {
+  const o = {}, l = {}, p = {};
+  const stamp = min => { const d = new Date(Date.UTC(2026, 10, 8, 0, 0) - 5 * 3600000 + min * 60000); return d.toISOString().slice(0, 19) + '+00:00'; };
+  const pkt = min => { const d = new Date(Date.UTC(2026, 10, 8, 0, 0) + min * 60000); return d.toISOString().slice(0, 19); };   // PKT wall clock, as postex stores it
+  const pktOff = min => pkt(min) + '+05:00';
+  const span = 43.5 * 1440;
+  for (let i = 0; i < BIG_N; i++) {
+    const n = 10000 + i, min = Math.floor(i * span / BIG_N), name = '#' + n;
+    const base = { order_number: n, name, created_at: pktOff(min), cancelled_at: null, fulfillment_status: i % 3 ? 'fulfilled' : null, tags: [], exchange_of: '', fulfillments: [], fulfil_open: false };
+    if (OVERDUE_BULK.indexOf(i) > -1) { o[oid(n)] = base; l[oid(n) + '_GRV-TEE-BLK-M'] = { order_id: Number(oid(n)), sku: 'GRV-TEE-BLK-M', quantity: 1, refunded_quantity: 0, product_title: 'x' }; continue; }
+    if (i % 20 === 0) { base.cancelled_at = pktOff(min + 90); o[oid(n)] = base; continue; }
+    if (i % 50 === 1) { base.fulfillments = [bridge(n, { shipment_status: 'delivered', events: [{ status: 'carrier_picked_up', at: pktOff(min + 600) }, { status: 'delivered', at: pktOff(min + 2000) }] })]; o[oid(n)] = base; continue; }
+    o[oid(n)] = base;
+    const deliv = { statusCategory: 'delivered', status: 'Delivered', transactionDate: pkt(min + 120), orderPickupDate: pkt(min + 700), orderDeliveryDate: pkt(min + 2400), orderDetail: '' };
+    p['PXB' + n] = Object.assign({ trackingNumber: 'PXB' + n, orderRefNumber: name }, deliv);
+    if (i % 25 === 0) p['PXB' + n + 'b'] = Object.assign({ trackingNumber: 'PXB' + n + 'b', orderRefNumber: name + '_2' }, deliv);
+  }
+  // fill to ~9,000 PostEx documents (splits and re-bookings of already delivered orders)
+  for (let i = 2; Object.keys(p).length < 9000 && i < BIG_N; i += 7) { const n = 10000 + i, k = 'PXB' + n; if (p[k]) p[k + 'c'] = Object.assign({}, p[k], { trackingNumber: k + 'c', orderRefNumber: '#' + n + '_3' }); }
+  o[oid(9999)] = { order_number: 9999, name: '#9999', created_at: '2026-11-07T21:00:00+05:00', cancelled_at: null, fulfillment_status: null, tags: [], exchange_of: '', fulfillments: [], fulfil_open: false };
+  return { o, l, p };
+}
+let BIG = false, BIGDATA = null;
+
 function seed() {
+  if (BIG) { BIGDATA = BIGDATA || bigFixture(); }
   const holds = {
     '48207': { order: '48207', reason: 'Waiting stock', expectedDate: '2026-12-26', note: '', setBy: 'Umair', setAt: NOW_UTC - 3 * 3600000 },
     'EX219845': { order: 'EX219845', reason: 'Waiting stock', expectedDate: '2026-12-26', note: 'Fabric due Friday', setBy: 'Mustafa', setAt: NOW_UTC - 19 * 3600000 },
@@ -71,7 +102,7 @@ function seed() {
     '48088': { order: '48088', reason: 'Address or confirmation', expectedDate: '2026-12-23', note: '', setBy: 'Umair', setAt: NOW_UTC - 48 * 3600000 }
   };
   return {
-    shopify_orders: orders, shopify_line_items: lines, postex_orders: px, order_holds: holds,
+    shopify_orders: BIG ? Object.assign({}, orders, BIGDATA.o) : orders, shopify_line_items: BIG ? Object.assign({}, lines, BIGDATA.l) : lines, postex_orders: BIG ? Object.assign({}, px, BIGDATA.p) : px, order_holds: holds,
     postex_sync_meta: { last_run: { lastSuccessAt: Date.UTC(2026, 11, 23, 4, 0, 0), lastRun: NOW_UTC } },
     shopify_sync_meta: { order_sync: { last_success_at: '2026-12-23T04:20:00.000Z' } },
     hrm_policy_public: { leave: { leaveHolidays: [] } },
@@ -99,7 +130,12 @@ function appPage(u, theme) {
     + ';window.__SESSION=' + JSON.stringify(def) + ';try{localStorage.setItem("groovy-theme",' + JSON.stringify(theme) + ')}catch(e){}</script>'
     + '<script>(' + CLOCKX.toString() + ')(' + NOW_UTC + ');(' + sb.STUB.toString() + ')();'
     + 'window.__READS=[];(function(){var g=window.getDocs,d=window.getDoc,s=window.setDoc;'
-    + 'window.getDocs=function(q){window.__READS.push(q.path);return g(q);};window.getDoc=function(r){window.__READS.push(r.col);return d(r);};'
+    + 'window.getDocs=function(q){window.__READS.push(q.path);return g(q).then(function(r){return window.__PAGE(q,r);});};'
+    + 'window.__PAGE=function(q,r){var lim=null,ob=null;(q.cons||[]).forEach(function(c){if(c.k==="limit")lim=c.x;if(c.k==="orderBy")ob=c;});'
+    + 'if(q.path!=="shopify_orders"&&q.path!=="postex_orders"||!ob&&lim==null)return r;var rows=r.docs.map(function(d){return{d:d,k:ob?d.data()[ob.f]:null};});'
+    + 'if(ob)rows.sort(function(a,b){return a.k<b.k?-1:a.k>b.k?1:a.d.id<b.d.id?-1:1;});if(lim!=null)rows=rows.slice(0,lim);var docs=rows.map(function(x){return x.d;});'
+    + 'return{docs:docs,size:docs.length,empty:!docs.length,forEach:function(f){docs.forEach(f);},docChanges:function(){return docs.map(function(d){return{type:"added",doc:d};});}};};'
+    + 'window.getDoc=function(r){window.__READS.push(r.col);return d(r);};'
     + (WRITE_DENIED ? 'window.setDoc=function(){var e=new Error("Missing or insufficient permissions.");e.code="permission-denied";return Promise.reject(e);};' : 'window.__WRITES=[];window.setDoc=function(r,x,o){window.__WRITES.push([r.path,x]);return s(r,x,o);};')
     + '})();'
     + 'window.fetch=function(u){var s=String(u),b=s.indexOf("firestore.googleapis")>-1?(s.indexOf(":runQuery")>-1?[]:{documents:[]}):{};return Promise.resolve({ok:true,status:200,headers:{get:function(){return null}},json:function(){return Promise.resolve(b)},text:function(){return Promise.resolve(JSON.stringify(b))}});};'
@@ -275,9 +311,69 @@ async function lookup(page, q, expectText, shotName, label) {
     check('rules not published: the form says "Holds are not enabled yet"', true);
     await ctx.close(); WRITE_DENIED = false;
   }
+  // ---- the big window (cap fix): ~9,000 orders + ~9,000 PostEx documents, paged, cached, refreshable ----
+  const bigMs = [];
+  {
+    ROLLOUT = true; BIG = true;
+    const nOrders = Object.keys(orders).length + BIG_N + 1,   // includes #9999, which is before the window and is not loaded
+      nPx = Object.keys(px).length + Object.keys((BIGDATA = bigFixture()).p).length;
+    console.log('\nbig fixture: ' + nOrders + ' orders, ' + nPx + ' postex documents');
+    const OLDEST = '#10003', NEWEST_BULK = '#' + (10000 + OVERDUE_BULK[OVERDUE_BULK.length - 1]);
+    for (const [w, touch] of [[360, true], [1280, false]]) {
+      for (const theme of ['light', 'dark']) {
+        const tag = 'big-' + w + '-' + theme;
+        const { ctx, page, errs } = await openApp(browser, 'afnan', theme, w, touch);
+        await goPage(page);
+        const t0 = Date.now();
+        await page.click('.olk-tabs [data-tab=late]'); await page.waitForSelector('.olk-summary', { timeout: 60000 });
+        const ms = Date.now() - t0; bigMs.push(ms);
+        check('big window: late list completes (' + tag + ')', true, ms + 'ms from tab click to rendered list' + (ms > 2000 ? ' (OVER 2s in the stub)' : ''));
+        const rows = await page.$$eval('.olk table tbody tr', trs => trs.map(tr => tr.querySelector('td').innerText.split('\n')[0]));
+        if (w === 1280 && theme === 'light') {
+          check('big window: the OLDEST overdue order of the window is first', rows[0] === OLDEST, rows.slice(0, 3).join(','));
+          check('big window: the newest-third overdue orders are present too', rows.indexOf(NEWEST_BULK) > -1 && rows.indexOf('#17503') > -1 && rows.indexOf('#13003') > -1, rows.join(','));
+          check('big window: every seeded overdue order is listed, none extra', rows.length === EXPECT_LATE.length + OVERDUE_BULK.length && OVERDUE_BULK.every(i => rows.indexOf('#' + (10000 + i)) > -1) && EXPECT_LATE.every(r => rows.indexOf(r) > -1), rows.length + ' rows');
+          check('big window: an overdue order placed before the window is not listed', rows.indexOf('#9999') < 0);
+          check('big window: delivered, cancelled and bridge-delivered bulk orders are not listed', !rows.some(r => /^#1\d{4}$/.test(r) && OVERDUE_BULK.indexOf(Number(r.slice(1)) - 10000) < 0 && Number(r.slice(1)) >= 10000));
+          const txt = await page.innerText('.olk-window');
+          const m = /([\d,]+) orders loaded/.exec(txt);
+          check('big window: says the window and how many orders were loaded', /Orders placed in the last 45 days \(from Sun 8 Nov 2026\)/.test(txt) && !!m && Number(m[1].replace(/,/g, '')) === nOrders - 1, txt.replace(/\s+/g, ' '));
+          check('big window: shows when it was loaded and a Refresh button', /Loaded Wed 23 Dec, 12:\d\d/.test(txt) && !!(await page.$('.olk-window [data-act=refresh]')), txt.replace(/\s+/g, ' '));
+          check('big window: no safety-limit notice (the ceiling was not reached)', !/Safety limit/.test(await page.innerText('#olk-body')));
+          const pages = await page.evaluate(() => ({ o: window.__READS.filter(c => c === 'shopify_orders').length, p: window.__READS.filter(c => c === 'postex_orders').length }));
+          check('big window: the orders and parcels were paged (>= 9 reads each at 1,000 a page)', pages.o >= 9 && pages.p >= 9, JSON.stringify(pages));
+          // cache: leave the tab and come back = no new order reads; Refresh = a full new read
+          await page.click('.olk-tabs [data-tab=hold]'); await page.waitForSelector('.olk-hlist, .olk-empty');
+          await page.click('.olk-tabs [data-tab=late]'); await page.waitForSelector('.olk-window');
+          const again = await page.evaluate(() => window.__READS.filter(c => c === 'shopify_orders').length);
+          check('big window: reopening the tab re-reads nothing (cached for the session)', again === pages.o, again + ' vs ' + pages.o);
+          await page.evaluate(() => { window.__R0 = window.__READS.length; });
+          const r0 = Date.now();
+          await page.click('.olk-window [data-act=refresh]');
+          await page.waitForFunction(n => window.__READS.filter(c => c === 'shopify_orders').length >= 2 * n, pages.o, { timeout: 60000 });
+          await page.waitForFunction(() => { const b = document.querySelector('.olk-window [data-act=refresh]'); return b && !b.disabled; }, null, { timeout: 60000 });
+          check('big window: Refresh reads the whole window again (' + (Date.now() - r0) + 'ms)', true);
+          // holding while cached does not re-read the window
+          const before = await page.evaluate(() => window.__READS.filter(c => c === 'shopify_orders').length);
+          await page.click('.olk-tabs [data-tab=hold]'); await page.waitForSelector('#olk-hold-form');
+          await page.fill('#olk-h-order', '#10003'); await page.selectOption('#olk-h-reason', 'In production'); await page.click('#olk-hold-form button[type=submit]');
+          await page.waitForFunction(() => /Saved hold for 10003/.test(document.getElementById('olk-toast') ? document.getElementById('olk-toast').textContent : ''), null, { timeout: 5000 });
+          await page.click('.olk-tabs [data-tab=late]'); await page.waitForSelector('.olk-window');
+          check('big window: a saved hold shows on the cached list without re-reading the window', /In production/.test(await page.innerText('#olk-body')) && (await page.evaluate(() => window.__READS.filter(c => c === 'shopify_orders').length)) === before);
+        }
+        await geometry(page, tag + ' late');
+        await page.screenshot({ path: path.join(OUT_BIG, 'late-' + tag + '.png'), fullPage: false });
+        await page.screenshot({ path: path.join(OUT_BIG, 'late-' + tag + '-full.png'), fullPage: true });
+        check('no console errors: ' + tag, errs.length === 0, errs.slice(0, 3).join(' | '));
+        await ctx.close();
+      }
+    }
+    console.log('big window load+render, stub, ms: ' + bigMs.join(', '));
+    BIG = false;
+  }
   await browser.close(); server.close();
   const bad = results.filter(r => !r.ok);
-  console.log('\n' + results.length + ' checks, ' + bad.length + ' failed; slow actions: ' + (slow.join(', ') || 'none'));
+  console.log('\n' + results.length + ' checks, ' + bad.length + ' failed; slow actions: ' + (slow.join(', ') || 'none') + '; big window load+render ms: ' + bigMs.join(', ') + (bigMs.some(x => x > 2000) ? ' (OVER 2s in the stub)' : ''));
   fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify(results, null, 1));
   process.exit(bad.length ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(2); });

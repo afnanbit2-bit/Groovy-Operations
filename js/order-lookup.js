@@ -388,6 +388,34 @@ function olkLateRows(assembled) {
     .sort((x, y) => x.order.createdMs - y.order.createdMs || (x.order.name < y.order.name ? -1 : 1));
 }
 
+/* Pages through a whole window, oldest first. fetchPage(after, size) must return at most `size` items {id, key, d}, ordered by key
+   ascending, every key >= `after` (after = null on the first page, then the key of the last item read). Paging by KEY with >= (not a
+   document cursor) means a page boundary that splits several documents with the same key loses none: the repeats are dropped by id.
+   Stops on a short page (the end), when a full page brings nothing new (one key fills a whole page: it cannot move on, so it is
+   reported as cut), or when `ceiling` items have been read (checked between pages, so up to one page past the ceiling is kept).
+   Returns { items, truncated, pages }. truncated = more may exist than were read. */
+async function olkPageAll(fetchPage, opts) {
+  const size = Math.max(1, Math.floor(opts.pageSize));
+  const ceiling = Math.max(size, Math.floor(opts.ceiling));
+  const items = [], seen = new Set();
+  let after = null, pages = 0, truncated = false;
+  for (;;) {
+    const got = (await fetchPage(after, size)) || [];
+    pages++;
+    let fresh = 0;
+    for (let i = 0; i < got.length; i++) { if (seen.has(got[i].id)) continue; seen.add(got[i].id); items.push(got[i]); fresh++; }
+    if (opts.onPage) opts.onPage(items.length, pages);
+    if (got.length < size) break;
+    if (!fresh || got[got.length - 1].key == null) { truncated = true; break; }
+    if (items.length >= ceiling) { truncated = true; break; }
+    after = got[got.length - 1].key;
+  }
+  return { items, truncated, pages };
+}
+
+/* "9,004" */
+const olkNum = n => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
 /* Hold form -> {ok, id, doc} or {ok:false, error}. */
 function olkHoldBuild(orderInput, reason, expected, note, by, now) {
   const p = olkParseOrder(orderInput);
@@ -447,12 +475,13 @@ function olkCanHold() {
    PART 2: data and screen
    ====================================================================================================================== */
 const OLK_LATE_DAYS = 45;          // the late list looks at orders placed in the last 45 days
-const OLK_LATE_LIMIT = 4000;       // at most this many orders (oldest first), so a long window cannot run away
+const OLK_READ_PAGE = 1000;             // documents per read while paging the window
+const OLK_LATE_LIMIT = 20000;      // safety ceiling: orders read in the window (oldest first). Shopify had about 8,800 in 45 days
 const OLK_LINES_MAX = 600;         // order-line reads for the items check: at most this many late rows (10 per query)
-const OLK_PX_LIMIT = 6000;         // and at most this many PostEx documents booked in the same window
+const OLK_PX_LIMIT = 20000;        // safety ceiling: PostEx documents booked in the same window (about one a order plus splits)
 const OLK_HOLDS_LIMIT = 100;
 
-const _olk = { tab: 'lookup', q: '', result: null, late: null, holds: null, holdMsg: null, liveHolidays: null, holidaysTried: false, syncMs: null, syncTried: false, busy: false, rootEl: null };
+const _olk = { tab: 'lookup', q: '', result: null, late: null, holds: null, holdMsg: null, liveHolidays: null, holidaysTried: false, syncMs: null, syncTried: false, busy: false, lateBusy: false, lateProg: null, rootEl: null };
 
 const olkEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const olkErr = e => String((e && (e.code || e.message)) || 'error').slice(0, 80);
@@ -516,28 +545,36 @@ async function olkRunLookup(input) {
   return { kind: 'ok', model, px, lines, hold, holidays };
 }
 
-/* The late list: orders of the window, their PostEx documents, the holds. */
-async function olkRunLate() {
+/* The late list: the WHOLE window of orders (paged, oldest first), their PostEx documents (paged), the holds.
+   Never filters on Shopify fulfilment status. Cancelled orders are dropped right after the load; delivered and returned ones are
+   dropped by olkLateRows, so only the late rows are kept in the session cache. */
+async function olkRunLate(onProgress) {
   const now = Date.now();
   const cutoff = olkYmdOf(olkPkt(now).dayMs - OLK_LATE_DAYS * OLK_DAY_MS);
+  const prog = { orders: 0, parcels: 0 };
+  const tell = () => { if (onProgress) onProgress({ orders: prog.orders, parcels: prog.parcels }); };
+  const pageOf = (name, field) => (after, size) =>
+    getDocs(query(collection(db, name), where(field, '>=', after == null ? cutoff : after), orderBy(field, 'asc'), limit(size)))
+      .then(s => { const out = []; s.forEach(d => { const x = d.data() || {}; out.push({ id: d.id, key: x[field], d: x }); }); return out; });
   const [holidays, os, ps, hs] = await Promise.all([
     olkHolidays(),
-    getDocs(query(collection(db, 'shopify_orders'), where('created_at', '>=', cutoff), orderBy('created_at', 'asc'), limit(OLK_LATE_LIMIT))),
-    getDocs(query(collection(db, 'postex_orders'), where('transactionDate', '>=', cutoff), limit(OLK_PX_LIMIT))),
+    olkPageAll(pageOf('shopify_orders', 'created_at'), { pageSize: OLK_READ_PAGE, ceiling: OLK_LATE_LIMIT, onPage: n => { prog.orders = n; tell(); } }),
+    olkPageAll(pageOf('postex_orders', 'transactionDate'), { pageSize: OLK_READ_PAGE, ceiling: OLK_PX_LIMIT, onPage: n => { prog.parcels = n; tell(); } }),
     olkReadHolds(),
     _olk.syncTried ? null : olkSync()
   ]);
-  const orders = []; os.forEach(d => orders.push(olkOrderModel(d.id, d.data())));
+  const orders = os.items.map(it => olkOrderModel(it.id, it.d));
   const byRef = new Map();
-  let pxCount = 0;
-  ps.forEach(d => { pxCount++; const x = d.data() || {}; const k = olkBaseRef(x.orderRefNumber); if (!k) return; if (!byRef.has(k)) byRef.set(k, []); byRef.get(k).push({ id: d.id, x }); });
+  ps.items.forEach(it => { const k = olkBaseRef(it.d.orderRefNumber); if (!k) return; if (!byRef.has(k)) byRef.set(k, []); byRef.get(k).push({ id: it.id, x: it.d }); });
   const assembled = orders.filter(o => o.cancelledMs == null).map(o => {
     const px = (byRef.get(o.name) || []).concat(o.number && o.name !== '#' + o.number ? (byRef.get('#' + o.number) || []) : []);
     return olkAssemble(o, px, holidays, now);
   });
   const lateRows = olkLateRows(assembled);
   await olkReadLateLines(lateRows);
-  return { rows: lateRows, scanned: orders.length, truncated: orders.length >= OLK_LATE_LIMIT || pxCount >= OLK_PX_LIMIT, holds: hs, at: now };
+  const lastKey = os.items.length ? os.items[os.items.length - 1].key : null;
+  return { rows: lateRows, scanned: orders.length, parcels: ps.items.length, cutoff, pages: os.pages + ps.pages,
+    ordersCut: os.truncated, parcelsCut: ps.truncated, truncated: os.truncated || ps.truncated, lastPlacedMs: lastKey == null ? null : olkMs(lastKey), holds: hs, at: now };
 }
 
 /* Order lines for the late rows that have a PostEx parcel naming SKUs (so only those rows can ever be flagged). Read-only, 10 ids a query.
@@ -624,8 +661,11 @@ function olkSyncHtml(now) {
 }
 
 function olkLateHtml(L, now) {
-  if (!L) return '<div class="olk-card"><div class="olk-empty">Loading late orders...</div></div>';
-  if (L.error) return '<div class="olk-card"><div class="olk-empty" role="alert">The late list could not be read (' + olkEsc(L.error) + '). Try again in a moment.</div></div>';
+  if (!L) {
+    const p = _olk.lateProg;
+    return '<div class="olk-card"><div class="olk-empty" role="status">Loading late orders...' + (p && p.orders ? ' ' + olkNum(p.orders) + ' orders read so far.' : '') + '</div></div>';
+  }
+  if (L.error) return '<div class="olk-card"><div class="olk-empty" role="alert">The late list could not be read (' + olkEsc(L.error) + '). Try again in a moment.</div><div class="olk-refresh"><button class="olk-btn olk-primary" type="button" data-act="refresh">' + (_olk.lateBusy ? 'Loading...' : 'Try again') + '</button></div></div>';
   const holdMap = {}; (L.holds.list || []).forEach(x => { holdMap[x._id] = x; });
   const rows = L.rows;
   const nDiff = rows.filter(a => a.diff).length;
@@ -633,7 +673,12 @@ function olkLateHtml(L, now) {
   let h = '<div class="olk-card"><h2>Late orders</h2><p class="olk-sub">Oldest first. Past due means the due date has passed and the order is not delivered, returned or cancelled. Booked orders the courier has not picked up stay on the list.</p>';
   h += '<div class="olk-summary"><span><b>' + rows.length + ' past due</b>' + (L.holds.ok ? ', <b>' + noReason + ' with no reason</b>' : '') + (nDiff ? ', ' + nDiff + ' with different items sent' : '') + '</span></div>';
   if (!L.holds.ok) h += '<div class="olk-note">Holds are not enabled yet, so hold reasons are not shown.</div>';
-  if (L.truncated) h += '<div class="olk-note">The list is limited to ' + OLK_LATE_DAYS + ' days and a fixed number of orders, so a very old or very busy window may be cut short.</div>';
+  h += '<div class="olk-window"><span>Orders placed in the last ' + OLK_LATE_DAYS + ' days (from ' + olkEsc(olkFmtDayYmd(L.cutoff) + ' ' + String(L.cutoff).slice(0, 4)) + '). <b>' + olkNum(L.scanned) + ' orders loaded.</b></span>'
+    + '<span class="olk-loaded">Loaded ' + olkEsc(olkFmtTime(L.at)) + ' (' + olkAgo(L.at, now) + ')</span>'
+    + '<button class="olk-btn" type="button" data-act="refresh"' + (_olk.lateBusy ? ' disabled' : '') + '>' + (_olk.lateBusy ? 'Refreshing...' : 'Refresh') + '</button></div>';
+  if (L.refreshError) h += '<div class="olk-note" role="alert">The refresh failed (' + olkEsc(L.refreshError) + '). This is the list from the last successful load.</div>';
+  if (L.ordersCut) h += '<div class="olk-note" role="alert">Safety limit reached: only ' + olkNum(L.scanned) + ' orders were read' + (L.lastPlacedMs != null ? ' (placed up to ' + olkEsc(olkFmtTime(L.lastPlacedMs)) + ')' : '') + '. Newer orders in the window are not on this list.</div>';
+  if (L.parcelsCut) h += '<div class="olk-note" role="alert">Safety limit reached: only ' + olkNum(L.parcels) + ' courier records were read. Some orders may show as not booked when they are booked.</div>';
   if (!rows.length) h += '<div class="olk-empty">No late orders in the last ' + OLK_LATE_DAYS + ' days.</div>';
   else {
     h += '<table><thead><tr><th>Order</th><th>Placed</th><th>Due</th><th>Days late</th><th>Courier / stage</th><th>Hold reason</th><th>Expected</th></tr></thead><tbody>';
@@ -707,12 +752,25 @@ async function olkSearch() {
   _olk.busy = false; olkPaint();
 }
 
+/* Loads the late list once per session (cached in _olk.late, shown with its load time). force = the Refresh button. */
+async function olkLoadLate(force) {
+  if (_olk.lateBusy) return;
+  if (_olk.late && !_olk.late.error && !force) return;
+  const prev = _olk.late && !_olk.late.error ? _olk.late : null;
+  _olk.lateBusy = true; _olk.lateProg = null;
+  if (_olk.tab === 'late') olkPaint();
+  try {
+    _olk.late = await olkRunLate(p => { _olk.lateProg = p; if (!prev && _olk.tab === 'late') olkPaint(); });
+  } catch (e) {
+    _olk.late = prev ? Object.assign({}, prev, { refreshError: olkErr(e) }) : { error: olkErr(e) };
+  }
+  _olk.lateBusy = false;
+  if (_olk.tab === 'late') olkPaint();
+}
+
 async function olkShowTab(t) {
   _olk.tab = t; olkPaint();
-  if (t === 'late' && (!_olk.late || _olk.late.stale)) {
-    try { _olk.late = await olkRunLate(); } catch (e) { _olk.late = { error: olkErr(e) }; }
-    if (_olk.tab === 'late') olkPaint();
-  }
+  if (t === 'late') await olkLoadLate(false);
   if (t === 'hold' && !_olk.holds) {
     _olk.holds = await olkReadHolds();
     if (_olk.tab === 'hold') olkPaint();
@@ -730,7 +788,7 @@ async function olkSaveHold() {
     await setDoc(doc(db, 'order_holds', b.id), b.doc);
     msg('Saved hold for ' + b.id + '.');
     _olk.holds = await olkReadHolds();
-    _olk.late = null;
+    if (_olk.late && !_olk.late.error) _olk.late.holds = _olk.holds;   // the cached late list picks up the new hold without re-reading the window
     olkPaint();
     const t = document.getElementById('olk-toast'); if (t) t.textContent = 'Saved hold for ' + b.id + '.';
   } catch (e) {
@@ -751,7 +809,9 @@ function olkRenderPage(m) {
   const root = m.firstChild;
   root.addEventListener('click', e => {
     const b = e.target && e.target.closest ? e.target.closest('.olk-tabs button') : null;
-    if (b) olkShowTab(b.getAttribute('data-tab'));
+    if (b) { olkShowTab(b.getAttribute('data-tab')); return; }
+    const r = e.target && e.target.closest ? e.target.closest('[data-act="refresh"]') : null;
+    if (r) olkLoadLate(true);
   });
   root.addEventListener('submit', e => {
     e.preventDefault();
@@ -759,10 +819,9 @@ function olkRenderPage(m) {
     if (id === 'olk-search') olkSearch();
     else if (id === 'olk-hold-form') olkSaveHold();
   });
-  if (_olk.tab === 'late') _olk.late = null;
   olkShowTab(_olk.tab);
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { olkParcelSkus, olkOrderSkus, olkItemCheck, olkApplyItems, olkSkuKey, olkMs, olkPkt, olkDueOf, olkDaysLate, olkParseOrder, olkPostexRefs, olkBaseRef, olkHoldKey, olkPostexStage, olkShipStage, olkPostexParcel, olkShopifyParcel, olkParcels, olkOrderStage, olkOrderModel, olkAssemble, olkCourierStageText, olkLateRows, olkHoldBuild, olkSyncMs, olkFmtTime, olkHolSet, OLK_FIXED_HOLIDAYS, OLK_REASONS };
+  module.exports = { olkPageAll, olkNum, olkParcelSkus, olkOrderSkus, olkItemCheck, olkApplyItems, olkSkuKey, olkMs, olkPkt, olkDueOf, olkDaysLate, olkParseOrder, olkPostexRefs, olkBaseRef, olkHoldKey, olkPostexStage, olkShipStage, olkPostexParcel, olkShopifyParcel, olkParcels, olkOrderStage, olkOrderModel, olkAssemble, olkCourierStageText, olkLateRows, olkHoldBuild, olkSyncMs, olkFmtTime, olkHolSet, OLK_FIXED_HOLIDAYS, OLK_REASONS };
 }

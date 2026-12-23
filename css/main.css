@@ -5574,6 +5574,11 @@ html[data-theme="dark"] .olk{--olk-bg:#171716;--olk-card:#222221;--olk-text:#ece
 .olk-quiet{color:var(--olk-muted);font-size:13px;margin-top:10px}
 .olk-foot{color:var(--olk-muted);font-size:13px;border-top:1px solid var(--olk-line);padding:12px 2px 0;margin:4px 0 8px}
 .olk-latecell{font-weight:700}
+.olk-window{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:14px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--olk-line);border-radius:10px;background:var(--olk-chip)}
+.olk-window .olk-loaded{color:var(--olk-muted)}
+.olk-window .olk-btn{margin-left:auto}
+.olk-refresh{margin-top:12px}
+@media(max-width:759px){.olk-window .olk-btn{margin-left:0;width:100%}}
 @media(min-width:760px){.olk td[data-label=Due],.olk td[data-label=Expected]{white-space:nowrap}}
 .olk-summary{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;font-size:16px;margin-bottom:12px}
 .olk-summary b{color:var(--olk-atext)}

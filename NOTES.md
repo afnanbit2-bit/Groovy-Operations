@@ -771,3 +771,6 @@
 - Files: js/production.js (_qcStockWriter, _qcRoleRefused), js/ph-qc-write.js (phQcCloseVerdictProblem), tests/qc-writer-roles.test.js, tests/ph-qc-write.test.js, tests/qc-m0-kit.js, tests/qc-dept-lifecycle.test.js, sw.js v506, index.html ?v=.
 - Gotchas: no Google creds here -> rules draft built on rules-live-log LATEST md5 6cd1f06b, publisher must rebase; rules cannot verify recv (needs recvTotal counter).
 - Next: owner approves PR; then publisher sends /mnt/project-files/audit-qc/rules/qc-tightening.edits.json as a pinned patch AFTER v506 is live.
+
+## Support lookup cap fix (23 Dec 2026)
+- Late list pages the whole 45-day window (olkPageAll, 1000/page, ceilings 20000 orders / 20000 postex), cached per session with Refresh; CACHE_VERSION v511.
