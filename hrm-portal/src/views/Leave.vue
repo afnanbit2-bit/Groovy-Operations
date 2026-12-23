@@ -24,7 +24,7 @@ const blocked = computed(() => session.role.value === 'worker')
 const pending = computed(() => lv.rows.filter((r) => r.status === 'pending'))
 const statusF = ref('')
 const q = ref('')
-const all = computed(() => lv.rows.filter((r) => (!statusF.value || r.status === statusF.value) && (!q.value || r.employeeName.toLowerCase().includes(q.value.toLowerCase()))))
+const all = computed(() => lv.rows.filter((r) => (!statusF.value || r.status === statusF.value) && (!q.value || lv.nameOf(r).toLowerCase().includes(q.value.toLowerCase()))))
 const people = computed(() => lv.people.filter(isActiveEmployee).sort((a, b) => a.employee_name.localeCompare(b.employee_name)))
 const pick = ref('')
 
@@ -115,7 +115,7 @@ const rowsFor = (id: string) => lv.rows.filter((r) => r.employeeId === id)
       </template>
     </template>
 
-    <Dialog v-if="dec" :title="`${VERB[dec.action]} leave for ${dec.row.employeeName}?`" @close="dec = null">
+    <Dialog v-if="dec" :title="`${VERB[dec.action]} leave for ${lv.nameOf(dec.row)}?`" @close="dec = null">
       <div class="kform" style="grid-template-columns: 1fr">
         <div class="kf"><label for="lv-note">Note ({{ NOTE_MIN }} to {{ NOTE_MAX }} characters)</label><textarea id="lv-note" v-model="note" class="inp ta" rows="3" :maxlength="NOTE_MAX" placeholder="Why" data-testid="decision-note" /></div>
       </div>

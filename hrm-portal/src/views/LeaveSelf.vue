@@ -21,12 +21,14 @@ import { LEAVE_TYPE_INFO, type LeaveInput } from '@/logic/leave'
 import { whenText } from '@/logic/dates'
 import { whyOff } from '@/data/offReasons'
 import LoaderLogo from '@/components/LoaderLogo.vue'
+import { usePersonNamesStore } from '@/stores/personNames'
 
 const lv = useLeaveStore()
 const session = useSession()
 const router = useRouter()
 const selfOn = useFeature('selfService')
 const empId = ref('')
+const ownName = ref('')
 const worker = computed(() => session.role.value === 'worker')
 const mine = computed(() => lv.rows.filter((r) => r.employeeId === empId.value))
 const bal = computed(() => lv.balanceFor(empId.value))
@@ -53,6 +55,7 @@ const queue = computed(() => lv.rows.filter((r) => !r.onBehalf && r.status === '
 onMounted(async () => {
   await lv.load(true)
   empId.value = (await lv.myEmpId()) || ''
+  ownName.value = await usePersonNamesStore().ownName()
 })
 const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
 </script>
@@ -65,7 +68,7 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
     <template v-else-if="worker">
       <div class="la-stack" data-testid="my-leave">
         <div class="la-hero">
-          <div style="display: flex; gap: 12px; align-items: center; margin-bottom: 12px"><LeaveAv :name="session.name.value" :size="44" /><div><div class="la-eyebrow">Leave</div><h2>My leave</h2></div></div>
+          <div style="display: flex; gap: 12px; align-items: center; margin-bottom: 12px"><LeaveAv :name="ownName || session.name.value" :size="44" /><div><div class="la-eyebrow">Leave</div><h2>My leave</h2></div></div>
           <div style="display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap">
             <span v-if="upcoming || known" class="la-hint" style="flex: 1 1 320px; margin: 0" data-testid="rule-line">{{ upcoming ? 'How leave works at GRVY. Your days left show here when leave opens.' : 'Your days left for ' + lv.year + ', and how leave works at GRVY.' }}</span><span v-else style="flex: 1 1 320px" />
             <a v-if="lv.state === 'on'" class="btn pri" href="#ask-leave" style="height: 42px; padding: 0 20px; font-size: 14px" data-testid="request-leave" @click.prevent="toForm"><Icon name="plus" :size="14" />Request leave</a>
@@ -101,7 +104,7 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
         <div v-if="lv.state === 'on'" id="ask-leave" ref="formCard" class="la-card" tabindex="-1">
           <h3>Ask for leave</h3>
           <p class="la-hint">HR will approve it.</p>
-          <LeaveForm :emp-id="empId" :emp-name="session.name.value" :submit="send" :tip="whyOff({ off: !selfOn })" />
+          <LeaveForm :emp-id="empId" :emp-name="ownName || session.name.value" :submit="send" :tip="whyOff({ off: !selfOn })" />
         </div>
 
         <div v-if="known && lv.autoWanted" class="la-card" data-testid="auto-days">
@@ -146,7 +149,7 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
         <div class="kch"><b>Queue entry: requests sent by workers</b></div>
         <div class="kcb">
           <div v-for="r in queue" :key="r._id" class="sb-row">
-            <div class="g"><b>{{ r.employeeName }}</b><small>{{ LEAVE_TYPE_INFO[r.type].label }}, {{ whenText(r.from) }}{{ r.to !== r.from ? ' to ' + whenText(r.to) : '' }}, {{ r.halfDay ? 'half day' : r.days + ' day' + (r.days === 1 ? '' : 's') }}. Sent by the worker.</small></div>
+            <div class="g"><b>{{ lv.nameOf(r) }}</b><small>{{ LEAVE_TYPE_INFO[r.type].label }}, {{ whenText(r.from) }}{{ r.to !== r.from ? ' to ' + whenText(r.to) : '' }}, {{ r.halfDay ? 'half day' : r.days + ' day' + (r.days === 1 ? '' : 's') }}. Sent by the worker.</small></div>
             <span class="pill amber">Pending</span>
             <button class="btn out sm" type="button" @click="router.push('/leave')">Open in Approvals</button>
           </div>

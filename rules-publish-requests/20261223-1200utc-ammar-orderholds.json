@@ -1,0 +1,16 @@
+{
+  "mode": "publish",
+  "who": "Ammar's Claude",
+  "what_changed": "Support order holds rules (PR 209)",
+  "session": "ammar",
+  "patch": {
+    "edits": [
+      {
+        "old_text": "match /postex_sync_meta/{doc}     { allow read: if qin(); }",
+        "new_text": "match /postex_sync_meta/{doc}     { allow read: if qin(); }\nmatch /order_holds/{doc}          { allow read: if qin(); allow create, update: if isOwner() || isMustafa() || isFulfil(); }",
+        "label": "order_holds block - support order holds PR 209"
+      }
+    ]
+  },
+  "expires_at": "2026-12-24T11:54:19Z"
+}

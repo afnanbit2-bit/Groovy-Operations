@@ -6,10 +6,14 @@ import { computed, ref } from 'vue'
 import { useLeaveStore, type Done } from '@/stores/leave'
 import { LEAVE_TYPES, LEAVE_TYPE_INFO, addDays, validateLeave, type LeaveInput } from '@/logic/leave'
 import { useToast } from '@/composables'
+import { useSession } from '@/auth/session'
 
 const props = defineProps<{ empId: string; empName: string; submit: (i: LeaveInput) => Promise<Done>; testid?: string; tip?: string }>()
 const lv = useLeaveStore()
 const toast = useToast()
+const session = useSession()
+/** A worker asking for themselves cannot start before today (owners and HR enter earlier days for a person). */
+const noPast = computed(() => session.role.value === 'worker')
 const type = ref<string>('')
 const from = ref('')
 const to = ref('')
@@ -28,6 +32,10 @@ const check = computed(() =>
     today: lv.today,
     requests: lv.rows.filter((r) => r.employeeId === props.empId),
     join: lv.joinOf(props.empId),
+    noPast: noPast.value,
+    afterAbsences: noPast.value,
+    // the days already taken automatically for absences count against the balance, like on the tiles
+    ...(lv.autoFor(props.empId) || {}),
   }),
 )
 const preview = computed(() => {

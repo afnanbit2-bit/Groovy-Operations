@@ -105,15 +105,15 @@ function open(row: AttRequest, action: 'approve' | 'reject') {
 
     <template v-else>
       <div class="tw" data-testid="att-queue">
-        <table class="kt" style="min-width: 720px">
+        <table class="kt kt-cards">
           <thead><tr><th scope="col">Person</th><th scope="col">Day</th><th scope="col">What happened</th><th scope="col">Fix</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
           <tbody>
             <tr v-if="!rq.att.length"><td colspan="6" style="height: auto; position: static"><div class="emp"><b>No requests</b><p>When a worker sends one it appears here.</p></div></td></tr>
             <tr v-for="r in rq.att" :key="r._id">
-              <td><b>{{ r.employeeName }}</b><br /><small class="muted">{{ attNoteText(r) }}</small></td>
-              <td>{{ whenText(r.day) }}</td><td>{{ r.reason }}</td><td>{{ attFixText(r) }}</td>
-              <td><span class="pill" :class="THEME[r.status]">{{ LABEL[r.status] }}</span></td>
-              <td>
+              <td data-label="Person"><b>{{ rq.nameOf(r.employeeId, r.employeeName) }}</b><br /><small class="muted">{{ attNoteText(r) }}</small></td>
+              <td data-label="Day">{{ whenText(r.day) }}</td><td data-label="What happened">{{ r.reason }}</td><td data-label="Fix">{{ attFixText(r) }}</td>
+              <td data-label="Status"><span class="pill" :class="THEME[r.status]">{{ LABEL[r.status] }}</span></td>
+              <td data-label="Actions" class="kt-act">
                 <span v-if="r.status === 'waiting' && !session.isQa.value && actor.isOm.value && r.employeeUsername !== actor.u.value" class="krow">
                   <button class="btn pri sm" type="button" data-act="approve" @click="open(r, 'approve')">Approve</button>
                   <button class="btn out sm" type="button" data-act="reject" @click="open(r, 'reject')">Reject</button>
@@ -126,7 +126,7 @@ function open(row: AttRequest, action: 'approve' | 'reject') {
       <p class="muted" style="font-size: 12px">{{ waiting.length }} waiting.</p>
     </template>
 
-    <Dialog v-if="dec" :title="`${dec.action === 'approve' ? 'Approve' : 'Reject'} request from ${dec.row.employeeName}?`" @close="dec = null">
+    <Dialog v-if="dec" :title="`${dec.action === 'approve' ? 'Approve' : 'Reject'} request from ${rq.nameOf(dec.row.employeeId, dec.row.employeeName)}?`" @close="dec = null">
       <div class="kform" style="grid-template-columns: 1fr"><div class="kf"><label for="ar-dn">Note (optional)</label><textarea id="ar-dn" v-model="note" class="inp ta" rows="2" maxlength="300" /></div></div>
       <div v-if="derr" class="se-err" role="alert" data-testid="decision-error">{{ derr }}</div>
       <template #footer>
