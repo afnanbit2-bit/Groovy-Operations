@@ -418,6 +418,10 @@ module.exports = async function () {
     const mk2 = (extra) => { const a = boot('claude', false, { globals: Object.assign({ getDoc: () => Promise.resolve({ exists: () => false, data: () => null }), getDocs: () => Promise.resolve({ forEach() {}, empty: true, size: 0 }), query: (c) => ({ path: c.path }), collection: (d, n) => ({ path: n }), where: () => ({}), orderBy: () => ({}), limit: () => ({}), doc: () => ({}) }, extra) }); return a; };
     const NOWX = pkt(23, 12, 0);
     const a = mk2({ auth: { currentUser: { getIdToken: () => Promise.resolve('TOK') } }, db: { app: { options: { projectId: 'groovy-test' } } }, fetch: fakeFetch });
+    // the harness hands the HOST Date to the sandbox, so this freeze would leak into every later suite in the same
+    // process (qc-dept-receiving's settle() loops on Date.now() and hung in CI): restore it in the finally below
+    const realNow = Date.now;
+    try {
     a.run('Date.now = function(){ return ' + NOWX + '; }');
     const out = await a.run('olkLoadWindow("shopify_orders", "created_at", "2026-11-08", ' + NOWX + ', OLK_ORDER_FIELDS, 20000, null).then(function(r){ return JSON.stringify({ n: r.items.length, uniq: new Set(r.items.map(function(x){return x.id;})).size, via: r.via, cut: r.truncated, sorted: r.items.every(function(x, i){ return i === 0 || r.items[i-1].key <= x.key; }), first: r.items[0].id, last: r.items[r.items.length-1].id }); })');
     const o1 = JSON.parse(await out);
@@ -459,6 +463,8 @@ module.exports = async function () {
     s.eq('with a user, a project and fetch, REST is available', await em.run('olkRestAvailable()'), true);
     em.run('window.__GV_ENV = { mode: "emulator" }');
     s.eq('emulator mode never uses REST', await em.run('olkRestAvailable()'), false);
+    } finally { Date.now = realNow; }
+    s.ok('the host clock is restored after the frozen-time REST section (no leak into later suites)', Math.abs(Date.now() - new Date().getTime()) < 1000 && Date.now() > Date.UTC(2026, 0, 1) && Date.now() !== pkt(23, 12, 0));
   }
 
   s.section('11 source guards');
