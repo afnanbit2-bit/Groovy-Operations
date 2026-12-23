@@ -17,7 +17,7 @@ svg.ic{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-wid
 .gate .gtitle{margin:0;font-size:20px;font-weight:600;color:var(--text)}
 .loaderlogo{position:relative;display:flex;align-items:center;justify-content:center;padding:24px 0;background:none;border:0;box-shadow:none}
 .loaderlogo.inl{display:inline-flex;padding:0}
-.loaderlogo .llimg{display:block;width:var(--ll,64px);height:auto;max-width:100%;background:none;border:0;border-radius:0;box-shadow:none;pointer-events:none;user-select:none}
+.loaderlogo .llimg{display:block;width:var(--ll,64px);height:auto;aspect-ratio:8/5;max-width:100%;background:none;border:0;border-radius:0;box-shadow:none;pointer-events:none;user-select:none}
 .ll-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .gate .loaderlogo{padding:0}
 .gate .gbtn{margin-top:4px;height:32px;padding:0 14px;border-radius:8px;border:1px solid var(--border,var(--text2));background:transparent;color:var(--text);cursor:pointer;font:inherit}

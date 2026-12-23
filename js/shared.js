@@ -579,17 +579,17 @@ _gvUpdStart();
 //   • Skeleton         (gvSkeleton) — first paint of a section
 //   • Button busy      (gvBtnBusy/gvBtnDone) — a single button's own action
 //  Every blocking / section / button loader shows the animated G wing logo
-//  (assets/groovy-loader.gif), BARE: no box behind it, no visible text.
+//  (assets/groovy-loader.webp, animated WebP with soft alpha), BARE: no box behind it, no visible text.
 //  Auto-wired to every Firestore op in __bootApp so any slow action shows
 //  feedback with NO per-callsite changes; also exposed for explicit use.
 // ════════════════════════════════════════════════════════════════════════
 let _gvBufCount=0,_gvBufTimer=null,_gvOpCount=0,_gvBarTimer=null;
-// The G wing loader as HTML: the bare GIF plus a visually hidden label (role=status) for screen readers.
-// px = rendered width (the GIF is 240x150); inline=true sizes by HEIGHT instead, for beside-a-label use.
+// The G wing loader as HTML: the bare animated WebP plus a visually hidden label (role=status) for screen readers.
+// px = rendered width (the WebP is 480x300, 8:5); inline=true sizes by HEIGHT instead, for beside-a-label use.
 function gvLoaderHtml(px,srLabel,inline){
   const lbl=String(srLabel||'Loading').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const n=Math.max(8,Math.round(Number(px)||(inline?22:64)));
-  return '<span class="gv-loader'+(inline?' gv-loader-in':'')+'"'+(inline?'':' role="status"')+' style="--gv-ld:'+n+'px"><img class="gv-loader-img" src="/assets/groovy-loader.gif" alt="" decoding="async">'+(inline&&!srLabel?'':'<span class="gv-sr">'+lbl+'</span>')+'</span>';
+  return '<span class="gv-loader'+(inline?' gv-loader-in':'')+'"'+(inline?'':' role="status"')+' style="--gv-ld:'+n+'px"><img class="gv-loader-img" src="/assets/groovy-loader.webp" alt="" decoding="async">'+(inline&&!srLabel?'':'<span class="gv-sr">'+lbl+'</span>')+'</span>';
 }
 // Section placeholder: the loader centred on its own, nothing else around it.
 function gvLoaderSection(srLabel,px){return '<div class="gv-loader-sec">'+gvLoaderHtml(px||64,srLabel)+'</div>';}
@@ -649,7 +649,7 @@ window.showLoader=showLoader;window.hideLoader=hideLoader;window.withLoader=with
 function gvLoaderNode(srLabel,px){
   const w=document.createElement('div');w.className='gv-loader-sec';
   const l=document.createElement('span');l.className='gv-loader';l.setAttribute('role','status');l.style.setProperty('--gv-ld',Math.round(Number(px)||64)+'px');
-  const i=document.createElement('img');i.className='gv-loader-img';i.src='/assets/groovy-loader.gif';i.alt='';
+  const i=document.createElement('img');i.className='gv-loader-img';i.src='/assets/groovy-loader.webp';i.alt='';
   const t=document.createElement('span');t.className='gv-sr';t.textContent=String(srLabel||'Loading');
   l.appendChild(i);l.appendChild(t);w.appendChild(l);return w;
 }

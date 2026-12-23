@@ -144,7 +144,7 @@ const PRECACHE_URLS = [
   '/assets/icons/icon-maskable-v3-512.png',
   '/assets/icons/apple-touch-icon-180.png',
   '/assets/auth-tile-192.png',
-  '/assets/groovy-loader.gif',
+  '/assets/groovy-loader.webp',
   '/assets/fonts/inter-latin-wght-normal-5.3.2.woff2'
 ];
 

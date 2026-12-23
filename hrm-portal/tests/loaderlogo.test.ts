@@ -1,5 +1,5 @@
 // The portal's loader is the bare G wing logo: no box, no visible text, a hidden label for screen readers,
-// and a URL that Vite does not try to bundle (the GIF is the main site's /assets/groovy-loader.gif).
+// and a URL that Vite does not try to bundle (the WebP is the main site's /assets/groovy-loader.webp).
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
@@ -9,7 +9,7 @@ describe('LoaderLogo', () => {
   it('renders the logo with an empty alt, a status role and a hidden label', () => {
     const w = mount(LoaderLogo, { props: { label: 'Loading payroll' } })
     const img = w.find('img')
-    expect(img.attributes('src')).toBe('/assets/groovy-loader.gif')
+    expect(img.attributes('src')).toBe('/assets/groovy-loader.webp')
     expect(img.attributes('alt')).toBe('')
     expect(w.attributes('role')).toBe('status')
     expect(w.find('[data-testid="loader-label"]').text()).toBe('Loading payroll')

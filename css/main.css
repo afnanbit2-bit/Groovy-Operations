@@ -842,10 +842,10 @@ html.aa-on .topbar{top:30px}
    full-screen dim of the blocking overlay sits behind it. */
 #gv-overlay .gv-buffer{display:flex;align-items:center;justify-content:center;background:none;box-shadow:none;padding:0}
 .gv-loader{display:inline-flex;align-items:center;justify-content:center;background:none;border:0;box-shadow:none}
-.gv-loader-img{display:block;width:var(--gv-ld,64px);height:auto;max-width:100%;background:none;border:0;box-shadow:none;border-radius:0;pointer-events:none;user-select:none}
+.gv-loader-img{display:block;width:var(--gv-ld,64px);height:auto;aspect-ratio:8/5;max-width:100%;background:none;border:0;box-shadow:none;border-radius:0;pointer-events:none;user-select:none}
 .gv-loader-sec{display:flex;justify-content:center;padding:24px 0}
 .gv-loader-in{display:inline-flex;vertical-align:middle}
-.gv-loader-in .gv-loader-img{width:auto;height:var(--gv-ld,22px)}
+.gv-loader-in .gv-loader-img{width:auto;height:var(--gv-ld,22px);aspect-ratio:8/5}
 #gv-overlay .gv-loader-img{width:96px}
 .gv-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 @media (max-width:480px){#gv-overlay .gv-loader-img{width:80px}}

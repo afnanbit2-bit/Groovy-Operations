@@ -3,7 +3,7 @@
 
    The owner's rules, encoded: the logo is BARE (no box, card, pill or
    backing), no VISIBLE text beside it (the label is visually hidden), the
-   GIF is precached, and the old ring spinner is gone. Not covered: how it
+   WebP is precached, and the old ring spinner is gone. Not covered: how it
    looks. See tests/harness.js.
    ───────────────────────────────────────────────────────────────────────── */
 'use strict';
@@ -17,7 +17,7 @@ module.exports=function(){
 
   s.section('gvLoaderHtml: bare logo, hidden label');
   const h=run(`gvLoaderHtml(64,'Loading payroll')`);
-  s.ok('points at the shipped GIF',h.indexOf('src="/assets/groovy-loader.gif"')>-1);
+  s.ok('points at the shipped WebP',h.indexOf('src="/assets/groovy-loader.webp"')>-1);
   s.ok('the image is decorative (alt empty)',h.indexOf('alt=""')>-1);
   s.ok('the label is in a visually hidden span',/<span class="gv-sr">Loading payroll<\/span>/.test(h));
   s.ok('announced as a status',h.indexOf('role="status"')>-1);
@@ -31,7 +31,7 @@ module.exports=function(){
   run(`__btn={innerHTML:'Save',dataset:{},disabled:false}`);
   run(`gvBtnBusy(__btn,'Saving')`);
   s.ok('disabled while busy',run(`__btn.disabled`)===true);
-  s.ok('logo present',run(`__btn.innerHTML`).indexOf('groovy-loader.gif')>-1);
+  s.ok('logo present',run(`__btn.innerHTML`).indexOf('groovy-loader.webp')>-1);
   s.ok('label kept after the logo',/Saving$/.test(run(`__btn.innerHTML`)));
   s.ok('no ring spinner',run(`__btn.innerHTML`).indexOf('spinner')===-1);
   run(`gvBtnDone(__btn)`);
@@ -39,8 +39,8 @@ module.exports=function(){
 
   s.section('shipping');
   const sw=fs.readFileSync(path.join(ROOT,'sw.js'),'utf8');
-  s.ok('the GIF is precached',sw.indexOf("'/assets/groovy-loader.gif'")>-1);
-  s.ok('the GIF is on disk',fs.existsSync(path.join(ROOT,'assets/groovy-loader.gif')));
+  s.ok('the WebP is precached',sw.indexOf("'/assets/groovy-loader.webp'")>-1);
+  s.ok('the WebP is on disk',fs.existsSync(path.join(ROOT,'assets/groovy-loader.webp')));
   const css=fs.readFileSync(path.join(ROOT,'css/main.css'),'utf8');
   s.ok('the old .spinner ring is gone',css.indexOf('.spinner{')===-1);
   s.ok('the overlay is not a box any more',!/#gv-overlay \.gv-buffer\{[^}]*background:var\(--dark\)/.test(css));
