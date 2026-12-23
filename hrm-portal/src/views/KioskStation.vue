@@ -8,12 +8,12 @@ import NeedsRules from '@/components/NeedsRules.vue'
 import PAvatar from '@/components/PAvatar.vue'
 import { useKioskStore, type Worker } from '@/stores/kiosk'
 import { useLeaveStore } from '@/stores/leave'
-import { dayText } from '@/logic/leave'
+import { dayText, todayKarachi } from '@/logic/leave'
 import { useMeStore } from '@/stores/me'
 import { useSession } from '@/auth/session'
 import { useFeature } from '@/composables'
 import { findItem, itemAllowed } from '@/nav'
-import { KIOSK_DENY, KIOSK_IDLE_MS, KIOSK_LEAVE_TYPES, kioskAllowed, kioskRef, lookupByMachineId, mid4, stationDetails } from '@/logic/kiosk'
+import { KIOSK_DENY, KIOSK_IDLE_MS, KIOSK_LEAVE_TYPES, kioskAllowed, kioskRef, kioskSlipMonths, lookupByMachineId, mid4, stationDetails } from '@/logic/kiosk'
 
 const k = useKioskStore()
 const lv = useLeaveStore()
@@ -32,6 +32,7 @@ const ACTS: Array<{ k: Act; label: string }> = [
 const s = reactive({ step: 'home' as 'home' | 'id' | 'who' | 'detail' | 'done', act: '' as Act | '', id: '', who: null as Worker | null, v: {} as Record<string, string>, ref: '', bad: '', err: '' })
 const label = computed(() => ACTS.find((a) => a.k === s.act)?.label || '')
 const busy = ref(false)
+const slipMonths = computed(() => kioskSlipMonths(todayKarachi()))
 const bal = computed(() => (s.who ? lv.balanceFor(s.who.id) : null))
 
 onMounted(async () => {
@@ -127,7 +128,7 @@ async function finish() {
             <label class="kr-lab" for="sk-day">Which day</label><input id="sk-day" v-model="s.v.day" class="kr-in" type="date" />
             <label class="kr-lab" for="sk-what">What went wrong</label><input id="sk-what" v-model="s.v.what" class="kr-in" type="text" maxlength="300" />
           </template>
-          <template v-else><label class="kr-lab" for="sk-mon">Which month</label><select id="sk-mon" v-model="s.v.mon" class="kr-in"><option value="">Pick one</option><option>Nov 2026</option><option>Oct 2026</option><option>Sep 2026</option></select></template>
+          <template v-else><label class="kr-lab" for="sk-mon">Which month</label><select id="sk-mon" v-model="s.v.mon" class="kr-in"><option value="">Pick one</option><option v-for="m in slipMonths" :key="m">{{ m }}</option></select></template>
           <div class="kr-err" role="alert" data-testid="station-err">{{ s.err }}</div>
           <div class="kr-row"><button class="kr-go" type="button" :disabled="busy" data-testid="station-send" @click="finish">Send</button></div>
         </div>

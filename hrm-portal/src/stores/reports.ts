@@ -88,9 +88,50 @@ export const useReportsStore = defineStore('reports', () => {
   const viewsOf = (def: R.ReportDef) => [...def.views, ...(prefs.value.vw[def.id] || [])]
 
   // ---- the data ----
-  let loaded: { lo: string; hi: string; env: R.Env } | null = null
-  async function envFor(lo: string, hi: string): Promise<R.Env> {
-    if (loaded && loaded.lo <= lo && loaded.hi >= hi) return loaded.env
+  // the Leave report's balances need every leave request (staff may read them all); only while leave is on
+  const readLeaveEnv = async (): Promise<R.Env['leave']> => {
+    const lp = leavePolicy(att.rawPolicy)
+    if (!lp.active) return undefined
+    let leave: R.Env['leave']
+    try {
+      const adjustmentsP = autoOn(lp, att.today) ? store.value.list<any>('Leave Adjustment') : null
+      adjustmentsP?.catch(() => undefined) // a failure is handled below, where it is awaited
+      leave = { rows: (await store.value.list<any>('Leave Application')).map((r) => storedRow<LeaveRow>('Leave Application', r)), unread: false }
+      // what an absence with no request came off (leave rules v2): the same function payroll uses; unread = the balances are shown without it and the note says so
+      if (adjustmentsP) {
+        try {
+          const from = autoFromDay(lp, att.today)
+          const end = addDays(att.today, -1)
+          const [adj, got] = await Promise.all([adjustmentsP, end < from ? { byEmp: {} as Record<string, Absence[]>, unread: false } : att.loadAbsences(from, end)])
+          leave.auto = { absences: got.byEmp, adjustments: adj.map((r) => storedRow<AdjustmentLike>('Leave Adjustment', r)) }
+          if (got.unread) leave.autoUnread = true
+        } catch {
+          leave.autoUnread = true
+        }
+      }
+    } catch {
+      leave = { rows: [], unread: true }
+    }
+    return leave
+  }
+  let loaded: { lo: string; hi: string; env: R.Env; leaveRead: boolean } | null = null
+  /**
+   * The loaded feed for [lo, hi]. `wantLeave`: only the Leave report reads env.leave (every request, and the whole leave year's absences), so the other reports no longer wait for
+   * it; the Leave report adds it to the loaded env when it is first asked for.
+   */
+  async function envFor(lo: string, hi: string, wantLeave = false): Promise<R.Env> {
+    if (loaded && loaded.lo <= lo && loaded.hi >= hi) {
+      if (wantLeave && !loaded.leaveRead) {
+        const cur = loaded
+        const leave = await readLeaveEnv()
+        if (loaded === cur) {
+          cur.env = { ...cur.env, leave }
+          cur.leaveRead = true
+        }
+        return { ...cur.env, leave }
+      }
+      return loaded.env
+    }
     const a = loaded ? (loaded.lo < lo ? loaded.lo : lo) : lo
     const b = loaded ? (loaded.hi > hi ? loaded.hi : hi) : hi
     // the attendance span, the approvals and the leave data are independent reads: started together (each keeps its own failure handling), then joined
@@ -102,37 +143,11 @@ export const useReportsStore = defineStore('reports', () => {
         return { approvals: {} as Record<string, any>, unread: true }
       }
     }
-    // the Leave report's balances need every leave request (staff may read them all); only while leave is on
-    const readLeaveEnv = async (): Promise<R.Env['leave']> => {
-      const lp = leavePolicy(att.rawPolicy)
-      if (!lp.active) return undefined
-      let leave: R.Env['leave']
-      try {
-        const adjustmentsP = autoOn(lp, att.today) ? store.value.list<any>('Leave Adjustment') : null
-        adjustmentsP?.catch(() => undefined) // a failure is handled below, where it is awaited
-        leave = { rows: (await store.value.list<any>('Leave Application')).map((r) => storedRow<LeaveRow>('Leave Application', r)), unread: false }
-        // what an absence with no request came off (leave rules v2): the same function payroll uses; unread = the balances are shown without it and the note says so
-        if (adjustmentsP) {
-          try {
-            const from = autoFromDay(lp, att.today)
-            const end = addDays(att.today, -1)
-            const [adj, got] = await Promise.all([adjustmentsP, end < from ? { byEmp: {} as Record<string, Absence[]>, unread: false } : att.loadAbsences(from, end)])
-            leave.auto = { absences: got.byEmp, adjustments: adj.map((r) => storedRow<AdjustmentLike>('Leave Adjustment', r)) }
-            if (got.unread) leave.autoUnread = true
-          } catch {
-            leave.autoUnread = true
-          }
-        }
-      } catch {
-        leave = { rows: [], unread: true }
-      }
-      return leave
-    }
-    const [input, ap, leave] = await Promise.all([att.loadSpanInput(a, b), readApprovals(), readLeaveEnv()])
+    const [input, ap, leave] = await Promise.all([att.loadSpanInput(a, b), readApprovals(), wantLeave ? readLeaveEnv() : Promise.resolve(undefined)])
     const approvals = ap.approvals
     const unread = ap.unread
     const env: R.Env = { people: people.value, policies: att.rawPolicy, input, approvals, approvalsUnread: unread, today: att.today, leave }
-    loaded = { lo: a, hi: b, env }
+    loaded = { lo: a, hi: b, env, leaveRead: wantLeave }
     return env
   }
   /** Drop what was loaded (a reload, or a changed account). */
@@ -140,6 +155,18 @@ export const useReportsStore = defineStore('reports', () => {
     loaded = null
     initing = null
     status.value = 'idle'
+  }
+  /** Throw away what was loaded and read the people, the policy and the figures again, keeping the screen as it is. A failed read throws (the screen keeps its old figures and says so). */
+  async function refresh() {
+    await init()
+    if (status.value !== 'ready') return
+    const was = loaded
+    loaded = null
+    await att.loadBase(true)
+    if (att.baseStatus !== 'ready') {
+      loaded = was
+      throw new Error('reports refresh failed')
+    }
   }
   function snapEnv(): R.Env {
     return { people: people.value, policies: att.rawPolicy, input: { employees: att.people, policies: att.rawPolicy, data: {}, today: att.today }, approvals: {}, approvalsUnread: false, today: att.today }
@@ -157,7 +184,7 @@ export const useReportsStore = defineStore('reports', () => {
     }
     const range = R.rangeFor(filters.range, today, { from: filters.from, to: filters.to })
     if (range.error) return { def, range, cur: [], prev: null, env: snapEnv(), filters, warnings: [] }
-    const env = await envFor(range.prev ? range.prev.start : range.cur.start, range.cur.end)
+    const env = await envFor(range.prev ? range.prev.start : range.cur.start, range.cur.end, def.id === 'leave')
     return { def, range, cur: R.rowsFor(def, env, range.cur, filters), prev: range.prev ? R.rowsFor(def, env, range.prev, filters) : null, env, filters, warnings: R.factsText(R.spanFacts(env, range.cur)).concat(range.prev ? R.factsText(R.spanFacts(env, range.prev)).filter((t) => t.startsWith('Nobody')).map((t) => 'Earlier period: ' + t) : []) }
   }
   /** rpHomePick: three reports for the Home card, favourites (most recently opened first), then recently opened, then the catalogue order. */
@@ -183,5 +210,5 @@ export const useReportsStore = defineStore('reports', () => {
     for (const def of list.value) out[def.id] = await run(def, { ...R.DEFAULT_FILTERS })
     return out
   }
-  return { status, prefs, role, list, people, departments, init, reset, toggleFav, opened, saveView, viewsOf, run, tiles, homePick, att }
+  return { status, prefs, role, list, people, departments, init, refresh, reset, toggleFav, opened, saveView, viewsOf, run, tiles, homePick, att }
 })

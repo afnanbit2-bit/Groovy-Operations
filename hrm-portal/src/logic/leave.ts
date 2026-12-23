@@ -2,6 +2,7 @@
 // Every function below has the original's name in its comment and a parity test (tests/leave.parity.test.ts) that loads the ORIGINAL
 // file and runs both on the same inputs. Days are Karachi calendar days as plain YYYY-MM-DD text: no device clock, no time zone maths.
 
+import { memoBy } from './dayMemo'
 export const LEAVE_APPROVERS = ['afnan', 'ammar', 'mustafa'] as const // HLEAVE_USERS = firestore.rules isHrmExcuser(), by email local part
 // GRVY has NO unpaid leave (owner's decision, 20 Dec 2026): a day with no paid leave left is an absence. An old document that still says type 'unpaid' is not a valid type here,
 // so it is ignored everywhere (it covers nothing: the day is an ordinary absence).
@@ -96,17 +97,20 @@ export function leaveTypeOk(t: unknown): t is LeaveType {
 
 // ---- days -----------------------------------------------------------------------------------------------------------
 /** _hleaveIsDay */
-export function isDay(s: unknown): s is string {
-  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
+const isDayStr = memoBy((s: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
   const d = new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)))
   return d.getUTCFullYear() === +s.slice(0, 4) && d.getUTCMonth() === +s.slice(5, 7) - 1 && d.getUTCDate() === +s.slice(8, 10)
+})
+export function isDay(s: unknown): s is string {
+  return typeof s === 'string' && isDayStr(s)
 }
 const num = (s: string) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 86400000
 const key = (n: number) => new Date(n * 86400000).toISOString().slice(0, 10)
 /** _hleaveAdd */
 export const addDays = (s: string, n: number) => key(num(s) + n)
 /** _hleaveDow (0 = Sunday) */
-export const dow = (s: string) => new Date(num(s) * 86400000).getUTCDay()
+export const dow = memoBy((s: string) => new Date(num(s) * 86400000).getUTCDay())
 /** _hleaveToday without the payroll helper: Karachi is UTC+5, no daylight saving. */
 export const todayKarachi = (now: number = Date.now()) => key(Math.floor((now + 5 * 3600000) / 86400000))
 /** _hleaveClean */

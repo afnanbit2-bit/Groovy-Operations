@@ -68,7 +68,7 @@ export const useOvertimeStore = defineStore('overtime', () => {
           return null
         }
       }
-      const [m, ap, sp] = await Promise.all([att.loadMonth(key), readApprovals(), readSpans()])
+      const [m, ap, sp] = await Promise.all([att.loadMonth(key, { leaveYear: false }), readApprovals(), readSpans()])
       month.value = m
       approvals.value = ap.map
       unread.value = ap.unread
