@@ -5524,6 +5524,86 @@ a.ma-btn{text-decoration:none}
 .pslip-cap-label{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:44px}
 .pslip-cap-label input[type="checkbox"]{width:20px;height:20px;min-width:20px;min-height:20px;margin:0;flex-shrink:0}
 
+/* order-lookup START — Support order lookup (js/order-lookup.js, Dec 2026); classes .olk-; the mockup palette is its own */
+/* ── Support order lookup (js/order-lookup.js, Dec 2026). Prefix .olk-. Palette from the approved mockup; light and dark follow html[data-theme]. ── */
+.olk{--olk-bg:#f6f6f5;--olk-card:#fff;--olk-text:#1f1f1e;--olk-muted:#6b6a67;--olk-line:#e3e2df;--olk-chip:#eeedeb;--olk-accent:#D97757;--olk-ink:#fff;--olk-soft:#fbeee8;--olk-atext:#a8431f;--olk-red:#C0392B;--olk-amb-bg:#fdf3d6;--olk-amb-line:#d9ae3c;--olk-amb-text:#6e4a00;max-width:1100px;margin:0 auto;padding:12px;color:var(--olk-text);font:15px/1.45 Aptos,"Segoe UI",system-ui,-apple-system,sans-serif}
+html[data-theme="dark"] .olk{--olk-bg:#171716;--olk-card:#222221;--olk-text:#ecebe8;--olk-muted:#9d9b96;--olk-line:#34332f;--olk-chip:#2c2b29;--olk-ink:#1a1a19;--olk-soft:#3a2a23;--olk-atext:#f0a284;--olk-amb-bg:#3a3014;--olk-amb-line:#8f7220;--olk-amb-text:#f0d27a}
+.olk *{box-sizing:border-box}
+.olk button,.olk input,.olk select,.olk textarea{font:inherit;color:inherit}
+.olk-top{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:4px 0 12px}
+.olk-brand{font-weight:700;letter-spacing:.04em;font-size:17px}
+.olk-brand small{display:block;font-weight:400;letter-spacing:0;color:var(--olk-muted);font-size:12px}
+.olk-tabs{display:flex;gap:4px;border-bottom:1px solid var(--olk-line);overflow-x:auto;margin-bottom:14px}
+.olk-tabs button{flex:1 1 auto;font-size:14px;min-height:44px;padding:0 8px;border:0;background:transparent;color:var(--olk-muted);cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
+.olk-tabs button[aria-selected=true]{color:var(--olk-text);font-weight:600;border-bottom-color:var(--olk-accent)}
+.olk-card{background:var(--olk-card);border:1px solid var(--olk-line);border-radius:14px;padding:16px;margin-bottom:14px}
+.olk h2{margin:0 0 4px;font-size:18px}
+.olk h3{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--olk-muted);font-weight:600}
+.olk-sub{margin:0 0 12px;color:var(--olk-muted);font-size:13px}
+.olk-row{display:flex;gap:8px}
+.olk input[type=search],.olk input[type=text],.olk input[type=date],.olk select,.olk textarea{width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--olk-line);border-radius:10px;background:var(--olk-bg)}
+.olk textarea{min-height:76px;resize:vertical}
+.olk input:focus,.olk select:focus,.olk textarea:focus,.olk button:focus-visible{outline:2px solid var(--olk-accent);outline-offset:1px}
+.olk-btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--olk-line);background:var(--olk-card);cursor:pointer}
+.olk-btn.olk-primary{background:var(--olk-accent);border-color:var(--olk-accent);color:var(--olk-ink);font-weight:600}
+.olk-head{display:flex;flex-wrap:wrap;gap:8px 12px;justify-content:space-between;align-items:flex-start;margin-bottom:12px}
+.olk-ono{font-size:22px;font-weight:700}
+.olk-meta{color:var(--olk-muted);font-size:13px}
+.olk-stage{display:inline-block;padding:4px 12px;border-radius:14px;font-size:13px;font-weight:600;background:var(--olk-chip);border:1px solid var(--olk-line)}
+.olk-stage.hot{background:var(--olk-accent);border-color:var(--olk-accent);color:var(--olk-ink)}
+.olk-stage.soft{background:var(--olk-soft);border-color:var(--olk-accent);color:var(--olk-atext)}
+.olk-grid{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:760px){.olk-grid.olk-two{grid-template-columns:1fr 1fr}}
+.olk dl{margin:0;display:grid;grid-template-columns:110px 1fr;gap:6px 10px}
+.olk dt{color:var(--olk-muted);font-size:13px}
+.olk dd{margin:0;overflow-wrap:anywhere}
+.olk-mono{font-family:ui-monospace,Consolas,monospace;font-size:13px}
+.olk-note{border-left:3px solid var(--olk-accent);background:var(--olk-soft);padding:8px 12px;border-radius:0 8px 8px 0;margin:10px 0;font-size:14px}
+.olk-parcel{border:1px solid var(--olk-line);border-radius:12px;padding:12px;margin-top:10px}
+.olk-parcel:first-of-type{margin-top:0}
+.olk-tl{list-style:none;margin:0;padding:0}
+.olk-tl li{position:relative;padding:0 0 14px 24px}
+.olk-tl li:last-child{padding-bottom:0}
+.olk-tl li::before{content:"";position:absolute;left:3px;top:5px;width:10px;height:10px;border-radius:50%;border:2px solid var(--olk-line);background:var(--olk-card)}
+.olk-tl li::after{content:"";position:absolute;left:7px;top:17px;bottom:-2px;width:2px;background:var(--olk-line)}
+.olk-tl li:last-child::after{display:none}
+.olk-tl li.done::before{background:var(--olk-accent);border-color:var(--olk-accent)}
+.olk-when{color:var(--olk-muted);font-size:13px}
+.olk-sync{margin-top:12px;color:var(--olk-muted);font-size:13px;border-top:1px solid var(--olk-line);padding-top:10px}
+.olk-empty{color:var(--olk-muted);padding:8px 0}
+.olk table{width:100%;border-collapse:collapse}
+.olk th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--olk-muted);text-align:left;padding:8px 10px;border-bottom:1px solid var(--olk-line);white-space:nowrap}
+.olk td{padding:10px;border-bottom:1px solid var(--olk-line);vertical-align:top}
+.olk tbody tr:last-child td{border-bottom:0}
+.olk-flag{display:inline-flex;align-items:center;gap:5px;background:var(--olk-red);color:#fff;font-weight:700;font-size:12px;border-radius:6px;padding:3px 8px 3px 6px;white-space:nowrap}
+.olk-flag svg{width:14px;height:14px;flex:none}
+.olk-diff{display:inline-block;background:var(--olk-amb-bg);border:1px solid var(--olk-amb-line);color:var(--olk-amb-text);font-weight:600;font-size:12px;border-radius:6px;padding:2px 8px;margin-top:4px}
+.olk-quiet{color:var(--olk-muted);font-size:13px;margin-top:10px}
+.olk-foot{color:var(--olk-muted);font-size:13px;border-top:1px solid var(--olk-line);padding:12px 2px 0;margin:4px 0 8px}
+.olk-latecell{font-weight:700}
+.olk-window{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:14px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--olk-line);border-radius:10px;background:var(--olk-chip)}
+.olk-window .olk-loaded{color:var(--olk-muted)}
+.olk-window .olk-btn{margin-left:auto}
+.olk-refresh{margin-top:12px}
+@media(max-width:759px){.olk-window .olk-btn{margin-left:0;width:100%}}
+@media(min-width:760px){.olk td[data-label=Due],.olk td[data-label=Expected]{white-space:nowrap}}
+.olk-summary{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;font-size:16px;margin-bottom:12px}
+.olk-summary b{color:var(--olk-atext)}
+@media(max-width:759px){
+  .olk thead{display:none}
+  .olk table,.olk tbody,.olk tr,.olk td{display:block;width:100%}
+  .olk tr{border:1px solid var(--olk-line);border-radius:12px;padding:8px 10px;margin-bottom:10px}
+  .olk td{border:0;padding:4px 0;display:grid;grid-template-columns:96px 1fr;gap:8px}
+  .olk td::before{content:attr(data-label);color:var(--olk-muted);font-size:12px;padding-top:2px}
+}
+.olk-form{display:grid;gap:12px;max-width:520px}
+.olk-form label{display:block;font-size:13px;color:var(--olk-muted);margin-bottom:4px}
+.olk-locked{color:var(--olk-muted);padding:6px 0 4px}
+.olk-hlist{list-style:none;margin:0;padding:0}
+.olk-hlist li{padding:10px 0;border-bottom:1px solid var(--olk-line);display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between}
+.olk-hlist li:last-child{border-bottom:0}
+.olk-toast{margin-top:10px;font-size:13px;color:var(--olk-atext)}
+/* order-lookup END */
 /* ── Inventory Intel ▸ Needs Attention (Oct 2026) ─────────────────────────────────────────
    A RED tab built from tokens. The one rule: literal ink only on literal fills. --count-accent (a literal red) deliberately does NOT
    invert and carries literal white (4.83:1 on both themes' light chips, the Trash/comment-badge precedent); red TEXT on a surface or on the

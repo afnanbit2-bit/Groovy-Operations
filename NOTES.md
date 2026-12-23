@@ -760,6 +760,11 @@
 - tests/qc-dept-receiving.test.js: 'void ownership' break target made unique (lot void only; the entry-void twin is not covered there).
 - docs/claude/qc-department.md: M2 + QA sections, phase-2 Haris text marked superseded.
 
+## Support order lookup (23 Dec 2026, branch claude/project-thread-yyfkm4)
+- Goal: read-only Support lookup + late list + holds, flag OFF (js/order-lookup.js, OLK_PILOT_USERS/OLK_ROLLOUT). Docs: docs/claude/support-lookup.md.
+- Files: js/order-lookup.js, netlify/lib/shopify-fulfil.js (+ sync, backfill, refresh wiring), js/shared.js nav/showPage, js/auth.js CSR_LEAD_PAGES, css/main.css (.olk-), sw.js v508, firestore.rules (order_holds block, NOT published), tests/order-lookup + shopify-fulfil + e2e.
+- Gotcha: QA session is normalised to role owner with qa:true; olkCanHold excludes it.
+- Next: publish order_holds patch (/mnt/project-files/hrm/order-holds-rules) BEFORE rollout; run owners' on-demand refresh once to backfill fulfillments.
 ## G wing loader (23 Dec 2026, branch claude/project-thread-a3b1w4)
 - Goal: animated G wing WebP (assets/groovy-loader.webp, 480x300, 51 frames, soft alpha; replaced the 240x150 GIF because GIF has only 1-bit alpha = stair-stepped edges on a large logo) replaces the app's loading indicators. Owner (Ammar) rules: logo BARE (no box/card/pill/backing), NO visible text near it (hidden label + role=status), inline button busy keeps its label with the logo beside it (22px). No dark-mode filter.
 - Helpers in js/shared.js: gvLoaderHtml(px,label,inline), gvLoaderSection(label,px), gvLoaderNode(label,px) (DOM version for modules that never use innerHTML: hrm-exit/leave/corrections). showLoader overlay (#gv-overlay) keeps dim backdrop + ref count + 25s safety; label only as hidden text. Fabric's own #fab-busy overlay uses the same bare logo.
@@ -783,3 +788,6 @@
 - Files: js/production.js (_qcStockWriter, _qcRoleRefused), js/ph-qc-write.js (phQcCloseVerdictProblem), tests/qc-writer-roles.test.js, tests/ph-qc-write.test.js, tests/qc-m0-kit.js, tests/qc-dept-lifecycle.test.js, sw.js v506, index.html ?v=.
 - Gotchas: no Google creds here -> rules draft built on rules-live-log LATEST md5 6cd1f06b, publisher must rebase; rules cannot verify recv (needs recvTotal counter).
 - Next: owner approves PR; then publisher sends /mnt/project-files/audit-qc/rules/qc-tightening.edits.json as a pinned patch AFTER v506 is live.
+
+## Support lookup cap fix (23 Dec 2026)
+- Late list pages the whole 45-day window (olkPageAll, 1000/page, ceilings 20000 orders / 20000 postex), cached per session with Refresh; CACHE_VERSION v511.
