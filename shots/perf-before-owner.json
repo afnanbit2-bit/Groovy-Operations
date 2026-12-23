@@ -1,0 +1,282 @@
+{
+ "build": "prod+sourcemap",
+ "employees": 2000,
+ "results": [
+  {
+   "page": "home",
+   "firstContentMs": 365,
+   "settledMs": 387,
+   "settledCapped": false,
+   "longTasks": 7,
+   "longTaskMaxMs": 356,
+   "longTaskTotalMs": 1092,
+   "cpuMs": 1498,
+   "top": [
+    {
+     "fn": "(garbage collector) @ (native)",
+     "selfMs": 130
+    },
+    {
+     "fn": "copy @ index-_Nha4vT2.js:1919",
+     "selfMs": 82
+    },
+    {
+     "fn": "comparator @ index-_Nha4vT2.js:1814",
+     "selfMs": 70
+    },
+    {
+     "fn": "remove @ index-_Nha4vT2.js:1919",
+     "selfMs": 68
+    },
+    {
+     "fn": "parse @ index-_Nha4vT2.js:1611",
+     "selfMs": 51
+    },
+    {
+     "fn": "Zp @ index-_Nha4vT2.js:1615",
+     "selfMs": 48
+    },
+    {
+     "fn": "insert @ index-_Nha4vT2.js:1919",
+     "selfMs": 46
+    },
+    {
+     "fn": "ni @ index-_Nha4vT2.js:1919",
+     "selfMs": 43
+    },
+    {
+     "fn": "It @ index-_Nha4vT2.js:4324",
+     "selfMs": 27
+    },
+    {
+     "fn": "get @ index-_Nha4vT2.js:1814",
+     "selfMs": 27
+    },
+    {
+     "fn": "Lc @ index-_Nha4vT2.js:4324",
+     "selfMs": 25
+    },
+    {
+     "fn": "fixUp @ index-_Nha4vT2.js:1919",
+     "selfMs": 22
+    },
+    {
+     "fn": "get @ index-_Nha4vT2.js:1919",
+     "selfMs": 19
+    },
+    {
+     "fn": "(anon) @ index-_Nha4vT2.js:4324",
+     "selfMs": 18
+    }
+   ],
+   "text": "G Human Resources People OVERVIEW Home Reports EMPLOYEES Employees Departments My Team My Profile Sign-up Requests Kiosk Requests Announcements RECRUITMENT Hiri"
+  },
+  {
+   "page": "reports",
+   "firstContentMs": 243,
+   "settledMs": 104433,
+   "settledCapped": false,
+   "longTasks": 23,
+   "longTaskMaxMs": 91109,
+   "longTaskTotalMs": 100075,
+   "cpuMs": 103016,
+   "top": [
+    {
+     "fn": "ln @ index-_Nha4vT2.js:4323",
+     "selfMs": 43950
+    },
+    {
+     "fn": "(anon) @ index-_Nha4vT2.js:4362",
+     "selfMs": 7714
+    },
+    {
+     "fn": "Vn @ index-_Nha4vT2.js:9",
+     "selfMs": 3771
+    },
+    {
+     "fn": "Yt @ index-_Nha4vT2.js:4323",
+     "selfMs": 3680
+    },
+    {
+     "fn": "kk @ index-_Nha4vT2.js:4323",
+     "selfMs": 3077
+    },
+    {
+     "fn": "Wp @ index-_Nha4vT2.js:4323",
+     "selfMs": 2971
+    },
+    {
+     "fn": "Jh @ index-_Nha4vT2.js:4323",
+     "selfMs": 2890
+    },
+    {
+     "fn": "vk @ index-_Nha4vT2.js:4323",
+     "selfMs": 2254
+    },
+    {
+     "fn": "Uk @ index-_Nha4vT2.js:4362",
+     "selfMs": 2139
+    },
+    {
+     "fn": "get @ index-_Nha4vT2.js:9",
+     "selfMs": 1957
+    },
+    {
+     "fn": "FN @ index-_Nha4vT2.js:4323",
+     "selfMs": 1776
+    },
+    {
+     "fn": "UN @ index-_Nha4vT2.js:4323",
+     "selfMs": 1588
+    },
+    {
+     "fn": "(garbage collector) @ (native)",
+     "selfMs": 1581
+    },
+    {
+     "fn": "(anon) @ index-_Nha4vT2.js:5",
+     "selfMs": 1445
+    }
+   ],
+   "text": "G Human Resources People OVERVIEW Home Reports EMPLOYEES Employees Departments My Team My Profile Sign-up Requests Kiosk Requests Announcements RECRUITMENT Hiri"
+  },
+  {
+   "page": "payroll",
+   "firstContentMs": 246,
+   "settledMs": 10535,
+   "settledCapped": false,
+   "longTasks": 6,
+   "longTaskMaxMs": 8377,
+   "longTaskTotalMs": 9194,
+   "cpuMs": 9341,
+   "top": [
+    {
+     "fn": "dO @ index-_Nha4vT2.js:4324",
+     "selfMs": 2844
+    },
+    {
+     "fn": "(anon) @ index-_Nha4vT2.js:4324",
+     "selfMs": 967
+    },
+    {
+     "fn": "Vr @ index-_Nha4vT2.js:4324",
+     "selfMs": 759
+    },
+    {
+     "fn": "Es @ index-_Nha4vT2.js:9",
+     "selfMs": 739
+    },
+    {
+     "fn": "MO @ index-_Nha4vT2.js:4324",
+     "selfMs": 583
+    },
+    {
+     "fn": "Wu @ index-_Nha4vT2.js:4324",
+     "selfMs": 476
+    },
+    {
+     "fn": "Vn @ index-_Nha4vT2.js:9",
+     "selfMs": 249
+    },
+    {
+     "fn": "(anon) @ index-_Nha4vT2.js:5",
+     "selfMs": 201
+    },
+    {
+     "fn": "I0 @ index-_Nha4vT2.js:9",
+     "selfMs": 193
+    },
+    {
+     "fn": "get @ index-_Nha4vT2.js:9",
+     "selfMs": 177
+    },
+    {
+     "fn": "(garbage collector) @ (native)",
+     "selfMs": 176
+    },
+    {
+     "fn": "Zo @ index-_Nha4vT2.js:9",
+     "selfMs": 175
+    },
+    {
+     "fn": "track @ index-_Nha4vT2.js:9",
+     "selfMs": 172
+    },
+    {
+     "fn": "ko @ index-_Nha4vT2.js:9",
+     "selfMs": 156
+    }
+   ],
+   "text": "G Human Resources Money PAYROLL Payroll Payslip History ADVANCES AND LOANS Advances Loans A Afnan Co-founder Payroll 13 of 1949 paid through 30 Nov 2026 Judged "
+  },
+  {
+   "page": "employees",
+   "firstContentMs": 231,
+   "settledMs": 2704,
+   "settledCapped": false,
+   "longTasks": 3,
+   "longTaskMaxMs": 524,
+   "longTaskTotalMs": 958,
+   "cpuMs": 1193,
+   "top": [
+    {
+     "fn": "(garbage collector) @ (native)",
+     "selfMs": 86
+    },
+    {
+     "fn": "copy @ index-_Nha4vT2.js:1919",
+     "selfMs": 53
+    },
+    {
+     "fn": "(anon) @ (native)",
+     "selfMs": 40
+    },
+    {
+     "fn": "(anon) @ index-_Nha4vT2.js:4402",
+     "selfMs": 37
+    },
+    {
+     "fn": "comparator @ index-_Nha4vT2.js:1814",
+     "selfMs": 29
+    },
+    {
+     "fn": "Es @ index-_Nha4vT2.js:9",
+     "selfMs": 27
+    },
+    {
+     "fn": "xc @ index-_Nha4vT2.js:17",
+     "selfMs": 25
+    },
+    {
+     "fn": "remove @ index-_Nha4vT2.js:1919",
+     "selfMs": 24
+    },
+    {
+     "fn": "setElementText @ index-_Nha4vT2.js:17",
+     "selfMs": 20
+    },
+    {
+     "fn": "fixUp @ index-_Nha4vT2.js:1919",
+     "selfMs": 20
+    },
+    {
+     "fn": "Zp @ index-_Nha4vT2.js:1615",
+     "selfMs": 20
+    },
+    {
+     "fn": "createElement @ (native)",
+     "selfMs": 19
+    },
+    {
+     "fn": "insertBefore @ (native)",
+     "selfMs": 18
+    },
+    {
+     "fn": "parse @ index-_Nha4vT2.js:1611",
+     "selfMs": 18
+    }
+   ],
+   "text": "G Human Resources People OVERVIEW Home Reports EMPLOYEES Employees Departments My Team My Profile Sign-up Requests Kiosk Requests Announcements RECRUITMENT Hiri"
+  }
+ ]
+}

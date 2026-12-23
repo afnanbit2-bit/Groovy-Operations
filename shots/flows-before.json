@@ -1,0 +1,56 @@
+[
+ {
+  "flow": "payroll",
+  "view": "desk-light",
+  "pageMs": 9416,
+  "dueRows": 1936,
+  "dialogMs": 275,
+  "dialogReadyMs": 288,
+  "dialogText": "Payslip Piece payslips are made in GRVY Ops, HRM, Payroll for now: a piece draft re-reads every gate pass, rate and cutting master name. Nothing was changed. Close",
+  "overflow": false,
+  "reloadMs": 12492,
+  "afterReloadRows": 1936,
+  "ok": false,
+  "consoleErrors": []
+ },
+ {
+  "flow": "overtime",
+  "view": "desk-light",
+  "pageMs": 15247,
+  "text": "G Human Resources Time ATTENDANCE Attendance Employee Checkin Attendance Requests SHIFTS Shift Requests Shift Timings DAYS AND HOURS Holidays Overtime A Afnan Co-founder Overtime Waiting for approval Rs191,079 1264 days, 964 h 30 min of overtime Approved, goes to payroll Rs0 0 days, 0 min of overtim",
+  "overflow": false,
+  "reloadMs": 16873,
+  "textAfterReload": "G Human Resources Time ATTENDANCE Attendance Employee Checkin Attendance Requests SHIFTS Shift Requests Shift Timings DAYS AND HOURS Holidays Overtime A Afnan Co-founder Overtime Waiting for approval Rs191,079 1264 days, 964 h 30 min of overtime Approved, goes to payroll Rs0 0 days, 0 min of overtim",
+  "ok": false,
+  "consoleErrors": []
+ },
+ {
+  "flow": "leave",
+  "view": "desk-light",
+  "pageMs": 1632,
+  "pendingBefore": 25,
+  "feedbackMs": 18590,
+  "doneMs": 18598,
+  "outcome": "Leave approved.",
+  "outcomeKind": "toast",
+  "overflow": false,
+  "pendingAfter": 24,
+  "ok": false,
+  "consoleErrors": [
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ]
+ },
+ {
+  "flow": "employee",
+  "view": "desk-light",
+  "pageMs": 2755,
+  "feedbackMs": 2183,
+  "outcome": "CNIC must be 13 digits, like 12345-1234567-1.",
+  "btnTextDuring": "Save employee",
+  "overflow": false,
+  "name": "Perf Newjoiner z48r",
+  "foundAfterReload": false,
+  "ok": false,
+  "consoleErrors": []
+ }
+]

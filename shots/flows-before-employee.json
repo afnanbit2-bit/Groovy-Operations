@@ -1,0 +1,15 @@
+[
+ {
+  "flow": "employee",
+  "view": "desk-light",
+  "pageMs": 2566,
+  "feedbackMs": 4680,
+  "outcome": "Employee created.",
+  "btnTextDuring": "",
+  "overflow": false,
+  "name": "Perf Newjoiner oyp8",
+  "foundAfterReload": true,
+  "ok": false,
+  "consoleErrors": []
+ }
+]

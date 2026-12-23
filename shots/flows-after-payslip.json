@@ -1,0 +1,17 @@
+[
+ {
+  "flow": "payroll",
+  "view": "desk-light",
+  "pageMs": 2322,
+  "dueRows": 1945,
+  "monthlyRows": 1905,
+  "dialogMs": 411,
+  "dialogText": "Payslip, August 2026 Adnan Abbasi August 2026 Not saved yet Pay day 5 Sep 2026 Pay type Fixed salary Grade P1 Department Stitching Basic salary PKR 31,000 Gross pay PKR 31,000 Total deductions PKR 0 N",
+  "dialogReadyMs": 1363,
+  "overflow": false,
+  "reloadMs": 3220,
+  "afterReloadRows": 1945,
+  "ok": true,
+  "consoleErrors": []
+ }
+]

@@ -1,0 +1,810 @@
+[
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/home",
+  "issues": [],
+  "settledMs": 477,
+  "url": "/hrm/home",
+  "pressed": 6,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/my-profile",
+  "issues": [],
+  "settledMs": 428,
+  "url": "/hrm/my-profile",
+  "pressed": 6,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/my-team",
+  "issues": [],
+  "settledMs": 2068,
+  "url": "/hrm/my-team",
+  "pressed": 2,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/signup-requests",
+  "issues": [
+   "console errors: 1"
+  ],
+  "settledMs": 863,
+  "url": "/hrm/signup-requests",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "pass": false
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/leave",
+  "issues": [
+   "dead buttons: Balances"
+  ],
+  "settledMs": 1211,
+  "url": "/hrm/leave",
+  "pressed": 3,
+  "dead": [
+   "Balances"
+  ],
+  "consoleErrors": [],
+  "pass": false
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/leave-self",
+  "issues": [],
+  "settledMs": 1690,
+  "url": "/hrm/leave-self",
+  "pressed": 6,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/att-requests",
+  "issues": [],
+  "settledMs": 332,
+  "url": "/hrm/att-requests",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/shift-requests",
+  "issues": [],
+  "settledMs": 783,
+  "url": "/hrm/shift-requests",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/payslips",
+  "issues": [],
+  "settledMs": 371,
+  "url": "/hrm/payslips",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/advances",
+  "issues": [],
+  "settledMs": 765,
+  "url": "/hrm/advances",
+  "pressed": 6,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/kiosk-requests",
+  "issues": [],
+  "settledMs": 472,
+  "url": "/hrm/kiosk-requests",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/announcements",
+  "issues": [],
+  "settledMs": 303,
+  "url": "/hrm/announcements",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/notifications",
+  "issues": [],
+  "settledMs": 288,
+  "url": "/hrm/notifications",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/attendance",
+  "issues": [
+   "slow action (Adnan Abbasi) 2303 ms",
+   "slow action (Adnan Ahmed) 2002 ms",
+   "dead buttons: Monthly, Adnan Ahmed"
+  ],
+  "settledMs": 2808,
+  "url": "/hrm/attendance",
+  "pressed": 4,
+  "dead": [
+   "Monthly",
+   "Adnan Ahmed"
+  ],
+  "consoleErrors": [],
+  "pass": false
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/checkins",
+  "issues": [],
+  "settledMs": 4880,
+  "url": "/hrm/checkins",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/shift-timings",
+  "issues": [],
+  "settledMs": 1357,
+  "url": "/hrm/shift-timings",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/holidays",
+  "issues": [],
+  "settledMs": 966,
+  "url": "/hrm/holidays",
+  "pressed": 2,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/overtime",
+  "issues": [],
+  "settledMs": 4540,
+  "url": "/hrm/overtime",
+  "pressed": 5,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/reports",
+  "issues": [
+   "slow: 11 s to settle"
+  ],
+  "settledMs": 10892,
+  "url": "/hrm/reports",
+  "pressed": 6,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": false
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/openings",
+  "issues": [],
+  "settledMs": 366,
+  "url": "/hrm/openings",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/candidates",
+  "issues": [],
+  "settledMs": 335,
+  "url": "/hrm/candidates",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/interviews",
+  "issues": [],
+  "settledMs": 299,
+  "url": "/hrm/interviews",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/onboarding",
+  "issues": [],
+  "settledMs": 294,
+  "url": "/hrm/onboarding",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/employees",
+  "issues": [],
+  "settledMs": 1771,
+  "url": "/hrm/employees",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/departments",
+  "issues": [],
+  "settledMs": 1915,
+  "url": "/hrm/departments",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/exits",
+  "issues": [
+   "dead buttons: Void0"
+  ],
+  "settledMs": 839,
+  "url": "/hrm/exits",
+  "pressed": 2,
+  "dead": [
+   "Void0"
+  ],
+  "consoleErrors": [],
+  "pass": false
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/loans",
+  "issues": [
+   "dead buttons: Completed0, Paused0"
+  ],
+  "settledMs": 755,
+  "url": "/hrm/loans",
+  "pressed": 6,
+  "dead": [
+   "Completed0",
+   "Paused0"
+  ],
+  "consoleErrors": [],
+  "pass": false
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/piece-rates",
+  "issues": [],
+  "settledMs": 324,
+  "url": "/hrm/home",
+  "redirectedTo": "/hrm/home",
+  "pressed": 6,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/policy",
+  "issues": [
+   "slow: 90 s to settle",
+   "console errors: 1"
+  ],
+  "settledMs": 90157,
+  "url": "/hrm/policy",
+  "pressed": 6,
+  "dead": [],
+  "consoleErrors": [
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "pass": false
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/policy-log",
+  "issues": [],
+  "settledMs": 862,
+  "url": "/hrm/policy-log",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 1280,
+  "route": "/payroll",
+  "issues": [],
+  "settledMs": 2662,
+  "url": "/hrm/payroll",
+  "pressed": 4,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/home",
+  "issues": [],
+  "settledMs": 649,
+  "url": "/hrm/home",
+  "pressed": 6,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/my-profile",
+  "issues": [],
+  "settledMs": 649,
+  "url": "/hrm/my-profile",
+  "pressed": 6,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/my-team",
+  "issues": [],
+  "settledMs": 2104,
+  "url": "/hrm/my-team",
+  "pressed": 2,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/signup-requests",
+  "issues": [
+   "console errors: 1"
+  ],
+  "settledMs": 1138,
+  "url": "/hrm/signup-requests",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "pass": false
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/leave",
+  "issues": [
+   "dead buttons: Balances"
+  ],
+  "settledMs": 1401,
+  "url": "/hrm/leave",
+  "pressed": 3,
+  "dead": [
+   "Balances"
+  ],
+  "consoleErrors": [],
+  "pass": false
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/leave-self",
+  "issues": [],
+  "settledMs": 1048,
+  "url": "/hrm/leave-self",
+  "pressed": 6,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/att-requests",
+  "issues": [],
+  "settledMs": 441,
+  "url": "/hrm/att-requests",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/shift-requests",
+  "issues": [],
+  "settledMs": 910,
+  "url": "/hrm/shift-requests",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/payslips",
+  "issues": [],
+  "settledMs": 323,
+  "url": "/hrm/payslips",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/advances",
+  "issues": [],
+  "settledMs": 754,
+  "url": "/hrm/advances",
+  "pressed": 6,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/kiosk-requests",
+  "issues": [],
+  "settledMs": 345,
+  "url": "/hrm/kiosk-requests",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/announcements",
+  "issues": [],
+  "settledMs": 440,
+  "url": "/hrm/announcements",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/notifications",
+  "issues": [],
+  "settledMs": 384,
+  "url": "/hrm/notifications",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/attendance",
+  "issues": [],
+  "settledMs": 3974,
+  "url": "/hrm/attendance",
+  "pressed": 4,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/checkins",
+  "issues": [],
+  "settledMs": 4562,
+  "url": "/hrm/checkins",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/shift-timings",
+  "issues": [],
+  "settledMs": 1039,
+  "url": "/hrm/shift-timings",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/holidays",
+  "issues": [],
+  "settledMs": 745,
+  "url": "/hrm/holidays",
+  "pressed": 3,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/overtime",
+  "issues": [],
+  "settledMs": 3461,
+  "url": "/hrm/overtime",
+  "pressed": 5,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/reports",
+  "issues": [
+   "slow: 9 s to settle",
+   "dead buttons: Recent"
+  ],
+  "settledMs": 9006,
+  "url": "/hrm/reports",
+  "pressed": 6,
+  "dead": [
+   "Recent"
+  ],
+  "consoleErrors": [],
+  "pass": false
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/openings",
+  "issues": [],
+  "settledMs": 391,
+  "url": "/hrm/openings",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/candidates",
+  "issues": [],
+  "settledMs": 321,
+  "url": "/hrm/candidates",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/interviews",
+  "issues": [],
+  "settledMs": 314,
+  "url": "/hrm/interviews",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/onboarding",
+  "issues": [],
+  "settledMs": 315,
+  "url": "/hrm/onboarding",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/employees",
+  "issues": [],
+  "settledMs": 2673,
+  "url": "/hrm/employees",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/departments",
+  "issues": [],
+  "settledMs": 1641,
+  "url": "/hrm/departments",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/exits",
+  "issues": [
+   "dead buttons: Void0"
+  ],
+  "settledMs": 969,
+  "url": "/hrm/exits",
+  "pressed": 2,
+  "dead": [
+   "Void0"
+  ],
+  "consoleErrors": [],
+  "pass": false
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/loans",
+  "issues": [
+   "dead buttons: Completed0, Paused0"
+  ],
+  "settledMs": 773,
+  "url": "/hrm/loans",
+  "pressed": 6,
+  "dead": [
+   "Completed0",
+   "Paused0"
+  ],
+  "consoleErrors": [],
+  "pass": false
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/piece-rates",
+  "issues": [
+   "console errors: 1"
+  ],
+  "settledMs": 455,
+  "url": "/hrm/home",
+  "redirectedTo": "/hrm/home",
+  "pressed": 6,
+  "dead": [],
+  "consoleErrors": [
+   "Permissions policy violation: unload is not allowed in this document."
+  ],
+  "pass": false
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/policy",
+  "issues": [
+   "slow: 90 s to settle",
+   "console errors: 1"
+  ],
+  "settledMs": 90096,
+  "url": "/hrm/policy",
+  "pressed": 6,
+  "dead": [],
+  "consoleErrors": [
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "pass": false
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/policy-log",
+  "issues": [],
+  "settledMs": 823,
+  "url": "/hrm/policy-log",
+  "pressed": 0,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ },
+ {
+  "role": "owner",
+  "width": 360,
+  "route": "/payroll",
+  "issues": [],
+  "settledMs": 1848,
+  "url": "/hrm/payroll",
+  "pressed": 4,
+  "dead": [],
+  "consoleErrors": [],
+  "pass": true
+ }
+]
