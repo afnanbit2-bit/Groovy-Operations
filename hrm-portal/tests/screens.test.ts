@@ -234,7 +234,7 @@ describe('Sign-up Requests', () => {
   })
   it('lists requests with status chips, flags and filters', async () => {
     const { wrapper } = await boot({ role: 'owner', path: '/signup-requests', signup: fake('owner') })
-    expect(wrapper.findAll('tr[data-row]').length).toBe(8)
+    expect(wrapper.findAll('tr[data-row]').length).toBe(10)
     await wrapper.get('[data-chip=Rejected]').trigger('click')
     expect(wrapper.findAll('tr[data-row]').length).toBe(1)
     await wrapper.get('[data-chip=All]').trigger('click')
@@ -295,7 +295,7 @@ describe('Sign-up Requests', () => {
     expect((wrapper.get('[data-testid=approve]').element as HTMLButtonElement).disabled).toBe(false)
     const login = await boot({ role: 'owner', path: '/signup-request/SR-002', signup: fake('owner') })
     expect((login.wrapper.get('[data-testid=approve]').element as HTMLButtonElement).disabled).toBe(true)
-    expect(login.wrapper.get('[data-testid=hint]').text()).toBe('This employee already has an account.')
+    expect(login.wrapper.get('[data-testid=hint]').text()).toBe('Approve is off because this employee already has a login. Reject this request, or ask an owner to reset the login in Security.')
   })
   it('reject needs a reason; regenerate on a locked request shows a new code', async () => {
     const { wrapper } = await boot({ role: 'owner', path: '/signup-request/SR-004', signup: fake('owner') })

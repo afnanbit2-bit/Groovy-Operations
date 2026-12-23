@@ -730,3 +730,10 @@
 - Gotcha: putting the trigger in Shell.vue (every worker screen) broke 12 existing tests (they assert no writes / exact reads / no bell dot for the dev worker). Kept it on the Attendance screen.
 - Gotcha: engine counts an In-only day off (Sunday) as worked, so that day IS told; a day off with no punches is not.
 - No rules change: hrm_notifications create/read is `signedIn()` (firestore.rules:1411).
+
+## Logins (read-only, inside the Policy Engine) — Dec 2026
+- Server: signup-admin `logins` action (owner only, Admin SDK) returns {logins, noLogin}; `core.buildLogins` / `core.loginReasonFor` in netlify/lib/signup-core.js. No rules change (clients only own-read user_accounts).
+- Only real fields: user_accounts.status ('active' is the only value written); built-in role is not known server side (USER_DEFS is client only), so it shows "Not recorded". No Locked status exists, none is shown.
+- `list` now adds `login` + `usernamePrefilled` to each matchedEmployee (reason line on the Sign-up Request screen).
+- Portal: components/LoginsSection.vue (section at the end of views/Policy.vue, owners only), stores/logins.ts, styles/logins.css, tokens `--acc*`. Link: /policy?login=<u>&src=<signup|builtin>#logins.
+- Tests: tests/signup-logins.test.js, hrm-portal/tests/logins.test.ts.

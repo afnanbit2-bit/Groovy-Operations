@@ -4,6 +4,7 @@
 import { fmtDmy } from '@/logic/format'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import Icon from '@/components/Icon.vue'
 import PAvatar from '@/components/PAvatar.vue'
 import ApproveDialog from '@/components/ApproveDialog.vue'
 import CodeDialog from '@/components/CodeDialog.vue'
@@ -26,7 +27,7 @@ const issued = ref<ApprovalResult | null>(null)
 const busy = ref(false)
 const err = ref('')
 const THEME: Record<string, string> = { Pending: 'amber', Approved: 'green', Rejected: 'red', Activated: 'blue', Expired: 'gray' }
-const FTHEME: Record<string, string> = { 'Ambiguous match': 'amber', 'Already has a login': 'blue', 'Name differs': 'violet' }
+const FTHEME: Record<string, string> = { 'Ambiguous match': 'amber', 'Already has a login': 'lg-acc', 'Name differs': 'violet' }
 
 onMounted(async () => {
   if (!blocked.value) await s.load()
@@ -41,12 +42,26 @@ const shown = computed(() => (r.value && !pend.value && r.value.pick >= 0 ? r.va
 const amb = computed(() => (r.value?.candidates.length || 0) > 1)
 const sugRole = computed<SignupRole>(() => (!shown.value ? 'Worker' : shown.value.grade >= 4 ? 'Manager' : shown.value.grade === 3 ? 'Supervisor' : 'Worker'))
 const hasLogin = computed(() => !!shown.value?.hasLogin)
+// Why the flag is on: the record that has the login (the chosen one, else the first that has one), in plain words, with a link to it in
+// Logins (the Policy Engine, owners only). A username that is only pre-filled is NOT a login and gets its own note.
+const reasonRec = computed(() => (shown.value ? (shown.value.hasLogin ? shown.value : null) : r.value?.candidates.find((c) => c.hasLogin) || null))
+const login = computed(() => reasonRec.value?.login || null)
+const KARACHI_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const madeShort = computed(() => {
+  const ms = login.value?.createdAt
+  if (typeof ms !== 'number') return ''
+  const d = new Date(ms + 5 * 3600000)
+  return `${d.getUTCDate()} ${KARACHI_MONTHS[d.getUTCMonth()]}`
+})
+const loginLink = computed(() => ({ path: '/policy', query: login.value ? { login: login.value.username, src: login.value.source } : {}, hash: '#logins' }))
+const loginOnFile = computed(() => (!shown.value ? '' : login.value && shown.value.hasLogin ? (login.value.source === 'signup' ? 'Sign-up account' : 'Built-in login') : shown.value.hasLogin ? 'Yes' : 'None'))
+const prefilledOnly = computed(() => !!shown.value && !shown.value.hasLogin && shown.value.usernamePrefilled === true)
 const canApprove = computed(() => owner.value && pend.value && !!rec.value && !hasLogin.value)
 const locked = computed(() => !!r.value && r.value.status === 'Approved' && r.value.wrongTries >= MAX_WRONG_TRIES)
 const hint = computed(() => {
   if (!pend.value) return ''
   if (!owner.value) return 'Only the owner approves sign-ups.'
-  if (hasLogin.value) return 'This employee already has an account.'
+  if (hasLogin.value) return 'Approve is off because this employee already has a login. Reject this request, or ask an owner to reset the login in Security.'
   if (!rec.value) return amb.value ? 'Pick one record in Match detail to enable Approve.' : 'No active employee record has this machine ID and CNIC. Reject this request, or fix the employee record and ask the worker to send it again.'
   return 'Approve asks for the role and a username. Approval is done by the owner.'
 })
@@ -131,6 +146,16 @@ function codeClosed() {
         <span v-for="f in r.flags" :key="f" class="pill" :class="FTHEME[f]">{{ f }}</span>
         <span class="muted" style="font-size: 12.5px">{{ r.id }}</span>
       </div>
+      <div v-if="reasonRec" class="lg-why" role="status" data-testid="flag-reason">
+        <Icon name="info" :size="16" />
+        <span>
+          <b>Already has a login:</b>
+          <template v-if="login && login.source === 'signup'"> username <span class="lg-mono">'{{ login.username }}'</span> (Sign-up account<template v-if="madeShort">, created {{ madeShort }}</template>).</template>
+          <template v-else-if="login"> built-in login <span class="lg-mono">'{{ login.username }}'</span>.</template>
+          <template v-else> this employee already has a login.</template>
+          {{ ' ' }}<RouterLink v-if="owner" class="lg-lnk" :to="loginLink" data-testid="view-in-logins">View in Logins</RouterLink>
+        </span>
+      </div>
       <div class="se-doc">
         <div class="se-col">
           <section class="kcard"><div class="kch"><b>Request details</b></div><div class="kcb">
@@ -151,7 +176,9 @@ function codeClosed() {
               <div class="kf"><label for="m-s">Suggested role</label><input id="m-s" class="inp kin" :value="shown ? sugRole : ''" placeholder="None" disabled /><span class="hnt">From department and grade.</span></div>
               <div class="kf"><label for="m-r">Role</label><select id="m-r" class="inp kin" disabled><option>{{ r.role || sugRole }}</option></select><span v-if="owner && pend" class="hnt">The owner chooses the role and username in the Approve dialog.</span></div>
               <div class="kf"><label>Status</label><div style="min-height: 32px; display: flex; align-items: center"><span class="pill se-dot" :class="THEME[r.status]">{{ r.status }}</span></div></div>
+              <div class="kf"><span class="lab" style="font-size: 12px; color: var(--muted)">Login on file</span><span data-testid="login-on-file">{{ loginOnFile || 'None' }}</span></div>
             </div>
+            <div v-if="prefilledOnly" class="lg-fyi" style="margin-top: 12px" data-testid="prefilled-note"><Icon name="info" :size="16" /><span>A username is pre-filled on the employee record. It is not a login.</span></div>
           </div></section>
           <section class="kcard"><div class="kch"><b>Decision</b></div><div class="kcb">
             <div class="kform">

@@ -8,7 +8,7 @@
 // logs, and nothing returns a personal value it was given.
 'use strict';
 const crypto = require('crypto');
-const { isLegacyLoginUsername } = require('./legacy-logins');
+const { isLegacyLoginUsername, LEGACY_LOGIN_USERNAMES } = require('./legacy-logins');
 
 // Mirrors firestore.rules isOwner() and admin-reset-password.js OWNER_EMAILS.
 const OWNER_EMAILS = ['afnan@groovy.op', 'ammar@groovy.op'];
@@ -159,6 +159,66 @@ function employeeHasLogin(empId, empData, accountEmployeeIds) {
   if (accountEmployeeIds && accountEmployeeIds.has(empId)) return true;
   return isLegacyLoginUsername(empData && empData.username);
 }
+
+// ── Who has a login, for the owners' read-only Logins list (Dec 2026) ─────────────────────────────────────
+// accountDocs / empDocs: [{id, data}]. Returns {logins, noLogin}. ONLY these fields leave the server: names, usernames, ids,
+// machine id, department, role, dates and a status. Never CNIC, phone, bank, salary or anything else on the employee record.
+// Built-in logins are the usernames in legacy-logins.js; their display name comes from the employee whose `username` equals
+// it, and their role is not known server side (USER_DEFS lives in js/auth.js), so role stays ''. Status is only reported
+// when user_accounts really carries one ('active' is the only value signup-activate.js writes).
+const lowerStr = v => String(v == null ? '' : v).trim().toLowerCase();
+const plain = v => (v == null || typeof v === 'object' ? '' : String(v));
+function loginEmpFields(id, e) {
+  e = e || {};
+  return { employeeId: e && id ? id : '', name: plain(e.name), machineId: plain(e.k40UserId), department: plain(e.department) };
+}
+// The plain reason an employee is blocked: {source:'signup', username, createdAt} | {source:'builtin', username} | null.
+function loginReasonFor(empId, empData, acctDocs) {
+  const a = (acctDocs || []).filter(d => d.data && d.data.employeeId === empId)
+    .sort((x, y) => (Number(x.data.createdAt) || 0) - (Number(y.data.createdAt) || 0))[0];
+  if (a) return { source: 'signup', username: plain(a.data.username), createdAt: Number(a.data.createdAt) || null };
+  if (isLegacyLoginUsername(empData && empData.username)) return { source: 'builtin', username: lowerStr(empData.username), createdAt: null };
+  return null;
+}
+function buildLogins(accountDocs, empDocs) {
+  accountDocs = accountDocs || []; empDocs = empDocs || [];
+  const empById = {}, empByUser = {};
+  empDocs.forEach(e => {
+    empById[e.id] = e.data || {};
+    const u = lowerStr(e.data && e.data.username);
+    if (u && !(u in empByUser)) empByUser[u] = e.id;
+  });
+  const accEmp = new Set(), accUser = new Set();
+  const logins = [];
+  accountDocs.forEach(d => {
+    const a = d.data || {};
+    if (a.employeeId) accEmp.add(a.employeeId);
+    if (a.username) accUser.add(lowerStr(a.username));
+    const f = loginEmpFields(a.employeeId && empById[a.employeeId] ? a.employeeId : '', empById[a.employeeId]);
+    logins.push({
+      source: 'signup', username: plain(a.username), name: f.name, employeeId: f.employeeId, machineId: f.machineId || plain(a.k40Id),
+      department: f.department, role: plain(a.role), createdAt: Number(a.createdAt) || null, status: plain(a.status)
+    });
+  });
+  logins.sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
+  const built = LEGACY_LOGIN_USERNAMES.map(u => {
+    const id = empByUser[u] || '';
+    const f = loginEmpFields(id, empById[id]);
+    return { source: 'builtin', username: u, name: f.name, employeeId: f.employeeId, machineId: f.machineId, department: f.department, role: '', createdAt: null, status: '' };
+  });
+  const noLogin = [];
+  empDocs.forEach(e => {
+    const x = e.data || {};
+    if (!isActiveEmployee(x) || accEmp.has(e.id) || isLegacyLoginUsername(x.username)) return;
+    const u = lowerStr(x.username);
+    noLogin.push({
+      employeeId: e.id, name: plain(x.name), machineId: plain(x.k40UserId), department: plain(x.department),
+      joinDate: typeof x.joinDate === 'string' ? x.joinDate : '', usernamePrefilled: !!u && !accUser.has(u)
+    });
+  });
+  noLogin.sort((a, b) => a.name.localeCompare(b.name));
+  return { logins: logins.concat(built), noLogin };
+}
 // candidates: [{id, data}] employees whose machine id equals the request's.
 // accountEmployeeIds: a Set of employee ids that already have a login.
 // Returns ONLY the flags HR sees. Primary identity = machine id + CNIC last 6;
@@ -224,5 +284,5 @@ module.exports = {
   maskPhone, sendToHint, usernameLink,
   generateCode, normaliseCode, lookupHash, verifyHash, newSalt, safeEqualHex, keyHash,
   cleanName, cleanMachineId, cleanCnicLast6, normalisePhone, usernameError,
-  digitsOnly, nameDiffers, isActiveEmployee, matchFlags, employeeHasLogin, buildClaims, clientIp
+  digitsOnly, nameDiffers, isActiveEmployee, matchFlags, employeeHasLogin, loginReasonFor, buildLogins, buildClaims, clientIp
 };
