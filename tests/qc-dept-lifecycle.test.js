@@ -270,6 +270,7 @@ async function classic(posMut,prodMut){
   (posMut||[]).forEach(([x,y])=>{if(ps.indexOf(x)<0)throw new Error('break target missing in pos.js: '+x.slice(0,60));ps=ps.split(x).join(y);});
   (prodMut||[]).forEach(([x,y])=>{if(pr.indexOf(x)<0)throw new Error('break target missing in production.js: '+x.slice(0,60));pr=pr.split(x).join(y);});
   vm.runInContext(ps,a.ctx,{filename:'pos.js'});vm.runInContext(pr,a.ctx,{filename:'production.js'});
+  vm.runInContext(read('js/qc-dept.js'),a.ctx,{filename:'qc-dept.js'});   // 24 Dec 2026: the classic writers ask qcdCan('disposition-record') for who may write Packing (Haris is a department recorder)
   a.run("session={uid:'u1',u:'haris',name:'Haris',role:'worker'};globalThis.__t=[];showToast=function(m){__t.push(String(m));};loadData=async function(){};renderPage=function(){};");
   const F2={id:'PO-366',fbKey:'PO-366',flow:2,poStatus:'in_production',currentStage:'qc',name:'Tee',code:'GST1',qty:100,stages:{cutting:{done:true}},cutQty:{S:100},cutAt:'2026-12-14T00:00:00Z',cutEntry:{committedAt:1},packingReceipts:[]};
   const F2B=Object.assign({},F2,{id:'PO-367',fbKey:'PO-367',currentStage:'bundling'});

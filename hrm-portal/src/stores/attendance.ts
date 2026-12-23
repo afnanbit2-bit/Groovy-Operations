@@ -3,7 +3,7 @@
 // overlay document `attendance_corrections/{emp}_{date}` exactly as the main app writes it (logic/corrections.ts), behind VITE_CORRECTIONS_WRITE.
 // A worker reads ONLY their own punches (attendance/{date}/{k40}); every broad read (a whole day, a date range) is staff-only (ScopedStore.listRange).
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { computed, ref } from 'vue'
+import { computed, ref, toRaw } from 'vue'
 import { defineStore } from 'pinia'
 import { useAttendanceSource, useStore } from '@/data/provider'
 import { isDenied } from '@/data/types'
@@ -242,13 +242,18 @@ export const useAttendanceStore = defineStore('attendance', () => {
       ),
       Promise.all([readCorrections(au.from, end), readExcuses(start, end), readLeave(au.from, end), readShiftRequests(start, end)]),
     ])
-    return { employees: people.value, policies: rawPolicy.value, data, failed, today: today.value, corrMap: corr.map, corrUnread: corr.unread, leave: lv.map, leaveUnread: lv.unread || au.unread, excuses: exc.map, excusesUnread: exc.unread, shiftRequests: srq.rows, shiftRequestsUnread: srq.unread, ...(au.auto ? { auto: au.auto } : {}) }
+    // plain objects, not the store's reactive proxies: computeRange reads every person's fields once per day, and each read through a proxy is a tracked lookup
+    return { employees: toRaw(people.value), policies: toRaw(rawPolicy.value), data, failed, today: today.value, corrMap: corr.map, corrUnread: corr.unread, leave: lv.map, leaveUnread: lv.unread || au.unread, excuses: exc.map, excusesUnread: exc.unread, shiftRequests: srq.rows, shiftRequestsUnread: srq.unread, ...(au.auto ? { auto: au.auto } : {}) }
   }
-  async function loadMonth(monthKey: string): Promise<MonthBundle> {
+  /**
+   * `leaveYear: false` skips the days BEFORE the month that leave auto-deduction walks (and the leave lists it needs): they only decide which absences came off leave, and no figure
+   * of a caller that reads overtime days, not absences, depends on them. The month's own days and every in-month figure are the same either way.
+   */
+  async function loadMonth(monthKey: string, opts: { leaveYear?: boolean } = {}): Promise<MonthBundle> {
     today.value = todayKarachi()
     await loadBase()
     const r = A.monthRange(monthKey, today.value)
-    const au = await readAuto(r.start, r.end)
+    const au = opts.leaveYear === false ? { from: r.start, unread: false as boolean, auto: undefined } : await readAuto(r.start, r.end)
     const days = A.rangeDays(au.from, r.end, today.value)
     const failed: string[] = []
     const data: Record<string, DayData | null> = {}
@@ -267,7 +272,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
       Promise.all([readCorrections(au.from, r.end), readExcuses(r.start, r.end), readLeave(au.from, r.end), readShiftRequests(r.start, r.end)]),
     ])
     const range = A.computeRange({
-      employees: people.value, policies: rawPolicy.value, data, failed, startDay: r.start, endDay: r.end, today: today.value,
+      employees: toRaw(people.value), policies: toRaw(rawPolicy.value), data, failed, startDay: r.start, endDay: r.end, today: today.value,
       corrMap: corr.map, corrUnread: corr.unread, leave: lv.map, leaveUnread: lv.unread || au.unread, excuses: exc.map, excusesUnread: exc.unread, shiftRequests: srq.rows, shiftRequestsUnread: srq.unread, ...(au.auto ? { auto: au.auto } : {}),
     })
     const rows = A.monthRows(people.value, range.byEmp, rawPolicy.value, monthKey)
