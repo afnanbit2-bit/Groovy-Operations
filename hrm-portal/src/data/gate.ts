@@ -98,7 +98,7 @@ export function gateAdapter(inner: DataAdapter, actorRole: () => 'owner' | 'mana
       check(c, true)
       return inner.update(c, id, p)
     },
-    async transact<T>(body: (tx: Tx) => Promise<T>): Promise<T> {
+    async transact<T>(body: (tx: Tx) => Promise<T>, opts?: { collection?: string }): Promise<T> {
       // Every staged write is checked BEFORE the transaction starts committing: the checks run as the body stages them, and the body runs before any commit.
       return inner.transact((tx) =>
         body({
@@ -106,6 +106,7 @@ export function gateAdapter(inner: DataAdapter, actorRole: () => 'owner' | 'mana
           set: (c, id, d) => (check(c, true), tx.set(c, id, d)),
           update: (c, id, p) => (check(c, true), tx.update(c, id, p)),
         }),
+        opts,
       )
     },
   }

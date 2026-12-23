@@ -239,7 +239,7 @@ export class ScopedStore {
       if (await tx.get(def.collection, id)) return false
       tx.set(def.collection, id, data)
       return true
-    })
+    }, { collection: def.collection })
   }
 
   /** Owner/manager only: write a whole document built and validated by a logic module (a decision, a status move, a post). */

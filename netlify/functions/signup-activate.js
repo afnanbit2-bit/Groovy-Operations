@@ -24,6 +24,7 @@
 'use strict';
 const core = require('../lib/signup-core.js');
 const srv = require('../lib/signup-server.js');
+const { hrmFirestore } = require('../lib/hrm-firestore.js');
 const { checkNewPassword } = require('../lib/password-policy.js');
 
 const HOUR = 60 * 60 * 1000;
@@ -47,6 +48,7 @@ exports.handler = async function (event) {
   try {
     const admin = srv.getAdmin();
     const db = admin.firestore();
+    const hdb = hrmFirestore(admin);   // employees live here when HRM_DB=1
     const now = Date.now();
     const pep = srv.pepper();
     const ipKey = 'act-ip-' + core.keyHash('ip', core.clientIp(event), pep);
@@ -85,14 +87,14 @@ exports.handler = async function (event) {
     // activated or is activated. Same generic reply as a wrong code (a public caller learns nothing).
     const hasAcct = await db.collection('user_accounts').where('employeeId', '==', req.employeeId).get();
     // Only a user_accounts doc or a legacy USER_DEFS username counts as a login; a pre-filled username alone does not.
-    const empForLogin = await db.collection('employees').doc(req.employeeId).get();
+    const empForLogin = await hdb.collection('employees').doc(req.employeeId).get();
     if (hasAcct.size > 0 || core.employeeHasLogin(req.employeeId, empForLogin.exists ? empForLogin.data() : null, null)) return await failed(null);
     for (const st of ['activating', 'activated']) {
       const o = await db.collection(COLL).where('employeeId', '==', req.employeeId).where('status', '==', st).get();
       if (o.docs.some(d => d.id !== reqRef.id)) return await failed(null);
     }
     // The username becomes the employee record's own link (empIsMine in the rules), so no OTHER employee may hold it.
-    const allEmps = await db.collection('employees').get();
+    const allEmps = await hdb.collection('employees').get();
     if (allEmps.docs.some(d => d.id !== req.employeeId && String(d.data().username || '').trim().toLowerCase() === req.username)) return await failed(null);
 
     // The code is right. A weak password is not a code failure: say why.
@@ -129,10 +131,10 @@ exports.handler = async function (event) {
       // A different non-empty username is never overwritten (the request keeps usernameLink: 'conflict' for HR).
       let link = 'failed';
       try {
-        const es = await db.collection('employees').doc(req.employeeId).get();
+        const es = await hdb.collection('employees').doc(req.employeeId).get();
         if (es.exists) {
           link = core.usernameLink(es.data(), req.username);
-          if (link === 'set') await db.collection('employees').doc(req.employeeId).update({ username: req.username });
+          if (link === 'set') await hdb.collection('employees').doc(req.employeeId).update({ username: req.username });
         }
       } catch (_) { link = 'failed'; }
       await reqRef.update({

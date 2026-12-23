@@ -344,7 +344,7 @@ async function _pbuyTxPatch(id,gate,decide){
     const ref=doc(db,'employee_purchases',id);
     let out=null;
     try{
-      await _pbuyRace(runTransaction(db,async tx=>{
+      await _pbuyRace(runTransaction(hdb,async tx=>{
         const s=await tx.get(ref);
         if(!s.exists())throw _pbuyErr('missing','That purchase no longer exists. Reload the page.');
         const rec=s.data();

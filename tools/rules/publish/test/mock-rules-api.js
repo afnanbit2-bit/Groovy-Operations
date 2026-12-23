@@ -14,7 +14,8 @@ function start(opts) {
     publicKey: opts.publicKey, clientEmail: opts.clientEmail, token: 'mock-token-' + crypto.randomBytes(6).toString('hex'),
   };
   const add = content => { const name = P + '/rulesets/' + String(++st.seq).padStart(4, '0') + '-' + crypto.randomBytes(4).toString('hex'); st.rulesets.set(name, { name, createTime: new Date().toISOString(), source: { files: [{ name: 'firestore.rules', content }] } }); return name; };
-  st.release = { name: P + '/releases/cloud.firestore', rulesetName: add(opts.liveContent), createTime: '2026-12-20T14:43:51.000Z', updateTime: '2026-12-20T14:43:51.000Z' };
+  const relName = P + '/releases/cloud.firestore' + (opts.database && opts.database !== '(default)' ? '/database/' + opts.database : '');
+  st.release = { name: relName, rulesetName: opts.noRelease ? null : add(opts.liveContent), createTime: '2026-12-20T14:43:51.000Z', updateTime: '2026-12-20T14:43:51.000Z' };
   st.publishElsewhere = content => { st.release.rulesetName = add(content); st.release.updateTime = new Date().toISOString(); };
   st.addRuleset = add;
 
@@ -42,6 +43,13 @@ function start(opts) {
       if (B.readOnly && (write || /:test$/.test(url))) return err(res, 403, 'PERMISSION_DENIED', 'The caller does not have permission');
       let json = null; try { json = body ? JSON.parse(body) : null; } catch (e) { return err(res, 400, 'INVALID_ARGUMENT', 'bad JSON'); }
 
+      if (opts.noRelease && !st.created && req.method === 'GET' && url === '/v1/' + st.release.name) return err(res, 404, 'NOT_FOUND', 'release not found');
+      if (req.method === 'POST' && url === '/v1/' + P + '/releases') {
+        st.writes++;
+        if (!opts.noRelease || st.created || !json || json.name !== st.release.name || !st.rulesets.has(json.rulesetName)) return err(res, 400, 'INVALID_ARGUMENT', 'bad create release');
+        st.created = true; st.release.rulesetName = json.rulesetName; st.release.updateTime = new Date().toISOString(); st.released = true;
+        return send(res, 200, st.release);
+      }
       if (req.method === 'GET' && url === '/v1/' + st.release.name) {
         const out = Object.assign({}, st.release);
         st.getReleaseCount = (st.getReleaseCount || 0) + 1;

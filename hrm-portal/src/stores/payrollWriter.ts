@@ -118,7 +118,12 @@ function extensions(env: PayEnv) {
 const PAY_TX_GUARD_FIELDS = ['purchaseIds', 'creditIds', 'piecePassIds']
 const markErr = (code: string, message: string, short?: string) => Object.assign(new Error(message), { code, short })
 
-async function txExtRead(tx: DocTx, live: Row, exts: ReturnType<typeof extensions>) {
+// gatepasses and pos are NOT HRM collections: with the second database on, the payslip transaction runs on the hrm database and cannot read them.
+// They are read with a plain (non-transactional) get instead, once per attempt, right here (the callback re-runs on a conflict). The non-transactional
+// read is intentional (cross-database); the checks on the values are unchanged.
+const PLAIN_READ_COLLS = new Set(['gatepasses', 'pos'])
+
+async function txExtRead(tx: DocTx, live: Row, exts: ReturnType<typeof extensions>, plain: Pick<ScopedStore, 'getRaw'>) {
   const runs: Array<{ ext: (typeof exts)[number]; snaps: Row }> = []
   for (const ext of exts) {
     let want: boolean, pre: Record<string, string[]> = {}
@@ -137,7 +142,9 @@ async function txExtRead(tx: DocTx, live: Row, exts: ReturnType<typeof extension
       if (ids.length > 200) throw markErr('extension-failed', 'This payslip lists too many records to bill in one payment. Nothing was paid.')
       for (const id of ids) {
         if (typeof id !== 'string' || !id || id.indexOf('/') >= 0) throw markErr('extension-failed', 'This payslip could not be checked (a bad record id). Nothing was paid.')
-        if (!snaps[coll][id]) snaps[coll][id] = snapOf(id, (await tx.get(DOCTYPE_OF[coll], id)) as Row | null)
+        if (snaps[coll][id]) continue
+        if (PLAIN_READ_COLLS.has(coll)) { const r = await plain.getRaw<Row>(DOCTYPE_OF[coll], id); snaps[coll][id] = snapOf(id, r ? { ...r, id } : null) }
+        else snaps[coll][id] = snapOf(id, (await tx.get(DOCTYPE_OF[coll], id)) as Row | null)
       }
     }
     runs.push({ ext, snaps })
@@ -212,7 +219,7 @@ async function markPaidTx(env: PayEnv, slipId: string, opts: { paidOn?: string; 
     // every read at once (they were four sequential loops of one round trip per document)
     const snapsOf = (doctype: string, ids: Iterable<string>) => Promise.all([...ids].map(async (id) => snapOf(id, (await tx.get(doctype, id)) as Row | null)))
     const [eRaw, ovSnaps, carrySnaps, lSnaps, aSnaps] = await Promise.all([tx.get('Employee Record', empId), snapsOf('Payslip Record', ovIds), snapsOf('Payslip Record', carryIds), snapsOf('Loan', loanIds), snapsOf('Advance Request', advIds)])
-    const extRuns = exts.length || PAY_TX_GUARD_FIELDS.some((k) => Array.isArray(live[k]) && live[k].length) ? await txExtRead(tx, live, exts) : []
+    const extRuns = exts.length || PAY_TX_GUARD_FIELDS.some((k) => Array.isArray(live[k]) && live[k].length) ? await txExtRead(tx, live, exts, store) : []
     const eSnap = eRaw as Row | null
     // decide
     for (const sn of ovSnaps) {

@@ -1,4 +1,5 @@
 const admin = require("firebase-admin");
+const { hrmFirestore, hrmDbOn } = require("../lib/hrm-firestore.js");
 
 const SHOPIFY_API_VERSION = "2026-04";
 const BATCH_LIMIT = 500;
@@ -140,6 +141,13 @@ exports.handler = async function () {
     let batch = db.batch();
     let inBatch = 0;
 
+    // HRM database price mirror (second-database plan). Only when HRM_DB=1: the employee_purchases rule in the hrm database cannot
+    // read shopify_products (another database), so each variant's price is mirrored to purchase_prices/{variantId} there, with
+    // exactly the fields pbuyCreateOk reads. Its own batch: a batch never spans two databases. Flag off: none of this runs.
+    const hdb = hrmDbOn(process.env) ? hrmFirestore(admin) : null;
+    let hbatch = hdb ? hdb.batch() : null;
+    let hInBatch = 0;
+
     const rollup = new Map();   // code → accumulator
     const unkeyed = [];         // products with no parseable article code
     const multiCode = [];       // products whose variants carry >1 code
@@ -187,6 +195,23 @@ exports.handler = async function () {
           needs_review: needsReview,
         });
 
+        if (hdb) {
+          hbatch.set(hdb.collection("purchase_prices").doc(String(v.id)), {
+            status: product.status || "",
+            sku: v.sku || "",
+            product_title: product.title,
+            color: v.option1 || "",
+            size: v.option2 || "",
+            price: parseFloat(v.price) || 0,
+          });
+          hInBatch++;
+          if (hInBatch >= BATCH_LIMIT) {
+            await hbatch.commit();
+            hbatch = hdb.batch();
+            hInBatch = 0;
+          }
+        }
+
         variantCount++;
         inBatch++;
 
@@ -228,6 +253,7 @@ exports.handler = async function () {
     }
 
     if (inBatch > 0) await batch.commit();
+    if (hdb && hInBatch > 0) await hbatch.commit();
 
     // ── Article rollup: write every code seen, delete the ones that vanished ──
     const existing = await db.collection("shopify_articles").get();

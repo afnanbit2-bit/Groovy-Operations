@@ -85,7 +85,7 @@ function legacy(w: World, opts: { failOn?: string } = {}): Legacy {
   const ref = (c: string, id: string) => ({ c, id })
   const ctx: any = {
     console, Date, Math, JSON, Object, Array, String, Number, Set, Map, RegExp, isNaN, parseInt, parseFloat, setTimeout, clearTimeout,
-    module: { exports: {} }, window: {}, db: {},
+    module: { exports: {} }, window: {}, db: {}, hdb: {},
     session: { u: 'afnan', name: 'Afnan' }, _canEditPolicy: () => true, _HRM_REASON_MAX: 300,
     hrmDataLoaded: true, allEmployees: Object.entries(clone(w.employees)).map(([id, e]) => ({ _id: id, ...e })), hrmPolicies: clone(w.policy), allLoans: clone(w.loans),
     collection: (_db: any, n?: string) => ({ col: n }),

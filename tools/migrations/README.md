@@ -151,3 +151,11 @@ Verified: unit and in-memory tests (`node tests/run.js migrations`), the real co
 Not verified: anything against the live project (no credentials were available and none were looked for); run times above are
 estimates; the grouping on the real 596 docs (the fixture is invented, built from the SHAPE in the labels file only, so the live
 dry run may show ambiguous groups the fixture does not have).
+
+## HRM second database copy (`hrm-second-db.js`)
+
+Copies the 22 existing HRM collections from one database of the project to another (default `(default)` to `hrm`), with a dry run,
+an idempotent resumable `--copy`, a per-document SHA-256 `--verify` (prints counts and doc ids only, never values) and `--reverse`
+(rollback). It never deletes anything. Exact commands for rehearsal, cutover and reverse: `groovy-project-files/hrm/second-db/RUNBOOK.md`.
+`node tools/migrations/hrm-second-db.js --help` lists the options. Tests: `tests/hrm-db-migration.test.js` (fake stores; the Firestore
+emulator was not available on the build machine, so the real adapter `lib/hrm-db-store.js` is rehearsed on `restore-drill`).
