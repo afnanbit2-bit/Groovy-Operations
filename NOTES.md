@@ -751,3 +751,11 @@
 - tests/rules-emulator-qc.js: haris now accepted for receive/over-lot; still refused for close short (manager step). Not in run.js.
 - tests/qc-dept-receiving.test.js: 'void ownership' break target made unique (lot void only; the entry-void twin is not covered there).
 - docs/claude/qc-department.md: M2 + QA sections, phase-2 Haris text marked superseded.
+
+## HRM sim small fixes (23 Dec 2026, branch claude/sim-small-fixes; portal only, no sw.js, no rules)
+- Goal: four small fixes from the 23 Dec simulation findings (manager-owner-findings.md, worker-findings.md, rules-reconcile.md).
+- 1 AttRequests queue: `.kt-cards` (portal.css, under 640 px a card per request, sticky Person column off, 44 px buttons); `data-label` on each cell; 1280 keeps the table.
+- 2 Names: logic/personName.ts + stores/personNames.ts (staff look the employee name up for login-like stored names; display only, nothing rewritten; a worker's own name from their employee record on send). Used by AttRequests, Home, Leave, LeaveCard, LeaveSelf, AdvancesStaff. Workers still see "HR" for staff.
+- 3 stores/missedOut.ts: a permission-denied notice stops the loop and is remembered 24 h in localStorage (`hrm-missedout-denied:<login>`). Gotcha: the FIRST refused call per device per day still shows the browser's own "403" network line; app code prints nothing.
+- 4 logic/leave.ts: `noPast` (worker start before today refused) and `afterAbsences` + `fitsAfterAuto` (worker request must fit what is left after automatic absence days); LeaveForm passes `lv.autoFor()`; submitSelf passes both for workers. Gotcha: do not put `min=today` on the date input, the browser's own bubble then hides our message.
+- Test: hrm-portal/tests/simSmallFixes.test.ts; phase2.screens worker send test now uses Sick (the dev feed's absences use up Casual).

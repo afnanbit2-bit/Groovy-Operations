@@ -59,7 +59,7 @@ describe('Leave (worker)', () => {
     expect(q('[data-testid=leave-balances]')!.textContent).toContain('left')
     expect(document.querySelectorAll('[data-leave]')).toHaveLength(2) // lv1, lv2 are Sara's; lv3 (Hira) is never shown
     expect(W(f)).toEqual([])
-    await click('[data-type=casual]')
+    await click('[data-type=sick]') // Sick is never taken automatically, so the dev feed's absences cannot use it up (Casual can be, and the form now counts that)
     await setv('#lf-from', day(12))
     await setv('#lf-to', day(13))
     await setv('#lf-reason', 'Cousin wedding out of town')

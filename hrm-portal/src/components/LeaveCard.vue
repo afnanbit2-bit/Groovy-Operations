@@ -5,10 +5,12 @@ import { LEAVE_TYPE_INFO, todayKarachi, type LeaveRow } from '@/logic/leave'
 import { whenText } from '@/logic/dates'
 import { staffLabel } from '@/logic/staffLabel'
 import { useSession } from '@/auth/session'
+import { useLeaveStore } from '@/stores/leave'
 
 const props = defineProps<{ row: LeaveRow; showWho?: boolean }>()
 // a worker never sees which staff member sent or decided: the card says HR (staff keep the names)
 const session = useSession()
+const lv = useLeaveStore()
 const staff = computed(() => session.role.value !== 'worker')
 // neutral pills: pending is the one orange outline, approved an outline, the rest plain grey (the leave screens use no hue)
 const THEME: Record<string, string> = { pending: 'a', approved: 'o', rejected: 'n', cancelled: 'n' }
@@ -25,7 +27,7 @@ const history = computed(() => {
 <template>
   <article class="sb-req" :data-leave="row._id">
     <div class="hd">
-      <b v-if="showWho">{{ row.employeeName }}</b>
+      <b v-if="showWho">{{ lv.nameOf(row) }}</b>
       <b v-else>{{ LEAVE_TYPE_INFO[row.type]?.label || row.type }}</b>
       <span class="la-pill" :class="THEME[row.status]" :data-status="row.status">{{ label }}</span>
     </div>
