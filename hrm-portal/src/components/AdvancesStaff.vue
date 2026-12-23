@@ -13,7 +13,8 @@ import { useToast } from '@/composables'
 import { ADVANCE_PLANS, planText } from '@/logic/requests'
 import { pkr } from '@/logic/payslip'
 import { fmtDate } from '@/logic/format'
-import { ADV_REASON_MAX } from '@/logic/advances'
+import { ADV_REASON_MAX, advAsked } from '@/logic/advances'
+import { NOTE_MAX, rupees } from '@/logic/workerRequests'
 import { isActiveEmployee } from '@/logic/active'
 import LoaderLogo from '@/components/LoaderLogo.vue'
 
@@ -23,12 +24,17 @@ const es = useEmployeesStore()
 const who = (a: { employeeId?: string; employeeName?: string }) => es.rows.find((e) => e._id === a.employeeId)?.name || a.employeeName || ''
 const toast = useToast()
 const tab = ref<'pending' | 'approved' | 'rejected' | 'paid' | 'all'>('pending')
-const dlg = ref<'' | 'approve' | 'reject' | 'new' | 'edit' | 'clear'>('')
+const dlg = ref<'' | 'new' | 'edit' | 'clear'>('')
 const target = ref('')
 const text = ref('')
 const word = ref('')
 const nf = ref({ employeeId: '', amount: '', plan: 1, reason: '', notes: '' })
-const apPlan = ref(1)
+/** A pending card is decided in place (23 Dec 2026): the wish, the amount to approve, the months, a note. Several cards can be open at once, each with its own entries. */
+interface Dec { open: boolean | null; amount: string; plan: number; via: string; note: string; declining: boolean; err: string }
+const decs = ref<Record<string, Dec>>({})
+const decOf = (a: { _id: string; amount: number; wishAmount?: number }): Dec => (decs.value[a._id] ||= { open: null, amount: String(advAsked(a) || a.amount || ''), plan: 2, via: 'cash', note: '', declining: false, err: '' })
+const isOpen = (a: { _id: string; amount: number; wishAmount?: number }) => decOf(a).open ?? advAsked(a) > 0
+const perMonth = (d: Dec) => { const n = Number(String(d.amount).replace(/[\s,]/g, '')); return Number.isInteger(n) && n > 0 ? { each: Math.ceil(n / d.plan), n } : null }
 const shown = ref({ n: 0, total: 0 })
 const err = ref('')
 onMounted(() => void as.load())
@@ -41,8 +47,7 @@ const ago = (ms: number) => (ms ? fmtDate(new Date(ms + 5 * 3600000).toISOString
 
 function open(d: typeof dlg.value, id = '') {
   target.value = id
-  text.value = d === 'approve' ? 'cash' : ''
-  apPlan.value = d === 'approve' ? (as.rows.find((a) => a._id === id)?.monthDeductionPlan || 1) : 1
+  text.value = ''
   word.value = ''
   err.value = ''
   if (d === 'new') nf.value = { employeeId: es.rows.find(isActiveEmployee)?._id || '', amount: '', plan: 1, reason: '', notes: '' }
@@ -58,8 +63,24 @@ async function run(p: Promise<{ ok: boolean; message: string }>) {
     dlg.value = ''
   } else err.value = r.message
 }
-const doApprove = () => run(as.approve(target.value, text.value, apPlan.value))
-const doReject = () => run(as.reject(target.value, text.value))
+async function doApprove(id: string) {
+  const d = decs.value[id]
+  if (!d) return
+  d.err = ''
+  const r = await as.approve(id, d.via, d.plan, { amount: d.amount, note: d.note })
+  if (r.ok) toast(r.message)
+  else d.err = r.message
+}
+async function doDecline(id: string) {
+  const d = decs.value[id]
+  if (!d) return
+  d.err = ''
+  if (!d.declining) { d.declining = true; return }
+  if (!d.note.trim()) { d.err = 'A note is needed when declining. The worker reads it as the note from HR.'; return }
+  const r = await as.reject(id, d.note)
+  if (r.ok) toast(r.message)
+  else d.err = r.message
+}
 const doPaid = async (id: string) => {
   const r = await as.markPaid(id)
   toast(r.message)
@@ -91,7 +112,8 @@ const doClear = () => run(as.clearActive(text.value, word.value, shown.value))
       <div class="sc-list" data-testid="adv-list">
         <article v-for="a in list" :key="a._id" class="sc-ac" :data-adv="a._id">
           <div class="h"><PAvatar :name="who(a) || '?'" :size="28" /><b>{{ who(a) }}</b><span class="sp" /><span class="pill" :class="THEME[a.status]">{{ a.status[0].toUpperCase() + a.status.slice(1) }}</span></div>
-          <div><span class="muted" style="font-size: 12.5px">Requesting: </span><span class="amt">{{ pkr(a.amount) }}</span><span v-if="a.status === 'approved' || a.status === 'paid'" class="muted" style="font-size: 12.5px"> ({{ pkr(a.remainingBalance ?? a.amount) }} still to repay)</span></div>
+          <div v-if="a.status === 'pending'" data-testid="adv-asked"><span class="muted" style="font-size: 12.5px">Asked for (a wish): </span><span v-if="advAsked(a) > 0" class="amt">{{ rupees(advAsked(a)) }}</span><span v-else class="amt">No amount given</span></div>
+          <div v-else><span class="muted" style="font-size: 12.5px">{{ a.status === 'rejected' ? 'Asked for: ' : 'Approved: ' }}</span><span class="amt">{{ pkr(a.status === 'rejected' ? advAsked(a) : a.amount) }}</span><span v-if="a.status === 'approved' || a.status === 'paid'" class="muted" style="font-size: 12.5px"> ({{ pkr(a.remainingBalance ?? a.amount) }} still to repay)</span></div>
           <p>{{ a.reason }}<b v-if="a.rejectionReason"> Rejected: {{ a.rejectionReason }}</b></p>
           <div class="f">
             <span class="muted" style="font-size: 12.5px">Requested by {{ a.requestedBy }}, {{ ago(a.requestedAt) }}</span>
@@ -100,29 +122,29 @@ const doClear = () => run(as.clearActive(text.value, word.value, shown.value))
             <span style="flex: 1" />
             <template v-if="as.canApprove">
               <button v-if="as.editKind(a)" class="btn out sm" type="button" data-act="edit" :disabled="as.busy || as.pendingIds.has(a._id)" :title="whyOff({ off: !as.writeOn })" @click="open('edit', a._id)">Edit</button>
-              <template v-if="a.status === 'pending'"><button class="btn pri sm" type="button" data-act="approve" :disabled="as.busy || as.pendingIds.has(a._id)" :title="whyOff({ off: !as.writeOn })" @click="open('approve', a._id)">Approve</button><button class="btn out sm" type="button" data-act="reject" :disabled="as.busy || as.pendingIds.has(a._id)" :title="whyOff({ off: !as.writeOn })" style="color: var(--r-fg)" @click="open('reject', a._id)">Reject</button></template>
+              <button v-if="a.status === 'pending'" class="btn out sm" type="button" data-act="decide" :aria-expanded="isOpen(a)" @click="decOf(a).open = !isOpen(a)">{{ isOpen(a) ? 'Hide' : 'Decide' }}</button>
               <button v-else-if="a.status === 'approved'" class="btn pri sm" type="button" data-act="paid" :disabled="as.pendingIds.has(a._id)" :title="whyOff({ off: !as.writeOn })" @click="doPaid(a._id)">{{ as.pendingIds.has(a._id) ? 'Saving…' : 'Mark Paid' }}</button>
             </template>
             <span v-else-if="a.status === 'pending'" class="muted" style="font-size: 12.5px">Waiting for an owner or Mustafa</span>
+          </div>
+                  <div v-if="a.status === 'pending' && as.canApprove && isOpen(a)" class="adv-dec wq-form" :data-decide="a._id">
+            <div class="kf"><label :for="'dec-amt-' + a._id">Amount to approve</label><div class="wq-pre"><span>Rs</span><input :id="'dec-amt-' + a._id" v-model="decOf(a).amount" class="inp" inputmode="numeric" :data-testid="'dec-amount-' + a._id" /></div></div>
+            <div class="kf"><span :id="'dec-pl-' + a._id" class="lbl">Taken back over</span>
+              <div class="wq-chips" role="group" :aria-labelledby="'dec-pl-' + a._id"><button v-for="p in ADVANCE_PLANS" :key="p" type="button" class="wq-chip" :aria-pressed="decOf(a).plan === p" :data-plan="p" @click="decOf(a).plan = p">{{ p }}</button></div>
+            </div>
+            <div v-if="perMonth(decOf(a))" class="sc-panel" data-testid="dec-preview"><div class="r"><span>Each month</span><b>{{ rupees(perMonth(decOf(a))!.each) }} for {{ decOf(a).plan }} {{ decOf(a).plan === 1 ? 'month' : 'months' }}</b></div><p class="muted" style="margin: 6px 0 0; font-size: 12.5px">Together with loans and shop items, deductions stop at 50% of the slip. Anything over moves to the next slip.</p></div>
+            <div class="kf"><label :for="'dec-via-' + a._id">Paid by</label><select :id="'dec-via-' + a._id" v-model="decOf(a).via" class="inp"><option value="cash">Cash</option><option value="bank">Bank</option><option value="easypaisa">Easypaisa</option></select></div>
+            <div class="kf"><label :for="'dec-note-' + a._id">{{ decOf(a).declining ? 'Why is it not approved?' : 'Note for the worker' }} <span class="muted">{{ decOf(a).declining ? 'needed' : 'optional when approving' }}</span></label>
+              <textarea v-if="decOf(a).declining" :id="'dec-note-' + a._id" v-model="decOf(a).note" class="inp ta" :class="{ bad: !!decOf(a).err }" rows="3" :maxlength="NOTE_MAX" placeholder="The worker will read this" :data-testid="'dec-note-' + a._id" />
+              <input v-else :id="'dec-note-' + a._id" v-model="decOf(a).note" class="inp" :maxlength="NOTE_MAX" placeholder="Shown to the worker on the Advances screen" :data-testid="'dec-note-' + a._id" /></div>
+            <div v-if="decOf(a).err" class="se-err" role="alert" data-testid="dec-error">{{ decOf(a).err }}</div>
+            <div class="f"><button class="btn pri" type="button" data-act="approve" :disabled="as.busy || as.pendingIds.has(a._id)" :title="whyOff({ off: !as.writeOn })" @click="doApprove(a._id)">Approve{{ perMonth(decOf(a)) ? ' ' + rupees(perMonth(decOf(a))!.n) : '' }}</button><button class="btn out" type="button" data-act="reject" :disabled="as.busy || as.pendingIds.has(a._id)" :title="whyOff({ off: !as.writeOn })" style="color: var(--r-fg)" @click="doDecline(a._id)">{{ decOf(a).declining ? 'Confirm decline' : 'Decline' }}</button></div>
           </div>
         </article>
         <section v-if="!list.length" class="kcard"><div class="kcb"><div class="emp"><b>Nothing here</b><p>No advances in this tab.</p></div></div></section>
       </div>
     </template>
 
-    <Dialog v-if="dlg === 'approve'" title="Approve advance" @close="dlg = ''">
-      <p class="muted" style="margin: 0 0 10px; font-size: 13px">{{ cur?.employeeName }}, {{ pkr(cur?.amount || 0) }}. The amount is added to their advance balance and taken from payroll.</p>
-      <div class="kform" style="grid-template-columns: 1fr"><div class="kf"><label for="adv-via">Payment method</label><select id="adv-via" v-model="text" class="inp"><option value="cash">Cash</option><option value="bank">Bank</option><option value="easypaisa">Easypaisa</option></select></div>
-        <div class="kf"><label for="adv-ap-plan">Repayment plan</label><select id="adv-ap-plan" v-model.number="apPlan" class="inp" data-testid="approve-plan"><option v-for="p in ADVANCE_PLANS" :key="p" :value="p">{{ planText(p) }}</option></select></div></div>
-      <div v-if="err" class="se-err" role="alert" data-testid="dlg-error">{{ err }}</div>
-      <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Cancel</button><button class="btn pri" type="button" data-testid="approve-go" :disabled="as.busy" @click="doApprove">Approve</button></template>
-    </Dialog>
-    <Dialog v-if="dlg === 'reject'" title="Reject advance" @close="dlg = ''">
-      <p class="muted" style="margin: 0 0 10px; font-size: 13px">{{ cur?.employeeName }}, {{ pkr(cur?.amount || 0) }}</p>
-      <div class="kform" style="grid-template-columns: 1fr"><div class="kf"><label for="adv-rj">Reason*</label><textarea id="adv-rj" v-model="text" class="inp ta" rows="2" :maxlength="ADV_REASON_MAX" /></div></div>
-      <div v-if="err" class="se-err" role="alert" data-testid="dlg-error">{{ err }}</div>
-      <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Cancel</button><button class="btn pri" type="button" data-testid="reject-go" :disabled="as.busy" style="background: var(--r-fg)" @click="doReject">Reject</button></template>
-    </Dialog>
     <Dialog v-if="dlg === 'new' || dlg === 'edit'" :title="dlg === 'edit' ? 'Edit advance' : 'New Advance Request'" @close="dlg = ''">
       <p v-if="dlg === 'new'" class="muted" style="margin: 0 0 10px; font-size: 13px">{{ as.canClear ? 'Will be approved on the spot (you are an owner).' : 'An owner will be asked to approve this request.' }}</p>
       <p v-else class="muted" style="margin: 0 0 10px; font-size: 13px" data-testid="edit-hint">{{ cur?.employeeName }}. {{ cur && as.editKind(cur) === 'terms' ? 'The amount is locked: it is already in the advance balance. A new plan applies to the next pay periods only.' : 'Not approved yet, so nothing has been added to the balance.' }}</p>
@@ -147,3 +169,7 @@ const doClear = () => run(as.clearActive(text.value, word.value, shown.value))
     </Dialog>
   </div>
 </template>
+<style scoped>
+.adv-dec { margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border) }
+.adv-dec .lbl { font-size: 13px; color: var(--text2) }
+</style>

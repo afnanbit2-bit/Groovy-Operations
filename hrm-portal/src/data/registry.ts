@@ -42,8 +42,8 @@ export interface DoctypeDef {
    */
   create?: { keys: string[]; ownerField?: string; ownerUsername?: string; requestedBy?: string; initial?: Record<string, unknown>; staffOnly?: boolean }
   /**
-   * A worker's ONE document whose id IS their employee id (loan_requests/{employeeId}): `createOwnDoc` writes it (keys whitelisted, `requestedBy` = their login name, `initial` values held) and
-   * `deleteOwnDoc` removes it. Workers have no update. Staff never use these.
+   * A worker's own document under the id `{employeeId}_{requestedAt}` (loan_requests): `createOwnDoc` writes it (keys whitelisted, `requestedBy` = their login name, `initial` values held).
+   * Workers have no update and no delete. Staff never use this.
    */
   ownIdDoc?: { keys: string[]; requestedBy: string; initial: Record<string, unknown> }
   /** Whole-document `set` by an owner/manager (a decision builds the full document the rules judge). Workers never. */
@@ -186,14 +186,15 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     scope: 'own',
     own: { kind: 'field', field: 'employeeId' },
     fields: {
-      employee: 'employeeId', employee_name: 'employeeName', amount: 'amount', reason: 'reason', requested_by: 'requestedBy', requested_at: 'requestedAt', status: 'status',
+      employee: 'employeeId', employee_name: 'employeeName', amount: 'amount', wish_amount: 'wishAmount', hr_note: 'hrNote', reason: 'reason', requested_by: 'requestedBy', requested_at: 'requestedAt', status: 'status',
       approved_by: 'approvedBy', approved_at: 'approvedAt', rejection_reason: 'rejectionReason', notes: 'notes', repayment_months: 'monthDeductionPlan', remaining_balance: 'remainingBalance', repaid_at: 'repaidAt',
       paid_via: 'paidVia', paid_on: 'paidOn', paid_by: 'paidBy', edited_at: 'editedAt', edited_by: 'editedBy', edited_by_name: 'editedByName',
     },
     create: {
-      keys: ['id', 'employeeId', 'employeeName', 'amount', 'reason', 'requestedBy', 'requestedAt', 'status', 'approvedBy', 'approvedAt', 'rejectionReason', 'paidVia', 'paidOn', 'paidBy', 'notes', 'monthDeductionPlan', 'remainingBalance'],
+      // a worker's request: exactly the 9 keys firestore.rules wrqAdvOk accepts (amount is the DECIDED figure and starts 0; the worker only gives a reason and a wish)
+      keys: ['employeeId', 'employeeName', 'reason', 'wishAmount', 'amount', 'monthDeductionPlan', 'requestedBy', 'requestedAt', 'status'],
       ownerField: 'employeeId', requestedBy: 'requestedBy',
-      initial: { status: 'pending', approvedBy: '', approvedAt: 0, rejectionReason: '', paidVia: '', paidOn: '', paidBy: '' },
+      initial: { status: 'pending', amount: 0, monthDeductionPlan: 1 },
     },
     // Phase 6: the approval queue. A new request by staff is a whole document (setStaff with an auto id from addStaff); approve, reject and mark paid are single-key patches.
     staffAdd: true,
@@ -490,20 +491,20 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     fields: identity(['employeeId', 'grade', 'ok', 'maxAmount', 'maxMonths', 'cap', 'interestPct', 'basisAmount', 'basisKind', 'updatedAt', 'updatedBy']),
     staffSet: true,
   },
-  // loan_requests/{employeeId}: a worker's ONE loan request (the doc id is their employee id). The worker creates and may delete it, never update it; HR approves or rejects. Nothing a worker writes lands in `loans`.
+  // loan_requests/{employeeId}_{requestedAt}: a worker's loan request (23 Dec 2026): a reason and a wish, nothing else. The worker creates it (7 keys, status pending), never updates or deletes it. Owners and
+  // Mustafa decide: a patch of status, decidedBy, decidedAt, decisionNote and (approved) approvedAmount + approvedMonths. Nothing a worker writes lands in `loans`.
   'Loan Request': {
     doctype: 'Loan Request',
     collection: 'loan_requests',
     scope: 'own',
-    own: { kind: 'docId', fallbackField: 'requestedBy' },
-    fields: identity(['id', 'employeeId', 'employeeName', 'requestNote', 'reason', 'startMonth', 'endMonth', 'paidVia', 'paidOn', 'notes', 'approvedBy', 'approvedAt', 'override', 'status', 'remainingBalance', 'paymentHistory', 'eligibility', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia',
-      'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind', 'rejectedBy', 'rejectedAt', 'rejectReason']),
+    own: { kind: 'field', field: 'employeeId' },
+    fields: identity(['employeeId', 'employeeName', 'reason', 'wishAmount', 'requestedBy', 'requestedAt', 'status', 'decidedBy', 'decidedAt', 'decisionNote', 'approvedAmount', 'approvedMonths']),
     ownIdDoc: {
-      keys: ['id', 'requestNote', 'employeeId', 'employeeName', 'startMonth', 'endMonth', 'reason', 'approvedBy', 'approvedAt', 'status', 'paidVia', 'paidOn', 'remainingBalance', 'paymentHistory', 'notes', 'eligibility', 'override', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia',
-        'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind'],
+      keys: ['employeeId', 'employeeName', 'reason', 'wishAmount', 'requestedBy', 'requestedAt', 'status'],
       requestedBy: 'requestedBy',
-      initial: { status: 'pending', approvedBy: '', approvedAt: null, override: null, paymentHistory: [], createdVia: 'policy' },
+      initial: { status: 'pending' },
     },
+    staffUpdate: ['status', 'decidedBy', 'decidedAt', 'decisionNote', 'approvedAmount', 'approvedMonths'],
   },
   // employee_exits/{employeeId}: js/hrm-exit.js. Rules: read isOM, create/update afnan/ammar/mustafa.
   'Employee Exit': {

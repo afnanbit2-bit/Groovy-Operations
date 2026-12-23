@@ -58,7 +58,7 @@ describe('advanceCard', () => {
   it('a manager split shows the part due next; pending ones are counted apart; the latest request is worded plainly', () => {
     const c = advanceCard([adv({ status: 'pending', amount: 5000, requestedAt: Date.UTC(2026, 11, 19, 6) }), adv({ _id: 'b', amount: 12000, remainingBalance: 12000, monthDeductionPlan: 3 })])
     expect(c).toMatchObject({ toDeduct: 12000, nextDeduction: 4000, pendingCount: 1, pendingAmount: 5000 })
-    expect(c.latest).toEqual({ amount: 5000, day: '19 Dec', text: 'waiting for your manager' })
+    expect(c.latest).toEqual({ amount: 5000, day: '19 Dec', text: 'with HR' })
   })
   it('no rows is none', () => {
     expect(advanceCard([])).toMatchObject({ none: true, toDeduct: 0, latest: null })

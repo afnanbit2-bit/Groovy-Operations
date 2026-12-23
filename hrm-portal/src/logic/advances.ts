@@ -1,6 +1,8 @@
 // Advances (js/hrm.js 4431-4760): who may do what, and the exact documents and patches each action writes. Pure: the store runs them inside a transaction.
 // hrm.js has no module.exports, so these are written from the original's text (cited per function) and tests/advances.test.ts checks every field.
-import { ADVANCE_PLANS } from './requests' // ONE list of repayment plans for the worker's form and the staff form (js/hrm.js:4575-4578)
+import { ADVANCE_PLANS } from './requests'
+import { advAsked, NOTE_MAX } from './workerRequests'
+export { advAsked } // ONE list of repayment plans for the worker's form and the staff form (js/hrm.js:4575-4578)
 export const ADV_APPROVERS = ['afnan', 'ammar', 'mustafa'] as const // _canApproveAdvances: approve, reject, mark paid
 export const ADV_OWNERS = ['afnan', 'ammar'] as const // _canApproveHRMOps: auto-approve own entries, clear active advances
 export const ADV_REASON_MAX = 300 // _HRM_REASON_MAX
@@ -8,7 +10,7 @@ export type AdvStatus = 'pending' | 'approved' | 'rejected' | 'paid'
 export interface AdvActor { u: string; name: string }
 export interface AdvEmp { _id: string; name?: string; username?: string; advanceBalance?: number; advanceClears?: unknown[]; status?: string }
 export interface AdvRow {
-  _id: string; id?: string; employeeId: string; employeeName: string; amount: number; reason: string; requestedBy: string; requestedAt: number; status: AdvStatus
+  _id: string; id?: string; employeeId: string; employeeName: string; amount: number; wishAmount?: number; hrNote?: string; reason: string; requestedBy: string; requestedAt: number; status: AdvStatus
   approvedBy: string; approvedAt: number; rejectionReason: string; paidVia: string; paidOn: string; paidBy: string; notes: string; monthDeductionPlan: number; remainingBalance: number
   repaidAt?: number; editedAt?: number; editedBy?: string; editedByName?: string
 }
@@ -49,6 +51,15 @@ export function buildRequest(emp: AdvEmp | null | undefined, input: NewAdvanceIn
       notes, monthDeductionPlan: plan, remainingBalance: amount,
     },
   }
+}
+/** What HR decided on a worker's request: the amount to approve (more than 0; whole rupees) and an optional note for the worker. Not given = the amount the request already carries (staff entries, older requests). */
+export function decisionExtras(current: unknown, d?: { amount?: unknown; note?: string }): { ok: true; patch: { amount?: number; remainingBalance?: number; hrNote?: string } } | { ok: false; error: string } {
+  const given = d && d.amount !== undefined && d.amount !== null && String(d.amount).trim() !== ''
+  const amount = given ? Number(String(d!.amount).replace(/[\s,]/g, '')) : Number(current) || 0
+  if (!Number.isInteger(amount) || amount < 1) return { ok: false, error: 'Enter the amount to approve, more than 0, in whole rupees.' }
+  const note = cleanReason(d?.note)
+  if (note.length > NOTE_MAX) return { ok: false, error: `The note can be at most ${NOTE_MAX} characters.` }
+  return { ok: true, patch: { ...(amount !== Number(current) ? { amount, remainingBalance: amount } : {}), ...(note ? { hrNote: note } : {}) } }
 }
 /** advApprove: the request patch, and the employee's new balance read INSIDE the transaction. */
 export const approvePatch = (via: string, actor: AdvActor, now: number, plan?: number) => ({ status: 'approved' as const, approvedBy: actor.name, approvedAt: now, paidVia: via.trim().toLowerCase(), ...(plan === undefined ? {} : { monthDeductionPlan: plan }) })

@@ -185,7 +185,7 @@ describe("a worker's own advance request tells the owners and Mustafa", () => {
     const f = p6()
     await boot({ role: 'worker', path: '/home', adapter: f })
     const rq = useRequestsStore()
-    const r = await rq.sendAdvance({ amount: 2000, reason: 'Fees', plan: 2 }, true)
+    const r = await rq.sendAdvance({ wish: 2000, reason: 'Fees for school' }, true)
     expect(r.ok).toBe(true)
     await settle()
     const notes = f.calls.filter((c) => c.op === 'add' && c.collection === 'hrm_notifications').map((c) => c.data as Record<string, unknown>)

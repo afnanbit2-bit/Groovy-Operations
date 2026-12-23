@@ -783,3 +783,9 @@
 - Files: js/production.js (_qcStockWriter, _qcRoleRefused), js/ph-qc-write.js (phQcCloseVerdictProblem), tests/qc-writer-roles.test.js, tests/ph-qc-write.test.js, tests/qc-m0-kit.js, tests/qc-dept-lifecycle.test.js, sw.js v506, index.html ?v=.
 - Gotchas: no Google creds here -> rules draft built on rules-live-log LATEST md5 6cd1f06b, publisher must rebase; rules cannot verify recv (needs recvTotal counter).
 - Next: owner approves PR; then publisher sends /mnt/project-files/audit-qc/rules/qc-tightening.edits.json as a pinned patch AFTER v506 is live.
+
+## Worker requests (23 Dec 2026, Ammar's Claude, branch claude/worker-requests-build)
+- Workers send advance and loan requests (reason + optional wish); only owners and Mustafa decide amount, months, note. Mockup approved by Ammar ("Solid, build it").
+- Rules requests on main: 20261223-1300utc-ammar-worker-requests (default db), 20261223-1301utc-ammar-worker-requests-hrmdb. PORTAL PR MUST NOT MERGE BEFORE THE RULES ARE LIVE.
+- New: hrm-portal/src/logic/workerRequests.ts, styles/workerRequests.css, tests/rules-emulator-worker-requests.js. Removed: logic/loanOffer.ts, worker offer/cancel, adapter remove() (no portal delete exists any more).
+- loan_limits is still written by staff stores (employees/policy/loans) but no screen reads it now: removal is a separate follow-up.

@@ -20,18 +20,21 @@ beforeEach(() => {
 })
 
 describe('a worker request is always plan 1', () => {
-  it('the builder ignores any plan sent (6, 3, junk)', () => {
+  it('the builder ignores any plan or amount sent (6, 3, junk): plan 1, amount 0, exactly the 9 keys the rules accept', () => {
     for (const plan of [6, 3, 2, 'x', -1, undefined]) {
-      const r = buildAdvanceRequest({ id: 'e1', name: 'Sara', username: 'sara' }, { amount: 5000, reason: 'Fees', plan }, 1)
+      const r = buildAdvanceRequest({ id: 'e1', name: 'Sara', username: 'Sara' }, { amount: 9000, reason: 'School fees', wish: '5,000', plan } as never, 1)
       if ('error' in r) throw new Error(r.error)
       expect(r.data.monthDeductionPlan).toBe(1)
+      expect(r.data.amount).toBe(0)
+      expect(Object.keys(r.data).sort()).toEqual(['amount', 'employeeId', 'employeeName', 'monthDeductionPlan', 'reason', 'requestedAt', 'requestedBy', 'status', 'wishAmount'])
+      expect(r.data).toMatchObject({ wishAmount: 5000, requestedBy: 'sara', status: 'pending' })
     }
   })
   it('sendAdvance stores plan 1 even when a split is sent', async () => {
     const f = p6()
     await boot({ role: 'worker', path: '/home', adapter: f })
     const rq = useRequestsStore()
-    expect((await rq.sendAdvance({ amount: 2000, reason: 'Fees', plan: 6 }, true)).ok).toBe(true)
+    expect((await rq.sendAdvance({ wish: 2000, reason: 'Fees for school', plan: 6 } as never, true)).ok).toBe(true)
     const adds = f.calls.filter((c) => c.op === 'add' && c.collection === 'advance_requests')
     expect(adds).toHaveLength(1)
     expect((adds[0].data as Record<string, unknown>).monthDeductionPlan).toBe(1)
@@ -69,19 +72,15 @@ describe('the owner or manager sets the split while approving', () => {
     expect((await s.approve('ad1', 'cash')).ok).toBe(true)
     expect(f.peek('advance_requests', 'ad1')).toMatchObject({ status: 'approved', monthDeductionPlan: 2 })
   })
-  it('the approve dialog has the plan box, set to the request plan, and saves the chosen split', async () => {
+  it('the card is decided in place: months chips, and the chosen split is saved', async () => {
     const f = p6()
     await boot({ role: 'owner', path: '/advances', adapter: f })
     await settle()
+    expect(q('[data-adv=ad1] [data-decide=ad1]')).not.toBeNull()
+    q('[data-adv=ad1] [data-plan="4"]')!.click()
+    await settle()
+    expect(q('[data-adv=ad1] [data-plan="4"]')!.getAttribute('aria-pressed')).toBe('true')
     q('[data-adv=ad1] [data-act=approve]')!.click()
-    await settle()
-    const sel = q('[data-testid=approve-plan]') as HTMLSelectElement
-    expect(sel).not.toBeNull()
-    expect(sel.value).toBe('2')
-    sel.value = '4'
-    sel.dispatchEvent(new Event('change'))
-    await settle()
-    q('[data-testid=approve-go]')!.click()
     await settle()
     expect(f.peek('advance_requests', 'ad1')).toMatchObject({ status: 'approved', monthDeductionPlan: 4 })
   })

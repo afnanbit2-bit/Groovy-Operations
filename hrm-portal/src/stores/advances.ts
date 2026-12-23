@@ -62,7 +62,8 @@ export const useAdvancesStore = defineStore('advances', () => {
     rows.value = rows.value.map((a) => (a._id === id ? { ...a, ...p } : a))
   }
 
-  async function approve(id: string, via: string, planIn?: unknown): Promise<Done> {
+  /** `decided` = what HR decided for a worker's request: the amount (the worker only gave a wish) and an optional note the worker reads. A request that already carries an amount (older ones, staff entries) keeps it when none is given. */
+  async function approve(id: string, via: string, planIn?: unknown, decided?: { amount?: unknown; note?: string }): Promise<Done> {
     const g = guard(true)
     if (g) return g
     const a = rows.value.find((x) => x._id === id)
@@ -71,9 +72,11 @@ export const useAdvancesStore = defineStore('advances', () => {
     // the split is chosen here, by an owner or manager (a worker's request always arrives as plan 1); not chosen = the request keeps the plan it has
     const plan = planIn === undefined ? undefined : A.planChoice(planIn)
     if (plan === null) return fail('Pick a repayment plan.')
+    const dec = A.decisionExtras(a.amount, decided)
+    if (!dec.ok) return fail(dec.error)
     busy.value = true
     try {
-      const update = A.approvePatch(via, who.actor.value, Date.now(), plan)
+      const update = { ...A.approvePatch(via, who.actor.value, Date.now(), plan), ...dec.patch }
       const res = await store.value.transactStaff(async (tx) => {
         const r = await tx.get('Advance Request', id)
         if (!r) throw new Error('This advance request no longer exists. Reload the page.')
@@ -82,16 +85,16 @@ export const useAdvancesStore = defineStore('advances', () => {
         if (a.employeeId) {
           const e = await tx.get('Employee Record', a.employeeId)
           if (!e) throw new Error('The employee record for this request no longer exists. Nothing was changed.')
-          newBal = A.approveBalance(e.advanceBalance, r.amount)
+          newBal = A.approveBalance(e.advanceBalance, update.amount ?? r.amount)
           tx.update('Advance Request', id, update)
           tx.update('Employee Record', a.employeeId, { advanceBalance: newBal, updatedAt: Date.now() })
         } else tx.update('Advance Request', id, update)
         return { newBal }
       })
-      patchLocal(id, update)
+      patchLocal(id, update as Partial<A.AdvRow>)
       if (res.newBal != null) emps.rows = emps.rows.map((e) => (e._id === a.employeeId ? { ...e, advanceBalance: res.newBal as number } : e))
       const emp = emps.byId(a.employeeId)
-      later(notify({ type: 'advance_approved', title: 'Advance approved', message: `${money(a.amount)} approved. Will be deducted from your next payroll.`, forUser: emp?.username, relatedTo: id }), logActivity('Advance approved', `${a.employeeName} · ${money(a.amount)} via ${via}`, who.actor.value, who.session.title.value))
+      later(notify({ type: 'advance_approved', title: 'Advance approved', message: `${money(update.amount ?? a.amount)} approved. Will be deducted from your next payroll.`, forUser: emp?.username, relatedTo: id }), logActivity('Advance approved', `${a.employeeName} · ${money(update.amount ?? a.amount)} via ${via}`, who.actor.value, who.session.title.value))
       return ok('Advance approved.')
     } catch (e) {
       return refused(e, 'Approve failed')
@@ -119,8 +122,8 @@ export const useAdvancesStore = defineStore('advances', () => {
       }),
       after: () => {
         const emp = emps.byId(a.employeeId)
-        later(notify({ type: 'advance_rejected', title: 'Advance rejected', message: `Your advance request for ${money(a.amount)} was rejected. Reason: ${reason.trim()}`, forUser: emp?.username, relatedTo: id, priority: 'high' }),
-          logActivity('Advance rejected', `${a.employeeName} · ${money(a.amount)} · ${reason.trim()}`, who.actor.value, who.session.title.value))
+        later(notify({ type: 'advance_rejected', title: 'Advance rejected', message: `Your advance request${A.advAsked(a) ? ' for ' + money(A.advAsked(a)) : ''} was not approved. Reason: ${reason.trim()}`, forUser: emp?.username, relatedTo: id, priority: 'high' }),
+          logActivity('Advance rejected', `${a.employeeName} · ${money(A.advAsked(a))} · ${reason.trim()}`, who.actor.value, who.session.title.value))
       },
     })
   }

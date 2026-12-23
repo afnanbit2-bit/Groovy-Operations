@@ -9,6 +9,7 @@
 // ADVANCE REQUESTS mirror js/hrm.js advSubmitRequest (:4562-4575): the same document. Approval (a transaction that moves
 // employees.advanceBalance) is the main app's and is Phase 6; the portal's worker side only creates a pending request and reads its own.
 import { isDay, clean } from './leave'
+import { checkReason, parseWish, WISH_MAX_ADVANCE } from './workerRequests'
 
 export const ATT_REASONS = ['Machine fault', 'Forgot to punch', 'On duty outside'] as const
 export const ATT_FIXES = ['IN', 'OUT', 'Whole day'] as const
@@ -117,37 +118,34 @@ export interface AdvanceRequest {
   _id?: string
   employeeId: string
   employeeName: string
+  /** The DECIDED amount: 0 until HR approves (a worker never sets it). Requests written before 23 Dec 2026 carry the worker's figure here. */
   amount: number
+  /** What the worker had in mind (0 = none). Absent on older requests. */
+  wishAmount?: number
   reason: string
   requestedBy: string
   requestedAt: number
   status: AdvanceStatus
-  approvedBy: string
-  approvedAt: number
-  rejectionReason: string
-  paidVia: string
-  paidOn: string
-  paidBy: string
-  notes: string
+  approvedBy?: string
+  approvedAt?: number
+  rejectionReason?: string
+  hrNote?: string
+  paidVia?: string
+  paidOn?: string
+  paidBy?: string
+  notes?: string
   monthDeductionPlan: number
-  remainingBalance: number
+  remainingBalance?: number
 }
 
-/** js/hrm.js advSubmitRequest, for a person asking for THEMSELVES: amount and reason (the plan is always 1, see below), status always pending (a worker is never auto-approved). */
-export function buildAdvanceRequest(emp: { id: string; name: string; username: string }, input: { amount?: unknown; reason?: unknown; plan?: unknown; notes?: unknown }, at: number): { data: Omit<AdvanceRequest, '_id'> } | { error: string } {
-  const amount = Number(input.amount)
-  if (!isFinite(amount) || amount <= 0 || Math.floor(amount) !== amount) return { error: 'Enter the amount as a whole number of rupees.' }
-  const reason = clean(input.reason)
-  if (!reason) return { error: 'A reason is required.' }
-  if (reason.length > ADVANCE_REASON_MAX) return { error: `The reason can be at most ${ADVANCE_REASON_MAX} characters.` }
-  // owner decision, 20 Dec 2026: a worker's request is ALWAYS full deduction next month (plan 1); whatever `plan` was sent is ignored. Only an owner or manager sets a split, when approving or creating the request.
-  const plan = 1
-  const notes = clean(input.notes).slice(0, ADVANCE_REASON_MAX)
+/** A worker's own advance request: EXACTLY the 9 keys wrqAdvOk allows (23 Dec 2026). The worker gives a reason and an optional wish; `amount` stays 0 (the decided figure) and the plan is always 1 (HR sets the months when approving). */
+export function buildAdvanceRequest(emp: { id: string; name: string; username: string }, input: { reason?: unknown; wish?: unknown }, at: number): { data: Omit<AdvanceRequest, '_id'> } | { error: string; field: 'reason' | 'wish' } {
+  const r = checkReason(input.reason)
+  if (!r.ok) return { error: r.error, field: 'reason' }
+  const w = parseWish(input.wish, WISH_MAX_ADVANCE)
+  if (!w.ok) return { error: w.error, field: 'wish' }
   return {
-    data: {
-      employeeId: emp.id, employeeName: emp.name.slice(0, 80), amount, reason, requestedBy: emp.username, requestedAt: at, status: 'pending', approvedBy: '', approvedAt: 0,
-      rejectionReason: '', paidVia: '', paidOn: '', paidBy: '', notes, monthDeductionPlan: plan, remainingBalance: amount,
-    },
+    data: { employeeId: emp.id, employeeName: emp.name.slice(0, 80), reason: r.value, wishAmount: w.value, amount: 0, monthDeductionPlan: 1, requestedBy: emp.username.toLowerCase(), requestedAt: at, status: 'pending' },
   }
 }
 export function planText(n: number): string {

@@ -32,9 +32,6 @@ export function readOnlyAdapter(inner: DataAdapter): DataAdapter {
     async update(): Promise<void> {
       return refuse('update')
     },
-    async remove(): Promise<void> {
-      return refuse('delete')
-    },
     // A transaction is refused outright, before it starts: even one that only reads is not needed by a read-only person.
     async transact<T>(_body: (tx: Tx) => Promise<T>): Promise<T> {
       return refuse('transaction')

@@ -43,7 +43,7 @@ export const GATED: Record<string, Gate> = {
   user_accounts: { feature: 'employeesWrite', scope: 'write' },
   employee_exits: { feature: 'exitsWrite', scope: 'write' },
   loans: { feature: 'loansWrite', also: ['payrollWrite'], scope: 'write' },
-  // a worker's own loan request is the self-service switch; the figure a worker may ask for (loan_limits) is written by owners and managers with the loans switch
+  // a worker's own loan request is the self-service switch (a reason and a wish; HR decides); loan_limits is staff-only now (nothing a worker reads)
   loan_requests: { feature: 'selfService', scope: 'worker-write' },
   loan_limits: { feature: 'loansWrite', also: ['payrollWrite', 'policyWrite'], scope: 'write' },
   pay_rates: { feature: 'policyWrite', scope: 'write' },
@@ -89,10 +89,6 @@ export function gateAdapter(inner: DataAdapter, actorRole: () => 'owner' | 'mana
     async add(c: string, d: Record<string, unknown>) {
       check(c, true)
       return inner.add(c, d)
-    },
-    async remove(c: string, id: string) {
-      check(c, true)
-      return inner.remove(c, id)
     },
     async update(c: string, id: string, p: Record<string, unknown>) {
       check(c, true)
