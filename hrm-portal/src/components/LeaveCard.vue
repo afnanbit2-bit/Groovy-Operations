@@ -3,16 +3,21 @@
 import { computed } from 'vue'
 import { LEAVE_TYPE_INFO, todayKarachi, type LeaveRow } from '@/logic/leave'
 import { whenText } from '@/logic/dates'
+import { staffLabel } from '@/logic/staffLabel'
+import { useSession } from '@/auth/session'
 
 const props = defineProps<{ row: LeaveRow; showWho?: boolean }>()
+// a worker never sees which staff member sent or decided: the card says HR (staff keep the names)
+const session = useSession()
+const staff = computed(() => session.role.value !== 'worker')
 // neutral pills: pending is the one orange outline, approved an outline, the rest plain grey (the leave screens use no hue)
 const THEME: Record<string, string> = { pending: 'a', approved: 'o', rejected: 'n', cancelled: 'n' }
 const label = computed(() => props.row.status[0].toUpperCase() + props.row.status.slice(1))
 const span = computed(() => (props.row.to !== props.row.from ? `${whenText(props.row.from)} to ${whenText(props.row.to)}` : whenText(props.row.from)))
 const history = computed(() => {
   const r = props.row
-  const out = [`Sent ${whenText(todayKarachi(r.createdAt))} by ${r.requestedByName || r.requestedBy}${r.onBehalf ? ' for them' : ''}`]
-  for (const e of r.edits || []) out.push(`${e.status[0].toUpperCase() + e.status.slice(1)} by ${e.decidedByName || e.decidedBy}${e.note ? ': ' + e.note : ''}`)
+  const out = [`Sent ${whenText(todayKarachi(r.createdAt))} by ${r.onBehalf ? staffLabel(r.requestedByName || r.requestedBy, staff.value) : r.requestedByName || r.requestedBy}${r.onBehalf ? ' for them' : ''}`]
+  for (const e of r.edits || []) out.push(`${e.status[0].toUpperCase() + e.status.slice(1)} by ${staffLabel(e.decidedByName || e.decidedBy, staff.value)}${e.note ? ': ' + e.note : ''}`)
   return out
 })
 </script>

@@ -16,7 +16,7 @@ export function kioskShiftOptions(templates: Record<string, { start: string; end
 }
 /** The leave types the kiosk offers: the leave module's own list, capitalised as the supervisor form shows them. */
 export const KIOSK_LEAVE_TYPES: string[] = LEAVE_TYPES.map((t) => t.charAt(0).toUpperCase() + t.slice(1))
-export const KIOSK_DENY = 'Kiosk requests are for Afnan, Ammar and managers at P4 and above.'
+export const KIOSK_DENY = 'Kiosk requests are for the owners and for managers at grade P4 and above.'
 export const DETAIL_MAX = 300
 /** How long the station waits without a touch before it goes back to the home step. */
 export const KIOSK_IDLE_MS = 25000

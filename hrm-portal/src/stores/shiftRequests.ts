@@ -8,6 +8,7 @@ import { defineStore } from 'pinia'
 import { useStore } from '@/data/provider'
 import { slipGuard, todayKarachi } from '@/logic/leave'
 import { isDenied } from '@/data/types'
+import { hrWords } from '@/logic/staffLabel'
 import { storedRow } from '@/data/registry'
 import * as R from '@/logic/shiftRequests'
 import { fail, logActivity, notify, ok, refused, later, usePending, optimistic, useActor } from './p6'
@@ -105,7 +106,7 @@ export const useShiftRequestsStore = defineStore('shiftRequests', () => {
     const prev = rows.value.find((r) => r._id === id) || null
     await ensureServerClock()
     const d = R.decide(prev, action, who.u.value, who.name.value, serverNow(), note)
-    if ('error' in d) return fail(d.error)
+    if ('error' in d) return fail(hrWords(d.error))
     // a paid payslip is final: an approval that changes the shift of a day inside one is refused (the same check corrections, leave and overtime make, from a fresh read of the payslips)
     if (action === 'approve') {
       const g = await paidGuard(prev as R.ShiftReq)
@@ -125,7 +126,7 @@ export const useShiftRequestsStore = defineStore('shiftRequests', () => {
       write: async () => {
         const cur = await store.value.get<Record<string, unknown>>('Shift Request', id).catch(() => null)
         const sd = R.decide(cur ? storedRow<R.ShiftReq>('Shift Request', cur) : null, action, who.u.value, who.name.value, serverNow(), note)
-        if ('error' in sd) throw new Error(sd.error)
+        if ('error' in sd) throw new Error(hrWords(sd.error))
         await store.value.updateStaff('Shift Request', id, sd.patch as unknown as Record<string, unknown>)
       },
       after: () => {
