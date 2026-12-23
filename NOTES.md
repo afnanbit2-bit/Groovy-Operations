@@ -751,3 +751,10 @@
 - tests/rules-emulator-qc.js: haris now accepted for receive/over-lot; still refused for close short (manager step). Not in run.js.
 - tests/qc-dept-receiving.test.js: 'void ownership' break target made unique (lot void only; the entry-void twin is not covered there).
 - docs/claude/qc-department.md: M2 + QA sections, phase-2 Haris text marked superseded.
+
+# QC writer roles + close verdict (24 Dec 2026, branch claude/project-thread-krq7xu, draft PR)
+- Goal: client role checks on packRecord/bookTransfer/bstockAssign/bstockTransferCarton; client close-verdict check; rules tightening as DRAFT only.
+- Decisions: allowed = owner|manager|packing role or qcdCan('disposition-record') (six people, Arfat unchanged); verdict check re-adds lots, mirrors rules draft phqcTotOk.
+- Files: js/production.js (_qcStockWriter, _qcRoleRefused), js/ph-qc-write.js (phQcCloseVerdictProblem), tests/qc-writer-roles.test.js, tests/ph-qc-write.test.js, tests/qc-m0-kit.js, tests/qc-dept-lifecycle.test.js, sw.js v506, index.html ?v=.
+- Gotchas: no Google creds here -> rules draft built on rules-live-log LATEST md5 6cd1f06b, publisher must rebase; rules cannot verify recv (needs recvTotal counter).
+- Next: owner approves PR; then publisher sends /mnt/project-files/audit-qc/rules/qc-tightening.edits.json as a pinned patch AFTER v506 is live.
