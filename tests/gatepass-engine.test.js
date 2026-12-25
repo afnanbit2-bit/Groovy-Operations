@@ -323,8 +323,8 @@ module.exports=async function(){
     a.run('window.gpSaleMissedOk()');s.eq('OK clears the notice',seller(),'');
     const b=mkA(true);
     const P=(id,o)=>Object.assign({id,ts:1,date:'2026-12-10',gpType:'garments',article:'Tee',sale:{customer:'Ali',amount:500,account:'cash'}},o||{});
-    [P('GP-1'),P('GP-2',{cashLedgerId:'x'}),P('GP-3',{voided:{at:1}}),P('GP-4'),P('GP-5',{date:'2026-10-05'}),P('GP-6',{sale:{amount:0}})].forEach(p=>addPass(b,p));
-    b.ctx.acctEntries.push({_id:'h',ref:'gp-4'});b.ctx.acctCloses.push({month:'2026-10'});
+    [P('GP-1'),P('GP-2',{cashLedgerId:'x'}),P('GP-3',{voided:{at:1}}),P('GP-4'),P('GP-5',{date:'2026-10-05'}),P('GP-6',{sale:{amount:0}}),P('GP-7'),P('GP-8')].forEach(p=>addPass(b,p));
+    b.ctx.acctEntries.push({_id:'h',ref:'gp-4'},{_id:'i',type:'cash_in',ref:'',note:'Ali cash gp-7'},{_id:'j',type:'cash_in',ref:'GP-8 Ali'},{_id:'k',type:'purchase',ref:'',note:'rickshaw for GP-1'});b.ctx.acctCloses.push({month:'2026-10'});
     s.eq('listed: only the open sale with no entry (posted, removed, written by hand, closed month and Rs 0 are out)',J(b.run('gpUnpostedSales().open.map(p=>p.id)')),'["GP-1"]');
     s.eq('the closed month one is counted apart',b.run('gpUnpostedSales().older'),1);
     b.ctx.confirm=()=>true;b.run("window.gpPostSale('GP-1')");await b.run("window.gpPostSale('GP-1')");await new Promise(r=>setTimeout(r,20));

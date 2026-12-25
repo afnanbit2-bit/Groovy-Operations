@@ -110,6 +110,7 @@ module.exports=async function(){
       s.ok('a return cannot be dated in the future',/future/.test(why(pkt(1))));
       s.ok('or before the pass went out',/went out on/.test(why(pkt(-10))));
       s.eq('today and the day it went out are fine',why(today)+why(pkt(-9)),'');
+      s.eq('an old pass with its date as free text stops nothing',d.run("_gpRetDateProblem({id:'GP-1',date:'25/06/2025'},_gpDayStr())"),'');
       let calls=0;d.ctx._gpReturnOp=async()=>{calls++;return{ok:false,error:'x'};};
       d.el('ret2-qty').value='5';d.el('ret2-date').value=pkt(3);d.run('_gpRetSelGp="GP-9"');await d.run('window.submitReturn()');
       s.ok('the form refuses it before anything is saved',calls===0&&/future/.test(d.state.toasts[d.state.toasts.length-1]||''));

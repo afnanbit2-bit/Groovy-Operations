@@ -1208,7 +1208,10 @@ let _gpSaleMissed=[],_gpUnpostedHtml='',_gpPosting={};
 function _gpCanPostSales(){return typeof _acctCanEntry==='function'&&typeof acctPostSale==='function'&&_acctCanEntry();}
 function gpUnpostedSales(){
   const named=new Set();
-  acctEntries.forEach(e=>{if(e&&e.status!=='void')[e.saleRef,e.ref].forEach(x=>{const k=String(x||'').trim().toUpperCase();if(k)named.add(k);});});
+  acctEntries.forEach(e=>{if(!e||e.status==='void')return;
+    [e.saleRef,e.ref].forEach(x=>{const k=String(x||'').trim().toUpperCase();if(k)named.add(k);});
+    if(e.type==='cash_in')(String((e.ref||'')+' '+(e.note||'')).match(/\bGP-\d+\b/gi)||[]).forEach(k=>named.add(k.toUpperCase()));   // written by hand: "GP-414 cash", or the number in the note
+  });
   const all=(Array.isArray(allPasses)?allPasses:[]).filter(p=>p&&p.sale&&typeof p.sale==='object'&&Number(p.sale.amount)>0&&!p.cashLedgerId&&!p.voided&&!p.cancelled&&!named.has(String(p.id).toUpperCase()));
   const lastClosed=acctCloses.length?String(acctCloses[acctCloses.length-1].month):'';
   const closed=p=>!!lastClosed&&String(p.date||'').slice(0,7)<=lastClosed;
@@ -1226,7 +1229,7 @@ function gpUnpostedInner(){
   if(!u.open.length)return h;
   const sum=u.open.reduce((n,p)=>n+(Number(p.sale.amount)||0),0);
   return h+box('warn',`<details${_gpSaleMissed.length?' open':''}><summary style="cursor:pointer;font-size:14px;font-weight:700;min-height:32px">${u.open.length} sale${u.open.length===1?'':'s'} not in Store Accounts · ${_gpRs(sum)}</summary>
-    <div style="font-size:13px;color:var(--muted);margin:6px 0">The pass and the bill were given, but no money entry names the pass. If you wrote it by hand, put the pass number in that entry's reference and it leaves this list.${u.older?` ${u.older} older sale${u.older===1?' is':'s are'} in closed months and not checked here.`:''}</div>
+    <div style="font-size:13px;color:var(--muted);margin:6px 0">The pass and the bill were given, but no money entry names the pass. If you wrote it by hand, put the pass number in that entry's reference or note and it leaves this list.${u.older?` ${u.older} older sale${u.older===1?' is':'s are'} in closed months and not checked here.`:''}</div>
     ${u.open.map(p=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border)">
       <div style="min-width:0;font-size:14px;overflow-wrap:anywhere"><b>${_gpEsc(p.id)}</b> · ${_gpRs(p.sale.amount)} · ${_gpEsc(p.sale.customer||p.dest||'')}<div style="font-size:12px;color:var(--muted)">${_gpEsc(p.date||'')} · ${_gpEsc(p.article||'')} · issued by ${_gpEsc(p.issuer||p.name||'—')} · paid into ${_gpEsc(p.sale.account||'cash')}</div></div>
       <button type="button" class="btn-outline" style="min-height:40px;padding:8px 14px" onclick="window.gpPostSale('${_gpSafeId(p.id)}')">Record in Store Accounts</button>
@@ -1557,10 +1560,11 @@ function _gpRetDoneText(kind,plan,id,verb){
 }
 
 // Why a return cannot carry this day ('' = fine): not in the future, not before the goods went out. PKT days.
+// An old pass can hold its date as free text (25/06/2025): that cannot be compared, so it stops nothing.
 function _gpRetDateProblem(p,date){
   if(!date)return'';
   if(date>_gpDayStr())return'The return date is in the future. Choose the day the goods came back. Nothing was saved.';
-  if(p&&p.date&&date<p.date)return p.id+' went out on '+p.date+', so it cannot have come back before that day. Nothing was saved.';
+  if(p&&/^\d{4}-\d\d-\d\d$/.test(p.date||'')&&date<p.date)return p.id+' went out on '+p.date+', so it cannot have come back before that day. Nothing was saved.';
   return'';
 }
 window.submitReturn=async function(){
