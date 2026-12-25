@@ -13,6 +13,13 @@ const _plibHeldFor=name=>Object.entries(_PLIB_HELD).filter(([n])=>_plibKey(n)===
 // Is this code kept for something else? GS16 and GS016-T count as GS016.
 const plibHeld=(c,name)=>{const m=/^([A-Z]+)0*(\d+)/.exec(c),n=m&&Number(m[2]),code=m?_plibPad(m[1],n):c;return m&&m[1]==='GS'&&n>15&&n<31||Object.values(_PLIB_HELD).includes(code)&&_plibHeldFor(name)!==code;};
 const _plibPad=(pre,n)=>pre+String(n).padStart(3,'0');
+// The counters of the code letters (tac_categories), read when a category is chosen: another device may have used later numbers than the lists here show.
+const _plibCnt={};   // {letters:{n, at, run, ok}}
+function _plibCount(pre){
+  const old=_plibCnt[pre]||{};if(!pre||old.run||Date.now()-old.at<60000)return;
+  const c=_plibCnt[pre]={n:old.n||0,ok:!!old.ok,at:Date.now(),run:true};
+  _plibDoc('tac_categories',pre).then(r=>{c.n=r&&r.nextNumber||0;c.ok=true;},e=>{console.warn('[library] counter:',e);}).then(()=>{c.run=false;_plibPaint();});
+}
 /* The next number of these code letters: 1 + the highest one in every list the app holds. miss names the lists that have not loaded. */
 function plibNextCode(pre){
   const D=_plibD||{},all=[],miss=[],add=(name,ok,list)=>{if(!ok)miss.push(name);all.push(...list||[]);};
@@ -24,7 +31,7 @@ function plibNextCode(pre){
   if(typeof tacArticles!=='undefined')all.push(...tacArticles.map(a=>a.code));
   if(typeof _TAC_ARTICLES!=='undefined')all.push(..._TAC_ARTICLES.map(a=>a[0]));   // Pattern Hub's built-in list, while that file exists
   const cat=typeof tacCategories!=='undefined'&&tacCategories.find(c=>c.prefix===pre);
-  let n=Math.max(_PLIB_FLOOR[pre]||1,cat&&cat.nextNumber||0);
+  let n=Math.max(_PLIB_FLOOR[pre]||1,cat&&cat.nextNumber||0,(_plibCnt[pre]||{}).n||0);
   all.forEach(c=>{c=String(c||'').trim().toUpperCase();if(!c.startsWith(pre))return;const m=/^(\d{1,5})(?:-|$)/.exec(c.slice(pre.length));if(m)n=Math.max(n,Number(m[1])+1);});
   return{n,code:_plibPad(pre,n),miss};
 }
@@ -43,14 +50,18 @@ async function plibFreeCode(tx,pre,codes){
 // The code letters of a new product, from its category, and for some its style or "Basic or printed".
 function _plibLetters(v){
   const L=_PLIB_KINDS.filter(k=>k[1]===v.group&&k[2]===v.kind&&k[1]!==_PLIB_OLD&&k[1]!=='Sets'),r=L.find(k=>k[4]&&Object.entries(k[4]).every(([f,x])=>[].concat(v[f]).some(y=>x.includes(y))))||L.find(k=>!k[4]);
-  return r?r[0].split(' ')[0]:'';
+  const first=(/^[A-Z]+/.exec(v.family||'')||[''])[0];   // family starts with the code of the first colour: another colour keeps its letters, when this category has them
+  return!r?'':L.some(k=>k[0].split(' ').includes(first))?first:r[0].split(' ')[0];
 }
 
 /* ── New product. It is a draft on this device, 'new', until it is created. The page is _plibProduct in js/product-library-edit.js ── */
 const _plibNewIt=()=>({id:'new',code:'',name:'',a:null,s:null,group:'',kind:'',seasons:[],old:'',tpl:null,trims:null,real:[],v:{},stock:null,sizes:[],made:[],pos:[],mine:[],po:{},colour:'',tags:{},ok:{},miss:[],text:''});
 const _plibNewName=v=>{const n=v.name.trim(),c=(v.colour||'').trim();return v.family&&c&&!n.includes('|')?n+' | '+c:n;};   // a new colour is named "Name | Colour", like the others
-const _plibNewNeed=v=>{const l=[!v.name.trim()&&'a name',!v.kind&&'a category',!v.sizes.length&&'at least one size'].filter(Boolean),miss=v.kind?plibNextCode(_plibLetters(v)).miss:[];return l.length?'add '+l.join(', '):miss.length?'wait until '+miss.join(' and ')+' have loaded. If they do not, press Refresh':'';};
-const _plibNewCode=v=>{const p=_plibLetters(v);return p?`The code will be ${plibNextCode(p).code}.`:'';};
+const _plibNewNeed=v=>{const l=[!v.name.trim()&&'a name',!v.kind&&'a category',!v.sizes.length&&'at least one size',v.family&&!(v.colour||'').trim()&&'the colour'].filter(Boolean),miss=v.kind?plibNextCode(_plibLetters(v)).miss:[];return l.length?'add '+l.join(', '):miss.length?'wait until '+miss.join(' and ')+' have loaded. If they do not, press Refresh':'';};
+function _plibNewCode(v){
+  const p=_plibLetters(v);if(!p)return'';_plibCount(p);
+  const c=_plibCnt[p];return c.ok?`The code will be ${plibNextCode(p).code}.`:c.run?'Looking up the next code.':'The next code could not be looked up.';
+}
 function _plibNewHead(M,v){
   const G=v.family&&(M.fam[v.family]||[M.by.get(v.family.split('.')[0])]).filter(Boolean);
   return`<h2>${_plibEsc(_plibNewName(v))||'New product'}</h2><p>${v.kind?`<span class="plib-cd">${_plibNewCode(v)}</span><span class="plib-mute">The app gives the code when you create it.</span>`:'<span class="plib-mute">Choose a category to see the code. A name, a category and one size are enough to create it.</span>'}</p>
@@ -60,21 +71,23 @@ async function plibCreate(approve){
   const v=_plibView(_plibNewIt()),need=_plibNewNeed(v),pre=_plibLetters(v),d=_plibDrafts().new||{},want={},M=_plibModel();
   if(need)return{err:'To create it, '+need+'.'};
   if(!pre)return{err:'This category cannot be made here.'};
+  if(_plibNumBad(d))return{err:_plibNumBad(d)};
   if(d.trims){const e=_plibTrimBad(d.trims.v);if(e)return{err:e};}
   Object.keys(d).forEach(f=>{want[f]=[null,_plibClean(f,d[f].v)];});
   const sent=Object.assign({},want);want.name=[null,_plibNewName(v).slice(0,160)];
   const jobs=[{make:pre,name:want.name[1],want,approve}],src=v.family&&!M.fam[v.family]&&v.family.split('.')[0];
   if(src)jobs.push({code:src,name:(M.by.get(src)||{}).name||src,want:{family:[null,v.family]}});   // the first new colour also puts the old one in the group
   const r=await _plibWrite(jobs);
-  if(r.ok){_plibDone('new',sent,r.codes[0]);_plibNewGone();}
+  if(r.ok){_plibDone('new',sent,r.codes[0]);_plibNewGone();}delete _plibCnt[pre];
   return r;
 }
 async function _plibCreateNow(approve){
   const v=_plibView(_plibNewIt()),same=_plibModel().items.find(i=>i.name.trim().toLowerCase()===_plibNewName(v).toLowerCase()&&(i.colour||'').toLowerCase()===(v.colour||'').trim().toLowerCase());
   if(same&&!await poAsk(`There is already a product called "${same.name}"${same.code?' ('+same.code+')':''}. Create another one?`,{ok:'Create another',no:'Go back'}))return;
-  const r=await plibCreate(approve);
+  if(!await _plibChartAsk(_plibDrafts().new||{}))return;
+  const r=await plibCreate(approve),here=currentPage==='library'&&_plib.r.tab==='new';   // the person may have gone to another page while it was saving: then stay there
   _plib.msg=r.ok?null:{code:'new',err:r.err||'Someone changed the other colour meanwhile. Nothing was saved. Try again.'};
-  if(r.ok){showToast(r.codes[0]+' was created.');location.hash=_plibHref('p',r.codes[0]);}
+  if(r.ok){showToast(r.codes[0]+' was created. New PO does not list it yet: to use it there, press "Add new product" and type this name and this code.');if(here)location.hash=_plibHref('p',r.codes[0]);}else if(!here)showToast('The new product was not created. '+_plib.msg.err,true);
   _plibPaint();
 }
 // A product that is on Shopify without a code: a record with its code, linked by shopifyProductId. Shopify itself is not changed.
@@ -126,17 +139,17 @@ async function _plibLeave(code){
 }
 
 /* ── change several products: chosen on the Products tab, each product its own transaction, 10 at a time ── */
-const _PLIB_BULK=[['seasons','Set the seasons'],['add','Add a tag'],['less','Remove a tag'],['retire','Retire']],_PLIB_BULK_MAX=100;
+const _PLIB_BULK=[['seasons','Set the seasons'],['add','Add a tag'],['less','Remove a tag'],['retire','Retire'],['use','Set to In use']],_PLIB_BULK_MAX=100;
 function _plibBulkBar(){
-  const B=_plib.bk,n=B.ids.size,tags=Object.keys(_PLIB_TAGS).filter(k=>_PLIB_TAGS[k][1]),sel=(k,label,o)=>`<select id="plib-k-${k}" data-n="bk" data-i="${k}" aria-label="${label}">${o.map(([v,t])=>`<option value="${_plibEsc(v)}"${B[k]===v?' selected':''}>${_plibEsc(t)}</option>`).join('')}</select>`;
-  const ready=B.do==='retire'||(B.do==='seasons'?B.sea.length:B.val);
-  return`${B.bad&&B.bad.length?`<div class="plib-note bad" role="alert"><b>${_plibWords(B.bad.length,'product')} not changed, still ticked:</b> ${B.bad.map(_plibEsc).join(' ')}</div>`:''}<div class="plib-bulk"><b>${_plibWords(n,'product')} chosen</b><button data-k="bkall">Tick the first ${_PLIB_BULK_MAX}</button>${n?'<button data-k="bknone">Clear the ticks</button>':''}
-    ${sel('do','What to change',_PLIB_BULK)}${B.do==='seasons'?_plibSeasons().map(s=>`<label class="plib-ck"><input type="checkbox" id="plib-k-${_plibEsc(s.id)}" data-n="bk" data-i="sea" data-z="${_plibEsc(s.id)}"${B.sea.includes(s.id)?' checked':''}><span>${_plibEsc(s.name)}</span></label>`).join(''):B.do==='retire'?'':sel('tag','Tag',tags.map(k=>[k,_PLIB_TAGS[k][0]]))+sel('val','Choice',[['','Choose'],..._plibList(B.tag).filter(o=>!o.off||B.do==='less').map(o=>[o.id,o.name])])}
+  const B=_plib.bk,n=B.ids.size,on=n?new Set(_plibFind(_plibModel()).L.map(i=>i.id)):null,off=n?[...B.ids].filter(i=>!on.has(i)).length:0,tags=Object.keys(_PLIB_TAGS).filter(k=>_PLIB_TAGS[k][1]),sel=(k,label,o)=>`<select id="plib-k-${k}" data-n="bk" data-i="${k}" aria-label="${label}">${o.map(([v,t])=>`<option value="${_plibEsc(v)}"${B[k]===v?' selected':''}>${_plibEsc(t)}</option>`).join('')}</select>`;
+  const ready=/^(retire|use)$/.test(B.do)||(B.do==='seasons'?B.sea.length:B.val);
+  return`${B.bad&&B.bad.length?`<div class="plib-note bad" role="alert"><b>${_plibWords(B.bad.length,'product')} not changed, still ticked:</b> ${B.bad.map(_plibEsc).join(' ')}</div>`:''}<div class="plib-bulk"><b>${_plibWords(n,'product')} chosen</b>${off?`<span class="plib-from">${off} not on this list now</span>`:''}<button data-k="bkall">Tick the first ${_PLIB_BULK_MAX}</button>${n?'<button data-k="bknone">Clear the ticks</button>':''}
+    ${sel('do','What to change',_PLIB_BULK)}${B.do==='seasons'?_plibSeasons().map(s=>`<label class="plib-ck"><input type="checkbox" id="plib-k-${_plibEsc(s.id)}" data-n="bk" data-i="sea" data-z="${_plibEsc(s.id)}"${B.sea.includes(s.id)?' checked':''}><span>${_plibEsc(s.name)}</span></label>`).join(''):/^(retire|use)$/.test(B.do)?'':sel('tag','Tag',tags.map(k=>[k,_PLIB_TAGS[k][0]]))+sel('val','Choice',[['','Choose'],..._plibList(B.tag).filter(o=>!o.off||B.do==='less').map(o=>[o.id,o.name])])}
     <button class="key" data-k="bkgo"${!n||!ready||n>_PLIB_BULK_MAX||B.run?' disabled':''}>${B.run?'Saving':'Change '+_plibWords(n,'product')}</button><button data-k="bulk">Close</button>${n>_PLIB_BULK_MAX?`<span class="plib-from">At most ${_PLIB_BULK_MAX} together.</span>`:''}</div>`;
 }
 function _plibBulkWant(B){   // {field:[,function of the saved value]}
   if(B.do==='seasons'){const l=_plibSeasons().map(s=>s.id).filter(s=>B.sea.includes(s));return{seasons:[,()=>l]};}
-  if(B.do==='retire')return{active:[,()=>false]};
+  if(B.do==='retire'||B.do==='use')return{active:[,()=>B.do==='use']};
   const k=B.tag,x=B.val,max=_PLIB_TAGS[k][1];
   return{['tags.'+k]:[,now=>{
     if(max<2)return B.do==='add'?x:now===x?null:now;
@@ -156,7 +169,8 @@ async function plibBulk(ids,want){   // gives the products that were not changed
 }
 async function _plibBulkGo(){
   const B=_plib.bk,ids=[...B.ids].slice(0,_PLIB_BULK_MAX);if(B.run||!ids.length)return;
-  if(!await poAsk(`${_PLIB_BULK.find(x=>x[0]===B.do)[1]} on ${_plibWords(ids.length,'product')}?${B.do==='seasons'?' It replaces the seasons they have now.':''}`,{ok:'Change them',no:'Go back'}))return;
+  const M=_plibModel(),on=new Set(_plibFind(M).L.map(i=>i.id)),off=ids.filter(i=>!on.has(i)),its=l=>l.map(i=>M.by.get(i)).filter(Boolean);   // off: ticked, but a new search or filter hides them
+  if(!await poAsk([`${_PLIB_BULK.find(x=>x[0]===B.do)[1]} on ${_plibWords(ids.length,'product')}?`,B.do==='seasons'?'It replaces the seasons they have now.':'',off.length?`${off.length} of them ${off.length===1?'is':'are'} not on the list you see now: ${_plibNames(its(off).map(i=>i.name+' ('+(i.code||'no code')+')'))}.`:'',B.do==='retire'?_plibRetireNote(its(ids)):''].filter(Boolean).join(' '),{ok:'Change them',no:'Go back'}))return;
   B.run=true;_plibPaint();
   const bad=await plibBulk(ids,_plibBulkWant(B));
   Object.assign(B,{run:false,bad:bad.map(x=>x.say),ids:new Set(bad.map(x=>x.id))});

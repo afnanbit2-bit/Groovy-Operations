@@ -96,6 +96,26 @@ module.exports=async function(){
     s.eq('the app started, after the fade',run('__started'),1);
   }
 
+  // ── a second tab must not take the sign-in away ───────────────────────
+  {
+    s.section('a kept sign-in lives where getAuth() looks first');
+    const idb=ok=>({open:()=>{const r={result:{close(){}}};setTimeout(()=>ok?r.onsuccess():r.onerror(),1);return r;},deleteDatabase(){}});
+    const at=async g=>boot({globals:g}).run('_authKeepIn()');
+    s.eq('IndexedDB when it opens',await at({indexedDBLocalPersistence:'IDB',indexedDB:idb(true)}),'IDB');
+    s.eq('localStorage when it does not',await at({indexedDBLocalPersistence:'IDB',indexedDB:idb(false)}),'LOCAL');
+    s.eq('localStorage when there is none',await at({indexedDBLocalPersistence:'IDB'}),'LOCAL');
+    const src=require('fs').readFileSync(require('path').join(__dirname,'..','js','auth.js'),'utf8');
+    s.ok('no sign-in keeps itself in localStorage directly',!/setPersistence\([^\n]*browserLocalPersistence/.test(src));
+    s.section('the sign-in ends while the app is open');
+    const gone=async(user,more)=>{const B=boot({globals:{auth:{currentUser:user}}});
+      B.run(`session={u:'afnan',uid:'uid-afnan'};var loginInProgress=false,__bars=0;{const g=document.getElementById;document.getElementById=id=>id==='auth-gone'?null:g.call(document,id);const c=document.createElement;document.createElement=t=>{const e=c.call(document,t);e.append=()=>{};return e;};document.body={appendChild(e){if(e.id==='auth-gone')__bars++;}};}${more||''};_authGone()`);
+      await new Promise(r=>setTimeout(r,1600));return B.run('__bars');};
+    s.eq('it says so',await gone(null),1);
+    s.eq('also when another person signed in',await gone({uid:'uid-x'}),1);
+    s.eq('not while it is still there',await gone({uid:'uid-afnan'}),0);
+    s.eq('not during an ordinary sign-out',await gone(null,'window.__gvSignOutStarted=true'),0);
+  }
+
   // ── the user-verified flag ────────────────────────────────────────────
   {
     const {run}=boot();

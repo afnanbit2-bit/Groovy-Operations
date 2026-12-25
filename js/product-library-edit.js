@@ -54,6 +54,8 @@ function _plibClean(f,v){
   }
   return v;
 }
+// A typed number that cannot be right, in words, or ''. Nothing is changed or dropped silently.
+const _plibNumBad=d=>[['leadDays','Making time',1,365,' days'],['tags.gsm','Fabric weight',50,1500,' gsm']].filter(([f,,lo,hi])=>d[f]&&d[f].v!=null&&!(d[f].v>=lo&&d[f].v<=hi)).map(([,n,lo,hi,u])=>`${n} must be between ${lo} and ${hi}${u}. Nothing was saved.`)[0]||'';
 // A short text of a value, for the list of changes.
 function _plibSay(f,v){
   if(f==='trims')return trimSay(v);
@@ -62,6 +64,27 @@ function _plibSay(f,v){
     f==='sizeChart'?[v.img?'a picture':'',v.rows.length?_plibWords(v.rows.length,'measure'):''].filter(Boolean).join(', '):String(v);
   return t.length>90?t.slice(0,87)+'...':t;
 }
+// What changed in a size chart, for the list of changes: only the numbers that differ, "Chest S: 19" to "29". The old numbers are kept nowhere else.
+function _plibChartSay(was,now){
+  const cells=c=>{const o={},n={};(c&&c.rows||[]).forEach(r=>{const m=r.m.trim()||'No name',i=n[m]=(n[m]||0)+1,k=i>1?m+' '+i:m,v=Object.entries(r.v);v.forEach(([z,x])=>{o[k+' '+z]=x;});if(!v.length)o[k]='no numbers';});return o;};
+  const A=cells(was),B=cells(now),keys=[...new Set([...Object.keys(A),...Object.keys(B)])].filter(k=>A[k]!==B[k]),pic=(was&&was.img||'')!==(now&&now.img||''),cut=t=>t.length>900?t.slice(0,897)+'...':t;
+  if(!was||!keys.length&&!pic)return[_plibSay('sizeChart',was),_plibSay('sizeChart',now)];
+  const say=(o,img,p)=>[...pic?[img?p:'no picture']:[],...keys.map(k=>k+': '+(o[k]||'empty'))].join(', ');
+  return[cut(say(A,was.img,'the old picture')),!now?'empty':keys.length===1&&!pic?B[keys[0]]||'empty':cut(say(B,now.img,'a new picture'))];
+}
+const _plibChartOdd=v=>(v&&v.rows||[]).flatMap(r=>Object.entries(r.v).filter(([,x])=>x.trim()&&(!/\d/.test(x)||/^\s*[-\u2212]/.test(x))).map(([z,x])=>`${r.m.trim()||'No name'} ${z}: ${x.trim()}`));   // not a measurement at first sight
+async function _plibChartAsk(d){   // true = go on
+  const l=d.sizeChart?_plibChartOdd(d.sizeChart.v):[];
+  return!l.length||!!await poAsk(`This does not look like a measurement in the size chart: ${l.slice(0,6).join(', ')}${l.length>6?' and '+(l.length-6)+' more':''}. Save it anyway?`,{ok:'Save it',no:'Go back'});
+}
+// Retiring stops no PO: when one is still open, the person is told and asked. True = go on.
+const _plibOpenPOs=it=>it.pos.filter(p=>porStageOf(p)!=='completed').map(p=>p.id||p.fbKey);
+const _plibNames=L=>L.slice(0,8).join(', ')+(L.length>8?' and '+(L.length-8)+' more':'');
+function _plibRetireNote(L){   // L: the products that would be retired
+  const open=L.filter(i=>_plibOpenPOs(i).length);
+  return!_plibPosOk()?'The POs have not loaded, so it is not known whether one is still open.':open.length?`Still open: ${_plibNames(open.map(i=>`${_plibOpenPOs(i).join(' and ')} for ${i.name} (${i.code})`))}. An open PO goes on as it is.`:'';
+}
+async function _plibRetireAsk(L){const t=_plibRetireNote(L);return!t||!!await poAsk(`Retire ${L[0].name}? ${t}`,{ok:'Retire',no:'Go back'});}
 const _plibGet=id=>id==='new'?_plibNewIt():_plibModel().by.get(id);
 const _plibCur=()=>_plib.r.tab==='new'?_plibGet('new'):_plib.r.tab==='p'?_plibGet(_plib.r.a[0]):null;   // the product that is open
 const _plibNoEdit=it=>!plibCanEdit()?'Only trims can be changed here.':!it.code&&it.id!=='new'?'This product needs a code first. After that everything here can be edited.':!_plibD.art?'The products have not loaded, so nothing can be changed now.':'';
@@ -143,7 +166,7 @@ function _plibNext(o,at,by){
     if(!free&&_plibStr(now)!==_plibStr(base)){o.clash.push({f,mine:val,theirs:now,by:((a&&a.log||[]).filter(l=>l.f===f).pop()||{by:a&&a.updatedBy}).by});return;}
     if(f.startsWith('tags.')){const k=f.slice(5),t=ch.tags=ch.tags||Object.assign({},a&&a.tags);if(val===null)delete t[k];else t[k]=val;if(t.sure){t.sure=Object.assign({},t.sure);delete t.sure[k];}}   // a tag set by a person is no longer a guess
     else ch[f]=val;
-    if(!j.make)log.push({at,by,f,from:_plibSay(f,now),to:_plibSay(f,val)});
+    if(!j.make){const [from,to]=f==='sizeChart'?_plibChartSay(now,val):[_plibSay(f,now),_plibSay(f,val)];log.push({at,by,f,from,to});}
   });
   if(o.clash.length)return;
   const c=_plibCatRec(o.pre),base=a||Object.assign({code,name:j.name,brand:c.brand,category:o.pre,needsPattern:c.needsPattern,patternId:null,active:true,source:'library',createdAt:at,createdBy:by},j.extra);
@@ -186,6 +209,7 @@ async function plibSave(code,approve,all,other){   // other: the trims of anothe
   if(bad)return{err:bad};
   const view=_plibView(it),want={};
   Object.keys(d).forEach(f=>{want[f]=[d[f].b,_plibClean(f,d[f].v)];});
+  const num=_plibNumBad(d);if(num)return{err:num};
   if(want.trims){const e=_plibTrimBad(d.trims.v);if(e)return{err:e};}
   if(want.name&&!want.name[1])return{err:'A product needs a name.'};
   if(want.sizes&&!want.sizes[1].length)return{err:'Keep at least one size. If it is not made any more, set the status to Retired.'};
@@ -208,9 +232,10 @@ async function _plibSaveNow(approve){
   const code=_plib.r.a[0],it=_plibModel().by.get(code),d=_plibDrafts()[code]||{},only=!approve&&d.trims&&Object.keys(d).length===1,other=!!d.trims&&it.trimsOther;
   if(other&&!await poAsk(`The trims under the code ${code} were saved for "${it.trims.name}". Change them to the trims of "${_plibView(it).name}"? The other product then has no trims under this code. The old ones stay in the list of changes.`,{ok:'Change them',no:'Go back'}))return;
   if(!(only&&(it.tpl||other))&&it.two&&!(it.a&&it.a.log&&it.a.log.length)&&!await poAsk(`Two names use the code ${code}: ${it.two.map(n=>'"'+n[1]+'"').join(' and ')}. What you save goes to "${_plibView(it).name}". If they are two products, one needs its own code first.`,{ok:'Save anyway',no:'Go back'}))return;
-  const r=await plibSave(code,approve,_plib.sc!=='one',other);
+  if(!await _plibChartAsk(d)||d.active&&d.active.v===false&&!await _plibRetireAsk([it]))return;
+  const r=await plibSave(code,approve,!_plib.one.has(code),other);
   _plib.msg=r.ok?null:{code,err:r.err,clash:r.clash};
-  if(r.ok){_plibFresh();showToast(approve?'Saved and approved.':r.codes.length>1?`Saved on ${r.codes.length} colours. It applies from the next PO.`:'Saved. It applies from the next PO.');}
+  if(r.ok){_plibFresh();showToast((approve?'Saved and approved.':r.codes.length>1?`Saved on ${r.codes.length} colours.`:'Saved.')+(d.trims?' The trims apply from the next PO.':''));}
   _plibPaint();
 }
 const _plibFresh=()=>{const b=document.getElementById('plib-body');b._h='';b.querySelectorAll('[data-p]').forEach(x=>{x.dataset.d=1;});};   // draw every part again, whatever is typed in it
@@ -312,7 +337,7 @@ async function _plibDo(k,v,b){   // the buttons (data-k)
   else if(k==='fab')_plibSet(it,'fabricTypes',[...view.fabricTypes,'']);
   else if(k==='row'||k==='norow'||k==='nochart'){const c=_plibChart(view);if(k==='row')c.rows.push({m:'',v:{}});else if(k==='norow')c.rows.splice(v,1);else c.img='';_plibSet(it,'sizeChart',c.img||c.rows.length?c:null);}
   else if(_PLIB_DO[k]){await _PLIB_DO[k](v,it);}
-  else if(k==='all'||k==='one')_plib.sc=k;
+  else if(k==='all'||k==='one')_plib.one[k==='one'?'add':'delete'](it.id);
   else if(k==='seasons')return _plibSaveSeasons();
   else if(k==='noseasons')_plib.sf=_plib.sErr=null;
   _plibPaint();
@@ -327,10 +352,10 @@ function _plibBar(){
   const isNew=_plib.r.tab==='new',it=_plibD&&_plibD.art&&_plibCur(),edit=plibCanEdit(),d=it&&_plibDrafts()[it.id]||{},f=Object.keys(d),show=it&&(!_plibNoEdit(it)||f.includes('trims')&&!_plibTrimStop(it));
   el.hidden=!show||!isNew&&!f.length&&!(edit&&it.wait);if(el.hidden)return;
   const v=_plibView(it),wait=isNew||edit&&it.wait,m=_plib.msg&&_plib.msg.code===it.id?_plib.msg:{},need=wait?_plibNeed(it,v):[],first=isNew?_plibNewNeed(v):'',busy=_plibBusy.has(it.id),up=_plib.up[it.id]>0,B=k=>document.getElementById(k);
-  const fam=isNew?[]:_plibFam(it),sh=fam.length>1&&f.some(_plibShared),one=_plib.sc==='one',keep=sh&&!one?_plibSpread(it,d).keep:[],say=l=>_plibEsc(l.map(x=>_PLIB_F[x].toLowerCase()).join(', '));
+  const fam=isNew?[]:_plibFam(it),sh=fam.length>1&&f.some(_plibShared),one=_plib.one.has(it.id),keep=sh&&!one?_plibSpread(it,d).keep:[],say=l=>_plibEsc(l.map(x=>_PLIB_F[x].toLowerCase()).join(', '));
   _plibPut('plib-save-t',(m.err?`<p class="plib-note bad" role="alert">${_plibEsc(m.err)}</p>`:'')
     +(m.clash||[]).map((c,i)=>`<div class="plib-note bad" role="alert"><b>${c.by===session.u?'You':_plibEsc(_plibWho(c.by)||'Someone')} changed "${_PLIB_F[c.f]}" while you were editing. Nothing was saved.</b><p>Saved now: ${_plibEsc(_plibSay(c.f,c.theirs))}. Yours: ${_plibEsc(_plibSay(c.f,c.mine))}.</p><button data-k="mine" data-v="${i}">Use mine</button><button data-k="theirs" data-v="${i}">Keep the saved one</button></div>`).join('')
-    +`<p>${isNew?first?`<b>To create it, ${_plibEsc(first)}.</b> Everything else can be added later.`:`<b>Ready to create.</b> ${_plibNewCode(v)}`:f.length?`<b>Not saved yet:</b> ${f.filter(x=>x!=='group'||!f.includes('kind')).map(x=>_PLIB_F[x].toLowerCase()).join(', ')}. A change applies from the next PO. Running POs keep the old details.`:need.length?'<b>Not approved yet.</b>':'<b>Not approved yet.</b> Check the fabric type and the extra work, then approve.'}${need.length&&!isNew?` To approve it, add ${_plibEsc(need.join(', '))}.`:''}${_plibDrBad?' <b>This device could not keep your changes. Save before you leave.</b>':''}</p>`
+    +`<p>${isNew?first?`<b>To create it, ${_plibEsc(first)}.</b> Everything else can be added later.`:`<b>Ready to create.</b> ${_plibNewCode(v)}`:f.length?`<b>Not saved yet:</b> ${f.filter(x=>x!=='group'||!f.includes('kind')).map(x=>_PLIB_F[x].toLowerCase()).join(', ')}.${f.includes('trims')?' The trims apply from the next PO.':''}${f.some(x=>/^(name|images|fabricTypes|work|sizes|active)$/.test(x))?' New PO does not read these details from here yet: write them there too.':''} POs that are already made stay as they are.`:need.length?'<b>Not approved yet.</b>':'<b>Not approved yet.</b> Check the fabric type and the extra work, then approve.'}${need.length&&!isNew?` To approve it, add ${_plibEsc(need.join(', '))}.`:''}${_plibDrBad?' <b>This device could not keep your changes. Save before you leave.</b>':''}</p>`
     +(sh?`<div class="plib-sc"><span class="plib-seg" role="group" aria-label="Which colours"><button data-k="all" aria-pressed="${!one}">All ${fam.length} colours</button><button data-k="one" aria-pressed="${one}">Only ${_plibEsc(_plibColour(it))}</button></span><span class="plib-mute">${one?'The other colours stay as they are.':(keep.length?keep.map(([c,l])=>`${_plibEsc(c)} keeps its own ${say(l)}.`).join(' '):`The ${say(f.filter(_plibShared))} will be the same on every colour.`)+(f.some(x=>!_plibShared(x))?` The ${say(f.filter(x=>!_plibShared(x)))} is only for ${_plibEsc(_plibColour(it))}.`:'')}</span></div>`:''));
   B('plib-undo').hidden=!f.length;B('plib-undo').textContent=isNew?'Clear':'Undo';B('plib-sv').hidden=!isNew&&!f.length;
   B('plib-ok').hidden=!wait||isNew&&(!!first||need.length>0);B('plib-ok').textContent=isNew?'Create and approve':f.length?'Save and approve':'Approve';
@@ -408,7 +433,7 @@ const _plibToApprove=M=>{const p=it=>it.po.fab||it.po.work?0:1;return _plibBest(
 function _plibApprove(M){
   const L=_plibToApprove(M),n=_plibTicked(M).length,ready=L.filter(_plibCanTick).length;
   if(!L.length)return'<p class="plib-empty">Nothing is waiting for approval.</p>';
-  return`<p class="plib-mute plib-say">The fabric type and extra work come from the last PO of the same product. Check them, then approve. They are saved on the product and apply from the next PO.</p>
+  return`<p class="plib-mute plib-say">The fabric type and extra work come from the last PO of the same product. Check them, then approve. They are saved on the product. New PO does not read them from here yet.</p>
     <div class="plib-bar"><b>${_plibWords(L.length,'product')} waiting, ${_plibNum(ready)} ready to approve</b>${n?`<button class="key" data-k="okmany"${n>_PLIB_MAX||_plibBusy.size?' disabled':''}>Approve ${n} ticked</button><button data-k="untick">Clear the ticks</button>${n>_PLIB_MAX?`<span class="plib-from">At most ${_PLIB_MAX} together.</span>`:''}`:ready?`<button data-k="tick">Tick the first ${Math.min(ready,_PLIB_MAX)}</button>`:''}</div>
     ${(_plib.failed||[]).length?`<div class="plib-note bad" role="alert"><b>Not approved:</b> ${_plib.failed.map(_plibEsc).join(' ')}</div>`:''}
     <ol class="plib-rows ap">${L.slice(0,_plib.n).map(it=>{

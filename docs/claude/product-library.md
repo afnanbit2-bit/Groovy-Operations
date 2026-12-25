@@ -37,7 +37,7 @@ tags         {color:[], fabric, gsm:n, design, washed, genre:[], method:[], plac
 shopifyProductId  text                      only when a code was given to an uncoded Shopify product
 leadDays     number or null                  null = worked out
 approved     {by:'afnan', at:ISO} or null    plibApproved(record) reads it
-log          [{at:ISO, by, f:field|'new'|'approved', from, to}]   short texts, never cut
+log          [{at:ISO, by, f:field|'new'|'approved', from, to}]   short texts, never cut; a size chart names each number that changed (`_plibChartSay`)
 updatedAt    ISO text, updatedBy 'afnan'
 ```
 
@@ -49,24 +49,25 @@ updatedAt    ISO text, updatedBy 'afnan'
 - Drafts: localStorage `groovy-plib-draft:<user>`, kept until Save or Undo, also after a reload.
 - A Shopify product with no record gets one on its first save, in the shape Pattern Hub makes, with `category` = the code letters. `tac_categories.nextNumber` moves past it if it was not already (Pattern Hub refuses to make a code that exists).
 - A code used for two products asks before its first save, and cannot be ticked in "To approve".
-- Approving needs a picture, a code, a fabric type and an answer on extra work with vendors. It saves the suggestions shown. The approval goes when a save removes the fabric type, the answer on extra work or a vendor; no other save takes it away. An old tick in "To approve" does not count for a product with typed changes. New PO does not check the approval yet.
+- Approving needs a picture, a code, a fabric type and an answer on extra work with vendors. It saves the suggestions shown. The approval goes when a save removes the fabric type, the answer on extra work or a vendor; no other save takes it away. An old tick in "To approve" does not count for a product with typed changes. New PO does not check the approval yet, and reads only the trims from the library; the library says so (a change of the name, picture, fabric type, extra work, sizes or status must be written there too). To use a library product in New PO: "Add new product", with the same name and the same code typed in.
+- A making time outside 1 to 365 days, or a fabric weight outside 50 to 1500 gsm, is refused with a sentence, never changed.
 - Making time: `leadDays`, else the average of the last 3 finished flow:2 POs of this product (`releasedAt` to `stages.qc.doneAt`, both written by the flow itself), else 10 days + 3 printing + 3 embroidery + 4 garment dye. Fewer than 3 finished: the rule. `_siAxLeadTime` in js/shopify.js is separate and unchanged.
 - The product page is made of `data-p` parts; `_plibPut` redraws only a part that changed. Typing never redraws; `_plibEdit` marks the part so the next draw takes the typed text.
 
 **New product and codes**
 - A draft with the id `new` until Create. It needs a name, a category and one size. Creating asks first if the same name and colour exists.
-- One place gives codes for the library, New PO and Pattern Hub. `plibNextCode(letters)` shows the next one: the highest of `articles`, the Shopify copy with its barcodes, the New PO list, POs, Pattern Hub's lists, `tac_categories.nextNumber` and `_PLIB_FLOOR`. `miss` names a list that has not loaded; the library then refuses.
+- One place gives codes for the library, New PO and Pattern Hub. `plibNextCode(letters)` shows the next one: the highest of `articles`, the Shopify copy with its barcodes, the New PO list, POs, Pattern Hub's lists, `tac_categories.nextNumber` and `_PLIB_FLOOR`. `miss` names a list that has not loaded; the library then refuses. The New product page reads the counter itself when a category is chosen (`_plibCount`, one small read, again after a minute) and shows no code until it has it. New PO does not read it yet, so the code it shows can be too low; the save is right in both.
 - `plibFreeCode(tx, letters)` decides inside the save: it reads the counter and steps past any code in `articles`, `products` or `shopify_articles`. Two people at once get two codes.
 - When the answer to a save is lost, Firestore runs it again, or the person presses again: the record of the first try is recognised (`_plibTry`, in New PO `_npTry`), so there is never a second product.
 - `plibFreeCode` gives no code when the POs could not be read. A typed code (New PO, Pattern Hub) is refused when another product has it.
 - `plibHeld(code, name)`: GS016 to GS030 and the seven codes in `_PLIB_HELD` are kept, however they are typed (GS16, GS016-T). Only the named product may take one of the seven.
-- The letters come from `_PLIB_KINDS` (category, sub-category, sometimes style or design). A missing `tac_categories` record (GSW) is made in the same save.
+- The letters come from `_PLIB_KINDS` (category, sub-category, sometimes style or design). "Add a colour" takes the letters of the first colour (a CP product stays CP) when its category has those letters, and needs a colour. A missing `tac_categories` record (GSW) is made in the same save.
 - "Give it a code" for an uncoded Shopify product is off while `_PLIB_TU_OK` is false.
 - Top and bottom pairs (-T, -B) are made in Pattern Hub, not here.
 
 **Colours.** One record per colour, joined by `family`. The product page saves "All colours" (the shared fields `_plibShared`) or "Only this colour" in one transaction, all or none. Approval is per colour. Likely colours are suggested by name; a person joins them.
 
-**Change several.** Up to 100 ticked products: set the seasons, add or remove one tag, or retire them. Each is its own transaction, ten at a time; those that fail stay ticked and are named.
+**Change several.** Up to 100 ticked products: set the seasons, add or remove one tag, retire them, or set them to In use. The question names the ticked products that the present search hides, and, for retiring, the open POs. Retiring one product with an open PO asks too (`_plibRetireNote`); no PO is changed. Each is its own transaction, ten at a time; those that fail stay ticked and are named.
 
 **Tags and filters**
 - `settings/product_tags` = `{lists:{fabric:{add:[],names:{Cotton:'shown name'},hide:[]}, 'Tops > Shirts':{...styles}}, updatedAt, updatedBy}`; Afnan and Ammar only. Products keep the first name (the id), so a new name changes no product. Hidden = cannot be picked, products keep it.
@@ -114,14 +115,14 @@ One record in `trim_templates` for each product code, shared with the Store and 
 - Lines with `bySize`: from the PO's pieces by size (`cutQty` once something is cut, else `sizes`; XXL is read as 2XL), added up per store item, rounded up once. The answer carries `bySize:{M:40, XL:12}`.
 - The sizes do not add up to the quantity, or there are none: the pieces without a size are counted with the usual item, and `note` says so in words on the Store's screens and in the message to the Store. More sizes than the quantity: the sizes count, also said.
 - `trimTake(item, line)` takes each size from its own box of a sized store item, never from another. What a box does not have is short.
-- `po_issue_requests` keeps what was counted when the PO was made: by-size lines have `bySize`, after issuing `issuedBySize`; the request has `note` only when there is one. A request is never counted again.
+- `po_issue_requests` keeps what was counted when the PO was made: by-size lines have `bySize`, after issuing `issuedBySize`; the request has `note` only when there is one. A request is never counted again. "Issue against PO" on the Store's Issue Stock page shows the request when the PO has one and sends the person there; without one it counts from today's list, and when that list changed after the PO was made it says what it was and ticks nothing.
 - The Store's own form keeps by-size lines as they are and links to the library to change them. A new code for a store item, and an approved exchange, also reach inside the sizes. An approved new total for a by-size line changes that request only.
 
 **Rules**
 - A cap (`kind` Headwear, `_plibCap`) needs no trims and no size chart: its count is out of 7, and the Trims tab leaves it out until it has trims. Caps are not for New PO; New PO itself does not check this yet.
 - When `articles` did not load, what is not seen is "Not known" for every detail.
 - A detail that did not load, or cannot be known, is "Not known". Never 0 and never "Missing" (`it.ok[x]===null`).
-- `_plibSame` decides whether two names are one product. Different names under one code are shown, never corrected. It can be wrong when a product is renamed, so the note says so.
+- `_plibSame` decides whether two names are one product. The names a product had before it was renamed in the library (`log`, `f:'name'`) count as its own. Different names under one code are shown, never corrected. It can still be wrong when only Shopify was renamed, so the note says so.
 - Fabric type and extra work come from the newest PO that is not cancelled and whose name is this product. They are marked "not approved yet" and still count as missing. An old PO's washing copy is read as garment dye.
 - Vendor: a PO with extra work and no saved vendor is missing; no extra work is "Not needed"; no PO is "Not known".
 - A code that is only in the New PO list (not in `articles`, not on Shopify) is not shown.

@@ -60,7 +60,7 @@ const _PLIB_PARTS={art:'products',shop:'the Shopify copy',season:'the old season
 
 const _PLIB_FACETS=['cat','sub','style','season',...Object.keys(_PLIB_TAGS)];   // what the list can be filtered by; the names are used in the link
 const _plibNoF=()=>({q:'',show:'use',t:{}});
-let _plib={r:{tab:'products',a:[]},f:_plibNoF(),n:_PLIB_PAGE,y:{},from:'dashboard',tick:new Set(),up:{},who:'',fx:{color:1,fabric:1,design:1},jn:new Set()};   // what is on screen
+let _plib={r:{tab:'products',a:[]},f:_plibNoF(),n:_PLIB_PAGE,y:{},from:'dashboard',tick:new Set(),up:{},who:'',fx:{color:1,fabric:1,design:1},jn:new Set(),one:new Set()};   // one: products whose changes go to "Only this colour". What is on screen
 let _plibD=null;             // the data: {art,shop,noCode,season,sea,tg,trims,stock,sold} plus P[part]={full,at,err}
 let _plibRun=null,_plibRan=0,_plibM=null,_plibMKey=[];
 
@@ -209,12 +209,13 @@ function _plibModel(){
   const link={},fam={};(D.noCode||[]).forEach(p=>{link[p.product_id]=p;});
   const add=(id,code,a,s,type,free)=>{
     const titles=s?s.titles:[],mine=a&&a.name||'',name=mine&&(!titles.length||(a.log||[]).some(l=>l.f==='name')||titles.some(t=>_plibSame(t,mine)))?mine:titles[0]||mine||code;
-    const title=titles.find(t=>_plibSame(t,name))||titles[0],real=[mine,title].filter(Boolean);   // what this product is called today
+    const was=(a&&a.log||[]).filter(l=>l.f==='name'&&l.from&&l.from!=='empty').map(l=>l.from),is=n=>[name,...was].some(x=>_plibSame(x,n));   // its names from before it was renamed here
+    const title=titles.find(t=>_plibSame(t,name))||titles.find(is)||titles[0],real=[mine,title].filter(Boolean);   // what this product is called today
     const names=[['Product list',mine],...[title,...titles.filter(t=>!_plibSame(t,name)&&t!==title)].map(t=>['Shopify',t]),['New PO list',newList[code]]].filter(n=>n[1]);
     const [g,k]=_plibKind(code,type,s&&s.waist),stock=!D.stock?null:free?(free.some(v=>v in D.stock.rest)?free.reduce((o,v)=>o+(D.stock.rest[v]||0),0):null):D.stock.by[code]||null;
-    const it={id,code,name,real,two:code&&names.some(n=>!_plibSame(n[1],name))?names:null,a,s,group:a&&a.group||g,kind:a&&a.kind||k,style:a&&a.style||'',tags:a&&a.tags||{},family:a&&a.family||'',seasons:D.art?a&&a.seasons||[]:null,old:D.season&&D.season[code]||'',
+    const it={id,code,name,real:[...real,...was],two:code&&names.some(n=>!is(n[1]))?names:null,a,s,group:a&&a.group||g,kind:a&&a.kind||k,style:a&&a.style||'',tags:a&&a.tags||{},family:a&&a.family||'',seasons:D.art?a&&a.seasons||[]:null,old:D.season&&D.season[code]||'',
       ret:!!a&&a.active===false,img:a&&a.images&&a.images[0]||s&&s.img||'',work:a&&a.work||null,sold:D.sold&&D.sold[code]?D.sold[code].n:null,colour:a&&a.colour||(D.sold&&D.sold[code]?D.sold[code].colour:''),pos:byCode[code]||[]};
-    it.mine=it.pos.filter(p=>real.length&&real.every(n=>_plibSame(p.name,n)));   // the POs of this product; another name under the code is never used
+    it.mine=it.pos.filter(p=>real.length&&(real.every(n=>_plibSame(p.name,n))||was.length&&real.every(is)&&is(p.name)));   // the POs of this product; another name under the code is never used
     it.po=code?_plibFromPO(it.mine,it.pos):{};
     it.wait=!!code&&!!D.art&&!it.ret&&it.group!==_PLIB_OLD&&!plibApproved(a);
     it.fab=a&&a.fabricTypes&&a.fabricTypes.length?a.fabricTypes.join(', '):'';
@@ -231,7 +232,7 @@ function _plibModel(){
     Object.keys(_PLIB_TAGS).forEach(k=>{const x=it.tags[k];it.f[k]=!D.art?[]:Array.isArray(x)?x.length?x:['-']:x?[String(x)]:['-'];});
     if(it.family)(fam[it.family]=fam[it.family]||[]).push(it);
     const t=D.trims&&D.trims[code];
-    it.tpl=t||null;it.trims=t&&t.items.length?t:null;it.trimsOther=!!it.trims&&!!t.name&&!real.some(n=>_plibSame(n,t.name));
+    it.tpl=t||null;it.trims=t&&t.items.length?t:null;it.trimsOther=!!it.trims&&!!t.name&&!it.real.some(n=>_plibSame(n,t.name));
     items.push(it);
   };
   [...new Set([...Object.keys(art),...Object.keys(shop)])].sort().forEach(c=>{
@@ -465,6 +466,7 @@ function _plibParse(h){
 const _plibQ=()=>_plib.r.tab==='trims'?_plib.r.q||'':_plib.f.q;   // what the search box says
 function _plibOpen(r){   // what the address says is now on screen
   _plib.r=r;_plib.h=location.hash;if(r.f)_plib.f=r.f;
+  _plib.one.forEach(c=>{if(c!==r.a[0]&&!_plibDrafts()[c])_plib.one.delete(c);});   // the choice belongs to one product and its unsaved changes
   const q=document.getElementById('plib-q');if(q&&q.value!==_plibQ())q.value=_plibQ();
 }
 function _plibGo(){   // the address changed, or the app has just started on one of our links

@@ -818,21 +818,32 @@ async function onIssPoInput(raw){
     if(!matches.length){statusEl.innerHTML='<span style="color:var(--muted)">PO not found</span>';bodyEl.innerHTML='';return;}
     const po=matches[0];
     statusEl.innerHTML=`<span style="color:var(--green);font-weight:600">✓ ${po.name||po.id} · ${po.qty||0} pcs</span>`;
-    const asked=allPoIssueRequests.find(r=>r.poId===po.id);
     if(_storePoCancelled(po)){bodyEl.innerHTML=`<div class="alert-banner alert-amber">${_ilEsc(po.id)} is cancelled. Its trims are not issued.</div>`;return;}
-    if(asked){   // one place to issue them, or they go out twice
-      bodyEl.innerHTML=`<div class="alert-banner alert-amber">${_pirOpen(asked)?'The trims of this PO are on its issue request. Issue them there.':'The trims of this PO are already issued. For extra pieces use Manual issue below.'}</div>
-        <button class="btn-outline" onclick="window.openPoIssueDetail('${_ilEsc(asked.id)}')">Open the request</button>`;return;
-    }
+    const req=(await fsQueryWhere('po_issue_requests','poId',po.id,1))[0];
+    if(req){renderPoIssueRequest(req);return;}   // counted when the PO was made: a later change of the product's trims does not reach it
     const tpl=allTemplates.find(t=>t.productCode&&po.code&&po.code===t.productCode)||(allTemplates.find(t=>t.productType&&po.name&&po.name.toLowerCase().includes(t.productType.toLowerCase())));
     if(!tpl||!tpl.items?.length){bodyEl.innerHTML=`<div class="alert-banner alert-amber">No trim template found for this product. Use manual issue below or create a template first.</div>`;return;}
     _poIssueData={po,tpl};renderPoIssueBody(po,tpl);
   }catch(e){statusEl.innerHTML=`<span style="color:var(--accent-urgent)">Error: ${e.message}</span>`;}
 }
+// A PO that has its own request: what is needed is the request's, and it is issued there, so it is never given out twice.
+function renderPoIssueRequest(req){
+  const L=req.snapshot||[],left=_pirOpen(req),i=allPoIssueRequests.findIndex(r=>r.id===req.id);
+  if(i>=0)allPoIssueRequests[i]=req;else allPoIssueRequests.unshift(req);
+  document.getElementById('iss-po-body').innerHTML=`<div class="alert-banner alert-amber">${left?'This PO has its own trim request, counted when the PO was made. Issue from the request.':'All trims of this PO are already issued. For anything extra use Manual issue below.'}</div>`
+    +L.map(l=>`<div class="issue-row"><div><strong>${_ilEsc(l.itemCode)}</strong> — ${_ilEsc(l.itemName)}<div style="font-size:12px;color:var(--muted)">Need: ${l.required}${_trimSizeNote(l.bySize)} · Issued: ${l.issued}</div></div></div>`).join('')
+    +`<button class="btn-primary" style="margin-top:10px" onclick="window.openPoIssueDetail('${_ilEsc(req.id)}')">Open the request</button>`;
+}
+// The product's trims were changed after this PO was made (and it has no request): what they were then, in words, or null.
+function _issTrimsSince(po,tpl){
+  const plain=t=>String(t||'').replace(/ at Rs [\d.]+/g,''),l=(tpl.log||[]).filter(x=>po.ts&&Date.parse(x.at)>po.ts&&plain(x.from)!==plain(x.to))[0];   // a new price changes no amount
+  return l?plain(l.from):null;
+}
 function renderPoIssueBody(po,tpl){
   const bodyEl=document.getElementById('iss-po-body');
-  const need=trimNeed(tpl.items,po);
+  const need=trimNeed(tpl.items,po),then=_issTrimsSince(po,tpl);
   let rows=need.note?`<div class="alert-banner alert-amber">${need.note}</div>`:'';
+  if(then!==null)rows+=`<div class="alert-banner alert-amber">The trims of this product were changed after this PO was made. For one piece it was then: ${_ilEsc(then==='empty'?'no trims':then)}. The amounts below use the trims of today, so nothing is ticked. Tick only what is right for this PO.</div>`;
   for(const req of need.lines){
     const item=allItems.find(i=>i.code===req.itemCode);
     if(!item){if(req.bySize)rows+=`<div class="issue-row"><div><strong>${_ilEsc(req.itemCode)}</strong> is not in the Store any more. Need: ${req.required}${_trimSizeNote(req.bySize)}</div></div>`;continue;}
@@ -842,7 +853,7 @@ function renderPoIssueBody(po,tpl){
       <div style="flex:1;min-width:0"><div><strong>${item.code}</strong> — ${item.name}</div>
         <div style="font-size:12px;color:var(--muted)">Need: ${needed} ${item.unit}${_trimSizeNote(req.bySize)} · Stock: <span class="${ok?'stock-ok':'stock-low'}">${take?formatSizes(item):bal}</span></div></div>
       <label style="display:flex;align-items:center;gap:5px;font-size:13px;cursor:pointer;flex-shrink:0">
-        <input type="checkbox" id="${_issChk(req)}" ${ok?'checked':''} ${ok?'':'disabled'}> Issue</label>
+        <input type="checkbox" id="${_issChk(req)}" ${ok&&then===null?'checked':''} ${ok?'':'disabled'}> Issue</label>
     </div>`;
   }
   bodyEl.innerHTML=rows+`<button class="btn-primary" style="margin-top:10px" onclick="window.submitPoIssue()">Confirm issue for ${po.id}</button>`;

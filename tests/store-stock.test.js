@@ -58,7 +58,7 @@ module.exports=async function(){
   eq(F.stock('NL3'),{S:35,M:25,L:200},"labels follow the PO's sizes, though the PO list was never loaded");ok(/Nothing to issue/.test(b.last()),'the second person is told',b.last());
   const against=async A=>{A.ctx.__a=[Object.assign(PO(),{_id:'PO-1'}),{items:[{itemCode:'HT01',itemName:'x',qtyPerPiece:1}]}];A.run('_poIssueData={po:__a[0],tpl:__a[1]}');A.el('iss-chk-HT01').checked=true;await A.run('submitPoIssue()');};
   await against(a);eq([F.stock('HT01'),F.moves().length],[80,2],'"Issue against PO" does not issue what the request already covers');ok(/has an issue request/.test(a.last()),'and it says where to go',a.last());
-  a.ctx.fsQueryWhere=async()=>[Object.assign(PO(),{_id:'PO-1'})];await a.run("onIssPoInput('PO-1')");ok(/already issued/.test(a.el('iss-po-body').innerHTML)&&/Open the request/.test(a.el('iss-po-body').innerHTML)&&!/Confirm issue/.test(a.el('iss-po-body').innerHTML),'the screen leads to the request');
+  a.ctx.fsQueryWhere=async c=>[c==='pos'?Object.assign(PO(),{_id:'PO-1'}):F.store.get('po_issue_requests/PIR-PO-1')];await a.run("onIssPoInput('PO-1')");ok(/already issued/.test(a.el('iss-po-body').innerHTML)&&/Open the request/.test(a.el('iss-po-body').innerHTML)&&!/Confirm issue/.test(a.el('iss-po-body').innerHTML),'the screen leads to the request');
   F=world({'store_items/HT01':HT(100),'pos/PO-1':PO()});a=page(F);await against(a);eq([F.stock('HT01'),F.moves()],[80,[['issued','HT01',20]]],'a PO without a request is issued as before');
 
   s.section('A cancelled PO');
@@ -66,6 +66,7 @@ module.exports=async function(){
   await all(a);eq([F.stock('HT01'),F.moves().length],[100,0],'cancelled after the page opened: nothing is issued');ok(/PO-1 is cancelled/.test(a.last()),'and it says so',a.last());
   b=page(F);ok(!/PO-1/.test(b.run('renderPoIssueList()'))&&/is cancelled/.test((b.run("_issueViewingId='PIR-PO-1'"),b.run('renderPoIssuePickList()'))),'not listed any more, and its page says so');
   F=world({'store_items/HT01':HT(100),'pos/PO-1':PO({poStatus:'cancelled'})});a=page(F);await against(a);eq(F.moves().length,0,'also not by "Issue against PO"');
+  a.ctx.fsQueryWhere=async c=>[c==='pos'?F.store.get('pos/PO-1'):PIR([line('a','HT01',20)])];await a.run("onIssPoInput('PO-1')");ok(/is cancelled/.test(a.el('iss-po-body').innerHTML)&&!/Open the request/.test(a.el('iss-po-body').innerHTML),'the screen says so and offers no way to issue it, also when it has a request');
 
   s.section('Edits of a request');
   const full=()=>W({'po_issue_requests/PIR-PO-1':PIR([line('a','HT01',20,20)],{status:'fully_issued'}),'po_edit_requests/E1':{issueRequestId:'PIR-PO-1',poId:'PO-1',type:'add',status:'pending',newItemCode:'NL3',newItemName:'Neck label',newQty:12,requestedBy:'x'}});

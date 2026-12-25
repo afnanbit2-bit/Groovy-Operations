@@ -101,6 +101,16 @@ module.exports=async function(){
   ok(/id="iss-chk-z-L1"  disabled/.test(h)&&/Need: 40 pcs \(M: 40\)/.test(h),'Issue Stock: too few XL labels, so that line cannot be ticked');
   A.el('iss-chk-z-Z1').checked=A.el('iss-chk-z-Z2').checked=true;await A.run('submitPoIssue()');eq(A.ctx.allItems.map(i=>i.balance||0),[0,460,490],'the ticked ones are issued');
 
+  s.section('Issue against PO: a later change of the trims does not reach a PO');
+  const T3=Object.assign({_id:'t'},TPL,{items:[label({itemCode:'Z1',itemName:'Short zip',qtyPerPiece:5})],log:[{at:'2026-03-01T00:00:00.000Z',by:'raees',f:'trims',from:'2 Short zip',to:'5 Short zip'}]}),iss=async(o,fs)=>{const X=app({items:L.items});X.ctx.allTemplates=[o.tpl||T3];X.ctx.__q=async(c)=>c==='pos'?[o.po]:o.req?[o.req]:[];X.run('fsQueryWhere=(...a)=>__q(...a)');await X.run("onIssPoInput('PO-1')");return X;};
+  const early=Object.assign({},po,{ts:Date.parse('2026-02-01')}),R3={id:'PIR-PO-1',poId:'PO-1',status:'pending',snapshot:[{lineId:'a',itemCode:'Z1',itemName:'Short zip',required:100,issued:0}]};
+  A=await iss({po:early,req:R3});h=A.el('iss-po-body').innerHTML;ok(/Need: 100 /.test(h)&&!/250/.test(h)&&!/Confirm issue/.test(h)&&/openPoIssueDetail\('PIR-PO-1'\)/.test(h),'the PO has a request: its amounts, and it is issued there');
+  eq([A.run('_poIssueData'),A.ctx.allPoIssueRequests.map(r=>r.id)],[null,['PIR-PO-1']],'nothing can be given out beside the request');
+  A=await iss({po:early,req:Object.assign({},R3,{snapshot:[Object.assign({},R3.snapshot[0],{issued:100})]})});ok(/already issued/.test(A.el('iss-po-body').innerHTML),'all issued: it says so');
+  A=await iss({po:early});h=A.el('iss-po-body').innerHTML;ok(/it was then: 2 Short zip/.test(h)&&!/ checked/.test(h)&&/Need: 250/.test(h),'no request, trims changed since: it says what they were and ticks nothing');
+  A=await iss({po:Object.assign({},po,{ts:Date.parse('2026-04-01')})});h=A.el('iss-po-body').innerHTML;ok(!/changed after/.test(h)&&/ checked/.test(h),'a PO made after the change is as before');
+  A=await iss({po:early,tpl:Object.assign({},T3,{log:[{at:'2026-03-01T00:00:00.000Z',f:'trims',from:'5 Short zip at Rs 9',to:'5 Short zip at Rs 10'}]})});ok(!/changed after/.test(A.el('iss-po-body').innerHTML),'a new price alone is no change of what is needed');
+
   s.section('Saving a list');
   const T0=()=>({t9:{productCode:'GP001',productName:'Orbit Tee',items:[label()],keepMe:'yes',createdBy:'Raees'}});
   A=app({tpl:T0()});await A.run("trimTplWrite('t9',was=>[[...was.items,{itemCode:'Z',itemName:'Zip',qtyPerPiece:2,pricePerUnit:3}]])");

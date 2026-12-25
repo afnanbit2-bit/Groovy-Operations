@@ -434,6 +434,9 @@ img{-webkit-user-drag:none}
 .aa-endnote{display:flex;align-items:flex-start;gap:12px;margin:0 0 18px;padding:14px 16px;border-radius:20px;background:rgba(255,122,26,.10);border:1px solid rgba(255,122,26,.55);font-size:15px;line-height:1.4;font-weight:600;color:var(--au-white)}
 .aa-endnote svg{flex:none;margin-top:1px;color:#FF7A1A}
 /* The banner: thin, above the whole app, on every page while acting (frame 6). */
+/* the sign-in ended under an open app (js/auth.js, _authGone) */
+#auth-gone{position:fixed;top:0;left:0;right:0;z-index:10001;box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 14px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:#8f1d1d;color:#fff;font-size:14px;font-weight:600;line-height:1.4}
+#auth-gone button{min-height:40px;padding:0 16px;border:0;border-radius:8px;background:#fff;color:#8f1d1d;font:inherit;cursor:pointer}
 #aa-banner{position:fixed;top:0;left:0;right:0;z-index:10000;box-sizing:border-box;display:flex;align-items:center;gap:10px;height:30px;padding:0 14px;background:#FF7A1A;color:#1b0c00;border-bottom:1px solid #B84D00;font-size:13px}
 #aa-banner[hidden]{display:none}
 #aa-banner .aa-ic{display:flex;flex:none}#aa-banner .aa-ic svg{width:16px;height:16px}

@@ -314,13 +314,13 @@ module.exports=async function(){
   const F1=A.S.articles.GP001.family;ok(F1&&F1.startsWith('GP001.')&&A.S.articles.GP002.family===F1&&A.S.articles.GP003.family===F1&&A.S.articles.GP002.log.pop().f==='family','ticked and typed ones are joined in one save, logged on each');
   h=A.run("_plibColours(_plibModel(),_plibModel().by.get('GP001'))");ok(/3 colours/.test(h)&&/#library\/p\/GP002/.test(h)&&/All colours/.test(h),'the grid has a row for each and a total');A.run("_plib.vm='bars'");ok(/Used twice/.test(A.run("_plibColours(_plibModel(),_plibModel().by.get('GP001'))"))&&/>111</.test(A.run("_plibColours(_plibModel(),_plibModel().by.get('GP001'))")),'or the barcodes');
   A.count();set(A,'GP001','fabricTypes',['Jersey']);set(A,'GP001','seasons',['summer']);set(A,'GP001','tags.fabric','Cotton');set(A,'GP001','tags.color',['Grey']);set(A,'GP001','colour','Ash');
-  A.run('_plib.sc="";_plibBar()');h=A.el('plib-save-t').innerHTML;ok(/All 3 colours/.test(h)&&/Red keeps its own fabric type/.test(h)&&/colour, colour tag|colour tag, colour/.test(h),'saving asks which colours, and names what stays');
+  A.run('_plibBar()');h=A.el('plib-save-t').innerHTML;ok(/All 3 colours/.test(h)&&/Red keeps its own fabric type/.test(h)&&/colour, colour tag|colour tag, colour/.test(h),'saving asks which colours, and names what stays');
   let k0=A.tx.length;eq(await save(A,'GP001',true,true),{ok:true},'all colours');const a2=A.S.articles.GP002,a3=A.S.articles.GP003;
   eq([a2.fabricTypes,a2.seasons,a2.tags,a2.colour,a2.approved,a3.fabricTypes,a3.approved,A.S.articles.GP001.approved.by,A.tx.length-k0],[['Own cloth'],['summer'],{fabric:'Cotton'},undefined,undefined,['Jersey'],undefined,'afnan',3],'shared details follow, own values stay, the colour does not, and nobody else is approved');
   ok(a3.log.some(l=>l.f==='seasons')&&a2.log.some(l=>l.f==='tags.fabric'),'logged on each colour');
   set(A,'GP001','seasons',['winter']);await save(A,'GP001',false,false);eq([A.S.articles.GP001.seasons,A.S.articles.GP003.seasons],[['winter'],['summer']],'only this colour');
   A=await fam();A.run("_plib.r={tab:'p',a:['GP001']};_plib.jc='gp003'");await A.run("_plibDo('join')");set(A,'GP001','leadDays',9);A.S.articles.GP003.leadDays=4;k0=A.tx.length;r=await save(A,'GP001',false,true);ok(/Blue|GP003/.test(r.err)&&/making time/.test(r.err)&&A.tx.length===k0&&!A.S.articles.GP001.leadDays&&draft(A).GP001,'one colour that was changed meanwhile stops the whole save');
-  set(A,'GP001','leadDays',null);A.run("_plib.sc=''");
+  set(A,'GP001','leadDays',null);
   await A.run("_plibDo('leave','GP003')");eq([A.S.articles.GP003.family,A.M().by.get('GP003').family],[null,''],'a colour can be taken out');
   A=await fam();A.S.articles.GP001.images=['https://a.b/c.jpg'];Object.assign(A.S.articles.GP001,{hex:'#112233',colour:'Slate',kind:'Shirts',group:'Tops',sizes:['S','M'],bars:{S:'q'},tags:{color:['Grey'],fabric:'Mesh'}});await A.load('all');A.run("_plib.r={tab:'p',a:['GP001']}");await A.run("_plibDo('colour')");
   let dn=draft(A).new;eq([dn.name.v,dn.kind.v,dn.sizes.v,dn['tags.fabric'].v,['colour','hex','images','bars','tags.color'].filter(f=>dn[f])],['Orbit Lantern Tee','Shirts',['S','M'],'Mesh',[]],'"Add a colour" copies all but the code, colour, marker, pictures and barcodes');
@@ -399,7 +399,7 @@ module.exports=async function(){
   A=await make();A.ctx.poAsk=async()=>true;A.run("_plib.r={tab:'p',a:['GS010']}");await A.run("_plibDo('trown')");eq([tpl(A,'t2').productName,tpl(A,'t2').items[0].itemCode,A.M().by.get('GS010').miss.includes('trims')],['Green Check Shirt','L1',false],'or they are simply right for this product');
   // colours, and copying
   A=await fam();A.run("_plib.r={tab:'p',a:['GP001']};_plib.jn.add('GP002');_plib.jc='gp003'");await A.run("_plibDo('join')");A.S.trim_templates.t3={productCode:'GP003',productName:'Orbit Lantern Tee | Blue',items:[big].map(x=>Object.assign({qtyPerPiece:7},x))};await A.load('all');A.tx.length=0;
-  tr(A,[Object.assign({},lab,{qtyPerPiece:2})]);A.run('_plib.sc="";_plibBar()');ok(/GP003|Blue/.test(A.el('plib-save-t').innerHTML)&&/keeps its own trims/.test(A.el('plib-save-t').innerHTML),'all colours: a colour with its own trims is named');
+  tr(A,[Object.assign({},lab,{qtyPerPiece:2})]);A.run('_plibBar()');ok(/GP003|Blue/.test(A.el('plib-save-t').innerHTML)&&/keeps its own trims/.test(A.el('plib-save-t').innerHTML),'all colours: a colour with its own trims is named');
   await save(A,'GP001',false,true);eq([A.tx.map(x=>x.at).sort(),A.S.trim_templates['TT-GP002'].items[0].qtyPerPiece,tpl(A,'t3').items[0].qtyPerPiece],[['trim_templates/TT-GP002','trim_templates/t1'],2,7],'the others get them in the same save');
   A.box.fail=new Error('net');tr(A,[Object.assign({},lab,{qtyPerPiece:3})]);await save(A,'GP001',false,true);eq([tpl(A).items[0].qtyPerPiece,A.S.trim_templates['TT-GP002'].items[0].qtyPerPiece],[2,2],'all or none');A.box.fail=null;await save(A,'GP001',false,false);eq([tpl(A).items[0].qtyPerPiece,A.S.trim_templates['TT-GP002'].items[0].qtyPerPiece],[3,2],'only this colour');
   await A.run("_plibDo('colour')");eq(draft(A).new.trims.v[0].qtyPerPiece,3,'"Add a colour" copies the trims');nset(A,'colour','Olive');A.tx.length=0;r=await create(A);
@@ -463,6 +463,46 @@ module.exports=async function(){
   A.ctx.__gvSignOutStarted=true;A.ctx.window.__gvSignOutStarted=true;A.box.cache=null;set(A,'GP001','colour','x');await save(A,'GP001');ok(!A.box.cache,'signing out: nothing is put back on the device');
   // escaping
   const Y='a"><img src=x onerror=1>';A=await make();A.S.settings.product_seasons={list:[{id:'spring',name:Y,start:'02-01'},{id:'summer',name:'S',start:'05-01'}],updatedAt:'1'};A.S.settings.product_tags={lists:{color:{add:[Y]}},updatedAt:'1'};A.S.articles.GP001.seasons=['spring'];A.S.articles.GP001.tags={color:[Y]};await A.load('all');h=A.run(pages);ok(h.includes('a&#34;&#62;')&&!/<img src=x/.test(h),'a season name and a new tag cannot carry code');
+  // a new name
+  A=await make();set(A,'GP001','name','Midnight Runner');await save(A,'GP001');await A.load('all');const ren=A.M().by.get('GP001');
+  eq([ren.name,!!ren.two,ren.po.id,ren.trimsOther,ren.miss.includes('trims')],['Midnight Runner',false,'PO-2',false,false],'after a new name it is still one product: its POs and its trims are its own');
+  A.run("allPOs=[...allPOs,{id:'PO-88',ts:9,code:'GP001',name:'Midnight Runner',fabric:'Later cloth',qty:5},{id:'PO-89',ts:10,code:'GP001',name:'Quite Another',fabric:'Wrong cloth',qty:5}]");eq(A.M().by.get('GP001').po.fab,'Later cloth','a PO with the new name counts too, one with another name does not');
+  set(A,'GP001','trims',[{itemCode:'L1',itemName:'Main label',qtyPerPiece:2,pricePerUnit:5}]);eq(await save(A,'GP001'),{ok:true},'and its trims are saved without a question');
+  ok(!!A.M().by.get('GS010').two,'two real products under one code are still shown');
+  // leaving while a product is being created
+  for(const away of [false,true]){A=await make();start(A);A.run("_plib.r={tab:'new',a:[]};location.hash='#library/new'");let go;A.box.slow=new Promise(x=>{go=x;});A.run('__c=_plibCreateNow()');await new Promise(x=>setTimeout(x,5));if(away)A.run("currentPage='po-create';location.hash=''");go();await A.run('__c');
+    eq([!!A.S.articles.GS031,A.ctx.location.hash],[true,away?'':'#library/p/GS031'],away?'the product is made, and the page the person went to stays':'the new product opens');}
+  // the code that is shown
+  A=await make();A.S.tac_categories.GS={prefix:'GS',nextNumber:200};start(A);const said=()=>A.run("_plibNewCode(_plibView(_plibNewIt()))");eq(said(),'Looking up the next code.','no code is shown before the counter is read');await new Promise(x=>setTimeout(x,5));
+  eq([said(),(await create(A)).codes],['The code will be GS200.',['GS200']],'the code shown is the code given');start(A);said();await new Promise(x=>setTimeout(x,5));eq(said(),'The code will be GS201.','and the next one after it');
+  // another colour
+  A=await fam();A.S.articles.CP001={code:'CP001',name:'Night Owl',category:'CP',active:true,group:'Tops',kind:'T-shirts',sizes:['M'],tags:{design:['Basic']},updatedAt:'2026-01-01T00:00:00.000Z'};await A.load('all');A.run("_plib.r={tab:'p',a:['CP001']}");await A.run("_plibDo('colour')");r=await create(A);
+  ok(/the colour/.test(r.err)&&Object.keys(A.S.articles).filter(c=>/^CP/.test(c)).length===1,'a new colour without its colour is not created');nset(A,'colour','Black');eq((await create(A)).codes,['CP002','CP001'],'it keeps the code letters of the first colour');
+  A.run("_plib.r={tab:'p',a:['CP001']}");await A.run("_plibDo('colour')");nset(A,'colour','Olive');nset(A,'group','Tops');nset(A,'kind','Shirts');eq(A.run('_plibLetters(_plibView(_plibNewIt()))'),'GS','another category gives its own letters');
+  // numbers that cannot be right
+  for(const [f,v] of [['leadDays',-5],['leadDays',0],['leadDays',99999],['tags.gsm',-5],['tags.gsm',5],['tags.gsm',99999]]){A=await make();set(A,'GP001',f,v);r=await save(A,'GP001');ok(/must be between/.test(r.err)&&!A.tx.length&&draft(A).GP001,f+' '+v+' is refused, and what was typed stays');}
+  A=await make();set(A,'GP001','leadDays',12);set(A,'GP001','tags.gsm',220);await save(A,'GP001');eq([A.S.articles.GP001.leadDays,A.S.articles.GP001.tags.gsm],[12,220],'usual ones are saved');set(A,'GP001','leadDays',null);await save(A,'GP001');eq(A.S.articles.GP001.leadDays,null,'and can be emptied');
+  // the size chart
+  A=await make();const cht=(...x)=>({img:'',rows:x.map(([m,v])=>({m,v}))});set(A,'GP001','sizeChart',cht(['Chest',{S:'19',M:'20'}],['Length',{S:'27'}]));await save(A,'GP001');
+  const lastL=()=>{const l=A.S.articles.GP001.log.slice(-1)[0];return[l.from,l.to];};set(A,'GP001','sizeChart',cht(['Chest',{S:'29',M:'20'}],['Length',{S:'27'}]));await save(A,'GP001');eq(lastL(),['Chest S: 19','29'],'a changed number is named, with the old one');
+  set(A,'GP001','sizeChart',cht(['Chest',{S:'29',M:'21'}]));await save(A,'GP001');eq(lastL(),['Chest M: 20, Length S: 27','Chest M: 21, Length S: empty'],'several too, and one that went');
+  set(A,'GP001','sizeChart',null);await save(A,'GP001');eq(lastL(),['Chest S: 29, Chest M: 21','empty'],'and a chart that is removed');
+  let qn='';A.ctx.poAsk=async q=>{qn=q;return null;};A.run("_plib.r={tab:'p',a:['GP001']}");set(A,'GP001','sizeChart',cht(['Chest',{S:'abc',M:'-20',L:'20 1/2',XL:'20-21'}]));k0=A.tx.length;await A.run('_plibSaveNow(false)');ok(/Chest S: abc, Chest M: -20\. /.test(qn)&&A.tx.length===k0,'words and minus numbers are asked about; half inches and ranges are not');
+  A.ctx.poAsk=async()=>true;await A.run('_plibSaveNow(false)');eq(A.S.articles.GP001.sizeChart.rows[0].v.S,'abc','and saved after a yes');
+  // "Only this colour" stays with its product
+  A=await fam();for(const c of ['GP001','GP002'])A.S.articles[c].family='GP001.x';await A.load('all');const opn=c=>A.run(`_plibOpen({tab:'p',a:[${J(c)}]});_plibBar()`),segm=()=>/data-k="one" aria-pressed="true"/.test(A.el('plib-save-t').innerHTML);
+  set(A,'GP001','leadDays',9);opn('GP001');await A.run("_plibDo('one')");ok(segm(),'chosen');set(A,'GP002','leadDays',4);opn('GP002');ok(!segm(),'another product starts with all colours');opn('GP001');ok(segm(),'the unsaved change of the first keeps its choice');
+  await A.run('_plibSaveNow(false)');eq([A.S.articles.GP001.leadDays,A.S.articles.GP002.leadDays],[9,undefined],'and is saved so');opn('GP002');set(A,'GP001','leadDays',7);opn('GP001');ok(!segm(),'after that the choice is gone');
+  // retiring, and several at once
+  A=await make();let qq='';A.ctx.poAsk=async q=>{qq=q;return null;};A.run("allPOs=allPOs.map(p=>p.id==='PO-2'?Object.assign({},p,{currentStage:'cutting'}):Object.assign({},p,{currentStage:'completed'}));_plib.r={tab:'p',a:['GP001']}");set(A,'GP001','active',false);await A.run('_plibSaveNow(false)');
+  ok(/Still open: PO-2 for Orbit/.test(qq)&&!A.tx.length&&draft(A).GP001,'an open PO is named before a product is retired, and No saves nothing');A.ctx.poAsk=async()=>true;await A.run('_plibSaveNow(false)');eq(A.S.articles.GP001.active,false,'Yes retires it');
+  A.ctx.poAsk=async q=>{qq=q;return true;};qq='';A.run("_plib.r={tab:'p',a:['GO001']}");set(A,'GO001','active',false);await A.run('_plibSaveNow(false)');eq([qq,A.S.articles.GO001.active],['',false],'no question when no PO is open');
+  A.run("_plib.r={tab:'products',a:[]};_plib.f=Object.assign(_plibNoF(),{show:'old',q:'orbit'});_plib.bk={ids:new Set(['GP001','GO001']),do:'use',sea:[],tag:'color',val:''}");ok(/1 not on this list now/.test(A.run('_plibBulkBar()')),'the bar says how many ticked products the search hides');
+  await A.run("_plibDo('bkgo')");ok(/1 of them is not on the list you see now: Meadow Jacket \(GO001\)/.test(qq),'and the question names them');eq([A.S.articles.GP001.active,A.S.articles.GO001.active],[true,true],'retired products can be put back in use together');
+  A.run("Object.assign(_plib.bk,{ids:new Set(['GP001']),do:'retire'});_plib.f=_plibNoF()");await A.run("_plibDo('bkgo')");ok(/PO-2/.test(qq)&&!/not on the list/.test(qq),'retiring several names the open POs');
+  // what the library promises about New PO
+  A=await make();A.run("_plib.r={tab:'p',a:['GP001']}");set(A,'GP001','fabricTypes',['Terry 300']);A.run('_plibBar()');h=A.el('plib-save-t').innerHTML;ok(/New PO does not read these details/.test(h)&&!/next PO/.test(h),'a fabric type is not promised to New PO');
+  set(A,'GP001','fabricTypes',[]);tr(A,[Object.assign({},lab,{qtyPerPiece:4})]);A.run('_plibBar()');h=A.el('plib-save-t').innerHTML;ok(/trims apply from the next PO/.test(h)&&!/New PO does not read/.test(h),'trims are');
   // garment dye
   A=await make();A.run("_plib.r={tab:'p',a:['GP001']}");const wash=(x,i)=>{A.run(`_plibEdit({dataset:{e:'tags.washed',i:${J(i)}},value:${J(x)},closest:()=>null})`);return view(A,'GP001')['tags.washed'];};
   eq([wash('Gradient','+'),wash('Faded','+'),wash('','Garment dye'),wash('','Faded')],[['Gradient'],['Garment dye','Faded'],['Garment dye','Faded'],['Garment dye']],'a wash look brings Garment dye along, a gradient does not');

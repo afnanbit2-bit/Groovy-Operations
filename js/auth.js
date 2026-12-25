@@ -235,7 +235,7 @@ window.doLogin=async function(){
     // the new session is written to the right store. A build whose
     // index.html predates the bridge simply keeps Firebase's default.
     if(typeof setPersistence==='function'&&typeof browserLocalPersistence!=='undefined'){
-      try{await setPersistence(auth,keep?browserLocalPersistence:browserSessionPersistence);}catch(_){}
+      try{await setPersistence(auth,keep?await _authKeepIn():browserSessionPersistence);}catch(_){}
     }
     const cred=await signInWithEmailAndPassword(auth,def?def.email:u+'@groovy.op',p);
     if(!def){
@@ -843,6 +843,38 @@ window._checkCapsLock=function(e){
 function _authStore(k,v){try{if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(_){}}
 function _authRead(k){try{return localStorage.getItem(k);}catch(_){return null;}}
 function _authSessRead(k){try{return sessionStorage.getItem(k);}catch(_){return null;}}
+
+// Where a kept sign-in lives. It must be the store that getAuth() (index.html, and the HRM portal) looks in first, IndexedDB:
+// a sign-in kept in localStorage is MOVED to IndexedDB by the next tab that opens, and the tab that made it is signed out.
+// localStorage only where IndexedDB does not open (then getAuth() uses it too). Never rejects, waits 1.5 s at most.
+function _authKeepIn(){
+  return new Promise(done=>{
+    const no=()=>done(browserLocalPersistence);
+    if(typeof indexedDBLocalPersistence==='undefined'||typeof indexedDB==='undefined'||!indexedDB)return no();
+    try{
+      setTimeout(no,1500);
+      const r=indexedDB.open('groovy-auth-try',1);
+      r.onsuccess=()=>{try{r.result.close();indexedDB.deleteDatabase('groovy-auth-try');}catch(_){}done(indexedDBLocalPersistence);};
+      r.onerror=r.onblocked=no;
+    }catch(_){no();}
+  });
+}
+// The sign-in ended while the app is open (signed out in the portal or another tab, a password reset): say so. The page still looks
+// signed in, but nothing can be saved. Called by js/shared.js on every change of the signed-in user. The short wait lets an
+// ordinary sign-out, which reloads this page, pass without a message. The person decides when to reload: typed text stays.
+function _authGone(){
+  setTimeout(()=>{
+    const old=document.getElementById('auth-gone'),u=auth&&auth.currentUser;
+    const gone=!!session&&!loginInProgress&&!_authLeaving&&!window.__gvSignOutStarted&&(!u||u.uid!==session.uid);
+    if(!gone){if(old)old.remove();return;}
+    if(old)return;
+    const el=document.createElement('div'),t=document.createElement('span'),b=document.createElement('button');
+    el.id='auth-gone';el.setAttribute('role','alert');
+    t.textContent='You are not signed in any more, so nothing can be saved. Copy what you typed, then sign in again.';
+    b.type='button';b.textContent='Sign in again';b.onclick=()=>location.reload();
+    el.append(t,b);document.body.appendChild(el);
+  },1500);
+}
 
 // Which account a restored Firebase user is, and whether to let them in.
 // PURE — every input is an argument, so the whole rule is testable.
@@ -1588,7 +1620,7 @@ window.loginWithFingerprint=async function(pick,opts){
   try{
     const res=await _loginPasskeyAssert(rec,discoverable,label=>_loginSetBusy(true,label));
     if(typeof setPersistence==='function'&&typeof browserLocalPersistence!=='undefined'){
-      try{await setPersistence(auth,browserLocalPersistence);}catch(_){}
+      try{await setPersistence(auth,await _authKeepIn());}catch(_){}
     }
     const c=await signInWithCustomToken(auth,res.token);
     const email=String((c.user&&c.user.email)||res.email||'').toLowerCase();

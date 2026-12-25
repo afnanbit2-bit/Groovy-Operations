@@ -442,7 +442,7 @@ window.__vendorFallback=function(url){
 <script type="module">
 import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import{initializeFirestore,connectFirestoreEmulator,persistentLocalCache,persistentMultipleTabManager,getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction,writeBatch,onSnapshot,terminate,clearIndexedDbPersistence,waitForPendingWrites}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-import{getAuth,connectAuthEmulator,signInWithEmailAndPassword,signOut,onAuthStateChanged,updatePassword,reauthenticateWithCredential,EmailAuthProvider,setPersistence,browserLocalPersistence,browserSessionPersistence,signInWithCustomToken}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import{getAuth,connectAuthEmulator,signInWithEmailAndPassword,signOut,onAuthStateChanged,updatePassword,reauthenticateWithCredential,EmailAuthProvider,indexedDBLocalPersistence,setPersistence,browserLocalPersistence,browserSessionPersistence,signInWithCustomToken}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import{getDatabase,connectDatabaseEmulator,ref as rtdbRef,get as rtdbGet,child as rtdbChild,onValue as rtdbOnValue,off as rtdbOff}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
 // Which Firebase? js/env.js decides (live unless ?env=emulator on a LOCAL
 // host). Emulator mode uses a demo- project and a fake key: nothing in it can
@@ -497,7 +497,7 @@ Object.assign(window,{
   collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction,writeBatch,onSnapshot,
   terminate,clearIndexedDbPersistence,waitForPendingWrites,
   signInWithEmailAndPassword,signOut,onAuthStateChanged,
-  updatePassword,reauthenticateWithCredential,EmailAuthProvider,
+  updatePassword,reauthenticateWithCredential,EmailAuthProvider,indexedDBLocalPersistence,
   setPersistence,browserLocalPersistence,browserSessionPersistence,signInWithCustomToken,
   rtdbRef,rtdbGet,rtdbChild,rtdbOnValue,rtdbOff
 });
