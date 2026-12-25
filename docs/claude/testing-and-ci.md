@@ -173,6 +173,9 @@ the wrong gate count in this very file. **Earlier stage-specific harnesses
 loaders) have NOT been ported yet** — porting the ones worth keeping is
 open work, not something already done.
 
+- **`tests/netlify-modern.test.js`** (Dec 2026): fails if any file in `netlify/functions` would ship in Netlify's old Lambda mode, and
+  tests the Request/event adapter and the attendance clock's exact answers. See architecture.md, "Netlify functions".
+
 ## Branch / merge workflow
 
 - Each task is on a `claude/<task>` branch, then fast-forward into `main`

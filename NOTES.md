@@ -844,3 +844,19 @@
 - Owner: merge, `SX_RUN=probe` + redeploy, read shopify_sync_meta/sx_probe, then `SX_RUN=1`. Then plan steps 5 to 9.
 - Shopify live sync review (25 Dec 2026): repair now waits for the runs to catch up and is saved every 2 min (`redo_to`); `bad` keeps 500, 20 retried a run; night job lists odd orders; same-second change is read again.
 - Not checked: real Shopify cost, Netlify, live Firestore.
+
+## Netlify functions on the current runtime (branch claude/project-thread-9kyuj9, 25 Dec 2026)
+### Goal
+- Production deploys failed since 23 Dec: env vars over AWS Lambda's 4 KB limit (old "Lambda compatibility mode").
+### Decisions
+- All 48 functions moved, logic untouched: `const handler = ...` + `exports.default = modern(exports, handler)`.
+- Own adapter `netlify/lib/fn-modern.js`, not @netlify/aws-lambda-compat: that one throws on an undefined result (background job retried) and on 204 with '' body, and asks for Node 22.
+### Files touched
+- netlify/functions/*.js (48), netlify/lib/fn-modern.js (new), tests/netlify-modern.test.js (new), docs/claude/architecture.md, docs/claude/testing-and-ci.md, CLAUDE.md. No served file, so no sw.js bump.
+### Gotchas
+- `exports.default = require(...).modern(...)` in one line is NOT recognised as current by Netlify's bundler.
+- Found, not changed: shopify-sync-watchdog-background loads its sync modules with `require(SOURCES[k].module)`; no bundler can follow that, so those files are missing from its bundle (before AND after this change) and its retries cannot run. Hypothesis for live: unverified, no function log read.
+### Done
+- Real bundler: 48/48 runtimeAPIVersion 2 (main: 48/48 version 1), 19 schedules and 17 background flags kept; old and new answers equal on the same requests.
+### Next
+- Push, open a deploy preview, check /iclock/, sign-in to /hrm/, one background job, then merge.

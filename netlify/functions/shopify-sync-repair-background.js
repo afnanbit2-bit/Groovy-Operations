@@ -12,7 +12,7 @@ const { dayOf, dayStart } = require("../lib/sx-count.js");
 const OWNER_EMAILS = ["afnan@groovy.op", "ammar@groovy.op"]; // mirrors firestore.rules isOwner()
 const json = (statusCode, obj) => ({ statusCode, headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
 
-exports.handler = async function (event) {
+const handler = async function (event) {
   if (process.env.SX_RUN !== "1") return json(409, { error: "The live sync is switched off." });
   if (event && event.httpMethod && event.httpMethod !== "POST") return json(405, { error: "POST only" });
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) return json(500, { error: "Missing env var FIREBASE_SERVICE_ACCOUNT" });
@@ -36,3 +36,6 @@ exports.handler = async function (event) {
     }
   }
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

@@ -137,7 +137,7 @@ function defaultDeps() {
   })
 }
 
-exports.handler = async (event) => {
+const handler = async (event) => {
   try {
     return await handle(event, await defaultDeps())
   } catch (e) {
@@ -146,3 +146,6 @@ exports.handler = async (event) => {
   }
 }
 exports._handle = handle
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

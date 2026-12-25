@@ -237,7 +237,7 @@ async function runCheck(db, cfg, now) {
   return Object.assign({}, state, { alerted: !!alert });
 }
 
-exports.handler = async function () {
+const handler = async function () {
   try {
     const cfg = igConfig();
     const out = await runCheck(isConfigured(cfg) ? getDb() : getDbIfPossible(), cfg);
@@ -255,3 +255,6 @@ Object.assign(exports, {
   igConfig, isConfigured, getDb, graphGet, usageFromHeaders, getLastUsage, classifyGraphError, appsecretProof,
   getToken, markTokenBad, writeStatus, debugToken, daysLeft, planAlert, runCheck, fingerprint,
 });
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

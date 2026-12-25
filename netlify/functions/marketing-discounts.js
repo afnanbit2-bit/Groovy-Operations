@@ -216,7 +216,7 @@ async function actionCreate(db, dispatchId, callerUid) {
   }
 }
 
-exports.handler = async function (event) {
+const handler = async function (event) {
   if (event.httpMethod !== "POST") return json(405, { error: "POST only" });
   const required = ["SHOPIFY_CLIENT_ID", "SHOPIFY_CLIENT_SECRET", "SHOPIFY_STORE_DOMAIN", "FIREBASE_SERVICE_ACCOUNT"];
   const missingEnv = required.filter((k) => !process.env[k]);
@@ -248,3 +248,6 @@ exports.buildCode = buildCode;
 exports.buildDiscountInput = buildDiscountInput;
 exports.missingScopes = missingScopes;
 exports.MARKETING_EMAILS = MARKETING_EMAILS;
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

@@ -180,7 +180,7 @@ async function runAttendanceBackup(o) {
   }
 }
 
-exports.handler = async function () {
+const handler = async function () {
   if (!lib.serviceAccount(process.env)) {
     console.error('[rtdb-attendance-backup] FIREBASE_SERVICE_ACCOUNT is missing or unreadable — nothing was backed up.');
     return { statusCode: 503, body: JSON.stringify({ error: 'not configured' }) };
@@ -196,3 +196,6 @@ exports.handler = async function () {
   }
 };
 exports._test = { runAttendanceBackup, countRecords, START_UTC_MINUTES, MAX_ATTEMPTS, WORK_MS, ROW };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);
