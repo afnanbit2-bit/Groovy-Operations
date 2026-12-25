@@ -820,6 +820,7 @@
 - Full run on origin/main 4cee5ff8 (25 Dec): only ma-fix-money fails (2 checks, F16 Day by day strip); the old list of 15 failing suites is out of date.
 - Every changed file needs its OWN ?v= tag in index.html (two suites check that no other file shares it).
 - Cancelling a PO that is already cut: issued rolls stay issued, partly used rolls keep their lower weight, nothing comes back.
+- Portal tests that use src/data/devAttendance.ts must pin the date: its fake month skips Sundays, so on a Friday the "In, no Out" day (5 days back) vanished and missedOut + workerAttendance failed. Pinned to 2026-12-10 (Thursday).
 ### Next
 - Later phase (owner decided): a PO cannot be cancelled after cutting. Not built.
 - Not checked on a real screen, a phone or real Firestore.
