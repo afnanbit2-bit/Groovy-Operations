@@ -121,7 +121,7 @@ One record in `trim_templates` for each product code, shared with the Store and 
 - A cap (`kind` Headwear, `_plibCap`) needs no trims and no size chart: its count is out of 7, and the Trims tab leaves it out until it has trims. Caps are not for New PO; New PO itself does not check this yet.
 - When `articles` did not load, what is not seen is "Not known" for every detail.
 - A detail that did not load, or cannot be known, is "Not known". Never 0 and never "Missing" (`it.ok[x]===null`).
-- `_plibSame` decides whether two names are one product. Different names under one code are shown, never corrected. It can be wrong when a product is renamed, so the note says so.
+- `_plibSame` decides whether two names are one product. The names a product had before it was renamed in the library (`log`, `f:'name'`) count as its own. Different names under one code are shown, never corrected. It can still be wrong when only Shopify was renamed, so the note says so.
 - Fabric type and extra work come from the newest PO that is not cancelled and whose name is this product. They are marked "not approved yet" and still count as missing. An old PO's washing copy is read as garment dye.
 - Vendor: a PO with extra work and no saved vendor is missing; no extra work is "Not needed"; no PO is "Not known".
 - A code that is only in the New PO list (not in `articles`, not on Shopify) is not shown.

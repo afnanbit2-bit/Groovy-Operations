@@ -463,6 +463,12 @@ module.exports=async function(){
   A.ctx.__gvSignOutStarted=true;A.ctx.window.__gvSignOutStarted=true;A.box.cache=null;set(A,'GP001','colour','x');await save(A,'GP001');ok(!A.box.cache,'signing out: nothing is put back on the device');
   // escaping
   const Y='a"><img src=x onerror=1>';A=await make();A.S.settings.product_seasons={list:[{id:'spring',name:Y,start:'02-01'},{id:'summer',name:'S',start:'05-01'}],updatedAt:'1'};A.S.settings.product_tags={lists:{color:{add:[Y]}},updatedAt:'1'};A.S.articles.GP001.seasons=['spring'];A.S.articles.GP001.tags={color:[Y]};await A.load('all');h=A.run(pages);ok(h.includes('a&#34;&#62;')&&!/<img src=x/.test(h),'a season name and a new tag cannot carry code');
+  // a new name
+  A=await make();set(A,'GP001','name','Midnight Runner');await save(A,'GP001');await A.load('all');const ren=A.M().by.get('GP001');
+  eq([ren.name,!!ren.two,ren.po.id,ren.trimsOther,ren.miss.includes('trims')],['Midnight Runner',false,'PO-2',false,false],'after a new name it is still one product: its POs and its trims are its own');
+  A.run("allPOs=[...allPOs,{id:'PO-88',ts:9,code:'GP001',name:'Midnight Runner',fabric:'Later cloth',qty:5},{id:'PO-89',ts:10,code:'GP001',name:'Quite Another',fabric:'Wrong cloth',qty:5}]");eq(A.M().by.get('GP001').po.fab,'Later cloth','a PO with the new name counts too, one with another name does not');
+  set(A,'GP001','trims',[{itemCode:'L1',itemName:'Main label',qtyPerPiece:2,pricePerUnit:5}]);eq(await save(A,'GP001'),{ok:true},'and its trims are saved without a question');
+  ok(!!A.M().by.get('GS010').two,'two real products under one code are still shown');
   // garment dye
   A=await make();A.run("_plib.r={tab:'p',a:['GP001']}");const wash=(x,i)=>{A.run(`_plibEdit({dataset:{e:'tags.washed',i:${J(i)}},value:${J(x)},closest:()=>null})`);return view(A,'GP001')['tags.washed'];};
   eq([wash('Gradient','+'),wash('Faded','+'),wash('','Garment dye'),wash('','Faded')],[['Gradient'],['Garment dye','Faded'],['Garment dye','Faded'],['Garment dye']],'a wash look brings Garment dye along, a gradient does not');
