@@ -261,6 +261,25 @@ async function notesLeave(s){
   s.eq('nothing waiting: leaving writes nothing',Object.keys(mem).length,0);
 }
 
+async function leaveBalances(s){
+  s.section('leave balances count the days payroll took by itself');
+  const days={},P={'7':{p1:{time:'09:00',type:'in',timestamp:'2026-12-01T09:00:00'}}};
+  for(let d=1;d<=17;d++)days['2026-12-'+String(d).padStart(2,'0')]=[3,4,8].includes(d)?{}:P;        // three working days without a punch
+  const pol={leaveActive:true,leaveAutoDeduct:true,leaveFrom:'2026-12-01',leaveDaysAnnual:2,leaveDaysCasual:7,leaveDaysSick:7,leaveAnnualAfterMonths:0};
+  const e=EMP('E1','Fake One',{_id:'E1',k40UserId:'7',joinDate:'2020-01-01'});
+  const seed={'employees/E1':e,'leave_adjustments/E1_2026-12-08':{employeeId:'E1',date:'2026-12-08',type:'casual',reason:'machine'}};
+  const go=async(x)=>{const p=page(makeDb(seed),AFNAN,Object.assign({files:['js/payroll-core.js','js/hrm.js','js/hrm-leave.js'],employees:[e],policies:pol,days},x));
+    p.run('_hleavePaint=()=>{}');await p.run("_hleaveAutoLoad('2026',_hleavePolicyNow())");return p;};
+  let p=await go();
+  s.eq('read, and ready',p.run('_hleaveUi.auto.status'),'ready');
+  s.eq('two off annual, the reversed day given back',p.run("(b=>b.annual.remaining+' '+b.annual.auto+' '+b.casual.remaining)(hleaveBalance(_hleavePolicyNow(),[],'E1','2026',_hleaveAutoOf('E1','2026'),''))"),'0 2 7');
+  s.eq('the same days the payslip attendance took',J(await p.run("_computeAttendanceRange('2026-12-01','2026-12-16',{today:'2026-12-17'}).then(r=>r.byEmp.E1.leaveDays.filter(x=>x.auto).map(x=>x.d+x.t))")),J(['2026-12-03annual','2026-12-04annual']));
+  p=await go({globals:{rtdbGet:async()=>{throw new Error('off');}}});
+  s.eq('attendance that could not be read is said, never counted as no days',p.run("_hleaveUi.auto.status+' '+_hleaveAutoOf('E1','2026')"),'unread undefined');
+  const src=require('fs').readFileSync(require('path').join(__dirname,'..','js/hrm-leave.js'),'utf8');
+  s.ok('the Balances tab and the request form both use them',/hleaveBalance\(pol,u\.rows,e\._id,u\.year,_hleaveAutoOf\(/.test(src)&&/hleaveBalance\(pol,u\.rows,emp1\._id,fy,_hleaveAutoOf\(/.test(src));
+}
+
 module.exports=async function(){
   const s=suite('hrm-office-fixes');
   await loader(s);
@@ -272,5 +291,6 @@ module.exports=async function(){
   await bugLists(s);
   await offline(s);
   await notesLeave(s);
+  await leaveBalances(s);
   return s;
 };

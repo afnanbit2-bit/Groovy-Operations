@@ -209,19 +209,34 @@ async function _pslipLoadAtt(st,force){
   if(st.emp&&st.emp.payType==='piece'){st.failedDays=[];st.attError='';st.att=null;return;}     // Phase E: a piece payslip is not paid for time
   const today=_pslipToday();
   const win=pcoreAttendanceWindow(st.period,today,_pslipPolicy());
-  st.failedDays=[];st.attError='';st.att=null;
+  st.failedDays=[];st.attError='';st.att=null;st.noPunch=[];
   if(win.treatment==='ignored'||!win.countedFrom||win.countedTo<win.countedFrom)return;
   const emp=st.emp;
   if(String(emp.k40UserId==null?'':emp.k40UserId).trim()===''){st.att={present:0,late:0,absent:0};return;}   // not tracked: no absences, no read
+  let r;
+  try{r=await _pslipAttRange(win,today,force);}
+  catch(e){st.attError=(e&&e.message)||'read failed';return;}
+  st.noPunch=(r.noPunchDays||[]).slice();
+  st.att=Object.assign({present:0,late:0,absent:0},(r.byEmp&&r.byEmp[emp._id])||{});
+  st.failedDays=(r.failedDays||[]).slice();
+}
+
+// Everyone's attendance over the counted days, read once per page while every day could be read.
+async function _pslipAttRange(win,today,force){
   const key=win.countedFrom+'|'+win.countedTo;
   let r=force?null:_pslipAttCache.get(key);
   if(!r){
-    try{r=await _computeAttendanceRange(win.countedFrom,win.countedTo,{today,tag:'[Payslip screen]',label:key});}
-    catch(e){st.attError=(e&&e.message)||'read failed';return;}
+    r=await _computeAttendanceRange(win.countedFrom,win.countedTo,{today,tag:'[Payslip screen]',label:key});
     if(!(r.failedDays&&r.failedDays.length)&&win.countedTo<today)_pslipAttCache.set(key,r);
   }
-  st.att=Object.assign({present:0,late:0,absent:0},(r.byEmp&&r.byEmp[emp._id])||{});
-  st.failedDays=(r.failedDays||[]).slice();
+  return r;
+}
+// A stored draft is shown as stored, so its attendance is not read again; only the counted days nobody punched are looked up, for the warning before Approve. Never throws.
+async function _pslipLoadNoPunch(st){
+  st.noPunch=[];
+  const at=st.slip&&st.slip.attendance;
+  if(!at||!at.countedFrom||at.tracked===false||at.treatment==='piece')return;
+  try{st.noPunch=((await _pslipAttRange({countedFrom:at.countedFrom,countedTo:at.countedTo},_pslipToday(),false)).noPunchDays||[]).slice();}catch(e){}
 }
 
 // ── the calculation (pcoreComputeSlip, nothing of its own) ──────────────────────────────────────────────────────────────
@@ -547,6 +562,12 @@ function _pslipPaintTime(st,v){
   const f=_pslipAttFailed(st);
   if(st.attError)a.appendChild(_pslipNote('Attendance could not be read ('+st.attError+'). Recalculate to try again; Approve is off until it can be read.','pslip-warn'));
   else if(f.days.length)a.appendChild(_pslipNote('Attendance could not be read for '+f.days.length+' day(s): '+f.days.slice(0,6).join(', ')+(f.days.length>6?', …':'')+'. Recalculate to try again; Approve is off until they can be read.','pslip-warn'));
+  const np=(st.kind==='preview'||st.kind==='draft')&&st.can&&at.tracked!==false&&at.countedFrom?(st.noPunch||[]).filter(d=>d>=at.countedFrom&&d<=at.countedTo):[];
+  if(np.length){
+    const one=np.length===1,n=_pslipNote('Nobody at all has a punch on '+(one?_pslipDayText(np[0]):np.length+' working days ('+np.slice(0,6).map(_pslipDayText).join(', ')+(np.length>6?', …':'')+')')+'. Was the machine off, or was it a holiday? '
+      +(one?'That day counts':'Those days count')+' as absent, or as leave, for everyone. Correct the attendance before you approve.','pslip-warn');
+    n.id='ps-nopunch';a.appendChild(n);
+  }
   if(at.countedFrom)_pslipTiles(a,v,false);
   // the days attendance does not count: unpaid days typed by hand
   if(_pslipNum(at.manualDays)>0){
@@ -1189,6 +1210,7 @@ async function pslipOpen(opts){
     await _pslipLoadPurchases(st);
     await _pslipLoadOt(st);
     await _pslipLoadPiece(st);                                    // Phase E
+    await _pslipLoadNoPunch(st);
     if(st.closed||_pslipSeq!==st.seq)return false;
   }
   _pslipRender(st);

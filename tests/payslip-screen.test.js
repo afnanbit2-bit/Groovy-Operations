@@ -265,6 +265,19 @@ module.exports=async function(){
     s.eq('counted: attendance was read once per counted day (30 days)',x.rt.reads.length,30);
 
     // PARTLY: counted from 16 Nov: counted 16-30, uncounted 1-15 (12 working days: Sundays 1, 8, 15)
+    // a day nobody punched (two people on the clock): the machine was off, or a holiday nobody entered
+    const TWO=[EMP('e1','Employee A'),EMP('e2','Employee B',{k40UserId:'12'})],both=novDays(['2026-11-20']);
+    both['2026-11-06']={'12':both['2026-11-06']['11']};
+    x=mkApp({policy:COUNTED,days:both,employees:TWO});
+    await x.open({employeeId:'e1',periodStart:'2026-11-01'});
+    s.ok('a day with no punch from anybody is named before approval',/Nobody at all has a punch on .*20.*Was the machine off/.test(x.text('ps-nopunch')||''),x.text('ps-nopunch'));
+    s.eq('a warning only: the absences are counted as before (6 and 20 Nov)',x.st().att.absent,2);
+    await x.click('save');const kept=x.F.allPayslips[0];
+    await x.open({slipId:kept._id});
+    s.ok('a stored draft says it too',/20/.test(x.text('ps-nopunch')||''),x.st().kind+' '+x.text('ps-nopunch'));
+    x=mkApp({policy:COUNTED,days:novDays()});
+    await x.open({employeeId:'e1',periodStart:'2026-11-01'});
+    s.eq('punches on every working day: no warning',x.text('ps-nopunch'),null);
     x=mkApp({policy:PARTLY,days:novDays(['2026-11-17'])});
     await x.open({employeeId:'e1',periodStart:NOV});
     s.eq('partly: chip names the day it counts from',x.text('ps-time-chip'),'Attendance counted from 16 Nov 2026');
