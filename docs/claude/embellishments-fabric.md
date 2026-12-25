@@ -297,8 +297,8 @@ and nothing was seen on a screen. How any of it behaves live is hypothesis.**
   delete refuses** issued, reserved or partly used rolls (`refusePartlyUsed`), naming
   them, on page data and again on live data in the transaction (§5); **no override
   exists for a receipt delete** (the "anyway" is for an issue's restock only).
-- **Delete-all toast (§8):** first 3 refused issue numbers then "and N more"; the
-  Activity Log entry keeps every issue with its rolls.
+- **No "Delete all" on the Fabric Issue Registry (removed 25 Dec 2026):** issues are
+  deleted one at a time (`fabRegDeleteOne`).
 - **Known open:** ~~`dashboard totals in js/embellishments.js (allPOs.length) still
   count cancelled POs` (verified by grep: line 4331, `total=allPOs.length`)~~ —
   **fixed 12 Oct 2026, next section.**

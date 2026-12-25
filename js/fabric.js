@@ -1838,7 +1838,6 @@ function renderFabricIssueRegistry(){
     ${issues.length?`<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
       <button class="btn-outline" style="font-size:13px;padding:6px 14px" onclick="window.fabExportIssueRegistry()">⬇ Export Excel</button>
       <button class="btn-outline" id="fab-reg-inc-btn" style="font-size:13px;padding:6px 14px;${_fabRegIncompleteOnly?'background:#dc2626;color:#fff;border-color:#dc2626':''}" onclick="window.fabRegToggleIncomplete()">⚠ Incomplete only</button>
-      ${['owner','manager'].includes(session.role)?`<button class="btn-outline" style="font-size:13px;padding:6px 14px;color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.fabRegDeleteAll()">🗑 Delete all</button>`:''}
     </div>`:''}
     ${typeof pwkEntryHTML==='function'?pwkEntryHTML():''}
     <div id="fab-reg-datebar" style="margin-bottom:10px">${_fabRegDateBarHTML()}</div>
@@ -1966,37 +1965,6 @@ window._fabTagSave=async function(){
 function _fabDeleteIssueFn(){
   return(typeof _gpDeleteGatePassOverride==='function')?_gpDeleteGatePassOverride:null;
 }
-// The refused issue numbers as a toast reads them: the first 3, then "and N more".
-const _FAB_TOAST_MAX_REFUSED=3;
-function _fabRefusedToast(keys){
-  const list=(keys||[]).map(String);
-  if(list.length<=_FAB_TOAST_MAX_REFUSED)return list.join('; ');
-  return list.slice(0,_FAB_TOAST_MAX_REFUSED).join('; ')+` and ${list.length-_FAB_TOAST_MAX_REFUSED} more`;
-}
-window.fabRegDeleteAll=async function(){
-  if(!['owner','manager'].includes(session.role)){showToast('Owners/managers only.',true);return;}
-  const issues=_fabIssueRecords();
-  if(!issues.length){showToast('Nothing to delete.');return;}
-  if(typeof _gpDeleteGatePass!=='function'){showToast('Gate pass module not loaded — reload the page.',true);return;}
-  if(!confirm(`Delete ALL ${issues.length} fabric issue record(s)?\n\nEvery issued roll will be RETURNED to fabric inventory (stock restored), then the records are removed. An issue whose rolls cannot all be put back is left alone and listed. Cannot be undone.`))return;
-  if(!_fabBusyStart('Returning to stock…'))return;
-  let n=0,rolls=0;const refused=[];
-  for(const g of issues){
-    const key=g.id||g._id;
-    if(!key)continue;
-    // The plain delete (no "delete anyway" prompt per issue): a refusal is collected and named below.
-    try{const res=await _gpDeleteGatePass(key,{gp:g});rolls+=res.rolls||0;n++;}
-    catch(e){console.warn('[fabric] delete issue failed',key,e);refused.push({key,text:`${key}${e&&e.rollCodes&&e.rollCodes.length?' ('+e.rollCodes.join(', ')+')':''}`});}
-  }
-  // The activity log keeps the FULL list (issue + the rolls that could not go back);
-  // the toast names only the first few issue numbers, or with many refusals it grows
-  // longer than the screen.
-  await logActivity('Fabric issues cleared',`${n} record(s) deleted by ${session.name} · ${rolls} roll(s) returned to stock${refused.length?` · NOT deleted (rolls could not be put back): ${refused.map(r=>r.text).join('; ')}`:''}`).catch(()=>{});
-  _fabBusyEnd();
-  showToast(`${n} issue(s) deleted ✓ · ${rolls} roll(s) returned${refused.length?` · ${refused.length} left alone: ${_fabRefusedToast(refused.map(r=>r.key))} — the Activity Log lists their rolls`:''}`,refused.length>0);
-  if(typeof loadData==='function')await loadData();
-  window.switchFabTab('registry');
-};
 window.fabRegDeleteOne=async function(gpId){
   if(!['owner','manager'].includes(session.role)){showToast('Owners/managers only.',true);return;}
   const g=_fabIssueRecords().find(x=>x.id===gpId);if(!g){showToast('Entry not found.',true);return;}
