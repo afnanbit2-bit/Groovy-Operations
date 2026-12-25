@@ -844,3 +844,18 @@
 - Owner: merge, `SX_RUN=probe` + redeploy, read shopify_sync_meta/sx_probe, then `SX_RUN=1`. Then plan steps 5 to 9.
 - Shopify live sync review (25 Dec 2026): repair now waits for the runs to catch up and is saved every 2 min (`redo_to`); `bad` keeps 500, 20 retried a run; night job lists odd orders; same-second change is read again.
 - Not checked: real Shopify cost, Netlify, live Firestore.
+
+## HR collections in the nightly backup (26 Dec 2026, branch claude/hrm-backup-coverage)
+### Goal
+- The nightly export covers every HR collection, not only payroll_runs and payslips.
+### Decisions
+- `HRM_COLLECTIONS` (netlify/lib/hrm-firestore.js) = the same 33 as js/hrm-db.js and the portal's hrmDb.ts (it had 25: the 8 no function touches were missing).
+- `MA_BACKUP_COLLECTIONS` = 27 books and feeders + `HRM_COLLECTIONS` = 60 (was 29). Never type an HR name in ma-backup.js.
+### Files touched
+- netlify/lib/hrm-firestore.js, netlify/functions/ma-backup.js, tests/hrm-db-netlify.test.js, docs/claude/master-accounts.md, MASTER_ACCOUNTS_PLAN.md. No served file, so no CACHE_VERSION bump.
+### Gotchas
+- Firestore takes at most 100 collection ids per export (quotas page) and refuses a repeated one. A subcollection is exported only if its own id is listed.
+- With HRM_DB=1 the documents and size on the ma_backups row count the default export only (as before), so HR is not in those figures.
+- tools/migrations/hrm-second-db.js copies 22 collections and assumes the 8 start empty in hrm-db; the notes above list live rules for them, so check for live documents before the cutover (PR 202).
+### Next
+- Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
