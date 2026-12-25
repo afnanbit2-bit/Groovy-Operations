@@ -53,10 +53,11 @@ Last Payslip card; the modal of a paid payslip says what the payment applied.
   title that "Basic" is the period pay. Those wordings are mine.
 
 **Open decisions (not changed, for the owner):**
-- **A PAUSED loan reads as a variable one.** Pause sets the EMPLOYEE's `loanMonthlyDeduction` to 0 and leaves `loanBalance` (`loanPause`), so payroll flags that employee's slip
+- **A PAUSED loan reads as a variable one.** Pause sets the EMPLOYEE's `loanMonthlyDeduction` to the sum of their OTHER active loans (0 when there is none; Resume adds this one back: `_loanSetStatus`, one transaction, Dec 2026) and leaves `loanBalance` (`loanPause`), so payroll flags that employee's slip
   `loanVariable` (Mark all skips it; a single Mark paid asks the extra confirm), and a typed installment would only lower the employee balance (no active loan record to pay down). Held by a
   test as the current behaviour. (The worker's own loan card shows "Installment: variable" since step 5; its advance card no longer says "Will be deducted next payroll", and a non-monthly employee's
   Estimated Salary is labelled a monthly estimate — no per-cycle estimate exists.)
+- **Owner's advance (Dec 2026).** `advSubmitRequest` takes whole rupees of 1 or more, one press at a time; an owner's request and the balance are one transaction on the live balance. Balances already wrong are not repaired.
 - **Staff form (Dec 2026).** `hrmSaveEmployee` writes only the fields the person changed (compared with `_hrmFormBase`, the record as the form showed it), in one transaction on the live record. A changed field that somebody else changed too since the form opened: nothing is saved, the toast names the field and the live value, and a second Save uses the typed value. One save at a time (`_hrmEmpSaving`). A new or changed username that an active person has is refused; one that an inactive person had is asked about.
 - Two 15-day halves of an odd monthly basic can pay one rupee more than the month (25001 → 12501 + 12501); a weekly figure is 12/52 of the month, not a calendar share.
 - `advClearConfirm` and the Remove Loan flow were left as they are.

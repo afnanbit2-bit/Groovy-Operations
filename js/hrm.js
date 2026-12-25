@@ -4793,7 +4793,7 @@ window.advNewRequest=function(){
     <h3>New Advance Request</h3>
     <div class="sub">${_canApproveHRMOps()?'Will be auto-approved (you are an owner).':_canApproveAdvances()?'Submitted for approval — you can approve it from the list.':'Submitted to owners for approval.'}</div>
     <div class="field"><label>Employee *</label><select id="adv-emp">${empOptions}</select></div>
-    <div class="field"><label>Amount (PKR) *</label><input id="adv-amt" type="number" min="0"></div>
+    <div class="field"><label>Amount (PKR) *</label><input id="adv-amt" type="number" min="1" step="1"></div>
     <div class="field"><label>Repayment Plan</label>
       <select id="adv-plan">
         <option value="1">Full deduction next month</option>
@@ -4807,7 +4807,7 @@ window.advNewRequest=function(){
     <div class="field"><label>Notes</label><input id="adv-notes"></div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
       <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
-      <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.advSubmitRequest()">Submit</button>
+      <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" id="adv-submit" onclick="window.advSubmitRequest()">Submit</button>
     </div>
   </div>`;
   document.body.appendChild(back);
@@ -4820,8 +4820,12 @@ window.advSubmitRequest=async function(){
   const plan=Number(document.getElementById('adv-plan')?.value||1);
   const notes=document.getElementById('adv-notes')?.value?.trim()||'';
   if(!empId||!amount||!reason)return showToast('Employee, amount and reason are required.',true);
+  if(!Number.isInteger(amount)||amount<1)return showToast('The amount must be a whole number of rupees, 1 or more.',true);
   const emp=allEmployees.find(e=>e._id===empId);if(!emp)return;
   const autoApprove=_canApproveHRMOps();
+  if(_hrmRmBusy.has('adv-new'))return;                 // a second press while the first is on its way
+  _hrmRmBusy.add('adv-new');
+  const go=document.getElementById('adv-submit');if(go)go.disabled=true;
   try{
     const ref=doc(collection(db,'advance_requests'));
     const data={
@@ -4833,13 +4837,18 @@ window.advSubmitRequest=async function(){
       rejectionReason:'',paidVia:'',paidOn:'',paidBy:'',
       notes,monthDeductionPlan:plan,remainingBalance:amount
     };
-    await setDoc(ref,data);
-    allAdvances.unshift({...data,_id:ref.id});
     if(autoApprove){
-      const newBal=(emp.advanceBalance||0)+amount;
-      await updateDoc(doc(db,'employees',empId),{advanceBalance:newBal,updatedAt:Date.now()});
+      // the request and the balance in ONE transaction, on the balance as it is now (as advApprove does): this page's copy can be old
+      const newBal=await runTransaction(hdb,async tx=>{
+        const eRef=doc(db,'employees',empId),snap=await tx.get(eRef);
+        if(!snap.exists())throw _advTxErr('no-employee','This employee record no longer exists. Nothing was saved.');
+        const bal=(Number(snap.data().advanceBalance)||0)+amount;
+        tx.set(ref,data);tx.update(eRef,{advanceBalance:bal,updatedAt:Date.now()});
+        return bal;
+      });
       emp.advanceBalance=newBal;
-    }
+    }else await setDoc(ref,data);
+    allAdvances.unshift({...data,_id:ref.id});
     await logActivity(autoApprove?'Advance auto-approved':'Advance requested',`${emp.name} · ${_hrmFmtPKR(amount)}`);
     if(!autoApprove){
       const reqNote={type:'advance_request',title:`Advance request: ${emp.name}`,message:`${session.name} requested ${_hrmFmtPKR(amount)} for ${reason}.`,relatedTo:ref.id,priority:'high',actionRequired:true,actionUrl:'hrm-advances'};
@@ -4852,7 +4861,8 @@ window.advSubmitRequest=async function(){
     showToast(autoApprove?'Advance approved ✓':'Request sent to owners');
     window.hrmCloseModal();
     if(currentPage==='hrm-advances'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderAdvancesPage();}
-  }catch(e){showToast('Submit failed: '+e.message,true);}
+  }catch(e){showToast(e&&e.code==='no-employee'?e.message:'Submit failed: '+(e&&e.message),true);}
+  finally{_hrmRmBusy.delete('adv-new');if(go)go.disabled=false;}
 };
 
 function _advTxErr(code,msg){const e=new Error(msg);e.code=code;return e;}
@@ -5234,18 +5244,42 @@ window.loanShowHistory=function(id){
   document.body.appendChild(back);
 };
 
+/* Pause and Resume. Payroll takes the EMPLOYEE's loanMonthlyDeduction, one figure for all their loans, so it becomes the sum of the loans that are active after the
+   change (one loan: 0 when paused, its own installment when resumed; an old employee with two loans keeps paying the other one). The loans are read from the server first,
+   then re-read in ONE transaction with the change, so the loan and the figure cannot disagree. Returns the figure written, or null when nothing was changed. */
+async function _loanSetStatus(l,status){
+  const snap=await getDocs(query(collection(db,'loans'),where('employeeId','==',l.employeeId||'')));
+  const ids=[...new Set(snap.docs.map(d=>d.id).concat(l._id))];
+  const eRef=l.employeeId?doc(db,'employees',l.employeeId):null;
+  const out=await runTransaction(hdb,async tx=>{
+    const loans=[];
+    for(const i of ids){const d=await tx.get(doc(db,'loans',i));if(d.exists())loans.push(Object.assign({},d.data(),{_id:i}));}
+    const eSnap=eRef?await tx.get(eRef):null;
+    const live=loans.find(x=>x._id===l._id);
+    if(!live)return{now:'gone'};
+    if(live.status!==(status==='paused'?'active':'paused'))return{now:live.status||'handled'};
+    const monthly=loans.reduce((n,x)=>n+((x._id===l._id?status:x.status)==='active'?Number(x.monthlyDeduction)||0:0),0);
+    tx.update(doc(db,'loans',l._id),{status});
+    if(eSnap&&eSnap.exists())tx.update(eRef,{loanMonthlyDeduction:monthly,updatedAt:Date.now()});
+    return{monthly};
+  });
+  if(out.now){
+    showToast(out.now==='gone'?'This loan no longer exists. Nothing was changed. Reload the page.':`This loan is already ${out.now}. Nothing was changed. Reload the page.`,true);
+    return null;
+  }
+  l.status=status;
+  const emp=allEmployees.find(e=>e._id===l.employeeId);if(emp)emp.loanMonthlyDeduction=out.monthly;
+  return out.monthly;
+}
 window.loanPause=async function(id){
   if(!_canManageLoans())return showToast('Owners and Mustafa only.',true);
   const l=allLoans.find(x=>x._id===id);if(!l)return;
   if(l.status==='removed')return showToast('This loan was removed.',true);
-  if(!confirm(`Pause loan for ${l.employeeName}? No deductions will be taken until resumed.`))return;
+  if(!confirm(`Pause loan for ${l.employeeName}? No deductions will be taken for this loan until resumed.`))return;
   try{
-    await updateDoc(doc(db,'loans',id),{status:'paused'});
-    l.status='paused';
-    const emp=allEmployees.find(e=>e._id===l.employeeId);
-    if(emp){await updateDoc(doc(db,'employees',emp._id),{loanMonthlyDeduction:0,updatedAt:Date.now()});emp.loanMonthlyDeduction=0;}
+    const monthly=await _loanSetStatus(l,'paused');if(monthly===null)return;
     await logActivity('Loan paused',`${l.employeeName} · ${_hrmFmtPKR(l.remainingBalance)} remaining`);
-    showToast('Loan paused.');
+    showToast(monthly>0?`Loan paused. ${_hrmFmtPKR(monthly)}/month still goes to the other active loans.`:'Loan paused.');
     if(currentPage==='hrm-loans'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderLoansPage();}
   }catch(e){showToast('Pause failed: '+e.message,true);}
 };
@@ -5255,10 +5289,7 @@ window.loanResume=async function(id){
   const l=allLoans.find(x=>x._id===id);if(!l)return;
   if(l.status==='removed')return showToast('This loan was removed.',true);
   try{
-    await updateDoc(doc(db,'loans',id),{status:'active'});
-    l.status='active';
-    const emp=allEmployees.find(e=>e._id===l.employeeId);
-    if(emp){await updateDoc(doc(db,'employees',emp._id),{loanMonthlyDeduction:l.monthlyDeduction,updatedAt:Date.now()});emp.loanMonthlyDeduction=l.monthlyDeduction;}
+    const monthly=await _loanSetStatus(l,'active');if(monthly===null)return;
     await logActivity('Loan resumed',`${l.employeeName} · ${_hrmFmtPKR(l.monthlyDeduction)}/month`);
     showToast('Loan resumed.');
     if(currentPage==='hrm-loans'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderLoansPage();}

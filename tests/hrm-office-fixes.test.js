@@ -179,11 +179,45 @@ async function staffForm(s){
   s.eq('the server is asked too, not only this page',all(),'Back Two,Fake One,Gone Two,New Three');
 }
 
+async function advances(s){
+  s.section('advances entered by an owner: nothing lost, doubled or below zero');
+  const db=makeDb({'employees/E1':EMP('E1','Fake One')}),emps=[Object.assign({_id:'E1'},EMP('E1','Fake One'))];
+  const a=page(db,AFNAN,{employees:emps}),b=page(db,AMMAR,{employees:emps});       // both pages opened at balance 0
+  const ask=(p,amt)=>{p.set({'adv-emp':'E1','adv-amt':amt,'adv-reason':'x','adv-plan':'1','adv-notes':''});return p.run('window.advSubmitRequest()');};
+  const now=()=>db.get('employees/E1').advanceBalance+'/'+listOf(db,'advance_requests').length;
+  await ask(a,3000);await ask(b,1000);
+  s.eq('two owners, one with an old page: both amounts are owed',now(),'4000/2');
+  await Promise.all([ask(a,500),ask(a,500)]);
+  s.eq('a double press is one advance',now(),'4500/3');
+  for(const x of ['-2000','0.4','2.5','0'])await ask(a,x);
+  s.eq('a minus, a part of a rupee or zero is refused',now(),'4500/3');
+  s.ok('and says why',/whole number of rupees/.test(J(a.toasts)));
+  const db2=makeDb({}),c=page(db2,AFNAN,{employees:emps});
+  await ask(c,100);
+  s.eq('no staff record on the server: no request is left behind without its balance',listOf(db2,'advance_requests').length,0);
+}
+async function twoLoans(s){
+  s.section('an old employee with two loans: pausing one leaves the other running');
+  const L=(id,m,x)=>Object.assign({employeeId:'E1',employeeName:'Fake One',status:'active',monthlyDeduction:m,totalAmount:m*5,remainingBalance:m*5,approvedAt:1},x||{});
+  const db=makeDb({'employees/E1':EMP('E1','Fake One',{loanMonthlyDeduction:3000}),'loans/L1':L('L1',2000),'loans/L2':L('L2',1000),'loans/L3':L('L3',700,{status:'completed'}),'loans/L4':L('L4',900,{employeeId:'E2'})});
+  const p=page(db,AFNAN,{employees:[Object.assign({_id:'E1'},db.get('employees/E1'))],loans:listOf(db,'loans')});
+  p.run('globalThis.confirm=()=>true');
+  const st=()=>['L1','L2'].map(i=>db.get('loans/'+i).status).join()+' '+db.get('employees/E1').loanMonthlyDeduction+' '+p.run('allEmployees[0].loanMonthlyDeduction');
+  await p.run("window.loanPause('L2')");s.eq('pause the 1,000 one',st(),'active,paused 2000 2000');
+  await p.run("window.loanPause('L1')");s.eq('pause the other: nothing is taken',st(),'paused,paused 0 0');
+  await p.run("window.loanResume('L1')");await p.run("window.loanResume('L2')");s.eq('resume both: 3,000 again',st(),'active,active 3000 3000');
+  await db.api.updateDoc(db.api.doc({},'loans','L2'),{status:'completed'});         // finished meanwhile, this page does not know
+  await p.run("window.loanPause('L2')");s.eq('a loan that finished meanwhile is not touched',db.get('loans/L2').status+db.get('employees/E1').loanMonthlyDeduction,'completed3000');
+  s.ok('and the person is told',/already completed/.test(J(p.toasts)),J(p.toasts));
+}
+
 module.exports=async function(){
   const s=suite('hrm-office-fixes');
   await loader(s);
   await dismiss(s);
   await figures(s);
   await staffForm(s);
+  await advances(s);
+  await twoLoans(s);
   return s;
 };
