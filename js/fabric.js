@@ -210,7 +210,7 @@ function renderFabricInventory(){
     </div>
     ${cats.length?`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
       <span style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-right:2px">Category</span>
-      ${[['all','All'],...cats.map(c=>[c,c])].map(([k,l])=>`<button onclick="window.fabInvSetCat('${_gpEsc(k).replace(/'/g,"\\'")}')" style="padding:5px 11px;border:1px solid ${_fabInvCatFilter===k?'var(--dark)':'var(--border)'};border-radius:999px;background:${_fabInvCatFilter===k?'var(--dark)':'var(--surface)'};color:${_fabInvCatFilter===k?'var(--on-dark)':'var(--text)'};font-size:13px;cursor:pointer;font-family:inherit">${_gpEsc(l)}</button>`).join('')}
+      ${[['all','All'],...cats.map(c=>[c,c])].map(([k,l])=>`<button onclick="window.fabInvSetCat(${_gpJsArg(k)})" style="padding:5px 11px;border:1px solid ${_fabInvCatFilter===k?'var(--dark)':'var(--border)'};border-radius:999px;background:${_fabInvCatFilter===k?'var(--dark)':'var(--surface)'};color:${_fabInvCatFilter===k?'var(--on-dark)':'var(--text)'};font-size:13px;cursor:pointer;font-family:inherit">${_gpEsc(l)}</button>`).join('')}
     </div>`:''}
   </div>`;
   h+=((_fabInvView==='vendor'&&_fabInvFilter!=='partial')?_renderFabByVendor(vendorNames,vMap,agg):_renderFabByFabric(filtered,vMap));
@@ -293,7 +293,7 @@ function _renderFabByVendor(vendorNames,vMap,agg){
     if(!fabrics.length)continue;
     const alerts=fabrics.filter(s=>(s.totalWeight||0)>0&&_fabAlertLevel(s).label!=='OK').length;
     h+=`<div class="card" style="margin-bottom:10px;padding:0;overflow:hidden">
-      <div onclick="window.fabInvToggleVendor('${_gpEsc(sup).replace(/'/g,"\\'")}')" style="display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;user-select:none;border-bottom:${expanded?'1px solid var(--border)':'none'};background:var(--surface-2)">
+      <div onclick="window.fabInvToggleVendor(${_gpJsArg(sup)})" style="display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;user-select:none;border-bottom:${expanded?'1px solid var(--border)':'none'};background:var(--surface-2)">
         <span style="font-size:11px;color:var(--muted);display:inline-block;transform:rotate(${expanded?'90deg':'0deg'});transition:transform .15s">▶</span>
         <div style="flex:1;min-width:0">
           <div style="font-weight:700;font-size:14px;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_gpEsc(sup)}</div>
@@ -411,7 +411,7 @@ function _renderFabInvDrill(key){
           <span style="font-weight:700;letter-spacing:.04em;min-width:120px">${_gpEsc(r.rollCode||'—')}${(r.partiallyConsumed||(r.originalWeight&&r.originalWeight>(r.weight||0)))?' <span style="font-size:11px;font-weight:700;color:var(--accent-warning);background:var(--accent-warning-soft);padding:1px 6px;border-radius:5px;letter-spacing:.03em">PARTIAL</span>':''}${r.labelStale?' <span style="font-size:11px;font-weight:800;color:#fff;background:#dc2626;padding:1px 6px;border-radius:5px;letter-spacing:.03em">REPRINT LABEL</span>':''}</span>
           <span style="flex:1;min-width:70px">${(r.originalWeight&&r.originalWeight>(r.weight||0))?`<b>${r.weight||0}</b> / ${r.originalWeight} ${r.unit||s.unit||'kg'} <span style="color:var(--accent-warning);font-size:12px">left</span>`:wt}${r.consumedWeight?` · used ${r.consumedWeight}`:''}</span>
           <span style="color:${stColor};font-weight:600;text-transform:capitalize;font-size:12px">${st.replace('_',' ')}</span>
-          <button onclick="window.printRollBarcode('${_gpEsc(r.rollCode||'')}','${_gpEsc(s.fabType||'')}','${r.gsm||s.gsm||0}','${_gpEsc(s.color||'')}','${_gpEsc(wt)}','${_gpEsc(supplier)}')" style="padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:11px;cursor:pointer;font-family:inherit">🖨 Print</button>
+          <button onclick="window.printRollBarcode(${[r.rollCode||'',s.fabType||'',r.gsm||s.gsm||0,s.color||'',wt,supplier].map(_gpJsArg).join(',')})" style="padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:11px;cursor:pointer;font-family:inherit">🖨 Print</button>
           ${r.labelStale?`<button onclick="window.fabReprintRoll('${_gpEsc(key)}','${_gpEsc(r.rollCode||'')}')" title="Reprint label with the updated weight — same barcode" style="padding:3px 8px;border:none;border-radius:6px;background:#b45309;color:#fff;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">🖨 Reprint (weight changed)</button>`:''}
           ${canAct?`<button onclick="window.editFabricRoll('${_gpEsc(r.sourceFabId||'')}','${_gpEsc(r.rollCode||'')}')" style="padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:11px;cursor:pointer;font-family:inherit">Edit</button>
           <button onclick="window.deleteFabricRoll('${_gpEsc(r.sourceFabId||'')}','${_gpEsc(r.rollCode||'')}')" title="Delete this roll" style="padding:3px 8px;border:1px solid var(--accent-urgent);border-radius:6px;background:var(--surface);color:var(--accent-urgent);font-size:11px;cursor:pointer;font-family:inherit">✕</button>`:''}
@@ -835,12 +835,12 @@ function renderFabricInList(){
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <span style="font-weight:700;color:var(--red);font-size:12px">${f.id}</span>
-            ${f.fabCode?`<span style="font-weight:700;color:var(--cat-notes);font-size:12px;background:var(--surface-2);padding:1px 6px;border-radius:4px;letter-spacing:.04em">${f.fabCode}</span>`:''}
+            ${f.fabCode?`<span style="font-weight:700;color:var(--cat-notes);font-size:12px;background:var(--surface-2);padding:1px 6px;border-radius:4px;letter-spacing:.04em">${_gpEsc(f.fabCode)}</span>`:''}
             <span style="font-size:12px;color:var(--muted)">${f.date||''}</span>
             ${pendBadge}
           </div>
-          <div style="font-size:14px;font-weight:500;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${f.supplier} · ${f.fabType||'—'}${f.gsm?` · ${f.gsm}gsm`:''}</div>
-          <div style="font-size:12px;color:var(--muted)">${f.color||'—'} · ${f.totalWeight||0} ${f.unit||'kg'} · ${total} rolls · <span style="color:${allQC?'var(--green)':'var(--amber)'};font-weight:600">${qcDone}/${total} QC ✓</span></div>
+          <div style="font-size:14px;font-weight:500;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_gpEsc(f.supplier)} · ${_gpEsc(f.fabType||'—')}${f.gsm?` · ${_gpEsc(f.gsm)}gsm`:''}</div>
+          <div style="font-size:12px;color:var(--muted)">${_gpEsc(f.color||'—')} · ${f.totalWeight||0} ${_gpEsc(f.unit||'kg')} · ${total} rolls · <span style="color:${allQC?'var(--green)':'var(--amber)'};font-weight:600">${qcDone}/${total} QC ✓</span></div>
         </div>
         <span id="fab-chev-${f.id}" style="color:var(--muted);font-size:19px;margin-left:8px;flex-shrink:0">›</span>
       </div>
@@ -866,7 +866,7 @@ function renderFabricInList(){
               <span style="color:${stCol};font-weight:600;text-transform:capitalize;font-size:12px">${liveSt.replace('_',' ')}</span>
               <span style="${r.qcPassed?'color:var(--green);font-weight:600':'color:var(--muted)'}">${r.qcPassed?'QC ✓':'Pending QC'}</span>
               ${r.qcPassed&&r.qcBy?`<span style="font-size:11px;color:var(--muted)">${r.qcBy}</span>`:''}
-              <button onclick="event.stopPropagation();window.printRollBarcode('${_gpEsc(rc)}','${_gpEsc(f.fabType||'')}','${rGsm}','${_gpEsc(f.color||'')}','${_gpEsc(wt)}','${_gpEsc(f.supplier||'')}')" style="padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:11px;cursor:pointer;font-family:inherit">🖨 Print</button>
+              <button onclick="event.stopPropagation();window.printRollBarcode(${[rc,f.fabType||'',rGsm,f.color||'',wt,f.supplier||''].map(_gpJsArg).join(',')})" style="padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:11px;cursor:pointer;font-family:inherit">🖨 Print</button>
               ${_fabCanDelete()&&liveSt==='in_stock'?`<button onclick="event.stopPropagation();window.editFabricRoll('${f.id}','${_gpEsc(rc)}')" title="Edit this roll (owners only)" style="padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:11px;cursor:pointer;font-family:inherit">Edit</button>
               <button onclick="event.stopPropagation();window.deleteFabricRoll('${f.id}','${_gpEsc(rc)}')" title="Delete just this roll (owners only)" style="padding:3px 8px;border:1px solid var(--accent-urgent);border-radius:6px;background:var(--surface);color:var(--accent-urgent);font-size:11px;cursor:pointer;font-family:inherit">✕ Roll</button>`:''}
             </div>

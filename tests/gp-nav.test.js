@@ -86,6 +86,12 @@ module.exports=async function(){
     s.ok('every card has Record return and opens the detail',(html.match(/Record return/g)||[]).length===rows.length&&html.indexOf("window.gpnOpen('GP-101')")>=0);
     s.ok('hostile text is escaped, never markup',html.indexOf(HOSTILE)<0&&html.indexOf('&lt;img src=x onerror=alert(1)&gt;')>=0);
     s.ok('the unit of a pass is its own (m for the goods pass in metres)',/left <b class="gpn-left">60 m</.test(html));
+    {
+      const all=mk(U('abbas'),[P('GP-9','Mill A',1,{article:HOSTILE,name:HOSTILE,spec:HOSTILE,time:HOSTILE,gpReason:HOSTILE,fabricUnit:HOSTILE,gpType:'fabric',fabricQty:1})]);
+      const row=all.run('_gpPassRowHtml(allPasses[0])');
+      s.ok('All passes: every typed value in a row is escaped',row.indexOf(HOSTILE)<0&&row.indexOf(HOSTILE.slice(0,5))<0&&(row.match(/&lt;img/g)||[]).length>=5,row.slice(0,900));
+      s.ok("a typed value inside a button's onclick keeps its apostrophe and quotes",all.run("_gpJsArg('a\\'b\"<c')")==='&quot;a&#39;b\\&quot;&lt;c&quot;',all.run("_gpJsArg('a\\'b\"<c')"));
+    }
     // never "nothing is out" before the read finished or after it failed
     const bad=mk(U('abbas'),[],{failed:['gatepasses']});
     s.ok('a failed read names the collection and is not "Nothing is out"',/gatepasses/.test(bad.run('gpnOutBodyHtml()'))&&bad.run('gpnOutBodyHtml()').indexOf('Nothing is out')<0);

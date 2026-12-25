@@ -426,7 +426,7 @@ window.filterGPArticle=function(q){
   if(!q){dd.style.display='none';return;}
   const hits=PRODUCT_CATALOG.filter(p=>p.code.toLowerCase().includes(q)||p.name.toLowerCase().includes(q)).slice(0,18);
   if(!hits.length){dd.innerHTML='<div style="padding:10px 12px;font-size:13px;color:var(--muted)">No matches found</div>';dd.style.display='block';return;}
-  dd.innerHTML=hits.map(p=>`<div class="prod-opt" data-code="${p.code}" data-name="${p.name.replace(/"/g,'&quot;')}" style="padding:10px 12px;cursor:pointer;font-size:14px;border-bottom:1px solid #f3f4f6;display:flex;gap:10px;align-items:baseline"><span style="font-weight:700;color:var(--dark);min-width:80px;font-size:13px">${p.code}</span><span style="color:var(--text)">${p.name}</span></div>`).join('');
+  dd.innerHTML=hits.map(p=>`<div class="prod-opt" data-code="${_gpEsc(p.code)}" data-name="${_gpEsc(p.name)}" style="padding:10px 12px;cursor:pointer;font-size:14px;border-bottom:1px solid #f3f4f6;display:flex;gap:10px;align-items:baseline"><span style="font-weight:700;color:var(--dark);min-width:80px;font-size:13px">${_gpEsc(p.code)}</span><span style="color:var(--text)">${_gpEsc(p.name)}</span></div>`).join('');
   dd.style.display='block';
   dd.querySelectorAll('.prod-opt').forEach(el=>el.addEventListener('mousedown',e=>{
     e.preventDefault();
@@ -453,7 +453,7 @@ function renderGatePass(){
 function renderOutward(){
   return`<div class="card"><div class="card-title">Issue new pass</div>
     <div class="form-grid">
-      <div class="field"><label for="gp-name">Person name</label><input id="gp-name" value="${session.name}" readonly style="background:var(--soft);cursor:default"></div>
+      <div class="field"><label for="gp-name">Person name</label><input id="gp-name" value="${_gpEsc(session.name)}" readonly style="background:var(--soft);cursor:default"></div>
       <div class="field"><label for="gp-date">Date</label><input id="gp-date" type="date" value="${_gpDayStr()}"${typeof gpnDateAttrs==='function'?gpnDateAttrs():''}>${typeof gpnDateHint==='function'?gpnDateHint():''}</div>
       <div class="field"><label for="gp-type">Pass type *</label>
         <select id="gp-type" onchange="window.onGPTypeChange()" style="padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--surface-2);color:var(--text);font-family:inherit;outline:none;width:100%">
@@ -673,12 +673,12 @@ function _gpPassRowHtml(p){
   const pendBadge=pend?`<span title="${pend.action==='delete'?'Delete':'Edit'} pending approval" style="display:inline-block;background:var(--accent-warning-soft);color:var(--accent-warning);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">${pend.action==='delete'?'Delete':'Edit'} pending</span>`:'';
   const isFab=p.gpType==='fabric',isItem=p.gpType==='item';
   const typeBadge=isFab?`<span style="display:inline-block;background:var(--soft);color:var(--cat-notes);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">Fabric</span>`:(isItem?`<span style="display:inline-block;background:var(--soft);color:var(--cat-boards);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">Item</span>`:'');
-  const reasonBadge=p.gpReason&&p.gpReason!=='other'?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">${GP_REASON_LABEL[p.gpReason]||p.gpReason}</span>`:'';
+  const reasonBadge=p.gpReason&&p.gpReason!=='other'?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">${_gpEsc(GP_REASON_LABEL[p.gpReason]||p.gpReason)}</span>`:'';
   const retBadge=p.expectReturn?(()=>{const st=_gpReturnStatus(p);const c=st==='Overdue'?'#dc2626':(st==='Partial'?'#92400e':'#6b7280');const b=st==='Overdue'?'#fee2e2':(st==='Partial'?'#fef3c7':'#f3f4f6');return `<span style="display:inline-block;background:${b};color:${c};font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">${st}</span>`;})():(p.returnStatus==='Complete'?`<span style="display:inline-block;background:var(--accent-success-soft);color:var(--accent-success);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Returned</span>`:(p.closedShort?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Closed short</span>`:''));
-  const qtyLabel=isFab?`${p.fabricQty||0} ${p.fabricUnit||'kg'}${p.rollsCount?` · ${p.rollsCount} rolls`:''}`:(isItem?`${(p.assetItems||[]).length} item${(p.assetItems||[]).length===1?'':'s'}`:`${p.totalUnits||0} pcs`);
+  const qtyLabel=isFab?`${p.fabricQty||0} ${_gpEsc(p.fabricUnit||'kg')}${p.rollsCount?` · ${p.rollsCount} rolls`:''}`:(isItem?`${(p.assetItems||[]).length} item${(p.assetItems||[]).length===1?'':'s'}`:`${p.totalUnits||0} pcs`);
   const voidBadge=p.voided?`<span class="gpe-chip-void">Void</span>`:'';
   return`<div class="gpe-row${p.voided?' gpe-void':''}" style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px">
-    <div class="gpe-main"${typeof gpnOpenAttr==='function'?gpnOpenAttr(p.id):''}><div style="font-weight:700;color:var(--red);font-size:12px">${p.id}${voidBadge}${typeBadge}${reasonBadge}${p.voided?'':retBadge}${pendBadge}</div><div style="font-size:14px;font-weight:500">${p.article||'—'}${p.spec?` <span style="font-weight:400;color:var(--muted)">· ${_gpEsc(p.spec)}</span>`:''}</div><div style="font-size:12px;color:var(--muted)">${p.name||'—'} · ${p.date||''}${p.time?' '+p.time:''} · ${typeof gppDestHtml==='function'?gppDestHtml(p.dest,p):_gpEsc(p.dest||'—')}</div></div>
+    <div class="gpe-main"${typeof gpnOpenAttr==='function'?gpnOpenAttr(p.id):''}><div style="font-weight:700;color:var(--red);font-size:12px">${p.id}${voidBadge}${typeBadge}${reasonBadge}${p.voided?'':retBadge}${pendBadge}</div><div style="font-size:14px;font-weight:500">${_gpEsc(p.article||'—')}${p.spec?` <span style="font-weight:400;color:var(--muted)">· ${_gpEsc(p.spec)}</span>`:''}</div><div style="font-size:12px;color:var(--muted)">${_gpEsc(p.name||'—')} · ${_gpEsc(p.date||'')}${p.time?' '+_gpEsc(p.time):''} · ${typeof gppDestHtml==='function'?gppDestHtml(p.dest,p):_gpEsc(p.dest||'—')}</div></div>
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><div style="text-align:right;font-size:13px;color:var(--muted);font-weight:500">${qtyLabel}</div>
     ${p.voided?'':`<button class="btn-pdf" onclick="window.generateGPPdf('${p.id}')">${typeof gpnIcon==='function'?gpnIcon('printer',15):''}PDF</button>`}
     ${typeof gpeRowButtonsHtml==='function'?gpeRowButtonsHtml(p):(_gpCanManage()?`<button onclick="window.editGP('${p.id}')" style="padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;cursor:pointer;font-family:inherit">Edit</button>`:'')}
@@ -937,7 +937,7 @@ function _populateFabStockSelect(unit){
   if(!sel)return;
   const stocks=allFabricInventory.filter(s=>_gpUnitNorm(s.unit)===_gpUnitNorm(unit)&&(s.totalWeight||0)>0);
   sel.innerHTML=`<option value="">— pick a fabric in stock —</option>`+
-    stocks.map(s=>`<option value="${s._id}">${s.fabType} · ${s.gsm||0}gsm · ${s.color} — ${s.totalWeight} ${s.unit||'kg'} · ${s.rollsCount||0} rolls</option>`).join('');
+    stocks.map(s=>`<option value="${_gpEsc(s._id)}">${_gpEsc(s.fabType)} · ${_gpEsc(s.gsm||0)}gsm · ${_gpEsc(s.color)} — ${_gpEsc(s.totalWeight)} ${_gpEsc(s.unit||'kg')} · ${_gpEsc(s.rollsCount||0)} rolls</option>`).join('');
   if(!stocks.length){sel.innerHTML+=`<option disabled>No fabric in stock for this unit</option>`;}
 }
 
@@ -954,8 +954,8 @@ window.onGPFabStockPick=function(){
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;max-height:240px;overflow-y:auto;padding:8px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px">
       ${inStock.map(r=>`<label style="display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:13px;cursor:pointer">
         <input type="checkbox" data-roll="${_gpEsc(r.rollCode)}" data-weight="${r.weight||0}" onchange="window.onGPFabRollToggle()" style="margin:0">
-        <span style="font-weight:700;letter-spacing:.04em">${r.rollCode}</span>
-        <span style="color:var(--muted)">${r.weight||0} ${stock.unit||'kg'}</span>
+        <span style="font-weight:700;letter-spacing:.04em">${_gpEsc(r.rollCode)}</span>
+        <span style="color:var(--muted)">${r.weight||0} ${_gpEsc(stock.unit||'kg')}</span>
       </label>`).join('')}
     </div>
     <div style="margin-top:6px;display:flex;gap:6px">
@@ -2201,6 +2201,8 @@ function _gpPendingFor(type,targetId){
   return allGPEditRequests.find(r=>r&&r.status==='pending'&&r.type===type&&r.targetId===targetId);
 }
 function _gpEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+// A typed value as an argument inside an onclick="..." attribute (quotes included).
+function _gpJsArg(v){return _gpEsc(JSON.stringify(String(v==null?'':v)));}
 
 function _fabInvKey(fabType,gsm,color){
   const t=(fabType||'').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');

@@ -1149,7 +1149,7 @@ function _renderPostexPipeline(){
     const st=_POSTEX_PIPELINE.find(x=>x.match(String(k).toLowerCase()));
     const label=st?st.label:'<span style="color:var(--accent-warning)">In transit (fallback)</span>';
     return `<tr style="border-bottom:1px solid var(--border);font-size:13.5px">
-        <td style="padding:5px 6px">${k}</td>
+        <td style="padding:5px 6px">${_fulfillEsc(k)}</td>
         <td style="padding:5px 6px;color:var(--muted)">→ ${label}</td>
         <td style="padding:5px 6px;text-align:right;font-weight:600">${_fnum(v)}</td></tr>`;
   }).join('');
@@ -2053,7 +2053,7 @@ function _fulfillLogRow(r){
     <div class="po-info">
       <div class="po-num" style="font-size:14px">${_fulfillDayName(r.date,true)}, ${_fulfillFmtDate(r.date)}</div>
       <div class="po-name" style="font-size:16px">${_fnum(ds)} dispatched · ${_fRs(da)}</div>
-      <div class="po-meta" style="font-size:14px">Returns ${_fnum(rs)} · ${_fRs(ra)} · Ret ${rr}% · by ${who}</div>
+      <div class="po-meta" style="font-size:14px">Returns ${_fnum(rs)} · ${_fRs(ra)} · Ret ${rr}% · by ${_fulfillEsc(who)}</div>
     </div>
     <div style="display:flex;gap:6px;flex-shrink:0">
       <button class="btn-pdf" onclick="window.fulfillPdf('${r.date}')">PDF</button>
