@@ -2470,7 +2470,10 @@ function mktBuildPaidPRRequest(form,existing,creators,now,uid){
   if(!old&&creator&&(creator.status||'active')!=='active')
     return{error:'@'+creator.ig_handle+' is marked "'+_mktStatusLabel(creator.status)+'" — a Paid PR cannot be requested for them.'};
   const deliverable=_mktTrim(f.deliverable,200);
-  let amount=mktNum(f.proposed_amount_pkr);
+  // An empty amount is allowed (0); an amount that was typed but cannot be read is not: it used to go for approval as PKR 0.
+  const typed=String(f.proposed_amount_pkr==null?'':f.proposed_amount_pkr).trim().replace(/^(rs\.?|pkr)\s*/i,'').trim();
+  let amount=mktNum(typed);
+  if(amount==null&&String(f.proposed_amount_pkr==null?'':f.proposed_amount_pkr).trim())return{error:'The amount "'+_mktTrim(f.proposed_amount_pkr,40)+'" could not be read. Write it in digits, for example 45000 or 45k.'};
   if(amount==null)amount=0;
   if(amount>10000000)return{error:'That amount looks wrong — check the number of zeros.'};
   const data={

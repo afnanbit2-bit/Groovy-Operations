@@ -603,6 +603,8 @@ module.exports=async function(){
     s.eq('empty amount is 0, never NaN',e.data.proposed_amount_pkr,0);
     s.eq('empty creator is an empty id',e.data.creator_id,'');
   }
+  ['2 lakh','1,5000.','-5','Rs'].forEach(t=>s.ok('an amount that cannot be read is refused, never stored as 0: '+t,/could not be read/.test(prq({creator_id:'cr_a',deliverable:'1 Reel',proposed_amount_pkr:t}).error||'')));
+  s.eq('Rs 45,000 is read as 45000',(prq({creator_id:'cr_a',deliverable:'1 Reel',proposed_amount_pkr:'Rs 45,000'}).data||{}).proposed_amount_pkr,45000);
   s.ok('a runaway amount is questioned',/zeros/.test(prq({creator_id:'cr_a',deliverable:'1 Reel',proposed_amount_pkr:'450000000'}).error||''));
   const nr=prq({creator_id:'cr_a',deliverable:' 1 Reel + 3 story frames ',proposed_amount_pkr:'45k',timeline:'10 days',rationale:'Strong Lowkey Heat fit'});
   s.eq('45k is PKR 45,000',nr.data.proposed_amount_pkr,45000);
