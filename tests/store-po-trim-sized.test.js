@@ -5,10 +5,11 @@
    Math.floor(qty/sizeCount) per size, clamped at 0: NL4 x 400 (4 sizes, only
    S holding stock) dropped stock by 100, not 400. The manual issue screen
    takes exactly what is entered per size. These drive the REAL handlers and
-   read what they PATCH to store_items, so a reverted fix fails by name.
+   read what they write to store_items, so a reverted fix fails by name.
    ───────────────────────────────────────────────────────────────────────── */
 'use strict';
 const {loadApp,suite}=require('./harness');
+const storeTx=require('./store-tx');
 
 const BASE={
   allItems:[],allTransactions:[],allTemplates:[],allRequests:[],allActivePOs:[],
@@ -19,6 +20,8 @@ const BASE={
 function app(items,pos){
   const writes=[];
   const a=loadApp({files:['js/trims.js','js/store.js'],globals:Object.assign({},BASE,{
+    doc:(d,n,id)=>({n,id}),
+    runTransaction:storeTx(()=>a.ctx,(r,v)=>writes.push({url:'/'+r.n+'/'+encodeURIComponent(r.id),body:{fields:a.ctx.toFsFields(v)}})),
     allItems:items,allActivePOs:pos||[],allPoIssueRequests:[],allTransactions:[],allPoShortfalls:[],allPoEditRequests:[],
     fetch:async(url,init)=>{
       if(init&&init.method==='PATCH')writes.push({url:String(url),body:JSON.parse(init.body)});

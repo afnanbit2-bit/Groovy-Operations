@@ -461,3 +461,18 @@ to two options, making the dedupe case-sensitive, saving `__new`, adding the
 PDF row as a ninth row (`got 2, expected 1` pages) and dropping the search
 field — each fails by name. **Nobody has picked a new master or printed the
 PDF on a real screen** — the sandbox cannot sign in [29 Sept: a headless QA session can sign in and render — see "Sandbox limits"].
+
+## Store stock and PO trims (25 Dec 2026)
+
+`js/store.js`. Tests: `tests/store-stock.test.js` (two people on one database), `tests/store-po-trim-sized.test.js`, `tests/trims.test.js`.
+
+- **Every issue and receipt is one transaction** (`_storeStockTx`): it reads the items as they are now, then saves the stock, the movements and the
+  request together or not at all. The page's own copy of an item is never written back. Used by `submitReceive`, `submitIssueManual`, `submitPoIssue`,
+  `submitPoBatchIssue`. `_storeOnce` lets one save run at a time, so a double press counts once.
+- If there is less stock now than was asked for, nothing is issued and the message says how many are left.
+- Stock keeps its decimals (`_storeNum`), also on the item form. A receipt of less than 0 is refused; corrections are made on the item in Inventory.
+- **A PO's trims go out in one place.** A PO with an issue request is issued from the request; "Issue against PO" shows a link to it. It still issues
+  a PO that has no request. Extra pieces: Manual issue.
+- A cancelled PO's request is not listed and is refused on the live PO.
+- What is open is read from the lines (`_pirOpen`), not from the saved `status`. An approved edit works on the request as it is now, sets the
+  status again, and can be approved once. Quantities in edits are 1 or more.
