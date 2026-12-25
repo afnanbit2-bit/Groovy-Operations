@@ -1,7 +1,8 @@
-/* product-library.js: the Product Library (part 1, look only). One place that shows every product, read by the other sections later.
-   It joins, by article code: articles (the base), the daily Shopify copy (shopify_articles), the saved season (inventory_article_meta),
-   the trims (trim_templates), today's stock count, the sales totals, and the POs the app already holds. It writes NOTHING.
-   Links: #library, #library/web[/Category[/Sub-category]], #library/missing[/what], #library/p/CODE[/SIZE].
+/* product-library.js: the Product Library, reading and showing. One place that shows every product, read by the other sections later.
+   It joins, by article code: articles (the base), the daily Shopify copy (shopify_articles), the old season mark (inventory_article_meta),
+   the trims (trim_templates), today's stock count, the sales totals, and the POs the app already holds. This file writes NOTHING:
+   editing, approving and the product page are in js/product-library-edit.js.
+   Links: #library, #library/{approve,missing[/what],web[/Category[/Sub-category]],seasons,time,changes}, #library/p/CODE[/SIZE].
    Few reads: the last copy is kept on the device (js/si-cache.js, cleared at sign-out); see _plibLoad and docs/claude/product-library.md. */
 const _PLIB_USERS=['afnan','ammar','mustafa'];
 const _PLIB_FULL_MS=12*3600000,_PLIB_CHECK_MS=5*60000,_PLIB_OVERLAP_MS=10*60000,_PLIB_PAGE=48;
@@ -15,14 +16,17 @@ const _PLIB_KINDS=[
   ['GST AST','Bottoms','Trousers',/trouser|sweatpant|live in/],['GSO ASO','Bottoms','Shorts',/shorts/],['GC CC','Bottoms','Cargos',/cargo/],
   ['GCO','Sets','Co-ord sets',/co-?ord/],['GHW','Headwear','Caps',/cap\b|headwear/],
   ['GD CD AD',_PLIB_OLD,'Jeans',/denim|jean/],['GJO',_PLIB_OLD,'Jorts',/jort/]];
-const _PLIB_CHECKS=[['pic','Picture'],['code','Code'],['fab','Fabric type'],['chart','Size chart'],['trims','Trims'],['bars','Barcodes'],['vendor','Vendor']];
-const _PLIB_SEASONS=[['winter','Winter'],['summer','Summer'],['all','All season'],['','No season']];
-const _PLIB_SHOW=[['use','In use'],['miss','Missing details'],['shop','Only on Shopify'],['app','Not on Shopify'],['nocode','No code yet'],['two','Code used for two products'],['old','Retired'],['every','Everything']];
+const _PLIB_CHECKS=[['pic','Picture'],['code','Code'],['fab','Fabric type'],['chart','Size chart'],['trims','Trims'],['bars','Barcodes'],['vendor','Vendor'],['season','Season']];
+// The chain of seasons when settings/product_seasons is not saved yet. Each ends the day before the next one starts.
+const _PLIB_SEASONS=[{id:'spring',name:'Spring',start:'02-01'},{id:'summer',name:'Summer',start:'05-01'},{id:'autumn',name:'Autumn',start:'09-01'},{id:'winter',name:'Winter',start:'11-01'}];
+const _PLIB_OLDMARK={winter:'Winter',summer:'Summer',all:'All season'};   // inventory_article_meta.season, shown until a product has its new seasons
+const _PLIB_WORK=[['printing','Printing','Asghar Printing',3],['embroidery','Embroidery','Nisa Embroidery',3],['dye','Garment dye','Febknit',4]];   // key, name, usual vendor, days it adds
+const _PLIB_SHOW=[['use','In use'],['miss','Missing details'],['wait','Not approved'],['draft','Not saved yet'],['shop','Only on Shopify'],['app','Not on Shopify'],['nocode','No code yet'],['two','Code used for two products'],['old','Retired'],['every','Everything']];
 const _PLIB_SIZES=['XXXS','XXS','XS','S','M','L','XL','2XL','3XL','4XL'];
-const _PLIB_PARTS={art:'products',shop:'the Shopify copy',season:'seasons',trims:'trims',stock:'Shopify pieces',sold:'sales'};
+const _PLIB_PARTS={art:'products',shop:'the Shopify copy',season:'the old season marks',sea:'the season list',trims:'trims',stock:'Shopify pieces',sold:'sales'};
 
-let _plib={r:{tab:'products',a:[]},f:{q:'',group:'',kind:'',season:'*',show:'use'},n:_PLIB_PAGE,y:{},from:'dashboard'};   // what is on screen
-let _plibD=null;             // the data: {art,shop,noCode,season,trims,stock,sold} plus P[part]={full,at,err}
+let _plib={r:{tab:'products',a:[]},f:{q:'',group:'',kind:'',season:'*',show:'use'},n:_PLIB_PAGE,y:{},from:'dashboard',tick:new Set(),up:{},who:''};   // what is on screen
+let _plibD=null;             // the data: {art,shop,noCode,season,sea,trims,stock,sold} plus P[part]={full,at,err}
 let _plibRun=null,_plibRan=0,_plibM=null,_plibMKey=[];
 
 /* ── small helpers ── */
@@ -50,6 +54,7 @@ function _plibSame(a,b){
 function _plibImg(u,w){
   u=String(u||'');
   if(!/^https:\/\/[^\s"'<>\\]+$/.test(u))return'';
+  if(/^https:\/\/res\.cloudinary\.com\//.test(u))return u.replace('/image/upload/','/image/upload/c_limit,w_'+w+',f_auto,q_auto/');
   return/^https:\/\/cdn\.shopify\.com\//.test(u)?u+(u.includes('?')?'&':'?')+'width='+w:u;
 }
 
@@ -63,7 +68,12 @@ async function _plibChanged(col,old,full,since,pick){
   const out=full?{}:Object.assign({},old);rows.forEach(r=>{out[r.id]=pick(r);});return out;
 }
 const _PLIB_READ={
-  async art(D,full,at){D.art=await _plibChanged('articles',D.art,full,new Date(at-_PLIB_OVERLAP_MS).toISOString(),r=>r);},
+  async art(D,full,at){
+    const t=new Date().toISOString(),out=await _plibChanged('articles',D.art,full,new Date(at-_PLIB_OVERLAP_MS).toISOString(),r=>r);
+    Object.values(D.art||{}).forEach(r=>{if(r.updatedAt>t)out[r.id]=r;});   // saved here while this read was on its way
+    D.art=out;
+  },
+  async sea(D,full){if(full){const s=await _plibDoc('settings','product_seasons');D.sea={list:s&&s.list||null,at:s&&s.updatedAt||''};}},
   async season(D,full,at,force){
     if(!force&&typeof _siMetaState!=='undefined'&&_siMetaState==='ok'){D.season={};_siMeta.forEach((m,c)=>{D.season[c]=m.season||'';});return;}   // Inventory Intel already holds it
     D.season=await _plibChanged('inventory_article_meta',D.season,full,at-_PLIB_OVERLAP_MS,r=>r.season||'');
@@ -128,16 +138,16 @@ function _plibKind(code,type,waist){
   const p=(/^[A-Z]+/.exec(code||'')||[''])[0],r=_PLIB_KINDS.find(k=>p?k[0].split(' ').includes(p):k[3].test(String(type).toLowerCase()))||['','Other','Not sorted yet'];
   return[waist?_PLIB_OLD:r[1],r[2]];
 }
-// Fabric type and extra work, from the newest PO whose saved name is this product. Another name under the code is never used.
-function _plibFromPO(pos,names){
-  const po=pos.find(p=>names.length&&names.every(n=>_plibSame(p.name,n)));
+const plibApproved=a=>!!(a&&a.approved);   // is this article record approved, so a new PO may use it? For the other sections too
+// Fabric type and extra work, from the newest PO of this product. Only a suggestion until one of the three approves it.
+function _plibFromPO(mine,pos){
+  const po=mine[0];
   if(!po)return{other:pos.length?pos[0]:null};
-  const j=po.jobCopies,e=!!(po.embellishment&&po.embellishment.required),work=[];
-  if(j){if(j.printing)work.push('Printing');if(j.embroidery)work.push('Embroidery');}
-  if(e&&!work.length)work.push('Printing or embroidery');
-  if(j&&j.washing)work.push('Washing or garment dye');
-  return{id:po.id||po.fbKey,fab:String(po.fabric||'').trim(),work:j||po.embellishment?work:null};
+  const j=po.jobCopies,e=po.embellishment,has=j?{printing:j.printing,embroidery:j.embroidery,dye:j.washing}:{},unsure=!!(e&&e.required)&&!has.printing&&!has.embroidery,work={};
+  _PLIB_WORK.forEach(([k,,vendor])=>{if(has[k])work[k]={vendor};});   // an old PO's washing copy is garment dye
+  return{id:po.id||po.fbKey,fab:String(po.fabric||'').trim(),unsure,work:(j||e)&&!unsure?work:null};
 }
+const _plibWorkText=w=>_PLIB_WORK.filter(k=>w[k[0]]).map(k=>k[1]).join(', ')||'No extra work';
 function _plibModel(){
   const D=_plibD||{P:{}},pos=_plibPOs(),key=[pos,pos.length,_plibPosOk(),typeof allCustomProducts!=='undefined'?allCustomProducts:0];
   if(_plibM&&key.every((k,i)=>k===_plibMKey[i]))return _plibM;
@@ -145,13 +155,15 @@ function _plibModel(){
   if(typeof getProductCatalog==='function')getProductCatalog().forEach(p=>{newList[String(p.code).toUpperCase()]=p.name;});
   [...pos].sort((a,b)=>(b.ts||0)-(a.ts||0)).forEach(p=>{const c=String(p.code||'').trim().toUpperCase();if(c&&p.poStatus!=='cancelled')(byCode[c]=byCode[c]||[]).push(p);});
   const add=(id,code,a,s,type,free)=>{
-    const titles=s?s.titles:[],mine=a&&a.name||'',name=mine&&(!titles.length||titles.some(t=>_plibSame(t,mine)))?mine:titles[0]||mine||code;
+    const titles=s?s.titles:[],mine=a&&a.name||'',name=mine&&(!titles.length||(a.log||[]).some(l=>l.f==='name')||titles.some(t=>_plibSame(t,mine)))?mine:titles[0]||mine||code;
     const title=titles.find(t=>_plibSame(t,name))||titles[0],real=[mine,title].filter(Boolean);   // what this product is called today
     const names=[['Product list',mine],...[title,...titles.filter(t=>!_plibSame(t,name)&&t!==title)].map(t=>['Shopify',t]),['New PO list',newList[code]]].filter(n=>n[1]);
     const [g,k]=_plibKind(code,type,s&&s.waist),stock=!D.stock?null:free?(free.some(v=>v in D.stock.rest)?free.reduce((o,v)=>o+(D.stock.rest[v]||0),0):null):D.stock.by[code]||null;
-    const it={id,code,name,two:code&&names.some(n=>!_plibSame(n[1],name))?names:null,a,s,group:a&&a.group||g,kind:a&&a.kind||k,season:D.season?D.season[code]||'':null,
-      ret:!!a&&a.active===false,img:s&&s.img||'',sold:D.sold&&D.sold[code]?D.sold[code].n:null,colour:D.sold&&D.sold[code]?D.sold[code].colour:'',pos:byCode[code]||[]};
-    it.po=code?_plibFromPO(it.pos,real):{};
+    const it={id,code,name,two:code&&names.some(n=>!_plibSame(n[1],name))?names:null,a,s,group:a&&a.group||g,kind:a&&a.kind||k,seasons:D.art?a&&a.seasons||[]:null,old:D.season&&D.season[code]||'',
+      ret:!!a&&a.active===false,img:a&&a.images&&a.images[0]||s&&s.img||'',work:a&&a.work||null,sold:D.sold&&D.sold[code]?D.sold[code].n:null,colour:a&&a.colour||(D.sold&&D.sold[code]?D.sold[code].colour:''),pos:byCode[code]||[]};
+    it.mine=it.pos.filter(p=>real.length&&real.every(n=>_plibSame(p.name,n)));   // the POs of this product; another name under the code is never used
+    it.po=code?_plibFromPO(it.mine,it.pos):{};
+    it.wait=!!code&&!!D.art&&!it.ret&&it.group!==_PLIB_OLD&&!plibApproved(a);
     it.fab=a&&a.fabricTypes&&a.fabricTypes.length?a.fabricTypes.join(', '):'';
     it.stock=stock&&typeof stock==='object'?stock:null;
     it.pieces=it.stock?Object.values(it.stock).reduce((x,y)=>x+y,0):typeof stock==='number'?stock:null;
@@ -166,18 +178,19 @@ function _plibModel(){
   [...new Set([...Object.keys(art),...Object.keys(shop)])].sort().forEach(c=>add(c,c,art[c],shop[c]));
   (D.noCode||[]).forEach(p=>add('shopify-'+p.product_id,'',null,{titles:[p.title],status:p.status,img:p.image_url,sizes:[],v:null},p.product_type,p.variant_ids||[]));
   items.forEach(it=>{   // true, false, or null when it cannot be known now
-    const {a,s,po}=it;
+    const {a,s,po}=it,w=it.work;
     it.ok={pic:it.img?true:D.shop?false:null,code:!!it.code,fab:D.art?!!it.fab:null,chart:D.art?!!(a&&a.sizeChart):null,
-      trims:D.trims?!!it.trims&&!it.trimsOther:null,vendor:po.work?!po.work.length:null,
-      bars:!D.shop||(s&&!s.v)?null:!!s&&it.sizes.length>0&&it.sizes.every(z=>_plibBar(it,z,bars).ok)};
+      trims:D.trims?!!it.trims&&!it.trimsOther:null,season:it.seasons&&it.seasons.length>0,
+      vendor:w?Object.values(w).every(x=>x.vendor):po.work?!Object.keys(po.work).length:po.unsure?false:null,
+      bars:!D.shop||(s&&!s.v)?null:!!s&&it.sizes.length>0&&it.sizes.every(z=>_plibBar1(it,z,bars).ok)};
     it.miss=it.ret||it.group===_PLIB_OLD?[]:_PLIB_CHECKS.filter(c=>it.ok[c[0]]===false).map(c=>c[0]);
     it.text=[it.name,...(it.two||[]).map(n=>n[1]),it.code,it.colour,it.fab||po.fab,...Object.values(it.v).flat().map(x=>x.barcode)].join(' ').toLowerCase();
   });
   const known=items.reduce((n,i)=>n+(i.pieces||0),0),total=D.stock?[D.stock.rest,...Object.values(D.stock.by)].reduce((n,o)=>n+Object.values(o).reduce((x,y)=>x+y,0),0):null;
   _plibMKey=key;
-  return _plibM={items,bars,by:new Map(items.map(i=>[i.id,i])),total,loose:total===null?null:total-known};
+  return _plibM={items,bars,fabs:[...new Set([...items.flatMap(i=>i.a&&i.a.fabricTypes||[]),...pos.map(p=>String(p.fabric||'').trim())].filter(Boolean))].sort(),by:new Map(items.map(i=>[i.id,i])),total,loose:total===null?null:total-known};
 }
-function _plibBar(it,z,bars){
+function _plibBar1(it,z,bars){
   const l=it.v[z]||[],b=l.map(x=>x.barcode).filter(Boolean);
   if(it.s&&!it.s.v)return{ok:false,text:'Not known yet'};
   if(!b.length)return{ok:false,text:'Missing'};
@@ -186,8 +199,8 @@ function _plibBar(it,z,bars){
 }
 function _plibFind(M){
   const f=_plib.f,q=f.q.trim().toLowerCase();
-  const show={use:i=>!i.ret,miss:i=>i.miss.length,shop:i=>!i.a&&i.code,app:i=>!i.s,nocode:i=>!i.code,two:i=>i.two,old:i=>i.ret,every:()=>true}[f.show];
-  const L=M.items.filter(i=>(q?i.text.includes(q):true)&&show(i)&&(!f.group||i.group===f.group)&&(!f.kind||i.kind===f.kind)&&(f.season==='*'||i.season===f.season));
+  const show={use:i=>!i.ret,miss:i=>i.miss.length,wait:i=>i.wait,draft:i=>_plibDrafts()[i.id],shop:i=>!i.a&&i.code,app:i=>!i.s,nocode:i=>!i.code,two:i=>i.two,old:i=>i.ret,every:()=>true}[f.show];
+  const L=M.items.filter(i=>(q?i.text.includes(q):true)&&show(i)&&(!f.group||i.group===f.group)&&(!f.kind||i.kind===f.kind)&&(f.season==='*'||_plibInSea(i,f.season)));
   return _plibBest(L);
 }
 const _plibBest=L=>L.sort((a,b)=>(b.sold||0)-(a.sold||0)||(a.code<b.code?-1:1));
@@ -195,63 +208,49 @@ const _plibBest=L=>L.sort((a,b)=>(b.sold||0)-(a.sold||0)||(a.code<b.code?-1:1));
 /* ── the page ── */
 const _plibTag=(t,c)=>`<span class="plib-tag ${c||''}">${_plibEsc(t)}</span>`;
 const _plibPic=(it,w)=>`<span class="plib-pic"><i>${it.code?_plibEsc(it.code):'No code'}</i>${_plibImg(it.img,w)?`<img src="${_plibEsc(_plibImg(it.img,w))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">`:''}</span>`;
-const _plibSea=it=>it.season===null?'Season not loaded':(_PLIB_SEASONS.find(s=>s[0]===it.season)||['','No season'])[1];
+const _plibSeasons=()=>_plibD&&_plibD.sea&&_plibD.sea.list||_PLIB_SEASONS;
+const _plibSeaCols=()=>[..._plibSeasons().map(s=>[s.id,s.name]),['all','All year'],['','Not marked yet']];
+const _plibInSea=(it,k)=>{const l=it.seasons||[];return k===''?!l.length:k==='all'?l.length>0&&_plibSeasons().every(s=>l.includes(s.id)):l.includes(k);};
+const _plibSea=it=>!it.seasons?'Season not loaded':!it.seasons.length?it.old?'Old mark: '+_PLIB_OLDMARK[it.old]:'Not marked yet':_plibInSea(it,'all')?'All year':_plibSeasons().filter(s=>it.seasons.includes(s.id)).map(s=>s.name).join(', ');
 const _plibLabel=id=>(_PLIB_CHECKS.find(c=>c[0]===id)||['',''])[1];
 function _plibState(it){
   if(it.ret)return _plibTag('Retired');
   if(it.group===_PLIB_OLD)return _plibTag('Old stock');
   const n=_PLIB_CHECKS.filter(c=>it.ok[c[0]]===true).length;
-  return it.miss.length?`<span class="plib-done" title="Missing: ${it.miss.map(_plibLabel).join(', ')}"><i><b style="width:${100*n/7}%"></b></i>${n} of 7 filled</span>`:_PLIB_CHECKS.some(c=>it.ok[c[0]]===null)?_plibTag('Nothing missing so far'):_plibTag('Complete','ok');
+  return it.miss.length?`<span class="plib-done" title="Missing: ${it.miss.map(_plibLabel).join(', ')}"><i><b style="width:${100*n/_PLIB_CHECKS.length}%"></b></i>${n} of ${_PLIB_CHECKS.length} filled</span>`:_PLIB_CHECKS.some(c=>it.ok[c[0]]===null)?_plibTag('Nothing missing so far'):_plibTag('Complete','ok');
 }
 function _plibCard(it,mark){
   const where=!it.code?'':!it.s&&_plibD.shop?_plibTag('Not on Shopify'):!it.a&&_plibD.art?_plibTag('Only on Shopify','warn'):it.s&&it.s.status!=='active'?_plibTag('Shopify: '+it.s.status):'';
   return`<li><a class="plib-card" href="${_plibHref('p',it.id,...mark||[])}">${_plibPic(it,400)}<span class="plib-in"><b class="plib-nm">${_plibEsc(it.name)}</b><span class="plib-cd">${it.code?_plibEsc(it.code):'No code yet'}</span>
     <span class="plib-mute">${it.sizes.length?_plibEsc(it.sizes.join(' ')):'No sizes'}</span><span class="plib-line"><span><b>${_plibNum(it.pieces)}</b>${it.pieces===null?'':' in Shopify'}</span><span class="plib-mute">${_plibSea(it)}</span></span>
-    <span class="plib-tags">${_plibState(it)}${where}${it.two?_plibTag('Two names','warn'):''}</span></span></a></li>`;
+    <span class="plib-tags">${_plibState(it)}${where}${it.two?_plibTag('Two names','warn'):''}${_plibDrafts()[it.id]?_plibTag('Not saved yet','warn'):''}</span></span></a></li>`;
 }
 function _plibCards(L){
-  return`<ol class="plib-grid">${L.slice(0,_plib.n).map(i=>_plibCard(i)).join('')}</ol>${L.length>_plib.n?`<p class="plib-more"><button data-k="more">Show ${Math.min(_PLIB_PAGE,L.length-_plib.n)} more</button><span class="plib-mute">${_plib.n} of ${_plibNum(L.length)}</span></p>`:''}`;
+  return`<ol class="plib-grid">${L.slice(0,_plib.n).map(i=>_plibCard(i)).join('')}</ol>${_plibMore(L)}`;
 }
 const _plibSelect=(k,label,o)=>`<select id="plib-f-${k}" data-f="${k}" aria-label="${label}">${o.map(([v,t])=>`<option value="${_plibEsc(v)}"${_plib.f[k]===v?' selected':''}>${_plibEsc(t)}</option>`).join('')}</select>`;
 const _plibKinds=(M,g)=>[...new Set(M.items.filter(i=>i.group===g).map(i=>i.kind))].sort();
 function _plibGroups(M){const o=[...new Set(_PLIB_KINDS.map(k=>k[1])),'Other'];return[...new Set(M.items.map(i=>i.group))].sort((a,b)=>o.indexOf(a)-o.indexOf(b));}
 function _plibProducts(M){
   const f=_plib.f,L=_plibFind(M),hit=M.bars[f.q.trim().toUpperCase()];
-  return`<div class="plib-bar">${_plibSelect('show','Show',_PLIB_SHOW)}${_plibSelect('group','Category',[['','All categories'],..._plibGroups(M).map(g=>[g,g])])}${f.group?_plibSelect('kind','Sub-category',[['','All of '+f.group],..._plibKinds(M,f.group).map(k=>[k,k])]):''}${_plibSelect('season','Season',[['*','All seasons'],..._PLIB_SEASONS])}
+  return`<div class="plib-bar">${_plibSelect('show','Show',_PLIB_SHOW)}${_plibSelect('group','Category',[['','All categories'],..._plibGroups(M).map(g=>[g,g])])}${f.group?_plibSelect('kind','Sub-category',[['','All of '+f.group],..._plibKinds(M,f.group).map(k=>[k,k])]):''}${_plibSelect('season','Season',[['*','All seasons'],..._plibSeaCols()])}
     <span class="plib-mute" role="status">${_plibWords(L.length,'product')}${_plibD.sold?', best sellers first':''}</span></div>
     ${hit&&hit.length>1?`<p class="plib-note warn">This barcode is on ${hit.length} sizes: ${hit.map(h=>_plibEsc(h.it.code+' '+h.z)).join(', ')}. Open the right one below.</p>`:''}
     ${L.length?_plibCards(L):`<p class="plib-empty">No product matches.${f.q||f.group||f.show!=='use'||f.season!=='*'?' <button data-k="clear">Clear search and filters</button>':''}</p>`}`;
 }
-const _plibBox=(t,b,c)=>`<section class="plib-box ${c||''}"><h2>${t}</h2>${b}</section>`;
-function _plibProduct(M,id,size){
-  const it=M.by.get(id);
-  if(!it)return`<p class="plib-empty">${!_plibD.art||!_plibD.shop?'This product is not in what has loaded so far.':'There is no product with the code '+_plibEsc(id)+'.'} <a href="#library">See all products</a></p>`;
-  const {s,po}=it,main=z=>(it.v[z]||[])[0]||{},prices=[...new Set(Object.values(it.v).flat().map(x=>x.price).filter(Boolean))].sort((a,b)=>a-b);
-  const from=x=>`<span class="plib-from">From ${_plibEsc(po.id)}, not approved yet</span>`,none=po.other?`<span class="plib-mute">Not known. The last PO under this code is for "${_plibEsc(po.other.name)}", so nothing is taken from it.</span>`:_plibPosOk()?'<span class="plib-mute">Not known. No PO for it yet.</span>':'<span class="plib-mute">POs have not loaded.</span>';
-  const open=it.pos.filter(p=>porStageOf(p)!=='completed'),names=[it.name,...(it.two||[]).map(n=>n[1])],D=_plibD;
-  const dl=r=>`<dl class="plib-dl">${r.map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
-  const sizes=it.sizes.length?`<div class="plib-tw"><table class="plib-t"><thead><tr><th>Size</th><th class="n">Pieces</th><th>Barcode</th><th>Status</th></tr></thead><tbody>${it.sizes.map(z=>{const b=_plibBar(it,z,M.bars),m=main(z);return`<tr${z===size?' class="on" aria-current="true"':''}><th scope="row">${_plibEsc(z)}</th><td class="n">${_plibNum(it.stock?it.stock[z]||0:null)}</td><td class="plib-mono">${_plibEsc(b.code||'')}</td><td>${_plibTag(b.text,b.ok?'ok':b.text==='Not known yet'?'':'warn')}${m.also?' '+_plibTag((m.also.length+1)+' items on this size','warn'):''}</td></tr>`;}).join('')}</tbody></table></div>`:'<p class="plib-mute">No sizes known. It has no sizes on Shopify under this code.</p>';
-  const trims=it.trims?`${it.trimsOther?`<p class="plib-note warn">These trims were saved for "${_plibEsc(it.trims.name)}".</p>`:''}<ul class="plib-ul">${it.trims.items.map(t=>`<li><span>${_plibEsc(t.itemName||t.itemCode)}</span><b>${_plibEsc(t.qtyPerPiece)} a piece</b></li>`).join('')}</ul>`:`<p class="plib-mute">${D.trims?'No trims saved for this product.':'Trims have not loaded.'}</p>`;
-  return`<article class="plib-page"><div class="plib-side">${_plibPic(it,900)}${_plibBox('Details',`<ul class="plib-ul plib-chk">${_PLIB_CHECKS.map(([k,l])=>`<li class="${it.ok[k]===true?'y':it.ok[k]===false?'x':''}"><span>${l}</span><b>${it.ok[k]===true?(k==='vendor'?'Not needed':'Saved'):it.ok[k]===false?(k==='fab'&&po.fab?'Not approved':k==='bars'&&it.sizes.length&&it.sizes.every(z=>_plibBar(it,z,M.bars).code)?'Used twice':'Missing'):'Not known'}</b></li>`).join('')}</ul>`)}</div>
-    <div class="plib-main"><header><h2>${_plibEsc(it.name)}</h2><p><span class="plib-cd">${it.code?_plibEsc(it.code):'No code yet'}</span>${_plibState(it)}${s?_plibTag(s.status==='active'?'On Shopify':'Shopify: '+s.status):_plibTag(D.shop?'Not on Shopify':'Shopify not loaded')}${!it.a&&it.code&&D.art?_plibTag('Only on Shopify','warn'):''}</p></header>
-    ${it.two?`<div class="plib-note warn"><b>Code used for two products</b><p>${it.two.map(n=>`${n[0]}: "${_plibEsc(n[1])}"`).join('. ')}.</p><p>If it is one product with a new name, nothing is wrong. If not, one of them needs its own code.</p></div>`:''}
-    <div class="plib-cols"><div>${_plibBox('Product',dl([['Category',`<a href="${_plibHref('web',it.group,it.kind)}">${_plibEsc(it.group)}, ${_plibEsc(it.kind)}</a>`],['Season',_plibSea(it)],['Colour',_plibEsc(it.colour||'Not known')],['Price',prices.length?'Rs '+prices.map(_plibNum).join(' to '):'Not known'],['Pieces in Shopify',_plibNum(it.pieces)],['Sold in 28 days',_plibNum(it.sold)]]))}
-      ${_plibBox('Making',dl([['Fabric type',it.fab?_plibEsc(it.fab):po.fab?_plibEsc(po.fab)+from():none],['Extra work',po.work?(po.work.length?_plibEsc(po.work.join(', ')):'None')+from():po.id?'<span class="plib-mute">Not written on '+_plibEsc(po.id)+'</span>':none]]))}${_plibBox('Trims for one piece',trims)}</div>
-    <div>${_plibBox('Sizes and barcodes',sizes)}${_plibBox('Open POs',open.length?`<ul class="plib-ul">${open.map(p=>`<li><a href="#po=${encodeURIComponent(p.id||p.fbKey)}">${_plibEsc(p.id||p.fbKey)}</a><span>${_plibEsc(porStageLabel(porStageOf(p)))}${names.some(n=>_plibSame(n,p.name))&&!it.two?'':`, "${_plibEsc(p.name)}"`}</span><b>${_plibWords(phPoUnits(p).units||0,'piece')}</b></li>`).join('')}</ul>`:`<p class="plib-mute">${_plibPosOk()?'No PO is open for it.':'POs have not loaded.'}</p>`)}</div></div></div></article>`;
-}
 // Category > sub-category. Retired products are one group of their own, so every product and every piece is counted once.
 function _plibWeb(M,g,k){
   const D=_plibD,grp=i=>i.ret?'Retired':i.group,sum=L=>L.some(i=>i.pieces!==null)?L.reduce((n,i)=>n+(i.pieces||0),0):null;
-  const all=L=>[_plibNum(L.length),_plibNum(sum(L)),..._PLIB_SEASONS.map(s=>D.season?_plibNum(L.filter(i=>i.season===s[0]).length):'-')];
+  const cols=_plibSeaCols(),all=L=>[_plibNum(L.length),_plibNum(sum(L)),...cols.map(s=>D.art?_plibNum(L.filter(i=>_plibInSea(i,s[0])).length):'-')];
   if(g){
     const L=_plibBest(M.items.filter(i=>grp(i)===g&&(!k||i.kind===k)));
     return`<nav class="plib-crumb" aria-label="Where you are"><a href="#library/web">All categories</a><span>/</span>${k?`<a href="${_plibHref('web',g)}">${_plibEsc(g)}</a><span>/</span><b>${_plibEsc(k)}</b>`:`<b>${_plibEsc(g)}</b>`}<span class="plib-mute">${_plibWords(L.length,'product')}, ${sum(L)===null?'pieces not known':_plibWords(sum(L),'piece')+' in Shopify'}</span></nav>${_plibCards(L)}`;
   }
-  const head='<div class="plib-wr plib-wh"><span></span><span>Products</span><span>Pieces</span>'+_PLIB_SEASONS.map(s=>`<span>${s[1]}</span>`).join('')+'</div>',cells=a=>a.map((x,i)=>`<span data-h="${['','',..._PLIB_SEASONS.map(s=>s[1])][i]}">${x}</span>`).join('');
+  const head='<div class="plib-wr plib-wh"><span></span><span>Products</span><span>Pieces</span>'+cols.map(s=>`<span>${s[1]}</span>`).join('')+'</div>',cells=a=>a.map((x,i)=>`<span data-h="${['','',...cols.map(s=>s[1])][i]}">${x}</span>`).join('');
   const row=(L,name,href)=>`<a class="plib-wr" href="${href}"><span>${_plibEsc(name)}</span>${cells(all(L))}</a>`;
   const groups=[..._plibGroups(M).filter(x=>M.items.some(i=>grp(i)===x)),...M.items.some(i=>i.ret)?['Retired']:[]];
-  return`<div class="plib-sum">${[['Products',_plibNum(M.items.length)],['Pieces in Shopify',_plibNum(M.total)],..._PLIB_SEASONS.map((s,n)=>[s[1],all(M.items)[n+2]])].map(([a,b])=>`<div><b>${b}</b><span>${a}</span></div>`).join('')}</div>
-    <p class="plib-mute plib-say">Pieces are what Shopify can sell${D.stock?', counted on '+new Date(D.stock.day).toLocaleDateString('en-GB',{day:'numeric',month:'long',timeZone:'UTC'}):''}. They include pieces put up early for overselling, so this is not shelf stock.</p>
+  return`<div class="plib-sum">${[['Products',_plibNum(M.items.length)],['Pieces in Shopify',_plibNum(M.total)],...cols.map((s,n)=>[s[1],all(M.items)[n+2]])].map(([a,b])=>`<div><b>${b}</b><span>${a}</span></div>`).join('')}</div>
+    <p class="plib-mute plib-say">Pieces are what Shopify can sell${D.stock?', counted on '+new Date(D.stock.day).toLocaleDateString('en-GB',{day:'numeric',month:'long',timeZone:'UTC'}):''}. They include pieces put up early for overselling, so this is not shelf stock. A product can be in several seasons, so the season columns can add up to more than the total.</p>
     <div class="plib-web">${groups.map(x=>{const L=M.items.filter(i=>grp(i)===x);return`<section class="plib-box"><h2><a href="${_plibHref('web',x)}">${_plibEsc(x)}</a></h2>${x===_PLIB_OLD?'<p class="plib-mute">Jeans, jorts and waist sizes. Old stock that is still on Shopify.</p>':''}${head}${[...new Set(L.map(i=>i.kind))].sort().map(z=>row(L.filter(i=>i.kind===z),z,_plibHref('web',x,z))).join('')}<div class="plib-wr plib-wt"><span>Total</span>${cells(all(L))}</div></section>`;}).join('')}
     ${M.loose?`<section class="plib-box"><h2>Not matched to a product</h2><p class="plib-mute">Shopify counts ${_plibWords(M.loose,'piece')} on items whose code is not in this list. They are in the total above.</p></section>`:''}</div>`;
 }
@@ -262,11 +261,16 @@ function _plibMissing(M,k){
 }
 
 /* ── painting: only what changed on the page is replaced, so the search box, the focus and the scroll stay ── */
+// A page made of data-p parts (the product page) keeps every part that is the same, so a tick does not reload its pictures.
 function _plibPut(id,html){
   const el=document.getElementById(id);if(!el||el._h===html)return;
-  const f=document.activeElement,keep=f&&f.id&&el.contains(f)?f.id:'';
-  el.innerHTML=html;el._h=html;
-  if(keep){const n=document.getElementById(keep);if(n)n.focus({preventScroll:true});}
+  const f=document.activeElement,keep=f&&f.id&&el.contains(f)?f.id:'',at=keep&&/^(text|search)$/.test(f.type)?[f.selectionStart,f.selectionEnd]:null;
+  const old=[...el.querySelectorAll('[data-p]')],t=old.length?document.createElement('template'):null;
+  if(t)t.innerHTML=html;
+  const now=t?[...t.content.querySelectorAll('[data-p]')]:[],same=now.length&&now.length===old.length&&now.every((n,i)=>n.dataset.p===old[i].dataset.p);
+  if(same)now.forEach((n,i)=>{if(n.outerHTML!==old[i].outerHTML)old[i].replaceWith(n);});else el.innerHTML=html;
+  el._h=html;
+  if(keep){const n=document.getElementById(keep);if(n&&n!==document.activeElement){n.focus({preventScroll:true});if(at)n.setSelectionRange(...at);}}
 }
 function _plibStatus(){
   const D=_plibD||{P:{}},bad=Object.keys(_PLIB_PARTS).filter(k=>D.P[k]&&D.P[k].err),at=Math.max(0,...Object.values(D.P).map(p=>p.at||0));
@@ -274,23 +278,29 @@ function _plibStatus(){
   _plibPut('plib-err',bad.length?`<p class="plib-note bad" role="alert"><b>Could not load ${bad.map(k=>_PLIB_PARTS[k]).join(', ')}.</b> ${bad.some(k=>D[k])?'The last saved copy is shown where there is one.':'Those details say "Not known" below.'} <button data-k="retry">Try again</button></p>`:'');
 }
 function _plibPaint(){
-  if(currentPage!=='library'||!document.getElementById('plib'))return;
+  if(currentPage!=='library'||!plibCanSee()||!document.getElementById('plib'))return;
   const {tab,a}=_plib.r,D=_plibD;
   _plibStatus();
-  _plibPut('plib-tabs',[['products','Products','#library'],['web','Web of products','#library/web'],['missing','Missing details','#library/missing']].map(([k,l,h])=>`<a href="${h}"${k===tab?' aria-current="page"':''}>${l}</a>`).join(''));
+  _plibPut('plib-tabs',Object.entries(_PLIB_TABS).map(([k,[l]])=>`<a href="#library${k==='products'?'':'/'+k}"${k===tab||tab==='p'&&k==='products'?' aria-current="page"':''}>${l}</a>`).join(''));
+  if(_plib.on!==tab){_plib.on=tab;const n=document.getElementById('plib-tabs'),c=n.querySelector('[aria-current]');if(c)n.scrollLeft=c.offsetLeft-n.offsetLeft-60;}   // on a phone the open tab can be off to the side
+  _plibBar();
   if(!D||(!D.art&&!D.shop)){_plibPut('plib-body',_plibRun||!D?gvSkeleton(6):'<p class="plib-empty">No products could be loaded.</p>');return;}
   const M=_plibModel();
-  _plibPut('plib-body',tab==='p'?_plibProduct(M,...a):tab==='web'?_plibWeb(M,...a):tab==='missing'?_plibMissing(M,...a):_plibProducts(M));
+  _plibPut('plib-body',tab==='p'?_plibProduct(M,...a):_PLIB_TABS[tab][1](M,...a));
 }
+const _PLIB_TABS={products:['Products',_plibProducts],approve:['To approve',(...a)=>_plibApprove(...a)],missing:['Missing details',_plibMissing],web:['Web of products',_plibWeb],
+  seasons:['Seasons',()=>_plibSeasonsTab()],time:['Making time',M=>_plibTime(M)],changes:['Changes',M=>_plibChanges(M)]};
 function plibRenderPage(m){
   if(!plibCanSee()){m.innerHTML='<div class="empty">The Product Library is for Afnan, Ammar and Mustafa for now.</div>';return;}
   if(!document.getElementById('plib')){
-    m.innerHTML=`<div id="plib"><header class="plib-head"><h1>Product Library</h1><input type="search" id="plib-q" placeholder="Name, code, colour, fabric or barcode" aria-label="Search products" autocomplete="off"><div id="plib-st"></div><nav id="plib-tabs" aria-label="Product Library"></nav></header><div id="plib-err"></div><div id="plib-body"></div></div>`;
+    _plib.on='';
+    m.innerHTML=`<div id="plib"><header class="plib-head"><h1>Product Library</h1><input type="search" id="plib-q" placeholder="Name, code, colour, fabric or barcode" aria-label="Search products" autocomplete="off"><div id="plib-st"></div><nav id="plib-tabs" aria-label="Product Library"></nav></header><div id="plib-err"></div><div id="plib-body"></div>${_PLIB_BAR}</div>`;
     const el=document.getElementById('plib'),q=document.getElementById('plib-q');
     q.value=_plib.f.q;
     q.addEventListener('input',()=>{_plib.f.q=q.value;_plib.n=_PLIB_PAGE;if(_plib.r.tab==='products')_plibPaint();else{delete _plib.y['#library'];location.hash='#library';}});
     q.addEventListener('keydown',e=>{if(e.key==='Enter')_plibEnter(q);});
     el.addEventListener('click',_plibClick);
+    _plibEditOn(el);
     el.addEventListener('change',e=>{const k=e.target.dataset.f;if(!k)return;_plib.f[k]=e.target.value;if(k==='group')_plib.f.kind='';_plib.n=_PLIB_PAGE;_plibPaint();});
   }
   _plibPaint();_plibLoad();
@@ -305,11 +315,13 @@ function _plibEnter(q){
 }
 function _plibClick(e){
   const l=e.target.closest('a');
-  if(l){delete _plib.y[l.hash];return;}   // a followed link starts at the top; Back returns to the old place
+  if(l){if(l.dataset.sea!=null)Object.assign(_plib.f,{q:'',group:'',kind:'',show:'use',season:l.dataset.sea});document.getElementById('plib-q').value=_plib.f.q;delete _plib.y[l.hash];return;}   // a followed link starts at the top; Back returns to the old place
   const b=e.target.closest('[data-k]'),k=b&&b.dataset.k;
+  if(!k)return;
   if(k==='more')_plib.n+=_PLIB_PAGE;
   else if(k==='clear'){_plib.f={q:'',group:'',kind:'',season:'*',show:'use'};document.getElementById('plib-q').value='';}
   else if(k==='refresh'||k==='retry'){_plibLoad(k==='retry'?'failed':'all');return;}
+  else{_plibDo(k,b.dataset.v,b);return;}
   _plibPaint();
 }
 
@@ -318,7 +330,7 @@ function _plibParse(h){
   const m=/^#library(?:\/(.*))?$/.exec(h||'');if(!m)return null;
   let a;try{a=(m[1]||'').split('/').filter(Boolean).map(decodeURIComponent);}catch(e){a=[];}
   const tab=a.shift();
-  return['p','web','missing'].includes(tab)&&(tab!=='p'||a[0])?{tab,a:tab==='p'?[a[0].startsWith('shopify-')?a[0]:a[0].toUpperCase(),a[1]]:a}:{tab:'products',a:[]};
+  return tab==='p'&&a[0]||tab&&Object.keys(_PLIB_TABS).includes(tab)?{tab,a:tab==='p'?[a[0].startsWith('shopify-')?a[0]:a[0].toUpperCase(),a[1]]:a}:{tab:'products',a:[]};
 }
 function _plibGo(){   // the address changed, or the app has just started on one of our links
   const r=_plibParse(location.hash);

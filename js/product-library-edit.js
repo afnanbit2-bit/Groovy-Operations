@@ -1,0 +1,368 @@
+/* product-library-edit.js: the Product Library, changing and approving (js/product-library.js reads and shows; it loads first).
+   What is typed is a draft on this device, per person, until Save. A save is ONE transaction on articles/{code}: it reads the record,
+   stops if someone else changed the same detail, and writes only what changed, plus a line in `log` for each change.
+   It never writes `code`, `category`, a PO, or a price, barcode, size or piece count (those are Shopify's). */
+const _PLIB_F={name:'Name',colour:'Colour',hex:'Colour marker',group:'Category',kind:'Sub-category',seasons:'Season',active:'Status',images:'Pictures',fabricTypes:'Fabric type',work:'Extra work',leadDays:'Making time',sizeChart:'Size chart'};
+const _PLIB_PIC=['image/jpeg','image/png','image/webp'],_PLIB_PIC_MB=10,_PLIB_MAX=20,_PLIB_DAYS=10;
+const _PLIB_BAR='<div id="plib-save" hidden><div id="plib-save-t" aria-live="polite"></div><div class="plib-acts"><button id="plib-undo" data-k="undo">Undo</button><button id="plib-sv" data-k="save">Save</button><button id="plib-ok" class="key" data-k="approve">Approve</button></div></div>';
+const _plibWho=u=>u?u[0].toUpperCase()+u.slice(1):'';
+
+/* ── the draft: {code:{field:{b:what was saved when the typing began, v:what is typed}}} ── */
+let _plibDr=null,_plibDrOf='',_plibDrBad=false;
+function _plibDrafts(){
+  const k='groovy-plib-draft:'+session.u;
+  if(_plibDrOf!==k){_plibDrOf=k;try{_plibDr=JSON.parse(localStorage.getItem(k))||{};}catch(e){_plibDr={};}}
+  return _plibDr;
+}
+function _plibDrKeep(){try{localStorage.setItem(_plibDrOf,JSON.stringify(_plibDr));_plibDrBad=false;}catch(e){_plibDrBad=true;}}
+window.addEventListener('storage',e=>{if(e.key===_plibDrOf){_plibDrOf='';_plibPaint();}});   // changed in another tab
+const _plibRaw=(a,f)=>f==='active'?!a||a.active!==false:a&&a[f]!=null?a[f]:null;
+const _plibStr=v=>JSON.stringify(v==null||v===''||Array.isArray(v)&&!v.length?null:v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort()):x);
+// What the page shows: the draft, else the record, else a suggestion (sugFab, sugWork: taken from the last PO, not approved).
+function _plibView(it){
+  const d=_plibDrafts()[it.id]||{},a=it.a,v={};
+  Object.keys(_PLIB_F).forEach(f=>{v[f]=d[f]?d[f].v:_plibRaw(a,f);});
+  ['name','colour','group','kind'].forEach(f=>{if(v[f]===null)v[f]=it[f];});
+  v.sugFab=!d.fabricTypes&&_plibStr(v.fabricTypes)==='null'&&!!it.po.fab;if(v.sugFab)v.fabricTypes=[it.po.fab];
+  v.sugWork=!v.work&&!!it.po.work;if(v.sugWork)v.work=it.po.work;
+  v.fabricTypes=v.fabricTypes||[];v.images=v.images||[];v.seasons=v.seasons||[];
+  return v;
+}
+function _plibSet(it,f,v){
+  const all=_plibDrafts(),d=all[it.id]=all[it.id]||{},b=d[f]?d[f].b:_plibRaw(it.a,f);
+  delete d[f];
+  if(_plibStr(v)!==_plibStr(b)&&_plibStr(v)!==_plibStr(_plibView(it)[f]))d[f]={b,v};
+  if(!Object.keys(d).length)delete all[it.id];
+  _plibDrKeep();
+}
+function _plibClean(f,v){
+  if(typeof v==='string')return v.trim().slice(0,160);
+  if(f==='fabricTypes')return[...new Set(v.map(x=>x.trim()).filter(Boolean))];
+  if(f==='leadDays')return v>0?Math.min(365,Math.round(v)):null;
+  if(f==='work')return Object.fromEntries(Object.entries(v).map(([k,x])=>[k,{vendor:x.vendor.trim()}]));
+  if(f==='sizeChart'&&v){
+    const rows=v.rows.map(r=>({m:r.m.trim(),v:Object.fromEntries(Object.entries(r.v).map(([z,x])=>[z,x.trim()]).filter(x=>x[1]))})).filter(r=>r.m||Object.keys(r.v).length);
+    return v.img||rows.length?{img:v.img||'',rows}:null;
+  }
+  return v;
+}
+// A short text of a value, for the list of changes.
+function _plibSay(f,v){
+  const t=v===null||_plibStr(v)==='null'?'empty':f==='active'?(v?'In use':'Retired'):f==='images'?_plibWords(v.length,'picture'):f==='fabricTypes'?v.join(', '):f==='leadDays'?_plibWords(v,'day'):
+    f==='seasons'?v.map(x=>(_plibSeasons().find(s=>s.id===x)||{name:x}).name).join(', '):f==='work'?_PLIB_WORK.filter(k=>v[k[0]]).map(k=>k[1]+(v[k[0]].vendor?' ('+v[k[0]].vendor+')':'')).join(', ')||'No extra work':
+    f==='sizeChart'?[v.img?'a picture':'',v.rows.length?_plibWords(v.rows.length,'measure'):''].filter(Boolean).join(', '):String(v);
+  return t.length>90?t.slice(0,87)+'...':t;
+}
+const _plibNoEdit=it=>!it.code?'This product needs a code first. After that everything here can be edited.':!_plibD.art?'The products have not loaded, so nothing can be changed now.':'';
+const _plibNeed=(it,v)=>[!it.code&&'a code',!v.images.length&&!(it.s&&it.s.img)&&'a picture',!_plibClean('fabricTypes',v.fabricTypes).length&&'a fabric type',!v.work&&'extra work, or "No extra work"',v.work&&Object.values(v.work).some(x=>!x.vendor.trim())&&'a vendor'].filter(Boolean);
+
+/* ── saving ── */
+const _plibBusy=new Set();
+// {ok}, {err} or {clash:[{f,mine,theirs,by}]}. Anything but ok leaves the draft as it was.
+async function plibSave(code,approve){
+  const it=_plibModel().by.get(code),bad=!plibCanSee()?'Only Afnan, Ammar and Mustafa can change products.':!it?'This product is not in the list.':_plibNoEdit(it);
+  if(bad)return{err:bad};
+  if(_plibBusy.has(code))return{err:'It is already being saved.'};
+  if(navigator.onLine===false)return{err:'No connection. Nothing was saved. Your changes are kept here.'};
+  const d=_plibDrafts()[code]||{},view=_plibView(it),want={};
+  Object.keys(d).forEach(f=>{want[f]=[d[f].b,_plibClean(f,d[f].v)];});
+  if(want.name&&!want.name[1])return{err:'A product needs a name.'};
+  if(approve&&view.sugFab)want.fabricTypes=[null,view.fabricTypes];
+  if(approve&&view.sugWork)want.work=[null,view.work];
+  const at=new Date().toISOString(),by=session.u,pre=/^[A-Z]+/.exec(code)[0];
+  let rec,clash,need;
+  _plibBusy.add(code);_plibPaint();
+  try{
+    await runTransaction(db,async tx=>{
+      const ref=doc(db,'articles',code),s=await tx.get(ref),a=s.exists()?s.data():null,ch={},log=[];
+      const cref=doc(db,'tac_categories',pre),cs=a?null:await tx.get(cref),num=Number(/\d+/.exec(code)[0]);
+      rec=a;clash=[];need=[];
+      Object.entries(want).forEach(([f,[base,mine]])=>{
+        const now=_plibRaw(a,f);
+        if(_plibStr(now)===_plibStr(mine))return;
+        if(_plibStr(now)!==_plibStr(base))clash.push({f,mine,theirs:now,by:((a&&a.log||[]).filter(l=>l.f===f).pop()||{by:a&&a.updatedBy}).by});
+        else{ch[f]=mine;log.push({at,by,f,from:_plibSay(f,now),to:_plibSay(f,mine)});}
+      });
+      if(clash.length)return;
+      // Only on Shopify until now: the record gets what Pattern Hub writes when it makes one (_ptnCreateArticlesTx), under the exact code.
+      const cat=typeof _ptnCategory==='function'&&_ptnCategory(pre),base=a||{code,name:view.name,brand:cat?cat.brand:{C:'cultured',A:'against'}[code[0]]||'groovy',category:pre,
+        needsPattern:cat?cat.needsPattern!==false:true,patternId:null,active:true,source:'library',createdAt:at,createdBy:by};
+      const next=Object.assign({},base,ch),fab=(next.fabricTypes||[]).length;
+      if(a&&a.approved&&!fab){ch.approved=null;log.push({at,by,f:'approved',from:'Approved',to:'Not approved'});}
+      else if(approve&&!next.approved){
+        need=_plibNeed(it,{images:next.images||[],fabricTypes:next.fabricTypes||[],work:next.work});
+        if(need.length)return;
+        ch.approved={by,at};log.push({at,by,f:'approved',from:'Not approved',to:'Approved'});
+      }
+      if(!log.length)return;
+      if(!a)log.unshift({at,by,f:'new',from:'',to:''});
+      Object.assign(ch,{log:[...(a&&a.log||[]),...log],updatedAt:at,updatedBy:by});
+      rec=Object.assign(base,ch);
+      if(a)tx.update(ref,ch);
+      else{
+        tx.set(ref,rec);
+        if(cs.exists()&&(cs.data().nextNumber||0)<=num)tx.update(cref,{nextNumber:num+1,updatedAt:at,updatedBy:by});   // the next new code must not be this one
+      }
+    });
+  }catch(e){
+    console.warn('[library] save:',e);
+    return{err:(e&&e.code)==='permission-denied'?'The app did not allow this save. Nothing was saved. Your changes are kept here.':'It could not be saved. Check the connection and try again. Your changes are kept here.'};
+  }finally{_plibBusy.delete(code);}
+  if(rec){   // the list, the device copy and Pattern Hub's list follow without a reload, also when the save stopped
+    _plibD.art[code]=Object.assign({},rec,{id:code});_plibM=null;
+    if(typeof tacArticles!=='undefined'){const t=tacArticles.find(x=>x.code===code);if(t)Object.assign(t,rec);else if(tacArticles.length)tacArticles.push(Object.assign({},rec));}
+    if(window.siCache)window.siCache.put('plib1',_plibD);
+  }
+  if(clash.length)return{clash};
+  if(need.length)return{err:'Still needed: '+need.join(', ')+'. Nothing was saved.'};
+  const left=_plibDrafts()[code];
+  if(left){
+    Object.keys(d).forEach(f=>{if(left[f]&&want[f]){if(_plibStr(_plibClean(f,left[f].v))===_plibStr(want[f][1]))delete left[f];else left[f].b=want[f][1];}});   // typed while it was saving: still a draft
+    if(!Object.keys(left).length)delete _plibDrafts()[code];
+    _plibDrKeep();
+  }
+  return{ok:true};
+}
+async function _plibSaveNow(approve){
+  const code=_plib.r.a[0],it=_plibModel().by.get(code);
+  if(it.two&&!(it.a&&it.a.log&&it.a.log.length)&&!await poAsk(`Two names use the code ${code}: ${it.two.map(n=>'"'+n[1]+'"').join(' and ')}. What you save goes to "${_plibView(it).name}". If they are two products, one needs its own code first.`,{ok:'Save anyway',no:'Go back'}))return;
+  const r=await plibSave(code,approve);
+  _plib.msg=r.ok?null:{code,err:r.err,clash:r.clash};
+  if(r.ok){_plibFresh();showToast(approve?'Saved and approved.':'Saved. It applies from the next PO.');}
+  _plibPaint();
+}
+const _plibFresh=()=>{const b=document.getElementById('plib-body');b._h='';b.querySelectorAll('[data-p]').forEach(x=>{x.dataset.d=1;});};   // draw every part again, whatever is typed in it
+// Several at once from "To approve": each its own transaction, so one that fails does not stop the others.
+async function plibApproveMany(codes){
+  const list=codes.slice(0,_PLIB_MAX),res=await Promise.all(list.map(c=>plibSave(c,true)));
+  _plib.failed=list.map((c,i)=>res[i].ok?'':`${_plibModel().by.get(c).name} (${c}): ${res[i].clash?'someone changed it meanwhile. Open it to look.':res[i].err}`).filter(Boolean);
+  list.forEach((c,i)=>{if(res[i].ok)_plib.tick.delete(c);});
+  const n=list.length-_plib.failed.length;if(n)showToast(_plibWords(n,'product')+' approved.');
+  _plibPaint();
+}
+
+/* ── what the page does ── */
+function _plibEdit(t){   // one input on the product page
+  const it=_plibModel().by.get(_plib.r.a[0]);if(!it||_plibNoEdit(it))return;
+  const {e,i,z}=t.dataset,v=_plibView(it);let x=t.value;
+  if(e==='kind'){const [g,k]=x.split('|');_plibSet(it,'group',g);x=k;}
+  else if(e==='active')x=x==='1';
+  else if(e==='leadDays')x=x===''?null:Number(x);
+  else if(e==='seasons')x=_plibSeasons().map(s=>s.id).filter(s=>s===i?t.checked:v.seasons.includes(s));
+  else if(e==='fabricTypes'){const l=v.fabricTypes.slice();l[i]=x;x=Array.from(l,s=>s||'');}
+  else if(e==='work'){
+    const w=i==='none'?{}:Object.assign({},v.work);
+    if(z!=='on')w[i]={vendor:x};else if(i!=='none'){if(t.checked)w[i]={vendor:_PLIB_WORK.find(k=>k[0]===i)[2]};else delete w[i];}
+    x=i==='none'&&!t.checked?null:w;
+  }
+  else if(e==='sizeChart'){const c=_plibChart(v);if(z)c.rows[i].v[z]=x;else c.rows[i].m=x;x=c;}
+  _plibSet(it,e,x);delete t.dataset.none;
+  const p=t.closest('[data-p]');if(p)p.dataset.d=1;   // what is typed is not in the drawn text: draw this part again next time
+  document.getElementById('plib-body')._h='';
+  if(t.type==='checkbox'||t.tagName==='SELECT')_plibPaint();else _plibBar();   // typing never redraws the page
+}
+const _plibChart=v=>v.sizeChart?JSON.parse(JSON.stringify(v.sizeChart)):{img:'',rows:[]};
+const _plibChartSizes=(it,v)=>[...new Set([...it.sizes.length?it.sizes:['XS','S','M','L','XL','2XL'],...(v.sizeChart?v.sizeChart.rows:[]).flatMap(r=>Object.keys(r.v))])];
+// Rows copied from a sheet: the measure, then one number a size. A first row with the size names is understood.
+function _plibPaste(it,text){
+  const v=_plibView(it),c=_plibChart(v),rows=text.replace(/\r/g,'').split('\n').filter(l=>l.trim()).map(l=>l.split('\t').map(x=>x.trim()));
+  let sizes=_plibChartSizes(it,v);
+  const head=rows[0].slice(1).map(x=>_plibSize(x.toUpperCase()));
+  if(head.some(x=>sizes.includes(x)||_PLIB_SIZES.includes(x))){sizes=head;rows.shift();}
+  rows.forEach(r=>{let o=c.rows.find(x=>x.m.trim().toLowerCase()===r[0].toLowerCase());if(!o)c.rows.push(o={m:r[0],v:{}});r.slice(1).forEach((x,i)=>{if(sizes[i]&&x)o.v[sizes[i]]=x;});});
+  c.rows=c.rows.filter(r=>r.m.trim()||Object.keys(r.v).length);
+  _plibSet(it,'sizeChart',c);
+}
+async function _plibUpload(files,code,f){
+  const bad=files.filter(x=>!_PLIB_PIC.includes(x.type)||x.size>_PLIB_PIC_MB*1048576),good=files.filter(x=>!bad.includes(x)),fail=[];
+  _plib.up[code]=(_plib.up[code]||0)+good.length;_plibPaint();
+  const got=(await Promise.all(good.map(x=>uploadToCloudinary(x).catch(e=>{console.warn('[library] picture:',e);fail.push(x);return'';})))).filter(Boolean);
+  _plib.up[code]-=good.length;
+  if(!plibCanSee())return;
+  const it=_plibModel().by.get(code),v=_plibView(it);
+  if(got.length)_plibSet(it,f,f==='images'?[...v.images,...got]:Object.assign(_plibChart(v),{img:got[0]}));
+  if(bad.length||fail.length)showToast([bad.length?`${bad.map(x=>x.name).join(', ')} was not added. Use a JPG, PNG or WebP picture under ${_PLIB_PIC_MB} MB.`:'',fail.length?`${fail.map(x=>x.name).join(', ')} did not upload. Please try again.`:''].filter(Boolean).join(' '),true);
+  _plibPaint();
+}
+function _plibEditOn(el){
+  const on=e=>{const t=e.target,d=t.dataset;
+    if(t.type==='file'){if(e.type==='change'){const l=[...t.files];t.value='';if(l.length)_plibUpload(l,_plib.r.a[0],d.up);}}
+    else if(d.e)_plibEdit(t);
+    else if(d.sf){_plib.sf=_plib.sf||_plibSeasonForm();_plib.sf[d.i][d.sf]=t.value;}
+    else if(d.t){if(t.checked)_plib.tick.add(d.t);else _plib.tick.delete(d.t);_plibPaint();}
+    else if(d.who!=null){_plib.who=t.value;_plib.n=_PLIB_PAGE;_plibPaint();}
+  };
+  el.addEventListener('input',e=>{if(!/^(checkbox|file|select-one)$/.test(e.target.type))on(e);});
+  el.addEventListener('change',e=>{if(/^(checkbox|file|select-one)$/.test(e.target.type))on(e);});
+  el.addEventListener('paste',e=>{
+    const text=e.clipboardData&&e.clipboardData.getData('text')||'';if(e.target.dataset.e!=='sizeChart'||!text.includes('\t'))return;
+    e.preventDefault();_plibPaste(_plibModel().by.get(_plib.r.a[0]),text);_plibFresh();_plibPaint();
+  });
+}
+async function _plibDo(k,v,b){   // the buttons (data-k)
+  const M=_plibModel(),it=_plib.r.tab==='p'&&M.by.get(_plib.r.a[0]),view=it&&_plibView(it),all=_plibDrafts(),pics=it&&view.images;
+  if(k==='save'||k==='approve')return _plibSaveNow(k==='approve');
+  if(k==='ok')return plibApproveMany([v]);
+  if(k==='okmany')return plibApproveMany([..._plib.tick]);
+  if(k==='tick')_plibToApprove(M).filter(i=>_plibCanTick(i)).slice(0,_PLIB_MAX).forEach(i=>_plib.tick.add(i.id));
+  else if(k==='untick')_plib.tick.clear();
+  else if(k==='undo'){if(!await poAsk('Throw away the changes that are not saved?',{ok:'Throw away',no:'Keep them'}))return;delete all[it.id];_plibDrKeep();_plib.msg=null;_plibFresh();}
+  else if(k==='mine'||k==='theirs'){
+    const c=_plib.msg.clash.splice(v,1)[0],d=all[it.id]=all[it.id]||{};
+    if(k==='mine')d[c.f]={b:c.theirs,v:c.mine};else delete d[c.f];
+    if(!Object.keys(d).length)delete all[it.id];
+    if(!_plib.msg.clash.length)_plib.msg=null;
+    _plibDrKeep();_plibFresh();
+  }
+  else if(k==='first')_plibSet(it,'images',[pics[v],...pics.filter((x,i)=>i!=v)]);
+  else if(k==='nopic')_plibSet(it,'images',pics.filter((x,i)=>i!=v));
+  else if(k==='fab')_plibSet(it,'fabricTypes',[...view.fabricTypes,'']);
+  else if(k==='row'||k==='norow'||k==='nochart'){const c=_plibChart(view);if(k==='row')c.rows.push({m:'',v:{}});else if(k==='norow')c.rows.splice(v,1);else c.img='';_plibSet(it,'sizeChart',c.img||c.rows.length?c:null);}
+  else if(k==='seasons')return _plibSaveSeasons();
+  else if(k==='noseasons')_plib.sf=_plib.sErr=null;
+  _plibPaint();
+  if(k==='fab'||k==='row'){const l=document.querySelectorAll(k==='fab'?'[data-e="fabricTypes"]':'.plib-ch tr>th [data-e]');if(l.length)l[l.length-1].focus();}
+}
+
+/* ── the bar at the foot of a product ── */
+function _plibBar(){
+  const el=document.getElementById('plib-save');if(!el)return;
+  const M=_plibD&&_plib.r.tab==='p'&&_plibModel(),it=M&&M.by.get(_plib.r.a[0]),show=it&&!_plibNoEdit(it),d=it&&_plibDrafts()[it.id],f=Object.keys(d||{});
+  el.hidden=!show||!f.length&&!it.wait;if(el.hidden)return;
+  const m=_plib.msg&&_plib.msg.code===it.id?_plib.msg:{},need=it.wait?_plibNeed(it,_plibView(it)):[],busy=_plibBusy.has(it.id),up=_plib.up[it.id]>0,B=k=>document.getElementById(k);
+  _plibPut('plib-save-t',(m.err?`<p class="plib-note bad" role="alert">${_plibEsc(m.err)}</p>`:'')
+    +(m.clash||[]).map((c,i)=>`<div class="plib-note bad" role="alert"><b>${c.by===session.u?'You':_plibEsc(_plibWho(c.by)||'Someone')} changed "${_PLIB_F[c.f]}" while you were editing. Nothing was saved.</b><p>Saved now: ${_plibEsc(_plibSay(c.f,c.theirs))}. Yours: ${_plibEsc(_plibSay(c.f,c.mine))}.</p><button data-k="mine" data-v="${i}">Use mine</button><button data-k="theirs" data-v="${i}">Keep the saved one</button></div>`).join('')
+    +`<p>${f.length?`<b>Not saved yet:</b> ${f.filter(x=>x!=='group'||!f.includes('kind')).map(x=>_PLIB_F[x].toLowerCase()).join(', ')}. A change applies from the next PO. Running POs keep the old details.`:need.length?'<b>Not approved yet.</b>':'<b>Not approved yet.</b> Check the fabric type and the extra work, then approve.'}${need.length?` To approve it, add ${_plibEsc(need.join(', '))}.`:''}${_plibDrBad?' <b>This device could not keep your changes. Save before you leave.</b>':''}</p>`);
+  B('plib-undo').hidden=B('plib-sv').hidden=!f.length;
+  B('plib-ok').hidden=!it.wait;B('plib-ok').textContent=f.length?'Save and approve':'Approve';
+  B('plib-ok').disabled=busy||up||need.length>0||!!(m.clash&&m.clash.length);
+  B('plib-sv').disabled=busy||up||!!(m.clash&&m.clash.length);B('plib-sv').textContent=busy?'Saving':up?'Uploading':'Save';
+}
+
+/* ── the product page. Each data-p part is drawn again only when it changes ── */
+const _plibBox=(k,t,b,c)=>`<section class="plib-box ${c||''}" data-p="${k}"><h2>${t}</h2>${b}</section>`;
+function _plibProduct(M,id,size){
+  const it=M.by.get(id),D=_plibD;
+  if(!it)return`<p class="plib-empty">${!D.art||!D.shop?'This product is not in what has loaded so far.':'There is no product with the code '+_plibEsc(id)+'.'} <a href="#library">See all products</a></p>`;
+  const {s,po,a}=it,v=_plibView(it),off=_plibNoEdit(it),dis=off?' disabled':'',main=z=>(it.v[z]||[])[0]||{},prices=[...new Set(Object.values(it.v).flat().map(x=>x.price).filter(Boolean))].sort((x,y)=>x-y);
+  const from=`<span class="plib-from">From ${_plibEsc(po.id)}, not approved yet</span>`,none=po.other?`The last PO under this code is for "${_plibEsc(po.other.name)}", so nothing is taken from it.`:_plibPosOk()?'No PO for it yet.':'POs have not loaded.';
+  const open=it.pos.filter(p=>porStageOf(p)!=='completed'),names=[it.name,...(it.two||[]).map(n=>n[1])],lead=_plibLead(it,v),pic=v.images[0]||(s&&s.img)||'',up=_plib.up[it.id];
+  const dl=r=>`<dl class="plib-dl">${r.map(([x,y])=>`<div><dt>${x}</dt><dd>${y}</dd></div>`).join('')}</dl>`;
+  const inp=(e,label,val,more,c)=>`<label class="plib-f ${c||''}"><span>${label}</span><input id="plib-e-${e}" data-e="${e}" value="${_plibEsc(val==null?'':val)}" autocomplete="off"${more||''}${dis}></label>`;
+  const tick=(e,i,z,label,on)=>`<label class="plib-ck"><input type="checkbox" id="plib-e-${e}-${i}" data-e="${e}" data-i="${i}" data-z="${z}"${on?' checked':''}${dis}><span>${_plibEsc(label)}</span></label>`;
+  const list=(l,x)=>`<datalist id="${l}">${x.map(o=>`<option value="${_plibEsc(o)}">`).join('')}</datalist>`;
+  const file=(f,label,more)=>off?'':`<label class="plib-up${up?' off':''}"><input type="file" id="plib-up-${f}" data-up="${f}" accept="${_PLIB_PIC.join()}"${more||''}${up?' disabled':''}><span>${up?'Uploading':label}</span></label>`;
+  const kinds=[..._PLIB_KINDS.map(k=>[k[1],k[2]]),['Other','Not sorted yet']];if(!kinds.some(k=>k[0]===v.group&&k[1]===v.kind))kinds.push([v.group,v.kind]);
+  const cat=`<label class="plib-f"><span>Category</span><select id="plib-e-kind" data-e="kind"${dis}>${[...new Set(kinds.map(k=>k[0]))].map(g=>`<optgroup label="${_plibEsc(g)}">${kinds.filter(k=>k[0]===g).map(k=>`<option value="${_plibEsc(k.join('|'))}"${k[0]===v.group&&k[1]===v.kind?' selected':''}>${_plibEsc(k[1])}</option>`).join('')}</optgroup>`).join('')}</select></label>`;
+  const fabs=v.fabricTypes.length?v.fabricTypes:[''],sizes=_plibChartSizes(it,v),ch=v.sizeChart||{img:'',rows:[]};
+  const sizeT=it.sizes.length?`<div class="plib-tw"><table class="plib-t"><thead><tr><th>Size</th><th class="n">Pieces</th><th>Barcode</th><th>Status</th></tr></thead><tbody>${it.sizes.map(z=>{const b=_plibBar1(it,z,M.bars),m=main(z);return`<tr${z===size?' class="on" aria-current="true"':''}><th scope="row">${_plibEsc(z)}</th><td class="n">${_plibNum(it.stock?it.stock[z]||0:null)}</td><td class="plib-mono">${_plibEsc(b.code||'')}</td><td>${_plibTag(b.text,b.ok?'ok':b.text==='Not known yet'?'':'warn')}${m.also?' '+_plibTag((m.also.length+1)+' items on this size','warn'):''}</td></tr>`;}).join('')}</tbody></table></div>`:'<p class="plib-mute">No sizes known. It has no sizes on Shopify under this code.</p>';
+  const trims=it.trims?`${it.trimsOther?`<p class="plib-note warn">These trims were saved for "${_plibEsc(it.trims.name)}".</p>`:''}<ul class="plib-ul">${it.trims.items.map(t=>`<li><span>${_plibEsc(t.itemName||t.itemCode)}</span><b>${_plibEsc(t.qtyPerPiece)} a piece</b></li>`).join('')}</ul>`:`<p class="plib-mute">${D.trims?'No trims saved for this product.':'Trims have not loaded.'}</p>`;
+  const log=[...(a&&a.log||[])].reverse();
+  return`<article class="plib-page"><div class="plib-side"><div class="plib-pics" data-p="${_plibEsc(it.id)}">${_plibPic({code:it.code,img:pic},900)}
+      ${v.images.length?`<ul class="plib-ul">${v.images.map((u,i)=>`<li>${_plibPic({code:'',img:u},120)}${i?`<button data-k="first" data-v="${i}">Make first</button>`:'<span class="plib-mute">First picture</span>'}<button data-k="nopic" data-v="${i}" aria-label="Remove picture ${i+1}">Remove</button></li>`).join('')}</ul>`:pic?`<p class="plib-mute">This picture is from Shopify.${off?'':' One you add here is shown before it.'}</p>`:''}${file('images','Add pictures',' multiple')}</div>
+    ${_plibBox('chk','Details',`<ul class="plib-ul plib-chk">${_PLIB_CHECKS.map(([k,l])=>`<li class="${it.ok[k]===true?'y':it.ok[k]===false?'x':''}"><span>${l}</span><b>${it.ok[k]===true?(k==='vendor'&&!Object.keys(it.work||{}).length?'Not needed':'Saved'):it.ok[k]===false?(k==='fab'&&po.fab||k==='vendor'&&po.work&&!it.work?'Not approved':k==='bars'&&it.sizes.length&&it.sizes.every(z=>_plibBar1(it,z,M.bars).code)?'Used twice':'Missing'):'Not known'}</b></li>`).join('')}</ul>`)}</div>
+    <div class="plib-main"><header data-p="head"><h2>${_plibEsc(it.name)}</h2><p><span class="plib-cd">${it.code?_plibEsc(it.code):'No code yet'}</span>${_plibState(it)}${plibApproved(a)?_plibTag('Approved by '+_plibWho(a.approved.by)+', '+_plibWhen(Date.parse(a.approved.at)),'ok'):it.wait?_plibTag('Not approved yet','warn'):''}${s?_plibTag(s.status==='active'?'On Shopify':'Shopify: '+s.status):_plibTag(D.shop?'Not on Shopify':'Shopify not loaded')}${!a&&it.code&&D.art?_plibTag('Only on Shopify','warn'):''}</p>
+    ${off?`<p class="plib-note">${off}</p>`:''}${it.two?`<div class="plib-note warn"><b>Code used for two products</b><p>${it.two.map(n=>`${n[0]}: "${_plibEsc(n[1])}"`).join('. ')}.</p><p>If it is one product with a new name, nothing is wrong. If not, one of them needs its own code.</p></div>`:''}</header>
+    <div class="plib-cols"><div>${_plibBox('prod','Product',`<div class="plib-form">${inp('name','Name',v.name,' maxlength="160"','w')}${inp('colour','Colour',v.colour,' maxlength="60"')}
+        <label class="plib-f"><span>Colour marker</span><span class="plib-hex"><input type="color" id="plib-e-hex" data-e="hex"${v.hex?'':' data-none="1"'} value="${/^#[0-9a-f]{6}$/i.test(v.hex)?v.hex:'#cccccc'}"${dis}><i>Not chosen yet</i></span></label>${cat}
+        <label class="plib-f"><span>Status</span><select id="plib-e-active" data-e="active"${dis}><option value="1">In use</option><option value="0"${v.active?'':' selected'}>Retired</option></select></label>
+        <div class="plib-f w"><span>Season</span><div class="plib-cks">${_plibSeasons().map(x=>tick('seasons',x.id,'on',x.name,v.seasons.includes(x.id))).join('')}</div><small>${v.seasons.length?v.seasons.length===_plibSeasons().length?'All year':'':it.old?'Old mark: '+_PLIB_OLDMARK[it.old]+'. Tick the new seasons.':'Tick one or more. All four means all year.'}</small></div></div>
+        ${dl([['Price',prices.length?'Rs '+prices.map(_plibNum).join(' to '):'Not known'],['Pieces in Shopify',_plibNum(it.pieces)],['Sold in 28 days',_plibNum(it.sold)]])}<p class="plib-mute">Price, pieces, sizes and barcodes come from Shopify.</p>`)}
+      ${_plibBox('make','Making',`<div class="plib-form"><div class="plib-f w"><span>Fabric type</span><div>${fabs.map((x,i)=>`<input id="plib-e-fab${i}" data-e="fabricTypes" data-i="${i}" aria-label="Fabric type ${i+1}" list="plib-l-fab" value="${_plibEsc(x)}" placeholder="Choose or type a new one" autocomplete="off" maxlength="80"${dis}>`).join('')}${v.sugFab?from:!v.fabricTypes.length?`<small>${none}</small>`:''}${off?'':'<button data-k="fab">Add another fabric type</button>'}</div></div>
+        <div class="plib-f w"><span>Extra work</span><div><div class="plib-cks">${_PLIB_WORK.map(([k,l])=>tick('work',k,'on',l,v.work&&v.work[k])).join('')}${tick('work','none','on','No extra work',v.work&&!Object.keys(v.work).length)}</div>${v.sugWork?from:!v.work?`<small>${po.unsure?_plibEsc(po.id)+' says printing or embroidery, not which one. Tick the right one.':po.id?'Not written on '+_plibEsc(po.id)+'.':none}</small>`:''}</div></div>
+        ${_PLIB_WORK.filter(k=>v.work&&v.work[k[0]]).map(([k,l])=>`<label class="plib-f"><span>${l} vendor</span><input id="plib-e-v${k}" data-e="work" data-i="${k}" list="plib-l-${k}" value="${_plibEsc(v.work[k].vendor)}" autocomplete="off" maxlength="80"${dis}></label>`).join('')}
+        ${inp('leadDays','Making time, days',v.leadDays,` type="number" inputmode="numeric" min="1" max="365" placeholder="${lead.auto}"`)}<p class="plib-mute">${v.leadDays?`Typed by you. Empty it to use ${lead.auto} days (${lead.why}).`:`Now ${lead.auto} days: ${lead.why}. ${off?'':'Type a number to use your own.'}`}</p></div>
+        ${list('plib-l-fab',M.fabs)}${_PLIB_WORK.map(([k,,x])=>list('plib-l-'+k,[...new Set([x,...M.items.map(i=>i.work&&i.work[k]&&i.work[k].vendor).filter(Boolean)])])).join('')}`)}
+      ${_plibBox('trims','Trims for one piece',trims)}</div>
+    <div>${_plibBox('sizes','Sizes and barcodes',sizeT)}
+      ${_plibBox('chart','Size chart',`${_plibImg(ch.img,900)?`<figure class="plib-chp"><a href="${_plibEsc(ch.img)}" target="_blank" rel="noopener"><img src="${_plibEsc(_plibImg(ch.img,900))}" alt="Size chart" loading="lazy"></a>${off?'':'<button data-k="nochart">Remove the picture</button>'}</figure>`:''}
+        ${ch.rows.length?`<div class="plib-tw"><table class="plib-t plib-ch"><thead><tr><th>Measure</th>${sizes.map(z=>`<th>${_plibEsc(z)}</th>`).join('')}<td></td></tr></thead><tbody>${ch.rows.map((r,i)=>`<tr><th><input id="plib-e-c${i}" data-e="sizeChart" data-i="${i}" aria-label="Measure ${i+1}" placeholder="Chest" value="${_plibEsc(r.m)}" maxlength="40"${dis}></th>${sizes.map((z,j)=>`<td><input id="plib-e-c${i}-${j}" data-e="sizeChart" data-i="${i}" data-z="${_plibEsc(z)}" inputmode="decimal" aria-label="${_plibEsc(r.m||'Measure '+(i+1))}, ${_plibEsc(z)}" value="${_plibEsc(r.v[z]||'')}" maxlength="12"${dis}></td>`).join('')}<td>${off?'':`<button data-k="norow" data-v="${i}" aria-label="Remove ${_plibEsc(r.m||'this measure')}">&times;</button>`}</td></tr>`).join('')}</tbody></table></div>`:ch.img?'':'<p class="plib-mute">No size chart yet.</p>'}
+        <div class="plib-acts">${off?'':'<button data-k="row">Add a measure</button>'}${file('sizeChart',ch.img?'Change the picture':'Upload a picture')}</div>${ch.rows.length?'<p class="plib-mute">You can paste rows copied from a sheet into any box.</p>':''}`)}
+      ${_plibBox('pos','Open POs',open.length?`<ul class="plib-ul">${open.map(p=>`<li><a href="#po=${encodeURIComponent(p.id||p.fbKey)}">${_plibEsc(p.id||p.fbKey)}</a><span>${_plibEsc(porStageLabel(porStageOf(p)))}${names.some(n=>_plibSame(n,p.name))&&!it.two?'':`, "${_plibEsc(p.name)}"`}</span><b>${_plibWords(phPoUnits(p).units||0,'piece')}</b></li>`).join('')}</ul>`:`<p class="plib-mute">${_plibPosOk()?'No PO is open for it.':'POs have not loaded.'}</p>`)}
+      ${_plibBox('log','Changes',log.length?`<ul class="plib-ul">${log.slice(0,8).map(l=>_plibLog(l)).join('')}</ul>${log.length>8?`<p class="plib-mute">The last 8 of ${log.length}.</p>`:''}`:'<p class="plib-mute">Nothing was changed here yet.</p>')}</div></div></div></article>`;
+}
+const _plibLog=(l,it)=>`<li class="plib-log">${it?`<a href="${_plibHref('p',it.id)}">${_plibEsc(it.name)}</a>`:''}<span><b>${l.f==='approved'||l.f==='new'?'':(_PLIB_F[l.f]||_plibEsc(l.f))+': '}</b>${l.f==='new'?'Added to the product list':l.f==='approved'?_plibEsc(l.to):`${_plibEsc(l.from)} <i>to</i> <b>${_plibEsc(l.to)}</b>`}</span><small>${_plibEsc(_plibWho(l.by))}, ${_plibWhen(Date.parse(l.at))}</small></li>`;
+
+/* ── making time: days typed on the product, else its last 3 finished POs, else the rule. Only POs of this product by name (it.mine) ── */
+// A PO of the new flow (flow:2) saves releasedAt when it starts and stages.qc.doneAt in the same write that completes it.
+function _plibLead(it,v){
+  const w=v.work||{},add=_PLIB_WORK.filter(k=>w[k[0]]),rule=_PLIB_DAYS+add.reduce((n,k)=>n+k[3],0);
+  const done=it.mine.filter(p=>p.flow===2&&porStageOf(p)==='completed').map(p=>[porMs(p.releasedAt),porMs(p.stages&&p.stages.qc&&p.stages.qc.doneAt),p.id||p.fbKey]).filter(x=>x[0]&&x[1]>=x[0]).sort((x,y)=>y[1]-x[1]).slice(0,3);
+  const avg=done.length===3?Math.max(1,Math.round(done.reduce((n,x)=>n+(x[1]-x[0])/86400000,0)/3)):0;
+  const auto=avg||rule,why=avg?'the average of '+done.map(x=>x[2]).join(', '):`the usual ${_PLIB_DAYS} days${add.map(k=>`, ${k[3]} more for ${k[1].toLowerCase()}`).join('')}`;
+  return{auto,why,days:v.leadDays||auto,from:v.leadDays?'Typed on the product':avg?'Last 3 finished POs':'The rule'};
+}
+
+/* ── the tabs. One row for each product ── */
+const _plibRow=(it,cells,pre)=>`<li>${pre||''}<a class="plib-who" href="${_plibHref('p',it.id)}">${_plibPic(it,120)}<span><b>${_plibEsc(it.name)}</b><small>${_plibEsc(it.code)}${it.sold===null?'':', '+_plibNum(it.sold)+' sold in 28 days'}</small></span></a>${cells}</li>`;
+const _plibMore=L=>L.length>_plib.n?`<p class="plib-more"><button data-k="more">Show ${Math.min(_PLIB_PAGE,L.length-_plib.n)} more</button><span class="plib-mute">${_plib.n} of ${_plibNum(L.length)}</span></p>`:'';
+const _plibCanTick=it=>!it.two&&!_plibDrafts()[it.id]&&!_plibNeed(it,_plibView(it)).length;
+const _plibToApprove=M=>{const p=it=>it.po.fab||it.po.work?0:1;return _plibBest(M.items.filter(i=>i.wait)).sort((a,b)=>p(a)-p(b));};
+function _plibApprove(M){
+  const L=_plibToApprove(M),n=_plib.tick.size,ready=L.filter(_plibCanTick).length;
+  if(!L.length)return'<p class="plib-empty">Nothing is waiting for approval.</p>';
+  return`<p class="plib-mute plib-say">The fabric type and extra work come from the last PO of the same product. Check them, then approve. They are saved on the product and apply from the next PO.</p>
+    <div class="plib-bar"><b>${_plibWords(L.length,'product')} waiting, ${_plibNum(ready)} ready to approve</b>${n?`<button class="key" data-k="okmany"${n>_PLIB_MAX||_plibBusy.size?' disabled':''}>Approve ${n} ticked</button><button data-k="untick">Clear the ticks</button>${n>_PLIB_MAX?`<span class="plib-from">At most ${_PLIB_MAX} together.</span>`:''}`:ready?`<button data-k="tick">Tick the first ${Math.min(ready,_PLIB_MAX)}</button>`:''}</div>
+    ${(_plib.failed||[]).length?`<div class="plib-note bad" role="alert"><b>Not approved:</b> ${_plib.failed.map(_plibEsc).join(' ')}</div>`:''}
+    <ol class="plib-rows ap">${L.slice(0,_plib.n).map(it=>{
+      const v=_plibView(it),need=_plibNeed(it,v),ok=_plibCanTick(it),src=x=>x?`<small class="plib-from">From ${_plibEsc(it.po.id)}</small>`:'';
+      return _plibRow(it,`<span class="c" data-h="Fabric type">${v.fabricTypes.length?_plibEsc(v.fabricTypes.join(', '))+src(v.sugFab):'<span class="plib-mute">Not known</span>'}</span><span class="c" data-h="Extra work">${v.work?_plibEsc(_plibWorkText(v.work))+src(v.sugWork):'<span class="plib-mute">Not known</span>'}</span>
+        <span class="plib-acts">${ok?`<button data-k="ok" data-v="${_plibEsc(it.id)}"${_plibBusy.has(it.id)?' disabled aria-busy="true"':''} aria-label="Approve ${_plibEsc(it.name)}">Approve</button>`:`<small class="plib-mute">${it.two?'Two names on this code. Open it first.':need.length?'Add '+_plibEsc(need.join(', ')):'Has changes that are not saved.'}</small>`}<a class="btn2" href="${_plibHref('p',it.id)}" aria-label="Open ${_plibEsc(it.name)}">Open</a></span>`,
+        `<label class="plib-tk"><input type="checkbox" id="plib-t-${_plibEsc(it.id)}" data-t="${_plibEsc(it.id)}" aria-label="Tick ${_plibEsc(it.name)}"${_plib.tick.has(it.id)?' checked':''}${ok?'':' disabled'}></label>`);}).join('')}</ol>${_plibMore(L)}`;
+}
+function _plibTime(M){
+  const L=_plibBest(M.items.filter(i=>i.code&&!i.ret&&i.group!==_PLIB_OLD));
+  return`<p class="plib-mute plib-say">The days from the start of a PO until QC has finished it. The number typed on the product is used first, then the average of its last 3 finished POs, then the rule: ${_PLIB_DAYS} days, ${_PLIB_WORK.map(k=>`${k[3]} more for ${k[1].toLowerCase()}`).join(', ')}. Open a product to type your own.</p>
+    <ol class="plib-rows">${L.slice(0,_plib.n).map(it=>{const l=_plibLead(it,_plibView(it));return _plibRow(it,`<b class="c">${_plibWords(l.days,'day')}</b><span class="c">${l.from}<small class="plib-mute">${l.from==='The rule'||l.from[0]==='L'?_plibEsc(l.why[0].toUpperCase()+l.why.slice(1)):`It would be ${l.auto}: ${_plibEsc(l.why)}`}</small></span>`);}).join('')}</ol>${_plibMore(L)}`;
+}
+function _plibChanges(M){
+  const L=M.items.flatMap(it=>(it.a&&it.a.log||[]).map(l=>[l,it])).filter(x=>!_plib.who||x[0].by===_plib.who).reverse().sort((a,b)=>a[0].at<b[0].at?1:a[0].at>b[0].at?-1:0);
+  return`<div class="plib-bar"><select id="plib-who" data-who="1" aria-label="Who changed it"><option value="">Everyone</option>${_PLIB_USERS.map(u=>`<option value="${u}"${_plib.who===u?' selected':''}>${_plibWho(u)}</option>`).join('')}</select><span class="plib-mute" role="status">${_plibWords(L.length,'change')}, newest first. Only what was saved in the Product Library is here.</span></div>
+    ${L.length?`<div class="plib-box"><ul class="plib-ul">${L.slice(0,_plib.n).map(x=>_plibLog(...x)).join('')}</ul></div>${_plibMore(L)}`:'<p class="plib-empty">No changes yet.</p>'}`;
+}
+
+/* ── seasons: a chain, each ends the day before the next starts. A season that passes the new year has both years in its name ── */
+function _plibSeasonAt(ms){
+  const L=[..._plibSeasons()].sort((a,b)=>a.start<b.start?-1:1),day=_plibDay(ms),y=Number(day.slice(0,4));
+  const at=(i,y)=>{const s=L[i],j=(i+1)%L.length,ny=j?y:y+1,to=new Date(Date.parse(ny+'-'+L[j].start)-86400000).toISOString().slice(0,10);return{id:s.id,from:y+'-'+s.start,to,name:s.name+' '+y+(to.slice(0,4)>y?'/'+String(y+1).slice(2):''),next:()=>at(j,ny)};};
+  const i=L.filter(s=>s.start<=day.slice(5)).length-1;
+  return i<0?at(L.length-1,y-1):at(i,y);
+}
+const _plibMonths=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const _plibSeasonForm=()=>_plibSeasons().map(s=>({id:s.id,name:s.name,m:s.start.slice(0,2),d:String(Number(s.start.slice(3)))}));
+function _plibSeasonsTab(){
+  const M=_plibModel(),now=Date.now(),d=x=>new Date(x).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}),days=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000),use=M.items.filter(i=>!i.ret);
+  const link=(k,w)=>{const n=use.filter(i=>_plibInSea(i,k)).length;return`<a href="#library" data-sea="${_plibEsc(k)}">${_plibD.art?_plibWords(n,'product')+' '+w:'Products not loaded'}</a>`;},today=_plibDay(now),own=session.u==='afnan'||session.u==='ammar';
+  const L=[];let s=_plibSeasonAt(now);_plibSeasons().forEach(()=>{L.push(s);s=s.next();});
+  const f=_plib.sf||_plibSeasonForm();
+  return`<div class="plib-seas">${L.map((s,i)=>{const left=days(s.to,today);return`<section class="plib-box${i?'':' now'}"><p class="plib-mute">${i?i===1?'Next season':'After that':'Season now'}</p><h2>${_plibEsc(s.name)}</h2><p>${d(s.from)} to ${d(s.to)}</p><p class="plib-mute">${i?'Starts in '+_plibWords(days(s.from,today),'day'):left?_plibWords(left,'day')+' left':'Ends today'}</p>${link(s.id,'marked')}</section>`;}).join('')}</div>
+    <p class="plib-say">${link('all','for all year')}, ${link('','not marked yet')}. <span class="plib-mute">When one season ends the next one starts by itself. A product can be in several seasons, and an all year product counts in each.</span></p>
+    <section class="plib-box plib-sf"><h2>Names and start dates</h2><p class="plib-mute">Each season ends the day before the next one starts, so there is never a gap.${own?'':' Afnan and Ammar can change these.'}</p>
+    ${f.map((s,i)=>`<div class="plib-sr"><input id="plib-s-n${i}" data-sf="name" data-i="${i}" aria-label="Name of season ${i+1}" value="${_plibEsc(s.name)}" maxlength="20"${own?'':' disabled'}><span>starts on</span><input id="plib-s-d${i}" data-sf="d" data-i="${i}" inputmode="numeric" aria-label="Start day of season ${i+1}" value="${_plibEsc(s.d)}" maxlength="2"${own?'':' disabled'}><select id="plib-s-m${i}" data-sf="m" data-i="${i}" aria-label="Start month of season ${i+1}"${own?'':' disabled'}>${_plibMonths.map((m,j)=>{const k=String(j+1).padStart(2,'0');return`<option value="${k}"${k===s.m?' selected':''}>${m}</option>`;}).join('')}</select></div>`).join('')}
+    ${_plib.sErr?`<p class="plib-note bad" role="alert">${_plibEsc(_plib.sErr)}</p>`:''}${own?`<div class="plib-acts"><button class="key" data-k="seasons"${_plibBusy.has('seasons')?' disabled':''}>Save seasons</button><button data-k="noseasons">Undo</button></div>`:''}</section>`;
+}
+function _plibSeasonList(f){   // the list to save, or a text that says what is wrong
+  const L=f.map(s=>({id:s.id,name:s.name.trim(),start:s.m+'-'+String(s.d).trim().padStart(2,'0')}));
+  const bad=L.find(s=>{const t=Date.parse('2027-'+s.start);return!/^\d\d-\d\d$/.test(s.start)||isNaN(t)||new Date(t).toISOString().slice(5,10)!==s.start;});
+  if(L.some(s=>!s.name)||new Set(L.map(s=>s.name.toLowerCase())).size<L.length)return'Each season needs its own name.';
+  if(bad)return`The start day of ${bad.name} is not a date.`;
+  if(L.filter((s,i)=>L[(i+1)%L.length].start<=s.start).length!==1)return'The seasons must start one after the other, in this order, each on its own day.';
+  return L;
+}
+async function _plibSaveSeasons(){
+  const L=_plibSeasonList(_plib.sf||_plibSeasonForm()),was=_plibD.sea&&_plibD.sea.at||'',at=new Date().toISOString();
+  _plib.sErr=session.u!=='afnan'&&session.u!=='ammar'?'Only Afnan and Ammar can change the seasons.':typeof L==='string'?L:!_plibD.sea?'The season list has not loaded. Press Refresh first.':navigator.onLine===false?'No connection. Nothing was saved.':'';
+  if(!_plib.sErr&&!_plibBusy.has('seasons')){
+    _plibBusy.add('seasons');_plibPaint();
+    try{
+      await runTransaction(db,async tx=>{
+        const ref=doc(db,'settings','product_seasons'),s=await tx.get(ref);
+        if((s.exists()?s.data().updatedAt:'')!==was)throw new Error('changed');
+        tx.set(ref,{list:L,updatedAt:at,updatedBy:session.u});
+      });
+      _plibD.sea={list:L,at};_plib.sf=null;if(window.siCache)window.siCache.put('plib1',_plibD);showToast('Seasons saved.');
+    }catch(e){_plib.sErr=e.message==='changed'?'Someone changed the seasons meanwhile. Press Refresh, then change them again.':'The seasons could not be saved. What you typed is still here.';}
+    _plibBusy.delete('seasons');
+  }
+  _plibPaint();
+}

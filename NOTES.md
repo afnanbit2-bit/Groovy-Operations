@@ -810,13 +810,17 @@
 - One page that shows every product; New PO, Store and Shopify read from it in later parts. Built in 4 parts.
 
 ## Decisions
-- Part 1 only looks: no writes, no logs. Only afnan, ammar, mustafa.
+- Only afnan, ammar, mustafa. js/product-library.js never writes; js/product-library-edit.js writes only `articles/{code}`, `settings/product_seasons`, and `tac_categories.nextNumber` when a Shopify product gets its first record.
+- One save = one transaction, changed fields + `log` + `updatedAt` + `updatedBy`. Same field changed by someone else = nothing saved, both values shown, draft kept.
+- Four seasons in a chain (1 Feb, 1 May, 1 Sep, 1 Nov); products store ids without a year; all four = all year. Old marks stay in `inventory_article_meta`, only shown.
+- Approval is `articles.approved`; read it with `plibApproved(record)`. New PO does not check it yet.
+- Making time: typed, else last 3 finished flow:2 POs, else 10 + 3 + 3 + 4 days.
 - Not known is never shown as 0 or missing. Two names under one code are shown, never corrected.
 - Fabric type and extra work are taken from the last PO, marked "not approved yet", and count as missing.
 - Checked at most every 12 hours in full, plus Refresh; daily Shopify copy re-read only when its stamp moves.
 
 ## Files touched
-- js/product-library.js (new), js/shared.js (menu), css/main.css (product-library block), index.html, sw.js (v516).
+- js/product-library.js, js/product-library-edit.js (new), js/shared.js (menu), css/main.css (product-library block), index.html, sw.js (v516).
 - netlify/functions/shopify-catalog-sync.js: saves `variants` per size, each colour's own picture, `variant_ids` for products with no code; writes with mergeFields so other fields survive.
 - tests: product-library, catalog-sync, smoke-layout, smoke-app-phone, smoke-axe. Docs: docs/claude/product-library.md.
 
@@ -824,13 +828,17 @@
 - Barcodes and prices are "Not known yet" until shopify-catalog-sync has run once after deploy.
 - `shopify_article_summary/all` is unverified live; without it there is no sold count or best seller order.
 - trim_templates is not always given `updatedAt`, so it is read whole.
-- Season list and labels live only in `_PLIB_SEASONS`. Open POs leave out cancelled ones and show `phPoUnits` (cut pieces once cut), same as Inventory Intel.
+- Default season list is `_PLIB_SEASONS`; the saved one wins. Old washing copies read as garment dye.
+- A new code must move `tac_categories.nextNumber`: Pattern Hub throws when its next number is already a code.
+- Emulator: tests/rules-emulator-product-library.js runs the real save code against firestore.rules (all pass, 25 Dec).
+- Open POs leave out cancelled ones and show `phPoUnits` (cut pieces once cut), same as Inventory Intel.
 
 ## Done
 - Part 1: catalogue job and library page.
+- Part 2 (sw v517): edit, approve, seasons, making time, changes. No rules change.
 
 ## Next
-- Part 2: add and edit products, fabric type, size chart, vendor, approval by one of the three.
+- Part 3: new product and colours. Part 4: trims by size. Then New PO reads the approval.
 
 ## Three small repairs (25 Dec 2026, branch claude/project-thread-fh8y4g, sw v515)
 ### Goal

@@ -1,4 +1,5 @@
-/* js/product-library.js: counting, codes used for two products, what is taken from a PO, barcodes, reads, failed reads, access, escaping, no writes. */
+/* js/product-library.js: counting, codes used for two products, what is taken from a PO, barcodes, reads, failed reads, access, escaping, no writes.
+   js/product-library-edit.js: drafts, saving, conflicts, approving, making time, seasons, what is never written. */
 'use strict';
 const {loadApp,suite}=require('./harness');
 
@@ -21,8 +22,11 @@ function store(){return{
   trim_templates:{t1:{productCode:'GP001',productName:'Orbit Lantern Tee',items:[{itemCode:'L1',itemName:'Main label',qtyPerPiece:1}]},t2:{productCode:'GS010',productName:'Diesel Ice Shirt',items:[{itemCode:'L1',itemName:'Main label',qtyPerPiece:1}]}},
   shopify_sync_meta:{articles_rollup:{last_success_at:{toMillis:()=>1000},unkeyed_products:[{product_id:'71',title:'Kinder Baby Tee',status:'active',product_type:'Baby Tee',image_url:'',variant_ids:['91']}]}},
   shopify_inventory_snapshots:{[today]:{items:{1:{available:10,variant_id:'1',sku:'GP001-S'},2:{available:-3,variant_id:'2',sku:'GP001-M'},3:{available:5,variant_id:'3',sku:'GP001-XXL'},4:{available:7,variant_id:'4',sku:'gs010-m'},5:{available:20,variant_id:'91',sku:'TOPS-1-S'},6:{available:4,variant_id:'99',sku:'ZZZ-1'}}}},
+  settings:{},tac_categories:{GSW:{prefix:'GSW',nextNumber:1}},pos:{},
   shopify_article_summary:{all:{articles:[{code:'GS010',t:'x',c:'Green',u28:50},{code:'GP001',t:'x',c:'Slate',u28:9}]}}
 };}
+// Firestore refuses undefined and a list inside a list.
+const assertSafe=(v,inList)=>{if(v===undefined)throw new Error('undefined value');if(Array.isArray(v)){if(inList)throw new Error('nested list');v.forEach(x=>assertSafe(x,true));}else if(v&&typeof v==='object')Object.values(v).forEach(x=>assertSafe(x));};
 const POS=[
   {id:'PO-1',ts:1,code:'GP001',name:'Orbit Lantern Tee',fabric:'Old Jersey',qty:10,jobCopies:{printing:true}},
   {id:'PO-2',ts:2,code:'gp001 ',name:'Orbit Lantern Tee',fabric:'New Jersey',qty:20,jobCopies:{printing:true,washing:true},currentStage:'cutting'},
@@ -31,16 +35,22 @@ const POS=[
   {id:'PO-5',ts:5,code:'GO001',name:'Meadow Jacket',fabric:'Fleece',qty:20}];
 function app(o){
   o=o||{};
-  const S=o.store||store(),reads=[],bad=new Set(),box={cache:o.cache||null};
+  const S=o.store||store(),reads=[],bad=new Set(),box={cache:o.cache||null},tx=[],ls=o.ls||{};
+  const clone=x=>JSON.parse(JSON.stringify(x));
   const read=(name,rows)=>{if(bad.has(name))throw Object.assign(new Error('x'),{code:'unavailable'});reads.push(...(rows.length?rows:[0]).map(()=>name));return rows;};
-  const A=loadApp({files:['js/ph-core.js','js/por-core.js','js/product-library.js'],session:o.session,currentPage:'library',globals:{
+  const A=loadApp({files:['js/ph-core.js','js/por-core.js','js/product-library.js','js/product-library-edit.js'],session:o.session,currentPage:'library',globals:{localStorage:{getItem:k=>k in ls?ls[k]:null,setItem:(k,x)=>{ls[k]=String(x);}},
+    runTransaction:async(d,fn)=>{
+      if(box.fail)throw box.fail;
+      const w=[],r=await fn({get:async x=>{const y=S[x.n][x.id];return{exists:()=>!!y,data:()=>clone(y)};},set:(x,v)=>w.push(['set',x,v]),update:(x,v)=>w.push(['update',x,v])});
+      if(box.slow)await box.slow;
+      w.forEach(([op,x,v])=>{assertSafe(v);const y=op==='set'?{}:S[x.n][x.id];if(!y)throw new Error('no document');S[x.n][x.id]=Object.assign(y,clone(v));tx.push({op,at:x.n+'/'+x.id,v});});return r;},
     allPOs:o.pos||POS,_posLoadAt:1,_posLoadFailed:[],
     collection:(d,n)=>({n}),query:(c,w)=>({n:c.n,w}),where:(f,op,val)=>({f,val}),doc:(d,n,id)=>({n,id}),
     getDocs:async q=>({metadata:{fromCache:!!o.offline},docs:read(q.n,Object.entries(S[q.n]).filter(e=>!q.w||e[1][q.w.f]>q.w.val)).map(([id,d])=>({id,data:()=>d}))}),
     getDoc:async r=>{read(r.n,[1]);const d=S[r.n][r.id];return{metadata:{},exists:()=>!!d,data:()=>d};}}});
   A.ctx.window.siCache={get:async()=>box.cache&&{value:JSON.parse(JSON.stringify(box.cache))},put:(k,val)=>{box.cache=val;}};
   A.ctx.getProductCatalog=()=>[{code:'GS010',name:'Diesel Ice Shirt'}];
-  return Object.assign(A,{S,reads,bad,box,load:f=>A.run(`_plibLoad(${JSON.stringify(f||'')})`),M:()=>A.run('_plibModel()'),
+  return Object.assign(A,{S,reads,bad,box,tx,ls,load:f=>A.run(`_plibLoad(${JSON.stringify(f||'')})`),M:()=>A.run('_plibModel()'),
     count:()=>{const c={};reads.forEach(r=>{c[r]=(c[r]||0)+1;});reads.length=0;return c;}});
 }
 const later=async(A,ms)=>{A.run(`Object.values(_plibD.P).forEach(p=>{p.at-=${ms};p.full-=${ms};});_plibRan=0`);};
@@ -57,7 +67,7 @@ module.exports=async function(){
   eq(it('GO001').pieces,null,'no count is "not known", not 0');
   eq([M.total,M.loose],[43,4],'the total counts every piece, and says how many have no product');
   eq(it('GP050').group,'Not made here','waist sizes are old stock');
-  eq([it('GP001').season,it('GS010').season],['summer',''],'season');
+  eq([A.run("_plibSea(_plibModel().by.get('GP001'))"),A.run("_plibSea(_plibModel().by.get('GS010'))")],['Old mark: Summer','Not marked yet'],'the old season mark is still readable');
   const web=A.run('_plibWeb(_plibModel())');
   ok(/Retired/.test(web)&&/Winter tops/.test(web)&&/href="#library\/web\/Tops\/Baby%20tees"/.test(web),'the web lists each category and links each sub-category');
   eq([...web.matchAll(/plib-wt"><span>Total<\/span><span data-h="">(\d+)/g)].reduce((n,m)=>n+Number(m[1]),0),8,'the category totals add up to every product');
@@ -70,7 +80,7 @@ module.exports=async function(){
   ok(same('GRVY Orbit Tee','Groovy Orbit T-Shirt'),'GRVY and Groovy are the same word');
 
   s.section('From the PO');
-  eq([it('GP001').po.id,it('GP001').po.fab,it('GP001').po.work],['PO-2','New Jersey',['Printing','Washing or garment dye']],'the newest PO that is not cancelled');
+  eq([it('GP001').po.id,it('GP001').po.fab,it('GP001').po.work],['PO-2','New Jersey',{printing:{vendor:'Asghar Printing'},dye:{vendor:'Febknit'}}],'the newest PO that is not cancelled');
   ok(!it('GS010').po.id&&it('GS010').po.other.id==='PO-4','nothing is taken from a PO for the other product under the code');
   eq(it('GO001').po.work,null,'a PO that says nothing about extra work gives no answer');
   ok(it('GP001').miss.includes('fab'),'a fabric from a PO still counts as missing until approved');
@@ -83,7 +93,7 @@ module.exports=async function(){
   ok(/44 pieces/.test(open)&&/20 pieces/.test(open)&&!/50 pieces/.test(open),'an open PO shows the cut pieces once it is cut, the ordered ones before');
 
   s.section('Barcodes');
-  const bar=(c,z)=>A.run(`(()=>{const M=_plibModel();return _plibBar(M.by.get('${c}'),'${z}',M.bars).text;})()`);
+  const bar=(c,z)=>A.run(`(()=>{const M=_plibModel();return _plibBar1(M.by.get('${c}'),'${z}',M.bars).text;})()`);
   eq([bar('GP001','S'),bar('GP001','M'),bar('GH001','M'),bar('GP050','32')],['From Shopify','Used twice, also 2XL','Missing','Not known yet'],'the four states');
   eq(it('GP050').ok.bars,null,'before the first new daily copy barcodes are not known, not missing');
   const find=q=>A.run(`_plib.f.q=${JSON.stringify(q)};_plibFind(_plibModel()).map(i=>i.id)`);
@@ -101,7 +111,7 @@ module.exports=async function(){
   eq(A.run("['http://a.b/c.jpg','https://a.b/\"x','data:x'].map(u=>_plibImg(u,1))"),['','',''],'only clean https pictures');
 
   s.section('Reads');
-  eq(A.count(),{articles:5,inventory_article_meta:1,shopify_sync_meta:1,trim_templates:2,shopify_inventory_snapshots:1,shopify_article_summary:1,shopify_articles:5},'the first open reads each list once');
+  eq(A.count(),{articles:5,settings:1,inventory_article_meta:1,shopify_sync_meta:1,trim_templates:2,shopify_inventory_snapshots:1,shopify_article_summary:1,shopify_articles:5},'the first open reads each list once');
   await A.load();eq(A.count(),{},'opening again within 5 minutes reads nothing');
   await later(A,20*60000);await A.load();
   eq(A.count(),{articles:1,inventory_article_meta:1,shopify_sync_meta:1},'a later open costs 3 reads');
@@ -130,11 +140,111 @@ module.exports=async function(){
   const see=u=>app({session:{u,role:'owner',title:'x'}}).run('plibCanSee()');
   eq(['afnan','ammar','mustafa','uzaib','raees'].map(see),[true,true,true,false,false],'only the three');
   B=app({session:{u:'uzaib',role:'worker',title:'x'}});B.run("(m=>{plibRenderPage(m);globalThis.__m=m.innerHTML})({})");ok(/is for Afnan, Ammar and Mustafa/.test(B.ctx.__m)&&!B.reads.length,'anyone else gets a line, and nothing is read');
-  eq([A.state.writes.length,A.state.activity.length,A.state.fetches.length],[0,0,0],'nothing is written or logged');
+  eq([A.tx.length+A.state.writes.length,A.state.activity.length,A.state.fetches.length],[0,0,0],'nothing is written or logged');
   const src=require('fs').readFileSync(__dirname+'/../js/product-library.js','utf8');
   ok(!/\b(setDoc|updateDoc|addDoc|deleteDoc|writeBatch|runTransaction|fsSet|fsAdd|fsDelete|logActivity|fetch)\s*\(/.test(src),'the file has no write call');
   const p=h=>A.run(`_plibParse(${JSON.stringify(h)})`);
   eq([p('#po=PO-1'),p('#library2'),p('#library/%E0%A4%A').tab,p('#library/p').tab,p('#library/p/gp001/M'),p('#library/web/Tops/Plain%20tees')],
     [null,null,'products','products',{tab:'p',a:['GP001','M']},{tab:'web',a:['Tops','Plain tees']}],'links');
+
+  /* ── part 2: changing and approving ── */
+  const J=JSON.stringify,has=(a,b,m)=>ok(J(b).slice(1,-1).split('||').every(x=>J(a).includes(x)),m);
+  const set=(X,c,f,v)=>X.run(`_plibSet(_plibModel().by.get(${J(c)}),${J(f)},${J(v)})`),save=(X,c,a)=>X.run(`plibSave(${J(c)},${!!a})`),view=(X,c)=>X.run(`_plibView(_plibModel().by.get(${J(c)}))`);
+  const draft=X=>X.run('_plibDrafts()'),make=async o=>{const X=app(o);await X.load();return X;};
+
+  s.section('Draft and save');
+  A=await make();
+  set(A,'GP001','colour','Slate blue');set(A,'GP001','leadDays',21);
+  B=await make({ls:A.ls});eq(draft(B),{GP001:{colour:{b:null,v:'Slate blue'},leadDays:{b:null,v:21}}},'what is typed survives a reload');
+  B=await make({ls:A.ls,session:{u:'ammar',role:'owner'}});eq(draft(B),{},'and is only for the person who typed it');
+  set(A,'GP001','leadDays',null);eq(Object.keys(draft(A).GP001),['colour'],'typing the old value again is no change');
+  set(A,'GP001','leadDays',21);const before=J(A.S);eq(await save(A,'GP001'),{ok:true},'saved');
+  let w=A.tx[0];eq([A.tx.length,w.op,w.at,Object.keys(w.v).sort()],[1,'update','articles/GP001',['colour','leadDays','log','updatedAt','updatedBy']],'only what changed is written, with the log and the time');
+  eq(w.v.log.map(l=>[l.by,l.f,l.from,l.to]),[['afnan','colour','empty','Slate blue'],['afnan','leadDays','empty','21 days']],'one line in the log for each change');
+  ok(typeof w.v.updatedAt==='string'&&w.v.updatedAt===w.v.log[0].at&&w.v.updatedBy==='afnan','the time is ISO text, as Pattern Hub writes it');
+  eq([draft(A),A.M().by.get('GP001').colour,A.box.cache.art.GP001.leadDays],[{},'Slate blue',21],'the draft goes; the list and the device copy have it without a reload');
+  A.count();eq(await save(A,'GP001'),{ok:true},'a save with nothing changed');eq([A.tx.length,A.count()],[1,{}],'writes nothing and reads no list');
+  eq(J(Object.assign({},A.S,{articles:0})),J(Object.assign(JSON.parse(before),{articles:0})),'nothing else is touched');
+
+  s.section('Someone else changed it');
+  A=await make();set(A,'GP001','name','Orbit Tee');set(A,'GP001','colour','Red');
+  A.S.articles.GP001=Object.assign(A.S.articles.GP001,{name:'Orbit Lantern Two',updatedBy:'ammar'});
+  let r=await save(A,'GP001');eq(r,{clash:[{f:'name',mine:'Orbit Tee',theirs:'Orbit Lantern Two',by:'ammar'}]},'the same detail: both values are given back');
+  eq([A.tx.length,draft(A).GP001.name.v,draft(A).GP001.colour.v],[0,'Orbit Tee','Red'],'nothing is saved and the draft stays');
+  A.run(`_plib.r={tab:'p',a:['GP001']};_plib.msg={code:'GP001',clash:${J(r.clash)}};_plibBar()`);ok(/Ammar changed "Name"/.test(A.el('plib-save-t').innerHTML)&&A.el('plib-sv').disabled,'the bar shows both, and Save waits for an answer');
+  await A.run("_plibDo('mine','0')");eq([await save(A,'GP001'),A.S.articles.GP001.name],[{ok:true},'Orbit Tee'],'"Use mine" then saves it');
+  A=await make();set(A,'GP001','colour','Red');A.S.articles.GP001.name='Orbit Lantern Two';
+  eq([await save(A,'GP001'),A.S.articles.GP001.name,A.S.articles.GP001.colour],[{ok:true},'Orbit Lantern Two','Red'],'a different detail: both changes are kept');
+  A=await make();set(A,'GP001','work',{printing:{vendor:'X'},dye:{vendor:'Y'}});A.S.articles.GP001.work={dye:{vendor:'Y'},printing:{vendor:'X'}};eq(await save(A,'GP001'),{ok:true},'the same value saved by two people is not a conflict');
+
+  s.section('Double press, no connection, refused');
+  A=await make();set(A,'GP001','colour','Red');let go;A.box.slow=new Promise(x=>{go=x;});
+  const p1=save(A,'GP001'),p2=save(A,'GP001');set(A,'GP001','leadDays',9);go();
+  eq([await p1,(await p2).err,A.tx.length,A.S.articles.GP001.log.length],[{ok:true},'It is already being saved.',1,1],'two presses save once');
+  eq(Object.keys(draft(A).GP001),['leadDays'],'what is typed while it saves stays a draft');
+  A.ctx.navigator.onLine=false;ok(/No connection/.test((await save(A,'GP001')).err)&&draft(A).GP001,'no connection: said, and the draft stays');A.ctx.navigator.onLine=true;
+  A.box.fail=Object.assign(new Error('x'),{code:'permission-denied'});ok(/did not allow/.test((await save(A,'GP001')).err)&&draft(A).GP001,'refused: said, and the draft stays');
+  A.box.fail=new Error('net');ok(/could not be saved/.test((await save(A,'GP001')).err)&&draft(A).GP001&&!A.run('_plibBusy.size'),'a failure: said, the draft stays, and it can be tried again');
+  A.box.fail=null;set(A,'GP001','name','  ');ok(/needs a name/.test((await save(A,'GP001')).err),'an empty name is not saved');
+
+  s.section('A product that was only on Shopify');
+  A=await make();set(A,'GSW001','fabricTypes',['Wool ','','Wool']);await save(A,'GSW001');const n=A.S.articles.GSW001;
+  eq([n.code,n.category,n.name,n.brand,n.active,n.patternId,n.needsPattern,n.source,n.createdBy],['GSW001','GSW','Comet Knit','groovy',true,null,true,'library','afnan'],'it gets the record Pattern Hub expects, under the exact code');
+  eq([n.fabricTypes,n.log.map(l=>l.f)],[['Wool'],['new','fabricTypes']],'with what was typed');
+  eq([A.S.tac_categories.GSW.nextNumber,A.M().by.get('GSW001').a.name],[2,'Comet Knit'],'and the next new code will not be this one');
+  A.run("tacArticles=[{code:'GP001',name:'x'}]");set(A,'GP001','colour','Red');await save(A,'GP001');eq(A.run('tacArticles[0].colour'),'Red','the list Pattern Hub holds follows');
+  set(A,'shopify-71','colour','Red');ok(/needs a code first/.test((await save(A,'shopify-71')).err),'a product with no code cannot be saved');
+  A.ctx.poAsk=async m=>{A.ask=m;return null;};A.run("_plib.r={tab:'p',a:['GS010']}");set(A,'GS010','colour','Red');const c0=A.tx.length;await A.run('_plibSaveNow(false)');
+  ok(/Two names use the code GS010/.test(A.ask)&&A.tx.length===c0&&draft(A).GS010,'a code used for two products asks first, and No saves nothing');
+
+  s.section('Approving');
+  A=await make();eq([view(A,'GP001').fabricTypes,view(A,'GP001').sugFab,A.S.articles.GP001.fabricTypes],[['New Jersey'],true,undefined],'a suggestion is shown, not saved');
+  eq(await save(A,'GP001',true),{ok:true},'approved');w=A.S.articles.GP001;
+  eq([w.fabricTypes,w.work,w.approved.by,A.run("plibApproved(_plibD.art.GP001)")],[['New Jersey'],{printing:{vendor:'Asghar Printing'},dye:{vendor:'Febknit'}},'afnan',true],'the shown fabric type and extra work are now real');
+  set(A,'GP001','name','Orbit Lantern Tee II');await save(A,'GP001');ok(A.S.articles.GP001.approved.by==='afnan','a later change keeps the approval');
+  set(A,'GP001','fabricTypes',[]);await save(A,'GP001');eq([A.S.articles.GP001.approved,A.S.articles.GP001.log.pop().to],[null,'Not approved'],'removing the fabric type takes the approval away');
+  A=await make();set(A,'GP001','work',{printing:{vendor:'Asghar Printing'}});await save(A,'GP001',true);eq(Object.keys(A.S.articles.GP001.work),['printing'],'garment dye from an old washing copy can be unticked');
+  r=await save(A,'GO001',true);ok(/a picture/.test(r.err)&&/extra work/.test(r.err)&&!/fabric/.test(r.err)&&!A.S.articles.GO001.approved,'without a picture or an answer on extra work it is not approved');
+  r=await save(A,'GS010',true);ok(/a fabric type/.test(r.err)&&!A.S.articles.GS010.fabricTypes,'nothing is taken from the other product under the code');
+  A=await make();A.S.articles.GP001.fabricTypes=['Typed by Ammar'];r=await save(A,'GP001',true);eq([r.clash&&r.clash[0].f,A.S.articles.GP001.fabricTypes],['fabricTypes',['Typed by Ammar']],'a suggestion never replaces a value someone saved meanwhile');
+  A=await make();A.run("_plib.tick.add('GP001')");await A.run("plibApproveMany(['GP001','GO001'])");
+  eq([!!A.S.articles.GP001.approved,A.run('_plib.failed.length'),/Meadow Jacket \(GO001\)/.test(A.run('_plib.failed[0]'))],[true,1,true],'several together: the one that fails is named, the others are approved');
+  let h=A.run('_plibApprove(_plibModel())');ok(!/data-v="GP001"/.test(h)&&/GO001/.test(h)&&!/GB009/.test(h)&&!/data-k="ok" data-v="GS010"/.test(h),'the list has what is waiting, without retired ones');
+
+  s.section('Who, and what is never written');
+  B=await make();B.run("session={u:'uzaib',role:'worker'}");ok(/Only Afnan/.test((await save(B,'GP001')).err)&&!B.tx.length,'nobody else can save');
+  A=await make();for(const [f,x] of Object.entries({name:'N',colour:'C',hex:'#112233',group:'Tops',kind:'Shirts',seasons:['winter'],fabricTypes:['F'],work:{},images:['https://a.b/c.jpg'],sizeChart:{img:'',rows:[{m:'Chest',v:{S:'20'}},{m:'',v:{}}]},leadDays:4,active:false}))set(A,'GP001',f,x);
+  await save(A,'GP001');w=A.tx[0].v;ok(!('code' in w)&&!('category' in w)&&w.kind==='Shirts'&&w.active===false,'code and category are never written; group and kind are');
+  eq(w.sizeChart,{img:'',rows:[{m:'Chest',v:{S:'20'}}]},'the size chart has no empty rows');eq(A.tx.map(x=>x.at),['articles/GP001'],'and no PO is written');
+  const ed=require('fs').readFileSync(__dirname+'/../js/product-library-edit.js','utf8');ok(!/\b(setDoc|updateDoc|addDoc|deleteDoc|writeBatch|fetch)\s*\(|inventory_article_meta'|'pos'\)/.test(ed.replace(/\/\*[\s\S]*?\*\//g,'')),'every write goes through a transaction');
+  const X='"><img src=x onerror=1>';A=await make();for(const f of ['name','colour'])set(A,'GP001',f,X);set(A,'GP001','fabricTypes',[X]);set(A,'GP001','work',{printing:{vendor:X}});set(A,'GP001','images',[X,'javascript:1']);set(A,'GP001','sizeChart',{img:X,rows:[{m:X,v:{S:X}}]});set(A,'GP001','group',X);set(A,'GP001','kind',X);
+  const pages="_plibProduct(_plibModel(),'GP001')+_plibApprove(_plibModel())+_plibChanges(_plibModel())+_plibTime(_plibModel())+_plibProducts(_plibModel())+_plibSeasonsTab()";
+  h=A.run(pages);await save(A,'GP001');h+=A.run(pages);A.run(`_plib.r={tab:'p',a:['GP001']};_plib.msg={code:'GP001',err:${J(X)},clash:[{f:'name',mine:${J(X)},theirs:${J(X)},by:${J(X)}}]};_plib.failed=[${J(X)}];_plib.sErr=${J(X)};_plibD.art.GP001.approved={by:${J(X)},at:'x'}`);A.run("_plibSet(_plibModel().by.get('GP001'),'colour','z');_plibBar()");
+  h+=A.el('plib-save-t').innerHTML+A.run(pages);ok(h.length>20000&&!/<img src=x/.test(h)&&!/javascript:/.test(h),'nothing typed can carry code, on any page');
+
+  s.section('Making time');
+  const D=86400000,fin=(id,start,days,o)=>Object.assign({id,ts:start,code:'GP001',name:'Orbit Lantern Tee',flow:2,qty:1,currentStage:'completed',releasedAt:start*D+1e12,stages:{qc:{doneAt:new Date(start*D+1e12+days*D).toISOString()}},jobCopies:{printing:true}},o);
+  const lead=async(pos,l)=>{const Y=await make({pos});if(l)set(Y,'GP001','leadDays',l);return Y.run("(()=>{const it=_plibModel().by.get('GP001'),l=_plibLead(it,_plibView(it));return[l.days,l.from];})()");};
+  const three=[fin('PO-11',1,10),fin('PO-12',2,20),fin('PO-13',3,30)];
+  eq(await lead(three),[20,'Last 3 finished POs'],'the average of the last 3');eq(await lead([fin('PO-9',0,1),...three]),[20,'Last 3 finished POs'],'an older one is left out');
+  eq(await lead(three,33),[33,'Typed on the product'],'days typed on the product win');
+  eq([await lead(three.slice(1)),await lead([...three.slice(1),fin('PO-14',4,90,{name:'Diesel Ice Shirt'})]),await lead([...three.slice(1),fin('PO-14',4,90,{flow:1})]),await lead([])],[[13,'The rule'],[13,'The rule'],[13,'The rule'],[10,'The rule']],'fewer than 3 of this product: the rule');
+  A=await make();set(A,'GP001','work',{printing:{vendor:'a'},embroidery:{vendor:'b'},dye:{vendor:'c'}});eq(A.run("_plibLead(_plibModel().by.get('GP001'),_plibView(_plibModel().by.get('GP001'))).days"),20,'10 days, 3 for printing, 3 for embroidery, 4 for garment dye');
+
+  s.section('Seasons');
+  const sea=(Y,t)=>Y.run(`(()=>{const x=_plibSeasonAt(Date.parse(${J(t)})),n=x.next();return[x.name,x.from,x.to,n.name];})()`);
+  eq(sea(A,'2027-01-31T18:59:00Z'),['Winter 2026/27','2026-11-01','2027-01-31','Spring 2027'],'31 January, 11:59 pm in Pakistan');
+  eq(sea(A,'2027-01-31T19:00:00Z'),['Spring 2027','2027-02-01','2027-04-30','Summer 2027'],'one minute later it is 1 February');
+  eq([sea(A,'2026-10-31T20:00:00Z')[0],sea(A,'2026-12-31T20:00:00Z')[0],sea(A,'2026-09-15T00:00:00Z').slice(1,4)],['Winter 2026/27','Winter 2026/27',['2026-09-01','2026-10-31','Winter 2026/27']],'the name across the new year');
+  set(A,'GO001','seasons',['winter','spring','summer','autumn']);await save(A,'GO001');set(A,'GP001','seasons',['winter']);await save(A,'GP001');
+  const inn=k=>A.run(`_plibModel().items.filter(i=>_plibInSea(i,${J(k)})).map(i=>i.id)`);
+  eq([inn('winter'),inn('all'),inn('').length,A.run("_plibSea(_plibModel().by.get('GP001'))")],[['GO001','GP001'],['GO001'],6,'Winter'],'all four is all year, and counts in each season; the old mark goes');
+  ok(!A.M().by.get('GP001').miss.includes('season')&&A.M().by.get('GS010').miss.includes('season'),'no season is a missing detail');
+  A.run("_plib.sf=_plibSeasonForm();_plib.sf[3].name='Cold';_plib.sf[3].d='15'");await A.run('_plibSaveSeasons()');
+  eq([A.S.settings.product_seasons.list[3],A.S.settings.product_seasons.updatedBy,sea(A,'2026-11-14T00:00:00Z')[0],sea(A,'2026-11-15T00:00:00Z')[0]],[{id:'winter',name:'Cold',start:'11-15'},'afnan','Autumn 2026','Cold 2026/27'],'a new name and start date; the season before ends the day before');
+  const bad=(i,f,x)=>A.run(`(()=>{const f=_plibSeasonForm();f[${i}][${J(f)}]=${J(x)};return typeof _plibSeasonList(f);})()`);
+  eq([bad(0,'name',''),bad(1,'name','spring'),bad(0,'d','30'),bad(0,'d','x'),bad(1,'m','02'),bad(1,'m','12'),bad(3,'m','01')],['string','string','string','string','string','string','object'],'an empty or used name, a wrong date and a wrong order are refused; a start in January is fine');
+  A.S.settings.product_seasons.updatedAt='other';A.run("_plib.sf=_plibSeasonForm()");await A.run('_plibSaveSeasons()');ok(/meanwhile/.test(A.run('_plib.sErr'))&&A.run('!!_plib.sf'),'someone else changed them meanwhile: nothing is saved, what is typed stays');
+  B=await make({session:{u:'mustafa',role:'manager'}});await B.run('_plibSaveSeasons()');ok(/Only Afnan and Ammar/.test(B.run('_plib.sErr'))&&!B.tx.length&&!/data-k="seasons"/.test(B.run('_plibSeasonsTab()')),'Mustafa cannot change them');
   return s;
 };
