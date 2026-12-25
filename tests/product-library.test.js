@@ -469,6 +469,9 @@ module.exports=async function(){
   A.run("allPOs=[...allPOs,{id:'PO-88',ts:9,code:'GP001',name:'Midnight Runner',fabric:'Later cloth',qty:5},{id:'PO-89',ts:10,code:'GP001',name:'Quite Another',fabric:'Wrong cloth',qty:5}]");eq(A.M().by.get('GP001').po.fab,'Later cloth','a PO with the new name counts too, one with another name does not');
   set(A,'GP001','trims',[{itemCode:'L1',itemName:'Main label',qtyPerPiece:2,pricePerUnit:5}]);eq(await save(A,'GP001'),{ok:true},'and its trims are saved without a question');
   ok(!!A.M().by.get('GS010').two,'two real products under one code are still shown');
+  // leaving while a product is being created
+  for(const away of [false,true]){A=await make();start(A);A.run("_plib.r={tab:'new',a:[]};location.hash='#library/new'");let go;A.box.slow=new Promise(x=>{go=x;});A.run('__c=_plibCreateNow()');await new Promise(x=>setTimeout(x,5));if(away)A.run("currentPage='po-create';location.hash=''");go();await A.run('__c');
+    eq([!!A.S.articles.GS031,A.ctx.location.hash],[true,away?'':'#library/p/GS031'],away?'the product is made, and the page the person went to stays':'the new product opens');}
   // garment dye
   A=await make();A.run("_plib.r={tab:'p',a:['GP001']}");const wash=(x,i)=>{A.run(`_plibEdit({dataset:{e:'tags.washed',i:${J(i)}},value:${J(x)},closest:()=>null})`);return view(A,'GP001')['tags.washed'];};
   eq([wash('Gradient','+'),wash('Faded','+'),wash('','Garment dye'),wash('','Faded')],[['Gradient'],['Garment dye','Faded'],['Garment dye','Faded'],['Garment dye']],'a wash look brings Garment dye along, a gradient does not');

@@ -72,9 +72,9 @@ async function plibCreate(approve){
 async function _plibCreateNow(approve){
   const v=_plibView(_plibNewIt()),same=_plibModel().items.find(i=>i.name.trim().toLowerCase()===_plibNewName(v).toLowerCase()&&(i.colour||'').toLowerCase()===(v.colour||'').trim().toLowerCase());
   if(same&&!await poAsk(`There is already a product called "${same.name}"${same.code?' ('+same.code+')':''}. Create another one?`,{ok:'Create another',no:'Go back'}))return;
-  const r=await plibCreate(approve);
+  const r=await plibCreate(approve),here=currentPage==='library'&&_plib.r.tab==='new';   // the person may have gone to another page while it was saving: then stay there
   _plib.msg=r.ok?null:{code:'new',err:r.err||'Someone changed the other colour meanwhile. Nothing was saved. Try again.'};
-  if(r.ok){showToast(r.codes[0]+' was created.');location.hash=_plibHref('p',r.codes[0]);}
+  if(r.ok){showToast(r.codes[0]+' was created.');if(here)location.hash=_plibHref('p',r.codes[0]);}else if(!here)showToast('The new product was not created. '+_plib.msg.err,true);
   _plibPaint();
 }
 // A product that is on Shopify without a code: a record with its code, linked by shopifyProductId. Shopify itself is not changed.
