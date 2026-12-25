@@ -34,7 +34,7 @@ function gvSafeTx(run,get,wait){
   const again=/^(?:firestore\/)?(aborted|failed-precondition|already-exists|cancelled|unknown|deadline-exceeded|resource-exhausted|internal|unavailable|unauthenticated)$/,
     lost=/^(?:firestore\/)?(cancelled|unknown|deadline-exceeded|internal|unavailable)$/;
   return async function(d,fn,opts){
-    const max=opts&&opts.maxAttempts||5;
+    const max=opts&&opts.maxAttempts||5;let looked=false;
     for(let n=1;;n++){
       let writes=[],ready=false,out;
       try{
@@ -48,6 +48,8 @@ function gvSafeTx(run,get,wait){
         },{maxAttempts:1});
       }catch(e){
         const code=e&&e.name==='FirebaseError'?String(e.code||''):'';
+        // Refused by the rules on saving: somebody may have been a moment earlier. Once more, so the app's own check can say so.
+        if(ready&&!looked&&/^(?:firestore\/)?permission-denied$/.test(code)){looked=true;continue;}
         if(!again.test(code))throw e;
         await wait(Math.min(200*2**n,4000)*(0.5+Math.random()));
         if(ready&&writes.length&&lost.test(code)){

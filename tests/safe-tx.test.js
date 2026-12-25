@@ -43,8 +43,10 @@ module.exports=async function(){
   s.eq('two people at once: tried again without a look-up',JSON.stringify([W.db['i/A'].balance,moves(W),W.runs,W.reads]),'[95,1,3,0]');
   W=world({lose:Array(9).fill(['not','aborted'])});err=null;try{await issue(W);}catch(e){err=e;}
   s.eq('five tries, then the error',JSON.stringify([W.runs,err&&err.code]),'[5,"aborted"]');
-  W=world({lose:[['not','permission-denied']]});err=null;try{await issue(W);}catch(e){err=e;}
-  s.eq('a refusal is not tried again',JSON.stringify([W.runs,err&&err.code]),'[1,"permission-denied"]');
+  W=world({lose:Array(9).fill(['not','permission-denied'])});err=null;try{await issue(W);}catch(e){err=e;}
+  s.eq('a refusal is looked at once more, then told',JSON.stringify([W.runs,err&&err.code]),'[2,"permission-denied"]');
+  W=world();const pay=W.tx({},async tx=>{const d=(await tx.get('i/A')).data();if(d.paid)throw new Error('Already paid.');tx.update('i/A',{paid:true});if(W.runs===1){W.db['i/A'].paid=true;W.lose=[['not','permission-denied']];}});
+  err=null;try{await pay;}catch(e){err=e;}s.eq('somebody was a moment earlier: the app says so',err&&err.message,'Already paid.');
   W=world();err=null;try{await W.tx({},async()=>{throw new Error('Only 4 left');});}catch(e){err=e;}
   s.eq("the app's own words reach the screen",JSON.stringify([W.runs,err&&err.message]),'[1,"Only 4 left"]');
   s.ok('index.html uses it',/runTransaction:typeof gvSafeTx==='function'\?gvSafeTx\(runTransaction,getDoc\)/.test(require('fs').readFileSync(require('path').join(__dirname,'..','index.html'),'utf8')));
