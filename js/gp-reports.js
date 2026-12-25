@@ -188,7 +188,7 @@ function gprBuild(inp) {
   // turnaround (new-shape returns only): issue date to the day the return that made it complete came in
   const turnM = Object.create(null);
   live.forEach(i => {
-    const p = i.p; if (!p.expectReturn || !p.date) return;
+    const p = i.p; if (!p.date) return;   // not expectReturn: a full return switches it off, so the passes this counts would all be left out
     const rs = returns.filter(r => r.gpNum === p.id && _gpRetCounts(r)).sort((a, b) => (a.ts || 0) - (b.ts || 0));
     if (!rs.length) return;
     let cum = 0, done = '';
