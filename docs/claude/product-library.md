@@ -37,7 +37,7 @@ tags         {color:[], fabric, gsm:n, design, washed, genre:[], method:[], plac
 shopifyProductId  text                      only when a code was given to an uncoded Shopify product
 leadDays     number or null                  null = worked out
 approved     {by:'afnan', at:ISO} or null    plibApproved(record) reads it
-log          [{at:ISO, by, f:field|'new'|'approved', from, to}]   short texts, never cut
+log          [{at:ISO, by, f:field|'new'|'approved', from, to}]   short texts, never cut; a size chart names each number that changed (`_plibChartSay`)
 updatedAt    ISO text, updatedBy 'afnan'
 ```
 

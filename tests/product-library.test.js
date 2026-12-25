@@ -482,6 +482,13 @@ module.exports=async function(){
   // numbers that cannot be right
   for(const [f,v] of [['leadDays',-5],['leadDays',0],['leadDays',99999],['tags.gsm',-5],['tags.gsm',5],['tags.gsm',99999]]){A=await make();set(A,'GP001',f,v);r=await save(A,'GP001');ok(/must be between/.test(r.err)&&!A.tx.length&&draft(A).GP001,f+' '+v+' is refused, and what was typed stays');}
   A=await make();set(A,'GP001','leadDays',12);set(A,'GP001','tags.gsm',220);await save(A,'GP001');eq([A.S.articles.GP001.leadDays,A.S.articles.GP001.tags.gsm],[12,220],'usual ones are saved');set(A,'GP001','leadDays',null);await save(A,'GP001');eq(A.S.articles.GP001.leadDays,null,'and can be emptied');
+  // the size chart
+  A=await make();const cht=(...x)=>({img:'',rows:x.map(([m,v])=>({m,v}))});set(A,'GP001','sizeChart',cht(['Chest',{S:'19',M:'20'}],['Length',{S:'27'}]));await save(A,'GP001');
+  const lastL=()=>{const l=A.S.articles.GP001.log.slice(-1)[0];return[l.from,l.to];};set(A,'GP001','sizeChart',cht(['Chest',{S:'29',M:'20'}],['Length',{S:'27'}]));await save(A,'GP001');eq(lastL(),['Chest S: 19','29'],'a changed number is named, with the old one');
+  set(A,'GP001','sizeChart',cht(['Chest',{S:'29',M:'21'}]));await save(A,'GP001');eq(lastL(),['Chest M: 20, Length S: 27','Chest M: 21, Length S: empty'],'several too, and one that went');
+  set(A,'GP001','sizeChart',null);await save(A,'GP001');eq(lastL(),['Chest S: 29, Chest M: 21','empty'],'and a chart that is removed');
+  let qn='';A.ctx.poAsk=async q=>{qn=q;return null;};A.run("_plib.r={tab:'p',a:['GP001']}");set(A,'GP001','sizeChart',cht(['Chest',{S:'abc',M:'-20',L:'20 1/2',XL:'20-21'}]));k0=A.tx.length;await A.run('_plibSaveNow(false)');ok(/Chest S: abc, Chest M: -20\. /.test(qn)&&A.tx.length===k0,'words and minus numbers are asked about; half inches and ranges are not');
+  A.ctx.poAsk=async()=>true;await A.run('_plibSaveNow(false)');eq(A.S.articles.GP001.sizeChart.rows[0].v.S,'abc','and saved after a yes');
   // garment dye
   A=await make();A.run("_plib.r={tab:'p',a:['GP001']}");const wash=(x,i)=>{A.run(`_plibEdit({dataset:{e:'tags.washed',i:${J(i)}},value:${J(x)},closest:()=>null})`);return view(A,'GP001')['tags.washed'];};
   eq([wash('Gradient','+'),wash('Faded','+'),wash('','Garment dye'),wash('','Faded')],[['Gradient'],['Garment dye','Faded'],['Garment dye','Faded'],['Garment dye']],'a wash look brings Garment dye along, a gradient does not');
