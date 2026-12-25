@@ -351,12 +351,12 @@ module.exports=async function(){
   try{
     const E=(x)=>EMP('e1','Employee A',Object.assign({basicSalary:26000,loanMonthlyDeduction:1000,purchasingDeduction:2000,advanceBalance:500,username:'zed',k40UserId:'7'},x||{}));
     const CORE={pcoreComputeSlip:function(){}};
-    // _hrmEstSalary (the manager's own estimate): 26000 - 0 absent - 1000 loan - (2000 purchasing unless retired)
+    // _hrmEstSalary (the manager's own estimate): 26000 - 0 absent - 500 advance - 1000 loan - (2000 purchasing unless retired)
     const noPol=mkApp({employees:[E()],session:OWNER});
     const withPol=mkApp({employees:[E()],session:OWNER,stubs:Object.assign({},PPOL,CORE)});
-    s.eq('no deduction policy loaded (a build without the file): the old estimate, 26000 - 1000 - 2000 = 23000',noPol.run('_hrmEstSalary')(E(),{absent:0}),23000);
-    s.eq('the deduction policy is loaded: purchasing is retired, 26000 - 1000 = 25000',withPol.run('_hrmEstSalary')(E(),{absent:0}),25000);
-    s.eq('with no purchasing figure the two agree (25000)',noPol.run('_hrmEstSalary')(E({purchasingDeduction:0}),{absent:0})+','+withPol.run('_hrmEstSalary')(E({purchasingDeduction:0}),{absent:0}),'25000,25000');
+    s.eq('no deduction policy loaded (a build without the file): the old estimate, 26000 - 500 - 1000 - 2000 = 22500',noPol.run('_hrmEstSalary')(E(),{absent:0}),22500);
+    s.eq('the deduction policy is loaded: purchasing is retired, 26000 - 500 - 1000 = 24500',withPol.run('_hrmEstSalary')(E(),{absent:0}),24500);
+    s.eq('with no purchasing figure the two agree (24500)',noPol.run('_hrmEstSalary')(E({purchasingDeduction:0}),{absent:0})+','+withPol.run('_hrmEstSalary')(E({purchasingDeduction:0}),{absent:0}),'24500,24500');
     s.eq('the helper itself: false without the policy module, true with it (policy file alone is not enough: the core must be loaded too)',[noPol.run('_hrmFlatPurchasingRetired')(),withPol.run('_hrmFlatPurchasingRetired')(),mkApp({stubs:PPOL}).run('_hrmFlatPurchasingRetired')()].join(),'false,true,false');
     // the worker card (async): drive the real widget with the attendance reads stubbed
     for(const [label,x,want] of [['no policy module',null,'PKR 22,500'],['with the policy module',Object.assign({},PPOL,CORE),'PKR 24,500']]){

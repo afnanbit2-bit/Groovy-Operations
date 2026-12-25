@@ -293,6 +293,19 @@ function _pslipCompute(st){
   const emp=Object.assign({},st.emp,{provisional:_isProvisionalJoinDate(st.emp)});
   return pcoreComputeSlip(emp,st.att,_pslipPolicy(),st.period,Object.assign({},st.input,_pslipCapArg(st)),ctx);
 }
+/* The payslip `emp` would get for `period` as things stand now: the same reads and the same calculation as this screen's preview, and nothing is saved.
+   The Period sheet and the salary estimates use it, so they cannot say something else than the payslip. {doc, unread} (unread = why a figure is not certain, '' = it is). */
+async function pslipPreviewFor(emp,period){
+  const st={can:_pslipCan(),emp,empId:emp._id,period,slip:null,slipId:'',kind:'preview',input:_pslipInputOf(null),att:null,failedDays:[],attError:''};
+  try{await _pslipLoadAtt(st,false);}catch(e){st.attError=(e&&e.message)||'read failed';}
+  await _pslipLoadPurchases(st);
+  await _pslipLoadOt(st);
+  await _pslipLoadPiece(st);
+  const doc=_pslipCompute(st);
+  const tracked=String(emp.k40UserId==null?'':emp.k40UserId).trim()!=='';
+  const unread=st.attError||(tracked&&st.failedDays.length?'Some attendance days could not be read.':'')||st.purError||st.purNote||st.otError||(st.ot&&st.ot.unread?'The overtime could not be read.':'')||st.pieceError||'';
+  return{doc,unread};
+}
 // The deduction cap override the engine and the writer are told: a ticked box with a reason, nothing otherwise (a ticked box with no reason changes nothing and blocks saving, see _pslipCapBlocked).
 function _pslipCapArg(st){
   const i=st.input||{},why=String(i.capWhy||'').trim();

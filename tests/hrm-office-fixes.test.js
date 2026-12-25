@@ -95,9 +95,36 @@ async function dismiss(s){
   s.eq('pressing twice adds nobody twice',J(db.get('hrm_notifications/n1').readBy),J(['afnan','mustafa']));
 }
 
+async function figures(s){
+  s.section('salary figures: the payslip\'s own, or the basic salary, never a third sum');
+  const files=['js/payroll-core.js','js/hrm.js'],e=EMP('ZED','Zed Worker',{_id:'ZED',username:'zed',basicSalary:26000,loanMonthlyDeduction:1000});
+  const asked=[],prev=over=>({pslipPreviewFor:async(emp,per)=>{asked.push(emp._id+' '+per.periodStart+'..'+per.periodEnd);return Object.assign({unread:'',doc:{employeeId:emp._id,netPayable:22222,presentDays:9,absentDeduction:0,totalDeductions:3778}},over||{});}});
+  let x=page(makeDb({}),MUSTAFA,{files,employees:[e],policies:{workingDaysPerMonth:26},globals:prev()});
+  s.eq('the estimate is the payslip for the running month',(await x.run("_hrmEstimate(allEmployees[0],{present:9,late:0,absent:4})")).net+' '+asked[0],'22222 ZED 2026-12-01..2026-12-31');
+  x=page(makeDb({}),MUSTAFA,{files,employees:[e],policies:{workingDaysPerMonth:26},globals:prev({unread:'read failed'})});
+  s.eq('a figure that could not be read in full is not shown',await x.run("_hrmEstimate(allEmployees[0],{absent:4})"),null);
+  x=page(makeDb({}),WORKER,{files,employees:[e],policies:{staffCopy:true},globals:prev()});
+  s.eq('a login that may not read the pay rules gets no estimate',await x.run("_hrmEstimate(allEmployees[0],{absent:4})"),null);
+  // the period sheet
+  x=page(makeDb({}),AFNAN,{files,employees:[e,EMP('E2','Two',{_id:'E2'})],policies:{workingDaysPerMonth:26,attendanceCountsFrom:'2026-12-10'},globals:{
+    pslipPreviewFor:async emp=>({unread:emp._id==='E2'?'read failed':'',doc:{netPayable:emp._id==='E2'?1:22222,status:'draft'}})}});
+  x.run("globalThis.R=[{employeeId:'ZED',employeeName:'Zed Worker',netPayable:5,_notCreated:true},{employeeId:'E2',employeeName:'Two',netPayable:5,_notCreated:true}]");
+  s.eq('a person with no payslip yet: the payslip figures; the one not read in full is named',J(await x.run("_paySheetSlipFigures(R,_payPeriodOf('monthly','2026-12-01'))"))+' '+x.run("R.map(r=>r.netPayable+''+r._notCreated).join()"),'["Two"] 22222true,1true');
+  const w=x.run("_paySheetWarn({today:'2026-12-17',noPunchDays:['2026-12-03','2026-12-11','2026-12-17'],failedDays:['2026-12-04','2026-12-12']},_payPeriodOf('monthly','2026-12-01'))");
+  s.eq('warned about counted days only, never today',J([w.noPunchDays,w.failedDays]),J([['2026-12-11'],['2026-12-12']]));
+  // the attendance card on the Me page
+  for(const [label,who,emps,want] of [['a manager',MUSTAFA,[EMP('MUSTAFA','Mustafa',{_id:'MUSTAFA',username:'mustafa'})],'K40 ID not set'],['a login with no staff record',FULFIL,[],'No staff record for this login']]){
+    x=page(makeDb({}),who,{files,employees:emps,policies:{staffCopy:true},page:'me',globals:{hrmDataLoaded:true}});
+    x.app.el('wrk-att-label').textContent='Loading…';
+    await x.run('_populateWorkerHRMWidget()');
+    s.eq('the Me card does not stay on Loading: '+label,x.app.el('wrk-att-label').textContent,want);
+  }
+}
+
 module.exports=async function(){
   const s=suite('hrm-office-fixes');
   await loader(s);
   await dismiss(s);
+  await figures(s);
   return s;
 };

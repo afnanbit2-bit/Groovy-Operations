@@ -273,6 +273,17 @@ function _canEditPolicy(){ return session&&['afnan','ammar'].includes(session.u)
 function _hrmFlatPurchasingRetired(){
   return typeof ppolPolicy==='function'&&typeof pcoreComputeSlip==='function';
 }
+/* What this person's payslip for the running month comes to so far: {net, doc}, worked out by the payslip itself (js/payslip-screen.js pslipPreviewFor), or null when
+   it cannot be known: the login may not read the pay rules (every worker, see _hrmReadStaffPolicy), or a read failed. The caller then shows the basic salary and
+   says so; a made-up deduction is never shown. Without js/payslip-screen.js: the older estimate. */
+async function _hrmEstimate(emp,monthSummary){
+  if(!emp||!_hrmPolicyFull())return null;
+  if(typeof pslipPreviewFor!=='function')return{net:_hrmEstSalary(emp,monthSummary),doc:null};
+  try{
+    const r=await pslipPreviewFor(emp,_payPeriodOf('monthly',_payTodayPkt().slice(0,8)+'01'));
+    return r.unread?null:{net:r.doc.netPayable,doc:r.doc};
+  }catch(e){console.warn('salary estimate failed:',e&&e.message);return null;}
+}
 function _hrmEstSalary(emp,monthSummary){
   if(!emp||!emp.basicSalary)return 0;
   const policies=hrmPolicies||HRM_DEFAULT_POLICIES;
@@ -282,7 +293,7 @@ function _hrmEstSalary(emp,monthSummary){
   const advance=emp.advanceBalance||0;
   const loanDed=emp.loanMonthlyDeduction||0;
   const purchDed=_hrmFlatPurchasingRetired()?0:(emp.purchasingDeduction||0);
-  return Math.max(0,Math.round(emp.basicSalary-(absent*dailyRate)-loanDed-purchDed));
+  return Math.max(0,Math.round(emp.basicSalary-(absent*dailyRate)-advance-loanDed-purchDed));
 }
 
 function renderHRMStub(title,iconName,msg){
@@ -361,7 +372,7 @@ function renderHRMDashboardWidget(){
       <div class="card stat-card mgr">
         <div class="stat-label">My Salary Est.</div>
         <div class="stat-big" id="mgr-my-salary">—</div>
-        <div class="stat-sub">After deductions</div>
+        <div class="stat-sub" id="mgr-my-salary-sub">After deductions</div>
       </div>
     </div>`;
   }
@@ -381,7 +392,7 @@ function renderHRMDashboardWidget(){
         <div class="month-stat amber"><div class="stat-num" id="hrm-m-late">—</div><div class="stat-label">Late</div></div>
         <div class="month-stat red"><div class="stat-num" id="hrm-m-absent">—</div><div class="stat-label">Absent</div></div>
       </div>
-      <div class="salary-preview">Est. salary this month: <strong id="hrm-est-salary">${emp?_hrmFmtPKR(emp.basicSalary):'PKR —'}</strong></div>
+      <div class="salary-preview"><span id="hrm-est-label">Est. salary this month:</span> <strong id="hrm-est-salary">${emp?_hrmFmtPKR(emp.basicSalary):'PKR —'}</strong></div>
       ${advRow}
     </div>`;
   }
@@ -412,7 +423,9 @@ async function _hrmPopulateDashboard(){
         const m=await getMyMonthSummary(k40);
         const eM=document.getElementById('mgr-my-month');if(eM)eM.textContent=m.present+' days';
         const eMS=document.getElementById('mgr-my-month-sub');if(eMS)eMS.textContent=`${m.late} late · ${m.absent} absent`;
-        const eS=document.getElementById('mgr-my-salary');if(eS&&emp)eS.textContent=_hrmFmtPKR(_hrmEstSalary(emp,m));
+        const est=await _hrmEstimate(emp,m);
+        const eS=document.getElementById('mgr-my-salary');if(eS&&emp)eS.textContent=_hrmFmtPKR(est?est.net:emp.basicSalary||0);
+        const eSS=document.getElementById('mgr-my-salary-sub');if(eSS)eSS.textContent=est?'After deductions':'Basic salary, before deductions';
       } else {
         const eMS=document.getElementById('mgr-my-month-sub');if(eMS)eMS.textContent='No K40 ID';
         const eS=document.getElementById('mgr-my-salary');if(eS&&emp)eS.textContent=_hrmFmtPKR(emp.basicSalary||0);
@@ -452,7 +465,9 @@ async function _hrmPopulateDashboard(){
       const e1=document.getElementById('hrm-m-present');if(e1)e1.textContent=m.present;
       const e2=document.getElementById('hrm-m-late');if(e2)e2.textContent=m.late;
       const e3=document.getElementById('hrm-m-absent');if(e3)e3.textContent=m.absent;
-      const eS=document.getElementById('hrm-est-salary');if(eS&&emp)eS.textContent=_hrmFmtPKR(_hrmEstSalary(emp,m));
+      const est=await _hrmEstimate(emp,m);
+      const eS=document.getElementById('hrm-est-salary');if(eS&&emp)eS.textContent=_hrmFmtPKR(est?est.net:emp.basicSalary||0);
+      const eL=document.getElementById('hrm-est-label');if(eL&&!est)eL.textContent='Basic salary, before deductions:';
     }catch(e){}
   }
 }
@@ -1338,9 +1353,9 @@ function renderWorkerHRMWidget(){
   <div class="card" style="padding:16px;margin-bottom:16px;border-left:3px solid #1A1A2E">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
       <div>
-        <div style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)">Estimated Salary · تخمینہ تنخواہ${emp&&_payCycleOf(emp)!=='monthly'?` <span id="wrk-est-cycle" style="text-transform:none;letter-spacing:0;font-weight:600">(monthly estimate)</span>`:''}</div>
-        <div style="font-size:23px;font-weight:700;color:var(--text);margin-top:4px" id="wrk-est-salary">${_hrmFmtPKR(basic)}</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:2px" id="wrk-est-breakdown">Basic ${_hrmFmtPKR(basic)}</div>
+        <div style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)">${hrmPolicies&&!_hrmPolicyFull()?'Basic Salary · بنیادی تنخواہ':'Estimated Salary · تخمینہ تنخواہ'}${emp&&_payCycleOf(emp)!=='monthly'?` <span id="wrk-est-cycle" style="text-transform:none;letter-spacing:0;font-weight:600">(monthly estimate)</span>`:''}</div>
+        <div style="font-size:23px;font-weight:700;color:var(--text);margin-top:4px" id="wrk-est-salary">${emp?_hrmFmtPKR(basic):'—'}</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px" id="wrk-est-breakdown">${emp?`Basic ${_hrmFmtPKR(basic)}`:''}</div>
       </div>
       <div style="text-align:right">
         <div style="font-size:12px;color:var(--muted)">3 lates = 1 absent</div>
@@ -1355,9 +1370,9 @@ function renderWorkerHRMWidget(){
 }
 
 async function _populateWorkerHRMWidget(){
-  if(!session||session.role!=='worker')return;
+  if(!session||!document.getElementById('wrk-att-label'))return;   // the card is on My Work (workers) and on Me (everyone who has that page)
   const emp=session.employee||(allEmployees.find(e=>e.username===session.u))||null;
-  if(!emp){ const lbl=document.getElementById('wrk-att-label'); if(lbl)lbl.textContent='Loading employee profile…'; return; }
+  if(!emp){ const lbl=document.getElementById('wrk-att-label'); if(lbl)lbl.textContent=hrmDataLoaded||hrmEmployeesLoadError?'No staff record for this login':'Loading employee profile…'; if(typeof _renderWorkerNotifBanner==='function')_renderWorkerNotifBanner(); return; }
   const k40=emp.k40UserId||session.k40UserId||'';
   if(!k40){
     const lbl=document.getElementById('wrk-att-label'); if(lbl){lbl.textContent='K40 ID not set';lbl.style.color='var(--accent-warning)';}
@@ -1386,24 +1401,22 @@ async function _populateWorkerHRMWidget(){
     const e2=document.getElementById('wrk-m-late');if(e2)e2.textContent=m.late;
     const e3=document.getElementById('wrk-m-absent');if(e3)e3.textContent=m.absent;
 
-    // Salary calc per spec: N lates = 1 absent equivalent (N = lateCountBeforeAbsent once Shift Templates are on, else 3)
-    const basic=emp.basicSalary||0;
-    const dailyRate=basic/30;
+    // The payslip's own figures so far, or, when they cannot be known here, the basic salary and nothing worked out from it
     const latesPerDay=_attLatesPerDay(hrmPolicies,_payTodayPkt());
-    const lateAbsentEquiv=Math.floor((m.late||0)/latesPerDay);
-    const totalDeductionDays=(m.absent||0)+lateAbsentEquiv;
     const advance=emp.advanceBalance||0;
-    const loanDed=emp.loanMonthlyDeduction||0;
-    const purchDed=_hrmFlatPurchasingRetired()?0:(emp.purchasingDeduction||0);
-    const deductionAmt=Math.round(totalDeductionDays*dailyRate);
-    const estimated=Math.max(0,Math.round(basic-deductionAmt-advance-loanDed-purchDed));
-    const eS=document.getElementById('wrk-est-salary');if(eS)eS.textContent=_hrmFmtPKR(estimated);
+    const est=await _hrmEstimate(emp,m),d=est&&est.doc;
+    const eS=document.getElementById('wrk-est-salary');if(eS)eS.textContent=_hrmFmtPKR(est?est.net:emp.basicSalary||0);
     const eB=document.getElementById('wrk-est-breakdown');
     if(eB){
-      const parts=[`Basic ${_hrmFmtPKR(basic)}`];
-      if(deductionAmt>0)parts.push(`− ${_hrmFmtPKR(deductionAmt)} (${totalDeductionDays}d)`);
-      if(advance>0)parts.push(`− advance ${_hrmFmtPKR(advance)}`);
-      if(loanDed>0)parts.push(`− loan ${_hrmFmtPKR(loanDed)}`);
+      const parts=[`Basic ${_hrmFmtPKR(emp.basicSalary||0)}`];
+      if(!est)parts[0]='Before deductions. Your payslip shows what is taken off.';
+      if(d){
+        if(d.absentDeduction>0)parts.push(`− ${_hrmFmtPKR(d.absentDeduction)} (${d.effectiveAbsentDays}d)`);
+        if(d.overtimePay>0)parts.push(`+ overtime ${_hrmFmtPKR(d.overtimePay)}`);
+        if(d.advanceDeduction>0)parts.push(`− advance ${_hrmFmtPKR(d.advanceDeduction)}`);
+        if(d.loanDeduction>0)parts.push(`− loan ${_hrmFmtPKR(d.loanDeduction)}`);
+        if(d.purchasingDeduction>0)parts.push(`− purchases ${_hrmFmtPKR(d.purchasingDeduction)}`);
+      }
       eB.textContent=parts.join(' ');
     }
     const badgeWrap=document.getElementById('wrk-late-badges');
@@ -1411,7 +1424,7 @@ async function _populateWorkerHRMWidget(){
       const lc=m.late||0;
       const badges=[];
       if(lc>=Math.max(1,latesPerDay-1))badges.push(`<span style="display:inline-block;background:var(--accent-warning-soft);color:var(--accent-warning);font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin-top:4px">⚠ ${lc} lates this month</span>`);
-      if(lc>=latesPerDay)badges.push(`<span style="display:inline-block;background:var(--accent-urgent-soft);color:var(--accent-urgent);font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin-top:4px;margin-left:4px">🔴 Absent deducted</span>`);
+      if(d&&d.lateAbsentEquivalent>0)badges.push(`<span style="display:inline-block;background:var(--accent-urgent-soft);color:var(--accent-urgent);font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin-top:4px;margin-left:4px">🔴 Absent deducted</span>`);
       badgeWrap.innerHTML=badges.join('');
     }
     const advRow=document.getElementById('wrk-advance-row');
@@ -2675,7 +2688,8 @@ function _payWarningLines(period,w){
   if(nf)out.push(`${nf} day${nf===1?'':'s'} could not be read: ${w.failedDays.map(_payDayShort).join(', ')} — attendance for ${nf===1?'that day':'those days'} is missing, so everyone is charged absent for the working days among them. Try again before paying.`);
   const n=(w.noPunchDays||[]).length;
   if(n)out.push(`${n} working day${n===1?'':'s'} in this period ${n===1?'has':'have'} no attendance for anyone: ${w.noPunchDays.map(_payDayShort).join(', ')}. Every tracked employee is counted absent on ${n===1?'that day':'those days'}.`);
-  if(w.notFinished)out.push(`${period.label} isn't over yet — it ends ${_payDayShort(period.periodEnd)}. Today counts as a working day, so anyone who hasn't punched in yet is counted absent.`);
+  if(w.notFinished&&w.slipFigures)out.push(`${period.label} isn't over yet — it ends ${_payDayShort(period.periodEnd)}. These are the figures up to yesterday and they can still change.`);
+  else if(w.notFinished)out.push(`${period.label} isn't over yet — it ends ${_payDayShort(period.periodEnd)}. Today counts as a working day, so anyone who hasn't punched in yet is counted absent.`);
   const sk=(w.skipped||[]).filter(x=>x.reason!=='paid'&&x.reason!=='exit');
   const sx=(w.skipped||[]).filter(x=>x.reason==='exit');
   if(sx.length)out.push(`Skipped — employee exit: ${sx.map(x=>`${x.employeeName||'—'} (${x.message||'has an exit'})`).join('; ')}.`);
@@ -2896,9 +2910,13 @@ async function _payrollAfterRender(){
       try{const em=allEmployees.find(x=>x._id===e.employeeId);return !em||pcorePayable(em).ok!==false;}catch(_e){return true;}
     };
     const fresh=calc.rows.filter(r=>!have.has(r.employeeId)&&canPay(r)).map(r=>({...r,_notCreated:true}));
+    const slipFigures=typeof pslipPreviewFor==='function';
+    const unsure=slipFigures?await _paySheetSlipFigures(fresh,period):[];
+    if(seq!==_payRenderSeq||currentPage!=='hrm-payroll')return;
     rows=stored.concat(fresh).sort((a,b)=>(a.employeeName||'').localeCompare(b.employeeName||''));
-    totals=stored.length?sumRows(rows):calc.totals;
-    warnLines=_payWarningLines(period,calc);
+    totals=stored.length||slipFigures?sumRows(rows):calc.totals;
+    warnLines=_payWarningLines(period,slipFigures?_paySheetWarn(calc,period):calc);
+    if(unsure.length)warnLines.push(`These figures are not complete, because something could not be read: ${unsure.join(', ')}. Open the page again before you use them.`);
   }
   _payrollComputed={rows,totals,monthKey:period.month,period,cycle:period.cycle};
   const eW=document.getElementById('payroll-warnings');if(eW)eW.innerHTML=_payWarningsHTML(warnLines);
@@ -2926,6 +2944,28 @@ async function _payrollAfterRender(){
       <td></td>
     </tr>`;
   }
+}
+
+/* A person with no payslip yet is shown with the figures their payslip WOULD have (js/payslip-screen.js pslipPreviewFor: the days attendance counts from, automatic leave,
+   the advance plan, the deduction cap, purchases, overtime), so the sheet and its exports agree with the payslip. Changes the rows in place; answers the names of
+   the people whose figures could not be read in full. The first person goes alone: that fills the attendance answer the others share. */
+async function _paySheetSlipFigures(rows,period){
+  const unsure=[];
+  const one=async r=>{
+    const emp=allEmployees.find(e=>e._id===r.employeeId);
+    if(!emp)return;
+    try{const p=await pslipPreviewFor(emp,period);Object.assign(r,p.doc);if(p.unread)unsure.push(r.employeeName||'—');}
+    catch(e){console.warn('period sheet figures failed:',e&&e.message);unsure.push(r.employeeName||'—');}
+  };
+  if(rows.length)await one(rows[0]);
+  await Promise.all(rows.slice(1).map(one));
+  return unsure;
+}
+// What to warn about on those rows: only the days attendance counts (a day nobody punched costs nothing when attendance is not counted), and never today, which a payslip leaves out.
+function _paySheetWarn(calc,period){
+  const w=pcoreAttendanceWindow(period,calc.today,pcorePolicy(hrmPolicies||HRM_DEFAULT_POLICIES));
+  const inW=d=>!!w.countedFrom&&d>=w.countedFrom&&d<=w.countedTo;
+  return Object.assign({},calc,{noPunchDays:calc.noPunchDays.filter(inW),failedDays:calc.failedDays.filter(inW),slipFigures:true});
 }
 
 // The Period sheet's rows, filtered by the name search. Only the rows shown change: the summary cards, the footer TOTAL and the exports always
