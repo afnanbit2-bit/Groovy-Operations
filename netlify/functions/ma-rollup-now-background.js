@@ -15,7 +15,7 @@
 const lib = require('../lib/ma-server.js');
 const rollup = require('./ma-rollup-background.js');
 
-exports.handler = async function (event) {
+const handler = async function (event) {
   if (event && event.httpMethod && event.httpMethod !== 'POST') return lib.fail(405, 'method', 'POST only.');
   const started = lib.startAdmin('ma-rollup-now');
   if (started.error) return started.error;
@@ -30,3 +30,6 @@ exports.handler = async function (event) {
     return lib.fail(500, 'failed', 'The rollup failed and could not record why — see the Netlify function log.');
   }
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

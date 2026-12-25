@@ -6,7 +6,10 @@
 'use strict';
 const srv = require('../lib/signup-server.js');
 
-exports.handler = async function (event) {
+const handler = async function (event) {
   if (event.httpMethod !== 'GET') return srv.json(405, { ok: false, error: 'GET only' });
   return srv.json(200, { open: srv.signupEnabled() });
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

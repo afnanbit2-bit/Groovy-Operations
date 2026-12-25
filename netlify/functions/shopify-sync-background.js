@@ -6,8 +6,11 @@
 const sync = require("../lib/sx-sync.js");
 const { probe, PROBE } = require("../lib/sx-probe.js");
 
-exports.handler = async function () {
+const handler = async function () {
   if (process.env.SX_RUN === "1") await sync.live("shopify-sync", sync.run);
   else if (process.env.SX_RUN === "probe") await sync.live("shopify-sync probe", probe, PROBE);
   return { statusCode: 200 };
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

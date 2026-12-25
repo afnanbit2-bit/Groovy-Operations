@@ -113,7 +113,7 @@ async function runRollup(db, nowMs) {
   return summary;
 }
 
-exports.handler = async function () {
+const handler = async function () {
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) {
     return { statusCode: 500, body: JSON.stringify({ error: "Missing env var: FIREBASE_SERVICE_ACCOUNT" }) };
   }
@@ -129,3 +129,6 @@ exports.runRollup = runRollup;
 exports.summariseOrders = summariseOrders;
 exports.codeStatus = codeStatus;
 exports.creatorTotals = creatorTotals;
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

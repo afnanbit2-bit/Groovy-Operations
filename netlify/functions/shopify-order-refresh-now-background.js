@@ -17,7 +17,7 @@ const MAX_DAYS = 365;
 
 const json = (statusCode, obj) => ({ statusCode, headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
 
-exports.handler = async function (event) {
+const handler = async function (event) {
   if (event && event.httpMethod && event.httpMethod !== "POST") return json(405, { error: "POST only" });
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) return json(500, { error: "Missing env var FIREBASE_SERVICE_ACCOUNT" });
   let body;
@@ -56,3 +56,6 @@ exports.handler = async function (event) {
 };
 
 exports.OWNER_EMAILS = OWNER_EMAILS;
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

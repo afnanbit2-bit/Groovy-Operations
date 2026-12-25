@@ -149,7 +149,7 @@ async function requireOwner(event, body) {
 //   POST /.netlify/functions/shopify-order-backfill
 //   Authorization: Bearer <owner ID token>   (or {"idToken": "..."} in the body)
 //   body {"since": "2025-01-01"}             (or ?since= / ?days=N, 1..3650)
-exports.handler = async function (rawEvent) {
+const handler = async function (rawEvent) {
   const start = Date.now();
   if (rawEvent && rawEvent.httpMethod && rawEvent.httpMethod !== "POST") {
     return json(405, { error: "POST only" });
@@ -461,3 +461,6 @@ exports.handler = async function (rawEvent) {
     };
   }
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

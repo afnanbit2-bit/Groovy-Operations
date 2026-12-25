@@ -4,7 +4,10 @@
 "use strict";
 const sync = require("../lib/sx-sync.js");
 
-exports.handler = async function () {
+const handler = async function () {
   if (process.env.SX_RUN === "1") await sync.live("shopify-sync night", sync.night);
   return { statusCode: 200 };
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

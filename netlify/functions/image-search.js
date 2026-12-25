@@ -23,7 +23,7 @@
 // first real call as the test.
 const PROVIDER = "https://api.pexels.com/v1/search";
 
-exports.handler = async (event) => {
+const handler = async (event) => {
   const key = process.env.PEXELS_API_KEY;
   const json = (code, body) => ({
     statusCode: code,
@@ -79,3 +79,6 @@ exports.handler = async (event) => {
     });
   }
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);
