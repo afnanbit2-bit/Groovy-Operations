@@ -33,7 +33,7 @@ function app(o){
   o=o||{};
   const S=o.store||store(),reads=[],bad=new Set(),box={cache:o.cache||null};
   const read=(name,rows)=>{if(bad.has(name))throw Object.assign(new Error('x'),{code:'unavailable'});reads.push(...(rows.length?rows:[0]).map(()=>name));return rows;};
-  const A=loadApp({files:['js/por-core.js','js/product-library.js'],session:o.session,currentPage:'library',globals:{
+  const A=loadApp({files:['js/ph-core.js','js/por-core.js','js/product-library.js'],session:o.session,currentPage:'library',globals:{
     allPOs:o.pos||POS,_posLoadAt:1,_posLoadFailed:[],
     collection:(d,n)=>({n}),query:(c,w)=>({n:c.n,w}),where:(f,op,val)=>({f,val}),doc:(d,n,id)=>({n,id}),
     getDocs:async q=>({metadata:{fromCache:!!o.offline},docs:read(q.n,Object.entries(S[q.n]).filter(e=>!q.w||e[1][q.w.f]>q.w.val)).map(([id,d])=>({id,data:()=>d}))}),
@@ -76,6 +76,11 @@ module.exports=async function(){
   ok(it('GP001').miss.includes('fab'),'a fabric from a PO still counts as missing until approved');
   ok(!it('GP001').miss.includes('trims')&&it('GS010').miss.includes('trims'),'trims saved for the other product do not count');
   eq(it('GB009').miss,[],'a retired product is not on the missing list');
+
+  const cutPos=[...POS,{id:'PO-6',ts:6,code:'GP001',name:'Orbit Lantern Tee',qty:50,currentStage:'printing',cutAt:'2026-12-01',cutQty:{S:20,M:24}}];
+  const C=app({pos:cutPos});await C.load();const open=C.run("_plibProduct(_plibModel(),'GP001')");
+  ok(/#po=PO-2"/.test(open)&&!/PO-3/.test(open),'a cancelled PO is not an open PO');
+  ok(/44 pieces/.test(open)&&/20 pieces/.test(open)&&!/50 pieces/.test(open),'an open PO shows the cut pieces once it is cut, the ordered ones before');
 
   s.section('Barcodes');
   const bar=(c,z)=>A.run(`(()=>{const M=_plibModel();return _plibBar(M.by.get('${c}'),'${z}',M.bars).text;})()`);

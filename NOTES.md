@@ -824,6 +824,7 @@
 - Barcodes and prices are "Not known yet" until shopify-catalog-sync has run once after deploy.
 - `shopify_article_summary/all` is unverified live; without it there is no sold count or best seller order.
 - trim_templates is not always given `updatedAt`, so it is read whole.
+- Season list and labels live only in `_PLIB_SEASONS`. Open POs leave out cancelled ones and show `phPoUnits` (cut pieces once cut), same as Inventory Intel.
 
 ## Done
 - Part 1: catalogue job and library page.

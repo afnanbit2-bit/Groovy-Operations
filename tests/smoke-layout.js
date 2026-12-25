@@ -3736,7 +3736,7 @@ const FRAGMENTS={
   },
   // Product Library (js/product-library.js): the cards and filters, one product (two names, a barcode used twice, an open PO), the web of products, missing details.
   ...Object.fromEntries([['the products','products',[]],['one product','p',['GP001','M']],['the web of products','web',[]],['missing details','missing',['fab']]].map(([n,tab,a])=>['product library — '+n,()=>{
-    const app=loadApp({files:['js/shared.js','js/por-core.js','js/product-library.js']});
+    const app=loadApp({files:['js/shared.js','js/ph-core.js','js/por-core.js','js/product-library.js']});
     app.ctx.__a=a;app.ctx.__tab=tab;
     app.run(`session={uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'};currentPage='library';_posLoadAt=1;_posLoadFailed=[];allCustomProducts=[];
       allPOs=[{id:'PO-901',ts:2,code:'GP001',name:'Sample Orbit Lantern Graphic Tee',qty:1240,fabric:'Sample Jersey 220 combed, two sided',currentStage:'cutting',jobCopies:{printing:true,washing:true}}];
