@@ -479,6 +479,9 @@ module.exports=async function(){
   A=await fam();A.S.articles.CP001={code:'CP001',name:'Night Owl',category:'CP',active:true,group:'Tops',kind:'T-shirts',sizes:['M'],tags:{design:['Basic']},updatedAt:'2026-01-01T00:00:00.000Z'};await A.load('all');A.run("_plib.r={tab:'p',a:['CP001']}");await A.run("_plibDo('colour')");r=await create(A);
   ok(/the colour/.test(r.err)&&Object.keys(A.S.articles).filter(c=>/^CP/.test(c)).length===1,'a new colour without its colour is not created');nset(A,'colour','Black');eq((await create(A)).codes,['CP002','CP001'],'it keeps the code letters of the first colour');
   A.run("_plib.r={tab:'p',a:['CP001']}");await A.run("_plibDo('colour')");nset(A,'colour','Olive');nset(A,'group','Tops');nset(A,'kind','Shirts');eq(A.run('_plibLetters(_plibView(_plibNewIt()))'),'GS','another category gives its own letters');
+  // numbers that cannot be right
+  for(const [f,v] of [['leadDays',-5],['leadDays',0],['leadDays',99999],['tags.gsm',-5],['tags.gsm',5],['tags.gsm',99999]]){A=await make();set(A,'GP001',f,v);r=await save(A,'GP001');ok(/must be between/.test(r.err)&&!A.tx.length&&draft(A).GP001,f+' '+v+' is refused, and what was typed stays');}
+  A=await make();set(A,'GP001','leadDays',12);set(A,'GP001','tags.gsm',220);await save(A,'GP001');eq([A.S.articles.GP001.leadDays,A.S.articles.GP001.tags.gsm],[12,220],'usual ones are saved');set(A,'GP001','leadDays',null);await save(A,'GP001');eq(A.S.articles.GP001.leadDays,null,'and can be emptied');
   // garment dye
   A=await make();A.run("_plib.r={tab:'p',a:['GP001']}");const wash=(x,i)=>{A.run(`_plibEdit({dataset:{e:'tags.washed',i:${J(i)}},value:${J(x)},closest:()=>null})`);return view(A,'GP001')['tags.washed'];};
   eq([wash('Gradient','+'),wash('Faded','+'),wash('','Garment dye'),wash('','Faded')],[['Gradient'],['Garment dye','Faded'],['Garment dye','Faded'],['Garment dye']],'a wash look brings Garment dye along, a gradient does not');

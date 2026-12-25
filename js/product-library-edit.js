@@ -54,6 +54,8 @@ function _plibClean(f,v){
   }
   return v;
 }
+// A typed number that cannot be right, in words, or ''. Nothing is changed or dropped silently.
+const _plibNumBad=d=>[['leadDays','Making time',1,365,' days'],['tags.gsm','Fabric weight',50,1500,' gsm']].filter(([f,,lo,hi])=>d[f]&&d[f].v!=null&&!(d[f].v>=lo&&d[f].v<=hi)).map(([,n,lo,hi,u])=>`${n} must be between ${lo} and ${hi}${u}. Nothing was saved.`)[0]||'';
 // A short text of a value, for the list of changes.
 function _plibSay(f,v){
   if(f==='trims')return trimSay(v);
@@ -186,6 +188,7 @@ async function plibSave(code,approve,all,other){   // other: the trims of anothe
   if(bad)return{err:bad};
   const view=_plibView(it),want={};
   Object.keys(d).forEach(f=>{want[f]=[d[f].b,_plibClean(f,d[f].v)];});
+  const num=_plibNumBad(d);if(num)return{err:num};
   if(want.trims){const e=_plibTrimBad(d.trims.v);if(e)return{err:e};}
   if(want.name&&!want.name[1])return{err:'A product needs a name.'};
   if(want.sizes&&!want.sizes[1].length)return{err:'Keep at least one size. If it is not made any more, set the status to Retired.'};

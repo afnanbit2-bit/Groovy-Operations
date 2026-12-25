@@ -71,6 +71,7 @@ async function plibCreate(approve){
   const v=_plibView(_plibNewIt()),need=_plibNewNeed(v),pre=_plibLetters(v),d=_plibDrafts().new||{},want={},M=_plibModel();
   if(need)return{err:'To create it, '+need+'.'};
   if(!pre)return{err:'This category cannot be made here.'};
+  if(_plibNumBad(d))return{err:_plibNumBad(d)};
   if(d.trims){const e=_plibTrimBad(d.trims.v);if(e)return{err:e};}
   Object.keys(d).forEach(f=>{want[f]=[null,_plibClean(f,d[f].v)];});
   const sent=Object.assign({},want);want.name=[null,_plibNewName(v).slice(0,160)];
