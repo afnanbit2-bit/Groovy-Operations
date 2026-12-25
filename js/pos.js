@@ -247,8 +247,6 @@ window._npCustomInput=function(){
   if(custom){const clean=custom.value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(clean!==custom.value)custom.value=clean;}
   window._npCodeEdited=false; // creating a new prefix always re-auto the code
   window._npUpdateCode();
-  const pv=document.getElementById('np-prefix-preview'),pre=window._npCurrentPrefix();
-  if(pv)pv.textContent=pre?('New product will be coded '+_nextProductCode(pre)+' (and '+pre+' becomes a reusable prefix).'):'Letters/numbers only. A new prefix is created the moment you save this product.';
 };
 window._npCurrentPrefix=function(){
   const sel=document.getElementById('np-prefix');
@@ -258,8 +256,15 @@ window._npCurrentPrefix=function(){
 };
 window._npUpdateCode=function(){
   if(window._npCodeEdited)return; // don't clobber a manual edit
-  const code=_nextProductCode(window._npCurrentPrefix());
-  const cEl=document.getElementById('np-code');if(cEl)cEl.value=code;
+  const pre=window._npCurrentPrefix(),show=()=>{
+    const code=_nextProductCode(pre),cEl=document.getElementById('np-code'),pv=document.getElementById('np-prefix-preview');
+    if(cEl)cEl.value=code;
+    if(pv)pv.textContent=pre?'New product will be coded '+code+' (and '+pre+' becomes a reusable prefix).':'Letters/numbers only. A new prefix is created the moment you save this product.';
+  };
+  show();
+  // The counter is read from the server: another device may have used later numbers than the lists here show. Then the code is shown again.
+  const w=typeof _plibCount==='function'&&_plibCount(pre);
+  if(w)w.then(()=>{if(!window._npCodeEdited&&window._npCurrentPrefix()===pre)show();});
 };
 window._saveNewProduct=async function(){
   const nameEl=document.getElementById('np-name'),codeEl=document.getElementById('np-code'),btn=document.getElementById('np-save-btn'),hint=document.getElementById('np-code-hint');

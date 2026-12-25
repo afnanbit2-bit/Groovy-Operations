@@ -15,10 +15,10 @@ const plibHeld=(c,name)=>{const m=/^([A-Z]+)0*(\d+)/.exec(c),n=m&&Number(m[2]),c
 const _plibPad=(pre,n)=>pre+String(n).padStart(3,'0');
 // The counters of the code letters (tac_categories), read when a category is chosen: another device may have used later numbers than the lists here show.
 const _plibCnt={};   // {letters:{n, at, run, ok}}
-function _plibCount(pre){
-  const old=_plibCnt[pre]||{};if(!pre||old.run||Date.now()-old.at<60000)return;
+function _plibCount(pre){   // gives a promise that ends when the counter is here, or could not be read
+  const old=_plibCnt[pre]||{};if(!pre)return;if(old.run||Date.now()-old.at<60000)return old.p;
   const c=_plibCnt[pre]={n:old.n||0,ok:!!old.ok,at:Date.now(),run:true};
-  _plibDoc('tac_categories',pre).then(r=>{c.n=r&&r.nextNumber||0;c.ok=true;},e=>{console.warn('[library] counter:',e);}).then(()=>{c.run=false;_plibPaint();});
+  return c.p=_plibDoc('tac_categories',pre).then(r=>{c.n=r&&r.nextNumber||0;c.ok=true;},e=>{console.warn('[library] counter:',e);}).then(()=>{c.run=false;_plibPaint();});
 }
 /* The next number of these code letters: 1 + the highest one in every list the app holds. miss names the lists that have not loaded. */
 function plibNextCode(pre){
