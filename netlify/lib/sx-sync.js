@@ -247,7 +247,7 @@ async function nightBody({ fs, sh, clock, cfg = {} }) {
   const bad = new Set(m.bad || []), wasBad = new Set(bad);
   // orders the runs have missed: the stamp is out of the next run's reach and the saved picture has another one, or there is none.
   // The count goes out with each save, and a try that was cut off is added to, not forgotten
-  const late = Object.assign({ n: 0, worst: 0, seen: 0 }, nm.late && nm.late.at > nm.last ? nm.late : {}, { at: start }), look = new Map();
+  const late = Object.assign({ n: 0, worst: 0, seen: 0 }, nm.late && nm.late.at > nm.last ? nm.late : {}, { at: start }), look = new Map(), met = new Set();
   const readAll = async (page) => {
     let after = null;
     do {
@@ -257,7 +257,7 @@ async function nightBody({ fs, sh, clock, cfg = {} }) {
         look.delete(o.id);
         if (!days.put(o, m.first_day)) bad.add(o.id);
         else if (d >= m.first_day && o.updated < m.oc - OVERLAP && !wasBad.has(o.id)) look.set(o.id, [d, o.updated]);
-        reread++;
+        reread++; met.add(o.id);
       }
       after = p.next;
     } while (after);
@@ -269,7 +269,7 @@ async function nightBody({ fs, sh, clock, cfg = {} }) {
       if (!t || JSON.parse(t)[1] !== updated) { late.n++; late.worst = Math.max(late.worst, m.oc - updated); }
     }
     look.clear();
-    late.seen = Math.max(late.seen, reread);
+    late.seen = Math.max(late.seen, met.size);
   };
   const readDay = (d) => readAll((a) => sh.ordersMade(dayStart(d), dayStart(d) + DAY, a));
   const saveRead = async (upd) => {

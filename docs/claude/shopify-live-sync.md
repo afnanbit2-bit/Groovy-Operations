@@ -1,4 +1,4 @@
-# Shopify live sync (steps 1 to 4 of the plan, 25 Dec 2026)
+# Shopify live sync (steps 1 to 4 of the plan, 25 Dec 2026; gaps closed 26 Dec 2026)
 
 Hidden and **switched off**. No screen reads it yet. The old Shopify jobs run as before; catalogue job, screens, health check and full
 order copies are later steps. Approved plan and simulator: project files `sync-plan/16-final-plan.md` and `sync-plan/sim-final/` (not in this repo).
@@ -9,8 +9,8 @@ Netlify env var `SX_RUN`, then a redeploy (env changes reach functions only with
 | Value | Effect |
 |---|---|
 | not set, or anything else | every function returns at once: Shopify and Firestore are not touched |
-| `probe` | limits check, once in 24 h, about 9 minutes. Writes only `shopify_sync_meta/sx_probe` (and the log). Delete that document to run it again at once |
-| `1` | the real run, every 15 minutes, and the night job |
+| `probe` | limits check, once in 24 h, about 9 minutes. Writes only `shopify_sync_meta/sx_probe` (and the log). Delete that document to run it again at once; a record of another version of the check (`v`, `PROBE_V`) does not block it |
+| `1` | the real run, every 15 minutes, and the night job. **Only after a probe of the same version shows `order_v2` and `agree` with `out: "ok"`**: a field the job's token may not read stops every run |
 
 **Turn off:** remove `SX_RUN`, redeploy. The records stay where they are and stop changing; nothing else reads them. Turned on again, it catches up by itself.
 
@@ -22,31 +22,46 @@ Netlify env var `SX_RUN`, then a redeploy (env changes reach functions only with
 | `netlify/lib/sx-sync.js` | the run, the night job, the repair, the guarded save, the list of allowed records (`WRITES`) |
 | `netlify/lib/sx-probe.js` | the limits check |
 | `netlify/functions/shopify-sync-background.js` | scheduled `*/15 * * * *` |
-| `netlify/functions/shopify-sync-night-background.js` | scheduled 19:50 UTC = 00:50 PKT |
+| `netlify/functions/shopify-sync-night-background.js` | scheduled every hour at :50, due at 00:50 PKT; then the names job (`sx-catalog.js`), in its own `live()` call |
 | `netlify/functions/shopify-sync-repair-background.js` | owners' repair, no schedule |
 | `tests/shopify-live-sync.test.js`, `tests/sx-fake.js` | `node tests/run.js shopify-live-sync` |
 
 ## Records (server only; `z` = gzip JSON, times = seconds, days = PKT)
 | Record | Holds |
 |---|---|
-| `shopify_sync_meta/sync` | the marker: `stock_at`, `orders_to`, `rev`, `v` (versions of stock and pace), `ready`, `day`, `cut`, `bad` (orders that do not add up: 500 kept, 20 asked for again each run), `gone`, `redo`, `redo_to`, `bell`, `note` |
+| `shopify_sync_meta/sync` | the marker: `fmt` (2 = format of the order text), `stock_at`, `orders_to`, `rev`, `v` (versions of stock and pace), `ready`, `day`, `cut`, `bad` (orders that do not add up: 500 kept, 20 asked for again each run), `gone`, `seen` (orders just read, 300 kept) and `seen_full`, `redo`, `redo_to`, `bell`, `note` |
 | `shopify_sync_meta/sync_err` | last error and its time (old news when `err_at` is before `stock_at`) |
-| `shopify_sync_meta/night` | `last`, `bal` (last balanced cut), `gaps` (days without a closing) |
+| `shopify_sync_meta/night` | `last`, `bal` (last balanced cut), `gaps` (days without a closing), `late` {`n`, `worst`, `seen`, `at`} |
+| `shopify_sync_meta/names_err` | last error of the names job |
+| `shopify_article_summary/names`, `first` | names of the sizes, written by `sx-catalog.js` |
 | `shopify_article_summary/stock` | `z` = {variant: [available, committed, net sold today]} |
 | `shopify_article_summary/pace` | `z` = {variant: [net 7, net 30, pace x100, in-stock days found, return rate x1000, first sale, last sale, dry days, too few days]} |
-| `shopify_article_daily/day_{date}` | `o` {order: text}, `r` {order: refunds made that day}, `s` {time: stock moves}, `x` OTHER so far |
+| `shopify_article_daily/day_{date}` | `o` {order: text}, `r` {order: refunds and edits made that day}, `s` {time: stock moves}, `x` OTHER so far |
 | `shopify_article_daily/close_{date}` | closing stock at the first good read after midnight |
 | `shopify_article_daily/{productId}_{YYYY}` | `yr`, `z` = {variant: {s, c, r, n, b, o, k}} by day of the year; `none_{YYYY}` = deleted items |
 
-- Order text: `[made, updated, flags, [[variant, qty, price, [[type, qty, time]]]]]`. Flags 1 cancelled, 2 exchange, 4 draft order, 8 edited. Types R return, C cancel, N not put back, U unknown.
+- Order text: `[made, updated, flags, [[variant, qty, price, [[type, qty, time]], paid, adds]]]`. Flags 1 cancelled, 2 exchange, 4 draft order, 8 edited. Types R return, C cancel, N not put back, U unknown.
+  `paid` = price of one piece after all discounts. `adds` = `[[pieces, time]]` that an edit added later (they are inside `qty`). **Only ever append to a line**: readers take it by position. A line of 4 parts is the first format: same pieces, `paid` unknown (never 0, never the price).
+- `r` text: `[[variant, qty, type, time, order day]]`, with type `A` = pieces added by an edit on that day.
 - `s` sold, `c` cancelled or swapped out, `r` returned, `n` not put back: on the ORDER's day. `b` came back: on its own day. `o` OTHER = stock moves no order explains. `k` closing, empty when unchanged: read it with `closings()`.
 
 ## Rules
 - Stock is copied, never added up. An order picture replaces the old one. Reading twice changes nothing.
+- A piece added by an edit is **sold on the order's day** and **leaves the stock on the edit's day** (`A`), so OTHER stays empty. The edit time comes from Shopify's `agreements`, one question for each edited order.
+  No answer, or a list cut also at 50 = that order waits in `bad` and is asked again; the run goes on. It is never saved without the time: an old `A` in another day would count twice.
+- A `sync` without `fmt` was made by older code: the next run reads everything once more from `first_day`, and closed days are balanced again. Going back to older code and forward again is not seen: run the repair from the first day.
 - Every save moves `sync` too and lands only if nobody saved `sync` in between. No locks.
 - **No record may have a top-level field `year`**: the old article rollup reads `where year >= ...` in the same collection. It also has arrays called `u`; the night job's number filter on `u` skips them.
 - Old rollup ids are `{CODE}_{YYYY}` and `all`; ours are `day_`, `close_`, a product id, `none_`, `stock`, `pace`. `store().commit` refuses any other path.
 - The tip item (`43783950991596`) is left out everywhere.
+
+## Night job, late orders, log
+- The night job is called every hour and works at the first call from 00:50 PKT on; the others return after 2 reads and ask Shopify nothing. A call Netlify skipped, or a night that failed, is made good an hour later. The first one comes within an hour of `ready`.
+- It reads all changes of the last **50 hours**. With 26 hours, a change shown 2 to 26 h late could fall between two nights and wait until day 8.
+- `late_n`, `late_worst` (log of a run): orders read now although their stamp is behind the reach of the run before, worst in seconds. A run looks back 600 s, so this can never show more: 540 or more means the overlap is too small.
+  Not counted after a repair, or when `seen` was full (`seen_full`).
+- `night.late`: orders the night read whose stamp was already out of the runs' reach while the saved picture was missing or older. `worst` = marker minus stamp in seconds: how far behind it was when found, not how late Shopify was. Must be `n` = 0.
+- Log: `[name] start`, then `[name] end {secs, calls, points, waits, fs_secs, ...}`. Counts and seconds only. A start without an end = Netlify stopped the job.
 
 ## Firestore indexes: no exemption needed
 Firestore cuts an indexed value at 1,500 bytes and still saves the document ("Field values over 1500 bytes are truncated"), it does not
@@ -70,7 +85,8 @@ The night job leaves a repair for the next night until the runs have read up to 
 2 minutes (`redo_to` = last order day read again) and goes on from there the next try or the next night.
 
 ## Not in it, not proven
-- One return rate for the whole store (13.4%) and one table for how fast returns arrive, both from the plan. Not per article yet. Money (`rv`, store totals) is not counted yet; the price is kept in the order text.
+- One return rate for the whole store (13.4%) and one table for how fast returns arrive, both from the plan. Not per article yet. Money (`rv`, store totals) is not counted yet; price and paid are kept in the order text.
+- The tip item is one fixed number in `sx-count.js`; a new tip product would count as sales.
 - `bell` is only a flag: nobody is notified yet.
 - An order deleted in Shopify (not cancelled) stays counted. When a size is deleted, its old sales move to `none` the next time the order is read.
 - Real Shopify cost and speed, Netlify, and live Firestore are unmeasured until the probe has run.

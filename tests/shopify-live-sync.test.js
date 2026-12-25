@@ -239,6 +239,184 @@ module.exports=async function(){
   const calls=w.shop.calls.length;w.t+=900;r=await P.probe(w.env());s.ok('15 minutes later: skipped, Shopify not asked',/24 hours/.test(r.skipped)&&w.shop.calls.length===calls);
   w.t+=86400;r=await P.probe(w.env());s.eq('a day later: runs again',r.stage,'done');
 
+  // ── gap tests of 26 Dec 2026 (test numbers of the plan in brackets) ──
+  const dayS=d=>C.dayStart(d),YR='2026';
+  const everything=z=>z.sum()+J([z.year('8001',YR),z.year('8002',YR),z.db.data(S.PACE)&&z.pace()]);
+  const others=z=>{const l=[];for(const p of['8001','8002']){const y1=z.year(p,YR)||{};for(const v in y1)y1[v].o.forEach((n,k1)=>{if(n)l.push([v,k1-C.doy(D),n]);});}return l;};
+  // runs every hour from `from` to `to`, the night job when it is due; `steps` {time: act} happen on their minute
+  const play=async(z,to,steps)=>{const ks=Object.keys(steps||{}).map(k1=>[at(k1),steps[k1]]).sort((p,q)=>p[0]-q[0]);
+    for(let t1=Math.ceil(z.t/3600)*3600;t1<=at(to);t1+=3600){while(ks.length&&ks[0][0]<=t1){z.t=ks[0][0];ks.shift()[1](z);}z.t=t1;await z.run();if(t1%86400===19*3600){z.t=t1+3000;await z.night();}}};
+
+  s.section('real orders of the shop [N5]: price paid and edit times as the stock history has them');
+  const real20=require('./fixtures/sx-real-orders.json').orders,okReal=[],vid=x=>x&&x.id.split('/').pop();
+  const cutTo=(c1,n1)=>({nodes:c1.nodes.slice(0,n1),pageInfo:{hasNextPage:c1.nodes.length>n1||c1.pageInfo.hasNextPage}});
+  const node=r1=>Object.assign({name:'#1',tags:[],sourceName:'web'},r1,{legacyResourceId:vid(r1),lineItems:{nodes:r1.lineItems.nodes.map(l=>Object.assign({},l,{variant:l.variant&&{legacyResourceId:vid(l.variant)}})),pageInfo:r1.lineItems.pageInfo},
+    refunds:r1.refunds.map(x=>Object.assign({},x,{refundLineItems:Object.assign({pageInfo:{hasNextPage:false}},x.refundLineItems)}))});
+  const asked=[],raw={post:async(q,v)=>{const op=/query (\w+)/.exec(q)[1];asked.push(op+(v.a||''));
+    if(op==='sxOrdersUpdated')return{data:{orders:{nodes:real20.map(x=>node(x.raw)),pageInfo:{hasNextPage:false}}}};
+    if(op!=='sxEdits')throw new Error('not expected: '+op);
+    const a1=real20.find(x=>x.raw.id===v.id).raw.agreements;return{data:{order:{agreements:Object.assign(cutTo(a1,v.a),{nodes:cutTo(a1,v.a).nodes.map(x=>Object.assign({},x,{sales:cutTo(x.sales,v.s)}))})}}};}};
+  const readReal=(await G.shopify({post:raw.post,clock:{now:()=>0,sleep:async()=>{}}}).ordersUpdated(0,null)).list;
+  real20.forEach((x,k1)=>{const p=C.picture(readReal[k1]),[made,,fl,lines]=JSON.parse(p.text),e=x.expect,got={};
+    for(const[v,q,,,paid,adds]of lines)if(v){const g=got[v]=got[v]||{pieces:0,added:[],paid};g.pieces+=q;g.added.push(...adds);if(g.paid!==paid)g.paid='two prices';}
+    const same=!readReal[k1].partial&&p.day===e.day&&Math.abs(made-e.made)<=5&&!!(fl&8)===e.edited&&!!(fl&1)===e.cancelled&&J(Object.keys(got).sort())===J(Object.keys(e.sizes).sort())
+      &&Object.keys(got).every(v=>got[v].pieces===e.sizes[v].pieces&&got[v].paid===e.sizes[v].paid&&got[v].added.length===e.sizes[v].added.length&&got[v].added.every((q,j)=>q[0]===e.sizes[v].added[j][0]&&Math.abs(q[1]-e.sizes[v].added[j][1])<=5));
+    // the stock: at the order only what was ordered then, at the edit what the edit added; both as the stock history has it
+    const docs={[p.day]:{o:{1:p.text},r:{}}};for(const d in p.byDay)(docs[d]=docs[d]||{o:{},r:{}}).r[1]=J(p.byDay[d]);
+    const moved=(from,to,skip)=>{const ev={};for(const d in docs)C.events(docs[d],from,to,ev);for(const r1 of readReal[k1].lines)for(const[ty,q,t1]of r1.refunds)if(skip&&ty!=='NO_RESTOCK'&&t1>from&&t1<=to)ev[r1.v]-=q;return ev;};
+    const first=moved(made-9,made+9,true),addT=[...new Set(Object.values(e.sizes).flatMap(v=>v.added.map(q=>q[1])))];let stock=Object.keys(e.sizes).every(v=>-(first[v]||0)===e.sizes[v].pieces-e.sizes[v].added.reduce((n2,q)=>n2+q[0],0));
+    for(const t1 of addT){const ev=moved(t1-9,t1+9,true);for(const v in e.sizes)if(-(ev[v]||0)!==e.sizes[v].added.filter(q=>q[1]===t1).reduce((n2,q)=>n2+q[0],0))stock=false;}
+    const sold=C.cells(docs[p.day]);if(!Object.keys(e.sizes).every(v=>sold[v].s===e.sizes[v].pieces))stock=false;
+    okReal.push(same&&stock?'ok':x.id+': '+x.why);});
+  s.eq('20 orders: size, pieces, paid, edit time, stock at the right moment, sold on the order day',J(okReal),J(Array(20).fill('ok')));
+  s.eq('edits are asked for the edited ones only, once each',J([asked.length,asked.filter(x=>x==='sxEdits10').length]),J([12,11]));
+
+  s.section('edits [7.4]: sold on the order day, stock on the edit day, OTHER stays empty');
+  const O0='2026-12-10T07:00:00Z';
+  const editCase=async(steps,o0)=>{const z=world('2026-12-10T05:00:00Z');z.shop.add(A,50);z.shop.add(B,50);z.shop.add(X,50,'8002');let q;
+    const st={[o0||O0]:()=>{q=z.shop.sell([[A,2]],steps.ex&&{name:'EX1'});}};for(const k1 in steps)if(k1!=='ex')st[k1]=()=>steps[k1](z,q);
+    await play(z,'2026-12-17T19:00:00Z',st);
+    const n1=C.dayNo(at(o0||O0))-C.dayNo(at(O0)),day=C.dayOf(at(o0||O0)),l=c1=>[c1.s,c1.c,c1.r],c1=z.cells(day);
+    const ys=['8001','8002'].flatMap(p=>Object.entries(z.year(p,YR)||{}).flatMap(([v,y1])=>y1.s.map((n2,k1)=>n2&&[v,k1-C.doy(D)-n1,n2]).filter(Boolean)));
+    return J([others(z),z.sync().bad,Object.fromEntries([A,B,X].filter(v=>c1[v]).map(v=>[v,l(c1[v])])),ys.every(x=>x[1]===0),JSON.parse(z.day(day).o[q.id])[2],[A,B,X].map(v=>z.stock()[v][0])]);};
+  const want=(c1,fl,st)=>J([[],[],c1,true,fl,st]),add1=(z,q)=>z.shop.edit(q,[[B,1]]);
+  s.eq('same day',await editCase({'2026-12-10T09:20:00Z':add1}),want({[A]:[2,0,0],[B]:[1,0,0]},8,[48,49,50]));
+  s.eq('next day',await editCase({'2026-12-11T09:20:00Z':add1}),want({[A]:[2,0,0],[B]:[1,0,0]},8,[48,49,50]));
+  s.eq('5 days later',await editCase({'2026-12-15T09:20:00Z':add1}),want({[A]:[2,0,0],[B]:[1,0,0]},8,[48,49,50]));
+  s.eq('over midnight: ordered 23:50, edited 00:05',await editCase({'2026-12-10T19:05:00Z':add1},'2026-12-10T18:50:00Z'),want({[A]:[2,0,0],[B]:[1,0,0]},8,[48,49,50]));
+  s.eq('twice, on two days',await editCase({'2026-12-11T09:20:00Z':add1,'2026-12-13T09:20:00Z':(z,q)=>z.shop.edit(q,[[X,2]])}),want({[A]:[2,0,0],[B]:[1,0,0],[X]:[2,0,0]},8,[48,49,48]));
+  s.eq('more pieces on the same line, twice',await editCase({'2026-12-11T09:20:00Z':(z,q)=>z.shop.edit(q,[[0,3]]),'2026-12-12T09:20:00Z':(z,q)=>z.shop.edit(q,[[0,1]])}),want({[A]:[6,0,0]},8,[44,50,50]));
+  s.eq('a piece taken off',await editCase({'2026-12-12T09:20:00Z':(z,q)=>z.shop.edit(q,[[0,-1]])}),want({[A]:[2,1,0]},8,[49,50,50]));
+  s.eq('a swap, then the new piece comes back',await editCase({'2026-12-12T09:20:00Z':(z,q)=>z.shop.edit(q,[[0,-1],[B,1]]),'2026-12-15T09:20:00Z':(z,q)=>z.shop.refund(q,[[1,1,'RETURN']])}),want({[A]:[2,1,0],[B]:[1,0,1]},8,[49,50,50]));
+  s.eq('an exchange order that was edited',await editCase({ex:1,'2026-12-12T09:20:00Z':add1}),want({[A]:[2,0,0],[B]:[1,0,0]},10,[48,49,50]));
+
+  s.section('the edit times do not come, or are cut [7.5, N6]');
+  w=world('2026-12-10T10:00:00Z');await w.run();w.t+=60;o=w.shop.sell([[A,1]]);const calm=w.shop.sell([[X,1]]);w.t+=600;w.shop.edit(o,[[B,1]]);
+  for(const[name,bad1]of[['a GraphQL error',()=>({errors:[{message:"Field 'agreements' doesn't exist"}]})],['no order in the answer',()=>({data:{order:null}})],['the server is down',()=>{throw Object.assign(new Error('HTTP 502'),{retry:true});}],
+    ['a cut list, also at 50',()=>({data:{order:{agreements:{nodes:[],pageInfo:{hasNextPage:true}}}}})],['a cut list of pieces',()=>({data:{order:{agreements:{nodes:[{happenedAt:'2026-12-10T10:10:00Z',reason:'ORDER_EDIT',sales:{nodes:[],pageInfo:{hasNextPage:true}}}],pageInfo:{hasNextPage:false}}}}})]]){
+    w.shop.fail=op=>op==='sxEdits'?bad1():null;w.t+=300;r=await w.run();
+    s.eq(name+': the run is saved, this one order waits',J([r.error,w.sync().bad,!!(w.day(D).o||{})[o.id],!!w.day(D).o[calm.id],w.sync().stock_at===r.T]),J([undefined,[o.id],false,true,true]));}
+  w.shop.fail=null;w.shop.calls.length=0;w.t+=900;await w.run();w.t+=900;await w.run();
+  s.eq('it is asked again and counted once when it works',J([w.sync().bad,cell(w.cells(D),A),cell(w.cells(D),B),w.day(D).x,JSON.parse(w.day(D).r[o.id]).length]),J([[],row(1),row(1),'{}',1]));
+  const many=w.shop.sell([[A,0]]);for(let q=0;q<12;q++)w.shop.edit(many,[[B,q%2?-1:1]].map(x=>x[1]>0?x:[many.lines.length-1,-1]));w.shop.calls.length=0;w.t+=900;await w.run();
+  s.eq('12 edits: cut at 10, asked once more with 50',J([w.shop.calls.filter(x=>x[0]==='sxEdits'&&x[1].id.endsWith(many.id)).map(x=>[x[1].a,x[1].s]),w.sync().bad]),J([[[10,10],[50,50]],[]]));
+  w=world('2026-12-10T10:00:00Z');for(let q=0;q<100;q++){const e=w.shop.sell([[A,0]]);e.edited=1;}w.shop.fail=op=>{if(op==='sxEdits')throw Object.assign(new Error('HTTP 502'),{retry:true});};
+  t0=w.t;r=await w.run();s.ok('100 edited orders and the server down: the run still ends in time, all wait',!r.error&&w.t-t0<300&&w.sync().bad.length===100);
+
+  s.section('older formats [N1, N2]');
+  const f1={o:{1:J([at('2026-12-10T08:00:00Z'),1,8,[[A,3,1500,[['C',1,at('2026-12-10T09:00:00Z')],['R',1,at('2026-12-12T09:00:00Z')]]]]])},r:{1:J([[A,1,'C',at('2026-12-10T09:00:00Z'),D]])}};
+  s.eq('a line of 4 parts: pieces as before, paid not there',J([C.cells(f1)[A],C.dayNet(f1),C.events(f1,dayS(D),dayS(D)+86400),JSON.parse(f1.o[1])[3][0][4]]),J([{s:3,c:1,r:1,n:0,b:0},{[A]:1},{[A]:-2},undefined]));
+  const old1=z=>{const m=z.db.D.get(S.SYNC).data;delete m.fmt;delete m.seen_full; // as the first version left it: no fmt, 4 parts, no A, a wrong OTHER for the edited piece
+    for(const[p,x]of z.db.D)if(/day_/.test(p)){for(const k1 in x.data.o){const q=JSON.parse(x.data.o[k1]);q[3]=q[3].map(l=>l.slice(0,4));x.data.o[k1]=J(q);}for(const k1 in x.data.r||{})x.data.r[k1]=J(JSON.parse(x.data.r[k1]).filter(e=>e[2]!=='A'));}
+    const y1=z.db.D.get(S.DAILY+'/8001_2026');if(y1){const g=C.unpack(y1.data.z);g[B].o[C.doy('2026-12-11')]=-1;y1.data.z=C.pack(C.text(g));}};
+  const migr=async(down,days)=>{const z=world('2026-12-10T05:00:00Z');let q;await play(z,days?'2026-12-13T19:00:00Z':'2026-12-10T10:00:00Z',{'2026-12-10T06:10:00Z':()=>{q=z.shop.sell([[A,2]]);z.shop.sell([[X,1]]);},[days?'2026-12-11T06:10:00Z':'2026-12-10T08:10:00Z']:()=>z.shop.edit(q,[[B,1]])});
+    if(down)old1(z);z.shop.calls.length=0;z.t=at(days?'2026-12-14T05:00:00Z':'2026-12-10T10:15:00Z');await z.run();z.first=z.shop.calls.filter(x=>x[0]==='sxOrdersUpdated')[0][1].q;z.fmt=z.sync().fmt;
+    z.t+=900;z.shop.calls.length=0;await z.run();z.second=z.shop.calls.filter(x=>x[0]==='sxOrdersUpdated')[0][1].q;if(days)await play(z,'2026-12-15T19:00:00Z');return z;};
+  const m1=await migr(true),m0=await migr(false);
+  s.eq('a marker without `fmt`: one full read from the first day, then the normal reach',J([m1.first,m1.fmt,m1.second===m0.second]),J(["updated_at:>='"+G.iso(dayS('2026-12-09')-600)+"'",2,true]));
+  s.eq('and the same bytes as a clean fill',everything(m1),everything(m0));
+  const m3=await migr(true,1),m2=await migr(false,1);
+  s.eq('also when nights have run: year records, OTHER and pace of the days already closed',J([everything(m3)===everything(m2),others(m3),m3.sync().redo]),J([true,[],null]));
+
+  s.section('how late Shopify shows an order [4.2a, 4.2b]');
+  // stamped `min` minutes before 10:00, first shown at 10:05 (or later)
+  const lateBy=async(stamp,shows)=>{const z=world('2026-12-10T05:00:00Z');const sum={n:0,worst:0,seen:0};let done=false;
+    for(let t1=at('2026-12-10T05:00:00Z');t1<=at('2026-12-10T19:45:00Z');t1+=900){if(!done&&t1>at(stamp)){z.t=at(stamp);z.shop.sell([[A,1]],{shows:at(shows)});done=true;}z.t=t1;const x=await z.run();sum.n+=x.late_n;sum.worst=Math.max(sum.worst,x.late_worst);sum.seen+=x.orders_seen;}
+    z.at('2026-12-10T19:50:00Z');await z.night();const l=z.db.data(S.NIGHT).late;return J([sum,l.n,l.worst,l.seen]);};
+  s.eq('9 min late: the run counts it, 540 s; the night has nothing to add',await lateBy('2026-12-10T09:51:00Z','2026-12-10T10:05:00Z'),J([{n:1,worst:540,seen:1},0,0,1]));
+  s.eq('20 min late: no run can see it, the night counts it',await lateBy('2026-12-10T09:40:00Z','2026-12-10T10:01:00Z'),J([{n:0,worst:0,seen:0},1,at('2026-12-10T19:45:00Z')-at('2026-12-10T09:40:00Z'),1]));
+  s.eq('3 h late: the same',await lateBy('2026-12-10T09:40:00Z','2026-12-10T12:40:00Z'),J([{n:0,worst:0,seen:0},1,at('2026-12-10T19:45:00Z')-at('2026-12-10T09:40:00Z'),1]));
+  s.eq('on time: 0 and 0',await lateBy('2026-12-10T09:40:00Z','2026-12-10T09:40:00Z'),J([{n:0,worst:0,seen:1},0,0,1]));
+  const burst=async n1=>{const z=world('2026-12-10T10:00:00Z');await z.run();z.t+=600;for(let q=0;q<n1;q++)z.shop.sell([[A,0]],{updated:z.t-(q%6)});z.t+=100;const l=[];for(let q=0;q<4;q++){const x=await z.run();l.push(x.late_n);z.full=z.full||z.sync().seen_full;z.t+=200;}z.at('2026-12-10T19:50:00Z');await z.night();return J([l,z.full,z.db.data(S.NIGHT).late.n]);};
+  s.eq('400 orders in 6 seconds: 0 false lates, and the list says it was full',await burst(400),J([[0,0,0,0],true,0]));
+  s.eq('300 fit',await burst(300),J([[0,0,0,0],false,0]));
+  w=world('2026-12-10T05:00:00Z');for(let q=0;q<9;q++)w.shop.sell([[X,0]]);await w.run();w.at('2026-12-10T10:00:00Z');await w.run();await S.repair(w.env(),dayS(D));w.t+=900;r=await w.run();s.eq('orders read again for a repair are not late',J([r.late_n,r.orders_seen]),J([0,9]));
+  w=world('2026-12-10T05:00:00Z');await w.run();w.at('2026-12-10T10:00:00Z');await w.run();o=w.shop.sell([[A,1]]);o.lines[0].odd=1;w.t+=900;await w.run();w.shop.sell([[A,1]],{made:dayS('2026-12-01'),updated:w.t-3000});w.at('2026-12-10T19:45:00Z');await w.run();o.lines[0].odd=0;w.at('2026-12-10T19:50:00Z');await w.night();
+  s.eq('an order that waits in `bad`, or from before the first day, is not counted',J([w.db.data(S.NIGHT).late.n,!!w.day(D).o[o.id]]),J([0,true]));
+  w=world('2026-12-10T05:00:00Z');await w.run();w.shop.sell([[A,1]],{shows:at('2026-12-10T12:00:00Z')});w.at('2026-12-10T10:00:00Z');await w.run();w.at('2026-12-10T19:45:00Z');await w.run();w.at('2026-12-10T19:50:00Z');k=0;
+  w.db.hook=async when=>{if(when==='after'&&!k++)throw new Error('dead');};await w.night().catch(()=>{});w.db.hook=null;w.at('2026-12-10T20:50:00Z');await w.night();
+  s.eq('a night killed after its first save does not lose the count',w.db.data(S.NIGHT).late.n,1);
+
+  s.section('lags of 9 min to 27 h [4.5]: checked against the shop, not against the job');
+  const lagRun=async(lags,seed,nights)=>{const z=world('2026-12-10T05:00:00Z');z.shop.add(A,9000);z.shop.add(B,9000);z.shop.add(X,9000,'8002');let x=seed;const rnd=n1=>{x=(x*1103515245+12345)%2147483648;return Math.floor(x/65536)%n1;},ev=[],open1=[];const res={run:0,night:0,n:0};let changes=0;
+    const wrong=(lag)=>ev.filter(([q,vis,l])=>l<=lag&&vis<=z.t&&(!q.slow||z.t>=q.slow.until)&&(()=>{const d=z.day(C.dayOf(q.made)),t1=d&&d.o&&d.o[q.id];if(!t1)return true;const gone=JSON.parse(t1)[3][0][3].reduce((n1,e)=>n1+e[1],0);return gone!==q.refunds.length;})()).length;
+    for(let t1=z.t;t1<=at('2026-12-10T05:00:00Z')+nights*86400;t1+=900){
+      if(t1<at('2026-12-12T12:00:00Z')&&rnd(3)===0){z.t=t1-rnd(900);const l=lags[rnd(lags.length)]*60,q=open1.length&&rnd(2)?open1.splice(rnd(open1.length),1)[0]:null;
+        if(q){const was=q.updated;z.shop.refund(q,[[0,1,'CANCEL']]);q.slow={was,until:z.t+l};ev.splice(ev.findIndex(e=>e[0]===q),1,[q,z.t+l,l]);changes++;} // an order counts with its newest change
+        else{const v=[A,B,X][rnd(3)],n1=z.shop.sell([[v,2]],{shows:z.t+l});ev.push([n1,z.t+l,l]);if(l<=1200)setLater.push([n1,z.t+l]);}}
+      while(setLater.length&&setLater[0][1]<t1){open1.push(setLater.shift()[0]);}
+      z.t=t1;await z.run();res.run+=wrong(600);if(t1%86400===71100){z.t+=300;await z.night();res.night+=wrong(26*3600);}}
+    res.n=ev.length+changes;res.end=wrong(1e9);return res;},setLater=[];
+  for(const[seed,lags]of[[7,[0,9,10]],[11,[9,11,20,180]],[23,[0,9,11,20,180,1500,1560]]]){setLater.length=0;const x=await lagRun(lags,seed,5);
+    s.eq('lags '+lags.join(', ')+' min: '+x.n+' orders and changes; wrong at the next run (up to 10 min), after the night (up to 26 h), at the end',J([x.n>50,x.run,x.night,x.end]),J([true,0,0,0]));}
+  // 27 h, so placed that no night can meet it: ordered on the 8th, cancelled on the 10th at 16:55, shown at 19:55 on the 11th
+  w=world('2026-12-08T05:00:00Z');await w.run();o=w.shop.sell([[A,1]]);const D8='2026-12-08';await play(w,'2026-12-10T16:00:00Z');w.at('2026-12-10T16:55:00Z');{const was=o.updated;w.shop.refund(o,[[0,1,'CANCEL']]);o.slow={was,until:w.t+27*3600};}
+  await play(w,'2026-12-14T19:00:00Z');const n27=[cell(w.cells(D8),A),w.db.data(S.NIGHT).late.n];await play(w,'2026-12-15T19:00:00Z');
+  s.eq('27 h late: wrong until day 8, then right and reported as late',J([...n27,cell(w.cells(D8),A),w.db.data(S.NIGHT).late.n]),J([row(1),0,row(1,1),1]));
+
+  s.section('the night job, called every hour [N3, N4]');
+  w=world('2026-12-10T10:00:00Z');await w.run();r=await w.night();s.ok('first fill done at noon: the next call runs it at once, not only at 00:50',r.changed>0&&w.db.data(S.NIGHT).last===w.t);
+  w.at('2026-12-10T18:50:00Z');r=await w.night();s.eq('23:50 PKT: still done',r.skipped,'done');
+  w.at('2026-12-10T19:00:00Z');await w.run();w.at('2026-12-10T19:50:00Z');r=await w.night();s.ok('00:50 PKT: due',!r.skipped&&w.year('8001','2026')[A].k.length>0);
+  const n3=[w.db.log.length,w.shop.calls.length];for(let h=1;h<24;h++){w.t+=3600;r=await w.night();}
+  s.eq('23 more calls: no question to Shopify, nothing written',J([r.skipped,w.db.log.length,w.shop.calls.length]),J(['done',...n3]));
+  w.at('2026-12-11T19:50:00Z');w.shop.fail=()=>{throw new Error('HTTP 401');};await w.night().catch(()=>{});w.shop.fail=null;w.at('2026-12-11T20:50:00Z');r=await w.night();s.ok('a night that failed is made good an hour later',!r.skipped);
+  await w.db.doc(S.NIGHT).update({last:0});w.t+=60;r=await w.night();s.eq('worked a second time by force: no year record written again',r.yearWrites,0);
+  // a run that saves just before or just after each save of the night job
+  const mix=async(nth,when)=>{const z=world('2026-12-10T05:00:00Z');z.cfg.partBytes=1;let q;await play(z,'2026-12-10T18:00:00Z',{'2026-12-10T07:10:00Z':()=>{q=z.shop.sell([[A,2],[X,1]]);}});z.at('2026-12-10T19:00:00Z');await z.run();
+    z.at('2026-12-10T19:40:00Z');z.shop.edit(q,[[B,1]]);z.at('2026-12-10T19:50:00Z');let n1=0,busy=false,ran=0;const go=async()=>{busy=true;const x=await z.run();if(x.error)throw new Error(x.error);ran++;busy=false;};
+    if(!nth)await go();else z.db.hook=async(wh,ops)=>{if(busy||wh!==when)return;if(++n1===nth)await go();};
+    await z.night();z.db.hook=null;z.saves=n1;z.ran=ran;return z;};
+  const plain=everything(await mix(0)),mixed=[];let saves=0;
+  for(const when of['before','after'])for(let q=1;q<=5;q++){const z=await mix(q,when);saves=Math.max(saves,z.saves);if(z.ran)mixed.push(everything(z)===plain);}
+  s.ok('a run between any two saves of the night: the same bytes as one after the other ('+mixed.length+' places)',saves>=4&&mixed.length>=8&&mixed.every(Boolean));
+
+  s.section('two owners press repair during a run and the night job [3.7]; log lines; the names job; off switch [F1]');
+  const envs=['SX_RUN','FIREBASE_SERVICE_ACCOUNT','SHOPIFY_STORE_DOMAIN'].map(k1=>[k1,process.env[k1]]),load1=Module._load,f1x=global.fetch,said=[];
+  const nightFn=fn['shopify-sync-night-background'].handler,say=console.log,sayE=console.error;let nameRuns=0,nameJob=async()=>({n:3});
+  console.log=(...a)=>/^\[?shopify-sync/.test(a[0])?said.push(a.join(' ')):say(...a);console.error=(...a)=>said.push(a.join(' '));
+  Module._load=function(q,...a){return /sx-catalog/.test(q)?{names:async e=>{nameRuns++;return nameJob(e);}}:load1.call(this,q,...a);};
+  process.env.SX_RUN='1';process.env.FIREBASE_SERVICE_ACCOUNT='{}';process.env.SHOPIFY_STORE_DOMAIN='shop.test';cur.tokens={o:{email:'afnan@groovy.op'},p:{email:'ammar@groovy.op'}};
+  try{
+    const press=(t1,from)=>fn['shopify-sync-repair-background'].handler({httpMethod:'POST',body:J({idToken:t1,from})}).then(x=>x.statusCode);
+    const both=async(order,during)=>{const z=world('2026-12-10T05:00:00Z');let q;await play(z,'2026-12-13T19:00:00Z',{'2026-12-10T07:10:00Z':()=>{q=z.shop.sell([[A,2]]);},'2026-12-11T07:10:00Z':()=>z.shop.edit(q,[[B,1]])});
+      const d=z.db.D.get(S.DAILY+'/day_'+D).data;if(order){d.o[q.id]=d.o[q.id].replace('['+J(A)+',2','['+J(A)+',9');d.u=z.t+10;} // the fault to repair
+      z.at('2026-12-14T19:00:00Z');z.cur=cur.db=z.db;let hit=false,codes=[];
+      const pressBoth=async()=>{hit=true;codes=await Promise.all(order.map(([t1,from])=>press(t1,from)));};
+      if(order)z.db.hook=async when=>{if(!hit&&when==='before')await pressBoth();};
+      if(during==='night'){z.db.hook=null;await z.run();if(order)z.db.hook=async when=>{if(!hit&&when==='before')await pressBoth();};z.at('2026-12-14T19:50:00Z');await z.night();z.db.hook=null;z.redo=z.sync().redo;}
+      else{const x=await z.run();z.db.hook=null;z.redo=z.sync().redo;z.lost=x.error;z.t+=900;await z.run();z.at('2026-12-14T19:50:00Z');await z.night();}
+      z.t+=600;await play(z,'2026-12-16T19:00:00Z');z.codes=codes;return z;};
+    const clean=everything(await both(null,'run'));
+    for(const during of['run','night'])for(const order of[[['o',D],['p','2026-12-12']],[['p','2026-12-12'],['o',D]]]){const z=await both(order,during);
+      s.eq('during the '+during+', '+order.map(x=>x[1].slice(-2)).join(' then ')+' Dec: one marker with the earlier day, and in the end as if nothing had happened',J([z.codes,z.redo,z.sync().redo,everything(z)===clean]),J([[200,200],dayS(D),null,true]));}
+
+    // the shipped entry: real clock, token by fetch
+    w=world('2026-12-10T10:00:00Z');w.t=Math.floor(Date.now()/1000)-60;w.cfg.firstDay=undefined;cur.db=w.db;let oauth=0;w.shop.sell([[A,1]],{updated:w.t-9999});
+    global.fetch=async(u,q)=>{if(/oauth/.test(u)){oauth++;return{ok:true,status:200,json:async()=>({access_token:'secret-token'})};}const b=JSON.parse(q.body);return{ok:true,status:200,json:async()=>w.shop.post(b.query,b.variables)};};
+    said.length=0;await fn['shopify-sync-background'].handler();const endLine=JSON.parse((said[1]||'').replace(/^\[shopify-sync\] end /,'')||'{}');
+    s.eq('one start line, one end line',J(said.map(x=>x.split(' ').slice(0,2).join(' '))),J(['[shopify-sync] start','[shopify-sync] end']));
+    s.ok('the end line has seconds, calls, points, waits, pages, Firestore seconds and the late count',['secs','calls','points','waits','pages','late_n','late_worst','orders_seen','bad'].every(k1=>typeof endLine[k1]==='number')&&endLine.calls===w.shop.calls.length&&endLine.points>0&&endLine.orders_seen===1&&typeof endLine.fs_secs.read==='number'&&typeof endLine.fs_secs.save==='number');
+    s.ok('no price, no token, no order number in the log',!/1500|secret|9001/.test(said.join()));
+    said.length=0;await nightFn();s.eq('the night, then the names job, each with its own lines',J([nameRuns,said.filter(x=>/ (start|end)/.test(x)).length]),J([1,4]));
+    const q0=[oauth,w.shop.calls.length,w.db.log.length];await nightFn();s.eq('an hour later: no token asked, no question, no write, no names job',J([oauth,w.shop.calls.length,w.db.log.length,nameRuns]),J([...q0,1]));
+    const nightWas=J(w.db.data(S.NIGHT));await w.db.doc(S.NIGHT).update({last:0});nameJob=async()=>{throw new Error('names broke');};await nightFn();
+    s.ok('a names job that breaks has its own error record; the night and sync_err are untouched',/names broke/.test(w.db.data('shopify_sync_meta/names_err').err)&&!w.db.data(S.ERR)&&w.db.data(S.NIGHT).last>0&&nightWas.length>10);
+    nameRuns=0;for(const v of['','probe']){process.env.SX_RUN=v;cur.db=null;global.fetch=async()=>{throw new Error('TOUCHED SHOPIFY');};said.length=0;await nightFn();s.eq('SX_RUN='+J(v)+': the hourly call does nothing, says nothing, runs no names job',J([nameRuns,said]),J([0,[]]));}
+  }finally{Module._load=load1;global.fetch=f1x;console.log=say;console.error=sayE;cur.db=null;for(const[k1,v]of envs)if(v===undefined)delete process.env[k1];else process.env[k1]=v;}
+  s.eq('names and first may be written, nothing beside them',J(['names','first','names2','xnames','all','catalog'].map(k1=>S.WRITES.some(re=>re.test('shopify_article_summary/'+k1)))),J([true,true,false,false,false,false]));
+
+  s.section('probe of the new version [B3]');
+  w=world('2026-12-10T10:00:00Z');o=w.shop.sell([[A,1]]);w.shop.sell([[A,1]]);w.shop.edit(o,[[B,1]]);w.t+=5;await w.db.doc(P.PROBE).set({at:w.t-600,stage:'done'}); // left by the first version 10 minutes ago
+  r=await P.probe(w.env());s.eq('a record of another version does not block it; order_v2 and agree say ok',J([r.stage,r.v,r.order_v2.out,r.agree.out,w.shop.calls.filter(x=>x[0]==='sxEdits').map(x=>[x[1].id.endsWith(o.id),x[1].a]).slice(0,2)]),J(['done',P.PROBE_V,'ok','ok',[[true,10],[true,50]]]));
+  w.t+=900;r=await P.probe(w.env());s.ok('its own record does',/24 hours/.test(r.skipped));
+  await w.db.doc(P.PROBE).update({v:P.PROBE_V+1});r=await P.probe(w.env());s.eq('nor does one of a later version',r.stage,'done');
+  await w.db.doc(P.PROBE).update({v:1});w.shop.fail=(op,v)=>op==='sxEdits'?{errors:[{message:'Access denied for agreements field'}]}:op==='sxOrdersUpdated'&&v.first===5?{errors:[{message:"Field 'discountedUnitPriceAfterAllDiscountsSet' doesn't exist"}]}:null;r=await P.probe(w.env());
+  s.ok('a field it may not read: the error text, and the check goes on',/doesn't exist/.test(r.order_v2.error)&&/no order/.test(r.agree.error)&&r.stage==='done');
+  await w.db.doc(P.PROBE).update({v:1});w.shop.fail=op=>op==='sxEdits'?{errors:[{message:'Access denied for agreements field'}]}:null;r=await P.probe(w.env());s.eq('also for the edit times alone',J([r.order_v2.out,r.agree.error]),J(['ok','shopify: Access denied for agreements field']));
+
+  w=world('2026-12-10T10:00:00Z');r=await P.probe(w.env());s.eq('a shop without an order in 2 days proves nothing: no ok',J([r.order_v2.error,r.agree.error,r.stage]),J(['no order to look at','no order to look at','done']));
+
   s.section('schedules');
   const toml=fs.readFileSync(path.join(ROOT,'netlify.toml'),'utf8');
   s.ok('run every 15 minutes, night every hour at :50, repair not scheduled',/\[functions\."shopify-sync-background"\]\n\s*schedule = "\*\/15 \* \* \* \*"/.test(toml)&&/\[functions\."shopify-sync-night-background"\]\n\s*schedule = "50 \* \* \* \*"/.test(toml)&&!/shopify-sync-repair/.test(toml));
