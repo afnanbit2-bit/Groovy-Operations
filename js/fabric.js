@@ -1634,7 +1634,7 @@ function _fabRegUnitTotals(issues){
 }
 function _fabIssueRecords(){
   return (typeof allPasses!=='undefined'&&allPasses||[])
-    .filter(g=>g.gpType==='fabric'&&!g.voided)   // a pass removed (void) on the Gate Pass page is not an issue any more (Stage 3)
+    .filter(g=>g.gpType==='fabric'&&!g.voided&&((Array.isArray(g.fabrics)&&g.fabrics.length>0)||!g.gpReason))   // same rule as js/ph-mod-cutting.js: not a removed (void) pass (Stage 3), and not fabric sent out from the Gate Pass page (for process, sale, back to vendor): that was never cut, and an issue has no reason
     .sort((a,b)=>(b.ts||0)-(a.ts||0));
 }
 
