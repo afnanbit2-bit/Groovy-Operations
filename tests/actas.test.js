@@ -268,7 +268,7 @@ async function body(env) {
   const GUARDED = ['act-as.js', 'passkey.js', 'admin-reset-password.js', 'admin-rename-display.js', 'admin-seed-profiles.js', 'signup-admin.js', 'hrm-session.js'];
   // Owner-only by an exact email list (an acting token carries the TARGET's email, never an owner's) and not about credentials.
   const OWNER_EMAIL_ONLY = ['board-seed.js', 'denim-ledger-redact.js', 'denim-ledger-sync-now-background.js', 'instagram-business-discovery.js', 'link-preview.js',
-    'marketing-discounts.js', 'pattern-sync-now-background.js', 'postex-reconcile-now-background.js', 'shopify-order-backfill.js', 'shopify-order-refresh-now-background.js',
+    'marketing-discounts.js', 'pattern-sync-now-background.js', 'postex-reconcile-now-background.js', 'shopify-order-backfill.js', 'shopify-order-refresh-now-background.js', 'shopify-sync-repair-background.js',
     'ma-attach.js', 'ma-share.js', 'ma-rollup-now-background.js', 'shopify-article-rollup-now-background.js'];
   const unlisted = takesToken.filter(f => GUARDED.indexOf(f) < 0 && OWNER_EMAIL_ONLY.indexOf(f) < 0);
   s.ok('every function that reads an ID token is either guarded above or owner-email-only and listed here: ' + (unlisted.join(', ') || 'none unlisted'), unlisted.length === 0);
