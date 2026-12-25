@@ -72,7 +72,8 @@ function makeDb(seed,o){
         // '==' (all the earlier suites) plus the range operators a day-range read needs (strings compare as text, which is how days sort)
         return op==='>='?v>=w[2]:op==='<='?v<=w[2]:op==='>'?v>w[2]:op==='<'?v<w[2]:v===w[2];
       });});
-      return{docs:ks.map(snap),empty:ks.length===0,metadata:{fromCache:!!fail.fromCache}};
+      const found=ks.map(snap);
+      return{docs:found,empty:ks.length===0,forEach:fn=>found.forEach(fn),metadata:{fromCache:!!fail.fromCache}};
     },
     setDoc:async(r,d)=>{log.plain.push({op:'set',path:r.path});applyAll([{op:'set',path:r.path,data:d}]);},
     updateDoc:async(r,d)=>{log.plain.push({op:'update',path:r.path});applyAll([{op:'update',path:r.path,data:d}]);},

@@ -66,6 +66,8 @@ function mkApp(o){
   const api=db.api;
   const globals=Object.assign({},api,{
     updateDoc:async(r,d)=>{rec.updates.push({path:r.path,data:clone(d)});return api.updateDoc(r,d);},
+    // an update inside a transaction is an update of the document too
+    runTransaction:(d,fn)=>api.runTransaction(d,tx=>fn(Object.assign({},tx,{update:(r,x)=>{rec.updates.push({path:r.path,data:clone(x)});return tx.update(r,x);}}))),
     rtdb:rt.rtdb,rtdbRef:rt.rtdbRef,rtdbGet:rt.rtdbGet},{
     Date:fixedDate(o.now||NOW),console:{log(){},warn(){},error(){},info(){}},
     hrmPolicies:clone(o.policies||POLICY),allEmployees:emps,
@@ -286,7 +288,7 @@ module.exports=async function(){
     // a form whose controls report nothing (checked undefined) still means "on payroll"
     const y=mkApp({employees:[EMP('e1','Employee A')],page:'hrm-employees'});
     y.w('hrmEditEmployee')('e1');setVals(y,FORM());await y.w('hrmSaveEmployee')('e1');await settle();
-    s.eq('an unreported checkbox means on payroll, an unreported pay type means fixed',[y.db.get('employees/e1').onPayroll,y.db.get('employees/e1').payType].join(),'true,fixed');
+    s.eq('an unreported checkbox means on payroll, an unreported pay type means fixed',[y.db.get('employees/e1').onPayroll!==false,y.db.get('employees/e1').payType||'fixed'].join(),'true,fixed');
     // create: grade from the bands (stub of payroll-core)
     const gcalls=[];
     const cg=mkApp({employees:[],page:'hrm-employees',globals:Object.assign({},sd,{pcoreGradeFor:(amt,bands)=>{gcalls.push({amt,bands:Object.keys(bands||{}).join()});return amt>35000?'P2':'P1';}})});

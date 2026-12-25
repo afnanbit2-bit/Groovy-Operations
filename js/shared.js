@@ -681,9 +681,14 @@ function _gvWriteStart(){
   _gvWr++;
   if(_gvWr===1){clearTimeout(_gvWrTimer);_gvWrTimer=setTimeout(()=>{
     const silent=(typeof _fabBusy!=='undefined'&&_fabBusy)||_gvSilentSaveCount>0||_gvWriteAmbient(Date.now());
-    if(_gvWr>0&&!silent){_gvWrShown=true;showLoader('Saving…');}
+    if(_gvWr>0&&!silent){_gvWrShown=true;showLoader('Saving…');_gvWriteOfflineNote();}
   },260);}
 }
+// The loader is a bare logo, so without a connection it says nothing about why it stays. Said once per save, also when the connection goes while it runs.
+function _gvWriteOfflineNote(){
+  if(_gvWrShown&&typeof navigator!=='undefined'&&navigator.onLine===false)showToast('No internet. Your change is not saved yet. Keep the app open and check it when the connection is back.',true);
+}
+try{window.addEventListener('offline',_gvWriteOfflineNote);}catch(_){}
 function _gvWriteStop(){
   _gvWr=Math.max(0,_gvWr-1);
   if(_gvWr<=0){_gvWr=0;clearTimeout(_gvWrTimer);if(_gvWrShown){_gvWrShown=false;hideLoader();}}
@@ -2230,14 +2235,21 @@ window.bugToggleCard=function(id){
   if(card)card.classList.toggle('expanded',_bugExpanded[id]);
 };
 
+// Changes one list on a bug report (comments, upvotes) starting from the list as it is on the server, never this page's copy: that one can be old, and writing it back removed what others had added.
+async function _bugListChange(id,field,change){
+  return runTransaction(db,async tx=>{
+    const ref=doc(db,'bug_reports',id),snap=await tx.get(ref);
+    if(!snap.exists())throw new Error('this report no longer exists');
+    const cur=snap.data()[field],next=change(Array.isArray(cur)?cur.slice():[]);
+    tx.update(ref,{[field]:next});
+    return next;
+  });
+}
 window.bugUpvote=async function(id){
   const b=allBugs.find(x=>x._id===id);if(!b)return;
-  const ups=Array.isArray(b.upvotes)?b.upvotes.slice():[];
-  const me=session.u;
-  if(ups.includes(me))ups.splice(ups.indexOf(me),1); else ups.push(me);
+  const me=session.u,on=!(Array.isArray(b.upvotes)&&b.upvotes.includes(me));
   try{
-    await updateDoc(doc(db,'bug_reports',id),{upvotes:ups});
-    b.upvotes=ups;
+    b.upvotes=await _bugListChange(id,'upvotes',ups=>{const rest=ups.filter(x=>x!==me);return on?rest.concat(me):rest;});
     if(currentPage==='bug-tracker'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderBugTrackerPage();}
   }catch(e){showToast('Upvote failed: '+e.message,true);}
 };
@@ -2247,11 +2259,9 @@ window.bugAddComment=async function(id){
   const text=input?.value?.trim()||'';
   if(!text)return;
   const b=allBugs.find(x=>x._id===id);if(!b)return;
-  const comments=Array.isArray(b.comments)?b.comments.slice():[];
-  comments.push({by:session.name,at:Date.now(),text});
+  const mine={by:session.name,at:Date.now(),text};
   try{
-    await updateDoc(doc(db,'bug_reports',id),{comments});
-    b.comments=comments;
+    b.comments=await _bugListChange(id,'comments',list=>list.concat(mine));
     if(input)input.value='';
     // Notify the original reporter (unless they're the commenter)
     if(b.reportedBy&&b.reportedBy!==session.u&&typeof _hrmNotify==='function'){

@@ -100,8 +100,8 @@ async function item2(s){
     s.eq('advanceBalance in the page state is unchanged',emps[0].advanceBalance,7000);
     s.eq('loanBalance in the page state is unchanged',emps[0].loanBalance,9000);
     s.eq('loanMonthlyDeduction is still untouched',db.get('employees/E1').loanMonthlyDeduction,500);
-    const upd=db.log.plain.filter(w=>w.op==='update'&&w.path==='employees/E1').length;
-    s.ok('the save was a plain update of the employee',upd===1);
+    const upd=db.log.writes.filter(w=>w.op==='update'&&w.path==='employees/E1').length;
+    s.ok('the save was one update of the employee',upd===1);
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   s.section('2. a new employee starts at 0 and 0');

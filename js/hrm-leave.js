@@ -747,6 +747,7 @@ async function hleaveMeAfterRender(){
     const line=hleaveTypeLabel(t)+': '+(b.allowance==null?(b.used+' used'):(b.remaining+' left of '+b.allowance))+(b.pending?' ('+b.pending+' waiting for approval)':'')+(b.auto?' ('+b.auto+' taken automatically for absences)':'')+' in '+_hleaveYearWords(m.year,pol.yearStart);
     card.appendChild(_hleaveN('div',null,line)).style.cssText='font-size:14px;margin-top:4px';
   });
+  if(hleaveAutoOn(pol,_hleaveToday()))card.appendChild(_hleaveN('div',null,'An absence with no request is also taken from your leave. Those days are not counted here: your payslip shows them.')).style.cssText='font-size:12px;color:var(--muted);margin-top:4px';
   const recent=m.rows.filter(r=>r.status==='approved'||r.status==='pending').slice(0,5);
   if(recent.length){
     card.appendChild(_hleaveN('div',null,'Your requests')).style.cssText='font-weight:600;margin-top:10px;font-size:13px';
@@ -792,8 +793,32 @@ async function hleaveAfterRender(){
   _hleavePaint();
   await hleaveReload();
 }
+/* The days that came off leave by themselves for absences with no request, for the balances of one leave year: the SAME absences payroll takes them from
+   (_computeAttendanceRange, up to yesterday) and the reversals. Reads one attendance day per day of the leave year, so only a view that shows a balance asks
+   for it, and once until the page reloads its rows. u.auto = {year, status:'loading'|'ready'|'unread', byEmp, adjustments}. */
+function _hleaveAutoWanted(pol){return!!(pol&&pol.active&&pol.autoDeduct&&typeof _computeAttendanceRange==='function');}
+async function _hleaveAutoLoad(year,pol){
+  const u=_hleaveUi;
+  if(u.auto&&u.auto.year===year)return;
+  const mine=u.auto={year,status:'loading',byEmp:{},adjustments:[]};
+  await null;                                            // the caller is painting: never repaint inside its paint
+  try{
+    const w=hleaveYearRange(year,pol.yearStart),from=hleaveAutoFromDay(pol,w.from),yest=_hleaveAdd(_hleaveToday(),-1),to=w.to<yest?w.to:yest;
+    if(from<=to){
+      const [r,ctx]=await Promise.all([_computeAttendanceRange(from,to,{today:_hleaveToday(),tag:'[Leave balances]',label:from+' to '+to,collectAbsences:true}),hleaveLoadAutoCtx(from)]);
+      if(ctx.unread||(r.failedDays||[]).length)throw new Error('some days could not be read');
+      Object.keys(r.byEmp).forEach(id=>{mine.byEmp[id]=r.byEmp[id].absentDays||[];});
+      mine.adjustments=ctx.adjustments;
+    }
+    mine.status='ready';
+  }catch(e){console.warn('[leave] automatic days not read:',e&&e.message);mine.status='unread';}
+  if(u.auto!==mine)return;
+  if(u.tab==='new'&&u.paintPreview)u.paintPreview();else _hleavePaint();      // the form keeps its caret: only its balance line changes
+}
+function _hleaveAutoOf(empId,year){const a=_hleaveUi.auto;return a&&a.year===year&&a.status==='ready'?{absences:a.byEmp[empId]||[],adjustments:a.adjustments}:undefined;}
 async function hleaveReload(){
   const u=_hleaveUi,seq=++u.seq;
+  u.auto=null;
   u.loading=true;_hleavePaint();
   const r=await hleaveLoadYear(u.year);
   if(seq!==u.seq)return;
@@ -960,6 +985,14 @@ function _hleavePaintList(root,pol){
 
 function _hleavePaintBalances(root,pol){
   const u=_hleaveUi;
+  if(_hleaveAutoWanted(pol)){
+    _hleaveAutoLoad(u.year,pol);
+    if(u.auto.status==='loading'){root.appendChild(gvLoaderNode('Loading'));root.appendChild(_hleaveN('div',null,'Reading the attendance of the leave year, to count the days taken automatically for absences.')).style.cssText='font-size:13px;color:var(--muted);text-align:center';return;}
+    if(u.auto.status==='unread'){
+      const b=_hleaveN('div','card','The attendance could not be read, so the days taken automatically for absences are NOT counted below: people can have less leave left than it says. Open the page again before you use these figures.');
+      b.style.cssText='padding:10px;margin-bottom:12px;border-left:3px solid var(--accent-danger)';root.appendChild(b);
+    }
+  }
   const card=_hleaveN('div','card');card.style.cssText='padding:14px;overflow-x:auto';
   const t=_hleaveN('table');t.style.cssText='width:100%;border-collapse:collapse;font-size:14px';
   const hr=_hleaveN('tr');
@@ -969,7 +1002,7 @@ function _hleavePaintBalances(root,pol){
   const tb=_hleaveN('tbody');
   _hleaveEmpList().forEach(e=>{
     const join=hleaveJoinOf(e),aFrom=hleaveAnnualStart(pol,join),held=!!aFrom&&_hleaveToday()<aFrom;
-    const bal=hleaveBalance(pol,u.rows,e._id,u.year,undefined,join);
+    const bal=hleaveBalance(pol,u.rows,e._id,u.year,_hleaveAutoOf(e._id,u.year),join);
     const tr=_hleaveN('tr');tr.style.borderBottom='1px solid var(--border)';
     tr.appendChild(_hleaveN('td',null,e.name||'')).style.cssText='padding:8px';
     HLEAVE_TYPES.forEach(ty=>{
@@ -981,7 +1014,7 @@ function _hleavePaintBalances(root,pol){
     tb.appendChild(tr);
   });
   t.appendChild(tb);card.appendChild(t);root.appendChild(card);
-  root.appendChild(_hleaveN('div',null,'Left = yearly allowance minus approved days minus pending days. Sundays and public holidays inside a request do not use any leave. No carry-forward.')).style.cssText='font-size:12px;color:var(--muted);margin-top:8px';
+  root.appendChild(_hleaveN('div',null,'Left = yearly allowance minus approved days minus pending days'+(_hleaveAutoWanted(pol)?' minus days taken automatically for absences up to yesterday':'')+'. Sundays and public holidays inside a request do not use any leave. No carry-forward.')).style.cssText='font-size:12px;color:var(--muted);margin-top:8px';
 }
 
 function _hleavePaintCalendar(root){
@@ -1050,17 +1083,23 @@ function _hleavePaintForm(root,pol){
   // a live preview: the days it would use and the balance, from the same functions the save runs
   const emp1=_hleaveEmpById(f.empId);
   const prev=_hleaveN('div');prev.style.cssText='margin-top:10px;font-size:13px';
-  const c=hleaveCountDays(f.from,f.to,f.half,_hleaveHolidayNow());
-  if(c.error)prev.textContent=c.error;
-  else{
-    let txt='Uses '+c.days+(c.days===1?' day':' days')+'.';
-    if(c.skipped.length)txt+=' Not counted: '+c.skipped.map(s=>s.d+' ('+s.why+')').join(', ')+'.';
-    if(emp1&&hleaveTypeOk(f.type)&&u.rows){
-      const fy=hleaveYearOf(f.from,pol.yearStart),b=hleaveBalance(pol,u.rows,emp1._id,fy)[f.type];
-      txt+=b.allowance==null?' Allowance not set.':' '+b.remaining+' of '+b.allowance+' left in '+_hleaveYearWords(fy,pol.yearStart)+'.';
+  u.paintPreview=()=>{
+    const c=hleaveCountDays(f.from,f.to,f.half,_hleaveHolidayNow());
+    if(c.error)prev.textContent=c.error;
+    else{
+      let txt='Uses '+c.days+(c.days===1?' day':' days')+'.';
+      if(c.skipped.length)txt+=' Not counted: '+c.skipped.map(s=>s.d+' ('+s.why+')').join(', ')+'.';
+      if(emp1&&hleaveTypeOk(f.type)&&u.rows){
+        const fy=hleaveYearOf(f.from,pol.yearStart),wait=_hleaveAutoWanted(pol)&&fy===u.year;
+        if(wait)_hleaveAutoLoad(fy,pol);
+        const b=hleaveBalance(pol,u.rows,emp1._id,fy,_hleaveAutoOf(emp1._id,fy),hleaveJoinOf(emp1))[f.type];
+        if(wait&&u.auto.status==='loading')txt+=' Counting the days left…';
+        else txt+=b.allowance==null?' Allowance not set.':' '+b.remaining+' of '+b.allowance+' left in '+_hleaveYearWords(fy,pol.yearStart)+(_hleaveAutoWanted(pol)&&!_hleaveAutoOf(emp1._id,fy)?', not counting days taken automatically for absences':'')+'.';
+      }
+      prev.textContent=txt;
     }
-    prev.textContent=txt;
-  }
+  };
+  u.paintPreview();
   card.appendChild(prev);
   const foot=_hleaveN('div');foot.style.marginTop='12px';
   const go=_hleaveN('button','btn-primary',u.busy?'Saving…':'Save request');go.disabled=u.busy||!pol.active;
