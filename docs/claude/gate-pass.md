@@ -186,3 +186,4 @@ Stage 9 (`gp-phase9`, built on main `a574fff`, v385) merged first; Stage 10's tw
 - **Sales that did not reach Store Accounts:** who may post is unchanged. The issuer keeps a notice (`_gpSaleMissed`); people who may post see a derived list on the page (`gpUnpostedSales`, host `#gp-unposted`): sale amount > 0, no `cashLedgerId`, not removed or cancelled, no live entry naming the pass, month not closed (closed ones only counted). "Record" (`gpPostSale`) asks, re-reads the pass and the books, posts through `acctPostSale` with the pass date, then links the pass. No rules change.
 - **Fabric list:** `_gpLoadFabStock()` loads stock for logins that do not get it at sign-in and says "Loading" meanwhile.
 - **Reports, turnaround:** a pass closed by the engine (`expectReturn` false) still counts.
+- **One press, one pass:** while the "issued" panel is on the form (`gpnIssuedOpen`), its button is off and `submitGP` refuses, until "Add another article" or "Done".

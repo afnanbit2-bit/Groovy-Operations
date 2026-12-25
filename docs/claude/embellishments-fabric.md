@@ -473,9 +473,13 @@ PDF on a real screen** — the sandbox cannot sign in [29 Sept: a headless QA se
   `submitPoBatchIssue`. `_storeOnce` lets one save run at a time, so a double press counts once.
 - If there is less stock now than was asked for, nothing is issued and the message says how many are left.
 - Stock keeps its decimals (`_storeNum`), also on the item form. A receipt of less than 0 is refused; corrections are made on the item in Inventory.
-- **A PO's trims go out in one place.** A PO with an issue request is issued from the request; "Issue against PO" shows a link to it. It still issues
-  a PO that has no request. Extra pieces: Manual issue.
+- **A PO's trims go out in one place.** A PO with an issue request is issued from the request; "Issue against PO" reads the request, shows its amounts
+  (counted when the PO was made, not the trims of today) and opens it. It still issues a PO that has no request; if the product's trims changed since that PO
+  was made it says what they were and ticks nothing. Extra pieces: Manual issue.
 - A cancelled PO's request is not listed and is refused on the live PO.
+- **Editing an item** (`_storeItemWrite`, `_storeItemEdited`) saves only the fields the person changed, on the record as it is now. Stock is touched
+  only when stock was typed, per size, and refused when that stock moved since the form opened. A new code takes the live record with it in one step.
+- A purchase in Store Accounts adds to the stock read at that moment (`_acctFreshItem`), also for a new purchase; sizes keep their decimals.
 - What is open is read from the lines (`_pirOpen`), not from the saved `status`. An approved edit works on the request as it is now, sets the
   status again, and can be approved once. Quantities in edits are 1 or more.
 
