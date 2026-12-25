@@ -2314,7 +2314,14 @@ function _renderDailyPerformance(doc, data) {
   _dpTable(doc, data.dispatched || [], data.dispatchedTotal || { shipments: 0, amount: 0 });
 
   _renderSectionHeader(doc, { titleEn: 'Returns' });
-  _dpTable(doc, data.returns || [], data.returnsTotal || { shipments: 0, amount: 0 });
+  const retKnown = data.returnsRecorded !== false;   // false = the day was saved as "returns not recorded"
+  if (retKnown) _dpTable(doc, data.returns || [], data.returnsTotal || { shipments: 0, amount: 0 });
+  else {
+    const ry = (doc.__groovyY || PRINT_LAYOUT.marginTop) + 16;
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.body, PRINT_COLORS.text);
+    doc.text('Returns were not recorded for this day.', PRINT_LAYOUT.marginLeft + 6, ry);
+    doc.__groovyY = ry + 6;
+  }
 
   const dS = (data.dispatchedTotal || {}).shipments || 0;
   const dA = (data.dispatchedTotal || {}).amount || 0;
@@ -2328,8 +2335,8 @@ function _renderDailyPerformance(doc, data) {
   _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.body, PRINT_COLORS.greyAccent);
   [
     'Dispatched:  ' + _dpNum(dS) + ' shipments  ·  Rs ' + _dpNum(dA),
-    'Returns:  ' + _dpNum(rS) + ' shipments  ·  Rs ' + _dpNum(rA),
-    'Return rate:  ' + rate + '     ·     Net value:  Rs ' + _dpNum(dA - rA)
+    retKnown ? 'Returns:  ' + _dpNum(rS) + ' shipments  ·  Rs ' + _dpNum(rA) : 'Returns:  not recorded',
+    retKnown ? 'Return rate:  ' + rate + '     ·     Net value:  Rs ' + _dpNum(dA - rA) : 'Return rate:  not recorded'
   ].forEach((l) => { doc.text(l, PRINT_LAYOUT.marginLeft, y); y += 15; });
   doc.__groovyY = y;
 }

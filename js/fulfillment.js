@@ -2131,7 +2131,7 @@ function _fulfillLogRow(r){
     <div class="po-info">
       <div class="po-num" style="font-size:14px">${_fulfillDayName(r.date,true)}, ${_fulfillFmtDate(r.date)}</div>
       <div class="po-name" style="font-size:16px">${_fnum(ds)} dispatched · ${_fRs(da)}</div>
-      <div class="po-meta" style="font-size:14px">Returns ${_fnum(rs)} · ${_fRs(ra)} · Ret ${rr}% · by ${_fulfillEsc(who)}</div>
+      <div class="po-meta" style="font-size:14px">${r.returnsRecorded===false?'Returns not recorded':`Returns ${_fnum(rs)} · ${_fRs(ra)} · Ret ${rr}%`} · by ${_fulfillEsc(who)}</div>
     </div>
     <div style="display:flex;gap:6px;flex-shrink:0">
       <button class="btn-pdf" onclick="window.fulfillPdf('${r.date}')">PDF</button>
@@ -2275,8 +2275,8 @@ window.fulfillExport=function(){
     return {
       Date:r.date, Day:_fulfillDayName(r.date,true),
       'Dispatched Shipments':ds, 'Dispatched Value':da,
-      'Returns Shipments':rs, 'Returns Value':ra,
-      'Net Value':da-ra, 'Return %':ds?Math.round(100*rs/ds):0,
+      'Returns Shipments':r.returnsRecorded===false?'not recorded':rs, 'Returns Value':r.returnsRecorded===false?'not recorded':ra,
+      'Net Value':r.returnsRecorded===false?'':da-ra, 'Return %':r.returnsRecorded===false?'':(ds?Math.round(100*rs/ds):0),
       'Entered By':r.enteredBy||r.updatedBy||''
     };
   });
@@ -2316,6 +2316,7 @@ function _fulfillPdfData(r,date){
     returns:_fulfillPdfRows(r.returns),
     dispatchedTotal:r.dispatchedTotal||{shipments:0,amount:0},
     returnsTotal:r.returnsTotal||{shipments:0,amount:0},
+    returnsRecorded:r.returnsRecorded!==false,   // false = nobody entered the returns: print that, never 0%
     urduLevel:'minimal'
   };
 }
@@ -2342,7 +2343,9 @@ function fulfillWaText(data){
   const d=data.dispatchedTotal||{},r=data.returnsTotal||{};
   const ds=Number(d.shipments||0),da=Number(d.amount||0),rs=Number(r.shipments||0),ra=Number(r.amount||0);
   const rate=ds>0?Math.round(rs/ds*1000)/10:0;
-  return 'Daily Performance — '+label+'\nDispatched: '+_fnum(ds)+' shipments · '+_fRs(da)+'\nReturns: '+_fnum(rs)+' shipments · '+_fRs(ra)+' ('+rate+'%)';
+  const top='Daily Performance — '+label+'\nDispatched: '+_fnum(ds)+' shipments · '+_fRs(da);
+  if(data.returnsRecorded===false)return top+'\nReturns: not recorded';
+  return top+'\nReturns: '+_fnum(rs)+' shipments · '+_fRs(ra)+' ('+rate+'%)';
 }
 window.fulfillWaText=fulfillWaText;
 
