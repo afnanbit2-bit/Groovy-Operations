@@ -803,3 +803,30 @@
 - js/order-lookup.js REST loader derives its base from `window.__GV_ENV.restBase` (set in js/env.js); no literal Firestore host in the module (qa-access test forbids it). No base = SDK paging fallback.
 - e2e stub fetch returns 501 for `runQuery`; the REST section sets its own base and fetch.
 - Gotcha: the test harness shares host Date into the sandbox; any test that assigns Date.now must restore it in `finally` (a frozen clock hung qc-dept-receiving in CI).
+
+# Product Library (branch claude/project-thread-3ltzct)
+
+## Goal
+- One page that shows every product; New PO, Store and Shopify read from it in later parts. Built in 4 parts.
+
+## Decisions
+- Part 1 only looks: no writes, no logs. Only afnan, ammar, mustafa.
+- Not known is never shown as 0 or missing. Two names under one code are shown, never corrected.
+- Fabric type and extra work are taken from the last PO, marked "not approved yet", and count as missing.
+- Checked at most every 12 hours in full, plus Refresh; daily Shopify copy re-read only when its stamp moves.
+
+## Files touched
+- js/product-library.js (new), js/shared.js (menu), css/main.css (product-library block), index.html, sw.js (v515).
+- netlify/functions/shopify-catalog-sync.js: saves `variants` per size, each colour's own picture, `variant_ids` for products with no code; writes with mergeFields so other fields survive.
+- tests: product-library, catalog-sync, smoke-layout, smoke-app-phone, smoke-axe. Docs: docs/claude/product-library.md.
+
+## Gotchas
+- Barcodes and prices are "Not known yet" until shopify-catalog-sync has run once after deploy.
+- `shopify_article_summary/all` is unverified live; without it there is no sold count or best seller order.
+- trim_templates is not always given `updatedAt`, so it is read whole.
+
+## Done
+- Part 1: catalogue job and library page.
+
+## Next
+- Part 2: add and edit products, fabric type, size chart, vendor, approval by one of the three.

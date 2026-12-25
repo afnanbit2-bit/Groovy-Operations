@@ -3734,6 +3734,21 @@ const FRAGMENTS={
     const empty=panel('TCX');
     return Promise.resolve({widths:[1900,420],html:a+b+empty});
   },
+  // Product Library (js/product-library.js): the cards and filters, one product (two names, a barcode used twice, an open PO), the web of products, missing details.
+  ...Object.fromEntries([['the products','products',[]],['one product','p',['GP001','M']],['the web of products','web',[]],['missing details','missing',['fab']]].map(([n,tab,a])=>['product library — '+n,()=>{
+    const app=loadApp({files:['js/shared.js','js/por-core.js','js/product-library.js']});
+    app.ctx.__a=a;app.ctx.__tab=tab;
+    app.run(`session={uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'};currentPage='library';_posLoadAt=1;_posLoadFailed=[];allCustomProducts=[];
+      allPOs=[{id:'PO-901',ts:2,code:'GP001',name:'Sample Orbit Lantern Graphic Tee',qty:1240,fabric:'Sample Jersey 220 combed, two sided',currentStage:'cutting',jobCopies:{printing:true,washing:true}}];
+      _plibD={P:{art:{at:1,err:'unavailable'}},shopAt:1,noCode:[],art:{},shop:{},season:{GP001:'summer'},trims:{GP001:{name:'Another Product Entirely',items:[{itemName:'Sample main label with a long name',qtyPerPiece:1}]}},stock:{day:'2026-12-25',by:{GP001:{S:12,M:-3}},rest:{x:4}},sold:{GP001:{n:144,colour:'Slate'}}};
+      ['GP001','GH002','GSW003','GD004','GP005'].forEach((c,i)=>{const n=i===1?'Sample Averyveryverylongunbrokenproductname Hoodie | Heather Grey':'Sample Orbit Lantern Graphic Tee';_plibD.art[c]={code:c,name:n,active:i!==4};
+        _plibD.shop[c]={status:i===2?'draft':'active',img:'',titles:[i?n:'Sample Orbit Lantern Graphic Tee | Slate',...(i?[]:['Quartz Falcon'])],sizes:['S','M'],v:{S:{barcode:'891000000001',price:2490},M:{barcode:i?'':'891000000001',price:2990}}};});
+      _plib.r={tab:__tab,a:__a};`);
+    app.run('_plibPaint()');   // the harness document hands out each part by id; the frame is the one plibRenderPage writes
+    let h=`<div id="plib"><header class="plib-head"><h1>Product Library</h1><input type="search" id="plib-q" aria-label="Search products"><div id="plib-st"></div><nav id="plib-tabs"></nav></header><div id="plib-err"></div><div id="plib-body"></div></div>`;
+    ['plib-st','plib-tabs','plib-err','plib-body'].forEach(id=>{h=h.replace(new RegExp('(id="'+id+'"[^>]*>)'),(x)=>x+app.el(id).innerHTML);});
+    return Promise.resolve('<div id="main-content">'+h+'</div>');
+  }])),
   /* Color Library ▸ TCX codes (29 Sept 2026): the tabs, the search box and
      the grid of reference rows, one of them already in the library and one
      with a name too long for its row. The real book file is parsed. */

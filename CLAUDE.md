@@ -94,6 +94,7 @@ Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Fir
 | Production Ops | docs/claude/production-ops.md | js/ph-*.js modules, marks, instructions, Urdu-first |
 | PO flow redesign (flow:2), PO print | docs/claude/po-flow.md | PO creation, data entry, make-live, PO printing |
 | QC Department | docs/claude/qc-department.md | QC phases/M0-M1 |
+| Product Library, the daily Shopify copy (`shopify_articles`) | docs/claude/product-library.md | js/product-library.js, shopify-catalog-sync.js |
 | Pattern Hub | docs/claude/pattern-hub.md | js/patterns.js |
 | Profiles, type scale, dark mode | docs/claude/ui-profiles-theme.md | profile page, themes, font sizes |
 | Inventory Intelligence + restock | docs/claude/inventory-intel.md | js/shopify.js |
