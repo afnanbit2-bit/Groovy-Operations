@@ -936,6 +936,20 @@ module.exports=async function(){
       await a.run("window.acctSubmit('runner_pay')");
       s.eq('a runner settled from UBL without proof is refused',a.run("acctEntries.filter(e=>e.type==='runner_pay').length"),0);
     }
+    // more than the account holds: asked, never refused; "no" writes nothing; a rate keeps its paisa on screen
+    {
+      const a=app({session:RAEES});a.seed([],[]);let yes=false;const asked=[];a.ctx.confirm=m=>{asked.push(m);return yes;};
+      a.el('f-acc').value='cash';a.el('f-to').value='groovymcb';a.el('f-amount').value='99999999';a.el('f-date').value=TODAY;
+      await a.run("window.acctSubmit('transfer')");
+      s.ok('a transfer bigger than the drawer asks first',asked.length===1&&/below zero/.test(asked[0]),asked.join('|'));
+      s.eq('… and "no" records nothing',a.run('acctEntries.length'),0);
+      yes=true;await a.run("window.acctSubmit('transfer')");
+      s.eq('… and "yes" records it',a.run('acctEntries.length'),1);
+      const n=asked.length;a.el('f-acc').value='groovymcb';a.el('f-to').value='cash';a.el('f-amount').value='10';
+      await a.run("window.acctSubmit('transfer')");
+      s.eq('money the account has moves without a question',asked.length,n);
+      s.eq('a rate of 33.33 is shown as 33.33',a.run('_acctRatePKR(33.33)')+' '+a.run('_acctRatePKR(1500)'),'₨33.33 ₨1,500');
+    }
     // transfers through the real form: cash → GROOVY MCB, bank → bank, and the same account refused
     {
       const a=app({session:RAEES});a.seed([],[]);
@@ -1471,7 +1485,7 @@ module.exports=async function(){
       a.el('f-amount').value='4500';a.el('f-edit-reason').value='bank said 4,500';
       const c0=a.state.confirms.length;
       await a.run("window.acctSubmit('payment')");
-      s.eq('no false "becomes an advance" confirm',a.state.confirms.length,c0);
+      s.eq('no false "becomes an advance" confirm',a.state.confirms.slice(c0).filter(c=>/becomes an advance/.test(c)).length,0);
       const w=patches(a,'p1')[0];
       s.ok('one masked PATCH of the entry',!!w);
       s.eq('… naming only what changed plus the edit\'s own fields',w?maskOf(w).join(','):'',['amount','editedAt','editedBy','edits','needsReview','reviewFlags'].join(','));
