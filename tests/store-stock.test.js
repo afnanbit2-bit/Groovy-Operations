@@ -74,6 +74,11 @@ module.exports=async function(){
   a.ctx.fsQueryWhere=async c=>[c==='pos'?Object.assign(PO(),{_id:'PO-1'}):F.store.get('po_issue_requests/PIR-PO-1')];await a.run("onIssPoInput('PO-1')");ok(/already issued/.test(a.el('iss-po-body').innerHTML)&&/Open the request/.test(a.el('iss-po-body').innerHTML)&&!/Confirm issue/.test(a.el('iss-po-body').innerHTML),'the screen leads to the request');
   F=world({'store_items/HT01':HT(100),'pos/PO-1':PO()});a=page(F);await against(a);eq([F.stock('HT01'),F.moves()],[80,[['issued','HT01',20]]],'a PO without a request is issued as before');
 
+  F=W({'store_items/HT01':HT(5),'po_issue_requests/PIR-PO-1':PIR([line('a','HT01',20)])});a=page(F);a.run('window.__n=[];_notifyStoreRole=async m=>{window.__n.push(m.message);}');
+  await all(a);await all(a);await all(a);a.run("allItems.find(i=>i.code==='HT01').balance=30");await a.run("_checkShortfallsOnReceive('HT01')");
+  eq(a.run('window.__n.join()').match(/\d+ pcs/g),['15 pcs'],'a line short after three tries is asked for once, with what it still needs');
+  a.run("window.__n=[];allPoIssueRequests.find(r=>r.id==='PIR-PO-1').snapshot[0].issued=20");await a.run("_checkShortfallsOnReceive('HT01')");eq(a.run('window.__n.length'),0,'and not again once it is issued');
+
   s.section('A cancelled PO');
   F=W();a=page(F);ok(/PO-1/.test(a.run('renderPoIssueList()')),'listed while it runs');F.put('pos/PO-1',PO({poStatus:'cancelled',currentStage:null}));
   await all(a);eq([F.stock('HT01'),F.moves().length],[100,0],'cancelled after the page opened: nothing is issued');ok(/PO-1 is cancelled/.test(a.last()),'and it says so',a.last());

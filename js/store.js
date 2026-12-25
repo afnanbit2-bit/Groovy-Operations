@@ -2067,11 +2067,16 @@ async function _checkShortfallsOnReceive(itemCode){
   if(!open.length)return;
   const item=_findItem(itemCode);if(!item)return;
   const stock=getBalance(item);
+  // A record is written at every short issue and none is ever closed: each line counts once, with what its request still needs now.
   const byPO={};
-  for(const sf of open){if(!byPO[sf.poId])byPO[sf.poId]=[];byPO[sf.poId].push(sf);}
-  for(const[poId,sfs]of Object.entries(byPO)){
-    const total=sfs.reduce((s,sf)=>s+sf.shortfall,0);
-    if(stock>=total){
+  for(const sf of open){
+    const line=(allPoIssueRequests.find(r=>r.id===sf.issueRequestId)?.snapshot||[]).find(l=>l.lineId===sf.lineId);
+    const left=line?_storeNum(line.required-(line.issued||0)):Number(sf.shortfall)||0;
+    (byPO[sf.poId]=byPO[sf.poId]||{})[line?sf.issueRequestId+'|'+sf.lineId:sf._id||JSON.stringify(sf)]=left;
+  }
+  for(const[poId,lines]of Object.entries(byPO)){
+    const total=_storeNum(Object.values(lines).reduce((s,n)=>s+Math.max(0,n),0));
+    if(total>0&&stock>=total&&!_storePoCancelled(_storePoOf(poId))){
       await _notifyStoreRole({type:'shortfall_resolved',priority:'normal',title:`Stock available for ${poId}`,message:`${itemCode} is back in stock. ${total} pcs needed for ${poId}. Review PO issue request.`,actionUrl:`po-issue-detail:PIR-${poId}`});
     }
   }
