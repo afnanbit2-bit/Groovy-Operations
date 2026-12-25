@@ -821,6 +821,7 @@
 - Every changed file needs its OWN ?v= tag in index.html (two suites check that no other file shares it).
 - Cancelling a PO that is already cut: issued rolls stay issued, partly used rolls keep their lower weight, nothing comes back.
 - Portal tests that use src/data/devAttendance.ts must pin the date: its fake month skips Sundays, so on a Friday the "In, no Out" day (5 days back) vanished and missedOut + workerAttendance failed. Pinned to 2026-12-10 (Thursday).
+- ma-fix-money F16 (day rail) looked for the next 25th within 29 days: none on the 25th, nor on the 26th of a 31-day month. Its bills now fall due today + 7. Suite passes on all 801 days from 25 Dec 2026 (shifted clock).
 ### Next
 - Later phase (owner decided): a PO cannot be cancelled after cutting. Not built.
 - Not checked on a real screen, a phone or real Firestore.
