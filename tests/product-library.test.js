@@ -314,13 +314,13 @@ module.exports=async function(){
   const F1=A.S.articles.GP001.family;ok(F1&&F1.startsWith('GP001.')&&A.S.articles.GP002.family===F1&&A.S.articles.GP003.family===F1&&A.S.articles.GP002.log.pop().f==='family','ticked and typed ones are joined in one save, logged on each');
   h=A.run("_plibColours(_plibModel(),_plibModel().by.get('GP001'))");ok(/3 colours/.test(h)&&/#library\/p\/GP002/.test(h)&&/All colours/.test(h),'the grid has a row for each and a total');A.run("_plib.vm='bars'");ok(/Used twice/.test(A.run("_plibColours(_plibModel(),_plibModel().by.get('GP001'))"))&&/>111</.test(A.run("_plibColours(_plibModel(),_plibModel().by.get('GP001'))")),'or the barcodes');
   A.count();set(A,'GP001','fabricTypes',['Jersey']);set(A,'GP001','seasons',['summer']);set(A,'GP001','tags.fabric','Cotton');set(A,'GP001','tags.color',['Grey']);set(A,'GP001','colour','Ash');
-  A.run('_plib.sc="";_plibBar()');h=A.el('plib-save-t').innerHTML;ok(/All 3 colours/.test(h)&&/Red keeps its own fabric type/.test(h)&&/colour, colour tag|colour tag, colour/.test(h),'saving asks which colours, and names what stays');
+  A.run('_plibBar()');h=A.el('plib-save-t').innerHTML;ok(/All 3 colours/.test(h)&&/Red keeps its own fabric type/.test(h)&&/colour, colour tag|colour tag, colour/.test(h),'saving asks which colours, and names what stays');
   let k0=A.tx.length;eq(await save(A,'GP001',true,true),{ok:true},'all colours');const a2=A.S.articles.GP002,a3=A.S.articles.GP003;
   eq([a2.fabricTypes,a2.seasons,a2.tags,a2.colour,a2.approved,a3.fabricTypes,a3.approved,A.S.articles.GP001.approved.by,A.tx.length-k0],[['Own cloth'],['summer'],{fabric:'Cotton'},undefined,undefined,['Jersey'],undefined,'afnan',3],'shared details follow, own values stay, the colour does not, and nobody else is approved');
   ok(a3.log.some(l=>l.f==='seasons')&&a2.log.some(l=>l.f==='tags.fabric'),'logged on each colour');
   set(A,'GP001','seasons',['winter']);await save(A,'GP001',false,false);eq([A.S.articles.GP001.seasons,A.S.articles.GP003.seasons],[['winter'],['summer']],'only this colour');
   A=await fam();A.run("_plib.r={tab:'p',a:['GP001']};_plib.jc='gp003'");await A.run("_plibDo('join')");set(A,'GP001','leadDays',9);A.S.articles.GP003.leadDays=4;k0=A.tx.length;r=await save(A,'GP001',false,true);ok(/Blue|GP003/.test(r.err)&&/making time/.test(r.err)&&A.tx.length===k0&&!A.S.articles.GP001.leadDays&&draft(A).GP001,'one colour that was changed meanwhile stops the whole save');
-  set(A,'GP001','leadDays',null);A.run("_plib.sc=''");
+  set(A,'GP001','leadDays',null);
   await A.run("_plibDo('leave','GP003')");eq([A.S.articles.GP003.family,A.M().by.get('GP003').family],[null,''],'a colour can be taken out');
   A=await fam();A.S.articles.GP001.images=['https://a.b/c.jpg'];Object.assign(A.S.articles.GP001,{hex:'#112233',colour:'Slate',kind:'Shirts',group:'Tops',sizes:['S','M'],bars:{S:'q'},tags:{color:['Grey'],fabric:'Mesh'}});await A.load('all');A.run("_plib.r={tab:'p',a:['GP001']}");await A.run("_plibDo('colour')");
   let dn=draft(A).new;eq([dn.name.v,dn.kind.v,dn.sizes.v,dn['tags.fabric'].v,['colour','hex','images','bars','tags.color'].filter(f=>dn[f])],['Orbit Lantern Tee','Shirts',['S','M'],'Mesh',[]],'"Add a colour" copies all but the code, colour, marker, pictures and barcodes');
@@ -399,7 +399,7 @@ module.exports=async function(){
   A=await make();A.ctx.poAsk=async()=>true;A.run("_plib.r={tab:'p',a:['GS010']}");await A.run("_plibDo('trown')");eq([tpl(A,'t2').productName,tpl(A,'t2').items[0].itemCode,A.M().by.get('GS010').miss.includes('trims')],['Green Check Shirt','L1',false],'or they are simply right for this product');
   // colours, and copying
   A=await fam();A.run("_plib.r={tab:'p',a:['GP001']};_plib.jn.add('GP002');_plib.jc='gp003'");await A.run("_plibDo('join')");A.S.trim_templates.t3={productCode:'GP003',productName:'Orbit Lantern Tee | Blue',items:[big].map(x=>Object.assign({qtyPerPiece:7},x))};await A.load('all');A.tx.length=0;
-  tr(A,[Object.assign({},lab,{qtyPerPiece:2})]);A.run('_plib.sc="";_plibBar()');ok(/GP003|Blue/.test(A.el('plib-save-t').innerHTML)&&/keeps its own trims/.test(A.el('plib-save-t').innerHTML),'all colours: a colour with its own trims is named');
+  tr(A,[Object.assign({},lab,{qtyPerPiece:2})]);A.run('_plibBar()');ok(/GP003|Blue/.test(A.el('plib-save-t').innerHTML)&&/keeps its own trims/.test(A.el('plib-save-t').innerHTML),'all colours: a colour with its own trims is named');
   await save(A,'GP001',false,true);eq([A.tx.map(x=>x.at).sort(),A.S.trim_templates['TT-GP002'].items[0].qtyPerPiece,tpl(A,'t3').items[0].qtyPerPiece],[['trim_templates/TT-GP002','trim_templates/t1'],2,7],'the others get them in the same save');
   A.box.fail=new Error('net');tr(A,[Object.assign({},lab,{qtyPerPiece:3})]);await save(A,'GP001',false,true);eq([tpl(A).items[0].qtyPerPiece,A.S.trim_templates['TT-GP002'].items[0].qtyPerPiece],[2,2],'all or none');A.box.fail=null;await save(A,'GP001',false,false);eq([tpl(A).items[0].qtyPerPiece,A.S.trim_templates['TT-GP002'].items[0].qtyPerPiece],[3,2],'only this colour');
   await A.run("_plibDo('colour')");eq(draft(A).new.trims.v[0].qtyPerPiece,3,'"Add a colour" copies the trims');nset(A,'colour','Olive');A.tx.length=0;r=await create(A);
@@ -489,6 +489,10 @@ module.exports=async function(){
   set(A,'GP001','sizeChart',null);await save(A,'GP001');eq(lastL(),['Chest S: 29, Chest M: 21','empty'],'and a chart that is removed');
   let qn='';A.ctx.poAsk=async q=>{qn=q;return null;};A.run("_plib.r={tab:'p',a:['GP001']}");set(A,'GP001','sizeChart',cht(['Chest',{S:'abc',M:'-20',L:'20 1/2',XL:'20-21'}]));k0=A.tx.length;await A.run('_plibSaveNow(false)');ok(/Chest S: abc, Chest M: -20\. /.test(qn)&&A.tx.length===k0,'words and minus numbers are asked about; half inches and ranges are not');
   A.ctx.poAsk=async()=>true;await A.run('_plibSaveNow(false)');eq(A.S.articles.GP001.sizeChart.rows[0].v.S,'abc','and saved after a yes');
+  // "Only this colour" stays with its product
+  A=await fam();for(const c of ['GP001','GP002'])A.S.articles[c].family='GP001.x';await A.load('all');const opn=c=>A.run(`_plibOpen({tab:'p',a:[${J(c)}]});_plibBar()`),segm=()=>/data-k="one" aria-pressed="true"/.test(A.el('plib-save-t').innerHTML);
+  set(A,'GP001','leadDays',9);opn('GP001');await A.run("_plibDo('one')");ok(segm(),'chosen');set(A,'GP002','leadDays',4);opn('GP002');ok(!segm(),'another product starts with all colours');opn('GP001');ok(segm(),'the unsaved change of the first keeps its choice');
+  await A.run('_plibSaveNow(false)');eq([A.S.articles.GP001.leadDays,A.S.articles.GP002.leadDays],[9,undefined],'and is saved so');opn('GP002');set(A,'GP001','leadDays',7);opn('GP001');ok(!segm(),'after that the choice is gone');
   // garment dye
   A=await make();A.run("_plib.r={tab:'p',a:['GP001']}");const wash=(x,i)=>{A.run(`_plibEdit({dataset:{e:'tags.washed',i:${J(i)}},value:${J(x)},closest:()=>null})`);return view(A,'GP001')['tags.washed'];};
   eq([wash('Gradient','+'),wash('Faded','+'),wash('','Garment dye'),wash('','Faded')],[['Gradient'],['Garment dye','Faded'],['Garment dye','Faded'],['Garment dye']],'a wash look brings Garment dye along, a gradient does not');

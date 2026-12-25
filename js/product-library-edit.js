@@ -225,7 +225,7 @@ async function _plibSaveNow(approve){
   if(other&&!await poAsk(`The trims under the code ${code} were saved for "${it.trims.name}". Change them to the trims of "${_plibView(it).name}"? The other product then has no trims under this code. The old ones stay in the list of changes.`,{ok:'Change them',no:'Go back'}))return;
   if(!(only&&(it.tpl||other))&&it.two&&!(it.a&&it.a.log&&it.a.log.length)&&!await poAsk(`Two names use the code ${code}: ${it.two.map(n=>'"'+n[1]+'"').join(' and ')}. What you save goes to "${_plibView(it).name}". If they are two products, one needs its own code first.`,{ok:'Save anyway',no:'Go back'}))return;
   if(!await _plibChartAsk(d))return;
-  const r=await plibSave(code,approve,_plib.sc!=='one',other);
+  const r=await plibSave(code,approve,!_plib.one.has(code),other);
   _plib.msg=r.ok?null:{code,err:r.err,clash:r.clash};
   if(r.ok){_plibFresh();showToast(approve?'Saved and approved.':r.codes.length>1?`Saved on ${r.codes.length} colours. It applies from the next PO.`:'Saved. It applies from the next PO.');}
   _plibPaint();
@@ -329,7 +329,7 @@ async function _plibDo(k,v,b){   // the buttons (data-k)
   else if(k==='fab')_plibSet(it,'fabricTypes',[...view.fabricTypes,'']);
   else if(k==='row'||k==='norow'||k==='nochart'){const c=_plibChart(view);if(k==='row')c.rows.push({m:'',v:{}});else if(k==='norow')c.rows.splice(v,1);else c.img='';_plibSet(it,'sizeChart',c.img||c.rows.length?c:null);}
   else if(_PLIB_DO[k]){await _PLIB_DO[k](v,it);}
-  else if(k==='all'||k==='one')_plib.sc=k;
+  else if(k==='all'||k==='one')_plib.one[k==='one'?'add':'delete'](it.id);
   else if(k==='seasons')return _plibSaveSeasons();
   else if(k==='noseasons')_plib.sf=_plib.sErr=null;
   _plibPaint();
@@ -344,7 +344,7 @@ function _plibBar(){
   const isNew=_plib.r.tab==='new',it=_plibD&&_plibD.art&&_plibCur(),edit=plibCanEdit(),d=it&&_plibDrafts()[it.id]||{},f=Object.keys(d),show=it&&(!_plibNoEdit(it)||f.includes('trims')&&!_plibTrimStop(it));
   el.hidden=!show||!isNew&&!f.length&&!(edit&&it.wait);if(el.hidden)return;
   const v=_plibView(it),wait=isNew||edit&&it.wait,m=_plib.msg&&_plib.msg.code===it.id?_plib.msg:{},need=wait?_plibNeed(it,v):[],first=isNew?_plibNewNeed(v):'',busy=_plibBusy.has(it.id),up=_plib.up[it.id]>0,B=k=>document.getElementById(k);
-  const fam=isNew?[]:_plibFam(it),sh=fam.length>1&&f.some(_plibShared),one=_plib.sc==='one',keep=sh&&!one?_plibSpread(it,d).keep:[],say=l=>_plibEsc(l.map(x=>_PLIB_F[x].toLowerCase()).join(', '));
+  const fam=isNew?[]:_plibFam(it),sh=fam.length>1&&f.some(_plibShared),one=_plib.one.has(it.id),keep=sh&&!one?_plibSpread(it,d).keep:[],say=l=>_plibEsc(l.map(x=>_PLIB_F[x].toLowerCase()).join(', '));
   _plibPut('plib-save-t',(m.err?`<p class="plib-note bad" role="alert">${_plibEsc(m.err)}</p>`:'')
     +(m.clash||[]).map((c,i)=>`<div class="plib-note bad" role="alert"><b>${c.by===session.u?'You':_plibEsc(_plibWho(c.by)||'Someone')} changed "${_PLIB_F[c.f]}" while you were editing. Nothing was saved.</b><p>Saved now: ${_plibEsc(_plibSay(c.f,c.theirs))}. Yours: ${_plibEsc(_plibSay(c.f,c.mine))}.</p><button data-k="mine" data-v="${i}">Use mine</button><button data-k="theirs" data-v="${i}">Keep the saved one</button></div>`).join('')
     +`<p>${isNew?first?`<b>To create it, ${_plibEsc(first)}.</b> Everything else can be added later.`:`<b>Ready to create.</b> ${_plibNewCode(v)}`:f.length?`<b>Not saved yet:</b> ${f.filter(x=>x!=='group'||!f.includes('kind')).map(x=>_PLIB_F[x].toLowerCase()).join(', ')}. A change applies from the next PO. Running POs keep the old details.`:need.length?'<b>Not approved yet.</b>':'<b>Not approved yet.</b> Check the fabric type and the extra work, then approve.'}${need.length&&!isNew?` To approve it, add ${_plibEsc(need.join(', '))}.`:''}${_plibDrBad?' <b>This device could not keep your changes. Save before you leave.</b>':''}</p>`

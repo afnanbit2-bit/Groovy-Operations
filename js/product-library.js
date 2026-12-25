@@ -60,7 +60,7 @@ const _PLIB_PARTS={art:'products',shop:'the Shopify copy',season:'the old season
 
 const _PLIB_FACETS=['cat','sub','style','season',...Object.keys(_PLIB_TAGS)];   // what the list can be filtered by; the names are used in the link
 const _plibNoF=()=>({q:'',show:'use',t:{}});
-let _plib={r:{tab:'products',a:[]},f:_plibNoF(),n:_PLIB_PAGE,y:{},from:'dashboard',tick:new Set(),up:{},who:'',fx:{color:1,fabric:1,design:1},jn:new Set()};   // what is on screen
+let _plib={r:{tab:'products',a:[]},f:_plibNoF(),n:_PLIB_PAGE,y:{},from:'dashboard',tick:new Set(),up:{},who:'',fx:{color:1,fabric:1,design:1},jn:new Set(),one:new Set()};   // one: products whose changes go to "Only this colour". What is on screen
 let _plibD=null;             // the data: {art,shop,noCode,season,sea,tg,trims,stock,sold} plus P[part]={full,at,err}
 let _plibRun=null,_plibRan=0,_plibM=null,_plibMKey=[];
 
@@ -466,6 +466,7 @@ function _plibParse(h){
 const _plibQ=()=>_plib.r.tab==='trims'?_plib.r.q||'':_plib.f.q;   // what the search box says
 function _plibOpen(r){   // what the address says is now on screen
   _plib.r=r;_plib.h=location.hash;if(r.f)_plib.f=r.f;
+  _plib.one.forEach(c=>{if(c!==r.a[0]&&!_plibDrafts()[c])_plib.one.delete(c);});   // the choice belongs to one product and its unsaved changes
   const q=document.getElementById('plib-q');if(q&&q.value!==_plibQ())q.value=_plibQ();
 }
 function _plibGo(){   // the address changed, or the app has just started on one of our links
