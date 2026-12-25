@@ -485,3 +485,15 @@ PDF on a real screen** — the sandbox cannot sign in [29 Sept: a headless QA se
 - **Reports: "Fabric used per PO"** (`_fabUsedByPO`) replaces "Per-PO wastage", which showed whole rolls that were cut as "returned". Used = issued
   less what came back into stock. The waste of a cut is not recorded anywhere, so no waste is shown. Kilos and metres are never added up.
 - Fabric In refuses a roll of 0 or less.
+
+## Embellishment jobs: recipe, counts, bill, close (25 Dec 2026)
+
+- **A job's recipe** is asked through `_embJobRecipe(j)`: the linked one when locked, else a locked one with the same article code, else the linked one, else any (never archived) with the code. `_embRecipeWarning(j)` is the warning NOW; the saved `recipeWarning` only says "look again".
+- **Sample approval** (`approvePP`) of a job saved with a warning reads the recipes again from the server, and with a locked recipe saves `recipeId`, `recipeWarning:''`, and rate/tier/process on a job the system made (a job made by hand keeps its typed rate and process). `ppMode` (who may approve) is never changed. Only a LOCKED recipe opens the gate; a recipe approved from a floor draft is `active`, so its page now shows the Lock button too.
+- **Counts**: whole numbers of 0 or more (`_embWhole`). Printed above the pieces CUT (`actualTotal`) is refused, above a plan only asks; damaged is at most printed; clear + minor + rework + rejected is at most the job.
+- **One QC report and one bill per job**: `qc_reports/final_<jobId>` and `printing_billing/final_<jobId>`, written with the job in one transaction. A second one is refused. Jobs from before have random ids and are found by `qcReportId`.
+- `_embOnce(key, fn)` ignores a second press while a save is running (job, recipe, draft, printing, QC, close).
+- After stitching (`final_qc_post_stitch`) QC, a manager or an owner closes the job (`closeEmbJob`).
+- A recipe with two kinds of work (print + embroidery) still makes ONE automatic job; the job card names the kind with no job, and it is made by hand. Cutting numbers go to the job the system made.
+- "+ New Recipe" goes through `openNewRecipe()`, which lets go of the last recipe opened.
+- My Work asks for the HRM data at most once a minute, so a failed load cannot redraw for ever.

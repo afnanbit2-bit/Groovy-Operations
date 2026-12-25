@@ -2605,7 +2605,7 @@ window.generateGPPdf=function(gpId){
 window.generateJobSheetPDF=function(jobId){
   const j=allPrintingJobs.find(x=>x._id===jobId);
   if(!j){showToast('Job not found.',true);return;}
-  const recipe=allRecipes.find(r=>r._id===j.recipeId);
+  const recipe=_embJobRecipe(j);
   const jt=inferJobType(j);
   const meta=JOB_TYPES[jt]||JOB_TYPES.printing;
   if(window.__usePrintEngine&&typeof window.printDocument==='function'){
