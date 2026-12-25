@@ -211,6 +211,56 @@ async function twoLoans(s){
   s.ok('and the person is told',/already completed/.test(J(p.toasts)),J(p.toasts));
 }
 
+async function bugLists(s){
+  s.section('bug reports: a comment or a vote keeps the others');
+  const db=makeDb({'bug_reports/B1':{title:'x',comments:[],upvotes:[]}}),bug={_id:'B1',title:'x',comments:[],upvotes:[]};
+  const p=who=>{const x=page(db,who,{files:['js/shared.js']});x.run('session='+J(who)+';allBugs='+J([bug]));return x;},a=p(AFNAN),b=p(MUSTAFA);     // both pages opened before either wrote
+  for(const [x,t] of [[a,'one'],[b,'two']]){x.set({'bug-comment-B1':t});await x.run("window.bugAddComment('B1')");await x.run("window.bugUpvote('B1')");}
+  s.eq('both comments',db.get('bug_reports/B1').comments.map(c=>c.text).join(),'one,two');
+  s.eq('both votes',db.get('bug_reports/B1').upvotes.join(),'afnan,mustafa');
+  await b.run("window.bugUpvote('B1')");
+  s.eq('taking a vote back takes only that one',db.get('bug_reports/B1').upvotes.join(),'afnan');
+}
+async function offline(s){
+  s.section('a save without a connection says so');
+  const app=loadApp({files:['js/shared.js'],globals:{navigator:{onLine:false}}}),wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const said=()=>/No internet\. Your change is not saved yet/.test(app.el('toast').textContent||'');
+  app.run('_gvLastInput=0;_gvQuietUntil=0;_gvWriteStart()');await wait(320);
+  s.eq('a save the app makes by itself says nothing',said(),false);
+  app.run('_gvWriteStop();_gvLastInput=Date.now();_gvWriteStart()');await wait(320);
+  s.eq('a save somebody made: words, not only the logo',said(),true);
+  app.run('_gvWriteStop()');
+  app.run("navigator.onLine=true;document.getElementById('toast').textContent='';_gvLastInput=Date.now();_gvWriteStart()");await wait(320);
+  s.eq('with a connection: no words',said(),false);
+  app.run('navigator.onLine=false;_gvWriteOfflineNote()');
+  s.eq('the connection goes while it saves: said then',said(),true);
+  app.run('_gvWriteStop()');
+}
+async function notesLeave(s){
+  s.section('notes: the last second of typing survives a reload');
+  const mem={},store={getItem:k=>k in mem?mem[k]:null,setItem:(k,v)=>{mem[k]=String(v);},removeItem:k=>{delete mem[k];}};
+  const P={title:'T',visibility:'shared',ownerUid:'uid-afnan',updatedAt:5,blocks:[{id:'a',type:'paragraph',text:'hello'}]};
+  const db=makeDb({'notes_pages/N1':P}),open=who=>page(db,who||AFNAN,{files:['js/notes.js'],globals:{localStorage:store}});
+  const type=(p,t)=>p.run(`_notesEditPage={id:'N1',title:'T',visibility:'shared',ownerUid:'uid-afnan',updatedAt:5};_notesEditBlocks=[{id:'a',type:'paragraph',text:${J(t)}}];_notesSaveDebounced()`);
+  let p=open();
+  type(p,'hello more');
+  p.run('updateDoc=()=>new Promise(()=>{})');                                   // the page goes before the write gets out
+  p.run('_notesFlush()');
+  s.eq('the write did not get out',db.get('notes_pages/N1').blocks[0].text,'hello');
+  let q=open(MUSTAFA);await q.run('loadNotesData()');
+  s.eq('somebody else on this device does not get it',db.get('notes_pages/N1').blocks[0].text,'hello');
+  q=open();await q.run('loadNotesData()');
+  s.eq('the next load finishes the save',db.get('notes_pages/N1').blocks[0].text+'|'+q.run('notesPages[0].blocks[0].text')+'|'+Object.keys(mem).length,'hello more|hello more|0');
+  // a save that landed, or somebody else's, is never written over
+  p=open();type(p,'old words');p.run('updateDoc=()=>new Promise(()=>{});_notesFlush()');
+  q=open();await q.run('loadNotesData()');
+  s.eq('the page was saved since: it stays, the old words are dropped',db.get('notes_pages/N1').blocks[0].text+'|'+Object.keys(mem).length,'hello more|0');
+  p=open();type(p,'landed');await p.run('_notesFlush()');await settle();
+  s.eq('a save that gets through leaves nothing behind',db.get('notes_pages/N1').blocks[0].text+'|'+Object.keys(mem).length,'landed|0');
+  p.run('_notesFlush()');
+  s.eq('nothing waiting: leaving writes nothing',Object.keys(mem).length,0);
+}
+
 module.exports=async function(){
   const s=suite('hrm-office-fixes');
   await loader(s);
@@ -219,5 +269,8 @@ module.exports=async function(){
   await staffForm(s);
   await advances(s);
   await twoLoans(s);
+  await bugLists(s);
+  await offline(s);
+  await notesLeave(s);
   return s;
 };
