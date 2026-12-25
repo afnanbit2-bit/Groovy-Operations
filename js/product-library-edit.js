@@ -157,7 +157,7 @@ function _plibNext(o,at,by){
     if(_plibStr(bars)!==_plibStr(a&&a.bars||{}))ch.bars=bars;
   }
   const next=Object.assign({},base,ch),full=(next.fabricTypes||[]).length&&next.work&&Object.values(next.work).every(x=>x.vendor);
-  if(a&&a.approved&&!full){ch.approved=null;log.push({at,by,f:'approved',from:'Approved',to:'Not approved'});}
+  if(a&&a.approved&&!full&&('fabricTypes' in ch||'work' in ch)){ch.approved=null;log.push({at,by,f:'approved',from:'Approved',to:'Not approved'});}
   else if(j.approve&&!next.approved){
     o.need=_plibNeed(_plibModel().by.get(code)||{id:'new'},{images:next.images||[],fabricTypes:next.fabricTypes||[],work:next.work});
     if(o.need.length)return;
@@ -273,7 +273,7 @@ async function _plibUpload(files,code,f){
 }
 function _plibEditOn(el){
   const on=e=>{const t=e.target,d=t.dataset;
-    if(t.type==='file'){if(e.type==='change'){const l=[...t.files];t.value='';if(l.length)_plibUpload(l,_plibCur().id,d.up);}}
+    if(t.type==='file'){if(e.type==='change'){const l=[...t.files];t.value='';if(l.length){if(d.n==='load')_plibLdFile(l[0]);else _plibUpload(l,_plibCur().id,d.up);}}}
     else if(d.e)_plibEdit(t);
     else if(d.sf){_plib.sf=_plib.sf||_plibSeasonForm();_plib.sf[d.i][d.sf]=t.value;}
     else if(d.t){if(t.checked)_plib.tick.add(d.t);else _plib.tick.delete(d.t);_plibPaint();}

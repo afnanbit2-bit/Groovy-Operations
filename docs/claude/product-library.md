@@ -1,8 +1,8 @@
-# Product Library (js/product-library.js reads and shows; js/product-library-edit.js changes and approves; js/product-library-new.js creates, colours, bulk, tags; js/product-library-trims.js trims; js/trims.js is shared with the Store)
+# Product Library (js/product-library.js reads and shows; js/product-library-edit.js changes and approves; js/product-library-new.js creates, colours, bulk, tags; js/product-library-trims.js trims; js/product-library-load.js tags from a file; js/trims.js is shared with the Store)
 
 One place that shows every product. Page id `library`, only afnan, ammar and mustafa (`plibCanEdit`), plus raees for the trims (`plibCanSee`). js/product-library.js writes nothing; every write goes through a transaction (`_plibWrite` and `_plibSetting` in js/product-library-edit.js).
 
-**Links** (Back, reload and a new tab work): `#library[?filters]`, `#library/new`, `#library/web[/Category[/Sub-category]][?by=tag]`, `#library/tags[/list]`, `#library/missing[/pic|code|fab|chart|trims|bars|vendor|season|tags]`, `#library/approve`, `#library/seasons`, `#library/time`, `#library/changes`, `#library/trims[/ITEM][?q=&show=no|size]`, `#library/p/CODE[/SIZE]`, `#library/p/CODE/trims` (starts at the trims). A Shopify product with no code uses `shopify-<product_id>`. The file wraps `showPage` and `startApp`; js/pos.js and the others keep their own hashes.
+**Links** (Back, reload and a new tab work): `#library[?filters]`, `#library/new`, `#library/web[/Category[/Sub-category]][?by=tag]`, `#library/tags[/list or /load]`, `#library/missing[/pic|code|fab|chart|trims|bars|vendor|season|tags]`, `#library/approve`, `#library/seasons`, `#library/time`, `#library/changes`, `#library/trims[/ITEM][?q=&show=no|size]`, `#library/p/CODE[/SIZE]`, `#library/p/CODE/trims` (starts at the trims). A Shopify product with no code uses `shopify-<product_id>`. The file wraps `showPage` and `startApp`; js/pos.js and the others keep their own hashes.
 
 **Where each detail comes from** (joined by article code in `_plibModel`)
 
@@ -49,7 +49,7 @@ updatedAt    ISO text, updatedBy 'afnan'
 - Drafts: localStorage `groovy-plib-draft:<user>`, kept until Save or Undo, also after a reload.
 - A Shopify product with no record gets one on its first save, in the shape Pattern Hub makes, with `category` = the code letters. `tac_categories.nextNumber` moves past it if it was not already (Pattern Hub refuses to make a code that exists).
 - A code used for two products asks before its first save, and cannot be ticked in "To approve".
-- Approving needs a picture, a code, a fabric type and an answer on extra work with vendors. It saves the suggestions shown. The approval goes when the fabric type, the answer on extra work or a vendor is removed. An old tick in "To approve" does not count for a product with typed changes. New PO does not check the approval yet.
+- Approving needs a picture, a code, a fabric type and an answer on extra work with vendors. It saves the suggestions shown. The approval goes when a save removes the fabric type, the answer on extra work or a vendor; no other save takes it away. An old tick in "To approve" does not count for a product with typed changes. New PO does not check the approval yet.
 - Making time: `leadDays`, else the average of the last 3 finished flow:2 POs of this product (`releasedAt` to `stages.qc.doneAt`, both written by the flow itself), else 10 days + 3 printing + 3 embroidery + 4 garment dye. Fewer than 3 finished: the rule. `_siAxLeadTime` in js/shopify.js is separate and unchanged.
 - The product page is made of `data-p` parts; `_plibPut` redraws only a part that changed. Typing never redraws; `_plibEdit` marks the part so the next draw takes the typed text.
 
@@ -74,6 +74,22 @@ updatedAt    ISO text, updatedBy 'afnan'
 - Filters live in the link: `show, q, cat, sub, style, season` and one key per tag, repeated for several. Same tag = or, different tags = and. The number beside a choice counts with all other filters on.
 - A wash look brings "Garment dye" along, except "Gradient" and "Not known" (`_PLIB_LEAD`).
 - "Tags" is filled when style, colour, fabric and design are set (`_PLIB_MUST`). An empty tag says what empty means (`_PLIB_TAGS[k][3]`), such as "Not washed". "Basic" stands alone, or in the design list also with "Embroidered" (`_PLIB_ALONE`, `_plibBeside`).
+
+**Loading tags from a file** (`#library/tags/load`, Afnan and Ammar, js/product-library-load.js)
+
+```
+{type:'groovy-product-tags', v:1, products:[
+  {id:'<Shopify product id>', code:'GP001', title,
+   set:{seasons:['spring'], group, kind, style, colour, family:'GP001.design-name', tags:{color:[], fabric, gsm, ...}}}]}
+```
+
+- Every field of `set` may be absent; an absent one is not touched. Names, shapes and words are those of `articles`. A tag the product does not have is left out. One unknown word or field and nothing is taken from the file.
+- The check writes nothing: will change, already the same, skipped (with the reason), saved differently here. What a person saved, or emptied (the log says so), stays unless its line is ticked. Category, sub-category and style go together.
+- Skipped: code not in the library, Shopify id not among `shopify_articles.product_ids` (when the ids are not known, another name), two names under the code and never saved here, a code or id twice in the file.
+- `family`: colours of the file that are joined already bring the others into their group.
+- The load is `_plibWrite`, one product a transaction, ten at a time, so log, new records and counters are as after a save by hand. The first new record of each code letters goes first and moves the counter. It never approves, and does not touch drafts. When every try of a round finds no connection it stops. Loading again does what is left.
+- Reads: none for the check beyond the usual; one for each product that changes, two when it has no record.
+- The data and the script that makes it are not in the repo (it is public): project files, product-library/load/ (`make-load-file.js`). It takes products approved in both lists of the seasons page, leaves out products without exactly one code of our shape, and leaves out `sure`, `why` and `missing`: what Afnan approved is no guess. The page's design name becomes `family` (first code of the design, then the name), except when the design is in two categories.
 
 **Trims**
 
@@ -118,4 +134,4 @@ One record in `trim_templates` for each product code, shared with the Store and 
 - `store_items`: the Store's copy when it is loaded, else one read an hour, only on the pages about trims.
 - Raees reads `articles`, `shopify_articles` with its stamp, `trim_templates`, the sales totals and `store_items`. Nothing else.
 
-Tests: `tests/product-library.test.js`, `tests/rules-emulator-product-library.js` (by hand: the real save code against `firestore.rules`), `tests/trims.test.js` (the need, the Store), fragments in `tests/smoke-layout.js`, page `library` in the phone and axe smoke tests.
+Tests: `tests/product-library.test.js`, `tests/product-library-load.test.js`, `tests/rules-emulator-product-library.js` (by hand: the real save code against `firestore.rules`), `tests/trims.test.js` (the need, the Store), fragments in `tests/smoke-layout.js`, page `library` in the phone and axe smoke tests.

@@ -1,9 +1,9 @@
 /* product-library.js: the Product Library, reading and showing. One place that shows every product, read by the other sections later.
    It joins, by article code: articles (the base), the daily Shopify copy (shopify_articles), the old season mark (inventory_article_meta),
    the trims (trim_templates), today's stock count, the sales totals, and the POs the app already holds. This file writes NOTHING:
-   editing, approving and the product page are in js/product-library-edit.js; codes, new products, colours and tags in js/product-library-new.js;
+   editing, approving and the product page are in js/product-library-edit.js; codes, new products, colours and tags in js/product-library-new.js; tags from a file in js/product-library-load.js;
    trims, and the small page Raees sees, in js/product-library-trims.js.
-   Links: #library[?filters], #library/{new,approve,missing[/what],web[/Category[/Sub-category]][?by=tag],trims[/ITEM],seasons,tags[/list],time,changes}, #library/p/CODE[/SIZE or /trims].
+   Links: #library[?filters], #library/{new,approve,missing[/what],web[/Category[/Sub-category]][?by=tag],trims[/ITEM],seasons,tags[/list or /load],time,changes}, #library/p/CODE[/SIZE or /trims].
    Few reads: the last copy is kept on the device (js/si-cache.js, cleared at sign-out); see _plibLoad and docs/claude/product-library.md. */
 const _PLIB_USERS=['afnan','ammar','mustafa'],_PLIB_TRIMMERS=['raees'];   // the second list sees and changes trims only
 const _PLIB_FULL_MS=12*3600000,_PLIB_CHECK_MS=5*60000,_PLIB_OVERLAP_MS=10*60000,_PLIB_PAGE=48;
@@ -67,6 +67,7 @@ let _plibRun=null,_plibRan=0,_plibM=null,_plibMKey=[];
 /* ── small helpers ── */
 function plibCanEdit(){return typeof session!=='undefined'&&!!session&&_PLIB_USERS.includes(session.u);}
 function plibCanSee(){return plibCanEdit()||typeof session!=='undefined'&&!!session&&_PLIB_TRIMMERS.includes(session.u);}
+const _plibOwner=()=>!!session&&(session.u==='afnan'||session.u==='ammar');   // they change the lists and load tags
 const _plibEsc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const _plibNum=n=>n==null?'Not known':Number(n).toLocaleString('en-US');
 const _plibWords=(n,w)=>_plibNum(n)+' '+w+(n===1?'':'s');
@@ -119,7 +120,7 @@ const _PLIB_READ={
     const m=await _plibDoc('shopify_sync_meta','articles_rollup'),t=m&&m.last_success_at,ms=t&&t.toMillis?t.toMillis():0;
     if(D.shop&&(ms?ms===D.shopAt:!full))return;
     const rows=await _plibDocs(collection(db,'shopify_articles')),shop={};
-    rows.forEach(r=>{shop[r.id]={status:r.status||'',waist:r.size_axis==='waist',img:r.image_url||'',titles:r.product_titles||[],sizes:r.sizes_seen||[],v:r.variants||null};});
+    rows.forEach(r=>{shop[r.id]={status:r.status||'',ids:r.product_ids||[],waist:r.size_axis==='waist',img:r.image_url||'',titles:r.product_titles||[],sizes:r.sizes_seen||[],v:r.variants||null};});
     D.shop=shop;D.shopAt=ms;D.noCode=(m&&m.unkeyed_products)||[];
   },
   async trims(D,full,at,force){   // every save sets updatedAt, so between two full reads only the changed ones are read

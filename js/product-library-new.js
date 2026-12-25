@@ -175,11 +175,12 @@ function _plibTagBox(it,v,dis,tick){   // choices, never free text. The ones tha
 }
 const _plibTagLists=()=>[...Object.keys(_PLIB_TAGS).filter(k=>_PLIB_TAGS[k][1]).map(k=>[k,_PLIB_TAGS[k][0]]),...Object.entries(_PLIB_TREE).flatMap(([c,s])=>Object.keys(s).map(x=>[c+' > '+x,x]))];
 function _plibTagsTab(M,k){
-  const lists=_plibTagLists(),c=lists.find(l=>l[0]===k)||lists[0],key=c[0],own=session.u==='afnan'||session.u==='ammar',sub=key.split(' > '),dis=own?'':' disabled';
+  if(k==='load'&&_plibOwner())return _plibLdTab();
+  const lists=_plibTagLists(),c=lists.find(l=>l[0]===k)||lists[0],key=c[0],own=_plibOwner(),sub=key.split(' > '),dis=own?'':' disabled';
   if(!_plib.tf||_plib.tf.k!==key)_plib.tf={k:key,rows:_plibList(key),add:'',err:''};
   const T=_plib.tf,count=id=>M.items.filter(i=>sub[1]?i.group===sub[0]&&i.kind===sub[1]&&i.style===id:i.f[key].includes(id)).length,link=id=>_plibTo('every',sub[1]?{cat:[sub[0]],sub:[sub[1]],style:[id]}:{[key]:[id]});
   const nav=(title,l)=>`<h2>${title}</h2>${l.map(([x,n])=>`<a href="${_plibHref('tags',x)}"${x===key?' aria-current="true"':''}>${_plibEsc(n)}</a>`).join('')}`;
-  return`<div class="plib-tg"><nav class="plib-box" aria-label="Lists">${nav('Tags',lists.filter(l=>!l[0].includes(' > ')))}${Object.keys(_PLIB_TREE).map(g=>nav('Styles: '+_plibEsc(g),lists.filter(l=>l[0].startsWith(g+' > ')))).join('')}</nav>
+  return`<div class="plib-tg"><nav class="plib-box" aria-label="Lists">${own?`<a href="${_plibHref('tags','load')}">Load tags from a file</a>`:''}${nav('Tags',lists.filter(l=>!l[0].includes(' > ')))}${Object.keys(_PLIB_TREE).map(g=>nav('Styles: '+_plibEsc(g),lists.filter(l=>l[0].startsWith(g+' > ')))).join('')}</nav>
     <section class="plib-box"><h2>${sub[1]?'Styles of ':''}${_plibEsc(c[1])}</h2><p class="plib-mute">${own?'A new name shows everywhere at once. A hidden choice cannot be picked any more; products that have it keep it.':'Afnan and Ammar can change this list.'}</p>
     <ul class="plib-ul">${T.rows.map((r,i)=>`<li class="${r.off?'off':''}"><input id="plib-tg-${i}" data-n="tag" data-i="${i}" aria-label="Name of ${_plibEsc(r.id)}" value="${_plibEsc(r.name)}" maxlength="40"${dis}><a href="${link(r.id)}">${_plibWords(count(r.id),'product')}</a>${own?`<button data-k="tagoff" data-v="${i}" aria-pressed="${r.off}">${r.off?'Show again':'Hide'}</button>`:''}</li>`).join('')}</ul>
     ${own?`<div class="plib-acts"><input id="plib-tg-new" data-n="tagadd" aria-label="New choice" placeholder="New choice" value="${_plibEsc(T.add)}" maxlength="40" autocomplete="off"><button data-k="tagadd">Add</button></div>${T.err?`<p class="plib-note bad" role="alert">${_plibEsc(T.err)}</p>`:''}<div class="plib-acts"><button class="key" data-k="tagsave"${_plibBusy.has('product_tags')?' disabled':''}>Save the list</button><button data-k="tagundo">Undo</button></div>`:''}</section></div>`;
@@ -205,6 +206,7 @@ function _plibNewOn(t,d){
   if(d.n==='code'){_plib.jc=t.value;return;}
   if(d.n==='tag'){_plib.tf.rows[d.i].name=t.value;return;}
   if(d.n==='tagadd'){_plib.tf.add=t.value;return;}
+  if(d.n==='ldt'){_plib.ld.use[t.checked?'add':'delete'](d.i);_plibPaint();return;}
   if(d.n==='pick'){if(t.checked)B.ids.add(d.b);else B.ids.delete(d.b);}
   else if(d.i==='sea')B.sea=t.checked?[...B.sea,d.z]:B.sea.filter(x=>x!==d.z);
   else{B[d.i]=t.value;if(d.i!=='val')B.val='';}

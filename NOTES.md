@@ -907,3 +907,14 @@
 - Owner: merge, `SX_RUN=probe` + redeploy, read shopify_sync_meta/sx_probe, then `SX_RUN=1`. Then plan steps 5 to 9.
 - Shopify live sync review (25 Dec 2026): repair now waits for the runs to catch up and is saved every 2 min (`redo_to`); `bad` keeps 500, 20 retried a run; night job lists odd orders; same-second change is read again.
 - Not checked: real Shopify cost, Netlify, live Firestore.
+
+### Tags from a file (25 Dec 2026)
+- Afnan: put the seasons, categories and tags approved on the seasons page into the library. No session has a database key, so he presses the button: Tags > "Load tags from a file" (`#library/tags/load`, js/product-library-load.js, Afnan and Ammar).
+- Data and its script are in the project files, product-library/load/, never here (public repo). 255 approved, 246 ready, 9 without exactly one code of our shape.
+- Decided: design name on the page = `family`, turned into the library's text; not joined when the design is in two categories. `sure`, `why`, `missing` are not loaded. What a person saved wins unless its line is ticked. Two names under a code: skipped until saved once by hand.
+- `_plibNext` takes an approval away only when that save removed the fabric type, extra work or a vendor.
+- `D.shop` keeps `ids` (Shopify product ids of the code), for the match.
+- The old live app: ignores the new fields; new records show in Pattern Hub (counts, coverage %, queue) and in Production Ops standards. Its "Seed the missing" button, on a page opened before the load, would write over new records: reload Pattern Hub after a load.
+- Merged origin/main a89c462; sw.js v521.
+- Tests: product-library-load, the emulator test, a fragment in smoke-layout. The real file went through the real code with an in-memory store: every field right, second run no writes.
+- Not checked: live data, sign-in on the preview, a phone.

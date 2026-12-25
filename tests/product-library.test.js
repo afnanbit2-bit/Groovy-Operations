@@ -39,7 +39,7 @@ function app(o){
   const S=o.store||store(),reads=[],bad=new Set(),box={cache:o.cache||null},tx=[],ls=o.ls||{};
   const clone=x=>JSON.parse(JSON.stringify(x));
   const read=(name,rows)=>{if(bad.has(name))throw Object.assign(new Error('x'),{code:'unavailable'});reads.push(...(rows.length?rows:[0]).map(()=>name));return rows;};
-  const A=loadApp({files:['js/ph-core.js','js/por-core.js','js/trims.js','js/product-library.js','js/product-library-edit.js','js/product-library-new.js','js/product-library-trims.js'],session:o.session,currentPage:'library',globals:{localStorage:{getItem:k=>k in ls?ls[k]:null,setItem:(k,x)=>{ls[k]=String(x);}},
+  const A=loadApp({files:['js/ph-core.js','js/por-core.js','js/trims.js','js/product-library.js','js/product-library-edit.js','js/product-library-new.js','js/product-library-trims.js','js/product-library-load.js'],session:o.session,currentPage:'library',globals:{localStorage:{getItem:k=>k in ls?ls[k]:null,setItem:(k,x)=>{ls[k]=String(x);}},
     runTransaction:async(d,fn)=>{
       if(box.fail)throw box.fail;
       const w=[],r=await fn({get:async x=>{const y=S[x.n][x.id];return{exists:()=>!!y,data:()=>clone(y)};},set:(x,v)=>w.push(['set',x,v]),update:(x,v)=>w.push(['update',x,v])});
@@ -468,3 +468,4 @@ module.exports=async function(){
   eq([wash('Gradient','+'),wash('Faded','+'),wash('','Garment dye'),wash('','Faded')],[['Gradient'],['Garment dye','Faded'],['Garment dye','Faded'],['Garment dye']],'a wash look brings Garment dye along, a gradient does not');
   return s;
 };
+module.exports.app=app;module.exports.store=store;   // for tests/product-library-load.test.js

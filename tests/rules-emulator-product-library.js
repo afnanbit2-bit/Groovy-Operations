@@ -19,7 +19,7 @@ let bad=0;const ok=(n,c,x)=>{if(!c)bad++;console.log((c?'  ok   ':'  FAIL ')+n+(
   const read=async k=>{let d;await env.withSecurityRulesDisabled(async c=>{d=(await F.getDoc(F.doc(c.firestore(),k))).data();});return d;};
   const as=async u=>{
     const db=env.authenticatedContext('u-'+u,{email:u+'@groovy.op'}).firestore();
-    const A=loadApp({files:['js/ph-core.js','js/por-core.js','js/trims.js','js/product-library.js','js/product-library-edit.js','js/product-library-new.js','js/product-library-trims.js'],session:{u,role:'x'},currentPage:'library',globals:{db,doc:F.doc,getDoc:F.getDoc,getDocs:F.getDocs,collection:F.collection,query:F.query,where:F.where,
+    const A=loadApp({files:['js/ph-core.js','js/por-core.js','js/trims.js','js/product-library.js','js/product-library-edit.js','js/product-library-new.js','js/product-library-trims.js','js/product-library-load.js'],session:{u,role:'x'},currentPage:'library',globals:{db,doc:F.doc,getDoc:F.getDoc,getDocs:F.getDocs,collection:F.collection,query:F.query,where:F.where,
       allPOs:[{id:'PO-1',ts:1,code:'GP001',name:'Orbit Lantern Tee',fabric:'Jersey',jobCopies:{printing:true,washing:true}}],_posLoadAt:1,_posLoadFailed:[],_productsLoaded:true,getProductCatalog:()=>[],URLSearchParams,console:Object.assign({},console,{warn(){}}),
       runTransaction:(d,fn)=>F.runTransaction(d,tx=>fn({get:r=>tx.get(r),set:(r,v)=>tx.set(r,plain(v)),update:(r,v)=>tx.update(r,plain(v))}))}});
     await A.run('_plibLoad()');
@@ -57,5 +57,11 @@ let bad=0;const ok=(n,c,x)=>{if(!c)bad++;console.log((c?'  ok   ':'  FAIL ')+n+(
   const uz=env.authenticatedContext('u-haris',{email:'haris@groovy.op'}).firestore();start(af,'Race Knit');
   const po=F.runTransaction(uz,async tx=>{af.ctx.__tx={get:x=>tx.get(F.doc(uz,x.path))};const f=await af.run("plibFreeCode(__tx,'GSW')");tx.set(F.doc(uz,'products',f.code),{code:f.code,name:'From New PO'});return f.code;});
   const both=await Promise.all([po,af.run('plibCreate()')]);ok('New PO and the library at the same moment: two codes, and the rules allow both',both[1].ok&&both[0]!==both[1].codes[0],both);
+  // tags from a file: a product with a record, and one that gets its first
+  await env.withSecurityRulesDisabled(async c=>{await F.setDoc(F.doc(c.firestore(),'shopify_articles/GP007'),{status:'active',product_titles:['Night Tee'],product_ids:['70007'],sizes_seen:['M']});await F.setDoc(F.doc(c.firestore(),'shopify_articles/GP008'),{status:'active',product_titles:['Day Tee'],product_ids:['70008'],sizes_seen:['M']});});
+  for(const [u,c] of [['afnan','GP007'],['ammar','GP008']]){
+    const X=await as(u);X.ctx.__f={name:'t',size:9,text:async()=>JSON.stringify({type:'groovy-product-tags',v:1,products:[{id:c.replace('GP00','7000'),code:c,title:'x',set:{seasons:['summer'],group:'Tops',kind:'T-shirts',style:'Round neck',colour:'Black',tags:{color:['Black'],fabric:'Cotton'}}}]})};
+    await X.run('_plibLdFile(__f)');r=await X.run('plibLoadTags()');d=await read('articles/'+c);ok(u+' loads tags from a file',!r.length&&d.tags.fabric==='Cotton'&&d.log[0].by===u&&!d.approved&&(await read('tac_categories/GP')).nextNumber>8,[r,d,X.run('_plib.ld.err')]);
+  }
   await env.cleanup();console.log(bad?bad+' FAILED':'all passed');process.exit(bad?1:0);
 })().catch(e=>{console.error(e);process.exit(1);});
