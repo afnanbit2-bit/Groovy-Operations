@@ -2066,6 +2066,12 @@ window._fabRegSaveEdit=async function(gpId){
   const cutQty=sizeBreakdown.reduce((n,s)=>n+s.qty,0);
   const totalBundles=sizeBreakdown.reduce((n,s)=>n+s.bundleCount,0);
   const avgConsumption=cutQty>0?parseFloat((_fabEditFabUsed/cutQty).toFixed(4)):0;
+  const was=_fabIssueRecords().find(g=>g.id===gpId);
+  if(was&&(cutQty!==(was.cutQty||was.plannedQty||0)||po!==was.poId)){   // the PO keeps the cut it was given; this entry should say the same
+    let cut=null;try{cut=await _gpIssueCut({...was,poId:po});}catch(e){showToast('Could not check this PO on the server, so nothing was saved. Try again.',true);return;}
+    const all=cutQty+_fabIssueRecords().filter(g=>g.id!==gpId&&g.poId===po).reduce((n,g)=>n+(g.cutQty||g.plannedQty||0),0);
+    if(cut&&all!==cut.pieces&&!confirm(`${po} was cut with ${cut.pieces} pieces. With this change its fabric issues say ${all}. The PO and its jobs do not change.\n\nSave it anyway?`))return;
+  }
   if(!_fabBusyStart('Saving…'))return;
   try{
     await updateDoc(doc(db,'gatepasses',gpId),{poId:po,articleName,articleCode,cutMaster,spec:`PO ${po} · ${articleCode||articleName}`,sizeBreakdown,cutQty,plannedQty:cutQty,totalBundles,avgConsumption,totalUnits:cutQty,editedAt:Date.now(),editedBy:session.name});

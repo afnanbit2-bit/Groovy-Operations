@@ -2145,6 +2145,17 @@ window._gpRestockIssue=_gpRestockIssue;
 //             request carries a copy). With no record at all the doc is simply
 //             deleted, as before.
 // Resolves {rolls,returned,restoredPartial,…} (rolls = 0 for a non-fabric pass).
+// The pieces already cut from a fabric issue's PO, read live: {pieces, po, stop}, or null when nothing is cut (or it is no issue to a PO).
+// stop: a PO on the new flow gets its cut and its issue together, so while it runs the issue cannot be taken back.
+async function _gpIssueCut(g){
+  if(!g||g.gpType!=='fabric'||!g.poId||(typeof gpeFacts==='function'&&!gpeFacts(g).issue))return null;
+  const mem=(typeof allPOs!=='undefined'&&allPOs||[]).find(p=>p&&p.id===g.poId),key=mem&&mem.fbKey||(/^PO-\d+$/.test(g.poId)?g.poId:null);
+  if(!key)return null;
+  const s=await getDoc(doc(db,'pos',key)),po=s&&s.exists()?s.data():null;if(!po)return null;
+  const m=po.cutBySize&&typeof po.cutBySize==='object'?po.cutBySize:po.cutQty,pieces=Object.values(m&&typeof m==='object'?m:{}).reduce((a,n)=>a+(Number(n)||0),0);
+  return pieces>0?{pieces,po,stop:po.flow===2&&po.poStatus!=='cancelled'}:null;
+}
+const _gpCutSay=(g,cut)=>`${g.poId} is already cut (${cut.pieces} pieces). Cut fabric cannot go back into stock as whole rolls.`;
 const _gpDeleteBusy=new Set();
 async function _gpDeleteGatePass(gpId,opts){
   opts=opts||{};
@@ -2154,6 +2165,8 @@ async function _gpDeleteGatePass(gpId,opts){
   _gpDeleteBusy.add(gpId);
   try{
     let out={rolls:0,returned:[],restoredPartial:[],alreadyInStock:[],elsewhere:[],skipped:[]};
+    const cut=await _gpIssueCut(gp);
+    if(cut&&(cut.stop||!opts.uncut))throw new Error(_gpCutSay(gp,cut)+(cut.stop?'':' If this fabric is really still uncut, delete the issue in Fabric, Issue Registry.'));
     if(gp&&gp.gpType==='fabric'&&_gpIssueCombos(gp).length){
       // A process pass that already has returns recorded: each return added NEW
       // rolls to stock, so putting the original rolls back as well would count
@@ -2181,6 +2194,12 @@ window._gpDeleteGatePass=_gpDeleteGatePass;
 //     roll that was skipped. Never silent. Result gets forced:true.
 function _gpCanForceDelete(){return !!session&&['afnan','ammar','mustafa'].includes(session.u);}
 async function _gpDeleteGatePassOverride(gpId,opts){
+  const g=allPasses.find(p=>p.id===gpId)||(opts&&opts.gp),cut=await _gpIssueCut(g);
+  if(cut&&!cut.stop){
+    if(!confirm(`${_gpCutSay(g,cut)}\n\nIs the fabric of ${gpId} really still whole and uncut? Only then press OK: its rolls go back into stock at full weight.`))throw new Error(gpId+' was kept. Nothing was changed.');
+    opts=Object.assign({},opts,{uncut:true});
+    await logActivity('Fabric issue of a cut PO',`${session.name} said the fabric of ${gpId} (${g.poId}) is still uncut and is deleting the issue`);
+  }
   try{return await _gpDeleteGatePass(gpId,opts);}
   catch(e){
     if(!(e&&e.code===FAB_ROLLS_UNAVAILABLE))throw e;
