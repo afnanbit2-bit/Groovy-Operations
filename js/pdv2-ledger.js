@@ -223,6 +223,14 @@ function _pdv2lgRow(r,canVoid){
   if(pdv2chCanUse())li.appendChild(pdv2chBtn('pay',r._id,'the payment of '+_pdv2lgRs(r.amount)));
   return li;
 }
+// Unusual but possible, so it is asked, never refused: more than is owed, or a bank reference already used by a posted payment. '' = nothing to ask.
+function pdv2lgAsk(amount,reference,owed,rows){
+  const q=[],r=String(reference||'').trim().toLowerCase();
+  if(owed!==null&&owed!==undefined&&amount>owed)q.push('Owed now is '+_pdv2lgRs(owed)+', and this payment is '+_pdv2lgRs(amount)+'.');
+  const twin=r?(rows||[]).filter(x=>x.status==='posted'&&String(x.reference||'').trim().toLowerCase()===r)[0]:null;
+  if(twin)q.push('The reference "'+twin.reference+'" is already on a payment of '+_pdv2lgRs(twin.amount)+' dated '+_pdv2lgDayText(twin.paidOn)+'.');
+  return q.length?q.join(' ')+' If this is right, press "Add anyway".':'';
+}
 function pdv2lgAddSheet(){
   if(!pdv2rlCan('paymentAdd'))return;
   const m=pdv2lgMoney(),form=_pdv2El('form','pdv2-form');form.setAttribute('novalidate','');
@@ -244,8 +252,14 @@ function pdv2lgAddSheet(){
   const err=_pdv2El('p','pd-msg err');err.setAttribute('role','alert');err.setAttribute('hidden','');form.appendChild(err);
   const go=_pdBtn('Add to ledger','pd-btn-primary pdv2-block',()=>{});go.setAttribute('type','submit');form.appendChild(go);
   const say=(t)=>{err.textContent=t;if(t)err.removeAttribute('hidden');else err.setAttribute('hidden','');};
+  let asked='';
   form.addEventListener('submit',async ev=>{
-    ev.preventDefault();say('');go.disabled=true;
+    ev.preventDefault();say('');
+    const b=pdv2lgBuild({amount:amt.value,paidOn:day.value,method:meth.value,reference:ref.value,note:note.value},'','',0,pdPktDay());
+    const ask=b.ok?pdv2lgAsk(b.doc.amount,b.doc.reference,pdv2lgMoney().owed.owed,_pdv2lg.pay.rows):'';
+    if(ask&&ask!==asked){asked=ask;go.textContent='Add anyway';say(ask);return;} // the same question is asked once; a changed amount or reference asks again
+    if(!ask){asked='';go.textContent='Add to ledger';}
+    go.disabled=true;
     const r=await pdv2lgAdd({amount:amt.value,paidOn:day.value,method:meth.value,reference:ref.value,note:note.value});
     go.disabled=false;
     if(!r.ok){say((r.problems||['Not saved.']).join(' '));return;}

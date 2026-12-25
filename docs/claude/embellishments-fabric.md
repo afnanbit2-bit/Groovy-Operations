@@ -461,3 +461,5 @@ to two options, making the dedupe case-sensitive, saving `__new`, adding the
 PDF row as a ninth row (`got 2, expected 1` pages) and dropping the search
 field — each fails by name. **Nobody has picked a new master or printed the
 PDF on a real screen** — the sandbox cannot sign in [29 Sept: a headless QA session can sign in and render — see "Sandbox limits"].
+
+**Fabric out (Dec 2026):** `_fabIssueRecords` leaves out rows with a `gpReason` and no `fabrics` (a gate pass took the cloth out for dyeing, sale or back to vendor), the same rule as `js/ph-mod-cutting.js`.

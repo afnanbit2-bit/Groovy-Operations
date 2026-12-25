@@ -584,6 +584,12 @@ module.exports=async function(){
     const m=listed('meters');
     s.ok("a 'meters' pass lists the 'm' bucket AND the 'meters' bucket",m.includes(K2)&&m.includes('drill__200gsm__grey'),m);
     s.ok('and not the kg bucket',!m.includes(K1),m);
+    const e=app();e.run("_gpType='fabric_kg'");let reads=0;
+    e.ctx.collection=(_d,n)=>n;e.ctx.getDocs=async n=>{reads++;return{docs:[{id:K1,data:()=>({fabType:'Jersey',gsm:220,color:'Black',unit:'kg',totalWeight:9,rolls:[]})}]};};
+    e.run("allFabricInventory=[];_populateFabStockSelect('kg')");
+    s.ok('stock not loaded yet: it says loading, never "No fabric in stock"',/Loading the fabric/.test(e.el('gp-fab-stock').innerHTML)&&!/No fabric/.test(e.el('gp-fab-stock').innerHTML));
+    e.el('gp-fab-stock').value='';await e.run('_gpLoadFabStock()');
+    s.ok('one read fills the list',reads===1&&e.el('gp-fab-stock').innerHTML.includes(K1),e.el('gp-fab-stock').innerHTML);
     const k=listed('kg');
     s.ok('a kg pass lists only kg buckets',k.includes(K1)&&!k.includes(K2),k);
   }

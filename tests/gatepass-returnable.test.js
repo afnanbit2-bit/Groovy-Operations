@@ -139,11 +139,11 @@ module.exports=async function(){
   s.section('item passes: the answer and the Returnable ticks must agree');
   {
     const a=app(U('afnan','owner'));
-    const item=(will,reason,ticked)=>{
+    const item=(will,reason,ticked,qty='1')=>{
       a.el('gp-article').value='Sewing machine';a.el('gp-dest').value='Repair shop';a.el('gp-spec').value='';
       a.el('gp-date').value='2026-12-11';a.el('gp-time').value='09:00';a.el('gp-type').value='item';
       a.run("_gpWillBack="+J(will)+";_gpReason="+J(reason));
-      const row={querySelectorAll:()=>[{value:'Machine'},{value:'1'}],querySelector:()=>({checked:ticked})};
+      const row={querySelectorAll:()=>[{value:'Machine'},{value:qty}],querySelector:()=>({checked:ticked})};
       a.ctx.document.querySelectorAll=sel=>sel==='#gp-item-body tr'?[row]:[];
     };
     item('yes','process',false);
@@ -154,6 +154,12 @@ module.exports=async function(){
     await a.run('window.submitGP()');
     s.ok('"Will not come back" with a Returnable line is refused',/Untick it/.test(lastToast(a)),lastToast(a));
     s.eq('nothing written',a.fs.keys('gatepasses/').length,0);
+    item('yes','process',true,'');
+    await a.run('window.submitGP()');
+    s.ok('a returnable item with no quantity is refused, naming it',/Write how many of "Machine" must come back/.test(lastToast(a)),lastToast(a));
+    s.eq('nothing written',a.fs.keys('gatepasses/').length,0);
+    s.eq('an old pass saved that way is called out, not "no returnable items"',a.run("gpWhyNotOutstanding({id:'GP-9',gpType:'item',expectReturn:true,assetItems:[{name:'Drum',qty:0,returnable:true}]}).code"),'zero-qty');
+    s.eq('and its badge is not "Complete"',a.run("_gpReturnStatus({id:'GP-9',gpType:'item',expectReturn:true,assetItems:[{name:'Drum',qty:0,returnable:true}]})"),'No quantity');
     item('yes','process',true);
     await a.run('window.submitGP()');
     const p=a.fs.store.get('gatepasses/GP-001');

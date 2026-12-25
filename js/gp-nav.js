@@ -263,7 +263,7 @@ function gpnPage() {
   return '<div class="page-head"><div class="page-title">Gate Pass</div>'
     + '<div class="gpn-head-actions">' + _gpnBtn('plus', 'New pass', 'window.gpnNewPass()', { cls: 'gpn-primary', id: 'gpn-new-btn' })
     + (canSettings ? _gpnBtn('gear', 'Settings', 'window.gpnSettings()', { id: 'gpn-settings-btn' }) : '') + '</div>'
-    + '<div id="gp-fresh" class="gpl-fresh">' + (typeof gplStripHtml === 'function' ? gplStripHtml() : '') + '</div></div>'
+    + '<div id="gp-fresh" class="gpl-fresh">' + (typeof gplStripHtml === 'function' ? gplStripHtml() : '') + '</div></div><div id="gp-unposted"></div>'
     + '<div class="gpn-find" id="gpn-find-wrap"><label class="gpn-find-label" for="gpn-find">Find a pass</label><div class="gpn-find-box">' + gpnIcon('search', 18)
     + '<input id="gpn-find" type="search" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="gpn-find-res" placeholder="GP number, party, article, PO, roll" oninput="window.gpnFindInput(this.value)" onkeydown="window.gpnFindKey(event)" onfocus="window.gpnFindInput(this.value)"></div>'
     + '<div id="gpn-find-res" class="gpn-find-res" role="listbox" aria-label="Matching passes" style="display:none"></div></div>'
@@ -493,7 +493,7 @@ function _gpnReturnsHtml(p) {
   if (!rs.length) return '<div class="gpn-dim">No return recorded yet.</div>';
   return rs.map(r => {
     const v = typeof _gpRetIsVoid === 'function' && _gpRetIsVoid(r), lg = typeof _gpRetIsLegacy === 'function' && _gpRetIsLegacy(r);
-    return '<div class="gpn-line' + (v ? ' gpn-struck' : '') + '"><span class="gpn-id">' + _gpnEsc(r.id) + '</span><span>' + _gpnEsc(r.date || '') + ' · ' + _gpnEsc(r.receivedBy || '—') + '</span><span class="gpn-qty-pos">+' + _gpnEsc(r.returnedQty) + ' ' + _gpnEsc(r.unit || '') + '</span>'
+    return '<div class="gpn-line' + (v ? ' gpn-struck' : '') + '"><span class="gpn-id">' + _gpnEsc(r.id) + '</span><span>' + _gpnEsc(r.date || '') + ' · ' + _gpnEsc(r.receivedBy || '—') + '</span><span class="gpn-qty-pos">+' + _gpnEsc(r.returnedQty) + ' ' + _gpnEsc(r.unit ? _gpRetUnitLabel(r) : '') + '</span>'
       + (v ? '<span class="gpn-chip gpn-bad"><span>Voided</span></span>' : '') + (lg && !v ? '<span class="gpn-chip gpn-muted"><span>Old entry, not counted</span></span>' : '') + (r.notes ? '<span class="gpn-dim">' + _gpnEsc(r.notes) + '</span>' : '') + '</div>';
   }).join('');
 }
@@ -501,7 +501,7 @@ function _gpnReturnsHtml(p) {
 function gpnTimeline(p) {
   const ev = [];
   if (p.ts) ev.push({ at: p.ts, who: p.issuer || p.name || '', act: 'Issued', note: '' });
-  _gpnReturns().filter(r => r && r.gpNum === p.id).forEach(r => ev.push({ at: r.ts || 0, who: r.receivedBy || '', act: (r.voided ? 'Return voided ' : 'Return ') + (r.id || ''), note: '+' + r.returnedQty + ' ' + (r.unit || '') + (r.notes ? ' · ' + r.notes : '') }));
+  _gpnReturns().filter(r => r && r.gpNum === p.id).forEach(r => ev.push({ at: r.ts || 0, who: r.receivedBy || '', act: (r.voided ? 'Return voided ' : 'Return ') + (r.id || ''), note: '+' + r.returnedQty + ' ' + (r.unit ? _gpRetUnitLabel(r) : '') + (r.notes ? ' · ' + r.notes : '') }));
   (Array.isArray(p.log) ? p.log : []).forEach(l => { if (!l) return; ev.push({ at: l.at || 0, who: l.byName || l.by || '', act: l.act || l.action || 'Change', note: (l.note || l.reason || '') + (Array.isArray(l.changes) && l.changes.length ? ' [' + l.changes.map(c => (c.f || c.field) + ': ' + gpnValText(c.from, '') + ' to ' + gpnValText(c.to, '')).join('; ') + ']' : '') }); });
   return ev.sort((a, b) => (a.at || 0) - (b.at || 0));
 }
@@ -786,4 +786,4 @@ if (typeof _gpnOrigStartApp === 'function') {
   } catch (e) { console.warn('[gp-nav] init', e); }
 })();
 // Opening the page with a #gp= link: open the pass once the shell is up.
-function gpnAfterRender() { try { if (gpnParseHash() && typeof session !== 'undefined' && session) _gpnT(function () { const id = gpnParseHash(); if (id) window.gpnOpen(id); }, 0); } catch (e) { } }
+function gpnAfterRender() { try { if (typeof gpPaintUnposted === 'function') _gpnT(gpPaintUnposted, 0); } catch (e) { } try { if (gpnParseHash() && typeof session !== 'undefined' && session) _gpnT(function () { const id = gpnParseHash(); if (id) window.gpnOpen(id); }, 0); } catch (e) { } }

@@ -307,6 +307,44 @@ module.exports=async function(){
     s.eq('plain setDoc was never used for the pass',a.fs.stats.plainSets.filter(x=>x.startsWith('gatepasses/')).length,0);
   }
 
+  s.section('W3 — a sale that did not reach Store Accounts stays visible');
+  {
+    const mkA=can=>{const a=app({globals:{acctPostSale:async o=>{if(!can)return null;a.sales.push(o);const row={_id:'CL-1',saleRef:o.ref};a.ctx.acctEntries.push(row);return row;},
+      _acctCanEntry:()=>can,acctEntries:[],acctCloses:[],_acctLoaded:true,_acctLoading:null,_acctLoadErr:null,loadAccountsData:async()=>{}}});return a;};
+    const a=mkA(false);
+    fillOutward(a,{type:'garments',reason:'sale',article:'Tee',cust:'<b>Ali',rate:100});
+    a.run("_gpSizes=[{size:'M',bundles:'10'}]");
+    await a.run('window.submitGP()');
+    const id=a.fs.keys('gatepasses/')[0].split('/')[1];
+    const seller=()=>a.run('gpUnpostedInner()');
+    s.ok('the seller keeps a notice naming the pass and the money',seller().includes(id)&&/Rs 1,000/.test(seller())&&/not in Store Accounts/.test(seller())&&!/<b>Ali/.test(seller()),seller());
+    s.ok('the message says so too',a.state.toasts.some(t=>/NOT in Store Accounts/.test(t)),a.state.toasts.join(' | '));
+    s.ok('someone who may not post gets no Record button',!/gpPostSale/.test(seller()));
+    a.run('window.gpSaleMissedOk()');s.eq('OK clears the notice',seller(),'');
+    const b=mkA(true);
+    const P=(id,o)=>Object.assign({id,ts:1,date:'2026-12-10',gpType:'garments',article:'Tee',sale:{customer:'Ali',amount:500,account:'cash'}},o||{});
+    [P('GP-1'),P('GP-2',{cashLedgerId:'x'}),P('GP-3',{voided:{at:1}}),P('GP-4'),P('GP-5',{date:'2026-10-05'}),P('GP-6',{sale:{amount:0}})].forEach(p=>addPass(b,p));
+    b.ctx.acctEntries.push({_id:'h',ref:'gp-4'});b.ctx.acctCloses.push({month:'2026-10'});
+    s.eq('listed: only the open sale with no entry (posted, removed, written by hand, closed month and Rs 0 are out)',J(b.run('gpUnpostedSales().open.map(p=>p.id)')),'["GP-1"]');
+    s.eq('the closed month one is counted apart',b.run('gpUnpostedSales().older'),1);
+    b.ctx.confirm=()=>true;b.run("window.gpPostSale('GP-1')");await b.run("window.gpPostSale('GP-1')");await new Promise(r=>setTimeout(r,20));
+    s.ok('Record writes one entry for the pass, its date and money, and links it',b.sales.length===1&&b.sales[0].ref==='GP-1'&&b.sales[0].amount===500&&b.sales[0].date==='2026-12-10'&&b.fs.store.get('gatepasses/GP-1').cashLedgerId==='CL-1',J(b.sales));
+    s.eq('and it leaves the list',b.run('gpUnpostedSales().open.length'),0);
+  }
+
+  s.section('W1 — bundles typed without a size name are never dropped');
+  {
+    const a=app();
+    fillOutward(a,{type:'garments',reason:'process',article:'Tee'});
+    a.run("_gpSizes=[{size:'M',bundles:'20-20'},{size:' ',bundles:'30'}]");
+    await a.run('window.submitGP()');
+    s.eq('nothing is saved',a.fs.keys('gatepasses/').length,0);
+    s.ok('the message names the row and its pieces',/Row 2 has bundles \(30\) but no size/.test(lastToast(a)),lastToast(a));
+    a.run("_gpSizes=[{size:'M',bundles:'20-20'},{size:'',bundles:''}]");
+    await a.run('window.submitGP()');
+    s.eq('an empty spare row is still fine',(a.fs.store.get(a.fs.keys('gatepasses/')[0])||{}).totalUnits,40);
+  }
+
   s.section('B4 — double submit: ONE pass, ONE sale post');
   {
     const a=app();

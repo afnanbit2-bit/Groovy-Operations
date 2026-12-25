@@ -240,7 +240,9 @@ async function checks(src,pdSrc,skipSlow){
     // quantity back more than sent is refused
     const q=E.id('wrt-q-0');q.value='5';E.dom.dispatch(q,'change');await settle();
     const bad=await E.R('wrtSave()');o['denim: more back than sent is refused and nothing is written']=bad.code==='invalid'&&E.hook.commits===0;
-    q.value='1';E.dom.dispatch(q,'change');await settle();const c=E.id('wrt-c-0');c.value='damaged';E.dom.dispatch(c,'change');await settle();
+    const q2=E.id('wrt-q-0');q2.value='1';const btn0=E.dom.all(E.dom.main,n=>n.tagName==='BUTTON'&&n.textContent==='Receive')[0];E.dom.dispatch(q2,'change');await settle();
+    o['denim: changing a quantity keeps the same Receive button on the page, so the press that follows is not lost']=!!btn0&&E.dom.all(E.dom.main,n=>n.tagName==='BUTTON'&&n.textContent==='Receive')[0]===btn0&&E.id('wrt-q-0')===q2;
+    const c=E.id('wrt-c-0');c.value='damaged';E.dom.dispatch(c,'change');await settle();
     const ok=await E.R('wrtSave()');await settle();
     const cr=E.store['courier_returns/'+CN_DEN],dn=E.store['project_denim_returns/'+CN_DEN];
     o['denim: BOTH receipts are written in ONE transaction (courier receipt, its event, the Stage 3 receipt, its event)']=ok.ok===true&&E.hook.commits===1&&E.hook.ops.length===4&&E.writes().filter(p=>/^courier_returns\//.test(p)).length===2&&E.writes().filter(p=>/^project_denim_returns\//.test(p)).length===2;
@@ -413,6 +415,7 @@ async function checks(src,pdSrc,skipSlow){
   });
   await sec('fast-nopatch',async()=>{const E=await env({autoDefault:true});await E.mount();
     const rows0=E.rows(),keep=rows0.filter(r=>r.getAttribute('data-cn')!==CN_ORD)[0];const pe=E.log.reads.postex_orders,cr=E.log.reads.courier_returns,sc=E.id('wrt-scan');
+    E.id('wrt-list').children.filter=undefined; // a real browser's child list has no filter: the test page must not be kinder than the real one
     await E.scan(CN_ORD);
     o['after a receive nothing is re-read: the awaiting list and the received list are not queried again']=E.log.reads.postex_orders===pe&&E.hook.commits===1;
     o['after a receive only ITS row leaves the list (the other rows are the same elements, not rebuilt) and the tiles and tab count move']=E.rows().length===rows0.length-1&&E.rows().indexOf(keep)>-1&&/Awaiting\s*\(8\)/.test(E.text())&&E.rows().every(r=>r.getAttribute('data-cn')!==CN_ORD);
@@ -562,6 +565,8 @@ module.exports=async function(){
     ["a mixed order shows every line","if(mine.length)return{items:strip(mine)","if(false)return{items:strip(mine)","a mixed order shows only the items PostEx lists for this CN and says so"],
     ["the scan box is not emptied on Enter","const go=()=>{const v=i.value;i.value='';","const go=()=>{const v=i.value;","scan box: emptied the moment Enter is pressed (the next code can be typed while this one is still being checked)"],
     ["the running list is not capped","if(_wrt.log.length>WRT_LOG_MAX)_wrt.log.length=WRT_LOG_MAX;","","log: the running list keeps the newest 10"],
+    ["the receive assumes the page's child list is an array","Array.from(list.children).filter(","list.children.filter(","after a receive only ITS row leaves the list (the other rows are the same elements, not rebuilt) and the tiles and tab count move"],
+    ["a quantity change redraws the card","q.addEventListener('change',()=>tidy('qty',q.value));","q.addEventListener('change',()=>{tidy('qty',q.value);_wrtPaintResult();});","denim: changing a quantity keeps the same Receive button on the page, so the press that follows is not lost"],
     ["the whole list is rebuilt after a receive","if(!list){_wrtPaintPane();return;}","_wrtPaintPane();return;","after a receive only ITS row leaves the list (the other rows are the same elements, not rebuilt) and the tiles and tab count move"]
   ];
   for(const [label,from,to,expect] of REV){

@@ -194,7 +194,8 @@ const olkIsUnbooked = x => { x = x || {}; return String(x.statusCategory || '').
 function olkPostexParcel(id, x) {
   x = x || {};
   const stage = olkPostexStage(x);
-  const times = { 'Booked': olkMs(x.transactionDate), 'Picked up': olkMs(x.orderPickupDate), 'Delivered': olkMs(x.orderDeliveryDate) };
+  // PostEx also fills orderDeliveryDate on parcels that were never delivered (returned ones): it is a delivery only on a delivered parcel.
+  const times = { 'Booked': olkMs(x.transactionDate), 'Picked up': olkMs(x.orderPickupDate), 'Delivered': stage === 'Delivered' ? olkMs(x.orderDeliveryDate) : null };
   return {
     source: 'postex', id: String(id), no: String(x.orderRefNumber || ''), courier: 'PostEx',
     tracking: String(x.trackingNumber || id || ''), stage, cancelled: stage === 'Cancelled',
@@ -927,6 +928,11 @@ async function olkSaveHold() {
   const s = olkSess();
   const b = olkHoldBuild(g('olk-h-order'), g('olk-h-reason'), g('olk-h-date'), g('olk-h-note'), s && s.name, Date.now());
   if (!b.ok) { msg(b.error); return; }
+  // Unusual but possible, so it is asked, never refused: a date already past, or an order the app does not know (a failed read asks nothing).
+  const ask = [];
+  if (b.doc.expectedDate && b.doc.expectedDate < olkYmdOf(Date.now() + 5 * 3600000)) ask.push('The expected date ' + b.doc.expectedDate + ' is already past.');
+  try { if (!(await olkFindOrder(olkParseOrder(g('olk-h-order')))).length) ask.push('Order ' + b.id + ' was not found in the app. Check the number.'); } catch (e) { /* not known: save as before */ }
+  if (ask.length && !confirm(ask.join('\n') + '\n\nSave the hold anyway?')) { msg('Not saved. Nothing was changed.'); return; }
   try {
     await setDoc(doc(db, 'order_holds', b.id), b.doc);
     msg('Saved hold for ' + b.id + '.');
