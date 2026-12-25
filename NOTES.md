@@ -936,3 +936,23 @@
 - Review, open: answers carry no Content-Length from us; whether Netlify then sends them chunked to the K40 clock is unknown. Compare /iclock/getrequest headers, preview against live, before merging.
 ### Next
 - Push, open a deploy preview, check /iclock/, sign-in to /hrm/, one background job, then merge.
+
+## Test and repair round (26 Dec 2026, branch claude/project-thread-3ltzct, sw v522)
+### Goal
+- Every screen used as each login in a local lab (emulators, made-up data); faults repaired on four branches, brought together here with origin/main 33f2813e.
+### Decisions
+- Merge commits, nothing dropped. js/store.js "Issue against PO": the cancelled banner first, then the live request, then the product's trims.
+- No rules, no scheduled jobs, no attendance sync, no pay or price rule changed. No saved data rewritten.
+- A save sends only what the person changed, read again inside the transaction (store item, recipe, employee, loan, advance, QC report, job copies).
+### Files touched
+- 30 js/css files (own `?v=20261226qa...` tag each), sw.js, their tests, docs embellishments-fabric, gate-pass, product-library.
+- New here: js/pos.js `_npUpdateCode` waits for the counter; js/store.js `_storeItemWrite`, `_storeItemEdited`, `_renameStoreItemCode(old,new,change)`; js/gp-nav.js `gpnIssuedOpen`; js/store-accounts.js reads `_acctFreshItem` before a purchase.
+### Gotchas
+- After "issued", the gate pass form stays closed until "Add another article" or "Done".
+- `_plibCount` returns a promise; tests that need a counter set their own.
+- Extra reads, on purpose: leave year attendance (managers, automatic deduction on), one counter per code letters a minute, PO marks and jobs once per open PO.
+### Done
+- In the lab: PO to barcode (99 cut, 96 + 3 B-stock) with puff + embroidery, trims issued once, sale posted once, returns in a row, staff + advance + payslip paid, My Work, two tabs, library create/edit/approve/load. Errors when opening every page as 21 logins: 47 before, 3 after.
+### Next
+- Not checked: live data and live rules, a real phone or printer, the HRM portal.
+- Open: New PO does not read library products yet (type the same name and code). A few bulk stock tools still write from the page's copy.
