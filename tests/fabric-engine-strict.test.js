@@ -190,7 +190,8 @@ module.exports=async function(){
     const src=fs.readFileSync(path.join(ROOT,'js/gatepass.js'),'utf8');
     const callers=fs.readdirSync(path.join(ROOT,'js')).filter(f=>f!=='gatepass.js'&&/\.js$/.test(f)).filter(f=>/strictReserve|strictRelease|requireReservedFor/.test(fs.readFileSync(path.join(ROOT,'js',f),'utf8')));
     s.ok('only fabric.js (the passthrough) and the Phase 3 data-entry screen (js/po-entry.js) name the new options: no legacy caller was switched',callers.slice().sort().join(',')==='fabric.js,po-entry.js',callers.join(','));
-    s.ok('fabric.js only passes requireReservedFor through fabIssueCommit',callers.every(f=>f==='po-entry.js'||f==='fabric.js')&&(fs.readFileSync(path.join(ROOT,'js/fabric.js'),'utf8').match(/requireReservedFor/g)||[]).length===4);
+    const fab=fs.readFileSync(path.join(ROOT,'js/fabric.js'),'utf8'),rel=fab.slice(fab.indexOf('window.fabReleaseForPO='),fab.indexOf('\n};',fab.indexOf('window.fabReleaseForPO=')));
+    s.ok('fabric.js passes requireReservedFor through fabIssueCommit, and names it itself only in fabReleaseForPO (held rolls of a cancelled / deleted PO, strict)',callers.every(f=>f==='po-entry.js'||f==='fabric.js')&&(fab.replace(rel,'').match(/requireReservedFor/g)||[]).length===4&&/strictRelease:true,requireReservedFor:poId/.test(rel));
     s.ok('the engine header documents all four',/strictReserve\s+reserveRollCodes/.test(src)&&/strictRelease\s+releaseRollCodes/.test(src)&&/requireReservedFor\s+a PO id/.test(src)&&/moreBuckets\s+also honoured with reserveRollCodes/.test(src));
   }
   return s;

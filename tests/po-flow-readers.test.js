@@ -262,7 +262,7 @@ async function cutChecks(src,tag){
 function onOrderChecks(src){
   const o={};
   const store={};
-  const a=harness.loadApp({files:[],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+  const a=harness.loadApp({files:['js/ph-core.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
     globals:{localStorage:{getItem:k=>store[k]==null?null:store[k],setItem(k,v){store[k]=String(v);},removeItem(k){delete store[k];}},getDocs:()=>Promise.resolve({forEach(){}}),getDoc:()=>Promise.resolve({exists:()=>false})}});
   vm.runInContext(src,a.ctx,{filename:'shopify.js'});
   const clean=d=>a.run('(function(){const r=_siPoClean("x",'+J(d)+');return r?JSON.stringify(r):null;})()');
@@ -271,6 +271,16 @@ function onOrderChecks(src){
   o['on order: a flow:2 DRAFT (reserved, no stage) does NOT count']=clean(mk({flow:2,poStatus:'reserved'}))===null;
   o['on order: a flow:2 PO in progress counts']=clean(mk({flow:2,poStatus:'in_production',currentStage:'cutting'}))!==null;
   o['on order: a flow:2 PO that is live counts']=clean(mk({flow:2,poStatus:'in_production',currentStage:'bundling'}))!==null;
+  const qty=d=>{const r=JSON.parse(clean(mk(d))||'null');return r&&r.qty;};
+  const cut={currentStage:'qc',cutAt:iso(NOW-DAY),cutQty:{M:50,L:42}};
+  o['on order: a cancelled PO does NOT count (legacy and flow:2, cut or not)']=[{},{flow:2},cut,Object.assign({flow:2},cut)].every(d=>clean(mk(Object.assign({},d,{poStatus:'cancelled',currentStage:null})))===null);
+  o['on order: once cut, the CUT pieces count (92 of 100 ordered), legacy and flow:2']=qty(Object.assign({poStatus:'in_production'},cut))===92&&qty(Object.assign({poStatus:'in_production',flow:2},cut))===92;
+  o['on order: more cut than ordered counts what was cut']=qty({poStatus:'in_production',currentStage:'bundling',cutAt:iso(NOW-DAY),cutQty:{M:110}})===110;
+  o['on order: cut numbers typed but not final (no cutAt, or still at cutting) keep the ordered quantity']=
+    qty({flow:2,poStatus:'in_production',currentStage:'cutting',cutEntry:{sizes:{M:40},rev:2}})===100
+    &&qty({poStatus:'in_production',currentStage:'cutting',cutQty:{M:40}})===100
+    &&qty({poStatus:'in_production',currentStage:'bundling',cutQty:{M:40}})===100;
+  o['on order: a PO moved past cutting with no recorded cut keeps the ordered quantity, not its planned sizes']=qty({poStatus:'in_production',currentStage:'bundling',sizes:{M:70}})===100;
   return o;
 }
 
@@ -306,7 +316,9 @@ const CUT_BREAKS=[
   ['cutting: the LEGACY card keeps "Mark complete" and "Record the cut"','js/ph-mod-cutting.js',"if(phkIsFlow2Pre(po)){","if(true){"],
   ['cutting: phkIsFlow2Pre is true for a flow:2 draft and in-progress PO, false for legacy, false once live (cutAt or stages.cutting.done)','js/ph-mod-cutting.js',"if(c&&c.done===true)return false;","if(false)return false;"]
 ];
-const ONORDER_BREAKS=[['on order: a flow:2 DRAFT (reserved, no stage) does NOT count','js/shopify.js',"if(d.flow===2&&d.poStatus==='reserved'&&!d.currentStage)return null;","if(false)return null;"]];
+const ONORDER_BREAKS=[['on order: a flow:2 DRAFT (reserved, no stage) does NOT count','js/shopify.js',"if(d.flow===2&&d.poStatus==='reserved'&&!d.currentStage)return null;","if(false)return null;"],
+  ['on order: a cancelled PO does NOT count (legacy and flow:2, cut or not)','js/shopify.js',"if(d.poStatus==='cancelled')return null;",""],
+  ['on order: once cut, the CUT pieces count (92 of 100 ordered), legacy and flow:2','js/shopify.js',"u.basis==='cut'?u.units:Number(d.qty)","Number(d.qty)"]];
 
 module.exports=async function(){
   const s=suite('po-flow-readers');

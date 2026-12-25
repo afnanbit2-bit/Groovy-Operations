@@ -803,3 +803,25 @@
 - js/order-lookup.js REST loader derives its base from `window.__GV_ENV.restBase` (set in js/env.js); no literal Firestore host in the module (qa-access test forbids it). No base = SDK paging fallback.
 - e2e stub fetch returns 501 for `runQuery`; the REST section sets its own base and fetch.
 - Gotcha: the test harness shares host Date into the sandbox; any test that assigns Date.now must restore it in `finally` (a frozen clock hung qc-dept-receiving in CI).
+
+## Three small repairs (25 Dec 2026, branch claude/project-thread-fh8y4g, sw v515)
+### Goal
+- Remove "Delete all" from the Fabric Issue Registry; fix Inventory Intel "on order"; free held rolls when a PO is cancelled.
+### Decisions
+- On order: a cancelled PO does not count; once the cut is recorded the cut pieces count, else the ordered qty. Uses `phPoUnits` (js/ph-core.js), not `poCutTotal` (that one falls back to planned sizes and ignores `cutAt`).
+- Held rolls are never freed silently: they go back at their SAVED weight, so a person is asked first if all are uncut. No / not sure = they stay held.
+- The release is ONE strict transaction on live stock (all or nothing). A failed release never undoes the cancel; it does stop a delete.
+### Files touched
+- js/fabric.js (`fabReleaseForPO(poId,codes,why)`), js/pos.js (`_poAskRollsUncut`, `_poReleaseHeld`, `window.poPutRollsBack`, cancelPO, deletePO, cancelled banner), js/shopify.js (`_siPoClean`).
+- Tests: po-cancel-jobs (held rolls), po-numbering, po-flow-readers, fabric-wave2, shopify-on-order, fabric-engine-strict.
+### Gotchas
+- Fabric Inventory has no button to free held rolls; a held roll's weight cannot be edited there either (Edit roll = in-stock rolls only, owners and Mustafa).
+- So a held roll that WAS partly cut on a cancelled PO has no direct fix: it must go back in stock first, then be corrected with Edit roll.
+- Full run on origin/main 4cee5ff8 (25 Dec): only ma-fix-money fails (2 checks, F16 Day by day strip); the old list of 15 failing suites is out of date.
+- Every changed file needs its OWN ?v= tag in index.html (two suites check that no other file shares it).
+- Cancelling a PO that is already cut: issued rolls stay issued, partly used rolls keep their lower weight, nothing comes back.
+- Portal tests that use src/data/devAttendance.ts must pin the date: its fake month skips Sundays, so on a Friday the "In, no Out" day (5 days back) vanished and missedOut + workerAttendance failed. Pinned to 2026-12-10 (Thursday).
+- ma-fix-money F16 (day rail) looked for the next 25th within 29 days: none on the 25th, nor on the 26th of a 31-day month. Its bills now fall due today + 7. Suite passes on all 801 days from 25 Dec 2026 (shifted clock).
+### Next
+- Later phase (owner decided): a PO cannot be cancelled after cutting. Not built.
+- Not checked on a real screen, a phone or real Firestore.
