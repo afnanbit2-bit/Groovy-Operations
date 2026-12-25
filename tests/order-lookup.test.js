@@ -338,6 +338,26 @@ module.exports = async function () {
     ['sami', 'umair', 'mustafa', 'afnan'].forEach(u => s.eq(u + ': the phone More sheet lists Order Lookup', /order-lookup/.test(sheet(u)), true));
   }
 
+  s.section('10a holds ask about unusual input; a returned parcel has no delivery date');
+  {
+    const st = olk.olkPostexParcel('R1', { orderRefNumber: '#1', trackingNumber: 'R1', statusCategory: 'returned', status: 'Returned', transactionDate: '2026-12-01T10:00:00', orderDeliveryDate: '2026-12-09T10:00:00' }).steps.filter(x => x.label === 'Delivered')[0];
+    s.ok('returned parcel: Delivered is not ticked', !st.done && st.text === 'Not yet', J(st));
+    const dl = olk.olkPostexParcel('D1', { orderRefNumber: '#1', trackingNumber: 'D1', statusCategory: 'delivered', status: 'Delivered', orderDeliveryDate: '2026-12-09T10:00:00' }).steps.filter(x => x.label === 'Delivered')[0];
+    s.ok('delivered parcel: the date stays', dl.done && /9 Dec|09|Dec 9/.test(dl.text), J(dl));
+    const sets = [], asked = []; let yes = false, found = [], fail = false;
+    const a = boot('afnan', false, { globals: { confirm: m => { asked.push(m); return yes; }, doc: (d, c, id) => c + '/' + id, setDoc: async (r, d) => { sets.push(r); }, collection: () => 0, query: () => 0, where: () => 0, limit: () => 0,
+      getDocs: async () => { if (fail) throw new Error('x'); return { empty: !found.length, forEach: f => found.forEach(f) }; } } });
+    const save = async (o, d) => { a.el('olk-h-order').value = o; a.el('olk-h-reason').value = olk.OLK_REASONS[0]; a.el('olk-h-date').value = d; a.el('olk-h-note').value = ''; asked.length = 0; sets.length = 0; await a.run('olkSaveHold()'); return asked.length + '/' + sets.length; };
+    s.eq('unknown order: asked, "no" saves nothing', await save('99999999', ''), '1/0');
+    yes = true;
+    s.eq('unknown order: "yes" saves it', await save('99999999', ''), '1/1');
+    found = [{ id: '1', data: () => ({}) }];
+    s.eq('a known order with a later date saves without a question', await save('48213', '2099-01-01'), '0/1');
+    s.eq('a past date is asked', await save('48213', '2020-01-01') + (/already past/.test(asked[0]) ? ' past' : ''), '1/1 past');
+    fail = true;
+    s.eq('a failed read never blocks a hold', await save('48213', ''), '0/1');
+  }
+
   s.section('10b paging the late-list window (olkPageAll)');
   {
     const mk = (n, keyOf) => Array.from({ length: n }, (_, i) => ({ id: 'd' + i, key: keyOf(i), d: { i } }));
