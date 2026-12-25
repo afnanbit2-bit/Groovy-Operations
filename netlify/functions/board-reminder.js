@@ -23,7 +23,7 @@ function getAdmin() {
   return admin;
 }
 
-exports.handler = async function () {
+const handler = async function () {
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) {
     console.warn("[board-reminder] FIREBASE_SERVICE_ACCOUNT is not set — nothing sent.");
     return { statusCode: 503, body: JSON.stringify({ error: "not configured" }) };
@@ -38,3 +38,6 @@ exports.handler = async function () {
     return { statusCode: 500, body: JSON.stringify({ error: String((e && e.message) || e) }) };
   }
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

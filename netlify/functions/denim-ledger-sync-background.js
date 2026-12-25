@@ -15,7 +15,7 @@
 const { getDb } = require("../lib/postex-core");
 const core = require("../lib/denim-ledger-core");
 
-exports.handler = async function () {
+const handler = async function () {
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) { console.error("[denim-ledger] Missing FIREBASE_SERVICE_ACCOUNT"); return; }
   try {
     const db = getDb();
@@ -26,3 +26,6 @@ exports.handler = async function () {
     console.error("[denim-ledger] failed", String((e && e.message) || e));
   }
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

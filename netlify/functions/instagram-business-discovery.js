@@ -124,7 +124,7 @@ async function status(db, cfg) {
   }
 }
 
-exports.handler = async function (event) {
+const handler = async function (event) {
   if (event.httpMethod !== "POST") return json(405, { error: "POST only" });
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) return json(500, { error: "Missing env var: FIREBASE_SERVICE_ACCOUNT" });
   let body;
@@ -158,3 +158,6 @@ exports.handler = async function (event) {
 };
 
 Object.assign(exports, { normUsername, discoveryFields, summarize, NOT_FOUND_MESSAGE });
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

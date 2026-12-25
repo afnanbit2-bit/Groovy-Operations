@@ -154,5 +154,8 @@ function url(cfg, body, nowMs) {
   return lib.json(200, { url: out.url, expiresAt: out.expiresAt, delivery: out.delivery });
 }
 
-exports.handler = event => handle(event, Date.now());
+const handler = event => handle(event, Date.now());
 exports._handle = handle;
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);
