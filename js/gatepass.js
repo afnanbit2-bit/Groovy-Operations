@@ -104,7 +104,17 @@ async function _gpRetFloorNow(){
   const loaded=(typeof allReturns!=='undefined'&&Array.isArray(allReturns)?allReturns:[]).map(r=>r&&r.id).filter(Boolean);
   return numberFloorNow({collection:'returns',loaded,numberOf:_gpRetNumberOf,what:'return'});
 }
-function _gpUnitForPass(p){return p.gpType==='fabric'?(p.fabricUnit||'kg'):(p.gpType==='item'?'qty':'pcs');}
+// The unit a PERSON reads: goods can be counted in kg or metres (qtyUnit). _gpRetUnitKey below stays the
+// stored key of a return and picks the tolerance; it is never shown. Letters, digits and simple signs only.
+function _gpUnitLabel(p){
+  const u=p.gpType==='fabric'?(_gpUnitNorm(p.fabricUnit)||'kg'):(p.gpType==='item'?'units':(p.qtyUnit||'pcs'));
+  return String(u).replace(/[<>&"'`]/g,'').slice(0,20);
+}
+// The unit of a saved return: its pass knows; without the pass, what the return itself says.
+function _gpRetUnitLabel(r){
+  const p=(typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[]).find(x=>x&&x.id===r.gpNum);
+  return _gpUnitLabel(p||(r.unit==='qty'?{gpType:'item'}:{qtyUnit:r.unit}));
+}
 function _gpRetUnitKey(p){return p.gpType==='fabric'?'kg':(p.gpType==='item'?'qty':'pcs');}
 function _gpSentQtyForPass(p){
   if(p.gpType==='fabric')return parseFloat(p.fabricQty)||0;
@@ -204,7 +214,7 @@ function gpWhyNotOutstanding(p,backIn){
   const sent=_gpSentQtyForPass(p);
   const back=(typeof backIn==='number')?backIn:_gpReturnedSoFar(p.id);
   const bs=_gpBackState(p,back);
-  const uL=_gpRetUnitKey(p)==='qty'?'units':_gpRetUnitKey(p);
+  const uL=_gpUnitLabel(p);
   const of=_gpFmtQ(back)+' of '+_gpFmtQ(sent)+' '+uL;
   if(p.cancelled)return out('cancelled','Cancelled.');
   if(p.voided)return out('void','Removed (void)'+(p.voided.byName?' by '+p.voided.byName:'')+(p.voided.reason?': '+p.voided.reason:'')+'. It is not counted anywhere.');
@@ -412,7 +422,7 @@ function _gpRenderNotTracked(){
   if(!list.length){host.innerHTML='<div class="empty" style="padding:12px;text-align:center">No old passes look like untracked process work.</div>';return;}
   const can=_gpCanManage();
   host.innerHTML=list.slice(0,_gpNtMax).map(p=>{
-    const sent=_gpSentQtyForPass(p),uL=_gpRetUnitKey(p)==='qty'?'units':_gpRetUnitKey(p);
+    const sent=_gpSentQtyForPass(p),uL=_gpUnitLabel(p);
     return `<div class="gp-nt-row" style="border:1px solid var(--border);border-radius:11px;padding:11px 13px;margin-bottom:9px">
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><span style="font-weight:700;color:var(--red);font-size:13px">${_gpEsc(p.id)}</span> <span style="font-size:14px;font-weight:500">${_gpEsc(p.article||'')}</span>
       <div style="font-size:12px;color:var(--muted);margin-top:1px">${_gpEsc(p.dest||'')}${p.date?' · '+_gpEsc(p.date):''} · purpose: ${_gpEsc(p.purpose||'')}</div></div>
@@ -579,13 +589,13 @@ function _gpRenderOutstandingList(){
   const open=all.filter(p=>_gpRetMatches(p,_gpRetFind));
   if(!open.length){host.innerHTML='<div class="empty" style="padding:16px;text-align:center">No pass matches “'+_gpEsc(String(_gpRetFind||'').trim())+'”.</div>';return;}
   host.innerHTML=open.slice(0,_gpOutMax).map(p=>{
-    const unit=_gpRetUnitKey(p),sent=_gpSentQtyForPass(p),back=_gpReturnedSoFar(p.id),bal=+(sent-back).toFixed(2);
+    const sent=_gpSentQtyForPass(p),back=_gpReturnedSoFar(p.id),bal=+(sent-back).toFixed(2);
     const st=_gpReturnStatus(p);
     const stColor=st==='Overdue'?'#dc2626':(st==='Partial'?'#92400e':'#6b7280');
     const stBg=st==='Overdue'?'#fee2e2':(st==='Partial'?'#fef3c7':'#f3f4f6');
     const age=_gpIsOverdue(p)?'<span style="color:var(--accent-urgent);font-weight:700">overdue</span>':`<span style="color:var(--muted)">${_gpDaysOut(p)}d out</span>`;
     const pct=sent>0?Math.min(100,Math.round(back/sent*100)):0;
-    const uL=unit==='qty'?'':(' '+unit);
+    const uL=p.gpType==='item'?'':(' '+_gpUnitLabel(p));
     return`<div onclick="window.gpPickReturn('${p.id}')" style="border:1px solid ${_gpRetSelGp===p.id?'#111':'var(--border)'};border-radius:11px;padding:11px 13px;margin-bottom:9px;cursor:pointer">
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
         <div><span style="font-weight:700;color:var(--red);font-size:13px">${p.id}</span> <span style="font-size:14px;font-weight:500">${_gpEsc(p.article||'')}</span><div style="font-size:12px;color:var(--muted);margin-top:1px">${typeof gppDestHtml==='function'?gppDestHtml(p.dest,p):_gpEsc(p.dest||'')} · ${GP_REASON_LABEL[p.gpReason]||''}</div></div>
@@ -616,8 +626,8 @@ window.gpPickReturn=function(gpId){
   const p=allPasses.find(x=>x.id===gpId);if(!p){showToast('Pass not found.',true);return;}
   if(!p.expectReturn){showToast('This pass does not expect a return.',true);return;}
   _gpRetSelGp=gpId;_gpRenderOutstanding();
-  const unit=_gpRetUnitKey(p),sent=_gpSentQtyForPass(p),back=_gpReturnedSoFar(gpId),bal=+(sent-back).toFixed(2),tol=_gpTolFor(p);
-  const uL=unit==='qty'?'units':unit;
+  const sent=_gpSentQtyForPass(p),back=_gpReturnedSoFar(gpId),bal=+(sent-back).toFixed(2),tol=_gpTolFor(p);
+  const uL=_gpUnitLabel(p);
   const hist=allReturns.filter(r=>r&&r.gpNum===gpId).sort((a,b)=>(b.ts||0)-(a.ts||0));
   const histHtml=hist.length?`<div style="margin-top:12px"><div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--muted);margin-bottom:5px">Return loads</div>${hist.map(h=>{const v=_gpRetIsVoid(h),lg=_gpRetIsLegacy(h);const st=v?'text-decoration:line-through;opacity:.7;':'';return`<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:5px 0;border-bottom:1px solid var(--border)"><span style="color:var(--muted);${st}">${_gpEsc(h.date||'')} · ${_gpEsc(h.receivedBy||'')}${v?' · voided':''}${lg&&!v?' · old entry, not counted':''}</span><span style="font-weight:700;color:var(--accent-success);${st}">+${_gpEsc(h.returnedQty)} ${uL}</span></div>`;}).join('')}</div>`:'';
   const card=document.getElementById('gp-ret-form-card');if(!card)return;
@@ -637,7 +647,7 @@ window.gpPickReturn=function(gpId){
 window.gpRetPreview=function(){
   const p=allPasses.find(x=>x.id===_gpRetSelGp);if(!p)return;
   const q=parseFloat(document.getElementById('ret2-qty')?.value)||0;
-  const unit=_gpRetUnitKey(p),uL=unit==='qty'?'units':unit;const el=document.getElementById('ret2-preview');if(!el)return;
+  const uL=_gpUnitLabel(p);const el=document.getElementById('ret2-preview');if(!el)return;
   if(!q){el.innerHTML='';return;}
   const now=_gpBackState(p,_gpReturnedSoFar(p.id)),ns=_gpBackState(p,now.back+q);
   if(ns.over)el.innerHTML=`<div style="background:var(--accent-urgent-soft);border-radius:8px;padding:9px 11px;font-size:13px;color:var(--accent-urgent)"><b>Too much</b> — only ${Math.max(0,now.outstanding)} ${uL} is outstanding (tolerance ±${ns.tol} ${uL}). This load is ${_gpFmtQ(ns.back-ns.sent)} ${uL} more than was sent, so it will be refused.</div>`;
@@ -677,7 +687,7 @@ function _gpPassRowHtml(p){
   const typeBadge=isFab?`<span style="display:inline-block;background:var(--soft);color:var(--cat-notes);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">Fabric</span>`:(isItem?`<span style="display:inline-block;background:var(--soft);color:var(--cat-boards);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">Item</span>`:'');
   const reasonBadge=p.gpReason&&p.gpReason!=='other'?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">${_gpEsc(GP_REASON_LABEL[p.gpReason]||p.gpReason)}</span>`:'';
   const retBadge=p.expectReturn?(()=>{const st=_gpReturnStatus(p);const c=st==='Overdue'?'#dc2626':(st==='Partial'?'#92400e':'#6b7280');const b=st==='Overdue'?'#fee2e2':(st==='Partial'?'#fef3c7':'#f3f4f6');return `<span style="display:inline-block;background:${b};color:${c};font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">${st}</span>`;})():(p.returnStatus==='Complete'?`<span style="display:inline-block;background:var(--accent-success-soft);color:var(--accent-success);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Returned</span>`:(p.closedShort?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Closed short</span>`:''));
-  const qtyLabel=isFab?`${p.fabricQty||0} ${_gpEsc(p.fabricUnit||'kg')}${p.rollsCount?` · ${p.rollsCount} rolls`:''}`:(isItem?`${(p.assetItems||[]).length} item${(p.assetItems||[]).length===1?'':'s'}`:`${p.totalUnits||0} pcs`);
+  const qtyLabel=isFab?`${p.fabricQty||0} ${_gpUnitLabel(p)}${p.rollsCount?` · ${p.rollsCount} rolls`:''}`:(isItem?`${(p.assetItems||[]).length} item${(p.assetItems||[]).length===1?'':'s'}`:`${p.totalUnits||0} ${_gpUnitLabel(p)}`);
   const voidBadge=p.voided?`<span class="gpe-chip-void">Void</span>`:'';
   return`<div class="gpe-row${p.voided?' gpe-void':''}" style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px">
     <div class="gpe-main"${typeof gpnOpenAttr==='function'?gpnOpenAttr(p.id):''}><div style="font-weight:700;color:var(--red);font-size:12px">${p.id}${voidBadge}${typeBadge}${reasonBadge}${p.voided?'':retBadge}${pendBadge}</div><div style="font-size:14px;font-weight:500">${_gpEsc(p.article||'—')}${p.spec?` <span style="font-weight:400;color:var(--muted)">· ${_gpEsc(p.spec)}</span>`:''}</div><div style="font-size:12px;color:var(--muted)">${_gpEsc(p.name||'—')} · ${_gpEsc(p.date||'')}${p.time?' '+_gpEsc(p.time):''} · ${typeof gppDestHtml==='function'?gppDestHtml(p.dest,p):_gpEsc(p.dest||'—')}</div></div>
@@ -774,7 +784,7 @@ window.gpRegExport=function(){
   const aoa=[header,...rows.map(p=>{
     const isFab=p.gpType==='fabric',isItem=p.gpType==='item';
     const qty=isFab?(p.fabricQty||0):(isItem?(p.totalUnits||0):(p.totalUnits||0));
-    const unit=isFab?(p.fabricUnit||'kg'):(isItem?'qty':'pcs');
+    const unit=isItem?'qty':_gpUnitLabel(p);
     const retSt=p.expectReturn?_gpReturnStatus(p):(p.returnStatus||'');
     return [p.date||'',p.time||'',p.id||'',p.gpType||'garments',GP_REASON_LABEL[p.gpReason]||p.gpReason||'',p.article||'',p.spec||'',p.poId||'',p.dest||'',qty,unit,p.rollsCount||'',p.boras||'',p.expectedBack||'',retSt,p.issuer||p.name||'',p.voided?'Void: '+(p.voided.reason||''):''];
   })];
@@ -1142,7 +1152,7 @@ async function _gpSubmitRun(){
       // module still issues the pass, and says the sale was not recorded.
       try{
         if(typeof acctPostSale==='function'){
-          const row=await acctPostSale({account:saleObj.account,amount:saleObj.amount,customer:saleObj.customer,ref:gpId,note:`${article} · ${_gpUnitNorm(saleObj.unit)==='kg'?(payload.fabricQty||0)+' kg':(payload.totalUnits||0)+' pcs'} @ ₨${saleObj.rate}`,date:baseFields.date||''});
+          const row=await acctPostSale({account:saleObj.account,amount:saleObj.amount,customer:saleObj.customer,ref:gpId,category:kind==='fabric'?'Fabric sale':(kind==='item'?'Item sale':'Garment sale'),note:`${article} · ${_gpFmtQ(kind==='fabric'?payload.fabricQty:payload.totalUnits)} ${_gpUnitLabel(payload)} @ ₨${saleObj.rate}`,date:baseFields.date||''});
           if(row&&row._id){await updateDoc(doc(db,'gatepasses',gpId),{cashLedgerId:row._id});payload.cashLedgerId=row._id;}
           else showToast('Pass saved — record the sale in Store Accounts (it was not posted).',true);
         }else showToast('Pass saved — Store Accounts is not loaded, record the sale there.',true);
@@ -1270,7 +1280,7 @@ function _gpRecountPatch(live,back,now,who,entry){
   patch.rev=(parseInt(live.rev,10)||0)+1;
   return{patch,reopened,state:st};
 }
-const _gpRetFigures=(p,st)=>{const uL=_gpRetUnitKey(p)==='qty'?'units':_gpRetUnitKey(p);return'sent '+_gpFmtQ(st.sent)+' '+uL+', back '+_gpFmtQ(st.back)+' '+uL+', outstanding '+_gpFmtQ(Math.max(0,st.outstanding))+' '+uL+', tolerance ±'+_gpFmtQ(st.tol)+' '+uL;};
+const _gpRetFigures=(p,st)=>{const uL=_gpUnitLabel(p);return'sent '+_gpFmtQ(st.sent)+' '+uL+', back '+_gpFmtQ(st.back)+' '+uL+', outstanding '+_gpFmtQ(Math.max(0,st.outstanding))+' '+uL+', tolerance ±'+_gpFmtQ(st.tol)+' '+uL;};
 // Judges one operation against the LIVE data. Pure: throws gpCode errors, or returns the plan.
 function _gpPlanReturn(kind,fresh,input,now,who){
   const E=_gpManageErr;
@@ -1284,7 +1294,7 @@ function _gpPlanReturn(kind,fresh,input,now,who){
     if(!(qty>0)||!isFinite(qty))throw E('qty','Enter the returned quantity.');
     const back0=_gpBackSum(fresh.returns),st=_gpBackState(pass,back0);
     const newBack=_gpRound2(back0+qty),ns=_gpBackState(pass,newBack);
-    const uL=_gpRetUnitKey(pass)==='qty'?'units':_gpRetUnitKey(pass);
+    const uL=_gpUnitLabel(pass);
     if(ns.over)throw E('over','Not saved: this load of '+_gpFmtQ(qty)+' '+uL+' would make '+_gpFmtQ(newBack)+' back on '+gpId+', more than was sent. Live figures: '+_gpRetFigures(pass,st)+'. Nothing was saved.',{live:st});
     const status=ns.status,closed=ns.full;
     const unit=_gpRetUnitKey(pass),sent=ns.sent,date=input.date||'',notes=input.notes||'';
@@ -1466,7 +1476,7 @@ window.submitReturn=async function(){
   const r=await _gpReturnOp('record',p.id,{qty,date,notes});
   if(!r.ok){showToast(r.error||'Not saved.',true);return;}
   _gpApplyReturnOp(r.plan,r);
-  try{await logActivity('Return recorded',`${r.id} — ${p.id} +${qty} ${_gpRetUnitKey(p)} (${r.plan.newBack}/${r.plan.state.sent}) ${r.plan.status} by ${session.name}`);}catch(e){}
+  try{await logActivity('Return recorded',`${r.id} — ${p.id} +${qty} ${_gpUnitLabel(p)} (${r.plan.newBack}/${r.plan.state.sent}) ${r.plan.status} by ${session.name}`);}catch(e){}
   showToast(_gpRetDoneText('record',r.plan,r.id));
   _gpRenderOutstanding();renderReturnsList();
   if(r.plan.closed){_gpRetSelGp=null;const c=document.getElementById('gp-ret-form-card');if(c)c.style.display='none';}
@@ -1508,7 +1518,7 @@ function renderReturnsList(){
     const isVoid=_gpRetIsVoid(r),legacy=_gpRetIsLegacy(r);
     const color=st==='Complete'?'#166534':(st==='Overage'?'#991b1b':(st==='Partial'?'#92400e':(st==='Incomplete Lot'?'#991b1b':'#6b7280')));
     const bg=st==='Complete'?'#dcfce7':(st==='Overage'?'#fee2e2':(st==='Partial'?'#fef3c7':(st==='Incomplete Lot'?'#fee2e2':'#f3f4f6')));
-    const uL=r.unit==='qty'?'':(' '+(r.unit||'pcs'));
+    const uL=r.unit==='qty'?'':(' '+_gpRetUnitLabel(r));
     const pend=_gpPendingFor('return',r.id);
     const pendBadge=pend?`<span title="${pend.action==='delete'?'Delete':'Edit'} pending approval" style="display:inline-block;background:var(--accent-warning-soft);color:var(--accent-warning);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px">${pend.action==='delete'?'Delete':'Edit'} pending</span>`:'';
     const cum=r.cumulative!=null?`${r.cumulative}/${r.sentQty||0}${uL}`:`${r.returnedQty||0}/${r.sentQty||0}${uL}`;
@@ -2290,7 +2300,7 @@ function _gpRetModalState(r){
   const p=allPasses.find(x=>x&&x.id===r.gpNum);
   if(!p)return{p:null,text:'The pass '+_gpEsc(r.gpNum||'')+' is not loaded on this page. The save checks it on the server.'};
   const others=_gpBackSum(allReturns.filter(x=>x&&x.gpNum===p.id&&x.id!==r.id));
-  const st=_gpBackState(p,others),uL=_gpRetUnitKey(p)==='qty'?'units':_gpRetUnitKey(p);
+  const st=_gpBackState(p,others),uL=_gpUnitLabel(p);
   return{p,st,uL,text:`Sent <b>${_gpFmtQ(st.sent)} ${uL}</b> · back without this return <b>${_gpFmtQ(st.back)} ${uL}</b> · tolerance ±${_gpFmtQ(st.tol)} ${uL}. The save re-checks these on the server.`};
 }
 window.gpRetEdit=function(retId){
@@ -2561,7 +2571,7 @@ window.generateGPPdf=function(gpId){
     // Size table header
     pdf.setFillColor(26,26,46);pdf.rect(M,y,W-M*2,8,'F');
     pdf.setTextColor(255,255,255);pdf.setFontSize(9);pdf.setFont(undefined,'bold');
-    pdf.text('Size',M+4,y+5);pdf.text('Units (pcs)',M+40,y+5);pdf.text('Weight (kg)',M+90,y+5);
+    pdf.text('Size',M+4,y+5);pdf.text(`Units (${_gpUnitLabel(gp)})`,M+40,y+5);pdf.text('Weight (kg)',M+90,y+5);
     y+=8;pdf.setDrawColor(229,229,231);pdf.setLineWidth(0.3);
     (gp.items||[]).forEach(item=>{
       pdf.setTextColor(26,26,46);pdf.setFont(undefined,'normal');pdf.setFontSize(10);
@@ -2575,7 +2585,7 @@ window.generateGPPdf=function(gpId){
   const bw=(W-M*2)/3;
   const tots=isFabric
     ?[[_gpUnitNorm(gp.fabricUnit)==='m'?'Total Length':'Total Weight',`${gp.fabricQty||0} ${gp.fabricUnit||'kg'}`],['Rolls',`${gp.rollsCount||0}`],['Type',`Fabric`]]
-    :[['Total Units',`${gp.totalUnits||0} pcs`],['Total Weight',`${gp.totalWeight||0} kg`],['Total Boras',`${gp.boras||0}`]];
+    :[['Total Units',`${gp.totalUnits||0} ${_gpUnitLabel(gp)}`],['Total Weight',`${gp.totalWeight||0} kg`],['Total Boras',`${gp.boras||0}`]];
   tots.forEach(([lbl,val],i)=>{
     pdf.setTextColor(107,114,128);pdf.setFontSize(8);pdf.setFont(undefined,'bold');pdf.text(lbl,M+bw*i+bw/2,y+8,{align:'center'});
     pdf.setTextColor(26,26,46);pdf.setFontSize(14);pdf.text(val,M+bw*i+bw/2,y+18,{align:'center'});

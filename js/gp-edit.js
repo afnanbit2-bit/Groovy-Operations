@@ -665,7 +665,7 @@ function gpeQtyHtml(p, spec) {
     let sum = '';
     if (f.kind === 'fabric' || f.issue) sum = (p.fabricQty == null ? 0 : p.fabricQty) + ' ' + (p.fabricUnit || 'kg') + (p.rollsCount ? ' - ' + p.rollsCount + ' roll(s)' : '');
     else if (f.kind === 'item') sum = gpeItemsText(p.assetItems, 'item');
-    else sum = gpeItemsText(p.items, 'garments') || ((p.totalUnits || 0) + ' pcs');
+    else sum = gpeItemsText(p.items, 'garments') || ((p.totalUnits || 0) + ' ' + _gpUnitLabel(p));
     return '<div class="gpe-section">Quantity</div>' + _gpeLockedRow('Quantity', sum, spec.qty.why);
   }
   if (f.kind === 'item') {

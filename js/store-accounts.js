@@ -3196,7 +3196,7 @@ window.acctPostSale=async function(o){
   // Any money-account key is honoured (gatepass.js offers Cash / MCB only —
   // _acctSaleAccounts); anything else falls back to Cash, as before.
   const acc=_acctIsMoney(o.account)?o.account:'cash';
-  const e=Object.assign(_acctBase('cash_in'),{account:acc,via:acc,amount:Math.round(o.amount||0),person:String(o.customer||'').trim(),ref:String(o.ref||''),note:String(o.note||''),category:'Fabric sale',date:/^\d{4}-\d{2}-\d{2}$/.test(o.date||'')?o.date:_acctToday(),saleRef:o.ref||null});
+  const e=Object.assign(_acctBase('cash_in'),{account:acc,via:acc,amount:Math.round(o.amount||0),person:String(o.customer||'').trim(),ref:String(o.ref||''),note:String(o.note||''),category:String(o.category||'Fabric sale'),date:/^\d{4}-\d{2}-\d{2}$/.test(o.date||'')?o.date:_acctToday(),saleRef:o.ref||null});
   if(e.amount<=0)return null;
   return _acctWrite(e,true);
 };
