@@ -86,7 +86,7 @@ function handshakeConfig(sn) {
   ].join("\n");
 }
 
-exports.handler = async (event) => {
+const handler = async (event) => {
   const q = event.queryStringParameters || {};
   const sn = q.SN || q.sn || "";
   const p = event.path || "";
@@ -143,3 +143,6 @@ exports.handler = async (event) => {
 
 exports.punchFromStatus = punchFromStatus;
 exports.buildAttRecord = buildAttRecord;
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

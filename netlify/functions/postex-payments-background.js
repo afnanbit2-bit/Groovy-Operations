@@ -15,7 +15,7 @@
  */
 const { enrichPayments } = require("../lib/postex-core");
 
-exports.handler = async function (event) {
+const handler = async function (event) {
   const q = (event && event.queryStringParameters) || {};
   const token = process.env.POSTEX_API_TOKEN;
   if (!token || !process.env.FIREBASE_SERVICE_ACCOUNT) {
@@ -31,3 +31,6 @@ exports.handler = async function (event) {
     console.error("[postex-payments] failed", String((e && e.message) || e));
   }
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

@@ -164,6 +164,32 @@ auth bridge); no HRM feature is ported and no employee or payslip read exists ye
 - **Checks:** `cd hrm-portal && npm test` (Vitest); `node tests/run.js hrm-portal-wiring` (sw.js guard, netlify.toml order and
   headers, Firebase config parity). Rules for new screens: mock first, Ammar approves; worker views query only their own docs.
 
+## Netlify functions: one shape, current runtime (Dec 2026)
+
+Every file in `netlify/functions` is CommonJS and looks like this (guard: `tests/netlify-modern.test.js`):
+
+```js
+const handler = async function (event) { /* event in, {statusCode, headers, body} out */ };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);
+```
+
+- **Why.** A function written `exports.handler = ...` runs in Netlify's "Lambda compatibility mode", where ALL environment variables
+  together may not pass 4 KB. ONE such file fails the whole deploy ("Your environment variables exceed the 4KB limit imposed by AWS
+  Lambda"): production stood still from 23 Dec 2026. The current runtime has no such limit, and Netlify will refuse the old mode in 2027.
+- **How Netlify decides** (read in `@netlify/zip-it-and-ship-it` 16.9.2 and 9.43.1): it parses the file, never runs it. No
+  `exports.handler = ` line AND a default export = current. `exports.default = f(...)` counts only when `f` is a plain name:
+  `require("...").modern(...)` on one line stays in the old mode. Do not "simplify" the two lines.
+- `modern` puts the untouched handler back as `require(file).handler`, for tests and functions that call each other.
+- `netlify/lib/fn-modern.js` turns the Request into the event and the result into the Response. Body: exact text when it is valid UTF-8,
+  else base64 with `isBase64Encoded`. Query `{}` when empty. Returning nothing = 204 (a success); a throw is still a failure, which
+  Netlify retries for background jobs. `event` has only what the file builds; `context` has only `awsRequestId`.
+- Unchanged: names and URLs, schedules in `netlify.toml`, the `-background` suffix (15 minutes), `process.env`.
+  `node_bundler = "esbuild"` is ignored for this shape: Netlify bundles our code with esbuild and copies `node_modules` files (nft).
+- The site limits: 60 s for a normal function, 30 s scheduled, 15 min background; 6 MB body, 256 KB for a background one.
+- To prove a change: install `@netlify/zip-it-and-ship-it` OUTSIDE the repo, bundle, and read `runtimeAPIVersion` (must be 2 for all).
+
 ## Stack
 
 - Frontend: vanilla JS (classic global scripts) — see File architecture above

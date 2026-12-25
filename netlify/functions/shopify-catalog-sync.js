@@ -110,7 +110,7 @@ function rollupStatus(statuses) {
 }
 
 // ── Handler ─────────────────────────────────────────────────────
-exports.handler = async function () {
+const handler = async function () {
   const start = Date.now();
   const required = [
     "SHOPIFY_CLIENT_ID",
@@ -338,3 +338,6 @@ exports.handler = async function () {
 
 // Exposed for tests/catalog-sync.test.js only.
 exports._test = { parseArticleSku, sizeAxisOf, rollupStatus };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

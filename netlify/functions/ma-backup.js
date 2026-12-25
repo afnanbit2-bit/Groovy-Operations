@@ -292,7 +292,7 @@ async function runBackup(o) {
   return report;
 }
 
-exports.handler = async function () {
+const handler = async function () {
   if (!lib.serviceAccount(process.env)) {
     console.error('[ma-backup] FIREBASE_SERVICE_ACCOUNT is missing or unreadable — nothing was backed up and nothing could be recorded.');
     return { statusCode: 503, body: JSON.stringify({ error: 'not configured' }) };
@@ -308,3 +308,6 @@ exports.handler = async function () {
   }
 };
 exports._test = { runBackup, backupConfig, clip, googleError, utcDay, utcMinutes, stamp, humanBytes, MA_BACKUP_COLLECTIONS, START_UTC_MINUTES, STARTING_STUCK_MS, RUNNING_STUCK_MS, OP_NAME };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

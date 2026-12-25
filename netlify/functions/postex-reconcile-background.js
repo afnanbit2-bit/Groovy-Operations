@@ -15,7 +15,7 @@
 const { getDb } = require("../lib/postex-core");
 const { runReconcile } = require("../lib/postex-reconcile");
 
-exports.handler = async function () {
+const handler = async function () {
   const token = process.env.POSTEX_API_TOKEN;
   if (!token || !process.env.FIREBASE_SERVICE_ACCOUNT) {
     console.error("[postex-reconcile] Missing POSTEX_API_TOKEN or FIREBASE_SERVICE_ACCOUNT");
@@ -29,3 +29,6 @@ exports.handler = async function () {
     console.error("[postex-reconcile] failed", String((e && e.message) || e));
   }
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);
