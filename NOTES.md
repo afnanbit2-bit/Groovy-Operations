@@ -837,8 +837,18 @@
 - Part 1: catalogue job and library page.
 - Part 2 (sw v517): edit, approve, seasons, making time, changes. No rules change.
 
+- Part 3 (sw v518): new product, one code maker for the whole app, colours, change several, tags, filters. No rules change. Nothing goes live until part 4 is done.
+
+## Part 3 notes
+- New file js/product-library-new.js. js/pos.js and js/patterns.js now take codes from `plibNextCode` / `plibFreeCode`; New PO checks a typed code in the save.
+- Kept: GS016 to GS030 and the seven in `_PLIB_HELD`. Lowest free: `_PLIB_FLOOR`.
+- "Give it a code" waits for TU: `_PLIB_TU_OK=false`.
+- `_ptnCategory` also looks in `tacCategories`, so Pattern Hub can make GSW codes.
+- Tags from the tagging thread are NOT imported. Its cat, sub, colorName = our group, kind, colour; the tags go under `tags`.
+- New PO's product search still reads only its own list.
+
 ## Next
-- Part 3: new product and colours. Part 4: trims by size. Then New PO reads the approval.
+- Part 4: trims by size. Then New PO reads the approval and the library list.
 
 ## Three small repairs (25 Dec 2026, branch claude/project-thread-fh8y4g, sw v515)
 ### Goal

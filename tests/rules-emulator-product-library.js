@@ -19,12 +19,13 @@ let bad=0;const ok=(n,c,x)=>{if(!c)bad++;console.log((c?'  ok   ':'  FAIL ')+n+(
   const read=async k=>{let d;await env.withSecurityRulesDisabled(async c=>{d=(await F.getDoc(F.doc(c.firestore(),k))).data();});return d;};
   const as=async u=>{
     const db=env.authenticatedContext('u-'+u,{email:u+'@groovy.op'}).firestore();
-    const A=loadApp({files:['js/ph-core.js','js/por-core.js','js/product-library.js','js/product-library-edit.js'],session:{u,role:'x'},currentPage:'library',globals:{db,doc:F.doc,getDoc:F.getDoc,getDocs:F.getDocs,collection:F.collection,query:F.query,where:F.where,
-      allPOs:[{id:'PO-1',ts:1,code:'GP001',name:'Orbit Lantern Tee',fabric:'Jersey',jobCopies:{printing:true,washing:true}}],_posLoadAt:1,_posLoadFailed:[],console:Object.assign({},console,{warn(){}}),
+    const A=loadApp({files:['js/ph-core.js','js/por-core.js','js/product-library.js','js/product-library-edit.js','js/product-library-new.js'],session:{u,role:'x'},currentPage:'library',globals:{db,doc:F.doc,getDoc:F.getDoc,getDocs:F.getDocs,collection:F.collection,query:F.query,where:F.where,
+      allPOs:[{id:'PO-1',ts:1,code:'GP001',name:'Orbit Lantern Tee',fabric:'Jersey',jobCopies:{printing:true,washing:true}}],_posLoadAt:1,_posLoadFailed:[],_productsLoaded:true,getProductCatalog:()=>[],URLSearchParams,console:Object.assign({},console,{warn(){}}),
       runTransaction:(d,fn)=>F.runTransaction(d,tx=>fn({get:r=>tx.get(r),set:(r,v)=>tx.set(r,plain(v)),update:(r,v)=>tx.update(r,plain(v))}))}});
     await A.run('_plibLoad()');
     A.set=(c,f,v)=>A.run(`_plibSet(_plibModel().by.get('${c}'),'${f}',${JSON.stringify(v)})`);A.save=(c,a)=>A.run(`plibSave('${c}',${!!a})`);return A;
   };
+  const start=(A,name)=>{for(const [f,v] of [['name',name],['group','Winter tops'],['kind','Knitwear'],['sizes',['S','M']]])A.run(`_plibSet(_plibNewIt(),'${f}',${JSON.stringify(v)})`);};
   const af=await as('afnan'),am=await as('ammar'),mu=await as('mustafa');
   am.set('GP001','images',['https://res.cloudinary.com/a/image/upload/v1/x.jpg']);am.set('GP001','sizeChart',{img:'',rows:[{m:'Chest',v:{S:'20'}}]});
   let r=await am.save('GP001',true),d=await read('articles/GP001');ok('Ammar changes and approves',r.ok&&d.approved.by==='ammar'&&d.fabricTypes[0]==='Jersey'&&d.work.dye.vendor==='Febknit'&&d.category==='GP',[r,d]);
@@ -35,5 +36,18 @@ let bad=0;const ok=(n,c,x)=>{if(!c)bad++;console.log((c?'  ok   ':'  FAIL ')+n+(
   await am.run('_plibSaveSeasons()');ok('Ammar saves the seasons',(await read('settings/product_seasons')||{}).updatedBy==='ammar',am.run('_plib.sErr'));
   for(const [u,c] of [['uzaib','GP001'],['raees','GP001'],['claude','GP001']]){const X=await as('afnan');X.ctx.db=env.authenticatedContext(u==='claude'?'8TKOO3GKhBb0NSEEK15LFTIAshI2':'u-'+u,{email:u+'@groovy.op'}).firestore();X.set(c,'colour','Bad');r=await X.save(c);ok(u+' is refused by the rules, even past the screen',/did not allow/.test(r.err)&&(await read('articles/'+c)).colour!=='Bad',r);}
   const M=await as('afnan');M.ctx.db=env.authenticatedContext('u-mustafa',{email:'mustafa@groovy.op'}).firestore();await M.run('_plibSaveSeasons()');ok('Mustafa is refused the seasons by the rules',(await read('settings/product_seasons')).updatedBy==='ammar'&&!!M.run('_plib.sErr'));
+  // part 3
+  start(af,'Night Knit');start(mu,'Day Knit');const made=await Promise.all([af.run('plibCreate()'),mu.run('plibCreate()')]),codes=made.map(x=>x.codes&&x.codes[0]).sort();d=await read('tac_categories/GSW');
+  ok('two people create at the same moment: two codes, both kept',codes.join()==='GSW002,GSW003'&&(await read('articles/GSW002')).name!==(await read('articles/GSW003')).name&&d.nextNumber===4&&(await read('articles/GSW003')).bars.S==='GSW003-S',[made,d]);
+  await env.withSecurityRulesDisabled(async c=>{await F.deleteDoc(F.doc(c.firestore(),'tac_categories/GSW'));});start(am,'Third Knit');r=await am.run('plibCreate()');d=await read('tac_categories/GSW');ok('a missing counter is made in the same save',r.ok&&r.codes[0]==='GSW004'&&d.nextNumber===5&&d.form==='NNN',[r,d]);
+  r=await am.run("_plibWrite([{code:'GSW004',want:{family:[null,'GSW004.x']}},{code:'GP001',want:{family:[null,'GSW004.x'],'tags.fabric':[null,'Cotton']}}])");d=await read('articles/GP001');ok('several colours in one save',r.ok&&d.family==='GSW004.x'&&d.tags.fabric==='Cotton'&&(await read('articles/GSW004')).family==='GSW004.x',[r,d]);
+  r=await am.run("_plibWrite([{code:'GSW004',want:{leadDays:[null,7]}},{code:'GP001',want:{'tags.fabric':['Terry','Mesh']}}])");ok('one colour that changed stops the others',!r.ok&&!(await read('articles/GSW004')).leadDays,r);
+  await mu.run("_plibLoad('all')");r=await mu.run("plibBulk(['GP001','GSW002'],_plibBulkWant({do:'seasons',sea:['winter']}))");ok('Mustafa changes several',!r.length&&(await read('articles/GSW002')).seasons[0]==='winter',r);
+  await af.run("(async()=>{_plibTagsTab(_plibModel(),'fabric');_plib.tf.add='Linen';await _plibTagSave();})()");ok('Afnan saves the tag list',((await read('settings/product_tags'))||{lists:{}}).lists.fabric.add[0]==='Linen',af.run('_plib.tf'));
+  await M.run("_plibLoad('all')");await M.run("(async()=>{_plibTagsTab(_plibModel(),'fabric');_plib.tf.add='Hemp';await _plibTagSave();})()");ok('Mustafa is refused the tag list by the rules',(await read('settings/product_tags')).lists.fabric.add.length===1&&/could not be saved/.test(M.run('_plib.tf.err')),M.run('_plib.tf'));
+  // New PO by someone who is not one of the three, at the moment the library creates
+  const uz=env.authenticatedContext('u-haris',{email:'haris@groovy.op'}).firestore();start(af,'Race Knit');
+  const po=F.runTransaction(uz,async tx=>{af.ctx.__tx={get:x=>tx.get(F.doc(uz,x.path))};const f=await af.run("plibFreeCode(__tx,'GSW')");tx.set(F.doc(uz,'products',f.code),{code:f.code,name:'From New PO'});return f.code;});
+  const both=await Promise.all([po,af.run('plibCreate()')]);ok('New PO and the library at the same moment: two codes, and the rules allow both',both[1].ok&&both[0]!==both[1].codes[0],both);
   await env.cleanup();console.log(bad?bad+' FAILED':'all passed');process.exit(bad?1:0);
 })().catch(e=>{console.error(e);process.exit(1);});

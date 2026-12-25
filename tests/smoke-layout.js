@@ -3735,8 +3735,8 @@ const FRAGMENTS={
     return Promise.resolve({widths:[1900,420],html:a+b+empty});
   },
   // Product Library (js/product-library.js): the cards and filters, one product (two names, a barcode used twice, an open PO), the web of products, missing details, and the tabs of js/product-library-edit.js.
-  ...Object.fromEntries([['the products','products',[]],['one product','p',['GP001','M']],['the web of products','web',[]],['missing details','missing',['fab']],['to approve','approve',[]],['the seasons','seasons',[]],['making time','time',[]],['the changes','changes',[]]].map(([n,tab,a])=>['product library — '+n,()=>{
-    const app=loadApp({files:['js/shared.js','js/ph-core.js','js/por-core.js','js/product-library.js','js/product-library-edit.js']});
+  ...Object.fromEntries([['the products','products',[],'_plib.fo=false'],['one product','p',['GP001','M']],['the web of products','web',[]],['missing details','missing',['fab']],['to approve','approve',[]],['the seasons','seasons',[]],['making time','time',[]],['the changes','changes',[]],['a new product','new',[]],['the tag lists','tags',['fabric']],['the web by tag','web',['Tops'],"_plib.r.by='design'"],['the filters','products',[],"_plib.fo=1;_plib.f.color=['Navy']"],['changing several','products',[],"_plib.fo=false;_PLIB_DO.bulk();_plib.bk.ids.add('GP001')"]].map(([n,tab,a,more])=>['product library — '+n,()=>{
+    const app=loadApp({files:['js/shared.js','js/ph-core.js','js/por-core.js','js/product-library.js','js/product-library-edit.js','js/product-library-new.js']});
     app.ctx.__a=a;app.ctx.__tab=tab;
     app.run(`session={uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'};currentPage='library';_posLoadAt=1;_posLoadFailed=[];allCustomProducts=[];
       allPOs=[{id:'PO-901',ts:2,code:'GP001',name:'Sample Orbit Lantern Graphic Tee',qty:1240,fabric:'Sample Jersey 220 combed, two sided',currentStage:'cutting',jobCopies:{printing:true,washing:true}}];
@@ -3744,11 +3744,12 @@ const FRAGMENTS={
       ['GP001','GH002','GSW003','GD004','GP005'].forEach((c,i)=>{const n=i===1?'Sample Averyveryverylongunbrokenproductname Hoodie | Heather Grey':'Sample Orbit Lantern Graphic Tee';_plibD.art[c]={code:c,name:n,active:i!==4};
         _plibD.shop[c]={status:i===2?'draft':'active',img:'',titles:[i?n:'Sample Orbit Lantern Graphic Tee | Slate',...(i?[]:['Quartz Falcon'])],sizes:['S','M'],v:{S:{barcode:'891000000001',price:2490},M:{barcode:i?'':'891000000001',price:2990}}};});
       Object.assign(_plibD.art.GP001,{sizeChart:{img:'',rows:[{m:'Chest',v:{S:'20',M:'21'}}]},work:{printing:{vendor:'Asghar Printing'}},log:[{at:'2026-12-20T09:00:00.000Z',by:'ammar',f:'work',from:'empty',to:'Printing (Asghar Printing)'}]});
-      _plib.r={tab:__tab,a:__a};`);
+      Object.assign(_plibD.art.GP001,{family:'F1',colour:'Slate',group:'Tops',kind:'T-shirts',style:'Round neck',tags:{color:['Grey','Navy'],design:'Printed',fabric:'Cotton'}});Object.assign(_plibD.art.GP005,{family:'F1',active:true,colour:'Averyverylongcolourname'});
+      _plib.r={tab:__tab,a:__a};${more||''}`);
     app.run('_plibPaint()');   // the harness document hands out each part by id; the frame is the one plibRenderPage writes
     let h=`<div id="plib"><header class="plib-head"><h1>Product Library</h1><input type="search" id="plib-q" aria-label="Search products"><div id="plib-st"></div><nav id="plib-tabs"></nav></header><div id="plib-err"></div><div id="plib-body"></div>${app.run('_PLIB_BAR').replace(' hidden','')}</div>`;
     ['plib-st','plib-tabs','plib-err','plib-body','plib-save-t'].forEach(id=>{h=h.replace(new RegExp('(id="'+id+'"[^>]*>)'),(x)=>x+app.el(id).innerHTML);});
-    return Promise.resolve('<div id="main-content">'+h+'</div>');
+    return Promise.resolve({widths:n==='the filters'?[1900,1280]:[1900,1280,420],html:'<div id="main-content">'+h+'</div>'});   // on a phone the open filter panel covers the page on purpose
   }])),
   /* Color Library ▸ TCX codes (29 Sept 2026): the tabs, the search box and
      the grid of reference rows, one of them already in the library and one

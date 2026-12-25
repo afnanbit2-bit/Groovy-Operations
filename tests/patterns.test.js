@@ -123,6 +123,15 @@ module.exports=async function(){
     a.el('ptn-mint-needs').checked=needs!==false;
     await a.run('window.ptnMint()');
   }
+  {   // with the Product Library loaded: its records show here, and the whole app counts codes together
+    const st=new Map([['articles/GSW001',{code:'GSW001',name:'Sample Comet Knit',brand:'groovy',category:'GSW',needsPattern:true,patternId:null,active:true,source:'library',createdAt:'2026-12-25T00:00:00.000Z',createdBy:'afnan',family:'GSW001.x',sizes:['S'],tags:{fabric:'Knit'}}],['tac_categories/GSW',{prefix:'GSW',brand:'groovy',label:'Knitwear',form:'NNN',needsPattern:true,nextNumber:2}],['tac_categories/GS',{prefix:'GS',nextNumber:16}]]);
+    const f=fakeFs(st),a=loadApp({files:['js/patterns.js','js/product-library.js','js/product-library-edit.js','js/product-library-new.js'],currentPage:'pattern-hub',session:SESS.afnan,globals:Object.assign({getProductCatalog:()=>[],_plibPOs:()=>[]},f.globals)});
+    await a.run('loadPatternsData()');
+    s.ok('Pattern Hub lists a library product and draws',/Sample Comet Knit/.test(a.run('_ptnTableHTML()'))&&!!a.run('renderPatternHub()'));
+    await mint(a,'GSW','Sample Second Knit');s.ok('it makes the next knit code',st.has('articles/GSW002'));
+    await mint(a,'GS','Sample Shirt');s.ok('it steps over the kept shirt numbers',st.has('articles/GS031')&&![...st.keys()].some(k=>/articles\/GS0(1[6-9]|2\d|30)$/.test(k)));
+    await mint(a,'GS','Sample Typed Shirt','GS020');s.ok('a kept number cannot be typed',!st.has('articles/GS020'));
+  }
   {
     const st=new Map([['tac_categories/GST',{prefix:'GST',nextNumber:77}]]);
     const {a,meta,store}=mintApp(st);

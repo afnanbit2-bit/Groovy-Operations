@@ -645,7 +645,7 @@ function _ptnParseCode(code){
   return m?{code:m[0],prefix:m[1],num:parseInt(m[2],10),suffix:m[3]||''}:null;
 }
 function _ptnFormatCode(prefix,num,suffix){ return prefix+String(num).padStart(3,'0')+(suffix||''); }
-function _ptnCategory(prefix){ return _TAC_CATEGORIES.find(c=>c.prefix===prefix)||null; }
+function _ptnCategory(prefix){ return _TAC_CATEGORIES.find(c=>c.prefix===prefix)||tacCategories.find(c=>c.prefix===prefix)||null; }   // the second list has GSW, made by the Product Library
 function _ptnCategoryOfCode(code){ const p=_ptnParseCode(code); return p?_ptnCategory(p.prefix):null; }
 // Highest number the seed list carries per prefix — what nextNumber starts
 // from, and the floor it can never drop below however the doc is edited.
@@ -735,7 +735,7 @@ function _ptnNextCodes(prefix){
   const cat=_ptnCategory(prefix);if(!cat)return[];
   const live=tacCategories.find(c=>c.prefix===prefix);
   const floor=(_ptnSeedMaxByPrefix()[prefix]||0)+1;
-  const next=Math.max(floor,(live&&live.nextNumber)||0);
+  const next=Math.max(floor,(live&&live.nextNumber)||0,typeof plibNextCode==='function'?plibNextCode(prefix).n:0);   // the whole app counts together
   return _ptnCodesFor(cat,next);
 }
 
@@ -975,6 +975,7 @@ window.ptnMint=async function(){
     if(!p||p.prefix!==cat.prefix){showToast('That code does not belong to '+cat.prefix+'. Use the form '+cat.prefix+'### (e.g. '+_ptnFormatCode(cat.prefix,1,'')+').',true);return;}
     if(p.suffix){showToast('For a co-ord set give just the number — the Top and Bottom are minted together.',true);return;}
     explicitNum=p.num;
+    if(typeof plibHeld==='function'&&plibHeld(p.code,name)){showToast(p.code+' is kept for another product.',true);return;}
   }
   _ptnBusy=true;_ptnRepaint();
   const link=_ptnPendingLink;
@@ -1012,7 +1013,7 @@ async function _ptnCreateArticlesTx(cat,o){
     const cs=await tx.get(cref);
     const cd=(cs&&typeof cs.exists==='function'&&cs.exists())?cs.data():{};
     const counter=Math.max(floor,cd.nextNumber||0);
-    const num=o.explicitNum!=null?o.explicitNum:counter;
+    const num=o.explicitNum!=null?o.explicitNum:typeof plibFreeCode==='function'?(await plibFreeCode(tx,cat.prefix,n=>_ptnCodesFor(cat,n))).n:counter;
     const codes=o.codes||_ptnCodesFor(cat,num);
     for(const code of codes){
       const s=await tx.get(doc(db,'articles',code));

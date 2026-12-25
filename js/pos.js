@@ -143,18 +143,12 @@ function _productPrefixes(){
   return Object.values(map).sort((a,b)=>b.count-a.count||a.prefix.localeCompare(b.prefix));
 }
 
-// Compute the next unused code for a given prefix by scanning the merged
-// catalog: max numeric suffix + 1, zero-padded to the widest existing
-// suffix (min 3 digits). Prefix with no existing codes → PREFIX001.
+// The next code for a prefix: plibNextCode (js/product-library-new.js), the one
+// place that decides it for the whole app. The save checks it once more.
 function _nextProductCode(prefix){
   prefix=String(prefix||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
   if(!prefix)return'';
-  let max=0,width=3;
-  getProductCatalog().forEach(p=>{
-    const m=String(p.code||'').toUpperCase().match(new RegExp('^'+prefix.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(\\d+)$'));
-    if(m){const n=parseInt(m[1],10);if(n>max)max=n;width=Math.max(width,m[1].length);}
-  });
-  return prefix+String(max+1).padStart(width,'0');
+  return plibNextCode(prefix).code;
 }
 
 window.filterProducts=function(q){
@@ -276,10 +270,19 @@ window._saveNewProduct=async function(){
   // Uniqueness check against the merged catalog.
   const clash=getProductCatalog().find(p=>String(p.code).toUpperCase()===code);
   if(clash){if(hint){hint.textContent='Code '+code+' already exists ('+clash.name+'). Pick another or press Auto.';hint.style.color='var(--red,#dc2626)';}return;}
+  if(window._npCodeEdited&&plibHeld(code,name)){if(hint){hint.textContent='Code '+code+' is kept for another product. Press Auto for the next free code.';hint.style.color='var(--red,#dc2626)';}return;}
   if(btn){btn.disabled=true;btn.textContent='Saving…';}
   try{
-    const payload={code,name,createdBy:session?.name||'',createdAt:new Date().toISOString().slice(0,10),ts:Date.now()};
-    await setDoc(doc(db,'products',code),payload);
+    let payload;
+    await runTransaction(db,async tx=>{   // reads the few records that could hold this code, so it is never given twice
+      if(!window._npCodeEdited)code=(await plibFreeCode(tx,window._npCurrentPrefix())).code;
+      else for(const c of ['articles','products','shopify_articles']){
+        const s=await tx.get(doc(db,c,code)),d=s.exists()&&s.data();
+        if(d&&(c==='products'||!_plibSame(d.name||(d.product_titles||[])[0]||code,name)))throw new Error(code+' is already used'+(d.name?' for "'+d.name+'"':'')+'. Press Auto for the next free code.');   // the same product may be added to this list
+      }
+      payload={code,name,createdBy:session?.name||'',createdAt:new Date().toISOString().slice(0,10),ts:Date.now()};
+      tx.set(doc(db,'products',code),payload);
+    });
     // Update in-memory catalog immediately so it's searchable without a reload.
     const idx=allCustomProducts.findIndex(p=>String(p.code).toUpperCase()===code);
     if(idx>=0)allCustomProducts[idx]=payload;else allCustomProducts.push(payload);
