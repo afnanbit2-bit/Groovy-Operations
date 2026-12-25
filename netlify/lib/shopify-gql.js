@@ -63,12 +63,16 @@ function toSize(n) {
   };
 }
 
+const whole = (list) => !!(list && list.pageInfo && list.pageInfo.hasNextPage === false); // anything else = cut, or an answer with a part missing
+/* flag 2 = a replacement parcel (exchange app: name EX..., tag Exchange_order; also when staff made it again as a draft order). It takes
+ * stock like any order, but the history shows that as a TU correction without an order number: 202 of 202 real lines, 2 to 10 s later.
+ * flag 16 = the ORIGINAL order of an exchange (tag Exchange): a normal paid order. Its old size stays "sold": Shopify gives no refund line. */
 // -> { id, made, updated, flags, lines:[{id,v,q,cur,price,paid,refunds:[[restockType,q,at]]}], partial }   paid = after all discounts
 function toOrder(n) {
   const has = (re) => n.tags.some((t) => re.test(t.trim()));
-  const flags = (n.cancelledAt ? 1 : 0) | (/^EX/i.test(n.name) || has(/^exchange(_order)?$/i) ? 2 : 0)
+  const flags = (n.cancelledAt ? 1 : 0) | (/^EX/i.test(n.name) || has(/^exchange_order$/i) ? 2 : 0) | (has(/^exchange$/i) ? 16 : 0)
     | (n.sourceName === "shopify_draft_order" ? 4 : 0) | (n.edited ? 8 : 0);
-  let partial = n.lineItems.pageInfo.hasNextPage;
+  let partial = !whole(n.lineItems);
   const byId = new Map();
   const lines = n.lineItems.nodes.map((l) => {
     const x = { id: l.id, v: l.variant ? l.variant.legacyResourceId : null, q: l.quantity, cur: l.currentQuantity, price: Number(l.originalUnitPriceSet.shopMoney.amount), paid: Number(l.discountedUnitPriceAfterAllDiscountsSet.shopMoney.amount), refunds: [] };
@@ -76,8 +80,8 @@ function toOrder(n) {
     return x;
   });
   for (const r of n.refunds) {
-    if (r.refundLineItems.pageInfo.hasNextPage) partial = true;
-    for (const x of r.refundLineItems.nodes) {
+    if (!whole(r.refundLineItems)) partial = true;
+    for (const x of (r.refundLineItems || {}).nodes || []) {
       const l = byId.get(x.lineItem.id);
       if (l) l.refunds.push([x.restockType, x.quantity, sec(r.createdAt || r.processedAt)]);
       else partial = true;
@@ -145,7 +149,8 @@ function shopify({ post, clock, stats = {} }) {
   }
 
   // every size, or an error: an empty page or a page that fails is never a short list
-  async function allSizes(first = 100) {
+  // 250 a page, measured live: 3.4 s and 640 points for 2,345 sizes; 100 a page took 8.0 s and 1,315 points
+  async function allSizes(first = 250) {
     const vars = { first, after: null }, got = new Map();
     let second = false;
     for (;;) {

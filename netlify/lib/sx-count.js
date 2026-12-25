@@ -27,7 +27,7 @@ const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h *
 
 // ── one order -> its picture ──
 // text  [made, updated, flags, [[variant, qty, price, [[type, qty, at]], paid, [[pieces, at]]]]]
-//       flags 1 cancelled, 2 exchange, 4 draft order, 8 edited; paid = price after discounts; last list = pieces an edit added later
+//       flags 1 cancelled, 2 replacement parcel, 4 draft order, 8 edited, 16 original order of an exchange; paid = price after discounts; last list = pieces an edit added later
 //       a line of 4 parts is the first format: pieces as always, paid unknown (never 0, never the price)
 // byDay { day it happened: [[variant, qty, type, at, order day]] }
 //       type R return, C cancel, N not put back, U unknown, A added by an edit

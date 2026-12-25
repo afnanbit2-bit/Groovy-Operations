@@ -17,6 +17,7 @@ const { DAY, OVERLAP, dayOf, dayStart, addDays, doy, text, pack, unpack } = C;
 
 const SYNC = "shopify_sync_meta/sync", ERR = "shopify_sync_meta/sync_err", NIGHT = "shopify_sync_meta/night";
 const STOCK = "shopify_article_summary/stock", PACE = "shopify_article_summary/pace";
+const NAMES_ERR = "shopify_sync_meta/names_err"; // of the names job: err, err_at, try_at (last try), ok_at (last good end)
 const DAILY = "shopify_article_daily";
 const dayDoc = (d) => `${DAILY}/day_${d}`, closeDoc = (d) => `${DAILY}/close_${d}`;
 const WRITES = [/^shopify_sync_meta\/(sync|sync_err|night)$/, /^shopify_article_summary\/(stock|pace|names|first)$/, /^shopify_article_daily\/((day|close)_\d{4}-\d\d-\d\d|(\d+|none)_\d{4})$/];
@@ -223,14 +224,15 @@ function nightDays(from, to, first) {
   for (let t = from; t <= to + DAY; t += DAY) for (const n of [8, 35]) s.add(addDays(dayOf(t), -n));
   return [...s].filter((d) => d >= first).sort();
 }
+// the latest 00:50 PKT
+const dueAt = (now) => { const t = dayStart(dayOf(now)) + 50 * 60; return now < t ? t - DAY : t; };
 async function nightBody({ fs, sh, clock, cfg = {} }) {
   const start = clock.now(), today = dayOf(start), col = fs.db.collection(DAILY);
   const ms = await fs.get(SYNC), m = ms.data();
   if (!m || !m.ready) return { skipped: "first fill not finished" };
   let U = ms.updateTime, rev = m.rev;
   const nm = Object.assign({ last: 0, bal: 0, gaps: [] }, (await fs.get(NIGHT)).data());
-  const due = dayStart(today) + 50 * 60;
-  if (nm.last >= (start < due ? due - DAY : due)) return { skipped: "done", yearWrites: 0 };
+  if (nm.last >= dueAt(start)) return { skipped: "done", yearWrites: 0 };
 
   // 1 read again: orders 8 and 35 days old (or the days of a repair), a short day among the last two, and all changed in 50 h
   // a repair waits until the runs have read again up to now: balancing before that would keep the fault and call it done
@@ -392,4 +394,20 @@ async function live(name, job, errDoc = ERR) {
   }
 }
 
-module.exports = { run, night, repair, nightDays, store, connect, live, SYNC, ERR, NIGHT, STOCK, PACE, DAILY, WRITES, FMT };
+/* The names job (sx-catalog.js) after the night job, whose answer is r. Once after each night. When it failed or was stopped, the
+ * hourly calls that find the night done try only the names again, never two within 50 minutes. Not due = 2 reads, nothing else. */
+async function namesAfter(r, job) {
+  if (r && r.skipped && r.skipped !== "done") return;
+  try {
+    const db = getDb(), ref = db.doc(NAMES_ERR), s = await ref.get(), was = s.data() || {}, now = clock.now();
+    if (!r || r.skipped) {
+      const last = ((await db.doc(NIGHT).get()).data() || {}).last || 0;
+      if ((was.ok_at || 0) >= Math.max(last, dueAt(now)) || now - (was.try_at || 0) < 3000) return;
+    }
+    if (s.exists) await ref.update({ try_at: now }, { lastUpdateTime: s.updateTime }); else await ref.create({ try_at: now }); // two calls at once: one gets it
+    const out = await live("shopify-sync names", job, NAMES_ERR);
+    if (out && !out.skipped) await ref.set({ ok_at: clock.now() }, { merge: true });
+  } catch (e) { console.error("[shopify-sync names] not started or not marked:", String((e && e.message) || e).slice(0, 200)); }
+}
+
+module.exports = { run, night, namesAfter, repair, nightDays, store, connect, live, SYNC, ERR, NIGHT, STOCK, PACE, DAILY, WRITES, FMT };

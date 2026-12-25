@@ -22,7 +22,7 @@ Netlify env var `SX_RUN`, then a redeploy (env changes reach functions only with
 | `netlify/lib/sx-sync.js` | the run, the night job, the repair, the guarded save, the list of allowed records (`WRITES`) |
 | `netlify/lib/sx-probe.js` | the limits check |
 | `netlify/functions/shopify-sync-background.js` | scheduled `*/15 * * * *` |
-| `netlify/functions/shopify-sync-night-background.js` | scheduled every hour at :50, due at 00:50 PKT; then the names job (`sx-catalog.js`), in its own `live()` call |
+| `netlify/functions/shopify-sync-night-background.js` | scheduled every hour at :50, due at 00:50 PKT; then the names job (`sx-catalog.js`), tried again alone when only it failed |
 | `netlify/functions/shopify-sync-repair-background.js` | owners' repair, no schedule |
 | `tests/shopify-live-sync.test.js`, `tests/sx-fake.js` | `node tests/run.js shopify-live-sync` |
 
@@ -32,7 +32,7 @@ Netlify env var `SX_RUN`, then a redeploy (env changes reach functions only with
 | `shopify_sync_meta/sync` | the marker: `fmt` (2 = format of the order text), `stock_at`, `orders_to`, `rev`, `v` (versions of stock and pace), `ready`, `day`, `cut`, `bad` (orders that do not add up: 500 kept, 20 asked for again each run), `gone`, `seen` (orders just read, 300 kept) and `seen_full`, `redo`, `redo_to`, `bell`, `note` |
 | `shopify_sync_meta/sync_err` | last error and its time (old news when `err_at` is before `stock_at`) |
 | `shopify_sync_meta/night` | `last`, `bal` (last balanced cut), `gaps` (days without a closing), `late` {`n`, `worst`, `seen`, `at`} |
-| `shopify_sync_meta/names_err` | last error of the names job |
+| `shopify_sync_meta/names_err` | the names job: `err`, `err_at` (old news when before `ok_at`), `try_at` last try, `ok_at` last good end |
 | `shopify_article_summary/names`, `first` | names of the sizes, written by `sx-catalog.js` |
 | `shopify_article_summary/stock` | `z` = {variant: [available, committed, net sold today]} |
 | `shopify_article_summary/pace` | `z` = {variant: [net 7, net 30, pace x100, in-stock days found, return rate x1000, first sale, last sale, dry days, too few days]} |
@@ -40,7 +40,7 @@ Netlify env var `SX_RUN`, then a redeploy (env changes reach functions only with
 | `shopify_article_daily/close_{date}` | closing stock at the first good read after midnight |
 | `shopify_article_daily/{productId}_{YYYY}` | `yr`, `z` = {variant: {s, c, r, n, b, o, k}} by day of the year; `none_{YYYY}` = deleted items |
 
-- Order text: `[made, updated, flags, [[variant, qty, price, [[type, qty, time]], paid, adds]]]`. Flags 1 cancelled, 2 exchange, 4 draft order, 8 edited. Types R return, C cancel, N not put back, U unknown.
+- Order text: `[made, updated, flags, [[variant, qty, price, [[type, qty, time]], paid, adds]]]`. Flags 1 cancelled, 2 replacement parcel, 4 draft order, 8 edited, 16 original order of an exchange (still format 2: nothing was saved live before bit 16 came). Types R return, C cancel, N not put back, U unknown.
   `paid` = price of one piece after all discounts. `adds` = `[[pieces, time]]` that an edit added later (they are inside `qty`). **Only ever append to a line**: readers take it by position. A line of 4 parts is the first format: same pieces, `paid` unknown (never 0, never the price).
 - `r` text: `[[variant, qty, type, time, order day]]`, with type `A` = pieces added by an edit on that day.
 - `s` sold, `c` cancelled or swapped out, `r` returned, `n` not put back: on the ORDER's day. `b` came back: on its own day. `o` OTHER = stock moves no order explains. `k` closing, empty when unchanged: read it with `closings()`.
@@ -55,8 +55,21 @@ Netlify env var `SX_RUN`, then a redeploy (env changes reach functions only with
 - Old rollup ids are `{CODE}_{YYYY}` and `all`; ours are `day_`, `close_`, a product id, `none_`, `stock`, `pace`. `store().commit` refuses any other path.
 - The tip item (`43783950991596`) is left out everywhere.
 
+## Exchanges (look at the real orders of 18 Nov to 25 Dec 2026)
+| | Replacement parcel, flag 2 | Original order, flag 16 |
+|---|---|---|
+| Sign | name `EX...` or tag `Exchange_order`; made by the exchange app, price 0 (204 of 209); 5 were made again by staff as a draft order with a price | tag `Exchange`, name `#...`: a normal paid order whose customer later asked for another size |
+| Stock | falls 2 to 10 s after the order as a TU **"correction" without an order number**: all 202 lines from 25 Nov on. Looking the stock history up by order id finds nothing; that does not mean the stock stayed | falls at once, reason "purchase" |
+| `events()`, OTHER | like any order. Counting them as "takes no stock" would raise OTHER from 1,295 to 1,457 rows in 30 days. A parcel whose stock does not fall, or falls by more than ordered, shows in OTHER | like any order |
+| Pace | sold for the new size (real demand, plan section 6) | sold |
+| New orders (`ordersOfDay`), money | no; its sale is already in the original order | yes; yes |
+
+**Known double count:** Shopify writes no refund for the old size, so it stays "sold" on the original order while the new size is sold too. At most 209 of 8,137 pieces kept (2.5%).
+We leave it: without the new size its demand would be too low, and nothing we save says which piece came back. Do not "fix" it by dropping flag 2 from the pace.
+
 ## Night job, late orders, log
-- The night job is called every hour and works at the first call from 00:50 PKT on; the others return after 2 reads and ask Shopify nothing. A call Netlify skipped, or a night that failed, is made good an hour later. The first one comes within an hour of `ready`.
+- The night job is called every hour and works at the first call from 00:50 PKT on; the others end after a few reads and ask Shopify nothing. A call Netlify skipped, or a night that failed, is made good an hour later. The first one comes within an hour of `ready`.
+- Names job: once after each night. When it failed or was stopped, each later hourly call tries **only the names** again (at least 50 minutes apart) until `ok_at` is newer than the night. Done = 4 reads an hour in all, no question to Shopify.
 - It reads all changes of the last **50 hours**. With 26 hours, a change shown 2 to 26 h late could fall between two nights and wait until day 8.
 - `late_n`, `late_worst` (log of a run): orders read now although their stamp is behind the reach of the run before, worst in seconds. A run looks back 600 s, so this can never show more: 540 or more means the overlap is too small.
   Not counted after a repair, or when `seen` was full (`seen_full`).
@@ -86,7 +99,8 @@ The night job leaves a repair for the next night until the runs have read up to 
 
 ## Not in it, not proven
 - One return rate for the whole store (13.4%) and one table for how fast returns arrive, both from the plan. Not per article yet. Money (`rv`, store totals) is not counted yet; price and paid are kept in the order text.
+- Stock is read 250 sizes a page: 3.4 s and 640 points for 2,345 sizes, measured live on 26 Dec 2026 (100 a page: 8.0 s, 1,315 points). The page is halved after a server error.
 - The tip item is one fixed number in `sx-count.js`; a new tip product would count as sales.
 - `bell` is only a flag: nobody is notified yet.
 - An order deleted in Shopify (not cancelled) stays counted. When a size is deleted, its old sales move to `none` the next time the order is read.
-- Real Shopify cost and speed, Netlify, and live Firestore are unmeasured until the probe has run.
+- Measured live by the first probe: stock read, one page of orders, token, Firestore guard. Not yet: a whole run, the night, how late orders show in a busy hour.

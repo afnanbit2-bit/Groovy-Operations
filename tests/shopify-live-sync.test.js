@@ -93,7 +93,7 @@ module.exports=async function(){
   s.ok('a line of a deleted item counts only in the total',cell(w.cells(D),'none')===row(1)&&!!del);
   s.ok('the tip item is nowhere',!J([...w.db.D]).includes(C.TIP)&&w.cells(D)[X].s===1&&!!tip);
   const fl=async(x)=>{const q=w.shop.sell([[A,1]],x);w.t+=60;await w.run();return JSON.parse(w.day('2026-12-11').o[q.id])[2];};
-  s.eq('flags: EX number, exchange tags, draft order, edited',J([await fl({name:'EX2240'}),await fl({tags:['Exchange']}),await fl({tags:['Exchange_order']}),await fl({source:'shopify_draft_order'}),await fl({edited:1})]),J([2,2,2,4,8]));
+  s.eq('flags: replacement by EX number or tag Exchange_order (2), original by tag Exchange (16), draft order, edited',J([await fl({name:'EX2240'}),await fl({tags:['Exchange']}),await fl({tags:['Exchange_order']}),await fl({source:'shopify_draft_order'}),await fl({edited:1})]),J([2,16,2,4,8]));
 
   s.section('midnight PKT and the night job');
   const c=w.db.data(S.DAILY+'/close_'+D);
@@ -152,7 +152,7 @@ module.exports=async function(){
   w=world('2026-12-10T10:00:00Z');let k=0;w.shop.fail=()=>++k%2?{errors:[{message:'Throttled',extensions:{code:'THROTTLED'}}],extensions:{cost:{requestedQueryCost:60,throttleStatus:{maximumAvailable:2000,currentlyAvailable:0,restoreRate:100}}}}:null;
   let t0=w.t;r=await w.run();s.ok('throttled every other call: waits and finishes',!r.error&&r.stockOk&&w.stats.waits>=2&&w.t>t0);
   k=0;w.shop.calls.length=0;w.shop.fail=()=>{if(k++<2)throw Object.assign(new Error('HTTP 502'),{retry:true});};w.t+=900;t0=w.t;r=await w.run();
-  s.eq('5xx: waits 2 and 4 s and halves the page',J([r.stockOk,w.t-t0,w.shop.calls.slice(0,3).map(x=>x[1].first)]),J([true,6,[100,50,25]]));
+  s.eq('5xx: waits 2 and 4 s and halves the page',J([r.stockOk,w.t-t0,w.shop.calls.slice(0,3).map(x=>x[1].first)]),J([true,6,[250,125,62]]));
   w.shop.fail=q=>{if(q==='sxSizes')throw Object.assign(new Error('HTTP 502'),{retry:true});};w.t+=900;r=await w.run();s.ok('5xx for ever: no stock this run, orders still read',!r.error&&!r.stockOk&&r.full);
   w.shop.fail=q=>{if(q==='sxOrdersUpdated')throw new Error('HTTP 401');};w.t+=900;r=await w.run();s.ok('any other error: nothing saved but sync_err',r.error==='HTTP 401'&&w.db.log[w.db.log.length-1]===S.ERR);
   w.shop.fail=q=>q==='sxOrdersUpdated'?{data:{orders:{nodes:[],pageInfo:{}}},extensions:{search:[{warnings:[{message:'Invalid value'}]}]}}:null;w.t+=900;r=await w.run();s.ok('a filter Shopify ignored is an error, not an answer',/filter ignored/.test(r.error));
@@ -318,6 +318,24 @@ module.exports=async function(){
   const m3=await migr(true,1),m2=await migr(false,1);
   s.eq('also when nights have run: year records, OTHER and pace of the days already closed',J([everything(m3)===everything(m2),others(m3),m3.sync().redo]),J([true,[],null]));
 
+  s.section('exchanges: the replacement parcel takes stock as a TU correction, the original is a normal order');
+  // as in the stock history: a price-0 order EX..., and 2 to 10 s later the stock falls without an order number
+  const swapDay=async(took,x)=>{const z=world('2026-12-09T05:00:00Z');z.shop.add(A,50);z.shop.add(B,50);await z.run();let q,g;
+    await play(z,'2026-12-11T19:00:00Z',{'2026-12-10T07:00:00Z':()=>{g=z.shop.sell([[A,1]],{tags:['Exchange']});},'2026-12-10T09:59:57Z':()=>{q=z.shop.sell([[B,1]],Object.assign({name:'EX220079',tags:['EXC2519','Exchange_order']},x));z.shop.sizes.get(B).a+=1;},
+      '2026-12-10T10:20:00Z':()=>{z.shop.sizes.get(B).a-=took;},'2026-12-11T08:00:00Z':()=>z.shop.refund(q,[[0,1,'RETURN']])});
+    const y1=z.year('8001',YR),d0=C.doy(D),f=t1=>JSON.parse(z.day(D).o[t1.id])[2];
+    return J([[f(g),f(q)],y1[B].o[d0]||0,y1[B].o[d0+1]||0,[y1[A].s[d0],y1[B].s[d0],y1[B].r[d0],y1[B].b[d0+1]]]);};
+  s.eq('1 piece taken: nothing in OTHER; both sizes sold; the return of the parcel balances too',await swapDay(1),J([[16,2],0,0,[1,1,1,1]]));
+  s.eq('made again by staff as a draft order: the same',await swapDay(1,{name:'#220057',source:'shopify_draft_order'}),J([[16,6],0,0,[1,1,1,1]]));
+  s.eq('the correction took 3 pieces for 1 on the order (seen on 1 Dec): 2 stay visible in OTHER',await swapDay(3),J([[16,2],-2,0,[1,1,1,1]]));
+  s.eq('a parcel whose stock never fell is shown (+1), not hidden',await swapDay(0),J([[16,2],1,0,[1,1,1,1]]));
+
+  s.section('an answer with a part missing: the order does not add up, nothing throws');
+  const okNode=()=>({legacyResourceId:'1',name:'#1',createdAt:'2026-12-10T07:00:00Z',updatedAt:'2026-12-10T07:00:00Z',cancelledAt:null,edited:false,tags:[],sourceName:'web',lineItems:{nodes:[{id:'L/0',quantity:1,currentQuantity:0,variant:{legacyResourceId:A},originalUnitPriceSet:{shopMoney:{amount:'1'}},discountedUnitPriceAfterAllDiscountsSet:{shopMoney:{amount:'1'}}}],pageInfo:{hasNextPage:false}},
+    refunds:[{createdAt:'2026-12-10T08:00:00Z',refundLineItems:{nodes:[{quantity:1,restockType:'RETURN',lineItem:{id:'L/0'}}],pageInfo:{hasNextPage:false}}}]});
+  const part=f=>{const q=okNode();f(q);try{return G.toOrder(q).partial;}catch(e){return e.message;}};
+  s.eq('whole; no pageInfo of the refund lines; empty pageInfo; no refund lines; no pageInfo of the order lines',J([part(()=>{}),part(q=>{delete q.refunds[0].refundLineItems.pageInfo;}),part(q=>{q.refunds[0].refundLineItems.pageInfo={};}),part(q=>{q.refunds[0].refundLineItems=null;}),part(q=>{delete q.lineItems.pageInfo;})]),J([false,true,true,true,true]));
+
   s.section('how late Shopify shows an order [4.2a, 4.2b]');
   // stamped `min` minutes before 10:00, first shown at 10:05 (or later)
   const lateBy=async(stamp,shows)=>{const z=world('2026-12-10T05:00:00Z');const sum={n:0,worst:0,seen:0};let done=false;
@@ -402,6 +420,19 @@ module.exports=async function(){
     const q0=[oauth,w.shop.calls.length,w.db.log.length];await nightFn();s.eq('an hour later: no token asked, no question, no write, no names job',J([oauth,w.shop.calls.length,w.db.log.length,nameRuns]),J([...q0,1]));
     const nightWas=J(w.db.data(S.NIGHT));await w.db.doc(S.NIGHT).update({last:0});nameJob=async()=>{throw new Error('names broke');};await nightFn();
     s.ok('a names job that breaks has its own error record; the night and sync_err are untouched',/names broke/.test(w.db.data('shopify_sync_meta/names_err').err)&&!w.db.data(S.ERR)&&w.db.data(S.NIGHT).last>0&&nightWas.length>10);
+    // the names alone failed: only they are tried again, by the hourly calls, never two within 50 minutes
+    const E1='shopify_sync_meta/names_err',err1=()=>w.db.data(E1),now0=Date.now,at9=(Math.floor(now0()/864e5)+2)*864e5+4*36e5-now0();let skew=0;Date.now=()=>now0()+at9+skew*1000; // from 09:00 PKT on, so 00:50 never falls into this test
+    try{
+      const call=async min=>{skew+=min*60;const n1=nameRuns,k1=w.db.data(S.NIGHT).last,c1=w.shop.calls.length;await nightFn();return[nameRuns-n1,w.db.data(S.NIGHT).last===k1&&w.shop.calls.length===c1];};
+      await w.db.doc(S.NIGHT).update({last:Math.floor(Date.now()/1000)});await w.db.doc(E1).update({try_at:Math.floor(Date.now()/1000)}); // the night stays done, whatever the hour of this test
+      s.eq('10 min later: not yet; an hour later: the names only, the night and Shopify orders untouched',J([await call(10),await call(50)]),J([[0,true],[1,true]]));
+      s.eq('called twice at once: one try',J([(skew+=3600,nameRuns),(await Promise.all([nightFn(),nightFn()]),nameRuns)].reduce((x,y1)=>y1-x)),J(1));
+      nameJob=async()=>({skipped:'no stock record yet'});await call(60);s.ok('skipped is not done',!(err1().ok_at>=err1().try_at));
+      nameJob=async()=>({n:3});await w.db.doc(S.NIGHT).update({last:Math.floor(Date.now()/1000)});
+      s.eq('it works: marked, and not tried again',J([await call(60),err1().ok_at>=err1().try_at,...[await call(1),await call(59)].map(x=>x[0])]),J([[1,true],true,0,0]));
+      await w.db.doc(E1).update({ok_at:1,try_at:Math.floor(Date.now()/1000)-3600});const err0=err1().err_at;s.eq('a names job that Netlify stopped leaves no error, and is tried again too',J([await call(0),err1().err_at===err0]),J([[1,true],true]));
+      await w.db.doc(S.SYNC).update({ready:false});await w.db.doc(E1).update({ok_at:1,try_at:1});s.eq('first fill not finished: no names job',J(await call(60)),J([0,true]));await w.db.doc(S.SYNC).update({ready:true});
+    }finally{Date.now=now0;}
     nameRuns=0;for(const v of['','probe']){process.env.SX_RUN=v;cur.db=null;global.fetch=async()=>{throw new Error('TOUCHED SHOPIFY');};said.length=0;await nightFn();s.eq('SX_RUN='+J(v)+': the hourly call does nothing, says nothing, runs no names job',J([nameRuns,said]),J([0,[]]));}
   }finally{Module._load=load1;global.fetch=f1x;console.log=say;console.error=sayE;cur.db=null;for(const[k1,v]of envs)if(v===undefined)delete process.env[k1];else process.env[k1]=v;}
   s.eq('names and first may be written, nothing beside them',J(['names','first','names2','xnames','all','catalog'].map(k1=>S.WRITES.some(re=>re.test('shopify_article_summary/'+k1)))),J([true,true,false,false,false,false]));

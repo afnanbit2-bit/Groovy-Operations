@@ -1,6 +1,6 @@
 /* sx-catalog — the names of all sizes on sale, for the hidden stock page (docs/claude/shopify-live-sync.md). Read only on Shopify.
  *
- * names(env) runs after the night job, in its own live() call: live("shopify-sync names", names, "shopify_sync_meta/names_err").
+ * names(env) runs after the night job: namesAfter() of sx-sync.js calls it and tries it again when it failed.
  * env = what connect() of sx-sync.js gives: { fs, sh, clock, cfg }
  *   fs     store(db): uses get(path) and commit(ops); WRITES must allow the two records NAMES and FIRST
  *   sh     shopify(): uses ask(name, variables, query) only
