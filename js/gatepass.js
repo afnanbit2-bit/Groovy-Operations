@@ -844,6 +844,7 @@ window.onGPTypeChange=function(){
     const unit=t==='fabric_m'?'meters':'kg';
     const lblEl=document.getElementById('gp-fab-unit-label');if(lblEl)lblEl.textContent=unit==='kg'?'weight (kg)':'length (meters)';
     const totLblEl=document.getElementById('gp-fab-tot-label');if(totLblEl)totLblEl.textContent=unit==='kg'?'weight':'length';
+    if(!allFabricInventory.length&&_gpFabStock.state!=='ok')_gpLoadFabStock();
     _populateFabStockSelect(unit);
     _gpOutwardFabRolls=[];
     const w=document.getElementById('gp-fab-rolls-pick-wrap');if(w)w.innerHTML='';
@@ -944,9 +945,27 @@ window.gpSaleRecalc=function(){
   return tot;
 };
 
+// Some logins never load the fabric stock at sign-in, and an empty copy read as "no fabric in stock".
+// So the first time Fabric is chosen with nothing in hand, read it once; until then say what is happening.
+let _gpFabStock={state:'',err:''};   // '' | 'loading' | 'ok' | 'error'
+async function _gpLoadFabStock(){
+  if(_gpFabStock.state==='loading')return;
+  _gpFabStock={state:'loading',err:''};
+  try{
+    const snap=await getDocs(collection(db,'fabric_inventory'));
+    if(snap.metadata&&snap.metadata.fromCache&&!snap.docs.length)throw new Error('no connection');
+    allFabricInventory=snap.docs.map(d=>({...d.data(),_id:d.id}));
+    _gpFabStock.state='ok';
+  }catch(e){_gpFabStock={state:'error',err:String(e&&e.message||e)};showToast('The fabric stock could not be loaded: '+_gpFabStock.err+'. Choose the pass type again to retry.',true);}
+  if(_gpTypeKind(_gpType)==='fabric'){const sel=document.getElementById('gp-fab-stock');if(sel&&!sel.value)_populateFabStockSelect(_gpType==='fabric_m'?'meters':'kg');}
+}
 function _populateFabStockSelect(unit){
   const sel=document.getElementById('gp-fab-stock');
   if(!sel)return;
+  if(!allFabricInventory.length&&_gpFabStock.state!=='ok'){
+    sel.innerHTML=`<option value="">${_gpFabStock.state==='error'?'Could not load the fabric stock. Choose the pass type again.':'Loading the fabric in stock…'}</option>`;
+    return;
+  }
   const stocks=allFabricInventory.filter(s=>_gpUnitNorm(s.unit)===_gpUnitNorm(unit)&&(s.totalWeight||0)>0);
   sel.innerHTML=`<option value="">— pick a fabric in stock —</option>`+
     stocks.map(s=>`<option value="${_gpEsc(s._id)}">${_gpEsc(s.fabType)} · ${_gpEsc(s.gsm||0)}gsm · ${_gpEsc(s.color)} — ${_gpEsc(s.totalWeight)} ${_gpEsc(s.unit||'kg')} · ${_gpEsc(s.rollsCount||0)} rolls</option>`).join('');
