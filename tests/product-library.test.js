@@ -475,6 +475,10 @@ module.exports=async function(){
   // the code that is shown
   A=await make();A.S.tac_categories.GS={prefix:'GS',nextNumber:200};start(A);const said=()=>A.run("_plibNewCode(_plibView(_plibNewIt()))");eq(said(),'Looking up the next code.','no code is shown before the counter is read');await new Promise(x=>setTimeout(x,5));
   eq([said(),(await create(A)).codes],['The code will be GS200.',['GS200']],'the code shown is the code given');start(A);said();await new Promise(x=>setTimeout(x,5));eq(said(),'The code will be GS201.','and the next one after it');
+  // another colour
+  A=await fam();A.S.articles.CP001={code:'CP001',name:'Night Owl',category:'CP',active:true,group:'Tops',kind:'T-shirts',sizes:['M'],tags:{design:['Basic']},updatedAt:'2026-01-01T00:00:00.000Z'};await A.load('all');A.run("_plib.r={tab:'p',a:['CP001']}");await A.run("_plibDo('colour')");r=await create(A);
+  ok(/the colour/.test(r.err)&&Object.keys(A.S.articles).filter(c=>/^CP/.test(c)).length===1,'a new colour without its colour is not created');nset(A,'colour','Black');eq((await create(A)).codes,['CP002','CP001'],'it keeps the code letters of the first colour');
+  A.run("_plib.r={tab:'p',a:['CP001']}");await A.run("_plibDo('colour')");nset(A,'colour','Olive');nset(A,'group','Tops');nset(A,'kind','Shirts');eq(A.run('_plibLetters(_plibView(_plibNewIt()))'),'GS','another category gives its own letters');
   // garment dye
   A=await make();A.run("_plib.r={tab:'p',a:['GP001']}");const wash=(x,i)=>{A.run(`_plibEdit({dataset:{e:'tags.washed',i:${J(i)}},value:${J(x)},closest:()=>null})`);return view(A,'GP001')['tags.washed'];};
   eq([wash('Gradient','+'),wash('Faded','+'),wash('','Garment dye'),wash('','Faded')],[['Gradient'],['Garment dye','Faded'],['Garment dye','Faded'],['Garment dye']],'a wash look brings Garment dye along, a gradient does not');

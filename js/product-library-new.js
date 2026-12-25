@@ -50,13 +50,14 @@ async function plibFreeCode(tx,pre,codes){
 // The code letters of a new product, from its category, and for some its style or "Basic or printed".
 function _plibLetters(v){
   const L=_PLIB_KINDS.filter(k=>k[1]===v.group&&k[2]===v.kind&&k[1]!==_PLIB_OLD&&k[1]!=='Sets'),r=L.find(k=>k[4]&&Object.entries(k[4]).every(([f,x])=>[].concat(v[f]).some(y=>x.includes(y))))||L.find(k=>!k[4]);
-  return r?r[0].split(' ')[0]:'';
+  const first=(/^[A-Z]+/.exec(v.family||'')||[''])[0];   // family starts with the code of the first colour: another colour keeps its letters, when this category has them
+  return!r?'':L.some(k=>k[0].split(' ').includes(first))?first:r[0].split(' ')[0];
 }
 
 /* ── New product. It is a draft on this device, 'new', until it is created. The page is _plibProduct in js/product-library-edit.js ── */
 const _plibNewIt=()=>({id:'new',code:'',name:'',a:null,s:null,group:'',kind:'',seasons:[],old:'',tpl:null,trims:null,real:[],v:{},stock:null,sizes:[],made:[],pos:[],mine:[],po:{},colour:'',tags:{},ok:{},miss:[],text:''});
 const _plibNewName=v=>{const n=v.name.trim(),c=(v.colour||'').trim();return v.family&&c&&!n.includes('|')?n+' | '+c:n;};   // a new colour is named "Name | Colour", like the others
-const _plibNewNeed=v=>{const l=[!v.name.trim()&&'a name',!v.kind&&'a category',!v.sizes.length&&'at least one size'].filter(Boolean),miss=v.kind?plibNextCode(_plibLetters(v)).miss:[];return l.length?'add '+l.join(', '):miss.length?'wait until '+miss.join(' and ')+' have loaded. If they do not, press Refresh':'';};
+const _plibNewNeed=v=>{const l=[!v.name.trim()&&'a name',!v.kind&&'a category',!v.sizes.length&&'at least one size',v.family&&!(v.colour||'').trim()&&'the colour'].filter(Boolean),miss=v.kind?plibNextCode(_plibLetters(v)).miss:[];return l.length?'add '+l.join(', '):miss.length?'wait until '+miss.join(' and ')+' have loaded. If they do not, press Refresh':'';};
 function _plibNewCode(v){
   const p=_plibLetters(v);if(!p)return'';_plibCount(p);
   const c=_plibCnt[p];return c.ok?`The code will be ${plibNextCode(p).code}.`:c.run?'Looking up the next code.':'The next code could not be looked up.';

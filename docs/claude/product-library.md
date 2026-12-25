@@ -60,7 +60,7 @@ updatedAt    ISO text, updatedBy 'afnan'
 - When the answer to a save is lost, Firestore runs it again, or the person presses again: the record of the first try is recognised (`_plibTry`, in New PO `_npTry`), so there is never a second product.
 - `plibFreeCode` gives no code when the POs could not be read. A typed code (New PO, Pattern Hub) is refused when another product has it.
 - `plibHeld(code, name)`: GS016 to GS030 and the seven codes in `_PLIB_HELD` are kept, however they are typed (GS16, GS016-T). Only the named product may take one of the seven.
-- The letters come from `_PLIB_KINDS` (category, sub-category, sometimes style or design). A missing `tac_categories` record (GSW) is made in the same save.
+- The letters come from `_PLIB_KINDS` (category, sub-category, sometimes style or design). "Add a colour" takes the letters of the first colour (a CP product stays CP) when its category has those letters, and needs a colour. A missing `tac_categories` record (GSW) is made in the same save.
 - "Give it a code" for an uncoded Shopify product is off while `_PLIB_TU_OK` is false.
 - Top and bottom pairs (-T, -B) are made in Pattern Hub, not here.
 
