@@ -476,3 +476,12 @@ PDF on a real screen** — the sandbox cannot sign in [29 Sept: a headless QA se
 - A cancelled PO's request is not listed and is refused on the live PO.
 - What is open is read from the lines (`_pirOpen`), not from the saved `status`. An approved edit works on the request as it is now, sets the
   status again, and can be approved once. Quantities in edits are 1 or more.
+
+## Fabric issues, a finished cut and the report (25 Dec 2026)
+
+- **Deleting an issue of a PO that is already cut** (`_gpIssueCut` in `js/gatepass.js`, checked inside `_gpDeleteGatePass`, so on every way to
+  delete): refused for a running PO on the new flow; for an older or cancelled PO it asks if the fabric is really still whole and uncut (Issue
+  Registry only), and the answer is logged. Editing an issue so that it no longer matches the PO's cut asks first.
+- **Reports: "Fabric used per PO"** (`_fabUsedByPO`) replaces "Per-PO wastage", which showed whole rolls that were cut as "returned". Used = issued
+  less what came back into stock. The waste of a cut is not recorded anywhere, so no waste is shown. Kilos and metres are never added up.
+- Fabric In refuses a roll of 0 or less.

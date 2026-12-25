@@ -299,6 +299,17 @@ module.exports=async function(){
     s.ok('and then the pass is deleted',!b.fs.store.has('gatepasses/GP-010'));
   }
 
+  s.section('2 — Reports: what each PO used');
+  {
+    const a=app(),i=(o)=>Object.assign({status:'issued',issuedPO:'PO-7'},o);
+    J1(a,[roll('A1',10,i()),roll('A2',20,i({consumedWeight:15,returnedRemnant:'A2-R'})),roll('A3',9,i({consumedWeight:0,returnedRemnant:'A3-R'})),roll('A4',5,{consumptionLog:[{po:'PO-8',weight:3}]}),roll('A5',8,{issuedPO:'PO-9'})]);
+    T2(a,[roll('B1',105,{status:'issued',issuedPO:'PO-7',unit:'meters'})],null,'meters');
+    s.eq('a whole roll is used in full, a rest that came back is not; metres on their own row; a roll back in stock is nobody\'s',
+      J(a.run('_fabUsedByPO()').map(x=>[x.po,x.unit,x.issued,x.used,x.returned])),J([['PO-8','kg',3,3,0],['PO-7','kg',39,25,14],['PO-7','m',105,105,0]]));
+    a.ctx.allFabricMovements.push({ts:Date.now(),type:'in',subtype:'receipt',qty:30,unit:'kg',rollCodes:['x']},{ts:Date.now(),type:'in',subtype:'receipt',qty:105,unit:'meters',rollCodes:['y']});
+    const h=a.run('renderFabricReportsTab()');s.ok('the tiles do not add kilos to metres',/30\.0<span[^>]*> kg</.test(h)&&/105\.0<span[^>]*> m</.test(h)&&!/135\.0/.test(h));s.ok('nothing is called wastage',!/astage/.test(h));
+  }
+
   // ═══ 3 — one unit for metres ═══════════════════════════════════════════
   s.section('3 — _fabUnitNorm: every spelling of metres is one unit, kg is kg, nothing is rewritten');
   {
