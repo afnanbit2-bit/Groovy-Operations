@@ -13,6 +13,13 @@ const _plibHeldFor=name=>Object.entries(_PLIB_HELD).filter(([n])=>_plibKey(n)===
 // Is this code kept for something else? GS16 and GS016-T count as GS016.
 const plibHeld=(c,name)=>{const m=/^([A-Z]+)0*(\d+)/.exec(c),n=m&&Number(m[2]),code=m?_plibPad(m[1],n):c;return m&&m[1]==='GS'&&n>15&&n<31||Object.values(_PLIB_HELD).includes(code)&&_plibHeldFor(name)!==code;};
 const _plibPad=(pre,n)=>pre+String(n).padStart(3,'0');
+// The counters of the code letters (tac_categories), read when a category is chosen: another device may have used later numbers than the lists here show.
+const _plibCnt={};   // {letters:{n, at, run, ok}}
+function _plibCount(pre){
+  const old=_plibCnt[pre]||{};if(!pre||old.run||Date.now()-old.at<60000)return;
+  const c=_plibCnt[pre]={n:old.n||0,ok:!!old.ok,at:Date.now(),run:true};
+  _plibDoc('tac_categories',pre).then(r=>{c.n=r&&r.nextNumber||0;c.ok=true;},e=>{console.warn('[library] counter:',e);}).then(()=>{c.run=false;_plibPaint();});
+}
 /* The next number of these code letters: 1 + the highest one in every list the app holds. miss names the lists that have not loaded. */
 function plibNextCode(pre){
   const D=_plibD||{},all=[],miss=[],add=(name,ok,list)=>{if(!ok)miss.push(name);all.push(...list||[]);};
@@ -24,7 +31,7 @@ function plibNextCode(pre){
   if(typeof tacArticles!=='undefined')all.push(...tacArticles.map(a=>a.code));
   if(typeof _TAC_ARTICLES!=='undefined')all.push(..._TAC_ARTICLES.map(a=>a[0]));   // Pattern Hub's built-in list, while that file exists
   const cat=typeof tacCategories!=='undefined'&&tacCategories.find(c=>c.prefix===pre);
-  let n=Math.max(_PLIB_FLOOR[pre]||1,cat&&cat.nextNumber||0);
+  let n=Math.max(_PLIB_FLOOR[pre]||1,cat&&cat.nextNumber||0,(_plibCnt[pre]||{}).n||0);
   all.forEach(c=>{c=String(c||'').trim().toUpperCase();if(!c.startsWith(pre))return;const m=/^(\d{1,5})(?:-|$)/.exec(c.slice(pre.length));if(m)n=Math.max(n,Number(m[1])+1);});
   return{n,code:_plibPad(pre,n),miss};
 }
@@ -50,7 +57,10 @@ function _plibLetters(v){
 const _plibNewIt=()=>({id:'new',code:'',name:'',a:null,s:null,group:'',kind:'',seasons:[],old:'',tpl:null,trims:null,real:[],v:{},stock:null,sizes:[],made:[],pos:[],mine:[],po:{},colour:'',tags:{},ok:{},miss:[],text:''});
 const _plibNewName=v=>{const n=v.name.trim(),c=(v.colour||'').trim();return v.family&&c&&!n.includes('|')?n+' | '+c:n;};   // a new colour is named "Name | Colour", like the others
 const _plibNewNeed=v=>{const l=[!v.name.trim()&&'a name',!v.kind&&'a category',!v.sizes.length&&'at least one size'].filter(Boolean),miss=v.kind?plibNextCode(_plibLetters(v)).miss:[];return l.length?'add '+l.join(', '):miss.length?'wait until '+miss.join(' and ')+' have loaded. If they do not, press Refresh':'';};
-const _plibNewCode=v=>{const p=_plibLetters(v);return p?`The code will be ${plibNextCode(p).code}.`:'';};
+function _plibNewCode(v){
+  const p=_plibLetters(v);if(!p)return'';_plibCount(p);
+  const c=_plibCnt[p];return c.ok?`The code will be ${plibNextCode(p).code}.`:c.run?'Looking up the next code.':'The next code could not be looked up.';
+}
 function _plibNewHead(M,v){
   const G=v.family&&(M.fam[v.family]||[M.by.get(v.family.split('.')[0])]).filter(Boolean);
   return`<h2>${_plibEsc(_plibNewName(v))||'New product'}</h2><p>${v.kind?`<span class="plib-cd">${_plibNewCode(v)}</span><span class="plib-mute">The app gives the code when you create it.</span>`:'<span class="plib-mute">Choose a category to see the code. A name, a category and one size are enough to create it.</span>'}</p>
@@ -66,7 +76,7 @@ async function plibCreate(approve){
   const jobs=[{make:pre,name:want.name[1],want,approve}],src=v.family&&!M.fam[v.family]&&v.family.split('.')[0];
   if(src)jobs.push({code:src,name:(M.by.get(src)||{}).name||src,want:{family:[null,v.family]}});   // the first new colour also puts the old one in the group
   const r=await _plibWrite(jobs);
-  if(r.ok){_plibDone('new',sent,r.codes[0]);_plibNewGone();}
+  if(r.ok){_plibDone('new',sent,r.codes[0]);_plibNewGone();}delete _plibCnt[pre];
   return r;
 }
 async function _plibCreateNow(approve){

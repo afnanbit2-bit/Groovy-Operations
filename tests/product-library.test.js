@@ -472,6 +472,9 @@ module.exports=async function(){
   // leaving while a product is being created
   for(const away of [false,true]){A=await make();start(A);A.run("_plib.r={tab:'new',a:[]};location.hash='#library/new'");let go;A.box.slow=new Promise(x=>{go=x;});A.run('__c=_plibCreateNow()');await new Promise(x=>setTimeout(x,5));if(away)A.run("currentPage='po-create';location.hash=''");go();await A.run('__c');
     eq([!!A.S.articles.GS031,A.ctx.location.hash],[true,away?'':'#library/p/GS031'],away?'the product is made, and the page the person went to stays':'the new product opens');}
+  // the code that is shown
+  A=await make();A.S.tac_categories.GS={prefix:'GS',nextNumber:200};start(A);const said=()=>A.run("_plibNewCode(_plibView(_plibNewIt()))");eq(said(),'Looking up the next code.','no code is shown before the counter is read');await new Promise(x=>setTimeout(x,5));
+  eq([said(),(await create(A)).codes],['The code will be GS200.',['GS200']],'the code shown is the code given');start(A);said();await new Promise(x=>setTimeout(x,5));eq(said(),'The code will be GS201.','and the next one after it');
   // garment dye
   A=await make();A.run("_plib.r={tab:'p',a:['GP001']}");const wash=(x,i)=>{A.run(`_plibEdit({dataset:{e:'tags.washed',i:${J(i)}},value:${J(x)},closest:()=>null})`);return view(A,'GP001')['tags.washed'];};
   eq([wash('Gradient','+'),wash('Faded','+'),wash('','Garment dye'),wash('','Faded')],[['Gradient'],['Garment dye','Faded'],['Garment dye','Faded'],['Garment dye']],'a wash look brings Garment dye along, a gradient does not');
