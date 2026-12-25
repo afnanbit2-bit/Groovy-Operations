@@ -1768,6 +1768,18 @@ window._fulfillRecalc=function(){
   set('fd-r-tot-ship',_fnum(r.totShip));set('fd-r-tot-amt',_fRs(r.totAmt));
 };
 
+// The first thing wrong with the typed day ('' = fine): a day that has not come yet, a minus, a part parcel, or text that is not a number.
+function _fulfillEntryProblem(date){
+  if(date>_fulfillToday())return 'That day has not come yet. Pick today or an earlier day.';
+  for(const [sec,rows,part] of [['d',_fulfillActiveRows.d,'Dispatched'],['r',_fulfillActiveRows.r,'Returns']])for(let i=0;i<rows.length;i++)for(const [k,what] of [['ship','parcels'],['amt','amount']]){
+    const el=document.getElementById(`fd-${sec}-${i}-${k}`);if(!el)continue;
+    const v=String(el.value==null?'':el.value).trim(),n=Number(v),at=`${part}, ${rows[i].brand} · ${rows[i].courier}: the ${what}`;
+    if((el.validity&&el.validity.badInput)||(v&&!isFinite(n)))return at+' is not a number.';
+    if(n<0)return at+' cannot be a minus number.';
+    if(k==='ship'&&n!==Math.floor(n))return at+' must be a whole number.';
+  }
+  return '';
+}
 // When a saved day was last written (null = there is no saved day). Old days without the field count as 0.
 function _fulfillStamp(rec){return rec?(Number(rec.updatedAt)||0):null;}
 // What each side has for the day, one line per brand + courier that is not empty on both sides.
@@ -1819,6 +1831,7 @@ window.saveFulfillReport=async function(alsoPdf,overAt){
   if(!_canEditFulfillment())return showToast('Not allowed.',true);
   const date=(document.getElementById('fd-date')||{}).value;
   if(!date)return showToast('Pick a date first.',true);
+  const bad=_fulfillEntryProblem(date);if(bad)return showToast(bad+' Nothing was saved.',true);
   const d=_fulfillReadSection('d',_fulfillActiveRows.d);
   const r=_fulfillReadSection('r',_fulfillActiveRows.r);
   if(d.totShip===0&&d.totAmt===0&&r.totShip===0&&r.totAmt===0)

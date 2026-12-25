@@ -230,6 +230,20 @@ async function body(s){
     s.ok('an ordinary edit of the day you have open saves straight away',(b.store.fdocs||[]).length===1&&b.store.day.dispatchedTotal.shipments===11);
   }
 
+  s.section('record day: minus numbers and days that have not come are refused');
+  {
+    const a=mk();a.setDoc(DOC());
+    a.run("fulfillReports=[];_fulfillEntryDate='2026-12-03';_renderFulfillEntry();1");
+    const tryIt=async(date,ship,amt)=>{a.run('document.getElementById("fd-date").value='+JSON.stringify(date)+';document.getElementById("fd-d-0-ship").value='+JSON.stringify(ship)+';document.getElementById("fd-d-0-amt").value='+JSON.stringify(amt)+';1');await a.run('window.saveFulfillReport()');return a.toasts().pop();};
+    s.ok('-5 parcels',/cannot be a minus/.test(await tryIt('2026-12-03','-5','100')));
+    s.ok('a minus amount',/amount cannot be a minus/.test(await tryIt('2026-12-03','5','-100')));
+    s.ok('half a parcel',/whole number/.test(await tryIt('2026-12-03','2.5','100')));
+    s.ok('a day in the future',/has not come yet/.test(await tryIt('2099-03-01','5','100')));
+    s.ok('nothing was written',!a.store.fdocs);
+    await tryIt('2026-12-03','5','100.50');
+    s.ok('a normal day with paisas still saves',(a.store.fdocs||[]).length===1);
+  }
+
   s.section('aliases: chain, rename back, and _sumFulfill merging old and new names');
   {
     const a=mk();
