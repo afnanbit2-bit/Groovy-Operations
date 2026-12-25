@@ -825,3 +825,21 @@
 ### Next
 - Later phase (owner decided): a PO cannot be cancelled after cutting. Not built.
 - Not checked on a real screen, a phone or real Firestore.
+
+## Shopify live sync, steps 1 to 4 (25 Dec 2026, branch claude/project-thread-9kyuj9)
+### Goal
+- Hidden 15-minute stock and order sync beside the old jobs. Switch `SX_RUN` (off by default). Docs: docs/claude/shopify-live-sync.md.
+### Decisions
+- Afnan approved: build it hidden, PR before anything goes live. No screen, js/, sw.js or rules change (so no CACHE_VERSION bump).
+- Night job = its own scheduled function (19:50 UTC); repair = owners only, moves the marker, the next run and night do the work.
+- No Firestore index exemption: long values are cut at 1,500 bytes, not refused; big lists are one gzip field.
+- Product of a size comes from its year record, else Shopify by id (the simulator had a ready-made list).
+### Files touched
+- netlify/lib/{shopify-gql,sx-count,sx-sync,sx-probe}.js, netlify/functions/shopify-sync-{,night-,repair-}background.js, netlify.toml, tests/shopify-live-sync.test.js, tests/sx-fake.js, tests/actas.test.js (list of owner-only functions).
+### Gotchas
+- None of the new records may have a top-level field `year` (old rollup queries it in shopify_article_daily).
+- Fault in the simulated job, fixed here: clearing a day also cleared the same day of the year in LAST year's record.
+- Shopify ignores a filter it does not understand with only a warning: the client treats that as an error.
+### Next
+- Owner: merge, `SX_RUN=probe` + redeploy, read shopify_sync_meta/sx_probe, then `SX_RUN=1`. Then plan steps 5 to 9.
+- Not checked: real Shopify cost, Netlify, live Firestore.
