@@ -29,7 +29,7 @@ Netlify env var `SX_RUN`, then a redeploy (env changes reach functions only with
 ## Records (server only; `z` = gzip JSON, times = seconds, days = PKT)
 | Record | Holds |
 |---|---|
-| `shopify_sync_meta/sync` | the marker: `stock_at`, `orders_to`, `rev`, `v` (versions of stock and pace), `ready`, `day`, `cut`, `bad`, `gone`, `redo`, `bell`, `note` |
+| `shopify_sync_meta/sync` | the marker: `stock_at`, `orders_to`, `rev`, `v` (versions of stock and pace), `ready`, `day`, `cut`, `bad` (orders that do not add up: 500 kept, 20 asked for again each run), `gone`, `redo`, `redo_to`, `bell`, `note` |
 | `shopify_sync_meta/sync_err` | last error and its time (old news when `err_at` is before `stock_at`) |
 | `shopify_sync_meta/night` | `last`, `bal` (last balanced cut), `gaps` (days without a closing) |
 | `shopify_article_summary/stock` | `z` = {variant: [available, committed, net sold today]} |
@@ -66,6 +66,8 @@ await fetch('/.netlify/functions/shopify-sync-repair-background',{method:'POST',
 
 It only sets the marker: the next run reads every order touched since 3 days before, the next night job counts and balances those days again.
 `redo` in `shopify_sync_meta/sync` is set while it waits and empty when the night job is done. Not set after a minute = refused (see the function log). Safe to send twice.
+The night job leaves a repair for the next night until the runs have read up to the last hour (asked at 00:46 = done a night later). A long one is saved every
+2 minutes (`redo_to` = last order day read again) and goes on from there the next try or the next night.
 
 ## Not in it, not proven
 - One return rate for the whole store (13.4%) and one table for how fast returns arrive, both from the plan. Not per article yet. Money (`rv`, store totals) is not counted yet; the price is kept in the order text.

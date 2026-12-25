@@ -842,4 +842,5 @@
 - Shopify ignores a filter it does not understand with only a warning: the client treats that as an error.
 ### Next
 - Owner: merge, `SX_RUN=probe` + redeploy, read shopify_sync_meta/sx_probe, then `SX_RUN=1`. Then plan steps 5 to 9.
+- Shopify live sync review (25 Dec 2026): repair now waits for the runs to catch up and is saved every 2 min (`redo_to`); `bad` keeps 500, 20 retried a run; night job lists odd orders; same-second change is read again.
 - Not checked: real Shopify cost, Netlify, live Firestore.

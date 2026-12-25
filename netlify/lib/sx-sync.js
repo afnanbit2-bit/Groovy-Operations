@@ -22,6 +22,7 @@ const dayDoc = (d) => `${DAILY}/day_${d}`, closeDoc = (d) => `${DAILY}/close_${d
 const WRITES = [/^shopify_sync_meta\/(sync|sync_err|night)$/, /^shopify_article_summary\/(stock|pace)$/, /^shopify_article_daily\/((day|close)_\d{4}-\d\d-\d\d|(\d+|none)_\d{4})$/];
 
 const BUDGET = 720; // seconds; Netlify stops a background function at 900
+const BAD_KEPT = 500, BAD_TRIED = 20; // orders that do not add up: how many are remembered, and how many of them a run asks for again
 const FIRST_DAYS = 59; // without read_all_orders Shopify shows 60 days of orders
 
 // ops: {p, set, merge} | {p, create} | {p, update, guard}
@@ -138,21 +139,24 @@ async function body({ fs, sh, clock, cfg = {} }) {
   let days = new Days(), after = null, full = false, last = m.oc, pages = 0;
   const T0 = clock.now(), since = m.oc - OVERLAP, seenBefore = m.seen, seen = Object.assign({}, m.seen), bad = new Set(m.bad || []);
   const take = (o) => { if (days.put(o, m.first_day, live)) bad.delete(o.id); else bad.add(o.id); };
-  for (const id of [...bad]) { const o = await sh.oneOrder(id); if (o) take(o); else bad.delete(id); }
+  for (const id of [...bad].slice(0, BAD_TRIED)) { const o = await sh.oneOrder(id); bad.delete(id); if (o) take(o); } // still bad = to the end of the list, so all get their turn
   for (;;) {
-    const p = await sh.ordersUpdated(since, after);
+    const asked = clock.now(), p = await sh.ordersUpdated(since, after);
     pages++;
-    for (const o of p.list) if (seenBefore[o.id] !== o.updated) { take(o); seen[o.id] = o.updated; last = Math.max(last, o.updated); }
+    for (const o of p.list) if (seenBefore[o.id] !== o.updated) {
+      take(o); last = Math.max(last, o.updated);
+      if (o.updated < asked) seen[o.id] = o.updated; else delete seen[o.id]; // read in the second it changed: it may change again in that second
+    }
     full = !p.next;
     if (full || clock.now() > end) break;
     after = p.next;
-    await save(days.ops(T), { rev: m.rev + 1, oc: last, orders_to: Math.max(m.orders_to, last), seen: trim(seen, last), bad: [...bad].slice(0, 20) });
+    await save(days.ops(T), { rev: m.rev + 1, oc: last, orders_to: Math.max(m.orders_to, last), seen: trim(seen, last), bad: [...bad].slice(0, BAD_KEPT) });
     days = new Days();
   }
 
   // 4 stock moves, the closing after midnight, OTHER so far, the stock record
   const to = full ? T0 : last;
-  const upd = { rev: m.rev + 1, v: Object.assign({}, m.v), orders_to: to, oc: to, seen: trim(seen, to), bad: [...bad].slice(0, 20), gone: stock.gone, note: stock.note.slice(0, 5), bell: stock.bell };
+  const upd = { rev: m.rev + 1, v: Object.assign({}, m.v), orders_to: to, oc: to, seen: trim(seen, to), bad: [...bad].slice(0, BAD_KEPT), gone: stock.gone, note: stock.note.slice(0, 5), bell: stock.bell };
   if (full) upd.ready = true;
   const ops = [];
   let turned = false;
@@ -187,10 +191,11 @@ async function body({ fs, sh, clock, cfg = {} }) {
 
 // ── the night job, 00:50 PKT ──
 async function night(env) {
+  const t0 = env.clock.now();
   for (let attempt = 0; ; attempt++) {
     try { return await nightBody(env); }
     catch (e) { // 9, 5, 6 = a run saved in between: wait and start again from what is there now
-      if (attempt >= 3 || ![5, 6, 9].includes(e.code)) throw e;
+      if (attempt >= 3 || env.clock.now() - t0 > BUDGET - 120 || ![5, 6, 9].includes(e.code)) throw e;
       await env.clock.sleep(60);
     }
   }
@@ -209,23 +214,33 @@ async function nightBody({ fs, sh, clock, cfg = {} }) {
   const nm = Object.assign({ last: 0, bal: 0, gaps: [] }, (await fs.get(NIGHT)).data());
 
   // 1 read again: orders 8 and 35 days old (or the days of a repair), a short day among the last two, and all changed in 26 h
-  const again = new Set(m.redo ? nightDays(m.redo, start, m.first_day) : [addDays(today, -8), addDays(today, -35)]);
+  // a repair waits until the runs have read again up to now: balancing before that would keep the fault and call it done
+  const redo = m.redo && m.oc >= start - 3600 ? m.redo : null;
+  const redoDays = redo ? nightDays(redo, start, m.first_day).filter((d) => d > (m.redo_to || "")) : []; // redo_to = read and saved by an earlier try
+  const again = new Set([addDays(today, -8), addDays(today, -35)]);
   const two = [addDays(today, -1), addDays(today, -2)].filter((d) => d >= m.first_day);
   const saved = await fs.getAll(two.map(dayDoc));
   for (let i = 0; i < two.length; i++) {
     const have = Object.keys((saved[i].data() || {}).o || {}).length;
     if (have < (await sh.ordersCount(dayStart(two[i]), dayStart(two[i]) + DAY))) again.add(two[i]);
   }
-  const days = new Days();
-  let reread = 0;
-  const readAll = async (page) => { let after = null; do { const p = await page(after); for (const o of p.list) { days.put(o, m.first_day); reread++; } after = p.next; } while (after); };
-  for (const d of again) if (d >= m.first_day) await readAll((a) => sh.ordersMade(dayStart(d), dayStart(d) + DAY, a));
+  let days = new Days(), reread = 0, at = start;
+  const bad = new Set(m.bad || []);
+  const readAll = async (page) => { let after = null; do { const p = await page(after); for (const o of p.list) { if (!days.put(o, m.first_day)) bad.add(o.id); reread++; } after = p.next; } while (after); };
+  const readDay = (d) => readAll((a) => sh.ordersMade(dayStart(d), dayStart(d) + DAY, a));
+  const saveRead = async (upd) => {
+    const res = await fs.commit([...days.ops(start), { p: SYNC, update: Object.assign({ rev: ++rev, bad: [...bad].slice(0, BAD_KEPT) }, upd), guard: U }]);
+    U = res[res.length - 1].writeTime; days = new Days(); at = clock.now();
+  };
+  for (const d of again) if (d >= m.first_day) await readDay(d);
+  // a long repair is saved every 2 minutes, so a run in between or the 15-minute limit never sends it back to the start
+  for (const d of redoDays) { if (!again.has(d)) await readDay(d); if (clock.now() - at > 120) await saveRead({ redo_to: d }); }
   await readAll((a) => sh.ordersUpdated(start - 26 * 3600, a)); // last, so the newest picture wins
-  if (reread) { const res = await fs.commit([...days.ops(start), { p: SYNC, update: { rev: ++rev }, guard: U }]); U = res[res.length - 1].writeTime; }
+  if (reread) await saveRead({});
 
   // 2 day records changed since last night, and the year records they touch. Nothing is written that was not read
   const changed = (await fs.query(col.where("u", ">", nm.last - 300))).docs.filter((d) => d.id.startsWith("day_")).map((d) => ({ d: d.id.slice(4), doc: d.data() }));
-  const closes = (await fs.query(col.where("cut", ">", m.redo ? Math.min(nm.bal, m.redo - 3 * DAY) : nm.bal).orderBy("cut"))).docs.map((d) => ({ d: d.id.slice(6), c: d.data(), z: unpack(d.data().z) }));
+  const closes = (await fs.query(col.where("cut", ">", redo ? Math.min(nm.bal, redo - 3 * DAY) : nm.bal).orderBy("cut"))).docs.map((d) => ({ d: d.id.slice(6), c: d.data(), z: unpack(d.data().z) }));
   const yy = [...new Set([today, addDays(today, -151), ...changed.map((x) => x.d), ...closes.map((x) => x.d)].map((d) => +d.slice(0, 4)))];
   const years = new Map((await fs.query(col.where("yr", "in", yy))).docs.map((d) => [d.id, unpack(d.data().z)]));
   const before = new Map([...years].map(([id, y]) => [id, text(y)]));
@@ -280,7 +295,7 @@ async function nightBody({ fs, sh, clock, cfg = {} }) {
   // 5 pace
   const gapList = [...gaps].sort(), pace = {};
   for (const y of years.values()) for (const v in y) if (!(v in pace)) pace[v] = C.paceOf((yr) => (years.get(product.get(v) + "_" + yr) || {})[v], today, gapList);
-  const pt = text(pace), old = await fs.get(PACE), last = { redo: null };
+  const pt = text(pace), old = await fs.get(PACE), last = redo ? { redo: null, redo_to: null } : {};
   if (!old.exists || text(unpack(old.data().z)) !== pt) { ops.push({ p: PACE, set: { v: rev + 1, made: start, K: C.STORE_RETURN_RATE, z: pack(pt) } }); last.v = Object.assign({}, m.v, { pace: rev + 1 }); }
   ops.push({ p: NIGHT, set: { last: start, bal, gaps: gapList } });
 
@@ -302,7 +317,7 @@ async function repair({ fs }, X) {
   const ms = await fs.get(SYNC), m = ms.data();
   if (!m) throw new Error("nothing to repair: the live sync has not run yet");
   X = Math.max(Math.min(X, m.redo || X), dayStart(m.first_day));
-  await fs.commit([{ p: SYNC, update: { rev: m.rev + 1, oc: Math.min(m.oc, X - 3 * DAY), seen: {}, redo: X }, guard: ms.updateTime }]);
+  await fs.commit([{ p: SYNC, update: { rev: m.rev + 1, oc: Math.min(m.oc, X - 3 * DAY), seen: {}, redo: X, redo_to: null }, guard: ms.updateTime }]);
   return { redo: X };
 }
 

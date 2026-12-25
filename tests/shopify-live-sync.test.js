@@ -188,6 +188,27 @@ module.exports=async function(){
   w.t+=900;await w.run();w.at('2026-12-21T19:00:00Z');await w.run();w.at('2026-12-21T19:50:00Z');await w.night();
   s.eq('repair: right again, marker cleared',J([w.year('8001','2026')[A].s[C.doy(D)],w.sync().redo]),J([1,null]));
 
+  s.section('review of 25 Dec 2026: repair and night races, orders that do not add up');
+  w=world('2026-12-10T10:00:00Z');await w.run();for(const d of['10','11','12']){w.at('2026-12-'+d+'T19:00:00Z');await w.run();w.at('2026-12-'+d+'T19:50:00Z');await w.night();}
+  w.at('2026-12-13T19:46:00Z');await w.run();w.t+=60;await S.repair(w.env(),C.dayStart('2026-12-11'));w.at('2026-12-13T19:50:00Z');await w.night();
+  s.eq('a repair asked just before the night job waits: the runs have not read again yet',w.sync().redo,C.dayStart('2026-12-11'));
+  w.at('2026-12-13T20:00:00Z');await w.run();w.at('2026-12-14T19:00:00Z');await w.run();w.at('2026-12-14T19:50:00Z');await w.night();s.eq('and is done the next night',w.sync().redo,null);
+  w=world('2026-12-10T10:00:00Z');for(let q=0;q<45;q++)w.shop.sell([[A,1]]).lines[0].odd=1;await w.run();
+  s.eq('45 orders that do not add up: all are remembered',w.sync().bad.length,45);
+  for(const q of w.shop.orders.values())q.lines[0].odd=0;w.shop.calls.length=0;w.t+=900;await w.run();s.eq('20 are asked for in a run',w.shop.calls.filter(x=>x[0]==='sxOrder').length,20);
+  for(let q=0;q<2;q++){w.t+=900;await w.run();}s.eq('all are saved in the end',J([Object.keys(w.day(D).o).length,w.sync().bad]),J([45,[]]));
+  w=world('2026-12-10T10:00:00Z');await w.run();o=w.shop.sell([[A,1]],{shows:at('2026-12-10T19:30:00Z')});o.lines[0].odd=1;w.at('2026-12-10T19:00:00Z');await w.run();w.at('2026-12-10T19:50:00Z');await w.night();
+  s.eq('one first met by the night job is listed too',J(w.sync().bad),J([o.id]));
+  w=world('2026-12-10T10:00:00Z');await w.run();w.t+=900;o=w.shop.sell([[A,2]]);await w.run();w.shop.refund(o,[[0,1,'CANCEL']]);w.t+=900;await w.run();
+  s.eq('changed again in the second it was read: the next run sees it',cell(w.cells(D),A),row(2,1));
+  // 59 order days, 3 pages of 10 s each: the reading alone is longer than Netlify's 900 s; a run saves every 15 minutes
+  w=world('2026-12-24T10:00:00Z','2026-10-26');for(let q=0;q<59;q++)for(let h=0;h<101;h++){const t1=C.dayStart('2026-10-26')+q*86400+h*400;w.shop.sell([[A,0]],{made:t1,updated:t1});}
+  await w.run();w.at('2026-12-24T19:46:00Z');await w.run();await S.repair(w.env(),C.dayStart('2026-10-28'));const fast=w.shop.post,tries=[];
+  for(const d of['24','25','26','27']){let nx=at('2026-12-'+d+'T20:00:00Z');w.at('2026-12-'+d+'T19:45:00Z');await w.run();w.at('2026-12-'+d+'T19:50:00Z');const t1=w.t;
+    w.shop.post=async(q,v)=>{w.t+=10;if(w.t>t1+900)throw new Error('killed');if(w.t>=nx){nx+=900;await w.db.doc(S.SYNC).update({rev:w.sync().rev+1,oc:w.t});}return fast(q,v);};
+    await w.night().catch(()=>{});w.shop.post=fast;tries.push(w.sync().redo?'':'done');}
+  s.ok('a long repair goes on where it stopped and ends within 4 nights',tries.includes('done'));
+
   s.section('New Year');
   w=world('2026-12-29T10:00:00Z');await w.run();
   const oldY={};oldY[A]=C.newRow();oldY[A].s[C.doy('2027-01-02')]=7;oldY[A].o[C.doy('2027-01-02')]=3; // sales a year earlier, same day of the year
