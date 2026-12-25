@@ -933,3 +933,9 @@ entry is flagged for the owners, who settle it. Emulator: **103/103**; the
 real screen** — the sandbox cannot sign in [29 Sept: a headless QA session can sign in and render — see "Sandbox limits"].
 
 **QA fixes (Dec 2026):** a payment, transfer, runner settlement or minus adjustment bigger than the account holds asks first (never refused, a float already did). Rates are shown with `_acctRatePKR` (paisa kept); money totals stay whole rupees. `acctPostSale` takes `o.category` ("Fabric sale" / "Garment sale" / "Item sale"). Sales with no entry are listed on the Gate Pass page (docs/claude/gate-pass.md).
+
+### Month close, late entries and purchase stock (26 Dec 2026)
+- `acctCloseMonth` loads the books again first and refuses when they did not load, the month is closed already, or cash-in is waiting to be confirmed.
+- `_acctWrite` reads `acct_closes` for an entry dated in an earlier month and refuses when that month was closed meanwhile.
+- Purchase stock (`_acctStockCommit`) is saved only when the store item has not changed since it was read (`currentDocument.updateTime`), else it is read again, up to four times.
+- Bottles cannot be a minus in the consumables grid.

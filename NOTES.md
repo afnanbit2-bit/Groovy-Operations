@@ -956,3 +956,17 @@
 ### Next
 - Not checked: live data and live rules, a real phone or printer, the HRM portal.
 - Open: New PO does not read library products yet (type the same name and code). A few bulk stock tools still write from the page's copy.
+
+## Second look (26 Dec 2026, branch claude/project-thread-3ltzct, sw v523)
+### Goal
+- Independent review of the repair round above, and what it had not tested.
+### Decisions
+- Lost answers are handled in one place, `gvSafeTx` (js/shared.js), not in each save.
+- A withhold does not change a bill that is already approved.
+### Files touched
+- js/shared.js, js/store.js (`fsAdd`, `_checkShortfallsOnReceive`), js/store-accounts.js, js/gatepass.js, js/hrm-exit.js, js/embellishments.js, js/product-library-trims.js, index.html, tests/safe-tx.test.js (new).
+### Gotchas
+- In the lab the Store Accounts stock save needs its record names rewritten (emulator address); the live app is not affected.
+- Piece pay is switched off in code (`PIND_PIECE_ENGINE_ON`).
+### Next
+- Owner: a disputed bill has no way on; pieces that pass rework are never recorded or billed (no button).

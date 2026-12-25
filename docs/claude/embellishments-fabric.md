@@ -503,3 +503,5 @@ PDF on a real screen** — the sandbox cannot sign in [29 Sept: a headless QA se
 - A recipe with two kinds of work (print + embroidery) still makes ONE automatic job; the job card names the kind with no job, and it is made by hand. Cutting numbers go to the job the system made.
 - "+ New Recipe" goes through `openNewRecipe()`, which lets go of the last recipe opened.
 - My Work asks for the HRM data at most once a minute, so a failed load cannot redraw for ever.
+- A withhold approved in the Control Tower is saved on the job's bill in the same transaction (`monetaryWithhold`, `netPayable`), or taken into the bill when it is made later. A bill that is already approved is not changed. Approve and Dispute start only from `ready` (`_embBillFromReady`).
+- The Store's "back in stock" notice (`_checkShortfallsOnReceive`) counts each request line once, with what it still needs; the `po_shortfalls` records themselves are never closed.

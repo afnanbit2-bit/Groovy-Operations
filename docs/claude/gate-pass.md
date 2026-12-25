@@ -187,3 +187,4 @@ Stage 9 (`gp-phase9`, built on main `a574fff`, v385) merged first; Stage 10's tw
 - **Fabric list:** `_gpLoadFabStock()` loads stock for logins that do not get it at sign-in and says "Loading" meanwhile.
 - **Reports, turnaround:** a pass closed by the engine (`expectReturn` false) still counts.
 - **One press, one pass:** while the "issued" panel is on the form (`gpnIssuedOpen`), its button is off and `submitGP` refuses, until "Add another article" or "Done".
+- Second look (26 Dec 2026): "the return is dated before the pass" is only checked when the pass has a `YYYY-MM-DD` date; older passes hold free text. A sale counts as posted when a live cash-in names the pass number in its reference OR its note.

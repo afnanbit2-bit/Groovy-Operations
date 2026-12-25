@@ -515,3 +515,6 @@ Record: root `DECISIONS.md` section AG. Approved `shift_requests` change a perso
 - **Main app balances (Dec 2026).** HRM > Leave > Balances and the balance line of New request count the automatic days too (`_hleaveAutoLoad`: the leave year's attendance up to yesterday, read once when a balance is shown; unread = said on screen). The main app's Me card does not (a year of day reads on a phone): it says so. `hleaveSubmit` / `hleaveDecide` in the main app still check a request WITHOUT the automatic days (the portal checks with them): owner's choice.
 - **A day nobody punched (Dec 2026).** The payslip screen names every counted working day without a punch from anybody, for a preview and a draft (`st.noPunch`, `ps-nopunch`). A warning only: no sum and no approval changes.
 - **Known limits:** a worker's derived list can differ from payroll on a hand-corrected day (a worker cannot read corrections); the year view reads the RTDB attendance for the whole leave year (about 300 days by December); today is excluded from the balance's absences; the Urdu wording is an unreviewed draft.
+
+## Final settlement reads the server (26 Dec 2026)
+Preview and Prepare work from the employee record as it is on the server now (`_hexitFreshEmp`). Approve refuses (`changed`) when the salary, loan or advance is no longer what the settlement was worked out from; Re-prepare first.
