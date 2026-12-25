@@ -1076,6 +1076,8 @@ async function _gpSubmitRun(){
   try{
     // ── 1. read + validate the form. Nothing is written and no number is minted yet. ──
     const expectedBack=comeBack?(document.getElementById('gp-exp-back')?.value||''):'';
+    const outDay=document.getElementById('gp-date')?.value||'';
+    if(expectedBack&&outDay&&expectedBack<outDay){_gpFlagField('gp-expback-field');showToast('"Expected back" is before the day the pass goes out. Correct the date.',true);return;}
     const destFinal=isSale?(cust||dest):dest;
     const baseFields={ts:Date.now(),name:session.name,issuer:session.name,article,spec,dest:destFinal,date:document.getElementById('gp-date')?.value,time:document.getElementById('gp-time')?.value,purpose:document.getElementById('gp-purpose')?.value?.trim()||'',gpReason:reason,willComeBack:comeBack,expectedBack};
     // Stage 7 optional fields: written only when filled, so a pass without them is exactly the old shape.
@@ -1466,12 +1468,20 @@ function _gpRetDoneText(kind,plan,id,verb){
   return id+(kind==='void'?' voided.':' updated.')+tail;
 }
 
+// Why a return cannot carry this day ('' = fine): not in the future, not before the goods went out. PKT days.
+function _gpRetDateProblem(p,date){
+  if(!date)return'';
+  if(date>_gpDayStr())return'The return date is in the future. Choose the day the goods came back. Nothing was saved.';
+  if(p&&p.date&&date<p.date)return p.id+' went out on '+p.date+', so it cannot have come back before that day. Nothing was saved.';
+  return'';
+}
 window.submitReturn=async function(){
   const p=allPasses.find(x=>x.id===_gpRetSelGp);
   if(!p){showToast('Pick an outstanding pass first.',true);return;}
   const qty=parseFloat(document.getElementById('ret2-qty')?.value)||0;
   if(qty<=0){showToast('Enter the returned quantity.',true);return;}
-  const date=document.getElementById('ret2-date')?.value||'';
+  const date=document.getElementById('ret2-date')?.value||_gpDayStr();
+  const dateMsg=_gpRetDateProblem(p,date);if(dateMsg){showToast(dateMsg,true);return;}
   const notes=(document.getElementById('ret2-notes')?.value||'').trim();
   const r=await _gpReturnOp('record',p.id,{qty,date,notes});
   if(!r.ok){showToast(r.error||'Not saved.',true);return;}
@@ -2352,6 +2362,7 @@ window.gpRetModalGo=async function(kind,retId){
   const input=kind==='void'
     ?{retId,reason:v('retv-reason')}
     :{retId,reason:v('rete-reason'),qty:parseFloat(v('rete-qty')),date:v('rete-date'),notes:v('rete-notes')};
+  if(kind==='edit'&&input.date!==String(r.date||'')){const m=_gpRetDateProblem(allPasses.find(x=>x&&x.id===r.gpNum),input.date);if(m){say(m);return;}}
   say('');
   const res=await _gpReturnOp(kind,r.gpNum,input);
   if(!res.ok){say(res.error||'Not saved.');showToast(res.error||'Not saved.',true);return;}
