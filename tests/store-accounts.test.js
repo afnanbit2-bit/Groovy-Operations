@@ -542,6 +542,7 @@ module.exports=async function(){
     a.seed([],[V('A',{name:'Karachi Thread'})]);
     a.el('f-vendor').value='A';a.el('f-date').value=TODAY;a.el('f-ref').value='INV-7';a.el('f-cat').value='Store purchase';a.el('f-source').value='credit';
     a.run("_acctFormLines="+J([{itemCode:'TH1',desc:'Thread white',qty:'12',unit:'cone',rate:'210'},{itemCode:'NL1',desc:'Neck label',qty:'30',unit:'pcs',rate:'2.5',sizeSpecific:true,sizes:{S:'10',M:'20'}},{itemCode:'',desc:'Rickshaw',qty:'1',unit:'',rate:'300'},{itemCode:'',desc:'',qty:'',unit:'',rate:''}]));
+    a.run("_acctFreshItem=async c=>Object.assign(JSON.parse(JSON.stringify(allItems.find(i=>i.code===c))),c==='TH1'?{balance:15.5}:{})");   // the Store issued 4.5 since this page loaded
     await a.run('window.acctSubmitPurchase()');
     const e=a.run('acctEntries[0]');
     s.ok('the entry exists',!!e);
@@ -549,7 +550,7 @@ module.exports=async function(){
     s.eq('total = 12×210 + 30×2.5 + 300',e.amount,2895);
     s.eq('on credit',e.source,'credit');
     s.eq('the vendor is owed it',a.run("_acctVendorBalance('A')"),2895);
-    s.eq('the flat item balance grew',a.run("allItems.find(i=>i.code==='TH1').balance"),32);
+    s.eq('the flat item grew from the stock there is now, not from this page\'s old copy',a.run("allItems.find(i=>i.code==='TH1').balance"),27.5);
     s.eq('the sized item grew per size',J(a.run("allItems.find(i=>i.code==='NL1').sizes")),J({S:20,M:30}));
     const tx=txWrites(a);
     s.eq('two store_transactions received rows (not the free-text line)',tx.length,2);

@@ -1891,14 +1891,12 @@ async function _acctStockSyncRun(entry,opts){
   const {plan,errors}=_acctStockPlan(entry,rows,allItems,opts.codes||null);
   const txIds=rows.map(r=>r._id).filter(Boolean);const low=[];
   for(const p of plan){
-    if(!opts.fresh){
-      try{p.item=await _acctFreshItem(p.code);}
-      catch(e){errors.push(p.code+': could not re-read the item ('+(e.message||e)+')');continue;}
-    }
+    try{p.item=await _acctFreshItem(p.code);}   // also for a new purchase: the Store may have issued since this page loaded
+    catch(e){errors.push(p.code+': could not re-read the item ('+(e.message||e)+')');continue;}
     const updated=Object.assign({},p.item);delete updated._id;
     if(p.sizes){
       const sizes=Object.assign({},p.item.sizes||{});
-      for(const [sz,q] of Object.entries(p.sizes))sizes[sz]=(parseInt(sizes[sz])||0)+Number(q);
+      for(const [sz,q] of Object.entries(p.sizes))sizes[sz]=_acctQ((Number(sizes[sz])||0)+Number(q));
       updated.sizes=sizes;
     }else{
       // The Store never holds a balance below zero, so a correction bigger
@@ -2450,7 +2448,7 @@ window.acctLineItem=function(i,code,keep){
     const r=_acctLatestRate(item.code,vId);
     if(r){if(!keep||!l.rate)l.rate=r.rate;l.hint=`Last bought @ ${_acctRatePKR(r.rate)} on ${_acctDateLabel(r.date)}${r.vendorName?' from '+_acctEsc(r.vendorName):''}`;}
     else l.hint='First purchase of this item — the rate you enter becomes its rate card.';
-    const stock=item.sizeSpecific?Object.values(item.sizes||{}).reduce((s,v)=>s+(parseInt(v)||0),0):(parseInt(item.balance)||0);
+    const stock=item.sizeSpecific?_acctQ(Object.values(item.sizes||{}).reduce((s,v)=>s+(Number(v)||0),0)):_acctQ(Number(item.balance)||0);
     l.hint+=` · in stock now: ${stock} ${_acctEsc(item.unit||'')}`;
   }else{
     if(code){l.hint=`<span style="color:var(--accent-warning)">“${_acctEsc(code)}” is not a store item — this line will not post to inventory.</span>`;}else l.hint='';
