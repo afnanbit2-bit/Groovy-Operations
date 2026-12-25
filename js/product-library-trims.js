@@ -79,7 +79,7 @@ function _plibTrimEdit(t,it){   // one box of the Trims box: data-i line, data-z
     else if(!hit||hit.code!==o.itemCode)Object.assign(o,{itemCode:hit?hit.code:'',itemName:hit?hit.name:x,pricePerUnit:hit?_plibTrimPrice(hit.code)||null:null});
     picked=!!hit&&q===_plibItLabel({itemCode:hit.code,itemName:hit.name}).toLowerCase();
   }else{
-    const n=x===''?null:Math.round(Number(x.replace(',','.'))*1000)/1000,k=w==='qty'?'qtyPerPiece':'pricePerUnit';
+    const n=x===''?null:Math.round(Number(/^[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(x)?x.replace(/,/g,''):x.replace(',','.'))*1000)/1000,k=w==='qty'?'qtyPerPiece':'pricePerUnit';
     if(z&&x===''&&w==='qty')delete o[k];else o[k]=isNaN(n)?null:n;
   }
   if(z&&!Object.keys(o).length)delete l.bySize[z];

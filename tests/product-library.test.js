@@ -506,6 +506,8 @@ module.exports=async function(){
   // what the library promises about New PO
   A=await make();A.run("_plib.r={tab:'p',a:['GP001']}");set(A,'GP001','fabricTypes',['Terry 300']);A.run('_plibBar()');h=A.el('plib-save-t').innerHTML;ok(/New PO does not read these details/.test(h)&&!/next PO/.test(h),'a fabric type is not promised to New PO');
   set(A,'GP001','fabricTypes',[]);tr(A,[Object.assign({},lab,{qtyPerPiece:4})]);A.run('_plibBar()');h=A.el('plib-save-t').innerHTML;ok(/trims apply from the next PO/.test(h)&&!/New PO does not read/.test(h),'trims are');
+  const price=x=>{A.run(`_plibTrimEdit({dataset:{e:'trims',i:'0',z:'',w:'price'},value:${J(x)},closest:()=>null},_plibModel().by.get('GP001'))`);return view(A,'GP001').trims[0].pricePerUnit;};
+  eq([price('1,500'),price('12,500.5'),price('2,5'),price('0,125'),price('7.25')],[1500,12500.5,2.5,0.125,7.25],'a comma for thousands is not read as a decimal');
   // garment dye
   A=await make();A.run("_plib.r={tab:'p',a:['GP001']}");const wash=(x,i)=>{A.run(`_plibEdit({dataset:{e:'tags.washed',i:${J(i)}},value:${J(x)},closest:()=>null})`);return view(A,'GP001')['tags.washed'];};
   eq([wash('Gradient','+'),wash('Faded','+'),wash('','Garment dye'),wash('','Faded')],[['Gradient'],['Garment dye','Faded'],['Garment dye','Faded'],['Garment dye']],'a wash look brings Garment dye along, a gradient does not');
