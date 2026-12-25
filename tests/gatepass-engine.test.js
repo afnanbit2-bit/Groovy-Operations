@@ -307,6 +307,19 @@ module.exports=async function(){
     s.eq('plain setDoc was never used for the pass',a.fs.stats.plainSets.filter(x=>x.startsWith('gatepasses/')).length,0);
   }
 
+  s.section('W1 — bundles typed without a size name are never dropped');
+  {
+    const a=app();
+    fillOutward(a,{type:'garments',reason:'process',article:'Tee'});
+    a.run("_gpSizes=[{size:'M',bundles:'20-20'},{size:' ',bundles:'30'}]");
+    await a.run('window.submitGP()');
+    s.eq('nothing is saved',a.fs.keys('gatepasses/').length,0);
+    s.ok('the message names the row and its pieces',/Row 2 has bundles \(30\) but no size/.test(lastToast(a)),lastToast(a));
+    a.run("_gpSizes=[{size:'M',bundles:'20-20'},{size:'',bundles:''}]");
+    await a.run('window.submitGP()');
+    s.eq('an empty spare row is still fine',(a.fs.store.get(a.fs.keys('gatepasses/')[0])||{}).totalUnits,40);
+  }
+
   s.section('B4 — double submit: ONE pass, ONE sale post');
   {
     const a=app();

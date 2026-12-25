@@ -1094,6 +1094,9 @@ async function _gpSubmitRun(){
       kindFields={gpType:'item',assetItems,boras:'0',items:[],totalUnits:assetItems.reduce((s,i)=>s+(i.qty||0),0),totalWeight:0,expectReturn:comeBack};
     }else{
       _gpSyncSizesFromDOM();
+      // The total on screen counts every row, so a row left without a size name must never be dropped quietly.
+      const noSize=_gpSizes.findIndex(z=>!(z.size||'').trim()&&_gpParseBundles(z.bundles).length);
+      if(noSize>=0){_gpFlagField('gp-sizes');showToast(`Row ${noSize+1} has bundles (${_gpFmtQ(_gpParseBundles(_gpSizes[noSize].bundles).reduce((x,y)=>x+y,0))}) but no size. Write the size, or remove the row. Nothing was saved.`,true);return;}
       const items=_gpSizes.map(s=>({size:(s.size||'').trim(),bundles:_gpParseBundles(s.bundles)}))
         .filter(s=>s.size&&s.bundles.length)
         .map(s=>({...s,bundleCount:s.bundles.length,units:s.bundles.reduce((a,b)=>a+b,0)}));
