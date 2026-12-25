@@ -147,6 +147,7 @@ window.poCreateSubmit = async function () {
   if (!input.qty) { toast('Quantity required.', true); return; }
   if (!input.fabric) { toast('Fabric type required.', true); return; }
   if (!imgs.front) { toast('Front image required.', true); return; }
+  if (typeof _poEmbAsk !== 'undefined' && _poEmbAsk) { toast('Say if this article needs printing or embroidery (yes or no) before the PO is made.', true); return; }
   const btn = $('po-submit-btn');
   if (btn) { btn.disabled = true; btn.textContent = 'Uploading image…'; }
   let createdId = '';

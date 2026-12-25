@@ -1254,19 +1254,24 @@ window._checkEmbRecipe=async function(code,name){
   if(!statusDiv)return;
   const notReq=document.getElementById('emb-not-required');
   if(notReq?.checked)return;
-  _poEmbellishment=null;
+  _poEmbellishment=null;_poEmbAsk=true;
   statusDiv.innerHTML='<div style="font-size:13px;color:var(--muted)">Checking recipe…</div>';
-  if(!printingDataLoaded){try{await loadPrintingData();}catch(e){statusDiv.innerHTML='<div style="font-size:13px;color:var(--red)">Could not load recipes.</div>';return;}}
+  if(!printingDataLoaded){try{await loadPrintingData();}catch(e){}}
   let r=allRecipes.find(x=>(x.articleCode||'').toLowerCase()===(code||'').toLowerCase());
   if(!r&&name)r=allRecipes.find(x=>(x.articleName||'').toLowerCase()===(name||'').toLowerCase());
+  const rm=r?null:_lookupRate(code);
+  if(!r&&!rm){
+    // No recipe and no printing rate: nobody has said that this article is printed at all, so ask, with no answer picked.
+    statusDiv.innerHTML=`<div style="background:var(--surface-2);border-radius:8px;padding:10px 12px;border:1px solid var(--border)"><div style="font-size:13px;font-weight:700;color:var(--text)">No recipe for this article. Does it need printing or embroidery?</div>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button type="button" class="btn-outline" style="width:auto;padding:8px 14px" onclick="window.poEmbAnswer(true)">Yes, it does</button><button type="button" class="btn-outline" style="width:auto;padding:8px 14px" onclick="window.poEmbAnswer(false)">No, plain garment</button></div></div>`;
+    return;
+  }
+  _poEmbAsk=false;
   if(!r){
-    const rm=_lookupRate(code);
-    _poEmbellishment={required:true,recipeId:null,articleCode:code,articleName:name,recipeStatus:'missing',recipeRequiredBefore:'pp_approval',rateMasterPreview:rm?{complexityTier:rm.complexityTier,ratePerPiece:rm.ratePerPiece}:null};
-    if(rm){
+    _poEmbellishment={required:true,recipeId:null,articleCode:code,articleName:name,recipeStatus:'missing',recipeRequiredBefore:'pp_approval',rateMasterPreview:{complexityTier:rm.complexityTier,ratePerPiece:rm.ratePerPiece}};
+    {
       const tierLabel=TIER_INFO[rm.complexityTier]?.label||('Tier '+rm.complexityTier);
       statusDiv.innerHTML=`<div style="background:var(--surface-2);border-radius:8px;padding:10px 12px;border:1px solid var(--border)"><div style="font-size:13px;font-weight:700;color:var(--text)">Recipe Missing — Rate List Preview</div><div style="font-size:12px;color:var(--muted);margin-top:3px">No recipe yet. Rate List suggests: <strong>${tierLabel}</strong> · Rs. ${rm.ratePerPiece}/pc. Recipe must be created and locked before PP approval.</div></div>`;
-    }else{
-      statusDiv.innerHTML=`<div style="background:var(--surface-2);border-radius:8px;padding:10px 12px;border:1px solid var(--border)"><div style="font-size:13px;font-weight:700;color:var(--text)">Recipe Missing</div><div style="font-size:12px;color:var(--muted);margin-top:3px">PO can be created. Recipe must be locked before PP approval — Ammar will be notified.</div></div>`;
     }
   }else if(r.status!=='locked'){
     _poEmbellishment={required:true,recipeId:r._id,articleCode:code,articleName:r.articleName||name,recipeStatus:'draft',recipeRequiredBefore:'pp_approval'};
@@ -1279,7 +1284,16 @@ window._checkEmbRecipe=async function(code,name){
     statusDiv.innerHTML=`<div style="background:var(--soft);border-radius:8px;padding:10px 12px;border:1px solid var(--border)"><div style="font-size:13px;font-weight:700;color:var(--text)">Recipe Found — Locked</div><div style="font-size:12px;color:var(--muted);margin-top:4px">${pt} · Tier ${r.printing?.complexityTier||'?'} · Rs.${r.printing?.ratePerPiece||0}/pc</div><div style="font-size:12px;color:var(--muted)">Placements: ${places}</div></div>`;
   }
 };
+// The answer to "does it need printing or embroidery?" for an article with no recipe. poCreateSubmit waits for it.
+window.poEmbAnswer=function(yes){
+  if(!yes){const c=document.getElementById('emb-not-required');if(c)c.checked=true;window._toggleEmbRequired(true);return;}
+  _poEmbAsk=false;
+  _poEmbellishment={required:true,recipeId:null,articleCode:document.getElementById('po-code')?.value||'',articleName:document.getElementById('po-name')?.value||'',recipeStatus:'missing',recipeRequiredBefore:'pp_approval',rateMasterPreview:null};
+  const statusDiv=document.getElementById('emb-recipe-status');
+  if(statusDiv)statusDiv.innerHTML=`<div style="background:var(--surface-2);border-radius:8px;padding:10px 12px;border:1px solid var(--border)"><div style="font-size:13px;font-weight:700;color:var(--text)">Recipe Missing</div><div style="font-size:12px;color:var(--muted);margin-top:3px">PO can be created. Recipe must be locked before PP approval — Ammar will be notified.</div></div>`;
+};
 window._toggleEmbRequired=function(notRequired){
+  _poEmbAsk=false;
   const statusDiv=document.getElementById('emb-recipe-status');
   if(notRequired){
     _poEmbellishment={required:false};
@@ -1438,11 +1452,20 @@ function renderPOEditPage(){
 window.savePOEdit=async function(fbKey){
   if(!_poCanEdit()){showToast('Not authorized.',true);return;}
   const po=allPOs.find(p=>p.fbKey===fbKey);if(!po){showToast('PO not found.',true);return;}
+  const SZ=['XS','S','M','L','XL','2XL'];
   const qty=parseInt(document.getElementById('po-qty')?.value)||0;
   const fabric=document.getElementById('po-fabric')?.value.trim();
   if(!qty){showToast('Quantity required.',true);return;}
   if(!fabric){showToast('Fabric type required.',true);return;}
-  const sizes={};['XS','S','M','L','XL','2XL'].forEach(sz=>sizes[sz]=parseInt(document.getElementById('sz-'+sz)?.value)||0);
+  const sizes={};SZ.forEach(sz=>sizes[sz]=parseInt(document.getElementById('sz-'+sz)?.value)||0);
+  if(qty<0||SZ.some(sz=>sizes[sz]<0)){showToast('A quantity cannot be below 0. Nothing was saved.',true);return;}
+  // What changes, old and new: kept in the activity log, and asked about once the PO is cut or finished.
+  const was=[];
+  if((Number(po.qty)||0)!==qty)was.push(`quantity ${po.qty||0} to ${qty}`);
+  SZ.forEach(sz=>{const o=Number(po.sizes?.[sz])||0;if(o!==sizes[sz])was.push(`${sz} ${o} to ${sizes[sz]}`);});
+  if((po.fabric||'')!==fabric)was.push(`fabric "${po.fabric||''}" to "${fabric}"`);
+  if(was.length&&(po.stages?.cutting?.done||po.cutAt||po.currentStage==='completed')
+    &&!await poAsk(`${po.id} is already ${po.currentStage==='completed'?'completed':'cut'}. Change ${was.join(', ')}?`,{ok:'Change it'}))return;
   const updates={
     pattern:document.getElementById('po-pattern')?.value.trim()||'',
     qty,sizes,ratio:document.getElementById('ratio-disp')?.textContent||'',
@@ -1460,7 +1483,7 @@ window.savePOEdit=async function(fbKey){
   const btn=document.getElementById('po-edit-save-btn');if(btn){btn.disabled=true;btn.textContent='Saving…';}
   try{
     await updateDoc(doc(db,'pos',fbKey),updates);
-    await logActivity('PO edited',`${po.id} — fields updated by ${session.name}`);
+    await logActivity('PO edited',`${po.id} — ${was.length?was.join(', '):'fields updated'} by ${session.name}`);
     showToast(`${po.id} updated ✓`);
     await loadData();
     window.openPODetail(fbKey);
@@ -1517,7 +1540,7 @@ function renderCuttingWork(po){
     </div>
     <div id="cut-fab-rolls-pick" style="margin-bottom:10px"></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-      <div class="field"><label>Total weight (kg) *</label><input id="cut-weight" type="number" min="0" step="0.1" placeholder="e.g. 100" style="width:100%" oninput="window.calcCutAvg()"></div>
+      <div class="field"><label>Total weight (kg, or metres for a fabric in metres) *</label><input id="cut-weight" type="number" min="0" step="0.1" placeholder="e.g. 100" style="width:100%" oninput="window.calcCutAvg()"></div>
       <div class="field"><label>Total rolls</label><input id="cut-rolls" type="number" min="0" placeholder="e.g. 12" style="width:100%"></div>
     </div>
     <div id="cut-avg-display" style="margin-top:6px;font-size:14px;color:var(--muted)">Enter weight to auto-calculate avg per unit</div>
@@ -1785,8 +1808,8 @@ window.calcCutAvg=function(){
   const units=szs.reduce((a,s)=>a+(parseInt(cutState.actualQty[s])||0),0);
   const el=document.getElementById('cut-avg-display');if(!el)return;
   if(wt>0&&units>0){
-    const avg=Math.round(wt*1000/units);
-    el.innerHTML=`<strong style="color:var(--dark)">Avg per unit: ${avg}g</strong> <span style="color:var(--muted)">(${wt}kg ÷ ${units} pcs)</span>`;
+    const key=document.getElementById('cut-fab-stock')?.value||'',unit=(key&&(allFabricInventory.find(s=>s._id===key)||{}).unit)||'kg';
+    el.innerHTML=`<strong style="color:var(--dark)">Avg per unit: ${poCutAvgText(wt,units,unit)}</strong> <span style="color:var(--muted)">(${wt} ${_gpEsc(unit)} ÷ ${units} pcs)</span>`;
   }else{
     el.textContent='Enter weight to auto-calculate avg per unit';
   }
@@ -1935,7 +1958,7 @@ async function poCutCommit(input){
     // 4. ONE transaction: the bundles, the counter and the PO.
     const nowMs=Date.now();
     const out=await runTransaction(db,async tx=>{
-      const pl=await poCutTxPlan(tx,{fbKey,po,actual,pend,cutWt,cutRolls,reuse,extraPo,history,consumedFromInv,fabricFail,nowMs});
+      const pl=await poCutTxPlan(tx,{fbKey,po,actual,pend,cutWt,cutRolls,reuse,extraPo,history,consumedFromInv,fabricFail,nowMs,fabUnit:stockKey?(allFabricInventory.find(s=>s._id===stockKey)||{}).unit:''});
       if(pl.blocked)return{blocked:pl.blocked,live:pl.live};
       pl.write(tx);
       return{ids:pl.ids,usedOverride:pl.usedOverride,total:pl.total};
@@ -1947,6 +1970,11 @@ async function poCutCommit(input){
 // the SAME commit as the gate pass). poCutTxPlan(tx,c) does every READ and every check and returns {blocked,live} (nothing to
 // write) or {ids,usedOverride,total,write(tx,over)}; write() buffers the writes in the order poCutCommit always made them.
 // over.extraPo / over.history replace c.extraPo / c.history (make-live learns the gate pass number only once it is minted).
+// The fabric one piece took: grams for a fabric weighed in kg, metres for one measured in metres.
+function poCutAvgText(used,pieces,unit){
+  if(!(used>0&&pieces>0))return'';
+  return /^m(et(er|re)s?)?$/i.test(String(unit||''))?(Math.round(used*100/pieces)/100)+' m':Math.round(used*1000/pieces)+'g';
+}
 async function poCutTxPlan(tx,c0){
   const{fbKey,po,actual,pend,cutWt,cutRolls,reuse,extraPo,history,consumedFromInv,fabricFail,nowMs}=c0;
   // QC Department Phase 1: a flow:2 make-live sends the PO straight to 'qc' (nextStage); every legacy caller leaves it unset = the old 'bundling'.
@@ -1955,7 +1983,7 @@ async function poCutTxPlan(tx,c0){
   const poRef=doc(db,'pos',fbKey);
   const nowISO=new Date(nowMs).toISOString(),day=_poCutPktDay(nowMs);
   const cutUnits=SZ.reduce((a,s)=>a+(parseInt(actual[s])||0),0);
-  const cutAvg=cutWt>0&&cutUnits>0?Math.round(cutWt*1000/cutUnits)+'g':'';
+  const cutAvg=poCutAvgText(cutWt,cutUnits,c0.fabUnit);
   const ctrRef=doc(db,'counters','main');
   const bidOf=n=>'B-'+String(n).padStart(4,'0');
       // Every read first (a transaction refuses a read after a write).
@@ -2170,7 +2198,7 @@ function renderBundlingWork(po){
               ?`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                   <span style="color:var(--green);font-weight:600;font-size:13px">✓ Bundled</span>
                   <div style="display:flex;align-items:center;gap:4px">
-                    <input type="number" min="0" max="${b.units}" placeholder="0" value="${dmgVal===0?'':dmgVal}" style="width:56px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:13px;outline:none;font-family:inherit" oninput="window.saveBundleDamage('${b.bundleId}',this.value||'0','${dest}','${po.fbKey}')">
+                    <input type="number" min="0" max="${b.units}" placeholder="0" value="${dmgVal===0?'':dmgVal}" style="width:56px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:13px;outline:none;font-family:inherit" onchange="window.saveBundleDamage('${b.bundleId}',this.value||'0','${dest}','${po.fbKey}')">
                     <span style="font-size:12px;color:var(--muted)">dmg</span>
                   </div>
                 </div>`
@@ -2222,8 +2250,10 @@ window.markBundlingDone=async function(bundleId,dest,poFbKey){
 };
 
 window.saveBundleDamage=function(bundleId,val,dest,poFbKey){
-  const dmg=parseInt(val)||0;
-  bundleDamage[bundleId]={...(bundleDamage[bundleId]||{}),dmg,entered:true,dest};
+  const dmg=parseInt(val)||0,units=Number((currentBundles.find(b=>b.bundleId===bundleId)||{}).units)||0;
+  // Redrawn either way: a number that is refused goes back to the one before.
+  if(dmg<0||dmg>units)showToast(`${bundleId} has ${units} pieces: damage is from 0 to ${units}.`,true);
+  else bundleDamage[bundleId]={...(bundleDamage[bundleId]||{}),dmg,entered:true,dest};
   const po=allPOs.find(p=>p.fbKey===poFbKey);if(po)document.getElementById('main-content').innerHTML=renderBundlingWork(po);
 };
 

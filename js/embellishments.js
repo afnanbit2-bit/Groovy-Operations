@@ -8,6 +8,7 @@ let allCancelledPrintingJobs=[];   // jobs closed by a PO cancel (js/pos.js canc
 let allRecipes=[], allPrintingJobs=[], allQCReports=[], allPrintBilling=[], allSLAEvents=[], allCommNotes=[];
 let allColors=[], colorLibLoaded=false, pendingColorImport=[];
 let _poEmbellishment=null; // set during PO create when recipe is detected
+let _poEmbAsk=false;       // New PO: an article without a recipe waits for a yes or no
 let printingDataLoaded=false;
 let viewingRecipe=null, viewingPrintJob=null, viewingQCReport=null;
 let _recipeTab='all', _jobTab='active';
