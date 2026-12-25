@@ -429,9 +429,9 @@ module.exports=async function(){
     require('vm').runInContext(require('fs').readFileSync(__dirname+'/../js/pos.js','utf8').split('// Load runtime-created products')[1].split('function poRowHTML')[0].replace(/^/,'//'),X.ctx);return X;};
   A=await po();const add=async(name,code,typed)=>{A.el('np-name').value=name;A.el('np-code').value=code;A.el('np-prefix').value=code.replace(/\d.*/,'');A.run(`window._npCodeEdited=${!!typed}`);await A.run('window._saveNewProduct()');};
   eq(A.run("_nextProductCode('GS')"),'GS031','the same next code');A.S.articles.GS031={code:'GS031',name:'Made in the library'};await add('New One','GS031');eq(Object.keys(A.S.products),['GS032'],'a code the library used meanwhile is stepped over');
-  {const X=await po(),B2=X.S.tac_categories.GS.nextNumber;X.S.tac_categories.GS.nextNumber=77;X.el('np-prefix').value='GS';X.run('window._npCodeEdited=false;window._npUpdateCode()');const first=X.el('np-code').value;await new Promise(r=>setTimeout(r,5));
+  {const X=await po();X.S.tac_categories=Object.assign({},X.S.tac_categories,{GS:{nextNumber:77}});X.el('np-prefix').value='GS';X.run('window._npCodeEdited=false;window._npUpdateCode()');const first=X.el('np-code').value;await new Promise(r=>setTimeout(r,5));
    eq([first!=='GS077',X.el('np-code').value],[true,'GS077'],'the code shown follows the counter once it is read, so it is the code the product gets');
-   X.run("_plibCnt.GS.at=0;window._npCodeEdited=false;window._npUpdateCode();window._npCodeEdited=true");X.el('np-code').value='GS500';await new Promise(r=>setTimeout(r,5));eq(X.el('np-code').value,'GS500','a code typed meanwhile stays');X.S.tac_categories.GS.nextNumber=B2;}
+   X.run("_plibCnt.GS.at=0;window._npCodeEdited=false;window._npUpdateCode();window._npCodeEdited=true");X.el('np-code').value='GS500';await new Promise(r=>setTimeout(r,5));eq(X.el('np-code').value,'GS500','a code typed meanwhile stays');}
   await add('Another','GS031',true);await add('Another','GS025',true);eq(Object.keys(A.S.products),['GS032'],'a typed code that is used or kept is refused');await add('Made in the Library','GS031',true);eq(A.S.products.GS031.name,'Made in the Library','the library product itself can be added to the list');
   start(A);eq((await create(A)).codes,['GS033'],'and the library steps over what New PO made');
   s.section('The last review');
