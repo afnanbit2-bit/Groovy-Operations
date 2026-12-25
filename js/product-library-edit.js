@@ -77,6 +77,14 @@ async function _plibChartAsk(d){   // true = go on
   const l=d.sizeChart?_plibChartOdd(d.sizeChart.v):[];
   return!l.length||!!await poAsk(`This does not look like a measurement in the size chart: ${l.slice(0,6).join(', ')}${l.length>6?' and '+(l.length-6)+' more':''}. Save it anyway?`,{ok:'Save it',no:'Go back'});
 }
+// Retiring stops no PO: when one is still open, the person is told and asked. True = go on.
+const _plibOpenPOs=it=>it.pos.filter(p=>porStageOf(p)!=='completed').map(p=>p.id||p.fbKey);
+const _plibNames=L=>L.slice(0,8).join(', ')+(L.length>8?' and '+(L.length-8)+' more':'');
+function _plibRetireNote(L){   // L: the products that would be retired
+  const open=L.filter(i=>_plibOpenPOs(i).length);
+  return!_plibPosOk()?'The POs have not loaded, so it is not known whether one is still open.':open.length?`Still open: ${_plibNames(open.map(i=>`${_plibOpenPOs(i).join(' and ')} for ${i.name} (${i.code})`))}. An open PO goes on as it is.`:'';
+}
+async function _plibRetireAsk(L){const t=_plibRetireNote(L);return!t||!!await poAsk(`Retire ${L[0].name}? ${t}`,{ok:'Retire',no:'Go back'});}
 const _plibGet=id=>id==='new'?_plibNewIt():_plibModel().by.get(id);
 const _plibCur=()=>_plib.r.tab==='new'?_plibGet('new'):_plib.r.tab==='p'?_plibGet(_plib.r.a[0]):null;   // the product that is open
 const _plibNoEdit=it=>!plibCanEdit()?'Only trims can be changed here.':!it.code&&it.id!=='new'?'This product needs a code first. After that everything here can be edited.':!_plibD.art?'The products have not loaded, so nothing can be changed now.':'';
@@ -224,7 +232,7 @@ async function _plibSaveNow(approve){
   const code=_plib.r.a[0],it=_plibModel().by.get(code),d=_plibDrafts()[code]||{},only=!approve&&d.trims&&Object.keys(d).length===1,other=!!d.trims&&it.trimsOther;
   if(other&&!await poAsk(`The trims under the code ${code} were saved for "${it.trims.name}". Change them to the trims of "${_plibView(it).name}"? The other product then has no trims under this code. The old ones stay in the list of changes.`,{ok:'Change them',no:'Go back'}))return;
   if(!(only&&(it.tpl||other))&&it.two&&!(it.a&&it.a.log&&it.a.log.length)&&!await poAsk(`Two names use the code ${code}: ${it.two.map(n=>'"'+n[1]+'"').join(' and ')}. What you save goes to "${_plibView(it).name}". If they are two products, one needs its own code first.`,{ok:'Save anyway',no:'Go back'}))return;
-  if(!await _plibChartAsk(d))return;
+  if(!await _plibChartAsk(d)||d.active&&d.active.v===false&&!await _plibRetireAsk([it]))return;
   const r=await plibSave(code,approve,!_plib.one.has(code),other);
   _plib.msg=r.ok?null:{code,err:r.err,clash:r.clash};
   if(r.ok){_plibFresh();showToast(approve?'Saved and approved.':r.codes.length>1?`Saved on ${r.codes.length} colours. It applies from the next PO.`:'Saved. It applies from the next PO.');}

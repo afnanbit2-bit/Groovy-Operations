@@ -139,17 +139,17 @@ async function _plibLeave(code){
 }
 
 /* ── change several products: chosen on the Products tab, each product its own transaction, 10 at a time ── */
-const _PLIB_BULK=[['seasons','Set the seasons'],['add','Add a tag'],['less','Remove a tag'],['retire','Retire']],_PLIB_BULK_MAX=100;
+const _PLIB_BULK=[['seasons','Set the seasons'],['add','Add a tag'],['less','Remove a tag'],['retire','Retire'],['use','Set to In use']],_PLIB_BULK_MAX=100;
 function _plibBulkBar(){
-  const B=_plib.bk,n=B.ids.size,tags=Object.keys(_PLIB_TAGS).filter(k=>_PLIB_TAGS[k][1]),sel=(k,label,o)=>`<select id="plib-k-${k}" data-n="bk" data-i="${k}" aria-label="${label}">${o.map(([v,t])=>`<option value="${_plibEsc(v)}"${B[k]===v?' selected':''}>${_plibEsc(t)}</option>`).join('')}</select>`;
-  const ready=B.do==='retire'||(B.do==='seasons'?B.sea.length:B.val);
-  return`${B.bad&&B.bad.length?`<div class="plib-note bad" role="alert"><b>${_plibWords(B.bad.length,'product')} not changed, still ticked:</b> ${B.bad.map(_plibEsc).join(' ')}</div>`:''}<div class="plib-bulk"><b>${_plibWords(n,'product')} chosen</b><button data-k="bkall">Tick the first ${_PLIB_BULK_MAX}</button>${n?'<button data-k="bknone">Clear the ticks</button>':''}
-    ${sel('do','What to change',_PLIB_BULK)}${B.do==='seasons'?_plibSeasons().map(s=>`<label class="plib-ck"><input type="checkbox" id="plib-k-${_plibEsc(s.id)}" data-n="bk" data-i="sea" data-z="${_plibEsc(s.id)}"${B.sea.includes(s.id)?' checked':''}><span>${_plibEsc(s.name)}</span></label>`).join(''):B.do==='retire'?'':sel('tag','Tag',tags.map(k=>[k,_PLIB_TAGS[k][0]]))+sel('val','Choice',[['','Choose'],..._plibList(B.tag).filter(o=>!o.off||B.do==='less').map(o=>[o.id,o.name])])}
+  const B=_plib.bk,n=B.ids.size,on=n?new Set(_plibFind(_plibModel()).L.map(i=>i.id)):null,off=n?[...B.ids].filter(i=>!on.has(i)).length:0,tags=Object.keys(_PLIB_TAGS).filter(k=>_PLIB_TAGS[k][1]),sel=(k,label,o)=>`<select id="plib-k-${k}" data-n="bk" data-i="${k}" aria-label="${label}">${o.map(([v,t])=>`<option value="${_plibEsc(v)}"${B[k]===v?' selected':''}>${_plibEsc(t)}</option>`).join('')}</select>`;
+  const ready=/^(retire|use)$/.test(B.do)||(B.do==='seasons'?B.sea.length:B.val);
+  return`${B.bad&&B.bad.length?`<div class="plib-note bad" role="alert"><b>${_plibWords(B.bad.length,'product')} not changed, still ticked:</b> ${B.bad.map(_plibEsc).join(' ')}</div>`:''}<div class="plib-bulk"><b>${_plibWords(n,'product')} chosen</b>${off?`<span class="plib-from">${off} not on this list now</span>`:''}<button data-k="bkall">Tick the first ${_PLIB_BULK_MAX}</button>${n?'<button data-k="bknone">Clear the ticks</button>':''}
+    ${sel('do','What to change',_PLIB_BULK)}${B.do==='seasons'?_plibSeasons().map(s=>`<label class="plib-ck"><input type="checkbox" id="plib-k-${_plibEsc(s.id)}" data-n="bk" data-i="sea" data-z="${_plibEsc(s.id)}"${B.sea.includes(s.id)?' checked':''}><span>${_plibEsc(s.name)}</span></label>`).join(''):/^(retire|use)$/.test(B.do)?'':sel('tag','Tag',tags.map(k=>[k,_PLIB_TAGS[k][0]]))+sel('val','Choice',[['','Choose'],..._plibList(B.tag).filter(o=>!o.off||B.do==='less').map(o=>[o.id,o.name])])}
     <button class="key" data-k="bkgo"${!n||!ready||n>_PLIB_BULK_MAX||B.run?' disabled':''}>${B.run?'Saving':'Change '+_plibWords(n,'product')}</button><button data-k="bulk">Close</button>${n>_PLIB_BULK_MAX?`<span class="plib-from">At most ${_PLIB_BULK_MAX} together.</span>`:''}</div>`;
 }
 function _plibBulkWant(B){   // {field:[,function of the saved value]}
   if(B.do==='seasons'){const l=_plibSeasons().map(s=>s.id).filter(s=>B.sea.includes(s));return{seasons:[,()=>l]};}
-  if(B.do==='retire')return{active:[,()=>false]};
+  if(B.do==='retire'||B.do==='use')return{active:[,()=>B.do==='use']};
   const k=B.tag,x=B.val,max=_PLIB_TAGS[k][1];
   return{['tags.'+k]:[,now=>{
     if(max<2)return B.do==='add'?x:now===x?null:now;
@@ -169,7 +169,8 @@ async function plibBulk(ids,want){   // gives the products that were not changed
 }
 async function _plibBulkGo(){
   const B=_plib.bk,ids=[...B.ids].slice(0,_PLIB_BULK_MAX);if(B.run||!ids.length)return;
-  if(!await poAsk(`${_PLIB_BULK.find(x=>x[0]===B.do)[1]} on ${_plibWords(ids.length,'product')}?${B.do==='seasons'?' It replaces the seasons they have now.':''}`,{ok:'Change them',no:'Go back'}))return;
+  const M=_plibModel(),on=new Set(_plibFind(M).L.map(i=>i.id)),off=ids.filter(i=>!on.has(i)),its=l=>l.map(i=>M.by.get(i)).filter(Boolean);   // off: ticked, but a new search or filter hides them
+  if(!await poAsk([`${_PLIB_BULK.find(x=>x[0]===B.do)[1]} on ${_plibWords(ids.length,'product')}?`,B.do==='seasons'?'It replaces the seasons they have now.':'',off.length?`${off.length} of them ${off.length===1?'is':'are'} not on the list you see now: ${_plibNames(its(off).map(i=>i.name+' ('+(i.code||'no code')+')'))}.`:'',B.do==='retire'?_plibRetireNote(its(ids)):''].filter(Boolean).join(' '),{ok:'Change them',no:'Go back'}))return;
   B.run=true;_plibPaint();
   const bad=await plibBulk(ids,_plibBulkWant(B));
   Object.assign(B,{run:false,bad:bad.map(x=>x.say),ids:new Set(bad.map(x=>x.id))});

@@ -67,7 +67,7 @@ updatedAt    ISO text, updatedBy 'afnan'
 
 **Colours.** One record per colour, joined by `family`. The product page saves "All colours" (the shared fields `_plibShared`) or "Only this colour" in one transaction, all or none. Approval is per colour. Likely colours are suggested by name; a person joins them.
 
-**Change several.** Up to 100 ticked products: set the seasons, add or remove one tag, or retire them. Each is its own transaction, ten at a time; those that fail stay ticked and are named.
+**Change several.** Up to 100 ticked products: set the seasons, add or remove one tag, retire them, or set them to In use. The question names the ticked products that the present search hides, and, for retiring, the open POs. Retiring one product with an open PO asks too (`_plibRetireNote`); no PO is changed. Each is its own transaction, ten at a time; those that fail stay ticked and are named.
 
 **Tags and filters**
 - `settings/product_tags` = `{lists:{fabric:{add:[],names:{Cotton:'shown name'},hide:[]}, 'Tops > Shirts':{...styles}}, updatedAt, updatedBy}`; Afnan and Ammar only. Products keep the first name (the id), so a new name changes no product. Hidden = cannot be picked, products keep it.
