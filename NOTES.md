@@ -858,5 +858,7 @@
 - Found, not changed: shopify-sync-watchdog-background loads its sync modules with `require(SOURCES[k].module)`; no bundler can follow that, so those files are missing from its bundle (before AND after this change) and its retries cannot run. Hypothesis for live: unverified, no function log read.
 ### Done
 - Real bundler: 48/48 runtimeAPIVersion 2 (main: 48/48 version 1), 19 schedules and 17 background flags kept; old and new answers equal on the same requests.
+- Review: 48 bundles run through Netlify's own bootstrap, 697 old/new answers equal; 18 more jobs only waited for the (cut) network in both, so their real work is not proven. Guard test had holes (exports.handler mid-line, `exports . handler`, `export { handler }` passed but bundle as old mode): closed in tests/netlify-modern.test.js.
+- Review, open: answers carry no Content-Length from us; whether Netlify then sends them chunked to the K40 clock is unknown. Compare /iclock/getrequest headers, preview against live, before merging.
 ### Next
 - Push, open a deploy preview, check /iclock/, sign-in to /hrm/, one background job, then merge.

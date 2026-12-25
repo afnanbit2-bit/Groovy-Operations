@@ -26,7 +26,8 @@ function shapeProblem(name,src){
     return /^export .*\bhandler\b/m.test(code.replace(/^export default .*$/gm,''))?'a named export `handler` puts it in the old mode':'';
   }
   if(!name.endsWith('.js'))return 'only .js (or .mjs) files belong in netlify/functions';
-  if(/^\s*(module\.)?exports\.handler\s*=|^\s*module\.exports\s*=|\bexports\s*\[/m.test(code))return 'it assigns exports.handler or module.exports, which is the old mode; '+HOWTO;
+  if(/\bexports\s*\.\s*handler\s*=(?!=)|\bmodule\s*\.\s*exports\s*=(?!=)|\bexports\s*\[/.test(code))return 'it assigns exports.handler or module.exports, which is the old mode; '+HOWTO;
+  if(/^\s*export\b/m.test(code))return 'an `export` statement makes it an ES module, where a `handler` export is the old mode; '+HOWTO;
   if(!/^const \{ modern \} = require\("\.\.\/lib\/fn-modern\.js"\);$/m.test(code))return 'it does not load ../lib/fn-modern.js; '+HOWTO;
   if(code.split('\n').filter(l=>l===LINE).length!==1)return 'it needs exactly one line `'+LINE+'`; '+HOWTO;
   if(!/^const handler = /m.test(code))return 'it has no top-level `const handler = `; '+HOWTO;
@@ -51,6 +52,11 @@ module.exports=async function(){
   s.eq('a comment that names the old shape is not code',shapeProblem('a.js','// exports.handler = x\n'+good),'');
   s.ok('exports.handler alone',!!shapeProblem('a.js','exports.handler = async () => {};\n'));
   s.ok('exports.handler next to the new lines',!!shapeProblem('a.js','exports.handler = 1;\n'+good));
+  // each of these four was bundled in the old mode by zip-it-and-ship-it 16.9.2
+  s.ok('exports.handler later on a line',!!shapeProblem('a.js',good.replace('{};','{}; exports.handler = handler;')));
+  s.ok('exports . handler with spaces',!!shapeProblem('a.js','exports . handler = 1;\n'+good));
+  s.ok('export { handler } in a .js file',!!shapeProblem('a.js','export { handler };\n'+good));
+  s.ok('export const handler in a .js file',!!shapeProblem('a.js',good.replace('const handler','export const handler')));
   s.ok('module.exports.handler',!!shapeProblem('a.js','module.exports.handler = 1;\n'+good));
   s.ok('module.exports = {handler}',!!shapeProblem('a.js',good+'module.exports = { handler };\n'));
   s.ok('the one-line form the bundler does not recognise',!!shapeProblem('a.js','const handler = 1;\nexports.default = require("../lib/fn-modern.js").modern(exports, handler);\n'));
@@ -119,6 +125,9 @@ module.exports=async function(){
     const P='200|text/plain;charset=utf-8|';
     s.eq('handshake',await call('cdata?SN=ABC123&options=all'),P+'GET OPTION FROM: ABC123\nStamp=9999\nOpStamp=9999\nErrorDelay=30\nDelay=30\nTransTimes=00:00;23:59\nTransInterval=1\nTransFlag=1111000000\nTimeZone=5\nRealtime=1\nEncrypt=0\n');
     s.eq('command poll',await call('getrequest?SN=ABC123'),P+'OK');
+    // netlify.toml rewrites /iclock/* to the function; Netlify does not document which of the two addresses Request.url holds
+    const x=await clock.default(new Request('https://site.test/.netlify/functions/iclock/getrequest?SN=ABC123'),{});
+    s.eq('command poll, by the function address',x.status+'|'+x.headers.get('content-type')+'|'+await x.text(),P+'OK');
     s.eq('other table',await call('cdata?SN=A&table=OPERLOG',{method:'POST',body:'OPLOG 4'}),P+'OK');
     for(const ct of ['text/plain','application/octet-stream','application/push;charset=UTF-8']){
       writes.length=0;
