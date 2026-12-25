@@ -85,7 +85,7 @@ function _plibTrimEdit(t,it){   // one box of the Trims box: data-i line, data-z
   if(z&&!Object.keys(o).length)delete l.bySize[z];
   _plibSet(it,'trims',L);
   const p=t.closest('[data-p]');if(p)p.dataset.d=1;document.getElementById('plib-body')._h='';
-  _plibNeedItems();if(picked)_plibPaint();else _plibBar();
+  if(!_plib.itErr)_plibNeedItems();if(picked)_plibPaint();else _plibBar();
 }
 Object.assign(_PLIB_DO,{
   tradd(v,it){const L=_plibTrimList(it);L.push({itemCode:'',itemName:'',qtyPerPiece:1,pricePerUnit:null});_plibSet(it,'trims',L);_plibNeedItems();setTimeout(()=>{const e=document.getElementById(`plib-tr-${L.length-1}-item-`);if(e)e.focus();});},
@@ -128,7 +128,7 @@ function _plibTrimBox(it,v){
   };
   const cost=trimCost(_plibTrimClean(L));
   return`${it.trimsOther?`<div class="plib-note warn">These trims were saved for "${_plibEsc(it.trims.name)}", which uses the same code.${stop?'':' <button data-k="trown">They are right for this product</button>'}</div>`:''}${T.more?`<p class="plib-note">Several trim lists are saved under ${_plibEsc(it.code)}. The Store uses this one, so this is the one you change.</p>`:''}
-    ${L.length?`<ul class="plib-ul plib-trs">${L.map(line).join('')}</ul>`:'<p class="plib-mute">No trims yet.</p>'}${_plib.itErr?'<p class="plib-note bad">The items of the Store could not be loaded. <button data-k="tritems">Try again</button></p>':''}
+    ${L.length?`<ul class="plib-ul plib-trs">${L.map(line).join('')}</ul>`:`<p class="plib-mute">${_plibCap(it)?'A cap needs no trims.':'No trims yet.'}</p>`}${_plib.itErr?'<p class="plib-note bad">The items of the Store could not be loaded. <button data-k="tritems">Try again</button></p>':''}
     <div class="plib-acts">${stop?'':`<button data-k="tradd">Add a trim</button>`}${cost?`<span class="plib-mute">Trims for one piece: Rs ${cost}</span>`:''}</div>
     <datalist id="plib-l-item">${_plibItems().map(i=>`<option value="${_plibEsc(_plibItLabel({itemCode:i.code,itemName:i.name}))}">`).join('')}</datalist>
     <p class="plib-mute">${isNew?'They are saved when you create the product.':'A change applies from the next PO. Trims need no approval.'}</p>`;
@@ -140,7 +140,7 @@ function _plibTrimLink(item,q,show){const p=new URLSearchParams();if(show)p.set(
 const _plibTrimUse=it=>new Set((it.trims&&!it.trimsOther?it.trims.items:[]).flatMap(t=>[t,...Object.values(t.bySize||{})]).filter(x=>x.qtyPerPiece!==0).map(x=>x.itemCode));
 function _plibTrimsTab(M,item){
   if(!_plibD.trims)return`<p class="plib-empty">${_plibRun?'Loading the trims.':'The trims have not loaded.'}</p>`;
-  const r=_plib.r,q=(r.q||'').trim().toLowerCase(),show=r.show||'',names={},use={},all=_plibBest(M.items.filter(i=>i.code&&!i.ret&&i.group!==_PLIB_OLD)),U=new Map(all.map(i=>[i,_plibTrimUse(i)]));
+  const r=_plib.r,q=(r.q||'').trim().toLowerCase(),show=r.show||'',names={},use={},all=_plibBest(M.items.filter(i=>i.code&&!i.ret&&i.group!==_PLIB_OLD&&(!_plibCap(i)||i.trims))),U=new Map(all.map(i=>[i,_plibTrimUse(i)]));
   all.forEach(i=>{U.get(i).forEach(c=>{use[c]=(use[c]||0)+1;});if(i.trims)i.trims.items.forEach(t=>[t,...Object.values(t.bySize||{})].forEach(x=>{names[x.itemCode]=x.itemName||x.itemCode;}));});
   const has=i=>U.get(i).size>0,L=all.filter(i=>(!item||U.get(i).has(item))&&(show!=='no'||!has(i))&&(show!=='size'||has(i)&&i.trims.items.some(trimSized))&&(!q||i.text.includes(q)||[...U.get(i)].some(c=>(c+' '+names[c]).toLowerCase().includes(q))));
   L.sort((a,b)=>has(a)-has(b));   // the order inside stays: best sellers first

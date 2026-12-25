@@ -12,10 +12,10 @@ const _PLIB_OLD='Not made here';   // jeans, jorts and waist sizes: old stock th
 const _PLIB_TREE={
   Tops:{'T-shirts':'Round neck|V-neck|Mock neck','Baby tees':'Round neck|V-neck','Tank tops (sando)':'Round neck|V-neck',Jerseys:'Round neck|V-neck|Collar','Long-sleeve tops':'Round neck|V-neck|Mock neck',Polos:'Collar with buttons|Zip collar|Open collar',Shirts:'Button-up|Half button|Zip-up'},
   'Winter tops':{Hoodies:'Pullover|Full zip|Half zip|Quarter zip',Sweatshirts:'Round neck|Mock neck|Half zip|Quarter zip|Collar',Jackets:'Zip-up|Button-up|Pullover',Knitwear:'Round neck|V-neck|Collar|Full zip|Button-up',Henleys:'Buttoned neck'},
-  'Winter bottoms':{Sweatpants:'Straight|Wide leg|Baggy|Flared|Cuffed',Trousers:'Straight|Wide leg|Baggy|Flared'},
-  Bottoms:{Sweatpants:'Straight|Wide leg|Baggy|Flared|Cuffed',Trousers:'Straight|Wide leg|Baggy|Flared',Cargos:'Straight|Wide leg|Baggy|Cuffed',Shorts:'Above knee|Knee length|Below knee'},
+  'Winter bottoms':{Sweatpants:'Straight|Wide leg|Baggy|Bootcut|Cuffed',Trousers:'Straight|Wide leg|Baggy|Bootcut'},
+  Bottoms:{Sweatpants:'Straight|Wide leg|Baggy|Bootcut|Cuffed',Trousers:'Straight|Wide leg|Baggy|Bootcut',Cargos:'Straight|Wide leg|Baggy|Cuffed',Shorts:'Above knee|Knee length|Below knee'},
   Accessories:{Headwear:'Caps'},
-  [_PLIB_OLD]:{Denim:'Straight|Wide leg|Baggy|Flared',Jorts:'Knee length|Below knee',Chinos:'Straight|Wide leg|Baggy',Cargos:'Straight|Wide leg|Baggy'},
+  [_PLIB_OLD]:{Denim:'Straight|Wide leg|Baggy|Bootcut',Jorts:'Knee length|Below knee',Chinos:'Straight|Wide leg|Baggy',Cargos:'Straight|Wide leg|Baggy'},
   'Not a garment':{Tips:'Tip'}};
 // The tags: label, how many at most (0 = a number is typed), the choices, and what "nothing" is called when a product may have none.
 // Owners change the choices in the Tags tab (settings/product_tags).
@@ -34,6 +34,8 @@ const _PLIB_TAGS={
   wearer:['For',1,'Unisex|Women|Men|Not known'],
   details:['Details',5,'Pockets|Contrast stitching|Contrast ribbing|Side stripes|Distressed|Drawstring|Lace-up|Buttons|Zip pockets|Raw edges|Thumb holes|Pintuck or seam lines|Piping|Pinstripes|Sleeve stripes|Hem zip','No details tag']};
 const _PLIB_ALONE={design:['Basic','Embroidered'],method:['Basic']};   // the first stands alone, or only with the ones after it
+const _PLIB_LEAD={washed:['Garment dye','Gradient','Not known']};   // every look brings the first along, except the ones after it
+const _plibLed=(k,l)=>{const w=_PLIB_LEAD[k];return w&&l.some(x=>!w.includes(x))&&!l.includes(w[0])?[w[0],...l.slice(1-_PLIB_TAGS[k][1])]:l;};
 const _plibBeside=(k,x,y)=>{const l=_PLIB_ALONE[k];return!l||x===y||x!==l[0]&&y!==l[0]||l.includes(x)&&l.includes(y);};
 const _PLIB_DOT={Black:'#1d1d1f',White:'#ffffff',Cream:'#f3e9d2',Beige:'#d9c3a0',Brown:'#6f4e37',Grey:'#8c8f93',Navy:'#1f2a4d',Blue:'#2b62c4','Light blue':'#9cc4ea',Green:'#3f7a4b',Red:'#c62f2f',Maroon:'#6d1f2f',Pink:'#eaa0b8',Purple:'#7450a8',Yellow:'#edc93a',Orange:'#e5832b',Rust:'#a4472a',Teal:'#1f7a7a',Taupe:'#8b7d6b'};
 // Code letters > category, sub-category. The 4th column finds the row from a Shopify product type (for products with no code). The first row with the
@@ -46,6 +48,7 @@ const _PLIB_KINDS=[
   ['GC CC','Bottoms','Cargos',/cargo/],['GST AST','Bottoms','Sweatpants',/sweatpant|live in/],['GST','Bottoms','Trousers',/trouser/],['GSO ASO','Bottoms','Shorts',/shorts/],['GST AST','Winter bottoms','Sweatpants'],['GST','Winter bottoms','Trousers'],
   ['GHW','Accessories','Headwear',/cap\b|headwear/],['GCO','Sets','Co-ord sets',/co-?ord/],['GD CD AD',_PLIB_OLD,'Denim',/denim|jean/],['GJO',_PLIB_OLD,'Jorts',/jort/]];
 const _PLIB_CHECKS=[['pic','Picture'],['code','Code'],['fab','Fabric type'],['chart','Size chart'],['trims','Trims'],['bars','Barcodes'],['vendor','Vendor'],['season','Season'],['tags','Tags']];
+const _plibCap=it=>it.kind==='Headwear',_plibChecks=it=>_plibCap(it)?_PLIB_CHECKS.filter(c=>!['trims','chart'].includes(c[0])):_PLIB_CHECKS;   // a cap needs no trims and no size chart
 const _PLIB_MUST=['style','color','fabric','design'];   // the tags that must be filled for the check "Tags"
 // The chain of seasons when settings/product_seasons is not saved yet. Each ends the day before the next one starts.
 const _PLIB_SEASONS=[{id:'spring',name:'Spring',start:'02-01'},{id:'summer',name:'Summer',start:'05-01'},{id:'autumn',name:'Autumn',start:'09-01'},{id:'winter',name:'Winter',start:'11-01'}];
@@ -121,8 +124,8 @@ const _PLIB_READ={
   },
   async trims(D,full,at,force){   // every save sets updatedAt, so between two full reads only the changed ones are read
     if(full&&!force)await _plibStoreWait();
-    const t=Date.now(),held=full&&!force&&typeof allTemplates!=='undefined'&&allTemplates.length&&!_storeLoadErrors.trim_templates?allTemplates:null;   // the Store has read them all already
-    const col=collection(db,'trim_templates'),rows=full&&!held?await _plibDocs(col):await _plibDocs(query(col,where('updatedAt','>',held?t-2*_PLIB_FULL_MS:at-_PLIB_OVERLAP_MS)));
+    const t=Date.now(),held=full&&!force&&typeof allTemplates!=='undefined'&&allTemplates.length&&!_storeLoadErrors.trim_templates&&t-_storeTplAt<_PLIB_FULL_MS?allTemplates:null;   // the Store has read them all already, today
+    const col=collection(db,'trim_templates'),rows=full&&!held?await _plibDocs(col):await _plibDocs(query(col,where('updatedAt','>',(held?_storeTplAt:at)-_PLIB_OVERLAP_MS)));
     const T=full?{}:Object.assign({},D.trims);(held||[]).forEach(r=>_plibTrimPut(T,r._id,r));rows.forEach(r=>_plibTrimPut(T,r.id,r));
     Object.values(D.trims||{}).forEach(o=>{if(o.up>t)_plibTrimPut(T,o.id,{productCode:o.code,productName:o.name,items:o.items,log:o.log,updatedAt:o.up});});   // saved here while this read was on its way
     D.trims=T;
@@ -169,7 +172,7 @@ function _plibLoad(force){
       catch(e){p.err=(e&&(e.code||e.message))||'failed';console.warn('[library] '+k+':',p.err);}
       _plibM=null;_plibPaint();
     }));
-    if(window.siCache&&!window.__gvSignOutStarted)window.siCache.put('plib2',D);
+    _plibKeep();
   })().finally(()=>{_plibRun=null;_plibPaint();});
   _plibPaint();
   return _plibRun;
@@ -242,7 +245,8 @@ function _plibModel(){
       trims:D.trims?!!it.trims&&!it.trimsOther:null,season:it.seasons&&it.seasons.length>0,tags:D.art?_PLIB_MUST.every(k=>it.f[k][0]!=='-'):null,
       vendor:w?Object.values(w).every(x=>x.vendor):po.work?!Object.keys(po.work).length:po.unsure?false:null,
       bars:!D.shop||(s&&!s.v&&!(a&&a.bars))?null:it.made.length>0&&it.made.every(z=>_plibBar1(it,z,bars).ok)};
-    it.miss=it.ret||it.group===_PLIB_OLD?[]:_PLIB_CHECKS.filter(c=>it.ok[c[0]]===false).map(c=>c[0]);
+    if(!D.art)Object.keys(it.ok).forEach(k=>{if(k==='vendor'||!it.ok[k])it.ok[k]=null;});   // the saved record did not load: what it may hold is not known
+    it.miss=it.ret||it.group===_PLIB_OLD?[]:_plibChecks(it).filter(c=>it.ok[c[0]]===false).map(c=>c[0]);
     it.text=[it.name,...(it.two||[]).map(n=>n[1]),it.code,it.colour,it.fab||po.fab,..._PLIB_FACETS.slice(4).flatMap(k=>it.f[k].filter(x=>x!=='-').map(x=>_plibName(k,x))),...Object.values(it.v).flat().map(x=>x.barcode),...Object.values(a&&a.bars||{})].join(' ').toLowerCase();
   });
   const known=items.reduce((n,i)=>n+(i.pieces||0),0),total=D.stock?[D.stock.rest,...Object.values(D.stock.by)].reduce((n,o)=>n+Object.values(o).reduce((x,y)=>x+y,0),0):null;
@@ -258,7 +262,7 @@ function _plibBar1(it,z,bars){
 // The products that match, and for each choice how many there would be with it. A product that fails only one filter counts for the choices of that filter.
 function _plibFind(M){
   const f=_plib.f,q=f.q.trim().toLowerCase(),on=Object.entries(f.t),L=[],n={};
-  const show={use:i=>!i.ret,miss:i=>i.miss.length,wait:i=>i.wait,draft:i=>_plibDrafts()[i.id],shop:i=>!i.a&&i.code,app:i=>!i.s,nocode:i=>!i.code,two:i=>i.two,old:i=>i.ret,every:()=>true}[f.show];
+  const show={use:i=>!i.ret,miss:i=>i.miss.length,wait:i=>i.wait,draft:i=>_plibDrafts()[i.id],shop:i=>_plibD.art&&!i.a&&i.code,app:i=>_plibD.shop&&!i.s,nocode:i=>!i.code,two:i=>i.two,old:i=>i.ret,every:()=>true}[f.show];
   M.items.forEach(i=>{
     if(q&&!i.text.includes(q)||!show(i))return;
     const no=on.filter(([k,l])=>!l.some(v=>i.f[k].includes(v)));if(no.length>1)return;
@@ -279,14 +283,15 @@ const _plibLabel=id=>(_PLIB_CHECKS.find(c=>c[0]===id)||['',''])[1];
 function _plibState(it){
   if(it.ret)return _plibTag('Retired');
   if(it.group===_PLIB_OLD)return _plibTag('Old stock');
-  const n=_PLIB_CHECKS.filter(c=>it.ok[c[0]]===true).length;
-  return it.miss.length?`<span class="plib-done" title="Missing: ${it.miss.map(_plibLabel).join(', ')}"><i><b style="width:${100*n/_PLIB_CHECKS.length}%"></b></i>${n} of ${_PLIB_CHECKS.length} filled</span>`:_PLIB_CHECKS.some(c=>it.ok[c[0]]===null)?_plibTag('Nothing missing so far'):_plibTag('Complete','ok');
+  if(!_plibD.art)return _plibTag('Details not loaded');
+  const C=_plibChecks(it),n=C.filter(c=>it.ok[c[0]]===true).length;
+  return it.miss.length?`<span class="plib-done" title="Missing: ${it.miss.map(_plibLabel).join(', ')}"><i><b style="width:${100*n/C.length}%"></b></i>${n} of ${C.length} filled</span>`:C.some(c=>it.ok[c[0]]===null)?_plibTag('Nothing missing so far'):_plibTag('Complete','ok');
 }
 function _plibCard(it,G){   // G: the colours of this product that are on the list, when it is grouped
   const where=!it.code?'':!it.s&&_plibD.shop?_plibTag('Not on Shopify'):!it.a&&_plibD.art?_plibTag('Only on Shopify','warn'):it.s&&it.s.status!=='active'?_plibTag('Shopify: '+it.s.status):'';
   const many=G&&G.length>1,left=many?G.filter(i=>i.miss.length).length:0,B=_plib.bk,p=many?G.some(i=>i.pieces!==null)?G.reduce((n,i)=>n+(i.pieces||0),0):null:it.pieces;
   const html=`${_plibPic(it,400)}<span class="plib-in"><b class="plib-nm">${_plibEsc(many?_plibBase(it.name):it.name)}</b>${many?`<span class="plib-cd">${_plibWords(G.length,'colour')}</span><span class="plib-dots">${G.slice(0,9).map(i=>_plibDot(i)).join('')}</span>`:`<span class="plib-cd">${it.code?_plibEsc(it.code):'No code yet'}</span>
-    <span class="plib-mute">${it.made.length?_plibEsc(it.made.join(' ')):'No sizes'}</span>`}<span class="plib-line"><span><b>${_plibNum(p)}</b>${p===null?'':' in Shopify'}</span><span class="plib-mute">${_plibSea(it)}</span></span>
+    <span class="plib-mute">${it.made.length?_plibEsc(it.made.join(' ')):'No sizes'}</span>`}<span class="plib-line"><span><b>${_plibNum(p)}</b>${p===null?'':' in Shopify'}</span><span class="plib-mute">${_plibEsc(_plibSea(it))}</span></span>
     <span class="plib-tags">${many?left?_plibTag(left===1?'1 colour is not complete':left+' colours are not complete'):_plibTag('Complete','ok'):_plibState(it)+where+(it.two?_plibTag('Two names','warn'):'')}${(many?G:[it]).some(i=>_plibDrafts()[i.id])?_plibTag('Not saved yet','warn'):''}</span></span>`;
   return B?`<li><label class="plib-card pick"><input type="checkbox" id="plib-b-${_plibEsc(it.id)}" data-n="pick" data-b="${_plibEsc(it.id)}"${B.ids.has(it.id)?' checked':''}${it.code?'':' disabled'} aria-label="Choose ${_plibEsc(it.name)}">${html}</label></li>`:`<li><a class="plib-card" href="${_plibHref('p',it.id)}">${html}</a></li>`;
 }
@@ -483,8 +488,10 @@ function _plibGo(){   // the address changed, or the app has just started on one
       if(!_plibParse(location.hash))history.pushState(null,'','#library');
       _plibOpen(_plibParse(location.hash));history.scrollRestoration='manual';
     }
+    const left=was==='library'&&id!=='library'&&!!_plibParse(location.hash),at=location.hash;
+    if(left)history.pushState(null,'',base);   // first: Production Ops and Inventory write their own address over the one they find
     const out=show.apply(this,arguments);
-    if(was==='library'&&currentPage!=='library'){history.scrollRestoration='auto';if(_plibParse(location.hash))history.pushState(null,'',base);}
+    if(was==='library'&&currentPage!=='library')history.scrollRestoration='auto';else if(left)history.replaceState(null,'',at);
     return out;
   };
   window.addEventListener('hashchange',_plibGo);

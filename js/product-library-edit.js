@@ -47,7 +47,7 @@ function _plibClean(f,v){
   if(f==='sizes')return _PLIB_MADE.filter(z=>v.includes(z));
   if(f==='tags.gsm')return v>0?Math.min(1500,Math.round(v)):null;
   if(f.startsWith('tags.')&&v){const k=f.slice(5),max=_PLIB_TAGS[k][1],l=[].concat(v).filter((x,i,a)=>a.indexOf(x)===i&&(x!==(_PLIB_ALONE[k]||[])[0]||a.every(y=>_plibBeside(k,x,y)))&&_plibList(k).some(o=>o.id===x)).slice(0,max);return l.length?max>1?l:l[0]:null;}   // only choices from the list
-  if(f==='work')return Object.fromEntries(Object.entries(v).map(([k,x])=>[k,{vendor:x.vendor.trim()}]));
+  if(f==='work')return v&&Object.fromEntries(Object.entries(v).map(([k,x])=>[k,{vendor:x.vendor.trim()}]));
   if(f==='sizeChart'&&v){
     const rows=v.rows.map(r=>({m:r.m.trim(),v:Object.fromEntries(Object.entries(r.v).map(([z,x])=>[z,x.trim()]).filter(x=>x[1]))})).filter(r=>r.m||Object.keys(r.v).length);
     return v.img||rows.length?{img:v.img||'',rows}:null;
@@ -69,8 +69,10 @@ const _plibNeed=(it,v)=>[!it.code&&it.id!=='new'&&'a code',!v.images.length&&!(i
 
 /* ── saving ── */
 const _plibBusy=new Set();
+let _plibTry=[],_plibNewN=0;   // [code, time] of the tries to create the draft 'new' whose answer did not come; how many such drafts there were
+const _plibNewGone=()=>{_plibTry=[];_plibNewN++;};
 const _plibStop=t=>Object.assign(new Error(t),{say:t});   // ends a save with a message for the person
-function _plibKeep(){if(window.siCache)window.siCache.put('plib2',_plibD);}
+function _plibKeep(){if(window.siCache&&!window.__gvSignOutStarted)window.siCache.put('plib2',_plibD);}
 /* Every save of a product goes through here. jobs: [{code, want:{field:[value when typing began, new value]}, approve}], all of them or none.
    A new value can be a function of the saved one (bulk changes). A new product: {make:'GS' its code letters, code: only when it is agreed already, extra}.
    want.trims goes to the trim list of the product; a job with nothing else does not touch articles. other: true = yes, take over a list of another product.
@@ -88,8 +90,12 @@ async function _plibWrite(jobs,quiet){
       const cats={};out=[];
       for(const j of jobs){   // every read comes before the first write
         const o={j,code:j.code,a:null,clash:[],need:[],only:only(j),pre:j.make||/^[A-Z]+/.exec(j.code)[0]};out.push(o);
-        if(j.make&&!j.code){const f=await plibFreeCode(tx,o.pre);o.code=f.code;cats[o.pre]={was:f.cat,next:0};}
-        if(j.want&&j.want.trims){o.tid=ids[out.length-1][0]||trimTplId(o.code);const s=await tx.get(doc(db,'trim_templates',o.tid));o.tw=s.exists()?s.data():null;}
+        if(j.make&&!j.code)for(const [c,t] of _plibTry){   // the first try was saved but the answer was lost: it is the same product, not a second one
+          const s=await tx.get(doc(db,'articles',c)),x=s.exists()?s.data():null;
+          if(x&&x.createdAt===t&&x.createdBy===by){o.code=c;o.a=x;o.j=Object.assign({},j,{make:'',want:Object.fromEntries(Object.entries(j.want).map(([f,w])=>[f,f==='trims'?w:[null,()=>w[1]]]))});break;}
+        }
+        if(j.make&&!o.code){const f=await plibFreeCode(tx,o.pre);o.code=f.code;cats[o.pre]={was:f.cat,next:0};_plibTry.push([o.code,at]);}
+        if(j.want&&j.want.trims){o.tid=ids[out.length-1][0]||trimTplId(o.code);const s=await tx.get(doc(db,'trim_templates',o.tid));o.tw=s.exists()?s.data():null;if(o.j!==j)o.j.want.trims=[o.tw&&o.tw.items||[],j.want.trims[1]];}
         if(o.only||j.make&&!j.code)continue;
         const s=await tx.get(doc(db,'articles',o.code));o.a=s.exists()?s.data():null;
         if(o.a&&j.make)throw _plibStop('The code '+o.code+' is already used.');
@@ -150,8 +156,8 @@ function _plibNext(o,at,by){
     });
     if(_plibStr(bars)!==_plibStr(a&&a.bars||{}))ch.bars=bars;
   }
-  const next=Object.assign({},base,ch),fab=(next.fabricTypes||[]).length;
-  if(a&&a.approved&&!fab){ch.approved=null;log.push({at,by,f:'approved',from:'Approved',to:'Not approved'});}
+  const next=Object.assign({},base,ch),full=(next.fabricTypes||[]).length&&next.work&&Object.values(next.work).every(x=>x.vendor);
+  if(a&&a.approved&&!full){ch.approved=null;log.push({at,by,f:'approved',from:'Approved',to:'Not approved'});}
   else if(j.approve&&!next.approved){
     o.need=_plibNeed(_plibModel().by.get(code)||{id:'new'},{images:next.images||[],fabricTypes:next.fabricTypes||[],work:next.work});
     if(o.need.length)return;
@@ -226,7 +232,7 @@ function _plibEdit(t){   // one input on the product page
   if(e==='kind'){const [g,k]=x.split('|');_plibSet(it,'group',g);x=k||'';if(!_plibList(g+' > '+x).some(o=>o.id===v.style))_plibSet(it,'style',null);}
   else if(e==='style')x=x||null;
   else if(e==='sizes')x=_PLIB_MADE.filter(z=>z===i?t.checked:v.sizes.includes(z));
-  else if(e.startsWith('tags.')){const l=v[e]||[];x=i==='+'?[...l.filter(y=>_plibBeside(e.slice(5),x,y)),x]:i?l.filter(y=>y!==i):x;if(!x.length)x=null;else if(e==='tags.gsm')x=Number(x);}
+  else if(e.startsWith('tags.')){const l=v[e]||[];x=i==='+'?_plibLed(e.slice(5),[...l.filter(y=>_plibBeside(e.slice(5),x,y)),x]):i?_plibLed(e.slice(5),l.filter(y=>y!==i)):x;if(!x.length)x=null;else if(e==='tags.gsm')x=Number(x);}
   else if(e==='active')x=x==='1';
   else if(e==='leadDays')x=x===''?null:Number(x);
   else if(e==='seasons')x=_plibSeasons().map(s=>s.id).filter(s=>s===i?t.checked:v.seasons.includes(s));
@@ -256,10 +262,10 @@ function _plibPaste(it,text){
 }
 async function _plibUpload(files,code,f){
   const bad=files.filter(x=>!_PLIB_PIC.includes(x.type)||x.size>_PLIB_PIC_MB*1048576),good=files.filter(x=>!bad.includes(x)),fail=[];
-  _plib.up[code]=(_plib.up[code]||0)+good.length;_plibPaint();
+  const who=session.u,nth=_plibNewN;_plib.up[code]=(_plib.up[code]||0)+good.length;_plibPaint();
   const got=(await Promise.all(good.map(x=>uploadToCloudinary(x).catch(e=>{console.warn('[library] picture:',e);fail.push(x);return'';})))).filter(Boolean);
   _plib.up[code]-=good.length;
-  if(!plibCanSee())return;
+  if(!plibCanEdit()||session.u!==who||code==='new'&&nth!==_plibNewN)return _plibPaint();   // that draft is gone: the picture belongs to no other
   const it=_plibGet(code),v=_plibView(it);
   if(got.length)_plibSet(it,f,f==='images'?[...v.images,...got]:Object.assign(_plibChart(v),{img:got[0]}));
   if(bad.length||fail.length)showToast([bad.length?`${bad.map(x=>x.name).join(', ')} was not added. Use a JPG, PNG or WebP picture under ${_PLIB_PIC_MB} MB.`:'',fail.length?`${fail.map(x=>x.name).join(', ')} did not upload. Please try again.`:''].filter(Boolean).join(' '),true);
@@ -290,10 +296,10 @@ async function _plibDo(k,v,b){   // the buttons (data-k)
   const M=_plibModel(),it=_plibCur(),view=it&&_plibView(it),all=_plibDrafts(),pics=it&&view.images;
   if(k==='save'||k==='approve')return _plibSaveNow(k==='approve');
   if(k==='ok')return plibApproveMany([v]);
-  if(k==='okmany')return plibApproveMany([..._plib.tick]);
+  if(k==='okmany')return plibApproveMany(_plibTicked(M));
   if(k==='tick')_plibToApprove(M).filter(i=>_plibCanTick(i)).slice(0,_PLIB_MAX).forEach(i=>_plib.tick.add(i.id));
   else if(k==='untick')_plib.tick.clear();
-  else if(k==='undo'){if(!await poAsk('Throw away the changes that are not saved?',{ok:'Throw away',no:'Keep them'}))return;delete all[it.id];_plibDrKeep();_plib.msg=null;_plibFresh();}
+  else if(k==='undo'){if(!await poAsk('Throw away the changes that are not saved?',{ok:'Throw away',no:'Keep them'}))return;delete all[it.id];if(it.id==='new')_plibNewGone();_plibDrKeep();_plib.msg=null;_plibFresh();}
   else if(k==='mine'||k==='theirs'){
     const c=_plib.msg.clash.splice(v,1)[0],d=all[it.id]=all[it.id]||{};
     if(k==='mine')d[c.f]={b:c.theirs,v:c.mine};else delete d[c.f];
@@ -343,7 +349,7 @@ function _plibProduct(M,id,size){
   const open=it.pos.filter(p=>porStageOf(p)!=='completed'),names=[it.name,...(it.two||[]).map(n=>n[1])],lead=_plibLead(it,v),pic=v.images[0]||(s&&s.img)||'',up=_plib.up[it.id];
   const dl=r=>`<dl class="plib-dl">${r.map(([x,y])=>`<div><dt>${x}</dt><dd>${y}</dd></div>`).join('')}</dl>`;
   const inp=(e,label,val,more,c)=>`<label class="plib-f ${c||''}"><span>${label}</span><input id="plib-e-${e}" data-e="${e}" value="${_plibEsc(val==null?'':val)}" autocomplete="off"${more||''}${dis}></label>`;
-  const tick=(e,i,z,label,on)=>`<label class="plib-ck"><input type="checkbox" id="plib-e-${e}-${i}" data-e="${e}" data-i="${i}" data-z="${z}"${on?' checked':''}${dis}><span>${_plibEsc(label)}</span></label>`;
+  const tick=(e,i,z,label,on)=>`<label class="plib-ck"><input type="checkbox" id="plib-e-${e}-${_plibEsc(i)}" data-e="${e}" data-i="${_plibEsc(i)}" data-z="${z}"${on?' checked':''}${dis}><span>${_plibEsc(label)}</span></label>`;
   const list=(l,x)=>`<datalist id="${l}">${x.map(o=>`<option value="${_plibEsc(o)}">`).join('')}</datalist>`;
   const file=(f,label,more)=>off?'':`<label class="plib-up${up?' off':''}"><input type="file" id="plib-up-${f}" data-up="${f}" accept="${_PLIB_PIC.join()}"${more||''}${up?' disabled':''}><span>${up?'Uploading':label}</span></label>`;
   const can=([g,k])=>_PLIB_KINDS.some(r=>r[1]===g&&r[2]===k)&&![_PLIB_OLD,'Sets'].includes(g),kinds=[...Object.entries(_PLIB_TREE).flatMap(([g,s])=>Object.keys(s).map(k=>[g,k])),['Sets','Co-ord sets']].filter(k=>!isNew||can(k));
@@ -358,7 +364,7 @@ function _plibProduct(M,id,size){
   const log=_plibLogs(it).reverse();
   return`<article class="plib-page"><div class="plib-side"><div class="plib-pics" data-p="${_plibEsc(it.id)}">${_plibPic({code:it.code,img:pic},900,isNew&&'No picture yet')}
       ${v.images.length?`<ul class="plib-ul">${v.images.map((u,i)=>`<li>${_plibPic({code:'',img:u},120)}${i?`<button data-k="first" data-v="${i}">Make first</button>`:'<span class="plib-mute">First picture</span>'}<button data-k="nopic" data-v="${i}" aria-label="Remove picture ${i+1}">Remove</button></li>`).join('')}</ul>`:pic?`<p class="plib-mute">This picture is from Shopify.${off?'':' One you add here is shown before it.'}</p>`:''}${file('images','Add pictures',' multiple')}</div>
-    ${isNew?'':_plibBox('chk','Details',`<ul class="plib-ul plib-chk">${_PLIB_CHECKS.map(([k,l])=>`<li class="${it.ok[k]===true?'y':it.ok[k]===false?'x':''}"><span>${l}</span><b>${it.ok[k]===true?(k==='vendor'&&!Object.keys(it.work||{}).length?'Not needed':'Saved'):it.ok[k]===false?(k==='fab'&&po.fab||k==='vendor'&&po.work&&!it.work?'Not approved':k==='bars'&&it.sizes.length&&it.sizes.every(z=>_plibBar1(it,z,M.bars).code)?'Used twice':k==='tags'&&_PLIB_MUST.some(t=>it.f[t][0]!=='-')?'Some missing':'Missing'):'Not known'}</b></li>`).join('')}</ul>`)}</div>
+    ${isNew?'':_plibBox('chk','Details',`<ul class="plib-ul plib-chk">${_PLIB_CHECKS.map(([k,l])=>`<li class="${it.ok[k]===true?'y':it.miss.includes(k)?'x':''}"><span>${l}</span><b>${!_plibChecks(it).some(c=>c[0]===k)&&!it.ok[k]?'Not needed':it.ok[k]===true?(k==='vendor'&&!Object.keys(it.work||{}).length?'Not needed':'Saved'):it.ok[k]===false?(k==='fab'&&po.fab||k==='vendor'&&po.work&&!it.work?'Not approved':k==='bars'&&it.sizes.length&&it.sizes.every(z=>_plibBar1(it,z,M.bars).code)?'Used twice':k==='tags'&&_PLIB_MUST.some(t=>it.f[t][0]!=='-')?'Some missing':'Missing'):'Not known'}</b></li>`).join('')}</ul>`)}</div>
     <div class="plib-main"><header data-p="head">${isNew?_plibNewHead(M,v):`<h2>${_plibEsc(it.name)}</h2><p><span class="plib-cd">${it.code?_plibEsc(it.code):'No code yet'}</span>${_plibState(it)}${plibApproved(a)?_plibTag('Approved by '+_plibWho(a.approved.by)+', '+_plibWhen(Date.parse(a.approved.at)),'ok'):it.wait?_plibTag('Not approved yet','warn'):''}${s?_plibTag(s.status==='active'?'On Shopify':'Shopify: '+s.status):_plibTag(D.shop?'Not on Shopify':'Shopify not loaded')}${!a&&it.code&&D.art?_plibTag('Only on Shopify','warn'):''}</p>
     ${off?`<div class="plib-note">${off}${it.code?'':_plibGiveHtml(it)}</div>`:''}${it.two?`<div class="plib-note warn"><b>Code used for two products</b><p>${it.two.map(n=>`${n[0]}: "${_plibEsc(n[1])}"`).join('. ')}.</p><p>If it is one product with a new name, nothing is wrong. If not, one of them needs its own code.</p></div>`:''}`}</header>
     ${isNew||!it.code?'':_plibBox('fam','Colours and sizes',_plibColours(M,it,off))}
@@ -375,7 +381,7 @@ function _plibProduct(M,id,size){
     <div>${_plibBox('sizes',isNew?'Sizes':'Sizes and barcodes',sizeT)}
       ${_plibBox('tags','Tags',_plibTagBox(it,v,dis,tick))}
       ${_plibBox('chart','Size chart',`${_plibImg(ch.img,900)?`<figure class="plib-chp"><a href="${_plibEsc(ch.img)}" target="_blank" rel="noopener"><img src="${_plibEsc(_plibImg(ch.img,900))}" alt="Size chart" loading="lazy"></a>${off?'':'<button data-k="nochart">Remove the picture</button>'}</figure>`:''}
-        ${ch.rows.length?`<div class="plib-tw"><table class="plib-t plib-ch"><thead><tr><th>Measure</th>${sizes.map(z=>`<th>${_plibEsc(z)}</th>`).join('')}<td></td></tr></thead><tbody>${ch.rows.map((r,i)=>`<tr><th><input id="plib-e-c${i}" data-e="sizeChart" data-i="${i}" aria-label="Measure ${i+1}" placeholder="Chest" value="${_plibEsc(r.m)}" maxlength="40"${dis}></th>${sizes.map((z,j)=>`<td><input id="plib-e-c${i}-${j}" data-e="sizeChart" data-i="${i}" data-z="${_plibEsc(z)}" inputmode="decimal" aria-label="${_plibEsc(r.m||'Measure '+(i+1))}, ${_plibEsc(z)}" value="${_plibEsc(r.v[z]||'')}" maxlength="12"${dis}></td>`).join('')}<td>${off?'':`<button data-k="norow" data-v="${i}" aria-label="Remove ${_plibEsc(r.m||'this measure')}">&times;</button>`}</td></tr>`).join('')}</tbody></table></div>`:ch.img?'':'<p class="plib-mute">No size chart yet.</p>'}
+        ${ch.rows.length?`<div class="plib-tw"><table class="plib-t plib-ch"><thead><tr><th>Measure</th>${sizes.map(z=>`<th>${_plibEsc(z)}</th>`).join('')}<td></td></tr></thead><tbody>${ch.rows.map((r,i)=>`<tr><th><input id="plib-e-c${i}" data-e="sizeChart" data-i="${i}" aria-label="Measure ${i+1}" placeholder="Chest" value="${_plibEsc(r.m)}" maxlength="40"${dis}></th>${sizes.map((z,j)=>`<td><input id="plib-e-c${i}-${j}" data-e="sizeChart" data-i="${i}" data-z="${_plibEsc(z)}" inputmode="decimal" aria-label="${_plibEsc(r.m||'Measure '+(i+1))}, ${_plibEsc(z)}" value="${_plibEsc(r.v[z]||'')}" maxlength="12"${dis}></td>`).join('')}<td>${off?'':`<button data-k="norow" data-v="${i}" aria-label="Remove ${_plibEsc(r.m||'this measure')}">&times;</button>`}</td></tr>`).join('')}</tbody></table></div>`:ch.img?'':`<p class="plib-mute">${_plibCap(it)?'A cap needs no size chart.':'No size chart yet.'}</p>`}
         <div class="plib-acts">${off?'':'<button data-k="row">Add a measure</button>'}${file('sizeChart',ch.img?'Change the picture':'Upload a picture')}</div>${ch.rows.length?'<p class="plib-mute">You can paste rows copied from a sheet into any box.</p>':''}`)}
       ${isNew?'':_plibBox('pos','Open POs',open.length?`<ul class="plib-ul">${open.map(p=>`<li><a href="#po=${encodeURIComponent(p.id||p.fbKey)}">${_plibEsc(p.id||p.fbKey)}</a><span>${_plibEsc(porStageLabel(porStageOf(p)))}${names.some(n=>_plibSame(n,p.name))&&!it.two?'':`, "${_plibEsc(p.name)}"`}</span><b>${_plibWords(phPoUnits(p).units||0,'piece')}</b></li>`).join('')}</ul>`:`<p class="plib-mute">${_plibPosOk()?'No PO is open for it.':'POs have not loaded.'}</p>`)}
       ${isNew?'':_plibBox('log','Changes',log.length?`<ul class="plib-ul">${log.slice(0,8).map(l=>_plibLog(l)).join('')}</ul>${log.length>8?`<p class="plib-mute">The last 8 of ${log.length}.</p>`:''}`:'<p class="plib-mute">Nothing was changed here yet.</p>')}</div></div>
@@ -397,9 +403,10 @@ function _plibLead(it,v){
 const _plibRow=(it,cells,pre,to)=>`<li>${pre||''}<a class="plib-who" href="${_plibHref('p',it.id,...to?[to]:[])}">${_plibPic(it,120)}<span><b>${_plibEsc(it.name)}</b><small>${_plibEsc(it.code)}${it.sold===null||!plibCanEdit()?'':', '+_plibNum(it.sold)+' sold in 28 days'}</small></span></a>${cells}</li>`;
 const _plibMore=L=>L.length>_plib.n?`<p class="plib-more"><button data-k="more">Show ${Math.min(_PLIB_PAGE,L.length-_plib.n)} more</button><span class="plib-mute">${_plib.n} of ${_plibNum(L.length)}</span></p>`:'';
 const _plibCanTick=it=>!it.two&&!_plibDrafts()[it.id]&&!_plibNeed(it,_plibView(it)).length;
+const _plibTicked=M=>_plibToApprove(M).filter(i=>_plib.tick.has(i.id)&&_plibCanTick(i)).map(i=>i.id);   // a product with typed changes, or without what it needs, is not approved by an old tick
 const _plibToApprove=M=>{const p=it=>it.po.fab||it.po.work?0:1;return _plibBest(M.items.filter(i=>i.wait)).sort((a,b)=>p(a)-p(b));};
 function _plibApprove(M){
-  const L=_plibToApprove(M),n=_plib.tick.size,ready=L.filter(_plibCanTick).length;
+  const L=_plibToApprove(M),n=_plibTicked(M).length,ready=L.filter(_plibCanTick).length;
   if(!L.length)return'<p class="plib-empty">Nothing is waiting for approval.</p>';
   return`<p class="plib-mute plib-say">The fabric type and extra work come from the last PO of the same product. Check them, then approve. They are saved on the product and apply from the next PO.</p>
     <div class="plib-bar"><b>${_plibWords(L.length,'product')} waiting, ${_plibNum(ready)} ready to approve</b>${n?`<button class="key" data-k="okmany"${n>_PLIB_MAX||_plibBusy.size?' disabled':''}>Approve ${n} ticked</button><button data-k="untick">Clear the ticks</button>${n>_PLIB_MAX?`<span class="plib-from">At most ${_PLIB_MAX} together.</span>`:''}`:ready?`<button data-k="tick">Tick the first ${Math.min(ready,_PLIB_MAX)}</button>`:''}</div>
@@ -408,7 +415,7 @@ function _plibApprove(M){
       const v=_plibView(it),need=_plibNeed(it,v),ok=_plibCanTick(it),src=x=>x?`<small class="plib-from">From ${_plibEsc(it.po.id)}</small>`:'';
       return _plibRow(it,`<span class="c" data-h="Fabric type">${v.fabricTypes.length?_plibEsc(v.fabricTypes.join(', '))+src(v.sugFab):'<span class="plib-mute">Not known</span>'}</span><span class="c" data-h="Extra work">${v.work?_plibEsc(_plibWorkText(v.work))+src(v.sugWork):'<span class="plib-mute">Not known</span>'}</span>
         <span class="plib-acts">${ok?`<button data-k="ok" data-v="${_plibEsc(it.id)}"${_plibBusy.has(it.id)?' disabled aria-busy="true"':''} aria-label="Approve ${_plibEsc(it.name)}">Approve</button>`:`<small class="plib-mute">${it.two?'Two names on this code. Open it first.':need.length?'Add '+_plibEsc(need.join(', ')):'Has changes that are not saved.'}</small>`}<a class="btn2" href="${_plibHref('p',it.id)}" aria-label="Open ${_plibEsc(it.name)}">Open</a></span>`,
-        `<label class="plib-tk"><input type="checkbox" id="plib-t-${_plibEsc(it.id)}" data-t="${_plibEsc(it.id)}" aria-label="Tick ${_plibEsc(it.name)}"${_plib.tick.has(it.id)?' checked':''}${ok?'':' disabled'}></label>`);}).join('')}</ol>${_plibMore(L)}`;
+        `<label class="plib-tk"><input type="checkbox" id="plib-t-${_plibEsc(it.id)}" data-t="${_plibEsc(it.id)}" aria-label="Tick ${_plibEsc(it.name)}"${ok&&_plib.tick.has(it.id)?' checked':''}${ok?'':' disabled'}></label>`);}).join('')}</ol>${_plibMore(L)}`;
 }
 function _plibTime(M){
   const L=_plibBest(M.items.filter(i=>i.code&&!i.ret&&i.group!==_PLIB_OLD));

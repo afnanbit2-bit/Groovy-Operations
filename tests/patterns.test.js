@@ -282,6 +282,20 @@ module.exports=async function(){
     s.ok('…and does not offer the seed card',!/ptn-seed-card/.test(a.run('renderPatternHub()')));
   }
 
+  {   // the Product Library, or another person, made records after this page was opened
+    const f=fakeFs(new Map()),a=app({globals:f.globals});
+    await a.run('loadPatternsData()');
+    f.globals.getDocs=null;const st=new Map([['articles/GP001',{code:'GP001',name:'Renamed',log:[1]}]]),g=fakeFs(st);a.ctx.getDocs=g.globals.getDocs;
+    await a.run('window.ptnSeedRegistry()');
+    s.ok('a record made meanwhile is not written over by the seed',!a.state.writes.some(w=>w.data&&w.data.code==='GP001')&&a.state.writes.some(w=>w.data&&w.data.code==='GP002'));
+  }
+  {
+    const a=app({globals:fakeFs(new Map([['articles/GP001',{code:'GP001',name:'Old',needsPattern:true,active:true}]])).globals});
+    await a.run('loadPatternsData()');a.el('ptn-edit-name').value='New';a.el('ptn-edit-needs').checked=true;a.el('ptn-edit-active').checked=true;
+    await a.run("window.ptnSaveArticle('GP001')");const w=a.state.writes.filter(x=>x.op==='update').pop();
+    s.eq('an edit writes only what was changed here',J(Object.keys(w.data).sort()),J(['name','updatedAt','updatedBy']));
+  }
+
   // ── Escaping ──────────────────────────────────────────────────────────
   s.section('stored-XSS boundary');
   {

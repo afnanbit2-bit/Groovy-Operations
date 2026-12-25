@@ -780,7 +780,7 @@ function renderPoIssueBody(po,tpl){
   let rows=need.note?`<div class="alert-banner alert-amber">${need.note}</div>`:'';
   for(const req of need.lines){
     const item=allItems.find(i=>i.code===req.itemCode);
-    if(!item){if(req.bySize)rows+=`<div class="issue-row"><div><strong>${_ilEsc(req.itemCode)}</strong> is not in the Store any more. Need: ${req.required} (${trimSizesText(req.bySize)})</div></div>`;continue;}
+    if(!item){if(req.bySize)rows+=`<div class="issue-row"><div><strong>${_ilEsc(req.itemCode)}</strong> is not in the Store any more. Need: ${req.required}${_trimSizeNote(req.bySize)}</div></div>`;continue;}
     const needed=req.required,take=trimTake(item,req);
     const bal=getBalance(item);const ok=take?take.full:bal>=needed;
     rows+=`<div class="issue-row">
@@ -793,7 +793,7 @@ function renderPoIssueBody(po,tpl){
   bodyEl.innerHTML=rows+`<button class="btn-primary" style="margin-top:10px" onclick="window.submitPoIssue()">Confirm issue for ${po.id}</button>`;
 }
 const _issChk=l=>'iss-chk-'+(l.bySize?'z-':'')+safeId(l.itemCode);   // an item can be on an ordinary line and on a by-size line
-const _trimSizeNote=b=>b?` (${trimSizesText(b)})`:'';
+const _trimSizeNote=b=>b?` (${_ilEsc(trimSizesText(b))})`:'';
 // ── PO trim issue: take `qty` out of a SIZED item (fix, Dec 2026) ──
 // The PO trim paths (submitPoIssue, submitPoBatchIssue) used to give every
 // size Math.floor(qty/sizeCount), clamped at 0, so NL4 x 400 over 4 sizes
@@ -1781,7 +1781,7 @@ async function _storeEnsureTransactions(){
 }
 const _STORE_LOADS=[
   {name:'store_items',        run:()=>fsList('store_items'),                          apply:v=>{allItems=v;}},
-  {name:'trim_templates',     run:()=>fsList('trim_templates'),                       apply:v=>{allTemplates=v;}},
+  {name:'trim_templates',     run:()=>fsList('trim_templates'),                       apply:v=>{allTemplates=v;_storeTplAt=Date.now();}},
   {name:'store_requests',     run:()=>fsList('store_requests'),                       apply:v=>{allRequests=v;}},
   // Custom categories added in-app (anything outside CAT_LABELS). When this
   // read fails, those categories and every item sitting in one disappear
@@ -1813,7 +1813,7 @@ async function _storeRunLoads(jobs){
 // `!allItems.length` used to be the "already loaded" test, so a failed
 // store_items read re-ran the WHOLE loader on every single store page
 // navigation — the last thing a quota that is already exhausted needs.
-let _storeLoadAttempted=false;
+let _storeLoadAttempted=false,_storeTplAt=0;   // when the trim lists were read (js/product-library.js uses the same copy)
 function _storeDataLoaded(){return _storeLoadAttempted||!!(allItems&&allItems.length);}
 async function loadStoreData(){
   _storeLoadAttempted=true;
@@ -2438,7 +2438,7 @@ async function _renameStoreItemCode(oldCode,newCode,newDoc){
     }
   }
   let tplCount=0;const tplBad=[];
-  try{allTemplates=await fsList('trim_templates');}catch(e){console.warn('[store] the trim lists were not read again:',e);}   // someone may have changed one since this page loaded
+  try{allTemplates=await fsList('trim_templates');_storeTplAt=Date.now();}catch(e){console.warn('[store] the trim lists were not read again:',e);}   // someone may have changed one since this page loaded
   for(const t of allTemplates.slice()){
     if(!(t.items||[]).some(i=>trimKey(_trimSwap(i,oldCode,newCode))!==trimKey(i)))continue;
     try{await trimTplWrite(t._id,was=>was&&[(was.items||[]).map(i=>_trimSwap(i,oldCode,newCode))]);tplCount++;}

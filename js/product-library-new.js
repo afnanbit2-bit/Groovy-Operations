@@ -10,7 +10,8 @@ const _PLIB_TU_OK=false;   // "Give it a code" stays off until we know how TU, t
 const _PLIB_MADE=[..._PLIB_SIZES,'One size'];   // never waist sizes
 const _plibKey=s=>(String(s).toLowerCase().match(/[a-z0-9]+/g)||[]).filter(w=>!_PLIB_PLAIN.has(w)).join(' ');
 const _plibHeldFor=name=>Object.entries(_PLIB_HELD).filter(([n])=>_plibKey(n)===_plibKey(name)).map(x=>x[1])[0]||'';
-const plibHeld=(code,name)=>/^GS0(1[6-9]|2\d|30)$/.test(code)||Object.values(_PLIB_HELD).includes(code)&&_plibHeldFor(name)!==code;   // is this code kept for something else?
+// Is this code kept for something else? GS16 and GS016-T count as GS016.
+const plibHeld=(c,name)=>{const m=/^([A-Z]+)0*(\d+)/.exec(c),n=m&&Number(m[2]),code=m?_plibPad(m[1],n):c;return m&&m[1]==='GS'&&n>15&&n<31||Object.values(_PLIB_HELD).includes(code)&&_plibHeldFor(name)!==code;};
 const _plibPad=(pre,n)=>pre+String(n).padStart(3,'0');
 /* The next number of these code letters: 1 + the highest one in every list the app holds. miss names the lists that have not loaded. */
 function plibNextCode(pre){
@@ -30,6 +31,7 @@ function plibNextCode(pre){
 /* The final code, inside the save. It reads the counter and steps past any code that a record already has, so two people at once get two codes:
    the second save sees the first one's record and runs again. codes(n): the codes of one number, for Pattern Hub's top and bottom pairs. */
 async function plibFreeCode(tx,pre,codes){
+  if(typeof _posLoadFailed!=='undefined'&&(_posLoadFailed||[]).includes('pos'))throw _plibStop('The POs could not be loaded, so a used code could be given twice. Reload the app first.');
   const s=await tx.get(doc(db,'tac_categories',pre)),cat=s.exists()?s.data():null;
   for(let n=Math.max(plibNextCode(pre).n,cat&&cat.nextNumber||0),i=0;i<100;n++,i++){
     const list=codes?codes(n):[_plibPad(pre,n)];
@@ -64,7 +66,7 @@ async function plibCreate(approve){
   const jobs=[{make:pre,name:want.name[1],want,approve}],src=v.family&&!M.fam[v.family]&&v.family.split('.')[0];
   if(src)jobs.push({code:src,name:(M.by.get(src)||{}).name||src,want:{family:[null,v.family]}});   // the first new colour also puts the old one in the group
   const r=await _plibWrite(jobs);
-  if(r.ok)_plibDone('new',sent,r.codes[0]);
+  if(r.ok){_plibDone('new',sent,r.codes[0]);_plibNewGone();}
   return r;
 }
 async function _plibCreateNow(approve){
@@ -107,7 +109,7 @@ async function _plibAddColour(v,it){
   if(all.new&&!await poAsk('A new product is already started and not created. Throw it away?',{ok:'Throw it away',no:'Keep it'}))return;
   const d={};['name','group','kind','style','seasons','fabricTypes','work','leadDays','sizeChart','sizes','trims',...Object.keys(_PLIB_F).filter(f=>f.startsWith('tags.')&&f!=='tags.color')].forEach(f=>{const x=f==='name'?_plibBase(w.name):w[f];if(_plibStr(x)!=='null')d[f]={b:null,v:JSON.parse(JSON.stringify(x))};});
   d.sizes={b:null,v:_plibClean('sizes',w.sizes)};d.family={b:null,v:it.family||it.code+'.'+Date.now().toString(36)};   // the text starts with the code of the first colour
-  all.new=d;_plibDrKeep();_plib.msg=null;location.hash=_plibHref('new');
+  all.new=d;_plibNewGone();_plibDrKeep();_plib.msg=null;location.hash=_plibHref('new');
 }
 async function _plibJoin(v,it){
   const M=_plibModel(),typed=String(_plib.jc||'').trim().toUpperCase(),codes=[..._plib.jn,...typed?[typed]:[]].filter(c=>c!==it.code),bad=codes.find(c=>!M.by.get(c)||!M.by.get(c).code);
@@ -140,7 +142,7 @@ function _plibBulkWant(B){   // {field:[,function of the saved value]}
     if(max<2)return B.do==='add'?x:now===x?null:now;
     const l=(now||[]).filter(y=>y!==x&&(B.do==='less'||_plibBeside(k,x,y)));if(B.do==='less')return l.length?l:null;
     if(l.length>=max)throw _plibStop(`it already has ${max} for "${_PLIB_TAGS[k][0]}".`);
-    return(now||[]).includes(x)?now:[...l,x];
+    return(now||[]).includes(x)?now:_plibLed(k,[...l,x]);
   }]};
 }
 async function plibBulk(ids,want){   // gives the products that were not changed, by name

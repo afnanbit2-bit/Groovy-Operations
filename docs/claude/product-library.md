@@ -49,7 +49,7 @@ updatedAt    ISO text, updatedBy 'afnan'
 - Drafts: localStorage `groovy-plib-draft:<user>`, kept until Save or Undo, also after a reload.
 - A Shopify product with no record gets one on its first save, in the shape Pattern Hub makes, with `category` = the code letters. `tac_categories.nextNumber` moves past it if it was not already (Pattern Hub refuses to make a code that exists).
 - A code used for two products asks before its first save, and cannot be ticked in "To approve".
-- Approving needs a picture, a code, a fabric type and an answer on extra work with vendors. It saves the suggestions shown. Removing the fabric type takes the approval away. New PO does not check the approval yet.
+- Approving needs a picture, a code, a fabric type and an answer on extra work with vendors. It saves the suggestions shown. The approval goes when the fabric type, the answer on extra work or a vendor is removed. An old tick in "To approve" does not count for a product with typed changes. New PO does not check the approval yet.
 - Making time: `leadDays`, else the average of the last 3 finished flow:2 POs of this product (`releasedAt` to `stages.qc.doneAt`, both written by the flow itself), else 10 days + 3 printing + 3 embroidery + 4 garment dye. Fewer than 3 finished: the rule. `_siAxLeadTime` in js/shopify.js is separate and unchanged.
 - The product page is made of `data-p` parts; `_plibPut` redraws only a part that changed. Typing never redraws; `_plibEdit` marks the part so the next draw takes the typed text.
 
@@ -57,7 +57,9 @@ updatedAt    ISO text, updatedBy 'afnan'
 - A draft with the id `new` until Create. It needs a name, a category and one size. Creating asks first if the same name and colour exists.
 - One place gives codes for the library, New PO and Pattern Hub. `plibNextCode(letters)` shows the next one: the highest of `articles`, the Shopify copy with its barcodes, the New PO list, POs, Pattern Hub's lists, `tac_categories.nextNumber` and `_PLIB_FLOOR`. `miss` names a list that has not loaded; the library then refuses.
 - `plibFreeCode(tx, letters)` decides inside the save: it reads the counter and steps past any code in `articles`, `products` or `shopify_articles`. Two people at once get two codes.
-- `plibHeld(code, name)`: GS016 to GS030 and the seven codes in `_PLIB_HELD` are kept. Only the named product may take one of the seven.
+- When the answer to a save is lost, Firestore runs it again, or the person presses again: the record of the first try is recognised (`_plibTry`, in New PO `_npTry`), so there is never a second product.
+- `plibFreeCode` gives no code when the POs could not be read. A typed code (New PO, Pattern Hub) is refused when another product has it.
+- `plibHeld(code, name)`: GS016 to GS030 and the seven codes in `_PLIB_HELD` are kept, however they are typed (GS16, GS016-T). Only the named product may take one of the seven.
 - The letters come from `_PLIB_KINDS` (category, sub-category, sometimes style or design). A missing `tac_categories` record (GSW) is made in the same save.
 - "Give it a code" for an uncoded Shopify product is off while `_PLIB_TU_OK` is false.
 - Top and bottom pairs (-T, -B) are made in Pattern Hub, not here.
@@ -70,6 +72,7 @@ updatedAt    ISO text, updatedBy 'afnan'
 - `settings/product_tags` = `{lists:{fabric:{add:[],names:{Cotton:'shown name'},hide:[]}, 'Tops > Shirts':{...styles}}, updatedAt, updatedBy}`; Afnan and Ammar only. Products keep the first name (the id), so a new name changes no product. Hidden = cannot be picked, products keep it.
 - The default lists match `tests/fixtures/product-tags-vocab.json` (checked by the test).
 - Filters live in the link: `show, q, cat, sub, style, season` and one key per tag, repeated for several. Same tag = or, different tags = and. The number beside a choice counts with all other filters on.
+- A wash look brings "Garment dye" along, except "Gradient" and "Not known" (`_PLIB_LEAD`).
 - "Tags" is filled when style, colour, fabric and design are set (`_PLIB_MUST`). An empty tag says what empty means (`_PLIB_TAGS[k][3]`), such as "Not washed". "Basic" stands alone, or in the design list also with "Embroidered" (`_PLIB_ALONE`, `_plibBeside`).
 
 **Trims**
@@ -99,6 +102,8 @@ One record in `trim_templates` for each product code, shared with the Store and 
 - The Store's own form keeps by-size lines as they are and links to the library to change them. A new code for a store item, and an approved exchange, also reach inside the sizes. An approved new total for a by-size line changes that request only.
 
 **Rules**
+- A cap (`kind` Headwear, `_plibCap`) needs no trims and no size chart: its count is out of 7, and the Trims tab leaves it out until it has trims. Caps are not for New PO; New PO itself does not check this yet.
+- When `articles` did not load, what is not seen is "Not known" for every detail.
 - A detail that did not load, or cannot be known, is "Not known". Never 0 and never "Missing" (`it.ok[x]===null`).
 - `_plibSame` decides whether two names are one product. Different names under one code are shown, never corrected. It can be wrong when a product is renamed, so the note says so.
 - Fabric type and extra work come from the newest PO that is not cancelled and whose name is this product. They are marked "not approved yet" and still count as missing. An old PO's washing copy is read as garment dye.
@@ -109,7 +114,7 @@ One record in `trim_templates` for each product code, shared with the Store and 
 - First open: `articles` + `shopify_articles` + `inventory_article_meta` + `trim_templates` once each, plus 5 single documents (two are the season and tag lists, read again every 12 hours or on Refresh).
 - Later opens: 4 small reads and whatever changed; none within 5 minutes. `shopify_articles` is read again only when its daily stamp moves.
 - Everything again after 12 hours or on Refresh. That is also when a deleted article goes.
-- Every save of a trim list sets `updatedAt`, so between two full reads only the changed ones are read. If the Store has them in memory, those are used, plus the last 24 hours.
+- Every save of a trim list sets `updatedAt`, so between two full reads only the changed ones are read. If the Store read them less than 12 hours ago (`_storeTplAt`), those are used, plus what changed since.
 - `store_items`: the Store's copy when it is loaded, else one read an hour, only on the pages about trims.
 - Raees reads `articles`, `shopify_articles` with its stamp, `trim_templates`, the sales totals and `store_items`. Nothing else.
 

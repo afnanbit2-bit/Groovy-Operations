@@ -857,8 +857,15 @@
 - Device copy key is `plib2`: the copy of part 1 has other trim fields.
 - Default tag lists follow the tagging thread's vocab.json of 25 Dec 12:26 UTC (`washed` can be two). Tags are still NOT imported.
 
+## Last review (sw v520)
+- Caps: no trims, no size chart, "7 of 7", not for New PO (Afnan). New PO and "To approve" are not changed for caps.
+- Fixed: two products after a lost answer; Store trim copy older than 12 hours taken as today's list; unticking a saved "No extra work" stopped Save; approval stayed without extra work or vendor; old ticks approved half typed drafts; a late picture landed on the next new product; kept codes typed as GS16; no code when the POs failed; season and tag names not escaped; Back from Production Ops and Inventory skipped the product.
+- Pattern Hub: the seed reads again before it writes; an edit writes only the changed fields; a typed code of another product is refused.
+- Emulator: catalogue job with 700 codes and 28,500 variants passes; mergeFields replaces `variants` whole and keeps other fields. `articles_rollup` holds at most 200 products with no code.
+- vocab.json changed at 12:37 UTC on 25 Dec ("Flared" is now "Bootcut"); code and fixture follow md5 96353711d2d5ba2ed5f51b21f7b8f14b.
+
 ## Next
-- New PO reads the approval and the library list. Import the tags. TU answers on codes.
+- New PO reads the approval and the library list, and leaves caps out. Import the tags. TU answers on codes.
 
 ## Three small repairs (25 Dec 2026, branch claude/project-thread-fh8y4g, sw v515)
 ### Goal

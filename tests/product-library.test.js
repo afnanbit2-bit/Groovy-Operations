@@ -44,7 +44,8 @@ function app(o){
       if(box.fail)throw box.fail;
       const w=[],r=await fn({get:async x=>{const y=S[x.n][x.id];return{exists:()=>!!y,data:()=>clone(y)};},set:(x,v)=>w.push(['set',x,v]),update:(x,v)=>w.push(['update',x,v])});
       if(box.slow)await box.slow;
-      w.forEach(([op,x,v])=>{assertSafe(v);const y=op==='set'?{}:S[x.n][x.id];if(!y)throw new Error('no document');S[x.n][x.id]=Object.assign(y,clone(v));tx.push({op,at:x.n+'/'+x.id,v});});return r;},
+      w.forEach(([op,x,v])=>{assertSafe(v);const y=op==='set'?{}:S[x.n][x.id];if(!y)throw new Error('no document');S[x.n][x.id]=Object.assign(y,clone(v));tx.push({op,at:x.n+'/'+x.id,v});});const l=box.lost;box.lost='';if(l==='again')return A.ctx.runTransaction(d,fn);if(l)throw new Error('net');   // saved, but the answer never came: the SDK runs it again, or gives up
+      return r;},
     allPOs:o.pos||POS,_posLoadAt:1,_posLoadFailed:[],
     collection:(d,n)=>({n}),query:(c,w)=>({n:c.n,w}),where:(f,op,val)=>({f,op,val}),doc:(d,n,id)=>({n,id}),
     getDocs:async q=>({metadata:{fromCache:!!o.offline},docs:read(q.n,Object.entries(S[q.n]).filter(e=>!q.w||(q.w.op==='=='?e[1][q.w.f]===q.w.val:e[1][q.w.f]>q.w.val))).map(([id,d])=>({id,data:()=>d}))}),
@@ -430,5 +431,40 @@ module.exports=async function(){
   eq(A.run("_nextProductCode('GS')"),'GS031','the same next code');A.S.articles.GS031={code:'GS031',name:'Made in the library'};await add('New One','GS031');eq(Object.keys(A.S.products),['GS032'],'a code the library used meanwhile is stepped over');
   await add('Another','GS031',true);await add('Another','GS025',true);eq(Object.keys(A.S.products),['GS032'],'a typed code that is used or kept is refused');await add('Made in the Library','GS031',true);eq(A.S.products.GS031.name,'Made in the Library','the library product itself can be added to the list');
   start(A);eq((await create(A)).codes,['GS033'],'and the library steps over what New PO made');
+  s.section('The last review');
+  const capApp=async()=>{const S=store();S.articles.GHW001={code:'GHW001',name:'Night Cap',active:true,style:'Caps',seasons:['winter'],images:['https://a.b/c.jpg'],fabricTypes:['Twill'],work:{},sizes:['One size'],bars:{'One size':'GHW001-ONE'},tags:{color:['Black'],fabric:'Cotton',design:['Basic']},updatedAt:'2026-01-01T00:00:00.000Z'};return make({store:S});};
+  A=await capApp();const cap=()=>A.M().by.get('GHW001');ok(!cap().miss.length&&/Complete/.test(A.run("_plibState(_plibModel().by.get('GHW001'))")),'a cap needs no trims and no size chart');
+  h=A.run("_plibProduct(_plibModel(),'GHW001')");ok((h.match(/Not needed/g)||[]).length===3&&/A cap needs no trims/.test(h)&&/A cap needs no size chart/.test(h),'and its page says so');ok(!/GHW001/.test(A.run('_plibTrimsTab(_plibModel())')),'it is not asked for in the Trims tab');
+  delete A.S.articles.GHW001.seasons;await A.load('all');ok(/>?6 of 7 filled/.test(A.run("_plibState(_plibModel().by.get('GHW001'))"))&&/ of 9 filled/.test(A.run("_plibState(_plibModel().by.get('GP001'))")),'counted out of 7, the others out of 9');
+  B=app();B.bad.add('articles');await B.load();ok(B.M().items.every(i=>!i.miss.length&&Object.values(i.ok).every(x=>x!==false)),'the records did not load: nothing is called missing');ok(/Details not loaded/.test(B.run('_plibProducts(_plibModel())')),'and the cards say so');
+  eq(B.run("_plib.f.show='shop';_plibFind(_plibModel()).L.length"),0,'and nothing is called "Only on Shopify"');
+  // Production Ops and Inventory replace the address they find, inside showPage
+  {const H=[],Z=loadApp({files:['js/ph-core.js','js/por-core.js','js/trims.js','js/product-library.js'],currentPage:'library',globals:{localStorage:{getItem:()=>null,setItem(){}},history:{},startApp:async()=>{}}});Z.ctx.location.hash='#library/p/GP001';
+   Object.assign(Z.ctx.history,{pushState:(a,b,x)=>{H.push(['push',Z.ctx.location.hash]);Z.ctx.location.hash=/#/.test(x)?x:'';},replaceState:(a,b,x)=>{H.push(['replace',Z.ctx.location.hash]);Z.ctx.location.hash=x;}});
+   const real=require('fs').readFileSync(__dirname+'/../js/product-library.js','utf8').split('(function(){\n  const show=window.showPage;')[1];Z.ctx.window.showPage=id=>{Z.run(`currentPage=${J(id)}`);Z.ctx.history.replaceState(null,'','#prodops/overview');};
+   Z.run('(function(){\n  const show=window.showPage;'+real);Z.ctx.window.showPage('prod-ops');eq(H,[['push','#library/p/GP001'],['replace','']],'leaving keeps the product in the history, so Back returns to it');}
+  // a lost answer
+  for(const how of ['again','stop']){A=await make();start(A);nset(A,'trims',[{itemCode:'L1',itemName:'Main label',qtyPerPiece:1,pricePerUnit:5}]);A.box.lost=how;r=await create(A);if(how==='stop'){ok(r.err&&draft(A).new,'the answer is lost: said, the draft stays');nset(A,'colour','Late');r=await create(A);}
+    eq([r.codes,Object.keys(A.S.articles).filter(x=>/^GS03/.test(x)),draft(A),A.S.trim_templates['TT-GS031'].log.length],[['GS031'],['GS031'],{},1],'saved but the answer was lost ('+how+'): one product, not two');}
+  eq([A.S.articles.GS031.colour,A.S.articles.GS031.log.map(l=>l.f)],['Late',['new','colour']],'and what was changed in between is saved on it');
+  A=await po();A.box.lost='again';await add('Lost One','GS031');eq(Object.keys(A.S.products),['GS031'],'New PO too');A.box.lost='stop';await add('Lost Two','GS032');await add('Lost Two','GS032');eq(Object.keys(A.S.products),['GS031','GS032'],'also when it is pressed again');
+  A.run("allPOs=[...allPOs,{id:'PO-77',code:'GS040',name:'Other Shirt'}]");await add('My Shirt','GS040',true);ok(!A.S.products.GS040&&/PO-77/.test(A.el('np-code-hint').textContent),'a typed code that is on a PO of another product is refused');
+  eq(A.run("['GS16','GS0016','GS016-T','GP0104','GS15','GS31'].map(c=>plibHeld(c,'x'))"),[true,true,true,true,false,false],'a kept number is kept however it is typed');
+  A.run("_posLoadFailed=['pos']");await add('Blind','GS050');ok(!Object.values(A.S.products).some(x=>x.name==='Blind'),'no code when the POs could not be read');
+  // approval
+  A=await make();await save(A,'GP001',true);set(A,'GP001','work',null);await save(A,'GP001');eq([A.S.articles.GP001.work,A.S.articles.GP001.approved],[null,null],'no answer on extra work any more: not approved any more');
+  A=await make();A.run("_plib.tick.add('GP001')");set(A,'GP001','colour','Half typed');h=A.run('_plibApprove(_plibModel())');A.run("_plib.r={tab:'approve',a:[]}");await A.run("_plibDo('okmany')");ok(!A.S.articles.GP001.approved&&!A.S.articles.GP001.colour&&!/ checked/.test(h),'an old tick does not approve a product with typed changes');
+  // pictures
+  A=await make();start(A);let pic;A.ctx.uploadToCloudinary=()=>new Promise(x=>{pic=x;});A.run("__u=_plibUpload([{type:'image/png',size:9,name:'a.png'}],'new','images')");A.ctx.poAsk=async()=>true;A.run("_plib.r={tab:'new',a:[]}");await A.run("_plibDo('undo')");start(A,{name:'The next one'});pic('https://a.b/old.jpg');await A.run('__u');
+  ok(!draft(A).new.images,'a picture that was still uploading does not land on the next new product');
+  // the Store's copy of the trims
+  A=app();A.run("allTemplates=[{_id:'t1',productCode:'GP001',productName:'Orbit Lantern Tee',items:[]}];_storeLoadErrors={};_storeLoadAttempted=true;allItems=[{code:'L1',name:'Main label'}];_storeTplAt=Date.now()-3*86400000");await A.load();ok(!!A.M().by.get('GP001').trims,'a Store copy of three days ago is not taken as today\'s list');
+  A=app();A.run("allTemplates=[{_id:'t1',productCode:'GP001',productName:'Orbit Lantern Tee',items:[]}];_storeLoadErrors={};_storeLoadAttempted=true;allItems=[{code:'L1',name:'Main label'}];_storeTplAt=Date.now()-3600000");A.S.trim_templates.t2.updatedAt=Date.now()-1800000;await A.load();eq([A.count().trim_templates,A.M().by.get('GS010').tpl.id],[1,'t2'],'one of today is, plus what changed since');
+  A.ctx.__gvSignOutStarted=true;A.ctx.window.__gvSignOutStarted=true;A.box.cache=null;set(A,'GP001','colour','x');await save(A,'GP001');ok(!A.box.cache,'signing out: nothing is put back on the device');
+  // escaping
+  const Y='a"><img src=x onerror=1>';A=await make();A.S.settings.product_seasons={list:[{id:'spring',name:Y,start:'02-01'},{id:'summer',name:'S',start:'05-01'}],updatedAt:'1'};A.S.settings.product_tags={lists:{color:{add:[Y]}},updatedAt:'1'};A.S.articles.GP001.seasons=['spring'];A.S.articles.GP001.tags={color:[Y]};await A.load('all');h=A.run(pages);ok(h.includes('a&#34;&#62;')&&!/<img src=x/.test(h),'a season name and a new tag cannot carry code');
+  // garment dye
+  A=await make();A.run("_plib.r={tab:'p',a:['GP001']}");const wash=(x,i)=>{A.run(`_plibEdit({dataset:{e:'tags.washed',i:${J(i)}},value:${J(x)},closest:()=>null})`);return view(A,'GP001')['tags.washed'];};
+  eq([wash('Gradient','+'),wash('Faded','+'),wash('','Garment dye'),wash('','Faded')],[['Gradient'],['Garment dye','Faded'],['Garment dye','Faded'],['Garment dye']],'a wash look brings Garment dye along, a gradient does not');
   return s;
 };
