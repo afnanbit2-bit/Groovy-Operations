@@ -1696,8 +1696,17 @@ async function fsSet(col,id,data){
 }
 async function fsAdd(col,data){
   const id=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-  await fsSet(col,id,data);
-  return id;
+  try{await fsSet(col,id,data);return id;}catch(e){if(!e||e.name!=='TypeError')throw e;}   // only a lost connection goes on: the record may be saved
+  for(let n=1;n<4;n++){
+    await new Promise(r=>setTimeout(r,n*1000));
+    try{
+      const tok=await getStoreToken(),r=await fetch(`${_FS_BASE}/${col}/${encodeURIComponent(id)}`,{headers:{Authorization:`Bearer ${tok}`}});
+      if(r.ok)return id;
+      if(r.status===404){await fsSet(col,id,data);return id;}
+      break;
+    }catch(e){if(!e||e.name!=='TypeError')throw e;}
+  }
+  throw new Error('The connection dropped, so it is not known if this was saved. Refresh and look first, before you save it again.');
 }
 async function fsDelete(col,id){
   const tok=await getStoreToken();
