@@ -1167,6 +1167,7 @@ async function _gpSubmitRun(){
       made=await createWithNextId(mintDoc);
     }
     const gpId=made.id,payload=made.record;
+    let notPosted=false;
     if(isSale&&saleObj&&saleObj.amount>0){
       // The sale's money lands in Store Accounts (js/store-accounts.js) as a
       // cash-in against the customer. typeof-guarded: a build without the
@@ -1175,21 +1176,85 @@ async function _gpSubmitRun(){
         if(typeof acctPostSale==='function'){
           const row=await acctPostSale({account:saleObj.account,amount:saleObj.amount,customer:saleObj.customer,ref:gpId,category:kind==='fabric'?'Fabric sale':(kind==='item'?'Item sale':'Garment sale'),note:`${article} · ${_gpFmtQ(kind==='fabric'?payload.fabricQty:payload.totalUnits)} ${_gpUnitLabel(payload)} @ ₨${saleObj.rate}`,date:baseFields.date||''});
           if(row&&row._id){await updateDoc(doc(db,'gatepasses',gpId),{cashLedgerId:row._id});payload.cashLedgerId=row._id;}
-          else showToast('Pass saved — record the sale in Store Accounts (it was not posted).',true);
-        }else showToast('Pass saved — Store Accounts is not loaded, record the sale there.',true);
-      }catch(e){showToast('Pass saved, but the sale was not posted to Accounts: '+e.message,true);}
+          else notPosted=true;
+        }else notPosted=true;
+      }catch(e){notPosted=true;console.warn('[gate pass] sale not posted',e);}
+      if(notPosted)_gpSaleMissed.push({id:gpId,amount:saleObj.amount,customer:saleObj.customer});   // stays on screen until the person presses OK
     }
     await logActivity('Gate pass issued',`${gpId} — ${article} · ${GP_REASON_LABEL[reason]||reason} → ${destFinal}${kind==='fabric'?' (fabric · '+_gpOutwardFabRolls.length+' rolls)':''}${isSale?' · sale Rs '+(saleObj?saleObj.amount:0):''}`);
     // Stage 5: no loadData() here. The pass is already in hand (the transaction returned the record it
     // wrote) and the fabric engine has patched the stock it changed, so re-reading seven collections
     // (2,251 documents) bought nothing. Fallback to the old reload only if the helper is missing.
     if(!(typeof gplAfterIssue==='function'&&gplAfterIssue(payload)))await loadData();
-    if(isSale&&typeof window.generateGPPdf==='function'){showToast(gpId+' issued ✓ · printing bill');window.generateGPPdf(gpId);}
+    if(isSale&&typeof window.generateGPPdf==='function'){showToast(gpId+(notPosted?' issued, but the money is NOT in Store Accounts yet · printing bill':' issued ✓ · printing bill'),notPosted);window.generateGPPdf(gpId);}
     else showToast(gpId+' issued ✓');
     // Stage 7: stay on the form and offer "Add another article for <party>" (the pass is already in memory); else the old reload.
     if(!(typeof gpnAfterIssue==='function'&&gpnAfterIssue(payload)))window.showPage('gatepass');
+    gpPaintUnposted();
   }catch(e){showToast('Error: '+e.message,true);}
 }
+
+// ── Sales that never reached Store Accounts ─────────────────────────────────
+// Only an owner or the store may write the books (_acctCanEntry, and the rules), so a sale issued by
+// anyone else is a pass and a bill with no money entry. Two things make that visible: a notice that stays
+// for the person who issued it, and a list for the people who may record it. The list is DERIVED on every
+// paint (nothing is stored): a sale pass with an amount, not removed, with no cashLedgerId and no Store
+// Accounts entry that names the pass. Months already closed are not loaded, so they are left out and counted.
+let _gpSaleMissed=[],_gpUnpostedHtml='',_gpPosting={};
+function _gpCanPostSales(){return typeof _acctCanEntry==='function'&&typeof acctPostSale==='function'&&_acctCanEntry();}
+function gpUnpostedSales(){
+  const named=new Set();
+  acctEntries.forEach(e=>{if(e&&e.status!=='void')[e.saleRef,e.ref].forEach(x=>{const k=String(x||'').trim().toUpperCase();if(k)named.add(k);});});
+  const all=(Array.isArray(allPasses)?allPasses:[]).filter(p=>p&&p.sale&&typeof p.sale==='object'&&Number(p.sale.amount)>0&&!p.cashLedgerId&&!p.voided&&!p.cancelled&&!named.has(String(p.id).toUpperCase()));
+  const lastClosed=acctCloses.length?String(acctCloses[acctCloses.length-1].month):'';
+  const closed=p=>!!lastClosed&&String(p.date||'').slice(0,7)<=lastClosed;
+  return{open:all.filter(p=>!closed(p)).sort((a,b)=>(b.ts||0)-(a.ts||0)),older:all.filter(closed).length};
+}
+function _gpRs(n){return'Rs '+Math.round(Number(n)||0).toLocaleString('en-US');}
+function gpUnpostedInner(){
+  const box=(tone,inner)=>`<div class="card" role="${tone==='bad'?'alert':'region'}" style="border:1px solid var(--accent-${tone==='bad'?'urgent':'warning'});margin-bottom:12px">${inner}</div>`;
+  let h='';
+  if(_gpSaleMissed.length)h+=box('bad',_gpSaleMissed.map(m=>`<div style="font-size:14px;margin-bottom:4px"><b>${_gpEsc(m.id)}</b> is issued, but ${_gpRs(m.amount)} from ${_gpEsc(m.customer)} is <b>not in Store Accounts</b>.</div>`).join('')
+    +`<div style="font-size:13px;color:var(--muted);margin:6px 0 10px">${_gpCanPostSales()?'Record it from the list below.':'Tell the store or an owner. They see it in a list on this page and can record it.'}</div><button type="button" class="btn-outline" style="min-height:40px;padding:8px 18px" onclick="window.gpSaleMissedOk()">OK, understood</button>`);
+  if(!_gpCanPostSales()||!_acctLoaded)return h;
+  if(_acctLoadErr)return h+box('warn','<div style="font-size:14px">Store Accounts could not be read, so sales without a money entry cannot be listed now.</div>');
+  const u=gpUnpostedSales();
+  if(!u.open.length)return h;
+  const sum=u.open.reduce((n,p)=>n+(Number(p.sale.amount)||0),0);
+  return h+box('warn',`<details${_gpSaleMissed.length?' open':''}><summary style="cursor:pointer;font-size:14px;font-weight:700;min-height:32px">${u.open.length} sale${u.open.length===1?'':'s'} not in Store Accounts · ${_gpRs(sum)}</summary>
+    <div style="font-size:13px;color:var(--muted);margin:6px 0">The pass and the bill were given, but no money entry names the pass. If you wrote it by hand, put the pass number in that entry's reference and it leaves this list.${u.older?` ${u.older} older sale${u.older===1?' is':'s are'} in closed months and not checked here.`:''}</div>
+    ${u.open.map(p=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border)">
+      <div style="min-width:0;font-size:14px;overflow-wrap:anywhere"><b>${_gpEsc(p.id)}</b> · ${_gpRs(p.sale.amount)} · ${_gpEsc(p.sale.customer||p.dest||'')}<div style="font-size:12px;color:var(--muted)">${_gpEsc(p.date||'')} · ${_gpEsc(p.article||'')} · issued by ${_gpEsc(p.issuer||p.name||'—')} · paid into ${_gpEsc(p.sale.account||'cash')}</div></div>
+      <button type="button" class="btn-outline" style="min-height:40px;padding:8px 14px" onclick="window.gpPostSale('${_gpSafeId(p.id)}')">Record in Store Accounts</button>
+    </div>`).join('')}</details>`);
+}
+function gpPaintUnposted(){
+  const el=document.getElementById('gp-unposted');if(!el)return;
+  if(_gpCanPostSales()&&!_acctLoaded&&!_acctLoading)loadAccountsData().then(gpPaintUnposted,()=>{});
+  const h=gpUnpostedInner();
+  if(h!==_gpUnpostedHtml||(h&&!el.innerHTML)){_gpUnpostedHtml=h;el.innerHTML=h;}   // unchanged = left alone, so an open list stays open
+}
+window.gpSaleMissedOk=function(){_gpSaleMissed=[];gpPaintUnposted();};
+window.gpPostSale=async function(id){
+  const p=allPasses.find(x=>x&&x.id===id);
+  if(!p||!p.sale||!_gpCanPostSales()||_gpPosting[id])return;
+  if(!confirm(`Record ${_gpRs(p.sale.amount)} from ${p.sale.customer||'the customer'} for ${id} in Store Accounts, dated ${p.date||'today'}?\n\nFirst make sure nobody wrote this sale there by hand, or it counts twice.`))return;
+  _gpPosting[id]=true;
+  try{
+    // Look at the pass and the books as they are now: another person may have recorded it a minute ago.
+    const s=await getDoc(doc(db,'gatepasses',id)),live=s.exists()?s.data():null;
+    await loadAccountsData(true);
+    if(_acctLoadErr)throw new Error('Store Accounts could not be read');
+    if(live)Object.assign(p,live);
+    if(!live||!gpUnpostedSales().open.some(x=>x.id===id)){showToast(id+' is already recorded or was removed. Nothing was added.',true);return;}
+    const row=await acctPostSale({account:live.sale.account,amount:live.sale.amount,customer:live.sale.customer,ref:id,category:live.gpType==='fabric'?'Fabric sale':(live.gpType==='item'?'Item sale':'Garment sale'),note:`${live.article||''} · recorded later from the gate pass`,date:live.date||''});
+    if(!row||!row._id)return;   // acctPostSale has said why
+    try{await updateDoc(doc(db,'gatepasses',id),{cashLedgerId:row._id});p.cashLedgerId=row._id;}catch(e){console.warn('[gate pass] entry id not kept on the pass',e);}   // the entry names the pass, so it still leaves the list
+    _gpSaleMissed=_gpSaleMissed.filter(m=>m.id!==id);
+    showToast(id+' recorded in Store Accounts ✓');
+  }catch(e){showToast('Not recorded: '+(e&&e.message||e),true);}
+  finally{delete _gpPosting[id];gpPaintUnposted();}
+};
 
 // ── Gate Pass tab switcher ──
 window.switchGPTab=function(tab){

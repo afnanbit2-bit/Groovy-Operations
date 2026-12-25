@@ -263,7 +263,7 @@ function gpnPage() {
   return '<div class="page-head"><div class="page-title">Gate Pass</div>'
     + '<div class="gpn-head-actions">' + _gpnBtn('plus', 'New pass', 'window.gpnNewPass()', { cls: 'gpn-primary', id: 'gpn-new-btn' })
     + (canSettings ? _gpnBtn('gear', 'Settings', 'window.gpnSettings()', { id: 'gpn-settings-btn' }) : '') + '</div>'
-    + '<div id="gp-fresh" class="gpl-fresh">' + (typeof gplStripHtml === 'function' ? gplStripHtml() : '') + '</div></div>'
+    + '<div id="gp-fresh" class="gpl-fresh">' + (typeof gplStripHtml === 'function' ? gplStripHtml() : '') + '</div></div><div id="gp-unposted"></div>'
     + '<div class="gpn-find" id="gpn-find-wrap"><label class="gpn-find-label" for="gpn-find">Find a pass</label><div class="gpn-find-box">' + gpnIcon('search', 18)
     + '<input id="gpn-find" type="search" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="gpn-find-res" placeholder="GP number, party, article, PO, roll" oninput="window.gpnFindInput(this.value)" onkeydown="window.gpnFindKey(event)" onfocus="window.gpnFindInput(this.value)"></div>'
     + '<div id="gpn-find-res" class="gpn-find-res" role="listbox" aria-label="Matching passes" style="display:none"></div></div>'
@@ -786,4 +786,4 @@ if (typeof _gpnOrigStartApp === 'function') {
   } catch (e) { console.warn('[gp-nav] init', e); }
 })();
 // Opening the page with a #gp= link: open the pass once the shell is up.
-function gpnAfterRender() { try { if (gpnParseHash() && typeof session !== 'undefined' && session) _gpnT(function () { const id = gpnParseHash(); if (id) window.gpnOpen(id); }, 0); } catch (e) { } }
+function gpnAfterRender() { try { if (typeof gpPaintUnposted === 'function') _gpnT(gpPaintUnposted, 0); } catch (e) { } try { if (gpnParseHash() && typeof session !== 'undefined' && session) _gpnT(function () { const id = gpnParseHash(); if (id) window.gpnOpen(id); }, 0); } catch (e) { } }
