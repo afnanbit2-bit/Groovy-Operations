@@ -14,11 +14,17 @@ fragment `login — the sign-in screen and the fingerprint lock`.
   time the installed app is closed — so everyone retyped their password on
   every open. The restore now finds the account by the signed-in **email**
   and follows the person's choice (`_authRestoreDecision`, pure, tested):
-  Remember me ticked → `browserLocalPersistence` + flag
+  Remember me ticked → `_authKeepIn()` (IndexedDB, else `browserLocalPersistence`) + flag
   `groovy-keep-signed-in='1'`; unticked → `browserSessionPersistence`. A
   session from the old build with no flag is kept only if the old build had
   remembered that username. `setPersistence` and both persistences are
   bridged in `index.html`.
+- **A second tab no longer signs the first one out** (Dec 2026). `getAuth()`
+  moves a sign-in it finds in localStorage to IndexedDB, and the tab that made
+  it lost its user. A kept sign-in now goes to IndexedDB at once, where
+  `getAuth()` (this app and the HRM portal) looks first. When the sign-in does
+  end under an open app, `_authGone` shows a bar: "You are not signed in any
+  more, so nothing can be saved." The page is not reloaded by itself.
 - **THE APP NEVER STORES A PASSWORD.** "Save password" is the phone's own
   manager: the login is a real `<form>` (`autocomplete=username` /
   `current-password`, a submit button — the password field no longer calls

@@ -2864,7 +2864,7 @@ onAuthStateChanged(auth,async user=>{
   }else if(!user&&!session){
     document.getElementById('scr-login').style.display='flex';if(typeof authSignupOnLoginShown==='function')authSignupOnLoginShown();
     if(typeof _loginAutoFinger==='function')_loginAutoFinger();
-  }
+  }else if(session&&typeof _authGone==='function')_authGone();   // the sign-in ended, or came back, under an open app
 });
 };
 
