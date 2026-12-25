@@ -27,8 +27,8 @@ function mk(o){
     doc:(d,c,i)=>({c,i}),
     getDoc:async()=>{store.reads++;if(o.readThrows)throw new Error('read failed');const remote=store.remote!==undefined?store.remote:store.doc;return {exists:()=>remote!=null,data:()=>remote};},
     runTransaction:async(d,fn)=>{
-      const tx={get:async()=>{const remote=store.remote!==undefined?store.remote:store.doc;return {exists:()=>remote!=null,data:()=>remote};},
-        set:(r,p)=>{store.writes.push(p);store.doc=p;}};
+      const tx={get:async r=>{if(r&&r.c==='fulfillment_reports')return {exists:()=>!!store.day,data:()=>store.day};const remote=store.remote!==undefined?store.remote:store.doc;return {exists:()=>remote!=null,data:()=>remote};},
+        set:(r,p)=>{if(r&&r.c==='fulfillment_reports'){store.fdocs=(store.fdocs||[]);store.fdocs.push(p);store.day=p;return;}store.writes.push(p);store.doc=p;}};
       if(o.denied){const e=new Error('Missing or insufficient permissions');e.code='permission-denied';throw e;}
       return fn(tx);
     },
@@ -201,6 +201,33 @@ async function body(s){
     a.run("document.getElementById('fd-date').value='2026-12-03';document.getElementById('fd-d-0-ship').value='5';1");
     await a.run('window.saveFulfillReport()');
     s.ok('refused with "Rows changed, reopen Record Day", nothing written',a.toasts().some(t=>/Rows changed, reopen Record Day/.test(t))&&!a.store.fdocs);
+  }
+
+  s.section('record day: a second person never wipes the first one silently');
+  {
+    const a=mk({user:U('mustafa','manager')});a.setDoc(DOC());
+    a.run("fulfillReports=[];_fulfillEntryDate='2026-12-03';_renderFulfillEntry();1");
+    a.store.day={date:'2026-12-03',updatedAt:1000,updatedBy:'Umair <b>',enteredBy:'Umair <b>',enteredByU:'umair',enteredAt:900,dispatched:[{brand:'GROOVY',courier:'POST-EX',shipments:50,amount:90000}],returns:[],dispatchedTotal:{shipments:50,amount:90000},returnsTotal:{shipments:0,amount:0}};
+    a.run("document.getElementById('fd-date').value='2026-12-03';document.getElementById('fd-d-0-ship').value='4';document.getElementById('fd-d-0-amt').value='7000';1");
+    await a.run('window.saveFulfillReport()');
+    const box=()=>a.run("document.getElementById('fd-clash').innerHTML");
+    s.ok('nothing is written over the first save',!a.store.fdocs&&a.store.day.dispatchedTotal.shipments===50);
+    s.ok('it shows who saved, their numbers and yours, escaped',/has already saved this day/.test(box())&&/50 · Rs 90,000/.test(box())&&/4 · Rs 7,000/.test(box())&&/Umair &lt;b&gt;/.test(box())&&!/<b>/.test(box()),box());
+    await a.run("window.fulfillClashPick('mine')");
+    s.ok('Save mine instead writes, and keeps who recorded the day first',a.store.fdocs.length===1&&a.store.day.dispatchedTotal.shipments===4&&a.store.day.enteredBy==='Umair <b>'&&a.store.day.enteredAt===900&&/mustafa/i.test(a.store.day.updatedByU||''),JSON.stringify(a.store.day));
+    const b=mk();b.setDoc(DOC());
+    b.run("fulfillReports=[];_fulfillEntryDate='2026-12-03';_renderFulfillEntry();1");
+    b.store.day=Object.assign({},a.store.day,{updatedAt:2000});
+    b.run("document.getElementById('fd-date').value='2026-12-03';document.getElementById('fd-d-0-ship').value='9';1");
+    await b.run('window.saveFulfillReport()');
+    b.store.day=Object.assign({},b.store.day,{updatedAt:3000});
+    await b.run("window.fulfillClashPick('mine')");
+    s.ok('if it changed again after you looked, you are asked again',!b.store.fdocs);
+    b.run("window.fulfillClashPick('theirs');1");
+    s.ok('Keep theirs loads the saved day and writes nothing',!b.store.fdocs&&b.run("fulfillReports.find(x=>x.date==='2026-12-03').updatedAt")===3000&&b.run('_fulfillEntryBase.at')===3000);
+    b.run("document.getElementById('fd-d-0-ship').value='11';1");
+    await b.run('window.saveFulfillReport()');
+    s.ok('an ordinary edit of the day you have open saves straight away',(b.store.fdocs||[]).length===1&&b.store.day.dispatchedTotal.shipments===11);
   }
 
   s.section('aliases: chain, rename back, and _sumFulfill merging old and new names');

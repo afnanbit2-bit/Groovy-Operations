@@ -462,6 +462,8 @@ let _fulfillSetNotice=null;    // renames the last save could NOT record as alia
 let _fulfillSetResetAsk=false; // the inline "Discard unsaved changes?" strip
 let _fulfillSetConfirm=null;   // {list,id} — the inline "remove permanently?" strip
 let _fulfillEntryRev=null;     // settings rev captured when a NEW day's Record Day form was drawn
+let _fulfillEntryBase=null;    // {date,at}: the saved day the open form was drawn from (at = its updatedAt; null = nothing was saved yet)
+let _fulfillClash=null;        // {date,live,pdf}: somebody else saved this day while the form was open; the person has to choose
 
 function _fulfillCanSettings(){
   return typeof session!=='undefined'&&!!session&&typeof session.u==='string'&&FULFILL_SETTINGS_USERS.indexOf(session.u.trim().toLowerCase())>=0;
@@ -1666,6 +1668,7 @@ function _renderFulfillEntry(){
   // The template is the ACTIVE rows of Settings (built-in rows until someone saves any); a saved day keeps its own rows first.
   const cfg=_fulfillCfg();
   _fulfillEntryRev=existing?null:cfg.rev;
+  _fulfillEntryBase={date,at:_fulfillStamp(existing)};_fulfillClash=null;
   _fulfillActiveRows={
     d:fulfillMergeRows(existing&&existing.dispatched,fulfillTemplate(cfg,'d'),cfg.aliases),
     r:fulfillMergeRows(existing&&existing.returns,fulfillTemplate(cfg,'r'),cfg.aliases)
@@ -1721,6 +1724,7 @@ function _renderFulfillEntry(){
       <input type="checkbox" id="fd-ret-na" ${existing&&existing.returnsRecorded===false?'checked':''} onchange="window._fulfillToggleRetNA()" style="width:16px;height:16px;cursor:pointer">
       Returns not recorded for this day — exclude from return-rate averages (don't count as 0%)
     </label>
+    <div id="fd-clash"></div>
     <div style="display:flex;gap:10px;flex-wrap:wrap">
       <button class="btn-primary" id="fd-save-btn" style="flex:1;min-width:160px" onclick="window.saveFulfillReport()">${existing?'Update record':'Save record'}</button>
       <button class="btn-outline" style="flex:1;min-width:160px;font-size:15px;font-weight:600" onclick="window.saveFulfillReport(true)">${existing?'Update':'Save'} &amp; download PDF</button>
@@ -1764,7 +1768,54 @@ window._fulfillRecalc=function(){
   set('fd-r-tot-ship',_fnum(r.totShip));set('fd-r-tot-amt',_fRs(r.totAmt));
 };
 
-window.saveFulfillReport=async function(alsoPdf){
+// When a saved day was last written (null = there is no saved day). Old days without the field count as 0.
+function _fulfillStamp(rec){return rec?(Number(rec.updatedAt)||0):null;}
+// What each side has for the day, one line per brand + courier that is not empty on both sides.
+function _fulfillClashRows(live,d,r){
+  const out=[];
+  [['Dispatched',(live&&live.dispatched)||[],d.rows],['Returns',(live&&live.returns)||[],r.rows]].forEach(([part,theirs,mine])=>{
+    const m=new Map();
+    const put=(x,side)=>{const k=fulfillKey(x.brand)+'|'+fulfillKey(x.courier);const e=m.get(k)||{part,name:`${x.brand} · ${x.courier}`,t:[0,0],m:[0,0]};e[side][0]+=Number(x.shipments)||0;e[side][1]+=Number(x.amount)||0;m.set(k,e);};
+    theirs.forEach(x=>put(x,'t'));mine.forEach(x=>put(x,'m'));
+    m.forEach(e=>{if(e.t[0]||e.t[1]||e.m[0]||e.m[1])out.push(e);});
+  });
+  return out;
+}
+function _fulfillClashHtml(c,rows){
+  const live=c.live,who=_fulfillEsc(live.updatedBy||live.enteredBy||'Someone else');
+  const at=live.updatedAt?new Date(Number(live.updatedAt)+5*3600000).toISOString().slice(11,16):'';
+  const td='padding:6px;border-bottom:1px solid var(--border)';
+  const val=v=>`${_fnum(v[0])} · ${_fRs(v[1])}`;
+  return `<div class="card" role="alert" style="margin-bottom:12px;border:2px solid var(--accent-warning)">
+    <div style="font-size:16px;font-weight:700;margin-bottom:4px">${who} has already saved this day${at?' at '+at:''}</div>
+    <div style="font-size:14px;color:var(--muted);margin-bottom:10px">It was saved after you opened this form. Your numbers are not saved yet. Look at both and choose.</div>
+    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px">
+      <thead><tr style="text-align:left;color:var(--muted)"><th style="${td}"></th><th style="${td}">Saved by ${who}</th><th style="${td}">Yours</th></tr></thead>
+      <tbody>${rows.map(e=>`<tr><td style="${td}">${e.part}: ${_fulfillEsc(e.name)}</td><td style="${td}">${val(e.t)}</td><td style="${td};${e.t[0]!==e.m[0]||e.t[1]!==e.m[1]?'font-weight:700':''}">${val(e.m)}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+      <button class="btn-primary" style="flex:1;min-width:160px;margin-top:0" onclick="window.fulfillClashPick('theirs')">Keep theirs and open it</button>
+      <button class="btn-outline" style="flex:1;min-width:160px;font-size:15px;font-weight:600" onclick="window.fulfillClashPick('mine')">Save mine instead</button>
+    </div>
+  </div>`;
+}
+window.fulfillClashPick=function(which){
+  const c=_fulfillClash;if(!c)return;
+  if(which==='mine')return window.saveFulfillReport(c.pdf,_fulfillStamp(c.live));
+  _fulfillPutReport(c.date,c.live);
+  const body=document.getElementById('fulfill-body');
+  if(body){body.innerHTML=_renderFulfillEntry();window._fulfillRecalc();}
+};
+// Put one saved day into the page's list (newest first).
+function _fulfillPutReport(date,data){
+  const rec={id:date,...data};
+  const idx=fulfillReports.findIndex(x=>x.date===date);
+  if(idx>-1)fulfillReports[idx]=rec;else fulfillReports.push(rec);
+  fulfillReports.sort((a,b)=>b.date.localeCompare(a.date));
+}
+
+// overAt: the save time of the other person's day that this person has seen and chosen to replace.
+window.saveFulfillReport=async function(alsoPdf,overAt){
   if(!_canEditFulfillment())return showToast('Not allowed.',true);
   const date=(document.getElementById('fd-date')||{}).value;
   if(!date)return showToast('Pick a date first.',true);
@@ -1780,6 +1831,7 @@ window.saveFulfillReport=async function(alsoPdf){
     await _fulfillLoadSettings();
     if(_fulfillCfg().rev!==_fulfillEntryRev)return showToast('Rows changed, reopen Record Day.',true);
   }
+  if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false)return showToast('You are offline. Saving a day needs a connection, so nothing was saved. Your numbers are kept here.',true);
   const btn=document.getElementById('fd-save-btn');
   if(btn){btn.disabled=true;btn.textContent='Saving…';}
   const payload={
@@ -1791,16 +1843,29 @@ window.saveFulfillReport=async function(alsoPdf){
     updatedAt:Date.now(),
     updatedBy:session.name, updatedByU:session.u,
   };
-  if(!existing){payload.enteredBy=session.name;payload.enteredByU=session.u;payload.enteredAt=Date.now();}
-  else{payload.enteredBy=existing.enteredBy||session.name;payload.enteredByU=existing.enteredByU||session.u;payload.enteredAt=existing.enteredAt||Date.now();}
-
+  // The form was drawn from the page's copy. Compare with what is on file at this moment: another person may have saved the day since.
+  const seen=overAt!==undefined?overAt:(_fulfillEntryBase&&_fulfillEntryBase.date===date?_fulfillEntryBase.at:_fulfillStamp(existing));
   try{
-    await setDoc(doc(db,'fulfillment_reports',date),payload);
-    // Upsert into cache (keep newest-first order)
-    const rec={id:date,...payload};
-    const idx=fulfillReports.findIndex(x=>x.date===date);
-    if(idx>-1)fulfillReports[idx]=rec;else fulfillReports.push(rec);
-    fulfillReports.sort((a,b)=>b.date.localeCompare(a.date));
+    let other=null;
+    await runTransaction(db,async tx=>{
+      other=null;
+      const ref=doc(db,'fulfillment_reports',date);
+      const snap=await tx.get(ref),live=snap.exists()?snap.data():null;
+      if(live&&_fulfillStamp(live)!==seen){other=live;return;}
+      const first=live||{};
+      payload.enteredBy=first.enteredBy||session.name;payload.enteredByU=first.enteredByU||session.u;payload.enteredAt=first.enteredAt||payload.updatedAt;
+      tx.set(ref,payload);
+    });
+    if(other){
+      _fulfillClash={date,live:other,pdf:alsoPdf===true};
+      const box=document.getElementById('fd-clash');
+      if(box){box.innerHTML=_fulfillClashHtml(_fulfillClash,_fulfillClashRows(other,d,r));if(typeof box.scrollIntoView==='function')box.scrollIntoView({behavior:'smooth',block:'center'});}
+      showToast(`${other.updatedBy||other.enteredBy||'Someone else'} has already saved this day. Yours is not saved yet: choose below.`,true);
+      if(btn){btn.disabled=false;btn.textContent=existing?'Update record':'Save record';}
+      return;
+    }
+    _fulfillClash=null;
+    _fulfillPutReport(date,payload);
     logActivity('Fulfilment report',`${existing?'Updated':'Recorded'} ${date} — ${_fnum(d.totShip)} dispatched / ${_fnum(r.totShip)} returned`);
     showToast(`Saved ${_fulfillFmtDate(date)} ✓`);
     if(alsoPdf===true)window.fulfillPdf(date);
