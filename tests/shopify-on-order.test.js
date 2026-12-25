@@ -23,7 +23,7 @@ const NA=fs.readFileSync(path.join(__dirname,'shopify-needs-attention.test.js'),
 const FX=eval('('+NA.slice(NA.indexOf('function fixture(a){'),NA.indexOf('async function checks')).replace(/^function fixture/,'function')+')');
 function load(src,extra){
   const store={};
-  const a=harness.loadApp({files:[],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+  const a=harness.loadApp({files:['js/ph-core.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
     globals:Object.assign({localStorage:{getItem:k=>store[k]==null?null:store[k],setItem(k,v){store[k]=String(v);},removeItem(k){delete store[k];}},getDocs:()=>Promise.resolve({forEach(){}}),getDoc:()=>Promise.resolve({exists:()=>false})},extra||{})});
   vm.runInContext(src,a.ctx,{filename:'shopify.js'});
   return a;
