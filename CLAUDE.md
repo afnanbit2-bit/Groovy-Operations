@@ -98,6 +98,7 @@ Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Fir
 | Pattern Hub | docs/claude/pattern-hub.md | js/patterns.js |
 | Profiles, type scale, dark mode | docs/claude/ui-profiles-theme.md | profile page, themes, font sizes |
 | Inventory Intelligence + restock | docs/claude/inventory-intel.md | js/shopify.js |
+| Shopify live sync (hidden, switch `SX_RUN`) | docs/claude/shopify-live-sync.md | netlify/lib/sx-*.js, shopify-gql.js, shopify-sync-*-background |
 | Payroll (cycles, phases A-E), shift timings | docs/claude/payroll.md | js/hrm.js, payroll-*.js, piece pay, purchases |
 | Gate Pass (all phases) | docs/claude/gate-pass.md | js/gatepass.js, gp-*.js |
 | Support order lookup (late list, holds, PKT due dates) | docs/claude/support-lookup.md | js/order-lookup.js, shopify-fulfil.js, order_holds |
