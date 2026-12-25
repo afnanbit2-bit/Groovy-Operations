@@ -151,6 +151,7 @@ function poeCheck(po,entry,opts){
   return{fields:f,complete:missing.length===0,missing:missing,
     totals:{pieces:pieces,used:used,unit:unit,bundles:bundles,ordered:qty,
       avgG:(unit==='kg'&&pieces>0&&used>0)?Math.round(used*1000/pieces):null,
+      avgM:(unit==='m'&&pieces>0&&used>0)?Math.round(used*100/pieces)/100:null,
       pct:qty>0&&pieces>0?Math.round(pieces/qty*100):null,gate:gate}};
 }
 /** The PO as the make-live transaction needs it: fabricIssueCommit groups, the cut and the bundles. Pure. */
@@ -430,7 +431,7 @@ async function poeMakeLive(poId,o){
         }
       }
       const cp=await poCutTxPlan(tx,{fbKey:poId,po:{id:l2.id||poId},actual:plan.actual,pend:plan.pend,cutWt:plan.fabQty,cutRolls:String(plan.rollCodes.length),reuse:null,entry:true,nextStage:'qc',
-        extraPo:null,history:null,consumedFromInv:plan.consumed,fabricFail:null,nowMs:nowMs});
+        extraPo:null,history:null,consumedFromInv:plan.consumed,fabricFail:null,nowMs:nowMs,fabUnit:cl.entry.unit});
       if(cp.blocked)throw _poeErr(cp.blocked.state==='range'?'gate':(cp.blocked.state==='done'?'live':'blocked'),_poeBlockedText(cp.blocked,l2));
       return{plan:cp,live:l2};
     };
@@ -556,6 +557,14 @@ function poeOpen(id){
   try{document.querySelectorAll('.nav-item,.mob-nav-item').forEach(function(n){n.classList.remove('on');});}catch(e){}
   _poeRender();
   _poeScanReset();_poeFocusScan();
+  // A manager's hold is read here too, not only when the PO Registry was opened before.
+  if(typeof phLoadStage==='function'&&typeof phCanSee==='function'&&phCanSee()){
+    const key=_poe.active;
+    phLoadStage('marks').then(function(){
+      if(_poe.active!==key||_poe.busy||document.querySelector('.poe-chip-hold')||typeof phPoOnHold!=='function'||!phPoOnHold(_poe.po.id))return;
+      _poeRender();_poeFocusScan();
+    });
+  }
   return true;
 }
 // pos.js renderDetailPage asks first: true = this screen owns the page for that PO (so a background refresh does not replace it).
@@ -645,7 +654,7 @@ function _poeInfoGrid(po,wc){
   cell('poe.k_ratio',po.ratio||'');
   const t=wc.chk.totals;
   cell('poe.k_weight',t.used>0?t.used+' '+t.unit:'');
-  cell('poe.k_avg',t.avgG!==null?t.avgG+' g':'');
+  cell('poe.k_avg',t.avgG!==null?t.avgG+' g':t.avgM!==null?t.avgM+' m':'');
   return g;
 }
 function _poeStations(){
@@ -975,7 +984,7 @@ function _poePaintRail(){
   const t=_poeE('div','card poe-totals');
   const T=chk.totals;
   const tile=function(lk,v){const d=_poeE('div','poe-tile');d.appendChild(_poeTE('small','poe-k',lk));d.appendChild(_poeE('b','poe-v',v));t.appendChild(d);};
-  tile('poe.t_ordered',String(T.ordered));tile('poe.t_cut',String(T.pieces));tile('poe.t_used',T.used?T.used+' '+T.unit:'—');tile('poe.t_avg',T.avgG!==null?T.avgG+' g':'—');
+  tile('poe.t_ordered',String(T.ordered));tile('poe.t_cut',String(T.pieces));tile('poe.t_used',T.used?T.used+' '+T.unit:'—');tile('poe.t_avg',T.avgG!==null?T.avgG+' g':T.avgM!==null?T.avgM+' m':'—');
   if(T.gate&&T.pieces>0){
     const gl=T.gate.open?_poeTE('div','poe-gate poe-gate-ok','poe.gate_open'):(T.gate.inside?_poeTE('div','poe-gate poe-gate-ok','poe.gate_in',{min:T.gate.min,max:T.gate.max,pct:T.pct}):_poeTE('div','poe-gate poe-gate-bad','poe.gate_out',{min:T.gate.min,max:T.gate.max,pct:T.pct}));
     t.appendChild(gl);

@@ -463,3 +463,39 @@ field — each fails by name. **Nobody has picked a new master or printed the
 PDF on a real screen** — the sandbox cannot sign in [29 Sept: a headless QA session can sign in and render — see "Sandbox limits"].
 
 **Fabric out (Dec 2026):** `_fabIssueRecords` leaves out rows with a `gpReason` and no `fabrics` (a gate pass took the cloth out for dyeing, sale or back to vendor), the same rule as `js/ph-mod-cutting.js`.
+
+## Store stock and PO trims (25 Dec 2026)
+
+`js/store.js`. Tests: `tests/store-stock.test.js` (two people on one database), `tests/store-po-trim-sized.test.js`, `tests/trims.test.js`.
+
+- **Every issue and receipt is one transaction** (`_storeStockTx`): it reads the items as they are now, then saves the stock, the movements and the
+  request together or not at all. The page's own copy of an item is never written back. Used by `submitReceive`, `submitIssueManual`, `submitPoIssue`,
+  `submitPoBatchIssue`. `_storeOnce` lets one save run at a time, so a double press counts once.
+- If there is less stock now than was asked for, nothing is issued and the message says how many are left.
+- Stock keeps its decimals (`_storeNum`), also on the item form. A receipt of less than 0 is refused; corrections are made on the item in Inventory.
+- **A PO's trims go out in one place.** A PO with an issue request is issued from the request; "Issue against PO" shows a link to it. It still issues
+  a PO that has no request. Extra pieces: Manual issue.
+- A cancelled PO's request is not listed and is refused on the live PO.
+- What is open is read from the lines (`_pirOpen`), not from the saved `status`. An approved edit works on the request as it is now, sets the
+  status again, and can be approved once. Quantities in edits are 1 or more.
+
+## Fabric issues, a finished cut and the report (25 Dec 2026)
+
+- **Deleting an issue of a PO that is already cut** (`_gpIssueCut` in `js/gatepass.js`, checked inside `_gpDeleteGatePass`, so on every way to
+  delete): refused for a running PO on the new flow; for an older or cancelled PO it asks if the fabric is really still whole and uncut (Issue
+  Registry only), and the answer is logged. Editing an issue so that it no longer matches the PO's cut asks first.
+- **Reports: "Fabric used per PO"** (`_fabUsedByPO`) replaces "Per-PO wastage", which showed whole rolls that were cut as "returned". Used = issued
+  less what came back into stock. The waste of a cut is not recorded anywhere, so no waste is shown. Kilos and metres are never added up.
+- Fabric In refuses a roll of 0 or less.
+
+## Embellishment jobs: recipe, counts, bill, close (25 Dec 2026)
+
+- **A job's recipe** is asked through `_embJobRecipe(j)`: the linked one when locked, else a locked one with the same article code, else the linked one, else any (never archived) with the code. `_embRecipeWarning(j)` is the warning NOW; the saved `recipeWarning` only says "look again".
+- **Sample approval** (`approvePP`) of a job saved with a warning reads the recipes again from the server, and with a locked recipe saves `recipeId`, `recipeWarning:''`, and rate/tier/process on a job the system made (a job made by hand keeps its typed rate and process). `ppMode` (who may approve) is never changed. Only a LOCKED recipe opens the gate; a recipe approved from a floor draft is `active`, so its page now shows the Lock button too.
+- **Counts**: whole numbers of 0 or more (`_embWhole`). Printed above the pieces CUT (`actualTotal`) is refused, above a plan only asks; damaged is at most printed; clear + minor + rework + rejected is at most the job.
+- **One QC report and one bill per job**: `qc_reports/final_<jobId>` and `printing_billing/final_<jobId>`, written with the job in one transaction. A second one is refused. Jobs from before have random ids and are found by `qcReportId`.
+- `_embOnce(key, fn)` ignores a second press while a save is running (job, recipe, draft, printing, QC, close).
+- After stitching (`final_qc_post_stitch`) QC, a manager or an owner closes the job (`closeEmbJob`).
+- A recipe with two kinds of work (print + embroidery) still makes ONE automatic job; the job card names the kind with no job, and it is made by hand. Cutting numbers go to the job the system made.
+- "+ New Recipe" goes through `openNewRecipe()`, which lets go of the last recipe opened.
+- My Work asks for the HRM data at most once a minute, so a failed load cannot redraw for ever.

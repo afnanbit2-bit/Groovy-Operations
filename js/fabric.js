@@ -777,8 +777,8 @@ window.submitFabricIn=async function(){
     qcPassed:row.querySelector('input[type=checkbox]')?.checked||false
   }));
   if(!rows.length){showToast('Add at least one roll.',true);return;}
-  if(rows.some(r=>!r.weight)){showToast('Every roll needs a weight.',true);return;}
-  if(rows.some(r=>!r.gsm)){showToast('Every roll needs a GSM.',true);return;}
+  if(rows.some(r=>!(r.weight>0))){showToast('Every roll needs a weight above 0.',true);return;}
+  if(rows.some(r=>!(r.gsm>0))){showToast('Every roll needs a GSM.',true);return;}
   if(!_fabBusyStart('Saving fabric entry…'))return;
   try{
     const baseCode=_fabBaseCode(fabType,gsm,color);
@@ -2066,6 +2066,12 @@ window._fabRegSaveEdit=async function(gpId){
   const cutQty=sizeBreakdown.reduce((n,s)=>n+s.qty,0);
   const totalBundles=sizeBreakdown.reduce((n,s)=>n+s.bundleCount,0);
   const avgConsumption=cutQty>0?parseFloat((_fabEditFabUsed/cutQty).toFixed(4)):0;
+  const was=_fabIssueRecords().find(g=>g.id===gpId);
+  if(was&&(cutQty!==(was.cutQty||was.plannedQty||0)||po!==was.poId)){   // the PO keeps the cut it was given; this entry should say the same
+    let cut=null;try{cut=await _gpIssueCut({...was,poId:po});}catch(e){showToast('Could not check this PO on the server, so nothing was saved. Try again.',true);return;}
+    const all=cutQty+_fabIssueRecords().filter(g=>g.id!==gpId&&g.poId===po).reduce((n,g)=>n+(g.cutQty||g.plannedQty||0),0);
+    if(cut&&all!==cut.pieces&&!confirm(`${po} was cut with ${cut.pieces} pieces. With this change its fabric issues say ${all}. The PO and its jobs do not change.\n\nSave it anyway?`))return;
+  }
   if(!_fabBusyStart('Saving…'))return;
   try{
     await updateDoc(doc(db,'gatepasses',gpId),{poId:po,articleName,articleCode,cutMaster,spec:`PO ${po} · ${articleCode||articleName}`,sizeBreakdown,cutQty,plannedQty:cutQty,totalBundles,avgConsumption,totalUnits:cutQty,editedAt:Date.now(),editedBy:session.name});
@@ -2996,21 +3002,22 @@ window.fabReleaseForPO=async function(poId,codes,why){
 };
 
 // ════════════════════════════════════════════════════════════════════════
-//  Reports (Phase 6) — stock-on-hand, movements, per-PO wastage.
+//  Reports (Phase 6) — stock-on-hand, movements, fabric used per PO.
 //  Excel via SheetJS; PDF via a print-friendly window (browser print).
 // ════════════════════════════════════════════════════════════════════════
-function _fabWastageData(){
-  const byPO={};
-  const bump=(po,iss,con)=>{if(!po)return;(byPO[po]=byPO[po]||{po,issued:0,consumed:0});byPO[po].issued+=iss;byPO[po].consumed+=con;};
+// What each PO was given and used, one row per unit (metres and kilos are never added up). An issued roll is used in full unless a rest of it
+// came back into stock. This is NOT waste: what is lost in a cut is not recorded anywhere.
+function _fabUsedByPO(){
+  const by={};
+  const bump=(po,unit,iss,used)=>{if(!po)return;const k=po+'|'+unit,x=by[k]=by[k]||{po,unit,issued:0,used:0};x.issued+=iss;x.used+=used;};
   allFabricInventory.forEach(s=>(s.rolls||[]).forEach(r=>{
-    // Whole-roll issues — the roll left stock (consumed tracked via returns).
-    if((r.status||'')==='issued'||r.consumedWeight)bump(r.issuedPO||r.reservedPO,r.weight||0,r.consumedWeight||0);
-    // Partial draws — the roll stayed in stock, lighter; each logged draw went
-    // to a PO and was fully consumed (nothing returned/wasted).
-    (r.consumptionLog||[]).forEach(c=>bump(c.po,c.weight||0,c.weight||0));
+    const u=_fabUnitNorm(r.unit||s.unit);
+    if((r.status||'')==='issued'||r.consumedWeight)bump(r.issuedPO||r.reservedPO,u,r.weight||0,r.consumedWeight||(r.returnedRemnant?0:r.weight||0));
+    // Partial draws: the roll stayed in stock, lighter; each draw went to a PO and was used in full.
+    (r.consumptionLog||[]).forEach(c=>bump(c.po,u,c.weight||0,c.weight||0));
   }));
-  return Object.values(byPO).map(x=>({...x,returned:Math.max(0,x.issued-x.consumed),wastagePct:x.issued?(x.consumed/x.issued*100):0}))
-    .sort((a,b)=>b.wastagePct-a.wastagePct);
+  return Object.values(by).map(x=>({...x,returned:Math.max(0,x.issued-x.used),usedPct:x.issued?x.used/x.issued*100:0}))
+    .sort((a,b)=>String(b.po).localeCompare(String(a.po),undefined,{numeric:true}));
 }
 
 // ── Reporting period (day / week / month / specific date / all) ──
@@ -3068,7 +3075,8 @@ function _fabLogDayLabel(ts){
 function renderFabricReportsTab(){
   const{from,to,label}=_fabPeriodRange();
   const movs=allFabricMovements.filter(m=>m.ts>=from&&m.ts<=to).sort((a,b)=>b.ts-a.ts);
-  const agg=arr=>arr.reduce((o,m)=>{o.count++;o.qty+=m.qty||0;o.rolls+=(m.rollCodes||[]).length;return o;},{count:0,qty:0,rolls:0});
+  const agg=arr=>arr.reduce((o,m)=>{o.count++;const u=_fabUnitNorm(m.unit);o.qty[u]=(o.qty[u]||0)+(m.qty||0);o.rolls+=(m.rollCodes||[]).length;return o;},{count:0,qty:{},rolls:0});
+  const amounts=q=>Object.entries(q).filter(([,n])=>n).sort();   // [['kg',12.5],['m',105]]
   const sub=s=>movs.filter(m=>m.subtype===s);
   const received=agg(sub('receipt')),issued=agg(sub('issue')),returned=agg(sub('return_out')),edited=agg(sub('edit')),deleted=agg(sub('delete'));
   const fabrics=allFabricInventory.length;
@@ -3079,8 +3087,8 @@ function renderFabricReportsTab(){
   const low=lvls.filter(l=>l.label==='Low'||l.label==='Very low').length;
   const gpById={};(typeof allPasses!=='undefined'&&allPasses?allPasses:[]).forEach(g=>{gpById[g.id]=g;});
   const byPO={};
-  sub('issue').forEach(m=>{const g=gpById[m.sourceId];const po=(g&&g.poId)||_fabParsePO(m.note)||'—';(byPO[po]=byPO[po]||{po,qty:0,rolls:0,count:0});byPO[po].qty+=m.qty||0;byPO[po].rolls+=(m.rollCodes||[]).length;byPO[po].count++;});
-  const poRows=Object.values(byPO).sort((a,b)=>b.qty-a.qty);
+  sub('issue').forEach(m=>{const g=gpById[m.sourceId];const po=(g&&g.poId)||_fabParsePO(m.note)||'—';(byPO[po]=byPO[po]||{po,qty:{},sum:0,rolls:0,count:0});const u=_fabUnitNorm(m.unit);byPO[po].qty[u]=(byPO[po].qty[u]||0)+(m.qty||0);byPO[po].sum+=m.qty||0;byPO[po].rolls+=(m.rollCodes||[]).length;byPO[po].count++;});
+  const poRows=Object.values(byPO).sort((a,b)=>b.sum-a.sum);
   const rets=sub('return_out');
   const byUser={};movs.forEach(m=>{const u=m.by||'—';(byUser[u]=byUser[u]||{u,n:0});byUser[u].n++;});
   const userRows=Object.values(byUser).sort((a,b)=>b.n-a.n);
@@ -3089,11 +3097,11 @@ function renderFabricReportsTab(){
   const chip=(k,l)=>`<button onclick="window.fabRptSetPeriod('${k}')" style="padding:6px 13px;border:1px solid ${_fabRptPeriod===k?'var(--dark)':'var(--border)'};border-radius:999px;background:${_fabRptPeriod===k?'var(--dark)':'var(--surface)'};color:${_fabRptPeriod===k?'var(--on-dark)':'var(--text)'};font-size:13px;cursor:pointer;font-family:inherit">${l}</button>`;
   const card=(title,c,a)=>`<div style="flex:1;min-width:150px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px">
     <div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em">${title}</div>
-    <div style="font-size:23px;font-weight:800;color:${c};margin-top:3px">${a.qty.toFixed(1)}<span style="font-size:13px;font-weight:600;color:var(--muted)"> kg/m</span></div>
+    <div style="font-size:23px;font-weight:800;color:${c};margin-top:3px">${(amounts(a.qty).length?amounts(a.qty):[['kg',0]]).map(([u,n])=>`${n.toFixed(1)}<span style="font-size:13px;font-weight:600;color:var(--muted)"> ${_gpEsc(u)}</span>`).join(' ')}</div>
     <div style="font-size:12px;color:var(--muted)">${a.count} events · ${a.rolls} rolls</div>
   </div>`;
   const btn=(l,fn)=>`<button class="btn-outline" style="width:auto;padding:9px 16px;margin:0" onclick="window.${fn}()">${l}</button>`;
-  const waste=_fabWastageData();
+  const used=_fabUsedByPO();
 
   return`<div class="card"><div class="card-title">Fabric report <span style="font-weight:400;color:var(--muted);font-size:12px">${label}</span></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:${_fabRptPeriod==='custom'?'8':'0'}px">
@@ -3114,7 +3122,7 @@ function renderFabricReportsTab(){
   <div class="card"><div class="card-title">Issued against PO <span style="font-weight:400;color:var(--muted);font-size:12px">${label}</span></div>
     ${poRows.length?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
       <thead><tr style="background:var(--surface-2)"><th style="padding:8px;text-align:left">PO</th><th style="padding:8px;text-align:right">Issues</th><th style="padding:8px;text-align:right">Rolls</th><th style="padding:8px;text-align:right">Qty</th></tr></thead>
-      <tbody>${poRows.map(p=>`<tr style="border-bottom:1px solid var(--border)"><td style="padding:8px;font-weight:700">${_gpEsc(p.po)}</td><td style="padding:8px;text-align:right">${p.count}</td><td style="padding:8px;text-align:right">${p.rolls}</td><td style="padding:8px;text-align:right;font-weight:600">${p.qty.toFixed(2)}</td></tr>`).join('')}</tbody>
+      <tbody>${poRows.map(p=>`<tr style="border-bottom:1px solid var(--border)"><td style="padding:8px;font-weight:700">${_gpEsc(p.po)}</td><td style="padding:8px;text-align:right">${p.count}</td><td style="padding:8px;text-align:right">${p.rolls}</td><td style="padding:8px;text-align:right;font-weight:600">${amounts(p.qty).map(([u,n])=>n.toFixed(2)+' '+_gpEsc(u)).join(' · ')||'0'}</td></tr>`).join('')}</tbody>
     </table></div>`:'<div class="empty" style="padding:14px">No fabric issued in this period.</div>'}
   </div>
   <div class="card"><div class="card-title" style="color:var(--cat-boards)">Returned to supplier <span style="font-weight:400;color:var(--muted);font-size:12px">${label}</span></div>
@@ -3127,17 +3135,18 @@ function renderFabricReportsTab(){
     ${userRows.length?`<div style="display:flex;gap:8px;flex-wrap:wrap">${userRows.map(u=>`<div style="background:var(--surface-2);border-radius:8px;padding:8px 12px;font-size:13px"><span style="font-weight:700">${_gpEsc(u.u)}</span> · ${u.n} actions</div>`).join('')}</div>`:'<div class="empty" style="padding:14px">No activity in this period.</div>'}
     <div style="font-size:12px;color:var(--muted);margin-top:10px">Received ${received.count} · Issued ${issued.count} · Returned ${returned.count} · Edited ${edited.count} · Deleted ${deleted.count} — every event is in the immutable <b>Log</b> tab with name, date &amp; time.</div>
   </div>
-  <div class="card"><div class="card-title">Per-PO wastage <span style="font-weight:400;color:var(--muted);font-size:12px">all-time</span></div>
-    ${waste.length?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
-      <thead><tr style="background:var(--surface-2)"><th style="padding:8px;text-align:left">PO</th><th style="padding:8px;text-align:right">Issued</th><th style="padding:8px;text-align:right">Consumed</th><th style="padding:8px;text-align:right">Returned</th><th style="padding:8px;text-align:right">Wastage %</th></tr></thead>
-      <tbody>${waste.map(w=>`<tr style="border-bottom:1px solid var(--border)"><td style="padding:8px;font-weight:700">${_gpEsc(w.po)}</td><td style="padding:8px;text-align:right">${w.issued.toFixed(2)}</td><td style="padding:8px;text-align:right">${w.consumed.toFixed(2)}</td><td style="padding:8px;text-align:right">${w.returned.toFixed(2)}</td><td style="padding:8px;text-align:right;font-weight:600;color:${w.wastagePct>15?'#dc2626':w.wastagePct>5?'#b45309':'#16a34a'}">${w.wastagePct.toFixed(1)}%</td></tr>`).join('')}</tbody>
+  <div class="card"><div class="card-title">Fabric used per PO <span style="font-weight:400;color:var(--muted);font-size:12px">all-time</span></div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Used is what was issued, less what came back into stock. The waste of a cut is not recorded.</div>
+    ${used.length?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead><tr style="background:var(--surface-2)"><th style="padding:8px;text-align:left">PO</th><th style="padding:8px;text-align:right">Issued</th><th style="padding:8px;text-align:right">Used</th><th style="padding:8px;text-align:right">Came back</th><th style="padding:8px;text-align:right">Used %</th></tr></thead>
+      <tbody>${used.map(w=>`<tr style="border-bottom:1px solid var(--border)"><td style="padding:8px;font-weight:700">${_gpEsc(w.po)}</td><td style="padding:8px;text-align:right">${w.issued.toFixed(2)} ${_gpEsc(w.unit)}</td><td style="padding:8px;text-align:right">${w.used.toFixed(2)}</td><td style="padding:8px;text-align:right">${w.returned.toFixed(2)}</td><td style="padding:8px;text-align:right;font-weight:600">${w.usedPct.toFixed(1)}%</td></tr>`).join('')}</tbody>
     </table></div>`:'<div class="empty" style="padding:14px">No issued fabric yet.</div>'}
   </div>
   <div class="card"><div class="card-title">Exports</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       ${btn('⬇ Stock on hand (Excel)','fabExportStock')}
       ${btn('⬇ Full audit log (Excel)','fabExportMovements')}
-      ${btn('⬇ Per-PO wastage (Excel)','fabExportWastage')}
+      ${btn('⬇ Fabric used per PO (Excel)','fabExportUsed')}
       ${btn('🖨 Print report (PDF)','fabPrintReport')}
     </div>
   </div><div style="height:80px"></div>`;
@@ -3231,16 +3240,16 @@ window.fabExportMovements=function(){
   _fabXlsx(rows,'Movements','Groovy-Fabric-Movements');
 };
 
-window.fabExportWastage=function(){
-  const rows=[['PO','Issued','Consumed','Returned','Wastage %']];
-  _fabWastageData().forEach(w=>rows.push([w.po,w.issued.toFixed(2),w.consumed.toFixed(2),w.returned.toFixed(2),w.wastagePct.toFixed(1)]));
-  _fabXlsx(rows,'Wastage','Groovy-Fabric-Wastage');
+window.fabExportUsed=function(){
+  const rows=[['PO','Unit','Issued','Used','Came back','Used %']];
+  _fabUsedByPO().forEach(w=>rows.push([w.po,w.unit,w.issued.toFixed(2),w.used.toFixed(2),w.returned.toFixed(2),w.usedPct.toFixed(1)]));
+  _fabXlsx(rows,'Fabric used','Groovy-Fabric-Used-Per-PO');
 };
 
 window.fabPrintReport=function(){
   const w=window.open('','_blank');if(!w){showToast('Allow popups to print.',true);return;}
   const stockRows=allFabricInventory.map(s=>{const l=_fabAlertLevel(s);return`<tr><td>${_gpEsc(s.fabType)} ${s.gsm}g ${_gpEsc(s.color)}</td><td style="text-align:right">${(s.totalWeight||0).toFixed(2)} ${s.unit||'kg'}</td><td style="text-align:right">${s.rollsCount||0}</td><td style="color:${l.color}">${l.label}</td></tr>`;}).join('');
-  const waste=_fabWastageData().map(x=>`<tr><td>${_gpEsc(x.po)}</td><td style="text-align:right">${x.issued.toFixed(2)}</td><td style="text-align:right">${x.consumed.toFixed(2)}</td><td style="text-align:right">${x.wastagePct.toFixed(1)}%</td></tr>`).join('');
+  const used=_fabUsedByPO().map(x=>`<tr><td>${_gpEsc(x.po)}</td><td style="text-align:right">${x.issued.toFixed(2)} ${_gpEsc(x.unit)}</td><td style="text-align:right">${x.used.toFixed(2)}</td><td style="text-align:right">${x.returned.toFixed(2)}</td><td style="text-align:right">${x.usedPct.toFixed(1)}%</td></tr>`).join('');
   w.document.write(`<!doctype html><html><head><title>Fabric Inventory Report</title><style>
     body{font-family:Arial,Helvetica,sans-serif;padding:24px;color:#111}
     h1{font-size:19px;margin:0 0 4px}h2{font-size:15px;margin:20px 0 6px}
@@ -3254,8 +3263,8 @@ window.fabPrintReport=function(){
     <div class="sub">Generated ${new Date().toLocaleString('en-GB')}</div>
     <h2>Stock on hand</h2>
     <table><thead><tr><th>Fabric</th><th style="text-align:right">Stock</th><th style="text-align:right">Rolls</th><th>Alert</th></tr></thead><tbody>${stockRows||'<tr><td colspan="4">No stock</td></tr>'}</tbody></table>
-    <h2>Per-PO wastage</h2>
-    <table><thead><tr><th>PO</th><th style="text-align:right">Issued</th><th style="text-align:right">Consumed</th><th style="text-align:right">Wastage %</th></tr></thead><tbody>${waste||'<tr><td colspan="4">No issued fabric</td></tr>'}</tbody></table>
+    <h2>Fabric used per PO</h2>
+    <table><thead><tr><th>PO</th><th style="text-align:right">Issued</th><th style="text-align:right">Used</th><th style="text-align:right">Came back</th><th style="text-align:right">Used %</th></tr></thead><tbody>${used||'<tr><td colspan="5">No issued fabric</td></tr>'}</tbody></table>
     <script>window.addEventListener('load',function(){setTimeout(function(){window.print();},250);});<\/script>
   </body></html>`);
   w.document.close();

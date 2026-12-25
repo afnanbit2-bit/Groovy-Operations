@@ -8,6 +8,7 @@ let allCancelledPrintingJobs=[];   // jobs closed by a PO cancel (js/pos.js canc
 let allRecipes=[], allPrintingJobs=[], allQCReports=[], allPrintBilling=[], allSLAEvents=[], allCommNotes=[];
 let allColors=[], colorLibLoaded=false, pendingColorImport=[];
 let _poEmbellishment=null; // set during PO create when recipe is detected
+let _poEmbAsk=false;       // New PO: an article without a recipe waits for a yes or no
 let printingDataLoaded=false;
 let viewingRecipe=null, viewingPrintJob=null, viewingQCReport=null;
 let _recipeTab='all', _jobTab='active';
@@ -285,6 +286,45 @@ async function loadPrintingData(){
 async function refreshPrintingData(){ printingDataLoaded=false; await loadPrintingData(); }
 
 // ── Utility helpers ───────────────────────────────────────────────────
+// One save at a time: a second press while the first is still saving does nothing.
+const _embBusy=new Set();
+async function _embOnce(key,fn){
+  if(_embBusy.has(key))return;
+  _embBusy.add(key);
+  try{return await fn();}finally{_embBusy.delete(key);}
+}
+// A typed count: a whole number of 0 or more, `blank` when the box is empty, else NaN.
+function _embWhole(v,blank=0){
+  const t=String(v==null?'':v).trim();
+  if(t==='')return blank;
+  return /^\d+$/.test(t)?parseInt(t,10):NaN;
+}
+// The recipe a job works from. The one it was linked to when it is locked, else a locked one with the same code: a recipe
+// is often written, or replaced, after the job was made. Archived recipes are never picked by code.
+function _embJobRecipe(j){
+  if(!j)return null;
+  const own=j.recipeId?allRecipes.find(r=>r._id===j.recipeId):null;
+  if(own&&own.status==='locked')return own;
+  const code=String(j.articleCode||'').trim().toLowerCase();
+  const same=code?allRecipes.filter(r=>String(r.articleCode||'').trim().toLowerCase()===code&&r.status!=='archived'):[];
+  return same.find(r=>r.status==='locked')||own||same[0]||null;
+}
+// The job's recipe warning as it stands NOW. Only a job that was saved with one is looked at again.
+function _embRecipeWarning(j){
+  if(!j||!j.recipeWarning)return'';
+  const r=_embJobRecipe(j);
+  return !r?'Recipe missing — PP blocked':r.status!=='locked'?'Recipe not locked yet':'';
+}
+// Kinds of work (printing / embroidery / sublimation) the recipe asks for that no job of this PO covers.
+function _embMissingKinds(j){
+  const r=_embJobRecipe(j); if(!r)return[];
+  const have=allPrintingJobs.filter(x=>x.poNumber===j.poNumber).map(inferJobType);
+  return[...new Set((r.printing?.processTypes||[]).map(p=>inferJobType({processType:p})))].filter(k=>!have.includes(k));
+}
+function _embMissingKindsHTML(j){
+  const k=_embMissingKinds(j); if(!k.length||j.currentStage==='closed')return'';
+  return`<div style="font-size:11px;color:var(--amber);margin-top:4px;font-weight:600">⚠ This recipe also needs: ${k.map(x=>JOB_TYPES[x].label).join(', ')}. No job for it yet.</div>`;
+}
 function prntId(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
 function nowIso(){ return new Date().toISOString(); }
 function tsLabel2(ts){ if(!ts)return'—'; const d=new Date(typeof ts==='number'?ts:ts); return d.toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}); }
@@ -888,7 +928,7 @@ function renderRecipeDirectory(){
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn-outline" style="padding:9px 14px" onclick="window.printBlankRecipeSheet()">🖨️ Print Blank Sheet</button>
         ${canDraft?`<button class="btn-outline" style="padding:9px 14px" onclick="window.openNewRecipeDraft()">+ New Recipe Draft</button>`:''}
-        ${canCreate?`<button class="btn-primary" style="width:auto;padding:10px 18px" onclick="window.showPage('recipe-create')">+ New Recipe</button>`:''}
+        ${canCreate?`<button class="btn-primary" style="width:auto;padding:10px 18px" onclick="window.openNewRecipe()">+ New Recipe</button>`:''}
       </div>
     </div>
   </div>
@@ -1043,6 +1083,8 @@ function _rdCollectPlacements(){
   return out;
 }
 
+// A new recipe starts empty: the last recipe opened must not be edited by mistake.
+window.openNewRecipe=function(){ viewingRecipe=null; _plIdx=0; _ptIdx=0; window.showPage('recipe-create'); };
 window.openNewRecipeDraft=function(){ viewingRecipe=null; _rdIdx=0; window.showPage('recipe-draft'); };
 window.openRecipeDraftEdit=function(id){ viewingRecipe=id; window.showPage('recipe-draft'); };
 window.openRecipeDraftReview=function(id){ viewingRecipe=id; currentPage='recipe-draft-review'; document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('on')); document.getElementById('nav-recipe-directory')?.classList.add('on'); renderRecipeDraftReviewPage(); };
@@ -1155,7 +1197,8 @@ function renderRecipeDraftPage(){
   <div style="height:80px"></div>`;
 }
 
-window.submitRecipeDraft=async function(existingId){
+window.submitRecipeDraft=function(existingId){return _embOnce('recipe-draft',()=>_embSubmitRecipeDraft(existingId));};
+async function _embSubmitRecipeDraft(existingId){
   const articleName=document.getElementById('rd-articleName')?.value?.trim()||'';
   const articleCode=document.getElementById('rd-articleCode')?.value?.trim()||'';
   if(!articleName||!articleCode){showToast('Search and select an article first.',true);return;}
@@ -1203,7 +1246,7 @@ window.submitRecipeDraft=async function(existingId){
     viewingRecipe=null; _rdIdx=0;
     window.showPage('recipe-directory');
   }catch(e){showToast('Submit error: '+e.message,true);}
-};
+}
 
 // ── Draft review (Ammar) ──
 function _rdrPantoneChipHTML(i,j,pn){
@@ -2017,7 +2060,8 @@ window._rcUseRateList=function(){
   const overEl=document.getElementById('rc-override-row');
   if(overEl)overEl.style.display='none';
 };
-window.saveRecipe=async function(lock=false){
+window.saveRecipe=function(lock=false){return _embOnce('recipe',()=>_embSaveRecipe(lock));};
+async function _embSaveRecipe(lock){
   if(!canManageRecipes()){showToast('Not authorized.',true);return;}
   const code=(document.getElementById('rc-code')?.value||'').trim().toUpperCase();
   const name=(document.getElementById('rc-name')?.value||'').trim();
@@ -2096,7 +2140,7 @@ window.saveRecipe=async function(lock=false){
     viewingRecipe=null; _plIdx=0; _ptIdx=0;
     window.showPage('recipe-directory');
   }catch(e){ showToast('Save error: '+e.message,true); }
-};
+}
 
 // ── Recipe Detail View ────────────────────────────────────────────────
 function _recPlacementHTML(pl,idx){
@@ -2194,7 +2238,7 @@ function renderRecipeDetailPage(){
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         ${canEdit?`<button class="btn-outline" onclick="window.editRecipe('${r._id}')">Edit Recipe</button>`:''}
         ${canUnlock?`<button class="btn-outline" onclick="window.unlockRecipe('${r._id}')">🔓 Unlock</button>`:''}
-        ${canManageRecipes()&&r.status==='draft'&&session.u==='ammar'&&!roView?`<button class="btn-primary" style="width:auto;padding:8px 16px;background:var(--green)" onclick="window.lockRecipe('${r._id}')">Lock Recipe 🔒</button>`:''}
+        ${canManageRecipes()&&(r.status==='draft'||r.status==='active')&&session.u==='ammar'&&!roView?`<button class="btn-primary" style="width:auto;padding:8px 16px;background:var(--green)" onclick="window.lockRecipe('${r._id}')">Lock Recipe 🔒</button>`:''}
         ${isObserver()&&!roView?`<button class="btn-outline" onclick="window.archiveRecipe('${r._id}')">Archive</button>`:''}
         ${session.u==='ammar'&&!roView?`<button class="btn-outline" style="color:#dc2626;border-color:#dc2626" onclick="window.deleteRecipe('${r._id}')">Delete</button>`:''}
       </div>
@@ -2486,7 +2530,7 @@ window._cjOnJobTypeChange=function(){
 };
 window._lookupRecipe=function(code){
   const el=document.getElementById('cj-recipe-preview'); if(!el)return;
-  const r=allRecipes.find(x=>x.articleCode&&x.articleCode.toLowerCase()===code.trim().toLowerCase());
+  const r=_embJobRecipe({articleCode:code});
   if(!r){el.innerHTML='<span style="color:var(--amber);font-weight:600">⚠ Recipe Missing — printing will be blocked until recipe is created/locked</span>';return;}
   const pt=r.printing||{};
   el.innerHTML=`<div style="background:var(--accent-success-soft);border:1px solid var(--accent-success);border-radius:8px;padding:10px">
@@ -2498,7 +2542,8 @@ window._lookupRecipe=function(code){
   if(pt.processTypes?.length){const s=document.getElementById('cj-process');if(s)s.value=pt.processTypes[0];}
 };
 
-window.createPrintingJob=async function(){
+window.createPrintingJob=function(){return _embOnce('create-job',_embCreateJobByHand);};
+async function _embCreateJobByHand(){
   const poNum=(document.getElementById('cj-po-num')?.value||'').trim().toUpperCase();
   const articleCode=(document.getElementById('cj-article-code')?.value||'').trim().toUpperCase();
   const jobType=(document.getElementById('cj-job-type')?.value)||'printing';
@@ -2506,10 +2551,14 @@ window.createPrintingJob=async function(){
   if(jobType==='embroidery')processType='embroidery';
   if(jobType==='sublimation')processType='sublimation';
   const priority=document.getElementById('cj-priority')?.value||'normal';
-  const qty=parseInt(document.getElementById('cj-qty')?.value)||0;
-  if(!poNum||!qty){showToast('PO number and quantity required.',true);return;}
+  const qty=_embWhole(document.getElementById('cj-qty')?.value);
+  if(!poNum||!qty){showToast('PO number and a quantity of 1 or more are required.',true);return;}
+  const po=allPOs.find(p=>p.id===poNum);
+  if(po&&po.poStatus==='cancelled'){showToast(poNum+' is cancelled. No job was made.',true);return;}
+  if(!po&&!confirm(`${poNum} is not in the list of POs. Make the job anyway?`))return;
+  if(allPrintingJobs.some(j=>j.poNumber===poNum&&inferJobType(j)===jobType)&&!confirm(`${poNum} already has a job for ${JOB_TYPES[jobType].label}. Make another one?`))return;
 
-  const recipe=allRecipes.find(r=>r.articleCode&&r.articleCode.toLowerCase()===articleCode.toLowerCase());
+  const recipe=_embJobRecipe({articleCode});
   const tier=parseInt(document.getElementById('cj-tier')?.value)||recipe?.printing?.complexityTier||1;
   const rate=parseFloat(document.getElementById('cj-rate')?.value)||recipe?.printing?.ratePerPiece||0;
   const assignedTo=document.getElementById('cj-assigned')?.value||'asghar';
@@ -2544,13 +2593,13 @@ window.createPrintingJob=async function(){
     await setDoc(doc(db,'printing_jobs',id),payload);
     allPrintingJobs.unshift({...payload,_id:id});
     // Create initial SLA event
-    await addSLAEvent(id,poNum,'pp_sample',priority,'asghar',dueAt);
+    await addSLAEvent(id,poNum,'pp_sample',priority,'asghar',calcDue('pp_sample',priority));
     await logActivity('Printing job created',`${poNum} — ${articleCode} (${PROCESS_TYPES[processType]?.label})`);
     showToast('Printing job created ✓');
     window.closeJobModal();
     window.showPage('printing-jobs');
   }catch(e){showToast('Error: '+e.message,true);}
-};
+}
 
 function parseSizeBreakdown(raw){
   if(!raw)return{XS:0,S:0,M:0,L:0,XL:0,'2XL':0};
@@ -2651,7 +2700,8 @@ async function _embUpsertJob(po,patch){
   // A cancelled PO gets no new job and its cancelled job is not topped up or
   // re-created (the app's copy of the PO may be stale on a second device).
   if(po.poStatus==='cancelled'||allCancelledPrintingJobs.some(j=>j.poNumber===po.id))return null;
-  const existing=allPrintingJobs.find(j=>j.poNumber===po.id);
+  // A PO can also have jobs made by hand for a second kind of work: the cut belongs to the one the system made.
+  const existing=allPrintingJobs.find(j=>j.poNumber===po.id&&/^System/.test(j.createdBy||''))||allPrintingJobs.find(j=>j.poNumber===po.id);
   return existing?_embTopUpJob(existing,patch):_embCreateJob(po,patch);
 }
 
@@ -2702,8 +2752,7 @@ async function _embTopUpJob(job,patch){
 
 async function _embCreateJob(po,patch){
   const emb=po.embellishment;
-  const recipe=emb.recipeId?allRecipes.find(r=>r._id===emb.recipeId):
-    allRecipes.find(r=>(r.articleCode||'').toLowerCase()===(emb.articleCode||'').toLowerCase());
+  const recipe=_embJobRecipe({recipeId:emb.recipeId,articleCode:emb.articleCode||po.code});
   const processType=emb.processType||(recipe?.printing?.processTypes||[])[0]||'rubber';
   const dept=PROCESS_TYPES[processType]?.dept==='external'?('external_'+processType):'inhouse_printing';
   const priority='normal';
@@ -2753,7 +2802,7 @@ async function _embCreateJob(po,patch){
 // ── Job list card (manager/QC view) ──────────────────────────────────
 function jobListCardHTML(j){
   const sl=slaStatus(j.slaCurrentDue||null);
-  const recipe=allRecipes.find(r=>r._id===j.recipeId);
+  const recipe=_embJobRecipe(j);
   const jt=inferJobType(j);
   const isOutsourced=(jt==='embroidery'||jt==='sublimation');
   return`<div class="job-card sla-${sl}" onclick="window.openPrintingJob('${j._id}')">
@@ -2774,7 +2823,8 @@ function jobListCardHTML(j){
           <span style="font-size:12px;font-weight:700;padding:3px 8px;border-radius:8px;background:var(--soft);color:var(--dark)">${JOB_STAGE_LABELS[j.currentStage]||j.currentStage}</span>
           ${j.slaCurrentDue?`<span class="sla-chip ${slaChipClass(sl)}">${remainLabel(j.slaCurrentDue)}</span>`:'<span style="font-size:12px;color:var(--muted)">No SLA</span>'}
         </div>
-        ${j.recipeWarning?`<div style="font-size:11px;color:var(--amber);margin-top:4px;font-weight:600">⚠ ${j.recipeWarning}</div>`:''}
+        ${_embRecipeWarning(j)?`<div style="font-size:11px;color:var(--amber);margin-top:4px;font-weight:600">⚠ ${_embRecipeWarning(j)}</div>`:''}
+        ${_embMissingKindsHTML(j)}
         ${j.ppApprovalStatus==='rejected'?`<div style="font-size:11px;color:#dc2626;margin-top:3px;font-weight:700">✗ PP Rejected — new sample required</div>`:''}
         ${isOutsourced?`<button class="btn-outline" style="width:auto;padding:5px 10px;font-size:12px;margin-top:6px" onclick="event.stopPropagation();window.generateJobSheetPDF('${j._id}')">📄 Print Job Sheet</button>`:''}
       </div>
@@ -2785,7 +2835,7 @@ window.openPrintingJob=function(id){ viewingPrintJob=id; currentPage='printing-j
 
 // ── Asghar worker card (simple bilingual view) ────────────────────────
 function printWorkerCardHTML(j){
-  const recipe=allRecipes.find(r=>r._id===j.recipeId);
+  const recipe=_embJobRecipe(j);
   const stage=j.currentStage;
   const ppStatus=j.ppApprovalStatus;
   const sl=slaStatus(j.slaCurrentDue||null);
@@ -3048,7 +3098,7 @@ function renderPrintingJobDetailPage(){
   const m=document.getElementById('main-content');
   const j=allPrintingJobs.find(x=>x._id===viewingPrintJob);
   if(!j){window.showPage('printing-jobs');return;}
-  const recipe=allRecipes.find(r=>r._id===j.recipeId);
+  const recipe=_embJobRecipe(j);
   const qcRep=allQCReports.find(q=>q.printingJobId===j._id);
   const billing=allPrintBilling.find(b=>b.printingJobId===j._id);
   const commNotes=allCommNotes.filter(c=>c.linkedId===j._id);
@@ -3073,6 +3123,7 @@ function renderPrintingJobDetailPage(){
         ${isExt?`<button class="btn-pdf" onclick="window.printVendorJobCard('${j._id}')">🖨 Vendor Job Card</button>`:''}
         ${(inferJobType(j)==='embroidery'||inferJobType(j)==='sublimation')?`<button class="btn-outline" style="width:auto;padding:8px 14px" onclick="window.generateJobSheetPDF('${j._id}')">📄 Print Job Sheet (PDF)</button>`:''}
         ${(j.currentStage==='final_qc'||j.currentStage==='rework')&&isQCWorker()?`<button class="btn-primary" style="width:auto;padding:8px 16px" onclick="window.openQCReport('${j._id}')">Enter QC Report</button>`:''}
+        ${j.currentStage==='final_qc_post_stitch'&&(isQCWorker()||isObserver())?`<button class="btn-primary" style="width:auto;padding:8px 16px" onclick="window.closeEmbJob('${j._id}')">✓ Checked, close job</button>`:''}
         ${j.currentStage==='pp_approval'&&canApproveNewPP()?`<div style="display:flex;gap:6px">
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:var(--green)" onclick="window.approvePP('${j._id}')">✓ Approve PP</button>
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:#dc2626" onclick="window.rejectPP('${j._id}')">✗ Reject PP</button>
@@ -3085,7 +3136,8 @@ function renderPrintingJobDetailPage(){
     </div>
   </div>
 
-  ${j.recipeWarning?`<div class="alert-banner alert-amber">⚠️ ${j.recipeWarning}</div>`:''}
+  ${_embRecipeWarning(j)?`<div class="alert-banner alert-amber">⚠️ ${_embRecipeWarning(j)}</div>`:''}
+  ${_embMissingKindsHTML(j)}
 
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
     <div class="card" style="margin-bottom:0"><div class="card-title">Job Details</div>
@@ -3205,21 +3257,50 @@ window.submitPPSample=async function(jobId){
   }catch(e){showToast('Error: '+e.message,true);}
 };
 
+// Reads the recipes of a job's article from the server into the page's list.
+async function _embFreshRecipes(j){
+  const code=String(j.articleCode||'').trim(); if(!code)return;
+  const snap=await getDocs(query(collection(db,'article_recipes'),where('articleCode','in',[...new Set([code,code.toUpperCase()])])));
+  snap.docs.forEach(d=>{
+    const r={...d.data(),_id:d.id},i=allRecipes.findIndex(x=>x._id===d.id);
+    if(i>=0)allRecipes[i]=r;else allRecipes.push(r);
+  });
+}
+// What a job takes from a recipe that was locked after the job was made. A job made by the system had only guesses, so it
+// takes the recipe's rate, tier and process; one made by hand keeps what was typed. ppMode (who may approve) stays.
+function _embRecipePatch(j,r){
+  const pt=r.printing||{},auto=/^System/.test(j.createdBy||''),upd={recipeId:r._id,recipeWarning:''};
+  if(pt.ratePerPiece&&(auto||!j.ratePerPiece))upd.ratePerPiece=pt.ratePerPiece;
+  if(auto&&pt.complexityTier)upd.complexityTier=pt.complexityTier;
+  const types=pt.processTypes||[];
+  if(auto&&types.length&&!types.includes(j.processType)){
+    upd.processType=types[0];
+    upd.departmentType=PROCESS_TYPES[types[0]]?.dept==='external'?('external_'+types[0]):'inhouse_printing';
+  }
+  return upd;
+}
 window.approvePP=async function(jobId){
   const j=allPrintingJobs.find(x=>x._id===jobId); if(!j)return;
   if(j.ppMode==='new_article'&&!canApproveNewPP()){showToast('New article PP requires Ammar/Afnan/Arfat approval.',true);return;}
   if(j.ppMode==='repeat_article'&&!canApproveRepeatPP()){showToast('Not authorized to approve PP.',true);return;}
   // Gate: recipe must be locked before PP can be approved
-  if(j.recipeWarning&&j.recipeWarning.includes('missing')){showToast('Recipe missing — PP cannot be approved until Ammar locks the recipe.',true);return;}
-  if(j.recipeWarning&&j.recipeWarning.includes('not locked')){showToast('Recipe not locked — Ammar must lock the recipe before PP approval.',true);return;}
+  let recipeUpd={};
+  if(j.recipeWarning){
+    // The recipe may have been made or locked since the job was: look again, on the server.
+    try{await _embFreshRecipes(j);}catch(e){showToast('Could not read the recipe. Check the connection and try again.',true);return;}
+    const warn=_embRecipeWarning(j);
+    if(warn.includes('missing')){showToast('Recipe missing — PP cannot be approved until Ammar locks the recipe.',true);return;}
+    if(warn){showToast('Recipe not locked — Ammar must lock the recipe before PP approval.',true);return;}
+    recipeUpd=_embRecipePatch(j,_embJobRecipe(j));
+  }
   const reason=prompt('Approval note (optional):');
   const now=nowIso();
   const updated=(j.ppAttempts||[]).map((a,i)=>i===j.ppAttempts.length-1?{...a,status:'approved',reviewedBy:session.name,reviewedAt:now,approvalNote:reason||''}:a);
   const history=[...(j.stageHistory||[]),{stage:'bulk_printing',by:session.name,at:now,note:'PP approved — lot run authorized'}];
   try{
-    await updateDoc(doc(db,'printing_jobs',jobId),{ppAttempts:updated,ppApprovalStatus:'approved',ppApprovedBy:session.name,ppApprovedAt:now,currentStage:'pp_approval',stageHistory:history,updatedAt:now,slaCurrentDue:calcDue('bulk_printing',j.priority)});
+    await updateDoc(doc(db,'printing_jobs',jobId),{ppAttempts:updated,ppApprovalStatus:'approved',ppApprovedBy:session.name,ppApprovedAt:now,currentStage:'pp_approval',stageHistory:history,updatedAt:now,slaCurrentDue:calcDue('bulk_printing',j.priority),...recipeUpd});
     const ji=allPrintingJobs.findIndex(x=>x._id===jobId);
-    if(ji>=0)allPrintingJobs[ji]={...allPrintingJobs[ji],ppAttempts:updated,ppApprovalStatus:'approved',ppApprovedBy:session.name,ppApprovedAt:now,currentStage:'pp_approval'};
+    if(ji>=0)allPrintingJobs[ji]={...allPrintingJobs[ji],ppAttempts:updated,ppApprovalStatus:'approved',ppApprovedBy:session.name,ppApprovedAt:now,currentStage:'pp_approval',stageHistory:history,...recipeUpd};
     await logActivity('PP approved',`${j.poNumber} by ${session.name}`);
     showToast('PP Approved ✓ — Asghar can now start lot printing'); renderPrintingJobDetailPage();
   }catch(e){showToast('Error: '+e.message,true);}
@@ -3260,24 +3341,35 @@ window.startBulkPrinting=async function(jobId){
   }catch(e){showToast('Error: '+e.message,true);}
 };
 
-window.completeBulkPrinting=async function(jobId){
+window.completeBulkPrinting=function(jobId){return _embOnce('bulk-'+jobId,()=>_embCompleteBulk(jobId));};
+async function _embCompleteBulk(jobId){
   const j=allPrintingJobs.find(x=>x._id===jobId); if(!j)return;
-  const printedQty=parseInt(document.getElementById('bulk-qty-'+jobId)?.value)||j.totalQty;
-  const damagedQty=parseInt(document.getElementById('bulk-dmg-'+jobId)?.value)||0;
+  const printedQty=_embWhole(document.getElementById('bulk-qty-'+jobId)?.value,j.totalQty||0);
+  const damagedQty=_embWhole(document.getElementById('bulk-dmg-'+jobId)?.value);
   const note=(document.getElementById('bulk-note-'+jobId)?.value||'').trim();
-  if(!printedQty){showToast('Enter printed quantity.',true);return;}
+  if(!printedQty){showToast('Enter the printed pieces: a whole number of 1 or more.',true);return;}
+  if(isNaN(damagedQty)||damagedQty>printedQty){showToast('Damaged pieces must be a whole number, from 0 to the printed pieces.',true);return;}
+  if(printedQty>(j.totalQty||0)&&j.totalQty){
+    if(j.actualTotal){showToast(`${printedQty} is more than the ${j.totalQty} pieces cut for this job. Nothing was saved.`,true);return;}
+    if(!confirm(`${printedQty} is more than the ${j.totalQty} pieces of this job. Is that right?`))return;
+  }
   const now=nowIso();
-  const history=[...(j.stageHistory||[]),{stage:'final_qc',by:session.name,at:now,note:`Printing complete: ${printedQty} pcs printed${damagedQty?' ('+damagedQty+' damaged)':''}. ${note}`}];
   try{
-    await updateDoc(doc(db,'printing_jobs',jobId),{currentStage:'final_qc',bulkCompletedAt:now,printedQty,damagedQty,bulkNotes:note,stageHistory:history,updatedAt:now,slaCurrentDue:calcDue('final_qc',j.priority)});
-    const ji=allPrintingJobs.findIndex(x=>x._id===jobId);
-    if(ji>=0)allPrintingJobs[ji]={...allPrintingJobs[ji],currentStage:'final_qc',bulkCompletedAt:now,printedQty,damagedQty};
+    const upd=await runTransaction(db,async tx=>{
+      const ref=doc(db,'printing_jobs',jobId),s=await tx.get(ref),live=s.exists()?s.data():null;
+      if(!live||live.cancelled===true||live.currentStage!=='bulk_printing')throw new Error('This job is not in printing any more. Open the page again.');
+      const u={currentStage:'final_qc',bulkCompletedAt:now,printedQty,damagedQty,bulkNotes:note,updatedAt:now,slaCurrentDue:calcDue('final_qc',j.priority),
+        stageHistory:[...(live.stageHistory||[]),{stage:'final_qc',by:session.name,at:now,note:`Printing complete: ${printedQty} pcs printed${damagedQty?' ('+damagedQty+' damaged)':''}. ${note}`}]};
+      tx.update(ref,u);
+      return u;
+    });
+    Object.assign(j,upd);
     await addSLAEvent(jobId,j.poNumber,'final_qc',j.priority,'haris',calcDue('final_qc',j.priority));
     await logActivity('Bulk printing complete',`${j.poNumber} — ${printedQty} pcs`);
     showToast('Printing complete ✓ — Waiting for Final QC / فائنل QC کا انتظار');
     window.showPage('printing-jobs');
   }catch(e){showToast('Error: '+e.message,true);}
-};
+}
 
 window.submitDelayReason=async function(jobId){
   const j=allPrintingJobs.find(x=>x._id===jobId); if(!j)return;
@@ -3578,18 +3670,19 @@ function collectBundleRows(){
   return rows.filter(r=>r.bundleNo>0);
 }
 
-window.submitQCReport=async function(jobId){
+window.submitQCReport=function(jobId){return _embOnce('qc-'+jobId,()=>_embSubmitQCReport(jobId));};
+async function _embSubmitQCReport(jobId){
   if(!canViewQCReport()){showToast('Not authorized.',true);return;}
   const j=allPrintingJobs.find(x=>x._id===jobId); if(!j)return;
 
-  const totalRecv=parseInt(document.getElementById('qc-total-recv')?.value)||0;
-  const checkedQty=parseInt(document.getElementById('qc-checked')?.value)||0;
-  const clearQty=parseInt(document.getElementById('qc-clear')?.value)||0;
-  const minorQty=parseInt(document.getElementById('qc-minor')?.value)||0;
-  const reworkQty=parseInt(document.getElementById('qc-rework')?.value)||0;
-  const rejectedQty=parseInt(document.getElementById('qc-rejected')?.value)||0;
+  const totalRecv=_embWhole(document.getElementById('qc-total-recv')?.value);
+  const checkedQty=_embWhole(document.getElementById('qc-checked')?.value);
+  const clearQty=_embWhole(document.getElementById('qc-clear')?.value);
+  const minorQty=_embWhole(document.getElementById('qc-minor')?.value);
+  const reworkQty=_embWhole(document.getElementById('qc-rework')?.value);
+  const rejectedQty=_embWhole(document.getElementById('qc-rejected')?.value);
 
-  const rwQty=parseInt(document.getElementById('rw-qty')?.value)||0;
+  const rwQty=_embWhole(document.getElementById('rw-qty')?.value);
   const rwTo=document.getElementById('rw-to')?.value||'';
   const rwDeadline=document.getElementById('rw-deadline')?.value||calcDue('rework',j.priority);
   const rwCostMode=document.getElementById('rw-cost-mode')?.value||'absorbed';
@@ -3608,7 +3701,17 @@ window.submitQCReport=async function(jobId){
 
   // Sizes received
   const sizeWiseReceived={};
-  ['XS','S','M','L','XL','2XL'].forEach(sz=>{sizeWiseReceived[sz]=parseInt(document.getElementById('qc-recv-'+sz)?.value)||0;});
+  ['XS','S','M','L','XL','2XL'].forEach(sz=>{sizeWiseReceived[sz]=_embWhole(document.getElementById('qc-recv-'+sz)?.value);});
+
+  const say=m=>showToast(m+' Nothing was saved.',true);
+  if([totalRecv,checkedQty,clearQty,minorQty,reworkQty,rejectedQty,rwQty,...Object.values(sizeWiseReceived)].some(isNaN))return say('Every quantity must be a whole number of 0 or more.');
+  if(rwCost<0||rejMatCost<0)return say('A cost cannot be below 0.');
+  if(defects.some(d=>d.affectedQty<0)||bundleRows.some(r=>Object.values(r).some(v=>v<0)))return say('A quantity cannot be below 0.');
+  // The bill is made from these pieces: they can never be more than the job has.
+  const most=j.actualTotal?(j.totalQty||0):Math.max(j.printedQty||0,j.totalQty||0);
+  const counted=clearQty+minorQty+reworkQty+rejectedQty;
+  if(most&&counted>most)return say(`Clear, minor, rework and rejected add up to ${counted}, but this job has ${most} pieces.`);
+  if(most&&rwQty>most)return say(`Rework is ${rwQty}, but this job has ${most} pieces.`);
 
   const finalApproved=clearQty+minorQty;
   const now=nowIso();
@@ -3628,19 +3731,26 @@ window.submitQCReport=async function(jobId){
 
   // Determine next stage
   const nextStage=outcome==='approved'?'qc_bundling':outcome==='partial'?'rework':outcome==='rejected'?'closed':'final_qc';
-  const history=[...(j.stageHistory||[]),{stage:nextStage,by:session.name,at:now,note:`QC: ${outcome} — ${finalApproved} approved, ${rejectedQty} rejected`}];
 
   try{
-    const repId=prntId();
-    await setDoc(doc(db,'qc_reports',repId),report);
+    // One report and one bill for a job: fixed ids, saved together with the job. A second press or a second page finds the report.
+    const repId='final_'+jobId;
+    const{u:upd,bill}=await runTransaction(db,async tx=>{
+      const jRef=doc(db,'printing_jobs',jobId),rRef=doc(db,'qc_reports',repId);
+      const js=await tx.get(jRef),rs=await tx.get(rRef),live=js.exists()?js.data():null;
+      if(!live||live.cancelled===true)throw new Error('This job is not there any more. Open the page again.');
+      if(rs.exists()||live.qcReportId)throw new Error('This job already has a QC report. Nothing was saved.');
+      const u={currentStage:nextStage,finalQcStatus:outcome,qcReportId:repId,updatedAt:now,slaCurrentDue:nextStage==='rework'?rwDeadline:null,
+        stageHistory:[...(live.stageHistory||[]),{stage:nextStage,by:session.name,at:now,note:`QC: ${outcome} — ${finalApproved} approved, ${rejectedQty} rejected`}]};
+      const bill=_embBillOf({...live,_id:jobId},report,repId);
+      tx.set(rRef,report);
+      tx.set(doc(db,'printing_billing',repId),bill);
+      tx.update(jRef,u);
+      return{u,bill};
+    });
+    Object.assign(j,upd);
     allQCReports.unshift({...report,_id:repId});
-
-    await updateDoc(doc(db,'printing_jobs',jobId),{currentStage:nextStage,finalQcStatus:outcome,stageHistory:history,updatedAt:now,qcReportId:repId,slaCurrentDue:nextStage==='rework'?rwDeadline:null});
-    const ji=allPrintingJobs.findIndex(x=>x._id===jobId);
-    if(ji>=0)allPrintingJobs[ji]={...allPrintingJobs[ji],currentStage:nextStage,finalQcStatus:outcome,qcReportId:repId};
-
-    // Create billing record automatically
-    await createBillingRecord(j,report,repId);
+    allPrintBilling.unshift({...bill,_id:repId});
 
     // SLA for rework
     if(rwQty>0&&rwTo){ await addSLAEvent(jobId,j.poNumber,'rework',j.priority,'asghar',rwDeadline); }
@@ -3649,9 +3759,9 @@ window.submitQCReport=async function(jobId){
     showToast('QC Report submitted ✓ — '+outcome.replace('_',' '));
     currentPage='printing-job-detail'; renderPrintingJobDetailPage();
   }catch(e){showToast('Error: '+e.message,true);}
-};
+}
 
-async function createBillingRecord(j,report,qcReportId){
+function _embBillOf(j,report,qcReportId){
   const ratePerPiece=j.ratePerPiece||0;
   const firstPassApproved=report.final?.totalCleared||0;
   const reworkPassed=report.rework?.passedAfterRework||0;
@@ -3665,7 +3775,7 @@ async function createBillingRecord(j,report,qcReportId){
     type:'rework_cost',amount:0,reason:'Defect rework: '+d.type,linkedDefectId:d.defectId,approvedBy:null,status:'pending'
   }));
 
-  const billing={
+  return{
     printingJobId:j._id, qcReportId, poId:j.poId||j._id, poNumber:j.poNumber,
     articleCode:j.articleCode, articleName:j.articleName, processType:j.processType,
     ratePerPiece, poQty:j.totalQty||0,
@@ -3678,11 +3788,6 @@ async function createBillingRecord(j,report,qcReportId){
     approvedBy:null, approvedAt:null, notes:'Auto-generated on QC report submission',
     createdAt:nowIso(), updatedAt:nowIso()
   };
-  try{
-    const id=prntId();
-    await setDoc(doc(db,'printing_billing',id),billing);
-    allPrintBilling.unshift({...billing,_id:id});
-  }catch(_){}
 }
 
 // ── Forward to QC Bundling ────────────────────────────────────────────
@@ -3788,7 +3893,7 @@ function renderObserverTower(){
   const totalRejected=allQCReports.reduce((s,r)=>s+(r.final?.totalRejected||0),0);
   const billingPending=allPrintBilling.filter(b=>['ready','pending_approval'].includes(b.status));
   const withholdPending=allSLAEvents.filter(e=>e.monetaryWithholdSuggested>0&&!e.monetaryWithholdApproved);
-  const recipeMissing=allPrintingJobs.filter(j=>j.recipeWarning&&j.currentStage!=='closed');
+  const recipeMissing=allPrintingJobs.filter(j=>_embRecipeWarning(j)&&j.currentStage!=='closed');
 
   // Per job-type breakdown
   const byType=JOB_TYPE_KEYS.reduce((acc,k)=>{acc[k]={active:[],overdue:[]};return acc;},{});
@@ -3918,7 +4023,7 @@ function renderTowerSwimlane(jobType,jobs){
 
 function towerJobMini(j){
   const sl=slaStatus(j.slaCurrentDue||null);
-  const recipe=allRecipes.find(r=>r._id===j.recipeId);
+  const recipe=_embJobRecipe(j);
   const jt=inferJobType(j);
   const isOutsourced=(jt==='embroidery'||jt==='sublimation');
   return`<div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:6px;cursor:pointer;border-left:3px solid ${slaColor(sl)}" onclick="window.openPrintingJob('${j._id}')">
@@ -3930,7 +4035,7 @@ function towerJobMini(j){
     </div>
     ${j.slaCurrentDue?`<div style="font-size:11px;font-weight:700;color:${slaColor(sl)};margin-top:3px">${remainLabel(j.slaCurrentDue)}</div>`:''}
     ${j.ppApprovalStatus==='rejected'?'<div style="font-size:11px;color:#dc2626;font-weight:700">PP Rejected</div>':''}
-    ${j.recipeWarning?'<div style="font-size:11px;color:var(--amber);font-weight:700">⚠ Recipe Missing</div>':''}
+    ${_embRecipeWarning(j)?'<div style="font-size:11px;color:var(--amber);font-weight:700">⚠ Recipe Missing</div>':''}
     <div style="font-size:11px;color:var(--muted);margin-top:2px">${j.assignedTo||'—'} · ${processBadge(j.processType)}</div>
     ${isOutsourced?`<button style="margin-top:5px;padding:3px 8px;font-size:11px;background:var(--surface);border:1px solid var(--border);border-radius:5px;cursor:pointer;color:var(--dark);font-family:inherit;width:100%" onclick="event.stopPropagation();window.generateJobSheetPDF('${j._id}')">📄 Job Sheet</button>`:''}
   </div>`;
@@ -4055,7 +4160,7 @@ window._openBilling=function(billingId){
 function renderTowerRecipes(){
   const locked=allRecipes.filter(r=>r.status==='locked');
   const draft=allRecipes.filter(r=>r.status==='draft');
-  const missing=allPrintingJobs.filter(j=>j.recipeWarning&&j.currentStage!=='closed');
+  const missing=allPrintingJobs.filter(j=>_embRecipeWarning(j)&&j.currentStage!=='closed');
   return`<div class="stats-row" style="grid-template-columns:repeat(4,1fr);margin-bottom:16px">
     <div class="stat-card"><div class="stat-label">Total Recipes</div><div class="stat-val">${allRecipes.length}</div></div>
     <div class="stat-card"><div class="stat-label">Locked 🔒</div><div class="stat-val">${locked.length}</div></div>
@@ -4063,7 +4168,7 @@ function renderTowerRecipes(){
     <div class="stat-card"><div class="stat-label">Jobs No Recipe</div><div class="stat-val">${missing.length}</div></div>
   </div>
   ${missing.length?`<div class="card" style="border:1px solid var(--accent-urgent)"><div class="card-title" style="color:#dc2626">⚠ Jobs with Missing Recipe</div>
-    ${missing.map(j=>`<div class="info-row"><span style="font-weight:600">${j.poNumber} — ${j.articleCode||'No code'}</span><button class="btn-sm" onclick="window.showPage('recipe-create')">Create Recipe</button></div>`).join('')}
+    ${missing.map(j=>`<div class="info-row"><span style="font-weight:600">${j.poNumber} — ${j.articleCode||'No code'}</span><button class="btn-sm" onclick="window.openNewRecipe()">Create Recipe</button></div>`).join('')}
   </div>`:''}
   <div class="card"><div class="card-title">All Recipes</div>
     ${allRecipes.slice(0,20).map(r=>recipeCardHTML(r)).join('')||'<div class="empty">No recipes.</div>'}
@@ -4199,6 +4304,27 @@ window.completeStitching=async function(jobId){
   }catch(e){showToast('Error: '+e.message,true);}
 };
 
+// ── After stitching: QC has looked at the lot and the job is finished ──
+window.closeEmbJob=function(jobId){return _embOnce('close-'+jobId,async()=>{
+  if(!isQCWorker()&&!isObserver()){showToast('QC only.',true);return;}
+  const j=allPrintingJobs.find(x=>x._id===jobId); if(!j)return;
+  if(!confirm(`Close the job of ${j.poNumber}? The lot is checked after stitching.`))return;
+  const now=nowIso();
+  try{
+    const upd=await runTransaction(db,async tx=>{
+      const ref=doc(db,'printing_jobs',jobId),s=await tx.get(ref),live=s.exists()?s.data():null;
+      if(!live||live.currentStage!=='final_qc_post_stitch')throw new Error('This job has moved on. Open the page again.');
+      const u={currentStage:'closed',updatedAt:now,slaCurrentDue:null,stageHistory:[...(live.stageHistory||[]),{stage:'closed',by:session.name,at:now,note:'Checked after stitching, job closed'}]};
+      tx.update(ref,u);
+      return u;
+    });
+    Object.assign(j,upd);
+    await logActivity('Embellishment job closed',j.poNumber);
+    showToast('Job closed ✓');
+    window.openPrintingJob(jobId);
+  }catch(e){showToast('Error: '+e.message,true);}
+});};
+
 // ── Rework return: QC logs rework pass/fail after return ──────────────
 window.recordReworkReturn=async function(jobId){
   if(!isQCWorker()&&!isObserver()){showToast('QC only.',true);return;}
@@ -4252,7 +4378,7 @@ window.recordReworkReturn=async function(jobId){
 // ── Vendor Job Card (printable) ───────────────────────────────────────
 window.printVendorJobCard=function(jobId){
   const j=allPrintingJobs.find(x=>x._id===jobId); if(!j)return;
-  const recipe=allRecipes.find(r=>r._id===j.recipeId);
+  const recipe=_embJobRecipe(j);
   const pt=recipe?.printing||{};
   const sizes=j.sizeBreakdown||{};
   const qr='VJC-'+j.poNumber+'-'+jobId.slice(0,6).toUpperCase();
@@ -4343,10 +4469,13 @@ window.printVendorJobCard=function(jobId){
 };
 
 // ── My Work: unified for all roles including printing workers ─────────
+let _embHrmTry={u:'',at:0};
 function renderMyWork(){
   // Worker HRM widget — shown above all worker content. Triggers HRM load if not yet loaded.
-  if(session.role==='worker'&&!hrmDataLoaded&&typeof loadHRMData==='function'){
-    loadHRMData().then(()=>{ if(currentPage==='my-work'){const m=document.getElementById('main-content');if(m){m.innerHTML=renderMyWork();if(typeof _populateWorkerHRMWidget==='function')setTimeout(_populateWorkerHRMWidget,0);} } });
+  // A load that failed is not tried again on the redraw it causes, only a minute later: it must never loop.
+  if(session.role==='worker'&&!hrmDataLoaded&&typeof loadHRMData==='function'&&(_embHrmTry.u!==session.u||Date.now()-_embHrmTry.at>60000)){
+    _embHrmTry={u:session.u,at:Date.now()};
+    loadHRMData().then(()=>{ _embHrmTry.at=Date.now(); if(currentPage==='my-work'){const m=document.getElementById('main-content');if(m){m.innerHTML=renderMyWork();if(typeof _populateWorkerHRMWidget==='function')setTimeout(_populateWorkerHRMWidget,0);} } });
   }
   const hrmHeader=session.role==='worker'&&session.u!=='asghar'&&typeof renderWorkerHRMWidget==='function'?renderWorkerHRMWidget():'';
   return hrmHeader+_renderMyWorkInner();
@@ -4403,7 +4532,7 @@ function _renderMyWorkInner(){
         <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span class="po-num">${_embEsc(j.poNumber||'—')}</span><span style="font-size:11px;font-weight:700;color:var(--text);background:var(--soft);padding:2px 7px;border-radius:8px">QC REQUIRED</span></div>
         <div style="font-size:15px;font-weight:600">${_embEsc(j.articleCode||'—')} — ${_embEsc(j.articleName||'—')}</div>
         <div style="font-size:13px;color:var(--muted);margin-top:2px">${j.printedQty||j.totalQty||'?'} pcs received</div>
-        <button class="mark-done-btn" style="width:auto;padding:8px 16px;margin-top:8px" onclick="window.openQCReport('${_embEsc(j._id)}')">Enter QC Report</button>
+        <button class="mark-done-btn" style="width:auto;padding:8px 16px;margin-top:8px" onclick="window.${j.currentStage==='final_qc_post_stitch'?'openPrintingJob':'openQCReport'}('${_embEsc(j._id)}')">${j.currentStage==='final_qc_post_stitch'?'Check and close job':'Enter QC Report'}</button>
       </div>`).join('')}`;
     }
   }

@@ -15,6 +15,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 'use strict';
 const {loadApp,suite}=require('./harness');
+const {makeFs}=require('./gp-fs');
 
 const FILES=['js/shared.js','js/auth.js','js/pos.js','js/embellishments.js'];
 const SESSION={uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'};
@@ -201,6 +202,117 @@ _pending.push((async()=>{
     s.eq('M/L/XL carried through',J(j.sizeBreakdown),J({M:50,L:60,XL:25}));
     s.eq('and totalled',j.totalQty,135);
   }catch(e){s.ok('the alpha block ran',false,e&&e.message);}
+
+  // ── the floor's own buttons, against a database that keeps versions ──
+  const world=async(o,u)=>{
+    const fs=makeFs(),say=[],ask=[];
+    const api=Object.assign({},fs.api,{getDocs:async c=>{   // gp-fs knows == only: `in` is answered here
+      const w=(c.wheres||[]).find(x=>x[1]==='in'); if(!w)return fs.api.getDocs(c);
+      return{docs:fs.keys(c.__coll+'/').filter(k=>w[2].includes((fs.store.get(k)||{})[w[0]])).map(k=>({id:k.split('/').pop(),data:()=>JSON.parse(JSON.stringify(fs.store.get(k)))}))};
+    }});
+    const a=await app(Object.assign({},api,{prompt:()=>'',confirm:m=>{ask.push(m);return world.yes;}}));
+    a.run('session='+J(Object.assign({},SESSION,u||{})));
+    a.run('window.__say=[];showToast=(m,b)=>window.__say.push(m);logActivity=async()=>{};renderPrintingJobDetailPage=()=>{};window.showPage=()=>{};window.openPrintingJob=()=>{}');
+    (o.jobs||[]).forEach(j=>fs.put('printing_jobs/'+j._id,j));
+    (o.recipes||[]).forEach(r=>fs.put('article_recipes/'+r._id,r));
+    a.run('allPrintingJobs='+J(o.jobs||[])+';allRecipes='+J(o.seen||[])+';allPOs='+J(o.pos||[])+';allQCReports=[];allPrintBilling=[]');
+    const set=v=>Object.entries(v).forEach(([k,x])=>{a.el(k).value=x;});
+    return{a,fs,ask,set,said:()=>a.run('window.__say.join(" | ")'),job:id=>fs.store.get('printing_jobs/'+id)};
+  };
+  world.yes=true;
+  const JOB=o=>Object.assign({_id:'J1',poNumber:'PO-001',articleCode:'GD007',articleName:'Live In Pants',processType:'rubber',priority:'normal',
+    totalQty:99,actualTotal:99,ratePerPiece:0,currentStage:'pp_approval',ppApprovalStatus:'pending',ppMode:'new_article',ppAttempts:[{status:'pending'}],
+    recipeId:null,recipeWarning:'Recipe missing — PP blocked',createdBy:'System (auto-PO)',stageHistory:[{stage:'po_received'}]},o);
+  const REC=o=>Object.assign({_id:'R1',articleCode:'GD007',status:'locked',printing:{processTypes:['puff'],complexityTier:3,ratePerPiece:25}},o);
+
+  s.section('a recipe locked after the job was made lets the sample be approved');
+  try{
+    let w=await world({jobs:[JOB()],recipes:[REC()]});
+    await w.a.run("window.approvePP('J1')");
+    let j=w.job('J1');
+    s.eq('approved',j.ppApprovalStatus,'approved');
+    s.eq('recipe, rate, tier, process and warning are fresh',J([j.recipeId,j.ratePerPiece,j.complexityTier,j.processType,j.recipeWarning]),J(['R1',25,3,'puff','']));
+    s.eq('who may approve is not touched',j.ppMode,'new_article');
+    w=await world({jobs:[JOB({createdBy:'Ammar',ratePerPiece:40})],recipes:[REC()]});
+    await w.a.run("window.approvePP('J1')");j=w.job('J1');
+    s.eq('a job made by hand keeps its typed rate and process',J([j.ratePerPiece,j.processType,j.recipeId]),J([40,'rubber','R1']));
+    w=await world({jobs:[JOB()],recipes:[REC({status:'active'})]});
+    await w.a.run("window.approvePP('J1')");
+    s.eq('a recipe that is not locked still blocks',w.job('J1').ppApprovalStatus,'pending');
+    s.ok('and says so',/not locked/.test(w.said()),w.said());
+    w=await world({jobs:[JOB()],recipes:[]});
+    await w.a.run("window.approvePP('J1')");
+    s.ok('no recipe still blocks',w.job('J1').ppApprovalStatus==='pending'&&/missing/.test(w.said()),w.said());
+  }catch(e){s.ok('the approval block ran',false,e&&e.stack);}
+
+  s.section('a recipe is found by its code, the locked one first');
+  try{
+    const w=await world({jobs:[JOB({recipeId:'R0'})],seen:[REC({_id:'R0',status:'draft',articleCode:'gd007'}),REC({_id:'RX',status:'archived'}),REC()]});
+    s.eq('the locked one',w.a.run('_embJobRecipe(allPrintingJobs[0])._id'),'R1');
+    s.eq('the warning is gone',w.a.run('_embRecipeWarning(allPrintingJobs[0])'),'');
+    w.a.run("allRecipes=[{_id:'R1',articleCode:'GD007',status:'locked',printing:{processTypes:['rubber','puff','embroidery']}}]");
+    s.eq('the second kind of work is named, two inks are one kind',J(w.a.run('_embMissingKinds(allPrintingJobs[0])')),J(['embroidery']));
+    w.a.run("allPrintingJobs.push({_id:'J2',poNumber:'PO-001',processType:'embroidery'})");
+    s.eq('and not when a job covers it',w.a.run('_embMissingKinds(allPrintingJobs[0]).length'),0);
+  }catch(e){s.ok('the recipe block ran',false,e&&e.stack);}
+
+  s.section('printed and damaged pieces');
+  try{
+    const go=async(q,d,o)=>{const w=await world({jobs:[JOB(Object.assign({currentStage:'bulk_printing'},o))]},{u:'asghar',name:'Asghar',role:'worker'});
+      w.set({'bulk-qty-J1':q,'bulk-dmg-J1':d,'bulk-note-J1':''});await Promise.all([w.a.run("window.completeBulkPrinting('J1')"),w.a.run("window.completeBulkPrinting('J1')")]);return w;};
+    s.eq('more than was cut is refused',(await go('500','0')).job('J1').currentStage,'bulk_printing');
+    s.eq('minus damage is refused',(await go('99','-4')).job('J1').currentStage,'bulk_printing');
+    s.eq('more damaged than printed is refused',(await go('90','91')).job('J1').currentStage,'bulk_printing');
+    let w=await go('','3'),j=w.job('J1');
+    s.eq('an empty box is the whole job, saved once',J([j.currentStage,j.printedQty,j.damagedQty,j.stageHistory.length]),J(['final_qc',99,3,2]));
+    w=await go('120','0',{actualTotal:0});
+    s.eq('above a plan that is not cut yet it asks',J([w.ask.length,w.job('J1').printedQty]),J([1,120]));
+  }catch(e){s.ok('the printing block ran',false,e&&e.stack);}
+
+  s.section('one QC report and one bill for a job, never above its pieces');
+  try{
+    const go=async v=>{const w=await world({jobs:[JOB({currentStage:'final_qc',printedQty:99,ratePerPiece:25})]},{u:'haris',name:'Haris',role:'worker'});
+      w.set(Object.assign({'qc-total-recv':'99','qc-checked':'99','qc-clear':'0','qc-minor':'0','qc-rework':'0','qc-rejected':'0','rw-qty':'0','rw-cost':'0','rej-mat-cost':'0','qc-outcome':'approved'},v));
+      await Promise.all([w.a.run("window.submitQCReport('J1')"),w.a.run("window.submitQCReport('J1')")]);return w;};
+    let w=await go({'qc-clear':'480','qc-minor':'15'});
+    s.eq('more than the job is refused',w.fs.keys('qc_reports/').length+w.fs.keys('printing_billing/').length,0);
+    w=await go({'qc-clear':'90','qc-rejected':'-10'});
+    s.eq('a minus is refused',w.fs.keys('qc_reports/').length,0);
+    w=await go({'qc-clear':'90','qc-minor':'5','qc-rejected':'4'});
+    s.eq('a double press makes one of each',J([w.fs.keys('qc_reports/').length,w.fs.keys('printing_billing/').length]),J([1,1]));
+    s.eq('the bill is 95 pieces at 25',J([w.fs.store.get('printing_billing/final_J1').grossBill,w.fs.store.get('printing_billing/final_J1').status]),J([2375,'ready']));
+    s.eq('the job moved on',w.job('J1').currentStage,'qc_bundling');
+    await w.a.run("window.submitQCReport('J1')");
+    s.ok('a second report later is refused',w.fs.keys('qc_reports/').length===1&&/already has a QC report/.test(w.said()),w.said());
+  }catch(e){s.ok('the QC block ran',false,e&&e.stack);}
+
+  s.section('a job made by hand, and closing one after stitching');
+  try{
+    const go=async(poNum,o,yes)=>{world.yes=yes!==false;const w=await world(Object.assign({pos:[{id:'PO-001',name:'x'},{id:'PO-002',poStatus:'cancelled'}]},o));
+      w.set({'cj-po-num':poNum,'cj-article-code':'GD007','cj-job-type':'printing','cj-process':'rubber','cj-priority':'normal','cj-qty':'50','cj-tier':'1','cj-rate':'10','cj-assigned':'asghar','cj-vendor':'','cj-sizes':'','cj-bundles':''});
+      await Promise.all([w.a.run('window.createPrintingJob()'),w.a.run('window.createPrintingJob()')]);world.yes=true;return w;};
+    let w=await go('PO-001');
+    s.eq('a double press makes one job',w.fs.keys('printing_jobs/').length,1);
+    s.ok('no error, and a time to be done by',!/Error/.test(w.said())&&!!w.fs.store.get(w.fs.keys('sla_events/')[0]).dueAt,w.said());
+    s.eq('a cancelled PO gets none',(await go('PO-002')).fs.keys('printing_jobs/').length,0);
+    s.eq('an unknown PO asks first',(await go('PO-999',{},false)).fs.keys('printing_jobs/').length,0);
+    s.eq('a second job of the same kind asks first',(await go('PO-001',{jobs:[JOB()]},false)).fs.keys('printing_jobs/').length,1);
+    w=await world({jobs:[JOB({currentStage:'final_qc_post_stitch'})]},{u:'haris',name:'Haris',role:'worker'});
+    await w.a.run("window.closeEmbJob('J1')");
+    s.eq('QC closes the job',J([w.job('J1').currentStage,w.job('J1').stageHistory.length]),J(['closed',2]));
+    w=await world({jobs:[JOB({currentStage:'final_qc_post_stitch'})]},{u:'asghar',name:'Asghar',role:'worker'});
+    await w.a.run("window.closeEmbJob('J1')");
+    s.eq('a printer does not',w.job('J1').currentStage,'final_qc_post_stitch');
+  }catch(e){s.ok('the job block ran',false,e&&e.stack);}
+
+  s.section('a new recipe is new, and My Work never loops on a failed load');
+  try{
+    const w=await world({});
+    s.eq('the last recipe opened is let go',w.a.run("viewingRecipe='R9';window.openNewRecipe();viewingRecipe"),null);
+    const n=await w.a.run(`(async()=>{let n=0;session={u:'waqas',name:'W',role:'worker',stages:[]};currentPage='my-work';hrmDataLoaded=false;
+      loadHRMData=async()=>{n++;};renderWorkerHRMWidget=()=>'';renderMyWork();for(let i=0;i<20;i++)await Promise.resolve();renderMyWork();for(let i=0;i<20;i++)await Promise.resolve();return n;})()`);
+    s.eq('one try, not one per redraw',n,1);
+  }catch(e){s.ok('the last block ran',false,e&&e.stack);}
 
   return s;
 })());

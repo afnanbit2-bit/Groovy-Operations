@@ -31,6 +31,7 @@ async function open(o){
   a.run('session='+J(opt.session||OWNER));a.run(ESC_SRC);
   a.run('loadData=async function(){};showToast=function(){};');
   a.run('allPOs='+J([Object.assign({},PO125,opt.po||{})])+';allPasses='+J(PASSES)+';_posLoadFailed=[];_posLoadAt=Date.now();viewingPO="PO-125";');
+  if(opt.before)a.run(opt.before);
   a.run('renderDetailPage()');
   const first=a.el('main-content').innerHTML,loading=a.el('por-detail').innerHTML;
   await new Promise(r=>setTimeout(r,20));
@@ -86,6 +87,12 @@ module.exports=async function(){
     s.ok('without js/po-registry.js the old body is drawn',/class="stage-item"/.test(first)&&!/por-detail/.test(first));
     const t=await open({src:{reg:SRC.reg+'\nporDetailBodyHTML=function(){throw new Error("x");};'}});
     s.ok('a throwing body falls back to the old cards',/class="stage-item"/.test(t.first));
+  }
+  {
+    // the registry was never opened: the PO page reads the marks itself, once
+    const h=await open({before:"globalThis.__asked=[];globalThis.__ok=false;phCanSee=()=>true;phLoadStage=async st=>{__asked.push(st);__ok=true;return{ok:true};};phGet=st=>__ok?{ok:true,rows:st==='marks'?[{fbKey:'PO-125',poId:'PO-125',marks:{hold:{reason:'late trims'}}}]:[]}:{ok:false};"});
+    s.ok('a hold shows although the registry was not opened first',/on hold: late trims/.test(h.after)&&!/po_marks: not read/.test(h.after),h.after.slice(h.after.indexOf('Marks'),h.after.indexOf('Marks')+80));
+    s.eq('each list is read once',J(h.a.run('__asked')),J(['marks','jobs']));
   }
   s.section('deliberate reverts');
   const REV=[

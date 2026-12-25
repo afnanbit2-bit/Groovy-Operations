@@ -66,7 +66,7 @@ function _porSideEnsure(){
   if(!_porCanSide()||typeof phLoadStage!=='function'){_porSide={state:'skipped'};return;}
   if(_porSide.state!=='idle')return;
   _porSide={state:'loading'};
-  Promise.all(['marks','jobs'].map(function(s){return phLoadStage(s);})).then(function(){_porSide={state:'done'};_porRepaint();},function(){_porSide={state:'done'};_porRepaint();});
+  Promise.all(['marks','jobs'].map(function(s){return phLoadStage(s);})).then(function(){_porSide={state:'done'};_porRepaint();_porDetailRepaint();},function(){_porSide={state:'done'};_porRepaint();_porDetailRepaint();});
 }
 function _porSettings(){
   let stuck=POR_DEFAULTS.stuckDays;
@@ -582,6 +582,7 @@ async function _porReadBundles(id){
 }
 // After the detail is in the document: read this PO's bundles once (never rejects) and repaint the body.
 function porDetailAfter(po){
+  _porSideEnsure();   // the marks (a hold) are read here too: the registry may not have been opened
   if(!po||_porDet.id!==po.id||_porDet.bundles.state!=='idle'){_porMountMarks();return Promise.resolve(false);}
   _porDet.bundles={state:'loading',rows:null,text:''};
   _porDetailRepaint();
