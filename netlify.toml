@@ -114,6 +114,15 @@
 [functions."shopify-article-rollup-background"]
   schedule = "15 6 * * *"
 
+# Every 15 minutes - Shopify live sync (netlify/lib/sx-sync.js, docs/claude/shopify-live-sync.md). HIDDEN and OFF: it returns at once
+# unless the env var SX_RUN is "1" (real run) or "probe" (limits check, once a day). Background functions (15-min budget).
+[functions."shopify-sync-background"]
+  schedule = "*/15 * * * *"
+
+# 7:50pm UTC = 00:50 PKT - night job of the live sync (year records, pace). Does nothing unless SX_RUN = "1".
+[functions."shopify-sync-night-background"]
+  schedule = "50 19 * * *"
+
 # ── HRM portal gate (edge) ──────────────────────────────────────
 # Runs BEFORE redirects, headers and static files. Only a request carrying a valid signed hrm_gate cookie whose role
 # the HRM_ACCESS switch allows is served; see netlify/edge-functions/hrm-gate.js and hrm-portal/README.md. Needs the
