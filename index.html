@@ -494,7 +494,7 @@ if(EMU){
 }
 Object.assign(window,{
   db:firestoreDb, auth:authInst, rtdb:rtdbInst,
-  collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction,writeBatch,onSnapshot,
+  collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction:typeof gvSafeTx==='function'?gvSafeTx(runTransaction,getDoc):runTransaction,writeBatch,onSnapshot,
   terminate,clearIndexedDbPersistence,waitForPendingWrites,
   signInWithEmailAndPassword,signOut,onAuthStateChanged,
   updatePassword,reauthenticateWithCredential,EmailAuthProvider,indexedDBLocalPersistence,

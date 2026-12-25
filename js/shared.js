@@ -5,6 +5,62 @@
    Code is byte-identical to the original single-file index.html. */
 
 
+/* runTransaction for the whole app (index.html hands the SDK's own in: gvSafeTx(runTransaction,getDoc)).
+   The SDK runs a transaction again when the answer to a save is lost on a weak connection, though the server may have saved it: stock then left
+   twice for one issue. Here a lost answer is looked up first. Saved: done. Not saved: again. Not known: an error that says so.
+   Everything else (what is retried, how often, which errors reach the caller) is as in the SDK. */
+function gvSafeTx(run,get,wait){
+  wait=wait||(ms=>new Promise(r=>setTimeout(r,ms)));
+  const has=(want,got)=>{   // everything we wrote is in what is stored
+    if(want===undefined)return true;
+    if(want===null||typeof want!=='object')return want===got||want!==want&&got!==got;
+    if(!got||typeof got!=='object')return false;
+    if(want instanceof Date)return want.getTime()===(got.toMillis?got.toMillis():+got);
+    if(Array.isArray(want))return Array.isArray(got)&&want.length===got.length&&want.every((x,i)=>has(x,got[i]));
+    return Object.keys(want).every(k=>has(want[k],got[k]));
+  };
+  const at=(d,path)=>path.split('.').reduce((x,k)=>x==null?undefined:x[k],d);
+  async function saved(writes){   // true, false, or null when it cannot be known
+    for(const w of writes.slice().sort((a,b)=>(a.k==='set'?0:1)-(b.k==='set'?0:1))){   // a new record says it best
+      let s;try{s=await get(w.ref);}catch(e){continue;}   // not everyone may read every record: the next one
+      if(!s||s.metadata&&s.metadata.fromCache)continue;
+      if(w.k==='delete')return!s.exists();
+      if(!s.exists())return false;
+      const d=s.data()||{};
+      return w.k==='set'?has(w.data,d):Object.keys(w.data).every(k=>has(w.data[k],at(d,k)));
+    }
+    return null;
+  }
+  const again=/^(?:firestore\/)?(aborted|failed-precondition|already-exists|cancelled|unknown|deadline-exceeded|resource-exhausted|internal|unavailable|unauthenticated)$/,
+    lost=/^(?:firestore\/)?(cancelled|unknown|deadline-exceeded|internal|unavailable)$/;
+  return async function(d,fn,opts){
+    const max=opts&&opts.maxAttempts||5;
+    for(let n=1;;n++){
+      let writes=[],ready=false,out;
+      try{
+        return await run(d,async tx=>{
+          writes=[];ready=false;
+          const t={get:r=>tx.get(r),
+            set(ref,data,o){o===undefined?tx.set(ref,data):tx.set(ref,data,o);writes.push({k:'set',ref,data});return t;},
+            update(ref,data,...more){tx.update(ref,data,...more);writes.push({k:'update',ref,data:typeof data==='string'?{[data]:more[0]}:data});return t;},
+            delete(ref){tx.delete(ref);writes.push({k:'delete',ref});return t;}};
+          out=await fn(t);ready=true;return out;
+        },{maxAttempts:1});
+      }catch(e){
+        const code=e&&e.name==='FirebaseError'?String(e.code||''):'';
+        if(!again.test(code))throw e;
+        await wait(Math.min(200*2**n,4000)*(0.5+Math.random()));
+        if(ready&&writes.length&&lost.test(code)){
+          const was=await saved(writes);
+          if(was)return out;
+          if(was===null)throw Object.assign(new Error('The connection dropped while saving, so it is not known if it was saved. Look first, before you save it again.'),{code:'unavailable',unsure:true});
+        }
+        if(n>=max)throw e;
+      }
+    }
+  };
+}
+
 const STAGES=[
   {key:'cutting',  label:'Cutting',    owner:'Kashif', color:'#111111'},
   {key:'printing', label:'Embellishment QC',owner:'Asghar',color:'#111111'},
