@@ -3,7 +3,8 @@
  *
  * Order line, format 2: [variant, qty, price, refunds, paid, adds]; paid = price of one piece after all discounts. A line of
  * format 1 has no paid: its pieces are counted as `unknown` and go into no sum. Never 0, never the price before discount.
- * Left out of all money: cancelled orders (flag 1), exchange orders (flag 2), lines whose size was deleted.
+ * Left out of all money: cancelled orders (flag 1), replacement parcels (flag 2; the sale is already in the original order), lines whose
+ * size was deleted. The original order of an exchange (flag 16) is a normal paid order and counts.
  * Returned = every piece taken off an order (returned, cancelled, not put back), at the price paid. Money given back without a
  * piece is not in the records and so not in here. Money is in rupees, rounded to the paisa at every step.
  */
@@ -32,6 +33,13 @@ function moneyOfDay(doc) {
     x.pieces += q;
   }
   return out;
+}
+
+// orders made that day, each in one group. A replacement parcel is no new order; the original order of an exchange is one
+function ordersOfDay(doc) {
+  const n = { fresh: 0, replacements: 0, cancelled: 0 };
+  for (const t of Object.values(doc.o || {})) { const flags = JSON.parse(t)[2]; n[flags & 1 ? "cancelled" : flags & 2 ? "replacements" : "fresh"]++; }
+  return n;
 }
 
 /* What came back ON day d, of orders of any day -> { variant: {returned, pieces, unknown pieces} }. docs = { day: day record }.
@@ -100,4 +108,4 @@ function week(days, closeStart = null, closeEnd = null, others = {}) {
   return { from: w.from, to: w.to, missing, money, total, stock, stock_from: a && closeStart.cut, stock_to: b && closeEnd.cut };
 }
 
-module.exports = { moneyOfDay, returnsOfDay, addUp, weekOf, week };
+module.exports = { moneyOfDay, ordersOfDay, returnsOfDay, addUp, weekOf, week };

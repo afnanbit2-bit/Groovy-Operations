@@ -88,6 +88,15 @@ module.exports=async function(){
   s.section('12 orders, the day, the week, against the answers by hand');
   s.eq('nothing is wrong',J(check(M)),'[]');
 
+  s.section('exchanges');
+  const paidA=[[A,1,2000,[],2000,[]]],gift=[[A,1,0,[],0,[]]];
+  const exDay={o:{o1:text(0,paidA),o2:text(16,paidA),o3:text(24,paidA),r1:text(2,gift),r2:text(6,paidA),c1:text(1,paidA),c2:text(3,gift),c3:text(17,paidA)}};
+  const exchange=M1=>J([flat(M1.moneyOfDay(exDay),ALL),M1.ordersOfDay(exDay),M1.returnsOfDay(SUN,{[SUN]:{o:{a:text(16,[[A,1,2000,[['N',1,t0]],2000,[]]]),b:text(2,[[B,1,0,[['R',1,t0]],0,[]]])},r:{a:J([[A,1,'N',t0,SUN]]),b:J([[B,1,'R',t0,SUN]])}}})]);
+  const exWant=J([{[A]:[6000,0,0,6000,3,0]},{fresh:3,replacements:2,cancelled:3},{[A]:{returned:2000,pieces:1,unknown:0}}]);
+  s.eq('the original order counts, the replacement is no new order and no money, cancelled is its own group',exchange(M),exWant);
+  for(const[n1,a1,b1]of[['originals left out','flags & 3','flags & 19'],['replacements counted','flags & 3','flags & 1'],['a replacement is a new order','flags & 2 ? "replacements"','flags & 32 ? "replacements"'],['an original is a replacement','flags & 2 ? "replacements"','flags & 18 ? "replacements"']])
+    s.ok('planted: '+n1+': caught',src.split(a1).length===2&&exchange(load(src.replace(a1,b1)))!==exWant);
+
   s.section('planted breaks are caught');
   const plant=(name,from,to)=>{
     s.ok(name+': the line is there',src.includes(from));
