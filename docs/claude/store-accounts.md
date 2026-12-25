@@ -931,3 +931,5 @@ entry is flagged for the owners, who settle it. Emulator: **103/103**; the
 
 **Nobody has confirmed a warehouse payment or marked a bill collected on a
 real screen** — the sandbox cannot sign in [29 Sept: a headless QA session can sign in and render — see "Sandbox limits"].
+
+**QA fixes (Dec 2026):** a payment, transfer, runner settlement or minus adjustment bigger than the account holds asks first (never refused, a float already did). Rates are shown with `_acctRatePKR` (paisa kept); money totals stay whole rupees. `acctPostSale` takes `o.category` ("Fabric sale" / "Garment sale" / "Item sale"). Sales with no entry are listed on the Gate Pass page (docs/claude/gate-pass.md).

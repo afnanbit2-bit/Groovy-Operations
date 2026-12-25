@@ -642,3 +642,5 @@ came back; the same break now names `mkt-chart-lab`.
   the spec's 254 — reconcile before import. The Sep 2026 tab's three rows
   (st4rr.doll and shoaibkhn.t — Lowkey Heat; shadysaidthat — Live In
   Pants) migrate into `dispatches` with date and status left blank.
+
+- **Paid PR request amount (Dec 2026):** an amount that cannot be read is refused instead of saved as 0; a leading Rs or PKR is accepted.
