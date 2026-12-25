@@ -19,7 +19,7 @@ let bad=0;const ok=(n,c,x)=>{if(!c)bad++;console.log((c?'  ok   ':'  FAIL ')+n+(
   const read=async k=>{let d;await env.withSecurityRulesDisabled(async c=>{d=(await F.getDoc(F.doc(c.firestore(),k))).data();});return d;};
   const as=async u=>{
     const db=env.authenticatedContext('u-'+u,{email:u+'@groovy.op'}).firestore();
-    const A=loadApp({files:['js/ph-core.js','js/por-core.js','js/product-library.js','js/product-library-edit.js','js/product-library-new.js'],session:{u,role:'x'},currentPage:'library',globals:{db,doc:F.doc,getDoc:F.getDoc,getDocs:F.getDocs,collection:F.collection,query:F.query,where:F.where,
+    const A=loadApp({files:['js/ph-core.js','js/por-core.js','js/trims.js','js/product-library.js','js/product-library-edit.js','js/product-library-new.js','js/product-library-trims.js'],session:{u,role:'x'},currentPage:'library',globals:{db,doc:F.doc,getDoc:F.getDoc,getDocs:F.getDocs,collection:F.collection,query:F.query,where:F.where,
       allPOs:[{id:'PO-1',ts:1,code:'GP001',name:'Orbit Lantern Tee',fabric:'Jersey',jobCopies:{printing:true,washing:true}}],_posLoadAt:1,_posLoadFailed:[],_productsLoaded:true,getProductCatalog:()=>[],URLSearchParams,console:Object.assign({},console,{warn(){}}),
       runTransaction:(d,fn)=>F.runTransaction(d,tx=>fn({get:r=>tx.get(r),set:(r,v)=>tx.set(r,plain(v)),update:(r,v)=>tx.update(r,plain(v))}))}});
     await A.run('_plibLoad()');
@@ -36,6 +36,14 @@ let bad=0;const ok=(n,c,x)=>{if(!c)bad++;console.log((c?'  ok   ':'  FAIL ')+n+(
   await am.run('_plibSaveSeasons()');ok('Ammar saves the seasons',(await read('settings/product_seasons')||{}).updatedBy==='ammar',am.run('_plib.sErr'));
   for(const [u,c] of [['uzaib','GP001'],['raees','GP001'],['claude','GP001']]){const X=await as('afnan');X.ctx.db=env.authenticatedContext(u==='claude'?'8TKOO3GKhBb0NSEEK15LFTIAshI2':'u-'+u,{email:u+'@groovy.op'}).firestore();X.set(c,'colour','Bad');r=await X.save(c);ok(u+' is refused by the rules, even past the screen',/did not allow/.test(r.err)&&(await read('articles/'+c)).colour!=='Bad',r);}
   const M=await as('afnan');M.ctx.db=env.authenticatedContext('u-mustafa',{email:'mustafa@groovy.op'}).firestore();await M.run('_plibSaveSeasons()');ok('Mustafa is refused the seasons by the rules',(await read('settings/product_seasons')).updatedBy==='ammar'&&!!M.run('_plib.sErr'));
+  // part 4: trims
+  const ra=await as("raees"),lab={itemCode:"L1",itemName:"Main label",qtyPerPiece:1,pricePerUnit:5},T=(X,c,v)=>X.set(c,"trims",v);
+  T(ra,"GP001",[lab]);T(mu,"GP001",[{...lab,qtyPerPiece:2}]);const tw=await Promise.all([ra.save("GP001"),mu.save("GP001")]);d=await read("trim_templates/TT-GP001");
+  ok("two people make the first trim list at the same moment: one list, the other is told",tw.filter(x=>x.ok).length===1&&tw.filter(x=>x.clash).length===1&&d.items.length===1&&d.log.length===1,[tw,d]);
+  const winner=tw[0].ok?ra:mu,loser=tw[0].ok?mu:ra;await loser.run("_plibLoad(`all`)");await loser.run("delete _plibDrafts().GP001");T(loser,"GP001",[{...lab,qtyPerPiece:4,bySize:{XL:{itemCode:"L2",itemName:"Large",pricePerUnit:8}}}]);r=await loser.save("GP001");d=await read("trim_templates/TT-GP001");ok("then by size, on the same list",r.ok&&d.items[0].bySize.XL.itemCode==="L2"&&d.log.length===2,[r,d]);
+  T(winner,"GP001",[{...lab,qtyPerPiece:9}]);r=await winner.save("GP001");ok("who had the old list open gets the conflict",!!r.clash,r);
+  r=await env.authenticatedContext("u-raees",{email:"raees@groovy.op"}).firestore();const no=async f=>{try{await f();return false;}catch(e){return e.code==="permission-denied";}};
+  ok("the rules refuse Raees products, code counters and settings",(await Promise.all([no(()=>F.updateDoc(F.doc(r,"articles/GP001"),{colour:"x"})),no(()=>F.setDoc(F.doc(r,"articles/ZZ1"),{code:"ZZ1"})),no(()=>F.setDoc(F.doc(r,"tac_categories/GP"),{nextNumber:1})),no(()=>F.setDoc(F.doc(r,"settings/product_tags"),{x:1}))])).every(Boolean));
   // part 3
   start(af,'Night Knit');start(mu,'Day Knit');const made=await Promise.all([af.run('plibCreate()'),mu.run('plibCreate()')]),codes=made.map(x=>x.codes&&x.codes[0]).sort();d=await read('tac_categories/GSW');
   ok('two people create at the same moment: two codes, both kept',codes.join()==='GSW002,GSW003'&&(await read('articles/GSW002')).name!==(await read('articles/GSW003')).name&&d.nextNumber===4&&(await read('articles/GSW003')).bars.S==='GSW003-S',[made,d]);

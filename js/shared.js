@@ -1582,6 +1582,7 @@ window.openStoreMoreSheet=function(){
   const items=[];
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
   if(typeof _canViewCash==='function'&&_canViewCash())items.push({iconName:'activity',label:'Accounts',pageId:'acct-ledger'});
+  if(typeof plibCanSee==='function'&&plibCanSee())items.push({iconName:'list',label:'Product Library',pageId:'library'});   // Raees looks after the trims there
   items.push(
     {iconName:'activity',label:'Stock Log',pageId:'store-log'},
     {iconName:'activity',label:'Analytics',pageId:'store-analytics'},
@@ -1709,6 +1710,7 @@ window.showPage=async function(id){
     if(id==='store-log'||id==='store-analytics')await loadStoreTransactions('full');
     else if(id==='store-dashboard')await loadStoreTransactions('recent');
   }
+  if(currentPage!==id)return;   // another page was opened while this one was loading (a link to the Product Library, for Raees)
   renderPage(id);
 };
 

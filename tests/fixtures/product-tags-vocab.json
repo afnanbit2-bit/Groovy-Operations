@@ -1,1 +1,369 @@
-{"v":1,"tree":{"Tops":{"T-shirts":["Round neck","V-neck","Mock neck"],"Baby tees":["Round neck","V-neck"],"Tank tops (sando)":["Round neck","V-neck"],"Jerseys":["Round neck","V-neck","Collar"],"Long-sleeve tops":["Round neck","V-neck","Mock neck"],"Polos":["Collar with buttons","Zip collar","Open collar"],"Shirts":["Button-up","Half button","Zip-up"]},"Winter tops":{"Hoodies":["Pullover","Full zip","Half zip","Quarter zip"],"Sweatshirts":["Round neck","Mock neck","Half zip","Quarter zip","Collar"],"Jackets":["Zip-up","Button-up","Pullover"],"Knitwear":["Round neck","V-neck","Collar","Full zip","Button-up"],"Henleys":["Buttoned neck"]},"Bottoms":{"Sweatpants":["Straight","Wide leg","Baggy","Flared","Cuffed"],"Trousers":["Straight","Wide leg","Baggy","Flared"],"Cargos":["Straight","Wide leg","Baggy","Cuffed"],"Shorts":["Above knee","Knee length","Below knee"]},"Accessories":{"Headwear":["Caps"]},"Not made here":{"Denim":["Straight","Wide leg","Baggy","Flared"],"Jorts":["Knee length","Below knee"],"Chinos":["Straight","Wide leg","Baggy"],"Cargos":["Straight","Wide leg","Baggy"]},"Not a garment":{"Tips":["Tip"]}},"tags":{"color":{"label":"Colour","many":true,"max":3,"values":["Black","White","Cream","Beige","Brown","Grey","Navy","Blue","Light blue","Green","Red","Maroon","Pink","Purple","Yellow","Orange","Rust","Teal","Taupe"],"note":"main colour first, then other body colours (panels, sleeves). Print colours do not count"},"fabric":{"label":"Fabric","values":["Cotton","Terry","Fleece","Mesh","Knit","Polyester","Denim","Drill or twill","Suede","Corduroy","Waffle","Pique","Nylon","Leather look","Other woven","Poly-cotton","Not known"]},"gsm":{"label":"Fabric weight","number":true,"note":"GSM from the store text only, else null"},"genre":{"label":"Genre","many":true,"max":2,"values":["No theme","Anime","Music","Movies and TV","Cartoon","Sport","Varsity","Cars and racing","Gaming","Art","Quote","Faith","Nature","Dark or gothic","Cities and places","Brand logo","Street graphic","Comics","Dice and luck"]},"washed":{"label":"Wash","values":["Not washed","Garment washed","Acid washed","Faded","Oil washed","Gradient","Not known"]},"design":{"label":"Basic or printed","values":["Basic","Printed","Embroidered","Printed and embroidered","Pattern or panels","Patches"]},"method":{"label":"How it is decorated","many":true,"max":3,"values":["None","Screen print","Puff print","DTF","Embroidery","Patch or applique","All-over print","Digital print","Not known"]},"place":{"label":"Where the design is","many":true,"max":4,"values":["None","Front","Small chest","Back","Sleeve","Leg","All over","Side","Not known"]},"sleeve":{"label":"Sleeve","values":["Short","Long","Sleeveless","Double layer","Does not apply"]},"cut":{"label":"Sleeve cut","values":["Normal","Raglan","Drop shoulder","Does not apply","Not known"]},"fit":{"label":"Fit","values":["Regular","Relaxed","Oversized","Boxy","Cropped","Fitted","Baggy","Does not apply","Not known"]},"wearer":{"label":"For","values":["Unisex","Women","Men","Not known"]},"details":{"label":"Details","many":true,"max":5,"values":["Pockets","Contrast stitching","Contrast ribbing","Side stripes","Panels","Distressed","Drawstring","Lace-up","Buttons","Zip pockets","Raw edges","Thumb holes","Pintuck or seam lines","Piping","Pinstripes","Sleeve stripes","Hem zip"]}},"free":{"colorName":"the shop's own colour name, e.g. Mocha Brown, or empty","family":"the design name shared by the same product in other colours, e.g. Live In Pants, or empty when alone"}}
+{
+ "v": 1,
+ "tree": {
+  "Tops": {
+   "T-shirts": [
+    "Round neck",
+    "V-neck",
+    "Mock neck"
+   ],
+   "Baby tees": [
+    "Round neck",
+    "V-neck"
+   ],
+   "Tank tops (sando)": [
+    "Round neck",
+    "V-neck"
+   ],
+   "Jerseys": [
+    "Round neck",
+    "V-neck",
+    "Collar"
+   ],
+   "Long-sleeve tops": [
+    "Round neck",
+    "V-neck",
+    "Mock neck"
+   ],
+   "Polos": [
+    "Collar with buttons",
+    "Zip collar",
+    "Open collar"
+   ],
+   "Shirts": [
+    "Button-up",
+    "Half button",
+    "Zip-up"
+   ]
+  },
+  "Winter tops": {
+   "Hoodies": [
+    "Pullover",
+    "Full zip",
+    "Half zip",
+    "Quarter zip"
+   ],
+   "Sweatshirts": [
+    "Round neck",
+    "Mock neck",
+    "Half zip",
+    "Quarter zip",
+    "Collar"
+   ],
+   "Jackets": [
+    "Zip-up",
+    "Button-up",
+    "Pullover"
+   ],
+   "Knitwear": [
+    "Round neck",
+    "V-neck",
+    "Collar",
+    "Full zip",
+    "Button-up"
+   ],
+   "Henleys": [
+    "Buttoned neck"
+   ]
+  },
+  "Winter bottoms": {
+   "Sweatpants": [
+    "Straight",
+    "Wide leg",
+    "Baggy",
+    "Flared",
+    "Cuffed"
+   ],
+   "Trousers": [
+    "Straight",
+    "Wide leg",
+    "Baggy",
+    "Flared"
+   ]
+  },
+  "Bottoms": {
+   "Sweatpants": [
+    "Straight",
+    "Wide leg",
+    "Baggy",
+    "Flared",
+    "Cuffed"
+   ],
+   "Trousers": [
+    "Straight",
+    "Wide leg",
+    "Baggy",
+    "Flared"
+   ],
+   "Cargos": [
+    "Straight",
+    "Wide leg",
+    "Baggy",
+    "Cuffed"
+   ],
+   "Shorts": [
+    "Above knee",
+    "Knee length",
+    "Below knee"
+   ]
+  },
+  "Accessories": {
+   "Headwear": [
+    "Caps"
+   ]
+  },
+  "Not made here": {
+   "Denim": [
+    "Straight",
+    "Wide leg",
+    "Baggy",
+    "Flared"
+   ],
+   "Jorts": [
+    "Knee length",
+    "Below knee"
+   ],
+   "Chinos": [
+    "Straight",
+    "Wide leg",
+    "Baggy"
+   ],
+   "Cargos": [
+    "Straight",
+    "Wide leg",
+    "Baggy"
+   ]
+  },
+  "Not a garment": {
+   "Tips": [
+    "Tip"
+   ]
+  }
+ },
+ "tags": {
+  "color": {
+   "label": "Colour",
+   "many": true,
+   "max": 3,
+   "values": [
+    "Black",
+    "White",
+    "Cream",
+    "Beige",
+    "Brown",
+    "Grey",
+    "Navy",
+    "Blue",
+    "Light blue",
+    "Green",
+    "Red",
+    "Maroon",
+    "Pink",
+    "Purple",
+    "Yellow",
+    "Orange",
+    "Rust",
+    "Teal",
+    "Taupe"
+   ],
+   "note": "main colour first, then other body colours (cut and sew pieces, sleeves). Print colours do not count"
+  },
+  "fabric": {
+   "label": "Fabric",
+   "values": [
+    "Cotton",
+    "Terry",
+    "Fleece",
+    "Mesh",
+    "Knit",
+    "Polyester",
+    "Denim",
+    "Drill or twill",
+    "Suede",
+    "Corduroy",
+    "Waffle",
+    "Pique",
+    "Nylon",
+    "Leather look",
+    "Other woven",
+    "Poly-cotton",
+    "Not known"
+   ]
+  },
+  "gsm": {
+   "label": "Fabric weight",
+   "number": true,
+   "note": "GSM from the store text only, else null"
+  },
+  "genre": {
+   "label": "Genre",
+   "empty": "No genre tag",
+   "many": true,
+   "max": 2,
+   "values": [
+    "Anime",
+    "Music",
+    "Movies and TV",
+    "Cartoon",
+    "Sport",
+    "Varsity",
+    "Cars and racing",
+    "Gaming",
+    "Art",
+    "Quote",
+    "Faith",
+    "Nature",
+    "Dark or gothic",
+    "Cities and places",
+    "Brand logo",
+    "Street graphic",
+    "Comics",
+    "Dice and luck"
+   ]
+  },
+  "washed": {
+   "label": "Garment dye",
+   "empty": "No garment dye tag",
+   "many": true,
+   "max": 2,
+   "lead": "Garment dye",
+   "apart": [
+    "Gradient"
+   ],
+   "values": [
+    "Garment dye",
+    "Acid wash",
+    "Faded",
+    "Oil wash",
+    "Gradient",
+    "Not known"
+   ],
+   "note": "Garment dye is the main word and the look stands beside it, so every look brings Garment dye along. Only a look in apart may stand alone (a printed or knitted gradient)"
+  },
+  "design": {
+   "label": "Basic or printed",
+   "many": true,
+   "max": 3,
+   "alone": "Basic",
+   "with": [
+    "Embroidered"
+   ],
+   "values": [
+    "Basic",
+    "Printed",
+    "Embroidered",
+    "Patches",
+    "Pattern",
+    "Cut and sew"
+   ],
+   "note": "Basic may stand only with Embroidered (a small stitched logo and nothing else), never with Printed, Patches, Pattern or Cut and sew. Pattern: the cloth has a repeated look. Cut and sew: pieces of another colour or fabric sewn together"
+  },
+  "method": {
+   "label": "How it is decorated",
+   "empty": "No decoration tag",
+   "many": true,
+   "max": 3,
+   "alone": "Basic",
+   "rest": "Basic",
+   "values": [
+    "Basic",
+    "Screen print",
+    "Puff print",
+    "DTF",
+    "Embroidery",
+    "Patch or applique",
+    "All-over print",
+    "Sublimation",
+    "Not known"
+   ],
+   "note": "Basic: nothing is added to the garment. It stands alone, and a garment with nothing else here is Basic. Only the tip is empty"
+  },
+  "place": {
+   "label": "Where the design is",
+   "empty": "No place tag",
+   "many": true,
+   "max": 4,
+   "values": [
+    "Front",
+    "Small chest",
+    "Back",
+    "Sleeve",
+    "Leg",
+    "All over",
+    "Side",
+    "Not known"
+   ]
+  },
+  "sleeve": {
+   "label": "Sleeve",
+   "empty": "No sleeve tag",
+   "values": [
+    "Short",
+    "Long",
+    "Sleeveless",
+    "Double layer"
+   ]
+  },
+  "cut": {
+   "label": "Sleeve cut",
+   "empty": "No sleeve cut tag",
+   "values": [
+    "Normal",
+    "Raglan",
+    "Drop shoulder",
+    "Not known"
+   ]
+  },
+  "fit": {
+   "label": "Fit",
+   "empty": "No fit tag",
+   "values": [
+    "Regular",
+    "Relaxed",
+    "Oversized",
+    "Boxy",
+    "Cropped",
+    "Fitted",
+    "Baggy",
+    "Not known"
+   ]
+  },
+  "wearer": {
+   "label": "For",
+   "values": [
+    "Unisex",
+    "Women",
+    "Men",
+    "Not known"
+   ]
+  },
+  "details": {
+   "label": "Details",
+   "empty": "No details tag",
+   "many": true,
+   "max": 5,
+   "values": [
+    "Pockets",
+    "Contrast stitching",
+    "Contrast ribbing",
+    "Side stripes",
+    "Distressed",
+    "Drawstring",
+    "Lace-up",
+    "Buttons",
+    "Zip pockets",
+    "Raw edges",
+    "Thumb holes",
+    "Pintuck or seam lines",
+    "Piping",
+    "Pinstripes",
+    "Sleeve stripes",
+    "Hem zip"
+   ]
+  }
+ },
+ "free": {
+  "colorName": "the shop's own colour name, e.g. Mocha Brown, or empty",
+  "family": "the design name shared by the same product in other colours, e.g. Live In Pants, or empty when alone"
+ }
+}

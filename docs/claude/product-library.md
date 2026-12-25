@@ -1,8 +1,8 @@
-# Product Library (js/product-library.js reads and shows; js/product-library-edit.js changes and approves; js/product-library-new.js creates, colours, bulk, tags)
+# Product Library (js/product-library.js reads and shows; js/product-library-edit.js changes and approves; js/product-library-new.js creates, colours, bulk, tags; js/product-library-trims.js trims; js/trims.js is shared with the Store)
 
-One place that shows every product. Page id `library`, only afnan, ammar and mustafa (`plibCanSee`). js/product-library.js writes nothing; every write goes through a transaction (`_plibWrite` and `_plibSetting` in js/product-library-edit.js).
+One place that shows every product. Page id `library`, only afnan, ammar and mustafa (`plibCanEdit`), plus raees for the trims (`plibCanSee`). js/product-library.js writes nothing; every write goes through a transaction (`_plibWrite` and `_plibSetting` in js/product-library-edit.js).
 
-**Links** (Back, reload and a new tab work): `#library[?filters]`, `#library/new`, `#library/web[/Category[/Sub-category]][?by=tag]`, `#library/tags[/list]`, `#library/missing[/pic|code|fab|chart|trims|bars|vendor|season|tags]`, `#library/approve`, `#library/seasons`, `#library/time`, `#library/changes`, `#library/p/CODE[/SIZE]`. A Shopify product with no code uses `shopify-<product_id>`. The file wraps `showPage` and `startApp`; js/pos.js and the others keep their own hashes.
+**Links** (Back, reload and a new tab work): `#library[?filters]`, `#library/new`, `#library/web[/Category[/Sub-category]][?by=tag]`, `#library/tags[/list]`, `#library/missing[/pic|code|fab|chart|trims|bars|vendor|season|tags]`, `#library/approve`, `#library/seasons`, `#library/time`, `#library/changes`, `#library/trims[/ITEM][?q=&show=no|size]`, `#library/p/CODE[/SIZE]`, `#library/p/CODE/trims` (starts at the trims). A Shopify product with no code uses `shopify-<product_id>`. The file wraps `showPage` and `startApp`; js/pos.js and the others keep their own hashes.
 
 **Where each detail comes from** (joined by article code in `_plibModel`)
 
@@ -14,7 +14,8 @@ One place that shows every product. Page id `library`, only afnan, ammar and mus
 | Season | `articles.seasons`; until it is set, the old mark in `inventory_article_meta/{CODE}` is shown as "Old mark: Winter" (never written here) |
 | Season names and dates | `settings/product_seasons`, else `_PLIB_SEASONS` in the code |
 | Tag lists | `settings/product_tags` over `_PLIB_TREE` and `_PLIB_TAGS` in the code |
-| Trims | `trim_templates`, by `productCode` |
+| Trims | `trim_templates`, by `productCode`; several under one code: the first by id, as the Store and New PO take it |
+| Store items | `store_items`, only for choosing a trim and for how many there are |
 | Pieces | `shopify_inventory_snapshots/{Pakistan day}`: what Shopify can sell, not shelf stock |
 | Sold in 28 days, colour | `shopify_article_summary/all` |
 | Fabric type, extra work, open POs | `allPOs`, already in memory |
@@ -69,7 +70,33 @@ updatedAt    ISO text, updatedBy 'afnan'
 - `settings/product_tags` = `{lists:{fabric:{add:[],names:{Cotton:'shown name'},hide:[]}, 'Tops > Shirts':{...styles}}, updatedAt, updatedBy}`; Afnan and Ammar only. Products keep the first name (the id), so a new name changes no product. Hidden = cannot be picked, products keep it.
 - The default lists match `tests/fixtures/product-tags-vocab.json` (checked by the test).
 - Filters live in the link: `show, q, cat, sub, style, season` and one key per tag, repeated for several. Same tag = or, different tags = and. The number beside a choice counts with all other filters on.
-- "Tags" is filled when style, colour, fabric, wash and design are set (`_PLIB_MUST`). "Not known" counts as filled.
+- "Tags" is filled when style, colour, fabric and design are set (`_PLIB_MUST`). An empty tag says what empty means (`_PLIB_TAGS[k][3]`), such as "Not washed". "Basic" stands alone, or in the design list also with "Embroidered" (`_PLIB_ALONE`, `_plibBeside`).
+
+**Trims**
+
+One record in `trim_templates` for each product code, shared with the Store and New PO:
+
+```
+{productCode, productName, productType,
+ items:[{itemCode, itemName, qtyPerPiece, pricePerUnit,
+         bySize?:{XL:{itemCode, itemName, qtyPerPiece, pricePerUnit}}}],     only the sizes that differ; amount 0 = not used in that size
+ log?:[{at:ISO, by, f:'trims', from, to}],  createdBy, createdAt, updatedBy, updatedAt (ms)}
+```
+
+- A line without `bySize` works as it always did. No old record is changed until a person edits it.
+- A new record has the id `TT-CODE`, so two people cannot make two. An older record keeps its own id. Nothing here deletes one: removing the last line leaves an empty list.
+- In the library, trims are a field of the draft (`trims`), with the same Save, conflict question and "All colours" or "Only this colour". Saved in the transaction of `_plibWrite`. Trims need no approval. "Add a colour" copies them; they are saved when the product is created.
+- A list whose `productName` is another product (`it.trimsOther`) is shown with that name and changed only after a yes.
+- A line needs a store item, an amount and a price. A size with another item needs its price too. The price comes filled in with the last one typed for that item.
+- Raees changes trims and nothing else. The code refuses the rest (`_plibWrite`), and so do the rules: `articles`, `tac_categories` and `settings` are not his to write.
+
+**What a PO needs (`trimNeed(items, po)` in js/trims.js, pure)**
+- Lines without `bySize`: amount x quantity, rounded up, one answer for each line, as before. tests/trims.test.js runs the store functions from before (tests/fixtures/store-before-trim-sizes.js) beside the present ones.
+- Lines with `bySize`: from the PO's pieces by size (`cutQty` once something is cut, else `sizes`; XXL is read as 2XL), added up per store item, rounded up once. The answer carries `bySize:{M:40, XL:12}`.
+- The sizes do not add up to the quantity, or there are none: the pieces without a size are counted with the usual item, and `note` says so in words on the Store's screens and in the message to the Store. More sizes than the quantity: the sizes count, also said.
+- `trimTake(item, line)` takes each size from its own box of a sized store item, never from another. What a box does not have is short.
+- `po_issue_requests` keeps what was counted when the PO was made: by-size lines have `bySize`, after issuing `issuedBySize`; the request has `note` only when there is one. A request is never counted again.
+- The Store's own form keeps by-size lines as they are and links to the library to change them. A new code for a store item, and an approved exchange, also reach inside the sizes. An approved new total for a by-size line changes that request only.
 
 **Rules**
 - A detail that did not load, or cannot be known, is "Not known". Never 0 and never "Missing" (`it.ok[x]===null`).
@@ -78,10 +105,12 @@ updatedAt    ISO text, updatedBy 'afnan'
 - Vendor: a PO with extra work and no saved vendor is missing; no extra work is "Not needed"; no PO is "Not known".
 - A code that is only in the New PO list (not in `articles`, not on Shopify) is not shown.
 
-**Reads.** The last copy is kept on the device (`siCache` key `plib1`, cleared at sign-out). Each part loads alone and a failed one is named with Try again.
+**Reads.** The last copy is kept on the device (`siCache` key `plib2`, cleared at sign-out). Each part loads alone and a failed one is named with Try again.
 - First open: `articles` + `shopify_articles` + `inventory_article_meta` + `trim_templates` once each, plus 5 single documents (two are the season and tag lists, read again every 12 hours or on Refresh).
-- Later opens: 3 small reads and whatever changed; none within 5 minutes. `shopify_articles` is read again only when its daily stamp moves.
+- Later opens: 4 small reads and whatever changed; none within 5 minutes. `shopify_articles` is read again only when its daily stamp moves.
 - Everything again after 12 hours or on Refresh. That is also when a deleted article goes.
-- `trim_templates` has no reliable change time, so it is always read whole.
+- Every save of a trim list sets `updatedAt`, so between two full reads only the changed ones are read. If the Store has them in memory, those are used, plus the last 24 hours.
+- `store_items`: the Store's copy when it is loaded, else one read an hour, only on the pages about trims.
+- Raees reads `articles`, `shopify_articles` with its stamp, `trim_templates`, the sales totals and `store_items`. Nothing else.
 
-Tests: `tests/product-library.test.js`, `tests/rules-emulator-product-library.js` (by hand: the real save code against `firestore.rules`), fragments in `tests/smoke-layout.js`, page `library` in the phone and axe smoke tests.
+Tests: `tests/product-library.test.js`, `tests/rules-emulator-product-library.js` (by hand: the real save code against `firestore.rules`), `tests/trims.test.js` (the need, the Store), fragments in `tests/smoke-layout.js`, page `library` in the phone and axe smoke tests.

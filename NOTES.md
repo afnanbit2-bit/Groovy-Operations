@@ -827,7 +827,7 @@
 ## Gotchas
 - Barcodes and prices are "Not known yet" until shopify-catalog-sync has run once after deploy.
 - `shopify_article_summary/all` is unverified live; without it there is no sold count or best seller order.
-- trim_templates is not always given `updatedAt`, so it is read whole.
+- Every save of trim_templates now sets `updatedAt`; the library reads only what changed between two full reads.
 - Default season list is `_PLIB_SEASONS`; the saved one wins. Old washing copies read as garment dye.
 - A new code must move `tac_categories.nextNumber`: Pattern Hub throws when its next number is already a code.
 - Emulator: tests/rules-emulator-product-library.js runs the real save code against firestore.rules (all pass, 25 Dec).
@@ -847,8 +847,18 @@
 - Tags from the tagging thread are NOT imported. Its cat, sub, colorName = our group, kind, colour; the tags go under `tags`.
 - New PO's product search still reads only its own list.
 
+## Part 4 notes (sw v519)
+- Trims by size: js/trims.js (need of a PO, saving a list; loads before js/store.js), js/product-library-trims.js (Trims box, Trims tab, page for Raees). No rules change: `trim_templates` is open to every signed-in user, `articles` and `settings` are not.
+- Raees (`_PLIB_TRIMMERS`) opens the library for trims only. `plibCanEdit` = the three, `plibCanSee` = the three and Raees.
+- Shape: `items[].bySize:{XL:{itemCode,itemName,qtyPerPiece,pricePerUnit}}`, only sizes that differ. New list id `TT-CODE`. Never deleted, never moved to another product without a yes.
+- By-size need comes from cutQty, else sizes. Pieces without a size use the usual item and the Store sees a note. Requests are fixed when the PO is made, as before.
+- Golden: tests/trims.test.js runs the old store functions (tests/fixtures/store-before-trim-sizes.js) beside the new ones, 400 random cases, same to the letter.
+- Fixed on the way: renaming a store item never reached the trim lists (it looked at `code`, the field is `itemCode`). "Replace" in the Store no longer deletes and makes a new record.
+- Device copy key is `plib2`: the copy of part 1 has other trim fields.
+- Default tag lists follow the tagging thread's vocab.json of 25 Dec 12:26 UTC (`washed` can be two). Tags are still NOT imported.
+
 ## Next
-- Part 4: trims by size. Then New PO reads the approval and the library list.
+- New PO reads the approval and the library list. Import the tags. TU answers on codes.
 
 ## Three small repairs (25 Dec 2026, branch claude/project-thread-fh8y4g, sw v515)
 ### Goal

@@ -169,8 +169,9 @@ window.poCreateSubmit = async function () {
     let note = '';
     try {
       const snap = await getDocs(query(collection(db, 'trim_templates'), where('productCode', '==', input.code)));
-      if (!snap.empty && typeof _createPoIssueRequest === 'function') {
-        await _createPoIssueRequest({ id: r.id, name: input.name, code: input.code, qty: input.qty }, Object.assign({}, snap.docs[0].data(), { _id: snap.docs[0].id }));
+      // an empty list is a product whose trims were all removed: there is nothing to issue
+      if (!snap.empty && (snap.docs[0].data().items || []).length && typeof _createPoIssueRequest === 'function') {
+        await _createPoIssueRequest({ id: r.id, name: input.name, code: input.code, qty: input.qty, sizes: input.sizes }, Object.assign({}, snap.docs[0].data(), { _id: snap.docs[0].id }));
         note = ' — Trim issue request created ✓';
       }
     } catch (te) { note = ' (trim request failed: ' + te.message + ')'; }

@@ -18,7 +18,7 @@ const BASE={
 };
 function app(items,pos){
   const writes=[];
-  const a=loadApp({files:['js/store.js'],globals:Object.assign({},BASE,{
+  const a=loadApp({files:['js/trims.js','js/store.js'],globals:Object.assign({},BASE,{
     allItems:items,allActivePOs:pos||[],allPoIssueRequests:[],allTransactions:[],allPoShortfalls:[],allPoEditRequests:[],
     fetch:async(url,init)=>{
       if(init&&init.method==='PATCH')writes.push({url:String(url),body:JSON.parse(init.body)});

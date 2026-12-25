@@ -19,6 +19,7 @@ function plibNextCode(pre){
   add('the Shopify copy',D.shop,Object.entries(D.shop||{}).flatMap(([c,s])=>[c,...Object.values(s.v||{}).map(x=>x.barcode)]));
   add('the New PO list',typeof _productsLoaded==='undefined'||_productsLoaded,getProductCatalog().map(p=>p.code));
   add('the POs',_plibPosOk(),_plibPOs().map(p=>p.code));
+  all.push(...Object.keys(D.trims||{}));   // a code that has trims is used
   if(typeof tacArticles!=='undefined')all.push(...tacArticles.map(a=>a.code));
   if(typeof _TAC_ARTICLES!=='undefined')all.push(..._TAC_ARTICLES.map(a=>a[0]));   // Pattern Hub's built-in list, while that file exists
   const cat=typeof tacCategories!=='undefined'&&tacCategories.find(c=>c.prefix===pre);
@@ -39,12 +40,12 @@ async function plibFreeCode(tx,pre,codes){
 }
 // The code letters of a new product, from its category, and for some its style or "Basic or printed".
 function _plibLetters(v){
-  const L=_PLIB_KINDS.filter(k=>k[1]===v.group&&k[2]===v.kind&&k[1]!==_PLIB_OLD&&k[1]!=='Sets'),r=L.find(k=>k[4]&&Object.entries(k[4]).every(([f,x])=>x.includes(v[f])))||L.find(k=>!k[4]);
+  const L=_PLIB_KINDS.filter(k=>k[1]===v.group&&k[2]===v.kind&&k[1]!==_PLIB_OLD&&k[1]!=='Sets'),r=L.find(k=>k[4]&&Object.entries(k[4]).every(([f,x])=>[].concat(v[f]).some(y=>x.includes(y))))||L.find(k=>!k[4]);
   return r?r[0].split(' ')[0]:'';
 }
 
 /* ── New product. It is a draft on this device, 'new', until it is created. The page is _plibProduct in js/product-library-edit.js ── */
-const _plibNewIt=()=>({id:'new',code:'',name:'',a:null,s:null,group:'',kind:'',seasons:[],old:'',v:{},stock:null,sizes:[],made:[],pos:[],mine:[],po:{},colour:'',tags:{},ok:{},miss:[],text:''});
+const _plibNewIt=()=>({id:'new',code:'',name:'',a:null,s:null,group:'',kind:'',seasons:[],old:'',tpl:null,trims:null,real:[],v:{},stock:null,sizes:[],made:[],pos:[],mine:[],po:{},colour:'',tags:{},ok:{},miss:[],text:''});
 const _plibNewName=v=>{const n=v.name.trim(),c=(v.colour||'').trim();return v.family&&c&&!n.includes('|')?n+' | '+c:n;};   // a new colour is named "Name | Colour", like the others
 const _plibNewNeed=v=>{const l=[!v.name.trim()&&'a name',!v.kind&&'a category',!v.sizes.length&&'at least one size'].filter(Boolean),miss=v.kind?plibNextCode(_plibLetters(v)).miss:[];return l.length?'add '+l.join(', '):miss.length?'wait until '+miss.join(' and ')+' have loaded. If they do not, press Refresh':'';};
 const _plibNewCode=v=>{const p=_plibLetters(v);return p?`The code will be ${plibNextCode(p).code}.`:'';};
@@ -57,6 +58,7 @@ async function plibCreate(approve){
   const v=_plibView(_plibNewIt()),need=_plibNewNeed(v),pre=_plibLetters(v),d=_plibDrafts().new||{},want={},M=_plibModel();
   if(need)return{err:'To create it, '+need+'.'};
   if(!pre)return{err:'This category cannot be made here.'};
+  if(d.trims){const e=_plibTrimBad(d.trims.v);if(e)return{err:e};}
   Object.keys(d).forEach(f=>{want[f]=[null,_plibClean(f,d[f].v)];});
   const sent=Object.assign({},want);want.name=[null,_plibNewName(v).slice(0,160)];
   const jobs=[{make:pre,name:want.name[1],want,approve}],src=v.family&&!M.fam[v.family]&&v.family.split('.')[0];
@@ -103,7 +105,7 @@ function _plibColours(M,it,off){
 async function _plibAddColour(v,it){
   const all=_plibDrafts(),w=_plibView(it);
   if(all.new&&!await poAsk('A new product is already started and not created. Throw it away?',{ok:'Throw it away',no:'Keep it'}))return;
-  const d={};['name','group','kind','style','seasons','fabricTypes','work','leadDays','sizeChart','sizes',...Object.keys(_PLIB_F).filter(f=>f.startsWith('tags.')&&f!=='tags.color')].forEach(f=>{const x=f==='name'?_plibBase(w.name):w[f];if(_plibStr(x)!=='null')d[f]={b:null,v:JSON.parse(JSON.stringify(x))};});
+  const d={};['name','group','kind','style','seasons','fabricTypes','work','leadDays','sizeChart','sizes','trims',...Object.keys(_PLIB_F).filter(f=>f.startsWith('tags.')&&f!=='tags.color')].forEach(f=>{const x=f==='name'?_plibBase(w.name):w[f];if(_plibStr(x)!=='null')d[f]={b:null,v:JSON.parse(JSON.stringify(x))};});
   d.sizes={b:null,v:_plibClean('sizes',w.sizes)};d.family={b:null,v:it.family||it.code+'.'+Date.now().toString(36)};   // the text starts with the code of the first colour
   all.new=d;_plibDrKeep();_plib.msg=null;location.hash=_plibHref('new');
 }
@@ -136,7 +138,7 @@ function _plibBulkWant(B){   // {field:[,function of the saved value]}
   const k=B.tag,x=B.val,max=_PLIB_TAGS[k][1];
   return{['tags.'+k]:[,now=>{
     if(max<2)return B.do==='add'?x:now===x?null:now;
-    const l=(now||[]).filter(y=>y!==x);if(B.do==='less')return l.length?l:null;
+    const l=(now||[]).filter(y=>y!==x&&(B.do==='less'||_plibBeside(k,x,y)));if(B.do==='less')return l.length?l:null;
     if(l.length>=max)throw _plibStop(`it already has ${max} for "${_PLIB_TAGS[k][0]}".`);
     return(now||[]).includes(x)?now:[...l,x];
   }]};
@@ -160,13 +162,13 @@ async function _plibBulkGo(){
 }
 
 /* ── tags ── */
-function _plibTagBox(it,v,dis,tick){   // choices, never free text. The five that count for "Missing details" come first
+function _plibTagBox(it,v,dis,tick){   // choices, never free text. The ones that count for "Missing details" come first
   const sure=it.tags.sure||{};
   return`<div class="plib-form">${Object.entries(_PLIB_TAGS).map(([k,[label,max]])=>{
     const f='tags.'+k,x=v[f],has=[].concat(x||[]),o=_plibList(k).filter(y=>!y.off||has.includes(y.id)),note=sure[k]==='guess'?'<small class="plib-from">A guess. Please check it.</small>':'';
     if(!max)return`<label class="plib-f"><span>${label}, gsm</span><input id="plib-e-${f}" data-e="${f}" type="number" inputmode="numeric" min="50" max="1500" value="${_plibEsc(x||'')}"${dis}>${note}</label>`;
-    if(max===1)return`<label class="plib-f"><span>${label}</span><select id="plib-e-${f}" data-e="${f}"${dis}><option value="">Not filled</option>${o.map(y=>`<option value="${_plibEsc(y.id)}"${x===y.id?' selected':''}>${_plibEsc(y.name)}</option>`).join('')}</select>${note}</label>`;
-    return`<div class="plib-f w"><span>${label}, up to ${max}${k==='color'?'. The main colour first':''}</span><div class="plib-cks sm">${has.map(y=>tick(f,y,'on',_plibName(k,y),true)).join('')}${has.length<max?`<select id="plib-e-${f}" data-e="${f}" data-i="+" aria-label="Add: ${label}"${dis}><option value="">${has.length?'Add another':'Choose'}</option>${o.filter(y=>!has.includes(y.id)).map(y=>`<option value="${_plibEsc(y.id)}">${_plibEsc(y.name)}</option>`).join('')}</select>`:''}</div>${note}</div>`;
+    if(max===1)return`<label class="plib-f"><span>${label}</span><select id="plib-e-${f}" data-e="${f}"${dis}><option value="">${_PLIB_TAGS[k][3]||'Not filled'}</option>${o.map(y=>`<option value="${_plibEsc(y.id)}"${x===y.id?' selected':''}>${_plibEsc(y.name)}</option>`).join('')}</select>${note}</label>`;
+    return`<div class="plib-f w"><span>${label}, up to ${max}${k==='color'?'. The main colour first':''}</span><div class="plib-cks sm">${has.map(y=>tick(f,y,'on',_plibName(k,y),true)).join('')}${has.length<max?`<select id="plib-e-${f}" data-e="${f}" data-i="+" aria-label="Add: ${label}"${dis}><option value="">${has.length?'Add another':_PLIB_TAGS[k][3]||'Choose'}</option>${o.filter(y=>!has.includes(y.id)).map(y=>`<option value="${_plibEsc(y.id)}">${_plibEsc(y.name)}</option>`).join('')}</select>`:''}</div>${note}</div>`;
   }).join('')}</div>${it.tags.why?`<p class="plib-mute">Note: ${_plibEsc(it.tags.why)}${it.tags.missing?' '+_plibEsc(it.tags.missing):''}</p>`:''}`;
 }
 const _plibTagLists=()=>[...Object.keys(_PLIB_TAGS).filter(k=>_PLIB_TAGS[k][1]).map(k=>[k,_PLIB_TAGS[k][0]]),...Object.entries(_PLIB_TREE).flatMap(([c,s])=>Object.keys(s).map(x=>[c+' > '+x,x]))];

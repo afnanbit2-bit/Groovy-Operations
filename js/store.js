@@ -775,22 +775,25 @@ async function onIssPoInput(raw){
   }catch(e){statusEl.innerHTML=`<span style="color:var(--accent-urgent)">Error: ${e.message}</span>`;}
 }
 function renderPoIssueBody(po,tpl){
-  const qty=parseInt(po.qty)||1;
   const bodyEl=document.getElementById('iss-po-body');
-  let rows='';
-  for(const req of tpl.items){
-    const item=allItems.find(i=>i.code===req.itemCode);if(!item)continue;
-    const needed=Math.ceil((req.qtyPerPiece||req.qtyPerUnit||1)*qty);
-    const bal=getBalance(item);const ok=bal>=needed;
+  const need=trimNeed(tpl.items,po);
+  let rows=need.note?`<div class="alert-banner alert-amber">${need.note}</div>`:'';
+  for(const req of need.lines){
+    const item=allItems.find(i=>i.code===req.itemCode);
+    if(!item){if(req.bySize)rows+=`<div class="issue-row"><div><strong>${_ilEsc(req.itemCode)}</strong> is not in the Store any more. Need: ${req.required} (${trimSizesText(req.bySize)})</div></div>`;continue;}
+    const needed=req.required,take=trimTake(item,req);
+    const bal=getBalance(item);const ok=take?take.full:bal>=needed;
     rows+=`<div class="issue-row">
       <div style="flex:1;min-width:0"><div><strong>${item.code}</strong> — ${item.name}</div>
-        <div style="font-size:12px;color:var(--muted)">Need: ${needed} ${item.unit} · Stock: <span class="${ok?'stock-ok':'stock-low'}">${bal}</span></div></div>
+        <div style="font-size:12px;color:var(--muted)">Need: ${needed} ${item.unit}${_trimSizeNote(req.bySize)} · Stock: <span class="${ok?'stock-ok':'stock-low'}">${take?formatSizes(item):bal}</span></div></div>
       <label style="display:flex;align-items:center;gap:5px;font-size:13px;cursor:pointer;flex-shrink:0">
-        <input type="checkbox" id="iss-chk-${safeId(item.code)}" ${ok?'checked':''} ${ok?'':'disabled'}> Issue</label>
+        <input type="checkbox" id="${_issChk(req)}" ${ok?'checked':''} ${ok?'':'disabled'}> Issue</label>
     </div>`;
   }
   bodyEl.innerHTML=rows+`<button class="btn-primary" style="margin-top:10px" onclick="window.submitPoIssue()">Confirm issue for ${po.id}</button>`;
 }
+const _issChk=l=>'iss-chk-'+(l.bySize?'z-':'')+safeId(l.itemCode);   // an item can be on an ordinary line and on a by-size line
+const _trimSizeNote=b=>b?` (${trimSizesText(b)})`:'';
 // ── PO trim issue: take `qty` out of a SIZED item (fix, Dec 2026) ──
 // The PO trim paths (submitPoIssue, submitPoBatchIssue) used to give every
 // size Math.floor(qty/sizeCount), clamped at 0, so NL4 x 400 over 4 sizes
@@ -801,6 +804,7 @@ function renderPoIssueBody(po,tpl){
 // keys match the item's, and whatever a size cannot give (no stock, no
 // matching key, rounding) is taken from the sizes holding the most stock.
 // The total deducted is `qty`, or all the stock there is when that is less.
+// (Lines by size know the size of each trim: trimTake in js/trims.js is used for them.)
 // Pure: no I/O. Returns {sizes, deducted, entries:[{size,qty}]}.
 function _trimSizeDeduction(item,qty,po){
   const R=v=>Math.round(v*1e6)/1e6;
@@ -837,15 +841,17 @@ function _trimSizeDeduction(item,qty,po){
 }
 async function submitPoIssue(){
   if(!_poIssueData){showToast('No PO loaded.',true);return;}
-  const{po,tpl}=_poIssueData;const qty=parseInt(po.qty)||1;
-  const toIssue=tpl.items.filter(req=>document.getElementById('iss-chk-'+safeId(req.itemCode))?.checked);
+  const{po,tpl}=_poIssueData;
+  const toIssue=trimNeed(tpl.items,po).lines.filter(req=>document.getElementById(_issChk(req))?.checked);
   if(!toIssue.length){showToast('No items selected.',true);return;}
   try{
     for(const req of toIssue){
       const item=allItems.find(i=>i.code===req.itemCode);if(!item)continue;
-      const needed=Math.ceil((req.qtyPerPiece||req.qtyPerUnit||1)*qty);
+      const needed=req.required,take=trimTake(item,req);
       const updated={...item};
-      if(item.sizeSpecific){
+      if(take&&!take.full)throw new Error(item.code+' has too few of a size now. Open the PO again.');
+      if(take)updated.sizes=take.sizes;
+      else if(item.sizeSpecific){
         updated.sizes=_trimSizeDeduction(item,needed,po).sizes;
       }else{updated.balance=Math.max(0,(parseInt(item.balance)||0)-needed);}
       await fsSet('store_items',item.code,updated);
@@ -1013,12 +1019,12 @@ function renderStoreTemplates(){
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <span style="font-weight:700;color:var(--dark);font-size:14px">${t.productCode||'—'}</span>
-            <span style="font-size:13px;color:var(--muted)">${t.productName||t.productType||'—'}</span>
+            <span style="font-size:13px;color:var(--muted)">${_ilEsc(t.productName||t.productType||'—')}</span>
           </div>
           <div style="font-size:12px;color:var(--muted);margin-top:4px;display:flex;flex-wrap:wrap;gap:6px">
-            ${(t.items||[]).map(i=>`<span style="background:var(--soft);padding:2px 8px;border-radius:8px">${i.itemCode} × ${i.qtyPerPiece||i.qtyPerUnit||1}/pc${i.pricePerUnit?` @ Rs.${i.pricePerUnit}`:''}</span>`).join('')||'No items'}
+            ${(t.items||[]).map(i=>`<span style="background:var(--soft);padding:2px 8px;border-radius:8px">${i.itemCode} × ${i.qtyPerPiece||i.qtyPerUnit||1}/pc${i.pricePerUnit?` @ Rs.${i.pricePerUnit}`:''}${trimSized(i)?', by size: '+Object.keys(i.bySize).map(z=>{const x=trimFor(i,z);return`${z} ${_ilEsc(x.itemCode)} × ${x.qtyPerPiece}`;}).join(', '):''}</span>`).join('')||'No items'}
           </div>
-          ${(()=>{const tot=(t.items||[]).reduce((s,i)=>s+(i.pricePerUnit||0)*(i.qtyPerPiece||1),0);return tot?`<div style="font-size:12px;color:var(--dark);font-weight:600;margin-top:4px">Cost/pc: Rs.${tot.toFixed(2)}</div>`:''})()}
+          ${(()=>{const tot=trimCost(t.items||[]);return tot?`<div style="font-size:12px;color:var(--dark);font-weight:600;margin-top:4px">Cost/pc: Rs.${tot}</div>`:''})()}
           <div style="font-size:11px;color:var(--green);margin-top:4px">⚡ Auto-deducts on PO creation</div>
         </div>
         ${canEdit?`<div style="display:flex;gap:6px;flex-shrink:0">
@@ -1106,8 +1112,12 @@ function addTplRow(){
 }
 async function submitTemplate(){
   if(!_tplProdCode){showToast('Select a product from the search.',true);document.getElementById('tpl-prod-search')?.focus();return;}
+  const code=_tplProdCode,name=_tplProdName,editId=_tplEditId;
+  const held=allTemplates.find(t=>editId?t._id===editId:t.productCode===code);
+  // Lines by size are changed in the Product Library. This form keeps them as they are.
+  const bySize=(held&&held.items||[]).filter(trimSized);
   const rows=document.querySelectorAll('#tpl-rows .tpl-item-row');
-  if(!rows.length){showToast('Add at least one trim item.',true);return;}
+  if(!rows.length&&!bySize.length){showToast('Add at least one trim item.',true);return;}
   const items=[];let _missingPrice=false;
   rows.forEach(row=>{
     const codeH=row.querySelector('.tpl-item-code');const nameH=row.querySelector('.tpl-item-name');
@@ -1117,24 +1127,21 @@ async function submitTemplate(){
     if(codeH?.value)items.push({itemCode:codeH.value,itemName:nameH?.value||codeH.value,qtyPerPiece:parseFloat(qtyInp?.value)||1,pricePerUnit});
   });
   if(_missingPrice){showToast('Price per unit is required for all items.',true);return;}
-  if(!confirm(`${_tplEditId?'Update':'Save'} trim template for ${_tplProdCode} — ${_tplProdName}?\n\n${items.map(i=>`${i.itemCode} × ${i.qtyPerPiece}/pc @ Rs.${i.pricePerUnit||'—'}`).join('\n')}`))return;
+  const twice=bySize.find(t=>items.some(i=>i.itemCode===t.itemCode));
+  if(twice){showToast(`${twice.itemCode} is already on this product by size. Change it in the Product Library.`,true);return;}
+  if(!confirm(`${editId?'Update':'Save'} trim template for ${code} — ${name}?\n\n${items.map(i=>`${i.itemCode} × ${i.qtyPerPiece}/pc @ Rs.${i.pricePerUnit||'—'}`).join('\n')}${bySize.length?`\n\nKept as they are, by size: ${trimSay(bySize)}`:''}`))return;
+  if(!editId&&held&&!confirm(`A template for ${code} already exists. Replace it?`))return;
   try{
-    if(_tplEditId){
-      // Edit mode: update in-place
-      const payload={productCode:_tplProdCode,productName:_tplProdName,productType:_tplProdName,items,updatedBy:session.name,updatedAt:Date.now()};
-      await fsSet('trim_templates',_tplEditId,payload);
-      const idx=allTemplates.findIndex(t=>t._id===_tplEditId);
-      if(idx>-1)allTemplates[idx]={...allTemplates[idx],...payload};
-      showToast('Template updated ✓');
-    }else{
-      // Create mode: check duplicate
-      const existing=allTemplates.find(t=>t.productCode===_tplProdCode);
-      if(existing&&!confirm(`A template for ${_tplProdCode} already exists. Replace it?`))return;
-      if(existing){await fsDelete('trim_templates',existing._id);allTemplates=allTemplates.filter(t=>t._id!==existing._id);}
-      const id=await fsAdd('trim_templates',{productCode:_tplProdCode,productName:_tplProdName,productType:_tplProdName,items,createdBy:session.name,createdAt:Date.now()});
-      allTemplates.push({productCode:_tplProdCode,productName:_tplProdName,productType:_tplProdName,items,createdBy:session.name,createdAt:Date.now(),_id:id});
-      showToast('Template saved ✓');
-    }
+    const ids=await trimTplIds(code),base=trimKey(held&&held.items);
+    if(editId&&held&&held.productCode!==code&&ids.length)throw new Error(`${code} already has its own template. Edit that one.`);
+    await trimTplWrite(editId||ids[0]||trimTplId(code),was=>{
+      if(editId&&!was)throw new Error('This template was deleted meanwhile. Nothing was saved.');
+      if(was&&trimKey(was.items)!==base)throw new Error('Someone changed these trims meanwhile. Nothing was saved. Open the template again.');
+      if(was&&!editId&&was.productName&&!_plibSame(was.productName,name))throw new Error(`The trims under ${code} are for "${was.productName}". They were not changed. One of the two products needs its own code.`);
+      const old=(was&&was.items||[]).filter(t=>!trimSized(t));
+      return[[...items.map(i=>({...(old.find(t=>t.itemCode===i.itemCode)||{}),...i})),...bySize],{productCode:code,productName:name,productType:name}];
+    });
+    showToast(editId?'Template updated ✓':'Template saved ✓');
     _tplRowIdx=0;_tplProdCode='';_tplProdName='';_tplEditId=null;
     renderStoreSection('templates');
   }catch(e){showToast('Error: '+e.message,true);}
@@ -1151,13 +1158,19 @@ function editTemplate(id){
   // Pre-fill trim rows
   const container=document.getElementById('tpl-rows');if(!container)return;
   container.innerHTML='';_tplRowIdx=0;
-  (t.items||[]).forEach(item=>{
+  (t.items||[]).filter(i=>!trimSized(i)).forEach(item=>{
     _tplRowIdx++;const rowId='tpl-row-'+_tplRowIdx;
     const div=document.createElement('div');div.id=rowId;div.className='tpl-item-row';
     div.innerHTML=_tplItemRowHTML(rowId,item.itemCode||'',item.itemName||'',item.qtyPerPiece||1,item.pricePerUnit||'');
     container.appendChild(div);
     _attachTplItemSearch(div);
   });
+  const bySize=(t.items||[]).filter(trimSized);
+  if(bySize.length){
+    const div=document.createElement('div');div.className='alert-banner alert-amber';
+    div.innerHTML=`<div><strong>By size:</strong> ${_ilEsc(trimSay(bySize))}. ${typeof plibCanSee==='function'&&plibCanSee()?`<a href="#library/p/${encodeURIComponent(t.productCode)}/trims">Change these in the Product Library</a>`:'Afnan, Ammar, Mustafa and Raees change these in the Product Library'}. This form keeps them.</div>`;
+    container.appendChild(div);
+  }
   // Scroll to form
   document.getElementById('tpl-form-card')?.scrollIntoView({behavior:'smooth',block:'start'});
 }
@@ -1867,13 +1880,14 @@ async function _notifyApprovers(payload){
 
 async function _createPoIssueRequest(po,tpl){
   if(!Array.isArray(allItems)||!allItems.length){try{await loadStoreData();}catch(_){}}
-  const snapshot=(tpl.items||[]).map(ti=>{
-    const needed=Math.ceil((ti.qtyPerPiece||1)*(parseInt(po.qty)||1));
-    const stock=_itemStockOf(ti.itemCode);
-    return{lineId:_lineId(),itemCode:ti.itemCode,itemName:ti.itemName||ti.itemCode,qtyPerPiece:ti.qtyPerPiece||1,required:needed,pricePerUnit:ti.pricePerUnit||0,issued:0,shortfall:Math.max(0,needed-stock)};
+  // This screen has always read qtyPerPiece only (the Issue Stock screen also reads the older qtyPerUnit)
+  const need=trimNeed(tpl.items,po,ti=>ti.qtyPerPiece||1);
+  const snapshot=need.lines.map(l=>{
+    const take=trimTake(_findItem(l.itemCode),l),stock=take?take.qty:_itemStockOf(l.itemCode);
+    return{lineId:_lineId(),itemCode:l.itemCode,itemName:l.itemName||l.itemCode,qtyPerPiece:l.qtyPerPiece,required:l.required,pricePerUnit:l.pricePerUnit||0,issued:0,shortfall:Math.max(0,l.required-stock),...(l.bySize?{bySize:l.bySize}:{})};
   });
   const pirId='PIR-'+po.id;
-  const pirDoc={id:pirId,poId:po.id,poName:po.name||po.id,productCode:po.code||'',poQty:parseInt(po.qty)||0,templateId:tpl._id||'',templateName:tpl.productName||tpl.productType||po.code,snapshot,status:'pending',createdBy:session.name,createdAt:Date.now()};
+  const pirDoc={id:pirId,poId:po.id,poName:po.name||po.id,productCode:po.code||'',poQty:parseInt(po.qty)||0,templateId:tpl._id||'',templateName:tpl.productName||tpl.productType||po.code,snapshot,status:'pending',createdBy:session.name,createdAt:Date.now(),...(need.note?{note:need.note}:{})};
   await fsSet('po_issue_requests',pirId,pirDoc);
   allPoIssueRequests=allPoIssueRequests.filter(r=>r.id!==pirId);
   allPoIssueRequests.unshift(pirDoc);
@@ -1881,7 +1895,7 @@ async function _createPoIssueRequest(po,tpl){
   await _notifyStoreRole({
     type:'po_issue_request',priority:'high',
     title:`Trim issue needed — ${po.id}`,
-    message:`${po.name||po.id} (${po.qty} pcs). ${snapshot.length} items to issue.`+(shortLines.length?` ⚠ ${shortLines.length} shortfall(s).`:''),
+    message:`${po.name||po.id} (${po.qty} pcs). ${snapshot.length} items to issue.`+(shortLines.length?` ⚠ ${shortLines.length} shortfall(s).`:'')+(need.note?' '+need.note:''),
     relatedTo:pirId,actionUrl:`po-issue-detail:${pirId}`
   });
   return pirId;
@@ -1919,12 +1933,13 @@ function renderPoIssuePickList(){
   const editReqs=allPoEditRequests.filter(e=>e.issueRequestId===req.id&&e.status==='pending');
   return`<button class="back-btn" onclick="window.showPage('po-issue-list')">← PO Issue Requests</button>
   <div class="page-head"><div class="page-title">${req.poId}</div><div class="page-sub">${req.poName||'—'} · ${req.poQty||0} pcs</div></div>
-  ${editReqs.length?`<div class="alert-banner alert-amber">⚠ ${editReqs.length} edit request(s) pending approval. Affected lines are frozen.</div>`:''}
+  ${editReqs.length?`<div class="alert-banner alert-amber">⚠ ${editReqs.length} edit request(s) pending approval. Affected lines are frozen.</div>`:''}${req.note?`<div class="alert-banner alert-amber">${_ilEsc(req.note)}</div>`:''}
   <div class="card">
     <div class="card-title">Items to Issue</div>
     ${(req.snapshot||[]).map(l=>{
       const item=_findItem(l.itemCode);
-      const stock=item?getBalance(item):0;
+      const take=trimTake(item,l);   // by size: only what the right boxes hold
+      const stock=take?take.qty:item?getBalance(item):0;
       const willIssue=Math.min(l.required-l.issued,stock);
       const short=Math.max(0,(l.required-l.issued)-stock);
       const frozen=_pirLineHasOpenEdit(req.id,l.lineId);
@@ -1932,14 +1947,14 @@ function renderPoIssuePickList(){
       return`<div style="padding:10px 0;border-bottom:1px solid var(--border);${frozen?'opacity:.6;pointer-events:none':''}">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:4px">
           <div><div style="font-weight:600;font-size:14px">${l.itemCode} — ${l.itemName}</div>
-            <div style="font-size:12px;color:var(--muted)">Needed: ${l.required} · Issued: ${l.issued} · Stock: ${stock}</div>
+            <div style="font-size:12px;color:var(--muted)">Needed: ${l.required}${_trimSizeNote(l.bySize)} · Issued: ${l.issued}${_trimSizeNote(l.issuedBySize)} · Stock: ${take?formatSizes(item):stock}</div>
           </div>
           <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
             ${frozen?'<span style="font-size:11px;color:var(--amber);font-weight:700">⏸ EDIT PENDING</span>':done?'<span style="font-size:11px;color:var(--green);font-weight:700">✓ DONE</span>':short?`<span style="font-size:11px;color:var(--amber);font-weight:700">Short ${short}</span>`:''}
             ${!done&&!frozen&&_canApproveEdits()?`<button class="btn-sm" onclick="window.openLineEditModal('${req.id}','${l.lineId}')">Edit</button>`:''}
           </div>
         </div>
-        ${!done&&!frozen&&willIssue>0?`<div style="font-size:13px;margin-top:4px">Will issue: <strong>${willIssue}</strong></div>`:''}
+        ${!done&&!frozen&&willIssue>0?`<div style="font-size:13px;margin-top:4px">Will issue: <strong>${willIssue}</strong>${take?_trimSizeNote(take.take):''}</div>`:''}
         ${short&&!done&&!frozen?`<div style="font-size:13px;color:var(--amber);margin-top:2px">Short ${short} pcs — shortfall recorded</div>`:''}
       </div>`;
     }).join('')}
@@ -1961,21 +1976,24 @@ window.submitPoBatchIssue=async function(reqId){
   try{
     for(const l of toIssue){
       const item=_findItem(l.itemCode);if(!item)continue;
-      const stock=getBalance(item);
+      const take=trimTake(item,l);
+      const stock=take?take.qty:getBalance(item);
       const qty=Math.min(l.required-l.issued,stock);
       if(qty<=0){
         if(l.required-l.issued>0)newShortfalls.push({poId:req.poId,issueRequestId:reqId,lineId:l.lineId,itemCode:l.itemCode,itemName:l.itemName,shortfall:l.required-l.issued,createdAt:Date.now(),status:'open'});
         continue;
       }
       const updated={...item};
-      if(item.sizeSpecific){
+      if(take)updated.sizes=take.sizes;
+      else if(item.sizeSpecific){
         updated.sizes=_trimSizeDeduction(item,qty,allActivePOs.find(p=>p.id===req.poId)).sizes;
       }else{updated.balance=Math.max(0,(parseInt(item.balance)||0)-qty);}
       await fsSet('store_items',item.code,updated);
       await fsAdd('store_transactions',{type:'issued',itemCode:item.code,itemName:item.name,issuedTo:'PO: '+req.poId,purpose:'PO trim issue',date:todayStr(),by:session.name,ts:Date.now(),qty,unit:item.unit||'pcs',poRef:req.poId});
       const idx=allItems.findIndex(i=>i.code===item.code);if(idx>=0)allItems[idx]={...updated,_id:item.code};
-      const ul=updatedLines.find(x=>x.lineId===l.lineId);if(ul)ul.issued=ul.issued+qty;
-      const remaining=l.required-(l.issued+qty);
+      const ul=updatedLines.find(x=>x.lineId===l.lineId);if(ul)ul.issued=take&&take.full?ul.required:ul.issued+qty;
+      if(ul&&take){ul.issuedBySize={...(ul.issuedBySize||{})};Object.entries(take.take).forEach(([z,n])=>{ul.issuedBySize[z]=(ul.issuedBySize[z]||0)+n;});}
+      const remaining=take&&take.full?0:l.required-(l.issued+qty);
       if(remaining>0)newShortfalls.push({poId:req.poId,issueRequestId:reqId,lineId:l.lineId,itemCode:l.itemCode,itemName:l.itemName,shortfall:remaining,createdAt:Date.now(),status:'open'});
     }
     const allDone=updatedLines.every(l=>l.issued>=l.required);
@@ -2195,6 +2213,13 @@ window.rejectEditRequest=async function(editId){
   }catch(e){showToast('Error: '+e.message,true);}
 };
 
+// The same line with one store item exchanged for another, also inside its sizes.
+function _trimSwap(ti,from,code,name){
+  const out={...ti};
+  if((ti.itemCode||'').toUpperCase()===from.toUpperCase()){out.itemCode=code;if(name)out.itemName=name;}
+  if(ti.bySize)out.bySize=Object.fromEntries(Object.entries(ti.bySize).map(([z,x])=>[z,(x.itemCode||'').toUpperCase()===from.toUpperCase()?{...x,itemCode:code,itemName:name||x.itemName}:x]));
+  return out;
+}
 window.decideEditRequest=async function(editId,isModify){
   const er=allPoEditRequests.find(r=>r._id===editId);
   if(!er){showToast('Request not found.',true);return;}
@@ -2211,27 +2236,30 @@ window.decideEditRequest=async function(editId,isModify){
   const newSnapshot=req.snapshot.map(l=>({...l}));
   if(er.type==='remove'){const idx=newSnapshot.findIndex(l=>l.lineId===er.lineId);if(idx>=0)newSnapshot.splice(idx,1);}
   else if(er.type==='add'){newSnapshot.push({lineId:_lineId(),itemCode:finalItemCode,itemName:finalItemName,required:finalQty,issued:0,shortfall:0,qtyPerPiece:0,pricePerUnit:0});}
-  else{const l=newSnapshot.find(x=>x.lineId===er.lineId);if(l){if(er.type==='qty')l.required=finalQty;if(er.type==='swap'){l.itemCode=finalItemCode;l.itemName=finalItemName;}}}
+  else{const l=newSnapshot.find(x=>x.lineId===er.lineId);if(l){if(er.type==='qty'){if(finalQty!==l.required){delete l.bySize;delete l.issuedBySize;}l.required=finalQty;}if(er.type==='swap'){l.itemCode=finalItemCode;l.itemName=finalItemName;}}}
   try{
     await fsSet('po_issue_requests',req.id,{...req,snapshot:newSnapshot});
     const ri=allPoIssueRequests.findIndex(r=>r.id===req.id);if(ri>=0)allPoIssueRequests[ri]={...req,snapshot:newSnapshot};
     await fsSet('po_edit_requests',editId,{...er,status:'approved',approvedBy:session.name,approvedAt:Date.now(),note});
     const i=allPoEditRequests.findIndex(r=>r._id===editId);if(i>=0)allPoEditRequests[i]={...er,status:'approved'};
+    let bySizeLeft=false;
     if(updateTpl){
-      const tpl=allTemplates.find(t=>t._id===req.templateId);
-      if(tpl){
-        const newItems=(tpl.items||[]).map(ti=>({...ti}));
-        if(er.type==='remove'){const idx=newItems.findIndex(ti=>ti.itemCode===er.currentItemCode);if(idx>=0)newItems.splice(idx,1);}
-        else if(er.type==='add')newItems.push({itemCode:finalItemCode,itemName:finalItemName,qtyPerPiece:req.poQty?finalQty/req.poQty:0,pricePerUnit:0});
-        else{const ti=newItems.find(ti=>ti.itemCode===er.currentItemCode);if(ti){if(er.type==='qty')ti.qtyPerPiece=req.poQty?finalQty/req.poQty:ti.qtyPerPiece;if(er.type==='swap'){ti.itemCode=finalItemCode;ti.itemName=finalItemName;}}}
-        await fsSet('trim_templates',tpl._id,{...tpl,items:newItems});
-        const ti2=allTemplates.findIndex(t=>t._id===tpl._id);if(ti2>=0)allTemplates[ti2]={...tpl,items:newItems};
-      }
+      await trimTplWrite(req.templateId,was=>{
+        if(!was)return null;
+        const items=(was.items||[]).map(ti=>({...ti})),at=items.findIndex(ti=>ti.itemCode===er.currentItemCode||trimSized(ti)&&Object.values(ti.bySize).some(x=>x.itemCode===er.currentItemCode)),ti=items[at];
+        if(er.type==='add')items.push({itemCode:finalItemCode,itemName:finalItemName,qtyPerPiece:req.poQty?finalQty/req.poQty:0,pricePerUnit:0});
+        else if(!ti)return null;
+        else if(er.type==='swap')items[at]=_trimSwap(ti,er.currentItemCode,finalItemCode,finalItemName);
+        else if(trimSized(ti)){bySizeLeft=true;return null;}   // one total cannot say which size changes
+        else if(er.type==='remove')items.splice(at,1);
+        else ti.qtyPerPiece=req.poQty?finalQty/req.poQty:ti.qtyPerPiece;
+        return[items];
+      });
     }
     if(typeof _hrmNotify==='function')await _hrmNotify({forUser:er.requestedBy||'',type:'edit_approved',title:`Edit approved — ${er.poId}`,message:`Your ${er.type} request for ${er.currentItemCode||er.newItemCode} was approved.${note?' Note: '+note:''}`});
     await logActivity('Edit request approved',`${er.poId} — ${er.type} on ${er.currentItemCode||er.newItemCode} by ${session.name}`);
     document.getElementById('_rv-modal')?.remove();
-    showToast('Edit approved ✓');window.showPage('po-edit-inbox');
+    showToast(bySizeLeft?'Edit approved ✓ The product keeps its trims, because they differ by size. Change them in the Product Library.':'Edit approved ✓');window.showPage('po-edit-inbox');
   }catch(e){showToast('Error: '+e.message,true);}
 };
 
@@ -2409,18 +2437,15 @@ async function _renameStoreItemCode(oldCode,newCode,newDoc){
       txCount++;
     }
   }
-  let tplCount=0;
-  for(const t of allTemplates){
-    let touched=false;
-    if(Array.isArray(t.items)){
-      for(const it of t.items){
-        if((it.code||'').toUpperCase()===oldCode.toUpperCase()){it.code=newCode;touched=true;}
-      }
-    }
-    if(touched){tplCount++;try{if(t._id)await fsSet('trim_templates',t._id,t);}catch(_){}}
+  let tplCount=0;const tplBad=[];
+  try{allTemplates=await fsList('trim_templates');}catch(e){console.warn('[store] the trim lists were not read again:',e);}   // someone may have changed one since this page loaded
+  for(const t of allTemplates.slice()){
+    if(!(t.items||[]).some(i=>trimKey(_trimSwap(i,oldCode,newCode))!==trimKey(i)))continue;
+    try{await trimTplWrite(t._id,was=>was&&[(was.items||[]).map(i=>_trimSwap(i,oldCode,newCode))]);tplCount++;}
+    catch(e){console.warn('[store] rename in the trims of '+t.productCode+':',e);tplBad.push(t.productCode);}
   }
   await fsDelete('store_items',oldCode);
-  return{txCount,tplCount};
+  return{txCount,tplCount,tplBad};
 }
 
 window.editStoreItem=function(code){
@@ -2445,13 +2470,13 @@ window.editStoreItem=function(code){
     else{updated.balance=parseInt(document.getElementById('_im-bal').value)||0;delete updated.sizes;}
     try{
       if(renaming){
-        const{txCount,tplCount}=await _renameStoreItemCode(origCode,newCode,updated);
+        const{txCount,tplCount,tplBad}=await _renameStoreItemCode(origCode,newCode,updated);
         const idx=allItems.findIndex(i=>(i.code||'').toUpperCase()===origCode);
         if(idx>=0)allItems[idx]={...updated,_id:newCode};
         await logActivity('Item renamed',`${origCode} → ${newCode} (${txCount} tx, ${tplCount} tpl)`);
         if(session.role==='store')await _notifyInventoryChange('edit',snap,updated);
         document.getElementById('_item-modal').remove();
-        showToast(`Renamed ✓ ${txCount} transactions migrated.`);
+        showToast(`Renamed ✓ ${txCount} transactions migrated.`+(tplBad.length?` The trims of ${tplBad.join(', ')} could not be changed. Open them and pick ${newCode} by hand.`:''),!!tplBad.length);
       }else{
         await fsSet('store_items',newCode,updated);
         const idx=allItems.findIndex(i=>i.code===origCode);
