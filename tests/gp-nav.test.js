@@ -312,8 +312,12 @@ module.exports=async function(){
     s.eq('the party key is written when the destination resolves',doc.partyId,'febknit');
     s.ok('the form stays and the done panel offers Add another article for the party',/Add another article for FebKnit/.test(b.el('gpn-done')?b.el('gpn-done').innerHTML:''),b.el('gpn-done')&&b.el('gpn-done').innerHTML.slice(0,120));
     const t1=doc.tripId;
+    await b.run('window.submitGP()');
+    s.ok('one more press on the form that was just issued makes no second pass, and says so',[...b.store.keys()].filter(k=>k.startsWith('gatepasses/')).length===1&&/already issued/.test(b.state.toasts.slice(-1)[0]),J(b.state.toasts.slice(-1)));
+    s.ok('its button is off until Add another',b.el('gp-submit-btn').disabled===true);
     b.run('window.gpnAddAnother()');
     s.eq('Add another keeps the party and clears the article',J([b.el('gp-dest').value,b.el('gp-article').value]),J(['FebKnit','']));
+    s.ok('Add another turns the button on',b.el('gp-submit-btn').disabled===false);
     s.eq('Add another reuses the trip for the next pass',b.run('_gpn.reuseTrip'),t1);
     b.el('gp-article').value='Second art';b.el('gp-spec').value='grey';b.run("_gpSizes=[{size:'L',bundles:'5-5'}]");
     await b.run('window.submitGP()');

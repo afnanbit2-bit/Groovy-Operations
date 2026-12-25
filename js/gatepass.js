@@ -1061,9 +1061,13 @@ function _gpSubmitStart(){
 function _gpSubmitEnd(tok){
   if(tok!==_gpSubmitTok)return;
   _gpSubmitBusy=false;clearTimeout(_gpSubmitTimer);_gpSubmitTimer=null;
-  const btn=document.getElementById('gp-submit-btn');if(btn)btn.disabled=false;
+  const btn=document.getElementById('gp-submit-btn');if(btn)btn.disabled=!!_gpIssuedOpen();
 }
+// This form has just issued a pass and still shows it: a second press would make the same pass again (js/gp-nav.js).
+const _gpIssuedOpen=()=>typeof gpnIssuedOpen==='function'?gpnIssuedOpen():'';
 window.submitGP=async function(){
+  const issued=_gpIssuedOpen();
+  if(issued){showToast(issued+' is already issued. For one more pass press "Add another article".',true);return;}
   const tok=_gpSubmitStart();
   if(!tok)return;
   try{await _gpSubmitRun();}

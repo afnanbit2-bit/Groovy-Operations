@@ -722,7 +722,9 @@ function gpnAfterIssue(payload) {
     return true;
   } catch (e) { return false; }
 }
-function _gpnClearDone() { const b = document.getElementById('gpn-done'); if (b && b.remove) b.remove(); }
+// The pass this form has just issued while its done panel is on screen, else ''. The form cannot be sent again until Add another or Done.
+function gpnIssuedOpen() { return _gpn.lastDone && document.getElementById('gpn-done') ? _gpn.lastDone.id : ''; }
+function _gpnClearDone() { _gpn.lastDone = null; const b = document.getElementById('gpn-done'); if (b && b.remove) b.remove(); }
 window.gpnAddAnother = function () {
   _gpnClearDone();
   _gpn.reuseTrip = _gpn.lastTrip || '';
@@ -731,6 +733,7 @@ window.gpnAddAnother = function () {
   try { if (typeof _gpSizes !== 'undefined') { _gpSizes = _gpSizes.map(s => ({ size: s.size, bundles: '' })); if (typeof _gpRenderSizes === 'function') _gpRenderSizes(); } } catch (e) { }
   try { const b = document.getElementById('gp-item-body'); if (b) { b.innerHTML = ''; if (typeof window.addGPItemRow === 'function') { window.addGPItemRow(); window.addGPItemRow(); } } } catch (e) { }
   try { if (typeof window.onGPTypeChange === 'function') window.onGPTypeChange(); } catch (e) { }
+  const sb = document.getElementById('gp-submit-btn'); if (sb) sb.disabled = false;
   const a = document.getElementById('gp-article'); if (a && a.focus) a.focus();
 };
 window.gpnDone = function () {
