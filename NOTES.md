@@ -803,3 +803,14 @@
 - js/order-lookup.js REST loader derives its base from `window.__GV_ENV.restBase` (set in js/env.js); no literal Firestore host in the module (qa-access test forbids it). No base = SDK paging fallback.
 - e2e stub fetch returns 501 for `runQuery`; the REST section sets its own base and fetch.
 - Gotcha: the test harness shares host Date into the sandbox; any test that assigns Date.now must restore it in `finally` (a frozen clock hung qc-dept-receiving in CI).
+
+# Pattern Hub removal review (25 Dec 2026, review only, nothing removed)
+## Decisions
+- Afnan: the whole Pattern Hub section goes, only after the Product Library is live.
+## Gotchas
+- Without js/patterns.js: Production Ops Standards loses its article list (ph-mod-admin.js _phaArtState), the Pattern updates tab shows an error (ph-mod-classic.js); no unit suite catches either.
+- Highest used codes are partly hardcoded (_ptnSeedMaxByPrefix): save nextNumber on every tac_categories doc before deleting.
+- prod-backup misses tac_categories, patterns, pattern_slots, pom_templates, pattern_notices.
+- isPatternAdmin / isPatternCutting are used by non-pattern rules too: keep.
+## Next
+- Take a full copy, then follow the removal order once the Product Library is live.
