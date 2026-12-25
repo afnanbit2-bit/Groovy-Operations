@@ -893,7 +893,7 @@ window.hrmPayTypeChanged=function(){
 
 function _hrmShowEmployeeForm(e){
   const isEdit=!!e;
-  _hrmFormEmpId=e&&e._id?e._id:'';_hrmGradeAck='';
+  _hrmFormEmpId=e&&e._id?e._id:'';_hrmGradeAck='';_hrmFormBase=e?Object.assign({},e):null;
   document.getElementById('hrm-modal-back')?.remove();
   const back=document.createElement('div');
   back.className='hrm-modal-back';
@@ -966,8 +966,45 @@ function _hrmEmployeeFormError(data,rawSalary,base,others){
   return'';
 }
 function _hrmMaskLast4(x){const t=String(x==null?'':x).replace(/[^0-9A-Za-z]/g,'');return t?(t.length>4?'****'+t.slice(-4):'****'):'(none)';}
+/* An edit writes ONLY the fields the person changed in the form (office check, Dec 2026): the page's copy can be hours old, and writing every field put back
+   a salary, a bank account or a status somebody else had changed since. */
+let _hrmFormBase=null;      // the record as the open form showed it when it was opened
+let _hrmEmpSaving=false;    // a save is on its way: a second press does nothing
+const _HRM_EMP_LABEL={name:'name',username:'username',designation:'designation',department:'department',basicSalary:'basic salary',joinDate:'join date',k40UserId:'K40 ID',shiftStart:'shift start',shiftEnd:'shift end',phone:'phone',cnic:'CNIC',
+  bankAccount:'bank account',status:'status',address:'address',notes:'notes',payCycle:'pay cycle',payType:'pay type',onPayroll:'"on payroll" tick',cutMasterAlias:'cutting master name'};
+// A stored field in the words of the form (absent = the default the form shows), so "the same" means the same on screen.
+function _hrmEmpFieldNorm(f,emp){
+  const x=emp?emp[f]:undefined;
+  if(f==='basicSalary')return Number(x)||0;
+  if(f==='payCycle')return _payCycleOf(emp||{});
+  if(f==='payType')return x==='piece'?'piece':'fixed';
+  if(f==='onPayroll')return x!==false;
+  if(f==='status')return x||'active';
+  if(f==='joinDate')return emp&&x&&!_isProvisionalJoinDate(emp)?x:'';
+  return String(x==null?'':x).trim();
+}
+function _hrmEmpChanges(data,base){
+  const out={};
+  Object.keys(data).forEach(f=>{if(f!=='updatedAt'&&_hrmEmpFieldNorm(f,data)!==_hrmEmpFieldNorm(f,base))out[f]=data[f];});
+  return out;
+}
+// Who else has this username: {name,active} or null. The page's list first, then the server's (a second device, a page opened hours ago).
+async function _hrmUsernameHolder(username,id){
+  const u=username.toLowerCase(),same=x=>String(x.username||'').trim().toLowerCase()===u;
+  const snap=await getDocs(query(collection(db,'employees'),where('username','==',username)));
+  const all=allEmployees.filter(x=>x._id!==id&&same(x)).concat(snap.docs.filter(d=>d.id!==id).map(d=>d.data()));
+  const o=all.find(x=>x.status!=='inactive')||all[0];
+  return o?{name:o.name||'another employee',active:o.status!=='inactive'}:null;
+}
 window.hrmSaveEmployee=async function(id){
   if(!['owner','manager'].includes(session.role))return showToast('Owners and managers only.',true);
+  if(_hrmEmpSaving)return;
+  _hrmEmpSaving=true;
+  const sb=document.getElementById('ef-save');if(sb)sb.disabled=true;
+  try{await _hrmSaveEmployeeForm(id);}
+  finally{_hrmEmpSaving=false;if(sb)sb.disabled=false;}
+};
+async function _hrmSaveEmployeeForm(id){
   const v=k=>document.getElementById(k)?.value?.trim()||'';
   const num=k=>Number(document.getElementById(k)?.value||0);
   const data={
@@ -989,8 +1026,8 @@ window.hrmSaveEmployee=async function(id){
     updatedAt:Date.now()
   };
   if(!data.name||!data.username)return showToast('Name and username are required.',true);
-  const baseEmp=id?allEmployees.find(x=>x._id===id)||null:null;
-  const formErr=_hrmEmployeeFormError(data,document.getElementById('ef-salary')?.value,baseEmp,allEmployees.filter(x=>x._id!==id));
+  const formBase=id?(_hrmFormBase&&_hrmFormBase._id===id?_hrmFormBase:allEmployees.find(x=>x._id===id)||null):null;
+  const formErr=_hrmEmployeeFormError(data,document.getElementById('ef-salary')?.value,formBase,allEmployees.filter(x=>x._id!==id));
   if(formErr)return showToast(formErr,true);
   const payCycleEl=document.getElementById('ef-paycycle');
   if(payCycleEl)data.payCycle=_payCycleOf(payCycleEl.value);
@@ -1009,58 +1046,75 @@ window.hrmSaveEmployee=async function(id){
   // stored figure of every employee on every save. A NEW employee starts at 0 for both, as before.
   // advanceBalance and loanBalance are display-only in the form (audit fix, 16 Dec 2026): an edit never carries them (the stored figures stay), a NEW employee starts at 0.
   if(!id){data.loanMonthlyDeduction=0;data.purchasingDeduction=0;data.advanceBalance=0;data.loanBalance=0;}
-  let gradeChange=null,gradeWhy='';
-  if(id){
-    // An edit carries the grade fields ONLY when the bands say this person's grade differs from the stored one (never for
-    // an inactive record, nor when the basis is 'stored'). The first Save press names the change in the form; the second,
-    // with the same change on screen, saves it.
-    const base=allEmployees.find(x=>x._id===id);
-    const g=base?_hrmGradeTarget(base,{basicSalary:data.basicSalary,payType:data.payType,status:data.status}):null;
-    if(g&&g.change){
-      const key=id+'|'+g.from+'>'+g.to;
-      if(_hrmGradeAck!==key){
-        _hrmGradeAck=key;
+  try{
+    if(!formBase||_hrmEmpFieldNorm('username',formBase).toLowerCase()!==data.username.toLowerCase()){
+      const o=await _hrmUsernameHolder(data.username,id);
+      if(o&&o.active)return showToast(`The username "${data.username}" is already used by ${o.name}. Each person needs their own. Choose another.`,true);
+      if(o&&!confirm(`The username "${data.username}" belonged to ${o.name}, who is inactive. Use it for ${data.name} anyway?`))return;
+    }
+    if(id){
+      const changes=_hrmEmpChanges(data,formBase),fields=Object.keys(changes);
+      // ONE transaction: the live record is read, compared with what the form showed, graded, and only then changed.
+      const r=await runTransaction(hdb,async tx=>{
+        const ref=doc(db,'employees',id),snap=await tx.get(ref);
+        if(!snap.exists())return{gone:true};
+        const live=Object.assign({},snap.data(),{_id:id});
+        const clash=formBase?fields.filter(f=>_hrmEmpFieldNorm(f,live)!==_hrmEmpFieldNorm(f,formBase)&&_hrmEmpFieldNorm(f,live)!==_hrmEmpFieldNorm(f,data)):[];
+        if(clash.length)return{live,clash};
+        // The edit carries the grade fields ONLY when the bands say this person's grade differs from the stored one (never for
+        // an inactive record, nor when the basis is 'stored'). The first Save press names the change in the form; the second,
+        // with the same change on screen, saves it.
+        const now=Date.now(),after=Object.assign({},live,changes),patch=Object.assign({},changes);
+        const g=_hrmGradeTarget(live,{basicSalary:Number(after.basicSalary)||0,payType:_hrmEmpFieldNorm('payType',after),status:_hrmEmpFieldNorm('status',after)});
+        if(g&&g.change){
+          if(_hrmGradeAck!==id+'|'+g.from+'>'+g.to)return{live,ask:g};
+          Object.assign(patch,{paygrade:g.to,paygradeBasis:g.basis,paygradeFrom:g.from,paygradeSetAt:now,paygradeSetBy:session.u});
+        }
+        if(!Object.keys(patch).length)return{live,same:true};
+        patch.updatedAt=now;
+        tx.update(ref,patch);
+        return{live,patch,grade:g&&g.change?g:null};
+      });
+      if(r.gone)return showToast('This employee record no longer exists. Nothing was saved. Reload the page.',true);
+      const i=allEmployees.findIndex(e=>e._id===id),emp=Object.assign({},r.live,r.patch||{});
+      if(i>=0)allEmployees[i]=emp;
+      if(r.clash){
+        // The form now knows the live value of these fields: pressing Save again is a clear choice to replace it.
+        if(_hrmFormBase&&_hrmFormBase._id===id)r.clash.forEach(f=>{_hrmFormBase[f]=r.live[f];});
+        const shown=f=>f==='basicSalary'?_hrmFmtPKR(r.live[f]):f==='onPayroll'?(r.live[f]===false?'off':'on'):String(_hrmEmpFieldNorm(f,r.live)||'(empty)');
+        return showToast(`Not saved. While this form was open, someone else changed the ${r.clash.map(f=>`${_HRM_EMP_LABEL[f]||f} to ${shown(f)}`).join(', the ')}. Press Save again to use your own value, or Cancel to keep theirs.`,true);
+      }
+      if(r.ask){
+        const g=r.ask;
+        _hrmGradeAck=id+'|'+g.from+'>'+g.to;
         const box=document.getElementById('ef-grade-change');
         if(box){box.textContent=_hrmGradeChangeText(g,' Press "Confirm and save" to apply it.');box.style.display='';}
         const sb=document.getElementById('ef-save');if(sb)sb.textContent='Confirm and save';
         showToast(`Grade will change${g.from?` ${g.from} → ${g.to}`:` to ${g.to}`}. Press "Confirm and save" to apply it.`);
         return;
       }
-      const now=Date.now();
-      data.paygrade=g.to;data.paygradeBasis=g.basis;data.paygradeFrom=g.from;data.paygradeSetAt=now;data.paygradeSetBy=session.u;
-      gradeChange=g;gradeWhy=(base.basicSalary||0)!==data.basicSalary?'salary edit':'employee edit';
-    }
-  }else{
-    const g=_hrmGradeTarget({},{basicSalary:data.basicSalary,payType:data.payType,status:data.status});
-    if(g){
-      data.paygrade=g.to;
-      if(g.to){data.paygradeBasis=g.basis;data.paygradeFrom='';data.paygradeSetAt=Date.now();data.paygradeSetBy=session.u;}
-    }else if(typeof pcoreGradeFor==='function')data.paygrade=(pcoreGradeFor(data.basicSalary,(hrmPolicies&&hrmPolicies.paygrades)||HRM_DEFAULT_POLICIES.paygrades)||'');
-    else data.paygrade='';
-  }
-  try{
-    if(id){
-      await updateDoc(doc(db,'employees',id),data);
-      const i=allEmployees.findIndex(e=>e._id===id);
-      if(i>=0)allEmployees[i]={...allEmployees[i],...data};
-      showToast('Employee updated ✓');
+      showToast(r.same?'Nothing was changed.':'Employee updated ✓');
       _hrmGradeAck='';
-      if(gradeChange){try{await logActivity('Grade changed',`${data.name}: ${gradeChange.from||'—'} → ${gradeChange.to} (${gradeWhy})`);}catch(_e){}}
+      if(r.grade){try{await logActivity('Grade changed',`${emp.name}: ${r.grade.from||'—'} → ${r.grade.to} (${'basicSalary' in changes?'salary edit':'employee edit'})`);}catch(_e){}}
       // Audit trail (17 Dec 2026): salary, bank account, CNIC and status edits from this form. logActivity records WHO. Grade is
       // logged just above; a salary INCREMENT has its own increment_logs row (hrmSubmitIncrement), a different path, so no overlap.
       // Bank account and CNIC are masked to the last 4. A failing log never fails the save.
-      if(baseEmp){
-        const lines=[];
-        if((Number(baseEmp.basicSalary)||0)!==data.basicSalary)lines.push(['Employee salary changed',`${data.name} (${id}): salary ${Number(baseEmp.basicSalary)||0} → ${data.basicSalary}`]);
-        if(String(baseEmp.bankAccount||'').trim()!==data.bankAccount)lines.push(['Employee bank details changed',`${data.name} (${id}): bank account ${_hrmMaskLast4(baseEmp.bankAccount)} → ${_hrmMaskLast4(data.bankAccount)}`]);
-        if(String(baseEmp.cnic||'').trim()!==data.cnic)lines.push(['Employee CNIC changed',`${data.name} (${id}): CNIC ${_hrmMaskLast4(baseEmp.cnic)} → ${_hrmMaskLast4(data.cnic)}`]);
-        if((baseEmp.status||'active')!==data.status)lines.push(['Employee status changed',`${data.name} (${id}): status ${baseEmp.status||'active'} → ${data.status}`]);
-        for(const [a,d] of lines){try{await logActivity(a,d);}catch(_e){console.warn('audit log failed',_e);}}
-      }
+      const lines=[],was=r.live;
+      if('basicSalary' in changes)lines.push(['Employee salary changed',`${emp.name} (${id}): salary ${Number(was.basicSalary)||0} → ${emp.basicSalary}`]);
+      if('bankAccount' in changes)lines.push(['Employee bank details changed',`${emp.name} (${id}): bank account ${_hrmMaskLast4(was.bankAccount)} → ${_hrmMaskLast4(emp.bankAccount)}`]);
+      if('cnic' in changes)lines.push(['Employee CNIC changed',`${emp.name} (${id}): CNIC ${_hrmMaskLast4(was.cnic)} → ${_hrmMaskLast4(emp.cnic)}`]);
+      if('status' in changes)lines.push(['Employee status changed',`${emp.name} (${id}): status ${was.status||'active'} → ${emp.status}`]);
+      for(const [a,d] of lines){try{await logActivity(a,d);}catch(_e){console.warn('audit log failed',_e);}}
       // Phase A: directory mirror (also covers deactivate / reactivate, which are
       // status edits in this form). Fire-and-forget; a failure only toasts.
-      if(typeof sdSync==='function'){const _m=i>=0?allEmployees[i]:{...data,_id:id};_hrmASdSync(id,_m).then(r=>_hrmASdFailToast('updated',r));}
+      if(typeof sdSync==='function')_hrmASdSync(id,emp).then(r=>_hrmASdFailToast('updated',r));
     } else {
+      const g=_hrmGradeTarget({},{basicSalary:data.basicSalary,payType:data.payType,status:data.status});
+      if(g){
+        data.paygrade=g.to;
+        if(g.to){data.paygradeBasis=g.basis;data.paygradeFrom='';data.paygradeSetAt=Date.now();data.paygradeSetBy=session.u;}
+      }else if(typeof pcoreGradeFor==='function')data.paygrade=(pcoreGradeFor(data.basicSalary,(hrmPolicies&&hrmPolicies.paygrades)||HRM_DEFAULT_POLICIES.paygrades)||'');
+      else data.paygrade='';
       data.createdBy=session.name;
       data.createdAt=Date.now();
       const ref=doc(collection(db,'employees'));
@@ -1072,8 +1126,8 @@ window.hrmSaveEmployee=async function(id){
     }
     window.hrmCloseModal();
     if(currentPage==='hrm-employees'){const w=document.getElementById('emp-grid-wrap');if(w)w.innerHTML=_renderEmpGrid();}
-  }catch(e){showToast('Save failed: '+e.message,true);}
-};
+  }catch(e){showToast('Save failed: '+(typeof navigator!=='undefined'&&navigator.onLine===false?'there is no internet. Nothing was saved. Try again when the connection is back.':e.message),true);}
+}
 
 window.hrmDeleteEmployee=async function(id){
   if(!session||session.role!=='owner')return showToast('Owners only.',true);

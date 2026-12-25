@@ -121,10 +121,69 @@ async function figures(s){
   }
 }
 
+// The staff form as a person leaves it: what the form showed (the record on this page), with `x` typed over it.
+function typeForm(p,emp,x){
+  const v=k=>emp[k]==null?'':emp[k];
+  p.set(Object.assign({'ef-name':v('name'),'ef-username':v('username'),'ef-designation':v('designation'),'ef-department':v('department'),'ef-salary':v('basicSalary'),'ef-join':v('joinDate'),'ef-k40':v('k40UserId'),
+    'ef-shift-start':v('shiftStart'),'ef-shift-end':v('shiftEnd'),'ef-phone':v('phone'),'ef-cnic':v('cnic'),'ef-bank':v('bankAccount'),'ef-status':v('status')||'active','ef-address':v('address'),'ef-notes':v('notes'),
+    'ef-paycycle':v('payCycle')||'monthly','ef-paytype':v('payType')||'fixed'},x||{}));
+  p.app.el('ef-onpayroll').checked=emp.onPayroll!==false;
+}
+async function staffForm(s){
+  s.section('staff form: only what the person changed is saved');
+  const e=EMP('E1','Fake One',{username:'f1',basicSalary:52000,phone:'1',bankAccount:'OLD',department:'Stores'});
+  const db=makeDb({'employees/E1':e}),mem=[Object.assign({_id:'E1'},e)];
+  let m=page(db,MUSTAFA,{employees:mem});
+  m.run("window.hrmEditEmployee('E1')");
+  await db.api.updateDoc(db.api.doc({},'employees','E1'),{basicSalary:60000,bankAccount:'NEW'});     // an owner, while the form is open
+  typeForm(m,mem[0],{'ef-phone':'0300'});
+  await m.run("window.hrmSaveEmployee('E1')");
+  let r=db.get('employees/E1');
+  s.eq('the phone is saved; the raise and the new bank account stay',[r.phone,r.basicSalary,r.bankAccount].join(),'0300,60000,NEW');
+  s.eq('the page now knows the raise',m.emps.length&&m.run('allEmployees[0].basicSalary'),60000);
+  s.eq('one update, the phone and the time only',J(db.log.writes.filter(w=>w.op==='update'&&w.path==='employees/E1'&&w.via==='tx').map(w=>Object.keys(w.data).sort())),'[["phone","updatedAt"]]');
+  // the same field
+  m=page(db,MUSTAFA,{employees:[Object.assign({_id:'E1'},r)]});
+  m.run("window.hrmEditEmployee('E1')");
+  await db.api.updateDoc(db.api.doc({},'employees','E1'),{basicSalary:65000});
+  typeForm(m,r,{'ef-salary':'62000','ef-notes':'x'});
+  await m.run("window.hrmSaveEmployee('E1')");
+  s.eq('both changed the salary: nothing is saved',db.get('employees/E1').basicSalary+'|'+db.get('employees/E1').notes,'65000|undefined');
+  s.ok('and the person is told which field and the new value',/someone else changed the basic salary to PKR 65,000/.test(J(m.toasts)),J(m.toasts));
+  await m.run("window.hrmSaveEmployee('E1')");
+  s.eq('a second press is a choice: the typed value is saved',db.get('employees/E1').basicSalary+'|'+db.get('employees/E1').notes,'62000|x');
+  // nothing changed
+  const n=db.log.writes.length;
+  m=page(db,MUSTAFA,{employees:[Object.assign({_id:'E1'},db.get('employees/E1'))]});
+  m.run("window.hrmEditEmployee('E1')");typeForm(m,db.get('employees/E1'));
+  await m.run("window.hrmSaveEmployee('E1')");
+  s.eq('nothing changed: nothing written',db.log.writes.length-n,0);
+
+  s.section('new staff: one press, one person; one username, one person');
+  const db2=makeDb({'employees/E1':EMP('E1','Fake One',{username:'f1'}),'employees/E2':EMP('E2','Gone Two',{username:'g2',status:'inactive'})});
+  const all=()=>listOf(db2,'employees').map(x=>x.name).sort().join();
+  let a=page(db2,AFNAN,{employees:listOf(db2,'employees')});
+  const add=async(name,user)=>{a.run('window.hrmAddEmployee()');typeForm(a,EMP('',name),{'ef-username':user});await Promise.all([a.run("window.hrmSaveEmployee('')"),a.run("window.hrmSaveEmployee('')")]);};
+  await add('New Three','n3');
+  s.eq('a double press makes one person',all(),'Fake One,Gone Two,New Three');
+  await add('Other','F1');
+  s.eq('a username in use is refused, capitals or not',all()+'|'+/already used by Fake One/.test(J(a.toasts)),'Fake One,Gone Two,New Three|true');
+  a.run('globalThis.confirm=()=>false');
+  await add('Back Two','g2');
+  s.eq('a username of somebody who left: asked, and No saves nothing',all(),'Fake One,Gone Two,New Three');
+  a.run('globalThis.confirm=()=>true');
+  await add('Back Two','g2');
+  s.eq('Yes saves it',all(),'Back Two,Fake One,Gone Two,New Three');
+  a=page(db2,AFNAN,{employees:[]});                                        // a page opened before New Three existed
+  await add('Four','n3');
+  s.eq('the server is asked too, not only this page',all(),'Back Two,Fake One,Gone Two,New Three');
+}
+
 module.exports=async function(){
   const s=suite('hrm-office-fixes');
   await loader(s);
   await dismiss(s);
   await figures(s);
+  await staffForm(s);
   return s;
 };

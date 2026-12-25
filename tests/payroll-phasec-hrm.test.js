@@ -59,6 +59,8 @@ function mkApp(o){
   const api=db.api;
   const globals=Object.assign({},api,{
     updateDoc:async(r,d)=>{rec.updates.push({path:r.path,data:clone(d)});return api.updateDoc(r,d);},
+    // an update inside a transaction is an update of the document too
+    runTransaction:(d,fn)=>api.runTransaction(d,tx=>fn(Object.assign({},tx,{update:(r,x)=>{rec.updates.push({path:r.path,data:clone(x)});return tx.update(r,x);}}))),
     rtdb:rt.rtdb,rtdbRef:rt.rtdbRef,rtdbGet:rt.rtdbGet},{
     Date:fixedDate(NOW),console:{log(){},warn(){},error(){},info(){}},
     hrmPolicies:clone(POLICY),allEmployees:emps,allPayrollRuns:[],allPayslips:[],
