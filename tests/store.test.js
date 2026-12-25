@@ -344,7 +344,7 @@ module.exports=async function(){
     const a=app(u=>/runQuery/.test(u)?res(403,DENIED):res(200,{documents:[]}));
     await a.run('loadStoreData()');
     let threw=null;
-    await a.run("_renameStoreItemCode('NL01','NL02',{code:'NL02'})").catch(e=>{threw=e;});
+    await a.run("_renameStoreItemCode('NL01','NL02',x=>x)").catch(e=>{threw=e;});
     s.ok('it aborts',!!threw,'renamed against an unloaded history');
     s.ok('saying why',/movement history/.test(threw&&threw.message),threw&&threw.message);
   }

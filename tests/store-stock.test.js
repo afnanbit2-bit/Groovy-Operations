@@ -41,6 +41,19 @@ module.exports=async function(){
 
   eq(a.run("_parseSizesInput('S:2.5 M:4')"),{S:2.5,M:4},'and the item form keeps them too');
 
+  s.section('Edit an item');
+  const edit=async(A,code,v)=>{A.ctx.document.createElement=()=>({style:{},addEventListener(){},remove(){}});A.ctx.document.body.appendChild=()=>{};
+    const it=A.ctx.allItems.find(i=>i.code===code),f=Object.assign({'_im-code':code,'_im-orig-code':code,'_im-name':it.name,'_im-cat':it.category||'','_im-unit':it.unit,'_im-thresh':String(it.lowStockThreshold==null?200:it.lowStockThreshold),'_im-img-url':'','_im-img-status':'ready','_im-sizes':Object.entries(it.sizes||{}).map(([k,n])=>k+':'+n).join(' '),'_im-bal':String(it.balance||0)});
+    Object.entries(f).forEach(([k,x])=>{A.el(k).value=x;});A.el('_im-sized').checked=!!it.sizeSpecific;A.run(`window.editStoreItem('${code}')`);
+    const save=A.el('_im-save').onclick;return async()=>{Object.entries(v).forEach(([k,x])=>{A.el(k).value=x;});await save();};};
+  F=world({'store_items/HT01':HT(100,{lowStockThreshold:200}),'store_items/NL3':NL({S:20,M:30})});a=page(F);b=page(F);
+  let go=await edit(a,'HT01',{'_im-name':'Big hangtag'});await manual(b,[{itemCode:'HT01',qty:'30'}]);F.store.get('store_items/HT01').unit='packets';await go();
+  eq([F.stock('HT01'),F.store.get('store_items/HT01').name,F.store.get('store_items/HT01').unit],[70,'Big hangtag','packets'],'a new name leaves the stock, and what others changed, as they are now');
+  go=await edit(a,'HT01',{'_im-bal':'65'});await go();eq(F.stock('HT01'),65,'a stock that was typed is saved');
+  go=await edit(a,'HT01',{'_im-bal':'60'});await manual(b,[{itemCode:'HT01',qty:'5'}]);await go();eq(F.stock('HT01'),60,'issued meanwhile: the typed stock is not taken');ok(/stock of HT01 changed/.test(a.last()),'and it says so',a.last());
+  a=page(F);go=await edit(a,'NL3',{'_im-sizes':'S:20 M:33 L:4'});await manual(b,[{itemCode:'NL3',sizeQtys:{S:'5'}}]);await go();eq(F.stock('NL3'),{S:15,M:33,L:4},'only the size that was typed changes');
+  a=page(F);a.run('_storeEnsureTransactions=async()=>true');go=await edit(a,'HT01',{'_im-code':'HT09'});await manual(b,[{itemCode:'HT01',qty:'10'}]);await go();eq([F.keys('store_items/').sort(),F.store.get('store_items/HT09').balance],[['store_items/HT09','store_items/NL3'],50],'a new code takes the stock of now with it');
+
   s.section('Issue by hand');
   F=world({'store_items/HT01':HT(100),'store_items/DS':HT(10.5,{code:'DS',unit:'kg'}),'store_items/NL3':NL({S:20,M:30})});a=page(F);b=page(F);
   await manual(a,[{itemCode:'HT01',qty:'60'}]);await manual(b,[{itemCode:'HT01',qty:'30'}]);eq([F.stock('HT01'),F.moves().length],[10,2],'two pages, both issues are taken');

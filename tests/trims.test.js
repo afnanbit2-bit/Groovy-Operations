@@ -132,8 +132,8 @@ module.exports=async function(){
   A=app(Object.assign({tpl:{}},lib));await form(A,[row('L1','Main label',4,5)],{});eq([Object.keys(A.T),A.T['TT-GP001'].createdBy],[['TT-GP001'],'Afnan'],'a new one gets the fixed id');
 
   s.section('Another code for a store item, and approved edits');
-  A=app({tpl:sized(),items:[{code:'Z2',name:'Long zip'}]});eq(await (A.run('_storeEnsureTransactions=async()=>true'),A).run("_renameStoreItemCode('Z2','ZL',{code:'ZL',name:'Long zip'})").then(x=>[x.tplCount,x.tplBad]),[1,[]],'a rename reaches the trims');eq([A.T.t9.items[1].bySize.XL.itemCode,A.T.t9.items[1].itemCode],['ZL','Z1'],'also inside a size');
-  A=app({tpl:sized(),items:[{code:'Z2',name:'x'}]});A.box.fail=1;eq((await (A.run('_storeEnsureTransactions=async()=>true'),A).run("_renameStoreItemCode('Z2','ZL',{code:'ZL'})")).tplBad,['GP001'],'a list that could not be changed is named');
+  A=app({tpl:sized(),items:[{code:'Z2',name:'Long zip'}]});eq(await (A.run('_storeEnsureTransactions=async()=>true'),A).run("_renameStoreItemCode('Z2','ZL',x=>x)").then(x=>[x.tplCount,x.tplBad]),[1,[]],'a rename reaches the trims');eq([A.T.t9.items[1].bySize.XL.itemCode,A.T.t9.items[1].itemCode],['ZL','Z1'],'also inside a size');
+  A=app({tpl:sized(),items:[{code:'Z2',name:'x'}]});A.box.fail=1;eq((await (A.run('_storeEnsureTransactions=async()=>true'),A).run("_renameStoreItemCode('Z2','ZL',x=>x)")).tplBad,['GP001'],'a list that could not be changed is named');
   const swap=x=>A.run(`_trimSwap(${J(sized().t9.items[1])},${J(x)},'NEW','New one')`);eq([swap('Z1').itemCode,swap('Z1').bySize.XL.itemCode,swap('z2').bySize.XL.itemName],['NEW','Z2','New one'],'an exchange changes only the item that was named');
   const decide=async(type,item,x)=>{
     const X=app({tpl:sized(),reqs:[{id:'R1',poId:'PO-1',poQty:100,templateId:'t9',snapshot:[{lineId:'a',itemCode:'L1',required:100,issued:0},{lineId:'b',itemCode:'Z2',required:12,issued:0,bySize:{XL:12}}]}],edits:[{_id:'E1',issueRequestId:'R1',type,lineId:item==='L1'?'a':'b',currentItemCode:item,...x}]});

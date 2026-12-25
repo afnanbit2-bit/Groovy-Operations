@@ -7,7 +7,7 @@ module.exports=function(ctx,record){
   const find=r=>LISTS[r.n]&&ctx()[LISTS[r.n]].find(x=>x._id===r.id||x.code===r.id||x.id===r.id);
   return async(d,fn)=>{
     const w=[];
-    await fn({get:async r=>{const x=find(r);return{exists:()=>!!x,data:()=>JSON.parse(JSON.stringify(x))};},set:(r,v)=>w.push([r,v]),update:(r,v)=>w.push([r,Object.assign({},find(r),v)])});
+    await fn({get:async r=>{const x=find(r);return{exists:()=>!!x,data:()=>JSON.parse(JSON.stringify(x))};},set:(r,v)=>w.push([r,v]),update:(r,v)=>w.push([r,Object.assign({},find(r),v)]),delete(){}});
     w.forEach(([r,v])=>record(r,v));
   };
 };

@@ -2490,12 +2490,53 @@ window.showAddItemForm=function(){
   });
 };
 
-async function _renameStoreItemCode(oldCode,newCode,newDoc){
+// Saves an edit of one item on the record as it is NOW. change(live) gives the new record. A new code: the old record goes in the same step.
+async function _storeItemWrite(oldCode,newCode,change){
+  let out=null,was=null;
+  await runTransaction(db,async tx=>{
+    const ref=doc(db,'store_items',oldCode),to=doc(db,'store_items',newCode),d=await tx.get(ref),taken=newCode!==oldCode&&(await tx.get(to)).exists();
+    if(!d.exists())throw new Error(oldCode+' was removed or renamed meanwhile. Open the Store again.');
+    if(taken)throw new Error('Code '+newCode+' already exists.');
+    was=d.data();out=_storeClean({...change(JSON.parse(JSON.stringify(was))),code:newCode});
+    tx.set(to,out);
+    if(newCode!==oldCode)tx.delete(ref);
+  });
+  return{was,now:out};
+}
+// The record to save: only what the person changed (snap = the item when the form opened, form = the form now). Stock that was not touched
+// keeps what it is now; stock that was typed is only taken if nobody issued or received that item (or that size) since the form opened.
+function _storeItemEdited(live,snap,form){
+  const out={...live},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  ['name','category','unit','lowStockThreshold','imageUrl'].forEach(f=>{if(!same(form[f],snap[f]))out[f]=form[f];});
+  const moved=what=>new Error(`the stock of ${what} changed while this was open. Close it, open it again, and type the new count.`);
+  const num=v=>v==null?null:_storeNum(v),a=snap.sizes||{},b=form.sizes||{},now=live.sizes||{};
+  if(form.sizeSpecific!==!!snap.sizeSpecific){
+    if(!!live.sizeSpecific!==!!snap.sizeSpecific||_storeNum(getBalance(live))!==_storeNum(getBalance(snap)))throw moved(snap.code);
+    out.sizeSpecific=form.sizeSpecific;
+    if(form.sizeSpecific){out.sizes=b;delete out.balance;}else{out.balance=form.balance;delete out.sizes;}
+  }else if(!!live.sizeSpecific!==form.sizeSpecific)return out;   // somebody else switched it: this person did not touch the stock
+  else if(form.sizeSpecific){
+    const sizes={};   // the order on the form; a size that was added meanwhile stays
+    for(const z of new Set([...Object.keys(b),...Object.keys(now)])){
+      const touched=num(a[z])!==num(b[z]);
+      if(touched&&num(now[z])!==num(a[z]))throw moved(`${snap.code} size ${z}`);
+      const v=touched?b[z]:now[z];
+      if(v!=null)sizes[z]=v;
+    }
+    out.sizes=sizes;
+  }else if(form.balance!==_storeNum(snap.balance)){
+    if(_storeNum(live.balance)!==_storeNum(snap.balance))throw moved(snap.code);
+    out.balance=form.balance;
+  }
+  return out;
+}
+
+async function _renameStoreItemCode(oldCode,newCode,change){
   // The movement history is lazy now, and this migrates every row carrying
   // the old code. Renaming against an unloaded array would report "0
   // transactions migrated" and leave the history pointing at a dead code.
   if(!await _storeEnsureTransactions())throw new Error('Could not load the movement history — rename aborted so no transactions are orphaned.');
-  await fsSet('store_items',newCode,newDoc);
+  const{was,now}=await _storeItemWrite(oldCode,newCode,change);
   let txCount=0;
   for(const tx of allTransactions){
     if((tx.itemCode||'').toUpperCase()===oldCode.toUpperCase()){
@@ -2511,13 +2552,12 @@ async function _renameStoreItemCode(oldCode,newCode,newDoc){
     try{await trimTplWrite(t._id,was=>was&&[(was.items||[]).map(i=>_trimSwap(i,oldCode,newCode))]);tplCount++;}
     catch(e){console.warn('[store] rename in the trims of '+t.productCode+':',e);tplBad.push(t.productCode);}
   }
-  await fsDelete('store_items',oldCode);
-  return{txCount,tplCount,tplBad};
+  return{was,now,txCount,tplCount,tplBad};
 }
 
 window.editStoreItem=function(code){
   const item=allItems.find(i=>i.code===code);if(!item)return;
-  const snap={...item};
+  const snap=JSON.parse(JSON.stringify(item));let sizesWere='';
   _buildItemModal('Edit Item — '+code,item,async()=>{
     if(document.getElementById('_im-img-status')?.value==='uploading')return showToast('Image still uploading…',true);
     const name=document.getElementById('_im-name').value.trim();
@@ -2532,29 +2572,31 @@ window.editStoreItem=function(code){
     }
     const sized=document.getElementById('_im-sized').checked;
     const imageUrl=document.getElementById('_im-img-url')?.value||'';
-    const updated={...item,code:newCode,name,category:document.getElementById('_im-cat').value,unit:document.getElementById('_im-unit').value,lowStockThreshold:_parseThreshold(document.getElementById('_im-thresh').value,200),sizeSpecific:sized,imageUrl};
-    if(sized){updated.sizes=_parseSizesInput(document.getElementById('_im-sizes').value);delete updated.balance;}
-    else{updated.balance=_storeNum(document.getElementById('_im-bal').value);delete updated.sizes;}
-    try{
+    const form={name,category:document.getElementById('_im-cat').value,unit:document.getElementById('_im-unit').value,lowStockThreshold:_parseThreshold(document.getElementById('_im-thresh').value,200),sizeSpecific:sized,imageUrl};
+    const typed=document.getElementById('_im-sizes').value;
+    if(sized)form.sizes=typed===sizesWere&&snap.sizeSpecific?snap.sizes||{}:_parseSizesInput(typed);
+    else form.balance=_storeNum(document.getElementById('_im-bal').value);
+    const change=live=>_storeItemEdited(live,snap,form);
+    return _storeOnce(async()=>{try{
       if(renaming){
-        const{txCount,tplCount,tplBad}=await _renameStoreItemCode(origCode,newCode,updated);
-        const idx=allItems.findIndex(i=>(i.code||'').toUpperCase()===origCode);
-        if(idx>=0)allItems[idx]={...updated,_id:newCode};
+        const{was,now,txCount,tplCount,tplBad}=await _renameStoreItemCode(code,newCode,change);
+        const idx=allItems.findIndex(i=>i.code===code);
+        if(idx>=0)allItems[idx]={...now,_id:newCode};
         await logActivity('Item renamed',`${origCode} → ${newCode} (${txCount} tx, ${tplCount} tpl)`);
-        if(session.role==='store')await _notifyInventoryChange('edit',snap,updated);
+        if(session.role==='store')await _notifyInventoryChange('edit',was,now);
         document.getElementById('_item-modal').remove();
         showToast(`Renamed ✓ ${txCount} transactions migrated.`+(tplBad.length?` The trims of ${tplBad.join(', ')} could not be changed. Open them and pick ${newCode} by hand.`:''),!!tplBad.length);
       }else{
-        await fsSet('store_items',newCode,updated);
-        const idx=allItems.findIndex(i=>i.code===origCode);
-        if(idx>=0)allItems[idx]={...updated,_id:newCode};
-        if(session.role==='store')await _notifyInventoryChange('edit',snap,updated);
+        const{was,now}=await _storeItemWrite(code,code,change);
+        _storeHold(code,now);
+        if(session.role==='store')await _notifyInventoryChange('edit',was,now);
         document.getElementById('_item-modal').remove();
         showToast('Item updated ✓');
       }
       window.showPage('store-inventory');
-    }catch(e){showToast('Save failed: '+e.message,true);}
+    }catch(e){showToast('Save failed: '+e.message,true);}});
   });
+  sizesWere=document.getElementById('_im-sizes').value;
 };
 
 window.deleteStoreItem=async function(code){
