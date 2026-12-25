@@ -3742,7 +3742,8 @@ async function _embSubmitQCReport(jobId){
       if(rs.exists()||live.qcReportId)throw new Error('This job already has a QC report. Nothing was saved.');
       const u={currentStage:nextStage,finalQcStatus:outcome,qcReportId:repId,updatedAt:now,slaCurrentDue:nextStage==='rework'?rwDeadline:null,
         stageHistory:[...(live.stageHistory||[]),{stage:nextStage,by:session.name,at:now,note:`QC: ${outcome} — ${finalApproved} approved, ${rejectedQty} rejected`}]};
-      const bill=_embBillOf({...live,_id:jobId},report,repId);
+      const held=allSLAEvents.filter(e=>e.printingJobId===jobId).reduce((t,e)=>t+(Number(e.monetaryWithholdApproved)||0),0);
+      const bill=_embBillOf({...live,_id:jobId},report,repId,held);
       tx.set(rRef,report);
       tx.set(doc(db,'printing_billing',repId),bill);
       tx.update(jRef,u);
@@ -3761,7 +3762,7 @@ async function _embSubmitQCReport(jobId){
   }catch(e){showToast('Error: '+e.message,true);}
 }
 
-function _embBillOf(j,report,qcReportId){
+function _embBillOf(j,report,qcReportId,held=0){
   const ratePerPiece=j.ratePerPiece||0;
   const firstPassApproved=report.final?.totalCleared||0;
   const reworkPassed=report.rework?.passedAfterRework||0;
@@ -3783,7 +3784,7 @@ function _embBillOf(j,report,qcReportId){
     firstPassApprovedQty:firstPassApproved, reworkPassedQty:reworkPassed,
     rejectedQty:rejQty, finalApprovedQty:finalApproved,
     grossBill, deductions, materialCostImpact:matImpact,
-    monetaryWithhold:0, netPayable:grossBill-matImpact,
+    monetaryWithhold:held, netPayable:grossBill-matImpact-held,
     status:firstPassApproved>0?'ready':'pending_qc',
     approvedBy:null, approvedAt:null, notes:'Auto-generated on QC report submission',
     createdAt:nowIso(), updatedAt:nowIso()
@@ -3860,12 +3861,22 @@ function renderBillingDetailPage(){
   <div style="height:80px"></div>`;
 }
 
+// Approve and dispute start from a bill that is still 'ready' on the server: two people cannot undo each other. Returns the bill as saved.
+async function _embBillFromReady(billingId,u){
+  return runTransaction(db,async tx=>{
+    const ref=doc(db,'printing_billing',billingId),sn=await tx.get(ref);
+    if(!sn.exists())throw new Error('This bill is not there any more. Open the page again.');
+    if(sn.data().status!=='ready')throw new Error('This bill is already '+String(sn.data().status||'').replace('_',' ')+'. Open the page again.');
+    tx.update(ref,u);
+    return{...sn.data(),...u};
+  });
+}
 window.approveBilling=async function(billingId){
   if(!canApproveBilling()){showToast('Not authorized.',true);return;}
   const b=allPrintBilling.find(x=>x._id===billingId); if(!b)return;
   try{
-    await updateDoc(doc(db,'printing_billing',billingId),{status:'approved',approvedBy:session.name,approvedAt:nowIso(),updatedAt:nowIso()});
-    b.status='approved';b.approvedBy=session.name;
+    const u={status:'approved',approvedBy:session.name,approvedAt:nowIso(),updatedAt:nowIso()};
+    Object.assign(b,await _embBillFromReady(billingId,u));
     await logActivity('Billing approved',`${b.poNumber} — Rs.${b.netPayable?.toFixed(0)||0}`);
     showToast('Billing approved ✓'); renderBillingDetailPage();
   }catch(e){showToast('Error: '+e.message,true);}
@@ -3873,8 +3884,8 @@ window.approveBilling=async function(billingId){
 window.disputeBilling=async function(billingId){
   const note=prompt('Dispute reason / adjustment note:'); if(!note)return;
   try{
-    await updateDoc(doc(db,'printing_billing',billingId),{status:'disputed',notes:note,updatedAt:nowIso()});
-    const b=allPrintBilling.find(x=>x._id===billingId); if(b){b.status='disputed';b.notes=note;}
+    const live=await _embBillFromReady(billingId,{status:'disputed',notes:note,updatedAt:nowIso()});
+    const b=allPrintBilling.find(x=>x._id===billingId); if(b)Object.assign(b,live);
     showToast('Billing disputed — marked for review'); renderBillingDetailPage();
   }catch(e){showToast('Error: '+e.message,true);}
 };
@@ -4098,13 +4109,26 @@ window._proposeWithhold=async function(slaId,poNum){
 };
 window._approveWithhold=async function(slaId){
   const amtEl=document.getElementById('wh-amt-'+slaId);
-  const amt=parseFloat(amtEl?.value)||0;
+  const amt=Number(amtEl?.value);
+  if(!Number.isFinite(amt)||amt<=0){showToast('Write the amount to withhold, above 0. To take nothing, press Waive.',true);return;}
+  const ev=allSLAEvents.find(e=>e._id===slaId);
+  const bill=ev?.printingJobId?allPrintBilling.find(x=>x.printingJobId===ev.printingJobId):null;
   try{
-    await updateDoc(doc(db,'sla_events',slaId),{monetaryWithholdApproved:amt,approvedBy:session.name,status:'completed',completedAt:nowIso()});
-    const ev=allSLAEvents.find(e=>e._id===slaId); if(ev){ev.monetaryWithholdApproved=amt;ev.approvedBy=session.name;}
-    // Reflect on billing if job linked
-    const ev2=allSLAEvents.find(e=>e._id===slaId);
-    if(ev2?.printingJobId){const b=allPrintBilling.find(x=>x.printingJobId===ev2.printingJobId);if(b){b.monetaryWithhold=(b.monetaryWithhold||0)+amt;b.netPayable=(b.netPayable||0)-amt;}}
+    // The decision and the job's bill are saved together, once. A bill that is already approved is not changed.
+    const u=await runTransaction(db,async tx=>{
+      const eRef=doc(db,'sla_events',slaId),bRef=bill?doc(db,'printing_billing',bill._id):null;
+      const es=await tx.get(eRef),bs=bRef?await tx.get(bRef):null;
+      if(!es.exists())throw new Error('This is not there any more. Open the page again.');
+      if(Number(es.data().monetaryWithholdApproved)>0)throw new Error('This withhold is already approved. Open the page again.');
+      if(bs&&bs.exists()&&bs.data().status==='approved')throw new Error('The bill of this job is already approved, so nothing was withheld.');
+      tx.update(eRef,{monetaryWithholdApproved:amt,approvedBy:session.name,status:'completed',completedAt:nowIso()});
+      if(!bs||!bs.exists())return null;
+      const d=bs.data(),p={monetaryWithhold:(Number(d.monetaryWithhold)||0)+amt,netPayable:(Number(d.netPayable)||0)-amt,updatedAt:nowIso()};
+      tx.update(bRef,p);
+      return p;
+    });
+    if(ev){ev.monetaryWithholdApproved=amt;ev.approvedBy=session.name;}
+    if(u)Object.assign(bill,u);
     await logActivity('Withhold approved','Rs.'+amt+' — '+slaId);
     showToast('Withhold approved Rs.'+amt+' ✓'); window._towerTab('sla');
   }catch(e){showToast('Error: '+e.message,true);}

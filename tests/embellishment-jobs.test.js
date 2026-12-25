@@ -286,6 +286,32 @@ _pending.push((async()=>{
     s.ok('a second report later is refused',w.fs.keys('qc_reports/').length===1&&/already has a QC report/.test(w.said()),w.said());
   }catch(e){s.ok('the QC block ran',false,e&&e.stack);}
 
+  s.section('a withhold is saved on the bill, and a decided bill stays decided');
+  try{
+    const go=async(bill,held,evOver)=>{const w=await world({jobs:[JOB({currentStage:'final_qc',printedQty:99,ratePerPiece:25})]});
+      const ev=Object.assign({printingJobId:'J1',monetaryWithholdSuggested:500,monetaryWithholdApproved:0},evOver);w.fs.store.set('sla_events/E1',Object.assign({},ev));
+      if(bill)w.fs.store.set('printing_billing/B1',Object.assign({},bill));
+      w.a.run('allSLAEvents=['+J(Object.assign({_id:'E1'},ev))+'];allPrintBilling='+J(bill?[Object.assign({_id:'B1'},bill)]:[])+";window._towerTab=()=>{};renderBillingDetailPage=()=>{}");
+      w.set({'wh-amt-E1':String(held)});return w;};
+    const B={printingJobId:'J1',poNumber:'PO-001',grossBill:2375,netPayable:2375,monetaryWithhold:0,status:'ready'};
+    const of=w=>w.fs.store.get('printing_billing/B1');
+    let w=await go(B,500);
+    await Promise.all([w.a.run("window._approveWithhold('E1')"),w.a.run("window._approveWithhold('E1')")]);
+    s.eq('500 comes off the saved bill, once',J([of(w).monetaryWithhold,of(w).netPayable,w.fs.store.get('sla_events/E1').monetaryWithholdApproved]),J([500,1875,500]));
+    w=await go(B,-50);await w.a.run("window._approveWithhold('E1')");
+    s.eq('a minus is refused',J([of(w).netPayable,w.fs.store.get('sla_events/E1').monetaryWithholdApproved]),J([2375,0]));
+    w=await go(Object.assign({},B,{status:'approved'}),500);await w.a.run("window._approveWithhold('E1')");
+    s.ok('a bill already approved is not changed, and it says so',of(w).netPayable===2375&&w.fs.store.get('sla_events/E1').monetaryWithholdApproved===0&&/already approved/.test(w.said()),w.said());
+    w=await go(null,0,{monetaryWithholdApproved:300});
+    w.set({'qc-total-recv':'99','qc-checked':'99','qc-clear':'99','qc-minor':'0','qc-rework':'0','qc-rejected':'0','rw-qty':'0','rw-cost':'0','rej-mat-cost':'0','qc-outcome':'approved'});
+    await w.a.run("window.submitQCReport('J1')");
+    s.eq('a withhold approved before the bill is on the bill when it is made',J([w.fs.store.get('printing_billing/final_J1').monetaryWithhold,w.fs.store.get('printing_billing/final_J1').netPayable]),J([300,2175]));
+    w=await go(B,0);w.fs.store.set('printing_billing/B1',Object.assign({},B,{status:'disputed'}));
+    await w.a.run("window.approveBilling('B1')");
+    s.eq('a bill disputed meanwhile is not approved from an old page',of(w).status,'disputed');
+    w=await go(B,0);await w.a.run("window.approveBilling('B1')");s.eq('a ready bill is approved',of(w).status,'approved');
+  }catch(e){s.ok('the withhold block ran',false,e&&e.stack);}
+
   s.section('a job made by hand, and closing one after stitching');
   try{
     const go=async(poNum,o,yes)=>{world.yes=yes!==false;const w=await world(Object.assign({pos:[{id:'PO-001',name:'x'},{id:'PO-002',poStatus:'cancelled'}]},o));
