@@ -1207,6 +1207,7 @@ window.acctConsSave=async function(vendorId,date){
   const m=v.meter||{};
   const get=f=>{const i=document.querySelector(`.acct-cons-in[data-date="${date}"][data-f="${f}"]`);return i?i.value:'';};
   const qty=get('qty'),residual=get('residual'),note=get('note');
+  if(Number(qty)<0||Number(residual)<0){showToast('A day cannot be below 0. It was not saved.',true);return;}
   const id=vendorId+'_'+date;
   const key=vendorId+'|'+_acctMonthOf(date);
   const logs=_acctMeterCache[key]||[];
@@ -1397,6 +1398,11 @@ window.acctCloseMonth=async function(month){
   if(isNaN(counted)||counted<0){showToast('Enter the counted cash.',true);return;}
   if(_acctMonthClosed(month)){showToast('Already closed.',true);return;}
   if(acctEntries.some(e=>e.status==='pending'&&e.month<=month)){showToast('Confirm or void the pending cash-in entries first.',true);return;}
+  // The books as they are NOW: this page can be hours old, and an entry it does not hold would be left out of the closing balance for good.
+  await loadAccountsData(true);
+  if(_acctLoadErr){showToast('Store Accounts could not be read, so the month was not closed. Check the connection and try again.',true);return;}
+  if(_acctMonthClosed(month)){showToast('Already closed.',true);_acctRerender();return;}
+  if(acctEntries.some(e=>e.status==='pending'&&e.month<=month)){showToast('Confirm or void the pending cash-in entries first.',true);_acctRerender();return;}
   const last=month+'-'+_acctDaysInMonth(month);
   const whBlock=await _acctWhCloseBlock(last);
   if(whBlock){showToast(whBlock,true);return;}
@@ -1717,6 +1723,8 @@ async function _acctWrite(entry,quiet){
   entry.reviewFlags=_acctReviewFlags(entry);entry.needsReview=entry.reviewFlags.length>0&&!entry.reviewedAt;
   const wasBusy=_acctBusy;_acctBusy=true;
   try{
+    // An earlier month may have been closed since this page loaded; an entry put into it would count nowhere.
+    if(entry.month<_acctThisMonth()&&(await fsList('acct_closes',300)).some(c=>c&&c._id>=entry.month))throw new Error(_acctMonthLabel(entry.month)+' was closed meanwhile. Pick a date after the close.');
     const id=await fsAdd('acct_entries',entry);
     const row=Object.assign({},entry,{_id:id});
     acctEntries.unshift(row);_acctSort(acctEntries);
@@ -1840,14 +1848,15 @@ function _acctStockPlan(entry,postedRows,items,codes){
 // One row and the item's new balance, in ONE atomic commit — a row without
 // its balance (or the reverse) is exactly the half-failure that made the
 // old poster double-count on Retry.
-async function _acctStockCommit(item,updated,txId,tx){
+// `at` = the item's updateTime when it was read: if the Store has issued since, the server refuses with 'moved' and the caller reads again.
+async function _acctStockCommit(item,updated,txId,tx,at){
   const tok=await getStoreToken();
   const r=await fetch(`${_FS_BASE}:commit`,{method:'POST',headers:{Authorization:`Bearer ${tok}`,'Content-Type':'application/json'},
     body:JSON.stringify({writes:[
       {update:{name:`${_FS_DOCS}/store_transactions/${txId}`,fields:toFsFields(tx)},currentDocument:{exists:false}},
-      {update:{name:`${_FS_DOCS}/store_items/${encodeURIComponent(item.code)}`,fields:toFsFields(updated)}}
+      {update:{name:`${_FS_DOCS}/store_items/${encodeURIComponent(item.code)}`,fields:toFsFields(updated)},...(at?{currentDocument:{updateTime:at}}:{})}
     ]})});
-  if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error((e.error&&e.error.message)||('HTTP '+r.status));}
+  if(!r.ok){const e=await r.json().catch(()=>({}));const st=e.error&&e.error.status;if(at&&(st==='FAILED_PRECONDITION'||st==='ABORTED'))throw Object.assign(new Error('the stock changed while it was being posted — press Retry'),{moved:true});throw new Error((e.error&&e.error.message)||('HTTP '+r.status));}
 }
 // opts.fresh: the entry was just created, so nothing can be in the log yet
 // and the read is skipped (a new purchase posts exactly as it always did).
@@ -1863,7 +1872,8 @@ function _acctStockChangedCodes(before,after){
 async function _acctFreshItem(code){
   const tok=await getStoreToken();
   const raw=await _fsJson('store_items',await fetch(`${_FS_BASE}/store_items/${encodeURIComponent(code)}`,{headers:{Authorization:`Bearer ${tok}`}}));
-  const it=fromFsDoc(raw);if(!it.code)throw new Error('not in inventory');return it;
+  const it=fromFsDoc(raw);if(!it.code)throw new Error('not in inventory');
+  it._at=raw.updateTime||'';return it;
 }
 // One sync per entry at a time: two at once (a double-tapped Retry, an edit
 // saved again mid-sync) would both read the same log and both post the gap.
@@ -1890,10 +1900,13 @@ async function _acctStockSyncRun(entry,opts){
     &&!confirm('The store log shows nothing from this purchase yet. If an item\'s balance already went up when it was first saved, cancel and check it on the Store side first — otherwise it will be counted twice. Post it now?'))return;
   const {plan,errors}=_acctStockPlan(entry,rows,allItems,opts.codes||null);
   const txIds=rows.map(r=>r._id).filter(Boolean);const low=[];
-  for(const p of plan){
+  const queue=plan.map(p=>({p,want:p.qty,tries:0}));
+  for(const job of queue){
+    const p=job.p;p.qty=job.want;
     try{p.item=await _acctFreshItem(p.code);}   // also for a new purchase: the Store may have issued since this page loaded
     catch(e){errors.push(p.code+': could not re-read the item ('+(e.message||e)+')');continue;}
-    const updated=Object.assign({},p.item);delete updated._id;
+    const at=p.item._at,said=errors.length,lows=low.length;
+    const updated=Object.assign({},p.item);delete updated._id;delete updated._at;
     if(p.sizes){
       const sizes=Object.assign({},p.item.sizes||{});
       for(const [sz,q] of Object.entries(p.sizes))sizes[sz]=_acctQ((Number(sizes[sz])||0)+Number(q));
@@ -1913,18 +1926,21 @@ async function _acctStockSyncRun(entry,opts){
     const unit=p.item.unit||'';
     const tx={type:'received',itemCode:p.code,itemName:p.item.name,supplier:entry.vendorName||entry.payee||'',
       date:p.correction?_acctToday():entry.date,
-      notes:p.correction?`Accounts correction · purchase ${_acctDateLabel(entry.date)}${entry.ref?' · '+entry.ref:''} — was ${p.was}, now ${p.now} ${unit}`:'Accounts purchase'+(entry.ref?' · '+entry.ref:'')+' @ '+_acctPKR(p.rate)+'/'+(unit||'unit'),
+      notes:p.correction?`Accounts correction · purchase ${_acctDateLabel(entry.date)}${entry.ref?' · '+entry.ref:''} — was ${p.was}, now ${p.now} ${unit}`:'Accounts purchase'+(entry.ref?' · '+entry.ref:'')+' @ '+_acctRatePKR(p.rate)+'/'+(unit||'unit'),
       by:_acctUser().byName,ts:Date.now(),qty:p.qty,unit,rate:p.rate,acctEntryId:entry._id};
     if(p.sizes)tx.sizes=p.sizes;
     if(p.correction)tx.correction=true;
     const txId=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
     try{
-      await _acctStockCommit(p.item,updated,txId,tx);
+      await _acctStockCommit(p.item,updated,txId,tx,at);
       txIds.push(txId);
       const idx=allItems.findIndex(i=>i.code===p.code);if(idx>=0)allItems[idx]=Object.assign({},updated,{_id:p.code});
       if(typeof allTransactions!=='undefined'&&Array.isArray(allTransactions))allTransactions.unshift(Object.assign({},tx,{_id:txId}));
       if(p.qty>0&&typeof _checkShortfallsOnReceive==='function')_checkShortfallsOnReceive(p.code).catch(()=>{});
-    }catch(e){errors.push(p.code+': '+(e.message||e));}
+    }catch(e){
+      if(e.moved&&job.tries<4){errors.length=said;low.length=lows;queue.push({p,want:job.want,tries:job.tries+1});continue;}   // read it again and post on the stock there is now
+      errors.push(p.code+': '+(e.message||e));
+    }
   }
   await _acctPatch(entry._id,{stockPosted:errors.length===0,stockError:errors.join('; '),stockTx:txIds});
   if(low.length)showToast('Stock corrected — '+low.join('; ')+'. Check it on the Store side.',true);

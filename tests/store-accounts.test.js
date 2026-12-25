@@ -58,6 +58,8 @@ function app(o){
   a.seed=(entries,vendors,extra)=>{a.run(`acctEntries=${J(entries||[])};acctVendors=${J(vendors||[])};acctCloses=${J((extra&&extra.closes)||[])};acctSettings=${J((extra&&extra.settings)||null)};_acctLoaded=true;_storeLoadAttempted=true;_acctSort(acctEntries);1`);};
   return a;
 }
+// The close and a backdated entry read the books again first: here the seeded entries are what the server has.
+const asServer=(a,extra)=>a.run(`loadAccountsData=async()=>{${extra||''}};1`);
 let seq=0;
 const E=(type,o)=>Object.assign({_id:'e'+(++seq),type,date:TODAY,month:TODAY.slice(0,7),ts:1000+seq,by:'raees',byName:'Raees',vendorId:null,vendorName:'',person:'',account:null,toAccount:null,source:null,floatId:null,amount:0,lines:[],category:'',ref:'',note:'',photo:null,status:'posted',needsReview:false,reviewFlags:[]},o||{});
 const V=(id,o)=>Object.assign({_id:id,name:id,kind:'goods',terms:{mode:'credit',creditDays:30,creditLimit:0,billDay:0,expectedAmount:0},meter:null,contact:{person:'',phone:'',address:''},supplies:[],notes:'',active:true,openingBalance:0},o||{});
@@ -795,7 +797,7 @@ module.exports=async function(){
   {
     const a=app({session:OWNER});
     a.seed([E('cash_in',{account:'cash',amount:10000,date:LAST+'-03',month:LAST}),E('purchase',{source:'credit',amount:700,vendorId:'v',vendorName:'v',date:LAST+'-09',month:LAST}),E('purchase',{source:'cash',account:'cash',amount:1500,vendorId:'v',date:LAST+'-20',month:LAST})],[V('v')]);
-    a.el('acct-close-counted').value='8300';a.el('acct-close-note').value='torn note';
+    asServer(a);a.el('acct-close-counted').value='8300';a.el('acct-close-note').value='torn note';
     await a.run(`window.acctCloseMonth('${LAST}')`);
     s.eq('a close doc exists',a.run('acctCloses.length'),1);
     const c=a.run('acctCloses[0]');
@@ -808,13 +810,26 @@ module.exports=async function(){
     s.eq('the month is closed',a.run(`_acctMonthClosed('${LAST}')`),true);
     s.eq('nothing more can land in it',await a.run(`_acctWrite(${J(E('cash_in',{account:'cash',amount:1,date:LAST+'-28'}))})`),null);
     const b=app({session:OWNER});b.seed([E('cash_in',{account:'cash',amount:100,date:LAST+'-03',month:LAST})],[]);
-    b.el('acct-close-counted').value='50';b.el('acct-close-note').value='';
+    asServer(b);b.el('acct-close-counted').value='50';b.el('acct-close-note').value='';
     await b.run(`window.acctCloseMonth('${LAST}')`);
     s.eq('a variance without a note is refused',b.run('acctCloses.length'),0);
     const p=app({session:OWNER});p.seed([E('cash_in',{account:'cash',amount:100,status:'pending',date:LAST+'-03',month:LAST})],[]);
     p.el('acct-close-counted').value='0';
     await p.run(`window.acctCloseMonth('${LAST}')`);
     s.eq('a pending cash-in blocks the close',p.run('acctCloses.length'),0);
+    // the page is hours old: Raees has backdated an entry since, and it must be in the closing balance
+    const st=app({session:OWNER});st.seed([E('cash_in',{account:'cash',amount:100,date:LAST+'-03',month:LAST})],[]);
+    asServer(st,`acctEntries=[...acctEntries,${J(E('transfer',{account:'cash',toAccount:'mcb',amount:40,date:LAST+'-20',month:LAST}))}]`);
+    st.el('acct-close-counted').value='60';await st.run(`window.acctCloseMonth('${LAST}')`);
+    s.eq('the close reads the books again, so a newer entry is in it',J([st.run('acctCloses.length'),st.run('acctCloses[0].books.cash'),st.run('acctCloses[0].books.mcb')]),J([1,60,40]));
+    const ne=app({session:OWNER});ne.seed([],[]);asServer(ne,"_acctLoadErr={cols:['acct_entries']}");ne.el('acct-close-counted').value='0';
+    await ne.run(`window.acctCloseMonth('${LAST}')`);
+    s.eq('books that cannot be read are not closed',ne.run('acctCloses.length'),0);
+    // and an entry cannot be put into a month somebody has closed since this page loaded
+    const cl=app();cl.seed([],[]);cl.run(`fsList=async()=>[{_id:'${LAST}',month:'${LAST}'}];1`);
+    s.eq('a backdated entry looks for a newer close first',await cl.run(`_acctWrite(${J(E('cash_in',{account:'cash',amount:1,date:LAST+'-28'}))})`),null);
+    s.ok('… and says so',/was closed meanwhile/.test(cl.state.toasts.map(t=>t.msg||t).join()));
+    s.ok('… while an entry of this month is recorded',!!await cl.run(`_acctWrite(${J(E('cash_in',{account:'cash',amount:1}))})`));
     // loading after a close reads only what follows it
     const l=app({globals:{fetch:async(url,init)=>{const u=String(url);if(/acct_closes/.test(u))return{ok:true,status:200,json:async()=>({documents:[{name:'projects/p/databases/(default)/documents/acct_closes/'+LAST,fields:{month:{stringValue:LAST},cashBook:{integerValue:'5'},mcbBook:{integerValue:'0'}}}]})};if(/runQuery/.test(u)){l._q=JSON.parse(init.body).structuredQuery;return{ok:true,status:200,json:async()=>[]};}return{ok:true,status:200,json:async()=>({documents:[]})};}}});
     await l.run('loadAccountsData(true)');
@@ -988,7 +1003,7 @@ module.exports=async function(){
       a.seed([E('cash_in',{account:'cash',amount:1000,date:LAST+'-03',month:LAST}),E('cash_in',{account:'groovymcb',via:'groovymcb',amount:5000,date:LAST+'-04',month:LAST}),E('cash_in',{account:'ubl',via:'ubl',amount:3000,date:LAST+'-05',month:LAST}),E('cash_in',{account:'mcb',via:'mcb',amount:2000,date:LAST+'-06',month:LAST})],[]);
       const page=a.run('_acctReviewPage()');
       s.ok('the close form shows every bank\'s book and a statement field for it',['mcb','groovymcb','ubl'].every(k=>page.indexOf(`id="acct-close-bank-${k}"`)>-1)&&/GROOVY MCB balance \(book\)/.test(page)&&/UBL balance \(book\)/.test(page));
-      a.el('acct-close-counted').value='1000';a.el('acct-close-bank-groovymcb').value='4800';a.el('acct-close-bank-ubl').value='';a.el('acct-close-bank-mcb').value='';a.el('acct-close-note').value='';
+      asServer(a);a.el('acct-close-counted').value='1000';a.el('acct-close-bank-groovymcb').value='4800';a.el('acct-close-bank-ubl').value='';a.el('acct-close-bank-mcb').value='';a.el('acct-close-note').value='';
       await a.run(`window.acctCloseMonth('${LAST}')`);
       s.eq('a bank variance without a note is refused',a.run('acctCloses.length'),0);
       a.el('acct-close-note').value='bank charge not booked';
@@ -1702,6 +1717,16 @@ module.exports=async function(){
       await a.run("_acctStockSync(_acctById('p1'),{codes:['TH1']})");
       const w=commitWrites(a,/\/store_items\//)[0];
       s.eq('the page held 50, the server 40: +2 writes 42, not 52',w&&(w.update.fields.balance.integerValue||w.update.fields.balance.doubleValue),'42');
+      // the Store issues between that read and the write: the server refuses, the item is read again
+      const m=appF(RAEES,[]);const at=['t-old','t-new'],bal=[50,40];
+      m.run("allItems="+J([{code:'TH1',name:'Thread',unit:'cone',balance:50,sizeSpecific:false,_id:'TH1'}]));
+      m.seed([E('purchase',{_id:'p1',vendorId:'A',vendorName:'A',source:'credit',amount:0,stockPosted:false,lines:[{itemCode:'TH1',desc:'Thread',qty:20,unit:'cone',rate:33.33,total:667}]})],[V('A')]);
+      m.run(`var __n=0;_acctFreshItem=async()=>({code:'TH1',name:'Thread',unit:'cone',sizeSpecific:false,balance:${J(bal)}[__n],_at:${J(at)}[__n++]});
+        var __sent=[];const __f=fetch;fetch=async(u,i)=>{if(!/:commit$/.test(String(u)))return __f(u,i);const w=JSON.parse(i.body).writes[1];__sent.push([w.currentDocument.updateTime,w.update.fields.balance,'_at' in w.update.fields]);return __sent.length===1?{ok:false,status:400,json:async()=>({error:{status:'FAILED_PRECONDITION',message:'x'}})}:{ok:true,status:200,json:async()=>({})};};1`);
+      await m.run("_acctStockSync(_acctById('p1'),{fresh:true})");
+      const sent=m.run('__sent');
+      s.eq('a refused stock write is tried again on the newer stock',J(sent.map(x=>[x[0],Number(x[1].integerValue||x[1].doubleValue),x[2]])),J([['t-old',70,false],['t-new',60,false]]));
+      s.eq('… and the entry is marked posted, once',J([m.run("_acctById('p1').stockPosted"),m.run("_acctById('p1').stockTx.length")]),J([true,1]));
       // two syncs at once post once
       const b=appF(RAEES,[]);
       b.run("allItems="+J([{code:'TH1',name:'Thread',unit:'cone',balance:0,sizeSpecific:false,_id:'TH1'}]));
