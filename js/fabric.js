@@ -2981,21 +2981,18 @@ window.submitFabRetSupplier=async function(){
   finally{_fabBusyEnd();}
 };
 
-// Release (restock) every roll still RESERVED for a PO — used when the PO is
-// deleted. Only touches status==='reserved' rolls; rolls already issued to the
-// factory correctly stay out of stock. Groups by stock bucket, one tx each.
-// Returns the number of rolls restocked. No-op if none / inventory absent.
-window.fabReleaseForPO=async function(poId){
-  if(!poId||typeof allFabricInventory==='undefined'||!Array.isArray(allFabricInventory))return 0;
-  let released=0;
-  for(const s of allFabricInventory){
-    const codes=(s.rolls||[]).filter(r=>(r.status||'')==='reserved'&&r.reservedPO===poId).map(r=>r.rollCode);
-    if(!codes.length)continue;
-    await _fabInvUpsert({fabType:s.fabType,gsm:s.gsm,color:s.color,unit:s.unit||'kg',releaseRollCodes:codes,note:`Restocked — PO ${poId} deleted`,sourceCol:'pos',sourceId:poId});
-    released+=codes.length;
-  }
-  if(released)await logActivity('Fabric restocked',`${released} roll(s) restocked from deleted PO ${poId}`);
-  return released;
+// Put rolls HELD for a PO back in stock. codes = the rolls the person was asked about; why = 'deleted' | 'cancelled'.
+// A held roll goes back at its SAVED weight, so the caller must ask first whether it is still uncut.
+// One transaction, judged on the LIVE stock: if any of the rolls is no longer held for this PO it throws and nothing changes.
+// Returns the number of rolls put back.
+window.fabReleaseForPO=async function(poId,codes,why){
+  const groups=allFabricInventory.map(s=>({fabType:s.fabType,gsm:s.gsm,color:s.color,unit:s.unit||'kg',
+    releaseRollCodes:(s.rolls||[]).filter(r=>r.status==='reserved'&&r.reservedPO===poId&&codes.includes(r.rollCode)).map(r=>r.rollCode)})).filter(g=>g.releaseRollCodes.length);
+  if(!groups.length)return 0;
+  const n=groups.reduce((a,g)=>a+g.releaseRollCodes.length,0);
+  await _fabInvUpsert({...groups[0],moreBuckets:groups.slice(1),strictRelease:true,requireReservedFor:poId,note:`Put back in stock — PO ${poId} ${why}`,sourceCol:'pos',sourceId:poId});
+  await logActivity('Fabric put back in stock',`${n} held roll(s) of ${why} PO ${poId}`);
+  return n;
 };
 
 // ════════════════════════════════════════════════════════════════════════
