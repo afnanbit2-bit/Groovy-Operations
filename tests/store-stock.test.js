@@ -67,5 +67,18 @@ module.exports=async function(){
   b=page(F);ok(!/PO-1/.test(b.run('renderPoIssueList()'))&&/is cancelled/.test((b.run("_issueViewingId='PIR-PO-1'"),b.run('renderPoIssuePickList()'))),'not listed any more, and its page says so');
   F=world({'store_items/HT01':HT(100),'pos/PO-1':PO({poStatus:'cancelled'})});a=page(F);await against(a);eq(F.moves().length,0,'also not by "Issue against PO"');
 
+  s.section('Edits of a request');
+  const full=()=>W({'po_issue_requests/PIR-PO-1':PIR([line('a','HT01',20,20)],{status:'fully_issued'}),'po_edit_requests/E1':{issueRequestId:'PIR-PO-1',poId:'PO-1',type:'add',status:'pending',newItemCode:'NL3',newItemName:'Neck label',newQty:12,requestedBy:'x'}});
+  F=full();a=page(F,'arfat');await a.run("window.decideEditRequest('E1')");let q=F.store.get('po_issue_requests/PIR-PO-1');
+  eq([q.status,q.snapshot.length,F.store.get('po_edit_requests/E1').status],['partial',2,'approved'],'a line added after everything was issued opens the request again');ok(/1 item\(s\) pending/.test(a.run('renderPoIssueList()')),'and the Store sees it');
+  F=W({'po_issue_requests/PIR-PO-1':PIR([line('a','HT01',20,20),line('b','NL3',12)],{status:'fully_issued'})});ok(/PO-1/.test(page(F).run('renderPoIssueList()')),'also a request saved with the wrong status before');
+  b=page(F=full(),'mustafa');a=page(F,'arfat');await a.run("window.decideEditRequest('E1')");await b.run("window.decideEditRequest('E1')");eq(F.store.get('po_issue_requests/PIR-PO-1').snapshot.length,2,'two approvals of one request add one line');ok(/already approved/.test(b.last()),'the second is told',b.last());
+  F=W({'po_edit_requests/E1':{issueRequestId:'PIR-PO-1',poId:'PO-1',type:'qty',lineId:'b',status:'pending',currentItemCode:'NL3',newQty:-5,requestedBy:'x'}});a=page(F,'arfat');await a.run("window.decideEditRequest('E1')");
+  eq([F.store.get('po_issue_requests/PIR-PO-1').snapshot[1].required,F.store.get('po_edit_requests/E1').status],[20,'pending'],'an old request for less than 1 is not approved as it is');
+  F=W();a=page(F,'arfat');const ask=async v=>{a.el('_pe-type').value='qty';a.el('_pe-qty').value=v;a.el('_pe-reason').value='r';const f="window.submitLineEditRequest('PIR-PO-1','a')";await Promise.all([a.run(f),a.run(f)]);await a.run(f);};
+  await ask('-5');eq(F.keys('po_edit_requests/').length,0,'less than 1 cannot be asked for');await ask('10');eq(F.keys('po_edit_requests/').length,1,'pressed three times: one request');
+  a.el('_pa-item').value='HT01';a.el('_pa-qty').value='-7';a.el('_pa-reason').value='r';await a.run("window.submitAddLineRequest('PIR-PO-1')");eq(F.keys('po_edit_requests/').length,1,'nor added');
+  // the Store issued from the request while the manager had it open
+  b=page(F,'arfat');await all(page(F));const id=F.keys('po_edit_requests/')[0].split('/')[1];await b.run(`window.decideEditRequest('${id}')`);eq(F.store.get('po_issue_requests/PIR-PO-1').snapshot.map(l=>[l.required,l.issued]),[[10,0],[20,20]],'an approval keeps what was issued meanwhile');
   return s;
 };

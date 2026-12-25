@@ -2114,16 +2114,17 @@ window.submitLineEditRequest=async function(reqId,lineId){
   const type=document.getElementById('_pe-type')?.value||'qty';
   const reason=(document.getElementById('_pe-reason')?.value||'').trim();
   if(!reason){showToast('Reason is required.',true);return;}
+  if(_pirLineHasOpenEdit(reqId,lineId)){showToast('This line already has an edit waiting for approval.',true);return;}
   const payload={issueRequestId:reqId,poId:req.poId,lineId,type,reason,requestedBy:session.name,createdAt:Date.now(),status:'pending',currentItemCode:line.itemCode,currentItemName:line.itemName,currentRequired:line.required};
-  if(type==='qty'){const nq=parseInt(document.getElementById('_pe-qty')?.value)||0;if(!nq){showToast('Enter quantity.',true);return;}payload.newQty=nq;}
+  if(type==='qty'){const nq=parseInt(document.getElementById('_pe-qty')?.value)||0;if(nq<1){showToast('Enter a quantity of 1 or more. To take the line away, pick "Remove line".',true);return;}payload.newQty=nq;}
   if(type==='swap'){const ni=document.getElementById('_pe-swap-item')?.value;if(!ni){showToast('Select item.',true);return;}payload.newItemCode=ni;payload.newItemName=allItems.find(i=>i.code===ni)?.name||ni;}
-  try{
+  return _storeOnce(async()=>{try{
     const id=await fsAdd('po_edit_requests',payload);
     allPoEditRequests.push({...payload,_id:id});
     await _notifyApprovers({type:'edit_request',priority:'high',title:`Edit request — ${req.poId}`,message:`${session.name} requested ${type==='qty'?'quantity change':type==='swap'?'item swap':'line removal'} for ${line.itemCode}. Reason: ${reason}`,actionUrl:`po-edit-inbox`});
     document.getElementById('_pe-modal')?.remove();
     showToast('Edit request submitted ✓');window.showPage('po-issue-detail');
-  }catch(e){showToast('Error: '+e.message,true);}
+  }catch(e){showToast('Error: '+e.message,true);}});
 };
 
 window.openAddLineModal=function(reqId){
@@ -2158,17 +2159,17 @@ window.submitAddLineRequest=async function(reqId){
   const code=document.getElementById('_pa-item')?.value;
   const qty=parseInt(document.getElementById('_pa-qty')?.value)||0;
   const reason=(document.getElementById('_pa-reason')?.value||'').trim();
-  if(!code||!qty){showToast('Item and quantity required.',true);return;}
+  if(!code||qty<1){showToast('Pick an item and enter a quantity of 1 or more.',true);return;}
   if(!reason){showToast('Reason is required.',true);return;}
   const item=allItems.find(i=>i.code===code);
   const payload={issueRequestId:reqId,poId:req.poId,lineId:_lineId(),type:'add',reason,requestedBy:session.name,createdAt:Date.now(),status:'pending',newItemCode:code,newItemName:item?.name||code,newQty:qty};
-  try{
+  return _storeOnce(async()=>{try{
     const id=await fsAdd('po_edit_requests',payload);
     allPoEditRequests.push({...payload,_id:id});
     await _notifyApprovers({type:'edit_request',priority:'high',title:`Add-line request — ${req.poId}`,message:`${session.name} wants to add ${code} (${qty} pcs). Reason: ${reason}`,actionUrl:`po-edit-inbox`});
     document.getElementById('_pa-modal')?.remove();
     showToast('Add-line request submitted ✓');window.showPage('po-issue-detail');
-  }catch(e){showToast('Error: '+e.message,true);}
+  }catch(e){showToast('Error: '+e.message,true);}});
 };
 
 function renderPoEditInbox(){
@@ -2270,18 +2271,32 @@ window.decideEditRequest=async function(editId,isModify){
   const updateTpl=document.getElementById('_rv-update-tpl')?.checked&&req.templateId;
   let finalItemCode=er.newItemCode,finalItemName=er.newItemName,finalQty=er.newQty;
   if(isModify){
-    if(er.type==='qty'){finalQty=parseInt(document.getElementById('_rv-qty')?.value)||er.newQty;}
+    if(er.type==='qty')finalQty=parseInt(document.getElementById('_rv-qty')?.value)||0;
     if(er.type==='swap'){finalItemCode=document.getElementById('_rv-swap')?.value||er.newItemCode;finalItemName=allItems.find(i=>i.code===finalItemCode)?.name||finalItemCode;}
-    if(er.type==='add'){finalItemCode=document.getElementById('_rv-add-item')?.value||er.newItemCode;finalItemName=allItems.find(i=>i.code===finalItemCode)?.name||finalItemCode;finalQty=parseInt(document.getElementById('_rv-add-qty')?.value)||er.newQty;}
+    if(er.type==='add'){finalItemCode=document.getElementById('_rv-add-item')?.value||er.newItemCode;finalItemName=allItems.find(i=>i.code===finalItemCode)?.name||finalItemCode;finalQty=parseInt(document.getElementById('_rv-add-qty')?.value)||0;}
   }
-  const newSnapshot=req.snapshot.map(l=>({...l}));
-  if(er.type==='remove'){const idx=newSnapshot.findIndex(l=>l.lineId===er.lineId);if(idx>=0)newSnapshot.splice(idx,1);}
-  else if(er.type==='add'){newSnapshot.push({lineId:_lineId(),itemCode:finalItemCode,itemName:finalItemName,required:finalQty,issued:0,shortfall:0,qtyPerPiece:0,pricePerUnit:0});}
-  else{const l=newSnapshot.find(x=>x.lineId===er.lineId);if(l){if(er.type==='qty'){if(finalQty!==l.required){delete l.bySize;delete l.issuedBySize;}l.required=finalQty;}if(er.type==='swap'){l.itemCode=finalItemCode;l.itemName=finalItemName;}}}
-  try{
-    await fsSet('po_issue_requests',req.id,{...req,snapshot:newSnapshot});
-    const ri=allPoIssueRequests.findIndex(r=>r.id===req.id);if(ri>=0)allPoIssueRequests[ri]={...req,snapshot:newSnapshot};
-    await fsSet('po_edit_requests',editId,{...er,status:'approved',approvedBy:session.name,approvedAt:Date.now(),note});
+  if((er.type==='qty'||er.type==='add')&&!(finalQty>=1)){showToast('The quantity must be 1 or more. Change it and press "Modify & Approve", or reject the request.',true);return;}
+  const change=was=>{
+    const newSnapshot=(was||[]).map(l=>({...l}));
+    if(er.type==='remove'){const idx=newSnapshot.findIndex(l=>l.lineId===er.lineId);if(idx>=0)newSnapshot.splice(idx,1);}
+    else if(er.type==='add'){newSnapshot.push({lineId:_lineId(),itemCode:finalItemCode,itemName:finalItemName,required:finalQty,issued:0,shortfall:0,qtyPerPiece:0,pricePerUnit:0});}
+    else{const l=newSnapshot.find(x=>x.lineId===er.lineId);if(l){if(er.type==='qty'){if(finalQty!==l.required){delete l.bySize;delete l.issuedBySize;}l.required=finalQty;}if(er.type==='swap'){l.itemCode=finalItemCode;l.itemName=finalItemName;}}}
+    return newSnapshot;
+  };
+  return _storeOnce(async()=>{try{
+    // the request as it is now: the Store may have issued from it since this page opened
+    let saved=null;
+    await runTransaction(db,async tx=>{
+      const reqRef=doc(db,'po_issue_requests',req.id),edRef=doc(db,'po_edit_requests',editId),q=await tx.get(reqRef),d=await tx.get(edRef);
+      if(!q.exists()||!d.exists())throw new Error('Request not found.');
+      if((d.data().status||'pending')!=='pending')throw new Error('This request is already '+d.data().status+'.');
+      const live=q.data(),snapshot=change(live.snapshot);
+      const status=snapshot.every(l=>l.issued>=l.required)?'fully_issued':snapshot.some(l=>l.issued>0)?'partial':'pending';
+      tx.update(reqRef,{snapshot:_storeClean(snapshot),status});
+      tx.update(edRef,{status:'approved',approvedBy:session.name,approvedAt:Date.now(),note});
+      saved={...live,snapshot,status};
+    });
+    const ri=allPoIssueRequests.findIndex(r=>r.id===req.id);if(ri>=0)allPoIssueRequests[ri]=saved;
     const i=allPoEditRequests.findIndex(r=>r._id===editId);if(i>=0)allPoEditRequests[i]={...er,status:'approved'};
     let bySizeLeft=false;
     if(updateTpl){
@@ -2301,7 +2316,7 @@ window.decideEditRequest=async function(editId,isModify){
     await logActivity('Edit request approved',`${er.poId} — ${er.type} on ${er.currentItemCode||er.newItemCode} by ${session.name}`);
     document.getElementById('_rv-modal')?.remove();
     showToast(bySizeLeft?'Edit approved ✓ The product keeps its trims, because they differ by size. Change them in the Product Library.':'Edit approved ✓');window.showPage('po-edit-inbox');
-  }catch(e){showToast('Error: '+e.message,true);}
+  }catch(e){showToast('Error: '+e.message,true);}});
 };
 
 // ── Auto-open printing subnav helpers (no-op placeholders) ──
