@@ -530,13 +530,13 @@ window.openStageWork=async function(fbKey,stage){
 window.openPODetail=function(fbKey){viewingPO=fbKey;currentPage='po-detail';document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));renderDetailPage();};
 
 // Fabric currently RESERVED for a PO (rolls + weight), read from the live
-// fabric inventory. Used for the reserve-order coverage hint / release warning.
+// fabric inventory. Used for the reserve-order coverage hint, and by Cancel / Delete PO.
 function _poReservedFabric(poId){
-  let rolls=0,weight=0;
+  let weight=0;const codes=[];
   (typeof allFabricInventory!=='undefined'&&Array.isArray(allFabricInventory)?allFabricInventory:[]).forEach(s=>{
-    (s.rolls||[]).forEach(r=>{ if((r.status||'')==='reserved'&&r.reservedPO===poId){rolls++;weight+=(Number(r.weight)||0);} });
+    (s.rolls||[]).forEach(r=>{ if((r.status||'')==='reserved'&&r.reservedPO===poId){codes.push(r.rollCode);weight+=(Number(r.weight)||0);} });
   });
-  return{rolls,weight};
+  return{rolls:codes.length,weight,codes};
 }
 function _poReserveSummary(po){
   const f=_poReservedFabric(po.id);
@@ -673,9 +673,12 @@ function renderDetailPage(){
   // A cancelled PO keeps its whole record; this says so, and who/why (the
   // reason is typed by a person, so it goes through _gpEsc).
   const _isCancelled=poStatusOf(po)===_PO_CANCELLED;
+  const _heldRolls=_isCancelled&&_poCanCancel()?_poReservedFabric(po.id):{rolls:0};
   const _cancelledBanner=_isCancelled?`<div class="card" style="border:2px solid var(--accent-urgent);background:var(--accent-urgent-soft);margin-bottom:12px">
     <div style="font-weight:800;color:var(--accent-urgent);font-size:15px">Cancelled — nothing was removed</div>
     <div style="font-size:13px;color:var(--accent-urgent);margin-top:2px">By ${_gpEsc(po.cancelledBy||'—')}${po.cancelledAt?' · '+new Date(po.cancelledAt).toLocaleDateString('en-GB'):''}${po.cancelledReason?' — '+_gpEsc(po.cancelledReason):''}</div>
+    ${_heldRolls.rolls?`<div style="font-size:13px;margin:8px 0">${_heldRolls.rolls} fabric roll(s) are still held for this PO: ${_gpEsc(_heldRolls.codes.join(', '))}</div>
+    <button class="btn-outline" style="font-size:13px" onclick="window.poPutRollsBack('${po.fbKey}')">Put held rolls back in stock</button>`:''}
   </div>`:'';
   // QC Department phase 4: a new-style (flow:2) PO shows its five-step lifecycle, never the six legacy stages or their stage-work buttons.
   const _lc=typeof poFlowLifecycle==='function'?poFlowLifecycle(po):null;
@@ -885,14 +888,12 @@ window.deletePO=async function(fbKey,poId){
     }
     return;
   }
-  if(!await poAsk(`Delete PO ${poId}? Cannot be undone.`,{ok:'Delete PO',danger:true}))return;
+  const held=_poReservedFabric(poId);
+  if(!await poAsk(`Delete PO ${poId}? Cannot be undone.${held.rolls?`\n\n${held.rolls} fabric roll(s) held for it go back in stock at their saved weight: ${held.codes.join(', ')}. If cloth was already cut from any of them, do not delete.`:''}`,{ok:'Delete PO',danger:true}))return;
   try{
-    // Restock any fabric rolls still reserved for this PO before it's gone.
+    // Before the PO is gone. If the rolls cannot go back it throws, and the PO is not deleted.
     let restockNote='';
-    if(typeof fabReleaseForPO==='function'){
-      try{const n=await fabReleaseForPO(poId);if(n)restockNote=` · ${n} fabric roll(s) restocked`;}
-      catch(_re){restockNote=' · fabric restock failed: '+_re.message;}
-    }
+    if(held.rolls)restockNote=` · ${await fabReleaseForPO(poId,held.codes,'deleted')} fabric roll(s) put back in stock`;
     await deleteDoc(doc(db,'pos',fbKey));await logActivity('PO deleted',`PO ${poId} deleted`);showToast(`PO ${poId} deleted${restockNote}`);await loadData();window.showPage('po-registry');
   }
   catch(e){showToast('Error: '+e.message,true);}
@@ -999,8 +1000,8 @@ function _poCanCancel(){return !!(session&&(session.role==='owner'||session.u===
 // cancelledFromStage), so a cancel can always be read back and undone by
 // hand. currentStage is cleared because every pipeline count and worker queue
 // in the app keys off it; poStatus 'cancelled' keeps it out of the reserved /
-// in-production lists. Fabric rolls reserved for the PO are NOT touched here
-// (that is an inventory write the cancel does not own) — the toast says so.
+// in-production lists. Fabric rolls held for the PO go back in stock only when
+// the person says they are all uncut (_poAskRollsUncut), after the cancel.
 // ── Cancel also closes the PO's embellishment jobs (Oct 2026) ─────────────
 // WAS: a cancelled PO's printing_jobs stayed open and live on the printing
 // floor, the Observer tower and the SLA clocks. NOW: the cancel and the jobs'
@@ -1058,6 +1059,27 @@ async function _poCancelSweep(po,cancel,done){
   }
   return{swept,failed};
 }
+// ── The held rolls of a cancelled PO ──
+// A held roll goes back at its SAVED weight and the app may not know that cutting has begun, so a person is always asked.
+// Used by cancelPO and by the button on a cancelled PO's page.
+function _poAskRollsUncut(held){
+  return poAsk(`${held.rolls} fabric roll(s) are held for this PO:\n${held.codes.join(', ')}\n\nAre ALL of them still uncut? They go back in stock at their saved weight.\nIf cloth was already cut from any roll, choose "No".`,{ok:'Yes, put them back in stock',no:'No / not sure'});
+}
+// Never throws: {ok,text}. A failure is told as a failure, and the button stays on the PO's page to try again.
+async function _poReleaseHeld(id,codes){
+  try{return{ok:true,text:`${await fabReleaseForPO(id,codes,'cancelled')} fabric roll(s) put back in stock.`};}
+  catch(e){return{ok:false,text:`The held rolls were NOT put back in stock (${e.rollCodes?'no longer held for this PO: '+e.rollCodes.join(', '):e.message}). Reload the page, open this PO and try again.`};}
+}
+window.poPutRollsBack=async function(fbKey){
+  if(!_poCanCancel()){showToast('Not authorized.',true);return;}
+  const po=allPOs.find(p=>p.fbKey===fbKey);
+  if(!po||poStatusOf(po)!==_PO_CANCELLED)return;
+  const held=_poReservedFabric(po.id);
+  if(!held.rolls||!await _poAskRollsUncut(held))return;
+  const r=await _poReleaseHeld(po.id,held.codes);
+  showToast(r.text,!r.ok);
+  if(currentPage==='po-detail')renderDetailPage();
+};
 window.cancelPO=async function(fbKey,poId){
   if(!_poCanCancel()){showToast('Not authorized.',true);return;}
   const po=(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).find(p=>p.fbKey===fbKey);
@@ -1069,6 +1091,7 @@ window.cancelPO=async function(fbKey,poId){
   const ans=await poAsk(`Why is ${id} being cancelled? (Required — it is kept on the PO.)`,{field:'text',label:'Reason',required:true,ok:'Cancel the PO',no:'Keep it',danger:true});
   const reason=String(ans&&ans.value||'').trim();
   if(!reason){showToast(`${id} was NOT cancelled: a reason is required. Nothing was changed.`,true);return;}
+  const held=_poReservedFabric(id),putBack=held.rolls>0&&!!await _poAskRollsUncut(held);
   try{
     const cancel={at:new Date().toISOString(),by:session.name,reason};
     const found=await _poFindJobIds(po);
@@ -1110,9 +1133,10 @@ window.cancelPO=async function(fbKey,poId){
     jobsDone=jobsDone.concat(sweep.swept);
     if(typeof embMarkJobsCancelled==='function'&&jobsDone.length){try{embMarkJobsCancelled(jobsDone);}catch(e){}}
     await logActivity('PO cancelled',`${id} cancelled by ${session.name} — ${reason}${jobsDone.length?` · ${jobsDone.length} embellishment job${jobsDone.length===1?'':'s'} cancelled with it`:''}`);
-    const held=_poReservedFabric(id);
+    const rolls=!held.rolls?null:putBack?await _poReleaseHeld(id,held.codes)
+      :{ok:true,text:`${held.rolls} fabric roll(s) are still held for it. When you are sure they are uncut, open this PO and press "Put held rolls back in stock".`};
     const unchecked=found.failed&&sweep.failed;
-    showToast(`${id} cancelled ✓ — it stays in the registry.${jobsDone.length?` ${jobsDone.length} embellishment job${jobsDone.length===1?'':'s'} cancelled with it.`:''}${unchecked?' Its embellishment jobs could NOT be checked — look for open jobs on this PO in Embellishment Jobs.':''}${held.rolls?` ${held.rolls} fabric roll(s) are still reserved for it — release them in Fabric Inventory.`:''}`,unchecked);
+    showToast(`${id} cancelled ✓ — it stays in the registry.${jobsDone.length?` ${jobsDone.length} embellishment job${jobsDone.length===1?'':'s'} cancelled with it.`:''}${unchecked?' Its embellishment jobs could NOT be checked — look for open jobs on this PO in Embellishment Jobs.':''}${rolls?' '+rolls.text:''}`,unchecked||!!(rolls&&!rolls.ok));
     await loadData();
     if(currentPage==='po-detail')renderDetailPage();else if(currentPage==='po-registry')renderPage('po-registry');
   }catch(e){showToast('Error: '+e.message,true);}

@@ -1,6 +1,6 @@
 // The worker's own Attendance: the day tags, the month counters, the mirror of the shift rules and the screen. The judgement is the staff engine's own, so the cross-check below
 // compares the worker's counters with computeRange / the staff Daily row for the same punches.
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { resolve } from 'node:path'
@@ -179,6 +179,14 @@ async function settle(n = 8) {
 const q = (s: string) => document.querySelector<HTMLElement>(s)
 
 describe('the worker screen', () => {
+  // pinned to a Thursday (Date only): the fake month skips Sundays, so on a Friday its "In, no Out" day (5 days back) disappears
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-10T07:00:00Z'))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
   it('shows the banner with a link to Attendance Requests, the three counters and read-only days (no Fix button)', async () => {
     history.replaceState({}, '', '/?devatt=problems&devdeduct=later')
     feed()

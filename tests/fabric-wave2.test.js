@@ -21,8 +21,6 @@
      7  (wave 2b) 'm' is metres in the gate-pass edit label, the edit totals, the
         legacy PDF label and the outward fabric picker — read-only, nothing stored
         is rewritten.
-     8  (wave 2b) Delete-all with many refused issues: the toast names the first 3
-        and "and N more"; the activity log keeps the full list with the rolls.
 
    The Firestore stand-in is a real transaction (writes buffered, applied only if
    the callback resolves), so "nothing was written" is something this file can
@@ -279,22 +277,6 @@ module.exports=async function(){
     await b.run("window.fabRegDeleteOne('GP-010')");
     s.ok('Mustafa may, after a confirm that NAMES the roll',b.state.confirms.some(c=>/anyway/.test(c)&&/B1/.test(c)),J(b.state.confirms));
     s.ok('and then the pass is deleted',!b.fs.store.has('gatepasses/GP-010'));
-  }
-
-  s.section('2 — Delete all: an issue that cannot be restocked is left alone and listed');
-  {
-    const a=app();
-    seedIssued(a);
-    a.fs.store.get('fabric_inventory/'+K2).rolls=[];
-    const ok2={id:'GP-011',ts:4000,gpType:'fabric',poId:'PO-8',fabricUnit:'kg',fabricType:'Jersey',fabricGsm:220,fabricColor:'Black',rollCodes:['A9'],partialRolls:[],
-      fabrics:[{inventoryKey:K1,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['A9']}]};
-    a.fs.store.get('fabric_inventory/'+K1).rolls.push(roll('A9',7,{status:'issued',issuedTo:'GP-011'}));
-    a.fs.store.set('gatepasses/GP-011',clone(ok2));a.ctx.allPasses.push(clone(ok2));
-    await a.run('window.fabRegDeleteAll()');
-    s.ok('the restockable issue is deleted',!a.fs.store.has('gatepasses/GP-011'));
-    s.ok('the one with a missing roll is kept',a.fs.store.has('gatepasses/GP-010'));
-    s.ok('and named in the toast',/GP-010/.test(lastToast(a)),lastToast(a));
-    s.ok('its roll is named in the activity log (the toast carries issue numbers only)',a.state.activity.some(x=>x.action==='Fabric issues cleared'&&/GP-010 \(B1\)/.test(x.detail)),J(a.state.activity));
   }
 
   // ═══ 3 — one unit for metres ═══════════════════════════════════════════
@@ -604,36 +586,6 @@ module.exports=async function(){
     s.ok('and not the kg bucket',!m.includes(K1),m);
     const k=listed('kg');
     s.ok('a kg pass lists only kg buckets',k.includes(K1)&&!k.includes(K2),k);
-  }
-
-  // ═══ 8 — Delete all: a capped toast, the full list in the log (wave 2b) ═
-  s.section('8 — the delete-all toast names the first 3 refused issues, then "and N more"');
-  {
-    const mk=(a,n)=>{
-      J1(a,[]);                                              // the bucket exists but holds none of the issued rolls
-      for(let i=1;i<=n;i++){
-        const id='GP-1'+String(i).padStart(2,'0');
-        const g={id,ts:9000-i,gpType:'fabric',poId:'PO-7',fabricUnit:'kg',fabricType:'Jersey',fabricGsm:220,fabricColor:'Black',inventoryKey:K1,rollCodes:['X'+i],partialRolls:[],
-          fabrics:[{inventoryKey:K1,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['X'+i]}]};
-        a.fs.store.set('gatepasses/'+id,clone(g));a.ctx.allPasses.push(clone(g));
-      }
-    };
-    const a=app();mk(a,6);
-    await a.run('window.fabRegDeleteAll()');
-    const t=lastToast(a);
-    s.ok('the first three issue numbers are named',['GP-101','GP-102','GP-103'].every(k=>t.includes(k))||['GP-106','GP-105','GP-104'].every(k=>t.includes(k)),t);
-    s.ok('"and 3 more" closes the list',/and 3 more/.test(t),t);
-    s.eq('exactly 3 issue numbers appear',(t.match(/GP-1\d\d/g)||[]).length,3);
-    s.ok('the toast says where the full list is',/Activity Log/.test(t),t);
-    s.ok('it stays short (under 160 characters)',t.length<160,t.length+': '+t);
-    const log=a.state.activity.find(x=>x.action==='Fabric issues cleared');
-    s.ok('the activity log keeps ALL six, each with its rolls',!!log&&[1,2,3,4,5,6].every(i=>log.detail.includes(`GP-10${i} (X${i})`)),log&&log.detail);
-    s.eq('nothing was deleted (all refused)',a.fs.keys('gatepasses/').length,6);
-    const b=app();mk(b,3);
-    await b.run('window.fabRegDeleteAll()');
-    s.ok('exactly 3 refused: all named, no "and N more"',!/more/.test(lastToast(b))&&(lastToast(b).match(/GP-1\d\d/g)||[]).length===3,lastToast(b));
-    s.eq('_fabRefusedToast([]) is empty',a.run('_fabRefusedToast([])'),'');
-    s.eq('_fabRefusedToast with 4 → 3 + "and 1 more"',a.run("_fabRefusedToast(['a','b','c','d'])"),'a; b; c and 1 more');
   }
 
   return s;

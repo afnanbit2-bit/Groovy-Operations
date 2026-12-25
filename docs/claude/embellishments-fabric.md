@@ -124,8 +124,11 @@ code; none of it has been run against real Firestore.
   the PO itself) and REFUSES when anything points at it or a lookup failed
   (`metadata.fromCache` counts as failed). `cancelPO` (owners and Mustafa,
   reason required) only adds fields (`poStatus:'cancelled'`, `cancelledAt/By/
-  Reason`, `cancelledFromStatus/Stage`) and clears `currentStage`; reserved
-  rolls are NOT released by it. Cancelled POs are filtered out of the fabric
+  Reason`, `cancelledFromStatus/Stage`) and clears `currentStage`. Held
+  rolls (25 Dec 2026): it asks once if they are all uncut; only on Yes are they put back
+  (`fabReleaseForPO`, one strict transaction on live stock), otherwise they stay held and
+  the cancelled PO's page has "Put held rolls back in stock". Rolls already issued are
+  never touched. Cancelled POs are filtered out of the fabric
   issue picker, the embellishment job PO list and the All Active Orders list.
 - **Fabric engine strict by default (`js/gatepass.js`, `_fabInvUpsert`).** A
   roll that cannot be taken or put back (not `in_stock`/`reserved` for
@@ -297,8 +300,8 @@ and nothing was seen on a screen. How any of it behaves live is hypothesis.**
   delete refuses** issued, reserved or partly used rolls (`refusePartlyUsed`), naming
   them, on page data and again on live data in the transaction (§5); **no override
   exists for a receipt delete** (the "anyway" is for an issue's restock only).
-- **Delete-all toast (§8):** first 3 refused issue numbers then "and N more"; the
-  Activity Log entry keeps every issue with its rolls.
+- **No "Delete all" on the Fabric Issue Registry (removed 25 Dec 2026):** issues are
+  deleted one at a time (`fabRegDeleteOne`).
 - **Known open:** ~~`dashboard totals in js/embellishments.js (allPOs.length) still
   count cancelled POs` (verified by grep: line 4331, `total=allPOs.length`)~~ —
   **fixed 12 Oct 2026, next section.**
