@@ -500,6 +500,9 @@ module.exports=async function(){
   A.run("_plib.r={tab:'products',a:[]};_plib.f=Object.assign(_plibNoF(),{show:'old',q:'orbit'});_plib.bk={ids:new Set(['GP001','GO001']),do:'use',sea:[],tag:'color',val:''}");ok(/1 not on this list now/.test(A.run('_plibBulkBar()')),'the bar says how many ticked products the search hides');
   await A.run("_plibDo('bkgo')");ok(/1 of them is not on the list you see now: Meadow Jacket \(GO001\)/.test(qq),'and the question names them');eq([A.S.articles.GP001.active,A.S.articles.GO001.active],[true,true],'retired products can be put back in use together');
   A.run("Object.assign(_plib.bk,{ids:new Set(['GP001']),do:'retire'});_plib.f=_plibNoF()");await A.run("_plibDo('bkgo')");ok(/PO-2/.test(qq)&&!/not on the list/.test(qq),'retiring several names the open POs');
+  // what the library promises about New PO
+  A=await make();A.run("_plib.r={tab:'p',a:['GP001']}");set(A,'GP001','fabricTypes',['Terry 300']);A.run('_plibBar()');h=A.el('plib-save-t').innerHTML;ok(/New PO does not read these details/.test(h)&&!/next PO/.test(h),'a fabric type is not promised to New PO');
+  set(A,'GP001','fabricTypes',[]);tr(A,[Object.assign({},lab,{qtyPerPiece:4})]);A.run('_plibBar()');h=A.el('plib-save-t').innerHTML;ok(/trims apply from the next PO/.test(h)&&!/New PO does not read/.test(h),'trims are');
   // garment dye
   A=await make();A.run("_plib.r={tab:'p',a:['GP001']}");const wash=(x,i)=>{A.run(`_plibEdit({dataset:{e:'tags.washed',i:${J(i)}},value:${J(x)},closest:()=>null})`);return view(A,'GP001')['tags.washed'];};
   eq([wash('Gradient','+'),wash('Faded','+'),wash('','Garment dye'),wash('','Faded')],[['Gradient'],['Garment dye','Faded'],['Garment dye','Faded'],['Garment dye']],'a wash look brings Garment dye along, a gradient does not');
