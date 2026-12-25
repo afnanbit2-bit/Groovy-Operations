@@ -160,6 +160,7 @@ function _gpIsOutstanding(p){
   return !_gpBackState(p,_gpReturnedSoFar(p.id)).full;
 }
 function _gpReturnStatus(p){
+  if(_gpSentQtyForPass(p)<=0)return'No quantity';   // nothing was written as sent, so it can never read as "Complete"
   const st=_gpBackState(p,_gpReturnedSoFar(p.id));
   if(st.over)return'Overage';
   if(st.full)return'Complete';
@@ -210,7 +211,8 @@ function gpWhyNotOutstanding(p,backIn){
   if(p.sale)return out('sale','Sale: the goods are not expected back.');
   if(_gpIsFabricIssue(p))return out('fabric-issue','Fabric issued to a PO: not tracked for return.');
   if(sent<=0){
-    if(p.gpType==='item')return out('no-returnable','No returnable items on this pass.');
+    if(p.gpType==='item'&&!(p.assetItems||[]).some(i=>i&&i.returnable))return out('no-returnable','No returnable items on this pass.');
+    if(p.gpType==='item')return out('zero-qty','A returnable item has no quantity, so nobody is reminded to get it back. Edit the pass and write the quantity.');
     return out('zero-qty','Sent quantity is 0.');
   }
   if(p.expectReturn){
@@ -1084,8 +1086,12 @@ async function _gpSubmitRun(){
       if(reason==='return_vendor')kindFields.sourceVendor=document.getElementById('gp-src-vendor')?.value.trim()||'';
       fab={stock,fabUnit,rollCodes};
     }else if(kind==='item'){
-      const assetItems=[];document.querySelectorAll('#gp-item-body tr').forEach(r=>{const i=r.querySelectorAll('input');const nm=i[0]?.value.trim();if(nm)assetItems.push({name:nm,qty:parseFloat(i[1]?.value)||0,returnable:!!r.querySelector('.gp-item-ret')?.checked});});
+      const assetItems=[];let noName=0;document.querySelectorAll('#gp-item-body tr').forEach((r,n)=>{const i=r.querySelectorAll('input');const nm=i[0]?.value.trim();if(!nm&&parseFloat(i[1]?.value))noName=noName||n+1;if(nm)assetItems.push({name:nm,qty:parseFloat(i[1]?.value)||0,returnable:!!r.querySelector('.gp-item-ret')?.checked});});
+      if(noName){showToast(`Item row ${noName} has a quantity but no name. Write the name, or remove the row. Nothing was saved.`,true);return;}
       if(!assetItems.length){showToast('Add at least one item.',true);return;}
+      // A returnable line with no quantity would never be chased: there is nothing to wait for.
+      const noQty=assetItems.find(i=>i.returnable?!(i.qty>0):i.qty<0);
+      if(noQty){showToast(`Write how many of "${noQty.name}" ${noQty.returnable?'must come back':'are going out'}: the quantity must be above 0. Nothing was saved.`,true);return;}
       const anyRet=assetItems.some(i=>i.returnable);
       // The explicit choice and the per-line "Returnable" ticks must agree: a pass that
       // "will come back" with nothing ticked would have nothing to expect (sent = 0).
