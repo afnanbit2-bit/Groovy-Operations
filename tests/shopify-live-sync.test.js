@@ -68,7 +68,7 @@ module.exports=async function(){
   r=await w.run();
   s.eq('stock, committed, net sold today',J(w.stock()),J({[A]:[8,0,2],[B]:[5,0],[X]:[3,0]}));
   s.ok('ready, 1 page, stock ok',w.sync().ready===true&&r.stockOk&&r.full&&r.pages===1);
-  s.eq('the picture holds numbers only',w.day(D).o[o.id],J([o.made,o.updated,0,[[A,2,1500,[]]]]));
+  s.eq('the picture holds numbers only',w.day(D).o[o.id],J([o.made,o.updated,0,[[A,2,1500,[],1500,[]]]]));
   let was=w.sum(),rev=w.sync().rev;
   for(let i=0;i<4;i++){w.t+=900;await w.run();}
   s.eq('read 4 more times: the same records',w.sum(),was);
@@ -241,6 +241,6 @@ module.exports=async function(){
 
   s.section('schedules');
   const toml=fs.readFileSync(path.join(ROOT,'netlify.toml'),'utf8');
-  s.ok('run every 15 minutes, night at 19:50 UTC, repair not scheduled',/\[functions\."shopify-sync-background"\]\n\s*schedule = "\*\/15 \* \* \* \*"/.test(toml)&&/\[functions\."shopify-sync-night-background"\]\n\s*schedule = "50 19 \* \* \*"/.test(toml)&&!/shopify-sync-repair/.test(toml));
+  s.ok('run every 15 minutes, night every hour at :50, repair not scheduled',/\[functions\."shopify-sync-background"\]\n\s*schedule = "\*\/15 \* \* \* \*"/.test(toml)&&/\[functions\."shopify-sync-night-background"\]\n\s*schedule = "50 \* \* \* \*"/.test(toml)&&!/shopify-sync-repair/.test(toml));
   return s;
 };

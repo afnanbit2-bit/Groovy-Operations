@@ -37,7 +37,7 @@ function fakeShop(now){
   const size=s=>({legacyResourceId:s.id,product:{legacyResourceId:s.p},inventoryItem:{tracked:s.tracked!==false,inventoryLevels:{nodes:Array.from({length:S.places},(_,i)=>({quantities:[{name:'available',quantity:i?0:s.a},{name:'committed',quantity:i?0:s.c}]}))}}});
   const cut=(a,k)=>({nodes:a.slice(0,k),pageInfo:{hasNextPage:a.length>k}});
   const order=(o,L)=>({legacyResourceId:o.id,name:o.name||'#'+o.id,createdAt:iso(o.made),updatedAt:iso(o.updated),cancelledAt:o.cancelled?iso(o.cancelled):null,edited:!!o.edited,tags:o.tags||[],sourceName:o.source||'web',
-    lineItems:cut(o.lines.map((l,i)=>({id:'L/'+i,quantity:l.q,currentQuantity:l.q-o.refunds.reduce((s,r)=>s+r.items.reduce((t,x)=>t+(x[0]===i?x[1]:0),0),0)+(l.odd||0),variant:l.v?{legacyResourceId:l.v}:null,originalUnitPriceSet:{shopMoney:{amount:'1500.0'}}})),L),
+    lineItems:cut(o.lines.map((l,i)=>({id:'L/'+i,quantity:l.q,currentQuantity:l.q-o.refunds.reduce((s,r)=>s+r.items.reduce((t,x)=>t+(x[0]===i?x[1]:0),0),0)+(l.odd||0),variant:l.v?{legacyResourceId:l.v}:null,originalUnitPriceSet:{shopMoney:{amount:'1500.0'}},discountedUnitPriceAfterAllDiscountsSet:{shopMoney:{amount:l.paid||'1500.0'}}})),L),
     refunds:o.refunds.map(r=>({createdAt:iso(r.at),processedAt:iso(r.at),refundLineItems:cut(r.items.map(([i,q,ty])=>({quantity:q,restockType:ty,lineItem:{id:'L/'+i}})),50)}))});
   const page=(list,v)=>{const i=v.after?+v.after:0;return{nodes:list.slice(i,i+v.first),pageInfo:{hasNextPage:i+v.first<list.length,endCursor:String(i+v.first)}};};
   const times=q=>[...q.matchAll(/'([^']+)'/g)].map(m=>Date.parse(m[1])/1000);
@@ -45,6 +45,14 @@ function fakeShop(now){
   // a sale: stock falls at once, as on Shopify
   S.sell=(lines,x)=>{const o=Object.assign({id:String(9000+ ++n),made:now(),updated:now(),refunds:[]},x,{lines:lines.map(([v,q])=>({v,q}))});S.orders.set(o.id,o);for(const l of o.lines)if(S.sizes.has(l.v))S.sizes.get(l.v).a-=l.q;return o;};
   S.refund=(o,items)=>{o.refunds.push({at:now(),items});o.updated=now();for(const[i,q,ty]of items)if(ty==='RETURN'||ty==='CANCEL')S.sizes.get(o.lines[i].v).a+=q;};
+  // an edit in Shopify: [variant, pieces] adds a new line, [line number, pieces] more or fewer pieces of a line. As seen on the live
+  // store: taking off is a refund CANCEL, and the edit is an "agreement" with its own time
+  S.edit=(o,items)=>{const sales=[],off=[];o.edited=1;for(let[i,q]of items){if(typeof i==='string'){o.lines.push({v:i,q:0});i=o.lines.length-1;}
+      if(q>0){o.lines[i].q+=q;S.sizes.get(o.lines[i].v).a-=q;}else off.push([i,-q,'CANCEL']);sales.push([i,q]);}
+    if(off.length)S.refund(o,off);o.updated=now();(o.edits=o.edits||[]).push({at:now(),sales});};
+  const agree=(o,v)=>{const sale=([i,q])=>({quantity:q,actionType:q>0?'ORDER':'RETURN',lineType:'PRODUCT',lineItem:{id:'L/'+i}}),ed=o.edits||[];
+    const first=o.lines.map((l,i)=>[i,l.q-ed.reduce((s,e)=>s+e.sales.reduce((t,x)=>t+(x[0]===i&&x[1]>0?x[1]:0),0),0)]).filter(x=>x[1]>0).map(sale);
+    return cut([{happenedAt:iso(o.made),reason:'ORDER',sales:cut([...first,{quantity:null,actionType:'ORDER',lineType:'SHIPPING'}],v.s)},...ed.map(e=>({happenedAt:iso(e.at),reason:'ORDER_EDIT',sales:cut(e.sales.map(sale),v.s)}))],v.a);};
   S.post=async(query,v)=>{
     const op=/query (\w+)/.exec(query)[1];S.calls.push([op,JSON.parse(JSON.stringify(v))]);
     if(Q[op]&&Q[op]!==query)throw new Error('changed query '+op);
@@ -55,6 +63,7 @@ function fakeShop(now){
     else if(op==='sxOrdersUpdated')data={orders:page(seen.filter(o=>o.updated>=times(v.q)[0]).sort((a,b)=>a.updated-b.updated).map(o=>order(o,S.pageLines)),v)};
     else if(op==='sxOrdersMade')data={orders:page(seen.filter(o=>o.made>=times(v.q)[0]&&o.made<times(v.q)[1]).map(o=>order(o,S.pageLines)),v)};
     else if(op==='sxOrder')data={order:S.orders.has(last(v.id))?order(S.orders.get(last(v.id)),100):null};
+    else if(op==='sxEdits')data={order:S.orders.has(last(v.id))?{agreements:agree(S.orders.get(last(v.id)),v)}:null};
     else if(op==='sxOrdersCount')data={ordersCount:{count:seen.filter(o=>o.made>=times(v.q)[0]&&o.made<times(v.q)[1]).length}};
     else if(op==='sxScopes')data={currentAppInstallation:{accessScopes:[{handle:'read_products'},{handle:'read_orders'}]}};
     else if(op==='sxChanged')data={orders:{nodes:seen.filter(o=>o.updated>=Math.floor(times(v.q)[0])).map(o=>({legacyResourceId:o.id,updatedAt:iso(o.updated)}))}};

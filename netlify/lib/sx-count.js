@@ -26,16 +26,20 @@ const unpack = (z) => JSON.parse(zlib.gunzipSync(z));
 const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h; };
 
 // ── one order -> its picture ──
-// text  [made, updated, flags, [[variant, qty, price, [[type, qty, at]]]]]   flags 1 cancelled, 2 exchange, 4 draft order, 8 edited
-// byDay { refund day: [[variant, qty, type, at, order day]] }                type  R return, C cancel, N not put back, U unknown
+// text  [made, updated, flags, [[variant, qty, price, [[type, qty, at]], paid, [[pieces, at]]]]]
+//       flags 1 cancelled, 2 exchange, 4 draft order, 8 edited; paid = price after discounts; last list = pieces an edit added later
+//       a line of 4 parts is the first format: pieces as always, paid unknown (never 0, never the price)
+// byDay { day it happened: [[variant, qty, type, at, order day]] }
+//       type R return, C cancel, N not put back, U unknown, A added by an edit
 const TYPE = { RETURN: "R", CANCEL: "C", NO_RESTOCK: "N" };
 function picture(o) {
   const day = dayOf(o.made), lines = [], byDay = {};
   for (const l of o.lines) {
     if (l.v === TIP) continue;
     const refunds = l.refunds.map(([ty, q, at]) => [TYPE[ty] || "U", q, at]);
-    lines.push([l.v, l.q, l.price, refunds]);
-    for (const [ty, q, at] of refunds) (byDay[dayOf(at)] = byDay[dayOf(at)] || []).push([l.v, q, ty, at, day]);
+    const adds = l.adds || [];
+    lines.push([l.v, l.q, l.price, refunds, l.paid, adds]);
+    for (const [ty, q, at] of [...refunds, ...adds.map(([q, at]) => ["A", q, at])]) (byDay[dayOf(at)] = byDay[dayOf(at)] || []).push([l.v, q, ty, at, day]);
   }
   return { day, text: JSON.stringify([o.made, o.updated, o.flags, lines]), byDay };
 }
@@ -49,10 +53,11 @@ function dayNet(doc) {
   for (const [, , , lines] of linesOf(doc)) for (const [v, q, , rf] of lines) if (v) n[v] = (n[v] || 0) + q - rf.reduce((s, x) => s + x[1], 0);
   return n;
 }
-// what orders explain of the stock moves after `from`, up to and including `to`: -sold +cancelled +returned
+// what orders explain of the stock moves after `from`, up to and including `to`: -sold -added by an edit +cancelled +returned
+// a piece added by an edit left the stock at the edit (type A), not when the order was made
 function events(doc, from, to, ev = {}) {
-  for (const [made, , , lines] of linesOf(doc)) if (made > from && made <= to) for (const [v, q] of lines) if (v) ev[v] = (ev[v] || 0) - q;
-  for (const [v, q, ty, t] of refundsOf(doc)) if (v && t > from && t <= to && (ty === "C" || ty === "R")) ev[v] = (ev[v] || 0) + q;
+  for (const [made, , , lines] of linesOf(doc)) if (made > from && made <= to) for (const [v, q, , , , adds = []] of lines) if (v) ev[v] = (ev[v] || 0) - q + adds.reduce((s, x) => s + x[0], 0);
+  for (const [v, q, ty, t] of refundsOf(doc)) if (v && t > from && t <= to && "CRA".includes(ty)) ev[v] = (ev[v] || 0) + (ty === "A" ? -q : q);
   return ev;
 }
 // one day record, from zero -> { variant: {s sold, c cancelled, r returned, n not put back, b came back that day} }
