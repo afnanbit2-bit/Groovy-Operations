@@ -115,7 +115,7 @@ One record in `trim_templates` for each product code, shared with the Store and 
 - Lines with `bySize`: from the PO's pieces by size (`cutQty` once something is cut, else `sizes`; XXL is read as 2XL), added up per store item, rounded up once. The answer carries `bySize:{M:40, XL:12}`.
 - The sizes do not add up to the quantity, or there are none: the pieces without a size are counted with the usual item, and `note` says so in words on the Store's screens and in the message to the Store. More sizes than the quantity: the sizes count, also said.
 - `trimTake(item, line)` takes each size from its own box of a sized store item, never from another. What a box does not have is short.
-- `po_issue_requests` keeps what was counted when the PO was made: by-size lines have `bySize`, after issuing `issuedBySize`; the request has `note` only when there is one. A request is never counted again.
+- `po_issue_requests` keeps what was counted when the PO was made: by-size lines have `bySize`, after issuing `issuedBySize`; the request has `note` only when there is one. A request is never counted again. "Issue against PO" on the Store's Issue Stock page shows the request when the PO has one and sends the person there; without one it counts from today's list, and when that list changed after the PO was made it says what it was and ticks nothing.
 - The Store's own form keeps by-size lines as they are and links to the library to change them. A new code for a store item, and an approved exchange, also reach inside the sizes. An approved new total for a by-size line changes that request only.
 
 **Rules**
