@@ -530,9 +530,11 @@ async function startApp(){
     showPage('project-denim');
   }else if(session.role==='store'){
     loadStoreData();
+    if(typeof loadHRMData==='function')loadHRMData();   // own staff record and notices (the bell); no PO loader runs for this login to start it
     showPage('store-dashboard');
   }else if(session.role==='fulfillment'){
     // Fulfilment account (Umair) — scoped to Daily Performance only.
+    if(typeof loadHRMSession4Data==='function')loadHRMSession4Data();   // the notices (the bell); the rules refuse this login any staff record
     showPage('fulfillment');
   }else if(session.role===MKT_LEAD_ROLE){
     // Creator & Content Operations Lead — The Sales Team ▸ Marketing and a

@@ -58,6 +58,17 @@ function _hrmOwnSlipsQuery(){
   const me=(session&&session.employee)||allEmployees.find(e=>e&&((session&&session.empId&&e._id===String(session.empId))||e.username===(session&&session.u)))||null;
   return me&&me._id?query(collection(db,'payslips'),where('employeeId','==',me._id)):null;
 }
+/* What a login that may not read hrm_policies/main (everyone but owners and managers: firestore.rules) works with instead: the built-in defaults with the two
+   copies staff may read laid over them (hrm_public/shifts, hrm_policy_public/leave). Never throws. `staffCopy` marks it: the pay rules are NOT in it (working
+   days, deduction order, cap), so no amount is ever worked out from it (_hrmPolicyFull). */
+async function _hrmReadStaffPolicy(){
+  const read=(c,id)=>getDoc(doc(db,c,id)).then(sn=>sn.exists()?sn.data():null).catch(()=>null);
+  const[shifts,leave]=await Promise.all([read('hrm_public','shifts'),read('hrm_policy_public','leave')]);
+  const p={...HRM_DEFAULT_POLICIES,...(shifts||{}),...(leave||{}),staffCopy:true};
+  if(leave&&Array.isArray(leave.leaveHolidays))p.holidays=leave.leaveHolidays.map(d=>({date:d,name:'Public holiday'}));
+  return p;
+}
+function _hrmPolicyFull(){return !!hrmPolicies&&hrmPolicies.staffCopy!==true;}
 let hrmEmployeesLoadError=null;   // F4 (Phase D review): why the employees read failed on the last loadHRMData (null = it worked)
 /* Server clock for HRM writes (22 Dec 2026). Firestore rules refuse a write whose integer client timestamp (at, createdAt, decidedAt, ...) is not
    within 5 minutes of server time (nearMs). Factory PCs drift, so every such stamp is built from hrmServerNow(), never Date.now().
@@ -98,39 +109,47 @@ async function hrmEnsureServerClock(){
 }
 function hrmClockReset(){_hrmClockOffset=0;_hrmClockRtt=Infinity;_hrmClockAt=0;_hrmClockBusy=null;}
 
-async function loadHRMData(){
+let _hrmLoadBusy=null;   // one load at a time: a second caller while it runs gets the same answer
+function loadHRMData(){
+  if(!_hrmLoadBusy)_hrmLoadBusy=_hrmLoadAll().finally(()=>{_hrmLoadBusy=null;});
+  return _hrmLoadBusy;
+}
+async function _hrmLoadAll(){
   hrmEnsureServerClock();   // fire and forget: stamps are built from hrmServerNow()
+  const readsAll=_hrmReadsAll();
   try{
-    await seedHRMPoliciesIfEmpty();
+    // Owners and managers only: the rules refuse hrm_policies/main and increment_logs to everyone else, so those reads are not made for them.
+    if(readsAll)await seedHRMPoliciesIfEmpty();
     // F4: the employees read is CAUGHT on its own. Since Phase D the rules refuse it to the fulfilment account (Umair: salary data), and one
-    // refused read used to throw the whole function into its catch, so loadHRMSession4Data (the only loader of his notification bell) never ran.
+    // refused read used to throw the whole function into its catch, so the payslips and notices never loaded.
     // A refused read leaves allEmployees as it was and hrmDataLoaded FALSE (never "loaded, and empty"): the failure is recorded, not hidden.
+    // An owner's or manager's FAILED policy read still throws: their pages work out pay, and must never do it on the built-in defaults.
     let empErr=null;
-    const[empSnap,polSnap,incSnap]=await Promise.all([
-      (_hrmReadsAll()?getDocs(collection(db,'employees')):_hrmReadOwnEmployees()).catch(e=>{empErr=e||new Error('read failed');return null;}),
-      getDoc(doc(db,'hrm_policies','main')),
-      getDocs(collection(db,'increment_logs')).catch(()=>({docs:[]}))
+    const[empSnap,policies,incSnap]=await Promise.all([
+      (readsAll?getDocs(collection(db,'employees')):_hrmReadOwnEmployees()).catch(e=>{empErr=e||new Error('read failed');return null;}),
+      readsAll?getDoc(doc(db,'hrm_policies','main')).then(sn=>sn.exists()?sn.data():{...HRM_DEFAULT_POLICIES}):_hrmReadStaffPolicy(),
+      readsAll?getDocs(collection(db,'increment_logs')).catch(()=>({docs:[]})):{docs:[]}
     ]);
     hrmEmployeesLoadError=empErr?((empErr&&empErr.message)||String(empErr)):null;
     if(empSnap)allEmployees=empSnap.docs.map(d=>({...d.data(),_id:d.id}));
     else if(empErr)console.warn('loadHRMData: employees not read ('+hrmEmployeesLoadError+') - the rest of the HRM data still loads');
-    hrmPolicies=polSnap.exists()?polSnap.data():{...HRM_DEFAULT_POLICIES};
+    hrmPolicies=policies;
     // The Departments page's default shifts (settings/hrm_departments) ride along with the policy. Never throws; unreadable = the built-in department table.
     if(typeof hshiftLoadDepartments==='function')await hshiftLoadDepartments();
     allIncrementLogs=incSnap.docs.map(d=>({...d.data(),_id:d.id}));
     // A WORKER whose own-record read was refused or failed (e.g. a fingerprint sign-in token with no email claim) is still marked loaded: renderMyWork
     // re-runs loadHRMData whenever a worker's hrmDataLoaded is false, so leaving it false would loop forever. Nothing a worker sees needs more than his own record.
-    hrmDataLoaded=!!empSnap||(!!empErr&&!_hrmReadsAll()&&!!session&&session.role==='worker');
+    hrmDataLoaded=!!empSnap||(!!empErr&&!readsAll&&!!session&&session.role==='worker');
     // Background-load payroll data (used by worker payslip cue + owner Pending Payroll KPI)
     if(typeof loadPayrollData==='function'&&!payrollDataLoaded){loadPayrollData().then(()=>{ if(currentPage==='dashboard'||currentPage==='my-work'||currentPage==='me'){const m=document.getElementById('main-content');if(m&&typeof renderPage==='function')renderPage(currentPage);} });}
-    // Background-load Session 4 data (HRM notifications, advances, loans, policy log)
-    if(typeof loadHRMSession4Data==='function'&&!hrmS4DataLoaded){loadHRMSession4Data().then(()=>{ if(currentPage==='dashboard'||currentPage==='my-work'||currentPage==='me'){const m=document.getElementById('main-content');if(m&&typeof renderPage==='function')renderPage(currentPage);} });}
     // Attach paygrade/employee record onto session if not yet attached
     if(session&&!session.employee){
       const me=allEmployees.find(x=>x.username===session.u)||(session.empId?allEmployees.find(x=>x._id===String(session.empId)):null);
       if(me){session.employee=me;session.paygrade=me.paygrade;session.k40UserId=me.k40UserId||'';}
     }
   }catch(e){console.warn('loadHRMData failed:',e.message);}
+  // Background-load Session 4 data (HRM notifications, advances, loans, policy log). Outside the try: a failure above never costs anyone their notices.
+  if(typeof loadHRMSession4Data==='function'&&!hrmS4DataLoaded){loadHRMSession4Data().then(()=>{ if(currentPage==='dashboard'||currentPage==='my-work'||currentPage==='me'){const m=document.getElementById('main-content');if(m&&typeof renderPage==='function')renderPage(currentPage);} });}
 }
 
 // ── HRM attendance helpers (Realtime DB) ─────────────────────
@@ -2229,7 +2248,7 @@ async function loadPayrollData(){
     const _slipsQ=_hrmReadsAll()?collection(db,'payslips'):_hrmOwnSlipsQuery();
     if(!_slipsQ)return;   // not an owner/manager and their own record is not loaded yet: nothing to ask, and payrollDataLoaded stays false so the next load asks again
     const[runsSnap,slipsSnap]=await Promise.all([
-      getDocs(query(collection(db,'payroll_runs'),orderBy('month','desc'))).catch(()=>({docs:[]})),
+      _hrmReadsAll()?getDocs(query(collection(db,'payroll_runs'),orderBy('month','desc'))).catch(()=>({docs:[]})):{docs:[]},   // owners and managers only (rules)
       getDocs(_slipsQ).catch(e=>{_slipsErr=(e&&e.message)||String(e||'read failed');return{docs:[]};})
     ]);
     allPayrollRuns=runsSnap.docs.map(d=>({...d.data(),_id:d.id}));
@@ -4337,8 +4356,25 @@ function _populateOwnerPayrollKPI(){
 // HRM Session 4 — Advances + Loans + Policy Engine + Notifications
 // ───────────────────────────────────────────────────────────
 
+// The notices of a login that is not an owner or manager: to them by name, to everybody, or to their role. (_myHRMNotifs shows nothing else; owners and
+// managers read the whole list.) Each query stands alone; a failed one costs only its own notices.
+async function _hrmReadMyNotices(){
+  const ask=(f,v)=>getDocs(query(collection(db,'hrm_notifications'),where(f,'==',v))).then(sn=>sn.docs).catch(e=>{console.warn('notices not read ('+f+'):',e&&e.message);return[];});
+  const u=String((session&&session.u)||''),role=String((session&&session.role)||'');
+  const got=await Promise.all([ask('forUser',u),ask('forRole','all'),(role==='store'||role==='worker')?ask('forRole',role):[]]);
+  const by={};
+  got.forEach(list=>list.forEach(d=>{by[d.id]={...d.data(),_id:d.id};}));
+  return Object.values(by).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+}
 async function loadHRMSession4Data(){
   try{
+    if(!_hrmReadsAll()){
+      // Advances, loans and the policy log are owner / manager reads (rules), so staff ask only for their notices.
+      allHRMNotifs=await _hrmReadMyNotices();
+      hrmS4DataLoaded=true;
+      if(typeof _renderHRMNotifBadge==='function')_renderHRMNotifBadge();
+      return;
+    }
     const[advSnap,loanSnap,polSnap,notifSnap]=await Promise.all([
       getDocs(query(collection(db,'advance_requests'),orderBy('requestedAt','desc'))).catch(()=>({docs:[]})),
       getDocs(query(collection(db,'loans'),orderBy('approvedAt','desc'))).catch(()=>({docs:[]})),
@@ -4407,11 +4443,15 @@ function _myHRMNotifs(){
 
 window.hrmDismissNotif=async function(id){
   const n=allHRMNotifs.find(x=>x._id===id);if(!n)return;
-  const readBy=Array.isArray(n.readBy)?n.readBy.slice():[];
-  if(!readBy.includes(session.u))readBy.push(session.u);
   try{
-    await updateDoc(doc(db,'hrm_notifications',id),{readBy});
-    n.readBy=readBy;
+    // The list as the server has it NOW, plus me: writing this page's own copy brought the notice back for whoever dismissed it first.
+    const ref=doc(db,'hrm_notifications',id);
+    n.readBy=await runTransaction(hdb,async tx=>{
+      const sn=await tx.get(ref);
+      const list=sn.exists()&&Array.isArray(sn.data().readBy)?sn.data().readBy.slice():[];
+      if(sn.exists()&&!list.includes(session.u)){list.push(session.u);tx.update(ref,{readBy:list});}
+      return list.includes(session.u)?list:list.concat(session.u);
+    });
     _renderHRMNotifBadge();
     _renderHRMNotifPanel();
     _renderWorkerNotifBanner();
