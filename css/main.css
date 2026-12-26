@@ -6314,7 +6314,7 @@ body.si-fullscreen #bug-report-fab{bottom:20px}
 .stkp-path a{font-weight:600;text-underline-offset:3px;padding:6px 0}
 .stkp-path b{color:var(--text);font-weight:700}
 .stkp-path i{font-style:normal;color:var(--muted)}
-.stkp-tabs{display:flex;gap:2px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;border-bottom:1px solid var(--border);margin:2px 0 16px;scrollbar-width:thin}
+.stkp-tabs{display:flex;gap:2px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;border-bottom:1px solid var(--border);margin:2px 0 16px}
 .stkp-tabs a{flex:none;display:flex;align-items:center;gap:7px;min-height:44px;padding:0 13px;white-space:nowrap;text-decoration:none;font-weight:600;color:var(--muted);border-bottom:3px solid transparent;margin-bottom:-1px}
 .stkp-tabs a:hover{color:var(--text)}
 .stkp-tabs a[aria-current],.stkp-tabs a.in{color:var(--text);border-bottom-color:var(--dark)}
