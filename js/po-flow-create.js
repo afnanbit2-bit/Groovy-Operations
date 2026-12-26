@@ -57,8 +57,7 @@ function poCreateClean(input) {
     value: {
       name: name, code: code, qty: qty, sizes: sizes, fabric: fabric,
       pattern: _pocStr(i.pattern, 80), ratio: _pocStr(i.ratio, 60), fabricCode: _pocStr(i.fabricCode, 80), store: _pocStr(i.store, 120),
-      notes: _pocStr(i.notes, 2000), imgFront: imgFront, imgBack: imgBack, jobCopies: jc, embellishment: emb, bundlingParts: parts,
-      extra: _pocObj(i.extra) ? i.extra : {}
+      notes: _pocStr(i.notes, 2000), imgFront: imgFront, imgBack: imgBack, jobCopies: jc, embellishment: emb, bundlingParts: parts
     },
     problems: problems
   };
@@ -78,7 +77,6 @@ function poCreateBuildDraft(clean, ctx) {
     imgFront: clean.imgFront, imgBack: clean.imgBack, poStatus: 'reserved', stages: stages, bundlingParts: clean.bundlingParts,
     embellishment: clean.embellishment, jobCopies: clean.jobCopies, notes: clean.notes, createdBy: c.user, createdAt: c.pktDay, flow: 2
   };
-  Object.keys(clean.extra || {}).forEach(function (k) { if (!(k in po) && k !== 'id') po[k] = clean.extra[k]; });
   return po;
 }
 
@@ -155,8 +153,6 @@ window.poCreateSubmit = async function () {
     input.imgFront = await uploadToCloudinary(imgs.front);
     input.imgBack = imgs.back ? await uploadToCloudinary(imgs.back) : '';
     if (btn) btn.textContent = 'Creating…';
-    // Pattern Hub (M6): the block this article is cut from, stamped on the PO (guarded; the free-text pattern box is never touched).
-    input.extra = typeof window.ptnPoFieldsFor === 'function' ? await window.ptnPoFieldsFor(input.code).catch(function () { return {}; }) : {};
     const r = await poCreateDraft(input);
     if (!r.ok) { toast(r.error, true); if (btn) { btn.disabled = false; btn.textContent = 'Create PO draft'; } return; }
     createdId = r.id;

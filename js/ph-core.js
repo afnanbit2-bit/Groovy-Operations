@@ -73,7 +73,7 @@ const PH_SIZE_MODELS=Object.freeze({
   waist:Object.freeze({label:'Waist',keys:Object.freeze(['26','28','30','32','34','36','38','40'])}),
   free:Object.freeze({label:'Free size',keys:Object.freeze(['FREE'])})
 });
-const PH_WAIST_CODE_PREFIXES=Object.freeze(['GD','GJO','GC']); // js/patterns.js: denim, jorts, the 'GC' category
+const PH_WAIST_CODE_PREFIXES=Object.freeze(['GD','GJO','GC']); // denim, jorts, cargos
 const PH_FREE_KEY='FREE';
 // The stage order of the real production chain, as js/pos.js PO_REAL_STAGE_ORDER
 // (a test reads that file and holds the two equal).

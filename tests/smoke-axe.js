@@ -93,7 +93,7 @@ const OWNER_PAGES=['dashboard','po-create','po-registry','gatepass','fabric-inve
   'store-dashboard','store-inventory','store-receive','store-issue','store-templates','store-log',
   'store-analytics','acct-ledger','po-issue-list','recipe-directory','printing-jobs','observer-tower',
   'color-library','shopify-intel','hrm-employees','attendance','hrm-payroll','hrm-advances','hrm-loans',
-  'mkt-creators','mkt-dispatches','mkt-paid-pr','mkt-reports','pattern-hub','pattern-blocks',
+  'mkt-creators','mkt-dispatches','mkt-paid-pr','mkt-reports',
   'library','tb-dash','tb-calendar','tb-lists','tb-inbox','me',
   'ma-overview','ma-money','ma-in','ma-out','ma-parties','ma-ledger','ma-close'];
 const JOBS=[
