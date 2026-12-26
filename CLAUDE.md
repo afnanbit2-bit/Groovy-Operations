@@ -77,6 +77,14 @@ Vanilla-JS multi-file SPA, no build step (repo and local run; at deploy only, `s
 - End commit messages with the attribution trailers given in the session system-reminder; do not add a model identifier elsewhere.
 - Never use a bare `git stash` (shared worktrees); commit or use a named branch instead.
 
+## Code map (graphify)
+
+A slimmed code graph of this repo is committed at `code-map/graph.json` (code structure only: names, files, line numbers, call and import edges; about 18 MB, never served, see `code-map/README.md`). Query it instead of reading whole files. It can lag `main`: it records its commit in `graph.built_from_commit`, and for code changed since, read the file.
+- Needs graphify 0.9.x (`pipx install graphifyy==0.9.133`; the command is `graphify`). Then, from the repo root: `graphify def NAME --graph code-map/graph.json`, also `callers NAME`, `callees NAME`, `outline FILE`, `explain "NAME()"`, `chain FROM TO`. Read raw files only for the lines these point to.
+- If graphify is not installed or the map is missing, fall back to grep. For a fresh map of your own checkout run `graphify update .` (AST only, no API cost, about 15 seconds); its output `graphify-out/` is gitignored.
+- Refresh `code-map/graph.json` by hand a few times a month, not on every merge: `graphify update . && node scripts/code-map-slim.mjs`, then commit only that file.
+- Do not run `graphify claude install` or `graphify hook install` here: they write machine-specific absolute paths into shared files. Per-user hooks belong in your own `~/.claude/settings.json`. Never commit `graphify-out/` or anything from `~/.graphify`.
+
 ## Index: topic -> file (plain paths, read only when working on that area)
 
 | Topic | File | Read this when working on |
