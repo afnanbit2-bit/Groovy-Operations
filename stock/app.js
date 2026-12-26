@@ -3,63 +3,42 @@
  * - No sign-in here: the page uses the sign-in the main app left on this device. No sign-in, not an owner, "Remember me" off, or the
  *   fingerprint lock on = no rows.
  * - The saved list (title, size, available, time) may be drawn before Firebase answers, only when sxSavedOk() says yes. Else it is deleted.
- * - The first read does not wait for Firebase either: it uses the key Firebase kept on this device. The rows are drawn only after Firestore
- *   itself accepted that key and the key names the same person, an owner (sxKeyOk). Firebase checks the person again right after; if it
- *   refuses, everything goes.
+ * - The small script in index.html runs first: who is signed in here (sxGate) and the first read, with the key Firebase kept on this device.
+ *   The rows are drawn only after Firestore itself accepted that key and the key names the same person, an owner (sxKeyOk). The account is
+ *   checked at the same moment (`refused`) and once more by Firebase (fb.js, loaded after the rows); if one of them refuses, everything goes.
  * - This is a screen gate, not a lock: the database rules let every staff login read these records.
  * - Text goes on the page with textContent only.
  * - A change to index.html, app.js or fb.js needs a new BUILD here and in stock/sw.js; tests/stock-page.test.js says which one.
- * The functions named sx* are pure and also load in node. */
+ * The functions named sx* are pure and also load in node (sxGate, sxKept, sxKeyOk: in index.html). */
 'use strict';
-const SX_BUILD = '47316db6c56f';
-const SX_OWNERS = ['afnan@groovy.op', 'ammar@groovy.op'];
-const SX_FIREBASE = { apiKey: 'AIzaSyAcIrudpSPLbZMmoWMyTM1l8Z7GnxwelFw', authDomain: 'groovy-gatepass.firebaseapp.com', projectId: 'groovy-gatepass', appId: '1:986200726255:web:3a263cea3e7456d73c591a' }; // as index.html
+const SX_BUILD = '601db491d871';
 const SX_LIST_AGE = 12 * 3600, SX_NAMES_AGE = 24 * 3600;
 
-// ── who may see it ──
-// user = {uid, email}; env = texts from this device: {lock: groovy-applock, keep: groovy-keep-signed-in, remembered: groovy_remembered_user, tab: sessionStorage u}
-function sxGate(user, env) {
-  if (!user || !user.uid) return 'signin';
-  const email = String(user.email || '').toLowerCase();
-  if (!SX_OWNERS.includes(email)) return 'owner';
-  if (env.lock) { try { if (JSON.parse(env.lock)[user.uid]) return 'lock'; } catch (e) { return 'lock'; } }
-  return sxKept(user, env) || env.tab === email.split('@')[0] ? 'ok' : 'signin'; // the app's own rule: _authRestoreDecision in js/auth.js
-}
-function sxKept(user, env) { return env.keep === '1' || (env.keep == null && env.remembered === String(user.email || '').toLowerCase().split('@')[0]); }
 function sxSavedOk(list, user, env, now) {
   if (!list || !Array.isArray(list.rows) || sxGate(user, env) !== 'ok' || !sxKept(user, env) || list.uid !== user.uid) return false;
   const age = now - list.at;
   return age > -300 && age < SX_LIST_AGE;
 }
 
-// key = the sign-in key (a JWT) that Firestore has just accepted, so what it says is true
-function sxKeyOk(key, user) {
-  try {
-    const p = JSON.parse(atob(key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-    return p.sub === user.uid && SX_OWNERS.includes(String(p.email).toLowerCase()) && String(p.email).toLowerCase() === String(user.email).toLowerCase();
-  } catch (e) { return false; }
-}
-// one value of Firestore's REST answer
-function sxValue(v) {
-  if ('mapValue' in v) return sxFields(v.mapValue.fields);
-  if ('arrayValue' in v) return (v.arrayValue.values || []).map(sxValue);
-  if ('integerValue' in v) return Number(v.integerValue);
-  if ('nullValue' in v) return null;
-  if ('bytesValue' in v) return Uint8Array.from(atob(v.bytesValue), (c) => c.charCodeAt(0));
-  return Object.values(v)[0];
-}
-function sxFields(f) { const o = {}; for (const k in f || {}) o[k] = sxValue(f[k]); return o; }
-
 // ── when to ask again ── one small read of `sync`, only while the tab is visible
-// st = {stock_at, rev, tries}: tries = asked since the next run was due, without newer stock
+// The job runs every 900 s. st = {stock_at, rev, tries, day, spare}: tries = asked since the next run was due, without newer stock.
+// spare = extra questions left today (PKT). With them the page asks every 60 to 90 s, so also a run that saves late is seen at once. Without
+// them it asks twice at each time a run is due: enough after any number of skipped runs, and 40 screens stay under 6,000 reads a day.
+const SX_DUE = 945, SX_SPARE = 20;
+const sxPhase = (at, now) => (((now - at - SX_DUE) % 900) + 900) % 900; // seconds since a run was due
 function sxPollNext(st, sync, now) {
-  const at = +sync.stock_at || 0, newer = !st || at > st.stock_at;
-  return { stock_at: at, rev: sync.rev, tries: newer ? (now >= at + 945 ? 1 : 0) : st.tries + 1 };
+  const at = +sync.stock_at || 0, newer = !st || at > st.stock_at, day = Math.floor((now + 18000) / 86400);
+  let spare = st && st.day === day ? st.spare : SX_SPARE;
+  if (!newer && spare > 0 && sxPhase(at, now) >= 120) spare--;
+  return { stock_at: at, rev: sync.rev, tries: newer ? (now >= at + SX_DUE ? 1 : 0) : st.tries + 1, day, spare };
 }
 function sxPollDelay(st, now, rnd) { // seconds
-  const wait = st.tries === 0 ? Math.min(945, Math.max(0, st.stock_at + 945 - now)) : st.tries <= 10 ? 60 : 300;
+  const p = sxPhase(st.stock_at, now);
+  const wait = st.tries === 0 ? Math.min(SX_DUE, Math.max(0, st.stock_at + SX_DUE - now)) : st.spare > 0 || p < 60 ? 60 : 900 - p;
   return wait + rnd * 30;
 }
+// night, sync_err and names_err (3 reads): at the start, then once an hour while something is not green
+const sxSideDue = (last, now, color) => !last || (color !== 'green' && now - last >= 3600);
 
 // ── health ──
 // now = seconds. Records: null = there is no such record, undefined = it could not be read. names = {err, err_at} (optional).
@@ -114,7 +93,8 @@ const sxByName = (a, b) => (b.named - a.named) || (a.key < b.key ? -1 : a.key > 
 function sxSort(rows, how) {
   const by = how === 'low' ? (a, b) => (b.named - a.named) || (a.av - b.av) || (sxPace(b) - sxPace(a)) || sxByName(a, b)
     : how === 'name' ? sxByName
-      : (a, b) => (a.rank - b.rank) || (sxPace(b) - sxPace(a)) || sxByName(a, b);
+      : !rows.some((r) => r.p) ? (a, b) => (a.rank - b.rank) || (b.named - a.named) // the pace is still on its way: the first 200 have their rank
+        : (a, b) => (a.rank - b.rank) || (sxPace(b) - sxPace(a)) || sxByName(a, b);
   return rows.slice().sort(by);
 }
 function sxFind(rows, q) {
@@ -122,48 +102,27 @@ function sxFind(rows, q) {
   return words.length ? rows.filter((r) => words.every((w) => r.key.includes(w))) : rows;
 }
 
-if (typeof module !== 'undefined') module.exports = { SX_BUILD, sxGate, sxKept, sxSavedOk, sxKeyOk, sxFields, sxPollNext, sxPollDelay, sxHealth, sxRows, sxSort, sxFind };
+if (typeof module !== 'undefined') module.exports = { SX_BUILD, sxSavedOk, sxPollNext, sxPollDelay, sxSideDue, sxHealth, sxRows, sxSort, sxFind };
 
 if (typeof document !== 'undefined') (() => {
-  if (location.pathname === '/stock') { location.replace('/stock/'); return; } // the worker's scope is /stock/
+  if (!sxBoot) { location.replace('/stock/'); return; } // the worker's scope is /stock/
   const $ = (id) => document.getElementById(id), list = $('list'), STEP = 40;
-  const read = (s, k) => { try { return s.getItem(k); } catch (e) { return null; } };
-  const env = () => ({ lock: read(localStorage, 'groovy-applock'), keep: read(localStorage, 'groovy-keep-signed-in'), remembered: read(localStorage, 'groovy_remembered_user'), tab: read(sessionStorage, 'u') });
   const t = window.SX = { build: SX_BUILD, times: {} }; // the page's own seconds, also in the footer
   let off = 0, me = null, fb = null, auth = null, db = null, timer = 0, busy = false, touched = false, closed = false;
-  let early = null, have = { sync: null, stock: null, names: null, first: null, pace: null, night: undefined, err: undefined, nerr: null }, poll = null;
+  let have = { sync: null, stock: null, names: null, first: null, pace: null, night: undefined, err: undefined, nerr: null }, poll = null;
   let all = [], view = [], shown = STEP, sort = 'fast', saved = null, stockAt = 0, trouble = '';
   const now = () => Math.floor(Date.now() / 1000 + off);
   const mark = (k) => requestAnimationFrame(() => { if (!t.times[k]) { t.times[k] = Math.round(performance.now()); foot(); } });
 
   // ── this device ── own database `stock-page`: {list, names}
-  const idb = (name, store, make) => new Promise((ok, no) => {
-    const r = indexedDB.open(name, 1);
-    r.onupgradeneeded = () => { if (make) r.result.createObjectStore(store); else r.transaction.abort(); }; // never make somebody else's database
-    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); r.onblocked = () => no(new Error('blocked'));
-  });
   async function kv(mode, f) {
-    const d = await idb('stock-page', 'kv', true);
+    const d = await sxDb('stock-page', 'kv', true);
     try { return await new Promise((ok, no) => { const x = d.transaction('kv', mode), r = f(x.objectStore('kv')); x.oncomplete = () => ok(r.result); x.onabort = x.onerror = () => no(x.error); }); }
     finally { d.close(); }
   }
   const getSaved = (k) => kv('readonly', (s) => s.get(k)).catch(() => null);
   const setSaved = (k, v) => kv('readwrite', (s) => s.put(v, k)).catch(() => {});
   const dropSaved = () => kv('readwrite', (s) => s.clear()).catch(() => {});
-  // The user Firebase kept, as Firebase 10.12.2 leaves it (seen in a real browser: localStorage after the sign-in, IndexedDB after the
-  // next open, sessionStorage without "Remember me"). null = nobody, undefined = could not look.
-  async function keptUser() {
-    const key = `firebase:authUser:${SX_FIREBASE.apiKey}:[DEFAULT]`;
-    const pick = (u) => (u && u.uid ? { uid: u.uid, email: u.email, keys: u.stsTokenManager || {} } : null);
-    let inDb = null;
-    try {
-      const d = await idb('firebaseLocalStorageDb');
-      try { inDb = await new Promise((ok, no) => { const r = d.transaction('firebaseLocalStorage').objectStore('firebaseLocalStorage').get(key); r.onsuccess = () => ok(r.result && r.result.value); r.onerror = () => no(r.error); }); }
-      finally { d.close(); }
-    } catch (e) { if (!e || e.name !== 'AbortError') inDb = undefined; }
-    for (const u of [() => inDb, () => JSON.parse(read(localStorage, key)), () => JSON.parse(read(sessionStorage, key))]) { try { const p = pick(u()); if (p) return p; } catch (e) { return undefined; } }
-    return inDb === undefined ? undefined : null;
-  }
 
   // ── what is on the screen ──
   const timeText = (() => { let f; return (s) => (f = f || new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })).format(new Date(s * 1000)); })();
@@ -230,32 +189,20 @@ if (typeof document !== 'undefined') (() => {
     hideRows(); have = { sync: null }; copy = coming = null; dropSaved();
     $('age').textContent = 'Closed.'; say(WHY[why], 'open');
   }
-  const allowed = () => { if (closed) return false; const g = sxGate(me, env()); if (g !== 'ok') shut(g); return g === 'ok'; };
+  const allowed = () => { if (closed) return false; const g = sxGate(me, sxEnv()); if (g !== 'ok') shut(g); return g === 'ok'; };
 
   // ── reading ──
   const slow = (p, s) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('no answer')), s * 1000))]);
   // records by path: through the kept key until Firebase has answered, then through Firebase
-  let ask = null;
-  const viaFirebase = (paths, head) => { const all = Promise.all(paths.map(async (p) => { const d = await fb.getDoc(fb.doc(db, p)); return d.exists() ? d.data() : null; })); if (head) head(); return all; };
-  async function viaKey(user) {
-    const post = async (url, headers, body, head) => { const r = await fetch(url, { method: 'POST', headers, body }); if (r.ok && head) head(); if (!r.ok) throw new Error('refused ' + r.status); return r.json(); };
-    const k = user.keys;
-    let key = k.accessToken;
-    if (!(k.expirationTime > Date.now() + 60000)) key = (await post(`https://securetoken.googleapis.com/v1/token?key=${SX_FIREBASE.apiKey}`, { 'Content-Type': 'application/x-www-form-urlencoded' }, new URLSearchParams({ grant_type: 'refresh_token', refresh_token: k.refreshToken }))).id_token;
-    const base = `projects/${SX_FIREBASE.projectId}/databases/(default)/documents`;
-    return async (paths, head) => {
-      const got = await post(`https://firestore.googleapis.com/v1/${base}:batchGet`, { Authorization: 'Bearer ' + key }, JSON.stringify({ documents: paths.map((p) => `${base}/${p}`) }), head);
-      if (!sxKeyOk(key, user)) throw new Error('not the same person');
-      const by = {}; for (const x of got) if (x.found) by[x.found.name] = sxFields(x.found.fields);
-      return paths.map((p) => by[`${base}/${p}`] || null);
-    };
-  }
-  const recs = (paths, head) => slow(ask(paths, head), ask === viaFirebase ? 12 : 8); // head = called when the answer begins to arrive
+  let ask = null, wantFb = null;
+  const fbWanted = new Promise((ok) => { wantFb = ok; }); // fb.js (40 KB) would take the line from the first rows
+  const viaFirebase = (paths) => Promise.all(paths.map(async (p) => { const d = await fb.getDoc(fb.doc(db, p)); return d.exists() ? d.data() : null; }));
+  const recs = (paths) => slow(ask(paths), ask === viaFirebase ? 12 : 8);
   const rec = async (path) => (await recs([path]))[0];
   const bytes = (z) => (z.toUint8Array ? z.toUint8Array() : z);
   const unpack = async (z) => new Response(new Blob([bytes(z)]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
   const SUM = 'shopify_article_summary/', META = 'shopify_sync_meta/';
-  let stockV = -1, paceV = -1;
+  let stockV = -1, paceV = -1, sideAt = 0;
 
   function build() { all = sxSort(sxRows(have.stock, have.names, have.first || [], have.pace), sort); saved = null; stockAt = have.sync.stock_at; $('tools').hidden = false; refresh(); top(); }
   async function openStock(st, fi) {
@@ -277,11 +224,11 @@ if (typeof document !== 'undefined') (() => {
     const v = n ? await unpack(n.z) : {};
     if (closed) return;
     have.names = v; have.miss = new Set(ids.filter((id) => !v[id]));
-    if (n && sxKept(me, env())) await setSaved('names', { uid: me.uid, at: now(), z: bytes(n.z), miss: [...have.miss] });
+    if (n && sxKept(me, sxEnv())) setSaved('names', { uid: me.uid, at: now(), z: bytes(n.z), miss: [...have.miss] });
   }
   async function readPace() { const p = await rec(SUM + 'pace'); if (p) { have.pace = await unpack(p.z); paceV = p.v; } }
   function keep() { // the saved list: title, size, available and the time, nothing else
-    if (!allowed() || !sxKept(me, env())) return;
+    if (!allowed() || !sxKept(me, sxEnv())) return;
     setSaved('list', { uid: me.uid, at: now(), off, stock_at: have.sync.stock_at, rows: sxSort(all, 'fast').slice(0, 100).map((r) => [r.title, r.size, r.av]) });
   }
   function failed(e) {
@@ -297,7 +244,7 @@ if (typeof document !== 'undefined') (() => {
     const who = me.uid, mine = () => allowed() && me.uid === who;
     try {
       const firstTime = !have.stock;
-      const [sync, st, fi] = await recs(firstTime ? [META + 'sync', SUM + 'stock', SUM + 'first'] : [META + 'sync'], firstTime ? askNames : null);
+      const [sync, st, fi] = await (firstTime && ask !== viaFirebase ? slow(sxBoot.first, 8) : recs(firstTime ? SX_FIRST : [META + 'sync']));
       if (!mine()) return;
       const ok = !firstTime || (await openStock(st, fi));
       if (!sync || !ok) { trouble = ''; hideRows(); $('age').textContent = 'No stock yet.'; say('The Shopify sync has not saved any stock yet.', 'again'); return; }
@@ -306,10 +253,10 @@ if (typeof document !== 'undefined') (() => {
       have.sync = sync; trouble = ''; poll = sxPollNext(poll, sync, now());
       if (!have.names && have.first) { build(); mark('fresh'); } // 200 names are enough for the first rows
       await readNames(); if (!mine()) return;
-      build(); mark('fresh'); mark('all'); keep();
+      build(); mark('fresh'); mark('all'); keep(); wantFb();
       register();
       if (!have.pace || (sync.v && sync.v.pace > paceV)) { await readPace(); if (!mine()) return; build(); keep(); }
-      if (firstTime || sxHealth(sync, have.err, have.night, now(), have.nerr).color !== 'green') { [have.night, have.err, have.nerr] = await recs([META + 'night', META + 'sync_err', META + 'names_err']).catch(() => []); if (!mine()) return; top(); }
+      if (sxSideDue(sideAt, now(), sxHealth(sync, have.err, have.night, now(), have.nerr).color)) { const got = await recs([META + 'night', META + 'sync_err', META + 'names_err']).catch(() => null); if (got) sideAt = now(); [have.night, have.err, have.nerr] = got || []; if (!mine()) return; top(); }
     } catch (e) { if (ask === viaFirebase) failed(e); } // the kept key did not work: Firebase comes next
     finally { busy = false; plan(); }
   }
@@ -319,16 +266,19 @@ if (typeof document !== 'undefined') (() => {
     timer = setTimeout(update, (poll ? sxPollDelay(poll, now(), Math.random()) : 15 + Math.random() * 15) * 1000);
   }
 
-  // ── the page's own files ── /stock/sw.js keeps them on the device. After a new build: one reload, only if nobody has touched the page
+  // ── the page's own files ── /stock/sw.js keeps them on the device
   let registered = false;
   function register() {
     if (registered || !('serviceWorker' in navigator)) return;
     registered = true;
-    setTimeout(() => navigator.serviceWorker.register('/stock/sw.js', { scope: '/stock/', updateViaCache: 'none' }).catch(() => {}), 2000);
+    setTimeout(() => navigator.serviceWorker.register('/stock/sw.js', { scope: '/stock/', updateViaCache: 'none' }).then((r) => { if (r.waiting) r.waiting.postMessage('take over'); }).catch(() => {}), 2000);
   }
+  // look for a new build at once; when it is whole on the device: one more load, only if nobody has touched the page
   if ('serviceWorker' in navigator && navigator.serviceWorker.controller && /\/stock\/sw\.js$/.test(navigator.serviceWorker.controller.scriptURL)) {
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!touched && !closed) location.reload(); });
-    navigator.serviceWorker.ready.then((r) => r.update()).catch(() => {}); // look for a new build at once
+    navigator.serviceWorker.getRegistration('/stock/').then((r) => {
+      r.addEventListener('updatefound', () => { const w = r.installing; w.addEventListener('statechange', () => { if (w.state === 'installed' && !touched && !closed) location.reload(); }); });
+      return r.update();
+    }).catch(() => {});
   }
 
   // ── taps ──
@@ -352,7 +302,7 @@ if (typeof document !== 'undefined') (() => {
     if (document.hidden) return clearTimeout(timer);
     if (closed) return location.reload(); // perhaps signed in meanwhile
     if (!allowed()) return;
-    top(); if (poll && now() >= poll.stock_at + 945 && !busy) update(); else plan();
+    top(); if (poll && now() >= poll.stock_at + SX_DUE && !busy) update(); else plan();
   });
   addEventListener('storage', () => { if (me) allowed(); });
   addEventListener('pagehide', () => { hideRows(); }); // the Back button must not bring rows back after a sign-out
@@ -364,18 +314,29 @@ if (typeof document !== 'undefined') (() => {
   foot();
   setTimeout(() => { if (!stockAt && !closed && !trouble) $('age').textContent = 'This is slower than usual. Still waiting for an answer…'; }, 2500);
   (async () => {
-    const [user, l, names] = await Promise.all([keptUser(), getSaved('list'), getSaved('names')]); copy = names;
+    const names = getSaved('names'), [user, l] = await Promise.all([sxBoot.user, getSaved('list')]);
     if (user === null) return shut('signin');
-    if (user) { const g = sxGate(user, env()); if (g !== 'ok') return shut(g); }
-    if (l && user && sxSavedOk(l, user, env(), Math.floor(Date.now() / 1000 + (l.off || 0)))) {
+    if (user) { const g = sxGate(user, sxEnv()); if (g !== 'ok') return shut(g); }
+    if (l && user && sxSavedOk(l, user, sxEnv(), Math.floor(Date.now() / 1000 + (l.off || 0)))) {
       if (!off) off = l.off || 0;
       saved = l; stockAt = l.stock_at;
       all = l.rows.map((r, i) => ({ id: 's' + i, title: r[0], size: r[1], av: r[2], sku: '', sold: null, p: null, key: `${r[0]} ${r[1]}`.toLowerCase() }));
       $('tools').hidden = false; refresh(); top(); mark('saved');
     } else if (l) setSaved('list', null);
     if (typeof DecompressionStream === 'undefined') { trouble = 'This phone cannot unpack the list.'; top(); say('This phone cannot unpack the list. Update the browser, then open the page again.'); return; }
-    if (user && sxKept(user, env())) { me = user; early = viaKey(user).then((f) => { if (!ask) { ask = f; return update(); } }).catch(() => {}); }
-    await new Promise((ok, no) => { const s = el('script'); s.src = '/stock/fb.js'; s.onload = ok; s.onerror = () => no(new Error('fb.js')); document.head.append(s); });
+    copy = await names; // up to 80 KB: the saved list does not wait for it
+    if (closed) return;
+    let early = null;
+    if (user && sxKept(user, sxEnv())) me = user;
+    setTimeout(wantFb, 3000); // the kept key gives no answer: do not wait longer for Firebase
+    sxBoot.reader.then((r) => {
+      if (!r || ask || closed) return wantFb();
+      ask = r.ask; sxBoot.head.then(askNames);
+      r.refused.then((no) => { if (no) { shut('signin'); wantFb(); } }); // Firebase then takes the sign-in off this device
+      early = update().finally(wantFb);
+    });
+    await fbWanted;
+    await new Promise((ok, no) => { const s = el('script'); s.src = '/stock/fb.js?v=c4d5e4761aeb'; s.onload = ok; s.onerror = () => no(new Error('fb.js')); document.head.append(s); });
     fb = window.SXFB;
     const app = fb.initializeApp(SX_FIREBASE);
     auth = fb.initializeAuth(app, { persistence: [fb.indexedDBLocalPersistence, fb.browserLocalPersistence, fb.browserSessionPersistence] }); // the same places, in the same order, as getAuth() in the app

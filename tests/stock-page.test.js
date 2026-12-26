@@ -1,10 +1,13 @@
-/* The hidden stock page (stock/): the pure functions of stock/app.js, run in node, and the rules its files must keep.
+/* The hidden stock page (stock/): the pure functions of its first script (in index.html) and of stock/app.js, run in node, and the rules its files must keep.
    What a real browser does with it (sign-out, lock, slow lines) is not tested here. */
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm'),crypto=require('crypto');
 const {suite}=require('./harness');
 const ROOT=path.join(__dirname,'..'),rd=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
-const A=require('../stock/app.js');
+const BOOT=/<script>([\s\S]*?)<\/script>/.exec(rd('stock/index.html'))[1];
+const load=(more)=>{const c={module:{exports:{}},atob,btoa,URLSearchParams,Uint8Array,Date,JSON,Object,Promise,Error,...more};
+  vm.runInNewContext(BOOT+'\n'+rd('stock/app.js')+'\nObject.assign(module.exports,{sxGate,sxKept,sxKeyOk,sxFields,sxReader,SX_FIRST,SX_DUE,SX_SPARE})',c);return c.module.exports;}; // as in the browser: both in one scope
+const A=load();
 const at=t=>Date.parse(t)/1000;
 
 module.exports=async function(){
@@ -68,6 +71,40 @@ module.exports=async function(){
   s.eq('a record as Firestore sends it',JSON.stringify(A.sxFields({n:{integerValue:'7'},d:{doubleValue:1.5},s:{stringValue:'a'},b:{booleanValue:false},z:{nullValue:null},l:{arrayValue:{values:[{integerValue:'1'}]}},e:{arrayValue:{}},m:{mapValue:{fields:{x:{integerValue:'2'}}}},em:{mapValue:{}}})),'{"n":7,"d":1.5,"s":"a","b":false,"z":null,"l":[1],"e":[],"m":{"x":2},"em":{}}');
   s.eq('packed bytes',Buffer.from(A.sxFields({z:{bytesValue:'H4sI/w=='}}).z).toString('hex'),'1f8b08ff');
 
+  s.section('the reader with the kept key');
+  const reader=async(user,answer)=>{const calls=[];const R=load({fetch:async(u,o)=>{calls.push({u,o});return answer(u,o)}});let r=null,err=null;try{r=await R.sxReader(user);}catch(e){err=e;}return{r,err,calls};};
+  const js=(o,st)=>({ok:!st,status:st||200,json:async()=>o});
+  const good=jwt({sub:'U1',email:'afnan@groovy.op'}),K=(mins,k)=>Object.assign({},own,{keys:{accessToken:k||good,refreshToken:'R&1',expirationTime:Date.now()+mins*60000}});
+  const base='projects/groovy-gatepass/databases/(default)/documents/',docs=[{found:{name:base+'b/2',fields:{n:{integerValue:'2'}}}},{found:{name:base+'a/1',fields:{n:{integerValue:'1'}}}},{missing:base+'c/3'}];
+  let r=await reader(K(30),u=>js(u.includes('batchGet')?docs:{users:[{}]}));
+  let head=0;s.eq('records in the order asked for, whatever the order of the answer; null = there is none',JSON.stringify(await r.r.ask(['a/1','b/2','c/3'],()=>{head++;})),'[{"n":1},{"n":2},null]');
+  s.eq('tells when the answer begins',head,1);
+  s.ok('a key that is still good is used as it is',!r.calls.some(c=>c.u.includes('securetoken')));
+  s.eq('the account is checked at the same moment',[r.calls[0].u.includes('accounts:lookup'),JSON.parse(r.calls[0].o.body).idToken===good,await r.r.refused].join(),'true,true,false');
+  s.ok('no request makes the browser ask for permission first (no headers, a text or form body)',r.calls.every(c=>!c.o.headers&&(typeof c.o.body==='string'||c.o.body instanceof URLSearchParams)));
+  s.eq('the key goes to Google only, https',[...new Set(r.calls.map(c=>new URL(c.u).origin))].sort().join(),'https://firestore.googleapis.com,https://identitytoolkit.googleapis.com');
+  s.eq('the key as the database reads it',new URL(r.calls[1].u).searchParams.get('$httpHeaders'),`Authorization:Bearer ${good}\r\n`);
+  r=await reader(K(30),u=>u.includes('lookup')?js({},400):js(docs));s.eq('closed account: refused',await r.r.refused,true);
+  r=await reader(K(30),u=>u.includes('lookup')?js({},503):js(docs));s.eq('the check itself is down: not refused, Firebase decides',await r.r.refused,false);
+  r=await reader(K(-20),u=>js(u.includes('securetoken')?{id_token:good}:docs));
+  s.eq('an old key is changed first, with the kept refresh token',[r.calls.length,r.calls[0].u.includes('securetoken'),r.calls[0].o.body.get('refresh_token')].join(),'1,true,R&1');
+  r=await reader(K(-20),()=>js({},400));s.ok('no new key: no reader',!r.r&&!!r.err&&r.calls.length===1);
+  r=await reader(K(30,jwt({sub:'U1',email:'mustafa@groovy.op'})),u=>js(docs));let no='';try{await r.r.ask(['a/1']);}catch(e){no=e.message;}
+  s.eq('the key names somebody else: no records',no,'not the same person');
+  // the whole first script on a device: what does it ask for?
+  const boot=async(user,o)=>{const calls=[];const req=res=>{const q={result:res};setImmediate(()=>q.onsuccess&&q.onsuccess());return q;};
+    const store=k=>({getItem:x=>x in k?k[x]:null}),d={transaction:()=>({objectStore:()=>({get:()=>req(user&&{value:Object.assign({},K(30),{uid:user.uid,email:user.email,stsTokenManager:K(30).keys})})})}),close(){}};
+    const c={atob,URLSearchParams,Uint8Array,document:{},location:{pathname:(o&&o.path)||'/stock/'},localStorage:store(Object.assign({'groovy-keep-signed-in':'1'},o&&o.ls)),sessionStorage:store((o&&o.ss)||{}),indexedDB:{open:()=>req(d)},DecompressionStream:o&&o.old?undefined:function(){},setImmediate,fetch:async u=>{calls.push(u);return js(docs)}};
+    vm.runInNewContext(BOOT+';this.boot=sxBoot',c);if(c.boot)await c.boot.first.catch(()=>{});await new Promise(r=>setImmediate(r));return calls.filter(u=>!u.endsWith('/generate_204')).map(u=>/lookup|batchGet|token/.exec(u.split('?')[0])[0]).sort().join();};
+  s.eq('owner: the account and the first records',await boot(own),'batchGet,lookup');
+  s.eq('nobody: nothing',await boot(null),'');
+  s.eq('staff: nothing',await boot({uid:'U1',email:'mustafa@groovy.op'}),'');
+  s.eq('app lock on: nothing',await boot(own,{ls:{'groovy-applock':'{"U1":{}}'}}),'');
+  s.eq('"Remember me" off: nothing',await boot(own,{ls:{'groovy-keep-signed-in':'0'}}),'');
+  s.eq('"Remember me" off, the tab that signed in: nothing yet, Firebase decides',await boot(own,{ls:{'groovy-keep-signed-in':'0'},ss:{u:'afnan'}}),'');
+  s.eq('a browser that cannot unpack: nothing',await boot(own,{old:true}),'');
+  s.eq('/stock without the last sign: nothing',await boot(own,{path:'/stock'}),'');
+
   s.section('the saved list');
   const L=o=>Object.assign({uid:'U1',at:now-3600,rows:[['T','M',1]]},o);
   s.ok('same person, 1 h old: may be drawn',A.sxSavedOk(L(),own,env(),now));
@@ -87,12 +124,27 @@ module.exports=async function(){
   let st=A.sxPollNext(null,{stock_at:1000,rev:5},1100);
   s.eq('first question 945 s after the stock',1100+d(st,1100),1945);
   s.eq('up to 30 s later by chance',d(st,1100,1),845+30);
-  for(let i=1;i<=10;i++){st=A.sxPollNext(st,{stock_at:1000,rev:5},1945);s.eq('try '+i+': 60 s',d(st,1945),60);}
-  st=A.sxPollNext(st,{stock_at:1000,rev:5},1945);s.eq('then every 300 s',d(st,1945),300);
+  st=A.sxPollNext(st,{stock_at:1000,rev:5},1950);s.eq('nothing new: 60 s',d(st,1950),60);
   st=A.sxPollNext(st,{stock_at:1900,rev:6},2700);s.eq('new stock: from the start again',d(st,2700),145);
   s.eq('opened when the stock is already old: 60 s, not at once',d(A.sxPollNext(null,{stock_at:1000,rev:5},9000),9000),60);
   s.eq('orders saved without new stock is not new stock',A.sxPollNext({stock_at:1000,rev:5,tries:2},{stock_at:1000,rev:6},2000).tries,3);
   s.eq('a stock time in the future never waits longer than 945 s',d({stock_at:99999,rev:1,tries:0},1000),945);
+
+  // one screen, from `open`, against saves; gives the slowest look and the reads of `sync` (rnd: 0 or 1 = the ends of the chance)
+  const screen=(saves,open,end,rnd)=>{let t=open,q=null,worst=0,asks=0;const seen=new Set();while(t<end){const have=saves.filter(x=>x.save<=t).pop();asks++;for(const x of saves)if(x.save<=t&&!seen.has(x)){seen.add(x);if(x.save>open)worst=Math.max(worst,t-x.save);}
+    q=A.sxPollNext(q,{stock_at:have.at,rev:have.at},t);t+=A.sxPollDelay(q,t,rnd());}return{worst,asks};};
+  const T0=1800000000,day=(skip,late)=>{const o=[];for(let k=0;k<=40;k++)if(!skip(k))o.push({at:T0+k*900+(k*7%17),save:T0+k*900+(k*7%17)+15+(k*11%28)+(late?late(k):0)});return o;}; // starts 37 to 54 s after the quarter, as seen live on 26 Dec 2026
+  const W={'every run':[()=>false],'one run skipped':[k=>k===5],'eight skipped':[k=>k%5===4],'every second skipped':[k=>k%2===1],'five hours nothing':[k=>k>5&&k<27],'nothing all day':[k=>k>0],'some runs 5 minutes late':[()=>false,k=>k%10===5?300:0]};
+  for(const n in W){let worst=0,asks=0;for(let i=0;i<60;i++){const x=screen(day(...W[n]),T0+60+i*14,T0+36000,i===0?()=>0:i===1?()=>1:()=>((i*7919+asks*104729)%1000)/1000);worst=Math.max(worst,x.worst);asks=Math.max(asks,x.asks);}
+    s.ok(`${n}: new stock on the screen within 120 s`,worst<=120,worst);
+    const runs=day(...W[n]).length,reads=asks+runs-1+7+3*10; // + stock once a run, the rest of the first open, the health records once an hour
+    s.ok(`${n}: at most 150 reads for one screen in 10 hours (6,000 for 40)`,reads<=150,reads);}
+  s.eq('without spare questions: twice around the time a run is due, then not before the next',[0,59,60,500].map(p=>d({stock_at:0,tries:9,spare:0},1845+p)).join(),'60,60,840,400');
+  let sp=A.sxPollNext(null,{stock_at:T0},T0+2000);for(let i=0;i<60;i++)sp=A.sxPollNext(sp,{stock_at:T0},T0+2000+i);
+  s.eq('spare questions are used up',sp.spare,0);
+  s.eq('and given back the next day (PKT)',A.sxPollNext(sp,{stock_at:T0},T0+88000).spare>=A.SX_SPARE-1,true);
+  s.eq('new stock gives none back',A.sxPollNext(sp,{stock_at:T0+1800},T0+2100).spare,0);
+  s.eq('health records: at the start, then hourly, only while not green',[[0,5,'green'],[100,3699,'red'],[100,3700,'red'],[100,9000,'green']].map(x=>A.sxSideDue(...x)).join(),'true,false,true,false');
 
   s.section('the list');
   const stock={a:[5,1,2],b:[0,0],c:[9,0]},names={a:['Alpha','M','AL-M'],b:['Beta','S','BE-S'],gone:['Gone','S','G']},first=[['b','Beta','S'],['zz','Not in stock','S'],['a','Alpha','M']],pace={a:[1,2,30],b:[1,2,90],c:[0,0,10]};
@@ -101,6 +153,7 @@ module.exports=async function(){
   s.eq('only sizes in stock; the unnamed one is there',ids(A.sxSort(rows,'fast')),'b,a,c');
   s.eq('unnamed = New size with its number',rows.find(r=>r.id==='c').title+' '+rows.find(r=>r.id==='c').size,'New size, or not on sale c');
   s.eq('before the names are in: only the first ones',ids(A.sxSort(A.sxRows(stock,null,first,null),'fast')),'b,a');
+  s.eq('before the pace is in: by rank, then as they come, unnamed last',ids(A.sxSort(A.sxRows(Object.assign({n:[1,0]},stock),Object.assign({n:['New','S','N']},names),first,null),'fast')),'b,a,n,c');
   s.eq('low stock first',ids(A.sxSort(rows,'low')),'b,a,c');
   s.eq('by name',ids(A.sxSort(rows,'name')),'a,b,c');
   s.eq('search: all words, any order, SKU too',[ids(A.sxFind(rows,' m ALPHA')),ids(A.sxFind(rows,'be-s')),ids(A.sxFind(rows,'xx')),A.sxFind(rows,'  ').length].join('|'),'a|b||3');
@@ -108,36 +161,49 @@ module.exports=async function(){
   s.section('files');
   const html=rd('stock/index.html'),app=rd('stock/app.js'),fb=rd('stock/fb.js'),sw=rd('stock/sw.js');
   const swFiles=JSON.parse(/const FILES = (\[[^\]]*\])/.exec(sw)[1].replace(/'/g,'"'));
-  const refs=[...html.matchAll(/(?:src|href)="(\/[^"]*)"/g)].map(m=>m[1]).concat(swFiles,[...app.matchAll(/'(\/stock\/[^']*)'/g)].map(m=>m[1]));
+  const sum=x=>crypto.createHash('sha256').update(x).digest('hex').slice(0,12),app0=app.replace(/SX_BUILD = '[^']*'/,"SX_BUILD = ''"),VA='/stock/app.js?v='+sum(app0),VF='/stock/fb.js?v='+sum(fb);
+  const refs=[...html.matchAll(/(?:src|href)="(\/[^"]*)"/g)].map(m=>m[1]).concat(swFiles,[...app.matchAll(/'(\/stock\/[^']*)'/g)].map(m=>m[1])).map(u=>u.split('?')[0]);
+  s.ok('the page asks for app.js by the version it has',html.includes(`src="${VA}"`));
+  s.ok('app.js asks for fb.js by the version it has',app.includes(`'${VF}'`));
+  s.eq('the worker keeps these two, and the page last',swFiles.join(),[VA,VF,'/stock/'].join());
   for(const u of new Set(refs))s.ok('is a file in the repo: '+u,fs.existsSync(path.join(ROOT,u.endsWith('/')?u+'index.html':u)));
-  const hash=crypto.createHash('sha256').update(html).update(app.replace(/SX_BUILD = '[^']*'/,"SX_BUILD = ''")).update(fb).digest('hex').slice(0,12);
+  const hash=sum(html+app0+fb);
   s.eq('BUILD in stock/app.js is the hash of the files (else phones keep the old page)',A.SX_BUILD,hash);
   s.eq('BUILD in stock/sw.js is the same',/const BUILD = '([^']*)'/.exec(sw)[1],hash);
   s.ok('Firebase version of the app in fb.js',fb.includes('firebase@10.12.2')&&/registerVersion|"10\.12\.2"/.test(fb)&&rd('index.html').includes('firebasejs/10.12.2/'));
   s.no('fb.js holds no full Firestore: no device copy, no listener',/persistentLocalCache|IndexedDbPersistence|onSnapshot/.test(fb.replace(/^\/\*[\s\S]*?\*\//,'')));
-  s.eq('the same Firebase project as the app',/apiKey: '([^']+)'/.exec(app)[1],/apiKey:'(AIza[^']+)'/.exec(rd('index.html'))[1]);
-  s.no('text only: nothing is put on the page as HTML',/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/.test(app));
-  s.no('the page has no sign-in form',/type="password"|<form/.test(html)||/signInWith/.test(app));
-  const main=[rd('index.html'),rd('sw.js'),rd('netlify.toml'),...fs.readdirSync(path.join(ROOT,'js')).filter(f=>f.endsWith('.js')).map(f=>rd('js/'+f))].join('\n');
+  s.eq('the same Firebase project as the app',/apiKey: '([^']+)'/.exec(html)[1],/apiKey:'(AIza[^']+)'/.exec(rd('index.html'))[1]);
+  s.no('text only: nothing is put on the page as HTML',/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/.test(app+html));
+  s.no('the page has no sign-in form',/type="password"|<form/.test(html)||/signInWith/.test(app+html));
+  const main=[rd('index.html'),rd('sw.js').replace(/function isStockPage\(url\) \{[\s\S]*?\n\}/,''),rd('netlify.toml'),...fs.readdirSync(path.join(ROOT,'js')).filter(f=>f.endsWith('.js')).map(f=>rd('js/'+f))].join('\n');
   s.no('no link and no script tag in the main app, not in its precache',/["'`(]\/?stock\/(?:index|app|fb|sw|["'`])/.test(main));
 
   s.section('the worker');
-  const run=async(names,answer)=>{
-    const on={},del=[],put=[];
-    const caches={keys:async()=>names,delete:async k=>{del.push(k);},open:async k=>({put:async f=>put.push(k+' '+f)}),match:async()=>null};
-    vm.runInNewContext(sw,{self:{addEventListener:(k,f)=>{on[k]=f;},skipWaiting(){},clients:{claim(){}},location:{origin:'https://x'}},caches,URL,Response,fetch:answer||(async f=>new Response(f==='/stock/'?html:'var a')),Promise,Error});
+  // store = {cache name: {path: text}}, oldest first, as the browser keeps them
+  const run=async(store,answer)=>{
+    const on={},put=[],net=[],told=[];const get=(k,f)=>store[k]&&store[k][f]!=null?new Response(store[k][f]):undefined;
+    const caches={keys:async()=>Object.keys(store),delete:async k=>delete store[k],open:async k=>({put:async(f,r)=>{put.push(k+' '+f);(store[k]=store[k]||{})[f]=await r.text();}}),match:async(f,o)=>get(o.cacheName,f)};
+    vm.runInNewContext(sw,{self:{addEventListener:(k,f)=>{on[k]=f;},skipWaiting(){told.push('skip');},clients:{claim(){}},location:{origin:'https://x'}},caches,URL,Response,TextEncoder,Uint8Array,crypto:crypto.webcrypto,fetch:async f=>{net.push(f.url||f);return answer?answer(f):new Response(f==='/stock/'?html:f===VF?fb:'var a');},Promise,Error});
     const fire=async k=>{let p;on[k]({waitUntil:x=>{p=x;}});await p;};
-    return{on,del,put,fire};
+    const ask=async(u,m)=>{let p=null;on.fetch({request:{url:u,method:m||'GET'},respondWith(x){p=x;}});return p&&(await p).text();};
+    return{on,put,net,told,fire,ask,store};
   };
-  const names2=['groovy-ops-static-v515','groovy-ops-runtime-v515','groovy-ops-images','groovy-share-inbox','stock-old','stock-'+hash];
-  let w=await run(names2);await w.fire('activate');
-  s.eq('deletes only its own old cache, never a groovy-ops- one',w.del.join(),'stock-old');
-  await w.fire('install');s.eq('keeps exactly its three files',w.put.join(),swFiles.map(f=>'stock-'+hash+' '+f).join());
-  w=await run([],async()=>new Response(rd('index.html')));let err='';try{await w.fire('install');}catch(e){err=e.message;}
-  s.ok('the app shell in place of a file (netlify.toml catch-all) is refused',/not the stock page/.test(err)&&!w.put.length,err);
-  const asked=[];const ev=(u,m)=>({request:{url:u,method:m||'GET'},respondWith(){asked.push(u);}});
-  for(const u of['https://x/version.json','https://x/','https://x/js/auth.js','https://firestore.googleapis.com/stock/app.js','https://x/stock/other'])w.on.fetch(ev(u));w.on.fetch(ev('https://x/stock/app.js','POST'));
-  s.eq('leaves everything else alone',asked.length,0);
-  w.on.fetch(ev('https://x/stock/?a=1'));s.eq('serves its page',asked.length,1);
+  const others=()=>({'groovy-ops-static-v515':{'/stock/':'main'},'groovy-ops-runtime-v515':{},'groovy-ops-images':{},'groovy-share-inbox':{}}),mine='stock-'+hash;
+  let w=await run(Object.assign(others(),{'stock-old':{},[mine]:{}}));await w.fire('activate');
+  s.eq('deletes only its own old cache, never a groovy-ops- one',Object.keys(w.store).join(),Object.keys(others()).concat(mine).join());
+  w=await run(others());await w.fire('install');s.eq('keeps exactly its three files, the page last',w.put.join(),swFiles.map(f=>mine+' '+f).join());
+  s.eq('does not take over by itself: Chrome would hold the next load back for a second',w.told.length,0);
+  w.on.message({data:'other'});s.eq('nor on any other word',w.told.length,0);w.on.message({data:'take over'});s.eq('takes over when the page says so',w.told.join(),'skip');
+  w=await run({'stock-old':{[VF]:fb,'/stock/':'old'}});await w.fire('install');s.eq('fb.js of the last build is used again',w.net.join(),[VA,'/stock/'].join());s.ok('with its bytes',(w.store[mine]||{})[VF]===fb);
+  w=await run({'stock-old':{[VF]:fb+' ','/stock/':'old'}});await w.fire('install');s.ok('but not when its bytes are not right',w.net.includes(VF));
+  w=await run({'groovy-ops-static-v515':{[VF]:fb}});await w.fire('install');s.ok('and never out of a cache of the main app',w.net.includes(VF));
+  for(const bad of swFiles){w=await run({'stock-old':{'/stock/':'old'}},async f=>new Response(f===bad?rd('index.html'):f==='/stock/'?html:'var a'));let err='';try{await w.fire('install');}catch(e){err=e.message;}
+    s.ok('the app shell in place of '+bad.split('?')[0]+' (netlify.toml catch-all) is refused, nothing is saved',/not the stock page/.test(err)&&!w.put.length,err);}
+  w=await run(Object.assign(others(),{'stock-1':{'/stock/':'page 1','/stock/app.js?v=1':'app 1'},'stock-2':{'/stock/':'page 2','/stock/app.js?v=2':'app 2'},'stock-3':{'/stock/app.js?v=3':'app 3'}}),async()=>new Response('network'));
+  for(const u of['https://x/version.json','https://x/','https://x/js/auth.js','https://firestore.googleapis.com/stock/app.js','https://x/stock/other'])s.eq('leaves alone: '+u,await w.ask(u),null);
+  s.eq('leaves alone: a POST',await w.ask('https://x/stock/app.js?v=1','POST'),null);
+  s.eq('serves the page of the newest WHOLE build',await w.ask('https://x/stock/?a=1'),'page 2');
+  s.eq('a page of build 1 gets the js of build 1',await w.ask('https://x/stock/app.js?v=1'),'app 1');
+  s.eq('js of an unknown version: from the network, never another build',await w.ask('https://x/stock/app.js?v=9'),'network');
   return s;
 };

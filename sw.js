@@ -199,6 +199,11 @@ function isHrmPortal(url) {
   return url.origin === self.location.origin && (url.pathname === '/hrm' || url.pathname.startsWith('/hrm/'));
 }
 
+// The owners' stock page (stock/) has its own small worker, /stock/sw.js, and keeps its own files.
+function isStockPage(url) {
+  return url.origin === self.location.origin && (url.pathname === '/stock' || url.pathname.startsWith('/stock/'));
+}
+
 function isStaticAsset(url) {
   if (url.origin !== self.location.origin) return false;
   const path = url.pathname;
@@ -361,6 +366,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (url.origin === self.location.origin && url.pathname === '/version.json') return; // the deploy marker: always the network, never cached (js/shared.js, silent version swap)
   if (isHrmPortal(url)) return; // the HRM portal at /hrm/: straight to the network, never cached here
+  if (isStockPage(url)) return; // the stock page at /stock/: the same
   if (isBypassed(url)) return; // never intercept Firebase/Firestore/Cloudinary
 
   if (isCloudinaryAsset(url)) {

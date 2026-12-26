@@ -9,9 +9,98 @@
 <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)">
 <title>Stock</title>
 <link rel="icon" href="/assets/icons/icon-192.png">
-<link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin>
-<link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
-<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+<script>
+/* The first small script. While app.js is still on its way it looks who is signed in on this device and, only for an owner (sxGate), asks for
+ * the first records with the key Firebase kept. It draws nothing: app.js checks again and draws. Functions named sx* are pure or only read. */
+'use strict';
+const SX_OWNERS = ['afnan@groovy.op', 'ammar@groovy.op'];
+const SX_FIREBASE = { apiKey: 'AIzaSyAcIrudpSPLbZMmoWMyTM1l8Z7GnxwelFw', authDomain: 'groovy-gatepass.firebaseapp.com', projectId: 'groovy-gatepass', appId: '1:986200726255:web:3a263cea3e7456d73c591a' }; // as index.html
+// ── who may see it ──
+// user = {uid, email}; env = texts from this device: {lock: groovy-applock, keep: groovy-keep-signed-in, remembered: groovy_remembered_user, tab: sessionStorage u}
+function sxGate(user, env) {
+  if (!user || !user.uid) return 'signin';
+  const email = String(user.email || '').toLowerCase();
+  if (!SX_OWNERS.includes(email)) return 'owner';
+  if (env.lock) { try { if (JSON.parse(env.lock)[user.uid]) return 'lock'; } catch (e) { return 'lock'; } }
+  return sxKept(user, env) || env.tab === email.split('@')[0] ? 'ok' : 'signin'; // the app's own rule: _authRestoreDecision in js/auth.js
+}
+function sxKept(user, env) { return env.keep === '1' || (env.keep == null && env.remembered === String(user.email || '').toLowerCase().split('@')[0]); }
+// key = the sign-in key (a JWT) that Firestore has just accepted, so what it says is true
+function sxKeyOk(key, user) {
+  try {
+    const p = JSON.parse(atob(key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return p.sub === user.uid && SX_OWNERS.includes(String(p.email).toLowerCase()) && String(p.email).toLowerCase() === String(user.email).toLowerCase();
+  } catch (e) { return false; }
+}
+// one value of Firestore's REST answer
+function sxValue(v) {
+  if ('mapValue' in v) return sxFields(v.mapValue.fields);
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(sxValue);
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('nullValue' in v) return null;
+  if ('bytesValue' in v) { const t = atob(v.bytesValue), b = new Uint8Array(t.length); for (let i = 0; i < b.length; i++) b[i] = t.charCodeAt(i); return b; }
+  return Object.values(v)[0];
+}
+function sxFields(f) { const o = {}; for (const k in f || {}) o[k] = sxValue(f[k]); return o; }
+
+const sxRead = (s, k) => { try { return s.getItem(k); } catch (e) { return null; } };
+const sxEnv = () => ({ lock: sxRead(localStorage, 'groovy-applock'), keep: sxRead(localStorage, 'groovy-keep-signed-in'), remembered: sxRead(localStorage, 'groovy_remembered_user'), tab: sxRead(sessionStorage, 'u') });
+const sxDb = (name, store, make) => new Promise((ok, no) => {
+  const r = indexedDB.open(name, 1);
+  r.onupgradeneeded = () => { if (make) r.result.createObjectStore(store); else r.transaction.abort(); }; // never make somebody else's database
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); r.onblocked = () => no(new Error('blocked'));
+});
+// The user Firebase kept, as Firebase 10.12.2 leaves it (seen in a real browser: localStorage after the sign-in, IndexedDB after the
+// next open, sessionStorage without "Remember me"). null = nobody, undefined = could not look.
+async function sxKeptUser() {
+  const key = `firebase:authUser:${SX_FIREBASE.apiKey}:[DEFAULT]`;
+  const pick = (u) => (u && u.uid ? { uid: u.uid, email: u.email, keys: u.stsTokenManager || {} } : null);
+  let inDb = null;
+  try {
+    const d = await sxDb('firebaseLocalStorageDb');
+    try { inDb = await new Promise((ok, no) => { const r = d.transaction('firebaseLocalStorage').objectStore('firebaseLocalStorage').get(key); r.onsuccess = () => ok(r.result && r.result.value); r.onerror = () => no(r.error); }); }
+    finally { d.close(); }
+  } catch (e) { if (!e || e.name !== 'AbortError') inDb = undefined; }
+  for (const u of [() => inDb, () => JSON.parse(sxRead(localStorage, key)), () => JSON.parse(sxRead(sessionStorage, key))]) { try { const p = pick(u()); if (p) return p; } catch (e) { return undefined; } }
+  return inDb === undefined ? undefined : null;
+}
+async function sxPost(url, body, head) { // a text or form body and no headers: the browser then asks no permission first (one round trip less)
+  const r = await fetch(url, { method: 'POST', body });
+  if (!r.ok) throw Object.assign(new Error('refused ' + r.status), { status: r.status });
+  if (head) head();
+  return r.json();
+}
+// A reader that uses the kept key. ask(paths, head): the records in order, null = there is none; head = called when the answer begins to arrive.
+// The key travels in $httpHeaders, as Firebase's own channel sends it: a header would cost one more round trip.
+async function sxReader(user) {
+  const k = user.keys, fresh = k.expirationTime > Date.now() + 60000;
+  const key = fresh ? k.accessToken : (await sxPost(`https://securetoken.googleapis.com/v1/token?key=${SX_FIREBASE.apiKey}`, new URLSearchParams({ grant_type: 'refresh_token', refresh_token: k.refreshToken }))).id_token;
+  const base = `projects/${SX_FIREBASE.projectId}/databases/(default)/documents`;
+  const ask = async (paths, head) => {
+    const got = await sxPost(`https://firestore.googleapis.com/v1/${base}:batchGet?%24httpHeaders=${encodeURIComponent(`Authorization:Bearer ${key}\r\n`)}`, JSON.stringify({ documents: paths.map((p) => `${base}/${p}`) }), head);
+    if (!sxKeyOk(key, user)) throw new Error('not the same person');
+    const by = {}; for (const x of got) if (x.found) by[x.found.name] = sxFields(x.found.fields);
+    return paths.map((p) => by[`${base}/${p}`] || null);
+  };
+  // a new key was given a moment ago, so the account is good. A kept one can belong to an account that was closed since: ask, true = refused
+  const refused = fresh ? sxPost(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${SX_FIREBASE.apiKey}`, JSON.stringify({ idToken: key })).then(() => false, (e) => e.status === 400) : Promise.resolve(false);
+  return { ask, refused };
+}
+const SX_FIRST = ['shopify_sync_meta/sync', 'shopify_article_summary/stock', 'shopify_article_summary/first'];
+// {user, reader: null = the kept key may not or cannot be used, first: the records of SX_FIRST, head: their answer begins to arrive}
+const sxBoot = typeof document === 'undefined' || location.pathname === '/stock' ? null : (() => {
+  // empty answers: both connections are being made while the device looks up the user and the key
+  for (const host of ['firestore', 'securetoken']) fetch(`https://${host}.googleapis.com/generate_204`, { mode: 'no-cors', credentials: 'omit' }).catch(() => {});
+  const user = sxKeptUser(), out = { user };
+  out.reader = user.then((u) => {
+    if (!u || sxGate(u, sxEnv()) !== 'ok' || !sxKept(u, sxEnv()) || typeof DecompressionStream === 'undefined') return null;
+    return sxReader(u);
+  }).catch(() => null);
+  out.head = new Promise((head) => { out.first = out.reader.then((r) => r && r.ask(SX_FIRST, head)); });
+  out.first.catch(() => {});
+  return out;
+})();
+</script>
 <style>
 :root{--bg:#f8fafc;--card:#fff;--line:#e2e8f0;--text:#0f172a;--soft:#64748b;--btn:#e2e8f0;--on:#334155;--onText:#f8fafc;--green:#15803d;--amber:#b45309;--red:#b91c1c}
 @media (prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--line:#334155;--text:#f1f5f9;--soft:#94a3b8;--btn:#334155;--on:#e2e8f0;--onText:#0f172a;--green:#4ade80;--amber:#fbbf24;--red:#f87171}}
@@ -73,6 +162,6 @@ footer{padding:16px;color:var(--soft);font-size:12px}
 <div id="end"></div>
 </main>
 <footer id="foot"></footer>
-<script src="/stock/app.js"></script>
+<script src="/stock/app.js?v=b286ca3e63e5"></script>
 </body>
 </html>
