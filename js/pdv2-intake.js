@@ -334,10 +334,10 @@ async function pdv2inVoid(id,reason){
 /* ── the file (browser) ────────────────────────────────────────────────────── */
 // A File -> {ok, name, sheets:[{name,aoa}]} | {ok:false, problem}. Reads with the vendored SheetJS; dates stay Excel serials (pdv2inDay converts them), nothing is evaluated.
 async function pdv2inReadFile(file){
-  if(typeof XLSX==='undefined'||!XLSX.read)return{ok:false,problem:'The Excel library is not loaded on this page: nothing was read.'};
   if(!file)return{ok:false,problem:'Choose a file first.'};
   if(file.size>PDV2IN_MAX_FILE)return{ok:false,problem:'The file is over 5 MB: split it.'};
   if(!/\.(xlsx|xls|csv)$/i.test(file.name||''))return{ok:false,problem:'Choose an .xlsx, .xls or .csv file.'};
+  if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null))return{ok:false,problem:'The Excel library is not loaded on this page: nothing was read.'};
   try{
     const buf=await file.arrayBuffer();
     const wb=XLSX.read(buf,{type:'array'});
@@ -346,8 +346,8 @@ async function pdv2inReadFile(file){
     return{ok:true,name:file.name,sheets};
   }catch(e){return{ok:false,problem:'The file could not be read as a spreadsheet.'};}
 }
-function _pdv2inDownload(sheets,name){
-  if(typeof XLSX==='undefined'||!XLSX.utils||!XLSX.writeFile){pdv2Toast('The Excel library is not loaded on this page: nothing was exported.',4200);return false;}
+async function _pdv2inDownload(sheets,name){
+  if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){pdv2Toast('The Excel library is not loaded on this page: nothing was exported.',4200);return false;}
   const wb=XLSX.utils.book_new();
   sheets.forEach(s=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(s[1]),s[0]));
   XLSX.writeFile(wb,name);return true;

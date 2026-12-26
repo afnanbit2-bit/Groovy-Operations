@@ -1,10 +1,13 @@
 [build]
   publish = "."
-  # The main app has no build step. This builds ONLY the HRM portal (hrm-portal/, Vue + Vite) into ./hrm/, which
+  # The main app has no build step: the repo's files are what runs, locally and here. Deploy only, minify-site.mjs then
+  # takes the comments and spaces out of js/*.js and css/*.css in this checkout, with the esbuild the portal installs
+  # (so: before rm). It cannot fail the deploy; a file it is not sure about is served as it is.
+  # This builds ONLY the HRM portal (hrm-portal/, Vue + Vite) into ./hrm/, which
   # is served at /hrm/ (see the /hrm/* redirect below). node_modules is removed afterwards so the install is not
   # published with the site (publish is the repo root). A failing portal build fails the deploy on purpose: a
   # silently missing /hrm/ would fall through to the main app's catch-all. Runs on Node 20 (NODE_VERSION below).
-  command = "node scripts/write-version.mjs && cd hrm-portal && npm ci --no-audit --no-fund && npm run build && rm -rf node_modules"
+  command = "node scripts/write-version.mjs && cd hrm-portal && npm ci --no-audit --no-fund && npm run build && (node ../scripts/minify-site.mjs || echo 'minify-site stopped: files served as they are') && rm -rf node_modules"
 
 # Global — every context (production, deploy previews, branch deploys) builds
 # the same way. Scoped to production only, previews ran on a different Node
