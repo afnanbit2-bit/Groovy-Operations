@@ -170,7 +170,7 @@ function _stkpHead(plan,sub){
   if(sub==='now'){const t=T.now,on=t.n-t.must;
     return['What should we make next?',t.n?`Up to ${_stkpN(t.pcs)} pieces in ${_stkpN(t.n)} ${pr(t.n)}, if today's pace holds. A careful count is ${_stkpN(t.care)}.`:'Nothing needs a PO today.',
       (t.must?`<b>${_stkpN(t.mustPcs)} pieces</b> in ${_stkpN(t.must)} ${pr(t.must)} must sell by ${end} (careful: ${_stkpN(t.mustCare)}). `:'')+(t.n?`${_stkpN(on)} ${on===1?'product sells':'products sell'} on after ${nm}. `:'')
-      +(money&&T.losing.make>0?`Empty sizes in these products lose up to <b class="stkp-bad">${_stkpRs(T.losing.make)} a day</b>. `:'')+'Pieces on open POs are already taken off.'];}
+      +(money&&T.losing.make>0?`Empty sizes in these products lose up to <b class="stkp-bad">${_stkpRs(T.losing.make)} a day</b>. `:'')+(plan.state.pos==='ok'?'Pieces on open POs are already taken off.':'Take off what is already in production.')];}
   if(sub==='next'){const t=T.next;return['What should be ready for next season?',`${_stkpN(t.n)} ${pr(t.n)}, ${_stkpN(t.pcs)} pieces${worth(t)}.`,'These rest now. The number is an estimate from the same season last year, less returns and less today\'s stock. Each row says when to start.'+sug(t,'pieces')];}
   if(sub==='small'){const t=T.small;return['Which top-ups are too small for a PO?',`${_stkpN(t.n)} ${pr(t.n)} need fewer than ${STK.minPO} pieces: ${_stkpN(t.pcs)} pieces in all.`,'They wait, or join the next PO of the same product.'];}
   if(sub==='empty'){const t=T.empty;return['Which sizes were empty all month?',`${_stkpN(t.sizes)} sizes in ${_stkpN(t.n)} ${pr(t.n)} are not counted. An estimate adds about ${_stkpN(t.pcs)} pieces.`,
