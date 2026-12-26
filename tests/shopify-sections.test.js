@@ -19,7 +19,7 @@ function landing(src,u){const a=load(src,u);ready(a);a.run('window.__h=renderSho
 function checks(src){
   const o={};
   let a=load(src);const R=c=>a.run(c);
-  o['four top-level sections in one list: today, attention, articles, skutable (ids, labels, render fns)']=R('JSON.stringify(_SI_SECTIONS.map(s=>[s.id,s.label,typeof s.render]))')==='[["today","Today","function"],["attention","Needs Attention","function"],["articles","Articles","function"],["skutable","SKU Table","function"]]';
+  o['four top-level sections in one list: today, attention, articles, skutable (ids, labels, render fns)']=R('JSON.stringify(_siSections().map(s=>[s.id,s.label,typeof s.render]))')==='[["today","Today","function"],["attention","Needs Attention","function"],["articles","Articles","function"],["skutable","SKU Table","function"]]';
   o['sub-views are Weekly Close, Ignored, Advanced (nothing lost) under Today, and Type & season under Articles']=R('JSON.stringify(_SI_SUBVIEWS.map(s=>s.id+":"+s.parent))')==='["weekly:today","ignored:today","advanced:today","typeseason:articles"]';
   const res=(id)=>JSON.parse(R('JSON.stringify(_siSecResolve('+JSON.stringify(id)+'))'));
   const same=(r,s,u)=>r.sec===s&&r.sub===u;
