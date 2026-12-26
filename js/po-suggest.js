@@ -36,7 +36,7 @@ function spoStop(){   // the page was left, or is drawn again: nothing goes on r
   const S=_spo;clearInterval(S.timer);S.timer=0;if(S.off)S.off.abort();if(S.eye)S.eye.disconnect();if(S.anim)S.anim.cancel();S.off=S.eye=S.anim=null;
 }
 /* What can change under the page without a word: a PO in memory, the library, the day, the age of the numbers. Looked at, never read from the database. */
-const _spoKey=()=>{const t=ponStockAt();return[_plibPosOk()?powPoSig(allPOs):'-',_siPktDate(0),t&&t[0],!!t&&powOld(t[0],Date.now())].join('|');};
+const _spoKey=()=>{const t=ponStockAt();return[_plibPosOk()?powPoSig(allPOs):'-',_siPktDate(0),_siLinesPartial()+_siFull.st,t&&t[0],!!t&&powOld(t[0],Date.now())].join('|');};
 function _spoTick(){if(!_spoHere()){spoStop();return;}if(document.hidden)return;const k=_spoKey();if(k!==_spo.key){_spo.key=k;_spoLoad();}}
 function _spoLoad(){if(!_spoHere())return Promise.resolve();const p=ponSellLoad();return p.then(()=>{_spo.key=_spoKey();spoPaint();});}
 
@@ -68,6 +68,7 @@ function _spoPaint(){
   const P=R.plan,s=P.state,n=G.n,lib=t=>`<a class="wb-link" ${stkpLibLink(_plibOwner()?'tags/load':'')}>${t}</a>`,note=(t,c)=>`<p class="wb-note${c?' '+c:''}">${t}</p>`;
   _spoPut('sum',!n.all?'Nothing needs a PO today.':`${_spoN(n.all,'product')} to make, ${n.late} already late.`);
   _spoPut('notes',(G.noSeason?note(`<b>${_spoN(G.noSeason,'product')} ${G.noSeason===1?'has':'have'} no season yet, so ${G.noSeason===1?'it is':'they are'} not counted here.</b> ${lib('Set the seasons in the Product Library')}`,'warn'):'')
+    +(!R.part?'':_siFull.st==='loading'?note('Reading the older sales.'):note(`<b>${_siFull.st==='failed'?'The older sales could not be read.':'Only the last 90 days of sales are read.'}</b> Products for next season, and products that were sold out all month, need the older sales and are not counted yet. <button type="button" class="wb-link" id="spo-older" data-do="older">Read the older sales</button>`))
     +(_plibPosOk()&&s.pos==='ok'?'':note('The POs did not load. Pieces that are already on order are not taken off, and a product with a draft can still be on this list.','warn'))
     +(s.ignore==='error'?note('The ignore list could not be read, so ignored products are shown too.','warn'):''));
   _spoTrain();
@@ -82,7 +83,7 @@ const _spoDot=r=>`<i class="wb-dot ${{late:'red',soon:'amber'}[r.it?r.late.level
 const _spoPic=r=>{const u=r.F&&_plibImg(r.F.img,160);return`<span class="wb-pic">${u?`<img src="${_ponEsc(u)}" alt="" loading="lazy" decoding="async">`:''}</span>`;};
 const _spoName=r=>r.F?r.F.name:r.it?r.it.name:r.m.name||r.code;
 function _spoRow(P,r){
-  const E=_ponEsc,it=r.it,F=r.F,id=E(r.code),pc=poFlowIsPc(),d=r.d,w=powWhy(r),z=it?Object.entries(powSizes(it)):[],lost=it&&it.lostDay>0&&!_siMoneyHidden()?`Losing up to ${_stkpRs(it.lostDay)} a day`:'';
+  const E=_ponEsc,it=r.it,F=r.F,id=E(r.code),pc=poFlowIsPc(),d=r.d,w=powWhy(r,_ponSellR.part),z=it?Object.entries(powSizes(it)):[],lost=it&&it.lostDay>0&&!_siMoneyHidden()?`Losing up to ${_stkpRs(it.lostDay)} a day`:'';
   const nm=`<b>${E(_spoName(r))}</b><small>${E([F&&F.colour,r.code].filter(Boolean).join(', '))}</small>`,go=d?`data-po="${E(d[0].fbKey||d[0].id)}"`:`data-go="${id}"`;
   const tags=(F&&!F.approved?'<span class="wb-tag">To approve</span>':'')+(r.list==='small'?'<span class="wb-tag">Small top-up</span>':'')+(d?`<span class="wb-tag">Draft ${E(d.map(p=>p.id).join(', '))}</span>`:'');
   const old=F&&F.oldies.length?`<small>Old PO still moving: ${F.oldies.slice(0,3).map(p=>E(p.id)).join(', ')}. Not counted.</small>`:'',lasts=!it?'':r.late.none?`${E(r.late.none.join(', '))} empty`:it.stock===0?'Sold out':r.late.low?`${r.late.low[0]?E(r.late.low[0])+', ':''}${_powDays(r.late.low[1])}`:'Not known';
@@ -132,9 +133,10 @@ function _spoClick(e){
   if(d.t!==undefined){if(d.t==='0')_spoHold('user',!_spo.hold.user);else _spoHop(Number(d.t));return;}
   if(d.f){Object.assign(_spo,{show:d.f,n:_SPO_MORE});_spoPaint();return;}
   if(d.z){_spo.open=_spo.open===d.z?'':d.z;_spoPaint();return;}
-  if(d.po){window.openPODetail(d.po);return;}
+  if(d.po){spoStop();window.openPODetail(d.po);return;}
   if(d.go){const r=G&&[...G.rows,...G.none].find(x=>x.code===d.go);if(r)ponOpen(powPrefill(r,_ponSellR.plan.today));return;}
   if(d.do==='more'){const n=_spo.n;_spo.n+=_SPO_MORE;_spoPaint();const x=document.querySelectorAll('#spo-list .spo-go')[n];if(x)x.focus({preventScroll:true});}
   if(d.do==='fresh')ponRefresh();
+  if(d.do==='older'){_siFullStart(true);_spoPaint();}   // the same read that "Make next" does when it is opened
   if(d.do==='again'){const p=ponSellAgain();_ponSellR={st:'load',wait:true,why:''};_spoPaint();Promise.all([p,_plibLoad('failed')]).then(_spoLoad);}
 }

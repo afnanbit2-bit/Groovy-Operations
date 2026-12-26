@@ -244,7 +244,7 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .spo-card .nm b{font-size:15px}
 .spo-card .why{display:flex;gap:8px;align-self:start;color:var(--wb-bad)}
 .spo-card .why b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
-.spo-page .why .wb-dot{margin-top:5px}
+.spo-page .why .wb-dot{margin-top:5px}.spo-card .wb-dot.red::after{animation:none}
 .spo-set .again{flex:none;display:grid;place-content:center;width:80px;margin-right:12px;text-align:center;font-size:13px;color:var(--wb-mute);border-inline:2px dashed var(--wb-edge)}
 .again b{font-size:20px;color:var(--wb-ink)}
 .spo-pc{grid-column:1/-1;font-weight:600}
@@ -283,11 +283,11 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
   .spo-head,.spo-bar{padding-inline:14px}.spo-page .wb-notes{margin-inline:14px}
   .spo-lh{display:none}
   .wb .spo-rows{display:grid;gap:10px;padding:0 14px;background:none;border:0}
-  .spo-row,.spo-row.nonum{grid-template-columns:52px repeat(3,minmax(0,1fr));gap:8px 12px;padding:12px;background:var(--wb-panel);border:1px solid var(--wb-line);border-radius:10px}
+  .spo-row,.spo-row.nonum{grid-template-columns:52px minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.5fr);gap:8px 12px;padding:12px;background:var(--wb-panel);border:1px solid var(--wb-line);border-radius:10px}
   .spo-row .rk{position:absolute;right:12px;top:10px}
   .spo-row .wb-pic{width:52px;height:60px}.spo-row .nm{grid-column:2/-1;padding-right:40px}.spo-row .why{grid-column:1/-1}
-  .spo-row .c>small{display:block}.spo-row .c:nth-of-type(3){grid-column:1/3}
-  .spo-row .mk{justify-self:stretch}.spo-pop{right:0;top:auto;bottom:100%;translate:0}
+  .spo-row .c>small{display:block}.spo-row .why+.c{grid-column:1/3}.spo-row .c{align-self:start}
+  .spo-row .mk{justify-self:stretch}.wb .mk button{min-height:32px;margin:0;padding:0;white-space:nowrap}.spo-pop{right:0;top:auto;bottom:100%;translate:0}
 }
 @media(min-width:1700px){
   .wb .spo-head h1{font-size:30px}.wb .spo-bar h2{font-size:20px}
@@ -297,6 +297,6 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
   .spo-row.nonum{grid-template-columns:54px 58px minmax(150px,1.2fr) minmax(200px,4.2fr)}
   .spo-row{min-height:76px;font-size:18px}.spo-row .wb-pic{width:58px;height:62px}.spo-row :is(.nm,.why) b,.spo-row .rk{font-size:18px}
   .wb .spo-card{width:400px;font-size:16px}.spo-card .wb-pic{width:58px;height:70px}.wb .spo-card :is(.nm,.why) b{font-size:18px}.spo-card .rk{font-size:24px}
-  #spo-more{margin-inline:28px}
+  .spo-page .why .wb-dot{margin-top:8px}#spo-more{margin-inline:28px}
 }
 @media(prefers-reduced-motion:reduce){.spo-track{will-change:auto}.spo-skel i{animation:none}}

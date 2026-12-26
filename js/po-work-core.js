@@ -151,7 +151,7 @@ function ponSell(R,code,open){   // open: the open POs of the product (ponFacts)
   const NO='No selling numbers yet';
   if(R.st!=='ok')return{cls:'',head:R.wait?'Reading the selling numbers':NO,say:[R.why],again:!!R.again};
   const P=R.plan,k=P.by.has(code)?code:code.replace(/-[TB]$/,''),it=P.by.get(k),m=P.missing.find(x=>x.code===k),n=x=>x==null?'Not known':Math.round(x).toLocaleString('en-US'),pc=x=>x==null?'Not known':n(x)+(x===1?' piece':' pieces');
-  if(!it||it.make==null)return{cls:'',head:NO,say:[(it&&it.why0||m&&m.why||'It is not in the stock list from Shopify')+'.',...m&&m.why==='No season yet'?['Set its season in the Product Library.']:[]],link:!!m&&m.why==='No season yet'};
+  if(!it||it.make==null)return{cls:'',head:NO,say:[powNoWhy(it&&it.why0||m&&m.why||'It is not in the stock list from Shopify',R.part)+'.',...m&&m.why==='No season yet'?['Set its season in the Product Library.']:[]],link:!!m&&m.why==='No season yet'};
   const d=it.days,mk=it.making,z=it.sizes.filter(x=>!x.off),L=powLate(it),day=_powDays;
   const dr=(open||[]).filter(p=>_powFlow(p)==='draft'),v={cls:'green',head:'Nothing to make now',say:[],item:it,make:it.make};
   if(!d.live)Object.assign(v,{cls:it.make>0?'amber':'green',head:'Out of season now',say:[`Its season starts in ${day(d.wait)}.`]});
@@ -167,13 +167,12 @@ function ponSell(R,code,open){   // open: the open POs of the product (ponFacts)
 
 /* ── Suggested POs: the plan's "Make next", late ones first ── */
 const POW_LEVELS=['late','soon','ok','next'],POW_TRAIN=12,POW_PRIO={late:'urgent',soon:'high'};
-const _POW_LISTS=['now','small','next'];                                    // the lists of "Make next" that can become a PO here. Bought-in products (order) and quantities that were never counted (empty) cannot
+const _POW_LISTS=['now','small','next'];                                    // the lists of "Make next" that can become a PO here. Bought-in products (order) and quantities that were never counted (empty) cannot. The plan has already left out what is ignored, retired, not made here, or has nothing to make
 /* P: the plan (stkPlanNow). fact(code) = {code, name, colour, img, approved, open, oldies} of the library, or null; skip(code): true = never a PO (cap, retired, jeans).
    rows = to make, in order, with a rank; drafts = a draft was made already; none = nothing is counted. Quantities are the plan's own. The order inside a level is the plan's. */
 function powSuggest(P,fact,skip){
   const rows=[],drafts=[],none=[],draftOf=F=>F?F.open.filter(p=>_powFlow(p)==='draft'):[];
   _POW_LISTS.forEach(list=>P.make[list].forEach(it=>{
-    if(!it.made||it.ignored||!(it.make>0))return;
     const F=fact(it.code),d=draftOf(F),r={code:it.code,list,it,F,late:powLate(it)};
     if(d.length)drafts.push(Object.assign(r,{d}));else rows.push(r);
   }));
@@ -187,7 +186,9 @@ function powSuggest(P,fact,skip){
 const powShow=(G,k)=>k==='all'?G.rows:k==='draft'?G.drafts:k==='none'?G.none:G.rows.filter(r=>k==='ok'?['ok','next'].includes(r.late.level):r.late.level===k);
 /* The words of one row: [what is wrong, more]. The more comes from the plan's own words (it.why, js/stock-calc.js), without what the row says anyway. */
 const _POW_SAID=['empty','pace','nopace','season','making','nopo','left'];
-const powWhy=r=>r.it?[r.late.head,r.it.why.filter(w=>!_POW_SAID.includes(w.k)).map(w=>w.t).slice(0,3)]:[r.m.why,[]];
+/* Only the last 90 days of sales are read at first (part): then "no sales last year" is not known, and must not be said. */
+const powNoWhy=(why,part)=>part&&/last year/.test(why||'')?'Its older sales are not read yet':why;
+const powWhy=(r,part)=>r.it?[r.late.head,r.it.why.filter(w=>!_POW_SAID.includes(w.k)).map(w=>w.t).slice(0,3)]:[powNoWhy(r.m.why,part),[]];
 function powPrefill(r,day){   // what New PO opens with
   const code=r.F?r.F.code:r.code;
   return r.it?{code,qty:r.it.make,sizes:powSizes(r.it),priority:POW_PRIO[r.late.level]||'normal',from:{rank:r.rank,date:day}}:{code};
@@ -197,4 +198,4 @@ const powPoSig=l=>(l||[]).map(p=>[p.fbKey||p.id,p.code,p.name,p.flow,p.poStatus,
 const powOld=(at,now)=>at!=null&&now-at>864e5;                              // stock numbers of more than 24 hours
 
 if(typeof module!=='undefined'&&module.exports)module.exports={PON_SZ,PON_WORK,PON_TEST,PON_CAP,PON_MAX,PON_PRIO,PON_REASON,PON_NEXT,ponBlank,ponLocked,ponSet,ponSizesOf,ponRatio,ponFacts,ponHold,ponPick,ponCapped,ponCheck,ponLeft,ponWarn,
-  ponFields,ponEmb,ponSame,ponOwns,ponDraft,PON_STARTED,PON_OTHER,ponFromPO,ponChanges,ponRecipe,ponSell,POW_SOON,POW_LEVELS,POW_TRAIN,powLate,powSizes,powSuggest,powShow,powWhy,powPrefill,powPoSig,powOld};
+  ponFields,ponEmb,ponSame,ponOwns,ponDraft,PON_STARTED,PON_OTHER,ponFromPO,ponChanges,ponRecipe,ponSell,POW_SOON,POW_LEVELS,POW_TRAIN,powLate,powSizes,powSuggest,powShow,powNoWhy,powWhy,powPrefill,powPoSig,powOld};

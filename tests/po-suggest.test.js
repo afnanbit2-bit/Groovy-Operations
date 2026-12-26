@@ -1,0 +1,121 @@
+/* Suggested POs without a page: the rules (js/po-work-core.js, required in node as it is), then the real screen over the real Inventory Intel, calculator and "Make next" with the invented
+   shop of tests/stock-plan-screens.test.js: the same products and quantities as "Make next", drafts, old numbers, a phone, who gets in. The page itself: tests/e2e/po-suggest.e2e.js. */
+'use strict';
+const fs=require('fs'),path=require('path'),vm=require('vm');
+const {suite,ROOT}=require('./harness'),{app}=require('./stock-plan-screens.test'),J=JSON.stringify;
+const SRC=f=>fs.readFileSync(path.join(ROOT,'js',f),'utf8'),CORE=SRC('po-work-core.js');
+const core=src=>{const m={exports:{}};new Function('module','require',src)(m,f=>require(path.join(ROOT,'js',f)));return m.exports;};
+const C0={console};vm.createContext(C0);vm.runInContext(SRC('stock-calc.js')+';this.stkPlan=stkPlan;',C0);
+const T='2026-12-26',P=o=>Object.assign({id:o.code,name:o.code,cat:'Winter tops',sub:'Hoodies',seasons:['winter','spring'],seasonOk:true,price:1000,launched:'2024-01-01',salesFrom:'2024-01-01',months:{},ord:0,rtd:0,lastSale:'2026-12-25',work:{},pos:[],sizes:[]},o);
+const Z=(z,q,sold)=>({z,q,on:sold==null?0:30,sold:sold||0,all:sold||0});   // sold in 30 days in stock
+const F=(code,x)=>Object.assign({code,name:code,approved:true,open:[],oldies:[]},x),draft=n=>({id:'PO-'+n,flow:2,poStatus:'reserved',qty:50});
+function checks(X){
+  const o={},one=p=>C0.stkPlan([P(Object.assign({code:'A1'},p))],T).items[0],lv=p=>X.powLate(one(p)),G=(l,f,skip)=>X.powSuggest(C0.stkPlan(l.map(P),T),f||(c=>F(c)),skip||(()=>false));
+  // ── late: making takes 10 days ──   60 sold in 30 days = 2 a day
+  o['late: a size is empty, also when the others are full']=(l=>l.level==='late'&&l.head==='Size M is empty'&&l.out)(lv({sizes:[Z('S',900,60),Z('M',0,60)]}));
+  o['late: all sold out']=lv({sizes:[Z('M',0,60)]}).head==='Sold out now';
+  o['late: 18 pieces at 2 a day end in 9 days, before the 10 of making']=(l=>l.level==='late'&&l.head==='Size M ends in 9 days'&&!l.out)(lv({sizes:[Z('S',900,60),Z('M',18,60)]}));
+  o['soon: 10 days is not late, 23 days is soon, 24 days (10 + 14) is not']=[20,46,48].map(q=>lv({sizes:[Z('M',q,60)]}).level).join()==='soon,soon,ok';
+  o['late: work makes it longer: 20 pieces are late when it is printed']=lv({work:{print:1},sizes:[Z('M',20,60)]}).level==='late';
+  o['next: its season has not started']=lv({seasons:['summer'],sizes:[Z('M',0,60)],months:{}}).level==='next';
+  o['a size that is not made here says nothing']=lv({sizes:[Z('M',900,60),Z('30',0,60)]}).level==='ok';
+  o['a product with only a pace of its own (last year) is judged as a whole']=(l=>l.level==='late'&&l.head==='The stock ends in 5 days')(X.powLate({making:{days:10},days:{live:true},stock:10,pace:2,sizes:[{z:'M',q:10,lasts:null}]}));
+  // ── the order: the plan puts what loses most first ──
+  const L=[{code:'B',sizes:[Z('M',60,60)]},{code:'C',price:5000,sizes:[Z('M',46,60)]},{code:'D',sizes:[Z('M',18,60)]},{code:'E',price:9000,sizes:[Z('M',0,60)]},{code:'N',seasons:['spring'],sizes:[Z('M',0)],months:{'2026-02':600,'2026-03':600,'2026-04':600}},{code:'S',sizes:[Z('M',0,6)]}];
+  let g=G(L);const plan=C0.stkPlan(L.map(P),T),codes=l=>l.map(r=>r.code).join();
+  o['order: late, soon, enough, next season; inside a group the order of the plan']=codes(g.rows)==='E,D,S,C,B,N'&&g.rows.map(r=>r.late.level).join()==='late,late,late,soon,ok,next'&&g.rows.map(r=>r.rank).join()==='1,2,3,4,5,6';
+  o['the plan itself had another order, so this was tested']=plan.make.now.map(i=>i.code).join()!=='E,D,C,B';
+  o['the counts are the lists']=J(g.n)===J({all:6,late:3,soon:1,ok:2,draft:0,none:0})&&['all','late','soon','ok','draft','none'].every(k=>X.powShow(g,k).length===g.n[k]);
+  o['train: late ones, without a top-up that is too small for a PO']=codes(g.train)==='E,D';
+  o['train: 12 at most']=G(Array.from({length:20},(x,i)=>({code:'K'+(10+i),sizes:[Z('M',0,60)]}))).train.length===12;
+  // ── what New PO opens with ──
+  o['prefill: the pieces of the plan, by size, and the priority']=g.rows.every(r=>{const p=X.powPrefill(r,T),it=plan.by.get(r.code);return p.qty===it.make&&Object.values(p.sizes).reduce((a,b)=>a+b,0)===(it.sizes.some(z=>z.make)?it.make:0)&&p.from.rank===r.rank&&p.from.date===T;})&&g.rows.map(r=>X.powPrefill(r,T).priority).join()==='urgent,urgent,urgent,high,normal,normal';
+  // ── left out ──
+  g=G([...L,{code:'CAP',cat:'Accessories',sizes:[Z('M',0,60)]},{code:'JEAN',cat:'Not made here',sizes:[Z('30',0,60)]},{code:'RET',retired:true,sizes:[Z('M',0,60)]},{code:'IGN',ignored:true,sizes:[Z('M',0,60)]},{code:'FULL',sizes:[Z('M',900,60)]}]);
+  o['left out: caps, jeans, retired, ignored, and nothing to make']=codes(g.rows)==='E,D,S,C,B,N';
+  // ── drafts ──
+  const f=c=>F(c,{D:{open:[draft(7)]},E:{open:[{id:'PO-8',flow:2,poStatus:'in_production',currentStage:'cutting',qty:5}]},C:{approved:false,oldies:[{id:'PO-3'}]},Q:{open:[draft(9)]}}[c]);
+  g=G([...L,{code:'Q',seasons:null,sizes:[Z('M',5,60)]},{code:'R',seasons:[],sizes:[Z('M',5,60)]},{code:'CAP2',seasons:null,sizes:[]}],f,c=>c==='CAP2');
+  o['a draft takes its product off the list and the train; a PO that is being cut does not']=codes(g.rows)==='E,S,C,B,N'&&codes(g.train)==='E'&&codes(g.drafts)==='D,Q'&&g.drafts[0].d[0].id==='PO-7'&&g.rows.map(r=>r.rank).join()==='1,2,3,4,5';
+  o['no season: counted apart, a cap is not among them']=codes(g.none)==='R'&&g.noSeason===1&&X.powWhy(g.none[0])[0]==='No season yet';
+  o['a product that is not approved, and one with an old PO, stay on the list']=g.rows.some(r=>r.code==='C'&&!r.F.approved&&r.F.oldies.length===1);
+  o['nothing to make: an empty list, no train']=(e=>!e.rows.length&&!e.train.length&&e.n.all===0)(G([{code:'FULL',sizes:[Z('M',900,60)]}]));
+  // ── words, changes, age ──
+  o['only 90 days of sales are read: "no sales last year" is not said']=X.powNoWhy('No sales in its season last year to go on',true)==='Its older sales are not read yet'&&X.powNoWhy('No season yet',true)==='No season yet'&&/last year/.test(X.powNoWhy('No sales in its season last year to go on',false));
+  const a=draft(1),sig=X.powPoSig([a]);
+  o['a PO that is new, started, cancelled, or has another quantity is a change; a note is not']=[[a,draft(2)],[Object.assign({},a,{entryStartedAt:5})],[Object.assign({},a,{poStatus:'cancelled'})],[Object.assign({},a,{qty:9})]].every(l=>X.powPoSig(l)!==sig)&&X.powPoSig([Object.assign({},a,{notes:'x'})])===sig;
+  o['old: more than 24 hours']=!X.powOld(0,864e5)&&X.powOld(0,864e5+1)&&!X.powOld(null,1e12);
+  // ── any shop ──   invented shops, always the same ones
+  let r=7,same=true;const rnd=n=>(r=r*16807%2147483647)%n;
+  for(let t=0;t<150;t++){
+    const l=Array.from({length:12},(x,i)=>({code:'X'+(10+i),price:500*(1+rnd(9)),seasons:[['winter'],['winter','spring'],['spring'],null][rnd(4)],ignored:!rnd(9),retired:!rnd(9),cat:rnd(8)?'Winter tops':'Accessories',months:{'2026-02':rnd(400),'2025-12':rnd(400)},sizes:['S','M','L'].map(z=>Z(z,rnd(90),rnd(5)?rnd(90):null))}));
+    const p=C0.stkPlan(l.map(P),T),d='X'+(10+rnd(12)),q=X.powSuggest(p,c=>F(c,c===d?{open:[draft(1)]}:{}),()=>false),all=[...q.rows,...q.drafts.filter(x=>x.it)];
+    for(const k of ['now','small','next']){const want=p.make[k].map(i=>i.code+':'+i.make),got=all.filter(x=>x.list===k).map(x=>x.code+':'+x.it.make);if(J([...want].sort())!==J([...got].sort()))same=false;
+      ['late','soon','ok','next'].forEach(v=>{const w=q.rows.filter(x=>x.list===k&&x.late.level===v).map(x=>x.code);if(J(w)!==J(p.make[k].map(i=>i.code).filter(c=>w.includes(c))))same=false;});}
+  }
+  o['150 invented shops: every product of the plan once, with the pieces of the plan, in its order']=same;
+  return o;
+}
+async function screen(o){   // the real screen; the page is the harness's stand-in
+  const b=app(Object.assign({hist:'ok'},o));await b.ready();
+  b.R('var _posLoadAt=1,_posLoadFailed=[];window.runTransaction=function(){};');
+  ['po-flow.js','po-work-core.js','po-new.js','po-suggest.js'].forEach(f=>vm.runInContext(SRC(f),b.A.ctx,{filename:f}));
+  b.R('poFlowIsPc=()=>'+(o&&o.phone?'false':'true')+';_siPoState="idle";');
+  if(o&&o.pos)b.R('allPOs='+J(o.pos)+';_plibM=null');
+  b.r=await b.R('ponSellLoad()');b.g=()=>b.R('powSuggest(_ponSellR.plan,_spoFact,_spoSkip)');
+  b.rowsHtml=()=>b.R('(()=>{const G=powSuggest(_ponSellR.plan,_spoFact,_spoSkip);return[...G.rows,...G.drafts,...G.none].map(x=>_spoRow(_ponSellR.plan,x)).join("");})()');
+  b.R('spoPaint=()=>{}');return b;
+}
+module.exports=async function(){
+  const s=suite('po-suggest');s.section('the rules');
+  const o=checks(core(CORE));Object.keys(o).forEach(k=>s.ok(k,o[k]===true));
+  s.section('each rule broken once');
+  const brk=(name,from,to,label)=>{
+    if(CORE.split(from).length!==2){s.ok('break "'+name+'": its text stands once',false);return;}
+    let r;try{r=checks(core(CORE.replace(from,to)));}catch(e){s.ok('break "'+name+'" is caught',true,'threw: '+e.message);return;}
+    const k=Object.keys(r).find(x=>x.startsWith(label));s.ok('break "'+name+'" is caught',!!k&&r[k]!==true,label);
+  };
+  brk('late counts the soon days',"low[1]<mk?'late'","low[1]<mk+POW_SOON?'late'",'soon:');
+  brk('drafts stay on the list',"if(d.length)drafts.push(Object.assign(r,{d}));else rows.push(r);","rows.push(r);",'a draft takes');
+  brk('late ones are not first',"at(a[0])-at(b[0])||","",'order:');
+  brk('the small top-ups ride',"&&r.list==='now').slice",").slice",'train: late ones');
+  brk('a cap is asked for its season',"if(skip(m.code))return;","",'no season:');
+
+  s.section('the same as "Make next" on the same data');
+  let b=await screen();s.ok('the numbers are there',b.r.st==='ok',J([b.r.st,b.r.why]));
+  const next=b.R('_stkpState().plan'),rows=k=>b.R('_stkpRows(_stkpState().plan,"make","'+k+'").map(i=>i.code+":"+i.make)'),mine=k=>b.g().rows.filter(r=>r.list===k).map(r=>r.code+':'+r.it.make);
+  s.ok('it is the same plan',next===b.r.plan);let n=0;
+  for(const k of ['now','small','next']){n+=rows(k).length;s.eq('the products and pieces of "'+k+'"',J(mine(k).sort()),J(rows(k).sort()));}s.ok('and there were some',n>1,n);
+  const html=b.html();s.ok('"Make next" draws the same pieces',b.g().rows.filter(r=>r.list==='now').every(r=>html.includes('>'+r.it.make.toLocaleString('en-US')+' piece')));
+  s.ok('a name is never markup',!/<img src=x/.test(b.rowsHtml())&&/&#60;img src=x/.test(b.rowsHtml()));
+  s.ok('no season: with a way to the library',b.g().noSeason>=1&&/No season yet/.test(b.rowsHtml()));
+  s.ok('money is the selling price only, as "Make next" shows it',!/cost|margin|profit/i.test(b.rowsHtml()));
+  s.ok('an unapproved product is on the list with a tag',b.g().rows.filter(r=>!r.F.approved).length===(b.rowsHtml().match(/To approve/g)||[]).length-b.g().none.filter(r=>r.F&&!r.F.approved).length);
+
+  s.section('a PO is made');
+  {const c=b.g().rows[0],reads=b.reads(),pre=b.R('_spoKey()');b.R('allPOs.unshift('+J({id:'PO-50',fbKey:'PO-50',code:c.code,name:c.F.name,qty:40,flow:2,poStatus:'reserved',stages:{},ts:Date.parse('2026-12-25'),createdAt:'2026-12-25'})+')');
+   b.R('allPOs[0].name=_plibModel().by.get('+J(c.code)+').name');s.ok('the change is seen without a read',b.R('_spoKey()')!==pre);
+   await b.R('ponSellLoad()');s.eq('its product is a draft now',J(b.g().drafts.map(r=>r.code)),J([c.code]));s.ok('and off the list and the train',![...b.g().rows,...b.g().train].some(r=>r.code===c.code));s.ok('the row shows the PO and opens it',/data-po="PO-50"/.test(b.rowsHtml())&&/Draft PO-50/.test(b.rowsHtml()));s.eq('no read of the database',b.reads(),reads);
+   b.R('allPOs[0].poStatus="cancelled"');await b.R('ponSellLoad()');s.ok('cancelled: the product is back',b.g().rows.some(r=>r.code===c.code)&&!b.g().drafts.length);
+   b.R('Object.assign(allPOs[0],{poStatus:"in_production",currentStage:"cutting",flow:undefined})');await b.R('ponSellLoad()');s.ok('an old PO is only a note',b.g().rows.some(r=>r.code===c.code)&&/Old PO still moving: PO-50/.test(b.rowsHtml()));}
+
+  s.section('numbers that are missing or old');
+  b=await screen({lib:false});s.ok('no library copy: no list, and a reason',b.r.st==='nolib'&&!!b.r.why,J(b.r));
+  b=await screen();const at=x=>b.R('_siSnapshot.snapshot_at='+J(x)+';ponFreshHtml(Date.parse("2026-12-26T07:00:00Z"))');
+  s.ok('two hours old: the time, no warning',/26 Dec 10:00 PKT/.test(at('2026-12-26T05:00:00Z'))&&!/24 hours/.test(at('2026-12-26T05:00:00Z')));s.ok('26 hours old: a warning',/more than 24 hours old/.test(at('2026-12-25T05:00:00Z')));
+  s.ok('no time on the count: its day, and old after a day more',/25\/12\/2026/.test(at(null))&&!/24 hours/.test(at(null)));
+  b.R('_siLinesScope="window"');const w=await b.R('ponSellLoad()');s.ok('only the last 90 days are read: said',w.part===true);
+
+  s.section('Refresh');
+  {b=await screen();const calls=[];b.A.ctx.__calls=calls;b.R('currentPage="po-suggest";siRefresh=async o=>{__calls.push(o);return{read:[]};}');await Promise.all([b.R('ponRefresh()'),b.R('ponRefresh()')]);
+   s.eq('one refresh of Inventory Intel for two presses, allowed on this page',J(calls),J([{anywhere:true}]));s.ok('nothing newer is said',/nothing newer/.test(b.R('_ponFresh.say')));
+   b.R('siRefresh=async()=>({error:"meta"})');await b.R('ponRefresh()');s.ok('a refresh that fails is said, and the plan stays',b.R('_ponFresh.bad')&&b.R('_ponSellR.st')==='ok');}
+  {const c=app({hist:'ok'});await c.ready();c.R('currentPage="po-suggest"');s.eq('without that, the refresh stays Inventory Intel\'s own',J(await c.R('siRefresh()')),J({skipped:'not-ready'}));}
+
+  s.section('phone, and who');
+  b=await screen({phone:true});{const h=b.rowsHtml(),G=b.g();s.ok('phone: it says to make it on a PC, and nothing opens New PO',(h.match(/Make it on a PC/g)||[]).length===G.rows.length+G.none.length&&!/data-go/.test(h));}
+  {const src=SRC('po-suggest.js');s.ok('no browser dialogs, no listener on the database, no writing',!/\b(alert|confirm|prompt)\(|onSnapshot|setDoc|updateDoc|runTransaction|getDocs/.test(src));
+   s.ok('it never works out a quantity',!/stkMake|\bmake\s*[*+-]/.test(src));s.ok('"Garment dye" is the only word for it',!/wash/i.test(src));}
+  const m={innerHTML:''};b.A.ctx.__m=m;b.R('session.u="arfat";spoRenderPage(__m)');s.ok('for nobody else',/Only Afnan, Ammar and Mustafa/.test(m.innerHTML));
+  return s;
+};

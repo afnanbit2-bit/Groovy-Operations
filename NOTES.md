@@ -1096,5 +1096,20 @@
 - The PO page still says "Washing job" for the job copy (js/pos.js, held by the golden test).
 - Headless Chromium has no PDF viewer: the Preview frame is white in the e2e pictures.
 ### Next
-- Suggested POs: `ponOpen(prefill)`, and css/workbench.css is made to be used again.
 - No rules change needed.
+
+## Suggested POs (26 Dec 2026, branch claude/project-thread-gv9usw, sw v529)
+### Decisions
+- Rules of New PO and Suggested POs are in js/po-work-core.js (no page, node can require it), so they can move to another framework.
+- One rule for "late" (`powLate`) for the list and for New PO's selling panel.
+- Small top-ups (under 30) are on the list after the POs of their group, not on the train. Next season stands under "Enough".
+- Older sales (all lines) are read only when somebody presses the button; until then the page says what is missing.
+### Files touched
+- js/po-work-core.js, js/po-suggest.js (new); js/po-new.js (rules moved out, `ponRefresh`, `ponStockAt`, `ponFreshHtml`, `ponSellAgain`), js/shopify.js (`siRefresh({anywhere:true})`), js/shared.js (menu, page, title), css/workbench.css (`.spo-`, `.wb-fresh`), index.html, sw.js.
+- tests/po-suggest.test.js, tests/e2e/po-suggest.e2e.js, tests/e2e/po-app.js (set-up shared with po-new.e2e.js).
+### Gotchas
+- `ponSellLoad` works with 90 days of sales; "Make next" waits for all of them. Without the older sales "no sales last year" is not known (`powNoWhy`).
+- Changing the page ends the wait of `loadShopifyData`, not its reads: `ponSellLoad` follows them again.
+- A PO changed in place does not rebuild the library list by itself: `ponSellLoad` does it (`powPoSig`).
+### Next
+- Owner: should the page read the older sales by itself, as "Make next" does?

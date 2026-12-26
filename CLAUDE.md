@@ -93,7 +93,7 @@ Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Fir
 | The Board | docs/claude/the-board.md | js/theboard.js |
 | Embellishments, fabric engine, cutting | docs/claude/embellishments-fabric.md | fabric issue, cutting integrity, number burn, embroidery codes |
 | Production Ops | docs/claude/production-ops.md | js/ph-*.js modules, marks, instructions, Urdu-first |
-| PO flow redesign (flow:2), New PO, PO print | docs/claude/po-flow.md | js/po-new.js, PO creation, data entry, make-live, PO printing |
+| PO flow redesign (flow:2), New PO, Suggested POs, PO print | docs/claude/po-flow.md | js/po-new.js, js/po-suggest.js, js/po-work-core.js, PO creation, data entry, make-live, PO printing |
 | QC Department | docs/claude/qc-department.md | QC phases/M0-M1 |
 | Product Library, the daily Shopify copy (`shopify_articles`) | docs/claude/product-library.md | js/product-library.js, js/product-library-edit.js, shopify-catalog-sync.js |
 | Pattern Hub | docs/claude/pattern-hub.md | js/patterns.js |

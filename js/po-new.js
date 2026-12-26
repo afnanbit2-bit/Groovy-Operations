@@ -108,7 +108,7 @@ function ponSellLoad(){
       else if(r.st==='hist')await(_siHistPromise||_siAxEnsureHistory());
       else break;
     }
-    return r.st==='ok'?{st:'ok',plan:r.plan}:r.st==='nostock'?no('nostock',"Today's stock count from Shopify is not here yet."):r.st==='nolib'?no('nolib','The Product Library is not on this device yet.',true)
+    return r.st==='ok'?{st:'ok',plan:r.plan,part:_siLinesPartial()}:r.st==='nostock'?no('nostock',"Today's stock count from Shopify is not here yet."):r.st==='nolib'?no('nolib','The Product Library is not on this device yet.',true)
       :r.st==='few'?no('few',`Only ${r.plan.state.sizeDays} of the last ${STK.inStock} days have a stock count by size, and ${STKD_KNOWN} are needed.`):r.st==='broken'?no('broken','The count could not be made.',true):no('histerr','The stock history could not be read.',true);
   })().catch(e=>{console.warn('[new po] selling numbers:',e&&e.message);return{st:'fail',why:'The stock and the sales could not be loaded.',again:true};}).then(r=>{_ponSellR=r;_ponSellRun=null;return r;});
   return _ponSellRun;
