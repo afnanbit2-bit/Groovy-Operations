@@ -1,5 +1,5 @@
 /* QC Department, phase 2 (16 Dec 2026): the page shell and its tabs. Page id `qc-dept`, ONE renderPage line in js/shared.js.
-   Names: qcd / _qcd / QCD_, CSS .qcd- (one block in css/main.css). Classic script, loaded after js/ph-mod-afloat.js (it reuses that file's loaders
+   Names: qcd / _qcd / QCD_, CSS .qcd- (one block in css/main.css). Classic script, loaded after js/qc-shared.js (it reuses its loaders
    and its pure model: phqcLoadPos, phqcModel, phqcImage; and js/ph-core.js phQcTolerance) -- every cross-file call is typeof-guarded and fails closed.
 
    WHO (by USERNAME, never by role; fails closed):
@@ -8,7 +8,7 @@
      claude (the QA harness, claude@groovy.op): every tab, READ-ONLY (QCD_VIEW: receive and dispRecord false; no write control is drawn, every writer refuses)
      anyone else (Arfat, Raees, Umair, Sami ...)   nothing: no nav entry, the page says so
    WHAT: the Live POs tab is the list of NEW-STYLE (flow:2) POs at QC and those closed in the last 7 days. It decides nothing itself: stage,
-   received total and tolerance come from js/ph-core.js through phqcModel (js/ph-mod-afloat.js). The Live POs tab and the PO detail also
+   received total and tolerance come from js/ph-core.js through phqcModel (js/qc-shared.js). The Live POs tab and the PO detail also
    write, behind qcdCan: receiving (phQcStartReceiving, phQcAddLot), closing / reopening a PO (phQcClose, phQcReopen), and voiding a lot or an entry (phQcVoidLot, qcwVoidEntry). The other
    four tabs HOST the classic screens (js/production.js paints into #qcd-host while the department hosts them). */
 
@@ -364,7 +364,7 @@ function qcdLiveRepaint(){
   if(!host)return true;
   if(_qcd.detail){
     // an open sheet / dialog rebuilds from its own state (_qcdUi), so only a FOCUSED field blocks the rebuild there
-    if(_qcdUi.sheet||_qcdUi.dlg){
+    if(_qcdUi.sheet||_qcdUi.dlg||_qcdCutDlgOpen()){
       if(_qcdFocused(host)){_qcdWarnZone();return false;}
     }else if(_qcdDirty(host))return false;
     _qcdRepaintDetail();return true;
@@ -394,7 +394,7 @@ function _qcdWarnZone(){
 /* ── opening and leaving the detail ──────────────────────────────────── */
 function qcdOpenPO(id,opts){
   if(!QCD_PO_RE.test(String(id))||!qcdCan('tab:live'))return false;
-  _qcd.tab='live';_qcd.detail=id;_qcdUi.sheet=null;_qcdUi.dlg=opts&&opts.close&&qcdCan('receive')?{kind:'close',reason:'',cause:'',msg:''}:null;
+  _qcd.tab='live';_qcd.detail=id;_qcdUi.sheet=null;_phqcDlg=null;_phqcFlash=null;_qcdUi.dlg=opts&&opts.close&&qcdCan('receive')?{kind:'close',reason:'',cause:'',msg:''}:null;
   _qcdSetHash('#qc/'+id);
   if(typeof qclConflictClear==='function')qclConflictClear();
   if(typeof qclWantEntries==='function')qclWantEntries(id);   // QC M3: the entry log of this PO (one listener, torn down on Back / leaving)
@@ -402,7 +402,7 @@ function qcdOpenPO(id,opts){
   return true;
 }
 function qcdBack(){
-  _qcd.detail='';_qcdUi.sheet=null;_qcdUi.dlg=null;_qcdSetHash('');
+  _qcd.detail='';_qcdUi.sheet=null;_qcdUi.dlg=null;_phqcDlg=null;_phqcFlash=null;_qcdSetHash('');
   if(typeof qclConflictClear==='function')qclConflictClear();
   if(typeof qclStopEntries==='function')qclStopEntries();
   qcdPaintTabs();qcdPaintBody();
@@ -506,6 +506,56 @@ function qcdClosePlan(rc,u){
   return mgr?{kind:'short',why:''}:{kind:'blocked',why:ov?'Close over: ask an owner or Mustafa':'Close short: ask an owner or Mustafa'};
 }
 
+/* ── Lock cut now / Replace the cut snapshot / Adopt old receipts (26 Dec 2026) ───────────────────────────────────────────────────────
+   The three PO actions the Production Ops Afloat POs page (removed 26 Dec 2026) had and this screen did not. NOTHING here is new logic: the rules are
+   phqcCutActions (who sees which, and why one is drawn disabled), the confirm dialogs and their wording are js/qc-confirms.js
+   (phqcLockAsk / phqcRelockAsk / phqcAdoptAsk, the same two-step overrides, the same Urdu pairs), the writers are phQcLockCut, phQcRelock
+   and phQcAdoptLegacy with the revision the person confirmed. This file only (1) says where a button sits, (2) is the HOST the dialogs
+   paint through (QCD_HOST: repaint this detail, find a PO's model row from this screen's own reads, close the receive sheet when one
+   opens), and (3) shows the two facts that explain the buttons (the cut drifted from the lock; old Packing receipts not adopted yet). */
+const QCD_HOST=Object.freeze({
+  paint:function(){if(typeof phqcPosNow==='function')_qcd.pos=phqcPosNow();_qcdRepaintDetail();if(typeof _phqcFocusPending==='function')_phqcFocusPending();},
+  find:function(id){return _qcdTile(id);},
+  opened:function(){_qcdUi.sheet=null;_qcdUi.dlg=null;}
+});
+// The model row (phqcModel's tile: po, recon, rec, exp, lots ...) of one PO from THIS screen's reads; null until the POs are read.
+function _qcdTile(id){
+  const p=_qcd.pos;
+  if(!p||!Array.isArray(p.rows)||typeof phqcModel!=='function')return null;
+  const rc=_qcdStage('recon'),lt=_qcdStage('lots');
+  const jobs=typeof phGet==='function'?phGet('jobs'):{ok:false};
+  const m=phqcModel(p.rows,rc.ok?rc.rows:null,lt.ok?lt.rows:null,{jobs:jobs&&jobs.ok?jobs.rows:null});
+  return m.tiles.filter(function(t){return t.id===id;})[0]||null;
+}
+function _qcdCutDlgOpen(){return!!_qcd.detail&&typeof _phqcDlg!=='undefined'&&!!_phqcDlg&&_phqcDlg.poId===_qcd.detail;}
+// The three buttons, in the action bar after Reopen. A refused one is drawn disabled with its reason beside it (as the Afloat page did).
+function _qcdCutBar(bar,id,t){
+  if(!t||typeof phqcCutActions!=='function')return;
+  const a=phqcCutActions(t,_qcdUser());
+  const one=function(act,label,ask,st){
+    const b=_qcdEl('button','qcd-btn');b.type='button';phI18nSet(b,label);b.setAttribute('data-qcd-act',act);b.id='qcd-act-'+act;
+    if(st.on)b.addEventListener('click',function(){ask(id,b.id);});
+    else{b.disabled=true;b.setAttribute('aria-disabled','true');b.setAttribute('aria-describedby','qcd-act-'+act+'-why');}
+    bar.appendChild(b);
+    if(!st.on){const w=_qcdEl('span','qcd-note');phI18nSet(w,phI18nD(st.why));w.id='qcd-act-'+act+'-why';bar.appendChild(w);}
+  };
+  if(a.lock)one('lock',phI18nD('afloat.a_lock'),phqcLockAsk,a.lock);
+  if(a.relock)one('relock',phI18nD('afloat.a_relock'),phqcRelockAsk,a.relock);
+  if(a.adopt)one('adopt',phI18nD('afloat.a_adopt',{n:a.adopt.seq}),phqcAdoptAsk,a.adopt);
+}
+// Under the header: the line a write left behind (the Afloat page's "flash"), the cut-drift band, and the old-receipts note: what the buttons act on.
+function _qcdCutNotes(id,t){
+  if(!t)return null;
+  const box=_qcdEl('div','qcd-cutnotes');box.setAttribute('data-qcd-cutnotes',id);
+  const line=function(cls,x){const p=_qcdEl('p','qcd-note '+cls);phI18nSet(p,x);box.appendChild(p);return p;};
+  if(typeof _phqcFlash!=='undefined'&&_phqcFlash&&_phqcFlash.poId===id){const f=line('qcd-cut-flash',_phqcFlash.text);f.id='qcd-cut-flash';f.setAttribute('role','status');}
+  if(t.exp&&t.exp.drift)line('qcd-cut-drift',phI18nD('afloat.band_drift',{list:t.exp.drift.sizes.map(function(x){return x.size+' '+x.lock+' → '+x.live;}).join(', ')}));
+  const lg=typeof phqcLegacyPlan==='function'?phqcLegacyPlan(t.po,t.recon):null;
+  if(lg&&lg.total>0)line('qcd-cut-legacy',phI18nD('afloat.legacy',{n:lg.total}));
+  if(lg&&lg.adopted>0)line('qcd-cut-legacy-done',phI18nD('afloat.legacy_adopted',{n:lg.adopted}));
+  return box.firstChild?box:null;
+}
+
 /* ── loading the detail's data ── */
 function _qcdPoOf(id){
   const rows=_qcd.pos&&Array.isArray(_qcd.pos.rows)?_qcd.pos.rows:null;
@@ -548,6 +598,7 @@ function _qcdDetailData(id){
 /* ── the screen ── */
 function _qcdPaintDetail(host){
   while(host.firstChild)host.removeChild(host.firstChild);
+  if(typeof phqcSetHost==='function')phqcSetHost(QCD_HOST);   // the shared confirm dialogs (js/qc-confirms.js) paint through this screen
   const id=_qcd.detail,a=qcdAccess();
   const back=_qcdEl('button','qcd-btn','← Back to Live POs');back.type='button';
   back.addEventListener('click',qcdBack);
@@ -595,7 +646,10 @@ function _qcdPaintDetail(host){
     const ro=_qcdEl('button','qcd-btn','Reopen');ro.type='button';ro.setAttribute('data-qcd-act','reopen');
     ro.addEventListener('click',function(){qcdDlgOpen({kind:'reopen'});});bar.appendChild(ro);
   }
+  const ct=_qcdTile(id);   // read once per paint: the model row the three cut actions and their notes judge
+  _qcdCutBar(bar,id,ct);
   head.appendChild(bar);
+  const cn=_qcdCutNotes(id,ct);if(cn)head.appendChild(cn);
   left.appendChild(head);
   // receive sheet (inline on a desktop, bottom sheet on a phone)
   if(_qcdUi.sheet&&canRecv&&!closed)left.appendChild(_qcdSheetEl(d));
@@ -608,6 +662,8 @@ function _qcdPaintDetail(host){
   wrap.appendChild(left);wrap.appendChild(right);
   host.appendChild(wrap);
   if(_qcdUi.dlg)host.appendChild(_qcdDlgEl(d));
+  if(_qcdCutDlgOpen()&&ct)host.appendChild(_phqcDlgNode(ct,{}));   // a cut action's confirm (js/qc-confirms.js)
+  if(typeof _phqcFocusPending==='function')_phqcFocusPending();
 }
 function _qcdBundleCard(d){
   const card=_qcdEl('div','qcd-card qcd-btable');
@@ -755,7 +811,7 @@ function qcdSheetOpen(bundleId){
   if(!d||!d.po)return false;
   const b=d.bundles&&d.bundles.state==='ok'?qcdBundleTable(d.bundles.rows,d.lots).rows:[];
   const row=bundleId?b.filter(function(r){return r.id===String(bundleId);})[0]:null;
-  _qcdUi.dlg=null;
+  _qcdUi.dlg=null;_phqcDlg=null;
   _qcdUi.sheet={bundle:row?row.id:'',size:row?row.size:'',pcs:row&&row.exp-row.recv>0?String(row.exp-row.recv):'',note:'',msg:''};
   _qcdRepaintDetail();
   return true;
@@ -862,7 +918,7 @@ async function qcdReceiveSave(btn){
 /* ── the three dialogs: close (ready / short / blocked), void, reopen ── */
 function qcdDlgOpen(x){
   if(!qcdCan('receive')&&x.kind!=='reopen')return false;
-  _qcdUi.sheet=null;
+  _qcdUi.sheet=null;_phqcDlg=null;
   _qcdUi.dlg=Object.assign({reason:'',cause:'',msg:''},x);
   _qcdRepaintDetail();
   return true;

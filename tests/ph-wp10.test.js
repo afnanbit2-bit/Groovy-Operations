@@ -233,7 +233,7 @@ module.exports=async function(){
     let r;try{r=checks(S2);}catch(e){r={};}
     names.forEach(n=>{const k=NAMES.filter(x=>x.indexOf(n)===0)[0]||n;s.ok('revert '+label+' -> fails: '+k.slice(0,80),r[k]!==true);});
   };
-  brk('default tab = first tab for everyone','ui',"if(!_phUiCanManage(u)){\n    for(let i=0;i<l.length;i++)if(l[i].id==='cutting')return l[i];\n    for(let i=0;i<l.length;i++)if(l[i].id==='afloat')return l[i];   // QC5: the QC floor lands on Afloat POs (his only tab)\n  }","",['1 default: Kashif (uzaib) lands']);
+  brk('default tab = first tab for everyone','ui',"if(!_phUiCanManage(u)){\n    for(let i=0;i<l.length;i++)if(l[i].id==='cutting')return l[i];\n  }","",['1 default: Kashif (uzaib) lands']);
   brk('floor overview not short','monitor',"if(!ctx.canManage)return _phmFloorOverview(host,ctx);","",['1 overview: Kashif']);
   brk('bidi isolates dropped','i18n',"return(iso===undefined?lang==='ur':iso)?_phI18nIsolate(_phI18nStr(v)):_phI18nStr(v);","return _phI18nStr(v);",['4 bidi: "Sep 2026"','4 bidi: "PO-105"','4 bidi: "Alam22"','4 bidi: a number parameter']);
   brk('English fallback gets isolates','i18n',"return _phI18nFill(raw,params,want,want==='ur'&&!!e.ur);","return _phI18nFill(raw,params,want);",['4 bidi: an English fallback']);

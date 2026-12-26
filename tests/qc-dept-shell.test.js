@@ -59,7 +59,8 @@ function loadPage(user,opts){
   const dom=domkit.install(ctx);
   ctx.console={warn(){},log(){},error(){}};
   // the afloat module's own helpers the picture chain asks for (not under test)
-  vm.runInContext(read('js/ph-mod-afloat.js'),ctx,{filename:'ph-mod-afloat.js'});
+  vm.runInContext(read('js/qc-shared.js'),ctx,{filename:'qc-shared.js'});
+  vm.runInContext(read('js/qc-confirms.js'),ctx,{filename:'qc-confirms.js'});
   vm.runInContext(opts.src||read('js/qc-dept.js'),ctx,{filename:'qc-dept.js'});
   ctx.window.showPage=function(id){ctx.currentPage=id;return Promise.resolve();};
   if(opts.start)ctx.phQcStartReceiving=async function(id){calls.start.push(id);return opts.start(id);};
@@ -343,7 +344,7 @@ module.exports=async function(){
     }
     brk('legacy POs listed','if(!isClosed&&t.stage!==\'qc\')return null;','if(false)return null;',bad=>{
       const ctx=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-i18n.js'],globals:{currentPage:'x',db:{}}}).ctx;
-      vm.runInContext(read('js/ph-mod-afloat.js'),ctx);vm.runInContext(bad,ctx);
+      vm.runInContext(read('js/qc-shared.js'),ctx);vm.runInContext(read('js/qc-confirms.js'),ctx);vm.runInContext(bad,ctx);
       const fx=fixture();
       const ids=JSON.parse(vm.runInContext('JSON.stringify(qcdBuild({state:"ok",rows:'+J(fx.pos)+'},'+J(fx.recon)+','+J(fx.lots)+','+NOW+').rows.map(r=>r.id))',ctx));
       return ids.indexOf('PO-381')<0;

@@ -249,7 +249,7 @@ async function observer(mut){
   const L=installLive(w.S,dev.fsst,ctx);
   ctx.history={replaceState(){}};
   ctx.window.showPage=function(id){ctx.currentPage=id;return Promise.resolve();};
-  ['js/ph-mod-afloat.js','js/qc-dept.js','js/qc-live.js'].forEach(f=>{
+  ['js/qc-shared.js','js/qc-confirms.js','js/qc-dept.js','js/qc-live.js'].forEach(f=>{
     let src=read(f);((mut||{})[f]||[]).forEach(([x,y])=>{if(src.indexOf(x)<0)throw new Error('mutation target missing in '+f+': '+x);src=src.split(x).join(y);});
     vm.runInContext(src,ctx,{filename:f});
   });

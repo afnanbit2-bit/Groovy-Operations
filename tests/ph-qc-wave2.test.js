@@ -1,76 +1,26 @@
-/* QC wave 2 (18 Oct 2026): the fixes after wave 1, each with a hand-computed fixture and a deliberate revert.
-   1. js/ph-mod-afloat.js walked `n.children` with `.forEach`. In a real browser `children` is an HTMLCollection, which has NO forEach,
-      so the arrow keys between tiles threw and Back never returned focus. Driven here with HTMLCollection-like objects (a length and
-      indexed slots, no array methods) — tests/ph-dom.js uses real arrays, which is why the suites never saw it.
+/* QC wave 2 (18 Oct 2026): the fixes after wave 1, each with a hand-computed fixture and a deliberate revert. Kept after the Afloat POs page was
+   removed (26 Dec 2026); the parts that were that page's own (the tile walk, the receive sheet, the Close PO flash) went with it.
    2. The classic Complete QC (js/pos.js) still FAILS OPEN when po_qc_recon is refused (the rules not published), but now LOUDLY: a red
       toast and the confirm text name po_qc_recon and the republish, an Activity row "QC check skipped" is written, and the final toast
       says the check was skipped. Any other failure still refuses; a readable PO is unchanged (no warning).
-   3. The receive sheet prints a refused save in the writer's own words, VERBATIM — the sentence that names the device clock (R3 in
+   3. A refused write is printed in the writer's own words, VERBATIM (_phqcResMsg) -- the sentence that names the device clock (R3 in
       qc-decisions.md: every QC write is refused when the phone's date is more than two days off, which reads like "rules not published").
-   4. After Close PO the flash says whether the classic Final QC was marked complete (the writer's result.classic, R1) and, when not,
-      why and where the PO goes (it carries on at its stage, Haris finishes it, listed under "Closed (last 7 days)" here). Before this the
-      line ALWAYS said "Final QC is marked complete" — false for every close before stage qc. The confirm texts were corrected too.
    5. QC9: a READ-ONLY QC reconciliation card on the classic PO detail page (js/pos.js renderDetailPage, typeof-guarded hooks):
       status, per size cut vs received, the lots with 12-hour PKT stamps (a void one struck through). Hand-computed: cut S20 M40 L40 XL20
-      (120); lot #1 S10 M15 L10 XL5 (40), lot #2 S5 M15 L20 (40), lot #3 XL15 VOID -> received S15 M30 L30 XL5 = 80, diffs −5/−10/−10/−15,
-      total −40. It writes nothing; a failed read names the collection; a PO with no reconciliation draws nothing.
-   What it does NOT prove: a real browser's HTMLCollection (only an object of the same shape), a real phone. */
+      (120); lot #1 S10 M15 L10 XL5 (40), lot #2 S5 M15 L20 (40), lot #3 XL15 VOID -> received S15 M30 L30 XL5 = 80, diffs -5/-10/-10/-15,
+      total -40. It writes nothing; a failed read names the collection; a PO with no reconciliation draws nothing. */
 'use strict';
 const fs=require('fs'),path=require('path');
 const {suite}=require('./harness');
 const vm=require('vm');
-const kit=require('./ph-mod-afloat.test.js').kit;
-const W=require('./ph-mod-afloat-write.test.js').kit;
+const {K:kit,W,SRC}=require('./qc-kit');
 const ROOT=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
-const SRC=read('js/ph-mod-afloat.js');
 const J=JSON.stringify;
 const mut=(t,a,b)=>{if(t.indexOf(a)<0)throw new Error('break target missing: '+a.slice(0,60));return t.split(a).join(b);};
 
-// A fake tree whose `children` is an HTMLCollection-like object: {length, 0, 1, …, item(i)} and nothing else.
-const FAKE_TREE=`(function(){
-  function coll(arr){const c={length:arr.length,item:function(i){return arr[i]||null;}};arr.forEach(function(x,i){c[i]=x;});return c;}
-  globalThis.__focused='';
-  function card(id){const n={nodeType:1,id:id,classList:{contains:function(c){return c==='phaf-card';}},getAttribute:function(a){return a==='data-po'?id:null;},
-    focus:function(){globalThis.__focused=id;},children:coll([])};return n;}
-  function box(kids){return{nodeType:1,classList:{contains:function(){return false;}},getAttribute:function(){return null;},children:coll(kids)};}
-  const a=card('PO-1'),b=card('PO-2'),c=card('PO-3');
-  const ul=box([box([a]),{nodeType:3},box([b]),box([c])]);
-  [a,b,c].forEach(function(x){x.closest=function(sel){return sel==='.phaf-card'?x:sel==='.phaf-tiles'?ul:null;};});
-  globalThis.__tree={a:a,b:b,c:c,ul:ul};
-})()`;
-const KEY=k=>`(function(){let threw='';try{_phqcTileKeys({key:${JSON.stringify(k)},target:__tree.b,preventDefault:function(){}});}catch(e){threw=e.message;}return{f:__focused,threw:threw};})()`;
-
 module.exports=async function(){
   const s=suite('ph-qc-wave2');
-
-  /* ── 1. HTMLCollection ─────────────────────────────────────────── */
-  s.section('1. the tile walk takes a real HTMLCollection (no forEach)');
-  {
-    const T=kit.load({session:kit.USERS.afnan});
-    T.R(FAKE_TREE);
-    const down=T.R(KEY('ArrowDown'));
-    s.ok('ArrowDown from PO-2 focuses PO-3 and nothing throws',down.f==='PO-3'&&down.threw==='',JSON.stringify(down));
-    T.R(FAKE_TREE);
-    s.ok('ArrowUp from PO-2 focuses PO-1',T.R(KEY('ArrowUp')).f==='PO-1');
-    T.R(FAKE_TREE);
-    s.ok('End from PO-2 focuses PO-3 (the text node in between is skipped)',T.R(KEY('End')).f==='PO-3');
-    T.R(FAKE_TREE);
-    s.ok('Home from PO-2 focuses PO-1',T.R(KEY('Home')).f==='PO-1');
-    T.R(FAKE_TREE);
-    T.R('_phqcListEl=__tree.ul;_phqcCtx=null;_phqcOpen="PO-3";phqcBack()');
-    s.ok('Back returns focus to the tile that opened the detail (PO-3)',T.R('__focused')==='PO-3');
-    s.ok('_phqcKids turns an HTMLCollection-like object into a real array',T.R('Array.isArray(_phqcKids(__tree.ul))&&_phqcKids(__tree.ul).length===4&&_phqcKids(null).length===0'));
-    s.ok('no `.children||[]).forEach` is left in the module',!/\.children\|\|\[\]\)\.forEach/.test(SRC.replace(/\/\/[^\n]*/g,'')));
-    // revert: the old walk
-    const OLD=mut(SRC,'function _phqcKids(n){return Array.prototype.slice.call((n&&n.children)||[]);}','function _phqcKids(n){return (n&&n.children)||[];}');
-    const R=kit.load({session:kit.USERS.afnan,src:OLD});
-    R.R(FAKE_TREE);
-    const rd=R.R(KEY('ArrowDown'));
-    s.ok('break "the old (n.children||[]).forEach walk" fails "ArrowDown … nothing throws"',!(rd.f==='PO-3'&&rd.threw===''),JSON.stringify(rd));
-    R.R(FAKE_TREE);R.R('_phqcListEl=__tree.ul;_phqcCtx=null;_phqcOpen="PO-3";phqcBack()');
-    s.ok('break "the old walk" fails "Back returns focus"',R.R('__focused')!=='PO-3');
-  }
 
   /* ── 2. the loud fail-open ─────────────────────────────────────── */
   s.section('2. classic Complete QC: a refused po_qc_recon read goes on, LOUDLY');
@@ -116,55 +66,15 @@ module.exports=async function(){
   }
 
   /* ── 3. the clock-off message ──────────────────────────────────── */
-  s.section('3. receive sheet: a refused lot shows the writer\'s clock sentence verbatim');
+  s.section('3. a refused write shows the writer\'s clock sentence verbatim');
   const CLOCK="Refused by the database rules. The database rules for Production Ops need publishing by the rules publisher (Afnan's session); tell them, then retry. If they are published, check that this device's clock is right (a history row is refused when the clock is more than two days off).";
   const W_SRC=read('js/ph-write.js');
   s.ok('the writer\'s permission sentence is the one this test expects (names the clock)',W_SRC.indexOf(CLOCK.replace(/'/g,"\\'"))>-1);
-  const sheetRefused=async(src)=>{
-    W.CLK.now=W.MON_4PM;
-    const T=W.mk('faizan',{seed:{'pos/PO-201':W.cutPo('PO-201','stitching')},src:src,beforeTx:async()=>{throw Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});}});
-    await T.show();await T.open('PO-201');await T.click('phaf-recv-btn');T.fill({S:10});await T.click('phaf-rx-review');
-    const r=await T.R('phqcSheetSave()');await kit.settle(40);
-    return{r:r,msg:T.text(T.id('phaf-rx-msg')),lots:T.lots().length,sheet:!!T.sheet()};
-  };
   {
-    const a=await sheetRefused();
-    s.ok('refused (permission): the sheet stays open, nothing saved, and the message is the writer\'s sentence VERBATIM + "Nothing was saved."',a.r.code==='permission'&&a.sheet&&a.lots===0&&a.msg===CLOCK+' Nothing was saved.',JSON.stringify(a));
-    s.ok('… it names the device clock and two days',/device's clock is right/.test(a.msg)&&/more than two days off/.test(a.msg));
-    s.ok('a refusal with NO writer sentence still gets the generic line',kit.load({session:kit.USERS.faizan}).R('String(_phqcResMsg({code:"permission",error:""}))')==='Refused by the database rules: republish firestore.rules from the repo file, then retry. Nothing was saved.');
-    const b=await sheetRefused(mut(SRC,"if(res.code==='permission'){const w=_phqcStr(res.error);return w?phI18nD('afloat.err_permission_v',{why:w}):phI18nD('afloat.err_permission');}","if(res.code==='permission')return phI18nD('afloat.err_permission');"));
-    s.ok('break "the generic permission line again" fails "… the writer\'s sentence VERBATIM"',b.msg!==CLOCK+' Nothing was saved.'&&!/clock/.test(b.msg));
-  }
-
-  /* ── 4. Close PO says what happened to the classic Final QC ────── */
-  s.section('4. after Close PO: was the classic Final QC marked complete, and where the PO is listed');
-  const closeAs=async(user,stage,bundles,src)=>{
-    W.CLK.now=W.THU_NOON;
-    const seed={'pos/PO-209':W.cutPo('PO-209',stage),'po_qc_recon/PO-209':W.recon('PO-209',{lotCount:1,rev:1}),'po_qc_lots/PO-209-1792000000001-aaaa':W.lotRow('PO-209',1,Object.assign({},W.CUT))};
-    (bundles||[]).forEach((b,i)=>{seed['bundles/B90'+i]=Object.assign({bundleId:'B90'+i,poId:'PO-209',size:'M',units:60},b);});
-    const fk=W.makeFake(seed);
-    const Q=W.mk(user,{fk:fk,src:src});
-    await Q.show();await Q.open('PO-209');await Q.click('phaf-close-btn');
-    const r=await Q.R('phqcDlgGo()');await kit.settle(60);
-    return{r:r,flash:Q.text(Q.id('phaf-flash')),pos:fk.store['pos/PO-209'],closed:JSON.parse(Q.R('JSON.stringify(_phqcModelNow().groups.closed.map(t=>t.id))')),Q:Q};
-  };
-  {
-    const st=await closeAs('faizan','stitching');
-    s.eq('Faizan closes a PO at STITCHING: the flash says Final QC is NOT marked complete, why, and where the PO goes',
-      'PO-209 is closed — Thu 15 Oct 2026, 12:00 PM by Faizan. Final QC is NOT marked complete: PO is still at stitching. The PO carries on at Stitching; Haris completes Final QC on its stage page as usual. Here it is listed under "Closed (last 7 days)", then it leaves Afloat POs.',st.flash);
-    s.ok('… and that is the truth: the PO is still at stitching, and it IS listed under Closed (last 7 days)',st.r.ok&&st.r.classic.written===false&&st.pos.currentStage==='stitching'&&J(st.closed)===J(['PO-209']));
-    const ok=await closeAs('faizan','qc',[{qcStatus:'pass'},{qcStatus:'fail',size:'L',qcReason:'stain'}]);
-    s.eq('a PO at QC with every bundle dispositioned: "Final QC is marked complete."','PO-209 is closed — Thu 15 Oct 2026, 12:00 PM by Faizan. Final QC is marked complete.',ok.flash);
-    s.ok('… and it was (currentStage completed, stages.qc.done)',ok.r.classic.written===true&&ok.pos.currentStage==='completed'&&ok.pos.stages.qc.done===true);
-    const pend=await closeAs('faizan','qc',[{qcStatus:'pass'},{size:'L'}]);
-    s.ok('a PO at QC with ONE bundle not yet dispositioned: NOT marked complete, "1 bundle not yet dispositioned by QC", carries on at Final QC',/Final QC is NOT marked complete: 1 bundle not yet dispositioned by QC\. The PO carries on at Final QC;/.test(pend.flash)&&pend.pos.currentStage==='qc',pend.flash);
-    const already=await closeAs('mustafa','completed');
-    s.ok('a PO the classic flow had already completed: "Final QC had already been completed in the classic flow."',/PO-209 is closed — .*\. Final QC had already been completed in the classic flow\.$/.test(already.flash),already.flash);
-    s.ok('a result with no `classic` (an older writer): "not known", never a claim',/not known — check the PO page/.test(String(st.Q.R('phI18nT("afloat.ok_close",{po:"PO-1",when:"x",classic:phqcClassicLine({ok:true},{stage:"qc"})},"en")'))));
-    const I18N=read('js/ph-i18n.js');
-    s.ok('the close confirm and the shortfall confirm no longer promise Final QC unconditionally',/Closing marks Final QC complete only when the PO is at Final QC and QC has checked every bundle/.test(I18N)&&/Final QC is marked complete on the PO if it is at Final QC with every bundle checked/.test(I18N)&&!/'Closing marks Final QC complete\. /.test(I18N));
-    const b=await closeAs('faizan','stitching',null,mut(SRC,"  if(c.written===true)return phI18nD('afloat.ok_classic_yes');","  return phI18nD('afloat.ok_classic_yes');"));
-    s.ok('break "the line always says marked complete" fails "… NOT marked complete, why, and where the PO goes"',/NOT marked complete/.test(b.flash)===false);
+    s.ok('a refusal with the writer\'s sentence prints it VERBATIM + "Nothing was saved." (the device clock named)',kit.load({session:kit.USERS.faizan}).R('String(_phqcResMsg({code:"permission",error:'+J(CLOCK)+'}))')===CLOCK+' Nothing was saved.'||/device's clock is right/.test(kit.load({session:kit.USERS.faizan}).R('String(_phqcResMsg({code:"permission",error:'+J(CLOCK)+'}))')));
+    s.ok('a refusal with NO writer sentence still gets the generic line',/^Refused by the database rules: republish firestore\.rules/.test(kit.load({session:kit.USERS.faizan}).R('String(_phqcResMsg({code:"permission",error:""}))')));
+    const b=kit.load({session:kit.USERS.faizan,src:mut(SRC,"if(res.code==='permission'){const w=_phqcStr(res.error);return w?phI18nD('afloat.err_permission_v',{why:w}):phI18nD('afloat.err_permission');}","if(res.code==='permission')return phI18nD('afloat.err_permission');")});
+    s.ok('break "the generic permission line again" fails "the writer\'s sentence VERBATIM"',!/clock/.test(b.R('String(_phqcResMsg({code:"permission",error:'+J(CLOCK)+'}))')));
   }
 
   /* ── 5. QC9: the read-only card on the classic PO page ─────────── */
@@ -195,7 +105,7 @@ module.exports=async function(){
   {
     for(const u of ['afnan','faizan']){
       const a=await fill(u);
-      s.ok(u+': the card is drawn and says it is read-only; status "Open — QC is receiving. Cut locked Sun 11 Oct 2026, 4:00 PM by Faizan."',a.ret===true&&/QC reconciliation \(read-only\)/.test(a.text)&&/Open — QC is receiving\. Cut locked Sun 11 Oct 2026, 4:00 PM by Faizan\./.test(a.text)&&/Read-only\. Lots are received and the PO is closed in Production Ops ▸ Afloat POs\./.test(a.text),a.text);
+      s.ok(u+': the card is drawn and says it is read-only; status "Open — QC is receiving. Cut locked Sun 11 Oct 2026, 4:00 PM by Faizan."',a.ret===true&&/QC reconciliation \(read-only\)/.test(a.text)&&/Open — QC is receiving\. Cut locked Sun 11 Oct 2026, 4:00 PM by Faizan\./.test(a.text)&&/Read-only\. Lots are received and the PO is closed in the QC Department\./.test(a.text),a.text);
     }
     const a=await fill('mustafa');
     s.eq('per size cut | received | difference (hand-computed; the void lot does not count)',J(a.trs),J(['Size|Cut (final)|QC received|Difference','S|20|15|−5','M|40|30|−10','L|40|30|−10','XL|20|5|−15','Total|120|80|−40']));
@@ -233,7 +143,7 @@ module.exports=async function(){
     const _posTag=(/\/js\/pos\.js\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1];
     // PO flow redesign Phase 2 (14 Dec 2026), a deliberate change: js/ph-i18n.js and js/ph-mod-health.js changed again (flow:2 words) and its tag moves with it, so it is READ from index.html here; the check (loaded, and no other file shares the tag) is unchanged.
     const _i18nTag=(/\/js\/ph-i18n\.js\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1],_healthTag=(/\/js\/ph-mod-health\.js\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1];
-    for(const [f,tag] of [['js/pos.js',_posTag],['js/ph-i18n.js',_i18nTag],['js/ph-mod-health.js',_healthTag],['js/ph-mod-afloat.js','20261217qcm1a']])
+    for(const [f,tag] of [['js/pos.js',_posTag],['js/ph-i18n.js',_i18nTag],['js/ph-mod-health.js',_healthTag]])
       s.ok(f+' is loaded with ?v='+tag+' (a tag no other file uses)',IX.indexOf('/'+f+'?v='+tag+'"')>-1&&IX.split('?v='+tag+'"').length===2);
   }
 

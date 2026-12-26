@@ -171,3 +171,5 @@ Only a `flow:2` LIVE PO prints these changes: `js/po-print.js` `poPrintFlow2Extr
 - **Hold**: the PO page (`porDetailAfter`) and data entry (`poeOpen`) read `po_marks` themselves, so a hold shows without opening the PO Registry first.
 - **Edit PO** refuses a quantity below 0, writes old and new values to the activity log, and asks (`poAsk`) before the quantity, a size or the fabric of a PO that is cut or completed is changed.
 - **New PO, article with no recipe and no printing rate**: the form asks "Does it need printing or embroidery?" with no answer picked (`_poEmbAsk`, `poEmbAnswer`), and Create waits for it. With a recipe or a rate it is still set by itself.
+
+- **Complete QC guard wording (26 Dec 2026).** `phqcCloseBlock` (js/qc-shared.js, called from js/pos.js `completeQC`) now tells the person to close the open QC reconciliation in the QC Department (it said Production Ops > Afloat POs, a page that no longer exists). The registry's restricted note for the packing role says the same.

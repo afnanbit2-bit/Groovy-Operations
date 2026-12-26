@@ -45,7 +45,7 @@ function _porSave(){
 }
 function _porUser(){return typeof session!=='undefined'&&session&&typeof session.u==='string'?session.u:'';}
 function _porRole(){return typeof session!=='undefined'&&session?session.role:'';}
-// Faizan (packing, QC Ops) reaches QC through Afloat POs, not this registry (owner, Oct 2026: yes to the default).
+// Faizan (packing, QC Ops) reaches QC through the QC Department, not this registry (owner, Oct 2026: yes to the default).
 function porRestricted(){return _porRole()==='packing';}
 function _porCanSide(){try{return typeof phCanSee==='function'&&phCanSee()===true;}catch(e){return false;}}
 
@@ -88,7 +88,7 @@ function porBuild(now){
   return porModel(pos,idx,{now:typeof now==='number'?now:Date.now(),stuckDays:S.stuckDays,noFabricDays:S.noFabricDays,flowSettings:_porFlowSettings()});
 }
 
-/* ── the picture (the Afloat module's chain, never a copy) ───────────── */
+/* ── the picture (same order as the QC screens' chain, never a copy) ───────────── */
 function _porImgSafe(u){const s=String(u==null?'':u).trim();return/^https:\/\/[^\s"'<>]+$/.test(s)?s:'';}
 function porImageHTML(po,size){
   const P=po||{};
@@ -321,7 +321,7 @@ function _porBodyInner(){
 }
 // The Orders body (js/pos.js renderRegistry hands it over). Never deletes, never writes.
 function porRegistryHTML(){
-  if(porRestricted())return'<div class="por-empty" data-por-restricted="1">The PO Registry is not on your account. Your POs are in <b>Production Ops ▸ Afloat POs</b>.</div>';
+  if(porRestricted())return'<div class="por-empty" data-por-restricted="1">The PO Registry is not on your account. Your POs are in the <b>QC Department</b>.</div>';
   _porRestore();
   if(_porPosState()==='ok')setTimeout(_porSideEnsure,0);
   return'<div class="por-wrap" id="por-body">'+_porBodyInner()+'</div>';

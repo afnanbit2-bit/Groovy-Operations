@@ -72,12 +72,12 @@ module.exports=async function(){
     s.ok('faizan has no pass field (and no password-like key)',f&&!('pass' in f)&&!Object.keys(f).some(k=>/pass|pwd/i.test(k)));
     s.eq('faizan: the fields other than title are as before',J(Object.assign({},f,{title:'-'})),
       J({u:'faizan',email:'faizan@groovy.op',name:'Faizan',role:'packing',title:'-',canPO:false,canFabric:false,stages:[]}));
-    // His sidebar through the real buildNav(): Packing + B-Stock, plus the QC Ops entry (QC5) when the Production Ops data layer is loaded.
+    // His sidebar through the real buildNav(): Packing + B-Stock (the QC Ops entry was removed with the Afloat POs page, 26 Dec 2026).
     const nav=(files)=>{const b=loadApp({files:files,currentPage:'dashboard'});b.run('session='+J(Object.assign({uid:'u-faizan'},f)));b.run('buildNav()');
       const h=b.el('sidebar').innerHTML||'';return [...h.matchAll(/showPage\('([^']+)'\)/g)].map(m=>m[1]);};
     s.eq('faizan sidebar (no Production Ops loaded): Packing + B-Stock + Gate Pass only',J(nav(NAV_FILES)),J(['packing','bstock','gatepass']));
-    s.eq('faizan sidebar with Production Ops loaded: Packing, B-Stock, Gate Pass, and the QC Ops entry (QC5) -- still nothing else',
-      J(nav(NAV_FILES.concat(['js/ph-core.js','js/ph-data.js']))),J(['packing','bstock','gatepass','prod-ops']));
+    s.eq('faizan sidebar with Production Ops loaded: Packing, B-Stock, Gate Pass (no QC Ops entry any more) -- still nothing else',
+      J(nav(NAV_FILES.concat(['js/ph-core.js','js/ph-data.js']))),J(['packing','bstock','gatepass']));
   }
 
   return s;

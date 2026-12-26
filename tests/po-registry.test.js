@@ -116,7 +116,7 @@ module.exports=async function(){
   {
     const f=app({session:{u:'faizan',role:'packing',name:'Faizan'}});
     const h=f.run('renderRegistry()');
-    s.ok('Faizan (packing) is pointed at Afloat POs, no rows',/data-por-restricted="1"/.test(h)&&/Afloat POs/.test(h)&&rowsOf(h).length===0);
+    s.ok('Faizan (packing) is pointed at the QC Department, no rows',/data-por-restricted="1"/.test(h)&&/QC Department/.test(h)&&rowsOf(h).length===0);
     const ar=app({session:{u:'arfat',role:'manager',name:'Arfat'}});
     const h2=ar.run('renderRegistry()');
     s.ok('Arfat: marks and plans are not read, and the count line says so',/marks and cut plans are read only for the Production Ops team/.test(h2)&&rowsOf(h2).length>0);
