@@ -7,7 +7,12 @@ const zlib = require("zlib");
 const PKT = 5 * 3600, DAY = 86400;
 const TIP = "43783950991596"; // "Tip/Gratuity" is a tracked item with about -11,000 pieces: left out everywhere
 const OVERLAP = 600; // the order read goes back 10 minutes
-const STORE_RETURN_RATE = 0.134; // share of sold pieces that come back, whole store (plan, section 6)
+// Share of sold pieces that come back, whole store. Kept on 26 Dec 2026 after a test on order days 25 Feb to 14 Jul 2026
+// (sync-plan/gap-results/returns/report2.md): it MISSES the 3% mark. 30-day store total on 34 nights, 1 Apr to 18 Nov: 2.3% too low to 6.3% too high.
+const STORE_RETURN_RATE = 0.134;
+// How far the pace of ONE size can be off because of returns, in %: [pieces kept in the window, at least, %]. Holds 9 times in 10.
+// Made from nights 1 Apr to 15 Jul 2026, looked at on 19 Aug to 18 Nov 2026 (95% inside). Same report.
+const PACE_BAND = [[40, 11], [16, 13], [8, 18]];
 const PACE_FLOOR = 7; // fewer in-stock days than this = "too few days"
 // share of returns normally in by that age of the order, in days
 const RETURN_AGE = [[5, 0], [10, 0.08], [14, 0.33], [16, 0.86], [21, 0.89], [28, 0.97], [35, 1]];
@@ -117,7 +122,8 @@ function returnedByAge(age) {
   return 1;
 }
 // what will stay sold of a young day, when `seen` is net of the returns so far
-const netOf = (seen, k, age) => (seen * (1 - k)) / (1 - k * returnedByAge(age));
+// from day 35 it is the real count; never under 0 and never more than `seen`, so never more than sold
+const netOf = (seen, k, age) => (Math.max(0, seen) * (1 - k)) / (1 - k * returnedByAge(age));
 
 /* row(year) -> that size's year row or undefined. Works back 150 days by DATE, so 1 January is a day like any other.
  * -> [net 7, net 30, pace x100, in-stock days found, return rate x1000, first sale, last sale, days in stock without a sale, too few days] */
@@ -138,8 +144,14 @@ function paceOf(row, today, gaps, K = STORE_RETURN_RATE) {
   return [Math.round(n7 * 10) / 10, Math.round(n30 * 10) / 10, found ? Math.round((sum / found) * 100) : 0, found, Math.round(K * 1000), first, last, dry, found < PACE_FLOOR ? 1 : 0];
 }
 
+// pace x100 and its in-stock days -> [low, high] x100, or null = too few pieces to say
+function paceBand(pace, days) {
+  const b = PACE_BAND.find(([n]) => pace * days >= n * 100);
+  return b ? [Math.floor((pace * (100 - b[1])) / 100), Math.ceil((pace * (100 + b[1])) / 100)] : null;
+}
+
 module.exports = {
   PKT, DAY, TIP, OVERLAP, STORE_RETURN_RATE, COUNTS,
   dayOf, dayNo, dayStart, addDays, doy, text, pack, unpack, hash,
-  picture, dayNet, events, cells, otherToday, newRow, setClosing, closings, tidy, returnedByAge, netOf, paceOf,
+  picture, dayNet, events, cells, otherToday, newRow, setClosing, closings, tidy, returnedByAge, netOf, paceOf, paceBand,
 };

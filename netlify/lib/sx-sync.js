@@ -287,7 +287,18 @@ async function nightBody({ fs, sh, clock, cfg = {} }) {
 
   // 2 day records changed since last night, and the year records they touch. Nothing is written that was not read
   const changed = (await fs.query(col.where("u", ">", nm.last - 300))).docs.filter((d) => d.id.startsWith("day_")).map((d) => ({ d: d.id.slice(4), doc: d.data() }));
-  const closes = (await fs.query(col.where("cut", ">", redo ? Math.min(nm.bal, redo - 3 * DAY) : nm.bal).orderBy("cut"))).docs.map((d) => ({ d: d.id.slice(6), c: d.data(), z: unpack(d.data().z) }));
+  const closing = (d) => ({ d: d.id.slice(6), c: d.data(), z: unpack(d.data().z) });
+  const closes = (await fs.query(col.where("cut", ">", redo ? Math.min(nm.bal, redo - 3 * DAY) : nm.bal).orderBy("cut"))).docs.map(closing);
+  // days balanced by an earlier night, when a day record inside their window changed: balanced again, however old they are.
+  // An order that became readable late, or an edit, explains stock moves of its own day only, and that day's record has it now.
+  // Day d lies in the window of its own closing and of the one before (cut a few minutes after midnight); a day without a closing in that of the last one before it
+  const gaps = new Set(nm.gaps);
+  for (const { d: D, c } of closes) if (c.prev) for (let d = addDays(c.prev, 1); d < D; d = addDays(d, 1)) gaps.add(d);
+  const closedBy = (d) => { while (gaps.has(d)) d = addDays(d, -1); return d; };
+  const read = new Set(closes.map((x) => x.d)), oldDays = [...new Set(changed.flatMap((x) => [closedBy(x.d), closedBy(addDays(x.d, -1))]))].filter((d) => d >= m.first_day && d < today && !read.has(d));
+  const oldCloses = (await fs.getAll(oldDays.map(closeDoc))).filter((d) => d.exists).map(closing);
+  closes.push(...oldCloses);
+  closes.sort((a, b) => a.c.cut - b.c.cut);
   const yy = [...new Set([today, addDays(today, -151), ...changed.map((x) => x.d), ...closes.map((x) => x.d)].map((d) => +d.slice(0, 4)))];
   const years = new Map((await fs.query(col.where("yr", "in", yy))).docs.map((d) => [d.id, unpack(d.data().z)]));
   const before = new Map([...years].map(([id, y]) => [id, text(y)]));
@@ -314,25 +325,27 @@ async function nightBody({ fs, sh, clock, cfg = {} }) {
     for (const v in c) for (const f of C.COUNTS) if (c[v][f]) row(v, d)[f][doy(d)] = c[v][f];
   }
 
-  // 4 balance every closing not yet balanced: closing before + what orders explain + OTHER = closing
-  const gaps = new Set(nm.gaps);
+  // 4 balance: closing before + what orders explain + OTHER = closing. Everything goes by the time it happened, so doing it again
+  // gives the same rows, unless an order explains more now. The closings and days not read yet are read at once
+  const zOf = new Map(closes.map((x) => [x.d, x.z])), docOf = new Map(changed.map((x) => [x.d, x.doc]));
+  const windowOf = ({ c }) => { const l = []; for (let d = dayOf(c.from); d <= dayOf(c.cut); d = addDays(d, 1)) l.push(d); return l; };
+  const more = [...new Set(closes.map((x) => x.c.prev).filter((d) => d && !zOf.has(d)))], moreDays = [...new Set(closes.flatMap(windowOf).filter((d) => !docOf.has(d)))];
+  const got = await fs.getAll([...more.map(closeDoc), ...moreDays.map(dayDoc)]);
+  more.forEach((d, i) => { if (got[i].exists) zOf.set(d, unpack(got[i].data().z)); });
+  moreDays.forEach((d, i) => docOf.set(d, got[more.length + i].data() || {}));
+  // Shopify takes a deleted size out of its orders, so an order read again no longer explains its moves: its old rows stay
+  const redone = new Set(redo ? [] : oldCloses.map((x) => x.d)), K = redone.size ? unpack((await fs.get(STOCK)).data().z) : {};
+  for (const v of m.gone1 || []) delete K[v];
   let bal = nm.bal, balanced = 0;
-  for (const { d: D, c, z: now } of closes) {
-    const i = doy(D);
+  for (const x of closes) {
+    const { d: D, c, z: now } = x, i = doy(D), was = zOf.get(c.prev);
     bal = Math.max(bal, c.cut);
     for (const v in now) C.setClosing(row(v, D), i, now[v]);
-    const ps = c.prev && (await fs.get(closeDoc(c.prev)));
-    if (!ps || !ps.exists) continue;
-    const was = unpack(ps.data().z);
+    if (!was) continue;
     for (const v in was) if (!(v in now)) C.setClosing(row(v, D), i, 0); // the size was deleted
-    for (let d = addDays(c.prev, 1); d < D; d = addDays(d, 1)) gaps.add(d);
     const ev = {};
-    for (let d = dayOf(c.from); d <= dayOf(c.cut); d = addDays(d, 1)) {
-      const hit = changed.find((x) => x.d === d);
-      C.events(hit ? hit.doc : (await fs.get(dayDoc(d))).data() || {}, c.from, c.cut, ev);
-    }
-    clearDay(D, ["o"]);
-    for (const v of new Set([...Object.keys(now), ...Object.keys(was)])) { const o = (now[v] || 0) - (was[v] || 0) - (ev[v] || 0); if (o) row(v, D).o[i] = o; }
+    for (const d of windowOf(x)) C.events(docOf.get(d), c.from, c.cut, ev);
+    for (const v of new Set([...Object.keys(now), ...Object.keys(was)])) if (!redone.has(D) || v in K) row(v, D).o[i] = (now[v] || 0) - (was[v] || 0) - (ev[v] || 0);
     balanced++;
   }
   const ops = [];
@@ -355,7 +368,7 @@ async function nightBody({ fs, sh, clock, cfg = {} }) {
     part.push(o); size += b;
   }
   await flush(last);
-  return { reread, changed: changed.length, yearWrites, balanced, late, secs: clock.now() - start };
+  return { reread, changed: changed.length, yearWrites, balanced, again: oldCloses.length, late, secs: clock.now() - start };
 }
 
 /* The one repair: the counting went wrong at X (seconds). The next run reads every order touched since X - 3 days, and the next

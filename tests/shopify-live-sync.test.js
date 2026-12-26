@@ -372,6 +372,54 @@ module.exports=async function(){
   await play(w,'2026-12-14T19:00:00Z');const n27=[cell(w.cells(D8),A),w.db.data(S.NIGHT).late.n];await play(w,'2026-12-15T19:00:00Z');
   s.eq('27 h late: wrong until day 8, then right and reported as late',J([...n27,cell(w.cells(D8),A),w.db.data(S.NIGHT).late.n]),J([row(1),0,row(1,1),1]));
 
+  s.section('days already balanced get their labels right when an order becomes readable late [4.5]');
+  // a copy of a module with one text changed: the test must notice it
+  const broken=(f,from,to)=>{const file=lib('lib/'+f+'.js'),src1=fs.readFileSync(file,'utf8');if(src1.split(from).length!==2)throw new Error('break not placed: '+from);
+    const mo=new Module(file,null);mo.filename=file;mo.paths=[];Module._load=function(q,...a){return q==='firebase-admin'?admin:load0.call(this,q,...a);};try{mo._compile(src1.replace(from,()=>to),file);}finally{Module._load=load0;}return mo.exports;};
+  const NO_AGAIN=broken('sx-sync','closes.push(...oldCloses);',''),NO_KEEP=broken('sx-sync','if (!redone.has(D) || v in K) ',''),NO_WALK=broken('sx-sync','while (gaps.has(d)) d = addDays(d, -1); ','');
+  const using=(M,z)=>{if(M){z.run=()=>M.run(z.env());z.night=()=>M.night(z.env());}return z;};
+  // 2 of A and 1 of X sold on 10 Dec, seen by nobody before `shows`; a load of 40 on the same day is the only real OTHER
+  const lateSale=async(shows,to,M)=>{const z=using(M,world('2026-12-09T05:00:00Z'));z.shop.add(A,50);z.shop.add(X,50,'8002');
+    await play(z,to,{'2026-12-10T07:10:00Z':()=>{z.shop.sell([[A,2],[X,1]],{shows:at(shows)});z.shop.sizes.get(A).a+=40;}});return J([others(z),z.cells(D)[A]?z.cells(D)[A].s:0]);};
+  const load40=J([[[A,0,40]],2]);
+  for(const[name,shows,to]of[['3 h (after the closing)','2026-12-10T21:00:00Z','2026-12-12T19:00:00Z'],['25 h','2026-12-11T08:10:00Z','2026-12-12T19:00:00Z'],['27 h, past the reach of two nights: from day 8 on','2026-12-11T20:10:00Z','2026-12-17T19:00:00Z'],
+    ['read again on day 8','2026-12-15T07:10:00Z','2026-12-17T19:00:00Z'],['read again on day 35','2026-12-30T07:10:00Z','2027-01-13T19:00:00Z']])s.eq(name+': only the load is left in OTHER',await lateSale(shows,to),load40);
+  s.ok('planted break (old days not balanced again): seen',await lateSale('2026-12-15T07:10:00Z','2026-12-17T19:00:00Z',NO_AGAIN)!==load40);
+  // no run from the 11th to the 12th (PKT): the closing of the 10th covers three days; an order of the 12th shows a week later
+  const inGap=async M=>{const z=using(M,world('2026-12-09T05:00:00Z'));await play(z,'2026-12-10T10:00:00Z');z.at('2026-12-12T08:00:00Z');z.shop.sell([[A,3]],{shows:at('2026-12-18T05:00:00Z')});z.at('2026-12-13T05:00:00Z');await play(z,'2026-12-19T19:00:00Z');return J([others(z),z.db.data(S.NIGHT).gaps]);};
+  const gapOk=J([[],['2026-12-11','2026-12-12']]);s.eq('an order of a day without a closing: the closing before it is put right',await inGap(),gapOk);s.ok('planted break (gap not walked back): seen',await inGap(NO_WALK)!==gapOk);
+  // order just after midnight, before the first run of the day: it lies in the window of the day before
+  w=world('2026-12-09T05:00:00Z');await play(w,'2026-12-10T18:00:00Z');w.at('2026-12-10T19:05:00Z');w.shop.sell([[B,2]],{shows:at('2026-12-13T05:00:00Z')});w.at('2026-12-10T19:15:00Z');await w.run();await play(w,'2026-12-18T19:00:00Z');
+  s.eq('an order between midnight and the closing: the day before is put right',J([w.db.data(S.DAILY+'/close_'+D).cut>w.t-9e5&&w.year('8001',YR)[B].s[C.doy('2026-12-11')],others(w)]),J([2,[]]));
+  // 66 false rows of the first simulator: a piece added by an edit 2 days later was counted as gone on the order's day when that day was balanced again
+  const editLate=async()=>{const z=world('2026-12-09T05:00:00Z');let q;await play(z,'2026-12-14T19:00:00Z',{'2026-12-10T07:10:00Z':()=>{q=z.shop.sell([[A,1]]);},'2026-12-12T07:10:00Z':()=>z.shop.edit(q,[[B,1]])});return J(others(z));};
+  s.eq('a day balanced again after a later edit keeps its rows',await editLate(),'[]');
+  {const ev0=C.events;C.events=(doc,from,to,ev={})=>{for(const t1 of Object.values(doc.o||{})){const[made,,,ls]=JSON.parse(t1);if(made>from&&made<=to)for(const[v,q]of ls)ev[v]=(ev[v]||0)-q;}return ev;};try{s.eq('planted break (added pieces counted at the time of the order, as then): a false row',await editLate(),J([[B,0,1],[B,2,-1]]));}finally{C.events=ev0;}}
+  // Shopify takes a deleted size out of its orders: an order read again after that must not spoil the old rows
+  const gone1=async M=>{const z=using(M,world('2026-12-09T05:00:00Z'));let q;await play(z,'2026-12-15T19:00:00Z',{'2026-12-10T07:10:00Z':()=>{q=z.shop.sell([[X,1],[A,1]]);},'2026-12-12T07:10:00Z':()=>{z.shop.sizes.delete(X);q.lines[0].v=null;},'2026-12-13T07:10:00Z':()=>z.shop.refund(q,[[1,1,'CANCEL']])});return J(others(z));};
+  s.eq('a deleted size: its old day keeps its row, only the pieces lost at the deletion are OTHER',await gone1(),J([[X,2,-2]]));s.ok('planted break (labels of deleted sizes made again): seen',await gone1(NO_KEEP)!==J([[X,2,-2]]));
+  // over New Year: sold on 31 Dec and on 1 Jan before the first run, shown 3 days later
+  w=world('2026-12-29T05:00:00Z');await play(w,'2026-12-31T18:00:00Z',{'2026-12-31T07:10:00Z':()=>w.shop.sell([[A,2]],{shows:at('2027-01-03T05:00:00Z')})});w.at('2026-12-31T19:05:00Z');w.shop.sell([[B,1]],{shows:at('2027-01-03T05:00:00Z')});w.at('2026-12-31T19:15:00Z');await w.run();
+  await play(w,'2027-01-02T19:00:00Z');const nyO=()=>['2026','2027'].map(y1=>[A,B].map(v=>w.year('8001',y1)[v].o.filter(Boolean)));const ny0=J(nyO());await play(w,'2027-01-09T19:00:00Z');
+  s.eq('late orders over New Year: false before they show, then right in both years',J([ny0,nyO()]),J([J([[[-2],[-1]],[[],[]]]),[[[],[]],[[],[]]]]));
+  // stopped before or after any save of the night that puts old days right; the next call ends with the same bytes, and nothing equal is written again
+  const stopAt=async(nth,when)=>{const z=world('2026-12-09T05:00:00Z');z.cfg.partBytes=1;await play(z,'2026-12-12T19:00:00Z',{'2026-12-10T07:10:00Z':()=>z.shop.sell([[A,2],[X,1]],{shows:at('2026-12-13T05:00:00Z'),updated:at('2026-12-13T04:00:00Z')})});
+    z.at('2026-12-13T19:00:00Z');await z.run();z.at('2026-12-13T19:50:00Z');let n1=0;if(nth)z.db.hook=async wh=>{if(wh===when&&++n1===nth){z.db.hook=async()=>{throw new Error('dead');};throw new Error('dead');}};else z.db.hook=async wh=>{if(wh==='before')n1++;};
+    z.r1=await z.night().catch(()=>null);z.db.hook=null;z.saves=n1;if(nth){z.at('2026-12-13T20:50:00Z');z.r1=await z.night();}z.wrong=others(z).length;return z;};
+  const st1=await stopAt(0),stop=[];for(const wh of['before','after'])for(let q=1;q<=st1.saves;q++){const z=await stopAt(q,wh);stop.push(everything(z)===everything(st1)&&!z.wrong);}
+  s.ok('stopped at each of '+stop.length+' places: the next call ends with the same bytes',st1.saves>=4&&!st1.wrong&&st1.r1.again>=1&&stop.every(Boolean));
+  await st1.db.doc(S.NIGHT).update({last:at('2026-12-12T19:50:00Z')});st1.t+=60;r=await st1.night();s.eq('worked again by force: old days balanced again, no year record written',J([r.again>0,r.yearWrites]),J([true,0]));
+
+  s.section('returns: kept pieces of a young day, and how far the pace can be off [K4]');
+  const netRows=(M)=>J([M.netOf(100,.134,5),M.netOf(100,.134,35),M.netOf(100,.134,400),M.netOf(0,.134,10),M.netOf(-2,.134,10)].map(x=>Math.round(x*10)/10));
+  s.eq('100 pieces: 86.6 at age 5, the real count from day 35; 0 stays 0; never under 0',netRows(C),J([86.6,100,100,0,0]));
+  s.ok('never over what is seen, at any age',Array.from({length:60},(_,a)=>a).every(a=>[1,7,100].every(n1=>C.netOf(n1,C.STORE_RETURN_RATE,a)<=n1+1e-9&&C.netOf(n1,C.STORE_RETURN_RATE,a)>0)));
+  s.ok('planted break (under 0 let through): seen',netRows(broken('sx-count','Math.max(0, seen)','seen'))!==netRows(C));
+  const bandRows=M=>J([M.paceBand(133,30),M.paceBand(134,30),M.paceBand(27,30),M.paceBand(26,30),M.paceBand(200,7),M.paceBand(0,0)]);
+  const bandWant=J([[115,151],[119,149],[22,32],null,[164,236],null]);
+  s.eq('band by pieces: 40 and more 11%, 16 to 39 13%, 8 to 15 18%, fewer: nothing to say',bandRows(C),bandWant);
+  s.ok('planted break (a band half as wide): seen',bandRows(broken('sx-count','[[40, 11], [16, 13], [8, 18]]','[[40, 5], [16, 6], [8, 9]]'))!==bandWant);
+
   s.section('the night job, called every hour [N3, N4]');
   w=world('2026-12-10T10:00:00Z');await w.run();r=await w.night();s.ok('first fill done at noon: the next call runs it at once, not only at 00:50',r.changed>0&&w.db.data(S.NIGHT).last===w.t);
   w.at('2026-12-10T18:50:00Z');r=await w.night();s.eq('23:50 PKT: still done',r.skipped,'done');

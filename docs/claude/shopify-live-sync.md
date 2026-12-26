@@ -67,6 +67,13 @@ Netlify env var `SX_RUN`, then a redeploy (env changes reach functions only with
 **Known double count:** Shopify writes no refund for the old size, so it stays "sold" on the original order while the new size is sold too. At most 209 of 8,137 pieces kept (2.5%).
 We leave it: without the new size its demand would be too low, and nothing we save says which piece came back. Do not "fix" it by dropping flag 2 from the pace.
 
+## OTHER of days already closed
+- Each night balances the new closings **and every old closing whose window holds a changed day record**, however old: an order that shows 3 h, 25 h or 8 days late, or leaves `bad`, puts the OTHER of its day right in the same night that reads it.
+  The window of a closing runs from cut to cut, a few minutes after midnight, so a changed day looks at its own closing and the one before; a day in `gaps` at the last closing before it. Year records with the same numbers are not written.
+- An early simulator tried "the last 3 days again each night" and got 66 false rows instead of 2. Cause: a piece added by an edit counted as gone at the ORDER's time, so balancing again after the edit made two false rows. Now type `A` in `r` carries the edit's time, and `events()` goes only by time. **Never count `adds` at the order's time**; the suite holds this break.
+- A size deleted in Shopify vanishes from its orders. Its rows on days already balanced are kept, not made again (except in a repair).
+- `again` in the log of the night = old closings balanced again, about 30 a night (one read each).
+
 ## Night job, late orders, log
 - The night job is called every hour and works at the first call from 00:50 PKT on; the others end after a few reads and ask Shopify nothing. A call Netlify skipped, or a night that failed, is made good an hour later. The first one comes within an hour of `ready`.
 - Names job: once after each night. When it failed or was stopped, each later hourly call tries **only the names** again (at least 50 minutes apart) until `ok_at` is newer than the night. Done = 4 reads an hour in all, no question to Shopify.
@@ -98,6 +105,11 @@ The night job leaves a repair for the next night until the runs have read up to 
 2 minutes (`redo_to` = last order day read again) and goes on from there the next try or the next night.
 
 ## Not in it, not proven
+- **Returns, measured on real orders (1 Apr to 18 Nov 2026):** the 30-day store total was between 2.3% too low and 6.3% too high; the 3% mark is missed. So a pace is **always shown with its range**: `paceBand(pace, days)` in `sx-count.js`, worked out on the screen from fields 3 and 4 of a `pace` line and not saved.
+  Pieces kept in the window: 40 and more ±11%, 16 to 39 ±13%, 8 to 15 ±18%, fewer = `null`, "too few pieces to say". It covers returns only, not a change in demand. The rate is looked at again by hand every 3 months.
+- **Size swaps:** up to 2.5% counted double (see Exchanges).
+- **Old stock served at midnight:** when Shopify answers the closing read with a number a few seconds old, that size gets one false OTHER row that day and its opposite the next day (2 rows in 31 simulated days). The sum is right, and balancing again does not change it.
+- A change that shows more than 26 h late can miss both nights. Its counts and OTHER are wrong until day 8 (or 35), then right.
 - One return rate for the whole store (13.4%) and one table for how fast returns arrive, both from the plan. Not per article yet. Money (`rv`, store totals) is not counted yet; price and paid are kept in the order text.
 - Stock is read 250 sizes a page: 3.4 s and 640 points for 2,345 sizes, measured live on 26 Dec 2026 (100 a page: 8.0 s, 1,315 points). The page is halved after a server error.
 - The tip item is one fixed number in `sx-count.js`; a new tip product would count as sales.
