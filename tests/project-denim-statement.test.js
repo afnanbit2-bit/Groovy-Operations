@@ -182,10 +182,10 @@ async function checks(src,rules){
   // export
   {const cap={};const X={utils:{book_new:()=>({sheets:[]}),aoa_to_sheet:a=>({aoa:a}),book_append_sheet:(wb,ws,n)=>wb.sheets.push([n,ws.aoa])},writeFile:(wb,name)=>{cap.wb=wb;cap.name=name;}};
     const E=await env({src,globals:{XLSX:X}});E.R("pdSetView('statement')");await E.wait();
-    const ok=E.R('pdStExport()');
+    const ok=await E.R('pdStExport()');
     o['export: writes Babar-statement-<month>.xlsx with four sheets, all from the statement already on screen']=ok===true&&cap.name==='Babar-statement-2026-12.xlsx'&&cap.wb.sheets.length===4&&cap.wb.sheets[0][1][0][0]==='Babar Enterprise revenue share statement';
     const E2=await env({src});E2.R("pdSetView('statement')");await E2.wait();
-    o['export: without the Excel library nothing is exported and the page says so']=E2.R('pdStExport()')===false&&/Excel library is not loaded/.test(E2.text());}
+    o['export: without the Excel library nothing is exported and the page says so']=await E2.R('pdStExport()')===false&&/Excel library is not loaded/.test(E2.text());}
   // hostile
   {const E=await env({src});E.R("pdSetView('statement')");await E.wait();
     const html=require('./ph-dom').toHtml(E.dom.main);

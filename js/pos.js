@@ -2538,7 +2538,7 @@ function _poPdfData(po){
   };
 }
 // ── Gate Pass ──
-window.generatePOPdf=function(fbKey){
+window.generatePOPdf=async function(fbKey){
   const po=allPOs.find(p=>p.fbKey===fbKey);if(!po){showToast('PO not found.',true);return;}
   {const _g=_poPrintGateOf(po);if(!_g.ok){showToast(_g.reason,true);return;}}   // PO flow redesign: flow:2 prints only once live; covers the engine path AND the legacy jsPDF path below
   if(window.__usePrintEngine&&typeof window.printDocument==='function'){
@@ -2546,6 +2546,7 @@ window.generatePOPdf=function(fbKey){
     if(typeof window.poPrintRun==='function')return window.poPrintRun(po,_poPdfData(po));
     return window.printDocument({type:'po',filename:`${po.id}.pdf`,data:_poPdfData(po)});
   }
+  if(!window.jspdf&&!await gvLib('jspdf').catch(()=>null))return showToast('PDF library not loaded yet, retry in a moment.',true);
   const{jsPDF}=window.jspdf;const pdf=new jsPDF({unit:'mm',format:'a4'});
   const W=210,M=14;let y=18;
   // Header

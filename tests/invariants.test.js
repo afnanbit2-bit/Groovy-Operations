@@ -104,8 +104,8 @@ module.exports=function(){
   });
   fs.readdirSync(path.join(ROOT,'assets','vendor'))
     .filter(f=>f.endsWith('.js')).forEach(f=>{
-      s.ok('vendored '+f+' is referenced by index.html',
-        indexHtml.indexOf('/assets/vendor/'+f)!==-1);
+      s.ok('vendored '+f+' is loaded by index.html or by gvLib (js/shared.js)',
+        (indexHtml+read('js/shared.js')).indexOf('/assets/vendor/'+f)!==-1);
       s.ok('vendored '+f+' carries its version in the filename',
         /-\d+\.\d+\.\d+[.-]/.test(f));
       const lic='assets/vendor/'+f.replace(/(\.(umd|full|all))?(\.min)?\.js$/,'.LICENSE');

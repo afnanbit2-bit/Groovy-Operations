@@ -3830,10 +3830,10 @@ function renderMarketingImport(){
     <div style="height:80px"></div>`;
 }
 
-window.mktImportRead=function(input){
+window.mktImportRead=async function(input){
   const f=input&&input.files&&input.files[0];
   if(!f)return;
-  if(typeof XLSX==='undefined'){_mktImport={error:'The spreadsheet reader did not load — refresh the page and try again.'};_mktRerenderPage();return;}
+  if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){_mktImport={error:'The spreadsheet reader did not load — refresh the page and try again.'};_mktRerenderPage();return;}
   const reader=new FileReader();
   reader.onload=ev=>{
     try{

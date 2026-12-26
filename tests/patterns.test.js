@@ -527,7 +527,7 @@ module.exports=async function(){
     s.eq('a row carries brand, category, code, name, pattern flag, status and Shopify status',J(rows[3]),J(['GROOVY','GST · Sweatpants & Trousers','GST062','Live in Pants | Heather Grey','Yes','Active','active']));
     s.eq('a code absent from Shopify reads —',rows[2][6],'—');
     a.state.toasts.length=0;
-    a.run("window.ptnExportTac('xlsx')");
+    await a.run("window.ptnExportTac('xlsx')");
     s.ok('with no XLSX loaded the export says so rather than throwing',a.state.toasts.some(t=>/spreadsheet library/.test(t)));
     a.run("window.ptnExportTac('pdf')");
     s.ok('with no print engine the export says so rather than throwing',a.state.toasts.some(t=>/print engine/.test(t)));

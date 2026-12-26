@@ -13,7 +13,7 @@
        filename: 'optional-name.pdf'        // default: {type}-{id}-{date}.pdf
      })
 
-   - Uses jsPDF (loaded via CDN in index.html) at point units, A4 portrait.
+   - Uses jsPDF (gvLib in js/shared.js loads it when it is first needed) at point units, A4 portrait.
    - Embeds Aptos / Aptos Display via addFileToVFS()+addFont() (Helvetica
      fallback if missing). The ~10 MB Jameel Noori Nastaleeq TTF is fetched
      and embedded ONLY when urduLevel resolves to 'full' — see the
@@ -4769,19 +4769,13 @@ function _renderMaCollection(doc, data) {
    promise RESOLVES {blob, filename}, and a failure REJECTS so the caller can
    say what went wrong. It sits on `opts` beside type/data/filename because
    it is about where the PDF goes, not what is on it. Without it every call
-   behaves exactly as it always has. */
+   behaves exactly as it always has, and resolves false when no PDF was made
+   (the person has been told), so a caller never records a print that failed. */
 window.printDocument = async function (opts) {
   opts = opts || {};
   const type = opts.type || 'generic';
   const data = opts.data || {};
   const toBlob = opts.deliver === 'blob';
-
-  if (!window.jspdf || !window.jspdf.jsPDF) {
-    console.error('[print-engine] jsPDF not loaded.');
-    if (toBlob) throw new Error('PDF library not loaded yet, retry in a moment.');
-    if (typeof showToast === 'function') showToast('PDF library not loaded yet, retry in a moment.', true);
-    return;
-  }
 
   const known = ['po', 'embroidery-job', 'printing-job', 'washing-job', 'embroidery-vendor', 'sublimation-vendor',
     'gate-pass', 'placement-sheet', 'qc-report', 'payslip',
@@ -4819,7 +4813,7 @@ window.printDocument = async function (opts) {
     console.warn("Print variant '" + type + "' not yet implemented — falling back to generic");
   }
 
-  // Open the preview tab synchronously NOW (before the async font fetch) so
+  // Open the preview tab synchronously NOW (before jsPDF and the fonts load) so
   // it counts as part of the click gesture and isn't popup-blocked. Show an
   // interim page immediately so it's never a stark about:blank during the
   // (slow for bilingual) font fetch + subset.
@@ -4828,6 +4822,14 @@ window.printDocument = async function (opts) {
   if (!toBlob) {
     try { previewWin = window.open('', '_blank'); } catch (e) { previewWin = null; }
     _previewLoading(previewWin, _docLabel);
+  }
+
+  if (!window.jspdf && !await gvLib('jspdf').catch(() => null)) {
+    const msg = 'PDF library not loaded yet, retry in a moment.';
+    if (toBlob) throw new Error(msg);
+    if (typeof showToast === 'function') showToast(msg, true);
+    _previewError(previewWin, msg);
+    return false;
   }
 
   // Resolve the Urdu policy: explicit data.urduLevel wins, else the per-type
@@ -4892,7 +4894,7 @@ window.printDocument = async function (opts) {
     if (toBlob) throw e;
     if (typeof showToast === 'function') showToast('PDF generation failed: ' + e.message, true);
     _previewError(previewWin, e.message);
-    return;
+    return false;
   }
 
   const stamp = new Date().toISOString().slice(0, 10);
@@ -4909,7 +4911,7 @@ window.printDocument = async function (opts) {
     if (toBlob) throw e;
     if (typeof showToast === 'function') showToast('PDF generation failed: ' + e.message, true);
     _previewError(previewWin, e.message);
-    return;
+    return false;
   }
 
   const sizeKB = Math.max(1, Math.round(blob.size / 1024));

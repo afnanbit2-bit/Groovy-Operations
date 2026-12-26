@@ -78,15 +78,18 @@ var want=${JSON.stringify(want)};
 var missing=want.filter(function(n){return typeof window[n]!=='function';});
 var r=[];
 function t(name,fn){try{r.push('OK   '+name+': '+fn());}catch(e){r.push('FAIL '+name+': '+e.message);}}
+(async function(){
 r.push((window.__errs.length?'FAIL':'OK   ')+'no uncaught errors: '+(window.__errs.join(' | ')||'none'));
 r.push((missing.length?'FAIL':'OK   ')+'expected globals: '+(missing.length?'MISSING '+missing.join(', '):'all '+want.length+' present'));
 r.push((typeof USER_DEFS!=='undefined'&&USER_DEFS.length?'OK   ':'FAIL ')+'USER_DEFS loaded: '+(typeof USER_DEFS!=='undefined'?USER_DEFS.length+' accounts':'UNDEFINED'));
+await gvLib('jspdf').catch(function(){});   // no script tag: loaded the way an export loads it
 t('jsPDF writes a real PDF',function(){
   var d=new window.jspdf.jsPDF();d.text('GROOVY',20,20);
   var s=d.output('datauristring');
   if(s.indexOf('data:application/pdf')!==0)throw new Error('not a pdf data uri');
   return 'v'+window.jspdf.jsPDF.version+', '+s.length+' chars';
 });
+await gvLib('xlsx').catch(function(){});   // no script tag: loaded the way an export loads it
 t('SheetJS writes a workbook',function(){
   var ws=XLSX.utils.aoa_to_sheet([['a','b'],[1,2]]);
   var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'S');
@@ -110,6 +113,7 @@ t('JsBarcode draws a CODE128',function(){
   return c.width+'x'+c.height;
 });
 document.getElementById('out').textContent=r.join('\\n');
+})();
 </script></body>`};
 }
 

@@ -495,8 +495,8 @@ function _acctRows(){
 }
 
 // ── Excel exports (vendored SheetJS; no CDN) ──
-function _acctXlsx(sheets,fileBase){
-  if(typeof XLSX==='undefined'){showToast('Excel library not loaded — reload and try again.',true);return false;}
+async function _acctXlsx(sheets,fileBase){
+  if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){showToast('Excel library not loaded — reload and try again.',true);return false;}
   const wb=XLSX.utils.book_new();
   for(const [name,aoa] of sheets){
     const ws=XLSX.utils.aoa_to_sheet(aoa);
@@ -532,7 +532,7 @@ function _acctAllRows(from,to){
   }
   return rows;
 }
-window.acctExportStatement=function(from,to){
+window.acctExportStatement=async function(from,to){
   from=from||_acctPeriodBounds().from;to=to||_acctPeriodBounds().to;
   if(from<'1900-01-01')from=acctEntries.length?acctEntries[acctEntries.length-1].date:_acctToday();
   if(to>'9999-01-01')to=_acctToday();
@@ -540,10 +540,10 @@ window.acctExportStatement=function(from,to){
   const summary=[['GRVY Operations — Store Accounts statement'],['Period',from+' to '+to],['Generated',new Date().toLocaleString('en-PK')],['By',(session&&session.name)||''],[],
     ['Account','Opening','Closing']].concat(ACCT_ACCOUNTS.map(a=>[a.label,b0[a.key],b1[a.key]]),[['Vendor payables',Object.values(b0.payables).reduce((s,v)=>s+Math.max(0,v),0),Object.values(b1.payables).reduce((s,v)=>s+Math.max(0,v),0)],['Owed to runners',Object.values(_acctRunnerOwed(_acctAddDays(from,-1))).reduce((s,r)=>s+r.owed,0),Object.values(_acctRunnerOwed(to)).reduce((s,r)=>s+r.owed,0)],[],
     ['Payables by vendor as of '+to,'Balance']]).concat(acctVendors.filter(v=>(b1.payables[v._id]||0)!==0).map(v=>[v.name,Math.round(b1.payables[v._id]||0)]));
-  const ok=_acctXlsx([['Summary',summary]].concat(ACCT_ACCOUNTS.map(a=>[a.short+' book',_acctBookRows(a.key,from,to)]),[['All entries',_acctAllRows(from,to)]]),'Groovy-Cash-Statement-'+from+'_'+to);
+  const ok=await _acctXlsx([['Summary',summary]].concat(ACCT_ACCOUNTS.map(a=>[a.short+' book',_acctBookRows(a.key,from,to)]),[['All entries',_acctAllRows(from,to)]]),'Groovy-Cash-Statement-'+from+'_'+to);
   if(ok){showToast('Statement exported ✓');_acctLog('Cash statement exported',from+' → '+to);}
 };
-window.acctExportVendor=function(vendorId,from,to){
+window.acctExportVendor=async function(vendorId,from,to){
   const v=_acctVendor(vendorId);if(!v){showToast('Vendor not found.',true);return;}
   from=from||'0000-00-00';to=to||_acctToday();
   const list=acctEntries.filter(e=>e.vendorId===vendorId&&e.date>=from&&e.date<=to&&e.status!=='pending').slice().reverse();
@@ -561,10 +561,10 @@ window.acctExportVendor=function(vendorId,from,to){
   const card=[['Item code','Description','Unit','Last rate','Lowest','Highest','Purchases','Total qty','Last bought']].concat(_acctRateCard(vendorId).map(c=>[c.itemCode,c.desc,c.unit,c.rate,c.min,c.max,c.n,c.qty,c.date]));
   const t=v.terms||{};
   const profile=[['Vendor',v.name],['Supplies',(ACCT_VENDOR_KINDS.find(k=>k.key===v.kind)||{}).label||v.kind],['Terms',_acctTermsLabel(v)],['Contact person',v.contact&&v.contact.person||''],['Phone',v.contact&&v.contact.phone||''],['Address',v.contact&&v.contact.address||''],['Product types',(v.supplies||[]).join(', ')],['Balance owed as of '+_acctToday(),_acctVendorBalance(vendorId)],['Overdue',_acctVendorAging(vendorId).overdue],['Credit limit',t.creditLimit||''],['Notes',v.notes||'']];
-  const ok=_acctXlsx([['Profile',profile],['Statement',rows],['Purchase lines',lines],['Rate card',card]],'Groovy-Vendor-'+safeId(v.name)+'-'+(from>'0000-00-00'?from+'_':'')+to);
+  const ok=await _acctXlsx([['Profile',profile],['Statement',rows],['Purchase lines',lines],['Rate card',card]],'Groovy-Vendor-'+safeId(v.name)+'-'+(from>'0000-00-00'?from+'_':'')+to);
   if(ok){showToast('Vendor statement exported ✓');_acctLog('Vendor statement exported',v.name);}
 };
-window.acctExportPayables=function(){
+window.acctExportPayables=async function(){
   const b=_acctBalances();
   const rows=[['Vendor','Terms','Balance owed (PKR)','Overdue (PKR)','Oldest unpaid','Phone']];
   for(const v of acctVendors.slice().sort((a,b)=>(b.name||'').localeCompare(a.name||''))){
@@ -573,7 +573,7 @@ window.acctExportPayables=function(){
     rows.push([v.name,_acctTermsLabel(v),Math.round(b.payables[v._id]||0),ag.overdue,ag.oldest||'',v.contact&&v.contact.phone||'']);
   }
   rows.push(['TOTAL','',_acctTotalPayables(),rows.slice(1).reduce((s,r)=>s+(r[3]||0),0),'','']);
-  if(_acctXlsx([['Payables '+_acctToday(),rows]],'Groovy-Payables-'+_acctToday()))showToast('Payables exported ✓');
+  if(await _acctXlsx([['Payables '+_acctToday(),rows]],'Groovy-Payables-'+_acctToday()))showToast('Payables exported ✓');
 };
 function _acctTermsLabel(v){
   const t=(v&&v.terms)||{};
@@ -1286,7 +1286,7 @@ window.acctConsPdf=async function(vendorId,month){
   try{logs=await _acctMeterLogs(vendorId,month);}catch(e){showToast('Could not read the daily log: '+(e.message||e),true);return;}
   const data=_acctConsPdfData(v,month,logs);
   const safe=String(v.name||'vendor').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'').toLowerCase()||'vendor';
-  window.printDocument({type:'consumable-log',data,filename:`consumable-log-${safe}-${month}.pdf`});
+  if(await window.printDocument({type:'consumable-log',data,filename:`consumable-log-${safe}-${month}.pdf`})===false)return;
   _acctLog('Consumable log printed',`${v.name} · ${_acctMonthLabel(month)}`);
 };
 
