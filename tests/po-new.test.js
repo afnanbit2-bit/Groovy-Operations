@@ -174,6 +174,10 @@ module.exports=async function(){
    ok(b.f.keys('pos/PO-121/history/').some(k=>b.f.store.get(k).type==='po_edited'),'with a history row');
    const again=await b.edit(b.E(),b.F());eq([again.ok,b.po().sheetVersion],[true,3],'and again');}
   {const b=await saved(),A=b.E({notes:'a'}),B=b.E({notes:'b'});await b.edit(A);const r=await b.edit(B);eq([r.ok,b.po().notes,b.po().sheetVersion],[false,'a',2],'somebody else saved first: refused');ok(/Someone else changed this PO first/.test(r.error)&&r.code==='other'&&r.po.notes==='a'&&r.po.sheetVersion===2,'and said, with the version of the other');}
+  {const b=await saved({sizes:{S:'10',XL:'20'}}),E=b.E({notes:'x'}),lib=b.F({name:'New name',imgs:['https://res.cloudinary.com/x/new.jpg'],sizes:{on:['S','M'],other:[],known:true}}),K=call(b,'ponKept',E,lib);
+   eq([K.name,K.imgs[0],call(b,'ponCheck',E,K).length],['Orbit Tee',ART.images[0],0],'the library changed its name, picture and sizes: the draft keeps its own (also in the preview) and can be saved');
+   const gone=call(b,'ponKept',E,call(b,'ponFacts',call(b,'ponOwnItem',E,[]),{pos:true,now:1,not:'PO-121'}));eq([call(b,'ponCheck',E,gone),gone.fab,gone.colour],[[],'Jersey 220','Black'],'the product left the library: the draft can still be changed, with its own details');
+   const r=await b.edit(E,gone);eq([r.ok,b.po().name,b.po().imgFront],[true,'Orbit Tee',ART.images[0]],'and it is saved with them');}
   for(const [n,x,re] of [['cutting started',{entryStartedAt:5},/Cutting has started, so the quantity is fixed/],['the PO was cancelled',{poStatus:'cancelled'},/cancelled/]]){
     const b=await saved();Object.assign(b.f.store.get('pos/PO-121'),x);const was=J(b.po()),r=await b.edit(b.E({notes:'x'}));eq([r.ok,J(b.po())===was],[false,true],n+': nothing changes');ok(re.test(r.error),'and it says so',r.error);}
   {const b=await saved(),E=b.E({notes:'x'});b.f.st.beforeCommit=()=>{const p=clone(b.po());p.entryStartedAt=9;b.f.put('pos/PO-121',p);};const r=await b.edit(E);ok(!r.ok&&/Cutting has started/.test(r.error)&&b.po().entryStartedAt===9,'cutting that starts in the same moment wins',r.error);}

@@ -1150,3 +1150,30 @@
 - Older sales: used from the device copy without asking (`_siFullFromCopy`, js/shopify.js); `lines-old` is not deleted any more at 00:00 and 12:00, only by a full read of the window. So after a Refresh that reads the whole window again, the button is back.
 - Accessibility: tests/smoke-axe.js has a PC job (1440) for the two screens; the two walks run axe-core, colours too, on the filled screens, light and dark (`axe` in tests/e2e/po-app.js).
 - Test copy to click (real files, products of 25 Dec, no network): project files, po-test-copy/src (build.js, walk.js) and po-test-copy/site.
+
+## Review findings of New PO and Suggested POs fixed (26 Dec 2026, branch claude/project-thread-gv9usw, sw v533, merged with origin/main d57e74b2)
+### Decisions
+- One form per browser tab: storage `groovy-pon:<user>:<place>`, the place is held by a Web Lock (no locks: a heartbeat `groovy-pon-tab:...`, free after 150 s). A closed tab's form comes back in the next free tab. No form of the old key is taken over (it never was on main).
+- Kept in the saved form now: `before` (the PO before a change that is on its way), `made`, `clash`, `okay`, `owe` (notices that did not go out).
+- A PO found again after a lost answer is only finished when nobody else touched it (`ponMoved`); else nothing is saved.
+- Before a new PO, or a change of product: `pos` where code and flow==2, from the server (1 read for each PO of the product). No answer = not saved. Two people in the same second can still both pass.
+- Refresh reads the open flow:2 POs too (1 read each), plus 1 for each PO this page held as open that is not any more.
+- Samples count nowhere: first PO, last PO, recipe book, on order, making time, fabric and vendor suggestions.
+- `high` got its own row in `SLA_HOURS` (halfway between urgent and normal); only new-form POs pass a priority on.
+- Suggested POs: top-ups under `STK.minPO` pieces are a group of their own after next season.
+### Files touched
+- js/po-work-core.js, po-new.js, po-suggest.js, po-entry.js, po-flow.js (`poFlowFloor`), por-core.js (`porDye`), po-registry.js, ph-mod-cutting.js, ph-i18n.js, pos.js (cancel bells), embellishments.js (`processSet`), product-library.js, product-library-edit.js, shopify.js, css/workbench.css, their tests, both walks.
+### Gotchas
+- Kashif's login is `uzaib`: bells for data entry go there.
+- js/embellishments.js may not call a `por...` function (tests/po-registry-rows.test.js).
+- The printed "Washing Job" PDF still says Washing.
+
+## /stock/ said "Closed." to a signed-in owner (26 Dec 2026, sw v529)
+### Decisions
+- Cause: hide and show while the page still starts (`me` = null) ran `allowed()`, which took null for "signed out" and shut the page; the start then drew the saved rows over it and wiped the message.
+- `allowed()` shuts nothing while `me` is null; the start looks at the gate itself. `me` is now set before the first saved row is drawn, so a lock or sign-out flag from another tab shuts the page also in that moment.
+- `hideRows()` also resets `held`: with the page scrolled down, the emptied list jumped to the top, the scroll listener drew again and wiped the reason under "Closed.".
+### Files touched
+- stock/app.js (+ version numbers in stock/index.html, stock/sw.js), sw.js, tests/stock-page.test.js (start of the page on a stand-in screen).
+### Gotchas
+- Not from this page's gate, was there before: a sign-out in the app in the same moment as /stock/ opens (about 100 to 150 ms, bench only) can be undone: the kept user is on the device again and the app is signed in again. Probably Firebase writing back the user it had just read (hypothesis, unverified). Not repaired.
