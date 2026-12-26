@@ -104,7 +104,7 @@ module.exports=async function(){
   b=await screen();const at=x=>b.R('_siSnapshot.snapshot_at='+J(x)+';ponFreshHtml(Date.parse("2026-12-26T07:00:00Z"))');
   s.ok('two hours old: the time, no warning',/26 Dec 10:00 PKT/.test(at('2026-12-26T05:00:00Z'))&&!/24 hours/.test(at('2026-12-26T05:00:00Z')));s.ok('26 hours old: a warning',/more than 24 hours old/.test(at('2026-12-25T05:00:00Z')));
   s.ok('no time on the count: its day, and old after a day more',/25\/12\/2026/.test(at(null))&&!/24 hours/.test(at(null)));
-  b.R('_siLinesScope="window"');const w=await b.R('ponSellLoad()');s.ok('only the last 90 days are read: said',w.part===true);
+  b.R('_siLinesScope="window"');const w=await b.R('ponSellLoad()');s.ok('only the last 90 days are read: said',w.part===true);b.R('_siFullFromCopy=async()=>{_siLinesScope="full";return true;}');s.ok('the older sales are on this device: used without asking',(await b.R('ponSellLoad()')).part===false);
 
   s.section('Refresh');
   {b=await screen();const calls=[];b.A.ctx.__calls=calls;b.R('currentPage="po-suggest";siRefresh=async o=>{__calls.push(o);return{read:[]};}');await Promise.all([b.R('ponRefresh()'),b.R('ponRefresh()')]);

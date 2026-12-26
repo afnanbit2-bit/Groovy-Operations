@@ -646,6 +646,21 @@ function _siFullStart(manual){
     F.st='failed';F.err=_siLoadErr(e);_siFullPaint();
   });
 }
+// The older rows from this device's copy, for New PO and Suggested POs (ponSellLoad): no read of the database. Also rows from before the last 00:00/12:00 PKT boundary, up to
+// 7 days old: a sale of more than 90 days ago hardly changes, and those screens name the time of their numbers. The next full read of the window replaces them, as before. True when they are in memory now.
+async function _siFullFromCopy(){
+  if(!_siLinesPartial()||_siFull.st==='loading'||!_siCacheOn())return false;
+  const old=await _siCacheGet('lines-old');if(!old||!/^(ok|aged)$/.test(_siCacheKind(old,true,true)))return false;
+  let join=[];
+  if(old.meta.cut!==_siLinesCut){   // the window in memory starts later than these rows end: the saved window holds the days between
+    const w=await _siCacheGet('lines');if(!w||!/^(ok|aged)$/.test(_siCacheKind(w,true,true))||w.meta.cut!==old.meta.cut||old.meta.cut>_siLinesCut)return false;
+    join=w.value;
+  }
+  if(!siCacheOldAgedOk(old.meta,old.meta.cut,_siNow())||!_siLinesPartial()||_siFull.st==='loading')return false;
+  if(!siCacheOldOk(old.meta,old.meta.cut,_siNow()))_siLinesForceFull=true;
+  _siLineItems=siMergeLines(siMergeLines(old.value,join),_siLineItems);_siLinesScope='full';_siFull.st='done';_siFull.err=null;_siFull.n=old.value.length;
+  return true;
+}
 window._siFullLoad=function(){_siFullStart(true);_siFullPaint();};
 function _siFullErrText(){
   const e=_siFull.err;if(!e)return'';
@@ -705,7 +720,7 @@ async function loadShopifyData(){
 // WHY LINE ITEMS WERE NOT CACHED BEFORE, AND HOW THAT IS HONOURED: a refund, void or cancellation changes a line IN PLACE, on a line of any age.
 //   So (1) the copy of the last 90 days carries the time of its last FULL read (fullAt); a refresh that finds the sources moved and the copy's
 //   full read older than the latest 00:00/12:00 PKT boundary does a FULL window re-read (siLinesFullDue, unchanged), not an incremental one;
-//   (2) the older rows (phase 2, key 'lines-old') are trusted only if they were read at or after that same boundary, else ignored and re-read
+//   (2) the older rows (phase 2, key 'lines-old') are trusted only if they were read at or after that same boundary, else ignored and re-read (New PO and Suggested POs also use them later: _siFullFromCopy)
 //   when a view needs them. A copy never makes the page claim fresh: the freshness strip says it came from the device and is being checked.
 // HOW A VISIT USES IT: loadShopifyData hydrates the arrays from the copy BEFORE the load begins (so the stages count as done and the page
 //   paints), records the stamps the copy was filed under as the "seen" stamps, and the first thing after the load is the EXISTING meta-gated
@@ -950,7 +965,7 @@ function _siCacheApply(rs,allowAged,only,ctx){
       else if(siCacheOldOk(o.r.meta,m.cut,_siNow())||(allowAged&&siCacheOldAgedOk(o.r.meta,m.cut,_siNow()))){
         _siLineItems=siMergeLines(_siLineItems,o.r.value);_siLinesScope='full';_siFull.st='done';_siFull.err=null;_siFull.n=o.r.value.length;ctx.times.push(o.r.savedAt);
         if(!siCacheOldOk(o.r.meta,m.cut,_siNow())){ctx.aged.push('lines-old');_siLinesForceFull=true;}
-      }else if(!allowAged)ctx.bad.push('lines-old'); // online: older rows from before the last 00:00/12:00 PKT boundary are ignored and deleted (refunds mutate them), as before
+      } // online: older rows from before the last 00:00/12:00 PKT boundary are ignored here (refunds mutate them), but stay saved for _siFullFromCopy
     }
   }
   if(ctx.linesFrom&&_siLinesScope==='window'&&_siCache.linesCut&&_siLinesCut!==_siCache.linesCut)_siLineItems=_siLineItems.filter(x=>!(x&&typeof x.order_created_at==='string'&&x.order_created_at<_siLinesCut)); // the rows between the old and the raised cut belong to phase 2 now

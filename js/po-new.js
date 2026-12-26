@@ -99,6 +99,7 @@ function ponSellLoad(){
     await stkLibrary();
     for(let i=0;i<4&&!_siLoaded&&(!i||!_siLoadError&&!_siOff.nocopy&&['po-create','po-suggest'].includes(currentPage));i++)await loadShopifyData();   // changing the page ends the wait, not the reads: follow them again
     if(!_siLoaded)return no('fail',_siLoadError?'The stock and the sales could not be loaded.':'There is no copy of the stock and the sales on this device, and no connection.',true);
+    await _siFullFromCopy();   // the older sales, when this device has them
     const sig=_plibPosOk()?powPoSig(allPOs):'';if(sig&&sig!==_ponSeeded){_ponSeeded=sig;_plibM=null;siPoSeed(allPOs);}   // a PO was made or changed
     let r=null;
     for(let i=0;i<6;i++){
