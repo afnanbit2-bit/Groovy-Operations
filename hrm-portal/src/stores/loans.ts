@@ -412,17 +412,31 @@ export const useLoansStore = defineStore('loans', () => {
           const tt = LE.loanTermsPatch(cur, input)
           if (!tt.ok) throw new Error(tt.error)
           Object.assign(p, tt.patch)
-          if (cur.status === 'active' && 'monthlyDeduction' in tt.patch) empPatch = { loanMonthlyDeduction: tt.patch.monthlyDeduction, updatedAt: now }
-          if (Object.keys(tt.patch).length) p.termsHistory = [...(Array.isArray(cur.termsHistory) ? (cur.termsHistory as unknown[]) : []), { at: now, by: who.u.value, byName: who.name.value, was: { installment: cur.monthlyDeduction, months: cur.calcMonths, balance: cur.remainingBalance }, now: { installment: tt.patch.monthlyDeduction ?? cur.monthlyDeduction, months: tt.patch.calcMonths ?? cur.calcMonths, balance: tt.patch.remainingBalance ?? cur.remainingBalance } }]
+          if (Object.keys(tt.patch).length) {
+            const e = await tx.get('Employee Record', empId)
+            if (!e) throw new Error('This employee no longer exists. Reload the page.')
+            const ep: Record<string, unknown> = {}
+            // the person's loan balance moves by exactly what this loan's balance moved (payslips take from both, so they stay equal)
+            const oldLeft = cur.remainingBalance === undefined || cur.remainingBalance === null ? Number(cur.totalAmount) || 0 : Number(cur.remainingBalance) || 0
+            if ('remainingBalance' in tt.patch) ep.loanBalance = Math.max(0, Math.round(Number(e.loanBalance) || 0) + (Number(tt.patch.remainingBalance) - oldLeft))
+            // the person's monthly figure while the loan is active: this installment plus the installments of their other active loans
+            if (cur.status === 'active' && 'monthlyDeduction' in tt.patch) {
+              const others = rows.value.filter((x) => x.employeeId === empId && x._id !== id && x.status === 'active').reduce((a, x) => a + (isCalculated(x) ? Number(x.calcInstallment) || 0 : Number(x.monthlyDeduction) || 0), 0)
+              ep.loanMonthlyDeduction = Number(tt.patch.monthlyDeduction) + others
+            }
+            if (Object.keys(ep).length) empPatch = { ...ep, updatedAt: now }
+            p.termsHistory = [...(Array.isArray(cur.termsHistory) ? (cur.termsHistory as unknown[]) : []), { at: now, by: who.u.value, byName: who.name.value, was: { installment: cur.monthlyDeduction ?? 0, months: cur.calcMonths ?? null, balance: oldLeft }, now: { installment: tt.patch.monthlyDeduction ?? cur.monthlyDeduction ?? 0, months: tt.patch.calcMonths ?? cur.calcMonths ?? null, balance: tt.patch.remainingBalance ?? oldLeft } }]
+          }
         }
         if (!Object.keys(p).length) throw new Error('Nothing was changed.')
         Object.assign(p, { editedAt: now, editedBy: who.u.value, editedByName: who.name.value })
         tx.update('Loan', id, p)
         if (empPatch) tx.update('Employee Record', empId, empPatch)
-        return p
+        return empPatch ? { ...p, __emp: empPatch } : p
       })
-      setRow({ ...l, ...(patch as Partial<LoanRow>) })
-      if (kind === 'terms' && l.status === 'active' && 'monthlyDeduction' in patch) setEmp(empId, { loanMonthlyDeduction: Number(patch.monthlyDeduction) })
+      const { __emp, ...loanPatch } = patch as Record<string, unknown>
+      setRow({ ...l, ...(loanPatch as Partial<LoanRow>) })
+      if (kind === 'terms' && __emp) setEmp(empId, __emp as Partial<Emp>)
       const what = kind === 'terms' ? `terms: ${money(l.monthlyDeduction)}/month, ${l.calcMonths} months, ${money(l.remainingBalance)} owed → ${money(patch.monthlyDeduction ?? l.monthlyDeduction)}/month, ${patch.calcMonths ?? l.calcMonths} months, ${money(patch.remainingBalance ?? l.remainingBalance)} owed` : figures ? `${money(l.totalAmount)} over ${l.calcMonths} months → ${money(patch.totalAmount)} over ${patch.calcMonths} months · ${money(patch.monthlyDeduction)}/month` : Object.keys(t0.patch).join(', ')
       later(logActivity('Loan edited', `${l.employeeName || ''} · ${l.status} · ${what}`, who.actor.value, who.session.title.value))
       return ok('Loan updated.')

@@ -168,8 +168,8 @@ async function approve(l: LoanRow) {
         </template>
         <template v-if="editTerms">
           <div class="kf"><label for="nl-inst">Installment per month*</label><input id="nl-inst" v-model="nf.installment" class="inp" inputmode="numeric" placeholder="PKR" data-testid="edit-installment" /></div>
-          <div class="kf"><label for="nl-mon">Months left*</label><input id="nl-mon" v-model="nf.months" class="inp" inputmode="numeric" data-testid="edit-months" /></div>
-          <div class="kf"><label for="nl-bal">Still owed*</label><input id="nl-bal" v-model="nf.balance" class="inp" inputmode="numeric" placeholder="PKR" data-testid="edit-balance" /></div>
+          <div v-if="cur && isCalculated(cur)" class="kf"><label for="nl-mon">Months left*</label><input id="nl-mon" v-model="nf.months" class="inp" inputmode="numeric" data-testid="edit-months" /></div>
+          <div class="kf"><label for="nl-bal">Still owed* (loan total {{ pkr(cur?.totalAmount ?? 0) }})</label><input id="nl-bal" v-model="nf.balance" class="inp" inputmode="numeric" placeholder="PKR" data-testid="edit-balance" /></div>
         </template>
         <div class="kf rc-full"><label for="nl-why">Reason</label><input id="nl-why" v-model="nf.reason" class="inp" maxlength="300" /></div>
       </div>

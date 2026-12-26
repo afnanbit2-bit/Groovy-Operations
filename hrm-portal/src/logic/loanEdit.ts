@@ -17,18 +17,28 @@ export function loanEditKind(l: { status?: unknown } | null | undefined, owner =
   if (l.status === 'pending') return ppolIsLegacy(l) ? 'text' : 'figures'
   return l.status === 'active' || l.status === 'paused' ? (owner ? 'terms' : 'text') : null
 }
-/** 26 Dec 2026 (Ammar): an owner corrects an approved loan going forward. Installment, months left and the balance still owed change; the amount, total and payment history never do. */
+/** 26 Dec 2026 (Ammar): an owner corrects an approved loan going forward. The installment and what is still owed change (and the months on a calculated loan);
+ *  the original amount, the total and the payment history never do. A legacy loan (no calculated fields, e.g. an opening balance) keeps its shape: only
+ *  monthlyDeduction and remainingBalance are written, and an installment of 0 stays allowed (variable installment). What is owed can never go above the loan's total. */
 export function loanTermsPatch(live: Record<string, unknown>, input: { installment?: unknown; months?: unknown; balance?: unknown }): { ok: true; patch: Record<string, unknown> } | { ok: false; error: string } {
   const num = (v: unknown) => (v === null || v === undefined || String(v).trim() === '' ? NaN : Number(String(v).replace(/,/g, '').trim()))
+  const legacy = ppolIsLegacy(live)
   const inst = num(input.installment), mon = num(input.months), bal = num(input.balance)
-  if (!Number.isInteger(inst) || inst <= 0) return { ok: false, error: 'The installment must be a whole amount above 0.' }
-  if (!Number.isInteger(mon) || mon < 1 || mon > 60) return { ok: false, error: 'The months must be a whole number from 1 to 60.' }
+  if (!Number.isInteger(inst) || inst < (legacy ? 0 : 1)) return { ok: false, error: legacy ? 'The installment must be a whole amount, 0 or more.' : 'The installment must be a whole amount above 0.' }
+  if (!legacy && (!Number.isInteger(mon) || mon < 1 || mon > 60)) return { ok: false, error: 'The months must be a whole number from 1 to 60.' }
   if (!Number.isInteger(bal) || bal <= 0) return { ok: false, error: 'What is still owed must be a whole amount above 0. A loan that is fully paid is completed from the payment screen.' }
   if (inst > bal) return { ok: false, error: 'The installment cannot be more than what is still owed.' }
+  const total = Number(live.totalAmount)
+  if (Number.isFinite(total) && total > 0 && bal > total) return { ok: false, error: 'What is still owed cannot be more than the loan total. For more money, make a new loan.' }
   const patch: Record<string, unknown> = {}
-  if (inst !== Number(live.monthlyDeduction) || inst !== Number(live.calcInstallment)) { patch.monthlyDeduction = inst; patch.calcInstallment = inst }
-  if (mon !== Number(live.calcMonths)) patch.calcMonths = mon
-  if (bal !== Number(live.remainingBalance)) patch.remainingBalance = bal
+  if (legacy) {
+    if (inst !== Number(live.monthlyDeduction || 0)) patch.monthlyDeduction = inst
+  } else {
+    if (inst !== Number(live.monthlyDeduction) || inst !== Number(live.calcInstallment)) { patch.monthlyDeduction = inst; patch.calcInstallment = inst }
+    if (mon !== Number(live.calcMonths)) patch.calcMonths = mon
+  }
+  const left = live.remainingBalance === undefined || live.remainingBalance === null ? Number(live.totalAmount) : Number(live.remainingBalance)
+  if (bal !== left) patch.remainingBalance = bal
   return { ok: true, patch }
 }
 /** Where the second text box is stored: a pending request carries the note for the owner (requestNote), an approved loan its notes. */
