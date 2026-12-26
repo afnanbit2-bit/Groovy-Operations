@@ -35,9 +35,30 @@ module.exports = async function () {
     s.eq('...asked for by the app and the id "hrm-db"', J(calls), J([['A', 'hrm-db']]));
     s.eq('with no admin.app() the object itself is passed as the app', J((() => { const c = []; hrmLib.hrmFirestore({ firestore: () => 1, tag: 'x' }, { env: { HRM_DB: '1' }, getFirestore: (a, i) => { c.push([a.tag, i]); } }); return c; })()), J([['x', 'hrm-db']]));
     s.eq('process.env is the default env', hrmLib.hrmDbOn({ HRM_DB: '1' }) && !hrmLib.hrmDbOn({}) && !hrmLib.hrmDbOn(undefined), true);
-    s.ok('the list holds the 22 moved collections and the 3 new ones, and not the stay-behind ones', hrmLib.HRM_COLLECTIONS.length === 25 && ['loan_requests', 'loan_limits', 'purchase_prices'].every((c) => hrmLib.HRM_COLLECTIONS.indexOf(c) >= 0) && ['hrm_notifications', 'user_profiles', 'user_accounts', 'signup_requests'].every((c) => hrmLib.HRM_COLLECTIONS.indexOf(c) < 0));
+    s.ok('the list holds the 22 moved collections and the 11 new ones, and not the stay-behind ones', hrmLib.HRM_COLLECTIONS.length === 33 && ['loan_requests', 'loan_limits', 'purchase_prices'].every((c) => hrmLib.HRM_COLLECTIONS.indexOf(c) >= 0) && ['hrm_notifications', 'user_profiles', 'user_accounts', 'signup_requests'].every((c) => hrmLib.HRM_COLLECTIONS.indexOf(c) < 0));
     const toolList = require('../tools/migrations/hrm-second-db.js').HRM_MOVED_COLLECTIONS;
-    s.ok('the migration tool list is exactly the 22 existing ones of it', toolList.every((c) => hrmLib.HRM_COLLECTIONS.indexOf(c) >= 0) && hrmLib.HRM_COLLECTIONS.filter((c) => toolList.indexOf(c) < 0).join() === 'purchase_prices,loan_requests,loan_limits');
+    s.ok('the migration tool list is exactly the 22 existing ones of it', toolList.every((c) => hrmLib.HRM_COLLECTIONS.indexOf(c) >= 0) && hrmLib.HRM_COLLECTIONS.filter((c) => toolList.indexOf(c) < 0).join() === 'purchase_prices,announcements,announcement_reads,kiosk_requests,shift_requests,job_openings,job_applicants,interviews,onboarding_tasks,loan_requests,loan_limits');
+  }
+
+  s.section('one list in three places: the functions, the main app and the HRM portal name the same collections');
+  {
+    // The app and portal files are browser code, so their lists are read from the source text, not required.
+    const listIn = (rel, re) => {
+      const m = re.exec(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+      return m ? (m[1].replace(/\/\/.*$/gm, '').match(/'[^']+'/g) || []).map((x) => x.slice(1, -1)) : [];
+    };
+    const mine = Array.from(hrmLib.HRM_COLLECTIONS);
+    const others = {
+      'js/hrm-db.js': listIn('js/hrm-db.js', /const HRMDB_COLLECTIONS=\[([\s\S]*?)\];/),
+      'hrm-portal/src/data/hrmDb.ts': listIn('hrm-portal/src/data/hrmDb.ts', /HRM_DB_COLLECTIONS[^=]*= new Set\(\[([\s\S]*?)\]\)/)
+    };
+    s.eq('no name twice in netlify/lib/hrm-firestore.js', new Set(mine).size, mine.length);
+    Object.keys(others).forEach((rel) => {
+      const theirs = others[rel];
+      s.ok(rel + ': its list was found, no name twice', theirs.length > 0 && new Set(theirs).size === theirs.length, theirs.length + ' names');
+      const diff = mine.filter((c) => theirs.indexOf(c) < 0).map((c) => c + ' only in the functions').concat(theirs.filter((c) => mine.indexOf(c) < 0).map((c) => c + ' missing from the functions'));
+      s.ok(rel + ' and netlify/lib/hrm-firestore.js name the same collections', !diff.length, diff.join(', ') || undefined);
+    });
   }
 
   s.section('source scan: no function reaches a moved collection through the default handle');
@@ -59,7 +80,8 @@ module.exports = async function () {
     s.eq('every .collection(<moved name>) in netlify/ is on hdb / hrmFirestore(...) (offenders: ' + bad.join(' | ') + ')', bad.length, 0);
     s.ok('and there are such calls (the scan is not empty)', good.length >= 14, good.length + ' found');
     const wholeFile = fs.readFileSync(path.join(ROOT, 'netlify/functions/ma-backup.js'), 'utf8');
-    s.ok('ma-backup lists payroll_runs and payslips as plain collection ids (handled by its own two-export code, below)', /'payroll_runs', 'payslips'/.test(wholeFile));
+    const typed = hrmLib.HRM_COLLECTIONS.filter((c) => wholeFile.indexOf("'" + c + "'") >= 0);
+    s.ok('ma-backup types no HR collection by hand: it takes them from HRM_COLLECTIONS (two-export code, below)', /\.concat\(HRM_COLLECTIONS\)/.test(wholeFile) && !typed.length, typed.join(', ') || undefined);
   }
 
   // ── sign-up / act-as against two in-memory databases ───────────────────────────
@@ -214,7 +236,7 @@ module.exports = async function () {
   }
 
   // ── ma-backup: a second export for the hrm database ──────────────────────────────
-  s.section('ma-backup: payroll_runs and payslips are exported from the hrm database when the flag is on');
+  s.section('ma-backup: every HR collection is exported, from the default database (flag off) or the hrm database (flag on)');
   {
     const { loadFn, FAKE_SA, makeAdmin } = require('./ma-fake-admin');
     const T0 = Date.UTC(2026, 9, 5, 3, 30, 5), HR = 3600000;
@@ -243,21 +265,30 @@ module.exports = async function () {
     };
     const ENV = { FIREBASE_SERVICE_ACCOUNT: FAKE_SA, MA_BACKUP_BUCKET: 'groovy-books-backups' };
 
+    const HRC = Array.from(hrmLib.HRM_COLLECTIONS), sorted = (a) => J(a.slice().sort());
+
     const off = mkRun();
     await off.run(T0, ENV);
     s.eq('flag off: one export, of (default), all collections, as before', J(off.exports().map((c) => [c.url.split('/databases/')[1], c.body.collectionIds.length])), J([['(default):exportDocuments', off.fn._test.MA_BACKUP_COLLECTIONS.length]]));
+    const offIds = off.exports()[0].body.collectionIds;
+    s.eq('flag off: all 33 HR collections are in that export', J([HRC.length, HRC.filter((c) => offIds.indexOf(c) < 0)]), J([33, []]));
+    s.eq('flag off: no collection twice (the API requires it)', new Set(offIds).size, offIds.length);
+    s.ok('flag off: within the 100 collection ids Firestore takes in one export', offIds.length <= 100, offIds.length);
     s.ok('flag off: the row has no hrmOperation', off.row().hrmOperation === undefined && off.row().state === 'running');
 
     const on = mkRun();
     await on.run(T0, Object.assign({ HRM_DB: '1' }, ENV));
     const ex = on.exports();
     s.eq('flag on: two exports, (default) then hrm', J(ex.map((c) => c.url.split('/databases/')[1])), J(['(default):exportDocuments', 'hrm-db:exportDocuments']));
-    s.ok('the default export no longer lists payroll_runs or payslips, and keeps the rest', ex[0].body.collectionIds.indexOf('payroll_runs') < 0 && ex[0].body.collectionIds.indexOf('payslips') < 0 && ex[0].body.collectionIds.length === on.fn._test.MA_BACKUP_COLLECTIONS.length - 2);
-    s.eq('the hrm export is exactly payroll_runs and payslips', J(ex[1].body.collectionIds), J(['payroll_runs', 'payslips']));
+    const dIds = ex[0].body.collectionIds, hIds = ex[1].body.collectionIds;
+    s.eq('the default export lists no HR collection', J(dIds.filter((c) => HRC.indexOf(c) >= 0)), '[]');
+    s.eq('the hrm export is exactly the 33 HR collections', sorted(hIds), sorted(HRC));
+    s.eq('the two exports together are the flag-off list: nothing lost, nothing twice', sorted(dIds.concat(hIds)), sorted(offIds));
     s.eq('into a sibling prefix (-hrm)', ex[1].body.outputUriPrefix, ex[0].body.outputUriPrefix + '-hrm');
     s.eq('with the same consistent snapshotTime', ex[1].body.snapshotTime, ex[0].body.snapshotTime);
     s.ok('the row records both operations', /\/databases\/\(default\)\/operations\//.test(on.row().operation) && /\/databases\/hrm-db\/operations\//.test(on.row().hrmOperation) && on.row().state === 'running');
-    s.eq('collectionIds on the row is the default list', on.row().collectionIds.length, on.fn._test.MA_BACKUP_COLLECTIONS.length - 2);
+    s.eq('collectionIds on the row is the default list', J(on.row().collectionIds), J(dIds));
+    s.eq('hrmCollectionIds on the row is the hrm list', J(on.row().hrmCollectionIds), J(hIds));
     // resolve: both still running -> pending
     const hrmOp = on.row().hrmOperation, defOp = on.row().operation;
     let rep = await on.run(T0 + HR, Object.assign({ HRM_DB: '1' }, ENV));

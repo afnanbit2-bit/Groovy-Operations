@@ -12,13 +12,16 @@
 
 const HRM_DB_ID = 'hrm-db';
 
-// The collections that live in the HRM database when the flag is on (22 existing + 3 new). One list, shared with the tests.
+// The collections that live in the HRM database when the flag is on: the same 33 as HRMDB_COLLECTIONS (js/hrm-db.js) and
+// HRM_DB_COLLECTIONS (hrm-portal/src/data/hrmDb.ts). It names every one, also those no function touches: the nightly backup
+// (ma-backup.js) is built from it. tests/hrm-db-netlify.test.js fails if the three lists differ.
 const HRM_COLLECTIONS = Object.freeze([
   'employees', 'payslips', 'payroll_runs', 'hrm_policies', 'hrm_policy_public', 'hrm_public', 'leave_adjustments',
   'hrm_discounts', 'increment_logs', 'staff_directory', 'employee_purchases', 'pay_rates', 'piece_paid',
   'advance_requests', 'loans', 'policy_change_log', 'attendance_excuses', 'overtime_approvals',
   'attendance_corrections', 'leave_requests', 'employee_exits', 'attendance_requests',
-  'purchase_prices', 'loan_requests', 'loan_limits'
+  'purchase_prices', 'announcements', 'announcement_reads', 'kiosk_requests', 'shift_requests', 'job_openings',
+  'job_applicants', 'interviews', 'onboarding_tasks', 'loan_requests', 'loan_limits'
 ]);
 
 const hrmDbOn = (env) => !!env && env.HRM_DB === '1';
