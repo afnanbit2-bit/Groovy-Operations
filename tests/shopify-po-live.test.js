@@ -52,7 +52,7 @@ async function checks(si,sp){
   const olds=[];for(let i=0;i<30;i++)olds.push(PO('PO-O'+i,-45-i*2,{flow:undefined,poStatus:i%3?'in_production':'reserved',currentStage:i%3?'stitching':null}));
   o['30 POs raised 45 to 103 days ago never lower the quantity to make']=await left(...olds)===0&&a.make()===120;
   await a.go('#inventory/make/now');a.R('window.stkpOpenOld(true);stkpPaint()');
-  o['they are listed under the list, with a count, and what is not read is said']=/<b>30 old POs are not counted:<\/b> raised 45 days ago or longer\. POs raised more than 120 days ago are not read at all/.test(a.page())&&(a.page().match(/id="stkp-old-PO-O/g)||[]).length===30&&/id="stkp-old" open/.test(a.page());
+  o['they are listed under the list, with a count, and what is not read is said']=/<b>30 old POs are not counted:<\/b> raised 45 days ago or longer \(a PO that waited as a draft: started\)\. POs raised more than 120 days ago are not read at all/.test(a.page())&&(a.page().match(/id="stkp-old-PO-O/g)||[]).length===30&&/id="stkp-old" open/.test(a.page());
   await a.send([PO('PO-L',-44),...olds]);a.R('stkpPaint()');
   o['44 days old counts, and is said to be late: 34 days past its 10 making days']=a.item().onOrder===100&&/1 PO, taken off , 1 late/.test(a.row());
   // ── the product page ──
@@ -62,6 +62,10 @@ async function checks(si,sp){
     &&/90 pieces Cut, now at Stitching\. Late by 2 days Counted, the cut pieces\./.test(a.li('PO-C'))&&/Received on 23 Dec, waiting to show in Shopify Counted until Shopify shows them, 7 days at most\./.test(a.li('PO-D'))
     &&/Received on 16 Dec Not counted: received 7 days ago or longer/.test(a.li('PO-E'))&&/Cancelled Not counted\./.test(a.li('PO-F'))&&/Too old, not counted: raised 45 days ago or longer\./.test(a.li('PO-G'))&&/Pieces not known .*Not counted: it has no number of pieces/.test(a.li('PO-H'));
   o['product page: the number opens the PO; a strange number is text, never markup or a link']=/<a href="#po=PO-B">PO-B<\/a>/.test(a.page())&&!a.page().includes('<x>')&&/<b>&lt;x&gt;<\/b>/.test(a.page());
+  await a.send([PO('PO-W',-60,{releasedAt:MS(-12)}),PO('PO-X',-100,{releasedAt:MS(-45)}),PO('PO-R',-20,{flow:undefined,poStatus:'reserved',currentStage:null}),PO('PO-S',-60,{flow:undefined,releasedAt:MS(-12)})]);
+  o['a draft that waited 48 days counts, its age and its delay from the day it was started']=/raised 26 Oct, started 13 Dec 100 pieces Started, not cut yet\. Late by 2 days Counted, the ordered pieces\./.test(a.li('PO-W'))&&a.item().p.pos.find(p=>p.id==='PO-W').age===12;
+  o['started 45 days ago: too old, and it says from when']=/Too old, not counted: started 45 days ago or longer\./.test(a.li('PO-X'))&&/Too old, not counted: raised 45 days ago/.test(a.li('PO-S'));
+  o['an old-style PO nobody started counts, and says "Not started in the app"']=/Not started in the app\. Late by 10 days Counted, the ordered pieces\./.test(a.li('PO-R'))&&a.item().onOrder===200;
   // ── pieces that are on Shopify early: stock 9 -> 109 on a day, 2 sold that day: a rise of 102 ──
   const jump=async(from,to)=>{const b=await open();b.R('{const m=_siHist.byCode.get("GT901");for(const[d,v]of m)if(d>="'+D(from)+'")m.set(d,v+'+to+');}_siSnapshot.items[4]={sku:"GT901-M",available:'+(9+to)+'};_siAxCache=null;_siPoMemo=null');return b;};
   let b=await jump(-3,100);await b.send([PO('PO-1',-5)]);
@@ -70,7 +74,7 @@ async function checks(si,sp){
   await b.see('#inventory/make/now/p/GT901');await b.send([PO('PO-1',-5)]);
   o['its page says when Shopify showed it']=/Not counted: Shopify stock rose on 22 Dec, so its pieces are already in the stock/.test(b.li('PO-1'));
   await b.send([PO('PO-1',-3)]);
-  o['KNOWN LIMIT, put up on the day the PO was raised: still counted, and the page warns that it may count twice']=b.item().onOrder===100&&/Check it: Shopify stock rose by 102 on the day it was raised\. If these are its pieces, they are counted twice/.test(b.li('PO-1'));
+  o['oversold on the day the PO was raised: its pieces are in the stock, so they are not taken off again']=b.item().onOrder===0&&b.item().stock===109&&b.make()===once&&/Not counted: Shopify stock rose on 22 Dec, so its pieces are already in the stock/.test(b.li('PO-1'));
   b=await jump(-3,40);await b.send([PO('PO-1',-5)]);const p40=b.item().onOrder;b=await jump(-3,60);await b.send([PO('PO-1',-5)]);
   o['KNOWN LIMIT, only a part put up early: under half the whole PO still counts, from half on none of it does']=p40===100&&b.item().onOrder===0;
   // ── the listener: one, only while the page is open and visible ──
@@ -127,6 +131,8 @@ module.exports=async function(){
     ['a cancelled PO counts',"r.st==='draft'||r.st==='cancelled'||!r.qty","r.st==='draft'||!r.qty",'cancelled'],
     ['received drops at once',"r.st==='draft'||r.st==='cancelled'||!r.qty","r.st==='draft'||r.st==='cancelled'||r.st==='received'||!r.qty",'received in the app'],
     ['received counts for ever',"tn-_siAxDayNum(p.got)>=C.gotDays","false",'received 6 days ago'],
+    ['a same-day upload is not seen',"e.d>=p.day&&e.rem>=thr","e.d>p.day&&e.rem>=thr",'oversold on the day'],
+    ['age from the day it was raised',"_siAxDayNum(p.start||p.day)","_siAxDayNum(p.day)",'a draft that waited'],
     ['old POs count',"if(age!=null&&age>=C.expiryDays)","if(false)",'30 POs raised'],
     ['a stock jump is not looked at',"if(hit){","if(false){",'oversold early'],
     ['two listeners',"if(S.on||S.againT)return;","",'one listener'],

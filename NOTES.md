@@ -1043,7 +1043,9 @@
 - js/shopify.js (`_siPoRow`, `_siPoClean`, `_siPoSync/On/Off/Got/Apply/Lost/Fail`, `_siPoPaint`, `_siPoLive`, `_siPatch`, `_siPoList`), js/stock-plan.js, js/stock-plan-data.js, js/stock-calc.js (words), css/main.css.
 - New: tests/shopify-po-live.test.js, tests/fake-snapshot.js. Changed: shopify-on-order, -freshness, -progress, -offline, po-flow-readers, stock-plan-screens, smoke-layout.
 ### Gotchas
-- Pieces put on Shopify the same day the PO is raised are not seen as its arrival (old rule `e.d>p.day`): counted twice. The product page warns. The owner has to decide.
+- Owner decided: the whole PO goes on Shopify the day it is issued, so a stock jump on the creation day is its arrival (`e.d>=p.day` in `_siPoCalc`); the "counted twice" warning is gone.
+- Age (45 days, late) of a flow 2 PO counts from its start (`start` = releasedAt, else entryStartedAt). Old style: from creation, and "Not started in the app" when never started.
+- Left: an upload between 10 pm and 10 am is counted twice until the next 10 pm snapshot; another restock on the PO's day of half its size or more hides the PO.
 - A test that opens the page needs an `onSnapshot`, not `getDocs`, for `pos`.
 ### Next
 - Not checked: the real listener, live data, a phone.

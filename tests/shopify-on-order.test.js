@@ -10,7 +10,7 @@
      POs 60 + 80 on O1       -> 140 on order -> lo = up(4) = 12, hi = up(100) = 108; chip "2 POs, latest 25 Aug".
      PO raised 07-17, today 08-31 -> age 45 days: expired (not open); raised 07-18 -> age 44: open, expires 09-01.
      Arrival: R2 stock jumps 28 -> 128 on 08-27 while it sells 5 a day: residual = 128-28+5 = 105. PO 200 (threshold max(5,100) = 100) raised
-     08-20: arrived 08-27. PO 300 (threshold 150): still open. PO raised ON 08-27: still open (the jump must be AFTER the PO day). POs 60 and 40
+     08-20: arrived 08-27. PO 300 (threshold 150): still open. PO raised ON 08-27: arrived the same day (the pieces go up when the PO is issued); raised 08-28: still open. POs 60 and 40
      raised 08-20 / 08-21: jump 105 -> 60 arrives (rem 45), 40 arrives (45 >= max(5,20); rem 5); a PO of 60 raised 08-22 (threshold 30) stays open.
    Each "break" mutates the source and requires the named check to FAIL. */
 'use strict';
@@ -78,14 +78,38 @@ async function checks(src){
   o['arrival: a PO of 300 needs 150, the jump is only 105: still open']=r.qty===300&&r.arrived.length===0;
   setPos([['R2','PO-A',200,'2026-08-27']]);
   r=oo('R2');
-  o['arrival: a jump ON the PO day is not its arrival (must be after): still open']=r.qty===200&&r.arrived.length===0;
+  o['arrival: a jump ON the PO day is its arrival']=r.qty===0&&r.arrived.length===1&&r.arrived[0].arrivedOn==='2026-08-27';
+  setPos([['R2','PO-A',200,'2026-08-28']]);
+  r=oo('R2');
+  o['arrival: a jump the day BEFORE the PO is not its arrival: still open']=r.qty===200&&r.arrived.length===0;
+  setPos([['R2','PO-OLD',150,'2026-08-10'],['R2','PO-NEW',40,'2026-08-27']]);
+  r=oo('R2');
+  o['same day as an older delivery: the older PO takes the jump of 105 first (rem 0) and the new one stays on order']=r.arrived.length===1&&r.arrived[0].id==='PO-OLD'&&r.qty===40;
+  setPos([['R2','PO-A',100,'2026-08-27'],['R2','PO-B',100,'2026-08-27']]);
+  r=oo('R2');
+  o['two POs of 100 on the day of one jump of 105: it explains one, the other stays on order']=r.arrived.length===1&&r.arrived[0].id==='PO-A'&&r.qty===100;
   setPos([['R2','PO-A',60,'2026-08-20'],['R2','PO-B',40,'2026-08-21'],['R2','PO-C',60,'2026-08-22']]);
   r=oo('R2');
   o['arrival: one jump of 105 explains POs of 60 and 40 (rem 45, then 5) and not a third of 60: 60 on order']=r.arrived.length===2&&r.open.length===1&&r.open[0].id==='PO-C'&&r.qty===60;
   // pure core: boundaries
   const calc=(pos,days,today)=>JSON.parse(R('J=JSON.stringify(_siPoCalc('+J(pos)+','+J(days)+',"'+today+'"))'));
+  // the real snapshots (10 am and 10 pm Pakistan time) into the closing days. fold: [document date, UTC time, stock]
+  const hist=(...f)=>{const h=JSON.parse(R('J=JSON.stringify([..._siAxHistoryFromFolds('+J(f.map(x=>({date:x[0],sms:Date.parse(x[1]),n:1,loc:1,sums:[['Z',x[2]]],neg:[],ins:[]})))+').byCode.get("Z")])')),m=new Map(h);return h.map(([d,v])=>{const p=new Date(Date.parse(d)-864e5).toISOString().slice(0,10);return{d,stock:v,prev:m.has(p)?m.get(p):null,sold:0};});};
+  const arr=(day,...f)=>{const c=calc([{id:'a',qty:100,day}],hist(...f),'2026-08-31');return c.arrived.length?c.arrived[0].arrivedOn:c.qty;},n20=['2026-08-20','2026-08-20T17:00:00Z',9];
+  o['snapshots: put up during 21 Aug, before or after the PO of that day, is the jump of 21 Aug']=arr('2026-08-21',n20,['2026-08-21','2026-08-21T17:00:00Z',109])==='2026-08-21';
+  o['snapshots: put up after 10 pm on 21 Aug is the jump of 22 Aug, and the PO of 21 Aug has it']=arr('2026-08-21',n20,['2026-08-21','2026-08-21T17:00:00Z',9],['2026-08-22','2026-08-22T17:00:00Z',109])==='2026-08-22';
+  o['KNOWN LIMIT, snapshots: that same upload is in the 10 am stock of 22 Aug but its jump is known only at 10 pm: on order until then']=arr('2026-08-21',n20,['2026-08-21','2026-08-21T17:00:00Z',9],['2026-08-22','2026-08-22T05:00:00Z',109])===100;
+  // the age of a flow 2 PO starts when it is started
+  const poRow=d=>JSON.parse(R('J=JSON.stringify(_siPoClean("k",'+J(Object.assign({id:'P',code:'Z',qty:10,createdAt:'2026-07-01'},d))+'))')),run={flow:2,poStatus:'in_production',currentStage:'cutting'},at=Date.parse('2026-08-19T20:00:00Z');   // 1 am on 20 Aug in Pakistan
+  o['flow 2: the start is releasedAt, else entryStartedAt, as a day in Pakistan; none without them, none when it is the day it was raised']=poRow(Object.assign({releasedAt:at},run)).start==='2026-08-20'&&poRow(Object.assign({entryStartedAt:at},run)).start==='2026-08-20'
+    &&!('start' in poRow(run))&&!('start' in poRow(Object.assign({releasedAt:Date.parse('2026-07-01T08:00:00Z')},run)));
+  o['old style: the start is never used, its age counts from the day it was raised']=!('start' in poRow({releasedAt:new Date(at).toISOString(),poStatus:'in_production',currentStage:'cutting'}));
+  const wd={id:'a',qty:10,day:'2026-07-01',start:'2026-08-20'},wc=calc([wd],null,'2026-08-31');
+  o['a draft that waited 50 days: raised 1 Jul, started 20 Aug: 11 days old on 31 Aug, open until 4 Oct']=wc.qty===10&&wc.open[0].ageDays===11&&wc.until==='2026-10-04';
+  o['it is too old 45 days after the start, not before']=calc([wd],null,'2026-10-03').qty===10&&calc([wd],null,'2026-10-04').expired.length===1;
+  o['a jump while it was still a draft is its arrival: jumps count from the day it was raised']=calc([wd],[{d:'2026-07-02',stock:19,prev:9,sold:0}],'2026-08-31').arrived.length===1;
   const d1=[{d:'2026-08-10',stock:100,prev:100,sold:0},{d:'2026-08-11',stock:105,prev:100,sold:0},{d:'2026-08-12',stock:109,prev:105,sold:0}];
-  o['threshold: a PO of 10 needs max(5, 5) = 5: a rise of 5 arrives it, a rise of 4 does not']=calc([{id:'a',qty:10,day:'2026-08-09'}],d1,'2026-08-31').arrived.length===1&&calc([{id:'a',qty:10,day:'2026-08-11'}],d1,'2026-08-31').arrived.length===0;
+  o['threshold: a PO of 10 needs max(5, 5) = 5: a rise of 5 arrives it, a rise of 4 does not']=calc([{id:'a',qty:10,day:'2026-08-09'}],d1,'2026-08-31').arrived.length===1&&calc([{id:'a',qty:10,day:'2026-08-12'}],d1,'2026-08-31').arrived.length===0;
   o['threshold: a PO of 8 still needs 5 (the floor), not 4']=calc([{id:'a',qty:8,day:'2026-08-11'}],[{d:'2026-08-12',stock:109,prev:105,sold:0}],'2026-08-31').arrived.length===0;
   o['a missing snapshot day (null stock) is never read as a jump']=calc([{id:'a',qty:10,day:'2026-08-09'}],[{d:'2026-08-10',stock:null,prev:0,sold:0},{d:'2026-08-11',stock:0,prev:null,sold:0}],'2026-08-31').open.length===1;
   o['no stock history: only the expiry applies, and the result says arrival was not checked']=(()=>{const c=calc([{id:'a',qty:10,day:'2026-08-20'}],null,'2026-08-31');return c.checked===false&&c.open.length===1&&c.qty===10;})();
@@ -165,9 +189,14 @@ module.exports=async function(){
   await brk('no band downgrade',"if(down){x.n.bandBefore=x.band;x.band=down;}",'',[k('a PO of 240 covers the guide')]);
   await brk('guide not reduced','hi=up(q.hi-oo.qty),lo=up(q.lo-oo.qty)','hi=up(q.hi),lo=up(q.lo)',[k('a partial PO of 100 reduces')]);
   await brk('covered when the low end is met','if(hi<=0){','if(lo<=0){',[k('boundary: 239 on order')]);
-  await brk('same-day jump counts','e.d>p.day&&e.rem>=thr','e.d>=p.day&&e.rem>=thr',[k('arrival: a jump ON the PO day')]);
+  await brk('same-day jump not seen','e.d>=p.day&&e.rem>=thr','e.d>p.day&&e.rem>=thr',[k('arrival: a jump ON the PO day'),k('snapshots: put up during 21 Aug')]);
+  await brk('any jump counts, also an earlier one','e.d>=p.day&&e.rem>=thr','e.rem>=thr',[k('arrival: a jump the day BEFORE')]);
+  await brk('jumps count from the start','e.d>=p.day&&e.rem>=thr','e.d>=(p.start||p.day)&&e.rem>=thr',[k('a jump while it was still a draft')]);
+  await brk('age counts from the day it was raised','_siAxDayNum(p.start||p.day)','_siAxDayNum(p.day)',[k('a draft that waited 50 days'),k('it is too old 45 days after')]);
+  await brk('old style uses its release day',"if(d.flow===2&&r.st!=='draft')","if(r.st!=='draft')",[k('old style: the start')]);
+  await brk('entryStartedAt not read','||phMs(d.entryStartedAt)','',[k('flow 2: the start')]);
   await brk('half the PO is only 10%','jumpShare:0.5','jumpShare:0.1',[k('arrival: a PO of 300 needs 150')]);
-  await brk('one jump used again and again','hit.rem-=Math.min(hit.rem,p.qty);','',[k('arrival: one jump of 105 explains')]);
+  await brk('one jump used again and again','hit.rem-=Math.min(hit.rem,p.qty);','',[k('arrival: one jump of 105 explains'),k('same day as an older delivery'),k('two POs of 100')]);
   await brk('a failed read reads as an empty list',"if(_siPoState!=='ok')return{state:'unavailable'","if(false)return{state:'unavailable'",[k('unavailable: a failed read downgrades nothing'),k('read failure: never throws')]);
   await brk('read failure throws',"function _siPoFail(e){","function _siPoFail(e){throw e;",[k('read failure: never throws')]);
   await brk('PO codes not cleaned','_siCleanCode(_siCleanSku(d.code))','d.code',[k('read: ok; codes cleaned')]);

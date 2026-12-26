@@ -5942,14 +5942,14 @@ function _siNaQty(perDay,lead,onHand,cls){
 // Inventory Intel never read `pos`, so an article already being cut still read "Reorder now" (27 of 71 on the 30 Sept dump had a PO in
 // the last 35 days). This block LISTENS to the POs while the page is open (js/qc-live.js' pattern: never rejects, never hides what it could
 // not read) and answers, per article, how many pieces are still on order. Old-style PO stages are seldom completed, so ARRIVAL IS INFERRED: a PO is open
-// from the day it was created until a stock jump after that day covers at least half of it, until 7 days after the app says it was received,
+// from the day it was created until a stock jump on that day or later covers at least half of it, until 7 days after the app says it was received,
 // or until a safety expiry. These numbers are ASSUMPTIONS for the owner to confirm, not facts. Nothing is hidden because of a PO: it is a
 // chip, a band downgrade and a smaller reorder guide, each with its reason on screen.
 const _SI_PO={
   col:'pos',
   readDays:120,        // the read: POs created in the last 120 days (single-field range query on ts, no index needed)
   readCap:400,         // safety cap on documents read
-  expiryDays:45,       // ASSUMPTION: a PO that has not been seen arriving is assumed delivered or abandoned 45 days after it was created
+  expiryDays:45,       // ASSUMPTION: a PO that has not been seen arriving is assumed delivered or abandoned 45 days after it was created (flow 2: started)
   jumpMin:5,           // ASSUMPTION: an arrival is an unexplained stock rise (stock change + units sold) of at least max(5, half the PO's pieces: cut, or ordered until it is cut)
   jumpShare:0.5,
   gotDays:7,           // SUGGESTION: received pieces still count as coming for this many days, because receiving them does not change the stock in Shopify
@@ -5973,6 +5973,8 @@ function _siPoRow(id,d){
   const u=phPoUnits(d),n=u.basis==='cut'?u.units:Number(d.qty),qty=n>0&&isFinite(n)?Math.round(n):null,stage=phStageOf(d),sizes=u.basis==='cut'?d.cutQty:d.sizes;
   const r={id:String(d.id||id),code,qty,day,stage,st:u.basis==='cut'?'cut':stage==='reserved'?'reserved':'started'};
   if(sizes&&typeof sizes==='object')r.sizes=sizes;   // pieces of each size, for the stock calculator
+  // PO flow redesign: a draft may wait for weeks, so its age counts from the day it was started (js/po-entry.js stamps both fields on the first save). Kept only when it is a later day
+  if(d.flow===2&&r.st!=='draft'){const start=phDay(phMs(d.releasedAt)||phMs(d.entryStartedAt));if(start&&start>day)r.start=start;}
   const moved=Array.isArray(d.stockTransfers)?d.stockTransfers.filter(Boolean):[];
   if(stage==='cancelled')r.st='cancelled';
   else if(d.flow===2&&d.poStatus==='reserved'&&!d.currentStage)r.st='draft';   // PO flow redesign: it counts from when data entry starts. Legacy POs are never a draft here
@@ -5984,7 +5986,7 @@ function _siPoRow(id,d){
 }
 function _siPoClean(id,d){   // the PO as the count takes it, or null when it never counts
   const r=_siPoRow(id,d);if(!r||r.st==='draft'||r.st==='cancelled'||!r.qty)return null;
-  return Object.assign({id:r.id,code:r.code,qty:r.qty,day:r.day},r.sizes?{sizes:r.sizes}:{},r.st==='received'?{got:r.got}:{});
+  return Object.assign({id:r.id,code:r.code,qty:r.qty,day:r.day},r.start?{start:r.start}:{},r.sizes?{sizes:r.sizes}:{},r.st==='received'?{got:r.got}:{});
 }
 // ── The live read. One listener on one bounded query, only while Inventory Intel is open and its tab is visible. ──
 function _siPoSync(){   // called on every move that can change the answer: page opened or left, tab shown or hidden, connection back. Safe to call twice
@@ -6091,22 +6093,23 @@ function _siPatchKids(a,b){
   });
   while(at){const n=at.nextSibling;at.remove();at=n;}
 }
-// The pure core. pos: [{id,qty,day,got}] for ONE article (got: the day it was received, js above); days: the article's per-day series [{d,stock,prev,sold}] or null (no stock history:
+// The pure core. pos: [{id,qty,day,start,got}] for ONE article (start: the day a flow 2 PO was started, when later than day; got: the day it was received, js above); days: the article's per-day series [{d,stock,prev,sold}] or null (no stock history:
 // arrival cannot be inferred, so only the expiry applies); today: YYYY-MM-DD. Oldest PO first; one stock jump can explain several POs
-// (its size is used up as it is matched), and a jump must be AFTER the PO's creation day.
+// (its size is used up as it is matched). Age and expiry count from start, jumps from day.
+// A jump ON the creation day counts: the pieces go on Shopify as soon as the PO is issued (owner, 26 Dec 2026). The close of day d is the 10 pm snapshot, so its jump
+// holds what was put up from 10 pm the evening before until 10 pm on d. Pieces put up after 10 pm show on d+1, which is later than day and counts too.
 function _siPoCalc(pos,days,today){
   const C=_SI_PO,tn=_siAxDayNum(today),out={open:[],arrived:[],expired:[],gone:[],qty:0,until:null,latest:null,checked:!!days};
   const ev=[];
-  if(days)days.forEach(x=>{if(x.stock==null||x.prev==null)return;const r=x.stock-x.prev+(x.sold||0);if(r>0)ev.push({d:x.d,rem:r,all:r});});
+  if(days)days.forEach(x=>{if(x.stock==null||x.prev==null)return;const r=x.stock-x.prev+(x.sold||0);if(r>0)ev.push({d:x.d,rem:r});});
   (pos||[]).slice().sort((x,y)=>(x.day<y.day?-1:x.day>y.day?1:(x.id<y.id?-1:1))).forEach(p=>{
-    const age=tn==null?null:tn-_siAxDayNum(p.day),thr=Math.max(C.jumpMin,C.jumpShare*p.qty);
-    const hit=ev.find(e=>e.d>p.day&&e.rem>=thr);
+    const from=_siAxDayNum(p.start||p.day),st=p.start?{start:p.start}:{},age=tn==null?null:tn-from,thr=Math.max(C.jumpMin,C.jumpShare*p.qty);
+    const hit=ev.find(e=>e.d>=p.day&&e.rem>=thr);
     if(hit){hit.rem-=Math.min(hit.rem,p.qty);out.arrived.push({id:p.id,qty:p.qty,day:p.day,arrivedOn:hit.d});return;}
-    const exp=_siAxDayStr(_siAxDayNum(p.day)+C.expiryDays);
-    if(age!=null&&age>=C.expiryDays){out.expired.push({id:p.id,qty:p.qty,day:p.day,expired:exp});return;}
+    const exp=_siAxDayStr(from+C.expiryDays);
+    if(age!=null&&age>=C.expiryDays){out.expired.push(Object.assign({id:p.id,qty:p.qty,day:p.day,expired:exp},st));return;}
     if(p.got&&tn!=null&&tn-_siAxDayNum(p.got)>=C.gotDays){out.gone.push({id:p.id,qty:p.qty,day:p.day,got:p.got});return;}
-    const early=ev.find(e=>e.d===p.day&&e.all>=thr);   // not taken as its arrival (it may be an older PO), but said on the product's page
-    out.open.push(Object.assign({id:p.id,qty:p.qty,day:p.day,ageDays:age,expires:exp},p.got!=null?{got:p.got}:{},early?{early:early.all}:{}));
+    out.open.push(Object.assign({id:p.id,qty:p.qty,day:p.day,ageDays:age,expires:exp},st,p.got!=null?{got:p.got}:{}));
   });
   out.open.forEach(p=>{out.qty+=p.qty;if(out.until==null||p.expires<out.until)out.until=p.expires;if(out.latest==null||p.day>out.latest)out.latest=p.day;});
   return out;
@@ -6135,7 +6138,7 @@ function _siPoOpenFor(code,now){
 function _siPoList(code,now){
   const c=_siCleanCode(_siCleanSku(code)),oo=_siPoOpenFor(c,now);if(oo.state!=='ok')return null;
   const by=new Map();[['open',oo.open],['arrived',oo.arrived],['old',oo.expired],['gone',oo.gone]].forEach(([v,l])=>l.forEach(x=>by.set(x.id,Object.assign({v},x))));
-  return(_siPoAll.get(c)||[]).map(r=>{const x=by.get(r.id);return Object.assign({},r,r.st==='draft'||r.st==='cancelled'?{v:r.st}:x?{v:x.v,on:x.arrivedOn,early:x.early}:{v:'none'});})
+  return(_siPoAll.get(c)||[]).map(r=>{const x=by.get(r.id);return Object.assign({},r,r.st==='draft'||r.st==='cancelled'?{v:r.st}:x?{v:x.v,on:x.arrivedOn}:{v:'none'});})
     .sort((x,y)=>x.day<y.day?1:x.day>y.day?-1:x.id<y.id?1:-1);
 }
 function _siPoDateText(day){const n=_siAxDayNum(day);if(n==null)return String(day||'');const d=new Date(n*86400000);return d.getUTCDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()];}
@@ -6145,7 +6148,7 @@ function _siPoChipText(oo){
 }
 function _siPoChipTitle(oo){
   if(!oo||oo.state!=='ok'||!(oo.qty>0))return'';
-  return oo.open.map(p=>p.id+': '+p.qty+' pcs, raised '+_siPoDateText(p.day)).join('; ')+'. Treated as on order until a stock jump after its date covers about half of it, or '+_SI_PO.expiryDays+' days after it was raised (an assumption). Arrival is inferred, not recorded.'+(oo.checked?'':' Stock history is not available for this article, so only the '+_SI_PO.expiryDays+'-day limit applies.');
+  return oo.open.map(p=>p.id+': '+p.qty+' pcs, raised '+_siPoDateText(p.day)+(p.start?', started '+_siPoDateText(p.start):'')).join('; ')+'. Treated as on order until a stock jump on that day or later covers about half of it, or for '+_SI_PO.expiryDays+' days, counted from the start when it waited as a draft (an assumption). Arrival is inferred, not recorded.'+(oo.checked?'':' Stock history is not available for this article, so only the '+_SI_PO.expiryDays+'-day limit applies.');
 }
 function _siPoChipHtml(code){
   const oo=_siPoOpenFor(code),t=_siPoChipText(oo);
@@ -6723,7 +6726,7 @@ function _siNaPlaybook(i){
     situation+=' Already on order: '+poTxt+' — '+oo.qty+' pcs in all.';
     if(n.onOrderCovers){
       const from={critical:'Critical',act:'Act this week'}[n.bandBefore];
-      why+=' '+(from?'Moved down from '+from+' because':'Shown as a watch item because')+' the '+oo.qty+' pieces already on order cover the reorder guide ('+n.qtyBefore.lo+'–'+n.qtyBefore.hi+' units). This lasts until about '+_siPoDateText(n.onOrderUntil)+' ('+_SI_PO.expiryDays+' days after the PO was raised, an assumption); if the batch has not landed by then, it comes back.';
+      why+=' '+(from?'Moved down from '+from+' because':'Shown as a watch item because')+' the '+oo.qty+' pieces already on order cover the reorder guide ('+n.qtyBefore.lo+'–'+n.qtyBefore.hi+' units). This lasts until about '+_siPoDateText(n.onOrderUntil)+' ('+_SI_PO.expiryDays+' days after the PO was raised, or started when it waited as a draft; an assumption); if the batch has not landed by then, it comes back.';
       actions.unshift({owner:'Raees',text:'Do not raise a new PO: '+oo.qty+' pieces are already on order. Confirm the delivery date with the cutting master or supplier.'});
       avoid=avoid.concat(['Do not cut the same article twice: check the open PO before any new order.']);
     }else{

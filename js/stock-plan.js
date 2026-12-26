@@ -164,14 +164,14 @@ const _stkpLate=(it,age)=>it&&age>it.making.days?age-it.making.days:0;   // days
 function _stkpPoSmall(it){const l=it.p.pos.filter(o=>!o.got&&_stkpLate(it,o.age)).length;return _stkpWords(it.p.pos.length,'PO','POs')+', taken off'+(l?`<span class="stkp-warn">, ${_stkpN(l)} late</span>`:'');}
 function _stkpLive(){const l=_siPoLive();return`<p class="stkp-live${l.live?' on':''}" id="stkp-live"><i aria-hidden="true"></i>${_siEsc(l.text)}${l.down&&_siPoState==='ok'?' '+_stkpRetry('po'):''}</p>`;}
 function stkpPoLink(id){return/^[A-Za-z0-9_-]{1,40}$/.test(id)?`<a href="#po=${_siEsc(id)}">${_siEsc(id)}</a>`:`<b>${_siEsc(id)}</b>`;}   // the PO page's own address (js/po-registry.js)
+const _stkpRaised=p=>'raised '+_siPoDateText(p.day)+(p.start?', started '+_siPoDateText(p.start):'');
 function _stkpPoSays(r,it,today){   // [the state in words, counted or not and why]
-  const day=_siPoDateText,n=_siAxDayNum(today)-_siAxDayNum(r.day),late=r.st!=='received'&&_stkpLate(it,n),C=_SI_PO;
+  const day=_siPoDateText,n=_siAxDayNum(today)-_siAxDayNum(r.start||r.day),late=r.st!=='received'&&_stkpLate(it,n),C=_SI_PO;
   const at=typeof porStageLabel==='function'&&r.stage!=='unknown'?porStageLabel(r.stage):'';
-  const st={draft:'Draft, not started',cancelled:'Cancelled',reserved:'Not started (old style)',started:!at||r.stage==='cutting'?'Started, not cut yet':'At '+at+', the cut is not recorded',cut:'Cut'+(at?', now at '+at:''),received:'Received'+(r.got?' on '+day(r.got):', day not recorded')+(r.v==='open'?', waiting to show in Shopify':'')}[r.st];
+  const st={draft:'Draft, not started',cancelled:'Cancelled',reserved:'Not started in the app',started:!at||r.stage==='cutting'?'Started, not cut yet':'At '+at+', the cut is not recorded',cut:'Cut'+(at?', now at '+at:''),received:'Received'+(r.got?' on '+day(r.got):', day not recorded')+(r.v==='open'?', waiting to show in Shopify':'')}[r.st];
   const why={draft:'Not counted until it is started',cancelled:'Not counted',none:'Not counted: it has no number of pieces',arrived:`Not counted: Shopify stock rose on ${day(r.on)}, so its pieces are already in the stock`,
-    old:`Too old, not counted: raised ${C.expiryDays} days ago or longer`,gone:`Not counted: received ${C.gotDays} days ago or longer, so its pieces should be in the Shopify stock by now`,
-    open:'Counted'+(r.st==='cut'?', the cut pieces':r.st==='received'?` until Shopify shows them, ${C.gotDays} days at most`:', the ordered pieces')
-      +(r.early?`. Check it: Shopify stock rose by ${_stkpN(r.early)} on the day it was raised. If these are its pieces, they are counted twice`:'')}[r.v];
+    old:`Too old, not counted: ${r.start?'started':'raised'} ${C.expiryDays} days ago or longer`,gone:`Not counted: received ${C.gotDays} days ago or longer, so its pieces should be in the Shopify stock by now`,
+    open:'Counted'+(r.st==='cut'?', the cut pieces':r.st==='received'?` until Shopify shows them, ${C.gotDays} days at most`:', the ordered pieces')}[r.v];
   return[st+(r.v==='open'&&late>0?`. Late by ${_stkpWords(late,'day','days')}`:''),why];
 }
 function _stkpPoList(it,code,today){   // every PO of one product
@@ -179,14 +179,14 @@ function _stkpPoList(it,code,today){   // every PO of one product
   if(!l)return head+`<p class="stkp-none">The open POs are not known now, so none are listed.</p>`;
   if(!l.length)return head+`<p class="stkp-none">No PO of the last ${_SI_PO.readDays} days.</p>`;
   return head+`<ul class="stkp-pos" id="stkp-pos">${l.map(r=>{const[a,b]=_stkpPoSays(r,it,today);
-    return`<li id="stkp-po-${_siEsc(r.id)}"${r.v==='open'?' class="on"':''}><span>${stkpPoLink(r.id)}<small>raised ${_siEsc(_siPoDateText(r.day))}</small></span><b>${r.qty==null?'Pieces not known':_stkpWords(r.qty,'piece','pieces')}</b><span>${_siEsc(a)}<small>${_siEsc(b)}.</small></span></li>`;}).join('')}</ul>`;
+    return`<li id="stkp-po-${_siEsc(r.id)}"${r.v==='open'?' class="on"':''}><span>${stkpPoLink(r.id)}<small>${_siEsc(_stkpRaised(r))}</small></span><b>${r.qty==null?'Pieces not known':_stkpWords(r.qty,'piece','pieces')}</b><span>${_siEsc(a)}<small>${_siEsc(b)}.</small></span></li>`;}).join('')}</ul>`;
 }
 function _stkpOld(plan){   // the POs that were read and are too old to count
   if(_siPoState!=='ok')return'';
   const l=[..._siPoByCode.keys()].flatMap(c=>_siPoOpenFor(c,plan.today).expired.map(p=>Object.assign({code:c},p))).sort((a,b)=>a.day<b.day?1:a.day>b.day?-1:a.id<b.id?1:-1);
   const cap=_siPoRead>=_SI_PO.readCap?` Only the newest ${_stkpN(_SI_PO.readCap)} POs are read.`:'';
-  return l.length||cap?_stkpNote('',`<b>${_stkpWords(l.length,'old PO is','old POs are')} not counted:</b> raised ${_SI_PO.expiryDays} days ago or longer. POs raised more than ${_SI_PO.readDays} days ago are not read at all.${cap}`
-    +(l.length?`<details class="stkp-miss" id="stkp-old"${_stkp.old?' open':''} ontoggle="window.stkpOpenOld(this.open)"><summary id="stkp-old-s">See the ${_stkpWords(l.length,'PO','POs')}</summary><ul>${l.map(p=>`<li id="stkp-old-${_siEsc(p.id)}">${stkpPoLink(p.id)} <a href="${_siEsc(_stkpHref('make',_stkp.sub.make,p.code))}">${_siEsc(p.code)}</a><small>raised ${_siEsc(_siPoDateText(p.day))}, ${_stkpWords(p.qty,'piece','pieces')}</small></li>`).join('')}</ul></details>`:''),'stkp-oldpo'):'';
+  return l.length||cap?_stkpNote('',`<b>${_stkpWords(l.length,'old PO is','old POs are')} not counted:</b> raised ${_SI_PO.expiryDays} days ago or longer (a PO that waited as a draft: started). POs raised more than ${_SI_PO.readDays} days ago are not read at all.${cap}`
+    +(l.length?`<details class="stkp-miss" id="stkp-old"${_stkp.old?' open':''} ontoggle="window.stkpOpenOld(this.open)"><summary id="stkp-old-s">See the ${_stkpWords(l.length,'PO','POs')}</summary><ul>${l.map(p=>`<li id="stkp-old-${_siEsc(p.id)}">${stkpPoLink(p.id)} <a href="${_siEsc(_stkpHref('make',_stkp.sub.make,p.code))}">${_siEsc(p.code)}</a><small>${_siEsc(_stkpRaised(p))}, ${_stkpWords(p.qty,'piece','pieces')}</small></li>`).join('')}</ul></details>`:''),'stkp-oldpo'):'';
 }
 const _stkpBtn=(id,on,label,call,n)=>`<button type="button" class="stkp-btn" id="${id}" aria-pressed="${on?'true':'false'}" onclick="${call}">${label}${n==null?'':`<span>${_stkpN(n)}</span>`}</button>`;
 
@@ -221,7 +221,7 @@ function _stkpHow(plan,sec){
     'Losing a day is "up to": it assumes no buyer took another size or another product.'+(money&&T.losing.n?` The whole shop loses up to ${_stkpRs(T.losing.day)} a day in ${_stkpWords(T.losing.n,'product','products')}.`:''),
     plan.returns==null?'Returns are not known yet, so the pace is before returns.':`Returns: ${pc(plan.returns)}% of the shop's pieces came back in the last 90 days. A product with few orders is pulled to that share.`,
     T.now.retHigh?`${_stkpWords(T.now.retHigh,'product','products')} had ${pc(STK.retHigh)}% or more of ${T.now.retHigh===1?'its':'their'} pieces returned and ${T.now.retHigh===1?'stands':'stand'} at the end: check the size chart and the quality first.`:'',
-    `Open POs: a started PO counts with its ordered pieces, a cut one with its cut pieces, a received one until Shopify shows it (${_SI_PO.gotDays} days at most). A draft, a cancelled PO and one raised ${_SI_PO.expiryDays} days ago or longer do not count.`,
+    `Open POs: a started PO counts with its ordered pieces, a cut one with its cut pieces, a received one until Shopify shows it (${_SI_PO.gotDays} days at most). A draft, a cancelled PO and one raised ${_SI_PO.expiryDays} days ago or longer (a PO that waited as a draft: started) do not count.`,
     'Open POs are live: a change shows here by itself. Stock is not live: it is read from Shopify twice a day, at about 10 am and 10 pm.',
     `A PO is ${STK.minPO} pieces or more of one colour. Smaller needs are under Small top-ups.`
   ]:[
