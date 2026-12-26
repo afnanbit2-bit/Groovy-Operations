@@ -1099,6 +1099,7 @@
 - No rules change needed.
 
 ## Suggested POs (26 Dec 2026, branch claude/project-thread-gv9usw, sw v529)
+- Fixed (sw v530): `po-draft` stands before `bstock-carton` in the `known` list of js/print-engine.js; two older tests want the list to end pattern-label, consumable-log, generic.
 ### Decisions
 - Rules of New PO and Suggested POs are in js/po-work-core.js (no page, node can require it), so they can move to another framework.
 - One rule for "late" (`powLate`) for the list and for New PO's selling panel.
