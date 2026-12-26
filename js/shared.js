@@ -488,7 +488,7 @@ const PRODUCT_CATALOG=[
   {code:'AH007',name:"Camel Brown Hoodie"}
 ];
 
-let session=null,allPOs=[],allPasses=[],currentPage='',viewingPO=null,editingPO=null,poImages={front:null,back:null},gpRowIdx=0,loginInProgress=false,gpPage=1;
+let session=null,allPOs=[],allPasses=[],currentPage='',viewingPO=null,editingPO=null,gpRowIdx=0,loginInProgress=false,gpPage=1;
 // Custom products created at runtime (persisted in Firestore `products`),
 // merged with the static PRODUCT_CATALOG for search/select. See getProductCatalog().
 let allCustomProducts=[],_productsLoaded=false;
@@ -498,7 +498,7 @@ let allGPEditRequests=[],_gpEditRowIdx=0;
 let allFabricInventory=[],allFabricMovements=[];
 let _fabInvFilter='in_stock',_fabInvSearchQ='',_fabInvDrillKey=null;
 let _gpOutwardFabRolls=[];
-let bundleDamage={},bundlePartIdx=0;
+let bundleDamage={};
 // ── Store state ──
 let allItems=[],allTransactions=[],allTemplates=[],allRequests=[],allActivePOs=[];
 let allStoreCategories=[];
@@ -1780,7 +1780,7 @@ window.showPage=async function(id){
 function renderPage(id){
   const m=document.getElementById('main-content');
   if(id==='dashboard'){m.innerHTML=renderDashboard(); if(typeof _hrmPopulateDashboard==='function')setTimeout(_hrmPopulateDashboard,0); if(typeof _fulfillDashboardInject==='function')setTimeout(_fulfillDashboardInject,0); if(typeof _monitorPopulateDashboard==='function')setTimeout(_monitorPopulateDashboard,0); if(typeof _mktPopulateDashboard==='function')setTimeout(_mktPopulateDashboard,0); if(typeof _ptnPopulateDashboard==='function')setTimeout(_ptnPopulateDashboard,0); if(typeof _maPopulateDashboard==='function')setTimeout(_maPopulateDashboard,0);}
-  else if(id==='po-create'){m.innerHTML=renderPOCreate(); if(typeof loadProducts==='function'&&!_productsLoaded)loadProducts();}
+  else if(id==='po-create'){m.innerHTML=renderPOCreate();ponStart();}
   else if(id==='po-registry')m.innerHTML=renderRegistry();
   else if(id==='my-work'){m.innerHTML=renderMyWork(); if(typeof _populateWorkerHRMWidget==='function')setTimeout(_populateWorkerHRMWidget,0);}
   else if(id==='me'){m.innerHTML=renderMePage(); if(typeof _populateWorkerHRMWidget==='function')setTimeout(_populateWorkerHRMWidget,0); if(typeof hleaveMeAfterRender==='function')setTimeout(hleaveMeAfterRender,0);}

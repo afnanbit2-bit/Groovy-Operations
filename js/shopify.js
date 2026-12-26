@@ -6034,6 +6034,13 @@ function _siPoApply(){   // the last snapshot becomes the list. Nothing is count
   if(S.sig!==null&&sig!==S.sig)S.changed=S.seen;
   S.sig=sig;_siPoAll=all;_siPoByCode=by;_siPoState='ok';_siPoVer++;_siPoMemo=null;
 }
+/* New PO: the open POs from the list this page already holds (allPOs), in the same shape and the same limits as the live read. Costs no read. Does nothing while the listener stands. */
+function siPoSeed(list){
+  const S=_siPoSub;if(S.on||!Array.isArray(list))return;
+  const since=(Math.floor(_siNow()/86400000)-_SI_PO.readDays)*86400000;
+  S.snap=list.filter(p=>p&&p.ts>=since).sort((a,b)=>b.ts-a.ts).slice(0,_SI_PO.readCap).map(p=>({id:p.fbKey||p.id,data:()=>p}));
+  _siPoApply();S.sig=null;   // the first live answer is not a change
+}
 function _siPoLost(){   // no answer, or cut off. What was read stays counted and the page says it is not live; if nothing was ever read it is "not known"
   const S=_siPoSub;if(S.live)S.seen=_siNow();S.live=false;S.down=true;
   if(_siPoState!=='ok'){_siPoState='error';_siPoVer++;}

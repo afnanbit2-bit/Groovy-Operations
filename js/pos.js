@@ -107,9 +107,8 @@ async function loadBundles(poId){
 // ── HRM: seed data, policies, loaders ─────────────────────────
 
 // Load runtime-created products from Firestore `products` into
-// allCustomProducts. These are merged with the static PRODUCT_CATALOG so
-// new products added via the "New PO" form persist and are searchable
-// across sessions/users. Safe no-op on permission errors (falls back to
+// allCustomProducts: products made here before the Product Library took over,
+// merged with the static PRODUCT_CATALOG. Safe no-op on permission errors (falls back to
 // the static catalog).
 async function loadProducts(){
   try{
@@ -120,8 +119,8 @@ async function loadProducts(){
 }
 
 // Merged, de-duplicated product list: static PRODUCT_CATALOG + custom
-// products (custom wins on code collision). This is the single source the
-// PO search reads from.
+// products (custom wins on code collision). New PO does not use it: its
+// products come from the Product Library.
 function getProductCatalog(){
   const byCode={};
   PRODUCT_CATALOG.forEach(p=>{byCode[p.code.toUpperCase()]={code:p.code,name:p.name};});
@@ -129,184 +128,6 @@ function getProductCatalog(){
   return Object.values(byCode);
 }
 
-// Distinct code prefixes (leading letters) with usage counts + an example,
-// derived dynamically from the merged catalog — no hardcoded category list.
-function _productPrefixes(){
-  const map={};
-  getProductCatalog().forEach(p=>{
-    const m=String(p.code||'').match(/^([A-Za-z]+)/);
-    if(!m)return;
-    const pre=m[1].toUpperCase();
-    if(!map[pre])map[pre]={prefix:pre,count:0,example:p.name};
-    map[pre].count++;
-  });
-  return Object.values(map).sort((a,b)=>b.count-a.count||a.prefix.localeCompare(b.prefix));
-}
-
-// The next code for a prefix: plibNextCode (js/product-library-new.js), the one
-// place that decides it for the whole app. The save checks it once more.
-function _nextProductCode(prefix){
-  prefix=String(prefix||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-  if(!prefix)return'';
-  return plibNextCode(prefix).code;
-}
-
-window.filterProducts=function(q){
-  const dd=document.getElementById('po-dropdown');
-  if(!dd)return;
-  const raw=(q||'').trim();
-  q=raw.toLowerCase();
-  const catalog=getProductCatalog();
-  const hits=q?catalog.filter(p=>p.code.toLowerCase().includes(q)||p.name.toLowerCase().includes(q)).slice(0,18):[];
-  const addRow=`<div class="prod-add" style="padding:11px 12px;cursor:pointer;font-size:14px;font-weight:600;color:var(--dark);display:flex;gap:8px;align-items:center;background:var(--surface-2)"><span style="font-size:17px;line-height:1">+</span><span>Add new product${raw?` “${raw.replace(/"/g,'&quot;').slice(0,40)}”`:''}</span></div>`;
-  if(!q){
-    // Empty query: offer only the add-new action.
-    dd.innerHTML=addRow;
-  }else if(!hits.length){
-    dd.innerHTML='<div style="padding:10px 12px;font-size:13px;color:var(--muted)">No matches found</div>'+addRow;
-  }else{
-    dd.innerHTML=hits.map((p,i)=>`<div class="prod-opt" data-i="${catalog.indexOf(p)}" style="padding:10px 12px;cursor:pointer;font-size:14px;border-bottom:1px solid #f3f4f6;display:flex;gap:10px;align-items:baseline"><span style="font-weight:700;color:var(--dark);min-width:80px;font-size:13px">${p.code}</span><span style="color:var(--text)">${p.name}</span></div>`).join('')+addRow;
-  }
-  dd.style.display='block';
-  dd.querySelectorAll('.prod-opt').forEach(el=>el.addEventListener('mousedown',e=>{
-    e.preventDefault();
-    const p=catalog[+el.dataset.i];
-    window._selectProduct(p.code,p.name);
-  }));
-  const addEl=dd.querySelector('.prod-add');
-  if(addEl)addEl.addEventListener('mousedown',e=>{e.preventDefault();dd.style.display='none';window._openAddProductModal(raw);});
-};
-
-// Fill the PO form's hidden inputs from a chosen product + auto-detect recipe.
-window._selectProduct=function(code,name){
-  const s=document.getElementById('po-search'),n=document.getElementById('po-name'),c=document.getElementById('po-code'),dd=document.getElementById('po-dropdown');
-  if(s)s.value=code+' — '+name;
-  if(n)n.value=name;
-  if(c)c.value=code;
-  if(dd)dd.style.display='none';
-  window._checkEmbRecipe(code,name);
-};
-
-// ── Add-new-product modal ──
-window._openAddProductModal=function(prefill){
-  // If the typed query looks like an existing/desired code prefix, preselect it.
-  let container=document.getElementById('addprod-modal-container');
-  if(!container){container=document.createElement('div');container.id='addprod-modal-container';document.body.appendChild(container);}
-  const prefixes=_productPrefixes();
-  // Guess a name from the prefill (unless it's clearly just a code).
-  const looksLikeCode=/^[A-Za-z]{1,4}\d*$/.test((prefill||'').replace(/\s/g,''));
-  const nameVal=(prefill&&!looksLikeCode)?prefill.replace(/"/g,'&quot;'):'';
-  const opts=prefixes.map(p=>`<option value="${p.prefix}">${p.prefix} — ${p.count} item${p.count===1?'':'s'} (e.g. ${String(p.example||'').replace(/"/g,'&quot;').slice(0,28)})</option>`).join('');
-  const firstPrefix=prefixes.length?prefixes[0].prefix:'GB';
-  container.innerHTML='<div id="addprod-overlay" style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px" onclick="if(event.target.id===\'addprod-overlay\')window._closeAddProductModal()">'+
-    '<div style="background:var(--surface,#fff);width:100%;max-width:460px;border-radius:16px;padding:20px;max-height:calc(100vh - 32px);overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.35)">'+
-      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">'+
-        '<div style="font-size:17px;font-weight:700">Add New Product</div>'+
-        '<button onclick="window._closeAddProductModal()" style="background:none;border:none;font-size:23px;cursor:pointer;color:var(--muted)">×</button>'+
-      '</div>'+
-      '<div style="font-size:12px;color:var(--muted);margin-bottom:14px">Creates a product and assigns it a code. It is saved for future POs and searchable everywhere.</div>'+
-      '<div class="field" style="margin-bottom:12px"><label>Product name *</label><input id="np-name" value="'+nameVal+'" placeholder="e.g. Olive Green Hoodie" autocomplete="off"></div>'+
-      '<div class="field" style="margin-bottom:12px"><label>Category / code prefix</label>'+
-        '<select id="np-prefix" onchange="window._npPrefixChanged()" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;outline:none;background:var(--surface,#fff)">'+
-          opts+'<option value="__custom__">＋ Create new prefix…</option>'+
-        '</select>'+
-        '<div id="np-prefix-custom-wrap" style="display:none;margin-top:8px">'+
-          '<input id="np-prefix-custom" oninput="window._npCustomInput()" placeholder="New prefix e.g. GX" maxlength="6" autocomplete="off" style="width:100%;font-weight:700;letter-spacing:.5px;text-transform:uppercase">'+
-          '<div id="np-prefix-preview" style="font-size:12px;color:var(--muted);margin-top:5px">Letters/numbers only. A new prefix is created the moment you save this product.</div>'+
-        '</div>'+
-      '</div>'+
-      '<div class="field" style="margin-bottom:6px"><label>Assigned code</label>'+
-        '<div style="display:flex;gap:8px;align-items:center">'+
-          '<input id="np-code" oninput="window._npCodeEdited=true" style="flex:1;font-weight:700;letter-spacing:.5px" autocomplete="off">'+
-          '<button type="button" onclick="window._npCodeEdited=false;window._npUpdateCode()" class="btn-outline" style="white-space:nowrap;padding:8px 12px">Auto</button>'+
-        '</div>'+
-        '<div id="np-code-hint" style="font-size:12px;color:var(--muted);margin-top:5px">Auto-assigned. Edit if you need a specific code.</div>'+
-      '</div>'+
-      '<div style="display:flex;gap:8px;margin-top:18px">'+
-        '<button class="btn-outline" onclick="window._closeAddProductModal()" style="flex:1">Cancel</button>'+
-        '<button class="btn-primary" id="np-save-btn" style="flex:1" onclick="window._saveNewProduct()">Save Product</button>'+
-      '</div>'+
-    '</div>'+
-  '</div>';
-  window._npCodeEdited=false;
-  const sel=document.getElementById('np-prefix');if(sel)sel.value=firstPrefix;
-  window._npUpdateCode();
-  setTimeout(()=>{const nEl=document.getElementById('np-name');if(nEl&&!nameVal)nEl.focus();},30);
-};
-window._closeAddProductModal=function(){const el=document.getElementById('addprod-modal-container');if(el)el.innerHTML='';};
-window._npPrefixChanged=function(){
-  const sel=document.getElementById('np-prefix'),wrap=document.getElementById('np-prefix-custom-wrap'),custom=document.getElementById('np-prefix-custom');
-  if(!sel)return;
-  if(sel.value==='__custom__'){if(wrap)wrap.style.display='block';if(custom)custom.focus();}
-  else if(wrap){wrap.style.display='none';}
-  window._npUpdateCode();
-};
-// New-prefix input: normalise to A–Z/0–9 in place, then re-derive the code + preview.
-window._npCustomInput=function(){
-  const custom=document.getElementById('np-prefix-custom');
-  if(custom){const clean=custom.value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(clean!==custom.value)custom.value=clean;}
-  window._npCodeEdited=false; // creating a new prefix always re-auto the code
-  window._npUpdateCode();
-};
-window._npCurrentPrefix=function(){
-  const sel=document.getElementById('np-prefix');
-  if(!sel)return'';
-  if(sel.value==='__custom__')return(document.getElementById('np-prefix-custom')?.value||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-  return sel.value;
-};
-window._npUpdateCode=function(){
-  if(window._npCodeEdited)return; // don't clobber a manual edit
-  const pre=window._npCurrentPrefix(),show=()=>{
-    const code=_nextProductCode(pre),cEl=document.getElementById('np-code'),pv=document.getElementById('np-prefix-preview');
-    if(cEl)cEl.value=code;
-    if(pv)pv.textContent=pre?'New product will be coded '+code+' (and '+pre+' becomes a reusable prefix).':'Letters/numbers only. A new prefix is created the moment you save this product.';
-  };
-  show();
-  // The counter is read from the server: another device may have used later numbers than the lists here show. Then the code is shown again.
-  const w=typeof _plibCount==='function'&&_plibCount(pre);
-  if(w)w.then(()=>{if(!window._npCodeEdited&&window._npCurrentPrefix()===pre)show();});
-};
-window._saveNewProduct=async function(){
-  const nameEl=document.getElementById('np-name'),codeEl=document.getElementById('np-code'),btn=document.getElementById('np-save-btn'),hint=document.getElementById('np-code-hint');
-  const name=(nameEl?.value||'').trim();
-  let code=(codeEl?.value||'').trim().toUpperCase().replace(/\s+/g,'');
-  if(!name){showToast('Product name required.',true);nameEl?.focus();return;}
-  if(!/^[A-Z0-9-]{2,}$/.test(code)){showToast('Enter a valid code (letters/numbers, e.g. GH018).',true);codeEl?.focus();return;}
-  // Uniqueness check against the merged catalog.
-  const clash=getProductCatalog().find(p=>String(p.code).toUpperCase()===code);
-  if(clash){if(hint){hint.textContent='Code '+code+' already exists ('+clash.name+'). Pick another or press Auto.';hint.style.color='var(--red,#dc2626)';}return;}
-  if(window._npCodeEdited&&plibHeld(code,name)){if(hint){hint.textContent='Code '+code+' is kept for another product. Press Auto for the next free code.';hint.style.color='var(--red,#dc2626)';}return;}
-  const other=window._npCodeEdited&&allPOs.find(p=>String(p.code||'').trim().toUpperCase()===code&&!_plibSame(p.name,name));
-  if(other){if(hint){hint.textContent='Code '+code+' is on '+other.id+' for "'+other.name+'". Press Auto for the next free code.';hint.style.color='var(--red,#dc2626)';}return;}
-  if(btn){btn.disabled=true;btn.textContent='Saving…';}
-  const T=window._npTry=window._npTry&&window._npTry.name===name?window._npTry:{name,ts:Date.now()};
-  try{
-    let payload;
-    await runTransaction(db,async tx=>{   // reads the few records that could hold this code, so it is never given twice
-      if(T.payload&&(!window._npCodeEdited||T.payload.code===code)){   // the first try was saved but the answer was lost: no second code
-        const s=await tx.get(doc(db,'products',T.payload.code));if(s.exists()&&s.data().ts===T.ts){payload=T.payload;code=payload.code;return;}
-      }
-      if(!window._npCodeEdited)code=(await plibFreeCode(tx,window._npCurrentPrefix())).code;
-      else for(const c of ['articles','products','shopify_articles']){
-        const s=await tx.get(doc(db,c,code)),d=s.exists()&&s.data();
-        if(d&&(c==='products'||!_plibSame(d.name||(d.product_titles||[])[0]||code,name)))throw new Error(code+' is already used'+(d.name?' for "'+d.name+'"':'')+'. Press Auto for the next free code.');   // the same product may be added to this list
-      }
-      payload={code,name,createdBy:session?.name||'',createdAt:new Date().toISOString().slice(0,10),ts:T.ts};T.payload=payload;
-      tx.set(doc(db,'products',code),payload);
-    });
-    window._npTry=null;
-    // Update in-memory catalog immediately so it's searchable without a reload.
-    const idx=allCustomProducts.findIndex(p=>String(p.code).toUpperCase()===code);
-    if(idx>=0)allCustomProducts[idx]=payload;else allCustomProducts.push(payload);
-    await logActivity('Product added',`${code} — ${name}`).catch(()=>{});
-    window._closeAddProductModal();
-    showToast(`Product ${code} added ✓`);
-    window._selectProduct(code,name); // auto-select it in the PO form
-  }catch(e){
-    if(btn){btn.disabled=false;btn.textContent='Save Product';}
-    showToast('Could not save product: '+e.message,true);
-  }
-};
 function poRowHTML(p){
   if(typeof porRowForPO==='function'){try{return porRowForPO(p);}catch(e){console.warn('[pos] the PO Registry row failed, drawing the old one:',e);}}   // RG5: one row everywhere
   const st=poStatusOf(p);
@@ -731,7 +552,7 @@ function renderDetailPage(){
     <div><div class="page-title">${/^PO-/.test(String(po.id||''))?'':'PO '}${po.id}</div><div class="page-sub">By ${po.createdBy||'—'} · ${po.createdAt||''}</div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       ${typeof window.poPrintButtonHTML==='function'?window.poPrintButtonHTML(po,_isCancelled):`<button class="btn-pdf" onclick="window.generatePOPdf('${po.fbKey}')">⬇ PDF</button>`}
-      ${_poCanEdit()?`<button class="btn-outline" style="font-size:13px" onclick="window.openPOEdit('${po.fbKey}')">Edit PO</button>`:''}
+      ${typeof ponOwns==='function'&&ponOwns(po)?ponButtons(po):_poCanEdit()?`<button class="btn-outline" style="font-size:13px" onclick="window.openPOEdit('${po.fbKey}')">Edit PO</button>`:''}
       ${_poCanDelete()?`<button class="btn-outline" style="font-size:13px" onclick="window.deletePO('${po.fbKey}','${po.id}')">Delete PO</button>`:''}
       ${_poCanCancel()&&!_isCancelled&&po.currentStage!=='completed'?`<button class="btn-outline" style="font-size:13px" onclick="window.cancelPO('${po.fbKey}','${po.id}')">Cancel PO</button>`:''}
     </div>
@@ -1157,7 +978,6 @@ window.cancelPO=async function(fbKey,poId){
   }catch(e){showToast('Error: '+e.message,true);}
 };
 
-// ── PO Create ──
 // ── Job copies (Oct 2026) — which of the Embroidery / Printing / Washing job
 // sheets this PO will have printed. Stored as po.jobCopies, ALWAYS all three
 // keys as real booleans; a PO with no field (older POs) reads as all false.
@@ -1178,193 +998,10 @@ function _poJobCopiesCardHTML(po){
     ${_PO_JOBCOPY_KEYS.map(k=>`<label for="po-jc-${k}" style="display:flex;align-items:center;gap:8px;min-height:36px;padding:0 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;color:var(--text);cursor:pointer"><input type="checkbox" id="po-jc-${k}" ${cur[k]?'checked ':''}style="width:18px;height:18px;accent-color:var(--dark);cursor:pointer">${_PO_JOBCOPY_LABELS[k]}</label>`).join('')}
     </div></div>`;
 }
-function renderPOCreate(){
-  // PO flow Phase 4: only afnan, ammar and mustafa create a PO (poCanCreateNow, by username), on a PC, and the result is a flow:2
-  // DRAFT (js/po-flow-create.js poCreateDraft). The old form's submitPO is not reachable from here any more.
-  if(!session.canPO||typeof poCanCreateNow!=='function'||!poCanCreateNow())return'<div class="empty">Not authorized to create POs.</div>';
-  if(typeof poFlowIsPc!=='function'||!poFlowIsPc())return`<div class="page-head"><div class="page-title">New Production Order</div><div class="page-sub">Read only on this device</div></div>
-  <div class="card" id="po-create-pc-note"><div class="card-title">Creating a PO needs a computer</div>
-    <div style="font-size:14px;line-height:1.5">A new PO is created on a PC, where the product, sizes, pictures and job copies can be filled in properly. Open Groovy Ops on a computer to create one. Nothing can be saved from this screen on a phone or tablet.</div></div>`;
-  return`<div class="page-head"><div class="page-title">New Production Order</div><div class="page-sub">Fields marked * required. The PO starts as a draft: Kashif enters the fabric, rolls, sizes cut and bundles on the PO, then makes it live.</div></div>
-  <div class="card"><div class="card-title">Product details</div>
-    <div class="form-grid">
-      <div class="field" style="grid-column:1/-1;position:relative">
-        <label>Product (search by name or code) *</label>
-        <input id="po-search" placeholder="Type to search e.g. GH001 or Black Hoodie…" autocomplete="off" oninput="window.filterProducts(this.value)" onfocus="window.filterProducts(this.value)">
-        <div id="po-dropdown" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:300;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.13);max-height:240px;overflow-y:auto;margin-top:3px"></div>
-        <input type="hidden" id="po-name">
-        <input type="hidden" id="po-code">
-      </div>
-      <div class="field"><label>Pattern</label><input id="po-pattern" placeholder="Pattern number"></div>
-      <div class="field"><label>Total qty (pcs) *</label><input id="po-qty" type="number" min="0" placeholder="0"></div>
-    </div>
-  </div>
-  <div class="card" id="emb-recipe-card">
-    <div class="card-title">Embellishment Recipe / پرنٹنگ ریسیپی</div>
-    <div id="emb-recipe-status" style="font-size:13px;color:var(--muted)">Select a product above to auto-detect its embellishment recipe.</div>
-    <div style="margin-top:10px;display:flex;align-items:center;gap:8px">
-      <input type="checkbox" id="emb-not-required" onchange="window._toggleEmbRequired(this.checked)" style="width:15px;height:15px;accent-color:var(--dark);cursor:pointer">
-      <label for="emb-not-required" style="font-size:13px;color:var(--muted);cursor:pointer">No embellishment required for this PO</label>
-    </div>
-  </div>
-  ${_poJobCopiesCardHTML(null)}
-  <div class="card"><div class="card-title">Size breakdown *</div>
-    <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px">
-      ${['XS','S','M','L','XL','2XL'].map(sz=>`<div class="field"><label>${sz}</label><input id="sz-${sz}" type="number" min="0" value="0" onfocus="if(this.value==='0')this.value=''" onblur="if(this.value==='')this.value='0'" oninput="window.updateRatio()"></div>`).join('')}
-    </div>
-    <div style="margin-top:8px;font-size:13px;color:var(--muted)">Ratio: <span id="ratio-disp" style="font-weight:600;color:var(--text)">—</span></div>
-  </div>
-  <div class="card" id="po-create-fabric-card"><div class="card-title">Fabric &amp; supply *</div>
-    <div style="font-size:13px;color:var(--muted);margin-bottom:10px">Reference only. The rolls, weights and the pieces cut are entered on the PO itself by Kashif; nothing is reserved or taken from stock when a PO is created.</div>
-    <div class="form-grid">
-      <div class="field"><label for="po-fabric">Fabric type *</label><input id="po-fabric" placeholder="e.g. Terry, Fleece"></div>
-      <div class="field"><label for="po-fabriccode">Fabric code</label><input id="po-fabriccode" placeholder="e.g. BLKTRY220"></div>
-      <div class="field"><label for="po-store">Supply store</label><input id="po-store" placeholder="Store/supplier"></div>
-    </div>
-  </div>
-  <div class="card"><div class="card-title">Product images</div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-      <div>
-        <div style="font-size:12px;color:var(--muted);margin-bottom:6px;font-weight:600">FRONT VIEW *</div>
-        <div class="img-upload-box" id="img-front-box" onclick="document.getElementById('inp-front').click()">
-          <img id="img-front-prev" style="display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:9px">
-          <div id="img-front-ph" style="text-align:center"><div style="font-size:25px;color:var(--muted);margin-bottom:4px">+</div><div>Tap to upload front</div></div>
-        </div>
-        <input type="file" id="inp-front" accept="image/*" class="hidden" onchange="window.handleImg(this,'front')">
-        <button onclick="window.clearImg('front')" style="font-size:12px;color:var(--muted);background:none;border:none;cursor:pointer;margin-top:4px;font-family:inherit">Remove</button>
-      </div>
-      <div>
-        <div style="font-size:12px;color:var(--muted);margin-bottom:6px;font-weight:600">BACK VIEW</div>
-        <div class="img-upload-box" id="img-back-box" onclick="document.getElementById('inp-back').click()">
-          <img id="img-back-prev" style="display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:9px">
-          <div id="img-back-ph" style="text-align:center"><div style="font-size:25px;color:var(--muted);margin-bottom:4px">+</div><div>Tap to upload back</div></div>
-        </div>
-        <input type="file" id="inp-back" accept="image/*" class="hidden" onchange="window.handleImg(this,'back')">
-        <button onclick="window.clearImg('back')" style="font-size:12px;color:var(--muted);background:none;border:none;cursor:pointer;margin-top:4px;font-family:inherit">Remove</button>
-      </div>
-    </div>
-  </div>
-  <div class="card"><div class="card-title">Notes</div>
-    <div class="field">
-      <label>Notes for this PO (optional) — printed in <span style="color:var(--accent-urgent);font-weight:700">red</span> on the PO copy</label>
-      <textarea id="po-notes" rows="3" placeholder="e.g. special instructions, buyer remarks…" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--surface-2);color:var(--accent-urgent);font-family:inherit;outline:none;resize:vertical"></textarea>
-    </div>
-  </div>
-  <button class="btn-primary" id="po-submit-btn" onclick="window.poCreateSubmit()">Create PO draft</button>
-  <div style="height:80px"></div>`;
-}
-
-window._checkEmbRecipe=async function(code,name){
-  const statusDiv=document.getElementById('emb-recipe-status');
-  if(!statusDiv)return;
-  const notReq=document.getElementById('emb-not-required');
-  if(notReq?.checked)return;
-  _poEmbellishment=null;_poEmbAsk=true;
-  statusDiv.innerHTML='<div style="font-size:13px;color:var(--muted)">Checking recipe…</div>';
-  if(!printingDataLoaded){try{await loadPrintingData();}catch(e){}}
-  let r=allRecipes.find(x=>(x.articleCode||'').toLowerCase()===(code||'').toLowerCase());
-  if(!r&&name)r=allRecipes.find(x=>(x.articleName||'').toLowerCase()===(name||'').toLowerCase());
-  const rm=r?null:_lookupRate(code);
-  if(!r&&!rm){
-    // No recipe and no printing rate: nobody has said that this article is printed at all, so ask, with no answer picked.
-    statusDiv.innerHTML=`<div style="background:var(--surface-2);border-radius:8px;padding:10px 12px;border:1px solid var(--border)"><div style="font-size:13px;font-weight:700;color:var(--text)">No recipe for this article. Does it need printing or embroidery?</div>
-      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button type="button" class="btn-outline" style="width:auto;padding:8px 14px" onclick="window.poEmbAnswer(true)">Yes, it does</button><button type="button" class="btn-outline" style="width:auto;padding:8px 14px" onclick="window.poEmbAnswer(false)">No, plain garment</button></div></div>`;
-    return;
-  }
-  _poEmbAsk=false;
-  if(!r){
-    _poEmbellishment={required:true,recipeId:null,articleCode:code,articleName:name,recipeStatus:'missing',recipeRequiredBefore:'pp_approval',rateMasterPreview:{complexityTier:rm.complexityTier,ratePerPiece:rm.ratePerPiece}};
-    {
-      const tierLabel=TIER_INFO[rm.complexityTier]?.label||('Tier '+rm.complexityTier);
-      statusDiv.innerHTML=`<div style="background:var(--surface-2);border-radius:8px;padding:10px 12px;border:1px solid var(--border)"><div style="font-size:13px;font-weight:700;color:var(--text)">Recipe Missing — Rate List Preview</div><div style="font-size:12px;color:var(--muted);margin-top:3px">No recipe yet. Rate List suggests: <strong>${tierLabel}</strong> · Rs. ${rm.ratePerPiece}/pc. Recipe must be created and locked before PP approval.</div></div>`;
-    }
-  }else if(r.status!=='locked'){
-    _poEmbellishment={required:true,recipeId:r._id,articleCode:code,articleName:r.articleName||name,recipeStatus:'draft',recipeRequiredBefore:'pp_approval'};
-    const pt=(r.printing?.processTypes||[]).map(k=>PROCESS_TYPES[k]?.label||k).join(', ')||'—';
-    statusDiv.innerHTML=`<div style="background:var(--surface-2);border-radius:8px;padding:10px 12px;border:1px solid var(--border)"><div style="font-size:13px;font-weight:700;color:var(--text)">Recipe Draft — Not Locked</div><div style="font-size:12px;color:var(--muted);margin-top:3px">Recipe exists (${pt} · Tier ${r.printing?.complexityTier||'?'}) but must be locked by Ammar before PP approval.</div></div>`;
-  }else{
-    _poEmbellishment={required:true,recipeId:r._id,articleCode:code,articleName:r.articleName||name,processType:(r.printing?.processTypes||[])[0]||'',complexityTier:r.printing?.complexityTier||1,ratePerPiece:r.printing?.ratePerPiece||0,recipeStatus:'locked',recipeRequiredBefore:'pp_approval'};
-    const pt=(r.printing?.processTypes||[]).map(k=>PROCESS_TYPES[k]?.label||k).join(', ')||'—';
-    const places=(r.printing?.placements||[]).map(pl=>pl.name).filter(Boolean).join(', ')||'—';
-    statusDiv.innerHTML=`<div style="background:var(--soft);border-radius:8px;padding:10px 12px;border:1px solid var(--border)"><div style="font-size:13px;font-weight:700;color:var(--text)">Recipe Found — Locked</div><div style="font-size:12px;color:var(--muted);margin-top:4px">${pt} · Tier ${r.printing?.complexityTier||'?'} · Rs.${r.printing?.ratePerPiece||0}/pc</div><div style="font-size:12px;color:var(--muted)">Placements: ${places}</div></div>`;
-  }
-};
-// The answer to "does it need printing or embroidery?" for an article with no recipe. poCreateSubmit waits for it.
-window.poEmbAnswer=function(yes){
-  if(!yes){const c=document.getElementById('emb-not-required');if(c)c.checked=true;window._toggleEmbRequired(true);return;}
-  _poEmbAsk=false;
-  _poEmbellishment={required:true,recipeId:null,articleCode:document.getElementById('po-code')?.value||'',articleName:document.getElementById('po-name')?.value||'',recipeStatus:'missing',recipeRequiredBefore:'pp_approval',rateMasterPreview:null};
-  const statusDiv=document.getElementById('emb-recipe-status');
-  if(statusDiv)statusDiv.innerHTML=`<div style="background:var(--surface-2);border-radius:8px;padding:10px 12px;border:1px solid var(--border)"><div style="font-size:13px;font-weight:700;color:var(--text)">Recipe Missing</div><div style="font-size:12px;color:var(--muted);margin-top:3px">PO can be created. Recipe must be locked before PP approval — Ammar will be notified.</div></div>`;
-};
-window._toggleEmbRequired=function(notRequired){
-  _poEmbAsk=false;
-  const statusDiv=document.getElementById('emb-recipe-status');
-  if(notRequired){
-    _poEmbellishment={required:false};
-    if(statusDiv)statusDiv.innerHTML='<div style="font-size:13px;color:var(--muted)">No embellishment required for this PO.</div>';
-  }else{
-    const code=document.getElementById('po-code')?.value;
-    const name=document.getElementById('po-name')?.value;
-    if(code)window._checkEmbRecipe(code,name);
-    else{_poEmbellishment=null;if(statusDiv)statusDiv.innerHTML='<div style="font-size:13px;color:var(--muted)">Select a product above to auto-detect its embellishment recipe.</div>';}
-  }
-};
 window.updateRatio=function(){
   const vals=['XS','S','M','L','XL','2XL'].map(sz=>parseInt(document.getElementById('sz-'+sz)?.value)||0);
   const nonZero=vals.filter(v=>v>0);if(!nonZero.length){document.getElementById('ratio-disp').textContent='—';return;}
   const min=Math.min(...nonZero);document.getElementById('ratio-disp').textContent=vals.map(v=>v?Math.round(v/min):0).join(':');
-};
-window.handleImg=function(input,side){
-  const file=input.files[0];if(!file)return;
-  // Local preview only — upload happens on submit
-  const reader=new FileReader();
-  reader.onload=e=>{
-    poImages[side]=file; // store File object for upload
-    document.getElementById(`img-${side}-prev`).src=e.target.result;
-    document.getElementById(`img-${side}-prev`).style.display='block';
-    document.getElementById(`img-${side}-ph`).style.display='none';
-  };
-  reader.readAsDataURL(file);
-};
-window.addBundlePart=function(name='',notes='',dest='Warehouse'){
-  bundlePartIdx++;
-  const id='bp-'+bundlePartIdx;
-  const wrap=document.getElementById('bp-rows');if(!wrap)return;
-  const div=document.createElement('div');
-  div.id=id;div.style.cssText='display:grid;grid-template-columns:1fr 1fr auto auto;gap:6px;align-items:center;margin-bottom:8px';
-  const parts=['Front','Back','Sleeves','Collar','Body','Panels','Full Garment'];
-  div.innerHTML=`<select style="padding:7px 10px;border:1px solid var(--border);border-radius:7px;font-size:13px;background:var(--surface-2);outline:none;font-family:inherit">
-    ${parts.map(p=>`<option value="${p}" ${p===name?'selected':''}>${p}</option>`).join('')}
-  </select>
-  <input placeholder="Notes (optional)" value="${notes}" style="padding:7px 10px;border:1px solid var(--border);border-radius:7px;font-size:13px;background:var(--surface-2);outline:none;font-family:inherit">
-  <div style="display:flex;gap:4px">
-    <button type="button" onclick="window.setBPDest('${id}','Printing')" id="${id}-print" style="padding:5px 10px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;border:1px solid;${dest==='Printing'?'background:var(--soft);color:var(--text);border-color:var(--line)':'background:var(--surface);color:var(--muted);border-color:var(--muted)'}">→ Printing</button>
-    <button type="button" onclick="window.setBPDest('${id}','Warehouse')" id="${id}-wh" style="padding:5px 10px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;border:1px solid;${dest==='Warehouse'?'background:var(--soft);color:var(--text);border-color:var(--line)':'background:var(--surface);color:var(--muted);border-color:var(--muted)'}">→ Warehouse</button>
-  </div>
-  <button type="button" onclick="document.getElementById('${id}').remove()" style="background:none;border:none;color:var(--muted);font-size:19px;cursor:pointer;padding:2px 6px">×</button>`;
-  wrap.appendChild(div);
-};
-window.setBPDest=function(rowId,dest){
-  const row=document.getElementById(rowId);if(!row)return;
-  row.dataset.dest=dest;
-  const pBtn=document.getElementById(rowId+'-print'),wBtn=document.getElementById(rowId+'-wh');
-  if(pBtn){pBtn.style.cssText=pBtn.style.cssText.replace(/background:[^;]+;color:[^;]+;border-color:[^;]+/,dest==='Printing'?'background:var(--soft);color:#111;border-color:#111':'background:#fff;color:var(--muted);border-color:var(--muted)');}
-  if(wBtn){wBtn.style.cssText=wBtn.style.cssText.replace(/background:[^;]+;color:[^;]+;border-color:[^;]+/,dest==='Warehouse'?'background:var(--soft);color:#111;border-color:#111':'background:#fff;color:var(--muted);border-color:var(--muted)');}
-};
-window.getBundleParts=function(){
-  const rows=document.querySelectorAll('#bp-rows > div');
-  if(!rows.length)return[{name:'Full Garment',notes:'',dest:'Warehouse'}];
-  return Array.from(rows).map(row=>{
-    const sel=row.querySelector('select'),inp=row.querySelector('input');
-    const id=row.id;
-    const pBtn=document.getElementById(id+'-print');
-    const dest=row.dataset.dest||(pBtn&&pBtn.style.borderColor==='rgb(17, 17, 17)'?'Printing':'Warehouse');
-    return{name:sel?.value||'Full Garment',notes:inp?.value?.trim()||'',dest};
-  });
-};
-window.clearImg=function(side){
-  poImages[side]=null;document.getElementById(`img-${side}-prev`).style.display='none';document.getElementById(`img-${side}-ph`).style.display='flex';document.getElementById(`inp-${side}`).value='';
 };
 // PKT calendar day (UTC+5, no DST) of a timestamp, by ms arithmetic so the
 // browser's own timezone never shifts it. toISOString().slice(0,10) is the UTC
@@ -1412,6 +1049,7 @@ async function _poFloorNow(){
 // move. Gated by _poCanEdit() (owners + Mustafa by username).
 window.openPOEdit=function(fbKey){
   if(!_poCanEdit()){showToast('Not authorized.',true);return;}
+  if(typeof ponOwns==='function'&&ponOwns(allPOs.find(p=>p.fbKey===fbKey))){ponEdit(fbKey);return;}   // made by the new form: it is changed there, while it is a draft
   editingPO=fbKey;currentPage='po-edit';
   document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));
   renderPage('po-edit');

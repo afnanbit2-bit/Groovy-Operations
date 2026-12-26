@@ -94,7 +94,6 @@ function mkApp(seed,opts){
   const db=fakeFirestore(seed);
   const a=loadApp({files:opts.files||FILES,currentPage:'dashboard',globals:Object.assign({},db.globals,{
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
-    _poEmbellishment:null,
     confirm:()=>true,
     prompt:()=>opts.prompt===undefined?'Buyer pulled the order':opts.prompt
   },opts.globals||{})});

@@ -1,7 +1,7 @@
 /* ─────────────────────────────────────────────────────────────────
    tests/po-create-draft.test.js — PO flow redesign, Phase 4 Part B: a new PO is a flow:2 DRAFT.
 
-   js/po-flow-create.js poCreateDraft / poCreateSubmit over the REAL js/pos.js (numbering floor), js/shared.js createWithNextId /
+   js/po-flow-create.js poCreateDraft over the REAL js/pos.js (numbering floor), js/shared.js createWithNextId /
    mintNextIdInTx (sliced by tests/mint-helper.js), js/ph-write.js phBuildHistoryRow and js/po-flow.js, on an in-memory Firestore with
    optimistic transactions (tests/po-entry-fs.js). Plus: who sees New PO (every USER_DEFS account through the real buildNav), the form
    on a PC and on a phone, the disabled Issue-as-PO and restock-draft buttons, and source invariants.
@@ -153,46 +153,6 @@ module.exports=async function(){
     s.ok('a failed press releases the flag too',r2.ok&&r2.id==='PO-121');
   }
 
-  s.section('the form button: PC only, then straight to the PO document');
-  {
-    const fill=(d)=>{const v={'po-name':'Black Hoodie','po-code':'GHD012','po-qty':'120','po-fabric':'Fleece','po-fabriccode':'FL-300','po-store':'Main','po-pattern':'P-7','po-notes':'rush','sz-S':'20','sz-M':'40','sz-L':'40','sz-XL':'20'};
-      Object.keys(v).forEach(k=>{d.a.el(k).value=v[k];});d.a.run("poImages={front:'F',back:null};_poEmbellishment=null;window.poeOpen=function(id){globalThis.__opened=id;return true;};");};
-    const d=boot();fill(d);
-    await d.a.run('window.poCreateSubmit()');
-    s.ok('on a PC: the draft is written, the activity row says draft, and the PO document opens',d.f.store.has('pos/PO-121')&&d.calls.act.some(x=>/^PO created \| PO-121/.test(x)&&/draft/.test(x))&&d.a.run('globalThis.__opened')==='PO-121',J(d.calls));
-    s.ok('the form read the typed values (size inputs, fabric, notes)',(()=>{const po=d.f.store.get('pos/PO-121');return po.sizes.S===20&&po.sizes.XL===20&&po.fabricCode==='FL-300'&&po.notes==='rush'&&po.imgFront==='https://res.cloudinary.com/x/uploaded.jpg';})());
-    const ph=boot({pc:false});fill(ph);const b=snap(ph);
-    await ph.a.run('window.poCreateSubmit()');
-    s.ok('on a phone: refused with a toast, nothing uploaded or written',snap(ph)===b&&ph.a.state.toasts.some(t=>/needs a computer/i.test(String(t&&t.msg||t))),J(ph.a.state.toasts));
-    const ar=boot({session:ARFAT});fill(ar);const b2=snap(ar);
-    await ar.a.run('window.poCreateSubmit()');
-    s.ok('Arfat pressing the handler is refused, nothing written',snap(ar)===b2);
-    const nf=boot();fill(nf);nf.a.el('po-fabric').value='';const b3=snap(nf);
-    await nf.a.run('window.poCreateSubmit()');
-    // the trims of the product: the request gets the sizes, for trims that differ by size
-    const trims=async items=>{const t=boot();t.f.put('trim_templates/T1',{productCode:'GHD012',items});fill(t);t.a.run('globalThis.__req=[];_createPoIssueRequest=async(po,tpl)=>{__req.push([po,tpl._id]);};');await t.a.run('window.poCreateSubmit()');return clone(t.a.run('__req'));};
-    const rq=await trims([{itemCode:'L1',qtyPerPiece:1}]);
-    s.ok('a product with trims: one request, with the PO, its quantity and its sizes',rq.length===1&&rq[0][0].id==='PO-121'&&Number(rq[0][0].qty)===120&&rq[0][0].sizes.XL===20&&rq[0][1]==='T1',J(rq));
-    s.ok('a product whose trims were all removed: no empty request',(await trims([])).length===0);
-    s.ok('a missing field is refused on the form before any upload',snap(nf)===b3&&nf.a.state.toasts.some(t=>/Fabric type required/.test(String(t&&t.msg||t))));
-  }
-
-  s.section('the form itself');
-  {
-    const pc=boot();pc.a.run('session='+J(MUSTAFA)+';');
-    const html=pc.a.run('renderPOCreate()');
-    s.ok('a creator on a PC sees the form with the draft wording and the Create PO draft button',/id="po-search"/.test(html)&&/Create PO draft/.test(html)&&/onclick="window\.poCreateSubmit\(\)"/.test(html));
-    s.ok('no roll picker, no reserve wording, no total-rolls field, no old submit',!/po-fab-rows|fabPoAddRow|_fabPoRowHTML|id="po-rolls"|window\.submitPO\(/.test(html)&&!/Reserve rolls/i.test(html));
-    s.ok('the fabric card says nothing is reserved and Kashif enters the rolls',/nothing is reserved or taken from stock/.test(html)&&/Kashif/.test(html));
-    const ph=boot({pc:false});ph.a.run('session='+J(MUSTAFA)+';');
-    const h2=ph.a.run('renderPOCreate()');
-    s.ok('on a phone: a clear read-only message, not hidden, and no input at all',/Creating a PO needs a computer/.test(h2)&&/Nothing can be saved from this screen/.test(h2)&&!/<input/.test(h2)&&!/poCreateSubmit/.test(h2));
-    const ar=boot();ar.a.run('session='+J(ARFAT)+';');
-    s.ok('Arfat: "Not authorized to create POs"',/Not authorized to create POs/.test(ar.a.run('renderPOCreate()')));
-    const kf=boot();kf.a.run('session='+J(Object.assign({},KASHIF,{canPO:true}))+';');
-    s.ok('even a (mis-set) canPO flag does not let a non-creator through: the username decides',/Not authorized to create POs/.test(kf.a.run('renderPOCreate()')));
-  }
-
   s.section('who sees New PO: every USER_DEFS account through the real nav');
   {
     const FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js','js/pos.js','js/ph-core.js','js/po-flow.js'];
@@ -230,7 +190,6 @@ module.exports=async function(){
     const html=fs.readFileSync(path.join(ROOT,'index.html'),'utf8');
     s.ok('index.html never calls it',!/submitPO/.test(html));
     const pos=strip(fs.readFileSync(path.join(ROOT,'js/pos.js'),'utf8'));
-    s.ok('the New PO form never draws the roll picker or calls fabPoFabricCard',!/\$\{typeof fabPoFabricCard/.test(pos)&&/id="po-create-fabric-card"/.test(pos));
     const cr=strip(fs.readFileSync(path.join(ROOT,'js/po-flow-create.js'),'utf8'));
     s.ok('the writer reserves nothing and calls no engine (no _fabInvUpsert, no fabPoReserveCommit)',!/_fabInvUpsert|fabPoReserveCommit|reserveRollCodes/.test(cr));
     s.ok('no browser dialogs, no HTML parsing',!/\b(alert|confirm|prompt)\(/.test(cr)&&!/innerHTML|insertAdjacentHTML|outerHTML|DOMParser/.test(cr));

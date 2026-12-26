@@ -98,6 +98,7 @@ const PRINT_LAYOUT_LANDSCAPE = {
 /* Document-type → human label (footer text + default filename + fallback). */
 const _PRINT_DOC_LABELS = {
   'po': 'Production Order',
+  'po-draft': 'Cutting Sheet',
   'embroidery-vendor': 'Embroidery Vendor Sheet',
   'embroidery-job': 'Embroidery Job',
   'printing-job': 'Printing Job',
@@ -153,6 +154,7 @@ const _PRINT_URDU_DEFAULTS = {
   'qc-report': 'full',
   'placement-sheet': 'full',
   'pattern-label': 'none',
+  'po-draft': 'none',   // English only
   'bstock-carton': 'none',   // English only: the Urdu font draws blanks (see Fonts)
   'consumable-log': 'minimal',
   'ma-ledger': 'none',
@@ -3504,6 +3506,107 @@ function _renderWashingJob(doc, data) {
   doc.__groovyY = y;
 }
 
+/* ── The A4 sheet for cutting (type 'po-draft', js/po-new.js ponSheet) ──────
+   ONE page, English, black on white, printed while a PO is not cut yet. It
+   never names a fabric roll, except the free text on a sample. What does not
+   fit is made smaller first and then cut with a line that says so, so one long
+   note, a long name, a missing chart or a picture that did not load still
+   gives one page that can be read. The traveler ('po') is another document. */
+function _pdsText(doc, v) {   // the engine cannot draw Urdu: those lines are left out and named, never printed as empty boxes
+  const lines = String(v == null ? '' : v).split(/\r?\n/).map(function (l) { return l.replace(/[\u0000-\u001f]+/g, ' ').trim(); });
+  const ok = lines.filter(function (l) { return !_PS_ARABIC_SCRIPT.test(l); });
+  if (ok.length < lines.length) ok.push('(A part in Urdu is not printed. Read it on the PO in the app.)');
+  return ok.join('\n').trim();
+}
+/* The text at the largest size that fits the box; when even the smallest does not, it is cut and says so. Gives {lines, size, lead}. */
+function _pdsFit(doc, text, w, h, sizes, style, tail) {
+  let r = null;
+  for (let i = 0; i < sizes.length; i++) {
+    _setFont(doc, PRINT_FONTS.bodyRegular, style, sizes[i], PRINT_COLORS.black);
+    r = { lines: doc.splitTextToSize(text, w), size: sizes[i], lead: sizes[i] * 1.25 };
+    if (r.lines.length * r.lead <= h) return r;
+  }
+  r.lines = r.lines.slice(0, Math.max(1, Math.floor(h / r.lead)));
+  if (tail) r.lines[r.lines.length - 1] = tail;
+  else r.lines[r.lines.length - 1] = _psClipLine(doc, r.lines[r.lines.length - 1] + ' …', w);
+  return r;
+}
+function _pdsDraw(doc, r, x, y) { r.lines.forEach(function (l, i) { doc.text(l, x, y + r.size + i * r.lead); }); return y + r.lines.length * r.lead; }
+function _renderPoDraft(doc, d) {
+  const L = PRINT_LAYOUT.marginLeft, W = PRINT_LAYOUT.contentWidth, R = L + W, B = PRINT_FONTS.bodyRegular, K = PRINT_COLORS.black;
+  const line = function (y, w) { doc.setDrawColor(0, 0, 0); doc.setLineWidth(w || 0.8); doc.line(L, y, R, y); };
+  let y = PRINT_LAYOUT.marginTop - 6;
+  // priority band
+  const urgent = d.priority === 'urgent', high = d.priority === 'high', c = urgent ? [200, 16, 46] : [0, 0, 0];
+  if (urgent) { doc.setFillColor(200, 16, 46); doc.rect(L, y, W, 34, 'F'); } else { doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(high ? 2.4 : 1.2); doc.rect(L, y, W, 34, 'S'); }
+  _setFont(doc, PRINT_FONTS.display, 'bold', 19, urgent ? PRINT_COLORS.white : K);
+  doc.text((urgent ? 'URGENT' : high ? 'HIGH PRIORITY' : 'NORMAL PRIORITY') + (d.sample ? ' SAMPLE' : ''), L + 12, y + 24);
+  doc.text(String(d.state || 'DRAFT'), R - 12, y + 24, { align: 'right' });
+  y += 34;
+  // number and barcode
+  _setFont(doc, B, 'normal', 11, PRINT_COLORS.greyAccent); doc.text('Production order', L, y + 22);
+  _setFont(doc, PRINT_FONTS.display, 'bold', 38, K); doc.text(String(d.id || ''), L, y + 58);
+  const bars = Array.isArray(d.barcode) ? d.barcode : null;
+  if (bars) {
+    const X = Math.min(1.7, 230 / bars.length), bx = R - bars.length * X;
+    doc.setFillColor(0, 0, 0);
+    for (let i = 0; i < bars.length;) { if (!bars[i]) { i++; continue; } let j = i; while (j < bars.length && bars[j]) j++; doc.rect(bx + i * X, y + 13, (j - i) * X, 38, 'F'); i = j; }
+    _setFont(doc, B, 'normal', 10, K); doc.text(String(d.id), bx + bars.length * X / 2, y + 63, { align: 'center' });
+  }
+  y += 74; line(y);
+  // picture and details
+  const top = y + 12, pw = 176, ph = 220, im = d.__productImg && d.__productImg.dataUrl ? d.__productImg : null;
+  let drawn = false;
+  if (im) try {
+    const s = Math.min(pw / im.w, ph / im.h), w = im.w * s, h = im.h * s;
+    doc.addImage(im.dataUrl, im.fmt || 'JPEG', L + (pw - w) / 2, top + (ph - h) / 2, w, h); drawn = true;
+  } catch (e) { drawn = false; }
+  if (!drawn) {
+    doc.setDrawColor(150, 150, 150); doc.setLineWidth(0.8); doc.rect(L, top, pw, ph, 'S');
+    _setFont(doc, B, 'normal', 11, PRINT_COLORS.greyAccent); doc.text(['The picture did not load.', 'See it in the app.'], L + pw / 2, top + ph / 2 - 4, { align: 'center' });
+  }
+  const X0 = L + pw + 18, W0 = R - X0;
+  let ty = _pdsDraw(doc, _pdsFit(doc, _pdsText(doc, d.name) || String(d.code || ''), W0, 66, [21, 18, 15, 13, 11], 'bold'), X0, top - 3) + 12;
+  const rows = [['Code', d.code], ['Fabric type', d.fabric], ['Colour', d.colour]].concat(d.roll ? [['Fabric or roll', d.roll]] : [], [['Extra work', d.work]], d.due ? [['Due date', d.due]] : []);
+  const rh = Math.min(30, (top + ph - ty) / rows.length);
+  rows.forEach(function (r) {
+    _setFont(doc, B, 'normal', 11, PRINT_COLORS.greyAccent); doc.text(r[0], X0, ty + 13);
+    _pdsDraw(doc, _pdsFit(doc, _pdsText(doc, r[1]) || 'Not given', W0 - 84, rh - 1, [14, 12, 10, 8.5], 'bold'), X0 + 84, ty);
+    ty += rh;
+  });
+  y = top + ph + 12; line(y); y += 12;
+  // sizes, pieces, website size chart
+  const n = Math.max(1, d.sizes.length), h0 = 118, cw = (W - h0) / n, chart = (d.chart || []).slice(0, 12), ch = chart.length > 8 ? 17 : 21, y0 = y;
+  const cell = function (t, i, yy, h, size, style) { _setFont(doc, B, style, size, K); while (size > 6 && doc.getTextWidth(String(t)) > cw - 4) { size -= 1; doc.setFontSize(size); } doc.text(String(t), L + h0 + cw * (i + 0.5), yy + h / 2 + size * 0.36, { align: 'center' }); };
+  const head = function (t, yy, h, style) { _setFont(doc, B, style, 11, K); doc.text(_psClipLine(doc, _psLatin(t, 60) || '-', h0 - 10), L + 6, yy + h / 2 + 4); };
+  doc.setFillColor(232, 232, 232); doc.rect(L, y, W, 22, 'F');
+  head('Size', y, 22, 'bold'); d.sizes.forEach(function (s, i) { cell(s[0], i, y, 22, 14, 'bold'); }); y += 22;
+  const ys = [y0, y];
+  head('Cut', y, 36, 'bold'); d.sizes.forEach(function (s, i) { cell(s[1], i, y, 36, 24, 'bold'); }); y += 36; ys.push(y);
+  chart.forEach(function (r) { head(r[0], y, ch, 'normal'); r[1].forEach(function (v, i) { cell(_psLatin(v, 12) || '-', i, y, ch, 11, 'normal'); }); y += ch; ys.push(y); });
+  doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.8);
+  ys.forEach(function (v) { doc.line(L, v, R, v); });
+  [L].concat(d.sizes.map(function (s, i) { return L + h0 + cw * i; }), [R]).forEach(function (x) { doc.line(x, y0, x, y); });
+  y += 17; _setFont(doc, B, 'bold', 15, K); doc.text('Total ' + d.total + ' pieces', R, y, { align: 'right' });
+  _setFont(doc, B, 'normal', 10, PRINT_COLORS.greyAccent);
+  const cut = (d.chart || []).length - chart.length, ci = d.__chartImg && d.__chartImg.dataUrl ? d.__chartImg : null;
+  doc.text(chart.length ? 'Measures: the size chart of the website.' + (cut > 0 ? ' ' + cut + ' more in the app.' : '') : ci ? 'Size chart of the website: below.' : d.chartImg ? 'The size chart is a picture that did not load. See it in the app.' : 'No size chart in the Product Library.', L, y);
+  y += 12;
+  // notes, and beside them the chart when it is a picture
+  const end = PRINT_LAYOUT.pageHeight - 72;
+  let nw = W;
+  if (ci && end - y > 60) {
+    const bw = W * 0.55, s = Math.min(bw / ci.w, (end - y) / ci.h);
+    try { doc.addImage(ci.dataUrl, ci.fmt || 'JPEG', R - ci.w * s, y, ci.w * s, ci.h * s); nw = W - ci.w * s - 12; } catch (e) { nw = W; }
+  }
+  doc.setLineWidth(0.8); doc.rect(L, y, nw, end - y, 'S');
+  _setFont(doc, B, 'bold', 11, K); doc.text('Notes', L + 8, y + 15);
+  const note = _pdsText(doc, d.notes);
+  if (note) _pdsDraw(doc, _pdsFit(doc, note, nw - 16, end - y - 26, [14, 12, 10.5, 9, 8], 'normal', '… The rest of the note is on the PO in the app.'), L + 8, y + 19);
+  _setFont(doc, B, 'bold', 12, K); doc.text('Version ' + d.version, L, end + 17);
+  _setFont(doc, B, 'normal', 11, K); doc.text('Printed ' + d.printed + (d.by ? ' by ' + _psLatin(d.by, 40) : ''), R, end + 17, { align: 'right' });
+}
+
 /* ── Custom page size ──────────────────────────────────────────────────────
    Only a variant that draws its whole page itself may ask for one. Points. */
 function _customPage(data) {
@@ -4783,7 +4886,7 @@ window.printDocument = async function (opts) {
     return;
   }
 
-  const known = ['po', 'embroidery-job', 'printing-job', 'washing-job', 'embroidery-vendor', 'sublimation-vendor',
+  const known = ['po', 'po-draft', 'embroidery-job', 'printing-job', 'washing-job', 'embroidery-vendor', 'sublimation-vendor',
     'gate-pass', 'placement-sheet', 'qc-report', 'payslip',
     'daily-performance', 'stock-transfer', 'exit-settlement', 'mood-board',
     'daily-performance', 'stock-transfer', 'employee-purchase-bill', 'mood-board',
@@ -4791,6 +4894,7 @@ window.printDocument = async function (opts) {
     'bstock-carton', 'pattern-label', 'consumable-log', 'generic'];
   const _VARIANTS = {
     'po': _renderPO,
+    'po-draft': _renderPoDraft,
     'embroidery-job': _renderEmbroideryJob,
     'printing-job': _renderPrintingJob,
     'washing-job': _renderWashingJob,
@@ -4883,6 +4987,7 @@ window.printDocument = async function (opts) {
     try { data.__productImg = await _loadImgDataURL(data.productImage); }
     catch (e) { data.__productImg = null; }
   }
+  if (type === 'po-draft' && data.chartImg) data.__chartImg = await _loadImgDataURL(data.chartImg);   // a size chart that is a picture
 
   try {
     render(doc, data);

@@ -14,7 +14,7 @@
      The ordered values are never printed as if they were the cut. Never blank.
    - no cut yet: still available, labelled "before cut"; the page is marked ORDERED QUANTITIES.
    - every print is recorded in an additive field on the pos document, po.printLog =
-     [{at,by,byName,stage:'before-cut'|'after-cut'}], appended inside a transaction. NO firestore.rules
+     [{at,by,byName,stage:'before-cut'|'after-cut'|'draft'}] (draft: the A4 sheet for cutting, js/po-new.js), appended inside a transaction. NO firestore.rules
      change: the pos document is `write: if signedIn()` and the pos/{id}/history rule is isProdOps()-gated
      (not every printing user is on the Production Ops team), so history could not be used. A failed log
      write never blocks the print; it is said on the PO page.
@@ -113,7 +113,7 @@ window.poPrintInfoHTML = function (po) {
   if (log.length) {
     const last = log[log.length - 1];
     parts.push('Printed ' + log.length + ' time' + (log.length === 1 ? '' : 's') + ', last by ' + _poPrintEsc(last.byName || last.by || '?') +
-      ' on ' + _poPrintEsc(new Date(Number(last.at)).toLocaleDateString('en-GB')) + (last.stage === 'after-cut' ? ' (after cut)' : ' (before cut)'));
+      ' on ' + _poPrintEsc(new Date(Number(last.at)).toLocaleDateString('en-GB')) + (last.stage === 'after-cut' ? ' (after cut)' : last.stage === 'draft' ? ' (draft sheet)' : ' (before cut)'));
   } else {
     parts.push('Not printed yet.');
   }
