@@ -113,7 +113,6 @@ const _PRINT_DOC_LABELS = {
   'exit-settlement': 'Exit Settlement',
   'employee-purchase-bill': 'Employee Purchase Bill',
   'mood-board': 'Mood Board',
-  'pattern-label': 'Pattern Label',
   'bstock-carton': 'B-Stock Carton',
   'consumable-log': 'Consumable Log',
   'denim-report': 'Project Denim',
@@ -153,7 +152,6 @@ const _PRINT_URDU_DEFAULTS = {
   'sublimation-vendor': 'full',
   'qc-report': 'full',
   'placement-sheet': 'full',
-  'pattern-label': 'none',
   'po-draft': 'none',   // English only
   'bstock-carton': 'none',   // English only: the Urdu font draws blanks (see Fonts)
   'consumable-log': 'minimal',
@@ -167,8 +165,8 @@ const _PRINT_URDU_DEFAULTS = {
 };
 
 /* Page per type, when the caller names none. The two slips a person signs
-   are A5 (420×595 pt — a custom page, so they draw their own layout like the
-   pattern label); the ledger's eight columns want A4 LANDSCAPE. Every other
+   are A5 (420×595 pt — a custom page, so they draw their own layout);
+   the ledger's eight columns want A4 LANDSCAPE. Every other
    type is A4 portrait exactly as before. `data.page` / `data.orientation`
    still win when given. */
 const _PRINT_PAGE_DEFAULTS = {
@@ -439,7 +437,7 @@ function _setFont(doc, logical, style, size, hexColor) {
    printDocument made landscape carries doc.__groovyPage
    (PRINT_LAYOUT_LANDSCAPE), and then the header, the footer, the section
    band, the tables' page breaks and the generic body all use ITS width and
-   height, never 595/842. A custom page (the pattern label, the A5 slips)
+   height, never 595/842. A custom page (the A5 slips)
    gets no box here: those variants draw their whole page themselves. */
 function _pageBox(doc) {
   return (doc && doc.__groovyPage) || PRINT_LAYOUT;
@@ -3617,111 +3615,6 @@ function _customPage(data) {
   return { w: w, h: h };
 }
 
-/**
- * Pattern label — the Pattern Hub's 5 × 6 in sticker (M4). ONE PAGE PER
- * LABEL; the caller passes `data.page = {w:360, h:432}` and `data.labels`,
- * one entry per (block, size). Draws its own layout — the A4 components are
- * not used — and the QR is passed in as a boolean matrix the caller built
- * (the engine never learns about the QR library, the same way the mood-board
- * variant never learns how a board is drawn).
- *
- * label = { code, name, category, fit, size, sizes[], hook, slot,
- *           articles[] (codes), more (n not shown), measurements [{label,value}],
- *           qr (bool[][]), url, printedOn, gridUpdated, tol }
- */
-function _renderPatternLabel(doc, data) {
-  const labels = (data && data.labels) || [];
-  const W = doc.internal.pageSize.getWidth();
-  const H = doc.internal.pageSize.getHeight();
-  const M = 16;
-  const grey = PRINT_COLORS.greyAccent, ink = PRINT_COLORS.text, black = PRINT_COLORS.black;
-  labels.forEach(function (L, i) {
-    if (i > 0) doc.addPage();
-    let y = M;
-    // brand line + print date
-    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 7, grey);
-    doc.text('GROOVY  ·  PATTERN', M, y + 6);
-    if (L.printedOn) doc.text('printed ' + L.printedOn, W - M, y + 6, { align: 'right' });
-    y += 12;
-    // the size box, top right
-    const bw = 96, bh = 46;
-    doc.setDrawColor(0, 0, 0); doc.setLineWidth(1.2);
-    doc.rect(W - M - bw, y, bw, bh);
-    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 7, grey);
-    doc.text('SIZE', W - M - bw / 2, y + 11, { align: 'center' });
-    _setFont(doc, PRINT_FONTS.display, 'bold', 26, black);
-    doc.text(String(L.size || '—'), W - M - bw / 2, y + 38, { align: 'center' });
-    // code + name, left of the box
-    const leftW = W - 2 * M - bw - 10;
-    _setFont(doc, PRINT_FONTS.display, 'bold', 30, black);
-    doc.text(String(L.code || ''), M, y + 27);
-    y += 34;
-    _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 12, ink);
-    const nameLines = doc.splitTextToSize(String(L.name || ''), leftW).slice(0, 2);
-    doc.text(nameLines, M, y + 6);
-    y += 14 * Math.max(1, nameLines.length);
-    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, grey);
-    doc.text([L.category, L.fit].filter(Boolean).join(' · '), M, y + 4);
-    y = Math.max(y + 12, M + 12 + bh + 8);
-    // home + bundle
-    doc.setDrawColor(204, 204, 204); doc.setLineWidth(0.5); doc.line(M, y, W - M, y); y += 6;
-    _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 12, black);
-    doc.text(L.hook && L.slot ? 'HOOK ' + L.hook + '   ·   SLOT ' + L.slot : 'NOT ON A HOOK', M, y + 10);
-    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, grey);
-    doc.text('bundle: ' + ((L.sizes || []).join(' ') || '—'), W - M, y + 10, { align: 'right' });
-    y += 20;
-    // articles
-    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 7, grey);
-    doc.text('ARTICLES USING THIS BLOCK', M, y + 6); y += 9;
-    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, ink);
-    // ALL of L.articles, never truncated to a line count — this used to be
-    // .slice(0, 3) with a "+N more" appended by the caller, which sent
-    // whoever read the physical label to a screen for the rest of it. The
-    // measurement rows below already shrink to whatever vertical room is
-    // left (unchanged); a long article list costs those rows before it
-    // costs anything else on the label.
-    const artText = (L.articles || []).join('   ') || '—';
-    const artLines = doc.splitTextToSize(artText, W - 2 * M);
-    doc.text(artLines, M, y + 6);
-    y += 10 * artLines.length + 4;
-    doc.setDrawColor(204, 204, 204); doc.line(M, y, W - M, y); y += 6;
-    // measurements for THIS size, two columns, above the QR / footer band
-    const qrSize = 84;
-    const bandTop = H - M - qrSize - 4;
-    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 7, grey);
-    doc.text('MEASUREMENTS  ·  SIZE ' + String(L.size || '') + '  ·  inches  ·  ±' + (L.tol != null ? L.tol : 0.5) + ' in', M, y + 6);
-    y += 10;
-    const rows = L.measurements || [];
-    const lineH = 10.5, colW = (W - 2 * M) / 2;
-    const perCol = Math.max(0, Math.floor((bandTop - 4 - y) / lineH));
-    const shown = rows.slice(0, perCol * 2);
-    const half = Math.ceil(shown.length / 2);
-    shown.forEach(function (r, k) {
-      const col = k < half ? 0 : 1, row = k < half ? k : k - half;
-      const x = M + col * colW, yy = y + row * lineH + 7;
-      _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, ink);
-      doc.text(doc.splitTextToSize(String(r.label || ''), colW - 40)[0] || '', x, yy);
-      _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 8, black);
-      doc.text(String(r.value == null ? '—' : r.value), x + colW - 8, yy, { align: 'right' });
-    });
-    if (!rows.length) {
-      _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, grey);
-      doc.text('no measurements recorded yet', M, y + 7);
-    } else if (rows.length > shown.length) {
-      _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 7, grey);
-      doc.text('+' + (rows.length - shown.length) + ' more in the app', M, bandTop - 2);
-    }
-    // QR, bottom right
-    _drawQrMatrix(doc, L.qr, W - M - qrSize, H - M - qrSize, qrSize);
-    // footer, bottom left
-    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 7, grey);
-    const foot = [];
-    if (L.gridUpdated) foot.push('measurements updated ' + L.gridUpdated);
-    foot.push('scan for the full grid');
-    if (L.url) foot.push(doc.splitTextToSize(String(L.url), W - 2 * M - qrSize - 10)[0] || '');
-    doc.text(foot, M, H - M - qrSize + 10);
-  });
-}
 /* Draw a QR module matrix (bool[][]) as filled squares with a quiet zone. */
 function _drawQrMatrix(doc, matrix, x, y, size) {
   if (!matrix || !matrix.length) return;
@@ -3740,7 +3633,7 @@ function _drawQrMatrix(doc, matrix, x, y, size) {
 }
 
 /* ── B-stock carton — A5 packing list with the BOX NUMBER (QC M0.7) ─────────
-   ONE carton, A5 portrait (a custom page, like the pattern label: it draws its own layout and footer; English only, no
+   ONE carton, A5 portrait (a custom page: it draws its own layout and footer; English only, no
    Urdu, no bilingual component). The caller (js/production.js bstockPrintCarton -> bstockCartonPdfData) computes every
    figure and builds the QR matrix and the Code 128 bars; the engine formats and draws, and names no library.
    data = { id:'CTN-012', status:'open'|'transferred'|'void', transferredOn, transferBy, destination,
@@ -3949,8 +3842,8 @@ function _renderBstockCarton(doc, data) {
      ma-collection        A5 (420×595) · FULL         a courier collection's receipt (M2)
    The three A4 ones use the shared header, section band and footer — page-
    aware through _pageBox() — plus one table (_prMaTable) whose head repeats
-   on every page. The two slips are a custom page and draw their own layout,
-   like the pattern label, and stamp their own footer.
+   on every page. The two slips are a custom page and draw their own layout
+   and stamp their own footer.
    EVERY FIGURE ARRIVES COMPUTED by js/ma-core.js (maPdf*Data): nothing here
    adds, nets or balances — it formats and draws. Money prints the way the
    screen prints it (₨1,50,000, −₨2,500), falling back to "Rs " and "-" only
@@ -4891,7 +4784,7 @@ window.printDocument = async function (opts) {
     'daily-performance', 'stock-transfer', 'exit-settlement', 'mood-board',
     'daily-performance', 'stock-transfer', 'employee-purchase-bill', 'mood-board',
     'ma-ledger', 'ma-statement-party', 'ma-statement-holder', 'ma-receipt', 'ma-voucher', 'ma-collection', 'denim-report',
-    'po-draft', 'bstock-carton', 'pattern-label', 'consumable-log', 'generic'];
+    'po-draft', 'bstock-carton', 'consumable-log', 'generic'];
   const _VARIANTS = {
     'po': _renderPO,
     'po-draft': _renderPoDraft,
@@ -4905,7 +4798,6 @@ window.printDocument = async function (opts) {
     'exit-settlement': _renderExitSettlement,
     'employee-purchase-bill': _renderEmployeePurchaseBill,
     'mood-board': _renderMoodBoard,
-    'pattern-label': _renderPatternLabel,
     'bstock-carton': _renderBstockCarton,
     'consumable-log': _renderConsumableLog,
     'ma-ledger': _renderMaLedger,
@@ -4948,7 +4840,7 @@ window.printDocument = async function (opts) {
 
   const { jsPDF } = window.jspdf;
   // Page size: A4 portrait for every document EXCEPT one that asks for its
-  // own (data.page = {w,h} in points) — the Pattern Hub's 5×6 in label. The
+  // own (data.page = {w,h} in points). The
   // shared components (_renderHeader, _renderFooter, _renderInfoTable, …)
   // are A4 by construction through PRINT_LAYOUT, so a custom-page variant
   // must draw its own layout and gets no automatic footer. A type may name

@@ -804,6 +804,26 @@
 - e2e stub fetch returns 501 for `runQuery`; the REST section sets its own base and fetch.
 - Gotcha: the test harness shares host Date into the sandbox; any test that assigns Date.now must restore it in `finally` (a frozen clock hung qc-dept-receiving in CI).
 
+# Pattern Hub removal review (reviewed 25 Dec, removed in code 26 Dec 2026, v525)
+## Decisions
+- Afnan: the whole Pattern Hub section goes, only after the Product Library is live.
+- Saved data and firestore.rules untouched. What remains and where each function went: docs/claude/pattern-hub.md.
+- PO pattern = typed text, else saved patternCode + patternHook (`_poPattern`, js/pos.js). New POs and edits stamp nothing.
+- New `articles` get no patternId / needsPattern: nothing reads them.
+- Old counters: `_PLIB_FLOOR` holds one after the highest of the 522 built-in codes, so no write to tac_categories is needed.
+## Gotchas
+- `pattern-*` page ids must keep their branch in renderPage (old bell messages): without it the old page stays on screen.
+- tests/ph-integration needs a different ?v= tag on every Production Ops script.
+- isPatternAdmin / isPatternCutting are used by non-pattern rules too: keep.
+## Next
+- Tests 26 Dec: full run 40,500 passed, 4 failed: 3 were a shared ?v= tag (fixed, rerun green), payroll-phasee needed commit 7957054 (shallow clone): with full history all 241 pass. Browser smokes and a real Chromium run as afnan and uzaib done.
+- After it is live: Afnan or Ammar presses "Back up production data" once (it now holds the archive; not patterns/revisions).
+- Later: rules that close patterns, pattern_slots, pom_templates, pattern_notices for writing, once old app versions are gone.
+## Files touched
+- Gone: js/patterns.js, tests/patterns.test.js, PATTERN_HUB_PLAN.md, print variant `pattern-label`.
+- js/product-library.js `plibArticles`, `plibArticlesLoad`, `_plibRead`, `_plibOpenCopy`; js/product-library-new.js `_plibExport`, `plibShopNow`; js/ph-mod-admin.js Standards reads them.
+- js/shared.js `_oldPatternLink` and the `pattern-*` message; js/prod-backup.js 41 collections.
+- netlify/functions/pattern-sync-now-background.js is now shopify-catalog-now-background.js.
 # Product Library (branch claude/project-thread-3ltzct)
 
 ## Goal
@@ -1063,6 +1083,8 @@
 - The row chip leaves out old-style POs of 45 days or more and finished ones; the line under the lists leaves out finished ones only.
 ### Next
 - Not checked: live data (how many rows get the chip), a phone. sw: origin/main v516, origin/claude/project-thread-3ltzct v524.
+- v527, after review: Make next and Sell off refresh the library themselves (`_stkpFresh`); the restock bell waits for the open POs (`_siRestockWait`, a failed read still raises it); `groovy-stkp-fullread` is saved only after a good read. In tests, wait with the page's own timer length: timers of different lengths can fire out of order on a busy machine.
+
 ## Hidden stock page /stock/: taps and place in the list (26 Dec 2026, branch claude/sync-gaps-page)
 ### Goal
 - Repair the failures of the official speed round (results: project files, sync-plan/gap-results/page/official and official-2).
@@ -1114,3 +1136,14 @@
 - A PO changed in place does not rebuild the library list by itself: `ponSellLoad` does it (`powPoSig`).
 ### Next
 - Owner: should the page read the older sales by itself, as "Make next" does?
+
+## Merge of origin/main v525 (PR 221, Pattern Hub removed) into Make next and Sell off (26 Dec 2026, branch local/release, sw v528)
+- Conflicts only in index.html and sw.js: Pattern Hub's script tag and precache entry stay out, the three `stock-*` files load after js/product-library-load.js. `CACHE_VERSION` v525 + v527 -> v528.
+- New `?v=` tags: js/shopify.js (changed on both sides) and css/main.css (our change had kept main's tag).
+- Checked, no code change needed: `_plibLoad`, `_plibRun`, `_plibRan`, `_plibD`, `_plibModel` keep their meaning after the split into `_plibOpenCopy` / `_plibRead`; nothing in js/shopify.js or js/stock-*.js used Pattern Hub, `patternId` or `needsPattern`.
+
+## Merge of claude/project-thread-gftsm0 (with origin/main v525) into New PO and Suggested POs (26 Dec 2026, branch claude/project-thread-gv9usw, sw v531)
+- gftsm0 (f8f2c800) already holds origin/main e45a8b3a, so one merge brings both. `CACHE_VERSION` v525 + v528 + v530 -> v531; a file changed on both sides has its own new `?v=` tag (`20261226pom...`).
+- Gotcha: a clean merge had taken `extra` out of `poCreateClean` and `poCreateBuildDraft` (main dropped it with Pattern Hub); New PO writes all its new fields through it. Kept, tests/po-new.test.js holds it.
+- New PO no longer asks `ptnPoFieldsFor`; `patternId`, `patternCode`, `patternHook` are not written. The code floors are main's list; the counter is the read one only.
+- `_stkpState` now loads the library itself, so "no library copy" is said only when the read failed too.

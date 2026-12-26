@@ -6056,6 +6056,7 @@ function _siPoFail(e){
 window._siPoRetry=function(){_siPoOff();if(_siPoState!=='ok')_siPoState='idle';_siPoSync();_siPoPaint();};
 // Redraws only what shows POs, and in it only the parts that differ.
 function _siPoPaint(){
+  if(_siRestockWait){_siRestockWait=false;setTimeout(()=>{_siRestockRaise();},0);}   // the day's bell waited for this answer
   try{
     if(typeof document==='undefined'||!document.getElementById||!_siLoaded||!_siLoadAlive())return;
     if(_siPlanIs(_siSection)){stkpPaint();return;}
@@ -6426,7 +6427,7 @@ function _siNaBadge(){
 const _SI_RESTOCK_USERS=Object.freeze(['afnan','ammar','mustafa']); // held equal to _PH_MANAGE_USERS by a test
 const _SI_RESTOCK_TOP=5,_SI_RESTOCK_SNAP_KEY='groovy-si-restock-last',_SI_RESTOCK_DAY_KEY='groovy-si-restock-day';
 const _SI_RESTOCK_TYPES=Object.freeze(['stockout','runout','rising']),_SI_RESTOCK_BANDS=Object.freeze(['critical','act']),_SI_RESTOCK_NOT=Object.freeze(['stuck','hold','markdown']);
-let _siRestockRan=false;
+let _siRestockRan=false,_siRestockWait=false;   // wait: due, but the open POs are not known yet
 function _siRestockPick(i){
   if(!i||!i.n||typeof i.code!=='string')return false;
   if(_SI_RESTOCK_TYPES.indexOf(i.type)<0||_SI_RESTOCK_BANDS.indexOf(i.band)<0)return false;
@@ -6516,6 +6517,7 @@ async function _siRestockRaise(opts){
     if(!o.force){try{if(localStorage.getItem(_SI_RESTOCK_DAY_KEY)===day)return{raised:0,skipped:'ran today'};}catch(_){}}
     const st=_siRestockState();
     if(st.state!=='ok'||!st.total)return{raised:0,skipped:st.state}; // nothing due or not computed: no row, no spam
+    if(st.poUnknown&&_siPoState!=='error'){_siRestockWait=true;return{raised:0,skipped:'open POs not read yet'};} // _siPoPaint calls again. Failed to read: raised without them, so the day's bell is not lost
     if(typeof getDoc!=='function'||typeof setDoc!=='function'||typeof doc!=='function'||typeof db==='undefined')return{raised:0,skipped:'no firestore'};
     _siRestockRan=true;
     const plan=_siRestockPlan(st,day),now=Date.now();
@@ -6718,7 +6720,7 @@ function _siNaPlaybook(i){
       situation=R(T.ref)+' of '+R(T.gross)+' units sold in the last '+(T.days||_SI_NA.retDays)+' days came back ('+pct(T.rate)+'), against a catalogue median of '+pct(T.median)+'. An alert needs '+Math.round(_SI_NA.retRate*100)+'% or more, at least twice the median, and a gap bigger than chance'+(i.at!=null&&!hid?'. About '+money(i.at)+' at selling price came back':'')+'.';
       why='Every return costs the sale, shipping both ways and handling, and a high rate on one article usually means the size chart, photos, fabric or description set the wrong expectation.';
       actions=[{owner:'Mustafa',text:'Read the return reasons on the Shopify orders for this article; check the size chart, photos and description against the real garment.'},
-        {owner:'Saim',text:'Check fit and fabric against the measurements in the Pattern Hub and say if the pattern or the sample needs a fix.'},
+        {owner:'Saim',text:'Check fit and fabric against the size chart in the Product Library and say if the pattern or the sample needs a fix.'},
         {owner:'Raees',text:'Hold any reorder until the cause is known; add a QC check on the next batch.'},
         {owner:'Daniyal',text:'Pause paid push and creator posts that may oversell the fit until it is fixed.'}];
       avoid=['Do not discount it: returns would follow the discount.','Do not reorder to chase it.','Do not judge on fewer than '+_SI_NA.retMinUnits+' units.'];break;}

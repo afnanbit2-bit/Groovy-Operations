@@ -21,17 +21,17 @@ client-side.
   `SHOPIFY_STORE_DOMAIN`, `FIREBASE_SERVICE_ACCOUNT`.
   - `shopify-catalog-sync.js` — **scheduled DAILY at `0 4 * * *` UTC
     (9am PKT)** in `netlify.toml`. **Since Sept 2026 it also writes the
-    Pattern Hub's `shopify_articles` rollup + `shopify_sync_meta/
-    articles_rollup`, and `image_url` on each variant** (see "Pattern Hub").
+    Product Library's `shopify_articles` rollup + `shopify_sync_meta/
+    articles_rollup`, and `image_url` on each variant** (see product-library.md).
     **It CANNOT be run by opening its URL.** This file used to say a GET
     runs it on demand; that was never verified and it is false — Netlify
     answers a direct HTTP request to a *scheduled* function with **403**
     (seen in Afnan's browser, 17 Sept 2026; the same is true of every
     function with a `schedule` in `netlify.toml`). **To run it now: the
-    "Run sync now" button on the Pattern Hub**, which POSTs to
-    `pattern-sync-now-background.js` — a separate, UNscheduled background
+    "Read Shopify now" button in the Product Library**, which POSTs to
+    `shopify-catalog-now-background.js` — a separate, UNscheduled background
     function that verifies the caller's ID token against
-    `PATTERN_ADMIN_EMAILS` (= `isPatternAdmin()`) and then calls this
+    `LIBRARY_EMAILS` (= `isPatternAdmin()`) and then calls this
     handler. It answers 202 at once, so the button polls
     `shopify_sync_meta/catalog_sync.last_run_at` and reads the summary from
     there. **`shopify_products` is therefore only as fresh as 9am PKT
@@ -192,7 +192,7 @@ Two sections of Inventory Intel, drawn by `js/stock-plan.js` (prefix `stkp`) fro
 - **Hooks in `js/shopify.js`:** two entries in `_SI_SECTIONS` (`plan:true`), `_siPlanCan`, `_siPlanIs`, `_siSections`, `_siPlanLine`; rail counts through `_siNavItems`; `_SI_TK_HASH` takes `#inventory/make/<list>[/p/CODE]` and `#inventory/sell/<list>[/p/CODE]`; `_siTkConsumeHash` calls `stkpRoute`; `_siIgRepaint` and the history read call `stkpPaint`; both ids are in `_SI_FULL_SECTIONS` (last year's season needs every month).
 - **Lists:** Make next: now, next, small, empty, order. Sell off: end, long, rest, dead. Line tabs with counts (the list length) and a path on top; no bands. The rail shows `make.now` and `sell.end + sell.long`.
 - **A product:** the table by size, Previous and Next in the list it came from, Back to the same scroll place and row, Escape goes back. Links: Sales history (`_siSkuOpen`), Details and approval (`#library/p/CODE`), Ignore (`_siIgOpen`) with Undo (`_siIgRestore`).
-- **States, never a 0 for "not known":** library copy being read; no library or no seasons ("N of M products have none", with the list); "Counting days in stock"; ONE automatic full read of the stock history per device when the copy has no sizes (`groovy-stkp-fullread`), then a button; failed history, POs or ignore list each with a Retry for that part only.
+- **States, never a 0 for "not known":** library copy being read, then the library's own refresh behind it (`_stkpFresh` calls `_plibLoad`: at most every 5 minutes, only while a section is on screen; no copy = "Loading the Product Library", a failure has its Retry); no seasons ("N of M products have none", with the list); "Counting days in stock"; ONE automatic full read of the stock history per device when the copy has no sizes (`groovy-stkp-fullread`), then a button; failed history, POs or ignore list each with a Retry for that part only.
 - **A redraw** (`stkpPaint`) does nothing when the markup is the same; otherwise it puts back scroll, focus and a half-typed number.
 - **The careful count boxes** (pace slower, PO late) are a what-if for this visit; nothing is saved.
 - **Old lists:** the Restock card, Needs Attention and the Advanced reorder table carry one line, "New count by size: see Make next". No old rule is retired yet.

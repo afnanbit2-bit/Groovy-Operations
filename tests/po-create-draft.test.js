@@ -134,9 +134,6 @@ module.exports=async function(){
     const d2=boot();await create(d2,Object.assign({},GOOD,{name:'  Spaced  ',code:' GHD012 ',jobCopies:{embroidery:'yes',printing:1}}));
     const po=d2.f.store.get('pos/PO-121');
     s.ok('text is trimmed and job copies are real booleans (a truthy non-boolean is false)',po.name==='Spaced'&&po.code==='GHD012'&&J(po.jobCopies)===J({embroidery:false,printing:false,washing:false}));
-    const ptn=boot();await create(ptn,Object.assign({},GOOD,{extra:{patternId:'p1',patternCode:'PTN-0001',patternHook:'H1/S2',flow:99,id:'PO-1'}}));
-    const pp=ptn.f.store.get('pos/PO-121');
-    s.ok('Pattern Hub fields ride along but can never override flow or id',pp.patternId==='p1'&&pp.patternCode==='PTN-0001'&&pp.flow===2&&pp.id==='PO-121');
   }
 
   s.section('double press and concurrency');

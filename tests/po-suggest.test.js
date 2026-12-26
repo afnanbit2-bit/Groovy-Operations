@@ -100,7 +100,7 @@ module.exports=async function(){
    b.R('Object.assign(allPOs[0],{poStatus:"in_production",currentStage:"cutting",flow:undefined})');await b.R('ponSellLoad()');s.ok('an old PO is only a note',b.g().rows.some(r=>r.code===c.code)&&/Old PO still moving: PO-50/.test(b.rowsHtml()));}
 
   s.section('numbers that are missing or old');
-  b=await screen({lib:false});s.ok('no library copy: no list, and a reason',b.r.st==='nolib'&&!!b.r.why,J(b.r));
+  b=await screen({lib:false,fail:true});s.ok('no library copy: no list, and a reason',b.r.st==='nolib'&&!!b.r.why,J(b.r));
   b=await screen();const at=x=>b.R('_siSnapshot.snapshot_at='+J(x)+';ponFreshHtml(Date.parse("2026-12-26T07:00:00Z"))');
   s.ok('two hours old: the time, no warning',/26 Dec 10:00 PKT/.test(at('2026-12-26T05:00:00Z'))&&!/24 hours/.test(at('2026-12-26T05:00:00Z')));s.ok('26 hours old: a warning',/more than 24 hours old/.test(at('2026-12-25T05:00:00Z')));
   s.ok('no time on the count: its day, and old after a day more',/25\/12\/2026/.test(at(null))&&!/24 hours/.test(at(null)));

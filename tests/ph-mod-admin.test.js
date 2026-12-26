@@ -163,7 +163,8 @@ const ALLOWED_ROOTS=['cutting_masters','ph_settings','ph_standards'];
 async function checks(src){
   const o={};
   const mk=(u,more)=>load(src,Object.assign({session:USERS[u]},more||{}));
-  const FULLG=(extra)=>Object.assign({allPOs:POS,allPasses:PASSES,tacArticles:ARTS,patternsLoaded:true,_ptnLoadFailed:()=>false},extra||{});
+  const ART=(state,list,old)=>()=>({state,list:list||null,old:!!old});   // what js/product-library.js answers
+  const FULLG=(extra)=>Object.assign({allPOs:POS,allPasses:PASSES,plibArticles:ART('ok',ARTS),plibArticlesLoad:async()=>{}},extra||{});
 
   /* ── registration and the audience ── */
   {
@@ -468,27 +469,32 @@ async function checks(src){
   // failed / missing / empty article registry
   {
     const store=Object.assign({},MASTERS_BOTH,{'ph_standards/GST073':STD()});
-    const F=mk('afnan',{store,globals:FULLG({_ptnLoadFailed:c=>c==='articles',tacArticles:[]})});
+    let asked=0;
+    const F=mk('afnan',{store,globals:FULLG({plibArticles:ART('failed'),plibArticlesLoad:async()=>{asked++;}})});
     await F.open('standards');
     const t=F.text(F.panel());
     o['article registry failed: coverage is "unavailable" and no "N of M" is printed (never 0 of 0)']=/Coverage is unavailable/.test(t)&&!/\d+ of \d+ active articles/.test(t);
     o['article registry failed: saved standards are still listed and editable']=!!F.rowOf('data-code','GST073')&&!!F.act('edit',F.rowOf('data-code','GST073'));
     o['article registry failed: a Retry is offered']=!!F.act('retry-articles');
-    const E=mk('afnan',{store,globals:FULLG({tacArticles:[]})});
+    await settle(40);const once=asked;F.ctx.plibArticles=ART('ok',ARTS);await F.click(F.act('retry-articles'),40);
+    o['article registry failed: it is asked once, and Retry asks again and shows the coverage']=once===1&&asked===2&&/of 3 active articles have a standard/.test(F.text(F.panel()));
+    const Q=mk('afnan',{store,globals:FULLG({plibArticles:ART('ok',ARTS,true)})});await Q.open('standards');
+    o['the new read failed but there is a saved copy: it is used, and says so, with a Retry']=/of 3 active articles have a standard/.test(Q.text(Q.panel()))&&/last saved copy/.test(Q.text(Q.panel()))&&!!Q.act('retry-articles');
+    const E=mk('afnan',{store,globals:FULLG({plibArticles:ART('empty',[])})});
     await E.open('standards');
-    o['article registry empty: says not seeded, no coverage number']=/empty \(not seeded yet\)/.test(E.text(E.panel()))&&!/\d+ of \d+ active articles/.test(E.text(E.panel()));
+    o['article registry empty: says so, no coverage number']=/registry is empty/.test(E.text(E.panel()))&&!/\d+ of \d+ active articles/.test(E.text(E.panel()));
     const M=mk('afnan',{store,globals:{}});
     await M.open('standards');
-    o['article registry unavailable (no patterns.js): says so, no coverage number']=/not available in this build/.test(M.text(M.panel()))&&!/\d+ of \d+ active articles/.test(M.text(M.panel()));
+    o['article registry unavailable (no Product Library): says so, no coverage number']=/not available in this build/.test(M.text(M.panel()))&&!/\d+ of \d+ active articles/.test(M.text(M.panel()));
     // loading: the module asks the registry loader once
     let calls=0;
-    const L=mk('afnan',{store,globals:FULLG({patternsLoaded:false,loadPatternsData:async()=>{calls++;L.ctx.patternsLoaded=true;}})});
+    const L=mk('afnan',{store,globals:FULLG({plibArticles:ART('loading'),plibArticlesLoad:async()=>{calls++;L.ctx.plibArticles=ART('ok',ARTS);}})});
     await L.open('standards');await settle(40);
     o['article registry not yet loaded: the tab asks for it ONCE and then shows the coverage']=calls===1&&/of 3 active articles have a standard/.test(L.text(L.panel()));
   }
   // XSS in standards
   {
-    const T=mk('afnan',{store:Object.assign({},MASTERS_BOTH,{'ph_standards/GST073':STD({reason:HOSTILE})}),globals:FULLG({tacArticles:[{code:'GST073',name:HOSTILE,brand:'groovy',active:true}]})});
+    const T=mk('afnan',{store:Object.assign({},MASTERS_BOTH,{'ph_standards/GST073':STD({reason:HOSTILE})}),globals:FULLG({plibArticles:ART('ok',[{code:'GST073',name:HOSTILE,brand:'groovy',active:true}])})});
     await T.open('standards');
     const h=T.html(T.panel());
     o['xss: a hostile article name reaches the page only as escaped text']=!/<img/i.test(h)&&/&lt;img src=x onerror=alert\(1\)&gt;/.test(h);
@@ -751,7 +757,7 @@ module.exports=async function(){
   brk('failed register read falls through as an empty list',"if(!g.ok)return _phaFailCard(ctx,'masters','Cutting masters could not be read');","if(!g.ok)g.rows=[];",['failed read: the card names cutting_masters and says it is not an empty list','failed read: no list, no count, no add form, no seed button']);
   brk('failed settings read falls through to defaults',"if(!gs.ok){host.appendChild(_phaFailCard(ctx,'settings','Production Ops settings could not be read'));return;}","",['settings failed read: names ph_settings, no form, no Save, no defaults shown as if they were saved']);
   brk('failed standards read falls through',"if(!g.ok){host.appendChild(_phaFailCard(ctx,'standards','Consumption standards could not be read'));return;}","",['standards failed read: names ph_standards, says it is not an empty list']);
-  brk('a failed article registry still counts coverage',"if(typeof _ptnLoadFailed==='function'&&_ptnLoadFailed('articles'))return{state:'failed',list:null};","",['article registry failed: coverage is "unavailable" and no "N of M" is printed (never 0 of 0)']);
+  brk('a failed article registry still counts coverage',"else if(art.state==='failed'){","else if(false){",['article registry failed: coverage is "unavailable" and no "N of M" is printed (never 0 of 0)']);
   brk('"no data yet" drawn as a table',"if(!out.jobsTotal){out.state='nodata';return out;}","",['log model: no PO has a recorded cut -> "nodata" (real data today)','log screen: no recorded cut anywhere says "No data yet" and names how many POs were looked at']);
   brk('weeks start on the day given, not Monday',"const ws=phWeekStart(day);\n  return{from:ws,","const ws=day;\n  return{from:ws,",['log model: week mode for any day in the week (Thu 8 Oct) is Mon 5 Oct to Sun 11 Oct = 190 units','log model: Sunday 11 Oct belongs to the week that started Monday 5 Oct']);
   brk('month ends a day early',"const y=Number(m.slice(0,4)),mo=Number(m.slice(5,7)),dim=new Date(Date.UTC(y,mo,0)).getUTCDate();","const y=Number(m.slice(0,4)),mo=Number(m.slice(5,7)),dim=new Date(Date.UTC(y,mo,0)).getUTCDate()-1;",['log model: October is ok with 4 POs (the cancelled PO, the PO with no cut and September are out)']);

@@ -236,7 +236,7 @@ module.exports=async function(){
     s.ok('label registered',/'bstock-carton': 'B-Stock Carton'/.test(eng));
     s.ok('urdu default none',/'bstock-carton': 'none'/.test(eng));
     s.ok('A5 default page',/'bstock-carton': \{ w: 420, h: 595 \}/.test(eng));
-    s.ok('in the known list',/'bstock-carton', 'pattern-label', 'consumable-log'/.test(eng));
+    s.ok('in the known list',/'bstock-carton', 'consumable-log'/.test(eng));
     s.ok('in the variants table',/'bstock-carton': _renderBstockCarton/.test(eng));
     const a=app({codes:true});
     seed(a,[CT],lines(3));

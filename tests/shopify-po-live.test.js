@@ -10,14 +10,14 @@ const fs=require('fs'),path=require('path');
 const {suite}=require('./harness'),{app}=require('./stock-plan-screens.test.js');
 const J=JSON.stringify,F=f=>fs.readFileSync(path.join(__dirname,'../js',f),'utf8'),SI=F('shopify.js'),SP=F('stock-plan.js'),AD=F('stock-plan-data.js');
 const N0=Date.parse('2026-12-25')/864e5,D=n=>new Date((N0+n)*864e5).toISOString().slice(0,10),MS=n=>Date.parse(D(n)+'T09:00:00Z');
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const wait=ms=>new Promise(r=>setTimeout(r,ms));   // ms = the page's own waiting time: timers of the same length fire in the order they were set, however busy the machine is
 const PO=(id,n,x)=>Object.assign({id,code:'GT901',qty:100,sizes:{M:100},createdAt:D(n),ts:MS(n),flow:2,poStatus:'in_production',currentStage:'cutting'},x);
 const DRAFT={poStatus:'reserved',currentStage:null},CUT=(n,stage)=>({currentStage:stage||'qc',cutAt:D(n)+'T10:00:00Z',cutQty:{M:90}});
 const DONE=n=>Object.assign(CUT(n-1),{currentStage:'completed',stages:{qc:{done:true,doneAt:D(n)+'T10:00:00Z'}}});
 async function checks(si,sp,ad){
   const o={},open=async p=>{
-    const a=app(Object.assign({si,sp,ad,po:'idle'},p));a.R('_SI_PO.burstMs=5;_SI_PO.waitMs='+(p&&p.waitMs||5000)+';_SI_PO.againMs=[15]');a.A.ctx.where=(...w)=>w;a.A.ctx.query=(...w)=>w;a.R('_siPoSync()');
-    a.item=()=>a.R('stkPlanNow()').by.get('GT901');a.make=()=>a.item().make;a.send=async l=>{a.pos.send(l);await wait(12);};
+    const a=app(Object.assign({si,sp,ad,po:'idle'},p));a.R('_SI_PO.burstMs=5;_SI_PO.waitMs='+(p&&p.waitMs||600000)+';_SI_PO.againMs=[15]');a.A.ctx.where=(...w)=>w;a.A.ctx.query=(...w)=>w;a.R('_siPoSync()');
+    a.item=()=>a.R('stkPlanNow()').by.get('GT901');a.make=()=>a.item().make;a.send=async l=>{a.pos.send(l);await wait(5);};
     a.page=()=>a.el('si-content').innerHTML;a.see=async h=>{await a.ready();await a.go(h);a.R('stkpPaint()');};
     a.row=()=>{const h=a.page(),i=h.indexOf('id="stkp-r-GT901"');return h.slice(i,h.indexOf('</li>',i)).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');};
     a.li=id=>{const h=a.page(),i=h.indexOf('id="stkp-po-'+id+'"');return i<0?'':h.slice(i,h.indexOf('</li>',i)).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');};
@@ -109,25 +109,25 @@ async function checks(si,sp,ad){
   // ── when it fails ──
   a=await open({waitMs:60});await a.see('#inventory/make/now');a.pos.cache([PO('PO-1',0)]);
   o['the device copy alone is never taken as the list']=a.item().p.pos===null;
-  await wait(90);
+  await wait(60);
   o['no answer in time: not known, said, with Retry, and still 120 without a claim that none are open']=a.R('_siPoState')==='error'&&/id="stkp-nopo"/.test(a.page())&&/id="stkp-retry-po"/.test(a.page())&&/Open POs Not known/.test(a.row());
   await a.send([PO('PO-1',0)]);o['a late answer still counts']=a.make()===20;
-  a=await open();await a.see('#inventory/make/small');a.pos.fail({code:'permission-denied'});await wait(40);
+  a=await open();await a.see('#inventory/make/small');a.pos.fail({code:'permission-denied'});await wait(15);
   const ref=a.pos.subs.length;o['refused: not known, and it does not try again by itself']=ref===1&&a.R('_siPoState')==='error'&&/could not be read/.test(a.page());
   a.R('window.stkpAgain("po")');await a.send([PO('PO-1',0)]);
   o['Retry starts one new listener and the count is right again']=a.pos.subs.length===2&&a.pos.open()===1&&a.make()===20&&/Open POs live/.test(a.page());
   a.pos.fail({code:'unavailable'});
   o['cut off after it was read: the figures stay, and the page says "not live, last read" with Retry']=a.make()===20&&/Open POs not live, last read 15:00/.test(a.page())&&/id="stkp-retry-po"/.test(a.page())&&!/class="stkp-live on"/.test(a.page());
-  await wait(30);await a.send([PO('PO-1',0,CUT(0))]);o['after a failure it starts again by itself, once']=a.pos.subs.length===3&&a.pos.open()===1&&a.make()===30;
+  await wait(15);await a.send([PO('PO-1',0,CUT(0))]);o['after a failure it starts again by itself, once']=a.pos.subs.length===3&&a.pos.open()===1&&a.make()===30;
   a.pos.cache([]);o['the connection drops: not live, and the empty device copy is not taken']=a.make()===30&&/not live/.test(a.R('_siPoLive().text'));
-  a.pos.fail(new Error('x'));a.R('currentPage="dashboard";window.showPage("dashboard")');await wait(30);
+  a.pos.fail(new Error('x'));a.R('currentPage="dashboard";window.showPage("dashboard")');await wait(15);
   o['leaving while it waits to try again: nothing starts']=a.pos.open()===0;
   // ── a burst, and what a redraw keeps ──
   a=await open();await a.see('#inventory/make/small');await a.send([PO('PO-1',0)]);a.R('stkpPaint()');
   a.R('_rs=0;{const f=stkpSectionHtml;stkpSectionHtml=function(s){_rs++;return f(s);};}');const v0=a.R('_siPoVer');
   a.el('main-content').classList.add('si-takeover');a.el('main-content').scrollTop=410;const box=a.el('stkp-slow');box.tagName='INPUT';box.value='4';box.focus();
   for(let i=2;i<22;i++)a.pos.send([PO('PO-1',0,{qty:100-i})]);
-  const during=a.R('_rs');await wait(15);
+  const during=a.R('_rs');await wait(5);
   o['20 changes at once are one redraw, with the last figure']=during===0&&a.R('_rs')===1&&a.R('_siPoVer')===v0+1&&a.item().onOrder===79;
   o['the redraw keeps scroll, focus and the half-typed number']=a.el('main-content').scrollTop===410&&a.A.state.activeElement===box&&box.value==='4';
   await a.send([PO('PO-1',0,{qty:79,note:'x',printLog:[1]})]);
@@ -144,7 +144,7 @@ module.exports=async function(){
   const s=suite('shopify po live');s.section('The open POs are live');
   const o=await checks(SI,SP,AD);Object.keys(o).forEach(k=>s.ok(k,o[k]===true));
   s.section('each rule broken once');
-  await Promise.all([
+  const brk=[
     ['a draft counts',"r.st==='draft'||r.st==='cancelled'||!r.qty","r.st==='cancelled'||!r.qty",'created'],
     ['a cancelled PO counts',"r.st==='draft'||r.st==='cancelled'||!r.qty","r.st==='draft'||!r.qty",'cancelled'],
     ['received drops at once',"r.st==='draft'||r.st==='cancelled'||!r.qty","r.st==='draft'||r.st==='cancelled'||r.st==='received'||!r.qty",'received in the app'],
@@ -169,10 +169,11 @@ module.exports=async function(){
     ['the row note takes finished ones',"filter(o=>o.got==null)","filter(o=>true)",'an old-style PO that is finished'],
     ['the line forgets the old style',"(p.v==='legacy'||p.v==='old')","p.v==='old'",'the line under the list'],
     ['the product page says "too old" only',"old:r.legacy?oldie:","old:",'product page: every PO']
-  ].map(async([name,from,to,label])=>{
+  ],one=async([name,from,to,label])=>{
     const src=[SI,SP,AD],at=src.findIndex(x=>x.split(from).length===2);if(at<0){s.ok('break "'+name+'": its text stands once',false);return;}
     src[at]=src[at].replace(from,to);let r;try{r=await checks(...src);}catch(e){s.ok('break "'+name+'" is caught',true,'threw: '+e.message);return;}
     const k=Object.keys(r).find(x=>x.startsWith(label));s.ok('break "'+name+'" is caught',!!k&&r[k]!==true,label);
-  }));
+  };
+  while(brk.length)await Promise.all(brk.splice(0,6).map(one));   // six at a time: all at once is so slow on a busy machine that the "no answer" limit of waitMs passes
   return s;
 };

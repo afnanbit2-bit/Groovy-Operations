@@ -114,7 +114,7 @@ const OWNER_PAGES=['dashboard','po-suggest','po-create','po-registry','gatepass'
   'store-dashboard','store-inventory','store-receive','store-issue','store-templates','store-log',
   'store-analytics','acct-ledger','po-issue-list','recipe-directory','printing-jobs','observer-tower',
   'color-library','shopify-intel','prod-ops','qc-dept','hrm-employees','attendance','hrm-payroll','hrm-advances','hrm-loans',
-  'mkt-creators','mkt-dispatches','mkt-paid-pr','mkt-reports','pattern-hub','pattern-blocks',
+  'mkt-creators','mkt-dispatches','mkt-paid-pr','mkt-reports',
   'library','tb-dash','tb-calendar','tb-lists','tb-inbox','me',
   'ma-overview','ma-money','ma-in','ma-out','ma-parties','ma-ledger','ma-close'];
 const JOBS=[
@@ -240,7 +240,7 @@ function DRIVE(){
       // Afnan sees eleven tabs (QC5 added Afloat POs), Faizan (QC floor) one, Uzaib (a viewer, no More sheet) six (Overview, PO Queue for the drafts, Today's Cutting, then WP-15's hosted PO Registry, Pattern updates and Fabric Inventory; ph-mod-queue.js widens the queue tab to him); Escape and the #prodops deep link work; leaving removes every trace.
       if(PAGES.indexOf('prod-ops')>=0){
         // QC5: the managers' rail gained Afloat POs (11); Faizan (QC floor) has exactly that one tab; Uzaib is unchanged (6)
-        var q7done=false,pk=[],who=window.__SESSION&&window.__SESSION.u,want=who==='uzaib'?6:who==='faizan'?1:11;
+        var q7done=false,pk=[],who=window.__SESSION&&window.__SESSION.u,want=who==='uzaib'?5:who==='faizan'?1:11;
         if(who==='faizan'){
           var mb=[].slice.call(document.querySelectorAll('#mob-nav .mob-nav-btn')).map(function(b){return b.getAttribute('data-mob-id');});
           if(mb.join()!=='qc-dept,gatepass,hrm')pk.push('Faizan\'s phone nav is '+mb.join()+', expected qc-dept,gatepass,hrm');   // HRM for every employee (#141) adds the hrm button after the QC Department phase 4 pair; the department replaces Packing, B-Stock and QC Ops
@@ -337,7 +337,7 @@ function DRIVE(){
           if(who==='faizan'){var rl=[].slice.call(document.querySelectorAll('#ph-tk-rail .ph-tk-item')).map(function(b){return b.getAttribute('data-tab');});
             if(rl.join()!=='afloat')pk.push('Faizan\'s rail is '+rl.join()+', expected afloat');
             if(!document.querySelector('#ph-panel .phaf-groups, #ph-panel .phaf-empty, #ph-panel .phaf-alert, #ph-panel .phaf-skel'))pk.push('the Afloat POs tab did not draw');}
-          if(want===6){location.hash='#prodops/patterns';await wait(700);if(!document.getElementById('ph-panel')||!document.querySelector('#ph-tk-rail .ph-tk-item.on, #ph-tk-rail .ph-tk-item[aria-current]'))pk.push('the #prodops/patterns link did not open a hosted tab');}
+          if(want===5){location.hash='#prodops/patterns';await wait(700);if(!document.getElementById('ph-panel')||!document.querySelector('#ph-tk-rail .ph-tk-item.on, #ph-tk-rail .ph-tk-item[aria-current]'))pk.push('the old #prodops/patterns link did not open a tab');}
           window.showPage('dashboard');await wait(500);
           if(document.body.classList.contains('ph-fullscreen')||document.documentElement.classList.contains('ph-fullscreen')||document.getElementById('main-content').classList.contains('ph-takeover'))pk.push('leaving by showPage left the class behind');
           if(/^#prodops/.test(location.hash))pk.push('leaving by showPage left the hash behind');

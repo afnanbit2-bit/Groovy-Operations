@@ -18,20 +18,19 @@ async function _ponArticle(tx,code){   // the saved record, now: the copy on thi
   if(!plibApproved(a))throw _ponStop('This product is not approved any more. Look at it in the Product Library. Nothing was saved.');
   if(a.active===false)throw _ponStop('This product is retired now. Nothing was saved.');
 }
-async function _ponExtra(S,F){   // the printing recipe, and the pattern marks other screens read. A pattern that cannot be read stops nothing
+async function _ponExtra(S,F){   // the printing recipe and the suggestion of today
   const w=S.work;let r=null;
   if(w.printing||w.embroidery){
     if(!printingDataLoaded)try{await loadPrintingData();}catch(e){console.warn('[new po] recipes:',e&&e.message);}
     const is=(a,b)=>String(a||'').toLowerCase()===String(b||'').toLowerCase();
     r=allRecipes.find(x=>is(x.articleCode,F.code))||allRecipes.find(x=>x.articleName&&is(x.articleName,F.name))||null;
   }
-  let ptn={};if(typeof window.ptnPoFieldsFor==='function')try{ptn=await window.ptnPoFieldsFor(F.code)||{};}catch(e){ptn={};}
   const v=_ponSellNow(F.code);
-  return{emb:ponEmb(w,F,r,_lookupRate(F.code)),ptn,sug:v&&v.use?{qty:v.use.qty,date:v.use.date}:null};
+  return{emb:ponEmb(w,F,r,_lookupRate(F.code)),sug:v&&v.use?{qty:v.use.qty,date:v.use.date}:null};
 }
 /* Make the PO. Pressed again after a lost answer it finds the PO of the first try (S.tried, S.tryId) instead of making a second one; what was typed after that try is saved as a change. */
 async function ponCreate(S,F){
-  const x=await _ponExtra(S,F),f=ponFields(S,F,x),known=['name','code','qty','sizes','ratio','fabric','notes','imgFront','imgBack','jobCopies','embellishment'],input={extra:Object.assign({},x.ptn,{sheetVersion:1,tryId:S.tryId})};
+  const x=await _ponExtra(S,F),f=ponFields(S,F,x),known=['name','code','qty','sizes','ratio','fabric','notes','imgFront','imgBack','jobCopies','embellishment'],input={extra:{sheetVersion:1,tryId:S.tryId}};
   Object.keys(f).forEach(k=>{(known.includes(k)?input:input.extra)[k]=f[k];});
   if(S.from)input.extra.suggestedFrom=S.from;
   const r=await poCreateDraft(input,{tried:S.tried,onTry:id=>{if(!S.tried.includes(id))S.tried.push(id);_ponKeep();},check:tx=>_ponArticle(tx,F.code)});
@@ -54,7 +53,7 @@ async function ponSaveEdit(S,F,o){
       if(was.sheetVersion!==ver&&was.editTry!==S.tryId)throw _ponStop(PON_OTHER);
       if(was.editTry===S.tryId&&ponSame(was,f)){out={was,po:was,list:[]};return;}         // the answer of the first try was lost: it is saved
       if(was.code!==f.code)await _ponArticle(tx,f.code);
-      const now=Date.now(),ch=Object.assign({},f,was.code!==f.code?Object.assign({patternId:'',patternCode:'',patternHook:''},x.ptn):{},{sheetVersion:was.sheetVersion+1,editTry:S.tryId,editedBy:session.name,editedAt:new Date(now).toISOString()});
+      const now=Date.now(),ch=Object.assign({},f,{sheetVersion:was.sheetVersion+1,editTry:S.tryId,editedBy:session.name,editedAt:new Date(now).toISOString()});
       const list=ponChanges(was,f),h=phBuildHistoryRow({type:'po_edited',from:'version '+was.sheetVersion,to:'version '+ch.sheetVersion,data:{changes:list.join(', ').slice(0,900)}},{u:session.u,name:session.name,now});
       if(h.error)throw new Error(h.error);
       tx.update(ref,ch);tx.set(doc(db,'pos',key,'history',h.id),h.data);

@@ -2,8 +2,9 @@
    The one place that gives codes, the New product page, the colours of one product, changing several products, and the tags.
    Nothing here writes by itself: products go through _plibWrite, the tag list through _plibSetting (both in js/product-library-edit.js). */
 
-/* ── codes. Pattern Hub (js/patterns.js) uses these too ── */
-const _PLIB_FLOOR={GS:31,GBT:25,GP:105,GC:19,GH:69};   // the next allowed number: the ones before are used or promised (docs/claude/product-library.md)
+/* ── codes ── */
+// The next allowed number of each code letters: the ones before are used or promised (docs/claude/product-library.md)
+const _PLIB_FLOOR={GB:28,GS:31,GP:105,GTT:12,GJ:12,GBT:25,GH:69,GSH:5,GHZ:23,GO:4,GD:16,GC:19,GST:77,GSO:17,GJO:3,GCO:9,GHW:15,CJ:4,CB:4,CP:19,CS:3,CH:17,CD:3,CC:5,AP:25,ATT:4,AD:6,AST:18,ASO:3,AH:8,AJ:6};
 // Promised codes that are not in every list yet. Each goes only to the product with this name.
 const _PLIB_HELD={'Trying Times':'GBT021','Keep Keeping It Positive':'GBT022','Anxiety Prime':'GBT023','Kinder Planet':'GBT024','The Best Is Yet To Come':'GP104','Ash Grey VII Cargo':'GC018','Colorblock Hoodie':'GH068'};
 const _PLIB_TU_OK=false;   // "Give it a code" stays off until we know how TU, the other stock tool, finds a product
@@ -28,22 +29,18 @@ function plibNextCode(pre){
   add('the old product list',typeof _productsLoaded==='undefined'||_productsLoaded,getProductCatalog().map(p=>p.code));
   add('the POs',_plibPosOk(),_plibPOs().map(p=>p.code));
   all.push(...Object.keys(D.trims||{}));   // a code that has trims is used
-  if(typeof tacArticles!=='undefined')all.push(...tacArticles.map(a=>a.code));
-  if(typeof _TAC_ARTICLES!=='undefined')all.push(..._TAC_ARTICLES.map(a=>a[0]));   // Pattern Hub's built-in list, while that file exists
-  const cat=typeof tacCategories!=='undefined'&&tacCategories.find(c=>c.prefix===pre);
-  let n=Math.max(_PLIB_FLOOR[pre]||1,cat&&cat.nextNumber||0,(_plibCnt[pre]||{}).n||0);
+  let n=Math.max(_PLIB_FLOOR[pre]||1,(_plibCnt[pre]||{}).n||0);
   all.forEach(c=>{c=String(c||'').trim().toUpperCase();if(!c.startsWith(pre))return;const m=/^(\d{1,5})(?:-|$)/.exec(c.slice(pre.length));if(m)n=Math.max(n,Number(m[1])+1);});
   return{n,code:_plibPad(pre,n),miss};
 }
 /* The final code, inside the save. It reads the counter and steps past any code that a record already has, so two people at once get two codes:
-   the second save sees the first one's record and runs again. codes(n): the codes of one number, for Pattern Hub's top and bottom pairs. */
-async function plibFreeCode(tx,pre,codes){
+   the second save sees the first one's record and runs again. */
+async function plibFreeCode(tx,pre){
   if(typeof _posLoadFailed!=='undefined'&&(_posLoadFailed||[]).includes('pos'))throw _plibStop('The POs could not be loaded, so a used code could be given twice. Reload the app first.');
   const s=await tx.get(doc(db,'tac_categories',pre)),cat=s.exists()?s.data():null;
   for(let n=Math.max(plibNextCode(pre).n,cat&&cat.nextNumber||0),i=0;i<100;n++,i++){
-    const list=codes?codes(n):[_plibPad(pre,n)];
-    const got=await Promise.all(list.flatMap(c=>['articles','products','shopify_articles'].map(col=>tx.get(doc(db,col,c)))));
-    if(!got.some(x=>x.exists()))return{n,code:list[0],cat};
+    const code=_plibPad(pre,n),got=await Promise.all(['articles','products','shopify_articles'].map(col=>tx.get(doc(db,col,code))));
+    if(!got.some(x=>x.exists()))return{n,code,cat};
   }
   throw _plibStop('No free code was found. Nothing was saved.');
 }
@@ -177,6 +174,35 @@ async function _plibBulkGo(){
   if(ids.length>bad.length)showToast(_plibWords(ids.length-bad.length,'product')+' changed.');
 }
 
+/* ── the list you see, as a file ── */
+function _plibExport(kind){
+  const M=_plibModel(),rows=_plibFind(M).L.map(i=>[i.code||'No code',i.name,i.group+', '+i.kind,i.colour||'',i.ret?'Retired':'In use']).sort((a,b)=>a[0]<b[0]?-1:1),name='Products-'+_plibDay(Date.now());
+  if(kind==='pdf')window.printDocument({type:'generic',filename:name+'.pdf',data:{documentNumber:name,title:'Products',subtitle:_plibWords(rows.length,'product'),bodyHtml:rows.map(r=>r.filter(Boolean).join('   ')).join('\n'),urduLevel:'none'}});
+  else{const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Code','Name','Category','Colour','Status'],...rows]),'Products');XLSX.writeFile(wb,name+'.xlsx');}
+  showToast(_plibWords(rows.length,'product')+' in the file: the list you see now. For all of them choose "Everything" first.');
+}
+
+/* ── Read Shopify now: the daily copy, on request (netlify/functions/shopify-catalog-now-background.js). That function gives no answer,
+   so its own record, shopify_sync_meta/catalog_sync, is read until it shows a new run ── */
+let _plibShopMs=5000,_plibShopRun=false;
+async function plibShopNow(){
+  if(_plibShopRun||!plibCanEdit())return;
+  const rec=()=>_plibDoc('shopify_sync_meta','catalog_sync'),at=m=>m&&m.last_run_at&&m.last_run_at.toMillis?m.last_run_at.toMillis():0,end=Date.now()+240000;
+  _plibShopRun=true;_plibPaint();
+  try{
+    const was=at(await rec()),r=await fetch('/.netlify/functions/shopify-catalog-now-background',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:await auth.currentUser.getIdToken()})});
+    if(!r.ok)throw new Error('the server answered '+r.status);
+    let m;do{
+      if(Date.now()>end)throw new Error('there was no result after 4 minutes');
+      await new Promise(ok=>setTimeout(ok,_plibShopMs));m=await rec().catch(()=>null);
+    }while(!(at(m)>was&&/^(success|error)$/.test(m.last_status)));
+    if(m.last_status==='error')throw new Error(m.last_error||'the server says it failed');
+    await _plibRead('shop');_plibKeep();
+    showToast('Shopify was read. '+_plibWords(m.articles_written||0,'code')+' found.');
+  }catch(e){console.warn('[library] Shopify:',e);showToast('Shopify could not be read: '+(e&&e.message||e),true);}
+  _plibShopRun=false;_plibPaint();
+}
+
 /* ── tags ── */
 function _plibTagBox(it,v,dis,tick){   // choices, never free text. The ones that count for "Missing details" come first
   const sure=it.tags.sure||{};
@@ -229,6 +255,9 @@ function _plibNewOn(t,d){
 const _PLIB_DO={
   colour:_plibAddColour,join:_plibJoin,leave:_plibLeave,bkgo:_plibBulkGo,tagsave:_plibTagSave,tagadd:_plibTagAdd,
   async give(v){const r=await plibGiveCode(v);if(r.ok)location.hash=_plibHref('p',r.codes[0]);showToast(r.ok?`${r.codes[0]} is given. Now type it in Shopify as the SKU, for example ${r.codes[0]}-M. Shopify was not changed.`:r.err,!r.ok);},
+  shopnow:plibShopNow,
+  xls(){_plibExport('xls');},
+  pdf(){_plibExport('pdf');},
   nofam(v,it){_plibSet(it,'family',null);},
   vm(v){_plib.vm=v;},
   bulk(){_plib.bk=_plib.bk?null:{ids:new Set(),do:'seasons',sea:[],tag:'color',val:''};},
