@@ -232,7 +232,14 @@ async function checks(src){
     const w=await warm(cp,B00+3*H);
     o['phase 2: a visit in the same half-day restores the whole history (203 lines, scope full) with zero reads']=w.R('_siLineItems.length')===203&&w.R('_siLinesScope')==='full'&&cp.fx.big()==='products:0,orders:0,line_items:0,weekly_closes:0';
     const w2=await warm(cp,B12+MIN);
-    o['phase 2: after the 12:00 PKT boundary the older rows are IGNORED and deleted (refunds mutate them): 202 lines, scope window']=w2.R('_siLineItems.length')===202&&w2.R('_siLinesScope')==='window'&&cp.cache.log.indexOf('del:lines-old')>=0&&!cp.cache.m.has('lines-old');
+    o['phase 2: after the 12:00 PKT boundary the older rows are IGNORED by Inventory Intel (refunds mutate them): 202 lines, scope window; the copy stays for _siFullFromCopy']=w2.R('_siLineItems.length')===202&&w2.R('_siLinesScope')==='window'&&cp.cache.m.has('lines-old');
+    const got=await w2.R('_siFullFromCopy()');
+    o['older rows from the copy (New PO, Suggested POs): all 203 lines, each once, zero reads; the next line refresh is a full one']=got===true&&w2.R('_siLineItems.length')===203&&w2.R('new Set(_siLineItems.map(x=>x._id)).size')===203&&w2.R('_siLinesScope')==='full'&&w2.R('_siFull.st')==='done'&&w2.R('_siLinesForceFull')===true&&cp.fx.big()==='products:0,orders:0,line_items:0,weekly_closes:0'&&await w2.R('_siFullFromCopy()')===false;
+    const w3=await warm(cp,B12+MIN);w3.R('_siLinesCut="2099-01-01";_siLineItems=[]');await w3.R('_siFullFromCopy()');
+    o['older rows from the copy: a window that starts later is joined by the saved window, so no day is missing']=w3.R('_siLineItems.length')===203;
+    const rec=cp.cache.m.get('lines-old'),w4=await warm(cp,B12+MIN),no=[];
+    for(const x of [null,Object.assign({},rec,{savedAt:B12-8*24*H}),Object.assign({},rec,{meta:Object.assign({},rec.meta,{cut:dayShift(T,95)})})]){if(x)cp.cache.m.set('lines-old',x);else cp.cache.m.delete('lines-old');no.push(await w4.R('_siFullFromCopy()'));}
+    o['older rows from the copy: none, older than 7 days, or with days missing between: not used']=no.join()==='false,false,false'&&w4.R('_siLinesScope')==='window'&&w4.R('_siLineItems.length')===202;
   }
   mark('7. corrupt');
   // 7. corrupt / mismatched records

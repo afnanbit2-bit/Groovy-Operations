@@ -1147,6 +1147,39 @@
 ### Decisions
 - origin/main b2c65a76 (PR 218, /stock/) merged with a merge commit; both sides kept whole. `CACHE_VERSION` v523 + v516 -> v524. No `?v=` tag moved: main changed no js/css file.
 
+## New PO (26 Dec 2026, branch claude/project-thread-gv9usw, sw v528)
+### Decisions
+- Products only from the Product Library; a not approved one can be picked, not saved. Approving is the library's own save.
+- The 150 stop is for a first PO and a new drop, not for a sample.
+- The selling panel does not check for newer numbers by itself (that can start a full re-read): it says the day of the stock.
+- Old POs and drafts of the old form keep Edit PO; only POs with `sheetVersion` open in the new form.
+### Files touched
+- js/po-new.js and css/workbench.css (new; `.wb` is general, `.pon-` is New PO), js/po-flow-create.js, js/print-engine.js (`po-draft`), js/store.js (`_createPoIssueRequest`), js/shopify.js (`siPoSeed`), js/pos.js, js/shared.js, js/embellishments.js, js/po-print.js, js/product-library*.js (words), css/main.css, tests.
+- Deleted: the old form, `poCreateSubmit`, the roll card, "Add new product" in New PO.
+### Gotchas
+- No scan box reads a PO number: data entry scans fabric rolls. The sheet's barcode is CODE128 of "PO-121".
+- The PO page still says "Washing job" for the job copy (js/pos.js, held by the golden test).
+- Headless Chromium has no PDF viewer: the Preview frame is white in the e2e pictures.
+### Next
+- No rules change needed.
+
+## Suggested POs (26 Dec 2026, branch claude/project-thread-gv9usw, sw v529)
+- Fixed (sw v530): `po-draft` stands before `bstock-carton` in the `known` list of js/print-engine.js; two older tests want the list to end pattern-label, consumable-log, generic.
+### Decisions
+- Rules of New PO and Suggested POs are in js/po-work-core.js (no page, node can require it), so they can move to another framework.
+- One rule for "late" (`powLate`) for the list and for New PO's selling panel.
+- Small top-ups (under 30) are on the list after the POs of their group, not on the train. Next season stands under "Enough".
+- Older sales (all lines) are read only when somebody presses the button; until then the page says what is missing.
+### Files touched
+- js/po-work-core.js, js/po-suggest.js (new); js/po-new.js (rules moved out, `ponRefresh`, `ponStockAt`, `ponFreshHtml`, `ponSellAgain`), js/shopify.js (`siRefresh({anywhere:true})`), js/shared.js (menu, page, title), css/workbench.css (`.spo-`, `.wb-fresh`), index.html, sw.js.
+- tests/po-suggest.test.js, tests/e2e/po-suggest.e2e.js, tests/e2e/po-app.js (set-up shared with po-new.e2e.js).
+### Gotchas
+- `ponSellLoad` works with 90 days of sales; "Make next" waits for all of them. Without the older sales "no sales last year" is not known (`powNoWhy`).
+- Changing the page ends the wait of `loadShopifyData`, not its reads: `ponSellLoad` follows them again.
+- A PO changed in place does not rebuild the library list by itself: `ponSellLoad` does it (`powPoSig`).
+### Next
+- Owner: should the page read the older sales by itself, as "Make next" does?
+
 ## Speed work 26 Dec (branch claude/project-thread-3g1yqe, sw v530)
 ### Goal
 - Faster first open and kept sign-in (study: project files, sync-plan/gap-results/page/full-app-speed.md, rows 1, 3, 6).
@@ -1187,6 +1220,35 @@
 - New `?v=` tags: js/shopify.js (changed on both sides) and css/main.css (our change had kept main's tag).
 - Checked, no code change needed: `_plibLoad`, `_plibRun`, `_plibRan`, `_plibD`, `_plibModel` keep their meaning after the split into `_plibOpenCopy` / `_plibRead`; nothing in js/shopify.js or js/stock-*.js used Pattern Hub, `patternId` or `needsPattern`.
 
+## Merge of claude/project-thread-gftsm0 (with origin/main v525) into New PO and Suggested POs (26 Dec 2026, branch claude/project-thread-gv9usw, sw v531)
+- gftsm0 (f8f2c800) already holds origin/main e45a8b3a, so one merge brings both. `CACHE_VERSION` v525 + v528 + v530 -> v531; a file changed on both sides has its own new `?v=` tag (`20261226pom...`).
+- Gotcha: a clean merge had taken `extra` out of `poCreateClean` and `poCreateBuildDraft` (main dropped it with Pattern Hub); New PO writes all its new fields through it. Kept, tests/po-new.test.js holds it.
+- New PO no longer asks `ptnPoFieldsFor`; `patternId`, `patternCode`, `patternHook` are not written. The code floors are main's list; the counter is the read one only.
+- `_stkpState` now loads the library itself, so "no library copy" is said only when the read failed too.
+- Older sales: used from the device copy without asking (`_siFullFromCopy`, js/shopify.js); `lines-old` is not deleted any more at 00:00 and 12:00, only by a full read of the window. So after a Refresh that reads the whole window again, the button is back.
+- Accessibility: tests/smoke-axe.js has a PC job (1440) for the two screens; the two walks run axe-core, colours too, on the filled screens, light and dark (`axe` in tests/e2e/po-app.js).
+- Test copy to click (real files, products of 25 Dec, no network): project files, po-test-copy/src (build.js, walk.js) and po-test-copy/site.
+
+## Review findings of New PO and Suggested POs fixed (26 Dec 2026, branch claude/project-thread-gv9usw, sw v535, merged with origin/main 2edd2556)
+### Decisions
+- One form per browser tab: storage `groovy-pon:<user>:<place>`, the place is held by a Web Lock (no locks: a heartbeat `groovy-pon-tab:...`, free after 150 s). A closed tab's form comes back in the next free tab. No form of the old key is taken over (it never was on main).
+- Kept in the saved form now: `before` (the PO before a change that is on its way), `made`, `clash`, `okay`, `owe` (notices that did not go out).
+- A PO found again after a lost answer is only finished when nobody else touched it (`ponMoved`); else nothing is saved.
+- Before a new PO, or a change of product: `pos` where code and flow==2, from the server (1 read for each PO of the product). No answer = not saved. Two people in the same second can still both pass.
+- Refresh reads the open flow:2 POs too (1 read each), plus 1 for each PO this page held as open that is not any more.
+- Samples count nowhere: first PO, last PO, recipe book, on order, making time, fabric and vendor suggestions.
+- `high` got its own row in `SLA_HOURS` (halfway between urgent and normal); only new-form POs pass a priority on.
+- Suggested POs: top-ups under `STK.minPO` pieces are a group of their own after next season.
+### Files touched
+- js/po-work-core.js, po-new.js, po-suggest.js, po-entry.js, po-flow.js (`poFlowFloor`), por-core.js (`porDye`), po-registry.js, ph-mod-cutting.js, ph-i18n.js, pos.js (cancel bells), embellishments.js (`processSet`), product-library.js, product-library-edit.js, shopify.js, css/workbench.css, their tests, both walks.
+### Gotchas
+- Kashif's login is `uzaib`: bells for data entry go there.
+- js/embellishments.js may not call a `por...` function (tests/po-registry-rows.test.js).
+- The printed "Washing Job" PDF still says Washing.
+- `ponPrint` reads the PO before the print tab opens; when a browser blocks that late tab, the print engine saves the file instead (js/print-engine.js).
+- Merge with the speed branch: v530 + v533 -> v534; a file changed on both sides has a new tag `20261226porm...`; `printDocument` giving `false` is not noted as a print.
+- Merge with restock alerts on the one stock count (sw v531): `_stkpState` is called `stkpState` now; js/po-new.js follows it. New tags `20261226porn...`.
+
 ## Rules size: compiled size calculated before the approval, `lists` transform (26 Dec 2026, branch local/rule)
 ### Goal
 - Request 20261226-1013utc-afnan-stdcosts was refused by Google at 257,904 B compiled (cap 256,000 B). Make room without changing who can do what; never ask for an approval of a text that cannot fit.
@@ -1213,6 +1275,12 @@
 - stock/app.js (+ version numbers in stock/index.html, stock/sw.js), sw.js, tests/stock-page.test.js (start of the page on a stand-in screen).
 ### Gotchas
 - Not from this page's gate, was there before: a sign-out in the app in the same moment as /stock/ opens (about 100 to 150 ms, bench only) can be undone: the kept user is on the device again and the app is signed in again. Probably Firebase writing back the user it had just read (hypothesis, unverified). Not repaired.
+
+## Merge of origin/main a635ade4 (PR 230, Money in Inventory Intel) into New PO and Suggested POs (26 Dec 2026, branch claude/project-thread-gv9usw, sw v536)
+- Conflicts only in index.html and sw.js: main's stock-money files load after js/stock-plan.js, then ours. `CACHE_VERSION` v532 + v535 -> v536; css/main.css and js/shopify.js (changed on both sides) have new tags (`20261226pos...`), js/auth.js and js/stock-plan.js keep main's.
+- Money counts no PO itself: it takes the plan of `stkPlanNow()`, so samples stay out through `_siPoClean`.
+- Checked on the 25 Dec snapshot (test copy): Suggested POs = the plan's now, small and next: 138 products, 8,310 pieces, no difference.
+- Open, wording only: a sample in "Every PO of this product" (js/stock-plan.js `_stkpPoSays`) reads "Not counted: it has no number of pieces"; it is rightly not counted.
 
 ## HR collections in the nightly backup (26 Dec 2026, branch claude/hrm-backup-coverage)
 ### Goal
