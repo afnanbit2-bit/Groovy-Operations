@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react'
-import { AlertTriangle, Fingerprint, Plus } from 'lucide-react'
+import { AlertTriangle, Check, Fingerprint, Plus } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -176,7 +176,7 @@ function Appearance({ vm, a }: { vm: ProfileVm; a: Actions }) {
       <CardHeader><CardTitle>Appearance</CardTitle><CardDescription>Applies to the whole app on this device only.</CardDescription></CardHeader>
       <CardContent className="grid grid-cols-3 gap-2 sm:flex">
         {opts.map(([v, label]) => (
-          <Button key={v} variant={vm.theme === v ? 'secondary' : 'outline'} aria-pressed={vm.theme === v} data-testid={'theme-' + v} onClick={() => a.setTheme(v)}>{label}</Button>
+          <Button key={v} variant={vm.theme === v ? 'secondary' : 'outline'} aria-pressed={vm.theme === v} data-selected={vm.theme === v ? 'true' : undefined} data-testid={'theme-' + v} onClick={() => a.setTheme(v)} className={vm.theme === v ? 'border-foreground ring-1 ring-foreground' : ''}>{vm.theme === v ? <Check aria-hidden="true" data-testid="theme-tick" /> : null}{label}</Button>
         ))}
       </CardContent>
     </Card>
@@ -193,7 +193,7 @@ function Finger({ vm, a }: { vm: ProfileVm; a: Actions }) {
         <Fingerprint aria-hidden className="col-start-2 row-span-2 row-start-1 size-6 self-start justify-self-end text-muted-foreground" />
       </CardHeader>
       <CardContent className="space-y-3">
-        {f.err && !f.signIn ? <p className="text-sm text-destructive">Last try failed: {f.err}</p> : null}
+        {f.err && !f.signIn ? <p className="text-sm text-destructive-soft-foreground">Last try failed: {f.err}</p> : null}
         {f.on && !f.kept ? <p className="text-sm text-warning-soft-foreground">You signed in without Remember me, so you will be signed out when the app closes and the lock will not come up.</p> : null}
         {f.supported || f.on ? (
           <div className="flex items-center gap-3">
@@ -246,7 +246,7 @@ function Team({ vm, a }: { vm: ProfileVm; a: Actions }) {
 
 export default function Profile({ vm, actions }: { vm: ProfileVm; actions: Actions }) {
   return (
-    <div data-testid="kit-profile" className="mx-auto flex max-w-3xl flex-col gap-4 p-1 text-foreground">
+    <div data-testid="kit-profile" className="mx-auto flex max-w-3xl flex-col gap-4 p-1 pb-32 text-foreground sm:pb-24">
       {vm.loadError ? (
         <Alert variant="destructive"><AlertTriangle /><AlertTitle>Could not load profiles</AlertTitle>
           <AlertDescription><p>{vm.loadError}</p><Button className="mt-2" size="sm" variant="outline" onClick={actions.retry}>Retry</Button></AlertDescription></Alert>

@@ -43,7 +43,7 @@ export default function Activity({ vm }: { vm: ActivityVm }) {
   }, [shown])
 
   return (
-    <div data-testid="kit-activity" className="mx-auto flex max-w-6xl flex-col gap-3 p-1 text-foreground">
+    <div data-testid="kit-activity" className="mx-auto flex max-w-6xl flex-col gap-3 p-1 pb-32 text-foreground sm:pb-24">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 className="text-xl font-semibold">Activity Log</h2>
         <p className="text-sm text-muted-foreground" data-testid="activity-total">{filtered ? counts.total + ' of ' + vm.rows.length + ' recent actions' : vm.rows.length + ' recent actions'}</p>

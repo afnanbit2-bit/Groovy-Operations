@@ -92,6 +92,24 @@ async function overflow(w, sel) {
 }
 
 /* ---------------------------------------------------------------- PROFILE (as `abbas`, a worker listed in USER_DEFS) */
+
+/* scroll to the very bottom; gap = how far the last content row's bottom edge sits above the Report Bug button's top (>= 0: clear; < 0: covered). Desktop: button is not over the content column when gap is n/a. */
+async function fabGap(page, sel) {
+  return page.evaluate(async sel => {
+    const sc = document.scrollingElement; sc.scrollTop = sc.scrollHeight; const mc = document.getElementById('main-content'); if (mc) mc.scrollTop = mc.scrollHeight;
+    await new Promise(r => setTimeout(r, 150));
+    const fab = document.getElementById('bug-report-fab'); const host = document.querySelector(sel);
+    if (!fab || getComputedStyle(fab).display === 'none') return { gap: 999, fab: 'hidden' };
+    const f = fab.getBoundingClientRect();
+    // the last visible content element's bottom (deepest last child with text)
+    let last = host; while (last.lastElementChild) last = last.lastElementChild;
+    const kids = [...host.querySelectorAll('*')].filter(e => e.getBoundingClientRect().height > 0 && e.getBoundingClientRect().width > 0);
+    const lastBottom = Math.max(...kids.map(e => e.getBoundingClientRect().bottom));
+    const overlapX = !(f.left > host.getBoundingClientRect().right || f.right < host.getBoundingClientRect().left);
+    return { gap: Math.round(f.top - lastBottom), fabTop: Math.round(f.top), contentBottom: Math.round(lastBottom), overlapX };
+  }, sel);
+}
+
 async function profile(w, vp, theme) {
   const { page } = w; const tag = vp + '-' + theme; cur = { screen: 'profile', vp, theme, w };
   const H = '#profile-kit-host [data-testid=kit-profile]';
@@ -194,12 +212,43 @@ async function profile(w, vp, theme) {
     await shot(w, 'profile-darkswitch-' + tag);
     await page.click('[data-testid=theme-' + theme + ']'); await page.waitForFunction(t => document.documentElement.getAttribute('data-theme') === t, theme);
   });
+  await step('P1.14b Appearance: the chosen option shows a tick + aria-pressed, in ' + theme, async () => {
+    const st = await page.evaluate(() => ['light', 'dark', 'system'].map(v => { const b = document.querySelector('[data-testid=theme-' + v + ']'); return [v, b.getAttribute('aria-pressed'), !!b.querySelector('[data-testid=theme-tick]')]; }));
+    const on = st.filter(x => x[1] === 'true');
+    expect(on.length === 1 && on[0][0] === theme && st.filter(x => x[2]).length === 1 && st.find(x => x[2])[0] === theme, JSON.stringify(st));
+    await shot(w, 'profile-appearance-' + tag);
+    return 'selected ' + theme + ': aria-pressed true + tick icon; the other two: false, no tick';
+  });
+  await step('P1.14c Edit profile: "Everyone signed in can see this page" contrast (WCAG)', async () => {
+    await page.click('#profile-kit-host button:has-text("Edit profile") >> nth=0'); await page.waitForSelector('[data-testid=profile-edit]');
+    const r = await page.evaluate(() => {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 1; const cx = cv.getContext('2d', { willReadFrequently: true });
+      const rgb = c => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2]]; };
+      const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+      const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+      const al = [...document.querySelectorAll('#profile-kit-host [role=alert]')].find(e => /Everyone signed in/.test(e.textContent));
+      const t = al.querySelector('[data-slot=alert-title]'), d = al.querySelector('[data-slot=alert-description]');
+      const bg = getComputedStyle(al).backgroundColor;
+      return { bg, title: getComputedStyle(t).color, desc: getComputedStyle(d).color, rt: ratio(rgb(getComputedStyle(t).color), rgb(bg)), rd: ratio(rgb(getComputedStyle(d).color), rgb(bg)) };
+    });
+    await shot(w, 'profile-warning-' + tag);
+    await page.click('#profile-kit-host button:has-text("Cancel")'); await page.waitForSelector('[data-testid=profile-view]');
+    expect(r.rt >= 4.5 && r.rd >= 4.5, JSON.stringify(r));
+    return 'title ' + r.rt.toFixed(2) + ':1, text ' + r.rd.toFixed(2) + ':1 (' + theme + ')';
+  });
+  await step('P1.14d the last rows clear the Report Bug button (new screen)', async () => {
+    const m = await fabGap(page, '#profile-kit-host [data-testid=kit-profile]');
+    expect(m.gap >= 0 || m.overlapX === false, JSON.stringify(m));
+    return JSON.stringify(m);
+  });
   await step('P1.15 old screen, flag off: the same saved data on today\'s page', async () => {
     await flagOff(page); await go(page, 'tb-dash', 'body'); await go(page, 'profile', '.profile-card');
     expect(await page.locator('.grvy-kit').count() === 0, 'kit still mounted');
     expect(await page.locator('#profile-kit-host').count() === 0, 'kit host present');
+    const og = await fabGap(page, '#main-content'); w.oldProfileGap = og;
     expect((await page.locator('#prof-name').innerText()) === 'Abbas', 'old name');
     expect((await page.locator('.profile-card button:has-text("Edit profile")').count()) === 1, 'old Edit button');
+    return 'today\'s page vs Report Bug button (flag off, informational): ' + JSON.stringify(og);
   });
   await shot(w, 'profile-oldscreen-' + tag);
   await step('P1.16 old screen still saves (flag off), through the same function', async () => {
