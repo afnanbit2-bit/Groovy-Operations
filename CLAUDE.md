@@ -77,6 +77,13 @@ Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Fir
 - End commit messages with the attribution trailers given in the session system-reminder; do not add a model identifier elsewhere.
 - Never use a bare `git stash` (shared worktrees); commit or use a named branch instead.
 
+## Code map (graphify), local only
+
+A code graph of the repo helps find functions and callers without reading whole files. It is built on each person's own machine and is never committed (`graphify-out/` is in `.gitignore`).
+- Build or refresh (AST only, no API cost): `graphify update .` from the repo root. Needs graphify 0.9.x (`pipx install graphifyy`, or any venv; the command is `graphify`).
+- Before a broad grep, try `graphify def NAME`, `graphify callers NAME`, `graphify outline FILE`, `graphify explain "NAME()"`. Read raw files only for the lines these point to. If `graphify-out/graph.json` is missing or old, rebuild it first.
+- Do not run `graphify claude install` or `graphify hook install` here: they write machine-specific absolute paths into shared files. Per-user hooks belong in your own `~/.claude/settings.json`.
+
 ## Index: topic -> file (plain paths, read only when working on that area)
 
 | Topic | File | Read this when working on |
