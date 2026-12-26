@@ -98,14 +98,16 @@ async function checks(si,sp){
   // ── who gets in ──
   let who=true;
   for(const u of ['afnan','ammar','mustafa']){const b=X({session:{uid:'u',u,name:'x',role:u==='mustafa'?'manager':'owner'}});await b.ready();
-    if(!b.R('_siNavItems().some(t=>t.id==="make")&&_siNavItems().some(t=>t.id==="sell")')||!/stkp-tabs/.test(b.html())||!/Make next/.test(b.R('_siPlanLine()')))who=false;}
-  o['the three who plan production get both sections and the line on the old lists']=who;
+    if(!b.R('_siNavItems().some(t=>t.id==="make")&&_siNavItems().some(t=>t.id==="sell")')||!/stkp-tabs/.test(b.html())||!/href="#inventory\/make\/now"/.test(b.R('_siSkuPlanLine()')))who=false;}
+  o['the three who plan production get both sections and the link above the SKU Table']=who;
   let none=true;
   for(const s of [{uid:'u',u:'daniyal',name:'x',role:'csr_lead'},{uid:'u',u:'umair',name:'x',role:'fulfillment'},{uid:'u',u:'sami',name:'x',role:'creator_content_ops_lead'},{uid:'u',u:'raees',name:'x',role:'production_manager'}]){
     const b=X({session:s});b.R('_siSection="today"');await b.go('#inventory/make/now/p/GH901');
-    if(b.R('_siNavItems().some(t=>t.id==="make"||t.id==="sell")')||b.R('_siSection')!=='today'||b.R('stkpSectionHtml("make")')!==''||b.R('stkpSectionHtml("sell")')!==''||b.R('_siPlanLine()')!==''||b.R('stkpNavCount("make")')!==null||b.R('stkpRoute("make","now")')!==false)none=false;}
+    if(b.R('_siNavItems().some(t=>t.id==="make"||t.id==="sell")')||b.R('_siSection')!=='today'||b.R('stkpSectionHtml("make")')!==''||b.R('stkpSectionHtml("sell")')!==''||/href=/.test(b.R('_siSkuPlanLine()'))||b.R('stkpNavCount("make")')!==null||b.R('stkpRoute("make","now")')!==false)none=false;}
   o['for everyone else there is no rail item, the address lands on Today and nothing is drawn']=none;
   // ── honest states ──
+  {const c=X();await c.ready();const was=c.R('[stkpNavCount("make"),stkpNavCount("sell")]');c.R('for(const k in _plibD.art)delete _plibD.art[k].seasons;_plibD=Object.assign({},_plibD);_plibM=null;_stkdMemo=null');
+  o['the rail has no number while most products have no season, never a 0']=was.every(n=>n!==null)&&c.R('stkPlanNow().sell.end.length')===0&&c.R('stkpNavCount("sell")')===null&&c.R('stkpNavCount("make")')===null&&!/>0<\/span>/.test(c.R('_siTkRailHtml()'));}
   const page=b=>b.el('si-content').innerHTML,later=()=>new Promise(r=>setTimeout(r,90)),LISTS=/stkp-lead/,W={GP902:{code:'GP902',name:'Name of GP902',active:true,seasons:['winter']}},NOSEA=/Seasons are not in the library yet/;
   const libIdle=async x=>{for(let i=0;i<2000&&x.R('!!_plibRun||!!_stkp.fresh');i++)await x.tick();};
   let b=X({lib:false,copy:true,server:W,slow:true});await b.ready();const c1=page(b);await later();
@@ -119,9 +121,9 @@ async function checks(si,sp){
   o['no copy and the library cannot be read: said, no number, no loop; Retry loads it']=/The Product Library could not be loaded/.test(h)&&/role="alert"/.test(h)&&!LISTS.test(h)&&!NOSEA.test(h)&&f0>0&&f1===f0&&/Loading the Product Library/.test(f2)&&LISTS.test(page(b));
   b=X({lib:false,copy:true,fail:true});await b.ready();await b.tick();h=page(b);
   o['a copy that could not be checked: the lists stay, and it says a season may be old, with Retry']=LISTS.test(h)&&/could not be checked for changes/.test(h)&&/id="stkp-retry-lib"/.test(h);
-  b=X({lib:false,copy:true});b.R('_siSection="today";_siNavItems()');await b.tick();const q1=b.R('stkpNavCount("make")');await b.tick();const q2=b.reads();b.R('_siSection="make";currentPage="dashboard";stkpPaint()');await b.tick();const q3=b.reads();
+  b=X({lib:false,copy:true});b.R('_siSection="today";_siNavItems()');await b.tick();const q1=b.R('stkpNavCount("make")');await b.tick();const lib=()=>b.names.includes('articles'),q2=lib();b.R('_siSection="make";currentPage="dashboard";stkpPaint()');await b.tick();const q3=lib();
   const no=X({lib:false,copy:true,session:{uid:'u',u:'raees',name:'x',role:'production_manager'}});await no.ready();no.R('stkpPaint()');await no.tick();
-  o['the library is read for these sections only: not for the rail, not from another page, not for other people']=q1>0&&q2===0&&q3===0&&no.reads()===0;
+  o['the library is read for these sections only: not for the rail, not from another page, not for other people']=q1>0&&!q2&&!q3&&no.reads()===0;
   b=X({lib:false});await b.ready();await b.tick();h=b.html();const all=b.R('stkPlanNow().T.all-stkPlanNow().T.ignored');
   o['a library without any season: says how many products have no season, lists them, links to the library, shows no list']=h.includes('Seasons are not in the library yet: '+all+' of '+all+' products have none, so they are not counted.')&&/href="#library\/tags\/load"/.test(h)&&/GH901/.test(h)&&!/stkp-list/.test(h);
   b=X();await b.ready();h=b.html();
@@ -166,12 +168,13 @@ module.exports=async function(){
   await brk('the rail shows the sections to all',"function _siSections(){return _siPlanCan()?_SI_SECTIONS:_SI_SECTIONS.filter(x=>!x.plan);}","function _siSections(){return _SI_SECTIONS;}",'for everyone else');
   await brk('a name is put in as markup',"<span><b>${_siEsc(it.name)}</b>","<span><b>${it.name}</b>",'escaping');
   await brk('a tab counts something else',"const count=k=>ok?`<span>${_stkpN(plan[sec][k].length)}</span>`:'';","const count=k=>ok?`<span>${_stkpN(plan[sec][k].length+1)}</span>`:'';",'counts');
+  await brk('the rail says 0 while the count is not ready',"if(!b.ready)return null;","if(!p)return null;",'the rail has no number');
   await brk('Back forgets the place',"_stkp.after={y:_stkp.y[key]||0,focus:'stkp-r-'+was,row:was};","_stkp.after={y:0,focus:''};",'Back:');
   await brk('a redraw drops the typed text',"b.value=typed.v;","",'redraw (a part landed)');
   await brk('the device does not remember its full read',"if(_siHistState==='ok')try{localStorage.setItem(_STKP_FULL_KEY,plan.today);}catch(e){}","",'the device remembers');
   await brk('a failed full read is remembered',"if(_siHistState==='ok')try{","try{",'a full read that failed');
   await brk('the copy is never checked',"  if(!quiet)_stkpFresh();","",'an old library copy');
-  await brk('the check does not redraw',"_stkp.fresh=false;_stkpShow();","_stkp.fresh=false;",'a device with no copy');
+  await brk('the check does not redraw',"_stkp.fresh=false;_siPlanRepaint();","_stkp.fresh=false;",'a device with no copy');
   await brk('the check has no limit of its own',"  if(!quiet)_stkpFresh();","  if(!quiet){if(Date.now()-_plibRan>_PLIB_CHECK_MS/2)_plibRan=0;_stkpFresh();}",'the check is');
   await brk('Retry of the library does nothing',"_plibLoad('failed');","",'no copy and the library');
   await brk('a failed check is not said',"if(!_plibRun&&['art','sea']","if(false&&['art','sea']",'a copy that could not');

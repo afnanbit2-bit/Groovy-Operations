@@ -163,12 +163,13 @@ function _plibOpenCopy(){
   return _plibCopy=_plibCopy||(async()=>{
     if(_plibD)return;
     const c=window.siCache?await window.siCache.get('plib2'):null;if(!c&&window.siCache&&window.siCache.del)window.siCache.del('plib1');/* the copy of the first version had other fields */
-    _plibD=(c&&c.value)||{P:{}};_plibPaint();
+    _plibD=(c&&c.value)||{P:{}};_plibM=null;_plibPaint();
   })();
 }
-async function _plibRead(k,force){   // one part
-  const D=_plibD,p=D.P[k]=D.P[k]||{full:0,at:0},t=Date.now(),full=!!force||!D[k]||t-p.full>_PLIB_FULL_MS;
+async function _plibRead(k,force,full){   // one part; full: all of it or only what changed, worked out here when not given
+  const D=_plibD,p=D.P[k]=D.P[k]||{full:0,at:0},t=Date.now();
   if(force==='failed'&&!p.err)return;
+  if(full===undefined)full=!!force||!D[k]||t-p.full>_PLIB_FULL_MS;
   try{await _PLIB_READ[k](D,full,p.at,force);p.at=t;if(full)p.full=t;p.err='';}
   catch(e){p.err=(e&&(e.code||e.message))||'failed';console.warn('[library] '+k+':',p.err);}
   _plibM=null;_plibPaint();

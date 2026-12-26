@@ -149,7 +149,7 @@ function ponSellLoad(){
     const sig=_plibPosOk()?powPoSig(allPOs):'';if(sig&&sig!==_ponSeeded){_ponSeeded=sig;_plibM=null;siPoSeed(allPOs);}   // a PO was made or changed
     let r=null;
     for(let i=0;i<6;i++){
-      r=_stkpState();
+      r=stkpState();
       if(r.st==='ask'){await stkLibrary();await new Promise(f=>setTimeout(f,0));}
       else if(r.st==='hist')await(_siHistPromise||_siAxEnsureHistory());
       else if(r.st==='nolib'&&_plibRun)await _plibRun;                             // a new device: the library is still being read

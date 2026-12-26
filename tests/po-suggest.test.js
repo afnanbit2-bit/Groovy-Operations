@@ -85,7 +85,7 @@ module.exports=async function(){
 
   s.section('the same as "Make next" on the same data');
   let b=await screen();s.ok('the numbers are there',b.r.st==='ok',J([b.r.st,b.r.why]));
-  const next=b.R('_stkpState().plan'),rows=k=>b.R('_stkpRows(_stkpState().plan,"make","'+k+'").map(i=>i.code+":"+i.make)'),mine=k=>b.g().rows.filter(r=>r.list===k).map(r=>r.code+':'+r.it.make);
+  const next=b.R('stkpState().plan'),rows=k=>b.R('_stkpRows(stkpState().plan,"make","'+k+'").map(i=>i.code+":"+i.make)'),mine=k=>b.g().rows.filter(r=>r.list===k).map(r=>r.code+':'+r.it.make);
   s.ok('it is the same plan',next===b.r.plan);let n=0;
   for(const k of ['now','small','next']){n+=rows(k).length;s.eq('the products and pieces of "'+k+'"',J(mine(k).sort()),J(rows(k).sort()));}s.ok('and there were some',n>1,n);
   const html=b.html();s.ok('"Make next" draws the same pieces',b.g().rows.filter(r=>r.list==='now').every(r=>html.includes('>'+r.it.make.toLocaleString('en-US')+' piece')));
