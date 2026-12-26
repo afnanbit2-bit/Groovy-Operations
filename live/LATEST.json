@@ -1,8 +1,8 @@
 {
-  "md5": "dc0c49a2d5e89701cbd95558e6e0085c",
-  "bytes": 143852,
-  "rulesetName": "projects/groovy-gatepass/rulesets/1fda95de-03c3-4c57-b679-1a50c4d350a4",
-  "releasedAt": "2026-12-23T12:33:21.424307Z",
-  "seenAt": "2026-12-26T10:42:12.831Z",
-  "request": "20261226-1013utc-afnan-stdcosts"
+  "md5": "756be312ff781392d56a98202db1b0c7",
+  "bytes": 142537,
+  "rulesetName": "projects/groovy-gatepass/rulesets/a82e7fba-4337-45b3-9f99-b14cee8db0e7",
+  "releasedAt": "2026-12-26T12:52:51.318878Z",
+  "seenAt": "2026-12-26T12:52:51.543Z",
+  "request": "20261226-1248utc-afnan-stdcosts2"
 }

@@ -1,0 +1,149 @@
+{
+  "tool": "rules-publish",
+  "version": 2,
+  "mode": "publish",
+  "phase": "release",
+  "project": "groovy-gatepass",
+  "database": "(default)",
+  "status": "published",
+  "stop": null,
+  "exit": 0,
+  "startedAt": "2026-12-26T12:52:43.350Z",
+  "request": {
+    "id": "20261226-1248utc-afnan-stdcosts2",
+    "source": "rules-publish-requests/20261226-1248utc-afnan-stdcosts2.json @ 2edd2556f077332e059753481a479ad2a124c688"
+  },
+  "who": "Afnan's Claude",
+  "what": "Money in Inventory Intel: costs collections ma_std_costs and ma_std_base, owners (afnan, ammar) only, fabric typed by afnan only; 93 long name lists written shorter, same access",
+  "warnings": [
+    "[W] 2064:27 Ternary operator result if condition is true has a different type than if condition is false."
+  ],
+  "steps": [
+    "authenticated as rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+    "live: md5 dc0c49a2d5e89701cbd95558e6e0085c, 143,852 B, projects/groovy-gatepass/rulesets/1fda95de-03c3-4c57-b679-1a50c4d350a4, released 2026-12-23T12:33:21.424307Z, published by Ammar's Claude",
+    "rollback copy saved: ROLLBACK-live-20261226-1252utc-dc0c49a2.rules",
+    "edits applied: #1 at line 2604",
+    "transform lists: 144,734 B -> 142,537 B, 95 lists, helpers sp:95",
+    "equivalence proof: 171 match paths / 423 allows identical, 0 mismatches; scope lint: 2776 user-fn call sites checked, 0 violations",
+    "result: md5 756be312ff781392d56a98202db1b0c7, 142,537 B",
+    "match blocks: live 171, result 173, added 2, missing 0, waived 0",
+    "compiled size (calculated): live 255,762 B, result 252,075 B compiled against the 256,000 B cap",
+    "AST nodes: live 19,224, result 18,167, ceiling 19,300",
+    "live is the text of the preview; result equals the previewed md5 756be312ff781392d56a98202db1b0c7",
+    "compile test: no errors",
+    "ruleset created: projects/groovy-gatepass/rulesets/a82e7fba-4337-45b3-9f99-b14cee8db0e7",
+    "release updated -> projects/groovy-gatepass/rulesets/a82e7fba-4337-45b3-9f99-b14cee8db0e7",
+    "verified: live md5 756be312ff781392d56a98202db1b0c7 equals the deployed md5",
+    "no foreign ruleset was created since the base text was released"
+  ],
+  "kind": "patch",
+  "pin": null,
+  "expectedLiveMd5": null,
+  "expiresAt": "2026-12-26T14:49:57Z",
+  "lock": {
+    "session": "afnan",
+    "locks": [
+      {
+        "who": "Afnan's Claude",
+        "owner": "afnan",
+        "since": "2026-12-22T09:07:00.000Z",
+        "ageMin": 5986,
+        "fresh": false,
+        "mine": true
+      }
+    ],
+    "blocking": []
+  },
+  "serviceAccount": "rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+  "live": {
+    "md5": "dc0c49a2d5e89701cbd95558e6e0085c",
+    "bytes": 143852,
+    "rulesetName": "projects/groovy-gatepass/rulesets/1fda95de-03c3-4c57-b679-1a50c4d350a4",
+    "updateTime": "2026-12-23T12:33:21.424307Z",
+    "file": "ROLLBACK-live-20261226-1252utc-dc0c49a2.rules",
+    "source": "api",
+    "note": "Google, fetched by this run",
+    "publishedBy": "Ammar's Claude",
+    "nodes": 19224,
+    "compiledBytes": 255762
+  },
+  "maxNodes": 19300,
+  "patch": {
+    "edits": [
+      {
+        "index": 1,
+        "label": "ma_std_costs and ma_std_base: Money - owners only",
+        "line": 2604,
+        "removedBytes": 81,
+        "addedBytes": 963
+      }
+    ],
+    "transforms": [
+      {
+        "name": "lists",
+        "bytesBefore": 144734,
+        "bytesAfter": 142537,
+        "lists": 95,
+        "listItems": 1302,
+        "helpers": "sp:95"
+      }
+    ],
+    "equivalence": {
+      "paths": 171,
+      "matches": 172,
+      "allows": 423,
+      "mismatches": 0,
+      "functionsBefore": 307,
+      "functionsAfter": 307,
+      "scopeLint": "scope lint: 2776 user-fn call sites checked, 0 violations"
+    }
+  },
+  "candidate": {
+    "md5": "756be312ff781392d56a98202db1b0c7",
+    "bytes": 142537,
+    "source": "patch applied to live dc0c49a2d5e89701cbd95558e6e0085c",
+    "compiledBytes": 252075,
+    "nodes": 18167
+  },
+  "blocks": {
+    "liveCount": 171,
+    "candCount": 173,
+    "missing": [],
+    "waived": [],
+    "added": [
+      "/databases/{*}/documents/ma_std_costs/{*}",
+      "/databases/{*}/documents/ma_std_base/{*}"
+    ],
+    "balanced": true,
+    "liveDepth": 0,
+    "candDepth": 0
+  },
+  "maxCompiled": 256000,
+  "diff": {
+    "added": 117,
+    "removed": 106
+  },
+  "preview": {
+    "resultMd5": "756be312ff781392d56a98202db1b0c7",
+    "liveMd5": "dc0c49a2d5e89701cbd95558e6e0085c",
+    "computedAt": "2026-12-26T12:49:58.370Z",
+    "liveMoved": false,
+    "sameResult": true
+  },
+  "attempts": 1,
+  "compile": {
+    "issues": 1,
+    "errors": []
+  },
+  "createdRuleset": "projects/groovy-gatepass/rulesets/a82e7fba-4337-45b3-9f99-b14cee8db0e7",
+  "released": {
+    "md5": "756be312ff781392d56a98202db1b0c7",
+    "bytes": 142537,
+    "rulesetName": "projects/groovy-gatepass/rulesets/a82e7fba-4337-45b3-9f99-b14cee8db0e7",
+    "updateTime": "2026-12-26T12:52:51.318878Z"
+  },
+  "foreignRulesets": [],
+  "ledgerRow": "| 2026-12-26 12:52:51 | Afnan's Claude | 756be312ff781392d56a98202db1b0c7 | 142,537 | Money in Inventory Intel: costs collections ma_std_costs and ma_std_base, owners (afnan, ammar) only, fabric typed by afnan only; 93 long name lists written shorter, same access (patch on live dc0c49a2) | ROLLBACK-live-20261226-1252utc-dc0c49a2.rules |",
+  "message": "Published 756be312ff781392d56a98202db1b0c7 (142,537 B) at 2026-12-26T12:52:51.318878Z. Rollback file: ROLLBACK-live-20261226-1252utc-dc0c49a2.rules.",
+  "endedAt": "2026-12-26T12:52:51.543Z"
+}

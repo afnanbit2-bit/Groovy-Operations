@@ -1,0 +1,223 @@
++    4 function sp(s) { return s.split(','); }
+-   99 function pofCutKeys() { return ['currentStage','stages','cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','totalWeight','avgPerUnit','totalRoll','fabricConsumed','fabricConsumeFailed','cutMaster','liveAt','liveBy']; }
+-  100 function pofNotOnDraft() { return ['currentStage','cutEntry','entryStartedAt','entryStartedBy','releasedAt','cutAt','cutQty','cutBySize','cutBy','cutDate','bundleIds','cutMaster','liveAt','liveBy','qcStartedAt','qcStartedBy','qcReopenedAt','qcReopenedBy','qcReconClosedAt','qcReconClosedBy']; }
++  101 function pofCutKeys() { return sp('currentStage,stages,cutQty,cutBySize,cutBy,cutAt,cutDate,bundleIds,totalWeight,avgPerUnit,totalRoll,fabricConsumed,fabricConsumeFailed,cutMaster,liveAt,liveBy'); }
++  101 function pofNotOnDraft() { return sp('currentStage,cutEntry,entryStartedAt,entryStartedBy,releasedAt,cutAt,cutQty,cutBySize,cutBy,cutDate,bundleIds,cutMaster,liveAt,liveBy,qcStartedAt,qcStartedBy,qcReopenedAt,qcReopenedBy,qcReconClosedAt,qcReconClosedBy'); }
+-  152 && pofAff().hasOnly(['currentStage','cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','totalWeight','avgPerUnit','stages','totalRoll','fabricConsumed','fabricConsumeFailed','cutOverride'])
++  153 && pofAff().hasOnly(sp('currentStage,cutQty,cutBySize,cutBy,cutAt,cutDate,bundleIds,totalWeight,avgPerUnit,stages,totalRoll,fabricConsumed,fabricConsumeFailed,cutOverride'))
+-  167 && !pofAff().hasAny(['cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','cutMaster','liveAt','liveBy'])));
++  168 && !pofAff().hasAny(sp('cutQty,cutBySize,cutBy,cutAt,cutDate,bundleIds,cutMaster,liveAt,liveBy'))));
+-  196 && kOnly(rqd(), ['at','by','byName','type','from','to','reason','data'])
++  197 && kOnly(rqd(), sp('at,by,byName,type,from,to,reason,data'))
+-  305 && keys.hasOnly(['status','voidedAt','voidedBy','voidReason','confirmedAt','confirmedBy','stockPosted','stockError','stockTx','vendorBillAmount'])
++  306 && keys.hasOnly(sp('status,voidedAt,voidedBy,voidReason,confirmedAt,confirmedBy,stockPosted,stockError,stockTx,vendorBillAmount'))
+-  337 && dk(d, r).hasOnly(['date','month','amount','vendorId','vendorName','payee','person','account','toAccount','via','source','floatId','category','ref','note','photo','lines','expense','edits','editedAt','editedBy','needsReview','reviewFlags']);
++  338 && dk(d, r).hasOnly(sp('date,month,amount,vendorId,vendorName,payee,person,account,toAccount,via,source,floatId,category,ref,note,photo,lines,expense,edits,editedAt,editedBy,needsReview,reviewFlags'));
+-  485 return kOnly(d, ['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveAnnualAfterMonths','leaveHolidays','updatedAt'])
+-  486 && kAll(d, ['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveHolidays','updatedAt'])
++  487 return kOnly(d, sp('leaveActive,leaveFrom,leaveYearStart,leaveDaysAnnual,leaveDaysCasual,leaveDaysSick,leaveHalfDayValue,leaveHalfDayMonthlyCap,leaveAutoDeduct,leaveAnnualAfterMonths,leaveHolidays,updatedAt'))
++  487 && kAll(d, sp('leaveActive,leaveFrom,leaveYearStart,leaveDaysAnnual,leaveDaysCasual,leaveDaysSick,leaveHalfDayValue,leaveHalfDayMonthlyCap,leaveAutoDeduct,leaveHolidays,updatedAt'))
+-  504 return ['cutMasterAlias','referenceIncome','referenceIncomeBasis','referenceIncomeWeeks',
+-  505 'referenceIncomeFromSlips','referenceIncomeSetAt','referenceIncomeSetBy','referenceIncomeNote'];
++  506 return sp('cutMasterAlias,referenceIncome,referenceIncomeBasis,referenceIncomeWeeks,referenceIncomeFromSlips,referenceIncomeSetAt,referenceIncomeSetBy,referenceIncomeNote');
+-  510 return ['username','basicSalary','paygrade','paygradeBasis','paygradeFrom','paygradeSetAt','paygradeSetBy',
+-  511 'payType','payCycle','onPayroll','bankAccount','cnic','status','deactivatedReason','deactivatedAt','exitDate',
+-  512 'advanceBalance','advanceClears','loanBalance','loanMonthlyDeduction','purchasingDeduction'];
++  513 return sp('username,basicSalary,paygrade,paygradeBasis,paygradeFrom,paygradeSetAt,paygradeSetBy,payType,payCycle,onPayroll,bankAccount,cnic,status,deactivatedReason,deactivatedAt,exitDate,advanceBalance,advanceClears,loanBalance,loanMonthlyDeduction,purchasingDeduction');
+-  581 return kEq(d, ['employeeId','name','department','designation','grade','active','updatedAt','updatedBy'])
++  582 return kEq(d, sp('employeeId,name,department,designation,grade,active,updatedAt,updatedBy'))
+-  620 && kEq(d, ['employeeId','employeeName','grade','discountPct','variantId','sku','productTitle','color','size','articleName',
+-  621 'qty','unitPrice','listTotal','discount','finalPrice','date','createdAt','enteredBy','enteredByName','status','billedOnPayslip','billedAt',
+-  622 'erpStockDone','stockAtEntry','snapshotDay','stockWarn','note'])
++  623 && kEq(d, sp('employeeId,employeeName,grade,discountPct,variantId,sku,productTitle,color,size,articleName,qty,unitPrice,listTotal,discount,finalPrice,date,createdAt,enteredBy,enteredByName,status,billedOnPayslip,billedAt,erpStockDone,stockAtEntry,snapshotDay,stockWarn,note'))
+-  650 && dko(['status','voidReason','voidedBy','voidedByName','voidedAt','voidedFrom','creditAmount','creditOpen','creditSlipId'])
++  651 && dko(sp('status,voidReason,voidedBy,voidedByName,voidedAt,voidedFrom,creditAmount,creditOpen,creditSlipId'))
+-  703 return kEq(d, ['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
++  704 return kEq(d, sp('operation,articleCode,unit,ratePaisa,effectiveFrom,createdAt,createdBy,createdByName,note,status'))
+-  795 && k.hasOnly(['status','approvedBy','approvedByU','approvedAt','startMonth','endMonth','policySnapshot','eligibility','override','gradeAtApproval','basisAmount','basisKind']))
++  796 && k.hasOnly(sp('status,approvedBy,approvedByU,approvedAt,startMonth,endMonth,policySnapshot,eligibility,override,gradeAtApproval,basisAmount,basisKind')))
+-  798 || d.status == 'pending' && lnCalcCore(n) && k.hasOnly(['reason','requestNote','eligibility','calcInstallment','calcMonths','gradeAtApproval','principal','interestAmount','totalAmount','monthlyDeduction','totalMonths','basisAmount','basisKind','remainingBalance','editedAt','editedBy','editedByName']))))));
++  799 || d.status == 'pending' && lnCalcCore(n) && k.hasOnly(sp('reason,requestNote,eligibility,calcInstallment,calcMonths,gradeAtApproval,principal,interestAmount,totalAmount,monthlyDeduction,totalMonths,basisAmount,basisKind,remainingBalance,editedAt,editedBy,editedByName')))))));
+-  812 return kEq(d, ['employeeId','employeeName','date','kind','reason','by','byName','at'])
++  813 return kEq(d, sp('employeeId,employeeName,date,kind,reason,by,byName,at'))
+-  846 return kEq(d, ['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
++  847 return kEq(d, sp('employeeId,employeeName,date,kind,status,computedMinutes,approvedMinutes,by,byName,at,edits'))
+-  852 return kEq(d, ['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
++  853 return kEq(d, sp('employeeId,employeeName,date,kind,status,computedMinutes,approvedMinutes,by,byName,at,edits'))
+-  901 return kEq(d, ['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
++  902 return kEq(d, sp('employeeId,employeeName,date,type,ops,dayStatus,reason,status,by,byName,at,edits'))
+-  908 return kEq(d, ['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
+-  909 && dk(d, r).hasOnly(['type','ops','dayStatus','reason','status','by','byName','at','edits'])
++  910 return kEq(d, sp('employeeId,employeeName,date,type,ops,dayStatus,reason,status,by,byName,at,edits'))
++  910 && dk(d, r).hasOnly(sp('type,ops,dayStatus,reason,status,by,byName,at,edits'))
+-  913 && d.edits[n].keys().hasOnly(['type','ops','dayStatus','reason','status','by','byName','at'])
++  914 && d.edits[n].keys().hasOnly(sp('type,ops,dayStatus,reason,status,by,byName,at'))
+-  946 return kEq(d, ['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
++  947 return kEq(d, sp('employeeId,employeeName,employeeUsername,type,from,to,halfDay,days,dates,reason,status,requestedBy,requestedByName,onBehalf,createdAt,decidedBy,decidedByName,decidedAt,note,rev,edits'))
+-  956 return kEq(d, ['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
++  957 return kEq(d, sp('employeeId,employeeName,employeeUsername,type,from,to,halfDay,days,dates,reason,status,requestedBy,requestedByName,onBehalf,createdAt,decidedBy,decidedByName,decidedAt,note,rev,edits'))
+-  977 return kEq(d, ['employeeId','employeeName','employeeUsername','date','type','days','reason','by','byName','createdAt'])
++  978 return kEq(d, sp('employeeId,employeeName,employeeUsername,date,type,days,reason,by,byName,createdAt'))
+- 1039 return kEq(d, ['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
++ 1040 return kEq(d, sp('employeeId,employeeName,employeeUsername,type,noticeGivenDate,lastWorkingDay,reason,noticeNote,status,checklist,settlement,voidReason,createdBy,createdByName,createdAt,updatedAt,rev,audit'))
+- 1049 return n is map && kEq(n, ['state','net','figures','warnings','input','policy','preparedBy','preparedByName','preparedAt','approvedBy','approvedByName','approvedAt'])
++ 1050 return n is map && kEq(n, sp('state,net,figures,warnings,input,policy,preparedBy,preparedByName,preparedAt,approvedBy,approvedByName,approvedAt'))
+- 1084 return kEq(d, ['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
+- 1085 && dk(d, r).hasOnly(['type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','voidReason','checklist','settlement','updatedAt','rev','audit'])
++ 1086 return kEq(d, sp('employeeId,employeeName,employeeUsername,type,noticeGivenDate,lastWorkingDay,reason,noticeNote,status,checklist,settlement,voidReason,createdBy,createdByName,createdAt,updatedAt,rev,audit'))
++ 1086 && dk(d, r).hasOnly(sp('type,noticeGivenDate,lastWorkingDay,reason,noticeNote,status,voidReason,checklist,settlement,updatedAt,rev,audit'))
+- 1236 && kOnly(rqd(), ['productId','title','handle','supplier','active','addedAt','addedBy','updatedAt','updatedBy','note'])
+- 1237 && kAll(rqd(), ['productId','title','supplier','active','addedAt','addedBy','updatedAt','updatedBy'])
++ 1238 && kOnly(rqd(), sp('productId,title,handle,supplier,active,addedAt,addedBy,updatedAt,updatedBy,note'))
++ 1238 && kAll(rqd(), sp('productId,title,supplier,active,addedAt,addedBy,updatedAt,updatedBy'))
+- 1260 && kAll(d, ['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'])
++ 1261 && kAll(d, sp('trackingNumber,orderRef,status,receivedAt,receivedDay,receivedBy,receivedByName,method,lines,partial,productIds,snap,unmatched,statusMismatch,note,rev'))
+- 1279 && kOnly(rqd(), ['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'])
++ 1280 && kOnly(rqd(), sp('trackingNumber,orderRef,status,receivedAt,receivedDay,receivedBy,receivedByName,method,lines,partial,productIds,snap,unmatched,statusMismatch,note,rev'))
+- 1291 && kOnly(rqd(), ['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev','priorVoids'])
++ 1292 && kOnly(rqd(), sp('trackingNumber,orderRef,status,receivedAt,receivedDay,receivedBy,receivedByName,method,lines,partial,productIds,snap,unmatched,statusMismatch,note,rev,priorVoids'))
+- 1315 && kAll(d, ['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev'])
++ 1316 && kAll(d, sp('trackingNumber,orderRef,city,status,receivedAt,receivedDay,receivedBy,receivedByName,method,condition,denim,unmatched,statusMismatch,note,snap,rev'))
+- 1333 && kOnly(rqd(), ['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev'])
++ 1334 && kOnly(rqd(), sp('trackingNumber,orderRef,city,status,receivedAt,receivedDay,receivedBy,receivedByName,method,condition,denim,unmatched,statusMismatch,note,snap,rev'))
+- 1345 && kOnly(rqd(), ['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev','priorVoids'])
++ 1346 && kOnly(rqd(), sp('trackingNumber,orderRef,city,status,receivedAt,receivedDay,receivedBy,receivedByName,method,condition,denim,unmatched,statusMismatch,note,snap,rev,priorVoids'))
+- 1371 && kEq(rqd(), ['manufacturing','trims','rto','marketing','polybag','taxCod','taxOnline','babarPct','updatedAt','updatedBy'])
++ 1372 && kEq(rqd(), sp('manufacturing,trims,rto,marketing,polybag,taxCod,taxOnline,babarPct,updatedAt,updatedBy'))
+- 1399 && kEq(rqd(), ['amount','paidOn','method','reference','note','by','byName','at','status'])
++ 1400 && kEq(rqd(), sp('amount,paidOn,method,reference,note,by,byName,at,status'))
+- 1423 && kEq(rqd(), ['key','proposedAmount','fromAmount','effectiveFrom','reason','proposedBy','proposedByName','at','status'])
+- 1424 && rqd().key in ['manufacturing','trims','rto','marketing','polybag','taxCod','taxOnline','babarPct']
++ 1425 && kEq(rqd(), sp('key,proposedAmount,fromAmount,effectiveFrom,reason,proposedBy,proposedByName,at,status'))
++ 1425 && rqd().key in sp('manufacturing,trims,rto,marketing,polybag,taxCod,taxOnline,babarPct')
+- 1461 && kEq(rqd(), ['qty','rowCount','fileName','hash','dupOf','rows','by','byName','at','status'])
++ 1462 && kEq(rqd(), sp('qty,rowCount,fileName,hash,dupOf,rows,by,byName,at,status'))
+- 1697 && kOnly(rqd(), ['code','type','season','ignoredUntil','ignoreForever','ignoredAt','ignoredBy','updatedAt','updatedBy'])
++ 1698 && kOnly(rqd(), sp('code,type,season,ignoredUntil,ignoreForever,ignoredAt,ignoredBy,updatedAt,updatedBy'))
+- 1755 && kOnly(rqd(), ['id','status','rev','entryDevice','createdBy','createdByName','createdAt','updatedAt','updatedBy','po'])
++ 1756 && kOnly(rqd(), sp('id,status,rev,entryDevice,createdBy,createdByName,createdAt,updatedAt,updatedBy,po'))
+- 1804 && kOnly(rqd(), ['poId','status','rev','plannedCutDate','masterId','masterName','plannedFabric','rollsChecklist','note','createdAt','createdBy','createdByName','updatedAt','updatedBy'])
++ 1805 && kOnly(rqd(), sp('poId,status,rev,plannedCutDate,masterId,masterName,plannedFabric,rollsChecklist,note,createdAt,createdBy,createdByName,updatedAt,updatedBy'))
+- 1824 return k.hasOnly(['status','rev','plannedCutDate','masterId','masterName','plannedFabric','rollsChecklist','note','completedAt','completedBy','doneAt','updatedAt','updatedBy'])
++ 1825 return k.hasOnly(sp('status,rev,plannedCutDate,masterId,masterName,plannedFabric,rollsChecklist,note,completedAt,completedBy,doneAt,updatedAt,updatedBy'))
+- 1851 && kOnly(rqd(), ['id','name','nameKey','kind','active','aliases','notes','createdAt','createdBy','createdByName','updatedAt','updatedBy','retiredAt','retiredBy','retiredReason'])
++ 1852 && kOnly(rqd(), sp('id,name,nameKey,kind,active,aliases,notes,createdAt,createdBy,createdByName,updatedAt,updatedBy,retiredAt,retiredBy,retiredReason'))
+- 1859 .hasOnly(['name','nameKey','kind','active','aliases','notes','retiredAt','retiredBy','retiredReason','updatedAt','updatedBy'])
++ 1860 .hasOnly(sp('name,nameKey,kind,active,aliases,notes,retiredAt,retiredBy,retiredReason,updatedAt,updatedBy'))
+- 1873 && kOnly(rqd(), ['code','unit','grossPerPiece','tolerancePct','sizes','sizeModel','reason','rev','createdAt','createdBy','createdByName','updatedAt','updatedBy'])
++ 1874 && kOnly(rqd(), sp('code,unit,grossPerPiece,tolerancePct,sizes,sizeModel,reason,rev,createdAt,createdBy,createdByName,updatedAt,updatedBy'))
+- 1880 .hasOnly(['unit','grossPerPiece','tolerancePct','sizes','sizeModel','reason','rev','updatedAt','updatedBy'])
++ 1881 .hasOnly(sp('unit,grossPerPiece,tolerancePct,sizes,sizeModel,reason,rev,updatedAt,updatedBy'))
+- 1896 && kOnly(rqd(), ['code','rev','placements','pantones','embroidery','notes','reason','createdAt','createdBy','createdByName','updatedAt','updatedBy'])
++ 1897 && kOnly(rqd(), sp('code,rev,placements,pantones,embroidery,notes,reason,createdAt,createdBy,createdByName,updatedAt,updatedBy'))
+- 1903 .hasOnly(['placements','pantones','embroidery','notes','reason','rev','updatedAt','updatedBy'])
++ 1904 .hasOnly(sp('placements,pantones,embroidery,notes,reason,rev,updatedAt,updatedBy'))
+- 1912 && kOnly(rqd(), ['code','rev','placements','pantones','embroidery','notes','reason','at','by','byName'])
++ 1913 && kOnly(rqd(), sp('code,rev,placements,pantones,embroidery,notes,reason,at,by,byName'))
+- 1958 && kOnly(rqd(), ['poId','rev','marks','noteCount','lastNote','lastNoteBy','lastNoteAt','createdAt','createdBy','updatedAt','updatedBy','updatedByName'])
++ 1959 && kOnly(rqd(), sp('poId,rev,marks,noteCount,lastNote,lastNoteBy,lastNoteAt,createdAt,createdBy,updatedAt,updatedBy,updatedByName'))
+- 1969 .hasOnly(['marks','rev','noteCount','lastNote','lastNoteBy','lastNoteAt','updatedAt','updatedBy','updatedByName'])
++ 1970 .hasOnly(sp('marks,rev,noteCount,lastNote,lastNoteBy,lastNoteAt,updatedAt,updatedBy,updatedByName'))
+- 2005 return o is map && kOnly(o, ['kind','at','by','byName','reason','cause','before','after'])
++ 2006 return o is map && kOnly(o, sp('kind,at,by,byName,reason,cause,before,after'))
+- 2018 return kOnly(d, ['poId','status','rev','cutLock','lotCount','voidCount','lastLotAt','overrides','legacyIds','closedAt','closedBy','closedByName','closeVerdict','createdAt','createdBy','updatedAt','updatedBy','updatedByName','tolPct','tolBasis'])
+- 2019 && kAll(d, ['poId','status','rev','cutLock','lotCount','voidCount','lastLotAt','overrides','legacyIds','closedAt','closedBy','closedByName','closeVerdict','createdAt','createdBy','updatedAt','updatedBy','updatedByName'])
++ 2020 return kOnly(d, sp('poId,status,rev,cutLock,lotCount,voidCount,lastLotAt,overrides,legacyIds,closedAt,closedBy,closedByName,closeVerdict,createdAt,createdBy,updatedAt,updatedBy,updatedByName,tolPct,tolBasis'))
++ 2020 && kAll(d, sp('poId,status,rev,cutLock,lotCount,voidCount,lastLotAt,overrides,legacyIds,closedAt,closedBy,closedByName,closeVerdict,createdAt,createdBy,updatedAt,updatedBy,updatedByName'))
+- 2072 return k.hasOnly(['status','closedAt','closedBy','closedByName','closeVerdict','overrides','rev','updatedAt','updatedBy','updatedByName'])
++ 2073 return k.hasOnly(sp('status,closedAt,closedBy,closedByName,closeVerdict,overrides,rev,updatedAt,updatedBy,updatedByName'))
+- 2108 && kOnly(d, ['poId','seq','sizes','total','day','note','at','by','byName','status','src','bundles'])
+- 2109 && kAll(d, ['poId','seq','sizes','total','day','note','at','by','byName','status','src'])
++ 2110 && kOnly(d, sp('poId,seq,sizes,total,day,note,at,by,byName,status,src,bundles'))
++ 2110 && kAll(d, sp('poId,seq,sizes,total,day,note,at,by,byName,status,src'))
+- 2142 return kOnly(d, ['poId','type','status','flow','by','byName','byUid','at','day','month','dev','total','code','article','cutMaster','firstRecvAt','sizes','lotId','size','buckets'])
+- 2143 && kAll(d, ['poId','type','status','flow','by','byName','byUid','at','day','month','dev','total'])
++ 2144 return kOnly(d, sp('poId,type,status,flow,by,byName,byUid,at,day,month,dev,total,code,article,cutMaster,firstRecvAt,sizes,lotId,size,buckets'))
++ 2144 && kAll(d, sp('poId,type,status,flow,by,byName,byUid,at,day,month,dev,total'))
+- 2186 && kOnly(rqd(), ['at','by','byName','type','from','to','reason','data'])
++ 2187 && kOnly(rqd(), sp('at,by,byName,type,from,to,reason,data'))
+- 2230 return kOnly(d, ['dailyCapacity','skipDays','offWeekdays','delayTargetDays','stuckDays','grossOverTolPct','grossUnderTolPct','cutGate','pcOnlyHard','rev','updatedAt','updatedBy'])
++ 2231 return kOnly(d, sp('dailyCapacity,skipDays,offWeekdays,delayTargetDays,stuckDays,grossOverTolPct,grossUnderTolPct,cutGate,pcOnlyHard,rev,updatedAt,updatedBy'))
+- 2495 && !d.keys().hasAny(['confirmedBy','confirmedAt','confirmedFor','confirmVia','reviewedAt','reviewedBy','voidedAt','voidedBy','voidedByName','voidReason'])
++ 2496 && !d.keys().hasAny(sp('confirmedBy,confirmedAt,confirmedFor,confirmVia,reviewedAt,reviewedBy,voidedAt,voidedBy,voidedByName,voidReason'))
+- 2505 let derived = ['rev','edits','month','quarter','fy','historical','difference','bookBalance','flags','reviewedAt','reviewedBy'];
+- 2506 let figures = ['date','amount','tax','party','account','holder','from','to','owner','lines','counted','net'];
++ 2507 let derived = sp('rev,edits,month,quarter,fy,historical,difference,bookBalance,flags,reviewedAt,reviewedBy');
++ 2507 let figures = sp('date,amount,tax,party,account,holder,from,to,owner,lines,counted,net');
+- 2583 && dk(n, o).hasOnly(['locked','reopenedAt','reopenedBy','reopenReason','closedBy','closedAt','relockAudit','reopens'])
++ 2584 && dk(n, o).hasOnly(sp('locked,reopenedAt,reopenedBy,reopenReason,closedBy,closedAt,relockAudit,reopens'))
++ 2605 function stdCostOk(id, old) {
++ 2605 let d = rqd();
++ 2605 let e = d.v[d.v.size() - 1];
++ 2605 return isMasterAccounts()
++ 2605 && kOnly(d, ['k','leg','n','v'])
++ 2605 && d.leg in sp('fab,sti,prn,emb,trm,dye,pkg,tot,del,rtn,run,ads,tgt')
++ 2605 && id == d.k + '~' + d.leg
++ 2605 && d.v == old.concat([e]) && d.v.size() <= 500
++ 2605 && (d.leg != 'fab' || maUser() == 'afnan')
++ 2605 && kOnly(e, ['from','to','val','by','at'])
++ 2605 && e.by == maUser() && e.at is string && e.from is string
++ 2605 && (e.val == null || e.val is map || (e.val is number && e.val >= 0));
++ 2605 }
++ 2605 match /ma_std_costs/{id} {
++ 2605 allow read: if isMasterAccounts();
++ 2605 allow create: if stdCostOk(id, []);
++ 2605 allow update: if stdCostOk(id, rsd().v);
++ 2605 }
++ 2605 match /ma_std_base/{id} {
++ 2605 allow read: if isMasterAccounts();
++ 2605 allow create, update: if isMasterAccounts() && id == 'shopify'
++ 2605 && kOnly(rqd(), sp('type,v,made,from,to,shop,p,n,by,at')) && rqd().by == maUser();
++ 2605 }
+- 2608 allow update: if maEditOk('journal', ['date','holder','account','payee','amount','tax','costCentre','labelKind','channel','po','article','commitmentId','commitmentPeriod','owner','lines','note','tags','attachments'])
++ 2609 allow update: if maEditOk('journal', sp('date,holder,account,payee,amount,tax,costCentre,labelKind,channel,po,article,commitmentId,commitmentPeriod,owner,lines,note,tags,attachments'))
+- 2627 ? (maEditOk('cpr', ['date','ref','lines','amount','net','grossCod','fees','taxes','tax','parcels','note','tags','attachments'])
++ 2628 ? (maEditOk('cpr', sp('date,ref,lines,amount,net,grossCod,fees,taxes,tax,parcels,note,tags,attachments'))
+- 2672 return kEq(d, ['key','name','aliases','contact','phone','address','processTypes','notes','expectedBackDays','active','createdBy','createdAt','updatedBy','updatedAt','rev'])
++ 2673 return kEq(d, sp('key,name,aliases,contact,phone,address,processTypes,notes,expectedBackDays,active,createdBy,createdAt,updatedBy,updatedAt,rev'))
+- 2700 return kOnly(d, ['expectedBackDays','backdateDays','pdfOnePageLines','units','purposes','reasonLabels','extraQr','extraGateOut','extraPhotos','extraBarcode','schema','rev','updatedAt','updatedBy','log'])
++ 2701 return kOnly(d, sp('expectedBackDays,backdateDays,pdfOnePageLines,units,purposes,reasonLabels,extraQr,extraGateOut,extraPhotos,extraBarcode,schema,rev,updatedAt,updatedBy,log'))
+- 2728 return ['id','ts','name','issuer','issuerU','article','articleName','articleCode','spec','dest','date','time','purpose','gpReason','willComeBack','expectedBack','expectReturn',
+- 2729 'gpType','boras','items','assetItems','totalUnits','totalBundles','totalWeight','totalLength','fabricUnit','fabricQty','fabricUsed','rollsCount','rollCodes','fabricType',
+- 2730 'fabricGsm','fabricColor','inventoryKey','sourceVendor','sale','poId','fabrics','fabricCount','sizeBreakdown','cutQty','plannedQty','avgConsumption','consumptionUnit',
+- 2731 'cutMaster','partialRolls','partialCount','ribType','ribGsm','ribColor','ribRollCodes','ribRolls','ribWeight','ribPct','qtyUnit','tripId','partyId','vehicleNo',
+- 2732 'carrierName','receiverName','notes','regIncomplete','regLabels'];
++ 2733 return sp('id,ts,name,issuer,issuerU,article,articleName,articleCode,spec,dest,date,time,purpose,gpReason,willComeBack,expectedBack,expectReturn,gpType,boras,items,assetItems,totalUnits,totalBundles,totalWeight,totalLength,fabricUnit,fabricQty,fabricUsed,rollsCount,rollCodes,fabricType,fabricGsm,fabricColor,inventoryKey,sourceVendor,sale,poId,fabrics,fabricCount,sizeBreakdown,cutQty,plannedQty,avgConsumption,consumptionUnit,cutMaster,partialRolls,partialCount,ribType,ribGsm,ribColor,ribRollCodes,ribRolls,ribWeight,ribPct,qtyUnit,tripId,partyId,vehicleNo,carrierName,receiverName,notes,regIncomplete,regLabels');
+- 2735 return gpPassCreateKeys().concat(['rev','log','voided','returnedQty','returnStatus','closedAt','closedShort','closedBy','closedByName','closeReason','trackedAt','trackedBy',
+- 2736 'trackedByName','reopenedAt','reopenedBy','reopenedByName','reopenReason','updatedAt','updatedBy','editedAt','editedBy','cancelled','cashLedgerId','gateOut','photos']);
++ 2737 return gpPassCreateKeys().concat(sp('rev,log,voided,returnedQty,returnStatus,closedAt,closedShort,closedBy,closedByName,closeReason,trackedAt,trackedBy,trackedByName,reopenedAt,reopenedBy,reopenedByName,reopenReason,updatedAt,updatedBy,editedAt,editedBy,cancelled,cashLedgerId,gateOut,photos'));
+- 2814 return kOnly(d, ['id','ts','gpNum','vendor','article','unit','sentQty','returnedQty','cumulative','shortage','status','date','receivedBy','receivedByU','notes','reason','rev','log'])
+- 2815 && kAll(d, ['id','ts','gpNum','returnedQty','cumulative','status','receivedBy','date'])
++ 2816 return kOnly(d, sp('id,ts,gpNum,vendor,article,unit,sentQty,returnedQty,cumulative,shortage,status,date,receivedBy,receivedByU,notes,reason,rev,log'))
++ 2816 && kAll(d, sp('id,ts,gpNum,returnedQty,cumulative,status,receivedBy,date'))
+- 2832 && aff.hasOnly(['voided','rev','log','returnedQty','cumulative','shortage','status','date','notes','updatedAt','updatedBy'])
++ 2833 && aff.hasOnly(sp('voided,rev,log,returnedQty,cumulative,shortage,status,date,notes,updatedAt,updatedBy'))
+- 2840 return kOnly(d, ['id','v','ts','type','action','kind','targetId','targetRev','proposedData','currentData','summary','requestedBy','requestedByName','requestedByRole',
+- 2841 'status','reason','reviewedBy','reviewedByName','reviewedAt','reviewNote'])
+- 2842 && kAll(d, ['id','ts','type','action','targetId','requestedBy','status','reason'])
++ 2843 return kOnly(d, sp('id,v,ts,type,action,kind,targetId,targetRev,proposedData,currentData,summary,requestedBy,requestedByName,requestedByRole,status,reason,reviewedBy,reviewedByName,reviewedAt,reviewNote'))
++ 2843 && kAll(d, sp('id,ts,type,action,targetId,requestedBy,status,reason'))
+- 2873 return kEq(d, ['title','body','audience','pinned','important','postedBy','postedByName','createdAt','expiresOn','expired','rev'])
++ 2874 return kEq(d, sp('title,body,audience,pinned,important,postedBy,postedByName,createdAt,expiresOn,expired,rev'))
+- 2882 return dk(n, o).hasOnly(['title','body','audience','pinned','important','expiresOn','expired','rev'])
++ 2883 return dk(n, o).hasOnly(sp('title,body,audience,pinned,important,expiresOn,expired,rev'))
+- 2909 return kEq(d, ['employeeId','employeeName','machineId','department','type','details','loggedBy','loggedByName','via','sentTo','status','createdAt','seenAt','doneAt','rev','history'])
++ 2910 return kEq(d, sp('employeeId,employeeName,machineId,department,type,details,loggedBy,loggedByName,via,sentTo,status,createdAt,seenAt,doneAt,rev,history'))
+- 2942 return ['ref','title','dept','desig','reportsTo','location','employmentType','workplaceType','vacancies','shift','issueDate','closeDate','urgent','description',
+- 2943 'responsibilities','education','expMin','expMax','mustSkills','niceSkills','languages','machines','physical','docsNeeded','questions','salaryMin','salaryMax',
+- 2944 'payType','overtime','benefits','probationMonths','sources','reviewer','rounds','autoReject','status','posted','createdBy','createdByName','createdAt','updatedAt','rev','channels','grade','notes','neededBy'];
++ 2945 return sp('ref,title,dept,desig,reportsTo,location,employmentType,workplaceType,vacancies,shift,issueDate,closeDate,urgent,description,responsibilities,education,expMin,expMax,mustSkills,niceSkills,languages,machines,physical,docsNeeded,questions,salaryMin,salaryMax,payType,overtime,benefits,probationMonths,sources,reviewer,rounds,autoReject,status,posted,createdBy,createdByName,createdAt,updatedAt,rev,channels,grade,notes,neededBy');
+- 2947 return c.keys().hasOnly(['channel','name','postedOn','link','responses','postedBy','status','note'])
++ 2948 return c.keys().hasOnly(sp('channel,name,postedOn,link,responses,postedBy,status,note'))
+- 3010 return ['ref','fullName','opening','stage','stageAt','source','phone','cnicLast6','expectedSalary','applied','docs','notes','createdBy','createdAt','updatedAt','rev'];
++ 3011 return sp('ref,fullName,opening,stage,stageAt,source,phone,cnicLast6,expectedSalary,applied,docs,notes,createdBy,createdAt,updatedAt,rev');
+- 3045 return ['ref','applicant','opening','round','interviewer','mode','date','time','status','rating','recommendation','feedback','createdBy','createdAt','doneAt','rev'];
++ 3046 return sp('ref,applicant,opening,round,interviewer,mode,date,time,status,rating,recommendation,feedback,createdBy,createdAt,doneAt,rev');
+- 3079 return kEq(d, ['kind','employee','employeeName','designation','joined','items','startedBy','startedAt','updatedAt','rev'])
++ 3080 return kEq(d, sp('kind,employee,employeeName,designation,joined,items,startedBy,startedAt,updatedAt,rev'))
+- 3105 return ['employeeId','employeeName','department','shift','fromDate','toDate','reason','status','requestedBy','requestedByName','createdAt','decidedBy','decidedByName','decidedAt','decisionNote'];
++ 3106 return sp('employeeId,employeeName,department,shift,fromDate,toDate,reason,status,requestedBy,requestedByName,createdAt,decidedBy,decidedByName,decidedAt,decisionNote');
+- 3113 && d.shift in ['cutting','stitching','quality_check','fulfilment','store_room','cleaning','office','custom']
++ 3114 && d.shift in sp('cutting,stitching,quality_check,fulfilment,store_room,cleaning,office,custom')
+- 3140 function atrKeys() { return ['employeeId','employeeName','employeeUsername','day','reason','fix','time','note','status','createdAt','decidedBy','decidedByName','decidedAt','decisionNote']; }
++ 3141 function atrKeys() { return sp('employeeId,employeeName,employeeUsername,day,reason,fix,time,note,status,createdAt,decidedBy,decidedByName,decidedAt,decisionNote'); }
