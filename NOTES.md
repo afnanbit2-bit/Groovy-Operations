@@ -1105,7 +1105,7 @@
 ### Decisions
 - origin/main b2c65a76 (PR 218, /stock/) merged with a merge commit; both sides kept whole. `CACHE_VERSION` v523 + v516 -> v524. No `?v=` tag moved: main changed no js/css file.
 
-## Speed work 26 Dec (branch claude/project-thread-3g1yqe, sw v529)
+## Speed work 26 Dec (branch claude/project-thread-3g1yqe, sw v530)
 ### Goal
 - Faster first open and kept sign-in (study: project files, sync-plan/gap-results/page/full-app-speed.md, rows 1, 3, 6).
 ### Decisions
@@ -1136,6 +1136,7 @@
 - Full suite on the branch: 41,021 passed, 1 failed (payroll-phasee needs commit 7957054, missing in a shallow clone; passes in a full clone).
 - Merged main e45a8b3a (Pattern Hub gone, app v525): js/patterns.js stays deleted; `_plibExport` (js/product-library-new.js) now loads SheetJS through gvLib and says a file was made only when one was.
 - Merged main 1524d134 (Make next and Sell off): both sides were v528 with different bytes, so v529.
+- Merged PR 222 (599f6cbb, /stock/ "Closed." fix) ahead of its release: both sides were v529 with different bytes, so v530. stock/ is 222's exactly. tests/stock-plan-screens.test.js: 222's redraw 4 minutes on and its planted break, plus ours: exactly one library check, and waits until the library is idle instead of a fixed time.
 ### Next
 - After the first deploy: look for `minify-site: 106 of 106 files` in the Netlify log. Not seen on Netlify yet.
 
@@ -1143,3 +1144,13 @@
 - Conflicts only in index.html and sw.js: Pattern Hub's script tag and precache entry stay out, the three `stock-*` files load after js/product-library-load.js. `CACHE_VERSION` v525 + v527 -> v528.
 - New `?v=` tags: js/shopify.js (changed on both sides) and css/main.css (our change had kept main's tag).
 - Checked, no code change needed: `_plibLoad`, `_plibRun`, `_plibRan`, `_plibD`, `_plibModel` keep their meaning after the split into `_plibOpenCopy` / `_plibRead`; nothing in js/shopify.js or js/stock-*.js used Pattern Hub, `patternId` or `needsPattern`.
+
+## /stock/ said "Closed." to a signed-in owner (26 Dec 2026, sw v529)
+### Decisions
+- Cause: hide and show while the page still starts (`me` = null) ran `allowed()`, which took null for "signed out" and shut the page; the start then drew the saved rows over it and wiped the message.
+- `allowed()` shuts nothing while `me` is null; the start looks at the gate itself. `me` is now set before the first saved row is drawn, so a lock or sign-out flag from another tab shuts the page also in that moment.
+- `hideRows()` also resets `held`: with the page scrolled down, the emptied list jumped to the top, the scroll listener drew again and wiped the reason under "Closed.".
+### Files touched
+- stock/app.js (+ version numbers in stock/index.html, stock/sw.js), sw.js, tests/stock-page.test.js (start of the page on a stand-in screen).
+### Gotchas
+- Not from this page's gate, was there before: a sign-out in the app in the same moment as /stock/ opens (about 100 to 150 ms, bench only) can be undone: the kept user is on the device again and the app is signed in again. Probably Firebase writing back the user it had just read (hypothesis, unverified). Not repaired.
