@@ -5,9 +5,9 @@
  * The js files carry their version in the address, so a page never gets the js of another build from here.
  * It never touches a cache of the main app: those names start with "groovy-ops-", these with "stock-". */
 'use strict';
-const BUILD = '601db491d871'; // = SX_BUILD in app.js; tests/stock-page.test.js checks it
+const BUILD = '478492880d45'; // = SX_BUILD in app.js; tests/stock-page.test.js checks it
 const CACHE = 'stock-' + BUILD;
-const FILES = ['/stock/app.js?v=b286ca3e63e5', '/stock/fb.js?v=c4d5e4761aeb', '/stock/']; // the page is saved last: a cache with it is whole
+const FILES = ['/stock/app.js?v=81061ee9b742', '/stock/fb.js?v=c4d5e4761aeb', '/stock/']; // the page is saved last: a cache with it is whole
 
 async function find(path) { // in the newest build that has it
   for (const k of (await caches.keys()).reverse()) if (k.startsWith('stock-')) { const r = await caches.match(path, { cacheName: k }); if (r) return r; }

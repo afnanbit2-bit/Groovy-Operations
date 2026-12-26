@@ -11,7 +11,7 @@
  * - A change to index.html, app.js or fb.js needs a new BUILD here and in stock/sw.js; tests/stock-page.test.js says which one.
  * The functions named sx* are pure and also load in node (sxGate, sxKept, sxKeyOk: in index.html). */
 'use strict';
-const SX_BUILD = '601db491d871';
+const SX_BUILD = '478492880d45';
 const SX_LIST_AGE = 12 * 3600, SX_NAMES_AGE = 24 * 3600;
 
 function sxSavedOk(list, user, env, now) {
@@ -21,20 +21,30 @@ function sxSavedOk(list, user, env, now) {
 }
 
 // ── when to ask again ── one small read of `sync`, only while the tab is visible
-// The job runs every 900 s. st = {stock_at, rev, tries, day, spare}: tries = asked since the next run was due, without newer stock.
+// The job runs every 900 s. st = {stock_at, rev, tries, day, spare, asked, was, late, n}: tries = asked since the next run was due, without newer stock.
 // spare = extra questions left today (PKT). With them the page asks every 60 to 90 s, so also a run that saves late is seen at once. Without
 // them it asks twice at each time a run is due: enough after any number of skipped runs, and 40 screens stay under 6,000 reads a day.
+// late = how much later than usual the stock really came in each of the last 3 runs (the smallest of `was`): the next question waits that much
+// longer. One late run changes nothing. Every 4th run (n) is asked for at the usual time too, to notice that the runs are on time again.
 const SX_DUE = 945, SX_SPARE = 20;
-const sxPhase = (at, now) => (((now - at - SX_DUE) % 900) + 900) % 900; // seconds since a run was due
+const sxDue = (st) => st.stock_at + SX_DUE + st.late;
+const sxPhase = (due, now) => (((now - due) % 900) + 900) % 900; // seconds since a run was due
+function sxCameLate(st, at, now) { // seconds later than usual; it came between the last question and this one
+  const age = now - at, gap = now - st.asked;
+  return age <= 92 ? 0 : gap <= 100 ? Math.min(600, Math.max(0, age - gap / 3 - 45)) : st.late; // 92 = the usual question; a long gap says nothing
+}
 function sxPollNext(st, sync, now) {
   const at = +sync.stock_at || 0, newer = !st || at > st.stock_at, day = Math.floor((now + 18000) / 86400);
   let spare = st && st.day === day ? st.spare : SX_SPARE;
-  if (!newer && spare > 0 && sxPhase(at, now) >= 120) spare--;
-  return { stock_at: at, rev: sync.rev, tries: newer ? (now >= at + SX_DUE ? 1 : 0) : st.tries + 1, day, spare };
+  const was = !st ? [0, 0, 0] : newer ? [...st.was.slice(1), sxCameLate(st, at, now)] : st.was, n = st ? st.n + (newer ? 1 : 0) : 0;
+  const next = { stock_at: at, rev: sync.rev, tries: newer ? 0 : st.tries + 1, day, spare, asked: now, was, late: Math.min(...was), n };
+  if (newer && now >= sxDue(next)) next.tries = 1;
+  if (!newer && spare > 0 && now >= sxDue(next) && sxPhase(sxDue(next), now) >= 120) next.spare--;
+  return next;
 }
 function sxPollDelay(st, now, rnd) { // seconds
-  const p = sxPhase(st.stock_at, now);
-  const wait = st.tries === 0 ? Math.min(SX_DUE, Math.max(0, st.stock_at + SX_DUE - now)) : st.spare > 0 || p < 60 ? 60 : 900 - p;
+  const due = sxDue(st), usual = st.stock_at + SX_DUE, p = sxPhase(due, now);
+  const wait = now < due ? Math.min(SX_DUE, (st.late && st.n % 4 === 0 && now < usual ? usual : due) - now) : st.tries === 0 ? 0 : st.spare > 0 || p < 60 ? 60 : 900 - p;
   return wait + rnd * 30;
 }
 // night, sync_err and names_err (3 reads): at the start, then once an hour while something is not green
@@ -88,6 +98,19 @@ function sxRows(stock, names, first, pace) {
   }
   return out;
 }
+// How fast a size sells: always a range, never one number (docs/claude/shopify-live-sync.md). [pieces kept in the window, at least, %]: how far
+// the pace of ONE size can be off because of returns, 9 times in 10 (nights 1 Apr to 15 Jul 2026; 95% on later nights). A change in demand is not in it.
+const SX_BAND = [[40, 11], [16, 13], [8, 18]];
+function sxBand(pace, days) { // pace x100 and its in-stock days -> [low, high] x100, or null = too few pieces to say
+  const b = SX_BAND.find(([n]) => pace * days >= n * 100);
+  return b ? [Math.floor((pace * (100 - b[1])) / 100), Math.ceil((pace * (100 + b[1])) / 100)] : null;
+}
+// p = a line of the pace record; p[5] = day of the first sale. '' = nothing to show: no pace yet, or no sale. Rounded outwards, so the range stays true
+function sxSells(p) {
+  if (!p || !p[5]) return '';
+  const b = sxBand(p[2] || 0, p[3] || 0);
+  return b ? `sells ${(Math.floor(b[0] / 10) / 10).toFixed(1)} to ${(Math.ceil(b[1] / 10) / 10).toFixed(1)} a day` : 'too few sales to say';
+}
 const sxPace = (r) => (r.p ? r.p[2] || 0 : 0);
 const sxByName = (a, b) => (b.named - a.named) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 function sxSort(rows, how) {
@@ -97,12 +120,13 @@ function sxSort(rows, how) {
         : (a, b) => (a.rank - b.rank) || (sxPace(b) - sxPace(a)) || sxByName(a, b);
   return rows.slice().sort(by);
 }
+const sxSaveRows = (rows) => sxSort(rows, 'fast').slice(0, 100).map((r) => [r.title, r.size, r.av]); // the saved list: title, size, available, nothing else
 function sxFind(rows, q) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   return words.length ? rows.filter((r) => words.every((w) => r.key.includes(w))) : rows;
 }
 
-if (typeof module !== 'undefined') module.exports = { SX_BUILD, sxSavedOk, sxPollNext, sxPollDelay, sxSideDue, sxHealth, sxRows, sxSort, sxFind };
+if (typeof module !== 'undefined') module.exports = { SX_BUILD, sxSavedOk, sxPollNext, sxPollDelay, sxSideDue, sxHealth, sxRows, sxSort, sxFind, sxBand, sxSells, sxSaveRows };
 
 if (typeof document !== 'undefined') (() => {
   if (!sxBoot) { location.replace('/stock/'); return; } // the worker's scope is /stock/
@@ -143,12 +167,15 @@ if (typeof document !== 'undefined') (() => {
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   function makeRow() {
     const b = el('button', 'row'), a = el('span'); b.type = 'button'; b.setAttribute('aria-expanded', 'false');
-    b.p = [el('span', 't'), el('span', 's'), el('b'), el('i'), el('i')];
-    a.append(b.p[0], b.p[1]); b.append(a, b.p[2], b.p[3], b.p[4]);
+    b.p = [el('span', 't'), el('span', 's'), el('b'), el('i')];
+    a.append(b.p[0], b.p[1]); b.append(a, b.p[2], b.p[3]);
     return b;
   }
   function fold(b) { if (b.more) { b.more.remove(); b.more = null; b.setAttribute('aria-expanded', 'false'); } }
-  const moreText = (r) => `SKU ${r.sku || 'not given'}. Held for orders: ${r.held}.${r.p ? ` Sold in 7 days: ${r.p[0]}, in 30 days: ${r.p[1]}.` : ''}`;
+  function moreText(r) {
+    const sells = sxSells(r.p);
+    return `SKU ${r.sku || 'not given'}. Held for orders: ${r.held}.${/^sells/.test(sells) ? ` This size ${sells}, after returns.` : sells ? ' Too few sales to say how fast it sells.' : ''}`;
+  }
   const nodes = [];
   function draw() {
     const n = Math.min(shown, view.length);
@@ -158,7 +185,7 @@ if (typeof document !== 'undefined') (() => {
       const r = view[i]; let b = nodes[i];
       if (!b) { b = makeRow(); nodes.push(b); add.append(b); }
       if (b.r && b.r.id !== r.id) fold(b);
-      const v = [r.title, r.sku ? `${r.size} · ${r.sku}` : r.size, r.av, r.sold == null ? '' : r.sold, r.p ? (sxPace(r) / 100).toFixed(1) : ''];
+      const v = [r.title, [r.size, sxSells(r.p), r.sku].filter(Boolean).join(' · '), r.av, r.sold == null ? '' : r.sold];
       v.forEach((x, k) => { x = String(x); if (b.p[k].textContent !== x) b.p[k].textContent = x; });
       b.p[2].className = r.av <= 0 ? 'zero' : '';
       b.r = r; if (b.more) b.more.textContent = moreText(r);
@@ -227,9 +254,9 @@ if (typeof document !== 'undefined') (() => {
     if (n && sxKept(me, sxEnv())) setSaved('names', { uid: me.uid, at: now(), z: bytes(n.z), miss: [...have.miss] });
   }
   async function readPace() { const p = await rec(SUM + 'pace'); if (p) { have.pace = await unpack(p.z); paceV = p.v; } }
-  function keep() { // the saved list: title, size, available and the time, nothing else
+  function keep() {
     if (!allowed() || !sxKept(me, sxEnv())) return;
-    setSaved('list', { uid: me.uid, at: now(), off, stock_at: have.sync.stock_at, rows: sxSort(all, 'fast').slice(0, 100).map((r) => [r.title, r.size, r.av]) });
+    setSaved('list', { uid: me.uid, at: now(), off, stock_at: have.sync.stock_at, rows: sxSaveRows(all) });
   }
   function failed(e) {
     if (closed) return;

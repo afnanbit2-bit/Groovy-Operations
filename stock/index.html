@@ -71,7 +71,8 @@ async function sxPost(url, body, head) { // a text or form body and no headers: 
   return r.json();
 }
 // A reader that uses the kept key. ask(paths, head): the records in order, null = there is none; head = called when the answer begins to arrive.
-// The key travels in $httpHeaders, as Firebase's own channel sends it: a header would cost one more round trip.
+// The key travels in $httpHeaders in the address (production took it on 26 Dec 2026; it is not a documented promise): a header would cost one more
+// round trip. If Google ever refuses it, app.js reads through Firebase instead. Never log or show this address.
 async function sxReader(user) {
   const k = user.keys, fresh = k.expirationTime > Date.now() + 60000;
   const key = fresh ? k.accessToken : (await sxPost(`https://securetoken.googleapis.com/v1/token?key=${SX_FIREBASE.apiKey}`, new URLSearchParams({ grant_type: 'refresh_token', refresh_token: k.refreshToken }))).id_token;
@@ -118,9 +119,9 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .sort{display:flex;gap:6px}
 .sort button,#clear,#again{height:44px;padding:0 14px;border:0;border-radius:8px;background:var(--btn);font-size:14px}
 .sort button[aria-pressed=true]{background:var(--on);color:var(--onText)}
-.row,.cols{display:grid;grid-template-columns:minmax(0,1fr) 52px 48px 48px;gap:8px;width:100%;align-items:center}
+.row,.cols{display:grid;grid-template-columns:minmax(0,1fr) 52px 48px;gap:8px;width:100%;align-items:center}
 .cols{color:var(--soft);font-size:13px;line-height:1.2;padding:6px 0;align-items:end}
-@media (min-width:700px){.row,.cols{grid-template-columns:minmax(0,1fr) 100px 100px 100px}}
+@media (min-width:700px){.row,.cols{grid-template-columns:minmax(0,1fr) 100px 100px}}
 .cols span+span,.row b,.row i{text-align:right;font-style:normal;font-variant-numeric:tabular-nums}
 main{padding:0 16px}
 .row{min-height:56px;padding:8px 0;border:0;border-bottom:1px solid var(--line);background:none;text-align:left}
@@ -152,7 +153,7 @@ footer{padding:16px;color:var(--soft);font-size:12px}
 </div>
 </div>
 <div id="count"></div>
-<div class="cols"><span>Article</span><span>Stock</span><span>Sold today</span><span>Sold a day</span></div>
+<div class="cols"><span>Article</span><span>Stock</span><span>Sold today</span></div>
 </div>
 </header>
 <main>
@@ -162,6 +163,6 @@ footer{padding:16px;color:var(--soft);font-size:12px}
 <div id="end"></div>
 </main>
 <footer id="foot"></footer>
-<script src="/stock/app.js?v=b286ca3e63e5"></script>
+<script src="/stock/app.js?v=81061ee9b742"></script>
 </body>
 </html>

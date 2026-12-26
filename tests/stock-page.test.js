@@ -127,19 +127,25 @@ module.exports=async function(){
   st=A.sxPollNext(st,{stock_at:1000,rev:5},1950);s.eq('nothing new: 60 s',d(st,1950),60);
   st=A.sxPollNext(st,{stock_at:1900,rev:6},2700);s.eq('new stock: from the start again',d(st,2700),145);
   s.eq('opened when the stock is already old: 60 s, not at once',d(A.sxPollNext(null,{stock_at:1000,rev:5},9000),9000),60);
-  s.eq('orders saved without new stock is not new stock',A.sxPollNext({stock_at:1000,rev:5,tries:2},{stock_at:1000,rev:6},2000).tries,3);
-  s.eq('a stock time in the future never waits longer than 945 s',d({stock_at:99999,rev:1,tries:0},1000),945);
+  s.eq('orders saved without new stock is not new stock',A.sxPollNext({stock_at:1000,rev:5,tries:2,was:[0,0,0],late:0,n:0},{stock_at:1000,rev:6},2000).tries,3);
+  s.eq('a stock time in the future never waits longer than 945 s',d({stock_at:99999,rev:1,tries:0,late:0,n:0},1000),945);
 
   // one screen, from `open`, against saves; gives the slowest look and the reads of `sync` (rnd: 0 or 1 = the ends of the chance)
   const screen=(saves,open,end,rnd)=>{let t=open,q=null,worst=0,asks=0;const seen=new Set();while(t<end){const have=saves.filter(x=>x.save<=t).pop();asks++;for(const x of saves)if(x.save<=t&&!seen.has(x)){seen.add(x);if(x.save>open)worst=Math.max(worst,t-x.save);}
     q=A.sxPollNext(q,{stock_at:have.at,rev:have.at},t);t+=A.sxPollDelay(q,t,rnd());}return{worst,asks};};
   const T0=1800000000,day=(skip,late)=>{const o=[];for(let k=0;k<=40;k++)if(!skip(k))o.push({at:T0+k*900+(k*7%17),save:T0+k*900+(k*7%17)+15+(k*11%28)+(late?late(k):0)});return o;}; // starts 37 to 54 s after the quarter, as seen live on 26 Dec 2026
-  const W={'every run':[()=>false],'one run skipped':[k=>k===5],'eight skipped':[k=>k%5===4],'every second skipped':[k=>k%2===1],'five hours nothing':[k=>k>5&&k<27],'nothing all day':[k=>k>0],'some runs 5 minutes late':[()=>false,k=>k%10===5?300:0]};
+  const W={'every run':[()=>false],'one run skipped':[k=>k===5],'eight skipped':[k=>k%5===4],'every second skipped':[k=>k%2===1],'five hours nothing':[k=>k>5&&k<27],'nothing all day':[k=>k>0],'some runs 5 minutes late':[()=>false,k=>k%10===5?300:0],'every run 5 minutes late':[()=>false,k=>k?300:0],'on time, then 5 minutes late from the middle':[()=>false,k=>k<20?0:300]};
   for(const n in W){let worst=0,asks=0;for(let i=0;i<60;i++){const x=screen(day(...W[n]),T0+60+i*14,T0+36000,i===0?()=>0:i===1?()=>1:()=>((i*7919+asks*104729)%1000)/1000);worst=Math.max(worst,x.worst);asks=Math.max(asks,x.asks);}
     s.ok(`${n}: new stock on the screen within 120 s`,worst<=120,worst);
     const runs=day(...W[n]).length,reads=asks+runs-1+7+3*10; // + stock once a run, the rest of the first open, the health records once an hour
     s.ok(`${n}: at most 150 reads for one screen in 10 hours (6,000 for 40)`,reads<=150,reads);}
-  s.eq('without spare questions: twice around the time a run is due, then not before the next',[0,59,60,500].map(p=>d({stock_at:0,tries:9,spare:0},1845+p)).join(),'60,60,840,400');
+  // the real lateness is learned from three runs in a row, and forgotten when the runs are on time again
+  const learn=late=>{let t=T0+100,q=null;const S=day(()=>false,late);const o=[];let k=-1;while(t<T0+18000){const have=S.filter(x=>x.save<=t).pop();q=Object.assign(A.sxPollNext(q,{stock_at:have.at,rev:1},t),{t});if(S.indexOf(have)!==k){k=S.indexOf(have);o[k]=q.late;}t+=A.sxPollDelay(q,t,.5);q.t=t;}return o;};
+  let le=learn(k=>k?300:0);s.ok('two late runs change nothing, after three it waits as long as the stock was late',!le[1]&&!le[2]&&le[3]>250&&le[3]<350,le.slice(0,5).join());
+  le=learn(k=>k===4||k===5?300:0);s.ok('two late runs alone: never',le.every(x=>!x),le.join());
+  le=learn(k=>k&&k<8?300:0);s.ok('on time again: noticed within 4 runs',le[7]>250&&!le[12],le.join());
+  s.eq('a long time without a question says nothing about lateness',A.sxPollNext({stock_at:T0,tries:3,spare:9,asked:T0+950,was:[0,0,0],late:0,n:3},{stock_at:T0+900},T0+1700).was.join(),'0,0,0');
+  s.eq('without spare questions: twice around the time a run is due, then not before the next',[0,59,60,500].map(p=>d({stock_at:0,tries:9,spare:0,late:0,n:0},1845+p)).join(),'60,60,840,400');
   let sp=A.sxPollNext(null,{stock_at:T0},T0+2000);for(let i=0;i<60;i++)sp=A.sxPollNext(sp,{stock_at:T0},T0+2000+i);
   s.eq('spare questions are used up',sp.spare,0);
   s.eq('and given back the next day (PKT)',A.sxPollNext(sp,{stock_at:T0},T0+88000).spare>=A.SX_SPARE-1,true);
@@ -158,6 +164,17 @@ module.exports=async function(){
   s.eq('by name',ids(A.sxSort(rows,'name')),'a,b,c');
   s.eq('search: all words, any order, SKU too',[ids(A.sxFind(rows,' m ALPHA')),ids(A.sxFind(rows,'be-s')),ids(A.sxFind(rows,'xx')),A.sxFind(rows,'  ').length].join('|'),'a|b||3');
 
+  s.section('how fast a size sells');
+  const B=(p,d)=>JSON.stringify(A.sxBand(p,d));
+  s.eq('the range, worked out by hand (returns report, 26 Dec 2026)',[B(133,30),B(134,30),B(26,30),B(200,7),B(0,0),B(-5,30)].join(),'[115,151],[119,149],null,[164,236],null,null');
+  const P=(pace,days,first)=>[1,2,pace,days,134,first===undefined?20700:first,20810,0,0];
+  s.eq('always from and to, rounded outwards',[A.sxSells(P(133,30)),A.sxSells(P(27,30)),A.sxSells(P(900,30))].join('|'),'sells 1.1 to 1.6 a day|sells 0.2 to 0.4 a day|sells 8.0 to 10.0 a day');
+  s.eq('fewer than 8 pieces',A.sxSells(P(26,30)),'too few sales to say');
+  s.eq('no pace record, no line in it, no sale: nothing',[A.sxSells(null),A.sxSells(undefined),A.sxSells(P(0,30,null))].join('|'),'||');
+  let one=0;for(let p=1;p<3000;p+=7)for(const n of[1,7,30]){const m=/^sells (\d+\.\d) to (\d+\.\d) a day$/.exec(A.sxSells(P(p,n)));if(m?!(+m[1]<p/100&&p/100<+m[2]):p*n>=800)one++;}
+  s.eq('the middle is inside, low is under high',one,0);
+  s.eq('the saved list holds title, size and stock, no pace',JSON.stringify(A.sxSaveRows(rows)),'[["Beta","S",0],["Alpha","M",5],["New size, or not on sale","c",9]]');
+
   s.section('files');
   const html=rd('stock/index.html'),app=rd('stock/app.js'),fb=rd('stock/fb.js'),sw=rd('stock/sw.js');
   const swFiles=JSON.parse(/const FILES = (\[[^\]]*\])/.exec(sw)[1].replace(/'/g,'"'));
@@ -174,6 +191,10 @@ module.exports=async function(){
   s.no('fb.js holds no full Firestore: no device copy, no listener',/persistentLocalCache|IndexedDbPersistence|onSnapshot/.test(fb.replace(/^\/\*[\s\S]*?\*\//,'')));
   s.eq('the same Firebase project as the app',/apiKey: '([^']+)'/.exec(html)[1],/apiKey:'(AIza[^']+)'/.exec(rd('index.html'))[1]);
   s.no('text only: nothing is put on the page as HTML',/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/.test(app+html));
+  s.no('the pace is not asked for with the first rows',A.SX_FIRST.join().includes('pace'));
+  const up=app.slice(app.indexOf('async function update()'));s.ok('it is read after the first rows and all names are on the page',up.indexOf("mark('fresh')")>0&&up.indexOf('await readPace()')>up.indexOf("mark('all')"));
+  const block=/\[\[headers\]\]\s+for = "\/stock\/\*"\s+\[headers\.values\]\n((?:    .*\n)+)/.exec(rd('netlify.toml'));
+  s.eq('headers of /stock/*',block&&block[1].trim().split(/\n\s*/).join('|'),'X-Frame-Options = "DENY"|Referrer-Policy = "no-referrer"|X-Content-Type-Options = "nosniff"');
   s.no('the page has no sign-in form',/type="password"|<form/.test(html)||/signInWith/.test(app+html));
   const main=[rd('index.html'),rd('sw.js').replace(/function isStockPage\(url\) \{[\s\S]*?\n\}/,''),rd('netlify.toml'),...fs.readdirSync(path.join(ROOT,'js')).filter(f=>f.endsWith('.js')).map(f=>rd('js/'+f))].join('\n');
   s.no('no link and no script tag in the main app, not in its precache',/["'`(]\/?stock\/(?:index|app|fb|sw|["'`])/.test(main));
