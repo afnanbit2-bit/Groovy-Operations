@@ -768,7 +768,7 @@ window.gpnRegRemove = function (k) {
 function gpnOpenAttr(id) { return ' onclick="window.gpnOpen(\'' + _gpnSid(id) + '\')" role="button" tabindex="0" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();window.gpnOpen(\'' + _gpnSid(id) + '\')}"'; }
 
 /* ── wiring (load time) ─────────────────────────────────────────────────────────────────────────────────────────────────── */
-// startApp wrap: the same capture-then-call pattern js/boards.js and js/patterns.js use for their deep links.
+// startApp wrap: the same capture-then-call pattern js/boards.js uses for its deep links.
 const _gpnOrigStartApp=window.startApp;
 if (typeof _gpnOrigStartApp === 'function') {
   window.startApp = async function () {

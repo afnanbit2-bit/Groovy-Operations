@@ -415,7 +415,7 @@ async function wiring(s){
     // fail closed: a data layer that did not parse hides every route
     const b=harness.loadApp({files:['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js'],currentPage:'dashboard',globals:{localStorage:LS}});
     b.run('session='+J(USERS.afnan));b.run('buildNav()');
-    s.ok('without js/ph-data.js loaded, no route to Production Ops appears (typeof guard fails closed)',!/prod-ops/.test(b.el('sidebar').innerHTML||'')&&/Pattern Hub|Inventory Intel|Dashboard/.test(b.el('sidebar').innerHTML||''));
+    s.ok('without js/ph-data.js loaded, no route to Production Ops appears (typeof guard fails closed)',!/prod-ops/.test(b.el('sidebar').innerHTML||'')&&/Inventory Intel|Dashboard/.test(b.el('sidebar').innerHTML||''));
   }
   const shared=read('js/shared.js'),hrm=read('js/hrm.js');
   s.ok('renderPage has ONE line for it: id===prod-ops -> phRenderPage behind typeof',(shared.match(/id==='prod-ops'/g)||[]).length===1&&/else if\(id==='prod-ops'\)\{if\(typeof phRenderPage==='function'\)phRenderPage\(id\);else m\.innerHTML=/.test(shared));
