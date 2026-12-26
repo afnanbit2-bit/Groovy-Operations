@@ -884,3 +884,18 @@
 - Review, open: answers carry no Content-Length from us; whether Netlify then sends them chunked to the K40 clock is unknown. Compare /iclock/getrequest headers, preview against live, before merging.
 ### Next
 - Push, open a deploy preview, check /iclock/, sign-in to /hrm/, one background job, then merge.
+
+## Hidden stock page /stock/: taps and place in the list (26 Dec 2026, branch claude/sync-gaps-page)
+### Goal
+- Repair the failures of the official speed round (results: project files, sync-plan/gap-results/page/official and official-2).
+### Decisions
+- Each sort order is made once and kept (`orders`, stock/app.js); a tap looks it up. The orders not yet asked for are made one at a time while the page rests. New stock for the same sizes goes into the rows that are there (`sxRenew`).
+- `low` and `fast` sort rows that are already in name order (stable sort), so they compare numbers only.
+- 20 rows are drawn at a time (was 40). Another search or order starts at the top.
+- New stock while somebody reads (scrolled down, or a row is open): the sizes drawn stay in their places with new numbers (`sxHold`); the new order comes at the top of the page, with the next tap on an order, or with a search.
+- The search text of a row is made when first needed (`sxKey`).
+### Gotchas
+- The lost place came from the order "Low stock", not from opened rows: another size took each place, and titles of one or two lines moved the page by 21 px. The same loss with no movement (another row under the finger) was not seen by the old test.
+- Made ahead in the first bytes of the page, the connections to Google start no earlier in the bench: tried, taken out.
+### Files touched
+- stock/app.js, stock/index.html and stock/sw.js (only version numbers), tests/stock-page.test.js.

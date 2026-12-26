@@ -162,6 +162,27 @@ module.exports=async function(){
   s.eq('before the pace is in: by rank, then as they come, unnamed last',ids(A.sxSort(A.sxRows(Object.assign({n:[1,0]},stock),Object.assign({n:['New','S','N']},names),first,null),'fast')),'b,a,n,c');
   s.eq('low stock first',ids(A.sxSort(rows,'low')),'b,a,c');
   s.eq('by name',ids(A.sxSort(rows,'name')),'a,b,c');
+  // the orders as they were before each was made once: every comparison down to the name
+  const big=[];for(let i=0;i<900;i++)big.push([String(5000+(i*7919)%900),(i*31)%7,(i*17)%5?[0,0,(i*13)%11*100]:null,i%50?['T'+(i*37)%60,'M','K'+i]:null]);
+  const bs={},bn={},bp={};for(const[id,av,p,n]of big){bs[id]=[av];if(n)bn[id]=n;if(p)bp[id]=p;}const bf=big.filter(b=>b[3]).slice(0,40).map(b=>[b[0],b[3][0],b[3][1]]);
+  const br=A.sxRows(bs,bn,bf,bp),bN=A.sxSort(br,'name'),k=r=>`${r.title} ${r.size} ${r.sku} ${r.id}`.toLowerCase(),pc=r=>r.p?r.p[2]:0,nm=(a,b)=>(b.named-a.named)||(k(a)<k(b)?-1:1);
+  s.eq('900 sizes, many equal: by name',ids(bN),ids(br.slice().sort(nm)));
+  s.eq('low stock: then the faster one, then the name',ids(A.sxSort(bN,'low')),ids(br.slice().sort((a,b)=>(b.named-a.named)||(a.av-b.av)||(pc(b)-pc(a))||nm(a,b))));
+  s.eq('fast: the first ones, then the pace, then the name',ids(A.sxSort(bN,'fast')),ids(br.slice().sort((a,b)=>(a.rank-b.rank)||(pc(b)-pc(a))||nm(a,b))));
+  s.section('new stock on an open page');
+  const old=A.sxRows(stock,names,first,pace),was=old.slice();
+  s.ok('same sizes: the same rows get the new numbers',A.sxRenew(old,{a:[1,2,3],b:[4],c:[0,0]})&&old.every((r,i)=>r===was[i]));
+  s.eq('all three numbers',old.map(r=>[r.id,r.av,r.held,r.sold].join(' ')).join(),'a 1 2 3,b 4 0 0,c 0 0 0');
+  s.no('one size more: the rows are made new',A.sxRenew(old,{a:[1],b:[1],c:[1],d:[1]}));
+  s.no('one size less',A.sxRenew(old,{a:[1],b:[1]}));
+  s.no('one size in place of another',A.sxRenew(old,{a:[9],b:[9],d:[9]}));
+  s.eq('and nothing was changed then',old.map(r=>r.av).join(),'1,4,0');
+  s.no('no rows yet',A.sxRenew([],{}));
+  const R5=['a','b','c','d','e'].map(id=>({id}));
+  s.eq('somebody reads c, a: they stay, the others follow in the new order',ids(A.sxHold(R5,['c','a'])),'c,a,b,d,e');
+  s.eq('a size that is gone leaves no hole',ids(A.sxHold(R5,['c','x','a'])),'c,a,b,d,e');
+  const src=rd('stock/app.js'),sorts=src.split(/[^\w]sxSort\(/).length-1;
+  s.eq('sorted in one place only, and kept there',[sorts,/orders\[how\] \|\| \(orders\[how\] = sxSort\(/.test(src)].join(),'2,true'); // 2 = the function and order()
   s.eq('search: all words, any order, SKU too',[ids(A.sxFind(rows,' m ALPHA')),ids(A.sxFind(rows,'be-s')),ids(A.sxFind(rows,'xx')),A.sxFind(rows,'  ').length].join('|'),'a|b||3');
 
   s.section('how fast a size sells');
@@ -173,7 +194,9 @@ module.exports=async function(){
   s.eq('no pace record, no line in it, no sale: nothing',[A.sxSells(null),A.sxSells(undefined),A.sxSells(P(0,30,null))].join('|'),'||');
   let one=0;for(let p=1;p<3000;p+=7)for(const n of[1,7,30]){const m=/^sells (\d+\.\d) to (\d+\.\d) a day$/.exec(A.sxSells(P(p,n)));if(m?!(+m[1]<p/100&&p/100<+m[2]):p*n>=800)one++;}
   s.eq('the middle is inside, low is under high',one,0);
-  s.eq('the saved list holds title, size and stock, no pace',JSON.stringify(A.sxSaveRows(rows)),'[["Beta","S",0],["Alpha","M",5],["New size, or not on sale","c",9]]');
+  s.eq('the saved list holds title, size and stock, no pace',JSON.stringify(A.sxSaveRows(A.sxSort(rows,'fast'))),'[["Beta","S",0],["Alpha","M",5],["New size, or not on sale","c",9]]');
+
+  s.ok('and it is taken from the order of the fastest',rd('stock/app.js').includes("sxSaveRows(order('fast'))"));
 
   s.section('files');
   const html=rd('stock/index.html'),app=rd('stock/app.js'),fb=rd('stock/fb.js'),sw=rd('stock/sw.js');

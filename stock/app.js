@@ -11,7 +11,7 @@
  * - A change to index.html, app.js or fb.js needs a new BUILD here and in stock/sw.js; tests/stock-page.test.js says which one.
  * The functions named sx* are pure and also load in node (sxGate, sxKept, sxKeyOk: in index.html). */
 'use strict';
-const SX_BUILD = '478492880d45';
+const SX_BUILD = '0474f7a6b593';
 const SX_LIST_AGE = 12 * 3600, SX_NAMES_AGE = 24 * 3600;
 
 function sxSavedOk(list, user, env, now) {
@@ -89,15 +89,16 @@ function sxHealth(sync, sync_err, night, now, names) {
 // Only sizes in `stock` are shown. A size without a name is shown with its number, never hidden:
 // it is newer than the last night's names, or its product is not active (the names hold active products only).
 function sxRows(stock, names, first, pace) {
-  const out = [], rank = new Map(first.map((f, i) => [f[0], i])), short = new Map(first.map((f) => [f[0], f]));
-  for (const id in stock) {
-    const s = stock[id], n = names && names[id], f = short.get(id), p = pace && pace[id];
-    if (!names && !f) continue; // names are on the way
+  const out = [], top = new Map(first.map((f, i) => [f[0], i]));
+  for (const id of names ? Object.keys(stock) : first.map((f) => f[0])) { // without the names: only the first ones, the rest is on the way
+    const s = stock[id]; if (!s) continue;
+    const n = names && names[id], rank = top.get(id), f = n || rank == null ? null : first[rank], p = pace && pace[id];
     const title = n ? n[0] : f ? f[1] : 'New size, or not on sale', size = n ? n[1] : f ? f[2] : id, sku = (n && n[2]) || '';
-    out.push({ id, title: String(title), size: String(size), sku: String(sku), named: !!(n || f), av: s[0], held: s[1] || 0, sold: s[2] || 0, p, rank: rank.has(id) ? rank.get(id) : 1e9, key: `${title} ${size} ${sku} ${id}`.toLowerCase() });
+    out.push({ id, title: String(title), size: String(size), sku: String(sku), named: !!(n || f), av: s[0], held: s[1] || 0, sold: s[2] || 0, p, rank: rank == null ? 1e9 : rank, key: '' });
   }
   return out;
 }
+const sxKey = (r) => r.key || (r.key = `${r.title} ${r.size} ${r.sku} ${r.id}`.toLowerCase()); // the text a search looks in; made when first needed, so the first rows do not wait for it
 // How fast a size sells: always a range, never one number (docs/claude/shopify-live-sync.md). [pieces kept in the window, at least, %]: how far
 // the pace of ONE size can be off because of returns, 9 times in 10 (nights 1 Apr to 15 Jul 2026; 95% on later nights). A change in demand is not in it.
 const SX_BAND = [[40, 11], [16, 13], [8, 18]];
@@ -112,29 +113,41 @@ function sxSells(p) {
   return b ? `sells ${(Math.floor(b[0] / 10) / 10).toFixed(1)} to ${(Math.ceil(b[1] / 10) / 10).toFixed(1)} a day` : 'too few sales to say';
 }
 const sxPace = (r) => (r.p ? r.p[2] || 0 : 0);
-const sxByName = (a, b) => (b.named - a.named) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+// 'low' and 'fast' want rows that are in the order of the names already: equal ones stay in that order, and only numbers are compared
 function sxSort(rows, how) {
-  const by = how === 'low' ? (a, b) => (b.named - a.named) || (a.av - b.av) || (sxPace(b) - sxPace(a)) || sxByName(a, b)
-    : how === 'name' ? sxByName
+  const by = how === 'low' ? (a, b) => (b.named - a.named) || (a.av - b.av) || (sxPace(b) - sxPace(a))
+    : how === 'name' ? (a, b) => (b.named - a.named) || (sxKey(a) < sxKey(b) ? -1 : a.key > b.key ? 1 : 0)
       : !rows.some((r) => r.p) ? (a, b) => (a.rank - b.rank) || (b.named - a.named) // the pace is still on its way: the first 200 have their rank
-        : (a, b) => (a.rank - b.rank) || (sxPace(b) - sxPace(a)) || sxByName(a, b);
+        : (a, b) => (a.rank - b.rank) || (sxPace(b) - sxPace(a));
   return rows.slice().sort(by);
 }
-const sxSaveRows = (rows) => sxSort(rows, 'fast').slice(0, 100).map((r) => [r.title, r.size, r.av]); // the saved list: title, size, available, nothing else
+// new stock for the same sizes goes into the rows that are there. false = other sizes, the rows must be made new
+function sxRenew(rows, stock) {
+  if (!rows.length || Object.keys(stock).length !== rows.length || rows.some((r) => !stock[r.id])) return false;
+  for (const r of rows) { const s = stock[r.id]; r.av = s[0]; r.held = s[1] || 0; r.sold = s[2] || 0; }
+  return true;
+}
+// somebody reads in the middle of the list: the sizes drawn there (ids) stay in their places, the others follow in the new order
+function sxHold(rows, ids) {
+  const at = new Map(ids.map((id) => [id, null]));
+  for (const r of rows) if (at.has(r.id)) at.set(r.id, r);
+  return [...at.values()].filter(Boolean).concat(rows.filter((r) => !at.has(r.id)));
+}
+const sxSaveRows = (fast) => fast.slice(0, 100).map((r) => [r.title, r.size, r.av]); // the saved list, from the order 'fast': title, size, available, nothing else
 function sxFind(rows, q) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  return words.length ? rows.filter((r) => words.every((w) => r.key.includes(w))) : rows;
+  return words.length ? rows.filter((r) => words.every((w) => sxKey(r).includes(w))) : rows;
 }
 
-if (typeof module !== 'undefined') module.exports = { SX_BUILD, sxSavedOk, sxPollNext, sxPollDelay, sxSideDue, sxHealth, sxRows, sxSort, sxFind, sxBand, sxSells, sxSaveRows };
+if (typeof module !== 'undefined') module.exports = { SX_BUILD, sxSavedOk, sxPollNext, sxPollDelay, sxSideDue, sxHealth, sxRows, sxSort, sxRenew, sxHold, sxFind, sxBand, sxSells, sxSaveRows };
 
 if (typeof document !== 'undefined') (() => {
   if (!sxBoot) { location.replace('/stock/'); return; } // the worker's scope is /stock/
-  const $ = (id) => document.getElementById(id), list = $('list'), STEP = 40;
+  const $ = (id) => document.getElementById(id), list = $('list'), STEP = 20; // rows drawn at a time: one screen
   const t = window.SX = { build: SX_BUILD, times: {} }; // the page's own seconds, also in the footer
   let off = 0, me = null, fb = null, auth = null, db = null, timer = 0, busy = false, touched = false, closed = false;
   let have = { sync: null, stock: null, names: null, first: null, pace: null, night: undefined, err: undefined, nerr: null }, poll = null;
-  let all = [], view = [], shown = STEP, sort = 'fast', saved = null, stockAt = 0, trouble = '';
+  let all = [], orders = {}, from = {}, view = [], shown = STEP, held = false, prep = 0, sort = 'fast', saved = null, stockAt = 0, trouble = '';
   const now = () => Math.floor(Date.now() / 1000 + off);
   const mark = (k) => requestAnimationFrame(() => { if (!t.times[k]) { t.times[k] = Math.round(performance.now()); foot(); } });
 
@@ -177,6 +190,13 @@ if (typeof document !== 'undefined') (() => {
     return `SKU ${r.sku || 'not given'}. Held for orders: ${r.held}.${/^sells/.test(sells) ? ` This size ${sells}, after returns.` : sells ? ' Too few sales to say how fast it sells.' : ''}`;
   }
   const nodes = [];
+  // `all` in the order of each button: made once, then a tap only looks it up. from = the records that `all` was made with
+  const order = (how) => orders[how] || (orders[how] = sxSort(how === 'name' || (how === 'fast' && !have.pace) ? all : order('name'), how));
+  function prepare() { // the orders nobody has asked for yet, one at a time, while nothing else happens
+    clearTimeout(prep);
+    prep = setTimeout(() => { const how = ['name', 'low', 'fast'].find((h) => !orders[h]); if (how && all.length && !saved) { order(how); prepare(); } }, 200);
+  }
+  const reading = () => scrollY > 0 || nodes.some((b) => b.more);
   function draw() {
     const n = Math.min(shown, view.length);
     while (nodes.length > n) { const b = nodes.pop(); fold(b); b.remove(); }
@@ -191,21 +211,29 @@ if (typeof document !== 'undefined') (() => {
       b.r = r; if (b.more) b.more.textContent = moreText(r);
     }
     if (add.childNodes.length) list.append(add);
-    const q = $('q').value.trim(), whole = !saved && have.names, total = have.stock ? Object.keys(have.stock).length : 0;
+    const q = $('q').value.trim(), whole = !saved && have.names, total = have.n || 0;
     $('count').textContent = saved ? `First ${view.length} sizes of the saved list` : whole ? (q ? `${view.length} of ${total} sizes` : `${total} sizes`) : `First ${view.length} of ${total} sizes. Still loading the rest…`;
     if (q && !whole) say('Still loading all sizes. The search is not complete yet.');
     else if (q && !view.length) say('No size found.');
     else if (!view.length && whole) say('The stock record is empty.');
     else say('');
   }
-  function refresh() { view = sxFind(all, $('q').value); draw(); }
+  function refresh(hold) {
+    view = sxFind(saved ? all : order(sort), $('q').value); held = !!hold;
+    if (hold) {
+      view = sxHold(view, nodes.map((b) => b.r.id));
+      let i = 0; for (const b of nodes.splice(0)) if (view[i] && view[i].id === b.r.id) { nodes.push(b); i++; } else { fold(b); b.remove(); } // a size that is gone takes its own row away
+    }
+    draw();
+  }
+  function again() { shown = STEP; if (scrollY > 0) scrollTo(0, 0); refresh(); } // another search or order: from the top
   function say(text, act) { // act: 'open' = link to the app, 'again' = button
     const m = $('msg'); m.textContent = text; m.hidden = !text;
     if (act === 'open') { const a = el('a', '', 'Open Groovy Ops'); a.href = '/'; m.append(' ', a); }
     if (act === 'again') { const b = el('button', '', 'Try again'); b.id = 'again'; b.type = 'button'; b.onclick = () => location.reload(); m.append(b); }
   }
   function hideRows() {
-    all = []; view = []; saved = null; stockAt = 0;
+    all = []; orders = {}; from = {}; view = []; saved = null; stockAt = 0; clearTimeout(prep);
     while (nodes.length) nodes.pop();
     list.textContent = ''; $('tools').hidden = true; $('health').hidden = true; $('q').value = '';
   }
@@ -231,11 +259,18 @@ if (typeof document !== 'undefined') (() => {
   const SUM = 'shopify_article_summary/', META = 'shopify_sync_meta/';
   let stockV = -1, paceV = -1, sideAt = 0;
 
-  function build() { all = sxSort(sxRows(have.stock, have.names, have.first || [], have.pace), sort); saved = null; stockAt = have.sync.stock_at; $('tools').hidden = false; refresh(); top(); }
+  function build() {
+    const hold = !saved && reading(), { stock, names, pace } = have;
+    if (from.names === names && (from.stock === stock || sxRenew(all, stock))) {
+      if (from.stock !== stock) orders.low = null;
+      if (from.pace !== pace) { for (const r of all) r.p = pace[r.id]; orders.low = orders.fast = null; }
+    } else { all = sxRows(stock, names, have.first || [], pace); orders = {}; }
+    from = { stock, names, pace }; saved = null; stockAt = have.sync.stock_at; $('tools').hidden = false; refresh(hold); top(); prepare();
+  }
   async function openStock(st, fi) {
     if (!st) return false;
     const [s, f] = await Promise.all([unpack(st.z), fi ? unpack(fi.z) : have.first]);
-    stockV = st.v; have.stock = s; have.first = f;
+    stockV = st.v; have.stock = s; have.n = Object.keys(s).length; have.first = f;
     return true;
   }
   // names: the saved copy is good for 24 h, unless a size came up that had no name-check yet
@@ -256,7 +291,7 @@ if (typeof document !== 'undefined') (() => {
   async function readPace() { const p = await rec(SUM + 'pace'); if (p) { have.pace = await unpack(p.z); paceV = p.v; } }
   function keep() {
     if (!allowed() || !sxKept(me, sxEnv())) return;
-    setSaved('list', { uid: me.uid, at: now(), off, stock_at: have.sync.stock_at, rows: sxSaveRows(all) });
+    setSaved('list', { uid: me.uid, at: now(), off, stock_at: have.sync.stock_at, rows: sxSaveRows(order('fast')) });
   }
   function failed(e) {
     if (closed) return;
@@ -310,19 +345,21 @@ if (typeof document !== 'undefined') (() => {
 
   // ── taps ──
   addEventListener('pointerdown', () => { touched = true; }, { capture: true, passive: true });
-  $('q').addEventListener('input', () => { touched = true; shown = STEP; $('clear').hidden = !$('q').value; refresh(); });
-  $('clear').onclick = () => { $('q').value = ''; $('clear').hidden = true; shown = STEP; refresh(); $('q').focus(); };
+  $('q').addEventListener('input', () => { touched = true; $('clear').hidden = !$('q').value; again(); });
+  $('clear').onclick = () => { $('q').value = ''; $('clear').hidden = true; again(); $('q').focus(); };
   document.querySelector('.sort').onclick = (e) => {
     const b = e.target.closest('button'); if (!b || saved) return;
     sort = b.dataset.sort; for (const x of b.parentNode.children) x.setAttribute('aria-pressed', String(x === b));
-    shown = STEP; all = sxSort(all, sort); refresh();
+    again();
   };
   list.onclick = (e) => {
     const b = e.target.closest('.row'); if (!b || saved) return;
     if (b.more) return fold(b);
     b.more = el('div', 'more', moreText(b.r)); b.after(b.more); b.setAttribute('aria-expanded', 'true');
   };
-  new IntersectionObserver((x) => { if (x[0].isIntersecting && shown < view.length) { shown += STEP; draw(); } }, { rootMargin: '600px' }).observe($('end'));
+  addEventListener('scroll', () => { if (held && !reading()) refresh(); }, { passive: true }); // back at the top: now the new order
+  const more = new IntersectionObserver((x) => { if (x[x.length - 1].isIntersecting && shown < view.length) { shown += STEP; draw(); more.unobserve($('end')); more.observe($('end')); } }, { rootMargin: '600px' }); // observe again = asks again, for a screen that is still not full
+  more.observe($('end'));
 
   // ── coming back, going away, changes made in another tab ──
   document.addEventListener('visibilitychange', () => {
