@@ -3198,6 +3198,37 @@ service cloud.firestore {
     match /ma_counters/{id}    { allow read, create, update: if isMasterAccounts(); allow delete: if false; }
     match /ma_feedback/{id}    { allow read, create, update: if isMasterAccounts(); allow delete: if false; }
 
+    // MONEY in Inventory Intel (Dec 2026): what an article costs. Read and written by the two owners only; no delete anywhere.
+    // One document a cell, id '<row>~<leg>'. Its history `v` grows by exactly one entry a write, signed by the writer; the
+    // earlier entries stay as they are. Fabric (leg 'fab') is typed by afnan only. Test: tests/rules-emulator-std-costs.js.
+    function stdCostOk(id, old) {
+      let d = request.resource.data;
+      let e = d.v[d.v.size() - 1];
+      return isMasterAccounts()
+        && d.keys().hasOnly(['k','leg','n','v'])
+        && d.leg in ['fab','sti','prn','emb','trm','dye','pkg','tot','del','rtn','run','ads','tgt']
+        && id == d.k + '~' + d.leg
+        && d.v == old.concat([e]) && d.v.size() <= 500
+        && (d.leg != 'fab' || maUser() == 'afnan')
+        && e.keys().hasOnly(['from','to','val','by','at'])
+        && e.by == maUser() && e.at is string && e.from is string
+        && (e.val == null || e.val is map || (e.val is number && e.val >= 0));
+    }
+    match /ma_std_costs/{id} {
+      allow read:   if isMasterAccounts();
+      allow create: if stdCostOk(id, []);
+      allow update: if stdCostOk(id, resource.data.v);
+      allow delete: if false;
+    }
+    // Shopify's recorded costs, loaded from a file: one document, replaced whole by either owner.
+    match /ma_std_base/{id} {
+      allow read: if isMasterAccounts();
+      allow create, update: if isMasterAccounts() && id == 'shopify'
+        && request.resource.data.keys().hasOnly(['type','v','made','from','to','shop','p','n','by','at'])
+        && request.resource.data.by == maUser();
+      allow delete: if false;
+    }
+
     // Documents. The id IS the number (JV-27-0001), minted in the same
     // transaction as the document.
     match /ma_journal/{docId} {
