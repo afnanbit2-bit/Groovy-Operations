@@ -165,7 +165,7 @@ module.exports=async function(){
     const k=Object.keys(r).find(x=>x.startsWith(label));s.ok('break "'+name+'" is caught',!!k&&r[k]!==true,label);
   };
   await brk('everyone may open the sections',"return typeof plibCanEdit==='function'&&plibCanEdit();","return true;",'for everyone else');
-  await brk('the rail shows the sections to all',"function _siSections(){return _siPlanCan()?_SI_SECTIONS:_SI_SECTIONS.filter(x=>!x.plan);}","function _siSections(){return _SI_SECTIONS;}",'for everyone else');
+  await brk('the rail shows the sections to all',"return _SI_SECTIONS.filter(x=>(p||!x.plan)&&(m||!x.money));}","return _SI_SECTIONS.filter(x=>!x.money);}",'for everyone else');
   await brk('a name is put in as markup',"<span><b>${_siEsc(it.name)}</b>","<span><b>${it.name}</b>",'escaping');
   await brk('a tab counts something else',"const count=k=>ok?`<span>${_stkpN(plan[sec][k].length)}</span>`:'';","const count=k=>ok?`<span>${_stkpN(plan[sec][k].length+1)}</span>`:'';",'counts');
   await brk('the rail says 0 while the count is not ready',"if(!b.ready)return null;","if(!p)return null;",'the rail has no number');

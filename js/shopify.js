@@ -1521,6 +1521,7 @@ function _siIgRepaint(){
     if(_siSection==='attention'&&typeof window._siNaRepaint==='function')window._siNaRepaint();
     else if(_siSection==='articles')_siAxRepaintAll();
     else if(_siPlanIs(_siSection))stkpPaint();
+    else if(_siMoneyIs(_siSection))stkmPaint();
     else _siRefreshContent();
   }catch(_){}
 }
@@ -1970,6 +1971,7 @@ const _SI_SECTIONS=[
   {id:'attention',label:'Needs Attention',badge:true,render:()=>_siNaSectionHtml()},
   {id:'articles',label:'Articles',render:()=>_siArticleExplorerSection()},
   {id:'skutable',label:'SKU Table',render:(m,rows)=>_siSkuTableSection(rows)},
+  {id:'money',label:'Money',short:'Rs',money:true,render:()=>stkmSectionHtml()},   // js/stock-money.js; money = only for the two of _siMoneyCan
 ];
 // Each sub-view names its parent section.
 const _SI_SUBVIEWS=[
@@ -1982,7 +1984,10 @@ const _SI_SUBVIEWS_NOMONEY=Object.freeze(['weekly','ignored']);
 // Make next and Sell off (js/stock-plan.js) are for the three who plan production. For anyone else the two sections do not exist: no rail item, no address.
 function _siPlanCan(){try{return typeof stkpCan==='function'&&stkpCan();}catch(e){return false;}}
 function _siPlanIs(id){return id==='make'||id==='sell';}
-function _siSections(){return _siPlanCan()?_SI_SECTIONS:_SI_SECTIONS.filter(x=>!x.plan);}
+// Money (js/stock-money.js) is for the two owners. For anyone else it does not exist: no rail item, no address, no read.
+function _siMoneyCan(){try{return typeof stkmCan==='function'&&stkmCan();}catch(e){return false;}}
+function _siMoneyIs(id){return id==='money'&&_siMoneyCan();}
+function _siSections(){const p=_siPlanCan(),m=_siMoneyCan();return _SI_SECTIONS.filter(x=>(p||!x.plan)&&(m||!x.money));}
 // What to restock and how many: ONE count (js/stock-calc.js, through js/stock-plan.js). These three are the only way this file reads it.
 const _SI_NO_COUNT={st:'none',plan:null,wait:true,ready:false,why:'the count is not loaded',own:true,link:''};
 function _siPlanBrief(quiet){return typeof stkpBrief==='function'?stkpBrief(quiet!==false):_SI_NO_COUNT;}
@@ -1992,6 +1997,7 @@ function _siPlanRepaint(){
   try{
     if(typeof document==='undefined'||!document.getElementById||!_siLoaded||!_siLoadAlive())return;
     if(_siPlanIs(_siSection)){stkpPaint();return;}
+    if(_siMoneyIs(_siSection)){stkmPaint();return;}
     const bar=document.getElementById('si-tab-bar'),el=document.getElementById('si-content');
     if(bar)bar.outerHTML=_siTabBar();
     if(_siSection==='skutable')_siRefreshSkuBody();
@@ -2023,9 +2029,9 @@ function _siLandingApply(){
 // THE section list for NAVIGATION: the tab bar and the takeover's left rail both read this, and it is derived from _SI_SECTIONS
 // (the one list), so a restructure edits _SI_SECTIONS only. `short` is the rail's collapsed monogram; absent, the label's first letters.
 // Sub-views (Weekly Close, Ignored under Today) are reached from the sub-bar under the tabs.
-function _siNavItems(){return _siSections().map(t=>({id:t.id,label:t.label,badge:!!t.badge,short:t.short,count:t.plan?stkpNavCount(t.id):null}));}
+function _siNavItems(){return _siSections().map(t=>({id:t.id,label:t.label,badge:!!t.badge,short:t.short,count:t.plan?stkpNavCount(t.id):t.money?stkmNavCount():null}));}
 // The id a deep link / address bar carries: the sub-view when one is open, else the section.
-function _siSecKey(){return _siPlanIs(_siSection)&&_siPlanCan()?stkpKey():_siSub||_siSection;}
+function _siSecKey(){return _siPlanIs(_siSection)&&_siPlanCan()?stkpKey():_siMoneyIs(_siSection)?stkmKey():_siSub||_siSection;}
 function _siTabBar(){
   const n=_siNaBadge();
   if(typeof _siTkPaintSoon==='function')_siTkPaintSoon();   // every repaint of the tab bar (switch, badge, history landing) repaints the takeover rail too
@@ -2134,7 +2140,7 @@ function _siTkOnPage(){   // called after every showPage: the page decides, neve
   const want=typeof currentPage!=='undefined'&&currentPage==='shopify-intel';
   if(want&&!_siTkOn)_siTkEnter();else if(!want&&_siTkOn)_siTkLeave();else if(want)_siTkSync();
 }
-window._siTkGo=function(id){if(_siPlanIs(id)&&_siPlanCan())stkpHome(id);window._siSwitchTab(id);_siTkSync();};
+window._siTkGo=function(id){if(_siPlanIs(id)&&_siPlanCan())stkpHome(id);else if(_siMoneyIs(id))stkmHome();window._siSwitchTab(id);_siTkSync();};
 window._siTkToggleRail=function(){
   _siTkMin=!_siTkMin;
   try{localStorage.setItem(_SI_TK_RAIL_KEY,_siTkMin?'min':'full');}catch(e){}
@@ -2146,17 +2152,17 @@ window._siTkExit=function(){   // never strands: the takeover is taken down FIRS
   _siTkLeave();
   try{if(typeof window.showPage==='function')window.showPage('dashboard');}catch(e){console.warn('[inventory] exit navigation failed:',e);}
 };
-function _siTkParseHash(){const m=_SI_TK_HASH.exec(String(typeof location!=='undefined'?location.hash||'':''));if(!m)return null;const r=_siSecResolve(m[1]||'today');return{section:r.sec,sub:r.sub,rest:_siPlanIs(r.sec)?m[2]||'':''};}
+function _siTkParseHash(){const m=_SI_TK_HASH.exec(String(typeof location!=='undefined'?location.hash||'':''));if(!m)return null;const r=_siSecResolve(m[1]||'today');return{section:r.sec,sub:r.sub,rest:_siPlanIs(r.sec)||_siMoneyIs(r.sec)?m[2]||'':''};}
 function _siTkConsumeHash(){
   const link=_siTkParseHash();
   if(!link||typeof session==='undefined'||!session||!_siTkAllowed())return false;   // fail closed: no session or not on the audience, nothing opens
   if(currentPage==='shopify-intel'&&_siLoaded&&typeof window._siSwitchTab==='function'){
-    const plan=_siPlanIs(link.section);if(plan)stkpRoute(link.section,link.rest);
+    const plan=_siPlanIs(link.section),money=_siMoneyIs(link.section);if(plan)stkpRoute(link.section,link.rest);else if(money)stkmRoute(link.rest);
     if(_siSection!==link.section||_siSub!==link.sub)window._siSwitchTab(link.sub||link.section);
-    else if(plan)stkpPaint();
+    else if(plan)stkpPaint();else if(money)stkmPaint();
     _siTkOnPage();return true;
   }
-  if(_siPlanIs(link.section))stkpRoute(link.section,link.rest);
+  if(_siPlanIs(link.section))stkpRoute(link.section,link.rest);else if(_siMoneyIs(link.section))stkmRoute(link.rest);
   _siSection=link.section;_siSub=link.sub;_siSecTouched=true;   // a deep link wins over the role landing
   if(typeof window.showPage==='function')window.showPage('shopify-intel');
   return true;
@@ -2657,6 +2663,7 @@ window._siToggleGroupSel=function(key,checked){
 };
 
 function _siRefreshContent(){
+  if(_siMoneyIs(_siSection)&&document.getElementById('stkm')&&stkmPaint())return;   // Money redraws itself in place: a box someone types in is kept
   const m=_siComputeMetrics();
   const skuRows=_siComputeSkuTable();
   const el=document.getElementById('si-content');
@@ -3218,7 +3225,7 @@ function _siAxEnsureHistory(force){
     clearTimeout(tmr);_siHistPromise=null;_siAxCache=null;
     if(typeof document!=='undefined'&&document.getElementById&&document.getElementById('si-ax-body'))_siAxRepaintBody();
     if(typeof _siNaOnHistory==='function')_siNaOnHistory();
-    if(_siPlanIs(_siSection)&&typeof stkpPaint==='function')stkpPaint();
+    if(_siPlanIs(_siSection)&&typeof stkpPaint==='function')stkpPaint();else if(_siMoneyIs(_siSection))stkmPaint();
   });
   return _siHistPromise;
 }
@@ -5491,7 +5498,7 @@ function _siPoPaint(){
   if(_siRestockWait){_siRestockWait=false;setTimeout(()=>{_siRestockRaise();},0);}   // the day's bell waited for this answer
   try{
     if(typeof document==='undefined'||!document.getElementById||!_siLoaded||!_siLoadAlive())return;
-    if(!_siPlanIs(_siSection)){if(_siPoSub.drawn===_siPoVer)return;_siPoSub.drawn=_siPoVer;}
+    if(!_siPlanIs(_siSection)&&!_siMoneyIs(_siSection)){if(_siPoSub.drawn===_siPoVer)return;_siPoSub.drawn=_siPoVer;}
     _siPlanRepaint();
   }catch(e){console.warn('[inventory] open POs, redraw:',e&&e.message);}
 }
