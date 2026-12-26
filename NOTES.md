@@ -1213,3 +1213,19 @@
 - stock/app.js (+ version numbers in stock/index.html, stock/sw.js), sw.js, tests/stock-page.test.js (start of the page on a stand-in screen).
 ### Gotchas
 - Not from this page's gate, was there before: a sign-out in the app in the same moment as /stock/ opens (about 100 to 150 ms, bench only) can be undone: the kept user is on the device again and the app is signed in again. Probably Firebase writing back the user it had just read (hypothesis, unverified). Not repaired.
+
+## HR collections in the nightly backup (26 Dec 2026, branch claude/hrm-backup-coverage)
+### Goal
+- The nightly export covers every HR collection, not only payroll_runs and payslips.
+### Decisions
+- `HRM_COLLECTIONS` (netlify/lib/hrm-firestore.js) = the same 33 as js/hrm-db.js and the portal's hrmDb.ts (it had 25: the 8 no function touches were missing).
+- `MA_BACKUP_COLLECTIONS` = 27 books and feeders + `HRM_COLLECTIONS` = 60 (was 29). Never type an HR name in ma-backup.js.
+### Files touched
+- netlify/lib/hrm-firestore.js, netlify/functions/ma-backup.js, tests/hrm-db-netlify.test.js, docs/claude/master-accounts.md, MASTER_ACCOUNTS_PLAN.md. No served file, so no CACHE_VERSION bump.
+### Gotchas
+- Firestore takes at most 100 collection ids per export (quotas page) and refuses a repeated one. A subcollection is exported only if its own id is listed.
+- With HRM_DB=1 the documents and size on the ma_backups row count the default export only (as before), so HR is not in those figures.
+- tools/migrations/hrm-second-db.js copies 22 collections and assumes the 8 start empty in hrm-db; the notes above list live rules for them, so check for live documents before the cutover (PR 202).
+### Next
+- Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
+- PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
