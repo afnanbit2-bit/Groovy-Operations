@@ -1,0 +1,117 @@
+{
+  "tool": "rules-publish",
+  "version": 2,
+  "mode": "publish",
+  "phase": "release",
+  "project": "groovy-gatepass",
+  "database": "(default)",
+  "status": "stopped",
+  "stop": "SIZE_CAP",
+  "exit": 14,
+  "startedAt": "2026-12-26T10:42:00.129Z",
+  "request": {
+    "id": "20261226-1013utc-afnan-stdcosts",
+    "source": "rules-publish-requests/20261226-1013utc-afnan-stdcosts.json @ 9c6751c9c6a0259ff23077d66f2cd0953b395706"
+  },
+  "who": "Afnan's Claude",
+  "what": "Money in Inventory Intel: costs collections ma_std_costs and ma_std_base, owners (afnan, ammar) only, fabric typed by afnan only",
+  "warnings": [
+    "[W] 2068:27 Ternary operator result if condition is true has a different type than if condition is false."
+  ],
+  "steps": [
+    "authenticated as rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+    "live: md5 dc0c49a2d5e89701cbd95558e6e0085c, 143,852 B, projects/groovy-gatepass/rulesets/1fda95de-03c3-4c57-b679-1a50c4d350a4, released 2026-12-23T12:33:21.424307Z, published by Ammar's Claude",
+    "rollback copy saved: ROLLBACK-live-20261226-1042utc-dc0c49a2.rules",
+    "edits applied: #1 at line 2604",
+    "result: md5 d99c2a8ac917c4e4a0f1432570b9c7a0, 144,917 B",
+    "match blocks: live 171, result 173, added 2, missing 0, waived 0",
+    "AST nodes: live 19,224, result 19,389, ceiling 19,500 (19,046 was accepted, 19,963 was refused at 272,411 B)",
+    "live is the text of the preview; result equals the previewed md5 d99c2a8ac917c4e4a0f1432570b9c7a0",
+    "compile test: no errors",
+    "ruleset created: projects/groovy-gatepass/rulesets/5c962b5d-1287-4e5b-8390-43470fcbceff",
+    "unreleased ruleset deleted: projects/groovy-gatepass/rulesets/5c962b5d-1287-4e5b-8390-43470fcbceff"
+  ],
+  "kind": "patch",
+  "pin": null,
+  "expectedLiveMd5": null,
+  "expiresAt": "2026-12-26T12:18:50Z",
+  "lock": {
+    "session": "afnan",
+    "locks": [
+      {
+        "who": "Afnan's Claude",
+        "owner": "afnan",
+        "since": "2026-12-22T09:07:00.000Z",
+        "ageMin": 5855,
+        "fresh": false,
+        "mine": true
+      }
+    ],
+    "blocking": []
+  },
+  "serviceAccount": "rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+  "live": {
+    "md5": "dc0c49a2d5e89701cbd95558e6e0085c",
+    "bytes": 143852,
+    "rulesetName": "projects/groovy-gatepass/rulesets/1fda95de-03c3-4c57-b679-1a50c4d350a4",
+    "updateTime": "2026-12-23T12:33:21.424307Z",
+    "file": "ROLLBACK-live-20261226-1042utc-dc0c49a2.rules",
+    "source": "api",
+    "note": "Google, fetched by this run",
+    "publishedBy": "Ammar's Claude",
+    "nodes": 19224
+  },
+  "maxNodes": 19500,
+  "patch": {
+    "edits": [
+      {
+        "index": 1,
+        "label": "ma_std_costs and ma_std_base: Money - owners only",
+        "line": 2604,
+        "removedBytes": 81,
+        "addedBytes": 1146
+      }
+    ],
+    "transforms": [],
+    "equivalence": null
+  },
+  "candidate": {
+    "md5": "d99c2a8ac917c4e4a0f1432570b9c7a0",
+    "bytes": 144917,
+    "source": "patch applied to live dc0c49a2d5e89701cbd95558e6e0085c",
+    "nodes": 19389
+  },
+  "blocks": {
+    "liveCount": 171,
+    "candCount": 173,
+    "missing": [],
+    "waived": [],
+    "added": [
+      "/databases/{*}/documents/ma_std_costs/{*}",
+      "/databases/{*}/documents/ma_std_base/{*}"
+    ],
+    "balanced": true,
+    "liveDepth": 0,
+    "candDepth": 0
+  },
+  "diff": {
+    "added": 26,
+    "removed": 0
+  },
+  "preview": {
+    "resultMd5": "d99c2a8ac917c4e4a0f1432570b9c7a0",
+    "liveMd5": "dc0c49a2d5e89701cbd95558e6e0085c",
+    "computedAt": "2026-12-26T10:18:50.226Z",
+    "liveMoved": false,
+    "sameResult": true
+  },
+  "attempts": 1,
+  "compile": {
+    "issues": 1,
+    "errors": []
+  },
+  "createdRuleset": "projects/groovy-gatepass/rulesets/5c962b5d-1287-4e5b-8390-43470fcbceff",
+  "orphanDeleted": true,
+  "message": "REFUSED on compiled size: Total size of compiled executables must be smaller than 256000 bytes (actual: 257904 bytes). (257,904 B, 1,904 over the 256,000 B cap). Every new rule must be paid for: shrink the candidate. Live re-fetched: still dc0c49a2d5e89701cbd95558e6e0085c. Nothing was released.",
+  "endedAt": "2026-12-26T10:42:12.831Z"
+}

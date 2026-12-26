@@ -1,0 +1,26 @@
++ 2605 function stdCostOk(id) {
++ 2605 let d = request.resource.data;
++ 2605 let e = d.v[d.v.size() - 1];
++ 2605 return isMasterAccounts()
++ 2605 && d.keys().hasOnly(['k','leg','n','v'])
++ 2605 && d.leg.matches('fab|sti|prn|emb|trm|dye|pkg|tot|del|rtn|run|ads|tgt')
++ 2605 && id == d.k + '~' + d.leg
++ 2605 && d.v.size() <= 500
++ 2605 && (d.leg != 'fab' || maUser() == 'afnan')
++ 2605 && e.keys().hasOnly(['from','to','val','by','at'])
++ 2605 && e.by == maUser() && e.at is string && e.from is string
++ 2605 && (e.val == null || e.val is map || (e.val is number && e.val >= 0));
++ 2605 }
++ 2605 match /ma_std_costs/{id} {
++ 2605 allow read: if isMasterAccounts();
++ 2605 allow create: if stdCostOk(id) && request.resource.data.v.size() == 1;
++ 2605 allow update: if stdCostOk(id)
++ 2605 && request.resource.data.v.size() == resource.data.v.size() + 1
++ 2605 && request.resource.data.v[0:resource.data.v.size()] == resource.data.v;
++ 2605 }
++ 2605 match /ma_std_base/{id} {
++ 2605 allow read: if isMasterAccounts();
++ 2605 allow create, update: if isMasterAccounts() && id == 'shopify'
++ 2605 && request.resource.data.keys().hasOnly(['type','v','made','from','to','shop','p','n','by','at'])
++ 2605 && request.resource.data.by == maUser();
++ 2605 }

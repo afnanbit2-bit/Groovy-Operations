@@ -1,0 +1,29 @@
+{
+  "tool": "rules-publish",
+  "requestDigest": "535a0ec651388e100bca6cab6893d14a2f2795c141cba7b10545eb96ca023754",
+  "requestId": "20261226-1013utc-afnan-stdcosts",
+  "kind": "patch",
+  "liveMd5": "dc0c49a2d5e89701cbd95558e6e0085c",
+  "liveSource": "log-branch",
+  "liveNote": "NOT fetched now: the copy on branch rules-live-log, last seen live at 2026-12-23T12:33:22.367Z",
+  "resultMd5": "d99c2a8ac917c4e4a0f1432570b9c7a0",
+  "resultBytes": 144917,
+  "nodes": {
+    "live": 19224,
+    "result": 19389
+  },
+  "diff": {
+    "added": 26,
+    "removed": 0
+  },
+  "blocks": {
+    "added": [
+      "/databases/{*}/documents/ma_std_costs/{*}",
+      "/databases/{*}/documents/ma_std_base/{*}"
+    ],
+    "waived": []
+  },
+  "pin": null,
+  "computedAt": "2026-12-26T10:18:50.226Z",
+  "expiresAt": "2026-12-26T12:18:50Z"
+}
