@@ -1081,6 +1081,26 @@
 ### Next
 - Not checked: live data, a phone. Compare and Portfolio keep the old "cover" measure.
 
+## Money in Inventory Intel (26 Dec 2026, local branch local/money at f694745)
+### Goal
+- Owners-only section Money (Costs, Margin, Return on money, Ads, Loose ends), ported from the preview /tmp/w. Next: publish the rule, then merge.
+### Decisions
+- Storage `ma_std_costs/<row>~<leg>` one cell a document, append-only history; `ma_std_base/shopify` for the loaded Shopify costs.
+- Writes in a transaction, one entry each; rule allows exactly +1 entry signed by the writer (no "correct the last entry").
+- Ad spend of another period counts at its daily rate; Shopify's own profit only on the file's days.
+- Rule fits the node ceiling only in its lean form: 19,389 of 19,500.
+### Files touched
+- `js/stock-money-calc.js`, `js/stock-money.js` (new); hooks in `js/shopify.js`; one line twice in `js/auth.js` (sign-out); `css/main.css` (.stkm block); `index.html`, `sw.js` (two entries).
+- `tests/stock-money.test.js`, `tests/rules-emulator-std-costs.js`, six fragments in `tests/smoke-layout.js`; break text in `tests/stock-plan-screens.test.js` follows `_siSections`.
+- `docs/claude/pending/ma_std_costs.*` (rule text, request, how-to); docs/claude/inventory-intel.md "Money".
+### Gotchas
+- RULE NOT PUBLISHED: every read of `ma_std_costs` is refused until then; the section says so.
+- The review copy's after.js replaces the render of non-plan sections: see /tmp/money-review.js.
+### Done
+- Built, 41 assertions, emulator 31 checks, totals equal to the preview on /tmp/w data.
+### Next
+- Publish the rule (protocol). Merged on local/next with the restock work and the review fixes, sw v529: Money is the last rail item; the restock bell waits for the open POs (`_siRestockWait`); no number beside Make next and Sell off while the count is not ready; the library's own refresh repaints through `_siPlanRepaint`.
+
 ## Hidden stock page /stock/: taps and place in the list (26 Dec 2026, branch claude/sync-gaps-page)
 ### Goal
 - Repair the failures of the official speed round (results: project files, sync-plan/gap-results/page/official and official-2).
