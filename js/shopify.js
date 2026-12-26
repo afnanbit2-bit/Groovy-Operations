@@ -261,7 +261,7 @@ function _siLoadClearWatch(){
 function _siLoadResolveOnce(){const L=_siLoad;if(!L.resolved&&L.resolve){L.resolved=true;L.resolve();}}
 // Leaving the page: nothing may keep running that could write to a page nobody is on.
 function _siLoadLeave(){
-  const L=_siLoad;
+  const L=_siLoad;_siPoOff();
   siRetryCancel();_siLoadClearWatch();
   if(L.finishing){L.finishing=false;L.final=true;L.done=false;_siLoadResolveOnce();return;}
   if(!L.final&&L.promise&&!L.resolved){
@@ -543,7 +543,7 @@ function siPaintLoad(){
 (function(){ // leaving the page cancels every timer and pending retry
   if(typeof window!=='undefined'&&typeof window.showPage==='function'&&!window.showPage.__si){
     const o=window.showPage;
-    const w=function(id){if(id!=='shopify-intel')_siLoadLeave();const r=o.apply(this,arguments);if(id==='shopify-intel'&&_siLoaded)_siFrStart(true);return r;};
+    const w=function(id){if(id!=='shopify-intel')_siLoadLeave();const r=o.apply(this,arguments);if(id==='shopify-intel'&&_siLoaded)_siFrStart(true);if(_siPoState!=='idle')_siPoSync();return r;};   // the PO listener stands only while the page is open
     w.__si=true;window.showPage=w;
   }
 })();
@@ -692,7 +692,7 @@ async function loadShopifyData(){
   // usually landed by the first paint. A cold one is a full read of up to 150 snapshots: it starts after the first paint as
   // before, so it does not compete with the line items for bandwidth. Either way it stays outside the percentage.
   if(_siHistState==='idle'&&typeof getDocs==='function'&&_siHistCacheRead())_siAxEnsureHistory();
-  if(_siPoState==='idle')_siPoLoad(); // open POs: one bounded read, outside the percentage; a failed read downgrades nothing and hides nothing
+  _siPoSync(); // open POs: one bounded live read, outside the percentage; a failed read downgrades nothing and hides nothing
   if(_siMetaState==='idle')_siMetaLoad(); // the shared ignore list: tiny, in parallel, outside the percentage; a failed read hides nothing
   if(ids.length)_siLoadRunStages(ids);else _siLoadSettle();
   return _siLoad.promise;
@@ -1059,7 +1059,7 @@ function _siOffClear(){
 function _siOffResumeSide(){
   const t=f=>{try{f();}catch(_){}};
   if(_siOff.sideSkipped.meta){_siOff.sideSkipped.meta=false;t(()=>_siMetaLoad(true));}
-  if(_siOff.sideSkipped.po){_siOff.sideSkipped.po=false;t(()=>{_siPoPromise=null;_siPoLoad(true);});}
+  if(_siOff.sideSkipped.po){_siOff.sideSkipped.po=false;t(_siPoSync);}
   if(_siOff.histOff||_siOff.sideSkipped.hist){_siOff.histOff=false;_siOff.sideSkipped.hist=false;t(()=>{const go=()=>{_siHistState='idle';_siAxEnsureHistory();};if(_siHistPromise)_siHistPromise.then(go);else go();});} // a warm read (the saved folds + only the newer days); if the offline attempt is still settling, after it
 }
 function _siOffAgeText(now){
@@ -1088,6 +1088,7 @@ function _siOnOnline(){
   try{
     _siOff.bypass=false;
     if(!_siLoadAlive())return;
+    if(_siPoSub.on||_siPoSub.againT){_siPoOff();_siPoSync();}   // a short cut can pass without a word from the PO listener: ask again
     if(_siOff.nocopy&&!_siLoaded){window._siRetry();return;}
     if(_siLoaded&&!_siFr.busy&&(_siOff.on||(_siFr.check&&!_siFr.check.ok)))siRefresh();
   }catch(_){}
@@ -5939,68 +5940,173 @@ function _siNaQty(perDay,lead,onHand,cls){
 }
 // ═══ On order: open production orders (PO read), arrival inferred from stock jumps ═══
 // Inventory Intel never read `pos`, so an article already being cut still read "Reorder now" (27 of 71 on the 30 Sept dump had a PO in
-// the last 35 days). This block reads the POs ONCE per page load (never rejects, never hides what it could not read) and answers, per
-// article, how many pieces are still on order. PO stages are never completed in this app, so ARRIVAL IS INFERRED, not read: a PO is open
-// from the day it was created until a stock jump after that day covers at least half of it, or until a safety expiry. Both numbers
-// below are ASSUMPTIONS for the owner to confirm, not facts. Nothing is hidden because of a PO: it is a chip, a band downgrade and a
-// smaller reorder guide, each with its reason on screen.
+// the last 35 days). This block LISTENS to the POs while the page is open (js/qc-live.js' pattern: never rejects, never hides what it could
+// not read) and answers, per article, how many pieces are still on order. Old-style PO stages are seldom completed, so ARRIVAL IS INFERRED: a PO is open
+// from the day it was created until a stock jump after that day covers at least half of it, until 7 days after the app says it was received,
+// or until a safety expiry. These numbers are ASSUMPTIONS for the owner to confirm, not facts. Nothing is hidden because of a PO: it is a
+// chip, a band downgrade and a smaller reorder guide, each with its reason on screen.
 const _SI_PO={
   col:'pos',
   readDays:120,        // the read: POs created in the last 120 days (single-field range query on ts, no index needed)
   readCap:400,         // safety cap on documents read
   expiryDays:45,       // ASSUMPTION: a PO that has not been seen arriving is assumed delivered or abandoned 45 days after it was created
   jumpMin:5,           // ASSUMPTION: an arrival is an unexplained stock rise (stock change + units sold) of at least max(5, half the PO's pieces: cut, or ordered until it is cut)
-  jumpShare:0.5
+  jumpShare:0.5,
+  gotDays:7,           // SUGGESTION: received pieces still count as coming for this many days, because receiving them does not change the stock in Shopify
+  waitMs:12000,        // no answer from the server in this time: said on the page (the listener goes on)
+  burstMs:300,         // changes that come together are drawn together
+  againMs:[4000,8000,16000,32000,60000]   // after a failure the listener starts again by itself; after a refusal it does not
 };
-let _siPoState='idle',_siPoPromise=null,_siPoByCode=new Map(),_siPoRead=0,_siPoVer=0,_siPoMemo=null;
+let _siPoState='idle',_siPoByCode=new Map(),_siPoAll=new Map(),_siPoRead=0,_siPoVer=0,_siPoMemo=null;   // _siPoByCode: the POs that can count; _siPoAll: every PO read, with its state (_siPoRow)
+// the listener. on: attached. live: the server has answered it and it still stands. down: it is known not to be live. first: it has answered once. since, changed, seen: times (ms)
+const _siPoSub={on:false,off:null,gen:0,live:false,down:false,first:false,since:0,changed:0,seen:0,snap:null,sig:null,tries:0,drawn:-1,wired:false,flushT:0,waitT:0,againT:0};
 function _siPoSig(){return _siPoState+'|'+_siPoVer;}
-function _siPoClean(id,d){
+// What ONE PO is, in one place. st: draft and cancelled never count; reserved (old style, not released) and started = the ordered pieces;
+// cut = the cut pieces; received = the app says all of it was received (got = the day, '' when no day is recorded), the pieces still count until Shopify shows them.
+// WHICH FIELDS SAY RECEIVED: the stage is completed (currentStage 'completed' or poStatus 'complete': the QC close writes it with stages.qc.doneAt), or
+// every piece is on a stock transfer to the warehouse (stockTransfers). packingReceipts only say that QC has the pieces, so they are not enough. The warehouse records no acceptance.
+function _siPoRow(id,d){
   if(!d)return null;
-  // PO flow redesign, Phase 2: a flow:2 DRAFT (stored as reserved, no stage) is not stock on order; it counts from when data entry starts. Legacy POs are never skipped here.
-  if(d.flow===2&&d.poStatus==='reserved'&&!d.currentStage)return null;
-  if(d.poStatus==='cancelled')return null;   // nothing is coming from a cancelled PO
+  const code=_siCleanCode(_siCleanSku(d.code)),day=_siAxDayOf(d.createdAt)||(typeof d.ts==='number'?_siAxDayOf(new Date(d.ts+5*3600000).toISOString()):'');
+  if(!code||!day)return null;
   // Once the cut is recorded the CUT pieces are what will arrive (js/ph-core.js phPoUnits: cutAt + cutQty, past the cutting stage); until then the ordered quantity.
-  const u=phPoUnits(d);
-  const code=_siCleanCode(_siCleanSku(d.code)),qty=u.basis==='cut'?u.units:Number(d.qty),day=_siAxDayOf(d.createdAt)||(typeof d.ts==='number'?_siAxDayOf(new Date(d.ts+5*3600000).toISOString()):'');
-  if(!code||!(qty>0)||!isFinite(qty)||!day)return null;
-  const sizes=u.basis==='cut'?d.cutQty:d.sizes;
-  return Object.assign({id:String(d.id||id),code,qty:Math.round(qty),day},sizes&&typeof sizes==='object'?{sizes}:{});   // sizes: pieces of each size, for the stock calculator
+  const u=phPoUnits(d),n=u.basis==='cut'?u.units:Number(d.qty),qty=n>0&&isFinite(n)?Math.round(n):null,stage=phStageOf(d),sizes=u.basis==='cut'?d.cutQty:d.sizes;
+  const r={id:String(d.id||id),code,qty,day,stage,st:u.basis==='cut'?'cut':stage==='reserved'?'reserved':'started'};
+  if(sizes&&typeof sizes==='object')r.sizes=sizes;   // pieces of each size, for the stock calculator
+  const moved=Array.isArray(d.stockTransfers)?d.stockTransfers.filter(Boolean):[];
+  if(stage==='cancelled')r.st='cancelled';
+  else if(d.flow===2&&d.poStatus==='reserved'&&!d.currentStage)r.st='draft';   // PO flow redesign: it counts from when data entry starts. Legacy POs are never a draft here
+  else if(stage==='completed'||qty&&moved.reduce((t,e)=>t+(Number(e.qty)||0),0)>=qty){
+    const last=Math.max(0,...moved.map(e=>phMs(e.ts)||0)),at=stage==='completed'?phMs(d.stages&&d.stages.qc&&d.stages.qc.doneAt)||phMs(d.qcReconClosedAt)||last:last;
+    r.st='received';r.got=at?phDay(at)||'':'';
+  }
+  return r;
 }
-// One bounded read per page load. Never rejects, never blocks the loader or its percentage; a failed read is 'error', never an empty list.
-function _siPoLoad(force){
-  if(_siOffBlocked()){_siPoState='error';_siOff.sideSkipped.po=true;_siPoVer++;_siPoMemo=null;return Promise.resolve();} // offline on a saved copy: no read; never an empty list
-  if(_siPoPromise&&!force)return _siPoPromise;
-  if(typeof getDocs!=='function'||typeof collection!=='function'||typeof query!=='function'||typeof where!=='function'){_siPoState='error';return Promise.resolve();}
-  _siPoState='loading';
-  _siPoPromise=(async()=>{
-    try{
-      const since=Date.now()-_SI_PO.readDays*86400000;
-      const q=typeof limit==='function'?query(collection(db,_SI_PO.col),where('ts','>=',since),limit(_SI_PO.readCap)):query(collection(db,_SI_PO.col),where('ts','>=',since));
-      const s=await getDocs(q);
-      const m=new Map();let n=0;
-      s.forEach(d=>{n++;const p=_siPoClean(d.id,d.data());if(!p)return;let l=m.get(p.code);if(!l){l=[];m.set(p.code,l);}l.push(p);});
-      _siPoByCode=m;_siPoRead=n;_siPoState='ok';
-    }catch(_){_siPoState='error';}
-    _siPoVer++;_siPoMemo=null;
-    try{_siIgRepaint();}catch(_){}
-  })();
-  return _siPoPromise;
+function _siPoClean(id,d){   // the PO as the count takes it, or null when it never counts
+  const r=_siPoRow(id,d);if(!r||r.st==='draft'||r.st==='cancelled'||!r.qty)return null;
+  return Object.assign({id:r.id,code:r.code,qty:r.qty,day:r.day},r.sizes?{sizes:r.sizes}:{},r.st==='received'?{got:r.got}:{});
 }
-window._siPoRetry=function(){_siPoPromise=null;_siPoLoad(true);};
-// The pure core. pos: [{id,qty,day}] for ONE article; days: the article's per-day series [{d,stock,prev,sold}] or null (no stock history:
+// ── The live read. One listener on one bounded query, only while Inventory Intel is open and its tab is visible. ──
+function _siPoSync(){   // called on every move that can change the answer: page opened or left, tab shown or hidden, connection back. Safe to call twice
+  const S=_siPoSub;
+  if(!S.wired&&typeof document!=='undefined'&&document.addEventListener&&typeof window!=='undefined'&&window.addEventListener){
+    S.wired=true;document.addEventListener('visibilitychange',_siPoSync);window.addEventListener('offline',()=>{if(S.on)_siPoLost();});   // back online: _siOnOnline
+  }
+  if(_siLoadAlive()&&!_siFrIsHidden()&&!(typeof window!=='undefined'&&window.__gvSignOutStarted))_siPoOn();else _siPoOff();
+}
+function _siPoOn(){
+  const S=_siPoSub,C=_SI_PO;if(S.on||S.againT)return;
+  const none=()=>{S.down=true;if(_siPoState!=='ok'){_siPoState='error';_siPoVer++;}};
+  if(_siOffBlocked()){_siOff.sideSkipped.po=true;none();return;}   // offline on a saved copy: no read; never an empty list
+  if(typeof onSnapshot!=='function'||typeof query!=='function'){none();return;}
+  const gen=++S.gen,mine=()=>S.gen===gen;
+  S.on=true;S.live=false;S.down=S.tries>0;S.first=false;if(_siPoState==='idle')_siPoState='loading';   // what was read before stays counted meanwhile
+  S.waitT=setTimeout(()=>{if(mine()&&!S.live)_siPoLost();},C.waitMs);
+  try{
+    const since=(Math.floor(_siNow()/86400000)-C.readDays)*86400000;   // whole days: the same query all day, so coming back costs only what changed
+    const off=onSnapshot(query(collection(db,C.col),where('ts','>=',since),orderBy('ts','desc'),limit(C.readCap)),{includeMetadataChanges:true},s=>{if(mine())_siPoGot(s);},e=>{if(mine())_siPoFail(e);});
+    if(mine())S.off=off;else if(typeof off==='function')off();
+  }catch(e){if(mine())_siPoFail(e);}
+}
+function _siPoOff(){
+  const S=_siPoSub;['flushT','waitT','againT'].forEach(k=>{if(S[k])clearTimeout(S[k]);S[k]=0;});
+  if(S.snap)_siPoApply();
+  S.gen++;S.tries=0;if(S.live)S.seen=_siNow();S.on=S.live=false;
+  const off=S.off;S.off=null;if(typeof off==='function')try{off();}catch(_){}
+}
+function _siPoGot(s){
+  const S=_siPoSub;
+  if(s&&s.metadata&&s.metadata.fromCache===true){if(S.live)_siPoLost();return;}   // the device's own copy may be old or empty: it is never taken as the list
+  const first=!S.first;if(S.waitT){clearTimeout(S.waitT);S.waitT=0;}
+  S.live=true;S.down=false;S.tries=0;S.seen=_siNow();S.snap=s;S.first=true;S.since=S.since||S.seen;
+  if(first){_siPoApply();_siPoPaint();}
+  else if(!S.flushT)S.flushT=setTimeout(()=>{S.flushT=0;_siPoApply();_siPoPaint();},_SI_PO.burstMs);
+}
+function _siPoApply(){   // the last snapshot becomes the list. Nothing is counted again when no figure changed
+  const S=_siPoSub,all=new Map(),by=new Map(),put=(m,r)=>{const l=m.get(r.code);if(l)l.push(r);else m.set(r.code,[r]);};let n=0;
+  const s=S.snap;S.snap=null;if(!s)return;
+  s.forEach(d=>{n++;const x=d.data(),r=_siPoRow(d.id,x),c=_siPoClean(d.id,x);if(r)put(all,r);if(c)put(by,c);});
+  _siPoRead=n;const sig=JSON.stringify([...all]);
+  if(_siPoState==='ok'&&sig===S.sig)return;
+  if(S.sig!==null&&sig!==S.sig)S.changed=S.seen;
+  S.sig=sig;_siPoAll=all;_siPoByCode=by;_siPoState='ok';_siPoVer++;_siPoMemo=null;
+}
+function _siPoLost(){   // no answer, or cut off. What was read stays counted and the page says it is not live; if nothing was ever read it is "not known"
+  const S=_siPoSub;if(S.live)S.seen=_siNow();S.live=false;S.down=true;
+  if(_siPoState!=='ok'){_siPoState='error';_siPoVer++;}
+  _siPoPaint();
+}
+function _siPoFail(e){
+  const S=_siPoSub,t=S.tries,refused=!!e&&(e.code==='permission-denied'||/permission/i.test(String(e.message||'')));
+  if(S.live)S.seen=_siNow();
+  _siPoOff();S.tries=t+1;
+  if(!refused)S.againT=setTimeout(()=>{S.againT=0;_siPoSync();},_SI_PO.againMs[Math.min(t,_SI_PO.againMs.length-1)]);
+  _siPoLost();
+}
+window._siPoRetry=function(){_siPoOff();if(_siPoState!=='ok')_siPoState='idle';_siPoSync();_siPoPaint();};
+// Redraws only what shows POs, and in it only the parts that differ.
+function _siPoPaint(){
+  try{
+    if(typeof document==='undefined'||!document.getElementById||!_siLoaded||!_siLoadAlive())return;
+    if(_siPlanIs(_siSection)){stkpPaint();return;}
+    if(_siPoSub.drawn===_siPoVer||_siSection==='skutable')return;
+    _siPoSub.drawn=_siPoVer;
+    const bar=document.getElementById('si-tab-bar'),el=document.getElementById('si-content');
+    if(bar)bar.outerHTML=_siTabBar();
+    if(el)_siPatch(el,_siRenderSection(_siComputeMetrics(),_siComputeSkuTable()));
+    _siTkPaintSoon();
+  }catch(e){console.warn('[inventory] open POs, redraw:',e&&e.message);}
+}
+// {live, text} for the quiet mark beside a headline. Pakistan time.
+function _siPoLive(){
+  const S=_siPoSub,at=ms=>{const d=new Date(ms+5*3600000),p=n=>String(n).padStart(2,'0'),day=d.toISOString().slice(0,10);return(day===_siPktDate(0)?'':_siPoDateText(day)+' ')+p(d.getUTCHours())+':'+p(d.getUTCMinutes());};
+  if(_siPoState!=='ok')return{live:false,text:_siPoState==='error'?'Open POs not live, not read yet':'Reading the open POs'};
+  if(S.live)return{live:true,text:'Open POs live, '+(S.changed?'last change '+at(S.changed):'no change since '+at(S.since))};
+  return{live:false,down:S.down,text:(S.down?'Open POs not live':'Open POs: looking for changes')+(S.seen?', last read '+at(S.seen):'')};
+}
+// Puts html into el and touches only what differs: scroll, focus, typed text and what is open stay. Rows are matched by their id (or that of their first child).
+function _siPatch(el,html){
+  const t=document.createElement('template');
+  if(!t.content){el.innerHTML=html;return;}
+  t.innerHTML=html;
+  const f=document.activeElement,id=f&&el.contains(f)?f.id:'';
+  _siPatchKids(el,t.content);
+  if(f&&f!==document.activeElement){const g=f.isConnected?f:id&&document.getElementById(id);if(g&&el.contains(g)&&g.focus)g.focus({preventScroll:true});}
+}
+const _siPatchKey=n=>n.nodeType===1?n.id||n.firstElementChild&&n.firstElementChild.id||'':'';
+function _siPatchKids(a,b){
+  const old=new Map(),want=new Set([...b.childNodes].map(_siPatchKey));
+  [...a.childNodes].forEach(n=>{const k=_siPatchKey(n);if(k&&!want.has(k))n.remove();else if(k&&!old.has(k))old.set(k,n);});
+  let at=a.firstChild;
+  [...b.childNodes].forEach(n=>{
+    const k=_siPatchKey(n);let m=k?old.get(k):at&&!_siPatchKey(at)?at:null;
+    if(!m||m.nodeName!==n.nodeName){a.insertBefore(n,at);return;}
+    old.delete(k);
+    if(m===at)at=at.nextSibling;else a.insertBefore(m,at);
+    if(m.isEqualNode(n))return;
+    if(m.nodeType!==1){m.nodeValue=n.nodeValue;return;}
+    [...m.attributes].forEach(x=>{if(!n.hasAttribute(x.name)&&!(x.name==='open'&&m.nodeName==='DETAILS'))m.removeAttribute(x.name);});
+    [...n.attributes].forEach(x=>{if(m.getAttribute(x.name)!==x.value){m.setAttribute(x.name,x.value);if(x.name==='value'&&m!==document.activeElement)m.value=x.value;}});
+    _siPatchKids(m,n);
+  });
+  while(at){const n=at.nextSibling;at.remove();at=n;}
+}
+// The pure core. pos: [{id,qty,day,got}] for ONE article (got: the day it was received, js above); days: the article's per-day series [{d,stock,prev,sold}] or null (no stock history:
 // arrival cannot be inferred, so only the expiry applies); today: YYYY-MM-DD. Oldest PO first; one stock jump can explain several POs
 // (its size is used up as it is matched), and a jump must be AFTER the PO's creation day.
 function _siPoCalc(pos,days,today){
-  const C=_SI_PO,tn=_siAxDayNum(today),out={open:[],arrived:[],expired:[],qty:0,until:null,latest:null,checked:!!days};
+  const C=_SI_PO,tn=_siAxDayNum(today),out={open:[],arrived:[],expired:[],gone:[],qty:0,until:null,latest:null,checked:!!days};
   const ev=[];
-  if(days)days.forEach(x=>{if(x.stock==null||x.prev==null)return;const r=x.stock-x.prev+(x.sold||0);if(r>0)ev.push({d:x.d,rem:r});});
+  if(days)days.forEach(x=>{if(x.stock==null||x.prev==null)return;const r=x.stock-x.prev+(x.sold||0);if(r>0)ev.push({d:x.d,rem:r,all:r});});
   (pos||[]).slice().sort((x,y)=>(x.day<y.day?-1:x.day>y.day?1:(x.id<y.id?-1:1))).forEach(p=>{
     const age=tn==null?null:tn-_siAxDayNum(p.day),thr=Math.max(C.jumpMin,C.jumpShare*p.qty);
     const hit=ev.find(e=>e.d>p.day&&e.rem>=thr);
     if(hit){hit.rem-=Math.min(hit.rem,p.qty);out.arrived.push({id:p.id,qty:p.qty,day:p.day,arrivedOn:hit.d});return;}
     const exp=_siAxDayStr(_siAxDayNum(p.day)+C.expiryDays);
     if(age!=null&&age>=C.expiryDays){out.expired.push({id:p.id,qty:p.qty,day:p.day,expired:exp});return;}
-    out.open.push({id:p.id,qty:p.qty,day:p.day,ageDays:age,expires:exp});
+    if(p.got&&tn!=null&&tn-_siAxDayNum(p.got)>=C.gotDays){out.gone.push({id:p.id,qty:p.qty,day:p.day,got:p.got});return;}
+    const early=ev.find(e=>e.d===p.day&&e.all>=thr);   // not taken as its arrival (it may be an older PO), but said on the product's page
+    out.open.push(Object.assign({id:p.id,qty:p.qty,day:p.day,ageDays:age,expires:exp},p.got!=null?{got:p.got}:{},early?{early:early.all}:{}));
   });
   out.open.forEach(p=>{out.qty+=p.qty;if(out.until==null||p.expires<out.until)out.until=p.expires;if(out.latest==null||p.day>out.latest)out.latest=p.day;});
   return out;
@@ -6023,6 +6129,14 @@ function _siPoOpenFor(code,now){
     r=Object.assign({state:'ok'},_siPoCalc(pos,days,today));_siPoMemo.m.set(c,r);
   }
   return r;
+}
+// Every PO of one article that was read, newest first, each with what the count did with it: v = open (counted), arrived, old, gone, draft, cancelled, none
+// (no quantity). null while the POs are not known.
+function _siPoList(code,now){
+  const c=_siCleanCode(_siCleanSku(code)),oo=_siPoOpenFor(c,now);if(oo.state!=='ok')return null;
+  const by=new Map();[['open',oo.open],['arrived',oo.arrived],['old',oo.expired],['gone',oo.gone]].forEach(([v,l])=>l.forEach(x=>by.set(x.id,Object.assign({v},x))));
+  return(_siPoAll.get(c)||[]).map(r=>{const x=by.get(r.id);return Object.assign({},r,r.st==='draft'||r.st==='cancelled'?{v:r.st}:x?{v:x.v,on:x.arrivedOn,early:x.early}:{v:'none'});})
+    .sort((x,y)=>x.day<y.day?1:x.day>y.day?-1:x.id<y.id?1:-1);
 }
 function _siPoDateText(day){const n=_siAxDayNum(day);if(n==null)return String(day||'');const d=new Date(n*86400000);return d.getUTCDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()];}
 function _siPoChipText(oo){

@@ -316,8 +316,8 @@ const CUT_BREAKS=[
   ['cutting: the LEGACY card keeps "Mark complete" and "Record the cut"','js/ph-mod-cutting.js',"if(phkIsFlow2Pre(po)){","if(true){"],
   ['cutting: phkIsFlow2Pre is true for a flow:2 draft and in-progress PO, false for legacy, false once live (cutAt or stages.cutting.done)','js/ph-mod-cutting.js',"if(c&&c.done===true)return false;","if(false)return false;"]
 ];
-const ONORDER_BREAKS=[['on order: a flow:2 DRAFT (reserved, no stage) does NOT count','js/shopify.js',"if(d.flow===2&&d.poStatus==='reserved'&&!d.currentStage)return null;","if(false)return null;"],
-  ['on order: a cancelled PO does NOT count (legacy and flow:2, cut or not)','js/shopify.js',"if(d.poStatus==='cancelled')return null;",""],
+const ONORDER_BREAKS=[['on order: a flow:2 DRAFT (reserved, no stage) does NOT count','js/shopify.js',"r.st==='draft'||",""],
+  ['on order: a cancelled PO does NOT count (legacy and flow:2, cut or not)','js/shopify.js',"r.st==='cancelled'||!r.qty","!r.qty"],
   ['on order: once cut, the CUT pieces count (92 of 100 ordered), legacy and flow:2','js/shopify.js',"u.basis==='cut'?u.units:Number(d.qty)","Number(d.qty)"]];
 
 module.exports=async function(){

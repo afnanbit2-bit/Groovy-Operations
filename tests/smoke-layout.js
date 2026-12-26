@@ -263,6 +263,9 @@ function _axSeed(app){
 // Inventory Intel ▸ Make next and Sell off (js/stock-plan.js, 26 Dec 2026): the real section markup inside the takeover (bar, rail with counts), from the invented shop
 // of tests/stock-plan-screens.test.js. Line tabs, the careful-count boxes, the order-by row, size boxes, rows, a product's table by size, and the plain states.
 // Every control must be reachable at 44 px, the red and amber inks must read on their grounds in both themes, and nothing may be wider than a 360 px phone.
+const _STKP_POS='{const P=(id,n,x)=>Object.assign({id,code:"GT901",qty:30,sizes:{M:30},createdAt:_siPktDate(n),flow:2,poStatus:"in_production",currentStage:"cutting"},x),C={cutAt:_siPktDate(-2)+"T10:00:00Z",cutQty:{M:28}};'
+  +'const L=[P("PO-1",0,{poStatus:"reserved",currentStage:null}),P("PO-2",-2),P("PO-3",-14,Object.assign({},C,{currentStage:"stitching"})),P("PO-4",-20,Object.assign({},C,{currentStage:"completed",stages:{qc:{doneAt:_siPktDate(-1)+"T10:00:00Z"}}})),P("PO-5",-6,{poStatus:"cancelled"}),P("PO-6",-60)];'
+  +'_siPoGot({forEach(f){L.forEach(d=>f({id:d.id,data:()=>d}));}});}';
 function _stkpFragment(o){
   const a=require('./stock-plan-screens.test.js').app(o.app||{});
   return a.ready().then(()=>o.hash?a.go(o.hash):null).then(()=>{
@@ -4616,6 +4619,9 @@ const FRAGMENTS={
   'inventory intel — make next: small top-ups, the what-if careful count':()=>_stkpFragment({hash:'#inventory/make/small',run:'window.stkpNum("slow","40")',need:[/stkp-tabs/]}),
   'inventory intel — sell off: left at season end, how it is counted open':()=>_stkpFragment({hash:'#inventory/sell/end',run:'window.stkpOpenHow(true);window.stkpOpenMiss(true)',need:[/stkp-row/,/stkp-szs/,/<details class="stkp-how" id="stkp-how" open/]}),
   'inventory intel — sell off: a product with its table by size':()=>_stkpFragment({hash:'#inventory/sell/end/p/GH901',need:[/stkp-t"/,/stkp-prev/,/stkp-ignore/]}),
+  // the live open POs: every state on the product page, then the list with the old POs open
+  'inventory intel — make next: a product with POs in several states':()=>_stkpFragment({hash:'#inventory/make/small/p/GT901',run:_STKP_POS,need:[/stkp-live on/,/id="stkp-po-PO-3"/,/Late by/,/Too old, not counted/]}),
+  'inventory intel — make next: open POs live, the old POs open':()=>_stkpFragment({hash:'#inventory/make/small',run:_STKP_POS+';window.stkpOpenOld(true)',need:[/1 PO, taken off|2 POs, taken off|3 POs, taken off|4 POs, taken off/,/id="stkp-old" open/]}),
   'inventory intel — make next: seasons are not in the library':()=>_stkpFragment({app:{lib:false},run:'window.stkpOpenMiss(true)',need:[/Seasons are not in the library yet/]}),
   'inventory intel — make next: the stock history could not be read':()=>_stkpFragment({app:{hist:'idle',fail:true},hash:'#inventory/make/now',need:[/stkp-retry-hist|Counting days/]}),
   'inventory intel — Needs Attention empty and failed states':()=>{

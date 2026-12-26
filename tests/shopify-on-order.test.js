@@ -1,4 +1,4 @@
-/* Inventory Intel ▸ "Already on order" (Oct 2026): the open production orders (POs) are read once, an article's open pieces are
+/* Inventory Intel ▸ "Already on order" (Oct 2026): the open production orders (POs) are read live (tests/shopify-po-live.test.js), an article's open pieces are
    worked out (arrival INFERRED from a stock jump, or a 45-day safety expiry), shown as a chip, and Needs Attention uses them: a reorder size
    that on-order pieces cover drops one band, one they cover in part is reduced, and a failed read downgrades and hides nothing.
    Built on the Needs Attention fixture (its FIXTURE comment holds the hand computation; today 2026-08-31): O1 is a CRITICAL stock-out with
@@ -15,7 +15,7 @@
    Each "break" mutates the source and requires the named check to FAIL. */
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm');
-const harness=require('./harness');
+const harness=require('./harness'),fakeSnapshot=require('./fake-snapshot');
 const {suite}=harness;
 const J=JSON.stringify;
 const SRC=fs.readFileSync(path.join(__dirname,'../js/shopify.js'),'utf8');
@@ -23,7 +23,7 @@ const NA=fs.readFileSync(path.join(__dirname,'shopify-needs-attention.test.js'),
 const FX=eval('('+NA.slice(NA.indexOf('function fixture(a){'),NA.indexOf('async function checks')).replace(/^function fixture/,'function')+')');
 function load(src,extra){
   const store={};
-  const a=harness.loadApp({files:['js/ph-core.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+  const a=harness.loadApp({files:['js/ph-core.js'],currentPage:'shopify-intel',session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
     globals:Object.assign({localStorage:{getItem:k=>store[k]==null?null:store[k],setItem(k,v){store[k]=String(v);},removeItem(k){delete store[k];}},getDocs:()=>Promise.resolve({forEach(){}}),getDoc:()=>Promise.resolve({exists:()=>false})},extra||{})});
   vm.runInContext(src,a.ctx,{filename:'shopify.js'});
   return a;
@@ -126,26 +126,22 @@ async function checks(src){
   setPos([['O1','PO-1',240,'2026-08-25']],'error');
   o['Overview reorder tile shows the unavailable note when the read failed']=/On-order data unavailable/.test(R('_siAxOverviewBody()'));
   // ── code matching and the read ──
-  const reads=[];
-  const gd=q=>{reads.push(q);return Promise.resolve({forEach(f){[
-    {id:'d1',data:()=>({id:'PO-9',code:' o1 ',qty:36.4,createdAt:'2026-08-20'})},
-    {id:'d2',data:()=>({code:'GST001-M',qty:50,ts:Date.UTC(2026,7,21,10)})},
-    {id:'d3',data:()=>({id:'PO-0',code:'GX',qty:0,createdAt:'2026-08-20'})},
-    {id:'d4',data:()=>({id:'PO-5',code:'GY',qty:10,createdAt:'junk'})},
-    {id:'d5',data:()=>({id:'PO-6',qty:10,createdAt:'2026-08-20'})}].forEach(f);}});};
-  const L=load(src,{getDocs:gd,query:(...a)=>({q:a}),where:(f,op,v)=>({where:[f,op,v]}),limit:n=>({limit:n}),collection:(d,n)=>({col:n})});
-  const t0=Date.now();
-  let rej=false;try{await L.run('_siPoLoad()');}catch(_){rej=true;}
-  const w=reads[0]&&reads[0].q.find(z=>z.where);
-  o['read: one query on pos, a single-field range on ts (>=) about 120 days back, capped at 400 documents']=reads.length===1&&reads[0].q[0].col==='pos'&&!!w&&w.where[0]==='ts'&&w.where[1]==='>='&&Math.abs(w.where[2]-(t0-120*86400000))<60000&&!!reads[0].q.find(z=>z.limit===400);
-  o['read: ok; codes cleaned (" o1 " -> O1, GST001-M -> GST001); a bad day, no code and zero qty are dropped; qty rounded; ts falls back to the PKT day']=L.run('_siPoState')==='ok'&&L.run('J=JSON.stringify(Array.from(_siPoByCode.entries()))')===J([['O1',[{id:'PO-9',code:'O1',qty:36,day:'2026-08-20'}]],['GST001',[{id:'d2',code:'GST001',qty:50,day:'2026-08-21'}]]]);
-  o['read: asked once per page load (a second call reuses the promise)']=(await L.run('_siPoLoad()'),reads.length)===1;
-  const F=load(src,{getDocs:()=>Promise.reject(new Error('denied')),query:(...a)=>({q:a}),where:()=>({}),limit:()=>({}),collection:()=>({})});
-  let rej2=false;try{await F.run('_siPoLoad()');}catch(_){rej2=true;}
-  o['read failure: never rejects; state "error"; every article answers "unavailable", never an empty list']=!rej&&!rej2&&F.run('_siPoState')==='error'&&F.run('_siPoOpenFor("O1","2026-08-31").state')==='unavailable'&&F.run('_siPoOpenFor("O1","2026-08-31").qty')===null;
+  const parts={query:(...a)=>({q:a}),where:(f,op,v)=>({where:[f,op,v]}),orderBy:(f,w)=>({order:[f,w]}),limit:n=>({limit:n}),collection:(d,n)=>({col:n})};
+  const S1=fakeSnapshot(),L=load(src,Object.assign({onSnapshot:S1.onSnapshot},parts)),t0=Date.now();
+  L.run('_siPoSync()');const q=S1.subs[0].q.q,w=q.find(z=>z.where);
+  o['read: one listener on pos, a single-field range on ts (>=) 120 whole days back (the same query all day), newest first, capped at 400 documents']=S1.subs.length===1&&q[0].col==='pos'&&w.where[0]==='ts'&&w.where[1]==='>='&&w.where[2]===(Math.floor(t0/86400000)-120)*86400000&&J(q.find(z=>z.order))==='{"order":["ts","desc"]}'&&!!q.find(z=>z.limit===400);
+  o['read: loading until the server answers']=L.run('_siPoState')==='loading';
+  S1.send([{id:'PO-9',code:' o1 ',qty:36.4,createdAt:'2026-08-20'},{code:'GST001-M',qty:50,ts:Date.UTC(2026,7,21,10)},{id:'PO-0',code:'GX',qty:0,createdAt:'2026-08-20'},{id:'PO-5',code:'GY',qty:10,createdAt:'junk'},{id:'PO-6',qty:10,createdAt:'2026-08-20'}]);
+  o['read: ok; codes cleaned (" o1 " -> O1, GST001-M -> GST001); a bad day, no code and zero qty are dropped; qty rounded; ts falls back to the PKT day']=L.run('_siPoState')==='ok'&&L.run('J=JSON.stringify(Array.from(_siPoByCode.entries()))')===J([['O1',[{id:'PO-9',code:'O1',qty:36,day:'2026-08-20'}]],['GST001',[{id:'k1',code:'GST001',qty:50,day:'2026-08-21'}]]]);
+  L.run('_siPoSync();_siPoSync()');
+  o['read: one listener however often it is asked for']=S1.subs.length===1;
+  const S2=fakeSnapshot(),F=load(src,{onSnapshot:S2.onSnapshot});let rej=false;
+  try{F.run('_siPoSync()');S2.fail(Object.assign(new Error('denied'),{code:'permission-denied'}));}catch(_){rej=true;}
+  o['read failure: never throws; state "error"; every article answers "unavailable", never an empty list']=!rej&&F.run('_siPoState')==='error'&&F.run('_siPoOpenFor("O1","2026-08-31").state')==='unavailable'&&F.run('_siPoOpenFor("O1","2026-08-31").qty')===null;
   // ── the loader starts the read ──
-  const G=load(src,{getDocs:()=>Promise.resolve({forEach(){}})});
+  const S3=fakeSnapshot(),G=load(src,{onSnapshot:S3.onSnapshot});
   try{await G.run('loadShopifyData()');}catch(_){}
+  S3.send([]);
   o['the page load starts the PO read (idle -> ok), outside the progress stages']=G.run('_siPoState')==='ok'&&!/pos/.test(R('J=JSON.stringify(_SI_STAGES.map(s=>s.id))'));
   o['assumptions are named constants: expiry 45 days, jump max(5, half the PO), read 120 days']=R('J=JSON.stringify([_SI_PO.expiryDays,_SI_PO.jumpMin,_SI_PO.jumpShare,_SI_PO.readDays])')==='[45,5,0.5,120]';
   return o;
@@ -172,16 +168,16 @@ module.exports=async function(){
   await brk('same-day jump counts','e.d>p.day&&e.rem>=thr','e.d>=p.day&&e.rem>=thr',[k('arrival: a jump ON the PO day')]);
   await brk('half the PO is only 10%','jumpShare:0.5','jumpShare:0.1',[k('arrival: a PO of 300 needs 150')]);
   await brk('one jump used again and again','hit.rem-=Math.min(hit.rem,p.qty);','',[k('arrival: one jump of 105 explains')]);
-  await brk('a failed read reads as an empty list',"if(_siPoState!=='ok')return{state:'unavailable'","if(false)return{state:'unavailable'",[k('unavailable: a failed read downgrades nothing'),k('read failure: never rejects')]);
-  await brk('read failure rejects',"}catch(_){_siPoState='error';}","}catch(_){throw _;}",[k('read failure: never rejects')]);
+  await brk('a failed read reads as an empty list',"if(_siPoState!=='ok')return{state:'unavailable'","if(false)return{state:'unavailable'",[k('unavailable: a failed read downgrades nothing'),k('read failure: never throws')]);
+  await brk('read failure throws',"function _siPoFail(e){","function _siPoFail(e){throw e;",[k('read failure: never throws')]);
   await brk('PO codes not cleaned','_siCleanCode(_siCleanSku(d.code))','d.code',[k('read: ok; codes cleaned')]);
-  await brk('read without the date window',"where('ts','>=',since),limit(_SI_PO.readCap)","limit(_SI_PO.readCap)",[k('read: one query on pos')]);
+  await brk('read without the date window',"where('ts','>=',since),","",[k('read: one listener on pos')]);
   await brk('row chip dropped','${_siPoChipHtml(i.code)}${i.n&&i.n.onOrderCovers','${i.n&&i.n.onOrderCovers',[k('Needs Attention row: shows the chip')]);
   await brk('PO id not escaped in the chip title','title="${_siEsc(_siPoChipTitle(oo))}"','title="${_siPoChipTitle(oo)}"',[k('escaping: a hostile PO id')]);
   await brk('Needs Attention memo ignores the PO read',"+'|'+_siMetaState+'|'+_siPoSig();","+'|'+_siMetaState;",[k('covering PO: the counts follow')]);
   await brk('Overview chip dropped','${_siEsc(r.act.text)}${_siPoChipHtml(r.a.code)}','${_siEsc(r.act.text)}',[k('Overview reorder tile: O1 row')]);
   await brk('verdict chip dropped','    ${_siPoVerdictHtml(a,va)}\n','',[k('Explorer verdict')]);
-  await brk('loader does not start the read',"if(_siPoState==='idle')_siPoLoad();",'',[k('the page load starts the PO read')]);
+  await brk('loader does not start the read',"  _siPoSync(); // open POs: one",'  //',[k('the page load starts the PO read')]);
   await brk('unavailable note dropped','${_siMetaNote()}${_siPoNote()}','${_siMetaNote()}',[k('unavailable: the Needs Attention page carries')]);
   await brk('detector skips the PO',"out.forEach(x=>_siNaOnOrder(x,ctx));","",[k('Overview situation view reads'),k('a PO of 240 covers the guide')]);
   s.ok('breaks run: '+broken,broken>=18);

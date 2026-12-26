@@ -3,16 +3,16 @@
    The look is held by the smoke-layout fragments. "break" changes one rule in the source and requires the named check to FAIL. */
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm');
-const {loadApp,suite}=require('./harness');
+const {loadApp,suite}=require('./harness'),fakeSnapshot=require('./fake-snapshot');
 const J=JSON.stringify,F=f=>fs.readFileSync(path.join(__dirname,'../js',f),'utf8'),SI=F('shopify.js'),AD=F('stock-plan-data.js'),SP=F('stock-plan.js');
 const TODAY='2026-12-25',N0=Date.parse(TODAY)/864e5,D=n=>new Date((N0+n)*864e5).toISOString().slice(0,10);
 const BAD='Hoodie <img src=x onerror=1> "A" & \'B\'';
 /* GH901 hoodie, winter: S sold out early, M empty all month, L 200 left. GH902..GH905: four more winter hoodies, in stock, selling 2 a day (kin for the estimate).
    GT901 tee, all year, 9 left, 2 a day. GP901 ignored. GP902 no season. */
 function app(o){
-  o=o||{};let reads=0;const ls=Object.assign({},o.ls),names=[];
+  o=o||{};let reads=0;const pos=fakeSnapshot(),ls=Object.assign({},o.ls),names=[];
   const A=loadApp({files:['js/ph-core.js','js/por-core.js','js/trims.js','js/product-library.js','js/product-library-edit.js','js/stock-calc.js'],session:o.session,currentPage:'shopify-intel',
-    globals:{getDocs:async q=>{reads++;names.push(q&&q.name||'');if(o.fail)throw new Error('offline');if(o.slow)await new Promise(r=>setTimeout(r,40));return{docs:[],forEach(){}};},getDoc:async()=>{reads++;return{exists:()=>false};},allPOs:[],
+    globals:{onSnapshot:pos.onSnapshot,getDocs:async q=>{reads++;names.push(q&&q.name||'');if(o.fail)throw new Error('offline');if(o.slow)await new Promise(r=>setTimeout(r,40));return{docs:[],forEach(){}};},getDoc:async()=>{reads++;return{exists:()=>false};},allPOs:[],
       history:{replaceState(s,t,u){const i=String(u).indexOf('#');A.ctx.location.hash=i<0?'':String(u).slice(i);}},
       localStorage:{getItem:k=>ls[k]==null?null:ls[k],setItem:(k,v)=>{ls[k]=String(v);},removeItem:k=>{delete ls[k];}}}});
   vm.runInContext(o.si||SI,A.ctx,{filename:'shopify.js'});vm.runInContext(AD,A.ctx,{filename:'stock-plan-data.js'});vm.runInContext(o.sp||SP,A.ctx,{filename:'stock-plan.js'});
@@ -41,7 +41,7 @@ function app(o){
   const html=()=>R('stkpSectionHtml(_siSection)'),tick=()=>new Promise(r=>setTimeout(r,5));
   const go=async h=>{A.ctx.location.hash=h;const r=R('_siTkConsumeHash()');await tick();return r;};
   const ready=async()=>{html();await tick();};
-  return{A,R,html,tick,go,ready,reads:()=>reads,names,ls,el:i=>A.ctx.document.getElementById(i),shown:()=>R('stkpSectionHtml(_siSection)')};
+  return{A,R,html,tick,go,ready,pos,reads:()=>reads,names,ls,el:i=>A.ctx.document.getElementById(i),shown:()=>R('stkpSectionHtml(_siSection)')};
 }
 const tabs=h=>{const m={};h.replace(/id="stkp-t-(\w+)"[^>]*>[^<]*<span>([\d,]+)<\/span>/g,(x,k,n)=>{m[k]=Number(n.replace(/,/g,''));});return m;};
 async function checks(si,sp){
@@ -123,14 +123,14 @@ async function checks(si,sp){
   o['a failed read: said plainly, with Retry, and no number']=/The stock history could not be read/.test(h)&&/role="alert"/.test(h)&&/id="stkp-retry-hist"/.test(h)&&!/stkp-list/.test(h);
   b.R('window.stkpAgain("hist")');
   o['Retry reads only the stock history again']=b.reads()===e0+1;
-  b=X({po:'error'});await b.ready();h=b.html();const p0=b.reads();b.R('window.stkpAgain("po")');
-  o['open POs unreadable: said, none taken off, the lists stay, Retry reads only the POs']=/Open POs could not be read, so none are taken off/.test(h)&&/stkp-list|stkp-none/.test(h)&&b.reads()===p0+1;
+  b=X({po:'error'});await b.ready();h=b.html();const p0=b.reads(),l0=b.pos.subs.length;b.R('window.stkpAgain("po")');
+  o['open POs unreadable: said, none taken off, the lists stay, Retry reads only the POs']=/Open POs could not be read, so none are taken off/.test(h)&&/stkp-list|stkp-none/.test(h)&&b.reads()===p0&&l0===0&&b.pos.open()===1;
   b=X({meta:'error'});await b.ready();h=b.html();
   o['ignore list unreadable: said, with Retry']=/The ignore list could not be read/.test(h)&&/id="stkp-retry-ignore"/.test(h);
   b=X();await b.ready();b.R('_siSnapshot=null');h=b.html();
   o['no stock count: said, never 0']=/stock count from Shopify is not here yet/.test(h)&&!/stkp-list/.test(h);
   b=X();await b.ready();b.html();
-  o['the screens read nothing from the database and write nothing by themselves']=b.reads()===0&&b.A.state.writes.length===0;
+  o['the screens read nothing from the database and write nothing by themselves']=b.reads()===0&&b.pos.subs.length===0&&b.A.state.writes.length===0;
   return o;
 }
 module.exports=async function(){

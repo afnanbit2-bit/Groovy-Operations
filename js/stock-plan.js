@@ -1,5 +1,5 @@
 /* stock-plan.js: the two sections "Make next" and "Sell off" inside Inventory Intel (loads after js/stock-plan-data.js).
-   Counts nothing itself: every number comes from stkPlanNow() (js/stock-calc.js through js/stock-plan-data.js). Reads nothing from the database;
+   Counts nothing itself: every number comes from stkPlanNow() (js/stock-calc.js through js/stock-plan-data.js). Starts no read of its own (the live POs are js/shopify.js, _siPoSync);
    the only write is the shared ignore list, through Inventory Intel's own writer. No cost, margin or profit anywhere: money here is the selling price.
    For the three who plan production only (stkpCan). Addresses: #inventory/make/<list>[/p/CODE], #inventory/sell/<list>[/p/CODE].
    Prefix: stkp. docs/claude/inventory-intel.md, "Make next and Sell off: the screens". */
@@ -9,7 +9,7 @@ const _STKP_NAME={make:'Make next',sell:'Sell off'};
 const _STKP_FIRST=40;                        // rows drawn before "Show all"
 const _STKP_FULL_KEY='groovy-stkp-fullread';  // this device already did its one automatic full read of the stock history
 // what is on screen. sub = the open list of each section; code = the open product; y = where each list was left
-let _stkp={sec:'make',sub:{make:'now',sell:'end'},code:'',part:'',sort:{},all:{},y:{},slow:null,late:null,how:false,miss:false,asked:undefined,asking:false,fullTried:false,after:null,html:''};
+let _stkp={sec:'make',sub:{make:'now',sell:'end'},code:'',part:'',sort:{},all:{},y:{},slow:null,late:null,how:false,miss:false,old:false,asked:undefined,asking:false,fullTried:false,after:null,html:''};
 
 function stkpCan(){try{return typeof plibCanEdit==='function'&&plibCanEdit();}catch(e){return false;}}   // the three of the Product library: they plan what is made
 
@@ -139,7 +139,7 @@ function _stkpCells(plan,it,sub){
   const lost=()=>C('Losing a day, up to',it.lostDay==null?'Not known':it.lostDay>0?_stkpRs(it.lostDay):'0','',it.lostDay>0?'stkp-bad':'');
   const make=(l)=>C(l||'Make',it.make==null?'Not known':_stkpWords(it.make,'piece','pieces'),it.care==null?'':'careful '+_stkpN(it.care));
   const sell=()=>{const n=_stkpSellDays(it);return!d.live?C('Start by',day(it.startIn),'its season starts '+day(d.wait)):d.must?C('Days to sell',_stkpWords(n,'day','days'),'arrives '+day(it.making.days),n<14?'stkp-warn':''):C('Days to sell','Sells on','arrives '+day(it.making.days));};
-  const po=()=>C('Open POs',it.p.pos===null?'Not known':it.onOrder>0?_stkpWords(it.onOrder,'piece','pieces'):'None',it.onOrder>0?'taken off':'');
+  const po=()=>C('Open POs',it.p.pos===null?'Not known':it.onOrder>0?_stkpWords(it.onOrder,'piece','pieces'):'None',it.onOrder>0?_stkpPoSmall(it):'');
   const stock=()=>C('In stock',_stkpN(it.stock),it.retail==null?'':_stkpRs(it.retail)+' at selling price');
   const pace=()=>C('Sells a day',_stkpD1(it.pace),it.needPace!=null?'needs '+_stkpD1(it.needPace)+' to clear':'');
   const left=l=>C(l,_stkpN(it.left)+' of '+_stkpN(it.stock),it.leftValue==null?'':_stkpRs(it.leftValue)+' at selling price','stkp-warn');
@@ -158,6 +158,35 @@ function _stkpRow(plan,it,sec,sub){
   return`<li class="stkp-row" style="--stkp-n:${cells.length}"><a class="stkp-pr" id="stkp-r-${_siEsc(it.id)}" href="${_siEsc(_stkpHref(sec,sub,it.id))}">${_stkpPic(it.p)}<span><b>${_siEsc(it.name)}</b><small>${_siEsc([it.code||'No code',it.sub].filter(Boolean).join(' · '))}</small></span></a>`
     +`<div class="stkp-sz">${_stkpSizes(it)}</div>${cells.join('')}`
     +`<p class="stkp-why">${chips}${why.length?_siEsc(why.join('. ')+'.'):''}</p></li>`;
+}
+/* ── open POs ── */
+const _stkpLate=(it,age)=>it&&age>it.making.days?age-it.making.days:0;   // days past its normal making time
+function _stkpPoSmall(it){const l=it.p.pos.filter(o=>!o.got&&_stkpLate(it,o.age)).length;return _stkpWords(it.p.pos.length,'PO','POs')+', taken off'+(l?`<span class="stkp-warn">, ${_stkpN(l)} late</span>`:'');}
+function _stkpLive(){const l=_siPoLive();return`<p class="stkp-live${l.live?' on':''}" id="stkp-live"><i aria-hidden="true"></i>${_siEsc(l.text)}${l.down&&_siPoState==='ok'?' '+_stkpRetry('po'):''}</p>`;}
+function stkpPoLink(id){return/^[A-Za-z0-9_-]{1,40}$/.test(id)?`<a href="#po=${_siEsc(id)}">${_siEsc(id)}</a>`:`<b>${_siEsc(id)}</b>`;}   // the PO page's own address (js/po-registry.js)
+function _stkpPoSays(r,it,today){   // [the state in words, counted or not and why]
+  const day=_siPoDateText,n=_siAxDayNum(today)-_siAxDayNum(r.day),late=r.st!=='received'&&_stkpLate(it,n),C=_SI_PO;
+  const at=typeof porStageLabel==='function'&&r.stage!=='unknown'?porStageLabel(r.stage):'';
+  const st={draft:'Draft, not started',cancelled:'Cancelled',reserved:'Not started (old style)',started:!at||r.stage==='cutting'?'Started, not cut yet':'At '+at+', the cut is not recorded',cut:'Cut'+(at?', now at '+at:''),received:'Received'+(r.got?' on '+day(r.got):', day not recorded')+(r.v==='open'?', waiting to show in Shopify':'')}[r.st];
+  const why={draft:'Not counted until it is started',cancelled:'Not counted',none:'Not counted: it has no number of pieces',arrived:`Not counted: Shopify stock rose on ${day(r.on)}, so its pieces are already in the stock`,
+    old:`Too old, not counted: raised ${C.expiryDays} days ago or longer`,gone:`Not counted: received ${C.gotDays} days ago or longer, so its pieces should be in the Shopify stock by now`,
+    open:'Counted'+(r.st==='cut'?', the cut pieces':r.st==='received'?` until Shopify shows them, ${C.gotDays} days at most`:', the ordered pieces')
+      +(r.early?`. Check it: Shopify stock rose by ${_stkpN(r.early)} on the day it was raised. If these are its pieces, they are counted twice`:'')}[r.v];
+  return[st+(r.v==='open'&&late>0?`. Late by ${_stkpWords(late,'day','days')}`:''),why];
+}
+function _stkpPoList(it,code,today){   // every PO of one product
+  const l=_siPoList(code,today),head='<h2 class="stkp-h2">Every PO of this product</h2>';
+  if(!l)return head+`<p class="stkp-none">The open POs are not known now, so none are listed.</p>`;
+  if(!l.length)return head+`<p class="stkp-none">No PO of the last ${_SI_PO.readDays} days.</p>`;
+  return head+`<ul class="stkp-pos" id="stkp-pos">${l.map(r=>{const[a,b]=_stkpPoSays(r,it,today);
+    return`<li id="stkp-po-${_siEsc(r.id)}"${r.v==='open'?' class="on"':''}><span>${stkpPoLink(r.id)}<small>raised ${_siEsc(_siPoDateText(r.day))}</small></span><b>${r.qty==null?'Pieces not known':_stkpWords(r.qty,'piece','pieces')}</b><span>${_siEsc(a)}<small>${_siEsc(b)}.</small></span></li>`;}).join('')}</ul>`;
+}
+function _stkpOld(plan){   // the POs that were read and are too old to count
+  if(_siPoState!=='ok')return'';
+  const l=[..._siPoByCode.keys()].flatMap(c=>_siPoOpenFor(c,plan.today).expired.map(p=>Object.assign({code:c},p))).sort((a,b)=>a.day<b.day?1:a.day>b.day?-1:a.id<b.id?1:-1);
+  const cap=_siPoRead>=_SI_PO.readCap?` Only the newest ${_stkpN(_SI_PO.readCap)} POs are read.`:'';
+  return l.length||cap?_stkpNote('',`<b>${_stkpWords(l.length,'old PO is','old POs are')} not counted:</b> raised ${_SI_PO.expiryDays} days ago or longer. POs raised more than ${_SI_PO.readDays} days ago are not read at all.${cap}`
+    +(l.length?`<details class="stkp-miss" id="stkp-old"${_stkp.old?' open':''} ontoggle="window.stkpOpenOld(this.open)"><summary id="stkp-old-s">See the ${_stkpWords(l.length,'PO','POs')}</summary><ul>${l.map(p=>`<li id="stkp-old-${_siEsc(p.id)}">${stkpPoLink(p.id)} <a href="${_siEsc(_stkpHref('make',_stkp.sub.make,p.code))}">${_siEsc(p.code)}</a><small>raised ${_siEsc(_siPoDateText(p.day))}, ${_stkpWords(p.qty,'piece','pieces')}</small></li>`).join('')}</ul></details>`:''),'stkp-oldpo'):'';
 }
 const _stkpBtn=(id,on,label,call,n)=>`<button type="button" class="stkp-btn" id="${id}" aria-pressed="${on?'true':'false'}" onclick="${call}">${label}${n==null?'':`<span>${_stkpN(n)}</span>`}</button>`;
 
@@ -192,6 +221,8 @@ function _stkpHow(plan,sec){
     'Losing a day is "up to": it assumes no buyer took another size or another product.'+(money&&T.losing.n?` The whole shop loses up to ${_stkpRs(T.losing.day)} a day in ${_stkpWords(T.losing.n,'product','products')}.`:''),
     plan.returns==null?'Returns are not known yet, so the pace is before returns.':`Returns: ${pc(plan.returns)}% of the shop's pieces came back in the last 90 days. A product with few orders is pulled to that share.`,
     T.now.retHigh?`${_stkpWords(T.now.retHigh,'product','products')} had ${pc(STK.retHigh)}% or more of ${T.now.retHigh===1?'its':'their'} pieces returned and ${T.now.retHigh===1?'stands':'stand'} at the end: check the size chart and the quality first.`:'',
+    `Open POs: a started PO counts with its ordered pieces, a cut one with its cut pieces, a received one until Shopify shows it (${_SI_PO.gotDays} days at most). A draft, a cancelled PO and one raised ${_SI_PO.expiryDays} days ago or longer do not count.`,
+    'Open POs are live: a change shows here by itself. Stock is not live: it is read from Shopify twice a day, at about 10 am and 10 pm.',
     `A PO is ${STK.minPO} pieces or more of one colour. Smaller needs are under Small top-ups.`
   ]:[
     'Left = stock less pace x the days until its season ends.',
@@ -268,7 +299,7 @@ function _stkpProduct(plan,sec,sub){
   const path=`<nav class="stkp-path" aria-label="Where you are"><a href="${_stkpHref(sec)}">${_STKP_NAME[sec]}</a><i>/</i><a href="${_stkpHref(sec,sub)}">${_siEsc(subName)}</a><i>/</i><b>${_siEsc(code)}</b></nav>`;
   const it=f.it;
   if(!it)return path+nav+`<h1 class="stkp-h" id="stkp-h" tabindex="-1">${f.m?_siEsc(f.m.name)+' is not counted':'There is no product with the code '+_siEsc(code)+' in the count'}</h1>`
-    +(f.m?`<p class="stkp-lead">${_siEsc(f.m.why)}${f.m.hint?'. Old mark: '+_siEsc(f.m.hint):''}. <a ${stkpLibLink('p/'+encodeURIComponent(f.m.code||code))}>Details and approval</a></p>`:'');
+    +(f.m?`<p class="stkp-lead">${_siEsc(f.m.why)}${f.m.hint?'. Old mark: '+_siEsc(f.m.hint):''}. <a ${stkpLibLink('p/'+encodeURIComponent(f.m.code||code))}>Details and approval</a></p>`:'')+_stkpLive()+_stkpPoList(null,code,plan.today);
   const d=it.days,p=it.p,day=n=>_stkpDay(plan,n),money=!_siMoneyHidden(),S=[];
   if(it.ignored)S.push(`<p class="stkp-ig" id="stkp-ig"><b>Ignored${_siIgUntilText(it.id)==='never'?' for good':_siIgUntilText(it.id)?' until '+_siEsc(_siAxFmtDay(_siIgUntilText(it.id))):''}.</b> It is in no list and in no total. <button type="button" class="stkp-btn" id="stkp-undo" data-code="${_siEsc(it.id)}" onclick="window._siIgRestore(this.dataset.code)">Undo: bring it back</button></p>`);
   if(it.make==null)S.push(`<p><b>Not counted.</b> ${_siEsc(it.why0||'The stock is not known')}.</p>`);
@@ -287,8 +318,9 @@ function _stkpProduct(plan,sec,sub){
     +`<a class="stkp-btn" id="stkp-details" ${stkpLibLink('p/'+encodeURIComponent(it.code||it.id))}>Details and approval</a>`
     +(it.ignored||!canIg?'':`<button type="button" class="stkp-btn" id="stkp-ignore" data-code="${_siEsc(it.id)}" onclick="window._siIgOpen(this.dataset.code)">Ignore this product</button>`)+`</div>`;
   return path+nav+`<div class="stkp-ph">${_stkpPic(p,true)}<div><p class="stkp-q">${_siEsc([it.code||'No code',it.cat,it.sub].filter(Boolean).join(' · '))}</p><h1 class="stkp-h" id="stkp-h" tabindex="-1">${_siEsc(it.name)}</h1><p class="stkp-lead">${facts.join('. ')}.</p>${_stkpChips(it)?`<p class="stkp-why">${_stkpChips(it)}</p>`:''}</div></div>`
-    +`<div class="stkp-sum" id="stkp-sum">${S.join('')}</div>${links}`
+    +`${_stkpLive()}<div class="stkp-sum" id="stkp-sum">${S.join('')}</div>${links}`
     +`<h2 class="stkp-h2">Why these numbers?</h2><ul class="stkp-reasons">${_stkpWhy(it).map(t=>`<li>${_siEsc(t)}</li>`).join('')||'<li>Nothing special to say.</li>'}</ul>`
+    +_stkpPoList(it,it.code||it.id,plan.today)
     +`<h2 class="stkp-h2">Every size, with its counts</h2>${_stkpLegend()}${_stkpSizeTable(plan,it)}`;
 }
 
@@ -305,7 +337,7 @@ function _stkpListHtml(plan,sec,sub){
     +(own?'':`<button type="button" class="stkp-btn" id="stkp-own" onclick="window.stkpNum('own')">Back to ${Math.round(STK.slow*100)}% and ${STK.late} days</button>`)+`</div>`:'';
   const part=sub==='now'&&T.n?`<span class="stkp-grp" role="group" aria-label="Which products"><span class="stkp-lab">Show</span>${_stkpBtn('stkp-p-all',!_stkp.part,'All',"window.stkpSet('part','')",T.n)}${_stkpBtn('stkp-p-must',_stkp.part==='must','Must sell by '+end,"window.stkpSet('part','must')",T.must)}${_stkpBtn('stkp-p-on',_stkp.part==='on','Sells on',"window.stkpSet('part','on')",T.n-T.must)}</span>`:'';
   const order=`<span class="stkp-grp" role="group" aria-label="Order by"><span class="stkp-lab">Order by</span>${_stkpBtn('stkp-o-0',!s,first,"window.stkpSet('sort','')")}${_stkpBtn('stkp-o-pcs',s==='pcs','Most pieces',"window.stkpSet('sort','pcs')")}${sub==='now'?_stkpBtn('stkp-o-days',s==='days','Fewest days to sell',"window.stkpSet('sort','days')"):''}</span>`;
-  return`<h1 class="stkp-h" id="stkp-h" tabindex="-1"><span class="stkp-q">${_siEsc(q)}</span>${_siEsc(h)}</h1><p class="stkp-lead">${lead}</p>${care}${_stkpHow(plan,sec)}`
+  return`<h1 class="stkp-h" id="stkp-h" tabindex="-1"><span class="stkp-q">${_siEsc(q)}</span>${_siEsc(h)}</h1><p class="stkp-lead">${lead}</p>${sec==='make'?_stkpLive():''}${care}${_stkpHow(plan,sec)}`
     +(rows.length||_stkp.part?`<div class="stkp-bar">${part}${order}</div>${sub==='rest'||sub==='dead'?'':_stkpLegend()}`:'')
     +(rows.length?`<ul class="stkp-list" id="stkp-list" data-n="${rows.length}">${shown.map(i=>_stkpRow(plan,i,sec,sub)).join('')}</ul>`:`<p class="stkp-none" id="stkp-none">Nothing here.</p>`)
     +(shown.length<rows.length?`<button type="button" class="stkp-btn stkp-more" id="stkp-more" onclick="window.stkpSet('all','1')">Show all ${_stkpN(rows.length)}</button>`:'');
@@ -320,7 +352,7 @@ function stkpSectionHtml(sec){
   let body;
   if(!ok)body=`<nav class="stkp-path" aria-label="Where you are"><b>${_STKP_NAME[sec]}</b></nav>`+tabs+`<h1 class="stkp-h" id="stkp-h" tabindex="-1">${_STKP_NAME[sec]}</h1>`+(r.st==='nolib'?_stkpMissing(plan):_stkpWait(r));
   else if(_stkp.code)body=_stkpSide(plan)+_stkpProduct(plan,sec,sub);
-  else body=`<nav class="stkp-path" aria-label="Where you are"><a href="${_stkpHref(sec)}">${_STKP_NAME[sec]}</a><i>/</i><b>${_siEsc((_stkpSubs(sec).find(x=>x[0]===sub)||[])[1])}</b></nav>`+tabs+_stkpSide(plan)+_stkpMissing(plan,'season')+_stkpListHtml(plan,sec,sub)+_stkpMissing(plan,'rest');
+  else body=`<nav class="stkp-path" aria-label="Where you are"><a href="${_stkpHref(sec)}">${_STKP_NAME[sec]}</a><i>/</i><b>${_siEsc((_stkpSubs(sec).find(x=>x[0]===sub)||[])[1])}</b></nav>`+tabs+_stkpSide(plan)+_stkpMissing(plan,'season')+_stkpListHtml(plan,sec,sub)+_stkpMissing(plan,'rest')+(sec==='make'?_stkpOld(plan):'');
   if(_stkp.after&&typeof setTimeout==='function')setTimeout(_stkpAfter,0);
   return _stkp.html=`<div class="stkp" id="stkp" data-sec="${sec}" data-sub="${sub}" data-st="${r.st}">${body}</div>`;
 }
@@ -338,7 +370,7 @@ function stkpPaint(){
   const before=_stkp.html,had=document.getElementById('stkp'),move=_stkp.after,html=stkpSectionHtml(_siSection);
   if(had&&before===html&&!move)return true;
   const a=document.activeElement,id=a&&a.id&&had&&(!had.contains||had.contains(a))?a.id:'',typed=id&&a.tagName==='INPUT'?{v:a.value,s:a.selectionStart,e:a.selectionEnd}:null,y=_stkpY();
-  el.innerHTML=html;
+  if(move||_stkp.typing===false||!had)el.innerHTML=html;else _siPatch(el,html);
   if(!move){
     _stkpY(y);
     const b=id?document.getElementById(id):null;
@@ -367,6 +399,7 @@ window.stkpNum=function(what,v){   // the two what-if numbers of the careful cou
 };
 window.stkpOpenHow=function(open){_stkp.how=!!open;};
 window.stkpOpenMiss=function(open){_stkp.miss=!!open;};
+window.stkpOpenOld=function(open){_stkp.old=!!open;};
 window.stkpAgain=function(what){   // Retry reloads only its own part
   if(what==='hist'){const go=()=>{_siAxEnsureHistory(true);stkpPaint();};if(_siHistPromise)_siHistPromise.then(go);else go();}
   else if(what==='po')window._siPoRetry();

@@ -61,7 +61,7 @@ function _stkdInput(today){
       launched:_siAxLiveDay(a)||a.firstDay||'',salesFrom:idx.cov||'',months,lastSale:last||null,ord:synced?ord:null,rtd:synced?rtd:null,
       typedDays:A.leadDays||null,avgDays:lead&&lead.from==='Last 3 finished POs'?lead.auto:null,
       work:w?{print:!!w.printing,emb:!!w.embroidery,dye:!!w.dye}:des.length?{print:des.includes('Printed'),emb:des.includes('Embroidered')||des.includes('Patches'),dye:tag('washed').includes('Garment dye')}:null,workSug:!(it&&it.work),
-      pos:po.state==='ok'?po.open.map(o=>({id:o.id,q:o.qty,age:tn-_siAxDayNum(o.day),sizes:(raised.get(o.id)||{}).sizes||null})):null,
+      pos:po.state==='ok'?po.open.map(o=>({id:o.id,q:o.qty,age:tn-_siAxDayNum(o.day),got:o.got!=null,sizes:(raised.get(o.id)||{}).sizes||null})):null,
       outDays:_siHist&&_siHist.byCode.get(a.code)?[..._siHist.byCode.get(a.code)].filter(x=>x[1]===0).map(x=>x[0]):[],
       sizes:names.map(z=>{const m=s.sizes[z],d=known<STKD_KNOWN?{on:null,sold:null}:_stkdDays(z,stock.get(a.code),m,ins,today);let all=0;if(m)m.forEach(n=>{all+=n;});return{z,q:have?have[z]:null,on:d.on,sold:d.sold,all};})});
   });

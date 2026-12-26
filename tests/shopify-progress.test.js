@@ -36,7 +36,7 @@ function mk(src,o){
   o=o||{};
   const ck=clock();
   const a=harness.loadApp({files:[],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},currentPage:'shopify-intel',
-    globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}},getDocs:()=>Promise.resolve({forEach(){}}),getDoc:()=>Promise.resolve({exists:()=>false})}});
+    globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}},getDocs:()=>Promise.resolve({forEach(){}}),onSnapshot:(q,o,f)=>{f({forEach(){}});return()=>{};},getDoc:()=>Promise.resolve({exists:()=>false})}});
   const ctx=a.ctx;
   ctx.setTimeout=ck.setTimeout;ctx.setInterval=ck.setInterval;ctx.clearTimeout=ck.clear;ctx.clearInterval=ck.clear;
   const copied=[];
