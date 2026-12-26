@@ -1325,12 +1325,12 @@ function _ptnExportRows(){
   });
 }
 const _PTN_EXPORT_HEADER=['Brand','Category','Article Code','Article Name','Needs pattern','Status','Shopify'];
-window.ptnExportTac=function(kind){
+window.ptnExportTac=async function(kind){
   if(!tacArticles.length){showToast('Nothing to export — the registry is empty.',true);return;}
   const date=new Date().toISOString().slice(0,10);
   const rows=_ptnExportRows();
   if(kind==='xlsx'){
-    if(typeof XLSX==='undefined'){showToast('The spreadsheet library did not load — refresh and try again.',true);return;}
+    if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){showToast('The spreadsheet library did not load — refresh and try again.',true);return;}
     const ws=XLSX.utils.aoa_to_sheet([_PTN_EXPORT_HEADER].concat(rows));
     const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'TAC List');
     XLSX.writeFile(wb,'TAC-List-'+date+'.xlsx');
@@ -1338,7 +1338,7 @@ window.ptnExportTac=function(kind){
     if(typeof window.printDocument!=='function'){showToast('The print engine did not load — refresh and try again.',true);return;}
     let body='',lastCat='';
     rows.forEach(r=>{if(r[1]!==lastCat){body+=(body?'\n':'')+r[0]+' — '+r[1]+'\n';lastCat=r[1];}body+=r[2]+'   '+r[3]+(r[4]==='No'?'   (no pattern)':'')+(r[5]==='Retired'?'   [retired]':'')+'\n';});
-    window.printDocument({type:'generic',filename:'TAC-List-'+date+'.pdf',data:{documentNumber:'TAC-'+date,title:'TAC List / Article Code Document',subtitle:'Exported from GRVY Operations · '+date+' · '+rows.length+' articles',bodyHtml:body,urduLevel:'none'}});
+    if(await window.printDocument({type:'generic',filename:'TAC-List-'+date+'.pdf',data:{documentNumber:'TAC-'+date,title:'TAC List / Article Code Document',subtitle:'Exported from GRVY Operations · '+date+' · '+rows.length+' articles',bodyHtml:body,urduLevel:'none'}})===false)return;
   }
   showToast('Exported the TAC list ('+rows.length+' articles) as '+(kind==='xlsx'?'Excel':'PDF')+'.');
   _ptnLog('TAC List Exported',kind+' · '+rows.length+' articles');
@@ -2389,7 +2389,7 @@ window.ptnPrintLabels=async function(items){
   const date=new Date().toISOString().slice(0,10);
   const one=perBlock.length===1?perBlock[0].p.code:perBlock.length+'-blocks';
   try{
-    await window.printDocument({type:'pattern-label',filename:'labels-'+one+'-'+date+'.pdf',data:{page:_PTN_LABEL_PAGE,labels,urduLevel:'none',documentNumber:one,documentType:'Pattern Label'}});
+    if(await window.printDocument({type:'pattern-label',filename:'labels-'+one+'-'+date+'.pdf',data:{page:_PTN_LABEL_PAGE,labels,urduLevel:'none',documentNumber:one,documentType:'Pattern Label'}})===false)return false;
   }catch(e){console.error('[patterns] label print failed',e);showToast('Could not print: '+(e.message||e),true);return false;}
   // record — best effort; a failed record must not undo a print that happened
   const now=new Date().toISOString();const by=(typeof session!=='undefined'&&session&&session.u)||'';
