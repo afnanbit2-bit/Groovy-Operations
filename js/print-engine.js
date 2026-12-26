@@ -4886,12 +4886,12 @@ window.printDocument = async function (opts) {
     return;
   }
 
-  const known = ['po', 'po-draft', 'embroidery-job', 'printing-job', 'washing-job', 'embroidery-vendor', 'sublimation-vendor',
+  const known = ['po', 'embroidery-job', 'printing-job', 'washing-job', 'embroidery-vendor', 'sublimation-vendor',
     'gate-pass', 'placement-sheet', 'qc-report', 'payslip',
     'daily-performance', 'stock-transfer', 'exit-settlement', 'mood-board',
     'daily-performance', 'stock-transfer', 'employee-purchase-bill', 'mood-board',
     'ma-ledger', 'ma-statement-party', 'ma-statement-holder', 'ma-receipt', 'ma-voucher', 'ma-collection', 'denim-report',
-    'bstock-carton', 'pattern-label', 'consumable-log', 'generic'];
+    'bstock-carton', 'pattern-label', 'consumable-log', 'generic', 'po-draft'];
   const _VARIANTS = {
     'po': _renderPO,
     'po-draft': _renderPoDraft,

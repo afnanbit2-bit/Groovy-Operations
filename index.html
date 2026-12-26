@@ -55,8 +55,8 @@
 </script>
 <!-- flatpickr's base sheet FIRST, so css/main.css restyles it to the app's tokens (The Board, P1). -->
 <link rel="stylesheet" href="/assets/vendor/flatpickr-4.6.13.min.css">
-<link rel="stylesheet" href="/css/main.css?v=20261226pon1">
-<link rel="stylesheet" href="/css/workbench.css?v=20261226pon1">
+<link rel="stylesheet" href="/css/main.css?v=20261226ponmain">
+<link rel="stylesheet" href="/css/workbench.css?v=20261226ponworkbench">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#000000">
 <script>try{if(window.__gvThemeDark)document.querySelector('meta[name="theme-color"]').setAttribute('content','#0E0E10');}catch(e){}</script>
@@ -340,15 +340,15 @@ window.__vendorFallback=function(url){
 <script src="/js/diagnostics.js?v=20260917type"></script>
 <script src="/js/env.js?v=20260929qa"></script>
 <script src="/js/hrm-db.js?v=20261223hdb1"></script>
-<script src="/js/shared.js?v=20261226pon1"></script>
-<script src="/js/print-engine.js?v=20261226pon1"></script>
+<script src="/js/shared.js?v=20261226ponshared"></script>
+<script src="/js/print-engine.js?v=20261226ponprintengine"></script>
 <script src="/js/auth.js?v=20261226qaauth"></script>
 <script src="/js/actas.js?v=20261219aa2"></script>
-<script src="/js/pos.js?v=20261226pon1"></script>
-<script src="/js/po-print.js?v=20261226pon1"></script>
+<script src="/js/pos.js?v=20261226ponpos"></script>
+<script src="/js/po-print.js?v=20261226ponpoprint"></script>
 <script src="/js/por-core.js?v=20261214pf2a"></script>
 <script src="/js/po-registry.js?v=20261226qaporegistry"></script>
-<script src="/js/embellishments.js?v=20261226pon1"></script>
+<script src="/js/embellishments.js?v=20261226ponembellishments"></script>
 <script src="/js/hrm.js?v=20261226qahrm"></script>
 <script src="/js/hrm-shifts.js?v=20261222clk1"></script>
 <script src="/js/hrm-overtime.js?v=20261222clk1"></script>
@@ -369,7 +369,7 @@ window.__vendorFallback=function(url){
 <script src="/js/piece-rates.js?v=20261208pea"></script>
 <script src="/js/loans-policy.js?v=20261207pc5"></script>
 <script src="/js/trims.js?v=20261225trims1"></script>
-<script src="/js/store.js?v=20261226pon1"></script>
+<script src="/js/store.js?v=20261226ponstore"></script>
 <script src="/js/store-accounts.js?v=20261226second1"></script>
 <script src="/js/gatepass.js?v=20261226second1"></script>
 <script src="/js/gp-core.js?v=20261215gpi5c"></script>
@@ -383,7 +383,7 @@ window.__vendorFallback=function(url){
 <script src="/js/piece-weekly.js?v=20261208peb"></script>
 <script src="/js/production.js?v=20261224qcrole"></script>
 <script src="/js/si-cache.js?v=20261031i6s"></script>
-<script src="/js/shopify.js?v=20261226pon1"></script>
+<script src="/js/shopify.js?v=20261226ponshopify"></script>
 <script src="/js/fulfillment.js?v=20261226qafulfillmen"></script>
 <script src="/js/warehouse-sales.js?v=20260926wh2"></script>
 <script src="/js/notes.js?v=20261226qanotes"></script>
@@ -414,7 +414,7 @@ window.__vendorFallback=function(url){
 <script src="/js/ph-mod-instructions.js?v=20261015wp14b"></script>
 <script src="/js/ph-mod-marks.js?v=20261030wp10x"></script>
 <script src="/js/po-entry.js?v=20261226qapoentry"></script>
-<script src="/js/po-flow-create.js?v=20261226pon1"></script>
+<script src="/js/po-flow-create.js?v=20261226ponpoflowcreate"></script>
 <script src="/js/ph-mod-classic.js?v=20261015wp15c"></script>
 <script src="/js/ph-mod-afloat.js?v=20261217qcm1a"></script>
 <script src="/js/qc-dept.js?v=20261218qcm3d"></script>
@@ -435,15 +435,15 @@ window.__vendorFallback=function(url){
 <script src="/js/project-denim.js?v=20261218pdv2p9"></script>
 <script src="/js/pdv2-chat.js?v=20261218pdv2p9c"></script>
 <script src="/js/warehouse-returns.js?v=20261226qawarehouser"></script>
-<script src="/js/product-library.js?v=20261226qaplib"></script>
-<script src="/js/product-library-edit.js?v=20261226qaplibedit"></script>
-<script src="/js/product-library-new.js?v=20261226qaplibnew"></script>
+<script src="/js/product-library.js?v=20261226ponplib"></script>
+<script src="/js/product-library-edit.js?v=20261226ponplibedit"></script>
+<script src="/js/product-library-new.js?v=20261226ponplibnew"></script>
 <script src="/js/product-library-trims.js?v=20261226second1"></script>
 <script src="/js/product-library-load.js?v=20261225plibld1"></script>
 <script src="/js/stock-calc.js?v=20261226stk1"></script>
 <script src="/js/stock-plan-data.js?v=20261226stk1"></script>
 <script src="/js/stock-plan.js?v=20261226stkp1"></script>
-<script src="/js/po-new.js?v=20261226pon1"></script>
+<script src="/js/po-new.js?v=20261226ponponew"></script>
 <script type="module">
 import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import{initializeFirestore,connectFirestoreEmulator,persistentLocalCache,persistentMultipleTabManager,getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction,writeBatch,onSnapshot,terminate,clearIndexedDbPersistence,waitForPendingWrites}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
