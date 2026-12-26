@@ -610,7 +610,7 @@ function siLinesFreshText(fullAt,mode,incN,incFrom){
 // A figure that needs the whole history is never shown from the window as if it were complete: it says "needs full history".
 const _SI_WIN_DAYS=90,_SI_FULL_TIMEOUT_MS=120000;
 // Section / sub-view ids (the four-section model: _SI_SECTIONS + _SI_SUBVIEWS) that need the whole history. Articles covers its Explorer AND its Type & season sub-view.
-const _SI_FULL_SECTIONS=['attention','articles','ignored'];
+const _SI_FULL_SECTIONS=['attention','articles','ignored','make','sell'];   // Make next and Sell off count last year's season, so they need every month
 const _siFull={st:'idle',err:null,tries:0,n:0,tok:0};
 function _siFullHist(){return _siLinesScope!=='window';} // 'none' = line items were not read through the window (nothing loaded yet, or data placed directly): never gate it
 function _siLinesPartial(){return _siLinesScope==='window';}
@@ -620,7 +620,7 @@ function _siFullKey(){
   if(_siSub&&_SI_FULL_SECTIONS.indexOf(_siSub)>=0)return _siSub;
   return _SI_FULL_SECTIONS.indexOf(r.sec)>=0?r.sec:'';
 }
-function _siFullLabel(){return({attention:'Needs Attention',articles:_siSub==='typeseason'?'Type & season':'The Article Explorer',ignored:'The Ignored list'})[_siFullKey()]||'This view';}
+function _siFullLabel(){return({attention:'Needs Attention',articles:_siSub==='typeseason'?'Type & season':'The Article Explorer',ignored:'The Ignored list',make:'Make next',sell:'Sell off'})[_siFullKey()]||'This view';}
 // start (or, manual, restart after a failure) the read of the older line items. Never reads twice; returns nothing.
 function _siFullStart(manual){
   const F=_siFull;
@@ -1519,6 +1519,7 @@ function _siIgRepaint(){
     if(_siSection==='attention'&&typeof window._siNaRepaint==='function')window._siNaRepaint();
     else if(_siSection==='articles'&&_siSub==='typeseason')_siTsRepaint();
     else if(_siSection==='articles')_siAxRepaintAll();
+    else if(_siPlanIs(_siSection))stkpPaint();
     else _siRefreshContent();
   }catch(_){}
 }
@@ -2128,6 +2129,8 @@ window._siRetry=function(){
 // Weekly Close, Ignored and Advanced are not sections; they are sub-views of Today (_siSub), reached from the small bar under the tabs.
 const _SI_SECTIONS=[
   {id:'today',label:'Today',render:(m)=>_siOverview(m)},
+  {id:'make',label:'Make next',short:'Mk',plan:true,render:()=>stkpSectionHtml('make')},   // js/stock-plan.js; plan = only for the people of _siPlanCan
+  {id:'sell',label:'Sell off',short:'So',plan:true,render:()=>stkpSectionHtml('sell')},
   {id:'attention',label:'Needs Attention',badge:true,render:()=>_siNaSectionHtml()},
   {id:'articles',label:'Articles',render:()=>_siArticleExplorerSection()},
   {id:'skutable',label:'SKU Table',render:(m,rows)=>_siSkuTableSection(rows)},
@@ -2142,12 +2145,18 @@ const _SI_SUBVIEWS=[
 // Sub-views the fulfilment role never gets (decision D15/D16): Weekly Close and Advanced carry revenue and cash figures; Ignored and Type & season
 // are the shared list's WRITE screens (view only for this role). ONE list: the sub-bar, the id resolver and the section renderer all read _siSubviews().
 const _SI_SUBVIEWS_NOMONEY=Object.freeze(['weekly','ignored','advanced','typeseason']);
+// Make next and Sell off (js/stock-plan.js) are for the three who plan production. For anyone else the two sections do not exist: no rail item, no address.
+function _siPlanCan(){try{return typeof stkpCan==='function'&&stkpCan();}catch(e){return false;}}
+function _siPlanIs(id){return id==='make'||id==='sell';}
+function _siSections(){return _siPlanCan()?_SI_SECTIONS:_SI_SECTIONS.filter(x=>!x.plan);}
+// The one line on the old restock lists. Empty for people who do not have the new sections.
+function _siPlanLine(){return _siPlanCan()?'<div class="si-ax-note si-plan-line">New count by size: see <a href="#inventory/make">Make next</a></div>':'';}
 function _siSubviews(){return _siMoneyHidden()?_SI_SUBVIEWS.filter(v=>_SI_SUBVIEWS_NOMONEY.indexOf(v.id)<0):_SI_SUBVIEWS;}
 // Old ids from before the restructure still resolve (stale deep links, saved state): overview->today, explorer->articles, the three extras -> Today's sub-views.
 const _SI_LEGACY_IDS={overview:'today',explorer:'articles'};
 function _siSecResolve(id){
   id=_SI_LEGACY_IDS[id]||id;
-  if(_SI_SECTIONS.some(x=>x.id===id))return{sec:id,sub:''};
+  if(_siSections().some(x=>x.id===id))return{sec:id,sub:''};
   if(_siMoneyHidden()&&_SI_SUBVIEWS_NOMONEY.indexOf(id)>=0)return{sec:'today',sub:''};   // the units-only role never lands on a hidden sub-view
   {const v=_SI_SUBVIEWS.find(x=>x.id===id);if(v)return{sec:v.parent,sub:id};}
   return{sec:'today',sub:''};
@@ -2166,16 +2175,16 @@ function _siLandingApply(){
 // THE section list for NAVIGATION: the tab bar and the takeover's left rail both read this, and it is derived from _SI_SECTIONS
 // (the one list), so a restructure edits _SI_SECTIONS only. `short` is the rail's collapsed monogram; absent, the label's first letters.
 // Sub-views (Weekly Close, Ignored, Advanced under Today; Type & season under Articles) are reached from the sub-bar under the tabs.
-function _siNavItems(){return _SI_SECTIONS.map(t=>({id:t.id,label:t.label,badge:!!t.badge,short:t.short}));}
+function _siNavItems(){return _siSections().map(t=>({id:t.id,label:t.label,badge:!!t.badge,short:t.short,count:t.plan?stkpNavCount(t.id):null}));}
 // The id a deep link / address bar carries: the sub-view when one is open, else the section.
-function _siSecKey(){return _siSub||_siSection;}
+function _siSecKey(){return _siPlanIs(_siSection)&&_siPlanCan()?stkpKey():_siSub||_siSection;}
 function _siTabBar(){
   const n=_siNaBadge();
   if(typeof _siTkPaintSoon==='function')_siTkPaintSoon();   // every repaint of the tab bar (switch, badge, history landing) repaints the takeover rail too
   const svs=_siSubviews().filter(v=>v.parent===_siSection);
   const sub=svs.length?`<div class="si-sub-bar" id="si-sub-bar" style="display:flex;gap:8px;flex-wrap:wrap;margin:-6px 0 12px">${svs.map(v=>{const c=v.count?_siIgList().length:0;return`<button type="button" class="si-ax-btn" style="${_siSub===v.id?'background:var(--dark);color:var(--on-dark)':''}" aria-pressed="${_siSub===v.id}" onclick="window._siSwitchTab('${_siSub===v.id?_siSection:v.id}')">${v.label}${c?` (${c})`:''}</button>`;}).join('')}</div>`:'';
   return`<div id="si-tab-bar"><div class="gp-tabs" style="margin-bottom:14px">${_siNavItems().map(t=>
-    `<button class="gp-tab${_siSection===t.id?' active':''}" onclick="window._siSwitchTab('${t.id}')">${t.label}${t.badge&&n?`<span class="si-na-pill" role="img" aria-label="${n} article${n===1?'':'s'} need action">${n>99?'99+':n}</span>`:''}</button>`
+    `<button class="gp-tab${_siSection===t.id?' active':''}" onclick="window._siSwitchTab('${t.id}')">${t.label}${t.count!=null?` (${t.count})`:''}${t.badge&&n?`<span class="si-na-pill" role="img" aria-label="${n} article${n===1?'':'s'} need action">${n>99?'99+':n}</span>`:''}</button>`
   ).join('')}</div>${sub}</div>`;
 }
 
@@ -2203,7 +2212,7 @@ window._siSwitchTab=function(id){
 // .si-fullscreen so nothing behind scrolls). The bar (Exit) and the rail live in <body>, NOT in #main-content, because renderPage replaces
 // #main-content's innerHTML on every load and retry: the way out must never be something a render can remove. Leaving by ANY route goes
 // through the showPage wrap below, so the class cannot outlive the page. Deep links: #inventory/<section>, replaceState only.
-const _SI_TK_HASH=/^#inventory(?:\/([A-Za-z0-9_-]*))?$/;
+const _SI_TK_HASH=/^#inventory(?:\/([A-Za-z0-9_-]*))?(?:\/([A-Za-z0-9._~\/-]*))?$/;   // #inventory/<section>, and for Make next and Sell off #inventory/make/<list>[/p/CODE]
 const _SI_TK_RAIL_KEY='groovy-si-rail';
 let _siTkOn=false,_siTkPaintT=null,_siTkMin=false;
 function _siTkAllowed(){   // the Inventory Intel audience: owners + mustafa (nav), the CSR lead and the Marketing lead (their role scopes grant the page), and the fulfilment role (units only: see _siMoneyHidden)
@@ -2217,7 +2226,7 @@ function _siTkRailHtml(){
     return`<button type="button" class="si-tk-item${on?' on':''}" data-sec="${t.id}"${on?' aria-current="page"':''} title="${t.label}" onclick="window._siTkGo('${t.id}')">`
       +`<span class="si-tk-mono" aria-hidden="true">${mono}</span><span class="si-tk-label">${t.label}</span>`
       +(t.badge&&n?`<span class="si-na-pill" role="img" aria-label="${n} article${n===1?'':'s'} need action">${n>99?'99+':n}</span>`:'')
-      +(t.count?`<span class="si-ig-n" role="img" aria-label="${t.count} ignored">${t.count}</span>`:'')
+      +(t.count!=null?`<span class="si-ig-n" role="img" aria-label="${t.count} products">${t.count}</span>`:'')
       +`</button>`;
   }).join('');
 }
@@ -2277,7 +2286,7 @@ function _siTkOnPage(){   // called after every showPage: the page decides, neve
   const want=typeof currentPage!=='undefined'&&currentPage==='shopify-intel';
   if(want&&!_siTkOn)_siTkEnter();else if(!want&&_siTkOn)_siTkLeave();else if(want)_siTkSync();
 }
-window._siTkGo=function(id){window._siSwitchTab(id);_siTkSync();};
+window._siTkGo=function(id){if(_siPlanIs(id)&&_siPlanCan())stkpHome(id);window._siSwitchTab(id);_siTkSync();};
 window._siTkToggleRail=function(){
   _siTkMin=!_siTkMin;
   try{localStorage.setItem(_SI_TK_RAIL_KEY,_siTkMin?'min':'full');}catch(e){}
@@ -2289,14 +2298,17 @@ window._siTkExit=function(){   // never strands: the takeover is taken down FIRS
   _siTkLeave();
   try{if(typeof window.showPage==='function')window.showPage('dashboard');}catch(e){console.warn('[inventory] exit navigation failed:',e);}
 };
-function _siTkParseHash(){const m=_SI_TK_HASH.exec(String(typeof location!=='undefined'?location.hash||'':''));if(!m)return null;const r=_siSecResolve(m[1]||'today');return{section:r.sec,sub:r.sub};}
+function _siTkParseHash(){const m=_SI_TK_HASH.exec(String(typeof location!=='undefined'?location.hash||'':''));if(!m)return null;const r=_siSecResolve(m[1]||'today');return{section:r.sec,sub:r.sub,rest:_siPlanIs(r.sec)?m[2]||'':''};}
 function _siTkConsumeHash(){
   const link=_siTkParseHash();
   if(!link||typeof session==='undefined'||!session||!_siTkAllowed())return false;   // fail closed: no session or not on the audience, nothing opens
   if(currentPage==='shopify-intel'&&_siLoaded&&typeof window._siSwitchTab==='function'){
+    const plan=_siPlanIs(link.section);if(plan)stkpRoute(link.section,link.rest);
     if(_siSection!==link.section||_siSub!==link.sub)window._siSwitchTab(link.sub||link.section);
+    else if(plan)stkpPaint();
     _siTkOnPage();return true;
   }
+  if(_siPlanIs(link.section))stkpRoute(link.section,link.rest);
   _siSection=link.section;_siSub=link.sub;_siSecTouched=true;   // a deep link wins over the role landing
   if(typeof window.showPage==='function')window.showPage('shopify-intel');
   return true;
@@ -2309,6 +2321,7 @@ function _siTkKey(e){
     if(e.defaultPrevented||tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||(t&&t.isContentEditable))return;
     if(typeof _siNaSel!=='undefined'&&_siNaSel)return;       // an open situation view closes itself on Escape first
     if(typeof _siAxOvSit!=='undefined'&&_siAxOvSit)return;
+    if(_siPlanIs(_siSection)&&_siPlanCan()&&stkpEsc())return;   // an open product goes back to its list first
     window._siTkExit();return;
   }
   if(rail&&e.target&&e.target.closest&&e.target.closest('#si-tk-rail')&&(k==='ArrowDown'||k==='ArrowUp'||k==='ArrowLeft'||k==='ArrowRight'||k==='Home'||k==='End')){
@@ -2929,7 +2942,7 @@ function _siAdvancedSection(skuRows){
   </div>`}
 
   <div class="card">
-    <div class="card-title">Reorder Points + Suggested Qty</div>
+    <div class="card-title">Reorder Points + Suggested Qty</div>${_siPlanLine()}
     <div style="font-size:11px;color:var(--muted);margin-bottom:8px">Based on 30d daily rate. Reorder point = 14 days cover. Suggested qty = 30 days cover minus on hand.</div>
     <div style="overflow-x:auto"><table class="cut-table" style="min-width:600px">
       <thead><tr><th>SKU</th><th>Product</th><th>Daily Rate</th><th>On Hand</th><th>Reorder Pt</th><th>Suggested Qty</th></tr></thead>
@@ -3517,6 +3530,7 @@ function _siAxEnsureHistory(force){
     clearTimeout(tmr);_siHistPromise=null;_siAxCache=null;
     if(typeof document!=='undefined'&&document.getElementById&&document.getElementById('si-ax-body'))_siAxRepaintBody();
     if(typeof _siNaOnHistory==='function')_siNaOnHistory();
+    if(_siPlanIs(_siSection)&&typeof stkpPaint==='function')stkpPaint();
   });
   return _siHistPromise;
 }
@@ -6344,7 +6358,7 @@ function _siRestockCardHtml(){
   const stale=st.staleH!=null&&(st.state==='ok'||st.state==='empty')?`<div class="si-rs-stale" role="note">Data ${st.staleH} h old — the sync may have stopped.</div>`:'';
   const po=st.poUnknown&&st.state==='ok'?'<div class="sub">Open POs could not be read, so "on order" is unknown.</div>':'';
   const head=st.state==='ok'?` <span class="si-rs-n">${st.total}</span>`:'';
-  return`<div class="card si-rs" id="si-rs"><div class="card-title">Restock${head}</div>${stale}${body}${po}</div>`;
+  return`<div class="card si-rs" id="si-rs"><div class="card-title">Restock${head}</div>${_siPlanLine()}${stale}${body}${po}</div>`;
 }
 window._siRestockRetry=function(){return window._siHistRetry();};
 window._siRestockOpen=function(btn){
@@ -6760,7 +6774,7 @@ function _siNaSectionHtml(){
     if(i)return _siNaDetailHtml(i);
     _siNaSel='';
   }
-  return _siNaListHtml();
+  return _siPlanLine()+_siNaListHtml();
 }
 window._siNaRetry=function(){_siAxEnsureHistory(true);window._siNaRepaint();};
 window._siNaRepaint=function(){

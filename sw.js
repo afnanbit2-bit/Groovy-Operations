@@ -148,6 +148,7 @@ const PRECACHE_URLS = [
   '/js/product-library-load.js',
   '/js/stock-calc.js',
   '/js/stock-plan-data.js',
+  '/js/stock-plan.js',
   '/assets/icons/icon-192.png',
   '/assets/icons/icon-512.png',
   '/assets/icons/icon-maskable-v3-512.png',

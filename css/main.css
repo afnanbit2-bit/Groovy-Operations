@@ -6303,6 +6303,120 @@ body.si-fullscreen #bug-report-fab{bottom:20px}
 @media (prefers-reduced-motion:reduce){
   body.si-fullscreen .si-tk-rail,#main-content.si-takeover,.si-tk-item,.si-tk-item::before,.si-tk-label{transition:none}
 }
+/* ── Inventory Intel: Make next and Sell off (js/stock-plan.js, 26 Dec 2026) ──
+   Inventory Intel's page colours and tokens; the preview's sizes and spacing (15 px text, 13 px the smallest). Line tabs with counts and a path on top,
+   no bands. Red (--accent-urgent) only for money being lost now, amber (--accent-warning) for warnings. Touch targets 44 px. */
+.stkp{font-size:15px;line-height:1.45;color:var(--text);font-variant-numeric:tabular-nums;max-width:1500px}
+.stkp a{color:inherit}
+.stkp :focus-visible{outline:2px solid var(--text);outline-offset:2px;border-radius:4px}
+.stkp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.stkp-path{display:flex;flex-wrap:wrap;align-items:center;gap:0 7px;min-height:32px;font-size:14px;color:var(--muted)}
+.stkp-path a{font-weight:600;text-underline-offset:3px;padding:6px 0}
+.stkp-path b{color:var(--text);font-weight:700}
+.stkp-path i{font-style:normal;color:var(--muted)}
+.stkp-tabs{display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--border);margin:2px 0 16px;scrollbar-width:thin}
+.stkp-tabs a{flex:none;display:flex;align-items:center;gap:7px;min-height:44px;padding:0 13px;white-space:nowrap;text-decoration:none;font-weight:600;color:var(--muted);border-bottom:3px solid transparent;margin-bottom:-1px}
+.stkp-tabs a:hover{color:var(--text)}
+.stkp-tabs a[aria-current],.stkp-tabs a.in{color:var(--text);border-bottom-color:var(--dark)}
+.stkp-tabs a:focus-visible{outline-offset:-4px}
+.stkp-tabs a span,.stkp-btn span{font-size:13px;font-weight:600;padding:0 7px;border-radius:99px;background:var(--soft);color:var(--text)}
+.stkp-h{margin:0;font-size:25px;line-height:1.2;font-weight:700;max-width:1100px;text-wrap:balance}
+.stkp-h:focus{outline:0}
+.stkp-q{display:block;margin:0 0 3px;font-size:15px;font-weight:600;color:var(--muted)}
+.stkp-lead{margin:6px 0 0;max-width:1100px;color:var(--muted)}
+.stkp-lead b{color:var(--text)}
+.stkp-h2{margin:22px 0 8px;font-size:18px;font-weight:700}
+.stkp .stkp-bad{color:var(--accent-urgent)}
+.stkp .stkp-warn{color:var(--accent-warning)}
+.stkp-bar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-top:12px}
+.stkp-grp{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.stkp-lab{font-size:13px;font-weight:600;color:var(--muted)}
+.stkp-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-weight:600;white-space:nowrap;text-decoration:none;cursor:pointer}
+.stkp-btn:hover{background:var(--soft)}
+.stkp-btn[aria-pressed=true]{border-color:var(--dark);box-shadow:0 0 0 1.5px var(--dark) inset}
+.stkp-btn.off{color:var(--muted);background:transparent;cursor:default}
+.stkp-at{font-size:14px;color:var(--muted)}
+.stkp-care label{display:flex;align-items:center;gap:6px;font-size:14px}
+.stkp-care input{width:66px;min-height:44px;padding:0 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;text-align:right}
+.stkp-chip{display:inline-block;margin:0 6px 2px 0;padding:1px 9px;border:1px solid var(--border);border-radius:99px;background:var(--surface);font-size:13px;font-weight:600;color:var(--text);white-space:nowrap}
+.stkp-chip.w{border-color:var(--accent-warning);background:var(--accent-warning-soft)}
+.stkp-how{margin-top:10px;max-width:1100px;font-size:14px}
+.stkp-how summary,.stkp-miss summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;font-weight:600;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+.stkp-how ul{margin:2px 0 0;padding:10px 14px 10px 30px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)}
+.stkp-how li{padding:2px 0}
+.stkp-note{margin:0 0 12px;padding:10px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);max-width:1100px}
+.stkp-note.warn{border-color:var(--accent-warning);background:var(--accent-warning-soft)}
+.stkp-note.bad{border-color:var(--accent-urgent);background:var(--accent-urgent-soft)}
+.stkp-note .stkp-btn{margin-left:6px;vertical-align:middle}
+.stkp-note a{font-weight:600;text-underline-offset:3px;display:inline-block;padding:10px 0}
+.stkp-h+.stkp-note{margin-top:12px}
+.stkp-list+.stkp-note,.stkp-more+.stkp-note,.stkp-none+.stkp-note{margin-top:18px}
+.stkp-miss ul{margin:0;padding:0;list-style:none;max-height:340px;overflow:auto;border-top:1px solid var(--border)}
+.stkp-miss li{padding:6px 0;border-bottom:1px solid var(--border)}
+.stkp-miss li small{display:block;font-size:13px;color:var(--muted)}
+.stkp-legend{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;margin:12px 0 0;font-size:13px;color:var(--muted)}
+.stkp-legend>span{display:inline-flex;align-items:center;gap:7px}
+.stkp-szs{display:inline-flex;flex-wrap:wrap;gap:4px}
+.stkp-szs>span{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-width:38px;padding:2px 5px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-size:13px;line-height:1.25;color:var(--text)}
+.stkp-szs b{font-weight:700}
+.stkp-szs .out{border-color:var(--accent-urgent);color:var(--accent-urgent);background:var(--accent-urgent-soft)}
+.stkp-szs .low{border-color:var(--accent-warning);background:var(--accent-warning-soft)}
+.stkp-szs .over{border-style:dashed;border-color:var(--muted)}
+.stkp-list{list-style:none;margin:12px 0 0;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+.stkp-row{display:grid;grid-template-columns:minmax(230px,1.5fr) minmax(170px,1.05fr) repeat(var(--stkp-n,4),minmax(104px,.72fr));gap:4px 16px;align-items:center;padding:10px 14px;border-top:1px solid var(--border)}
+.stkp-row:first-child{border-top:0}
+.stkp-pr{display:flex;align-items:center;gap:11px;min-height:64px;min-width:0;text-decoration:none}
+.stkp-pr b{display:block;font-weight:700;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.stkp-pr small,.stkp-c small{display:block;font-size:13px;color:var(--muted)}
+.stkp-pr:hover b{text-decoration-thickness:2px}
+.stkp-pic{flex:none;display:block;width:52px;height:64px;border-radius:6px;background:var(--soft);overflow:hidden}
+.stkp-pic.big{width:130px;height:160px;border-radius:8px}
+.stkp-pic img{display:block;width:100%;height:100%;object-fit:cover}
+.stkp-c{min-width:0}
+.stkp-c b{display:block;font-weight:600}
+.stkp-why{grid-column:1/-1;margin:0;font-size:14px;color:var(--muted)}
+.stkp-none{margin:14px 0 0;padding:14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--muted)}
+.stkp-more{margin-top:12px}
+.stkp-nav{margin:6px 0 16px}
+.stkp-ph{display:flex;gap:18px;align-items:flex-start}
+.stkp-ph>div{min-width:0}
+.stkp-ph .stkp-why{margin-top:8px}
+.stkp-sum{margin-top:14px;padding:4px 16px;border:1px solid var(--border);border-radius:8px;background:var(--surface);max-width:1100px}
+.stkp-sum p{margin:0;padding:9px 0;border-top:1px solid var(--border)}
+.stkp-sum p:first-child{border-top:0}
+.stkp-ig .stkp-btn{margin-left:8px}
+.stkp-reasons{margin:0;padding:10px 14px 10px 32px;border:1px solid var(--border);border-radius:8px;background:var(--surface);max-width:1100px}
+.stkp-reasons li{padding:2px 0}
+.stkp-tw{margin-top:10px;overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+.stkp-t{width:100%;border-collapse:collapse;font-size:15px}
+.stkp-t th{padding:8px 12px;background:var(--soft);font-size:13px;font-weight:600;color:var(--muted);text-align:right;vertical-align:bottom}
+.stkp-t td{padding:9px 12px;border-top:1px solid var(--border);text-align:right;vertical-align:top}
+.stkp-t th:first-child,.stkp-t td:first-child,.stkp-t th:last-child,.stkp-t td:last-child{text-align:left}
+.stkp-t td:last-child{min-width:200px;font-size:14px;color:var(--muted)}
+.si-plan-line a{color:var(--text);font-weight:700;text-underline-offset:3px}
+@media (max-width:1100px){
+  .stkp-row{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .stkp-pr,.stkp-sz{grid-column:span 2}
+}
+@media (max-width:720px){
+  .stkp-h{font-size:21px}
+  .stkp-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;padding:12px}
+  .stkp-pr,.stkp-sz{grid-column:1/-1}
+  .stkp-bar{gap:8px}
+  .stkp-ph{gap:12px}
+  .stkp-pic.big{width:91px;height:112px}
+  .stkp-tw{border:0;background:transparent;overflow:visible}
+  .stkp-t thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .stkp-t,.stkp-t tbody,.stkp-t tr,.stkp-t td{display:block}
+  .stkp-t tr{margin-bottom:10px;padding:4px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+  .stkp-t td,.stkp-t td:first-child,.stkp-t td:last-child{display:flex;justify-content:space-between;gap:14px;padding:6px 0;text-align:right;min-width:0;font-size:15px;color:var(--text)}
+  .stkp-t tr td:first-child{border-top:0}
+  .stkp-t td::before{content:attr(data-h);flex:none;max-width:55%;font-size:13px;color:var(--muted);text-align:left}
+  .stkp-t td:empty{display:none}
+}
+@media (prefers-reduced-motion:no-preference){
+  .stkp-btn,.stkp-tabs a{transition:background .15s,color .15s,border-color .15s}
+}
 /* ── Production Ops: UI shell (12 Oct 2026) ──────────────────────────────
    js/ph-ui.js (_phTk*). A copy of the Inventory Intel takeover under its own names: the page is a fixed full-viewport view while
    currentPage==='prod-ops' and the viewer is on the audience. z-index 120 is the Mood Boards canvas rule: above .topbar (100) and
