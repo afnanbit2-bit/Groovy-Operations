@@ -15,7 +15,7 @@ function app(o){
     globals:{onSnapshot:pos.onSnapshot,getDocs:async q=>{reads++;names.push(q&&q.name||'');if(o.fail)throw new Error('offline');if(o.slow)await new Promise(r=>setTimeout(r,40));return{docs:[],forEach(){}};},getDoc:async()=>{reads++;return{exists:()=>false};},allPOs:[],
       history:{replaceState(s,t,u){const i=String(u).indexOf('#');A.ctx.location.hash=i<0?'':String(u).slice(i);}},
       localStorage:{getItem:k=>ls[k]==null?null:ls[k],setItem:(k,v)=>{ls[k]=String(v);},removeItem:k=>{delete ls[k];}}}});
-  vm.runInContext(o.si||SI,A.ctx,{filename:'shopify.js'});vm.runInContext(AD,A.ctx,{filename:'stock-plan-data.js'});vm.runInContext(o.sp||SP,A.ctx,{filename:'stock-plan.js'});
+  vm.runInContext(o.si||SI,A.ctx,{filename:'shopify.js'});vm.runInContext(o.ad||AD,A.ctx,{filename:'stock-plan-data.js'});vm.runInContext(o.sp||SP,A.ctx,{filename:'stock-plan.js'});
   const R=c=>A.run(c),lines=[],prods=[],snaps=[];let id=0;
   const li=(sku,q,n)=>lines.push({order_id:++id,line_item_id:id,sku,quantity:q,price:3000,order_created_at:D(n)+'T12:00:00+05:00',financial_status:'paid',status_synced_at:'x'});
   const pr=(c,z,t)=>prods.push({_id:c+z,sku:c+'-'+z,product_title:'Name of '+c,product_type:t||'Hoodie',size:z,color:'Black',price:'3000',status:'active',published_at:'2025-10-01T10:00:00+05:00'});

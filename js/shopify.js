@@ -5972,6 +5972,7 @@ function _siPoRow(id,d){
   // Once the cut is recorded the CUT pieces are what will arrive (js/ph-core.js phPoUnits: cutAt + cutQty, past the cutting stage); until then the ordered quantity.
   const u=phPoUnits(d),n=u.basis==='cut'?u.units:Number(d.qty),qty=n>0&&isFinite(n)?Math.round(n):null,stage=phStageOf(d),sizes=u.basis==='cut'?d.cutQty:d.sizes;
   const r={id:String(d.id||id),code,qty,day,stage,st:u.basis==='cut'?'cut':stage==='reserved'?'reserved':'started'};
+  if(d.flow!==2)r.legacy=true;   // old style: Make next and Sell off never count it (owner, 26 Dec 2026); the older screens still do
   if(sizes&&typeof sizes==='object')r.sizes=sizes;   // pieces of each size, for the stock calculator
   // PO flow redesign: a draft may wait for weeks, so its age counts from the day it was started (js/po-entry.js stamps both fields on the first save). Kept only when it is a later day
   if(d.flow===2&&r.st!=='draft'){const start=phDay(phMs(d.releasedAt)||phMs(d.entryStartedAt));if(start&&start>day)r.start=start;}
@@ -5986,7 +5987,7 @@ function _siPoRow(id,d){
 }
 function _siPoClean(id,d){   // the PO as the count takes it, or null when it never counts
   const r=_siPoRow(id,d);if(!r||r.st==='draft'||r.st==='cancelled'||!r.qty)return null;
-  return Object.assign({id:r.id,code:r.code,qty:r.qty,day:r.day},r.start?{start:r.start}:{},r.sizes?{sizes:r.sizes}:{},r.st==='received'?{got:r.got}:{});
+  return Object.assign({id:r.id,code:r.code,qty:r.qty,day:r.day},r.start?{start:r.start}:{},r.sizes?{sizes:r.sizes}:{},r.st==='received'?{got:r.got}:{},r.legacy?{legacy:true}:{});
 }
 // ── The live read. One listener on one bounded query, only while Inventory Intel is open and its tab is visible. ──
 function _siPoSync(){   // called on every move that can change the answer: page opened or left, tab shown or hidden, connection back. Safe to call twice
@@ -6093,51 +6094,58 @@ function _siPatchKids(a,b){
   });
   while(at){const n=at.nextSibling;at.remove();at=n;}
 }
-// The pure core. pos: [{id,qty,day,start,got}] for ONE article (start: the day a flow 2 PO was started, when later than day; got: the day it was received, js above); days: the article's per-day series [{d,stock,prev,sold}] or null (no stock history:
+// The pure core. pos: [{id,qty,day,start,got,legacy}] for ONE article (start: the day a flow 2 PO was started, when later than day; got: the day it was received, js above); days: the article's per-day series [{d,stock,prev,sold}] or null (no stock history:
 // arrival cannot be inferred, so only the expiry applies); today: YYYY-MM-DD. Oldest PO first; one stock jump can explain several POs
 // (its size is used up as it is matched). Age and expiry count from start, jumps from day.
 // A jump ON the creation day counts: the pieces go on Shopify as soon as the PO is issued (owner, 26 Dec 2026). The close of day d is the 10 pm snapshot, so its jump
 // holds what was put up from 10 pm the evening before until 10 pm on d. Pieces put up after 10 pm show on d+1, which is later than day and counts too.
-function _siPoCalc(pos,days,today){
-  const C=_SI_PO,tn=_siAxDayNum(today),out={open:[],arrived:[],expired:[],gone:[],qty:0,until:null,latest:null,checked:!!days};
+// plan = the rule of Make next and Sell off: (1) old-style POs go to `legacy` instead of `open`, so they are in no quantity; (2) a jump belongs to the PO raised last before it
+// (its own upload), not to the oldest, so an old-style PO never takes a new PO's upload and the reverse. Raised on the same day: the one whose pieces fit the jump best, then the new one.
+function _siPoCalc(pos,days,today,plan){
+  const C=_SI_PO,tn=_siAxDayNum(today),out={open:[],legacy:[],arrived:[],expired:[],gone:[],qty:0,until:null,latest:null,checked:!!days};
   const ev=[];
   if(days)days.forEach(x=>{if(x.stock==null||x.prev==null)return;const r=x.stock-x.prev+(x.sold||0);if(r>0)ev.push({d:x.d,rem:r});});
+  const need=p=>Math.max(C.jumpMin,C.jumpShare*p.qty),own=new Map();
+  if(plan)ev.forEach(e=>{
+    const fit=p=>Math.abs(e.rem-p.qty),next=()=>(pos||[]).filter(p=>!own.has(p)&&e.d>=p.day&&e.rem>=need(p)).sort((x,y)=>x.day<y.day?1:x.day>y.day?-1:fit(x)-fit(y)||!!x.legacy-!!y.legacy||(x.id<y.id?-1:1))[0];
+    for(let p;(p=next());){own.set(p,e);e.rem-=Math.min(e.rem,p.qty);}
+  });
   (pos||[]).slice().sort((x,y)=>(x.day<y.day?-1:x.day>y.day?1:(x.id<y.id?-1:1))).forEach(p=>{
-    const from=_siAxDayNum(p.start||p.day),st=p.start?{start:p.start}:{},age=tn==null?null:tn-from,thr=Math.max(C.jumpMin,C.jumpShare*p.qty);
-    const hit=ev.find(e=>e.d>=p.day&&e.rem>=thr);
-    if(hit){hit.rem-=Math.min(hit.rem,p.qty);out.arrived.push({id:p.id,qty:p.qty,day:p.day,arrivedOn:hit.d});return;}
+    const from=_siAxDayNum(p.start||p.day),st=p.start?{start:p.start}:{},age=tn==null?null:tn-from;
+    const hit=plan?own.get(p):ev.find(e=>e.d>=p.day&&e.rem>=need(p));
+    if(hit){if(!plan)hit.rem-=Math.min(hit.rem,p.qty);out.arrived.push({id:p.id,qty:p.qty,day:p.day,arrivedOn:hit.d});return;}
     const exp=_siAxDayStr(from+C.expiryDays);
     if(age!=null&&age>=C.expiryDays){out.expired.push(Object.assign({id:p.id,qty:p.qty,day:p.day,expired:exp},st));return;}
     if(p.got&&tn!=null&&tn-_siAxDayNum(p.got)>=C.gotDays){out.gone.push({id:p.id,qty:p.qty,day:p.day,got:p.got});return;}
-    out.open.push(Object.assign({id:p.id,qty:p.qty,day:p.day,ageDays:age,expires:exp},st,p.got!=null?{got:p.got}:{}));
+    (plan&&p.legacy?out.legacy:out.open).push(Object.assign({id:p.id,qty:p.qty,day:p.day,ageDays:age,expires:exp},st,p.got!=null?{got:p.got}:{}));
   });
   out.open.forEach(p=>{out.qty+=p.qty;if(out.until==null||p.expires<out.until)out.until=p.expires;if(out.latest==null||p.day>out.latest)out.latest=p.day;});
   return out;
 }
 // What is still on order for one article. now = YYYY-MM-DD (PKT today). state: 'ok' | 'loading' | 'unavailable' (the read failed: no downgrade,
-// nothing zeroed). qty is null unless the read is ok.
-function _siPoOpenFor(code,now){
+// nothing zeroed). qty is null unless the read is ok. plan: the rule of Make next and Sell off (_siPoCalc).
+function _siPoOpenFor(code,now,plan){
   const c=_siCleanCode(_siCleanSku(code)),today=now||_siPktDate(0);
   if(_siPoState==='loading'||_siPoState==='idle')return{state:'loading',qty:null,open:[],arrived:[],expired:[],until:null,latest:null,checked:false};
   if(_siPoState!=='ok')return{state:'unavailable',qty:null,open:[],arrived:[],expired:[],until:null,latest:null,checked:false};
   const pos=_siPoByCode.get(c);
-  if(!pos||!pos.length)return Object.assign({state:'ok'},_siPoCalc([],null,today));
+  if(!pos||!pos.length)return Object.assign({state:'ok'},_siPoCalc([],null,today,plan));
   let idx=null;try{idx=_siAxIndex();}catch(_){}
   const sig=_siPoSig()+'|'+_siHistState+'|'+today;
   if(!_siPoMemo||_siPoMemo.idx!==idx||_siPoMemo.sig!==sig||_siPoMemo.hist!==_siHist)_siPoMemo={idx,sig,hist:_siHist,m:new Map()};
-  let r=_siPoMemo.m.get(c);
+  const k=plan?'plan '+c:c;let r=_siPoMemo.m.get(k);
   if(!r){
     let days=null;
     try{const a=idx&&idx.map.get(c);if(a&&_siHistState==='ok'&&_siHist)days=_siAxTimeline(a,_siHist).days;}catch(_){days=null;}
-    r=Object.assign({state:'ok'},_siPoCalc(pos,days,today));_siPoMemo.m.set(c,r);
+    r=Object.assign({state:'ok'},_siPoCalc(pos,days,today,plan));_siPoMemo.m.set(k,r);
   }
   return r;
 }
-// Every PO of one article that was read, newest first, each with what the count did with it: v = open (counted), arrived, old, gone, draft, cancelled, none
-// (no quantity). null while the POs are not known.
+// Every PO of one article that was read, newest first, each with what Make next did with it: v = open (counted), legacy (old style), arrived, old, gone, draft,
+// cancelled, none (no quantity). null while the POs are not known.
 function _siPoList(code,now){
-  const c=_siCleanCode(_siCleanSku(code)),oo=_siPoOpenFor(c,now);if(oo.state!=='ok')return null;
-  const by=new Map();[['open',oo.open],['arrived',oo.arrived],['old',oo.expired],['gone',oo.gone]].forEach(([v,l])=>l.forEach(x=>by.set(x.id,Object.assign({v},x))));
+  const c=_siCleanCode(_siCleanSku(code)),oo=_siPoOpenFor(c,now,true);if(oo.state!=='ok')return null;
+  const by=new Map();[['open',oo.open],['legacy',oo.legacy],['arrived',oo.arrived],['old',oo.expired],['gone',oo.gone]].forEach(([v,l])=>l.forEach(x=>by.set(x.id,Object.assign({v},x))));
   return(_siPoAll.get(c)||[]).map(r=>{const x=by.get(r.id);return Object.assign({},r,r.st==='draft'||r.st==='cancelled'?{v:r.st}:x?{v:x.v,on:x.arrivedOn}:{v:'none'});})
     .sort((x,y)=>x.day<y.day?1:x.day>y.day?-1:x.id<y.id?1:-1);
 }

@@ -27,7 +27,7 @@ function state(A,o){
   R('_siProducts=__s.prods;_siLineItems=__s.lines;_siOrders=[];_siSnapshot={date:"'+TODAY+'",items:Object.assign({},__s.snaps[__s.snaps.length-1].items)};_siLoaded=true;_siAxCache=null;'
     +'{const ins=new Map();_siHist=_siAxHistoryFromFolds(__s.snaps.map(_siAxFoldDoc),ins);_siHistIn=ins;}_siHistState="ok";'
     +'_siMetaState="ok";_siMeta=new Map([["GP901",{code:"GP901",ignoreForever:true}],["GP902",{code:"GP902",season:"winter"}]]);_siPoState="ok";_siPoVer++;'
-    +'_siPoByCode=new Map([["GH901",[_siPoClean("PO-9",{id:"PO-9",code:"GH901",qty:12,ts:Date.parse("'+D(-3)+'T08:00:00Z"),createdAt:"'+D(-3)+'",sizes:{S:10,L:2}})]]])');
+    +'_siPoByCode=new Map([["GH901",[_siPoClean("PO-9",{id:"PO-9",flow:2,code:"GH901",qty:12,ts:Date.parse("'+D(-3)+'T08:00:00Z"),createdAt:"'+D(-3)+'",sizes:{S:10,L:2}}),_siPoClean("PO-8",{id:"PO-8",code:"GH901",qty:500,createdAt:"'+D(-5)+'",sizes:{S:500}})]]])');
   if(o.lib!==false)R('_plibD='+J({P:{},shop:{},season:{},sea:{list:null},tg:{lists:{}},art:{
     GH901:{code:'GH901',name:'Name of GH901',active:true,approved:{by:'x'},seasons:['winter'],work:{printing:{vendor:'V'}},tags:{design:['Printed']}},
     GP901:{code:'GP901',name:'Name of GP901',active:true,seasons:['spring','summer','autumn','winter']},
@@ -58,6 +58,7 @@ async function checks(si,ad){
   // S: pace 40 / 11 x keep, 37 days, PO of 10 raised 3 days ago arrives in 10: 3 go to waiting customers, 7 are sold in the 3 days until a new PO -> pace x 24 = 85 (3.64 x .912 = 3.32 -> 79.6 -> 80)
   o['S: the open PO is taken off by its own sizes and pays the waiting orders first']=z('S').po===10&&z('S').make===Math.ceil(40/11*(1-ret)*24);
   o['L: 200 in stock, left when winter ends in 37 days']=z('L').left===Math.floor(200-35/30*(1-ret)*37)&&r.sell.end[0].code==='GH901';
+  o['an old-style PO of 500 on the same product is in no quantity: it is only named beside it']=h.p.pos.length===1&&h.onOrder===12&&J(h.p.oldPos)===J([{id:'PO-8',q:500}]);
   o['the PO is named on the product']=h.onOrder===12&&h.why.some(w=>/12 pieces are on an open PO/.test(w.t));
   o['ignored: GP901 is in no list, only in ignored']=r.ignored.length===1&&r.ignored[0].code==='GP901'&&!r.sell.long.concat(r.sell.end,r.make.small,r.make.now,r.sell.dead).some(i=>i.code==='GP901');
   o['no season: GP902 is missing, its old mark is only a hint']=r.missing.some(m=>m.code==='GP902'&&m.why==='No season yet'&&m.hint==='Winter')&&!r.items.some(i=>i.code==='GP902');
@@ -105,10 +106,11 @@ module.exports=async function(){
   await brk('pieces that came back are not a sale',"if(x.kind!=='refunded')return;","return;",'L: 30 days');
   await brk('voided orders are sales',"if(x.kind!=='refunded')return;","",'L: 30 days');
   await brk('stock below 0 becomes 0',"+(Number(x.available)||0)","+Math.max(0,Number(x.available)||0)",'stock below 0');
+  await brk('an old-style PO counts','_siPoOpenFor(a.code,today,true)','Object.assign(_siPoOpenFor(a.code,today),{legacy:[]})','an old-style PO of 500');
   await brk('PO sizes dropped',"sizes:(raised.get(o.id)||{}).sizes||null","sizes:null",'S: the open PO');
   await brk('ignore list not asked','ignored:_siIgnored(a.code)','ignored:false','ignored:');
   await brk('old mark used as a season','seasons:it&&it.seasons||null','seasons:it&&it.seasons&&it.seasons.length?it.seasons:old?[old]:null','no season');
-  await brk('unread POs are none',":null,\n      outDays",":[],\n      outDays",'open POs not read');
+  await brk('unread POs are none',":null,\n      oldPos",":[],\n      oldPos",'open POs not read');
   await brk('unknown days are 0','known<STKD_KNOWN?{on:null,sold:null}:','','a device copy');
   await brk('unsynced returns are 0%','ord:synced?ord:null,rtd:synced?rtd:null','ord,rtd:0','returns not synced');
   await brk('sizes lost in the fold','ins:[...ins]};','};','the fold keeps');

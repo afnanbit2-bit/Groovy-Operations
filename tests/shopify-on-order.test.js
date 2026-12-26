@@ -156,7 +156,7 @@ async function checks(src){
   o['read: one listener on pos, a single-field range on ts (>=) 120 whole days back (the same query all day), newest first, capped at 400 documents']=S1.subs.length===1&&q[0].col==='pos'&&w.where[0]==='ts'&&w.where[1]==='>='&&w.where[2]===(Math.floor(t0/86400000)-120)*86400000&&J(q.find(z=>z.order))==='{"order":["ts","desc"]}'&&!!q.find(z=>z.limit===400);
   o['read: loading until the server answers']=L.run('_siPoState')==='loading';
   S1.send([{id:'PO-9',code:' o1 ',qty:36.4,createdAt:'2026-08-20'},{code:'GST001-M',qty:50,ts:Date.UTC(2026,7,21,10)},{id:'PO-0',code:'GX',qty:0,createdAt:'2026-08-20'},{id:'PO-5',code:'GY',qty:10,createdAt:'junk'},{id:'PO-6',qty:10,createdAt:'2026-08-20'}]);
-  o['read: ok; codes cleaned (" o1 " -> O1, GST001-M -> GST001); a bad day, no code and zero qty are dropped; qty rounded; ts falls back to the PKT day']=L.run('_siPoState')==='ok'&&L.run('J=JSON.stringify(Array.from(_siPoByCode.entries()))')===J([['O1',[{id:'PO-9',code:'O1',qty:36,day:'2026-08-20'}]],['GST001',[{id:'k1',code:'GST001',qty:50,day:'2026-08-21'}]]]);
+  o['read: ok; codes cleaned (" o1 " -> O1, GST001-M -> GST001); a bad day, no code and zero qty are dropped; qty rounded; ts falls back to the PKT day']=L.run('_siPoState')==='ok'&&L.run('J=JSON.stringify(Array.from(_siPoByCode.entries()))')===J([['O1',[{id:'PO-9',code:'O1',qty:36,day:'2026-08-20',legacy:true}]],['GST001',[{id:'k1',code:'GST001',qty:50,day:'2026-08-21',legacy:true}]]]);
   L.run('_siPoSync();_siPoSync()');
   o['read: one listener however often it is asked for']=S1.subs.length===1;
   const S2=fakeSnapshot(),F=load(src,{onSnapshot:S2.onSnapshot});let rej=false;
@@ -189,9 +189,9 @@ module.exports=async function(){
   await brk('no band downgrade',"if(down){x.n.bandBefore=x.band;x.band=down;}",'',[k('a PO of 240 covers the guide')]);
   await brk('guide not reduced','hi=up(q.hi-oo.qty),lo=up(q.lo-oo.qty)','hi=up(q.hi),lo=up(q.lo)',[k('a partial PO of 100 reduces')]);
   await brk('covered when the low end is met','if(hi<=0){','if(lo<=0){',[k('boundary: 239 on order')]);
-  await brk('same-day jump not seen','e.d>=p.day&&e.rem>=thr','e.d>p.day&&e.rem>=thr',[k('arrival: a jump ON the PO day'),k('snapshots: put up during 21 Aug')]);
-  await brk('any jump counts, also an earlier one','e.d>=p.day&&e.rem>=thr','e.rem>=thr',[k('arrival: a jump the day BEFORE')]);
-  await brk('jumps count from the start','e.d>=p.day&&e.rem>=thr','e.d>=(p.start||p.day)&&e.rem>=thr',[k('a jump while it was still a draft')]);
+  await brk('same-day jump not seen','ev.find(e=>e.d>=p.day&&e.rem>=need(p))','ev.find(e=>e.d>p.day&&e.rem>=need(p))',[k('arrival: a jump ON the PO day'),k('snapshots: put up during 21 Aug')]);
+  await brk('any jump counts, also an earlier one','ev.find(e=>e.d>=p.day&&e.rem>=need(p))','ev.find(e=>e.rem>=need(p))',[k('arrival: a jump the day BEFORE')]);
+  await brk('jumps count from the start','ev.find(e=>e.d>=p.day&&e.rem>=need(p))','ev.find(e=>e.d>=(p.start||p.day)&&e.rem>=need(p))',[k('a jump while it was still a draft')]);
   await brk('age counts from the day it was raised','_siAxDayNum(p.start||p.day)','_siAxDayNum(p.day)',[k('a draft that waited 50 days'),k('it is too old 45 days after')]);
   await brk('old style uses its release day',"if(d.flow===2&&r.st!=='draft')","if(r.st!=='draft')",[k('old style: the start')]);
   await brk('entryStartedAt not read','||phMs(d.entryStartedAt)','',[k('flow 2: the start')]);
