@@ -161,7 +161,7 @@ function stkmModel(inp){
     if(cw.mix&&p.nu)T.mixN++;
     p.uc=cn.make?cn.make.v:null;p.ucSrc=cn.make?cn.make.src:null;
     // the 30 days: profit = net sales - pieces kept x cost. On Shopify's cost, for the days of the loaded file, Shopify's own figure
-    p.srcW=cw.make&&cw.make.src==='typed'?'typed':cw.make||p.shopGp!=null?'shopify':null;
+    p.srcW=cw.make&&cw.make.src==='typed'?'typed':(sameWin?p.shopGp!=null:!!cw.make)?'shopify':null;   // the days of the file: only where Shopify has a profit figure, as Shopify counts it
     p.gp=p.srcW==='typed'?p.net-p.nu*cw.make.v:p.srcW==='shopify'?(p.shopGp!=null?p.shopGp:p.net-p.nu*cw.make.v):null;p.margin=p.gp!=null&&p.net>0?p.gp/p.net:null;
     // looking ahead, for one piece a customer keeps: returns make 1/(1-r) parcels go out and r/(1-r) come back
     const d=cn.del&&PPO&&CHG!=null?(cn.del.v-CHG)/PPO/(1-r):null,t=cn.rtn&&PPO?cn.rtn.v/PPO*r/(1-r):null,rn=T.run==null||p.pr==null?null:T.run/100*p.pr;
