@@ -93,6 +93,10 @@ for (const f of files) {
   ok(drop > 10 && drop < 13.5, 'the diet saves ' + drop.toFixed(2) + '% of the nodes of ' + f + ', expected 11 to 12');
   eq(L.crudeStrip(t.text), t.text, 'the result is its own crude strip'); eq(L.compareBlocks(live, t.text, []).missing.length, 0); eq(L.compareBlocks(live, t.text, []).added.length, 0); eq(L.sanity(t.text).errors.length, 0);
   eq(L.md5(P.apply(t.text, { edits: [], transform: ['diet'] }).text), L.md5(t.text), 'the diet of a dieted text is the same text');
+  const o = P.apply(live, { edits: [], transform: ['lists'] });                // lists = the long field-name lists only, same proof
+  eq(o.equivalence.mismatches, 0); ok(P.compiledSize(live).bytes - P.compiledSize(o.text).bytes > 4500, 'lists frees more than 4,500 B compiled'); ok(P.compiledSize(t.text).bytes < P.compiledSize(o.text).bytes, 'the diet frees more');
+  const mail = x => x.split('\n').filter(y => /@/.test(y)).join('\n'); eq(mail(o.text), mail(live), 'no line with an e-mail address is touched'); ok(!/sp\('[^',]*(,[^',]*){0,6}'\)/.test(o.text), 'no list under 8 items is touched');
+  eq(L.md5(P.apply(o.text, { edits: [], transform: ['diet'] }).text), L.md5(t.text), 'the diet after lists is the diet'); eq(L.md5(P.apply(o.text, { edits: [], transform: ['lists'] }).text), L.md5(o.text), 'lists twice is lists');
   if (KNOWN[md5]) { eq(L.md5(t.text), KNOWN[md5].diet, 'the diet of live ' + md5.slice(0, 8) + ' is the known md5'); eq(n0, KNOWN[md5].nodes[0]); eq(n1, KNOWN[md5].nodes[1]); }
   console.log('  ' + path.basename(f) + ' ' + md5.slice(0, 8) + ': diet -> ' + L.md5(t.text).slice(0, 8) + ', nodes ' + n0 + ' -> ' + n1 + ' (-' + drop.toFixed(2) + '%), proof ' + t.equivalence.paths + ' paths / ' + t.equivalence.allows + ' allows, 0 mismatches');
   lastDiet = t.text; lastLive = live;

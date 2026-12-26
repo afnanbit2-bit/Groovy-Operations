@@ -192,7 +192,8 @@ function applyEdits(base, edits) {
 }
 
 /* Shape of a patch object: {edits:[{old_text,new_text,label?}], transform:[name]}. Returns the normalised patch. */
-const TRANSFORMS = ['diet'];
+const SIZE_CAP = 256000, SIZE_NEAR = 1000;   // compiled bytes: Google's cap ("must be smaller than"); warn when less than SIZE_NEAR is left
+const TRANSFORMS = ['lists', 'diet'];
 function validatePatch(p) {
   const bad = m => { throw new PatchError('BAD_PATCH', m); };
   if (!p || typeof p !== 'object' || Array.isArray(p)) bad('patch must be an object');
@@ -274,5 +275,5 @@ function lineDiff(a, b, maxLines) {
   return { added, removed, text: (cutAt ? out.slice(0, cap).concat('... ' + (out.length - cap) + ' more changed lines (full listing: preview.diff)') : out).join('\n') + (out.length ? '\n' : ''), truncated: !!cutAt };
 }
 
-module.exports = { md5, bytes, crudeStrip, codeOnly, matchBlocks, compareBlocks, sanity, classifyApiError, messageOf, utcStamp, rollbackName, ledgerRow, num, cell,
+module.exports = { SIZE_CAP, SIZE_NEAR, md5, bytes, crudeStrip, codeOnly, matchBlocks, compareBlocks, sanity, classifyApiError, messageOf, utcStamp, rollbackName, ledgerRow, num, cell,
   occurrences, brief, PatchError, applyEdits, validatePatch, TRANSFORMS, sessionOf, lockCheck, parseInstant, lineDiff };

@@ -55,7 +55,7 @@ Optional repository variables (Settings, Secrets and variables, Actions, tab Var
 | variable | default | meaning |
 |---|---|---|
 | `RULES_READ_ENV` | not set | Part 3: Environment with the read-only key, so previews use a fresh fetch |
-| `RULES_MAX_NODES` | `19500` | AST node ceiling; a result above it is refused at the preview |
+| `RULES_MAX_NODES` | `19300` | AST node ceiling, the second guard behind the calculated compiled size; a result above it is refused at the preview. If this variable is already set to 19500, delete it |
 | `RULES_APPROVAL_MINUTES` | `120` | life of a request that sets no `expires_at` |
 | `RULES_SERIALIZE` | not set | `1` = one release at a time (README, "Serialising") |
 | `RULES_PUBLISH_REF` | `main` | Part 4 |

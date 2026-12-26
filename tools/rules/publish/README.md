@@ -20,7 +20,7 @@ It previews on `live/LATEST.rules` of `origin/rules-live-log` (no key, no Google
 |---|---|
 | `mode` | `fetch` (read live) · `check` (preview only) · `publish` |
 | `patch.edits` | list of `{old_text, new_text, label}`; every `old_text` exactly once in live, no two edits overlapping. All anchors are found in the live text first, then replaced together |
-| `patch.transform` | list of names; today `diet`. Runs after the edits; proven equivalent to the text before it |
+| `patch.transform` | list of names; today `lists` and `diet`. Runs after the edits; proven equivalent to the text before it |
 | `who`, `what_changed` | ledger columns (required to publish) |
 | `session` | `afnan` or `ammar`: whose soft lock is "mine". Default: read from `who` |
 | `pin_result_md5` | publish only if the result is exactly this md5 (stops when live moved) |
@@ -63,7 +63,8 @@ A request file is acted on once, when it is ADDED. An id that already published 
 | `EXPIRED` | 15 | approved after `expires_at` | no |
 | `LOCKED` | 17 | fresh `PUBLISHING:` line of the other session in `NOTES.md` on `main` | no |
 | `NOT_EQUIVALENT`, `TRANSFORM_FAILED` | 19 | the transform could not be proven on this live text | no |
-| `NODE_CEILING`, `SIZE_CAP` | 14 | over the node ceiling (at the preview) / Google's compiled-size refusal (at the release; the unreleased ruleset is deleted) | no |
+| `SIZE_CAP` | 14 | over the 256,000 B compiled cap: "Refused before approval" = the calculated size at the preview (`tools/rules/csize.js`); otherwise Google's own refusal at the release (the unreleased ruleset is deleted) | no |
+| `NODE_CEILING` | 14 | over the node ceiling (default 19,300), the second guard at the preview | no |
 | `MISSING_BLOCKS` | 12 | a live `match` block is not in the result; intended: `allow_removed_blocks` | no |
 | `COMPILE_ERROR`, `SANITY`, `REJECTED` | 13 | syntax error, unbalanced braces, open catch-all | no |
 | `LIVE_MD5_MISMATCH`, `LIVE_KEEPS_MOVING` | 10 | a snapshot or base pin on a moved live text / live changed 3 times during one release | no |
@@ -80,6 +81,13 @@ The Firebase Rules API has no precondition on `releases.patch` (verified 22 Dec 
 2. if the release moved, deletes its own unreleased ruleset, fetches the new live text, applies the patch again (3 tries).
 3. after the update, re-fetches and verifies, then lists the rulesets created since the base was released and reports any that is not its own (`RACE SUSPECT`).
 A publish from outside the workflow that lands inside that last round trip can still be overwritten; step 3 detects it afterwards. The real cure is the one rule: nobody publishes from a computer.
+
+## Compile test before the approval: what is possible
+The calculated size needs no key and stops an oversized text at the preview. A test by Google itself before the approval would need one of these; none is built, no key was added:
+1. The read-only key of `RULES_READ_ENV` (setup Part 3): job `read` could call `projects.test` on the previewed text. That finds compile errors, not the size: Google has reported the size only when a ruleset is released or created. Hypothesis: the read-only role may call `:test`; if not, the tool already skips it with a warning.
+2. The same key could read the compiled size of what is LIVE (`releases.getExecutable`), a check of the calculation. Hypothesis, never tried.
+3. A throwaway Firebase project with its own write key: release every candidate there first. The only full test, size included; one more project and secret to look after.
+4. The write key of `groovy-gatepass` before the approval: no. That is the key the approval protects.
 
 ## Serialising
 The `publish` job has no shared concurrency group by default. Hypothesis, unverified: a job that waits for an Environment approval holds its concurrency group, so an unapproved request would block every later one. With patches, order does not matter and simultaneous releases are handled as above. To force one release at a time, set repository variable `RULES_SERIALIZE` = `1` (group `firestore-rules-live`), and reject stale waiting runs by hand.
@@ -111,8 +119,9 @@ Workload Identity Federation: GitHub's OIDC token is exchanged for a Google toke
 
 ## Tests (no credentials, no network)
     node tools/rules/publish/test/unit.test.js          # strip = the shell pipeline, block list, error classes, ledger row
+    node tools/rules/publish/test/size.unit.test.js     # the compiled-size calculation against Google's three refusal figures and the accepted texts
     node tools/rules/publish/test/patch.unit.test.js    # edits, request files, lock, expiry, diff, the diet + its proof on real texts
     node tools/rules/publish/test/e2e.test.js           # snapshot flow against the mock Rules API: sequence, every stop
     node tools/rules/publish/test/database.e2e.test.js  # named database: release path, FIRST release (POST), patch (PATCH), default untouched, request.js validation
     node tools/rules/publish/test/patch.e2e.test.js     # patch flow: preview, stale base, conflict, pin, lock, expiry, concurrent publish, resolve.js, record.sh
-All five run in job `preview` before anything else. The two patch suites take real live files as arguments (`live-A.rules live-B.rules`).
+All six run in job `preview` before anything else. The two patch suites take real live files as arguments (`live-A.rules live-B.rules`).
