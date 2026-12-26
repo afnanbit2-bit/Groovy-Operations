@@ -816,8 +816,8 @@
 - tests/ph-integration needs a different ?v= tag on every Production Ops script.
 - isPatternAdmin / isPatternCutting are used by non-pattern rules too: keep.
 ## Next
-- Tests 26 Dec: full run 40,500 passed, 4 failed: 3 were a shared ?v= tag (fixed, rerun green), payroll-phasee also fails on main (shallow clone). Browser smokes and a real Chromium run as afnan and uzaib done.
-- Before merge: Afnan or Ammar presses "Back up production data" once on the new version (it now holds the archive; not patterns/revisions).
+- Tests 26 Dec: full run 40,500 passed, 4 failed: 3 were a shared ?v= tag (fixed, rerun green), payroll-phasee needed commit 7957054 (shallow clone): with full history all 241 pass. Browser smokes and a real Chromium run as afnan and uzaib done.
+- After it is live: Afnan or Ammar presses "Back up production data" once (it now holds the archive; not patterns/revisions).
 - Later: rules that close patterns, pattern_slots, pom_templates, pattern_notices for writing, once old app versions are gone.
 ## Files touched
 - Gone: js/patterns.js, tests/patterns.test.js, PATTERN_HUB_PLAN.md, print variant `pattern-label`.
