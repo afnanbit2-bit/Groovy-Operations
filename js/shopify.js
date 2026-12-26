@@ -2212,7 +2212,7 @@ window._siSwitchTab=function(id){
 // .si-fullscreen so nothing behind scrolls). The bar (Exit) and the rail live in <body>, NOT in #main-content, because renderPage replaces
 // #main-content's innerHTML on every load and retry: the way out must never be something a render can remove. Leaving by ANY route goes
 // through the showPage wrap below, so the class cannot outlive the page. Deep links: #inventory/<section>, replaceState only.
-const _SI_TK_HASH=/^#inventory(?:\/([A-Za-z0-9_-]*))?(?:\/([A-Za-z0-9._~\/-]*))?$/;   // #inventory/<section>, and for Make next and Sell off #inventory/make/<list>[/p/CODE]
+const _SI_TK_HASH=/^#inventory(?:\/([A-Za-z0-9_-]*))?(?:\/([A-Za-z0-9_-]+(?:\/p\/[A-Za-z0-9._~%-]+)?))?$/;   // #inventory/<section>, and for Make next and Sell off #inventory/make/<list>[/p/CODE]
 const _SI_TK_RAIL_KEY='groovy-si-rail';
 let _siTkOn=false,_siTkPaintT=null,_siTkMin=false;
 function _siTkAllowed(){   // the Inventory Intel audience: owners + mustafa (nav), the CSR lead and the Marketing lead (their role scopes grant the page), and the fulfilment role (units only: see _siMoneyHidden)

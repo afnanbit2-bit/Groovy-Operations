@@ -6406,7 +6406,7 @@ body.si-fullscreen #bug-report-fab{bottom:20px}
   .stkp-ph{gap:12px}
   .stkp-pic.big{width:91px;height:112px}
   .stkp-tw{border:0;background:transparent;overflow:visible}
-  .stkp-t thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .stkp-t thead{display:none}   /* each cell carries its heading (data-h) on a phone */
   .stkp-t,.stkp-t tbody,.stkp-t tr,.stkp-t td{display:block}
   .stkp-t tr{margin-bottom:10px;padding:4px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
   .stkp-t td,.stkp-t td:first-child,.stkp-t td:last-child{display:flex;justify-content:space-between;gap:14px;padding:6px 0;text-align:right;min-width:0;font-size:15px;color:var(--text)}

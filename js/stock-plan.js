@@ -198,7 +198,7 @@ function _stkpHow(plan,sec){
     'For a product that sells all year: the pieces beyond six months of stock at today\'s pace.',
     'Resting = out of season today. Its stock is checked against what it sold in all of its last season.',
     `No sale = ${STK.dead} days in season and in stock without a sale.`,
-    money?'Money is pieces x today\'s selling price, not what they cost.':''
+    money?'Money is pieces x today\'s selling price.':''
   ];
   l.push('What is not known is never counted as 0: such products stand under "Not counted".','An ignored product is in no list.');
   return`<details class="stkp-how" id="stkp-how"${_stkp.how?' open':''} ontoggle="window.stkpOpenHow(this.open)"><summary id="stkp-how-s">How is this counted?</summary><ul>${l.filter(Boolean).map(x=>`<li>${_siEsc(x)}</li>`).join('')}</ul></details>`;
