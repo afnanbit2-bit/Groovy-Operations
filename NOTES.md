@@ -1013,6 +1013,78 @@
 ### Next
 - Owner: a disputed bill has no way on; pieces that pass rework are never recorded or billed (no button).
 
+## Make next and Sell off in Inventory Intel, step 1: the calculator (26 Dec 2026, branch claude/project-thread-gftsm0, sw v524)
+### Goal
+- One calculator for the lists inside Inventory Intel. Next: the screens on `stkPlanNow()`.
+### Decisions
+- Decided by the owner: four seasons, 45 + making + 15 days, last 30 days in stock per size, less stock and open POs, XS to 2XL only, dead after 60 days in season.
+- Suggested defaults, one constant each in `STK` (js/stock-calc.js): emptyOnce, slow, late, minPO, retHigh. The owner has not said yes.
+- Not known is null and goes to `plan.missing`, never 0. The old winter/summer mark is a hint, never converted.
+### Files touched
+- New: js/stock-calc.js (`stkPlan` and the rules), js/stock-plan-data.js (`stkPlanNow`, `stkLibrary`), tests/stock-calc.test.js, tests/stock-plan-data.test.js.
+- js/shopify.js: `_siAxFoldDoc` adds `ins`, `_siAxHistoryFromFolds(folds,ins)`, `_siHistIn`, `_siPoClean` keeps `sizes`, `_siClean` excluded rows keep `sku`. index.html, sw.js.
+### Gotchas
+- Device copies of the stock history from before v524 have no sizes: up to 7 days no pace, until the weekly full read or Retry.
+- A PO has no field for pieces put up early on Shopify, so `up` is never filled yet.
+- Real sales data and costs never go into this repo (it is public); fixtures are invented.
+### Done
+- Same results as the preview for its 421 products, except pieces already sold but not delivered (13 products) and dead stock (60 days instead of "since 1 Nov").
+### Next
+- Screens (Make next, Sell off, Today), then retire the old restock rules in one change.
+
+## Make next and Sell off in Inventory Intel, step 2: the screens (26 Dec 2026, branch claude/project-thread-gftsm0, sw v524)
+### Goal
+- The two sections inside Inventory Intel on the shared calculator. Next: Today's four lines, then retire the old restock rules in one change.
+### Decisions
+- Owner: the lists live INSIDE Inventory Intel; the Product Library keeps product details and approval.
+- Seen by Afnan, Ammar, Mustafa only (`plibCanEdit`). Selling price only, no cost anywhere.
+- Rail count: Make next = This season; Sell off = Left at season end + Over 6 months.
+- Old Restock card and lists stay, with one line to Make next.
+### Files touched
+- New: js/stock-plan.js (`stkpSectionHtml`, `stkpPaint`, `stkpRoute`, `stkpKey`, `stkpNavCount`, `stkpCan`), tests/stock-plan-screens.test.js.
+- js/shopify.js: `_SI_SECTIONS` + make, sell; `_siPlanCan`, `_siPlanIs`, `_siSections`, `_siPlanLine`; `_SI_TK_HASH`; `_siTkConsumeHash`; `_SI_FULL_SECTIONS`; `_siIgRepaint`; `_siTkKey`.
+- css/main.css (`.stkp-*`, after the takeover block), index.html, sw.js (still v524), tests/smoke-layout.js, three shopify-* suites, docs/claude/inventory-intel.md.
+### Gotchas
+- Do not put a microtask-only loop in a test break (a read that restarts itself hangs the runner).
+- `#inventory/..` addresses with other characters do not match and are ignored.
+- The first open on a device without sizes in its stock history starts one full read (flag `groovy-stkp-fullread`).
+- Review page for the owner is built outside the repo: `node /tmp/review-src/build.js` writes /tmp/review (real data, never commit it).
+### Done
+- On the snapshot of 25 Dec: 62 products, 5,817 pieces, careful 3,852; Sell off 77 and 22.
+### Next
+- Not checked: live data, a real phone. Owner still has to say yes to the suggested defaults in `STK`.
+
+## Open POs live in Inventory Intel (26 Dec 2026, branch claude/project-thread-gftsm0, sw v525)
+### Goal
+- Owner: the open POs have to be live. Row, product page and quantity change by themselves.
+### Decisions
+- A received PO still counts until Shopify shows it, 7 days at most (`_SI_PO.gotDays`, a suggestion). POs of 45 days or older never count.
+- Figures already read stay when the listener is cut off; the page says "not live, last read".
+### Files touched
+- js/shopify.js (`_siPoRow`, `_siPoClean`, `_siPoSync/On/Off/Got/Apply/Lost/Fail`, `_siPoPaint`, `_siPoLive`, `_siPatch`, `_siPoList`), js/stock-plan.js, js/stock-plan-data.js, js/stock-calc.js (words), css/main.css.
+- New: tests/shopify-po-live.test.js, tests/fake-snapshot.js. Changed: shopify-on-order, -freshness, -progress, -offline, po-flow-readers, stock-plan-screens, smoke-layout.
+### Gotchas
+- Owner decided: the whole PO goes on Shopify the day it is issued, so a stock jump on the creation day is its arrival (`e.d>=p.day` in `_siPoCalc`); the "counted twice" warning is gone.
+- Age (45 days, late) of a flow 2 PO counts from its start (`start` = releasedAt, else entryStartedAt). Old style: from creation, and "Not started in the app" when never started.
+- Left: an upload between 10 pm and 10 am is counted twice until the next 10 pm snapshot; another restock on the PO's day of half its size or more hides the PO.
+- A test that opens the page needs an `onSnapshot`, not `getDocs`, for `pos`.
+### Next
+- Not checked: the real listener, live data, a phone.
+- sw.js went to v525 because origin/claude/project-thread-3ltzct already uses v524.
+
+## Old-style POs are not counted in Make next and Sell off (26 Dec 2026, branch claude/project-thread-gftsm0, sw v526)
+### Decisions
+- Owner: "Leave them for now". Only flow 2 POs count in the two new sections; the older screens still count old-style ones, so the two can differ.
+- A stock jump belongs to the PO raised last before it (any style), not the oldest: a PO goes on Shopify the day it is issued. Same day: best fit in pieces, then the new one. Older screens keep oldest first.
+### Files touched
+- js/shopify.js: `legacy` on a row (`_siPoRow`, `_siPoClean`), third argument `plan` of `_siPoCalc` / `_siPoOpenFor`, `_siPoList` always with it. js/stock-plan-data.js: `oldPos`. js/stock-plan.js: row chip, `_stkpPoSays`, `_stkpOld`, `_stkpHow`.
+- Tests: shopify-po-live, stock-plan-data, shopify-on-order, stock-plan-screens, smoke-layout.
+### Gotchas
+- The row chip leaves out old-style POs of 45 days or more and finished ones; the line under the lists leaves out finished ones only.
+### Next
+- Not checked: live data (how many rows get the chip), a phone. sw: origin/main v516, origin/claude/project-thread-3ltzct v524.
+- v527, after review: Make next and Sell off refresh the library themselves (`_stkpFresh`); the restock bell waits for the open POs (`_siRestockWait`, a failed read still raises it); `groovy-stkp-fullread` is saved only after a good read. In tests, wait with the page's own timer length: timers of different lengths can fire out of order on a busy machine.
+
 ## Hidden stock page /stock/: taps and place in the list (26 Dec 2026, branch claude/sync-gaps-page)
 ### Goal
 - Repair the failures of the official speed round (results: project files, sync-plan/gap-results/page/official and official-2).
@@ -1031,3 +1103,8 @@
 ## Merge for the release of PR 213 (26 Dec 2026, branch claude/project-thread-3ltzct, sw v524)
 ### Decisions
 - origin/main b2c65a76 (PR 218, /stock/) merged with a merge commit; both sides kept whole. `CACHE_VERSION` v523 + v516 -> v524. No `?v=` tag moved: main changed no js/css file.
+
+## Merge of origin/main v525 (PR 221, Pattern Hub removed) into Make next and Sell off (26 Dec 2026, branch local/release, sw v528)
+- Conflicts only in index.html and sw.js: Pattern Hub's script tag and precache entry stay out, the three `stock-*` files load after js/product-library-load.js. `CACHE_VERSION` v525 + v527 -> v528.
+- New `?v=` tags: js/shopify.js (changed on both sides) and css/main.css (our change had kept main's tag).
+- Checked, no code change needed: `_plibLoad`, `_plibRun`, `_plibRan`, `_plibD`, `_plibModel` keep their meaning after the split into `_plibOpenCopy` / `_plibRead`; nothing in js/shopify.js or js/stock-*.js used Pattern Hub, `patternId` or `needsPattern`.

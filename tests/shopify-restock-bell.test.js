@@ -31,7 +31,7 @@ function load(src,opt){
 }
 async function checks(src){
   const o={};
-  const fresh=(opt)=>{const a=load(src,opt);FX(a);return a;};
+  const fresh=(opt)=>{const a=load(src,opt);FX(a);a.run('_siPoState="'+(opt&&opt.po||'ok')+'"');return a;};
   const a=fresh(),R=c=>a.run(c);
   let r=await R('_siRestockRaise()');
   const rows=a.c.sets;
@@ -58,6 +58,16 @@ async function checks(src){
   k.run('allHRMNotifs=[{_id:"restock_2026-08-31_afnan"}]');
   const rk=await k.run('_siRestockRaise()');
   o['an id already in allHRMNotifs costs no getDoc and no setDoc (2 and 2 left)']=rk.raised===2&&k.c.get===2&&k.c.set===2&&k.c.gets.indexOf('restock_2026-08-31_afnan')<0;
+  // the open POs are not known yet, or could not be read
+  const day=a=>a.store['groovy-si-restock-day'],soon=()=>new Promise(z=>setTimeout(z,20)),PO=id=>'_siPoState="'+id+'";_siPoVer++;_siPoPaint()';
+  for(const st of ['idle','loading']){
+    const w=fresh({po:st}),rw=await w.run('_siRestockRaise()');
+    o['open POs '+st+': no bell yet, no read, the day is not marked']=rw.raised===0&&rw.skipped==='open POs not read yet'&&w.c.get===0&&w.c.set===0&&day(w)==null;
+    w.run(PO('loading'));await soon();const none=w.c.set;w.run('_siSection="skutable"');w.run(PO('ok'));await soon();
+    o['open POs '+st+': the bell is written by itself when they arrive, once, on any section']=none===0&&w.c.set===3&&day(w)==='2026-08-31';
+  }
+  const pe=fresh({po:'loading'});await pe.run('_siRestockRaise()');pe.run(PO('error'));await soon();
+  o['open POs failed to read: the bell is written after all, in the same words']=pe.c.set===3&&pe.c.sets[0].data.title===rows[0].data.title&&pe.c.sets[0].data.message===rows[0].data.message&&day(pe)==='2026-08-31';
   // stale
   const s=fresh();
   s.run('_siNaNowMs=Date.parse("2026-08-31T12:00:00Z");_siSnapshot.snapshot_at="2026-08-30T00:00:00Z"');
@@ -135,6 +145,9 @@ module.exports=async function(){
   await brk('day key set even on failure',"if(!failed){try{localStorage","if(true){try{localStorage",[k('a refused write')]);
   await brk('same-load guard dropped',"if(_siRestockRan&&!o.force)return{raised:0,skipped:'already ran'};",'',[k('a second call in the same page load')]);
   await brk('empty list still raises',"if(st.state!=='ok'||!st.total)return{raised:0,skipped:st.state};",'',[k('nothing due'),k('not computed'),k('needs full history')]);
+  await brk('written before the open POs are known',"if(st.poUnknown&&_siPoState!=='error')","if(false)",[k('open POs idle: no bell'),k('open POs loading: no bell')]);
+  await brk('never tried again when they arrive',"if(_siRestockWait){","if(false){",[k('open POs loading: the bell')]);
+  await brk('a failed read loses the bell',"if(st.poUnknown&&_siPoState!=='error')","if(st.poUnknown)",[k('open POs failed')]);
   await brk('priority always normal',"priority:crit>0?'high':'normal'","priority:'normal'",[k('row shape')]);
   await brk('actionUrl changed',"actionUrl:'#inventory/attention'","actionUrl:'#inventory'",[k('row shape')]);
   await brk('forRole set',"forUser:n.forUser,forRole:''","forUser:n.forUser,forRole:'owner'",[k('row shape')]);

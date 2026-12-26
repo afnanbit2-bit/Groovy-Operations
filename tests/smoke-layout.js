@@ -260,6 +260,22 @@ function _axSeed(app){
 
 // Needs Attention seed (Oct 2026): ~14 articles over the last 90 days (relative to today, so the weekly shapes always exist), with every
 // issue type: run-outs (critical and act), a stock-out, a size hole, an overstock, dead stock, a fading seller and a voided-unit data check.
+// Inventory Intel ▸ Make next and Sell off (js/stock-plan.js, 26 Dec 2026): the real section markup inside the takeover (bar, rail with counts), from the invented shop
+// of tests/stock-plan-screens.test.js. Line tabs, the careful-count boxes, the order-by row, size boxes, rows, a product's table by size, and the plain states.
+// Every control must be reachable at 44 px, the red and amber inks must read on their grounds in both themes, and nothing may be wider than a 360 px phone.
+const _STKP_POS='{const P=(id,n,x)=>Object.assign({id,code:"GT901",qty:30,sizes:{M:30},createdAt:_siPktDate(n),flow:2,poStatus:"in_production",currentStage:"cutting"},x),C={cutAt:_siPktDate(-2)+"T10:00:00Z",cutQty:{M:28}};'
+  +'const L=[P("PO-1",0,{poStatus:"reserved",currentStage:null}),P("PO-2",-2),P("PO-3",-14,Object.assign({},C,{currentStage:"stitching"})),P("PO-4",-20,Object.assign({},C,{currentStage:"completed",stages:{qc:{doneAt:_siPktDate(-1)+"T10:00:00Z"}}})),P("PO-5",-6,{poStatus:"cancelled"}),P("PO-6",-60),P("PO-7",-12,{flow:undefined,qty:150,sizes:{M:150}})];'
+  +'_siPoGot({forEach(f){L.forEach(d=>f({id:d.id,data:()=>d}));}});}';
+function _stkpFragment(o){
+  const a=require('./stock-plan-screens.test.js').app(o.app||{});
+  return a.ready().then(()=>o.hash?a.go(o.hash):null).then(()=>{
+    if(o.run)a.R(o.run);
+    const html=a.html(),chrome=a.R('_siTkChromeHtml()');
+    (o.need||[]).forEach(re=>{if(!re.test(html))throw new Error('stock plan fragment: '+re+' is not in the markup');});
+    const script='<script>(function(){var b=document.body,m=document.getElementById("main-content");b.classList.add("si-fullscreen");document.documentElement.classList.add("si-fullscreen");m.classList.add("si-takeover");m.style.padding="";})();<\/script>';
+    return{html:'<div id="si-content">'+html+'</div>'+chrome+script};
+  });
+}
 function _tkFragment(min,inBody){
   const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
     globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
@@ -4533,6 +4549,15 @@ const FRAGMENTS={
   // The same page with the chrome moved to <body> as _siTkMount does: the probe then hit-tests the CONTENT's controls against the fixed bar and
   // rail, so a scroller that started under the bar (top:0) reports its first row as covered.
   'inventory intel — takeover content clear of the bar and rail':()=>_tkFragment(false,true),
+  'inventory intel — make next: this season, with an unread PO note':()=>_stkpFragment({hash:'#inventory/make/now',app:{po:'error'},need:[/stkp-tabs/,/stkp-care/,/id="stkp-nopo"/]}),
+  'inventory intel — make next: small top-ups, the what-if careful count':()=>_stkpFragment({hash:'#inventory/make/small',run:'window.stkpNum("slow","40")',need:[/stkp-tabs/]}),
+  'inventory intel — sell off: left at season end, how it is counted open':()=>_stkpFragment({hash:'#inventory/sell/end',run:'window.stkpOpenHow(true);window.stkpOpenMiss(true)',need:[/stkp-row/,/stkp-szs/,/<details class="stkp-how" id="stkp-how" open/]}),
+  'inventory intel — sell off: a product with its table by size':()=>_stkpFragment({hash:'#inventory/sell/end/p/GH901',need:[/stkp-t"/,/stkp-prev/,/stkp-ignore/]}),
+  // the live open POs: every state on the product page, then the list with the old POs open
+  'inventory intel — make next: a product with POs in several states':()=>_stkpFragment({hash:'#inventory/make/small/p/GT901',run:_STKP_POS,need:[/stkp-live on/,/id="stkp-po-PO-3"/,/Late by/,/Too old, not counted/,/Old PO, not counted/]}),
+  'inventory intel — make next: open POs live, the old POs open':()=>_stkpFragment({hash:'#inventory/make/now',run:_STKP_POS+';window.stkpOpenOld(true)',need:[/3 POs, taken off/,/id="stkp-old" open/,/Also 1 old PO, 150 pieces, not counted/,/1 old style, 1 raised 45 days ago/]}),
+  'inventory intel — make next: seasons are not in the library':()=>_stkpFragment({app:{lib:false},run:'window.stkpOpenMiss(true)',need:[/Seasons are not in the library yet/]}),
+  'inventory intel — make next: the stock history could not be read':()=>_stkpFragment({app:{hist:'idle',fail:true},hash:'#inventory/make/now',need:[/stkp-retry-hist|Counting days/]}),
   'inventory intel — Needs Attention empty and failed states':()=>{
     const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});

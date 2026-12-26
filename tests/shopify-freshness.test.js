@@ -36,7 +36,7 @@ const ts=ms=>({seconds:Math.floor(ms/1000)});
 function mk(src,o){
   o=o||{};
   const a=harness.loadApp({files:[],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},currentPage:'shopify-intel',
-    globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}},getDocs:()=>Promise.resolve({forEach(){}}),getDoc:()=>Promise.resolve({exists:()=>false})}});
+    globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}},getDocs:()=>Promise.resolve({forEach(){}}),onSnapshot:(q,o,f)=>{f({forEach(){}});return()=>{};},getDoc:()=>Promise.resolve({exists:()=>false})}});
   const ctx=a.ctx;
   const ck=clock(ctx);
   ctx.setTimeout=ck.setTimeout;ctx.setInterval=ck.setInterval;ctx.clearTimeout=ck.clear;ctx.clearInterval=ck.clear;
@@ -228,7 +228,7 @@ async function checks(src){
     const ls=(m.a.state&&m.a.state.listeners&&m.a.state.listeners.visibilitychange)||[];
     ls.forEach(f=>f());
     await m.ck.advance(0);
-    o['becoming visible runs ONE catch-up check straight away']=Object.values(m.st.meta).every(n=>n===1)&&Object.keys(m.st.meta).length===5&&ls.length===1;
+    o['becoming visible runs ONE catch-up check straight away']=Object.values(m.st.meta).every(n=>n===1)&&Object.keys(m.st.meta).length===5&&ls.length===2;   // the other one is the live open POs'
   }
   {
     const m=mk(src),R=m.R;await loaded(m);m.reset();

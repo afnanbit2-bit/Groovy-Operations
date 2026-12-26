@@ -55,7 +55,7 @@ async function checks(src){
   o['the bar carries an Exit control']=/id="si-tk-exit"[^>]*onclick="window\._siTkExit\(\)"/.test(T.mounted[0])&&/Exit/.test(T.mounted[0]);
   const rail=T.reg['si-tk-rail'];
   const items=(rail.innerHTML.match(/class="si-tk-item/g)||[]).length;
-  o['the rail lists every entry of the one section list (4)']=items===4&&R('_siNavItems().length')===4&&R('JSON.stringify(_siNavItems().map(x=>x.id))')===R('JSON.stringify(_SI_SECTIONS.map(x=>x.id))');
+  o['the rail lists every entry of the one section list (4)']=items===4&&R('_siNavItems().length')===4&&R('JSON.stringify(_siNavItems().map(x=>x.id))')===R('JSON.stringify(_siSections().map(x=>x.id))');
   o['the active section is marked aria-current and .on (Today)']=/si-tk-item on" data-sec="today" aria-current="page"/.test(rail.innerHTML)&&(rail.innerHTML.match(/aria-current/g)||[]).length===1;
   o['the address bar names the section: #inventory/today via replaceState']=T.hash()==='#inventory/today'&&T.calls.length>=1;
   await ctx_show(T,'shopify-intel');await ctx_show(T,'shopify-intel');
@@ -206,7 +206,7 @@ module.exports=async function(){
   await brk('audience gate opened to every role','session.role===\'owner\'||session.u===\'mustafa\'||session.role===\'csr_lead\'||session.role===\'creator_content_ops_lead\'','true',['a worker is not on the audience: nothing opens','Arfat (manager role) is not on the audience: the gate is a list, not a role']);
   await brk('manager role granted wholesale','session.u===\'mustafa\'','session.role===\'manager\'',['Arfat (manager role) is not on the audience: the gate is a list, not a role']);
   await brk('no session still opens','if(!link||typeof session===\'undefined\'||!session||!_siTkAllowed())return false;','if(!link)return false;',['no session: nothing opens (fail closed)']);
-  await brk('unknown section not defaulted','const r=_siSecResolve(m[1]||\'today\');return{section:r.sec,sub:r.sub};','return{section:m[1]||\'today\',sub:\'\'};',['an unknown section lands on Today, never a blank page']);
+  await brk('unknown section not defaulted','const r=_siSecResolve(m[1]||\'today\');return{section:r.sec,sub:r.sub,','return{section:m[1]||\'today\',sub:\'\',rest:\'\'};const r={};return{',['an unknown section lands on Today, never a blank page']);
   await brk('hash writes push history','history.replaceState(null,\'\',base+want)','history.pushState(null,\'\',base+want)',['the address bar names the section: #inventory/today via replaceState']);
   await brk('hash left behind on leave','if(was)_siTkSetHash(\'\');','',['exiting clears the #inventory hash']);
   await brk('rail has its own list','return _siNavItems().map(t=>{\n    const on=_siSection===t.id;','return [{id:"today",label:"Today"}].map(t=>{\n    const on=_siSection===t.id;',['the rail lists every entry of the one section list (4)']);
