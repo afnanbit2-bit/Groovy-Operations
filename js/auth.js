@@ -566,6 +566,30 @@ const _ROLE_LABELS={owner:'Owner',manager:'Manager',store:'Store',worker:'Worker
 function _roleLabel(r){return _ROLE_LABELS[r]||String(r||'').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());}
 function renderUsers(){
   if(session.role!=='owner')return'<div class="empty">Owners only.</div>';
+  // New look (ui-kit/src/screens/Users.tsx), behind the per-user flag in js/kit-mount.js: the owner gate above has already passed.
+  // shared.js sets this string with innerHTML, so the mount waits one tick for the host to be in the page. Flag off (everyone today)
+  // or the kit fails: _usersOldHtml() is drawn, byte for byte today's page.
+  if(typeof kitEnabled==='function'&&kitEnabled()){setTimeout(_usersKitMount,0);return'<div id="users-kit-host"></div>';}
+  return _usersOldHtml();
+}
+function _usersKitModel(){
+  return{
+    rows:USER_DEFS.map(u=>({u:u.u,name:u.name,title:u.title,role:u.role,roleLabel:_roleLabel(u.role),canPO:!!u.canPO,initial:String(u.name||'?').charAt(0).toUpperCase()})),
+    stages:STAGES.map(s=>({label:s.label,owner:s.owner})),
+    backup:typeof pbUsersEntry==='function'&&pbUsersEntry()!=='',
+  };
+}
+// Every action is the function the old buttons call (same checks, same server call); nothing new is written from the kit screen.
+const _usersKitActions={
+  resetPassword:u=>window.openOwnerResetModal(u),
+  backup:()=>window.pbOpen(),
+};
+function _usersKitMount(){
+  const host=document.getElementById('users-kit-host');
+  if(!host||session.role!=='owner')return;
+  kitMount(host,'Users',{vm:_usersKitModel(),actions:_usersKitActions},()=>{if(host.isConnected!==false)host.innerHTML=_usersOldHtml();});
+}
+function _usersOldHtml(){
   return`<div class="page-head"><div class="page-title">Users</div><div class="page-sub">${USER_DEFS.length} accounts · Role-based access</div></div>
   <div class="card"><div class="card-title">User accounts</div>
     ${USER_DEFS.map(u=>`<div class="user-row">
