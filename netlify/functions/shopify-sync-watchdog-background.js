@@ -10,7 +10,7 @@
  * meta read per source plus the watchdog doc (3 reads) and writes nothing.
  * It writes ONLY shopify_sync_meta/watchdog, hrm_notifications rows, and
  * whatever the two sync handlers write. The handlers are called in-process
- * (never by HTTP), the way pattern-sync-now-background.js calls the catalog one.
+ * (never by HTTP), the way shopify-catalog-now-background.js calls the catalog one.
  *
  * firebase-admin and the handlers are required lazily, so a test can inject
  * a fake db and fake handlers into run() without installing anything.

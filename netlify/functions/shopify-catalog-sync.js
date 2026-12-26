@@ -81,14 +81,14 @@ function checkOptions(product) {
   return { ok, o1Name, o2Name };
 }
 
-// ── Article rollup (Pattern Hub M1) ─────────────────────────────
+// ── Article rollup ─────────────────────────────
 // A Shopify SKU is the Groovy article code plus a size suffix — GST073-XS,
 // GD007-28, GHW001 (caps carry no size). One rollup doc per article code
-// (~336) lets the Pattern Hub read liveness without paying for the whole
+// (~336) lets the Product Library read liveness without paying for the whole
 // per-variant catalog (~1,500 docs) on every visit — the read-quota lesson
 // from js/store.js. Anything that does not parse as an article code (an
-// empty SKU, TOPS-030, FOG-02) is listed on the meta doc as "unkeyed" so the
-// reconcile page can offer a title match; nothing here writes to Shopify.
+// empty SKU, TOPS-030, FOG-02) is listed on the meta doc as "unkeyed", shown in
+// the library as products with no code; nothing here writes to Shopify.
 const ARTICLE_SKU_RE = /^([A-Z]{2,3}\d{3,}(?:-[TB])?)(?:-([A-Z0-9]+))?$/;
 function parseArticleSku(sku) {
   const m = ARTICLE_SKU_RE.exec(String(sku || "").trim().toUpperCase());
