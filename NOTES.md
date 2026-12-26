@@ -918,6 +918,7 @@
 - Merged origin/main a89c462; sw.js v521.
 - Tests: product-library-load, the emulator test, a fragment in smoke-layout. The real file went through the real code with an in-memory store: every field right, second run no writes.
 - Not checked: live data, sign-in on the preview, a phone.
+
 ## Shopify live sync, gaps closed (26 Dec 2026, branch claude/sync-gaps-core)
 ### Goal
 - Close the gaps of the test plan before anything goes live. Still hidden, `SX_RUN` off; no screen, js/, sw.js or rules change, no writes to Shopify.
@@ -1062,3 +1063,21 @@
 - The row chip leaves out old-style POs of 45 days or more and finished ones; the line under the lists leaves out finished ones only.
 ### Next
 - Not checked: live data (how many rows get the chip), a phone. sw: origin/main v516, origin/claude/project-thread-3ltzct v524.
+## Hidden stock page /stock/: taps and place in the list (26 Dec 2026, branch claude/sync-gaps-page)
+### Goal
+- Repair the failures of the official speed round (results: project files, sync-plan/gap-results/page/official and official-2).
+### Decisions
+- Each sort order is made once and kept (`orders`, stock/app.js); a tap looks it up. The orders not yet asked for are made one at a time while the page rests. New stock for the same sizes goes into the rows that are there (`sxRenew`).
+- `low` and `fast` sort rows that are already in name order (stable sort), so they compare numbers only.
+- 20 rows are drawn at a time (was 40). Another search or order starts at the top.
+- New stock while somebody reads (scrolled down, or a row is open): the sizes drawn stay in their places with new numbers (`sxHold`); the new order comes at the top of the page, with the next tap on an order, or with a search.
+- The search text of a row is made when first needed (`sxKey`).
+### Gotchas
+- The lost place came from the order "Low stock", not from opened rows: another size took each place, and titles of one or two lines moved the page by 21 px. The same loss with no movement (another row under the finger) was not seen by the old test.
+- Made ahead in the first bytes of the page, the connections to Google start no earlier in the bench: tried, taken out.
+### Files touched
+- stock/app.js, stock/index.html and stock/sw.js (only version numbers), tests/stock-page.test.js.
+
+## Merge for the release of PR 213 (26 Dec 2026, branch claude/project-thread-3ltzct, sw v524)
+### Decisions
+- origin/main b2c65a76 (PR 218, /stock/) merged with a merge commit; both sides kept whole. `CACHE_VERSION` v523 + v516 -> v524. No `?v=` tag moved: main changed no js/css file.
