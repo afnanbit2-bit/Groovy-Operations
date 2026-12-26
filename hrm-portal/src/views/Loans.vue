@@ -119,7 +119,7 @@ async function approve(l: LoanRow) {
           <div><span class="muted" style="font-size: 11px; letter-spacing: 0.1em; font-weight: 700">{{ l.status === 'pending' ? 'TO REPAY' : 'REMAINING' }}</span><div class="sc-big">{{ pkr(l.status === 'pending' ? l.totalAmount || 0 : ls.left(l)) }}</div></div>
           <div v-if="l.totalMonths" class="prog" role="progressbar" :aria-valuenow="pct(l)" aria-valuemin="0" aria-valuemax="100"><i :style="{ width: pct(l) + '%' }" /></div>
           <div class="sc-g2">
-            <span><small>Progress</small>{{ (l.paymentHistory || []).length }} of {{ l.totalMonths || '-' }} months</span>
+            <span><small>Progress</small>{{ (l.paymentHistory || []).length }} of {{ l.calcMonths || l.totalMonths || '-' }} months</span>
             <span><small>Monthly deduction</small>{{ pkr(l.monthlyDeduction || 0) }}</span>
             <span><small>Start</small>{{ l.startMonth || 'On approval' }}</span>
             <span><small>End</small>{{ l.endMonth || 'On approval' }}</span>
@@ -159,7 +159,7 @@ async function approve(l: LoanRow) {
     </template>
 
     <Dialog v-if="dlg === 'new' || dlg === 'edit'" :title="dlg === 'edit' ? 'Edit loan' : 'New Loan'" @close="dlg = ''">
-      <p v-if="dlg === 'edit'" class="muted" style="margin: 0 0 10px; font-size: 13px" data-testid="edit-hint">{{ editFigures ? 'Not approved yet: the amount and months can change, and the plan is worked out again. An owner still approves it.' : editTerms ? 'Past payments and the original amount stay as they are. You can change the installment, the months and what is still owed, going forward. Each change is logged.' : 'The amount, installment, months and payment history are locked. Only the reason and the notes can change.' }}</p>
+      <p v-if="dlg === 'edit'" class="muted" style="margin: 0 0 10px; font-size: 13px" data-testid="edit-hint">{{ editFigures ? 'Not approved yet: the amount and months can change, and the plan is worked out again. An owner still approves it.' : editTerms ? 'Past payments and the original amount stay as they are. You can change the installment, the total months and what is still owed, going forward. Each change is logged.' : 'The amount, installment, months and payment history are locked. Only the reason and the notes can change.' }}</p>
       <div class="kform" data-testid="loan-form">
         <div class="kf"><label for="nl-emp">Employee*</label><select v-if="dlg === 'new'" id="nl-emp" v-model="nf.employeeId" class="inp"><option v-for="e in people" :key="e._id" :value="e._id">{{ e.name }}</option></select><input v-else id="nl-emp" class="inp" :value="cur?.employeeName" disabled /></div>
         <template v-if="dlg === 'new' || editFigures">
@@ -168,7 +168,7 @@ async function approve(l: LoanRow) {
         </template>
         <template v-if="editTerms">
           <div class="kf"><label for="nl-inst">Installment per month*</label><input id="nl-inst" v-model="nf.installment" class="inp" inputmode="numeric" placeholder="PKR" data-testid="edit-installment" /></div>
-          <div v-if="cur && isCalculated(cur)" class="kf"><label for="nl-mon">Months left*</label><input id="nl-mon" v-model="nf.months" class="inp" inputmode="numeric" data-testid="edit-months" /></div>
+          <div v-if="cur && isCalculated(cur)" class="kf"><label for="nl-mon">Total months*</label><input id="nl-mon" v-model="nf.months" class="inp" inputmode="numeric" data-testid="edit-months" /></div>
           <div class="kf"><label for="nl-bal">Still owed* (loan total {{ pkr(cur?.totalAmount ?? 0) }})</label><input id="nl-bal" v-model="nf.balance" class="inp" inputmode="numeric" placeholder="PKR" data-testid="edit-balance" /></div>
         </template>
         <div class="kf rc-full"><label for="nl-why">Reason</label><input id="nl-why" v-model="nf.reason" class="inp" maxlength="300" /></div>
