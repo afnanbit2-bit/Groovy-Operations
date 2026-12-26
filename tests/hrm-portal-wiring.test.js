@@ -46,8 +46,14 @@ module.exports=async function(){
   s.ok('… and a look-alike path /hrmx/ (not the portal)',sw.fire(O+'/hrmx/')===true);
   s.ok('a cross-origin URL with /hrm/ in it is not skipped by the guard',sw.fire('https://other.test/hrm/x.js')===true);
 
+  s.section('W1b nor the stock page, which has its own worker');
+  for(const p of ['/stock','/stock/','/stock/?a=1','/stock/app.js?v=1','/stock/fb.js','/stock/sw.js'])
+    s.ok('GET '+p+' is not intercepted',sw.fire(O+p)===false);
+  s.ok('… a look-alike path /stocks/ still is',sw.fire(O+'/stocks/')===true);
+  s.ok('… and js/shopify.js too',sw.fire(O+'/js/shopify.js')===true);
+
   s.section('W2 no portal file is precached');
-  s.ok('PRECACHE_URLS has no /hrm entry',!sw.precache.some(u=>/^\/hrm(\/|$)/.test(u)));
+  s.ok('PRECACHE_URLS has no /hrm and no /stock entry',!sw.precache.some(u=>/^\/(hrm|stock)(\/|$)/.test(u)));
   s.ok('… and the list is not empty (the vm loaded the real file)',sw.precache.length>20);
 
   s.section('W3 netlify.toml');
