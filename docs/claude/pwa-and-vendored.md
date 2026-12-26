@@ -2,7 +2,7 @@
 
 ## PWA / offline caching
 
-The app is an installable PWA. No build step, no framework — just
+The app is an installable PWA. No build step (one deploy-only shrink step, below), no framework — just
 `manifest.json`, `sw.js`, and a registration snippet in each HTML page.
 
 ### Bump `CACHE_VERSION` on every deploy that changes HTML/CSS/JS
@@ -99,6 +99,24 @@ to a matching ETag), so nothing stale can be stored, but only files that changed
 loads everything twice, and an update downloads only the changed files. Before: `cache:'reload'` on the plain addresses.
 The `?v=` matters: `/js/hrm.js` and `/js/hrm.js?v=…` are two entries in the browser's HTTP cache. `index.html` unreadable
 = plain addresses; one file failing never fails the install. `tests/sw-first-fill.test.js`.
+
+### Deploy-only shrink step (26 Dec 2026)
+
+The repo and a local run are unchanged: no build. On Netlify only, after the portal build, `scripts/minify-site.mjs` takes
+comments and spaces out of the main app's `js/*.js` and `css/*.css` in the deploy checkout, using the esbuild
+`hrm-portal` installs anyway. Not touched: `assets/vendor`, `hrm/`, `stock/`, `sw.js`, the HTML files.
+
+- **Whitespace only** (no renaming, no syntax rewrite). gzip of own js + css: 2.86 MB -> 2.03 MB. Renaming local names
+  would save another 4 % and make stack traces unreadable: left out.
+- **Cannot break a deploy:** each result is parsed and its top-level names compared with the original's; anything unsure
+  is served as it is, with a `!!! minify-site` line in the deploy log. It writes to a temporary file, then renames.
+- **Finding an error line:** reports carry `file:line` of the SERVED file (lines of about 500 characters). The browser's
+  developer tools show the original through `/js/<file>.js.map`; or `node scripts/minify-site.mjs --out /tmp/site` in the
+  same commit (after `npm ci` in `hrm-portal/`) gives the same served file. Maps are not precached and nobody else
+  downloads them.
+- Refuses to run in place unless `NETLIFY=true`. To test a minified site: `--out <dir>`, then serve that folder.
+- `netlify/lib/ma-server.js` requires `js/ma-core.js`, so the functions bundle the shrunk file: same exports (compared).
+- `tests/site-minify.test.js`. `CACHE_VERSION` rules are unchanged: they follow the repo's files.
 
 ### How the fetch handler routes
 

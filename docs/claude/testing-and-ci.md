@@ -188,8 +188,8 @@ open work, not something already done.
 ## Running locally
 
 The app is now multi-file (`index.html` shell + `/css/main.css` + the
-`/js/*.js` scripts), but there is still **no build step** — the files are
-served as-is. `python -m http.server` from the repo root still works
+`/js/*.js` scripts), but there is still **no build step** — locally the files are
+served as-is (only Netlify shrinks whitespace at deploy, `scripts/minify-site.mjs`). `python -m http.server` from the repo root still works
 exactly as before; open `http://localhost:8000/` (serving from the repo
 root is required so the absolute `/css/...` and `/js/...` paths resolve).
 The Firebase config in `index.html` points at the live `groovy-gatepass`

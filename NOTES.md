@@ -1018,9 +1018,16 @@
 ### Decisions
 - Part 1: Firebase SDK 10.12.2 served from our own site (`assets/vendor/firebase-*-10.12.2.js`, from the npm package, integrity checked), in the worker's list.
 - Part 2: the worker's first fill asks for the page's own `?v=` addresses with `no-cache` (sw.js `pageAddresses`), keys stay plain paths.
+- Part 3: deploy-only shrink step, repo and local run unchanged: `scripts/minify-site.mjs` in the netlify.toml build command. Whitespace only; renaming local names would save 4 % more, left out for readable stack traces. The owner is still to be asked ("no build step" is a project rule).
 ### Gotchas
+- Many suites grep source text, so they cannot run on a minified copy. For a proof, load only the harness's `loadApp` files from the `--out` copy (tests/harness.js) and keep the text reads on the originals.
 - `no-cache` alone would save nothing: `/js/hrm.js` and `/js/hrm.js?v=…` are two entries in the browser's HTTP cache (the study missed it).
 - Only one copy of the Firebase app module may load: the other three import it by a relative address; tests/invariants.test.js holds it. No gstatic fallback for that reason.
 ### Files touched
 - Part 1: index.html, sw.js, assets/vendor/ (4 modules, licence, README), tests (invariants, login, hrm-portal-wiring, stock-page).
 - Part 2: sw.js, tests/sw-first-fill.test.js (new).
+- Part 3: scripts/minify-site.mjs (new), netlify.toml, tests/site-minify.test.js (new), .github/workflows/tests.yml, CLAUDE.md, docs/claude.
+### Done
+- Measured in Chromium (gzip): first visit incl. worker 7.7 MB -> 4.1 MB (part 2) -> 3.3 MB (part 3).
+### Next
+- After the first deploy: look for `minify-site: 104 of 104 files` in the Netlify log. Not seen on Netlify yet.
