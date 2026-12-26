@@ -1,19 +1,16 @@
-/* tests/rules-emulator-std-costs.js: the PROPOSED rules of Money's two owner-only places (ma_std_costs, ma_std_base), in the real Firestore emulator.
-   The rule text is docs/claude/pending/ma_std_costs.rules.txt (not published, not in firestore.rules yet); this file puts it into the LIVE text,
-   LIVE_RULES=<file> = live/LATEST.rules of branch rules-live-log (needed: the repo's firestore.rules is not live yet and lacks the helpers rqd, rsd, kOnly), after the ma_feedback block, with the publisher's code and its `lists` transform,
-   and loads the result into the emulator, so the helpers it leans on (isMasterAccounts, maUser) are the real ones.
+/* tests/rules-emulator-std-costs.js: the rules of Money's two owner-only places (ma_std_costs, ma_std_base), in the real Firestore emulator.
+   Text under test: LIVE_RULES=<file> = the published text (`git show origin/rules-live-log:live/LATEST.rules > <file>`; live since 26 Dec 2026, md5 756be312);
+   without it the repo's firestore.rules, which holds the same rule written out. Run both, each in its own emulator run (documents of the first stay behind).
    Not a *.test.js: it needs firebase-tools, the emulator and Java (same recipe as tests/rules-emulator-ma.js):
-     LIVE_RULES=<live/LATEST.rules> EMU_DEPS=/tmp/emu/node_modules /tmp/emu/node_modules/.bin/firebase emulators:exec --only firestore --project demo-stdcosts "node <repo>/tests/rules-emulator-std-costs.js"
+     LIVE_RULES=<file> EMU_DEPS=/tmp/emu/node_modules /tmp/emu/node_modules/.bin/firebase emulators:exec --only firestore --project demo-stdcosts "node <repo>/tests/rules-emulator-std-costs.js"
    run from a scratch folder that holds {"firestore":{"rules":"<any copy of firestore.rules>"}} as firebase.json. Every figure is invented. */
 'use strict';
 const fs=require('fs'),path=require('path'),REPO=path.join(__dirname,'..');
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
 const {initializeTestEnvironment,assertSucceeds,assertFails}=dep('@firebase/rules-unit-testing');
 const {doc,setDoc,getDoc,getDocs,deleteDoc,collection}=dep('firebase/firestore');
-const P=require(path.join(REPO,'tools/rules/publish/patch.js'));   // the publisher's own code makes the text under test: edit + the `lists` transform, as in the request
-const add=fs.readFileSync(process.env.STD_RULE||path.join(REPO,'docs/claude/pending/ma_std_costs.rules.txt'),'utf8').trim(),FB='match /ma_feedback/{id}    { allow read, create, update: if isMasterAccounts(); }';
-const rules=P.apply(fs.readFileSync(process.env.LIVE_RULES||path.join(REPO,'firestore.rules'),'utf8'),{edits:[{old_text:FB,new_text:FB+'\n'+add,label:'ma_std'}],transform:['lists']}).text;
-console.log('text under test: '+P.compiledSize(rules).bytes+' B compiled');
+const file=process.env.LIVE_RULES||path.join(REPO,'firestore.rules'),rules=fs.readFileSync(file,'utf8');
+console.log('text under test: '+file+', md5 '+require('crypto').createHash('md5').update(rules).digest('hex'));
 (async()=>{
   const env=await initializeTestEnvironment({projectId:'demo-stdcosts',firestore:{rules,host:'127.0.0.1',port:Number((process.env.FIRESTORE_EMULATOR_HOST||':8080').split(':')[1])}});
   const as=u=>env.authenticatedContext('uid-'+u,{email:u+'@groovy.op'}).firestore(),anon=()=>env.unauthenticatedContext().firestore();
