@@ -578,9 +578,9 @@ function phrInfoRows(model){
   model.notices.forEach(function(n){rows.push(['Notice',n.text]);});
   return rows;
 }
-function phrExportXlsx(model){
+async function phrExportXlsx(model){
   if(!_phrCanExport(model))return false;
-  if(typeof XLSX==='undefined'||!XLSX.utils){_phrToast('The spreadsheet library did not load - refresh and try again.',true);return false;}
+  if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){_phrToast('The spreadsheet library did not load - refresh and try again.',true);return false;}
   try{
     const wb=XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(phrInfoRows(model)),'Info');

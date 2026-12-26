@@ -2,7 +2,7 @@
  * Groovy Operations — service worker.
  * Cache-first for the precached app shell (HTML/CSS/JS + icons), network-first
  * for everything else (any other GET). The jsPDF/SheetJS/JsBarcode libraries
- * are no longer CDN-loaded — they are vendored under /assets/vendor and
+ * and the Firebase SDK files are vendored under /assets/vendor and
  * precached like every other asset. Firebase/Firestore/RTDB/Auth
  * and Cloudinary calls are never intercepted — they pass straight to the
  * network so live data and uploads always behave normally, online or not.
@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on every deploy that changes a precached file; the
  * activate handler deletes every cache from a prior version.
  */
-const CACHE_VERSION = 'v530';
+const CACHE_VERSION = 'v532';
 const STATIC_CACHE = `groovy-ops-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `groovy-ops-runtime-${CACHE_VERSION}`;
 // Deliberately NOT version-scoped: a Cloudinary delivery URL is immutable
@@ -91,6 +91,11 @@ const PRECACHE_URLS = [
   '/assets/vendor/xlsx-0.18.5.full.min.js',
   '/assets/vendor/jsbarcode-3.11.6.all.min.js',
   '/assets/vendor/qrcode-generator-2.0.4.js',
+  // The Firebase SDK modules index.html imports; the last three import the first by a relative address.
+  '/assets/vendor/firebase-app-10.12.2.js',
+  '/assets/vendor/firebase-firestore-10.12.2.js',
+  '/assets/vendor/firebase-auth-10.12.2.js',
+  '/assets/vendor/firebase-database-10.12.2.js',
   // The Board (session 2, P1): the date picker and the icon sprite.
   '/assets/vendor/flatpickr-4.6.13.min.js',
   '/assets/vendor/flatpickr-4.6.13.min.css',
@@ -160,7 +165,8 @@ const PRECACHE_URLS = [
 ];
 
 // Hostnames that must always hit the live network untouched — Firebase
-// (Auth/Firestore/RTDB, including the gstatic-hosted SDK) and Cloudinary's
+// (Auth/Firestore/RTDB; gstatic still serves the SDK to color-backfill.html and
+// pantone-importer.html) and Cloudinary's
 // UPLOAD API.
 //
 // Note the narrowing (Sept 2026): this used to list 'cloudinary.com', which
@@ -223,13 +229,30 @@ function isStaticAsset(url) {
   return false;
 }
 
+// The page loads '/js/hrm.js?v=…'. To the browser's HTTP cache a plain '/js/hrm.js' is another file, so the first fill
+// would download everything a second time. This reads the exact addresses index.html uses: path -> path?v=….
+async function pageAddresses() {
+  const byPath = {};
+  try {
+    const res = await fetch('/index.html', { cache: 'no-cache' });
+    const html = res.ok ? await res.text() : '';
+    for (const m of html.matchAll(/(?:src|href)="(\/(?:js|css|assets)\/[^"?#]+)(\?[^"#]*)"/g)) byPath[m[1]] = m[1] + m[2];
+  } catch (err) {
+    console.warn('[sw] index.html not read, plain addresses used', err);
+  }
+  return byPath;
+}
+
+// 'no-cache' = the server is asked about every file (If-None-Match); a file the browser already has costs a 304, never
+// a stale copy. Stored under the plain path, as cacheFirst expects. A deploy landing during the fill can mix two builds,
+// as it always could: its own bumped worker follows and fills its own cache.
 self.addEventListener('install', event => {
   event.waitUntil(
     (async () => {
-      const cache = await caches.open(STATIC_CACHE);
+      const [cache, byPath] = await Promise.all([caches.open(STATIC_CACHE), pageAddresses()]);
       await Promise.all(PRECACHE_URLS.map(async url => {
         try {
-          const res = await fetch(url, { cache: 'reload' });
+          const res = await fetch(byPath[url] || url, { cache: 'no-cache' });
           if (res && res.ok) await cache.put(url, res);
         } catch (err) {
           console.warn('[sw] precache failed for', url, err);

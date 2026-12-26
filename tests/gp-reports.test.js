@@ -244,7 +244,7 @@ module.exports = async function () {
     s.ok('party statement: summary + passes + returns, named by party and day', /^gate-pass-party_mill_a_as-of_/.test(x.log.files[x.log.files.length - 1]) && J(ps.sheets.map(q => q.n)) === J(['Summary', 'Passes', 'Returns']) && ps.sheets[0].aoa.some(r => r[0] === 'Out now' && r[1] === '130 pcs, 2 qty'));
     const f0 = x.log.files.length; b.run("window.gprPickParty('');window.gprExportParty()");
     s.ok('no party chosen: nothing exported', x.log.files.length === f0);
-    const nolib = app(U('afnan')); nolib.run('window.gprExportRegistry()');
+    const nolib = app(U('afnan')); await nolib.run('window.gprExportRegistry()');
     s.ok('no Excel library: said in words, nothing thrown', /Excel library did not load/.test(nolib.state.toasts[nolib.state.toasts.length - 1]));
   }
 

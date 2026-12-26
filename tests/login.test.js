@@ -199,7 +199,7 @@ module.exports=async function(){
     s.ok('the password field no longer calls doLogin on Enter itself (the form does — twice would sign in twice)',
       !/id="l-pass"[^>]*doLogin/.test(login));
     s.ok('the lock screen exists and starts hidden',/<div id="scr-lock" hidden>/.test(html));
-    s.ok('setPersistence is bridged from the Auth SDK',/setPersistence,browserLocalPersistence,browserSessionPersistence,signInWithCustomToken\}from'https:\/\/www\.gstatic\.com\/firebasejs\/[^']+firebase-auth\.js'/.test(html)
+    s.ok('setPersistence is bridged from the Auth SDK',/setPersistence,browserLocalPersistence,browserSessionPersistence,signInWithCustomToken\}from'\/assets\/vendor\/firebase-auth-[\d.]+\.js'/.test(html)
       &&/\n\s*setPersistence,browserLocalPersistence,browserSessionPersistence,signInWithCustomToken,\n/.test(html));
   }
 

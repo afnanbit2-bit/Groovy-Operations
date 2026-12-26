@@ -51,7 +51,7 @@ updatedAt    ISO text, updatedBy 'afnan'
 - A code used for two products asks before its first save, and cannot be ticked in "To approve".
 - Approving needs a picture, a code, a fabric type and an answer on extra work with vendors. It saves the suggestions shown. The approval goes when a save removes the fabric type, the answer on extra work or a vendor; no other save takes it away. An old tick in "To approve" does not count for a product with typed changes. New PO does not check the approval yet, and reads only the trims from the library; the library says so (a change of the name, picture, fabric type, extra work, sizes or status must be written there too). To use a library product in New PO: "Add new product", with the same name and the same code typed in.
 - A making time outside 1 to 365 days, or a fabric weight outside 50 to 1500 gsm, is refused with a sentence, never changed.
-- Making time: `leadDays`, else the average of the last 3 finished flow:2 POs of this product (`releasedAt` to `stages.qc.doneAt`, both written by the flow itself), else 10 days + 3 printing + 3 embroidery + 4 garment dye. Fewer than 3 finished: the rule. Inventory Intel uses the same number (v528).
+- Making time: `leadDays`, else the average of the last 3 finished flow:2 POs of this product (`releasedAt` to `stages.qc.doneAt`, both written by the flow itself), else 10 days + 3 printing + 3 embroidery + 4 garment dye. Fewer than 3 finished: the rule. Inventory Intel uses the same number (v531).
 - The product page is made of `data-p` parts; `_plibPut` redraws only a part that changed. Typing never redraws; `_plibEdit` marks the part so the next draw takes the typed text.
 
 **New product and codes**

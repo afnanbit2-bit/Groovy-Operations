@@ -655,13 +655,14 @@ function _porConsumeLink(){
   return true;
 }
 if(typeof window!=='undefined'){
-  window.porExportXlsx=function(){
+  window.porExportXlsx=async function(){
     const rows=_porCurrentRows();
     if(!rows.length){if(typeof showToast==='function')showToast('Nothing to export.',true);return false;}
-    if(typeof XLSX==='undefined'){if(typeof showToast==='function')showToast('The spreadsheet library did not load — refresh and try again.',true);return false;}
-    const ws=XLSX.utils.aoa_to_sheet([POR_EXPORT_HEAD.slice()].concat(porExportRows(rows)));
+    const aoa=[POR_EXPORT_HEAD.slice()].concat(porExportRows(rows)),name=_porExportName()+'.xlsx';
+    if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){if(typeof showToast==='function')showToast('The spreadsheet library did not load — refresh and try again.',true);return false;}
+    const ws=XLSX.utils.aoa_to_sheet(aoa);
     const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'PO Registry');
-    XLSX.writeFile(wb,_porExportName()+'.xlsx');
+    XLSX.writeFile(wb,name);
     return true;
   };
   window.porExportPdf=function(){

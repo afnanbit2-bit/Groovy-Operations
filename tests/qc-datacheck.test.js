@@ -212,8 +212,8 @@ module.exports=async function(){
   // export
   p.ctx.__st=st;p.a.run('_qcdc.state=__st');
   let wrote=null;p.ctx.XLSX={utils:{book_new:()=>({sheets:[]}),aoa_to_sheet:r=>r,book_append_sheet:(wb,sh,n)=>wb.sheets.push([n,sh])},writeFile:(wb,f)=>{wrote={wb,f};}};
-  s.ok('export builds three sheets and a file',p.ctx.qcdcExport()===true&&wrote.f==='qc-data-check.xlsx'&&wrote.wb.sheets.map(x=>x[0]).join()==='Summary,Suspected lost,Could not check'&&wrote.wb.sheets[1][1].length===2);
-  p.a.run('_qcdc.state=null');s.ok('export before a run is refused',p.ctx.qcdcExport()===false);
+  s.ok('export builds three sheets and a file',await p.ctx.qcdcExport()===true&&wrote.f==='qc-data-check.xlsx'&&wrote.wb.sheets.map(x=>x[0]).join()==='Summary,Suspected lost,Could not check'&&wrote.wb.sheets[1][1].length===2);
+  p.a.run('_qcdc.state=null');s.ok('export before a run is refused',await p.ctx.qcdcExport()===false);
   // no writes
   s.section('writes nothing');
   s.ok('no write API was called during any load, paint or export',p.calls.writes.length===0);

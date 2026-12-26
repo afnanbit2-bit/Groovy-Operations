@@ -2213,7 +2213,7 @@ function _fulfillParseWorkbook(wb){
 window.fulfillImport=async function(input){
   if(!(session.role==='owner'||session.role==='manager'))return showToast('Import is restricted to owners and managers.',true);
   const file=input&&input.files&&input.files[0];if(!file)return;
-  if(typeof XLSX==='undefined'){input.value='';return showToast('Excel library not loaded — retry in a moment.',true);}
+  if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){input.value='';return showToast('Excel library not loaded — retry in a moment.',true);}
   try{
     const buf=await file.arrayBuffer();
     const wb=XLSX.read(new Uint8Array(buf),{type:'array'});
@@ -2261,10 +2261,9 @@ window.fulfillEditDate=function(date){
   if(m){m.innerHTML=renderFulfillmentPage();window._fulfillRecalc();}
 };
 
-// Export every recorded day to an Excel workbook (SheetJS, loaded globally).
+// Export every recorded day to an Excel workbook (SheetJS).
 // Two sheets: a per-day summary and a per-line-item detail.
-window.fulfillExport=function(){
-  if(typeof XLSX==='undefined')return showToast('Excel library not loaded — retry in a moment.',true);
+window.fulfillExport=async function(){
   const reps=[...fulfillReports].sort((a,b)=>a.date.localeCompare(b.date));
   if(!reps.length)return showToast('Nothing to export yet.',true);
   const summary=reps.map(r=>{
@@ -2285,6 +2284,7 @@ window.fulfillExport=function(){
     (r.dispatched||[]).forEach(row=>detail.push({Date:r.date,Day:_fulfillDayName(r.date,true),Type:'Dispatched',Brand:row.brand,Courier:row.courier,Shipments:row.shipments||0,Amount:row.amount||0}));
     (r.returns||[]).forEach(row=>detail.push({Date:r.date,Day:_fulfillDayName(r.date,true),Type:'Return',Brand:row.brand,Courier:row.courier,Shipments:row.shipments||0,Amount:row.amount||0}));
   }
+  if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null))return showToast('Excel library not loaded — retry in a moment.',true);
   try{
     const wb=XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(summary),'Daily Summary');

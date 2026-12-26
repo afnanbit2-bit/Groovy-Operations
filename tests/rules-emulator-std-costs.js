@@ -1,17 +1,19 @@
 /* tests/rules-emulator-std-costs.js: the PROPOSED rules of Money's two owner-only places (ma_std_costs, ma_std_base), in the real Firestore emulator.
-   The rule text is docs/claude/pending/ma_std_costs.rules.txt (not published, not in firestore.rules yet); this file puts it into the repo's firestore.rules
-   after the ma_feedback block and loads the result into the emulator, so the helpers it leans on (isMasterAccounts, maUser) are the real ones.
+   The rule text is docs/claude/pending/ma_std_costs.rules.txt (not published, not in firestore.rules yet); this file puts it into the LIVE text,
+   LIVE_RULES=<file> = live/LATEST.rules of branch rules-live-log (needed: the repo's firestore.rules is not live yet and lacks the helpers rqd, rsd, kOnly), after the ma_feedback block, with the publisher's code and its `lists` transform,
+   and loads the result into the emulator, so the helpers it leans on (isMasterAccounts, maUser) are the real ones.
    Not a *.test.js: it needs firebase-tools, the emulator and Java (same recipe as tests/rules-emulator-ma.js):
-     EMU_DEPS=/tmp/emu/node_modules /tmp/emu/node_modules/.bin/firebase emulators:exec --only firestore --project demo-stdcosts "node <repo>/tests/rules-emulator-std-costs.js"
+     LIVE_RULES=<live/LATEST.rules> EMU_DEPS=/tmp/emu/node_modules /tmp/emu/node_modules/.bin/firebase emulators:exec --only firestore --project demo-stdcosts "node <repo>/tests/rules-emulator-std-costs.js"
    run from a scratch folder that holds {"firestore":{"rules":"<any copy of firestore.rules>"}} as firebase.json. Every figure is invented. */
 'use strict';
 const fs=require('fs'),path=require('path'),REPO=path.join(__dirname,'..');
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
 const {initializeTestEnvironment,assertSucceeds,assertFails}=dep('@firebase/rules-unit-testing');
 const {doc,setDoc,getDoc,getDocs,deleteDoc,collection}=dep('firebase/firestore');
-const base=fs.readFileSync(path.join(REPO,'firestore.rules'),'utf8'),add=fs.readFileSync(path.join(REPO,'docs/claude/pending/ma_std_costs.rules.txt'),'utf8');
-const at=base.indexOf('match /ma_journal/{docId}');if(at<0||base.includes('ma_std_costs'))throw new Error('firestore.rules: the place for the block was not found, or the block is already in');
-const rules=base.slice(0,at)+add+'\n    '+base.slice(at);
+const P=require(path.join(REPO,'tools/rules/publish/patch.js'));   // the publisher's own code makes the text under test: edit + the `lists` transform, as in the request
+const add=fs.readFileSync(process.env.STD_RULE||path.join(REPO,'docs/claude/pending/ma_std_costs.rules.txt'),'utf8').trim(),FB='match /ma_feedback/{id}    { allow read, create, update: if isMasterAccounts(); }';
+const rules=P.apply(fs.readFileSync(process.env.LIVE_RULES||path.join(REPO,'firestore.rules'),'utf8'),{edits:[{old_text:FB,new_text:FB+'\n'+add,label:'ma_std'}],transform:['lists']}).text;
+console.log('text under test: '+P.compiledSize(rules).bytes+' B compiled');
 (async()=>{
   const env=await initializeTestEnvironment({projectId:'demo-stdcosts',firestore:{rules,host:'127.0.0.1',port:Number((process.env.FIRESTORE_EMULATOR_HOST||':8080').split(':')[1])}});
   const as=u=>env.authenticatedContext('uid-'+u,{email:u+'@groovy.op'}).firestore(),anon=()=>env.unauthenticatedContext().firestore();
@@ -33,6 +35,8 @@ const rules=base.slice(0,at)+add+'\n    '+base.slice(at);
   await ok('an entry cannot be dropped from the middle',assertFails(setDoc(R(A,'GH901~sti'),C('GH901','sti',[e1,e3,E('afnan',2)]))));
   await ok('two entries at once are refused',assertFails(setDoc(R(A,'GH901~sti'),C('GH901','sti',[e1,e2,e3,E('afnan',2),E('afnan',3)]))));
   await ok('a cell cannot be created with a ready-made history',assertFails(setDoc(R(A,'GH903~sti'),C('GH903','sti',[E('afnan',1),E('afnan',2)]))));
+  await ok('a cell cannot be written over with an empty or broken history',Promise.all([[],null,'x',{a:1}].map(v=>assertFails(setDoc(R(A,'GH901~sti'),C('GH901','sti',v))))));
+  await ok('a cell cannot be created without a history',Promise.all([[],null,'x',{a:1}].map(v=>assertFails(setDoc(R(A,'GH907~sti'),C('GH907','sti',v))))));
   await ok('nobody deletes a cell',Promise.all([assertFails(deleteDoc(R(A,'GH901~sti'))),assertFails(deleteDoc(R(B,'GH901~sti')))]));
   await ok('fabric: Afnan types it, also as kg x price',assertSucceeds(setDoc(R(A,'shop~fab'),C('shop','fab',[E('afnan',{q:0.62,u:'kg',r:850})]))));
   await ok('fabric: Ammar reads it',assertSucceeds(getDoc(R(B,'shop~fab'))));

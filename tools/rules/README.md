@@ -6,8 +6,12 @@ Used for the rules diet (docs/claude/rules-and-credentials.md) and required by d
 
 ## Count AST nodes (the proxy for the 256,000 B compiled cap)
     node tools/rules/ast.js firestore.rules
-Prints JSON: `nodes` is the figure quoted in the docs (live 9c24dd5c = 18,916; diet AB = 16,696). The compiled byte size is NOT measured by this
-(only one calibration point exists, see the docs); use it to compare a candidate with live, never as a byte count.
+Prints JSON: `nodes` is the figure quoted in the docs (live 9c24dd5c = 18,916; diet AB = 16,696). Nodes are not bytes: use csize.js for the cap.
+
+## Compiled size (the real 256,000 B cap)
+    node tools/rules/csize.js firestore.rules
+Calculates what Google counts, from the text alone. Exact on all three refusals with a known text (272,411 / 256,960 / 257,904 B). The publisher runs it on every preview.
+`CompiledSize.java` measures the same with Google's own compiler (inside the emulator jar; how to run: its head). Run both when a new kind of expression is used for the first time.
 
 ## Prove two rule files equivalent (inlining checker)
     node tools/rules/chk/check.js live.rules candidate.rules
