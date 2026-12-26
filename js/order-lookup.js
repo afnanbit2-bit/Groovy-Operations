@@ -511,7 +511,7 @@ const OLK_LINES_MAX = 600;         // order-line reads for the items check: at m
 const OLK_PX_LIMIT = 20000;        // safety ceiling: PostEx documents booked in the same window (about one a order plus splits)
 const OLK_HOLDS_LIMIT = 100;
 
-const _olk = { tab: 'lookup', q: '', result: null, late: null, holds: null, holdMsg: null, liveHolidays: null, holidaysTried: false, syncMs: null, syncTried: false, busy: false, lateBusy: false, lateProg: null, rootEl: null };
+const _olk = { tab: 'lookup', q: '', result: null, late: null, holds: null, holdMsg: null, liveHolidays: null, holidaysTried: false, syncMs: null, syncTried: false, busy: false, lateBusy: false, lateProg: null, rootEl: null, kitOff: false, main: null, latePromise: null };
 
 const olkEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const olkErr = e => String((e && (e.code || e.message)) || 'error').slice(0, 80);
@@ -756,6 +756,28 @@ function olkParcelHtml(p) {
   return h;
 }
 
+/* The quiet line for parcels the screen does not count ("2 unbooked PostEx labels hidden"); plain text, shared by the old page and the new look. */
+function olkHiddenText(x) {
+  return x.n + (x.kind === 'unbooked' ? ' unbooked ' : ' cancelled ') + x.courier + (x.kind === 'unbooked' ? (x.n === 1 ? ' label' : ' labels') : (x.n === 1 ? ' parcel' : ' parcels')) + ' hidden';
+}
+
+/* The notes under a looked-up order, in order, without repeats; plain text, shared by the old page and the new look. */
+function olkNotesOf(a) {
+  const o = a.order;
+  const notes = [];
+  if (a.diff) notes.push('The courier parcel lists ' + a.items.extra.join(', ') + ', which ' + (a.items.extra.length === 1 ? 'is' : 'are') + ' not on the order. It may be a swap that was not recorded. Check before chasing it as late. Nothing has been changed.');
+  if (o.exchangeOf) notes.push('This is an exchange order against ' + o.exchangeOf + '.');
+  if (a.stage === 'Cancelled') notes.push('Order cancelled' + (o.cancelledMs != null ? ' on ' + olkFmtTime(o.cancelledMs) : '') + '. It is not due and is not on the late list.');
+  else if (a.stage === 'Not booked' && !a.unverified) notes.push('Not booked. There is no live courier booking for this order yet.');
+  if (a.unverified) notes.push('Courier data for this order has not been synced yet, so a Bridge parcel would not show here. Check again after the next sync.');
+  a.parcels.forEach(p => {
+    if (p.noPickupNote) notes.push('No pickup update yet.' + (o.shopifyFulfilled ? ' Shopify shows this order as fulfilled, which does not count as picked up.' : ''));
+    else if (p.stage === 'Booked' && p.source === 'postex') notes.push('Booked, not picked up. The courier has not collected this parcel yet.');
+    if (p.unknownDelivery) notes.push(p.courier + ' has not sent a delivered update, so delivery is unknown.');
+  });
+  return notes.filter((n, i) => notes.indexOf(n) === i);
+}
+
 function olkLookupHtml(r, now) {
   if (!r) return '';
   if (r.kind === 'bad') return '<div class="olk-card"><div class="olk-empty">Enter an order number like 48213, #48213 or EX224118.</div></div>';
@@ -782,26 +804,18 @@ function olkLookupHtml(r, now) {
   h += '</dl></div><div><h3>Courier</h3>';
   if (a.parcels.length) h += a.parcels.map(olkParcelHtml).join('');
   else h += '<div class="olk-parcel"><div class="olk-head" style="margin-bottom:8px"><b>' + olkEsc(o.name) + '</b><span class="olk-stage">' + olkEsc(a.stage) + '</span></div><dl><dt>Courier</dt><dd>' + (a.stage === 'Cancelled' ? 'None, order cancelled' : 'None yet') + '</dd><dt>Tracking</dt><dd class="olk-mono">None</dd></dl></div>';
-  a.hidden.forEach(x => { h += '<div class="olk-quiet">' + x.n + (x.kind === 'unbooked' ? ' unbooked ' : ' cancelled ') + olkEsc(x.courier) + (x.kind === 'unbooked' ? (x.n === 1 ? ' label' : ' labels') : (x.n === 1 ? ' parcel' : ' parcels')) + ' hidden</div>'; });
-  const notes = [];
-  if (a.diff) notes.push('The courier parcel lists ' + a.items.extra.join(', ') + ', which ' + (a.items.extra.length === 1 ? 'is' : 'are') + ' not on the order. It may be a swap that was not recorded. Check before chasing it as late. Nothing has been changed.');
-  if (o.exchangeOf) notes.push('This is an exchange order against ' + o.exchangeOf + '.');
-  if (a.stage === 'Cancelled') notes.push('Order cancelled' + (o.cancelledMs != null ? ' on ' + olkFmtTime(o.cancelledMs) : '') + '. It is not due and is not on the late list.');
-  else if (a.stage === 'Not booked' && !a.unverified) notes.push('Not booked. There is no live courier booking for this order yet.');
-  if (a.unverified) notes.push('Courier data for this order has not been synced yet, so a Bridge parcel would not show here. Check again after the next sync.');
-  a.parcels.forEach(p => {
-    if (p.noPickupNote) notes.push('No pickup update yet.' + (o.shopifyFulfilled ? ' Shopify shows this order as fulfilled, which does not count as picked up.' : ''));
-    else if (p.stage === 'Booked' && p.source === 'postex') notes.push('Booked, not picked up. The courier has not collected this parcel yet.');
-    if (p.unknownDelivery) notes.push(p.courier + ' has not sent a delivered update, so delivery is unknown.');
-  });
-  notes.filter((n, i) => notes.indexOf(n) === i).forEach(n => { h += '<div class="olk-note">' + olkEsc(n) + '</div>'; });
+  a.hidden.forEach(x => { h += '<div class="olk-quiet">' + olkEsc(olkHiddenText(x)) + '</div>'; });
+  olkNotesOf(a).forEach(n => { h += '<div class="olk-note">' + olkEsc(n) + '</div>'; });
   h += '</div></div>' + olkSyncHtml(now) + '</div>';
   return h;
 }
 
+function olkSyncText(now) {
+  if (_olk.syncMs == null) return 'Courier data last synced: not known';
+  return 'Courier data last synced ' + olkFmtTime(_olk.syncMs) + ' (' + olkAgo(_olk.syncMs, now) + ')';
+}
 function olkSyncHtml(now) {
-  if (_olk.syncMs == null) return '<div class="olk-sync">Courier data last synced: not known</div>';
-  return '<div class="olk-sync">Courier data last synced ' + olkEsc(olkFmtTime(_olk.syncMs)) + ' (' + olkAgo(_olk.syncMs, now) + ')</div>';
+  return '<div class="olk-sync">' + olkEsc(olkSyncText(now)) + '</div>';
 }
 
 function olkLateHtml(L, now) {
@@ -954,9 +968,22 @@ function olkRenderPage(m) {
     m.appendChild(d);
     return;
   }
+  _olk.main = m;
+  // New look (ui-kit/src/screens/OrderLookup.tsx), behind the per-user flag in js/kit-mount.js, ON TOP of this screen's own audience gate
+  // (OLK_PILOT_USERS / olkEnabled, checked above, unchanged). Flag off (everyone today), the kit failing to load or throwing, or a hand-off
+  // to the old screen (_olk.kitOff): olkRenderOld draws today's page, unchanged.
+  if (!_olk.kitOff && typeof kitEnabled === 'function' && kitEnabled()) { olkRenderKit(m); return; }
+  olkRenderOld(m);
+}
+
+function olkRenderOld(m) {
+  while (m.firstChild) m.removeChild(m.firstChild);
   m.innerHTML = olkShellHtml();
   const root = m.firstChild;
+  if (_olk.kitOff) root.insertAdjacentHTML('afterbegin', '<div class="olk-note"><button class="olk-btn" type="button" data-act="newlook">Back to the new look</button></div>');
   root.addEventListener('click', e => {
+    const nl = e.target && e.target.closest ? e.target.closest('[data-act="newlook"]') : null;
+    if (nl) { _olk.kitOff = false; olkRenderPage(m); return; }
     const b = e.target && e.target.closest ? e.target.closest('.olk-tabs button') : null;
     if (b) { olkShowTab(b.getAttribute('data-tab')); return; }
     const r = e.target && e.target.closest ? e.target.closest('[data-act="refresh"]') : null;
@@ -969,6 +996,97 @@ function olkRenderPage(m) {
     else if (id === 'olk-hold-form') olkSaveHold();
   });
   olkShowTab(_olk.tab);
+}
+
+/* ======================================================================================================================
+   PART 4: the new look (ui-kit/src/screens/OrderLookup.tsx). READ ONLY.
+   The kit screen is a view. Every read goes through THIS file's own functions (olkRunLookup, olkRunLate, olkReadHolds: the same queries,
+   the same stage / due-date / late rules, the same session cache _olk.late), and every row it draws is made from the objects those return.
+   There is NO write path here: hold reasons stay on the old screen, and "Set a hold" hands the page over to olkRenderOld (the old form,
+   olkSaveHold and its one write are unchanged). Plain data in and out: the kit gets strings and numbers, never a document.
+   ====================================================================================================================== */
+const OLK_KIT_PAGE = 50;   // late rows drawn per part; "Show more" adds this many (the whole list is never drawn at once)
+
+function olkKitHold(hd) { return hd ? { reason: hd.reason || '', expected: hd.expectedDate ? olkHoldWhen(hd) : '', note: hd.note || '' } : null; }
+
+/* One late row, as plain strings. Same fields the old late table prints. */
+function olkKitLateRow(a, holdMap) {
+  const hd = holdMap[olkHoldKey(a.order.name)];
+  return { name: a.order.name, exchangeOf: a.order.exchangeOf || '', placed: olkFmtTime(a.order.createdMs), due: a.due.label, daysLate: a.daysLate,
+    courier: olkCourierStageText(a), stage: a.stage, diff: !!a.diff, diffExtra: a.diff ? a.items.extra.join(', ') : '', hold: olkKitHold(hd) };
+}
+
+/* The late list as the kit shows it: rows + the window facts the old card prints. The counts (past due / no reason / different items) are
+   counted by the kit's logic from these rows; tests/kit-order-lookup.test.js proves they equal the numbers olkLateHtml prints. */
+function olkKitLateModel(L, now) {
+  const holdMap = {}; ((L.holds && L.holds.list) || []).forEach(x => { holdMap[x._id] = x; });
+  const cut = L.cutoff ? olkFmtDayYmd(L.cutoff) + ' ' + String(L.cutoff).slice(0, 4) : '';
+  return { rows: L.rows.map(a => olkKitLateRow(a, holdMap)), holdsOk: !!(L.holds && L.holds.ok), scanned: L.scanned, scannedText: olkNum(L.scanned), parcels: L.parcels, days: OLK_LATE_DAYS, from: cut,
+    loadedText: olkFmtTime(L.at), loadedAgo: olkAgo(L.at, now), refreshError: L.refreshError || '', via: L.via, loadMs: L.loadMs,
+    ordersCut: L.ordersCut ? 'Safety limit reached: only ' + olkNum(L.scanned) + ' orders were read' + (L.lastPlacedMs != null ? ' (placed up to ' + olkFmtTime(L.lastPlacedMs) + ')' : '') + '. Newer orders in the window are not on this list.' : '',
+    parcelsCut: L.parcelsCut ? 'Safety limit reached: only ' + olkNum(L.parcels) + ' courier records were read. Some orders may show as not booked when they are booked.' : '',
+    sync: olkSyncText(now) };
+}
+
+function olkKitHoldsModel(hs) {
+  return { ok: !!(hs && hs.ok), list: ((hs && hs.list) || []).map(x => ({ order: x.order || x._id, reason: x.reason || '', expected: x.expectedDate ? olkHoldWhen(x) : '', note: x.note || '' })) };
+}
+
+/* A looked-up order (the old olkLookupHtml, as data). kind bad / none / many / error carry the same words as the old card. */
+function olkKitLookupModel(r, now) {
+  if (!r) return null;
+  if (r.kind !== 'ok') return { kind: r.kind, shown: r.shown || '', err: r.err || '' };
+  const a = olkAssemble(r.model, r.px, r.holidays, now, r.lines), o = a.order;
+  const hd = r.hold && r.hold.hold;
+  return { kind: 'ok', name: o.name, exchangeOf: o.exchangeOf || '', placed: o.createdMs != null ? olkFmtTime(o.createdMs) : '', stage: a.stage, late: !!a.late, daysLate: a.daysLate || 0,
+    items: (r.lines || []).map(l => ({ label: String(l.sku || l.product_title || 'Item'), qty: Number(l.quantity) || 0, refunded: Number(l.refunded_quantity) || 0 })),
+    due: a.due ? { label: a.due.label, why: a.due.why + (a.stage === 'Cancelled' ? '. Cancelled, no longer due' : '') } : null,
+    diff: !!a.diff, diffText: OLK_DIFF_TEXT, hold: olkKitHold(hd),
+    parcels: a.parcels.map(p => ({ no: p.no, stage: p.stage, courier: p.courier, tracking: p.tracking || '', skus: (p.skus || []).map(x => ({ sku: x.sku, qty: x.qty })), itemsText: p.skus && p.skus.length ? '' : (p.items || ''),
+      steps: p.steps.map(t => ({ label: t.label, text: t.text, done: !!t.done })) })),
+    noParcel: a.parcels.length ? null : { courier: a.stage === 'Cancelled' ? 'None, order cancelled' : 'None yet' },
+    hidden: a.hidden.map(olkHiddenText), notes: olkNotesOf(a), sync: olkSyncText(now) };
+}
+
+function olkKitVm() {
+  const now = Date.now();
+  return { canHold: olkCanHold(), tab: _olk.tab, q: _olk.q, page: OLK_KIT_PAGE, days: OLK_LATE_DAYS,
+    lookup: _olk.result ? olkKitLookupModel(_olk.result, now) : null,
+    late: _olk.late && !_olk.late.error ? olkKitLateModel(_olk.late, now) : null,
+    holds: _olk.holds ? olkKitHoldsModel(_olk.holds) : null };
+}
+
+/* What the kit may call. Reads only; openOld is the one hand-off to today's screen (which owns the hold form and its write). */
+function olkKitActions() {
+  return {
+    setTab(t) { _olk.tab = t; },
+    async lookup(q) {
+      _olk.q = q;
+      try { _olk.result = await olkRunLookup(q); } catch (e) { _olk.result = { kind: 'error', err: olkErr(e) }; }
+      return olkKitLookupModel(_olk.result, Date.now());
+    },
+    /* The late list, once per page session (the same _olk.late cache the old tab fills); force = Refresh. Resolves {model} or {error}. */
+    loadLate(force, onProgress) {
+      if (_olk.late && !_olk.late.error && !force) return Promise.resolve({ model: olkKitLateModel(_olk.late, Date.now()) });
+      if (_olk.latePromise) return _olk.latePromise;
+      const prev = _olk.late && !_olk.late.error ? _olk.late : null;
+      const p = olkRunLate(pr => { if (onProgress) onProgress(pr); }).then(L => { _olk.late = L; return { model: olkKitLateModel(L, Date.now()) }; }).catch(e => {
+        if (prev) { _olk.late = Object.assign({}, prev, { refreshError: olkErr(e) }); return { model: olkKitLateModel(_olk.late, Date.now()) }; }
+        _olk.late = { error: olkErr(e) };
+        return { error: olkErr(e) };
+      }).then(x => { _olk.latePromise = null; return x; });
+      _olk.latePromise = p;
+      return p;
+    },
+    async loadHolds() { _olk.holds = await olkReadHolds(); return olkKitHoldsModel(_olk.holds); },
+    openOld(tab) { _olk.tab = tab || 'hold'; _olk.kitOff = true; const m = _olk.main; if (m && m.isConnected !== false) { kitUnmount(m.firstChild); olkRenderOld(m); } }
+  };
+}
+
+function olkRenderKit(m) {
+  m.innerHTML = '<div id="olk-kit-host"></div>';
+  const host = document.getElementById('olk-kit-host');
+  kitMount(host, 'OrderLookup', { vm: olkKitVm(), actions: olkKitActions() }, () => { if (host.isConnected !== false) olkRenderOld(m); });
 }
 
 if (typeof module !== 'undefined' && module.exports) {
