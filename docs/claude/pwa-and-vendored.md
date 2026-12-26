@@ -91,6 +91,15 @@ Three places, or it breaks offline:
 2. the `PRECACHE_URLS` array in `sw.js`
 3. bump `CACHE_VERSION`
 
+### How the worker fills its cache (26 Dec 2026)
+
+`install` reads `/index.html`, takes the exact `?v=` addresses the page loads, and fetches each precached file from that
+address with `cache:'no-cache'`, storing it under the plain path. The server is asked about every file (Netlify answers 304
+to a matching ETag), so nothing stale can be stored, but only files that changed are downloaded: a first visit no longer
+loads everything twice, and an update downloads only the changed files. Before: `cache:'reload'` on the plain addresses.
+The `?v=` matters: `/js/hrm.js` and `/js/hrm.js?v=…` are two entries in the browser's HTTP cache. `index.html` unreadable
+= plain addresses; one file failing never fails the install. `tests/sw-first-fill.test.js`.
+
 ### How the fetch handler routes
 
 - **Cache-first** — same-origin `/`, `*.html`, `/css/*`, `/js/*`,

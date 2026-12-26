@@ -1017,7 +1017,10 @@
 - Faster first open and kept sign-in (study: project files, sync-plan/gap-results/page/full-app-speed.md, rows 1, 3, 6).
 ### Decisions
 - Part 1: Firebase SDK 10.12.2 served from our own site (`assets/vendor/firebase-*-10.12.2.js`, from the npm package, integrity checked), in the worker's list.
+- Part 2: the worker's first fill asks for the page's own `?v=` addresses with `no-cache` (sw.js `pageAddresses`), keys stay plain paths.
 ### Gotchas
+- `no-cache` alone would save nothing: `/js/hrm.js` and `/js/hrm.js?v=…` are two entries in the browser's HTTP cache (the study missed it).
 - Only one copy of the Firebase app module may load: the other three import it by a relative address; tests/invariants.test.js holds it. No gstatic fallback for that reason.
 ### Files touched
 - Part 1: index.html, sw.js, assets/vendor/ (4 modules, licence, README), tests (invariants, login, hrm-portal-wiring, stock-page).
+- Part 2: sw.js, tests/sw-first-fill.test.js (new).
