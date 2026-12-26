@@ -79,11 +79,11 @@ Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Fir
 
 ## Code map (graphify)
 
-A code graph of the repo helps find functions and callers without reading whole files. The graph is never committed to this public repo (`graphify-out/` is in `.gitignore`). A shared copy lives in the private repo `ammarshahwins/grvy-ops-brain` (Ammar and Afnan only), rebuilt daily from `main`; `BUILT_FROM_COMMIT.txt` there says which commit it was built from.
-- Get it: `git clone https://github.com/ammarshahwins/grvy-ops-brain.git ~/grvy-ops-brain` (once), `git -C ~/grvy-ops-brain pull` (to refresh). Query it with `--graph ~/grvy-ops-brain/graph.json`, for example `graphify callers NAME --graph ~/grvy-ops-brain/graph.json`. Needs graphify 0.9.x (`pipx install graphifyy==0.9.133`; the command is `graphify`).
-- If that clone is missing or you have no access, build your own from this checkout: `graphify update .` (AST only, no API cost, about 15 seconds), then the default `graphify-out/graph.json` works. If that fails too, use grep.
-- Before a broad grep, try `graphify def NAME`, `graphify callers NAME`, `graphify outline FILE`, `graphify explain "NAME()"`. Read raw files only for the lines these point to. A graph can be a day old: for code you just changed, read the file.
-- Do not run `graphify claude install` or `graphify hook install` here: they write machine-specific absolute paths into shared files. Per-user hooks belong in your own `~/.claude/settings.json`. Never put the graph, or anything from `~/.graphify`, into this repo.
+A slimmed code graph of this repo is committed at `code-map/graph.json` (code structure only: names, files, line numbers, call and import edges; about 18 MB, never served, see `code-map/README.md`). Query it instead of reading whole files. It can lag `main`: it records its commit in `graph.built_from_commit`, and for code changed since, read the file.
+- Needs graphify 0.9.x (`pipx install graphifyy==0.9.133`; the command is `graphify`). Then, from the repo root: `graphify def NAME --graph code-map/graph.json`, also `callers NAME`, `callees NAME`, `outline FILE`, `explain "NAME()"`, `chain FROM TO`. Read raw files only for the lines these point to.
+- If graphify is not installed or the map is missing, fall back to grep. For a fresh map of your own checkout run `graphify update .` (AST only, no API cost, about 15 seconds); its output `graphify-out/` is gitignored.
+- Refresh `code-map/graph.json` by hand a few times a month, not on every merge: `graphify update . && node scripts/code-map-slim.mjs`, then commit only that file.
+- Do not run `graphify claude install` or `graphify hook install` here: they write machine-specific absolute paths into shared files. Per-user hooks belong in your own `~/.claude/settings.json`. Never commit `graphify-out/` or anything from `~/.graphify`.
 
 ## Index: topic -> file (plain paths, read only when working on that area)
 
