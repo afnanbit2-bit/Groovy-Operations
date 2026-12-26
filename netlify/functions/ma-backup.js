@@ -1,7 +1,8 @@
 // ── Master Accounts: the nightly backup (MASTER_ACCOUNTS_PLAN.md §30) ─────
-// Layer 1 of the plan's three: a Firestore managed export of the books and
-// their feeders to a Cloud Storage bucket, one run a day, each run written
-// to ma_backups — which is what the Today page's "needs attention" reads
+// Layer 1 of the plan's three: a Firestore managed export of the books,
+// their feeders and every HR collection to a Cloud Storage bucket, one run
+// a day, each run written to ma_backups — which is what the Today page's
+// "needs attention" reads
 // (maNeedsAttention in js/ma-core.js: the LATEST row by `at`, read by its
 // `state` through maBackupState — 'failed' is "Last night’s backup failed:
 // <error>.", 'not_configured' is "Backups are not set up yet — <what is
@@ -55,7 +56,10 @@
 const lib = require('../lib/ma-server.js');
 const { HRM_COLLECTIONS, hrmDbOn, HRM_DB_ID } = require('../lib/hrm-firestore.js');
 
-// The books (every ma_* / ma_sv_* collection) and their feeders (§30).
+// The books (every ma_* / ma_sv_* collection) and their feeders (§30), then
+// every HR collection (payroll_runs and payslips, two of the feeders, are
+// among them). The HR names come from HRM_COLLECTIONS: never list one here,
+// the API refuses a list that names a collection twice.
 // tests/ma-backup.test.js fails if a collection the Master Accounts client
 // reads or writes, or an ma_* / acct_* block in firestore.rules, is missing.
 const MA_BACKUP_COLLECTIONS = [
@@ -63,8 +67,8 @@ const MA_BACKUP_COLLECTIONS = [
   'ma_counters', 'ma_feedback', 'ma_journal', 'ma_transfer', 'ma_counts', 'ma_closes',
   'ma_audit', 'ma_backups', 'ma_shares', 'ma_cpr', 'ma_collection', 'ma_claims', 'ma_runs',
   'postex_orders', 'wh_sales', 'acct_entries', 'acct_vendors', 'acct_meter_logs',
-  'acct_settings', 'acct_closes', 'payroll_runs', 'payslips', 'shopify_orders'
-];
+  'acct_settings', 'acct_closes', 'shopify_orders'
+].concat(HRM_COLLECTIONS);
 const START_UTC_MINUTES = 3 * 60 + 30;              // 03:30 UTC = 08:30 PKT
 const STARTING_STUCK_MS = 15 * 60 * 1000;           // claimed, but no export was ever recorded
 const RUNNING_STUCK_MS = 12 * 3600 * 1000;          // an export this small takes minutes
@@ -153,7 +157,7 @@ async function resolve(o, report) {
     let token;
     try { token = await o.getToken(); }
     catch (e) { report.errors.push('access token: ' + clip((e && e.message) || e, 200)); return; }
-    // HRM_DB=1 runs also started an export of the hrm database (payroll_runs, payslips live there): that one must have ended too.
+    // HRM_DB=1 runs also started an export of the hrm database (the HR collections live there): that one must have ended too.
     // A run without `hrmOperation` (every run while the flag is off) skips this block entirely.
     if (typeof row.hrmOperation === 'string' && OP_NAME.test(row.hrmOperation)) {
       const hr = await fetchJson(o.fetch, FIRESTORE_API + row.hrmOperation, { method: 'GET', headers: { Authorization: 'Bearer ' + token } });
@@ -206,7 +210,7 @@ async function start(o, report) {
   const id = 'nightly-' + utcDay(nowMs);
   const ref = db.collection('ma_backups').doc(id);
   const cfg = backupConfig(env);
-  // HRM_DB=1: payroll_runs and payslips live in the hrm database, so the default export leaves them out and a second export
+  // HRM_DB=1: the HR collections live in the hrm database, so the default export leaves them out and a second export
   // (databases/hrm-db) takes them. Flag off: the list is MA_BACKUP_COLLECTIONS itself, exactly as before.
   const hrmOn = hrmDbOn(env);
   const ids = hrmOn ? MA_BACKUP_COLLECTIONS.filter(c => HRM_COLLECTIONS.indexOf(c) < 0) : MA_BACKUP_COLLECTIONS;
