@@ -85,3 +85,20 @@ Older releases are not in this ledger. Rows below were verified from the 19 and 
 Rows after this one are in `LEDGER.md` on branch `rules-live-log` (`git show origin/rules-live-log:LEDGER.md`), written by the workflow.
 
 Rollback files older than 22 Dec 2026 are in `grvy-rules-deploy` on the owner's PC; newer ones are on branch `rules-live-log` (`live/ROLLBACK-live-*.rules`). The rules diet is no longer a stored candidate file: it is the `diet` transform, applied to live by the workflow (`rules-candidates/diet-*.rules` on branch `ccr-04503767-u2ty4l` are stale, never publish them).
+
+## 50% cap override rules: PUBLISHED 23 Dec 2026 10:54 UTC (run 51314220168)
+Status: LIVE (live md5 now 841f8879ecb3185d80d688782b6cebe1, after the QC patch too). Still to do: sync the repo `firestore.rules` payslips block (same edit, repo formatting) per step 5 below; not done in this PR (left noted). The steps below are the record of how it was published.
+For Afnan's Claude. Source: PR "Draft: rules behind the 50% deduction cap" (branch `claude/cap-rules-candidate-*`). Files: `hrm-portal/rules/cap-override.rules.txt` (what and why), `hrm-portal/rules/cap-override.edits.json` (the patch, ONE edit), `tests/rules-emulator-hrm-cap.js` (emulator suite). Ammar asked for it; Afnan's session publishes (docs/claude/rules-publish-protocol.md, "The one rule").
+What it does: `payslips` create/update refuse any change to `deductionDetail.capOverride` unless the writer is an owner (afnan, ammar), and require `{on?:bool, reason:string 1..300 with a visible character}` when `on` is true or absent. Mustafa and Arfat: unchanged except they cannot set or change that one key. Nothing else changes.
+Order (additive rules go BEFORE the code): the rule is additive-for-owners and tightening-for-managers on a key NO screen writes yet, so publish it BEFORE the owner override screen ships; merging this PR changes no served file and needs no code.
+Steps:
+1. `git fetch origin main rules-live-log`; read `git show origin/rules-live-log:live/LATEST.json`: its md5 must equal the last row of the live ledger (`LEDGER.md` on `rules-live-log`, else the table above). Different = someone published: STOP, re-read `live/LATEST.rules`, check the anchor still matches once, re-preview.
+2. Take the soft lock in `NOTES.md` only if you will do more than one step (`PUBLISHING: <who> since <UTC>, base md5 <md5>`); a fresh lock by Ammar's session = ask the owner.
+3. Ask for the publish (patch request, never `firebase deploy`, never the Console):
+       node tools/rules/publish/propose.js <yyyymmdd>-<hhmm>utc-afnan-capoverride --who "Afnan's Claude" --session afnan \
+            --what "Payslips: capOverride owners only, reason required" --edits hrm-portal/rules/cap-override.edits.json
+   Add `--pin` to stop if live moved. The preview must say: 1 edit at the payslips block, match blocks added 0 / missing 0, about +78 nodes (ceiling 19,500). Put ONLY the one `rules-publish-requests/<id>.json` on `main` and push; the run waits for the owner's approval.
+4. Size: compiled size is unknown until a release (see the cap-override.rules.txt footer). If the run stops `SIZE_CAP`, live is untouched: send the same request with `--transform diet` (check with Afnan: it is his diet).
+5. After the run: re-fetch live, check the md5 equals the run's "published" md5, add the ledger row (the workflow writes it to `rules-live-log`), copy the new live text into the repo `firestore.rules` payslips block (same edit, in the repo file's formatting) and note it in `NOTES.md`; tell the owner.
+6. Verify (a session cannot sign in as a worker or Mustafa): `PATCH=1 EMU_DEPS=<deps> firebase emulators:exec --only firestore --project demo-groovy-ops "node tests/rules-emulator-hrm-cap.js"` (see the suite header; needs Java 21) against the repo copy after step 5 with `RULES_FILE=firestore.rules`.
+Revert: `Rollback` in `tools/rules/publish/README.md` with the run's `ROLLBACK-live-*.rules`, or the reversed edit. The database `hrm-db` (`firestore.hrm.rules`) has the same payslips block and needs the same edit when it first goes live.

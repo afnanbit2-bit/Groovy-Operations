@@ -732,6 +732,14 @@
 - Gotcha: engine counts an In-only day off (Sunday) as worked, so that day IS told; a day off with no punches is not.
 - No rules change: hrm_notifications create/read is `signedIn()` (firestore.rules:1411).
 
+## Cap override rules: PUBLISHED 23 Dec 2026 10:54 UTC, run 51314220168 (drafted 23 Dec 2026, branch claude/cap-rules-candidate-246404438)
+- Ammar asked for rules behind the 50% cap. Cap writes `payslips/{id}.deductionDetail.cap` and (owner override only) `.capOverride = {reason}`; no screen passes capOverride yet.
+- Patch (live md5 6cd1f06b, one edit on the payslips block): capOverride settable/changeable/removable by isOwner() only; when `on` true/absent a non-blank reason <= 300 chars; keys only on/reason. Arfat/Mustafa otherwise unchanged. +470 B raw, +78 nodes.
+- Files: hrm-portal/rules/cap-override.rules.txt, cap-override.edits.json, tests/rules-emulator-hrm-cap.js (27 cases, real emulator, with Java 21 from brew), docs/claude/rules-publish-protocol.md (last section: how to publish).
+- Gotcha: compiled size unknown; live is near the 256,000 B cap. If the release stops SIZE_CAP, resend with `--transform diet` (-2,181 nodes).
+- Gotcha: firestore.hrm.rules (hrm-db) has the same payslips block; needs the same edit when that DB first goes live.
+- Next: sync repo firestore.rules payslips block (not yet done).
+
 ## Logins (read-only, inside the Policy Engine) — Dec 2026
 - Server: signup-admin `logins` action (owner only, Admin SDK) returns {logins, noLogin}; `core.buildLogins` / `core.loginReasonFor` in netlify/lib/signup-core.js. No rules change (clients only own-read user_accounts).
 - Only real fields: user_accounts.status ('active' is the only value written); built-in role is not known server side (USER_DEFS is client only), so it shows "Not recorded". No Locked status exists, none is shown.
