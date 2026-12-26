@@ -168,7 +168,8 @@ function gprBuild(inp) {
   retCounted.forEach(r => {
     const pt = partyOf[r.gpNum] || (livePassById[r.gpNum] ? { key: '', name: '(no destination)' } : { key: '', name: '(pass not on file)' });
     const e = retPartyM[pt.key + '|' + pt.name] || (retPartyM[pt.key + '|' + pt.name] = { key: pt.key, name: pt.name, loads: 0, units: {}, ids: [] });
-    e.loads++; _gprAddU(e.units, r.unit === 'qty' ? 'qty' : r.unit, parseFloat(r.returnedQty) || 0); e.ids.push(r.id);
+    const rp = livePassById[r.gpNum];   // goods counted in kg or metres keep their own unit (the return stores its tolerance key)
+    e.loads++; _gprAddU(e.units, rp && typeof gpcUnitLabel === 'function' ? gpcUnitLabel(rp) : r.unit, parseFloat(r.returnedQty) || 0); e.ids.push(r.id);
   });
   const shortM = Object.create(null);
   live.forEach(i => {
@@ -187,7 +188,7 @@ function gprBuild(inp) {
   // turnaround (new-shape returns only): issue date to the day the return that made it complete came in
   const turnM = Object.create(null);
   live.forEach(i => {
-    const p = i.p; if (!p.expectReturn || !p.date) return;
+    const p = i.p; if (!p.date) return;   // not expectReturn: a full return switches it off, so the passes this counts would all be left out
     const rs = returns.filter(r => r.gpNum === p.id && _gpRetCounts(r)).sort((a, b) => (a.ts || 0) - (b.ts || 0));
     if (!rs.length) return;
     let cum = 0, done = '';
@@ -391,7 +392,7 @@ function gprSheetReturns(returns, passes, from, to) {
   const list = (returns || []).filter(r => r && (!from || day(r) >= from) && (!to || day(r) <= to)).sort((a, b) => (a.ts || 0) - (b.ts || 0));
   return { name: 'Returns', aoa: [head].concat(list.map(r => {
     const p = byId[r.gpNum], counted = r.voided ? 'No - void' : (_gpRetCounts(r) ? 'Yes' : 'No - old record');
-    return [r.id || '', r.gpNum || '', day(r), p ? (p.dest || '') : '(pass not on file)', parseFloat(r.returnedQty) || 0, r.unit || '', r.status || '', r.cumulative == null ? '' : r.cumulative, r.sentQty == null ? '' : r.sentQty, counted, r.byName || r.by || r.receivedBy || '', r.voided ? (r.voided.reason || '') : ''];
+    return [r.id || '', r.gpNum || '', day(r), p ? (p.dest || '') : '(pass not on file)', parseFloat(r.returnedQty) || 0, r.unit && p && typeof gpcUnitLabel === 'function' ? gpcUnitLabel(p) : (r.unit || ''), r.status || '', r.cumulative == null ? '' : r.cumulative, r.sentQty == null ? '' : r.sentQty, counted, r.byName || r.by || r.receivedBy || '', r.voided ? (r.voided.reason || '') : ''];
   })) };
 }
 function gprPartyStatement(model, passes, returns, key) {   // {sheets, summary}

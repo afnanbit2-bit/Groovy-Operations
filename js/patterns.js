@@ -645,7 +645,7 @@ function _ptnParseCode(code){
   return m?{code:m[0],prefix:m[1],num:parseInt(m[2],10),suffix:m[3]||''}:null;
 }
 function _ptnFormatCode(prefix,num,suffix){ return prefix+String(num).padStart(3,'0')+(suffix||''); }
-function _ptnCategory(prefix){ return _TAC_CATEGORIES.find(c=>c.prefix===prefix)||null; }
+function _ptnCategory(prefix){ return _TAC_CATEGORIES.find(c=>c.prefix===prefix)||tacCategories.find(c=>c.prefix===prefix)||null; }   // the second list has GSW, made by the Product Library
 function _ptnCategoryOfCode(code){ const p=_ptnParseCode(code); return p?_ptnCategory(p.prefix):null; }
 // Highest number the seed list carries per prefix — what nextNumber starts
 // from, and the floor it can never drop below however the doc is edited.
@@ -735,7 +735,7 @@ function _ptnNextCodes(prefix){
   const cat=_ptnCategory(prefix);if(!cat)return[];
   const live=tacCategories.find(c=>c.prefix===prefix);
   const floor=(_ptnSeedMaxByPrefix()[prefix]||0)+1;
-  const next=Math.max(floor,(live&&live.nextNumber)||0);
+  const next=Math.max(floor,(live&&live.nextNumber)||0,typeof plibNextCode==='function'?plibNextCode(prefix).n:0);   // the whole app counts together
   return _ptnCodesFor(cat,next);
 }
 
@@ -923,6 +923,7 @@ window.ptnCancelEdit=function(){_ptnEditing=null;_ptnRepaint();};
 // that are not there yet. 522 rows → two batches of ≤400.
 window.ptnSeedRegistry=async function(){
   if(!_canManagePatterns()||_ptnBusy)return;
+  _ptnBusy=true;try{await loadPatternsData();}finally{_ptnBusy=false;}   // a record made since this page opened (Product Library, another person) must not be written over
   if(_ptnLoadFailed('articles')){showToast('The articles collection did not load — cannot tell what is missing. Retry the load first.',true);return;}
   const missing=_ptnMissingSeed();
   if(!missing.length){showToast('Nothing to seed — the registry already has every TAC code.');return;}
@@ -975,6 +976,7 @@ window.ptnMint=async function(){
     if(!p||p.prefix!==cat.prefix){showToast('That code does not belong to '+cat.prefix+'. Use the form '+cat.prefix+'### (e.g. '+_ptnFormatCode(cat.prefix,1,'')+').',true);return;}
     if(p.suffix){showToast('For a co-ord set give just the number — the Top and Bottom are minted together.',true);return;}
     explicitNum=p.num;
+    if(typeof plibHeld==='function'&&plibHeld(p.code,name)){showToast(p.code+' is kept for another product.',true);return;}
   }
   _ptnBusy=true;_ptnRepaint();
   const link=_ptnPendingLink;
@@ -1008,15 +1010,23 @@ async function _ptnCreateArticlesTx(cat,o){
   const needs=o.needs!=null?!!o.needs:cat.needsPattern!==false;
   let out=[];
   await runTransaction(db,async tx=>{
+    if(out.length){   // this ran before: was it saved and only the answer lost? Then it is done
+      const s=await tx.get(doc(db,'articles',out[0]));
+      if(s&&typeof s.exists==='function'&&s.exists()&&s.data().createdAt===now&&s.data().createdBy===by)return;
+    }
     const cref=doc(db,'tac_categories',cat.prefix);
     const cs=await tx.get(cref);
     const cd=(cs&&typeof cs.exists==='function'&&cs.exists())?cs.data():{};
     const counter=Math.max(floor,cd.nextNumber||0);
-    const num=o.explicitNum!=null?o.explicitNum:counter;
+    const num=o.explicitNum!=null?o.explicitNum:typeof plibFreeCode==='function'?(await plibFreeCode(tx,cat.prefix,n=>_ptnCodesFor(cat,n))).n:counter;
     const codes=o.codes||_ptnCodesFor(cat,num);
     for(const code of codes){
       const s=await tx.get(doc(db,'articles',code));
       if(s&&typeof s.exists==='function'&&s.exists())throw new Error(code+' already exists');
+      if(o.explicitNum!=null&&!o.codes&&typeof _plibSame==='function')for(const col of ['products','shopify_articles']){   // a typed number that another product has
+        const s=await tx.get(doc(db,col,code)),d=s&&typeof s.exists==='function'&&s.exists()&&s.data(),name=d&&(d.name||(d.product_titles||[])[0]);
+        if(name&&!_plibSame(name,o.name))throw new Error(code+' is already used for "'+name+'"');
+      }
     }
     codes.forEach(code=>{
       tx.set(doc(db,'articles',code),Object.assign({code,name:o.name,brand:cat.brand,category:cat.prefix,needsPattern:needs,patternId:null,active:true,source:'minted',createdAt:now,createdBy:by,updatedAt:now,updatedBy:by},o.fields||{}));
@@ -1042,7 +1052,9 @@ window.ptnSaveArticle=async function(code){
   const now=new Date().toISOString();
   const by=(typeof session!=='undefined'&&session&&session.u)||'';
   try{
-    await updateDoc(doc(db,'articles',code),{name,needsPattern:needs,active,updatedAt:now,updatedBy:by});
+    const ch={updatedAt:now,updatedBy:by};   // only what was changed here: the Product Library may have changed the rest since this page loaded
+    if(name!==a.name)ch.name=name;if(needs!==!!a.needsPattern)ch.needsPattern=needs;if(active!==(a.active!==false))ch.active=active;
+    await updateDoc(doc(db,'articles',code),ch);
     Object.assign(a,{name,needsPattern:needs,active,updatedAt:now,updatedBy:by});
     showToast('Saved '+code+'.');
     _ptnLog('Article Edited',code+' — '+name+(active?'':' (retired)'));

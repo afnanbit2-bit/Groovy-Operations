@@ -104,7 +104,7 @@ function mkApp(seed,opts){
   const calls={restock:[]};
   const a=loadApp({files:FILES,currentPage:'dashboard',globals:Object.assign({},db.globals,{
     _poEmbellishment:null,
-    fabReleaseForPO:async id=>{calls.restock.push(id);return 2;},
+    fabReleaseForPO:async(id,codes,why)=>{if(opts.releaseFails)throw new Error('offline');calls.restock.push([id,codes,why]);return codes.length;},
     confirm:m=>{(calls.confirms=calls.confirms||[]).push(String(m));return opts.confirm===undefined?true:(typeof opts.confirm==='function'?opts.confirm(m):opts.confirm);},
     prompt:m=>{(calls.prompts=calls.prompts||[]).push(String(m));return opts.prompt===undefined?'':opts.prompt;}
   },opts.globals||{})});
@@ -433,15 +433,20 @@ module.exports=async function(){
 
   s.section('a PO with nothing linked is still deletable, exactly as before');
   {
-    const a=mkApp(reg({}),{confirm:true});load(a,10);
+    const HELD='allFabricInventory='+J([{rolls:[{rollCode:'R1',status:'reserved',reservedPO:'PO-010',weight:20},{rollCode:'R2',status:'reserved',reservedPO:'PO-010',weight:5},{rollCode:'R3',status:'reserved',reservedPO:'PO-011',weight:5}]}]);
+    const a=mkApp(reg({}),{confirm:true});load(a,10);a.run(HELD);
     await a.run('window.deletePO("PO-010","PO-010")');
     s.eq('the PO document was deleted',J(a.db.log.deleted),J(['pos/PO-010']));
-    s.eq('reserved fabric was restocked, as before',J(a.calls.restock),J(['PO-010']));
-    s.ok('and says so',a.toasts().some(t=>/PO PO-010 deleted · 2 fabric roll\(s\) restocked/.test(t)),a.toasts().join('|'));
+    s.eq('its held rolls went back in stock (and no other PO\'s)',J(a.calls.restock),J([['PO-010',['R1','R2'],'deleted']]));
+    s.ok('the delete question names them first',/R1, R2/.test((a.calls.confirms||[]).join('|')),J(a.calls.confirms));
+    s.ok('and says so',a.toasts().some(t=>/PO PO-010 deleted · 2 fabric roll\(s\) put back in stock/.test(t)),a.toasts().join('|'));
     s.ok('and was logged',a.acts().some(x=>/^PO deleted \| PO PO-010 deleted/.test(x)));
     const b=mkApp(reg({}),{confirm:false});load(b,10);
     await b.run('window.deletePO("PO-010","PO-010")');
     s.ok('answering no to the confirm deletes nothing',b.db.log.deleted.length===0&&!!b.db.get('pos/PO-010'));
+    const f=mkApp(reg({}),{confirm:true,releaseFails:true});load(f,10);f.run(HELD);
+    await f.run('window.deletePO("PO-010","PO-010")');
+    s.ok('if the rolls cannot go back, the PO is NOT deleted and the error is shown',f.db.log.deleted.length===0&&/Error: offline/.test(f.toasts().join('|')),f.toasts().join('|'));
     const c=mkApp(reg({}),{session:ARFAT});load(c,10);
     await c.run('window.deletePO("PO-010","PO-010")');
     s.ok('a manager who is not Mustafa cannot delete (and no lookup ran)',c.db.log.deleted.length===0&&!(c.calls.confirms||[]).length&&/Not authorized/.test(c.toasts().join('|')));
@@ -467,7 +472,7 @@ module.exports=async function(){
     s.eq('nothing was deleted',a.db.log.deleted.length,0);
     s.eq('the bundles are all still there',[...a.db.store.keys()].filter(k=>k.indexOf('bundles/')===0).length,3);
     s.ok('it was logged',a.acts().some(x=>/^PO cancelled \| PO-010 cancelled by Afnan — Buyer pulled the order/.test(x)),J(a.acts()));
-    s.eq('the fabric restock did not run (cancel does not touch inventory)',a.calls.restock.length,0);
+    s.eq('no rolls were held, so no release ran',a.calls.restock.length,0);
   }
 
   s.section('cancel through the refused delete (the offer)');

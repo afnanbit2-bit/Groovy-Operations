@@ -7,7 +7,7 @@ import * as S from '@/logic/shifts'
 import { FakeAdapter } from '@/data/fakeAdapter'
 import { ScopedStore } from '@/data/scope'
 import type { Actor } from '@/data/types'
-import { afterEach } from 'vitest'
+import { afterEach, beforeEach, vi } from 'vitest'
 import { devFixtureAdapter } from '@/data/devFixtures'
 import { __setAttendanceSourceForTest } from '@/data/provider'
 import { devAttendanceSource } from '@/data/devAttendance'
@@ -125,6 +125,14 @@ async function settle() {
   await flushPromises()
 }
 describe('a worker opens Attendance', () => {
+  // pinned to a Thursday (Date only): the fake month skips Sundays, so on a Friday its "In, no Out" day (5 days back) disappears
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-10T07:00:00Z'))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
   it('gets one notice per missed day in the bell, and opening it again adds none', async () => {
     history.replaceState({}, '', '/?devatt=problems&devdeduct=later')
     __setAttendanceSourceForTest(devAttendanceSource())

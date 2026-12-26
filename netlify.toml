@@ -114,6 +114,16 @@
 [functions."shopify-article-rollup-background"]
   schedule = "15 6 * * *"
 
+# Every 15 minutes - Shopify live sync (netlify/lib/sx-sync.js, docs/claude/shopify-live-sync.md). HIDDEN and OFF: it returns at once
+# unless the env var SX_RUN is "1" (real run) or "probe" (limits check, once a day). Background functions (15-min budget).
+[functions."shopify-sync-background"]
+  schedule = "*/15 * * * *"
+
+# Every hour at :50 - night job of the live sync (year records, pace), due at 00:50 PKT = 19:50 UTC; the other calls find it done
+# and return. Does nothing unless SX_RUN = "1".
+[functions."shopify-sync-night-background"]
+  schedule = "50 * * * *"
+
 # ── HRM portal gate (edge) ──────────────────────────────────────
 # Runs BEFORE redirects, headers and static files. Only a request carrying a valid signed hrm_gate cookie whose role
 # the HRM_ACCESS switch allows is served; see netlify/edge-functions/hrm-gate.js and hrm-portal/README.md. Needs the
@@ -194,6 +204,15 @@
   for = "/hrm/assets/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
+
+# The owners' stock page (stock/, not linked anywhere): not inside another site's frame, no address given to other sites,
+# file types taken as sent. No CSP yet: it is not tested with the page.
+[[headers]]
+  for = "/stock/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"
+    X-Content-Type-Options = "nosniff"
 
 # ── ZKTeco attendance clock push (ADMS/iclock) ─────────────────
 # The clock's firmware hardcodes the /iclock/ path; route it to the

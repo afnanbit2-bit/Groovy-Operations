@@ -210,7 +210,7 @@ function renderFabricInventory(){
     </div>
     ${cats.length?`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
       <span style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-right:2px">Category</span>
-      ${[['all','All'],...cats.map(c=>[c,c])].map(([k,l])=>`<button onclick="window.fabInvSetCat('${_gpEsc(k).replace(/'/g,"\\'")}')" style="padding:5px 11px;border:1px solid ${_fabInvCatFilter===k?'var(--dark)':'var(--border)'};border-radius:999px;background:${_fabInvCatFilter===k?'var(--dark)':'var(--surface)'};color:${_fabInvCatFilter===k?'var(--on-dark)':'var(--text)'};font-size:13px;cursor:pointer;font-family:inherit">${_gpEsc(l)}</button>`).join('')}
+      ${[['all','All'],...cats.map(c=>[c,c])].map(([k,l])=>`<button onclick="window.fabInvSetCat(${_gpJsArg(k)})" style="padding:5px 11px;border:1px solid ${_fabInvCatFilter===k?'var(--dark)':'var(--border)'};border-radius:999px;background:${_fabInvCatFilter===k?'var(--dark)':'var(--surface)'};color:${_fabInvCatFilter===k?'var(--on-dark)':'var(--text)'};font-size:13px;cursor:pointer;font-family:inherit">${_gpEsc(l)}</button>`).join('')}
     </div>`:''}
   </div>`;
   h+=((_fabInvView==='vendor'&&_fabInvFilter!=='partial')?_renderFabByVendor(vendorNames,vMap,agg):_renderFabByFabric(filtered,vMap));
@@ -293,7 +293,7 @@ function _renderFabByVendor(vendorNames,vMap,agg){
     if(!fabrics.length)continue;
     const alerts=fabrics.filter(s=>(s.totalWeight||0)>0&&_fabAlertLevel(s).label!=='OK').length;
     h+=`<div class="card" style="margin-bottom:10px;padding:0;overflow:hidden">
-      <div onclick="window.fabInvToggleVendor('${_gpEsc(sup).replace(/'/g,"\\'")}')" style="display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;user-select:none;border-bottom:${expanded?'1px solid var(--border)':'none'};background:var(--surface-2)">
+      <div onclick="window.fabInvToggleVendor(${_gpJsArg(sup)})" style="display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;user-select:none;border-bottom:${expanded?'1px solid var(--border)':'none'};background:var(--surface-2)">
         <span style="font-size:11px;color:var(--muted);display:inline-block;transform:rotate(${expanded?'90deg':'0deg'});transition:transform .15s">▶</span>
         <div style="flex:1;min-width:0">
           <div style="font-weight:700;font-size:14px;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_gpEsc(sup)}</div>
@@ -411,7 +411,7 @@ function _renderFabInvDrill(key){
           <span style="font-weight:700;letter-spacing:.04em;min-width:120px">${_gpEsc(r.rollCode||'—')}${(r.partiallyConsumed||(r.originalWeight&&r.originalWeight>(r.weight||0)))?' <span style="font-size:11px;font-weight:700;color:var(--accent-warning);background:var(--accent-warning-soft);padding:1px 6px;border-radius:5px;letter-spacing:.03em">PARTIAL</span>':''}${r.labelStale?' <span style="font-size:11px;font-weight:800;color:#fff;background:#dc2626;padding:1px 6px;border-radius:5px;letter-spacing:.03em">REPRINT LABEL</span>':''}</span>
           <span style="flex:1;min-width:70px">${(r.originalWeight&&r.originalWeight>(r.weight||0))?`<b>${r.weight||0}</b> / ${r.originalWeight} ${r.unit||s.unit||'kg'} <span style="color:var(--accent-warning);font-size:12px">left</span>`:wt}${r.consumedWeight?` · used ${r.consumedWeight}`:''}</span>
           <span style="color:${stColor};font-weight:600;text-transform:capitalize;font-size:12px">${st.replace('_',' ')}</span>
-          <button onclick="window.printRollBarcode('${_gpEsc(r.rollCode||'')}','${_gpEsc(s.fabType||'')}','${r.gsm||s.gsm||0}','${_gpEsc(s.color||'')}','${_gpEsc(wt)}','${_gpEsc(supplier)}')" style="padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:11px;cursor:pointer;font-family:inherit">🖨 Print</button>
+          <button onclick="window.printRollBarcode(${[r.rollCode||'',s.fabType||'',r.gsm||s.gsm||0,s.color||'',wt,supplier].map(_gpJsArg).join(',')})" style="padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:11px;cursor:pointer;font-family:inherit">🖨 Print</button>
           ${r.labelStale?`<button onclick="window.fabReprintRoll('${_gpEsc(key)}','${_gpEsc(r.rollCode||'')}')" title="Reprint label with the updated weight — same barcode" style="padding:3px 8px;border:none;border-radius:6px;background:#b45309;color:#fff;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">🖨 Reprint (weight changed)</button>`:''}
           ${canAct?`<button onclick="window.editFabricRoll('${_gpEsc(r.sourceFabId||'')}','${_gpEsc(r.rollCode||'')}')" style="padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:11px;cursor:pointer;font-family:inherit">Edit</button>
           <button onclick="window.deleteFabricRoll('${_gpEsc(r.sourceFabId||'')}','${_gpEsc(r.rollCode||'')}')" title="Delete this roll" style="padding:3px 8px;border:1px solid var(--accent-urgent);border-radius:6px;background:var(--surface);color:var(--accent-urgent);font-size:11px;cursor:pointer;font-family:inherit">✕</button>`:''}
@@ -777,8 +777,8 @@ window.submitFabricIn=async function(){
     qcPassed:row.querySelector('input[type=checkbox]')?.checked||false
   }));
   if(!rows.length){showToast('Add at least one roll.',true);return;}
-  if(rows.some(r=>!r.weight)){showToast('Every roll needs a weight.',true);return;}
-  if(rows.some(r=>!r.gsm)){showToast('Every roll needs a GSM.',true);return;}
+  if(rows.some(r=>!(r.weight>0))){showToast('Every roll needs a weight above 0.',true);return;}
+  if(rows.some(r=>!(r.gsm>0))){showToast('Every roll needs a GSM.',true);return;}
   if(!_fabBusyStart('Saving fabric entry…'))return;
   try{
     const baseCode=_fabBaseCode(fabType,gsm,color);
@@ -835,12 +835,12 @@ function renderFabricInList(){
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <span style="font-weight:700;color:var(--red);font-size:12px">${f.id}</span>
-            ${f.fabCode?`<span style="font-weight:700;color:var(--cat-notes);font-size:12px;background:var(--surface-2);padding:1px 6px;border-radius:4px;letter-spacing:.04em">${f.fabCode}</span>`:''}
+            ${f.fabCode?`<span style="font-weight:700;color:var(--cat-notes);font-size:12px;background:var(--surface-2);padding:1px 6px;border-radius:4px;letter-spacing:.04em">${_gpEsc(f.fabCode)}</span>`:''}
             <span style="font-size:12px;color:var(--muted)">${f.date||''}</span>
             ${pendBadge}
           </div>
-          <div style="font-size:14px;font-weight:500;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${f.supplier} · ${f.fabType||'—'}${f.gsm?` · ${f.gsm}gsm`:''}</div>
-          <div style="font-size:12px;color:var(--muted)">${f.color||'—'} · ${f.totalWeight||0} ${f.unit||'kg'} · ${total} rolls · <span style="color:${allQC?'var(--green)':'var(--amber)'};font-weight:600">${qcDone}/${total} QC ✓</span></div>
+          <div style="font-size:14px;font-weight:500;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_gpEsc(f.supplier)} · ${_gpEsc(f.fabType||'—')}${f.gsm?` · ${_gpEsc(f.gsm)}gsm`:''}</div>
+          <div style="font-size:12px;color:var(--muted)">${_gpEsc(f.color||'—')} · ${f.totalWeight||0} ${_gpEsc(f.unit||'kg')} · ${total} rolls · <span style="color:${allQC?'var(--green)':'var(--amber)'};font-weight:600">${qcDone}/${total} QC ✓</span></div>
         </div>
         <span id="fab-chev-${f.id}" style="color:var(--muted);font-size:19px;margin-left:8px;flex-shrink:0">›</span>
       </div>
@@ -866,7 +866,7 @@ function renderFabricInList(){
               <span style="color:${stCol};font-weight:600;text-transform:capitalize;font-size:12px">${liveSt.replace('_',' ')}</span>
               <span style="${r.qcPassed?'color:var(--green);font-weight:600':'color:var(--muted)'}">${r.qcPassed?'QC ✓':'Pending QC'}</span>
               ${r.qcPassed&&r.qcBy?`<span style="font-size:11px;color:var(--muted)">${r.qcBy}</span>`:''}
-              <button onclick="event.stopPropagation();window.printRollBarcode('${_gpEsc(rc)}','${_gpEsc(f.fabType||'')}','${rGsm}','${_gpEsc(f.color||'')}','${_gpEsc(wt)}','${_gpEsc(f.supplier||'')}')" style="padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:11px;cursor:pointer;font-family:inherit">🖨 Print</button>
+              <button onclick="event.stopPropagation();window.printRollBarcode(${[rc,f.fabType||'',rGsm,f.color||'',wt,f.supplier||''].map(_gpJsArg).join(',')})" style="padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:11px;cursor:pointer;font-family:inherit">🖨 Print</button>
               ${_fabCanDelete()&&liveSt==='in_stock'?`<button onclick="event.stopPropagation();window.editFabricRoll('${f.id}','${_gpEsc(rc)}')" title="Edit this roll (owners only)" style="padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:11px;cursor:pointer;font-family:inherit">Edit</button>
               <button onclick="event.stopPropagation();window.deleteFabricRoll('${f.id}','${_gpEsc(rc)}')" title="Delete just this roll (owners only)" style="padding:3px 8px;border:1px solid var(--accent-urgent);border-radius:6px;background:var(--surface);color:var(--accent-urgent);font-size:11px;cursor:pointer;font-family:inherit">✕ Roll</button>`:''}
             </div>
@@ -1634,7 +1634,7 @@ function _fabRegUnitTotals(issues){
 }
 function _fabIssueRecords(){
   return (typeof allPasses!=='undefined'&&allPasses||[])
-    .filter(g=>g.gpType==='fabric'&&!g.voided)   // a pass removed (void) on the Gate Pass page is not an issue any more (Stage 3)
+    .filter(g=>g.gpType==='fabric'&&!g.voided&&((Array.isArray(g.fabrics)&&g.fabrics.length>0)||!g.gpReason))   // same rule as js/ph-mod-cutting.js: not a removed (void) pass (Stage 3), and not fabric sent out from the Gate Pass page (for process, sale, back to vendor): that was never cut, and an issue has no reason
     .sort((a,b)=>(b.ts||0)-(a.ts||0));
 }
 
@@ -1838,7 +1838,6 @@ function renderFabricIssueRegistry(){
     ${issues.length?`<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
       <button class="btn-outline" style="font-size:13px;padding:6px 14px" onclick="window.fabExportIssueRegistry()">⬇ Export Excel</button>
       <button class="btn-outline" id="fab-reg-inc-btn" style="font-size:13px;padding:6px 14px;${_fabRegIncompleteOnly?'background:#dc2626;color:#fff;border-color:#dc2626':''}" onclick="window.fabRegToggleIncomplete()">⚠ Incomplete only</button>
-      ${['owner','manager'].includes(session.role)?`<button class="btn-outline" style="font-size:13px;padding:6px 14px;color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.fabRegDeleteAll()">🗑 Delete all</button>`:''}
     </div>`:''}
     ${typeof pwkEntryHTML==='function'?pwkEntryHTML():''}
     <div id="fab-reg-datebar" style="margin-bottom:10px">${_fabRegDateBarHTML()}</div>
@@ -1966,37 +1965,6 @@ window._fabTagSave=async function(){
 function _fabDeleteIssueFn(){
   return(typeof _gpDeleteGatePassOverride==='function')?_gpDeleteGatePassOverride:null;
 }
-// The refused issue numbers as a toast reads them: the first 3, then "and N more".
-const _FAB_TOAST_MAX_REFUSED=3;
-function _fabRefusedToast(keys){
-  const list=(keys||[]).map(String);
-  if(list.length<=_FAB_TOAST_MAX_REFUSED)return list.join('; ');
-  return list.slice(0,_FAB_TOAST_MAX_REFUSED).join('; ')+` and ${list.length-_FAB_TOAST_MAX_REFUSED} more`;
-}
-window.fabRegDeleteAll=async function(){
-  if(!['owner','manager'].includes(session.role)){showToast('Owners/managers only.',true);return;}
-  const issues=_fabIssueRecords();
-  if(!issues.length){showToast('Nothing to delete.');return;}
-  if(typeof _gpDeleteGatePass!=='function'){showToast('Gate pass module not loaded — reload the page.',true);return;}
-  if(!confirm(`Delete ALL ${issues.length} fabric issue record(s)?\n\nEvery issued roll will be RETURNED to fabric inventory (stock restored), then the records are removed. An issue whose rolls cannot all be put back is left alone and listed. Cannot be undone.`))return;
-  if(!_fabBusyStart('Returning to stock…'))return;
-  let n=0,rolls=0;const refused=[];
-  for(const g of issues){
-    const key=g.id||g._id;
-    if(!key)continue;
-    // The plain delete (no "delete anyway" prompt per issue): a refusal is collected and named below.
-    try{const res=await _gpDeleteGatePass(key,{gp:g});rolls+=res.rolls||0;n++;}
-    catch(e){console.warn('[fabric] delete issue failed',key,e);refused.push({key,text:`${key}${e&&e.rollCodes&&e.rollCodes.length?' ('+e.rollCodes.join(', ')+')':''}`});}
-  }
-  // The activity log keeps the FULL list (issue + the rolls that could not go back);
-  // the toast names only the first few issue numbers, or with many refusals it grows
-  // longer than the screen.
-  await logActivity('Fabric issues cleared',`${n} record(s) deleted by ${session.name} · ${rolls} roll(s) returned to stock${refused.length?` · NOT deleted (rolls could not be put back): ${refused.map(r=>r.text).join('; ')}`:''}`).catch(()=>{});
-  _fabBusyEnd();
-  showToast(`${n} issue(s) deleted ✓ · ${rolls} roll(s) returned${refused.length?` · ${refused.length} left alone: ${_fabRefusedToast(refused.map(r=>r.key))} — the Activity Log lists their rolls`:''}`,refused.length>0);
-  if(typeof loadData==='function')await loadData();
-  window.switchFabTab('registry');
-};
 window.fabRegDeleteOne=async function(gpId){
   if(!['owner','manager'].includes(session.role)){showToast('Owners/managers only.',true);return;}
   const g=_fabIssueRecords().find(x=>x.id===gpId);if(!g){showToast('Entry not found.',true);return;}
@@ -2098,6 +2066,12 @@ window._fabRegSaveEdit=async function(gpId){
   const cutQty=sizeBreakdown.reduce((n,s)=>n+s.qty,0);
   const totalBundles=sizeBreakdown.reduce((n,s)=>n+s.bundleCount,0);
   const avgConsumption=cutQty>0?parseFloat((_fabEditFabUsed/cutQty).toFixed(4)):0;
+  const was=_fabIssueRecords().find(g=>g.id===gpId);
+  if(was&&(cutQty!==(was.cutQty||was.plannedQty||0)||po!==was.poId)){   // the PO keeps the cut it was given; this entry should say the same
+    let cut=null;try{cut=await _gpIssueCut({...was,poId:po});}catch(e){showToast('Could not check this PO on the server, so nothing was saved. Try again.',true);return;}
+    const all=cutQty+_fabIssueRecords().filter(g=>g.id!==gpId&&g.poId===po).reduce((n,g)=>n+(g.cutQty||g.plannedQty||0),0);
+    if(cut&&all!==cut.pieces&&!confirm(`${po} was cut with ${cut.pieces} pieces. With this change its fabric issues say ${all}. The PO and its jobs do not change.\n\nSave it anyway?`))return;
+  }
   if(!_fabBusyStart('Saving…'))return;
   try{
     await updateDoc(doc(db,'gatepasses',gpId),{poId:po,articleName,articleCode,cutMaster,spec:`PO ${po} · ${articleCode||articleName}`,sizeBreakdown,cutQty,plannedQty:cutQty,totalBundles,avgConsumption,totalUnits:cutQty,editedAt:Date.now(),editedBy:session.name});
@@ -3013,39 +2987,37 @@ window.submitFabRetSupplier=async function(){
   finally{_fabBusyEnd();}
 };
 
-// Release (restock) every roll still RESERVED for a PO — used when the PO is
-// deleted. Only touches status==='reserved' rolls; rolls already issued to the
-// factory correctly stay out of stock. Groups by stock bucket, one tx each.
-// Returns the number of rolls restocked. No-op if none / inventory absent.
-window.fabReleaseForPO=async function(poId){
-  if(!poId||typeof allFabricInventory==='undefined'||!Array.isArray(allFabricInventory))return 0;
-  let released=0;
-  for(const s of allFabricInventory){
-    const codes=(s.rolls||[]).filter(r=>(r.status||'')==='reserved'&&r.reservedPO===poId).map(r=>r.rollCode);
-    if(!codes.length)continue;
-    await _fabInvUpsert({fabType:s.fabType,gsm:s.gsm,color:s.color,unit:s.unit||'kg',releaseRollCodes:codes,note:`Restocked — PO ${poId} deleted`,sourceCol:'pos',sourceId:poId});
-    released+=codes.length;
-  }
-  if(released)await logActivity('Fabric restocked',`${released} roll(s) restocked from deleted PO ${poId}`);
-  return released;
+// Put rolls HELD for a PO back in stock. codes = the rolls the person was asked about; why = 'deleted' | 'cancelled'.
+// A held roll goes back at its SAVED weight, so the caller must ask first whether it is still uncut.
+// One transaction, judged on the LIVE stock: if any of the rolls is no longer held for this PO it throws and nothing changes.
+// Returns the number of rolls put back.
+window.fabReleaseForPO=async function(poId,codes,why){
+  const groups=allFabricInventory.map(s=>({fabType:s.fabType,gsm:s.gsm,color:s.color,unit:s.unit||'kg',
+    releaseRollCodes:(s.rolls||[]).filter(r=>r.status==='reserved'&&r.reservedPO===poId&&codes.includes(r.rollCode)).map(r=>r.rollCode)})).filter(g=>g.releaseRollCodes.length);
+  if(!groups.length)return 0;
+  const n=groups.reduce((a,g)=>a+g.releaseRollCodes.length,0);
+  await _fabInvUpsert({...groups[0],moreBuckets:groups.slice(1),strictRelease:true,requireReservedFor:poId,note:`Put back in stock — PO ${poId} ${why}`,sourceCol:'pos',sourceId:poId});
+  await logActivity('Fabric put back in stock',`${n} held roll(s) of ${why} PO ${poId}`);
+  return n;
 };
 
 // ════════════════════════════════════════════════════════════════════════
-//  Reports (Phase 6) — stock-on-hand, movements, per-PO wastage.
+//  Reports (Phase 6) — stock-on-hand, movements, fabric used per PO.
 //  Excel via SheetJS; PDF via a print-friendly window (browser print).
 // ════════════════════════════════════════════════════════════════════════
-function _fabWastageData(){
-  const byPO={};
-  const bump=(po,iss,con)=>{if(!po)return;(byPO[po]=byPO[po]||{po,issued:0,consumed:0});byPO[po].issued+=iss;byPO[po].consumed+=con;};
+// What each PO was given and used, one row per unit (metres and kilos are never added up). An issued roll is used in full unless a rest of it
+// came back into stock. This is NOT waste: what is lost in a cut is not recorded anywhere.
+function _fabUsedByPO(){
+  const by={};
+  const bump=(po,unit,iss,used)=>{if(!po)return;const k=po+'|'+unit,x=by[k]=by[k]||{po,unit,issued:0,used:0};x.issued+=iss;x.used+=used;};
   allFabricInventory.forEach(s=>(s.rolls||[]).forEach(r=>{
-    // Whole-roll issues — the roll left stock (consumed tracked via returns).
-    if((r.status||'')==='issued'||r.consumedWeight)bump(r.issuedPO||r.reservedPO,r.weight||0,r.consumedWeight||0);
-    // Partial draws — the roll stayed in stock, lighter; each logged draw went
-    // to a PO and was fully consumed (nothing returned/wasted).
-    (r.consumptionLog||[]).forEach(c=>bump(c.po,c.weight||0,c.weight||0));
+    const u=_fabUnitNorm(r.unit||s.unit);
+    if((r.status||'')==='issued'||r.consumedWeight)bump(r.issuedPO||r.reservedPO,u,r.weight||0,r.consumedWeight||(r.returnedRemnant?0:r.weight||0));
+    // Partial draws: the roll stayed in stock, lighter; each draw went to a PO and was used in full.
+    (r.consumptionLog||[]).forEach(c=>bump(c.po,u,c.weight||0,c.weight||0));
   }));
-  return Object.values(byPO).map(x=>({...x,returned:Math.max(0,x.issued-x.consumed),wastagePct:x.issued?(x.consumed/x.issued*100):0}))
-    .sort((a,b)=>b.wastagePct-a.wastagePct);
+  return Object.values(by).map(x=>({...x,returned:Math.max(0,x.issued-x.used),usedPct:x.issued?x.used/x.issued*100:0}))
+    .sort((a,b)=>String(b.po).localeCompare(String(a.po),undefined,{numeric:true}));
 }
 
 // ── Reporting period (day / week / month / specific date / all) ──
@@ -3103,7 +3075,8 @@ function _fabLogDayLabel(ts){
 function renderFabricReportsTab(){
   const{from,to,label}=_fabPeriodRange();
   const movs=allFabricMovements.filter(m=>m.ts>=from&&m.ts<=to).sort((a,b)=>b.ts-a.ts);
-  const agg=arr=>arr.reduce((o,m)=>{o.count++;o.qty+=m.qty||0;o.rolls+=(m.rollCodes||[]).length;return o;},{count:0,qty:0,rolls:0});
+  const agg=arr=>arr.reduce((o,m)=>{o.count++;const u=_fabUnitNorm(m.unit);o.qty[u]=(o.qty[u]||0)+(m.qty||0);o.rolls+=(m.rollCodes||[]).length;return o;},{count:0,qty:{},rolls:0});
+  const amounts=q=>Object.entries(q).filter(([,n])=>n).sort();   // [['kg',12.5],['m',105]]
   const sub=s=>movs.filter(m=>m.subtype===s);
   const received=agg(sub('receipt')),issued=agg(sub('issue')),returned=agg(sub('return_out')),edited=agg(sub('edit')),deleted=agg(sub('delete'));
   const fabrics=allFabricInventory.length;
@@ -3114,8 +3087,8 @@ function renderFabricReportsTab(){
   const low=lvls.filter(l=>l.label==='Low'||l.label==='Very low').length;
   const gpById={};(typeof allPasses!=='undefined'&&allPasses?allPasses:[]).forEach(g=>{gpById[g.id]=g;});
   const byPO={};
-  sub('issue').forEach(m=>{const g=gpById[m.sourceId];const po=(g&&g.poId)||_fabParsePO(m.note)||'—';(byPO[po]=byPO[po]||{po,qty:0,rolls:0,count:0});byPO[po].qty+=m.qty||0;byPO[po].rolls+=(m.rollCodes||[]).length;byPO[po].count++;});
-  const poRows=Object.values(byPO).sort((a,b)=>b.qty-a.qty);
+  sub('issue').forEach(m=>{const g=gpById[m.sourceId];const po=(g&&g.poId)||_fabParsePO(m.note)||'—';(byPO[po]=byPO[po]||{po,qty:{},sum:0,rolls:0,count:0});const u=_fabUnitNorm(m.unit);byPO[po].qty[u]=(byPO[po].qty[u]||0)+(m.qty||0);byPO[po].sum+=m.qty||0;byPO[po].rolls+=(m.rollCodes||[]).length;byPO[po].count++;});
+  const poRows=Object.values(byPO).sort((a,b)=>b.sum-a.sum);
   const rets=sub('return_out');
   const byUser={};movs.forEach(m=>{const u=m.by||'—';(byUser[u]=byUser[u]||{u,n:0});byUser[u].n++;});
   const userRows=Object.values(byUser).sort((a,b)=>b.n-a.n);
@@ -3124,11 +3097,11 @@ function renderFabricReportsTab(){
   const chip=(k,l)=>`<button onclick="window.fabRptSetPeriod('${k}')" style="padding:6px 13px;border:1px solid ${_fabRptPeriod===k?'var(--dark)':'var(--border)'};border-radius:999px;background:${_fabRptPeriod===k?'var(--dark)':'var(--surface)'};color:${_fabRptPeriod===k?'var(--on-dark)':'var(--text)'};font-size:13px;cursor:pointer;font-family:inherit">${l}</button>`;
   const card=(title,c,a)=>`<div style="flex:1;min-width:150px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px">
     <div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em">${title}</div>
-    <div style="font-size:23px;font-weight:800;color:${c};margin-top:3px">${a.qty.toFixed(1)}<span style="font-size:13px;font-weight:600;color:var(--muted)"> kg/m</span></div>
+    <div style="font-size:23px;font-weight:800;color:${c};margin-top:3px">${(amounts(a.qty).length?amounts(a.qty):[['kg',0]]).map(([u,n])=>`${n.toFixed(1)}<span style="font-size:13px;font-weight:600;color:var(--muted)"> ${_gpEsc(u)}</span>`).join(' ')}</div>
     <div style="font-size:12px;color:var(--muted)">${a.count} events · ${a.rolls} rolls</div>
   </div>`;
   const btn=(l,fn)=>`<button class="btn-outline" style="width:auto;padding:9px 16px;margin:0" onclick="window.${fn}()">${l}</button>`;
-  const waste=_fabWastageData();
+  const used=_fabUsedByPO();
 
   return`<div class="card"><div class="card-title">Fabric report <span style="font-weight:400;color:var(--muted);font-size:12px">${label}</span></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:${_fabRptPeriod==='custom'?'8':'0'}px">
@@ -3149,7 +3122,7 @@ function renderFabricReportsTab(){
   <div class="card"><div class="card-title">Issued against PO <span style="font-weight:400;color:var(--muted);font-size:12px">${label}</span></div>
     ${poRows.length?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
       <thead><tr style="background:var(--surface-2)"><th style="padding:8px;text-align:left">PO</th><th style="padding:8px;text-align:right">Issues</th><th style="padding:8px;text-align:right">Rolls</th><th style="padding:8px;text-align:right">Qty</th></tr></thead>
-      <tbody>${poRows.map(p=>`<tr style="border-bottom:1px solid var(--border)"><td style="padding:8px;font-weight:700">${_gpEsc(p.po)}</td><td style="padding:8px;text-align:right">${p.count}</td><td style="padding:8px;text-align:right">${p.rolls}</td><td style="padding:8px;text-align:right;font-weight:600">${p.qty.toFixed(2)}</td></tr>`).join('')}</tbody>
+      <tbody>${poRows.map(p=>`<tr style="border-bottom:1px solid var(--border)"><td style="padding:8px;font-weight:700">${_gpEsc(p.po)}</td><td style="padding:8px;text-align:right">${p.count}</td><td style="padding:8px;text-align:right">${p.rolls}</td><td style="padding:8px;text-align:right;font-weight:600">${amounts(p.qty).map(([u,n])=>n.toFixed(2)+' '+_gpEsc(u)).join(' · ')||'0'}</td></tr>`).join('')}</tbody>
     </table></div>`:'<div class="empty" style="padding:14px">No fabric issued in this period.</div>'}
   </div>
   <div class="card"><div class="card-title" style="color:var(--cat-boards)">Returned to supplier <span style="font-weight:400;color:var(--muted);font-size:12px">${label}</span></div>
@@ -3162,17 +3135,18 @@ function renderFabricReportsTab(){
     ${userRows.length?`<div style="display:flex;gap:8px;flex-wrap:wrap">${userRows.map(u=>`<div style="background:var(--surface-2);border-radius:8px;padding:8px 12px;font-size:13px"><span style="font-weight:700">${_gpEsc(u.u)}</span> · ${u.n} actions</div>`).join('')}</div>`:'<div class="empty" style="padding:14px">No activity in this period.</div>'}
     <div style="font-size:12px;color:var(--muted);margin-top:10px">Received ${received.count} · Issued ${issued.count} · Returned ${returned.count} · Edited ${edited.count} · Deleted ${deleted.count} — every event is in the immutable <b>Log</b> tab with name, date &amp; time.</div>
   </div>
-  <div class="card"><div class="card-title">Per-PO wastage <span style="font-weight:400;color:var(--muted);font-size:12px">all-time</span></div>
-    ${waste.length?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
-      <thead><tr style="background:var(--surface-2)"><th style="padding:8px;text-align:left">PO</th><th style="padding:8px;text-align:right">Issued</th><th style="padding:8px;text-align:right">Consumed</th><th style="padding:8px;text-align:right">Returned</th><th style="padding:8px;text-align:right">Wastage %</th></tr></thead>
-      <tbody>${waste.map(w=>`<tr style="border-bottom:1px solid var(--border)"><td style="padding:8px;font-weight:700">${_gpEsc(w.po)}</td><td style="padding:8px;text-align:right">${w.issued.toFixed(2)}</td><td style="padding:8px;text-align:right">${w.consumed.toFixed(2)}</td><td style="padding:8px;text-align:right">${w.returned.toFixed(2)}</td><td style="padding:8px;text-align:right;font-weight:600;color:${w.wastagePct>15?'#dc2626':w.wastagePct>5?'#b45309':'#16a34a'}">${w.wastagePct.toFixed(1)}%</td></tr>`).join('')}</tbody>
+  <div class="card"><div class="card-title">Fabric used per PO <span style="font-weight:400;color:var(--muted);font-size:12px">all-time</span></div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Used is what was issued, less what came back into stock. The waste of a cut is not recorded.</div>
+    ${used.length?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead><tr style="background:var(--surface-2)"><th style="padding:8px;text-align:left">PO</th><th style="padding:8px;text-align:right">Issued</th><th style="padding:8px;text-align:right">Used</th><th style="padding:8px;text-align:right">Came back</th><th style="padding:8px;text-align:right">Used %</th></tr></thead>
+      <tbody>${used.map(w=>`<tr style="border-bottom:1px solid var(--border)"><td style="padding:8px;font-weight:700">${_gpEsc(w.po)}</td><td style="padding:8px;text-align:right">${w.issued.toFixed(2)} ${_gpEsc(w.unit)}</td><td style="padding:8px;text-align:right">${w.used.toFixed(2)}</td><td style="padding:8px;text-align:right">${w.returned.toFixed(2)}</td><td style="padding:8px;text-align:right;font-weight:600">${w.usedPct.toFixed(1)}%</td></tr>`).join('')}</tbody>
     </table></div>`:'<div class="empty" style="padding:14px">No issued fabric yet.</div>'}
   </div>
   <div class="card"><div class="card-title">Exports</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       ${btn('⬇ Stock on hand (Excel)','fabExportStock')}
       ${btn('⬇ Full audit log (Excel)','fabExportMovements')}
-      ${btn('⬇ Per-PO wastage (Excel)','fabExportWastage')}
+      ${btn('⬇ Fabric used per PO (Excel)','fabExportUsed')}
       ${btn('🖨 Print report (PDF)','fabPrintReport')}
     </div>
   </div><div style="height:80px"></div>`;
@@ -3266,16 +3240,16 @@ window.fabExportMovements=function(){
   _fabXlsx(rows,'Movements','Groovy-Fabric-Movements');
 };
 
-window.fabExportWastage=function(){
-  const rows=[['PO','Issued','Consumed','Returned','Wastage %']];
-  _fabWastageData().forEach(w=>rows.push([w.po,w.issued.toFixed(2),w.consumed.toFixed(2),w.returned.toFixed(2),w.wastagePct.toFixed(1)]));
-  _fabXlsx(rows,'Wastage','Groovy-Fabric-Wastage');
+window.fabExportUsed=function(){
+  const rows=[['PO','Unit','Issued','Used','Came back','Used %']];
+  _fabUsedByPO().forEach(w=>rows.push([w.po,w.unit,w.issued.toFixed(2),w.used.toFixed(2),w.returned.toFixed(2),w.usedPct.toFixed(1)]));
+  _fabXlsx(rows,'Fabric used','Groovy-Fabric-Used-Per-PO');
 };
 
 window.fabPrintReport=function(){
   const w=window.open('','_blank');if(!w){showToast('Allow popups to print.',true);return;}
   const stockRows=allFabricInventory.map(s=>{const l=_fabAlertLevel(s);return`<tr><td>${_gpEsc(s.fabType)} ${s.gsm}g ${_gpEsc(s.color)}</td><td style="text-align:right">${(s.totalWeight||0).toFixed(2)} ${s.unit||'kg'}</td><td style="text-align:right">${s.rollsCount||0}</td><td style="color:${l.color}">${l.label}</td></tr>`;}).join('');
-  const waste=_fabWastageData().map(x=>`<tr><td>${_gpEsc(x.po)}</td><td style="text-align:right">${x.issued.toFixed(2)}</td><td style="text-align:right">${x.consumed.toFixed(2)}</td><td style="text-align:right">${x.wastagePct.toFixed(1)}%</td></tr>`).join('');
+  const used=_fabUsedByPO().map(x=>`<tr><td>${_gpEsc(x.po)}</td><td style="text-align:right">${x.issued.toFixed(2)} ${_gpEsc(x.unit)}</td><td style="text-align:right">${x.used.toFixed(2)}</td><td style="text-align:right">${x.returned.toFixed(2)}</td><td style="text-align:right">${x.usedPct.toFixed(1)}%</td></tr>`).join('');
   w.document.write(`<!doctype html><html><head><title>Fabric Inventory Report</title><style>
     body{font-family:Arial,Helvetica,sans-serif;padding:24px;color:#111}
     h1{font-size:19px;margin:0 0 4px}h2{font-size:15px;margin:20px 0 6px}
@@ -3289,8 +3263,8 @@ window.fabPrintReport=function(){
     <div class="sub">Generated ${new Date().toLocaleString('en-GB')}</div>
     <h2>Stock on hand</h2>
     <table><thead><tr><th>Fabric</th><th style="text-align:right">Stock</th><th style="text-align:right">Rolls</th><th>Alert</th></tr></thead><tbody>${stockRows||'<tr><td colspan="4">No stock</td></tr>'}</tbody></table>
-    <h2>Per-PO wastage</h2>
-    <table><thead><tr><th>PO</th><th style="text-align:right">Issued</th><th style="text-align:right">Consumed</th><th style="text-align:right">Wastage %</th></tr></thead><tbody>${waste||'<tr><td colspan="4">No issued fabric</td></tr>'}</tbody></table>
+    <h2>Fabric used per PO</h2>
+    <table><thead><tr><th>PO</th><th style="text-align:right">Issued</th><th style="text-align:right">Used</th><th style="text-align:right">Came back</th><th style="text-align:right">Used %</th></tr></thead><tbody>${used||'<tr><td colspan="5">No issued fabric</td></tr>'}</tbody></table>
     <script>window.addEventListener('load',function(){setTimeout(function(){window.print();},250);});<\/script>
   </body></html>`);
   w.document.close();

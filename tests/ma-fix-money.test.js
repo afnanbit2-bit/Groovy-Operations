@@ -398,10 +398,10 @@ module.exports=async function(){
     s.eq('the grid is whole weeks — the last one padded with blank days',cells%7,0);
     s.ok('…blank ones',/<div class="ma-cd blank" aria-hidden="true"><\/div><\/div>$/.test(html));
     // The day rail
-    const {app:p}=mkApp({seed:{ma_commitments:Object.fromEntries(cs.map(c=>[c.id,c]))},globals:store(0)});
+    // (due a week from the real today: a fixed 25th is not in the next 29 days on every date)
+    const due=M.maDayAdd(M.maDay(),7);
+    const {app:p}=mkApp({seed:{ma_commitments:Object.fromEntries(cs.map(c=>[c.id,Object.assign({},c,{dueDay:+due.slice(8,10)})]))},globals:store(0)});
     await p.run('maLoad()');
-    const TODAY=JSON.parse(p.run('JSON.stringify(maDay())'));
-    const due=M.maCommitmentDueDays(cs[0],M.maDayAdd(TODAY,1),M.maDayAdd(TODAY,29))[0];
     p.run('window.maOpenDay('+J(due)+')');
     const r=p.run('_maRailHTML()');
     s.ok('the day rail lists all five',(r.match(/window\.maOpenCommitment\('k\d'\)/g)||[]).length===5,txt(r).slice(0,200));

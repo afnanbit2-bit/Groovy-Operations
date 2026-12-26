@@ -363,7 +363,7 @@ async function runRollup(o) {
   }
 }
 
-exports.handler = async function () {
+const handler = async function () {
   if (!lib.serviceAccount(process.env)) {
     console.error('[ma-rollup] FIREBASE_SERVICE_ACCOUNT is missing or unreadable — nothing was derived and nothing could be recorded.');
     return { statusCode: 503, body: JSON.stringify({ error: 'not configured' }) };
@@ -380,3 +380,6 @@ exports.handler = async function () {
 };
 exports.runRollup = runRollup;
 exports._test = { runRollup, karachiDay, PARCEL_FIELDS, BATCH_MAX };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

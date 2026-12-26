@@ -139,6 +139,8 @@ function _canViewCash(){return _acctCanView();}
 // ── Helpers ──
 function _acctEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function _acctPKR(n){const v=Math.abs(Math.round(n||0));return (n<0?'−':'')+'₨'+v.toLocaleString('en-PK');}
+// A rate keeps its paisa (33.33 per piece): only money totals are whole rupees.
+function _acctRatePKR(n){return '₨'+(Math.round((Number(n)||0)*100)/100).toLocaleString('en-PK',{maximumFractionDigits:2});}
 function _acctSigned(n){if(!n)return '';return (n>0?'+':'−')+'₨'+Math.abs(Math.round(n)).toLocaleString('en-PK');}
 function _acctPad(n){return String(n).padStart(2,'0');}
 // LOCAL day, never the UTC ISO string (which names yesterday before 5am PKT).
@@ -438,7 +440,7 @@ function _acctParticulars(e){
       const ls=e.lines||[];
       let s;
       if(e.expense)s=(ls[0]&&ls[0].desc)||'Expense';
-      else if(ls.length===1)s=(ls[0].desc||ls[0].itemCode||'Purchase')+(ls[0].qty?' · '+ls[0].qty+' '+(ls[0].unit||'')+(ls[0].rate?' @ '+_acctPKR(ls[0].rate):''):'');
+      else if(ls.length===1)s=(ls[0].desc||ls[0].itemCode||'Purchase')+(ls[0].qty?' · '+ls[0].qty+' '+(ls[0].unit||'')+(ls[0].rate?' @ '+_acctRatePKR(ls[0].rate):''):'');
       else if(ls.length>1)s=ls.length+' items · '+ls.slice(0,2).map(l=>l.desc||l.itemCode).join(', ')+(ls.length>2?'…':'');
       else s='Purchase';
       if(e.meterKey)s=(e.lines&&e.lines[0]&&e.lines[0].desc)||'Monthly bill';
@@ -818,7 +820,7 @@ function _acctVendorsPage(){
     const last=acctEntries.find(e=>e.vendorId===v._id&&e.type==='purchase'&&e.status!=='void');
     h+=`<tr onclick="window.acctOpenVendor('${v._id}')"${v.active===false?' class="void"':''}>
       <td class="part"><b>${_acctEsc(v.name)}</b>${v.active===false?' <span class="acct-chip">inactive</span>':''}</td>
-      <td>${_acctEsc((ACCT_VENDOR_KINDS.find(k=>k.key===v.kind)||{}).label||'')}${v.kind==='consumable'&&v.meter?` · ${_acctEsc(v.meter.label||v.meter.unit)} @ ${_acctPKR(v.meter.rate)}`:''}</td>
+      <td>${_acctEsc((ACCT_VENDOR_KINDS.find(k=>k.key===v.kind)||{}).label||'')}${v.kind==='consumable'&&v.meter?` · ${_acctEsc(v.meter.label||v.meter.unit)} @ ${_acctRatePKR(v.meter.rate)}`:''}</td>
       <td>${_acctEsc(_acctTermsLabel(v))}</td>
       <td>${_acctEsc(v.contact&&v.contact.person||'')}${v.contact&&v.contact.phone?` · ${_acctEsc(v.contact.phone)}`:''}</td>
       <td class="num ${(b.payables[v._id]||0)>0?'out':''}">${_acctPKR(b.payables[v._id]||0)}</td>
@@ -1037,7 +1039,7 @@ function _acctVendorPage(){
       <div style="min-width:0">
         <button class="btn-outline" style="padding:4px 10px;font-size:12px;margin-bottom:8px" onclick="window.acctGo('acct-vendors')">← Vendors</button>
         <div style="font-size:21px;font-weight:800;line-height:1.2">${_acctEsc(v.name)}${v.active===false?' <span class="acct-chip">inactive</span>':''}</div>
-        <div style="font-size:13px;color:var(--muted);margin-top:4px">${_acctEsc(kind)} · ${_acctEsc(_acctTermsLabel(v))}${v.kind==='consumable'&&v.meter?` · ${_acctEsc(v.meter.type==='weighed'?'weighed':'counted')} in ${_acctEsc(v.meter.unit)} @ ${_acctPKR(v.meter.rate)}`:''}${_acctVendorBalance(v._id)>0?` · next pay day ${_acctIsPayDay(_acctToday())?'<b>today</b>':_acctEsc(_ACCT_WEEKDAYS[_acctWeekdayOf(_acctNextPayDay(_acctToday()))]+' '+_acctDateLabel(_acctNextPayDay(_acctToday())))}`:''}</div>
+        <div style="font-size:13px;color:var(--muted);margin-top:4px">${_acctEsc(kind)} · ${_acctEsc(_acctTermsLabel(v))}${v.kind==='consumable'&&v.meter?` · ${_acctEsc(v.meter.type==='weighed'?'weighed':'counted')} in ${_acctEsc(v.meter.unit)} @ ${_acctRatePKR(v.meter.rate)}`:''}${_acctVendorBalance(v._id)>0?` · next pay day ${_acctIsPayDay(_acctToday())?'<b>today</b>':_acctEsc(_ACCT_WEEKDAYS[_acctWeekdayOf(_acctNextPayDay(_acctToday()))]+' '+_acctDateLabel(_acctNextPayDay(_acctToday())))}`:''}</div>
         <div style="font-size:13px;margin-top:6px">${v.contact&&v.contact.person?_acctEsc(v.contact.person)+' · ':''}${v.contact&&v.contact.phone?`<a href="tel:${_acctEsc(v.contact.phone)}" style="color:var(--text)">${_acctEsc(v.contact.phone)}</a>`:''}${v.contact&&v.contact.address?` · ${_acctEsc(v.contact.address)}`:''}</div>
         ${(v.supplies||[]).length?`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${v.supplies.map(s=>`<span class="acct-chip">${_acctEsc(s)}</span>`).join('')}</div>`:''}
         ${v.notes?`<div style="font-size:13px;color:var(--muted);margin-top:6px">${_acctEsc(v.notes)}</div>`:''}
@@ -1097,7 +1099,7 @@ function _acctVendorRates(v){
   if(!card.length)h+=`<tr><td colspan="9" class="empty" style="padding:28px">No purchase lines yet. Rates appear here automatically from every purchase recorded against this vendor.</td></tr>`;
   for(const c of card){
     const cur=c.rate,trend=c.n>1&&c.min!==c.max?(cur>=c.max?'<span class="acct-chip urgent">highest</span>':cur<=c.min?'<span class="acct-chip ok">lowest</span>':''):'';
-    h+=`<tr><td class="part"><b>${_acctEsc(c.desc)}</b></td><td class="ref">${_acctEsc(c.itemCode)}</td><td>${_acctEsc(c.unit)}</td><td class="num bal">${_acctPKR(c.rate)} ${trend}</td><td class="num">${_acctPKR(c.min)}</td><td class="num">${_acctPKR(c.max)}</td><td class="num">${c.n}×</td><td class="num">${c.qty}</td><td class="num">${_acctDateLabel(c.date)}</td></tr>`;
+    h+=`<tr><td class="part"><b>${_acctEsc(c.desc)}</b></td><td class="ref">${_acctEsc(c.itemCode)}</td><td>${_acctEsc(c.unit)}</td><td class="num bal">${_acctRatePKR(c.rate)} ${trend}</td><td class="num">${_acctRatePKR(c.min)}</td><td class="num">${_acctRatePKR(c.max)}</td><td class="num">${c.n}×</td><td class="num">${c.qty}</td><td class="num">${_acctDateLabel(c.date)}</td></tr>`;
   }
   h+=`</tbody></table></div>`;
   return h;
@@ -1140,8 +1142,8 @@ function _acctConsumablesPage(){
       <button class="btn-outline" onclick="window.acctOpenConsumable(null,'${_acctMonthAdd(_acctConsMonth,1)}')" ${_acctConsMonth>=_acctThisMonth()?'disabled':''}>›</button>
     </div>
     <div style="padding:12px 16px;font-size:13px;color:var(--muted)">${m.type==='weighed'
-      ?`<b>${_acctEsc(v.name)}</b> is <b>weighed</b>: enter the ${_acctEsc(m.unit)} delivered each day and the ${_acctEsc(m.unit)} still in the cylinder you handed back. Net = delivered − returned, billed at <b>${_acctPKR(m.rate)} / ${_acctEsc(m.unit)}</b>.`
-      :`<b>${_acctEsc(v.name)}</b> is <b>counted</b>: enter how many ${_acctEsc(m.unit)}s came in each day. Billed at <b>${_acctPKR(m.rate)} / ${_acctEsc(m.unit)}</b>.`}
+      ?`<b>${_acctEsc(v.name)}</b> is <b>weighed</b>: enter the ${_acctEsc(m.unit)} delivered each day and the ${_acctEsc(m.unit)} still in the cylinder you handed back. Net = delivered − returned, billed at <b>${_acctRatePKR(m.rate)} / ${_acctEsc(m.unit)}</b>.`
+      :`<b>${_acctEsc(v.name)}</b> is <b>counted</b>: enter how many ${_acctEsc(m.unit)}s came in each day. Billed at <b>${_acctRatePKR(m.rate)} / ${_acctEsc(m.unit)}</b>.`}
       ${_acctMonthClosed(_acctConsMonth)?' <span class="acct-chip">month closed</span>':''}</div>
     <div id="acct-cons-grid">${gvLoaderSection('Loading daily log')}</div>
     <div id="acct-cons-foot" data-bill="${bill?bill._id:''}"></div>
@@ -1174,7 +1176,7 @@ function _acctConsGrid(v,month,logs){
     const inp=(f,val)=>can?`<input type="number" inputmode="decimal" min="0" step="any" class="acct-cons-in" data-date="${date}" data-f="${f}" value="${val!=null&&val!==''?val:''}" placeholder="—" onchange="window.acctConsSave('${v._id}','${date}')">`:`${val!=null&&val!==''?val:'—'}`;
     h+=`<tr class="${date===today?'today':''}"><td class="date"><b>${d}</b> <span style="color:var(--muted)">${wd}</span></td><td class="num">${inp('qty',l.qty)}</td>${weighed?`<td class="num">${inp('residual',l.residual)}</td><td class="num">${l.qty!=null?net:''}</td>`:''}<td class="num">${l.qty!=null?_acctPKR(amt):''}</td><td>${_acctEsc(l.byName||'')}</td><td>${can?`<input class="acct-cons-in note" data-date="${date}" data-f="note" value="${_acctEsc(l.note||'')}" placeholder="" onchange="window.acctConsSave('${v._id}','${date}')">`:_acctEsc(l.note||'')}</td></tr>`;
   }
-  h+=`</tbody><tfoot><tr class="tot"><td>Month total</td><td class="num"></td>${weighed?`<td class="num"></td><td class="num">${tot}</td>`:''}<td class="num bal">${_acctPKR(totAmt)}</td><td colspan="2">${tot} ${_acctEsc(m.unit)}${weighed?'':'s'} × ${_acctPKR(m.rate)}</td></tr></tfoot></table></div>`;
+  h+=`</tbody><tfoot><tr class="tot"><td>Month total</td><td class="num"></td>${weighed?`<td class="num"></td><td class="num">${tot}</td>`:''}<td class="num bal">${_acctPKR(totAmt)}</td><td colspan="2">${tot} ${_acctEsc(m.unit)}${weighed?'':'s'} × ${_acctRatePKR(m.rate)}</td></tr></tfoot></table></div>`;
   return h;
 }
 function _acctConsFoot(v,month,logs){
@@ -1195,7 +1197,7 @@ function _acctConsFoot(v,month,logs){
   }
   const can=_acctCanEntry()&&!_acctMonthClosed(month)&&logs.length;
   return `<div style="padding:14px 16px;border-top:1px solid var(--border);display:flex;gap:16px;flex-wrap:wrap;align-items:center">
-    <div><div class="acct-tile-l">Expected bill for ${_acctMonthLabel(month)}</div><div style="font-weight:700">${tot} ${_acctEsc(m.unit)}${m.type==='weighed'?'':'s'} × ${_acctPKR(m.rate)} = ${_acctPKR(amt)}</div></div>
+    <div><div class="acct-tile-l">Expected bill for ${_acctMonthLabel(month)}</div><div style="font-weight:700">${tot} ${_acctEsc(m.unit)}${m.type==='weighed'?'':'s'} × ${_acctRatePKR(m.rate)} = ${_acctPKR(amt)}</div></div>
     ${can?`<button class="btn-primary" style="width:auto;margin:0;padding:9px 14px" onclick="window.acctConsGenerate('${v._id}','${month}')">Generate bill → on ${_acctEsc(v.name)}'s account</button>`:`<span style="font-size:13px;color:var(--muted)">${logs.length?'':'Log at least one day first.'}</span>`}
     ${logs.length?`<button class="btn-outline" onclick="window.acctConsPdf('${v._id}','${month}')">Print log (PDF)</button>`:''}
   </div>`;
@@ -1205,6 +1207,7 @@ window.acctConsSave=async function(vendorId,date){
   const m=v.meter||{};
   const get=f=>{const i=document.querySelector(`.acct-cons-in[data-date="${date}"][data-f="${f}"]`);return i?i.value:'';};
   const qty=get('qty'),residual=get('residual'),note=get('note');
+  if(Number(qty)<0||Number(residual)<0){showToast('A day cannot be below 0. It was not saved.',true);return;}
   const id=vendorId+'_'+date;
   const key=vendorId+'|'+_acctMonthOf(date);
   const logs=_acctMeterCache[key]||[];
@@ -1232,7 +1235,7 @@ window.acctConsGenerate=async function(vendorId,month){
   const key=vendorId+'_'+month;
   if(acctEntries.some(e=>e.meterKey===key&&e.status!=='void')){showToast('A bill for this month already exists.',true);return;}
   if(!amt){showToast('Nothing to bill — the log is empty.',true);return;}
-  if(!confirm(`Generate ${_acctMonthLabel(month)} bill for ${v.name}?\n\n${tot} ${m.unit}${m.type==='weighed'?'':'s'} × ${_acctPKR(m.rate)} = ${_acctPKR(amt)}\n\nIt goes on their account as a credit purchase; pay it from the vendor page.`))return;
+  if(!confirm(`Generate ${_acctMonthLabel(month)} bill for ${v.name}?\n\n${tot} ${m.unit}${m.type==='weighed'?'':'s'} × ${_acctRatePKR(m.rate)} = ${_acctPKR(amt)}\n\nIt goes on their account as a credit purchase; pay it from the vendor page.`))return;
   const days=logs.filter(l=>l.qty!=null).length;
   const entry=Object.assign(_acctBase('purchase'),{vendorId,vendorName:v.name,source:'credit',account:null,amount:amt,date:month+'-'+_acctPad(Math.min(_acctDaysInMonth(month),parseInt(_acctToday().slice(8))||28)),month:month>_acctThisMonth()?month:(month===_acctThisMonth()?month:month),lines:[{itemCode:'',desc:`${v.name} · ${_acctMonthLabel(month)} · ${days} day${days===1?'':'s'} logged`,qty:tot,unit:m.unit,rate:m.rate||0,total:amt}],category:'Utilities',ref:'',note:'Generated from the daily log',meterKey:key,vendorBillAmount:null});
   entry.date=month===_acctThisMonth()?_acctToday():month+'-'+_acctPad(_acctDaysInMonth(month));entry.month=_acctMonthOf(entry.date);
@@ -1395,6 +1398,11 @@ window.acctCloseMonth=async function(month){
   if(isNaN(counted)||counted<0){showToast('Enter the counted cash.',true);return;}
   if(_acctMonthClosed(month)){showToast('Already closed.',true);return;}
   if(acctEntries.some(e=>e.status==='pending'&&e.month<=month)){showToast('Confirm or void the pending cash-in entries first.',true);return;}
+  // The books as they are NOW: this page can be hours old, and an entry it does not hold would be left out of the closing balance for good.
+  await loadAccountsData(true);
+  if(_acctLoadErr){showToast('Store Accounts could not be read, so the month was not closed. Check the connection and try again.',true);return;}
+  if(_acctMonthClosed(month)){showToast('Already closed.',true);_acctRerender();return;}
+  if(acctEntries.some(e=>e.status==='pending'&&e.month<=month)){showToast('Confirm or void the pending cash-in entries first.',true);_acctRerender();return;}
   const last=month+'-'+_acctDaysInMonth(month);
   const whBlock=await _acctWhCloseBlock(last);
   if(whBlock){showToast(whBlock,true);return;}
@@ -1715,6 +1723,8 @@ async function _acctWrite(entry,quiet){
   entry.reviewFlags=_acctReviewFlags(entry);entry.needsReview=entry.reviewFlags.length>0&&!entry.reviewedAt;
   const wasBusy=_acctBusy;_acctBusy=true;
   try{
+    // An earlier month may have been closed since this page loaded; an entry put into it would count nowhere.
+    if(entry.month<_acctThisMonth()&&(await fsList('acct_closes',300)).some(c=>c&&c._id>=entry.month))throw new Error(_acctMonthLabel(entry.month)+' was closed meanwhile. Pick a date after the close.');
     const id=await fsAdd('acct_entries',entry);
     const row=Object.assign({},entry,{_id:id});
     acctEntries.unshift(row);_acctSort(acctEntries);
@@ -1838,14 +1848,15 @@ function _acctStockPlan(entry,postedRows,items,codes){
 // One row and the item's new balance, in ONE atomic commit — a row without
 // its balance (or the reverse) is exactly the half-failure that made the
 // old poster double-count on Retry.
-async function _acctStockCommit(item,updated,txId,tx){
+// `at` = the item's updateTime when it was read: if the Store has issued since, the server refuses with 'moved' and the caller reads again.
+async function _acctStockCommit(item,updated,txId,tx,at){
   const tok=await getStoreToken();
   const r=await fetch(`${_FS_BASE}:commit`,{method:'POST',headers:{Authorization:`Bearer ${tok}`,'Content-Type':'application/json'},
     body:JSON.stringify({writes:[
       {update:{name:`${_FS_DOCS}/store_transactions/${txId}`,fields:toFsFields(tx)},currentDocument:{exists:false}},
-      {update:{name:`${_FS_DOCS}/store_items/${encodeURIComponent(item.code)}`,fields:toFsFields(updated)}}
+      {update:{name:`${_FS_DOCS}/store_items/${encodeURIComponent(item.code)}`,fields:toFsFields(updated)},...(at?{currentDocument:{updateTime:at}}:{})}
     ]})});
-  if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error((e.error&&e.error.message)||('HTTP '+r.status));}
+  if(!r.ok){const e=await r.json().catch(()=>({}));const st=e.error&&e.error.status;if(at&&(st==='FAILED_PRECONDITION'||st==='ABORTED'))throw Object.assign(new Error('the stock changed while it was being posted — press Retry'),{moved:true});throw new Error((e.error&&e.error.message)||('HTTP '+r.status));}
 }
 // opts.fresh: the entry was just created, so nothing can be in the log yet
 // and the read is skipped (a new purchase posts exactly as it always did).
@@ -1861,7 +1872,8 @@ function _acctStockChangedCodes(before,after){
 async function _acctFreshItem(code){
   const tok=await getStoreToken();
   const raw=await _fsJson('store_items',await fetch(`${_FS_BASE}/store_items/${encodeURIComponent(code)}`,{headers:{Authorization:`Bearer ${tok}`}}));
-  const it=fromFsDoc(raw);if(!it.code)throw new Error('not in inventory');return it;
+  const it=fromFsDoc(raw);if(!it.code)throw new Error('not in inventory');
+  it._at=raw.updateTime||'';return it;
 }
 // One sync per entry at a time: two at once (a double-tapped Retry, an edit
 // saved again mid-sync) would both read the same log and both post the gap.
@@ -1888,15 +1900,16 @@ async function _acctStockSyncRun(entry,opts){
     &&!confirm('The store log shows nothing from this purchase yet. If an item\'s balance already went up when it was first saved, cancel and check it on the Store side first — otherwise it will be counted twice. Post it now?'))return;
   const {plan,errors}=_acctStockPlan(entry,rows,allItems,opts.codes||null);
   const txIds=rows.map(r=>r._id).filter(Boolean);const low=[];
-  for(const p of plan){
-    if(!opts.fresh){
-      try{p.item=await _acctFreshItem(p.code);}
-      catch(e){errors.push(p.code+': could not re-read the item ('+(e.message||e)+')');continue;}
-    }
-    const updated=Object.assign({},p.item);delete updated._id;
+  const queue=plan.map(p=>({p,want:p.qty,tries:0}));
+  for(const job of queue){
+    const p=job.p;p.qty=job.want;
+    try{p.item=await _acctFreshItem(p.code);}   // also for a new purchase: the Store may have issued since this page loaded
+    catch(e){errors.push(p.code+': could not re-read the item ('+(e.message||e)+')');continue;}
+    const at=p.item._at,said=errors.length,lows=low.length;
+    const updated=Object.assign({},p.item);delete updated._id;delete updated._at;
     if(p.sizes){
       const sizes=Object.assign({},p.item.sizes||{});
-      for(const [sz,q] of Object.entries(p.sizes))sizes[sz]=(parseInt(sizes[sz])||0)+Number(q);
+      for(const [sz,q] of Object.entries(p.sizes))sizes[sz]=_acctQ((Number(sizes[sz])||0)+Number(q));
       updated.sizes=sizes;
     }else{
       // The Store never holds a balance below zero, so a correction bigger
@@ -1913,18 +1926,21 @@ async function _acctStockSyncRun(entry,opts){
     const unit=p.item.unit||'';
     const tx={type:'received',itemCode:p.code,itemName:p.item.name,supplier:entry.vendorName||entry.payee||'',
       date:p.correction?_acctToday():entry.date,
-      notes:p.correction?`Accounts correction · purchase ${_acctDateLabel(entry.date)}${entry.ref?' · '+entry.ref:''} — was ${p.was}, now ${p.now} ${unit}`:'Accounts purchase'+(entry.ref?' · '+entry.ref:'')+' @ '+_acctPKR(p.rate)+'/'+(unit||'unit'),
+      notes:p.correction?`Accounts correction · purchase ${_acctDateLabel(entry.date)}${entry.ref?' · '+entry.ref:''} — was ${p.was}, now ${p.now} ${unit}`:'Accounts purchase'+(entry.ref?' · '+entry.ref:'')+' @ '+_acctRatePKR(p.rate)+'/'+(unit||'unit'),
       by:_acctUser().byName,ts:Date.now(),qty:p.qty,unit,rate:p.rate,acctEntryId:entry._id};
     if(p.sizes)tx.sizes=p.sizes;
     if(p.correction)tx.correction=true;
     const txId=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
     try{
-      await _acctStockCommit(p.item,updated,txId,tx);
+      await _acctStockCommit(p.item,updated,txId,tx,at);
       txIds.push(txId);
       const idx=allItems.findIndex(i=>i.code===p.code);if(idx>=0)allItems[idx]=Object.assign({},updated,{_id:p.code});
       if(typeof allTransactions!=='undefined'&&Array.isArray(allTransactions))allTransactions.unshift(Object.assign({},tx,{_id:txId}));
       if(p.qty>0&&typeof _checkShortfallsOnReceive==='function')_checkShortfallsOnReceive(p.code).catch(()=>{});
-    }catch(e){errors.push(p.code+': '+(e.message||e));}
+    }catch(e){
+      if(e.moved&&job.tries<4){errors.length=said;low.length=lows;queue.push({p,want:job.want,tries:job.tries+1});continue;}   // read it again and post on the stock there is now
+      errors.push(p.code+': '+(e.message||e));
+    }
   }
   await _acctPatch(entry._id,{stockPosted:errors.length===0,stockError:errors.join('; '),stockTx:txIds});
   if(low.length)showToast('Stock corrected — '+low.join('; ')+'. Check it on the Store side.',true);
@@ -2219,6 +2235,12 @@ window.acctSubmit=async function(type){
   }else if(type==='adjust'){
     e.account=g('f-acc')||'cash';if(!_acctIsMoney(e.account)){showToast('Pick the account to adjust.',true);return;}if(!e.note){showToast('A reason is required.',true);return;}
   }
+  // more than the account holds is asked, never refused (a float asks above)
+  const out=type==='adjust'?-amount:(['payment','transfer','runner_pay'].includes(type)?amount:0);
+  if(out>0&&_acctIsMoney(e.account)){
+    const have=_acctBalances()[e.account]||0;
+    if(out>have&&!confirm(`${_acctAccountLabel(e.account)} shows only ${_acctPKR(have)}. This takes out ${_acctPKR(out)} and leaves it below zero. Record anyway?`))return;
+  }
   if(ed)return _acctFinishEdit(ed,e);
   if(btn){btn.disabled=true;btn.textContent='Saving…';}
   const row=await _acctWrite(e);
@@ -2440,9 +2462,9 @@ window.acctLineItem=function(i,code,keep){
     l.sizes=item.sizeSpecific?Object.keys(item.sizes||{}).reduce((o,k)=>{o[k]=(l.sizes&&l.sizes[k])||'';return o;},{}):null;
     const vId=document.getElementById('f-vendor')?.value||'';
     const r=_acctLatestRate(item.code,vId);
-    if(r){if(!keep||!l.rate)l.rate=r.rate;l.hint=`Last bought @ ${_acctPKR(r.rate)} on ${_acctDateLabel(r.date)}${r.vendorName?' from '+_acctEsc(r.vendorName):''}`;}
+    if(r){if(!keep||!l.rate)l.rate=r.rate;l.hint=`Last bought @ ${_acctRatePKR(r.rate)} on ${_acctDateLabel(r.date)}${r.vendorName?' from '+_acctEsc(r.vendorName):''}`;}
     else l.hint='First purchase of this item — the rate you enter becomes its rate card.';
-    const stock=item.sizeSpecific?Object.values(item.sizes||{}).reduce((s,v)=>s+(parseInt(v)||0),0):(parseInt(item.balance)||0);
+    const stock=item.sizeSpecific?_acctQ(Object.values(item.sizes||{}).reduce((s,v)=>s+(Number(v)||0),0)):_acctQ(Number(item.balance)||0);
     l.hint+=` · in stock now: ${stock} ${_acctEsc(item.unit||'')}`;
   }else{
     if(code){l.hint=`<span style="color:var(--accent-warning)">“${_acctEsc(code)}” is not a store item — this line will not post to inventory.</span>`;}else l.hint='';
@@ -2751,7 +2773,7 @@ function _acctEditVal(k,v,e){
     case 'floatId':{const f=_acctById(v);return f?_acctEsc('Float to '+(f.person||'runner')+' · '+_acctDateLabel(f.date)):'another float';}
     case 'photo':return /^https:\/\//.test(v)?'<a class="acct-link" href="'+_acctEsc(v)+'" target="_blank" rel="noopener">a photo</a>':'a photo';
     case 'expense':return 'Expense / service';
-    case 'lines':return (v||[]).map(l=>_acctEsc((l.desc||l.itemCode||'line')+' · '+(l.qty||0)+(l.unit?' '+l.unit:'')+' @ '+_acctPKR(l.rate))).join('<br>')||'<i>none</i>';
+    case 'lines':return (v||[]).map(l=>_acctEsc((l.desc||l.itemCode||'line')+' · '+(l.qty||0)+(l.unit?' '+l.unit:'')+' @ '+_acctRatePKR(l.rate))).join('<br>')||'<i>none</i>';
   }
   return _acctEsc(v);
 }
@@ -2779,7 +2801,7 @@ window.acctOpenEntry=function(id){
   if(e.expense&&e.lines&&e.lines[0]){
     lines=`<div class="acct-kv-grid" style="margin-top:8px">${kv('Work / service',_acctEsc(e.lines[0].desc||''))}${kv('Amount',_acctPKR(e.lines[0].total))}</div>`;
   }else if(e.lines&&e.lines.length){
-    lines=`<table class="acct-table" style="margin-top:10px"><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Total</th></tr></thead><tbody>${e.lines.map(l=>`<tr><td class="part">${_acctEsc(l.desc||l.itemCode)}${l.itemCode?` <span class="ref">${_acctEsc(l.itemCode)}</span>`:''}${l.sizes?`<div style="font-size:12px;color:var(--muted)">${Object.entries(l.sizes).map(([k,v])=>k+': '+v).join(' · ')}</div>`:''}</td><td class="num">${l.qty} ${_acctEsc(l.unit||'')}</td><td class="num">${_acctPKR(l.rate)}</td><td class="num bal">${_acctPKR(l.total)}</td></tr>`).join('')}</tbody></table>`;
+    lines=`<table class="acct-table" style="margin-top:10px"><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Total</th></tr></thead><tbody>${e.lines.map(l=>`<tr><td class="part">${_acctEsc(l.desc||l.itemCode)}${l.itemCode?` <span class="ref">${_acctEsc(l.itemCode)}</span>`:''}${l.sizes?`<div style="font-size:12px;color:var(--muted)">${Object.entries(l.sizes).map(([k,v])=>k+': '+v).join(' · ')}</div>`:''}</td><td class="num">${l.qty} ${_acctEsc(l.unit||'')}</td><td class="num">${_acctRatePKR(l.rate)}</td><td class="num bal">${_acctPKR(l.total)}</td></tr>`).join('')}</tbody></table>`;
   }
   let float='';
   if(e.type==='float_out'){const f=_acctBalances().floats[e._id];if(f){const left=f.out-f.used-f.back;float=`<div class="acct-kv-grid" style="margin-top:8px">${kv('Spent on bills',_acctPKR(f.used))}${kv('Change returned',_acctPKR(f.back))}${kv('Still to account for',left>0?`<span style="color:var(--accent-urgent)">${_acctPKR(left)}</span>`:(left<0?`<span style="color:var(--accent-urgent)">over by ${_acctPKR(-left)} — owed to ${_acctEsc(f.person)}</span>`:'<span style="color:var(--accent-success)">closed ✓</span>'))}</div>${left>0&&_acctCanEntry()&&e.status!=='void'?`<div style="display:flex;gap:8px;margin-top:8px"><button class="btn-outline" onclick="window.acctModalClose();window.acctForm('purchase',{source:'float:${e._id}',category:_acctById('${e._id}')?.category||''})">Record a bill from it</button><button class="btn-outline" onclick="window.acctModalClose();window.acctForm('float_in',{floatId:'${e._id}'})">Change back</button></div>`:''}`;}}
@@ -3196,7 +3218,7 @@ window.acctPostSale=async function(o){
   // Any money-account key is honoured (gatepass.js offers Cash / MCB only —
   // _acctSaleAccounts); anything else falls back to Cash, as before.
   const acc=_acctIsMoney(o.account)?o.account:'cash';
-  const e=Object.assign(_acctBase('cash_in'),{account:acc,via:acc,amount:Math.round(o.amount||0),person:String(o.customer||'').trim(),ref:String(o.ref||''),note:String(o.note||''),category:'Fabric sale',date:/^\d{4}-\d{2}-\d{2}$/.test(o.date||'')?o.date:_acctToday(),saleRef:o.ref||null});
+  const e=Object.assign(_acctBase('cash_in'),{account:acc,via:acc,amount:Math.round(o.amount||0),person:String(o.customer||'').trim(),ref:String(o.ref||''),note:String(o.note||''),category:String(o.category||'Fabric sale'),date:/^\d{4}-\d{2}-\d{2}$/.test(o.date||'')?o.date:_acctToday(),saleRef:o.ref||null});
   if(e.amount<=0)return null;
   return _acctWrite(e,true);
 };

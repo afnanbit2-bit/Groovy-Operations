@@ -104,7 +104,17 @@ async function _gpRetFloorNow(){
   const loaded=(typeof allReturns!=='undefined'&&Array.isArray(allReturns)?allReturns:[]).map(r=>r&&r.id).filter(Boolean);
   return numberFloorNow({collection:'returns',loaded,numberOf:_gpRetNumberOf,what:'return'});
 }
-function _gpUnitForPass(p){return p.gpType==='fabric'?(p.fabricUnit||'kg'):(p.gpType==='item'?'qty':'pcs');}
+// The unit a PERSON reads: goods can be counted in kg or metres (qtyUnit). _gpRetUnitKey below stays the
+// stored key of a return and picks the tolerance; it is never shown. Letters, digits and simple signs only.
+function _gpUnitLabel(p){
+  const u=p.gpType==='fabric'?(_gpUnitNorm(p.fabricUnit)||'kg'):(p.gpType==='item'?'units':(p.qtyUnit||'pcs'));
+  return String(u).replace(/[<>&"'`]/g,'').slice(0,20);
+}
+// The unit of a saved return: its pass knows; without the pass, what the return itself says.
+function _gpRetUnitLabel(r){
+  const p=(typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[]).find(x=>x&&x.id===r.gpNum);
+  return _gpUnitLabel(p||(r.unit==='qty'?{gpType:'item'}:{qtyUnit:r.unit}));
+}
 function _gpRetUnitKey(p){return p.gpType==='fabric'?'kg':(p.gpType==='item'?'qty':'pcs');}
 function _gpSentQtyForPass(p){
   if(p.gpType==='fabric')return parseFloat(p.fabricQty)||0;
@@ -160,6 +170,7 @@ function _gpIsOutstanding(p){
   return !_gpBackState(p,_gpReturnedSoFar(p.id)).full;
 }
 function _gpReturnStatus(p){
+  if(_gpSentQtyForPass(p)<=0)return'No quantity';   // nothing was written as sent, so it can never read as "Complete"
   const st=_gpBackState(p,_gpReturnedSoFar(p.id));
   if(st.over)return'Overage';
   if(st.full)return'Complete';
@@ -203,14 +214,15 @@ function gpWhyNotOutstanding(p,backIn){
   const sent=_gpSentQtyForPass(p);
   const back=(typeof backIn==='number')?backIn:_gpReturnedSoFar(p.id);
   const bs=_gpBackState(p,back);
-  const uL=_gpRetUnitKey(p)==='qty'?'units':_gpRetUnitKey(p);
+  const uL=_gpUnitLabel(p);
   const of=_gpFmtQ(back)+' of '+_gpFmtQ(sent)+' '+uL;
   if(p.cancelled)return out('cancelled','Cancelled.');
   if(p.voided)return out('void','Removed (void)'+(p.voided.byName?' by '+p.voided.byName:'')+(p.voided.reason?': '+p.voided.reason:'')+'. It is not counted anywhere.');
   if(p.sale)return out('sale','Sale: the goods are not expected back.');
   if(_gpIsFabricIssue(p))return out('fabric-issue','Fabric issued to a PO: not tracked for return.');
   if(sent<=0){
-    if(p.gpType==='item')return out('no-returnable','No returnable items on this pass.');
+    if(p.gpType==='item'&&!(p.assetItems||[]).some(i=>i&&i.returnable))return out('no-returnable','No returnable items on this pass.');
+    if(p.gpType==='item')return out('zero-qty','A returnable item has no quantity, so nobody is reminded to get it back. Edit the pass and write the quantity.');
     return out('zero-qty','Sent quantity is 0.');
   }
   if(p.expectReturn){
@@ -410,7 +422,7 @@ function _gpRenderNotTracked(){
   if(!list.length){host.innerHTML='<div class="empty" style="padding:12px;text-align:center">No old passes look like untracked process work.</div>';return;}
   const can=_gpCanManage();
   host.innerHTML=list.slice(0,_gpNtMax).map(p=>{
-    const sent=_gpSentQtyForPass(p),uL=_gpRetUnitKey(p)==='qty'?'units':_gpRetUnitKey(p);
+    const sent=_gpSentQtyForPass(p),uL=_gpUnitLabel(p);
     return `<div class="gp-nt-row" style="border:1px solid var(--border);border-radius:11px;padding:11px 13px;margin-bottom:9px">
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><span style="font-weight:700;color:var(--red);font-size:13px">${_gpEsc(p.id)}</span> <span style="font-size:14px;font-weight:500">${_gpEsc(p.article||'')}</span>
       <div style="font-size:12px;color:var(--muted);margin-top:1px">${_gpEsc(p.dest||'')}${p.date?' · '+_gpEsc(p.date):''} · purpose: ${_gpEsc(p.purpose||'')}</div></div>
@@ -426,7 +438,7 @@ window.filterGPArticle=function(q){
   if(!q){dd.style.display='none';return;}
   const hits=PRODUCT_CATALOG.filter(p=>p.code.toLowerCase().includes(q)||p.name.toLowerCase().includes(q)).slice(0,18);
   if(!hits.length){dd.innerHTML='<div style="padding:10px 12px;font-size:13px;color:var(--muted)">No matches found</div>';dd.style.display='block';return;}
-  dd.innerHTML=hits.map(p=>`<div class="prod-opt" data-code="${p.code}" data-name="${p.name.replace(/"/g,'&quot;')}" style="padding:10px 12px;cursor:pointer;font-size:14px;border-bottom:1px solid #f3f4f6;display:flex;gap:10px;align-items:baseline"><span style="font-weight:700;color:var(--dark);min-width:80px;font-size:13px">${p.code}</span><span style="color:var(--text)">${p.name}</span></div>`).join('');
+  dd.innerHTML=hits.map(p=>`<div class="prod-opt" data-code="${_gpEsc(p.code)}" data-name="${_gpEsc(p.name)}" style="padding:10px 12px;cursor:pointer;font-size:14px;border-bottom:1px solid #f3f4f6;display:flex;gap:10px;align-items:baseline"><span style="font-weight:700;color:var(--dark);min-width:80px;font-size:13px">${_gpEsc(p.code)}</span><span style="color:var(--text)">${_gpEsc(p.name)}</span></div>`).join('');
   dd.style.display='block';
   dd.querySelectorAll('.prod-opt').forEach(el=>el.addEventListener('mousedown',e=>{
     e.preventDefault();
@@ -453,7 +465,7 @@ function renderGatePass(){
 function renderOutward(){
   return`<div class="card"><div class="card-title">Issue new pass</div>
     <div class="form-grid">
-      <div class="field"><label for="gp-name">Person name</label><input id="gp-name" value="${session.name}" readonly style="background:var(--soft);cursor:default"></div>
+      <div class="field"><label for="gp-name">Person name</label><input id="gp-name" value="${_gpEsc(session.name)}" readonly style="background:var(--soft);cursor:default"></div>
       <div class="field"><label for="gp-date">Date</label><input id="gp-date" type="date" value="${_gpDayStr()}"${typeof gpnDateAttrs==='function'?gpnDateAttrs():''}>${typeof gpnDateHint==='function'?gpnDateHint():''}</div>
       <div class="field"><label for="gp-type">Pass type *</label>
         <select id="gp-type" onchange="window.onGPTypeChange()" style="padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--surface-2);color:var(--text);font-family:inherit;outline:none;width:100%">
@@ -577,13 +589,13 @@ function _gpRenderOutstandingList(){
   const open=all.filter(p=>_gpRetMatches(p,_gpRetFind));
   if(!open.length){host.innerHTML='<div class="empty" style="padding:16px;text-align:center">No pass matches “'+_gpEsc(String(_gpRetFind||'').trim())+'”.</div>';return;}
   host.innerHTML=open.slice(0,_gpOutMax).map(p=>{
-    const unit=_gpRetUnitKey(p),sent=_gpSentQtyForPass(p),back=_gpReturnedSoFar(p.id),bal=+(sent-back).toFixed(2);
+    const sent=_gpSentQtyForPass(p),back=_gpReturnedSoFar(p.id),bal=+(sent-back).toFixed(2);
     const st=_gpReturnStatus(p);
     const stColor=st==='Overdue'?'#dc2626':(st==='Partial'?'#92400e':'#6b7280');
     const stBg=st==='Overdue'?'#fee2e2':(st==='Partial'?'#fef3c7':'#f3f4f6');
     const age=_gpIsOverdue(p)?'<span style="color:var(--accent-urgent);font-weight:700">overdue</span>':`<span style="color:var(--muted)">${_gpDaysOut(p)}d out</span>`;
     const pct=sent>0?Math.min(100,Math.round(back/sent*100)):0;
-    const uL=unit==='qty'?'':(' '+unit);
+    const uL=p.gpType==='item'?'':(' '+_gpUnitLabel(p));
     return`<div onclick="window.gpPickReturn('${p.id}')" style="border:1px solid ${_gpRetSelGp===p.id?'#111':'var(--border)'};border-radius:11px;padding:11px 13px;margin-bottom:9px;cursor:pointer">
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
         <div><span style="font-weight:700;color:var(--red);font-size:13px">${p.id}</span> <span style="font-size:14px;font-weight:500">${_gpEsc(p.article||'')}</span><div style="font-size:12px;color:var(--muted);margin-top:1px">${typeof gppDestHtml==='function'?gppDestHtml(p.dest,p):_gpEsc(p.dest||'')} · ${GP_REASON_LABEL[p.gpReason]||''}</div></div>
@@ -614,8 +626,8 @@ window.gpPickReturn=function(gpId){
   const p=allPasses.find(x=>x.id===gpId);if(!p){showToast('Pass not found.',true);return;}
   if(!p.expectReturn){showToast('This pass does not expect a return.',true);return;}
   _gpRetSelGp=gpId;_gpRenderOutstanding();
-  const unit=_gpRetUnitKey(p),sent=_gpSentQtyForPass(p),back=_gpReturnedSoFar(gpId),bal=+(sent-back).toFixed(2),tol=_gpTolFor(p);
-  const uL=unit==='qty'?'units':unit;
+  const sent=_gpSentQtyForPass(p),back=_gpReturnedSoFar(gpId),bal=+(sent-back).toFixed(2),tol=_gpTolFor(p);
+  const uL=_gpUnitLabel(p);
   const hist=allReturns.filter(r=>r&&r.gpNum===gpId).sort((a,b)=>(b.ts||0)-(a.ts||0));
   const histHtml=hist.length?`<div style="margin-top:12px"><div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--muted);margin-bottom:5px">Return loads</div>${hist.map(h=>{const v=_gpRetIsVoid(h),lg=_gpRetIsLegacy(h);const st=v?'text-decoration:line-through;opacity:.7;':'';return`<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:5px 0;border-bottom:1px solid var(--border)"><span style="color:var(--muted);${st}">${_gpEsc(h.date||'')} · ${_gpEsc(h.receivedBy||'')}${v?' · voided':''}${lg&&!v?' · old entry, not counted':''}</span><span style="font-weight:700;color:var(--accent-success);${st}">+${_gpEsc(h.returnedQty)} ${uL}</span></div>`;}).join('')}</div>`:'';
   const card=document.getElementById('gp-ret-form-card');if(!card)return;
@@ -635,7 +647,7 @@ window.gpPickReturn=function(gpId){
 window.gpRetPreview=function(){
   const p=allPasses.find(x=>x.id===_gpRetSelGp);if(!p)return;
   const q=parseFloat(document.getElementById('ret2-qty')?.value)||0;
-  const unit=_gpRetUnitKey(p),uL=unit==='qty'?'units':unit;const el=document.getElementById('ret2-preview');if(!el)return;
+  const uL=_gpUnitLabel(p);const el=document.getElementById('ret2-preview');if(!el)return;
   if(!q){el.innerHTML='';return;}
   const now=_gpBackState(p,_gpReturnedSoFar(p.id)),ns=_gpBackState(p,now.back+q);
   if(ns.over)el.innerHTML=`<div style="background:var(--accent-urgent-soft);border-radius:8px;padding:9px 11px;font-size:13px;color:var(--accent-urgent)"><b>Too much</b> — only ${Math.max(0,now.outstanding)} ${uL} is outstanding (tolerance ±${ns.tol} ${uL}). This load is ${_gpFmtQ(ns.back-ns.sent)} ${uL} more than was sent, so it will be refused.</div>`;
@@ -673,12 +685,12 @@ function _gpPassRowHtml(p){
   const pendBadge=pend?`<span title="${pend.action==='delete'?'Delete':'Edit'} pending approval" style="display:inline-block;background:var(--accent-warning-soft);color:var(--accent-warning);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">${pend.action==='delete'?'Delete':'Edit'} pending</span>`:'';
   const isFab=p.gpType==='fabric',isItem=p.gpType==='item';
   const typeBadge=isFab?`<span style="display:inline-block;background:var(--soft);color:var(--cat-notes);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">Fabric</span>`:(isItem?`<span style="display:inline-block;background:var(--soft);color:var(--cat-boards);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">Item</span>`:'');
-  const reasonBadge=p.gpReason&&p.gpReason!=='other'?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">${GP_REASON_LABEL[p.gpReason]||p.gpReason}</span>`:'';
+  const reasonBadge=p.gpReason&&p.gpReason!=='other'?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">${_gpEsc(GP_REASON_LABEL[p.gpReason]||p.gpReason)}</span>`:'';
   const retBadge=p.expectReturn?(()=>{const st=_gpReturnStatus(p);const c=st==='Overdue'?'#dc2626':(st==='Partial'?'#92400e':'#6b7280');const b=st==='Overdue'?'#fee2e2':(st==='Partial'?'#fef3c7':'#f3f4f6');return `<span style="display:inline-block;background:${b};color:${c};font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">${st}</span>`;})():(p.returnStatus==='Complete'?`<span style="display:inline-block;background:var(--accent-success-soft);color:var(--accent-success);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Returned</span>`:(p.closedShort?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Closed short</span>`:''));
-  const qtyLabel=isFab?`${p.fabricQty||0} ${p.fabricUnit||'kg'}${p.rollsCount?` · ${p.rollsCount} rolls`:''}`:(isItem?`${(p.assetItems||[]).length} item${(p.assetItems||[]).length===1?'':'s'}`:`${p.totalUnits||0} pcs`);
+  const qtyLabel=isFab?`${p.fabricQty||0} ${_gpUnitLabel(p)}${p.rollsCount?` · ${p.rollsCount} rolls`:''}`:(isItem?`${(p.assetItems||[]).length} item${(p.assetItems||[]).length===1?'':'s'}`:`${p.totalUnits||0} ${_gpUnitLabel(p)}`);
   const voidBadge=p.voided?`<span class="gpe-chip-void">Void</span>`:'';
   return`<div class="gpe-row${p.voided?' gpe-void':''}" style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px">
-    <div class="gpe-main"${typeof gpnOpenAttr==='function'?gpnOpenAttr(p.id):''}><div style="font-weight:700;color:var(--red);font-size:12px">${p.id}${voidBadge}${typeBadge}${reasonBadge}${p.voided?'':retBadge}${pendBadge}</div><div style="font-size:14px;font-weight:500">${p.article||'—'}${p.spec?` <span style="font-weight:400;color:var(--muted)">· ${_gpEsc(p.spec)}</span>`:''}</div><div style="font-size:12px;color:var(--muted)">${p.name||'—'} · ${p.date||''}${p.time?' '+p.time:''} · ${typeof gppDestHtml==='function'?gppDestHtml(p.dest,p):_gpEsc(p.dest||'—')}</div></div>
+    <div class="gpe-main"${typeof gpnOpenAttr==='function'?gpnOpenAttr(p.id):''}><div style="font-weight:700;color:var(--red);font-size:12px">${p.id}${voidBadge}${typeBadge}${reasonBadge}${p.voided?'':retBadge}${pendBadge}</div><div style="font-size:14px;font-weight:500">${_gpEsc(p.article||'—')}${p.spec?` <span style="font-weight:400;color:var(--muted)">· ${_gpEsc(p.spec)}</span>`:''}</div><div style="font-size:12px;color:var(--muted)">${_gpEsc(p.name||'—')} · ${_gpEsc(p.date||'')}${p.time?' '+_gpEsc(p.time):''} · ${typeof gppDestHtml==='function'?gppDestHtml(p.dest,p):_gpEsc(p.dest||'—')}</div></div>
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><div style="text-align:right;font-size:13px;color:var(--muted);font-weight:500">${qtyLabel}</div>
     ${p.voided?'':`<button class="btn-pdf" onclick="window.generateGPPdf('${p.id}')">${typeof gpnIcon==='function'?gpnIcon('printer',15):''}PDF</button>`}
     ${typeof gpeRowButtonsHtml==='function'?gpeRowButtonsHtml(p):(_gpCanManage()?`<button onclick="window.editGP('${p.id}')" style="padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;cursor:pointer;font-family:inherit">Edit</button>`:'')}
@@ -772,7 +784,7 @@ window.gpRegExport=function(){
   const aoa=[header,...rows.map(p=>{
     const isFab=p.gpType==='fabric',isItem=p.gpType==='item';
     const qty=isFab?(p.fabricQty||0):(isItem?(p.totalUnits||0):(p.totalUnits||0));
-    const unit=isFab?(p.fabricUnit||'kg'):(isItem?'qty':'pcs');
+    const unit=isItem?'qty':_gpUnitLabel(p);
     const retSt=p.expectReturn?_gpReturnStatus(p):(p.returnStatus||'');
     return [p.date||'',p.time||'',p.id||'',p.gpType||'garments',GP_REASON_LABEL[p.gpReason]||p.gpReason||'',p.article||'',p.spec||'',p.poId||'',p.dest||'',qty,unit,p.rollsCount||'',p.boras||'',p.expectedBack||'',retSt,p.issuer||p.name||'',p.voided?'Void: '+(p.voided.reason||''):''];
   })];
@@ -832,6 +844,7 @@ window.onGPTypeChange=function(){
     const unit=t==='fabric_m'?'meters':'kg';
     const lblEl=document.getElementById('gp-fab-unit-label');if(lblEl)lblEl.textContent=unit==='kg'?'weight (kg)':'length (meters)';
     const totLblEl=document.getElementById('gp-fab-tot-label');if(totLblEl)totLblEl.textContent=unit==='kg'?'weight':'length';
+    if(!allFabricInventory.length&&_gpFabStock.state!=='ok')_gpLoadFabStock();
     _populateFabStockSelect(unit);
     _gpOutwardFabRolls=[];
     const w=document.getElementById('gp-fab-rolls-pick-wrap');if(w)w.innerHTML='';
@@ -932,12 +945,30 @@ window.gpSaleRecalc=function(){
   return tot;
 };
 
+// Some logins never load the fabric stock at sign-in, and an empty copy read as "no fabric in stock".
+// So the first time Fabric is chosen with nothing in hand, read it once; until then say what is happening.
+let _gpFabStock={state:'',err:''};   // '' | 'loading' | 'ok' | 'error'
+async function _gpLoadFabStock(){
+  if(_gpFabStock.state==='loading')return;
+  _gpFabStock={state:'loading',err:''};
+  try{
+    const snap=await getDocs(collection(db,'fabric_inventory'));
+    if(snap.metadata&&snap.metadata.fromCache&&!snap.docs.length)throw new Error('no connection');
+    allFabricInventory=snap.docs.map(d=>({...d.data(),_id:d.id}));
+    _gpFabStock.state='ok';
+  }catch(e){_gpFabStock={state:'error',err:String(e&&e.message||e)};showToast('The fabric stock could not be loaded: '+_gpFabStock.err+'. Choose the pass type again to retry.',true);}
+  if(_gpTypeKind(_gpType)==='fabric'){const sel=document.getElementById('gp-fab-stock');if(sel&&!sel.value)_populateFabStockSelect(_gpType==='fabric_m'?'meters':'kg');}
+}
 function _populateFabStockSelect(unit){
   const sel=document.getElementById('gp-fab-stock');
   if(!sel)return;
+  if(!allFabricInventory.length&&_gpFabStock.state!=='ok'){
+    sel.innerHTML=`<option value="">${_gpFabStock.state==='error'?'Could not load the fabric stock. Choose the pass type again.':'Loading the fabric in stock…'}</option>`;
+    return;
+  }
   const stocks=allFabricInventory.filter(s=>_gpUnitNorm(s.unit)===_gpUnitNorm(unit)&&(s.totalWeight||0)>0);
   sel.innerHTML=`<option value="">— pick a fabric in stock —</option>`+
-    stocks.map(s=>`<option value="${s._id}">${s.fabType} · ${s.gsm||0}gsm · ${s.color} — ${s.totalWeight} ${s.unit||'kg'} · ${s.rollsCount||0} rolls</option>`).join('');
+    stocks.map(s=>`<option value="${_gpEsc(s._id)}">${_gpEsc(s.fabType)} · ${_gpEsc(s.gsm||0)}gsm · ${_gpEsc(s.color)} — ${_gpEsc(s.totalWeight)} ${_gpEsc(s.unit||'kg')} · ${_gpEsc(s.rollsCount||0)} rolls</option>`).join('');
   if(!stocks.length){sel.innerHTML+=`<option disabled>No fabric in stock for this unit</option>`;}
 }
 
@@ -954,8 +985,8 @@ window.onGPFabStockPick=function(){
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;max-height:240px;overflow-y:auto;padding:8px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px">
       ${inStock.map(r=>`<label style="display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:13px;cursor:pointer">
         <input type="checkbox" data-roll="${_gpEsc(r.rollCode)}" data-weight="${r.weight||0}" onchange="window.onGPFabRollToggle()" style="margin:0">
-        <span style="font-weight:700;letter-spacing:.04em">${r.rollCode}</span>
-        <span style="color:var(--muted)">${r.weight||0} ${stock.unit||'kg'}</span>
+        <span style="font-weight:700;letter-spacing:.04em">${_gpEsc(r.rollCode)}</span>
+        <span style="color:var(--muted)">${r.weight||0} ${_gpEsc(stock.unit||'kg')}</span>
       </label>`).join('')}
     </div>
     <div style="margin-top:6px;display:flex;gap:6px">
@@ -1030,9 +1061,13 @@ function _gpSubmitStart(){
 function _gpSubmitEnd(tok){
   if(tok!==_gpSubmitTok)return;
   _gpSubmitBusy=false;clearTimeout(_gpSubmitTimer);_gpSubmitTimer=null;
-  const btn=document.getElementById('gp-submit-btn');if(btn)btn.disabled=false;
+  const btn=document.getElementById('gp-submit-btn');if(btn)btn.disabled=!!_gpIssuedOpen();
 }
+// This form has just issued a pass and still shows it: a second press would make the same pass again (js/gp-nav.js).
+const _gpIssuedOpen=()=>typeof gpnIssuedOpen==='function'?gpnIssuedOpen():'';
 window.submitGP=async function(){
+  const issued=_gpIssuedOpen();
+  if(issued){showToast(issued+' is already issued. For one more pass press "Add another article".',true);return;}
   const tok=_gpSubmitStart();
   if(!tok)return;
   try{await _gpSubmitRun();}
@@ -1064,6 +1099,8 @@ async function _gpSubmitRun(){
   try{
     // ── 1. read + validate the form. Nothing is written and no number is minted yet. ──
     const expectedBack=comeBack?(document.getElementById('gp-exp-back')?.value||''):'';
+    const outDay=document.getElementById('gp-date')?.value||'';
+    if(expectedBack&&outDay&&expectedBack<outDay){_gpFlagField('gp-expback-field');showToast('"Expected back" is before the day the pass goes out. Correct the date.',true);return;}
     const destFinal=isSale?(cust||dest):dest;
     const baseFields={ts:Date.now(),name:session.name,issuer:session.name,article,spec,dest:destFinal,date:document.getElementById('gp-date')?.value,time:document.getElementById('gp-time')?.value,purpose:document.getElementById('gp-purpose')?.value?.trim()||'',gpReason:reason,willComeBack:comeBack,expectedBack};
     // Stage 7 optional fields: written only when filled, so a pass without them is exactly the old shape.
@@ -1084,8 +1121,12 @@ async function _gpSubmitRun(){
       if(reason==='return_vendor')kindFields.sourceVendor=document.getElementById('gp-src-vendor')?.value.trim()||'';
       fab={stock,fabUnit,rollCodes};
     }else if(kind==='item'){
-      const assetItems=[];document.querySelectorAll('#gp-item-body tr').forEach(r=>{const i=r.querySelectorAll('input');const nm=i[0]?.value.trim();if(nm)assetItems.push({name:nm,qty:parseFloat(i[1]?.value)||0,returnable:!!r.querySelector('.gp-item-ret')?.checked});});
+      const assetItems=[];let noName=0;document.querySelectorAll('#gp-item-body tr').forEach((r,n)=>{const i=r.querySelectorAll('input');const nm=i[0]?.value.trim();if(!nm&&parseFloat(i[1]?.value))noName=noName||n+1;if(nm)assetItems.push({name:nm,qty:parseFloat(i[1]?.value)||0,returnable:!!r.querySelector('.gp-item-ret')?.checked});});
+      if(noName){showToast(`Item row ${noName} has a quantity but no name. Write the name, or remove the row. Nothing was saved.`,true);return;}
       if(!assetItems.length){showToast('Add at least one item.',true);return;}
+      // A returnable line with no quantity would never be chased: there is nothing to wait for.
+      const noQty=assetItems.find(i=>i.returnable?!(i.qty>0):i.qty<0);
+      if(noQty){showToast(`Write how many of "${noQty.name}" ${noQty.returnable?'must come back':'are going out'}: the quantity must be above 0. Nothing was saved.`,true);return;}
       const anyRet=assetItems.some(i=>i.returnable);
       // The explicit choice and the per-line "Returnable" ticks must agree: a pass that
       // "will come back" with nothing ticked would have nothing to expect (sent = 0).
@@ -1094,6 +1135,9 @@ async function _gpSubmitRun(){
       kindFields={gpType:'item',assetItems,boras:'0',items:[],totalUnits:assetItems.reduce((s,i)=>s+(i.qty||0),0),totalWeight:0,expectReturn:comeBack};
     }else{
       _gpSyncSizesFromDOM();
+      // The total on screen counts every row, so a row left without a size name must never be dropped quietly.
+      const noSize=_gpSizes.findIndex(z=>!(z.size||'').trim()&&_gpParseBundles(z.bundles).length);
+      if(noSize>=0){_gpFlagField('gp-sizes');showToast(`Row ${noSize+1} has bundles (${_gpFmtQ(_gpParseBundles(_gpSizes[noSize].bundles).reduce((x,y)=>x+y,0))}) but no size. Write the size, or remove the row. Nothing was saved.`,true);return;}
       const items=_gpSizes.map(s=>({size:(s.size||'').trim(),bundles:_gpParseBundles(s.bundles)}))
         .filter(s=>s.size&&s.bundles.length)
         .map(s=>({...s,bundleCount:s.bundles.length,units:s.bundles.reduce((a,b)=>a+b,0)}));
@@ -1127,29 +1171,97 @@ async function _gpSubmitRun(){
       made=await createWithNextId(mintDoc);
     }
     const gpId=made.id,payload=made.record;
+    let notPosted=false;
     if(isSale&&saleObj&&saleObj.amount>0){
       // The sale's money lands in Store Accounts (js/store-accounts.js) as a
       // cash-in against the customer. typeof-guarded: a build without the
       // module still issues the pass, and says the sale was not recorded.
       try{
         if(typeof acctPostSale==='function'){
-          const row=await acctPostSale({account:saleObj.account,amount:saleObj.amount,customer:saleObj.customer,ref:gpId,note:`${article} · ${_gpUnitNorm(saleObj.unit)==='kg'?(payload.fabricQty||0)+' kg':(payload.totalUnits||0)+' pcs'} @ ₨${saleObj.rate}`,date:baseFields.date||''});
+          const row=await acctPostSale({account:saleObj.account,amount:saleObj.amount,customer:saleObj.customer,ref:gpId,category:kind==='fabric'?'Fabric sale':(kind==='item'?'Item sale':'Garment sale'),note:`${article} · ${_gpFmtQ(kind==='fabric'?payload.fabricQty:payload.totalUnits)} ${_gpUnitLabel(payload)} @ ₨${saleObj.rate}`,date:baseFields.date||''});
           if(row&&row._id){await updateDoc(doc(db,'gatepasses',gpId),{cashLedgerId:row._id});payload.cashLedgerId=row._id;}
-          else showToast('Pass saved — record the sale in Store Accounts (it was not posted).',true);
-        }else showToast('Pass saved — Store Accounts is not loaded, record the sale there.',true);
-      }catch(e){showToast('Pass saved, but the sale was not posted to Accounts: '+e.message,true);}
+          else notPosted=true;
+        }else notPosted=true;
+      }catch(e){notPosted=true;console.warn('[gate pass] sale not posted',e);}
+      if(notPosted)_gpSaleMissed.push({id:gpId,amount:saleObj.amount,customer:saleObj.customer});   // stays on screen until the person presses OK
     }
     await logActivity('Gate pass issued',`${gpId} — ${article} · ${GP_REASON_LABEL[reason]||reason} → ${destFinal}${kind==='fabric'?' (fabric · '+_gpOutwardFabRolls.length+' rolls)':''}${isSale?' · sale Rs '+(saleObj?saleObj.amount:0):''}`);
     // Stage 5: no loadData() here. The pass is already in hand (the transaction returned the record it
     // wrote) and the fabric engine has patched the stock it changed, so re-reading seven collections
     // (2,251 documents) bought nothing. Fallback to the old reload only if the helper is missing.
     if(!(typeof gplAfterIssue==='function'&&gplAfterIssue(payload)))await loadData();
-    if(isSale&&typeof window.generateGPPdf==='function'){showToast(gpId+' issued ✓ · printing bill');window.generateGPPdf(gpId);}
+    if(isSale&&typeof window.generateGPPdf==='function'){showToast(gpId+(notPosted?' issued, but the money is NOT in Store Accounts yet · printing bill':' issued ✓ · printing bill'),notPosted);window.generateGPPdf(gpId);}
     else showToast(gpId+' issued ✓');
     // Stage 7: stay on the form and offer "Add another article for <party>" (the pass is already in memory); else the old reload.
     if(!(typeof gpnAfterIssue==='function'&&gpnAfterIssue(payload)))window.showPage('gatepass');
+    gpPaintUnposted();
   }catch(e){showToast('Error: '+e.message,true);}
 }
+
+// ── Sales that never reached Store Accounts ─────────────────────────────────
+// Only an owner or the store may write the books (_acctCanEntry, and the rules), so a sale issued by
+// anyone else is a pass and a bill with no money entry. Two things make that visible: a notice that stays
+// for the person who issued it, and a list for the people who may record it. The list is DERIVED on every
+// paint (nothing is stored): a sale pass with an amount, not removed, with no cashLedgerId and no Store
+// Accounts entry that names the pass. Months already closed are not loaded, so they are left out and counted.
+let _gpSaleMissed=[],_gpUnpostedHtml='',_gpPosting={};
+function _gpCanPostSales(){return typeof _acctCanEntry==='function'&&typeof acctPostSale==='function'&&_acctCanEntry();}
+function gpUnpostedSales(){
+  const named=new Set();
+  acctEntries.forEach(e=>{if(!e||e.status==='void')return;
+    [e.saleRef,e.ref].forEach(x=>{const k=String(x||'').trim().toUpperCase();if(k)named.add(k);});
+    if(e.type==='cash_in')(String((e.ref||'')+' '+(e.note||'')).match(/\bGP-\d+\b/gi)||[]).forEach(k=>named.add(k.toUpperCase()));   // written by hand: "GP-414 cash", or the number in the note
+  });
+  const all=(Array.isArray(allPasses)?allPasses:[]).filter(p=>p&&p.sale&&typeof p.sale==='object'&&Number(p.sale.amount)>0&&!p.cashLedgerId&&!p.voided&&!p.cancelled&&!named.has(String(p.id).toUpperCase()));
+  const lastClosed=acctCloses.length?String(acctCloses[acctCloses.length-1].month):'';
+  const closed=p=>!!lastClosed&&String(p.date||'').slice(0,7)<=lastClosed;
+  return{open:all.filter(p=>!closed(p)).sort((a,b)=>(b.ts||0)-(a.ts||0)),older:all.filter(closed).length};
+}
+function _gpRs(n){return'Rs '+Math.round(Number(n)||0).toLocaleString('en-US');}
+function gpUnpostedInner(){
+  const box=(tone,inner)=>`<div class="card" role="${tone==='bad'?'alert':'region'}" style="border:1px solid var(--accent-${tone==='bad'?'urgent':'warning'});margin-bottom:12px">${inner}</div>`;
+  let h='';
+  if(_gpSaleMissed.length)h+=box('bad',_gpSaleMissed.map(m=>`<div style="font-size:14px;margin-bottom:4px"><b>${_gpEsc(m.id)}</b> is issued, but ${_gpRs(m.amount)} from ${_gpEsc(m.customer)} is <b>not in Store Accounts</b>.</div>`).join('')
+    +`<div style="font-size:13px;color:var(--muted);margin:6px 0 10px">${_gpCanPostSales()?'Record it from the list below.':'Tell the store or an owner. They see it in a list on this page and can record it.'}</div><button type="button" class="btn-outline" style="min-height:40px;padding:8px 18px" onclick="window.gpSaleMissedOk()">OK, understood</button>`);
+  if(!_gpCanPostSales()||!_acctLoaded)return h;
+  if(_acctLoadErr)return h+box('warn','<div style="font-size:14px">Store Accounts could not be read, so sales without a money entry cannot be listed now.</div>');
+  const u=gpUnpostedSales();
+  if(!u.open.length)return h;
+  const sum=u.open.reduce((n,p)=>n+(Number(p.sale.amount)||0),0);
+  return h+box('warn',`<details${_gpSaleMissed.length?' open':''}><summary style="cursor:pointer;font-size:14px;font-weight:700;min-height:32px">${u.open.length} sale${u.open.length===1?'':'s'} not in Store Accounts · ${_gpRs(sum)}</summary>
+    <div style="font-size:13px;color:var(--muted);margin:6px 0">The pass and the bill were given, but no money entry names the pass. If you wrote it by hand, put the pass number in that entry's reference or note and it leaves this list.${u.older?` ${u.older} older sale${u.older===1?' is':'s are'} in closed months and not checked here.`:''}</div>
+    ${u.open.map(p=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border)">
+      <div style="min-width:0;font-size:14px;overflow-wrap:anywhere"><b>${_gpEsc(p.id)}</b> · ${_gpRs(p.sale.amount)} · ${_gpEsc(p.sale.customer||p.dest||'')}<div style="font-size:12px;color:var(--muted)">${_gpEsc(p.date||'')} · ${_gpEsc(p.article||'')} · issued by ${_gpEsc(p.issuer||p.name||'—')} · paid into ${_gpEsc(p.sale.account||'cash')}</div></div>
+      <button type="button" class="btn-outline" style="min-height:40px;padding:8px 14px" onclick="window.gpPostSale('${_gpSafeId(p.id)}')">Record in Store Accounts</button>
+    </div>`).join('')}</details>`);
+}
+function gpPaintUnposted(){
+  const el=document.getElementById('gp-unposted');if(!el)return;
+  if(_gpCanPostSales()&&!_acctLoaded&&!_acctLoading)loadAccountsData().then(gpPaintUnposted,()=>{});
+  const h=gpUnpostedInner();
+  if(h!==_gpUnpostedHtml||(h&&!el.innerHTML)){_gpUnpostedHtml=h;el.innerHTML=h;}   // unchanged = left alone, so an open list stays open
+}
+window.gpSaleMissedOk=function(){_gpSaleMissed=[];gpPaintUnposted();};
+window.gpPostSale=async function(id){
+  const p=allPasses.find(x=>x&&x.id===id);
+  if(!p||!p.sale||!_gpCanPostSales()||_gpPosting[id])return;
+  if(!confirm(`Record ${_gpRs(p.sale.amount)} from ${p.sale.customer||'the customer'} for ${id} in Store Accounts, dated ${p.date||'today'}?\n\nFirst make sure nobody wrote this sale there by hand, or it counts twice.`))return;
+  _gpPosting[id]=true;
+  try{
+    // Look at the pass and the books as they are now: another person may have recorded it a minute ago.
+    const s=await getDoc(doc(db,'gatepasses',id)),live=s.exists()?s.data():null;
+    await loadAccountsData(true);
+    if(_acctLoadErr)throw new Error('Store Accounts could not be read');
+    if(live)Object.assign(p,live);
+    if(!live||!gpUnpostedSales().open.some(x=>x.id===id)){showToast(id+' is already recorded or was removed. Nothing was added.',true);return;}
+    const row=await acctPostSale({account:live.sale.account,amount:live.sale.amount,customer:live.sale.customer,ref:id,category:live.gpType==='fabric'?'Fabric sale':(live.gpType==='item'?'Item sale':'Garment sale'),note:`${live.article||''} · recorded later from the gate pass`,date:live.date||''});
+    if(!row||!row._id)return;   // acctPostSale has said why
+    try{await updateDoc(doc(db,'gatepasses',id),{cashLedgerId:row._id});p.cashLedgerId=row._id;}catch(e){console.warn('[gate pass] entry id not kept on the pass',e);}   // the entry names the pass, so it still leaves the list
+    _gpSaleMissed=_gpSaleMissed.filter(m=>m.id!==id);
+    showToast(id+' recorded in Store Accounts ✓');
+  }catch(e){showToast('Not recorded: '+(e&&e.message||e),true);}
+  finally{delete _gpPosting[id];gpPaintUnposted();}
+};
 
 // ── Gate Pass tab switcher ──
 window.switchGPTab=function(tab){
@@ -1261,7 +1373,7 @@ function _gpRecountPatch(live,back,now,who,entry){
   patch.rev=(parseInt(live.rev,10)||0)+1;
   return{patch,reopened,state:st};
 }
-const _gpRetFigures=(p,st)=>{const uL=_gpRetUnitKey(p)==='qty'?'units':_gpRetUnitKey(p);return'sent '+_gpFmtQ(st.sent)+' '+uL+', back '+_gpFmtQ(st.back)+' '+uL+', outstanding '+_gpFmtQ(Math.max(0,st.outstanding))+' '+uL+', tolerance ±'+_gpFmtQ(st.tol)+' '+uL;};
+const _gpRetFigures=(p,st)=>{const uL=_gpUnitLabel(p);return'sent '+_gpFmtQ(st.sent)+' '+uL+', back '+_gpFmtQ(st.back)+' '+uL+', outstanding '+_gpFmtQ(Math.max(0,st.outstanding))+' '+uL+', tolerance ±'+_gpFmtQ(st.tol)+' '+uL;};
 // Judges one operation against the LIVE data. Pure: throws gpCode errors, or returns the plan.
 function _gpPlanReturn(kind,fresh,input,now,who){
   const E=_gpManageErr;
@@ -1275,7 +1387,7 @@ function _gpPlanReturn(kind,fresh,input,now,who){
     if(!(qty>0)||!isFinite(qty))throw E('qty','Enter the returned quantity.');
     const back0=_gpBackSum(fresh.returns),st=_gpBackState(pass,back0);
     const newBack=_gpRound2(back0+qty),ns=_gpBackState(pass,newBack);
-    const uL=_gpRetUnitKey(pass)==='qty'?'units':_gpRetUnitKey(pass);
+    const uL=_gpUnitLabel(pass);
     if(ns.over)throw E('over','Not saved: this load of '+_gpFmtQ(qty)+' '+uL+' would make '+_gpFmtQ(newBack)+' back on '+gpId+', more than was sent. Live figures: '+_gpRetFigures(pass,st)+'. Nothing was saved.',{live:st});
     const status=ns.status,closed=ns.full;
     const unit=_gpRetUnitKey(pass),sent=ns.sent,date=input.date||'',notes=input.notes||'';
@@ -1447,17 +1559,26 @@ function _gpRetDoneText(kind,plan,id,verb){
   return id+(kind==='void'?' voided.':' updated.')+tail;
 }
 
+// Why a return cannot carry this day ('' = fine): not in the future, not before the goods went out. PKT days.
+// An old pass can hold its date as free text (25/06/2025): that cannot be compared, so it stops nothing.
+function _gpRetDateProblem(p,date){
+  if(!date)return'';
+  if(date>_gpDayStr())return'The return date is in the future. Choose the day the goods came back. Nothing was saved.';
+  if(p&&/^\d{4}-\d\d-\d\d$/.test(p.date||'')&&date<p.date)return p.id+' went out on '+p.date+', so it cannot have come back before that day. Nothing was saved.';
+  return'';
+}
 window.submitReturn=async function(){
   const p=allPasses.find(x=>x.id===_gpRetSelGp);
   if(!p){showToast('Pick an outstanding pass first.',true);return;}
   const qty=parseFloat(document.getElementById('ret2-qty')?.value)||0;
   if(qty<=0){showToast('Enter the returned quantity.',true);return;}
-  const date=document.getElementById('ret2-date')?.value||'';
+  const date=document.getElementById('ret2-date')?.value||_gpDayStr();
+  const dateMsg=_gpRetDateProblem(p,date);if(dateMsg){showToast(dateMsg,true);return;}
   const notes=(document.getElementById('ret2-notes')?.value||'').trim();
   const r=await _gpReturnOp('record',p.id,{qty,date,notes});
   if(!r.ok){showToast(r.error||'Not saved.',true);return;}
   _gpApplyReturnOp(r.plan,r);
-  try{await logActivity('Return recorded',`${r.id} — ${p.id} +${qty} ${_gpRetUnitKey(p)} (${r.plan.newBack}/${r.plan.state.sent}) ${r.plan.status} by ${session.name}`);}catch(e){}
+  try{await logActivity('Return recorded',`${r.id} — ${p.id} +${qty} ${_gpUnitLabel(p)} (${r.plan.newBack}/${r.plan.state.sent}) ${r.plan.status} by ${session.name}`);}catch(e){}
   showToast(_gpRetDoneText('record',r.plan,r.id));
   _gpRenderOutstanding();renderReturnsList();
   if(r.plan.closed){_gpRetSelGp=null;const c=document.getElementById('gp-ret-form-card');if(c)c.style.display='none';}
@@ -1499,7 +1620,7 @@ function renderReturnsList(){
     const isVoid=_gpRetIsVoid(r),legacy=_gpRetIsLegacy(r);
     const color=st==='Complete'?'#166534':(st==='Overage'?'#991b1b':(st==='Partial'?'#92400e':(st==='Incomplete Lot'?'#991b1b':'#6b7280')));
     const bg=st==='Complete'?'#dcfce7':(st==='Overage'?'#fee2e2':(st==='Partial'?'#fef3c7':(st==='Incomplete Lot'?'#fee2e2':'#f3f4f6')));
-    const uL=r.unit==='qty'?'':(' '+(r.unit||'pcs'));
+    const uL=r.unit==='qty'?'':(' '+_gpRetUnitLabel(r));
     const pend=_gpPendingFor('return',r.id);
     const pendBadge=pend?`<span title="${pend.action==='delete'?'Delete':'Edit'} pending approval" style="display:inline-block;background:var(--accent-warning-soft);color:var(--accent-warning);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px">${pend.action==='delete'?'Delete':'Edit'} pending</span>`:'';
     const cum=r.cumulative!=null?`${r.cumulative}/${r.sentQty||0}${uL}`:`${r.returnedQty||0}/${r.sentQty||0}${uL}`;
@@ -2145,6 +2266,17 @@ window._gpRestockIssue=_gpRestockIssue;
 //             request carries a copy). With no record at all the doc is simply
 //             deleted, as before.
 // Resolves {rolls,returned,restoredPartial,…} (rolls = 0 for a non-fabric pass).
+// The pieces already cut from a fabric issue's PO, read live: {pieces, po, stop}, or null when nothing is cut (or it is no issue to a PO).
+// stop: a PO on the new flow gets its cut and its issue together, so while it runs the issue cannot be taken back.
+async function _gpIssueCut(g){
+  if(!g||g.gpType!=='fabric'||!g.poId||(typeof gpeFacts==='function'&&!gpeFacts(g).issue))return null;
+  const mem=(typeof allPOs!=='undefined'&&allPOs||[]).find(p=>p&&p.id===g.poId),key=mem&&mem.fbKey||(/^PO-\d+$/.test(g.poId)?g.poId:null);
+  if(!key)return null;
+  const s=await getDoc(doc(db,'pos',key)),po=s&&s.exists()?s.data():null;if(!po)return null;
+  const m=po.cutBySize&&typeof po.cutBySize==='object'?po.cutBySize:po.cutQty,pieces=Object.values(m&&typeof m==='object'?m:{}).reduce((a,n)=>a+(Number(n)||0),0);
+  return pieces>0?{pieces,po,stop:po.flow===2&&po.poStatus!=='cancelled'}:null;
+}
+const _gpCutSay=(g,cut)=>`${g.poId} is already cut (${cut.pieces} pieces). Cut fabric cannot go back into stock as whole rolls.`;
 const _gpDeleteBusy=new Set();
 async function _gpDeleteGatePass(gpId,opts){
   opts=opts||{};
@@ -2154,6 +2286,8 @@ async function _gpDeleteGatePass(gpId,opts){
   _gpDeleteBusy.add(gpId);
   try{
     let out={rolls:0,returned:[],restoredPartial:[],alreadyInStock:[],elsewhere:[],skipped:[]};
+    const cut=await _gpIssueCut(gp);
+    if(cut&&(cut.stop||!opts.uncut))throw new Error(_gpCutSay(gp,cut)+(cut.stop?'':' If this fabric is really still uncut, delete the issue in Fabric, Issue Registry.'));
     if(gp&&gp.gpType==='fabric'&&_gpIssueCombos(gp).length){
       // A process pass that already has returns recorded: each return added NEW
       // rolls to stock, so putting the original rolls back as well would count
@@ -2181,6 +2315,12 @@ window._gpDeleteGatePass=_gpDeleteGatePass;
 //     roll that was skipped. Never silent. Result gets forced:true.
 function _gpCanForceDelete(){return !!session&&['afnan','ammar','mustafa'].includes(session.u);}
 async function _gpDeleteGatePassOverride(gpId,opts){
+  const g=allPasses.find(p=>p.id===gpId)||(opts&&opts.gp),cut=await _gpIssueCut(g);
+  if(cut&&!cut.stop){
+    if(!confirm(`${_gpCutSay(g,cut)}\n\nIs the fabric of ${gpId} really still whole and uncut? Only then press OK: its rolls go back into stock at full weight.`))throw new Error(gpId+' was kept. Nothing was changed.');
+    opts=Object.assign({},opts,{uncut:true});
+    await logActivity('Fabric issue of a cut PO',`${session.name} said the fabric of ${gpId} (${g.poId}) is still uncut and is deleting the issue`);
+  }
   try{return await _gpDeleteGatePass(gpId,opts);}
   catch(e){
     if(!(e&&e.code===FAB_ROLLS_UNAVAILABLE))throw e;
@@ -2201,6 +2341,8 @@ function _gpPendingFor(type,targetId){
   return allGPEditRequests.find(r=>r&&r.status==='pending'&&r.type===type&&r.targetId===targetId);
 }
 function _gpEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+// A typed value as an argument inside an onclick="..." attribute (quotes included).
+function _gpJsArg(v){return _gpEsc(JSON.stringify(String(v==null?'':v)));}
 
 function _fabInvKey(fabType,gsm,color){
   const t=(fabType||'').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');
@@ -2279,7 +2421,7 @@ function _gpRetModalState(r){
   const p=allPasses.find(x=>x&&x.id===r.gpNum);
   if(!p)return{p:null,text:'The pass '+_gpEsc(r.gpNum||'')+' is not loaded on this page. The save checks it on the server.'};
   const others=_gpBackSum(allReturns.filter(x=>x&&x.gpNum===p.id&&x.id!==r.id));
-  const st=_gpBackState(p,others),uL=_gpRetUnitKey(p)==='qty'?'units':_gpRetUnitKey(p);
+  const st=_gpBackState(p,others),uL=_gpUnitLabel(p);
   return{p,st,uL,text:`Sent <b>${_gpFmtQ(st.sent)} ${uL}</b> · back without this return <b>${_gpFmtQ(st.back)} ${uL}</b> · tolerance ±${_gpFmtQ(st.tol)} ${uL}. The save re-checks these on the server.`};
 }
 window.gpRetEdit=function(retId){
@@ -2331,6 +2473,7 @@ window.gpRetModalGo=async function(kind,retId){
   const input=kind==='void'
     ?{retId,reason:v('retv-reason')}
     :{retId,reason:v('rete-reason'),qty:parseFloat(v('rete-qty')),date:v('rete-date'),notes:v('rete-notes')};
+  if(kind==='edit'&&input.date!==String(r.date||'')){const m=_gpRetDateProblem(allPasses.find(x=>x&&x.id===r.gpNum),input.date);if(m){say(m);return;}}
   say('');
   const res=await _gpReturnOp(kind,r.gpNum,input);
   if(!res.ok){say(res.error||'Not saved.');showToast(res.error||'Not saved.',true);return;}
@@ -2550,7 +2693,7 @@ window.generateGPPdf=function(gpId){
     // Size table header
     pdf.setFillColor(26,26,46);pdf.rect(M,y,W-M*2,8,'F');
     pdf.setTextColor(255,255,255);pdf.setFontSize(9);pdf.setFont(undefined,'bold');
-    pdf.text('Size',M+4,y+5);pdf.text('Units (pcs)',M+40,y+5);pdf.text('Weight (kg)',M+90,y+5);
+    pdf.text('Size',M+4,y+5);pdf.text(`Units (${_gpUnitLabel(gp)})`,M+40,y+5);pdf.text('Weight (kg)',M+90,y+5);
     y+=8;pdf.setDrawColor(229,229,231);pdf.setLineWidth(0.3);
     (gp.items||[]).forEach(item=>{
       pdf.setTextColor(26,26,46);pdf.setFont(undefined,'normal');pdf.setFontSize(10);
@@ -2564,7 +2707,7 @@ window.generateGPPdf=function(gpId){
   const bw=(W-M*2)/3;
   const tots=isFabric
     ?[[_gpUnitNorm(gp.fabricUnit)==='m'?'Total Length':'Total Weight',`${gp.fabricQty||0} ${gp.fabricUnit||'kg'}`],['Rolls',`${gp.rollsCount||0}`],['Type',`Fabric`]]
-    :[['Total Units',`${gp.totalUnits||0} pcs`],['Total Weight',`${gp.totalWeight||0} kg`],['Total Boras',`${gp.boras||0}`]];
+    :[['Total Units',`${gp.totalUnits||0} ${_gpUnitLabel(gp)}`],['Total Weight',`${gp.totalWeight||0} kg`],['Total Boras',`${gp.boras||0}`]];
   tots.forEach(([lbl,val],i)=>{
     pdf.setTextColor(107,114,128);pdf.setFontSize(8);pdf.setFont(undefined,'bold');pdf.text(lbl,M+bw*i+bw/2,y+8,{align:'center'});
     pdf.setTextColor(26,26,46);pdf.setFontSize(14);pdf.text(val,M+bw*i+bw/2,y+18,{align:'center'});
@@ -2586,7 +2729,7 @@ window.generateGPPdf=function(gpId){
 window.generateJobSheetPDF=function(jobId){
   const j=allPrintingJobs.find(x=>x._id===jobId);
   if(!j){showToast('Job not found.',true);return;}
-  const recipe=allRecipes.find(r=>r._id===j.recipeId);
+  const recipe=_embJobRecipe(j);
   const jt=inferJobType(j);
   const meta=JOB_TYPES[jt]||JOB_TYPES.printing;
   if(window.__usePrintEngine&&typeof window.printDocument==='function'){

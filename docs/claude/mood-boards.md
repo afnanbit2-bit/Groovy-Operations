@@ -88,7 +88,10 @@ reorder/type-change a block) call `_notesRerenderBlocks()` (scoped to the
 caret. Autosave is debounced ~900ms after the last edit
 (`_notesSaveDebounced`/`_notesSaveNow`), flushed immediately on navigating
 back or on a discrete action (checkbox toggle, image upload, visibility
-change, delete).
+change, delete), and when the page is left or hidden (`_notesFlush`). The browser can
+cut that last write off, so `_notesFlush` first puts the text in localStorage
+(`groovy-notes-draft`, one draft, with the uid); the next `loadNotesData()`
+finishes the save if the page was not saved since (`_notesDraftRestore`).
 
 **Autosave opts out of the shared blocking "Saving…" overlay** (Sept 2026
 fix — Afnan reported it popping up on every single card drag in Mood

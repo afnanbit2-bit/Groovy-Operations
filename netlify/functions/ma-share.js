@@ -304,6 +304,9 @@ async function handle(event, nowMs) {
   return lib.fail(405, 'method', 'GET or POST only.', { Allow: 'GET, POST' });
 }
 
-exports.handler = event => handle(event, Date.now());
+const handler = event => handle(event, Date.now());
 exports._handle = handle;
 exports._test = { shareState, pktDate, checkSubject, checkTo, cleanFilename, SHARE_PATH, TOKEN_RE, MAX_SHARE_DAYS, PREVIEW_UA };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

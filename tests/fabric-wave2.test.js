@@ -21,8 +21,6 @@
      7  (wave 2b) 'm' is metres in the gate-pass edit label, the edit totals, the
         legacy PDF label and the outward fabric picker — read-only, nothing stored
         is rewritten.
-     8  (wave 2b) Delete-all with many refused issues: the toast names the first 3
-        and "and N more"; the activity log keeps the full list with the rolls.
 
    The Firestore stand-in is a real transaction (writes buffered, applied only if
    the callback resolves), so "nothing was written" is something this file can
@@ -262,6 +260,26 @@ module.exports=async function(){
     s.eq('fabric 2 now back in stock',rollOf(a,K2,'B1').status,'in_stock');
   }
 
+  s.section('2 — a PO that is already cut: its fabric does not go back into stock by itself');
+  {
+    const cutPO=x=>Object.assign({id:'PO-7',cutQty:{S:20,M:30},currentStage:'stitching'},x);
+    const make=(po,yes)=>{const a=app({globals:{getDoc:async r=>({exists:()=>a.fs.store.has(r.path),data:()=>clone(a.fs.store.get(r.path))}),confirm:m=>{a.state.confirms.push(String(m));return yes||!/still whole and uncut|Save it anyway/.test(m);}}});
+      seedIssued(a);a.fs.store.set('pos/PO-7',po);return a;};
+    let a=make(cutPO({flow:2}),true);await a.run("window.fabRegDeleteOne('GP-010')");
+    s.ok('new flow, running: refused, whatever is answered',a.fs.store.has('gatepasses/GP-010')&&rollOf(a,K1,'A1').status==='issued'&&/already cut \(50 pieces\)/.test(lastToast(a)),lastToast(a));
+    a=make(cutPO(),false);await a.run("window.fabRegDeleteOne('GP-010')");
+    s.ok('older PO: it asks if the fabric is still uncut; No keeps everything',a.fs.store.has('gatepasses/GP-010')&&rollOf(a,K1,'A1').status==='issued'&&/was kept/.test(lastToast(a)),lastToast(a));
+    a=make(cutPO(),true);await a.run("window.fabRegDeleteOne('GP-010')");
+    s.ok('Yes puts the rolls back, and the answer is in the log',!a.fs.store.has('gatepasses/GP-010')&&rollOf(a,K1,'A1').status==='in_stock'&&a.state.activity.some(x=>/still uncut/.test(x.detail)));
+    a=make(cutPO({flow:2,poStatus:'cancelled'}),true);await a.run("window.fabRegDeleteOne('GP-010')");s.ok('a cancelled PO of the new flow asks too',!a.fs.store.has('gatepasses/GP-010'));
+    a=make(cutPO(),true);const r=await attempt(a.run("_gpDeleteGatePass('GP-010')"));s.ok('the Gate Pass page cannot go around it',!!r.err&&/Issue Registry/.test(r.err.message));
+    a=make(cutPO({cutQty:{S:0}}),false);await a.run("window.fabRegDeleteOne('GP-010')");s.ok('not cut yet: deleted without that question',!a.fs.store.has('gatepasses/GP-010'));
+    // the registry edit
+    const edit=async(yes,b)=>{const x=make(cutPO(),yes);x.ctx._fabPoIsFlow2Fresh=async()=>false;x.run('_fabPoIsFlow2Fresh=async()=>false');['po:PO-7','article:Tee','code:GST1','cutmaster:Hassan'].forEach(f=>{const[k,v]=f.split(':');x.el('fed-'+k).value=v;});x.run("_fabEditSizes=[{size:'S',bundles:'"+b+"'}];_fabEditFabUsed=10;_fabEditSync=()=>{}");await x.run("window._fabRegSaveEdit('GP-010')");return x;};
+    let e=await edit(false,'300-278');s.ok('an edit that does not match the cut asks, and No saves nothing',e.state.confirms.some(c=>/cut with 50 pieces/.test(c)&&/say 578/.test(c))&&!e.fs.store.get('gatepasses/GP-010').editedAt);
+    e=await edit(false,'25-25');s.ok('one that matches is saved without a question',!e.state.confirms.length&&e.fs.store.get('gatepasses/GP-010').cutQty===50,J([e.state.confirms,lastToast(e)]));
+  }
+
   s.section('2 — the role gate for skipping unrecoverable rolls lives in the restock path');
   {
     const a=app({session:{uid:'u9',name:'Arfat',u:'arfat',role:'manager',email:'arfat@groovy.op'}});
@@ -281,20 +299,15 @@ module.exports=async function(){
     s.ok('and then the pass is deleted',!b.fs.store.has('gatepasses/GP-010'));
   }
 
-  s.section('2 — Delete all: an issue that cannot be restocked is left alone and listed');
+  s.section('2 — Reports: what each PO used');
   {
-    const a=app();
-    seedIssued(a);
-    a.fs.store.get('fabric_inventory/'+K2).rolls=[];
-    const ok2={id:'GP-011',ts:4000,gpType:'fabric',poId:'PO-8',fabricUnit:'kg',fabricType:'Jersey',fabricGsm:220,fabricColor:'Black',rollCodes:['A9'],partialRolls:[],
-      fabrics:[{inventoryKey:K1,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['A9']}]};
-    a.fs.store.get('fabric_inventory/'+K1).rolls.push(roll('A9',7,{status:'issued',issuedTo:'GP-011'}));
-    a.fs.store.set('gatepasses/GP-011',clone(ok2));a.ctx.allPasses.push(clone(ok2));
-    await a.run('window.fabRegDeleteAll()');
-    s.ok('the restockable issue is deleted',!a.fs.store.has('gatepasses/GP-011'));
-    s.ok('the one with a missing roll is kept',a.fs.store.has('gatepasses/GP-010'));
-    s.ok('and named in the toast',/GP-010/.test(lastToast(a)),lastToast(a));
-    s.ok('its roll is named in the activity log (the toast carries issue numbers only)',a.state.activity.some(x=>x.action==='Fabric issues cleared'&&/GP-010 \(B1\)/.test(x.detail)),J(a.state.activity));
+    const a=app(),i=(o)=>Object.assign({status:'issued',issuedPO:'PO-7'},o);
+    J1(a,[roll('A1',10,i()),roll('A2',20,i({consumedWeight:15,returnedRemnant:'A2-R'})),roll('A3',9,i({consumedWeight:0,returnedRemnant:'A3-R'})),roll('A4',5,{consumptionLog:[{po:'PO-8',weight:3}]}),roll('A5',8,{issuedPO:'PO-9'})]);
+    T2(a,[roll('B1',105,{status:'issued',issuedPO:'PO-7',unit:'meters'})],null,'meters');
+    s.eq('a whole roll is used in full, a rest that came back is not; metres on their own row; a roll back in stock is nobody\'s',
+      J(a.run('_fabUsedByPO()').map(x=>[x.po,x.unit,x.issued,x.used,x.returned])),J([['PO-8','kg',3,3,0],['PO-7','kg',39,25,14],['PO-7','m',105,105,0]]));
+    a.ctx.allFabricMovements.push({ts:Date.now(),type:'in',subtype:'receipt',qty:30,unit:'kg',rollCodes:['x']},{ts:Date.now(),type:'in',subtype:'receipt',qty:105,unit:'meters',rollCodes:['y']});
+    const h=a.run('renderFabricReportsTab()');s.ok('the tiles do not add kilos to metres',/30\.0<span[^>]*> kg</.test(h)&&/105\.0<span[^>]*> m</.test(h)&&!/135\.0/.test(h));s.ok('nothing is called wastage',!/astage/.test(h));
   }
 
   // ═══ 3 — one unit for metres ═══════════════════════════════════════════
@@ -602,38 +615,14 @@ module.exports=async function(){
     const m=listed('meters');
     s.ok("a 'meters' pass lists the 'm' bucket AND the 'meters' bucket",m.includes(K2)&&m.includes('drill__200gsm__grey'),m);
     s.ok('and not the kg bucket',!m.includes(K1),m);
+    const e=app();e.run("_gpType='fabric_kg'");let reads=0;
+    e.ctx.collection=(_d,n)=>n;e.ctx.getDocs=async n=>{reads++;return{docs:[{id:K1,data:()=>({fabType:'Jersey',gsm:220,color:'Black',unit:'kg',totalWeight:9,rolls:[]})}]};};
+    e.run("allFabricInventory=[];_populateFabStockSelect('kg')");
+    s.ok('stock not loaded yet: it says loading, never "No fabric in stock"',/Loading the fabric/.test(e.el('gp-fab-stock').innerHTML)&&!/No fabric/.test(e.el('gp-fab-stock').innerHTML));
+    e.el('gp-fab-stock').value='';await e.run('_gpLoadFabStock()');
+    s.ok('one read fills the list',reads===1&&e.el('gp-fab-stock').innerHTML.includes(K1),e.el('gp-fab-stock').innerHTML);
     const k=listed('kg');
     s.ok('a kg pass lists only kg buckets',k.includes(K1)&&!k.includes(K2),k);
-  }
-
-  // ═══ 8 — Delete all: a capped toast, the full list in the log (wave 2b) ═
-  s.section('8 — the delete-all toast names the first 3 refused issues, then "and N more"');
-  {
-    const mk=(a,n)=>{
-      J1(a,[]);                                              // the bucket exists but holds none of the issued rolls
-      for(let i=1;i<=n;i++){
-        const id='GP-1'+String(i).padStart(2,'0');
-        const g={id,ts:9000-i,gpType:'fabric',poId:'PO-7',fabricUnit:'kg',fabricType:'Jersey',fabricGsm:220,fabricColor:'Black',inventoryKey:K1,rollCodes:['X'+i],partialRolls:[],
-          fabrics:[{inventoryKey:K1,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['X'+i]}]};
-        a.fs.store.set('gatepasses/'+id,clone(g));a.ctx.allPasses.push(clone(g));
-      }
-    };
-    const a=app();mk(a,6);
-    await a.run('window.fabRegDeleteAll()');
-    const t=lastToast(a);
-    s.ok('the first three issue numbers are named',['GP-101','GP-102','GP-103'].every(k=>t.includes(k))||['GP-106','GP-105','GP-104'].every(k=>t.includes(k)),t);
-    s.ok('"and 3 more" closes the list',/and 3 more/.test(t),t);
-    s.eq('exactly 3 issue numbers appear',(t.match(/GP-1\d\d/g)||[]).length,3);
-    s.ok('the toast says where the full list is',/Activity Log/.test(t),t);
-    s.ok('it stays short (under 160 characters)',t.length<160,t.length+': '+t);
-    const log=a.state.activity.find(x=>x.action==='Fabric issues cleared');
-    s.ok('the activity log keeps ALL six, each with its rolls',!!log&&[1,2,3,4,5,6].every(i=>log.detail.includes(`GP-10${i} (X${i})`)),log&&log.detail);
-    s.eq('nothing was deleted (all refused)',a.fs.keys('gatepasses/').length,6);
-    const b=app();mk(b,3);
-    await b.run('window.fabRegDeleteAll()');
-    s.ok('exactly 3 refused: all named, no "and N more"',!/more/.test(lastToast(b))&&(lastToast(b).match(/GP-1\d\d/g)||[]).length===3,lastToast(b));
-    s.eq('_fabRefusedToast([]) is empty',a.run('_fabRefusedToast([])'),'');
-    s.eq('_fabRefusedToast with 4 → 3 + "and 1 more"',a.run("_fabRefusedToast(['a','b','c','d'])"),'a; b; c and 1 more');
   }
 
   return s;

@@ -22,3 +22,5 @@
 - **Holds:** `order_holds/{order name without #}` = `{order, reason, expectedDate, note, setBy, setAt}`. Rule patch and README: `/mnt/project-files/hrm/order-holds-rules/`; the repo `firestore.rules` carries the same block. Publish the rule BEFORE the rollout; until then the form says "Holds are not enabled yet".
 - **Sync time:** "Courier data last synced" = older of `postex_sync_meta/last_run.lastSuccessAt` and `shopify_sync_meta/order_sync.last_success_at`.
 - **Not verified:** the real `orderDetail` text shapes in production (only the two shapes above are handled), the `in` query on `shopify_line_items` against live rules, live Shopify payload (field names modelled on the REST docs), real PostEx date formats (naive times are read as PKT), real Firestore, rules in an emulator, Safari, a real phone.
+
+- **Dec 2026:** a hold on an order the app cannot find, or with a past expected date, asks first (a failed read asks nothing). `orderDeliveryDate` counts as a delivery only on a delivered parcel, because PostEx also fills it on returned ones.

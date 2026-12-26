@@ -108,9 +108,22 @@ function rollupStatus(statuses) {
   if (statuses.has("archived")) return "archived";
   return "unknown";
 }
+const NO_SIZE = "ONE";   // the `variants` key of an article with no size (caps)
+// {size: [variants]} -> {size: variant}. When two variants share a size, the one on sale comes first and the rest are kept in `also`.
+function variantsBySize(bySize) {
+  const rank = { active: 0, draft: 1 };
+  const out = {};
+  for (const size of Object.keys(bySize)) {
+    const [first, ...rest] = bySize[size]
+      .sort((a, b) => (rank[a.status] ?? 2) - (rank[b.status] ?? 2))
+      .map(({ status, ...v }) => v);
+    out[size] = rest.length ? { ...first, also: rest } : first;
+  }
+  return out;
+}
 
 // ── Handler ─────────────────────────────────────────────────────
-exports.handler = async function () {
+const handler = async function () {
   const start = Date.now();
   const required = [
     "SHOPIFY_CLIENT_ID",
@@ -154,6 +167,7 @@ exports.handler = async function () {
 
     for (const product of products) {
       const imageUrl = (product.image && product.image.src) || "";
+      const pictures = new Map((product.images || []).map((i) => [i.id, i.src || ""]));
       const codesInProduct = new Set();
       const foreign = [];
       const { ok, o1Name, o2Name } = checkOptions(product);
@@ -172,6 +186,8 @@ exports.handler = async function () {
       }
 
       for (const v of product.variants || []) {
+        // The variant's own picture: a product with two codes has one per colour.
+        const ownImage = pictures.get(v.image_id) || "";
         const ref = db.collection("shopify_products").doc(String(v.id));
         batch.set(ref, {
           sku: v.sku || "",
@@ -182,7 +198,7 @@ exports.handler = async function () {
           option3: v.option3 || "",
           price: parseFloat(v.price) || 0,
           inventory_item_id: v.inventory_item_id || null,
-          image_url: imageUrl,
+          image_url: ownImage || imageUrl,
           product_type: product.product_type || "",
           tags: (product.tags || "")
             .split(",")
@@ -222,7 +238,7 @@ exports.handler = async function () {
           codesInProduct.add(parsed.code);
           let r = rollup.get(parsed.code);
           if (!r) {
-            r = { code: parsed.code, statuses: new Set(), productIds: new Set(), productTitles: new Set(), variantCount: 0, sizes: new Set(), imageUrl: "" };
+            r = { code: parsed.code, statuses: new Set(), productIds: new Set(), productTitles: new Set(), variantCount: 0, sizes: new Set(), variants: {}, ownImage: "", imageUrl: "" };
             rollup.set(parsed.code, r);
           }
           r.statuses.add(product.status || "");
@@ -230,6 +246,12 @@ exports.handler = async function () {
           r.productTitles.add(product.title || "");
           r.variantCount++;
           if (parsed.size) r.sizes.add(parsed.size);
+          const size = parsed.size || NO_SIZE;
+          (r.variants[size] = r.variants[size] || []).push({
+            status: product.status || "", variant_id: String(v.id), product_id: String(product.id),
+            sku: String(v.sku).trim(), barcode: String(v.barcode || "").trim(), price: parseFloat(v.price) || 0,
+          });
+          if (!r.ownImage) r.ownImage = ownImage;
           if (!r.imageUrl && imageUrl) r.imageUrl = imageUrl;
         }
 
@@ -248,6 +270,7 @@ exports.handler = async function () {
           product_id: String(product.id), title: product.title || "", status: product.status || "",
           product_type: product.product_type || "", image_url: imageUrl,
           reason: foreign.length ? "foreign_sku" : "no_sku", sku_sample: foreign[0] || "",
+          variant_ids: (product.variants || []).map((v) => String(v.id)),   // the library finds this product's stock by these
         });
       }
     }
@@ -256,6 +279,7 @@ exports.handler = async function () {
     if (hdb && hInBatch > 0) await hbatch.commit();
 
     // ── Article rollup: write every code seen, delete the ones that vanished ──
+    // A page that fails throws in fetchAllProducts, so this runs only after every page was read.
     const existing = await db.collection("shopify_articles").get();
     const seen = new Set();
     let rbatch = db.batch(), rn = 0, articlesWritten = 0, articlesDeleted = 0;
@@ -263,7 +287,7 @@ exports.handler = async function () {
     for (const r of rollup.values()) {
       seen.add(r.code);
       const sizes = Array.from(r.sizes);
-      rbatch.set(db.collection("shopify_articles").doc(r.code), {
+      const data = {
         code: r.code,
         status: rollupStatus(r.statuses),
         statuses: Array.from(r.statuses),
@@ -272,9 +296,12 @@ exports.handler = async function () {
         variant_count: r.variantCount,
         sizes_seen: sizes,
         size_axis: sizeAxisOf(sizes),
-        image_url: r.imageUrl,
+        variants: variantsBySize(r.variants),
+        image_url: r.ownImage || r.imageUrl,
         last_seen_at: now,
-      });
+      };
+      // mergeFields, not merge: each field named here is replaced whole (a removed size goes), any other field on the doc is kept.
+      rbatch.set(db.collection("shopify_articles").doc(r.code), data, { mergeFields: Object.keys(data) });
       articlesWritten++;
       if (++rn >= BATCH_LIMIT) await flushRollup();
     }
@@ -338,3 +365,6 @@ exports.handler = async function () {
 
 // Exposed for tests/catalog-sync.test.js only.
 exports._test = { parseArticleSku, sizeAxisOf, rollupStatus };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

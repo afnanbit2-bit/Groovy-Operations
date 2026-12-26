@@ -109,6 +109,9 @@ module.exports=async function(){
     s.ok('the hold is known to the data layer',d.a.run("phPoOnHold('PO-120')")===true);
     s.ok('a hold: Make live is OFF and the reason is said in words; Save and typing are still there',!!btnWith(d,/Data complete: make PO live/)&&btnWith(d,/Data complete: make PO live/).disabled===true&&/A manager has put this PO on hold/.test(textOf(byId(d,'poe-rail')))&&!!byId(d,'poe-cut-S'));
     s.ok('and the On hold chip is in the bar, with its glyph class and word',/On hold/.test(textOf(d.host())));
+    const h=await K.boot({entry:K.GOOD,marks:{marks:{hold:{reason:'waiting for trims'}}}});h.open();
+    await new Promise(r=>setTimeout(r,20));
+    s.ok('opened with the marks not read before: the screen reads them itself and shows the hold',/On hold/.test(textOf(h.host()))&&btnWith(h,/Data complete: make PO live/).disabled===true);
     const g=await K.boot({entry:{sizes:{S:'20',M:'20'},split:{S:[20],M:[20]},master:'Alam',rolls:[K.GOOD.rolls[0]]}});g.open();
     s.ok('outside the gate: the rail says so, Make live is off, and "Ask a manager" is offered',/outside 70-130/.test(textOf(byId(g,'poe-rail')))&&btnWith(g,/Data complete: make PO live/).disabled===true&&!!btnWith(g,/Ask a manager to approve this cut/));
     btnWith(g,/Ask a manager to approve this cut/).onclick();

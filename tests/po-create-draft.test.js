@@ -169,6 +169,11 @@ module.exports=async function(){
     s.ok('Arfat pressing the handler is refused, nothing written',snap(ar)===b2);
     const nf=boot();fill(nf);nf.a.el('po-fabric').value='';const b3=snap(nf);
     await nf.a.run('window.poCreateSubmit()');
+    // the trims of the product: the request gets the sizes, for trims that differ by size
+    const trims=async items=>{const t=boot();t.f.put('trim_templates/T1',{productCode:'GHD012',items});fill(t);t.a.run('globalThis.__req=[];_createPoIssueRequest=async(po,tpl)=>{__req.push([po,tpl._id]);};');await t.a.run('window.poCreateSubmit()');return clone(t.a.run('__req'));};
+    const rq=await trims([{itemCode:'L1',qtyPerPiece:1}]);
+    s.ok('a product with trims: one request, with the PO, its quantity and its sizes',rq.length===1&&rq[0][0].id==='PO-121'&&Number(rq[0][0].qty)===120&&rq[0][0].sizes.XL===20&&rq[0][1]==='T1',J(rq));
+    s.ok('a product whose trims were all removed: no empty request',(await trims([])).length===0);
     s.ok('a missing field is refused on the form before any upload',snap(nf)===b3&&nf.a.state.toasts.some(t=>/Fabric type required/.test(String(t&&t.msg||t))));
   }
 

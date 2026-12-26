@@ -10,8 +10,12 @@
    js/embellishments.js keeps the cancelled ones out of its lists and never
    re-creates a job for a cancelled PO.
 
+   Also here: the fabric rolls HELD for the PO (25 Dec 2026). They go back in
+   stock only when the person says they are all uncut, checked on live stock.
+
    DRIVES window.cancelPO against the real js/shared.js, js/pos.js and
-   js/embellishments.js and an in-memory Firestore whose transactions are
+   js/embellishments.js (the rolls part: js/gatepass.js and js/fabric.js too)
+   and an in-memory Firestore whose transactions are
    all-or-nothing and enforce "every read before every write". It proves the
    logic, not what the live Firestore does and not how it looks on a screen.
    ───────────────────────────────────────────────────────────────────────── */
@@ -27,7 +31,7 @@ const ESC_SRC=fs.readFileSync(path.join(ROOT,'js/gatepass.js'),'utf8').match(/fu
 
 function fakeFirestore(seed){
   const store=new Map(Object.entries(seed||{}).map(([k,v])=>[k,JSON.parse(J(v))]));
-  const fail={commit:null,read:null,cached:null};
+  const fail={commit:null,read:null,cached:null};let auto=0;
   const log={commits:[],attempts:0,deleted:[],updates:[],afterJobQuery:null,jobQueries:0};
   const snap=p=>({exists:()=>store.has(p),data:()=>store.has(p)?JSON.parse(J(store.get(p))):undefined});
   const apply=w=>{
@@ -39,7 +43,7 @@ function fakeFirestore(seed){
   };
   const globals={
     db:{},
-    doc:(db,col,id)=>({path:col+'/'+id,col,id}),
+    doc:(db,col,id)=>col===undefined?{path:db.col+'/auto'+(++auto),col:db.col,id:'auto'+auto}:{path:col+'/'+id,col,id},
     collection:(db,col)=>({col}),
     where:(f,op,v)=>({f,op,v}),orderBy:()=>({}),limit:()=>({}),
     query:(c,...cs)=>({col:c.col,cs}),
@@ -88,10 +92,9 @@ const job=(id,poNumber,extra)=>Object.assign({poId:id,poNumber,articleCode:'GD00
 function mkApp(seed,opts){
   opts=opts||{};
   const db=fakeFirestore(seed);
-  const a=loadApp({files:FILES,currentPage:'dashboard',globals:Object.assign({},db.globals,{
+  const a=loadApp({files:opts.files||FILES,currentPage:'dashboard',globals:Object.assign({},db.globals,{
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
     _poEmbellishment:null,
-    fabReleaseForPO:async()=>0,
     confirm:()=>true,
     prompt:()=>opts.prompt===undefined?'Buyer pulled the order':opts.prompt
   },opts.globals||{})});
@@ -244,6 +247,107 @@ module.exports=async function(){
     a.run('window.__ok='+J(po(77,{embellishment:emb})));
     const r3=await a.run('embOnCuttingDone(window.__ok,{S:50})');
     s.ok('a live PO still gets its job',!!r3&&r3.poNumber==='PO-077');
+  }
+
+  /* ── The fabric rolls held for the PO: real js/gatepass.js engine + js/fabric.js fabReleaseForPO ── */
+  const K1='jersey__220gsm__black',K2='rib__250gsm__black';
+  const roll=(rollCode,weight,x)=>Object.assign({rollCode,weight,unit:'kg',status:'in_stock'},x||{});
+  const held=(c,w,id)=>roll(c,w,{status:'reserved',reservedPO:id||'PO-010'});
+  const STOCK=()=>({
+    [K1]:{key:K1,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rolls:[held('A1',20),held('A2',15),held('A3',9,'PO-011'),roll('A4',30,{status:'issued',issuedPO:'PO-010',issuedTo:'GP-1'}),roll('A5',7,{partiallyConsumed:true,originalWeight:20,consumptionLog:[{po:'PO-010',weight:13}]})]},
+    [K2]:{key:K2,fabType:'Rib',gsm:250,color:'Black',unit:'kg',rolls:[held('RB1',4)]}
+  });
+  // yes: the answer to the uncut question. live: what the server holds when it differs from this page's memory.
+  const mkRolls=(yes,o)=>{
+    o=o||{};
+    const mem=o.mem||STOCK(),live=o.live||mem,seed=seedFor(o.po?{'pos/PO-010':o.po}:{});
+    Object.keys(live).forEach(k=>{seed['fabric_inventory/'+k]=live[k];});
+    const asked=[];
+    const a=mkApp(seed,{files:FILES.slice(0,3).concat('js/gatepass.js','js/fabric.js','js/embellishments.js'),session:o.session,globals:{confirm:m=>{asked.push(String(m));return yes;}}});
+    a.run('globalThis.fabReleaseForPO=window.fabReleaseForPO');   // in a browser window.X IS the global
+    a.run('allPOs='+J([o.po||po(10)])+';allFabricMovements=[];allFabricInventory='+J(Object.keys(mem).map(k=>Object.assign({_id:k},mem[k]))));
+    a.asked=asked;
+    a.r=c=>{let x;[K1,K2].forEach(k=>{x=x||a.db.get('fabric_inventory/'+k).rolls.find(r=>r.rollCode===c);});return x;};
+    a.stock=()=>J([K1,K2].map(k=>a.db.get('fabric_inventory/'+k)));
+    a.moves=()=>[...a.db.store.keys()].filter(k=>k.indexOf('fabric_movements/')===0).map(k=>a.db.get(k));
+    a.page=()=>{a.run('currentPage="po-detail";viewingPO="PO-010";renderDetailPage()');return a.el('main-content').innerHTML;};
+    a.said=()=>a.toasts().join('|');
+    return a;
+  };
+  const cancel=a=>a.run('window.cancelPO("PO-010","PO-010")');
+  const CANCELLED=po(10,{poStatus:'cancelled',currentStage:null,cancelledBy:'Afnan',cancelledReason:'old'});
+
+  s.section('held rolls: "Yes" puts them back in stock, after the cancel, in one transaction');
+  {
+    const a=mkRolls(true),before=STOCK();
+    await cancel(a);
+    s.eq('the PO is cancelled',a.db.get('pos/PO-010').poStatus,'cancelled');
+    s.eq('asked once',a.asked.length,1);
+    s.ok('the question names exactly this PO\'s held rolls',/3 fabric roll\(s\).*\nA1, A2, RB1\n/.test(a.asked[0]),a.asked[0]);
+    s.eq('all three (two fabrics) are in stock at the saved weight, no longer held',J(['A1','A2','RB1'].map(c=>[a.r(c).status,a.r(c).reservedPO||null,a.r(c).weight])),J([['in_stock',null,20],['in_stock',null,15],['in_stock',null,4]]));
+    s.eq('another PO\'s held roll, an issued roll and a partly used roll are not touched',J(['A3','A4','A5'].map(a.r)),J(before[K1].rolls.slice(2)));
+    s.ok('one commit holds both fabrics, after the cancel commit',a.db.log.commits.length===2&&a.db.log.commits[1].filter(x=>/^set:fabric_inventory/.test(x)).length===2,J(a.db.log.commits));
+    s.ok('the stock log says cancelled, not deleted',a.moves().length===2&&a.moves().every(m=>m.type==='release'&&m.note==='Put back in stock — PO PO-010 cancelled'),J(a.moves()));
+    s.ok('the toast says so',/PO-010 cancelled ✓.*3 fabric roll\(s\) put back in stock\./.test(a.said()),a.said());
+    s.ok('the PO page has no button any more',a.page().indexOf('poPutRollsBack')<0);
+  }
+
+  s.section('held rolls: "No / not sure" keeps them held; none held = not asked');
+  {
+    const a=mkRolls(false),b0=a.stock();
+    await cancel(a);
+    s.eq('the PO is cancelled',a.db.get('pos/PO-010').poStatus,'cancelled');
+    s.ok('no stock change, no stock log row',a.stock()===b0&&a.moves().length===0);
+    s.ok('the toast says they are held and where to free them',/3 fabric roll\(s\) are still held for it\..*open this PO and press "Put held rolls back in stock"/.test(a.said()),a.said());
+    const only=STOCK();only[K1].rolls=only[K1].rolls.slice(2);only[K2].rolls=[];
+    const n=mkRolls(true,{mem:only}),n0=n.stock();
+    await cancel(n);
+    s.ok('a PO with only issued / used rolls: cancelled, no question, stock untouched',n.db.get('pos/PO-010').poStatus==='cancelled'&&n.asked.length===0&&n.stock()===n0&&!/fabric roll/.test(n.said()),n.said());
+  }
+
+  s.section('held rolls: the page is stale, or the release fails: the cancel stands and nothing is claimed');
+  {
+    const live=STOCK();live[K1].rolls[0]=roll('A1',20,{status:'issued',issuedPO:'PO-010',issuedTo:'GP-2'});live[K1].rolls[1].reservedPO='PO-011';
+    const a=mkRolls(true,{live}),b0=a.stock();
+    await cancel(a);
+    s.eq('stale: the PO is cancelled',a.db.get('pos/PO-010').poStatus,'cancelled');
+    s.ok('stale: no roll is moved, not even the one still held in the other fabric',a.stock()===b0&&a.moves().length===0);
+    s.ok('stale: the toast names the rolls and claims nothing',/PO-010 cancelled ✓.*NOT put back in stock \(no longer held for this PO: A1, A2\)/.test(a.said())&&!/roll\(s\) put back/.test(a.said()),a.said());
+    s.ok('no "put back" row in the activity log',!a.acts().some(x=>/put back/.test(x)),J(a.acts()));
+    const f=mkRolls(true),f0=f.stock();
+    f.db.fail.commit=p=>p.some(w=>/^fabric_inventory/.test(w.ref.path));
+    await cancel(f);
+    s.ok('refused by the database: cancelled, stock untouched, told plainly',f.db.get('pos/PO-010').poStatus==='cancelled'&&f.stock()===f0&&/cancelled ✓.*NOT put back in stock \(Missing or insufficient permissions\.\)/.test(f.said()),f.said());
+    f.run('allPOs[0]='+J(Object.assign({fbKey:'PO-010'},f.db.get('pos/PO-010'))));
+    s.ok('the button is on the page to try again',f.page().indexOf("window.poPutRollsBack('PO-010')")>0);
+    f.db.fail.commit=null;
+    await f.run('window.poPutRollsBack("PO-010")');
+    s.eq('and the second try frees them',J(['A1','A2','RB1'].map(c=>f.r(c).status)),J(['in_stock','in_stock','in_stock']));
+    const c=mkRolls(true),c0=c.stock();
+    c.db.fail.commit=()=>true;
+    await cancel(c);
+    s.ok('a cancel that FAILS frees nothing',c.db.get('pos/PO-010').poStatus!=='cancelled'&&c.stock()===c0,c.said());
+  }
+
+  s.section('held rolls: the button on a PO that was cancelled before');
+  {
+    const a=mkRolls(true,{po:CANCELLED}),h=a.page();
+    s.ok('the page names the rolls and has the button',/3 fabric roll\(s\) are still held for this PO: A1, A2, RB1/.test(h)&&h.indexOf('Put held rolls back in stock</button>')>0);
+    await a.run('window.poPutRollsBack("PO-010")');
+    s.ok('the same question, then only this PO\'s rolls are freed',a.asked.length===1&&/still uncut/.test(a.asked[0])&&a.r('A1').status==='in_stock'&&a.r('A3').status==='reserved'&&a.r('A4').status==='issued');
+    s.eq('the PO itself is not rewritten',J(a.db.get('pos/PO-010')),J(CANCELLED));
+    s.ok('the redrawn page has no button',a.el('main-content').innerHTML.indexOf('poPutRollsBack')<0);
+    const n=mkRolls(false,{po:CANCELLED}),n0=n.stock();
+    await n.run('window.poPutRollsBack("PO-010")');
+    s.eq('"No" changes nothing',n.stock(),n0);
+    const m=mkRolls(true,{po:CANCELLED,session:{uid:'u3',u:'arfat',name:'Arfat',role:'manager'}}),m0=m.stock();
+    s.ok('someone who cannot cancel sees no button',m.page().indexOf('poPutRollsBack')<0);
+    await m.run('window.poPutRollsBack("PO-010")');
+    s.ok('and calling it is refused',m.stock()===m0&&/Not authorized/.test(m.said()));
+    const l=mkRolls(true),l0=l.stock();
+    s.ok('a PO that is not cancelled has no button',l.page().indexOf('poPutRollsBack')<0);
+    await l.run('window.poPutRollsBack("PO-010")');
+    s.ok('and calling it does nothing',l.stock()===l0&&l.asked.length===0);
   }
 
   return s;

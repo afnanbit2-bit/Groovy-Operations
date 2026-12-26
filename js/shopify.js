@@ -5930,7 +5930,7 @@ const _SI_PO={
   readDays:120,        // the read: POs created in the last 120 days (single-field range query on ts, no index needed)
   readCap:400,         // safety cap on documents read
   expiryDays:45,       // ASSUMPTION: a PO that has not been seen arriving is assumed delivered or abandoned 45 days after it was created
-  jumpMin:5,           // ASSUMPTION: an arrival is an unexplained stock rise (stock change + units sold) of at least max(5, half the PO qty)
+  jumpMin:5,           // ASSUMPTION: an arrival is an unexplained stock rise (stock change + units sold) of at least max(5, half the PO's pieces: cut, or ordered until it is cut)
   jumpShare:0.5
 };
 let _siPoState='idle',_siPoPromise=null,_siPoByCode=new Map(),_siPoRead=0,_siPoVer=0,_siPoMemo=null;
@@ -5939,7 +5939,10 @@ function _siPoClean(id,d){
   if(!d)return null;
   // PO flow redesign, Phase 2: a flow:2 DRAFT (stored as reserved, no stage) is not stock on order; it counts from when data entry starts. Legacy POs are never skipped here.
   if(d.flow===2&&d.poStatus==='reserved'&&!d.currentStage)return null;
-  const code=_siCleanCode(_siCleanSku(d.code)),qty=Number(d.qty),day=_siAxDayOf(d.createdAt)||(typeof d.ts==='number'?_siAxDayOf(new Date(d.ts+5*3600000).toISOString()):'');
+  if(d.poStatus==='cancelled')return null;   // nothing is coming from a cancelled PO
+  // Once the cut is recorded the CUT pieces are what will arrive (js/ph-core.js phPoUnits: cutAt + cutQty, past the cutting stage); until then the ordered quantity.
+  const u=phPoUnits(d);
+  const code=_siCleanCode(_siCleanSku(d.code)),qty=u.basis==='cut'?u.units:Number(d.qty),day=_siAxDayOf(d.createdAt)||(typeof d.ts==='number'?_siAxDayOf(new Date(d.ts+5*3600000).toISOString()):'');
   if(!code||!(qty>0)||!isFinite(qty)||!day)return null;
   return{id:String(d.id||id),code,qty:Math.round(qty),day};
 }

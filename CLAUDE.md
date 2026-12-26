@@ -64,6 +64,7 @@ Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Fir
 
 - Bump `CACHE_VERSION` in `sw.js` on every change to a served file. On merge, read it on BOTH sides (a clean merge can hide identical numbers with different bytes), bump past both, and fetch `origin/main` again before pushing.
 - New `/js/*.js` file = a `<script src>` in `index.html` + an entry in `PRECACHE_URLS` in `sw.js` + a version bump.
+- New Netlify function: `const handler = async function (event) {...}` plus the two `../lib/fn-modern.js` lines at the end, never `exports.handler =` (one such file fails every deploy). See docs/claude/architecture.md, "Netlify functions".
 - Classic scripts share one lexical scope: prefix all globals per module; never name a `window.X=` handler after a top-level function.
 - Firestore rules: when asked for "the rules", paste the COMPLETE current `firestore.rules` (read the file fresh, never from memory). EVERY publish of `firestore.rules`, by either session, goes through the GitHub workflow `publish-firestore-rules` as a PATCH request (`node tools/rules/publish/propose.js ...`, then push the one request file); never `firebase deploy` from a computer, never the Console editor. Approving a run approves the patch: it is applied to whatever is live at release time. Protocol: docs/claude/rules-publish-protocol.md.
 - **Rules publishing (both sessions).** Afnan's and Ammar's sessions may both publish `firestore.rules` to `groovy-gatepass`; follow docs/claude/rules-publish-protocol.md every time:
@@ -94,9 +95,11 @@ Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Fir
 | Production Ops | docs/claude/production-ops.md | js/ph-*.js modules, marks, instructions, Urdu-first |
 | PO flow redesign (flow:2), PO print | docs/claude/po-flow.md | PO creation, data entry, make-live, PO printing |
 | QC Department | docs/claude/qc-department.md | QC phases/M0-M1 |
+| Product Library, the daily Shopify copy (`shopify_articles`) | docs/claude/product-library.md | js/product-library.js, js/product-library-edit.js, shopify-catalog-sync.js |
 | Pattern Hub | docs/claude/pattern-hub.md | js/patterns.js |
 | Profiles, type scale, dark mode | docs/claude/ui-profiles-theme.md | profile page, themes, font sizes |
 | Inventory Intelligence + restock | docs/claude/inventory-intel.md | js/shopify.js |
+| Shopify live sync (hidden, switch `SX_RUN`) | docs/claude/shopify-live-sync.md | netlify/lib/sx-*.js, shopify-gql.js, shopify-sync-*-background |
 | Payroll (cycles, phases A-E), shift timings | docs/claude/payroll.md | js/hrm.js, payroll-*.js, piece pay, purchases |
 | Gate Pass (all phases) | docs/claude/gate-pass.md | js/gatepass.js, gp-*.js |
 | Support order lookup (late list, holds, PKT due dates) | docs/claude/support-lookup.md | js/order-lookup.js, shopify-fulfil.js, order_holds |
