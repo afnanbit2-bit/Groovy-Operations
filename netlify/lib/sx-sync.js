@@ -23,7 +23,7 @@ const dayDoc = (d) => `${DAILY}/day_${d}`, closeDoc = (d) => `${DAILY}/close_${d
 const WRITES = [/^shopify_sync_meta\/(sync|sync_err|night)$/, /^shopify_article_summary\/(stock|pace|names|first)$/, /^shopify_article_daily\/((day|close)_\d{4}-\d\d-\d\d|(\d+|none)_\d{4})$/];
 
 const BUDGET = 720; // seconds; Netlify stops a background function at 900
-const BAD_KEPT = 500, BAD_TRIED = 20; // orders that do not add up: how many are remembered, and how many of them a run asks for again
+const BAD_TRIED = 20, BAD_MANY = 500; // orders that do not add up: ALL are remembered (`bad`), a run asks for 20 of them again; more than 500 are also said in sync_err
 const FMT = 2; // format of the order text (sx-count.js, picture). A marker without it was made by older code: everything is read once more
 const SEEN_KEPT = 300; // how many orders `seen` remembers
 const LOOK_BACK = 50 * 3600; // the night reads all changes of 50 hours: a change that Shopify shows up to 26 h late is then always met by the next night
@@ -80,6 +80,13 @@ const trim = (seen, to) => {
   return { seen: Object.fromEntries(l.slice(0, SEEN_KEPT)), seen_full: l.length > SEEN_KEPT };
 };
 
+// the orders that wait: { list for the marker, op that says so when they are many }. Never cut the list: the marker has passed these orders,
+// so one that is not in it is lost. Not a throw either: that would stop the stock too, for as long as Shopify refuses
+const waiting = (bad, sh, now) => ({
+  list: [...bad],
+  ops: bad.size > BAD_MANY ? [{ p: ERR, set: { err: `${bad.size} orders do not add up: all kept, asked again each run${sh.stats.edits_err ? ". Edits: " + sh.stats.edits_err : ""}`.slice(0, 200), err_at: now }, merge: true }] : [],
+});
+
 /* All sizes, with the holes explained: { got, bell, gone, gone1, note } or an error.
  * K = the last saved stock. Missing sizes are asked for by id. Still missing: up to 5% are kept once with the old number and
  * dropped the next time; over 5% the read is refused, until the same sizes are missing 4 runs in a row. */
@@ -131,8 +138,9 @@ async function body({ fs, sh, clock, cfg = {} }) {
   const move = m.fmt === FMT ? {} : { fmt: FMT, oc: dayStart(m.first_day), seen: {}, ...(m.pday ? { redo: dayStart(m.first_day), redo_to: null } : {}) };
   Object.assign(m, move);
   const save = async (ops, upd) => {
-    upd = Object.assign({}, move, upd);
-    const res = await fs.commit([...ops, U ? { p: SYNC, update: upd, guard: U } : { p: SYNC, create: Object.assign({}, m, upd) }]);
+    const wait = waiting(bad, sh, clock.now());
+    upd = Object.assign({}, move, upd, { bad: wait.list });
+    const res = await fs.commit([...ops, ...wait.ops, U ? { p: SYNC, update: upd, guard: U } : { p: SYNC, create: Object.assign({}, m, upd) }]);
     U = res[res.length - 1].writeTime;
     Object.assign(m, upd);
   };
@@ -168,13 +176,13 @@ async function body({ fs, sh, clock, cfg = {} }) {
     full = !p.next;
     if (full || clock.now() > end) break;
     after = p.next;
-    await save(days.ops(T), { rev: m.rev + 1, oc: last, orders_to: Math.max(m.orders_to, last), ...trim(seen, last), bad: [...bad].slice(0, BAD_KEPT) });
+    await save(days.ops(T), { rev: m.rev + 1, oc: last, orders_to: Math.max(m.orders_to, last), ...trim(seen, last) });
     days = new Days();
   }
 
   // 4 stock moves, the closing after midnight, OTHER so far, the stock record
   const to = full ? T0 : last;
-  const upd = { rev: m.rev + 1, v: Object.assign({}, m.v), orders_to: to, oc: to, ...trim(seen, to), bad: [...bad].slice(0, BAD_KEPT), gone: stock.gone, note: stock.note.slice(0, 5), bell: stock.bell };
+  const upd = { rev: m.rev + 1, v: Object.assign({}, m.v), orders_to: to, oc: to, ...trim(seen, to), gone: stock.gone, note: stock.note.slice(0, 5), bell: stock.bell };
   if (full) upd.ready = true;
   const ops = [];
   let turned = false;
@@ -276,7 +284,8 @@ async function nightBody({ fs, sh, clock, cfg = {} }) {
   const readDay = (d) => readAll((a) => sh.ordersMade(dayStart(d), dayStart(d) + DAY, a));
   const saveRead = async (upd) => {
     await countLate();
-    const res = await fs.commit([...days.ops(start), { p: NIGHT, set: { late }, merge: true }, { p: SYNC, update: Object.assign({ rev: ++rev, bad: [...bad].slice(0, BAD_KEPT) }, upd), guard: U }]);
+    const wait = waiting(bad, sh, clock.now());
+    const res = await fs.commit([...days.ops(start), ...wait.ops, { p: NIGHT, set: { late }, merge: true }, { p: SYNC, update: Object.assign({ rev: ++rev, bad: wait.list }, upd), guard: U }]);
     U = res[res.length - 1].writeTime; days = new Days(); at = clock.now();
   };
   for (const d of again) if (d >= m.first_day) await readDay(d);
@@ -333,9 +342,7 @@ async function nightBody({ fs, sh, clock, cfg = {} }) {
   const got = await fs.getAll([...more.map(closeDoc), ...moreDays.map(dayDoc)]);
   more.forEach((d, i) => { if (got[i].exists) zOf.set(d, unpack(got[i].data().z)); });
   moreDays.forEach((d, i) => docOf.set(d, got[more.length + i].data() || {}));
-  // Shopify takes a deleted size out of its orders, so an order read again no longer explains its moves: its old rows stay
-  const redone = new Set(redo ? [] : oldCloses.map((x) => x.d)), K = redone.size ? unpack((await fs.get(STOCK)).data().z) : {};
-  for (const v of m.gone1 || []) delete K[v];
+  const redone = new Set(redo ? [] : oldCloses.map((x) => x.d)), news = []; // news = rows of an earlier night that would change
   let bal = nm.bal, balanced = 0;
   for (const x of closes) {
     const { d: D, c, z: now } = x, i = doy(D), was = zOf.get(c.prev);
@@ -345,9 +352,16 @@ async function nightBody({ fs, sh, clock, cfg = {} }) {
     for (const v in was) if (!(v in now)) C.setClosing(row(v, D), i, 0); // the size was deleted
     const ev = {};
     for (const d of windowOf(x)) C.events(docOf.get(d), c.from, c.cut, ev);
-    for (const v of new Set([...Object.keys(now), ...Object.keys(was)])) if (!redone.has(D) || v in K) row(v, D).o[i] = (now[v] || 0) - (was[v] || 0) - (ev[v] || 0);
+    for (const v of new Set([...Object.keys(now), ...Object.keys(was)])) {
+      const { o } = row(v, D), n = (now[v] || 0) - (was[v] || 0) - (ev[v] || 0);
+      if (!redone.has(D)) o[i] = n; else if ((o[i] || 0) !== n) news.push([v, o, i, n]);
+    }
     balanced++;
   }
+  // Shopify takes a deleted size out of its orders, so an order read again no longer explains its moves: its old rows stay.
+  // Asked now, after the orders were read: the saved stock may be older than the deletion
+  const ids = [...new Set(news.map((x) => x[0]))], there = await sh.sizes(ids);
+  for (const [v, o, i, n] of news) if (there[ids.indexOf(v)]) o[i] = n;
   const ops = [];
   for (const [id, y] of years) { const t = text(C.tidy(y)); if (t !== before.get(id) && t !== "{}") ops.push({ p: `${DAILY}/${id}`, set: { folded: start, yr: +id.slice(-4), z: pack(t) } }); }
   const yearWrites = ops.length;

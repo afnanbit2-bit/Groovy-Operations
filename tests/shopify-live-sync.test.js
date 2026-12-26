@@ -303,6 +303,10 @@ module.exports=async function(){
   w=world('2026-12-10T10:00:00Z');for(let q=0;q<100;q++){const e=w.shop.sell([[A,0]]);e.edited=1;}w.shop.fail=op=>{if(op==='sxEdits')throw Object.assign(new Error('HTTP 502'),{retry:true});};
   t0=w.t;r=await w.run();s.ok('100 edited orders and the server down: the run still ends in time, all wait',!r.error&&w.t-t0<300&&w.sync().bad.length===100);
 
+  s.section('only what an edit ORDERED is an added piece');
+  const sale=(actionType,quantity)=>({quantity,actionType,lineType:'PRODUCT',lineItem:{id:'L/0'}}),deal=(...n1)=>({nodes:[{happenedAt:'2026-12-10T10:00:00Z',reason:'ORDER_EDIT',sales:{nodes:n1,pageInfo:{hasNextPage:false}}}],pageInfo:{hasNextPage:false}});
+  s.eq('ORDER counts; RETURN, UPDATE and UNKNOWN do not, whatever their sign',J(G.toEdits(deal(sale('ORDER',2),sale('RETURN',-1),sale('RETURN',1),sale('UPDATE',3),sale('UNKNOWN',4)))),J({'L/0':[[2,at('2026-12-10T10:00:00Z')]]}));
+
   s.section('older formats [N1, N2]');
   const f1={o:{1:J([at('2026-12-10T08:00:00Z'),1,8,[[A,3,1500,[['C',1,at('2026-12-10T09:00:00Z')],['R',1,at('2026-12-12T09:00:00Z')]]]]])},r:{1:J([[A,1,'C',at('2026-12-10T09:00:00Z'),D]])}};
   s.eq('a line of 4 parts: pieces as before, paid not there',J([C.cells(f1)[A],C.dayNet(f1),C.events(f1,dayS(D),dayS(D)+86400),JSON.parse(f1.o[1])[3][0][4]]),J([{s:3,c:1,r:1,n:0,b:0},{[A]:1},{[A]:-2},undefined]));
@@ -376,7 +380,7 @@ module.exports=async function(){
   // a copy of a module with one text changed: the test must notice it
   const broken=(f,from,to)=>{const file=lib('lib/'+f+'.js'),src1=fs.readFileSync(file,'utf8');if(src1.split(from).length!==2)throw new Error('break not placed: '+from);
     const mo=new Module(file,null);mo.filename=file;mo.paths=[];Module._load=function(q,...a){return q==='firebase-admin'?admin:load0.call(this,q,...a);};try{mo._compile(src1.replace(from,()=>to),file);}finally{Module._load=load0;}return mo.exports;};
-  const NO_AGAIN=broken('sx-sync','closes.push(...oldCloses);',''),NO_KEEP=broken('sx-sync','if (!redone.has(D) || v in K) ',''),NO_WALK=broken('sx-sync','while (gaps.has(d)) d = addDays(d, -1); ','');
+  const NO_AGAIN=broken('sx-sync','closes.push(...oldCloses);',''),NO_KEEP=broken('sx-sync','if (there[ids.indexOf(v)]) ',''),NO_WALK=broken('sx-sync','while (gaps.has(d)) d = addDays(d, -1); ','');
   const using=(M,z)=>{if(M){z.run=()=>M.run(z.env());z.night=()=>M.night(z.env());}return z;};
   // 2 of A and 1 of X sold on 10 Dec, seen by nobody before `shows`; a load of 40 on the same day is the only real OTHER
   const lateSale=async(shows,to,M)=>{const z=using(M,world('2026-12-09T05:00:00Z'));z.shop.add(A,50);z.shop.add(X,50,'8002');
@@ -398,6 +402,13 @@ module.exports=async function(){
   // Shopify takes a deleted size out of its orders: an order read again after that must not spoil the old rows
   const gone1=async M=>{const z=using(M,world('2026-12-09T05:00:00Z'));let q;await play(z,'2026-12-15T19:00:00Z',{'2026-12-10T07:10:00Z':()=>{q=z.shop.sell([[X,1],[A,1]]);},'2026-12-12T07:10:00Z':()=>{z.shop.sizes.delete(X);q.lines[0].v=null;},'2026-12-13T07:10:00Z':()=>z.shop.refund(q,[[1,1,'CANCEL']])});return J(others(z));};
   s.eq('a deleted size: its old day keeps its row, only the pieces lost at the deletion are OTHER',await gone1(),J([[X,2,-2]]));s.ok('planted break (labels of deleted sizes made again): seen',await gone1(NO_KEEP)!==J([[X,2,-2]]));
+  // deleted at 00:46, after the last run and before the night reads the orders: the saved stock still holds the size
+  const goneLate=async(M,when)=>{const z=using(M,world('2026-12-09T05:00:00Z'));let q;await play(z,'2026-12-12T19:00:00Z',{'2026-12-10T07:10:00Z':()=>{q=z.shop.sell([[X,1],[A,1]]);}});
+    const kill=()=>{z.shop.sizes.delete(X);q.lines[0].v=null;z.shop.refund(q,[[1,1,'CANCEL']]);};z.at('2026-12-13T19:45:00Z');await z.run();
+    if(when)z.shop.fail=op=>{if(op===when){z.shop.fail=null;kill();}};else{z.t+=60;kill();} // `when` = in the middle of the night, at its first such question
+    const held=X in z.stock();z.at('2026-12-13T19:50:00Z');await z.night();const o1=J(others(z));await play(z,'2026-12-16T19:00:00Z');return J([held,o1,others(z)]);};
+  const lateOk=J([true,'[]',[[X,4,-2]]]);s.eq('deleted between the last run and the night: the old day keeps its row',await goneLate(),lateOk);
+  s.eq('deleted while the night runs',await goneLate(null,'sxOrdersUpdated'),lateOk);s.ok('planted break (not asked): seen',await goneLate(NO_KEEP)!==lateOk);
   // over New Year: sold on 31 Dec and on 1 Jan before the first run, shown 3 days later
   w=world('2026-12-29T05:00:00Z');await play(w,'2026-12-31T18:00:00Z',{'2026-12-31T07:10:00Z':()=>w.shop.sell([[A,2]],{shows:at('2027-01-03T05:00:00Z')})});w.at('2026-12-31T19:05:00Z');w.shop.sell([[B,1]],{shows:at('2027-01-03T05:00:00Z')});w.at('2026-12-31T19:15:00Z');await w.run();
   await play(w,'2027-01-02T19:00:00Z');const nyO=()=>['2026','2027'].map(y1=>[A,B].map(v=>w.year('8001',y1)[v].o.filter(Boolean)));const ny0=J(nyO());await play(w,'2027-01-09T19:00:00Z');
@@ -410,15 +421,37 @@ module.exports=async function(){
   s.ok('stopped at each of '+stop.length+' places: the next call ends with the same bytes',st1.saves>=4&&!st1.wrong&&st1.r1.again>=1&&stop.every(Boolean));
   await st1.db.doc(S.NIGHT).update({last:at('2026-12-12T19:50:00Z')});st1.t+=60;r=await st1.night();s.eq('worked again by force: old days balanced again, no year record written',J([r.again>0,r.yearWrites]),J([true,0]));
 
-  s.section('returns: kept pieces of a young day, and how far the pace can be off [K4]');
+  s.section('600 edited orders while the edit question is refused: none is lost, the stock is saved, it heals');
+  const CUT=broken('sx-sync','list: [...bad],','list: [...bad].slice(0, 500),'),REFUSED={errors:[{message:'Access denied for agreements field'}]};
+  // where: 'first' fill, a 'run', or the 'night' (nobody sees the orders before it). kill = [which save, before or after it]
+  const many6=async(where,M,kill)=>{const z=using(M,world('2026-12-10T05:00:00Z')),out={};z.shop.add(A,5000);z.shop.add(B,5000);if(where!=='first')await z.run();
+    z.at('2026-12-10T10:00:00Z');const list=[];for(let q=0;q<600;q++){const e=z.shop.sell([[A,1]],Object.assign({made:z.t-9000+q*10},where==='night'?{shows:at('2026-12-10T19:46:00Z')}:{}));e.updated=e.made;list.push(e);}
+    const t1=z.t;for(const e of list){z.t=e.made+3;z.shop.edit(e,[[B,1]]);}z.t=t1;z.shop.fail=op=>op==='sxEdits'?REFUSED:null;
+    const saved=e=>{const x=z.day(D);return!!(x&&x.o&&x.o[e.id]);},lost=()=>list.filter(e=>!saved(e)&&!((z.sync()||{}).bad||[]).includes(e.id)).length;
+    if(where==='night'){z.at('2026-12-10T19:45:00Z');await z.run();z.at('2026-12-10T19:50:00Z');}
+    const job=()=>where==='night'?z.night():z.run();let n1=0;
+    if(kill){z.db.hook=async wh=>{if(wh===kill[1]&&++n1===kill[0]){z.db.hook=async()=>{throw new Error('dead');};throw new Error('dead');}};await job().catch(()=>{});z.db.hook=null;out.hit=n1===kill[0];z.t+=where==='night'?3600:900;}
+    out.x=await job();out.lost=lost();out.bad=z.sync().bad.length;out.err=(z.db.data(S.ERR)||{}).err||'';out.age=z.sync().stock_at-z.t;out.a=z.stock()[A][0];
+    if(kill)return out;
+    z.t+=900;const calm1=z.shop.sell([[X,1]]);z.t+=900;const x1=await z.run();out.next=[!x1.error,z.sync().stock_at===x1.T,!!z.day(C.dayOf(calm1.made)).o[calm1.id],z.db.data(S.ERR).err_at>=z.sync().stock_at];
+    await play(z,'2026-12-13T19:00:00Z');out.days=[lost(),z.sync().bad.length,z.t-z.sync().stock_at<=3000]; // refused for 3 days, nights too
+    z.shop.fail=null;let runs=0;while(z.sync().bad.length&&runs<60){z.t+=900;await z.run();runs++;}out.heal=[runs,list.every(saved)];
+    await play(z,'2026-12-16T19:00:00Z');const c1=z.cells(D);out.end=[(c1[A]||{}).s,(c1[B]||{}).s,others(z),z.db.data(S.ERR).err_at<z.sync().stock_at];return out;};
+  for(const where of['first','run','night']){const x=await many6(where);
+    s.eq(where+': all 600 kept, sync_err says why',J([x.lost,x.bad,/^600 orders do not add up.*Access denied/.test(x.err),x.x.error]),J([0,600,true,undefined]));
+    if(where!=='night')s.eq(where+': the stock is saved in that very run',J([x.x.stockOk,x.age,x.a]),J([true,0,4400]));
+    s.eq(where+': the next run has stock and new orders, and still says it',J(x.next),J([true,true,true,true]));
+    s.eq(where+': refused for 3 days: still all kept, the stock goes on',J(x.days),J([0,600,true]));
+    s.eq(where+': Shopify answers: 30 runs, all saved; counts right, OTHER empty, the error is old news',J([x.heal,x.end]),J([[30,true],[600,600,[],true]]));
+    s.ok(where+': planted break (list cut at 500): seen',(await many6(where,CUT,[99,'before'])).lost===100);
+    const kills=[];for(const wh of['before','after'])for(const nth of where==='night'?[1,2]:where==='first'?[1,5,12]:[1,5])kills.push(await many6(where,null,[nth,wh]));
+    s.ok(where+': killed at '+kills.length+' places, then once more: none lost, 600 wait',kills.every(q=>q.hit&&!q.lost&&q.bad===600));}
+
+  s.section('returns: kept pieces of a young day [K4]');
   const netRows=(M)=>J([M.netOf(100,.134,5),M.netOf(100,.134,35),M.netOf(100,.134,400),M.netOf(0,.134,10),M.netOf(-2,.134,10)].map(x=>Math.round(x*10)/10));
   s.eq('100 pieces: 86.6 at age 5, the real count from day 35; 0 stays 0; never under 0',netRows(C),J([86.6,100,100,0,0]));
   s.ok('never over what is seen, at any age',Array.from({length:60},(_,a)=>a).every(a=>[1,7,100].every(n1=>C.netOf(n1,C.STORE_RETURN_RATE,a)<=n1+1e-9&&C.netOf(n1,C.STORE_RETURN_RATE,a)>0)));
   s.ok('planted break (under 0 let through): seen',netRows(broken('sx-count','Math.max(0, seen)','seen'))!==netRows(C));
-  const bandRows=M=>J([M.paceBand(133,30),M.paceBand(134,30),M.paceBand(27,30),M.paceBand(26,30),M.paceBand(200,7),M.paceBand(0,0)]);
-  const bandWant=J([[115,151],[119,149],[22,32],null,[164,236],null]);
-  s.eq('band by pieces: 40 and more 11%, 16 to 39 13%, 8 to 15 18%, fewer: nothing to say',bandRows(C),bandWant);
-  s.ok('planted break (a band half as wide): seen',bandRows(broken('sx-count','[[40, 11], [16, 13], [8, 18]]','[[40, 5], [16, 6], [8, 9]]'))!==bandWant);
 
   s.section('the night job, called every hour [N3, N4]');
   w=world('2026-12-10T10:00:00Z');await w.run();r=await w.night();s.ok('first fill done at noon: the next call runs it at once, not only at 00:50',r.changed>0&&w.db.data(S.NIGHT).last===w.t);

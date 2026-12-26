@@ -10,9 +10,6 @@ const OVERLAP = 600; // the order read goes back 10 minutes
 // Share of sold pieces that come back, whole store. Kept on 26 Dec 2026 after a test on order days 25 Feb to 14 Jul 2026
 // (sync-plan/gap-results/returns/report2.md): it MISSES the 3% mark. 30-day store total on 34 nights, 1 Apr to 18 Nov: 2.3% too low to 6.3% too high.
 const STORE_RETURN_RATE = 0.134;
-// How far the pace of ONE size can be off because of returns, in %: [pieces kept in the window, at least, %]. Holds 9 times in 10.
-// Made from nights 1 Apr to 15 Jul 2026, looked at on 19 Aug to 18 Nov 2026 (95% inside). Same report.
-const PACE_BAND = [[40, 11], [16, 13], [8, 18]];
 const PACE_FLOOR = 7; // fewer in-stock days than this = "too few days"
 // share of returns normally in by that age of the order, in days
 const RETURN_AGE = [[5, 0], [10, 0.08], [14, 0.33], [16, 0.86], [21, 0.89], [28, 0.97], [35, 1]];
@@ -144,14 +141,8 @@ function paceOf(row, today, gaps, K = STORE_RETURN_RATE) {
   return [Math.round(n7 * 10) / 10, Math.round(n30 * 10) / 10, found ? Math.round((sum / found) * 100) : 0, found, Math.round(K * 1000), first, last, dry, found < PACE_FLOOR ? 1 : 0];
 }
 
-// pace x100 and its in-stock days -> [low, high] x100, or null = too few pieces to say
-function paceBand(pace, days) {
-  const b = PACE_BAND.find(([n]) => pace * days >= n * 100);
-  return b ? [Math.floor((pace * (100 - b[1])) / 100), Math.ceil((pace * (100 + b[1])) / 100)] : null;
-}
-
 module.exports = {
   PKT, DAY, TIP, OVERLAP, STORE_RETURN_RATE, COUNTS,
   dayOf, dayNo, dayStart, addDays, doy, text, pack, unpack, hash,
-  picture, dayNet, events, cells, otherToday, newRow, setClosing, closings, tidy, returnedByAge, netOf, paceOf, paceBand,
+  picture, dayNet, events, cells, otherToday, newRow, setClosing, closings, tidy, returnedByAge, netOf, paceOf,
 };

@@ -29,7 +29,7 @@ Netlify env var `SX_RUN`, then a redeploy (env changes reach functions only with
 ## Records (server only; `z` = gzip JSON, times = seconds, days = PKT)
 | Record | Holds |
 |---|---|
-| `shopify_sync_meta/sync` | the marker: `fmt` (2 = format of the order text), `stock_at`, `orders_to`, `rev`, `v` (versions of stock and pace), `ready`, `day`, `cut`, `bad` (orders that do not add up: 500 kept, 20 asked for again each run), `gone`, `seen` (orders just read, 300 kept) and `seen_full`, `redo`, `redo_to`, `bell`, `note` |
+| `shopify_sync_meta/sync` | the marker: `fmt` (2 = format of the order text), `stock_at`, `orders_to`, `rev`, `v` (versions of stock and pace), `ready`, `day`, `cut`, `bad` (orders that do not add up: all kept, 20 asked for again each run), `gone`, `seen` (orders just read, 300 kept) and `seen_full`, `redo`, `redo_to`, `bell`, `note` |
 | `shopify_sync_meta/sync_err` | last error and its time (old news when `err_at` is before `stock_at`) |
 | `shopify_sync_meta/night` | `last`, `bal` (last balanced cut), `gaps` (days without a closing), `late` {`n`, `worst`, `seen`, `at`} |
 | `shopify_sync_meta/names_err` | the names job: `err`, `err_at` (old news when before `ok_at`), `try_at` last try, `ok_at` last good end |
@@ -49,6 +49,8 @@ Netlify env var `SX_RUN`, then a redeploy (env changes reach functions only with
 - Stock is copied, never added up. An order picture replaces the old one. Reading twice changes nothing.
 - A piece added by an edit is **sold on the order's day** and **leaves the stock on the edit's day** (`A`), so OTHER stays empty. The edit time comes from Shopify's `agreements`, one question for each edited order.
   No answer, or a list cut also at 50 = that order waits in `bad` and is asked again; the run goes on. It is never saved without the time: an old `A` in another day would count twice.
+- **`bad` is never cut**: the marker moves on past these orders, so an order that is neither saved nor in `bad` would be lost. Nothing stops for them: stock and all other orders are saved as always. Over 500 waiting, each run and the night also write it to `sync_err` with Shopify's last answer to the edit question; the log line has `bad`.
+  Once Shopify answers it heals at 20 a run (600 orders = 30 runs, 7.5 hours) and the next night puts the old days right. Room: one id is about 14 bytes and one index entry, so the limit is 40,000 waiting orders (worked out, not tried).
 - A `sync` without `fmt` was made by older code: the next run reads everything once more from `first_day`, and closed days are balanced again. Going back to older code and forward again is not seen: run the repair from the first day.
 - Every save moves `sync` too and lands only if nobody saved `sync` in between. No locks.
 - **No record may have a top-level field `year`**: the old article rollup reads `where year >= ...` in the same collection. It also has arrays called `u`; the night job's number filter on `u` skips them.
@@ -71,7 +73,8 @@ We leave it: without the new size its demand would be too low, and nothing we sa
 - Each night balances the new closings **and every old closing whose window holds a changed day record**, however old: an order that shows 3 h, 25 h or 8 days late, or leaves `bad`, puts the OTHER of its day right in the same night that reads it.
   The window of a closing runs from cut to cut, a few minutes after midnight, so a changed day looks at its own closing and the one before; a day in `gaps` at the last closing before it. Year records with the same numbers are not written.
 - An early simulator tried "the last 3 days again each night" and got 66 false rows instead of 2. Cause: a piece added by an edit counted as gone at the ORDER's time, so balancing again after the edit made two false rows. Now type `A` in `r` carries the edit's time, and `events()` goes only by time. **Never count `adds` at the order's time**; the suite holds this break.
-- A size deleted in Shopify vanishes from its orders. Its rows on days already balanced are kept, not made again (except in a repair).
+- A size deleted in Shopify vanishes from its orders. Its rows on days already balanced are kept, not made again (except in a repair). Before the night changes such a row it asks Shopify if the size still exists, after the orders were read: so a deletion minutes before the night, or during it, is seen too.
+  Limit: a day balanced for the first time after the deletion has no old row to keep; when its order was read again without the size, its sold pieces show as OTHER.
 - `again` in the log of the night = old closings balanced again, about 30 a night (one read each).
 
 ## Night job, late orders, log
@@ -105,8 +108,8 @@ The night job leaves a repair for the next night until the runs have read up to 
 2 minutes (`redo_to` = last order day read again) and goes on from there the next try or the next night.
 
 ## Not in it, not proven
-- **Returns, measured on real orders (1 Apr to 18 Nov 2026):** the 30-day store total was between 2.3% too low and 6.3% too high; the 3% mark is missed. So a pace is **always shown with its range**: `paceBand(pace, days)` in `sx-count.js`, worked out on the screen from fields 3 and 4 of a `pace` line and not saved.
-  Pieces kept in the window: 40 and more ±11%, 16 to 39 ±13%, 8 to 15 ±18%, fewer = `null`, "too few pieces to say". It covers returns only, not a change in demand. The rate is looked at again by hand every 3 months.
+- **Returns, measured on real orders (1 Apr to 18 Nov 2026):** the 30-day store total was between 2.3% too low and 6.3% too high; the 3% mark is missed. So the **stock page shows a pace with its range**. The page works it out itself from fields 3 and 4 of a `pace` line; the job neither uses nor saves it.
+  Pieces kept in the window (pace x days): 40 and more ±11%, 16 to 39 ±13%, 8 to 15 ±18%, fewer = "too few pieces to say". It covers returns only, not a change in demand. The rate is looked at again by hand every 3 months.
 - **Size swaps:** up to 2.5% counted double (see Exchanges).
 - **Old stock served at midnight:** when Shopify answers the closing read with a number a few seconds old, that size gets one false OTHER row that day and its opposite the next day (2 rows in 31 simulated days). The sum is right, and balancing again does not change it.
 - A change that shows more than 26 h late can miss both nights. Its counts and OTHER are wrong until day 8 (or 35), then right.

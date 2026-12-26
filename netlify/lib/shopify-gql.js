@@ -91,13 +91,14 @@ function toOrder(n) {
   return { id: n.legacyResourceId, made: sec(n.createdAt), updated: sec(n.updatedAt), flags, lines, partial };
 }
 
-// the pieces that edits added: { line id: [[pieces, at]] }, or null when Shopify cut the list. Pieces taken off are refunds already
+// the pieces that edits added: { line id: [[pieces, at]] }, or null when Shopify cut the list. Pieces taken off are refunds already.
+// Added = actionType ORDER. Real edits hold only ORDER (+) and RETURN (-); any other kind is not a piece added
 function toEdits(agreements) {
   if (agreements.pageInfo.hasNextPage) return null;
   const adds = {};
   for (const a of agreements.nodes) if (a.reason === "ORDER_EDIT") {
     if (a.sales.pageInfo.hasNextPage) return null;
-    for (const s of a.sales.nodes) if (s.lineItem && s.quantity > 0) (adds[s.lineItem.id] = adds[s.lineItem.id] || []).push([s.quantity, sec(a.happenedAt)]);
+    for (const s of a.sales.nodes) if (s.lineItem && s.actionType === "ORDER" && s.quantity > 0) (adds[s.lineItem.id] = adds[s.lineItem.id] || []).push([s.quantity, sec(a.happenedAt)]);
   }
   for (const id in adds) adds[id].sort((a, b) => a[1] - b[1]);
   return adds;
@@ -187,7 +188,7 @@ function shopify({ post, clock, stats = {} }) {
         l.adds = adds[l.id] || []; // still cut: adds is null and this throws
         if (l.adds.reduce((s, x) => s + x[0], 0) > l.q) o.partial = true;
       }
-    } catch (e) { o.partial = true; lost += clock.now() - t; }
+    } catch (e) { o.partial = true; stats.edits_err = e.message; lost += clock.now() - t; }
     return o;
   }
   async function page(name, q, after) {
