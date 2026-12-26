@@ -321,7 +321,7 @@ async function _pbuyBillPrint(src){
   const data=pbuyBillData(rec);
   if(!data){say('This purchase has figures that do not add up, so no bill was made.');return{ok:false,text:'bad-record'};}
   try{
-    await window.printDocument({type:'employee-purchase-bill',filename:'Purchase-Bill-'+data.billNumber+'.pdf',data:data});
+    if(await window.printDocument({type:'employee-purchase-bill',filename:'Purchase-Bill-'+data.billNumber+'.pdf',data:data})===false)return{ok:false,text:'print-failed'};
     return{ok:true,id:data.billNumber};
   }catch(e){say('The bill could not be made.');return{ok:false,text:'print-failed'};}
 }

@@ -1,7 +1,7 @@
 # GRVY HRM portal (`hrm-portal/`)
 
 Vue 3 + Vite + TypeScript + Pinia + vue-router, Tailwind **3**, frappe-ui **1.3.0** (visual components only).
-Served at `/hrm/` on the same Netlify site as the main app. The main app has no build step and is not touched by
+Served at `/hrm/` on the same Netlify site as the main app. The main app has no build step (Netlify only shrinks its js/css after this build) and is not touched by
 this folder. Plan: `hrm/vue-portal-plan.md` (project files). Phase 0 (this) is the shell only: nothing from HRM has
 been ported, nothing reads employees or payslips.
 

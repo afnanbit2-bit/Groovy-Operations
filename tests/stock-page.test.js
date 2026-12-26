@@ -244,7 +244,7 @@ module.exports=async function(){
   const hash=sum(html+app0+fb);
   s.eq('BUILD in stock/app.js is the hash of the files (else phones keep the old page)',A.SX_BUILD,hash);
   s.eq('BUILD in stock/sw.js is the same',/const BUILD = '([^']*)'/.exec(sw)[1],hash);
-  s.ok('Firebase version of the app in fb.js',fb.includes('firebase@10.12.2')&&/registerVersion|"10\.12\.2"/.test(fb)&&rd('index.html').includes('firebasejs/10.12.2/'));
+  s.ok('Firebase version of the app in fb.js',fb.includes('firebase@10.12.2')&&/registerVersion|"10\.12\.2"/.test(fb)&&rd('index.html').includes('/assets/vendor/firebase-app-10.12.2.js'));
   s.no('fb.js holds no full Firestore: no device copy, no listener',/persistentLocalCache|IndexedDbPersistence|onSnapshot/.test(fb.replace(/^\/\*[\s\S]*?\*\//,'')));
   s.eq('the same Firebase project as the app',/apiKey: '([^']+)'/.exec(html)[1],/apiKey:'(AIza[^']+)'/.exec(rd('index.html'))[1]);
   s.no('text only: nothing is put on the page as HTML',/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/.test(app+html));

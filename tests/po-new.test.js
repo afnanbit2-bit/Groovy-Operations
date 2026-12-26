@@ -218,7 +218,9 @@ module.exports=async function(){
    eq([b.run('allPOs.map(p=>p.id+":"+p.poStatus+":"+p.qty)').sort(),b.f.st.reads],[['PO-90:reserved:55','PO-91:cancelled:40','PO-93:reserved:40'],['getDocs pos where','getDoc pos/PO-91']],'changed, new and closed ones; old POs are not read');
    b.f.st.cacheOnly=true;let bad='';try{await b.run('_ponPosNow()');}catch(e){bad=e.message;}ok(bad,'only the copy of this device answered: that is a failure');}
   {const b=await saved();b.run('_posLoadAt=1;_posLoadFailed=[]');const say=async()=>{b.toasts.length=0;return[await b.run('ponPrint("PO-121")'),b.toasts.join()];};
-   b.f.st.offline=true;let r=await say();ok(r[0]===false&&/No connection.*nothing was printed/.test(r[1]),'no connection: not printed from memory',J(r));b.f.st.offline=false;
+   b.run('_bscBars=()=>null;__prints=[];poPrintRecord=async p=>{__prints.push(p.sheetVersion);};window.printDocument=async o=>{__prints.push(o.data.version);return true;};allPOs[0]&&(allPOs[0].sheetVersion=1)');Object.assign(b.po(),{sheetVersion:7});let r=await say();eq([r[0],b.run('__prints')],[true,[7,7]],'the version on the server is printed, not the one in memory');
+   b.run('__prints=[];window.printDocument=async()=>false');r=await say();eq([r[0],b.run('__prints')],[false,[]],'no PDF was made: not noted as a print');
+   b.f.st.offline=true;r=await say();ok(r[0]===false&&/No connection.*nothing was printed/.test(r[1]),'no connection: not printed from memory',J(r));b.f.st.offline=false;
    Object.assign(b.po(),{currentStage:'stitching',poStatus:'in_production',cutAt:5,releasedAt:5});r=await say();ok(r[0]===false&&/live already/.test(r[1]),'it went live meanwhile: said',J(r));
    Object.assign(b.po(),{poStatus:'cancelled'});r=await say();ok(r[0]===false&&/is cancelled/.test(r[1]),'cancelled: said',J(r));}
   {const b=await saved({over:'yes'});b.box.badSet=/hrm_notifications/;eq(await tell(b,b.po(),b.F({trims:false})),['Raees failed','Mustafa failed'],'a notice that fails is known');ok(b.po().qty===30&&b.po().poStatus==='reserved','and the PO is untouched');}

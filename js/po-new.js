@@ -503,7 +503,7 @@ const _PON_DO={
     if(r.ok){const F=_ponF(),S=_ponS;if(!S.fab)S.fab=F.fab;if(!S.colour)S.colour=F.colour;if(!S.none&&!Object.keys(S.work).some(k=>S.work[k])&&F.work){ponPick(S,Object.assign({},F,{fab:S.fab,colour:S.colour}));}_ponKeep();_ponDraw();_ponSay('Approved. It is saved on the product.');}
     else{_ponDraw();_ponMsg(r.clash?'Someone changed this product meanwhile. Look at it in the Product Library.':r.err);}},
   look:async(b,S,F)=>{if(!F){_ponSay('Pick a product first.',true);return;}
-    try{const po=Object.assign(ponFields(S,F,{}),{id:S.edit||'Not saved',sheetVersion:S.edit?S.ver+1:1}),see=navigator.pdfViewerEnabled!==false,r=await _ponWait(b,window.printDocument({type:'po-draft',filename:'Preview.pdf',data:ponSheet(po,{now:Date.now(),state:'NOT SAVED'}),...see?{deliver:'blob'}:{}}));if(!see){_ponSay('This browser cannot show a PDF, so the preview was downloaded.');return;}_ponShow('view');_ponPdf=URL.createObjectURL(r.blob);_ponE('pdf').src=_ponPdf;}
+    try{const po=Object.assign(ponFields(S,F,{}),{id:S.edit||'Not saved',sheetVersion:S.edit?S.ver+1:1}),see=navigator.pdfViewerEnabled!==false,r=await _ponWait(b,window.printDocument({type:'po-draft',filename:'Preview.pdf',data:ponSheet(po,{now:Date.now(),state:'NOT SAVED'}),...see?{deliver:'blob'}:{}}));if(r===false)return;if(!see){_ponSay('This browser cannot show a PDF, so the preview was downloaded.');return;}_ponShow('view');_ponPdf=URL.createObjectURL(r.blob);_ponE('pdf').src=_ponPdf;}
     catch(e){_ponSay('The preview could not be made. '+(e&&e.message||''),true);}},
   print:b=>_ponWait(b,ponPrint(_ponDone.id)).then(ok=>{if(ok&&_ponDone)_ponDone.again=false;_ponDoneDraw();}),
   see:()=>{const id=_ponDone.id;_ponHide();window.openPODetail(id);},
@@ -613,7 +613,7 @@ async function ponPrint(key){
   if(at==='live')return no(`${po.id} is live already, so this sheet is not used any more. Print the PO from its own page.`);
   if(at==='cancelled')return no(`${po.id} is cancelled.`);
   if(!ponOwns(po)||!['draft','in_progress'].includes(at))return no('This sheet is only for a PO that is not cut yet.');
-  try{await window.printDocument({type:'po-draft',filename:po.id+'-v'+po.sheetVersion+'.pdf',data:ponSheet(po,{now:Date.now(),by:session.name,bars:_bscBars(po.id),state:ponDraft(po)?'DRAFT':'CUTTING'})});}
+  try{if(await window.printDocument({type:'po-draft',filename:po.id+'-v'+po.sheetVersion+'.pdf',data:ponSheet(po,{now:Date.now(),by:session.name,bars:_bscBars(po.id),state:ponDraft(po)?'DRAFT':'CUTTING'})})===false)return false;}   // no PDF was made, and the print engine said why: not a print
   catch(e){showToast('The sheet could not be made. '+(e&&e.message||''),true);return false;}
   const bad=await poPrintRecord(Object.assign(po,{fbKey:po.fbKey||po.id}),'draft');
   if(bad)showToast('The sheet was made, but the print could not be noted: '+bad,true);

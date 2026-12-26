@@ -30,7 +30,7 @@
 </script>
 <!-- STATIC LOGIN (urgent fix, 18 Dec 2026). The login screen lives in this file's own HTML, but css/main.css hides
      #scr-login until js/shared.js shows it from onAuthStateChanged, which only runs after ~90 scripts and four
-     Firebase modules from www.gstatic.com have loaded. On a slow or blocked network that left a black screen for
+     Firebase modules have loaded. On a slow or blocked network that left a black screen for
      minutes. Fix: unless this browser keeps someone signed in (the same keys js/auth.js reads: sessionStorage 'u',
      'groovy-keep-signed-in', 'groovy_remembered_user'), mark <html> so the login paints at once from this HTML.
      startApp() hides it with an inline style, which beats this class. For a kept session the old behaviour stays
@@ -325,36 +325,34 @@ window.__vendorFallback=function(url){
 </script>
 
 <!-- Vendored, not CDN-loaded. These are precached by sw.js like every other
-     asset, so PDF and Excel export work offline; from a CDN they were
-     network-first and silently failed with no signal. The version is in the
+     asset, so they work offline; from a CDN they were network-first and
+     silently failed with no signal. jsPDF and SheetJS are big, so they have no
+     tag here: gvLib (js/shared.js) loads each one when it is first needed. The version is in the
      filename, so no ?v= is needed and netlify.toml serves them immutable.
      Provenance and the npm integrity hashes: assets/vendor/README.md.
      onerror is a last-resort CDN fallback if a vendored file ever fails to
-     load — it arrives async, which is fine because nothing here runs until
-     someone actually exports something. -->
-<script src="/assets/vendor/jspdf-2.5.1.umd.min.js" onerror="window.__vendorFallback&&window.__vendorFallback('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js')"></script>
-<script src="/assets/vendor/xlsx-0.18.5.full.min.js" onerror="window.__vendorFallback&&window.__vendorFallback('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js')"></script>
+     load — it arrives async, which is fine because nothing here runs at load. -->
 <script src="/assets/vendor/jsbarcode-3.11.6.all.min.js" onerror="window.__vendorFallback&&window.__vendorFallback('https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js')"></script>
 <script src="/assets/vendor/qrcode-generator-2.0.4.js" onerror="window.__vendorFallback&&window.__vendorFallback('https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js')"></script>
 <script src="/assets/vendor/flatpickr-4.6.13.min.js" onerror="window.__vendorFallback&&window.__vendorFallback('https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js')"></script>
 <script src="/js/diagnostics.js?v=20260917type"></script>
 <script src="/js/env.js?v=20260929qa"></script>
 <script src="/js/hrm-db.js?v=20261223hdb1"></script>
-<script src="/js/shared.js?v=20261226pomshared"></script>
-<script src="/js/print-engine.js?v=20261226pomprintengine"></script>
+<script src="/js/shared.js?v=20261226pormshared"></script>
+<script src="/js/print-engine.js?v=20261226pormprintengine"></script>
 <script src="/js/auth.js?v=20261226ptni"></script>
 <script src="/js/actas.js?v=20261219aa2"></script>
-<script src="/js/pos.js?v=20261226porvpos"></script>
-<script src="/js/po-print.js?v=20261226ponpoprint"></script>
+<script src="/js/pos.js?v=20261226pormpos"></script>
+<script src="/js/po-print.js?v=20261226pormpoprint"></script>
 <script src="/js/por-core.js?v=20261226porvporcore"></script>
-<script src="/js/po-registry.js?v=20261226porvporegistry"></script>
-<script src="/js/embellishments.js?v=20261226porvembellishments"></script>
-<script src="/js/hrm.js?v=20261226ptnm"></script>
+<script src="/js/po-registry.js?v=20261226pormporegistry"></script>
+<script src="/js/embellishments.js?v=20261226pormembellishments"></script>
+<script src="/js/hrm.js?v=20261226mghrm"></script>
 <script src="/js/hrm-shifts.js?v=20261222clk1"></script>
 <script src="/js/hrm-overtime.js?v=20261222clk1"></script>
 <script src="/js/hrm-corrections.js?v=20261222clk1"></script>
 <script src="/js/hrm-leave.js?v=20261226qahrmleave"></script>
-<script src="/js/hrm-exit.js?v=20261226second1"></script>
+<script src="/js/hrm-exit.js?v=20261226lzhrmexit"></script>
 <script src="/js/staff-directory.js?v=20261207pa4"></script>
 <script src="/js/hrm-cleanup.js?v=20261207pa5"></script>
 <script src="/js/payroll-history.js?v=20261209ps3"></script>
@@ -364,36 +362,36 @@ window.__vendorFallback=function(url){
 <script src="/js/payroll-policy.js?v=20261207pc1"></script>
 <script src="/js/piece-core.js?v=20261208pe9"></script>
 <script src="/js/purchases-core.js?v=20261208pdf6"></script>
-<script src="/js/purchases.js?v=20261209pf2"></script>
+<script src="/js/purchases.js?v=20261226lzpurchases"></script>
 <script src="/js/policy-engine-c.js?v=20261208pe6"></script>
 <script src="/js/piece-rates.js?v=20261208pea"></script>
 <script src="/js/loans-policy.js?v=20261207pc5"></script>
 <script src="/js/trims.js?v=20261225trims1"></script>
 <script src="/js/store.js?v=20261226ponstore"></script>
-<script src="/js/store-accounts.js?v=20261226second1"></script>
-<script src="/js/gatepass.js?v=20261226second1"></script>
+<script src="/js/store-accounts.js?v=20261226lzstoreaccounts"></script>
+<script src="/js/gatepass.js?v=20261226lzgatepass"></script>
 <script src="/js/gp-core.js?v=20261215gpi5c"></script>
 <script src="/js/gp-parties.js?v=20261226qagpparties"></script>
 <script src="/js/gp-load.js?v=20261226qagpload"></script>
 <script src="/js/gp-edit.js?v=20261226qagpedit"></script>
 <script src="/js/gp-nav.js?v=20261226ptnn"></script>
-<script src="/js/gp-reports.js?v=20261226qagpreports"></script>
+<script src="/js/gp-reports.js?v=20261226lzgpreports"></script>
 <script src="/js/gp-extras.js?v=20261215gpi5x"></script>
-<script src="/js/fabric.js?v=20261226qafabric"></script>
+<script src="/js/fabric.js?v=20261226lzfabric"></script>
 <script src="/js/piece-weekly.js?v=20261208peb"></script>
 <script src="/js/production.js?v=20261224qcrole"></script>
 <script src="/js/si-cache.js?v=20261031i6s"></script>
 <script src="/js/shopify.js?v=20261226porvshopify"></script>
-<script src="/js/fulfillment.js?v=20261226qafulfillmen"></script>
-<script src="/js/warehouse-sales.js?v=20260926wh2"></script>
+<script src="/js/fulfillment.js?v=20261226lzfulfillment"></script>
+<script src="/js/warehouse-sales.js?v=20261226lzwarehousesales"></script>
 <script src="/js/notes.js?v=20261226qanotes"></script>
 <script src="/js/boards.js?v=20260929v256"></script>
 <script src="/js/profile.js?v=20261015prof1"></script>
 <script src="/js/activity.js?v=20261216qc1g"></script>
-<script src="/js/marketing.js?v=20261226qamarketing"></script>
+<script src="/js/marketing.js?v=20261226lzmarketing"></script>
 <script src="/js/theboard.js?v=20261226ptnp"></script>
 <script src="/js/ma-core.js?v=20260930v268"></script>
-<script src="/js/master-accounts.js?v=20260930v269"></script>
+<script src="/js/master-accounts.js?v=20261226lzmasteraccounts"></script>
 <script src="/js/prod-backup.js?v=20261226ptnq"></script>
 <script src="/js/ph-core.js?v=20261226ptna"></script>
 <script src="/js/po-flow.js?v=20261226porvpoflow"></script>
@@ -408,7 +406,7 @@ window.__vendorFallback=function(url){
 <script src="/js/ph-mod-calendar.js?v=20261216mo6"></script>
 <script src="/js/ph-mod-cutting.js?v=20261226porvphmodcutting"></script>
 <script src="/js/ph-mod-monitor.js?v=20261216mo7"></script>
-<script src="/js/ph-mod-reports.js?v=20261216mo8"></script>
+<script src="/js/ph-mod-reports.js?v=20261226lzphmodreports"></script>
 <script src="/js/ph-mod-admin.js?v=20261226ptnc"></script>
 <script src="/js/ph-mod-instructions.js?v=20261015wp14b"></script>
 <script src="/js/ph-mod-marks.js?v=20261030wp10x"></script>
@@ -419,24 +417,24 @@ window.__vendorFallback=function(url){
 <script src="/js/qc-dept.js?v=20261218qcm3d"></script>
 <script src="/js/qc-live.js?v=20261218qcm3l"></script>
 <script src="/js/qc-write.js?v=20261218qcm3x"></script>
-<script src="/js/qc-datacheck.js?v=20261217qcm05b"></script>
+<script src="/js/qc-datacheck.js?v=20261226lzqcdatacheck"></script>
 <script src="/js/order-lookup.js?v=20261226qaorderlooku"></script>
 <script src="/js/pdv2-roles.js?v=20261218pdv2r6"></script>
 <script src="/js/pdv2-partner.js?v=20261218pdv2r6"></script>
 <script src="/js/pdv2-ui.js?v=20261218pdv2p9u"></script>
 <script src="/js/pdv2-overview.js?v=20261218pdv2ov"></script>
-<script src="/js/pdv2-parcels.js?v=20261218pdv2p9p"></script>
+<script src="/js/pdv2-parcels.js?v=20261226lzpdvparcels"></script>
 <script src="/js/pdv2-money.js?v=20261218pdv2p9m"></script>
 <script src="/js/pdv2-restock.js?v=20261218pdv2r6"></script>
 <script src="/js/pdv2-ledger.js?v=20261226qapdv2ledger"></script>
 <script src="/js/pdv2-costs.js?v=20261218pdv2r6"></script>
-<script src="/js/pdv2-intake.js?v=20261218pdv2p10"></script>
-<script src="/js/project-denim.js?v=20261218pdv2p9"></script>
+<script src="/js/pdv2-intake.js?v=20261226lzpdvintake"></script>
+<script src="/js/project-denim.js?v=20261226lzprojectdenim"></script>
 <script src="/js/pdv2-chat.js?v=20261218pdv2p9c"></script>
 <script src="/js/warehouse-returns.js?v=20261226qawarehouser"></script>
 <script src="/js/product-library.js?v=20261226porvproductlibrary"></script>
 <script src="/js/product-library-edit.js?v=20261226porvproductlibraryedit"></script>
-<script src="/js/product-library-new.js?v=20261226pomproductlibrarynew"></script>
+<script src="/js/product-library-new.js?v=20261226pormproductlibrarynew"></script>
 <script src="/js/product-library-trims.js?v=20261226second1"></script>
 <script src="/js/product-library-load.js?v=20261226ptnu"></script>
 <script src="/js/stock-calc.js?v=20261226stk1"></script>
@@ -446,10 +444,10 @@ window.__vendorFallback=function(url){
 <script src="/js/po-new.js?v=20261226porvponew"></script>
 <script src="/js/po-suggest.js?v=20261226porvposuggest"></script>
 <script type="module">
-import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import{initializeFirestore,connectFirestoreEmulator,persistentLocalCache,persistentMultipleTabManager,getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction,writeBatch,onSnapshot,terminate,clearIndexedDbPersistence,waitForPendingWrites}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-import{getAuth,connectAuthEmulator,signInWithEmailAndPassword,signOut,onAuthStateChanged,updatePassword,reauthenticateWithCredential,EmailAuthProvider,indexedDBLocalPersistence,setPersistence,browserLocalPersistence,browserSessionPersistence,signInWithCustomToken}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import{getDatabase,connectDatabaseEmulator,ref as rtdbRef,get as rtdbGet,child as rtdbChild,onValue as rtdbOnValue,off as rtdbOff}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
+import{initializeApp}from'/assets/vendor/firebase-app-10.12.2.js';
+import{initializeFirestore,connectFirestoreEmulator,persistentLocalCache,persistentMultipleTabManager,getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction,writeBatch,onSnapshot,terminate,clearIndexedDbPersistence,waitForPendingWrites}from'/assets/vendor/firebase-firestore-10.12.2.js';
+import{getAuth,connectAuthEmulator,signInWithEmailAndPassword,signOut,onAuthStateChanged,updatePassword,reauthenticateWithCredential,EmailAuthProvider,indexedDBLocalPersistence,setPersistence,browserLocalPersistence,browserSessionPersistence,signInWithCustomToken}from'/assets/vendor/firebase-auth-10.12.2.js';
+import{getDatabase,connectDatabaseEmulator,ref as rtdbRef,get as rtdbGet,child as rtdbChild,onValue as rtdbOnValue,off as rtdbOff}from'/assets/vendor/firebase-database-10.12.2.js';
 // Which Firebase? js/env.js decides (live unless ?env=emulator on a LOCAL
 // host). Emulator mode uses a demo- project and a fake key: nothing in it can
 // reach groovy-gatepass. See "QA debug access" in CLAUDE.md.

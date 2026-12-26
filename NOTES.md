@@ -1079,6 +1079,7 @@
 ### Files touched
 - js/shopify.js: `legacy` on a row (`_siPoRow`, `_siPoClean`), third argument `plan` of `_siPoCalc` / `_siPoOpenFor`, `_siPoList` always with it. js/stock-plan-data.js: `oldPos`. js/stock-plan.js: row chip, `_stkpPoSays`, `_stkpOld`, `_stkpHow`.
 - Tests: shopify-po-live, stock-plan-data, shopify-on-order, stock-plan-screens, smoke-layout.
+- stock-plan-screens (26 Dec): the planted break "the check has no limit of its own" was missed on a SLOW run (library read over 60 ms). The library checks now wait until it is idle and count its reads; no clock in the break.
 ### Gotchas
 - The row chip leaves out old-style POs of 45 days or more and finished ones; the line under the lists leaves out finished ones only.
 ### Next
@@ -1137,6 +1138,41 @@
 ### Next
 - Owner: should the page read the older sales by itself, as "Make next" does?
 
+## Speed work 26 Dec (branch claude/project-thread-3g1yqe, sw v530)
+### Goal
+- Faster first open and kept sign-in (study: project files, sync-plan/gap-results/page/full-app-speed.md, rows 1, 3, 6).
+### Decisions
+- Part 1: Firebase SDK 10.12.2 served from our own site (`assets/vendor/firebase-*-10.12.2.js`, from the npm package, integrity checked), in the worker's list.
+- Part 2: the worker's first fill asks for the page's own `?v=` addresses with `no-cache` (sw.js `pageAddresses`), keys stay plain paths.
+- Part 3: deploy-only shrink step, repo and local run unchanged: `scripts/minify-site.mjs` in the netlify.toml build command. Whitespace only; renaming local names would save 4 % more, left out for readable stack traces. The owner is still to be asked ("no build step" is a project rule).
+### Gotchas
+- Many suites grep source text, so they cannot run on a minified copy. For a proof, load only the harness's `loadApp` files from the `--out` copy (tests/harness.js) and keep the text reads on the originals.
+- `no-cache` alone would save nothing: `/js/hrm.js` and `/js/hrm.js?v=…` are two entries in the browser's HTTP cache (the study missed it).
+- Only one copy of the Firebase app module may load: the other three import it by a relative address; tests/invariants.test.js holds it. No gstatic fallback for that reason.
+- `gvLib('xlsx')` / `gvLib('jspdf')` (js/shared.js) load SheetJS / jsPDF on first use; their addresses are in `_GV_LIBS`, not in index.html.
+- `gvLib` gives each address 11 s (22 s for both): it must stay under the 25 s after which the loader cover clears itself.
+- New Excel code: capture the rows first, then `await gvLib('xlsx')` (the screen's data can change during the wait).
+- Export functions return promises: await them before a success toast.
+- `printDocument` resolves `false` when no PDF was made: record a print only when it is not `false`.
+- Bench of the study: its browser kept no gstatic files (its README). Likely cause, not tested on its own: `--ignore-certificate-errors` stops Chromium's HTTP cache, which would hide part 2 too. Kept files need `--ignore-certificate-errors-spki-list`.
+### Files touched
+- Part 1: index.html, sw.js, assets/vendor/ (4 modules, licence, README), tests (invariants, login, hrm-portal-wiring, stock-page).
+- Part 2: sw.js, tests/sw-first-fill.test.js (new).
+- Part 3: scripts/minify-site.mjs (new), netlify.toml, tests/site-minify.test.js (new), .github/workflows/tests.yml, CLAUDE.md, docs/claude.
+### Done
+- Measured in Chromium (gzip): first visit incl. worker 7.7 MB -> 4.1 MB (part 2) -> 3.3 MB (part 3).
+- Bench, medians, main / branch without shrink / branch with shrink (1.6 Mbit, 150 ms, 4x slower computer, gzip, made-up data, emulators; load under 1):
+  - first open to the sign-in form (6 opens): 19.78 / 17.42 / 13.09 s
+  - kept sign-in to home (6 opens): 1.55 / 1.33 / 1.33 s; when the browser no longer has the gstatic files: 2.96 / 1.33 / 1.32 s
+  - first visit incl. the worker's fill: 7.53 / 4.15 / 3.33 MB
+  - first sign-in to 20 rows of Inventory Intel, typing left out (5 opens, 4,000 of 27,450 sales lines): 44.47 / 40.43 / 36.74 s
+- Full suite on the branch: 41,021 passed, 1 failed (payroll-phasee needs commit 7957054, missing in a shallow clone; passes in a full clone).
+- Merged main e45a8b3a (Pattern Hub gone, app v525): js/patterns.js stays deleted; `_plibExport` (js/product-library-new.js) now loads SheetJS through gvLib and says a file was made only when one was.
+- Merged main 1524d134 (Make next and Sell off): both sides were v528 with different bytes, so v529.
+- Merged PR 222 (599f6cbb, /stock/ "Closed." fix) ahead of its release: both sides were v529 with different bytes, so v530. stock/ is 222's exactly. tests/stock-plan-screens.test.js: 222's redraw 4 minutes on and its planted break, plus ours: exactly one library check, and waits until the library is idle instead of a fixed time.
+### Next
+- After the first deploy: look for `minify-site: 106 of 106 files` in the Netlify log. Not seen on Netlify yet.
+
 ## Merge of origin/main v525 (PR 221, Pattern Hub removed) into Make next and Sell off (26 Dec 2026, branch local/release, sw v528)
 - Conflicts only in index.html and sw.js: Pattern Hub's script tag and precache entry stay out, the three `stock-*` files load after js/product-library-load.js. `CACHE_VERSION` v525 + v527 -> v528.
 - New `?v=` tags: js/shopify.js (changed on both sides) and css/main.css (our change had kept main's tag).
@@ -1151,7 +1187,7 @@
 - Accessibility: tests/smoke-axe.js has a PC job (1440) for the two screens; the two walks run axe-core, colours too, on the filled screens, light and dark (`axe` in tests/e2e/po-app.js).
 - Test copy to click (real files, products of 25 Dec, no network): project files, po-test-copy/src (build.js, walk.js) and po-test-copy/site.
 
-## Review findings of New PO and Suggested POs fixed (26 Dec 2026, branch claude/project-thread-gv9usw, sw v533, merged with origin/main d57e74b2)
+## Review findings of New PO and Suggested POs fixed (26 Dec 2026, branch claude/project-thread-gv9usw, sw v534, merged with origin/main 555923c2)
 ### Decisions
 - One form per browser tab: storage `groovy-pon:<user>:<place>`, the place is held by a Web Lock (no locks: a heartbeat `groovy-pon-tab:...`, free after 150 s). A closed tab's form comes back in the next free tab. No form of the old key is taken over (it never was on main).
 - Kept in the saved form now: `before` (the PO before a change that is on its way), `made`, `clash`, `okay`, `owe` (notices that did not go out).
@@ -1167,6 +1203,8 @@
 - Kashif's login is `uzaib`: bells for data entry go there.
 - js/embellishments.js may not call a `por...` function (tests/po-registry-rows.test.js).
 - The printed "Washing Job" PDF still says Washing.
+- `ponPrint` reads the PO before the print tab opens; when a browser blocks that late tab, the print engine saves the file instead (js/print-engine.js).
+- Merge with the speed branch: v530 + v533 -> v534; a file changed on both sides has a new tag `20261226porm...`; `printDocument` giving `false` is not noted as a print.
 
 ## /stock/ said "Closed." to a signed-in owner (26 Dec 2026, sw v529)
 ### Decisions

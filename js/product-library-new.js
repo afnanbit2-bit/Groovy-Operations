@@ -175,11 +175,15 @@ async function _plibBulkGo(){
 }
 
 /* ── the list you see, as a file ── */
-function _plibExport(kind){
+async function _plibExport(kind){
   const M=_plibModel(),rows=_plibFind(M).L.map(i=>[i.code||'No code',i.name,i.group+', '+i.kind,i.colour||'',i.ret?'Retired':'In use']).sort((a,b)=>a[0]<b[0]?-1:1),name='Products-'+_plibDay(Date.now());
-  if(kind==='pdf')window.printDocument({type:'generic',filename:name+'.pdf',data:{documentNumber:name,title:'Products',subtitle:_plibWords(rows.length,'product'),bodyHtml:rows.map(r=>r.filter(Boolean).join('   ')).join('\n'),urduLevel:'none'}});
-  else{const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Code','Name','Category','Colour','Status'],...rows]),'Products');XLSX.writeFile(wb,name+'.xlsx');}
+  if(kind==='pdf'){if(await window.printDocument({type:'generic',filename:name+'.pdf',data:{documentNumber:name,title:'Products',subtitle:_plibWords(rows.length,'product'),bodyHtml:rows.map(r=>r.filter(Boolean).join('   ')).join('\n'),urduLevel:'none'}})===false)return false;}   // no PDF was made: the print engine has said why
+  else{
+    if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){showToast('The spreadsheet library did not load. Refresh and try again.',true);return false;}
+    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Code','Name','Category','Colour','Status'],...rows]),'Products');XLSX.writeFile(wb,name+'.xlsx');
+  }
   showToast(_plibWords(rows.length,'product')+' in the file: the list you see now. For all of them choose "Everything" first.');
+  return true;
 }
 
 /* ── Read Shopify now: the daily copy, on request (netlify/functions/shopify-catalog-now-background.js). That function gives no answer,

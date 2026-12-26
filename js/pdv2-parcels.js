@@ -237,9 +237,9 @@ function pdv2pcExportOpen(){
   pdv2SheetOpen('Export to Excel',box,true);
   return true;
 }
-function pdv2pcExportDownload(){
+async function pdv2pcExportDownload(){
   const E=_pdv2pcX;if(!E)return false;
-  if(typeof XLSX==='undefined'||!XLSX.utils||!XLSX.writeFile){pdv2Toast('The Excel library is not loaded on this page: nothing was exported.',4200);return false;}
+  if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){pdv2Toast('The Excel library is not loaded on this page: nothing was exported.',4200);return false;}
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([E.x.head].concat(E.x.rows)),'Parcels');
   const info=[['Project Denim parcels export'],['Rows',E.x.rows.length],['Filters',E.words.length?E.words.join(' · '):'none'],['Exported on',pdPktDay()],['Source','GRVY Operations; derived from the parcel board, read-only. Money is per whole parcel.']];

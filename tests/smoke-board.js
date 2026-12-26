@@ -740,7 +740,7 @@ const MODES=[
 
 function pageFor(mode){
   const idx=fs.readFileSync(path.join(ROOT,'index.html'),'utf8');
-  // The Firebase module cannot load here (gstatic is out of reach) and is
+  // The Firebase module (live project) must not run here and is
   // replaced by the stub; everything else is the real shell.
   const noModule=idx.replace(/<script type="module">[\s\S]*?<\/script>/,'');
   const u=USERS[mode.user];

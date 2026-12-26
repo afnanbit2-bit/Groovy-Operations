@@ -107,14 +107,15 @@ async function checks(si,sp){
   o['for everyone else there is no rail item, the address lands on Today and nothing is drawn']=none;
   // ── honest states ──
   const page=b=>b.el('si-content').innerHTML,later=()=>new Promise(r=>setTimeout(r,90)),LISTS=/stkp-lead/,W={GP902:{code:'GP902',name:'Name of GP902',active:true,seasons:['winter']}},NOSEA=/Seasons are not in the library yet/;
+  const libIdle=async x=>{for(let i=0;i<2000&&x.R('!!_plibRun||!!_stkp.fresh');i++)await x.tick();};
   let b=X({lib:false,copy:true,server:W,slow:true});await b.ready();const c1=page(b);await later();
   for(let i=0;i<2000&&b.R('!!_plibRun||!!_stkp.fresh');i++)await b.tick();   // the check has ended, however slow this computer is
-  const c2=page(b),cr=b.reads();b.R('_plibRan-=_PLIB_CHECK_MS-60000;stkpPaint()');await b.tick();   // a redraw 4 minutes after the check: still inside the library's 5
+  const c2=page(b),cr=b.reads(),once=b.names.filter(n=>n==='articles').length;b.R('_plibRan-=_PLIB_CHECK_MS-60000;stkpPaint()');await b.tick();   // a redraw 4 minutes after the check: still inside the library's 5
   o['an old library copy is shown at once, then checked: a season set elsewhere shows by itself']=LISTS.test(c1)&&NOSEA.test(c1)&&LISTS.test(c2)&&!NOSEA.test(c2);
-  o['the check is the library\'s own: not again on every redraw, its fresh copy is kept, its closed page is not drawn, nothing is written']=cr>0&&b.reads()===cr&&(await b.A.ctx.window.siCache.get('plib2')).value.art.GP902.seasons[0]==='winter'&&!b.el('plib-body').innerHTML&&b.A.state.writes.length===0;
-  b=X({lib:false,server:W,slow:true});await b.ready();h=page(b);const n0=b.R('stkpNavCount("make")');await later();
+  o['the check is the library\'s own: not again on every redraw, its fresh copy is kept, its closed page is not drawn, nothing is written']=once===1&&b.reads()===cr&&(await b.A.ctx.window.siCache.get('plib2')).value.art.GP902.seasons[0]==='winter'&&!b.el('plib-body').innerHTML&&b.A.state.writes.length===0;
+  b=X({lib:false,server:W,slow:true});await b.ready();h=page(b);const n0=b.R('stkpNavCount("make")');await libIdle(b);
   o['a device with no copy: "Loading the Product Library", no number, then the lists by themselves']=/Loading the Product Library/.test(h)&&!LISTS.test(h)&&n0===null&&LISTS.test(page(b));
-  const P={si,sp,lib:false,server:W,fail:true};b=app(P);await b.ready();await b.tick();h=page(b);const f0=b.reads();b.R('stkpPaint()');await b.tick();const f1=b.reads();P.fail=false;b.R('window.stkpAgain("lib")');const f2=page(b);await later();
+  const P={si,sp,lib:false,server:W,fail:true};b=app(P);await b.ready();await b.tick();h=page(b);const f0=b.reads();b.R('stkpPaint()');await b.tick();const f1=b.reads();P.fail=false;b.R('window.stkpAgain("lib")');const f2=page(b);await libIdle(b);
   o['no copy and the library cannot be read: said, no number, no loop; Retry loads it']=/The Product Library could not be loaded/.test(h)&&/role="alert"/.test(h)&&!LISTS.test(h)&&!NOSEA.test(h)&&f0>0&&f1===f0&&/Loading the Product Library/.test(f2)&&LISTS.test(page(b));
   b=X({lib:false,copy:true,fail:true});await b.ready();await b.tick();h=page(b);
   o['a copy that could not be checked: the lists stay, and it says a season may be old, with Retry']=LISTS.test(h)&&/could not be checked for changes/.test(h)&&/id="stkp-retry-lib"/.test(h);
