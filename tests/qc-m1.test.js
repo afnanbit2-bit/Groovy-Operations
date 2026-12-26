@@ -35,7 +35,7 @@ async function observer(S,user,mut,o){
   if(o.noSnapshot)ctx.onSnapshot=undefined;
   ctx.history={replaceState(){}};
   ctx.window.showPage=function(id){ctx.currentPage=id;return Promise.resolve();};
-  ['js/qc-shared.js','js/ph-mod-afloat.js','js/qc-dept.js'].concat(o.noLive?[]:['js/qc-live.js']).forEach(f=>loadInto(ctx,f,mut));
+  ['js/qc-shared.js','js/qc-confirms.js','js/ph-mod-afloat.js','js/qc-dept.js'].concat(o.noLive?[]:['js/qc-live.js']).forEach(f=>loadInto(ctx,f,mut));
   if(typeof ctx.phI18nSetLang==='function')ctx.phI18nSetLang('en');
   await dev.refresh();
   ctx.currentPage='qc-dept';

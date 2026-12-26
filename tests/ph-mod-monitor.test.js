@@ -468,6 +468,7 @@ async function checks(src,opts){
     o['qc model: the look-back equals the Afloat tab\'s closed list (PHAF_CLOSED_DAYS), so a closed PO listed here is still on that tab']=(()=>{const m=/const PHAF_CLOSED_DAYS=(\d+);/.exec(read('js/qc-shared.js'));return !!m&&+m[1]===T.R('PHM_QC_RECENT_DAYS');})();
     // the same rule as the Afloat tab (ph-core's phQcReconcile + phQcGroup): its Ready group = my ready + my short
     vm.runInContext(read('js/qc-shared.js'),T.ctx,{filename:'qc-shared.js'});
+    vm.runInContext(read('js/qc-confirms.js'),T.ctx,{filename:'qc-confirms.js'});
     vm.runInContext(read('js/ph-mod-afloat.js'),T.ctx,{filename:'ph-mod-afloat.js'});
     const b2=qcfx.build();T.ctx.__a={pos:b2.pos,recon:b2.recon,lots:b2.lots};
     const AF=vm.runInContext('phqcModel(__a.pos,__a.recon,__a.lots,{now:'+qcfx.NOW+'}).counts',T.ctx);

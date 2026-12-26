@@ -46,6 +46,7 @@ function mk(user,srcOf){
   const before=a.run('JSON.stringify(PH_TABS.map(t=>String(t.render).length))');
   const renders0=a.run('PH_TABS.map(t=>t.render)');
   vm.runInContext(read('js/qc-shared.js'),ctx,{filename:'qc-shared.js'});   // the QC code Afloat shares with the QC Department (before ph-mod-afloat.js, as in index.html)
+  vm.runInContext(read('js/qc-confirms.js'),ctx,{filename:'qc-confirms.js'});
   for(const n of MODS)vm.runInContext(srcOf(n),ctx,{filename:n+'.js'});
   return{a,ctx,before:JSON.parse(before),renders0};
 }
@@ -133,9 +134,9 @@ module.exports=async function(){
   // QC7 (15 Oct 2026), a deliberate addition: the Afloat POs module's write surface, named. It reaches Firestore ONLY through these
   // seven QC writers (QC6: add a lot, lock, void, close; QC7: the overrides -- close-short is phQcClose, relock, reopen, adopt legacy).
   {
-    const af=strip(read('js/ph-mod-afloat.js'));
+    const af=strip(read('js/ph-mod-afloat.js'))+strip(read('js/qc-confirms.js'))+strip(read('js/qc-shared.js'));   // the dialogs moved to js/qc-confirms.js (26 Dec 2026)
     const called=Array.from(new Set((af.match(/\bphQc[A-Z]\w*(?=\()/g)||[]).filter(n=>/^phQc(Add|Lock|Void|Close|Relock|Reopen|Adopt)/.test(n)))).sort();
-    s.eq('ph-mod-afloat.js calls exactly the seven QC writers (QC6 + the QC7 overrides)',J(called),J(['phQcAddLot','phQcAdoptLegacy','phQcClose','phQcLockCut','phQcRelock','phQcReopen','phQcVoidLot']));
+    s.eq('ph-mod-afloat.js + qc-confirms.js + qc-shared.js call exactly the seven QC writers (QC6 + the QC7 overrides)',J(called),J(['phQcAddLot','phQcAdoptLegacy','phQcClose','phQcLockCut','phQcRelock','phQcReopen','phQcVoidLot']));
   }
   s.ok('the writers the modules call are only ph-write.js functions (no direct doc(db, ...) in a module for a write)',wr.every(f=>!/\bdoc\(db,\s*'(counters|gatepasses|bundles|fabric_[a-z]+|pos)'/.test(strip(read(f)).replace(/getDoc\(doc\(db,[^;]*;/g,''))));
 

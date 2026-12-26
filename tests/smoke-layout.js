@@ -1529,6 +1529,7 @@ async function _qcdFragment(o){
   app.ctx.console={warn(){},log(){},error(){}};
   if(typeof app.ctx.phI18nSetLang==='function')app.ctx.phI18nSetLang('en');
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-shared.js'),'utf8'),app.ctx,{filename:'qc-shared.js'});
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-confirms.js'),'utf8'),app.ctx,{filename:'qc-confirms.js'});
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-mod-afloat.js'),'utf8'),app.ctx,{filename:'ph-mod-afloat.js'});
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-dept.js'),'utf8'),app.ctx,{filename:'qc-dept.js'});
   if(o.live)vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-live.js'),'utf8'),app.ctx,{filename:'qc-live.js'});
@@ -1605,6 +1606,7 @@ async function _qcdRcvFragment(o){
   app.ctx.console={warn(){},log(){},error(){}};
   if(typeof app.ctx.phI18nSetLang==='function')app.ctx.phI18nSetLang('en');
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-shared.js'),'utf8'),app.ctx,{filename:'qc-shared.js'});
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-confirms.js'),'utf8'),app.ctx,{filename:'qc-confirms.js'});
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-mod-afloat.js'),'utf8'),app.ctx,{filename:'ph-mod-afloat.js'});
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-dept.js'),'utf8'),app.ctx,{filename:'qc-dept.js'});
   app.run('session='+JSON.stringify(U));
