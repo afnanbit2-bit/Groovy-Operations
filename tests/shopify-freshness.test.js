@@ -260,10 +260,7 @@ async function checks(src){
     m.reset();R('window.__rp=0;_siNaSel="GST001"');m.st.stamps.order_sync=T0+20*MIN;
     await R('siRefresh()');
     o['an open situation drawer: data is read but NOT repainted; a "Show new data" button appears instead']=R('window.__rp')===0&&R('_siFr.pending')===true&&/Show new data/.test(R('_siFrHtml()'));
-    R('_siNaSel="";_siAxLtEdit="GST001"');m.reset();m.st.stamps.order_sync=T0+30*MIN;
-    await R('siRefresh()');
-    o['an open lead-time editor is protected the same way']=R('window.__rp')===0&&R('_siFr.pending')===true;
-    R("_siAxLtEdit=null");
+    R('_siNaSel=""');
     const inp=m.a.ctx.document.getElementById('x-input');inp.tagName='INPUT';inp.isContentEditable=false;inp.focus();
     m.reset();m.st.stamps.order_sync=T0+40*MIN;
     await R('siRefresh()');
@@ -322,7 +319,7 @@ module.exports=async function(){
   await brk(s,'no catch-up on re-entry',[A("if(id==='shopify-intel'&&_siLoaded)_siFrStart(true);","if(id==='shopify-intel'&&_siLoaded)_siFrStart(false);")],['the catch-up is meta-only when nothing moved']);
   await brk(s,'refresh not cancelled by leaving',[A("if(C.gen!==gen){finish();return{cancelled:true,read:done};}\n  if(done.indexOf('snap')","if(done.indexOf('snap')"),A("if(C.gen!==gen){finish();return{cancelled:true};}\n  F.checkedAt","F.checkedAt")],['leaving mid-refresh cancels it: no repaint is made on a page nobody is on']);
   await brk(s,'no busy guard',[A("if(F.busy)return{skipped:'busy'};","")],['two presses at once make ONE refresh (the second is skipped as busy)']);
-  await brk(s,'repaint over an open drawer',[A("if(_siNaSel||_siAxOvSit||_siAxLtEdit)return true;","")],['an open situation drawer: data is read but NOT repainted; a "Show new data" button appears instead','an open lead-time editor is protected the same way']);
+  await brk(s,'repaint over an open drawer',[A("if(_siNaSel||_siAxOvSit)return true;","")],['an open situation drawer: data is read but NOT repainted; a "Show new data" button appears instead']);
   await brk(s,'repaint over a focused input',[A("if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName||'')&&a.id!=='si-fr-btn')return true;","")],['a focused input is protected the same way']);
   await brk(s,'repaint over a focused note',[A("if(a&&a.isContentEditable)return true;","")],['a focused contenteditable (a note being typed) is protected the same way']);
   await brk(s,'progress hits 100 early',[A("F.pct=siProgressNext(F.pct,siProgress(F.stages,F.state));if(C.gen===gen)_siFrPaint();","F.pct=100;if(C.gen===gen)_siFrPaint();")],['progress uses siProgress over the moved stages only: starts low, never goes down, ends below 100 while busy']);

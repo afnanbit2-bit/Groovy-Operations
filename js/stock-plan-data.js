@@ -1,15 +1,19 @@
-/* What the stock calculator (js/stock-calc.js) is fed with: the records Inventory Intel and the Product library have ALREADY loaded. Reads nothing from the database and writes nothing.
+/* What the stock calculator (js/stock-calc.js) is fed with: the records Inventory Intel and the Product library have ALREADY loaded. Writes nothing; the only read is stkLibrary() for people without the library page.
    Prefix: stkd (stkPlanNow is the one door). What is not loaded or not known is null, and plan.state says which part. docs/claude/inventory-intel.md, "Stock calculator". */
 const STKD_LOOK=60;        // a size's last 30 days in stock are looked for in this many days
 const STKD_KNOWN=20;       // of the last 30 days, at least this many must have a stock count by size; fewer: the days in stock are "not known"
 const STKD_RETURNS=90;     // returns are counted on the orders of this many days, because a parcel comes back weeks after it was ordered
 let _stkdMemo=null,_stkdLib=null;
 
-/* The library's copy on this device, when the library was not opened yet in this visit. No database read. Gives true when there is a copy. */
+/* The library's copy on this device, when the library was not opened yet in this visit. Gives true when there is a copy. The three who have the library: no database read.
+   Everyone else in Inventory Intel cannot open the library, so the product records and the season list (nothing more) are read here: all of them once per device, then only what changed. */
 function stkLibrary(){
-  if(_plibD)return Promise.resolve(!!_plibD.art);
+  if(_plibD&&(_plibD.art||plibCanEdit()))return Promise.resolve(!!_plibD.art);
   if(!_stkdLib)_stkdLib=(async()=>{
-    try{const c=plibCanEdit()&&window.siCache?await window.siCache.get('plib2'):null;if(!_plibD&&c&&c.value){_plibD=c.value;_plibM=null;}}catch(e){console.warn('[stock plan] library copy:',e&&e.message);}
+    try{
+      const c=window.siCache?await window.siCache.get('plib2'):null;if(!_plibD&&c&&c.value){_plibD=c.value;_plibM=null;}
+      if(!plibCanEdit()&&!_siOffBlocked()){const D=_plibD=_plibD||{P:{}};await Promise.all(['art','sea'].map(k=>_plibReadPart(D,k,!D[k]||k==='sea')));_plibKeep();}
+    }catch(e){console.warn('[stock plan] library copy:',e&&e.message);}
     _stkdLib=null;return!!(_plibD&&_plibD.art);
   })();
   return _stkdLib;
@@ -54,7 +58,7 @@ function _stkdInput(today){
     if(cat==='Not a garment')return;
     const months={};let last='',ord=0,rtd=0;
     s.days.forEach((n,d)=>{months[d.slice(0,7)]=(months[d.slice(0,7)]||0)+n;if(d>last)last=d;if(d>=retFrom&&d<today)ord+=n;});s.back.forEach((n,d)=>{if(d>=retFrom&&d<today)rtd+=n;});
-    const tag=k=>it&&Array.isArray(it.tags[k])?it.tags[k]:[],des=tag('design'),w=it&&(it.work||it.po.work),lead=it?_plibLead(it,{}):null,po=_siPoOpenFor(a.code,today,true),old=_siMetaOf(a.code).season||it&&it.old;
+    const tag=k=>it&&Array.isArray(it.tags[k])?it.tags[k]:[],des=tag('design'),w=it&&(it.work||it.po.work),lead=it?_plibLead(it,{}):null,po=_siPoOpenFor(a.code,today),old=_siMetaOf(a.code).season||it&&it.old;
     const raised=new Map((_siPoByCode.get(a.code)||[]).map(x=>[x.id,x]));
     products.push({id:a.code,code:a.code,name:it?it.name:a.name,img:it&&it.img||a.img||'',cat,sub,retired:!!(it&&it.ret),ignored:_siIgnored(a.code),
       seasons:it&&it.seasons||null,seasonOk:!!it&&plibApproved(it.a),oldSeason:old?_PLIB_OLDMARK[old]||'':'',price:pr.price==null?null:pr.price,

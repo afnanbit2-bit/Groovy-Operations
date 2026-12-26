@@ -276,11 +276,17 @@ function _stkpFragment(o){
     return{html:'<div id="si-content">'+html+'</div>'+chrome+script};
   });
 }
+const _ONE_NO='for(const c in _plibD.art)if(c!=="GT901")delete _plibD.art[c].seasons;_plibD=Object.assign({},_plibD);_plibM=null;_stkdMemo=null;_siNaMemo=null';
+async function _oneFragment(list,expr){
+  const out=[];
+  for(const o of list){const a=require('./stock-plan-screens.test.js').app(o.app||{});a.R('_siLinesFull=true;_siPlanBrief()');await a.tick();await a.tick();if(o.run)a.R(o.run);out.push('<div class="si-frag" style="margin-bottom:24px">'+a.R(expr)+'</div>');}
+  return'<div id="si-content">'+out.join('')+'</div>';
+}
 function _tkFragment(min,inBody){
-  const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+  const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
     globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
   _naSeed(app);
-  app.run('_siSection="attention";_siNaSel="";_siNaFilter="all";_siNaWatchOpen=true;_siNaShow={critical:false,act:false,watch:false};_siTkMin='+(min?'true':'false'));
+  app.run('_siSection="attention";_siNaSel="";_siNaFilter="all";_siNaWatchOpen=true;_siNaShow={act:false,watch:false};_siTkMin='+(min?'true':'false'));
   const chrome=app.run('_siTkChromeHtml()'),na=app.run('_siNaSectionHtml()');
   const script='<script>(function(){var b=document.body,m=document.getElementById("main-content");b.classList.add("si-fullscreen");'+(min?'b.classList.add("si-rail-min");':'')
     +'document.documentElement.classList.add("si-fullscreen");m.classList.add("si-takeover");m.style.padding="";'
@@ -4303,20 +4309,20 @@ const FRAGMENTS={
   // literal ink (#111, #dc2626) or a literal light chip on a row background
   // that follows the theme.
   'inventory intel — SKU table':()=>{
-    const app=loadApp({files:['js/shopify.js']});
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js']});
     const rows=[
       {sku:'LIP-CG-XS',title:'Live in Pants',color:'Cool Grey',productType:'Live In Pants',
-       size:'XS',onHand:58,s7:62,s30:242,daysLeft:0,dailyRate:8.8,sellThrough:0.81,
-       reorderPoint:120,suggestedQty:200,season:'winter',garmentType:'bottom'},
+       size:'XS',onHand:58,s7:62,s30:242,daysLeft:0,sellThrough:0.81,
+       make:200,refunds:12,firstSold:'2025-03-01',lastSold:'2026-12-20'},
       {sku:'LIP-CG-S',title:'Live in Pants',color:'Cool Grey',productType:'Live In Pants',
-       size:'S',onHand:0,s7:20,s30:90,daysLeft:0,dailyRate:3,sellThrough:1,
-       reorderPoint:60,suggestedQty:90,season:'winter',garmentType:'bottom'},
+       size:'S',onHand:0,s7:20,s30:90,daysLeft:0,sellThrough:1,
+       make:90,refunds:12,firstSold:'2025-03-01',lastSold:'2026-12-20'},
       {sku:'LIP-CG-M',title:'Live in Pants',color:'Cool Grey',productType:'Live In Pants',
-       size:'M',onHand:9,s7:14,s30:60,daysLeft:5,dailyRate:2,sellThrough:0.6,
-       reorderPoint:40,suggestedQty:70,season:'winter',garmentType:'bottom'},
+       size:'M',onHand:9,s7:14,s30:60,daysLeft:5,sellThrough:0.6,
+       make:70,refunds:12,firstSold:'2025-03-01',lastSold:'2026-12-20'},
       {sku:'CT-MR-M',title:'CORE Tees',color:'Maroon',productType:'Basic Tee',
-       size:'M',onHand:367,s7:31,s30:98,daysLeft:44,dailyRate:3.3,sellThrough:0.2,
-       reorderPoint:80,suggestedQty:0,season:'summer',garmentType:'top'},
+       size:'M',onHand:367,s7:31,s30:98,daysLeft:44,sellThrough:0.2,
+       make:0,refunds:12,firstSold:'2025-03-01',lastSold:'2026-12-20'},
       // A variant Shopify has not reported inventory for. onHand is undefined,
       // so BOTH `every(onHand>0)` and `some(onHand<=0)` are false and the
       // group total takes the third branch — the one that used to be a
@@ -4324,7 +4330,7 @@ const FRAGMENTS={
       // (measured 1.02:1). It is the only way to reach that branch, which is
       // why a table of ordinary rows does not cover it.
       {sku:'TC-DI-OS',title:'Classic Denim',color:'Iced',productType:'Trucker Cap',
-       size:'OS',s7:25,s30:89,daysLeft:5,dailyRate:1.2,season:'all-season'}
+       size:'OS',s7:25,s30:89,daysLeft:5,make:null}
     ];
     // Expand the first group so the per-variant child rows are measured too —
     // those carry the sold-out ink and the striped --surface-2 background.
@@ -4339,38 +4345,37 @@ const FRAGMENTS={
   // Inventory Intel ▸ Needs Attention (Oct 2026): the red list with a stale-snapshot banner, the returns line, all three bands (watch opened),
   // the tab bar with its red pill, and the two Overview tiles. Red ink on the soft red panel, white on the count accent, in both themes.
   'inventory intel — Needs Attention list':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _naSeed(app,{snapAt:new Date(Date.now()-40*3600000).toISOString()});
-    app.run('_siSection="attention";_siNaSel="";_siNaFilter="all";_siNaWatchOpen=true;_siNaShow={critical:false,act:false,watch:false}');
+    app.run('_siSection="attention";_siNaSel="";_siNaFilter="all";_siNaWatchOpen=true;_siNaShow={act:false,watch:false}');
     return Promise.resolve('<div id="si-content">'+app.run('_siTabBar()')+app.run('_siOverviewAttnTiles()')+app.run('_siNaSectionHtml()')+'</div>');
   },
   'inventory intel — Needs Attention list expanded':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _naSeed(app);
-    app.run('_siSection="attention";_siNaSel="";_siNaFilter="all";_siNaWatchOpen=true;_siNaShow={critical:true,act:true,watch:true}');
+    app.run('_siSection="attention";_siNaSel="";_siNaFilter="all";_siNaWatchOpen=true;_siNaShow={act:true,watch:true}');
     return Promise.resolve('<div id="si-content">'+app.run('_siNaSectionHtml()')+'</div>');
   },
   'inventory intel — Needs Attention situation view':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _naSeed(app);
     app.run('_siSection="attention";_siNaFilter="all"');
     const pick=t=>app.run('(()=>{const i=_siNaState().issues.find(x=>x.type==="'+t+'");return i?i.code:"";})()');
-    const out=['runout','sizehole','overstock'].map(t=>{const c=pick(t);if(!c)return'';app.run('_siNaSel='+JSON.stringify(c));return'<div class="si-na-frag">'+app.run('_siNaSectionHtml()')+'</div>';}).join('');
+    const out=['demanddrop','saleloss','rising','datatrust'].map(t=>{const c=pick(t);if(!c)return'';app.run('_siNaSel='+JSON.stringify(c));return'<div class="si-na-frag">'+app.run('_siNaSectionHtml()')+'</div>';}).join('');
     return Promise.resolve('<div id="si-content">'+out+'</div>');
   },
   // Reason chips (with the returns-waiting chip), the isolated band and its flash, a reason's list, and the clickable Overview tiles.
-  // Already on order (Oct 2026): the open-PO chip on rows (single PO, several POs, a long PO id), "moved down: PO covers it", the situation
-  // view of a covered and a partial reorder, the Overview reorder row and the Explorer verdict, and the unavailable note. Chip ink is
+  // Already on order (Oct 2026): the open-PO chip on rows (single PO, several POs, a long PO id), the situation view, and the unavailable note. Chip ink is
   // --text on --surface with a --cat-notes edge, so both themes must read it at every width.
   'inventory intel — on order chip, rows, situation and unavailable note':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _naSeed(app);
-    app.run('_siSection="attention";_siNaSel="";_siNaFilter="all";_siNaWatchOpen=true;_siNaShow={critical:true,act:true,watch:true}');
-    const codes=JSON.parse(app.run('J=JSON.stringify(_siNaState().issues.filter(i=>i.n.qty).slice(0,3).map(i=>i.code))'));
+    app.run('_siSection="attention";_siNaSel="";_siNaFilter="all";_siNaWatchOpen=true;_siNaShow={act:true,watch:true}');
+    const codes=JSON.parse(app.run('J=JSON.stringify(_siNaState().issues.slice(0,3).map(i=>i.code))'));
     const today=app.run('_siPktDate(0)'),d=n=>app.run('_siAxDayStr(_siAxDayNum("'+today+'")-'+n+')');
     const m={};
     if(codes[0])m[codes[0]]=[{id:'PO-176 with a long reference number',code:codes[0],qty:5000,day:d(5)}];
@@ -4384,33 +4389,33 @@ const FRAGMENTS={
     return Promise.resolve('<div id="si-content"><div class="si-na-frag">'+list+'</div>'+view+'<div class="si-na-frag">'+note+'</div></div>');
   },
   'inventory intel — Needs Attention reason chips and isolated band':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _naSeed(app);
-    app.run('_siSection="attention";_siNaSel="";_siNaWatchOpen=false;_siNaShow={critical:false,act:false,watch:false}');
+    app.run('_siSection="attention";_siNaSel="";_siNaWatchOpen=false;_siNaShow={act:false,watch:false}');
     const one=(f,b,flash)=>{app.run('_siNaFilter='+JSON.stringify(f)+';_siNaBand='+JSON.stringify(b)+';_siNaFlash='+JSON.stringify(flash||''));return'<div class="si-na-frag">'+app.run('_siNaListHtml()')+'</div>';};
-    return Promise.resolve('<div id="si-content">'+one('all','')+one('all','critical','critical')+one('urgent','')+one('returns','')+one('saleloss','')+'</div>');
+    return Promise.resolve('<div id="si-content">'+one('all','')+one('all','act','act')+one('returns','')+one('saleloss','')+one('data','')+'</div>');
   },
   'inventory intel — Needs Attention new situation views':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _naSeed(app);
     app.run('_siSection="attention";_siNaFilter="all"');
     const code=app.run('_siNaState().issues[0].code');
     const mk=(type,band,extra)=>app.run('(()=>{const a=_siAxIndex().map.get('+JSON.stringify(code)+');const r=_siNaRow(a);const x=_siNaMk(r,_siNaCtx(),"'+type+'","'+band+'",{at:240000,atKind:"x"});'+extra+';return _siNaDetailHtml(x,{order:[{code:x.code}]});})()');
     const out=[
-      mk('returns','act','x.n.ret={ref:50,gross:180,rate:50/180,median:0.02,days:90,z:9,eligible:40}'),
+      mk('returns','act','x.n.ret={ref:50,gross:180,rate:50/180,days:90}'),
       mk('saleloss','act','x.n.sales={lo:19,hi:38,mid:28,days:10,pace:2.85,price:1000,ongoing:true,notEstimated:1,windowDays:90}'),
       mk('winner','watch','')
     ].map(h=>'<div class="si-na-frag">'+h+'</div>').join('');
     return Promise.resolve('<div id="si-content">'+out+'</div>');
   },
   'inventory intel — Article Explorer overview situation view':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _axSeed(app);
-    app.run('_siAxModeSel="overview";_siAxOvTile="reorder";_siAxOvAll=false;_siAxOvCat="";_siAxQuery="";_siAxOvSit=""');
-    const code=app.run('(()=>{const r=_siAxOvRows().filter(r=>_siAxOvIn(r,"reorder"))[0];return r?r.a.code:"";})()');
+    app.run('_siAxModeSel="overview";_siAxOvAll=false;_siAxOvCat="";_siAxQuery="";_siAxOvSit="";_siAxOvList=rows=>(rows||_siAxOvRows()).slice(0,3)');
+    const code=app.run('_siAxOvList()[0].a.code');
     let sit='';
     if(code){app.run('_siAxOvSit='+JSON.stringify(code));sit=app.run('_siAxOverviewBody()');}
     return Promise.resolve('<div id="si-content">'+sit+'</div>');
@@ -4419,10 +4424,10 @@ const FRAGMENTS={
   // the Ignored tab (a long hostile-ish name, a dated ignore and a "never"), an ignored article's search row with its chip, the article page
   // header with Restore, and the "Remind me in…" dialog (rendered flat, not fixed, so the probe can hit-test it).
   'inventory intel — Ignore: tab, rows, Ignored tab, chip and dialog':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _naSeed(app);
-    app.run('_siMetaState="ok";_siMeta=new Map([["GNA02",_siMetaClean("GNA02",{ignoredUntil:"2099-01-31",ignoredAt:1790000000000,ignoredBy:"ammar"})],["GNA04",_siMetaClean("GNA04",{ignoreForever:true,ignoredAt:1790000000000,ignoredBy:"afnan"})]]);_siIgVer++;_siSection="attention";_siNaSel="";_siNaFilter="all";_siNaWatchOpen=true;_siNaShow={critical:true,act:true,watch:true}');
+    app.run('_siMetaState="ok";_siMeta=new Map([["GNA02",_siMetaClean("GNA02",{ignoredUntil:"2099-01-31",ignoredAt:1790000000000,ignoredBy:"ammar"})],["GNA04",_siMetaClean("GNA04",{ignoreForever:true,ignoredAt:1790000000000,ignoredBy:"afnan"})]]);_siIgVer++;_siSection="attention";_siNaSel="";_siNaFilter="all";_siNaWatchOpen=true;_siNaShow={act:true,watch:true}');
     const tabs=app.run('_siTabBar()'),na=app.run('_siNaSectionHtml()');
     app.run('_siSection="ignored"');const tab=app.run('_siIgnoredSectionHtml()');
     app.run('_siAxModeSel="search";_siAxQuery="GNA0";_siAxSel=""');const hits=app.run('_siAxResultsHtml()');
@@ -4430,10 +4435,9 @@ const FRAGMENTS={
     const dlg=app.run('_siIgDlgHtml("GNA02","Denim Jort With A Very Long Name Indeed Because Titles Wrap Onto Several Lines")');
     return Promise.resolve('<div id="si-content">'+tabs+'<div class="si-frag">'+na+'</div><div class="si-frag">'+tab+'</div><div class="si-frag">'+hits+'</div><div class="si-frag">'+page+'</div><div class="si-frag" style="position:relative;height:420px"><div class="si-ig-ov" style="position:absolute">'+dlg+'</div></div></div>');
   },
-  // Inventory Intel ▸ season and type set ON the article: the single-article header and the Needs Attention situation header, with a saved value
-  // and "saved by", with a suggestion only, and with the saved list unreadable (buttons disabled + Retry). Every control must be reachable.
-  'inventory intel — season and type on the article headers':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+  // Inventory Intel: the old season and type marks on an article, read only, saved and missing.
+  'inventory intel — the old season mark on the article headers':()=>{
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _naSeed(app);
     app.run('_siMetaState="ok";_siMeta=new Map([["GNA02",_siMetaClean("GNA02",{type:"bottom",season:"summer",updatedBy:"afnan",updatedAt:'+Date.now()+'})]]);_siIgVer++;_siSection="articles";_siSub="search";_siAxModeSel="search";_siAxQuery=""');
@@ -4441,24 +4445,7 @@ const FRAGMENTS={
     const sit=c=>'<div class="si-na-frag">'+app.run('(()=>{const a=_siAxIndex().map.get('+JSON.stringify(c)+');const r=_siNaRow(a);const x=_siNaMk(r,_siNaCtx(),"winner","watch",{at:240000,atKind:"x"});return _siNaDetailHtml(x,{order:[{code:x.code}]});})()')+'</div>';
     const saved=art('GNA02')+sit('GNA02');
     const sugg=art('GNA01')+sit('GNA01');
-    app.run('_siMetaState="error"');
-    const bad=art('GNA03')+sit('GNA03');
-    app.run('_siMetaState="ok"');
-    return Promise.resolve('<div id="si-content">'+saved+sugg+bad+'</div>');
-  },
-  // Inventory Intel ▸ Type & season (sub-phase 2): the ice-cube progress bar (partial, and unreadable), the fill queue rows with
-  // pressed options and suggestion buttons (a long name wraps), the filter chips. Rows are read flat; every control must be reachable.
-  'inventory intel — Type & season: bar, queue and suggestions':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
-      globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
-    _naSeed(app);
-    app.run('_siMetaState="ok";_siMeta=new Map([["GNA01",_siMetaClean("GNA01",{type:"top",season:"summer"})],["GNA03",_siMetaClean("GNA03",{type:"top"})],["GNA04",_siMetaClean("GNA04",{type:"bottom",season:"winter"})],["GNH001",_siMetaClean("GNH001",{season:"all"})]]);_siIgVer++;_siSection="articles";_siSub="typeseason";_siTsFilter="all";_siTsLimit=20;_siTsPrev=-1');
-    const part=app.run('_siTsSectionHtml()');
-    app.run('_siTsFilter="season";_siTsPrev=0');const f2=app.run('_siTsBodyHtml()');
-    app.run('_siMetaState="error"');const bad=app.run('_siTsSectionHtml()');
-    app.run('_siMetaState="ok";_siMeta=new Map();_siTsFilter="all";_siIgVer++;_siProducts.forEach(p=>{p.published_at=""});_siAxCache=null');
-    const none=app.run('_siTsBodyHtml()');
-    return Promise.resolve('<div id="si-content">'+app.run('_siTabBar()')+'<div class="si-frag">'+part+'</div><div class="si-frag">'+f2+'</div><div class="si-frag">'+bad+'</div><div class="si-frag">'+none+'</div></div>');
+    return Promise.resolve('<div id="si-content">'+saved+sugg+'</div>');
   },
   // Inventory Intel ▸ full-view takeover (Oct 2026): the fixed bar (Exit) and the left rail (desktop column / phone dock) over a real section.
   // The fragment applies the same classes js/shopify.js sets (body/html .si-fullscreen, #main-content.si-takeover) and leaves the two chrome
@@ -4625,7 +4612,7 @@ const FRAGMENTS={
   'inventory intel — make next: seasons are not in the library':()=>_stkpFragment({app:{lib:false},run:'window.stkpOpenMiss(true)',need:[/Seasons are not in the library yet/]}),
   'inventory intel — make next: the stock history could not be read':()=>_stkpFragment({app:{hist:'idle',fail:true},hash:'#inventory/make/now',need:[/stkp-retry-hist|Counting days/]}),
   'inventory intel — Needs Attention empty and failed states':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     app.run('_siProducts=[];_siLineItems=[];_siOrders=[];_siLoaded=true;_siHist=_siAxBuildHistory([]);_siHistState="ok";_siSnapshot={date:_siPktDate(0),snapshot_at:new Date().toISOString(),items:{}};_siAxCache=null;_siNaMemo=null;_siSyncMeta={orderSync:{last_status:"success",last_success_at:new Date().toISOString()},inventory:{}};_siSection="attention";_siNaSel=""');
     const empty=app.run('_siNaSectionHtml()');
@@ -4635,7 +4622,7 @@ const FRAGMENTS={
   },
   // Stock history pending and failed (load-time stage 1): the quiet "Stock history: loading…" line over the two Overview tiles that show …, and the failed line with its Retry.
   'inventory intel — stock history pending and failed':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     app.run('_siProducts=[];_siLineItems=[];_siOrders=[];_siLoaded=true;_siHist=null;_siHistState="loading";_siSnapshot={date:_siPktDate(0),snapshot_at:new Date().toISOString(),items:{}};_siAxCache=null;_siNaMemo=null;_siSyncMeta={orderSync:{last_status:"success",last_success_at:new Date().toISOString()},inventory:{}}');
     const pending=app.run('_siOverviewAttnTiles()');
@@ -4645,28 +4632,15 @@ const FRAGMENTS={
   },
   // Freshness strip (Oct 2026): normal, stale + failed run, refresh in progress, refresh failed, new data waiting. Tokens only; the Refresh
   // button must be reachable and every line readable in both themes. Details forced open so the per-source list is measured too.
-  // Restock card (Oct 2026): the five rows with a long name, the stale line and the unavailable PO note, plus the other honest states.
-  // Tokens only; every control reachable (hit-tested) and every line readable in both themes. Verified by painting the meta ink in --surface.
-  'inventory intel — restock card':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
-      globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
-    _naSeed(app);
-    app.run('_siNaNowMs=Date.parse(_siPktDate(0)+"T12:00:00Z");_siSnapshot.snapshot_at=new Date(_siNaNowMs-40*3600000).toISOString();_siSyncMeta={};_siPoState="error"');
-    const ok='<div id="rs-a">'+app.run('_siRestockCardHtml()')+'</div>';
-    app.run('_siSnapshot.snapshot_at=new Date(_siNaNowMs-1*3600000).toISOString();_siPoState="ok";_siPoByCode=new Map();_siPoVer++;_siPoMemo=null');
-    const clean='<div id="rs-b">'+app.run('_siRestockCardHtml()')+'</div>';
-    app.run('_siRestockPickKeep=_siRestockPick;_siRestockPick=function(){return false}');
-    const empty=app.run('_siRestockCardHtml()');
-    app.run('_siRestockPick=_siRestockPickKeep;_siHistState="error"');
-    const err=app.run('_siRestockCardHtml()');
-    app.run('_siHistState="loading"');
-    const load=app.run('_siRestockCardHtml()');
-    app.run('_siHistState="ok";_siLinesScope="window"');
-    const need=app.run('_siRestockCardHtml()');
-    return Promise.resolve('<div id="si-content">'+ok+clean+empty+err+load+need+'</div>');
-  },
+  // One count everywhere (js/stock-calc.js), on the invented shop of stock-plan-screens: ready, seasons missing, and for someone without Make next.
+  'inventory intel — restock card':()=>_oneFragment([{},{run:_ONE_NO},{app:{lib:false}},{app:{hist:'idle',fail:true}}],'_siRestockCardHtml()'),
+  'inventory intel — one count: Today':()=>_oneFragment([{},{run:_ONE_NO}],'_siSection="today",_siSub="",_siTabBar()+_siOverview(_siComputeMetrics())'),
+  'inventory intel — one count: Needs Attention':()=>_oneFragment([{},{run:_ONE_NO}],'_siSection="attention",_siTabBar()+_siNaSectionHtml()'),
+  'inventory intel — one count: Needs Attention without Make next':()=>_oneFragment([{app:{session:{uid:'u',u:'daniyal',name:'x',role:'csr_lead'}}}],'_siSection="attention",_siTabBar()+_siNaSectionHtml().replace(/<details class="si-na-sl"/g,"<details open class=\\"si-na-sl\\"")'),
+  'inventory intel — one count: SKU Table':()=>_oneFragment([{run:'_siSkuExpanded.add(Object.keys(_siGroupRows(_siComputeSkuTable()))[0])'},{run:_ONE_NO}],'_siSection="skutable",_siTabBar()+_siSkuTableSection(_siComputeSkuTable())'),
+  'inventory intel — one count: an article with its sizes':()=>_oneFragment([{}],'_siSection="articles",_siAxModeSel="search",_siAxSel="GH902",_siAxSearchBody()'),
   'inventory intel — freshness strip':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     app.run('_siLoaded=true;_siFr.detOpen=true;var N=Date.now();_siSnapshot={snapshot_at:new Date(N-2*3600000).toISOString(),items:{}};_siSyncMeta={};_siFr.seen={products:{catalog:N-3600000},orders:{orders:N-3600000,refresh:N-3600000},lines:{orders:N-3600000,refresh:N-3600000},snap:{inventory:N-2*3600000}};_siFr.readAt={closes:N-3600000}');
     const ok=app.run('_siFrHtml()');
     app.run('_siFr.seen.orders.orders=N-9*3600000;_siFr.seen.lines.orders=N-9*3600000;_siFr.docs={inventory:{last_status:"error",last_error:"Shopify 502"}}');
@@ -4682,7 +4656,7 @@ const FRAGMENTS={
   // Two-phase line items (load-time stage 2): the strip in its three states, the gate card (loading and failed), the "needs full history" cell
   // and the dashed placeholder cards. Tokens only; the buttons must be reachable and every line readable in both themes.
   'inventory intel — full history strip, gate and labelled partial figures':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     app.run('_siLinesScope="window";_siLinesCut="2026-07-08"');
     const idle=app.run('_siFullStripHtml()');
@@ -4697,22 +4671,22 @@ const FRAGMENTS={
   // The loader (Oct 2026): the card over the page skeleton mid-way, the stalled countdown, and the final error card. Tokens only; every
   // control must be reachable (hit-tested) and every line readable in both themes. Verified by painting the stage line in --surface.
   'inventory intel — loading mid-way':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     app.run('_siProducts=new Array(2126).fill({});_siColl.products=true;_siLoad=_siLoadFresh();["products","orders","closes","snap","meta"].forEach(i=>_siLoad.state[i]="done");_siLoad.state.lines="active";_siLoad.pct=32;_siLoad.shown=true;_siLoaded=false');
     return Promise.resolve(app.run('_siLoadingSkeleton().replace(\'<div id="si-load-host"></div>\',\'<div id="si-load-host">\'+_siLoaderHTML(true)+\'</div>\')'));
   },
   'inventory intel — loading failed, counting down':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     app.run('_siLoad=_siLoadFresh();["products","orders","closes","snap","meta"].forEach(i=>_siLoad.state[i]="done");_siLoad.state.lines="failed";_siLoad.fails.lines={msg:"network lost",code:"unavailable",cls:"network",at:0};_siLoad.attempts.lines=1;_siLoad.pct=32;_siLoad.shown=true;_siLoad.wait={until:_siNow()+5000,total:5000,ids:["lines"],k:2};_siLoaded=false');
     return Promise.resolve(app.run('_siLoadingSkeleton().replace(\'<div id="si-load-host"></div>\',\'<div id="si-load-host">\'+_siLoaderHTML(true)+\'</div>\')'));
   },
   'inventory intel — loading error card':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     app.run('_siLoad=_siLoadFresh();["products","closes","snap","meta"].forEach(i=>_siLoad.state[i]="done");["orders","lines"].forEach(i=>{_siLoad.state[i]="failed";_siLoad.fails[i]={msg:i==="lines"?"HTTP 429 quota exceeded":"Missing or insufficient permissions.",code:i==="lines"?"resource-exhausted":"permission-denied",cls:i==="lines"?"quota":"permission",at:0};_siLoad.attempts[i]=i==="lines"?2:1;});_siLoad.pct=19;_siLoad.shown=true;_siLoad.final=true;_siLoaded=false;_siLoadError="Orders: Missing or insufficient permissions.; Line items: HTTP 429 quota exceeded"');
     return Promise.resolve(app.run('renderShopifyDashboard()'));
   },
   'inventory intel — Article Explorer search':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _axSeed(app);
     app.run('_siAxModeSel="search";_siAxSel="GST073";_siAxQuery=""');
@@ -4722,7 +4696,7 @@ const FRAGMENTS={
   // stock history (hatched), the lead-time marker, the read-out, the stretches table. Shown daily and weekly, and over 30 days
   // (where the stretch is wide enough to carry its "Out N d" label).
   'inventory intel — Article Explorer stock vs sales timeline':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _axSeed(app);
     app.run('(()=>{const t=_siAxDayNum(_siPktDate(0)),docs=[];for(let k=59;k>=0;k--){if(k===20)continue;const date=_siAxDayStr(t-k),it={};'+
@@ -4739,7 +4713,7 @@ const FRAGMENTS={
   },
   // The Portfolio sub-view: readout, tiles, class mix bars, category / season / concentration / cash tables, filters, scatter and ranked list.
   'inventory intel — Article Explorer portfolio':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _axSeed(app);
     return Promise.resolve('<div id="si-content">'+app.run('(()=>{_siAxModeSel="portfolio";_siAxPfMemo=null;_siAxPfAll=true;_siAxPfConcAll=true;return _siAxPortfolioBody();})()')+'</div>');
@@ -4747,15 +4721,15 @@ const FRAGMENTS={
   // Product-data sub-phase 3: the Season and Type filter bars over the Explorer (chips with counts and an active filter, the unavailable line, the reading
   // line), and the Portfolio's "by saved type / by saved season" rollups (with an Unclassified row, and the unavailable note). Chips must be reachable.
   'inventory intel — Article Explorer type and season filter':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _axSeed(app);
-    app.run('(()=>{const L=_siAxIndex().list,m=new Map();L.forEach((a,i)=>{const t=["top","bottom","other",null][i%4],s=["winter","summer","all",null][i%3];m.set(a.code,_siMetaClean(a.code,{type:t,season:s}));});_siMeta=m;_siMetaState="ok";_siIgVer++;_siAxModeSel="overview";_siAxOvTile="reorder";_siAxOvAll=false;_siAxOvCat="";_siAxQuery="";_siAxFSeason="winter";_siAxFType="";})()');
+    app.run('(()=>{const L=_siAxIndex().list,m=new Map();L.forEach((a,i)=>{const t=["top","bottom","other",null][i%4],s=["winter","summer","all",null][i%3];m.set(a.code,_siMetaClean(a.code,{type:t,season:s}));});_siMeta=m;_siMetaState="ok";_siIgVer++;_siAxModeSel="overview";_siAxOvAll=false;_siAxOvCat="";_siAxQuery="";_siAxOvList=rows=>rows.slice(0,3);_siAxFSeason="winter";_siAxFType="";})()');
     return Promise.resolve('<div id="si-content">'+app.run('_siArticleExplorerSection()')+'</div>');
   },
   // the same bars on their own: two filters set (Unclassified + top), the unavailable line with Retry, and the reading line
   'inventory intel — Article Explorer type and season filter states':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _axSeed(app);
     app.run('(()=>{const L=_siAxIndex().list,m=new Map();L.forEach((a,i)=>{const t=["top","bottom","other",null][i%4],s=["winter","summer","all",null][i%3];m.set(a.code,_siMetaClean(a.code,{type:t,season:s}));});_siMeta=m;_siMetaState="ok";_siIgVer++;_siAxModeSel="overview";_siAxFSeason="none";_siAxFType="top";})()');
@@ -4767,7 +4741,7 @@ const FRAGMENTS={
     return Promise.resolve('<div id="si-content"><div class="si-frag">'+b+'</div><div class="si-frag">'+bad+'</div><div class="si-frag">'+load+'</div></div>');
   },
   'inventory intel — Article Explorer portfolio by saved type and season':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _axSeed(app);
     app.run('(()=>{const L=_siAxIndex().list,m=new Map();L.forEach((a,i)=>{const t=["top","bottom","other",null][i%4],s=["winter","summer","all",null][i%3];m.set(a.code,_siMetaClean(a.code,{type:t,season:s}));});_siMeta=m;_siMetaState="ok";_siIgVer++;_siAxModeSel="portfolio";_siAxPfMemo=null;_siAxFSeason="";_siAxFType="";})()');
@@ -4777,62 +4751,42 @@ const FRAGMENTS={
     return Promise.resolve('<div id="si-content"><div class="card si-pf"><div class="card-title">By saved type and saved season</div>'+a+'</div><div class="card si-pf">'+bad+'</div></div>');
   },
   // The Sizes card: the sales-vs-stock bars, every status chip (out, thin, fine, over, no sales, no stock data), the readout and the
-  // suggested split, for a seeded article and for a synthetic run covering every chip and a long hostile-length size label.
+  // pieces of the next batch, for a seeded article and for a synthetic run covering every chip and a long hostile-length size label.
   'inventory intel — Article Explorer sizes card':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _axSeed(app);
     const real=app.run('_siAxSizesCardHtml(_siAxIndex().map.get("GST073"))');
     const syn=app.run('(()=>{const keep=[_siAxStats,_siAxActionOf];_siAxStats=()=>({sizeRows:[{size:"S",sold:60,stock:3,prev:4,recent:12},{size:"M",sold:80,stock:5,prev:9,recent:16},{size:"L",sold:50,stock:60,prev:60,recent:2},'+
       '{size:"XL",sold:20,stock:30,prev:30,recent:0},{size:"XXL",sold:30,stock:0,prev:6,recent:8},{size:"28",sold:9,stock:null,prev:null,recent:1},{size:"VERYLONGSIZELABELTHATKEEPSGOINGANDGOING",sold:4,stock:50,prev:50,recent:4}]});'+
-      '_siAxActionOf=()=>({key:"reorder",label:"Reorder now"});const h=_siAxSizesCardHtml({hasStock:true,onHand:148,code:"SYN",category:"Tees"});[_siAxStats,_siAxActionOf]=keep;return h;})()');
+      '_siAxActionOf=()=>({key:"watch",label:"Not in the count",text:""});const h=_siAxSizesCardHtml({hasStock:true,onHand:148,code:"SYN",category:"Tees"});[_siAxStats,_siAxActionOf]=keep;return h;})()');
     return Promise.resolve('<div id="si-content">'+real+syn+'</div>');
   },
   'inventory intel — Article Explorer overview':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _axSeed(app);
-    app.run('_siAxModeSel="overview";_siAxOvTile="reorder";_siAxOvAll=false;_siAxOvCat="";_siAxQuery=""');
-    return Promise.resolve('<div id="si-content">'+app.run('_siArticleExplorerSection()')+'</div>');
-  },
-  'inventory intel — Article Explorer overview lead time editor':()=>{
-    // one row with its own (custom) lead time, one row with the inline editor open, and the article page verdict
-    const store={'groovy-si-leadtimes-article':'{"GST073":35}'};
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
-      globals:{localStorage:{getItem:k=>store[k]==null?null:store[k],setItem(){},removeItem(){}}}});
-    _axSeed(app);
-    app.run('_siAxModeSel="overview";_siAxOvTile="reorder";_siAxOvAll=true;_siAxOvCat="";_siAxQuery=""');
-    const codes=app.run('_siAxOvRows().filter(r=>_siAxOvIn(r,"reorder")||_siAxOvIn(r,"risk")).map(r=>r.a.code)');
-    app.run('_siAxOvTile=_siAxOvRows().some(r=>_siAxOvIn(r,"reorder"))?"reorder":"risk";_siAxLtEdit='+JSON.stringify(codes[0]||'GST073')+';_siAxLtErr="Enter a whole number of days from 1 to 365."');
-    const ov=app.run('_siArticleExplorerSection()');
-    return Promise.resolve('<div id="si-content">'+ov+'</div>');
-  },
-  'inventory intel — Article Explorer verdict lead time editor':()=>{
-    const store={'groovy-si-leadtimes-article':'{"GST073":35}'};
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
-      globals:{localStorage:{getItem:k=>store[k]==null?null:store[k],setItem(){},removeItem(){}}}});
-    _axSeed(app);
-    app.run('_siAxModeSel="search";_siAxSel="GST073";_siAxQuery="";_siAxLtEdit=null;_siAxLtErr=""');
+    app.run('_siAxModeSel="overview";_siAxOvAll=false;_siAxOvCat="";_siAxQuery="";_siAxOvList=rows=>rows.slice(0,3)');
     return Promise.resolve('<div id="si-content">'+app.run('_siArticleExplorerSection()')+'</div>');
   },
   // The Compare flow: the sticky navigation search box with its results (one already chosen, shown as Added), and the
   // Selected tray of picture cards with the Compare button. A long title proves the card wraps rather than overflows.
   'inventory intel — Article Explorer compare tray and search':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _axSeed(app);
     app.run('_siAxModeSel="compare";_siAxQuery="G";_siAxCmp=["GST073","GD007"];_siAxMetric="units_week";_siAxBasis="calendar"');
     return Promise.resolve('<div id="si-content">'+app.run('_siArticleExplorerSection()')+'</div>');
   },
   'inventory intel — Article Explorer compare tray at the maximum':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _axSeed(app);
     app.run('_siAxModeSel="compare";_siAxQuery="";_siAxCmp=["GST073","GD007","GHW001","GJ014","GCO001"];_siAxMsg="You can compare at most 5 articles - remove one first.";_siAxMetric="units_week";_siAxBasis="calendar"');
     return Promise.resolve('<div id="si-content">'+app.run('_siAxTrayHtml()')+'</div>');
   },
   'inventory intel — Article Explorer compare':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _axSeed(app);
     app.run('_siAxModeSel="compare";_siAxQuery="";_siAxCmp=["GST073","GD007","GHW001","GJ014","GCO001"];_siAxMetric="units_week";_siAxBasis="calendar"');
@@ -4841,7 +4795,7 @@ const FRAGMENTS={
   // Calendar window states: the winter frame with the previous-year overlay, and the twelve month tiles
   // (October first) where the five winter months carry the frost. Frost text must read on its gradient in both themes.
   'inventory intel — Article Explorer winter window and frosted months':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _axSeed(app);
     app.run('_siAxModeSel="compare";_siAxQuery="";_siAxCmp=["GST073","GD007"];_siAxMetric="units_month";_siAxBasis="calendar";_siAxWin="winter";_siAxWinYear=null;_siAxPrev=true');
@@ -4852,7 +4806,7 @@ const FRAGMENTS={
   },
   // One article chosen: the red "1" on the Compare tab and the transient alert (host + alert, as the app inserts it).
   'inventory intel — Article Explorer one chosen (badge, alert)':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _axSeed(app);
     app.run('_siAxModeSel="compare";_siAxQuery="";_siAxCmp=["GST073"];_siAxMetric="units_week";_siAxBasis="calendar"');
@@ -4862,7 +4816,7 @@ const FRAGMENTS={
   },
   // The article page with the attention pulse on "+ Compare" and the Compare tab (class present; the animation is CSS).
   'inventory intel — Article Explorer article page hint':()=>{
-    const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+    const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     _axSeed(app);
     app.run('_siAxModeSel="search";_siAxSel="GST073";_siAxQuery="";_siAxCmpSeen=false;_siAxCmp=[]');
@@ -5511,16 +5465,16 @@ const FRAGMENTS={
     });
     return Promise.resolve('<i data-hrm-fields="1" hidden></i>'+out.join('<hr>'));
   },
-  // Payroll Phase D (D15 / D16): Inventory Intel as the FULFILMENT role (Umair): units only. The tab bar (no Weekly Close / Advanced / Ignored), Today, Needs Attention
+  // Payroll Phase D (D15 / D16): Inventory Intel as the FULFILMENT role (Umair): units only. The tab bar (no Weekly Close / Ignored), Today, Needs Attention
   // (a row opened: its situation view), the Articles explorer and the SKU table. NOT ONE rupee figure or revenue word is drawn; the same seed as an owner draws them.
   'inventory intel — as the fulfilment role (units only, no money)':()=>{
-    const mkApp=(role,u)=>{const app=loadApp({files:['js/shopify.js'],session:{uid:'u9',u,name:u,role},globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});_naSeed(app);return app;};
-    const reset='_siNaSel="";_siNaBand="";_siNaFilter="all";_siNaWatchOpen=true;_siNaShow={critical:true,act:true,watch:true};_siAxOvSit="";_siAxModeSel="overview";_siAxSel="";_siAxCmp=[];';
+    const mkApp=(role,u)=>{const app=loadApp({files:['js/stock-calc.js','js/shopify.js'],session:{uid:'u9',u,name:u,role},globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});_naSeed(app);return app;};
+    const reset='_siNaSel="";_siNaBand="";_siNaFilter="all";_siNaWatchOpen=true;_siNaShow={act:true,watch:true};_siAxOvSit="";_siAxModeSel="overview";_siAxSel="";_siAxCmp=[];';
     const MONEY=/PKR|\bRs[ .\d]|[Rr]evenue|[Cc]ash tied|at stake|[Ii]nventory [Vv]alue/;
     const app=mkApp('fulfillment','umair'),own=mkApp('owner','afnan');
     const draw=(a,sec,sub)=>{a.run(reset+'_siSection='+JSON.stringify(sec)+';_siSub='+JSON.stringify(sub||'')+';1');return a.run('_siTabBar()+_siRenderSection(_siComputeMetrics(),_siComputeSkuTable())');};
     let html='';
-    [['today',''],['attention',''],['articles',''],['skutable',''],['today','weekly'],['today','advanced'],['today','ignored']].forEach(([sec,sub])=>{
+    [['today',''],['attention',''],['articles',''],['skutable',''],['today','weekly'],['today','ignored']].forEach(([sec,sub])=>{
       const h=draw(app,sec,sub);
       if(MONEY.test(h))throw new Error('the fulfilment role is shown money on '+sec+(sub?' / '+sub:'')+': '+(MONEY.exec(h)||[''])[0]);
       html+='<div id="si-content" class="si-ful-frag">'+h+'</div>';

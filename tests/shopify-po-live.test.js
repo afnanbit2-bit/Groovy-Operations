@@ -77,7 +77,7 @@ async function checks(si,sp,ad){
   await a.send([PO('PO-Q',-10,Object.assign({},OLD,{poStatus:'complete',currentStage:'completed'})),PO('PO-Q2',-9,Object.assign({},OLD,{poStatus:'cancelled',currentStage:null}))]);a.R('stkpPaint()');
   o['an old-style PO that is finished or cancelled is not on the row or in that line']=note()===''&&!/id="stkp-oldpo"/.test(a.page());
   await a.send([PO('PO-Q',-10,OLD)]);
-  o['the older screens still count it']=a.R('_siPoOpenFor("GT901").qty')===150&&/On order: 150 pcs/.test(a.R('_siPoChipHtml("GT901")'));
+  o['the other screens do not count it either, and their chip says so']=a.R('_siPoOpenFor("GT901").qty')===0&&!/On order/.test(a.R('_siPoChipHtml("GT901")'))&&/1 old PO, 150 pcs, not counted/.test(a.R('_siPoChipHtml("GT901")'));
   o['How is this counted says it']=/Only new-style POs count\. An old-style PO lowers no quantity/.test(a.html());
   // which PO a stock jump belongs to: the one raised last before it
   const calc=(pos,ev)=>a.R('J2=_siPoCalc('+J(pos.map(([id,n,qty,legacy])=>({id,day:D(n),qty,legacy})))+','+J(ev.map(([n,r])=>({d:D(n),stock:r,prev:0,sold:0})))+',"'+D(0)+'",true)')&&a.R('["open","legacy","arrived"].map(k=>J2[k].map(p=>p.id).join()).join("|")');
@@ -144,7 +144,7 @@ module.exports=async function(){
   const s=suite('shopify po live');s.section('The open POs are live');
   const o=await checks(SI,SP,AD);Object.keys(o).forEach(k=>s.ok(k,o[k]===true));
   s.section('each rule broken once');
-  await Promise.all([
+  const brk=[
     ['a draft counts',"r.st==='draft'||r.st==='cancelled'||!r.qty","r.st==='cancelled'||!r.qty",'created'],
     ['a cancelled PO counts',"r.st==='draft'||r.st==='cancelled'||!r.qty","r.st==='draft'||!r.qty",'cancelled'],
     ['received drops at once',"r.st==='draft'||r.st==='cancelled'||!r.qty","r.st==='draft'||r.st==='cancelled'||r.st==='received'||!r.qty",'received in the app'],
@@ -152,11 +152,10 @@ module.exports=async function(){
     ['a same-day upload is not seen',"!own.has(p)&&e.d>=p.day","!own.has(p)&&e.d>p.day",'oversold on the day'],
     ['age from the day it was raised',"_siAxDayNum(p.start||p.day)","_siAxDayNum(p.day)",'a draft that waited'],
     ['old POs count',"if(age!=null&&age>=C.expiryDays)","if(false)",'30 POs raised'],
-    ['an old-style PO counts',"(plan&&p.legacy?out.legacy:out.open)","out.open",'an old-style PO changes'],
+    ['an old-style PO counts',"(p.legacy?out.legacy:out.open)","out.open",'an old-style PO changes'],
     ['the oldest PO takes the jump',"x.day<y.day?1:x.day>y.day?-1:fit(x)","x.day<y.day?-1:x.day>y.day?1:fit(x)",'jump: an older'],
     ['the size of a jump is not looked at',"fit(x)-fit(y)||","",'jump: raised on the same day'],
     ['the new PO has no first claim',"!!x.legacy-!!y.legacy||","!!y.legacy-!!x.legacy||",'jump: raised on the same day'],
-    ['the older screens lose the old POs',"(plan&&p.legacy?","(p.legacy?",'the older screens still'],
     ['a stock jump is not looked at',"if(hit){","if(false){",'oversold early'],
     ['two listeners',"if(S.on||S.againT)return;","",'one listener'],
     ['it goes on when the page is left',"if(_siLoadAlive()&&!_siFrIsHidden()","if(!_siFrIsHidden()",'leaving while'],
@@ -169,10 +168,11 @@ module.exports=async function(){
     ['the row note takes finished ones',"filter(o=>o.got==null)","filter(o=>true)",'an old-style PO that is finished'],
     ['the line forgets the old style',"(p.v==='legacy'||p.v==='old')","p.v==='old'",'the line under the list'],
     ['the product page says "too old" only',"old:r.legacy?oldie:","old:",'product page: every PO']
-  ].map(async([name,from,to,label])=>{
+  ],one=async([name,from,to,label])=>{
     const src=[SI,SP,AD],at=src.findIndex(x=>x.split(from).length===2);if(at<0){s.ok('break "'+name+'": its text stands once',false);return;}
     src[at]=src[at].replace(from,to);let r;try{r=await checks(...src);}catch(e){s.ok('break "'+name+'" is caught',true,'threw: '+e.message);return;}
     const k=Object.keys(r).find(x=>x.startsWith(label));s.ok('break "'+name+'" is caught',!!k&&r[k]!==true,label);
-  }));
+  };
+  while(brk.length)await Promise.all(brk.splice(0,6).map(one)); // six at a time: the checks wait a few ms, all at once is too slow for them
   return s;
 };

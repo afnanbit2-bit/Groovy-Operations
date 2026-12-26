@@ -279,7 +279,10 @@ function _phI18nAdd(k,en,ur,review){PH_I18N_STR[k]=review?{en:en,ur:ur,review:tr
   A('ov.restock_none_yet','No restock list has been computed on this device. Open Inventory Intel to compute it.','اس ڈیوائس پر ابھی ری اسٹاک فہرست نہیں بنی۔ بنانے کے لیے انوینٹری انٹیل کھولیں۔',true);
   A('ov.restock_unreadable','The saved restock list could not be read on this device. Open Inventory Intel to compute it again.','محفوظ ری اسٹاک فہرست اس ڈیوائس پر پڑھی نہیں جا سکی۔ دوبارہ بنانے کے لیے انوینٹری انٹیل کھولیں۔',true);
   A('ov.restock_empty','When it was last computed, nothing needed a restock.','آخری بار حساب کے وقت کسی چیز کو ری اسٹاک کی ضرورت نہیں تھی۔',true);
-  A('ov.restock_row','{code} {name} — {hi} pcs','{code} {name} — {hi} عدد',true);
+  A('ov.restock_row','{code} {name} — make {make}','{code} {name} — {make} عدد بنائیں',true);
+  A('ov.restock_wait_season','Restock count not ready: products without a season: {n}.','ری اسٹاک کا حساب تیار نہیں: بغیر سیزن کے پروڈکٹس: {n}۔',true);
+  A('ov.restock_wait','Restock count not ready. Open Inventory Intel to see why.','ری اسٹاک کا حساب تیار نہیں۔ وجہ دیکھنے کے لیے انوینٹری انٹیل کھولیں۔',true);
+  A('ov.restock_blind','Empty and selling, season missing: {n}','خالی ہیں اور بک رہے تھے، سیزن درج نہیں: {n}',true);
   A('ov.restock_more','{n} articles in all; the top {shown} are listed.','کل {n} آرٹیکل ہیں؛ اوپر کے {shown} درج ہیں۔',true);
   A('ov.restock_open','Open Inventory Intel','انوینٹری انٹیل کھولیں',true);
   A('ov.blurb','Where production stands right now. Every number opens the list of POs behind it.','پروڈکشن ابھی کہاں کھڑی ہے۔ ہر نمبر دبانے سے اس کے پیچھے والے پی اوز کی فہرست کھلتی ہے۔');

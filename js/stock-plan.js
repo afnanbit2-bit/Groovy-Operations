@@ -9,7 +9,7 @@ const _STKP_NAME={make:'Make next',sell:'Sell off'};
 const _STKP_FIRST=40;                        // rows drawn before "Show all"
 const _STKP_FULL_KEY='groovy-stkp-fullread';  // this device already did its one automatic full read of the stock history
 // what is on screen. sub = the open list of each section; code = the open product; y = where each list was left
-let _stkp={sec:'make',sub:{make:'now',sell:'end'},code:'',part:'',sort:{},all:{},y:{},slow:null,late:null,how:false,miss:false,old:false,asked:undefined,asking:false,fullTried:false,after:null,html:''};
+let _stkp={sec:'make',sub:{make:'now',sell:'end'},code:'',part:'',sort:{},all:{},y:{},slow:null,late:null,how:false,miss:false,old:false,act:false,asked:undefined,asking:false,fullTried:false,after:null,html:''};
 
 function stkpCan(){try{return typeof plibCanEdit==='function'&&plibCanEdit();}catch(e){return false;}}   // the three of the Product library: they plan what is made
 
@@ -65,14 +65,14 @@ function _stkpGo(href){try{if(String(location.hash||'')!==href)location.hash=hre
 function _stkpAsk(){   // the library's copy on this device, once
   if(_stkp.asked!==undefined||_stkp.asking)return;
   _stkp.asking=true;
-  const done=ok=>{_stkp.asked=!!ok;_stkp.asking=false;try{if(_siPlanIs(_siSection))stkpPaint();if(typeof _siTkPaintSoon==='function')_siTkPaintSoon();}catch(e){}};
+  const done=ok=>{_stkp.asked=!!ok;_stkp.asking=false;_siPlanRepaint();};
   let p;try{p=Promise.resolve(stkLibrary());}catch(e){p=Promise.resolve(false);}
   p.then(done,()=>done(false));
 }
 const _stkpOpts=()=>({slow:_stkp.slow==null?undefined:_stkp.slow/100,late:_stkp.late==null?undefined:_stkp.late});
 /* The state of the count: st = ask (the library copy is being looked for), load, nostock, nolib, hist (days in stock are being counted), histerr, few, ok.
    quiet = asked by the rail: it starts no read. */
-function _stkpState(quiet){
+function stkpState(quiet){
   if(_stkp.asked===undefined){_stkpAsk();return{st:'ask'};}
   if(!_siLoaded)return{st:'load'};
   let plan=null;try{plan=stkPlanNow(_stkpOpts());}catch(e){console.warn('[stock plan]',e&&e.message);return{st:'broken'};}
@@ -93,9 +93,44 @@ function _stkpFullOnce(plan){
   if(_siHistPromise)_siHistPromise.then(go);else go();
   return true;
 }
+/* The same count for the places outside these two sections: the Restock card and its bell row, Needs Attention, the SKU Table, an article's page.
+   wait = the parts are still being read, or could not be: no number may be shown. ready = the lists may be read as THE answer: not when more than half of the products have no season.
+   why = in words what is missing ('' = nothing). own = the reason lies on this device, not in the shop's data. link = where one of the three can mend it. */
+function stkpBrief(quiet){
+  const r=stkpState(quiet),p=r.plan,s=p&&p.state,out={st:r.st,plan:null,wait:true,ready:false,why:'',own:true,link:''},hist=s&&(s.history==='idle'||s.history==='loading');
+  if(r.st==='ask'||r.st==='load'||r.st==='hist'||r.st==='nolib'&&hist)return Object.assign(out,{pending:true,why:'reading the stock history'});
+  if(r.st==='broken')return Object.assign(out,{why:'the count could not be made'});
+  if(r.st==='nostock')return Object.assign(out,{why:"today's stock count from Shopify is not here yet"});
+  if(s.history!=='ok')return Object.assign(out,{why:'the stock history could not be read',link:'hist'});
+  if(!s.sizeDaysOk)return Object.assign(out,{why:'the days in stock are not known yet',link:'make'});
+  const no=p.T.noSeason,lib=r.st==='ok';
+  return Object.assign(out,{plan:p,wait:false,ready:lib&&no*2<=p.T.all-p.T.ignored,own:!lib,link:no?'lib':'',
+    why:!lib?'the product list is not on this device':no?`${_stkpWords(no,'product has','products have')} no season yet`:''});
+}
+/* What the shared count knows of one article: {b, it} planned, {b, no} without a season, or only {b}: not known, or not in the count. */
+function stkpOf(code){
+  const b=stkpBrief(true),p=b.plan,it=p&&p.by.get(code);
+  return it?{b,it}:{b,no:p&&p.bare.get(code)||null};
+}
+const stkpMakeSizes=it=>it.sizes.filter(z=>z.make>0).map(z=>z.z+' '+_stkpN(z.make)).join(', ');
+const stkpOutText=x=>x.out.map(z=>z.z+(z.pace===null?' (all month)':'')).join(', ')+(x.out.length===1?' is':' are')+' empty, sells '+_stkpD1(x.pace)+' a day';
+/* "Restock count not ready": what is missing, with the way to mend it for the three. Empty when nothing is missing. */
+function stkpNotReady(b){
+  if(b.pending)return _stkpNote('','Restock count: '+b.why+'.','stkp-brief');
+  if(!b.why)return'';
+  const own=typeof _plibOwner==='function'&&_plibOwner(),a=!stkpCan()||!b.link?'':b.link==='lib'?`<a ${stkpLibLink(own&&!b.own?'tags/load':'')}>${own&&!b.own?'Load seasons in the library':'Open the Product library'}</a>`:b.link==='make'?`<a href="${_stkpHref('make')}">Open Make next</a>`:'';
+  const retry=b.link==='hist'?_stkpRetry('hist'):'';
+  return b.ready?_stkpNote('',`${_siEsc(b.why)}, so ${b.plan.T.noSeason===1?'it is':'they are'} not counted. ${a}`,'stkp-brief'):_stkpNote('warn',`<b>Restock count not ready: ${_siEsc(b.why)}.</b> ${a}${retry}`,'stkp-brief');
+}
+/* The products that are empty and were selling, but have no season: an alert without a quantity. */
+function stkpBlindHtml(plan,first){
+  const l=plan.blind,n=first||l.length,can=stkpCan();if(!l.length)return'';
+  const li=x=>`<li><b>${_siEsc(x.code||'No code')}</b> ${_siEsc(x.name)}<small>${_siEsc(stkpOutText(x))}${can&&x.code?`. <a ${stkpLibLink('p/'+encodeURIComponent(x.code))}>Set its season</a>`:''}</small></li>`,rest=l.slice(n);
+  return`<div class="stkp-blind" id="stkp-blind"><h3>Empty and selling, season missing <span>${_stkpN(l.length)}</span></h3><p>No quantity until they have a season.</p><ul>${l.slice(0,n).map(li).join('')}</ul>${rest.length?`<details class="stkp-miss" id="stkp-blind-more"><summary id="stkp-blind-s">See ${_stkpN(rest.length)} more</summary><ul>${rest.map(li).join('')}</ul></details>`:''}</div>`;
+}
 function stkpNavCount(sec){   // the number on the rail: the first list of Make next; the two "left over" lists of Sell off. Nothing while it is not known
   if(!stkpCan()||!_siFullHist())return null;
-  const r=_stkpState(true);if(r.st!=='ok')return null;
+  const r=stkpState(true);if(r.st!=='ok')return null;
   return sec==='make'?r.plan.make.now.length:r.plan.sell.end.length+r.plan.sell.long.length;
 }
 
@@ -192,6 +227,17 @@ function _stkpOld(plan){   // the POs that were read and do not count for being 
 }
 const _stkpBtn=(id,on,label,call,n)=>`<button type="button" class="stkp-btn" id="${id}" aria-pressed="${on?'true':'false'}" onclick="${call}">${label}${n==null?'':`<span>${_stkpN(n)}</span>`}</button>`;
 
+/* Making days that somebody typed in Inventory Intel on this device, before the library had a place for them. Only read here, never changed or removed.
+   One that stands on the product in the library with the same number is not listed any more. */
+function _stkpTyped(){
+  const read=k=>{try{const v=JSON.parse(localStorage.getItem(k)||'{}');return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}catch(e){return{};}},days=v=>{const n=Math.round(Number(v));return n>=1&&n<=365?n:0;};
+  const lib=_plibD&&_plibD.art?_plibModel():null,done=(c,d)=>{const it=lib&&lib.by.get(c);return!!(it&&it.a&&it.a.leadDays===d);};
+  const one=Object.entries(read('groovy-si-leadtimes-article')).map(([c,v])=>[c.toUpperCase(),days(v)]).filter(x=>x[1]&&!done(...x)).sort((a,b)=>a[0]<b[0]?-1:1);
+  const all=Object.entries(read('groovy-si-leadtimes')).map(([k,v])=>[{tops:'All tees and tops',heavy:'All hoodies, jackets, denim and bottoms',other:'Everything else'}[k],days(v)]).filter(x=>x[0]&&x[1]),n=one.length+all.length;
+  return n?_stkpNote('',`<b>You typed ${_stkpWords(n,'lead time','lead times')} here before:</b> put ${n===1?'it':'them'} on the product in the library. They count in no number here.<details class="stkp-miss" id="stkp-typed-l"><summary id="stkp-typed-s">See ${n===1?'it':'them'}</summary><ul>`
+    +one.map(([c,d])=>`<li><a ${stkpLibLink('p/'+encodeURIComponent(c))}>${_siEsc(c)}</a> ${_stkpWords(d,'day','days')}</li>`).concat(all.map(([t,d])=>`<li>${t}: ${_stkpWords(d,'day','days')}</li>`)).join('')+'</ul></details>','stkp-typed'):'';
+}
+
 /* ── the words on top of each list: [question, headline, lead] ── */
 function _stkpHead(plan,sub){
   const T=plan.T,se=plan.season,end=_stkpDay(plan,se.left),nm=se.name.toLowerCase(),money=!_siMoneyHidden();
@@ -248,7 +294,7 @@ function _stkpMissing(plan,part){   // part: 'season' = the products without a s
   let h='';
   if(part!=='rest'&&(!plan.state.library||no.length))h+=_stkpNote('warn',`<b>Seasons are not in the library yet: ${_stkpN(no.length)} of ${_stkpN(all)} products have none, so they are not counted.</b> `
     +(plan.state.library?'':'There is no copy of the Product library on this device yet. ')
-    +`<a id="stkp-lib" ${stkpLibLink(owner?'tags/load':'')}>${owner?'Load seasons in the library':'Open the Product library'}</a>`+(no.length?list(no,'stkp-miss-season'):''),'stkp-noseason');
+    +`<a id="stkp-lib" ${stkpLibLink(owner?'tags/load':'')}>${owner?'Load seasons in the library':'Open the Product library'}</a>`+(no.length?list(no,'stkp-miss-season'):''),'stkp-noseason')+stkpBlindHtml(plan,5);
   if(part!=='season'&&rest.length)h+=_stkpNote('',`<b>Not counted: ${_stkpWords(rest.length,'more product','more products')}.</b> The reason stands beside each.`+list(rest,'stkp-miss-rest'),'stkp-nocount');
   return h;
 }
@@ -323,6 +369,7 @@ function _stkpProduct(plan,sec,sub){
   return path+nav+`<div class="stkp-ph">${_stkpPic(p,true)}<div><p class="stkp-q">${_siEsc([it.code||'No code',it.cat,it.sub].filter(Boolean).join(' · '))}</p><h1 class="stkp-h" id="stkp-h" tabindex="-1">${_siEsc(it.name)}</h1><p class="stkp-lead">${facts.join('. ')}.</p>${_stkpChips(it)?`<p class="stkp-why">${_stkpChips(it)}</p>`:''}</div></div>`
     +`${_stkpLive()}<div class="stkp-sum" id="stkp-sum">${S.join('')}</div>${links}`
     +`<h2 class="stkp-h2">Why these numbers?</h2><ul class="stkp-reasons">${_stkpWhy(it).map(t=>`<li>${_siEsc(t)}</li>`).join('')||'<li>Nothing special to say.</li>'}</ul>`
+    +`<details class="stkp-how" id="stkp-do"${_stkp.act?' open':''} ontoggle="window.stkpOpenDo(this.open)"><summary id="stkp-do-s">What each person does</summary>${_siNaAdvice(it,sec)}</details>`
     +_stkpPoList(it,it.code||it.id,plan.today)
     +`<h2 class="stkp-h2">Every size, with its counts</h2>${_stkpLegend()}${_stkpSizeTable(plan,it)}`;
 }
@@ -349,13 +396,13 @@ function _stkpListHtml(plan,sec,sub){
 function stkpSectionHtml(sec){
   if(!stkpCan()||!_STKP_LISTS[sec])return'';
   if(_stkp.sec!==sec)_stkpMove(sec,_stkp.sub[sec],'');
-  const sub=_stkp.sub[sec],r=_stkpState(false),plan=r.plan,ok=r.st==='ok';
+  const sub=_stkp.sub[sec],r=stkpState(false),plan=r.plan,ok=r.st==='ok';
   const count=k=>ok?`<span>${_stkpN(plan[sec][k].length)}</span>`:'';
   const tabs=`<nav class="stkp-tabs" id="stkp-tabs" aria-label="Lists of ${_STKP_NAME[sec]}">${_stkpSubs(sec).map(([k,l])=>`<a id="stkp-t-${k}" href="${_stkpHref(sec,k)}"${k===sub&&!_stkp.code?' aria-current="page"':k===sub?' class="in"':''}>${l}${count(k)}</a>`).join('')}</nav>`;
   let body;
-  if(!ok)body=`<nav class="stkp-path" aria-label="Where you are"><b>${_STKP_NAME[sec]}</b></nav>`+tabs+`<h1 class="stkp-h" id="stkp-h" tabindex="-1">${_STKP_NAME[sec]}</h1>`+(r.st==='nolib'?_stkpMissing(plan):_stkpWait(r));
+  if(!ok)body=`<nav class="stkp-path" aria-label="Where you are"><b>${_STKP_NAME[sec]}</b></nav>`+tabs+`<h1 class="stkp-h" id="stkp-h" tabindex="-1">${_STKP_NAME[sec]}</h1>`+(r.st==='nolib'?_stkpMissing(plan)+(sec==='make'?_stkpTyped():''):_stkpWait(r));
   else if(_stkp.code)body=_stkpSide(plan)+_stkpProduct(plan,sec,sub);
-  else body=`<nav class="stkp-path" aria-label="Where you are"><a href="${_stkpHref(sec)}">${_STKP_NAME[sec]}</a><i>/</i><b>${_siEsc((_stkpSubs(sec).find(x=>x[0]===sub)||[])[1])}</b></nav>`+tabs+_stkpSide(plan)+_stkpMissing(plan,'season')+_stkpListHtml(plan,sec,sub)+_stkpMissing(plan,'rest')+(sec==='make'?_stkpOld(plan):'');
+  else body=`<nav class="stkp-path" aria-label="Where you are"><a href="${_stkpHref(sec)}">${_STKP_NAME[sec]}</a><i>/</i><b>${_siEsc((_stkpSubs(sec).find(x=>x[0]===sub)||[])[1])}</b></nav>`+tabs+_stkpSide(plan)+_stkpMissing(plan,'season')+_stkpListHtml(plan,sec,sub)+_stkpMissing(plan,'rest')+(sec==='make'?_stkpOld(plan)+_stkpTyped():'');
   if(_stkp.after&&typeof setTimeout==='function')setTimeout(_stkpAfter,0);
   return _stkp.html=`<div class="stkp" id="stkp" data-sec="${sec}" data-sub="${sub}" data-st="${r.st}">${body}</div>`;
 }
@@ -401,6 +448,7 @@ window.stkpNum=function(what,v){   // the two what-if numbers of the careful cou
   return stkpPaint();
 };
 window.stkpOpenHow=function(open){_stkp.how=!!open;};
+window.stkpOpenDo=function(open){_stkp.act=!!open;};
 window.stkpOpenMiss=function(open){_stkp.miss=!!open;};
 window.stkpOpenOld=function(open){_stkp.old=!!open;};
 window.stkpAgain=function(what){   // Retry reloads only its own part

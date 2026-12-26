@@ -158,6 +158,12 @@ function _plibTrimPut(T,id,t){
   T[code]={id,code,name:t.productName||'',items:t.items||[],log:t.log||[],up:Number(t.updatedAt)||0,more:!!o&&(o.more||o.id!==id)};
 }
 const _PLIB_TRIM_PARTS=['art','shop','trims','sold'];   // what the trims page needs; sales only put the best sellers first
+async function _plibReadPart(D,k,full,force){   // one part: a failure keeps the old copy and is remembered
+  const p=D.P[k]=D.P[k]||{full:0,at:0},t=Date.now();
+  try{await _PLIB_READ[k](D,full,p.at,force);p.at=t;if(full)p.full=t;p.err='';}
+  catch(e){p.err=(e&&(e.code||e.message))||'failed';console.warn('[library] '+k+':',p.err);}
+  _plibM=null;_plibPaint();
+}
 // force: '' = what is due, 'all' = the Refresh button, 'failed' = Try again reads only the parts that failed.
 function _plibLoad(force){
   if(_plibRun)return _plibRun;
@@ -166,12 +172,9 @@ function _plibLoad(force){
   _plibRun=(async()=>{
     if(!_plibD){const c=window.siCache?await window.siCache.get('plib2'):null;if(!c&&window.siCache&&window.siCache.del)window.siCache.del('plib1');/* the copy of the first version had other fields */_plibD=(c&&c.value)||{P:{}};_plibPaint();}
     const D=_plibD;
-    await Promise.all(Object.keys(_PLIB_READ).filter(k=>plibCanEdit()||_PLIB_TRIM_PARTS.includes(k)).map(async k=>{
-      const p=D.P[k]=D.P[k]||{full:0,at:0},t=Date.now(),full=!!force||!D[k]||t-p.full>_PLIB_FULL_MS;
-      if(force==='failed'&&!p.err)return;
-      try{await _PLIB_READ[k](D,full,p.at,force);p.at=t;if(full)p.full=t;p.err='';}
-      catch(e){p.err=(e&&(e.code||e.message))||'failed';console.warn('[library] '+k+':',p.err);}
-      _plibM=null;_plibPaint();
+    await Promise.all(Object.keys(_PLIB_READ).filter(k=>plibCanEdit()||_PLIB_TRIM_PARTS.includes(k)).map(k=>{
+      const p=D.P[k];if(force==='failed'&&p&&!p.err)return;
+      return _plibReadPart(D,k,!!force||!D[k]||!p||Date.now()-p.full>_PLIB_FULL_MS,force);
     }));
     _plibKeep();
   })().finally(()=>{_plibRun=null;_plibPaint();});

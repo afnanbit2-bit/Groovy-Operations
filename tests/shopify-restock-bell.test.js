@@ -1,156 +1,62 @@
-/* Inventory Intel ▸ Restock bell row (WP2). Built on the Needs Attention fixture (see tests/shopify-restock.test.js for the hand computation:
-   12 suggestions, 11 critical, top five R10, R9, R8, R7, R6 at 888, 816, 744, 672, 612 pieces, lead 21 days).
-   HAND-COMPUTED EXPECTATIONS (today 2026-08-31):
-   - three rows, ids restock_2026-08-31_afnan / _ammar / _mustafa, forUser the person, forRole '', priority high (11 critical),
-     title "Restock: 12 articles (11 critical)", message "R10 Art R10 — Blue — 888 pcs (cover 1–3 days, lead 21 d); R9 … ; +7 more".
-   - at most 3 getDoc and 3 setDoc a run; a known id (allHRMNotifs) costs no read; an id that exists is not written again.
-   - a snapshot 36 h old: title ends " — data 36 h old", and the rows are still raised.
-   - nothing due (empty), or not computed (history loading): no row, no day key.
-   Each "break" mutates the source and requires the named check to FAIL. */
+/* The daily bell row of the Restock card: one row per person per day in hrm_notifications, only if absent, never throws. What the row SAYS is held by shopify-one-count.test.js;
+   here it is when it is written and what it costs. On the invented shop of stock-plan-screens (today 2026-12-25). "break" changes one rule and requires the named check to FAIL. */
 'use strict';
-const fs=require('fs'),path=require('path'),vm=require('vm');
-const harness=require('./harness');
-const {suite}=harness;
-const J=JSON.stringify;
-const SRC=fs.readFileSync(path.join(__dirname,'../js/shopify.js'),'utf8');
-const PHD=fs.readFileSync(path.join(__dirname,'../js/ph-data.js'),'utf8');
-const NA=fs.readFileSync(path.join(__dirname,'shopify-needs-attention.test.js'),'utf8');
-const FX=eval('('+NA.slice(NA.indexOf('function fixture(a){'),NA.indexOf('async function checks')).replace(/^function fixture/,'function')+')');
-function load(src,opt){
-  opt=opt||{};
-  const store={},c={get:0,set:0,sets:[],gets:[]};
-  const existing=opt.existing||new Set();
-  const a=harness.loadApp({files:[],session:{uid:'u1',u:opt.user||'afnan',name:'Afnan',role:'owner'},
-    globals:{localStorage:{getItem:k=>store[k]==null?null:store[k],setItem(k,v){store[k]=String(v);},removeItem(k){delete store[k];}},
-      getDocs:()=>Promise.resolve({forEach(){}}),db:{},doc:(d,col,id)=>({col,id}),
-      getDoc:ref=>{c.get++;c.gets.push(ref.id);if(opt.getThrows)throw new Error('sync boom');return Promise.resolve({exists:()=>existing.has(ref.id)});},
-      setDoc:(ref,data)=>{c.set++;if(opt.setFails)return Promise.reject(new Error('denied'));c.sets.push({id:ref.id,col:ref.col,data});return Promise.resolve();}}});
-  vm.runInContext(src,a.ctx,{filename:'shopify.js'});
-  a.store=store;a.c=c;
-  return a;
+const fs=require('fs'),path=require('path');
+const {suite}=require('./harness'),{app}=require('./stock-plan-screens.test.js');
+const J=JSON.stringify,F=f=>fs.readFileSync(path.join(__dirname,'../js',f),'utf8'),SI=F('shopify.js'),P={uid:'u',u:'mustafa',name:'x',role:'manager'},DAN={uid:'u',u:'daniyal',name:'x',role:'csr_lead'};
+const DAY='2026-12-25',US=['afnan','ammar','mustafa'],KEY='groovy-si-restock-day';
+async function X(si,p,o){
+  o=o||{};const a=app(Object.assign({si},p)),c={get:0,sets:[]},x=a.A.ctx,has=new Set(o.has||[]);
+  x.db={};x.doc=(d,col,id)=>({col,id});x.getDoc=ref=>{c.get++;if(o.getThrows)throw new Error('boom');return Promise.resolve({exists:()=>has.has(ref.id)});};
+  x.setDoc=(ref,data)=>{if(o.setFails)return Promise.reject(new Error('denied'));c.sets.push({id:ref.id,col:ref.col,data});has.add(ref.id);return Promise.resolve();};
+  a.R('_siLinesFull=true;_siPlanBrief()');await a.tick();await a.tick();
+  return Object.assign(a,{c,ids:()=>c.sets.map(s=>s.id),raise:()=>a.R('_siRestockRaise()')});
 }
-async function checks(src){
-  const o={};
-  const fresh=(opt)=>{const a=load(src,opt);FX(a);return a;};
-  const a=fresh(),R=c=>a.run(c);
-  let r=await R('_siRestockRaise()');
-  const rows=a.c.sets;
-  o['raises three rows: afnan, ammar, mustafa, ids restock_2026-08-31_<u>, in the hrm_notifications collection']=r.raised===3&&rows.map(x=>x.id).join()==='restock_2026-08-31_afnan,restock_2026-08-31_ammar,restock_2026-08-31_mustafa'&&rows.every(x=>x.col==='hrm_notifications');
-  o['row shape: forUser the person, forRole empty, type restock_daily, unread, priority high, actionUrl #inventory/attention']=rows.every((x,i)=>x.data.forUser===['afnan','ammar','mustafa'][i]&&x.data.forRole===''&&x.data.type==='restock_daily'&&Array.isArray(x.data.readBy)&&x.data.readBy.length===0&&x.data.priority==='high'&&x.data.actionUrl==='#inventory/attention'&&x.data.id===x.id);
-  o['title: "Restock: 12 articles (11 critical)"']=rows[0].data.title==='Restock: 12 articles (11 critical)';
-  o['message: the top five as "CODE name — pcs (cover, lead)", then "+7 more"']=rows[0].data.message.indexOf('R10 Art R10 — Blue — 888 pcs (cover 1–3 days, lead 21 d); R9 Art R9 — Blue — 816 pcs')===0&&/; \+7 more$/.test(rows[0].data.message)&&rows[0].data.message.split('; ').length===6;
-  o['cost: at most 3 getDoc and 3 setDoc (exactly 3 and 3 here)']=a.c.get===3&&a.c.set===3;
-  o['the day key is set so a second paint the same day reads nothing']=a.store['groovy-si-restock-day']==='2026-08-31';
-  const again=await R('_siRestockRaise()');
-  o['a second call in the same page load is skipped (already ran), no further reads or writes']=again.skipped==='already ran'&&a.c.get===3&&a.c.set===3;
-  R('_siRestockRan=false');
-  const again2=await R('_siRestockRaise()');
-  o['a new page load the same day is skipped by the device-day key (ran today)']=again2.skipped==='ran today'&&a.c.get===3;
-  R('_siPktDate=function(off){return _siAxDayStr(_siAxDayNum("2026-09-01")+(off||0));};_siRestockRan=false');
-  const next=await R('_siRestockRaise()');
-  o['the next PKT day is a new id: three new rows restock_2026-09-01_<u>']=next.raised===3&&a.c.sets.slice(3).map(x=>x.id).join()==='restock_2026-09-01_afnan,restock_2026-09-01_ammar,restock_2026-09-01_mustafa';
-  // only-if-absent
-  const b=fresh({existing:new Set(['restock_2026-08-31_ammar'])});
-  const rb=await b.run('_siRestockRaise()');
-  o['only-if-absent: an id that already exists (maybe dismissed) is not written again; the other two are']=rb.raised===2&&b.c.get===3&&b.c.set===2&&b.c.sets.every(x=>x.id!=='restock_2026-08-31_ammar');
-  // known notifications cost no read
-  const k=fresh();
-  k.run('allHRMNotifs=[{_id:"restock_2026-08-31_afnan"}]');
-  const rk=await k.run('_siRestockRaise()');
-  o['an id already in allHRMNotifs costs no getDoc and no setDoc (2 and 2 left)']=rk.raised===2&&k.c.get===2&&k.c.set===2&&k.c.gets.indexOf('restock_2026-08-31_afnan')<0;
-  // stale
-  const s=fresh();
-  s.run('_siNaNowMs=Date.parse("2026-08-31T12:00:00Z");_siSnapshot.snapshot_at="2026-08-30T00:00:00Z"');
-  await s.run('_siRestockRaise()');
-  o['stale data still raises, with "— data 36 h old" in the title']=s.c.set===3&&s.c.sets[0].data.title==='Restock: 12 articles (11 critical) — data 36 h old';
-  // nothing due / not computed
-  const e=fresh();
-  e.run('_siRestockPick=()=>false');
-  const re=await e.run('_siRestockRaise()');
-  o['nothing due (empty list): no row, no read, no day key']=re.skipped==='empty'&&e.c.set===0&&e.c.get===0&&e.store['groovy-si-restock-day']==null;
-  const l=fresh();l.run('_siHistState="loading"');
-  const rl=await l.run('_siRestockRaise()');
-  o['not computed (history loading): no row and no day key, so a later paint can still raise it']=rl.skipped==='loading'&&l.c.set===0&&l.store['groovy-si-restock-day']==null;
-  const nf=fresh();nf.run('_siLinesScope="window"');
-  const rnf=await nf.run('_siRestockRaise()');
-  o['needs full history: no row']=rnf.skipped==='needs-full'&&nf.c.set===0;
-  // only the three
-  const u=fresh({user:'raees'});
-  const ru=await u.run('_siRestockRaise()');
-  o['a non-recipient (raees) raises nothing']=ru.skipped==='not a restock recipient'&&u.c.get===0&&u.c.set===0;
-  const mu=fresh({user:'mustafa'});
-  const rm=await mu.run('_siRestockRaise()');
-  o['any of the three raises for all three (mustafa opens the page: 3 rows)']=rm.raised===3;
-  // escaping
-  const x=fresh();
-  x.run('_siProducts.forEach(p=>{if(p.sku==="R10-M")p.product_title="<img src=x onerror=alert(1)>&"});_siAxCache=null;_siNaMemo=null');
-  await x.run('_siRestockRaise()');
-  const d=x.c.sets[0].data;
-  o['the bell prints title and message raw, so both are escaped: no "<" and the ampersand is &amp;']=d.message.indexOf('<')<0&&d.message.indexOf('&lt;img src=x')>=0&&d.message.indexOf('&amp;')>=0&&d.title.indexOf('<')<0;
-  // never throws, never blocks
-  const f=fresh({setFails:true});
-  let thrown=false,rf=null;try{rf=await f.run('_siRestockRaise()');}catch(_){thrown=true;}
-  o['a refused write: resolves, never throws, reports 3 failed and does NOT set the day key (retry on a later visit)']=!thrown&&rf&&rf.failed===3&&rf.raised===0&&f.store['groovy-si-restock-day']==null;
-  const g=fresh({getThrows:true});
-  let thrown2=false,rg=null;try{rg=await g.run('_siRestockRaise()');}catch(_){thrown2=true;}
-  const g2=fresh();g2.run('_siPktDate=function(){throw new Error("clock")}');
-  let thrown3=false,rg2=null;try{rg2=await g2.run('_siRestockRaise()');}catch(_){thrown3=true;}
-  o['a getDoc that throws synchronously, or an unexpected throw before any read: resolves, never throws']=!thrown2&&rg&&rg.raised===0&&g.c.set===0&&!thrown3&&rg2&&rg2.raised===0&&!!rg2.error;
-  const nd=fresh();nd.run('db=undefined;');
-  const rnd=await nd.run('_siRestockRaise()').catch(()=>({threw:true}));
-  o['no Firestore bridge: skipped, never throws']=rnd&&!rnd.threw&&rnd.raised===0;
-  const p=fresh();
-  const html=p.run('_siRestockCardHtml()');
-  o['painting the card does not block: it returns a string at once and has read and written nothing yet']=typeof html==='string'&&html.indexOf('si-rs')>0&&p.c.set===0&&p.c.get===0;
-  await new Promise(r2=>setTimeout(r2,20));
-  o['…and the raise runs after the paint (3 rows)']=p.c.set===3;
-  // wiring
-  const own=/_SI_RESTOCK_USERS=Object\.freeze\(\[([^\]]*)\]\)/.exec(src),ph=/_PH_MANAGE_USERS=Object\.freeze\(\[([^\]]*)\]\)/.exec(PHD);
-  const names=m=>m?m[1].split(',').map(t=>t.trim().replace(/'/g,'')).join():null;
-  o['recipients equal _PH_MANAGE_USERS (js/ph-data.js): '+names(ph)]=!!own&&!!ph&&names(own)===names(ph);
-  const h=fresh();h.run('location.hash="#inventory/attention"');
-  const link=h.run('J=JSON.stringify(_siTkParseHash())');
-  o['the bell\'s actionUrl #inventory/attention resolves to the Needs Attention section']=link==='{"section":"attention","sub":""}'||(JSON.parse(link||'null')||{}).section==='attention';
+const NO='for(const c in _plibD.art)delete _plibD.art[c].seasons;_plibD=Object.assign({},_plibD);_plibM=null;_stkdMemo=null;_siNaMemo=null;';
+async function checks(si){
+  const o={},a=await X(si,{session:P}),r=await a.raise(),s=a.c.sets;
+  o['any of the three raises a row for all three: 3 reads, 3 writes, one id for each person and day']=r.raised===3&&a.c.get===3&&J(a.ids())===J(US.map(u=>'restock_'+DAY+'_'+u))&&s.every((x,i)=>x.col==='hrm_notifications'&&x.data.forUser===US[i]&&x.data.forRole===''&&x.data.type==='restock_daily'&&x.data.actionUrl==='#inventory/make/now'&&J(x.data.readBy)==='[]');
+  o['once a visit, and once a day on this device']=(await a.raise()).skipped==='already ran'&&a.ls[KEY]===DAY&&(a.R('_siRestockRan=false'),(await a.raise()).skipped==='ran today')&&a.c.get===3;
+  a.R('_siRestockRan=false;_siPktDate=function(off){return _siAxDayStr(_siAxDayNum("2026-12-26")+(off||0));};_siAxCache=null');a.R('_siPlanBrief()');await a.tick();await a.tick();await a.raise();
+  o['the next day has new rows']=a.ids().slice(3).join()===US.map(u=>'restock_2026-12-26_'+u).join();
+  const b=await X(si,{session:P},{has:['restock_'+DAY+'_ammar']});await b.raise();
+  o['a row that is there, maybe dismissed, is not written again']=J(b.ids())===J(['afnan','mustafa'].map(u=>'restock_'+DAY+'_'+u));
+  const k=await X(si,{session:P});k.A.ctx.allHRMNotifs=[{_id:'restock_'+DAY+'_afnan'}];k.R('allHRMNotifs=[{_id:"restock_'+DAY+'_afnan"}]');await k.raise();
+  o['a row the bell already holds costs no read']=k.c.get===2&&k.c.sets.length===2;
+  const d=await X(si,{session:DAN});
+  o['someone who may not plan raises nothing and reads nothing']=(await d.raise()).skipped==='not a restock recipient'&&d.c.get===0;
+  const l=await X(si,{session:P});l.R('_siHistState="loading";_siNaMemo=null');
+  o['still loading: no row and no day key, so the next paint can raise it']=(await l.raise()).skipped==='loading'&&l.c.get===0&&!l.ls[KEY];
+  const n=await X(si,{session:P});n.R(NO);await n.raise();const wait=n.ids().slice();
+  o['not ready: its own ids, and the same visit does not repeat them']=wait.length===3&&wait.every(i=>/_wait_/.test(i))&&(await n.raise()).skipped==='ran today';
+  const back=await X(si,{session:P,ls:n.ls});await back.raise();
+  o['ready later the same day: the real rows still come']=back.ids().length===3&&back.ids().every(i=>!/wait/.test(i));
+  const f=await X(si,{session:P},{setFails:true});let rf=null;try{rf=await f.raise();}catch(e){}
+  o['a refused write never throws and leaves the day open']=!!rf&&rf.failed===3&&!f.ls[KEY];
+  const g=await X(si,{session:P},{getThrows:true});let rg=null;try{rg=await g.raise();}catch(e){}
+  o['a read that throws never throws out']=!!rg&&rg.raised===0&&g.c.sets.length===0;
+  const e=await X(si,{session:P});e.R('__h=_siRestockCardHtml()');const before=e.c.get;await e.tick();await e.tick();
+  o['the card paints first; the rows are raised after it']=before===0&&e.c.sets.length===3;
+  const own=(/_SI_RESTOCK_USERS=Object\.freeze\((\[[^\]]*\])/.exec(si)||[])[1],ph=(/_PH_MANAGE_USERS\s*=\s*(?:Object\.freeze\()?(\[[^\]]*\])/.exec(F('ph-data.js'))||[])[1];
+  o['the same three as in Production Ops']=!!own&&!!ph&&J(eval(own).sort())===J(eval(ph).sort());
   return o;
 }
 module.exports=async function(){
-  const s=suite('shopify-restock-bell');
-  const base=await checks(SRC);
-  s.section('Restock bell row: id, shape, cost, only-if-absent, stale, escaping, never throws (hand-computed)');
+  const s=suite('shopify-restock-bell'),base=await checks(SI);
+  s.section('When the row is written and what it costs');
   Object.keys(base).forEach(k=>s.ok(k,base[k]===true));
-  s.section('deliberate breaks — each must fail the named check');
-  let broken=0;
-  const K=Object.keys(base),k=t=>K.find(x=>x.indexOf(t)===0);
-  const brk=async(label,from,to,failing)=>{
-    const n=SRC.split(from).length-1;
-    if(n<1){s.ok('break target exists: '+label,false);return;}
-    let r;try{r=await checks(SRC.split(from).join(to));}catch(e){r={};failing.forEach(f=>r[f]=false);}
-    failing.forEach(f=>{broken++;s.ok('break "'+label+'" fails "'+f+'"',r[f]!==true);});
-  };
-  await brk('id without the day',"id:'restock_'+day+'_'+u","id:'restock_'+u",[k('raises three rows'),k('the next PKT day')]);
-  await brk('id without the person',"id:'restock_'+day+'_'+u","id:'restock_'+day",[k('raises three rows')]);
-  await brk('only-if-absent dropped','if(snap&&snap.exists())continue;','',[k('only-if-absent')]);
-  await brk('known ids re-read','if(known.has(n.id))continue;','',[k('an id already in allHRMNotifs')]);
-  await brk('day key never set',"if(!failed){try{localStorage.setItem(_SI_RESTOCK_DAY_KEY,day);}catch(_){}}",'',[k('the day key is set'),k('a new page load the same day')]);
-  await brk('day key set even on failure',"if(!failed){try{localStorage","if(true){try{localStorage",[k('a refused write')]);
-  await brk('same-load guard dropped',"if(_siRestockRan&&!o.force)return{raised:0,skipped:'already ran'};",'',[k('a second call in the same page load')]);
-  await brk('empty list still raises',"if(st.state!=='ok'||!st.total)return{raised:0,skipped:st.state};",'',[k('nothing due'),k('not computed'),k('needs full history')]);
-  await brk('priority always normal',"priority:crit>0?'high':'normal'","priority:'normal'",[k('row shape')]);
-  await brk('actionUrl changed',"actionUrl:'#inventory/attention'","actionUrl:'#inventory'",[k('row shape')]);
-  await brk('forRole set',"forUser:n.forUser,forRole:''","forUser:n.forUser,forRole:'owner'",[k('row shape')]);
-  await brk('title not escaped','title:_siEsc(title),message:_siEsc(message)','title:title,message:message',[k('the bell prints title and message raw')]);
-  await brk('message not escaped','message:_siEsc(message)','message:message',[k('the bell prints title and message raw')]);
-  await brk('stale hours dropped',"const stale=st.staleH!=null?' — data '+st.staleH+' h old':'';","const stale='';",[k('stale data still raises')]);
-  await brk('stale blocks the row',"const st=_siRestockState();\n    if(st.state!=='ok'","const st=_siRestockState();if(st.staleH!=null)return{raised:0,skipped:'stale'};\n    if(st.state!=='ok'",[k('stale data still raises')]);
-  await brk('recipient gate dropped',"if(!_siRestockCanSee())return{raised:0,skipped:'not a restock recipient'};",'',[k('a non-recipient')]);
-  await brk('recipient widened',"Object.freeze(['afnan','ammar','mustafa']); // held","Object.freeze(['afnan','ammar','mustafa','raees']); // held",[k('recipients equal _PH_MANAGE_USERS'),k('row shape')]);
-  await brk('write failure throws',"}catch(e){failed++;}","}catch(e){throw e;}",[k('a refused write')]);
-  await brk('outer guard dropped',"}catch(e){return{raised:0,error:String(e&&e.message||e)};}","}finally{}",[k('a getDoc that throws synchronously, or')]);
-  await brk('top level awaited in paint',"setTimeout(()=>{_siRestockRaise();},0);","_siRestockRaise();",[k('painting the card does not block')]);
-  await brk('raise never scheduled',"setTimeout(()=>{_siRestockRaise();},0);",'',[k('…and the raise runs after the paint')]);
-  await brk('too many rows planned',"return _SI_RESTOCK_USERS.map(u=>({id","return _SI_RESTOCK_USERS.concat(_SI_RESTOCK_USERS).map(u=>({id",[k('cost: at most 3')]);
-  await brk('message shows all, no more-line',"+(n>st.rows.length?'; +'+(n-st.rows.length)+' more':'')","",[k('message: the top five')]);
-  s.ok('breaks run: '+broken,broken>=22);
+  s.section('each rule broken once');
+  for(const [label,from,to,pre] of [
+    ['an id without the person',"(b.ready?'':'_wait')+'_'+u","(b.ready?'':'_wait')+'_'",'any of the three'],
+    ['a row is written again','if(snap&&snap.exists())continue;','','a row that is there'],
+    ['known rows are read','if(known.has(n.id))continue;','','a row the bell already holds'],
+    ['the day key is set after a failure','if(!failed){try{localStorage','if(true){try{localStorage','a refused write'],
+    ['everyone raises',"if(!_siPlanCan())return{raised:0,skipped:'not a restock recipient'};",'','someone who may not plan'],
+    ['the wait row takes the day',"mark=day+(st.b.ready?'':' wait')","mark=day",'ready later'],
+    ['raised while painting','setTimeout(()=>{_siRestockRaise();},0);','_siRestockRaise();','the card paints first']]){
+    if(SI.split(from).length!==2){s.ok('break "'+label+'": its text stands once',false);continue;}
+    let r={};try{r=await checks(SI.replace(from,()=>to));}catch(e){}
+    s.ok('break "'+label+'" is caught',r[Object.keys(base).find(k=>k.startsWith(pre))]!==true);
+  }
   return s;
 };
-module.exports._checks=checks;

@@ -74,12 +74,14 @@ function _stkLastRun(p,cal,start,from){
   const ks=new Set();for(let i=start;i<start+366&&p.seasons.includes(cal.at(i));i++){const d=cal.day(i);ks.add((Number(d.slice(0,4))-1)+d.slice(4,7));}
   const a=[...ks].sort();return a.length&&a[0]>from.la&&a[0]>=from.sf?_stkSum(a,k=>p.months[k]):null;
 }
+const _stkRate=(z,keep)=>z.on>0||z.sold>0?z.sold/Math.max(z.on||0,STK.floor)*keep:null;   // what one size sells a day; null = no day in stock, so not known
+const _stkBack=(p,share)=>share==null||p.ord==null?null:((p.rtd||0)+STK.retPrior*share)/(p.ord+STK.retPrior);   // the share that comes back
 /* The pace, after returns (keep = the share customers keep). mode: sizes = each size over its own days in stock; last = the same season last year (an estimate);
    none = nothing to go on. A size with no day in stock has pace null: it is not known, not 0. */
 function stkPace(p,keep,cal,days){
   const known=p.sizes.some(z=>z.on!=null),first=_stkFrom(p);
   if(days.live&&p.sizes.some(z=>z.on>0)){
-    const sizes=p.sizes.map(z=>z.on>0||z.sold>0?z.sold/Math.max(z.on||0,STK.floor)*keep:null);
+    const sizes=p.sizes.map(z=>_stkRate(z,keep));
     return{mode:'sizes',sizes,total:_stkSum(sizes,v=>v)};
   }
   if(days.live&&!known)return{mode:'none',total:null,why:'The days in stock are not known yet'};
@@ -124,7 +126,7 @@ function _stkPOs(p,making,pace){
 function _stkOne(p,cal,O){
   const mk=stkMaking(p),d=stkDays(p.seasons,cal,mk.days),it={p,id:p.id,code:p.code,name:p.name,cat:p.cat,sub:p.sub,price:p.price==null?null:p.price,ignored:!!p.ignored,making:mk,days:d};
   it.made=!STK.noMake.includes(p.cat)&&!p.retired;it.buy=p.cat===STK.buy&&!p.retired;
-  it.returns=O.share==null||p.ord==null?null:((p.rtd||0)+STK.retPrior*O.share)/(p.ord+STK.retPrior);
+  it.returns=_stkBack(p,O.share);
   it.retHigh=p.ord>=STK.retMin&&p.rtd/p.ord>=STK.retHigh;
   const keep=1-(it.returns||0),pace=stkPace(p,keep,cal,d),po=_stkPOs(p,mk.days,pace),late=Math.min(d.sell,mk.days+(d.must?O.late:0));
   it.mode=pace.mode;it.pace=pace.total;it.onOrder=po.n;it.estimate=pace.mode==='last';it.why0=pace.why||'';
@@ -151,6 +153,14 @@ function _stkOne(p,cal,O){
   }
   if(p.price==null)it.lostDay=null;
   return it;
+}
+/* A product with no season cannot be planned, so it gets no quantity. What it sells a day does not need a season, so an empty size that was selling is still seen:
+   out = its empty sizes that sold in their last days in stock, with those that were empty all month (pace null) when the product sells at all. */
+function _stkBare(p,share){
+  const keep=1-(_stkBack(p,share)||0),sizes=p.sizes.map(z=>{const v=_stkRate(z,keep);return{z:z.z,q:z.q,on:z.on,sold:z.sold,all:z.all||0,pace:v,lasts:z.q>0&&v>0?z.q/v:null};}),sells=sizes.some(z=>z.pace>0);
+  const out=p.retired||!sells?[]:sizes.filter(z=>z.q!=null&&z.q<=0&&(z.pace>0||z.pace===null&&z.on===0&&z.all>0));
+  return{p,id:p.id,code:p.code,name:p.name,why:'No season yet',hint:p.oldSeason||'',ignored:!!p.ignored,making:stkMaking(p),sizes,out,pace:sells?_stkSum(sizes,z=>z.pace):null,
+    stock:p.sizes.some(z=>z.q==null)?null:_stkSum(p.sizes,z=>Math.max(0,z.q)),lostDay:p.price==null?null:_stkSum(out,z=>z.pace)*p.price};
 }
 /* A size in season that was empty all month has no pace of its own. Its estimate stands beside the count, never in it: the pace of the product's sizes in stock,
    times the usual share of that size against those same sizes in the other products of its kind. Too few sold pieces on either side: not known. */
@@ -191,7 +201,8 @@ function _stkWhy(it,cal){
   return out;
 }
 /* The whole plan. products = the input described in docs/claude/inventory-intel.md. today = 'YYYY-MM-DD' (Pakistan).
-   opts: seasons (the owner's chain), slow, late (the careful count), nothing else. A product with no season, no stock figure or no pace is in `missing`, never counted as 0. */
+   opts: seasons (the owner's chain), slow, late (the careful count), nothing else. A product with no season, no stock figure or no pace is in `missing`, never counted as 0.
+   bare = every product without a season, with its pace; blind = those of them that are empty in a size that was selling, the one that loses most first. */
 function stkPlan(products,today,opts){
   opts=opts||{};
   const cal=stkCal(today,opts.seasons),ro=products.filter(p=>p.ord!=null),ord=_stkSum(ro,p=>p.ord),share=ord?_stkSum(ro,p=>p.rtd)/ord:null;
@@ -213,7 +224,8 @@ function stkPlan(products,today,opts){
   const make={now:L.filter(i=>i.isPO&&i.live).sort(desc(i=>!i.retHigh,lost,back)),next:L.filter(i=>i.isPO&&!i.live).sort(desc(back)),small:L.filter(i=>i.isSmall).sort(desc(lost,back)),
     empty:L.filter(i=>i.made&&i.empty.length).sort(desc(i=>i.estCounts,i=>i.est,back)),order:L.filter(i=>i.isOrder).sort(desc(lost,back))};
   const sell={end:L.filter(i=>i.left>0&&i.days.ends).sort(desc(lv)),long:L.filter(i=>i.left>0&&!i.days.ends).sort(desc(lv)),rest:L.filter(i=>!i.live&&i.stock>0).sort(desc(ret)),dead:L.filter(i=>i.dead).sort(desc(ret))};
-  const missing=[...products.filter(p=>!p.ignored&&!ready.includes(p)).map(p=>({id:p.id,code:p.code,name:p.name,stock:p.sizes.some(z=>z.q==null)?null:_stkSum(p.sizes,z=>Math.max(0,z.q)),why:'No season yet',hint:p.oldSeason||''})),
+  const bare=products.filter(p=>!ready.includes(p)).map(p=>_stkBare(p,share)),open=bare.filter(b=>!b.ignored),blind=open.filter(b=>b.out.length).sort(desc(lost,i=>i.pace));
+  const missing=[...open,
     ...L.filter(i=>i.stock===null||i.pace===null).map(i=>({id:i.id,code:i.code,name:i.name,stock:i.stock,why:i.stock===null?'The stock is not known':i.why0,hint:''}))];
   // sums of a list: n products, pcs pieces, value at selling price; noPrice = how many of them have no price, so are not in the value; sug = pieces of products whose season nobody approved
   const sum=(l,f,g)=>({n:l.length,pcs:_stkSum(l,f),value:_stkSum(l,g),noPrice:l.filter(i=>i.price==null).length,sug:_stkSum(l.filter(i=>!i.p.seasonOk),f)});
@@ -222,7 +234,7 @@ function stkPlan(products,today,opts){
     next:sum(make.next,mk,back),small:sum(make.small,mk,back),order:sum(make.order,mk,back),
     empty:{n:make.empty.length,sizes:_stkSum(make.empty,i=>i.empty.length),pcs:_stkSum(make.empty,i=>i.est),unknown:_stkSum(make.empty,i=>i.estNo),more:make.empty.filter(i=>i.estCounts).length},
     end:sum(sell.end,lf,lv),long:sum(sell.long,lf,lv),rest:Object.assign(sum(sell.rest,st,ret),{over:_stkSum(sell.rest,i=>i.restOver)}),dead:sum(sell.dead,st,ret),
-    losing:{n:losing.length,day:_stkSum(losing,lost),make:_stkSum(make.now,lost)},stock:sum(L.filter(i=>i.stock>0),st,ret),missing:missing.length,ignored:products.filter(p=>p.ignored).length,all:products.length};
+    losing:{n:losing.length,day:_stkSum(losing,lost),make:_stkSum(make.now,lost)},stock:sum(L.filter(i=>i.stock>0),st,ret),missing:missing.length,noSeason:open.length,ignored:products.filter(p=>p.ignored).length,all:products.length};
   const s=cal.seasons.find(x=>x.id===cal.at(0));
-  return{today,season:{id:s.id,name:s.name,left,ends:cal.day(left)},slow:O.slow,late:O.late,returns:share,make,sell,missing,ignored:items.filter(i=>i.ignored),items,by:new Map(items.map(i=>[i.id,i])),T};
+  return{bare:new Map(bare.map(b=>[b.id,b])),blind,today,season:{id:s.id,name:s.name,left,ends:cal.day(left)},slow:O.slow,late:O.late,returns:share,make,sell,missing,ignored:items.filter(i=>i.ignored),items,by:new Map(items.map(i=>[i.id,i])),T};
 }

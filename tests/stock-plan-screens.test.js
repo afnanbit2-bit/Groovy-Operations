@@ -97,12 +97,12 @@ async function checks(si,sp){
   // ── who gets in ──
   let who=true;
   for(const u of ['afnan','ammar','mustafa']){const b=X({session:{uid:'u',u,name:'x',role:u==='mustafa'?'manager':'owner'}});await b.ready();
-    if(!b.R('_siNavItems().some(t=>t.id==="make")&&_siNavItems().some(t=>t.id==="sell")')||!/stkp-tabs/.test(b.html())||!/Make next/.test(b.R('_siPlanLine()')))who=false;}
-  o['the three who plan production get both sections and the line on the old lists']=who;
+    if(!b.R('_siNavItems().some(t=>t.id==="make")&&_siNavItems().some(t=>t.id==="sell")')||!/stkp-tabs/.test(b.html())||!/href="#inventory\/make\/now"/.test(b.R('_siSkuPlanLine()')))who=false;}
+  o['the three who plan production get both sections and the link above the SKU Table']=who;
   let none=true;
   for(const s of [{uid:'u',u:'daniyal',name:'x',role:'csr_lead'},{uid:'u',u:'umair',name:'x',role:'fulfillment'},{uid:'u',u:'sami',name:'x',role:'creator_content_ops_lead'},{uid:'u',u:'raees',name:'x',role:'production_manager'}]){
     const b=X({session:s});b.R('_siSection="today"');await b.go('#inventory/make/now/p/GH901');
-    if(b.R('_siNavItems().some(t=>t.id==="make"||t.id==="sell")')||b.R('_siSection')!=='today'||b.R('stkpSectionHtml("make")')!==''||b.R('stkpSectionHtml("sell")')!==''||b.R('_siPlanLine()')!==''||b.R('stkpNavCount("make")')!==null||b.R('stkpRoute("make","now")')!==false)none=false;}
+    if(b.R('_siNavItems().some(t=>t.id==="make"||t.id==="sell")')||b.R('_siSection')!=='today'||b.R('stkpSectionHtml("make")')!==''||b.R('stkpSectionHtml("sell")')!==''||/href=/.test(b.R('_siSkuPlanLine()'))||b.R('stkpNavCount("make")')!==null||b.R('stkpRoute("make","now")')!==false)none=false;}
   o['for everyone else there is no rail item, the address lands on Today and nothing is drawn']=none;
   // ── honest states ──
   let b=X({lib:false});await b.ready();h=b.html();const all=b.R('stkPlanNow().T.all-stkPlanNow().T.ignored');
