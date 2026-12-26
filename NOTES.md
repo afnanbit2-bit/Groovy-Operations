@@ -1081,3 +1081,24 @@
 ## Merge for the release of PR 213 (26 Dec 2026, branch claude/project-thread-3ltzct, sw v524)
 ### Decisions
 - origin/main b2c65a76 (PR 218, /stock/) merged with a merge commit; both sides kept whole. `CACHE_VERSION` v523 + v516 -> v524. No `?v=` tag moved: main changed no js/css file.
+
+## Money in Inventory Intel (26 Dec 2026, local branch local/money at f694745, sw NOT bumped: v527 left for the merge)
+### Goal
+- Owners-only section Money (Costs, Margin, Return on money, Ads, Loose ends), ported from the preview /tmp/w. Next: publish the rule, then merge.
+### Decisions
+- Storage `ma_std_costs/<row>~<leg>` one cell a document, append-only history; `ma_std_base/shopify` for the loaded Shopify costs.
+- Writes in a transaction, one entry each; rule allows exactly +1 entry signed by the writer (no "correct the last entry").
+- Ad spend of another period counts at its daily rate; Shopify's own profit only on the file's days.
+- Rule fits the node ceiling only in its lean form: 19,389 of 19,500.
+### Files touched
+- `js/stock-money-calc.js`, `js/stock-money.js` (new); hooks in `js/shopify.js`; one line twice in `js/auth.js` (sign-out); `css/main.css` (.stkm block); `index.html`, `sw.js` (two entries).
+- `tests/stock-money.test.js`, `tests/rules-emulator-std-costs.js`, six fragments in `tests/smoke-layout.js`; break text in `tests/stock-plan-screens.test.js` follows `_siSections`.
+- `docs/claude/pending/ma_std_costs.*` (rule text, request, how-to); docs/claude/inventory-intel.md "Money".
+### Gotchas
+- RULE NOT PUBLISHED: every read of `ma_std_costs` is refused until then; the section says so.
+- `CACHE_VERSION` must be bumped at the merge (served files changed).
+- The review copy's after.js replaces the render of non-plan sections: see /tmp/money-review.js.
+### Done
+- Built, 41 assertions, emulator 31 checks, totals equal to the preview on /tmp/w data.
+### Next
+- Publish the rule (protocol), bump sw, merge with the restock work in `js/shopify.js`.
