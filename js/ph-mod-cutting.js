@@ -65,10 +65,17 @@ function phkNormCode(c){return String(c==null?'':c).trim().toUpperCase();}
 function phkToday(now){return phDay(typeof now==='number'?now:Date.now());}
 // rows: the cut-job documents. Today's = planned for today (any status, so a finished job stays visible);
 // overdue = still OPEN and planned before today. An open job with no planned day is counted, never hidden.
-function phkSplitJobs(rows,today){
+// Fix 14: a job whose flow:2 PO is already live (cut recorded) is skipped: pos is the truth, the job doc may lag. Legacy and unloaded POs are unchanged.
+function phkJobPoLive(r,poOf){
+  const po=poOf(r.poId||r.fbKey);
+  return !!po&&typeof poFlowState==='function'&&poFlowState(po).state==='live';
+}
+function phkSplitJobs(rows,today,poOf){
   const out={today:[],overdue:[],undated:0};
+  const of=typeof poOf==='function'?poOf:_phkPoDataOf;
   (Array.isArray(rows)?rows:[]).forEach(function(r){
     if(!r||typeof r!=='object')return;
+    if(r.status==='open'&&phkJobPoLive(r,of))return;
     const pd=phIsDay(r.plannedCutDate)?r.plannedCutDate:null;
     if(pd===null){if(r.status==='open')out.undated++;return;}
     if(pd===today)out.today.push(r);
