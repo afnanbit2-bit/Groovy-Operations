@@ -804,16 +804,26 @@
 - e2e stub fetch returns 501 for `runQuery`; the REST section sets its own base and fetch.
 - Gotcha: the test harness shares host Date into the sandbox; any test that assigns Date.now must restore it in `finally` (a frozen clock hung qc-dept-receiving in CI).
 
-# Pattern Hub removal review (25 Dec 2026, review only, nothing removed)
+# Pattern Hub removal review (reviewed 25 Dec, removed in code 26 Dec 2026, v525)
 ## Decisions
 - Afnan: the whole Pattern Hub section goes, only after the Product Library is live.
+- Saved data and firestore.rules untouched. What remains and where each function went: docs/claude/pattern-hub.md.
+- PO pattern = typed text, else saved patternCode + patternHook (`_poPattern`, js/pos.js). New POs and edits stamp nothing.
+- New `articles` get no patternId / needsPattern: nothing reads them.
+- Old counters: `_PLIB_FLOOR` holds one after the highest of the 522 built-in codes, so no write to tac_categories is needed.
 ## Gotchas
-- Without js/patterns.js: Production Ops Standards loses its article list (ph-mod-admin.js _phaArtState), the Pattern updates tab shows an error (ph-mod-classic.js); no unit suite catches either.
-- Highest used codes are partly hardcoded (_ptnSeedMaxByPrefix): save nextNumber on every tac_categories doc before deleting.
-- prod-backup misses tac_categories, patterns, pattern_slots, pom_templates, pattern_notices.
+- `pattern-*` page ids must keep their branch in renderPage (old bell messages): without it the old page stays on screen.
+- tests/ph-integration needs a different ?v= tag on every Production Ops script.
 - isPatternAdmin / isPatternCutting are used by non-pattern rules too: keep.
 ## Next
-- Take a full copy, then follow the removal order once the Product Library is live.
+- Tests 26 Dec: full run 40,500 passed, 4 failed: 3 were a shared ?v= tag (fixed, rerun green), payroll-phasee also fails on main (shallow clone). Browser smokes and a real Chromium run as afnan and uzaib done.
+- Before merge: Afnan or Ammar presses "Back up production data" once on the new version (it now holds the archive; not patterns/revisions).
+- Later: rules that close patterns, pattern_slots, pom_templates, pattern_notices for writing, once old app versions are gone.
+## Files touched
+- Gone: js/patterns.js, tests/patterns.test.js, PATTERN_HUB_PLAN.md, print variant `pattern-label`.
+- js/product-library.js `plibArticles`, `plibArticlesLoad`, `_plibRead`, `_plibOpenCopy`; js/product-library-new.js `_plibExport`, `plibShopNow`; js/ph-mod-admin.js Standards reads them.
+- js/shared.js `_oldPatternLink` and the `pattern-*` message; js/prod-backup.js 41 collections.
+- netlify/functions/pattern-sync-now-background.js is now shopify-catalog-now-background.js.
 # Product Library (branch claude/project-thread-3ltzct)
 
 ## Goal

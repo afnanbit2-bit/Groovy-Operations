@@ -83,7 +83,7 @@ Files that need `firebase-admin` were bundled WITH it included.
 | `netlify/functions/marketing-code-rollup.js` | ok | ok | ok |
 | `netlify/functions/marketing-discounts.js` | ok | ok | ok |
 | `netlify/functions/passkey.js` | ok | ok | ok |
-| `netlify/functions/pattern-sync-now-background.js` | ok | ok | ok |
+| `netlify/functions/shopify-catalog-now-background.js` | ok | ok | ok |
 | `netlify/functions/postex-payments-background.js` | ok | ok | ok |
 | `netlify/functions/postex-reconcile-background.js` | ok | ok | ok |
 | `netlify/functions/postex-reconcile-now-background.js` | ok | ok | ok |
