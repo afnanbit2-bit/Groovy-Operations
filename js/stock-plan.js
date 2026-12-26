@@ -463,5 +463,5 @@ window.stkpAgain=function(what){   // Retry reloads only its own part
   else if(what==='po')window._siPoRetry();
   else if(what==='lib'){_plibLoad('failed');_stkpFresh();}
   else if(what==='ignore')window._siMetaRetry();
-  return stkpPaint();
+  return _siMoneyIs(_siSection)?stkmPaint():stkpPaint();
 };

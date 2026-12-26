@@ -1105,6 +1105,28 @@
 ### Next
 - Not checked: live data, a phone. Compare and Portfolio keep the old "cover" measure.
 
+## Money in Inventory Intel (26 Dec 2026, branch local/next, sw v532)
+### Goal
+- Owners-only section Money (Costs, Margin, Return on money, Ads, Loose ends), ported from the preview /tmp/w. Next: publish the rule, then merge.
+### Decisions
+- Storage `ma_std_costs/<row>~<leg>` one cell a document, append-only history; `ma_std_base/shopify` for the loaded Shopify costs.
+- Writes in a transaction, one entry each; rule allows exactly +1 entry signed by the writer (no "correct the last entry").
+- Ad spend of another period counts at its daily rate; Shopify's own profit only on the file's days.
+- First request refused by Google on size (257,904 B). The second one (`20261226-1200utc-afnan-stdcosts2`, shorter rule + transform `lists`) = 252,075 B calculated on live dc0c49a2.
+### Files touched
+- `js/stock-money-calc.js`, `js/stock-money.js` (new); hooks in `js/shopify.js`; one line twice in `js/auth.js` (sign-out); `css/main.css` (.stkm block); `index.html`, `sw.js` (two entries).
+- `tests/stock-money.test.js`, `tests/rules-emulator-std-costs.js`, six fragments in `tests/smoke-layout.js`; break text in `tests/stock-plan-screens.test.js` follows `_siSections`.
+- `docs/claude/pending/ma_std_costs.*` (rule text, request, how-to); docs/claude/inventory-intel.md "Money".
+### Gotchas
+- RULE NOT PUBLISHED (26 Dec 2026): every read of `ma_std_costs` is refused until then; the section says so.
+- The review copy's after.js replaces the render of non-plan sections: see /tmp/money-review.js.
+### Done
+- Built; totals equal to the preview on /tmp/w data.
+- Merged local/alerts (v531: restock alerts, SKU Table, faster loading, rules tools): local/next = local/alerts + Money only. Own `?v=` tags `20261226mn*`.
+- Money uses no Excel, PDF or barcode library, so nothing in it waits for `gvLib`.
+### Next
+- local/alerts (PR 228) goes live first, then publish the rule (docs/claude/pending/ma_std_costs.md), then this. Not checked: live data, a phone.
+
 ## Hidden stock page /stock/: taps and place in the list (26 Dec 2026, branch claude/sync-gaps-page)
 ### Goal
 - Repair the failures of the official speed round (results: project files, sync-plan/gap-results/page/official and official-2).
@@ -1252,3 +1274,9 @@
 - stock/app.js (+ version numbers in stock/index.html, stock/sw.js), sw.js, tests/stock-page.test.js (start of the page on a stand-in screen).
 ### Gotchas
 - Not from this page's gate, was there before: a sign-out in the app in the same moment as /stock/ opens (about 100 to 150 ms, bench only) can be undone: the kept user is on the device again and the app is signed in again. Probably Firebase writing back the user it had just read (hypothesis, unverified). Not repaired.
+
+## Merge of origin/main a635ade4 (PR 230, Money in Inventory Intel) into New PO and Suggested POs (26 Dec 2026, branch claude/project-thread-gv9usw, sw v536)
+- Conflicts only in index.html and sw.js: main's stock-money files load after js/stock-plan.js, then ours. `CACHE_VERSION` v532 + v535 -> v536; css/main.css and js/shopify.js (changed on both sides) have new tags (`20261226pos...`), js/auth.js and js/stock-plan.js keep main's.
+- Money counts no PO itself: it takes the plan of `stkPlanNow()`, so samples stay out through `_siPoClean`.
+- Checked on the 25 Dec snapshot (test copy): Suggested POs = the plan's now, small and next: 138 products, 8,310 pieces, no difference.
+- Open, wording only: a sample in "Every PO of this product" (js/stock-plan.js `_stkpPoSays`) reads "Not counted: it has no number of pieces"; it is rightly not counted.
