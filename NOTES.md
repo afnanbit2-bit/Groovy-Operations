@@ -1121,6 +1121,7 @@
 ### Gotchas
 - After `lists` is live, drafts whose anchors hold a long `['a','b',...]` list stop with CONFLICT: take anchors from `live/LATEST.rules`.
 - The repo's `firestore.rules` is NOT live and could not be published as it stands: 285,185 B compiled.
+- When the repo's `firestore.rules` takes the new live text: the checks that read key lists out of the TEXT (`rules-emulator-poflow.js` "exactly the test table", `rules-emulator-gatepass-b.js` "Z: every key", tests/gp-rules-lists.test.js) must expand `sp('a,b')` first (`tools/rules/unsp.js`).
 - The GitHub variable `RULES_MAX_NODES`, if set, overrides the new default.
 ### Next
 - This code must be on main BEFORE the new costs request (it names the transform `lists`).
