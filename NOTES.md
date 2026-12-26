@@ -1032,7 +1032,7 @@
 ### Decisions
 - origin/main b2c65a76 (PR 218, /stock/) merged with a merge commit; both sides kept whole. `CACHE_VERSION` v523 + v516 -> v524. No `?v=` tag moved: main changed no js/css file.
 
-## /stock/ said "Closed." to a signed-in owner (26 Dec 2026, sw v525)
+## /stock/ said "Closed." to a signed-in owner (26 Dec 2026, sw v526)
 ### Decisions
 - Cause: hide and show while the page still starts (`me` = null) ran `allowed()`, which took null for "signed out" and shut the page; the start then drew the saved rows over it and wiped the message.
 - `allowed()` shuts nothing while `me` is null; the start looks at the gate itself. `me` is now set before the first saved row is drawn, so a lock or sign-out flag from another tab shuts the page also in that moment.
