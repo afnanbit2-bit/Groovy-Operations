@@ -55,7 +55,7 @@
 </script>
 <!-- flatpickr's base sheet FIRST, so css/main.css restyles it to the app's tokens (The Board, P1). -->
 <link rel="stylesheet" href="/assets/vendor/flatpickr-4.6.13.min.css">
-<link rel="stylesheet" href="/css/main.css?v=20261226alcss">
+<link rel="stylesheet" href="/css/main.css?v=20261226mncss">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#000000">
 <script>try{if(window.__gvThemeDark)document.querySelector('meta[name="theme-color"]').setAttribute('content','#0E0E10');}catch(e){}</script>
@@ -339,7 +339,7 @@ window.__vendorFallback=function(url){
 <script src="/js/hrm-db.js?v=20261223hdb1"></script>
 <script src="/js/shared.js?v=20261226mgshared"></script>
 <script src="/js/print-engine.js?v=20261226mgprintengine"></script>
-<script src="/js/auth.js?v=20261226ptni"></script>
+<script src="/js/auth.js?v=20261226mnauth"></script>
 <script src="/js/actas.js?v=20261219aa2"></script>
 <script src="/js/pos.js?v=20261226mgpos"></script>
 <script src="/js/po-print.js?v=20261226lzpoprint"></script>
@@ -380,7 +380,7 @@ window.__vendorFallback=function(url){
 <script src="/js/piece-weekly.js?v=20261208peb"></script>
 <script src="/js/production.js?v=20261224qcrole"></script>
 <script src="/js/si-cache.js?v=20261031i6s"></script>
-<script src="/js/shopify.js?v=20261226alshop"></script>
+<script src="/js/shopify.js?v=20261226mnshop"></script>
 <script src="/js/fulfillment.js?v=20261226lzfulfillment"></script>
 <script src="/js/warehouse-sales.js?v=20261226lzwarehousesales"></script>
 <script src="/js/notes.js?v=20261226qanotes"></script>
@@ -438,7 +438,9 @@ window.__vendorFallback=function(url){
 <script src="/js/product-library-load.js?v=20261226ptnu"></script>
 <script src="/js/stock-calc.js?v=20261226alcalc"></script>
 <script src="/js/stock-plan-data.js?v=20261226aldata"></script>
-<script src="/js/stock-plan.js?v=20261226alplan"></script>
+<script src="/js/stock-plan.js?v=20261226mnplan"></script>
+<script src="/js/stock-money-calc.js?v=20261226mncalc"></script>
+<script src="/js/stock-money.js?v=20261226mnmoney"></script>
 <script type="module">
 import{initializeApp}from'/assets/vendor/firebase-app-10.12.2.js';
 import{initializeFirestore,connectFirestoreEmulator,persistentLocalCache,persistentMultipleTabManager,getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction,writeBatch,onSnapshot,terminate,clearIndexedDbPersistence,waitForPendingWrites}from'/assets/vendor/firebase-firestore-10.12.2.js';
