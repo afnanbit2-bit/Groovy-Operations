@@ -226,12 +226,12 @@ function _plibModel(){
     const titles=s?s.titles:[],mine=a&&a.name||'',name=mine&&(!titles.length||(a.log||[]).some(l=>l.f==='name')||titles.some(t=>_plibSame(t,mine)))?mine:titles[0]||mine||code;
     const was=(a&&a.log||[]).filter(l=>l.f==='name'&&l.from&&l.from!=='empty').map(l=>l.from),is=n=>[name,...was].some(x=>_plibSame(x,n));   // its names from before it was renamed here
     const title=titles.find(t=>_plibSame(t,name))||titles.find(is)||titles[0],real=[mine,title].filter(Boolean);   // what this product is called today
-    const names=[['Product list',mine],...[title,...titles.filter(t=>!_plibSame(t,name)&&t!==title)].map(t=>['Shopify',t]),['New PO list',newList[code]]].filter(n=>n[1]);
+    const names=[['Product list',mine],...[title,...titles.filter(t=>!_plibSame(t,name)&&t!==title)].map(t=>['Shopify',t]),['Old product list',newList[code]]].filter(n=>n[1]);
     const [g,k]=_plibKind(code,type,s&&s.waist),stock=!D.stock?null:free?(free.some(v=>v in D.stock.rest)?free.reduce((o,v)=>o+(D.stock.rest[v]||0),0):null):D.stock.by[code]||null;
     const it={id,code,name,real:[...real,...was],two:code&&names.some(n=>!is(n[1]))?names:null,a,s,group:a&&a.group||g,kind:a&&a.kind||k,style:a&&a.style||'',tags:a&&a.tags||{},family:a&&a.family||'',seasons:D.art?a&&a.seasons||[]:null,old:D.season&&D.season[code]||'',
       ret:!!a&&a.active===false,img:a&&a.images&&a.images[0]||s&&s.img||'',work:a&&a.work||null,sold:D.sold&&D.sold[code]?D.sold[code].n:null,colour:a&&a.colour||(D.sold&&D.sold[code]?D.sold[code].colour:''),pos:byCode[code]||[]};
     it.mine=it.pos.filter(p=>real.length&&(real.every(n=>_plibSame(p.name,n))||was.length&&real.every(is)&&is(p.name)));   // the POs of this product; another name under the code is never used
-    it.po=code?_plibFromPO(it.mine,it.pos):{};
+    it.po=code?_plibFromPO(it.mine.filter(p=>p.poType!=='sample'),it.pos.filter(p=>p.poType!=='sample')):{};   // a sample teaches nothing about fabric, vendors or sizes
     it.wait=!!code&&!!D.art&&!it.ret&&it.group!==_PLIB_OLD&&!plibApproved(a);
     it.fab=a&&a.fabricTypes&&a.fabricTypes.length?a.fabricTypes.join(', '):'';
     it.stock=stock&&typeof stock==='object'?stock:null;

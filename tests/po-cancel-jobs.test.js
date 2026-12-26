@@ -94,7 +94,6 @@ function mkApp(seed,opts){
   const db=fakeFirestore(seed);
   const a=loadApp({files:opts.files||FILES,currentPage:'dashboard',globals:Object.assign({},db.globals,{
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
-    _poEmbellishment:null,
     confirm:()=>true,
     prompt:()=>opts.prompt===undefined?'Buyer pulled the order':opts.prompt
   },opts.globals||{})});
@@ -148,6 +147,14 @@ module.exports=async function(){
     s.ok('the toast says how many jobs went with it',/2 embellishment jobs cancelled with it/.test(a.toasts().join('|')),a.toasts().join('|'));
     s.ok('the activity row says so',a.acts().some(x=>/^PO cancelled \| PO-010 cancelled by Afnan — Buyer pulled the order · 2 embellishment jobs cancelled with it/.test(x)),J(a.acts()));
     s.eq('no second pass was needed: nothing was written outside the transaction',a.db.log.updates.length,0);
+  }
+
+  s.section('the bells of a PO of the New PO form (js/po-new.js ponTellCancel) never stand in the way');
+  {
+    const run=async tell=>{const a=mkApp(seedFor({'pos/PO-010':po(10,{flow:2,sheetVersion:1,oversell:true,qty:77})}));load(a,10);a.run('globalThis.__told=[];ponTellCancel='+tell);await a.run('window.cancelPO("PO-010","PO-010")');return a;};
+    let a=await run('async p=>{__told.push([p.id,p.qty,p.oversell]);return"";}');s.eq('told once, with the PO as it was saved',J(a.run('__told')),J([['PO-010',77,true]]));
+    a=await run('async()=>"Mustafa could not be told. Tell him yourself."');s.ok('a bell that failed: the PO is cancelled and it is said',a.db.get('pos/PO-010').poStatus==='cancelled'&&/PO-010 cancelled.*Mustafa could not be told/.test(a.toasts().join('|')),a.toasts().join('|'));
+    a=await run('async()=>{throw new Error("x");}');s.ok('one that throws: cancelled too',a.db.get('pos/PO-010').poStatus==='cancelled'&&/PO-010 cancelled/.test(a.toasts().join('|')));
   }
 
   s.section('a failed commit leaves the PO AND its jobs exactly as they were');
