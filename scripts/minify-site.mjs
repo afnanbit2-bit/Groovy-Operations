@@ -3,8 +3,8 @@
 // local run are not changed: it works in place only on Netlify's own checkout, or on a copy made with --out.
 //   Netlify (netlify.toml, after the portal build):  node ../scripts/minify-site.mjs
 //   a minified copy of the site, for tests:          node scripts/minify-site.mjs --out /tmp/site
-// Uses the esbuild and typescript that hrm-portal already installs. Whitespace only: no name, syntax or order changes, so
-// stack traces keep their function names. A file that does not pass is served as it is, with a warning: this step never
+// Uses the esbuild and typescript that hrm-portal already installs. Whitespace only: behaviour and top-level names are
+// unchanged, and stack traces keep their function names. A file that does not pass is served as it is, with a warning: this step never
 // fails a deploy. Each file gets a <file>.map, which only the browser's developer tools fetch.
 import { cpSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'

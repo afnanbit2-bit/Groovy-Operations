@@ -11,10 +11,17 @@ const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 function loader(){
   const src=read('js/shared.js'),a=src.indexOf('const _GV_LIBS='),b=src.indexOf('// Non-blocking top progress bar',a);
   const x={tags:[],toasts:[],errors:[],covered:0,timers:[]};
-  const ctx={window:{},Promise,Error,setTimeout:(f,ms)=>x.timers.push({f,ms}),clearTimeout:n=>{x.timers[n-1]=null;},console:{error:(...m)=>x.errors.push(m.join(' '))},
+  const ctx={window:{},Promise,Error,setTimeout:(f,ms)=>x.timers.push({f,ms,at:x.now+ms}),clearTimeout:n=>{x.timers[n-1]=null;},console:{error:(...m)=>x.errors.push(m.join(' '))},
     showToast:m=>x.toasts.push(m),withLoader:async fn=>{x.covered++;try{return await fn();}finally{x.covered--;}},
     document:{createElement:()=>({remove(){this.gone=true;}}),head:{appendChild:s=>x.tags.push(s)}}};
   vm.createContext(ctx);vm.runInContext(src.slice(a,b),ctx);
+  // Moves the clock on: fires each timer due by then, in order, and lets the waiting code go on after each.
+  x.now=0;
+  x.until=async t=>{for(;;){
+    const n=x.timers.filter(m=>m&&m.at<=t).sort((p,q)=>p.at-q.at)[0];
+    if(!n){x.now=t;return;}
+    x.timers[x.timers.indexOf(n)]=null;x.now=n.at;n.f();await tick();
+  }};
   return Object.assign(x,{win:ctx.window,gvLib:ctx.gvLib});
 }
 const tick=()=>new Promise(r=>setImmediate(r));
@@ -66,6 +73,19 @@ module.exports=async function(){
     s.ok('both fail: it rejects in plain words',/did not load/.test(await p)&&L.covered===0);
     const q=L.gvLib('xlsx');s.eq('the next call tries again',L.tags.length,3);
     const lib=L.win.XLSX={};L.tags[2].onload();s.ok('and can succeed',await q===lib);
+  }
+  {
+    const L=loader();let end='';
+    L.gvLib('xlsx').catch(e=>{end=L.now+' '+e.message;});
+    await L.until(10999);s.eq('a stalled line: 11 s for our own copy',L.tags.length,1);
+    await L.until(11000);s.ok('then its tag goes and the CDN copy is tried',L.tags[0].gone&&L.tags.length===2);
+    await L.until(22000);
+    s.ok('both stalled: it rejects at 22 s, before the cover clears itself at 25 s',/^22000 .*did not load/.test(end)&&L.tags[1].gone&&L.covered===0,end);
+    const q=L.gvLib('xlsx');s.eq('the next call tries again',L.tags.length,3);
+    const lib=L.win.XLSX={};L.tags[0].onload();L.tags[1].onload();await tick();
+    s.ok('files that arrive late break nothing: no new tag, still one cover',L.tags.length===3&&L.covered===1);
+    await L.until(33000);s.ok('and the library they brought is given back',await q===lib&&L.covered===0);
+    s.ok('the tap after that has it at once',await L.gvLib('xlsx')===lib&&L.tags.length===3);
   }
 
   s.section('every use goes through gvLib');

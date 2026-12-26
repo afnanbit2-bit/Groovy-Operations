@@ -1012,7 +1012,7 @@
 ### Decisions
 - origin/main b2c65a76 (PR 218, /stock/) merged with a merge commit; both sides kept whole. `CACHE_VERSION` v523 + v516 -> v524. No `?v=` tag moved: main changed no js/css file.
 
-## Speed work 26 Dec (branch claude/project-thread-3g1yqe, sw v525)
+## Speed work 26 Dec (branch claude/project-thread-3g1yqe, sw v527)
 ### Goal
 - Faster first open and kept sign-in (study: project files, sync-plan/gap-results/page/full-app-speed.md, rows 1, 3, 6).
 ### Decisions
@@ -1024,6 +1024,7 @@
 - `no-cache` alone would save nothing: `/js/hrm.js` and `/js/hrm.js?v=…` are two entries in the browser's HTTP cache (the study missed it).
 - Only one copy of the Firebase app module may load: the other three import it by a relative address; tests/invariants.test.js holds it. No gstatic fallback for that reason.
 - `gvLib('xlsx')` / `gvLib('jspdf')` (js/shared.js) load SheetJS / jsPDF on first use; their addresses are in `_GV_LIBS`, not in index.html.
+- `gvLib` gives each address 11 s (22 s for both): it must stay under the 25 s after which the loader cover clears itself.
 - New Excel code: capture the rows first, then `await gvLib('xlsx')` (the screen's data can change during the wait).
 - Export functions return promises: await them before a success toast.
 - `printDocument` resolves `false` when no PDF was made: record a print only when it is not `false`.
