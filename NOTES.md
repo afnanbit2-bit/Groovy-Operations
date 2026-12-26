@@ -1086,6 +1086,25 @@
 - Not checked: live data (how many rows get the chip), a phone. sw: origin/main v516, origin/claude/project-thread-3ltzct v524.
 - v527, after review: Make next and Sell off refresh the library themselves (`_stkpFresh`); the restock bell waits for the open POs (`_siRestockWait`, a failed read still raises it); `groovy-stkp-fullread` is saved only after a good read. In tests, wait with the page's own timer length: timers of different lengths can fire out of order on a busy machine.
 
+## One count everywhere (26 Dec 2026, branch local/alerts, sw v531)
+### Goal
+- One answer to "what to restock and how many": every place reads `stkPlanNow()`.
+### Decisions
+- Bell, Restock card, SKU Table, Needs Attention, article page and sizes card show the shared numbers. Needs Attention keeps signals only.
+- No Make next access: the same lists as plain text in Needs Attention, no card, no bell, no links. Fulfilment role: no rupees.
+- Count not ready: said with the reason, never an empty list. No season + empty + selling = alert without a quantity.
+- Lead times typed on devices and saved type/season marks are kept, not used for verdicts.
+### Files touched
+- js/shopify.js (`_siPlanBrief`, `_siPlanOf`, `_siPlanRepaint`; old rules, Advanced, Type & season deleted), js/stock-plan.js, js/stock-plan-data.js, js/stock-calc.js, js/product-library.js, js/ph-mod-monitor.js, js/ph-i18n.js, css/main.css.
+- Tests: new shopify-one-count; deleted shopify-typeseason, -season-inline, -leadtime-article, -na-reasons, -restock.
+- `_plibReadPart` is gone: `_plibRead(k,force,full)` is the one reader. `full` is given only by `stkLibrary()` (people without the library page: products once, then only changes; seasons each time), which opens the device copy with `_plibOpenCopy()`.
+### Gotchas
+- An ignored product still has a count inside the plan: a screen must check `it.ignored` before it shows `make`.
+- shopify-po-live waits a few ms per check: its breaks run six at a time.
+- Merged main 555923c2 (PR 220 faster loading, PR 222 /stock/): both sides were v530 with different bytes, so v531. The Restock card, bell and SKU Table use no Excel or PDF library: the SKU export is a plain CSV, so nothing there waits for `gvLib`.
+### Next
+- Not checked: live data, a phone. Compare and Portfolio keep the old "cover" measure.
+
 ## Hidden stock page /stock/: taps and place in the list (26 Dec 2026, branch claude/sync-gaps-page)
 ### Goal
 - Repair the failures of the official speed round (results: project files, sync-plan/gap-results/page/official and official-2).
@@ -1144,6 +1163,23 @@
 - Conflicts only in index.html and sw.js: Pattern Hub's script tag and precache entry stay out, the three `stock-*` files load after js/product-library-load.js. `CACHE_VERSION` v525 + v527 -> v528.
 - New `?v=` tags: js/shopify.js (changed on both sides) and css/main.css (our change had kept main's tag).
 - Checked, no code change needed: `_plibLoad`, `_plibRun`, `_plibRan`, `_plibD`, `_plibModel` keep their meaning after the split into `_plibOpenCopy` / `_plibRead`; nothing in js/shopify.js or js/stock-*.js used Pattern Hub, `patternId` or `needsPattern`.
+
+## Rules size: compiled size calculated before the approval, `lists` transform (26 Dec 2026, branch local/rule)
+### Goal
+- Request 20261226-1013utc-afnan-stdcosts was refused by Google at 257,904 B compiled (cap 256,000 B). Make room without changing who can do what; never ask for an approval of a text that cannot fit.
+### Decisions
+- Compiled size is calculable: the compiler's tree without source positions except one per allow, + 8 B. Exact on all 3 refusals (272,411 / 256,960 / 257,904). Live dc0c49a2 = 255,762 B: 238 B free.
+- New transform `lists`: only field-name lists of 8+ items, never a list of people, become `sp('a,b')`; proven by the publisher on every run. 93 lists on live, -5,337 B. `diet` stays as the bigger step (-11,779 B).
+- Node ceiling 19,500 -> 19,300, only the second guard now.
+### Files touched
+- tools/rules/csize.js (calculation), tools/rules/CompiledSize.java (reference, Google's compiler), tools/rules/tierA.js (`LONG`), tools/rules/publish/{lib,patch,publish}.js (gate `SIZE_CAP` at the preview, warning under 1,000 B), publish/test/size.unit.test.js, workflow, protocol + README docs.
+### Gotchas
+- After `lists` is live, drafts whose anchors hold a long `['a','b',...]` list stop with CONFLICT: take anchors from `live/LATEST.rules`.
+- The repo's `firestore.rules` is NOT live and could not be published as it stands: 285,185 B compiled.
+- When the repo's `firestore.rules` takes the new live text: the checks that read key lists out of the TEXT (`rules-emulator-poflow.js` "exactly the test table", `rules-emulator-gatepass-b.js` "Z: every key", tests/gp-rules-lists.test.js) must expand `sp('a,b')` first (`tools/rules/unsp.js`).
+- The GitHub variable `RULES_MAX_NODES`, if set, overrides the new default.
+### Next
+- This code must be on main BEFORE the new costs request (it names the transform `lists`).
 
 ## /stock/ said "Closed." to a signed-in owner (26 Dec 2026, sw v529)
 ### Decisions

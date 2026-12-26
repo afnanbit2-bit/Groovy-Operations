@@ -1,5 +1,5 @@
 /* Inventory Intel ▸ Article Explorer — the Sizes card (sales curve vs stock curve, cover per size, status chips, readout and the
-   suggested split of the next batch). Every expectation is HAND-COMPUTED (comments below), clock pinned to 2026-09-15.
+   pieces of the next batch). Every expectation is HAND-COMPUTED (comments below), clock pinned to 2026-09-15.
    Each "break" mutates the source and requires the named check to FAIL. No Firestore read is allowed. */
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm');
@@ -8,8 +8,8 @@ const {suite}=harness;
 const J=v=>JSON.stringify(v);
 const SRC=fs.readFileSync(path.join(__dirname,'../js/shopify.js'),'utf8');
 function load(src,counter){
-  const store={'groovy-si-leadtimes-article':'{"GZ":14}'};
-  const a=harness.loadApp({files:[],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+  const store={};
+  const a=harness.loadApp({files:['js/stock-calc.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
     globals:{localStorage:{getItem:k=>store[k]==null?null:store[k],setItem(k,v){store[k]=String(v);},removeItem(k){delete store[k];}},
       getDocs:()=>{counter.n++;return Promise.resolve({forEach(){}});},getDoc:()=>{counter.n++;return Promise.resolve({exists:()=>false});}}});
   vm.runInContext(src,a.ctx,{filename:'shopify.js'});
@@ -38,7 +38,8 @@ function checks(src){
   const o={};
   const m=R('(()=>{const m=_siAxStats(_siAxIndex().map.get("GZ"));return{rows:m.sizeRows.map(r=>[r.size,r.sold,r.recent,r.stock,r.prev])};})()');
   o['fixture: the size rows carry sold / last 28 d / stock now / stock a week ago (2XL is stored as XXL)']=J(m.rows.map(r=>r.join('/')).sort())===J(['L/30/2/40/40','M/60/12/5/8','S/30/6/3/4','XL/10/0/30/30','XXL/20/8/0/6'].sort());
-  const calc=R('(()=>{const a=_siAxIndex().map.get("GZ"),m=_siAxStats(a);return _siAxSizePanelCalc(m.sizeRows,_siNaSizeRows(m,14),14);})()');
+  const PS='[{z:"S",pace:1,lasts:14},{z:"M",pace:1,lasts:35/3},{z:"L",pace:1,lasts:560},{z:"XL",pace:0,lasts:null},{z:stkSizeName("XXL"),pace:1,lasts:0}]';   // what the shared count says of each size
+  const calc=R('(()=>{const PS='+PS+';const a=_siAxIndex().map.get("GZ"),m=_siAxStats(a);return _siAxSizePanelCalc(m.sizeRows,_siNaSizeRows(m,PS));})()');
   const by={};calc.rows.forEach(r=>by[r.size]=r);
   o['rows are in garment order: S, M, L, XL, XXL']=J(calc.rows.map(r=>r.size))===J(['S','M','L','XL','XXL']);
   o['sales curve (shrinkage K=6, renormalised): S .1916 M .3876 L .1553 XL .0617 2XL .2039']=near(by.S.salesShare,.1916)&&near(by.M.salesShare,.3876)&&near(by.L.salesShare,.1553)&&near(by.XL.salesShare,.0617)&&near(by.XXL.salesShare,.2039);
@@ -51,30 +52,18 @@ function checks(src){
   o['XL has 30 on hand and nothing sold in 28 d: No sales']=by.XL.key==='none'&&by.XL.label==='No sales';
   o['2XL is out and sold 8 in 28 d: Out and selling']=by.XXL.key==='out'&&by.XXL.label==='Out and selling';
   o['the readout names the under-stocked and the over-stocked sizes with their shares']=calc.readout==='S, M and XXL carry 78% of sales but only 10% of stock; L and XL are 90% of stock and 22% of sales.';
-  // ── the split: percent and units sum exactly ──
-  const sp=R('_siAxSizeSplit(_siAxStats(_siAxIndex().map.get("GZ")).sizeRows,120)');
-  o['split: sizes in garment order, largest-remainder percentages 19 / 39 / 16 / 6 / 20 (sum 100)']=sp.ok&&J(sp.rows.map(r=>r.pct))===J([19,39,16,6,20])&&sp.rows.reduce((s,r)=>s+r.pct,0)===100;
-  // 120 x (.1916,.3876,.1553,.0617,.2039) = 22.99, 46.51, 18.63, 7.40, 24.46 -> floors 22,46,18,7,24 = 117, +1 to .63 (L), .51 (M), .99 (S) -> S23 M47 L19 XL7 2XL24
-  o['split units sum exactly to the total (120 -> 23, 47, 19, 7, 24)']=J(sp.rows.map(r=>r.units))===J([23,47,19,7,24])&&sp.rows.reduce((s,r)=>s+r.units,0)===120;
-  const sp0=R('_siAxSizeSplit(_siAxStats(_siAxIndex().map.get("GZ")).sizeRows,null)');
-  o['no total given: percentages only, units are null (never invented)']=sp0.ok&&sp0.rows.every(r=>r.units===null)&&sp0.total===null;
   // ── the card on the article page ──
   R('_siAxClassify=function(){return{cls:"solid",label:"Solid",rule:"",near:""};}');
-  const pd=R('_siNaPerDay(_siAxStats(_siAxIndex().map.get("GZ")))');
-  const upr=v=>Math.max(0,Math.ceil(v/12)*12);
-  const qlo=upr(pd*.75*(14+28)-78),qhi=upr(pd*1.25*(14+28)-78);
+  R('__of=_siPlanOf;__no=_siPlanBrief();_siPlanOf=()=>({b:__no,it:{make:36,care:12,why:[{t:"x"}],sizes:[{z:"S",pace:1,lasts:14,make:12},{z:"M",pace:1,lasts:35/3,make:24},{z:"L",pace:1,lasts:560,make:0},{z:"XL",pace:0,lasts:null,make:0},{z:stkSizeName("XXL"),pace:1,lasts:0,make:null}],days:{cover:49},making:{days:21,sure:true},isPO:true,live:true,left:0,empty:[],stock:78,pace:1}})');
   const html=R('_siAxSizesCardHtml(_siAxIndex().map.get("GZ"))');
   o['card: title, readout, the table with all five sizes and status words']=/<div class="card-title">Sizes<\/div>/.test(html)&&/class="si-sz-read"[^>]*>S, M and XXL carry 78%/.test(html)&&['Out and selling','Thin','Fine','Over-stocked vs demand','No sales'].every(w=>html.indexOf('</i>'+w+'</span>')>-1)&&(html.match(/<tr><td class="si-sz-h"><b>/g)||[]).length===5;
-  o['card: the reorder total is the Needs Attention guide (not a second calculator): '+qlo+'–'+qhi]=qhi>0&&html.indexOf('Reorder guide for the whole batch: '+qlo+'–'+qhi+' units')>-1;
-  o['card: the units in the suggested split sum to the top of the reorder guide']=qhi>0&&(html.match(/ · (\d+) units<\/span>/g)||[]).map(x=>+/(\d+)/.exec(x)[1]).reduce((s,v)=>s+v,0)===qhi;
-  o['card: the split is labelled a suggestion, not an order']=/suggestion, not an order/.test(html)&&/Suggested split for the next batch/.test(html);
+  o['card: what to make is the shared count, in all and for each size that needs it']=/To make: 36 pieces/.test(html)&&/<b>S<\/b> 12<\/span>/.test(html)&&/<b>M<\/b> 24<\/span>/.test(html)&&!/<b>L<\/b> 0/.test(html)&&/Careful count 12\. Counted for 49 days with a making time of 21 days/.test(html);
   o['card: bars are HTML boxes and carry no svg, viewBox or text element']=!/<svg|viewBox|<text/.test(html);
   o['card: no colour literal in the markup']=!/#[0-9a-fA-F]{3,6}\b/.test(html.replace(/&#\d+;/g,''));
-  o['card: colour is not split (an article is one colour) and says so']=/Colour is not split/.test(html);
-  const page=R('(()=>{_siAxModeSel="search";_siAxSel="GZ";return _siAxSearchBody();})()');
+  const page=R('(()=>{_siPlanOf=__of;_siAxModeSel="search";_siAxSel="GZ";return _siAxSearchBody();})()');
   o['article page: the Sizes card sits after Stock vs sales and before Sales over time']=(()=>{const t=page.indexOf('Stock vs sales</div>'),z=page.indexOf('id="si-sz"'),s=page.indexOf('Sales over time');return t>-1&&z>t&&s>z;})();
   // ── pure cases ──
-  const calcOf=rows=>R('(()=>{const rows='+J(rows)+';return _siAxSizePanelCalc(rows,_siNaSizeRows({sizeRows:rows},14),14);})()');
+  const calcOf=rows=>R('(()=>{const rows='+J(rows)+';return _siAxSizePanelCalc(rows,_siNaSizeRows({sizeRows:rows},rows.map(r=>({z:stkSizeName(r.size),pace:r.recent/28,lasts:r.recent>0&&r.stock!=null?r.stock*28/r.recent:null}))));})()');
   const rr=(size,sold,recent,stock,prev)=>({size,sold,recent,stock,prev:prev==null?null:prev});
   const wc=calcOf([rr('34',5,0,1),rr('S',5,0,1),rr('28',5,0,1),rr('Unknown',5,0,1),rr('XL',5,0,1),rr('30',5,0,1),rr('XXL',5,0,1)]);
   o['ordering: garment sizes (XL before 2XL), then waist numerically (28, 30, 34), then Unknown last']=J(wc.rows.map(r=>r.size))===J(['S','XL','XXL','28','30','34','Unknown']);
@@ -85,15 +74,7 @@ function checks(src){
   o['no recent sales anywhere: the curve is the lifetime curve (.25 / .75) and says so']=near(sh2.shares[0],.25)&&near(sh2.shares[1],.75)&&sh2.basis==='lifetime';
   const sh3=R('_siAxSizeCurve([{sold:0,recent:0},{sold:0,recent:0}])');
   o['no sales at all: no curve (null), not a row of zeros']=sh3===null;
-  // floor: S 297, M 3, L 100 (total 400): M .0075 -> floored to 3%; the others share 97%: S .7425/.9925*.97=.7257..., L .25/.9925*.97=.2443
-  const fl=R('_siAxSizeSplit([{size:"S",sold:297,recent:0},{size:"M",sold:3,recent:0},{size:"L",sold:100,recent:0}],null)');
-  o['minimum guard: a size that sold 3 units gets at least 3%, the rest is rescaled, the total is still 100%']=fl.ok&&J(fl.rows.map(r=>r.size))===J(['S','M','L'])&&fl.rows[1].pct===3&&fl.rows.reduce((s,r)=>s+r.pct,0)===100&&near(fl.rows[1].share,.03,1e-9)&&near(fl.rows.reduce((s,r)=>s+r.share,0),1,1e-9);
-  const fl2=R('_siAxSizeSplit([{size:"S",sold:299,recent:0},{size:"M",sold:2,recent:0},{size:"L",sold:99,recent:0}],null)');
-  o['a size that sold only 2 units has no floor (2/400 stays .5%, rounds to 0%... never raised)']=fl2.ok&&fl2.rows[1].share<.03;
-  o['a size that never sold gets no share of the split']=(()=>{const s=R('_siAxSizeSplit([{size:"S",sold:20,recent:3},{size:"M",sold:20,recent:3},{size:"L",sold:0,recent:0}],null)');return s.ok&&s.rows.length===2&&!s.rows.some(r=>r.size==='L');})();
-  o['minimum total: 29 counted units refuses a split, 30 allows it']=R('_siAxSizeSplit([{size:"S",sold:15,recent:0},{size:"M",sold:14,recent:0}],null)').ok===false&&R('_siAxSizeSplit([{size:"S",sold:15,recent:0},{size:"M",sold:15,recent:0}],null)').ok===true;
-  o['single-size article: no split, and the readout says there is no mix to compare']=R('_siAxSizeSplit([{size:"M",sold:80,recent:9}],null)').ok===false&&/Only one size/.test(calcOf([rr('M',80,9,5,5)]).readout);
-  o['Unknown is never given a share of the split']=(()=>{const s=R('_siAxSizeSplit([{size:"Unknown",sold:100,recent:9},{size:"M",sold:20,recent:3},{size:"L",sold:20,recent:3}],null)');return s.ok&&!s.rows.some(r=>r.size==='Unknown');})();
+  o['single-size article: the readout says there is no mix to compare']=/Only one size/.test(calcOf([rr('M',80,9,5,5)]).readout);
   const ns=calcOf([rr('S',0,0,4),rr('M',0,0,6)]);
   o['article with stock but no sales: no curve, readout says so, no division by zero']=ns.rows.every(r=>r.salesShare===null)&&/No sales are counted/.test(ns.readout);
   const nd=calcOf([rr('S',10,2,null),rr('M',10,2,null)]);
@@ -137,15 +118,10 @@ module.exports=async function(){
   brk('no-sales chip dropped',"if(!(r.recent>0))return'none';","",['XL has 30 on hand and nothing sold in 28 d: No sales','stock 0 with no recent sales: No sales (not "Out and selling"); with recent sales: Out and selling']);
   brk('missing stock read as a size','if(r.stock==null)return\'nodata\';','',['no stock data: stock is "—" (null), cover null, chip "No stock data", never 0']);
   brk('mix over-stock rule off','stockShare>=_SI_SZ.overMix*salesShare&&','false&&',['over-stocked by the mix rule: 2x its sales share in stock, 8+ units and over 12 weeks of cover']);
-  brk('floor removed','floor:0.03','floor:0',['minimum guard: a size that sold 3 units gets at least 3%, the rest is rescaled, the total is still 100%']);
-  brk('minimum total removed','minTotal:30','minTotal:0',['minimum total: 29 counted units refuses a split, 30 allows it']);
-  brk('plain rounding instead of largest remainder','left>0','left>99',['split: sizes in garment order, largest-remainder percentages 19 / 39 / 16 / 6 / 20 (sum 100)','split units sum exactly to the total (120 -> 23, 47, 19, 7, 24)']);
   brk('readout gap threshold raised','gapShare:0.10','gapShare:0.50',['the readout names the under-stocked and the over-stocked sizes with their shares']);
-  brk('Unknown given a share',"!/^unknown$/i.test(s.size)&&(s.sold||0)>0","(s.sold||0)>0",['Unknown is never given a share of the split']);
   brk('rows not in size order',"sort((x,y)=>_siSortCmpSize(x.size,y.size));\n  const sc=","sort((x,y)=>String(x.size)<String(y.size)?-1:1);\n  const sc=",['ordering: garment sizes (XL before 2XL), then waist numerically (28, 30, 34), then Unknown last']);
   brk('size label not escaped','<td class="si-sz-h"><b>${_siEsc(r.size)}</b></td>','<td class="si-sz-h"><b>${r.size}</b></td>',['a size label is escaped everywhere (no raw tag reaches the page)']);
-  brk('units split the low end','g.qty?g.qty.hi:null','g.qty?g.qty.lo:null',['card: the units in the suggested split sum to the top of the reorder guide']);
-  brk('own reorder calculator','const pd=_siNaPerDay(m),qty=a.hasStock&&pd!=null?_siNaQty(pd,lt.days,a.onHand,c.cls):null;','const pd=_siNaPerDay(m),qty=a.hasStock&&pd!=null?{lo:12,hi:24,target:28}:null;',['card: the reorder total is the Needs Attention guide (not a second calculator)']);
+  brk('a size that needs nothing is listed','it.sizes.filter(z=>z.make>0)','it.sizes',['card: what to make is the shared count, in all and for each size that needs it']);
   brk('card not on the page','  ${_siAxSizesCardHtml(a)}\n','',['article page: the Sizes card sits after Stock vs sales and before Sales over time']);
   console.log('\n  breaks run: '+nb);
   return s;

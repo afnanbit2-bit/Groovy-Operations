@@ -24,7 +24,7 @@ eq(R.build('x.json', JSON.stringify({ mode: 'fetch', database: 'hrm-db' }), 'mai
 async function run(name, mockOpts, env, check) {
   const m = await mock.start(Object.assign({ publicKey, clientEmail: EMAIL }, mockOpts));
   const out = path.join(tmp, name.replace(/\W+/g, '_'));
-  const e = Object.assign({ PATH: process.env.PATH, FIREBASE_RULES_SA_KEY: KEY, RULES_API_BASE: m.base, GOOGLE_TOKEN_URL: m.base + '/token', OUT_DIR: out, MAX_NODES: '999999', WHO: 'db test', WHAT: 'db self test' }, env);
+  const e = Object.assign({ PATH: process.env.PATH, FIREBASE_RULES_SA_KEY: KEY, RULES_API_BASE: m.base, GOOGLE_TOKEN_URL: m.base + '/token', OUT_DIR: out, MAX_NODES: '999999', MAX_COMPILED: '999999', WHO: 'db test', WHAT: 'db self test' }, env);
   const r = await new Promise(res => { const c = cp.spawn(process.execPath, [path.join(__dirname, '..', 'publish.js')], { env: e }); let o = ''; c.stdout.on('data', d => { o += d; }); c.stderr.on('data', d => { o += d; }); c.on('close', code => res({ code, out: o })); });
   m.server.close();
   let result = null; try { result = JSON.parse(fs.readFileSync(path.join(out, 'result.json'), 'utf8')); } catch (x) { /* asserted */ }
