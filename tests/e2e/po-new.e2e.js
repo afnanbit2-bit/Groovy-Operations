@@ -42,7 +42,7 @@ function seed() {
   };
 }
 /* ---------- the walk ---------- */
-const { check, open, shot, server, failed } = app(seed, OUT);
+const { axe, check, open, shot, server, failed } = app(seed, OUT);
 const newPO = async p => { await p.page.evaluate(() => window.showPage('po-create')); await p.page.waitForSelector('#pon', { timeout: 5000 }); };
 const sel = p => p.page.waitForFunction(() => /Suggested|No selling/.test(document.getElementById('pon-sell').textContent), null, { timeout: 15000 });
 const pick = async (p, q, code) => { await p.page.click('#pon-prod'); await p.page.fill('#pon-prod', q); await p.page.waitForSelector('#pon-menu.is-open li[data-i]'); if (code) check('the list finds ' + code, (await p.page.innerText('#pon-menu')).includes(code)); await p.page.keyboard.press('Enter'); };
@@ -66,19 +66,19 @@ const B64 = 'async b=>{const u=new Uint8Array(await b.arrayBuffer());let s="";fo
     check('selling numbers', /a day/.test(await text(p, '#pon-sell')) && /Making time/.test(await text(p, '#pon-sell')), await text(p, '#pon-sell'));
     check('recipe book', /PO-118, 120 pieces/.test(await text(p, '#pon-rec')) && /Slowest/.test(await text(p, '#pon-rec')), await text(p, '#pon-rec'));
     await $.click('#pon-save'); check('it stops at what is missing', /Choose Yes or No/.test(await text(p, '#pon-e-over')) && /Enter the total/.test(await text(p, '#pon-e-qty')));
-    check('and the focus is in the total', await $.evaluate(() => document.activeElement.id) === 'pon-total'); await $.waitForTimeout(400); await shot(p, '2-missing');
+    check('and the focus is in the total', await $.evaluate(() => document.activeElement.id) === 'pon-total'); await $.waitForTimeout(400); await shot(p, '2-missing'); await axe(p, 'what is missing is said', '#pon');
     const use = await $.$('#pon-sug [data-do=use]'); check('a suggestion to use', !!use, await text(p, '#pon-sug'));
     if (use) { await use.click(); check('"Use these" fills sizes that add up', await $.evaluate(() => { const S = _ponS; return Number(S.total) > 0 && _ponSum(S.sizes) === Number(S.total); })); }
     await $.fill('#pon-total', '100'); for (const [z, n] of [['S', 20], ['M', 40], ['L', 25], ['XL', 15]]) await $.fill('#pon-z-' + z, String(n));
     await $.click('#pon-over [data-v=yes]'); check('overselling: Urgent and locked', await $.evaluate(() => document.querySelector('#pon-prio [data-v=urgent]').getAttribute('aria-checked') === 'true' && document.querySelector('#pon-prio [data-v=normal]').disabled));
-    await $.fill('#pon-notes', 'Use the soft neck rib.\nNarrow hem.'); await $.fill('#pon-due', '2027-01-20'); await $.waitForTimeout(300); await shot(p, '3-filled');
+    await $.fill('#pon-notes', 'Use the soft neck rib.\nNarrow hem.'); await $.fill('#pon-due', '2027-01-20'); await $.waitForTimeout(300); await shot(p, '3-filled'); await axe(p, 'the filled form', '#pon');
     const g = await wide(p); check('edge to edge, no sideways scroll, nothing cut off', g.over <= 0 && g.left === 0 && g.right === 0 && !g.cut.length, g);
     await p.go(); await newPO(p); check('typed work is there after a refresh', await $.inputValue('#pon-notes') === 'Use the soft neck rib.\nNarrow hem.' && await $.inputValue('#pon-z-M') === '40');
-    await $.click('[data-do=look]'); await $.waitForSelector('#pon-view.is-open'); await $.waitForTimeout(500); await shot(p, '4-preview'); await $.keyboard.press('Escape'); check('Escape closes the preview', !await $.$('#pon-view.is-open'));
+    await $.click('[data-do=look]'); await $.waitForSelector('#pon-view.is-open'); await $.waitForTimeout(500); await shot(p, '4-preview'); await axe(p, 'the preview', '#pon-view'); await $.keyboard.press('Escape'); check('Escape closes the preview', !await $.$('#pon-view.is-open'));
     if (theme === 'light' && w === 1440) { await $.evaluate(() => { window.__LOSE = 1; }); await $.click('#pon-save'); await $.waitForSelector('#pon-msg .wb-note'); check('a lost answer: the form stays and says so', /not known yet/.test(await text(p, '#pon-msg')) && await $.inputValue('#pon-total') === '100'); await shot(p, '5-lost'); }
     await $.evaluate(() => { const b = document.getElementById('pon-save'); b.click(); b.click(); }); await $.waitForSelector('#pon-done.is-open'); await $.waitForFunction(() => /told/.test(document.getElementById('pon-dn').textContent)); await $.waitForTimeout(700);
     check('one PO', (await $.evaluate(() => Object.keys(__FS.cols.pos).filter(k => __FS.cols.pos[k].tryId))).join() === 'PO-121', await $.evaluate(() => Object.keys(__FS.cols.pos)));
-    check('it says who is told', /Raees is told. Mustafa is told about TU/.test(await text(p, '#pon-dn')), await text(p, '#pon-dn')); await shot(p, '6-saved');
+    check('it says who is told', /Raees is told. Mustafa is told about TU/.test(await text(p, '#pon-dn')), await text(p, '#pon-dn')); await shot(p, '6-saved'); await axe(p, 'the PO is saved', '#pon-done');
     check('bells', (await $.evaluate(() => Object.values(__FS.cols.hrm_notifications || {}).filter(n => n.type === 'po_new').map(n => n.forUser + ': ' + n.title).sort().join('; '))) === 'mustafa: Put PO-121 up early in TU; raees: Trim issue needed: PO-121');
     await $.click('[data-do=print]'); await $.waitForFunction(() => (__FS.cols.pos['PO-121'].printLog || []).length === 1, null, { timeout: 15000 }); check('Print sheet: noted on the PO', true);
     await $.click('[data-do=see]'); await $.waitForSelector('text=Change PO'); await $.waitForTimeout(400); await shot(p, '7-po');
@@ -88,12 +88,12 @@ const B64 = 'async b=>{const u=new Uint8Array(await b.arrayBuffer());let s="";fo
     check('version 2, and it asks to print again', /version 2/.test(await text(p, '#pon-dh')) && /Print the sheet again/.test(await text(p, '#pon-dn')) && await $.evaluate(() => __FS.cols.pos['PO-121'].qty === 110 && __FS.cols.po_issue_requests['PIR-PO-121'].snapshot[0].required === 110)); await shot(p, '9-changed');
     await $.click('#pon-done [data-do=close]');
     // approve and continue
-    await pick(p, 'kinder', 'GT910'); await $.waitForSelector('#pon-ok'); await $.waitForTimeout(300); await shot(p, '10-approve'); check('a size the cutting screen does not take is named', /also comes in XXS/.test(await text(p, '#pon-zn')));
+    await pick(p, 'kinder', 'GT910'); await $.waitForSelector('#pon-ok'); await $.waitForTimeout(300); await shot(p, '10-approve'); await axe(p, 'approve and continue', '#pon'); check('a size the cutting screen does not take is named', /also comes in XXS/.test(await text(p, '#pon-zn')));
     await $.click('#pon-save'); check('not approved: not saved', /not approved yet/.test(await text(p, '#pon-e-prod')));
     await $.click('#pon-ok'); await $.waitForFunction(() => !document.getElementById('pon-ok')); check('approved in the library, and the form goes on', await $.evaluate(() => !!__FS.cols.articles.GT910.approved) && await $.inputValue('#pon-fab') === 'Jersey 220');
     check('a first PO: the test run', /70\s*100\s*150/.test(await text(p, '#pon-sug'))); await $.click('#pon-sug [data-n="100"]'); check('100 shared over the sizes', await $.evaluate(() => _ponSum(_ponS.sizes)) === 100); await $.waitForTimeout(300); await shot(p, '11-first');
     // open with a prefill
-    await $.evaluate(() => ponOpen({ code: 'GH902', qty: 60, sizes: { S: 10, M: 20, L: 20, XL: 10 }, priority: 'high', from: { rank: 3, date: '2026-12-26' } })); await $.waitForSelector('#pon-ask.is-open'); await $.waitForTimeout(400); await shot(p, '12-ask'); await $.click('#pon-ask [data-do=close]'); check('Go back keeps what was typed', await $.evaluate(() => _ponS.code) === 'GT910');
+    await $.evaluate(() => ponOpen({ code: 'GH902', qty: 60, sizes: { S: 10, M: 20, L: 20, XL: 10 }, priority: 'high', from: { rank: 3, date: '2026-12-26' } })); await $.waitForSelector('#pon-ask.is-open'); await $.waitForTimeout(400); await shot(p, '12-ask'); await axe(p, 'the question', '#pon-ask'); await $.click('#pon-ask [data-do=close]'); check('Go back keeps what was typed', await $.evaluate(() => _ponS.code) === 'GT910');
     await $.evaluate(() => ponOpen({ code: 'GH902', qty: 60, sizes: { S: 10, M: 20, L: 20, XL: 10 }, priority: 'high', from: { rank: 3, date: '2026-12-26' } })); await $.click('#pon-ay'); check('Replace it opens the suggestion', await $.evaluate(() => [_ponS.code, _ponS.total, _ponS.prio].join()) === 'GH902,60,high' && /suggestion #3/.test(await text(p, '#pon-sub'))); check('an old style PO is only a small note', /Old style PO still moving: PO-119/.test(await text(p, '#pon-warn')), await text(p, '#pon-warn'));
     // a sample, and a notice that fails
     await $.click('#pon-type [data-v=sample]'); await $.fill('#pon-roll', 'FB-2201'); await $.evaluate(() => { window.__BAD = 'hrm_notifications'; }); await $.waitForTimeout(250); await shot(p, '13-sample'); await $.click('#pon-save'); await $.waitForSelector('#pon-dn .bad'); check('a notice that fails: the PO is saved, with Try again', /PO-122 saved as draft/.test(await text(p, '#pon-dh')) && /could not be told/.test(await text(p, '#pon-dn'))); await $.waitForTimeout(500); await shot(p, '14-notice');

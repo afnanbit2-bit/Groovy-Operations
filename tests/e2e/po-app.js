@@ -59,6 +59,12 @@ async function open(browser, u, theme, w, h, touch) {
   return { ctx, page, errs, go, name: w + '-' + theme };
 }
 const shot = (p, n) => p.page.screenshot({ path: path.join(OUT, n + '-' + p.name + '.png') });
-return { check, failed: () => bad, boot, open, shot, server };
+const AXE = path.join(ROOT, 'tests', 'vendor', 'axe-core-4.13.0.min.js');
+async function axe(p, n, sel) {   // axe-core on what is on the page now, colours too
+  if (!await p.page.evaluate(() => !!window.axe)) await p.page.addScriptTag({ path: AXE });
+  const l = await p.page.evaluate(s => window.axe.run(document.querySelector(s), { resultTypes: ['violations'] }).then(r => r.violations.map(v => v.id + ' x' + v.nodes.length + ': ' + v.nodes.slice(0, 2).map(e => e.html.slice(0, 160) + ' ' + (e.any[0] && e.any[0].message || '').slice(0, 160)).join(' // '))), sel);
+  check('axe: ' + n, !l.length, l);
+}
+return { check, failed: () => bad, boot, open, shot, axe, server };
 };
 Object.assign(module.exports, { ROOT, NOW, DAY, D, PIC });

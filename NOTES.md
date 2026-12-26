@@ -1148,3 +1148,5 @@
 - New PO no longer asks `ptnPoFieldsFor`; `patternId`, `patternCode`, `patternHook` are not written. The code floors are main's list; the counter is the read one only.
 - `_stkpState` now loads the library itself, so "no library copy" is said only when the read failed too.
 - Older sales: used from the device copy without asking (`_siFullFromCopy`, js/shopify.js); `lines-old` is not deleted any more at 00:00 and 12:00, only by a full read of the window. So after a Refresh that reads the whole window again, the button is back.
+- Accessibility: tests/smoke-axe.js has a PC job (1440) for the two screens; the two walks run axe-core, colours too, on the filled screens, light and dark (`axe` in tests/e2e/po-app.js).
+- Test copy to click (real files, products of 25 Dec, no network): project files, po-test-copy/src (build.js, walk.js) and po-test-copy/site.
