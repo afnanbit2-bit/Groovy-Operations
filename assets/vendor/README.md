@@ -10,8 +10,10 @@ Third-party runtime libraries, served from this origin instead of a CDN.
 | `qrcode-generator-2.0.4.js` | [qrcode-generator](https://www.npmjs.com/package/qrcode-generator) | 2.0.4 | MIT |
 | `flatpickr-4.6.13.min.js` + `flatpickr-4.6.13.min.css` | [flatpickr](https://www.npmjs.com/package/flatpickr) | 4.6.13 | MIT |
 | `lucide-sprite-1.48.0.svg` (licence: `lucide-static-1.48.0.LICENSE`) | [lucide-static](https://www.npmjs.com/package/lucide-static) — 47 icons built into one sprite | 1.48.0 | ISC |
+| `firebase-{app,auth,firestore,database}-10.12.2.js` (one licence: `firebase-10.12.2.LICENSE`) | [firebase](https://www.npmjs.com/package/firebase), its browser ES modules | 10.12.2 | Apache-2.0 |
 
-Each `*.LICENSE` file is the licence text as published in that package.
+Each `*.LICENSE` file is the licence text as published in that package
+(qrcode-generator and firebase publish none; see their sections).
 
 ## Why these are here
 
@@ -108,3 +110,34 @@ version in the filename, precached in `sw.js`, no runtime fetch.
   `<svg><use href="/assets/vendor/lucide-sprite-1.48.0.svg#lucide-NAME">` —
   same-origin, cached, and precached by `sw.js`. To add an icon: add its name
   to `ICONS` in the builder, rebuild, and bump `CACHE_VERSION`.
+
+## Firebase 10.12.2 (26 Dec 2026)
+
+`index.html` imports these four as ES modules; before, they came from `www.gstatic.com`. Same version, same
+files: the npm package ships the browser modules in its root, and their sizes equal the gstatic ones
+(101,721 / 150,996 / 436,574 / 186,299 bytes, docs/claude/verify-and-sandbox.md).
+
+```
+PKG=firebase VER=10.12.2
+dist.integrity (sha512 of the tarball, verified, exact match):
+  sha512-ZxEdtSvP1I9su1yf32D8TIdgxtPgxwr6z3jYAR1TXS/t+fVfpoPc/N1/N2bxOco9mNjUoc+od34v5Fn4GeKs6Q==
+```
+
+| File | sha256 in the package (`firebase-<name>.js`) | sha256 here |
+|---|---|---|
+| app | `08b83f02859328aabb9acea9370d600ffe739d9e2c251b6668b6f6ff56a2e1d1` | `dbbc9cc72c6d24a4287500627f9a0664b6baca8609a305bf2e6a2bfaba6eceaa` |
+| auth | `9b2ebba6ffced4657e12300f4187d53c8fc1762e98188e5e2005407a86e926b6` | `4b0105616e027098cfdf8b277884c2633e75defea48c986d48e49e27c3c6e8a5` |
+| firestore | `aecb2b5b722d1a45426326cd144bc025d5bea8c48f3a53eca3914ad587361bd4` | `0629577c459d4f9391613efdc43549de6071935e966d5aaa91f40dd9d85bd62f` |
+| database | `8609d30b5b601ec20a2960d0db73819717b7aac002b9308aee3197e7ecb9fa81` | `2881c09bae43b7b831231dad0e6239f2453a9c46f678a451220ed282796d977f` |
+
+Exactly two text changes, the only allowed exception to "never hand-edit":
+
+- `from"https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js"` -> `from"./firebase-app-10.12.2.js"` (auth,
+  firestore, database). **Only one copy of the app module may load**: with two, Auth and Firestore register on the
+  other copy and nothing works. `tests/invariants.test.js` holds this.
+- the last line `//# sourceMappingURL=...` is removed (the map is not shipped).
+
+The package has no licence file; `firebase-10.12.2.LICENSE` is the Apache-2.0 text with the copyright line from the
+source headers. An upgrade changes all four together, plus the portal's version (`hrm-portal/package.json`,
+`hrm-portal/public/enter.html`) and `stock/fb.js`; the tests compare them. `color-backfill.html`,
+`pantone-importer.html` and the portal's `enter.html` still load from gstatic.

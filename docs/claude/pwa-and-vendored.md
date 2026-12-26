@@ -101,7 +101,7 @@ Three places, or it breaks offline:
   include the jsPDF / SheetJS / JsBarcode CDN scripts, which is exactly why
   PDF and Excel export silently failed offline; they are vendored now and
   precached like any other asset.
-- **Never intercepted** — Firebase and Cloudinary's API host, matched by
+- **Never intercepted** — Firebase's data hosts and Cloudinary's API host, matched by
   hostname in `BYPASS_HOSTS` (`firestore.googleapis.com`, `firebaseio.com`,
   `firebaseapp.com`, `googleapis.com` — so every `*.googleapis.com` —
   `google.com`, `gstatic.com`, `api.cloudinary.com`) and passed straight to
@@ -202,6 +202,12 @@ source file had ~800px of transparent padding on every side that would
 otherwise throw off every fill-ratio calculation above.
 
 ## Vendored libraries (Sept 2026)
+
+*(26 Dec 2026)* The Firebase SDK (10.12.2: app, firestore, auth, database) is vendored too: `index.html` imports
+`/assets/vendor/firebase-<name>-10.12.2.js`, precached and immutable like the rest, so a kept sign-in no longer waits
+for gstatic and opens with no signal. The three service modules import the app file by a relative address: only ONE copy
+of the app module may ever load. No CDN fallback on purpose (a fallback would be a second copy). `gstatic.com` stays in
+`BYPASS_HOSTS` for `color-backfill.html` and `pantone-importer.html`. Provenance and hashes: `assets/vendor/README.md`.
 
 jsPDF, SheetJS and JsBarcode live in **`/assets/vendor`** and are served from
 this origin. They used to load from `cdnjs.cloudflare.com` and

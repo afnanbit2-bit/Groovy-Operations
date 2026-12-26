@@ -22,7 +22,7 @@
    ❌ Real browser behaviour: touch gestures, pointer capture, the
       keyboard, execCommand, DOMParser's real parsing, IndexedDB.
    ❌ Anything requiring the network. The build sandbox cannot reach
-      gstatic/cdnjs/jsdelivr, so the app cannot boot in a browser there.
+      Firebase or Cloudinary, so nobody can sign in there.
 
    A green run means "the logic still holds". It does not mean "it works".
    Real UI verification still needs a human, a phone, or Claude in Chrome.

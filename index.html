@@ -30,7 +30,7 @@
 </script>
 <!-- STATIC LOGIN (urgent fix, 18 Dec 2026). The login screen lives in this file's own HTML, but css/main.css hides
      #scr-login until js/shared.js shows it from onAuthStateChanged, which only runs after ~90 scripts and four
-     Firebase modules from www.gstatic.com have loaded. On a slow or blocked network that left a black screen for
+     Firebase modules have loaded. On a slow or blocked network that left a black screen for
      minutes. Fix: unless this browser keeps someone signed in (the same keys js/auth.js reads: sessionStorage 'u',
      'groovy-keep-signed-in', 'groovy_remembered_user'), mark <html> so the login paints at once from this HTML.
      startApp() hides it with an inline style, which beats this class. For a kept session the old behaviour stays
@@ -440,10 +440,10 @@ window.__vendorFallback=function(url){
 <script src="/js/product-library-trims.js?v=20261226second1"></script>
 <script src="/js/product-library-load.js?v=20261225plibld1"></script>
 <script type="module">
-import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import{initializeFirestore,connectFirestoreEmulator,persistentLocalCache,persistentMultipleTabManager,getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction,writeBatch,onSnapshot,terminate,clearIndexedDbPersistence,waitForPendingWrites}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-import{getAuth,connectAuthEmulator,signInWithEmailAndPassword,signOut,onAuthStateChanged,updatePassword,reauthenticateWithCredential,EmailAuthProvider,indexedDBLocalPersistence,setPersistence,browserLocalPersistence,browserSessionPersistence,signInWithCustomToken}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import{getDatabase,connectDatabaseEmulator,ref as rtdbRef,get as rtdbGet,child as rtdbChild,onValue as rtdbOnValue,off as rtdbOff}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
+import{initializeApp}from'/assets/vendor/firebase-app-10.12.2.js';
+import{initializeFirestore,connectFirestoreEmulator,persistentLocalCache,persistentMultipleTabManager,getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction,writeBatch,onSnapshot,terminate,clearIndexedDbPersistence,waitForPendingWrites}from'/assets/vendor/firebase-firestore-10.12.2.js';
+import{getAuth,connectAuthEmulator,signInWithEmailAndPassword,signOut,onAuthStateChanged,updatePassword,reauthenticateWithCredential,EmailAuthProvider,indexedDBLocalPersistence,setPersistence,browserLocalPersistence,browserSessionPersistence,signInWithCustomToken}from'/assets/vendor/firebase-auth-10.12.2.js';
+import{getDatabase,connectDatabaseEmulator,ref as rtdbRef,get as rtdbGet,child as rtdbChild,onValue as rtdbOnValue,off as rtdbOff}from'/assets/vendor/firebase-database-10.12.2.js';
 // Which Firebase? js/env.js decides (live unless ?env=emulator on a LOCAL
 // host). Emulator mode uses a demo- project and a fake key: nothing in it can
 // reach groovy-gatepass. See "QA debug access" in CLAUDE.md.

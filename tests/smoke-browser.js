@@ -22,8 +22,8 @@
 
    What it does NOT do, by design: sign in or render a page. It serves a
    synthetic /__probe page that lists the classic scripts - not index.html -
-   so the Firebase modular SDK (which index.html imports from
-   www.gstatic.com) is never loaded and `__bootApp()` never runs; and it
+   so the Firebase modular SDK (an ES module import in index.html)
+   is never loaded and `__bootApp()` never runs; and it
    launches Chrome with --no-proxy-server, so Chrome reaches 127.0.0.1 only.
    (Corrected 29 Sept 2026: this used to say gstatic "cannot be reached from
    this sandbox". The four Firebase SDK files answered from a session, and a

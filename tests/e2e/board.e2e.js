@@ -355,11 +355,11 @@ function NAV_TIMED(id,boardPage){
       await send('Runtime.callFunctionOn',{objectId:result.objectId,arguments:[{value:value}],
         functionDeclaration:'function(v){this.value=v;this.dispatchEvent(new Event("input",{bubbles:true}));}'});
     };
-    // The Firebase SDK loads from gstatic; if it did not, no sign-in can
+    // The Firebase SDK is a module of the app's own; if it did not load, no sign-in can
     // work and the USER_DEFS hint below would be the wrong answer.
     if(!(await ev('typeof signInWithEmailAndPassword==="function"').catch(()=>false)))
       await waitFor('typeof signInWithEmailAndPassword==="function"',20000,
-        'the Firebase SDK (www.gstatic.com) -- a network that blocks it cannot sign in');
+        'the Firebase SDK (/assets/vendor/firebase-*.js) -- without it nobody can sign in');
     await fill('l-user',handle);
     await fill('l-pass',PASS);
     // Remember me is ticked by default since the 26 Sept login round. The
