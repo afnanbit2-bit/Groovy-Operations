@@ -1063,6 +1063,23 @@
 - The row chip leaves out old-style POs of 45 days or more and finished ones; the line under the lists leaves out finished ones only.
 ### Next
 - Not checked: live data (how many rows get the chip), a phone. sw: origin/main v516, origin/claude/project-thread-3ltzct v524.
+## One count everywhere (26 Dec 2026, branch claude/project-thread-gftsm0, sw v528)
+### Goal
+- One answer to "what to restock and how many": every place reads `stkPlanNow()`.
+### Decisions
+- Bell, Restock card, SKU Table, Needs Attention, article page and sizes card show the shared numbers. Needs Attention keeps signals only.
+- No Make next access: the same lists as plain text in Needs Attention, no card, no bell, no links. Fulfilment role: no rupees.
+- Count not ready: said with the reason, never an empty list. No season + empty + selling = alert without a quantity.
+- Lead times typed on devices and saved type/season marks are kept, not used for verdicts.
+### Files touched
+- js/shopify.js (`_siPlanBrief`, `_siPlanOf`, `_siPlanRepaint`; old rules, Advanced, Type & season deleted), js/stock-plan.js, js/stock-plan-data.js, js/stock-calc.js, js/product-library.js, js/ph-mod-monitor.js, js/ph-i18n.js, css/main.css.
+- Tests: new shopify-one-count; deleted shopify-typeseason, -season-inline, -leadtime-article, -na-reasons, -restock.
+### Gotchas
+- An ignored product still has a count inside the plan: a screen must check `it.ignored` before it shows `make`.
+- shopify-po-live waits a few ms per check: its breaks run six at a time.
+### Next
+- Not checked: live data, a phone. Compare and Portfolio keep the old "cover" measure.
+
 ## Hidden stock page /stock/: taps and place in the list (26 Dec 2026, branch claude/sync-gaps-page)
 ### Goal
 - Repair the failures of the official speed round (results: project files, sync-plan/gap-results/page/official and official-2).
