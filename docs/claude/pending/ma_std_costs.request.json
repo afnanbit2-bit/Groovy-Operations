@@ -1,0 +1,18 @@
+{
+ "mode": "publish",
+ "who": "Afnan's Claude",
+ "what_changed": "Money in Inventory Intel: costs collections ma_std_costs and ma_std_base, owners (afnan, ammar) only, fabric typed by afnan only. Room made by writing 95 long field lists shorter (lists transform, behaviour identical)",
+ "session": "afnan",
+ "patch": {
+  "edits": [
+   {
+    "old_text": "match /ma_feedback/{id}    { allow read, create, update: if isMasterAccounts(); }",
+    "new_text": "match /ma_feedback/{id}    { allow read, create, update: if isMasterAccounts(); }\nfunction stdCostOk(id, old) {\nlet d = rqd();\nlet e = d.v[d.v.size() - 1];\nreturn isMasterAccounts()\n&& kOnly(d, ['k','leg','n','v'])\n&& d.leg in ['fab','sti','prn','emb','trm','dye','pkg','tot','del','rtn','run','ads','tgt']\n&& id == d.k + '~' + d.leg\n&& d.v == old.concat([e]) && d.v.size() <= 500\n&& (d.leg != 'fab' || maUser() == 'afnan')\n&& kOnly(e, ['from','to','val','by','at'])\n&& e.by == maUser() && e.at is string && e.from is string\n&& (e.val == null || e.val is map || (e.val is number && e.val >= 0));\n}\nmatch /ma_std_costs/{id} {\nallow read: if isMasterAccounts();\nallow create: if stdCostOk(id, []);\nallow update: if stdCostOk(id, rsd().v);\n}\nmatch /ma_std_base/{id} {\nallow read: if isMasterAccounts();\nallow create, update: if isMasterAccounts() && id == 'shopify'\n&& kOnly(rqd(), ['type','v','made','from','to','shop','p','n','by','at']) && rqd().by == maUser();\n}",
+    "label": "ma_std_costs and ma_std_base: Money - owners only"
+   }
+  ],
+  "transform": [
+   "lists"
+  ]
+ }
+}

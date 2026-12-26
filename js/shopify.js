@@ -14,6 +14,7 @@ let _siSeasonMapCache=null; // { sku: 'winter'|'summer'|'all-season' }, rebuilt 
 let _siLoadError=null;      // last load failure message; non-null → render error state, never zeros
 let _siCollectionsLoaded=false; // collections fetched OK once → skip re-download on snapshot-only retry
 let _siSkuCatFilter='';         // active category filter in SKU table
+let _siSkuNew=false;               // only the new drops: products created in the last 30 days
 let _siSkuTypeFilter='';        // 'top'|'bottom'|'' garment type filter
 let _siSkuSelected=new Set();   // SKUs checked for labeling
 let _siCustomCats=null;         // lazy-loaded from localStorage: { sku → custom category }
@@ -609,7 +610,7 @@ function siLinesFreshText(fullAt,mode,incN,incFrom){
 //   it shows an indeterminate bar and never a made-up number. It has its own state, a timeout and a manual Retry.
 // A figure that needs the whole history is never shown from the window as if it were complete: it says "needs full history".
 const _SI_WIN_DAYS=90,_SI_FULL_TIMEOUT_MS=120000;
-// Section / sub-view ids (the four-section model: _SI_SECTIONS + _SI_SUBVIEWS) that need the whole history. Articles covers its Explorer AND its Type & season sub-view.
+// Section / sub-view ids (the four-section model: _SI_SECTIONS + _SI_SUBVIEWS) that need the whole history.
 const _SI_FULL_SECTIONS=['attention','articles','ignored','make','sell'];   // Make next and Sell off count last year's season, so they need every month
 const _siFull={st:'idle',err:null,tries:0,n:0,tok:0};
 function _siFullHist(){return _siLinesScope!=='window';} // 'none' = line items were not read through the window (nothing loaded yet, or data placed directly): never gate it
@@ -620,7 +621,7 @@ function _siFullKey(){
   if(_siSub&&_SI_FULL_SECTIONS.indexOf(_siSub)>=0)return _siSub;
   return _SI_FULL_SECTIONS.indexOf(r.sec)>=0?r.sec:'';
 }
-function _siFullLabel(){return({attention:'Needs Attention',articles:_siSub==='typeseason'?'Type & season':'The Article Explorer',ignored:'The Ignored list',make:'Make next',sell:'Sell off'})[_siFullKey()]||'This view';}
+function _siFullLabel(){return({attention:'Needs Attention',articles:'The Article Explorer',ignored:'The Ignored list',make:'Make next',sell:'Sell off'})[_siFullKey()]||'This view';}
 // start (or, manual, restart after a failure) the read of the older line items. Never reads twice; returns nothing.
 function _siFullStart(manual){
   const F=_siFull;
@@ -1151,7 +1152,7 @@ window._siCacheClear=async function(){
 // stamp, so the line keeps saying how old it really is. Closes have no sync doc (weekly job): re-read when 24h old.
 // Auto-refresh: ONE interval (held in _siRetryCtl, so leaving the page clears it with every other timer), a no-op while the tab is
 // hidden, a catch-up when it becomes visible or the page is re-entered. New data is applied through the section's own repaint, and
-// DEFERRED (a "Show new data" button) while an input has focus or a situation drawer / lead-time editor is open — never destroying them.
+// DEFERRED (a "Show new data" button) while an input has focus or a situation drawer is open — never destroying them.
 const _SI_FR_SOURCES=[ // intervalH = hours between scheduled runs (netlify.toml): catalog 0 4 * * *, orders 0 */4 * * *, refresh 20 */4 * * *, snapshot 0 5,17 * * *
   {id:'catalog',  label:'Catalog',              noun:'The catalog',          intervalH:24},
   {id:'orders',   label:'Orders and line items',noun:'Orders and line items',intervalH:4},
@@ -1289,7 +1290,7 @@ function _siFrPaint(){
 }
 // Is anything on the page in the middle of being used? Then new data waits behind a button instead of repainting over it.
 function _siFrUiBusy(){
-  if(_siNaSel||_siAxOvSit||_siAxLtEdit)return true;
+  if(_siNaSel||_siAxOvSit)return true;
   try{
     const a=typeof document!=='undefined'?document.activeElement:null;
     if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName||'')&&a.id!=='si-fr-btn')return true;
@@ -1518,9 +1519,9 @@ function _siIgRepaint(){
     const bar=document.getElementById('si-tab-bar');if(bar)bar.outerHTML=_siTabBar();
     const sb=document.getElementById('si-season-bar');if(sb)sb.outerHTML=_siSeasonBar();
     if(_siSection==='attention'&&typeof window._siNaRepaint==='function')window._siNaRepaint();
-    else if(_siSection==='articles'&&_siSub==='typeseason')_siTsRepaint();
     else if(_siSection==='articles')_siAxRepaintAll();
     else if(_siPlanIs(_siSection))stkpPaint();
+    else if(_siMoneyIs(_siSection))stkmPaint();
     else _siRefreshContent();
   }catch(_){}
 }
@@ -1636,25 +1637,16 @@ window._siIgOpenInExplorer=function(code){
 };
 function _siPktDayOf(ms){return new Date(ms+5*3600000).toISOString().slice(0,10);}
 
-// ═══ Type & season — a fill queue over the same shared list (inventory_article_meta/{CODE}.type / .season) ═══
-// Sub-phase 2 of the product-data work. Staff press a button to give each live article a TYPE and a SEASON; nothing is ever written
-// without a press (the suggestions are buttons). The values are the ones firestore.rules already allows (held equal by
-// tests/shopify-typeseason.test.js): that is why the vocab is short. ONE place: _SI_TYPES / _SI_SEASONS. The writer is the Ignore writer.
-// Sub-phase 3 (below, "Type & season feed") reads _siMetaOf(code): the Explorer filter, the Portfolio rollups and Needs Attention's seasonal wait.
-const _SI_TYPES=[{k:'top',l:'Top'},{k:'bottom',l:'Bottom'},{k:'other',l:'Other'}];
+// ═══ The old type and season marks (inventory_article_meta/{CODE}.type / .season) ═══
+// They were set here until 26 Dec 2026; the Product library holds the seasons now. The stored marks are only read: nothing here writes or clears them.
 const _SI_SEASONS=[{k:'winter',l:'Winter'},{k:'summer',l:'Summer'},{k:'all',l:'All-season'}];
-const _SI_TS_CUBES=20,_SI_TS_MILESTONES=[25,50,75,100],_SI_TS_PAGE=20;
-// Word stems (a trailing s is dropped) that name a garment. "short sleeve" is removed first: a short-sleeve tee is not shorts.
-const _SI_TS_TOP=['tee','tshirt','shirt','hoodie','sweatshirt','jacket','top','polo','tank','sweater','vest','coat','shacket','bomber','crewneck','pullover','zipper','kurta'];
-const _SI_TS_BOTTOM=['pant','jean','denim','short','jort','trouser','jogger','cargo','skirt','legging','bottom','sweatpant','trackpant','flare','chino'];
-let _siTsFilter='all',_siTsLimit=_SI_TS_PAGE,_siTsPrev=-1;
-function _siMetaOf(code){ // what sub-phase 3 reads: the saved type and season of one article (null = not set)
+function _siMetaOf(code){ // the old mark of one article (null = not set)
   const m=_siMeta.get(String(code||'').toUpperCase());
   return{type:m&&m.type?m.type:null,season:m&&m.season?m.season:null};
 }
-// ═══ Type & season feed — what the saved type and season now drive (product-data sub-phase 3) ═══
-// ONE reader (_siMetaOf). A filter in the Explorer (Overview, Search, Portfolio; not Compare, where articles are chosen by name), the
-// Portfolio's two rollups and Needs Attention's seasonal wait. Unclassified (no saved value) is its own bucket and is counted: nothing is
+// ═══ What the old marks still drive: filters and rollups in Articles ═══
+// ONE reader (_siMetaOf). A filter in the Explorer (Overview, Search, Portfolio; not Compare, where articles are chosen by name) and the
+// Portfolio's two rollups. Unclassified (no saved value) is its own bucket and is counted: nothing is
 // dropped silently. When the saved list could not be read (or is still loading) the filter is OFF and the page says "type/season unavailable".
 let _siAxFSeason='',_siAxFType='';
 const _SI_FD_SEASON=[{k:'winter',l:'Winter'},{k:'summer',l:'Summer'},{k:'all',l:'All-season'},{k:'none',l:'Unclassified'}];
@@ -1695,7 +1687,7 @@ function _siAxFilterBarHtml(){
   const chips=(kind,list,cur,counts)=>`<span class="si-ax-lab">${kind==='season'?'Season':'Type'}</span>`+[{k:'',l:'Any'}].concat(list).map(o=>`<button type="button" class="si-ax-btn${cur===o.k?' on':''}" aria-pressed="${cur===o.k}" data-k="${_siEsc(o.k)}" onclick="window._siAxFSet('${kind}',this.dataset.k)">${_siEsc(o.l)} (${counts[o.k]})</button>`).join('');
   const hidden=c.total-c.shown;
   return`<div class="si-fd" id="si-ax-feed"><div class="si-ax-bar" role="group" aria-label="Season">${chips('season',_SI_FD_SEASON,_siAxFSeason,c.season)}</div><div class="si-ax-bar" role="group" aria-label="Type">${chips('type',_SI_FD_TYPE,_siAxFType,c.type)}</div>
-  <div class="si-ax-note" style="margin:2px 0 6px">Showing ${c.shown} of ${c.total} articles with sales or stock${hidden>0?' · '+hidden+' hidden by these filters':''}. Unclassified means nobody has saved a value in Type &amp; season yet.${(_siAxFSeason||_siAxFType)?' <button type="button" class="si-ax-btn" onclick="window._siAxFClear()">Clear filters</button>':''}</div></div>`;
+  <div class="si-ax-note" style="margin:2px 0 6px">Showing ${c.shown} of ${c.total} articles with sales or stock${hidden>0?' · '+hidden+' hidden by these filters':''}. These are the old marks. Unclassified means that a product has none; the seasons that count are in the Product library.${(_siAxFSeason||_siAxFType)?' <button type="button" class="si-ax-btn" onclick="window._siAxFClear()">Clear filters</button>':''}</div></div>`;
 }
 window._siAxFSet=function(kind,v){
   v=String(v==null?'':v);
@@ -1705,136 +1697,11 @@ window._siAxFSet=function(kind,v){
   _siAxOvAll=false;_siAxPfAll=false;_siAxOvSit='';_siAxRepaintAll();
 };
 window._siAxFClear=function(){_siAxFSeason='';_siAxFType='';_siAxOvAll=false;_siAxPfAll=false;_siAxRepaintAll();};
-function _siTsStems(text){
-  const t=String(text||'').toLowerCase().replace(/short[\s-]*sleeve[d]?/g,' ').replace(/t[\s-]*shirt/g,' tshirt ');
-  const out=new Set();(t.match(/[a-z]+/g)||[]).forEach(w=>out.add(w.length>3?w.replace(/s$/,''):w));return out;
-}
-function _siTsHit(stems,list){return list.some(w=>stems.has(w));}
-// Type from the Shopify product_type first, then the title. Both a top word and a bottom word in the SAME text is a set: no suggestion.
-function _siTsSuggestType(category,title){
-  const pick=(txt,src)=>{const s=_siTsStems(txt),t=_siTsHit(s,_SI_TS_TOP),b=_siTsHit(s,_SI_TS_BOTTOM);
-    if(t&&!b)return{k:'top',why:src};if(b&&!t)return{k:'bottom',why:src};return null;};
-  return(category&&pick(category,'from its Shopify type "'+String(category).slice(0,40)+'"'))||(title&&pick(title,'from its name'))||null;
-}
-function _siTsWinterDay(day){const m=/^\d{4}-(\d{2})-\d{2}/.exec(String(day||''));if(!m)return null;const mo=+m[1];return mo>=10||mo<=1;} // Oct..Jan, the Explorer's winter
-// Suggestions are a list of {k,why}: one from the date, one from siblings (the other articles of the same type that already have a season).
-function _siTsSuggestSeason(day,typeLabel,siblingSeasons){
-  const out=[];
-  const w=_siTsWinterDay(day);
-  if(w!==null)out.push({k:w?'winter':'summer',why:'by its first date, '+_siAxFmtDay(day)});
-  const sib=Array.isArray(siblingSeasons)?siblingSeasons:[];
-  if(typeLabel&&sib.length>=3){
-    const c={};sib.forEach(s=>{c[s]=(c[s]||0)+1;});
-    const top=Object.keys(c).sort((x,y)=>c[y]-c[x]||(x<y?-1:1))[0];
-    if(c[top]/sib.length>=0.6&&!out.some(s=>s.k===top))out.push({k:top,why:c[top]+' of '+sib.length+' other '+typeLabel.toLowerCase()+' articles'});
-  }
-  return out;
-}
-// Progress: both type and season, of the live (not ignored) articles. A meta list that was not read gives NO number (never 0% read as done or empty).
-function _siTsProgress(live,metaMap,state){
-  if(state!=='ok')return{ok:false,state};
-  let done=0,noType=0,noSeason=0;
-  live.forEach(a=>{const m=metaMap.get(a.code),t=m&&m.type,s=m&&m.season;if(t&&s)done++;if(!t)noType++;if(!s)noSeason++;});
-  const total=live.length;
-  return{ok:true,total,done,noType,noSeason,pct:total?Math.floor(done*100/total):0,filled:total?Math.floor(done*_SI_TS_CUBES/total):0};
-}
-function _siTsNextMilestone(p){
-  if(!p||!p.ok||!p.total)return null;
-  const m=_SI_TS_MILESTONES.find(x=>x>p.pct);if(!m)return null;
-  return{pct:m,more:Math.max(1,Math.ceil(p.total*m/100)-p.done)};
-}
-function _siTsQueue(live,metaMap,filter){ // articles still missing something, most-sold first (they matter most)
-  return live.filter(a=>{const m=metaMap.get(a.code),t=m&&m.type,s=m&&m.season;
-    return filter==='type'?!t:filter==='season'?!s:(!t||!s);})
-    .sort((x,y)=>(y.units||0)-(x.units||0)||(x.code<y.code?-1:x.code>y.code?1:0));
-}
-function _siTsBarHtml(p){
-  if(!p.ok){
-    return`<div class="si-ts-prog" role="status"><div class="si-ts-bar na" aria-hidden="true">${Array(_SI_TS_CUBES).fill('<span class="si-ts-cube"></span>').join('')}</div><span class="si-ts-pct" id="si-ts-pct">—</span></div>`;
-  }
-  const prev=_siTsPrev;
-  const cubes=[];for(let i=0;i<_SI_TS_CUBES;i++)cubes.push(`<span class="si-ts-cube${i<p.filled?' on':''}${prev>=0&&i>=prev&&i<p.filled?' pop':''}"></span>`);
-  _siTsPrev=p.filled;
-  return`<div class="si-ts-prog"><div class="si-ts-bar" role="progressbar" aria-label="Articles with a type and a season" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.pct}" aria-valuetext="${p.pct} percent: ${p.done} of ${p.total} articles done">${cubes.join('')}</div><span class="si-ts-pct" id="si-ts-pct">${p.pct}%</span></div>`;
-}
-function _siTsRowHtml(a,live){
-  const m=_siMeta.get(a.code)||{},curT=m.type||null,curS=m.season||null;
-  const sugT=curT?null:_siTsSuggestType(a.category,a.title);
-  const typeLabel=curT?(_SI_TYPES.find(t=>t.k===curT)||{}).l:(sugT?(_SI_TYPES.find(t=>t.k===sugT.k)||{}).l:'');
-  const sibs=[];if(!curS&&(curT||sugT)){const tk=curT||sugT.k;live.forEach(o=>{if(o.code===a.code)return;const om=_siMeta.get(o.code);if(om&&om.type===tk&&om.season)sibs.push(om.season);});}
-  const sugS=curS?[]:_siTsSuggestSeason(_siAxLiveDay(a)||a.firstDay,typeLabel,sibs);
-  const opt=(f,v,cur,sug)=>`<button type="button" class="si-ax-btn si-ts-opt${cur===v.k?' on':''}${sug&&sug.k===v.k&&!cur?' sug':''}" aria-pressed="${cur===v.k?'true':'false'}" data-code="${_siEsc(a.code)}" data-f="${f}" data-k="${v.k}" onclick="window._siTsSet(this.dataset.code,this.dataset.f,this.dataset.k)">${_siEsc(v.l)}</button>`;
-  const sugBtn=(f,s,list)=>s?`<button type="button" class="si-ax-btn si-ts-sug" data-code="${_siEsc(a.code)}" data-f="${f}" data-k="${s.k}" onclick="window._siTsSet(this.dataset.code,this.dataset.f,this.dataset.k)">Use ${_siEsc((list.find(x=>x.k===s.k)||{}).l||s.k)} <span class="why">${_siEsc(s.why)}</span></button>`:'';
-  const hint=a.category?` · Shopify type: ${_siEsc(a.category)}`:'';
-  return`<div class="si-ts-row" data-code="${_siEsc(a.code)}"><div class="nm">${_siAxThumb(a.code,48,a.name)}<div class="tx"><strong>${_siEsc(a.name)}</strong><div class="si-ax-note" style="margin:0">${_siEsc(a.code)}${hint}</div></div></div>
-    <div class="grp" role="group" aria-label="Type for ${_siEsc(a.name)}"><span class="lab">Type</span>${_SI_TYPES.map(v=>opt('type',v,curT,sugT)).join('')}${sugBtn('type',sugT,_SI_TYPES)}</div>
-    <div class="grp" role="group" aria-label="Season for ${_siEsc(a.name)}"><span class="lab">Season</span>${_SI_SEASONS.map(v=>opt('season',v,curS,sugS[0])).join('')}${sugS.map(s=>sugBtn('season',s,_SI_SEASONS)).join('')}</div></div>`;
-}
-function _siTsBodyHtml(){
-  if(_siMetaState==='loading'||_siMetaState==='idle')return`<div class="si-ax-empty">Reading the saved types and seasons…</div>`;
-  const live=_siAxLive(),p=_siTsProgress(live,_siMeta,_siMetaState);
-  if(!p.ok)return`<div class="si-hist-pend err" id="si-meta-note" role="status">The saved types and seasons could not be read, so progress is not shown and nothing can be saved safely. <button type="button" class="si-ax-btn" onclick="window._siMetaRetry()">Retry</button></div>${_siTsBarHtml(p)}`;
-  const q=_siTsQueue(live,_siMeta,_siTsFilter),shown=q.slice(0,_siTsLimit),ms=_siTsNextMilestone(p);
-  const chip=(k,l,n)=>`<button type="button" class="si-ax-btn si-ts-f${_siTsFilter===k?' on':''}" aria-pressed="${_siTsFilter===k?'true':'false'}" onclick="window._siTsFilterSet('${k}')">${l} <b>${n}</b></button>`;
-  const summary=p.total===0?'No live articles yet.':`${p.done} of ${p.total} live articles have both a type and a season.`+(ms?` Next milestone ${ms.pct}%: ${ms.more} more.`:' Every live article is done.');
-  return`${_siTsBarHtml(p)}<div class="si-ax-note" id="si-ts-sum" style="margin:6px 0 10px">${_siEsc(summary)}</div>
-    <div class="si-ax-bar" id="si-ts-filters">${chip('all','Missing either',_siTsQueue(live,_siMeta,'all').length)}${chip('type','No type',p.noType)}${chip('season','No season',p.noSeason)}</div>
-    ${q.length?shown.map(a=>_siTsRowHtml(a,live)).join('')+(q.length>shown.length?`<div style="padding:10px 0"><button type="button" class="si-ax-btn" onclick="window._siTsMore()">Show ${Math.min(_SI_TS_PAGE,q.length-shown.length)} more (${q.length-shown.length} left)</button></div>`:''):`<div class="si-ax-empty">${p.total?'Nothing is missing in this view.':'Nothing to fill yet.'}</div>`}`;
-}
-function _siTsSectionHtml(){
-  if(_siMoneyHidden())return _siNoViewHtml();
-  return`<div class="card" id="si-ts-wrap"><div class="card-title">Type &amp; season</div>
-    <div class="si-ax-note" style="margin:0 0 8px">Give each article a type and a season. A suggestion is only a button: nothing is saved until you press one. Everyone sees the same list.</div>
-    <div id="si-ts-body">${_siTsBodyHtml()}</div></div>`;
-}
-function _siTsRepaint(){ // only the body, so the scroll position and the tab stay put; the bar updates with every save
-  const el=document.getElementById&&document.getElementById('si-ts-body');
-  if(el)el.innerHTML=_siTsBodyHtml();else if(typeof _siRefreshContent==='function')_siRefreshContent();
-}
-window._siTsFilterSet=function(f){_siTsFilter=(f==='type'||f==='season')?f:'all';_siTsLimit=_SI_TS_PAGE;_siTsRepaint();};
-window._siTsMore=function(){_siTsLimit+=_SI_TS_PAGE;_siTsRepaint();};
-// Press = save. Pressing the value an article already has clears it. Refused write: the Ignore writer puts it back and says so.
-window._siTsSet=function(code,field,k){
-  code=String(code||'').toUpperCase();
-  const vocab=field==='type'?_SI_TYPES:field==='season'?_SI_SEASONS:null;
-  if(!vocab||!vocab.some(v=>v.k===k))return Promise.resolve(false);
-  const cur=_siMetaOf(code)[field],val=cur===k?null:k;
-  return _siIgWrite(code,{[field]:val},null,field==='type'?'Article type set':'Article season set','the type and season list');
-};
-// ── Season and type, on the article itself (6 Oct 2026) ──
-// The same two values the Type & season tab saves, set where the decision is made: the Article Explorer's single-article header and the
-// Needs Attention situation header. NO new vocab, collection or writer: pressing calls _siTsSet (optimistic, rolled back and toasted on a
-// refused write; pressing the saved value clears it). A suggestion is a one-tap button and is never saved on render. The code travels in
-// data-code only. An unread list shows the buttons disabled with Retry, never a pretend value.
-function _siScWho(m){ // "saved by Afnan, 6 Oct": only when the stored document actually holds who (and when)
-  if(!m||!(m.type||m.season)||!m.updatedBy)return'';
-  let n=m.updatedBy;
-  if(typeof USER_DEFS!=='undefined'&&Array.isArray(USER_DEFS)){const d=USER_DEFS.find(x=>x&&x.u===m.updatedBy);if(d&&d.name)n=d.name;}
-  return'saved by '+n+(typeof m.updatedAt==='number'?', '+_siAxFmtDay(_siPktDayOf(m.updatedAt),true):'');
-}
-function _siSeasonCtlHtml(code){
-  if(_siMoneyHidden())return'';   // writes to the shared type/season list: not for the fulfilment role
-  code=String(code||'').toUpperCase();
-  const ok=_siMetaState==='ok',off=ok?'':' disabled';
-  const m=ok?(_siMeta.get(code)||{}):{},curT=m.type||null,curS=m.season||null;
-  let sugT=null,sugS=[];
-  if(ok&&(!curT||!curS)){
-    const a=_siAxIndex().map.get(code);
-    if(a){
-      sugT=curT?null:_siTsSuggestType(a.category,a.name);
-      const typeLabel=curT?(_SI_TYPES.find(t=>t.k===curT)||{}).l:(sugT?(_SI_TYPES.find(t=>t.k===sugT.k)||{}).l:'');
-      const sibs=[];if(!curS&&(curT||sugT)){const tk=curT||sugT.k;_siAxLive().forEach(o=>{if(o.code===code)return;const om=_siMeta.get(o.code);if(om&&om.type===tk&&om.season)sibs.push(om.season);});}
-      sugS=curS?[]:_siTsSuggestSeason(_siAxLiveDay(a)||a.firstDay,typeLabel,sibs);
-    }
-  }
-  const c=_siEsc(code);
-  const opt=(f,v,cur,sug)=>`<button type="button" class="si-ax-btn si-ts-opt${cur===v.k?' on':''}${sug&&sug.k===v.k&&!cur?' sug':''}" aria-pressed="${cur===v.k?'true':'false'}" data-code="${c}" data-f="${f}" data-k="${v.k}"${off} onclick="window._siTsSet(this.dataset.code,this.dataset.f,this.dataset.k)">${_siEsc(v.l)}</button>`;
-  const sug=(f,s,list)=>s?`<button type="button" class="si-ax-btn si-ts-sug" data-code="${c}" data-f="${f}" data-k="${s.k}" onclick="window._siTsSet(this.dataset.code,this.dataset.f,this.dataset.k)">Use ${_siEsc((list.find(x=>x.k===s.k)||{}).l||s.k)} <span class="why">${_siEsc(s.why)}</span></button>`:'';
-  const who=_siScWho(ok?m:null);
-  const note=_siMetaState==='error'?`<div class="si-ax-note by err" role="status">Type/season unavailable — the saved list could not be read. <button type="button" class="si-ax-btn" onclick="window._siMetaRetry()">Retry</button></div>`
-    :!ok?`<div class="si-ax-note by" role="status">Reading the saved type and season…</div>`:(who?`<div class="si-ax-note by">${_siEsc(who)}</div>`:'');
-  return`<div class="si-sc" data-code="${c}"><div class="grp" role="group" aria-label="Season"><span class="lab">Season</span>${_SI_SEASONS.map(v=>opt('season',v,curS,sugS[0])).join('')}${sugS.slice(0,1).map(s=>sug('season',s,_SI_SEASONS)).join('')}</div>
-    <div class="grp" role="group" aria-label="Type"><span class="lab">Type</span>${_SI_TYPES.map(v=>opt('type',v,curT,sugT)).join('')}${sug('type',sugT,_SI_TYPES)}</div>${note}</div>`;
+// The season of one article, as the shared count has it, on its own page and on its situation page. Set in the Product library, only read here.
+function _siSeasonLine(code){
+  const o=_siPlanOf(code),p=(o.it||o.no||{}).p,m=_SI_SEASONS.find(x=>x.k===_siMetaOf(code).season);
+  const now=o.it?'Sells in '+p.seasons.join(', ')+(p.seasonOk?'':' (suggested, not approved)'):o.no?'No season yet, so no quantity is counted':'Season not known now';
+  return`<div class="si-sc" data-code="${_siEsc(code)}">${_siEsc(now)}${o.it||!m?'':'. Old mark: '+_siEsc(m.l)}.${p&&_siPlanCan()?` <a href="#library/p/${encodeURIComponent(code)}">Facts and approval</a>`:''}</div>`;
 }
 // ═══ end Ignore ═══
 
@@ -1856,7 +1723,7 @@ function _siMatchSeason(season){
   return season===_siSeason;
 }
 // SKU → season map from the live catalog (cached per data load).
-// The SHARED saved season (inventory_article_meta, set in Type & season or on the article page) comes FIRST; only an article with no saved
+// The SHARED saved season (inventory_article_meta, an old mark) comes FIRST; only an article with no saved
 // season falls back to the older rule (this device's custom list, then the Shopify tag). null = nothing saved (or the list is unread).
 function _siSavedSeasonOfSku(sku){
   if(_siMetaState!=='ok'||!sku)return null;
@@ -1953,13 +1820,6 @@ function _siComputeSkuTable(){
       if(it.sku)invMap[it.sku]=(invMap[it.sku]||0)+(it.available||0);
     }
   }
-  const prevInvMap={};
-  if(_siPrevSnapshot&&_siPrevSnapshot.items){
-    for(const invId in _siPrevSnapshot.items){
-      const it=_siPrevSnapshot.items[invId];
-      if(it.sku)prevInvMap[it.sku]=(prevInvMap[it.sku]||0)+(it.available||0);
-    }
-  }
 
   const prodMap={};
   _siProducts.forEach(p=>{if(p.sku&&!prodMap[p.sku])prodMap[p.sku]=p;});
@@ -1970,23 +1830,24 @@ function _siComputeSkuTable(){
   Object.keys(invMap).forEach(k=>allSkus.add(k));
   _siProducts.forEach(p=>{if(p.sku)allSkus.add(p.sku);});
 
+  // Suggested and Days left are the shared count, one size at a time. Two SKUs of one size: the first row carries the size, so it is never counted twice.
+  const counted=new Map(),took=new Set(),none={make:null,days:null},take=sku=>{
+    const code=_siAxCode(sku);if(!code)return none;
+    if(!counted.has(code)){const o=_siPlanOf(code),x=o.it||o.no;counted.set(code,x?new Map(x.sizes.map(z=>[z.z,{make:o.it&&!o.it.ignored&&z.make!=null?z.make:null,days:z.q==null||z.pace==null&&z.q>0?null:z.q<=0?0:z.pace>0?Math.round(z.lasts):999}])):null);}
+    const m=counted.get(code),z=m&&stkSizeName(_siAxSizeOf(sku,null)),k=code+'|'+z;if(!m||took.has(k))return none;
+    took.add(k);return m.get(z)||none;
+  };
   const rows=[];
   allSkus.forEach(sku=>{
     const prod=prodMap[sku]||{};
     const onHand=noSnap?null:(invMap[sku]||0);
-    const prevOnHand=noSnap?null:(prevInvMap[sku]||0);
     const s7=sold7Map[sku]||0;
     const s30=sold30Map[sku]||0;
-    const dailyRate=s30/30;
-    const daysLeft=onHand==null?null:dailyRate>0?Math.round(onHand/dailyRate):onHand>0?999:0;
+    const plan=take(sku),daysLeft=plan.days;
     const sellThrough=onHand==null?null:onHand+s7>0?s7/(onHand+s7):null;
-    const weeklyDelta=onHand==null||prevOnHand==null?null:onHand-prevOnHand;
     const fs=firstSold[sku]||null;
     const ls=lastSold[sku]||null;
-    const daysSinceLastSale=_siDaysAgo(ls);
     const refunds=refundMap[sku]||0;
-    const reorderPoint=Math.ceil(dailyRate*14);
-    const suggestedQty=onHand==null?0:dailyRate>0?Math.max(0,Math.ceil(dailyRate*30)-onHand):0;
 
     // Normalize swapped options: some products have size in color field and vice versa
     const _rc=(prod.color||'').trim(),_rs=(prod.size||'').trim();
@@ -1998,9 +1859,9 @@ function _siComputeSkuTable(){
       productType:_siGetCustomCats()[sku]||prod.product_type||'',needsReview:!!prod.needs_review,status:prod.status||'',
       tags:prod.tags||[],season:_siSavedSeasonOfSku(sku)||_siGetCustomSeasons()[sku]||_siSeasonOfTags(prod.tags),
       garmentType:_siGetCustomTypes()[sku]||'',
-      onHand,prevOnHand,weeklyDelta,s7,s30,dailyRate,daysLeft,sellThrough,
-      firstSold:fs,lastSold:ls,daysSinceLastSale,refunds,totalSold:totalSoldMap[sku]||0,
-      price:prod.price||0,reorderPoint,suggestedQty,created_at:prod.created_at||'',
+      onHand,s7,s30,daysLeft,sellThrough,
+      firstSold:(fs||'').slice(0,10),lastSold:(ls||'').slice(0,10),refunds,totalSold:totalSoldMap[sku]||0,
+      price:prod.price||0,make:plan.make,created_at:prod.created_at||'',
       liveAt:prod.published_at||prod.created_at||'',
       // complete only if the product went live inside the window (or the whole history is loaded); otherwise the window undercounts it
       totalSoldPartial:_siLinesPartial()&&!((prod.published_at||prod.created_at||'').slice(0,10)>=_siLinesCut&&(prod.published_at||prod.created_at||'')!=='')
@@ -2008,7 +1869,7 @@ function _siComputeSkuTable(){
   });
 
   // Global season filter: drop off-season SKUs so every downstream view
-  // (Needs Attention, Advanced, SKU table, size curve) is season-aware.
+  // is season-aware.
   return rows.filter(r=>_siMatchSeason(r.season));
 }
 
@@ -2027,31 +1888,6 @@ function _siBarChart(data,maxBars){
       <div style="width:45px;font-size:12px;font-weight:600;text-align:right">${_siFmt(val)}</div>
     </div>`;
   }).join('');
-}
-
-// ── Weeks of supply by category ─────────────────────────────────────
-function _siWeeksOfSupply(rows){
-  const cats={};
-  rows.forEach(r=>{
-    if(r.status==='archived')return; // archived products carry no product_type; keep them out of the 'Unknown' bucket
-    if(r.onHand==null)return; // no stock snapshot: unknown stock is not 0 units
-    const c=r.productType||'Unknown';
-    if(!cats[c])cats[c]={onHand:0,weeklyRate:0};
-    cats[c].onHand+=(r.onHand||0);
-    cats[c].weeklyRate+=r.s7;
-  });
-  return Object.entries(cats).map(([cat,d])=>{
-    const wos=d.weeklyRate>0?(d.onHand/d.weeklyRate).toFixed(1):'∞';
-    const cls=d.weeklyRate>0&&d.onHand/d.weeklyRate<3?'color:var(--accent-urgent);font-weight:700':'';
-    return{cat,onHand:d.onHand,weeklyRate:d.weeklyRate,wos,cls};
-  }).sort((a,b)=>(parseFloat(a.wos)||999)-(parseFloat(b.wos)||999));
-}
-
-// ── Markdown candidates ─────────────────────────────────────────────
-function _siMarkdownCandidates(rows){
-  return rows.filter(r=>r.onHand>10&&r.daysSinceLastSale!==null&&r.daysSinceLastSale>45&&r.price>0)
-    .map(r=>({...r,cashTied:r.onHand*r.price}))
-    .sort((a,b)=>b.cashTied-a.cashTied).slice(0,15);
 }
 
 // ── Daily movement log ──────────────────────────────────────────────
@@ -2127,7 +1963,7 @@ window._siRetry=function(){
 };
 
 // ONE section list: id, label, render fn. The four top-level sections (a side bar or freshness line plugs in by reading this).
-// Weekly Close, Ignored and Advanced are not sections; they are sub-views of Today (_siSub), reached from the small bar under the tabs.
+// Weekly Close and Ignored are not sections; they are sub-views of Today (_siSub), reached from the small bar under the tabs.
 const _SI_SECTIONS=[
   {id:'today',label:'Today',render:(m)=>_siOverview(m)},
   {id:'make',label:'Make next',short:'Mk',plan:true,render:()=>stkpSectionHtml('make')},   // js/stock-plan.js; plan = only for the people of _siPlanCan
@@ -2135,26 +1971,43 @@ const _SI_SECTIONS=[
   {id:'attention',label:'Needs Attention',badge:true,render:()=>_siNaSectionHtml()},
   {id:'articles',label:'Articles',render:()=>_siArticleExplorerSection()},
   {id:'skutable',label:'SKU Table',render:(m,rows)=>_siSkuTableSection(rows)},
+  {id:'money',label:'Money',short:'Rs',money:true,render:()=>stkmSectionHtml()},   // js/stock-money.js; money = only for the two of _siMoneyCan
 ];
-// Each sub-view names its parent section. Type & season is a sub-view of Articles (it is about articles: fill their type and season).
+// Each sub-view names its parent section.
 const _SI_SUBVIEWS=[
   {id:'weekly',parent:'today',label:'Weekly Close',render:()=>_siWeeklySection()},
   {id:'ignored',parent:'today',label:'Ignored',count:true,render:()=>_siIgnoredSectionHtml()},
-  {id:'advanced',parent:'today',label:'Advanced',render:(m,rows)=>_siAdvancedSection(rows)},
-  {id:'typeseason',parent:'articles',label:'Type &amp; season',render:()=>_siTsSectionHtml()},
 ];
-// Sub-views the fulfilment role never gets (decision D15/D16): Weekly Close and Advanced carry revenue and cash figures; Ignored and Type & season
-// are the shared list's WRITE screens (view only for this role). ONE list: the sub-bar, the id resolver and the section renderer all read _siSubviews().
-const _SI_SUBVIEWS_NOMONEY=Object.freeze(['weekly','ignored','advanced','typeseason']);
+// Sub-views the fulfilment role never gets (decision D15/D16): Weekly Close carries revenue; Ignored is the shared list's WRITE screen (view only for this role).
+// ONE list: the sub-bar, the id resolver and the section renderer all read _siSubviews().
+const _SI_SUBVIEWS_NOMONEY=Object.freeze(['weekly','ignored']);
 // Make next and Sell off (js/stock-plan.js) are for the three who plan production. For anyone else the two sections do not exist: no rail item, no address.
 function _siPlanCan(){try{return typeof stkpCan==='function'&&stkpCan();}catch(e){return false;}}
 function _siPlanIs(id){return id==='make'||id==='sell';}
-function _siSections(){return _siPlanCan()?_SI_SECTIONS:_SI_SECTIONS.filter(x=>!x.plan);}
-// The one line on the old restock lists. Empty for people who do not have the new sections.
-function _siPlanLine(){return _siPlanCan()?'<div class="si-ax-note si-plan-line">New count by size: see <a href="#inventory/make">Make next</a></div>':'';}
+// Money (js/stock-money.js) is for the two owners. For anyone else it does not exist: no rail item, no address, no read.
+function _siMoneyCan(){try{return typeof stkmCan==='function'&&stkmCan();}catch(e){return false;}}
+function _siMoneyIs(id){return id==='money'&&_siMoneyCan();}
+function _siSections(){const p=_siPlanCan(),m=_siMoneyCan();return _SI_SECTIONS.filter(x=>(p||!x.plan)&&(m||!x.money));}
+// What to restock and how many: ONE count (js/stock-calc.js, through js/stock-plan.js). These three are the only way this file reads it.
+const _SI_NO_COUNT={st:'none',plan:null,wait:true,ready:false,why:'the count is not loaded',own:true,link:''};
+function _siPlanBrief(quiet){return typeof stkpBrief==='function'?stkpBrief(quiet!==false):_SI_NO_COUNT;}
+function _siPlanOf(code){return typeof stkpOf==='function'?stkpOf(String(code||'').toUpperCase()):{b:_SI_NO_COUNT,no:null};}
+// A part of the count landed (the library's copy, the stock history, a PO): what is on screen is drawn again, only where it differs.
+function _siPlanRepaint(){
+  try{
+    if(typeof document==='undefined'||!document.getElementById||!_siLoaded||!_siLoadAlive())return;
+    if(_siPlanIs(_siSection)){stkpPaint();return;}
+    if(_siMoneyIs(_siSection)){stkmPaint();return;}
+    const bar=document.getElementById('si-tab-bar'),el=document.getElementById('si-content');
+    if(bar)bar.outerHTML=_siTabBar();
+    if(_siSection==='skutable')_siRefreshSkuBody();
+    else if(el)_siPatch(el,_siRenderSection(_siComputeMetrics(),_siComputeSkuTable()));
+    _siTkPaintSoon();
+  }catch(e){console.warn('[inventory] redraw:',e&&e.message);}
+}
 function _siSubviews(){return _siMoneyHidden()?_SI_SUBVIEWS.filter(v=>_SI_SUBVIEWS_NOMONEY.indexOf(v.id)<0):_SI_SUBVIEWS;}
-// Old ids from before the restructure still resolve (stale deep links, saved state): overview->today, explorer->articles, the three extras -> Today's sub-views.
-const _SI_LEGACY_IDS={overview:'today',explorer:'articles'};
+// Old ids from before the restructure still resolve (stale deep links, saved state): overview->today, explorer->articles, and the two views that are gone: advanced -> the SKU Table, typeseason -> Articles.
+const _SI_LEGACY_IDS={overview:'today',explorer:'articles',advanced:'skutable',typeseason:'articles'};
 function _siSecResolve(id){
   id=_SI_LEGACY_IDS[id]||id;
   if(_siSections().some(x=>x.id===id))return{sec:id,sub:''};
@@ -2175,10 +2028,10 @@ function _siLandingApply(){
 }
 // THE section list for NAVIGATION: the tab bar and the takeover's left rail both read this, and it is derived from _SI_SECTIONS
 // (the one list), so a restructure edits _SI_SECTIONS only. `short` is the rail's collapsed monogram; absent, the label's first letters.
-// Sub-views (Weekly Close, Ignored, Advanced under Today; Type & season under Articles) are reached from the sub-bar under the tabs.
-function _siNavItems(){return _siSections().map(t=>({id:t.id,label:t.label,badge:!!t.badge,short:t.short,count:t.plan?stkpNavCount(t.id):null}));}
+// Sub-views (Weekly Close, Ignored under Today) are reached from the sub-bar under the tabs.
+function _siNavItems(){return _siSections().map(t=>({id:t.id,label:t.label,badge:!!t.badge,short:t.short,count:t.plan?stkpNavCount(t.id):t.money?stkmNavCount():null}));}
 // The id a deep link / address bar carries: the sub-view when one is open, else the section.
-function _siSecKey(){return _siPlanIs(_siSection)&&_siPlanCan()?stkpKey():_siSub||_siSection;}
+function _siSecKey(){return _siPlanIs(_siSection)&&_siPlanCan()?stkpKey():_siMoneyIs(_siSection)?stkmKey():_siSub||_siSection;}
 function _siTabBar(){
   const n=_siNaBadge();
   if(typeof _siTkPaintSoon==='function')_siTkPaintSoon();   // every repaint of the tab bar (switch, badge, history landing) repaints the takeover rail too
@@ -2287,7 +2140,7 @@ function _siTkOnPage(){   // called after every showPage: the page decides, neve
   const want=typeof currentPage!=='undefined'&&currentPage==='shopify-intel';
   if(want&&!_siTkOn)_siTkEnter();else if(!want&&_siTkOn)_siTkLeave();else if(want)_siTkSync();
 }
-window._siTkGo=function(id){if(_siPlanIs(id)&&_siPlanCan())stkpHome(id);window._siSwitchTab(id);_siTkSync();};
+window._siTkGo=function(id){if(_siPlanIs(id)&&_siPlanCan())stkpHome(id);else if(_siMoneyIs(id))stkmHome();window._siSwitchTab(id);_siTkSync();};
 window._siTkToggleRail=function(){
   _siTkMin=!_siTkMin;
   try{localStorage.setItem(_SI_TK_RAIL_KEY,_siTkMin?'min':'full');}catch(e){}
@@ -2299,17 +2152,17 @@ window._siTkExit=function(){   // never strands: the takeover is taken down FIRS
   _siTkLeave();
   try{if(typeof window.showPage==='function')window.showPage('dashboard');}catch(e){console.warn('[inventory] exit navigation failed:',e);}
 };
-function _siTkParseHash(){const m=_SI_TK_HASH.exec(String(typeof location!=='undefined'?location.hash||'':''));if(!m)return null;const r=_siSecResolve(m[1]||'today');return{section:r.sec,sub:r.sub,rest:_siPlanIs(r.sec)?m[2]||'':''};}
+function _siTkParseHash(){const m=_SI_TK_HASH.exec(String(typeof location!=='undefined'?location.hash||'':''));if(!m)return null;const r=_siSecResolve(m[1]||'today');return{section:r.sec,sub:r.sub,rest:_siPlanIs(r.sec)||_siMoneyIs(r.sec)?m[2]||'':''};}
 function _siTkConsumeHash(){
   const link=_siTkParseHash();
   if(!link||typeof session==='undefined'||!session||!_siTkAllowed())return false;   // fail closed: no session or not on the audience, nothing opens
   if(currentPage==='shopify-intel'&&_siLoaded&&typeof window._siSwitchTab==='function'){
-    const plan=_siPlanIs(link.section);if(plan)stkpRoute(link.section,link.rest);
+    const plan=_siPlanIs(link.section),money=_siMoneyIs(link.section);if(plan)stkpRoute(link.section,link.rest);else if(money)stkmRoute(link.rest);
     if(_siSection!==link.section||_siSub!==link.sub)window._siSwitchTab(link.sub||link.section);
-    else if(plan)stkpPaint();
+    else if(plan)stkpPaint();else if(money)stkmPaint();
     _siTkOnPage();return true;
   }
-  if(_siPlanIs(link.section))stkpRoute(link.section,link.rest);
+  if(_siPlanIs(link.section))stkpRoute(link.section,link.rest);else if(_siMoneyIs(link.section))stkmRoute(link.rest);
   _siSection=link.section;_siSub=link.sub;_siSecTouched=true;   // a deep link wins over the role landing
   if(typeof window.showPage==='function')window.showPage('shopify-intel');
   return true;
@@ -2402,7 +2255,7 @@ function _siOverview(m){
   </div>`;
 }
 
-// The two Overview tiles read the SAME article-level counts as the Needs Attention tab (one computation, uncapped).
+// The two tiles of Today: the count of the Needs Attention tab, and what Sell off says is left over (one computation each, uncapped).
 // The quiet "Stock history: loading…" line (and, on a failed read, its Retry). Empty once the history has landed.
 function _siHistStrip(){return _siMetaNote()+_siHistStrip0();}
 function _siHistStrip0(){
@@ -2412,16 +2265,11 @@ function _siHistStrip0(){
 }
 window._siHistRetry=function(){_siAxEnsureHistory(true);if(typeof _siNaOnHistory==='function')_siNaOnHistory();};
 function _siOverviewAttnTiles(){
-  if(!_siFullHist())return _siHistStrip()+`<div class="si-na-tiles"><div class="card si-na-tile"><div class="card-title">Needs attention</div><div class="num">—</div><div class="sub">${_siFullNeedsCell()}</div></div><div class="card si-na-tile"><div class="card-title">Overstocked / dead stock</div><div class="num">—</div><div class="sub">${_siFullNeedsCell()}</div></div></div>`;
-  const n=_siNaBadge();
-  if(n==null)return _siHistStrip()+`<div class="si-na-tiles"><div class="card si-na-tile"><div class="card-title">Needs attention</div><div class="num">…</div><div class="sub">reading the stock history</div></div><div class="card si-na-tile"><div class="card-title">Overstocked / dead stock</div><div class="num">…</div><div class="sub">reading the stock history</div></div></div>`;
-  const c=_siNaState().counts;
-  const strip=_siHistStrip();
-  const cashSub=_siMoneyHidden()?(c.byGroup.cash?c.byGroup.cash+' article'+(c.byGroup.cash===1?'':'s')+' with stock that is not moving':'nothing stuck'):c.byGroup.cash?(c.cashValue?_siPKR(Math.round(c.cashValue))+' at selling price'+(c.cashNoValue?' (+'+c.cashNoValue+' with no price)':''):'no price to value it at'):'nothing stuck';
-  return strip+`<div class="si-na-tiles">
-    <button type="button" class="card si-na-tile${c.action?' hot':''}" onclick="window._siNaGo('all')"><div class="card-title">Needs attention</div><div class="num">${c.action}</div><div class="sub">${c.critical} critical · ${c.act} this week · ${c.watch} to watch (articles)</div></button>
-    <button type="button" class="card si-na-tile${c.byGroup.cash?' warm':''}" onclick="window._siNaGo('cash')"><div class="card-title">Overstocked / dead stock</div><div class="num">${c.byGroup.cash}</div><div class="sub">${_siEsc(cashSub)}</div></button>
-  </div>`;
+  const b=_siPlanBrief(),T=b.plan&&b.plan.T,still=(t,n,s)=>`<div class="card si-na-tile"><div class="card-title">${t}</div><div class="num">${n}</div><div class="sub">${s}</div></div>`,full=_siFullHist(),n=full?_siNaBadge():null;
+  const c=n==null?null:_siNaState().counts,left=T?T.end.n+T.long.n:0,val=T?T.end.value+T.long.value:0,sub=T?(left?_siNaPcs(T.end.pcs+T.long.pcs)+(!_siMoneyHidden()&&val>0?', '+_siPKR(Math.round(val))+' at selling price':''):'nothing left over'):'';
+  return _siHistStrip()+`<div class="si-na-tiles">${c?`<button type="button" class="card si-na-tile${c.action?' hot':''}" onclick="window._siNaGo('all')"><div class="card-title">Needs attention</div><div class="num">${c.action}</div><div class="sub">${c.act} this week · ${c.watch} to watch (articles)</div></button>`:full?still('Needs attention','…','reading the stock history'):still('Needs attention','—',_siFullNeedsCell())}
+    ${!full?still('Left over','—',_siFullNeedsCell()):b.pending?still('Left over','…','reading the stock history'):!T||!b.ready&&!left?still('Left over','—','Not counted yet: '+_siEsc(b.why)):_siPlanCan()?`<a class="card si-na-tile${left?' warm':''}" href="#inventory/sell/${T.end.n||!T.long.n?'end':'long'}"><div class="card-title">Left over</div><div class="num">${left}</div><div class="sub">${_siEsc(sub)}${b.ready?'':', counted so far'}</div></a>`
+      :`<button type="button" class="card si-na-tile${left?' warm':''}" onclick="window._siNaGo('all')"><div class="card-title">Left over</div><div class="num">${left}</div><div class="sub">${_siEsc(sub)}${b.ready?'':', counted so far'}</div></button>`}</div>`;
 }
 
 function _siDailyMovementTable(){
@@ -2439,14 +2287,6 @@ function _siDailyMovementTable(){
   </table></div>`;
 }
 
-const _SI_SKU_COLS=[
-  {key:'sku',label:'SKU'},{key:'title',label:'Product'},{key:'color',label:'Color'},{key:'size',label:'Size'},
-  {key:'productType',label:'Category'},
-  {key:'onHand',label:'On Hand'},{key:'s7',label:'Sold 7d'},{key:'s30',label:'Sold 30d'},
-  {key:'daysLeft',label:'Days Left'},{key:'sellThrough',label:'Sell-Thru 7d'},
-  {key:'reorderPoint',label:'Reorder Pt'},{key:'suggestedQty',label:'Suggested'},
-  {key:'refunds',label:'Returns'},
-];
 function _siSkuHeadCells(){
   const arrow=k=>_siSkuSort===k?(_siSkuDir>0?' ▲':' ▼'):'';
   const sortable=[
@@ -2454,8 +2294,8 @@ function _siSkuHeadCells(){
   ];
   const rest=[
     {key:'onHand',label:'On Hand'},{key:'s7',label:'Sold 7d'},{key:'s30',label:'Sold 30d'},{key:'totalSold',label:'Sold since live'},
-    {key:'daysLeft',label:'Days Left'},{key:'sellThrough',label:'Sell-Thru'},
-    {key:'reorderPoint',label:'Reorder Pt'},{key:'suggestedQty',label:'Suggested'},
+    {key:'daysLeft',label:'Days Left'},{key:'make',label:'Suggested'},{key:'sellThrough',label:'Sell-Thru'},
+    {key:'refunds',label:'Returned'},{key:'firstSold',label:'First sold'},{key:'lastSold',label:'Last sold'},
   ];
   return`<th style="width:28px;padding:4px 8px"><input type="checkbox" onchange="window._siSelectAllSku(this.checked)" title="Select all visible"></th>`+
     sortable.map(c=>`<th style="cursor:pointer;white-space:nowrap" onclick="window._siSortSku('${c.key}')">${c.label}${arrow(c.key)}</th>`).join('')+
@@ -2472,6 +2312,7 @@ function _siSkuFiltered(rows){
   }
   if(_siSkuCatFilter)filtered=filtered.filter(r=>r.productType===_siSkuCatFilter);
   if(_siSkuTypeFilter)filtered=filtered.filter(r=>r.garmentType===_siSkuTypeFilter);
+  if(_siSkuNew){const from=_siPktDate(-30);filtered=filtered.filter(r=>r.created_at&&r.created_at>=from);}
   const dir=_siSkuDir;
   const key=_siSkuSort;
   filtered.sort((a,b)=>{
@@ -2482,34 +2323,7 @@ function _siSkuFiltered(rows){
   return filtered;
 }
 
-// Just the <tr> rows for the current page (uses _siSkuLimit, not a hardcoded 200).
-function _siSkuRowsHtml(rows){
-  const filtered=_siSkuFiltered(rows);
-  const page=filtered.slice(0,_siSkuLimit);
-  return page.map(r=>{
-    const daysClass=r.daysLeft<=7&&r.daysLeft>0?'color:var(--accent-urgent);font-weight:700':r.daysLeft<=14&&r.daysLeft>0?'color:var(--accent-warning);font-weight:600':'';
-    const reviewBadge=r.needsReview?'<span style="display:inline-block;background:var(--accent-warning-soft);color:var(--accent-warning);font-size:11px;padding:1px 5px;border-radius:4px;margin-left:4px">review</span>':'';
-    return`<tr>
-      <td style="padding:4px 8px"><input type="checkbox" value="${r.sku}" ${_siSkuSelected.has(r.sku)?'checked':''} onchange="window._siToggleSku('${r.sku}',this.checked)"></td>
-      <td style="font-weight:600;font-size:12px;white-space:nowrap">${r.sku}${reviewBadge}</td>
-      <td style="font-size:12px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${r.title}">${r.title}</td>
-      <td style="font-size:12px">${r.color}</td>
-      <td style="font-size:12px">${r.size}</td>
-      <td style="font-size:12px">${r.productType||'—'}</td>
-      <td style="font-weight:600">${r.onHand==null?'—':r.onHand}</td>
-      <td>${r.s7}</td>
-      <td>${r.s30}</td>
-      <td style="${daysClass}">${r.daysLeft==null?'—':r.daysLeft===999?'∞':r.daysLeft===0?'—':r.daysLeft+'d'}</td>
-      <td>${r.sellThrough!=null?_siPct(r.sellThrough):'—'}</td>
-      <td>${r.reorderPoint||'—'}</td>
-      <td>${r.suggestedQty||'—'}</td>
-      <td${_siLinesPartial()?` title="last ${_SI_WIN_DAYS} days only"`:''}>${r.refunds||'—'}</td>
-    </tr>`;
-  }).join('');
-}
-
 // ── Product-grouped SKU table helpers ───────────────────────────────
-const _SI_SIZE_ORDER=['XXS','XS','S','M','L','XL','2XL','XXL','3XL','XXXL','4XL','5XL'];
 
 function _siGroupRows(rows){
   const groups={};
@@ -2527,7 +2341,7 @@ function _siGroupRows(rows){
 function _siSizeChips(variants){
   return variants.map(v=>{
     const soldOut=v.onHand<=0;
-    const low=!soldOut&&v.daysLeft>0&&v.daysLeft<=14&&v.dailyRate>0.05;
+    const low=!soldOut&&v.daysLeft>0&&v.daysLeft<=14;
     const bg=soldOut?'var(--accent-urgent-soft)':low?'var(--accent-warning-soft)':'var(--soft)';
     const clr=soldOut?'var(--accent-urgent)':low?'var(--accent-warning)':'var(--text)';
     return`<span style="padding:2px 7px;border-radius:4px;font-size:11px;font-weight:700;background:${bg};color:${clr}">${_siEsc(v.size||'?')}</span>`;
@@ -2554,19 +2368,35 @@ function _siEarliestOrderDate(){
   return m?String(m).slice(0,10):'';
 }
 
+// Days left and Suggested of a product: the size that is empty first, and the pieces of all its sizes. null = not known, never 0.
+function _siGroupDays(vs){const l=vs.map(r=>r.daysLeft).filter(d=>d!=null);return l.length?Math.min(...l):null;}
+function _siGroupMake(vs){const l=vs.map(r=>r.make).filter(n=>n!=null);return l.length?l.reduce((s,n)=>s+n,0):null;}
+const _siMakeCell=n=>n==null?'—':_siFmt(n);
+const _siDaysCell=d=>d==null?'—':d===999?'∞':d<=7?`<span style="color:var(--accent-urgent);font-weight:700">${d}d</span>`:d<=14?`<span style="color:var(--accent-warning);font-weight:600">${d}d</span>`:d+'d';
+// Returned, first sold, last sold. They need every order line, so part of the history gives no number.
+function _siSoldCells(vs){
+  if(_siLinesPartial())return`<td colspan="3">${_siFullNeedsCell()}</td>`;
+  const back=vs.reduce((s,r)=>s+(r.refunds||0),0),all=vs.reduce((s,r)=>s+(r.totalSold||0),0)+back,days=f=>vs.map(r=>r[f]).filter(Boolean).sort();
+  return`<td style="font-size:12px;white-space:nowrap">${back?`${_siFmt(back)} (${Math.round(back/all*100)}%)`:'—'}</td><td style="font-size:12px;white-space:nowrap">${days('firstSold')[0]||'—'}</td><td style="font-size:12px;white-space:nowrap">${days('lastSold').pop()||'—'}</td>`;
+}
+// Above the table: why Suggested is empty, or what it leaves out.
+function _siSkuPlanLine(){
+  const b=_siPlanBrief();
+  return`Days left and Suggested come from one count${_siPlanCan()?`, the same as in <a href="#inventory/make/now">Make next</a>; what to clear is in <a href="#inventory/sell/end">Sell off</a>`:''}.${typeof stkpNotReady==='function'?stkpNotReady(b):''}`;
+}
 function _siGroupedBodyHtml(filteredRows){
   const groups=_siGroupRows(filteredRows);
   const dir=_siSkuDir;const key=_siSkuSort;
   const getGroupVal=g=>{
     const tot=f=>g.variants.reduce((s,r)=>s+(r[f]||0),0);
-    const minDays=Math.min(...g.variants.filter(r=>r.dailyRate>0.05).map(r=>r.daysLeft).concat([9999]));
     const oh=tot('onHand'),s7=tot('s7');if(g.variants.every(r=>r.onHand==null)){/* unknown stock sorts last, never as 0 */}
+    const day=(f,last)=>{const l=g.variants.map(r=>r[f]).filter(Boolean).sort();return l.length?l[last?l.length-1:0]:null;};
     const m={title:g.title,color:g.color,productType:g.productType,
-      onHand:oh,s7,s30:tot('s30'),totalSold:tot('totalSold'),daysLeft:minDays<9999?minDays:null,
-      sellThrough:oh+s7>0?s7/(oh+s7):null,reorderPoint:tot('reorderPoint'),suggestedQty:tot('suggestedQty')};
+      onHand:oh,s7,s30:tot('s30'),totalSold:tot('totalSold'),daysLeft:(d=>d===999?null:d)(_siGroupDays(g.variants)),make:_siGroupMake(g.variants),
+      sellThrough:oh+s7>0?s7/(oh+s7):null,refunds:tot('refunds'),firstSold:day('firstSold'),lastSold:day('lastSold',true)};
     return m[key]!==undefined?m[key]:tot('onHand');
   };
-  const page=_siSortRows(Object.entries(groups),[{key,type:(key==='title'||key==='color'||key==='productType')?'text':'num',get:e=>getGroupVal(e[1])}],key,dir).slice(0,_siSkuLimit);
+  const page=_siSortRows(Object.entries(groups),[{key,type:['title','color','productType','firstSold','lastSold'].includes(key)?'text':'num',get:e=>getGroupVal(e[1])}],key,dir).slice(0,_siSkuLimit);
   return page.map(([gkey,g])=>{
     const expanded=_siSkuExpanded.has(gkey);
     const unk=g.variants.every(r=>r.onHand==null);
@@ -2576,8 +2406,6 @@ function _siGroupedBodyHtml(filteredRows){
     const totColor=allInStock?'var(--accent-success)':anySoldOut?'var(--accent-urgent)':'inherit';
     const totS7=g.variants.reduce((s,r)=>s+(r.s7||0),0);
     const totS30=g.variants.reduce((s,r)=>s+(r.s30||0),0);
-    const minDays=Math.min(...g.variants.filter(r=>r.dailyRate>0.05).map(r=>r.daysLeft).concat([9999]));
-    const minDaysStr=minDays<9999?(minDays<=7?`<span style="color:var(--accent-urgent);font-weight:700">${minDays}d</span>`:minDays<=14?`<span style="color:var(--accent-warning)">${minDays}d</span>`:`${minDays}d`):'—';
     const groupAllSel=g.variants.every(r=>_siSkuSelected.has(r.sku));
     const gkeyEsc=_siEsc(gkey);
     const gSeason=g.variants.find(v=>v.season!=='all-season')?.season||g.variants[0]?.season||'all-season';
@@ -2595,13 +2423,12 @@ function _siGroupedBodyHtml(filteredRows){
       <td style="font-weight:600">${totS7}</td>
       <td>${totS30}</td>
       <td>${_siSoldSinceLiveCell(g.variants.reduce((s,r)=>s+(r.totalSold||0),0),_siGroupLiveAt(g.variants),g.variants.some(r=>r.totalSoldPartial))}</td>
-      <td>${minDaysStr}</td>
-      <td style="color:var(--muted)">—</td><td style="color:var(--muted)">—</td><td style="color:var(--muted)">—</td>
+      <td>${_siDaysCell(_siGroupDays(g.variants))}</td>
+      <td style="font-weight:700">${_siMakeCell(_siGroupMake(g.variants))}</td>
+      <td style="color:var(--muted)">—</td>${_siSoldCells(g.variants)}
     </tr>`;
     const children=!expanded?'':g.variants.map(r=>{
       const soldOut=r.onHand!=null&&r.onHand<=0;
-      const daysClass=r.daysLeft<=7&&r.daysLeft>0?'color:var(--accent-urgent);font-weight:700':r.daysLeft<=14&&r.daysLeft>0?'color:var(--accent-warning);font-weight:600':'';
-      const daysStr=r.daysLeft==null?'—':r.daysLeft===999?'∞':r.daysLeft===0?'—':`${r.daysLeft}d`;
       return`<tr class="si-sku-open" style="background:var(--surface-2);cursor:pointer" data-code="${_siEsc(_siAxCode(r.sku))}" onclick="window._siSkuOpen(this.dataset.code)">
         <td style="padding:4px 8px" onclick="event.stopPropagation()"><input type="checkbox" ${_siSkuSelected.has(r.sku)?'checked':''} data-sku="${_siEsc(r.sku)}" onchange="window._siToggleSku(this.dataset.sku,this.checked)"></td>
         <td style="font-size:11px;color:var(--muted);padding:7px 8px 7px 22px">${_siEsc(r.sku)}</td>
@@ -2610,10 +2437,9 @@ function _siGroupedBodyHtml(filteredRows){
         <td style="font-weight:${soldOut?'700':'600'};color:${soldOut?'var(--accent-urgent)':'inherit'}">${r.onHand==null?'—':r.onHand}</td>
         <td>${r.s7}</td><td>${r.s30}</td>
         <td>${_siSoldSinceLiveCell(r.totalSold||0,r.liveAt,r.totalSoldPartial)}</td>
-        <td style="${daysClass}">${daysStr}</td>
-        <td style="font-size:12px">${r.sellThrough!=null?_siPct(r.sellThrough):'—'}</td>
-        <td style="font-size:12px">${r.reorderPoint||'—'}</td>
-        <td style="font-size:12px;font-weight:${r.suggestedQty?'700':''}">${r.suggestedQty||'—'}</td>
+        <td>${_siDaysCell(r.daysLeft)}</td>
+        <td style="font-size:12px;font-weight:${r.make?'700':''}">${_siMakeCell(r.make)}</td>
+        <td style="font-size:12px">${r.sellThrough!=null?_siPct(r.sellThrough):'—'}</td>${_siSoldCells([r])}
       </tr>`;
     }).join('');
     return parent+children;
@@ -2679,14 +2505,16 @@ function _siSkuTableSection(rows){
     <button class="gp-tab${typeTab('')?' active':''}" onclick="window._siFilterType('')">All</button>
     <button class="gp-tab${typeTab('top')?' active':''}" onclick="window._siFilterType('top')">Top</button>
     <button class="gp-tab${typeTab('bottom')?' active':''}" onclick="window._siFilterType('bottom')">Bottom</button>
+    <button class="gp-tab${_siSkuNew?' active':''}" aria-pressed="${_siSkuNew}" onclick="window._siFilterNew()">New drops (30 days)</button>
     <span style="margin-left:auto;font-size:12px;color:var(--muted)" id="si-sku-count">${countStr}</span>
   </div>
   <div style="font-size:11px;color:var(--muted);margin-bottom:6px">Click a product to open it in the Article Explorer; the ▶ arrow shows its sizes. ☀ = Summer · ❄ = Winter · <span style="background:var(--soft);color:var(--cat-notes);border-radius:3px;padding:1px 4px;font-size:11px;font-weight:700">TOP</span> / <span style="background:var(--soft);color:var(--cat-notes);border-radius:3px;padding:1px 4px;font-size:11px;font-weight:700">BOTTOM</span> badges from your labels. Green = all sizes in stock · Red = any sold out.</div>
+  <div id="si-sku-wait" style="font-size:12px;color:var(--muted);margin-bottom:6px">${_siSkuPlanLine()}</div>
   ${_siFullStripHtml()}
   <div style="font-size:11px;color:var(--muted);margin-bottom:6px">${_siLinesPartial()?`Sold since live is shown only for products that went live inside the loaded ${_SI_WIN_DAYS} days; the others say “needs full history” until it is loaded.`:`Sold since live counts non-refunded orders synced from ${_siEsc(_siEarliestOrderDate()||'—')} onward, so it understates products that launched earlier.`} "live Nd" comes from the catalog's published/created date ("—" until the catalog sync has stored it).</div>
-  <div style="overflow-x:auto"><table class="cut-table" style="min-width:1040px">
+  <div style="overflow-x:auto"><table class="cut-table" style="min-width:1240px">
     <thead><tr id="si-sku-head">${_siSkuHeadCells()}</tr></thead>
-    <tbody id="si-sku-tbody">${_siGroupedBodyHtml(filtered)||(totalGroups===0?`<tr><td colspan="13" style="text-align:center;padding:32px;color:var(--muted);font-size:14px">No products match your filters</td></tr>`:'')}</tbody>
+    <tbody id="si-sku-tbody">${_siGroupedBodyHtml(filtered)||(totalGroups===0?`<tr><td colspan="15" style="text-align:center;padding:32px;color:var(--muted);font-size:14px">No products match your filters</td></tr>`:'')}</tbody>
   </table></div>
   <div id="si-sku-more" style="margin-top:10px;text-align:center">${moreHtml}</div>`;
 }
@@ -2758,6 +2586,7 @@ window._siFilterType=function(v){_siSkuTypeFilter=v;_siSkuLimit=200;_siSkuExpand
   const el=document.getElementById('si-content');
   if(el)el.innerHTML=_siSkuTableSection(rows);
 };
+window._siFilterNew=function(){_siSkuNew=!_siSkuNew;_siSkuLimit=200;_siSkuExpanded.clear();_siRefreshContent();};
 window._siClearSel=function(){
   _siSkuSelected.clear();
   const bar=document.getElementById('si-cat-bar');if(bar)bar.outerHTML=_siCatSelBar();
@@ -2772,10 +2601,10 @@ window._siExportSelectedCsv=function(){
   const sel=rows.filter(r=>_siSkuSelected.has(r.sku));
   const cats=_siCustomCats||{};const seasons=_siCustomSeasons||{};const types=_siCustomTypes||{};
   const esc=s=>'"'+(String(s||'').replace(/"/g,'""'))+'"';
-  const lines=['SKU,Product,Color,Size,On Hand,Sold 7d,Sold 30d,Weeks of Supply,Category,Season,Garment Type,Product Type'];
+  const lines=['SKU,Product,Color,Size,On Hand,Sold 7d,Sold 30d,Weeks of Supply,Suggested,Category,Season,Garment Type,Product Type'];
   for(const r of sel){
-    const wos=r.onHand==null?'':r.dailyRate>0.05?(r.onHand/r.dailyRate/7).toFixed(1):'∞';
-    lines.push([esc(r.sku),esc(r.title),esc(r.color),esc(r.size||'?'),r.onHand==null?'':r.onHand,r.s7||0,r.s30||0,wos,esc(cats[r.sku]||r.productType||''),esc(seasons[r.sku]||''),esc(types[r.sku]||''),esc(r.productType||'')].join(','));
+    const wos=r.daysLeft==null?'':r.daysLeft===999?'∞':(r.daysLeft/7).toFixed(1);
+    lines.push([esc(r.sku),esc(r.title),esc(r.color),esc(r.size||'?'),r.onHand==null?'':r.onHand,r.s7||0,r.s30||0,wos,r.make==null?'':r.make,esc(cats[r.sku]||r.productType||''),esc(seasons[r.sku]||''),esc(types[r.sku]||''),esc(r.productType||'')].join(','));
   }
   const blob=new Blob([lines.join('\n')],{type:'text/csv'});
   const url=URL.createObjectURL(blob);
@@ -2834,6 +2663,7 @@ window._siToggleGroupSel=function(key,checked){
 };
 
 function _siRefreshContent(){
+  if(_siMoneyIs(_siSection)&&document.getElementById('stkm')&&stkmPaint())return;   // Money redraws itself in place: a box someone types in is kept
   const m=_siComputeMetrics();
   const skuRows=_siComputeSkuTable();
   const el=document.getElementById('si-content');
@@ -2848,9 +2678,10 @@ function _siRefreshSkuBody(){
   const totalGroups=Object.keys(groups).length;
   const tb=document.getElementById('si-sku-tbody');
   if(tb){
-    tb.innerHTML=_siGroupedBodyHtml(filtered)||(totalGroups===0?`<tr><td colspan="13" style="text-align:center;padding:32px;color:var(--muted);font-size:14px">No products match your filters</td></tr>`:'');
+    tb.innerHTML=_siGroupedBodyHtml(filtered)||(totalGroups===0?`<tr><td colspan="15" style="text-align:center;padding:32px;color:var(--muted);font-size:14px">No products match your filters</td></tr>`:'');
     _siFixIndeterminate();
   }
+  const wait=document.getElementById('si-sku-wait');if(wait)_siPatch(wait,_siSkuPlanLine());
   const cnt=document.getElementById('si-sku-count');
   if(cnt)cnt.textContent=totalGroups+' products · '+filtered.length+' variants'+(totalGroups>_siSkuLimit?' (showing '+_siSkuLimit+')':'');
   const more=document.getElementById('si-sku-more');
@@ -2890,143 +2721,6 @@ function _siWeeklySection(){
   }).join('');
 }
 
-// ── Advanced (9 features) ───────────────────────────────────────────
-function _siAdvancedSection(skuRows){
-  if(_siMoneyHidden())return _siNoViewHtml();
-  const wos=_siWeeksOfSupply(skuRows);
-  const md=_siMarkdownCandidates(skuRows);
-  const stockouts=skuRows.filter(r=>r.onHand!=null&&r.onHand<=0&&r.s30>0).sort((a,b)=>b.s30-a.s30).slice(0,15);
-  const dropPerf=_siDropPerformance(skuRows);
-  const part=_siLinesPartial();
-  const needCard=t=>`<div class="card si-full-need-card"><div class="card-title">${t}</div><div style="font-size:13px;color:var(--muted)">${_siFullNeedsCell()} — it reads each product's first sale, last sale or lifetime total, which the loaded ${_SI_WIN_DAYS} days cannot give.</div></div>`;
-
-  return`
-  ${_siFullStripHtml()}
-  <div class="card">
-    <div class="card-title">Weeks of Supply by Category</div>
-    ${wos.length?`<div style="overflow-x:auto"><table class="cut-table">
-      <thead><tr><th>Category</th><th>On Hand</th><th>Sold/Week</th><th>Weeks of Supply</th></tr></thead>
-      <tbody>${wos.map(w=>`<tr>
-        <td style="font-weight:600">${w.cat}</td>
-        <td>${_siFmt(w.onHand)}</td>
-        <td>${_siFmt(w.weeklyRate)}</td>
-        <td style="${w.cls}">${w.wos}${w.wos!=='∞'?' wks':''}</td>
-      </tr>`).join('')}</tbody>
-    </table></div>`:'<div class="empty">No data</div>'}
-  </div>
-
-  <div class="card" style="border-left:3px solid var(--accent-urgent)">
-    <div class="card-title">Lost Sales / Stockout Detection</div>
-    <div style="font-size:11px;color:var(--muted);margin-bottom:8px">SKUs with zero inventory but recent (30d) sales — potential lost revenue</div>
-    ${stockouts.length?stockouts.map(r=>`<div class="info-row">
-      <div>
-        <div style="font-weight:600;font-size:13px">${r.sku} <span style="color:var(--muted);font-weight:400">${r.title}</span></div>
-        <div style="font-size:12px;color:var(--muted)">${r.color} / ${r.size} · sold ${r.s30} in 30d</div>
-      </div>
-      <div style="text-align:right;font-weight:700;color:var(--accent-urgent)">OUT</div>
-    </div>`).join(''):'<div class="empty">No stockouts with recent demand</div>'}
-  </div>
-
-  ${part?needCard('Variant Aging (first / last sold)'):`<div class="card">
-    <div class="card-title">Variant Aging (first / last sold)</div>
-    <div style="overflow-x:auto"><table class="cut-table" style="min-width:600px">
-      <thead><tr><th>SKU</th><th>Product</th><th>First Sold</th><th>Last Sold</th><th>Days Since</th><th>Total Sold</th></tr></thead>
-      <tbody>${skuRows.filter(r=>r.firstSold).sort((a,b)=>(b.daysSinceLastSale||0)-(a.daysSinceLastSale||0)).slice(0,20).map(r=>`<tr>
-        <td style="font-weight:600;font-size:12px">${r.sku}</td>
-        <td style="font-size:12px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.title}</td>
-        <td style="font-size:12px">${(r.firstSold||'').slice(0,10)}</td>
-        <td style="font-size:12px">${(r.lastSold||'').slice(0,10)}</td>
-        <td style="${r.daysSinceLastSale>30?'color:var(--accent-urgent);font-weight:600':''}">${r.daysSinceLastSale!=null?r.daysSinceLastSale+'d':'—'}</td>
-        <td>${r.totalSold}</td>
-      </tr>`).join('')}</tbody>
-    </table></div>
-  </div>`}
-
-  <div class="card">
-    <div class="card-title">Reorder Points + Suggested Qty</div>${_siPlanLine()}
-    <div style="font-size:11px;color:var(--muted);margin-bottom:8px">Based on 30d daily rate. Reorder point = 14 days cover. Suggested qty = 30 days cover minus on hand.</div>
-    <div style="overflow-x:auto"><table class="cut-table" style="min-width:600px">
-      <thead><tr><th>SKU</th><th>Product</th><th>Daily Rate</th><th>On Hand</th><th>Reorder Pt</th><th>Suggested Qty</th></tr></thead>
-      <tbody>${skuRows.filter(r=>r.suggestedQty>0).sort((a,b)=>b.suggestedQty-a.suggestedQty).slice(0,20).map(r=>`<tr>
-        <td style="font-weight:600;font-size:12px">${r.sku}</td>
-        <td style="font-size:12px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.title}</td>
-        <td>${r.dailyRate.toFixed(1)}/day</td>
-        <td>${r.onHand}</td>
-        <td>${r.reorderPoint}</td>
-        <td style="font-weight:700">${r.suggestedQty}</td>
-      </tr>`).join('')}</tbody>
-    </table></div>
-  </div>
-
-  ${dropPerf.length?`<div class="card">
-    <div class="card-title">Drop Performance Tracker</div>
-    <div style="font-size:11px;color:var(--muted);margin-bottom:8px">Products created in the last 30 days — early sell-through signal</div>
-    ${dropPerf.map(r=>`<div class="info-row">
-      <div>
-        <div style="font-weight:600;font-size:13px">${r.sku} <span style="color:var(--muted);font-weight:400">${r.title}</span></div>
-        <div style="font-size:12px;color:var(--muted)">Launched ${(r.created_at||'').slice(0,10)} · ${r.daysLive}d live</div>
-      </div>
-      <div style="text-align:right">
-        <div style="font-weight:700">${r.totalSold} sold</div>
-        <div style="font-size:11px;color:var(--muted)">${r.dailyRate.toFixed(1)}/day · ${r.onHand==null?"—":r.onHand} left</div>
-      </div>
-    </div>`).join('')}
-  </div>`:''}
-
-  ${part?needCard('Returns Signal per SKU'):`<div class="card">
-    <div class="card-title">Returns Signal per SKU</div>
-    ${_siReturnsTable(skuRows)}
-  </div>`}
-
-  ${part?needCard('Markdown Candidates (cash-freed estimate)'):''}${!part&&md.length?`<div class="card">
-    <div class="card-title">Markdown Candidates (cash-freed estimate)</div>
-    <div style="font-size:11px;color:var(--muted);margin-bottom:8px">45+ days no sale, 10+ units. Markdown at 30% off frees the estimated cash below.</div>
-    <div style="overflow-x:auto"><table class="cut-table">
-      <thead><tr><th>SKU</th><th>On Hand</th><th>Days No Sale</th><th>Cash Tied (retail)</th><th>Cash Freed (30% off)</th></tr></thead>
-      <tbody>${md.map(r=>`<tr>
-        <td style="font-weight:600;font-size:12px">${r.sku}</td>
-        <td>${r.onHand}</td>
-        <td>${r.daysSinceLastSale}d</td>
-        <td>${_siPKR(r.cashTied)}</td>
-        <td style="font-weight:700">${_siPKR(Math.round(r.cashTied*0.7))}</td>
-      </tr>`).join('')}</tbody>
-    </table></div>
-  </div>`:''}
-  `;
-}
-
-function _siDropPerformance(skuRows){
-  const cutoff30=_siPktDate(-30);
-  return skuRows.filter(r=>r.created_at&&r.created_at>=cutoff30&&r.totalSold>0)
-    .map(r=>{
-      const daysLive=Math.max(1,_siDaysAgo(r.created_at)||1);
-      return{...r,daysLive,dailyRate:r.totalSold/daysLive};
-    })
-    .sort((a,b)=>b.totalSold-a.totalSold).slice(0,15);
-}
-
-function _siReturnsTable(skuRows){
-  const withReturns=skuRows.filter(r=>r.refunds>0).sort((a,b)=>{
-    const ra=a.totalSold>0?a.refunds/a.totalSold:0;
-    const rb=b.totalSold>0?b.refunds/b.totalSold:0;
-    return rb-ra;
-  }).slice(0,15);
-  if(!withReturns.length)return'<div class="empty">No returns recorded</div>';
-  return`<div style="overflow-x:auto"><table class="cut-table">
-    <thead><tr><th>SKU</th><th>Product</th><th>Returns</th><th>Total Sold</th><th>Return Rate</th></tr></thead>
-    <tbody>${withReturns.map(r=>{
-      const rate=r.totalSold>0?(r.refunds/r.totalSold*100).toFixed(1)+'%':'—';
-      return`<tr>
-        <td style="font-weight:600;font-size:12px">${r.sku}</td>
-        <td style="font-size:12px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.title}</td>
-        <td style="font-weight:600;color:var(--accent-urgent)">${r.refunds}</td>
-        <td>${r.totalSold}</td>
-        <td style="${parseFloat(rate)>10?'color:var(--accent-urgent);font-weight:600':''}">${rate}</td>
-      </tr>`;
-    }).join('')}</tbody>
-  </table></div>`;
-}
-
 /* ═══════════════════════════════════════════════════════════════════════
    Article Explorer (Sept 2026) — Search one article, or Compare up to 5.
    Reads ONLY what the dashboard already loaded (_siLineItems, _siProducts,
@@ -3059,7 +2753,7 @@ const _SI_AX_METRICS={
 function _siAxMetricEff(m){const M=_SI_AX_METRICS[m];return M?((M.money&&_siMoneyHidden())?'units_week':m):'units_week';}
 function _siAxMetricKeys(){return Object.keys(_SI_AX_METRICS).filter(k=>!(_SI_AX_METRICS[k].money&&_siMoneyHidden()));}
 let _siAxMonShift=0;const _SI_AX_MONTHS_MAX=12;
-let _siAxModeSel='overview',_siAxOvTile='reorder',_siAxOvCat='',_siAxOvAll=false,_siAxQuery='',_siAxSel='',_siAxCmp=[],_siAxMetric='units_week',_siAxBasis='calendar',_siAxBucket='week',_siAxMsg='';
+let _siAxModeSel='overview',_siAxOvCat='',_siAxOvAll=false,_siAxQuery='',_siAxSel='',_siAxCmp=[],_siAxMetric='units_week',_siAxBasis='calendar',_siAxBucket='week',_siAxMsg='';
 // Compare-tab extras: calendar window ('all' | 'winter' | 'months'), the chosen winter (start year, null = latest), the previous-year overlay,
 // and whether Compare was opened yet in this visit (the attention pulse stops once it has).
 let _siAxWin='all',_siAxWinYear=null,_siAxPrev=false,_siAxCmpSeen=false;
@@ -3531,7 +3225,7 @@ function _siAxEnsureHistory(force){
     clearTimeout(tmr);_siHistPromise=null;_siAxCache=null;
     if(typeof document!=='undefined'&&document.getElementById&&document.getElementById('si-ax-body'))_siAxRepaintBody();
     if(typeof _siNaOnHistory==='function')_siNaOnHistory();
-    if(_siPlanIs(_siSection)&&typeof stkpPaint==='function')stkpPaint();
+    if(_siPlanIs(_siSection)&&typeof stkpPaint==='function')stkpPaint();else if(_siMoneyIs(_siSection))stkmPaint();
   });
   return _siHistPromise;
 }
@@ -3766,7 +3460,6 @@ function _siAxHistWhy(m){
 const _SI_AX_CFG={
   // confidence (per article): units and counted days
   lowUnits:10,lowDays:28,highUnits:30,highDays:56,
-  leadTimeSet:false,          // no supplier lead time is stored anywhere yet: while false, confidence is capped at Medium
   returnsSyncedShare:0.95,    // returns count as synced when this share of the last 60 days' line items carry status_synced_at
   // demand, classes, actions (steps 2-3)
   ewmaWeeks:12,ewmaHalfLife:4,
@@ -3780,8 +3473,7 @@ const _SI_AX_CFG={
   constrainedInStock:0.70,constrainedPct:0.50,
   solidPct:0.50,steadyPct:0.20,
   deadNoSaleDays:28,
-  abcA:0.80,abcB:0.95,xyzX:0.5,xyzY:1.0,xyzMinWeeks:8,xyzMinMean:1,
-  reorderCoverWeeks:4,holdCoverWeeks:26,markdownCoverWeeks:12,stopMinAgeDays:90
+  abcA:0.80,abcB:0.95,xyzX:0.5,xyzY:1.0,xyzMinWeeks:8,xyzMinMean:1
 };
 // Poisson 95% interval for an observed count (Byar's approximation). Used only to print ranges in words.
 function _siAxPoisson(n){
@@ -3791,14 +3483,13 @@ function _siAxPoisson(n){
   return{lo:Math.max(0,lo),hi:hi};
 }
 // Confidence chip. Low: fewer than 10 units or fewer than 28 counted days. High: 30+ units AND 56+ days. Medium between.
-// A default lead time or returns that are not synced yet cap the level at Medium (High is not honest until both are real).
+// Returns that are not synced yet cap the level at Medium.
 function _siAxConfidence(a){
   const m=_siAxStats(a),C=_SI_AX_CFG,ret=_siAxIndex().quality.returns;
   const units=m.units==null?0:m.units,days=m.days==null?0:m.days;
   let lvl=(m.days==null||units<C.lowUnits||days<C.lowDays)?0:((units>=C.highUnits&&days>=C.highDays)?2:1);
   const caps=[];
   if(!ret.synced)caps.push('later returns are not synced yet');
-  if(!C.leadTimeSet&&!_siAxLtAnyCustom()&&_siAxLtArtDays(a&&a.code)==null)caps.push('the supplier lead time is a default');
   const capped=lvl===2&&caps.length>0;if(capped)lvl=1;
   const name=['Low','Medium','High'][lvl];
   const why=[units+' unit'+(units===1?'':'s')+' over '+days+' counted day'+(days===1?'':'s')];
@@ -3833,114 +3524,17 @@ const _SI_AX_SCORE={minDays:28,deadNoSaleDays:28,
   solidPct:0.50,steadyPct:0.20,                            // Solid: at or above the median; Steady: at or above p20; else Slow
   poolMin:30,ageBands:[28,56,112],                         // a pool under 30 articles uses the fixed bands below
   absWinner:2.7,absSolid:0.5,absSteady:0.2,                // units per in-stock day
-  overCoverWeeks:26,markdownCoverWeeks:12,stopMinAgeDays:90,riskWeeks:2};
+  overCoverWeeks:26};
 const _SI_AX_CLASSES={
   early:{label:'Too early',act:'Not classed: wait for more counted days.'},
   unrated:{label:'Not rated',act:'Not classed: stock or pace data is missing.'},
-  dead:{label:'Dead stock',act:'Stop production; bundle, discount or clear. Do not reorder or re-cut.',shape:'cross'},
-  constrained:{label:'Stock-constrained',act:'Demand beat the median while it was out of stock: restock or re-cut.',shape:'tri'},
-  winner:{label:'Winner',act:'Protect stock, reorder early, consider more colourways.',shape:'star'},
-  solid:{label:'Solid',act:'Keep stocked; reorder when cover gets shorter than the lead time.',shape:'circle'},
-  steady:{label:'Steady',act:'Hold and watch cover.',shape:'diamond'},
-  slow:{label:'Slow',act:'Review price or promotion; do not reorder; consider stopping production.',shape:'square'}
+  dead:{label:'Dead stock',act:'Not one sale in 28 days with stock on hand: check the listing first.',shape:'cross'},
+  constrained:{label:'Stock-constrained',act:'Demand beat the median although it was often out of stock.',shape:'tri'},
+  winner:{label:'Winner',act:'Protect stock, keep the push, consider more colourways.',shape:'star'},
+  solid:{label:'Solid',act:'Keep every size live.',shape:'circle'},
+  steady:{label:'Steady',act:'Watch it.',shape:'diamond'},
+  slow:{label:'Slow',act:'Review price or promotion.',shape:'square'}
 };
-// ── Lead time: editable defaults, per viewer (localStorage), never facts ─────────────────
-const _SI_LT_KEY='groovy-si-leadtimes';
-const _SI_LT_DEFAULT={tops:21,heavy:35,other:28};
-const _SI_LT_LABEL={tops:'Tees and tops',heavy:'Hoodies, jackets, denim and bottoms',other:'Everything else'};
-function _siAxLtGroup(cat){
-  const s=String(cat||'').toLowerCase();
-  if(/hood|jacket|coat|denim|jean|jort|pant|trouser|bottom|jogger|short|cargo|sweat|fleece|zip/.test(s))return'heavy';
-  if(/tee|top|shirt|polo|tank|singlet/.test(s))return'tops';
-  return'other';
-}
-function _siAxLtStored(){try{const v=JSON.parse(localStorage.getItem(_SI_LT_KEY)||'{}');return v&&typeof v==='object'?v:{};}catch(_){return{};}}
-// Per-article override (Sept 2026): CODE -> whole days, per device like the category defaults. No Firestore, no rules.
-// One reader, three steps: article override -> category default -> the global fallback (_SI_LT_DEFAULT.other).
-const _SI_LT_ART_KEY='groovy-si-leadtimes-article';
-function _siAxLtDays(v){const n=Number(v);return(v!==''&&v!=null&&typeof v!=='boolean'&&isFinite(n)&&n>=1&&n<=365)?Math.round(n):null;}
-function _siAxLtCode(c){const k=String(c==null?'':c).trim().toUpperCase();return(k&&k.length<=60&&k!=='__PROTO__')?k:'';}
-// Only own, valid entries of a plain object survive; corrupt JSON, arrays and junk values are ignored.
-function _siAxLtArtStored(){
-  const out=Object.create(null);
-  try{
-    const v=JSON.parse(localStorage.getItem(_SI_LT_ART_KEY)||'{}');
-    if(v&&typeof v==='object'&&!Array.isArray(v))Object.keys(v).forEach(k=>{const c=_siAxLtCode(k),d=_siAxLtDays(v[k]);if(c&&d!=null)out[c]=d;});
-  }catch(_){}
-  return out;
-}
-function _siAxLtArtDays(code){const c=_siAxLtCode(code);if(!c)return null;const d=_siAxLtArtStored()[c];return d==null?null:d;}
-function _siAxLeadTime(a){
-  const g=_siAxLtGroup(a&&a.category),st=_siAxLtStored(),v=Number(st[g]);
-  const cat=isFinite(v)&&v>=1&&v<=365;
-  const ad=_siAxLtArtDays(a&&a.code),article=ad!=null;
-  const days=article?ad:(cat?Math.round(v):(_SI_LT_DEFAULT[g]||_SI_LT_DEFAULT.other));
-  // source says which step applied; text is the wording used next to the number
-  const source=article?'article':(cat?'category':'default');
-  const text=article?'your lead time for this article':(cat?'your lead time':'default lead time, unconfirmed');
-  return{group:g,days,custom:article||cat,article,source,text,label:_SI_LT_LABEL[g]};
-}
-function _siAxLtAnyCustom(){const st=_siAxLtStored();return Object.keys(_SI_LT_DEFAULT).some(g=>{const v=Number(st[g]);return isFinite(v)&&v>=1&&v<=365;});}
-window._siAxSetLt=function(g,val){
-  if(!_SI_LT_DEFAULT[g])return;
-  const st=_siAxLtStored(),n=Math.round(Number(val));
-  if(val===''||!isFinite(n)||n<1||n>365)delete st[g];else st[g]=n;
-  try{localStorage.setItem(_SI_LT_KEY,JSON.stringify(st));}catch(_){}
-  if(typeof _siAxRepaintAll==='function')_siAxRepaintAll();
-};
-window._siAxResetLt=function(){try{localStorage.removeItem(_SI_LT_KEY);}catch(_){}if(typeof _siAxRepaintAll==='function')_siAxRepaintAll();};
-let _siAxLtEdit=null,_siAxLtErr='';   // the article code whose lead-time editor is open (one at a time), and its message
-function _siAxLtWrite(map){try{if(Object.keys(map).length)localStorage.setItem(_SI_LT_ART_KEY,JSON.stringify(map));else localStorage.removeItem(_SI_LT_ART_KEY);}catch(_){}}
-// Repaints the explorer body only (no fetch), keeps the scroll position and puts focus back on the row's Edit button.
-function _siAxLtRepaint(focusCode,focusInput){
-  const sy=(typeof window!=='undefined'&&window.scrollY)||0;
-  if(document.getElementById('si-ax-body'))_siAxRepaintBody();else if(typeof _siAxRepaintAll==='function')_siAxRepaintAll();
-  try{
-    let t=null;
-    if(focusInput)t=document.querySelector('input[data-lt-input]');
-    else if(focusCode){const all=document.querySelectorAll('[data-lt-edit]');for(let i=0;i<all.length;i++)if(all[i].dataset&&all[i].dataset.code===focusCode){t=all[i];break;}}
-    if(t){t.focus({preventScroll:true});if(focusInput&&t.select)t.select();}
-  }catch(_){}
-  try{window.scrollTo(0,sy);}catch(_){}
-}
-window._siAxLtEdit=function(code){_siAxLtEdit=_siAxLtCode(code)||null;_siAxLtErr='';_siAxLtRepaint(null,true);};
-window._siAxLtCancel=function(code){_siAxLtEdit=null;_siAxLtErr='';_siAxLtRepaint(_siAxLtCode(code));};
-window._siAxSetLtArt=function(code,val){
-  const c=_siAxLtCode(code);if(!c)return false;
-  const map=_siAxLtArtStored();
-  if(val===''||val==null){delete map[c];}
-  else{const d=_siAxLtDays(val);if(d==null){_siAxLtEdit=c;_siAxLtErr='Enter a whole number of days from 1 to 365.';_siAxLtRepaint(null,true);return false;}map[c]=d;}
-  _siAxLtWrite(map);_siAxLtEdit=null;_siAxLtErr='';_siAxLtRepaint(c);return true;
-};
-window._siAxResetLtArt=function(code){
-  const c=_siAxLtCode(code);if(!c)return;
-  const map=_siAxLtArtStored();delete map[c];_siAxLtWrite(map);
-  if(_siAxLtEdit===c){_siAxLtEdit=null;_siAxLtErr='';}
-  _siAxLtRepaint(c);
-};
-window._siAxLtSave=function(el){
-  if(!el||!el.dataset)return;
-  const i=el.parentNode&&el.parentNode.querySelector?el.parentNode.querySelector('input[data-lt-input]'):null;
-  window._siAxSetLtArt(el.dataset.code,i?i.value:'');
-};
-window._siAxLtKey=function(ev,el){
-  if(!ev||!el)return;
-  if(ev.key==='Enter'){if(ev.preventDefault)ev.preventDefault();window._siAxSetLtArt(el.dataset.code,el.value);}
-  else if(ev.key==='Escape'){if(ev.preventDefault)ev.preventDefault();window._siAxLtCancel(el.dataset.code);}
-};
-// The "Lead time: 35 days · Edit" control. Every string is escaped; the code travels in a data attribute, never in a handler string.
-function _siAxLtCtlHtml(a){
-  const lt=_siAxLeadTime(a),code=_siAxLtCode(a&&a.code),ec=_siEsc(code);
-  if(!code)return'';
-  if(_siAxLtEdit===code){
-    return`<div class="si-lt-ctl editing"><label class="si-lt-l">Lead time <input type="number" min="1" max="365" step="1" inputmode="numeric" value="${lt.days}" data-lt-input="1" data-code="${ec}" onkeydown="window._siAxLtKey(event,this)" aria-label="Lead time in days for ${_siEsc(_siAxLabel(a))}"> days</label>
-      <button class="si-ax-btn" data-code="${ec}" onclick="window._siAxLtSave(this)">Save</button>
-      ${lt.article?`<button class="si-ax-btn" data-code="${ec}" onclick="window._siAxResetLtArt(this.dataset.code)">Reset to default</button>`:''}
-      <button class="si-ax-btn" data-code="${ec}" onclick="window._siAxLtCancel(this.dataset.code)">Cancel</button>
-      ${_siAxLtErr?`<div class="si-ax-note si-lt-err" role="alert" style="margin:0;flex-basis:100%">${_siEsc(_siAxLtErr)}</div>`:''}</div>`;
-  }
-  return`<div class="si-lt-ctl"><span class="si-lt-l" title="${_siEsc(lt.text)}">Lead time: ${lt.days} days</span>${lt.article?'<span class="si-lt-chip">custom</span>':''}<span class="si-ax-note" style="margin:0">· <button class="si-ax-btn si-lt-edit" data-lt-edit="1" data-code="${ec}" onclick="window._siAxLtEdit(this.dataset.code)">Edit</button></span></div>`;
-}
 // ── Demand pools: a percentile among articles of the same age band ───────────────────────
 function _siAxDemandOf(m){
   if(m.perInDay!=null)return{D:m.perInDay,fb:false};
@@ -4016,40 +3610,20 @@ function _siAxClassify(a){
   if(aboveP(T.steadyPct,T.absSteady))return out('steady',rankTxt+(inTxt?'; '+inTxt:'')+'.',Object.assign({near:'Solid from '+thr('solidPct','absSolid',dm.solidAt)+'.'},ex));
   return out('slow',rankTxt+(inTxt?'; '+inTxt:'')+'.',Object.assign({near:'Steady from '+thr('steadyPct','absSteady',dm.steadyAt)+'.',review:m.units<15&&(m.cover==null||m.cover>T.overCoverWeeks)},ex));
 }
-// What to do, from the class and the cover against the lead time. {key,label,text,lead} — key: reorder | risk | stuck | hold | markdown | watch | ok
+// What to do with one article: the shared count (Make next, Sell off) in one label and its reasons. key only colours the card: reorder | risk | stuck | hold | markdown | watch | ok
 function _siAxActionOf(a){
-  const c=_siAxClassify(a),m=_siAxStats(a),T=_SI_AX_SCORE,conf=_siAxConfidence(a),lt=_siAxLeadTime(a),ltw=lt.days/7;
-  const ltTxt='lead time '+lt.days+' days ('+(lt.article?lt.text:(lt.custom?'your setting':'default, unconfirmed'))+')';
-  const cov=m.cover,covTxt=_siAxCoverText(m);
-  const sizes=m.risk&&m.risk.length?m.risk.map(x=>x.size).join(', '):'';
-  const R=(key,label,text)=>({key,label,text,lead:lt});
-  if(c.cls==='early'||c.cls==='unrated')return R('watch','Watch',c.cls==='early'?'Not classed yet: too few counted days.':'Not classed: stock or pace data is missing.');
-  if(c.cls==='dead')return R('stuck','Stop / clear','Nothing sold in '+m.pace28Days+' days with '+a.onHand+' on hand: do not reorder; bundle, discount or clear.');
-  // nothing sold in 28 days and nothing on hand: no current demand to restock for
-  if(c.cls!=='dead'&&m.units28===0&&a.hasStock&&a.onHand===0)return R('watch','Out of stock, no recent sales','Sold nothing in the last '+m.pace28Days+' counted days and none is left: reorder only if you plan a re-run.');
-  if(c.cls==='constrained')return R('reorder','Reorder now','Out of stock on '+_siAxPct(1-(m.inRate==null?1:m.inRate))+' of measured days while demand beat the median; '+ltTxt+'.');
-  if(c.cls==='slow'){
-    if(conf.lvl===0)return R('watch','Review: little data',m.units+' units so far: too little to decide.');
-    if(m.days>=T.stopMinAgeDays&&(cov==null||cov>T.markdownCoverWeeks))return R('stuck','Stuck: markdown or stop',(cov==null?'No pace to divide stock by':covTxt+' of cover')+' after '+m.days+' counted days: mark down, then stop production if it does not move.');
-    if(cov==null||cov>T.markdownCoverWeeks)return R('markdown','Mark down',(cov==null?'No recent pace':covTxt+' of cover')+' at a slow rate: discount or promote; do not reorder.');
-    return R('watch','Watch','Slow but stock is low ('+covTxt+' of cover).');
-  }
-  // winner, solid, steady
-  if(cov!=null&&cov<ltw&&conf.lvl>0)return R('reorder','Reorder now',(cov===0?'Nothing left in stock':covTxt+' of cover')+' against a '+lt.days+'-day lead time: a batch started today arrives after the stock is gone ('+lt.text+').');
-  if((cov!=null&&cov<ltw+T.riskWeeks)||sizes)return R('risk','Stock-out risk',(sizes?'Size'+(m.risk.length===1?'':'s')+' '+sizes+' out and selling. ':'')+(cov!=null?covTxt+' of cover against a '+lt.days+'-day lead time.':'')+' Plan the next batch; '+ltTxt+'.');
-  if(cov!=null&&cov>T.overCoverWeeks)return R('hold','Hold, do not reorder',covTxt+' of cover: enough for now.');
-  return R('ok','No action',cov==null?'Cover unknown.':covTxt+' of cover, above the '+lt.days+'-day lead time.');
-}
-function _siAxLtArtListHtml(){
-  const m=_siAxLtArtStored(),codes=Object.keys(m).sort(_siSortNat);
-  let idx=null;try{idx=_siAxIndex();}catch(_){}
-  const rows=codes.map(c=>{const a=idx&&idx.map&&idx.map.get(c),nm=a?_siAxLabel(a):'';return`<div class="si-lt-row"><span>${nm?'<strong>'+_siEsc(nm)+'</strong> · ':''}${_siEsc(c)}</span><span class="si-ax-note" style="margin:0">${m[c]} days</span><button class="si-ax-btn" data-code="${_siEsc(c)}" onclick="window._siAxResetLtArt(this.dataset.code)">Reset</button></div>`;}).join('');
-  return`<div class="si-ax-lab" style="margin-top:12px">Articles with their own lead time (${codes.length})</div>${rows||'<div class="si-ax-note">None. Use Edit next to an article\u2019s lead time to set one; it is kept on this device only.</div>'}`;
-}
-function _siAxLtHtml(){
-  const st=_siAxLtStored();
-  const row=g=>{const v=Number(st[g]),cu=isFinite(v)&&v>=1&&v<=365;return`<label class="si-lt-row"><span>${_siEsc(_SI_LT_LABEL[g])}</span><input type="number" min="1" max="365" inputmode="numeric" value="${cu?v:_SI_LT_DEFAULT[g]}" onchange="window._siAxSetLt('${g}',this.value)" aria-label="Lead time in days, ${_siEsc(_SI_LT_LABEL[g])}"><span class="si-ax-note" style="margin:0">days · ${cu?'your setting':'default, unconfirmed'}</span></label>`;};
-  return`<div class="si-lt"><div class="si-ax-lab">Lead time (days from deciding to make it to having it in stock)</div>${['tops','heavy','other'].map(row).join('')}<div class="si-ax-note">These are starting guesses, kept on this device only. “Reorder now” means the cover is shorter than the lead time. <button class="si-ax-btn" onclick="window._siAxResetLt()">Reset to defaults</button></div>${_siAxLtArtListHtml()}</div>`;
+  const {b,it,no}=_siPlanOf(a.code),R=(key,label,text)=>({key,label,text:text||it.why.map(w=>w.t).join('. ')+'.',it:it||null}),n=x=>_siNaPcs(x);
+  if(no)return no.out.length?R('risk','Empty and selling, season missing',stkpOutText(no)+'. No quantity until it has a season.'):R('watch','No season yet','It has no season in the library, so what to make is not counted.');
+  if(!it)return b.wait?R('watch','Not counted yet','Restock count: '+b.why+'.'):R('watch','Not in the count','It is not on sale any more and none is left, or it is not a garment.');
+  if(it.ignored)return R('watch','Ignored','On the Ignored list, so it is in no list of the count.');
+  if(it.stock===null||it.pace===null)return R('watch','Not known');
+  if(it.isOrder)return R('reorder','Order '+n(it.make));
+  if(it.isPO)return it.live?R('reorder','Make '+n(it.make)):R('hold','Make '+n(it.make)+' for its season');
+  if(it.dead)return R('stuck','No sale for '+STK.dead+' days');
+  if(it.left>0)return R('markdown','Sell off: '+n(it.left)+' left over');
+  if(it.empty.length&&it.made)return R('risk','A size was empty all month');
+  if(it.isSmall)return R('watch',n(it.make)+' short, too few for a PO');
+  return it.live?R('ok','Nothing to do'):R('hold','Rests until its season');
 }
 function _siAxClassCounts(){
   const idx=_siAxIndex();if(idx.classCounts)return idx.classCounts;
@@ -4064,16 +3638,16 @@ const _SI_AX_DEFS=[
   {k:'net',label:'Net units',how:'units on lines that were neither refunded nor voided, in the counted window',use:'Volume: what actually moved. Always read it with the counted days beside it.',read:'Low can simply mean few live days; high can simply mean long exposure.',cav:'Orders refunded when synced are left out; later refunds and cancellations are not seen.'},
   {k:'void',label:'Voided units / void rate',how:'units on voided orders in the counted window; void rate = voided ÷ (net + voided + refunded units)',use:'A high rate points to a payment, fraud or cancellation problem on this article: investigate the orders. Voided units are kept out of net units, sell-through and pace.',read:'High: many orders were started and never paid or were cancelled. Near 0: normal.',cav:'financial_status is read when the order is synced, so later voids are not seen and the rate may understate.'},
   {k:'refund',label:'Refunded units',how:'units on orders that were already refunded when synced, in the counted window',use:'Returns review: a product that comes back often (quality, fit, sizing).',read:'High against net units: a return problem.',cav:'Later refunds are not synced, so this understates; partial refunds are not seen.'},
-  {k:'rate',label:'Units per week (live week rate)',how:'net units ÷ counted days × 7; when the article was out of stock on more than 10% of measured days, the headline figure is the in-stock pace (units on in-stock days ÷ in-stock days × 7) and the plain rate is printed beside it',use:'Compare products of different ages; decide what to reorder or stop.',read:'Low: slow or under-exposed. High: strong demand. Compare to the peer lines, not to zero.',cav:'Counted window only (later of live date and first synced order). Needs 7+ counted days.'},
-  {k:'st',label:'Sell-through %',how:'units sold ÷ (units sold + stock left at the end of the span)',use:'Reorder or mark down: how much of what was available has gone.',read:'Low: stock is not moving (markdown, stop). High: nearly everything gone (restock, or you were short).',cav:'Never above 100%. Span shown on screen; needs 7+ contiguous snapshot days. Stock lost without a sale (shrinkage, transfers) counts as sold; returns restocked count as unsold.'},
+  {k:'rate',label:'Units per week (live week rate)',how:'net units ÷ counted days × 7; when the article was out of stock on more than 10% of measured days, the headline figure is the in-stock pace (units on in-stock days ÷ in-stock days × 7) and the plain rate is printed beside it',use:'Compare products of different ages.',read:'Low: slow or under-exposed. High: strong demand. Compare to the peer lines, not to zero.',cav:'Counted window only (later of live date and first synced order). Needs 7+ counted days.'},
+  {k:'st',label:'Sell-through %',how:'units sold ÷ (units sold + stock left at the end of the span)',use:'How much of what was available has gone.',read:'Low: stock is not moving. High: nearly everything is gone.',cav:'Never above 100%. Span shown on screen; needs 7+ contiguous snapshot days. Stock lost without a sale (shrinkage, transfers) counts as sold; returns restocked count as unsold.'},
   {k:'inrate',label:'In-stock rate',how:'days in stock ÷ measured days (a day is out only when stock was 0 at the end of the day before and of that day)',use:'Separate “not selling” from “not available”.',read:'Low: sales are capped by availability, so velocity is understated. High: velocity is fair.',cav:'Only days with two snapshots are measured; article level (any size in stock counts).'},
-  {k:'perday',label:'Units per in-stock day',how:'units sold on in-stock days ÷ in-stock days',use:'True demand rate; compare launches and size up a reorder.',read:'Well above units per live week: the article was often out of stock.',cav:'Needs 7+ in-stock measured days. Sales on out-of-stock days are excluded.'},
+  {k:'perday',label:'Units per in-stock day',how:'units sold on in-stock days ÷ in-stock days',use:'True demand rate; compare launches.',read:'Well above units per live week: the article was often out of stock.',cav:'Needs 7+ in-stock measured days. Sales on out-of-stock days are excluded.'},
   {k:'out',label:'Stock-out days',how:'measured days with no stock (of measured days)',use:'Restock decisions and lost-sales review.',read:'High: availability, not demand, is the limit.',cav:'A count of measured days, never extrapolated to unmeasured ones.'},
-  {k:'cover',label:'Weeks of cover (stock lasts)',how:'on hand now ÷ weekly pace, where the pace is the in-stock pace of the last 12 weeks with recent weeks counting more (half-life 4 weeks); when fewer than 7 in-stock days exist, the plain 28-day pace. Shown as a range from the number of sales behind it, and as “more than 26 weeks” beyond that',use:'When to reorder, and what is overstocked.',read:'Under 4 weeks: reorder now. Above 26 weeks: overstock, markdown or hold (4 and 26 are labelled defaults).',cav:'Assumes the pace continues; a range, not a promise. With fewer than 10 sales behind it the range is wide and marked “rough”. Merchandise units per month are flat (the August spike was the sub-Rs-1 tip SKU, now left out).'},
+  {k:'cover',label:'Weeks of cover (stock lasts)',how:'on hand now ÷ weekly pace, where the pace is the in-stock pace of the last 12 weeks with recent weeks counting more (half-life 4 weeks); when fewer than 7 in-stock days exist, the plain 28-day pace. Shown as a range from the number of sales behind it, and as “more than 26 weeks” beyond that',use:'How long the stock on hand lasts.',read:'Low: it runs out soon. What to make or clear is not read from this: see To make and Left over, which know season, making time and open POs.',cav:'Assumes the pace continues; a range, not a promise. With fewer than 10 sales behind it the range is wide and marked “rough”. Merchandise units per month are flat (the August spike was the sub-Rs-1 tip SKU, now left out).'},
   {k:'mom',label:'Momentum',how:'last 28 days’ units against the 28 days before; shown as Rising or Fading only when the two periods together hold 20+ units and the gap is bigger than chance (95%), as Steady when they do and it is not, and as “too few sales to tell” otherwise',use:'Is demand rising or fading: scale up, hold or exit.',read:'Fading: watch before reordering. Rising: building.',cav:'Needs 56 counted days. The percentage is a detail, shown only beside a Rising or Fading word.'},
   {k:'share',label:'Share of category (last 28 days)',how:'the article’s units in the last 28 days ÷ all units of the same product type in the last 28 days',use:'Range planning: which products carry a category right now.',read:'High: a pillar of the category. Low: a niche.',cav:'The window is the same for every article, so a newcomer is not diluted by its age. The all-time share is shown beside it.'},
   {k:'curve',label:'Age-normalised curve',how:'cumulative units by weeks since each article’s live date (Compare ▸ Since launch ▸ Cumulative units), plus units in the first 28 days',use:'Compare launches fairly and set the opening buy for the next one.',read:'Steeper early curve: a stronger launch. Flattening: demand decaying.',cav:'Only weeks after the first synced order are drawn; the first-28-days figure needs the launch inside the data.'},
-  {k:'pace',label:'Last 28 days / week',how:'units in the last 28 counted days ÷ those days × 7',use:'Current pace for reorder quantity.',read:'Compare with units per live week: higher means speeding up.',cav:'Needs 7+ counted days.'},
+  {k:'pace',label:'Last 28 days / week',how:'units in the last 28 counted days ÷ those days × 7',use:'Current pace.',read:'Compare with units per live week: higher means speeding up.',cav:'Needs 7+ counted days.'},
   {k:'recv',label:'Received (est.)',how:'sum over the span of max(0, stock change + units sold) per day',use:'Checks restocks and returns landing.',read:'Zero while stock rose little: nothing was received.',cav:'Net of returns, adjustments and transfers.'},
   {k:'avl',label:'Sizes in stock',how:'sizes with stock above 0 ÷ sizes carried, now and a week ago',use:'Size-run health: broken runs lose sales.',read:'Falling count: the run is breaking.',cav:'Two points in time.'},
   {k:'risk',label:'Lost-sales risk',how:'sizes with 0 on hand that sold in the last 28 days',use:'Which sizes to restock first.',read:'Any size listed is demand being turned away.',cav:'A flag, not a quantity of lost sales.'},
@@ -4658,7 +4232,6 @@ function _siAxScorecardHtml(arts){
    <tr><td>Steady</td><td>demand at or above p${Math.round(T.steadyPct*100)}</td></tr>
    <tr><td>Slow</td><td>below p${Math.round(T.steadyPct*100)}; “Review: little data” when confidence is Low</td></tr></tbody></table>
    <div class="si-ax-note">Percentiles are taken among classed articles of similar age (bands from ${T.ageBands.join(', ')} counted days; a band under ${T.poolMin} articles merges into the next). A pool under ${T.poolMin} uses fixed bands: Winner ${T.absWinner}, Solid ${T.absSolid}, Steady ${T.absSteady} units per in-stock day.</div>
-   ${_siAxLtHtml()}
    <div class="si-ax-note">A clause whose metric is “—” is skipped (never passed) and the row says “partly unverified”. These are vendor-style conventions, not validated with the business. Merchandise units per month are flat (the August spike in raw data was the sub-Rs-1 tip SKU, which is left out).</div></details>`;
   let counts='';
   if(_siHistState==='ok'){const c=_siAxClassCounts();counts=`<div class="si-ax-note">All ${Object.keys(c).reduce((t,k)=>t+c[k],0)} articles with sales or stock: ${['winner','solid','steady','constrained','slow','dead','early','unrated'].filter(k=>c[k]).map(k=>c[k]+' '+_SI_AX_CLASSES[k].label).join(' · ')}.</div>`;}
@@ -4676,7 +4249,7 @@ function _siAxDefsHtml(){
 // ── Search mode: one article ────────────────────────────────────────
 // ── Stock vs sales timeline (one article) ───────────────────────────
 // Everything here reads data already in memory: the cleaned daily sales on the article (a.daily), the per-article
-// on-hand map of the bounded snapshot read (_siHist.byCode) and the lead time. No Firestore read. Every decision is a
+// on-hand map of the bounded snapshot read (_siHist.byCode) and the shared count's making time. No Firestore read. Every decision is a
 // pure function (_siAxTimeline, _siAxTlWindow, _siAxTlSummary, _siAxTlReadout, _siAxTlCoverage, _siAxTlColumns) so
 // the chart, the readout and the tables cannot disagree. Rules: docs/UNITS_METRICS.md §3c.
 const _SI_TL={
@@ -4790,7 +4363,7 @@ function _siAxTlSummary(tl,range,lt){
   tl.events.forEach(e=>{if(e.i>=w.i0&&e.i<=w.i1){o.restocks.n++;o.restocks.units+=e.resid;if(e.strong)o.restocks.strong++;}});
   if(lt&&lt.days>0&&tl.to){
     const tn=_siAxDayNum(tl.to);
-    o.lt={days:lt.days,text:lt.text,placed:_siAxDayStr(tn-lt.days),lands:tl.to,
+    o.lt={days:lt.days,placed:_siAxDayStr(tn-lt.days),lands:tl.to,
       latest:o.runs.length?{from:o.runs[o.runs.length-1].from,orderBy:_siAxDayStr(_siAxDayNum(o.runs[o.runs.length-1].from)-lt.days)}:null};
   }
   return o;
@@ -4820,8 +4393,8 @@ function _siAxTlReadout(sum,hasStock){
   if(sum.restocks.n>0)L.push(sum.restocks.n+' restock'+(sum.restocks.n===1?'':'s')+' inferred from stock jumps (about '+sum.restocks.units+' units in total). Inferred from stock minus sales, not from receipts.');
   else L.push('No restock detected in this view.');
   if(sum.lt){
-    let t='Lead time '+sum.lt.days+' days ('+sum.lt.text+'): an order placed on '+f(sum.lt.placed)+' would land today.';
-    if(sum.lt.latest)t+=' The latest out-of-stock stretch began '+f(sum.lt.latest.from)+'; to land by then an order had to be placed by '+f(sum.lt.latest.orderBy)+'.';
+    let t='Making takes '+sum.lt.days+' days: a PO placed on '+f(sum.lt.placed)+' would land today.';
+    if(sum.lt.latest)t+=' The latest out-of-stock stretch began '+f(sum.lt.latest.from)+'; to land by then a PO had to be placed by '+f(sum.lt.latest.orderBy)+'.';
     L.push(t);
   }
   return L;
@@ -4939,7 +4512,7 @@ function _siAxTlChartHtml(tl,res,range,lt){
       return`<i class="si-tl-rs ${o.c.rsStrong?'strong':'weak'}" style="left:${left}%;bottom:${bot}%"></i>`+(labelled.has(o.i)&&n<=130?`<span class="si-tl-rl${(o.i+0.5)/n>0.8?' l':''}" style="left:${left}%;bottom:${bot}%">+${o.c.rsUnits}</span>`:'');
     }).join('');
   }
-  // lead-time marker: where an order placed (today - lead time) would land today
+  // making-time marker: a PO placed on that day (today - making time) would land today
   let ltHtml='';
   if(hasStock&&lt&&lt.days>0){
     const placed=_siAxDayStr(_siAxDayNum(tl.to)-lt.days);
@@ -4947,7 +4520,7 @@ function _siAxTlChartHtml(tl,res,range,lt){
     if(res==='week'){const b=_siAxBucketStart(placed,'week');idx=cols.findIndex(c=>c.d===b);}else idx=cols.findIndex(c=>c.d===placed);
     if(idx>=0){
       const left=((idx+0.5)/n*100).toFixed(2),flip=(idx+0.5)/n>0.5;
-      ltHtml=`<i class="si-tl-lt" style="left:${left}%"></i><span class="si-tl-ltl${flip?' flip':''}" style="${flip?'right:'+(100-(idx+0.5)/n*100+0.8).toFixed(2):'left:'+((idx+0.5)/n*100+0.8).toFixed(2)}%">order here lands today</span>`;
+      ltHtml=`<i class="si-tl-lt" style="left:${left}%"></i><span class="si-tl-ltl${flip?' flip':''}" style="${flip?'right:'+(100-(idx+0.5)/n*100+0.8).toFixed(2):'left:'+((idx+0.5)/n*100+0.8).toFixed(2)}%">a PO here lands today</span>`;
     }
   }
   // sales bars
@@ -5008,7 +4581,7 @@ function _siAxTlRunsTable(sum){
     const lost=r.est?(r.est.lo===r.est.hi?'~'+Math.round(r.nWin*r.est.lo):Math.round(r.nWin*r.est.lo)+'–'+Math.round(r.nWin*r.est.hi)):'—';
     return`<tr><td>${f(r.from)}${r.leftCensored?' <span class="si-ax-flag" title="Began before the stock history starts or at a gap, so the true start is unknown">or earlier</span>':''}</td><td>${r.open?'still out':f(r.to)}</td><td>${r.days}${r.nWin<r.days?` <span class="si-ax-note" style="display:inline;margin:0">(${r.nWin} in this view)</span>`:''}</td><td>${r.sold}</td><td>${_siEsc(lost)}${r.est?'':` <span class="si-ax-flag" title="${_siEsc(r.why)}">not estimated</span>`}</td><td>${sum.lt?f(_siAxDayStr(_siAxDayNum(r.from)-sum.lt.days)):'—'}</td></tr>`;
   }).join('');
-  return`<div class="si-tl-tbl"><table class="cut-table"><thead><tr><th>Out from</th><th>Back on</th><th>Days out</th><th>Sold at zero stock</th><th>Est. lost units</th><th>Order by${sum.lt?' ('+sum.lt.days+' d lead)':''}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  return`<div class="si-tl-tbl"><table class="cut-table"><thead><tr><th>Out from</th><th>Back on</th><th>Days out</th><th>Sold at zero stock</th><th>Est. lost units</th><th>Order by${sum.lt?' ('+sum.lt.days+' d making)':''}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 function _siAxTlDataTable(tl,res,range){
   const cols=_siAxTlColumns(tl,res,range);
@@ -5019,7 +4592,7 @@ function _siAxTlDataTable(tl,res,range){
 function _siAxTlCardHtml(a){
   const idx=_siAxIndex(),H=_siHist&&_siHist.byCode?_siHist:null;
   const cov=idx.cov||'';
-  const lt=_siAxLeadTime(a);
+  const x=_siPlanOf(a.code),lt=(x.it||x.no||{}).making||null;   // null = not counted now, so no marker
   const tl=_siAxTimeline(a,H,{from:cov||(H&&H.from)||'',to:_siPktDate(0)});
   const res=_siAxTlRes,range=_siAxTlRange;
   const btn=(kind,v,l,cur)=>`<button class="si-ax-btn${cur===v?' on':''}" aria-pressed="${cur===v}" onclick="window._siAxTlSet('${kind}','${v}')">${_siEsc(l)}</button>`;
@@ -5030,7 +4603,7 @@ function _siAxTlCardHtml(a){
   const pre=(state==='loading'||state==='idle')?`<div class="si-ax-note" role="status">Stock history is still loading, so only sales are drawn for now.</div>`:(state==='error'?`<div class="si-ax-note" role="alert" style="color:var(--accent-urgent);font-weight:600">Stock history could not be read, so only sales are drawn. <button class="si-ax-btn" onclick="window._siAxRetryHistory()">Retry</button></div>`:'');
   const read=_siAxTlReadout(sum,tl.hasStock).map(t=>`<li>${_siEsc(t)}</li>`).join('');
   const cap=_siAxTlCoverage(tl,H,cov,range).map(t=>`<div>${_siEsc(t)}</div>`).join('');
-  const legend=`<div class="si-tl-legend"><span><i class="k stock"></i>Stock on hand</span><span><i class="k out"></i>Out of stock</span><span><i class="k bar"></i>Units sold</span><span><i class="k zero"></i>Sold at zero stock</span><span><i class="k rs"></i>Restock (inferred; hollow = small)</span><span><i class="k lt"></i>Lead time</span></div>`;
+  const legend=`<div class="si-tl-legend"><span><i class="k stock"></i>Stock on hand</span><span><i class="k out"></i>Out of stock</span><span><i class="k bar"></i>Units sold</span><span><i class="k zero"></i>Sold at zero stock</span><span><i class="k rs"></i>Restock (inferred; hollow = small)</span>${lt?'<span><i class="k lt"></i>Making time</span>':''}</div>`;
   return`<div class="card si-tl" id="si-tl"><div class="card-title">Stock vs sales</div>${bar}${pre}
     <ul class="si-tl-read">${read}</ul>${legend}${_siAxTlChartHtml(tl,res,range,lt)}
     ${_siAxTlRunsTable(sum)}${_siAxTlDataTable(tl,res,range)}
@@ -5040,18 +4613,10 @@ function _siAxTlCardHtml(a){
 // ── Sizes card (one article): the size panel ────────────────────────
 // Per size: stock now and a week ago, units sold (28 days, counted window), the size's share of the article's SALES (the sales
 // curve) against its share of the article's STOCK (the stock curve), weeks of cover at the size's 28-day pace and a status chip.
-// Rows come from _siAxStats(a).sizeRows and the states from _siNaSizeRows, so this card and the Needs Attention tab agree. No read.
-// Per-size stock HISTORY is not loaded (history is per article), so there is no per-size in-stock pace: cover uses the 28-day pace of
-// the size and is "at most" when the size was out for part of the window. Missing is never 0 ("—").
-const _SI_SZ={shrinkK:6,floor:0.03,floorMinSold:3,minTotal:30,gapShare:0.10,overMinStock:8,overMix:2,overCoverWeeks:12};
+// Rows come from _siAxStats(a).sizeRows and the states from _siNaSizeRows, so this card and the situation pages agree. How long a size lasts and what to make of it come from the shared count. No read. Missing is never 0 ("—").
+const _SI_SZ={shrinkK:6,gapShare:0.10,overMinStock:8,overMix:2,overCoverWeeks:12};
 const _SI_SZ_CHIPS={out:{l:'Out and selling',g:'▲'},thin:{l:'Thin',g:'▼'},fine:{l:'Fine',g:'●'},over:{l:'Over-stocked vs demand',g:'■'},none:{l:'No sales',g:'○'},nodata:{l:'No stock data',g:'–'}};
 function _siAxSizeJoin(a){return a.length<=1?(a[0]||''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];}
-// shares (sum 1) -> integers summing to `total` by largest remainder (ties: earlier index)
-function _siAxRoundShares(sh,total){
-  const raw=sh.map(x=>Math.max(0,x)*total),fl=raw.map(Math.floor);let left=total-fl.reduce((s,v)=>s+v,0);
-  raw.map((v,i)=>[v-fl[i],i]).sort((p,q)=>(q[0]-p[0])||(p[1]-q[1])).forEach(p=>{if(left>0){fl[p[1]]++;left--;}});
-  return fl;
-}
 // The sales curve: last 28 days blended with lifetime. A size with few recent units leans on its lifetime share
 // (weight recent/(recent+K), K=6), then the blend is renormalised to 100%. null with no sales at all.
 function _siAxSizeCurve(rows){
@@ -5077,7 +4642,7 @@ function _siAxSizeStatus(r,st,salesShare,stockShare){
   return'fine';
 }
 // Pure: sizeRows (+ the Needs Attention states) -> table rows, curves, the readout and the status of every size.
-function _siAxSizePanelCalc(sizeRows,naRows,leadDays){
+function _siAxSizePanelCalc(sizeRows,naRows){
   const na={};(naRows||[]).forEach(x=>{na[x.size]=x;});
   const rows=(sizeRows||[]).filter(s=>s.stock!=null||s.sold>0).sort((x,y)=>_siSortCmpSize(x.size,y.size));
   const sc=_siAxSizeCurve(rows);
@@ -5105,57 +4670,25 @@ function _siAxSizeReadout(rows,hasStock,stockTot){
   if(!part.length){const g=Math.max(...rows.filter(r=>r.salesShare!=null&&r.stockShare!=null).map(r=>Math.abs(r.salesShare-r.stockShare)));return'The stock mix is close to the sales mix (no size is more than '+Math.round(G*100)+' points off; the largest gap is '+Math.round(g*100)+' points).';}
   const s=part.join('; ');return s.charAt(0).toUpperCase()+s.slice(1)+'.';
 }
-// Suggested size split of the NEXT batch, proportional to the sales curve (real sizes only). A size that sold 3+ units gets at
-// least 3%; a size with no sales gets 0. Refused under 30 counted units or with fewer than two sizes that sold. Percent and units
-// both sum exactly (largest remainder). total (units) is optional: the Explorer's reorder guide, never invented here.
-function _siAxSizeSplit(sizeRows,total){
-  const el=(sizeRows||[]).filter(s=>!/^unknown$/i.test(s.size)&&(s.sold||0)>0).sort((x,y)=>_siSortCmpSize(x.size,y.size));
-  const L=el.reduce((s,r)=>s+r.sold,0);
-  if(el.length<2)return{ok:false,why:'Fewer than two sizes have sold, so there is no size split to suggest.'};
-  if(L<_SI_SZ.minTotal)return{ok:false,why:'Only '+L+' units are counted for this article (the split needs '+_SI_SZ.minTotal+'+), so a split would be guesswork.'};
-  let sh=_siAxSizeCurve(el).shares;
-  const floored=new Array(el.length).fill(false);
-  for(let it=0;it<6;it++){
-    let fl=0;const need=[];
-    el.forEach((r,i)=>{if(r.sold>=_SI_SZ.floorMinSold&&(floored[i]||sh[i]<_SI_SZ.floor)){floored[i]=true;fl++;}});
-    const rest=1-fl*_SI_SZ.floor,other=sh.reduce((s,v,i)=>s+(floored[i]?0:v),0);
-    const nx=sh.map((v,i)=>floored[i]?_SI_SZ.floor:(other>0?v/other*rest:0));
-    const same=nx.every((v,i)=>Math.abs(v-sh[i])<1e-12);sh=nx;if(same)break;
-  }
-  const pct=_siAxRoundShares(sh,100),units=(total!=null&&total>0)?_siAxRoundShares(sh,total):null;
-  return{ok:true,rows:el.map((r,i)=>({size:r.size,share:sh[i],pct:pct[i],units:units?units[i]:null})),total:total!=null&&total>0?total:null,sold:L};
-}
-function _siAxSizeGuide(a,m){
-  const lt=_siAxLeadTime(a),c=_siAxClassify(a),act=_siAxActionOf(a);
-  const pd=_siNaPerDay(m),qty=a.hasStock&&pd!=null?_siNaQty(pd,lt.days,a.onHand,c.cls):null;
-  return{qty,lt,cls:c.cls,act};
-}
 function _siAxSizesCardHtml(a){
-  const m=_siAxStats(a),g=_siAxSizeGuide(a,m);
-  const calc=_siAxSizePanelCalc(m.sizeRows,_siNaSizeRows(m,g.lt.days),g.lt.days);
+  const m=_siAxStats(a),{it,no}=_siPlanOf(a.code),x=it||no;
+  const calc=_siAxSizePanelCalc(m.sizeRows,_siNaSizeRows(m,x&&x.sizes));
   if(!calc.rows.length)return`<div class="card si-sz" id="si-sz"><div class="card-title">Sizes</div><div class="si-ax-empty">No sizes are recorded for this article yet.</div></div>`;
   const mx=Math.max(0.0001,...calc.rows.map(r=>Math.max(r.salesShare||0,r.stockShare||0)));
   const p=v=>v==null?'—':Math.round(v*100)+'%';
   const bar=(cls,v)=>`<span class="si-sz-line"><span class="si-sz-bar ${cls}" aria-hidden="true"><i style="width:${v==null?0:(v/mx*100).toFixed(1)}%"></i></span><span class="si-sz-n">${cls==='s'?'sales ':'stock '}${p(v)}</span></span>`;
   const body=calc.rows.map(r=>`<tr><td class="si-sz-h"><b>${_siEsc(r.size)}</b></td><td data-l="On hand">${r.stock!=null?r.stock:'—'}</td><td data-l="A week ago">${r.prev!=null?r.prev:'—'}</td><td data-l="Sold 28 d">${r.recent}</td><td data-l="Sold (counted)">${r.sold}</td>
     <td class="si-sz-mix" data-l="Sales vs stock share">${bar('s',r.salesShare)}${bar('k',r.stockShare)}</td>
-    <td data-l="Cover">${r.coverWeeks==null?'—':_siEsc(_siAxNum(r.coverWeeks,1))+' wk'}</td>
+    <td data-l="Lasts">${r.coverWeeks==null?'—':_siEsc(_siAxNum(r.coverWeeks,1))+' wk'}</td>
     <td data-l="Status"><span class="si-sz-chip ${r.key}"><i aria-hidden="true">${r.glyph}</i>${_siEsc(r.label)}</span></td></tr>`).join('');
-  const table=`<div class="si-sz-wrap"><table class="cut-table si-sz-tbl"><thead><tr><th>Size</th><th>On hand</th><th>A week ago</th><th>Sold 28 d</th><th>Sold (counted)</th><th>Sales vs stock share</th><th title="on hand ÷ the size's 28-day weekly pace">Cover</th><th>Status</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  const table=`<div class="si-sz-wrap"><table class="cut-table si-sz-tbl"><thead><tr><th>Size</th><th>On hand</th><th>A week ago</th><th>Sold 28 d</th><th>Sold (counted)</th><th>Sales vs stock share</th><th title="on hand ÷ what the size sells a day while it is in stock">Lasts</th><th>Status</th></tr></thead><tbody>${body}</tbody></table></div>`;
   const legend=`<div class="si-tl-legend"><span><i class="k szs"></i>Sales curve${calc.basis?' ('+_siEsc(calc.basis)+')':''}</span><span><i class="k szk"></i>Stock curve (today)</span></div>`;
-  const sp=_siAxSizeSplit(m.sizeRows,g.qty?g.qty.hi:null);
-  let split;
-  if(!sp.ok)split=`<div class="si-sz-split"><div class="si-sz-sh">Suggested split for the next batch</div><div class="si-ax-note">${_siEsc(sp.why)}</div></div>`;
-  else{
-    const items=sp.rows.map(r=>`<span class="si-sz-sp"><b>${_siEsc(r.size)}</b> ${r.pct}%${r.units!=null?' · '+r.units+' units':''}</span>`).join('');
-    const tot=sp.total?`Reorder guide for the whole batch: ${g.qty.lo}–${g.qty.hi} units (this article's Needs Attention figure: demand over the lead time plus ${g.qty.target} days of cover, rounded up to a pack of 12). The units above split the high end, ${g.qty.hi}.`:'Set the total in your PO: no reorder size guide applies to this article right now.';
-    const warn=(g.act&&(g.act.key==='stuck'||g.act.key==='hold'||g.act.key==='markdown'))?` The verdict above says do not reorder now (${_siEsc(g.act.label)}); this split only matters if you do cut it.`:'';
-    split=`<div class="si-sz-split"><div class="si-sz-sh">Suggested split for the next batch <span class="si-sz-tag">suggestion, not an order</span></div><div class="si-sz-sps">${items}</div>
-      <div class="si-ax-note">${_siEsc(tot)}${warn}</div>
-      <div class="si-ax-note">How it is worked out: each size's share of the sales curve (last 28 days blended with lifetime; a size with few recent units leans on its lifetime share), at least ${Math.round(_SI_SZ.floor*100)}% for a size that sold ${_SI_SZ.floorMinSold}+ units, none for a size that sold nothing. Stock on hand is not netted off. Sizes that are out are probably under-counted, because nothing can be sold at zero stock. Based on ${sp.sold} counted units.</div></div>`;
-  }
+  // the next batch: pieces of every size as Make next counts them
+  const act=_siAxActionOf(a),mk=it&&!it.ignored&&it.make>0,sizes=mk?it.sizes.filter(z=>z.make>0):[];
+  const split=`<div class="si-sz-split"><div class="si-sz-sh">${it&&it.buy?'To order':'To make'}${mk?': '+_siNaPcs(it.make):''}</div>${sizes.length?`<div class="si-sz-sps">${sizes.map(z=>`<span class="si-sz-sp"><b>${_siEsc(z.z)}</b> ${_siFmt(z.make)}</span>`).join('')}</div>`:''}
+    <div class="si-ax-note">${mk?`${it.care!=null&&it.care<it.make?`Careful count ${_siFmt(it.care)}. `:''}Counted for ${it.days.cover} days with a making time of ${it.making.days} days; stock on hand and open POs are taken off.${it.isSmall?` Fewer than ${STK.minPO}, so not a PO of its own.`:''}`:_siEsc(act.label+(act.text?': '+act.text:''))}</div></div>`;
   return`<div class="card si-sz" id="si-sz"><div class="card-title">Sizes</div><div class="si-sz-read" role="status">${_siEsc(calc.readout)}</div>${legend}${table}${split}
-    <div class="si-ax-note">Status: Out and selling = none left, sold in the last 28 days. Thin = under ${_SI_NA.sizeThinDays} days of cover with ${_SI_NA.sizeThinUnits}+ units sold in 28 days (the same rule as Needs Attention). Over-stocked vs demand = more than ${_SI_NA.overCoverWeeks} weeks of cover, or ${_SI_SZ.overMix}× its sales share in stock with ${_SI_SZ.overMinStock}+ units and over ${_SI_SZ.overCoverWeeks} weeks of cover. Cover is on hand ÷ the size's 28-day weekly pace (the stock history is per article, so a size's own in-stock pace is not known: cover is an at-most figure for a size that was out part of the window). Returns are not synced, so sales run a little high. Colour is not split: an article here is one colour.</div></div>`;
+    <div class="si-ax-note">Status: Out and selling = none left, sold in the last 28 days. Thin = under ${_SI_NA.sizeThinDays} days of cover with ${_SI_NA.sizeThinUnits}+ units sold in 28 days (the same rule as Needs Attention). Over-stocked vs demand = more than ${_SI_NA.overCoverWeeks} weeks of cover, or ${_SI_SZ.overMix}× its sales share in stock with ${_SI_SZ.overMinStock}+ units and over ${_SI_SZ.overCoverWeeks} weeks of cover. Lasts is on hand ÷ what the size sells a day over its last 30 days in stock, the pace of Make next; — means it is not counted now. Colour is not split: an article here is one colour.</div></div>`;
 }
 
 function _siAxSearchBody(){
@@ -5198,18 +4731,18 @@ function _siAxSearchBody(){
     {key:'u',label:'Units',type:'num',get:r=>r[1].u,cell:r=>`<td>${r[1].u}</td>`}
   ].concat(_siMoneyHidden()?[]:[{key:'r',label:'Revenue',type:'num',get:r=>a.hasPrice?r[1].r:null,cell:r=>`<td>${a.hasPrice?_siEsc(_siPKR(Math.round(r[1].r))):'—'}</td>`}]),rows,{def:{key:'b',dir:-1},defText:'newest first',ties:[{get:r=>r[1].u,type:'num',dir:-1}]})+`</div>`:'';
   const cat=_siEsc(a.category||'no category');
-  const vc=_siAxClassify(a),va=_siAxActionOf(a),vconf=_siAxConfidence(a);
+  const vc=_siAxClassify(a),va=_siAxActionOf(a),vconf=_siAxConfidence(a),po=_siPlanOf(a.code),shared=po.it||po.no,lasts=_siPlanLasts(shared);
   const verdictHtml=`<div class="card si-verdict act-${va.key}"><div class="si-vd-top"><span class="si-vd-act">${_siEsc(va.label)}</span><span class="si-pc-chip cls-${vc.cls}"><i class="si-pc-key cls-${vc.cls}"></i>${_siEsc(vc.label)}</span>${_siAxConfChip(vconf)}</div>
     <div class="si-vd-text">${_siEsc(va.text)}</div>
-    ${_siPoVerdictHtml(a,va)}
-    <div class="si-vd-lt">${_siAxLtCtlHtml(a)}</div>
+    ${_siPoVerdictHtml(a)}
+    ${va.it&&_siPlanCan()&&!va.it.ignored&&(va.it.make>0||va.it.left>0)?`<div><a href="#inventory/${va.it.make>0?'make/now':'sell/end'}/p/${encodeURIComponent(a.code)}">${va.it.make>0?'Open in Make next':'Open in Sell off'}</a></div>`:''}
     <div class="si-ax-note" style="margin:4px 0 0">${_siEsc(vc.rule)}${vc.near?' '+_siEsc(vc.near):''}${vc.unverified?' (partly unverified)':''}</div></div>`;
   return`<div class="card"><div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
     <div style="flex:1 1 220px;min-width:0;display:flex;gap:12px;align-items:center">${_siAxThumb(a.code,64,a.name)}<div style="min-width:0"><div style="font-size:18px;font-weight:700">${_siEsc(a.name)}</div><div class="si-ax-note" style="margin:2px 0 0">${_siEsc(a.color||'—')} · ${_siEsc(a.code)} · ${cat} · ${a.skus.size} SKU${a.skus.size===1?'':'s'}</div></div></div>
-    <button class="si-ax-btn${_siAxHintOn()?' si-ax-hint':''}" data-code="${_siEsc(a.code)}" onclick="window._siAxOvCompare(this.dataset.code)">+ Compare</button><button class="si-ax-btn" onclick="window._siAxSetMode('overview')">Overview</button><button class="si-ax-btn" onclick="window._siAxClear()">Pick another</button>${_siIgBtnHtml(a.code)}</div>${_siIgnored(a.code)?`<div style="flex-basis:100%">${_siIgChipHtml(a.code)}</div>`:''}${_siSeasonCtlHtml(a.code)}</div>
+    <button class="si-ax-btn${_siAxHintOn()?' si-ax-hint':''}" data-code="${_siEsc(a.code)}" onclick="window._siAxOvCompare(this.dataset.code)">+ Compare</button><button class="si-ax-btn" onclick="window._siAxSetMode('overview')">Overview</button><button class="si-ax-btn" onclick="window._siAxClear()">Pick another</button>${_siIgBtnHtml(a.code)}</div>${_siIgnored(a.code)?`<div style="flex-basis:100%">${_siIgChipHtml(a.code)}</div>`:''}${_siSeasonLine(a.code)}</div>
   ${verdictHtml}
   <div class="si-ax-kpis si-ax-head6">${kpi('Units per week',_siAxNum(m.paceHead),m.paceHead!=null?(m.paceHeadBasis==='in stock'?'while in stock — sold out '+m.outDays+' of '+m.measured+' days, so real demand is higher (plain rate '+_siAxNum(m.rateWeek)+')':_siEsc(win)):'needs 7+ counted days','rate')}
-    ${kpi('Stock lasts',_siEsc(_siAxCoverText(m)),m.cover!=null?_siEsc(_siAxCoverNote(m)):(!a.hasStock?'no stock data':'no pace to divide by'),'cover')}
+    ${lasts?kpi('Stock lasts',_siEsc(lasts),'at '+_siAxNum(shared.pace)+' a day, its last 30 days in stock'):kpi('Stock lasts',_siEsc(_siAxCoverText(m)),m.cover!=null?_siEsc(_siAxCoverNote(m)):(!a.hasStock?'no stock data':'no pace to divide by'),'cover')}
     ${kpi('On hand',a.hasStock?a.onHand:'—',a.hasStock?'today\'s snapshot':'not in snapshot')}
     ${kpi('In-stock rate',_siAxPct(m.inRate),m.inRate!=null?m.inDays+' of '+m.measured+' measured days in stock':_siEsc(why),'inrate')}
     ${kpi('Momentum',_siEsc(_siAxMomText(m)),m.momWord&&m.momentum!=null?(m.momentum>=0?'up ':'down ')+_siAxPct(Math.abs(m.momentum))+' · last 28 d vs the 28 d before':'last 28 d vs the 28 d before','mom')}
@@ -5240,7 +4773,7 @@ function _siAxSearchBody(){
     ${kpi('In-stock rate',_siAxPct(m.inRate),m.inRate!=null?m.inDays+' of '+m.measured+' measured days in stock':_siEsc(why),'inrate')}
     ${kpi('Units per in-stock day',_siAxNum(m.perInDay,2),m.perInDay!=null?'vs '+_siAxNum(m.rateWeek!=null?m.rateWeek/7:null,2)+' per live day':_siEsc(why),'perday')}
     ${kpi('Stock-out days',m.outDays!=null?m.outDays:'—',m.outDays!=null?'of '+m.measured+' measured days':_siEsc(why),'out')}
-    ${kpi('Stock lasts',_siEsc(_siAxCoverText(m)),m.cover!=null?_siEsc(_siAxCoverNote(m)):(!a.hasStock?'no stock data':'no pace to divide by'),'cover')}
+    ${lasts?kpi('Stock lasts',_siEsc(lasts),'at '+_siAxNum(shared.pace)+' a day, its last 30 days in stock'):kpi('Stock lasts',_siEsc(_siAxCoverText(m)),m.cover!=null?_siEsc(_siAxCoverNote(m)):(!a.hasStock?'no stock data':'no pace to divide by'),'cover')}
     ${kpi('Momentum',_siEsc(_siAxMomText(m)),m.momWord&&m.momentum!=null?(m.momentum>=0?'up ':'down ')+_siAxPct(Math.abs(m.momentum))+' · last 28 d vs the 28 d before':'last 28 d vs the 28 d before','mom')}
     ${kpi('Share of category',_siAxPct(m.catShare28),a.category?'of '+_siEsc(a.category)+' units, last 28 days (all time '+_siAxPct(m.catShare)+')':'no category','share')}
     ${kpi('First 4 weeks',m.first4!=null?m.first4:'—',m.first4!=null?'units, first 28 days live':'launch not in counted data','first4')}
@@ -5367,63 +4900,30 @@ function _siAxMonthsHtml(arts,M){
   return`<div class="si-ax-months">${mt.tiles.map(tile).join('')}</div>`;
 }
 
-// ── Overview: four questions, no typing ─────────────────────────────────────
-const _SI_OV_TILES=[
-  {k:'reorder',l:'Reorder now',sub:'cover shorter than the lead time, or out of stock while in demand',what:'These will sell out before a new batch can arrive. Order or re-cut them today.'},
-  {k:'risk',l:'Stock-out risk',sub:'a size is out and selling, or cover is within 2 weeks of the lead time',what:'A size is out or cover is close to the lead time. Cut the missing sizes before they stall.'},
-  {k:'stuck',l:'Stuck / stop',sub:'no sale in 28 days, or slow with a lot of cover',what:'Stock that is not selling. Stop reordering; promote, bundle or mark down.'},
-  {k:'winner',l:'Winners',sub:'top demand, in stock, 30+ units: protect these',what:'Your best sellers. Keep them in stock and keep the push on them.'}
-];
+// ── Overview: the winners, no typing. What to make and what to clear is in Make next and Sell off ──
 function _siAxOvRows(){
-  const idx=_siAxIndex();
-  return _siAxFLive().filter(a=>(a.units>0||a.hasStock)&&(!_siAxOvCat||(a.category||'Unknown')===_siAxOvCat)).map(a=>{
-    const m=_siAxStats(a),c=_siAxClassify(a),act=_siAxActionOf(a);
-    return{a,m,c,act};
-  });
-}
-function _siAxOvIn(r,k){
-  if(k==='reorder')return r.act.key==='reorder';
-  if(k==='risk')return r.c.cls!=='dead'&&r.c.cls!=='early'&&r.c.cls!=='unrated'&&(r.act.key==='risk'||(r.m.risk&&r.m.risk.length>0&&r.act.key!=='reorder'));
-  if(k==='stuck')return r.act.key==='stuck'||r.act.key==='markdown';
-  if(k==='winner')return r.c.cls==='winner';
-  return false;
-}
-function _siAxOvSort(k){
-  const cov=r=>r.m.cover==null?(r.a.hasStock&&r.a.onHand===0?-1:1e9):r.m.cover;
-  if(k==='reorder')return(x,y)=>cov(x)-cov(y)||(y.m.units-x.m.units);
-  if(k==='risk')return(x,y)=>(y.m.risk?y.m.risk.length:0)-(x.m.risk?x.m.risk.length:0)||cov(x)-cov(y);
-  if(k==='stuck')return(x,y)=>(y.a.onHand||0)-(x.a.onHand||0);
-  return(x,y)=>(y.m.paceHead||0)-(x.m.paceHead||0);
+  return _siAxFLive().filter(a=>(a.units>0||a.hasStock)&&(!_siAxOvCat||(a.category||'Unknown')===_siAxOvCat)).map(a=>({a,m:_siAxStats(a),c:_siAxClassify(a)}));
 }
 function _siAxOverviewBody(){
-  const idx=_siAxIndex();
   if(_siHistState!=='ok'&&_siHistState!=='error')return`<div class="si-ax-empty">Reading the stock history…</div>`+_siAxHistBanner();
   if(_siAxOvSit){const h=_siAxOvSitHtml();if(h)return h;}
-  const rows=_siAxOvRows();
+  const rows=_siAxOvRows(),list=_siAxOvList(rows),show=_siAxOvAll?list:list.slice(0,10);
   const cats=[...new Set(_siAxFLive().filter(a=>a.units>0||a.hasStock).map(a=>a.category||'Unknown'))].sort(_siSortNat);
-  const tile=t=>{const n=rows.filter(r=>_siAxOvIn(r,t.k)).length;return`<button class="si-ov-tile${_siAxOvTile===t.k?' on':''}" aria-pressed="${_siAxOvTile===t.k}" onclick="window._siAxOvTile('${t.k}')"><span class="l">${_siEsc(t.l)}</span><span class="n">${n}</span><span class="w">${_siEsc(t.what)}</span><span class="s">${_siEsc(t.sub)}</span></button>`;};
-  const cur=_SI_OV_TILES.find(t=>t.k===_siAxOvTile)||_SI_OV_TILES[0];
-  const list=rows.filter(r=>_siAxOvIn(r,cur.k)).sort(_siAxOvSort(cur.k));
-  const show=_siAxOvAll?list:list.slice(0,10);
-  const row=r=>`<div class="si-ov-row"><div class="nm">${_siAxThumb(r.a.code,48,r.a.name)}<div class="tx"><strong>${_siEsc(_siAxLabel(r.a))}</strong><div class="si-ax-note" style="margin:0">${_siEsc(r.a.code)} · ${_siEsc(r.c.label)}</div></div></div>
-    <div class="fg"><div class="k">Stock lasts</div><div class="v">${_siEsc(_siAxCoverText(r.m))}</div></div>
-    <div class="fg"><div class="k">Selling / week</div><div class="v">${_siEsc(_siAxNum(r.m.paceHead))}</div></div>
+  const row=r=>{const act=_siAxActionOf(r.a),o=_siPlanOf(r.a.code),x=o.it||o.no;return`<div class="si-ov-row"><div class="nm">${_siAxThumb(r.a.code,48,r.a.name)}<div class="tx"><strong>${_siEsc(_siAxLabel(r.a))}</strong><div class="si-ax-note" style="margin:0">${_siEsc(r.a.code)} · ${_siEsc(r.c.label)}</div></div></div>
+    <div class="fg"><div class="k">Stock lasts</div><div class="v">${_siEsc(_siPlanLasts(x)||'—')}</div></div>
+    <div class="fg"><div class="k">Sells a day</div><div class="v">${_siEsc(_siAxNum(x&&x.pace))}</div></div>
     <div class="fg"><div class="k">Sizes out</div><div class="v">${r.m.risk&&r.m.risk.length?_siEsc(r.m.risk.map(x=>x.size).join(', ')):'—'}</div></div>
-    <div class="act">${_siEsc(r.act.text)}${_siPoChipHtml(r.a.code)}</div>
-    <div class="lt">${_siAxLtCtlHtml(r.a)}</div>
-    <div class="btns"><button class="si-ax-btn si-ov-sit" data-code="${_siEsc(r.a.code)}" onclick="window._siAxOvSituation(this.dataset.code)">Situation</button><button class="si-ax-btn" data-code="${_siEsc(r.a.code)}" onclick="window._siAxOpen(this.dataset.code)">Open</button><button class="si-ax-btn" data-code="${_siEsc(r.a.code)}" onclick="window._siAxOvCompare(this.dataset.code)">+ Compare</button>${_siIgBtnHtml(r.a.code)}</div></div>`;
+    <div class="act"><b>${_siEsc(act.label)}</b>${_siPoChipHtml(r.a.code)}</div>
+    <div class="btns"><button class="si-ax-btn si-ov-sit" data-code="${_siEsc(r.a.code)}" onclick="window._siAxOvSituation(this.dataset.code)">Situation</button><button class="si-ax-btn" data-code="${_siEsc(r.a.code)}" onclick="window._siAxOpen(this.dataset.code)">Open</button><button class="si-ax-btn" data-code="${_siEsc(r.a.code)}" onclick="window._siAxOvCompare(this.dataset.code)">+ Compare</button>${_siIgBtnHtml(r.a.code)}</div></div>`;};
   const cnt={};rows.forEach(r=>{cnt[r.c.cls]=(cnt[r.c.cls]||0)+1;});
   const classLine=['winner','solid','steady','constrained','slow','dead','early','unrated'].filter(k=>cnt[k]).map(k=>cnt[k]+' '+_SI_AX_CLASSES[k].label).join(' · ');
-  return`<div class="card"><div class="si-ax-bar"><label class="si-ax-lab" for="si-ov-cat">Category</label><select id="si-ov-cat" class="si-ax-select" onchange="window._siAxOvCat(this.value)"><option value="">All categories</option>${cats.map(c=>`<option value="${_siEsc(c)}"${c===_siAxOvCat?' selected':''}>${_siEsc(c)}</option>`).join('')}</select></div>
-    <div class="si-ov-tiles">${_SI_OV_TILES.map(tile).join('')}</div>
-    <div class="si-ax-lab" style="margin:12px 0 4px">${_siEsc(cur.l)} — ${list.length} article${list.length===1?'':'s'}${list.length>show.length?' (showing '+show.length+')':''}</div>
-    ${cur.k==='reorder'?_siPoNote():''}${show.length?show.map(row).join(''):`<div class="si-ax-empty">Nothing here right now.</div>`}
+  return`<div class="card"><div class="si-ax-bar"><label class="si-ax-lab" for="si-ov-cat">Category</label><select id="si-ov-cat" class="si-ax-select" onchange="window._siAxOvCat(this.value)"><option value="">All categories</option>${cats.map(c=>`<option value="${_siEsc(c)}"${c===_siAxOvCat?' selected':''}>${_siEsc(c)}</option>`).join('')}</select>${_siPlanCan()?'<a class="si-ax-btn" href="#inventory/make/now">Make next</a><a class="si-ax-btn" href="#inventory/sell/end">Sell off</a>':''}</div>
+    <div class="si-ax-lab" style="margin:12px 0 4px">Winners — ${list.length} article${list.length===1?'':'s'}${list.length>show.length?' (showing '+show.length+')':''}</div><div class="si-ax-note" style="margin:0 0 6px">Top demand, in stock, 30+ units. Keep them in stock and keep the push on them.</div>
+    ${show.length?show.map(row).join(''):`<div class="si-ax-empty">Nothing here right now.</div>`}
     ${list.length>10?`<button class="si-ax-btn" onclick="window._siAxOvAll()">${_siAxOvAll?'Show the first 10':'Show all '+list.length}</button>`:''}
-    <div class="si-ax-note" style="margin-top:10px">${_siEsc(classLine)}. Articles with fewer than ${_SI_AX_SCORE.minDays} counted days or no stock data are not classed. Lead times are editable defaults, not facts (Lead time section below).</div></div>
-  ${_siAxHistBanner()}
-  <details class="card si-ax-defs"><summary class="card-title" style="cursor:pointer">Lead times (editable defaults)</summary>${_siAxLtHtml()}</details>`;
+    <div class="si-ax-note" style="margin-top:10px">${_siEsc(classLine)}. Articles with fewer than ${_SI_AX_SCORE.minDays} counted days or no stock data are not classed.</div></div>
+  ${_siAxHistBanner()}`;
 }
-window._siAxOvTile=function(k){_siAxOvTile=k;_siAxOvAll=false;_siAxOvSit='';_siAxRepaintBody();};
 window._siAxOvCat=function(v){_siAxOvCat=v||'';_siAxOvAll=false;_siAxOvSit='';_siAxRepaintBody();};
 window._siAxOvAll=function(){_siAxOvAll=!_siAxOvAll;_siAxRepaintBody();};
 window._siAxOpen=function(code){_siAxModeSel='search';_siAxSel=String(code||'').toUpperCase();_siAxQuery='';_siAxMsg='';_siAxRepaintAll();if(typeof window.scrollTo==='function')try{window.scrollTo(0,0);}catch(_){}};
@@ -5598,11 +5098,10 @@ function _siAxPfLostOf(a){
   const s=_siAxTlSummary(tl,String(_SI_PF.lostDays),null);
   return{lost:s.lost,notEstimated:s.notEstimated,ongoing:s.ongoing,price:s.price};
 }
-// Cached per data load, day and lead-time settings (the only inputs that change without a reload), like Needs Attention.
+// Cached per data load and day, like Needs Attention.
 function _siAxPf(){
   const idx=_siAxIndex();
-  let lt='';try{lt=(localStorage.getItem(_SI_LT_KEY)||'')+'|'+(localStorage.getItem(_SI_LT_ART_KEY)||'');}catch(_){}
-  const sig=_siPktDate(0)+'|'+lt+'|'+_siHistState+'|'+_siIgKey()+'|'+_siAxFSig()+'|'+_siMetaState;
+  const sig=_siPktDate(0)+'|'+_siHistState+'|'+_siIgKey()+'|'+_siAxFSig()+'|'+_siMetaState;
   if(_siAxPfMemo&&_siAxPfMemo.hid!==_siMoneyHidden())_siAxPfMemo=null;
   if(_siAxPfMemo&&_siAxPfMemo.idx===idx&&_siAxPfMemo.sig===sig)return _siAxPfMemo.res;
   const rows=_siAxFLive().filter(a=>a.units>0||a.hasStock).map(a=>({a,m:_siAxStats(a),c:_siAxClassify(a)}));
@@ -5653,7 +5152,7 @@ function _siAxPfFeedHtml(pf){
     return`<div class="si-pf-wrap"><table class="si-pf-tbl"><thead><tr><th>${head}</th><th class="r">Articles</th><th class="r">Units</th>${hid?'':'<th class="r">Revenue (list)</th>'}<th class="r">Sell-through</th><th class="r">In-stock days</th><th class="r">Dead</th><th class="r">Slow</th>${hid?'':'<th class="r">Stock at selling price</th><th class="r">Cash tied up</th>'}</tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>`;
   };
   return`<div class="si-pf-lab">By saved type</div>${tbl(pf.feed.types,'Type')}<div class="si-pf-lab">By saved season</div>${tbl(pf.feed.seasons,'Saved season')}
-  <div class="si-ax-note">Grouped by what staff saved in Type &amp; season; Unclassified = no saved value yet. Sell-through = units sold ÷ (units sold + units on hand), over articles with stock data. In-stock days = the average of each article’s share of measured days in stock.${hid?'':' Cash tied up = stock at selling price in dead, slow and over-stocked articles (the same buckets as the cash table below).'} Dead and Slow are class counts. An article is in exactly one row per table.${hid?'':' Not cost.'}</div>`;
+  <div class="si-ax-note">Grouped by the old marks staff saved in Inventory Intel; Unclassified = no saved value yet. Sell-through = units sold ÷ (units sold + units on hand), over articles with stock data. In-stock days = the average of each article’s share of measured days in stock.${hid?'':' Cash tied up = stock at selling price in dead, slow and over-stocked articles (the same buckets as the cash table below).'} Dead and Slow are class counts. An article is in exactly one row per table.${hid?'':' Not cost.'}</div>`;
 }
 function _siAxPfConcHtml(pf){
   const c=pf.conc,T=_SI_PF;
@@ -5820,53 +5319,37 @@ function _siAxCompareBody(){
 }
 
 // ── Needs Attention (Oct 2026) ──────────────────────────────────────
-// ONE flat ranked list of ARTICLES (never variants), built on the Article Explorer's own helpers (_siAxStats, _siAxClassify,
-// _siAxActionOf, _siAxLeadTime, _siAxConfidence, momentum, sizeRows) so this tab and the Explorer cannot disagree.
-// Three pure layers: _siNaDetect (rules, one article -> issues), _siNaBuild (rank, bands, uncapped counts) and
-// _siNaPlaybook (situation, why, actions, avoid, confidence). Rendering escapes every string once, at the boundary.
-// Every number is a labelled DEFAULT (docs/UNITS_METRICS.md "Needs Attention"); missing data is "—", never 0.
+// Signals about ARTICLES (never variants) that the stock count does not give: much comes back, sales lost to empty shelves, demand that moved, numbers that look wrong.
+// What to make and what to clear is NOT decided here: it is the shared count of Make next and Sell off (js/stock-calc.js), one line each on top of the tab (_siNaStockHtml).
+// Three pure layers: _siNaDetect (one article -> signals), _siNaBuild (rank, bands, uncapped counts), _siNaPlaybook and _siNaPlanBook (situation, why, actions by person, avoid).
+// Rendering escapes every string once, at the boundary. Every number is a labelled DEFAULT (docs/UNITS_METRICS.md "Needs Attention"); missing data is "—", never 0.
 const _SI_NA={
-  capCritical:5,capAct:8,capWatch:5,
+  capAct:8,capWatch:5,
   minUnits28:10,minPerInDay:1,                       // evidence floor: 10+ units in 28 days or 1+ unit per in-stock day (and confidence above Low)
-  critGapFrac:0.5,                                   // critical when cover is under half the lead time
-  sizeShare:0.15,sizeOutUnits:3,sizeThinUnits:4,sizeThinDays:14,sizeBigShare:0.20,sizeBigUnits:10,minArticleUnits28:8,
-  deadMinStock:5,deadMinAge:56,
-  overCoverWeeks:26,overMinValue:100000,bigValue:500000,bigCoverWeeks:52,
+  sizeThinUnits:4,sizeThinDays:14,overCoverWeeks:26, // the sizes table: thin, too many
   risePastLeadDays:28,fadeBigDrop:0.4,
   suddenBase:5,suddenZ:-2.5,suddenInStockDays:5,
   discPrice:0.85,discShare:0.5,discUnits:10,
   voidRate:0.10,voidUnits:5,
-  qtyBand:0.25,pack:12,coverTarget:28,coverTargetWinner:35,
   staleSnapHours:26,staleOrderHours:8,gapDays:14,
-  seasonFrom:'0915',seasonTo:'1130',
   saleMinUnits:5,                                    // Sales loss: an estimated 5+ units lost to stock-outs in the last 90 days (the Portfolio's own estimate)
-  retDays:90,retMinUnits:20,retRate:0.15,retMult:2,retZ:1.645,retFloor:0.02,retActRate:0.25   // High return rate, see UNITS_METRICS 3b
+  retDays:90                                         // High return rate: the line itself is STK.retMin and STK.retHigh of the shared count
 };
-const _SI_NA_GROUP={stockout:'stock',runout:'stock',sizehole:'stock',overstock:'cash',dead:'cash',rising:'demand',demanddrop:'demand',datatrust:'data',saleloss:'stock',returns:'demand',winner:'demand'};
-const _SI_NA_REASON={stockout:'Out of stock',runout:'Runs out before restock',sizehole:'Size hole',overstock:'Overstocked',dead:'Dead stock',rising:'Demand rising, thin stock',demanddrop:'Demand dropped',datatrust:'Check the numbers',saleloss:'Sales loss',returns:'High return rate',winner:'Top seller'};
-const _SI_NA_BANDS=[{k:'critical',l:'Critical',cap:'capCritical',sub:'act today'},{k:'act',l:'Act this week',cap:'capAct',sub:'decide this week'},{k:'watch',l:'Watch',cap:'capWatch',sub:'plan, no action yet'}];
-// Reason chips, ordered by severity: act today, money already lost, a quality signal, cash tied up, no demand signal, demand moving.
-// An article can sit under several (a size hole is also lost sales); each list is a set of ARTICLES and its count is the list's length.
-// 'Cash tied up' is not a chip any more (it was exactly Overstocked + Dead stock); 'cash' is still accepted by _siNaGo for the Overview tile.
+const _SI_NA_REASON={rising:'Demand rising, thin stock',demanddrop:'Demand dropped',datatrust:'Check the numbers',saleloss:'Sales loss',returns:'High return rate',winner:'Top seller',
+  stockout:'Out of stock',sizehole:'Sizes empty',runout:'Runs out before a new batch',preseason:'Make for its season',overstock:'Left over',dead:'No sale for 60 days',calm:'Nothing to do now'};
+const _SI_NA_BANDS=[{k:'act',l:'Act this week',cap:'capAct',sub:'decide this week'},{k:'watch',l:'Watch',cap:'capWatch',sub:'plan, no action yet'}];
+// Reason chips. An article can sit under several; each list is a set of ARTICLES and its count is the list's length.
 const _SI_NA_REASONS=[
-  {k:'urgent',l:'Urgent restocks',types:['stockout','runout','sizehole'],what:'Out of a proven seller, will run out before a new batch can land, or a best-selling size is out. Reorder or cut the missing sizes first.'},
-  {k:'saleloss',l:'Sales loss',what:'Stock-outs in the last 90 days that cost sales. The figures are estimates from the stock-vs-sales timeline (the Portfolio sums the same ones), not counts.'},
-  {k:'returns',l:'High return rate',what:'Units come back far more than for the rest of the catalogue. Check size chart, photos and fabric before reordering.'},
-  {k:'overstock',l:'Overstocked',types:['overstock'],what:'More stock than will sell for months. Stop reordering, promote or bundle, then mark down in steps.'},
-  {k:'dead',l:'Dead stock',types:['dead'],what:'Stock on hand and nothing sold. Check the listing, then bundle or clear it.'},
-  {k:'demand',l:'Demand shifts',types:['rising','demanddrop'],what:'Selling faster with thin stock, or a seller that has slowed. Find out why before ordering or discounting.'}
+  {k:'returns',l:'High returns',types:['returns'],what:'Many pieces come back. Check size chart, photos and fabric before making more.'},
+  {k:'saleloss',l:'Sales loss',types:['saleloss'],what:'Stock-outs in the last 90 days that cost sales. The figures are estimates from the stock-vs-sales timeline (the Portfolio sums the same ones), not counts.'},
+  {k:'demand',l:'Demand shifts',types:['rising','demanddrop'],what:'Selling faster with thin stock, or a seller that has slowed. Find out why before ordering or discounting.'},
+  {k:'data',l:'Data checks',types:['datatrust'],what:'Many units of these were voided, so their numbers may be off.'}
 ];
-const _SI_NA_FILTER_KEYS=['all','cash'].concat(_SI_NA_REASONS.map(x=>x.k));
-let _siNaSel='',_siNaFilter='all',_siNaBand='',_siNaFlash='',_siAxOvSit='',_siNaShow={critical:false,act:false,watch:false},_siNaWatchOpen=false,_siNaReturnY=0,_siNaMemo=null,_siNaKeyWired=false,_siNaNowMs=null;
+const _SI_NA_FILTER_KEYS=['all'].concat(_SI_NA_REASONS.map(x=>x.k));
+let _siNaSel='',_siNaPart='',_siNaFilter='all',_siNaBand='',_siNaFlash='',_siAxOvSit='',_siNaShow={act:false,watch:false},_siNaWatchOpen=false,_siNaReturnY=0,_siNaMemo=null,_siNaKeyWired=false,_siNaNowMs=null;
 
 function _siNaNow(){return _siNaNowMs!=null?_siNaNowMs:Date.now();}
 function _siNaIsPhone(){try{return typeof window!=='undefined'&&typeof window.matchMedia==='function'&&!!window.matchMedia('(max-width:600px)').matches;}catch(_){return false;}}
-function _siNaPerDay(m){
-  if(m.perInDay!=null)return m.perInDay;
-  if(m.paceHead!=null)return m.paceHead/7;
-  if(m.pace28!=null)return m.pace28/7;
-  return null;
-}
 // Enough sales to speak: confidence above Low AND (10+ units in 28 days OR 1+ unit per in-stock day).
 function _siNaEvidence(r){
   const m=r.m,C=_SI_NA;
@@ -5901,50 +5384,13 @@ function _siNaSudden(a,m,today){
   const ex=_siAxExposure(a,_siAxDayStr(Tn-6),today);if(ex.inStock<C.suddenInStockDays)return null;
   return{last,base,z};
 }
-// Winter stock is not "dead" while winter is starting (15 Sept to 30 Nov): hoodies, zippers, jackets, or anything tagged season:winter.
-function _siNaWinter(a,today){ // the legacy rule, kept for an article with NO saved season (and when the saved list could not be read)
-  const md=String(today||'').slice(5).replace('-','');
-  if(md<_SI_NA.seasonFrom||md>_SI_NA.seasonTo)return false;
-  if(/hood|zip|jacket|coat|fleece|sweat/i.test(a&&a.category||''))return true;
-  try{const sm=_siSeasonMap();for(const s of (a&&a.skus)||[]){if(sm[s]==='winter')return true;}}catch(_){}
-  return false;
-}
-// Product-data sub-phase 3: the article's SAVED season replaces the fixed 15 Sept to 30 Nov window. The window an article is judged in:
-// winter = Oct to Jan (the Explorer's own rule, _SI_AX_WINTER_MONTHS), summer = Feb to Sep (so no gap), all-season = always. No grace period. Outside its window an
-// article is on a seasonal wait (Watch, never a red clear-out); inside it, it is judged like any other. 'unknown' (no saved season) and
-// 'unavailable' (the saved list could not be read) keep the legacy rule above and say so.
-const _SI_NA_SUMMER_MONTHS=[2,3,4,5,6,7,8,9];
-function _siNaInWindow(season,today){
-  if(season==='all')return true;
-  const m=+String(today||'').slice(5,7);
-  if(season==='winter')return _siAxIsWinterMonth(m);
-  if(season==='summer')return _SI_NA_SUMMER_MONTHS.indexOf(m)>=0;
-  return true;
-}
-function _siNaLegacyActive(today){const md=String(today||'').slice(5).replace('-','');return md>=_SI_NA.seasonFrom&&md<=_SI_NA.seasonTo;}
-function _siNaSeasonInfo(a,today){
-  if(_siMetaState!=='ok')return{state:'unavailable',season:null,wait:_siNaWinter(a,today),legacy:true,window:_siNaLegacyActive(today)};
-  const s=_siMetaOf(a&&a.code).season;
-  if(!s)return{state:'unknown',season:null,wait:_siNaWinter(a,today),legacy:true,window:_siNaLegacyActive(today)};
-  return{state:'saved',season:s,wait:!_siNaInWindow(s,today),legacy:false,window:false};
-}
-// Reorder size guide: demand per day x (lead time + cover target) minus what is on hand, as a range (pace +/- 25%, because returns
-// are not synced and read the pace high), rounded UP to a pack of 12. null when even the top of the range needs nothing.
-function _siNaQty(perDay,lead,onHand,cls){
-  const C=_SI_NA;if(perDay==null||!(perDay>0)||lead==null)return null;
-  const tgt=cls==='winner'?C.coverTargetWinner:C.coverTarget,span=lead+tgt;
-  const up=v=>Math.max(0,Math.ceil(v/C.pack)*C.pack);
-  const lo=up(perDay*(1-C.qtyBand)*span-(onHand||0)),hi=up(perDay*(1+C.qtyBand)*span-(onHand||0));
-  if(hi<=0)return null;
-  return{lo,hi,target:tgt};
-}
 // ═══ On order: open production orders (PO read), arrival inferred from stock jumps ═══
-// Inventory Intel never read `pos`, so an article already being cut still read "Reorder now" (27 of 71 on the 30 Sept dump had a PO in
+// Inventory Intel never read `pos`, so an article already being cut still looked empty (27 of 71 on the 30 Sept dump had a PO in
 // the last 35 days). This block LISTENS to the POs while the page is open (js/qc-live.js' pattern: never rejects, never hides what it could
 // not read) and answers, per article, how many pieces are still on order. Old-style PO stages are seldom completed, so ARRIVAL IS INFERRED: a PO is open
 // from the day it was created until a stock jump on that day or later covers at least half of it, until 7 days after the app says it was received,
-// or until a safety expiry. These numbers are ASSUMPTIONS for the owner to confirm, not facts. Nothing is hidden because of a PO: it is a
-// chip, a band downgrade and a smaller reorder guide, each with its reason on screen.
+// or until a safety expiry. These numbers are ASSUMPTIONS for the owner to confirm, not facts. An open PO is a chip
+// here and pieces taken off by the shared count (js/stock-calc.js), with the reason on screen.
 const _SI_PO={
   col:'pos',
   readDays:120,        // the read: POs created in the last 120 days (single-field range query on ts, no index needed)
@@ -5972,7 +5418,7 @@ function _siPoRow(id,d){
   // Once the cut is recorded the CUT pieces are what will arrive (js/ph-core.js phPoUnits: cutAt + cutQty, past the cutting stage); until then the ordered quantity.
   const u=phPoUnits(d),n=u.basis==='cut'?u.units:Number(d.qty),qty=n>0&&isFinite(n)?Math.round(n):null,stage=phStageOf(d),sizes=u.basis==='cut'?d.cutQty:d.sizes;
   const r={id:String(d.id||id),code,qty,day,stage,st:u.basis==='cut'?'cut':stage==='reserved'?'reserved':'started'};
-  if(d.flow!==2)r.legacy=true;   // old style: Make next and Sell off never count it (owner, 26 Dec 2026); the older screens still do
+  if(d.flow!==2)r.legacy=true;   // old style: never counted anywhere (owner, 26 Dec 2026)
   if(sizes&&typeof sizes==='object')r.sizes=sizes;   // pieces of each size, for the stock calculator
   // PO flow redesign: a draft may wait for weeks, so its age counts from the day it was started (js/po-entry.js stamps both fields on the first save). Kept only when it is a later day
   if(d.flow===2&&r.st!=='draft'){const start=phDay(phMs(d.releasedAt)||phMs(d.entryStartedAt));if(start&&start>day)r.start=start;}
@@ -6052,13 +5498,8 @@ function _siPoPaint(){
   if(_siRestockWait){_siRestockWait=false;setTimeout(()=>{_siRestockRaise();},0);}   // the day's bell waited for this answer
   try{
     if(typeof document==='undefined'||!document.getElementById||!_siLoaded||!_siLoadAlive())return;
-    if(_siPlanIs(_siSection)){stkpPaint();return;}
-    if(_siPoSub.drawn===_siPoVer||_siSection==='skutable')return;
-    _siPoSub.drawn=_siPoVer;
-    const bar=document.getElementById('si-tab-bar'),el=document.getElementById('si-content');
-    if(bar)bar.outerHTML=_siTabBar();
-    if(el)_siPatch(el,_siRenderSection(_siComputeMetrics(),_siComputeSkuTable()));
-    _siTkPaintSoon();
+    if(!_siPlanIs(_siSection)&&!_siMoneyIs(_siSection)){if(_siPoSub.drawn===_siPoVer)return;_siPoSub.drawn=_siPoVer;}
+    _siPlanRepaint();
   }catch(e){console.warn('[inventory] open POs, redraw:',e&&e.message);}
 }
 // {live, text} for the quiet mark beside a headline. Pakistan time.
@@ -6100,52 +5541,52 @@ function _siPatchKids(a,b){
 // (its size is used up as it is matched). Age and expiry count from start, jumps from day.
 // A jump ON the creation day counts: the pieces go on Shopify as soon as the PO is issued (owner, 26 Dec 2026). The close of day d is the 10 pm snapshot, so its jump
 // holds what was put up from 10 pm the evening before until 10 pm on d. Pieces put up after 10 pm show on d+1, which is later than day and counts too.
-// plan = the rule of Make next and Sell off: (1) old-style POs go to `legacy` instead of `open`, so they are in no quantity; (2) a jump belongs to the PO raised last before it
-// (its own upload), not to the oldest, so an old-style PO never takes a new PO's upload and the reverse. Raised on the same day: the one whose pieces fit the jump best, then the new one.
-function _siPoCalc(pos,days,today,plan){
+// Old-style POs go to `legacy`, never to `open`: they are in no quantity (owner's decision). A jump belongs to the PO raised last before it (its own upload), not to the oldest,
+// so an old-style PO never takes a new PO's upload and the reverse. Raised on the same day: the one whose pieces fit the jump best, then the new one.
+function _siPoCalc(pos,days,today){
   const C=_SI_PO,tn=_siAxDayNum(today),out={open:[],legacy:[],arrived:[],expired:[],gone:[],qty:0,until:null,latest:null,checked:!!days};
   const ev=[];
   if(days)days.forEach(x=>{if(x.stock==null||x.prev==null)return;const r=x.stock-x.prev+(x.sold||0);if(r>0)ev.push({d:x.d,rem:r});});
   const need=p=>Math.max(C.jumpMin,C.jumpShare*p.qty),own=new Map();
-  if(plan)ev.forEach(e=>{
+  ev.forEach(e=>{
     const fit=p=>Math.abs(e.rem-p.qty),next=()=>(pos||[]).filter(p=>!own.has(p)&&e.d>=p.day&&e.rem>=need(p)).sort((x,y)=>x.day<y.day?1:x.day>y.day?-1:fit(x)-fit(y)||!!x.legacy-!!y.legacy||(x.id<y.id?-1:1))[0];
     for(let p;(p=next());){own.set(p,e);e.rem-=Math.min(e.rem,p.qty);}
   });
   (pos||[]).slice().sort((x,y)=>(x.day<y.day?-1:x.day>y.day?1:(x.id<y.id?-1:1))).forEach(p=>{
     const from=_siAxDayNum(p.start||p.day),st=p.start?{start:p.start}:{},age=tn==null?null:tn-from;
-    const hit=plan?own.get(p):ev.find(e=>e.d>=p.day&&e.rem>=need(p));
-    if(hit){if(!plan)hit.rem-=Math.min(hit.rem,p.qty);out.arrived.push({id:p.id,qty:p.qty,day:p.day,arrivedOn:hit.d});return;}
+    const hit=own.get(p);
+    if(hit){out.arrived.push({id:p.id,qty:p.qty,day:p.day,arrivedOn:hit.d});return;}
     const exp=_siAxDayStr(from+C.expiryDays);
     if(age!=null&&age>=C.expiryDays){out.expired.push(Object.assign({id:p.id,qty:p.qty,day:p.day,expired:exp},st));return;}
     if(p.got&&tn!=null&&tn-_siAxDayNum(p.got)>=C.gotDays){out.gone.push({id:p.id,qty:p.qty,day:p.day,got:p.got});return;}
-    (plan&&p.legacy?out.legacy:out.open).push(Object.assign({id:p.id,qty:p.qty,day:p.day,ageDays:age,expires:exp},st,p.got!=null?{got:p.got}:{}));
+    (p.legacy?out.legacy:out.open).push(Object.assign({id:p.id,qty:p.qty,day:p.day,ageDays:age,expires:exp},st,p.got!=null?{got:p.got}:{}));
   });
   out.open.forEach(p=>{out.qty+=p.qty;if(out.until==null||p.expires<out.until)out.until=p.expires;if(out.latest==null||p.day>out.latest)out.latest=p.day;});
   return out;
 }
 // What is still on order for one article. now = YYYY-MM-DD (PKT today). state: 'ok' | 'loading' | 'unavailable' (the read failed: no downgrade,
-// nothing zeroed). qty is null unless the read is ok. plan: the rule of Make next and Sell off (_siPoCalc).
-function _siPoOpenFor(code,now,plan){
+// nothing zeroed). qty is null unless the read is ok.
+function _siPoOpenFor(code,now){
   const c=_siCleanCode(_siCleanSku(code)),today=now||_siPktDate(0);
-  if(_siPoState==='loading'||_siPoState==='idle')return{state:'loading',qty:null,open:[],arrived:[],expired:[],until:null,latest:null,checked:false};
-  if(_siPoState!=='ok')return{state:'unavailable',qty:null,open:[],arrived:[],expired:[],until:null,latest:null,checked:false};
+  if(_siPoState==='loading'||_siPoState==='idle')return{state:'loading',qty:null,open:[],legacy:[],arrived:[],expired:[],until:null,latest:null,checked:false};
+  if(_siPoState!=='ok')return{state:'unavailable',qty:null,open:[],legacy:[],arrived:[],expired:[],until:null,latest:null,checked:false};
   const pos=_siPoByCode.get(c);
-  if(!pos||!pos.length)return Object.assign({state:'ok'},_siPoCalc([],null,today,plan));
+  if(!pos||!pos.length)return Object.assign({state:'ok'},_siPoCalc([],null,today));
   let idx=null;try{idx=_siAxIndex();}catch(_){}
   const sig=_siPoSig()+'|'+_siHistState+'|'+today;
   if(!_siPoMemo||_siPoMemo.idx!==idx||_siPoMemo.sig!==sig||_siPoMemo.hist!==_siHist)_siPoMemo={idx,sig,hist:_siHist,m:new Map()};
-  const k=plan?'plan '+c:c;let r=_siPoMemo.m.get(k);
+  let r=_siPoMemo.m.get(c);
   if(!r){
     let days=null;
     try{const a=idx&&idx.map.get(c);if(a&&_siHistState==='ok'&&_siHist)days=_siAxTimeline(a,_siHist).days;}catch(_){days=null;}
-    r=Object.assign({state:'ok'},_siPoCalc(pos,days,today,plan));_siPoMemo.m.set(k,r);
+    r=Object.assign({state:'ok'},_siPoCalc(pos,days,today));_siPoMemo.m.set(c,r);
   }
   return r;
 }
 // Every PO of one article that was read, newest first, each with what Make next did with it: v = open (counted), legacy (old style), arrived, old, gone, draft,
 // cancelled, none (no quantity). null while the POs are not known.
 function _siPoList(code,now){
-  const c=_siCleanCode(_siCleanSku(code)),oo=_siPoOpenFor(c,now,true);if(oo.state!=='ok')return null;
+  const c=_siCleanCode(_siCleanSku(code)),oo=_siPoOpenFor(c,now);if(oo.state!=='ok')return null;
   const by=new Map();[['open',oo.open],['legacy',oo.legacy],['arrived',oo.arrived],['old',oo.expired],['gone',oo.gone]].forEach(([v,l])=>l.forEach(x=>by.set(x.id,Object.assign({v},x))));
   return(_siPoAll.get(c)||[]).map(r=>{const x=by.get(r.id);return Object.assign({},r,r.st==='draft'||r.st==='cancelled'?{v:r.st}:x?{v:x.v,on:x.arrivedOn}:{v:'none'});})
     .sort((x,y)=>x.day<y.day?1:x.day>y.day?-1:x.id<y.id?1:-1);
@@ -6159,284 +5600,120 @@ function _siPoChipTitle(oo){
   if(!oo||oo.state!=='ok'||!(oo.qty>0))return'';
   return oo.open.map(p=>p.id+': '+p.qty+' pcs, raised '+_siPoDateText(p.day)+(p.start?', started '+_siPoDateText(p.start):'')).join('; ')+'. Treated as on order until a stock jump on that day or later covers about half of it, or for '+_SI_PO.expiryDays+' days, counted from the start when it waited as a draft (an assumption). Arrival is inferred, not recorded.'+(oo.checked?'':' Stock history is not available for this article, so only the '+_SI_PO.expiryDays+'-day limit applies.');
 }
+// The old-style POs of an article, said beside the open ones because they are in no number.
+function _siPoOldText(oo){const l=oo&&oo.state==='ok'?oo.legacy.filter(p=>p.got==null):[];return l.length?(l.length===1?'1 old PO, ':l.length+' old POs, ')+l.reduce((s,p)=>s+p.qty,0)+' pcs, not counted':'';}
 function _siPoChipHtml(code){
-  const oo=_siPoOpenFor(code),t=_siPoChipText(oo);
-  return t?`<span class="si-po-chip" title="${_siEsc(_siPoChipTitle(oo))}">${_siEsc(t)}</span>`:'';
+  const oo=_siPoOpenFor(code),t=_siPoChipText(oo),old=_siPoOldText(oo);
+  return(t?`<span class="si-po-chip" title="${_siEsc(_siPoChipTitle(oo))}">${_siEsc(t)}</span>`:'')+(old?`<span class="si-po-chip" title="Old-style POs are in no quantity: whether they still come cannot be told.">${_siEsc(old)}</span>`:'');
 }
-function _siPoVerdictHtml(a,va){
-  const oo=_siPoOpenFor(a.code);
-  if(oo.state==='ok'&&oo.qty>0)return`<div class="si-vd-po">${_siPoChipHtml(a.code)}<span class="si-ax-note" style="margin:0 0 0 8px">${_siEsc(va&&(va.key==='reorder'||va.key==='risk')?'Check the open PO before ordering again; the reorder guide in Needs Attention is reduced by it.':'Open PO for this article.')}</span></div>`;
-  if(oo.state==='unavailable'&&va&&va.key==='reorder')return`<div class="si-vd-po"><span class="si-ax-note" style="margin:0">On-order data unavailable — open POs could not be read, so pieces already being cut are not accounted for.</span></div>`;
-  return'';
+function _siPoVerdictHtml(a){
+  const oo=_siPoOpenFor(a.code),h=_siPoChipHtml(a.code);
+  return h?`<div class="si-vd-po">${h}${oo.qty>0?'<span class="si-ax-note" style="margin:0 0 0 8px">Open POs are already taken off every quantity here.</span>':''}</div>`:'';
 }
-// Quiet note, only when the read failed: nothing is downgraded and nothing is hidden.
+// Quiet note, only when the read failed: the count says it took nothing off.
 function _siPoNote(){
-  return _siPoState==='error'?`<div class="si-hist-pend err" id="si-po-note" role="status">On-order data unavailable — open POs could not be read, so no reorder row is downgraded or reduced and nothing is hidden. <button type="button" class="si-ax-btn" onclick="window._siPoRetry()">Retry</button></div>`:'';
+  return _siPoState==='error'?`<div class="si-hist-pend err" id="si-po-note" role="status">Open POs could not be read, so none are taken off what is to be made. <button type="button" class="si-ax-btn" onclick="window._siPoRetry()">Retry</button></div>`:'';
 }
-// Applied to one issue (the ONLY place a PO changes a band or a quantity). A reorder size that on-order pieces cover drops one band; one it
-// covers in part is reduced by the on-order amount (never below 0). Types with no reorder size get the chip only.
-function _siNaOnOrder(x,ctx){
-  const oo=ctx&&ctx.onOrder?ctx.onOrder(x.code):null;
-  if(!oo)return x;
-  x.n.onOrder=oo;
-  if(oo.state!=='ok'||!(oo.qty>0)||!x.n.qty)return x;
-  const q=x.n.qty,pack=_SI_NA.pack,up=v=>Math.max(0,Math.ceil(v/pack)*pack);
-  const hi=up(q.hi-oo.qty),lo=up(q.lo-oo.qty);
-  x.n.qtyBefore={lo:q.lo,hi:q.hi};x.n.onOrderUntil=oo.until;
-  if(hi<=0){
-    x.n.qty=null;x.n.onOrderCovers=true;
-    const down={critical:'act',act:'watch'}[x.band];
-    if(down){x.n.bandBefore=x.band;x.band=down;}
-  }else{x.n.qty={lo,hi,target:q.target};x.n.onOrderPartial=true;}
-  return x;
-}
-function _siNaRow(a){return{a,m:_siAxStats(a),c:_siAxClassify(a),act:_siAxActionOf(a),lt:_siAxLeadTime(a),conf:_siAxConfidence(a)};}
-function _siNaSizeRows(m,lead){
+function _siNaRow(a){return{a,m:_siAxStats(a),c:_siAxClassify(a),conf:_siAxConfidence(a)};}
+// The sizes of one article: stock and sales from the Explorer, how long each lasts from the shared count (sizes of the plan, null = not counted now).
+function _siNaSizeRows(m,ps){
   return(m.sizeRows||[]).filter(s=>s.stock!=null||s.sold>0).map(s=>{
-    const cd=(s.stock!=null&&s.recent>0)?s.stock/(s.recent/28):null;
+    const z=ps&&ps.find(x=>x.z===stkSizeName(s.size)),cd=z?z.lasts:null;
     let st='ok';
     if(s.stock==null)st='—';
-    else if(s.stock===0)st=s.recent>0?'out':'out, no recent sales';
+    else if(s.stock===0)st=(z&&z.pace!=null?z.pace>0:s.recent>0)?'out':'out, no recent sales';
     else if(cd!=null&&cd<_SI_NA.sizeThinDays&&s.recent>=_SI_NA.sizeThinUnits)st='thin';
     else if((s.recent===0&&s.stock>=8)||(cd!=null&&cd>_SI_NA.overCoverWeeks*7))st='deep';
     return{size:s.size,stock:s.stock,units28:s.recent,sold:s.sold,coverDays:cd,state:st};
   });
 }
-// One issue object for an article (also used for the reason views and the Overview's situation view). Pure given row {a,m,c,act,lt,conf} and ctx.
+// One issue object for an article. Pure given row {a,m,c,conf} and ctx. n.it = the article in the shared count, n.no = there without a season, neither = not counted now.
 function _siNaMk(r,ctx,type,band,extra){
-  const a=r.a,m=r.m,c=r.c,lt=r.lt,cls=c.cls,pd=_siNaPerDay(m),lead=lt.days,cd=m.coverDays,asp=m.asp;
-  const disc=ctx&&ctx.disc?ctx.disc(a):null;
+  const a=r.a,m=r.m,c=r.c,o=ctx&&ctx.plan?ctx.plan(a.code):{},x=o.it||o.no;
   return Object.assign({
-    type,group:_SI_NA_GROUP[type],code:a.code,label:_siAxLabel?_siAxLabel(a):(a.name||a.code),cls,clsLabel:c.label,band,reason:_SI_NA_REASON[type],
-    at:null,atKind:'',lost:null,also:[],seasonal:false,rising:false,conf:r.conf.level,
-    n:{onHand:a.hasStock?a.onHand:null,coverDays:cd,cover:m.cover,coverText:_siAxCoverText(m),leadDays:lead,leadSrc:lt.source,leadText:lt.text,units28:m.units28,
-      prev28:(m.momUnits!=null&&m.units28!=null)?m.momUnits-m.units28:null,perDay:pd,perInDay:m.perInDay,inRate:m.inRate,outDays:m.outDays,measured:m.measured,asp,
-      momentum:m.momentum,momWord:m.momWord,voidRate:m.voidRate,voided:m.voided,days:m.days,units:m.units,pace28Days:m.pace28Days,
-      confName:r.conf.name,confWhy:r.conf.why.slice(),confCaps:r.conf.caps.slice(),sizes:_siNaSizeRows(m,lead),valueTied:null,disc:disc||null,
-      qty:null,gapDays:null,missed:null,holes:[],sudden:null,returnsSynced:ctx?ctx.returnsSynced:null,actKey:r.act&&r.act.key,actText:r.act&&r.act.text}
+    type,code:a.code,label:_siAxLabel(a),cls:c.cls,clsLabel:c.label,band,reason:_SI_NA_REASON[type],at:null,atKind:'',lost:null,also:[],conf:r.conf.level,
+    n:{onHand:a.hasStock?a.onHand:null,coverText:_siPlanLasts(x)||_siAxCoverText(m),units28:m.units28,prev28:(m.momUnits!=null&&m.units28!=null)?m.momUnits-m.units28:null,perInDay:m.perInDay,inRate:m.inRate,measured:m.measured,
+      momentum:m.momentum,voidRate:m.voidRate,voided:m.voided,confName:r.conf.name,confWhy:r.conf.why.slice(),confCaps:r.conf.caps.slice(),sizes:_siNaSizeRows(m,x&&x.sizes),disc:ctx&&ctx.disc?ctx.disc(a):null,
+      sudden:null,returnsSynced:ctx?ctx.returnsSynced:null,it:o.it||null,no:o.no||null}
   },extra||{});
 }
-// One article -> its issues (strongest first). Pure given the row {a,m,c,act,lt,conf} and ctx {today,disc(a),sudden(a,m),winter(a)}.
+// One article -> its signals, unsorted. ctx {today,disc(a),sudden(a,m),ret(a),lost(a),plan(code),returnsSynced}.
 function _siNaDetect(r,ctx){
-  const a=r.a,m=r.m,c=r.c,lt=r.lt,C=_SI_NA,cls=c.cls,out=[];
+  const a=r.a,m=r.m,cls=r.c.cls,C=_SI_NA,out=[],asp=m.asp,money=u=>(asp!=null&&u!=null)?u*asp:null,mk=(type,band,extra)=>{const x=_siNaMk(r,ctx,type,band,extra);out.push(x);return x;};
+  // much comes back: the same days, the same floor and the same line as the shared count (js/stock-calc.js), so a product is flagged here and there or nowhere
+  const ret=ctx.returnsSynced===true&&ctx.ret?ctx.ret(a):null;
+  if(ret&&ret.gross>=STK.retMin&&ret.rate>=STK.retHigh)mk('returns','act',{lost:ret.ref,at:money(ret.ref),atKind:'returned at selling price, last '+C.retDays+' days'}).n.ret=ret;
   if(cls==='early'||cls==='unrated')return out;
-  const ev=_siNaEvidence(r),pd=_siNaPerDay(m),lead=lt.days,cd=m.coverDays,asp=m.asp;
-  const sellers=cls==='winner'||cls==='solid'||cls==='steady'||cls==='constrained';
-  const disc=ctx&&ctx.disc?ctx.disc(a):null;
-  const rising=m.momWord==='Rising';
-  const money=u=>(asp!=null&&u!=null)?u*asp:null;
-  const mk=(type,band,extra)=>_siNaMk(r,ctx,type,band,extra);
-  // 1. out of stock while it is a proven seller
-  if(a.hasStock&&a.onHand===0&&(cls==='winner'||cls==='solid'||cls==='constrained')&&m.units28>0&&ev){   // units28>0: the Explorer calls a zero-stock article with no recent sales "Out of stock, no recent sales" (watch), not a reorder
-    const lostU=pd!=null?pd*lead:null;
-    const x=mk('stockout','critical',{lost:lostU,at:money(lostU),atKind:'lost sales over one lead time'});
-    x.n.missed=(m.perInDay!=null&&m.outDays!=null)?Math.round(m.perInDay*m.outDays):null;x.n.gapDays=lead;
-    x.n.qty=_siNaQty(pd,lead,0,cls);x.rising=rising;out.push(x);
+  // sales lost while it was out
+  const s=ctx.lost?ctx.lost(a):null;
+  if(s&&s.lost&&s.lost.mid>=C.saleMinUnits)mk('saleloss',s.ongoing?'act':'watch',{lost:s.lost.mid,at:s.price!=null?s.lost.mid*s.price:null,atKind:'estimated sales lost to stock-outs in the last '+(ctx.lostDays||90)+' days'}).n.sales=
+    {lo:s.lost.lo,hi:s.lost.hi,mid:s.lost.mid,days:s.lost.days,pace:s.lost.pace,price:s.price,ongoing:!!s.ongoing,notEstimated:s.notEstimated||0,windowDays:ctx.lostDays||90};
+  // demand rising while the stock lasts less than the making time plus four weeks. Making time and pace are the shared count's; not counted now = not judged
+  const sells=cls==='winner'||cls==='solid'||cls==='steady'||cls==='constrained',o=ctx.plan?ctx.plan(a.code):{},x=o.it||o.no,days=x&&x.stock>0&&x.pace>0?x.stock/x.pace:null;
+  if(sells&&m.momWord==='Rising'&&days!=null&&days<x.making.days+C.risePastLeadDays&&_siNaEvidence(r)){
+    const d=ctx.disc?ctx.disc(a):null;
+    if(!(d&&d.share>C.discShare))Object.assign(mk('rising','act',{at:money(m.units28),atKind:'28-day sales'}).n,{lasts:days,making:x.making.days});
   }
-  // 2. will run out before a batch can land (cover shorter than the lead time)
-  if(a.hasStock&&a.onHand>0&&sellers&&cd!=null&&cd<lead&&ev){
-    const gap=lead-cd,lostU=pd!=null?pd*gap:null;
-    const x=mk('runout',cd<lead*C.critGapFrac?'critical':'act',{lost:lostU,at:money(lostU),atKind:'lost sales in the gap'});
-    x.n.gapDays=gap;x.n.qty=_siNaQty(pd,lead,a.onHand,cls);x.rising=rising;out.push(x);
-  }
-  // 3. size holes: the article is fine overall but a size that carries 15%+ of its sales is out or thin
-  if(a.hasStock&&a.onHand>0&&sellers&&m.units28!=null&&m.units28>=C.minArticleUnits28&&r.conf.lvl>0&&(cd==null||cd>=lead)){
-    const holes=[];
-    (m.sizeRows||[]).forEach(s=>{
-      if(s.size==='Unknown'||s.stock==null||!(m.units28>0))return;
-      const share=s.recent/m.units28;if(share<C.sizeShare)return;
-      if(s.stock===0&&s.recent>=C.sizeOutUnits)holes.push({size:s.size,kind:'out',units28:s.recent,share,stock:0});
-      else if(s.stock>0&&s.recent>=C.sizeThinUnits&&s.stock/(s.recent/28)<C.sizeThinDays)holes.push({size:s.size,kind:'thin',units28:s.recent,share,stock:s.stock});
-    });
-    if(holes.length){
-      const lostU=holes.reduce((t,h)=>t+h.units28,0);
-      const big=holes.some(h=>h.kind==='out'&&(h.share>=C.sizeBigShare||h.units28>=C.sizeBigUnits));
-      const x=mk('sizehole',big?'act':'watch',{lost:lostU,at:money(lostU),atKind:'28-day sales of the size'});
-      x.n.holes=holes;out.push(x);
-    }
-  }
-  // 4. demand rising while stock is thin but not yet behind the lead time (behind it, it is a run-out with a rising chip)
-  if(a.hasStock&&a.onHand>0&&sellers&&rising&&cd!=null&&cd>=lead&&cd<lead+C.risePastLeadDays&&ev&&!(disc&&disc.share>C.discShare)){
-    const x=mk('rising','act',{lost:null,at:money(m.units28),atKind:'28-day sales'});x.rising=true;
-    x.n.qty=_siNaQty(pd,lead,a.onHand,cls);out.push(x);
-  }
-  // 5. demand fell: a winner or solid article, in stock most days (so stock-outs do not explain it), and a gap bigger than chance
+  // demand fell: a winner or solid article, in stock most days (so stock-outs do not explain it), and a gap bigger than chance
   if((cls==='winner'||cls==='solid')&&m.momWord==='Fading'&&(m.inRate==null||m.inRate>=0.7)){
-    const drop=m.momentum!=null?m.momentum:null,prev=(m.momUnits!=null&&m.units28!=null)?m.momUnits-m.units28:null;
-    const x=mk('demanddrop',(drop!=null&&drop<=-C.fadeBigDrop)?'act':'watch',{lost:prev!=null?prev-m.units28:null,at:money(prev!=null?prev-m.units28:null),atKind:'28-day sales lost'});
-    out.push(x);
-  }else if(a.hasStock&&sellers&&ctx&&ctx.sudden){
-    const sd=ctx.sudden(a,m);
-    if(sd){const x=mk('demanddrop','watch',{lost:sd.base-sd.last,at:money(sd.base-sd.last),atKind:'one week of sales lost'});x.n.sudden=sd;out.push(x);}
+    const lost=m.momUnits!=null&&m.units28!=null?m.momUnits-2*m.units28:null;
+    mk('demanddrop',m.momentum!=null&&m.momentum<=-C.fadeBigDrop?'act':'watch',{lost,at:money(lost),atKind:'28-day sales lost'});
+  }else if(a.hasStock&&sells&&ctx.sudden){
+    const sd=ctx.sudden(a,m);if(sd)mk('demanddrop','watch',{lost:sd.base-sd.last,at:money(sd.base-sd.last),atKind:'one week of sales lost'}).n.sudden=sd;
   }
-  // 6. cash: dead and overstocked stock at article level, value at SELLING price (no cost is stored)
-  if(a.hasStock&&a.onHand>0){
-    const val=asp!=null?a.onHand*asp:null,sinf=ctx&&ctx.season?ctx.season(a):null,winter=sinf?!!sinf.wait:!!(ctx&&ctx.winter&&ctx.winter(a));
-    const seasonMark=x=>{ // the season the verdict rests on is on the issue: saved, unknown or unavailable
-      if(!sinf)return;
-      x.n.seasonState=sinf.state;x.n.season=sinf.season;
-      if(sinf.state!=='saved'&&sinf.window){ // the legacy window is open, so the guess decides the band: say so and lower the confidence one step
-        const names=['Low','Medium','High'],lv=['low','medium','high'],i=Math.max(0,lv.indexOf(x.conf)-1);
-        x.conf=lv[i];x.n.confName=names[i];x.n.confWhy=(x.n.confWhy||[]).concat(['season '+(sinf.state==='unknown'?'unknown':'unavailable')]);
-      }
-    };
-    const wk=m.cover;
-    if(cls==='dead'&&a.onHand>=C.deadMinStock&&m.days>=C.deadMinAge){
-      const x=mk('dead',(val!=null&&val>=C.overMinValue)?'act':'watch',{at:val,atKind:'tied up at selling price'});
-      x.n.valueTied=val;seasonMark(x);
-      if(winter){x.band='watch';x.seasonal=true;}
-      out.push(x);
-    }else if(cls!=='dead'&&((cls==='slow'&&r.act&&(r.act.key==='stuck'||r.act.key==='markdown'))||(wk!=null&&wk>=C.overCoverWeeks&&val!=null&&val>=C.overMinValue))){
-      const big=(wk!=null&&wk>=C.bigCoverWeeks)||(val!=null&&val>=C.bigValue);
-      const x=mk('overstock',big?'act':'watch',{at:val,atKind:'tied up at selling price'});
-      x.n.valueTied=val;seasonMark(x);
-      if(winter){x.band='watch';x.seasonal=true;}
-      out.push(x);
-    }
-  }
-  // 7. the numbers themselves: many of its units were voided
-  if(m.voidRate!=null&&m.voidRate>=C.voidRate&&m.voided>=C.voidUnits){
-    out.push(mk('datatrust','watch',{atKind:''}));
-  }
-  out.forEach(x=>_siNaOnOrder(x,ctx));
+  // the numbers themselves: many of its units were voided
+  if(m.voidRate!=null&&m.voidRate>=C.voidRate&&m.voided>=C.voidUnits)mk('datatrust','watch');
   return out;
 }
-const _SI_NA_BAND_RANK={critical:0,act:1,watch:2};
+const _SI_NA_BAND_RANK={act:0,watch:1};
 function _siNaCmp(x,y){
   const ba=_SI_NA_BAND_RANK[x.band]-_SI_NA_BAND_RANK[y.band];if(ba)return ba;
   if(!_siMoneyHidden()){const ax=x.at==null?-1:x.at,ay=y.at==null?-1:y.at;if(ax!==ay)return ay-ax;}   // rupees at stake rank the list for the money audience; the units-only role ranks by units lost
   const lx=x.lost==null?-1:x.lost,ly=y.lost==null?-1:y.lost;if(lx!==ly)return ly-lx;
   return(_siSortClassRank(x.clsLabel)-_siSortClassRank(y.clsLabel))||_siSortNat(x.code,y.code);
 }
-// Units sold, returned and the return rate over the last 90 counted days (never before the article's counted start).
-// gross = net units + refunded units (voided units are not sales); rate = refunded / gross. null when nothing is counted.
-function _siNaRet90(a,m,today){
-  const C=_SI_NA;
-  if(!a||!m||!m.E)return null;
-  const Tn=_siAxDayNum(today),En=_siAxDayNum(m.E);if(Tn==null||En==null||En>Tn)return null;
-  const Sn=Math.max(En,Tn-(C.retDays-1)),s0=_siAxDayStr(Sn);
-  const units=_siAxUnitsBetween(a,s0,today);let ref=0;
-  if(a.xdaily)a.xdaily.forEach((d,day)=>{if(day>=s0&&day<=today)ref+=d.r;});
-  const gross=units+ref;
-  return{units,ref,gross,rate:gross>0?ref/gross:null,days:Tn-Sn+1};
+// Units sold, returned and the share that came back over the 90 days before today (the shared count's days). gross = net units + refunded units; voided units are not sales.
+function _siNaRet90(a,today){
+  const from=_siAxDayAdd(today,-_SI_NA.retDays),to=_siAxDayAdd(today,-1),units=_siAxUnitsBetween(a,from,to);let ref=0;
+  if(a.xdaily)a.xdaily.forEach((d,day)=>{if(day>=from&&day<=to)ref+=d.r;});
+  return units+ref>0?{ref,gross:units+ref,rate:ref/(units+ref),days:_SI_NA.retDays}:null;
 }
-// Which articles come back too often. Only when returns are synced (otherwise the answer is "waiting", never a guess). Guards: 20+ units
-// sold in 90 days; a rate of 15%+ AND at least twice the median rate of articles that pass the 20-unit floor; and a gap bigger than chance
-// (one-sided z >= 1.645 against the median, floored at 2%, so a handful of returns on a small article is not an alert).
-function _siNaReturnsPlan(rows,ctx){
-  const C=_SI_NA,out={synced:!!(ctx&&ctx.returnsSynced===true),eligible:0,median:null,floorP:null,flag:new Map()};
-  if(!out.synced||!ctx.ret)return out;
-  const el=[];rows.forEach(r=>{const x=ctx.ret(r.a,r.m);if(x&&x.rate!=null&&x.gross>=C.retMinUnits){r.ret=x;el.push(r);}});
-  out.eligible=el.length;if(!el.length)return out;
-  const rates=el.map(r=>r.ret.rate).sort((x,y)=>x-y),mid=rates.length>>1;
-  out.median=rates.length%2?rates[mid]:(rates[mid-1]+rates[mid])/2;
-  out.floorP=Math.max(out.median,C.retFloor);
-  el.forEach(r=>{
-    const g=r.ret.gross,k=r.ret.ref,rate=r.ret.rate;
-    if(rate<C.retRate||rate<C.retMult*out.median)return;
-    const z=(k-g*out.floorP-0.5)/Math.sqrt(g*out.floorP*(1-out.floorP));
-    if(z<C.retZ)return;
-    out.flag.set(r.a.code,{z});
-  });
-  return out;
-}
-// Rows -> {issues (ranked, one per article), counts (UNCAPPED), reasons (one list of ARTICLES per chip)}. One primary issue per article; the
-// others ride along as `also` (types) and `alts` (the issue objects). A reason list holds the article's issue of that reason; its length IS the chip count.
+// Rows -> {issues (ranked, one per article: its strongest signal, the others ride along as `also`), counts (UNCAPPED), reasons (one list of ARTICLES per chip)}.
 function _siNaBuild(rows,ctx){
-  const C=_SI_NA,issues=[],reasons={};_SI_NA_REASONS.forEach(x=>{reasons[x.k]=[];});
-  const plan=_siNaReturnsPlan(rows,ctx);
+  const issues=[],reasons={},counts={act:0,watch:0};_SI_NA_REASONS.forEach(x=>{reasons[x.k]=[];});
   rows.forEach(r=>{
-    const all=_siNaDetect(r,ctx);
-    if(all.length){const p=all[0];p.also=all.slice(1).map(x=>x.type);p.alts=all.slice(1);issues.push(p);}
-    _SI_NA_REASONS.forEach(x=>{if(!x.types)return;const hit=all.find(d=>x.types.indexOf(d.type)>=0);if(hit)reasons[x.k].push(hit);});
-    if(ctx&&ctx.lost&&r.c.cls!=='early'&&r.c.cls!=='unrated'){
-      const s=ctx.lost(r.a);
-      if(s&&s.lost&&s.lost.mid>=C.saleMinUnits){
-        const base=all.find(d=>d.type==='stockout'||d.type==='runout'||d.type==='sizehole');
-        const rs=s.price!=null?s.lost.mid*s.price:null;
-        const x=_siNaMk(r,ctx,'saleloss',base?base.band:'watch',{lost:s.lost.mid,at:rs,atKind:'estimated sales lost to stock-outs in the last '+(ctx.lostDays||90)+' days'});
-        x.n.sales={lo:s.lost.lo,hi:s.lost.hi,mid:s.lost.mid,days:s.lost.days,pace:s.lost.pace,price:s.price,ongoing:!!s.ongoing,notEstimated:s.notEstimated||0,windowDays:ctx.lostDays||90};
-        reasons.saleloss.push(x);
-      }
-    }
-    const fl=plan.flag.get(r.a.code);
-    if(fl&&r.ret){
-      const asp=r.m.asp,x=_siNaMk(r,ctx,'returns',r.ret.rate>=C.retActRate?'act':'watch',{lost:r.ret.ref,at:asp!=null?r.ret.ref*asp:null,atKind:'returned at selling price, last '+C.retDays+' days'});
-      x.n.ret={ref:r.ret.ref,gross:r.ret.gross,rate:r.ret.rate,median:plan.median,days:r.ret.days,z:fl.z,eligible:plan.eligible};
-      reasons.returns.push(x);
-    }
+    const all=_siNaDetect(r,ctx).sort(_siNaCmp);if(!all.length)return;
+    all[0].also=all.slice(1).map(x=>x.type);issues.push(all[0]);counts[all[0].band]++;
+    _SI_NA_REASONS.forEach(x=>{const hit=all.find(d=>x.types.includes(d.type));if(hit)reasons[x.k].push(hit);});
   });
-  issues.sort(_siNaCmp);
-  Object.keys(reasons).forEach(k=>reasons[k].sort(_siNaCmp));
-  const counts={critical:0,act:0,watch:0,byGroup:{stock:0,cash:0,demand:0,data:0},cashValue:0,cashNoValue:0};
-  issues.forEach(i=>{
-    counts[i.band]++;counts.byGroup[i.group]++;
-    if(i.group==='cash'){if(i.n.valueTied==null)counts.cashNoValue++;else counts.cashValue+=i.n.valueTied;}
-  });
-  counts.action=counts.critical+counts.act;counts.total=counts.action+counts.watch;
-  return{issues,counts,reasons,unavailable:{saleloss:!(ctx&&ctx.lost),returns:!plan.synced},returnsInfo:{synced:plan.synced,median:plan.median,eligible:plan.eligible}};
+  issues.sort(_siNaCmp);Object.values(reasons).forEach(l=>l.sort(_siNaCmp));
+  return{issues,counts:Object.assign(counts,{action:counts.act,total:issues.length}),reasons,unavailable:{saleloss:!ctx.lost,returns:ctx.returnsSynced!==true}};
 }
 function _siNaCtx(){
-  const today=_siPktDate(0);
-  let rs=null;try{rs=_siAxIndex().quality.returns.synced;}catch(_){}
-  return{today,returnsSynced:rs,disc:a=>_siNaDiscount(a,today),sudden:(a,m)=>_siNaSudden(a,m,today),winter:a=>_siNaWinter(a,today),season:a=>_siNaSeasonInfo(a,today),ret:(a,m)=>_siNaRet90(a,m,today),
-    lost:_siHistState==='ok'?_siAxPfLostOf:null,lostDays:_SI_PF.lostDays,onOrder:code=>_siPoOpenFor(code,today)};
+  const today=_siPktDate(0);let rs=null;try{rs=_siAxIndex().quality.returns.synced;}catch(_){}
+  return{today,returnsSynced:rs,disc:a=>_siNaDiscount(a,today),sudden:(a,m)=>_siNaSudden(a,m,today),ret:a=>_siNaRet90(a,today),lost:_siHistState==='ok'?_siAxPfLostOf:null,lostDays:_SI_PF.lostDays,plan:_siPlanOf};
 }
-// The ranked issues for the loaded data. Memoised on the index object, today and the lead-time settings (the only inputs that change without
-// a data reload), so the tab pill, the Overview tiles and the list read ONE computation.
+// The ranked signals for the loaded data. Memoised on the index object, today and the shared plan, so the tab pill, the Today tile and the list read ONE computation.
 function _siNaState(){
-  const idx=_siAxIndex();
-  let lt='';try{lt=(localStorage.getItem(_SI_LT_KEY)||'')+'|'+(localStorage.getItem(_SI_LT_ART_KEY)||'');}catch(_){}
-  const sig=_siPktDate(0)+'|'+lt+'|'+_siHistState+'|'+_siIgKey()+'|'+_siMetaState+'|'+_siPoSig();
-  if(_siNaMemo&&_siNaMemo.hid!==_siMoneyHidden())_siNaMemo=null;   // one role's ranking (by rupees or by units) is never handed to another
-  if(_siNaMemo&&_siNaMemo.idx===idx&&_siNaMemo.sig===sig)return _siNaMemo.res;
-  const rows=_siAxLive().filter(a=>a.units>0||a.hasStock).map(_siNaRow);
-  const res=_siNaBuild(rows,_siNaCtx());
-  res.rows=rows.length;
-  res.skipped=rows.filter(r=>r.c.cls==='early'||r.c.cls==='unrated').length;
-  res.closest=_siNaClosest(rows);
-  _siNaMemo={idx,sig,res,hid:_siMoneyHidden()};return res;
+  const idx=_siAxIndex(),plan=_siPlanBrief().plan,sig=[_siPktDate(0),_siHistState,_siIgKey(),_siMoneyHidden()].join('|');   // one role's ranking (by rupees or by units) is never handed to another
+  if(_siNaMemo&&_siNaMemo.idx===idx&&_siNaMemo.plan===plan&&_siNaMemo.sig===sig)return _siNaMemo.res;
+  const rows=_siAxLive().filter(a=>a.units>0||a.hasStock).map(_siNaRow),res=_siNaBuild(rows,_siNaCtx());
+  res.rows=rows.length;res.skipped=rows.filter(r=>r.c.cls==='early'||r.c.cls==='unrated').length;
+  _siNaMemo={idx,plan,sig,res};return res;
 }
-// The in-stock seller nearest the line, for the all-clear sentence: smallest (cover days - lead days) among those with evidence.
-function _siNaClosest(rows){
-  let best=null;
-  rows.forEach(r=>{
-    const m=r.m,cls=r.c.cls;
-    if(!(r.a.hasStock&&r.a.onHand>0)||!(cls==='winner'||cls==='solid'||cls==='steady'||cls==='constrained')||m.coverDays==null||!_siNaEvidence(r))return;
-    const gap=m.coverDays-r.lt.days;
-    if(!best||gap<best.gap)best={code:r.a.code,label:_siAxLabel(r.a),gap,coverDays:m.coverDays,lead:r.lt.days};
-  });
-  return best;
-}
-// The pill on the tab and the count the Overview shows: critical + act (the things that need an action). Watch is shown, not counted.
+// The pill on the tab and the count on Today: the signals that need an action. Watch is shown, not counted.
 function _siNaBadge(){
   if(!_siFullHist())return null; // classes need each article's whole history
   if(_siHistState!=='ok'&&_siHistState!=='error')return null;
   try{return _siNaState().counts.action;}catch(_){return null;}
 }
 
-// ═══ Restock suggestions (WP1 card + WP2 bell; design: one Needs Attention issue that carries a reorder guide) ═══
-// A suggestion is NOT a new calculation: it is an existing _siNaState() issue that passes _siRestockPick. No Firestore read is added here.
-const _SI_RESTOCK_USERS=Object.freeze(['afnan','ammar','mustafa']); // held equal to _PH_MANAGE_USERS by a test
+// ═══ Restock: the card on Today and the daily bell row ═══
+// Both show the shared count's list "make now" in its own order (js/stock-calc.js): nothing is worked out here and nothing is read here. For the three who plan (_siPlanCan).
+// The bell row is written when one of them opens Today with everything loaded; every other page only shows the stored row (hrm_notifications) and reads nothing more than before.
+const _SI_RESTOCK_USERS=Object.freeze(['afnan','ammar','mustafa']); // held equal to _PH_MANAGE_USERS and _PLIB_USERS by a test
 const _SI_RESTOCK_TOP=5,_SI_RESTOCK_SNAP_KEY='groovy-si-restock-last',_SI_RESTOCK_DAY_KEY='groovy-si-restock-day';
-const _SI_RESTOCK_TYPES=Object.freeze(['stockout','runout','rising']),_SI_RESTOCK_BANDS=Object.freeze(['critical','act']),_SI_RESTOCK_NOT=Object.freeze(['stuck','hold','markdown']);
 let _siRestockRan=false,_siRestockWait=false;   // wait: due, but the open POs are not known yet
-function _siRestockPick(i){
-  if(!i||!i.n||typeof i.code!=='string')return false;
-  if(_SI_RESTOCK_TYPES.indexOf(i.type)<0||_SI_RESTOCK_BANDS.indexOf(i.band)<0)return false;
-  const q=i.n.qty;if(!q||!(q.hi>0))return false;               // null after on-order cover (or no guide): not a suggestion
-  if(_SI_RESTOCK_NOT.indexOf(i.n.actKey)>=0)return false;       // the Explorer verdict says do not reorder
-  if(typeof _siIgnored==='function'&&_siIgnored(i.code))return false;
-  return true;
-}
-function _siRestockCanSee(){return typeof session!=='undefined'&&!!session&&_SI_RESTOCK_USERS.indexOf(String(session.u||''))>=0;}
-function _siRestockRow(i){
-  const q=i.n.qty,oo=i.n.onOrder;
-  let split=null;
-  try{const idx=_siAxIndex(),a=idx&&idx.map&&idx.map.get(i.code);if(a){const s=_siAxSizeSplit(_siAxStats(a).sizeRows,q.hi);if(s.ok&&s.rows)split=s.rows.filter(r=>r.units>0).map(r=>r.size+' '+r.units).join(' · ')||null;}}catch(_){split=null;}
-  return{code:i.code,label:i.label||i.code,type:i.type,band:i.band,lo:q.lo,hi:q.hi,cover:i.n.coverText||'',lead:i.n.leadDays,
-    onOrder:(oo&&oo.state==='ok')?(oo.qty||0):null,split};
-}
 // The hours the data is old, only when a source is past its own stale line (snapshot 26 h, orders 8 h); null when nothing is stale.
 function _siRestockStaleH(){
   try{
@@ -6448,69 +5725,65 @@ function _siRestockStaleH(){
     return worst==null?null:Math.max(1,Math.round(worst/3600000));
   }catch(_){return null;}
 }
-// state: needs-full | loading | error | empty | ok (never "nothing to restock" unless it was computed)
+// {state: needs-full | loading | off | ok, b, rows: the list "make now", T}. off = there is no count at all, b.why says why. ok can still be "not ready": b.ready false.
 function _siRestockState(){
-  const no=s=>({state:s,rows:[],total:0,critical:0,staleH:null});
-  if(!_siFullHist())return no('needs-full');
-  if(_siHistState==='idle'||_siHistState==='loading')return no('loading');
-  if(_siHistState!=='ok')return no('error');
-  let ns,all;
-  try{ns=_siNaState();all=ns.issues.filter(_siRestockPick);}catch(_){return no('error');}
-  return{state:all.length?'ok':'empty',rows:all.slice(0,_SI_RESTOCK_TOP).map(_siRestockRow),total:all.length,critical:all.filter(i=>i.band==='critical').length,
-    staleH:_siRestockStaleH(),poUnknown:_siPoState!=='ok',judged:ns.rows};
+  if(!_siFullHist())return{state:'needs-full',rows:[]};
+  const b=_siPlanBrief();
+  return b.plan?{state:'ok',b,rows:b.plan.make.now,T:b.plan.T,blind:b.plan.blind,staleH:_siRestockStaleH()}:{state:b.pending?'loading':'off',b,rows:[]};
 }
-function _siRestockSnapshot(st){ // per-device record of what was computed (as-of day, never claimed fresh); localStorage only
-  if(st.state!=='ok'&&st.state!=='empty')return;
+function _siRestockSnapshot(st){ // per-device record of what was computed (as-of day, never claimed fresh), for the card in Production Ops; localStorage only
+  if(st.state!=='ok')return;
   try{
-    const rec={day:_siPktDate(0),n:st.total,critical:st.critical,rows:st.rows.map(r=>({code:r.code,label:r.label,lo:r.lo,hi:r.hi,band:r.band}))};
-    const s=JSON.stringify(rec);if(localStorage.getItem(_SI_RESTOCK_SNAP_KEY)!==s)localStorage.setItem(_SI_RESTOCK_SNAP_KEY,s);
+    const cut=(l,f)=>l.slice(0,_SI_RESTOCK_TOP).map(f),s=JSON.stringify({day:_siPktDate(0),n:st.T.now.n,pcs:st.T.now.pcs,wait:st.b.ready?'':st.b.why,noSeason:st.T.noSeason,blindN:st.blind.length,
+      rows:cut(st.rows,r=>({code:r.code,label:r.name,make:r.make})),blind:cut(st.blind,x=>({code:x.code,label:x.name,sizes:x.out.map(z=>z.z)}))});
+    if(localStorage.getItem(_SI_RESTOCK_SNAP_KEY)!==s)localStorage.setItem(_SI_RESTOCK_SNAP_KEY,s);
   }catch(_){}
 }
-function _siRestockRowHtml(r){
-  const oo=r.onOrder==null?'on-order data unavailable':(r.onOrder>0?r.onOrder+' on order, already deducted':'none on order');
-  const guide=r.lo===r.hi?r.hi:r.lo+'–'+r.hi;
-  return`<li class="si-rs-row ${r.band}"><button type="button" class="si-rs-open" data-code="${_siEsc(r.code)}" onclick="window._siRestockOpen(this)"><span class="si-rs-code">${_siEsc(r.code)}</span> <span class="si-rs-name">${_siEsc(r.label)}</span></button><div class="si-rs-qty"><strong>${_siEsc(r.hi)} pcs</strong> <span class="si-rs-guide">guide ${_siEsc(guide)}</span></div><div class="si-rs-meta">${_siEsc(r.band==='critical'?'Critical':'This week')} · ${_siEsc(r.cover)} · lead ${_siEsc(r.lead)} d · ${_siEsc(oo)}${r.split?' · split '+_siEsc(r.split):''}</div></li>`;
+function _siRestockRowHtml(it){
+  const lost=it.lostDay>0&&!_siMoneyHidden()?`, losing up to ${_siPKR(Math.round(it.lostDay))} a day`:'';
+  return`<li><a href="#inventory/make/now/p/${encodeURIComponent(it.code)}"><b>${_siEsc(it.code)}</b> ${_siEsc(it.name)}</a><strong>${_siNaPcs(it.make)}</strong><small>${_siEsc((stkpMakeSizes(it)||'by size not known')+lost+(it.onOrder>0?', '+it.onOrder+' on open POs taken off':''))}</small></li>`;
 }
 function _siRestockCardHtml(){
-  if(!_siRestockCanSee())return'';
-  const st=_siRestockState();_siRestockSnapshot(st);
-  if(st.state==='ok'&&!_siRestockRan&&typeof setTimeout==='function')setTimeout(()=>{_siRestockRaise();},0); // never blocks the paint; never throws
+  if(!_siPlanCan())return'';
+  const st=_siRestockState(),{b,rows,T}=st;_siRestockSnapshot(st);
+  if(!_siRestockRan&&typeof setTimeout==='function')setTimeout(()=>{_siRestockRaise();},0); // never blocks the paint; never throws
   let body='';
   if(st.state==='needs-full')body=`<div class="sub">${_siFullNeedsCell()}</div>`;
-  else if(st.state==='loading')body='<div class="sub" role="status">Reading the stock history…</div>';
-  else if(st.state==='error')body='<div class="sub" role="alert">Stock history unavailable — cover cannot be judged. <button type="button" class="si-ax-btn si-rs-retry" onclick="window._siRestockRetry()">Retry</button></div>';
-  else if(st.state==='empty')body=`<div class="sub">Nothing needs a restock today (${_siEsc(st.judged==null?'sellers':st.judged+' articles')} judged; lead times as set on this device).</div>`;
-  else body=`<ul class="si-rs-list">${st.rows.map(_siRestockRowHtml).join('')}</ul>${st.total>st.rows.length?`<div class="sub">+${st.total-st.rows.length} more in Needs Attention</div>`:''}`;
-  const stale=st.staleH!=null&&(st.state==='ok'||st.state==='empty')?`<div class="si-rs-stale" role="note">Data ${st.staleH} h old — the sync may have stopped.</div>`:'';
-  const po=st.poUnknown&&st.state==='ok'?'<div class="sub">Open POs could not be read, so "on order" is unknown.</div>':'';
-  const head=st.state==='ok'?` <span class="si-rs-n">${st.total}</span>`:'';
-  return`<div class="card si-rs" id="si-rs"><div class="card-title">Restock${head}</div>${_siPlanLine()}${stale}${body}${po}</div>`;
+  else{
+    body=stkpNotReady(b);
+    if(st.state==='ok'){
+      body+=(st.staleH!=null?`<div class="si-rs-stale" role="note">Data ${st.staleH} h old — the sync may have stopped.</div>`:'')+stkpBlindHtml(b.plan,_SI_RESTOCK_TOP);
+      if(rows.length)body+=`${b.ready?'':'<div class="sub">Counted so far:</div>'}<ul class="si-rs-list">${rows.slice(0,_SI_RESTOCK_TOP).map(_siRestockRowHtml).join('')}</ul><a href="#inventory/make/now">${rows.length>_SI_RESTOCK_TOP?`See all ${rows.length} in Make next`:'Open Make next'}</a>`;
+      else if(b.ready)body+=`<div class="sub">Nothing to make now. ${_siFmt(T.all-T.ignored-T.noSeason)} products counted.</div>`;
+      if(_siPoState!=='ok')body+=`<div class="sub">${_siPoState==='error'?'Open POs could not be read, so none are taken off.':'Reading the open POs. Until then none are taken off.'}</div>`;
+    }
+  }
+  return`<div class="card si-rs" id="si-rs"><div class="card-title">Restock${rows.length?` <span class="si-rs-n">${rows.length}</span>`:''}</div>${body}</div>`;
 }
-window._siRestockRetry=function(){return window._siHistRetry();};
-window._siRestockOpen=function(btn){
-  const code=btn&&btn.getAttribute?btn.getAttribute('data-code'):'';
-  if(!code)return false;
-  window._siSwitchTab('attention');
-  return window._siNaOpen(code);
-};
 // ── The daily bell row (Marketing M5 pattern): one per person per PKT day, deterministic id, only if absent, never throws ──
+// "Not ready" has its own id, so the real row still comes on the day the count is ready. It goes to all three when the shop's data is the reason, to this person alone when it is this device (b.own).
 function _siRestockPlan(st,day){
-  const crit=st.critical,n=st.total;
-  const stale=st.staleH!=null?' — data '+st.staleH+' h old':'';
-  const title='Restock: '+n+' article'+(n===1?'':'s')+' ('+crit+' critical)'+stale;
-  const message=st.rows.map(r=>r.code+' '+r.label+' — '+r.hi+' pcs (cover '+r.cover+', lead '+r.lead+' d)').join('; ')+(n>st.rows.length?'; +'+(n-st.rows.length)+' more':'');
-  return _SI_RESTOCK_USERS.map(u=>({id:'restock_'+day+'_'+u,type:'restock_daily',title:_siEsc(title),message:_siEsc(message),forUser:u,priority:crit>0?'high':'normal'}));
+  const {b,rows,T}=st,blind=st.blind||[],w=(n,a,c)=>n+' '+(n===1?a:c),more=(n)=>n>_SI_RESTOCK_TOP?'; +'+(n-_SI_RESTOCK_TOP)+' more':'',top=(l,f)=>l.slice(0,_SI_RESTOCK_TOP).map(f).join('; ')+more(l.length);
+  const say=[];
+  if(rows.length)say.push((b.ready?'':'Counted so far: ')+top(rows,it=>`${it.code} ${it.name}: make ${it.make} (${stkpMakeSizes(it)||'by size not known'})`));
+  if(blind.length)say.push('Empty and selling, season missing: '+top(blind,x=>`${x.code} ${x.name} (${x.out.map(z=>z.z).join(', ')})`));
+  if(b.ready&&T.noSeason)say.push(b.why+', so not counted');
+  if(!b.ready&&!say.length)say.push('No restock list can be made until this is mended');
+  const stale=st.staleH!=null?' — data '+st.staleH+' h old':'',losing=rows.filter(i=>i.lostDay>0).length;
+  const title=b.ready?(rows.length?`Restock: ${w(rows.length,'product','products')}, ${w(T.now.pcs,'piece','pieces')}${losing?` (${losing} losing sales)`:''}`:'Restock: empty and selling, season missing'):'Restock count not ready: '+b.why;
+  return(b.ready||!b.own?_SI_RESTOCK_USERS:[String(session.u||'')]).map(u=>({id:'restock_'+day+(b.ready?'':'_wait')+'_'+u,type:'restock_daily',title:_siEsc(title+stale),message:_siEsc(say.join('. ')+'.'),forUser:u,priority:losing||blind.length||!b.ready?'high':'normal'}));
 }
 async function _siRestockRaise(opts){
   const o=opts||{};
   try{
-    if(!_siRestockCanSee())return{raised:0,skipped:'not a restock recipient'};
+    if(!_siPlanCan())return{raised:0,skipped:'not a restock recipient'};
     if(_siRestockRan&&!o.force)return{raised:0,skipped:'already ran'};
-    const day=_siPktDate(0);
-    if(!o.force){try{if(localStorage.getItem(_SI_RESTOCK_DAY_KEY)===day)return{raised:0,skipped:'ran today'};}catch(_){}}
     const st=_siRestockState();
-    if(st.state!=='ok'||!st.total)return{raised:0,skipped:st.state}; // nothing due or not computed: no row, no spam
-    if(st.poUnknown&&_siPoState!=='error'){_siRestockWait=true;return{raised:0,skipped:'open POs not read yet'};} // _siPoPaint calls again. Failed to read: raised without them, so the day's bell is not lost
+    if(st.state==='needs-full'||st.state==='loading')return{raised:0,skipped:st.state};              // not known yet: ask again on the next paint
+    if(st.b.ready&&!st.rows.length&&!st.blind.length)return{raised:0,skipped:'empty'};                // counted, and nothing to make
+    const day=_siPktDate(0),mark=day+(st.b.ready?'':' wait');
+    if(!o.force){try{const d=localStorage.getItem(_SI_RESTOCK_DAY_KEY);if(d===day||d===mark)return{raised:0,skipped:'ran today'};}catch(_){}}
+    if(st.state==='ok'&&_siPoState!=='ok'&&_siPoState!=='error'){_siRestockWait=true;return{raised:0,skipped:'open POs not read yet'};} // _siPoPaint calls again. Failed to read: raised without them, so the day's bell is not lost
     if(typeof getDoc!=='function'||typeof setDoc!=='function'||typeof doc!=='function'||typeof db==='undefined')return{raised:0,skipped:'no firestore'};
     _siRestockRan=true;
     const plan=_siRestockPlan(st,day),now=Date.now();
@@ -6522,12 +5795,13 @@ async function _siRestockRaise(opts){
         const ref=doc(db,'hrm_notifications',n.id);
         const snap=await getDoc(ref);
         if(snap&&snap.exists())continue; // raised before — maybe dismissed; never raise it again
-        const data={id:n.id,type:n.type,title:n.title,message:n.message,forUser:n.forUser,forRole:'',relatedTo:'restock',createdAt:now,readBy:[],priority:n.priority,actionRequired:false,actionUrl:'#inventory/attention'};
+        const data={id:n.id,type:n.type,title:n.title,message:n.message,forUser:n.forUser,forRole:'',relatedTo:'restock',createdAt:now,readBy:[],priority:n.priority,actionRequired:false,actionUrl:'#inventory/make/now'};
         await setDoc(ref,data);raised++;
         if(typeof allHRMNotifs!=='undefined'&&allHRMNotifs&&allHRMNotifs.unshift)allHRMNotifs.unshift(Object.assign({},data,{_id:n.id}));
       }catch(e){failed++;}
     }
-    if(!failed){try{localStorage.setItem(_SI_RESTOCK_DAY_KEY,day);}catch(_){}}
+    if(!st.b.ready)_siRestockRan=false;                                                               // the count may become ready in this visit
+    if(!failed){try{localStorage.setItem(_SI_RESTOCK_DAY_KEY,mark);}catch(_){}}
     if(raised&&typeof _renderHRMNotifBadge==='function'){try{_renderHRMNotifBadge();}catch(_){}}
     return{raised,failed,planned:plan.length};
   }catch(e){return{raised:0,error:String(e&&e.message||e)};}
@@ -6553,10 +5827,10 @@ function _siNaTrustOf(ctx){
     let stale=false,age='';
     if(ms!=null){const ageMs=ctx.now-ms;if(ageMs>C.staleSnapHours*3600000){stale=true;age=_siNaAge(ageMs);}}
     else if(snap.date&&ctx.today){const d=_siAxDayNum(ctx.today)-_siAxDayNum(snap.date);if(d>1){stale=true;age=d+' days';}}
-    if(stale)red.push({id:'snapshot_stale',title:'The stock snapshot is '+age+' old',text:'Cover, size holes and out-of-stock lists are for stock as it was, not as it is.'+lastErr(meta.inventory),action:'Raees or Afnan: check the Netlify function log for shopify-inventory-snapshot and run it again.'});
+    if(stale)red.push({id:'snapshot_stale',title:'The stock snapshot is '+age+' old',text:'Every stock figure is for stock as it was, not as it is.'+lastErr(meta.inventory),action:'Raees or Afnan: check the Netlify function log for shopify-inventory-snapshot and run it again.'});
     else if(meta.inventory&&meta.inventory.last_status==='error')red.push({id:'snapshot_failed',title:'The last stock snapshot run failed',text:'The snapshot shown is the previous good one.'+lastErr(meta.inventory),action:'Raees or Afnan: check the Netlify function log for shopify-inventory-snapshot.'});
     const dropped=ctx.hist&&ctx.hist.dropped&&snap.date&&ctx.hist.dropped.indexOf(String(snap.date))>=0;
-    if(snap.complete===false||dropped)red.push({id:'snapshot_truncated',title:'Today’s stock snapshot looks incomplete',text:'It holds far fewer items than usual, so items can read as sold out when they are not.',action:'Re-run the snapshot. Do not reorder from these lists until it is fixed.'});
+    if(snap.complete===false||dropped)red.push({id:'snapshot_truncated',title:'Today’s stock snapshot looks incomplete',text:'It holds far fewer items than usual, so items can read as sold out when they are not.',action:'Re-run the snapshot. Do not order from any list until it is fixed.'});
   }
   const os=meta.orderSync;
   if(!os||(!os.last_status&&!os.last_success_at))unknown.push('Order sync status is not available, so how fresh the sales are is not known.');
@@ -6578,7 +5852,6 @@ function _siNaTrustOf(ctx){
     if(ns)quiet.push(ns+' row'+(ns===1?'':'s')+' with no SKU skipped.');
     if(q.nonMerch&&q.nonMerch.articles)quiet.push(q.nonMerch.articles+' non-merchandise code'+(q.nonMerch.articles===1?'':'s')+' left out.');
   }
-  if(!_siAxLtAnyCustom())quiet.push('Lead times are defaults (21, 28 or 35 days by category) unless you set your own in the Article Explorer.');
   return{red,amber,quiet,unknown};
 }
 function _siNaTrust(){
@@ -6622,129 +5895,103 @@ window._siRrRun=async function(){
 // ── Playbook: situation, why, how to tackle, what not to do, how sure ───
 // Pure: issue -> strings only. Owners are role suggestions, not assignments: Raees buys and cuts, Mustafa runs the store and prices,
 // Daniyal runs ads and creators, Saim designs. The renderer escapes every string once.
+// First the plan's own situations: `it` = one article of the shared count (js/stock-calc.js), sec = 'make', 'sell' or '' (whichever fits). No number is worked out here.
+function _siNaPlanType(it,sec){
+  const make=(it.isPO||it.isSmall||it.isOrder)&&it.make>0,left=it.left>0||!it.live&&it.stock>0;
+  if(it.dead&&(sec==='sell'||!make))return'dead';
+  if(left&&(sec==='sell'||!make))return'overstock';
+  if(!make)return'calm';
+  return!it.live?'preseason':it.stock===0?'stockout':it.sizes.some(z=>z.q<=0&&z.make>0)?'sizehole':'runout';
+}
+// How long the stock lasts at the pace of the shared count; null = not counted now.
+const _siPlanLasts=x=>!x||x.stock==null||!(x.pace>0)?null:x.stock<=0?'none left':'about '+_siNaDays(x.stock/x.pace);
+const _siNaPcs=n=>_siFmt(n)+(n===1?' piece':' pieces');
+// "Make 440 pieces: S 100, M 200". The one sentence about a quantity, also in the signals below.
+function _siNaMakeText(it){
+  const by=stkpMakeSizes(it),care=it.care!=null&&it.care<it.make?` The careful count is ${_siFmt(it.care)}.`:'';
+  if(!(it.make>0))return'Nothing to make now.';
+  if(it.isSmall)return`${_siNaPcs(it.make)} short (${by}), fewer than the smallest PO of ${STK.minPO}: put them with another colour or wait.`;
+  return`${it.buy?'Order '+_siNaPcs(it.make)+' from the supplier':'Make '+_siNaPcs(it.make)}${by?': '+by:''}.${care}${it.onOrder>0?` The ${_siNaPcs(it.onOrder)} on open POs are already taken off.`:''}`;
+}
+function _siNaPlanBook(it,type){
+  const why=it.why.map(w=>w.t).join('. ')+(it.why.length?'.':''),time=`Making takes ${it.making.days} days${it.making.sure||it.buy?'':' (print and dye not approved in the library)'}.`,order={owner:'Raees',text:_siNaMakeText(it)+' '+time};
+  const worth=v=>v==null||_siMoneyHidden()?'':' ('+_siPKR(Math.round(v))+' at selling price)',wait=[{owner:'Raees',text:'No new PO for it.'}];
+  const B=(reason,actions,avoid)=>({situation:why,why:reason,actions,avoid,confidence:[it.p.seasonOk?'':'Its season is suggested, not approved.',it.making.sure||it.buy?'':'Print and dye are not approved, so the making time may change.',it.estimate?'The pace is last year\'s, an estimate.':''].filter(Boolean).join(' ')||'Season and making time are approved.'});
+  switch(type){
+    case'stockout':return B('Every day out is sales lost, and ads and codes still send people to a page that cannot sell.',[order,{owner:'Daniyal',text:'Pause ads, creator posts and codes that point at it until stock lands; brief a restock post for that day.'},{owner:'Mustafa',text:'Switch on a back-in-stock notice on the product page and do not run a sale on it.'}],['Do not discount it: it already sells.','Do not wait for the weekly review.']);
+    case'sizehole':return B('A broken size run loses the buyers of exactly those sizes, while the total still looks healthy.',[order,{owner:'Mustafa',text:'Mark the empty sizes as sold out and keep the product live; do not hide it.'},{owner:'Daniyal',text:'Do not push it until the empty sizes are back.'}],['Do not make every size equally: use the numbers per size.','Do not read a size at 0 as "no demand".']);
+    case'runout':return B('Stock on hand does not last until a new batch has arrived and sold for a while.',[order,{owner:'Mustafa',text:'Hold promotions and keep the last pieces for full-price web orders.'},{owner:'Daniyal',text:'Stop paid push until the batch is in sight.'}],['Do not make every size equally: use the numbers per size.','Do not run a sale on it.']);
+    case'preseason':return B('A PO that starts on time is in stock on the first day of the season.',[order,{owner:'Daniyal',text:'Plan creative and creator seeding for the start of its season.'},{owner:'Saim',text:'Say now if the pattern or the print needs a change.'}],['Do not start late: the season does not wait.']);
+    case'dead':return B('There is no demand signal, and the stock does not get cheaper to hold.',[{owner:'Mustafa',text:'First check that the listing is live, priced right and in its collection. Then bundle or discount it to clear.'}].concat(wait,{owner:'Saim',text:'Note it for design: do not run this style again as it is.'}),['No new production.']);
+    case'overstock':return it.live?B('Money and shelf space are tied up'+worth(it.leftValue)+', and the value falls with each season.',[{owner:'Mustafa',text:'Promote it or bundle it with a winner first; if it still does not move, mark down in steps of 15%, then 30% after two weeks. Afnan or Ammar approve the steps.'},{owner:'Daniyal',text:'Push it through creators and stories'+(it.needPace?`: it has to sell ${_siAxNum(it.needPace)} a day to be gone when its season ends`:'')+'.'}].concat(wait),['No new production.','No deep discount before one promotion.'])
+      :B('It rests until its season starts, so slow sales now say little'+worth(it.retail)+'.',wait.concat({owner:'Mustafa',text:'Keep it aside and look again when its season starts'+(it.restOver>0?`; about ${_siNaPcs(it.restOver)} are more than it sold in its whole last season, so plan an offer for those`:'')+'.'}),['Do not mark it down before its season had a chance.']);
+    default:return B('The stock on hand and the open POs are enough.',[{owner:'Raees',text:'Nothing to make now. '+time},{owner:'Mustafa',text:'Keep every size live.'}],['Do not add it to a PO "to be safe".']);
+  }
+}
+// "What each person does" on the product pages of Make next and Sell off.
+function _siNaAdvice(it,sec){return _siNaBookHtml(_siNaPlanBook(it,_siNaPlanType(it,sec)));}
+function _siNaBookHtml(pb){
+  return`<ol class="si-na-acts">${pb.actions.map(a=>`<li><span class="si-na-own">${_siEsc(a.owner)}</span><span>${_siEsc(a.text)}</span></li>`).join('')}</ol><p>${_siEsc(pb.why)}</p><ul class="si-na-avoid">${pb.avoid.map(x=>'<li>'+_siEsc(x)+'</li>').join('')}</ul>`;
+}
 function _siNaPlaybook(i){
   const n=i.n||{},P=(v,d)=>_siAxNum(v,d),R=v=>v==null||!isFinite(v)?'—':String(Math.round(v)),lab=i.label;
+  if(n.type)return _siNaPlanBook(n.it,n.type);
   const hid=_siMoneyHidden(),money=v=>(v==null||hid)?'—':_siPKR(Math.round(v));
-  const leadWhy=n.leadSrc==='default'?'the default, unconfirmed':(n.leadSrc==='article'?'your setting for this article':'your setting');
-  const leadTxt=n.leadDays+' days ('+leadWhy+')';
-  const oo=n.onOrder&&n.onOrder.state==='ok'&&n.onOrder.qty>0?n.onOrder:null;
-  const qtyTxt=n.qty?(n.onOrderPartial?'about '+n.qty.lo+'–'+n.qty.hi+' more units (the guide was '+n.qtyBefore.lo+'–'+n.qtyBefore.hi+'; already '+oo.qty+' on order, so that is taken off)':'about '+n.qty.lo+'–'+n.qty.hi+' units (demand over the lead time plus '+n.qty.target+' days of cover, pace ±25%, rounded up to a pack of 12)'):'';
+  const makeTxt=n.it?_siNaMakeText(n.it):n.no?'No quantity: it has no season in the library yet.':'The restock count is not ready, so no quantity.';
   const inPct=n.inRate!=null?Math.round(n.inRate*100)+'%':'—';
-  const rt=n.returnsSynced===true?'':' Later returns are not synced, so pace may read about a fifth high (stock is exact).';
   let situation='',why='',actions=[],avoid=[];
   const confBits=[n.confName+' confidence: '+(n.confWhy&&n.confWhy[0]?n.confWhy[0]:'—')+'.'];
   if(n.confCaps&&n.confCaps.length)confBits.push('Capped at Medium because '+n.confCaps.join(' and ')+'.');
-  if(i.type==='stockout'||i.type==='runout'||i.type==='sizehole'||i.type==='rising'||i.type==='saleloss'||i.type==='winner')confBits.push('Lead time: '+leadTxt+'.'+rt);
-  const sSaved=n.seasonState==='saved',sLabel=sSaved?({winter:'winter',summer:'summer',all:'all-season'})[n.season]:'';
-  const sOpens=n.season==='summer'?'February':'October';
-  if((i.type==='dead'||i.type==='overstock')&&n.seasonState&&n.seasonState!=='saved')confBits.push(n.seasonState==='unknown'?'Season unknown: nobody has saved a season for this article (Type & season), so the seasonal wait follows the 15 September to 30 November rule and the category and tags.':'Type and season unavailable: the saved list could not be read, so the seasonal wait follows the 15 September to 30 November rule and the category and tags.');
-  if((i.type==='dead'||i.type==='overstock')&&sSaved)confBits.push('Season: saved as '+sLabel+'.');
-  const holesTxt=(n.holes||[]).map(h=>h.size+(h.kind==='out'?' (out)':' ('+h.stock+' left)')).join(', ');
+  if(n.returnsSynced!==true&&(i.type==='rising'||i.type==='saleloss'||i.type==='winner'))confBits.push('Later returns are not synced, so pace may read about a fifth high (stock is exact).');
   switch(i.type){
-    case'stockout':
-      situation=lab+' has no stock left.'+(n.outDays!=null&&n.measured!=null?' It has been out on '+n.outDays+' of '+n.measured+' measured days and sold '+P(n.perInDay)+' a day while it was in stock'+(n.missed!=null?', so about '+n.missed+' units of demand were turned away':'')+'.':' It sells about '+P(n.perDay)+' a day when it is in stock.')+(i.rising?' Demand is also rising.':'');
-      why='Every day out is sales lost on a proven seller, and ads and codes still send people to a page that cannot sell.';
-      actions=[{owner:'Raees',text:'Reorder or re-cut now'+(qtyTxt?': '+qtyTxt:'')+'. A batch takes '+leadTxt+'; confirm that with the supplier or cutting master.'},
-        {owner:'Daniyal',text:'Pause ads, creator posts and discount codes that point at it until stock lands; brief a restock post for the day it does.'},
-        {owner:'Mustafa',text:'Switch on a back-in-stock notice on the product page and do not run a sale on it.'}];
-      avoid=['Do not discount it: it already sells.','Do not wait for the weekly review.'];break;
-    case'runout':
-      situation=R(n.onHand)+' left, selling about '+P(n.perDay)+' a day: empty in about '+_siNaDays(n.coverDays)+'. A batch takes '+leadTxt+', so there is a gap of about '+_siNaDays(n.gapDays)+(i.lost!=null?' (roughly '+R(i.lost)+' units of sales)':'')+'.'+(i.rising?' Demand is also rising ('+(n.units28)+' units in 28 days against '+(n.prev28==null?'—':n.prev28)+' before).':'');
-      why='A batch started today still lands after the stock is gone.';
-      actions=[{owner:'Raees',text:'Confirm the lead time'+(n.leadSrc==='default'?' (it is only the default)':'')+', then order today'+(qtyTxt?': '+qtyTxt:'')+'.'},
-        {owner:'Mustafa',text:'Slow the burn: hold promotions and keep the last units for full-price web orders.'},
-        {owner:'Daniyal',text:'Stop any paid push to it until the batch is in sight.'}];
-      avoid=['Do not reorder every size equally.','Do not run a sale on it.'];break;
-    case'sizehole':
-      situation=((n.holes||[]).length===1?'Size ':'Sizes ')+holesTxt+' sold '+R((n.holes||[]).reduce((t,h)=>t+h.units28,0))+' of '+n.units28+' units in the last 28 days ('+Math.round(100*(n.holes||[]).reduce((t,h)=>t+h.share,0))+'%), yet the rest of the run is in stock ('+n.coverText+' of cover overall). At least that much is being turned away: a size that is out shows low sales because it was out.';
-      why='A broken size run loses the buyers who need exactly those sizes, while the article looks healthy in total.';
-      actions=[{owner:'Raees',text:'Cut a size run weighted by the 28-day sales in the size table below, not a full re-order of the article.'},
-        {owner:'Mustafa',text:'Mark the out sizes clearly as sold out and keep the product live; do not hide it.'}];
-      avoid=['Do not reorder the whole article.','Do not read a size at 0 with low recent sales as "no demand".'];break;
-    case'overstock':
-      if(i.seasonal){
-        situation=R(n.onHand)+' units on hand'+(hid?'':' ('+money(n.valueTied)+' at selling price)')+': '+n.coverText+' of cover, but '+(sSaved?'it is '+sLabel+' stock and outside its season.':'it is winter stock and the season is starting.');
-        why=sSaved?'Judging it now would be unfair: it is outside its saved season, so slow sales now say little.':'Judging it now would be unfair: there is no winter sales history in the data yet (it starts 26 March 2026).';
-        actions=[{owner:'Raees',text:'Hold: no reorder and no re-cut.'},{owner:'Daniyal',text:'Plan winter creative and creator seeding for it now.'},{owner:'Mustafa',text:sSaved?'Check it again when its season opens ('+sOpens+'); if it still moves slowly, move to the markdown steps.':'Check it again on 15 November; if it still moves slowly, move to the markdown steps.'}];
-        avoid=['Do not mark it down before the season has had a chance.','Do not reorder.'];
-      }else{
-        situation=R(n.onHand)+' units on hand'+(n.valueTied!=null&&!hid?' ('+money(n.valueTied)+' at selling price, cost is not recorded)':'')+': '+n.coverText+' of cover at about '+P(n.perDay)+' a day.';
-        why='Cash and shelf space are tied up, and the value falls with each season.';
-        actions=[{owner:'Raees',text:'Do not reorder or re-cut it.'}];
-        if(n.cover==null||n.cover<52)actions.push({owner:'Mustafa',text:'Promote it or bundle it with a winner; Daniyal can push it through creators and stories.'});
-        else actions.push({owner:'Mustafa',text:'Mark down in steps: 15%, then 30% after two weeks without movement. Set the steps against your cost, which the app does not hold; Afnan or Ammar approve. Then B-stock, outlet or warehouse customer sales.'});
-        avoid=['No new production.','No deep discount before one promotion attempt.'];
-      }
-      break;
-    case'dead':
-      situation='Nothing sold in the last '+(n.pace28Days==null?'—':n.pace28Days)+' counted days with '+R(n.onHand)+' on hand'+(n.valueTied!=null&&!hid?' ('+money(n.valueTied)+' at selling price)':'')+'.';
-      why='There is no demand signal at all, and the stock is not getting cheaper to hold.';
-      if(i.seasonal){actions=[{owner:'Raees',text:'Hold: no reorder.'},{owner:'Mustafa',text:sSaved?'It is '+sLabel+' stock and outside its season: check the listing is live and priced right, then look again when its season opens ('+sOpens+').':'It is winter stock and winter is starting: check the listing is live and priced right, then look again on 15 November.'}];avoid=['Do not clear it yet.'];}
-      else{actions=[{owner:'Mustafa',text:'First check the listing is live, priced right and in its collection.'},{owner:'Mustafa',text:'Then bundle or discount it to clear.'},{owner:'Raees',text:'Do not reorder.'},{owner:'Saim',text:'Note it for design: do not re-run this style.'}];avoid=['Do not reorder.'];}
-      break;
     case'rising':
-      situation='Selling faster: '+n.units28+' units in the last 28 days against '+(n.prev28==null?'—':n.prev28)+' before ('+_siAxPct(n.momentum,true)+', a gap bigger than chance). '+R(n.onHand)+' on hand is about '+_siNaDays(n.coverDays)+'; a batch takes '+leadTxt+'.'+(n.disc?' '+Math.round(n.disc.share*100)+'% of the last week’s '+n.disc.units7+' units were at a reduced price, so part of this is the sale.':'');
-      why='At this pace the stock will drop below the lead time soon, and the article is the one people want.';
-      actions=[{owner:'Raees',text:'Confirm the lead time and plan a reorder'+(qtyTxt?': '+qtyTxt:'')+', sized to the full-price pace.'},{owner:'Daniyal',text:'Hold extra paid push until stock is covered.'},{owner:'Mustafa',text:'Mark out sizes as sold out as they go.'}];
+      situation='Selling faster: '+n.units28+' units in the last 28 days against '+(n.prev28==null?'—':n.prev28)+' before ('+_siAxPct(n.momentum,true)+', a gap bigger than chance). '+R(n.onHand)+' on hand is about '+_siNaDays(n.lasts)+'; making takes '+_siNaDays(n.making)+'.'+(n.disc?' '+Math.round(n.disc.share*100)+'% of the last week’s '+n.disc.units7+' units were at a reduced price, so part of this is the sale.':'');
+      why='At this pace the stock will soon not last as long as a new batch takes, and the article is the one people want.';
+      actions=[{owner:'Raees',text:makeTxt},{owner:'Daniyal',text:'Hold extra paid push until stock is covered.'},{owner:'Mustafa',text:'Mark out sizes as sold out as they go.'}];
       avoid=['Do not cut the price further on a seller that is already rising.'];break;
     case'demanddrop':
       if(n.sudden){
         situation='Last 7 days: '+n.sudden.last+' units against about '+P(n.sudden.base)+' a week over the 4 weeks before, a drop beyond chance, while it was in stock on 5 or more of the 7 days.';
         why='A sudden drop on a seller is usually a listing, price or ad problem, not demand.';
-        actions=[{owner:'Mustafa',text:'Check the listing is live, every size has stock and the price did not change.'},{owner:'Daniyal',text:'Then check ad spend and creator content for it.'},{owner:'Raees',text:'Hold any reorder for one week.'}];
+        actions=[{owner:'Mustafa',text:'Check the listing is live, every size has stock and the price did not change.'},{owner:'Daniyal',text:'Then check ad spend and creator content for it.'},{owner:'Raees',text:'Wait one week before you start a PO for it.'}];
         avoid=['Do not act on one week alone: look again next week.'];
       }else{
         situation='Last 28 days: '+n.units28+' units against '+(n.prev28==null?'—':n.prev28)+' in the 28 before ('+_siAxPct(n.momentum,true)+', a gap bigger than chance). It was in stock on '+inPct+' of days, so a stock-out does not explain it.';
         why='An early warning: a seller that slows becomes overstock if nobody looks.';
-        actions=[{owner:'Mustafa',text:'Check price, the listing and which sizes ran out.'},{owner:'Daniyal',text:'Test fresh creator content for it.'},{owner:'Raees',text:'Hold the reorder for one cycle.'}];
-        avoid=['Do not cut the price on one week’s drop.','Do not reorder to chase it.'];
+        actions=[{owner:'Mustafa',text:'Check price, the listing and which sizes ran out.'},{owner:'Daniyal',text:'Test fresh creator content for it.'},{owner:'Raees',text:'Ask why it slowed before you start a PO for it.'}];
+        avoid=['Do not cut the price on one week’s drop.','Do not make more to chase it.'];
       }
       break;
     case'saleloss':{
       const S=n.sales||{},same=S.lo===S.hi,rs=!hid&&S.price!=null&&S.mid!=null?S.mid*S.price:null;
       situation=lab+' was out of stock often enough in the last '+(S.windowDays||90)+' days that sales were likely lost: an estimated '+(same?'about '+R(S.lo):R(S.lo)+'–'+R(S.hi))+' units'+(rs!=null?' (about '+money(rs)+' at its average price, before discounts)':'')+' over '+R(S.days)+' out-of-stock days, from its own in-stock pace of '+P(S.pace)+' a day. This is an estimate from the stock-vs-sales timeline, not a count.'+(S.ongoing?' It is still out of stock now.':'')+(S.notEstimated?' '+S.notEstimated+' out-of-stock stretch'+(S.notEstimated===1?' was':'es were')+' left out because there was no reliable in-stock baseline.':'');
       why='A day without stock sells nothing, and the loss repeats at the next restock if the batch lands late again.';
-      actions=[{owner:'Raees',text:(S.ongoing?'Reorder now'+(qtyTxt?': '+qtyTxt:'')+'. ':'')+'Set the reorder point so a batch is started while cover is still longer than the lead time ('+leadTxt+'), not after the shelf is empty.'},
+      actions=[{owner:'Raees',text:makeTxt+' Start the next PO while the stock still lasts longer than making takes, not after the shelf is empty.'},
         {owner:'Mustafa',text:'Keep the product live with a back-in-stock notice and mark sizes that are out as sold out; do not run a sale on it.'},
         {owner:'Daniyal',text:'Time ads and creator posts to the days stock is in, and pause them while it is out.'}];
       avoid=['Do not read it as weak demand: it could not sell while out.','Do not quote the figure as a count: it is an estimate.'];break;}
     case'returns':{
       const T=n.ret||{},pct=v=>v==null?'—':(Math.round(v*1000)/10)+'%';
-      situation=R(T.ref)+' of '+R(T.gross)+' units sold in the last '+(T.days||_SI_NA.retDays)+' days came back ('+pct(T.rate)+'), against a catalogue median of '+pct(T.median)+'. An alert needs '+Math.round(_SI_NA.retRate*100)+'% or more, at least twice the median, and a gap bigger than chance'+(i.at!=null&&!hid?'. About '+money(i.at)+' at selling price came back':'')+'.';
+      situation=R(T.ref)+' of '+R(T.gross)+' units sold in the last '+(T.days||_SI_NA.retDays)+' days came back ('+pct(T.rate)+'). The line is '+Math.round(STK.retHigh*100)+'% of at least '+STK.retMin+' units'+(i.at!=null&&!hid?'. About '+money(i.at)+' at selling price came back':'')+'.';
       why='Every return costs the sale, shipping both ways and handling, and a high rate on one article usually means the size chart, photos, fabric or description set the wrong expectation.';
       actions=[{owner:'Mustafa',text:'Read the return reasons on the Shopify orders for this article; check the size chart, photos and description against the real garment.'},
         {owner:'Saim',text:'Check fit and fabric against the size chart in the Product Library and say if the pattern or the sample needs a fix.'},
-        {owner:'Raees',text:'Hold any reorder until the cause is known; add a QC check on the next batch.'},
+        {owner:'Raees',text:'Find the cause before the next PO; add a QC check on the next batch.'},
         {owner:'Daniyal',text:'Pause paid push and creator posts that may oversell the fit until it is fixed.'}];
-      avoid=['Do not discount it: returns would follow the discount.','Do not reorder to chase it.','Do not judge on fewer than '+_SI_NA.retMinUnits+' units.'];break;}
+      avoid=['Do not discount it: returns would follow the discount.','Do not make more before the cause is known.','Do not judge on fewer than '+STK.retMin+' units.'];break;}
     case'winner':
-      situation=lab+' is one of the top sellers: about '+P(n.perInDay)+' a day when in stock, '+R(n.units28)+' units in the last 28 days, in stock on '+inPct+' of measured days, with '+n.coverText+' of cover against a lead time of '+leadTxt+'.';
+      situation=lab+' is one of the top sellers: about '+P(n.perInDay)+' a day when in stock, '+R(n.units28)+' units in the last 28 days, in stock on '+inPct+' of measured days. Stock on hand lasts '+n.coverText+'.';
       why='Winners carry the month. Running out of one costs the most, and they are where repeat colourways and creators pay back.';
-      actions=[{owner:'Raees',text:'Keep cover above the lead time plus '+_SI_NA.coverTargetWinner+' days'+(qtyTxt?': '+qtyTxt:'')+'; confirm the lead time'+(n.leadSrc==='default'?' (it is only the default)':'')+'.'},
+      actions=[{owner:'Raees',text:makeTxt},
         {owner:'Daniyal',text:'Keep creator content and ads on it while stock lasts.'},
         {owner:'Mustafa',text:'Do not discount it; keep every size live and mark sold-out sizes clearly.'},
         {owner:'Saim',text:'Brief a sibling or a new colourway while the demand is there.'}];
-      avoid=['Do not discount a winner.','Do not let cover fall under the lead time.'];break;
+      avoid=['Do not discount a winner.','Do not let it run empty.'];break;
     default:
       situation='Numbers for '+lab+' may be off: '+(n.voidRate!=null?Math.round(n.voidRate*100)+'% of its units were voided ('+n.voided+' units).':'data check.');
       why='Acting on bad numbers is worse than waiting.';
       actions=[{owner:'Raees',text:'Count the shelf for it.'},{owner:'Mustafa',text:'Compare Shopify inventory and the voided orders with what is on the shelf.'}];
-      avoid=['Do not reorder or mark down on this figure until it is checked.'];
-  }
-  if(oo&&(n.onOrderCovers||n.onOrderPartial)){
-    const poTxt=oo.open.map(p=>p.id+' '+p.qty+' pcs (raised '+_siPoDateText(p.day)+')').join(', ');
-    situation+=' Already on order: '+poTxt+' — '+oo.qty+' pcs in all.';
-    if(n.onOrderCovers){
-      const from={critical:'Critical',act:'Act this week'}[n.bandBefore];
-      why+=' '+(from?'Moved down from '+from+' because':'Shown as a watch item because')+' the '+oo.qty+' pieces already on order cover the reorder guide ('+n.qtyBefore.lo+'–'+n.qtyBefore.hi+' units). This lasts until about '+_siPoDateText(n.onOrderUntil)+' ('+_SI_PO.expiryDays+' days after the PO was raised, or started when it waited as a draft; an assumption); if the batch has not landed by then, it comes back.';
-      actions.unshift({owner:'Raees',text:'Do not raise a new PO: '+oo.qty+' pieces are already on order. Confirm the delivery date with the cutting master or supplier.'});
-      avoid=avoid.concat(['Do not cut the same article twice: check the open PO before any new order.']);
-    }else{
-      why+=' '+oo.qty+' pieces are already on order, so the reorder size is reduced by that much (it is not hidden).';
-    }
-  }else if(n.onOrder&&n.onOrder.state==='unavailable'&&(i.type==='stockout'||i.type==='runout'||i.type==='rising')){
-    confBits.push('On-order data unavailable: open POs could not be read, so the reorder size and band do not account for pieces already being cut.');
-    return{situation,why,actions,avoid,confidence:confBits.join(' ')};
+      avoid=['Do not make more or mark down on this figure until it is checked.'];
   }
   return{situation,why,actions,avoid,confidence:confBits.join(' ')};
 }
@@ -6752,32 +5999,24 @@ function _siNaPlaybook(i){
 // ── Rendering ───────────────────────────────────────────────────────
 function _siNaDays(v){if(v==null||!isFinite(v))return'—';const d=Math.round(v);return d+' day'+(d===1?'':'s');}
 function _siNaRowLine(i){
-  const n=i.n,P=v=>_siAxNum(v);
-  let s='';
+  const n=i.n;let s='';
   switch(i.type){
-    case'stockout':s='Out of stock · '+(n.units28==null?'—':n.units28)+' sold in 28 days · lead time '+n.leadDays+'d ('+(n.leadSrc==='default'?'default':'set')+')';break;
-    case'runout':s=n.onHand+' left · empty in about '+_siNaDays(n.coverDays)+' · lead time '+n.leadDays+'d ('+(n.leadSrc==='default'?'default':'set')+')'+(i.rising?' · demand rising':'');break;
-    case'sizehole':s=(n.holes.length===1?'Size ':'Sizes ')+n.holes.map(h=>h.size).join(', ')+' '+(n.holes.some(h=>h.kind==='out')?'out':'thin')+' · '+Math.round(100*n.holes.reduce((t,h)=>t+h.share,0))+'% of 28-day sales';break;
-    case'overstock':s=(i.seasonal?(n.seasonState==='saved'?'Out of season, wait · ':'Winter stock, wait · '):'')+n.onHand+' on hand · '+n.coverText+' of cover';break;
-    case'dead':s=(i.seasonal?(n.seasonState==='saved'?'Out of season, wait · ':'Winter stock, wait · '):'')+n.onHand+' on hand · nothing sold in '+(n.pace28Days==null?'—':n.pace28Days)+' days';break;
-    case'rising':s='Rising: '+n.units28+' vs '+(n.prev28==null?'—':n.prev28)+' units · '+n.onHand+' left, about '+_siNaDays(n.coverDays);break;
+    case'rising':s='Rising: '+n.units28+' vs '+(n.prev28==null?'—':n.prev28)+' units · '+n.onHand+' left, about '+_siNaDays(n.lasts);break;
     case'demanddrop':s=n.sudden?'Last 7 days: '+n.sudden.last+' vs about '+Math.round(n.sudden.base)+' a week':'Last 28 days: '+n.units28+' vs '+(n.prev28==null?'—':n.prev28)+' units';break;
     case'saleloss':{const S=n.sales||{};s='Est. '+(S.lo===S.hi?'~'+S.lo:S.lo+'–'+S.hi)+' units lost over '+S.days+' days out'+(S.ongoing?' · out now':'')+' · estimate';break;}
-    case'returns':{const T=n.ret||{};s=T.ref+' of '+T.gross+' units returned ('+(Math.round(T.rate*1000)/10)+'%) · median '+(Math.round((T.median||0)*1000)/10)+'%';break;}
-    case'winner':s=P(n.perInDay)+' a day in stock · '+n.coverText+' of cover';break;
+    case'returns':{const T=n.ret||{};s=T.ref+' of '+T.gross+' units returned ('+(Math.round(T.rate*1000)/10)+'%)';break;}
     default:s=n.voided+' units voided ('+Math.round((n.voidRate||0)*100)+'%)';
   }
   return s;
 }
 function _siNaAtText(i){
   if(_siMoneyHidden())return'';   // rupees at stake / at selling price: not drawn for the units-only role
-  if(i.group==='cash')return i.n.valueTied==null?'—':_siPKR(Math.round(i.n.valueTied))+' at selling price';
   if(i.at==null)return'';
   return'~'+_siPKR(Math.round(i.at))+' '+(i.atKind||'');
 }
 function _siNaRowHtml(i,trustRed){
   return`<button type="button" class="si-na-row ${i.band}" data-code="${_siEsc(i.code)}" onclick="window._siNaOpen(this.dataset.code)" aria-label="${_siEsc(i.label+': '+i.reason+'. Open the situation.')}">
-    <span class="rs"><span class="si-na-reason ${i.band}">${_siEsc(i.reason)}</span>${i.seasonal?'<span class="si-na-reason soft">Seasonal wait</span>':''}${i.also&&i.also.length?`<span class="si-na-reason soft">also ${_siEsc(i.also.map(t=>_SI_NA_REASON[t].toLowerCase()).join(', '))}</span>`:''}${trustRed?'<span class="si-na-reason soft">numbers may be off</span>':''}${_siPoChipHtml(i.code)}${i.n&&i.n.onOrderCovers?'<span class="si-na-reason soft">'+(i.n.bandBefore?'moved down: PO covers it':'PO covers it')+'</span>':''}</span>
+    <span class="rs"><span class="si-na-reason ${i.band}">${_siEsc(i.reason)}</span>${i.also&&i.also.length?`<span class="si-na-reason soft">also ${_siEsc(i.also.map(t=>_SI_NA_REASON[t].toLowerCase()).join(', '))}</span>`:''}${trustRed?'<span class="si-na-reason soft">numbers may be off</span>':''}${_siPoChipHtml(i.code)}</span>
     <span class="nm">${_siAxThumb(i.code,44,i.label)}<span class="tx"><strong>${_siEsc(i.label)}</strong><span class="cd">${_siEsc(i.code)} · ${_siEsc(i.clsLabel)}</span></span></span>
     <span class="ln">${_siEsc(_siNaRowLine(i))}</span>
     <span class="at">${_siEsc(_siNaAtText(i))}</span>
@@ -6785,11 +6024,7 @@ function _siNaRowHtml(i,trustRed){
 }
 // The list the screen shows: a reason's articles (or all issues), narrowed to one band when a band chip is pressed. ONE function: the chip counts,
 // the list, Prev/Next and the situation view all read it.
-function _siNaReasonList(res,f){
-  if(f==='all')return res.issues;
-  if(f==='cash')return res.reasons.overstock.concat(res.reasons.dead).sort(_siNaCmp);
-  return res.reasons[f]||res.issues;
-}
+function _siNaReasonList(res,f){return res.reasons[f]||res.issues;}
 function _siNaFiltered(res){
   const l=_siNaReasonList(res,_siNaFilter);
   return _siNaBand?l.filter(i=>i.band===_siNaBand):l;
@@ -6797,7 +6032,7 @@ function _siNaFiltered(res){
 // Chip count: the list's length, or null when the reason cannot be answered yet (never 0 for "not known").
 function _siNaReasonCount(res,k){
   if(k==='all')return res.counts.total;
-  if(res.unavailable&&res.unavailable[k])return null;
+  if(res.unavailable[k])return null;
   return _siNaReasonList(res,k).length;
 }
 function _siNaBandBtn(res,b,cls,txt){
@@ -6807,7 +6042,7 @@ function _siNaBandBtn(res,b,cls,txt){
 function _siNaHeadHtml(res){
   const c=res.counts,bl=(_SI_NA_BANDS.find(b=>b.k===_siNaBand)||{}).l;
   return`<div class="si-na-head"><div class="si-na-big"><span class="num">${c.action}</span> article${c.action===1?'':'s'} need action</div>
-    <div class="si-na-chips" role="group" aria-label="Show one band">${_siNaBandBtn(res,'critical','crit','critical')}${_siNaBandBtn(res,'act','act','this week')}${_siNaBandBtn(res,'watch','watch','to watch')}</div>
+    <div class="si-na-chips" role="group" aria-label="Show one band">${_siNaBandBtn(res,'act','act','this week')}${_siNaBandBtn(res,'watch','watch','to watch')}</div>
     ${_siNaBand?`<div class="si-ax-note" style="margin:6px 0 0">Showing only “${_siEsc(bl)}”. Press it again to see everything.</div>`:''}
     <div class="si-ax-note" style="margin:6px 0 0">Articles, not sizes. Counted from ${res.rows} articles with sales or stock${res.skipped?'; '+res.skipped+' too new or unrated to judge':''}. The season filter does not apply here.</div></div>`;
 }
@@ -6818,7 +6053,7 @@ function _siNaFilterHtml(res){
     return`<button type="button" class="si-na-fchip${on?' on':''}${n===0?' zero':''}${n==null?' wait':''}" data-reason="${k}" aria-pressed="${on}" title="${_siEsc(what||'')}" onclick="window._siNaSetFilter('${k}')">${_siEsc(lab)} <b>${n==null?'—':n}</b></button>`;
   };
   const cur=_SI_NA_REASONS.find(x=>x.k===_siNaFilter);
-  const ex=_siNaFilter==='all'?'':`<div class="si-na-why" role="note"><strong>${_siEsc(cur?cur.l:(_siMoneyHidden()?'Overstocked and dead stock':'Cash tied up'))}.</strong> ${_siEsc(cur?cur.what:(_siMoneyHidden()?'Overstocked and dead stock together: stock sitting on the shelf that is not moving.':'Overstocked and dead stock together: money sitting on the shelf, valued at selling price.'))}</div>`;
+  const ex=!cur?'':`<div class="si-na-why" role="note"><strong>${_siEsc(cur.l)}.</strong> ${_siEsc(cur.what)}</div>`;
   return`<div class="si-na-filters" role="group" aria-label="Filter by reason">${chip('all','All')}${_SI_NA_REASONS.map(x=>chip(x.k,x.l,x.what)).join('')}</div>${ex}`;
 }
 function _siNaBandHtml(b,list,trustRed){
@@ -6833,46 +6068,57 @@ function _siNaBandHtml(b,list,trustRed){
 }
 // What a reason chip says while it cannot list anything: how it will light up, never a zero.
 function _siNaWaitHtml(k){
-  if(k==='returns')return`<div class="si-ax-empty si-na-waitbox" role="note"><strong>Return rate is waiting for the returns sync.</strong> Shopify refunds reach this app only when the order refresh stamps each line item with its refunded quantity (shopify-order-refresh). Until about 95% of the last 60 days’ lines carry that stamp, a rate would be a guess, so nothing is listed and no count is shown. Once it is synced this chip lists the articles that sold ${_SI_NA.retMinUnits}+ units in ${_SI_NA.retDays} days, with a return rate of ${Math.round(_SI_NA.retRate*100)}% or more, at least ${_SI_NA.retMult}× the catalogue median, and a gap bigger than chance. Defaults, not facts.</div>`;
+  if(k==='returns')return`<div class="si-ax-empty si-na-waitbox" role="note"><strong>Return rate is waiting for the returns sync.</strong> Shopify refunds reach this app only when the order refresh stamps each line item with its refunded quantity (shopify-order-refresh). Until about 95% of the last 60 days’ lines carry that stamp, a rate would be a guess, so nothing is listed and no count is shown. Once it is synced this chip lists the articles that sold ${STK.retMin}+ units in ${_SI_NA.retDays} days and of which ${Math.round(STK.retHigh*100)}% or more came back.</div>`;
   return`<div class="si-ax-empty si-na-waitbox" role="note"><strong>Sales loss needs the stock history.</strong> It could not be read, so no estimate is shown. Retry the history from the notice above.</div>`;
 }
 function _siNaEmptyHtml(res,trust){
   const snapDate=_siSnapshot&&_siSnapshot.date||'—',cov=(_siAxIndex().cov)||'—';
   if(trust.red.length)return`<div class="si-ax-empty">Nothing is flagged, but this is <strong>not an all-clear</strong>: the data above is stale or incomplete, so the lists cannot be trusted yet.</div>`;
-  const cl=res.closest?` Closest to the line: ${res.closest.label} (cover ${Math.round(res.closest.coverDays)} days against a lead time of ${res.closest.lead}).`:'';
-  return`<div class="si-ax-empty">Nothing needs attention${_siNaFilter==='all'&&!_siNaBand?'':' in this view'}. Checked ${res.rows} articles against stock as of ${_siEsc(snapDate)} and sales since ${_siEsc(cov)}.${_siEsc(cl)}${res.skipped?' '+res.skipped+' article'+(res.skipped===1?'':'s')+' skipped: too new or not rated.':''}</div>`;
+  return`<div class="si-ax-empty">No signal needs attention${_siNaFilter==='all'&&!_siNaBand?'':' in this view'}. Checked ${res.rows} articles against stock as of ${_siEsc(snapDate)} and sales since ${_siEsc(cov)}.${res.skipped?' '+res.skipped+' article'+(res.skipped===1?'':'s')+' skipped: too new or not rated.':''}</div>`;
 }
 function _siNaListHtml(){
   const res=_siNaState(),trust=_siNaTrust(),trustRed=trust.red.length>0;
   const list=_siNaFiltered(res);
   const bands=_SI_NA_BANDS.map(b=>_siNaBandHtml(b,list.filter(i=>i.band===b.k),trustRed)).join('');
   _siNaFlash='';   // the highlight is one-shot: painted once, then gone
-  const waiting=_siNaFilter!=='all'&&_siNaFilter!=='cash'&&res.unavailable&&res.unavailable[_siNaFilter];
-  return`<div class="si-na">${_siMetaNote()}${_siPoNote()}${_siNaTrustHtml(trust)}${_siNaHeadHtml(res)}${_siNaFilterHtml(res)}${waiting?_siNaWaitHtml(_siNaFilter):(bands||_siNaEmptyHtml(res,trust))}</div>`;
+  const waiting=res.unavailable[_siNaFilter];
+  return`<div class="si-na">${_siMetaNote()}${_siPoNote()}${_siNaTrustHtml(trust)}${_siNaStockHtml()}${_siNaHeadHtml(res)}${_siNaFilterHtml(res)}${waiting?_siNaWaitHtml(_siNaFilter):(bands||_siNaEmptyHtml(res,trust))}</div>`;
+}
+// The stock side of the tab: the shared count, one line for each list. The three who plan get links to Make next and Sell off; everyone else opens the same list here, with no link they cannot open.
+function _siNaStockHtml(){
+  const b=_siPlanBrief(false),p=b.plan,can=_siPlanCan(),note=typeof stkpNotReady==='function'?stkpNotReady(b):'';
+  if(!p)return`<section class="si-na-stock" id="si-na-stock" aria-label="Stock">${note}</section>`;
+  const T=p.T,M=p.make,S=p.sell,left=S.end.concat(S.long),rs=v=>_siMoneyHidden()||!(v>0)?'':`, ${_siPKR(Math.round(v))} at selling price`,w=n=>n+(n===1?' product':' products');
+  const row=(sec,it,text)=>`<li><button type="button" class="si-pf-link" data-code="${_siEsc(it.code)}" onclick="window._siNaOpen(this.dataset.code,'${sec}')"><b>${_siEsc(it.code)}</b> ${_siEsc(it.name)}</button><small>${_siEsc(text)}</small></li>`;
+  const line=(id,sec,href,l,none,text,sub)=>!l.length?b.ready?`<div class="si-na-sl">${none}</div>`:'':can?`<a class="si-na-sl" id="si-na-${id}" href="${href}"><b>${text}</b><span aria-hidden="true">›</span></a>`
+    :`<details class="si-na-sl" id="si-na-${id}"><summary id="si-na-${id}-s"><b>${text}</b></summary><ul>${l.map(it=>row(sec,it,sub(it))).join('')}</ul></details>`;
+  return`<section class="si-na-stock" id="si-na-stock" aria-label="Stock">${note}${typeof stkpBlindHtml==='function'?stkpBlindHtml(p,3):''}`
+    +line('make','make','#inventory/make/now',M.now,'Nothing to make now.',`${w(T.now.n)} to make now, ${_siNaPcs(T.now.pcs)}`,it=>_siNaMakeText(it))
+    +line('left','sell','#inventory/sell/'+(S.end.length||!S.long.length?'end':'long'),left,'No stock left over.',`${w(left.length)} with too much stock, ${_siNaPcs(T.end.pcs+T.long.pcs)} left over${rs(T.end.value+T.long.value)}`,it=>_siNaPcs(it.left)+' left over')
+    +line('dead','sell','#inventory/sell/dead',S.dead,'Every product in stock and in season sold in the last '+STK.dead+' days.',`${w(T.dead.n)} with no sale for ${STK.dead} days, ${_siNaPcs(T.dead.pcs)}${rs(T.dead.value)}`,it=>_siNaPcs(it.stock)+', no sale for '+it.idle+' days')+'</section>';
 }
 function _siNaFactsHtml(i){
-  const n=i.n,P=v=>_siAxNum(v),F=[];
+  const n=i.n,F=[],it=n.it,ok=it&&it.make!=null;
   F.push(['On hand',n.onHand==null?'—':String(n.onHand)]);
   F.push(['Lasts',n.coverText||'—']);
   F.push(['Sold, last 28 days',n.units28==null?'—':String(n.units28)]);
-  F.push(['Per in-stock day',P(n.perInDay)]);
+  F.push(['Per in-stock day',_siAxNum(n.perInDay)]);
   F.push(['In stock',n.inRate==null?'—':Math.round(n.inRate*100)+'% of '+n.measured+' days']);
-  F.push(['Lead time',n.leadDays+' days ('+(n.leadSrc==='default'?'default, unconfirmed':'set')+')']);
-  if(n.valueTied!=null&&!_siMoneyHidden())F.push(['At selling price',_siPKR(Math.round(n.valueTied))]);
-  if(n.onOrder&&n.onOrder.state==='ok'&&n.onOrder.qty>0)F.push(['On order',_siPoChipText(n.onOrder).replace('On order: ','')]);
-  if(n.qty)F.push(['Reorder guide',n.qty.lo+'–'+n.qty.hi+' units'+(n.onOrderPartial?' (after '+n.onOrder.qty+' on order)':'')]);
-  else if(n.onOrderCovers)F.push(['Reorder guide','covered by the PO ('+n.qtyBefore.lo+'–'+n.qtyBefore.hi+' before)']);
+  F.push([it&&it.buy?'To order':'To make',ok?_siFmt(it.make)+(it.care!=null&&it.care<it.make?' (careful '+_siFmt(it.care)+')':''):n.no?'no season yet':'—']);
+  if(it&&it.onOrder>0)F.push(['On open POs, taken off',_siFmt(it.onOrder)]);
+  if(it||n.no)F.push(['Making time',(it||n.no).making.days+' days'+((it||n.no).making.sure?'':', suggested')]);
+  if(it&&it.left>0)F.push(['Left over',_siFmt(it.left)]);
   if(n.disc)F.push(['Sold at a reduced price (last 7 days)',Math.round(n.disc.share*100)+'% of '+n.disc.units7]);
   return`<dl class="si-na-facts">${F.map(f=>`<div><dt>${_siEsc(f[0])}</dt><dd>${_siEsc(f[1])}</dd></div>`).join('')}</dl>`;
 }
 function _siNaSizeTableHtml(i){
   const rows=i.n.sizes||[];if(rows.length<2)return'';
-  return`<div class="si-na-tw"><table class="cut-table si-na-sizes"><thead><tr><th>Size</th><th>On hand</th><th>Sold, 28 days</th><th>Cover</th><th>State</th></tr></thead><tbody>${rows.map(s=>`<tr class="${s.state==='out'||s.state==='thin'?'bad':''}"><td><strong>${_siEsc(s.size)}</strong></td><td>${s.stock==null?'—':s.stock}</td><td>${s.units28}</td><td>${s.coverDays==null?'—':Math.round(s.coverDays)+' days'}</td><td>${_siEsc(s.state)}</td></tr>`).join('')}</tbody></table></div>`;
+  return`<div class="si-na-tw"><table class="cut-table si-na-sizes"><thead><tr><th>Size</th><th>On hand</th><th>Sold, 28 days</th><th>Lasts</th><th>State</th></tr></thead><tbody>${rows.map(s=>`<tr class="${s.state==='out'||s.state==='thin'?'bad':''}"><td><strong>${_siEsc(s.size)}</strong></td><td>${s.stock==null?'—':s.stock}</td><td>${s.units28}</td><td>${s.coverDays==null?'—':Math.round(s.coverDays)+' days'}</td><td>${_siEsc(s.state)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function _siNaDetailHtml(i,o){
   o=o||{};
   const pb=_siNaPlaybook(i),bandL=(_SI_NA_BANDS.find(b=>b.k===i.band)||{}).l||'';
-  const order=o.order||_siNaFiltered(_siNaState()),pos=order.findIndex(x=>x.code===i.code);
+  const order=o.order||(_siNaPart?[]:_siNaFiltered(_siNaState())),pos=order.findIndex(x=>x.code===i.code);
   const backFn=o.backFn||'window._siNaBack()',stepFn=o.stepFn||'window._siNaStep';
   const shut=_siNaIsPhone()?'':' open';
   const fold=(t,body)=>`<details class="si-na-fold"${shut}><summary>${_siEsc(t)}</summary>${body}</details>`;
@@ -6880,7 +6126,7 @@ function _siNaDetailHtml(i,o){
     <div class="si-na-dbar"><button type="button" class="si-ax-btn si-na-back" onclick="${backFn}">${_siEsc(o.backLabel||'‹ Needs Attention')}</button>
       <span class="si-na-pn">${pos>=0?`<button type="button" class="si-ax-btn" ${pos<=0?'disabled':''} onclick="${stepFn}(-1)" aria-label="Previous article">‹ Prev</button><span class="si-ax-note" style="margin:0">${pos+1} of ${order.length}</span><button type="button" class="si-ax-btn" ${pos>=order.length-1?'disabled':''} onclick="${stepFn}(1)" aria-label="Next article">Next ›</button>`:''}</span>
       <span class="si-na-btns"><button type="button" class="si-ax-btn" data-code="${_siEsc(i.code)}" onclick="window._siNaToExplorer(this.dataset.code)">Open in Article Explorer</button><button type="button" class="si-ax-btn" data-code="${_siEsc(i.code)}" onclick="window._siNaCompare(this.dataset.code)">+ Compare</button>${_siIgBtnHtml(i.code)}</span></div>
-    <div class="si-na-dhead"><div class="si-na-dtop">${_siAxThumb(i.code,64,i.label)}<div class="si-na-dtx"><span class="si-na-reason ${i.band} big">${_siEsc(bandL)}</span><h2>${_siEsc(i.label)}</h2><div class="si-ax-note" style="margin:2px 0 0">${_siEsc(i.code)} · ${_siEsc(i.clsLabel)} · ${_siEsc(i.reason)}${i.also&&i.also.length?' · also '+_siEsc(i.also.map(t=>_SI_NA_REASON[t].toLowerCase()).join(', ')):''}</div></div></div>${_siSeasonCtlHtml(i.code)}</div>
+    <div class="si-na-dhead"><div class="si-na-dtop">${_siAxThumb(i.code,64,i.label)}<div class="si-na-dtx"><span class="si-na-reason ${i.band} big">${_siEsc(bandL)}</span><h2>${_siEsc(i.label)}</h2><div class="si-ax-note" style="margin:2px 0 0">${_siEsc(i.code)} · ${_siEsc(i.clsLabel)} · ${_siEsc(i.reason)}${i.also&&i.also.length?' · also '+_siEsc(i.also.map(t=>_SI_NA_REASON[t].toLowerCase()).join(', ')):''}</div></div></div>${_siSeasonLine(i.code)}</div>
     <section class="si-na-sit"><h3>Situation</h3><p>${_siEsc(pb.situation)}</p></section>
     <section class="si-na-how"><h3>How to tackle</h3><ol class="si-na-acts">${pb.actions.map(a=>`<li><span class="si-na-own">${_siEsc(a.owner)}</span><span>${_siEsc(a.text)}</span></li>`).join('')}</ol><div class="si-ax-note">Owners are suggestions, not assignments.</div></section>
     ${fold('Why it matters','<p>'+_siEsc(pb.why)+'</p>')}
@@ -6901,7 +6147,7 @@ function _siNaSectionHtml(){
     if(i)return _siNaDetailHtml(i);
     _siNaSel='';
   }
-  return _siPlanLine()+_siNaListHtml();
+  return _siNaListHtml();
 }
 window._siNaRetry=function(){_siAxEnsureHistory(true);window._siNaRepaint();};
 window._siNaRepaint=function(){
@@ -6911,6 +6157,7 @@ function _siNaOnHistory(){
   try{
     const bar=document.getElementById('si-tab-bar');if(bar)bar.outerHTML=_siTabBar();
     if(_siSection==='attention')window._siNaRepaint();
+    else if(_siSection==='skutable')_siRefreshSkuBody();
     else if(_siSection==='today'&&!_siSub){const el=document.getElementById('si-content');if(el)el.innerHTML=_siOverview(_siComputeMetrics());}
   }catch(_){}
 }
@@ -6923,9 +6170,9 @@ function _siNaWireKeys(){
     if(e&&e.key==='Escape'){window._siNaBack();}
   });
 }
-window._siNaOpen=function(code){
-  code=String(code||'').toUpperCase();
-  if(!_siNaFind(code))return false;
+window._siNaOpen=function(code,part){   // part: 'make' or 'sell' = opened from a stock line, so the page is about the count, not about a signal
+  code=String(code||'').toUpperCase();const was=_siNaPart;_siNaPart=part||'';
+  if(!_siNaFind(code)){_siNaPart=was;return false;}
   _siNaReturnY=(typeof window.scrollY==='number'?window.scrollY:0)||0;
   _siNaSel=code;_siNaWireKeys();window._siNaRepaint();_siAxEnter();
   if(typeof window.scrollTo==='function')try{window.scrollTo(0,0);}catch(_){}
@@ -6942,8 +6189,12 @@ window._siNaStep=function(d){
   if(typeof window.scrollTo==='function')try{window.scrollTo(0,0);}catch(_){}
   return true;
 };
-// The article's issue as the CURRENT list shows it (so a chip's row opens that reason's situation), else its main issue.
+// The article's issue as the CURRENT list shows it (so a chip's row opens that reason's situation), else its main issue. From a stock line: what the shared count says of it.
 function _siNaFind(code){
+  if(_siNaPart){
+    const a=_siAxIndex().map.get(code),it=_siPlanOf(code).it;if(!a||!it)return null;
+    const type=_siNaPlanType(it,_siNaPart),x=_siNaMk(_siNaRow(a),_siNaCtx(),type,['stockout','sizehole','runout'].includes(type)?'act':'watch');x.n.type=type;return x;
+  }
   const res=_siNaState();
   return _siNaFiltered(res).find(x=>x.code===code)||_siNaReasonList(res,_siNaFilter).find(x=>x.code===code)||res.issues.find(x=>x.code===code)||null;
 }
@@ -6974,50 +6225,23 @@ window._siNaToExplorer=function(code){
 window._siNaCompare=function(code){window._siAxOvCompare(code);};
 // Overview tile -> this tab (optionally on one filter)
 window._siNaGo=function(filter){_siNaFilter=_SI_NA_FILTER_KEYS.indexOf(filter)>=0?filter:'all';_siNaBand='';_siNaSel='';window._siSwitchTab('attention');_siAxEnter();};
-// ── Overview tile -> the same situation view ────────────────────────────────
-// The tile's action names the closest playbook type; the article's own detected issue of that type is used when there is one, so the text and
-// the numbers are Needs Attention's. An article the tile counts but the detector does not flag (looser thresholds) gets the same issue object
-// built from the same helpers (_siNaMk, _siNaQty): no second calculator.
-const _SI_OV_PLAY={reorder:['stockout','runout'],risk:['sizehole','runout','stockout'],stuck:['overstock','dead'],winner:['winner']};
-function _siNaViewFor(a,tile){
-  const r=_siNaRow(a),ctx=_siNaCtx(),all=_siNaDetect(r,ctx);
-  let want=(_SI_OV_PLAY[tile]||['runout']).slice();
-  if(tile==='reorder'&&a.hasStock&&a.onHand===0)want=['stockout','runout'];else if(tile==='reorder')want=['runout','stockout'];
-  if(tile==='stuck'&&r.c.cls==='dead')want=['dead','overstock'];
-  for(const t of want){const hit=all.find(d=>d.type===t);if(hit)return hit;}
-  const m=r.m,type=want[0],pd=_siNaPerDay(m),lead=r.lt.days;
-  const x=_siNaMk(r,ctx,type,'watch',{});
-  const val=(m.asp!=null&&a.hasStock)?a.onHand*m.asp:null;
-  if(type==='stockout'||type==='runout'){
-    x.n.gapDays=type==='runout'&&m.coverDays!=null?Math.max(0,lead-m.coverDays):lead;
-    x.n.qty=_siNaQty(pd,lead,a.hasStock?a.onHand:0,r.c.cls);
-    x.lost=pd!=null?pd*x.n.gapDays:null;
-    x.n.missed=(m.perInDay!=null&&m.outDays!=null)?Math.round(m.perInDay*m.outDays):null;
-  }else if(type==='sizehole'){
-    x.n.holes=(m.risk||[]).map(k=>({size:k.size,kind:'out',units28:k.units,share:m.units28>0?k.units/m.units28:0,stock:0}));
-  }else if(type==='overstock'||type==='dead'){x.n.valueTied=val;x.at=val;}
-  return _siNaOnOrder(x,ctx);
-}
-function _siAxOvList(){
-  const cur=_SI_OV_TILES.find(t=>t.k===_siAxOvTile)||_SI_OV_TILES[0];
-  return{cur,list:_siAxOvRows().filter(r=>_siAxOvIn(r,cur.k)).sort(_siAxOvSort(cur.k))};
-}
+// ── A winner of the Overview -> the same situation view ──
+function _siAxOvList(rows){return(rows||_siAxOvRows()).filter(r=>r.c.cls==='winner').sort((x,y)=>(y.m.paceHead||0)-(x.m.paceHead||0));}
 function _siAxOvSitHtml(){
-  const L=_siAxOvList(),r=L.list.find(x=>x.a.code===_siAxOvSit);
+  const l=_siAxOvList(),r=l.find(x=>x.a.code===_siAxOvSit);
   if(!r){_siAxOvSit='';return'';}
-  const view=_siNaViewFor(r.a,L.cur.k);
-  return _siNaDetailHtml(view,{order:L.list.map(x=>({code:x.a.code})),backFn:'window._siAxOvBack()',stepFn:'window._siAxOvStep',backLabel:'‹ '+L.cur.l});
+  return _siNaDetailHtml(_siNaMk(_siNaRow(r.a),_siNaCtx(),'winner','watch'),{order:l.map(x=>({code:x.a.code})),backFn:'window._siAxOvBack()',stepFn:'window._siAxOvStep',backLabel:'‹ Winners'});
 }
 window._siAxOvSituation=function(code){
   code=String(code||'').toUpperCase();
-  if(!_siAxOvList().list.some(r=>r.a.code===code))return false;
+  if(!_siAxOvList().some(r=>r.a.code===code))return false;
   _siAxOvSit=code;_siNaWireKeys();_siAxRepaintBody();
   if(typeof window.scrollTo==='function')try{window.scrollTo(0,0);}catch(_){}
   return true;
 };
 window._siAxOvBack=function(){_siAxOvSit='';_siAxRepaintBody();};
 window._siAxOvStep=function(d){
-  const L=_siAxOvList().list,pos=L.findIndex(r=>r.a.code===_siAxOvSit),n=L[pos+d];
+  const L=_siAxOvList(),pos=L.findIndex(r=>r.a.code===_siAxOvSit),n=L[pos+d];
   if(!n)return false;_siAxOvSit=n.a.code;_siAxRepaintBody();
   if(typeof window.scrollTo==='function')try{window.scrollTo(0,0);}catch(_){}
   return true;

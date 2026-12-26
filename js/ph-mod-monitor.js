@@ -1127,9 +1127,10 @@ function phmRestockRead(){
   let r=null;
   try{r=JSON.parse(raw);}catch(e){return{state:'unreadable'};}
   if(!r||typeof r!=='object'||Array.isArray(r)||typeof r.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(r.day)||typeof r.n!=='number'||!isFinite(r.n)||!Array.isArray(r.rows))return{state:'unreadable'};
-  const rows=r.rows.filter(function(x){return x&&typeof x.code==='string'&&typeof x.hi==='number';}).slice(0,5);
-  if(r.n>0&&!rows.length)return{state:'unreadable'};
-  return{state:r.n>0?'ok':'empty',day:r.day,n:r.n,rows:rows};
+  const rows=r.rows.filter(function(x){return x&&typeof x.code==='string'&&typeof x.make==='number';}).slice(0,5);
+  if(r.n>0&&!rows.length)return{state:'unreadable'};   // also a list from before the shared count
+  const blind=(Array.isArray(r.blind)?r.blind:[]).filter(function(x){return x&&typeof x.code==='string'&&Array.isArray(x.sizes);}).slice(0,5);
+  return{state:r.n>0?'ok':'empty',day:r.day,n:r.n,rows:rows,wait:r.wait?String(r.wait):'',noSeason:Number(r.noSeason)||0,blind:blind,blindN:Number(r.blindN)||blind.length};
 }
 function phmRestockCard(){
   const E=phEl,card=E('section','ph-card phm-rs');card.setAttribute('data-card','restock');
@@ -1140,10 +1141,15 @@ function phmRestockCard(){
     if(R.state==='unreadable')p.setAttribute('role','alert');
     card.appendChild(p);
   }else{
-    if(R.state==='empty')card.appendChild(E('p','ph-note',phI18nD('ov.restock_empty')));
+    if(R.wait)card.appendChild(E('p','ph-note',phI18nD(R.noSeason?'ov.restock_wait_season':'ov.restock_wait',{n:R.noSeason}))).setAttribute('role','alert');
+    if(R.blind.length){
+      card.appendChild(E('p','ph-note',phI18nD('ov.restock_blind',{n:R.blindN})));
+      const bl=E('ul','phm-rs-list');R.blind.forEach(function(x){bl.appendChild(E('li','phm-rs-row',x.code+' '+(typeof x.label==='string'?x.label:'')+' — '+x.sizes.join(', ')));});card.appendChild(bl);
+    }
+    if(R.state==='empty'){if(!R.wait)card.appendChild(E('p','ph-note',phI18nD('ov.restock_empty')));}
     else{
       const ul=E('ul','phm-rs-list');
-      R.rows.forEach(function(x){ul.appendChild(E('li','phm-rs-row',phI18nD('ov.restock_row',{code:x.code,name:typeof x.label==='string'?x.label:'',hi:x.hi})));});
+      R.rows.forEach(function(x){ul.appendChild(E('li','phm-rs-row',phI18nD('ov.restock_row',{code:x.code,name:typeof x.label==='string'?x.label:'',make:x.make})));});
       card.appendChild(ul);
       if(R.n>R.rows.length)card.appendChild(E('p','phm-rs-asof',phI18nD('ov.restock_more',{n:R.n,shown:R.rows.length})));
     }

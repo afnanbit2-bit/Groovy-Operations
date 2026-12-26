@@ -1,7 +1,7 @@
 /* login-static (18 Dec 2026): the login screen must paint from the static HTML, without waiting on Firebase
    or any other network call. Regression for the black screen on a slow or blocked network: #scr-login was
-   display:none until onAuthStateChanged (js/shared.js) fired, which needs ~90 scripts and four modules from
-   www.gstatic.com. The inline STATIC LOGIN script in index.html marks <html> unless a kept session exists. */
+   display:none until onAuthStateChanged (js/shared.js) fired, which needs ~90 scripts and four modules.
+   The inline STATIC LOGIN script in index.html marks <html> unless a kept session exists. */
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { suite } = require('./harness');
