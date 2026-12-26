@@ -186,7 +186,7 @@ window.poPrintRun = async function (po, data) {
     if (!rb.ok) st.unread = rb.error;
   } else { d.qtyBasis = 'ordered'; }
   let r;
-  try { r = await window.printDocument({ type: 'po', filename: po.id + '.pdf', data: d }); }
+  try { r = await window.printDocument({ type: 'po', filename: po.id + '.pdf', data: d }); if (r === false) { _poPrintRefresh(po); return; } }   // no PDF was made: not a print
   catch (e) { if (typeof showToast === 'function') showToast('Print failed: ' + ((e && e.message) || e), true); _poPrintRefresh(po); return; }
   st.logFail = await poPrintRecord(po, stage);
   if (st.logFail && typeof showToast === 'function') showToast('PDF made, but the print was not recorded: ' + st.logFail, true);

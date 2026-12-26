@@ -266,8 +266,17 @@ module.exports=async function(){
 
   s.section('Excel, PDF, Read Shopify now');
   A=await make();let sheet=null,saved=[],pdf=null;Object.assign(A.ctx,{XLSX:{utils:{book_new:()=>({}),aoa_to_sheet:x=>{sheet=x;return{};},book_append_sheet(){}},writeFile:(w,n)=>saved.push(n)}});A.ctx.window.printDocument=o=>{pdf=o;};
-  A.run("_plib.f=_plibFrom('show=every');_plibExport('xls')");eq([sheet[0],sheet.length-1,sheet.find(x=>x[0]==='GB009')],[['Code','Name','Category','Colour','Status'],A.M().items.length,['GB009','Old Plain Tee','Tops, T-shirts','','Retired']],'the list you see, retired ones too when they are shown');ok(/^Products-\d{4}-\d\d-\d\d\.xlsx$/.test(saved[0]),'as an Excel file');
-  A.run("_plib.f=_plibNoF();_plibExport('pdf')");ok(pdf.type==='generic'&&/GP001   Orbit Lantern Tee/.test(pdf.data.bodyHtml)&&!/GB009/.test(pdf.data.bodyHtml),'or a PDF');
+  await A.run("_plib.f=_plibFrom('show=every');_plibExport('xls')");eq([sheet[0],sheet.length-1,sheet.find(x=>x[0]==='GB009')],[['Code','Name','Category','Colour','Status'],A.M().items.length,['GB009','Old Plain Tee','Tops, T-shirts','','Retired']],'the list you see, retired ones too when they are shown');ok(/^Products-\d{4}-\d\d-\d\d\.xlsx$/.test(saved[0]),'as an Excel file');
+  await A.run("_plib.f=_plibNoF();_plibExport('pdf')");ok(pdf.type==='generic'&&/GP001   Orbit Lantern Tee/.test(pdf.data.bodyHtml)&&!/GB009/.test(pdf.data.bodyHtml),'or a PDF');
+  {
+    const X=await make(),said=[],files=[],lib={utils:{book_new:()=>({}),aoa_to_sheet:x=>{files.push(x);return{};},book_append_sheet(){}},writeFile(){}};let let_go;
+    X.ctx.showToast=(t,e)=>said.push([t,!!e]);X.ctx.gvLib=()=>Promise.reject(new Error('no line'));
+    eq([await X.run("_plib.f=_plibNoF();_plibExport('xls')"),said.length,said[0][1],/did not load/.test(said[0][0])],[false,1,true,true],'Excel library not loaded: it says so, and never that a file was made');
+    said.length=0;X.ctx.gvLib=()=>new Promise(go=>{let_go=()=>{X.ctx.XLSX=lib;go(lib);};});
+    const n=X.run('_plibFind(_plibModel()).L.length'),p=X.run("_plibExport('xls')");eq([files.length,said.length],[0,0],'first tap: nothing is said while the library loads');
+    X.run("_plib.f=_plibFrom('show=every')");let_go();eq([await p,files[0].length-1,said.length],[true,n,1],'then the file holds the list as it was at the tap');
+    said.length=0;X.ctx.window.printDocument=async()=>false;eq([await X.run("_plibExport('pdf')"),said.length],[false,0],'no PDF made: no message that there is one');
+  }
   const shop=async o=>{const X=await make(o.app);const at=n=>({toMillis:()=>n}),sent=[],msg=[];X.S.shopify_sync_meta.catalog_sync=o.was?{last_run_at:at(5),last_status:'success'}:undefined;X.run('_plibShopMs=1');X.count();
     Object.assign(X.ctx,{auth:{currentUser:{getIdToken:async()=>'tok'}},showToast:(t,e)=>msg.push([t,!!e]),fetch:async(u,p)=>{sent.push([u,JSON.parse(p.body)]);if(o.code)return{ok:false,status:o.code};
       setTimeout(()=>{if(o.end)X.S.shopify_sync_meta.catalog_sync=Object.assign({last_run_at:at(9),articles_written:7},o.end);X.S.shopify_sync_meta.articles_rollup.last_success_at=at(9);},20);return{ok:true,status:202};}});

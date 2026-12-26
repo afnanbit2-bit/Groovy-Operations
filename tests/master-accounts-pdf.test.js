@@ -459,7 +459,7 @@ module.exports=async function(){
     s.ok('no jsPDF → it rejects saying so, instead of a toast',!!err2&&/PDF library not loaded/.test(String(err2.message)));
     const n=toasts.length;
     const r3=await e2x.run('window.printDocument({type:"ma-ledger",data:{}})');
-    s.ok('…while the old path still toasts and resolves',r3===undefined&&toasts.length===n+1);
+    s.ok('…while the old path still toasts and resolves (false: no PDF was made)',r3===false&&toasts.length===n+1);
   }
 
   s.section('M2 — ma-collection: the data builder (every figure is the document\'s own)');

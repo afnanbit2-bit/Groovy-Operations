@@ -4078,9 +4078,8 @@ function _payExportPeriod(){
 // 'Process the month first.' on a monthly sheet; 'the period' / 'the week' on the others.
 function _payProcessFirst(period){return`Nothing to export for ${(period&&period.label)||'this period'}.`;}
 
-window.exportPayrollExcel=function(){
+window.exportPayrollExcel=async function(){
   if(!_payrollComputed||!_payrollComputed.rows.length)return showToast(_payProcessFirst(_payExportPeriod()),true);
-  if(typeof XLSX==='undefined')return showToast('Excel library not loaded yet, retry in a moment.',true);
   const per=_payExportPeriod(),monthLabel=per.label,nonMonthly=per.cycle!=='monthly';
   // Phase D: a payslip can pay out a "purchase refund" (credits for voided staff purchases beyond what was due); it is part of the net but not
   // of the deductions, so the sheet gets its own column — and only when some payslip in it has one (otherwise the sheet is exactly what it was)
@@ -4106,15 +4105,16 @@ window.exportPayrollExcel=function(){
   const t=_payrollComputed.totals;
   data.push([]);
   data.push(['','TOTAL','','','','','','','','','','',''].concat(hasOt?[otTotal]:[],[t.gross,t.advance,t.loan,t.other,t.deductions],hasRefund?[refundTotal]:[],[t.net]));
+  const fileName=`Groovy-Salary-${nonMonthly?_payFileKey(per):_payrollComputed.monthKey}.xlsx`;
+  if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null))return showToast('Excel library not loaded yet, retry in a moment.',true);
   const ws=XLSX.utils.aoa_to_sheet(data);
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,'Salary');
-  XLSX.writeFile(wb,`Groovy-Salary-${nonMonthly?_payFileKey(per):_payrollComputed.monthKey}.xlsx`);
+  XLSX.writeFile(wb,fileName);
 };
 
-window.exportPayrollPDF=function(){
+window.exportPayrollPDF=async function(){
   if(!_payrollComputed||!_payrollComputed.rows.length)return showToast(_payProcessFirst(_payExportPeriod()),true);
-  if(!window.jspdf)return showToast('PDF library not loaded yet, retry in a moment.',true);
   const per=_payExportPeriod(),nonMonthly=per.cycle!=='monthly';
   const fileKey=nonMonthly?_payFileKey(per):_payrollComputed.monthKey;
   if(window.__usePrintEngine&&typeof window.printDocument==='function'){
@@ -4135,6 +4135,8 @@ window.exportPayrollPDF=function(){
     if(nonMonthly)spec.filename=`Groovy-Salary-${fileKey}.pdf`;
     return window.printDocument(spec);
   }
+  const sheet=_payrollComputed;
+  if(!window.jspdf&&!await gvLib('jspdf').catch(()=>null))return showToast('PDF library not loaded yet, retry in a moment.',true);
   const{jsPDF}=window.jspdf;
   const pdf=new jsPDF({unit:'mm',format:'a4',orientation:'landscape'});
   const monthLabel=per.label;
@@ -4146,7 +4148,7 @@ window.exportPayrollPDF=function(){
   pdf.text(`Generated: ${new Date().toLocaleString('en-GB')}`,14,30);
   // Table
   // Phase D: a "Refund" column (purchase refund, part of the net) only when some payslip in the sheet pays one; the Employee column gives it its room
-  const refundTotal=_payrollComputed.rows.reduce((a,r)=>a+_payPlain(r.purchaseRefund),0),hasRefund=refundTotal>0;
+  const refundTotal=sheet.rows.reduce((a,r)=>a+_payPlain(r.purchaseRefund),0),hasRefund=refundTotal>0;
   const cols=['#','Employee','Grade','Basic','Days','P','A','Gross','Advance','Loan','Other'].concat(hasRefund?['Refund']:[],['Net']);
   const colWidths=[8,hasRefund?34:52,12,20,10,10,10,22,22,18,18].concat(hasRefund?[18]:[],[24]);
   let x=14,y=40;
@@ -4154,7 +4156,7 @@ window.exportPayrollPDF=function(){
   pdf.rect(14,y-5,colWidths.reduce((a,b)=>a+b,0),7,'F');
   cols.forEach((c,i)=>{pdf.text(c,x+1,y);x+=colWidths[i];});
   y+=4;pdf.setTextColor(0);pdf.setFont('helvetica','normal');pdf.setFontSize(8);
-  _payrollComputed.rows.forEach((r,idx)=>{
+  sheet.rows.forEach((r,idx)=>{
     if(y>195){pdf.addPage();y=20;}
     x=14;
     const cells=[String(idx+1),(r.employeeName||'').slice(0,28),r.paygrade||'',_hrmFmtPKR(r.basicSalary).replace('PKR ',''),String(r.workingDays||30),String(r.presentDays||0),String(r.effectiveAbsentDays||0),_hrmFmtPKR(r.grossSalary).replace('PKR ',''),_hrmFmtPKR(r.advanceDeduction).replace('PKR ',''),_hrmFmtPKR(r.loanDeduction).replace('PKR ',''),_hrmFmtPKR((r.otherDeductions||0)+(r.purchasingDeduction||0)).replace('PKR ','')].concat(hasRefund?[_hrmFmtPKR(_payPlain(r.purchaseRefund)).replace('PKR ','')]:[],[_hrmFmtPKR(r.netPayable).replace('PKR ','')]);
@@ -4163,7 +4165,7 @@ window.exportPayrollPDF=function(){
     y+=5;
   });
   // Totals
-  const t=_payrollComputed.totals;
+  const t=sheet.totals;
   if(y>190){pdf.addPage();y=20;}
   x=14;y+=2;
   pdf.setFillColor(26,26,46);pdf.setTextColor(255);pdf.setFont('helvetica','bold');pdf.setFontSize(9);
@@ -4229,8 +4231,7 @@ function _payIndividualPdfData(slip,per,deductions){
   return out;
 }
 
-window.downloadPayslipPDF=function(slipId,employeeId){
-  if(!window.jspdf)return showToast('PDF library not loaded yet.',true);
+window.downloadPayslipPDF=async function(slipId,employeeId){
   let slip=null;
   if(slipId)slip=allPayslips.find(s=>s._id===slipId);
   else if(_payrollComputed){
@@ -4290,6 +4291,7 @@ window.downloadPayslipPDF=function(slipId,employeeId){
       id:(slip.employeeName||'payslip').replace(/\s+/g,'-')
     },outsideData,indivData),filename:fileName});
   }
+  if(!window.jspdf&&!await gvLib('jspdf').catch(()=>null))return showToast('PDF library not loaded yet, retry in a moment.',true);
   const{jsPDF}=window.jspdf;
   const pdf=new jsPDF({unit:'mm',format:'a4'});
   const monthLabel=per.label;

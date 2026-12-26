@@ -125,7 +125,7 @@ Load order is fixed in `index.html`:
 `diagnostics → shared → print-engine → auth → pos → embellishments → hrm →
 store → store-accounts → gatepass → fabric → production → shopify →
 fulfillment → warehouse-sales → notes → boards → profile → activity →
-marketing → patterns → theboard → ma-core → master-accounts`, then the
+marketing → theboard → ma-core → master-accounts`, then the
 bootstrap module (read from `index.html`, 29 Sept 2026 — this list had gone
 stale, missing nine files). All
 `/js/*.js` are **plain global classic
