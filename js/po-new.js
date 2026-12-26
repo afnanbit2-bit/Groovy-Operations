@@ -106,6 +106,7 @@ function ponSellLoad(){
       r=_stkpState();
       if(r.st==='ask'){await stkLibrary();await new Promise(f=>setTimeout(f,0));}
       else if(r.st==='hist')await(_siHistPromise||_siAxEnsureHistory());
+      else if(r.st==='nolib'&&_plibRun)await _plibRun;                             // a new device: the library is still being read
       else break;
     }
     return r.st==='ok'?{st:'ok',plan:r.plan,part:_siLinesPartial()}:r.st==='nostock'?no('nostock',"Today's stock count from Shopify is not here yet."):r.st==='nolib'?no('nolib','The Product Library is not on this device yet.',true)
