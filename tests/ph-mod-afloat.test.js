@@ -23,7 +23,8 @@ const domkit=require('./ph-dom');
 const {suite}=harness;
 const ROOT=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
-const SRC=read('js/ph-mod-afloat.js');
+/* the QC code Afloat shares with the QC Department moved to js/qc-shared.js (26 Dec 2026); the two are loaded together here, in index.html's order, and the guards below mutate either half */
+const SRC=read('js/qc-shared.js')+'\n'+read('js/ph-mod-afloat.js');
 const UI=read('js/ph-ui.js');
 const CSS=read('css/main.css');
 const J=JSON.stringify;

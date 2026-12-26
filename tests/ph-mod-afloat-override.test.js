@@ -28,7 +28,8 @@ const K=require('./ph-mod-afloat-write.test.js').kit;
 const {mk,makeFake,cutPo,recon,lotRow,settle,CLK,WED_905,THU_NOON}=K;
 const ROOT=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
-const SRC=read('js/ph-mod-afloat.js');
+/* the QC code Afloat shares with the QC Department moved to js/qc-shared.js (26 Dec 2026); the two are loaded together here, in index.html's order, and the guards below mutate either half */
+const SRC=read('js/qc-shared.js')+'\n'+read('js/ph-mod-afloat.js');
 const QCW=read('js/ph-qc-write.js');
 const J=JSON.stringify;
 const HOUR=3600000;
