@@ -173,6 +173,17 @@ describe('advance edit: the store and the screen', () => {
 })
 
 describe('loan edit', () => {
+  it('owner terms edit: installment, months and balance change; amount, total and history never', () => {
+    expect(LE.loanEditKind({ status: 'active' }, true)).toBe('terms')
+    expect(LE.loanEditKind({ status: 'paused' }, true)).toBe('terms')
+    expect(LE.loanEditKind({ status: 'completed' }, true)).toBeNull()
+    const live = { monthlyDeduction: 0, calcInstallment: 0, calcMonths: 1, remainingBalance: 50000, totalAmount: 80000, principal: 80000, paymentHistory: [{ a: 1 }] }
+    const r = LE.loanTermsPatch(live, { installment: '5,000', months: '10', balance: '50000' })
+    expect(r).toEqual({ ok: true, patch: { monthlyDeduction: 5000, calcInstallment: 5000, calcMonths: 10 } })
+    expect(LE.loanTermsPatch(live, { installment: '60000', months: '10', balance: '50000' }).ok).toBe(false)
+    expect(LE.loanTermsPatch(live, { installment: '5000', months: '61', balance: '50000' }).ok).toBe(false)
+    expect(LE.loanTermsPatch(live, { installment: '5000', months: '10', balance: '0' }).ok).toBe(false)
+  })
   it('loanEditKind: pending calculated = figures, pending legacy / active / paused = text, the rest locked', () => {
     const calc = { principal: 1000, calcMonths: 2, calcInstallment: 500, gradeAtApproval: 'P1' }
     expect(LE.loanEditKind({ status: 'pending', ...calc })).toBe('figures')

@@ -355,20 +355,23 @@ export const useLoansStore = defineStore('loans', () => {
     })
   }
   /** Edit. What may change is decided by logic/loanEdit.ts and judged again on the LIVE loan inside the transaction. Figures change only while the request is pending. */
-  const editKind = (l: LoanRow) => LE.loanEditKind(l)
-  async function edit(id: string, input: { amount?: unknown; months?: unknown; reason?: unknown; note?: unknown }): Promise<Done> {
+  const canTerms = computed(() => isOwner.value || (LE.LOAN_TERMS_FOR_MUSTAFA && !who.readOnly.value))
+  const editKind = (l: LoanRow) => LE.loanEditKind(l, canTerms.value)
+  async function edit(id: string, input: { amount?: unknown; months?: unknown; reason?: unknown; note?: unknown; installment?: unknown; balance?: unknown }): Promise<Done> {
     const g = guard(false)
     if (g) return g
     const l = rows.value.find((x) => x._id === id)
     if (!l) return fail('This loan no longer exists. Reload the page.')
-    const kind = LE.loanEditKind(l)
+    const kind = LE.loanEditKind(l, canTerms.value)
     if (!kind) return fail(`This loan is ${l.status || 'closed'}, so it can no longer be edited.`)
     // 22 Dec 2026: nobody edits their own loan (owners are exempt, as with their own employee record)
     if (!isOwner.value && String(emps.byId(l.employeeId)?.username || '').toLowerCase() === who.u.value) return fail('You cannot edit your own loan. Ask an owner.')
     const t0 = LE.loanTextPatch(l as unknown as Record<string, unknown>, input)
     if (!t0.ok) return fail(t0.error)
     const figures = kind === 'figures' && LE.loanFiguresChanged(l, input.amount, input.months)
-    if (!figures && !Object.keys(t0.patch).length) return fail('Nothing was changed.')
+    const terms0 = kind === 'terms' ? LE.loanTermsPatch(l as unknown as Record<string, unknown>, input) : null
+    if (terms0 && !terms0.ok) return fail(terms0.error)
+    if (!figures && !Object.keys(t0.patch).length && !(terms0 && Object.keys(terms0.patch).length)) return fail('Nothing was changed.')
     busy.value = true
     try {
       const empId = l.employeeId
@@ -404,13 +407,23 @@ export const useLoansStore = defineStore('loans', () => {
           if (mv) throw new Error(`The figures changed while this was being saved: ${mv}. Reload the page and look at the figures again.`)
           Object.assign(p, L.plnCalcFields(c2.plan), { remainingBalance: c2.plan.total, eligibility: L.plnEligibility(c2.plan) })
         }
+        let empPatch: Record<string, unknown> | null = null
+        if (kind === 'terms') {
+          const tt = LE.loanTermsPatch(cur, input)
+          if (!tt.ok) throw new Error(tt.error)
+          Object.assign(p, tt.patch)
+          if (cur.status === 'active' && 'monthlyDeduction' in tt.patch) empPatch = { loanMonthlyDeduction: tt.patch.monthlyDeduction, updatedAt: now }
+          if (Object.keys(tt.patch).length) p.termsHistory = [...(Array.isArray(cur.termsHistory) ? (cur.termsHistory as unknown[]) : []), { at: now, by: who.u.value, byName: who.name.value, was: { installment: cur.monthlyDeduction, months: cur.calcMonths, balance: cur.remainingBalance }, now: { installment: tt.patch.monthlyDeduction ?? cur.monthlyDeduction, months: tt.patch.calcMonths ?? cur.calcMonths, balance: tt.patch.remainingBalance ?? cur.remainingBalance } }]
+        }
         if (!Object.keys(p).length) throw new Error('Nothing was changed.')
         Object.assign(p, { editedAt: now, editedBy: who.u.value, editedByName: who.name.value })
         tx.update('Loan', id, p)
+        if (empPatch) tx.update('Employee Record', empId, empPatch)
         return p
       })
       setRow({ ...l, ...(patch as Partial<LoanRow>) })
-      const what = figures ? `${money(l.totalAmount)} over ${l.calcMonths} months → ${money(patch.totalAmount)} over ${patch.calcMonths} months · ${money(patch.monthlyDeduction)}/month` : Object.keys(t0.patch).join(', ')
+      if (kind === 'terms' && l.status === 'active' && 'monthlyDeduction' in patch) setEmp(empId, { loanMonthlyDeduction: Number(patch.monthlyDeduction) })
+      const what = kind === 'terms' ? `terms: ${money(l.monthlyDeduction)}/month, ${l.calcMonths} months, ${money(l.remainingBalance)} owed → ${money(patch.monthlyDeduction ?? l.monthlyDeduction)}/month, ${patch.calcMonths ?? l.calcMonths} months, ${money(patch.remainingBalance ?? l.remainingBalance)} owed` : figures ? `${money(l.totalAmount)} over ${l.calcMonths} months → ${money(patch.totalAmount)} over ${patch.calcMonths} months · ${money(patch.monthlyDeduction)}/month` : Object.keys(t0.patch).join(', ')
       later(logActivity('Loan edited', `${l.employeeName || ''} · ${l.status} · ${what}`, who.actor.value, who.session.title.value))
       return ok('Loan updated.')
     } catch (e) {

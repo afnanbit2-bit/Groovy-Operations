@@ -29,7 +29,7 @@ const target = ref('')
 const text = ref('')
 const err = ref('')
 const open = ref<Record<string, boolean>>({})
-const nf = ref({ employeeId: '', amount: '', months: '', reason: '', note: '', override: '' })
+const nf = ref({ employeeId: '', amount: '', months: '', installment: '', balance: '', reason: '', note: '', override: '' })
 onMounted(() => { if (who.isStaff.value) void ls.load() })
 
 const THEME: Record<string, [string, string]> = { active: ['Active', 'green'], pending: ['Pending', 'amber'], completed: ['Completed', 'gray'], paused: ['Paused', 'violet'], rejected: ['Rejected', 'red'], removed: ['Removed', 'gray'] }
@@ -38,6 +38,7 @@ const list = computed(() => ls.rows.filter((l) => (tab.value === 'all' ? l.statu
 const cur = computed(() => ls.rows.find((l) => l._id === target.value) || null)
 const people = computed(() => es.rows.filter(isActiveEmployee).sort((a, b) => String(a.name).localeCompare(String(b.name))))
 /** Edit reuses the New Loan form. `figures` = a pending calculated request, whose amount and months may still change (the loan itself is left out of the person's other loans). */
+const editTerms = computed(() => dlg.value === 'edit' && !!cur.value && ls.editKind(cur.value) === 'terms')
 const editFigures = computed(() => dlg.value === 'edit' && !!cur.value && ls.editKind(cur.value) === 'figures')
 const plan = computed(() => ((dlg.value === 'new' || editFigures.value) && nf.value.employeeId ? ls.preview(nf.value.employeeId, nf.value.amount, nf.value.months || null, dlg.value === 'edit' ? target.value : '') : null))
 // Owners: a soft block (not eligible) keeps Approve loan disabled until an override reason is typed; a hard block always disables it.
@@ -56,8 +57,8 @@ function show(d: typeof dlg.value, id = '') {
   target.value = id
   text.value = ''
   err.value = ''
-  if (d === 'new') nf.value = { employeeId: people.value[0]?._id || '', amount: '', months: '', reason: '', note: '', override: '' }
-  if (d === 'edit') { const l = ls.rows.find((x) => x._id === id); nf.value = { employeeId: l?.employeeId || '', amount: String(l?.principal ?? ''), months: String(l?.calcMonths ?? ''), reason: l?.reason || '', note: (l?.status === 'pending' ? l?.requestNote : l?.notes) || '', override: '' } }
+  if (d === 'new') nf.value = { employeeId: people.value[0]?._id || '', amount: '', months: '', installment: '', balance: '', reason: '', note: '', override: '' }
+  if (d === 'edit') { const l = ls.rows.find((x) => x._id === id); nf.value = { employeeId: l?.employeeId || '', amount: String(l?.principal ?? ''), months: String(l?.calcMonths ?? ''), installment: String(l?.monthlyDeduction ?? ''), balance: String(l?.remainingBalance ?? ''), reason: l?.reason || '', note: (l?.status === 'pending' ? l?.requestNote : l?.notes) || '', override: '' } }
   dlg.value = d
 }
 /** the refusals an override reason cannot fix (the loan itself changed or cannot be approved): no override box, only Close */
@@ -71,7 +72,7 @@ async function run(p: Promise<{ ok: boolean; message: string }>) {
 }
 async function submitNew() {
   err.value = ''
-  if (dlg.value === 'edit') return run(ls.edit(target.value, { amount: nf.value.amount, months: nf.value.months || null, reason: nf.value.reason, note: nf.value.note }))
+  if (dlg.value === 'edit') return run(ls.edit(target.value, { amount: nf.value.amount, months: nf.value.months || null, installment: nf.value.installment, balance: nf.value.balance, reason: nf.value.reason, note: nf.value.note }))
   const p = plan.value?.plan
   const base = { employeeId: nf.value.employeeId, amount: nf.value.amount, months: nf.value.months || null, reason: nf.value.reason }
   if (ls.isOwner) {
@@ -158,12 +159,17 @@ async function approve(l: LoanRow) {
     </template>
 
     <Dialog v-if="dlg === 'new' || dlg === 'edit'" :title="dlg === 'edit' ? 'Edit loan' : 'New Loan'" @close="dlg = ''">
-      <p v-if="dlg === 'edit'" class="muted" style="margin: 0 0 10px; font-size: 13px" data-testid="edit-hint">{{ editFigures ? 'Not approved yet: the amount and months can change, and the plan is worked out again. An owner still approves it.' : 'The amount, installment, months and payment history are locked. Only the reason and the notes can change.' }}</p>
+      <p v-if="dlg === 'edit'" class="muted" style="margin: 0 0 10px; font-size: 13px" data-testid="edit-hint">{{ editFigures ? 'Not approved yet: the amount and months can change, and the plan is worked out again. An owner still approves it.' : editTerms ? 'Past payments and the original amount stay as they are. You can change the installment, the months and what is still owed, going forward. Each change is logged.' : 'The amount, installment, months and payment history are locked. Only the reason and the notes can change.' }}</p>
       <div class="kform" data-testid="loan-form">
         <div class="kf"><label for="nl-emp">Employee*</label><select v-if="dlg === 'new'" id="nl-emp" v-model="nf.employeeId" class="inp"><option v-for="e in people" :key="e._id" :value="e._id">{{ e.name }}</option></select><input v-else id="nl-emp" class="inp" :value="cur?.employeeName" disabled /></div>
         <template v-if="dlg === 'new' || editFigures">
           <div class="kf"><label for="nl-amt">Amount*</label><input id="nl-amt" v-model="nf.amount" class="inp" inputmode="numeric" placeholder="PKR" /></div>
           <LoanMonthsSlider v-model:months="nf.months" :plan="plan ? plan.plan : null" />
+        </template>
+        <template v-if="editTerms">
+          <div class="kf"><label for="nl-inst">Installment per month*</label><input id="nl-inst" v-model="nf.installment" class="inp" inputmode="numeric" placeholder="PKR" data-testid="edit-installment" /></div>
+          <div class="kf"><label for="nl-mon">Months left*</label><input id="nl-mon" v-model="nf.months" class="inp" inputmode="numeric" data-testid="edit-months" /></div>
+          <div class="kf"><label for="nl-bal">Still owed*</label><input id="nl-bal" v-model="nf.balance" class="inp" inputmode="numeric" placeholder="PKR" data-testid="edit-balance" /></div>
         </template>
         <div class="kf rc-full"><label for="nl-why">Reason</label><input id="nl-why" v-model="nf.reason" class="inp" maxlength="300" /></div>
       </div>
