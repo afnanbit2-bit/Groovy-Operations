@@ -259,11 +259,12 @@ this origin. They used to load from `cdnjs.cloudflare.com` and
 - **The version is in the filename** (`jspdf-2.5.1.umd.min.js`), so the bytes
   at a URL never change: `netlify.toml` serves `/assets/vendor/*` with
   `immutable`, and they carry no `?v=` query string. **An upgrade is a new
-  file plus a changed `<script src>`, never an edit in place.** Add the new
+  file plus a changed address (xlsx and jspdf: `_GV_LIBS` in `js/shared.js`;
+  the others: `index.html`), never an edit in place.** Add the new
   path to `PRECACHE_URLS`, drop the old one, bump `CACHE_VERSION`.
 - Each library ships its licence beside it (`*.LICENSE`) — jsPDF MIT,
   SheetJS Apache-2.0, JsBarcode MIT. `tests/invariants.test.js` fails if one
-  is missing, if a vendored file is not referenced by `index.html`, or if any
+  is missing, if a vendored file is not referenced by `index.html` or `js/shared.js`, or if any
   HTML file grows a `<script src>` pointing at a CDN again.
 - Each tag carries an **`onerror` CDN fallback**. Reaching it means offline
   export is already broken for that visit, so it logs loudly; it exists so a

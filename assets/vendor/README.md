@@ -58,7 +58,9 @@ jsbarcode@3.11.6 sha512-G5TKGyKY1zJo0ZQKFM1IIMfy0nF2rs92BLlCz+cU4/TazIc4ZH+X1GYe
 - **The version is in the filename** and nothing else references it, so these
   files are immutable — `netlify.toml` serves them `immutable`, and they
   carry no `?v=` query string. **Upgrading means adding a new file and
-  changing the `<script src>` in `index.html`, never editing one in place.**
+  changing its address, never editing one in place.** For xlsx and jspdf the
+  address is in `_GV_LIBS` in `js/shared.js` (loaded on first use); for the
+  others it is in `index.html`.
 - Add the new file to `PRECACHE_URLS` in `sw.js` and remove the old one, then
   bump `CACHE_VERSION`. `tests/invariants.test.js` fails if a precached path
   does not exist on disk, and `tests/check-cache-version.js` fails if you
