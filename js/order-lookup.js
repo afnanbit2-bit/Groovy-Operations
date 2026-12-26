@@ -477,7 +477,7 @@ function olkSyncMs(pxMeta, shMeta) {
    ships with a CACHE_VERSION bump); the audience (olkAudience) then applies. While it is false, every other account sees
    no entry, gets no page and causes no extra Firestore read. Publish the order_holds rule BEFORE the rollout: holds
    write behind the same flag. */
-const OLK_PILOT_USERS = ['afnan', 'ammar', 'claude'];   // claude = the QA account
+const OLK_PILOT_USERS = ['afnan', 'ammar', 'claude', 'sami', 'umair'];   // claude = the QA account; sami (CSR lead) and umair (fulfilment) added 26 Dec 2026
 const OLK_ROLLOUT = false;
 const OLK_HOLD_USERS = ['mustafa', 'umair'];            // plus the owners
 const OLK_PAGE = 'order-lookup';

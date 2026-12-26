@@ -220,7 +220,7 @@ async function lookup(page, q, expectText, shotName, label) {
   const browser = await chromium.launch();
   // ---- flag OFF: a normal user sees nothing and nothing is read ----
   {
-    for (const u of ['sami', 'mustafa', 'umair']) {
+    for (const u of ['mustafa', 'arfat']) {
       ROLLOUT = false;
       const { ctx, page, errs } = await openApp(browser, u, 'light', 1280, false);
       const nav = await page.evaluate(() => document.getElementById('sidebar').innerHTML);
