@@ -10,7 +10,7 @@
    double counted: the Received column, the received figure on the bar and the sum of the history group totals are all the
    same signed sum.
    What it does NOT prove: layout (nothing here measures the screen), a real browser, real Firestore, the other readers of
-   packingReceipts (js/pos.js, js/production.js QC/Barcode, js/ph-mod-afloat.js, js/ph-write.js — read, not changed). */
+   packingReceipts (js/pos.js, js/production.js QC/Barcode, js/qc-shared.js, js/ph-write.js — read, not changed). */
 'use strict';
 const fs=require('fs'),path=require('path');
 const harness=require('./harness');

@@ -1,4 +1,4 @@
-/* QC M1: LIVE SYNC (17 Dec 2026): js/qc-live.js + the hooks in js/qc-dept.js, js/production.js, js/ph-data.js, js/ph-mod-afloat.js.
+/* QC M1: LIVE SYNC (17 Dec 2026): js/qc-live.js + the hooks in js/qc-dept.js, js/production.js, js/ph-data.js, js/qc-shared.js.
 
    Simulated DEVICES (tests/qc-m0-kit.js: the REAL app files in one vm context each, their own page copy) over ONE shared in-memory Firestore
    (tests/qc-m0-fs.js, optimistic transactions) that now also has a fake `onSnapshot` the way the SDK calls it (tests/qc-m1-fs.js: first snapshot,
@@ -16,7 +16,7 @@ const {installLive,fakeTimers,richDom,settle}=require('./qc-m1-fs');
 const J=JSON.stringify;
 const read=f=>fs.readFileSync(path.join(REPO,f),'utf8');
 
-const DEPT='js/qc-dept.js',LIVE='js/qc-live.js',PRO='js/production.js',PHD='js/ph-data.js',AFL='js/ph-mod-afloat.js';
+const DEPT='js/qc-dept.js',LIVE='js/qc-live.js',PRO='js/production.js',PHD='js/ph-data.js',AFL='js/qc-shared.js';
 const M=(file,from,to)=>({[file]:[[from,to]]});
 
 function loadInto(ctx,f,mut){
@@ -35,7 +35,7 @@ async function observer(S,user,mut,o){
   if(o.noSnapshot)ctx.onSnapshot=undefined;
   ctx.history={replaceState(){}};
   ctx.window.showPage=function(id){ctx.currentPage=id;return Promise.resolve();};
-  ['js/qc-shared.js','js/qc-confirms.js','js/ph-mod-afloat.js','js/qc-dept.js'].concat(o.noLive?[]:['js/qc-live.js']).forEach(f=>loadInto(ctx,f,mut));
+  ['js/qc-shared.js','js/qc-confirms.js','js/qc-dept.js'].concat(o.noLive?[]:['js/qc-live.js']).forEach(f=>loadInto(ctx,f,mut));
   if(typeof ctx.phI18nSetLang==='function')ctx.phI18nSetLang('en');
   await dev.refresh();
   ctx.currentPage='qc-dept';
@@ -418,7 +418,7 @@ module.exports=async function(){
     s.ok('the forced PO re-read (phqcLoadPos(true)) in qc-dept.js is only the Retry button and the save fallback',(dept.match(/phqcLoadPos\(true\)/g)||[]).length===1&&/phqcLoadPos\(force===true\)/.test(dept));
     s.ok('loadBstockData is only a fallback inside qc-dept.js (the live path asks qclWant first)',/qclWant\('bstock'\)/.test(dept)&&/Promise\.resolve\(loadBstockData\(\)\)/.test(dept));
     const unguarded=[];
-    [['qc-dept.js',dept],['production.js',pro],['ph-mod-afloat.js',read(AFL)]].forEach(function(p){p[1].split('\n').forEach(function(line,n){
+    [['qc-dept.js',dept],['production.js',pro],['qc-shared.js',read(AFL)]].forEach(function(p){p[1].split('\n').forEach(function(line,n){
       if(/(^|[^\w.])qcl[A-Z]\w*\(/.test(line.replace(/typeof qcl\w+/g,''))&&!/typeof qcl/.test(line)&&!/^\s*\/\//.test(line))unguarded.push(p[0]+':'+(n+1));
     });});
     s.ok('every call into qc-live.js from the other files is typeof-guarded '+unguarded.join(','),unguarded.length===0);

@@ -20,11 +20,10 @@ const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=JSON.stringify;
 // QC4 (15 Oct 2026): ph-qc-write.js (the QC reconciliation writers that touch pos) sits right after ph-issue.js, the other writer
 // merge 15 Oct 2026: main's WP-15 ph-mod-classic.js joins the end
-// QC5 (15 Oct 2026): ph-mod-afloat.js (the Afloat POs tab, read-only) is the last module
-const ORDER=['ph-core','ph-data','ph-write','ph-issue','ph-qc-write','ph-ui','ph-mod-health','ph-mod-queue','ph-mod-calendar','ph-mod-cutting','ph-mod-monitor','ph-mod-reports','ph-mod-admin','ph-mod-instructions','ph-mod-marks','ph-mod-classic','ph-mod-afloat'];
+// 26 Dec 2026: the Afloat POs tab (ph-mod-afloat.js) is gone; ph-mod-classic.js is the last module
+const ORDER=['ph-core','ph-data','ph-write','ph-issue','ph-qc-write','ph-ui','ph-mod-health','ph-mod-queue','ph-mod-calendar','ph-mod-cutting','ph-mod-monitor','ph-mod-reports','ph-mod-admin','ph-mod-instructions','ph-mod-marks','ph-mod-classic'];
 const MODS=ORDER.slice(6);
-// QC5, a deliberate change: Afloat POs sits right after PO Queue in the shell's registry (managers + Faizan)
-const TABS=['overview','queue','afloat','calendar','cutting','monitor','reports','masters','standards','settings','instructions'];
+const TABS=['overview','queue','calendar','cutting','monitor','reports','masters','standards','settings','instructions'];
 const FLOOR_ONLY=['registry','fabric'];   // WP-15: hosted classic pages, the cutting floor's tabs only
 const ALL_TABS=TABS.concat(FLOOR_ONLY);
 const USERS={
@@ -76,7 +75,7 @@ module.exports=async function(){
 
   s.section('stylesheet: one balanced block per module, at the end');
   const trail=css.slice(css.indexOf('/* ph-mod-queue START */'));
-  s.ok('the trailing run is only ph-mod-* blocks, one per module',MODS.length===11&&MODS.map(n=>n.replace('ph-mod-','')).every(m=>trail.split('/* ph-mod-'+m+' START */').length===2&&trail.split('/* ph-mod-'+m+' END */').length===2)&&trail.replace(/\/\* ph-mod-[a-z]+ START \*\/[\s\S]*?\/\* ph-mod-[a-z]+ END \*\//g,'').trim()==='');
+  s.ok('the trailing run is only ph-mod-* blocks, one per module',MODS.length===10&&MODS.map(n=>n.replace('ph-mod-','')).every(m=>trail.split('/* ph-mod-'+m+' START */').length===2&&trail.split('/* ph-mod-'+m+' END */').length===2)&&trail.replace(/\/\* ph-mod-[a-z]+ START \*\/[\s\S]*?\/\* ph-mod-[a-z]+ END \*\//g,'').trim()==='');
   s.ok('and every block\'s braces balance',MODS.every(n=>{const m=n.replace('ph-mod-','');const a=css.indexOf('/* ph-mod-'+m+' START */'),b=css.indexOf('/* ph-mod-'+m+' END */');const blk=css.slice(a,b).replace(/\/\*[\s\S]*?\*\//g,'');return a>0&&b>a&&(blk.match(/\{/g)||[]).length===(blk.match(/\}/g)||[]).length;}));
   s.ok('the START/END pairs are not interleaved (each END precedes the next START)',(()=>{const re=/\/\* ph-mod-([a-z]+) (START|END) \*\//g;let m,open=null,ok=true;while((m=re.exec(css))){if(m[2]==='START'){if(open)ok=false;open=m[1];}else{if(open!==m[1])ok=false;open=null;}}return ok&&open===null;})());
 
@@ -85,7 +84,7 @@ module.exports=async function(){
   const ids=M.a.run('JSON.stringify(PH_TABS.map(t=>t.id))');
   s.eq('PH_TABS is the eleven plus the two floor-only tabs, in the rail order',ids,J(ALL_TABS));
   s.ok('every tab\'s render was replaced by a module (none is still the shell\'s placeholder)',M.a.run('PH_TABS.map(t=>t.render)').every((r,i)=>r!==M.renders0[i]));
-  s.ok('the modules added no tab beyond the thirteen',M.a.run('PH_TABS.length')===13);
+  s.ok('the modules added no tab beyond the twelve',M.a.run('PH_TABS.length')===12);
   for(const u of ['afnan','ammar','mustafa']){
     const T=mk(u);
     s.eq(u+': all eleven tabs',T.a.run('JSON.stringify(phTabsFor().map(t=>t.id))'),J(TABS));
@@ -97,8 +96,8 @@ module.exports=async function(){
   s.ok('PO Queue is PH_ROLE_ALL in the shell itself (coherent without the module)',(()=>{const T=mk('uzaib',n=>n==='ph-ui'?read('js/ph-ui.js'):'');return T.a.run('JSON.stringify(phTabsFor().map(t=>t.id))')===J(['overview','queue','cutting']);})());
   {
     const F=mk('faizan');
-    s.eq('faizan (QC floor, QC5): EXACTLY Afloat POs',F.a.run('JSON.stringify(phTabsFor().map(t=>t.id))'),J(['afloat']));
-    s.ok('… and uzaib (Kashif) still does not get it',U.a.run('phTabsFor().map(t=>t.id).indexOf("afloat")')===-1);
+    s.eq('faizan (QC floor): no Production Ops tab at all (the QC Department is his page)',F.a.run('JSON.stringify(phTabsFor().map(t=>t.id))'),J([]));
+    s.ok('… and the afloat tab id is not registered for anyone',U.a.run('PH_TABS.map(t=>t.id).indexOf("afloat")')===-1);
   }
   for(const u of ['raees','arfat']){
     const T=mk(u);
@@ -134,9 +133,9 @@ module.exports=async function(){
   // QC7 (15 Oct 2026), a deliberate addition: the Afloat POs module's write surface, named. It reaches Firestore ONLY through these
   // seven QC writers (QC6: add a lot, lock, void, close; QC7: the overrides -- close-short is phQcClose, relock, reopen, adopt legacy).
   {
-    const af=strip(read('js/ph-mod-afloat.js'))+strip(read('js/qc-confirms.js'))+strip(read('js/qc-shared.js'));   // the dialogs moved to js/qc-confirms.js (26 Dec 2026)
+    const af=strip(read('js/qc-confirms.js'))+strip(read('js/qc-shared.js'));   // the dialogs moved to js/qc-confirms.js (26 Dec 2026)
     const called=Array.from(new Set((af.match(/\bphQc[A-Z]\w*(?=\()/g)||[]).filter(n=>/^phQc(Add|Lock|Void|Close|Relock|Reopen|Adopt)/.test(n)))).sort();
-    s.eq('ph-mod-afloat.js + qc-confirms.js + qc-shared.js call exactly the seven QC writers (QC6 + the QC7 overrides)',J(called),J(['phQcAddLot','phQcAdoptLegacy','phQcClose','phQcLockCut','phQcRelock','phQcReopen','phQcVoidLot']));
+    s.eq('qc-confirms.js + qc-shared.js call exactly the three QC writers that remain here (lock, relock, adopt legacy)',J(called),J(['phQcAdoptLegacy','phQcLockCut','phQcRelock']));
   }
   s.ok('the writers the modules call are only ph-write.js functions (no direct doc(db, ...) in a module for a write)',wr.every(f=>!/\bdoc\(db,\s*'(counters|gatepasses|bundles|fabric_[a-z]+|pos)'/.test(strip(read(f)).replace(/getDoc\(doc\(db,[^;]*;/g,''))));
 

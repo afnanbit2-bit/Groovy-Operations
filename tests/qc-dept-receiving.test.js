@@ -16,7 +16,7 @@ const ROOT=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=JSON.stringify;
 const NOW=Date.UTC(2026,11,16,7,0,0);
-const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/ph-i18n.js','js/qc-shared.js','js/qc-confirms.js','js/ph-mod-afloat.js','js/qc-dept.js'];
+const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/ph-i18n.js','js/qc-shared.js','js/qc-confirms.js','js/qc-dept.js'];
 const U={
   afnan:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'},
   ammar:{uid:'u7',u:'ammar',name:'Ammar',role:'owner',email:'ammar@groovy.op'},

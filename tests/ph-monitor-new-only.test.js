@@ -9,7 +9,7 @@ const harness=require('./harness'),domkit=require('./ph-dom');
 const {suite}=harness;
 const ROOT=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
-const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/ph-ui.js','js/ph-mod-monitor.js','js/ph-mod-queue.js','js/qc-shared.js','js/qc-confirms.js','js/ph-mod-afloat.js','js/ph-mod-health.js','js/ph-mod-reports.js','js/ph-mod-calendar.js','js/ph-mod-admin.js'];
+const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/ph-ui.js','js/ph-mod-monitor.js','js/ph-mod-queue.js','js/qc-shared.js','js/qc-confirms.js','js/ph-mod-health.js','js/ph-mod-reports.js','js/ph-mod-calendar.js','js/ph-mod-admin.js'];
 const NOW=Date.UTC(2026,11,16,4,0);                       // 16 Dec 2026 09:00 PKT
 const d=n=>NOW-n*86400000;
 const day=n=>new Date(d(n)+5*3600000).toISOString().slice(0,10);

@@ -128,8 +128,8 @@ const JOBS=[
   {id:'fulfilment',user:'umair',theme:'light',pages:['','fulfillment','shopify-intel','gatepass']},
   {id:'marketing',user:'daniyal',theme:'dark',pages:['','mkt-dispatches','mkt-creators','gatepass']},
   {id:'csr',user:'sami',theme:'light',pages:['','qc-disposition','bstock','gatepass']},
-  // QC5 (15 Oct 2026): Faizan (role packing, the QC floor): Packing, B-Stock and the Production Ops takeover with ONE tab (Afloat POs)
-  {id:'packing',user:'faizan',theme:'light',pages:['','packing','bstock','qc-dept','prod-ops','gatepass']},
+  // Faizan (role packing, the QC floor): Packing, B-Stock, the QC Department and Gate Pass. Production Ops is not his (its Afloat POs tab was removed 26 Dec 2026).
+  {id:'packing',user:'faizan',theme:'light',pages:['','packing','bstock','qc-dept','gatepass']},
   // Gate Pass in every profile's navigation (12 Dec 2026): the designer's phone bar gained a fifth button
   {id:'designer',user:'saim',theme:'light',pages:['','gatepass','tb-dash']}
 ];
@@ -237,14 +237,10 @@ function DRIVE(){
         res.push({page:'(inventory takeover)',issues:tk});
       }
       // Production Ops' full-view takeover (12 Oct 2026), in the real shell on a phone: the same checks as Inventory Intel's, for js/ph-ui.js.
-      // Afnan sees eleven tabs (QC5 added Afloat POs), Faizan (QC floor) one, Uzaib (a viewer, no More sheet) six (Overview, PO Queue for the drafts, Today's Cutting, then WP-15's hosted PO Registry, Pattern updates and Fabric Inventory; ph-mod-queue.js widens the queue tab to him); Escape and the #prodops deep link work; leaving removes every trace.
+      // Afnan sees ten tabs, Uzaib (a viewer, no More sheet) six (Overview, PO Queue for the drafts, Today's Cutting, then WP-15's hosted PO Registry, Pattern updates and Fabric Inventory; ph-mod-queue.js widens the queue tab to him); Escape and the #prodops deep link work; leaving removes every trace.
       if(PAGES.indexOf('prod-ops')>=0){
-        // QC5: the managers' rail gained Afloat POs (11); Faizan (QC floor) has exactly that one tab; Uzaib is unchanged (6)
-        var q7done=false,pk=[],who=window.__SESSION&&window.__SESSION.u,want=who==='uzaib'?5:who==='faizan'?1:11;
-        if(who==='faizan'){
-          var mb=[].slice.call(document.querySelectorAll('#mob-nav .mob-nav-btn')).map(function(b){return b.getAttribute('data-mob-id');});
-          if(mb.join()!=='qc-dept,gatepass,hrm')pk.push('Faizan\'s phone nav is '+mb.join()+', expected qc-dept,gatepass,hrm');   // HRM for every employee (#141) adds the hrm button after the QC Department phase 4 pair; the department replaces Packing, B-Stock and QC Ops
-        }
+        // the managers' rail is ten tabs (Afloat POs was removed); Uzaib is unchanged (5)
+        var pk=[],who=window.__SESSION&&window.__SESSION.u,want=who==='uzaib'?5:10;
         try{
           window.showPage('prod-ops');await wait(900);
           var pb=document.getElementById('ph-tk-bar'),pr=document.getElementById('ph-tk-rail'),pm=document.getElementById('main-content');
@@ -261,71 +257,6 @@ function DRIVE(){
             if(its.length!==want)pk.push('the rail has '+its.length+' tabs, expected '+want);
             its.forEach(function(it){var r=it.getBoundingClientRect();if(r.height<44||r.width<44)pk.push('a rail item is '+Math.round(r.width)+'x'+Math.round(r.height));});
             if(!document.getElementById('ph-panel'))pk.push('the canvas has no panel');
-            // QC6: Faizan opens a PO and its "+ Receive units" sheet at 390px: nothing sideways, boxes and buttons thumb-sized, Review reachable above the dock
-            if(who==='faizan'){
-              var findCard=function(){return[].slice.call(document.querySelectorAll('.phaf-card')).filter(function(c){return c.getAttribute('data-po')==='PO-1046';})[0];};
-              for(var wi=0;wi<20&&!findCard();wi++)await wait(250);
-              var card=findCard();
-              if(!card)pk.push('QC6: the PO-1046 tile is not on Faizan\'s board (tiles: '+[].slice.call(document.querySelectorAll('.phaf-card')).map(function(c){return c.getAttribute('data-po');}).join()+')');
-              else{card.click();await wait(500);
-                var rb=document.getElementById('phaf-recv-btn');
-                if(!rb||rb.disabled)pk.push('QC6: no live "+ Receive units" on the detail');
-                else{rb.click();await wait(400);
-                  var sh=document.querySelector('.phaf-sheet'),ins=[].slice.call(document.querySelectorAll('.phaf-rx-in'));
-                  if(!sh)pk.push('QC6: the receive sheet did not open');
-                  else{
-                    if(document.documentElement.scrollWidth>innerWidth+1)pk.push('QC6: the sheet scrolls sideways ('+document.documentElement.scrollWidth+' > '+innerWidth+')');
-                    if(ins.length!==4)pk.push('QC6: the sheet has '+ins.length+' size boxes, expected 4');
-                    ins.forEach(function(n){var r=n.getBoundingClientRect();if(r.height<44||r.right>innerWidth+0.5||r.left<-0.5)pk.push('QC6: a size box is '+Math.round(r.width)+'x'+Math.round(r.height)+' at '+Math.round(r.left));});
-                    [].slice.call(sh.querySelectorAll('.phaf-stepb')).forEach(function(n){var r=n.getBoundingClientRect();if(r.height<44||r.width<44)pk.push('QC6: a +/− button is '+Math.round(r.width)+'x'+Math.round(r.height));});
-                    if(document.activeElement!==ins[0])pk.push('QC6: focus is not in the first size box');
-                    ins[1].value='5';ins[1].dispatchEvent(new Event('input',{bubbles:true}));await wait(100);
-                    var rv=document.getElementById('phaf-rx-review');
-                    if(!rv)pk.push('QC6: no Review and save button');
-                    else{rv.scrollIntoView({block:'end'});await wait(200);var rr=rv.getBoundingClientRect(),dk=document.getElementById('ph-tk-rail').getBoundingClientRect();
-                      if(rr.bottom>dk.top+0.5||rr.height<44)pk.push('QC6: Review and save is under the dock or too small ('+Math.round(rr.bottom)+' vs dock '+Math.round(dk.top)+', '+Math.round(rr.height)+'px)');
-                      var hit=document.elementFromPoint(rr.left+rr.width/2,rr.top+rr.height/2);if(!hit||(hit!==rv&&!rv.contains(hit)))pk.push('QC6: Review and save cannot be tapped (covered by '+(hit&&hit.className)+')');
-                      rv.click();await wait(300);
-                      var sv=document.getElementById('phaf-rx-save');if(!sv)pk.push('QC6: the review step has no Save lot button');
-                      else{if(!/Once saved, this lot cannot be edited/.test(document.querySelector('.phaf-review').textContent))pk.push('QC6: the review does not say a saved lot cannot be edited');
-                        if(document.documentElement.scrollWidth>innerWidth+1)pk.push('QC6: the review scrolls sideways');}}
-                    var x=document.getElementById('phaf-sheet-x');if(x){x.click();await wait(300);}
-                    if(document.querySelector('.phaf-sheet'))pk.push('QC6: Cancel did not close the sheet');
-                    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait(300);
-                    if(document.querySelector('.phaf-detail'))pk.push('QC6: Escape did not close the PO detail (back to the board)');
-                  }}
-              }
-            }
-          }
-          // QC7: a manager (Afnan) opens the short PO and its "Close with a shortfall…" dialog at 390px: nothing sideways, the boxes and
-          // buttons thumb-sized and above the dock, Escape closes the dialog and gives focus back to the button that opened it
-          if(who==='afnan'&&!q7done){q7done=true;
-            location.hash='#prodops/afloat';await wait(900);
-            var find7=function(){return[].slice.call(document.querySelectorAll('.phaf-card')).filter(function(c){return c.getAttribute('data-po')==='PO-1047';})[0];};
-            for(var w7=0;w7<20&&!find7();w7++)await wait(250);
-            var c7=find7();
-            if(!c7)pk.push('QC7: the PO-1047 tile is not on the manager board (tiles: '+[].slice.call(document.querySelectorAll('.phaf-card')).map(function(c){return c.getAttribute('data-po');}).join()+')');
-            else{c7.click();await wait(500);
-              var cb=document.getElementById('phaf-close-btn');
-              if(!cb||cb.disabled||!/phaf-short-btn/.test(cb.className))pk.push('QC7: no live "Close with a shortfall…" on the detail');
-              else{cb.click();await wait(400);
-                var dg=document.querySelector('.phaf-dlg'),cs=document.getElementById('phaf-dlg-cause'),rs=document.getElementById('phaf-dlg-reason'),gb=document.getElementById('phaf-dlg-go');
-                if(!dg||!cs||!rs||!gb)pk.push('QC7: the close-short dialog did not open with a cause, a reason and a Continue button');
-                else{
-                  if(document.documentElement.scrollWidth>innerWidth+1)pk.push('QC7: the dialog scrolls sideways ('+document.documentElement.scrollWidth+' > '+innerWidth+')');
-                  if(!/M/.test((document.querySelector('.phaf-ov-gaps')||{}).textContent||''))pk.push('QC7: the dialog does not name the short size');
-                  [cs,rs,gb].forEach(function(n){var r=n.getBoundingClientRect();if(r.height<44||r.right>innerWidth+0.5||r.left<-0.5)pk.push('QC7: '+(n.id)+' is '+Math.round(r.width)+'x'+Math.round(r.height)+' at '+Math.round(r.left));});
-                  if(document.activeElement!==cs)pk.push('QC7: focus is not in the cause box');
-                  gb.scrollIntoView({block:'end'});await wait(200);var gr=gb.getBoundingClientRect(),dk7=document.getElementById('ph-tk-rail').getBoundingClientRect();
-                  if(gr.bottom>dk7.top+0.5)pk.push('QC7: Continue is under the dock ('+Math.round(gr.bottom)+' vs '+Math.round(dk7.top)+')');
-                  var h7=document.elementFromPoint(gr.left+gr.width/2,gr.top+gr.height/2);if(!h7||(h7!==gb&&!gb.contains(h7)))pk.push('QC7: Continue cannot be tapped (covered by '+(h7&&h7.className)+')');
-                  document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait(300);
-                  if(document.querySelector('.phaf-dlg'))pk.push('QC7: Escape did not close the dialog');
-                  if(!document.querySelector('.phaf-detail'))pk.push('QC7: Escape closed the PO detail as well as the dialog');
-                  var cb2=document.getElementById('phaf-close-btn');if(document.activeElement!==cb2)pk.push('QC7: focus did not go back to the button that opened the dialog');
-                }
-                document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait(300);
-              }}
           }
           document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait(500);
           if(document.body.classList.contains('ph-fullscreen')||document.getElementById('main-content').classList.contains('ph-takeover'))pk.push('Escape did not leave the takeover');
@@ -333,10 +264,7 @@ function DRIVE(){
           if(/^#prodops/.test(location.hash))pk.push('the hash was left behind');
           location.hash='#prodops/cutting';await wait(900);
           if(currentPage!=='prod-ops'||!document.body.classList.contains('ph-fullscreen'))pk.push('the #prodops/cutting link did not open the page');
-          if(location.hash!==(who==='faizan'?'#prodops/afloat':'#prodops/cutting'))pk.push('the hash is '+location.hash);
-          if(who==='faizan'){var rl=[].slice.call(document.querySelectorAll('#ph-tk-rail .ph-tk-item')).map(function(b){return b.getAttribute('data-tab');});
-            if(rl.join()!=='afloat')pk.push('Faizan\'s rail is '+rl.join()+', expected afloat');
-            if(!document.querySelector('#ph-panel .phaf-groups, #ph-panel .phaf-empty, #ph-panel .phaf-alert, #ph-panel .phaf-skel'))pk.push('the Afloat POs tab did not draw');}
+          if(location.hash!=='#prodops/cutting')pk.push('the hash is '+location.hash);
           if(want===5){location.hash='#prodops/patterns';await wait(700);if(!document.getElementById('ph-panel')||!document.querySelector('#ph-tk-rail .ph-tk-item.on, #ph-tk-rail .ph-tk-item[aria-current]'))pk.push('the old #prodops/patterns link did not open a tab');}
           window.showPage('dashboard');await wait(500);
           if(document.body.classList.contains('ph-fullscreen')||document.documentElement.classList.contains('ph-fullscreen')||document.getElementById('main-content').classList.contains('ph-takeover'))pk.push('leaving by showPage left the class behind');

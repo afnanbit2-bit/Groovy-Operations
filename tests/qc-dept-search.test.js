@@ -1,5 +1,5 @@
 /* QC Department > Live POs: the bundle search also finds a PO by its OWN cut bundles (the `bundles` documents), not only bundles on
-   received lots. Drives the REAL screen (js/qc-dept.js over js/ph-mod-afloat.js's bundle cache) over the QC fixture; the bundles are
+   received lots. Drives the REAL screen (js/qc-dept.js over js/qc-shared.js's bundle cache) over the QC fixture; the bundles are
    served by a wrapper on getDocs that reads the poId out of the query's where(). Each "break" mutates the source and requires the named
    check to FAIL. NOT proven: real Firestore, geometry (smoke-layout "qc department" fragments), a real phone. */
 'use strict';
@@ -46,7 +46,6 @@ function load(opts){
   ctx.console={warn(){},log(){},error(){}};
   vm.runInContext(read('js/qc-shared.js'),ctx,{filename:'qc-shared.js'});
   vm.runInContext(read('js/qc-confirms.js'),ctx,{filename:'qc-confirms.js'});
-  vm.runInContext(read('js/ph-mod-afloat.js'),ctx,{filename:'ph-mod-afloat.js'});
   vm.runInContext(opts.src||read('js/qc-dept.js'),ctx,{filename:'qc-dept.js'});
   ctx.window.showPage=function(id){ctx.currentPage=id;return Promise.resolve();};
   a.run('session='+J(AF));

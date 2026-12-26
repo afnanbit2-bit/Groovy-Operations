@@ -1144,16 +1144,12 @@ function buildNav(){
   // Packing/dispatch account (Faizan) — Packing + B-stock cartons.
   if(session.role==='packing'){
     const sb=document.getElementById('sidebar');
-    // QC Ops (QC5, 15 Oct 2026): Faizan is the QC floor (phCanQc, js/ph-data.js, which loads AFTER this file: typeof, fails closed) --
-    // his entry opens the Production Ops takeover, where his only tab is Afloat POs. Nothing about the packing role itself changes.
-    let qcOps=false;try{qcOps=typeof phCanQc==='function'&&phCanQc()===true;}catch(e){qcOps=false;}
-    // Phase 4: with the QC Department, Packing / B-Stock / QC Ops are its tabs and no longer separate entries (the pages stay as aliases).
+    // Phase 4: with the QC Department, Packing / B-Stock are its tabs and no longer separate entries (the pages stay as aliases).
     const qcdHas=typeof qcdCanSee==='function'&&qcdCanSee()===true;
     if(sb)sb.innerHTML=(qcdHas?`<div class="nav-item on" id="nav-qc-dept" onclick="window.showPage('qc-dept')">QC Department</div>`
       :`<div class="nav-item on" id="nav-packing" onclick="window.showPage('packing')">Packing</div>
       <div class="nav-item" id="nav-bstock" onclick="window.showPage('bstock')">B-Stock</div>`)
-      +(_canSeeGatePass()?_gpNavItemHTML():'')
-      +(!qcdHas&&qcOps?`<div class="nav-item" id="nav-prod-ops" onclick="window.showPage('prod-ops')">QC Ops</div>`:'');
+      +(_canSeeGatePass()?_gpNavItemHTML():'');
     _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -1389,16 +1385,14 @@ function _renderMobNav(ctx){
   }
   if(session&&session.role==='packing'){
     // Packing (Faizan): Packing + B-stock (Ready-to-Barcode arrives later).
-    let qcOps=false;try{qcOps=typeof phCanQc==='function'&&phCanQc()===true;}catch(e){qcOps=false;}   // QC5: QC Ops (the takeover, one tab)
     const gpb=_canSeeGatePass();
     const qcd=typeof qcdCanSee==='function'&&qcdCanSee()===true;   // QC Department (phase 2)
-    const nb=qcd?1+(gpb?1:0):2+(qcOps?1:0)+(gpb?1:0);   // Phase 4: the department replaces Packing / B-Stock / QC Ops
+    const nb=qcd?1+(gpb?1:0):2+(gpb?1:0);   // Phase 4: the department replaces Packing / B-Stock
     mob.className=nb>=5?'':'cols-'+nb;
     mob.style.gridTemplateColumns='';
     mob.innerHTML=(qcd?_mobNavBtn('qc-dept','list','QC Dept',"window.showPage('qc-dept')")
                     :_mobNavBtn('packing','box','Packing',"window.showPage('packing')")+_mobNavBtn('bstock','tray','B-Stock',"window.showPage('bstock')"))
-                 +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'')
-                 +(!qcd&&qcOps?_mobNavBtn('prod-ops','list','QC Ops',"window.showPage('prod-ops')"):'');
+                 +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'');
     _hrmMobAppend(mob);
     _updateMobNavActive(currentPage);
     return;

@@ -1,15 +1,14 @@
 /* ─────────────────────────────────────────────────────────────────────────
-   QC shared code (26 Dec 2026): what Production Ops ▸ Afloat POs (js/ph-mod-afloat.js) and the QC Department (js/qc-dept.js,
-   js/qc-live.js) both need, plus the QC card on the PO detail page and the guards on PO close / the packing pointer. Moved out of
-   ph-mod-afloat.js VERBATIM so that file can be removed without taking these with it. The one change: phqcLotNode no longer draws
-   the Afloat tab's Void button (the Afloat tab adds it itself); every other caller passed no options.
+   QC shared code (26 Dec 2026): what the QC Department (js/qc-dept.js, js/qc-live.js) needs, plus the QC card on the PO detail page and the
+   guards on PO close / the packing pointer. Moved out of js/ph-mod-afloat.js (Production Ops ▸ Afloat POs, removed the same day) VERBATIM,
+   so the page could be removed without taking these with it.
 
    Contents: the shared constants (PHAF_*), the stamp / day text helpers, the picture chain (phqcImage), the tile model (phqcModel,
    phqcVerdictOf), the `pos` read and its cache (phqcLoadPos, phqcPosNow, phqcLiveApplyPos), the per-PO bundle cache (phqcLoadBundles,
    _phqcBundles), the lot line (phqcLotNode), the PO close guards (phqcCloseBlock, phqcCloseSkippedWarn) and the PO detail QC card
    (phPoQcCardSlot / phPoQcCardFill, phqcPackPointerHTML).
 
-   Load order: after js/ph-ui.js and before js/ph-mod-afloat.js and js/qc-dept.js (index.html). Nothing here runs at load time except
+   Load order: after js/ph-ui.js and before js/qc-confirms.js and js/qc-dept.js (index.html). Nothing here runs at load time except
    declarations. Globals keep their phqc / _phqc / PHAF_ prefixes (classic scripts share ONE lexical scope).
    ─────────────────────────────────────────────────────────────────────────── */
 const PHAF_POS_LIMIT=1000;          // newest POs read (the PO Queue's bound)
@@ -384,19 +383,19 @@ async function phqcCloseBlock(po){
 }
 function _phqcEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 // js/production.js (Packing ▸ Receiving) asks this first: for QC Ops (Faizan) the list is a pointer to the new screen; '' for everyone else
-// (the managers keep the old page). Static strings only, escaped. QC Department phase 4: the button goes to the department's Live POs tab (qcdSetTab), Production Ops only when the department is absent.
+// (the managers keep the old page). Static strings only, escaped. QC Department phase 4: the button goes to the department's Live POs tab (qcdSetTab).
 function phqcPackPointerHTML(){
   if(!phqcIsQc())return'';
   const t=function(k){return _phqcEsc(phI18nT(k,null,'en'));};
   return'<div class="phaf-pack-ptr" role="note"><div class="phaf-pack-ptr-t">'+t('afloat.pack_title')+'</div><p class="phaf-pack-ptr-p">'+t('afloat.pack_body')+'</p>'+
-    '<button type="button" class="ph-btn ph-btn-primary phaf-pack-ptr-b" onclick="if(typeof qcdSetTab===\'function\'&amp;&amp;qcdSetTab(\'live\'))return;window.showPage(\'prod-ops\')">'+t('afloat.pack_btn')+'</button></div>';
+    '<button type="button" class="ph-btn ph-btn-primary phaf-pack-ptr-b" onclick="if(typeof qcdSetTab===\'function\'&amp;&amp;qcdSetTab(\'live\'))return;window.showPage(\'qc-dept\')">'+t('afloat.pack_btn')+'</button></div>';
 }
 
 /* ── QC9 (wave 2): a READ-ONLY reconciliation card on the classic PO detail page ───────────────────────────────────────────────
    js/pos.js renderDetailPage puts window.phPoQcCardSlot(po) (an empty placeholder) in the page and calls window.phPoQcCardFill(po)
    once the HTML is in (both behind typeof). The fill reads po_qc_recon/{PO} and that PO's po_qc_lots FRESH (an offline-copy answer is a
    failure) and draws: the status, per size cut vs received, and every lot with its 12-hour PKT stamp (a void one struck through). It
-   WRITES NOTHING and offers no control (the changes are made in Production Ops ▸ Afloat POs). A PO with no reconciliation and no lot
+   WRITES NOTHING and offers no control (the changes are made in the QC Department). A PO with no reconciliation and no lot
    draws nothing (an older PO looks exactly as before); a failed read says which collection, never a 0. Built with the DOM only. */
 const PHAF_PC_LOTS_MAX=200;
 async function _phqcPcRead(key){

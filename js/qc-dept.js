@@ -1,5 +1,5 @@
 /* QC Department, phase 2 (16 Dec 2026): the page shell and its tabs. Page id `qc-dept`, ONE renderPage line in js/shared.js.
-   Names: qcd / _qcd / QCD_, CSS .qcd- (one block in css/main.css). Classic script, loaded after js/ph-mod-afloat.js (it reuses that file's loaders
+   Names: qcd / _qcd / QCD_, CSS .qcd- (one block in css/main.css). Classic script, loaded after js/qc-shared.js (it reuses its loaders
    and its pure model: phqcLoadPos, phqcModel, phqcImage; and js/ph-core.js phQcTolerance) -- every cross-file call is typeof-guarded and fails closed.
 
    WHO (by USERNAME, never by role; fails closed):
@@ -8,7 +8,7 @@
      claude (the QA harness, claude@groovy.op): every tab, READ-ONLY (QCD_VIEW: receive and dispRecord false; no write control is drawn, every writer refuses)
      anyone else (Arfat, Raees, Umair, Sami ...)   nothing: no nav entry, the page says so
    WHAT: the Live POs tab is the list of NEW-STYLE (flow:2) POs at QC and those closed in the last 7 days. It decides nothing itself: stage,
-   received total and tolerance come from js/ph-core.js through phqcModel (js/ph-mod-afloat.js). The Live POs tab and the PO detail also
+   received total and tolerance come from js/ph-core.js through phqcModel (js/qc-shared.js). The Live POs tab and the PO detail also
    write, behind qcdCan: receiving (phQcStartReceiving, phQcAddLot), closing / reopening a PO (phQcClose, phQcReopen), and voiding a lot or an entry (phQcVoidLot, qcwVoidEntry). The other
    four tabs HOST the classic screens (js/production.js paints into #qcd-host while the department hosts them). */
 
@@ -507,7 +507,7 @@ function qcdClosePlan(rc,u){
 }
 
 /* ── Lock cut now / Replace the cut snapshot / Adopt old receipts (26 Dec 2026) ───────────────────────────────────────────────────────
-   The three PO actions Production Ops ▸ Afloat POs has always had and this screen did not. NOTHING here is new logic: the rules are
+   The three PO actions the Production Ops Afloat POs page (removed 26 Dec 2026) had and this screen did not. NOTHING here is new logic: the rules are
    phqcCutActions (who sees which, and why one is drawn disabled), the confirm dialogs and their wording are js/qc-confirms.js
    (phqcLockAsk / phqcRelockAsk / phqcAdoptAsk, the same two-step overrides, the same Urdu pairs), the writers are phQcLockCut, phQcRelock
    and phQcAdoptLegacy with the revision the person confirmed. This file only (1) says where a button sits, (2) is the HOST the dialogs
@@ -528,7 +528,7 @@ function _qcdTile(id){
   return m.tiles.filter(function(t){return t.id===id;})[0]||null;
 }
 function _qcdCutDlgOpen(){return!!_qcd.detail&&typeof _phqcDlg!=='undefined'&&!!_phqcDlg&&_phqcDlg.poId===_qcd.detail;}
-// The three buttons, in the action bar after Reopen. A refused one is drawn disabled with its reason beside it (as Afloat does).
+// The three buttons, in the action bar after Reopen. A refused one is drawn disabled with its reason beside it (as the Afloat page did).
 function _qcdCutBar(bar,id,t){
   if(!t||typeof phqcCutActions!=='function')return;
   const a=phqcCutActions(t,_qcdUser());
@@ -543,7 +543,7 @@ function _qcdCutBar(bar,id,t){
   if(a.relock)one('relock',phI18nD('afloat.a_relock'),phqcRelockAsk,a.relock);
   if(a.adopt)one('adopt',phI18nD('afloat.a_adopt',{n:a.adopt.seq}),phqcAdoptAsk,a.adopt);
 }
-// Under the header: the line a write left behind (Afloat's "flash"), the cut-drift band, and the old-receipts note: what the buttons act on.
+// Under the header: the line a write left behind (the Afloat page's "flash"), the cut-drift band, and the old-receipts note: what the buttons act on.
 function _qcdCutNotes(id,t){
   if(!t)return null;
   const box=_qcdEl('div','qcd-cutnotes');box.setAttribute('data-qcd-cutnotes',id);

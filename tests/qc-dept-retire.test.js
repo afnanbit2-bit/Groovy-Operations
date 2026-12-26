@@ -238,7 +238,6 @@ module.exports=async function(){
     brk('owner sidebar keeps B-Stock',"if(om&&!_qcdHas)mainItems.push({id:'bstock'","if(om)mainItems.push({id:'bstock'",'afnan',okOwner);
     brk('Arfat loses his standalone entries (department test widened)',"const _qcdHas=typeof qcdCanSee==='function'&&qcdCanSee()===true;","const _qcdHas=true;",'arfat',x=>has(x,'qc-disposition')&&has(x,'bstock'));
     brk('Faizan keeps Packing and B-Stock',"(qcdHas?`<div class=\"nav-item on\" id=\"nav-qc-dept\"","(false?`<div class=\"nav-item on\" id=\"nav-qc-dept\"",'faizan',x=>!has(x,'packing')&&!has(x,'bstock'));
-    brk('Faizan keeps QC Ops',"+(!qcdHas&&qcOps?","+(qcOps?",'faizan',x=>!/id="nav-prod-ops"/.test(x.side));
     brk('Faizan phone bar keeps Packing / B-Stock',"(qcd?_mobNavBtn('qc-dept','list','QC Dept',\"window.showPage('qc-dept')\")\n                    :_mobNavBtn('packing'","(false?_mobNavBtn('qc-dept','list','QC Dept',\"window.showPage('qc-dept')\")\n                    :_mobNavBtn('packing'",'faizan',x=>!has(x,'packing'));
     brk('Haris keeps the separate QC button',"+(qcdNav?_mobNavBtn('qc-dept','list','QC Dept',\"window.showPage('qc-dept')\")   // Phase 4","+(false?_mobNavBtn('qc-dept','list','QC Dept',\"window.showPage('qc-dept')\")   // Phase 4",'haris',x=>/data-mob-id="qc-dept"/.test(x.mob));
     // alias guards

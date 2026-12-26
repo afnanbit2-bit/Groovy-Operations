@@ -788,7 +788,7 @@ function renderDetailPage(){
   </div><div style="height:80px"></div>`}`;
   _poFlowBannerFill(po);
   if(typeof window.phPoDetailCardFill==='function')window.phPoDetailCardFill(po);
-  if(typeof window.phPoQcCardFill==='function')window.phPoQcCardFill(po);   // QC9: read-only QC reconciliation card (js/ph-mod-afloat.js)
+  if(typeof window.phPoQcCardFill==='function')window.phPoQcCardFill(po);   // QC9: read-only QC reconciliation card (js/qc-shared.js)
   if(_porBody!==null&&typeof porDetailAfter==='function')porDetailAfter(po);  // RG4: reads this PO's bundles once, then repaints the timeline
 }
 
@@ -2424,7 +2424,7 @@ window.completeQC=async function(fbKey){
   // tap must not overwrite who finished QC and when.
   if(po.flow===2){showToast(`${po.id} is a new-style PO: QC receives and closes it in the QC Department, not with this button. Nothing was saved.`,true);return;}   // QC Department Phase 1: no classic Final QC for flow:2
   if(po.currentStage!=='qc'){showToast(po.currentStage==='completed'?`${po.id} has already completed Final QC.`:`${po.id} is not at Final QC — nothing to complete.`,true);return;}
-  if(typeof phqcCloseBlock==='function'){const qb=await phqcCloseBlock(po);if(qb){showToast(qb,true);return;}}   // QC6: refused while a QC reconciliation is open (js/ph-mod-afloat.js)
+  if(typeof phqcCloseBlock==='function'){const qb=await phqcCloseBlock(po);if(qb){showToast(qb,true);return;}}   // QC6: refused while a QC reconciliation is open (js/qc-shared.js)
   const qw=typeof phqcCloseSkippedWarn==='function'?phqcCloseSkippedWarn(po):'';if(qw)showToast(qw,true);   // wave 2: a skipped QC check is said out loud
   const failed=currentBundles.filter(b=>b.qcStatus==='fail').length;
   const msg=(qw?qw+'\n\n':'')+(failed>0?`Complete QC with ${failed} failed bundle${failed!==1?'s':''}?`:'Mark Final QC complete?');
