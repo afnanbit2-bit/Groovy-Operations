@@ -170,13 +170,13 @@ function _stkEstimate(items){
   });
 }
 function _stkWhy(it,cal){
-  const p=it.p,d=it.days,out=[],add=(k,t)=>out.push({k,t}),em=it.sizes.filter(z=>!z.off&&z.q<=0).map(z=>z.z),n1=x=>Math.round(x*10)/10;
+  const p=it.p,d=it.days,out=[],many=!!p.pos&&p.pos.length>1,add=(k,t)=>out.push({k,t}),em=it.sizes.filter(z=>!z.off&&z.q<=0).map(z=>z.z),n1=x=>Math.round(x*10)/10;
   if(it.stock===null)add('nostock','The stock is not known');
   if(em.length&&d.live)add('empty',em.length===it.sizes.filter(z=>!z.off).length?'Every size is empty':_stkList(em)+(em.length>1?' are empty':' is empty'));
   if(it.pace!=null)add('pace',(it.estimate?'Sold ':'Sells ')+n1(it.pace)+' a day'+(it.estimate?' in the same season last year, an estimate':''));
   else if(it.why0)add('nopace',it.why0);
   if(it.owed>0)add('owed',it.owed+(it.owed===1?' piece is':' pieces are')+' sold and not delivered yet');
-  if(it.onOrder>0)add('po',it.make===0?'The open PO of '+it.onOrder+' pieces covers it':it.onOrder+' pieces are on an open PO and are taken off');
+  if(it.onOrder>0)add('po',it.make===0?(many?'The open POs, '+it.onOrder+' pieces, cover it':'The open PO of '+it.onOrder+' pieces covers it'):it.onOrder+' pieces are on '+(many?p.pos.length+' open POs':'an open PO')+' and are taken off');
   if(p.pos===null)add('nopo','Open POs could not be read, so none are taken off');
   if(it.make>0){
     if(!d.live)add('wait','Its season starts '+_stkText(cal.day(d.wait))+', so start by '+_stkText(cal.day(it.startIn)));

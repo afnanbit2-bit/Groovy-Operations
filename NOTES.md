@@ -1032,3 +1032,18 @@
 - On the snapshot of 25 Dec: 62 products, 5,817 pieces, careful 3,852; Sell off 77 and 22.
 ### Next
 - Not checked: live data, a real phone. Owner still has to say yes to the suggested defaults in `STK`.
+
+## Open POs live in Inventory Intel (26 Dec 2026, branch claude/project-thread-gftsm0, sw v524)
+### Goal
+- Owner: the open POs have to be live. Row, product page and quantity change by themselves.
+### Decisions
+- A received PO still counts until Shopify shows it, 7 days at most (`_SI_PO.gotDays`, a suggestion). POs of 45 days or older never count.
+- Figures already read stay when the listener is cut off; the page says "not live, last read".
+### Files touched
+- js/shopify.js (`_siPoRow`, `_siPoClean`, `_siPoSync/On/Off/Got/Apply/Lost/Fail`, `_siPoPaint`, `_siPoLive`, `_siPatch`, `_siPoList`), js/stock-plan.js, js/stock-plan-data.js, js/stock-calc.js (words), css/main.css.
+- New: tests/shopify-po-live.test.js, tests/fake-snapshot.js. Changed: shopify-on-order, -freshness, -progress, -offline, po-flow-readers, stock-plan-screens, smoke-layout.
+### Gotchas
+- Pieces put on Shopify the same day the PO is raised are not seen as its arrival (old rule `e.d>p.day`): counted twice. The product page warns. The owner has to decide.
+- A test that opens the page needs an `onSnapshot`, not `getDocs`, for `pos`.
+### Next
+- Not checked: the real listener, live data, a phone.

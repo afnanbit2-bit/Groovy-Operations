@@ -4621,7 +4621,7 @@ const FRAGMENTS={
   'inventory intel — sell off: a product with its table by size':()=>_stkpFragment({hash:'#inventory/sell/end/p/GH901',need:[/stkp-t"/,/stkp-prev/,/stkp-ignore/]}),
   // the live open POs: every state on the product page, then the list with the old POs open
   'inventory intel — make next: a product with POs in several states':()=>_stkpFragment({hash:'#inventory/make/small/p/GT901',run:_STKP_POS,need:[/stkp-live on/,/id="stkp-po-PO-3"/,/Late by/,/Too old, not counted/]}),
-  'inventory intel — make next: open POs live, the old POs open':()=>_stkpFragment({hash:'#inventory/make/small',run:_STKP_POS+';window.stkpOpenOld(true)',need:[/1 PO, taken off|2 POs, taken off|3 POs, taken off|4 POs, taken off/,/id="stkp-old" open/]}),
+  'inventory intel — make next: open POs live, the old POs open':()=>_stkpFragment({hash:'#inventory/make/now',run:_STKP_POS+';window.stkpOpenOld(true)',need:[/3 POs, taken off/,/id="stkp-old" open/]}),
   'inventory intel — make next: seasons are not in the library':()=>_stkpFragment({app:{lib:false},run:'window.stkpOpenMiss(true)',need:[/Seasons are not in the library yet/]}),
   'inventory intel — make next: the stock history could not be read':()=>_stkpFragment({app:{hist:'idle',fail:true},hash:'#inventory/make/now',need:[/stkp-retry-hist|Counting days/]}),
   'inventory intel — Needs Attention empty and failed states':()=>{
