@@ -327,6 +327,13 @@ module.exports=async function(){
     s.ok('the others are told it needs approval (high priority)',n.length===2&&n.every(x=>x.priority==='high'&&x.actionUrl==='hrm-exits'));
     const self=await a.F.hexitApprove('e1','');
     s.ok('the preparer (afnan) cannot approve it: refused, still prepared',self.ok===false&&/second person/.test(self.message)&&a.db.docs.get('employee_exits/e1').data.settlement.state==='prepared');
+    for(const [w,ch] of [['loan',{loanBalance:1000}],['advance',{advanceBalance:0}],['salary',{basicSalary:32000}]]){
+      const x=AX({session:AMMAR,exits:[Object.assign({_id:'e1'},d)]});Object.assign(x.db.docs.get('employees/e1').data,ch);
+      const r=await x.F.hexitApprove('e1','');
+      s.ok('a '+w+' changed on the record since it was prepared: not approved, prepare it again',r.ok===false&&r.code==='changed'&&x.db.docs.get('employee_exits/e1').data.settlement.state==='prepared');
+    }
+    {const x=AX();Object.assign(x.db.docs.get('employees/e1').data,{loanBalance:4000});const r=await x.F.hexitPrepare('e1',IN2);
+      s.ok('the balances are read from the server, not from an old page',r.ok===true&&x.db.docs.get('employee_exits/e1').data.settlement.figures.loan.balance===4000);}
     const b=AX({session:AMMAR,exits:[Object.assign({_id:'e1'},d)]});
     const ok=await b.F.hexitApprove('e1','Checked against the loan ledger');
     const d2=b.db.docs.get('employee_exits/e1').data;

@@ -134,6 +134,8 @@ function mkApp(o){
       return s;
     },
     updateDoc:async(r,d)=>{rec.updates.push({path:r.path,data:clone(d)});return db.api.updateDoc(r,d);},
+    // an update inside a transaction is an update of the document too
+    runTransaction:(d,fn)=>db.api.runTransaction(d,tx=>fn(Object.assign({},tx,{update:(r,x)=>{rec.updates.push({path:r.path,data:clone(x)});return tx.update(r,x);}}))),
     setDoc:async(r,d)=>{rec.updates.push({path:r.path,data:clone(d),set:true});return db.api.setDoc(r,d);}
   });
   const globals=Object.assign({},api,{

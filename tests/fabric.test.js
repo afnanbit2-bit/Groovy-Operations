@@ -70,6 +70,9 @@ module.exports=function(){
   {
     const a=app();
     s.eq('a garments gate pass is not an issue',a.run('_fabIssueRecords().some(g=>g.id==="GP-X")'),false);
+    a.run("allPasses.push({id:'GP-DYE',gpType:'fabric',gpReason:'process',fabricQty:23.8,fabricUnit:'kg',date:'2026-10-09',ts:9})");
+    s.eq('fabric sent out for dyeing is not a cutting issue',a.run('_fabIssueRecords().some(g=>g.id==="GP-DYE")'),false);
+    a.run('allPasses.pop()');
     s.eq('all seven fabric issues are',a.run('_fabIssueRecords().length'),7);
   }
 

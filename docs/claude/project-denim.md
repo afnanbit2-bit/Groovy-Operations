@@ -242,3 +242,5 @@ New files `js/pdv2-ledger.js` (globals `pdv2lg*`) and `js/pdv2-costs.js` (`pdv2c
 5. Run the sync once: POST `{idToken}` (owner) to `/.netlify/functions/denim-ledger-sync-now-background`; read `shopify_sync_meta/denim_ledger`; compare about 10 CNs with PostEx/Shopify.
 6. In Firebase Console create the FOUR Auth users with exactly the four emails above, lower case (passwords set there by the owner, never in code, never in chat). Email/password sign-in must stay enabled; keep public sign-up off.
 7. Verify: `tests/rules-emulator-denim.js` (emulator), then sign in as each login and check its tabs.
+
+**Add payment asks (Dec 2026):** more than is owed, or a reference already on a posted payment, shows the question in the form and the button becomes "Add anyway" (`pdv2lgAsk`); never refused.

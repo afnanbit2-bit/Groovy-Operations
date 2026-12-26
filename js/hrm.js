@@ -58,6 +58,17 @@ function _hrmOwnSlipsQuery(){
   const me=(session&&session.employee)||allEmployees.find(e=>e&&((session&&session.empId&&e._id===String(session.empId))||e.username===(session&&session.u)))||null;
   return me&&me._id?query(collection(db,'payslips'),where('employeeId','==',me._id)):null;
 }
+/* What a login that may not read hrm_policies/main (everyone but owners and managers: firestore.rules) works with instead: the built-in defaults with the two
+   copies staff may read laid over them (hrm_public/shifts, hrm_policy_public/leave). Never throws. `staffCopy` marks it: the pay rules are NOT in it (working
+   days, deduction order, cap), so no amount is ever worked out from it (_hrmPolicyFull). */
+async function _hrmReadStaffPolicy(){
+  const read=(c,id)=>getDoc(doc(db,c,id)).then(sn=>sn.exists()?sn.data():null).catch(()=>null);
+  const[shifts,leave]=await Promise.all([read('hrm_public','shifts'),read('hrm_policy_public','leave')]);
+  const p={...HRM_DEFAULT_POLICIES,...(shifts||{}),...(leave||{}),staffCopy:true};
+  if(leave&&Array.isArray(leave.leaveHolidays))p.holidays=leave.leaveHolidays.map(d=>({date:d,name:'Public holiday'}));
+  return p;
+}
+function _hrmPolicyFull(){return !!hrmPolicies&&hrmPolicies.staffCopy!==true;}
 let hrmEmployeesLoadError=null;   // F4 (Phase D review): why the employees read failed on the last loadHRMData (null = it worked)
 /* Server clock for HRM writes (22 Dec 2026). Firestore rules refuse a write whose integer client timestamp (at, createdAt, decidedAt, ...) is not
    within 5 minutes of server time (nearMs). Factory PCs drift, so every such stamp is built from hrmServerNow(), never Date.now().
@@ -98,39 +109,47 @@ async function hrmEnsureServerClock(){
 }
 function hrmClockReset(){_hrmClockOffset=0;_hrmClockRtt=Infinity;_hrmClockAt=0;_hrmClockBusy=null;}
 
-async function loadHRMData(){
+let _hrmLoadBusy=null;   // one load at a time: a second caller while it runs gets the same answer
+function loadHRMData(){
+  if(!_hrmLoadBusy)_hrmLoadBusy=_hrmLoadAll().finally(()=>{_hrmLoadBusy=null;});
+  return _hrmLoadBusy;
+}
+async function _hrmLoadAll(){
   hrmEnsureServerClock();   // fire and forget: stamps are built from hrmServerNow()
+  const readsAll=_hrmReadsAll();
   try{
-    await seedHRMPoliciesIfEmpty();
+    // Owners and managers only: the rules refuse hrm_policies/main and increment_logs to everyone else, so those reads are not made for them.
+    if(readsAll)await seedHRMPoliciesIfEmpty();
     // F4: the employees read is CAUGHT on its own. Since Phase D the rules refuse it to the fulfilment account (Umair: salary data), and one
-    // refused read used to throw the whole function into its catch, so loadHRMSession4Data (the only loader of his notification bell) never ran.
+    // refused read used to throw the whole function into its catch, so the payslips and notices never loaded.
     // A refused read leaves allEmployees as it was and hrmDataLoaded FALSE (never "loaded, and empty"): the failure is recorded, not hidden.
+    // An owner's or manager's FAILED policy read still throws: their pages work out pay, and must never do it on the built-in defaults.
     let empErr=null;
-    const[empSnap,polSnap,incSnap]=await Promise.all([
-      (_hrmReadsAll()?getDocs(collection(db,'employees')):_hrmReadOwnEmployees()).catch(e=>{empErr=e||new Error('read failed');return null;}),
-      getDoc(doc(db,'hrm_policies','main')),
-      getDocs(collection(db,'increment_logs')).catch(()=>({docs:[]}))
+    const[empSnap,policies,incSnap]=await Promise.all([
+      (readsAll?getDocs(collection(db,'employees')):_hrmReadOwnEmployees()).catch(e=>{empErr=e||new Error('read failed');return null;}),
+      readsAll?getDoc(doc(db,'hrm_policies','main')).then(sn=>sn.exists()?sn.data():{...HRM_DEFAULT_POLICIES}):_hrmReadStaffPolicy(),
+      readsAll?getDocs(collection(db,'increment_logs')).catch(()=>({docs:[]})):{docs:[]}
     ]);
     hrmEmployeesLoadError=empErr?((empErr&&empErr.message)||String(empErr)):null;
     if(empSnap)allEmployees=empSnap.docs.map(d=>({...d.data(),_id:d.id}));
     else if(empErr)console.warn('loadHRMData: employees not read ('+hrmEmployeesLoadError+') - the rest of the HRM data still loads');
-    hrmPolicies=polSnap.exists()?polSnap.data():{...HRM_DEFAULT_POLICIES};
+    hrmPolicies=policies;
     // The Departments page's default shifts (settings/hrm_departments) ride along with the policy. Never throws; unreadable = the built-in department table.
     if(typeof hshiftLoadDepartments==='function')await hshiftLoadDepartments();
     allIncrementLogs=incSnap.docs.map(d=>({...d.data(),_id:d.id}));
     // A WORKER whose own-record read was refused or failed (e.g. a fingerprint sign-in token with no email claim) is still marked loaded: renderMyWork
     // re-runs loadHRMData whenever a worker's hrmDataLoaded is false, so leaving it false would loop forever. Nothing a worker sees needs more than his own record.
-    hrmDataLoaded=!!empSnap||(!!empErr&&!_hrmReadsAll()&&!!session&&session.role==='worker');
+    hrmDataLoaded=!!empSnap||(!!empErr&&!readsAll&&!!session&&session.role==='worker');
     // Background-load payroll data (used by worker payslip cue + owner Pending Payroll KPI)
     if(typeof loadPayrollData==='function'&&!payrollDataLoaded){loadPayrollData().then(()=>{ if(currentPage==='dashboard'||currentPage==='my-work'||currentPage==='me'){const m=document.getElementById('main-content');if(m&&typeof renderPage==='function')renderPage(currentPage);} });}
-    // Background-load Session 4 data (HRM notifications, advances, loans, policy log)
-    if(typeof loadHRMSession4Data==='function'&&!hrmS4DataLoaded){loadHRMSession4Data().then(()=>{ if(currentPage==='dashboard'||currentPage==='my-work'||currentPage==='me'){const m=document.getElementById('main-content');if(m&&typeof renderPage==='function')renderPage(currentPage);} });}
     // Attach paygrade/employee record onto session if not yet attached
     if(session&&!session.employee){
       const me=allEmployees.find(x=>x.username===session.u)||(session.empId?allEmployees.find(x=>x._id===String(session.empId)):null);
       if(me){session.employee=me;session.paygrade=me.paygrade;session.k40UserId=me.k40UserId||'';}
     }
   }catch(e){console.warn('loadHRMData failed:',e.message);}
+  // Background-load Session 4 data (HRM notifications, advances, loans, policy log). Outside the try: a failure above never costs anyone their notices.
+  if(typeof loadHRMSession4Data==='function'&&!hrmS4DataLoaded){loadHRMSession4Data().then(()=>{ if(currentPage==='dashboard'||currentPage==='my-work'||currentPage==='me'){const m=document.getElementById('main-content');if(m&&typeof renderPage==='function')renderPage(currentPage);} });}
 }
 
 // ── HRM attendance helpers (Realtime DB) ─────────────────────
@@ -254,6 +273,17 @@ function _canEditPolicy(){ return session&&['afnan','ammar'].includes(session.u)
 function _hrmFlatPurchasingRetired(){
   return typeof ppolPolicy==='function'&&typeof pcoreComputeSlip==='function';
 }
+/* What this person's payslip for the running month comes to so far: {net, doc}, worked out by the payslip itself (js/payslip-screen.js pslipPreviewFor), or null when
+   it cannot be known: the login may not read the pay rules (every worker, see _hrmReadStaffPolicy), or a read failed. The caller then shows the basic salary and
+   says so; a made-up deduction is never shown. Without js/payslip-screen.js: the older estimate. */
+async function _hrmEstimate(emp,monthSummary){
+  if(!emp||!_hrmPolicyFull())return null;
+  if(typeof pslipPreviewFor!=='function')return{net:_hrmEstSalary(emp,monthSummary),doc:null};
+  try{
+    const r=await pslipPreviewFor(emp,_payPeriodOf('monthly',_payTodayPkt().slice(0,8)+'01'));
+    return r.unread?null:{net:r.doc.netPayable,doc:r.doc};
+  }catch(e){console.warn('salary estimate failed:',e&&e.message);return null;}
+}
 function _hrmEstSalary(emp,monthSummary){
   if(!emp||!emp.basicSalary)return 0;
   const policies=hrmPolicies||HRM_DEFAULT_POLICIES;
@@ -263,7 +293,7 @@ function _hrmEstSalary(emp,monthSummary){
   const advance=emp.advanceBalance||0;
   const loanDed=emp.loanMonthlyDeduction||0;
   const purchDed=_hrmFlatPurchasingRetired()?0:(emp.purchasingDeduction||0);
-  return Math.max(0,Math.round(emp.basicSalary-(absent*dailyRate)-loanDed-purchDed));
+  return Math.max(0,Math.round(emp.basicSalary-(absent*dailyRate)-advance-loanDed-purchDed));
 }
 
 function renderHRMStub(title,iconName,msg){
@@ -342,7 +372,7 @@ function renderHRMDashboardWidget(){
       <div class="card stat-card mgr">
         <div class="stat-label">My Salary Est.</div>
         <div class="stat-big" id="mgr-my-salary">—</div>
-        <div class="stat-sub">After deductions</div>
+        <div class="stat-sub" id="mgr-my-salary-sub">After deductions</div>
       </div>
     </div>`;
   }
@@ -362,7 +392,7 @@ function renderHRMDashboardWidget(){
         <div class="month-stat amber"><div class="stat-num" id="hrm-m-late">—</div><div class="stat-label">Late</div></div>
         <div class="month-stat red"><div class="stat-num" id="hrm-m-absent">—</div><div class="stat-label">Absent</div></div>
       </div>
-      <div class="salary-preview">Est. salary this month: <strong id="hrm-est-salary">${emp?_hrmFmtPKR(emp.basicSalary):'PKR —'}</strong></div>
+      <div class="salary-preview"><span id="hrm-est-label">Est. salary this month:</span> <strong id="hrm-est-salary">${emp?_hrmFmtPKR(emp.basicSalary):'PKR —'}</strong></div>
       ${advRow}
     </div>`;
   }
@@ -393,7 +423,9 @@ async function _hrmPopulateDashboard(){
         const m=await getMyMonthSummary(k40);
         const eM=document.getElementById('mgr-my-month');if(eM)eM.textContent=m.present+' days';
         const eMS=document.getElementById('mgr-my-month-sub');if(eMS)eMS.textContent=`${m.late} late · ${m.absent} absent`;
-        const eS=document.getElementById('mgr-my-salary');if(eS&&emp)eS.textContent=_hrmFmtPKR(_hrmEstSalary(emp,m));
+        const est=await _hrmEstimate(emp,m);
+        const eS=document.getElementById('mgr-my-salary');if(eS&&emp)eS.textContent=_hrmFmtPKR(est?est.net:emp.basicSalary||0);
+        const eSS=document.getElementById('mgr-my-salary-sub');if(eSS)eSS.textContent=est?'After deductions':'Basic salary, before deductions';
       } else {
         const eMS=document.getElementById('mgr-my-month-sub');if(eMS)eMS.textContent='No K40 ID';
         const eS=document.getElementById('mgr-my-salary');if(eS&&emp)eS.textContent=_hrmFmtPKR(emp.basicSalary||0);
@@ -433,7 +465,9 @@ async function _hrmPopulateDashboard(){
       const e1=document.getElementById('hrm-m-present');if(e1)e1.textContent=m.present;
       const e2=document.getElementById('hrm-m-late');if(e2)e2.textContent=m.late;
       const e3=document.getElementById('hrm-m-absent');if(e3)e3.textContent=m.absent;
-      const eS=document.getElementById('hrm-est-salary');if(eS&&emp)eS.textContent=_hrmFmtPKR(_hrmEstSalary(emp,m));
+      const est=await _hrmEstimate(emp,m);
+      const eS=document.getElementById('hrm-est-salary');if(eS&&emp)eS.textContent=_hrmFmtPKR(est?est.net:emp.basicSalary||0);
+      const eL=document.getElementById('hrm-est-label');if(eL&&!est)eL.textContent='Basic salary, before deductions:';
     }catch(e){}
   }
 }
@@ -859,7 +893,7 @@ window.hrmPayTypeChanged=function(){
 
 function _hrmShowEmployeeForm(e){
   const isEdit=!!e;
-  _hrmFormEmpId=e&&e._id?e._id:'';_hrmGradeAck='';
+  _hrmFormEmpId=e&&e._id?e._id:'';_hrmGradeAck='';_hrmFormBase=e?Object.assign({},e):null;
   document.getElementById('hrm-modal-back')?.remove();
   const back=document.createElement('div');
   back.className='hrm-modal-back';
@@ -932,8 +966,45 @@ function _hrmEmployeeFormError(data,rawSalary,base,others){
   return'';
 }
 function _hrmMaskLast4(x){const t=String(x==null?'':x).replace(/[^0-9A-Za-z]/g,'');return t?(t.length>4?'****'+t.slice(-4):'****'):'(none)';}
+/* An edit writes ONLY the fields the person changed in the form (office check, Dec 2026): the page's copy can be hours old, and writing every field put back
+   a salary, a bank account or a status somebody else had changed since. */
+let _hrmFormBase=null;      // the record as the open form showed it when it was opened
+let _hrmEmpSaving=false;    // a save is on its way: a second press does nothing
+const _HRM_EMP_LABEL={name:'name',username:'username',designation:'designation',department:'department',basicSalary:'basic salary',joinDate:'join date',k40UserId:'K40 ID',shiftStart:'shift start',shiftEnd:'shift end',phone:'phone',cnic:'CNIC',
+  bankAccount:'bank account',status:'status',address:'address',notes:'notes',payCycle:'pay cycle',payType:'pay type',onPayroll:'"on payroll" tick',cutMasterAlias:'cutting master name'};
+// A stored field in the words of the form (absent = the default the form shows), so "the same" means the same on screen.
+function _hrmEmpFieldNorm(f,emp){
+  const x=emp?emp[f]:undefined;
+  if(f==='basicSalary')return Number(x)||0;
+  if(f==='payCycle')return _payCycleOf(emp||{});
+  if(f==='payType')return x==='piece'?'piece':'fixed';
+  if(f==='onPayroll')return x!==false;
+  if(f==='status')return x||'active';
+  if(f==='joinDate')return emp&&x&&!_isProvisionalJoinDate(emp)?x:'';
+  return String(x==null?'':x).trim();
+}
+function _hrmEmpChanges(data,base){
+  const out={};
+  Object.keys(data).forEach(f=>{if(f!=='updatedAt'&&_hrmEmpFieldNorm(f,data)!==_hrmEmpFieldNorm(f,base))out[f]=data[f];});
+  return out;
+}
+// Who else has this username: {name,active} or null. The page's list first, then the server's (a second device, a page opened hours ago).
+async function _hrmUsernameHolder(username,id){
+  const u=username.toLowerCase(),same=x=>String(x.username||'').trim().toLowerCase()===u;
+  const snap=await getDocs(query(collection(db,'employees'),where('username','==',username)));
+  const all=allEmployees.filter(x=>x._id!==id&&same(x)).concat(snap.docs.filter(d=>d.id!==id).map(d=>d.data()));
+  const o=all.find(x=>x.status!=='inactive')||all[0];
+  return o?{name:o.name||'another employee',active:o.status!=='inactive'}:null;
+}
 window.hrmSaveEmployee=async function(id){
   if(!['owner','manager'].includes(session.role))return showToast('Owners and managers only.',true);
+  if(_hrmEmpSaving)return;
+  _hrmEmpSaving=true;
+  const sb=document.getElementById('ef-save');if(sb)sb.disabled=true;
+  try{await _hrmSaveEmployeeForm(id);}
+  finally{_hrmEmpSaving=false;if(sb)sb.disabled=false;}
+};
+async function _hrmSaveEmployeeForm(id){
   const v=k=>document.getElementById(k)?.value?.trim()||'';
   const num=k=>Number(document.getElementById(k)?.value||0);
   const data={
@@ -955,8 +1026,8 @@ window.hrmSaveEmployee=async function(id){
     updatedAt:Date.now()
   };
   if(!data.name||!data.username)return showToast('Name and username are required.',true);
-  const baseEmp=id?allEmployees.find(x=>x._id===id)||null:null;
-  const formErr=_hrmEmployeeFormError(data,document.getElementById('ef-salary')?.value,baseEmp,allEmployees.filter(x=>x._id!==id));
+  const formBase=id?(_hrmFormBase&&_hrmFormBase._id===id?_hrmFormBase:allEmployees.find(x=>x._id===id)||null):null;
+  const formErr=_hrmEmployeeFormError(data,document.getElementById('ef-salary')?.value,formBase,allEmployees.filter(x=>x._id!==id));
   if(formErr)return showToast(formErr,true);
   const payCycleEl=document.getElementById('ef-paycycle');
   if(payCycleEl)data.payCycle=_payCycleOf(payCycleEl.value);
@@ -975,58 +1046,75 @@ window.hrmSaveEmployee=async function(id){
   // stored figure of every employee on every save. A NEW employee starts at 0 for both, as before.
   // advanceBalance and loanBalance are display-only in the form (audit fix, 16 Dec 2026): an edit never carries them (the stored figures stay), a NEW employee starts at 0.
   if(!id){data.loanMonthlyDeduction=0;data.purchasingDeduction=0;data.advanceBalance=0;data.loanBalance=0;}
-  let gradeChange=null,gradeWhy='';
-  if(id){
-    // An edit carries the grade fields ONLY when the bands say this person's grade differs from the stored one (never for
-    // an inactive record, nor when the basis is 'stored'). The first Save press names the change in the form; the second,
-    // with the same change on screen, saves it.
-    const base=allEmployees.find(x=>x._id===id);
-    const g=base?_hrmGradeTarget(base,{basicSalary:data.basicSalary,payType:data.payType,status:data.status}):null;
-    if(g&&g.change){
-      const key=id+'|'+g.from+'>'+g.to;
-      if(_hrmGradeAck!==key){
-        _hrmGradeAck=key;
+  try{
+    if(!formBase||_hrmEmpFieldNorm('username',formBase).toLowerCase()!==data.username.toLowerCase()){
+      const o=await _hrmUsernameHolder(data.username,id);
+      if(o&&o.active)return showToast(`The username "${data.username}" is already used by ${o.name}. Each person needs their own. Choose another.`,true);
+      if(o&&!confirm(`The username "${data.username}" belonged to ${o.name}, who is inactive. Use it for ${data.name} anyway?`))return;
+    }
+    if(id){
+      const changes=_hrmEmpChanges(data,formBase),fields=Object.keys(changes);
+      // ONE transaction: the live record is read, compared with what the form showed, graded, and only then changed.
+      const r=await runTransaction(hdb,async tx=>{
+        const ref=doc(db,'employees',id),snap=await tx.get(ref);
+        if(!snap.exists())return{gone:true};
+        const live=Object.assign({},snap.data(),{_id:id});
+        const clash=formBase?fields.filter(f=>_hrmEmpFieldNorm(f,live)!==_hrmEmpFieldNorm(f,formBase)&&_hrmEmpFieldNorm(f,live)!==_hrmEmpFieldNorm(f,data)):[];
+        if(clash.length)return{live,clash};
+        // The edit carries the grade fields ONLY when the bands say this person's grade differs from the stored one (never for
+        // an inactive record, nor when the basis is 'stored'). The first Save press names the change in the form; the second,
+        // with the same change on screen, saves it.
+        const now=Date.now(),after=Object.assign({},live,changes),patch=Object.assign({},changes);
+        const g=_hrmGradeTarget(live,{basicSalary:Number(after.basicSalary)||0,payType:_hrmEmpFieldNorm('payType',after),status:_hrmEmpFieldNorm('status',after)});
+        if(g&&g.change){
+          if(_hrmGradeAck!==id+'|'+g.from+'>'+g.to)return{live,ask:g};
+          Object.assign(patch,{paygrade:g.to,paygradeBasis:g.basis,paygradeFrom:g.from,paygradeSetAt:now,paygradeSetBy:session.u});
+        }
+        if(!Object.keys(patch).length)return{live,same:true};
+        patch.updatedAt=now;
+        tx.update(ref,patch);
+        return{live,patch,grade:g&&g.change?g:null};
+      });
+      if(r.gone)return showToast('This employee record no longer exists. Nothing was saved. Reload the page.',true);
+      const i=allEmployees.findIndex(e=>e._id===id),emp=Object.assign({},r.live,r.patch||{});
+      if(i>=0)allEmployees[i]=emp;
+      if(r.clash){
+        // The form now knows the live value of these fields: pressing Save again is a clear choice to replace it.
+        if(_hrmFormBase&&_hrmFormBase._id===id)r.clash.forEach(f=>{_hrmFormBase[f]=r.live[f];});
+        const shown=f=>f==='basicSalary'?_hrmFmtPKR(r.live[f]):f==='onPayroll'?(r.live[f]===false?'off':'on'):String(_hrmEmpFieldNorm(f,r.live)||'(empty)');
+        return showToast(`Not saved. While this form was open, someone else changed the ${r.clash.map(f=>`${_HRM_EMP_LABEL[f]||f} to ${shown(f)}`).join(', the ')}. Press Save again to use your own value, or Cancel to keep theirs.`,true);
+      }
+      if(r.ask){
+        const g=r.ask;
+        _hrmGradeAck=id+'|'+g.from+'>'+g.to;
         const box=document.getElementById('ef-grade-change');
         if(box){box.textContent=_hrmGradeChangeText(g,' Press "Confirm and save" to apply it.');box.style.display='';}
         const sb=document.getElementById('ef-save');if(sb)sb.textContent='Confirm and save';
         showToast(`Grade will change${g.from?` ${g.from} → ${g.to}`:` to ${g.to}`}. Press "Confirm and save" to apply it.`);
         return;
       }
-      const now=Date.now();
-      data.paygrade=g.to;data.paygradeBasis=g.basis;data.paygradeFrom=g.from;data.paygradeSetAt=now;data.paygradeSetBy=session.u;
-      gradeChange=g;gradeWhy=(base.basicSalary||0)!==data.basicSalary?'salary edit':'employee edit';
-    }
-  }else{
-    const g=_hrmGradeTarget({},{basicSalary:data.basicSalary,payType:data.payType,status:data.status});
-    if(g){
-      data.paygrade=g.to;
-      if(g.to){data.paygradeBasis=g.basis;data.paygradeFrom='';data.paygradeSetAt=Date.now();data.paygradeSetBy=session.u;}
-    }else if(typeof pcoreGradeFor==='function')data.paygrade=(pcoreGradeFor(data.basicSalary,(hrmPolicies&&hrmPolicies.paygrades)||HRM_DEFAULT_POLICIES.paygrades)||'');
-    else data.paygrade='';
-  }
-  try{
-    if(id){
-      await updateDoc(doc(db,'employees',id),data);
-      const i=allEmployees.findIndex(e=>e._id===id);
-      if(i>=0)allEmployees[i]={...allEmployees[i],...data};
-      showToast('Employee updated ✓');
+      showToast(r.same?'Nothing was changed.':'Employee updated ✓');
       _hrmGradeAck='';
-      if(gradeChange){try{await logActivity('Grade changed',`${data.name}: ${gradeChange.from||'—'} → ${gradeChange.to} (${gradeWhy})`);}catch(_e){}}
+      if(r.grade){try{await logActivity('Grade changed',`${emp.name}: ${r.grade.from||'—'} → ${r.grade.to} (${'basicSalary' in changes?'salary edit':'employee edit'})`);}catch(_e){}}
       // Audit trail (17 Dec 2026): salary, bank account, CNIC and status edits from this form. logActivity records WHO. Grade is
       // logged just above; a salary INCREMENT has its own increment_logs row (hrmSubmitIncrement), a different path, so no overlap.
       // Bank account and CNIC are masked to the last 4. A failing log never fails the save.
-      if(baseEmp){
-        const lines=[];
-        if((Number(baseEmp.basicSalary)||0)!==data.basicSalary)lines.push(['Employee salary changed',`${data.name} (${id}): salary ${Number(baseEmp.basicSalary)||0} → ${data.basicSalary}`]);
-        if(String(baseEmp.bankAccount||'').trim()!==data.bankAccount)lines.push(['Employee bank details changed',`${data.name} (${id}): bank account ${_hrmMaskLast4(baseEmp.bankAccount)} → ${_hrmMaskLast4(data.bankAccount)}`]);
-        if(String(baseEmp.cnic||'').trim()!==data.cnic)lines.push(['Employee CNIC changed',`${data.name} (${id}): CNIC ${_hrmMaskLast4(baseEmp.cnic)} → ${_hrmMaskLast4(data.cnic)}`]);
-        if((baseEmp.status||'active')!==data.status)lines.push(['Employee status changed',`${data.name} (${id}): status ${baseEmp.status||'active'} → ${data.status}`]);
-        for(const [a,d] of lines){try{await logActivity(a,d);}catch(_e){console.warn('audit log failed',_e);}}
-      }
+      const lines=[],was=r.live;
+      if('basicSalary' in changes)lines.push(['Employee salary changed',`${emp.name} (${id}): salary ${Number(was.basicSalary)||0} → ${emp.basicSalary}`]);
+      if('bankAccount' in changes)lines.push(['Employee bank details changed',`${emp.name} (${id}): bank account ${_hrmMaskLast4(was.bankAccount)} → ${_hrmMaskLast4(emp.bankAccount)}`]);
+      if('cnic' in changes)lines.push(['Employee CNIC changed',`${emp.name} (${id}): CNIC ${_hrmMaskLast4(was.cnic)} → ${_hrmMaskLast4(emp.cnic)}`]);
+      if('status' in changes)lines.push(['Employee status changed',`${emp.name} (${id}): status ${was.status||'active'} → ${emp.status}`]);
+      for(const [a,d] of lines){try{await logActivity(a,d);}catch(_e){console.warn('audit log failed',_e);}}
       // Phase A: directory mirror (also covers deactivate / reactivate, which are
       // status edits in this form). Fire-and-forget; a failure only toasts.
-      if(typeof sdSync==='function'){const _m=i>=0?allEmployees[i]:{...data,_id:id};_hrmASdSync(id,_m).then(r=>_hrmASdFailToast('updated',r));}
+      if(typeof sdSync==='function')_hrmASdSync(id,emp).then(r=>_hrmASdFailToast('updated',r));
     } else {
+      const g=_hrmGradeTarget({},{basicSalary:data.basicSalary,payType:data.payType,status:data.status});
+      if(g){
+        data.paygrade=g.to;
+        if(g.to){data.paygradeBasis=g.basis;data.paygradeFrom='';data.paygradeSetAt=Date.now();data.paygradeSetBy=session.u;}
+      }else if(typeof pcoreGradeFor==='function')data.paygrade=(pcoreGradeFor(data.basicSalary,(hrmPolicies&&hrmPolicies.paygrades)||HRM_DEFAULT_POLICIES.paygrades)||'');
+      else data.paygrade='';
       data.createdBy=session.name;
       data.createdAt=Date.now();
       const ref=doc(collection(db,'employees'));
@@ -1038,8 +1126,8 @@ window.hrmSaveEmployee=async function(id){
     }
     window.hrmCloseModal();
     if(currentPage==='hrm-employees'){const w=document.getElementById('emp-grid-wrap');if(w)w.innerHTML=_renderEmpGrid();}
-  }catch(e){showToast('Save failed: '+e.message,true);}
-};
+  }catch(e){showToast('Save failed: '+(typeof navigator!=='undefined'&&navigator.onLine===false?'there is no internet. Nothing was saved. Try again when the connection is back.':e.message),true);}
+}
 
 window.hrmDeleteEmployee=async function(id){
   if(!session||session.role!=='owner')return showToast('Owners only.',true);
@@ -1319,9 +1407,9 @@ function renderWorkerHRMWidget(){
   <div class="card" style="padding:16px;margin-bottom:16px;border-left:3px solid #1A1A2E">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
       <div>
-        <div style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)">Estimated Salary · تخمینہ تنخواہ${emp&&_payCycleOf(emp)!=='monthly'?` <span id="wrk-est-cycle" style="text-transform:none;letter-spacing:0;font-weight:600">(monthly estimate)</span>`:''}</div>
-        <div style="font-size:23px;font-weight:700;color:var(--text);margin-top:4px" id="wrk-est-salary">${_hrmFmtPKR(basic)}</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:2px" id="wrk-est-breakdown">Basic ${_hrmFmtPKR(basic)}</div>
+        <div style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)">${hrmPolicies&&!_hrmPolicyFull()?'Basic Salary · بنیادی تنخواہ':'Estimated Salary · تخمینہ تنخواہ'}${emp&&_payCycleOf(emp)!=='monthly'?` <span id="wrk-est-cycle" style="text-transform:none;letter-spacing:0;font-weight:600">(monthly estimate)</span>`:''}</div>
+        <div style="font-size:23px;font-weight:700;color:var(--text);margin-top:4px" id="wrk-est-salary">${emp?_hrmFmtPKR(basic):'—'}</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px" id="wrk-est-breakdown">${emp?`Basic ${_hrmFmtPKR(basic)}`:''}</div>
       </div>
       <div style="text-align:right">
         <div style="font-size:12px;color:var(--muted)">3 lates = 1 absent</div>
@@ -1336,9 +1424,9 @@ function renderWorkerHRMWidget(){
 }
 
 async function _populateWorkerHRMWidget(){
-  if(!session||session.role!=='worker')return;
+  if(!session||!document.getElementById('wrk-att-label'))return;   // the card is on My Work (workers) and on Me (everyone who has that page)
   const emp=session.employee||(allEmployees.find(e=>e.username===session.u))||null;
-  if(!emp){ const lbl=document.getElementById('wrk-att-label'); if(lbl)lbl.textContent='Loading employee profile…'; return; }
+  if(!emp){ const lbl=document.getElementById('wrk-att-label'); if(lbl)lbl.textContent=hrmDataLoaded||hrmEmployeesLoadError?'No staff record for this login':'Loading employee profile…'; if(typeof _renderWorkerNotifBanner==='function')_renderWorkerNotifBanner(); return; }
   const k40=emp.k40UserId||session.k40UserId||'';
   if(!k40){
     const lbl=document.getElementById('wrk-att-label'); if(lbl){lbl.textContent='K40 ID not set';lbl.style.color='var(--accent-warning)';}
@@ -1367,24 +1455,22 @@ async function _populateWorkerHRMWidget(){
     const e2=document.getElementById('wrk-m-late');if(e2)e2.textContent=m.late;
     const e3=document.getElementById('wrk-m-absent');if(e3)e3.textContent=m.absent;
 
-    // Salary calc per spec: N lates = 1 absent equivalent (N = lateCountBeforeAbsent once Shift Templates are on, else 3)
-    const basic=emp.basicSalary||0;
-    const dailyRate=basic/30;
+    // The payslip's own figures so far, or, when they cannot be known here, the basic salary and nothing worked out from it
     const latesPerDay=_attLatesPerDay(hrmPolicies,_payTodayPkt());
-    const lateAbsentEquiv=Math.floor((m.late||0)/latesPerDay);
-    const totalDeductionDays=(m.absent||0)+lateAbsentEquiv;
     const advance=emp.advanceBalance||0;
-    const loanDed=emp.loanMonthlyDeduction||0;
-    const purchDed=_hrmFlatPurchasingRetired()?0:(emp.purchasingDeduction||0);
-    const deductionAmt=Math.round(totalDeductionDays*dailyRate);
-    const estimated=Math.max(0,Math.round(basic-deductionAmt-advance-loanDed-purchDed));
-    const eS=document.getElementById('wrk-est-salary');if(eS)eS.textContent=_hrmFmtPKR(estimated);
+    const est=await _hrmEstimate(emp,m),d=est&&est.doc;
+    const eS=document.getElementById('wrk-est-salary');if(eS)eS.textContent=_hrmFmtPKR(est?est.net:emp.basicSalary||0);
     const eB=document.getElementById('wrk-est-breakdown');
     if(eB){
-      const parts=[`Basic ${_hrmFmtPKR(basic)}`];
-      if(deductionAmt>0)parts.push(`− ${_hrmFmtPKR(deductionAmt)} (${totalDeductionDays}d)`);
-      if(advance>0)parts.push(`− advance ${_hrmFmtPKR(advance)}`);
-      if(loanDed>0)parts.push(`− loan ${_hrmFmtPKR(loanDed)}`);
+      const parts=[`Basic ${_hrmFmtPKR(emp.basicSalary||0)}`];
+      if(!est)parts[0]='Before deductions. Your payslip shows what is taken off.';
+      if(d){
+        if(d.absentDeduction>0)parts.push(`− ${_hrmFmtPKR(d.absentDeduction)} (${d.effectiveAbsentDays}d)`);
+        if(d.overtimePay>0)parts.push(`+ overtime ${_hrmFmtPKR(d.overtimePay)}`);
+        if(d.advanceDeduction>0)parts.push(`− advance ${_hrmFmtPKR(d.advanceDeduction)}`);
+        if(d.loanDeduction>0)parts.push(`− loan ${_hrmFmtPKR(d.loanDeduction)}`);
+        if(d.purchasingDeduction>0)parts.push(`− purchases ${_hrmFmtPKR(d.purchasingDeduction)}`);
+      }
       eB.textContent=parts.join(' ');
     }
     const badgeWrap=document.getElementById('wrk-late-badges');
@@ -1392,7 +1478,7 @@ async function _populateWorkerHRMWidget(){
       const lc=m.late||0;
       const badges=[];
       if(lc>=Math.max(1,latesPerDay-1))badges.push(`<span style="display:inline-block;background:var(--accent-warning-soft);color:var(--accent-warning);font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin-top:4px">⚠ ${lc} lates this month</span>`);
-      if(lc>=latesPerDay)badges.push(`<span style="display:inline-block;background:var(--accent-urgent-soft);color:var(--accent-urgent);font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin-top:4px;margin-left:4px">🔴 Absent deducted</span>`);
+      if(d&&d.lateAbsentEquivalent>0)badges.push(`<span style="display:inline-block;background:var(--accent-urgent-soft);color:var(--accent-urgent);font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin-top:4px;margin-left:4px">🔴 Absent deducted</span>`);
       badgeWrap.innerHTML=badges.join('');
     }
     const advRow=document.getElementById('wrk-advance-row');
@@ -2229,7 +2315,7 @@ async function loadPayrollData(){
     const _slipsQ=_hrmReadsAll()?collection(db,'payslips'):_hrmOwnSlipsQuery();
     if(!_slipsQ)return;   // not an owner/manager and their own record is not loaded yet: nothing to ask, and payrollDataLoaded stays false so the next load asks again
     const[runsSnap,slipsSnap]=await Promise.all([
-      getDocs(query(collection(db,'payroll_runs'),orderBy('month','desc'))).catch(()=>({docs:[]})),
+      _hrmReadsAll()?getDocs(query(collection(db,'payroll_runs'),orderBy('month','desc'))).catch(()=>({docs:[]})):{docs:[]},   // owners and managers only (rules)
       getDocs(_slipsQ).catch(e=>{_slipsErr=(e&&e.message)||String(e||'read failed');return{docs:[]};})
     ]);
     allPayrollRuns=runsSnap.docs.map(d=>({...d.data(),_id:d.id}));
@@ -2656,7 +2742,8 @@ function _payWarningLines(period,w){
   if(nf)out.push(`${nf} day${nf===1?'':'s'} could not be read: ${w.failedDays.map(_payDayShort).join(', ')} — attendance for ${nf===1?'that day':'those days'} is missing, so everyone is charged absent for the working days among them. Try again before paying.`);
   const n=(w.noPunchDays||[]).length;
   if(n)out.push(`${n} working day${n===1?'':'s'} in this period ${n===1?'has':'have'} no attendance for anyone: ${w.noPunchDays.map(_payDayShort).join(', ')}. Every tracked employee is counted absent on ${n===1?'that day':'those days'}.`);
-  if(w.notFinished)out.push(`${period.label} isn't over yet — it ends ${_payDayShort(period.periodEnd)}. Today counts as a working day, so anyone who hasn't punched in yet is counted absent.`);
+  if(w.notFinished&&w.slipFigures)out.push(`${period.label} isn't over yet — it ends ${_payDayShort(period.periodEnd)}. These are the figures up to yesterday and they can still change.`);
+  else if(w.notFinished)out.push(`${period.label} isn't over yet — it ends ${_payDayShort(period.periodEnd)}. Today counts as a working day, so anyone who hasn't punched in yet is counted absent.`);
   const sk=(w.skipped||[]).filter(x=>x.reason!=='paid'&&x.reason!=='exit');
   const sx=(w.skipped||[]).filter(x=>x.reason==='exit');
   if(sx.length)out.push(`Skipped — employee exit: ${sx.map(x=>`${x.employeeName||'—'} (${x.message||'has an exit'})`).join('; ')}.`);
@@ -2877,9 +2964,13 @@ async function _payrollAfterRender(){
       try{const em=allEmployees.find(x=>x._id===e.employeeId);return !em||pcorePayable(em).ok!==false;}catch(_e){return true;}
     };
     const fresh=calc.rows.filter(r=>!have.has(r.employeeId)&&canPay(r)).map(r=>({...r,_notCreated:true}));
+    const slipFigures=typeof pslipPreviewFor==='function';
+    const unsure=slipFigures?await _paySheetSlipFigures(fresh,period):[];
+    if(seq!==_payRenderSeq||currentPage!=='hrm-payroll')return;
     rows=stored.concat(fresh).sort((a,b)=>(a.employeeName||'').localeCompare(b.employeeName||''));
-    totals=stored.length?sumRows(rows):calc.totals;
-    warnLines=_payWarningLines(period,calc);
+    totals=stored.length||slipFigures?sumRows(rows):calc.totals;
+    warnLines=_payWarningLines(period,slipFigures?_paySheetWarn(calc,period):calc);
+    if(unsure.length)warnLines.push(`These figures are not complete, because something could not be read: ${unsure.join(', ')}. Open the page again before you use them.`);
   }
   _payrollComputed={rows,totals,monthKey:period.month,period,cycle:period.cycle};
   const eW=document.getElementById('payroll-warnings');if(eW)eW.innerHTML=_payWarningsHTML(warnLines);
@@ -2907,6 +2998,28 @@ async function _payrollAfterRender(){
       <td></td>
     </tr>`;
   }
+}
+
+/* A person with no payslip yet is shown with the figures their payslip WOULD have (js/payslip-screen.js pslipPreviewFor: the days attendance counts from, automatic leave,
+   the advance plan, the deduction cap, purchases, overtime), so the sheet and its exports agree with the payslip. Changes the rows in place; answers the names of
+   the people whose figures could not be read in full. The first person goes alone: that fills the attendance answer the others share. */
+async function _paySheetSlipFigures(rows,period){
+  const unsure=[];
+  const one=async r=>{
+    const emp=allEmployees.find(e=>e._id===r.employeeId);
+    if(!emp)return;
+    try{const p=await pslipPreviewFor(emp,period);Object.assign(r,p.doc);if(p.unread)unsure.push(r.employeeName||'—');}
+    catch(e){console.warn('period sheet figures failed:',e&&e.message);unsure.push(r.employeeName||'—');}
+  };
+  if(rows.length)await one(rows[0]);
+  await Promise.all(rows.slice(1).map(one));
+  return unsure;
+}
+// What to warn about on those rows: only the days attendance counts (a day nobody punched costs nothing when attendance is not counted), and never today, which a payslip leaves out.
+function _paySheetWarn(calc,period){
+  const w=pcoreAttendanceWindow(period,calc.today,pcorePolicy(hrmPolicies||HRM_DEFAULT_POLICIES));
+  const inW=d=>!!w.countedFrom&&d>=w.countedFrom&&d<=w.countedTo;
+  return Object.assign({},calc,{noPunchDays:calc.noPunchDays.filter(inW),failedDays:calc.failedDays.filter(inW),slipFigures:true});
 }
 
 // The Period sheet's rows, filtered by the name search. Only the rows shown change: the summary cards, the footer TOTAL and the exports always
@@ -4337,8 +4450,25 @@ function _populateOwnerPayrollKPI(){
 // HRM Session 4 — Advances + Loans + Policy Engine + Notifications
 // ───────────────────────────────────────────────────────────
 
+// The notices of a login that is not an owner or manager: to them by name, to everybody, or to their role. (_myHRMNotifs shows nothing else; owners and
+// managers read the whole list.) Each query stands alone; a failed one costs only its own notices.
+async function _hrmReadMyNotices(){
+  const ask=(f,v)=>getDocs(query(collection(db,'hrm_notifications'),where(f,'==',v))).then(sn=>sn.docs).catch(e=>{console.warn('notices not read ('+f+'):',e&&e.message);return[];});
+  const u=String((session&&session.u)||''),role=String((session&&session.role)||'');
+  const got=await Promise.all([ask('forUser',u),ask('forRole','all'),(role==='store'||role==='worker')?ask('forRole',role):[]]);
+  const by={};
+  got.forEach(list=>list.forEach(d=>{by[d.id]={...d.data(),_id:d.id};}));
+  return Object.values(by).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+}
 async function loadHRMSession4Data(){
   try{
+    if(!_hrmReadsAll()){
+      // Advances, loans and the policy log are owner / manager reads (rules), so staff ask only for their notices.
+      allHRMNotifs=await _hrmReadMyNotices();
+      hrmS4DataLoaded=true;
+      if(typeof _renderHRMNotifBadge==='function')_renderHRMNotifBadge();
+      return;
+    }
     const[advSnap,loanSnap,polSnap,notifSnap]=await Promise.all([
       getDocs(query(collection(db,'advance_requests'),orderBy('requestedAt','desc'))).catch(()=>({docs:[]})),
       getDocs(query(collection(db,'loans'),orderBy('approvedAt','desc'))).catch(()=>({docs:[]})),
@@ -4407,11 +4537,15 @@ function _myHRMNotifs(){
 
 window.hrmDismissNotif=async function(id){
   const n=allHRMNotifs.find(x=>x._id===id);if(!n)return;
-  const readBy=Array.isArray(n.readBy)?n.readBy.slice():[];
-  if(!readBy.includes(session.u))readBy.push(session.u);
   try{
-    await updateDoc(doc(db,'hrm_notifications',id),{readBy});
-    n.readBy=readBy;
+    // The list as the server has it NOW, plus me: writing this page's own copy brought the notice back for whoever dismissed it first.
+    const ref=doc(db,'hrm_notifications',id);
+    n.readBy=await runTransaction(hdb,async tx=>{
+      const sn=await tx.get(ref);
+      const list=sn.exists()&&Array.isArray(sn.data().readBy)?sn.data().readBy.slice():[];
+      if(sn.exists()&&!list.includes(session.u)){list.push(session.u);tx.update(ref,{readBy:list});}
+      return list.includes(session.u)?list:list.concat(session.u);
+    });
     _renderHRMNotifBadge();
     _renderHRMNotifPanel();
     _renderWorkerNotifBanner();
@@ -4659,7 +4793,7 @@ window.advNewRequest=function(){
     <h3>New Advance Request</h3>
     <div class="sub">${_canApproveHRMOps()?'Will be auto-approved (you are an owner).':_canApproveAdvances()?'Submitted for approval — you can approve it from the list.':'Submitted to owners for approval.'}</div>
     <div class="field"><label>Employee *</label><select id="adv-emp">${empOptions}</select></div>
-    <div class="field"><label>Amount (PKR) *</label><input id="adv-amt" type="number" min="0"></div>
+    <div class="field"><label>Amount (PKR) *</label><input id="adv-amt" type="number" min="1" step="1"></div>
     <div class="field"><label>Repayment Plan</label>
       <select id="adv-plan">
         <option value="1">Full deduction next month</option>
@@ -4673,7 +4807,7 @@ window.advNewRequest=function(){
     <div class="field"><label>Notes</label><input id="adv-notes"></div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
       <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
-      <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.advSubmitRequest()">Submit</button>
+      <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" id="adv-submit" onclick="window.advSubmitRequest()">Submit</button>
     </div>
   </div>`;
   document.body.appendChild(back);
@@ -4686,8 +4820,12 @@ window.advSubmitRequest=async function(){
   const plan=Number(document.getElementById('adv-plan')?.value||1);
   const notes=document.getElementById('adv-notes')?.value?.trim()||'';
   if(!empId||!amount||!reason)return showToast('Employee, amount and reason are required.',true);
+  if(!Number.isInteger(amount)||amount<1)return showToast('The amount must be a whole number of rupees, 1 or more.',true);
   const emp=allEmployees.find(e=>e._id===empId);if(!emp)return;
   const autoApprove=_canApproveHRMOps();
+  if(_hrmRmBusy.has('adv-new'))return;                 // a second press while the first is on its way
+  _hrmRmBusy.add('adv-new');
+  const go=document.getElementById('adv-submit');if(go)go.disabled=true;
   try{
     const ref=doc(collection(db,'advance_requests'));
     const data={
@@ -4699,13 +4837,18 @@ window.advSubmitRequest=async function(){
       rejectionReason:'',paidVia:'',paidOn:'',paidBy:'',
       notes,monthDeductionPlan:plan,remainingBalance:amount
     };
-    await setDoc(ref,data);
-    allAdvances.unshift({...data,_id:ref.id});
     if(autoApprove){
-      const newBal=(emp.advanceBalance||0)+amount;
-      await updateDoc(doc(db,'employees',empId),{advanceBalance:newBal,updatedAt:Date.now()});
+      // the request and the balance in ONE transaction, on the balance as it is now (as advApprove does): this page's copy can be old
+      const newBal=await runTransaction(hdb,async tx=>{
+        const eRef=doc(db,'employees',empId),snap=await tx.get(eRef);
+        if(!snap.exists())throw _advTxErr('no-employee','This employee record no longer exists. Nothing was saved.');
+        const bal=(Number(snap.data().advanceBalance)||0)+amount;
+        tx.set(ref,data);tx.update(eRef,{advanceBalance:bal,updatedAt:Date.now()});
+        return bal;
+      });
       emp.advanceBalance=newBal;
-    }
+    }else await setDoc(ref,data);
+    allAdvances.unshift({...data,_id:ref.id});
     await logActivity(autoApprove?'Advance auto-approved':'Advance requested',`${emp.name} · ${_hrmFmtPKR(amount)}`);
     if(!autoApprove){
       const reqNote={type:'advance_request',title:`Advance request: ${emp.name}`,message:`${session.name} requested ${_hrmFmtPKR(amount)} for ${reason}.`,relatedTo:ref.id,priority:'high',actionRequired:true,actionUrl:'hrm-advances'};
@@ -4718,7 +4861,8 @@ window.advSubmitRequest=async function(){
     showToast(autoApprove?'Advance approved ✓':'Request sent to owners');
     window.hrmCloseModal();
     if(currentPage==='hrm-advances'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderAdvancesPage();}
-  }catch(e){showToast('Submit failed: '+e.message,true);}
+  }catch(e){showToast(e&&e.code==='no-employee'?e.message:'Submit failed: '+(e&&e.message),true);}
+  finally{_hrmRmBusy.delete('adv-new');if(go)go.disabled=false;}
 };
 
 function _advTxErr(code,msg){const e=new Error(msg);e.code=code;return e;}
@@ -5100,18 +5244,42 @@ window.loanShowHistory=function(id){
   document.body.appendChild(back);
 };
 
+/* Pause and Resume. Payroll takes the EMPLOYEE's loanMonthlyDeduction, one figure for all their loans, so it becomes the sum of the loans that are active after the
+   change (one loan: 0 when paused, its own installment when resumed; an old employee with two loans keeps paying the other one). The loans are read from the server first,
+   then re-read in ONE transaction with the change, so the loan and the figure cannot disagree. Returns the figure written, or null when nothing was changed. */
+async function _loanSetStatus(l,status){
+  const snap=await getDocs(query(collection(db,'loans'),where('employeeId','==',l.employeeId||'')));
+  const ids=[...new Set(snap.docs.map(d=>d.id).concat(l._id))];
+  const eRef=l.employeeId?doc(db,'employees',l.employeeId):null;
+  const out=await runTransaction(hdb,async tx=>{
+    const loans=[];
+    for(const i of ids){const d=await tx.get(doc(db,'loans',i));if(d.exists())loans.push(Object.assign({},d.data(),{_id:i}));}
+    const eSnap=eRef?await tx.get(eRef):null;
+    const live=loans.find(x=>x._id===l._id);
+    if(!live)return{now:'gone'};
+    if(live.status!==(status==='paused'?'active':'paused'))return{now:live.status||'handled'};
+    const monthly=loans.reduce((n,x)=>n+((x._id===l._id?status:x.status)==='active'?Number(x.monthlyDeduction)||0:0),0);
+    tx.update(doc(db,'loans',l._id),{status});
+    if(eSnap&&eSnap.exists())tx.update(eRef,{loanMonthlyDeduction:monthly,updatedAt:Date.now()});
+    return{monthly};
+  });
+  if(out.now){
+    showToast(out.now==='gone'?'This loan no longer exists. Nothing was changed. Reload the page.':`This loan is already ${out.now}. Nothing was changed. Reload the page.`,true);
+    return null;
+  }
+  l.status=status;
+  const emp=allEmployees.find(e=>e._id===l.employeeId);if(emp)emp.loanMonthlyDeduction=out.monthly;
+  return out.monthly;
+}
 window.loanPause=async function(id){
   if(!_canManageLoans())return showToast('Owners and Mustafa only.',true);
   const l=allLoans.find(x=>x._id===id);if(!l)return;
   if(l.status==='removed')return showToast('This loan was removed.',true);
-  if(!confirm(`Pause loan for ${l.employeeName}? No deductions will be taken until resumed.`))return;
+  if(!confirm(`Pause loan for ${l.employeeName}? No deductions will be taken for this loan until resumed.`))return;
   try{
-    await updateDoc(doc(db,'loans',id),{status:'paused'});
-    l.status='paused';
-    const emp=allEmployees.find(e=>e._id===l.employeeId);
-    if(emp){await updateDoc(doc(db,'employees',emp._id),{loanMonthlyDeduction:0,updatedAt:Date.now()});emp.loanMonthlyDeduction=0;}
+    const monthly=await _loanSetStatus(l,'paused');if(monthly===null)return;
     await logActivity('Loan paused',`${l.employeeName} · ${_hrmFmtPKR(l.remainingBalance)} remaining`);
-    showToast('Loan paused.');
+    showToast(monthly>0?`Loan paused. ${_hrmFmtPKR(monthly)}/month still goes to the other active loans.`:'Loan paused.');
     if(currentPage==='hrm-loans'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderLoansPage();}
   }catch(e){showToast('Pause failed: '+e.message,true);}
 };
@@ -5121,10 +5289,7 @@ window.loanResume=async function(id){
   const l=allLoans.find(x=>x._id===id);if(!l)return;
   if(l.status==='removed')return showToast('This loan was removed.',true);
   try{
-    await updateDoc(doc(db,'loans',id),{status:'active'});
-    l.status='active';
-    const emp=allEmployees.find(e=>e._id===l.employeeId);
-    if(emp){await updateDoc(doc(db,'employees',emp._id),{loanMonthlyDeduction:l.monthlyDeduction,updatedAt:Date.now()});emp.loanMonthlyDeduction=l.monthlyDeduction;}
+    const monthly=await _loanSetStatus(l,'active');if(monthly===null)return;
     await logActivity('Loan resumed',`${l.employeeName} · ${_hrmFmtPKR(l.monthlyDeduction)}/month`);
     showToast('Loan resumed.');
     if(currentPage==='hrm-loans'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderLoansPage();}

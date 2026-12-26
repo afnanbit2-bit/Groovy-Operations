@@ -86,6 +86,35 @@ module.exports=async function(){
     s.ok('every card has Record return and opens the detail',(html.match(/Record return/g)||[]).length===rows.length&&html.indexOf("window.gpnOpen('GP-101')")>=0);
     s.ok('hostile text is escaped, never markup',html.indexOf(HOSTILE)<0&&html.indexOf('&lt;img src=x onerror=alert(1)&gt;')>=0);
     s.ok('the unit of a pass is its own (m for the goods pass in metres)',/left <b class="gpn-left">60 m</.test(html));
+    {
+      const all=mk(U('abbas'),[P('GP-9','Mill A',1,{article:HOSTILE,name:HOSTILE,spec:HOSTILE,time:HOSTILE,gpReason:HOSTILE,fabricUnit:HOSTILE,gpType:'fabric',fabricQty:1})]);
+      const row=all.run('_gpPassRowHtml(allPasses[0])');
+      s.ok('All passes: every typed value in a row is escaped',row.indexOf(HOSTILE)<0&&row.indexOf(HOSTILE.slice(0,5))<0&&(row.match(/&lt;img/g)||[]).length>=5,row.slice(0,900));
+      s.ok("a typed value inside a button's onclick keeps its apostrophe and quotes",all.run("_gpJsArg('a\\'b\"<c')")==='&quot;a&#39;b\\&quot;&lt;c&quot;',all.run("_gpJsArg('a\\'b\"<c')"));
+    }
+    {
+      const kg=mk(U('abbas'),[P('GP-9','Mill A',9,{totalUnits:20.5,qtyUnit:'kg'}),P('GP-8','Mill A',9,{gpType:'fabric',fabricUnit:'meters',fabricQty:30})],{returns:[{id:'RET-1',gpNum:'GP-9',returnedQty:4,unit:'pcs',date:pkt(-1),ts:1,cumulative:4,sentQty:20.5,status:'Partial'}]});
+      const row=i=>kg.run('_gpPassRowHtml(allPasses['+i+'])');
+      s.ok('All passes: goods counted in kg say kg, never pcs',/20\.5 kg/.test(row(0))&&!/pcs/.test(row(0)));
+      s.ok('fabric in metres says m',/30 m\b/.test(row(1)));
+      s.ok('the reason sentence uses the unit of the pass',/of 20\.5 kg/.test(kg.run('gpWhyNotOutstanding(allPasses[0]).text'))&&/of 30 m\b/.test(kg.run('gpWhyNotOutstanding(allPasses[1]).text')));
+      kg.el('gp-ret-form-card').scrollIntoView=()=>{};kg.run('_gpRetSelGp=null;window.gpPickReturn("GP-9")');
+      s.ok('the Record return form asks in kg',/This load \(kg\)/.test(kg.el('gp-ret-form-card').innerHTML)&&!/pcs/.test(kg.el('gp-ret-form-card').innerHTML));
+      kg.run('renderReturnsList()');
+      s.ok('the Returns list says kg although the return is stored with its tolerance key',/\+4 kg/.test(kg.el('ret-list-body').innerHTML)&&!/pcs/.test(kg.el('ret-list-body').innerHTML));
+      s.ok('the tolerance is unchanged by the label (1% of 20.5)',kg.run('_gpTolFor(allPasses[0])')===0.2||kg.run('_gpTolFor(allPasses[0])')===0.21);
+    }
+    {
+      const d=mk(U('abbas'),[P('GP-9','Mill A',9)]);const today=d.run('_gpDayStr()');
+      const why=x=>d.run('_gpRetDateProblem(allPasses[0],'+J(x)+')');
+      s.ok('a return cannot be dated in the future',/future/.test(why(pkt(1))));
+      s.ok('or before the pass went out',/went out on/.test(why(pkt(-10))));
+      s.eq('today and the day it went out are fine',why(today)+why(pkt(-9)),'');
+      s.eq('an old pass with its date as free text stops nothing',d.run("_gpRetDateProblem({id:'GP-1',date:'25/06/2025'},_gpDayStr())"),'');
+      let calls=0;d.ctx._gpReturnOp=async()=>{calls++;return{ok:false,error:'x'};};
+      d.el('ret2-qty').value='5';d.el('ret2-date').value=pkt(3);d.run('_gpRetSelGp="GP-9"');await d.run('window.submitReturn()');
+      s.ok('the form refuses it before anything is saved',calls===0&&/future/.test(d.state.toasts[d.state.toasts.length-1]||''));
+    }
     // never "nothing is out" before the read finished or after it failed
     const bad=mk(U('abbas'),[],{failed:['gatepasses']});
     s.ok('a failed read names the collection and is not "Nothing is out"',/gatepasses/.test(bad.run('gpnOutBodyHtml()'))&&bad.run('gpnOutBodyHtml()').indexOf('Nothing is out')<0);
@@ -284,8 +313,12 @@ module.exports=async function(){
     s.eq('the party key is written when the destination resolves',doc.partyId,'febknit');
     s.ok('the form stays and the done panel offers Add another article for the party',/Add another article for FebKnit/.test(b.el('gpn-done')?b.el('gpn-done').innerHTML:''),b.el('gpn-done')&&b.el('gpn-done').innerHTML.slice(0,120));
     const t1=doc.tripId;
+    await b.run('window.submitGP()');
+    s.ok('one more press on the form that was just issued makes no second pass, and says so',[...b.store.keys()].filter(k=>k.startsWith('gatepasses/')).length===1&&/already issued/.test(b.state.toasts.slice(-1)[0]),J(b.state.toasts.slice(-1)));
+    s.ok('its button is off until Add another',b.el('gp-submit-btn').disabled===true);
     b.run('window.gpnAddAnother()');
     s.eq('Add another keeps the party and clears the article',J([b.el('gp-dest').value,b.el('gp-article').value]),J(['FebKnit','']));
+    s.ok('Add another turns the button on',b.el('gp-submit-btn').disabled===false);
     s.eq('Add another reuses the trip for the next pass',b.run('_gpn.reuseTrip'),t1);
     b.el('gp-article').value='Second art';b.el('gp-spec').value='grey';b.run("_gpSizes=[{size:'L',bundles:'5-5'}]");
     await b.run('window.submitGP()');

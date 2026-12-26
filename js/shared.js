@@ -5,6 +5,64 @@
    Code is byte-identical to the original single-file index.html. */
 
 
+/* runTransaction for the whole app (index.html hands the SDK's own in: gvSafeTx(runTransaction,getDoc)).
+   The SDK runs a transaction again when the answer to a save is lost on a weak connection, though the server may have saved it: stock then left
+   twice for one issue. Here a lost answer is looked up first. Saved: done. Not saved: again. Not known: an error that says so.
+   Everything else (what is retried, how often, which errors reach the caller) is as in the SDK. */
+function gvSafeTx(run,get,wait){
+  wait=wait||(ms=>new Promise(r=>setTimeout(r,ms)));
+  const has=(want,got)=>{   // everything we wrote is in what is stored
+    if(want===undefined)return true;
+    if(want===null||typeof want!=='object')return want===got||want!==want&&got!==got;
+    if(!got||typeof got!=='object')return false;
+    if(want instanceof Date)return want.getTime()===(got.toMillis?got.toMillis():+got);
+    if(Array.isArray(want))return Array.isArray(got)&&want.length===got.length&&want.every((x,i)=>has(x,got[i]));
+    return Object.keys(want).every(k=>has(want[k],got[k]));
+  };
+  const at=(d,path)=>path.split('.').reduce((x,k)=>x==null?undefined:x[k],d);
+  async function saved(writes){   // true, false, or null when it cannot be known
+    for(const w of writes.slice().sort((a,b)=>(a.k==='set'?0:1)-(b.k==='set'?0:1))){   // a new record says it best
+      let s;try{s=await get(w.ref);}catch(e){continue;}   // not everyone may read every record: the next one
+      if(!s||s.metadata&&s.metadata.fromCache)continue;
+      if(w.k==='delete')return!s.exists();
+      if(!s.exists())return false;
+      const d=s.data()||{};
+      return w.k==='set'?has(w.data,d):Object.keys(w.data).every(k=>has(w.data[k],at(d,k)));
+    }
+    return null;
+  }
+  const again=/^(?:firestore\/)?(aborted|failed-precondition|already-exists|cancelled|unknown|deadline-exceeded|resource-exhausted|internal|unavailable|unauthenticated)$/,
+    lost=/^(?:firestore\/)?(cancelled|unknown|deadline-exceeded|internal|unavailable)$/;
+  return async function(d,fn,opts){
+    const max=opts&&opts.maxAttempts||5;let looked=false;
+    for(let n=1;;n++){
+      let writes=[],ready=false,out;
+      try{
+        return await run(d,async tx=>{
+          writes=[];ready=false;
+          const t={get:r=>tx.get(r),
+            set(ref,data,o){o===undefined?tx.set(ref,data):tx.set(ref,data,o);writes.push({k:'set',ref,data});return t;},
+            update(ref,data,...more){tx.update(ref,data,...more);writes.push({k:'update',ref,data:typeof data==='string'?{[data]:more[0]}:data});return t;},
+            delete(ref){tx.delete(ref);writes.push({k:'delete',ref});return t;}};
+          out=await fn(t);ready=true;return out;
+        },{maxAttempts:1});
+      }catch(e){
+        const code=e&&e.name==='FirebaseError'?String(e.code||''):'';
+        // Refused by the rules on saving: somebody may have been a moment earlier. Once more, so the app's own check can say so.
+        if(ready&&!looked&&/^(?:firestore\/)?permission-denied$/.test(code)){looked=true;continue;}
+        if(!again.test(code))throw e;
+        await wait(Math.min(200*2**n,4000)*(0.5+Math.random()));
+        if(ready&&writes.length&&lost.test(code)){
+          const was=await saved(writes);
+          if(was)return out;
+          if(was===null)throw Object.assign(new Error('The connection dropped while saving, so it is not known if it was saved. Look first, before you save it again.'),{code:'unavailable',unsure:true});
+        }
+        if(n>=max)throw e;
+      }
+    }
+  };
+}
+
 const STAGES=[
   {key:'cutting',  label:'Cutting',    owner:'Kashif', color:'#111111'},
   {key:'printing', label:'Embellishment QC',owner:'Asghar',color:'#111111'},
@@ -681,9 +739,14 @@ function _gvWriteStart(){
   _gvWr++;
   if(_gvWr===1){clearTimeout(_gvWrTimer);_gvWrTimer=setTimeout(()=>{
     const silent=(typeof _fabBusy!=='undefined'&&_fabBusy)||_gvSilentSaveCount>0||_gvWriteAmbient(Date.now());
-    if(_gvWr>0&&!silent){_gvWrShown=true;showLoader('Saving…');}
+    if(_gvWr>0&&!silent){_gvWrShown=true;showLoader('Saving…');_gvWriteOfflineNote();}
   },260);}
 }
+// The loader is a bare logo, so without a connection it says nothing about why it stays. Said once per save, also when the connection goes while it runs.
+function _gvWriteOfflineNote(){
+  if(_gvWrShown&&typeof navigator!=='undefined'&&navigator.onLine===false)showToast('No internet. Your change is not saved yet. Keep the app open and check it when the connection is back.',true);
+}
+try{window.addEventListener('offline',_gvWriteOfflineNote);}catch(_){}
 function _gvWriteStop(){
   _gvWr=Math.max(0,_gvWr-1);
   if(_gvWr<=0){_gvWr=0;clearTimeout(_gvWrTimer);if(_gvWrShown){_gvWrShown=false;hideLoader();}}
@@ -1127,6 +1190,7 @@ function buildNav(){
   // gate lives in js/patterns.js, which loads AFTER this file — hence the
   // typeof guard, which fails CLOSED. See PATTERN_HUB_PLAN.md.
   if(!phFloor&&typeof _canSeePatternHub==='function'&&_canSeePatternHub())mainItems.push({id:'pattern-hub',label:'Pattern Hub'});
+  if(typeof plibCanSee==='function'&&plibCanSee())mainItems.push({id:'library',label:'Product Library'});   // js/product-library.js loads after this file: typeof, fails closed
   // Production Ops (Oct 2026): afnan, ammar, mustafa, uzaib by username (phCanSee, js/ph-data.js, which loads AFTER this
   // file -- hence typeof, which fails CLOSED). Uzaib is a viewer with no More sheet, so the sidebar and his Me page are his routes.
   if(typeof phCanSee==='function'&&phCanSee())mainItems.push({id:'prod-ops',label:'Production Ops'});
@@ -1390,7 +1454,7 @@ function _updateMobNavActive(pageId){
     'attendance':'hrm','hrm-employees':'hrm','hrm-payroll':'hrm','hrm-leave':'hrm','hrm-exits':'hrm','hrm-advances':'hrm','hrm-loans':'hrm','hrm-policy':'hrm',
     'recipe-directory':'more','recipe-create':'more','recipe-detail':'more','recipe-draft':'more','recipe-draft-review':'more','printing-jobs':'more','printing-job-detail':'more','observer-tower':'more','qc-report-page':'more','billing-detail':'more','color-library':'more',
     'store-dashboard':'more','store-inventory':'more','store-receive':'more','store-issue':'more','store-log':'more','store-analytics':'more','store-templates':'more','po-issue-list':'more','po-issue-detail':'more','po-edit-inbox':'more','acct-ledger':'more','acct-vendors':'more','acct-vendor':'more','acct-category':'more','acct-runner':'more','acct-consumables':'more','acct-review':'more',
-    'activity':'more','monitor':'more','users':'more','bug-tracker':'more','shopify-intel':'more','fulfillment':'more','pattern-hub':'more','pattern-reconcile':'more','pattern-blocks':'more','pattern-block':'more','pattern-unassigned':'more','pattern-poms':'more','pattern-notices':'more','prod-ops':'more','project-denim':'more','qc-dept':'more','order-lookup':'more',
+    'activity':'more','monitor':'more','users':'more','bug-tracker':'more','shopify-intel':'more','fulfillment':'more','library':'more','pattern-hub':'more','pattern-reconcile':'more','pattern-blocks':'more','pattern-block':'more','pattern-unassigned':'more','pattern-poms':'more','pattern-notices':'more','prod-ops':'more','project-denim':'more','qc-dept':'more','order-lookup':'more',
     'mkt-creators':'more','mkt-dispatches':'more','mkt-paid-pr':'more','mkt-reports':'more','mkt-import':'more',
     'ma-overview':'more','ma-money':'more','ma-holder':'more','ma-in':'more','ma-out':'more','ma-parties':'more','ma-party':'more','ma-ledger':'more','ma-close':'more',
     'creative-hub':'more','notes':'more','note-detail':'more','boards':'more','boards-all':'more','board-canvas':'more',
@@ -1533,6 +1597,7 @@ window.openMoreSheet=function(){
   if(om||session.canFabric)items.push({iconName:'box',label:'Fabric Inventory',pageId:'fabric-inventory'});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'}); // staged rollout, no icon — see buildNav()
   if(typeof _canSeePatternHub==='function'&&_canSeePatternHub())items.push({label:'Pattern Hub',pageId:'pattern-hub'}); // test phase — see buildNav()
+  if(typeof plibCanSee==='function'&&plibCanSee())items.push({iconName:'list',label:'Product Library',pageId:'library'});
   if(typeof phCanSee==='function'&&phCanSee())items.push({label:'Production Ops',pageId:'prod-ops'}); // no icon — see buildNav()
   if(typeof pdCanSee==='function'&&pdCanSee())items.push({label:'Project Denim',pageId:'project-denim'}); // no icon — see buildNav()
   if(om)items.push({iconName:'activity',label:'Courier Performance',pageId:'fulfillment'});
@@ -1580,6 +1645,7 @@ window.openStoreMoreSheet=function(){
   const items=[];
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
   if(typeof _canViewCash==='function'&&_canViewCash())items.push({iconName:'activity',label:'Accounts',pageId:'acct-ledger'});
+  if(typeof plibCanSee==='function'&&plibCanSee())items.push({iconName:'list',label:'Product Library',pageId:'library'});   // Raees looks after the trims there
   items.push(
     {iconName:'activity',label:'Stock Log',pageId:'store-log'},
     {iconName:'activity',label:'Analytics',pageId:'store-analytics'},
@@ -1707,6 +1773,7 @@ window.showPage=async function(id){
     if(id==='store-log'||id==='store-analytics')await loadStoreTransactions('full');
     else if(id==='store-dashboard')await loadStoreTransactions('recent');
   }
+  if(currentPage!==id)return;   // another page was opened while this one was loading (a link to the Product Library, for Raees)
   renderPage(id);
 };
 
@@ -1721,6 +1788,7 @@ function renderPage(id){
   else if(id==='fabric-inventory'){_fabInvDrillKey=null;m.innerHTML=renderFabricPage();window.switchFabTab('stock');}
   else if(id==='packing')m.innerHTML=renderPacking();
   else if(id==='order-lookup'){if(typeof olkRenderPage==='function')olkRenderPage(m);else m.textContent='';}   // Support order lookup (js/order-lookup.js: typeof, fails closed)
+  else if(id==='library'){if(typeof plibRenderPage==='function')plibRenderPage(m);else m.textContent='';}   // Product Library (js/product-library.js)
   else if(id==='qc-dept'){if(typeof qcdRenderPage==='function')qcdRenderPage(m);else m.textContent='';}   // QC Department (js/qc-dept.js, loads after this file: typeof, fails closed)
   else if(id==='qc-disposition')m.innerHTML=renderQCDisposition();
   else if(id==='bstock'){if(!_bstockLoaded){m.innerHTML='<div class="empty" style="padding:12px;text-align:center">Reading B-stock…</div>'+gvSkeleton(6);loadBstockData().then(()=>{if(currentPage===id)m.innerHTML=renderBstock();});}else m.innerHTML=renderBstock();}
@@ -1847,6 +1915,7 @@ const BUG_PAGE_NAMES={
   'gatepass':'Gate Pass',
   'fabric-inventory':'Fabric Inventory',
   'fulfillment':'Courier Performance',
+  'library':'Product Library',
   'pattern-hub':'Pattern Hub',
   'pattern-reconcile':'Pattern Hub · Reconcile',
   'pattern-blocks':'Pattern Hub · Patterns',
@@ -2224,14 +2293,21 @@ window.bugToggleCard=function(id){
   if(card)card.classList.toggle('expanded',_bugExpanded[id]);
 };
 
+// Changes one list on a bug report (comments, upvotes) starting from the list as it is on the server, never this page's copy: that one can be old, and writing it back removed what others had added.
+async function _bugListChange(id,field,change){
+  return runTransaction(db,async tx=>{
+    const ref=doc(db,'bug_reports',id),snap=await tx.get(ref);
+    if(!snap.exists())throw new Error('this report no longer exists');
+    const cur=snap.data()[field],next=change(Array.isArray(cur)?cur.slice():[]);
+    tx.update(ref,{[field]:next});
+    return next;
+  });
+}
 window.bugUpvote=async function(id){
   const b=allBugs.find(x=>x._id===id);if(!b)return;
-  const ups=Array.isArray(b.upvotes)?b.upvotes.slice():[];
-  const me=session.u;
-  if(ups.includes(me))ups.splice(ups.indexOf(me),1); else ups.push(me);
+  const me=session.u,on=!(Array.isArray(b.upvotes)&&b.upvotes.includes(me));
   try{
-    await updateDoc(doc(db,'bug_reports',id),{upvotes:ups});
-    b.upvotes=ups;
+    b.upvotes=await _bugListChange(id,'upvotes',ups=>{const rest=ups.filter(x=>x!==me);return on?rest.concat(me):rest;});
     if(currentPage==='bug-tracker'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderBugTrackerPage();}
   }catch(e){showToast('Upvote failed: '+e.message,true);}
 };
@@ -2241,11 +2317,9 @@ window.bugAddComment=async function(id){
   const text=input?.value?.trim()||'';
   if(!text)return;
   const b=allBugs.find(x=>x._id===id);if(!b)return;
-  const comments=Array.isArray(b.comments)?b.comments.slice():[];
-  comments.push({by:session.name,at:Date.now(),text});
+  const mine={by:session.name,at:Date.now(),text};
   try{
-    await updateDoc(doc(db,'bug_reports',id),{comments});
-    b.comments=comments;
+    b.comments=await _bugListChange(id,'comments',list=>list.concat(mine));
     if(input)input.value='';
     // Notify the original reporter (unless they're the commenter)
     if(b.reportedBy&&b.reportedBy!==session.u&&typeof _hrmNotify==='function'){
@@ -2858,7 +2932,7 @@ onAuthStateChanged(auth,async user=>{
   }else if(!user&&!session){
     document.getElementById('scr-login').style.display='flex';if(typeof authSignupOnLoginShown==='function')authSignupOnLoginShown();
     if(typeof _loginAutoFinger==='function')_loginAutoFinger();
-  }
+  }else if(session&&typeof _authGone==='function')_authGone();   // the sign-in ended, or came back, under an open app
 });
 };
 

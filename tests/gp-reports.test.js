@@ -28,7 +28,7 @@ function fixture(hostile) {
     P('GP-1', A, '2026-11-01', { expectedBack: '2026-11-15' }),                                           // out 100, overdue, age 39
     P('GP-2', A, '2026-12-05', { totalUnits: 50, expectedBack: '2026-12-20' }),                           // out 30 after a return of 20
     P('GP-3', 'Dye B', '2026-09-01', { gpType: 'fabric', fabricQty: 40, fabricUnit: 'kg', totalUnits: 0, expectedBack: '2026-09-20' }),   // out 40 kg, overdue, age 100
-    P('GP-4', A, '2026-12-01', { totalUnits: 10, expectedBack: '2026-12-10' }),                           // fully back in 3 days
+    P('GP-4', A, '2026-12-01', { totalUnits: 10, expectedBack: '2026-12-10', expectReturn: false, returnStatus: 'Complete' }),                           // fully back in 3 days
     P('GP-5', A, '2026-12-02', { totalUnits: 99, voided: { at: ms('2026-12-03'), byName: 'Afnan', reason: 'wrong' } }),
     P('GP-6', A, '2026-12-09', { gpType: 'item', totalUnits: 2, assetItems: [{ name: 'Frame', qty: 2, returnable: true }] }),   // out 2 qty, no expectedBack
     P('GP-7', 'Dye B', '2026-12-02', { totalUnits: 80, expectReturn: false, closedShort: true, closedAt: ms('2026-12-08'), closeReason: 'lost', returnStatus: 'Closed short' }),

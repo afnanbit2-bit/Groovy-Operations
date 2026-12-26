@@ -105,6 +105,13 @@ async function body(s){
     s.ok('dispatched shipments and amount equal the PDF totals',text.includes('Dispatched: '+d.dispatchedTotal.shipments.toLocaleString('en-US')+' shipments · Rs '+Math.round(d.dispatchedTotal.amount).toLocaleString('en-US')),text);
     s.ok('returns equal the PDF totals',text.includes('Returns: 56 shipments · Rs 123,400 (4.5%)'),text);
     s.ok('midnight-edge day is not shifted by UTC',a.run('fulfillWaText')({date:'2026-01-01',dispatchedTotal:{},returnsTotal:{}}).includes('01 Jan 2026'));
+    {
+      const na=Object.assign({},REPORT,{returnsRecorded:false,returnsTotal:{shipments:0,amount:0}});
+      const pd=a.run('_fulfillPdfData('+JSON.stringify(na)+',"2026-10-11")');
+      s.ok('returns not recorded: the PDF data and the caption say so, never 0%',pd.returnsRecorded===false&&/Returns: not recorded$/.test(a.run('fulfillWaText')(pd))&&!/%/.test(a.run('fulfillWaText')(pd)));
+      s.ok('and the log row says so',/Returns not recorded/.test(a.run('_fulfillLogRow('+JSON.stringify(na)+')'))&&!/Ret 0%/.test(a.run('_fulfillLogRow('+JSON.stringify(na)+')')));
+      s.ok('the print engine reads it',/data\.returnsRecorded !== false/.test(read('js/print-engine.js')));
+    }
     s.ok('zero dispatched gives 0% not NaN',/\(0%\)/.test(a.run('fulfillWaText')({date:'2026-01-01'})));
     s.ok('no staff or customer names in the caption',!/Umair|Afnan/.test(text));
     s.ok('source never slices an ISO timestamp for the date',!/toISOString\(\)\.slice/.test(read('js/fulfillment.js').slice(FUL_SRC.indexOf('function fulfillWaText'),FUL_SRC.indexOf('function fulfillWaText')+900)));
@@ -129,7 +136,7 @@ async function body(s){
     a.run('window.fulfillPdf("2026-10-11")');
     const o=a.log.pdf[0];
     s.ok('same type, filename, no deliver flag (opens a tab as before)',o&&o.type==='daily-performance'&&o.filename==='daily-performance-2026-10-11.pdf'&&o.deliver===undefined);
-    s.ok('same data fields',JSON.stringify(Object.keys(o.data))===JSON.stringify(['documentType','id','date','dateLabel','issuedDate','issuedBy','dispatched','returns','dispatchedTotal','returnsTotal','urduLevel']));
+    s.ok('same data fields',JSON.stringify(Object.keys(o.data))===JSON.stringify(['documentType','id','date','dateLabel','issuedDate','issuedBy','dispatched','returns','dispatchedTotal','returnsTotal','returnsRecorded','urduLevel']));
     s.ok('the row has both buttons, PDF first',/fulfillPdf\('\$\{r\.date\}'\)">PDF<\/button>\s*<button class="btn-outline" onclick="window\.fulfillShareWa/.test(FUL_SRC));
   }
 

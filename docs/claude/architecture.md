@@ -201,6 +201,9 @@ exports.default = modern(exports, handler);
 - Hosting: Netlify (auto-deploy on push to `main`)
 - PWA: `manifest.json` + `sw.js` (installable, offline shell) — see below
 
+### Every transaction goes through `gvSafeTx` (js/shared.js, 26 Dec 2026)
+`window.runTransaction` is the SDK's own wrapped by `gvSafeTx(runTransaction,getDoc)` in index.html. The SDK runs a transaction again when the ANSWER to a save is lost, though the server may have saved it, so anything counted from what was read (stock, balances) was taken twice. The wrapper keeps the SDK's rules (five tries, the same retryable codes) but, after a lost answer, reads one of the records it wrote: there = done, not there = again, cannot read = an error that says it is not known. A `permission-denied` on saving is tried once more, so the second of two people gets the app's own message ("already paid"). Do not pass the raw SDK function anywhere. `fsAdd` (js/store.js, REST) does the same for one new record.
+
 ## Domain map — who owns what
 
 ### Afnan / HRM track (Claude) — owns `js/hrm.js`

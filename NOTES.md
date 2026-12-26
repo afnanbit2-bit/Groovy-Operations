@@ -804,6 +804,69 @@
 - e2e stub fetch returns 501 for `runQuery`; the REST section sets its own base and fetch.
 - Gotcha: the test harness shares host Date into the sandbox; any test that assigns Date.now must restore it in `finally` (a frozen clock hung qc-dept-receiving in CI).
 
+# Product Library (branch claude/project-thread-3ltzct)
+
+## Goal
+- One page that shows every product; New PO, Store and Shopify read from it in later parts. Built in 4 parts.
+
+## Decisions
+- Only afnan, ammar, mustafa. js/product-library.js never writes; js/product-library-edit.js writes only `articles/{code}`, `settings/product_seasons`, and `tac_categories.nextNumber` when a Shopify product gets its first record.
+- One save = one transaction, changed fields + `log` + `updatedAt` + `updatedBy`. Same field changed by someone else = nothing saved, both values shown, draft kept.
+- Four seasons in a chain (1 Feb, 1 May, 1 Sep, 1 Nov); products store ids without a year; all four = all year. Old marks stay in `inventory_article_meta`, only shown.
+- Approval is `articles.approved`; read it with `plibApproved(record)`. New PO does not check it yet.
+- Making time: typed, else last 3 finished flow:2 POs, else 10 + 3 + 3 + 4 days.
+- Not known is never shown as 0 or missing. Two names under one code are shown, never corrected.
+- Fabric type and extra work are taken from the last PO, marked "not approved yet", and count as missing.
+- Checked at most every 12 hours in full, plus Refresh; daily Shopify copy re-read only when its stamp moves.
+
+## Files touched
+- js/product-library.js, js/product-library-edit.js (new), js/shared.js (menu), css/main.css (product-library block), index.html, sw.js (v516).
+- netlify/functions/shopify-catalog-sync.js: saves `variants` per size, each colour's own picture, `variant_ids` for products with no code; writes with mergeFields so other fields survive.
+- tests: product-library, catalog-sync, smoke-layout, smoke-app-phone, smoke-axe. Docs: docs/claude/product-library.md.
+
+## Gotchas
+- Barcodes and prices are "Not known yet" until shopify-catalog-sync has run once after deploy.
+- `shopify_article_summary/all` is unverified live; without it there is no sold count or best seller order.
+- Every save of trim_templates now sets `updatedAt`; the library reads only what changed between two full reads.
+- Default season list is `_PLIB_SEASONS`; the saved one wins. Old washing copies read as garment dye.
+- A new code must move `tac_categories.nextNumber`: Pattern Hub throws when its next number is already a code.
+- Emulator: tests/rules-emulator-product-library.js runs the real save code against firestore.rules (all pass, 25 Dec).
+- Open POs leave out cancelled ones and show `phPoUnits` (cut pieces once cut), same as Inventory Intel.
+
+## Done
+- Part 1: catalogue job and library page.
+- Part 2 (sw v517): edit, approve, seasons, making time, changes. No rules change.
+
+- Part 3 (sw v518): new product, one code maker for the whole app, colours, change several, tags, filters. No rules change. Nothing goes live until part 4 is done.
+
+## Part 3 notes
+- New file js/product-library-new.js. js/pos.js and js/patterns.js now take codes from `plibNextCode` / `plibFreeCode`; New PO checks a typed code in the save.
+- Kept: GS016 to GS030 and the seven in `_PLIB_HELD`. Lowest free: `_PLIB_FLOOR`.
+- "Give it a code" waits for TU: `_PLIB_TU_OK=false`.
+- `_ptnCategory` also looks in `tacCategories`, so Pattern Hub can make GSW codes.
+- Tags from the tagging thread are NOT imported. Its cat, sub, colorName = our group, kind, colour; the tags go under `tags`.
+- New PO's product search still reads only its own list.
+
+## Part 4 notes (sw v519)
+- Trims by size: js/trims.js (need of a PO, saving a list; loads before js/store.js), js/product-library-trims.js (Trims box, Trims tab, page for Raees). No rules change: `trim_templates` is open to every signed-in user, `articles` and `settings` are not.
+- Raees (`_PLIB_TRIMMERS`) opens the library for trims only. `plibCanEdit` = the three, `plibCanSee` = the three and Raees.
+- Shape: `items[].bySize:{XL:{itemCode,itemName,qtyPerPiece,pricePerUnit}}`, only sizes that differ. New list id `TT-CODE`. Never deleted, never moved to another product without a yes.
+- By-size need comes from cutQty, else sizes. Pieces without a size use the usual item and the Store sees a note. Requests are fixed when the PO is made, as before.
+- Golden: tests/trims.test.js runs the old store functions (tests/fixtures/store-before-trim-sizes.js) beside the new ones, 400 random cases, same to the letter.
+- Fixed on the way: renaming a store item never reached the trim lists (it looked at `code`, the field is `itemCode`). "Replace" in the Store no longer deletes and makes a new record.
+- Device copy key is `plib2`: the copy of part 1 has other trim fields.
+- Default tag lists follow the tagging thread's vocab.json of 25 Dec 12:26 UTC (`washed` can be two). Tags are still NOT imported.
+
+## Last review (sw v520)
+- Caps: no trims, no size chart, "7 of 7", not for New PO (Afnan). New PO and "To approve" are not changed for caps.
+- Fixed: two products after a lost answer; Store trim copy older than 12 hours taken as today's list; unticking a saved "No extra work" stopped Save; approval stayed without extra work or vendor; old ticks approved half typed drafts; a late picture landed on the next new product; kept codes typed as GS16; no code when the POs failed; season and tag names not escaped; Back from Production Ops and Inventory skipped the product.
+- Pattern Hub: the seed reads again before it writes; an edit writes only the changed fields; a typed code of another product is refused.
+- Emulator: catalogue job with 700 codes and 28,500 variants passes; mergeFields replaces `variants` whole and keeps other fields. `articles_rollup` holds at most 200 products with no code.
+- vocab.json changed at 12:37 UTC on 25 Dec ("Flared" is now "Bootcut"); code and fixture follow md5 96353711d2d5ba2ed5f51b21f7b8f14b.
+
+## Next
+- New PO reads the approval and the library list, and leaves caps out. Import the tags. TU answers on codes.
+
 ## Three small repairs (25 Dec 2026, branch claude/project-thread-fh8y4g, sw v515)
 ### Goal
 - Remove "Delete all" from the Fabric Issue Registry; fix Inventory Intel "on order"; free held rolls when a PO is cancelled.
@@ -845,6 +908,17 @@
 - Shopify live sync review (25 Dec 2026): repair now waits for the runs to catch up and is saved every 2 min (`redo_to`); `bad` keeps 500 (since 26 Dec: all), 20 retried a run; night job lists odd orders; same-second change is read again.
 - Not checked: real Shopify cost, Netlify, live Firestore.
 
+### Tags from a file (25 Dec 2026)
+- Afnan: put the seasons, categories and tags approved on the seasons page into the library. No session has a database key, so he presses the button: Tags > "Load tags from a file" (`#library/tags/load`, js/product-library-load.js, Afnan and Ammar).
+- Data and its script are in the project files, product-library/load/, never here (public repo). 255 approved, 246 ready, 9 without exactly one code of our shape.
+- Decided: design name on the page = `family`, turned into the library's text; not joined when the design is in two categories. `sure`, `why`, `missing` are not loaded. What a person saved wins unless its line is ticked. Two names under a code: skipped until saved once by hand.
+- `_plibNext` takes an approval away only when that save removed the fabric type, extra work or a vendor.
+- `D.shop` keeps `ids` (Shopify product ids of the code), for the match.
+- The old live app: ignores the new fields; new records show in Pattern Hub (counts, coverage %, queue) and in Production Ops standards. Its "Seed the missing" button, on a page opened before the load, would write over new records: reload Pattern Hub after a load.
+- Merged origin/main a89c462; sw.js v521.
+- Tests: product-library-load, the emulator test, a fragment in smoke-layout. The real file went through the real code with an in-memory store: every field right, second run no writes.
+- Not checked: live data, sign-in on the preview, a phone.
+
 ## Shopify live sync, gaps closed (26 Dec 2026, branch claude/sync-gaps-core)
 ### Goal
 - Close the gaps of the test plan before anything goes live. Still hidden, `SX_RUN` off; no screen, js/, sw.js or rules change, no writes to Shopify.
@@ -885,6 +959,40 @@
 ### Next
 - Push, open a deploy preview, check /iclock/, sign-in to /hrm/, one background job, then merge.
 
+## Test and repair round (26 Dec 2026, branch claude/project-thread-3ltzct, sw v522)
+### Goal
+- Every screen used as each login in a local lab (emulators, made-up data); faults repaired on four branches, brought together here with origin/main 33f2813e.
+### Decisions
+- Merge commits, nothing dropped. js/store.js "Issue against PO": the cancelled banner first, then the live request, then the product's trims.
+- No rules, no scheduled jobs, no attendance sync, no pay or price rule changed. No saved data rewritten.
+- A save sends only what the person changed, read again inside the transaction (store item, recipe, employee, loan, advance, QC report, job copies).
+### Files touched
+- 30 js/css files (own `?v=20261226qa...` tag each), sw.js, their tests, docs embellishments-fabric, gate-pass, product-library.
+- New here: js/pos.js `_npUpdateCode` waits for the counter; js/store.js `_storeItemWrite`, `_storeItemEdited`, `_renameStoreItemCode(old,new,change)`; js/gp-nav.js `gpnIssuedOpen`; js/store-accounts.js reads `_acctFreshItem` before a purchase.
+### Gotchas
+- After "issued", the gate pass form stays closed until "Add another article" or "Done".
+- `_plibCount` returns a promise; tests that need a counter set their own.
+- Extra reads, on purpose: leave year attendance (managers, automatic deduction on), one counter per code letters a minute, PO marks and jobs once per open PO.
+### Done
+- In the lab: PO to barcode (99 cut, 96 + 3 B-stock) with puff + embroidery, trims issued once, sale posted once, returns in a row, staff + advance + payslip paid, My Work, two tabs, library create/edit/approve/load. Errors when opening every page as 21 logins: 47 before, 3 after.
+### Next
+- Not checked: live data and live rules, a real phone or printer, the HRM portal.
+- Open: New PO does not read library products yet (type the same name and code). A few bulk stock tools still write from the page's copy.
+
+## Second look (26 Dec 2026, branch claude/project-thread-3ltzct, sw v523)
+### Goal
+- Independent review of the repair round above, and what it had not tested.
+### Decisions
+- Lost answers are handled in one place, `gvSafeTx` (js/shared.js), not in each save.
+- A withhold does not change a bill that is already approved.
+### Files touched
+- js/shared.js, js/store.js (`fsAdd`, `_checkShortfallsOnReceive`), js/store-accounts.js, js/gatepass.js, js/hrm-exit.js, js/embellishments.js, js/product-library-trims.js, index.html, tests/safe-tx.test.js (new).
+### Gotchas
+- In the lab the Store Accounts stock save needs its record names rewritten (emulator address); the live app is not affected.
+- Piece pay is switched off in code (`PIND_PIECE_ENGINE_ON`).
+### Next
+- Owner: a disputed bill has no way on; pieces that pass rework are never recorded or billed (no button).
+
 ## Hidden stock page /stock/: taps and place in the list (26 Dec 2026, branch claude/sync-gaps-page)
 ### Goal
 - Repair the failures of the official speed round (results: project files, sync-plan/gap-results/page/official and official-2).
@@ -899,3 +1007,7 @@
 - Made ahead in the first bytes of the page, the connections to Google start no earlier in the bench: tried, taken out.
 ### Files touched
 - stock/app.js, stock/index.html and stock/sw.js (only version numbers), tests/stock-page.test.js.
+
+## Merge for the release of PR 213 (26 Dec 2026, branch claude/project-thread-3ltzct, sw v524)
+### Decisions
+- origin/main b2c65a76 (PR 218, /stock/) merged with a merge commit; both sides kept whole. `CACHE_VERSION` v523 + v516 -> v524. No `?v=` tag moved: main changed no js/css file.
