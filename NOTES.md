@@ -991,3 +991,22 @@
 - Piece pay is switched off in code (`PIND_PIECE_ENGINE_ON`).
 ### Next
 - Owner: a disputed bill has no way on; pieces that pass rework are never recorded or billed (no button).
+
+## Make next and Sell off in Inventory Intel, step 1: the calculator (26 Dec 2026, branch claude/project-thread-gftsm0, sw v524)
+### Goal
+- One calculator for the lists inside Inventory Intel. Next: the screens on `stkPlanNow()`.
+### Decisions
+- Decided by the owner: four seasons, 45 + making + 15 days, last 30 days in stock per size, less stock and open POs, XS to 2XL only, dead after 60 days in season.
+- Suggested defaults, one constant each in `STK` (js/stock-calc.js): emptyOnce, slow, late, minPO, retHigh. The owner has not said yes.
+- Not known is null and goes to `plan.missing`, never 0. The old winter/summer mark is a hint, never converted.
+### Files touched
+- New: js/stock-calc.js (`stkPlan` and the rules), js/stock-plan-data.js (`stkPlanNow`, `stkLibrary`), tests/stock-calc.test.js, tests/stock-plan-data.test.js.
+- js/shopify.js: `_siAxFoldDoc` adds `ins`, `_siAxHistoryFromFolds(folds,ins)`, `_siHistIn`, `_siPoClean` keeps `sizes`, `_siClean` excluded rows keep `sku`. index.html, sw.js.
+### Gotchas
+- Device copies of the stock history from before v524 have no sizes: up to 7 days no pace, until the weekly full read or Retry.
+- A PO has no field for pieces put up early on Shopify, so `up` is never filled yet.
+- Real sales data and costs never go into this repo (it is public); fixtures are invented.
+### Done
+- Same results as the preview for its 421 products, except pieces already sold but not delivered (13 products) and dead stock (60 days instead of "since 1 Nov").
+### Next
+- Screens (Make next, Sell off, Today), then retire the old restock rules in one change.
