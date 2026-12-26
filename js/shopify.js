@@ -1354,7 +1354,7 @@ async function siRefresh(o){
     const day=_siPktDate(-7);
     if(F.prevDay!==day){try{const s=await getDoc(doc(db,'shopify_inventory_snapshots',day));if(s.exists())_siPrevSnapshot=s.data();F.prevDay=day;}catch(_){}}
     if(_siHistState==='ok'&&!_siHistPromise){ // only the days newer than the cached ones (warm cache); never the shared "loading" state, so nothing blanks
-      try{const r=await _siAxReadFolds(false);_siHist=_siAxHistoryFromFolds(r.folds);_siHistLast={read:r.read,warm:r.warm};_siHistCacheWrite(r.folds,r.fullAt);_siAxCache=null;}
+      try{const r=await _siAxReadFolds(false);const ins=new Map();_siHist=_siAxHistoryFromFolds(r.folds,ins);_siHistIn=ins;_siHistLast={read:r.read,warm:r.warm};_siHistCacheWrite(r.folds,r.fullAt);_siAxCache=null;}
       catch(e){F.histFail=_siLoadErr(e).msg;}
     }
     if(C.gen!==gen){finish();return{cancelled:true,read:done};}
@@ -3165,7 +3165,7 @@ function _siClean(src){
     if(ref||voi){
       // kept aside (never counted as sold) so the Explorer can report voided / refunded units per article
       const xn=_siCleanSku(li.sku),xd=String(li.order_created_at||'').slice(0,10),xq=Number(li.quantity);
-      if(xn&&/^\d{4}-\d{2}-\d{2}$/.test(xd)&&isFinite(xq))out.push({code:_siCleanCode(xn),day:xd,qty:xq,kind:ref?'refunded':'voided'});
+      if(xn&&/^\d{4}-\d{2}-\d{2}$/.test(xd)&&isFinite(xq))out.push({code:_siCleanCode(xn),sku:xn,day:xd,qty:xq,kind:ref?'refunded':'voided'});
       if(ref){q.lineItems.refunded++;return;}
       q.lineItems.voided++;q.lineItems.voidedStillInExisting7d30d++;return;
     }
@@ -3188,7 +3188,7 @@ function _siClean(src){
     if(isFinite(qty)&&isFinite(rq)&&rq>0){
       // units already returned after the sale: taken off net units, counted as refunded
       const cut=Math.min(rq,qty);qty-=cut;q.returns.units+=cut;
-      out.push({code:_siCleanCode(n),day,qty:cut,kind:'refunded'});
+      out.push({code:_siCleanCode(n),sku:n,day,qty:cut,kind:'refunded'});
       if(qty<=0){q.returns.lines++;q.lineItems.refunded++;return;}
     }
     lis.push({li,nsku:n,code:_siCleanCode(n),day,qty:isFinite(qty)?qty:0,price:isFinite(pr)?pr:0,cat:catOf(li.product_type)});
@@ -3387,7 +3387,7 @@ const _SI_HIST_MAX=150;          // newest N daily documents = at most N reads p
 const _SI_HIST_MIN_SHARE=0.8;    // a snapshot below 80% of the median item count is treated as incomplete
 const _SI_HIST_TIMEOUT=90000;
 const _SI_RECV_MIN=5,_SI_RECV_SHARE=0.10; // a receipt counts only when the unexplained increase is at least max(5, 10% of the opening stock)
-let _siHist=null,_siHistState='idle',_siHistError='',_siHistPromise=null;
+let _siHist=null,_siHistIn=null,_siHistState='idle',_siHistError='',_siHistPromise=null;
 // Snapshot time in ms from whatever the read gave back: ISO string, Date, Firestore Timestamp or {seconds}.
 function _siAxSnapMs(v){
   if(v==null||v==='')return null;
@@ -3408,18 +3408,20 @@ function _siAxSnapKeyOf(date,ms){
 function _siAxSnapKey(d){return _siAxSnapKeyOf(d.date,_siAxSnapMs(d&&d.snapshot_at));}
 // One snapshot document folded to what the history needs and nothing else: its date, snapshot time (ms), item count, locations
 // seen, per-code stock sums (negatives counted as 0) and per-code oversold counts. This small record is what is cached between
-// visits (see _siAxReadFolds); _siAxHistoryFromFolds is the ONLY thing that turns folds into the history, so a cached fold and a
+// visits (see _siAxReadFolds); ins = which sizes were in stock (the end of each SKU, with a space between), for the stock calculator; _siAxHistoryFromFolds is the ONLY thing that turns folds into the history, so a cached fold and a
 // freshly read one cannot give different figures.
 function _siAxFoldDoc(d){
   if(!(d&&d.date&&d.items&&typeof d.items==='object'&&/^\d{4}-\d{2}-\d{2}$/.test(String(d.date))))return null;
-  const sums=new Map(),neg=new Map();let n=0;
+  const sums=new Map(),neg=new Map(),ins=new Map();let n=0;
   for(const id in d.items){n++;const it=d.items[id];const code=_siAxCode(it&&it.sku);if(!code)continue;sums.set(code,(sums.get(code)||0)+Math.max(0,it.available||0));
+    if((it.available||0)>0)ins.set(code,(ins.has(code)?ins.get(code)+' ':'')+_siCleanSku(it.sku).slice(code.length+1));
     if((it.available||0)<0)neg.set(code,(neg.get(code)||0)+1);}
   // locations_seen is written only by snapshots taken after stock was summed across every location; older ones lack it
   const ls=Number(d.locations_seen);
-  return{date:d.date,sms:_siAxSnapMs(d.snapshot_at),n,loc:(d.locations_seen!=null&&d.locations_seen!==''&&isFinite(ls))?ls:null,sums:[...sums],neg:[...neg]};
+  return{date:d.date,sms:_siAxSnapMs(d.snapshot_at),n,loc:(d.locations_seen!=null&&d.locations_seen!==''&&isFinite(ls))?ls:null,sums:[...sums],neg:[...neg],ins:[...ins]};
 }
-function _siAxHistoryFromFolds(folds){
+// ins (optional): a Map that gets, for each closing day, the sizes in stock by code (day -> [[code,'S M']]). A fold saved before Dec 2026 has none.
+function _siAxHistoryFromFolds(folds,ins){
   const good=(folds||[]).filter(Boolean);
   const counts=good.map(f=>f.n).sort((x,y)=>x-y);
   const med=counts.length?counts[Math.floor(counts.length/2)]:0;
@@ -3436,6 +3438,7 @@ function _siAxHistoryFromFolds(folds){
     const f=byKey.get(key);
     dates.push(key);
     locs.set(key,f.loc);
+    if(ins&&f.ins)ins.set(key,f.ins);
     // oversold variants are counted as 0 in the sum and kept only as a per-day count
     f.neg.forEach(([code,c])=>{let nm=neg.get(code);if(!nm){nm=new Map();neg.set(code,nm);}nm.set(key,c);});
     f.sums.forEach(([code,v])=>{let m=byCode.get(code);if(!m){m=new Map();byCode.set(code,m);}m.set(key,v);});
@@ -3452,6 +3455,7 @@ function _siAxBuildHistory(docs){return _siAxHistoryFromFolds((docs||[]).map(_si
 // (a full read again, which bounds how long a retroactively edited old snapshot could go unseen), on Retry, on a different
 // format version, or if anything in it is unreadable. localStorage missing or full means a full read every visit (the old behaviour).
 const _SI_HIST_CACHE_KEY='groovy-si-histfold',_SI_HIST_CACHE_VER=1,_SI_HIST_CACHE_MAX_DAYS=7,_SI_HIST_FINAL_LAG=2;
+const _SI_HIST_INS_DAYS=65;       // the sizes in stock are kept on the device for this many days only: the calculator looks back 60 (STKD_LOOK)
 function _siHistCacheRead(){
   try{
     const raw=localStorage.getItem(_SI_HIST_CACHE_KEY);if(!raw)return null;
@@ -3464,7 +3468,8 @@ function _siHistCacheRead(){
 function _siHistCacheWrite(folds,fullAt){
   try{
     const lim=_siPktDate(-_SI_HIST_FINAL_LAG);
-    const keep=folds.filter(f=>String(f.date)<=lim);
+    const insLim=_siPktDate(-_SI_HIST_INS_DAYS);
+    const keep=folds.filter(f=>String(f.date)<=lim).map(f=>f.ins&&String(f.date)<insLim?Object.assign({},f,{ins:undefined}):f);
     if(!keep.length){localStorage.removeItem(_SI_HIST_CACHE_KEY);return;}
     localStorage.setItem(_SI_HIST_CACHE_KEY,JSON.stringify({v:_SI_HIST_CACHE_VER,full:fullAt,folds:keep}));
   }catch(_){}
@@ -3502,13 +3507,13 @@ function _siAxEnsureHistory(force){
   _siHistState='loading';_siHistError='';
   const rd=(async()=>{
     const r=await _siAxReadFolds(!!force);
-    const h=_siAxHistoryFromFolds(r.folds);
+    const ins=new Map(),h=_siAxHistoryFromFolds(r.folds,ins);
     _siHistLast={read:r.read,warm:r.warm};
     _siHistCacheWrite(r.folds,r.fullAt);
-    return h;
+    return[h,ins];
   })();
   let tmr=null;const to=new Promise((_,rej)=>{tmr=setTimeout(()=>rej(new Error('timed out after '+(_SI_HIST_TIMEOUT/1000)+'s')),_SI_HIST_TIMEOUT);});
-  _siHistPromise=Promise.race([rd,to]).then(h=>{_siHist=h;_siHistState='ok';}).catch(e=>{_siHist=null;_siHistState='error';_siHistError=(e&&e.message)||String(e);}).then(()=>{
+  _siHistPromise=Promise.race([rd,to]).then(([h,ins])=>{_siHist=h;_siHistIn=ins;_siHistState='ok';}).catch(e=>{_siHist=null;_siHistIn=null;_siHistState='error';_siHistError=(e&&e.message)||String(e);}).then(()=>{
     clearTimeout(tmr);_siHistPromise=null;_siAxCache=null;
     if(typeof document!=='undefined'&&document.getElementById&&document.getElementById('si-ax-body'))_siAxRepaintBody();
     if(typeof _siNaOnHistory==='function')_siNaOnHistory();
@@ -5944,7 +5949,8 @@ function _siPoClean(id,d){
   const u=phPoUnits(d);
   const code=_siCleanCode(_siCleanSku(d.code)),qty=u.basis==='cut'?u.units:Number(d.qty),day=_siAxDayOf(d.createdAt)||(typeof d.ts==='number'?_siAxDayOf(new Date(d.ts+5*3600000).toISOString()):'');
   if(!code||!(qty>0)||!isFinite(qty)||!day)return null;
-  return{id:String(d.id||id),code,qty:Math.round(qty),day};
+  const sizes=u.basis==='cut'?d.cutQty:d.sizes;
+  return Object.assign({id:String(d.id||id),code,qty:Math.round(qty),day},sizes&&typeof sizes==='object'?{sizes}:{});   // sizes: pieces of each size, for the stock calculator
 }
 // One bounded read per page load. Never rejects, never blocks the loader or its percentage; a failed read is 'error', never an empty list.
 function _siPoLoad(force){
