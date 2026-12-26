@@ -237,6 +237,13 @@
 # ── HRM portal deep links ───────────────────────────────────────
 # /hrm/leave, /hrm/payslips ... are client-side routes of the portal. Not forced, so a real file (a hashed asset)
 # still wins. MUST sit above the SPA catch-all below, or a deep link would land in the main app.
+# The code map (code-map/graph.json, ~18 MB, for Claude sessions) is committed but must never be served.
+[[redirects]]
+  from = "/code-map/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
 [[redirects]]
   from = "/hrm"
   to = "/hrm/"
