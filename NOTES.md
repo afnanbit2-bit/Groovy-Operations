@@ -1085,6 +1085,24 @@
 - Not checked: live data (how many rows get the chip), a phone. sw: origin/main v516, origin/claude/project-thread-3ltzct v524.
 - v527, after review: Make next and Sell off refresh the library themselves (`_stkpFresh`); the restock bell waits for the open POs (`_siRestockWait`, a failed read still raises it); `groovy-stkp-fullread` is saved only after a good read. In tests, wait with the page's own timer length: timers of different lengths can fire out of order on a busy machine.
 
+## One count everywhere (26 Dec 2026, branch local/alerts, sw v530)
+### Goal
+- One answer to "what to restock and how many": every place reads `stkPlanNow()`.
+### Decisions
+- Bell, Restock card, SKU Table, Needs Attention, article page and sizes card show the shared numbers. Needs Attention keeps signals only.
+- No Make next access: the same lists as plain text in Needs Attention, no card, no bell, no links. Fulfilment role: no rupees.
+- Count not ready: said with the reason, never an empty list. No season + empty + selling = alert without a quantity.
+- Lead times typed on devices and saved type/season marks are kept, not used for verdicts.
+### Files touched
+- js/shopify.js (`_siPlanBrief`, `_siPlanOf`, `_siPlanRepaint`; old rules, Advanced, Type & season deleted), js/stock-plan.js, js/stock-plan-data.js, js/stock-calc.js, js/product-library.js, js/ph-mod-monitor.js, js/ph-i18n.js, css/main.css.
+- Tests: new shopify-one-count; deleted shopify-typeseason, -season-inline, -leadtime-article, -na-reasons, -restock.
+- `_plibReadPart` is gone: `_plibRead(k,force,full)` is the one reader. `full` is given only by `stkLibrary()` (people without the library page: products once, then only changes; seasons each time), which opens the device copy with `_plibOpenCopy()`.
+### Gotchas
+- An ignored product still has a count inside the plan: a screen must check `it.ignored` before it shows `make`.
+- shopify-po-live waits a few ms per check: its breaks run six at a time.
+### Next
+- Not checked: live data, a phone. Compare and Portfolio keep the old "cover" measure.
+
 ## Hidden stock page /stock/: taps and place in the list (26 Dec 2026, branch claude/sync-gaps-page)
 ### Goal
 - Repair the failures of the official speed round (results: project files, sync-plan/gap-results/page/official and official-2).

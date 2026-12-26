@@ -154,13 +154,11 @@ async function checks(src){
   // 6. section ids: the phase-2 trigger list uses the four-section ids and sub-views
   {
     const m=await open();
-    o['gated ids: Needs Attention, Articles (incl. its Type & season sub-view) and the Ignored sub-view; Today, SKU Table, Weekly Close, Advanced are not']=
+    o['gated ids: Needs Attention, Articles and the Ignored sub-view; Today, SKU Table, Weekly Close are not']=
       m.R('_SI_FULL_SECTIONS.join()')==='attention,articles,ignored,make,sell'
       &&(()=>{const key=(s,u)=>{m.R('_siSection="'+s+'";_siSub="'+u+'"');return m.R('_siFullKey()');};
-        return key('attention','')==='attention'&&key('articles','')==='articles'&&key('articles','typeseason')==='articles'&&key('today','ignored')==='ignored'
-          &&key('today','')===''&&key('skutable','')===''&&key('today','weekly')===''&&key('today','advanced')==='';})();
-    m.R('_siSection="articles";_siSub="typeseason"');
-    o['the Type & season sub-view is gated with its own label']=/Type &amp; season needs the full sales history/.test(m.R('_siRenderSection(_siComputeMetrics(),_siComputeSkuTable())'));
+        return key('attention','')==='attention'&&key('articles','')==='articles'&&key('today','ignored')==='ignored'
+          &&key('today','')===''&&key('skutable','')===''&&key('today','weekly')==='';})();
   }
   return o;
 }
@@ -184,8 +182,8 @@ module.exports=async function(){
   await brk('lines stamp not filed at load',"_siLinesIncFrom='';\n    _siFrNote('lines',stamps);","_siLinesIncFrom='';",['nothing moved: zero line-item reads, full history and its state kept']);
   await brk('refresh does not pass fresh',"_siRunners[id](true)","_siRunners[id]()",['full + moved order sync: re-reads the window ONLY (one >= query with the same cut, no older read)']);
   await brk('refresh restarts a loading phase 2',"if(!_siLinesPartial()||F.st==='loading'||F.st==='done')return;","if(!_siLinesPartial()||F.st==='done')return;",['refresh during phase 2: one window read, NO second older read, phase 2 still loading (state not fought over)','a gated render during that read does not start another']);
-  await brk('trigger list uses the old ids',"const _SI_FULL_SECTIONS=['attention','articles','ignored','make','sell'];","const _SI_FULL_SECTIONS=['attention','explorer','ignored','make','sell'];",['gated ids: Needs Attention, Articles (incl. its Type & season sub-view) and the Ignored sub-view; Today, SKU Table, Weekly Close, Advanced are not']);
-  await brk('sub-view ignored by the gate key',"if(_siSub&&_SI_FULL_SECTIONS.indexOf(_siSub)>=0)return _siSub;","",['gated ids: Needs Attention, Articles (incl. its Type & season sub-view) and the Ignored sub-view; Today, SKU Table, Weekly Close, Advanced are not']);
+  await brk('trigger list uses the old ids',"const _SI_FULL_SECTIONS=['attention','articles','ignored','make','sell'];","const _SI_FULL_SECTIONS=['attention','explorer','ignored','make','sell'];",['gated ids: Needs Attention, Articles and the Ignored sub-view; Today, SKU Table, Weekly Close are not']);
+  await brk('sub-view ignored by the gate key',"if(_siSub&&_SI_FULL_SECTIONS.indexOf(_siSub)>=0)return _siSub;","",['gated ids: Needs Attention, Articles and the Ignored sub-view; Today, SKU Table, Weekly Close are not']);
   s.ok('breaks run: '+broken,broken>=9);
   return s;
 };
