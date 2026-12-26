@@ -213,7 +213,7 @@ async function profile(w, vp, theme) {
     await page.click('[data-testid=theme-' + theme + ']'); await page.waitForFunction(t => document.documentElement.getAttribute('data-theme') === t, theme);
   });
   await step('P1.14b Appearance: the chosen option shows a tick + aria-pressed, in ' + theme, async () => {
-    const st = await page.evaluate(() => ['light', 'dark', 'system'].map(v => { const b = document.querySelector('[data-testid=theme-' + v + ']'); return [v, b.getAttribute('aria-pressed'), !!b.querySelector('[data-testid=theme-tick]')]; }));
+    const st = await page.evaluate(() => ['light', 'dark', 'system'].map(v => { const b = document.querySelector('[data-testid=theme-' + v + ']'); return [v, b.getAttribute('aria-pressed'), !!b.querySelector('[data-testid=toggle-tick]')]; }));
     const on = st.filter(x => x[1] === 'true');
     expect(on.length === 1 && on[0][0] === theme && st.filter(x => x[2]).length === 1 && st.find(x => x[2])[0] === theme, JSON.stringify(st));
     await shot(w, 'profile-appearance-' + tag);

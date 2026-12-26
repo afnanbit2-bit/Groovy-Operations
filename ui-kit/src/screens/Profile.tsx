@@ -1,11 +1,12 @@
 import { useState, type CSSProperties } from 'react'
-import { AlertTriangle, Check, Fingerprint, Plus } from 'lucide-react'
+import { AlertTriangle, Fingerprint, Plus } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { ToggleButton } from '@/components/ui/toggle-button'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
@@ -139,7 +140,7 @@ function EditCard({ vm, a }: { vm: ProfileVm; a: Actions }) {
               <button key={c} type="button" title={c} aria-label={'Name colour ' + c} aria-pressed={col === c.toUpperCase()} onClick={() => setColour(c)}
                 style={{ background: c }} className={'size-7 rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ' + (col === c.toUpperCase() ? 'ring-2 ring-foreground ring-offset-2 ring-offset-background' : '')} />
             ))}
-            <Button type="button" size="sm" variant={col ? 'outline' : 'secondary'} onClick={() => setColour('')}>No colour</Button>
+            <ToggleButton type="button" size="sm" pressed={!col} onClick={() => setColour('')}>No colour</ToggleButton>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <Input aria-label="Name colour hex" className="w-32" maxLength={7} placeholder="#RRGGBB" value={f.nameColor} onChange={e => { const v = e.target.value; setF(s => ({ ...s, nameColor: v })); a.colour(hexTyped(v, f.nameColor)) }} />
@@ -176,7 +177,7 @@ function Appearance({ vm, a }: { vm: ProfileVm; a: Actions }) {
       <CardHeader><CardTitle>Appearance</CardTitle><CardDescription>Applies to the whole app on this device only.</CardDescription></CardHeader>
       <CardContent className="grid grid-cols-3 gap-2 sm:flex">
         {opts.map(([v, label]) => (
-          <Button key={v} variant={vm.theme === v ? 'secondary' : 'outline'} aria-pressed={vm.theme === v} data-selected={vm.theme === v ? 'true' : undefined} data-testid={'theme-' + v} onClick={() => a.setTheme(v)} className={vm.theme === v ? 'border-foreground ring-1 ring-foreground' : ''}>{vm.theme === v ? <Check aria-hidden="true" data-testid="theme-tick" /> : null}{label}</Button>
+          <ToggleButton key={v} pressed={vm.theme === v} data-selected={vm.theme === v ? 'true' : undefined} data-testid={'theme-' + v} onClick={() => a.setTheme(v)}>{label}</ToggleButton>
         ))}
       </CardContent>
     </Card>

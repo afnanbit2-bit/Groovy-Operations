@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { ToggleButton } from '@/components/ui/toggle-button'
 import { drilldown, inRange, mayBeIncomplete, overview, PRESETS, whenText } from '@/logic/monitor.js'
 
 // The Monitor screen (owner-only oversight): a read-only VIEW. js/activity.js reads the rows (same query as the old page) and decides
@@ -45,7 +46,7 @@ export default function Monitor({ vm }: { vm: MonitorVm }) {
 
       <Card size="sm"><CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Date range">
-          {PRESETS.map(p => <Button key={p.key} size="sm" variant={preset === p.key ? 'secondary' : 'outline'} aria-pressed={preset === p.key} data-preset={p.key} onClick={() => setPreset(p.key)}>{p.label}</Button>)}
+          {PRESETS.map(p => <ToggleButton key={p.key} size="sm" pressed={preset === p.key} data-preset={p.key} onClick={() => setPreset(p.key)}>{p.label}</ToggleButton>)}
         </div>
         {preset === 'custom' ? (
           <form className="flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); setApplied({ from, to }) }}>

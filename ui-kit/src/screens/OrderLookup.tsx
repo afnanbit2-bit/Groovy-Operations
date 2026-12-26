@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ToggleButton, segmentTabClass } from '@/components/ui/toggle-button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { StatusChip } from '@/components/StatusChip'
 import { counts, daysLateText, filterRows, FILTERS, nextShown, num, pageOf, stageCounts, stageTone } from '@/logic/order-lookup.js'
@@ -260,9 +261,9 @@ function LateTab({ vm, a, onCount }: { vm: OlVm; a: Actions; onCount: (n: number
           <div className="flex flex-col gap-2" data-testid="ol-filters">
             <div className="flex flex-wrap gap-2" role="group" aria-label="Filter">
               {FILTERS.filter(f => f.key !== 'noReason' || model.holdsOk).filter(f => f.key !== 'held' || model.holdsOk).map(f => (
-                <Button key={f.key} size="sm" className="h-9" variant={filter === f.key ? 'secondary' : 'outline'} aria-pressed={filter === f.key} data-filter={f.key} onClick={() => { setFilter(f.key); setShown(vm.page) }}>
+                <ToggleButton key={f.key} size="sm" className="h-9" pressed={filter === f.key} data-filter={f.key} onClick={() => { setFilter(f.key); setShown(vm.page) }}>
                   {f.label}{f.key === 'noReason' ? ' (' + c.noReason + ')' : f.key === 'diff' ? ' (' + c.diff + ')' : ''}
-                </Button>
+                </ToggleButton>
               ))}
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">
@@ -338,11 +339,11 @@ export default function OrderLookup({ vm, actions }: { vm: OlVm; actions: Action
         <Badge variant="outline" data-testid="ol-mode">{vm.canHold ? <><Pencil aria-hidden />Can set holds</> : <><Lock aria-hidden />Read only</>}</Badge>
         <span>Support lookup. No customer details are shown on this screen.</span>
       </div>
-      <div role="tablist" aria-label="Order lookup sections" className="flex w-full gap-1 self-start overflow-x-auto rounded-lg bg-muted p-1 sm:w-auto">
+      <div role="tablist" aria-label="Order lookup sections" className="flex w-full gap-1 self-start overflow-x-auto rounded-lg bg-muted p-1 [scrollbar-width:none] sm:w-auto [&::-webkit-scrollbar]:hidden">
         {TABS.map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} data-tab={k} onClick={() => pick(k)}
-            className={'flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-md px-1.5 text-[13px] font-medium whitespace-nowrap sm:flex-none sm:px-3 sm:text-sm ' + (tab === k ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground')}>
-            {label}{k === 'late' && lateCount != null ? <Badge variant="secondary" data-testid="ol-tab-count" className="max-sm:px-1.5 max-sm:[&>svg]:hidden"><Clock aria-hidden />{num(lateCount)}</Badge> : null}
+            className={segmentTabClass(tab === k)}>
+            {label}{k === 'late' && lateCount != null ? <Badge variant="secondary" data-testid="ol-tab-count" className="max-sm:px-1 max-sm:[&>svg]:hidden"><Clock aria-hidden />{num(lateCount)}</Badge> : null}
           </button>
         ))}
       </div>
