@@ -291,8 +291,11 @@ module.exports = async function () {
     return a;
   };
   const gate = (u, fn) => boot(u, false).run(fn);
-  ['afnan', 'ammar', 'claude'].forEach(u => s.eq(u + ' sees it (pilot)', gate(u, 'olkEnabled()'), true));
-  ['mustafa', 'umair', 'sami', 'arfat', 'haris'].forEach(u => s.eq(u + ' sees nothing while the flag is off', gate(u, 'olkEnabled()') + '/' + gate(u, 'olkCanSee()'), 'false/false'));
+  ['afnan', 'ammar', 'claude', 'sami', 'umair'].forEach(u => s.eq(u + ' sees it (pilot)', gate(u, 'olkEnabled()'), true));
+  ['mustafa', 'faizan', 'haris', 'arfat'].forEach(u => s.eq(u + ' sees nothing while the flag is off', gate(u, 'olkEnabled()') + '/' + gate(u, 'olkCanSee()'), 'false/false'));
+  s.eq('pilot list is exactly afnan, ammar, claude, sami, umair', JSON.stringify(boot('afnan', false).run('OLK_PILOT_USERS')), JSON.stringify(['afnan', 'ammar', 'claude', 'sami', 'umair']));
+  s.eq('pilot: Sami sees it but has no hold form; Umair has the hold form', gate('sami', 'olkCanHold()') + '/' + gate('umair', 'olkCanHold()'), 'false/true');
+  s.eq('pilot: Mustafa has no form while he is not in the pilot', gate('mustafa', 'olkCanHold()'), false);
   s.eq('the flag is shipped OFF', /const OLK_ROLLOUT = false;/.test(read('js/order-lookup.js')), true);
   ['afnan', 'ammar'].forEach(u => s.eq(u + ' may set holds', gate(u, 'olkCanHold()'), true));
   s.eq('the QA account may not set holds', gate('claude', 'olkCanHold()'), false);
@@ -306,13 +309,13 @@ module.exports = async function () {
   }
   {   // flag OFF: the page makes no Firestore call at all
     const boom = () => { throw new Error('READ'); };
-    const a = boot('sami', false, { globals: { getDoc: boom, getDocs: boom, query: boom, collection: boom, doc: boom } });
+    const a = boot('haris', false, { globals: { getDoc: boom, getDocs: boom, query: boom, collection: boom, doc: boom } });
     a.run('globalThis.__m=document.createElement("div");olkRenderPage(globalThis.__m)');
     s.ok('flag off: rendering the page reads nothing and says it is not available', /not available/.test(String(a.run('__m.children[0]&&__m.children[0].textContent')) || ''));
   }
   {   // navigation wiring: flag off = no entry; flag on = one Order Lookup entry
     const nav = (u, on) => { const a = boot(u, on); a.run('buildNav()'); return a.el('sidebar').innerHTML; };
-    ['mustafa', 'umair', 'sami', 'arfat'].forEach(u => s.eq(u + ': flag off, no Order Lookup in the sidebar', /order-lookup/.test(nav(u, false)), false));
+    ['mustafa', 'faizan', 'haris', 'arfat'].forEach(u => s.eq(u + ': flag off, no Order Lookup in the sidebar', /order-lookup/.test(nav(u, false)), false));
     s.eq('afnan (pilot): sidebar has the entry', /showPage\('order-lookup'\)/.test(nav('afnan', false)), true);
     ['mustafa', 'umair', 'sami'].forEach(u => s.eq(u + ': pilot flag on, sidebar has the entry', /showPage\('order-lookup'\)/.test(nav(u, true)), true));
   }
