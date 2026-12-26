@@ -15,6 +15,7 @@ node dev/emulator/isolation-proof.js --inject-live   # MUST FAIL: deliberately c
 node dev/emulator/first-screens.js [--only 360-light] [--shots DIR] [--results FILE]   # wipes + reseeds the EMULATOR only; screenshots + a pass/fail table
 node dev/emulator/users-screen.js      # the Users screen (owners only), same options
 node dev/emulator/monitor-screen.js    # the Monitor screen (owners only); also writes extra made-up activity rows to the EMULATOR
+node dev/emulator/order-lookup-screen.js [--no-scale] [--only 1280-light]   # the Order Lookup screen: made-up PostEx parcels, holds and named orders (EMULATOR only), then a 16,800-orders-past-due scale run
 ```
 
 To look at a screen by hand (emulator running and seeded, kit built): `node dev/emulator/serve.js`, open `http://localhost:8000/?env=emulator`, sign in

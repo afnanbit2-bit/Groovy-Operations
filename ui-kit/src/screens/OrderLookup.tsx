@@ -88,7 +88,7 @@ function LookupResult({ r }: { r: LookupModel }) {
   return (
     <Card data-testid="ol-result" data-stage={r.stage}>
       <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2 text-lg"><span data-testid="ol-name">{r.name}</span><Tone stage={r.stage} late={r.late} />{r.late ? <StatusChip tone="uncleared" label={daysLateText(r.daysLate)} /> : null}</CardTitle>
+        <CardTitle className="flex flex-wrap items-center gap-2 text-lg"><span data-testid="ol-name">{r.name}</span><Tone stage={r.stage} late={false} />{r.late ? <StatusChip tone="uncleared" label={daysLateText(r.daysLate)} /> : null}</CardTitle>
         {r.exchangeOf ? <CardDescription>Exchange against {r.exchangeOf}</CardDescription> : null}
         {r.placed ? <CardDescription>Placed {r.placed}</CardDescription> : null}
       </CardHeader>
@@ -338,11 +338,11 @@ export default function OrderLookup({ vm, actions }: { vm: OlVm; actions: Action
         <Badge variant="outline" data-testid="ol-mode">{vm.canHold ? <><Pencil aria-hidden />Can set holds</> : <><Lock aria-hidden />Read only</>}</Badge>
         <span>Support lookup. No customer details are shown on this screen.</span>
       </div>
-      <div role="tablist" aria-label="Order lookup sections" className="flex w-full gap-1 self-start rounded-lg bg-muted p-1 sm:w-auto">
+      <div role="tablist" aria-label="Order lookup sections" className="flex w-full gap-1 self-start overflow-x-auto rounded-lg bg-muted p-1 sm:w-auto">
         {TABS.map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} data-tab={k} onClick={() => pick(k)}
-            className={'flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap sm:flex-none ' + (tab === k ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground')}>
-            {label}{k === 'late' && lateCount != null ? <Badge variant="secondary" data-testid="ol-tab-count"><Clock aria-hidden />{num(lateCount)}</Badge> : null}
+            className={'flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-md px-1.5 text-[13px] font-medium whitespace-nowrap sm:flex-none sm:px-3 sm:text-sm ' + (tab === k ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground')}>
+            {label}{k === 'late' && lateCount != null ? <Badge variant="secondary" data-testid="ol-tab-count" className="max-sm:px-1.5 max-sm:[&>svg]:hidden"><Clock aria-hidden />{num(lateCount)}</Badge> : null}
           </button>
         ))}
       </div>
