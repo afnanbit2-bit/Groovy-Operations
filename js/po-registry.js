@@ -539,7 +539,7 @@ function _porDetailInner(po){
     +'<div class="por-sum-name">'+_porEsc(f.name||'—')+'</div>'
     +'<div class="por-qty">'+_porNum(f.ordered)+' ordered · '+_porNum(f.cut)+' cut · '+_porNum(f.received)+' received</div>'
     +(fab?'<div class="por-l4">'+_porEsc(fab)+'</div>':'')
-    +'<div class="por-l4">'+_porEsc([f.age.words,f.delay.words,f.season.key?(f.season.guess?'~':'')+f.season.label:'',f.embRequired?'embellishment required':'',po.pattern?'pattern '+po.pattern:''].filter(Boolean).join(' · '))+'</div>'
+    +'<div class="por-l4">'+_porEsc([f.age.words,f.delay.words,f.season.key?(f.season.guess?'~':'')+f.season.label:'',f.embRequired?'embellishment required':'',_poPattern(po)&&'pattern '+_poPattern(po)].filter(Boolean).join(' · '))+'</div>'
     +(f.needs.length?'<div class="por-sum-needs">'+f.needs.map(function(n){return'<span class="por-badge por-b-warn">'+_porEsc(porNeedLabel(n))+'</span>';}).join('')+'</div>':'')
     +'</div></div>';
   return'<div class="card por-card">'+head+'</div>'

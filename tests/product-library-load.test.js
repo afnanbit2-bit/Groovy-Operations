@@ -46,7 +46,7 @@ module.exports=async function(){
   const g=A.S.articles.GP001,n=A.S.articles.GP080;
   eq([g.seasons,g.group,g.kind,g.style,g.colour,g.tags],[['spring','summer'],'Tops','T-shirts','Round neck','Slate',tags],'the fields of the file, in the shape of a hand edit');
   eq([g.approved,g.active,g.code,g.name],[{by:'afnan',at:'2026-01-01'},false,'GP001','Orbit Lantern Tee'],'an approval stays, and nothing else changes');
-  eq([n.name,n.category,n.source,n.active,n.patternId,!!n.approved,n.family],['Sample Comet 80','GP','library',true,null,false,'GP070.sample-comet'],'a new record is the same as from a first save, and is not approved');
+  eq([n.name,n.category,n.source,n.active,'patternId' in n,!!n.approved,n.family],['Sample Comet 80','GP','library',true,false,false,'GP070.sample-comet'],'a new record is the same as from a first save, and is not approved');
   ok(g.updatedBy==='afnan'&&g.log.length===11&&g.log.every(l=>l.by==='afnan')&&n.log[0].f==='new','with the same lines in the list of changes');
   eq([A.S.tac_categories.GP.nextNumber,A.S.tac_categories.GBT.nextNumber],[105,25],'the counters stand after the last code');eq(A.tx.filter(x=>x.at==='tac_categories/GP').length,1,'and each was written once');
   eq(A.tx.filter(x=>!/^(articles|tac_categories)\//.test(x.at)),[],'nothing else is written');eq(JSON.parse(A.ls['groovy-plib-draft:afnan']).GP001.colour.v,'Half typed','what was half typed is still a draft');

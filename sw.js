@@ -98,7 +98,6 @@ const PRECACHE_URLS = [
   '/js/activity.js',
   '/js/theboard.js',
   '/js/marketing.js',
-  '/js/patterns.js',
   '/js/ma-core.js',
   '/js/master-accounts.js',
   '/js/prod-backup.js',

@@ -1425,7 +1425,7 @@ module.exports=async function(){
     try{eng=harness.loadApp({files:['js/print-engine.js'],currentPage:'acct-consumables'});}catch(e){s.ok('print-engine.js loads in the harness',false,String(e.message||e));}
     if(eng){
       const src=read('js/print-engine.js');
-      s.ok('the variant is registered, labelled and English-only by default',/'consumable-log': _renderConsumableLog/.test(src)&&/'consumable-log': 'Consumable Log'/.test(src)&&/'consumable-log': 'minimal'/.test(src)&&/'pattern-label', 'consumable-log', 'generic'\]/.test(src));
+      s.ok('the variant is registered, labelled and English-only by default',/'consumable-log': _renderConsumableLog/.test(src)&&/'consumable-log': 'Consumable Log'/.test(src)&&/'consumable-log': 'minimal'/.test(src)&&/'consumable-log', 'generic'\]/.test(src));
       eng.run(`fakeDoc=function(){const calls={text:[],rect:[],pages:1};return{calls,internal:{pageSize:{getWidth:()=>595,getHeight:()=>842}},
         addPage(){calls.pages++;},setFont(){},setFontSize(){},setTextColor(){},setDrawColor(){},setLineWidth(){},setFillColor(){},getTextWidth(t){return String(t).length*5;},
         line(){},rect(x,y,w,h,st){calls.rect.push([x,y,w,h,st||'']);},

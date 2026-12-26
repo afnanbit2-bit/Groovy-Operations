@@ -647,7 +647,7 @@ function _poeInfoGrid(po,wc){
   const g=_poeE('div','poe-info');
   const cell=function(lk,val){const c=_poeE('div','poe-cell');c.appendChild(_poeTE('span','poe-k',lk));c.appendChild(_poeE('span','poe-v',val===undefined||val===null||val===''?'—':String(val)));g.appendChild(c);};
   cell('poe.k_po',po.id);cell('poe.k_issuedby',po.createdBy||'—');
-  cell('poe.k_pattern',po.pattern||'');cell('poe.k_article',po.name||'');cell('poe.k_code',po.code||'');cell('poe.k_fabric',po.fabric||'');
+  cell('poe.k_pattern',_poPattern(po));cell('poe.k_article',po.name||'');cell('poe.k_code',po.code||'');cell('poe.k_fabric',po.fabric||'');
   const sizes=POE_SIZES.filter(function(s){return(Number(po.sizes&&po.sizes[s])||0)>0;}).map(function(s){return s+' '+po.sizes[s];}).join('   ');
   cell('poe.k_sizes',sizes);
   cell('poe.k_qty',po.qty);

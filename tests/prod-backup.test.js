@@ -96,7 +96,13 @@ function liveStore(){
     // QC reconciliation (QC2, 15 Oct 2026): real shapes, abbreviated
     po_qc_recon:[{id:'PO-1',data:{poId:'PO-1',status:'locked',rev:2,cutLock:{sizes:{S:20,M:40},total:60,source:'first_lot'},lotCount:1,voidCount:0,overrides:[],legacyIds:[]}}],
     po_qc_lots:[{id:'PO-1-1790000000000-abcd',data:{poId:'PO-1',seq:1,sizes:{S:20},total:20,status:'live',src:'qc'}}],
-    po_qc_entries:[{id:'PO-1-R-1790000000000-abcd',data:{poId:'PO-1',type:'receive',status:'live',flow:2,by:'faizan',total:20,sizes:{S:20},lotId:'PO-1-1790000000000-abcd'}}]
+    po_qc_entries:[{id:'PO-1-R-1790000000000-abcd',data:{poId:'PO-1',type:'receive',status:'live',flow:2,by:'faizan',total:20,sizes:{S:20},lotId:'PO-1-1790000000000-abcd'}}],
+    // what is left of Pattern Hub, and the code counters
+    tac_categories:[{id:'GST',data:{prefix:'GST',nextNumber:77}}],
+    patterns:[{id:'ptn_0001',data:{code:'PTN-0001',name:'Tee block',grid:{M:{chest:21.5}}}}],
+    pattern_slots:[{id:'3-2',data:{patternId:'ptn_0001'}}],
+    pom_templates:[{id:'top',data:{label:'Tops',poms:[{key:'chest',label:'Chest'}]}}],
+    pattern_notices:[{id:'n1',data:{patternId:'ptn_0001',status:'open'}}]
   };
 }
 
@@ -482,7 +488,10 @@ module.exports=async function(){
     const prodOps=['po_drafts','po_cut_jobs','cutting_masters','ph_standards','ph_settings','ph_article_instructions','po_marks','po_qc_recon','po_qc_lots','po_qc_entries'];
     // QC2 (15 Oct 2026), a deliberate change: the two QC reconciliation collections join the list (33 -> 35)
     // QC M3 (18 Dec 2026), a deliberate change: po_qc_entries (the QC audit log) joins the list (35 -> 36)
-    s.eq('36 collections (26 + the ten Production Ops / QC ones, the QC reconciliation two and the entry log among them)',list.length,36);
+    // Pattern Hub removed (26 Dec 2026), a deliberate change: its four archive collections and the code counters join the list (36 -> 41)
+    const hub=['tac_categories','patterns','pattern_slots','pom_templates','pattern_notices'];
+    s.eq('41 collections (26 + the ten Production Ops / QC ones + the five of Pattern Hub)',list.length,41);
+    s.ok('what is left of Pattern Hub is in the backup',hub.every(c=>list.indexOf(c)>-1));
     s.ok('the five Production Ops collections are all there (drafts, cut jobs, masters, standards, settings)',prodOps.every(c=>list.indexOf(c)>-1));
     s.ok('the original 12 are all still there',owners.every(c=>list.indexOf(c)>-1));
     s.ok('the 14 added after review are all there',more.every(c=>list.indexOf(c)>-1));
@@ -660,7 +669,7 @@ module.exports=async function(){
     s.ok('…and says it is read-only',/Read-only/.test(html));
     s.ok('…advises running it on a computer',/Run this on a computer/.test(html));
     s.ok('…and says the file is business data that must be kept private',/contains business data and must be kept private/.test(html));
-    s.ok('…and lists the added collections too',t.app.run('PB_COLLECTIONS').length===36&&/articles/.test(html)&&/gatepass_edit_requests/.test(html));
+    s.ok('…and lists the added collections too',t.app.run('PB_COLLECTIONS').length===41&&/articles/.test(html)&&/gatepass_edit_requests/.test(html));
     s.ok('…and carries no literal colour (tokens only)',!/#[0-9a-fA-F]{3,8}\b/.test(html)&&!/rgba?\(/.test(html));
     s.ok('a stored note is NEVER put into markup (a hostile one stays text)',html.indexOf('<img')<0&&html.indexOf('onerror')<0);
     const note=t.app.el('pb-last').textContent;

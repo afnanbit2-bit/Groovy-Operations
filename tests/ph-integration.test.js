@@ -25,7 +25,7 @@ const ORDER=['ph-core','ph-data','ph-write','ph-issue','ph-qc-write','ph-ui','ph
 const MODS=ORDER.slice(6);
 // QC5, a deliberate change: Afloat POs sits right after PO Queue in the shell's registry (managers + Faizan)
 const TABS=['overview','queue','afloat','calendar','cutting','monitor','reports','masters','standards','settings','instructions'];
-const FLOOR_ONLY=['registry','patterns','fabric'];   // WP-15: hosted classic pages, the cutting floor's tabs only
+const FLOOR_ONLY=['registry','fabric'];   // WP-15: hosted classic pages, the cutting floor's tabs only
 const ALL_TABS=TABS.concat(FLOOR_ONLY);
 const USERS={
   afnan:{uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'},ammar:{uid:'u-ammar',u:'ammar',name:'Ammar',role:'owner'},
@@ -81,15 +81,15 @@ module.exports=async function(){
   s.section('the shell with ALL the modules loaded');
   const M=mk('afnan');
   const ids=M.a.run('JSON.stringify(PH_TABS.map(t=>t.id))');
-  s.eq('PH_TABS is the eleven plus the three floor-only tabs, in the rail order',ids,J(ALL_TABS));
+  s.eq('PH_TABS is the eleven plus the two floor-only tabs, in the rail order',ids,J(ALL_TABS));
   s.ok('every tab\'s render was replaced by a module (none is still the shell\'s placeholder)',M.a.run('PH_TABS.map(t=>t.render)').every((r,i)=>r!==M.renders0[i]));
-  s.ok('the modules added no tab beyond the fourteen',M.a.run('PH_TABS.length')===14);
+  s.ok('the modules added no tab beyond the thirteen',M.a.run('PH_TABS.length')===13);
   for(const u of ['afnan','ammar','mustafa']){
     const T=mk(u);
     s.eq(u+': all eleven tabs',T.a.run('JSON.stringify(phTabsFor().map(t=>t.id))'),J(TABS));
   }
   const U=mk('uzaib');
-  s.eq("uzaib (Kashif): EXACTLY Overview, PO Queue, Today's Cutting, PO Registry, Pattern updates, Fabric Inventory",U.a.run('JSON.stringify(phTabsFor().map(t=>t.id))'),J(['overview','queue','cutting','registry','patterns','fabric']));
+  s.eq("uzaib (Kashif): EXACTLY Overview, PO Queue, Today's Cutting, PO Registry, Fabric Inventory",U.a.run('JSON.stringify(phTabsFor().map(t=>t.id))'),J(['overview','queue','cutting','registry','fabric']));
   s.ok('uzaib cannot go to Calendar, Monitor, Reports, Masters, Standards or Settings',['calendar','monitor','reports','masters','standards','settings','instructions'].every(t=>U.a.run('phGoTab('+J(t)+')')===false));
   s.ok('uzaib can go to PO Queue and Today\'s Cutting',U.a.run('phResolveTab("queue","uzaib").id')==='queue'&&U.a.run('phResolveTab("cutting","uzaib").id')==='cutting');
   s.ok('PO Queue is PH_ROLE_ALL in the shell itself (coherent without the module)',(()=>{const T=mk('uzaib',n=>n==='ph-ui'?read('js/ph-ui.js'):'');return T.a.run('JSON.stringify(phTabsFor().map(t=>t.id))')===J(['overview','queue','cutting']);})());
