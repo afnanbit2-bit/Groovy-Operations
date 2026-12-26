@@ -1164,6 +1164,23 @@
 - New `?v=` tags: js/shopify.js (changed on both sides) and css/main.css (our change had kept main's tag).
 - Checked, no code change needed: `_plibLoad`, `_plibRun`, `_plibRan`, `_plibD`, `_plibModel` keep their meaning after the split into `_plibOpenCopy` / `_plibRead`; nothing in js/shopify.js or js/stock-*.js used Pattern Hub, `patternId` or `needsPattern`.
 
+## Rules size: compiled size calculated before the approval, `lists` transform (26 Dec 2026, branch local/rule)
+### Goal
+- Request 20261226-1013utc-afnan-stdcosts was refused by Google at 257,904 B compiled (cap 256,000 B). Make room without changing who can do what; never ask for an approval of a text that cannot fit.
+### Decisions
+- Compiled size is calculable: the compiler's tree without source positions except one per allow, + 8 B. Exact on all 3 refusals (272,411 / 256,960 / 257,904). Live dc0c49a2 = 255,762 B: 238 B free.
+- New transform `lists`: only field-name lists of 8+ items, never a list of people, become `sp('a,b')`; proven by the publisher on every run. 93 lists on live, -5,337 B. `diet` stays as the bigger step (-11,779 B).
+- Node ceiling 19,500 -> 19,300, only the second guard now.
+### Files touched
+- tools/rules/csize.js (calculation), tools/rules/CompiledSize.java (reference, Google's compiler), tools/rules/tierA.js (`LONG`), tools/rules/publish/{lib,patch,publish}.js (gate `SIZE_CAP` at the preview, warning under 1,000 B), publish/test/size.unit.test.js, workflow, protocol + README docs.
+### Gotchas
+- After `lists` is live, drafts whose anchors hold a long `['a','b',...]` list stop with CONFLICT: take anchors from `live/LATEST.rules`.
+- The repo's `firestore.rules` is NOT live and could not be published as it stands: 285,185 B compiled.
+- When the repo's `firestore.rules` takes the new live text: the checks that read key lists out of the TEXT (`rules-emulator-poflow.js` "exactly the test table", `rules-emulator-gatepass-b.js` "Z: every key", tests/gp-rules-lists.test.js) must expand `sp('a,b')` first (`tools/rules/unsp.js`).
+- The GitHub variable `RULES_MAX_NODES`, if set, overrides the new default.
+### Next
+- This code must be on main BEFORE the new costs request (it names the transform `lists`).
+
 ## /stock/ said "Closed." to a signed-in owner (26 Dec 2026, sw v529)
 ### Decisions
 - Cause: hide and show while the page still starts (`me` = null) ran `allowed()`, which took null for "signed out" and shut the page; the start then drew the saved rows over it and wiped the message.

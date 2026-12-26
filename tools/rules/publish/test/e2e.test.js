@@ -26,7 +26,7 @@ const candFile = file('cand.rules', '// a header comment the strip removes\n' + 
 async function run(name, env, behaviour, check) {
   const m = await mock.start({ liveContent: liveText, publicKey, clientEmail: EMAIL, behaviour, userToken: 'ya29.user-token-of-the-owner' });
   const out = path.join(tmp, name.replace(/\W+/g, '_'));
-  const e = Object.assign({ PATH: process.env.PATH, FIREBASE_RULES_SA_KEY: KEY, RULES_API_BASE: m.base, GOOGLE_TOKEN_URL: m.base + '/token', OUT_DIR: out, AST_TOOL: AST, MAX_NODES: '999999',
+  const e = Object.assign({ PATH: process.env.PATH, FIREBASE_RULES_SA_KEY: KEY, RULES_API_BASE: m.base, GOOGLE_TOKEN_URL: m.base + '/token', OUT_DIR: out, AST_TOOL: AST, MAX_NODES: '999999', MAX_COMPILED: '999999',
     MODE: 'publish', CANDIDATE_FILE: candFile, EXPECTED_LIVE_MD5: liveMd5, EXPECTED_CANDIDATE_MD5: candMd5, WHO: 'e2e test', WHAT: 'self test | pipe' }, env);
   const r = await new Promise(res => { const c = cp.spawn(process.execPath, [path.join(__dirname, '..', 'publish.js')], { env: e }); let o = ''; c.stdout.on('data', d => { o += d; }); c.stderr.on('data', d => { o += d; }); c.on('close', code => res({ code, out: o })); });
   m.server.close();
