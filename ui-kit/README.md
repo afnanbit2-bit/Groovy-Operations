@@ -25,13 +25,17 @@ npm run typecheck && npm run lint
   Urdu / right-to-left not tried; not tested on a real phone.
 - **Node:** 20.19 or newer (Vite 8). Netlify and CI use `20`, which resolves to the latest 20.x.
 
-## Follow-up: netlify.toml and CI (apply after PR 220 merges, not in this PR)
+## Follow-up: netlify.toml and CI (PR 220 is merged; apply as a separate change, not in this PR)
 
-1. `netlify.toml`, `[build] command`: append the kit build after the portal (portal command stays as it is). Result:
+1. `netlify.toml`, `[build] command`: keep the current line (portal build, then the `minify-site` step) and append the kit build at the
+   very end, after the final `rm -rf node_modules`. Against `origin/main` of 26 Dec 2026 (555923c2) the result is exactly:
 
 ```toml
-command = "node scripts/write-version.mjs && cd hrm-portal && npm ci --no-audit --no-fund && npm run build && rm -rf node_modules && cd ../ui-kit && npm ci --no-audit --no-fund && npm run build && rm -rf node_modules"
+command = "node scripts/write-version.mjs && cd hrm-portal && npm ci --no-audit --no-fund && npm run build && (node ../scripts/minify-site.mjs || echo 'minify-site stopped: files served as they are') && rm -rf node_modules && cd ../ui-kit && npm ci --no-audit --no-fund && npm run build && rm -rf node_modules"
 ```
+
+   Re-read the line on `main` before applying; if it has changed again, append the same ` && cd ../ui-kit && ... && rm -rf node_modules` tail.
+   The kit build is outside the `||`, so a failing kit build fails the deploy.
 
 2. `netlify.toml`, add these two header blocks (next to the `/hrm/assets/*` ones). The manifest is revalidated, hashed files are immutable:
 

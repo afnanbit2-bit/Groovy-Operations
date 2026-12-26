@@ -128,14 +128,12 @@ module.exports = async function () {
   s.ok('the build writes kit/manifest.json', /manifest\.json/.test(read('ui-kit/vite.config.ts')) && /\.\.\/kit/.test(read('ui-kit/vite.config.ts')));
 
   s.section('5 wiring');
-  const idx = read('index.html'), sw = read('sw.js'), toml = read('netlify.toml'), ign = read('.gitignore');
+  const idx = read('index.html'), sw = read('sw.js'), ign = read('.gitignore');
   s.ok('script tag in index.html', /<script src="\/js\/kit-mount\.js\?v=/.test(idx));
   s.ok('precache entry in sw.js', /'\/js\/kit-mount\.js'/.test(sw));
   s.ok('sw.js lets /kit/ go to the network and does not precache it', /isUiKit\(url\)\) return/.test(sw) && !/PRECACHE_URLS[\s\S]*'\/kit\//.test(sw.slice(sw.indexOf('PRECACHE_URLS'), sw.indexOf('];', sw.indexOf('PRECACHE_URLS')))));
-  const cmd = (/command = "([^"]+)"/.exec(toml) || [])[1] || '';
   const rd = read('ui-kit/README.md');   // netlify.toml and tests.yml are NOT edited in this PR; the exact change is documented as a follow-up
-  s.ok('README documents the netlify build line to apply after PR 220 (kit after portal, chained with &&)', /command = "[^"]*rm -rf node_modules && cd \.\.\/ui-kit && npm ci --no-audit --no-fund && npm run build && rm -rf node_modules"/.test(rd) && !/\|\|/.test((/command = "([^"]+)"/.exec(rd) || [])[1] || ''));
-  s.ok('the kit build is not behind an || (cannot fail quietly)', !/\|\|/.test(cmd));
+  s.ok('README documents the netlify build line to apply after PR 220 (kit after portal, chained with &&)', /&& rm -rf node_modules && cd \.\.\/ui-kit && npm ci --no-audit --no-fund && npm run build && rm -rf node_modules"\n/.test(rd) && !/\|\|[^"]*&& cd \.\.\/ui-kit/.test(rd.replace(/\(node[^)]*\)/, '')));
   s.ok('README documents the /kit/ headers: manifest revalidated, hashed files immutable', /for = "\/kit\/manifest\.json"[\s\S]*?max-age=0, must-revalidate/.test(rd) && /for = "\/kit\/\*"[\s\S]*?immutable/.test(rd));
   s.ok('/kit/ build output is git-ignored', /^\/kit\/$/m.test(ign));
   s.ok('ui-kit/node_modules is git-ignored', /^node_modules\/$/m.test(ign));

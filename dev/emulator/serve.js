@@ -15,7 +15,7 @@ function start(port) {
     let p = decodeURIComponent((req.url || '/').split('?')[0]);
     let f = path.normalize(path.join(ROOT, p));
     if (!f.startsWith(ROOT + path.sep) && f !== ROOT) { res.writeHead(403); return res.end('no'); }
-    if (/(^|[\\/])\.git([\\/]|$)|[\\/]\.cache[\\/]/.test(f)) { res.writeHead(404); return res.end('no'); }
+    if (/(^|[\\/])\.git([\\/]|$)/.test(f)) { res.writeHead(404); return res.end('no'); }
     let st; try { st = fs.statSync(f); } catch (e) { st = null; }
     if (st && st.isDirectory()) { f = path.join(f, 'index.html'); try { st = fs.statSync(f); } catch (e) { st = null; } }
     if (!st) { if (path.extname(p)) { res.writeHead(404); return res.end('not found'); } f = path.join(ROOT, 'index.html'); }

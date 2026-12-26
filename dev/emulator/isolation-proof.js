@@ -6,7 +6,7 @@
      node dev/emulator/isolation-proof.js --inject-live the same page, then DELIBERATELY calls 4 live addresses: this MUST FAIL
                                                        (exit 1, PROOF FAILED), showing the detector catches them (all still blocked)
    Needs: the emulators running (node dev/emulator/start.js) and seeded (node dev/emulator/seed.js --small),
-   and the SDK cache (node dev/emulator/fetch-sdk.js). Exit 0 = pass, 1 = fail. */
+   Exit 0 = pass, 1 = fail. */
 const { launch } = require('./isolation');
 const { start } = require('./serve');
 const SELF = process.argv.includes('--inject-live');
@@ -44,7 +44,6 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   } finally { await iso.close(); srv.close(); }
   const live = iso.report.liveAttempts, other = iso.report.attempts.filter(a => !a.live);
   console.log('app mode: ' + envMode + ' | emulator bar shown: ' + emuBar + ' | signed in as fake owner: ' + signedIn);
-  console.log('Firebase SDK files served from local cache: ' + iso.report.servedFromCache.length);
   console.log('outside requests attempted and BLOCKED: ' + iso.report.attempts.length + ' (live Firebase/Google/Cloudinary/Netlify: ' + live.length + ')');
   live.forEach(a => console.log('  LIVE  ' + a.host + '  [' + a.how + ']  ' + a.url.slice(0, 90)));
   other.forEach(a => console.log('  other ' + a.host + '  [' + a.how + ']'));
