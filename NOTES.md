@@ -1010,3 +1010,25 @@
 - Same results as the preview for its 421 products, except pieces already sold but not delivered (13 products) and dead stock (60 days instead of "since 1 Nov").
 ### Next
 - Screens (Make next, Sell off, Today), then retire the old restock rules in one change.
+
+## Make next and Sell off in Inventory Intel, step 2: the screens (26 Dec 2026, branch claude/project-thread-gftsm0, sw v524)
+### Goal
+- The two sections inside Inventory Intel on the shared calculator. Next: Today's four lines, then retire the old restock rules in one change.
+### Decisions
+- Owner: the lists live INSIDE Inventory Intel; the Product Library keeps product details and approval.
+- Seen by Afnan, Ammar, Mustafa only (`plibCanEdit`). Selling price only, no cost anywhere.
+- Rail count: Make next = This season; Sell off = Left at season end + Over 6 months.
+- Old Restock card and lists stay, with one line to Make next.
+### Files touched
+- New: js/stock-plan.js (`stkpSectionHtml`, `stkpPaint`, `stkpRoute`, `stkpKey`, `stkpNavCount`, `stkpCan`), tests/stock-plan-screens.test.js.
+- js/shopify.js: `_SI_SECTIONS` + make, sell; `_siPlanCan`, `_siPlanIs`, `_siSections`, `_siPlanLine`; `_SI_TK_HASH`; `_siTkConsumeHash`; `_SI_FULL_SECTIONS`; `_siIgRepaint`; `_siTkKey`.
+- css/main.css (`.stkp-*`, after the takeover block), index.html, sw.js (still v524), tests/smoke-layout.js, three shopify-* suites, docs/claude/inventory-intel.md.
+### Gotchas
+- Do not put a microtask-only loop in a test break (a read that restarts itself hangs the runner).
+- `#inventory/..` addresses with other characters do not match and are ignored.
+- The first open on a device without sizes in its stock history starts one full read (flag `groovy-stkp-fullread`).
+- Review page for the owner is built outside the repo: `node /tmp/review-src/build.js` writes /tmp/review (real data, never commit it).
+### Done
+- On the snapshot of 25 Dec: 62 products, 5,817 pieces, careful 3,852; Sell off 77 and 22.
+### Next
+- Not checked: live data, a real phone. Owner still has to say yes to the suggested defaults in `STK`.
