@@ -62,6 +62,7 @@ async function checks(si,sp){
   const h=await X({session:P,hist:'idle'});h.R('_siHistState="error"');const hp=h.R('_siRestockPlan(_siRestockState(),"'+DAY+'")');
   o['the stock history cannot be read: said with Retry, and the bell row says it, never silence']=/Restock count not ready: the stock history could not be read/.test(txt(h.R('_siRestockCardHtml()')))&&/stkp-retry-hist/.test(h.R('_siRestockCardHtml()'))&&hp.length===1&&/not ready/.test(hp[0].title);
   h.R('_siHistState="loading"');o['still loading: no row is written yet']=(await h.R('_siRestockRaise()')).skipped==='loading';
+  o['a count that is not split by size says so, in words']=/<small>by size not known<\/small>/.test(d.R('_siRestockRowHtml({code:"X1",name:"x",make:5,sizes:[{z:"S",make:null}]})'));
   // ── people without Make next ──
   let ok=true,units=true;
   for(const s of [DAN,UMA]){const u=await X({session:s}),x=u.R('_siNaSectionHtml()'),t=u.R('_siOverviewAttnTiles()');

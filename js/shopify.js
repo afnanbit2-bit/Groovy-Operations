@@ -5741,7 +5741,7 @@ function _siRestockSnapshot(st){ // per-device record of what was computed (as-o
 }
 function _siRestockRowHtml(it){
   const lost=it.lostDay>0&&!_siMoneyHidden()?`, losing up to ${_siPKR(Math.round(it.lostDay))} a day`:'';
-  return`<li><a href="#inventory/make/now/p/${encodeURIComponent(it.code)}"><b>${_siEsc(it.code)}</b> ${_siEsc(it.name)}</a><strong>${_siNaPcs(it.make)}</strong><small>${_siEsc(stkpMakeSizes(it)+lost+(it.onOrder>0?', '+it.onOrder+' on open POs taken off':''))}</small></li>`;
+  return`<li><a href="#inventory/make/now/p/${encodeURIComponent(it.code)}"><b>${_siEsc(it.code)}</b> ${_siEsc(it.name)}</a><strong>${_siNaPcs(it.make)}</strong><small>${_siEsc((stkpMakeSizes(it)||'by size not known')+lost+(it.onOrder>0?', '+it.onOrder+' on open POs taken off':''))}</small></li>`;
 }
 function _siRestockCardHtml(){
   if(!_siPlanCan())return'';
@@ -5765,7 +5765,7 @@ function _siRestockCardHtml(){
 function _siRestockPlan(st,day){
   const {b,rows,T}=st,blind=st.blind||[],w=(n,a,c)=>n+' '+(n===1?a:c),more=(n)=>n>_SI_RESTOCK_TOP?'; +'+(n-_SI_RESTOCK_TOP)+' more':'',top=(l,f)=>l.slice(0,_SI_RESTOCK_TOP).map(f).join('; ')+more(l.length);
   const say=[];
-  if(rows.length)say.push((b.ready?'':'Counted so far: ')+top(rows,it=>`${it.code} ${it.name}: make ${it.make} (${stkpMakeSizes(it)})`));
+  if(rows.length)say.push((b.ready?'':'Counted so far: ')+top(rows,it=>`${it.code} ${it.name}: make ${it.make} (${stkpMakeSizes(it)||'by size not known'})`));
   if(blind.length)say.push('Empty and selling, season missing: '+top(blind,x=>`${x.code} ${x.name} (${x.out.map(z=>z.z).join(', ')})`));
   if(b.ready&&T.noSeason)say.push(b.why+', so not counted');
   if(!b.ready&&!say.length)say.push('No restock list can be made until this is mended');
