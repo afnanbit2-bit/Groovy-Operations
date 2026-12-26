@@ -1,0 +1,88 @@
+/* GRVY Studio tokens (light + dark), OKLCH. Source: design/drafts/grvy-theme-tokens.css (Studio blocks, copied unchanged).
+   SCOPED: every variable lives on .grvy-kit (the mount host), never on :root, so legacy CSS cannot see or change them.
+   Theme: the host carries data-theme="light|dark" (js/kit-mount.js copies it from <html data-theme>, which the legacy app owns).
+   Status colours (plan N3): green = cleared, yellow = pending or due, red = uncleared (late, short, overdue, failed).
+   Always shown with an icon and a word (colour never carries meaning alone). The Floor colorway is not in this package yet. */
+
+.grvy-kit[data-pal="studio"][data-theme="light"]{
+  --background: oklch(0.972 0 0);
+  --foreground: oklch(0.18 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.18 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.18 0 0);
+  --primary: oklch(0.2 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.94 0 0);
+  --secondary-foreground: oklch(0.2 0 0);
+  --muted: oklch(0.94 0 0);
+  --muted-foreground: oklch(0.46 0 0);
+  --accent: oklch(0.92 0 0);
+  --accent-foreground: oklch(0.2 0 0);
+  --destructive: oklch(0.42 0.18 25);
+  --destructive-foreground: oklch(0.99 0 0);
+  --border: oklch(0.88 0 0);
+  --input: oklch(0.6 0 0);
+  --ring: oklch(0.2 0 0);
+  --brand: oklch(0.62 0.15 40);
+  --brand-foreground: oklch(0.15 0 0);
+  --brand-text: oklch(0.47 0.14 38);
+  --destructive-soft: oklch(0.95 0.03 25);
+  --destructive-soft-foreground: oklch(0.4 0.15 25);
+  --warning: oklch(0.8 0.15 80);
+  --warning-foreground: oklch(0.2 0 0);
+  --warning-soft: oklch(0.96 0.05 88);
+  --warning-soft-foreground: oklch(0.42 0.09 70);
+  --success: oklch(0.52 0.12 155);
+  --success-foreground: oklch(0.99 0 0);
+  --success-soft: oklch(0.95 0.04 155);
+  --success-soft-foreground: oklch(0.38 0.09 155);
+  --chart-1: var(--foreground); --chart-2: var(--brand); --chart-3: oklch(0.55 0 0); --chart-4: var(--brand-text); --chart-5: var(--muted-foreground);
+  --sidebar: var(--card); --sidebar-foreground: var(--card-foreground); --sidebar-primary: var(--primary); --sidebar-primary-foreground: var(--primary-foreground); --sidebar-accent: var(--accent); --sidebar-accent-foreground: var(--accent-foreground); --sidebar-border: var(--border); --sidebar-ring: var(--ring);
+  --radius: 0.625rem;
+}
+
+.grvy-kit[data-pal="studio"][data-theme="dark"]{
+  --background: oklch(0.16 0 0);
+  --foreground: oklch(0.95 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.95 0 0);
+  --popover: oklch(0.23 0 0);
+  --popover-foreground: oklch(0.95 0 0);
+  --primary: oklch(0.93 0 0);
+  --primary-foreground: oklch(0.18 0 0);
+  --secondary: oklch(0.27 0 0);
+  --secondary-foreground: oklch(0.95 0 0);
+  --muted: oklch(0.26 0 0);
+  --muted-foreground: oklch(0.74 0 0);
+  --accent: oklch(0.3 0 0);
+  --accent-foreground: oklch(0.95 0 0);
+  --destructive: oklch(0.55 0.2 25);
+  --destructive-foreground: oklch(0.99 0 0);
+  --border: oklch(0.32 0 0);
+  --input: oklch(0.58 0 0);
+  --ring: oklch(0.9 0 0);
+  --brand: oklch(0.72 0.14 40);
+  --brand-foreground: oklch(0.15 0 0);
+  --brand-text: oklch(0.78 0.12 45);
+  --destructive-soft: oklch(0.28 0.07 25);
+  --destructive-soft-foreground: oklch(0.87 0.09 25);
+  --warning: oklch(0.82 0.15 80);
+  --warning-foreground: oklch(0.2 0 0);
+  --warning-soft: oklch(0.3 0.06 85);
+  --warning-soft-foreground: oklch(0.88 0.1 85);
+  --success: oklch(0.62 0.14 155);
+  --success-foreground: oklch(0.15 0 0);
+  --success-soft: oklch(0.28 0.06 155);
+  --success-soft-foreground: oklch(0.86 0.1 155);
+  --chart-1: var(--foreground); --chart-2: var(--brand); --chart-3: oklch(0.7 0 0); --chart-4: var(--brand-text); --chart-5: var(--muted-foreground);
+  --sidebar: var(--card); --sidebar-foreground: var(--card-foreground); --sidebar-primary: var(--primary); --sidebar-primary-foreground: var(--primary-foreground); --sidebar-accent: var(--accent); --sidebar-accent-foreground: var(--accent-foreground); --sidebar-border: var(--border); --sidebar-ring: var(--ring);
+  --radius: 0.625rem;
+}
+
+/* Status aliases: one place that says which token a status uses. */
+.grvy-kit{
+  --status-cleared: var(--success);   --status-cleared-soft: var(--success-soft);   --status-cleared-soft-foreground: var(--success-soft-foreground);
+  --status-pending: var(--warning);   --status-pending-soft: var(--warning-soft);   --status-pending-soft-foreground: var(--warning-soft-foreground);
+  --status-uncleared: var(--destructive); --status-uncleared-soft: var(--destructive-soft); --status-uncleared-soft-foreground: var(--destructive-soft-foreground);
+}

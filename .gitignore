@@ -46,3 +46,6 @@ migration-reports/
 
 # graphify's raw output: local only. The slimmed copy is code-map/graph.json (see code-map/README.md).
 graphify-out/
+
+# UI kit build output (ui-kit/ builds into /kit/ at deploy time; source is ui-kit/). Same pattern as /hrm/.
+/kit/

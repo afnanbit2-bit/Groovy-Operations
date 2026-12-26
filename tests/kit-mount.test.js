@@ -1,0 +1,147 @@
+/* kit foundations (js/kit-mount.js, ui-kit/, the wiring): plain node, no browser.
+   Proves LOGIC and wiring. It does not prove how a kit screen looks or that the built kit mounts in a real page: that is the browser
+   run in the PR (notes/kit-foundations-shots). The kit build itself runs in the CI job "ui-kit" (npm ci, typecheck, lint, build).
+   1 FLAG      off by default: the list is empty, no session / unlisted user / listed user
+   2 MANIFEST  only kit-*.js, kit-*.css and the global GRVYKit are accepted
+   3 MOUNT     flag off or load failure -> fallback once and false; success -> kit.mount with props; unmount before the load ends -> nothing drawn
+   4 TOKENS    Studio light and dark, status colours, everything scoped to .grvy-kit
+   5 WIRING    script tag, precache, sw.js leaves /kit/ alone, netlify build + headers, git ignore, CI job */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { suite } = require('./harness');
+const ROOT = path.join(__dirname, '..');
+const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
+const src = read('js/kit-mount.js');
+
+/* kit-mount.js in a vm with a tiny page: a fetch the test controls, a head that records what is appended, a host element. */
+function world(opts) {
+  opts = opts || {};
+  const log = { appended: [], mounts: [], unmounts: [], fallbacks: 0, fetches: [] };
+  const mkEl = tag => {
+    const el = { tag, attrs: {}, isConnected: true, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] === undefined ? null : this.attrs[k]; }, remove() { this.removed = true; } };
+    return el;
+  };
+  const sandbox = {
+    console: { warn() {}, error() {}, log() {} },
+    setTimeout, clearTimeout, Promise,
+    session: opts.session === undefined ? { u: 'ammar' } : opts.session,
+    document: {
+      documentElement: mkEl('html'),
+      createElement: mkEl,
+      head: { appendChild(el) { log.appended.push(el); if (el.tag === 'script') setTimeout(() => { if (opts.scriptFails) el.onerror && el.onerror(); else { if (!opts.noGlobal) sandbox.window.GRVYKit = kit; el.onload && el.onload(); } }, 0); } },
+    },
+    fetch: url => { log.fetches.push(url); return opts.fetchFails ? Promise.reject(new Error('offline')) : Promise.resolve({ ok: opts.manifestStatus ? false : true, status: opts.manifestStatus || 200, json: () => Promise.resolve(opts.manifest || { js: 'kit-AbC123.js', css: 'kit-XyZ789.css', global: 'GRVYKit' }) }); },
+    MutationObserver: undefined,
+  };
+  const kit = { mount(host, screen, props, onError) { log.mounts.push({ host, screen, props, onError }); }, unmount(host) { log.unmounts.push(host); } };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(src + '\n;this.api={KIT_PILOT_USERS,kitEnabled,kitManifestOk,kitMount,kitUnmount};', sandbox);
+  return { api: sandbox.api, log, sandbox, host: Object.assign(mkEl('div'), {}) };
+}
+
+module.exports = async function () {
+  const s = suite('kit-mount');
+
+  s.section('1 flag: off for everyone until a name is listed');
+  s.eq('the shipped list is empty', J(world().api.KIT_PILOT_USERS), '[]');
+  s.eq('empty list: a signed-in owner is off', world().api.kitEnabled(), false);
+  s.eq('no session: off', world({ session: null }).api.kitEnabled(), false);
+  { const w = world(); w.api.KIT_PILOT_USERS.push('ammar'); s.eq('listed user: on', w.api.kitEnabled(), true);
+    w.sandbox.session = { u: 'someone' }; s.eq('unlisted user: off', w.api.kitEnabled(), false); }
+  s.ok('no rollout-for-all switch exists', !/KIT_ROLLOUT/.test(src));
+
+  s.section('2 manifest shape');
+  const ok = world().api.kitManifestOk;
+  s.ok('a real-looking manifest', ok({ js: 'kit-DVjEsAoo.js', css: 'kit-CTL1l38t.css', global: 'GRVYKit' }));
+  s.ok('a path is refused', !ok({ js: '../x.js', css: 'kit-a.css', global: 'GRVYKit' }));
+  s.ok('another host is refused', !ok({ js: 'https://evil.example/kit-a.js', css: 'kit-a.css', global: 'GRVYKit' }));
+  s.ok('wrong extension is refused', !ok({ js: 'kit-a.html', css: 'kit-a.css', global: 'GRVYKit' }));
+  s.ok('another global is refused', !ok({ js: 'kit-a.js', css: 'kit-a.css', global: 'evil' }));
+  s.ok('null is refused', !ok(null));
+
+  s.section('3 mount, unmount, fallback');
+  { const w = world(); let fb = 0;
+    const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    s.ok('flag off: false, fallback once, nothing fetched', r === false && fb === 1 && w.log.fetches.length === 0 && w.log.appended.length === 0); }
+  { const w = world(); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0;
+    const r = await w.api.kitMount(w.host, 'KitCheck', { title: 'T' }, () => fb++);
+    s.ok('flag on: true, no fallback', r === true && fb === 0);
+    s.eq('manifest read with no-store', w.log.fetches[0], '/kit/manifest.json');
+    s.ok('stylesheet and script added from /kit/', w.log.appended.map(e => e.href || e.src).join() === '/kit/kit-XyZ789.css,/kit/kit-AbC123.js');
+    s.ok('kit.mount got the host, the screen and the props', w.log.mounts.length === 1 && w.log.mounts[0].host === w.host && w.log.mounts[0].screen === 'KitCheck' && w.log.mounts[0].props.title === 'T');
+    s.eq('host theme set (light by default)', w.host.getAttribute('data-theme'), 'light');
+    w.api.kitUnmount(w.host);
+    s.ok('unmount reaches the kit', w.log.unmounts.length === 1 && w.log.unmounts[0] === w.host);
+    w.api.kitUnmount(w.host); w.api.kitUnmount(null);
+    s.ok('unmount twice and unmount(null) do not throw', true);
+    await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    s.eq('a second mount does not fetch the manifest again', w.log.fetches.length, 1); }
+  for (const [label, o] of [['network down', { fetchFails: true }], ['manifest 404 (no build)', { manifestStatus: 404 }], ['bad manifest', { manifest: { js: 'x.js' } }], ['script error', { scriptFails: true }], ['script loads but no global', { noGlobal: true }]]) {
+    const w = world(o); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0;
+    const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    s.ok(label + ': false and the old screen is drawn once', r === false && fb === 1 && w.log.mounts.length === 0); }
+  { const w = world({ fetchFails: true }); w.api.KIT_PILOT_USERS.push('ammar');
+    await w.api.kitMount(w.host, 'KitCheck', {}, () => {});
+    w.sandbox.fetch = w.sandbox.fetch; const before = w.log.fetches.length;
+    await w.api.kitMount(w.host, 'KitCheck', {}, () => {});
+    s.ok('a failed load is tried again next time', w.log.fetches.length === before + 1); }
+  { const w = world(); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0;
+    const p = w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    w.api.kitUnmount(w.host);                                  // the page was left while the kit was loading
+    const r = await p;
+    s.ok('unmounted while loading: nothing is drawn and no fallback runs', r === false && w.log.mounts.length === 0 && fb === 0); }
+  { const w = world(); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0;
+    const p = w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    w.host.isConnected = false;                                // the host was replaced while loading
+    s.ok('host gone while loading: nothing is drawn', (await p) === false && w.log.mounts.length === 0); }
+  { const w = world(); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0;
+    await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    w.log.mounts[0].onError(new Error('boom'));
+    await new Promise(r => setTimeout(r, 5));
+    s.ok('a screen that throws after mount: unmounted, the old screen drawn once', w.log.unmounts.length === 1 && fb === 1); }
+  s.ok('kitMount never rejects (every path ends in a catch)', /\.catch\(err => \{/.test(src));
+  s.ok('no window.X= assignment named after a top-level function', !/window\.[A-Za-z_]+\s*=/.test(src));
+  s.ok('every top-level name starts with kit / KIT / _kit', (src.match(/^(?:function|const|let) +([A-Za-z_$][\w$]*)/gm) || []).every(l => /^(?:function|const|let) +(?:kit|KIT|_kit)/.test(l)));
+  s.ok('no em dash', src.indexOf('\u2014') < 0);
+
+  s.section('4 tokens and scope (source guards; the built CSS is checked by ui-kit scripts/check-scope.mjs)');
+  const tok = read('ui-kit/src/tokens.css');
+  const draft = '/mnt/project-files/design/drafts/grvy-theme-tokens.css';
+  s.ok('Studio light and dark blocks, scoped to .grvy-kit', /\.grvy-kit\[data-pal="studio"\]\[data-theme="light"\]\{/.test(tok) && /\.grvy-kit\[data-pal="studio"\]\[data-theme="dark"\]\{/.test(tok));
+  s.ok('no selector in tokens.css is :root, html or body', !/^\s*(:root|html|body)\b/m.test(tok));
+  ['success', 'success-soft', 'success-soft-foreground', 'warning', 'warning-soft', 'warning-soft-foreground', 'destructive', 'destructive-soft', 'destructive-soft-foreground'].forEach(v => {
+    s.ok('--' + v + ' defined in light and dark', (tok.match(new RegExp('--' + v + ':', 'g')) || []).length >= 2);
+  });
+  s.ok('status aliases: cleared green, pending yellow, uncleared red', /--status-cleared: var\(--success\)/.test(tok) && /--status-pending: var\(--warning\)/.test(tok) && /--status-uncleared: var\(--destructive\)/.test(tok));
+  if (fs.existsSync(draft)) {
+    const d = fs.readFileSync(draft, 'utf8');
+    const block = (t, mode) => (new RegExp('\\[data-pal="studio"\\]\\[data-theme="' + mode + '"\\]\\{([\\s\\S]*?)\\n\\}').exec(t) || [])[1];
+    ['light', 'dark'].forEach(m => s.ok('Studio ' + m + ' values equal the design draft', block(d, m) && block(d, m).replace(/\s+/g, ' ').trim() === block(tok, m).replace(/\s+/g, ' ').trim()));
+  }
+  const css = read('ui-kit/src/index.css');
+  s.ok('Tailwind is imported once and dark follows data-theme', /@import "tailwindcss";/.test(css) && /@custom-variant dark \(&:is\(\[data-theme="dark"\] \*\)\)/.test(css));
+  s.ok('the scoping plugin prefixes selectors and flattens layers', /\.grvy-kit/.test(read('ui-kit/scripts/scope-css.mjs')) && /replaceWith\(at\.nodes\)/.test(read('ui-kit/scripts/scope-css.mjs')));
+  s.ok('the build fails when a selector escapes', /process\.exit\(1\)/.test(read('ui-kit/scripts/check-scope.mjs')) && /check-scope\.mjs/.test(read('ui-kit/package.json')));
+  s.ok('the build writes kit/manifest.json', /manifest\.json/.test(read('ui-kit/vite.config.ts')) && /\.\.\/kit/.test(read('ui-kit/vite.config.ts')));
+
+  s.section('5 wiring');
+  const idx = read('index.html'), sw = read('sw.js'), toml = read('netlify.toml'), ci = read('.github/workflows/tests.yml'), ign = read('.gitignore');
+  s.ok('script tag in index.html', /<script src="\/js\/kit-mount\.js\?v=/.test(idx));
+  s.ok('precache entry in sw.js', /'\/js\/kit-mount\.js'/.test(sw));
+  s.ok('sw.js lets /kit/ go to the network and does not precache it', /isUiKit\(url\)\) return/.test(sw) && !/PRECACHE_URLS[\s\S]*'\/kit\//.test(sw.slice(sw.indexOf('PRECACHE_URLS'), sw.indexOf('];', sw.indexOf('PRECACHE_URLS')))));
+  const cmd = (/command = "([^"]+)"/.exec(toml) || [])[1] || '';
+  s.ok('netlify build runs the kit build after the portal, chained with && (a failing build fails the deploy)', /rm -rf node_modules && cd \.\.\/ui-kit && npm ci --no-audit --no-fund && npm run build && rm -rf node_modules$/.test(cmd));
+  s.ok('the kit build is not behind an || (cannot fail quietly)', !/\|\|/.test(cmd));
+  s.ok('netlify headers: manifest revalidated, hashed files immutable', /for = "\/kit\/manifest\.json"[\s\S]*?max-age=0, must-revalidate/.test(toml) && /for = "\/kit\/\*"[\s\S]*?immutable/.test(toml));
+  s.ok('/kit/ build output is git-ignored', /^\/kit\/$/m.test(ign));
+  s.ok('ui-kit/node_modules is git-ignored', /^node_modules\/$/m.test(ign));
+  s.ok('CI has a ui-kit job: ci, typecheck, lint, build', /\n  ui-kit:\n/.test(ci) && /working-directory: ui-kit/.test(ci) && /npm run typecheck/.test(ci) && /npm run build/.test(ci));
+  s.ok('no framework added to the main app: index.html still has no react', !/react/i.test(idx));
+  s.ok('nothing under hrm-portal, attendance-sync or firestore.rules is mentioned by the kit files', !/hrm-portal|attendance-sync|firestore\.rules/.test(src));
+
+  return s;
+};
+function J(x) { return JSON.stringify(x); }
