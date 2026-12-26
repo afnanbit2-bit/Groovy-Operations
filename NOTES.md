@@ -1079,6 +1079,7 @@
 ### Files touched
 - js/shopify.js: `legacy` on a row (`_siPoRow`, `_siPoClean`), third argument `plan` of `_siPoCalc` / `_siPoOpenFor`, `_siPoList` always with it. js/stock-plan-data.js: `oldPos`. js/stock-plan.js: row chip, `_stkpPoSays`, `_stkpOld`, `_stkpHow`.
 - Tests: shopify-po-live, stock-plan-data, shopify-on-order, stock-plan-screens, smoke-layout.
+- stock-plan-screens (26 Dec): the planted break "the check has no limit of its own" was missed on a SLOW run (library read over 60 ms). The library checks now wait until it is idle and count its reads; no clock in the break.
 ### Gotchas
 - The row chip leaves out old-style POs of 45 days or more and finished ones; the line under the lists leaves out finished ones only.
 ### Next
