@@ -1108,3 +1108,13 @@
 - Conflicts only in index.html and sw.js: Pattern Hub's script tag and precache entry stay out, the three `stock-*` files load after js/product-library-load.js. `CACHE_VERSION` v525 + v527 -> v528.
 - New `?v=` tags: js/shopify.js (changed on both sides) and css/main.css (our change had kept main's tag).
 - Checked, no code change needed: `_plibLoad`, `_plibRun`, `_plibRan`, `_plibD`, `_plibModel` keep their meaning after the split into `_plibOpenCopy` / `_plibRead`; nothing in js/shopify.js or js/stock-*.js used Pattern Hub, `patternId` or `needsPattern`.
+
+## /stock/ said "Closed." to a signed-in owner (26 Dec 2026, sw v529)
+### Decisions
+- Cause: hide and show while the page still starts (`me` = null) ran `allowed()`, which took null for "signed out" and shut the page; the start then drew the saved rows over it and wiped the message.
+- `allowed()` shuts nothing while `me` is null; the start looks at the gate itself. `me` is now set before the first saved row is drawn, so a lock or sign-out flag from another tab shuts the page also in that moment.
+- `hideRows()` also resets `held`: with the page scrolled down, the emptied list jumped to the top, the scroll listener drew again and wiped the reason under "Closed.".
+### Files touched
+- stock/app.js (+ version numbers in stock/index.html, stock/sw.js), sw.js, tests/stock-page.test.js (start of the page on a stand-in screen).
+### Gotchas
+- Not from this page's gate, was there before: a sign-out in the app in the same moment as /stock/ opens (about 100 to 150 ms, bench only) can be undone: the kept user is on the device again and the app is signed in again. Probably Firebase writing back the user it had just read (hypothesis, unverified). Not repaired.
