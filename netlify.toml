@@ -119,9 +119,10 @@
 [functions."shopify-sync-background"]
   schedule = "*/15 * * * *"
 
-# 7:50pm UTC = 00:50 PKT - night job of the live sync (year records, pace). Does nothing unless SX_RUN = "1".
+# Every hour at :50 - night job of the live sync (year records, pace), due at 00:50 PKT = 19:50 UTC; the other calls find it done
+# and return. Does nothing unless SX_RUN = "1".
 [functions."shopify-sync-night-background"]
-  schedule = "50 19 * * *"
+  schedule = "50 * * * *"
 
 # ── HRM portal gate (edge) ──────────────────────────────────────
 # Runs BEFORE redirects, headers and static files. Only a request carrying a valid signed hrm_gate cookie whose role

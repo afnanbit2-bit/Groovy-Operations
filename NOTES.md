@@ -842,8 +842,30 @@
 - Shopify ignores a filter it does not understand with only a warning: the client treats that as an error.
 ### Next
 - Owner: merge, `SX_RUN=probe` + redeploy, read shopify_sync_meta/sx_probe, then `SX_RUN=1`. Then plan steps 5 to 9.
-- Shopify live sync review (25 Dec 2026): repair now waits for the runs to catch up and is saved every 2 min (`redo_to`); `bad` keeps 500, 20 retried a run; night job lists odd orders; same-second change is read again.
+- Shopify live sync review (25 Dec 2026): repair now waits for the runs to catch up and is saved every 2 min (`redo_to`); `bad` keeps 500 (since 26 Dec: all), 20 retried a run; night job lists odd orders; same-second change is read again.
 - Not checked: real Shopify cost, Netlify, live Firestore.
+
+## Shopify live sync, gaps closed (26 Dec 2026, branch claude/sync-gaps-core)
+### Goal
+- Close the gaps of the test plan before anything goes live. Still hidden, `SX_RUN` off; no screen, js/, sw.js or rules change, no writes to Shopify.
+### Decisions
+- Order text format 2: price paid and edit times. An added piece is sold on the order's day, leaves the stock on the edit's day (`A`).
+- Night job called hourly, reads 50 h of changes, counts late orders; names job retried alone.
+- Night balances every old closing whose window holds a changed day record, not "the last 3 days": right for any lag, day 8 and day 35 too.
+- Return rate stays 13.4% (misses the 3% mark); the stock page works out and shows the range; no code for it in the job, not saved in `pace`.
+- Orders that do not add up: `bad` keeps ALL ids (was 500, the rest lost); over 500 it is said in `sync_err`; stock never stops for them; 20 asked again a run.
+- An added piece of an edit = actionType ORDER only. Before changing an old OTHER row the night asks Shopify if the size still exists (it may be deleted since the last run).
+- Exchanges: parcel and original both count in the pace (up to 2.5% double), only the original in orders and money.
+### Files touched
+- netlify/lib/{shopify-gql,sx-count,sx-sync,sx-probe}.js; new sx-money.js (not switched in), sx-catalog.js (names); netlify/functions/shopify-sync-night-background.js; tests/shopify-live-sync, sx-money, sx-catalog, sx-fake.js, fixtures; docs/claude/shopify-live-sync.md.
+### Gotchas
+- `Exchange_order` parcels DO move stock: a TU correction 2 to 10 s later, without an order number. Looking the history up by order id finds nothing.
+- The probe must run on the NEW version (`order_v2` and `agree` = ok) before `SX_RUN=1`.
+- Never count edit pieces at the order's time: balancing a day again then makes false OTHER rows (the 66 of the first simulator).
+- A deleted size vanishes from its orders in Shopify: old OTHER rows of such a size are kept, not made again.
+- Full app speed (what would cut its opens): project files `sync-plan/gap-results/page/full-app-speed.md`, look only, nothing changed.
+### Next
+- Official test round on this commit, then owner: merge, `SX_RUN=probe` + redeploy, read sx_probe, then `SX_RUN=1`.
 
 ## Netlify functions on the current runtime (branch claude/project-thread-9kyuj9, 25 Dec 2026)
 ### Goal

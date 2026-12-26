@@ -1,14 +1,16 @@
 /* sx-probe — SX_RUN=probe: look at the real limits before the live sync is switched on (docs/claude/shopify-live-sync.md).
  * Reads Shopify (never writes there) and writes ONE scratch document, shopify_sync_meta/sx_probe, with counts and seconds only.
- * Runs once in 24 hours although the schedule fires every 15 minutes; delete the document to run it again at once.
+ * Runs once in 24 hours although the schedule fires every 15 minutes; delete the document to run it again at once. A record left
+ * by another version of this check (PROBE_V) never blocks a new one. Stages order_v2 and agree must say "ok" before SX_RUN=1.
  * It is saved after every stage, so if Netlify stops the function early the document shows how far it came.
  */
 "use strict";
 const zlib = require("zlib");
 const { DAY } = require("./sx-count.js");
-const { Q, iso } = require("./shopify-gql.js");
+const { Q, iso, toOrder, toEdits } = require("./shopify-gql.js");
 
 const PROBE = "shopify_sync_meta/sx_probe";
+const PROBE_V = 2; // raise it when the check asks something new: the next call then runs at once
 const WATCH = 480, EVERY = 15; // seconds: how long, and how often, the search is asked for changed orders
 const SCOPES = "query sxScopes{currentAppInstallation{accessScopes{handle}}}";
 const CHANGED = "query sxChanged($q:String){orders(first:100,sortKey:UPDATED_AT,query:$q){nodes{legacyResourceId updatedAt}}}";
@@ -16,8 +18,8 @@ const CHANGED = "query sxChanged($q:String){orders(first:100,sortKey:UPDATED_AT,
 async function probe({ fs, sh, clock }) {
   const ref = fs.db.doc(PROBE), start = clock.now();
   const old = await ref.get();
-  if (old.exists && start - old.data().at < DAY - 300) return { skipped: "ran in the last 24 hours" };
-  const r = { at: start, stage: "started" };
+  if (old.exists && old.data().v === PROBE_V && start - old.data().at < DAY - 300) return { skipped: "ran in the last 24 hours" };
+  const r = { v: PROBE_V, at: start, stage: "started" };
   try { // two starts at the same moment: only one gets the document
     if (old.exists) await ref.update(r, { lastUpdateTime: old.updateTime }); else await ref.create(r);
   } catch (e) { return { skipped: "another probe is running" }; }
@@ -36,6 +38,21 @@ async function probe({ fs, sh, clock }) {
   };
 
   await stage("scopes", () => sh.ask("sxScopes", {}, SCOPES), (d) => d.currentAppInstallation.accessScopes.map((x) => x.handle).sort());
+  // may this job's own token read the new order fields and the edit times? A field it may not read would stop every run
+  let one = null;
+  await stage("order_v2", async () => {
+    const list = (await sh.ask("sxOrdersUpdated", { first: 5, after: null, q: `updated_at:>='${iso(start - 2 * DAY)}'` })).orders.nodes.map(toOrder);
+    if (!list.length) throw new Error("no order to look at");
+    if (!list.every((o) => o.lines.every((l) => Number.isFinite(l.paid)))) throw new Error("no price after discount");
+    one = (list.find((o) => o.flags & 8) || list[0]).id;
+  }, () => "ok");
+  await stage("agree", async () => {
+    if (!one) throw new Error("no order to look at");
+    for (const n of [10, 50]) { // both sizes the run may ask for
+      const a = (await sh.ask("sxEdits", { id: `gid://shopify/Order/${one}`, a: n, s: n })).order.agreements;
+      if (!a.nodes.length || (n === 50 && !toEdits(a))) throw new Error("no edit times");
+    }
+  }, () => "ok");
   for (const n of [100, 250]) {
     await stage(`page_${n}`, () => sh.ask("sxSizes", { first: n, after: null }, Q.sxSizes), (d) => d.productVariants.nodes.length);
     await stage(`all_sizes_${n}`, () => sh.allSizes(n), (d) => ({ sizes: d.got.size, second_location: d.second }));
@@ -70,4 +87,4 @@ async function probe({ fs, sh, clock }) {
   return r;
 }
 
-module.exports = { probe, PROBE };
+module.exports = { probe, PROBE, PROBE_V };
