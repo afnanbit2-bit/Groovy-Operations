@@ -6049,6 +6049,7 @@ function _siPoFail(e){
 window._siPoRetry=function(){_siPoOff();if(_siPoState!=='ok')_siPoState='idle';_siPoSync();_siPoPaint();};
 // Redraws only what shows POs, and in it only the parts that differ.
 function _siPoPaint(){
+  if(_siRestockWait){_siRestockWait=false;setTimeout(()=>{_siRestockRaise();},0);}   // the day's bell waited for this answer
   try{
     if(typeof document==='undefined'||!document.getElementById||!_siLoaded||!_siLoadAlive())return;
     if(_siPlanIs(_siSection)){stkpPaint();return;}
@@ -6419,7 +6420,7 @@ function _siNaBadge(){
 const _SI_RESTOCK_USERS=Object.freeze(['afnan','ammar','mustafa']); // held equal to _PH_MANAGE_USERS by a test
 const _SI_RESTOCK_TOP=5,_SI_RESTOCK_SNAP_KEY='groovy-si-restock-last',_SI_RESTOCK_DAY_KEY='groovy-si-restock-day';
 const _SI_RESTOCK_TYPES=Object.freeze(['stockout','runout','rising']),_SI_RESTOCK_BANDS=Object.freeze(['critical','act']),_SI_RESTOCK_NOT=Object.freeze(['stuck','hold','markdown']);
-let _siRestockRan=false;
+let _siRestockRan=false,_siRestockWait=false;   // wait: due, but the open POs are not known yet
 function _siRestockPick(i){
   if(!i||!i.n||typeof i.code!=='string')return false;
   if(_SI_RESTOCK_TYPES.indexOf(i.type)<0||_SI_RESTOCK_BANDS.indexOf(i.band)<0)return false;
@@ -6509,6 +6510,7 @@ async function _siRestockRaise(opts){
     if(!o.force){try{if(localStorage.getItem(_SI_RESTOCK_DAY_KEY)===day)return{raised:0,skipped:'ran today'};}catch(_){}}
     const st=_siRestockState();
     if(st.state!=='ok'||!st.total)return{raised:0,skipped:st.state}; // nothing due or not computed: no row, no spam
+    if(st.poUnknown&&_siPoState!=='error'){_siRestockWait=true;return{raised:0,skipped:'open POs not read yet'};} // _siPoPaint calls again. Failed to read: raised without them, so the day's bell is not lost
     if(typeof getDoc!=='function'||typeof setDoc!=='function'||typeof doc!=='function'||typeof db==='undefined')return{raised:0,skipped:'no firestore'};
     _siRestockRan=true;
     const plan=_siRestockPlan(st,day),now=Date.now();
