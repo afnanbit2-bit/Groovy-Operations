@@ -160,3 +160,4 @@ module.exports=async function(){
   await brk('sign-out leaves the costs',"keys.forEach(k=>{if(k&&k.startsWith(_STKM_LS))localStorage.removeItem(k);});","",'sign-out');
   return s;
 };
+module.exports.money=money;   // tests/smoke-layout.js draws the same invented shop

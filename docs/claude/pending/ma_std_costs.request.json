@@ -1,0 +1,15 @@
+{
+ "mode": "publish",
+ "who": "Afnan's Claude",
+ "what_changed": "Money: ma_std_costs (one cost cell a document, owners only, fabric by Afnan, history only grows) and ma_std_base/shopify (owners only)",
+ "session": "afnan",
+ "patch": {
+  "edits": [
+   {
+    "old_text": "match /ma_feedback/{id}    { allow read, create, update: if isMasterAccounts(); }",
+    "new_text": "match /ma_feedback/{id}    { allow read, create, update: if isMasterAccounts(); }\nfunction stdCostOk(id) {\nlet d = request.resource.data;\nlet e = d.v[d.v.size() - 1];\nreturn isMasterAccounts()\n&& d.keys().hasOnly(['k','leg','n','v'])\n&& d.leg.matches('fab|sti|prn|emb|trm|dye|pkg|tot|del|rtn|run|ads|tgt')\n&& id == d.k + '~' + d.leg\n&& d.v.size() <= 500\n&& (d.leg != 'fab' || maUser() == 'afnan')\n&& e.keys().hasOnly(['from','to','val','by','at'])\n&& e.by == maUser() && e.at is string && e.from is string\n&& (e.val == null || e.val is map || (e.val is number && e.val >= 0));\n}\nmatch /ma_std_costs/{id} {\nallow read: if isMasterAccounts();\nallow create: if stdCostOk(id) && request.resource.data.v.size() == 1;\nallow update: if stdCostOk(id)\n&& request.resource.data.v.size() == resource.data.v.size() + 1\n&& request.resource.data.v[0:resource.data.v.size()] == resource.data.v;\n}\nmatch /ma_std_base/{id} {\nallow read: if isMasterAccounts();\nallow create, update: if isMasterAccounts() && id == 'shopify'\n&& request.resource.data.keys().hasOnly(['type','v','made','from','to','shop','p','n','by','at'])\n&& request.resource.data.by == maUser();\n}",
+    "label": "ma_std_costs and ma_std_base: Money - owners only"
+   }
+  ]
+ }
+}

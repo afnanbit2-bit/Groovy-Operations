@@ -6517,7 +6517,7 @@ body.si-fullscreen #bug-report-fab{bottom:20px}
 .stkm-t td small{display:block}
 .stkm-t td .stkp-chip{margin:0 0 0 6px}
 .stkm-t.plain td{max-width:520px}
-.stkm-t a{font-weight:600;text-underline-offset:3px}
+.stkm-t a{display:inline-block;font-weight:600;text-underline-offset:3px}
 .stkm-pn{display:block;text-decoration:none;min-width:180px}
 .stkm-pn b{display:block}
 .stkm-mbar{display:inline-block;width:64px;height:8px;margin-right:8px;border-radius:4px;background:var(--soft);overflow:hidden;vertical-align:middle}

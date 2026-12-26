@@ -276,6 +276,19 @@ function _stkpFragment(o){
     return{html:'<div id="si-content">'+html+'</div>'+chrome+script};
   });
 }
+// Inventory Intel ▸ Money (js/stock-money.js, 26 Dec 2026), owners only: the real section markup inside the takeover, from the invented shop and the stand-in database of
+// tests/stock-money.test.js with a few invented costs typed. The costing table, the chain with a what-if, the tables that fold on a phone, and the refused-database note.
+function _stkmFragment(o){
+  const m=require('./stock-money.test.js').money(o.app||{});
+  return m.a.ready().then(()=>m.open('costs')).then(async()=>{
+    if(o.type){const hood=m.R('_stkmC().rowBy.GH901.par.key');m.type(hood,'tot','900');m.type(hood,'sti','300');m.type('shop','run','12');m.type('shop','del','250');m.type('shop','ads','600000');m.type('shop','tgt','25');await m.tick(40);}
+    if(o.run)m.R(o.run);
+    const html=await m.open(o.sub||'costs'),chrome=m.R('_siTkChromeHtml()');
+    (o.need||[]).forEach(re=>{if(!re.test(html))throw new Error('money fragment: '+re+' is not in the markup');});
+    const script='<script>(function(){var b=document.body,m=document.getElementById("main-content");b.classList.add("si-fullscreen");document.documentElement.classList.add("si-fullscreen");m.classList.add("si-takeover");m.style.padding="";})();<\/script>';
+    return{html:'<div id="si-content">'+html+'</div>'+chrome+script};
+  });
+}
 function _tkFragment(min,inBody){
   const app=loadApp({files:['js/shopify.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
     globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
@@ -4622,6 +4635,12 @@ const FRAGMENTS={
   // the live open POs: every state on the product page, then the list with the old POs open
   'inventory intel — make next: a product with POs in several states':()=>_stkpFragment({hash:'#inventory/make/small/p/GT901',run:_STKP_POS,need:[/stkp-live on/,/id="stkp-po-PO-3"/,/Late by/,/Too old, not counted/,/Old PO, not counted/]}),
   'inventory intel — make next: open POs live, the old POs open':()=>_stkpFragment({hash:'#inventory/make/now',run:_STKP_POS+';window.stkpOpenOld(true)',need:[/3 POs, taken off/,/id="stkp-old" open/,/Also 1 old PO, 150 pieces, not counted/,/1 old style, 1 raised 45 days ago/]}),
+  'inventory intel — money: the costing table with costs typed, every row open':()=>_stkmFragment({type:1,run:'window.stkmGrid("open",4)',need:[/stkm-grid/,/class="c own/,/data-how="whole"/,/stkm-cover/]}),
+  'inventory intel — money: margin, the chain and a what-if':()=>_stkmFragment({type:1,sub:'margin',run:'_stkm.wi.dp=10;_stkm.wi.del="300"',need:[/stkm-chain/,/Example, not saved/,/stkm-t-margin/]}),
+  'inventory intel — money: return on money':()=>_stkmFragment({type:1,sub:'return',need:[/stkm-kpis/,/stkm-t-asleep/]}),
+  'inventory intel — money: ads with a target ad cost':()=>_stkmFragment({type:1,sub:'ads',need:[/stkm-t-ads/,/keeps 25% as profit/]}),
+  'inventory intel — money: loose ends':()=>_stkmFragment({sub:'ends',need:[/stkm-t-ends/]}),
+  'inventory intel — money: the database rule is not published':()=>_stkmFragment({app:{store:{docs:{},mode:'refuse'}},need:[/id="stkm-norule"/]}),
   'inventory intel — make next: seasons are not in the library':()=>_stkpFragment({app:{lib:false},run:'window.stkpOpenMiss(true)',need:[/Seasons are not in the library yet/]}),
   'inventory intel — make next: the stock history could not be read':()=>_stkpFragment({app:{hist:'idle',fail:true},hash:'#inventory/make/now',need:[/stkp-retry-hist|Counting days/]}),
   'inventory intel — Needs Attention empty and failed states':()=>{
