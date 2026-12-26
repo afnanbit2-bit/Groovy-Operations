@@ -33,7 +33,10 @@ let _kitThemeObs = null;
 function kitThemeOf() {
   try { return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; } catch (e) { return 'light'; }
 }
-function _kitSyncThemes() { const t = kitThemeOf(); _kitHosts.forEach(h => h.setAttribute('data-theme', t)); }
+/* A page that is replaced by innerHTML (every old page does this) cannot call kitUnmount, so its host is simply gone from the document.
+   Hosts that are no longer connected are unmounted here, on the next kitMount and on every theme change. */
+function _kitSweep() { _kitHosts.forEach(h => { if (!h.isConnected) kitUnmount(h); }); }
+function _kitSyncThemes() { _kitSweep(); const t = kitThemeOf(); _kitHosts.forEach(h => h.setAttribute('data-theme', t)); }
 function _kitWatchTheme() {
   if (_kitThemeObs || typeof MutationObserver === 'undefined') return;
   _kitThemeObs = new MutationObserver(_kitSyncThemes);
@@ -93,6 +96,7 @@ function kitMount(hostEl, screenName, props, fallback) {
     return false;
   };
   if (!hostEl || !kitEnabled()) { fall(); return Promise.resolve(false); }
+  _kitSweep();
   const token = {};
   _kitPending.set(hostEl, token);
   return kitLoad().then(kit => {

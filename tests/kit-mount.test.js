@@ -97,6 +97,12 @@ module.exports = async function () {
     const p = w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
     w.host.isConnected = false;                                // the host was replaced while loading
     s.ok('host gone while loading: nothing is drawn', (await p) === false && w.log.mounts.length === 0); }
+  { const w = world(); w.api.KIT_PILOT_USERS.push('ammar');
+    await w.api.kitMount(w.host, 'Profile', {}, () => {});
+    w.host.isConnected = false;                                // an old page replaced the host with innerHTML (it cannot call kitUnmount)
+    const host2 = Object.assign({}, w.host, { isConnected: true, attrs: {} });
+    await w.api.kitMount(host2, 'Activity', {}, () => {});
+    s.ok('a host that left the document is unmounted by the next mount (sweep)', w.log.unmounts.length === 1 && w.log.unmounts[0] === w.host && w.log.mounts.length === 2); }
   { const w = world(); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0;
     await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
     w.log.mounts[0].onError(new Error('boom'));

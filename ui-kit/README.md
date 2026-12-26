@@ -1,6 +1,6 @@
 # ui-kit: the GRVY kit (React + shadcn base-nova + Tailwind v4 on the Studio tokens)
 
-Foundations only (PR 1 of 2): no real screen, nothing user-visible, flag off for everyone.
+Screens so far: **Profile** and **Activity** (the owner's Activity Log), both behind the per-user flag in `js/kit-mount.js` (`KIT_PILOT_USERS`, empty = nobody). Everything else is the old app.
 Plan: master plan I1 to I4, N3, N4 step 0 (project library, not in this repo).
 
 ```bash
@@ -18,10 +18,16 @@ npm run typecheck && npm run lint
   The full `layer(legacy)` approach is a separate test (plan A4) and is not done here.
 - **Tokens** (`src/tokens.css`): Studio light and dark, copied from the design draft, on `.grvy-kit[data-pal=studio][data-theme=...]`.
   Status colours: green `--success*` = cleared, yellow `--warning*` = pending or due, red `--destructive*` = uncleared. Floor is not here yet.
+- **Screens.** `src/screens/Profile.tsx` and `Activity.tsx` are views only. `js/profile.js` / `js/activity.js` build the model and keep every
+  action and every write (Profile's save, photo upload and sign-out are the same `window.profile*` functions the old buttons call; Activity is
+  read-only). The plain logic (filter, sort, per-day counts, form rules) is `src/logic/*.js`, tested by `tests/kit-profile.test.js` and
+  `tests/kit-activity.test.js`. A page that is replaced by the old app's `innerHTML` is unmounted by `kit-mount.js` on the next mount (sweep).
+- **Popups.** Select and menu popups are drawn inside the host (`src/lib/container.tsx`) and kept 64px clear of the old fixed top bar.
+- **Browser test.** `node dev/emulator/first-screens.js` (emulator, fake data, every outside request blocked; see `dev/emulator/README.md`).
 - **Adding a screen:** one file in `src/screens/`, one line in `SCREENS` in `src/entry.tsx`, its own flag. Rules and calculations stay in
   plain `.js` modules the node test runner can run; React files hold only the view.
 - **Known gaps (for the pilot):** no Geist font file yet (lib builds inline fonts as base64; system stack until it is a separate hashed
-  file); Base UI popups (dialog, select) portal to `<body>`, outside `.grvy-kit`, so they need `container` set to the host before first use;
+  file); a dialog still needs `container` set to the host (select and menu already do);
   Urdu / right-to-left not tried; not tested on a real phone.
 - **Node:** 20.19 or newer (Vite 8). Netlify and CI use `20`, which resolves to the latest 20.x.
 

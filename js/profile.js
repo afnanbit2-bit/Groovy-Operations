@@ -207,6 +207,8 @@ async function loadProfiles(force){
 // ── The page ──
 function renderProfilePage(){
   if(!session)return'';
+  _profileKitShown=_profileKitOn();
+  if(_profileKitShown)return'<div id="profile-kit-host"></div>';   // new look: _profileHydrate (called right after) mounts it here
   const me=profileFor(session.uid)||{};
   return`<div class="page-head"><h2>Profile</h2></div>
     ${_profileLoadErr?`<div class="card" style="border-color:var(--accent-urgent)">
@@ -449,6 +451,7 @@ function _profileDirRows(){
 // user and read by every other one.
 function _profileHydrate(){
   if(!session)return;
+  if(_profileKitShown){const kh=document.getElementById('profile-kit-host');if(kh){_profileKitDraw(kh);return;}}
   {const pe=document.getElementById('prof-pk-err');if(pe&&typeof passkeyError==='function')pe.textContent=passkeyError(session.u);}
   const me=profileFor(session.uid)||{};
   const n=document.getElementById('prof-name');
@@ -476,6 +479,8 @@ function _profileRerender(){
   const m=document.getElementById('main-content');
   if(!m)return;
   try{
+    // New look already showing: hand it the new state in place (same React root, so a field keeps its focus).
+    if(_profileKitShown&&_profileKitOn()){const kh=document.getElementById('profile-kit-host');if(kh&&kh.isConnected!==false){_profileKitDraw(kh);return;}}
     m.innerHTML=renderProfilePage();
     _profileHydrate();
   }catch(e){
@@ -498,6 +503,82 @@ function _profileRerender(){
     m.innerHTML='';
     m.appendChild(box);
   }
+}
+
+// ── New-look screen (ui-kit/src/screens/Profile.tsx) ─────────────────────────────────────────────────────────────────────────
+// Behind the per-user flag in js/kit-mount.js (KIT_PILOT_USERS; empty = nobody, so today's page is untouched). The kit screen is a
+// VIEW: it gets the model below and the actions below, and every action is the SAME window.profile* function the old buttons call,
+// so a save writes exactly what it wrote before (profileSave -> setDoc user_profiles/{uid}) and a photo goes through profilePickPhoto
+// -> uploadToCloudinary. If the kit cannot load or throws, _profileKitDown is set and the old page is drawn instead.
+let _profileKitDown=false;
+let _profileKitShown=false;   // the last renderProfilePage() returned the kit's host (so the next hydrate mounts it)
+function _profileKitOn(){return !_profileKitDown&&typeof kitEnabled==='function'&&kitEnabled();}
+function _profileFingerModel(){
+  const can=typeof lockEnabledFor==='function'&&typeof _lockSupported==='function';
+  const on=can&&lockEnabledFor(session.uid);
+  const signIn=on&&typeof passkeyFor==='function'&&!!passkeyFor(session.u);
+  const supported=can&&_lockSupported();
+  const kept=(function(){try{return localStorage.getItem('groovy-keep-signed-in')!=='0';}catch(_){return true;}})();
+  const text=on
+    ?(signIn
+      ?'On for this phone. Sign in with your fingerprint from the login screen, and the app asks for it when you reopen it or come back after 5 minutes.'
+      :'The lock is on for this phone, but fingerprint SIGN-IN did not set up, so the login screen still asks for your password.')
+    :supported
+      ?'Sign in with your fingerprint, face or phone PIN instead of typing your password, and lock the app when you leave it. Only this phone; your fingerprint never leaves it.'
+      :'This browser cannot do a fingerprint lock. On a phone, open Groovy Ops in Chrome or Safari, or from the installed app.';
+  const err=typeof passkeyError==='function'?passkeyError(session.u):'';
+  return{supported:!!supported,on:!!on,signIn:!!signIn,kept,err:String(err||''),text};
+}
+function profileKitModel(){
+  const defs=(typeof USER_DEFS!=='undefined'?USER_DEFS:[]);
+  const me=profileFor(session.uid)||{};
+  const d=_profileEdit;
+  let draft=null;
+  if(d){
+    const def=defs.find(x=>x.u===d.username)||{};
+    draft={uid:d.uid,username:d.username,fallbackName:d._fallbackName||def.name||d.username,
+      displayName:d.displayName||'',jobTitle:d.jobTitle||'',department:d.department||'',about:d.about||'',
+      photo:_profAvatarUrl(d.photoUrl,160),nameColor:_profHex(d.nameColor),uploading:!!d._uploading,
+      def:{email:def.email||'',role:def.role||''},admin:d.username!==session.u,adminName:session.name||session.u};
+  }
+  return{
+    loadError:_profileLoadErr,
+    me:{name:me.displayName||session.name||'',jobTitle:me.jobTitle||'',department:me.department||'',about:me.about||'',
+      photo:_profAvatarUrl(me.photoUrl,160),color:_profHex(me.nameColor),username:session.u||'',title:session.title||''},
+    draft,saving:!!_profileSaving,theme:profileThemePref(),finger:_profileFingerModel(),
+    isAdmin:_profIsAdmin(),departments:_PROFILE_DEPARTMENTS.slice(),colours:_PROFILE_NAME_COLORS.slice(),
+    team:_profileDirRows().map(r=>{
+      const isMe=r.username===session.u;
+      return{username:r.username,name:r.p.displayName||r.fallbackName||'',
+        sub:[r.p.jobTitle,r.p.department].filter(Boolean).join(' · ')||r.title||'',
+        photo:_profAvatarUrl(r.p.photoUrl,64),color:_profHex(r.p.nameColor),isMe,known:!!r.p.uid,
+        canEdit:_profCanEditUser(r.username)&&!isMe,canPw:_profCanResetPassword(r.username)};
+    })
+  };
+}
+const _profileKitActions={
+  startEdit:()=>window.profileStartEdit(),
+  cancel:()=>window.profileCancelEdit(),
+  save:()=>window.profileSave(),
+  retry:()=>window.profileRetry(),
+  changePassword:()=>window.openChangePasswordModal(),
+  logout:()=>window.doLogout(),
+  sync:()=>window.profileSyncAccounts(),
+  lockOn:()=>Promise.resolve(window.lockEnable()).then(()=>_profileRerender()),
+  lockOff:()=>{window.lockDisable();_profileRerender();},
+  field:(k,v)=>window.profileField(k,v),
+  colour:v=>window.profileSetNameColor(v,true),
+  pickPhoto:input=>window.profilePickPhoto(input),
+  setTheme:v=>window.profileSetTheme(v),
+  editUser:u=>window.profileEditUser(u),
+  resetPassword:u=>window.openOwnerResetModal(u),
+  ink:hex=>{const h=_profHex(hex);return h?{l:_profLift(h,1),d:_profLift(h,0.02)}:null;}   // per-theme name colour, the old page's own maths
+};
+function _profileKitDraw(host){
+  kitMount(host,'Profile',{vm:profileKitModel(),actions:_profileKitActions},()=>{
+    _profileKitDown=true;                       // never try the kit again this visit
+    if(host.isConnected!==false)_profileRerender();     // draw the old page where the kit would have been
+  });
 }
 
 // ── Actions ──

@@ -9,9 +9,18 @@ node dev/emulator/seed.js               # made-up users, 24 POs, 120 activity ro
 node dev/emulator/serve.js              # http://localhost:8000/?env=emulator
 node dev/emulator/isolation-proof.js    # PASS = normal load + sign-in made no request to any live address
 node dev/emulator/isolation-proof.js --inject-live   # MUST FAIL: deliberately calls 4 live addresses (all still blocked)
+
+# the first new-look screens (Profile, Activity): build the kit, then run the browser test (360px touch + 1280px, light + dark)
+(cd ui-kit && npm ci && npm run build)
+node dev/emulator/first-screens.js [--only 360-light] [--shots DIR] [--results FILE]   # wipes + reseeds the EMULATOR only; screenshots + a pass/fail table
 ```
 
-Fake sign-ins (emulator Auth only): `afnan` (owner role, USER_DEFS maps the name) and `testworker` (worker, sign-up style account),
+To look at a screen by hand (emulator running and seeded, kit built): `node dev/emulator/serve.js`, open `http://localhost:8000/?env=emulator`, sign in
+as `abbas` (Profile) or `afnan` (Activity Log, owner only), then in the browser console type `KIT_PILOT_USERS.push('abbas')` (or `'afnan'`) and open the
+page again. The flag lives only in that tab: reload and it is off, as for everyone today. A hosted view is not possible without live data: the app needs
+Firebase, and the only Firebase reachable here is the emulator on the same machine.
+
+Fake sign-ins (emulator Auth only): `afnan` (owner role, USER_DEFS maps the name), `abbas` (a worker listed in USER_DEFS, so it can edit its own profile) and `testworker` (worker, sign-up style account, not in USER_DEFS),
 both with password `Zq7!Kv3#Lm9$Local`. All data is invented and marked `fake: true`.
 
 `isolation.js` is the Playwright helper for any browser test: it aborts and records every non-localhost request (including

@@ -2,11 +2,13 @@ import { Component, type ComponentType, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import './index.css'
 import KitCheck from '@/screens/KitCheck'
+import Profile from '@/screens/Profile'
+import { KitContainer } from '@/lib/container'
 
 // The kit's whole public surface, exposed as the global GRVYKit (a classic script, like the rest of the app).
 // js/kit-mount.js is the only caller. One React root per host element; nothing is shared between screens.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const SCREENS: Record<string, ComponentType<any>> = { KitCheck }
+const SCREENS: Record<string, ComponentType<any>> = { KitCheck, Profile }
 const roots = new WeakMap<Element, Root>()
 
 // A screen that throws must not leave a blank hole in an old page: the host (js/kit-mount.js) gets the error and draws the old screen.
@@ -24,17 +26,19 @@ export function mount(host: HTMLElement, screen: string, props?: Record<string, 
   const Screen = SCREENS[screen]
   if (!Screen) throw new Error('GRVYKit: unknown screen ' + screen)
   host.classList.add('grvy-kit')
+  host.style.position = 'relative'   // popups (select, menu) are drawn inside the host, see lib/container.tsx
   if (!host.getAttribute('data-pal')) host.setAttribute('data-pal', 'studio')
   if (!host.getAttribute('data-theme')) host.setAttribute('data-theme', 'light')
   let root = roots.get(host)
   if (!root) { root = createRoot(host); roots.set(host, root) }
-  root.render(<Guard onError={onError}><Screen {...(props || {})} /></Guard>)
+  root.render(<KitContainer.Provider value={host}><Guard onError={onError}><Screen {...(props || {})} /></Guard></KitContainer.Provider>)
 }
 
 export function unmount(host: HTMLElement) {
   const root = roots.get(host)
   if (root) { root.unmount(); roots.delete(host) }
   host.classList.remove('grvy-kit')
+  host.style.position = ''
   host.removeAttribute('data-pal')
   host.removeAttribute('data-theme')
 }

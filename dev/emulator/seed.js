@@ -6,7 +6,8 @@
    Writes use the emulator's "Bearer owner" bypass, which exists only in the emulator.
    Fake sign-ins (emulator Auth only, passwords mean nothing anywhere else):
      owner   username  afnan        password  Zq7!Kv3#Lm9$Local   (the app maps this username to its owner role in USER_DEFS)
-     worker  username  testworker   password  Zq7!Kv3#Lm9$Local   (a sign-up style account: user_accounts doc, role worker) */
+     worker  username  abbas        password  Zq7!Kv3#Lm9$Local   (a worker listed in USER_DEFS: can edit their own profile)
+   worker  username  testworker   password  Zq7!Kv3#Lm9$Local   (a sign-up style account: user_accounts doc, role worker) */
 'use strict';
 const PROJECT = 'demo-groovy-ops';
 const FS_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
@@ -66,8 +67,9 @@ const pick = a => a[Math.floor(rnd() * a.length)];
   console.log('seeding emulator project ' + PROJECT + ' (made-up data only)');
   const ownerUid = await authUser('afnan@groovy.op', 'Fake Owner');
   const workerUid = await authUser('testworker@groovy.op', 'Fake Worker');
+  const abbasUid = await authUser('abbas@groovy.op', 'Abbas');   // a USER_DEFS worker: the app lets this kind of account edit its own profile (sign-up style accounts like testworker are not in USER_DEFS)
   await put('user_accounts', [[workerUid, { username: 'testworker', role: 'worker', status: 'active', displayName: 'Fake Worker', createdAt: now }]]);
-  await put('user_profiles', [[ownerUid, { uid: ownerUid, username: 'afnan', updatedAt: now }], [workerUid, { uid: workerUid, username: 'testworker', updatedAt: now }]]);
+  await put('user_profiles', [[ownerUid, { uid: ownerUid, username: 'afnan', updatedAt: now }], [workerUid, { uid: workerUid, username: 'testworker', updatedAt: now }], [abbasUid, { uid: abbasUid, username: 'abbas', updatedAt: now }]]);
 
   const stages = ['cutting', 'stitching', 'washing', 'finishing', 'qc', 'packing'];
   const names = ['Fake Denim Jacket', 'Fake Cargo Pant', 'Fake Hoodie', 'Fake Tee', 'Fake Shirt', 'Fake Skirt'];
