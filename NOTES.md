@@ -1031,3 +1031,8 @@
 ## Merge for the release of PR 213 (26 Dec 2026, branch claude/project-thread-3ltzct, sw v524)
 ### Decisions
 - origin/main b2c65a76 (PR 218, /stock/) merged with a merge commit; both sides kept whole. `CACHE_VERSION` v523 + v516 -> v524. No `?v=` tag moved: main changed no js/css file.
+
+## Today's Cutting overdue (PR 224, fix 14b)
+- Gap found: allPOs (js/pos.js loadData, fire-and-forget in auth.js) can land after po_cut_jobs; first draw then showed live-PO jobs as overdue until loadData's renderPage repaint; if the pos read fails they stay wrong.
+- Fix: phkPosListState() (loading/ready/failed from _posLoadAt/_posLoadFailed); phkSplitJobs(...,hold) puts open jobs with no PO in memory into `pending` (not overdue); tab + Monitor floor line say "Checking N open jobs"; failed pos read shows a warning. sw.js v527.
+- Tests: tests/ph-mod-cutting.test.js (fix14b), tests/ph-wp10.test.js (floor line).

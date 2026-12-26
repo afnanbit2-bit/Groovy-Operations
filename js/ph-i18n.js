@@ -577,6 +577,8 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
 (function(){
   const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
   A('cut.bar_text','{today} planned today · {overdue} overdue','{today} آج کے لیے · {overdue} تاخیر سے');
+  A('cut.checking_pos','Checking {n} open jobs against their POs. The list updates when the PO list has loaded.','{n} کھلی جابز کو ان کے پی او سے ملایا جا رہا ہے۔ پی او کی فہرست لوڈ ہونے پر یہ فہرست بدل جائے گی۔');
+  A('cut.pos_list_failed','The PO list did not load, so a job whose PO is already live may still show as overdue. Press Refresh to try again.','پی او کی فہرست لوڈ نہیں ہوئی، اس لیے جس جاب کا پی او پہلے ہی لائیو ہے وہ بھی تاخیر میں نظر آ سکتی ہے۔ دوبارہ کوشش کے لیے ریفریش دبائیں۔');
   A('cut.bar_text_undated','{today} planned today · {overdue} overdue · {undated} with no planned day','{today} آج کے لیے · {overdue} تاخیر سے · {undated} بغیر طے شدہ دن کے');
   A('cut.btn_add','Add','شامل کریں');
   A('cut.btn_cancel','Cancel','منسوخ');

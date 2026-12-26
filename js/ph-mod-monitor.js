@@ -1085,11 +1085,12 @@ function _phmFloorOverview(host,ctx){
     card.appendChild(E('p','ph-note',(jobs&&jobs.text)?phI18nErr(jobs.text):phI18nD('cut.jobs_not_loaded')));
   }else{
     const today=typeof phkToday==='function'?phkToday():phDay(Date.now());
-    const sp=typeof phkSplitJobs==='function'?phkSplitJobs(jobs.rows,today):{today:[],overdue:[]};
+    const sp=typeof phkSplitJobs==='function'?phkSplitJobs(jobs.rows,today,undefined,typeof phkPosListState==='function'&&phkPosListState()==='loading'):{today:[],overdue:[],pending:0};
     const w=function(n,one,many){return phI18nD('cut.n_w',{n:n,w:phI18nD(n===1?one:many)});};
     const line=E('p','phm-floor-line',phI18nD('cut.bar_text',{today:w(sp.today.length,'cut.w_job_one','cut.w_job_many'),overdue:sp.overdue.length}));
     line.setAttribute('data-floor-line','1');
     card.appendChild(line);
+    if(sp.pending)card.appendChild(E('p','ph-note',phI18nD('cut.checking_pos',{n:sp.pending})));
     if(sp.overdue.length)card.appendChild(E('p','phm-floor-late',phI18nD('ov.floor_overdue_note')));
   }
   const go=E('button','ph-btn ph-btn-primary phm-floor-go',phI18nD('ov.floor_open'));

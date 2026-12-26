@@ -119,6 +119,13 @@ function checks(S){
     o['1 overview: the button goes to the cutting tab']=(()=>{let to='';F.ctx.phGoTab=function(id){to=id;return true;};F.dom.click(F.dom.all(fh,n=>n.tagName==='BUTTON')[0]);return to==='cutting';})();
     o['1 overview: a refused jobs read is said by name, never "0 jobs"']=(()=>{F.ctx.__ctx.get=()=>({ok:false,rows:null,text:'po_cut_jobs: read failed (x).'});const h2=F.dom.mk('div');F.ctx.__h2=h2;F.R('_phmRenderOverview(__h2,__ctx)');return/could not be read/.test(txt(h2))&&!/planned today/.test(txt(h2));})();
     o['1 overview: the role chip words are on the page (the top-bar chip leaves a narrow phone)']=/Data entry & cutting/.test(txt(fh));
+    o['1 overview: while the PO list is still loading the floor line holds the open jobs back ("Checking N open jobs"), then counts them once it has landed']=(()=>{
+      F.ctx._posLoadAt=null;F.ctx._posLoadFailed=null;F.ctx.__ctx.get=s=>s==='jobs'?{ok:true,rows:F.R("[{fbKey:'PO-1',status:'open',plannedCutDate:__d},{fbKey:'PO-3',status:'open',plannedCutDate:phDayAdd(__d,-2)}]")}:{ok:true};
+      const h=F.dom.mk('div');F.ctx.__h3=h;F.R('_phmRenderOverview(__h3,__ctx)');const l1=F.dom.all(h,n=>n.getAttribute&&n.getAttribute('data-floor-line')==='1')[0];
+      const held=/0 overdue/.test(txt(l1))&&/Checking 2 open jobs/.test(txt(h));
+      F.ctx._posLoadAt=1;F.ctx._posLoadFailed=[];const h2=F.dom.mk('div');F.ctx.__h4=h2;F.R('_phmRenderOverview(__h4,__ctx)');const l2=F.dom.all(h2,n=>n.getAttribute&&n.getAttribute('data-floor-line')==='1')[0];
+      const done=/1 overdue/.test(txt(l2))&&!/Checking/.test(txt(h2));
+      delete F.ctx._posLoadAt;delete F.ctx._posLoadFailed;return held&&done;})();
     // 6 view only
     o['6 chip: no per-page View only chip for the cutting floor (shell head)']=(()=>{F.ctx.__x={readOnly:true,user:'uzaib'};return F.R('phViewChipOn(__x)')===false&&F.R("phViewChipOn({readOnly:true,user:'raees'})")===true&&F.R("phViewChipOn({readOnly:false,user:'afnan'})")===false;})();
     o['6 chip: the monitor head draws none for him']=!/View only/.test(txt(fh));

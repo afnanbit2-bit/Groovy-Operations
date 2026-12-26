@@ -65,11 +65,28 @@ function phkNormCode(c){return String(c==null?'':c).trim().toUpperCase();}
 function phkToday(now){return phDay(typeof now==='number'?now:Date.now());}
 // rows: the cut-job documents. Today's = planned for today (any status, so a finished job stays visible);
 // overdue = still OPEN and planned before today. An open job with no planned day is counted, never hidden.
-function phkSplitJobs(rows,today){
-  const out={today:[],overdue:[],undated:0};
+// Fix 14: a job whose flow:2 PO is already live (cut recorded) is skipped: pos is the truth, the job doc may lag. Legacy and unloaded POs are unchanged.
+function phkJobPoLive(r,poOf){
+  const po=poOf(r.poId||r.fbKey);
+  return !!po&&typeof poFlowState==='function'&&poFlowState(po).state==='live';
+}
+// Fix 14b: the PO list (allPOs, js/pos.js loadData) is loaded in the background and can land AFTER the jobs. hold=true (PO list still loading)
+// keeps an open job whose PO is not in memory OUT of both lists and counts it in `pending`, so it is never shown as overdue and then dropped.
+function phkPosListState(){
+  try{
+    if(typeof _posLoadAt==='undefined')return'ready';   // a page with no PO loader (the test harness): lookups are all there is
+    if(!_posLoadAt)return'loading';
+    return Array.isArray(_posLoadFailed)&&_posLoadFailed.indexOf('pos')>-1?'failed':'ready';
+  }catch(e){return'ready';}
+}
+function phkSplitJobs(rows,today,poOf,hold){
+  const out={today:[],overdue:[],undated:0,pending:0};
+  const of=typeof poOf==='function'?poOf:_phkPoDataOf;
   (Array.isArray(rows)?rows:[]).forEach(function(r){
     if(!r||typeof r!=='object')return;
+    if(r.status==='open'&&phkJobPoLive(r,of))return;
     const pd=phIsDay(r.plannedCutDate)?r.plannedCutDate:null;
+    if(hold===true&&r.status==='open'&&!of(r.poId||r.fbKey)&&(pd===null||pd<=today)){out.pending++;return;}   // PO not in memory yet: say "checking", do not guess
     if(pd===null){if(r.status==='open')out.undated++;return;}
     if(pd===today)out.today.push(r);
     else if(pd<today&&r.status==='open')out.overdue.push(r);
@@ -1177,11 +1194,14 @@ function phkRenderTab(host,ctx){
     host.appendChild(card);
     return;
   }
-  const sp=phkSplitJobs(jobs.rows,today);
+  const posState=phkPosListState();
+  const sp=phkSplitJobs(jobs.rows,today,undefined,posState==='loading');
   const bar=E('div','phk-bar');
   bar.appendChild(E('span','phk-bar-t',sp.undated?phI18nD('cut.bar_text_undated',{today:_phkPlural(sp.today.length,phI18nD('cut.w_job_one'),phI18nD('cut.w_job_many')),overdue:sp.overdue.length,undated:_phkPlural(sp.undated,phI18nD('cut.w_openjob_one'),phI18nD('cut.w_openjob_many'))}):phI18nD('cut.bar_text',{today:_phkPlural(sp.today.length,phI18nD('cut.w_job_one'),phI18nD('cut.w_job_many')),overdue:sp.overdue.length})));
   bar.appendChild(_phkBtn('ph-btn phk-btn',phI18nD('shell.refresh'),function(){_phkReloadAll();}));
   host.appendChild(bar);
+  if(sp.pending)host.appendChild(E('p','ph-note',phI18nD('cut.checking_pos',{n:sp.pending})));
+  else if(posState==='failed')host.appendChild(E('p','phk-err',phI18nD('cut.pos_list_failed')));
   // WP10: search / filter (PO number, article, master). The counts in the bar above stay the real ones; only the lists below follow the text.
   const sr=E('div','phk-search');sr.setAttribute('role','search');
   const qi=E('input','phk-search-in');qi.setAttribute('type','search');
