@@ -165,6 +165,17 @@ async function checks(src,only){
     o['fix14: overdue skips a job whose flow:2 PO is live; a flow:2 draft, a legacy PO and a PO not loaded stay overdue']=J(T.R(run))===J(['PO-D','PO-G','PO-X']);
     o['fix14: the live PO job is not counted anywhere else (not today, not undated)']=T.R('(function(){const r=phkSplitJobs('+rows+',"'+TODAY+'",function(id){return id==="PO-L"?('+pos+')["PO-L"]:null;});return r.today.length+r.undated;})()')===0;
   }
+  /* fix 14b: the PO list loads in the background and can land after the jobs. While it loads an open job is neither overdue nor counted; it is "checking" */
+  if(want('pure')){grp='pure';
+    const T=mk('uzaib');
+    const rows='[{fbKey:"PO-L",poId:"PO-L",status:"open",plannedCutDate:"2026-10-09"},{fbKey:"PO-D",poId:"PO-D",status:"open",plannedCutDate:"2026-10-09"},{fbKey:"PO-X",poId:"PO-X",status:"open",plannedCutDate:"2026-10-09"},{fbKey:"PO-C",poId:"PO-C",status:"complete",plannedCutDate:"2026-10-09"}]';
+    const pos='{"PO-L":{id:"PO-L",flow:2,poStatus:"in_production",currentStage:"cutting",stages:{cutting:{done:true}}},"PO-D":{id:"PO-D",flow:2,poStatus:"reserved"}}';
+    const fn='function(id){return ('+pos+')[id]||null;}';
+    o['fix14b: hold keeps a job whose PO is not in memory out of overdue and counts it as pending; a loaded not-live PO is still overdue']=T.R('(function(){const r=phkSplitJobs('+rows+',"'+TODAY+'",'+fn+',true);return JSON.stringify([r.overdue.map(x=>x.fbKey),r.pending]);})()')===J([['PO-D'],1]);
+    o['fix14b: without hold the unknown PO is overdue as before (pending 0)']=T.R('(function(){const r=phkSplitJobs('+rows+',"'+TODAY+'",'+fn+');return JSON.stringify([r.overdue.map(x=>x.fbKey),r.pending]);})()')===J([['PO-D','PO-X'],0]);
+    const st=(a,f)=>T.R('(function(){globalThis._posLoadAt='+a+';globalThis._posLoadFailed='+f+';const s=phkPosListState();delete globalThis._posLoadAt;delete globalThis._posLoadFailed;return s;})()');
+    o['fix14b: the PO list state is loading / ready / failed, and ready when the page has no PO loader']=T.R('phkPosListState()')==='ready'&&st('null','null')==='loading'&&st('1','[]')==='ready'&&st('1','["gatepasses"]')==='ready'&&st('1','["pos"]')==='failed';
+  }
   /* ── pure: the fabric issue ── */
   if(want('pure')){grp='pure';
     const T=mk('uzaib');
@@ -274,6 +285,22 @@ async function checks(src,only){
     o['overdue: only the first 10 rows show, then "Show all 15 overdue"']=rows.length===10&&!!T.btn(T.panel(),'Show all 15 overdue');
     T.click(T.btn(T.panel(),'Show all 15 overdue'));
     o['overdue: Show all lists every overdue job']=T.dom.all(T.panel(),n=>/\bphk-ovrow\b/.test(n.className)).length===15;
+  }
+
+  /* fix 14b, on the real tab: first draw while the PO list is still loading, then the list lands (allPOs + _posLoadAt) and loadData repaints */
+  if(want('tab')){grp='tab';
+    const livePo={fbKey:'PO-003',id:'PO-003',flow:2,poStatus:'in_production',currentStage:'cutting',stages:{cutting:{done:true}}};
+    const ov=T=>T.dom.all(T.panel(),n=>/\bphk-ovrow\b/.test(n.className)).map(n=>/PO-\d{3}/.exec(T.text(n))[0]);
+    const more=baseData();more.po_cut_jobs.push(job('PO-010',{plannedCutDate:OLD}),job('PO-011',{plannedCutDate:OLD}));
+    const T=mk('uzaib',{data:more,allPOs:[],globals:{_posLoadAt:null,_posLoadFailed:null}});
+    await T.open();
+    o['fix14b tab: while the PO list loads no overdue row is drawn and the tab says it is checking']=ov(T).length===0&&/Checking 5 open jobs/.test(T.text(T.panel()))&&/0 overdue/.test(T.text(T.panel()));
+    T.ctx._posLoadAt=1;T.ctx._posLoadFailed=[];T.ctx.allPOs=[livePo];
+    T.ctx.renderPage=function(id){if(id==='prod-ops')T.ctx.phRenderPage(id);};T.ctx.renderPage('prod-ops');await settle(40);
+    o['fix14b tab: when the list lands the live PO job stays hidden, the other overdue jobs appear, the checking line is gone']=J(ov(T))===J(['PO-010','PO-011'])&&!/Checking/.test(T.text(T.panel()))&&/2 overdue/.test(T.text(T.panel()));
+    const F=mk('uzaib',{data:more,allPOs:[],globals:{_posLoadAt:1,_posLoadFailed:['pos']}});
+    await F.open();
+    o['fix14b tab: if the PO list failed to load the tab says so and still lists the jobs']=/PO list did not load/.test(F.text(F.panel()))&&ov(F).length===3;
   }
 
   /* ── honest states ── */
