@@ -9,11 +9,11 @@
   color-scheme:light;color:var(--wb-ink);background:var(--wb-bg);font:var(--wb-size)/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-variant-numeric:tabular-nums}
 html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b;--wb-line:#3d444a;--wb-edge:#7b848c;--wb-ink:#e7e5e0;--wb-mute:#aab0b5;--wb-key:#a9bccc;--wb-onkey:#1c1f22;
   --wb-bad:#ff9c9f;--wb-badbg:#4a1f22;--wb-ok:#8fd0a8;--wb-urg:#ff9c9f;--wb-onurg:#2b0709;--wb-high:#5a4210;--wb-onhigh:#ffdd94;--wb-amber:#f0be5a;color-scheme:dark}
-#main-content:has(>.wb){padding:0;overflow:visible;min-width:0}   /* edge to edge, no centred column */
+#main-content:has(>.wb){display:grid;padding:0;overflow:visible;min-width:0}   /* edge to edge, no centred column */
 .wb *,.wb *::before,.wb *::after{box-sizing:border-box}
 .wb *{min-width:0}
 .wb [hidden]{display:none!important}
-.wb-page{container:wb/inline-size;min-height:calc(100dvh - 52px);background:var(--wb-bg)}
+.wb-page{container:wb/inline-size;min-height:calc(100dvh - 52px);height:100%;background:var(--wb-bg)}
 .wb :is(h1,h2,p,dl,dd,ul){margin:0;padding:0}
 .wb h1{font-size:19px;font-weight:650;line-height:1.25;color:inherit}
 .wb h2{font-size:15px;font-weight:700;line-height:1.3;color:inherit}
@@ -36,7 +36,7 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .wb-err{color:var(--wb-bad);font-size:14px;font-weight:600;scroll-margin:80px 0 24px}
 .wb-err:not(:empty){margin-top:5px!important}
 .wb-field.is-error .wb-in:not(.okv){border-color:var(--wb-bad);background:var(--wb-badbg)}
-.wb-note{padding:8px 11px;border-radius:var(--wb-r);background:var(--wb-soft);font-size:14px}
+.wb .wb-note{padding:8px 11px;border-radius:var(--wb-r);background:var(--wb-soft);font-size:14px}
 .wb-note.warn{background:var(--wb-high);color:var(--wb-onhigh)}
 .wb-note.bad{background:var(--wb-badbg);color:var(--wb-bad)}
 .wb-notes{display:grid;gap:6px}
@@ -118,6 +118,7 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 }
 
 /* ── New PO (js/po-new.js) ── */
+.pon-page{display:flex;flex-direction:column}
 .pon-head{display:flex;flex-direction:column;gap:8px;padding:9px 18px 8px}
 .pon-top{flex:none}
 .wb .pon-rail{display:flex;margin:0;padding:0 0 4px;overflow-x:auto;list-style:none;scrollbar-width:thin}
@@ -140,7 +141,7 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .pon-prod>.wb-pic{height:98px;font-size:13px;text-align:center}
 .pon-prod>div:last-child{align-self:center;font-size:14px}
 .pon-prod>div:last-child b{display:block;font-size:16px;line-height:1.25}
-.pon-ap{display:grid;gap:8px}
+.pon-ap{display:grid;gap:8px}.pon-ap .wb-btn{flex:1 1 210px}
 .pon-sell h2{display:flex;gap:9px;margin-bottom:4px!important;font-size:18px;line-height:1.2}
 .pon-sell h2 .wb-dot{margin-top:5px}
 .pon-sell .wb-dl{margin:9px 0 4px!important}
@@ -184,6 +185,7 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
   .pon-page{--wb-h:38px}
   .pon-head{flex-direction:row;align-items:center;gap:28px;padding-inline:20px}
   .pon-head .pon-rail{flex:1;padding:0}
+  .pon-rail li{min-height:51px}
   .pon-form{display:grid;grid-template-columns:clamp(292px,25cqw,440px) minmax(0,1fr) clamp(262px,22cqw,420px);min-height:calc(100dvh - 122px)}
   .pon-col{display:flex;flex-direction:column;border-bottom:0}
   .pon-col:nth-child(2){border:solid var(--wb-line);border-width:0 1px}
@@ -193,6 +195,7 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
   .pon-more>div:last-child{display:flex;flex-direction:column}
   .wb .pon-more textarea.wb-in{flex:1;resize:none;min-height:96px}
   .pon-act{flex-direction:column}
+  .pon-col>.pon-act{padding-bottom:64px}   /* the app's Report Bug button floats here */
   .pon-act .key{flex:none;min-height:46px;font-size:16px}
   .pon-keys{display:block}
 }
@@ -201,9 +204,11 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
   .pon-page{--wb-h:44px}
   .wb h1{font-size:23px}.wb h2{font-size:17px}
   .wb-lab,.wb-small,.wb-dl,.pon-rec,.pon-zt,.pon-rail li,.pon-rail small,.pon-keys{font-size:15px}
+  .pon-rail li{min-height:56px}
   .pon-sug,.pon-tot,.wb-note,.wb-err,.pon-sizes>*{font-size:16px}
   .pon-sell h2{font-size:21px}.pon-tot b{font-size:23px}
   .pon-col>div{padding:15px 24px}
+  .pon-col>.pon-act{padding-bottom:68px}
   .pon-head{padding:14px 24px 12px}
   .wb .pon-sizes>input{font-size:24px;min-height:58px}
   .pon-qtop .wb-in{font-size:24px}

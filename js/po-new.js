@@ -134,20 +134,20 @@ function ponRecipe(p){
   return{id:p.id,qty:_ponNum(p.qty),sizes:p.sizes||{},fab:p.fabric||'',work:w,days,slow:slow&&slow[1]>=1?[slow[0],Math.round(slow[1])]:null,done:porStageOf(p)==='completed'};
 }
 /* The selling panel in words, from one item of the plan. Nothing is counted here; null stays "Not known". */
-function ponSell(R,code){
+function ponSell(R,code,open){   // open: the open POs of the product (ponFacts), null when the POs did not load
   const NO='No selling numbers yet';
   if(R.st!=='ok')return{cls:'',head:R.wait?'Reading the selling numbers':NO,say:[R.why],again:!!R.again};
   const P=R.plan,k=P.by.has(code)?code:code.replace(/-[TB]$/,''),it=P.by.get(k),m=P.missing.find(x=>x.code===k),n=x=>x==null?'Not known':Math.round(x).toLocaleString('en-US'),pc=x=>x==null?'Not known':n(x)+(x===1?' piece':' pieces');
   if(!it||it.make==null)return{cls:'',head:NO,say:[(it&&it.why0||m&&m.why||'It is not in the stock list from Shopify')+'.',...m&&m.why==='No season yet'?['Set its season in the Product Library.']:[]],link:!!m&&m.why==='No season yet'};
   const d=it.days,mk=it.making,z=it.sizes.filter(x=>!x.off),out=z.filter(x=>x.q!=null&&x.q<=0),low=z.filter(x=>x.lasts!=null&&x.lasts<mk.days).sort((a,b)=>a.lasts-b.lasts)[0],day=x=>Math.round(x)+(Math.round(x)===1?' day':' days');
-  const v={cls:'green',head:'Nothing to make now',say:[],item:it,make:it.make};
+  const dr=(open||[]).filter(p=>poFlowState(p,{passes:[]}).state==='draft'),v={cls:'green',head:'Nothing to make now',say:[],item:it,make:it.make};
   if(!d.live)Object.assign(v,{cls:it.make>0?'amber':'green',head:'Out of season now',say:[`Its season starts in ${day(d.wait)}.`]});
   else if(it.stock===0)Object.assign(v,{cls:'red',head:'Sold out now',say:[`New pieces need ${day(mk.days)}.`]});
   else if(out.length)Object.assign(v,{cls:'red',head:(out.length>1?'Sizes ':'Size ')+out.map(x=>x.z).join(', ')+(out.length>1?' are':' is')+' empty',say:[`New pieces need ${day(mk.days)}.`]});
   else if(low)Object.assign(v,{cls:'red',head:`Size ${low.z} ends in ${day(low.lasts)}`,say:[`New pieces need ${day(mk.days)}, so it runs out first.`]});
   else if(it.make>0)Object.assign(v,{cls:'amber',head:'Make it soon',say:[`Every size lasts longer than the ${day(mk.days)} it takes to make.`]});
   if(it.estimate)v.say.push('The pace is an estimate from the same season last year.');
-  v.dl=[['Selling',it.pace==null?'Not known':(Math.round(it.pace*10)/10).toFixed(1)+' a day'],['Stock',pc(it.stock)],['Already on order',it.p.pos===null?'Not known':it.onOrder>0?pc(it.onOrder):'None'],['Making time',day(mk.days)+(mk.sure?'':', not sure')],
+  v.dl=[['Selling',it.pace==null?'Not known':(Math.round(it.pace*10)/10).toFixed(1)+' a day'],['Stock',pc(it.stock)],['Already on order',it.p.pos===null?'Not known':it.onOrder>0?pc(it.onOrder):'None'],['Open drafts',!open?'Not known':dr.length?pc(dr.reduce((t,p)=>t+_ponNum(p.qty),0)):'None'],['Making time',day(mk.days)+(mk.sure?'':', not sure')],
     ['Suggested',it.ignored?'Ignored in Inventory Intel':!it.made?'Not made here':it.make>0?pc(it.make):'None']];
   v.rows=z.map(x=>[x.z,x.q==null?'?':String(x.q),x.q!=null&&x.q<=0?'Out':x.lasts!=null?String(Math.round(x.lasts)):x.pace===0?'No sale':'?']);
   v.day=P.state.stock;v.old=(it.p.oldPos||[]).length;
@@ -225,7 +225,7 @@ function ponTell(po,F,ed){
   const L=[],url='#library/p/'+encodeURIComponent(po.code)+'/trims',v=ed?'-v'+po.sheetVersion:'';
   const bell=(to,kind,title,message,actionUrl,hot)=>{const id=['pon',po.id,kind].join('-')+v;return setDoc(doc(db,'hrm_notifications',id),{id,type:'po_new',source:'po_new',title,message,forUser:to,forRole:'',relatedTo:po.id,createdAt:Date.now(),readBy:[],priority:hot?'high':'normal',actionRequired:true,actionUrl});};
   const what=`${po.name} (${po.code}), ${po.qty} pieces`,moved=!ed||ed.was.qty!==po.qty||ed.was.code!==po.code||_ponStr(ed.was.sizes)!==_ponStr(po.sizes);
-  if(moved)L.push(['Raees','The store',async()=>{
+  if(moved)L.push(['Raees','the store',async()=>{
     let tpl=null,r=null;
     if(F.trims!==false){const s=await getDocs(query(collection(db,'trim_templates'),where('productCode','==',po.code))),d=s.docs[0];if(d&&(d.data().items||[]).length)tpl=Object.assign({},d.data(),{_id:d.id});}
     const had=ed&&!tpl&&(await getDoc(doc(db,'po_issue_requests','PIR-'+po.id))).exists();
@@ -265,7 +265,7 @@ function ponSellLoad(){
   })().catch(e=>{console.warn('[new po] selling numbers:',e&&e.message);return{st:'fail',why:'The stock and the sales could not be loaded.',again:true};}).then(r=>{_ponSellR=r;_ponSellRun=null;return r;});
   return _ponSellRun;
 }
-const _ponSellNow=code=>code?ponSell(_ponSellR,code):null;
+const _ponSellNow=(code,F)=>code?ponSell(_ponSellR,code,F&&F.first!==null?F.open:null):null;
 
 /* ── the form on this device ── */
 let _ponS=null,_ponOf='',_ponBusy=false,_ponKeepBad=false,_ponHits=[],_ponAt=0,_ponDone=null,_ponToastT=0,_ponAsk=null,_ponLayer=null,_ponBack=null,_ponPdf='';
@@ -437,7 +437,7 @@ function _ponSell(){
   if(!_ponHere())return;
   const e=_ponE('sell'),S=_ponS,E=_ponEsc,F=_ponF();
   if(!F||S.type==='sample'){e.className='pon-sell';_ponPut('sell',F?'<h2>Selling</h2><p class="wb-mute">A sample is not counted against sales.</p>':'<p class="wb-mute">Pick a product to see how it is selling.</p>');return;}
-  const v=_ponSellNow(F.code);e.className='pon-sell '+v.cls;
+  const v=_ponSellNow(F.code,F);e.className='pon-sell '+v.cls;
   _ponPut('sell',`<h2><i class="wb-dot ${v.cls}"></i><span>${E(v.head)}</span></h2>${v.say.map(t=>`<p>${E(t)}</p>`).join('')}${v.again?'<button type="button" class="wb-link" data-do="sell">Try again</button>':''}${v.link?`<a class="wb-link" href="${E(_plibHref('p',F.code))}">Open in the library</a>`:''}`
     +(v.dl?`<dl class="wb-dl">${v.dl.map(([a,b])=>`<dt>${a}</dt><dd>${E(b)}</dd>`).join('')}</dl><table class="pon-zt"><thead><tr><th scope="col">Size</th>${v.rows.map(r=>`<th scope="col">${E(r[0])}</th>`).join('')}</tr></thead><tbody><tr><th scope="row">Stock</th>${v.rows.map(r=>`<td${Number(r[1])<=0?' class="out"':''}>${E(r[1])}</td>`).join('')}</tr><tr><th scope="row">Days left</th>${v.rows.map(r=>`<td${r[2]==='Out'?' class="out"':''}>${E(r[2])}</td>`).join('')}</tr></tbody></table>
     <p class="wb-mute wb-small">${v.day?'Stock of '+E(v.day.split('-').reverse().join('/'))+'. ':''}Drafts are not counted as on order.</p>`:''));
@@ -512,7 +512,7 @@ const _PON_DO={
     if(r.ok){const F=_ponF(),S=_ponS;if(!S.fab)S.fab=F.fab;if(!S.colour)S.colour=F.colour;if(!S.none&&!Object.keys(S.work).some(k=>S.work[k])&&F.work){ponPick(S,Object.assign({},F,{fab:S.fab,colour:S.colour}));}_ponKeep();_ponDraw();_ponSay('Approved. It is saved on the product.');}
     else{_ponDraw();_ponMsg(r.clash?'Someone changed this product meanwhile. Look at it in the Product Library.':r.err);}},
   look:async(b,S,F)=>{if(!F){_ponSay('Pick a product first.',true);return;}
-    try{const po=Object.assign(ponFields(S,F,{}),{id:S.edit||'Not saved',sheetVersion:S.edit?S.ver+1:1}),r=await _ponWait(b,window.printDocument({type:'po-draft',data:ponSheet(po,{now:Date.now(),state:'NOT SAVED'}),deliver:'blob'}));_ponShow('view');_ponPdf=URL.createObjectURL(r.blob);_ponE('pdf').src=_ponPdf;}
+    try{const po=Object.assign(ponFields(S,F,{}),{id:S.edit||'Not saved',sheetVersion:S.edit?S.ver+1:1}),see=navigator.pdfViewerEnabled!==false,r=await _ponWait(b,window.printDocument({type:'po-draft',filename:'Preview.pdf',data:ponSheet(po,{now:Date.now(),state:'NOT SAVED'}),...see?{deliver:'blob'}:{}}));if(!see){_ponSay('This browser cannot show a PDF, so the preview was downloaded.');return;}_ponShow('view');_ponPdf=URL.createObjectURL(r.blob);_ponE('pdf').src=_ponPdf;}
     catch(e){_ponSay('The preview could not be made. '+(e&&e.message||''),true);}},
   print:b=>_ponWait(b,ponPrint(_ponDone.id)).then(ok=>{if(ok&&_ponDone)_ponDone.again=false;_ponDoneDraw();}),
   see:()=>{const id=_ponDone.id;_ponHide();window.openPODetail(id);},
@@ -586,6 +586,12 @@ async function ponPrint(key){
   const bad=await poPrintRecord(Object.assign(po,{fbKey:po.fbKey||po.id}),'draft');
   if(bad)showToast('The sheet was made, but the print could not be noted: '+bad,true);
   return true;
+}
+/* What the form saved, on the PO page. Nothing for a PO of the old form. */
+function ponLine(po){
+  if(!ponOwns(po))return'';
+  const w=PON_WORK.filter(([k])=>po.work&&po.work[k]).map(k=>k[1]).join(', '),l=[PON_PRIO[po.priority]||'Normal',po.poType==='sample'?'Sample':PON_REASON[po.reason]||'Production',po.oversell?'For overselling':'','Colour '+po.colour,'Extra work '+(w||'none'),po.dueDate?'Due '+po.dueDate.split('-').reverse().join('/'):'',po.sampleRoll?'Fabric '+po.sampleRoll:'','Sheet version '+po.sheetVersion];
+  return`<div class="card"><div class="card-title">Order details</div><div style="font-size:14px">${l.filter(Boolean).map(_ponEsc).join(' · ')}</div></div>`;
 }
 /* The buttons on the PO page, in place of the old Edit PO. */
 function ponButtons(po){

@@ -1081,3 +1081,20 @@
 ## Merge for the release of PR 213 (26 Dec 2026, branch claude/project-thread-3ltzct, sw v524)
 ### Decisions
 - origin/main b2c65a76 (PR 218, /stock/) merged with a merge commit; both sides kept whole. `CACHE_VERSION` v523 + v516 -> v524. No `?v=` tag moved: main changed no js/css file.
+
+## New PO (26 Dec 2026, branch claude/project-thread-gv9usw, sw v528)
+### Decisions
+- Products only from the Product Library; a not approved one can be picked, not saved. Approving is the library's own save.
+- The 150 stop is for a first PO and a new drop, not for a sample.
+- The selling panel does not check for newer numbers by itself (that can start a full re-read): it says the day of the stock.
+- Old POs and drafts of the old form keep Edit PO; only POs with `sheetVersion` open in the new form.
+### Files touched
+- js/po-new.js and css/workbench.css (new; `.wb` is general, `.pon-` is New PO), js/po-flow-create.js, js/print-engine.js (`po-draft`), js/store.js (`_createPoIssueRequest`), js/shopify.js (`siPoSeed`), js/pos.js, js/shared.js, js/embellishments.js, js/po-print.js, js/product-library*.js (words), css/main.css, tests.
+- Deleted: the old form, `poCreateSubmit`, the roll card, "Add new product" in New PO.
+### Gotchas
+- No scan box reads a PO number: data entry scans fabric rolls. The sheet's barcode is CODE128 of "PO-121".
+- The PO page still says "Washing job" for the job copy (js/pos.js, held by the golden test).
+- Headless Chromium has no PDF viewer: the Preview frame is white in the e2e pictures.
+### Next
+- Suggested POs: `ponOpen(prefill)`, and css/workbench.css is made to be used again.
+- No rules change needed.

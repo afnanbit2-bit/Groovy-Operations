@@ -566,7 +566,7 @@ function renderDetailPage(){
   ${typeof window.phPoInstructionsSlot==='function'?window.phPoInstructionsSlot(po):''}
   ${typeof window.phPoDetailCardSlot==='function'?window.phPoDetailCardSlot(po):''}
   ${typeof window.phPoQcCardSlot==='function'?window.phPoQcCardSlot(po):''}
-  ${_porBody!==null?_porBody+'<div style="height:80px"></div>':`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
+  ${typeof ponOwns==='function'?ponLine(po):''}${_porBody!==null?_porBody+'<div style="height:80px"></div>':`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
     <div class="card" style="margin-bottom:0"><div class="card-title">Product</div>
       <div class="info-row"><span class="info-label">Name</span><span style="font-weight:500">${po.name||'—'}</span></div>
       <div class="info-row"><span class="info-label">Code</span><span>${po.code||'—'}</span></div>

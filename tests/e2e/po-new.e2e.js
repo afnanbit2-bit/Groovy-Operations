@@ -22,7 +22,7 @@ function seed() {
     sizeChart: { rows: [['Chest', 21, 1], ['Length', 26, 1], ['Shoulder', 20, 1], ['Sleeve', 23, 1]].map(([m, a, s]) => ({ m, v: { S: String(a), M: String(a + s), L: String(a + 2 * s), XL: String(a + 3 * s) } })) },
     approved: { by: 'afnan', at: '2026-12-01T00:00:00.000Z' }, tags: { design: ['Printed'] }, updatedAt: '2026-12-01T00:00:00.000Z' }, x);
   const articles = {}; [
-    art('GH901', 'Night Orbit Hoodie', 'Washed Black', { work: { printing: { vendor: 'Print House' }, dye: { vendor: 'Dye House' } } }), art('GH902', 'Meadow Zip Hoodie', 'Olive'), art('GH903', 'Comet Hoodie', 'Ash'), art('GH904', 'Harbour Hoodie', 'Navy'), art('GH905', 'Ember Hoodie', 'Maroon'),
+    art('GH901', 'Night Orbit Hoodie', 'Coal Black', { work: { printing: { vendor: 'Print House' }, dye: { vendor: 'Dye House' } } }), art('GH902', 'Meadow Zip Hoodie', 'Olive'), art('GH903', 'Comet Hoodie', 'Ash'), art('GH904', 'Harbour Hoodie', 'Navy'), art('GH905', 'Ember Hoodie', 'Maroon'),
     art('GT910', 'Kinder Tee', 'White', { approved: null, sizeChart: null, sizes: ['XXS', 'S', 'M', 'L'], fabricTypes: ['Jersey 220'], group: 'T-Shirts', seasons: ['summer'] }),
     art('GO911', 'An extremely long product name that somebody typed for a patchwork reversible winter jacket', 'Stone and forest green', { sizeChart: { img: PIC('chart') }, sizes: ['XS', 'S', 'M', 'L', 'XL', 'XXL'] }),
     art('GX912', 'Gone Hoodie', 'Red', { active: false }), art('GHW01', 'Night Cap', 'Black', { style: 'Caps', kind: 'Headwear', group: 'Caps' })
@@ -53,6 +53,7 @@ function CLOCKX(base) {
   X.prototype = Real.prototype; X.now = function () { return Real.now() + off; }; X.UTC = Real.UTC; X.parse = Real.parse; window.Date = X;
 }
 function PATCH() {   // order and limit, reads by collection, writes that can fail or lose their answer
+  try { Object.defineProperty(navigator, 'pdfViewerEnabled', { value: true, configurable: true }); } catch (e) {}   // a normal desktop browser; headless Chromium has no viewer, so the preview frame stays white here
   window.__READS = {}; window.__BAD = ''; window.__LOSE = 0;
   var g = window.getDocs, d = window.getDoc, t = window.runTransaction, s = window.setDoc;
   window.getDocs = function (q) { return g(q).then(function (r) {
@@ -115,7 +116,7 @@ const B64 = 'async b=>{const u=new Uint8Array(await b.arrayBuffer());let s="";fo
     const p = await open(browser, 'afnan', theme, w, h), $ = p.page; console.log('\n== ' + p.name);
     await newPO(p); check('the form can be used before the numbers are there', await $.isEnabled('#pon-prod')); await shot(p, '1-empty');
     await pick(p, 'orbit', 'GH901'); await sel(p);
-    check('picked by keyboard: fabric, colour and extra work are filled', await $.evaluate(() => [document.getElementById('pon-fab').value, document.getElementById('pon-col').value, [...document.querySelectorAll('#pon-work [aria-pressed=true]')].map(x => x.textContent).join()].join('|') === 'French Terry 320|Washed Black|Printing,Garment dye'));
+    check('picked by keyboard: fabric, colour and extra work are filled', await $.evaluate(() => [document.getElementById('pon-fab').value, document.getElementById('pon-col').value, [...document.querySelectorAll('#pon-work [aria-pressed=true]')].map(x => x.textContent).join()].join('|') === 'French Terry 320|Coal Black|Printing,Garment dye'));
     check('selling numbers', /a day/.test(await text(p, '#pon-sell')) && /Making time/.test(await text(p, '#pon-sell')), await text(p, '#pon-sell'));
     check('recipe book', /PO-118, 120 pieces/.test(await text(p, '#pon-rec')) && /Slowest/.test(await text(p, '#pon-rec')), await text(p, '#pon-rec'));
     await $.click('#pon-save'); check('it stops at what is missing', /Choose Yes or No/.test(await text(p, '#pon-e-over')) && /Enter the total/.test(await text(p, '#pon-e-qty')));
@@ -135,7 +136,7 @@ const B64 = 'async b=>{const u=new Uint8Array(await b.arrayBuffer());let s="";fo
     check('bells', (await $.evaluate(() => Object.values(__FS.cols.hrm_notifications || {}).filter(n => n.type === 'po_new').map(n => n.forUser + ': ' + n.title).sort().join('; '))) === 'mustafa: Put PO-121 up early in TU; raees: Trim issue needed: PO-121');
     await $.click('[data-do=print]'); await $.waitForFunction(() => (__FS.cols.pos['PO-121'].printLog || []).length === 1, null, { timeout: 15000 }); check('Print sheet: noted on the PO', true);
     await $.click('[data-do=see]'); await $.waitForSelector('text=Change PO'); await $.waitForTimeout(400); await shot(p, '7-po');
-    check('the PO page: one way to change it, and the sheet', /Print draft sheet/.test(await text(p, '#main-content')) && !/Edit PO/.test(await text(p, '#main-content')));
+    check('the PO page says what was ordered', /Urgent · Restock · For overselling · Colour Coal Black · Extra work Printing, Garment dye · Due 20\/01\/2027 · Sheet version 1/.test(await text(p, '#main-content'))); check('the PO page: one way to change it, and the sheet', /Print draft sheet/.test(await text(p, '#main-content')) && !/Edit PO/.test(await text(p, '#main-content')));
     await $.click('text=Change PO'); await $.waitForSelector('#pon'); await $.waitForFunction(() => /Change PO-121/.test(document.getElementById('pon-h').textContent)); check('the draft is back in the form', await $.inputValue('#pon-total') === '100' && await $.inputValue('#pon-z-L') === '25');
     await $.fill('#pon-total', '110'); await $.fill('#pon-z-S', '30'); await $.waitForTimeout(200); await shot(p, '8-change'); await $.keyboard.press('Control+Enter'); await $.waitForSelector('#pon-done.is-open'); await $.waitForFunction(() => /told/.test(document.getElementById('pon-dn').textContent)); await $.waitForTimeout(600);
     check('version 2, and it asks to print again', /version 2/.test(await text(p, '#pon-dh')) && /Print the sheet again/.test(await text(p, '#pon-dn')) && await $.evaluate(() => __FS.cols.pos['PO-121'].qty === 110 && __FS.cols.po_issue_requests['PIR-PO-121'].snapshot[0].required === 110)); await shot(p, '9-changed');
@@ -162,8 +163,8 @@ const B64 = 'async b=>{const u=new Uint8Array(await b.arrayBuffer());let s="";fo
   }
   {
     const p = await open(browser, 'afnan', 'light', 390, 844, true); console.log('\n== phone'); await newPO(p).catch(() => {}); await p.page.waitForTimeout(300);
-    check('phone: one clear line, and nothing to press', /Creating a PO needs a computer/.test(await text(p, '#main-content')) && !await p.page.$('#pon')); await shot(p, '1-phone'); check('phone: no errors', !p.errs.length, p.errs); await p.ctx.close();
-    const n = await open(browser, 'afnan', 'light', 390, 844), $ = n.page; n.name = 'narrow-light'; await newPO(n); await pick(n, 'orbit'); await sel(n); await $.waitForTimeout(300); await $.screenshot({ path: path.join(OUT, '2-narrow-light.png'), fullPage: true }); const g = await wide(n); check('a narrow window on a computer: no sideways scroll', g.over <= 0 && !g.cut.length, g); await n.ctx.close();
+    check('phone: one clear line, and nothing to press', /Creating a PO needs a computer/i.test(await text(p, '#main-content')) && !await p.page.$('#pon')); await shot(p, '1-phone'); check('phone: no errors', !p.errs.length, p.errs); await p.ctx.close();
+    const n = await open(browser, 'afnan', 'light', 1024, 768), $ = n.page; n.name = 'small-1024-light'; await newPO(n); await pick(n, 'orbit'); await sel(n); await $.waitForTimeout(300); await $.screenshot({ path: path.join(OUT, '2-small-1024-light.png'), fullPage: true }); const g = await wide(n); check('a small window on a computer: no sideways scroll', g.over <= 0 && !g.cut.length, g); await n.ctx.close();
     const a = await open(browser, 'arfat', 'light', 1440, 900); await a.page.evaluate(() => window.showPage('po-create')); await a.page.waitForTimeout(300); check('Arfat cannot create a PO', /Not authorized/.test(await text(a, '#main-content')) || !await a.page.$('#pon')); await a.ctx.close();
   }
   await browser.close(); server.close(); console.log('\n' + (bad ? bad + ' FAILED' : 'all passed') + '. Pictures: ' + OUT); process.exit(bad ? 1 : 0);

@@ -89,9 +89,9 @@ module.exports=async function(){
 
   s.section('the selling panel');
   {const z=(n,q,l,m)=>({z:n,q,lasts:l,pace:1,make:m||0}),it=x=>Object.assign({make:40,sizes:[z('S',5,5,30),z('M',50,60,10)],days:{live:true,wait:0},making:{days:20,sure:true},stock:55,pace:1.25,p:{pos:0},onOrder:0,made:true,isPO:true},x);
-   const R=(i,m)=>{const by=new Map(i?[['GP001',i]]:[]);return{st:'ok',plan:{by,missing:m||[],state:{stock:'2026-12-25'},today:'2026-12-26'}};},v=(i,m)=>call(a,'ponSell',R(i,m),'GP001');
+   const R=(i,m)=>{const by=new Map(i?[['GP001',i]]:[]);return{st:'ok',plan:{by,missing:m||[],state:{stock:'2026-12-25'},today:'2026-12-26'}};},v=(i,m)=>call(a,'ponSell',R(i,m),'GP001',i===null?null:[{id:'PO-9',flow:2,poStatus:'reserved',qty:40},{id:'PO-8',flow:2,poStatus:'in_production',currentStage:'cutting',qty:9}]);
    let r=v(it());eq([r.cls,r.head,r.use.qty,r.use.sizes,r.rows[0]],['red','Size S ends in 5 days',40,{S:30,M:10},['S','5','5']],'a size that runs out first');
-   eq(r.dl.map(x=>x[1]),['1.3 a day','55 pieces','None','20 days','40 pieces'],'pace, stock, on order, making time, suggestion');
+   eq(r.dl.map(x=>x[1]),['1.3 a day','55 pieces','None','40 pieces','20 days','40 pieces'],'pace, stock, on order, open drafts, making time, suggestion');
    r=v(it({pace:null,stock:null,p:{pos:null},sizes:[{z:'S',q:null,lasts:null,pace:null,make:0}]}));eq([r.dl.slice(0,3).map(x=>x[1]),r.rows[0]],[['Not known','Not known','Not known'],['S','?','?']],'what is not known is never 0');
    eq(!!v(it({ignored:true})).use,false,'no suggestion to use for an ignored product');
    eq(!!v(it({make:0})).use,false,'nothing to make: nothing to use');
