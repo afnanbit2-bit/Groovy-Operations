@@ -554,6 +554,7 @@ async function startApp(){
     loadData();
     showPage(boardHome||(session.role==='worker'?'my-work':'dashboard'));
   }
+  _oldPatternLink();
 }
 
 // What each role is called on screen. The raw keys (csr_lead,

@@ -1,13 +1,13 @@
 /* ─────────────────────────────────────────────────────────────────────────
    Production Ops ▸ classic pages hosted as rail tabs (WP-15, Oct 2026).
 
-   For the cutting FLOOR user only (Kashif, login uzaib: on the Production Ops audience, not a manager) three pages that used to
-   be sidebar items live INSIDE Production Ops as rail tabs: PO Registry, Pattern updates, Fabric Inventory. Managers keep their
+   For the cutting FLOOR user only (Kashif, login uzaib: on the Production Ops audience, not a manager) two pages that used to
+   be sidebar items live INSIDE Production Ops as rail tabs: PO Registry, Fabric Inventory. Managers keep their
    sidebar entries and get no new tabs. The classic pages are NOT rewritten and keep every write they have today: this file only
    asks the existing renderer for its markup and hosts it in the tab's panel. It writes nothing of its own.
 
    XSS convention: the ONE place this file turns a string into markup is _phclMount(), and the string always comes straight out
-   of renderRegistry() / renderPatternHub() / renderFabricPage() (existing code that escapes its own data). No literal, ctx value or
+   of renderRegistry() / renderFabricPage() (existing code that escapes its own data). No literal, ctx value or
    stored text is ever interpolated here; everything else is built with createElement/textContent through the shell's phEl.
 
    Direct navigation: openPODetail() sets currentPage and paints the detail page without showPage(), so the takeover (which only
@@ -24,20 +24,6 @@ function phclIsFloor(u){
 }
 const PHCL_ROLE=function(u){return phclIsFloor(u);};
 
-// The page-data a classic page needs before it can paint (what renderPage / ptnRenderPage load for it).
-function _phclNeedPatterns(){
-  const need=[];
-  try{
-    if(typeof patternsLoaded!=='undefined'&&!patternsLoaded&&typeof loadPatternsData==='function')need.push(loadPatternsData());
-    if(typeof _ptnShopifyLoaded!=='undefined'&&!_ptnShopifyLoaded&&typeof loadPatternsShopify==='function')need.push(loadPatternsShopify());
-    if(typeof _ptnBlocksLoaded!=='undefined'&&!_ptnBlocksLoaded&&typeof loadPatternsBlocks==='function')need.push(loadPatternsBlocks());
-    if(typeof _ptnPomsLoaded!=='undefined'&&!_ptnPomsLoaded&&typeof loadPatternsPoms==='function')need.push(loadPatternsPoms());
-    if(typeof _ptnNoticesLoaded!=='undefined'&&!_ptnNoticesLoaded&&typeof loadPatternNotices==='function')need.push(loadPatternNotices());
-    if(typeof _ptnSettingsLoaded!=='undefined'&&!_ptnSettingsLoaded&&typeof loadPatternSettings==='function')need.push(loadPatternSettings());
-  }catch(e){}
-  return need;
-}
-
 const PHCL_PAGES={
   registry:{
     lkey:'shell.tab_registry',label:'PO Registry',short:'PR',
@@ -46,15 +32,6 @@ const PHCL_PAGES={
       return renderRegistry();
     },
     reload:function(){return typeof loadData==='function'?loadData():null;}
-  },
-  patterns:{
-    lkey:'shell.tab_patterns',label:'Pattern updates',short:'Pu',
-    html:function(){
-      if(typeof renderPatternHub!=='function')throw new Error('the Pattern updates page is not available');
-      return renderPatternHub();   // for a non-manager of patterns this IS the updates list
-    },
-    need:_phclNeedPatterns,
-    reload:function(){return typeof loadPatternNotices==='function'?loadPatternNotices():null;}
   },
   fabric:{
     lkey:'shell.tab_fabric',label:'Fabric Inventory',short:'Fi',
@@ -96,13 +73,7 @@ function _phclPaintBody(body,page,ctx){
       if(typeof console!=='undefined')console.warn('[prod-ops] hosted page failed:',e);
     }
   };
-  let need=[];
-  try{need=page.need?page.need():[];}catch(e){need=[];}
-  if(need.length){
-    ctx.clear(body);
-    body.appendChild(ctx.el('div','empty',phI18nD('shell.loading_short')));
-    Promise.all(need).then(paint,paint);
-  }else paint();
+  paint();
 }
 
 // A direct navigation out of the hosted page (e.g. a PO row -> openPODetail, which skips showPage) must release the takeover.
@@ -153,7 +124,7 @@ function _phclRender(id){
 
 (function(){
   if(typeof phRegisterTab!=='function'){console.warn('[prod-ops] ph-mod-classic: the shell is not loaded, tabs not registered');return;}
-  ['registry','patterns','fabric'].forEach(function(id){
+  ['registry','fabric'].forEach(function(id){
     const p=PHCL_PAGES[id];
     phRegisterTab(id,{label:p.label,lkey:p.lkey,short:p.short,roles:PHCL_ROLE,render:_phclRender(id)});
   });

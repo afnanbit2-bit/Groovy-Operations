@@ -13,7 +13,7 @@
 // numbers. A BACKGROUND function (15-minute budget): postex_orders is read
 // whole. A scheduled function cannot be opened by URL (Netlify answers 403 —
 // see board-reminder.js); ma-rollup-now-background.js is the owners' "run it
-// now", the pattern-sync-now-background.js precedent.
+// now", the shopify-catalog-now-background.js precedent.
 //
 // READS  ma_settings/main · ma_closes · ma_cpr · ma_collection · ma_accounts,
 //        ma_journal, ma_transfer, ma_counts (only for the 1120 check) and

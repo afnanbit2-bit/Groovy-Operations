@@ -21,17 +21,17 @@ client-side.
   `SHOPIFY_STORE_DOMAIN`, `FIREBASE_SERVICE_ACCOUNT`.
   - `shopify-catalog-sync.js` — **scheduled DAILY at `0 4 * * *` UTC
     (9am PKT)** in `netlify.toml`. **Since Sept 2026 it also writes the
-    Pattern Hub's `shopify_articles` rollup + `shopify_sync_meta/
-    articles_rollup`, and `image_url` on each variant** (see "Pattern Hub").
+    Product Library's `shopify_articles` rollup + `shopify_sync_meta/
+    articles_rollup`, and `image_url` on each variant** (see product-library.md).
     **It CANNOT be run by opening its URL.** This file used to say a GET
     runs it on demand; that was never verified and it is false — Netlify
     answers a direct HTTP request to a *scheduled* function with **403**
     (seen in Afnan's browser, 17 Sept 2026; the same is true of every
     function with a `schedule` in `netlify.toml`). **To run it now: the
-    "Run sync now" button on the Pattern Hub**, which POSTs to
-    `pattern-sync-now-background.js` — a separate, UNscheduled background
+    "Read Shopify now" button in the Product Library**, which POSTs to
+    `shopify-catalog-now-background.js` — a separate, UNscheduled background
     function that verifies the caller's ID token against
-    `PATTERN_ADMIN_EMAILS` (= `isPatternAdmin()`) and then calls this
+    `LIBRARY_EMAILS` (= `isPatternAdmin()`) and then calls this
     handler. It answers 202 at once, so the button polls
     `shopify_sync_meta/catalog_sync.last_run_at` and reads the summary from
     there. **`shopify_products` is therefore only as fresh as 9am PKT

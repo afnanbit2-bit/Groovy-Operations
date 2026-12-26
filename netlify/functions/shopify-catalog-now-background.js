@@ -1,10 +1,10 @@
-/* pattern-sync-now-background — run the Shopify catalog sync ON DEMAND.
+/* shopify-catalog-now-background: run the Shopify catalog sync ON DEMAND.
  *
  * Why this exists: shopify-catalog-sync is a SCHEDULED function
  * (netlify.toml, 9am PKT), and Netlify answers a direct HTTP request to a
  * scheduled function with 403 — verified from Afnan's browser on 17 Sept
- * 2026. The Pattern Hub's reconcile page needs today's rollup, not
- * tomorrow's, so this wraps the same handler behind a POST that verifies
+ * 2026. The Product Library ("Read Shopify now", js/product-library-new.js)
+ * needs today's rollup, not tomorrow's, so this wraps the same handler behind a POST that verifies
  * the caller's Firebase ID token server-side.
  *
  * A BACKGROUND function (the `-background` suffix, 15-minute budget) because
@@ -13,16 +13,16 @@
  * immediately and ignores the handler's result, so the client cannot see a
  * refusal here; it polls shopify_sync_meta/catalog_sync.last_run_at
  * instead and reads the run summary from that document when it lands.
- * The client-side button is already limited to pattern admins; this check
+ * The client-side button is already limited to the people who edit the Product Library; this check
  * is the boundary behind it, not the UI.
  *
- * PATTERN_ADMIN_EMAILS mirrors isPatternAdmin() in firestore.rules and
- * _PATTERN_HUB_USERS in js/patterns.js — a test holds the three equal.
+ * LIBRARY_EMAILS mirrors isPatternAdmin() in firestore.rules (the people who
+ * may write articles) and _PLIB_USERS in js/product-library.js: a test holds the three equal.
  */
 const admin = require("firebase-admin");
 const sync = require("./shopify-catalog-sync.js");
 
-const PATTERN_ADMIN_EMAILS = ["afnan@groovy.op", "ammar@groovy.op", "mustafa@groovy.op"];
+const LIBRARY_EMAILS = ["afnan@groovy.op", "ammar@groovy.op", "mustafa@groovy.op"];
 
 const json = (statusCode, obj) => ({
   statusCode,
@@ -49,7 +49,7 @@ const handler = async function (event) {
   try { ensureAdmin(); caller = await admin.auth().verifyIdToken(body.idToken); }
   catch { return json(401, { error: "Could not verify who you are — sign in again and retry." }); }
   const email = String(caller.email || "").toLowerCase();
-  if (!PATTERN_ADMIN_EMAILS.includes(email)) return json(403, { error: "Your account cannot run the catalog sync." });
+  if (!LIBRARY_EMAILS.includes(email)) return json(403, { error: "Your account cannot run the catalog sync." });
 
   // The scheduled function's own handler, unchanged — it writes its run
   // summary to shopify_sync_meta/catalog_sync, which is what the client polls.
@@ -59,7 +59,7 @@ const handler = async function (event) {
   return json(res.statusCode || 500, Object.assign({ ran_by: email }, out));
 };
 
-exports.PATTERN_ADMIN_EMAILS = PATTERN_ADMIN_EMAILS;
+exports.LIBRARY_EMAILS = LIBRARY_EMAILS;
 
 const { modern } = require("../lib/fn-modern.js");
 exports.default = modern(exports, handler);

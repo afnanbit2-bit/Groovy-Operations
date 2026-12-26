@@ -195,7 +195,7 @@ module.exports=async function(){
     });
     s.eq('each has a label',J(MA_TYPES.map(t=>e.run('_PRINT_DOC_LABELS['+J(t)+']'))),J(['Ledger','Statement of Account','Holder Statement','Handover Receipt','Payment Voucher']));
     s.eq('each has the plan\'s Urdu level (none · minimal · none · full · full)',J(MA_TYPES.map(t=>e.run('_PRINT_URDU_DEFAULTS['+J(t)+']'))),J(['none','minimal','none','full','full']));
-    s.ok('known still ends pattern-label, consumable-log, generic',/'pattern-label', 'consumable-log', 'generic'\]/.test(src));
+    s.ok('known still ends consumable-log, generic',/'consumable-log', 'generic'\]/.test(src));
     for(const [t,data] of [['ma-ledger',LEDGER],['ma-statement-party',PARTY],['ma-statement-holder',HOLDER],['ma-receipt',R_PEND],['ma-voucher',V_TAX]]){
       const p=await print(e,t,data);
       s.ok(t+' draws as itself — no "falling back to generic"',!p.warns.some(w=>/falling back/.test(w)),p.warns.join(' | '));
@@ -248,10 +248,9 @@ module.exports=async function(){
       s.eq(t+' asked for landscape still constructs A4 portrait',J(p.made),J({unit:'pt',format:'a4'}));
       s.ok(t+' …and says so in the console instead of drawing off the page',p.warns.some(w=>w.indexOf(t)>=0&&/landscape/.test(w)),p.warns.join(' | '));
     }
-    const lab={page:{w:360,h:432},labels:[{code:'PTN-0001',name:'Tee block',category:'Tops',fit:'Regular',size:'M',sizes:['S','M','L'],hook:3,slot:2,articles:['GST001'],measurements:[{label:'Chest',value:'20'}],qr:[[true,false],[false,true]],url:'https://x',printedOn:'1 Oct',gridUpdated:'1 Oct',tol:0.5}]};
-    const pl=await print(e,'pattern-label',lab);
-    s.eq('pattern-label is still its own custom page, unchanged',J(pl.made),J({unit:'pt',format:[360,432],orientation:'portrait'}));
-    s.ok('…and still gets no A4 footer',!pl.d.log.text.some(x=>/^Page \d+ of/.test(x.t)));
+    const pl=await print(e,'ma-receipt',Object.assign(clone(R_PEND),{page:{w:360,h:432}}));
+    s.eq('a caller may still name its own page size',J(pl.made),J({unit:'pt',format:[360,432],orientation:'portrait'}));
+    s.ok('…and gets no A4 footer',!pl.d.log.text.some(x=>x.y===806));
   }
 
   s.section('the ledger — its head repeats on every page, and it prints what it is handed');

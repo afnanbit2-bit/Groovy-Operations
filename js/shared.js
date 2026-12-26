@@ -786,8 +786,7 @@ async function getNextId(field,opts){
 }
 
 // Mint the next number from counters/main AND create the document that
-// carries it, in ONE transaction (B12/B13, Oct 2026). The Pattern Hub's
-// PTN mint (js/patterns.js, _ptnSaveBlockData) is the model.
+// carries it, in ONE transaction (B12/B13, Oct 2026).
 //
 // getNextId() commits the counter on its own; the caller then writes its
 // document in a second, unrelated write. Two failures follow, and both were
@@ -1186,10 +1185,6 @@ function buildNav(){
   if(_canSeeGatePass())mainItems.push({id:'gatepass',label:'Gate Pass'});   // every account but the QA harness (store role included, 12 Dec 2026)
   // No icon — deliberate, per Afnan's ask. Audience: _CREATIVE_HUB_USERS.
   if(_canSeeCreativeHub())mainItems.push({id:'creative-hub',label:'Milanote'});
-  // Pattern Hub (Sept 2026, test phase: afnan/ammar/mustafa by username). The
-  // gate lives in js/patterns.js, which loads AFTER this file — hence the
-  // typeof guard, which fails CLOSED. See PATTERN_HUB_PLAN.md.
-  if(!phFloor&&typeof _canSeePatternHub==='function'&&_canSeePatternHub())mainItems.push({id:'pattern-hub',label:'Pattern Hub'});
   if(typeof plibCanSee==='function'&&plibCanSee())mainItems.push({id:'library',label:'Product Library'});   // js/product-library.js loads after this file: typeof, fails closed
   // Production Ops (Oct 2026): afnan, ammar, mustafa, uzaib by username (phCanSee, js/ph-data.js, which loads AFTER this
   // file -- hence typeof, which fails CLOSED). Uzaib is a viewer with no More sheet, so the sidebar and his Me page are his routes.
@@ -1454,7 +1449,7 @@ function _updateMobNavActive(pageId){
     'attendance':'hrm','hrm-employees':'hrm','hrm-payroll':'hrm','hrm-leave':'hrm','hrm-exits':'hrm','hrm-advances':'hrm','hrm-loans':'hrm','hrm-policy':'hrm',
     'recipe-directory':'more','recipe-create':'more','recipe-detail':'more','recipe-draft':'more','recipe-draft-review':'more','printing-jobs':'more','printing-job-detail':'more','observer-tower':'more','qc-report-page':'more','billing-detail':'more','color-library':'more',
     'store-dashboard':'more','store-inventory':'more','store-receive':'more','store-issue':'more','store-log':'more','store-analytics':'more','store-templates':'more','po-issue-list':'more','po-issue-detail':'more','po-edit-inbox':'more','acct-ledger':'more','acct-vendors':'more','acct-vendor':'more','acct-category':'more','acct-runner':'more','acct-consumables':'more','acct-review':'more',
-    'activity':'more','monitor':'more','users':'more','bug-tracker':'more','shopify-intel':'more','fulfillment':'more','library':'more','pattern-hub':'more','pattern-reconcile':'more','pattern-blocks':'more','pattern-block':'more','pattern-unassigned':'more','pattern-poms':'more','pattern-notices':'more','prod-ops':'more','project-denim':'more','qc-dept':'more','order-lookup':'more',
+    'activity':'more','monitor':'more','users':'more','bug-tracker':'more','shopify-intel':'more','fulfillment':'more','library':'more','prod-ops':'more','project-denim':'more','qc-dept':'more','order-lookup':'more',
     'mkt-creators':'more','mkt-dispatches':'more','mkt-paid-pr':'more','mkt-reports':'more','mkt-import':'more',
     'ma-overview':'more','ma-money':'more','ma-holder':'more','ma-in':'more','ma-out':'more','ma-parties':'more','ma-party':'more','ma-ledger':'more','ma-close':'more',
     'creative-hub':'more','notes':'more','note-detail':'more','boards':'more','boards-all':'more','board-canvas':'more',
@@ -1588,7 +1583,7 @@ window.openMoreSheet=function(){
   const om=isOwner||session.role==='manager';
   const items=[];
   // First in the sheet, as it is first in the sidebar. No icon -- same
-  // deliberate choice as Creative Hub and Pattern Hub.
+  // deliberate choice as Creative Hub.
   if(_canSeeTheBoard())items.push({label:_tbNavLabel(),pageId:_tbNavHome()});
   if(session.canPO)items.push({iconName:'plus',label:'New PO',pageId:'po-create'});
   items.push({iconName:'po',label:'PO Registry',pageId:'po-registry'});
@@ -1596,7 +1591,6 @@ window.openMoreSheet=function(){
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});   // also a bottom-bar button; listed here too so the sheet is complete (12 Dec 2026)
   if(om||session.canFabric)items.push({iconName:'box',label:'Fabric Inventory',pageId:'fabric-inventory'});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'}); // staged rollout, no icon — see buildNav()
-  if(typeof _canSeePatternHub==='function'&&_canSeePatternHub())items.push({label:'Pattern Hub',pageId:'pattern-hub'}); // test phase — see buildNav()
   if(typeof plibCanSee==='function'&&plibCanSee())items.push({iconName:'list',label:'Product Library',pageId:'library'});
   if(typeof phCanSee==='function'&&phCanSee())items.push({label:'Production Ops',pageId:'prod-ops'}); // no icon — see buildNav()
   if(typeof pdCanSee==='function'&&pdCanSee())items.push({label:'Project Denim',pageId:'project-denim'}); // no icon — see buildNav()
@@ -1657,6 +1651,13 @@ window.openStoreMoreSheet=function(){
   if(_canSeeHRM())items.push(_HRM_MORE_ITEM);
   window.openMobSheet('More',items);
 };
+
+// The QR on an old Pattern Hub sticker opens #pattern=<id>: say that it was removed. Also called at the end of startApp (js/auth.js).
+function _oldPatternLink(){
+  if(!session||!/^#pattern=/.test(location.hash))return;
+  history.replaceState(null,'',location.pathname+location.search);window.showPage('pattern-removed');
+}
+window.addEventListener('hashchange',_oldPatternLink);
 
 window._hrmNotifAction=function(url){
   if(!url)return;
@@ -1779,7 +1780,7 @@ window.showPage=async function(id){
 
 function renderPage(id){
   const m=document.getElementById('main-content');
-  if(id==='dashboard'){m.innerHTML=renderDashboard(); if(typeof _hrmPopulateDashboard==='function')setTimeout(_hrmPopulateDashboard,0); if(typeof _fulfillDashboardInject==='function')setTimeout(_fulfillDashboardInject,0); if(typeof _monitorPopulateDashboard==='function')setTimeout(_monitorPopulateDashboard,0); if(typeof _mktPopulateDashboard==='function')setTimeout(_mktPopulateDashboard,0); if(typeof _ptnPopulateDashboard==='function')setTimeout(_ptnPopulateDashboard,0); if(typeof _maPopulateDashboard==='function')setTimeout(_maPopulateDashboard,0);}
+  if(id==='dashboard'){m.innerHTML=renderDashboard(); if(typeof _hrmPopulateDashboard==='function')setTimeout(_hrmPopulateDashboard,0); if(typeof _fulfillDashboardInject==='function')setTimeout(_fulfillDashboardInject,0); if(typeof _monitorPopulateDashboard==='function')setTimeout(_monitorPopulateDashboard,0); if(typeof _mktPopulateDashboard==='function')setTimeout(_mktPopulateDashboard,0); if(typeof _maPopulateDashboard==='function')setTimeout(_maPopulateDashboard,0);}
   else if(id==='po-create'){m.innerHTML=renderPOCreate(); if(typeof loadProducts==='function'&&!_productsLoaded)loadProducts();}
   else if(id==='po-registry')m.innerHTML=renderRegistry();
   else if(id==='my-work'){m.innerHTML=renderMyWork(); if(typeof _populateWorkerHRMWidget==='function')setTimeout(_populateWorkerHRMWidget,0);}
@@ -1811,13 +1812,11 @@ function renderPage(id){
   else if(id==='creative-hub')m.innerHTML=renderCreativeHub();
   // Every tb-* page goes through tbRenderPage (js/theboard.js), so The Board
   // never needs another line in this file for a screen added later -- the
-  // rule js/marketing.js and js/patterns.js already follow. The module
+  // rule js/marketing.js already follows. The module
   // re-checks the audience itself; a deep link is not a way in.
   else if(id.startsWith('tb-')){if(typeof tbRenderPage==='function')tbRenderPage(id);else m.innerHTML='<div class="empty">The Board did not load — refresh the page.</div>';}
-  // Every pattern-* page goes through ptnRenderPage (js/patterns.js), so a
-  // new Pattern Hub page never needs a line here — the mkt-* rule. Its
-  // loaders cannot reject; a failed read renders its own error card.
-  else if(id.startsWith('pattern-')){if(typeof ptnRenderPage==='function')ptnRenderPage(id);else m.innerHTML='<div class="empty">The Pattern Hub module did not load — refresh the page.</div>';}
+  // Old bell messages and sticker links still name Pattern Hub pages (removed 26 Dec 2026).
+  else if(id.startsWith('pattern-'))m.innerHTML='<div class="empty">Pattern Hub was removed.'+(typeof plibCanSee==='function'&&plibCanSee()?' <a href="#library">Open the Product Library</a>':'')+'</div>';
   // Production Ops (js/ph-ui.js): ONE line; the module re-checks the audience itself and draws its own takeover.
   else if(id==='prod-ops'){if(typeof phRenderPage==='function')phRenderPage(id);else m.innerHTML='<div class="empty">The Production Ops module did not load — refresh the page.</div>';}
   // Project Denim (js/project-denim.js): ONE line; the module re-checks the audience itself.
@@ -1916,13 +1915,6 @@ const BUG_PAGE_NAMES={
   'fabric-inventory':'Fabric Inventory',
   'fulfillment':'Courier Performance',
   'library':'Product Library',
-  'pattern-hub':'Pattern Hub',
-  'pattern-reconcile':'Pattern Hub · Reconcile',
-  'pattern-blocks':'Pattern Hub · Patterns',
-  'pattern-block':'Pattern Hub · Block',
-  'pattern-unassigned':'Pattern Hub · Unassigned',
-  'pattern-poms':'Pattern Hub · Points of measure',
-  'pattern-notices':'Pattern Hub · Pattern updates',
   'prod-ops':'Production Ops',
   'project-denim':'Project Denim',
   'attendance':'HRM Attendance',
