@@ -1052,6 +1052,18 @@
 - Not checked: the real listener, live data, a phone.
 - sw.js went to v525 because origin/claude/project-thread-3ltzct already uses v524.
 
+## Old-style POs are not counted in Make next and Sell off (26 Dec 2026, branch claude/project-thread-gftsm0, sw v526)
+### Decisions
+- Owner: "Leave them for now". Only flow 2 POs count in the two new sections; the older screens still count old-style ones, so the two can differ.
+- A stock jump belongs to the PO raised last before it (any style), not the oldest: a PO goes on Shopify the day it is issued. Same day: best fit in pieces, then the new one. Older screens keep oldest first.
+### Files touched
+- js/shopify.js: `legacy` on a row (`_siPoRow`, `_siPoClean`), third argument `plan` of `_siPoCalc` / `_siPoOpenFor`, `_siPoList` always with it. js/stock-plan-data.js: `oldPos`. js/stock-plan.js: row chip, `_stkpPoSays`, `_stkpOld`, `_stkpHow`.
+- Tests: shopify-po-live, stock-plan-data, shopify-on-order, stock-plan-screens, smoke-layout.
+### Gotchas
+- The row chip leaves out old-style POs of 45 days or more and finished ones; the line under the lists leaves out finished ones only.
+### Next
+- Not checked: live data (how many rows get the chip), a phone. sw: origin/main v516, origin/claude/project-thread-3ltzct v524.
+
 ## Money in Inventory Intel (26 Dec 2026, local branch local/money at f694745, sw NOT bumped: v527 left for the merge)
 ### Goal
 - Owners-only section Money (Costs, Margin, Return on money, Ads, Loose ends), ported from the preview /tmp/w. Next: publish the rule, then merge.
@@ -1073,17 +1085,6 @@
 ### Next
 - Publish the rule (protocol), bump sw, merge with the restock work in `js/shopify.js`.
 
-## Old-style POs are not counted in Make next and Sell off (26 Dec 2026, branch claude/project-thread-gftsm0, sw v526)
-### Decisions
-- Owner: "Leave them for now". Only flow 2 POs count in the two new sections; the older screens still count old-style ones, so the two can differ.
-- A stock jump belongs to the PO raised last before it (any style), not the oldest: a PO goes on Shopify the day it is issued. Same day: best fit in pieces, then the new one. Older screens keep oldest first.
-### Files touched
-- js/shopify.js: `legacy` on a row (`_siPoRow`, `_siPoClean`), third argument `plan` of `_siPoCalc` / `_siPoOpenFor`, `_siPoList` always with it. js/stock-plan-data.js: `oldPos`. js/stock-plan.js: row chip, `_stkpPoSays`, `_stkpOld`, `_stkpHow`.
-- Tests: shopify-po-live, stock-plan-data, shopify-on-order, stock-plan-screens, smoke-layout.
-### Gotchas
-- The row chip leaves out old-style POs of 45 days or more and finished ones; the line under the lists leaves out finished ones only.
-### Next
-- Not checked: live data (how many rows get the chip), a phone. sw: origin/main v516, origin/claude/project-thread-3ltzct v524.
 ## Hidden stock page /stock/: taps and place in the list (26 Dec 2026, branch claude/sync-gaps-page)
 ### Goal
 - Repair the failures of the official speed round (results: project files, sync-plan/gap-results/page/official and official-2).
