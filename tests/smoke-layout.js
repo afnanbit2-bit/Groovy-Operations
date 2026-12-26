@@ -960,7 +960,7 @@ function _poflFragment(kind){
 // New PO on a phone: the message instead of the form. The REAL renderPOCreate (js/po-new.js) over the real poCanCreateNow; the device is stood in for by
 // reassigning poFlowIsPc (the heuristic reads navigator). The form itself is walked and measured by tests/e2e/po-new.e2e.js.
 function _pocrFragment(){
-  const app=loadApp({files:['js/shared.js','js/ph-core.js','js/po-flow.js','js/po-new.js'],currentPage:'po-create',session:{u:'mustafa',name:'Mustafa',role:'manager',canPO:true}});
+  const app=loadApp({files:['js/shared.js','js/ph-core.js','js/po-flow.js','js/po-work-core.js','js/po-new.js'],currentPage:'po-create',session:{u:'mustafa',name:'Mustafa',role:'manager',canPO:true}});
   app.run('session='+JSON.stringify({u:'mustafa',name:'Mustafa',role:'manager',canPO:true})+';poFlowIsPc=function(){return false;};');
   const html=app.run('renderPOCreate()');
   [/Creating a PO needs a computer/,/Nothing can be saved from this screen on a phone or tablet/,/po-create-pc-note/].forEach(function(re){if(!re.test(html))throw new Error('po create fragment: the markup lacks '+re+' so it would measure nothing');});

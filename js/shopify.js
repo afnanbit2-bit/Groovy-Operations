@@ -1311,9 +1311,9 @@ function _siFrApply(force){
 window._siFrShow=function(){_siFrApply(true);_siFrPaint();};
 function _siFrIsHidden(){try{return typeof document!=='undefined'&&(document.hidden===true||document.visibilityState==='hidden');}catch(_){return false;}}
 // ── The refresh ──
-async function siRefresh(o){
+async function siRefresh(o){   // o.anywhere: asked by another page that shows these numbers (New PO, Suggested POs): it reads the same and draws nothing here
   const F=_siFr,C=_siRetryCtl;
-  if(!_siLoaded||!_siLoadAlive())return{skipped:'not-ready'};
+  if(!_siLoaded||!(o&&o.anywhere)&&!_siLoadAlive())return{skipped:'not-ready'};
   if(F.busy)return{skipped:'busy'};
   if(_siIsOffline()&&!_siOff.bypass){ // no connection: no read is attempted (it could hang); the saved-copy note already says so
     if(_siOff.on)return{skipped:'offline'};

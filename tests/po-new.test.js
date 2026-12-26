@@ -15,7 +15,7 @@ function boot(o){
   const api=Object.assign({},f.api,{
     runTransaction:async(d,fn)=>{let r;await f.api.runTransaction(d,async tx=>{r=await fn(tx);});if(box.lose){box.lose--;throw Object.assign(new Error('the client is offline'),{code:'unavailable'});}return r;},
     setDoc:async(r,d,x)=>{if(box.badSet&&box.badSet.test(r.path))throw new Error('refused');return f.api.setDoc(r,d,x);}});
-  const a=loadApp({files:['js/ph-core.js','js/por-core.js','js/po-flow.js','js/ph-write.js','js/pos.js','js/trims.js','js/store.js','js/product-library.js','js/product-library-edit.js','js/po-flow-create.js','js/stock-calc.js','js/stock-plan-data.js','js/po-new.js'],session:o.session||AFNAN,currentPage:'x',
+  const a=loadApp({files:['js/ph-core.js','js/por-core.js','js/po-flow.js','js/ph-write.js','js/pos.js','js/trims.js','js/store.js','js/product-library.js','js/product-library-edit.js','js/po-flow-create.js','js/stock-calc.js','js/stock-plan-data.js','js/po-work-core.js','js/po-new.js'],session:o.session||AFNAN,currentPage:'x',
     globals:Object.assign(api,{allPOs:[],allPasses:[],allItems:[{code:'L1',name:'Main label',balance:1000}],allPoIssueRequests:[],console:{log(){},error(){},warn(){},info(){}},printingDataLoaded:true,allRecipes:[],_lookupRate:()=>null,
       localStorage:{getItem:k=>k in ls?ls[k]:null,setItem(k,v){if(box.full)throw new Error('full');ls[k]=String(v);},removeItem(k){delete ls[k];}}})});
   installMint(a);
@@ -150,7 +150,7 @@ module.exports=async function(){
   {const b=await saved({over:'yes'});b.box.badSet=/hrm_notifications/;eq(await tell(b,b.po(),b.F({trims:false})),['Raees failed','Mustafa failed'],'a notice that fails is known');ok(b.po().qty===30&&b.po().poStatus==='reserved','and the PO is untouched');}
 
   s.section('source');
-  {const src=fs.readFileSync(path.join(ROOT,'js/po-new.js'),'utf8'),css=fs.readFileSync(path.join(ROOT,'css/workbench.css'),'utf8');
+  {const src=fs.readFileSync(path.join(ROOT,'js/po-work-core.js'),'utf8')+fs.readFileSync(path.join(ROOT,'js/po-new.js'),'utf8'),css=fs.readFileSync(path.join(ROOT,'css/workbench.css'),'utf8');
    ok(!/\b(alert|confirm|prompt)\(/.test(src),'no browser dialogs');ok(!/wash(ed|ing)[^:k]/i.test((src.match(/>[^<>${}]*</g)||[]).join(' ')),'the words on the screen say garment dye');
    {const set=new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map(m=>m[1]).filter(v=>!/^--(wb-|n$|v$|zn$)/.test(v)));eq([...set],[],'it sets no variable of the app');}
    ok(!/blur\(/.test(css),'no blur');}

@@ -1172,6 +1172,7 @@ function buildNav(){
   // mainItems entry because it carries the unread badge.
   if(_canSeeTheBoard())mainItems.push({id:_tbNavHome(),label:_tbNavLabel(),html:_tbNavItemHTML(currentPage===_tbNavHome())});
   if(!isWorker&&!isStore)mainItems.push({id:'dashboard',label:'Dashboard'});
+  if(typeof poCanCreateNow==='function'&&poCanCreateNow())mainItems.push({id:'po-suggest',label:'Suggested POs'});   // js/po-suggest.js: the three who make POs, by username
   if(canPO)mainItems.push({id:'po-create',label:'New PO'});
   if(!isWorker&&!isStore&&!phFloor)mainItems.push({id:'po-registry',label:'PO Registry'});
   if(isWorker||isViewer)mainItems.push({id:'my-work',label:'My Work'});
@@ -1450,7 +1451,7 @@ function _updateMobNavActive(pageId){
   if(direct){direct.classList.add('active');return;}
   // Group mappings (page belongs to a sheet group)
   const groups={
-    'po-create':'po','po-registry':'po','po-detail':'po','po-edit':'po','stage-work':'po',
+    'po-suggest':'po','po-create':'po','po-registry':'po','po-detail':'po','po-edit':'po','stage-work':'po',
     'attendance':'hrm','hrm-employees':'hrm','hrm-payroll':'hrm','hrm-leave':'hrm','hrm-exits':'hrm','hrm-advances':'hrm','hrm-loans':'hrm','hrm-policy':'hrm',
     'recipe-directory':'more','recipe-create':'more','recipe-detail':'more','recipe-draft':'more','recipe-draft-review':'more','printing-jobs':'more','printing-job-detail':'more','observer-tower':'more','qc-report-page':'more','billing-detail':'more','color-library':'more',
     'store-dashboard':'more','store-inventory':'more','store-receive':'more','store-issue':'more','store-log':'more','store-analytics':'more','store-templates':'more','po-issue-list':'more','po-issue-detail':'more','po-edit-inbox':'more','acct-ledger':'more','acct-vendors':'more','acct-vendor':'more','acct-category':'more','acct-runner':'more','acct-consumables':'more','acct-review':'more',
@@ -1563,6 +1564,7 @@ window.closeMobSheet=function(){
 
 window.openPOSheet=function(){
   const items=[];
+  if(typeof poCanCreateNow==='function'&&poCanCreateNow())items.push({iconName:'list',label:'Suggested POs',pageId:'po-suggest'});
   if(session.canPO)items.push({iconName:'plus',label:'New PO',pageId:'po-create'});
   items.push({iconName:'po',label:'PO Registry',pageId:'po-registry'});
   window.openMobSheet('Production Orders',items);
@@ -1590,6 +1592,7 @@ window.openMoreSheet=function(){
   // First in the sheet, as it is first in the sidebar. No icon -- same
   // deliberate choice as Creative Hub and Pattern Hub.
   if(_canSeeTheBoard())items.push({label:_tbNavLabel(),pageId:_tbNavHome()});
+  if(typeof poCanCreateNow==='function'&&poCanCreateNow())items.push({iconName:'list',label:'Suggested POs',pageId:'po-suggest'});
   if(session.canPO)items.push({iconName:'plus',label:'New PO',pageId:'po-create'});
   items.push({iconName:'po',label:'PO Registry',pageId:'po-registry'});
   if(typeof qcdCanSee==='function'&&qcdCanSee()===true)items.push({iconName:'list',label:'QC Department',pageId:'qc-dept'});   // QC Department (phase 2): afnan/ammar/mustafa/faizan/haris by username
@@ -1778,8 +1781,10 @@ window.showPage=async function(id){
 };
 
 function renderPage(id){
+  if(id!=='po-suggest'&&typeof spoStop==='function')spoStop();   // its train and its clock stop with the page
   const m=document.getElementById('main-content');
   if(id==='dashboard'){m.innerHTML=renderDashboard(); if(typeof _hrmPopulateDashboard==='function')setTimeout(_hrmPopulateDashboard,0); if(typeof _fulfillDashboardInject==='function')setTimeout(_fulfillDashboardInject,0); if(typeof _monitorPopulateDashboard==='function')setTimeout(_monitorPopulateDashboard,0); if(typeof _mktPopulateDashboard==='function')setTimeout(_mktPopulateDashboard,0); if(typeof _ptnPopulateDashboard==='function')setTimeout(_ptnPopulateDashboard,0); if(typeof _maPopulateDashboard==='function')setTimeout(_maPopulateDashboard,0);}
+  else if(id==='po-suggest'){if(typeof spoRenderPage==='function')spoRenderPage(m);else m.textContent='';}   // Suggested POs (js/po-suggest.js)
   else if(id==='po-create'){m.innerHTML=renderPOCreate();ponStart();}
   else if(id==='po-registry')m.innerHTML=renderRegistry();
   else if(id==='my-work'){m.innerHTML=renderMyWork(); if(typeof _populateWorkerHRMWidget==='function')setTimeout(_populateWorkerHRMWidget,0);}
@@ -1905,6 +1910,7 @@ const BUG_PAGE_NAMES={
   'qc-dept':'QC Department',
   'order-lookup':'Order Lookup',
   'dashboard':'Dashboard',
+  'po-suggest':'Suggested POs',
   'po-create':'New PO',
   'po-registry':'PO Registry',
   'po-detail':'PO Detail',

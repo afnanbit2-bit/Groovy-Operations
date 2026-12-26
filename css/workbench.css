@@ -76,6 +76,10 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .wb-dl dt{color:var(--wb-mute)}
 .wb-dl dd{font-weight:600}
 
+/* the date and time of the numbers, and Refresh */
+.wb-fresh{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;font-size:14px}
+.wb-fresh+.wb-note{margin:4px 0}
+
 /* ── layers and the toast ── */
 .wb-layer{position:fixed;inset:0;z-index:950;display:grid;place-items:center;padding:16px;overflow:auto;background:#14120fb0}
 .wb-modal{display:grid;gap:14px;width:min(460px,100%);padding:26px;background:var(--wb-panel);border-radius:12px}
@@ -216,3 +220,83 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
   .pon-sizes{grid-template-columns:130px repeat(var(--zn),minmax(0,1fr))}
 }
 @media(max-width:600px){.wb .wb-in{font-size:16px}}
+
+/* ── Suggested POs (js/po-suggest.js) ── */
+.spo-page{padding-bottom:72px}   /* the app's Report Bug button floats here */
+.spo-head,.spo-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;padding:14px 20px 0}
+.wb .spo-head h1{font-size:25px}
+.spo-bar{padding-top:18px;padding-bottom:8px}
+.wb .spo-bar h2{font-size:17px}
+.spo-bar>div{display:flex;flex-wrap:wrap;gap:6px}
+.wb .spo-bar .wb-btn{min-height:38px;padding:0 14px}
+.wb #spo-pause{min-width:78px}
+.spo-page .wb-notes{margin:12px 20px 0}
+.spo-vp{overflow:clip;contain:paint;touch-action:pan-y}
+.spo-vp.still{overflow-x:auto;overflow-y:hidden;touch-action:auto;scrollbar-width:thin}
+.spo-track{display:flex;width:max-content;padding:3px 0 3px 20px;will-change:transform}
+.still .spo-track{padding-bottom:8px;padding-right:8px;will-change:auto}
+.spo-set{display:flex;flex:none}
+.wb .spo-card{position:relative;flex:none;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;align-items:center;width:330px;margin-right:12px;padding:8px 12px;text-align:left;background:var(--wb-badbg);border:1px solid transparent;border-radius:10px;font-size:14px;line-height:1.35}
+.wb button.spo-card:hover{border-color:var(--wb-bad)}
+.spo-card .rk{position:absolute;right:14px;top:8px;font-size:20px;font-weight:750}
+.spo-card .wb-pic{grid-row:1/3;width:48px;height:58px}
+.spo-card .nm{align-self:end;padding-right:46px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spo-card .nm b{font-size:15px}
+.spo-card .why{display:flex;gap:8px;align-self:start;color:var(--wb-bad)}
+.spo-card .why b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.spo-page .why .wb-dot{margin-top:5px}
+.spo-set .again{flex:none;display:grid;place-content:center;width:80px;margin-right:12px;text-align:center;font-size:13px;color:var(--wb-mute);border-inline:2px dashed var(--wb-edge)}
+.again b{font-size:20px;color:var(--wb-ink)}
+.spo-pc{grid-column:1/-1;font-weight:600}
+.spo-flt{display:flex;flex-wrap:wrap;gap:4px}
+.wb .spo-flt button{min-height:38px;padding:0 13px;border-radius:99px;font-size:14px;font-weight:600;color:var(--wb-mute)}
+.wb .spo-flt [aria-pressed="true"]{background:var(--wb-key);color:var(--wb-onkey)}
+.spo-lh,.spo-row{display:grid;grid-template-columns:44px 46px minmax(150px,1.2fr) minmax(200px,1.9fr) minmax(76px,.5fr) minmax(96px,.7fr) minmax(110px,.7fr);gap:0 16px;align-items:center;padding:6px 20px}
+.spo-lh{padding-block:0 6px;font-size:13px;color:var(--wb-mute)}
+.wb .spo-rows{margin:0;padding:0;list-style:none;background:var(--wb-panel);border:solid var(--wb-line);border-width:1px 0}
+.spo-row{position:relative;min-height:62px}
+.spo-row+.spo-row{border-top:1px solid var(--wb-line)}
+.spo-row:has(.spo-go):hover{background:var(--wb-soft)}
+.spo-row.nonum{grid-template-columns:44px 46px minmax(150px,1.2fr) minmax(200px,4.2fr)}
+.spo-row .rk{font-size:16px;font-weight:700}
+.spo-row .wb-pic{width:46px;height:50px}
+.spo-row small{display:block;font-size:13px;color:var(--wb-mute)}
+.spo-row :is(.nm,.why) b{font-size:15px;font-weight:650}
+.spo-row .nm .wb-tag{display:inline-block;margin:2px 6px 0 0}
+.wb .spo-go{display:block;width:100%;text-align:left}
+.spo-go::after{content:"";position:absolute;inset:0}
+.wb .spo-go:focus-visible{outline:0}.spo-go:focus-visible::after{outline:2px solid var(--wb-key);outline-offset:-3px}
+.spo-row .why{display:flex;gap:9px}
+.spo-row .wb-dot.red::after{animation-play-state:paused}.spo-row .wb-dot.red.live::after{animation-play-state:running}   /* the late ring moves only while it is on the screen */
+.spo-row .c>small{display:none}
+.spo-row .mk{position:relative;z-index:1;justify-self:start}
+.wb .mk button{min-height:38px;padding:0 10px;margin-left:-10px;font-weight:700;border-radius:var(--wb-r);text-decoration:underline dotted;text-underline-offset:4px}
+.spo-pop{position:absolute;z-index:5;right:100%;top:50%;translate:0 -50%;display:none;gap:4px;padding:8px;background:var(--wb-panel);border:1px solid var(--wb-edge);border-radius:var(--wb-r);box-shadow:0 8px 22px #0003}
+.spo-pop>span{display:grid;min-width:42px;text-align:center}.spo-pop b{font-size:13px;color:var(--wb-mute)}
+.mk:hover .spo-pop,.mk [aria-expanded="true"]+.spo-pop{display:flex}
+.spo-none{padding:16px 20px!important}.wb .spo-none .wb-btn{margin-top:10px}
+#spo-more{margin:14px 20px 0}
+.spo-skel{display:grid;gap:1px;margin-top:18px}
+.spo-skel i{height:62px;background:var(--wb-panel);animation:spo-wait 1.4s ease-in-out infinite alternate}
+@keyframes spo-wait{to{background:var(--wb-soft)}}
+@container wb (max-width:820px){
+  .spo-head,.spo-bar{padding-inline:14px}.spo-page .wb-notes{margin-inline:14px}
+  .spo-lh{display:none}
+  .wb .spo-rows{display:grid;gap:10px;padding:0 14px;background:none;border:0}
+  .spo-row,.spo-row.nonum{grid-template-columns:52px repeat(3,minmax(0,1fr));gap:8px 12px;padding:12px;background:var(--wb-panel);border:1px solid var(--wb-line);border-radius:10px}
+  .spo-row .rk{position:absolute;right:12px;top:10px}
+  .spo-row .wb-pic{width:52px;height:60px}.spo-row .nm{grid-column:2/-1;padding-right:40px}.spo-row .why{grid-column:1/-1}
+  .spo-row .c>small{display:block}.spo-row .c:nth-of-type(3){grid-column:1/3}
+  .spo-row .mk{justify-self:stretch}.spo-pop{right:0;top:auto;bottom:100%;translate:0}
+}
+@media(min-width:1700px){
+  .wb .spo-head h1{font-size:30px}.wb .spo-bar h2{font-size:20px}
+  .spo-head,.spo-bar{padding-inline:28px}.spo-page .wb-notes{margin-inline:28px}
+  .wb-fresh,.wb .spo-flt button,.spo-lh,.spo-row small,.spo-pop b{font-size:15.5px}
+  .spo-lh,.spo-row{padding-inline:28px;grid-template-columns:54px 58px minmax(150px,1.2fr) minmax(200px,1.9fr) minmax(76px,.5fr) minmax(96px,.7fr) minmax(110px,.7fr)}
+  .spo-row.nonum{grid-template-columns:54px 58px minmax(150px,1.2fr) minmax(200px,4.2fr)}
+  .spo-row{min-height:76px;font-size:18px}.spo-row .wb-pic{width:58px;height:62px}.spo-row :is(.nm,.why) b,.spo-row .rk{font-size:18px}
+  .wb .spo-card{width:400px;font-size:16px}.spo-card .wb-pic{width:58px;height:70px}.wb .spo-card :is(.nm,.why) b{font-size:18px}.spo-card .rk{font-size:24px}
+  #spo-more{margin-inline:28px}
+}
+@media(prefers-reduced-motion:reduce){.spo-track{will-change:auto}.spo-skel i{animation:none}}

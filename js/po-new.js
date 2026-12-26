@@ -1,159 +1,7 @@
 /* po-new.js: New PO, the screen where Afnan, Ammar and Mustafa make a PO, and change one that is still a draft. PC only. Look: css/workbench.css. Prefix: pon.
-   Products come only from the Product Library (js/product-library.js); approving uses its own save. The PO is written by poCreateDraft (js/po-flow-create.js), a change by
-   ponSaveEdit here. The selling numbers come from stkPlanNow (js/stock-plan-data.js): nothing is counted here. Document fields, dialogs, notices: docs/claude/po-flow.md, "New PO".
-   First part: rules without a page (tests/po-new.test.js). Then the writers, the selling numbers, the screen. */
-const PON_SZ=['XS','S','M','L','XL','2XL'];                                 // the sizes the cutting screen accepts
-const PON_WORK=[['printing','Printing'],['embroidery','Embroidery'],['dye','Garment dye']];
-const PON_TEST=[70,100,150];                                                // the first PO of a product is a test run
-const PON_CAP=PON_TEST[PON_TEST.length-1],PON_MAX=99999;
-const PON_PRIO={urgent:'Urgent',high:'High',normal:'Normal'},PON_REASON={restock:'Restock',new_drop:'New drop'};
-const PON_NEXT=[['New PO'],['Cutting bundles'],['Printing, embroidery','printing','embroidery'],['Rebundle and check','printing','embroidery'],['Stitching'],['Garment dye labels','dye'],['QC'],['Warehouse']];
-
-/* ── rules, no page ── */
-const _ponNum=v=>/^\d+$/.test(String(v==null?'':v).trim())?Number(v):0;     // a box holds digits only; anything else is not a number
-const _ponSum=z=>PON_SZ.reduce((n,k)=>n+_ponNum(z&&z[k]),0);
-const _ponNew=()=>'pon-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
-function ponBlank(id){   // one form. tryId is made when the form starts: it says which PO came from it, also when the answer was lost
-  return{v:1,tryId:id||_ponNew(),tried:[],code:'',last:'',q:'',type:'production',reason:'restock',over:'',total:'',sizes:{},prio:'normal',was:'',fab:'',colour:'',roll:'',work:{},none:false,due:'',notes:'',
-    sug:null,from:null,edit:'',ver:0,dirty:false};
-}
-const ponLocked=S=>S.type==='sample'||S.over==='yes';
-function ponSet(S,k,v){   // a choice that changes other things
-  S[k]=v;
-  if(k==='type')S.over=v==='sample'?'':S.over;
-  if(ponLocked(S)){if(S.prio!=='urgent')S.was=S.prio;S.prio='urgent';}else if(S.was){S.prio=S.was;S.was='';}
-  return S;
-}
-function ponSizesOf(made){   // the boxes for a product, and its other sizes, which cannot be on a PO
-  const l=Array.isArray(made)?made:[];
-  return{on:l.length?PON_SZ.filter(z=>l.includes(z)):[...PON_SZ],other:l.filter(z=>!PON_SZ.includes(z)),known:l.length>0};
-}
-function ponRatio(z){const l=PON_SZ.map(k=>_ponNum(z[k])),m=Math.min(...l.filter(Boolean));return isFinite(m)?l.map(n=>n?Math.round(n/m):0).join(':'):'';}
-/* What the form needs to know about one product. it: a row of the library's list. o: {pos: the POs were read, now, not: the PO that is being changed}. */
-function ponFacts(it,o){
-  const a=it.a||{},mine=it.mine.filter(p=>(p.fbKey||p.id)!==o.not),old=p=>p.flow!==2,done=p=>porStageOf(p)==='completed'||p.poStatus==='complete';
-  const seen=p=>Math.max(0,...[p.ts,p.createdAt,p.editedAt,p.releasedAt,p.cutAt,...Object.values(p.stages||{}).map(s=>s&&s.doneAt)].map(x=>porMs(x)||0));
-  const from=mine[0],has=from&&from.jobCopies?{printing:from.jobCopies.printing,embroidery:from.jobCopies.embroidery,dye:from.jobCopies.washing}:null,unsure=!!(from&&from.embellishment&&from.embellishment.required)&&!(has&&(has.printing||has.embroidery));
-  const w=it.work||(has&&!unsure?Object.fromEntries(Object.entries(has).filter(x=>x[1])):null);
-  const imgs=[...(a.images||[]),it.img].filter((u,i,l)=>/^https:\/\//.test(u||'')&&l.indexOf(u)===i),c=a.sizeChart;
-  return{code:it.code,name:it.name,colour:it.colour||it.name.split('|')[1]&&it.name.split('|')[1].trim()||'',imgs,retired:it.ret,approved:plibApproved(a),fabs:a.fabricTypes||[],fab:(a.fabricTypes||[])[0]||it.po.fab||'',
-    sizes:ponSizesOf(it.made),work:w,workFrom:it.work?'library':w?from.id:'',chart:c&&((c.rows||[]).length||c.img)?{img:c.img||'',rows:(c.rows||[]).filter(r=>r.m||Object.keys(r.v||{}).length)}:null,
-    trims:it.ok.trims,first:o.pos?!mine.length:null,last:from||null,
-    open:mine.filter(p=>!old(p)&&!done(p)),oldies:mine.filter(p=>old(p)&&!done(p)&&o.now-seen(p)<30*864e5)};
-}
-/* Why this product cannot be on a PO, or ''. */
-function ponHold(F){
-  return F.retired?'This product is retired. Set it back to "In use" in the Product Library first.':!F.imgs.length?'Add a picture in the Product Library first.':!F.fab?'Add the fabric type in the Product Library first.'
-    :!F.approved?'This product is not approved yet. Check its details and approve it.':'';
-}
-function ponPick(S,F){   // a product was chosen: its details come in, an earlier product's quantity goes out
-  if(S.last&&S.last!==F.code)Object.assign(S,{total:'',sizes:{}});
-  Object.assign(S,{code:F.code,last:F.code,q:F.name+', '+F.code,fab:F.fab,colour:F.colour,work:{},none:false,reason:F.first?'new_drop':'restock',sug:null,from:null});
-  if(F.work){PON_WORK.forEach(([k])=>{if(F.work[k])S.work[k]=true;});S.none=!Object.keys(S.work).length;}
-  return S;
-}
-const ponCapped=(S,F)=>S.type==='production'&&(S.reason==='new_drop'||!!F&&F.first===true);
-const _ponQtyBad=(t,s)=>!t?'Enter the total quantity.':s<t?`Sizes add up to ${s}. Place ${t-s} more to reach ${t}.`:s>t?`Sizes add up to ${s}. Take off ${s-t} to reach ${t}.`:'';
-/* What is still wrong: [place, words, box to go to]. The first one is where the person is taken. */
-function ponCheck(S,F){
-  const out=[],add=(...x)=>out.push(x),t=_ponNum(S.total),s=_ponSum(S.sizes),bad=!/^\d*$/.test(String(S.total))||PON_SZ.some(z=>!/^\d*$/.test(String(S.sizes[z]==null?'':S.sizes[z])));
-  if(!F)add('prod','Pick a product from the list.','prod');
-  else if(!(S.edit&&S.code===S.editCode)&&ponHold(F))add('prod',ponHold(F),'prod');
-  if(F&&!F.sizes.on.length)add('qty',`This product comes only in ${F.sizes.other.join(', ')}. The cutting screen takes XS to 2XL, so it cannot be on a PO.`,'prod');
-  else if(bad)add('qty','Use whole numbers only.','total');
-  else if(_ponQtyBad(t,s))add('qty',_ponQtyBad(t,s),t?'size':'total');
-  else if(F&&PON_SZ.some(z=>_ponNum(S.sizes[z])&&!F.sizes.on.includes(z)))add('qty',`Size ${PON_SZ.filter(z=>_ponNum(S.sizes[z])&&!F.sizes.on.includes(z)).join(', ')} is not made for this product.`,'size');
-  else if(ponCapped(S,F)&&t>PON_CAP)add('qty',S.reason==='new_drop'?`A new drop stops at ${PON_CAP}. Lower the total.`:`The first PO of a product stops at ${PON_CAP}. Lower the total.`,'total');
-  if(S.type==='production'&&S.over!=='yes'&&S.over!=='no')add('over','Choose Yes or No.','over');
-  if(!S.fab.trim())add('fab','Choose the fabric type.','fab');
-  if(!S.colour.trim())add('col','Enter the fabric colour.','col');
-  if(!S.none&&!PON_WORK.some(([k])=>S.work[k]))add('work','Tick the extra work, or "No vendor".','work');
-  return out;
-}
-function ponLeft(S){const t=_ponNum(S.total),l=t-_ponSum(S.sizes);return!t?'Enter the total first':l>0?l+' left to place':l<0?-l+' too many':'Sizes match the total';}
-/* Warnings: they are said and stop nothing. */
-function ponWarn(F){
-  const w=[];if(!F)return w;
-  if(!F.chart)w.push(['No size chart in the library. The sheet prints without measures.']);
-  if(F.trims===false)w.push(['No trims list in the library. The store is told to add it.']);
-  F.open.forEach(p=>w.push([`${p.id} is already open: ${_ponWord(p)}, ${_ponNum(p.qty)} pieces.`,p.fbKey||p.id]));
-  if(F.first===null)w.push(['The PO list did not load, so earlier POs are not known.']);
-  return w;
-}
-const _ponWord=p=>{const s=poFlowState(p,{passes:[]}).state;return s==='draft'?'a draft':s==='in_progress'?'cutting has started':'in production';};
-/* The fields this form writes, on a new PO and on a change. Everything about the product is a copy: a later change in the library does not reach the PO. */
-function ponFields(S,F,x){
-  const sizes=Object.fromEntries(PON_SZ.map(z=>[z,_ponNum(S.sizes[z])])),smp=S.type==='sample',w=Object.fromEntries(PON_WORK.map(([k])=>[k,S.work[k]===true]));
-  return{name:F.name,code:F.code,qty:_ponNum(S.total),sizes,ratio:ponRatio(sizes),fabric:S.fab.trim(),colour:S.colour.trim(),imgFront:F.imgs[0]||'',imgBack:F.imgs[1]||'',
-    jobCopies:{embroidery:w.embroidery,printing:w.printing,washing:w.dye},embellishment:x&&x.emb||{required:false},work:w,notes:S.notes.trim().slice(0,2000),
-    poType:S.type,reason:smp?'':S.reason,oversell:!smp&&S.over==='yes',priority:smp||S.over==='yes'?'urgent':S.prio,dueDate:S.due||'',sampleRoll:smp?S.roll.trim().slice(0,120):'',
-    sizeChart:F.chart?{img:F.chart.img||'',rows:F.chart.rows.map(r=>({m:r.m,v:Object.fromEntries(Object.entries(r.v||{}).filter(([z])=>PON_SZ.includes(z)))}))}:null,
-    suggestion:smp||S.reason!=='restock'?null:x&&x.sug||S.sug||null};
-}
-/* The embellishment part of a PO, in the shape the printing jobs read (js/embellishments.js): needed when printing or embroidery is ticked. Garment dye alone is not. */
-function ponEmb(w,F,r,rate){
-  if(!w.printing&&!w.embroidery)return{required:false};
-  const o={required:true,recipeId:null,articleCode:F.code,articleName:F.name,recipeStatus:'missing',recipeRequiredBefore:'pp_approval'};
-  if(!r)return Object.assign(o,{rateMasterPreview:rate?{complexityTier:rate.complexityTier,ratePerPiece:rate.ratePerPiece}:null});
-  Object.assign(o,{recipeId:r._id,articleName:r.articleName||F.name,recipeStatus:'draft'});
-  const p=r.printing||{};
-  return r.status!=='locked'?o:Object.assign(o,{recipeStatus:'locked',processType:(p.processTypes||[])[0]||'',complexityTier:p.complexityTier||1,ratePerPiece:p.ratePerPiece||0});
-}
-const _ponStr=v=>JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort()):x);
-const ponSame=(po,f)=>Object.keys(f).every(k=>k==='suggestion'||k==='embellishment'||_ponStr(po[k])===_ponStr(f[k]));
-const ponOwns=po=>!!po&&po.flow===2&&po.sheetVersion>0;                    // made by this form
-const ponDraft=po=>ponOwns(po)&&po.poStatus==='reserved'&&!po.currentStage&&!po.cutEntry&&!po.entryStartedAt&&!po.cutAt;
-const PON_STARTED='Cutting has started, so the quantity is fixed.',PON_OTHER='Someone else changed this PO first. Open it again to see the new version.';
-function ponFromPO(po){   // a draft PO back in the form
-  const s=ponBlank();
-  return Object.assign(s,{code:po.code,last:po.code,editCode:po.code,q:po.name+', '+po.code,type:po.poType==='sample'?'sample':'production',reason:po.reason||'restock',over:po.poType==='sample'?'':po.oversell?'yes':'no',total:String(po.qty),
-    sizes:Object.fromEntries(PON_SZ.filter(z=>po.sizes&&po.sizes[z]).map(z=>[z,String(po.sizes[z])])),prio:PON_PRIO[po.priority]?po.priority:'normal',fab:po.fabric||'',colour:po.colour||'',roll:po.sampleRoll||'',
-    work:Object.fromEntries(PON_WORK.filter(([k])=>po.work&&po.work[k]).map(([k])=>[k,true])),none:!PON_WORK.some(([k])=>po.work&&po.work[k]),due:po.dueDate||'',notes:po.notes||'',sug:po.suggestion||null,edit:po.fbKey||po.id,ver:po.sheetVersion});
-}
-function ponChanges(was,f){   // in words, for the people who are told and for the log
-  const out=[],w=x=>PON_WORK.filter(([k])=>x&&x[k]).map(k=>k[1].toLowerCase()).join(' and ')||'none';
-  if(was.code!==f.code)out.push(`product ${was.code} to ${f.code}`);
-  if(was.qty!==f.qty)out.push(`quantity ${was.qty} to ${f.qty}`);
-  PON_SZ.forEach(z=>{const a=_ponNum(was.sizes&&was.sizes[z]),b=f.sizes[z];if(a!==b)out.push(`${z} ${a} to ${b}`);});
-  [['fabric','fabric'],['colour','colour'],['priority','priority'],['dueDate','due date'],['poType','PO type'],['reason','reason'],['sampleRoll','fabric roll']].forEach(([k,n])=>{if((was[k]||'')!==(f[k]||''))out.push(`${n} ${was[k]||'empty'} to ${f[k]||'empty'}`);});
-  if(!!was.oversell!==f.oversell)out.push(f.oversell?'now for overselling':'no longer for overselling');
-  if(_ponStr(was.work)!==_ponStr(f.work))out.push(`extra work ${w(was.work)} to ${w(f.work)}`);
-  if((was.notes||'')!==f.notes)out.push('notes');
-  return out;
-}
-/* The last PO in a few words. Days and the slowest step only when that PO is finished and its times are known. */
-function ponRecipe(p){
-  if(!p)return null;
-  const j=p.jobCopies||{},w=[['printing','printing'],['embroidery','embroidery'],['washing','garment dye']].filter(([k])=>j[k]).map(k=>k[1]).join(', '),st=p.stages||{};
-  const at=[['the start',porMs(p.releasedAt)],...[['cutting','Cutting'],['bundling','Bundling'],['stitching','Stitching'],['printing','Printing'],['washing','Garment dye'],['qc','QC']].map(([k,n])=>[n,porMs(st[k]&&st[k].doneAt)])].filter(x=>x[1]);
-  let days=null,slow=null;
-  if(porStageOf(p)==='completed'&&at.length>1&&at[0][0]==='the start'){
-    at.sort((a,b)=>a[1]-b[1]);days=Math.max(1,Math.round((at[at.length-1][1]-at[0][1])/864e5));
-    at.slice(1).forEach((x,i)=>{const d=(x[1]-at[i][1])/864e5;if(!slow||d>slow[1])slow=[x[0],d];});
-  }
-  return{id:p.id,qty:_ponNum(p.qty),sizes:p.sizes||{},fab:p.fabric||'',work:w,days,slow:slow&&slow[1]>=1?[slow[0],Math.round(slow[1])]:null,done:porStageOf(p)==='completed'};
-}
-/* The selling panel in words, from one item of the plan. Nothing is counted here; null stays "Not known". */
-function ponSell(R,code,open){   // open: the open POs of the product (ponFacts), null when the POs did not load
-  const NO='No selling numbers yet';
-  if(R.st!=='ok')return{cls:'',head:R.wait?'Reading the selling numbers':NO,say:[R.why],again:!!R.again};
-  const P=R.plan,k=P.by.has(code)?code:code.replace(/-[TB]$/,''),it=P.by.get(k),m=P.missing.find(x=>x.code===k),n=x=>x==null?'Not known':Math.round(x).toLocaleString('en-US'),pc=x=>x==null?'Not known':n(x)+(x===1?' piece':' pieces');
-  if(!it||it.make==null)return{cls:'',head:NO,say:[(it&&it.why0||m&&m.why||'It is not in the stock list from Shopify')+'.',...m&&m.why==='No season yet'?['Set its season in the Product Library.']:[]],link:!!m&&m.why==='No season yet'};
-  const d=it.days,mk=it.making,z=it.sizes.filter(x=>!x.off),out=z.filter(x=>x.q!=null&&x.q<=0),low=z.filter(x=>x.lasts!=null&&x.lasts<mk.days).sort((a,b)=>a.lasts-b.lasts)[0],day=x=>Math.round(x)+(Math.round(x)===1?' day':' days');
-  const dr=(open||[]).filter(p=>poFlowState(p,{passes:[]}).state==='draft'),v={cls:'green',head:'Nothing to make now',say:[],item:it,make:it.make};
-  if(!d.live)Object.assign(v,{cls:it.make>0?'amber':'green',head:'Out of season now',say:[`Its season starts in ${day(d.wait)}.`]});
-  else if(it.stock===0)Object.assign(v,{cls:'red',head:'Sold out now',say:[`New pieces need ${day(mk.days)}.`]});
-  else if(out.length)Object.assign(v,{cls:'red',head:(out.length>1?'Sizes ':'Size ')+out.map(x=>x.z).join(', ')+(out.length>1?' are':' is')+' empty',say:[`New pieces need ${day(mk.days)}.`]});
-  else if(low)Object.assign(v,{cls:'red',head:`Size ${low.z} ends in ${day(low.lasts)}`,say:[`New pieces need ${day(mk.days)}, so it runs out first.`]});
-  else if(it.make>0)Object.assign(v,{cls:'amber',head:'Make it soon',say:[`Every size lasts longer than the ${day(mk.days)} it takes to make.`]});
-  if(it.estimate)v.say.push('The pace is an estimate from the same season last year.');
-  v.dl=[['Selling',it.pace==null?'Not known':(Math.round(it.pace*10)/10).toFixed(1)+' a day'],['Stock',pc(it.stock)],['Already on order',it.p.pos===null?'Not known':it.onOrder>0?pc(it.onOrder):'None'],['Open drafts',!open?'Not known':dr.length?pc(dr.reduce((t,p)=>t+_ponNum(p.qty),0)):'None'],['Making time',day(mk.days)+(mk.sure?'':', not sure')],
-    ['Suggested',it.ignored?'Ignored in Inventory Intel':!it.made?'Not made here':it.make>0?pc(it.make):'None']];
-  v.rows=z.map(x=>[x.z,x.q==null?'?':String(x.q),x.q!=null&&x.q<=0?'Out':x.lasts!=null?String(Math.round(x.lasts)):x.pace===0?'No sale':'?']);
-  v.day=P.state.stock;v.old=(it.p.oldPos||[]).length;
-  if(it.made&&!it.ignored&&it.make>0)v.use={qty:it.make,date:P.today,sizes:Object.fromEntries(it.sizes.filter(x=>x.make>0).map(x=>[x.z,x.make])),small:!it.isPO};
-  return v;
-}
+   Its rules (what comes in, what stops a save, the fields of the PO, the words of the selling panel) are in js/po-work-core.js. Products come only from the Product Library
+   (js/product-library.js); approving uses its own save. The PO is written by poCreateDraft (js/po-flow-create.js), a change by ponSaveEdit here. The selling numbers come from
+   stkPlanNow (js/stock-plan-data.js): nothing is counted here. Document fields, dialogs, notices: docs/claude/po-flow.md, "New PO". */
 /* What one PO sheet prints. Pure: every value comes from the PO. o: {now, by, bars, state} */
 function ponSheet(po,o){
   const on=PON_SZ.filter(z=>_ponNum(po.sizes&&po.sizes[z])),w=PON_WORK.filter(([k])=>po.work&&po.work[k]).map(k=>k[1]).join(', '),day=s=>/^\d{4}-\d\d-\d\d$/.test(s||'')?s.split('-').reverse().join('/'):'',c=po.sizeChart;
@@ -241,7 +89,7 @@ function ponTell(po,F,ed){
 }
 
 /* ── the selling numbers ── */
-let _ponSellRun=null,_ponSellR={st:'load',wait:true,why:'The stock and the sales are loading.'},_ponSeeded=null;
+let _ponSellRun=null,_ponSellR={st:'load',wait:true,why:'The stock and the sales are loading.'},_ponSeeded='';
 /* Loads what the selling panel needs, once: the library copy, then Inventory Intel's own load (from its device copy when there is one), the POs this page holds, the stock history.
    Draws nothing and never rejects. Gives {st:'ok',plan}, or {st, why, again} when there are no numbers. Inventory Intel's own screen does the check for newer numbers. */
 function ponSellLoad(){
@@ -250,9 +98,9 @@ function ponSellLoad(){
     const no=(st,why,again)=>({st,why,again:!!again});
     if(!stkpCan())return no('no','These numbers are for the three who plan production.');
     await stkLibrary();
-    if(!_siLoaded)await loadShopifyData();
+    for(let i=0;i<4&&!_siLoaded&&(!i||!_siLoadError&&!_siOff.nocopy&&['po-create','po-suggest'].includes(currentPage));i++)await loadShopifyData();   // changing the page ends the wait, not the reads: follow them again
     if(!_siLoaded)return no('fail',_siLoadError?'The stock and the sales could not be loaded.':'There is no copy of the stock and the sales on this device, and no connection.',true);
-    if(_plibPosOk()&&(_ponSeeded!==allPOs)){_ponSeeded=allPOs;siPoSeed(allPOs);}
+    const sig=_plibPosOk()?powPoSig(allPOs):'';if(sig&&sig!==_ponSeeded){_ponSeeded=sig;_plibM=null;siPoSeed(allPOs);}   // a PO was made or changed
     let r=null;
     for(let i=0;i<6;i++){
       r=_stkpState();
@@ -264,6 +112,38 @@ function ponSellLoad(){
       :r.st==='few'?no('few',`Only ${r.plan.state.sizeDays} of the last ${STK.inStock} days have a stock count by size, and ${STKD_KNOWN} are needed.`):r.st==='broken'?no('broken','The count could not be made.',true):no('histerr','The stock history could not be read.',true);
   })().catch(e=>{console.warn('[new po] selling numbers:',e&&e.message);return{st:'fail',why:'The stock and the sales could not be loaded.',again:true};}).then(r=>{_ponSellR=r;_ponSellRun=null;return r;});
   return _ponSellRun;
+}
+/* Try again: a stock history that could not be read is only read again when it is asked for. */
+const ponSellAgain=async()=>{if(_ponSellR.st==='histerr')await _siAxEnsureHistory(true);return ponSellLoad();};
+/* When the stock was counted: [time in ms, in words], or null. A count without a time is taken as the end of its day. */
+function ponStockAt(){
+  const s=_siLoaded&&_siSnapshot;if(!s)return null;
+  const t=_siAxSnapMs(s.snapshot_at),d=t==null&&s.date?Date.parse(s.date+'T23:59:59+05:00'):NaN;
+  return t!=null?[t,_siFrFmt(t)]:isNaN(d)?null:[d,s.date.split('-').reverse().join('/')];
+}
+/* The Refresh button of New PO and Suggested POs: Inventory Intel's own refresh (five small reads, then only what is newer in Shopify's copy). Never rejects; both screens draw themselves. */
+let _ponFresh={run:null,say:'',bad:false};
+function ponRefresh(){
+  const X=_ponFresh;if(X.run)return X.run;
+  X.run=(async()=>{
+    let r={},say='',bad=false;
+    if(_ponOff()){say='No connection. The numbers stay as they are.';bad=true;}
+    else if(_siLoaded){
+      try{r=await siRefresh({anywhere:true});}catch(e){console.warn('[new po] refresh:',e&&e.message);r={error:'x'};}
+      bad=!!r.error||!!(r.failed&&r.failed.length);
+      say=bad?'The new numbers could not be read, so these are the old ones. Try again.':r.read?r.read.length?'Updated just now.':'Checked just now: there is nothing newer.':r.skipped==='busy'?'The numbers are being read already.':'';
+    }
+    await ponSellLoad();
+    Object.assign(X,{run:null,say,bad});
+    if(_ponHere()){_ponSell();_ponSug();}spoPaint();
+  })();
+  X.say='';if(_ponHere())_ponSell();spoPaint();
+  return X.run;
+}
+function ponFreshHtml(now){   // the date and time of the stock numbers, a warning when they are old, and Refresh
+  const X=_ponFresh,t=ponStockAt();if(!t&&!X.run)return'';
+  return`<div class="wb-fresh"><span>${t?`Stock numbers of <b>${_ponEsc(t[1])}</b>`:'Reading the numbers'}</span><button type="button" class="wb-link" id="pon-fresh" data-do="fresh"${X.run?' aria-disabled="true"':''}>${X.run?'Reading':'Refresh'}</button></div>`
+    +(t&&powOld(t[0],now)?'<p class="wb-note warn" role="status"><b>These numbers are more than 24 hours old.</b> Press Refresh before you use them.</p>':'')+(X.say?`<p class="wb-small${X.bad?' wb-err':' wb-mute'}" role="status">${_ponEsc(X.say)}</p>`:'');
 }
 const _ponSellNow=(code,F)=>code?ponSell(_ponSellR,code,F&&F.first!==null?F.open:null):null;
 
@@ -330,7 +210,7 @@ function renderPOCreate(){   // what renderPage puts on the page; ponStart fills
 /* After renderPage put the form there: fill it, listen on it, and load what it needs. The form can be used at once. */
 function ponStart(){
   const R=document.getElementById('pon');if(!R)return;
-  _ponLayer=null;_ponState();
+  _ponLayer=null;if(!_ponFresh.run)_ponFresh.say='';_ponState();
   R.addEventListener('input',_ponInput);R.addEventListener('click',_ponClick);R.addEventListener('keydown',_ponKeys);
   const q=_ponE('prod');q.addEventListener('focus',()=>q.select());q.addEventListener('blur',()=>_ponMenu(false));
   _ponE('menu').addEventListener('pointerdown',e=>e.preventDefault());
@@ -380,7 +260,7 @@ async function ponEdit(key){
   if(ask)_ponSwap(go);
 }
 
-function _ponPut(k,h){const e=_ponE(k);if(e&&e._h!==h){e._h=h;e.innerHTML=h;}}
+function _ponPut(k,h){const e=_ponE(k),f=e&&e.contains(document.activeElement)&&document.activeElement.id;if(!e||e._h===h)return;e._h=h;e.innerHTML=h;const b=f&&document.getElementById(f);if(b)b.focus({preventScroll:true});}
 function _ponDraw(){
   if(!_ponHere())return;
   const S=_ponS,F=_ponF(),smp=S.type==='sample',lock=ponLocked(S),R=document.getElementById('pon');
@@ -440,7 +320,7 @@ function _ponSell(){
   const v=_ponSellNow(F.code,F);e.className='pon-sell '+v.cls;
   _ponPut('sell',`<h2><i class="wb-dot ${v.cls}"></i><span>${E(v.head)}</span></h2>${v.say.map(t=>`<p>${E(t)}</p>`).join('')}${v.again?'<button type="button" class="wb-link" data-do="sell">Try again</button>':''}${v.link?`<a class="wb-link" href="${E(_plibHref('p',F.code))}">Open in the library</a>`:''}`
     +(v.dl?`<dl class="wb-dl">${v.dl.map(([a,b])=>`<dt>${a}</dt><dd>${E(b)}</dd>`).join('')}</dl><table class="pon-zt"><thead><tr><th scope="col">Size</th>${v.rows.map(r=>`<th scope="col">${E(r[0])}</th>`).join('')}</tr></thead><tbody><tr><th scope="row">Stock</th>${v.rows.map(r=>`<td${Number(r[1])<=0?' class="out"':''}>${E(r[1])}</td>`).join('')}</tr><tr><th scope="row">Days left</th>${v.rows.map(r=>`<td${r[2]==='Out'?' class="out"':''}>${E(r[2])}</td>`).join('')}</tr></tbody></table>
-    <p class="wb-mute wb-small">${v.day?'Stock of '+E(v.day.split('-').reverse().join('/'))+'. ':''}Drafts are not counted as on order.</p>`:''));
+    ${ponFreshHtml(Date.now())}<p class="wb-mute wb-small">Drafts are not counted as on order.</p>`:''));
 }
 function _ponSug(){
   if(!_ponHere())return;
@@ -504,7 +384,8 @@ const _PON_DO={
   yes:()=>{const f=_ponAsk;_ponAsk=null;_ponHide();if(f)f[3]();},
   clear:(b,S)=>{const go=()=>{_ponWipe();_ponMsg('');_ponDraw();_ponCalm();};if(S.edit){const k=S.edit;_ponWipe();window.openPODetail(k);}else _ponAskIt('Clear this PO?','Everything typed here will be removed.','Clear',go);},
   lib:()=>{_plibLoad('failed').then(_ponDraw);_ponDraw();},
-  sell:()=>_ponSellPaint(ponSellLoad()),
+  sell:()=>_ponSellPaint(ponSellAgain()),
+  fresh:()=>{ponRefresh();},
   use:(b,S,F)=>{const u=_ponSellNow(S.code).use,on=F.sizes.on,z=Object.fromEntries(on.filter(k=>u.sizes[k]).map(k=>[k,String(u.sizes[k])])),n=_ponSum(z);_ponFill({sizes:z,total:String(n||u.qty),sug:{qty:u.qty,date:u.date}},n&&n<u.qty?`${u.qty-n} of the ${u.qty} are for sizes that are not on this PO.`:'');},
   last:(b,S,F)=>{const L=F.last,j=L.jobCopies,on=F.sizes.on,z=Object.fromEntries(on.filter(k=>_ponNum(L.sizes&&L.sizes[k])).map(k=>[k,String(L.sizes[k])])),w=F.workFrom===L.id||!j?S.work:{...j.printing?{printing:true}:{},...j.embroidery?{embroidery:true}:{},...j.washing?{dye:true}:{}};
     _ponFill({sizes:z,total:String(_ponSum(z)||''),fab:L.fabric||S.fab,colour:L.colour||S.colour,work:w,none:!Object.keys(w).length&&!!(j||S.none)},'Filled from '+L.id+'.');},
