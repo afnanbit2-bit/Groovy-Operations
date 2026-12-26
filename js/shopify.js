@@ -5488,6 +5488,7 @@ function _siPoFail(e){
 window._siPoRetry=function(){_siPoOff();if(_siPoState!=='ok')_siPoState='idle';_siPoSync();_siPoPaint();};
 // Redraws only what shows POs, and in it only the parts that differ.
 function _siPoPaint(){
+  if(_siRestockWait){_siRestockWait=false;setTimeout(()=>{_siRestockRaise();},0);}   // the day's bell waited for this answer
   try{
     if(typeof document==='undefined'||!document.getElementById||!_siLoaded||!_siLoadAlive())return;
     if(!_siPlanIs(_siSection)){if(_siPoSub.drawn===_siPoVer)return;_siPoSub.drawn=_siPoVer;}
@@ -5705,7 +5706,7 @@ function _siNaBadge(){
 // The bell row is written when one of them opens Today with everything loaded; every other page only shows the stored row (hrm_notifications) and reads nothing more than before.
 const _SI_RESTOCK_USERS=Object.freeze(['afnan','ammar','mustafa']); // held equal to _PH_MANAGE_USERS and _PLIB_USERS by a test
 const _SI_RESTOCK_TOP=5,_SI_RESTOCK_SNAP_KEY='groovy-si-restock-last',_SI_RESTOCK_DAY_KEY='groovy-si-restock-day';
-let _siRestockRan=false;
+let _siRestockRan=false,_siRestockWait=false;   // wait: due, but the open POs are not known yet
 // The hours the data is old, only when a source is past its own stale line (snapshot 26 h, orders 8 h); null when nothing is stale.
 function _siRestockStaleH(){
   try{
@@ -5747,7 +5748,7 @@ function _siRestockCardHtml(){
       body+=(st.staleH!=null?`<div class="si-rs-stale" role="note">Data ${st.staleH} h old — the sync may have stopped.</div>`:'')+stkpBlindHtml(b.plan,_SI_RESTOCK_TOP);
       if(rows.length)body+=`${b.ready?'':'<div class="sub">Counted so far:</div>'}<ul class="si-rs-list">${rows.slice(0,_SI_RESTOCK_TOP).map(_siRestockRowHtml).join('')}</ul><a href="#inventory/make/now">${rows.length>_SI_RESTOCK_TOP?`See all ${rows.length} in Make next`:'Open Make next'}</a>`;
       else if(b.ready)body+=`<div class="sub">Nothing to make now. ${_siFmt(T.all-T.ignored-T.noSeason)} products counted.</div>`;
-      if(_siPoState!=='ok')body+='<div class="sub">Open POs could not be read, so none are taken off.</div>';
+      if(_siPoState!=='ok')body+=`<div class="sub">${_siPoState==='error'?'Open POs could not be read, so none are taken off.':'Reading the open POs. Until then none are taken off.'}</div>`;
     }
   }
   return`<div class="card si-rs" id="si-rs"><div class="card-title">Restock${rows.length?` <span class="si-rs-n">${rows.length}</span>`:''}</div>${body}</div>`;
@@ -5775,6 +5776,7 @@ async function _siRestockRaise(opts){
     if(st.b.ready&&!st.rows.length&&!st.blind.length)return{raised:0,skipped:'empty'};                // counted, and nothing to make
     const day=_siPktDate(0),mark=day+(st.b.ready?'':' wait');
     if(!o.force){try{const d=localStorage.getItem(_SI_RESTOCK_DAY_KEY);if(d===day||d===mark)return{raised:0,skipped:'ran today'};}catch(_){}}
+    if(st.state==='ok'&&_siPoState!=='ok'&&_siPoState!=='error'){_siRestockWait=true;return{raised:0,skipped:'open POs not read yet'};} // _siPoPaint calls again. Failed to read: raised without them, so the day's bell is not lost
     if(typeof getDoc!=='function'||typeof setDoc!=='function'||typeof doc!=='function'||typeof db==='undefined')return{raised:0,skipped:'no firestore'};
     _siRestockRan=true;
     const plan=_siRestockPlan(st,day),now=Date.now();

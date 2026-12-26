@@ -111,7 +111,7 @@ async function checks(src){
   try{F.run('_siPoSync()');S2.fail(Object.assign(new Error('denied'),{code:'permission-denied'}));}catch(_){rej=true;}
   o['read failure: never throws; state "error"; every article answers "unavailable", never an empty list']=!rej&&F.run('_siPoState')==='error'&&F.run('_siPoOpenFor("O1","2026-08-31").state')==='unavailable'&&F.run('_siPoOpenFor("O1","2026-08-31").qty')===null;
   // ── the loader starts the read ──
-  const S3=fakeSnapshot(),G=load(src,{onSnapshot:S3.onSnapshot});
+  const S3=fakeSnapshot(),G=load(src,{onSnapshot:S3.onSnapshot,setTimeout:(f,ms)=>setTimeout(f,(ms||0)/1000)});   // the other reads find nothing here: their retry waits pass 1000 times faster
   try{await G.run('loadShopifyData()');}catch(_){}
   S3.send([]);
   o['the page load starts the PO read (idle -> ok), outside the progress stages']=G.run('_siPoState')==='ok'&&!/pos/.test(R('J=JSON.stringify(_SI_STAGES.map(s=>s.id))'));

@@ -31,6 +31,15 @@ async function checks(si){
   o['not ready: its own ids, and the same visit does not repeat them']=wait.length===3&&wait.every(i=>/_wait_/.test(i))&&(await n.raise()).skipped==='ran today';
   const back=await X(si,{session:P,ls:n.ls});await back.raise();
   o['ready later the same day: the real rows still come']=back.ids().length===3&&back.ids().every(i=>!/wait/.test(i));
+  const PO=x=>'_siPoState="'+x+'";_siPoVer++;_siPoPaint()';
+  for(const st of ['idle','loading']){
+    const w=await X(si,{session:P,po:st}),rw=await w.raise(),q=w.c.get+w.c.sets.length,mk=w.ls[KEY];
+    w.R('_siSection="today"');w.R(PO('loading'));await w.tick();const none=w.c.sets.length;w.R('_siSection="skutable"');w.R(PO('ok'));await w.tick();await w.tick();
+    o['open POs '+st+': no row yet, nothing read, the day is not marked']=rw.skipped==='open POs not read yet'&&q===0&&!mk;
+    o['open POs '+st+': the rows are written by themselves when they arrive, once, on any section']=none===0&&w.c.sets.length===3&&w.ls[KEY]===DAY;
+  }
+  const pe=await X(si,{session:P,po:'loading'});await pe.raise();pe.R(PO('error'));await pe.tick();await pe.tick();
+  o['open POs could not be read: the rows are written after all']=pe.c.sets.length===3&&pe.ls[KEY]===DAY;
   const f=await X(si,{session:P},{setFails:true});let rf=null;try{rf=await f.raise();}catch(e){}
   o['a refused write never throws and leaves the day open']=!!rf&&rf.failed===3&&!f.ls[KEY];
   const g=await X(si,{session:P},{getThrows:true});let rg=null;try{rg=await g.raise();}catch(e){}
@@ -53,7 +62,10 @@ module.exports=async function(){
     ['the day key is set after a failure','if(!failed){try{localStorage','if(true){try{localStorage','a refused write'],
     ['everyone raises',"if(!_siPlanCan())return{raised:0,skipped:'not a restock recipient'};",'','someone who may not plan'],
     ['the wait row takes the day',"mark=day+(st.b.ready?'':' wait')","mark=day",'ready later'],
-    ['raised while painting','setTimeout(()=>{_siRestockRaise();},0);','_siRestockRaise();','the card paints first']]){
+    ['written before the open POs are known',"if(st.state==='ok'&&_siPoState!=='ok'&&_siPoState!=='error')","if(false)",'open POs loading: no row'],
+    ['never tried again when they arrive',"if(_siRestockWait){","if(false){",'open POs loading: the rows'],
+    ['a failed read loses the day',"_siPoState!=='ok'&&_siPoState!=='error'){_siRestockWait","_siPoState!=='ok'){_siRestockWait",'open POs could not be read'],
+    ['raised while painting',"if(!_siRestockRan&&typeof setTimeout==='function')setTimeout(()=>{_siRestockRaise();},0);",'_siRestockRaise();','the card paints first']]){
     if(SI.split(from).length!==2){s.ok('break "'+label+'": its text stands once',false);continue;}
     let r={};try{r=await checks(SI.replace(from,()=>to));}catch(e){}
     s.ok('break "'+label+'" is caught',r[Object.keys(base).find(k=>k.startsWith(pre))]!==true);

@@ -57,7 +57,7 @@ async function checks(si,sp){
   o['not ready: Production Ops, the tile, Needs Attention and the SKU Table say it as well']=ns.wait==='6 products have no season yet'&&ns.noSeason===6&&ns.blind[0].code==='GH901'&&/not ready/.test(txt(n.R('_siNaSectionHtml()')))&&/not ready/.test(txt(n.R('_siSkuTableSection(_siComputeSkuTable())')))&&/Not counted yet|counted so far/.test(n.R('_siOverviewAttnTiles()'));
   o['not ready: an article without a season says so and gives no pieces']=/Empty and selling, season missing/.test(n.R('_siAxActionOf(_siAxIndex().map.get("GH901")).label'))&&n.R('_siComputeSkuTable()').filter(r=>r.sku.startsWith('GH902')).every(r=>r.make===null&&r.daysLeft>0);
   // ── not ready for a reason on this device ──
-  const d=await X({session:P,lib:false}),dc=d.R('_siRestockCardHtml()'),dp=d.R('_siRestockPlan(_siRestockState(),"'+DAY+'")');
+  const d=await X({session:P,lib:false,fail:true}),dc=d.R('_siRestockCardHtml()'),dp=d.R('_siRestockPlan(_siRestockState(),"'+DAY+'")');
   o['no copy of the library on this device: said, only the person who is there is told, the empty ones are still listed']=/Restock count not ready: the product list is not on this device/.test(txt(dc))&&dp.length===1&&dp[0].forUser==='mustafa'&&/GH901/.test(dc);
   const h=await X({session:P,hist:'idle'});h.R('_siHistState="error"');const hp=h.R('_siRestockPlan(_siRestockState(),"'+DAY+'")');
   o['the stock history cannot be read: said with Retry, and the bell row says it, never silence']=/Restock count not ready: the stock history could not be read/.test(txt(h.R('_siRestockCardHtml()')))&&/stkp-retry-hist/.test(h.R('_siRestockCardHtml()'))&&hp.length===1&&/not ready/.test(hp[0].title);

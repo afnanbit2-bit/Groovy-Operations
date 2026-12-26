@@ -1,5 +1,5 @@
 /* stock-plan.js: the two sections "Make next" and "Sell off" inside Inventory Intel (loads after js/stock-plan-data.js).
-   Counts nothing itself: every number comes from stkPlanNow() (js/stock-calc.js through js/stock-plan-data.js). Starts no read of its own (the live POs are js/shopify.js, _siPoSync);
+   Counts nothing itself: every number comes from stkPlanNow() (js/stock-calc.js through js/stock-plan-data.js). Reads only through others: the library's own refresh (_plibLoad) and the live POs (js/shopify.js, _siPoSync);
    the only write is the shared ignore list, through Inventory Intel's own writer. No cost, margin or profit anywhere: money here is the selling price.
    For the three who plan production only (stkpCan). Addresses: #inventory/make/<list>[/p/CODE], #inventory/sell/<list>[/p/CODE].
    Prefix: stkp. docs/claude/inventory-intel.md, "Make next and Sell off: the screens". */
@@ -9,7 +9,7 @@ const _STKP_NAME={make:'Make next',sell:'Sell off'};
 const _STKP_FIRST=40;                        // rows drawn before "Show all"
 const _STKP_FULL_KEY='groovy-stkp-fullread';  // this device already did its one automatic full read of the stock history
 // what is on screen. sub = the open list of each section; code = the open product; y = where each list was left
-let _stkp={sec:'make',sub:{make:'now',sell:'end'},code:'',part:'',sort:{},all:{},y:{},slow:null,late:null,how:false,miss:false,old:false,act:false,asked:undefined,asking:false,fullTried:false,after:null,html:''};
+let _stkp={sec:'make',sub:{make:'now',sell:'end'},code:'',part:'',sort:{},all:{},y:{},slow:null,late:null,how:false,miss:false,old:false,act:false,asked:undefined,asking:false,fresh:false,fullTried:false,after:null,html:''};
 
 function stkpCan(){try{return typeof plibCanEdit==='function'&&plibCanEdit();}catch(e){return false;}}   // the three of the Product library: they plan what is made
 
@@ -69,12 +69,18 @@ function _stkpAsk(){   // the library's copy on this device, once
   let p;try{p=Promise.resolve(stkLibrary());}catch(e){p=Promise.resolve(false);}
   p.then(done,()=>done(false));
 }
+function _stkpFresh(){   // then the library's own refresh: _plibLoad decides what is due (at most every 5 minutes, everything every 12 hours). Only while a section is on screen
+  if(_stkp.fresh||!_siLoadAlive()||!_plibRun&&Date.now()-_plibRan<_PLIB_CHECK_MS)return;
+  const end=()=>{_stkp.fresh=false;_siPlanRepaint();};
+  _stkp.fresh=true;_plibLoad().then(end,end);
+}
 const _stkpOpts=()=>({slow:_stkp.slow==null?undefined:_stkp.slow/100,late:_stkp.late==null?undefined:_stkp.late});
 /* The state of the count: st = ask (the library copy is being looked for), load, nostock, nolib, hist (days in stock are being counted), histerr, few, ok.
    quiet = asked by the rail: it starts no read. */
 function stkpState(quiet){
   if(_stkp.asked===undefined){_stkpAsk();return{st:'ask'};}
   if(!_siLoaded)return{st:'load'};
+  if(!quiet)_stkpFresh();
   let plan=null;try{plan=stkPlanNow(_stkpOpts());}catch(e){console.warn('[stock plan]',e&&e.message);return{st:'broken'};}
   if(!plan)return{st:'nostock'};
   const s=plan.state;
@@ -88,8 +94,8 @@ function stkpState(quiet){
 function _stkpFullOnce(plan){
   let done=_stkp.fullTried;try{done=done||!!localStorage.getItem(_STKP_FULL_KEY);}catch(e){}
   if(done||typeof getDocs!=='function')return false;
-  _stkp.fullTried=true;try{localStorage.setItem(_STKP_FULL_KEY,plan.today);}catch(e){}
-  const go=()=>_siAxEnsureHistory(true);
+  _stkp.fullTried=true;   // once in this visit; kept for the device only when the read succeeded
+  const go=()=>_siAxEnsureHistory(true).then(()=>{if(_siHistState==='ok')try{localStorage.setItem(_STKP_FULL_KEY,plan.today);}catch(e){}});
   if(_siHistPromise)_siHistPromise.then(go);else go();
   return true;
 }
@@ -130,8 +136,8 @@ function stkpBlindHtml(plan,first){
 }
 function stkpNavCount(sec){   // the number on the rail: the first list of Make next; the two "left over" lists of Sell off. Nothing while it is not known
   if(!stkpCan()||!_siFullHist())return null;
-  const r=stkpState(true);if(r.st!=='ok')return null;
-  return sec==='make'?r.plan.make.now.length:r.plan.sell.end.length+r.plan.sell.long.length;
+  const b=stkpBrief(true),p=b.plan;if(!b.ready)return null;   // also not while most products have no season: a 0 would read as "nothing"
+  return sec==='make'?p.make.now.length:p.sell.end.length+p.sell.long.length;
 }
 
 /* ── the lists ── */
@@ -292,9 +298,8 @@ function _stkpMissing(plan,part){   // part: 'season' = the products without a s
   const li=m=>`<li><b>${_siEsc(m.code||'No code')}</b> ${_siEsc(m.name)}<small>${_siEsc([m.stock==null?'stock not known':_stkpN(m.stock)+' in stock',m.why,m.hint?'old mark: '+m.hint:''].filter(Boolean).join(' · '))}</small></li>`;
   const list=(l,id)=>`<details class="stkp-miss" id="${id}"${_stkp.miss?' open':''} ontoggle="window.stkpOpenMiss(this.open)"><summary id="${id}-s">See the ${_stkpWords(l.length,'product','products')}</summary><ul>${l.map(li).join('')}</ul></details>`;
   let h='';
-  if(part!=='rest'&&(!plan.state.library||no.length))h+=_stkpNote('warn',`<b>Seasons are not in the library yet: ${_stkpN(no.length)} of ${_stkpN(all)} products have none, so they are not counted.</b> `
-    +(plan.state.library?'':'There is no copy of the Product library on this device yet. ')
-    +`<a id="stkp-lib" ${stkpLibLink(owner?'tags/load':'')}>${owner?'Load seasons in the library':'Open the Product library'}</a>`+(no.length?list(no,'stkp-miss-season'):''),'stkp-noseason')+stkpBlindHtml(plan,5);
+  if(part!=='rest'&&no.length)h+=_stkpNote('warn',`<b>Seasons are not in the library yet: ${_stkpN(no.length)} of ${_stkpN(all)} products have none, so they are not counted.</b> `
+    +`<a id="stkp-lib" ${stkpLibLink(owner?'tags/load':'')}>${owner?'Load seasons in the library':'Open the Product library'}</a>`+list(no,'stkp-miss-season'),'stkp-noseason');
   if(part!=='season'&&rest.length)h+=_stkpNote('',`<b>Not counted: ${_stkpWords(rest.length,'more product','more products')}.</b> The reason stands beside each.`+list(rest,'stkp-miss-rest'),'stkp-nocount');
   return h;
 }
@@ -302,6 +307,7 @@ function _stkpSide(plan){   // parts that could not be read: said once each, wit
   const s=plan.state;let h='';
   if(s.pos==='error')h+=_stkpNote('warn','Open POs could not be read, so none are taken off. '+_stkpRetry('po'),'stkp-nopo');
   else if(s.pos!=='ok')h+=_stkpNote('','Reading the open POs. Until then none are taken off.','stkp-popend');
+  if(!_plibRun&&['art','sea'].some(k=>(_plibD.P[k]||{}).err))h+=_stkpNote('warn','The Product Library could not be checked for changes, so a season may be old. '+_stkpRetry('lib'),'stkp-oldlib');
   if(s.ignore==='error')h+=_stkpNote('warn','The ignore list could not be read, so ignored products are shown too. '+_stkpRetry('ignore'),'stkp-noig');
   if(!s.returns)h+=_stkpNote('','Returns are not known yet, so every pace is before returns.','stkp-noret');
   return h;
@@ -311,6 +317,7 @@ function _stkpWait(r){
   if(r.st==='ask'||r.st==='load')return _stkpNote('',r.st==='ask'?'Reading the Product library\'s copy on this device.':'Loading the stock and the sales.','stkp-wait');
   if(r.st==='broken')return _stkpNote('bad','The count could not be made. Nothing is shown rather than a wrong number. '+_stkpRetry('paint'),'stkp-broken');
   if(r.st==='nostock')return _stkpNote('warn','Today\'s stock count from Shopify is not here yet, so nothing is counted.','stkp-nostock');
+  if(r.st==='nolib')return _plibRun?_stkpNote('','Loading the Product Library.','stkp-wait'):_stkpNote('bad','<b>The Product Library could not be loaded.</b> Without it no season is known, so nothing is counted. '+_stkpRetry('lib'),'stkp-liberr');
   if(r.st==='hist')return _stkpNote('','<b>Counting days in stock.</b> The stock history is being read, once on this device. Until it is here no pace is known, so no number is shown.','stkp-wait');
   if(r.st==='histerr')return _stkpNote('bad','<b>The stock history could not be read.</b> Without it the days in stock are not known, so nothing is counted. '+_stkpRetry('hist'),'stkp-histerr');
   if(r.st==='few')return _stkpNote('warn',`<b>The days in stock are not known yet.</b> Only ${_stkpN(p.state.sizeDays)} of the last ${STK.inStock} days have a stock count by size, and ${STKD_KNOWN} are needed. `+_stkpRetry('hist','Read the stock history again'),'stkp-few');
@@ -400,7 +407,7 @@ function stkpSectionHtml(sec){
   const count=k=>ok?`<span>${_stkpN(plan[sec][k].length)}</span>`:'';
   const tabs=`<nav class="stkp-tabs" id="stkp-tabs" aria-label="Lists of ${_STKP_NAME[sec]}">${_stkpSubs(sec).map(([k,l])=>`<a id="stkp-t-${k}" href="${_stkpHref(sec,k)}"${k===sub&&!_stkp.code?' aria-current="page"':k===sub?' class="in"':''}>${l}${count(k)}</a>`).join('')}</nav>`;
   let body;
-  if(!ok)body=`<nav class="stkp-path" aria-label="Where you are"><b>${_STKP_NAME[sec]}</b></nav>`+tabs+`<h1 class="stkp-h" id="stkp-h" tabindex="-1">${_STKP_NAME[sec]}</h1>`+(r.st==='nolib'?_stkpMissing(plan)+(sec==='make'?_stkpTyped():''):_stkpWait(r));
+  if(!ok)body=`<nav class="stkp-path" aria-label="Where you are"><b>${_STKP_NAME[sec]}</b></nav>`+tabs+`<h1 class="stkp-h" id="stkp-h" tabindex="-1">${_STKP_NAME[sec]}</h1>`+(r.st==='nolib'?_stkpWait(r)+(_plibRun?'':stkpBlindHtml(plan,5)+(sec==='make'?_stkpTyped():'')):_stkpWait(r));
   else if(_stkp.code)body=_stkpSide(plan)+_stkpProduct(plan,sec,sub);
   else body=`<nav class="stkp-path" aria-label="Where you are"><a href="${_stkpHref(sec)}">${_STKP_NAME[sec]}</a><i>/</i><b>${_siEsc((_stkpSubs(sec).find(x=>x[0]===sub)||[])[1])}</b></nav>`+tabs+_stkpSide(plan)+_stkpMissing(plan,'season')+_stkpListHtml(plan,sec,sub)+_stkpMissing(plan,'rest')+(sec==='make'?_stkpOld(plan)+_stkpTyped():'');
   if(_stkp.after&&typeof setTimeout==='function')setTimeout(_stkpAfter,0);
@@ -454,6 +461,7 @@ window.stkpOpenOld=function(open){_stkp.old=!!open;};
 window.stkpAgain=function(what){   // Retry reloads only its own part
   if(what==='hist'){const go=()=>{_siAxEnsureHistory(true);stkpPaint();};if(_siHistPromise)_siHistPromise.then(go);else go();}
   else if(what==='po')window._siPoRetry();
+  else if(what==='lib'){_plibLoad('failed');_stkpFresh();}
   else if(what==='ignore')window._siMetaRetry();
   return stkpPaint();
 };
