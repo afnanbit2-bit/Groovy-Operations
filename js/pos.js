@@ -741,7 +741,6 @@ function renderDetailPage(){
   ${_reservedBanner}
   ${_flowBanner}
   ${_cancelledBanner}
-  ${typeof window.ptnPoBannerSlot==='function'?window.ptnPoBannerSlot(po):''}
   ${typeof window.phPoInstructionsSlot==='function'?window.phPoInstructionsSlot(po):''}
   ${typeof window.phPoDetailCardSlot==='function'?window.phPoDetailCardSlot(po):''}
   ${typeof window.phPoQcCardSlot==='function'?window.phPoQcCardSlot(po):''}
@@ -749,7 +748,7 @@ function renderDetailPage(){
     <div class="card" style="margin-bottom:0"><div class="card-title">Product</div>
       <div class="info-row"><span class="info-label">Name</span><span style="font-weight:500">${po.name||'—'}</span></div>
       <div class="info-row"><span class="info-label">Code</span><span>${po.code||'—'}</span></div>
-      <div class="info-row"><span class="info-label">Pattern</span><span>${(typeof window.ptnPoPatternRow==='function'?window.ptnPoPatternRow(po):'')||po.pattern||'—'}</span></div>
+      <div class="info-row"><span class="info-label">Pattern</span><span>${_poPattern(po)||'—'}</span></div>
       <div class="info-row"><span class="info-label">Total qty</span><span>${po.qty||'—'} pcs</span></div>
       <div class="info-row"><span class="info-label">Ratio</span><span>${po.ratio||'—'}</span></div>
     </div>
@@ -1481,10 +1480,6 @@ window.savePOEdit=async function(fbKey){
     jobCopies:_poJobCopiesRead(),
     editedBy:session.name,editedAt:new Date().toISOString()
   };
-  // Pattern Hub (M6): re-stamp on edit — the article code can change.
-  if(typeof window.ptnPoFieldsFor==='function'){
-    try{Object.assign(updates,await window.ptnPoFieldsFor(document.getElementById('po-code')?.value||po.code));}catch(e){}
-  }
   const btn=document.getElementById('po-edit-save-btn');if(btn){btn.disabled=true;btn.textContent='Saving…';}
   try{
     await updateDoc(doc(db,'pos',fbKey),updates);
@@ -1517,7 +1512,6 @@ function renderCuttingWork(po){
   const gate=poCutGateFor(po),{min,max}=poCutRange(target,gate);
   const rangeOk=actualTotal>=min&&actualTotal<=max;
   return`<button class="back-btn" onclick="window.showPage('my-work')">← Back to My Work</button>
-  ${typeof window.ptnPoBannerSlot==='function'?window.ptnPoBannerSlot(po):''}
   <div class="page-head"><div class="page-title">PO ${po.id} — Cutting</div><div class="page-sub">${po.name||'—'}</div></div>
   <div class="card"><div class="card-title">Actual cut quantities</div>
     <table class="cut-table"><thead><tr><th>Size</th><th>Target</th><th>Actual Cut</th><th>Variance</th></tr></thead>
@@ -2521,6 +2515,8 @@ window.generateWashingJobPdf=async function(poOrKey){
   }});
 };
 
+// What was typed, else the pattern an old PO was stamped with (Pattern Hub, removed 26 Dec 2026).
+const _poPattern=po=>po.pattern||[po.patternCode,po.patternHook].filter(Boolean).join(' · ');
 // The data the PO traveler is printed from (the ORDERED values). Shared by generatePOPdf and js/po-print.js.
 function _poPdfData(po){
   const sizeOrder=['XS','S','M','L','XL','2XL'];
@@ -2528,7 +2524,7 @@ function _poPdfData(po){
   const sizesStr=(activeSizes.length?activeSizes:sizeOrder).join('-');
   return{
     documentType:'Production Order',documentNumber:po.id,id:po.id,
-    poNumber:po.id,startDate:po.startDate||'',pattern:(typeof window.ptnPoTravelerPattern==='function'?window.ptnPoTravelerPattern(po):'')||po.pattern||'',
+    poNumber:po.id,startDate:po.startDate||'',pattern:_poPattern(po),
     articleName:po.name||'',articleCode:po.code||'',sizes:sizesStr,
     fabricName:po.fabric||'',fabricCode:po.fabricCode||'',
     totalQty:po.qty!=null?String(po.qty):'',ratio:po.ratio||'',
@@ -2561,7 +2557,7 @@ window.generatePOPdf=async function(fbKey){
   pdf.setFillColor(242,242,244);pdf.rect(M,y,W-M*2,7,'F');
   pdf.setFontSize(8);pdf.setFont(undefined,'bold');pdf.setTextColor(107,114,128);pdf.text('PRODUCT DETAILS',M+2,y+5);
   y+=10;pdf.setTextColor(26,26,46);
-  const details=[[`Name: ${po.name||'—'}`,`Code: ${po.code||'—'}`],[`Pattern: ${po.pattern||'—'}`,`Total Qty: ${po.qty||'—'} pcs`],[`Ratio: ${po.ratio||'—'}`,``]];
+  const details=[[`Name: ${po.name||'—'}`,`Code: ${po.code||'—'}`],[`Pattern: ${_poPattern(po)||'—'}`,`Total Qty: ${po.qty||'—'} pcs`],[`Ratio: ${po.ratio||'—'}`,``]];
   pdf.setFontSize(10);details.forEach(row=>{pdf.setFont(undefined,'normal');pdf.text(row[0],M,y);if(row[1])pdf.text(row[1],W/2,y);y+=6;});
 
   // Fabric & supply

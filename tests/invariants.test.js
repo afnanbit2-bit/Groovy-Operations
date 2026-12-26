@@ -843,7 +843,7 @@ module.exports=function(){
   //  cross-FILE (fabric.js and pos.js reach into Ammar's embellishments.js),
   //  so what holds it here is that each caller exists, guards with `typeof`
   //  and fails CLOSED — a build without the embellishments module behaves
-  //  exactly as it did before, the Pattern Hub's rule for js/pos.js.
+  //  exactly as it did before.
   s.section('the embellishment job is wired to the fabric issue and to cutting');
   {
     const fab=stripComments(read('js/fabric.js'));
@@ -899,7 +899,7 @@ module.exports=function(){
   //   · a self-alias      window.X=X;
   //   · a WRAP            the file captures the original first
   //                       (`const prev=window.X` / `=X`) and calls it —
-  //                       the startApp pattern js/boards.js, patterns.js
+  //                       the startApp pattern js/boards.js
   //                       and theboard.js all use on purpose.
   // Anything else silently swaps one function for a different one.
   s.section('no window.X= replaces a same-named top-level function');

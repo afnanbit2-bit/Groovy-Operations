@@ -143,11 +143,10 @@ async function _plibWrite(jobs,quiet){
     console.warn('[library] save:',e);
     return{err:(e&&e.code)==='permission-denied'?'The app did not allow this save. Nothing was saved. Your changes are kept here.':'It could not be saved. Check the connection and try again. Your changes are kept here.'};
   }finally{keys.forEach(k=>_plibBusy.delete(k));}
-  out.forEach(o=>{   // the list, the device copy and Pattern Hub's list follow without a reload, also when the save stopped
+  out.forEach(o=>{   // the list and the device copy follow without a reload, also when the save stopped
     if(o.tid&&(o.tr||o.tw))trimTplHeld(o.tid,o.tr||o.tw);
     const rec=o.rec||o.a;if(!rec)return;
     _plibD.art[o.code]=Object.assign({},rec,{id:o.code});
-    if(typeof tacArticles!=='undefined'){const t=tacArticles.find(x=>x.code===o.code);if(t)Object.assign(t,rec);else if(tacArticles.length)tacArticles.push(Object.assign({},rec));}
   });
   _plibM=null;if(!quiet)_plibKeep();
   const stop=out.find(o=>o.clash.length||o.need.length),many=stop&&jobs.length>1?(stop.a&&stop.a.name||stop.code)+' ('+stop.code+'): ':'';
@@ -155,8 +154,10 @@ async function _plibWrite(jobs,quiet){
   if(stop.need.length)return{err:many+'Still needed: '+stop.need.join(', ')+'. Nothing was saved.'};
   return stop===out[0]?{clash:stop.clash}:{err:many+'someone changed '+stop.clash.map(c=>_PLIB_F[c.f].toLowerCase()).join(', ')+' meanwhile. Nothing was saved on any colour. Look at it, then save again.'};
 }
-const _plibCatRec=pre=>{const c=typeof _ptnCategory==='function'&&_ptnCategory(pre);return{prefix:pre,brand:c?c.brand:{C:'cultured',A:'against'}[pre[0]]||'groovy',label:c?c.label:(_PLIB_KINDS.find(k=>k[0].split(' ').includes(pre))||[0,0,pre])[2],form:c?c.form:'NNN',needsPattern:c?c.needsPattern!==false:true};};
-// One record after its changes. A record that is new gets what Pattern Hub writes when it makes one (_ptnCreateArticlesTx).
+// The record of the code letters in tac_categories. The names in this list are the old ones that differ from the sub-category.
+const _PLIB_CATS={GB:'Blank Tees',GP:'Graphic / Printed Tees',GTT:'Tank Tops / Sando',GBT:'Baby Tees',GHZ:'Zipper Hoodies',GO:'Jackets & Outerwear',GD:'Denims',GST:'Sweatpants & Trousers',GCO:'Co-Ord Sets (Top/Bottom)',CJ:'Racer Jerseys',CB:'24/7 Blanks',CP:'Graphic Tees',CS:'Cuban Shirts',CC:'Cargo',AP:'Graphic Tees',ATT:'Tank Tops',AST:'Sweatpants & Trousers'};
+const _plibCatRec=pre=>({prefix:pre,brand:{C:'cultured',A:'against'}[pre[0]]||'groovy',label:_PLIB_CATS[pre]||(_PLIB_KINDS.find(k=>k[0].split(' ').includes(pre))||[0,0,pre])[2],form:pre==='GCO'?'NNN-TB':'NNN'});
+// One record after its changes.
 function _plibNext(o,at,by){
   const {j,a,code}=o,ch={},log=[];
   Object.entries(j.want||{}).forEach(([f,[base,mine]])=>{
@@ -169,7 +170,7 @@ function _plibNext(o,at,by){
     if(!j.make){const [from,to]=f==='sizeChart'?_plibChartSay(now,val):[_plibSay(f,now),_plibSay(f,val)];log.push({at,by,f,from,to});}
   });
   if(o.clash.length)return;
-  const c=_plibCatRec(o.pre),base=a||Object.assign({code,name:j.name,brand:c.brand,category:o.pre,needsPattern:c.needsPattern,patternId:null,active:true,source:'library',createdAt:at,createdBy:by},j.extra);
+  const c=_plibCatRec(o.pre),base=a||Object.assign({code,name:j.name,brand:c.brand,category:o.pre,active:true,source:'library',createdAt:at,createdBy:by},j.extra);
   if(ch.sizes){   // barcodes make themselves: CODE-SIZE, for each size that has none here or on Shopify
     const bars=Object.assign({},a&&a.bars),M=_plibModel(),it=M.by.get(code);
     ch.sizes.forEach(z=>{

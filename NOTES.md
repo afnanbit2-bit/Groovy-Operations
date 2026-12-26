@@ -804,6 +804,26 @@
 - e2e stub fetch returns 501 for `runQuery`; the REST section sets its own base and fetch.
 - Gotcha: the test harness shares host Date into the sandbox; any test that assigns Date.now must restore it in `finally` (a frozen clock hung qc-dept-receiving in CI).
 
+# Pattern Hub removal review (reviewed 25 Dec, removed in code 26 Dec 2026, v525)
+## Decisions
+- Afnan: the whole Pattern Hub section goes, only after the Product Library is live.
+- Saved data and firestore.rules untouched. What remains and where each function went: docs/claude/pattern-hub.md.
+- PO pattern = typed text, else saved patternCode + patternHook (`_poPattern`, js/pos.js). New POs and edits stamp nothing.
+- New `articles` get no patternId / needsPattern: nothing reads them.
+- Old counters: `_PLIB_FLOOR` holds one after the highest of the 522 built-in codes, so no write to tac_categories is needed.
+## Gotchas
+- `pattern-*` page ids must keep their branch in renderPage (old bell messages): without it the old page stays on screen.
+- tests/ph-integration needs a different ?v= tag on every Production Ops script.
+- isPatternAdmin / isPatternCutting are used by non-pattern rules too: keep.
+## Next
+- Tests 26 Dec: full run 40,500 passed, 4 failed: 3 were a shared ?v= tag (fixed, rerun green), payroll-phasee needed commit 7957054 (shallow clone): with full history all 241 pass. Browser smokes and a real Chromium run as afnan and uzaib done.
+- After it is live: Afnan or Ammar presses "Back up production data" once (it now holds the archive; not patterns/revisions).
+- Later: rules that close patterns, pattern_slots, pom_templates, pattern_notices for writing, once old app versions are gone.
+## Files touched
+- Gone: js/patterns.js, tests/patterns.test.js, PATTERN_HUB_PLAN.md, print variant `pattern-label`.
+- js/product-library.js `plibArticles`, `plibArticlesLoad`, `_plibRead`, `_plibOpenCopy`; js/product-library-new.js `_plibExport`, `plibShopNow`; js/ph-mod-admin.js Standards reads them.
+- js/shared.js `_oldPatternLink` and the `pattern-*` message; js/prod-backup.js 41 collections.
+- netlify/functions/pattern-sync-now-background.js is now shopify-catalog-now-background.js.
 # Product Library (branch claude/project-thread-3ltzct)
 
 ## Goal
@@ -1012,7 +1032,7 @@
 ### Decisions
 - origin/main b2c65a76 (PR 218, /stock/) merged with a merge commit; both sides kept whole. `CACHE_VERSION` v523 + v516 -> v524. No `?v=` tag moved: main changed no js/css file.
 
-## Speed work 26 Dec (branch claude/project-thread-3g1yqe, sw v527)
+## Speed work 26 Dec (branch claude/project-thread-3g1yqe, sw v528)
 ### Goal
 - Faster first open and kept sign-in (study: project files, sync-plan/gap-results/page/full-app-speed.md, rows 1, 3, 6).
 ### Decisions
@@ -1041,5 +1061,6 @@
   - first visit incl. the worker's fill: 7.53 / 4.15 / 3.33 MB
   - first sign-in to 20 rows of Inventory Intel, typing left out (5 opens, 4,000 of 27,450 sales lines): 44.47 / 40.43 / 36.74 s
 - Full suite on the branch: 41,021 passed, 1 failed (payroll-phasee needs commit 7957054, missing in a shallow clone; passes in a full clone).
+- Merged main e45a8b3a (Pattern Hub gone, app v525): js/patterns.js stays deleted; `_plibExport` (js/product-library-new.js) now loads SheetJS through gvLib and says a file was made only when one was.
 ### Next
-- After the first deploy: look for `minify-site: 104 of 104 files` in the Netlify log. Not seen on Netlify yet.
+- After the first deploy: look for `minify-site: 103 of 103 files` in the Netlify log. Not seen on Netlify yet.

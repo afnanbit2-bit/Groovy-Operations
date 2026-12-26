@@ -96,7 +96,7 @@ Vanilla-JS multi-file SPA, no build step (repo and local run; at deploy only, `s
 | PO flow redesign (flow:2), PO print | docs/claude/po-flow.md | PO creation, data entry, make-live, PO printing |
 | QC Department | docs/claude/qc-department.md | QC phases/M0-M1 |
 | Product Library, the daily Shopify copy (`shopify_articles`) | docs/claude/product-library.md | js/product-library.js, js/product-library-edit.js, shopify-catalog-sync.js |
-| Pattern Hub | docs/claude/pattern-hub.md | js/patterns.js |
+| Pattern Hub (removed): what data remains | docs/claude/pattern-hub.md | old patterns data, patternCode on old POs |
 | Profiles, type scale, dark mode | docs/claude/ui-profiles-theme.md | profile page, themes, font sizes |
 | Inventory Intelligence + restock | docs/claude/inventory-intel.md | js/shopify.js |
 | Shopify live sync (hidden, switch `SX_RUN`) | docs/claude/shopify-live-sync.md | netlify/lib/sx-*.js, shopify-gql.js, shopify-sync-*-background |

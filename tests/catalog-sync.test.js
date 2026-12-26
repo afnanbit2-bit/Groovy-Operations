@@ -175,7 +175,7 @@ module.exports=async function(){
   s.eq('meta code count matches',meta.codes,7);
   s.ok('rollup docs and deletes went through batches',state.batches.length>=2);
 
-  s.section('run it now — pattern-sync-now-background');
+  s.section('run it now — shopify-catalog-now-background');
   {
     // The scheduled function refuses HTTP (Netlify 403). This wrapper runs
     // the same handler behind a verified ID token. Loaded through the same
@@ -185,8 +185,8 @@ module.exports=async function(){
     const orig=Module._load;
     Module._load=function(req,...rest){if(req==='firebase-admin')return admin2;return orig.call(this,req,...rest);};
     const dir=path.join(ROOT,'netlify','functions');
-    ['pattern-sync-now-background.js','shopify-catalog-sync.js'].forEach(f=>delete require.cache[path.join(dir,f)]);
-    let now;try{now=require(path.join(dir,'pattern-sync-now-background.js'));}finally{Module._load=orig;}
+    ['shopify-catalog-now-background.js','shopify-catalog-sync.js'].forEach(f=>delete require.cache[path.join(dir,f)]);
+    let now;try{now=require(path.join(dir,'shopify-catalog-now-background.js'));}finally{Module._load=orig;}
     const saved2={};envKeys.forEach(k=>{saved2[k]=process.env[k];process.env[k]=k==='FIREBASE_SERVICE_ACCOUNT'?'{}':'x';});
     const savedFetch2=global.fetch;global.fetch=shopifyFetch(st2);
     const call=b=>now.handler({httpMethod:'POST',body:JSON.stringify(b)});
@@ -194,7 +194,7 @@ module.exports=async function(){
       s.eq('GET is refused',(await now.handler({httpMethod:'GET'})).statusCode,405);
       s.eq('no token → 400',(await call({})).statusCode,400);
       s.eq('a bad token → 401',(await call({idToken:'nope'})).statusCode,401);
-      s.eq('Arfat (manager, not a pattern admin) → 403',(await call({idToken:'t_arfat'})).statusCode,403);
+      s.eq('Arfat (manager, not a library editor) → 403',(await call({idToken:'t_arfat'})).statusCode,403);
       s.eq('…and nothing was synced for any of those',Object.keys(st2.docs).length,0);
       const r=await call({idToken:'t_mustafa'});
       s.eq('Mustafa runs it',r.statusCode,200);
@@ -205,8 +205,10 @@ module.exports=async function(){
     const rules=require('fs').readFileSync(path.join(ROOT,'firestore.rules'),'utf8');
     const owners=(/function isOwner\(\)\s*\{[^}]*\[([^\]]*)\]/.exec(rules)||[,''])[1].match(/'[^']+'/g).map(x=>x.replace(/'/g,''));
     const mustafa=(/function isMustafa\(\)\s*\{[^}]*==\s*'([^']+)'/.exec(rules)||[])[1];
-    s.eq('PATTERN_ADMIN_EMAILS mirrors isPatternAdmin() exactly',J(now.PATTERN_ADMIN_EMAILS.slice().sort()),J(owners.concat([mustafa]).sort()));
-    s.ok('the sync is never scheduled twice: the wrapper has no schedule in netlify.toml',!/functions\."pattern-sync-now-background"/.test(require('fs').readFileSync(path.join(ROOT,'netlify.toml'),'utf8')));
+    s.eq('LIBRARY_EMAILS mirrors isPatternAdmin() exactly',J(now.LIBRARY_EMAILS.slice().sort()),J(owners.concat([mustafa]).sort()));
+    const lib=/const _PLIB_USERS=\[([^\]]*)\]/.exec(require('fs').readFileSync(path.join(ROOT,'js/product-library.js'),'utf8'))[1];
+    s.eq('and the editors of the Product Library',J(now.LIBRARY_EMAILS),J(lib.replace(/'/g,'').split(',').map(u=>u+'@groovy.op')));
+    s.ok('the sync is never scheduled twice: the wrapper has no schedule in netlify.toml',!/functions\."shopify-catalog-now-background"/.test(require('fs').readFileSync(path.join(ROOT,'netlify.toml'),'utf8')));
   }
 
   s.section('SKU grammar');

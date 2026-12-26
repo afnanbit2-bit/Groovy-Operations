@@ -38,7 +38,7 @@ module.exports=async function(){
     const go=id=>{a.run('globalThis.__got=null');a.run('window.showPage('+J(id)+')');return a.run('__got');};
     ['dashboard','qc-disposition','bstock','fabric-inventory','shopify-intel','gatepass','creative-hub','notes','note-detail','boards','boards-all','board-canvas','profile','bug-tracker']
       .forEach(id=>s.eq('reaches '+id,go(id),id==='creative-hub'?'boards':id));
-    ['users','po-registry','po-create','po-detail','hrm-payroll','attendance','store-dashboard','mkt-creators','monitor','activity','packing','fulfillment','pattern-hub']
+    ['users','po-registry','po-create','po-detail','hrm-payroll','attendance','store-dashboard','mkt-creators','monitor','activity','packing','fulfillment','library']
       .forEach(id=>s.eq('is sent home from '+id,go(id),'dashboard'));
     s.eq('the Creative Hub gate includes sami',a.run('_canSeeCreativeHub()'),true);
   }

@@ -23,17 +23,13 @@ const mut=(t,a,b)=>{if(t.indexOf(a)<0)throw new Error('break target missing: '+a
 
 // Stand-ins for the three classic renderers (their markup is "existing code"; a marker proves the host used THEIR string).
 const FAKES=`
-var __calls={registry:0,patterns:0,fabric:0,loadData:0,notices:0,switchFab:0,rel:0};
-var __html={registry:'<div id="fake-registry">REGISTRY</div>',patterns:'<div id="fake-patterns">PATTERNS</div>',fabric:'<div id="fake-fabric">FABRIC</div>'};
+var __calls={registry:0,fabric:0,loadData:0,switchFab:0,rel:0};
+var __html={registry:'<div id="fake-registry">REGISTRY</div>',fabric:'<div id="fake-fabric">FABRIC</div>'};
 var _poRegTab='orders';
 var _fabInvDrillKey='x';
-var patternsLoaded=false,_ptnShopifyLoaded=true,_ptnBlocksLoaded=true,_ptnPomsLoaded=true,_ptnNoticesLoaded=false,_ptnSettingsLoaded=true;
 function renderRegistry(){__calls.registry++;return __html.registry+'['+_poRegTab+']';}
-function renderPatternHub(){__calls.patterns++;return __html.patterns;}
 function renderFabricPage(){__calls.fabric++;return __html.fabric+'[drill:'+_fabInvDrillKey+']';}
 function loadData(){__calls.loadData++;return Promise.resolve();}
-function loadPatternsData(){patternsLoaded=true;return Promise.resolve();}
-function loadPatternNotices(){__calls.notices++;_ptnNoticesLoaded=true;return Promise.resolve();}
 window.switchFabTab=function(t){__calls.switchFab++;};
 `;
 
@@ -70,17 +66,17 @@ module.exports=async function(){
   const SRC=read('js/ph-mod-classic.js');
 
   s.section('who gets the three tabs');
-  const FLOOR=['registry','patterns','fabric'];
+  const FLOOR=['registry','fabric'];
   {
     const U=mk('uzaib');
-    s.eq('uzaib: Overview, PO Queue, Today\'s Cutting then the three hosted pages',J(ids(U)),J(['overview','queue','cutting'].filter(x=>U.a.run('phTabsFor().some(t=>t.id==="'+x+'")')).concat(FLOOR)));
-    s.ok('uzaib: tab labels are PO Registry, Pattern updates, Fabric Inventory',J(U.a.run('PH_TABS.filter(t=>'+J(FLOOR)+'.indexOf(t.id)>-1).map(t=>t.label)'))===J(['PO Registry','Pattern updates','Fabric Inventory']));
+    s.eq('uzaib: Overview, PO Queue, Today\'s Cutting then the two hosted pages',J(ids(U)),J(['overview','queue','cutting'].filter(x=>U.a.run('phTabsFor().some(t=>t.id==="'+x+'")')).concat(FLOOR)));
+    s.ok('uzaib: tab labels are PO Registry, Fabric Inventory',J(U.a.run('PH_TABS.filter(t=>'+J(FLOOR)+'.indexOf(t.id)>-1).map(t=>t.label)'))===J(['PO Registry','Fabric Inventory']));
     s.ok('every tab carries an Urdu-mode label key (lkey) and the key exists',U.a.run('PH_TABS.filter(t=>'+J(FLOOR)+'.indexOf(t.id)>-1).every(t=>typeof t.lkey==="string"&&phI18nT(t.lkey,null,"ur")!==t.lkey&&phI18nT(t.lkey,null,"ur").length>0)')===true);
     s.ok('uzaib may open them (phGoTab true)',FLOOR.every(t=>U.a.run('phGoTab('+J(t)+')')===true));
   }
   for(const u of ['afnan','ammar','mustafa']){
     const T=mk(u);
-    s.ok(u+': none of the three (managers are unchanged)',FLOOR.every(t=>ids(T).indexOf(t)<0)&&ids(T).length>=9);
+    s.ok(u+': neither of the two (managers are unchanged)',FLOOR.every(t=>ids(T).indexOf(t)<0)&&ids(T).length>=9);
     s.ok(u+': phGoTab refuses them',FLOOR.every(t=>T.a.run('phGoTab('+J(t)+')')===false));
   }
   s.ok('raees (off the audience): no tabs at all',mk('raees').a.run('phTabsFor().length')===0);
@@ -94,8 +90,6 @@ module.exports=async function(){
     s.ok('registry: a Refresh button and the snapshot note are in the bar',T.dom.all(r.host,n=>n.tagName==='BUTTON'&&/Refresh/.test(n.textContent)).length===1&&/snapshot until you press Refresh/.test(r.host.textContent));
     T.dom.click(T.dom.all(r.host,n=>n.tagName==='BUTTON'&&/Refresh/.test(n.textContent))[0]);await settle();
     s.ok('registry: Refresh re-reads the POs (loadData) and repaints',calls(T).loadData===1);
-    const p=show(T,'patterns');await settle();
-    s.ok('patterns: renderPatternHub() painted after the page data it needs was loaded (patterns data + notices)',calls(T).patterns>=1&&calls(T).notices===1&&T.a.run('patternsLoaded')===true&&p.body.innerHTML==='<div id="fake-patterns">PATTERNS</div>');
     const f=show(T,'fabric');
     s.ok('fabric: drill key reset, renderFabricPage() painted, switchFabTab("stock") called',f.body.innerHTML==='<div id="fake-fabric">FABRIC</div>[drill:null]'&&calls(T).switchFab===1);
   }
@@ -133,7 +127,7 @@ module.exports=async function(){
 
   s.section('the sidebar and the Me page');
   {
-    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/patterns.js','js/ph-core.js','js/ph-data.js'];
+    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/ph-core.js','js/ph-data.js'];
     const LS={getItem:()=>null,setItem(){},removeItem(){}};
     const navFor=(user,files,srcPatch)=>{
       const a=harness.loadApp({files:files||NAV,currentPage:'dashboard',globals:{localStorage:LS}});
@@ -145,21 +139,21 @@ module.exports=async function(){
       return{a,html,has:p=>html.indexOf("showPage('"+p+"')")>=0};
     };
     const U=navFor('uzaib');
-    s.ok('uzaib: PO Registry, Pattern Hub and Fabric Inventory are gone from the sidebar',!U.has('po-registry')&&!U.has('pattern-hub')&&!U.has('fabric-inventory'));
+    s.ok('uzaib: PO Registry and Fabric Inventory are gone from the sidebar',!U.has('po-registry')&&!U.has('fabric-inventory'));
     s.ok('uzaib: everything else he had stays (My Work, Gate Pass, Production Ops)',U.has('my-work')&&U.has('gatepass')&&U.has('prod-ops'));
     for(const u of ['afnan','ammar','mustafa']){
       const M=navFor(u);
-      s.ok(u+': the sidebar is unchanged (PO Registry, Pattern Hub, Fabric Inventory, Production Ops all present)',M.has('po-registry')&&M.has('pattern-hub')&&M.has('fabric-inventory')&&M.has('prod-ops'));
+      s.ok(u+': the sidebar is unchanged (PO Registry, Fabric Inventory, Production Ops all present)',M.has('po-registry')&&M.has('fabric-inventory')&&M.has('prod-ops'));
     }
     const R=navFor('raees');
-    s.ok('raees: his sidebar did not gain or lose any of the three (Fabric Inventory still there if he had it)',R.has('po-registry')===false&&R.has('pattern-hub')===false);
+    s.ok('raees: his sidebar did not gain the PO Registry',R.has('po-registry')===false);
     const O=navFor('uzaib',NAV.filter(f=>f!=='js/ph-data.js'));
     s.ok('without the Production Ops data layer the sidebar FAILS OPEN to the old entries (uzaib keeps PO Registry and Fabric Inventory)',O.has('po-registry')&&O.has('fabric-inventory'));
     const me=u=>{const a=harness.loadApp({files:NAV,currentPage:'my-work',globals:{localStorage:LS}});const d=JSON.parse(a.run('JSON.stringify(USER_DEFS)')).filter(x=>x.u===u)[0];a.run('session='+J(Object.assign({uid:'u-'+u},d)));return a.run('renderMePage()');};
     const mu=me('uzaib');
-    s.ok('Me page, uzaib: Pattern updates opens #prodops/patterns, not the classic page',/location\.hash='#prodops\/patterns'/.test(mu)&&mu.indexOf("showPage('pattern-notices')")<0&&/Pattern updates/.test(mu));
+    s.ok('Me page, uzaib: no button to Pattern Hub (removed)',!/attern/.test(mu)&&!/pattern-/.test(me('afnan')));
+    s.ok('an old #prodops/patterns link opens his default tab, never an empty one',mk('uzaib').a.run("phResolveTab('patterns').id")===mk('uzaib').a.run('phDefaultTab().id'));
     s.ok('Me page, uzaib: the Production Ops button is still there',mu.indexOf("showPage('prod-ops')")>=0);
-    s.ok('Me page, afnan: still the classic route',me('afnan').indexOf("showPage('pattern-notices')")>=0);
   }
 
   s.section('XSS convention, no writes, no rules change');
@@ -221,13 +215,12 @@ module.exports=async function(){
 
   s.section('breaks: the guards above fail when undone');
   const brk=(label,fn,expectLabel)=>{let r;try{r=fn();}catch(e){r=false;}s.ok('break "'+label+'" fails "'+expectLabel+'"',r===false);};
-  brk('role predicate open to everyone',()=>{const T=mk('afnan',{srcOf:n=>n==='ph-mod-classic'?mut(read('js/ph-mod-classic.js'),'const PHCL_ROLE=function(u){return phclIsFloor(u);};','const PHCL_ROLE=function(u){return true;};'):read('js/'+n+'.js')});return FLOOR.every(t=>ids(T).indexOf(t)<0);},'afnan: none of the three');
+  brk('role predicate open to everyone',()=>{const T=mk('afnan',{srcOf:n=>n==='ph-mod-classic'?mut(read('js/ph-mod-classic.js'),'const PHCL_ROLE=function(u){return phclIsFloor(u);};','const PHCL_ROLE=function(u){return true;};'):read('js/'+n+'.js')});return FLOOR.every(t=>ids(T).indexOf(t)<0);},'afnan: neither of the two');
   brk('predicate fails open',()=>{const T=mk('uzaib',{srcOf:n=>n==='ph-mod-classic'?mut(read('js/ph-mod-classic.js'),"return typeof phCanSee==='function'&&typeof phCanManage==='function'&&phCanSee(u)===true&&phCanManage(u)!==true;","return typeof phCanSee!=='function'||(phCanSee(u)===true&&phCanManage(u)!==true);"):read('js/'+n+'.js')});T.a.run('phCanManage=undefined;phCanSee=undefined');return T.a.run('phclIsFloor("uzaib")')===false;},'a missing data layer fails CLOSED');
   brk('release listener removed',()=>{const T=mk('uzaib',{srcOf:n=>n==='ph-mod-classic'?mut(read('js/ph-mod-classic.js'),"wrap.addEventListener('click',function(ev){","wrap.addEventListener('mouseover',function(ev){"):read('js/'+n+'.js')});const r=show(T,'registry');T.a.run('currentPage="po-detail"');T.dom.dispatch(r.wrap,'click',{target:T.dom.mk('div')});return true&&T.a.run('__calls.rel')===1;},'a click that left the page asks the shell to release');
-  brk('nav skip removed',()=>{const src=mut(read('js/shared.js'),"if(!isWorker&&!isStore&&!phFloor)mainItems.push({id:'po-registry'","if(!isWorker&&!isStore)mainItems.push({id:'po-registry'");const a=harness.loadApp({files:['js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/patterns.js','js/ph-core.js','js/ph-data.js'],currentPage:'dashboard',globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});vm.runInContext(src,a.ctx,{filename:'shared.js'});const d=JSON.parse(a.run('JSON.stringify(USER_DEFS)')).filter(x=>x.u==='uzaib')[0];a.run('session='+J(Object.assign({uid:'u-uzaib'},d)));a.run('buildNav()');return (a.el('sidebar').innerHTML||'').indexOf("showPage('po-registry')")<0;},'uzaib: the three are gone from the sidebar');
+  brk('nav skip removed',()=>{const src=mut(read('js/shared.js'),"if(!isWorker&&!isStore&&!phFloor)mainItems.push({id:'po-registry'","if(!isWorker&&!isStore)mainItems.push({id:'po-registry'");const a=harness.loadApp({files:['js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/ph-core.js','js/ph-data.js'],currentPage:'dashboard',globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});vm.runInContext(src,a.ctx,{filename:'shared.js'});const d=JSON.parse(a.run('JSON.stringify(USER_DEFS)')).filter(x=>x.u==='uzaib')[0];a.run('session='+J(Object.assign({uid:'u-uzaib'},d)));a.run('buildNav()');return (a.el('sidebar').innerHTML||'').indexOf("showPage('po-registry')")<0;},'uzaib: the three are gone from the sidebar');
   brk('innerHTML fed from ctx text',()=>{const code=strip(mut(read('js/ph-mod-classic.js'),'body.innerHTML=rendererHtml;','body.innerHTML=rendererHtml+String(ctx.tab&&ctx.tab.label);'));return (code.match(/\.innerHTML\b/g)||[]).length===1&&/function _phclMount\(body,rendererHtml\)\{\s*body\.innerHTML=rendererHtml;\s*\}/.test(code);},'exactly ONE innerHTML assignment, inside _phclMount');
   brk('second innerHTML in the file',()=>{const code=strip(mut(read('js/ph-mod-classic.js'),"const note=ctx.el('span','ph-cl-note',phI18nD(PHCL_NOTE_KEY));","const note=ctx.el('span','ph-cl-note',phI18nD(PHCL_NOTE_KEY));note.innerHTML=String(ctx.user);"));return (code.match(/\.innerHTML\b/g)||[]).length===1;},'exactly ONE innerHTML assignment');
   brk('registry tab buttons not intercepted',()=>{const T=mk('uzaib',{srcOf:n=>n==='ph-mod-classic'?mut(read('js/ph-mod-classic.js'),"if(t&&page===PHCL_PAGES.registry){","if(false){"):read('js/'+n+'.js')});const r=show(T,'registry');const btn=T.dom.mk('button');btn.setAttribute('onclick',"window.switchPoRegTab('cutting')");btn.closest=()=>btn;r.body.appendChild(btn);T.dom.dispatch(r.wrap,'click',{target:btn});return T.a.run('_poRegTab')==='cutting';},'the registry buttons repaint INSIDE the panel');
-  brk('Me page link back to the classic page',()=>{const src=mut(read('js/hrm.js'),"location.hash='#prodops/patterns'","window.showPage('pattern-notices')");const a=harness.loadApp({files:['js/shared.js','js/auth.js','js/embellishments.js','js/store.js','js/store-accounts.js','js/patterns.js','js/ph-core.js','js/ph-data.js'],currentPage:'my-work',globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});vm.runInContext(src,a.ctx,{filename:'hrm.js'});const d=JSON.parse(a.run('JSON.stringify(USER_DEFS)')).filter(x=>x.u==='uzaib')[0];a.run('session='+J(Object.assign({uid:'u-uzaib'},d)));return /location\.hash='#prodops\/patterns'/.test(a.run('renderMePage()'));},'Pattern updates opens #prodops/patterns');
   return s;
 };

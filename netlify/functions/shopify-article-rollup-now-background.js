@@ -4,7 +4,7 @@
  * shopify-article-rollup-background is SCHEDULED (netlify.toml, 06:15 UTC) and
  * Netlify answers a direct HTTP request to a scheduled function with 403, so
  * this is the unscheduled wrapper (the ma-rollup-now-background.js /
- * pattern-sync-now-background.js precedent): POST with the owner's Firebase ID
+ * shopify-catalog-now-background.js precedent): POST with the owner's Firebase ID
  * token in `Authorization: Bearer …`, verified server-side by ma-server's
  * verifyOwner (afnan and ammar — MA_OWNER_EMAILS, the owners list). Body
  * {"mode":"full"} rebuilds every article from the first synced day (51k+ line

@@ -237,7 +237,7 @@ agrees with the table above.
   re-checked; the remarks elsewhere that call them unreachable are unknown, not verified.
 - **Comments in other files still carry the superseded premise** (a `grep -rn` on 29 Sept found
   "cannot reach `*.netlify.app` / Cloudinary / gstatic" or "the sandbox cannot sign in" in
-  `BOARD.md`, `BOARD-LOG.md`, `PATTERN_HUB_PLAN.md`, `MASTER_ACCOUNTS_PLAN.md`, `tests/README.md`,
+  `BOARD.md`, `BOARD-LOG.md`, `MASTER_ACCOUNTS_PLAN.md`, `tests/README.md`,
   `tests/harness.js`, `tests/smoke-layout.js`, `tests/ma-attach.test.js`, `tests/ma-server.test.js`,
   `tests/e2e/board.e2e.js` (header), `js/boards.js`, `netlify/lib/ma-server.js` and
   `netlify/functions/image-search.js`) — this change edited only `CLAUDE.md`, `QA_ACCESS.md` and the

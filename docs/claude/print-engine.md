@@ -65,9 +65,7 @@ do not call jsPDF directly for new print features.**
   Urdu — its Urdu half prints as blank space today, see **Fonts**), ✅
   `payslip` (`_renderPayslip`), ✅ `daily-performance`
   (`_renderDailyPerformance`), ✅ `stock-transfer`
-  (`_renderStockTransfer`), ✅ **`pattern-label`** (Sept 2026 — the Pattern
-  Hub's 5 × 6 in sticker, one page per label, on a **custom page size**
-  `data.page={w,h}`; see "Pattern Hub" M4), and ✅ **`mood-board`** (Sept 2026 — the board
+  (`_renderStockTransfer`), and ✅ **`mood-board`** (Sept 2026 — the board
   as one picture fitted to the page plus a text index of every card
   carrying text; `_renderMoodBoard`). The mood-board picture is rasterised
   by the CALLER (`js/boards.js` draws the board onto a 2D canvas and
@@ -82,7 +80,7 @@ do not call jsPDF directly for new print features.**
   `ma-statement-party` and `ma-statement-holder` (A4 portrait), and
   `ma-receipt` (a transfer's handover slip) and `ma-voucher` (a Money-out
   payment voucher), both **A5 (420×595)** drawing their own layout and
-  footer like `pattern-label`, with VOID and "Revised · rev N" stamps. The
+  footer, with VOID and "Revised · rev N" stamps. The
   two slips are `full`, but draw Urdu only when the embedded font has the
   glyphs jsPDF actually emits (`_prMaUrduOk`); JNN was measured with none of
   those presentation forms, so today they print clean English. Still not
@@ -222,7 +220,7 @@ do not call jsPDF directly for new print features.**
 
   | Default `urduLevel` | Types |
   |---|---|
-  | `none` | `gate-pass` (forced, Dec 2026), `pattern-label`, `ma-ledger`, `ma-statement-holder` |
+  | `none` | `gate-pass` (forced, Dec 2026), `ma-ledger`, `ma-statement-holder` |
   | `minimal` | `po` (2 Oct 2026), `generic`, `payroll-sheet`, `payslip`, `daily-performance`, `stock-transfer`, `mood-board`, `consumable-log`, `ma-statement-party` |
   | `full` | `embroidery-vendor`, `sublimation-vendor`, `qc-report`, `placement-sheet`, `ma-receipt`, `ma-voucher` |
 

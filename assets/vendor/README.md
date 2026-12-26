@@ -68,7 +68,7 @@ jsbarcode@3.11.6 sha512-G5TKGyKY1zJo0ZQKFM1IIMfy0nF2rs92BLlCz+cU4/TazIc4ZH+X1GYe
 - **Never hand-edit a vendored file.** If one needs patching, the patch
   belongs in our own code.
 
-## qrcode-generator 2.0.4 (Sept 2026 — the Pattern Hub's 5×6 in label)
+## qrcode-generator 2.0.4 (gate pass and B-stock carton)
 
 Added for the QR code on each pattern label (M4), which deep-links to the
 block's page. JsBarcode is 1-D only. Same procedure, same check:
