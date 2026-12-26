@@ -49,3 +49,6 @@ graphify-out/
 
 # UI kit build output (ui-kit/ builds into /kit/ at deploy time; source is ui-kit/). Same pattern as /hrm/.
 /kit/
+
+# Local isolated run (dev/emulator): downloaded Firebase SDK copies
+/dev/emulator/.cache/

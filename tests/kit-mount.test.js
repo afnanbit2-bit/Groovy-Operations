@@ -1,6 +1,6 @@
 /* kit foundations (js/kit-mount.js, ui-kit/, the wiring): plain node, no browser.
    Proves LOGIC and wiring. It does not prove how a kit screen looks or that the built kit mounts in a real page: that is the browser
-   run in the PR (notes/kit-foundations-shots). The kit build itself runs in the CI job "ui-kit" (npm ci, typecheck, lint, build).
+   run in the PR (notes/kit-foundations-shots). The kit build is run locally (ui-kit: npm ci, typecheck, lint, build); its CI job and the netlify.toml change are a documented follow-up (ui-kit/README.md).
    1 FLAG      off by default: the list is empty, no session / unlisted user / listed user
    2 MANIFEST  only kit-*.js, kit-*.css and the global GRVYKit are accepted
    3 MOUNT     flag off or load failure -> fallback once and false; success -> kit.mount with props; unmount before the load ends -> nothing drawn
@@ -128,17 +128,18 @@ module.exports = async function () {
   s.ok('the build writes kit/manifest.json', /manifest\.json/.test(read('ui-kit/vite.config.ts')) && /\.\.\/kit/.test(read('ui-kit/vite.config.ts')));
 
   s.section('5 wiring');
-  const idx = read('index.html'), sw = read('sw.js'), toml = read('netlify.toml'), ci = read('.github/workflows/tests.yml'), ign = read('.gitignore');
+  const idx = read('index.html'), sw = read('sw.js'), toml = read('netlify.toml'), ign = read('.gitignore');
   s.ok('script tag in index.html', /<script src="\/js\/kit-mount\.js\?v=/.test(idx));
   s.ok('precache entry in sw.js', /'\/js\/kit-mount\.js'/.test(sw));
   s.ok('sw.js lets /kit/ go to the network and does not precache it', /isUiKit\(url\)\) return/.test(sw) && !/PRECACHE_URLS[\s\S]*'\/kit\//.test(sw.slice(sw.indexOf('PRECACHE_URLS'), sw.indexOf('];', sw.indexOf('PRECACHE_URLS')))));
   const cmd = (/command = "([^"]+)"/.exec(toml) || [])[1] || '';
-  s.ok('netlify build runs the kit build after the portal, chained with && (a failing build fails the deploy)', /rm -rf node_modules && cd \.\.\/ui-kit && npm ci --no-audit --no-fund && npm run build && rm -rf node_modules$/.test(cmd));
+  const rd = read('ui-kit/README.md');   // netlify.toml and tests.yml are NOT edited in this PR; the exact change is documented as a follow-up
+  s.ok('README documents the netlify build line to apply after PR 220 (kit after portal, chained with &&)', /command = "[^"]*rm -rf node_modules && cd \.\.\/ui-kit && npm ci --no-audit --no-fund && npm run build && rm -rf node_modules"/.test(rd) && !/\|\|/.test((/command = "([^"]+)"/.exec(rd) || [])[1] || ''));
   s.ok('the kit build is not behind an || (cannot fail quietly)', !/\|\|/.test(cmd));
-  s.ok('netlify headers: manifest revalidated, hashed files immutable', /for = "\/kit\/manifest\.json"[\s\S]*?max-age=0, must-revalidate/.test(toml) && /for = "\/kit\/\*"[\s\S]*?immutable/.test(toml));
+  s.ok('README documents the /kit/ headers: manifest revalidated, hashed files immutable', /for = "\/kit\/manifest\.json"[\s\S]*?max-age=0, must-revalidate/.test(rd) && /for = "\/kit\/\*"[\s\S]*?immutable/.test(rd));
   s.ok('/kit/ build output is git-ignored', /^\/kit\/$/m.test(ign));
   s.ok('ui-kit/node_modules is git-ignored', /^node_modules\/$/m.test(ign));
-  s.ok('CI has a ui-kit job: ci, typecheck, lint, build', /\n  ui-kit:\n/.test(ci) && /working-directory: ui-kit/.test(ci) && /npm run typecheck/.test(ci) && /npm run build/.test(ci));
+  s.ok('README documents the ui-kit CI job (typecheck, lint, build)', /tests\.yml/.test(rd) && /ui-kit` job/.test(rd) && /npm run typecheck/.test(rd) && /npm run build/.test(rd));
   s.ok('no framework added to the main app: index.html still has no react', !/react/i.test(idx));
   s.ok('nothing under hrm-portal, attendance-sync or firestore.rules is mentioned by the kit files', !/hrm-portal|attendance-sync|firestore\.rules/.test(src));
 

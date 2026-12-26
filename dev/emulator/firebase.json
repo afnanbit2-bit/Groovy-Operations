@@ -1,0 +1,12 @@
+{
+  "firestore": [
+    { "database": "(default)", "rules": "../../firestore.rules", "indexes": "../../firestore.indexes.json" },
+    { "database": "hrm-db", "rules": "../../firestore.hrm.rules", "indexes": "../../firestore.hrm.indexes.json" }
+  ],
+  "emulators": {
+    "auth": { "host": "127.0.0.1", "port": 9099 },
+    "firestore": { "host": "127.0.0.1", "port": 8080 },
+    "singleProjectMode": false,
+    "ui": { "enabled": false }
+  }
+}

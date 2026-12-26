@@ -8,8 +8,8 @@ cd ui-kit && npm ci && npm run build   # -> ../kit/ : kit-<hash>.js, kit-<hash>.
 npm run typecheck && npm run lint
 ```
 
-- **Output** goes to `./kit/` at the repo root (git-ignored like `/hrm/`), served at `/kit/`. `netlify.toml` builds it before the HRM
-  portal; a failing kit build fails the deploy. `sw.js` never caches `/kit/`.
+- **Output** goes to `./kit/` at the repo root (git-ignored like `/hrm/`), served at `/kit/`. `sw.js` never caches `/kit/`.
+  `netlify.toml` is NOT changed in this PR, so the kit is not built at deploy yet (see "Follow-up" below).
 - **One classic script** exposes the global `GRVYKit` (`mount(host, screen, props, onError)`, `unmount(host)`, `screens`, `version`).
   Only `js/kit-mount.js` (in the main app) calls it, and only for users in `KIT_PILOT_USERS` (empty = nobody).
 - **CSS isolation.** The old app has global CSS. `scripts/scope-css.mjs` (a PostCSS step) prefixes every selector with `.grvy-kit`,
@@ -24,3 +24,28 @@ npm run typecheck && npm run lint
   file); Base UI popups (dialog, select) portal to `<body>`, outside `.grvy-kit`, so they need `container` set to the host before first use;
   Urdu / right-to-left not tried; not tested on a real phone.
 - **Node:** 20.19 or newer (Vite 8). Netlify and CI use `20`, which resolves to the latest 20.x.
+
+## Follow-up: netlify.toml and CI (apply after PR 220 merges, not in this PR)
+
+1. `netlify.toml`, `[build] command`: append the kit build after the portal (portal command stays as it is). Result:
+
+```toml
+command = "node scripts/write-version.mjs && cd hrm-portal && npm ci --no-audit --no-fund && npm run build && rm -rf node_modules && cd ../ui-kit && npm ci --no-audit --no-fund && npm run build && rm -rf node_modules"
+```
+
+2. `netlify.toml`, add these two header blocks (next to the `/hrm/assets/*` ones). The manifest is revalidated, hashed files are immutable:
+
+```toml
+[[headers]]
+  for = "/kit/manifest.json"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/kit/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+```
+
+3. `.github/workflows/tests.yml`: add a `ui-kit` job (node 20, `cd ui-kit && npm ci && npm run typecheck && npm run lint && npm run build`).
+   Until then run those four commands locally.
