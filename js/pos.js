@@ -136,7 +136,7 @@ function poRowHTML(p){
   const isCompleted=st===PO_STATUS.COMPLETE||p.currentStage==='completed';
   const stage=STAGES.find(s=>s.key===p.currentStage)||{label:isReserved?'Reserved':'Completed',color:'#111111'};
   const _flMain=poIsV2(p)?_poFlowMainLabel(p):null;
-  const badgeLabel=_flMain||(isCancelled?'Cancelled':isReserved?'Reserved':isCompleted?'Completed':stage.label);
+  const badgeLabel=_flMain||(isCancelled?'Cancelled':isReserved?'Reserved':isCompleted?'Completed':_poDye(p,stage.label));
   const badgeBg=isCancelled?'var(--accent-urgent-soft)':isReserved?'#fef3c7':isCompleted?'#EFEFEF':'#f0f0f0';
   const badgeColor=isCancelled?'var(--accent-urgent)':isReserved?'#b45309':'#111';
   return`<div class="po-row" onclick="window.openPODetail('${p.fbKey}')">
@@ -230,7 +230,7 @@ function _poFlowMainLabel(po){
   const st=_poFlowStateOf(po);if(!st)return null;
   if(st.state==='draft')return'Draft';
   if(st.state==='in_progress')return'In progress';
-  if(st.state==='live')return'Live · '+_poStageLabel(po.currentStage);
+  if(st.state==='live')return'Live · '+(typeof porDye==='function'?porDye(po,_poStageLabel(po.currentStage)):_poStageLabel(po.currentStage));
   return null;
 }
 // The banner that replaces "Reserve order - not yet in production" for a flow:2 draft / in-progress PO. The hold text goes in afterwards
@@ -444,6 +444,7 @@ const _PO_JOB_KINDS=[
   {key:'printing',label:'Printing job',fn:'generatePrintingJobPdf'},
   {key:'washing',label:'Washing job',fn:'generateWashingJobPdf'}
 ];
+const _poDye=(po,t)=>typeof porDye==='function'?porDye(po,t):t;   // "Garment dye" on a PO of the New PO form (js/por-core.js)
 function _poJobCopyKinds(po){
   const jc=po&&po.jobCopies;
   if(jc==null||typeof jc!=='object')return _PO_JOB_KINDS.map(k=>k.key);
@@ -456,12 +457,12 @@ function _poJobCopiesHTML(po){
   const _g=_poPrintGateOf(po);
   if(!_g.ok){
     // flow:2 and not live yet: the buttons are drawn OFF, with the reason as visible text (not only a tooltip)
-    const off=kinds.map(k=>{const d=_PO_JOB_KINDS.find(x=>x.key===k);return`<button class="btn-pdf" style="min-height:34px" data-jobcopy="${k}" disabled aria-disabled="true">⬇ ${d.label}</button>`;}).join('');
+    const off=kinds.map(k=>{const d=_PO_JOB_KINDS.find(x=>x.key===k);return`<button class="btn-pdf" style="min-height:34px" data-jobcopy="${k}" disabled aria-disabled="true">⬇ ${_poDye(po,d.label)}</button>`;}).join('');
     return`<div class="pofl-jobcopies"><span class="info-label" style="font-size:13px">Job copies</span>${off}<span class="pofl-why" data-print-gate="1">${_poCutEsc(_g.reason)}</span></div>`;
   }
   const btns=kinds.map(k=>{
     const d=_PO_JOB_KINDS.find(x=>x.key===k);
-    return`<button class="btn-pdf" style="min-height:34px" data-jobcopy="${k}" onclick="window.poJobCopyPrint('${fb}','${k}')">⬇ ${d.label}</button>`;
+    return`<button class="btn-pdf" style="min-height:34px" data-jobcopy="${k}" onclick="window.poJobCopyPrint('${fb}','${k}')">⬇ ${_poDye(po,d.label)}</button>`;
   }).join('');
   const all=kinds.length>1?`<button class="btn-pdf" style="min-height:34px" data-jobcopy="all" onclick="window.poJobCopyPrintAll('${fb}')">⬇ Print all selected</button>`:'';
   return`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px"><span class="info-label" style="font-size:13px">Job copies</span>${btns}${all}</div>`;
@@ -474,7 +475,7 @@ async function _poJobCopyRun(po,kind){
     if(!d||typeof window[d.fn]!=='function'){showToast('Job copy not available.',true);return false;}
     await window[d.fn](po);
     return true;
-  }catch(e){showToast((d?d.label:'Job copy')+' failed: '+(e&&e.message||e),true);return false;}
+  }catch(e){showToast((d?_poDye(po,d.label):'Job copy')+' failed: '+(e&&e.message||e),true);return false;}
 }
 window.poJobCopyPrint=function(fbKey,kind){
   const po=allPOs.find(p=>p.fbKey===fbKey);
@@ -956,13 +957,14 @@ window.cancelPO=async function(fbKey,poId){
       }
       tx.update(poRef,patch);
       jobs.forEach(j=>tx.update(j.ref,j.patch));
-      return{jobs:jobs.map(j=>({id:j.id,patch:j.patch}))};
+      return{jobs:jobs.map(j=>({id:j.id,patch:j.patch})),po:lv};
     });
     if(out.blocked){
       showToast(out.blocked==='gone'?'PO not found.':out.blocked==='already'?`${id} is already cancelled.`:`${id} is completed and cannot be cancelled.`,true);
       await loadData();
       return;
     }
+    const told=typeof ponTellCancel==='function'?ponTellCancel(Object.assign({},out.po,{id})).catch(()=>''):'';   // a PO of the New PO form: bells, never in the way of the cancel
     let jobsDone=out.jobs.slice();
     const sweep=await _poCancelSweep(po,cancel,jobsDone.map(j=>j.id)).catch(()=>({swept:[],failed:true}));
     jobsDone=jobsDone.concat(sweep.swept);
@@ -971,7 +973,8 @@ window.cancelPO=async function(fbKey,poId){
     const rolls=!held.rolls?null:putBack?await _poReleaseHeld(id,held.codes)
       :{ok:true,text:`${held.rolls} fabric roll(s) are still held for it. When you are sure they are uncut, open this PO and press "Put held rolls back in stock".`};
     const unchecked=found.failed&&sweep.failed;
-    showToast(`${id} cancelled ✓ — it stays in the registry.${jobsDone.length?` ${jobsDone.length} embellishment job${jobsDone.length===1?'':'s'} cancelled with it.`:''}${unchecked?' Its embellishment jobs could NOT be checked — look for open jobs on this PO in Embellishment Jobs.':''}${rolls?' '+rolls.text:''}`,unchecked||!!(rolls&&!rolls.ok));
+    const untold=await told;
+    showToast(`${id} cancelled ✓ — it stays in the registry.${jobsDone.length?` ${jobsDone.length} embellishment job${jobsDone.length===1?'':'s'} cancelled with it.`:''}${unchecked?' Its embellishment jobs could NOT be checked — look for open jobs on this PO in Embellishment Jobs.':''}${rolls?' '+rolls.text:''}${untold?' '+untold:''}`,unchecked||!!(rolls&&!rolls.ok)||!!untold);
     await loadData();
     if(currentPage==='po-detail')renderDetailPage();else if(currentPage==='po-registry')renderPage('po-registry');
   }catch(e){showToast('Error: '+e.message,true);}

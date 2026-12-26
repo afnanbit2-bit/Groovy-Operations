@@ -230,7 +230,7 @@ function _plibModel(){
     const it={id,code,name,real:[...real,...was],two:code&&names.some(n=>!is(n[1]))?names:null,a,s,group:a&&a.group||g,kind:a&&a.kind||k,style:a&&a.style||'',tags:a&&a.tags||{},family:a&&a.family||'',seasons:D.art?a&&a.seasons||[]:null,old:D.season&&D.season[code]||'',
       ret:!!a&&a.active===false,img:a&&a.images&&a.images[0]||s&&s.img||'',work:a&&a.work||null,sold:D.sold&&D.sold[code]?D.sold[code].n:null,colour:a&&a.colour||(D.sold&&D.sold[code]?D.sold[code].colour:''),pos:byCode[code]||[]};
     it.mine=it.pos.filter(p=>real.length&&(real.every(n=>_plibSame(p.name,n))||was.length&&real.every(is)&&is(p.name)));   // the POs of this product; another name under the code is never used
-    it.po=code?_plibFromPO(it.mine,it.pos):{};
+    it.po=code?_plibFromPO(it.mine.filter(p=>p.poType!=='sample'),it.pos.filter(p=>p.poType!=='sample')):{};   // a sample teaches nothing about fabric, vendors or sizes
     it.wait=!!code&&!!D.art&&!it.ret&&it.group!==_PLIB_OLD&&!plibApproved(a);
     it.fab=a&&a.fabricTypes&&a.fabricTypes.length?a.fabricTypes.join(', '):'';
     it.stock=stock&&typeof stock==='object'?stock:null;

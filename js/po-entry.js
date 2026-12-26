@@ -230,7 +230,7 @@ function _poeOffline(){try{return typeof navigator!=='undefined'&&navigator&&nav
 function _poeErr(code,msg,extra){const e=new Error(msg);e.poe=code;if(extra)Object.assign(e,extra);return e;}
 // An error thrown out of the engine / a transaction -> {ok:false,...}
 function _poeFromError(e){
-  if(e&&e.poe)return _poeFail(e.poe,e.message,e.rollCodes?{rollCodes:e.rollCodes}:null);
+  if(e&&e.poe)return _poeFail(e.poe,e.message,e.rollCodes?{rollCodes:e.rollCodes}:e.po?{po:e.po}:null);
   if(e&&e.code==='fabric/rolls-unavailable')return _poeFail('rolls',e.message,{rollCodes:e.rollCodes||[]});
   const m=String(e&&e.message||e);
   if(/permission|insufficient/i.test(m))return _poeFail('permission','The server refused this write ('+m+'). The rules for data entry may not be published yet. Nothing was saved.');
@@ -298,6 +298,9 @@ async function poeSaveEntry(poId,o){
     const live=rd.po;
     const g=poeWritable(live,o.expectedRev);
     if(!g.ok)return _poeFail(g.code,g.error);
+    // the first save starts cutting: only from the version of the PO that is on the screen
+    const moved=function(p){return !p.entryStartedAt&&typeof o.sheetVersion==='number'&&(p.sheetVersion||0)!==o.sheetVersion;};
+    if(moved(live))return _poeFail('changed',poId+' was changed after you opened it. Nothing was saved.',{po:live});
     const buckets=_poeBuckets();
     const prevRolls=_poeObj(live.cutEntry)&&Array.isArray(live.cutEntry.rolls)?live.cutEntry.rolls:[];
     const newCodes={};cl.entry.rolls.forEach(function(r){newCodes[r.rollCode]=true;});
@@ -320,6 +323,7 @@ async function poeSaveEntry(poId,o){
       const l2=ps&&ps.exists()?ps.data():null;
       const w2=poeWritable(l2,o.expectedRev);
       if(!w2.ok)throw _poeErr(w2.code,w2.error);
+      if(moved(l2))throw Object.assign(_poeErr('changed',poId+' was changed after you opened it. Nothing was saved.'),{po:l2});
       return{live:l2};
     };
     const txWrites=function(tx){
@@ -660,7 +664,7 @@ function _poeInfoGrid(po,wc){
 function _poeStations(){
   const d=_poeE('details','poe-stations');
   d.appendChild(_poeTE('summary','poe-sum','poe.stations'));
-  const names=typeof STAGES!=='undefined'&&Array.isArray(STAGES)?STAGES.filter(function(s){return s.key!=='cutting';}).map(function(s){return s.label||s.key;}):[];
+  const names=typeof STAGES!=='undefined'&&Array.isArray(STAGES)?STAGES.filter(function(s){return s.key!=='cutting';}).map(function(s){const l=s.label||s.key;return typeof porDye==='function'?porDye(_poe.po,l):l;}):[];
   const ul=_poeE('ul','poe-station-list');
   names.forEach(function(n){ul.appendChild(_poeE('li','',n));});
   d.appendChild(ul);
@@ -1060,13 +1064,19 @@ async function _poeDoSave(){
   const r=_poeInputFromWorking();
   const rev=_poeNum(_poe.po.cutEntry&&_poe.po.cutEntry.rev)||0;
   _poe.busy=true;_poeMsg('info',null,'poe.m_saving');_poePaintRail();
-  const res=await poeSaveEntry(_poe.po.fbKey||_poe.po.id,{input:r.input,expectedRev:rev});
+  const res=await poeSaveEntry(_poe.po.fbKey||_poe.po.id,{input:r.input,expectedRev:rev,sheetVersion:_poe.po.sheetVersion||0});
   _poe.busy=false;
   if(res.ok){
     _poe.dirty=false;
     const fresh=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.find(function(p){return p&&(p.id===_poe.po.id);}):null;
     if(fresh)_poe.po=fresh;else _poe.po=Object.assign({},_poe.po,{cutEntry:res.entry});
     _poeMsg('ok',null,r.dropped.length?'poe.m_saved_dropped':'poe.m_saved',{sizes:r.dropped.join(', ')});
+    _poeRender();
+  }else if(res.code==='changed'){   // the new version on the screen; what was typed (_poe.w) stays
+    const p=Object.assign({},res.po,{fbKey:_poe.po.fbKey||_poe.po.id}),held=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.findIndex(function(x){return x&&x.id===p.id;}):-1;
+    if(held>=0)allPOs[held]=p;
+    _poe.po=p;
+    _poeMsg('bad',null,'poe.m_changed',{po:p.id,by:p.editedBy||'—',v:p.sheetVersion||1,n:p.qty});
     _poeRender();
   }else{
     _poeMsg('bad',res.error);

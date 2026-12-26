@@ -49,8 +49,8 @@ const server = http.createServer((req, res) => {
 
 let bad = 0; const check = (n, ok, d) => { if (!ok) bad++; console.log((ok ? 'ok   ' : 'FAIL ') + n + (!ok && d !== undefined ? '   -> ' + (typeof d === 'string' ? d : JSON.stringify(d)) : '')); };
 const boot = page => page.evaluate(() => { if (typeof window.__bootApp === 'function') window.__bootApp(); session = window.__SESSION; window.startApp(); });
-async function open(browser, u, theme, w, h, touch) {
-  const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: !!touch, isMobile: !!touch, colorScheme: theme }), page = await ctx.newPage(), errs = [];
+async function open(browser, u, theme, w, h, touch, same) {   // same: another tab of that browser
+  const ctx = same || await browser.newContext({ viewport: { width: w, height: h }, hasTouch: !!touch, isMobile: !!touch, colorScheme: theme }), page = await ctx.newPage(), errs = [];
   await page.route('https://res.cloudinary.com/**', r => /broken/.test(r.request().url()) ? r.abort() : r.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: PNG }));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|ERR_|net::/.test(m.text())) errs.push(m.text()); }); page.on('pageerror', e => errs.push('pageerror: ' + e.message)); page.on('dialog', x => { errs.push('dialog: ' + x.message()); x.dismiss(); });
   const url = 'http://127.0.0.1:' + server.address().port + '/__app?u=' + u + '&theme=' + theme;

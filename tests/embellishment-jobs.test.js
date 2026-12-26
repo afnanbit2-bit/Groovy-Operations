@@ -340,6 +340,19 @@ _pending.push((async()=>{
     s.eq('one try, not one per redraw',n,1);
   }catch(e){s.ok('the last block ran',false,e&&e.stack);}
 
+  s.section('a PO of the New PO form: embroidery alone, and its priority');
+  try{
+    const mk=async(p,rec)=>{const a=await app();a.run('allRecipes='+J(rec?[rec]:[]));a.run('window.__po='+J(po(p))+';window.__gp='+J(gp()));await a.run('embOnFabricIssued(window.__po,window.__gp)');return{a,j:jobs(a)[0]||{}};};
+    const emb={required:true,articleCode:'GD007',articleName:'Live In Pants',recipeStatus:'missing'},rec={_id:'R1',articleCode:'GD007',status:'locked',printing:{processTypes:['dtf'],complexityTier:3,ratePerPiece:40}};
+    let x=await mk({flow:2,sheetVersion:1,priority:'high',embellishment:Object.assign({processType:'embroidery'},emb)});
+    s.eq('no recipe: an embroidery job for the outside vendor, with the priority of the PO',J([x.j.processType,x.j.departmentType,x.j.priority,x.a.run('inferJobType(allPrintingJobs[0])')]),J(['embroidery','external_embroidery','high','embroidery']));
+    s.ok('its clocks know that priority',/^\d{4}-/.test(x.a.run("calcDue('pp_sample','high')")));
+    const p=x.a.run('_embRecipePatch(allPrintingJobs[0],'+J(rec)+')');s.eq('a print recipe approved later does not turn it into a print, and gives it no rate',J([p.processType,p.ratePerPiece,p.recipeId]),J([undefined,undefined,'R1']));
+    const q=x.a.run('_embRecipePatch(allPrintingJobs[0],'+J(Object.assign({},rec,{printing:{processTypes:['embroidery'],complexityTier:2,ratePerPiece:90}}))+')');s.eq('a recipe with embroidery gives its rate',q.ratePerPiece,90);
+    x=await mk({flow:2,sheetVersion:1,priority:'urgent',embellishment:Object.assign({processType:'embroidery'},emb)},rec);s.eq('with a print recipe there already: still embroidery, without the rate of the print',J([x.j.processType,x.j.ratePerPiece,x.j.priority]),J(['embroidery',0,'urgent']));
+    x=await mk({priority:'urgent',embellishment:emb});s.eq('an older PO: as it always was',J([x.j.processType,x.j.priority,'processSet' in x.j]),J(['rubber','normal',false]));
+  }catch(e){s.ok('the New PO block ran',false,e&&e.stack);}
+
   return s;
 })());
 

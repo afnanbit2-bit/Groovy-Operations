@@ -2,7 +2,7 @@
    Counts nothing: the numbers are the plan of Inventory Intel's "Make next" (ponSellLoad, js/po-new.js), the order, the lateness and the words are in js/po-work-core.js, a click opens New PO filled in (ponOpen).
    Reads nothing by itself but what New PO reads. Look: css/workbench.css. docs/claude/po-flow.md, "Suggested POs". */
 const _SPO_SPEED=42,_SPO_MORE=30,_SPO_TICK=2000;   // pixels a second, rows, ms between two looks at the POs in memory
-const _SPO_SHOW=[['all','All'],['late','Late'],['soon','Soon'],['ok','Enough'],['draft','Draft already made'],['none','No numbers']];
+const _SPO_SHOW=[['all','All'],['late','Late'],['soon','Soon'],['ok','Enough'],['small','Small top-ups'],['draft','Draft already made'],['none','No numbers']];
 let _spo={show:'all',n:_SPO_MORE,open:'',G:null,key:'',timer:0,off:null,anim:null,w:0,sig:'',hold:{}};   // hold: why the train stands still. user = the Pause button
 const _spoE=k=>document.getElementById('spo-'+k),_spoHere=()=>currentPage==='po-suggest'&&!!document.getElementById('spo');
 const _spoN=(n,one)=>Math.round(n).toLocaleString('en-US')+' '+one+(n===1?'':'s');
@@ -68,24 +68,24 @@ function _spoPaint(){
   const P=R.plan,s=P.state,n=G.n,lib=t=>`<a class="wb-link" ${stkpLibLink(_plibOwner()?'tags/load':'')}>${t}</a>`,note=(t,c)=>`<p class="wb-note${c?' '+c:''}">${t}</p>`;
   _spoPut('sum',!n.all?'Nothing needs a PO today.':`${_spoN(n.all,'product')} to make, ${n.late} already late.`);
   _spoPut('notes',(G.noSeason?note(`<b>${_spoN(G.noSeason,'product')} ${G.noSeason===1?'has':'have'} no season yet, so ${G.noSeason===1?'it is':'they are'} not counted here.</b> ${lib('Set the seasons in the Product Library')}`,'warn'):'')
-    +(!R.part?'':_siFull.st==='loading'?note('Reading the older sales.'):note(`<b>${_siFull.st==='failed'?'The older sales could not be read.':'Only the last 90 days of sales are read.'}</b> Products for next season, and products that were sold out all month, need the older sales and are not counted yet. <button type="button" class="wb-link" id="spo-older" data-do="older">Read the older sales</button>`))
+    +(!R.part?'':_siFull.st==='loading'?note('Reading the older sales.'):note(`<b>${_siFull.st==='failed'?'The older sales could not be read.':'Only the last 90 days of sales are read.'}</b> Some products are not counted yet. <button type="button" class="wb-link" id="spo-older" data-do="older">Read the older sales</button>`))
     +(_plibPosOk()&&s.pos==='ok'?'':note('The POs did not load. Pieces that are already on order are not taken off, and a product with a draft can still be on this list.','warn'))
     +(s.ignore==='error'?note('The ignore list could not be read, so ignored products are shown too.','warn'):''));
   _spoTrain();
   const L=powShow(G,_spo.show),show=L.slice(0,_spo.n),none=_spo.show==='none';
   _spoPut('list',`<div class="spo-bar"><h2>All products by priority</h2><div class="spo-flt" role="group" aria-label="Show">${_SPO_SHOW.map(([k,t])=>`<button type="button" id="spo-f-${k}" data-f="${k}" aria-pressed="${_spo.show===k}">${t} ${n[k]}</button>`).join('')}</div></div>
     ${show.length&&!none?'<div class="spo-lh" aria-hidden="true"><span></span><span></span><span>Product</span><span>Why</span><span>Sells a day</span><span>Lasts</span><span>Make</span></div>':''}
-    ${show.length?`<ol class="spo-rows">${show.map(r=>_spoRow(P,r)).join('')}</ol>`:`<p class="spo-none">${_spo.show==='all'?'Nothing needs a PO today.':'Nothing here now.'}</p>`}
+    ${show.length?`<ol class="spo-rows">${show.map((r,i)=>(_spo.show==='all'&&powSmall(r)&&(!i||!powSmall(show[i-1]))?`<li class="spo-grp"><b>Small top-ups</b> <span class="wb-mute">Under ${STK.minPO} pieces, too few for a PO of their own.</span></li>`:'')+_spoRow(P,r)).join('')}</ol>`:`<p class="spo-none">${_spo.show==='all'?'Nothing needs a PO today.':'Nothing here now.'}</p>`}
     ${L.length>show.length?`<button type="button" class="wb-btn wb-press" id="spo-more" data-do="more">Show 30 more of ${L.length}</button>`:''}`);
   if(_spo.eye)document.querySelectorAll('#spo-list .wb-dot.red').forEach(e=>_spo.eye.observe(e));
 }
-const _spoDot=r=>`<i class="wb-dot ${{late:'red',soon:'amber'}[r.it?r.late.level:'']||(r.it?'green':'')}"></i>`;
+const _spoDot=r=>`<i class="wb-dot ${{late:'red',soon:'amber'}[r.it&&!powSmall(r)?r.late.level:'']||(r.it&&!powSmall(r)?'green':'')}"></i>`;
 const _spoPic=r=>{const u=r.F&&_plibImg(r.F.img,160);return`<span class="wb-pic">${u?`<img src="${_ponEsc(u)}" alt="" loading="lazy" decoding="async">`:''}</span>`;};
 const _spoName=r=>r.F?r.F.name:r.it?r.it.name:r.m.name||r.code;
 function _spoRow(P,r){
   const E=_ponEsc,it=r.it,F=r.F,id=E(r.code),pc=poFlowIsPc(),d=r.d,w=powWhy(r,_ponSellR.part),z=it?Object.entries(powSizes(it)):[],lost=it&&it.lostDay>0&&!_siMoneyHidden()?`Losing up to ${_stkpRs(it.lostDay)} a day`:'';
   const nm=`<b>${E(_spoName(r))}</b><small>${E([F&&F.colour,r.code].filter(Boolean).join(', '))}</small>`,go=d?`data-po="${E(d[0].fbKey||d[0].id)}"`:`data-go="${id}"`;
-  const tags=(F&&!F.approved?'<span class="wb-tag">To approve</span>':'')+(r.list==='small'?'<span class="wb-tag">Small top-up</span>':'')+(d?`<span class="wb-tag">Draft ${E(d.map(p=>p.id).join(', '))}</span>`:'');
+  const tags=(F&&!F.approved?'<span class="wb-tag">To approve</span>':'')+(powSmall(r)?'<span class="wb-tag">Small top-up</span>':'')+(d?`<span class="wb-tag">Draft ${E(d.map(p=>p.id).join(', '))}</span>`:'');
   const old=F&&F.oldies.length?`<small>Old PO still moving: ${F.oldies.slice(0,3).map(p=>E(p.id)).join(', ')}. Not counted.</small>`:'',lasts=!it?'':r.late.none?`${E(r.late.none.join(', '))} empty`:it.stock===0?'Sold out':r.late.low?`${r.late.low[0]?E(r.late.low[0])+', ':''}${_powDays(r.late.low[1])}`:'Not known';
   return`<li class="spo-row${it?'':' nonum'}"><span class="rk">${r.rank?'#'+r.rank:''}</span>${_spoPic(r)}<div class="nm">${pc||d?`<button type="button" class="spo-go" id="spo-r-${id}" ${go} aria-label="${E(`${r.rank?'Number '+r.rank+', ':''}${_spoName(r)}. ${w[0]}. ${d?'See '+d[0].id:'Open New PO'}`)}">${nm}</button>`:`<span>${nm}</span>`}${tags}${old}${pc||d?'':'<small class="spo-pc">Make it on a PC</small>'}</div>
     <div class="why">${_spoDot(r)}<div><b>${E(w[0])}</b>${w[1].length||lost?`<small>${E([...w[1],lost].filter(Boolean).join('. '))}.</small>`:''}${d?`<small>${E(d[0].id)} has ${_spoN(_ponNum(d[0].qty),'piece')}. It is counted as on order when cutting starts.</small>`:''}${r.m&&r.m.why==='No season yet'?'<small>Set its season in the Product Library to get a number.</small>':''}</div></div>`

@@ -7,7 +7,7 @@ const path=require('path');
 const {loadApp,suite,ROOT}=require('./harness');
 const J=v=>JSON.stringify(v);
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
-const SRC={shared:read('js/shared.js'),pos:read('js/pos.js'),emb:read('js/embellishments.js'),ph:read('js/ph-core.js'),core:read('js/por-core.js'),reg:read('js/po-registry.js')};
+const SRC={shared:read('js/shared.js'),pos:read('js/pos.js'),emb:read('js/embellishments.js'),ph:read('js/ph-core.js'),core:read('js/por-core.js'),reg:read('js/po-registry.js'),flow:read('js/po-flow.js')};
 const ESC_SRC=read('js/gatepass.js').match(/function _gpEsc\(s\)\{[^\n]*\}/)[0];
 const NOW=Date.now(),DAY=86400000;
 const POS=[1,2,3].map(n=>({fbKey:'PO-00'+n,id:'PO-00'+n,name:'Tee '+n,code:'GST00'+n,fabric:'Jersey',createdBy:'Afnan',ts:NOW-n*DAY,createdAt:'2026-10-0'+n,
@@ -43,6 +43,13 @@ module.exports=async function(){
   {const a=app({src:{reg:SRC.reg+'\nporRowForPO=function(){throw new Error("x");};'}});const d=a.run('renderDashboard()');
     s.ok('a throwing row falls back to the old row',count(d,/class="po-row"/g)===3);}
   s.ok('js/embellishments.js is not edited for this (no por call in it)',!/\bpor[A-Z]\w*\(/.test(SRC.emb));
+  s.section('a PO of the New PO form');
+  {const a=app();a.run(SRC.flow);const row=x=>a.run('porRowForPO('+J(Object.assign({},POS[0],x))+')'),old=row({}),nw={flow:2,sheetVersion:1,jobCopies:{washing:true}};
+    s.ok('Urgent, High and Sample are on its row',/‼ Urgent/.test(row(Object.assign({priority:'urgent'},nw)))&&/▲ High/.test(row(Object.assign({priority:'high'},nw)))&&/>Sample</.test(row(Object.assign({poType:'sample'},nw))));
+    s.eq('the row of an older PO is the same to the letter, also when it says Urgent',row({priority:'urgent',poType:'sample'}),old);
+    const btn=x=>a.run('_poJobCopiesHTML('+J(Object.assign({},POS[0],x))+')'),live={currentStage:'qc',cutAt:5,cutDone:true};
+    s.ok('its job copy says Garment dye job; an older one says Washing job',/Garment dye job/.test(btn(nw))&&!/Washing/.test(btn(nw))&&/Washing job/.test(btn({jobCopies:{washing:true}})),btn(nw));
+    s.eq('the stage words',J([a.run('porStageLabel("washing",'+J(nw)+')'),a.run('porStageLabel("washing",'+J({flow:2})+')'),a.run('porStageLabel("washing")'),a.run('porStageLabel("qc",'+J(nw)+')')]),J(['Garment dye','Washing','Washing','Final QC']));}
   s.section('deliberate revert');
   const from="  if(typeof porRowForPO==='function'){try{return porRowForPO(p);}";
   s.ok('the hand-over line is in js/pos.js poRowHTML',SRC.pos.indexOf(from)>0);

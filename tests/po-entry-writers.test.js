@@ -311,6 +311,20 @@ module.exports=async function(){
     }
   }
 
+  s.section('the first save starts cutting only from the version on the screen');
+  {
+    const at=(d,v)=>call(d,'poeSaveEntry','PO-120',{input:{master:'Alam'},expectedRev:0,sheetVersion:v});
+    let d=boot({po:po2({sheetVersion:2,qty:80,editedBy:'Ammar'})}),was=snapshot(d),r=await at(d,1);
+    s.ok('opened at version 1, saved as version 2 by somebody else: refused, nothing written',!r.ok&&r.code==='changed'&&snapshot(d)===was,JSON.stringify(r));
+    s.ok('and the new version comes back with it',r.po&&r.po.sheetVersion===2&&r.po.qty===80);
+    r=await at(d,2);s.ok('from version 2 it saves',r.ok&&r.startedNow===true,JSON.stringify(r));
+    d.f.put('pos/PO-120',Object.assign(d.f.store.get('pos/PO-120'),{sheetVersion:3}));
+    r=await call(d,'poeSaveEntry','PO-120',{input:{master:'Alam B'},expectedRev:1,sheetVersion:2});s.ok('once cutting has started the version is not asked again',r.ok,JSON.stringify(r));
+    d=boot({po:po2({sheetVersion:1})});d.f.st.beforeCommit=()=>{d.f.put('pos/PO-120',Object.assign(clone(d.f.store.get('pos/PO-120')),{sheetVersion:2}));};
+    r=await at(d,1);s.ok('a change in the same moment: refused in the transaction, with the new version',!r.ok&&r.code==='changed'&&r.po.sheetVersion===2&&!d.f.store.get('pos/PO-120').entryStartedAt,JSON.stringify(r));
+    d=boot();r=await at(d,0);s.ok('a PO of the old form has no version and saves as before',r.ok,JSON.stringify(r));
+  }
+
   s.section('source: guards in the right places');
   {
     const src=fs.readFileSync(path.join(ROOT,'js/po-entry.js'),'utf8').replace(/\/\*[\s\S]*?\*\//g,'').replace(/(^|[^:'"\\])\/\/.*$/gm,'$1');

@@ -104,6 +104,7 @@ async function checks(src){
   o['flow 2: the start is releasedAt, else entryStartedAt, as a day in Pakistan; none without them, none when it is the day it was raised']=poRow(Object.assign({releasedAt:at},run)).start==='2026-08-20'&&poRow(Object.assign({entryStartedAt:at},run)).start==='2026-08-20'
     &&!('start' in poRow(run))&&!('start' in poRow(Object.assign({releasedAt:Date.parse('2026-07-01T08:00:00Z')},run)));
   o['old style: the start is never used, its age counts from the day it was raised']=!('start' in poRow({releasedAt:new Date(at).toISOString(),poStatus:'in_production',currentStage:'cutting'}));
+  o['a sample is never on order']=poRow(Object.assign({poType:'sample'},run))===null&&poRow(Object.assign({poType:'production'},run)).qty===10;
   const wd={id:'a',qty:10,day:'2026-07-01',start:'2026-08-20'},wc=calc([wd],null,'2026-08-31');
   o['a draft that waited 50 days: raised 1 Jul, started 20 Aug: 11 days old on 31 Aug, open until 4 Oct']=wc.qty===10&&wc.open[0].ageDays===11&&wc.until==='2026-10-04';
   o['it is too old 45 days after the start, not before']=calc([wd],null,'2026-10-03').qty===10&&calc([wd],null,'2026-10-04').expired.length===1;

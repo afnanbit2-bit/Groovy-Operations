@@ -231,6 +231,8 @@ module.exports=async function(){
   eq(await lead(three),[20,'Last 3 finished POs'],'the average of the last 3');eq(await lead([fin('PO-9',0,1),...three]),[20,'Last 3 finished POs'],'an older one is left out');
   eq(await lead(three,33),[33,'Typed on the product'],'days typed on the product win');
   eq([await lead(three.slice(1)),await lead([...three.slice(1),fin('PO-14',4,90,{name:'Diesel Ice Shirt'})]),await lead([...three.slice(1),fin('PO-14',4,90,{flow:1})]),await lead([])],[[13,'The rule'],[13,'The rule'],[13,'The rule'],[10,'The rule']],'fewer than 3 of this product: the rule');
+  eq(await lead([fin('PO-15',5,99,{poType:'sample'}),...three]),[20,'Last 3 finished POs'],'a sample is not one of them');
+  {const Y=await make({pos:[fin('PO-15',5,99,{poType:'sample',fabric:'Sample cloth',ts:9e15}),...three.map(p=>Object.assign({fabric:'Jersey 220'},p))]});eq(Y.run("_plibModel().by.get('GP001').po.id"),'PO-13','and it suggests no fabric and no extra work');}
   A=await make();set(A,'GP001','work',{printing:{vendor:'a'},embroidery:{vendor:'b'},dye:{vendor:'c'}});eq(A.run("_plibLead(_plibModel().by.get('GP001'),_plibView(_plibModel().by.get('GP001'))).days"),20,'10 days, 3 for printing, 3 for embroidery, 4 for garment dye');
 
   s.section('Seasons');

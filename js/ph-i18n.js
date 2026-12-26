@@ -1260,6 +1260,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.k_weight','Total weight','کل وزن');
   A('poe.live_help','Opens a summary first. Nothing goes live yet.','پہلے خلاصہ کھلے گا۔ ابھی کچھ لائیو نہیں ہوتا۔');
   A('poe.live_note','This PO is live. Gate pass {gp}.','یہ پی او لائیو ہے۔ گیٹ پاس {gp}۔');
+  A('poe.m_changed','{by} changed {po} after you opened it. It is version {v} now, {n} pieces. Nothing was saved, and what you typed is still here. Print the new sheet, check the sizes, then press Save again.','آپ کے کھولنے کے بعد {by} نے {po} بدل دیا۔ اب یہ ورژن {v} ہے، {n} پیس۔ کچھ محفوظ نہیں ہوا، اور جو آپ نے لکھا وہ یہیں ہے۔ نئی شیٹ پرنٹ کریں، سائز دیکھیں، پھر دوبارہ محفوظ کریں۔');
   A('poe.m_dropped','Bundles for {sizes} were not saved: they do not add up to the pieces cut.','{sizes} کے بنڈل محفوظ نہیں ہوئے: وہ کٹے ہوئے پیس کے برابر نہیں۔');
   A('poe.m_going_live','Making it live...','لائیو ہو رہا ہے...');
   A('poe.m_live','Live. Gate pass {gp}. The bundles are made.','لائیو ہو گیا۔ گیٹ پاس {gp}۔ بنڈل بن گئے۔');
@@ -1348,6 +1349,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('entry.none','No POs are waiting for data entry.','کوئی پی او ڈیٹا انٹری کے منتظر نہیں۔');
   A('entry.s_draft','Draft','ڈرافٹ');
   A('entry.s_progress','In progress','جاری');
+  A('entry.sample','Sample','سیمپل');
   A('entry.overdue','Overdue','تاخیر سے');
   A('entry.due','Due {when}','مقررہ وقت {when}');
   A('entry.due_unknown','Due time not known','مقررہ وقت معلوم نہیں');

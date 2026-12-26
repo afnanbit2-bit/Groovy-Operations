@@ -23,20 +23,21 @@ function checks(X){
   // ── the order: the plan puts what loses most first ──
   const L=[{code:'B',sizes:[Z('M',60,60)]},{code:'C',price:5000,sizes:[Z('M',46,60)]},{code:'D',sizes:[Z('M',18,60)]},{code:'E',price:9000,sizes:[Z('M',0,60)]},{code:'N',seasons:['spring'],sizes:[Z('M',0)],months:{'2026-02':600,'2026-03':600,'2026-04':600}},{code:'S',sizes:[Z('M',0,6)]}];
   let g=G(L);const plan=C0.stkPlan(L.map(P),T),codes=l=>l.map(r=>r.code).join();
-  o['order: late, soon, enough, next season; inside a group the order of the plan']=codes(g.rows)==='E,D,S,C,B,N'&&g.rows.map(r=>r.late.level).join()==='late,late,late,soon,ok,next'&&g.rows.map(r=>r.rank).join()==='1,2,3,4,5,6';
+  o['order: late, soon, enough, next season, small top-ups; inside a group the order of the plan']=codes(g.rows)==='E,D,C,B,N,S'&&g.rows.map(r=>r.late.level).join()==='late,late,soon,ok,next,late'&&g.rows.map(r=>r.rank).join()==='1,2,3,4,5,6';
   o['the plan itself had another order, so this was tested']=plan.make.now.map(i=>i.code).join()!=='E,D,C,B';
-  o['the counts are the lists']=J(g.n)===J({all:6,late:3,soon:1,ok:2,draft:0,none:0})&&['all','late','soon','ok','draft','none'].every(k=>X.powShow(g,k).length===g.n[k]);
+  o['the counts are the lists']=J(g.n)===J({all:6,late:2,soon:1,ok:2,small:1,draft:0,none:0})&&['all','late','soon','ok','small','draft','none'].every(k=>X.powShow(g,k).length===g.n[k]);
+  o['a small top-up is in its own group only: not late, not soon, not counted as late']=codes(X.powShow(g,'small'))==='S'&&!codes(X.powShow(g,'late')).includes('S')&&!codes(X.powShow(g,'ok')).includes('S');
   o['train: late ones, without a top-up that is too small for a PO']=codes(g.train)==='E,D';
   o['train: 12 at most']=G(Array.from({length:20},(x,i)=>({code:'K'+(10+i),sizes:[Z('M',0,60)]}))).train.length===12;
   // ── what New PO opens with ──
-  o['prefill: the pieces of the plan, by size, and the priority']=g.rows.every(r=>{const p=X.powPrefill(r,T),it=plan.by.get(r.code);return p.qty===it.make&&Object.values(p.sizes).reduce((a,b)=>a+b,0)===(it.sizes.some(z=>z.make)?it.make:0)&&p.from.rank===r.rank&&p.from.date===T;})&&g.rows.map(r=>X.powPrefill(r,T).priority).join()==='urgent,urgent,urgent,high,normal,normal';
+  o['prefill: the pieces of the plan, by size, and the priority']=g.rows.every(r=>{const p=X.powPrefill(r,T),it=plan.by.get(r.code);return p.qty===it.make&&Object.values(p.sizes).reduce((a,b)=>a+b,0)===(it.sizes.some(z=>z.make)?it.make:0)&&p.from.rank===r.rank&&p.from.date===T;})&&g.rows.map(r=>X.powPrefill(r,T).priority).join()==='urgent,urgent,high,normal,normal,normal';
   // ── left out ──
   g=G([...L,{code:'CAP',cat:'Accessories',sizes:[Z('M',0,60)]},{code:'JEAN',cat:'Not made here',sizes:[Z('30',0,60)]},{code:'RET',retired:true,sizes:[Z('M',0,60)]},{code:'IGN',ignored:true,sizes:[Z('M',0,60)]},{code:'FULL',sizes:[Z('M',900,60)]}]);
-  o['left out: caps, jeans, retired, ignored, and nothing to make']=codes(g.rows)==='E,D,S,C,B,N';
+  o['left out: caps, jeans, retired, ignored, and nothing to make']=codes(g.rows)==='E,D,C,B,N,S';
   // ── drafts ──
   const f=c=>F(c,{D:{open:[draft(7)]},E:{open:[{id:'PO-8',flow:2,poStatus:'in_production',currentStage:'cutting',qty:5}]},C:{approved:false,oldies:[{id:'PO-3'}]},Q:{open:[draft(9)]}}[c]);
   g=G([...L,{code:'Q',seasons:null,sizes:[Z('M',5,60)]},{code:'R',seasons:[],sizes:[Z('M',5,60)]},{code:'CAP2',seasons:null,sizes:[]}],f,c=>c==='CAP2');
-  o['a draft takes its product off the list and the train; a PO that is being cut does not']=codes(g.rows)==='E,S,C,B,N'&&codes(g.train)==='E'&&codes(g.drafts)==='D,Q'&&g.drafts[0].d[0].id==='PO-7'&&g.rows.map(r=>r.rank).join()==='1,2,3,4,5';
+  o['a draft takes its product off the list and the train; a PO that is being cut does not']=codes(g.rows)==='E,C,B,N,S'&&codes(g.train)==='E'&&codes(g.drafts)==='D,Q'&&g.drafts[0].d[0].id==='PO-7'&&g.rows.map(r=>r.rank).join()==='1,2,3,4,5';
   o['no season: counted apart, a cap is not among them']=codes(g.none)==='R'&&g.noSeason===1&&X.powWhy(g.none[0])[0]==='No season yet';
   o['a product that is not approved, and one with an old PO, stay on the list']=g.rows.some(r=>r.code==='C'&&!r.F.approved&&r.F.oldies.length===1);
   o['nothing to make: an empty list, no train']=(e=>!e.rows.length&&!e.train.length&&e.n.all===0)(G([{code:'FULL',sizes:[Z('M',900,60)]}]));
@@ -79,6 +80,7 @@ module.exports=async function(){
   brk('drafts stay on the list',"if(d.length)drafts.push(Object.assign(r,{d}));else rows.push(r);","rows.push(r);",'a draft takes');
   brk('late ones are not first',"at(a[0])-at(b[0])||","",'order:');
   brk('the small top-ups ride',"&&r.list==='now').slice",").slice",'train: late ones');
+  brk('small top-ups count as late',"G.rows.filter(r=>!powSmall(r)&&(","G.rows.filter(r=>(",'a small top-up');
   brk('a cap is asked for its season',"if(skip(m.code))return;","",'no season:');
 
   s.section('the same as "Make next" on the same data');

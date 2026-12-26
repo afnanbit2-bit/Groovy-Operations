@@ -6001,6 +6001,7 @@ function _siPoRow(id,d){
   return r;
 }
 function _siPoClean(id,d){   // the PO as the count takes it, or null when it never counts
+  if(d&&d.poType==='sample')return null;                                       // a sample is not stock that is coming
   const r=_siPoRow(id,d);if(!r||r.st==='draft'||r.st==='cancelled'||!r.qty)return null;
   return Object.assign({id:r.id,code:r.code,qty:r.qty,day:r.day},r.start?{start:r.start}:{},r.sizes?{sizes:r.sizes}:{},r.st==='received'?{got:r.got}:{},r.legacy?{legacy:true}:{});
 }
