@@ -760,16 +760,6 @@ function _extractPantonesFromText(text){
   }
   return Object.keys(found);
 }
-function _ensureSheetJS(){
-  if(window.XLSX)return Promise.resolve(window.XLSX);
-  return new Promise(function(resolve,reject){
-    var s=document.createElement('script');
-    s.src='https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js';
-    s.onload=function(){resolve(window.XLSX);};
-    s.onerror=function(){reject(new Error('Failed to load SheetJS'));};
-    document.head.appendChild(s);
-  });
-}
 function _ciEsc(s){return String(s).replace(/[&<>"']/g,function(c){return({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]);});}
 function _renderColorImporterBlock(){
   return '<details id="color-import-details" style="margin-bottom:14px;background:var(--surface);border:1px solid var(--border);border-radius:12px">'+
@@ -828,7 +818,7 @@ window.parseColorXlsx=async function(){
   if(preview)preview.innerHTML='<div style="font-size:13px;color:var(--muted);padding:6px 0">Parsing…</div>';
   if(prog)prog.innerHTML='';
   try{
-    var XLSX=await _ensureSheetJS();
+    var XLSX=await gvLib('xlsx');
     var buf=await file.arrayBuffer();
     var wb=XLSX.read(buf,{type:'array'});
     var allText='';

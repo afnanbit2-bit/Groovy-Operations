@@ -230,10 +230,10 @@ function qcdcRows(result){
   const sum=[['QC data check'],['Rows read',C.rows],['From',_qcdcFmt(C.from)],['To',_qcdcFmt(C.to)],['Capped at '+QCDC_LIMIT+' rows',C.capped?'yes (older rows not checked)':'no'],['Looks fine',T.matched],['Suspected lost',T.suspected],['Could not check',T.couldNotCheck],['Carton transfers skipped',T.skipped],['Note','A suspected loss is not proof. This file was made by a read-only check.']];
   return{summary:sum,suspected:susp,unchecked:un};
 }
-function qcdcExport(){
+async function qcdcExport(){
   const st=_qcdc.state;
   if(!st||st.status!=='ok'){if(typeof showToast==='function')showToast('Run the check first.',true);return false;}
-  if(typeof XLSX==='undefined'||!XLSX.utils){if(typeof showToast==='function')showToast('The spreadsheet library did not load - refresh and try again.',true);return false;}
+  if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){if(typeof showToast==='function')showToast('The spreadsheet library did not load - refresh and try again.',true);return false;}
   try{
     const r=qcdcRows(st.result),wb=XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(r.summary),'Summary');

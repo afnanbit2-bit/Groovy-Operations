@@ -677,6 +677,30 @@ async function withLoader(fn,label){
   try{return await(typeof fn==='function'?fn():fn);}
   finally{hideLoader();}
 }
+// SheetJS (Excel) and jsPDF are big, so they are not loaded with the page: gvLib('xlsx') / gvLib('jspdf') loads one the first time it is
+// needed and gives it back. sw.js keeps both files, so this works offline. The CDN copy is the last resort. The loader covers the page
+// meanwhile, so a second tap cannot make a second file. The cover clears itself after 25 s, so each address gets 11 s. Not loaded by then:
+// it rejects, and the next call tries again (a file that still arrives later is simply there for it).
+const _GV_LIBS={
+  xlsx:['XLSX','/assets/vendor/xlsx-0.18.5.full.min.js','https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'],
+  jspdf:['jspdf','/assets/vendor/jspdf-2.5.1.umd.min.js','https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js']
+};
+const _gvLibLoading={};
+function gvLib(name){
+  const [key,...urls]=_GV_LIBS[name];
+  if(window[key])return Promise.resolve(window[key]);
+  return _gvLibLoading[name]=_gvLibLoading[name]||withLoader(async()=>{
+    const slow=setTimeout(()=>showToast('Preparing the file…'),400);
+    try{
+      for(const url of urls){
+        await new Promise(done=>{const s=document.createElement('script');s.src=url;s.onload=s.onerror=()=>{s.remove();done();};setTimeout(s.onload,11000);document.head.appendChild(s);});
+        if(window[key])return window[key];
+        console.error('[vendor] did not load:',url);
+      }
+      throw new Error('A part of the app did not load. Check the internet and try again.');
+    }finally{clearTimeout(slow);delete _gvLibLoading[name];}
+  },'Preparing the file…');
+}
 // Non-blocking top progress bar (ref-counted).
 function _gvProgStart(){
   _gvEnsureNodes();_gvOpCount++;
