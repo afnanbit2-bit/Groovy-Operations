@@ -5975,7 +5975,7 @@ function _siNaPlaybook(i){
       situation=R(T.ref)+' of '+R(T.gross)+' units sold in the last '+(T.days||_SI_NA.retDays)+' days came back ('+pct(T.rate)+'). The line is '+Math.round(STK.retHigh*100)+'% of at least '+STK.retMin+' units'+(i.at!=null&&!hid?'. About '+money(i.at)+' at selling price came back':'')+'.';
       why='Every return costs the sale, shipping both ways and handling, and a high rate on one article usually means the size chart, photos, fabric or description set the wrong expectation.';
       actions=[{owner:'Mustafa',text:'Read the return reasons on the Shopify orders for this article; check the size chart, photos and description against the real garment.'},
-        {owner:'Saim',text:'Check fit and fabric against the measurements in the Pattern Hub and say if the pattern or the sample needs a fix.'},
+        {owner:'Saim',text:'Check fit and fabric against the size chart in the Product Library and say if the pattern or the sample needs a fix.'},
         {owner:'Raees',text:'Find the cause before the next PO; add a QC check on the next batch.'},
         {owner:'Daniyal',text:'Pause paid push and creator posts that may oversell the fit until it is fixed.'}];
       avoid=['Do not discount it: returns would follow the discount.','Do not make more before the cause is known.','Do not judge on fewer than '+STK.retMin+' units.'];break;}

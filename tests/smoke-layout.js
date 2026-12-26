@@ -364,9 +364,8 @@ async function _phclFragment(o){
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-ui.js'),'utf8'),app.ctx,{filename:'ph-ui.js'});
   const LONG='A Very Long Article Name That Must Wrap Onto Several Lines Instead Of Clipping Or Pushing The Row Sideways';
   vm.runInContext(`
-    var _poRegTab='orders',_fabInvDrillKey=null,patternsLoaded=true,_ptnShopifyLoaded=true,_ptnBlocksLoaded=true,_ptnPomsLoaded=true,_ptnNoticesLoaded=true,_ptnSettingsLoaded=true;
+    var _poRegTab='orders',_fabInvDrillKey=null;
     function renderRegistry(){return '<div class="page-head"><div class="page-title">PO Registry</div><div class="page-sub">12 production orders</div></div><div class="gp-tabs"><button class="gp-tab active" onclick="void 0">Orders</button><button class="gp-tab" onclick="void 0">Cutting / Issue Registry</button></div><div><input placeholder="Search name, code, fabric" style="width:100%"><div class="empty">${LONG}</div></div>';}
-    function renderPatternHub(){return '<div class="page-head"><div><h2 style="margin:0">Pattern updates</h2><div style="color:var(--muted);font-size:13px">What changed on a pattern</div></div></div><div style="display:flex;gap:6px;margin-bottom:12px"><button class="btn-sm">Open</button><button class="btn-sm">Acknowledged</button></div><div class="empty">${LONG}</div>';}
     function renderFabricPage(){return '<div class="page-head"><div class="page-title">Fabric Inventory</div></div><div class="gp-tabs"><button class="gp-tab active" onclick="void 0">Stock</button><button class="gp-tab" onclick="void 0">Fabric In</button><button class="gp-tab" onclick="void 0">Issue</button><button class="gp-tab" onclick="void 0">Issue Registry</button></div><div id="fab-tab-content"><div class="empty">${LONG}</div></div>';}
     window.switchFabTab=function(){};`,app.ctx,{filename:'fakes.js'});
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-mod-classic.js'),'utf8'),app.ctx,{filename:'ph-mod-classic.js'});
@@ -4092,70 +4091,6 @@ const FRAGMENTS={
   // carrying every tier chip (including the "manual" badge and an unscored
   // row) and the Needs completion column. The table is allowed to scroll
   // sideways inside its own wrapper at 420px; the page must not.
-  // The Pattern Hub measurement grid. The size headers must sit over their
-  // own input boxes: they were right-aligned in a column stretched to the
-  // full card width while the 64px input sat at its left edge, so every
-  // label drifted ~135px right — the XS label landed over the S box.
-  // NOTE: this probe does not measure ALIGNMENT, only zero-width text,
-  // overflow, hit-testing and contrast. The alignment itself is a one-off
-  // Chromium measurement (135px drift before, 0px after) and is held here
-  // only as the markup rule, in tests/patterns.test.js.
-  'pattern hub — measurement grid':()=>{
-    const LS={getItem:()=>null,setItem(){},removeItem(){}};
-    const tpl={id:'pant',label:'Pants & trousers',poms:[
-      {key:'waist_relaxed',label:'Waist (relaxed)',howTo:'Lay flat. Across the top of the waistband, edge to edge, without stretching.'},
-      {key:'hip',label:'Hip',howTo:'Across the widest point of the seat, lying flat, at the crotch line.'},
-      {key:'inseam',label:'Inseam',howTo:'From the crotch seam down to the bottom of the leg, along the inner seam.'}]};
-    const block={id:'ptn_0004',code:'PTN-0004',name:'LIVE IN PANTS',category:'GST',status:'active',
-      sizeAxis:'alpha',sizes:['XS','S','M','L','XL','2XL'],sampleSize:'M',pomTemplate:'pant',
-      extraPoms:[{key:'cuff',label:'Cuff'}],grid:{M:{hip:22.5}},hook:null,slot:null,
-      fit:'Baggy',tracedBy:'Hassan',createdAt:'2026-09-17'};
-    const mk=session=>{
-      const app=loadApp({files:['js/patterns.js'],currentPage:'pattern-block',session,globals:{localStorage:LS}});
-      app.run('pomTemplates='+JSON.stringify([tpl])+';_ptnPomsLoaded=true;patterns=['+JSON.stringify(block)+'];_ptnBlocksLoaded=true;');
-      return app.run('_ptnGridCardHTML(_ptnBlock("ptn_0004"))');
-    };
-    // The editable grid (an admin) and the read-only one (cutting), since
-    // they build different cells and both have to line up.
-    return mk({uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'})
-         + mk({uid:'u2',u:'uzaib',name:'Uzaib',role:'viewer',email:'uzaib@groovy.op'});
-  },
-
-  // The Pattern Hub card on the Dashboard (M7). Four stat tiles in one flex
-  // row plus a two-line caption — the same justify/flex shape that crushed
-  // the Profile directory's names to 0px, and it has to survive 420px.
-  // Rendered twice: populated, and in its failed-read state, whose message
-  // is the longest string the card can carry.
-  'pattern hub — dashboard card':()=>{
-    const LS={getItem:()=>null,setItem(){},removeItem(){}};
-    const data={
-      articles:[
-        {id:'GST060',code:'GST060',name:'Live in Pants | Ash',brand:'groovy',category:'GST',needsPattern:true,active:true,patternId:'ptn_0007'},
-        {id:'GST062',code:'GST062',name:'Live in Pants | Cool',brand:'groovy',category:'GST',needsPattern:true,active:true,patternId:null},
-        {id:'GHW001',code:'GHW001',name:'Cap',brand:'groovy',category:'GHW',needsPattern:false,active:true,patternId:null}
-      ],
-      patterns:[
-        {id:'ptn_0007',code:'PTN-0007',name:'Live In Pants block',category:'GST',status:'active',sizeAxis:'alpha',sizes:['S','M'],hook:3,slot:2,extraPoms:[{key:'hem',label:'Hem'}],grid:{S:{hem:22},M:{hem:23}},labelPrinted:{S:{at:'2030-01-01'},M:{at:'2030-01-01'}}},
-        {id:'ptn_0011',code:'PTN-0011',name:'Half-done block',category:'GST',status:'active',sizeAxis:'alpha',sizes:['S','M'],extraPoms:[{key:'hem',label:'Hem'}],grid:{S:{hem:22}},labelPrinted:{}}
-      ],
-      pattern_slots:[],
-      pattern_notices:[{id:'n1',patternId:'ptn_0007',patternCode:'PTN-0007',revisionN:2,summary:'Hem shortened',lines:[],articleCodes:['GST060'],status:'open',raisedAt:'2026-09-17'}]
-    };
-    const app=loadApp({files:['js/patterns.js'],currentPage:'dashboard',
-      session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'},
-      globals:{localStorage:LS,
-        doc:(db,...rest)=>({key:rest.join('/')}),
-        collection:(db,...rest)=>({name:rest.join('/')}),
-        getDoc:async()=>({exists:()=>false,data:()=>({})}),
-        getDocs:async ref=>({docs:(data[String(ref&&ref.name||'')]||[]).map(r=>({id:r.id,data:()=>r}))})}});
-    return app.run('_ptnPoEnsure()').then(()=>{
-      const card=app.run('renderPatternDashboardWidget()');
-      const ok=card.replace('Loading…',app.run('_ptnDashBodyHTML()'));
-      const bad=card.replace('Loading…',app.run("_ptnFailed.articles=true;_ptnDashBodyHTML()"));
-      return ok+bad;
-    });
-  },
-
   'marketing — creator database':()=>{
     const LS={getItem:()=>null,setItem(){},removeItem(){}};
     const rows=[
@@ -4488,7 +4423,6 @@ const FRAGMENTS={
   'po entry — a phone: read-only, not hidden':()=>_poEntryFragment({phone:true,entry:require('./po-entry-ui-kit').GOOD,widths:[420],need:[/On a phone this PO is read-only/,/poe-guide/,/GROOVY/]}),
   'production ops — marks and comments (the cutting floor, read-only)':()=>_phMarksFragment({floor:true}),
   'production ops — hosted PO Registry (the cutting floor)':()=>_phclFragment({tab:'registry'}),
-  'production ops — hosted Pattern updates (the cutting floor)':()=>_phclFragment({tab:'patterns'}),
   'production ops — hosted Fabric Inventory (the cutting floor)':()=>_phclFragment({tab:'fabric'}),
   'production ops — afloat: the board (manager: Cutting, Finishing, Ready with within / over / short, Closed open)':()=>_phafFragment({ids:['PO-101','PO-103','PO-104','PO-106','PO-107','PO-108'],closedOpen:true,heights:[2200]}),
   'production ops — afloat for QC receiving (Faizan: In the line, the hostile name, a reopened PO)':()=>_phafFragment({user:'faizan',ids:['PO-102','PO-113','PO-116','PO-117'],heights:[1700]}),
@@ -4576,10 +4510,10 @@ const FRAGMENTS={
     const store={'ph_standards/GST073':std('GST073'),'ph_standards/GD007':std('GD007',{sizeModel:'waist',sizes:{'30':0.62,'32':0.66},grossPerPiece:0.64,tolerancePct:4,rev:5}),'ph_standards/ZZ999':std('ZZ999',{rev:1}),
       'cutting_masters/CM-001':{id:'CM-001',name:'Hassan',nameKey:'hassan',active:true,aliases:[]}};
     const arts=[{code:'GST073',name:'Effortless Tee With A Rather Long Descriptive Name That Must Wrap Inside Its Row',brand:'groovy',active:true},{code:'GD007',name:'Straight Denim',brand:'groovy',active:true},{code:'GHW001',name:'Classic Cap',brand:'groovy'},{code:'GP123',name:'Graphic Tee',brand:'groovy',active:true}];
-    const g={tacArticles:arts,patternsLoaded:true,_ptnLoadFailed:()=>false};
+    const g={plibArticles:()=>({state:'ok',list:arts,old:true}),plibArticlesLoad:async()=>{}};
     const edit=await _phAdminPanel({tab:'standards',store,globals:g,user:'mustafa',setup:"_phaS.edit='GD007';_phaS.form=_phaStdBlank('GD007','Straight Denim',phStandardFor('GD007'));_phaS.form.reason='re-weighed on the table';_phaFlash={tab:'standards',kind:'bad',text:'The standard of GD007 was changed by someone else (revision 7, yours was 5). Reload it.',stale:true}"});
     const fresh=await _phAdminPanel({tab:'standards',store,globals:g,setup:"_phaS.edit='GP123';_phaS.form=_phaStdBlank('GP123','Graphic Tee',null);_phaS.form.model='alpha';_phaS.form.sizes={XS:'0.28',S:'0.30',XL:'0.36'};_phaFlash={tab:'standards',kind:'ok',text:'Saved the standard of GD007 (revision 6).'}"});
-    const noreg=await _phAdminPanel({tab:'standards',store,globals:{tacArticles:[],patternsLoaded:true,_ptnLoadFailed:c=>c==='articles'},setup:"_phaS.q=''"});
+    const noreg=await _phAdminPanel({tab:'standards',store,globals:{plibArticles:()=>({state:'failed',list:null}),plibArticlesLoad:async()=>{}},setup:"_phaS.q=''"});
     const nostd=await _phAdminPanel({tab:'standards',store:{},fail:['ph_standards'],globals:g});
     return{html:'<button class="btn-sm" onclick="void 0">First control in the content</button>'+[edit,fresh,noreg,nostd].join('')};
   },

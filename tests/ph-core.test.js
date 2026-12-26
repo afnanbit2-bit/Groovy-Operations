@@ -179,7 +179,7 @@ module.exports=async function(){
     s.eq('GCO (a co-ord) is NOT GC: alpha',P.phSizeModel({code:'GCO001'}).model,'alpha');
     s.eq('the prefix is case-insensitive',P.phSizeModel({code:'gd007'}).model,'waist');
     deq('an explicit axis on the article beats the prefix',(r=>[r.model,r.source])(P.phSizeModel({code:'GD007',sizeModel:'alpha'})),['alpha','article']);
-    s.eq('a Pattern Hub style sizeAxis is read too',P.phSizeModel({code:'GST073',sizeAxis:'waist'}).model,'waist');
+    s.eq('a sizeAxis is read too',P.phSizeModel({code:'GST073',sizeAxis:'waist'}).model,'waist');
     s.eq("'none' means free size",P.phSizeModel({sizeAxis:'none'}).model,'free');
     s.eq('junk gives alpha',P.phSizeModel(42).model,'alpha');
     s.eq('XXL is read as 2XL',P.phSizeKey('alpha','xxl'),'2XL');

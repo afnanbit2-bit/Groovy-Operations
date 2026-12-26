@@ -11,8 +11,8 @@ function stkLibrary(){
   if(_plibD&&(_plibD.art||plibCanEdit()))return Promise.resolve(!!_plibD.art);
   if(!_stkdLib)_stkdLib=(async()=>{
     try{
-      const c=window.siCache?await window.siCache.get('plib2'):null;if(!_plibD&&c&&c.value){_plibD=c.value;_plibM=null;}
-      if(!plibCanEdit()&&!_siOffBlocked()){const D=_plibD=_plibD||{P:{}};await Promise.all(['art','sea'].map(k=>_plibReadPart(D,k,!D[k]||k==='sea')));_plibKeep();}
+      await _plibOpenCopy();
+      if(!plibCanEdit()&&!_siOffBlocked()){await Promise.all(['art','sea'].map(k=>_plibRead(k,'',!_plibD[k]||k==='sea')));_plibKeep();}
     }catch(e){console.warn('[stock plan] library copy:',e&&e.message);}
     _stkdLib=null;return!!(_plibD&&_plibD.art);
   })();

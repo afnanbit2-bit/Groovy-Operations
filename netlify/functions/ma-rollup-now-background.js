@@ -2,7 +2,7 @@
  *
  * ma-rollup-background is SCHEDULED (netlify.toml, 03:45 UTC) and Netlify
  * answers a direct HTTP request to a scheduled function with 403, so this is
- * the unscheduled wrapper (the pattern-sync-now-background.js precedent):
+ * the unscheduled wrapper (the shopify-catalog-now-background.js precedent):
  * POST with the owner's Firebase ID token in `Authorization: Bearer …`,
  * verified server-side by ma-server's verifyOwner (afnan and ammar only, the
  * email compared exactly as the rules compare it). A BACKGROUND function:

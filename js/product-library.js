@@ -62,7 +62,7 @@ const _PLIB_FACETS=['cat','sub','style','season',...Object.keys(_PLIB_TAGS)];   
 const _plibNoF=()=>({q:'',show:'use',t:{}});
 let _plib={r:{tab:'products',a:[]},f:_plibNoF(),n:_PLIB_PAGE,y:{},from:'dashboard',tick:new Set(),up:{},who:'',fx:{color:1,fabric:1,design:1},jn:new Set(),one:new Set()};   // one: products whose changes go to "Only this colour". What is on screen
 let _plibD=null;             // the data: {art,shop,noCode,season,sea,tg,trims,stock,sold} plus P[part]={full,at,err}
-let _plibRun=null,_plibRan=0,_plibM=null,_plibMKey=[];
+let _plibRun=null,_plibRan=0,_plibCopy=null,_plibM=null,_plibMKey=[];
 
 /* ── small helpers ── */
 function plibCanEdit(){return typeof session!=='undefined'&&!!session&&_PLIB_USERS.includes(session.u);}
@@ -158,11 +158,27 @@ function _plibTrimPut(T,id,t){
   T[code]={id,code,name:t.productName||'',items:t.items||[],log:t.log||[],up:Number(t.updatedAt)||0,more:!!o&&(o.more||o.id!==id)};
 }
 const _PLIB_TRIM_PARTS=['art','shop','trims','sold'];   // what the trims page needs; sales only put the best sellers first
-async function _plibReadPart(D,k,full,force){   // one part: a failure keeps the old copy and is remembered
-  const p=D.P[k]=D.P[k]||{full:0,at:0},t=Date.now();
+// The copy kept on this device, once.
+function _plibOpenCopy(){
+  return _plibCopy=_plibCopy||(async()=>{
+    if(_plibD)return;
+    const c=window.siCache?await window.siCache.get('plib2'):null;if(!c&&window.siCache&&window.siCache.del)window.siCache.del('plib1');/* the copy of the first version had other fields */
+    _plibD=(c&&c.value)||{P:{}};_plibM=null;_plibPaint();
+  })();
+}
+async function _plibRead(k,force,full){   // one part; full: all of it or only what changed, worked out here when not given
+  const D=_plibD,p=D.P[k]=D.P[k]||{full:0,at:0},t=Date.now();
+  if(force==='failed'&&!p.err)return;
+  if(full===undefined)full=!!force||!D[k]||t-p.full>_PLIB_FULL_MS;
   try{await _PLIB_READ[k](D,full,p.at,force);p.at=t;if(full)p.full=t;p.err='';}
   catch(e){p.err=(e&&(e.code||e.message))||'failed';console.warn('[library] '+k+':',p.err);}
   _plibM=null;_plibPaint();
+}
+// Only the product records, for another section (Production Ops, Standards). old: the new read failed, so this is the last saved copy.
+async function plibArticlesLoad(){await _plibOpenCopy();await(_plibRun||_plibRead('art'));_plibKeep();}
+function plibArticles(){
+  const l=_plibD&&_plibD.art&&Object.values(_plibD.art),bad=!!(_plibD&&_plibD.P.art&&_plibD.P.art.err);
+  return{state:l?l.length?'ok':'empty':bad?'failed':'loading',list:l||null,old:bad};
 }
 // force: '' = what is due, 'all' = the Refresh button, 'failed' = Try again reads only the parts that failed.
 function _plibLoad(force){
@@ -170,12 +186,8 @@ function _plibLoad(force){
   if(!force&&Date.now()-_plibRan<_PLIB_CHECK_MS)return Promise.resolve();
   _plibRan=Date.now();
   _plibRun=(async()=>{
-    if(!_plibD){const c=window.siCache?await window.siCache.get('plib2'):null;if(!c&&window.siCache&&window.siCache.del)window.siCache.del('plib1');/* the copy of the first version had other fields */_plibD=(c&&c.value)||{P:{}};_plibPaint();}
-    const D=_plibD;
-    await Promise.all(Object.keys(_PLIB_READ).filter(k=>plibCanEdit()||_PLIB_TRIM_PARTS.includes(k)).map(k=>{
-      const p=D.P[k];if(force==='failed'&&p&&!p.err)return;
-      return _plibReadPart(D,k,!!force||!D[k]||!p||Date.now()-p.full>_PLIB_FULL_MS,force);
-    }));
+    await _plibOpenCopy();
+    await Promise.all(Object.keys(_PLIB_READ).filter(k=>plibCanEdit()||_PLIB_TRIM_PARTS.includes(k)).map(k=>_plibRead(k,force)));
     _plibKeep();
   })().finally(()=>{_plibRun=null;_plibPaint();});
   _plibPaint();
@@ -348,7 +360,7 @@ function _plibProducts(M){
   if(grp){F=new Map();R=L.filter(i=>{if(!i.family)return true;const x=F.get(i.family);if(x)x.push(i);else F.set(i.family,[i]);return!x;});}   // the best seller stands for its colours
   const subs=[...new Set(M.items.filter(i=>i.group===g).map(i=>i.kind))].sort();
   return`<div class="plib-top" data-p="bar"><div class="plib-bar"><button data-k="panel" aria-expanded="${open}">Filters${picks.length?` (${picks.length})`:''}</button>${_plibSelect('show','Show',_PLIB_SHOW,f.show)}${_plibSelect('cat','Category',[['','All categories'],..._plibGroups(M).map(x=>[x,x])],g)}${g?_plibSelect('sub','Sub-category',[['','All of '+g],...subs.map(k=>[k,k])],(t.sub||[])[0]||''):''}
-      <label class="plib-ck"><input type="checkbox" id="plib-grp" data-keep="group"${_plibOn('group')==='1'?' checked':''}${_plib.bk?' disabled':''}><span>Group colours</span></label><button data-k="bulk" aria-pressed="${!!_plib.bk}">${_plib.bk?'Stop choosing':'Change several'}</button>
+      <label class="plib-ck"><input type="checkbox" id="plib-grp" data-keep="group"${_plibOn('group')==='1'?' checked':''}${_plib.bk?' disabled':''}><span>Group colours</span></label><button data-k="bulk" aria-pressed="${!!_plib.bk}">${_plib.bk?'Stop choosing':'Change several'}</button><button data-k="xls">Excel</button><button data-k="pdf">PDF</button>
       <span class="plib-mute" role="status">${grp&&R.length<L.length?_plibWords(R.length,'product')+', '+_plibWords(L.length,'colour'):_plibWords(L.length,'product')}${_plibD.sold?'<i>, best sellers first</i>':''}</span></div>
     ${picks.length||f.q||f.show!=='use'?`<div class="plib-chips" aria-label="Active filters">${f.q?`<button data-k="unq">Search: ${_plibEsc(f.q)} <i>&times;</i></button>`:''}${f.show!=='use'?`<button data-k="unshow">${_plibEsc(_PLIB_SHOW.find(x=>x[0]===f.show)[1])} <i>&times;</i></button>`:''}${picks.map(([k,v])=>`<button data-k="un" data-v="${_plibEsc(k+'|'+v)}" aria-label="Remove ${_plibEsc(_plibFacet(k)+': '+_plibVal(k,v))}">${_plibFacet(k)}: ${_plibEsc(_plibVal(k,v))} <i>&times;</i></button>`).join('')}<button class="all" data-k="clear">Clear all</button></div>`:''}</div>
     ${open?'<div class="plib-two">'+_plibPanel(n,L.length):''}<div data-p="list">${hit&&hit.length>1?`<p class="plib-note warn">This barcode is on ${hit.length} sizes: ${hit.map(h=>_plibEsc(h.it.code+' '+h.z)).join(', ')}. Open the right one below.</p>`:''}
@@ -391,7 +403,7 @@ function _plibPut(id,html){
 }
 function _plibStatus(){
   const D=_plibD||{P:{}},bad=Object.keys(_PLIB_PARTS).filter(k=>D.P[k]&&D.P[k].err),at=Math.max(0,...Object.values(D.P).map(p=>p.at||0));
-  _plibPut('plib-st',`<button id="plib-re" data-k="refresh" aria-busy="${!!_plibRun}">${_plibRun?'Checking':'Refresh'}</button><span class="plib-mute">${at?'Checked '+_plibWhen(at):''}${D.shopAt?'. Shopify copy '+_plibWhen(D.shopAt):''}</span>`);
+  _plibPut('plib-st',`<button id="plib-re" data-k="refresh" aria-busy="${!!_plibRun}">${_plibRun?'Checking':'Refresh'}</button>${plibCanEdit()?`<button id="plib-sn" data-k="shopnow" aria-busy="${_plibShopRun}">${_plibShopRun?'Reading Shopify':'Read Shopify now'}</button>`:''}<span class="plib-mute">${at?'Checked '+_plibWhen(at):''}${D.shopAt?'. Shopify copy '+_plibWhen(D.shopAt):''}</span>`);
   _plibPut('plib-err',bad.length?`<p class="plib-note bad" role="alert"><b>Could not load ${bad.map(k=>_PLIB_PARTS[k]).join(', ')}.</b> ${bad.some(k=>D[k])?'The last saved copy is shown where there is one.':'Those details say "Not known" below.'} <button data-k="retry">Try again</button></p>`:'');
 }
 function _plibPaint(){

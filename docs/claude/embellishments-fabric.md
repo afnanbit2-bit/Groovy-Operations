@@ -452,7 +452,7 @@ well, masters other than Alam and Hassan."* The dropdown was two hardcoded
   page** (gate-guard box at y=765 of 806 → page 2). With both fields both
   print; a pass with no master prints exactly as before. The legacy
   (`__usePrintEngine=false`) fallback follows the same rule.
-- **Not touched: the Pattern Hub's `_PTN_TRACERS`** (`js/patterns.js`,
+- **Not touched: Pattern Hub's `_PTN_TRACERS`** (`js/patterns.js`, removed 26 Dec 2026,
   "Traced by") — also Hassan and Alam, but a different job (tracing a
   pattern, not cutting a PO) with its own hardcoded list.
 

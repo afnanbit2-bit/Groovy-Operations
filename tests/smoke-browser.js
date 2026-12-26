@@ -69,7 +69,7 @@ function buildProbe(){
   const want=['showPage','renderPage','buildNav','showToast','_icon','logActivity',
     'uploadToCloudinary','printDocument','startApp','doLogin','renderProfilePage',
     'loadProfiles','renderBoardsGallery','boardsCreate','renderNotesPage',
-    'renderPatternHub','ptnRenderPage','qrcode','flatpickr','tbRenderPage'];
+    'plibRenderPage','qrcode','flatpickr','tbRenderPage'];
   return{srcs,html:`<!doctype html><meta charset="utf-8"><body><pre id="out">running</pre>
 <script>window.__errs=[];window.onerror=function(m,u,l){window.__errs.push(m+' @'+String(u||'').split('/').pop()+':'+l);};</script>
 ${srcs.map(s=>`<script src="${s}"></script>`).join('\n')}
@@ -95,7 +95,7 @@ t('SheetJS writes a workbook',function(){
   return 'v'+XLSX.version+', '+out.length+' chars';
 });
 t('qrcode-generator encodes a pattern deep link',function(){
-  var q=qrcode(0,'M');q.addData('https://groovyoperations.netlify.app/#pattern=ptn_0042');q.make();
+  var q=qrcode(0,'M');q.addData('https://groovyoperations.netlify.app/#library/p/GST073');q.make();
   var n=q.getModuleCount();if(!(n>=21&&q.isDark(0,0)&&q.isDark(0,6)&&!q.isDark(0,7)))throw new Error('bad symbol '+n);return n+'x'+n+' modules';
 });
 t('flatpickr formats and parses a Board day',function(){

@@ -6,6 +6,10 @@ Not published. Until it is, every read of `ma_std_costs` is refused and Inventor
 - `ma_std_costs.rules.txt`: the rule text as it goes into the live text (after the `ma_feedback` block).
 - `ma_std_costs.request.json`: the PATCH request, written by `tools/rules/publish/propose.js` on 26 Dec 2026 against the live text
   md5 `dc0c49a2d5e89701cbd95558e6e0085c` (branch `rules-live-log`). Preview: 19,389 nodes of 19,500, 2 match blocks added, none missing.
+- Checked again on 26 Dec 2026 after main v528: the last ledger row and the logged live text are still `dc0c49a2` (23 Dec, 12:33 UTC), the anchor
+  stands once, same preview: 144,917 B, 19,389 nodes, 111 left under the ceiling. NOT checked: what is live now (the run fetches it).
+- Room for one: `20261223-1300utc-ammar-worker-requests` (+209 nodes) expired unpublished by the ledger. Whichever of the two goes second is stopped
+  with `NODE_CEILING` (19,598 together) unless the text is made smaller first.
 - Tested in the Firestore emulator: `tests/rules-emulator-std-costs.js` (31 checks; recipe in its head).
 
 To publish (docs/claude/rules-publish-protocol.md, every step): fetch live and compare with the ledger, take the lock line in `NOTES.md`,
