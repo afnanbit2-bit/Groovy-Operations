@@ -245,7 +245,10 @@ read `fa44f86…`, a docs-only commit two ahead of `a436e8b`; before this branch
   failed with Google's own words) and, at the first wake at or after
   **03:30 UTC (08:30 PKT)**, starts ONE Firestore managed export of every
   `ma_*` collection plus the feeders (`postex_orders`, `wh_sales`,
-  `acct_*`, `payroll_runs`, `payslips`, `shopify_orders`) to
+  `acct_*`, `shopify_orders`) and, since 26 Dec 2026, all 33 HR collections
+  (`HRM_COLLECTIONS` in `netlify/lib/hrm-firestore.js`; before that only
+  `payroll_runs` and `payslips`; with `HRM_DB=1` they go in a second export,
+  of `hrm-db`, to the same path + `-hrm`) to
   `gs://$MA_BACKUP_BUCKET/ma-backups/<UTC stamp>`, under a day id claimed
   in a transaction so two wakes never start two exports. **Why hourly, when
   the plan said daily:** an export takes minutes and a scheduled function
