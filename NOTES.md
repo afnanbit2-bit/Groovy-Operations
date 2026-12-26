@@ -1107,25 +1107,26 @@
 
 ## Money in Inventory Intel (26 Dec 2026, branch local/next, sw v532)
 ### Goal
-- Owners-only section Money (Costs, Margin, Return on money, Ads, Loose ends), ported from the preview /tmp/w. Next: publish the rule, then merge.
+- Owners-only section Money (Costs, Margin, Return on money, Ads, Loose ends), ported from the preview /tmp/w. The rule is live; next: merge.
 ### Decisions
 - Storage `ma_std_costs/<row>~<leg>` one cell a document, append-only history; `ma_std_base/shopify` for the loaded Shopify costs.
 - Writes in a transaction, one entry each; rule allows exactly +1 entry signed by the writer (no "correct the last entry").
 - Ad spend of another period counts at its daily rate; Shopify's own profit only on the file's days.
-- First request refused by Google on size (257,904 B). The second one (`20261226-1200utc-afnan-stdcosts2`, shorter rule + transform `lists`) = 252,075 B calculated on live dc0c49a2.
+- First request refused by Google on size (257,904 B). The second one (`20261226-1248utc-afnan-stdcosts2`, shorter rule + transform `lists`) was released 26 Dec 2026 12:52:51 UTC: live md5 756be312ff781392d56a98202db1b0c7, 142,537 B, 252,075 B compiled (calculated), 3,925 B free.
 ### Files touched
 - `js/stock-money-calc.js`, `js/stock-money.js` (new); hooks in `js/shopify.js`; one line twice in `js/auth.js` (sign-out); `css/main.css` (.stkm block); `index.html`, `sw.js` (two entries).
 - `tests/stock-money.test.js`, `tests/rules-emulator-std-costs.js`, six fragments in `tests/smoke-layout.js`; break text in `tests/stock-plan-screens.test.js` follows `_siSections`.
-- `docs/claude/pending/ma_std_costs.*` (rule text, request, how-to); docs/claude/inventory-intel.md "Money".
+- `firestore.rules` (the same rule written out after `ma_feedback`; no `sp()` there), md5 in `tests/ph-mod-classic.test.js`; docs/claude/inventory-intel.md "Money".
 ### Gotchas
-- RULE NOT PUBLISHED (26 Dec 2026): every read of `ma_std_costs` is refused until then; the section says so.
+- Every `ma_*` block in `firestore.rules` must be in `MA_BACKUP_COLLECTIONS` (netlify/functions/ma-backup.js, tests/ma-backup.test.js): `ma_std_costs` and `ma_std_base` added, so the nightly backup takes them once deployed. The owners' own "Download the books" (`MA_BOOK_COLS`) does not hold them.
+- Rule published (both sessions, 26 Dec 2026): live now holds `sp('a,b')` lists, so take patch anchors from `live/LATEST.rules`. The message "rule isn't published" stays in the app for a refused read.
 - The review copy's after.js replaces the render of non-plan sections: see /tmp/money-review.js.
 ### Done
 - Built; totals equal to the preview on /tmp/w data.
 - Merged local/alerts (v531: restock alerts, SKU Table, faster loading, rules tools): local/next = local/alerts + Money only. Own `?v=` tags `20261226mn*`.
 - Money uses no Excel, PDF or barcode library, so nothing in it waits for `gvLib`.
 ### Next
-- local/alerts (PR 228) goes live first, then publish the rule (docs/claude/pending/ma_std_costs.md), then this. Not checked: live data, a phone.
+- Merge this. Not checked: live data, a phone.
 
 ## Hidden stock page /stock/: taps and place in the list (26 Dec 2026, branch claude/sync-gaps-page)
 ### Goal
@@ -1201,7 +1202,7 @@
 - When the repo's `firestore.rules` takes the new live text: the checks that read key lists out of the TEXT (`rules-emulator-poflow.js` "exactly the test table", `rules-emulator-gatepass-b.js` "Z: every key", tests/gp-rules-lists.test.js) must expand `sp('a,b')` first (`tools/rules/unsp.js`).
 - The GitHub variable `RULES_MAX_NODES`, if set, overrides the new default.
 ### Next
-- This code must be on main BEFORE the new costs request (it names the transform `lists`).
+- Done: `lists` is live since 26 Dec 2026 12:52 UTC (756be312, 252,075 B, 3,925 B free).
 
 ## /stock/ said "Closed." to a signed-in owner (26 Dec 2026, sw v529)
 ### Decisions

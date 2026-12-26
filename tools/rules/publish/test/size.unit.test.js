@@ -43,5 +43,6 @@ known('refused 21 Dec 2026, 256,960 B', was && was.replace(at + ');', at + `
 // accepted by Google (no figure was printed: these only show that nothing over the cap was ever accepted)
 known('live 9c24dd5c', was, '9c24dd5c6b95a706da7cd5ac7b405ef3', 255716);
 known('live dc0c49a2', log('live/ROLLBACK-live-20261226-1042utc-dc0c49a2.rules'), 'dc0c49a2d5e89701cbd95558e6e0085c', 255762);
+known('live 756be312', log('runs/20261226-1248utc-afnan-stdcosts2/candidate.stripped.rules'), '756be312ff781392d56a98202db1b0c7', 252075);
 
-console.log('rules-publish size unit: all ' + n + ' assertions passed (' + seen + ' of 5 real texts checked)');
+console.log('rules-publish size unit: all ' + n + ' assertions passed (' + seen + ' of 6 real texts checked)');
