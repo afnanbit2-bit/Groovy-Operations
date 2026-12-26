@@ -1033,7 +1033,7 @@
 ### Next
 - Not checked: live data, a real phone. Owner still has to say yes to the suggested defaults in `STK`.
 
-## Open POs live in Inventory Intel (26 Dec 2026, branch claude/project-thread-gftsm0, sw v524)
+## Open POs live in Inventory Intel (26 Dec 2026, branch claude/project-thread-gftsm0, sw v525)
 ### Goal
 - Owner: the open POs have to be live. Row, product page and quantity change by themselves.
 ### Decisions
@@ -1047,3 +1047,4 @@
 - A test that opens the page needs an `onSnapshot`, not `getDocs`, for `pos`.
 ### Next
 - Not checked: the real listener, live data, a phone.
+- sw.js went to v525 because origin/claude/project-thread-3ltzct already uses v524.

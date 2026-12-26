@@ -164,7 +164,7 @@ One calculator for "how many to make" and "what will be left". `js/stock-calc.js
 - **Known limit:** Inventory Intel has one row per code before the first dash, so the top and the bottom of a set (`-T`, `-B`) are one product here. Products without a code are not in the plan (`state.noCode` counts them).
 - Tests: `tests/stock-calc.test.js`, `tests/stock-plan-data.test.js` (every rule broken once).
 
-### Open POs are live (26 Dec 2026, app v524)
+### Open POs are live (26 Dec 2026, app v525)
 
 `js/shopify.js`, block "On order". One `onSnapshot` on `pos` (ts in the last 120 whole days, newest first, cap 400) replaces the one read. Everything that used `_siPoByCode` / `_siPoOpenFor` (Needs Attention, Restock card, chips, bell, Make next) gets it with its rules unchanged.
 
