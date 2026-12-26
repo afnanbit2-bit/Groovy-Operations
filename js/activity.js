@@ -174,11 +174,26 @@ async function loadMonitor(){
     _monitorPerson=null;
     _monitorExpanded=new Set();
     _monitorAuthExpanded=false;
-    _renderMonitorPage();
+    // New look (ui-kit/src/screens/Monitor.tsx), behind the per-user flag in js/kit-mount.js: the same fetched rows, read-only.
+    // Flag off (everyone today) or the kit fails to load / throws: _renderMonitorPage() draws today's page, unchanged.
+    if(typeof kitEnabled==='function'&&kitEnabled()){
+      m.innerHTML='<div id="monitor-kit-host"></div>';
+      const host=document.getElementById('monitor-kit-host');
+      kitMount(host,'Monitor',{vm:_monitorKitModel()},()=>{if(host.isConnected!==false)_renderMonitorPage();});
+    }else _renderMonitorPage();
   }catch(e){
     const timedOut=e&&e.message==='timeout';
     m.innerHTML=`<div class="empty">${timedOut?'Taking too long to load. If another Groovy Ops tab/window is open, close it and try again.':'Error: '+_monitorEsc(e.message)}<div style="margin-top:12px"><button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.loadMonitor()">Retry</button></div></div>`;
   }
+}
+
+// The rows the new-look Monitor shows: the rows loadMonitor() just fetched (same query, same limit), each with its category, watched flag
+// and role tier decided by this file's own _monitorCategorize / _monitorIsWatched / _monitorRoleTier. Plain data; nothing is written.
+function _monitorKitModel(){
+  return{now:Date.now(),fetchLimit:_MONITOR_FETCH_LIMIT,watchLabel:_monitorWatchLabel(),
+    cats:_MONITOR_CATEGORIES.map(c=>({key:c.key,label:c.label})),
+    rows:_monitorItems.map(a=>{const c=_monitorCategorize(a.action);
+      return{id:a._id,user:a.user||'',u:a.u||'',action:a.action||'',detail:a.detail||'',ts:a.ts,dateText:a.date||'',typeKey:c.key,typeLabel:c.label,watched:_monitorIsWatched(a),tier:_monitorRoleTier(a.user,a.u)};})};
 }
 
 function _monitorRangeMs(){

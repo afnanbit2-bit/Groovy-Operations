@@ -13,6 +13,8 @@ node dev/emulator/isolation-proof.js --inject-live   # MUST FAIL: deliberately c
 # the first new-look screens (Profile, Activity): build the kit, then run the browser test (360px touch + 1280px, light + dark)
 (cd ui-kit && npm ci && npm run build)
 node dev/emulator/first-screens.js [--only 360-light] [--shots DIR] [--results FILE]   # wipes + reseeds the EMULATOR only; screenshots + a pass/fail table
+node dev/emulator/users-screen.js      # the Users screen (owners only), same options
+node dev/emulator/monitor-screen.js    # the Monitor screen (owners only); also writes extra made-up activity rows to the EMULATOR
 ```
 
 To look at a screen by hand (emulator running and seeded, kit built): `node dev/emulator/serve.js`, open `http://localhost:8000/?env=emulator`, sign in
