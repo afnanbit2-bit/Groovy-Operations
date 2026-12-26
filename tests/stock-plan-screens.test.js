@@ -107,7 +107,9 @@ async function checks(si,sp){
   o['for everyone else there is no rail item, the address lands on Today and nothing is drawn']=none;
   // ── honest states ──
   const page=b=>b.el('si-content').innerHTML,later=()=>new Promise(r=>setTimeout(r,90)),LISTS=/stkp-lead/,W={GP902:{code:'GP902',name:'Name of GP902',active:true,seasons:['winter']}},NOSEA=/Seasons are not in the library yet/;
-  let b=X({lib:false,copy:true,server:W,slow:true});await b.ready();const c1=page(b);await later();const c2=page(b),cr=b.reads();b.R('stkpPaint()');await b.tick();
+  let b=X({lib:false,copy:true,server:W,slow:true});await b.ready();const c1=page(b);await later();
+  for(let i=0;i<2000&&b.R('!!_plibRun||!!_stkp.fresh');i++)await b.tick();   // the check has ended, however slow this computer is
+  const c2=page(b),cr=b.reads();b.R('_plibRan-=_PLIB_CHECK_MS-60000;stkpPaint()');await b.tick();   // a redraw 4 minutes after the check: still inside the library's 5
   o['an old library copy is shown at once, then checked: a season set elsewhere shows by itself']=LISTS.test(c1)&&NOSEA.test(c1)&&LISTS.test(c2)&&!NOSEA.test(c2);
   o['the check is the library\'s own: not again on every redraw, its fresh copy is kept, its closed page is not drawn, nothing is written']=cr>0&&b.reads()===cr&&(await b.A.ctx.window.siCache.get('plib2')).value.art.GP902.seasons[0]==='winter'&&!b.el('plib-body').innerHTML&&b.A.state.writes.length===0;
   b=X({lib:false,server:W,slow:true});await b.ready();h=page(b);const n0=b.R('stkpNavCount("make")');await later();
@@ -169,7 +171,7 @@ module.exports=async function(){
   await brk('a failed full read is remembered',"if(_siHistState==='ok')try{","try{",'a full read that failed');
   await brk('the copy is never checked',"  if(!quiet)_stkpFresh();","",'an old library copy');
   await brk('the check does not redraw',"_stkp.fresh=false;_stkpShow();","_stkp.fresh=false;",'a device with no copy');
-  await brk('the check has no limit of its own',"  if(!quiet)_stkpFresh();","  if(!quiet){if(Date.now()-_plibRan>60&&(_stkp.n=(_stkp.n||0)+1)<30)_plibRan=0;_stkpFresh();}",'the check is');
+  await brk('the check has no limit of its own',"  if(!quiet)_stkpFresh();","  if(!quiet){if(Date.now()-_plibRan>_PLIB_CHECK_MS/2)_plibRan=0;_stkpFresh();}",'the check is');
   await brk('Retry of the library does nothing',"_plibLoad('failed');","",'no copy and the library');
   await brk('a failed check is not said',"if(!_plibRun&&['art','sea']","if(false&&['art','sea']",'a copy that could not');
   await brk('the rail reads the library too',"if(!quiet)_stkpFresh","_stkpFresh",'the library is read for');
