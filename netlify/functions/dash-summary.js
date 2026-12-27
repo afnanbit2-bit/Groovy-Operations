@@ -52,20 +52,20 @@ function empRow(id, e) {
     reportsTo: typeof e.reportsTo === 'string' ? e.reportsTo : ''
   };
 }
-async function loadOwnRecord(hrm, t, email) {
+async function loadOwnRecord(hdb, t, email) {
   const claim = typeof t.empId === 'string' && t.empId && t.empId.indexOf('/') < 0 ? t.empId : '';
   if (claim) {
-    const s = await hrm.collection('employees').doc(claim).get();
+    const s = await hdb.collection('employees').doc(claim).get();
     if (s.exists) return empRow(s.id || claim, s.data() || {});
   }
   const m = /^([a-z0-9._]{1,40})@groovy\.op$/.exec(email);
   if (!m) return null;
-  const q = await hrm.collection('employees').where('username', '==', m[1]).limit(2).get();
+  const q = await hdb.collection('employees').where('username', '==', m[1]).limit(2).get();
   if (!q.docs.length) return null;
   return empRow(q.docs[0].id, q.docs[0].data() || {});
 }
-async function loadAllEmployees(hrm) {
-  let q = hrm.collection('employees');
+async function loadAllEmployees(hdb) {
+  let q = hdb.collection('employees');
   if (typeof q.select === 'function') q = q.select('name', 'department', 'designation', 'status', 'username', 'k40UserId', 'reportsTo');
   const snap = await q.limit(EMP_LIMIT).get();
   const out = {};
@@ -112,9 +112,9 @@ async function myAttendance(admin, day, emp) {
 }
 
 // Waiting requests: team callers get the count inside their scope, own-scope callers only their own.
-async function waiting(hrm, coll, status, scope, employees, ownId) {
+async function waiting(hdb, coll, status, scope, employees, ownId) {
   try {
-    let q = hrm.collection(coll).where('status', '==', status);
+    let q = hdb.collection(coll).where('status', '==', status);
     const own = scope.kind === 'self';
     if (own) q = q.where('employeeId', '==', ownId || '__none__');
     const lim = own ? 50 : REQ_LIMIT;
@@ -131,15 +131,15 @@ async function waiting(hrm, coll, status, scope, employees, ownId) {
     return snap.docs.length >= lim ? { count: n, truncated: true } : { count: n };
   } catch (_) { return { unavailable: true }; }
 }
-async function plainCount(hrm, coll, status) {
+async function plainCount(hdb, coll, status) {
   try {
-    const snap = await hrm.collection(coll).where('status', '==', status).limit(REQ_LIMIT).get();
+    const snap = await hdb.collection(coll).where('status', '==', status).limit(REQ_LIMIT).get();
     return snap.docs.length >= REQ_LIMIT ? { count: snap.docs.length, truncated: true } : { count: snap.docs.length };
   } catch (_) { return { unavailable: true }; }
 }
-async function announcements(hrm, day, scope, dept) {
+async function announcements(hdb, day, scope, dept) {
   try {
-    const snap = await hrm.collection('announcements').orderBy('createdAt', 'desc').limit(20).get();
+    const snap = await hdb.collection('announcements').orderBy('createdAt', 'desc').limit(20).get();
     const wide = scope.kind === 'all' || scope.kind === 'ops';
     const rows = [];
     snap.docs.forEach((d) => {
@@ -152,9 +152,9 @@ async function announcements(hrm, day, scope, dept) {
     return rows.slice(0, 5);
   } catch (_) { return []; }
 }
-async function hiring(hrm) {
+async function hiring(hdb) {
   try {
-    const snap = await hrm.collection('job_openings').where('status', '==', 'Open').limit(50).get();
+    const snap = await hdb.collection('job_openings').where('status', '==', 'Open').limit(50).get();
     const openings = snap.docs.map((d) => { const o = d.data() || {}; return { id: d.id, title: str(o.title, 80), dept: str(o.dept, 60), vacancies: Number(o.vacancies) || 0 }; });
     return { open: openings.length, openings };
   } catch (_) { return { unavailable: true }; }
@@ -169,7 +169,7 @@ async function orderHolds(db) {
 
 async function build(admin, ctx) {
   const { scope, emp, employees, day, dept } = ctx;
-  const hrm = hrmFirestore(admin);
+  const hdb = hrmFirestore(admin);
   const raw = {
     scope: { kind: scope.kind, template: scope.template, department: dept, tier: scope.tier },
     generatedAt: new Date(ctx.nowMs).toISOString()
@@ -179,22 +179,22 @@ async function build(admin, ctx) {
   const mine = scope.kind === 'self';
   const jobs = [
     mine ? myAttendance(admin, day, emp) : teamAttendance(admin, day, scope, employees),
-    waiting(hrm, 'attendance_requests', 'waiting', scope, employees, ownId),
-    waiting(hrm, 'shift_requests', 'waiting', scope, employees, ownId),
-    waiting(hrm, 'leave_requests', 'pending', scope, employees, ownId),
-    announcements(hrm, day, scope, dept)
+    waiting(hdb, 'attendance_requests', 'waiting', scope, employees, ownId),
+    waiting(hdb, 'shift_requests', 'waiting', scope, employees, ownId),
+    waiting(hdb, 'leave_requests', 'pending', scope, employees, ownId),
+    announcements(hdb, day, scope, dept)
   ];
   const [att, ra, rs, rl, ann] = await Promise.all(jobs);
   raw.attendance = att;
   raw.requests = { attendance: ra, shift: rs, leave: rl };
   raw.announcements = ann;
   if (scope.kind === 'all' || scope.kind === 'ops') {
-    const [h, holds] = await Promise.all([hiring(hrm), orderHolds(admin.firestore())]);
+    const [h, holds] = await Promise.all([hiring(hdb), orderHolds(admin.firestore())]);
     raw.hiring = h;
     // Not read from a cheap rollup yet: marked so the screen can say so instead of showing zero.
     raw.tiles = { orderHolds: holds, ordersLate: { unavailable: true }, poStages: { unavailable: true }, qc: { unavailable: true }, courier: { unavailable: true } };
     if (scope.canSeeLoans) {
-      const [adv, loans] = await Promise.all([plainCount(hrm, 'advance_requests', 'pending'), plainCount(hrm, 'loans', 'pending')]);
+      const [adv, loans] = await Promise.all([plainCount(hdb, 'advance_requests', 'pending'), plainCount(hdb, 'loans', 'pending')]);
       raw.loans = { advances: adv, loans };
     }
     if (scope.canSeePayroll) raw.payroll = { unavailable: true };   // amounts are not read in phase 1
@@ -235,7 +235,7 @@ const handler = async function (event) {
     const hit = cache.get(key);
     if (hit && nowMs - hit.at < TTL_MS) return srv.json(200, hit.body);
 
-    const hrm = hrmFirestore(admin);
+    const hdb = hrmFirestore(admin);
     const day = pktDay(nowMs);
     let scope, emp = null, employees = {}, dept = '';
     if (preview) {
@@ -245,15 +245,15 @@ const handler = async function (event) {
       else if (preview === 'ops') scope = scopeLib.decideScope(Object.assign(base, { email: scopeLib.OM_EMAILS[0], tier: 'om', isOm: true }));
       else scope = scopeLib.decideScope(Object.assign(base, { email: 'preview@groovy.op', tier: preview }));
       dept = previewDept;
-      if (scope.kind !== 'self') employees = await loadAllEmployees(hrm);
+      if (scope.kind !== 'self') employees = await loadAllEmployees(hdb);
     } else {
       if (acting) console.log('dash-summary acting uid=' + t.uid);
-      emp = await loadOwnRecord(hrm, t, email);
+      emp = await loadOwnRecord(hdb, t, email);
       if (!owner && (!emp || emp.status === 'inactive')) return ERR(403, 'No access.');
       const tier = emp ? scopeLib.tierFromDesignation(emp.designation) : 'staff';
       dept = emp ? emp.department : '';
       const wide = owner || tier === 'om' || tier === 'head' || tier === 'lead' || tier === 'cofounder';
-      if (wide) employees = await loadAllEmployees(hrm);
+      if (wide) employees = await loadAllEmployees(hdb);
       scope = scopeLib.decideScope({ email, tier, department: dept, empId: emp ? emp.id : '', employees, isOwner: owner, isOm: scopeLib.isOmEmail(email) });
       if (scope.kind !== 'all' && scope.kind !== 'ops' && scope.kind !== 'dept') employees = {};
     }

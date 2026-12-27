@@ -270,7 +270,9 @@ async function body(env) {
   const OWNER_EMAIL_ONLY = ['board-seed.js', 'denim-ledger-redact.js', 'denim-ledger-sync-now-background.js', 'instagram-business-discovery.js', 'link-preview.js',
     'marketing-discounts.js', 'shopify-catalog-now-background.js', 'postex-reconcile-now-background.js', 'shopify-order-backfill.js', 'shopify-order-refresh-now-background.js', 'shopify-sync-repair-background.js',
     'ma-attach.js', 'ma-share.js', 'ma-rollup-now-background.js', 'shopify-article-rollup-now-background.js'];
-  const unlisted = takesToken.filter(f => GUARDED.indexOf(f) < 0 && OWNER_EMAIL_ONLY.indexOf(f) < 0);
+  // Read-only for any signed-in employee: an acting token is treated as the employee acted as (never as the owner), tests/dash-summary.test.js.
+  const ACTING_AWARE_READ_ONLY = ['dash-summary.js'];
+  const unlisted = takesToken.filter(f => GUARDED.indexOf(f) < 0 && OWNER_EMAIL_ONLY.indexOf(f) < 0 && ACTING_AWARE_READ_ONLY.indexOf(f) < 0);
   s.ok('every function that reads an ID token is either guarded above or owner-email-only and listed here: ' + (unlisted.join(', ') || 'none unlisted'), unlisted.length === 0);
   GUARDED.filter(f => f !== 'act-as.js').forEach(f => s.ok(f + ' uses the shared act-as check', /actas-core|signup-server/.test(fs.readFileSync(path.join(dir, f), 'utf8'))));
 
