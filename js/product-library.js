@@ -1,9 +1,9 @@
 /* product-library.js: the Product Library, reading and showing. One place that shows every product, read by the other sections later.
    It joins, by article code: articles (the base), the daily Shopify copy (shopify_articles), the old season mark (inventory_article_meta),
    the trims (trim_templates), today's stock count, the sales totals, and the POs the app already holds. This file writes NOTHING:
-   editing, approving and the product page are in js/product-library-edit.js; codes, new products, colours and tags in js/product-library-new.js; tags from a file in js/product-library-load.js;
+   editing, approving and the product page are in js/product-library-edit.js; codes, new products, colours and tags in js/product-library-new.js; tags from a file in js/product-library-load.js; the choices and "Fill one by one" in js/product-library-fill.js;
    trims, and the small page Raees sees, in js/product-library-trims.js.
-   Links: #library[?filters], #library/{new,approve,missing[/what],web[/Category[/Sub-category]][?by=tag],trims[/ITEM],seasons,tags[/list or /load],time,changes}, #library/p/CODE[/SIZE or /more, /trims, /pieces, /past].
+   Links: #library[?filters], #library/{new,approve,missing[/what],fill/what,web[/Category[/Sub-category]][?by=tag],trims[/ITEM],seasons,tags[/list or /load],time,changes}, #library/p/CODE[/SIZE or /a group of _PLIB_GRP].
    Few reads: the last copy is kept on the device (js/si-cache.js, cleared at sign-out); see _plibLoad and docs/claude/product-library.md. */
 const _PLIB_USERS=['afnan','ammar','mustafa'],_PLIB_TRIMMERS=['raees'];   // the second list sees and changes trims only
 const _PLIB_FULL_MS=12*3600000,_PLIB_CHECK_MS=5*60000,_PLIB_OVERLAP_MS=10*60000,_PLIB_PAGE=48;
@@ -47,10 +47,10 @@ const _PLIB_KINDS=[
   ['GO','Winter tops','Jackets',/jacket/],['GSW','Winter tops','Knitwear',/knit/],['GB','Winter tops','Henleys',/henley/],
   ['GC CC','Bottoms','Cargos',/cargo/],['GST AST','Bottoms','Sweatpants',/sweatpant|live in/],['GST','Bottoms','Trousers',/trouser/],['GSO ASO','Bottoms','Shorts',/shorts/],['GST AST','Winter bottoms','Sweatpants'],['GST','Winter bottoms','Trousers'],
   ['GHW','Accessories','Headwear',/cap\b|headwear/],['GCO','Sets','Co-ord sets',/co-?ord/],['GD CD AD',_PLIB_OLD,'Denim',/denim|jean/],['GJO',_PLIB_OLD,'Jorts',/jort/]];
-// The one list of what a product needs, the important ones first. Key, label, 1 = important, its tab on the product page, its field there, what the field asks for, the words in a sentence.
-const _PLIB_CHECKS=[['pic','Picture',1,'main','images','Add a picture','a picture'],['code','Code',1,'main','code','Give it a code','a code'],['fab','Fabric type',1,'main','fabricTypes','Add the fabric type','a fabric type'],
-  ['colour','Colour',1,'main','colour','Type the colour','a colour'],['sizes','Sizes',1,'main','sizes','Tick the sizes made','the sizes made'],['work','Extra work',1,'main','work','Tick the work it needs, or "No extra work"','extra work, or "No extra work"'],
-  ['chart','Size chart',0,'more','sizeChart','Not filled','a size chart'],['trims','Trims',0,'trims','trims','Not filled','trims'],['season','Season',0,'more','seasons','Not filled','a season'],['tags','Tags',0,'more','tags','Not filled','all the main tags'],['bars','Barcodes',0,'pieces','bars','Not filled','a barcode on every size']];
+// The one list of what a product needs, the important ones first. Key, label, 1 = important, its group on the product page, its field there, what the field asks for, the words in a sentence.
+const _PLIB_CHECKS=[['pic','Picture',1,'pic','images','Add a picture','a picture'],['code','Code',1,'name','code','Give it a code','a code'],['fab','Fabric type',1,'fab','fabricTypes','Add the fabric type','a fabric type'],
+  ['colour','Colour',1,'name','colour','Type the colour','a colour'],['sizes','Sizes',1,'sizes','sizes','Tick the sizes made','the sizes made'],['work','Extra work',1,'work','work','Tick the work it needs, or "No extra work"','extra work, or "No extra work"'],
+  ['chart','Size chart',0,'chart','sizeChart','Not filled','a size chart'],['trims','Trims',0,'trims','trims','Not filled','trims'],['season','Season',0,'season','seasons','Not filled','a season'],['tags','Tags',0,'tags','tags','Not filled','all the main tags'],['bars','Barcodes',0,'bars','bars','Not filled','a barcode on every size']];
 const _plibCap=it=>it.kind==='Headwear',_plibChecks=it=>_plibCap(it)?_PLIB_CHECKS.filter(c=>!['trims','chart'].includes(c[0])):_PLIB_CHECKS;   // a cap needs no trims and no size chart
 // Is one detail filled in v, the values of _plibView? null = it cannot be known now, and that is never called missing.
 function _plibHas(it,v,k){
@@ -64,7 +64,7 @@ const _plibTagOn=(v,k)=>[].concat(v[k==='style'?k:'tags.'+k]||[]).length>0;
 /* What is missing on a product: [{k,label,imp,tab,f,ask}], the important ones first. v: the values that count, normally what the page shows now, typed or saved. The page, the cards and the lists all use this. */
 function plibGaps(it,v){
   v=v||_plibView(it);if(v.active===false||v.group===_PLIB_OLD)return[];
-  return[...it.id==='new'?_plibNewMust(v).filter(x=>x.k==='name'||x.k==='kind'):[],..._plibChecks(v).filter(c=>_plibHas(it,v,c[0])===false).map(([k,label,imp,tab,f,ask])=>({k,label,imp:!!imp,tab,f,ask}))];
+  return[...it.id==='new'?_plibNewMust(v).filter(x=>x.k==='name'||x.k==='kind'):[],..._plibChecks(v).filter(c=>_plibHas(it,v,c[0])===false).map(([k,label,imp,grp,f,ask])=>({k,label,imp:!!imp,grp,f,ask}))];
 }
 const _PLIB_MUST=['style','color','fabric','design'];   // the tags that must be filled for the check "Tags"
 // The chain of seasons when settings/product_seasons is not saved yet. Each ends the day before the next one starts.
@@ -77,7 +77,7 @@ const _PLIB_PARTS={art:'products',shop:'the Shopify copy',season:'the old season
 
 const _PLIB_FACETS=['cat','sub','style','season',...Object.keys(_PLIB_TAGS)];   // what the list can be filtered by; the names are used in the link
 const _plibNoF=()=>({q:'',show:'use',t:{}});
-let _plib={r:{tab:'products',a:[]},f:_plibNoF(),n:_PLIB_PAGE,y:{},from:'dashboard',tick:new Set(),up:{},who:'',fx:{color:1,fabric:1,design:1},jn:new Set(),one:new Set()};   // one: products whose changes go to "Only this colour". What is on screen
+let _plib={r:{tab:'products',a:[]},f:_plibNoF(),n:_PLIB_PAGE,y:{},from:'dashboard',tick:new Set(),up:{},who:'',fx:{color:1,fabric:1,design:1},jn:new Set(),one:new Set(),back:'#library',list:null,seen:{},fq:''};   // one: products whose changes go to "Only this colour". What is on screen
 let _plibD=null;             // the data: {art,shop,noCode,season,sea,tg,trims,stock,sold} plus P[part]={full,at,err}
 let _plibRun=null,_plibRan=0,_plibCopy=null,_plibM=null,_plibMKey=[];
 
@@ -399,10 +399,10 @@ function _plibWeb(M,g,k){
 }
 function _plibMissing(M,k){
   if(k==='vendor')k='work';   // the name it had in older links
-  const c0=_PLIB_CHECKS.find(c=>c[0]===k),L=M.items.filter(i=>i.miss.length&&(!k||i.miss.includes(k))),fromPO=M.items.filter(i=>i.miss.includes('fab')&&i.po.fab).length;
+  const c0=_PLIB_CHECKS.find(c=>c[0]===k),L=_plibMiss(M,k),fromPO=M.items.filter(i=>i.miss.includes('fab')&&i.po.fab).length;
   const tiles=(imp,h)=>`<h2 class="plib-th">${h}</h2><nav class="plib-tiles${imp?'':' less'}" aria-label="${h}">${_PLIB_CHECKS.filter(c=>c[2]===imp).map(([c,l])=>{const n=M.items.filter(i=>i.miss.includes(c)).length,unknown=M.items.length>0&&M.items.every(i=>i.ok[c]===null);return`<a href="${_plibHref('missing',...c===k?[]:[c])}"${c===k?' aria-current="true"':''}><b>${unknown?'Not known':_plibNum(n)}</b><span>${l}</span></a>`;}).join('')}</nav>`;
-  return`${tiles(1,'Important')}${tiles(0,'Less important')}
-    <p class="plib-mute plib-say">${_plibWords(L.length,'product')} ${c0?`without ${c0[6]}`:`with something missing, ${_plibNum(L.filter(i=>i.need).length)} of them with something important. Those come first`}${_plibD.sold?', best sellers first':''}. Retired products and old jeans are left out.${(!k||k==='fab')&&fromPO?` ${_plibWords(fromPO,'fabric type')} can come from the last PO once one of you approves it.`:''}</p>${L.length?_plibCards(_plibBest(L).sort((a,b)=>k?0:!a.need-!b.need)):''}`;
+  return`${tiles(1,'Important')}${tiles(0,'Less important')}${_plibFillBad()}${c0?_plibFillLinks(M,k):''}
+    <p class="plib-mute plib-say">${_plibWords(L.length,'product')} ${c0?`without ${c0[6]}`:`with something missing, ${_plibNum(L.filter(i=>i.need).length)} of them with something important. Those come first`}${_plibD.sold?', best sellers first':''}. Retired products and old jeans are left out.${(!k||k==='fab')&&fromPO?` ${_plibWords(fromPO,'fabric type')} can come from the last PO once one of you approves it.`:''}</p>${L.length?_plibCards(L):''}`;
 }
 
 /* ── painting: only what changed on the page is replaced, so the search box, the focus and the scroll stay ── */
@@ -427,20 +427,22 @@ function _plibPaint(){
   if(currentPage!=='library'||!plibCanSee()||!document.getElementById('plib'))return;
   const {tab,a}=_plib.r,D=_plibD,edit=plibCanEdit();
   _plibStatus();
+  const one=edit&&(tab==='p'||tab==='new');document.getElementById('plib').dataset.v=one?'one':tab==='fill'?'fill':'';   // one product, and one detail at a time, fill the window and nothing scrolls away
+  _plibPut('plib-bk',one?`<a class="btn2" href="${_plibEsc(_plib.back)}">&larr; ${(_PLIB_TABS[_plibParse(_plib.back).tab]||['Fill one by one'])[0]}</a>`:'');
   const T=Object.entries(_PLIB_TABS).filter(([k])=>edit||k==='trims').map(([k,[l]])=>[k,l,k==='products'?_plibLink(_plib.f):'#library/'+k]);
   _plibPut('plib-tabs',T.map(([k,l,h])=>`<a href="${_plibEsc(h)}"${k===tab||tab==='p'&&k===(edit?'products':'trims')?' aria-current="page"':''}>${l}</a>`).join(''));
   _plibPut('plib-go',`<select id="plib-gos" aria-label="Part of the Product Library">${tab==='p'?'<option value="">One product</option>':''}${T.map(([k,l,h])=>`<option value="${_plibEsc(h)}"${k===tab?' selected':''}>${l}</option>`).join('')}</select>`);   // on a phone, in place of the row of links
   _plibBar();
   if(!D||(!D.art&&!D.shop)){_plibPut('plib-body',_plibRun||!D?gvSkeleton(6):'<p class="plib-empty">No products could be loaded.</p>');return;}
   const M=_plibModel();
-  _plibPut('plib-body',tab==='p'?edit?_plibProduct(M,...a):_plibTrimPage(M,...a):_PLIB_TABS[tab][1](M,...a));
+  _plibPut('plib-body',tab==='p'?edit?_plibProduct(M,...a):_plibTrimPage(M,...a):tab==='fill'?_plibFill(M,a[0]):_PLIB_TABS[tab][1](M,...a));
 }
 const _PLIB_TABS={products:['Products',_plibProducts],new:['New product',(M,t)=>_plibProduct(M,'new',t)],approve:['To approve',(...a)=>_plibApprove(...a)],missing:['Missing details',_plibMissing],web:['Web of products',_plibWeb],trims:['Trims',(...a)=>_plibTrimsTab(...a)],
   seasons:['Seasons',()=>_plibSeasonsTab()],tags:['Tags',(M,k)=>_plibTagsTab(M,k)],time:['Making time',M=>_plibTime(M)],changes:['Changes',M=>_plibChanges(M)]};
 function plibRenderPage(m){
   if(!plibCanSee()){m.innerHTML='<div class="empty">The Product Library is for Afnan, Ammar and Mustafa for now, and for Raees to look after the trims.</div>';return;}
   if(!document.getElementById('plib')){
-    m.innerHTML=`<div id="plib"><header class="plib-head"><h1>Product Library</h1><input type="search" id="plib-q" placeholder="${plibCanEdit()?'Name, code, colour, fabric or barcode':'Name, code or barcode'}" aria-label="Search products" autocomplete="off"><div id="plib-st"></div><div id="plib-go"></div><nav id="plib-tabs" aria-label="Product Library"></nav></header><div id="plib-err"></div><div id="plib-body"></div>${_PLIB_BAR}</div>`;
+    m.innerHTML=`<div id="plib"><header class="plib-head"><div id="plib-bk"></div><h1>Product Library</h1><input type="search" id="plib-q" placeholder="${plibCanEdit()?'Name, code, colour, fabric or barcode':'Name, code or barcode'}" aria-label="Search products" autocomplete="off"><div id="plib-st"></div><div id="plib-go"></div><nav id="plib-tabs" aria-label="Product Library"></nav></header><div id="plib-err"></div><div id="plib-body"></div>${_PLIB_BAR}</div>`;
     const el=document.getElementById('plib'),q=document.getElementById('plib-q');
     q.value=_plibQ();
     q.addEventListener('input',()=>{const f=_plib.f,R=_plib.r,tr=R.tab==='trims'||!plibCanEdit();let h;
@@ -495,10 +497,19 @@ function _plibParse(h){
     const p=new URLSearchParams(tab==='trims'&&m[2]||'');
     return{tab:'trims',a:tab==='trims'?a:[],q:(p.get('q')||'').slice(0,80),show:['no','size'].includes(p.get('show'))?p.get('show'):''};
   }
+  if(tab==='fill')return _PLIB_FILL.includes(a[0])?{tab,a}:{tab:'missing',a:[]};
   return tab&&tab!=='products'&&Object.keys(_PLIB_TABS).includes(tab)?{tab,a,by:new URLSearchParams(m[2]||'').get('by')||''}:{tab:'products',a:[],f:_plibFrom(m[2])};
 }
+// The products of a list, in its order: "Next product" follows it.
+function _plibListed(r){
+  const M=_plibModel(),L=r.tab==='missing'?_plibMiss(M,r.a[0]):r.tab==='approve'?_plibToApprove(M):r.tab==='products'?_plibFind(M).L:_plibMiss(M);return L.map(i=>i.id);
+}
+const _plibMiss=(M,k)=>_plibBest(M.items.filter(i=>i.miss.length&&(!k||i.miss.includes(k)))).sort((a,b)=>k?0:!a.need-!b.need);
 const _plibQ=()=>_plib.r.tab==='trims'?_plib.r.q||'':_plib.f.q;   // what the search box says
 function _plibOpen(r){   // what the address says is now on screen
+  const was=_plib.r;
+  if(r.tab==='p'&&was.tab!=='p'&&was.tab!=='new'&&_plib.h){_plib.back=_plib.h;_plib.list=_plibD&&_plibD.art?_plibListed(was):null;}   // where Back and "Next product" go
+  if(r.tab==='fill'&&was.tab!=='p'&&was.tab!=='fill')_plib.q=null;   // coming back from a product goes on where it was
   _plib.r=r;_plib.h=location.hash;if(r.f)_plib.f=r.f;
   _plib.one.forEach(c=>{if(c!==r.a[0]&&!_plibDrafts()[c])_plib.one.delete(c);});   // the choice belongs to one product and its unsaved changes
   const q=document.getElementById('plib-q');if(q&&q.value!==_plibQ())q.value=_plibQ();
