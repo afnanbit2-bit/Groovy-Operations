@@ -1312,3 +1312,9 @@
 ### Next
 - Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
+
+## Second check on payslips (27 Dec 2026, branch claude/project-thread-tup518, sw v538; NOT pushed)
+- Decision (Ammar): Mustafa prepares, Afnan/Ammar checks, Mustafa marks paid. Status gate only; fields checkedBy/ByName/At/Net; statuses unchanged.
+- Files: js/hrm.js (_canCheckPayslips, _payCheckGate, guard in _payMarkPaidTx), js/payroll-individual.js (pindCheck, pindCheckSelected, clear on unapprove/save, Pay selected skip), js/payslip-screen.js, css/main.css (.pind-tag*), index.html ?v=, sw.js v538; portal: stores/payrollWriter.ts, stores/payroll.ts, PayslipDialog.vue, Payroll.vue, data/registry.ts, data/devFixtures.ts, styles/portal.css.
+- Gotcha: portal registry rejects unregistered fields ("field not registered"); the dev owner is afnan, dev manager is mustafa. Rules NOT changed, so the gate is app-side only.
+- Gotcha: older payroll suites run with the gate off (tests/harness.js payCheckGate); new tests turn it on.
