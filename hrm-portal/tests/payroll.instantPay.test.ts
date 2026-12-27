@@ -17,11 +17,11 @@ async function settle(n = 6) {
 }
 const click = async (sel: string) => { q(sel)!.click(); await settle() }
 const set = async (sel: string, v: string) => { const e = q(sel) as HTMLInputElement; e.value = v; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); await settle() }
-const SLIP = 'monthly_2026-11-01_EMP-0043'
+const SLIP = 'monthly_2026-11-01_EMP-0044'
 async function openHira(f: FakeAdapter) {
   await boot({ role: 'owner', path: '/payroll?tab=history', adapter: f })
   await settle()
-  qa('[data-slip]').find((r) => /Hira Siddiqui/.test(r.textContent || '') && /Approved/.test(r.textContent || ''))!.click()
+  qa('[data-slip]').find((r) => /Omar Farooq/.test(r.textContent || '') && /Approved/.test(r.textContent || ''))!.click()
   await settle()
   await click('[data-act=markpaid]')
   await set('#pf-by', 'Afnan')

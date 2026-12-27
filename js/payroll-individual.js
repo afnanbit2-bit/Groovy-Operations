@@ -4,7 +4,7 @@
    name is prefixed pind / _pind / PIND (all classic scripts share one global scope).
 
    Loaded after js/hrm.js and js/payroll-core.js; every call into them happens at CALL time only. It calls these hrm.js helpers:
-   _canViewPayroll, _canManagePayslips, _payMarkPaidTx, _payResultNotes, _payPeriodOf, _payDocPeriod, _paySamePeriod, _payOverlap,
+   _canViewPayroll, _canManagePayslips, _canCheckPayslips, _payCheckGate, _payMarkPaidTx, _payResultNotes, _payPeriodOf, _payDocPeriod, _paySamePeriod, _payOverlap,
    _payPaidOverlaps, _payOverlapSlipIds, _paySlipId, _payRunId, _payCycleOf, _payTodayPkt, _payDayNum, _computeAttendanceRange,
    _isProvisionalJoinDate, _provisionalJoinDateValue, _hrmEsc, _hrmFmtPKR, and the pcore* functions of js/payroll-core.js.
 
@@ -24,6 +24,7 @@
      pindSaveSlip(empId,periodStart,input,{approve,expectedRev,cycle,seen})   cycle: the cycle of the payslip shown (refused 'cycle-changed' when
                                                                        it is not the person's current one); seen: pcoreSeenOf(what the approver saw)
      pindApprove(slipId,{expectedRev})   pindUnapprove(slipId,{expectedRev})
+     pindCheck(slipId,{expectedRev,seen:{netPayable}})   second check on an APPROVED payslip (afnan/ammar, never the approver); pindMarkPaid refuses an unchecked one
      pindMarkPaid(slipId,{paidOn,handedOverBy,skipVariable})        (calls hrm.js _payMarkPaidTx with requireApproved)
      pindPaySelected(rows,{paidOn,handedOverBy})                    rows: [{employeeId}] (or employee id strings)
    PHASE C. With js/payroll-policy.js loaded, a save makes the payslip with ctx.deductionPolicy + ctx.carryIn (_pindDedCtx: the shortfall the
@@ -413,6 +414,7 @@ async function _pindSave(empId,periodStart,input,opts){
     }
     const d=Object.assign({},r);
     if(approve){d.status='approved';d.approvedBy=session.u;d.approvedByName=session.name;d.approvedAt=now;}
+    if(live&&live.checkedBy)_pindClearCheck(d,now);       // saving returns the payslip to a draft: the second check goes with it
     tx.set(ref,_pindClean(d));
     return{doc:d,created:!live};
   });
@@ -516,6 +518,49 @@ async function _pindApprove(slipId,opts){
   await _pindLog('Payslip approved',((m&&m.employeeName)||slipId)+' · '+((m&&(_payDocPeriod(m)||{}).label)||''));
   return{ok:true,code:'ok',message:'Approved.',id:slipId,rev:patch.rev,status:'approved'};
 }
+// ── second check ────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Wherever approval is cleared or a save returns a payslip to a draft, the check goes too, and the history says so (a status gate only: no money moves).
+function _pindClearCheck(d,now){
+  d.checkedBy=null;d.checkedByName=null;d.checkedAt=null;d.checkedNet=null;
+  const by=(typeof session!=='undefined'&&session&&session.name)||'';
+  d.manualAdjustments=(Array.isArray(d.manualAdjustments)?d.manualAdjustments:[]).concat([{by,at:now,reason:'check cleared',changes:{}}]);
+  return d;
+}
+function _pindCanCheck(){return typeof _canCheckPayslips==='function'&&!!_canCheckPayslips();}
+async function pindCheck(slipId,opts){
+  try{return await _pindCheck(slipId,opts||{});}
+  catch(e){return _pindFail(e);}
+}
+/* Check an APPROVED payslip: afnan or ammar only, never the person who approved it, never twice. What the checker saw (opts.seen.netPayable, else this
+   page's copy) must still be the net pay on the server, or nothing is checked and the screen shows the new figures. Records who, when and the net seen. */
+async function _pindCheck(slipId,opts){
+  if(!_pindCanCheck())return _pindNo('forbidden','Only Afnan or Ammar can check a payslip.');
+  if(_pindOffline())return _pindNo('offline','You are offline. A payslip can only be checked with a connection.');
+  const mem=allPayslips.find(s=>s&&s._id===slipId);
+  if(!mem)return _pindNo('missing','This payslip was not found. Reload the page.');
+  const seenNet=(opts.seen&&opts.seen.netPayable!==undefined)?Number(opts.seen.netPayable):Number(mem.netPayable);
+  const ref=doc(db,'payslips',slipId);
+  const patch=await runTransaction(hdb,async tx=>{
+    const sn=await tx.get(ref);
+    if(!sn.exists())throw _pindErr('missing','This payslip no longer exists. Reload the page.');
+    const live=sn.data();
+    if(live.status==='paid')throw _pindErr('already-paid','This payslip is already paid.');
+    if(live.status!=='approved')throw _pindErr('not-approved','Only an approved payslip can be checked.');
+    if(live.checkedBy)throw _pindErr('already-checked','This payslip is already checked.');
+    if(live.approvedBy&&live.approvedBy===session.u)throw _pindErr('same-person','Someone else must check this: you approved it.');
+    const rev=Number(live.rev)||0;
+    if(opts.expectedRev!==undefined&&opts.expectedRev!==null&&Number(opts.expectedRev)!==rev)throw _pindErr('stale','This payslip was changed since you opened it. Reload it and try again.');
+    if(Number(live.netPayable)!==seenNet)throw _pindErr('changed','The net pay is not what you saw. Reload the payslip and look again.');
+    const now=Date.now();
+    const p={checkedBy:session.u,checkedByName:session.name,checkedAt:now,checkedNet:Number(live.netPayable),rev:rev+1,updatedBy:session.u,updatedAt:now,
+      manualAdjustments:(Array.isArray(live.manualAdjustments)?live.manualAdjustments:[]).concat([{by:session.name,at:now,reason:'checked',changes:{}}])};
+    tx.update(ref,p);
+    return p;
+  });
+  const m=_pindMemPatch(slipId,patch);
+  await _pindLog('Payslip checked',((m&&m.employeeName)||slipId)+' · '+((m&&(_payDocPeriod(m)||{}).label)||''));
+  return{ok:true,code:'ok',message:'Checked.',id:slipId,rev:patch.rev,status:'approved'};
+}
 async function pindUnapprove(slipId,opts){
   try{return await _pindUnapprove(slipId,opts||{});}
   catch(e){return _pindFail(e);}
@@ -535,6 +580,7 @@ async function _pindUnapprove(slipId,opts){
     const now=Date.now();
     const p={status:'draft',approvedBy:null,approvedByName:null,approvedAt:null,rev:rev+1,updatedBy:session.u,updatedAt:now,
       manualAdjustments:(Array.isArray(live.manualAdjustments)?live.manualAdjustments:[]).concat([{by:session.name,at:now,reason:'unapproved',changes:{}}])};
+    if(live.checkedBy)_pindClearCheck(p,now);
     tx.update(ref,p);
     return p;
   });
@@ -684,6 +730,34 @@ function _pindEarliestDue(empId){
   const row=plan.periods.find(r=>r.state==='due')||null;
   return{emp,plan,row};
 }
+// Check the approved, unchecked payslips of the chosen people (afnan/ammar). Each one is its own transaction (pindCheck); the ones that cannot be checked are named.
+async function pindCheckSelected(rows){
+  try{
+    const out={ok:true,code:'ok',checked:[],skipped:[],failed:[]};
+    if(!_pindCanCheck())return Object.assign(out,{ok:false,code:'forbidden',message:'Only Afnan or Ammar can check a payslip.'});
+    const ids=[];
+    (Array.isArray(rows)?rows:[]).forEach(r=>{const id=typeof r==='string'?r:(r&&(r.employeeId||r.id));if(id&&ids.indexOf(id)<0)ids.push(id);});
+    for(const empId of ids){
+      const found=_pindEarliestDue(empId);
+      const name=(found.emp&&found.emp.name)||empId;
+      const skip=(reason,code,slipId)=>out.skipped.push({id:slipId||empId,employeeId:empId,name,reason,code});
+      const slip=found.row&&found.row.slip;
+      if(!slip){skip('no payslip yet','no-slip');continue;}
+      if(slip.status!=='approved'){skip('not approved yet','not-approved',slip._id);continue;}
+      if(slip.checkedBy){skip('already checked','already-checked',slip._id);continue;}
+      const r=await pindCheck(slip._id,{seen:{netPayable:slip.netPayable}});
+      if(r.ok)out.checked.push({id:slip._id,employeeId:empId,name});
+      else if(r.code==='same-person'||r.code==='already-checked'||r.code==='changed'||r.code==='stale'||r.code==='already-paid'||r.code==='not-approved')skip(r.message,r.code,slip._id);
+      else out.failed.push({id:slip._id,employeeId:empId,name,code:r.code,message:r.message});
+    }
+    const parts=[out.checked.length+' checked'];
+    const left=out.skipped.concat(out.failed);
+    if(left.length)parts.push(left.length+' skipped: '+left.map(x=>x.name+' ('+(x.reason||x.message||x.code)+')').join('; '));
+    out.message=parts.join(' · ');
+    _pindToast(out.message,left.length>0);
+    return out;
+  }catch(e){return Object.assign(_pindFail(e),{checked:[],skipped:[],failed:[]});}
+}
 async function pindPaySelected(rows,opts){
   try{
     opts=opts||{};
@@ -704,9 +778,10 @@ async function pindPaySelected(rows,opts){
       const slip=found.row.slip;
       if(!slip){skip('no payslip yet for '+found.row.period.label+' — open it, save and approve it','no-slip');continue;}
       if(slip.status!=='approved'){skip('not approved yet for '+found.row.period.label,'not-approved',slip._id);continue;}
+      {const g=_payCheckGate(slip);if(g){skip(g.short,g.code,slip._id);continue;}}      // second check: not checked yet, or the net moved since
       const r=await _pindPayCore(slip._id,{paidOn:pre.paidOn,handedOverBy:pre.handedOverBy,skipVariable:true});
       if(r.ok)out.paid.push({id:slip._id,employeeId:empId,name,net:(r.slip&&r.slip.netPayable)||0,notes:r.notes||[]});
-      else if(r.code==='already-paid'||r.code==='overlap'||r.code==='variable'||r.code==='balance-changed'||r.code==='carry-changed'||r.code==='earlier-unpaid'||r.code==='loan-changed'||r.code==='paid-before-period'||r.code==='busy'||r.code==='not-approved')
+      else if(r.code==='already-paid'||r.code==='overlap'||r.code==='variable'||r.code==='balance-changed'||r.code==='carry-changed'||r.code==='earlier-unpaid'||r.code==='loan-changed'||r.code==='paid-before-period'||r.code==='busy'||r.code==='not-approved'||r.code==='not-checked'||r.code==='check-stale')
         skip(r.code==='variable'?'loan installment not entered':r.code==='busy'?'already being paid':(r.short||r.message),r.code,slip._id);
       else out.failed.push({id:slip._id,employeeId:empId,name,code:r.code,message:r.message});
     }
@@ -828,14 +903,20 @@ async function pindRenderDue(host){
   const bar=_pindEl('div','pind-bar');
   const selApproved=_pindEl('button','pind-btn pind-btn-quiet','Select approved',{type:'button',id:'pind-select-approved'});
   const payBtn=_pindEl('button','pind-btn pind-btn-primary','Pay selected',{type:'button',id:'pind-pay-selected'});
+  const canCheck=_pindCanCheck();
+  const checkBtn=_pindEl('button','pind-btn','Check selected',{type:'button',id:'pind-check-selected'});      // afnan/ammar only
+  const needsCheck=r=>!!(r.row.slip&&r.row.slip.status==='approved'&&!r.row.slip.checkedBy);
   const form=_pindEl('div','pind-form',null,{id:'pind-pay-form'});
   let vis=rows;                                        // the rows on screen right now: Select approved and Pay selected act on THESE and nothing else
   const sync=()=>{
     const n=_pindSel.size;
     payBtn.textContent='Pay selected'+(n?' ('+n+')':'');
     if(!canPay||!n)payBtn.setAttribute('disabled','disabled');else payBtn.removeAttribute('disabled');
+    const nc=vis.filter(r=>_pindSel.has(r.emp._id)&&needsCheck(r)).length;
+    checkBtn.textContent='Check selected ('+nc+')';
+    if(!nc)checkBtn.setAttribute('disabled','disabled');else checkBtn.removeAttribute('disabled');
   };
-  if(canPay){bar.appendChild(selApproved);bar.appendChild(payBtn);}
+  if(canPay){bar.appendChild(selApproved);if(canCheck)bar.appendChild(checkBtn);bar.appendChild(payBtn);}
   wrap.appendChild(bar);
   wrap.appendChild(form);
   const listHost=_pindEl('div','pind-listhost');
@@ -879,6 +960,10 @@ async function pindRenderDue(host){
       const st=slip?(slip.status==='approved'?'approved':'draft'):'none';
       const sc=_pindEl('div','pind-c pind-c-state');
       sc.appendChild(_pindEl('span','pind-chip pind-chip-'+st,st==='none'?'No payslip yet':st==='draft'?'Draft':'Approved'));
+      if(st==='approved'){                                   // second check: an outlined tag beside the chip, not another chip colour
+        if(slip.checkedBy)sc.appendChild(_pindEl('span','pind-tag pind-tag-checked','Checked by '+(slip.checkedByName||slip.checkedBy)));
+        else sc.appendChild(_pindEl('span','pind-tag pind-tag-wait','Waiting for check'));
+      }
       tr.appendChild(sc);
       const oc=_pindEl('div','pind-c pind-c-open');
       const ob=_pindEl('button','pind-btn','Open',{type:'button'});
@@ -896,6 +981,13 @@ async function pindRenderDue(host){
     paint();
   });
   payBtn.addEventListener('click',()=>_pindOpenPayForm(form,vis));
+  checkBtn.addEventListener('click',async()=>{
+    const chosen=vis.filter(r=>_pindSel.has(r.emp._id)&&needsCheck(r));
+    if(!chosen.length)return;
+    checkBtn.setAttribute('disabled','disabled');
+    await pindCheckSelected(chosen.map(r=>({employeeId:r.emp._id})));
+    _pindRepaint();
+  });
   paint();
   if(typeof paySearchRefocus==='function')paySearchRefocus(focusMark);
 }

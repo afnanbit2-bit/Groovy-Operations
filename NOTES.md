@@ -1340,3 +1340,9 @@
 
 ## Job notes row wraps at 360px (27 Dec 2026, sw v541)
 - js/embellishments.js notes row: `flex-wrap:wrap`, input `flex:1 1 160px;min-width:0`. Measured 360/1280, light/dark: no sideways scroll, Send inside the screen. Test: tests/job-notes-row-layout.test.js (source check). Shots: /mnt/project-files/qc-rights-test/shots2/.
+
+## Second check on payslips (27 Dec 2026, branch claude/project-thread-tup518, sw v538; NOT pushed)
+- Decision (Ammar): Mustafa prepares, Afnan/Ammar checks, Mustafa marks paid. Status gate only; fields checkedBy/ByName/At/Net; statuses unchanged.
+- Files: js/hrm.js (_canCheckPayslips, _payCheckGate, guard in _payMarkPaidTx), js/payroll-individual.js (pindCheck, pindCheckSelected, clear on unapprove/save, Pay selected skip), js/payslip-screen.js, css/main.css (.pind-tag*), index.html ?v=, sw.js v538; portal: stores/payrollWriter.ts, stores/payroll.ts, PayslipDialog.vue, Payroll.vue, data/registry.ts, data/devFixtures.ts, styles/portal.css.
+- Gotcha: portal registry rejects unregistered fields ("field not registered"); the dev owner is afnan, dev manager is mustafa. Rules NOT changed, so the gate is app-side only.
+- Gotcha: older payroll suites run with the gate off (tests/harness.js payCheckGate); new tests turn it on.

@@ -7663,6 +7663,9 @@ body.pd-fullscreen .topbar,body.pd-fullscreen #sidebar,body.pd-fullscreen #mob-n
 .pind-chip-blocked::before{content:"!\00a0"}
 .pind-chip-upcoming{background:var(--soft);color:var(--muted)}
 .pind-chip-upcoming::before{content:"\25CB\00a0"}
+.pind-tag{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:6px;font-size:12px;font-weight:600;line-height:1.4;background:transparent;border:1px solid var(--border);color:var(--text);overflow-wrap:anywhere}
+.pind-tag-wait{border-style:dashed;border-color:var(--accent-warning);color:var(--accent-warning)}
+.pind-tag-checked{border-color:var(--text);color:var(--text)}
 .pind-listhost{min-width:0}
 .pind-wrap>.pind-searchbar{margin-bottom:0}
 /* the name search box shared by Due, All staff, History and the Period sheet (js/hrm.js paySearchBox) */
