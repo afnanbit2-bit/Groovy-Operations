@@ -4,7 +4,8 @@
 const _powLib=typeof module!=='undefined'&&module.exports?Object.assign({},require('./por-core.js'),require('./po-flow.js')):null;   // node: the two rule files it stands on. On the page they are loaded already
 const _powStage=p=>(_powLib?_powLib.porStageOf:porStageOf)(p),_powMs=x=>(_powLib?_powLib.porMs:porMs)(x),_powFlow=p=>(_powLib?_powLib.poFlowState:poFlowState)(p,{passes:[]}).state;
 const PON_SZ=['XS','S','M','L','XL','2XL'];                                 // the sizes the cutting screen accepts
-const PON_WORK=[['printing','Printing'],['embroidery','Embroidery'],['dye','Garment dye']];
+const PON_WORK=[['printing','Printing','Asghar Printing'],['embroidery','Embroidery','Nisa Embroidery'],['sublimation','Sublimation','Aqib Sublimation'],['dye','Garment dye','Febknit']];   // key, name, usual vendor
+const PON_JOBS=['printing','embroidery','sublimation'];                     // the vendor jobs between cutting and stitching, in their usual order
 const PON_TEST=[70,100,150];                                                // the first PO of a product is a test run
 const PON_CAP=PON_TEST[PON_TEST.length-1];
 const PON_NOTE=600,PON_NOTE_LINES=12;                                      // a note this long still prints at a size the floor can read (js/print-engine.js, 'po-draft')
@@ -12,7 +13,7 @@ const PON_BIG=1000;                                                         // m
 const POW_LAYER=8;                                                          // the most pieces, all sizes together, in ONE layer of fabric
 const _POW_STD={XS:1,S:1,M:2,L:2,XL:1,'2XL':1};                              // the ratio when nothing is known: 1:2:2:1 for S to XL
 const PON_PRIO={urgent:'Urgent',high:'High',normal:'Normal'},PON_REASON={restock:'Restock',new_drop:'New drop'};
-const PON_NEXT=[['New PO'],['Cutting bundles'],['Printing, embroidery','printing','embroidery'],['Rebundle and check','printing','embroidery'],['Stitching'],['Garment dye labels','dye'],['QC'],['Warehouse']];
+const PON_NEXT=[['New PO'],['Cutting bundles'],['Vendor jobs',...PON_JOBS],['Rebundle and check',...PON_JOBS],['Stitching'],['Garment dye labels','dye'],['QC'],['Warehouse']];
 
 /* ── the cutting ratio: pieces of each size in one layer x layers = pieces ── */
 const _powAll=r=>Object.values(r).reduce((a,b)=>a+b,0);
@@ -61,7 +62,7 @@ const _ponNum=v=>/^\d+$/.test(String(v==null?'':v).trim())?Number(v):0;     // a
 const _ponSum=z=>PON_SZ.reduce((n,k)=>n+_ponNum(z&&z[k]),0);
 const _ponNew=()=>'pon-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 function ponBlank(id){   // one form. tryId is made when the form starts: it says which PO came from it, also when the answer was lost
-  return{v:1,tryId:id||_ponNew(),tried:[],code:'',last:'',name:'',type:'production',reason:'restock',over:'',ratio:{},layers:'',total:'',typed:'',sizes:{},loose:false,moved:'',big:0,prio:'normal',was:'',fab:'',colour:'',fab2:'',colour2:'',roll:'',work:{},none:false,due:'',notes:'',
+  return{v:1,tryId:id||_ponNew(),tried:[],code:'',last:'',name:'',type:'production',reason:'restock',over:'',ratio:{},layers:'',total:'',typed:'',sizes:{},loose:false,moved:'',big:0,prio:'normal',was:'',fab:'',colour:'',fab2:'',colour2:'',roll:'',work:{},order:[],none:false,due:'',notes:'',
     fin:'',pics:[],chart:'',mades:null,seas:null,only:{},
     sug:null,from:null,edit:'',ver:0,dirty:false,on:false,
     before:null,made:false,clash:null,okay:[],owe:[]};
@@ -117,12 +118,20 @@ function ponBig(S,sug){
   return[`${t.toLocaleString('en-US')} pieces. Is that right?`,sug&&t>3*sug?`The app suggests ${sug}. This is more than 3 times that.`:`This is more than ${PON_BIG.toLocaleString('en-US')} pieces on one PO.`,'Yes, it is right'];
 }
 const powSample=p=>!!p&&p.poType==='sample';                               // a sample is never the first or last PO of its product, and never on order
+/* The extra work of a saved PO: {printing:true}. null when the PO does not say (older than its job copies). They have no sublimation, so that is read from the PO's work. */
+const ponWorkOf=p=>p&&p.jobCopies?Object.fromEntries(Object.entries({printing:p.jobCopies.printing,embroidery:p.jobCopies.embroidery,sublimation:p.work&&p.work.sublimation,dye:p.jobCopies.washing}).filter(x=>x[1]).map(([k])=>[k,true])):null;
+/* The vendor jobs of the form in the order the pieces travel: [{kind, vendor}]. S.order: the order chosen here, S.own.jobs: what a draft was saved with. A draft keeps its vendors. */
+function ponJobs(S,F){
+  const own=S.edit&&S.own&&S.code===S.editCode&&S.own.jobs||[],w=F&&F.raw&&F.raw.work||{};
+  return[...new Set([...S.order||[],...PON_JOBS])].filter(k=>S.work[k]).map(kind=>({kind,vendor:(own.find(j=>j.kind===kind)||w[kind]||{}).vendor||PON_WORK.find(x=>x[0]===kind)[2]}));
+}
+const _ponWorkText=(jobs,w)=>[...jobs.map(j=>j.kind),...PON_WORK.map(x=>x[0])].filter((k,i,l)=>w&&w[k]&&l.indexOf(k)===i).map(k=>PON_WORK.find(x=>x[0]===k)[1]);
 /* What the form needs to know about one product. it: a row of the library's list. o: {pos: the POs were read, now, not: the PO that is being changed}. */
 function ponFacts(it,o){   // raw: what is saved in the library, null when the product is not in it. miss: what is still missing there, of the details that this form can ask
   const a=it.a||{},all=it.mine.filter(p=>(p.fbKey||p.id)!==o.not),mine=all.filter(p=>!powSample(p)),old=p=>p.flow!==2,done=p=>_powStage(p)==='completed'||p.poStatus==='complete';
   const seen=p=>Math.max(0,...[p.ts,p.createdAt,p.editedAt,p.releasedAt,p.cutAt,...Object.values(p.stages||{}).map(s=>s&&s.doneAt)].map(x=>_powMs(x)||0));
-  const from=mine[0],has=from&&from.jobCopies?{printing:from.jobCopies.printing,embroidery:from.jobCopies.embroidery,dye:from.jobCopies.washing}:null,unsure=!!(from&&from.embellishment&&from.embellishment.required)&&!(has&&(has.printing||has.embroidery));
-  const w=it.work||(has&&!unsure?Object.fromEntries(Object.entries(has).filter(x=>x[1])):null);
+  const from=mine[0],has=ponWorkOf(from),unsure=!!(from&&from.embellishment&&from.embellishment.required)&&!(has&&PON_JOBS.some(k=>has[k]));
+  const w=it.work||(unsure?null:has);
   const imgs=[...(a.images||[]),it.img].filter((u,i,l)=>/^https:\/\//.test(u||'')&&l.indexOf(u)===i),c=a.sizeChart;
   return{raw:it.gone?null:a,made:it.made,miss:(it.miss||[]).filter(PON_ASKS),id:it.id||it.code,po:it.po,code:it.code,name:it.name,colour:it.colour||it.name.split('|')[1]&&it.name.split('|')[1].trim()||'',imgs,retired:it.ret,fabs:a.fabricTypes||[],fab:(a.fabricTypes||[])[0]||it.po.fab||'',
     sizes:ponSizesOf(it.made),work:w,workFrom:it.work?'library':w?from.id:'',chart:c&&((c.rows||[]).length||c.img)?{img:c.img||'',rows:(c.rows||[]).filter(r=>r.m||Object.keys(r.v||{}).length)}:null,
@@ -139,8 +148,8 @@ function ponWith(S,F){
 }
 const _ponKey=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,''),_ponNil=v=>v==null||v===''||Array.isArray(v)&&!v.length;
 /* What this PO gives to the Product Library: {field: [what is there, what it becomes]}, only what is new or different, and nothing that is ticked "Only for this PO".
-   On a change of a draft only what was changed here counts. A sample gives a picture when there was none, and nothing else. vendor(k): the usual vendor of an extra work. */
-function ponLib(S,F,vendor){
+   On a change of a draft only what was changed here counts. A sample gives a picture when there was none, and nothing else. */
+function ponLib(S,F){
   const raw=F&&F.raw,out={},own=S.edit&&S.own&&S.code===S.editCode?S.own:null,put=(f,v)=>{if((_ponNil(raw[f])?'':_ponStr(raw[f]))!==_ponStr(v))out[f]=[raw[f]==null?null:raw[f],v];};if(!raw)return out;
   if(S.pics.length&&(S.type!=='sample'||F.bare))put('images',[...raw.images||[],...S.pics]);
   if(S.type==='sample')return out;
@@ -148,7 +157,7 @@ function ponLib(S,F,vendor){
   if(fab&&!S.only.fab&&!(own&&own.fabric===fab)&&!list.some(x=>_ponKey(x)===_ponKey(fab)))put('fabricTypes',[fab,...list.slice(1)]);
   if(col&&!S.only.col&&!(own&&(dye?own.finished:own.colour)===col)&&_ponKey(raw.colour)!==_ponKey(col))put('colour',col);
   if(S.mades&&S.mades.length&&S.mades.join()!==(F.made||[]).join())put('sizes',S.mades);
-  if((S.none||keys.length)&&!S.only.work&&!(own&&keys.join()===PON_WORK.map(x=>x[0]).filter(k=>own.work[k]).join())&&!(w&&Object.keys(w).sort().join()===[...keys].sort().join()&&keys.every(k=>w[k].vendor)))put('work',Object.fromEntries(keys.map(k=>[k,w&&w[k]&&w[k].vendor?w[k]:{vendor:vendor(k)}])));
+  if((S.none||keys.length)&&!S.only.work&&!(own&&keys.join()===PON_WORK.map(x=>x[0]).filter(k=>own.work[k]).join())&&!(w&&Object.keys(w).sort().join()===[...keys].sort().join()&&keys.every(k=>w[k].vendor)))put('work',Object.fromEntries(keys.map(k=>[k,w&&w[k]&&w[k].vendor?w[k]:{vendor:PON_WORK.find(x=>x[0]===k)[2]}])));
   if(S.chart)put('sizeChart',{img:S.chart,rows:raw.sizeChart&&raw.sizeChart.rows||[]});
   if(S.seas&&S.seas.length)put('seasons',S.seas);
   return out;
@@ -164,7 +173,7 @@ function ponFrom(S,F,k){
 const ponTold=S=>!!(S.notes.trim()||S.due||S.over||S.pics.length||S.chart||S.seas);                         // typed for this product only: another product empties it
 function ponPick(S,F){   // a product was chosen: its details come in, what was typed for an earlier product goes out
   if(S.last&&S.last!==F.code){Object.assign(S,{total:'',typed:'',sizes:{},ratio:{},layers:'',loose:false,moved:'',big:0,notes:'',due:'',fab2:'',colour2:'',pics:[],chart:'',mades:null,seas:null,only:{}});ponSet(S,'over','');}
-  Object.assign(S,{code:F.code,last:F.code,name:F.name,fab:F.fab,colour:F.colour,fin:F.colour,work:{},none:false,reason:F.first?'new_drop':'restock',sug:null,from:null});
+  Object.assign(S,{code:F.code,last:F.code,name:F.name,fab:F.fab,colour:F.colour,fin:F.colour,work:{},none:false,reason:F.first?'new_drop':'restock',sug:null,from:null,order:(F.last&&F.last.jobs||[]).map(j=>j.kind)});
   if(F.work){PON_WORK.forEach(([k])=>{if(F.work[k])S.work[k]=true;});S.none=!Object.keys(S.work).length;}
   if(S.work.dye)S.colour='';                                                 // F.colour is the finished colour; the fabric had another one before it was dyed
   return S;
@@ -204,7 +213,7 @@ function ponCheck(S,F,today){   // today: the day in Pakistan, YYYY-MM-DD
   if(!S.colour.trim())add('col',S.work.dye?'Enter the colour of the fabric before dyeing.':'Enter the fabric colour.','col');
   if(S.work.dye&&!own&&!S.fin.trim())add('fin','Enter the colour after dyeing.','fin');
   if(!S.fab2.trim()!==!S.colour2.trim())add('two',S.fab2.trim()?'Enter the colour of the second fabric.':'Enter the second fabric, or empty its colour.',S.fab2.trim()?'colour2':'fab2');
-  if(!S.none&&!PON_WORK.some(([k])=>S.work[k]))add('work','Tick the extra work, or "No vendor".','work');
+  if(!S.none&&!PON_WORK.some(([k])=>S.work[k]))add('work','Tick the extra work, or "None".','work');
   if(today&&S.due&&S.due<today)add('due','The due date is in the past. Choose a later day, or empty it.','due');
   const n=ponNoteBad(S);if(n)add('notes',n,'notes');
   return out;
@@ -229,19 +238,20 @@ function ponFields(S,F,x){
   const sizes=Object.fromEntries(PON_SZ.map(z=>[z,_ponNum(S.sizes[z])])),smp=S.type==='sample',w=Object.fromEntries(PON_WORK.map(([k])=>[k,S.work[k]===true]));
   return Object.assign({name:F.name,code:F.code,qty:_ponNum(S.total),sizes,ratio:S.loose?S.own.ratio:PON_SZ.map(z=>_ponNum(S.ratio[z])).join(':'),fabric:S.fab.trim(),colour:S.colour.trim(),finishedColour:w.dye?S.fin.trim():'',
     fabric2:S.fab2.trim()?{type:S.fab2.trim(),colour:S.colour2.trim()}:null,imgFront:F.imgs[0]||'',imgBack:F.imgs[1]||'',
-    jobCopies:{embroidery:w.embroidery,printing:w.printing,washing:w.dye},embellishment:x&&x.emb||{required:false},work:w,notes:S.notes.trim().slice(0,2000),
+    jobCopies:{embroidery:w.embroidery,printing:w.printing,washing:w.dye},embellishment:x&&x.emb||{required:false},work:w,jobs:ponJobs(S,F),notes:S.notes.trim().slice(0,2000),
     poType:S.type,reason:smp?'':S.reason,oversell:!smp&&S.over==='yes',priority:smp||S.over==='yes'?'urgent':S.prio,dueDate:S.due||'',sampleRoll:smp?S.roll.trim().slice(0,120):'',
     sizeChart:F.chart?{img:F.chart.img||'',rows:F.chart.rows.map(r=>({m:r.m,v:Object.fromEntries(Object.entries(r.v||{}).filter(([z])=>PON_SZ.includes(z)))}))}:null,
     suggestion:smp||S.reason!=='restock'?null:x&&x.sug||S.sug||null},S.loose?{}:{layers:_ponNum(S.layers)});
 }
-/* The embellishment part of a PO, in the shape the printing jobs read (js/embellishments.js): needed when printing or embroidery is ticked. Garment dye alone is not. */
-function ponEmb(w,F,r,rate){
-  if(!w.printing&&!w.embroidery)return{required:false};
-  const only=w.embroidery&&!w.printing?'embroidery':'',o=Object.assign({required:true,recipeId:null,articleCode:F.code,articleName:F.name,recipeStatus:'missing',recipeRequiredBefore:'pp_approval'},only?{processType:only}:{});   // without it the job would start as a rubber print
+/* The embellishment part of a PO, in the shape the printing jobs read (js/embellishments.js): needed when a vendor job is ticked. Garment dye alone is not.
+   The system makes one job for a PO: the print, else the first of the others (jobs: ponJobs); js/embellishments.js says on it which other jobs the PO needs. */
+function ponEmb(jobs,F,r,rate){
+  if(!jobs.length)return{required:false};
+  const has=k=>jobs.some(j=>j.kind===k),only=has('printing')?'':jobs[0].kind,o=Object.assign({required:true,recipeId:null,articleCode:F.code,articleName:F.name,recipeStatus:'missing',recipeRequiredBefore:'pp_approval'},only?{processType:only}:{});   // without it the job would start as a rubber print
   if(!r)return Object.assign(o,{rateMasterPreview:rate?{complexityTier:rate.complexityTier,ratePerPiece:rate.ratePerPiece}:null});
   Object.assign(o,{recipeId:r._id,articleName:r.articleName||F.name,recipeStatus:'draft'});
-  const p=r.printing||{},t=p.processTypes||[],fits=!only||t.includes('embroidery');   // the rate of a print is not the rate of an embroidery
-  return r.status!=='locked'?o:Object.assign(o,{recipeStatus:'locked',processType:only||t.find(x=>w.embroidery||x!=='embroidery')||'',complexityTier:fits&&p.complexityTier||1,ratePerPiece:fits&&p.ratePerPiece||0});
+  const p=r.printing||{},t=p.processTypes||[],fits=!only||t.includes(only);   // the rate of a print is not the rate of an embroidery
+  return r.status!=='locked'?o:Object.assign(o,{recipeStatus:'locked',processType:only||t.find(x=>!['embroidery','sublimation'].includes(x)||has(x))||'',complexityTier:fits&&p.complexityTier||1,ratePerPiece:fits&&p.ratePerPiece||0});
 }
 const _ponStr=v=>v==null||v===''?'':JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort()):x);
 const ponSame=(po,f)=>Object.keys(f).every(k=>k==='suggestion'||k==='embellishment'||_ponStr(po[k])===_ponStr(f[k]));
@@ -252,13 +262,13 @@ function ponFromPO(po){   // a draft PO back in the form
   const s=ponBlank(),f2=po.fabric2||{};
   Object.assign(s,{code:po.code,last:po.code,editCode:po.code,name:po.name,type:po.poType==='sample'?'sample':'production',reason:po.reason||'restock',over:po.poType==='sample'?'':po.oversell?'yes':'no',total:String(po.qty),
     sizes:Object.fromEntries(PON_SZ.filter(z=>po.sizes&&po.sizes[z]).map(z=>[z,String(po.sizes[z])])),prio:PON_PRIO[po.priority]?po.priority:'normal',was:po.oversell||po.poType==='sample'?'normal':'',fab:po.fabric||'',colour:po.colour||'',fin:po.finishedColour||'',fab2:f2.type||'',colour2:f2.colour||'',roll:po.sampleRoll||'',
-    work:Object.fromEntries(PON_WORK.filter(([k])=>po.work&&po.work[k]).map(([k])=>[k,true])),none:!PON_WORK.some(([k])=>po.work&&po.work[k]),due:po.dueDate||'',notes:po.notes||'',sug:po.suggestion||null,edit:po.fbKey||po.id,ver:po.sheetVersion,
-    own:{name:po.name,imgFront:po.imgFront||'',imgBack:po.imgBack||'',sizeChart:po.sizeChart||null,fabric:po.fabric||'',colour:po.colour||'',finished:po.finishedColour||'',ratio:po.ratio||'',notes:(po.notes||'').trim(),work:Object.fromEntries(PON_WORK.filter(([k])=>po.work&&po.work[k]).map(([k])=>[k,true])),sizes:PON_SZ.filter(z=>po.sizes&&po.sizes[z])}});
+    work:Object.fromEntries(PON_WORK.filter(([k])=>po.work&&po.work[k]).map(([k])=>[k,true])),order:(po.jobs||[]).map(j=>j.kind),none:!PON_WORK.some(([k])=>po.work&&po.work[k]),due:po.dueDate||'',notes:po.notes||'',sug:po.suggestion||null,edit:po.fbKey||po.id,ver:po.sheetVersion,
+    own:{name:po.name,imgFront:po.imgFront||'',imgBack:po.imgBack||'',sizeChart:po.sizeChart||null,fabric:po.fabric||'',colour:po.colour||'',finished:po.finishedColour||'',ratio:po.ratio||'',notes:(po.notes||'').trim(),jobs:po.jobs||[],work:Object.fromEntries(PON_WORK.filter(([k])=>po.work&&po.work[k]).map(([k])=>[k,true])),sizes:PON_SZ.filter(z=>po.sizes&&po.sizes[z])}});
   const r=String(po.ratio||'').split(':').map(_ponNum),laid=po.layers>0&&r.length===PON_SZ.length&&PON_SZ.every((z,i)=>r[i]*po.layers===_ponNum(po.sizes&&po.sizes[z]));
   return laid?ponLay(s,{ratio:Object.fromEntries(PON_SZ.map((z,i)=>[z,r[i]])),layers:po.layers}):ponLoose(s);
 }
 /* What the form keeps of a PO, so that a change whose answer was lost, or a notice that did not go out, can still be told. */
-const ponSlim=po=>({id:po.id,name:po.name,code:po.code,qty:po.qty,sizes:po.sizes,ratio:po.ratio||'',layers:po.layers||0,fabric:po.fabric,colour:po.colour,finishedColour:po.finishedColour||'',fabric2:po.fabric2||null,priority:po.priority,dueDate:po.dueDate||'',poType:po.poType,reason:po.reason||'',sampleRoll:po.sampleRoll||'',oversell:!!po.oversell,work:po.work,imgBack:po.imgBack||'',sizeChart:po.sizeChart||null,notes:po.notes||'',sheetVersion:po.sheetVersion});
+const ponSlim=po=>({id:po.id,name:po.name,code:po.code,qty:po.qty,sizes:po.sizes,ratio:po.ratio||'',layers:po.layers||0,fabric:po.fabric,colour:po.colour,finishedColour:po.finishedColour||'',fabric2:po.fabric2||null,priority:po.priority,dueDate:po.dueDate||'',poType:po.poType,reason:po.reason||'',sampleRoll:po.sampleRoll||'',oversell:!!po.oversell,work:po.work,jobs:po.jobs||null,imgBack:po.imgBack||'',sizeChart:po.sizeChart||null,notes:po.notes||'',sheetVersion:po.sheetVersion});
 const ponPrinted=po=>(po.printLog||[]).some(l=>l.stage==='draft');
 /* Somebody else saved the draft first. S.clash = the new version beside what is typed. */
 const ponClash=po=>({po:Object.assign({},po,{fbKey:po.fbKey||po.id,printLog:undefined,stages:undefined}),by:po.editedBy||po.createdBy||'Someone',ver:po.sheetVersion});
@@ -273,7 +283,7 @@ const ponUnseen=(l,S,F)=>l.filter(p=>p.flow===2&&p.tryId!==S.tryId&&(p.fbKey||p.
   &&![...F.open,...F.samples||[]].some(x=>x.id===p.id)&&!(S.okay||[]).includes(p.id));
 const _ponRatioOf=po=>{const r=String(po.ratio||'').split(':');return r.length===PON_SZ.length?r.filter(n=>_ponNum(n)).join(':'):po.ratio||'';},_ponTwo=po=>po.fabric2&&po.fabric2.type?[po.fabric2.type,po.fabric2.colour].filter(Boolean).join(', '):'';
 function ponChanges(was,f){   // in words, for the people who are told and for the log
-  const out=[],w=x=>PON_WORK.filter(([k])=>x&&x[k]).map(k=>k[1].toLowerCase()).join(' and ')||'none';
+  const out=[],w=(x,jobs)=>_ponWorkText(jobs||[],x).join(', ').toLowerCase()||'none';
   if(was.code!==f.code)out.push(`product ${was.code} to ${f.code}`);
   if(was.qty!==f.qty)out.push(`quantity ${was.qty} to ${f.qty}`);
   if(was.layers&&f.layers){   // ratio and layers say every size; without them the sizes are named
@@ -282,7 +292,7 @@ function ponChanges(was,f){   // in words, for the people who are told and for t
   [['fabric','fabric'],['colour',f.finishedColour||was.finishedColour?'fabric colour':'colour'],['finishedColour','finished colour'],['priority','priority'],['dueDate','due date'],['poType','PO type'],['reason','reason'],['sampleRoll','fabric roll']].forEach(([k,n])=>{if((was[k]||'')!==(f[k]||''))out.push(`${n} ${was[k]||'empty'} to ${f[k]||'empty'}`);});
   if(!!was.oversell!==f.oversell)out.push(f.oversell?'now for overselling':'no longer for overselling');
   if(_ponStr(was.fabric2)!==_ponStr(f.fabric2))out.push(`second fabric ${_ponTwo(was)||'none'} to ${_ponTwo(f)||'none'}`);
-  if(_ponStr(was.work)!==_ponStr(f.work))out.push(`extra work ${w(was.work)} to ${w(f.work)}`);
+  if(w(was.work)!==w(f.work))out.push(`extra work ${w(was.work,was.jobs)} to ${w(f.work,f.jobs)}`);else if(was.jobs&&w(was.work,was.jobs)!==w(f.work,f.jobs))out.push(`order of the jobs ${w(was.work,was.jobs)} to ${w(f.work,f.jobs)}`);
   if((was.notes||'')!==f.notes)out.push('notes');
   if(was.imgBack===''&&f.imgBack)out.push('back picture');if(was.sizeChart!==undefined&&_ponStr(was.sizeChart)!==_ponStr(f.sizeChart))out.push('size chart');
   return out;
@@ -290,7 +300,7 @@ function ponChanges(was,f){   // in words, for the people who are told and for t
 /* The last PO in a few words. Days and the slowest step only when that PO is finished and its times are known. */
 function ponRecipe(p){
   if(!p)return null;
-  const j=p.jobCopies||{},w=[['printing','printing'],['embroidery','embroidery'],['washing','garment dye']].filter(([k])=>j[k]).map(k=>k[1]).join(', '),st=p.stages||{};
+  const w=_ponWorkText(p.jobs||[],ponWorkOf(p)).join(', ').toLowerCase(),st=p.stages||{};
   const at=[['the start',_powMs(p.releasedAt)],...[['cutting','Cutting'],['bundling','Bundling'],['stitching','Stitching'],['printing','Printing'],['washing','Garment dye'],['qc','QC']].map(([k,n])=>[n,_powMs(st[k]&&st[k].doneAt)])].filter(x=>x[1]);
   let days=null,slow=null;
   if(_powStage(p)==='completed'&&at.length>1&&at[0][0]==='the start'){
@@ -370,6 +380,6 @@ function powPrefill(r,day){   // what the form opens with: the pieces only when 
 const powPoSig=l=>(l||[]).map(p=>[p.fbKey||p.id,p.code,p.name,p.flow,p.poStatus,p.currentStage,p.qty,p.cutAt?1:0,p.entryStartedAt?1:0,p.releasedAt?1:0,p.sheetVersion,p.poType].join()).join(';');
 const powOld=(at,now)=>at!=null&&now-at>864e5;                              // stock numbers of more than 24 hours
 
-if(typeof module!=='undefined'&&module.exports)module.exports={PON_SZ,PON_WORK,PON_TEST,PON_CAP,PON_PRIO,PON_REASON,PON_NEXT,PON_NOTE,PON_NOTE_LINES,PON_BIG,POW_LAYER,powLay,powLayers,powRatioText,powSplit,powFit,powFitOff,powFitSay,ponBlank,ponLocked,ponSet,ponSizesOf,ponCount,ponLay,ponRefit,ponLoose,ponTotal,ponSaid,ponBig,
+if(typeof module!=='undefined'&&module.exports)module.exports={PON_SZ,PON_WORK,PON_JOBS,ponWorkOf,ponJobs,PON_TEST,PON_CAP,PON_PRIO,PON_REASON,PON_NEXT,PON_NOTE,PON_NOTE_LINES,PON_BIG,POW_LAYER,powLay,powLayers,powRatioText,powSplit,powFit,powFitOff,powFitSay,ponBlank,ponLocked,ponSet,ponSizesOf,ponCount,ponLay,ponRefit,ponLoose,ponTotal,ponSaid,ponBig,
   ponFacts,PON_ASKS,ponWith,ponLib,ponFrom,ponTold,ponPick,ponCapped,ponCheck,ponNoteLen,ponRest,ponWarn,
   ponFields,ponEmb,ponSame,ponOwns,ponDraft,PON_STARTED,PON_OTHER,ponFromPO,ponOwnItem,ponKept,ponSlim,ponPrinted,ponClash,ponMoved,ponUnseen,powSample,powSmall,ponChanges,ponRecipe,ponSell,POW_SOON,POW_LEVELS,POW_TRAIN,powLate,powSuggest,powShow,powNoWhy,powWhy,powRowOf,powPrefill,powPoSig,powOld};

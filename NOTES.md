@@ -1390,3 +1390,17 @@
 ### Next
 - 27 Dec: full run 40566 pass. PR 238 (oversell) is in main and merged here.
 - Not checked: live data, a real upload to Cloudinary, a real phone, a paper print.
+
+## Vendor jobs in travel order, sublimation (28 Dec 2026, branch claude/project-thread-gv9usw, sw v543)
+### Decisions
+- Owner: after cutting a PO goes to its next job, printing, embroidery, sublimation; Aqib Sublimation does the sublimation; the draft sheet's barcode is for every later stage.
+- `pos.jobs` = `[{kind, vendor}]` in travel order, `[]` when none; garment dye only in `work.dye`. A changed order is a new sheet version. Old POs are not rewritten.
+- Barcode = the plain PO number, the same on every version.
+### Files touched
+- js/po-work-core.js (`PON_WORK` with vendors, `PON_JOBS`, `ponJobs`, `ponWorkOf`), js/po-new.js (`ponSheetWork`, `#pon-order`), js/print-engine.js (`po-draft` rows), js/embellishments.js (`_embCreateJob`, `_embMissingKinds`), css/workbench.css, index.html, sw.js; tests po-new, embellishment-jobs, e2e/po-new.
+### Gotchas
+- `jobCopies` has three keys only; sublimation is in `work` and `jobs`. One printing job for each PO; the others are said on it.
+### Next
+- js/po-entry.js (another thread) lists printing, embroidery and dye only: a sublimation PO reads "none" there; needs `poe.w_sublimation` in js/ph-i18n.js, better the list of `po.jobs`.
+- js/stock-calc.js and js/stock-plan-data.js count no making days for sublimation (+3 for the others).
+- js/product-library.js `_PLIB_WORK` has no sublimation yet; New PO works before and after.

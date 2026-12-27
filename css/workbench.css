@@ -219,6 +219,8 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 #pon-mz .pon-chips{margin-bottom:8px}
 .wb :is(#pon-mz,#pon-seas) .wb-chk{display:grid;grid-template-columns:repeat(var(--n,6),1fr)}
 #pon-seas{--n:3}
+.wb #pon-work{display:grid;grid-template-columns:10fr 11fr 12fr 13fr 7fr}   /* five words on one line */
+.wb #pon-work button{min-width:0;padding:0 4px;white-space:nowrap}
 .wb :is(#pon-mz,#pon-seas) .wb-chk button{min-width:0;padding:0 2px;white-space:nowrap}
 .pon-det [hidden]{display:none}
 #pon-p-qty>.wb-row>*{flex-basis:160px}
