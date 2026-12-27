@@ -3120,7 +3120,7 @@ function renderPrintingJobDetailPage(){
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:var(--green)" onclick="window.approvePP('${j._id}')">✓ Approve PP</button>
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:#dc2626" onclick="window.rejectPP('${j._id}')">✗ Reject PP</button>
         </div>`:''}
-        ${j.currentStage==='pp_approval'&&j.ppMode==='repeat_article'&&isQCWorker()&&!canApproveNewPP()?`<div style="display:flex;gap:6px">
+        ${j.currentStage==='pp_approval'&&j.ppMode==='repeat_article'&&canApproveRepeatPP()&&!canApproveNewPP()?`<div style="display:flex;gap:6px">
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:var(--green)" onclick="window.approvePP('${j._id}')">✓ Approve PP (Repeat)</button>
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:#dc2626" onclick="window.rejectPP('${j._id}')">✗ Reject PP</button>
         </div>`:''}
@@ -3134,7 +3134,7 @@ function renderPrintingJobDetailPage(){
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
     <div class="card" style="margin-bottom:0"><div class="card-title">Job Details</div>
       <div class="info-row"><span class="info-label">Stage</span><span style="font-weight:700">${JOB_STAGE_LABELS[j.currentStage]||j.currentStage}</span></div>
-      <div class="info-row"><span class="info-label">PP Mode</span><span>${j.ppMode==='new_article'?'New Article (high approval)':'Repeat Article (QC approval ok)'}</span></div>
+      <div class="info-row"><span class="info-label">PP Mode</span><span>${j.ppMode==='new_article'?'New Article (high approval)':'Repeat Article (approver list: Ammar/Afnan/Arfat/Mustafa/Shahmeer)'}</span></div>
       <div class="info-row"><span class="info-label">Assigned</span><span>${j.assignedTo||'—'}</span></div>
       <div class="info-row"><span class="info-label">Total Qty</span><span style="font-weight:700">${j.totalQty||'?'} pcs</span></div>
       <div class="info-row"><span class="info-label">Rate</span><span>Rs. ${j.ratePerPiece||'—'}/pc</span></div>
@@ -4542,7 +4542,7 @@ function _renderMyWorkInner(){
       ${ppJobs.map(j=>`<div class="work-card">
         <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span class="po-num">${_embEsc(j.poNumber||'—')}</span><span style="font-size:11px;font-weight:700;color:var(--text);background:var(--soft);padding:2px 7px;border-radius:8px">AWAITING PP APPROVAL</span></div>
         <div style="font-size:15px;font-weight:600">${_embEsc(j.articleCode||'—')} — ${_embEsc(j.articleName||'—')}</div>
-        <div style="font-size:13px;color:var(--muted);margin-top:2px">${j.totalQty||'?'} pcs · ${j.ppMode==='repeat_article'?'Repeat Article (QC can approve)':'New Article (needs owner)'}</div>
+        <div style="font-size:13px;color:var(--muted);margin-top:2px">${j.totalQty||'?'} pcs · ${j.ppMode==='repeat_article'?(canApproveRepeatPP()?'Repeat Article (you can approve)':'Repeat Article (awaiting approver)'):'New Article (needs owner)'}</div>
         <button class="mark-done-btn" style="width:auto;padding:8px 16px;margin-top:8px" onclick="window.openPrintingJob('${_embEsc(j._id)}')">Review PP Sample</button>
       </div>`).join('')}
       ${qcJobs.map(j=>`<div class="work-card">
