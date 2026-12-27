@@ -791,6 +791,7 @@ return isMustafa()
 && k.hasOnly(sp('status,approvedBy,approvedByU,approvedAt,startMonth,endMonth,policySnapshot,eligibility,override,gradeAtApproval,basisAmount,basisKind')))
 || (n.get('editedBy', '') == pbuyUser() && d.status == n.status
 && (k.hasOnly(['reason','notes','requestNote','editedAt','editedBy','editedByName']) && d.status in ['pending','active','paused']
+|| d.status in ['active','paused'] && k.hasOnly(['monthlyDeduction','calcInstallment','calcMonths','remainingBalance','termsHistory','editedAt','editedBy','editedByName']) && n.monthlyDeduction is int && n.monthlyDeduction >= 0 && n.get('calcInstallment', n.monthlyDeduction) == n.monthlyDeduction && n.get('calcMonths', 1) is int && n.get('calcMonths', 1) >= 1 && n.get('calcMonths', 1) <= 60 && n.remainingBalance is int && n.remainingBalance > 0 && n.remainingBalance <= d.get('totalAmount', n.remainingBalance) && n.monthlyDeduction <= n.remainingBalance
 || d.status == 'pending' && lnCalcCore(n) && k.hasOnly(sp('reason,requestNote,eligibility,calcInstallment,calcMonths,gradeAtApproval,principal,interestAmount,totalAmount,monthlyDeduction,totalMonths,basisAmount,basisKind,remainingBalance,editedAt,editedBy,editedByName')))))));
 }
 match /loans/{doc} {

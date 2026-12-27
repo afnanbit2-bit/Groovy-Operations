@@ -1,0 +1,127 @@
+{
+  "tool": "rules-publish",
+  "version": 2,
+  "mode": "publish",
+  "phase": "release",
+  "project": "groovy-gatepass",
+  "database": "(default)",
+  "status": "published",
+  "stop": null,
+  "exit": 0,
+  "startedAt": "2026-12-27T10:27:57.213Z",
+  "request": {
+    "id": "20261227-1030utc-ammar-loan-terms",
+    "source": "rules-publish-requests/20261227-1030utc-ammar-loan-terms.json @ 6c34fa73b4303931333fbf127cdb4179dbcd7837"
+  },
+  "who": "Ammar's Claude",
+  "what": "Loans: Mustafa may correct installment, months and balance of an approved loan",
+  "warnings": [
+    "[W] 2065:27 Ternary operator result if condition is true has a different type than if condition is false."
+  ],
+  "steps": [
+    "authenticated as rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+    "live: md5 756be312ff781392d56a98202db1b0c7, 142,537 B, projects/groovy-gatepass/rulesets/a82e7fba-4337-45b3-9f99-b14cee8db0e7, released 2026-12-26T12:52:51.318878Z, published by Afnan's Claude",
+    "rollback copy saved: ROLLBACK-live-20261227-1027utc-756be312.rules",
+    "edits applied: #1 at line 793",
+    "result: md5 8ff0cf2ba56cbf6ec0a7b0e60bde6d35, 143,096 B",
+    "match blocks: live 173, result 173, added 0, missing 0, waived 0",
+    "compiled size (calculated): live 252,075 B, result 253,141 B compiled against the 256,000 B cap",
+    "AST nodes: live 18,167, result 18,240, ceiling 19,300",
+    "live is the text of the preview; result equals the previewed md5 8ff0cf2ba56cbf6ec0a7b0e60bde6d35",
+    "compile test: no errors",
+    "ruleset created: projects/groovy-gatepass/rulesets/2c82e62d-5db6-4483-836a-d0777e8cf739",
+    "release updated -> projects/groovy-gatepass/rulesets/2c82e62d-5db6-4483-836a-d0777e8cf739",
+    "verified: live md5 8ff0cf2ba56cbf6ec0a7b0e60bde6d35 equals the deployed md5",
+    "no foreign ruleset was created since the base text was released"
+  ],
+  "kind": "patch",
+  "pin": null,
+  "expectedLiveMd5": null,
+  "expiresAt": "2026-12-28T10:23:13Z",
+  "lock": {
+    "session": "ammar",
+    "locks": [
+      {
+        "who": "Afnan's Claude",
+        "owner": "afnan",
+        "since": "2026-12-22T09:07:00.000Z",
+        "ageMin": 7281,
+        "fresh": false,
+        "mine": false
+      }
+    ],
+    "blocking": []
+  },
+  "serviceAccount": "rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+  "live": {
+    "md5": "756be312ff781392d56a98202db1b0c7",
+    "bytes": 142537,
+    "rulesetName": "projects/groovy-gatepass/rulesets/a82e7fba-4337-45b3-9f99-b14cee8db0e7",
+    "updateTime": "2026-12-26T12:52:51.318878Z",
+    "file": "ROLLBACK-live-20261227-1027utc-756be312.rules",
+    "source": "api",
+    "note": "Google, fetched by this run",
+    "publishedBy": "Afnan's Claude",
+    "nodes": 18167,
+    "compiledBytes": 252075
+  },
+  "maxNodes": 19300,
+  "patch": {
+    "edits": [
+      {
+        "index": 1,
+        "label": "loans: Mustafa corrects installment months balance",
+        "line": 793,
+        "removedBytes": 125,
+        "addedBytes": 684
+      }
+    ],
+    "transforms": [],
+    "equivalence": null
+  },
+  "candidate": {
+    "md5": "8ff0cf2ba56cbf6ec0a7b0e60bde6d35",
+    "bytes": 143096,
+    "source": "patch applied to live 756be312ff781392d56a98202db1b0c7",
+    "compiledBytes": 253141,
+    "nodes": 18240
+  },
+  "blocks": {
+    "liveCount": 173,
+    "candCount": 173,
+    "missing": [],
+    "waived": [],
+    "added": [],
+    "balanced": true,
+    "liveDepth": 0,
+    "candDepth": 0
+  },
+  "maxCompiled": 256000,
+  "diff": {
+    "added": 1,
+    "removed": 0
+  },
+  "preview": {
+    "resultMd5": "8ff0cf2ba56cbf6ec0a7b0e60bde6d35",
+    "liveMd5": "756be312ff781392d56a98202db1b0c7",
+    "computedAt": "2026-12-27T10:24:51.835Z",
+    "liveMoved": false,
+    "sameResult": true
+  },
+  "attempts": 1,
+  "compile": {
+    "issues": 1,
+    "errors": []
+  },
+  "createdRuleset": "projects/groovy-gatepass/rulesets/2c82e62d-5db6-4483-836a-d0777e8cf739",
+  "released": {
+    "md5": "8ff0cf2ba56cbf6ec0a7b0e60bde6d35",
+    "bytes": 143096,
+    "rulesetName": "projects/groovy-gatepass/rulesets/2c82e62d-5db6-4483-836a-d0777e8cf739",
+    "updateTime": "2026-12-27T10:28:08.478338Z"
+  },
+  "foreignRulesets": [],
+  "ledgerRow": "| 2026-12-27 10:28:08 | Ammar's Claude | 8ff0cf2ba56cbf6ec0a7b0e60bde6d35 | 143,096 | Loans: Mustafa may correct installment, months and balance of an approved loan (patch on live 756be312) | ROLLBACK-live-20261227-1027utc-756be312.rules |",
+  "message": "Published 8ff0cf2ba56cbf6ec0a7b0e60bde6d35 (143,096 B) at 2026-12-27T10:28:08.478338Z. Rollback file: ROLLBACK-live-20261227-1027utc-756be312.rules.",
+  "endedAt": "2026-12-27T10:28:09.201Z"
+}

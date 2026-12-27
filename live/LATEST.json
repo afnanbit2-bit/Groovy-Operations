@@ -1,8 +1,8 @@
 {
-  "md5": "756be312ff781392d56a98202db1b0c7",
-  "bytes": 142537,
-  "rulesetName": "projects/groovy-gatepass/rulesets/a82e7fba-4337-45b3-9f99-b14cee8db0e7",
-  "releasedAt": "2026-12-26T12:52:51.318878Z",
-  "seenAt": "2026-12-26T12:52:51.543Z",
-  "request": "20261226-1248utc-afnan-stdcosts2"
+  "md5": "8ff0cf2ba56cbf6ec0a7b0e60bde6d35",
+  "bytes": 143096,
+  "rulesetName": "projects/groovy-gatepass/rulesets/2c82e62d-5db6-4483-836a-d0777e8cf739",
+  "releasedAt": "2026-12-27T10:28:08.478338Z",
+  "seenAt": "2026-12-27T10:28:09.201Z",
+  "request": "20261227-1030utc-ammar-loan-terms"
 }

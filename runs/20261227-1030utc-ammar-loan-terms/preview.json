@@ -1,0 +1,30 @@
+{
+  "tool": "rules-publish",
+  "requestDigest": "99bb95c178c58bf3fabc69172d4707928922f985074a897197a97383be517bb1",
+  "requestId": "20261227-1030utc-ammar-loan-terms",
+  "kind": "patch",
+  "liveMd5": "756be312ff781392d56a98202db1b0c7",
+  "liveSource": "log-branch",
+  "liveNote": "NOT fetched now: the copy on branch rules-live-log, last seen live at 2026-12-26T12:52:51.543Z",
+  "resultMd5": "8ff0cf2ba56cbf6ec0a7b0e60bde6d35",
+  "resultBytes": 143096,
+  "nodes": {
+    "live": 18167,
+    "result": 18240
+  },
+  "compiledBytes": {
+    "live": 252075,
+    "result": 253141
+  },
+  "diff": {
+    "added": 1,
+    "removed": 0
+  },
+  "blocks": {
+    "added": [],
+    "waived": []
+  },
+  "pin": null,
+  "computedAt": "2026-12-27T10:24:51.835Z",
+  "expiresAt": "2026-12-28T10:23:13Z"
+}
