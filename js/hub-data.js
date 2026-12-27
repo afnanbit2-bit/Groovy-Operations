@@ -1,0 +1,128 @@
+/* Hub data (phase 1, EMULATOR ONLY): the Firestore backend of the Groups screen. ui-kit/src/logic/hub-data.js (createHubStore) holds the logic and talks to
+   the small backend object this file builds; this file holds every Firebase call of Hub, nothing else does.
+
+   THE NAMED DATABASE. One constant: HUBDB_DATABASE_ID = 'hub-db'. Nothing else in the app reads or writes it (the one emulator-only exception is in hubdbOpen).
+   SAFETY, in code, not by habit. hubdbOpen() refuses unless ALL of these hold: the page is in emulator mode (js/env.js sets that on a LOCAL host only),
+   the Firestore emulator host is this machine (127.0.0.1 or localhost) and the Firebase project id starts with `demo-` (a demo project can never be
+   a real one). There is no code path to the live hub-db in this phase: adding one is a separate, owner-approved change after the rules are published.
+   So on the real site hubdbOpen() throws and the screen falls back to its sample data. The emulator test (tests/hub-data-emulator.js) proves the refusals.
+
+   Who may do what is decided by the rules candidate (rules-candidates/hub-db/firestore.hub.rules), not here: membership is hub_groups/{gid}.members,
+   a message is created with a client-made id (a repeat is a refused update, so never a second message), a reaction is only the person's own key,
+   an author edits their own text and deletes within 15 minutes, a read marker is hub_groups/{gid}/reads/{person}.lastRead.
+
+   The Firebase functions are handed in (hubdbSdk: index.html puts them on window in the page; the node test hands in the same names from the web SDK),
+   so this file imports nothing and runs in both. Names are prefixed hubdb / HUBDB_ because every classic script shares one scope. */
+const HUBDB_DATABASE_ID = 'hub-db';
+const HUBDB_EMULATOR_RULES_DB = '(default)';   // emulator-only stand-in so the rules test can enforce rules (see hubdbOpen)
+const HUBDB_PAGE = 30;
+
+function hubdbHostOk(h) { return h === '127.0.0.1' || h === 'localhost'; }
+
+/* Opens (once per Firebase app) the hub-db handle, pointed at the emulator. Throws a plain Error when anything about the setup is not the local emulator. */
+const _hubdbHandles = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+function hubdbOpen(sdk, env) {
+  if (!sdk || !sdk.app || typeof sdk.getFirestore !== 'function' || typeof sdk.connectFirestoreEmulator !== 'function') throw new Error('hub-db: refused (no Firebase handle)');
+  if (!env || env.mode !== 'emulator') throw new Error('hub-db: refused (not the emulator)');
+  const f = env.firestore || {};
+  if (!hubdbHostOk(f.host) || !(Number(f.port) > 0)) throw new Error('hub-db: refused (the emulator host must be this machine)');
+  const pid = (sdk.app.options && sdk.app.options.projectId) || '';
+  if (pid.indexOf('demo-') !== 0) throw new Error('hub-db: refused (the project is not a demo- project)');
+  /* One exception, for the emulator only: the Firestore emulator (firebase-tools 13) enforces rules on the DEFAULT database only, never on a named one. The
+     rules test (tests/hub-data-emulator.js) therefore asks for the default database of its own demo- project (env.hubDatabase '(default)') so that the real
+     rules apply. Any other value is ignored; nothing but the emulator can get here. */
+  const useDefault = env.hubDatabase === HUBDB_EMULATOR_RULES_DB;
+  const cached = _hubdbHandles && _hubdbHandles.get(sdk.app);
+  if (cached) return cached;
+  const db = useDefault ? sdk.getFirestore(sdk.app) : sdk.getFirestore(sdk.app, HUBDB_DATABASE_ID);
+  sdk.connectFirestoreEmulator(db, f.host, Number(f.port));
+  if (_hubdbHandles) _hubdbHandles.set(sdk.app, db);
+  return db;
+}
+
+function hubdbMs(t) { return t && typeof t.toMillis === 'function' ? t.toMillis() : null; }
+function hubdbDoc(s) {
+  const d = s.data({ serverTimestamps: 'estimate' });
+  const pending = !!(s.metadata && s.metadata.hasPendingWrites);
+  return {
+    id: s.id, author: d.author || '', text: d.text || '', replyTo: d.replyTo || null,
+    createdAtMs: hubdbMs(d.createdAt) || Date.now(), reactions: d.reactions || {}, attachments: d.attachments || [],
+    kind: d.kind || 'text', fwd: d.fwd || null, editedAtMs: hubdbMs(d.editedAt), pending, _cursor: d.createdAt || null,
+  };
+}
+
+/* The backend for one signed-in person: `db` from hubdbOpen, `fs` the Firebase function bag, `me` the username (the part of the sign-in before @). */
+function hubdbBackend(db, fs, me) {
+  const msgs = (gid) => fs.collection(db, 'hub_groups', gid, 'messages');
+  const one = (gid, id) => fs.doc(db, 'hub_groups', gid, 'messages', id);
+  const onlineWatchers = new Set();
+  let net = true;
+  const tell = () => onlineWatchers.forEach((f) => { try { f(net && !(typeof navigator !== 'undefined' && navigator.onLine === false)); } catch (e) { /* a watcher must not break the rest */ } });
+  const winListeners = [];
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    const on = () => tell();
+    window.addEventListener('online', on); window.addEventListener('offline', on);
+    winListeners.push(['online', on], ['offline', on]);
+  }
+  return {
+    watchGroups(fn, onErr) {
+      const q = fs.query(fs.collection(db, 'hub_groups'), fs.where('members', 'array-contains', me));
+      return fs.onSnapshot(q, (snap) => fn(snap.docs.map((s) => { const d = s.data(); return { id: s.id, name: d.name || s.id, members: d.members || [] }; })), onErr);
+    },
+    watchMessages(gid, limit, fn, onErr) {
+      const q = fs.query(msgs(gid), fs.orderBy('createdAt', 'desc'), fs.limit(limit || HUBDB_PAGE));
+      return fs.onSnapshot(q, { includeMetadataChanges: true }, (snap) => fn({ docs: snap.docs.map(hubdbDoc), fromCache: !!snap.metadata.fromCache }), onErr);
+    },
+    async fetchOlder(gid, cursor, limit) {
+      const n = limit || HUBDB_PAGE;
+      const parts = [fs.orderBy('createdAt', 'desc')];
+      if (cursor) parts.push(fs.startAfter(cursor));
+      parts.push(fs.limit(n));
+      const snap = await fs.getDocs(fs.query(msgs(gid), ...parts));
+      return { docs: snap.docs.map(hubdbDoc), hasMore: snap.docs.length >= n };
+    },
+    watchRead(gid, fn, onErr) {
+      return fs.onSnapshot(fs.doc(db, 'hub_groups', gid, 'reads', me), (s) => fn(s.exists() ? hubdbMs(s.data().lastRead) : null), onErr);
+    },
+    setRead(gid, ms) { return fs.setDoc(fs.doc(db, 'hub_groups', gid, 'reads', me), { lastRead: fs.Timestamp.fromMillis(ms) }); },
+    send(gid, id, doc) {
+      const d = { author: me, text: doc.text || '', createdAt: fs.serverTimestamp(), kind: doc.kind || 'text', attachments: doc.attachments || [] };
+      if (doc.replyTo) d.replyTo = doc.replyTo;
+      if (doc.fwd) d.fwd = String(doc.fwd).slice(0, 80);
+      return fs.setDoc(one(gid, id), d);
+    },
+    async exists(gid, id) {
+      const s = await fs.getDoc(one(gid, id));
+      return s.exists() ? { author: s.data().author } : null;
+    },
+    react(gid, id, emoji) { return fs.updateDoc(one(gid, id), new fs.FieldPath('reactions', me), emoji ? emoji : fs.deleteField()); },
+    edit(gid, id, text) { return fs.updateDoc(one(gid, id), { text, editedAt: fs.serverTimestamp() }); },
+    remove(gid, id) { return fs.deleteDoc(one(gid, id)); },
+    watchOnline(fn) { onlineWatchers.add(fn); fn(net && !(typeof navigator !== 'undefined' && navigator.onLine === false)); return () => { onlineWatchers.delete(fn); }; },
+    /* For tests and for a "work offline" switch: Firestore's own network switch. Writes made while it is off wait in Firestore's queue and go out, once, when it is back. */
+    async setNetwork(up) { net = !!up; if (up) await fs.enableNetwork(db); else await fs.disableNetwork(db); tell(); },
+    close() { winListeners.forEach((p) => window.removeEventListener(p[0], p[1])); winListeners.length = 0; onlineWatchers.clear(); },
+  };
+}
+
+/* What the page asks for: a backend for the signed-in person, or null when hub-db may not be used here (then Hub shows its sample data). */
+function hubdbForPage(me) {
+  try {
+    const sdk = typeof window !== 'undefined' ? window.hubdbSdk : null;
+    const env = typeof window !== 'undefined' ? window.__GV_ENV : null;
+    if (!sdk || !me) return null;
+    const db = hubdbOpen(sdk, env);
+    return hubdbBackend(db, sdk, me);
+  } catch (e) { return null; }
+}
+
+/* The uploader the screen calls: uploadFile(file) -> Promise<{ url, name, size, type }>. In this phase there is NO real upload service wired (an open
+   decision for the owners, NOTES.md "Hub photos and files"), so the default refuses, honestly. The emulator test sets a fake with hubdbSetUploader. */
+let _hubdbUploader = null;
+function hubdbSetUploader(fn) { _hubdbUploader = typeof fn === 'function' ? fn : null; }
+function hubdbUploadFile(file) {
+  if (!_hubdbUploader) return Promise.reject(new Error('Photos and files are not set up yet.'));
+  return _hubdbUploader(file);
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { HUBDB_DATABASE_ID, hubdbOpen, hubdbBackend, hubdbForPage, hubdbSetUploader, hubdbUploadFile, hubdbHostOk };

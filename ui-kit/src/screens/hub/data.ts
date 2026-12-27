@@ -5,7 +5,10 @@ export type Photo = { kind: 'hoodie' | 'tee' | 'cargo' | 'jacket'; tone: string;
 export type CM = {
   id: string; a: string; t: string; day?: string; x?: string; q?: string; voice?: Voice; ph?: Photo[]; file?: [string, string]
   order?: string; card?: string; r?: [string, string[]][]; fwd?: string; sys?: boolean; agent?: string
+  // live data (logic/hub-data.js docToMsg): ms = server time, at = attachments metadata, ed = edited, st = 'sending' | 'failed', why = why it failed
+  ms?: number; at?: Att[]; ed?: boolean; st?: 'sending' | 'failed'; why?: string
 }
+export type Att = { name: string; type: string; size: number; url: string; w?: number; h?: number }
 export type Grp = { id: string; n: string; m: string[]; about: string; lastRead: string | null }
 export type Person = { n: string; r: string; i: string }
 
@@ -18,7 +21,11 @@ export const PEOPLE: Record<string, Person> = {
   raees: { n: 'Raees', r: 'Store manager', i: 'RA' }, faizan: { n: 'Faizan', r: 'QC, packing desk', i: 'FZ' },
   haris: { n: 'Haris', r: 'QC leader', i: 'HR' },
 }
-export const nm = (k?: string | null) => (k && PEOPLE[k]?.n) || 'Nobody yet'
+// Any sign-in name works, not only the sample people: an unknown one shows as its capitalised name with initials.
+const cap = (k: string) => k.charAt(0).toUpperCase() + k.slice(1)
+export const isAgentKey = (k: string) => /^ag(\d|-)/.test(k)   // 'ag1' (sample) and 'ag-<person>' (a post of kind agent)
+export const personOf = (k: string): Person => PEOPLE[k] ?? { n: cap(k.replace(/^ag-/, '')), r: '', i: cap(k.replace(/^ag-/, '')).slice(0, 2).toUpperCase() }
+export const nm = (k?: string | null) => (k && (PEOPLE[k]?.n ?? cap(k))) || 'Nobody yet'
 // short names for the header line and list previews; two people are called Mustafa, so the support one keeps an initial
 export const FIRST: Record<string, string> = { ...Object.fromEntries(Object.entries(PEOPLE).map(([k, p]) => [k, p.n.split(' ')[0]])), mamjad: 'Mustafa A.' }
 
@@ -139,3 +146,7 @@ export const NEEDS_YES = {
   ],
 }
 export const TODAY_CARDS = ['c1', 'c2', 'c3']
+
+export const firstOf = (k: string) => FIRST[k] ?? cap(k)
+// small written line under a group's name (only the four sample groups have one; real groups carry only a name and members)
+export const ABOUT: Record<string, string> = Object.fromEntries(GROUPS.map((g) => [g.id, g.about]))

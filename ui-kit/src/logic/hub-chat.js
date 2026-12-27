@@ -19,6 +19,7 @@ function sameRun(a, b, stopAt) {
   if (!isPersonMsg(a) || !isPersonMsg(b)) return false
   if (stopAt && b.id === stopAt) return false          // the "new messages" line always starts a fresh run
   if (a.a !== b.a) return false
+  if (a.st !== b.st && (a.st === 'failed' || b.st === 'failed')) return false      // a message that was not sent stands alone
   const d = minutesOf(b.t) - minutesOf(a.t)
   return Number.isFinite(d) && d >= 0 && d <= GROUP_WINDOW_MIN
 }
@@ -38,8 +39,8 @@ export function groupRuns(list, dividerId) {
  * @returns {{index:number,id:string,count:number}|null} */
 export function unreadDivider(list, lastReadId, me) {
   if (!lastReadId) return null
-  const at = list.findIndex(m => m.id === lastReadId)
-  if (at < 0) return null
+  const at = lastReadId === '^' ? -1 : list.findIndex(m => m.id === lastReadId)   // '^' = nothing read yet: from the very first message
+  if (at < 0 && lastReadId !== '^') return null
   let index = -1
   for (let i = at + 1; i < list.length; i++) if (isPersonMsg(list[i]) && list[i].a !== me) { index = i; break }
   if (index < 0) return null
@@ -52,7 +53,8 @@ export function unreadDivider(list, lastReadId, me) {
 export function previewOf(m, me, names) {
   if (!m) return ''
   const nm = names || {}
-  const who = m.a === me ? 'You: ' : String(m.a || '').startsWith('ag') ? 'Ops agent: ' : nm[m.a] ? nm[m.a] + ': ' : ''
+  const who = m.a === me ? 'You: ' : /^ag(\d|-)/.test(String(m.a || '')) ? 'Ops agent: ' : nm[m.a] ? nm[m.a] + ': ' : ''
+  if (m.at && m.at.length) { const a = m.at[0]; return who + (/^image\//.test(a.type || '') ? 'Photo' + (m.x ? ' · ' + m.x : '') : (a.name || 'File')) }
   if (m.voice) return who + 'Voice note ' + (m.voice.len || '')
   if (m.ph) return who + 'Photo' + (m.x ? ' · ' + m.x : '')
   if (m.file) return who + m.file[0]

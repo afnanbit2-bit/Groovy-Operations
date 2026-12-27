@@ -419,7 +419,8 @@ window.__vendorFallback=function(url){
 <script src="/js/qc-write.js?v=20261218qcm3x"></script>
 <script src="/js/qc-datacheck.js?v=20261226lzqcdatacheck"></script>
 <script src="/js/order-lookup.js?v=20261226qaorderlooku"></script>
-<script src="/js/hub.js?v=20261227hub5"></script>
+<script src="/js/hub-data.js?v=20261227hub6"></script>
+<script src="/js/hub.js?v=20261227hub7"></script>
 <script src="/js/parcel-stage.js?v=20261226kit1"></script>
 <script src="/js/pdv2-roles.js?v=20261218pdv2r6"></script>
 <script src="/js/pdv2-partner.js?v=20261218pdv2r6"></script>
@@ -450,7 +451,7 @@ window.__vendorFallback=function(url){
 <script src="/js/kit-mount.js?v=20261226kit1"></script>
 <script type="module">
 import{initializeApp}from'/assets/vendor/firebase-app-10.12.2.js';
-import{initializeFirestore,connectFirestoreEmulator,persistentLocalCache,persistentMultipleTabManager,getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction,writeBatch,onSnapshot,terminate,clearIndexedDbPersistence,waitForPendingWrites}from'/assets/vendor/firebase-firestore-10.12.2.js';
+import{initializeFirestore,connectFirestoreEmulator,persistentLocalCache,persistentMultipleTabManager,getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction,writeBatch,onSnapshot,terminate,clearIndexedDbPersistence,waitForPendingWrites,serverTimestamp,deleteField,startAfter,disableNetwork,enableNetwork,Timestamp,FieldPath}from'/assets/vendor/firebase-firestore-10.12.2.js';
 import{getAuth,connectAuthEmulator,signInWithEmailAndPassword,signOut,onAuthStateChanged,updatePassword,reauthenticateWithCredential,EmailAuthProvider,indexedDBLocalPersistence,setPersistence,browserLocalPersistence,browserSessionPersistence,signInWithCustomToken}from'/assets/vendor/firebase-auth-10.12.2.js';
 import{getDatabase,connectDatabaseEmulator,ref as rtdbRef,get as rtdbGet,child as rtdbChild,onValue as rtdbOnValue,off as rtdbOff}from'/assets/vendor/firebase-database-10.12.2.js';
 // Which Firebase? js/env.js decides (live unless ?env=emulator on a LOCAL
@@ -511,6 +512,8 @@ Object.assign(window,{
   rtdbRef,rtdbGet,rtdbChild,rtdbOnValue,rtdbOff
 });
 window.hrmdb=firestoreHrmDb;
+// Hub (js/hub-data.js) gets the Firebase functions it needs from here and opens its own named database itself, in emulator mode only (it refuses otherwise).
+window.hubdbSdk={app,getFirestore,connectFirestoreEmulator,collection,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,query,orderBy,where,limit,startAfter,onSnapshot,serverTimestamp,deleteField,disableNetwork,enableNetwork,Timestamp,FieldPath};
 if(typeof window.hrmDbInstall==='function')window.hrmDbInstall(window);
 if(typeof window.__bootApp==='function')window.__bootApp();
 </script>

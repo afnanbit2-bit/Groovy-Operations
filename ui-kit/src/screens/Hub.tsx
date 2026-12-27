@@ -1,12 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createHubStore } from '@/logic/hub-data.js'
 import Groups from './hub/Groups'
+import { makeDemo } from './hub/demo'
+import { REPLIES } from './hub/data'
 import Today from './hub/Today'
 import './hub/hub.css'
 
-// Hub (phase 0, view only, made-up data): the office team's home. It opens on Today; Groups is the team chat. Cards and Objectives come in later phases.
+// Hub (phase 1): the office team's home. It opens on Today; Groups is the team chat. Cards and Objectives come in later phases.
 // This file is only the frame: a quiet switch at the top, the toast line and the confetti. The frame is exactly as tall as the host (h-full); only the
 // content area under the switch scrolls (Today scrolls inside it, Groups scrolls its own message list), never the page.
 // readOnly (the QA login, see js/hub.js hubReadOnly): Groups disables the composer, reactions, forward and card actions and says so in one line.
+// The ONE data store lives here, not in Groups: Groups stays mounted (hidden) on the Today tab, so the open group, the draft, the scroll position and the live
+// subscriptions survive a switch, and the unread total shows as a small badge on the Groups tab. backend = js/hub-data.js (emulator only in this phase);
+// without one the screen runs the made-up sample conversation through the same store. uploadFile = the one upload door (a fake one in the tests).
 
 type View = 'today' | 'groups'
 const TABS: { v: View; n: string }[] = [{ v: 'today', n: 'Today' }, { v: 'groups', n: 'Groups' }]
@@ -23,7 +29,11 @@ function Confetti({ run }: { run: number }) {
   )
 }
 
-export default function Hub({ me = 'afnan', demoReplies = true, readOnly = false, onThread }: { me?: string; demoReplies?: boolean; readOnly?: boolean; onThread?: (open: boolean) => void }) {
+type Backend = Parameters<typeof createHubStore>[0]['backend']
+type Upload = (file: File) => Promise<{ url: string; name: string; size: number; type: string }>
+const sampleUpload: Upload = async (f) => ({ url: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#cfd4dc"/></svg>')}`, name: f.name, size: f.size, type: f.type })
+
+export default function Hub({ me = 'afnan', demoReplies = true, readOnly = false, backend, uploadFile, onThread }: { me?: string; demoReplies?: boolean; readOnly?: boolean; backend?: Backend | null; uploadFile?: Upload | null; onThread?: (open: boolean) => void }) {
   const [view, setView] = useState<View>('today')
   const [phoneThread, setPhoneThread] = useState(false)   // a phone thread covers the screen: the switch steps aside, like the old bottom bar does
   const [toast, setToast] = useState('')
@@ -35,6 +45,29 @@ export default function Hub({ me = 'afnan', demoReplies = true, readOnly = false
   useEffect(() => () => window.clearTimeout(timer.current), [])
   const thread = useCallback((open: boolean) => { setPhoneThread(open); onThread?.(open) }, [onThread])
 
+  // the store: live (a backend was handed in) or the sample conversation. One per person; it is stopped when the page goes.
+  const timers = useRef<number[]>([])
+  const made = useMemo(() => {
+    if (backend) return { store: createHubStore({ backend, me, readOnly, uploadFile: uploadFile ?? undefined }), demo: false }
+    const d = makeDemo(me)
+    const holder: { s?: ReturnType<typeof createHubStore> } = {}
+    // the sample's pretend replies (phase 0): a typing line, then one short reply from another member
+    const onSend = (gid: string) => {
+      if (!demoReplies) return
+      const pool = (REPLIES[gid] ?? []).filter(([k]) => k !== me); if (!pool.length) return
+      const [who, line] = pool[Math.floor(Math.random() * pool.length)]
+      timers.current.push(window.setTimeout(() => holder.s?.demoTyping(gid, who), 1500))
+      timers.current.push(window.setTimeout(() => { holder.s?.demoTyping(gid, null); void d.hub.backendFor(who).send(gid, `r${Date.now()}`, { author: who, text: line, kind: 'text', attachments: [] }) }, 3500))
+    }
+    holder.s = createHubStore({ backend: d.backend, me, readOnly, uploadFile: sampleUpload, onSend })
+    timers.current.push(window.setTimeout(() => holder.s?.demoTyping('ops', 'haris'), 0), window.setTimeout(() => holder.s?.demoTyping('ops', null), 9000))
+    return { store: holder.s, demo: true }
+  }, [backend, me, readOnly, uploadFile, demoReplies])
+  const store = made.store
+  useEffect(() => { store.start(); return () => { store.stop(); timers.current.forEach(clearTimeout); timers.current = [] } }, [store])
+  const S = useSyncExternalStore(store.subscribe, store.getState)
+  const unread = S.totalUnread
+
   return (
     <div data-hub-shell data-view={view} className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-background text-foreground">
       {!(view === 'groups' && phoneThread) ? (
@@ -42,12 +75,14 @@ export default function Hub({ me = 'afnan', demoReplies = true, readOnly = false
           <div role="tablist" aria-label="Hub view" className="inline-flex rounded-full bg-muted p-0.5">
             {TABS.map((t) => (
               <button key={t.v} type="button" role="tab" id={`hub-tab-${t.v}`} data-testid={`hub-tab-${t.v}`} aria-selected={view === t.v} onClick={() => setView(t.v)}
-                className={`min-h-9 rounded-full px-4 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${view === t.v ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}>{t.n}</button>))}
+                className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-4 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${view === t.v ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}>{t.n}{t.v === 'groups' && view === 'today' && unread > 0 ? <span data-testid="hub-tab-badge" aria-label={`${unread} unread`} className="grid h-4 min-w-4 place-items-center rounded-full bg-foreground px-1 text-[10px] font-semibold text-background">{unread}</span> : null}</button>))}
           </div>
           <span className="text-xs text-muted-foreground max-sm:hidden">Office team only</span>
         </div>) : null}
       <div role="tabpanel" aria-labelledby={`hub-tab-${view}`} data-testid="hub-content" className="relative min-h-0 flex-1">
-        {view === 'today' ? <Today me={me} say={say} celebrate={celebrate} /> : <Groups me={me} demoReplies={demoReplies} readOnly={readOnly} onThread={thread} />}
+        {/* both layers stay mounted: the hidden one keeps its size (so its scroll position and its width are kept) but cannot be seen, focused or clicked */}
+        <div data-testid="hub-layer-today" aria-hidden={view !== 'today'} inert={view !== 'today'} className={`absolute inset-0 ${view === 'today' ? '' : 'pointer-events-none invisible'}`}><Today me={me} say={say} celebrate={celebrate} /></div>
+        <div data-testid="hub-layer-groups" aria-hidden={view !== 'groups'} inert={view !== 'groups'} className={`absolute inset-0 ${view === 'groups' ? '' : 'pointer-events-none invisible'}`}><Groups store={store} me={me} readOnly={readOnly} demo={made.demo} active={view === 'groups'} onThread={thread} /></div>
       </div>
       {toast ? <div role="status" data-testid="hub-toast" className="pointer-events-none absolute inset-x-0 bottom-4 z-50 flex justify-center px-3"><span className="rounded-full bg-foreground px-4 py-2 text-sm text-background shadow-lg">{toast}</span></div> : null}
       {burst ? <Confetti run={burst} /> : null}

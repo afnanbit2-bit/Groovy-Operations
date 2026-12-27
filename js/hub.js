@@ -1,5 +1,6 @@
-/* Hub (phase 0, view only): the team chat in the new look, full height under the top bar. ui-kit/src/screens/Hub.tsx draws it with made-up sample
-   messages; nothing is read from or written to Firestore, so there is no rule to publish and no live data involved.
+/* Hub (phase 1, emulator only): the team chat in the new look, full height under the top bar. ui-kit/src/screens/Hub.tsx draws it. On the real site it shows
+   made-up sample messages and reads or writes nothing; in emulator mode (and only there) js/hub-data.js gives it live groups and messages from the named
+   database hub-db, so there is no rule to publish and no live data involved yet.
    OFF for everyone: HUB_PILOT_USERS is an explicit list of sign-in names (empty = nobody), ON TOP of the kit's own flag (KIT_PILOT_USERS in
    js/kit-mount.js): a person sees the page only when they are on both lists. Neither list is edited by the emulator test; it pushes a name in
    from the page console, the same way the other kit screens are tested (dev/emulator/hub-screen.js).
@@ -107,7 +108,10 @@ function hubRenderPage(m) {
   hubKbOff();   // a stale value from an earlier visit must never size a fresh page
   hubFit();
   const me = hubSess();
-  kitMount(host, 'Hub', { me: me && me.u, readOnly: hubReadOnly(me) }, () => {
+  /* Live groups and messages only where hub-db may be used (the emulator, js/hub-data.js hubdbForPage); everywhere else backend is null and the screen shows its
+     sample data, as in phase 0. uploadFile is the one upload door (js/hub-data.js hubdbUploadFile): no real upload service is wired in this phase. */
+  const backend = me && me.u && typeof hubdbForPage === 'function' ? hubdbForPage(me.u) : null;
+  kitMount(host, 'Hub', { me: me && me.u, readOnly: hubReadOnly(me), backend, uploadFile: typeof hubdbUploadFile === 'function' ? hubdbUploadFile : null }, () => {
     if (host.isConnected !== false) host.textContent = 'Hub could not load. Open another page and come back.';
   });
 }

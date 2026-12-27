@@ -40,11 +40,12 @@ return a is list && a.size() <= 10
 }
 function msgNew(g) {
 let d = rqd();
-return d.keys().hasOnly(['author','text','replyTo','createdAt','reactions','attachments','kind','cardId'])
+return d.keys().hasOnly(['author','text','replyTo','createdAt','reactions','attachments','kind','cardId','fwd'])
 && d.keys().hasAll(['author','text','createdAt','kind'])
 && d.author == me() && d.createdAt == request.time && strM(d.text, 4000) && kindOk(d.kind)
 && (!('replyTo' in d) || d.replyTo == null || strM(d.replyTo, 100))
 && (!('cardId' in d) || strM(d.cardId, 100))
+&& (!('fwd' in d) || strM(d.fwd, 80))
 && rqg('reactions', {}) == {} && attOk(rqg('attachments', []))
 && (isMember(g) ? (d.kind != 'system' || isOwner()) && (d.kind != 'agent' || isOwner()) : isOwner() && d.kind == 'agent');
 }
@@ -66,7 +67,9 @@ allow create, update: if isOwner() && request.resource.data.keys().hasOnly(['pro
 allow delete: if isOwner();
 }
 match /hub_groups/{g} {
-allow read: if isQaRead() || isOwner() || isMember(g);
+// resource.data (not isMember(g)) so that a LIST query "groups where members array-contains me" is allowed: a query is checked against the stored
+// documents, and get() of the document being listed cannot be tied to them. A single read of one group uses the same rule.
+allow read: if isQaRead() || isOwner() || (signedIn() && me() in resource.data.members);
 allow create, update: if isOwner() && request.resource.data.keys().hasOnly(['name','members','createdAt','createdBy'])
 && strB(request.resource.data.get('name', ''), 1, 80) && request.resource.data.get('members', []) is list && request.resource.data.get('members', []).size() <= 200;
 allow delete: if isOwner();

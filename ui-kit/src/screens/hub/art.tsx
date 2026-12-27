@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { PEOPLE } from './data'
+import { isAgentKey, personOf } from './data'
 
 // Placeholder art: flat garment silhouettes instead of product photos, coloured initials instead of face photos.
 type Kind = 'hoodie' | 'tee' | 'cargo' | 'jacket'
@@ -33,10 +33,10 @@ export const gv = (id: string) => ({ '--gh': GH[id] ?? 70 }) as CSSProperties
 // A person's name colour: hashed into 60..300 so no name is ever red.
 export const hue = (k: string) => { let n = 0; for (const ch of k) n = (n * 31 + ch.charCodeAt(0)) % 240; return 60 + n }
 export function Face({ k, size = 36, here = false }: { k: string; size?: number; here?: boolean }) {
-  const p = PEOPLE[k]; const ag = k.startsWith('ag')
+  const p = personOf(k); const ag = isAgentKey(k)
   return (
-    <span className="relative inline-grid shrink-0 place-items-center rounded-full font-semibold" style={{ width: size, height: size, fontSize: size * 0.34, background: ag ? 'var(--hub-accent)' : `oklch(0.9 0.07 ${hue(k)})`, color: ag ? 'oklch(0.15 0 0)' : `oklch(0.32 0.09 ${hue(k)})` }} title={p?.n}>
-      {ag ? 'AI' : p?.i}
+    <span className="relative inline-grid shrink-0 place-items-center rounded-full font-semibold" style={{ width: size, height: size, fontSize: size * 0.34, background: ag ? 'var(--hub-accent)' : `oklch(0.9 0.07 ${hue(k)})`, color: ag ? 'oklch(0.15 0 0)' : `oklch(0.32 0.09 ${hue(k)})` }} title={p.n}>
+      {ag ? 'AI' : p.i}
       {here ? <span className="absolute -end-0.5 -bottom-0.5 size-3 rounded-full border-2 border-card bg-success" /> : null}
     </span>
   )

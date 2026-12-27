@@ -12,7 +12,7 @@ const path=require('path');
 const REPO=path.join(__dirname,'..');
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
 const {initializeTestEnvironment,assertSucceeds,assertFails}=dep('@firebase/rules-unit-testing');
-const {doc,setDoc,updateDoc,getDoc,deleteDoc,getDocs,collection,query,serverTimestamp,Timestamp}=dep('firebase/firestore');
+const {doc,setDoc,updateDoc,getDoc,deleteDoc,getDocs,collection,query,where,serverTimestamp,Timestamp}=dep('firebase/firestore');
 
 const P=u=>({uid:'u-'+u,email:u+'@groovy.op',u});
 const AFNAN=P('afnan'),AMMAR=P('ammar'),SAMI=P('sami'),UMAIR=P('umair'),RAEES=P('raees'),WAQAS=P('waqas'),NOBODY=P('nobody');
@@ -68,6 +68,11 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
   console.log('groups and members');
   await t('a member reads their own group',()=>rdOk(SAMI,'hub_groups/csr'));
   await t('a non-member staff person cannot read the group',()=>rdNo(RAEES,'hub_groups/csr'));
+  await t('a member lists the groups they are in (members array-contains me): the Groups screen query',async()=>{const r=await assertSucceeds(getDocs(query(collection(as(SAMI),'hub_groups'),where('members','array-contains','sami'))));if(r.size!==1)throw new Error('got '+r.size+' groups');});
+  await t('a member cannot list every group (the unconstrained query is refused)',()=>assertFails(getDocs(collection(as(SAMI),'hub_groups'))));
+  await t('asking for another person\'s groups is refused',()=>assertFails(getDocs(query(collection(as(SAMI),'hub_groups'),where('members','array-contains','raees')))));
+  await t('a non-member lists their own groups: none, not an error',async()=>{const r=await assertSucceeds(getDocs(query(collection(as(NOBODY),'hub_groups'),where('members','array-contains','nobody'))));if(r.size!==0)throw new Error('got '+r.size);});
+  await t('an owner lists every group',async()=>{const r=await assertSucceeds(getDocs(collection(as(AFNAN),'hub_groups')));if(r.size<2)throw new Error('got '+r.size);});
   await t('an owner reads any group',()=>rdOk(AFNAN,'hub_groups/ops'));
   await t('a member cannot add themselves to a group',()=>upNo(RAEES,'hub_groups/csr',{members:['sami','umair','raees']}));
   await t('a member cannot add another person to their group either',()=>upNo(SAMI,'hub_groups/csr',{members:['sami','umair','raees']}));
@@ -95,6 +100,9 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
   console.log('messages: create');
   await t('a member posts a text message',()=>ok(SAMI,'hub_groups/csr/messages/n1',msg()));
   await t('a member posts with replyTo, a photo with metadata attachments',()=>ok(UMAIR,'hub_groups/csr/messages/n2',msg({author:'umair',kind:'photo',replyTo:'m1',attachments:[{name:'a.jpg',type:'image/jpeg',size:1234,url:'https://example.test/a.jpg',w:800,h:600}]})));
+  await t('a member forwards a message: fwd is a short label',()=>ok(UMAIR,'hub_groups/csr/messages/n2f',msg({author:'umair',fwd:'Forwarded from Operations'})));
+  await t('fwd longer than 80 characters is refused',()=>no(UMAIR,'hub_groups/csr/messages/n2g',msg({author:'umair',fwd:'x'.repeat(81)})));
+  await t('fwd must be a string',()=>no(UMAIR,'hub_groups/csr/messages/n2h',msg({author:'umair',fwd:{a:1}})));
   await t('a voice note with a duration is fine',()=>ok(SAMI,'hub_groups/csr/messages/n3',msg({kind:'voice',text:'',attachments:[{name:'v.m4a',type:'audio/mp4',size:900,url:'https://example.test/v.m4a',dur:12}]})));
   await t('a text of exactly 4000 characters is fine',()=>ok(SAMI,'hub_groups/csr/messages/n4',msg({text:'x'.repeat(4000)})));
   await t('a text of 4001 characters is refused',()=>no(SAMI,'hub_groups/csr/messages/n5',msg({text:'x'.repeat(4001)})));
