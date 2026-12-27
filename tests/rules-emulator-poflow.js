@@ -275,7 +275,7 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
   const SESSION=u=>({uid:'u-'+u,u:u,name:u[0].toUpperCase()+u.slice(1),role:u==='afnan'||u==='ammar'?'owner':(u==='uzaib'?'viewer':'manager'),email:u+'@groovy.op',stages:null,canPO:['afnan','ammar','mustafa'].indexOf(u)>-1});
   const K1='jersey__220gsm__black',K2='twill__300gsm__navy';
   const rollOf=(c,w)=>({rollCode:c,weight:w,gsm:220,unit:'kg',status:'in_stock',sourceFabId:'FAB-001'});
-  const GOODE={sizes:{S:'50',M:'50'},split:{S:[25,25],M:[30,20]},master:'Alam',rolls:[{rollCode:'A1',invKey:K1,weight:20,useWeight:20,unit:'kg'},{rollCode:'A2',invKey:K1,weight:30,useWeight:25.5,unit:'kg'},{rollCode:'B1',invKey:K2,weight:40,useWeight:40,unit:'kg'}]};
+  const GOODE={sizes:{S:'50',M:'50'},days:[{at:1,by:'uzaib',sizes:{S:'50'}},{at:2,by:'uzaib',sizes:{M:'50'}}],split:{S:[25,25],M:[30,20]},master:'Alam',rolls:[{rollCode:'A1',invKey:K1,weight:20,useWeight:20,unit:'kg'},{rollCode:'A2',invKey:K1,weight:30,useWeight:25.5,unit:'kg'},{rollCode:'B1',invKey:K2,weight:40,useWeight:40,unit:'kg'}]};
   const ST6B=ST6;
   const po2=(o)=>{const stages={};ST6B.forEach(k=>stages[k]={done:false,doneAt:null,doneBy:null,dueDate:'',notes:''});
     return Object.assign({id:'PO-120',name:'Black Hoodie',code:'GHD012',qty:100,sizes:{S:50,M:50},fabric:'Fleece',poStatus:'reserved',stages,flow:2,createdBy:'Afnan',ts:NOWR-86400000},o||{});};

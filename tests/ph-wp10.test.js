@@ -102,27 +102,6 @@ function checks(S){
     // 6 view only
     o['6 chip: no per-page View only chip for the cutting floor']=(()=>{const F=load(S,'uzaib',{mods:['ui']});F.ctx.__x={readOnly:true,user:'uzaib'};return F.R('phViewChipOn(__x)')===false&&F.R("phViewChipOn({readOnly:true,user:'raees'})")===true&&F.R("phViewChipOn({readOnly:false,user:'afnan'})")===false;})();
   }
-  /* ── 11: marks ── */
-  {
-    const T=load(S,'afnan',{mods:['ui','marks']});
-    T.R("phMarksState=function(){return{ok:true};}");
-    T.R("phMarkOf=function(id){return{fbKey:id,marks:{hold:{reason:'No trim'},priority:'urgent',label:'Rush order'},noteCount:3};}");
-    // 11 comment box
-    T.R("phCanManage=function(){return true;}");
-    T.R("_phmkDraft={po:'PO-1',priority:'normal',holdOn:false,holdReason:'',highlight:'',label:'',note:''}");
-    let panel=T.R("phmkPanelNode('PO-1',{repaint(){}})");
-    let add=T.dom.byClass(panel,'phmk-add')[0];
-    o['11 comment: Add comment is disabled while the box is empty']=!!add&&add.getAttribute('disabled')!==null;
-    const ta=T.dom.all(panel,n=>n.tagName==='TEXTAREA')[0];ta.value='  ';T.dom.dispatch(ta,'input');
-    o['11 comment: spaces only keep it disabled']=add.getAttribute('disabled')!==null;
-    ta.value='Check the trim';T.dom.dispatch(ta,'input');
-    o['11 comment: text enables it']=add.getAttribute('disabled')===null;
-    T.R("_phmkMsg={po:'PO-1',ok:false,where:'comment',text:'Could not save: offline'}");
-    panel=T.R("phmkPanelNode('PO-1',{repaint(){}})");
-    const cm=T.dom.byClass(panel,'phmk-comments')[0],act=T.dom.byClass(panel,'phmk-act')[0];
-    o['11 comment: the refusal is shown inside the comments section (beside the box)']=!!cm&&T.dom.byClass(cm,'phmk-msg-cmt').length===1&&/offline/.test(txt(cm));
-    o['11 comment: and not up with Save / Clear']=T.dom.all(panel,n=>/phmk-msg/.test(n.className)&&!/phmk-msg-cmt/.test(n.className)).length===0;
-  }
   /* ── 2: stylesheet contract for the phone bar ── */
   {
     o['2 phone bar: the role chip leaves a phone under 481px']=/@media \(max-width:480px\)\{\.ph-tk-chip\{display:none!important\}/.test(S.css);
@@ -164,8 +143,6 @@ module.exports=async function(){
   brk('hold lines not drawn','monitor',"[['held','ov.t_on_hold','hold'],['marked','ov.t_marked','marked']].forEach(","[].forEach(",['5 hold: the card prints']);
   brk('a hold re-enters the stuck counts','monitor',"if(kind&&typeof phPoOnHold==='function'&&phPoOnHold(ep.id)){M.heldSkipped=(M.heldSkipped||0)+1;kind=null;}","",['5 hold: a held PO is still out']);
   brk('view-only chip back for him','ui',"return!(typeof phCanRecordFloor==='function'&&phCanRecordFloor(ctx.user)===true);","return true;",['6 chip: no per-page']);
-  brk('Add comment never disabled','marks',"sync();\n  cm.appendChild(ta)","cm.appendChild(ta)",['11 comment: Add comment is disabled']);
-  brk('comment answer back up with Save','marks',"_phmkMsg.where!=='comment'){const m=","true){const m=",['11 comment: and not up with Save']);
   brk('chip stays on a phone','css','.ph-tk-chip{display:none!important}','',['2 phone bar: the role chip']);
   return s;
 };

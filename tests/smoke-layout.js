@@ -573,9 +573,8 @@ async function _phMarksFragment(o){
   const sum=app.run('phmkSummaryNode("PO-110")');if(sum)card.appendChild(sum);
   wrap.appendChild(card);
   if(!o.floor){
-    app.run('phmkTogglePanel("PO-110",{repaint(){}})');
     app.run('_phmkNotes["PO-110"]={state:"ok",rows:[{byName:"Mustafa",by:"mustafa",at:1790000000000,text:"Second comment from a manager"},{byName:"Afnan",by:"afnan",at:1789999000000,text:"First comment"}],text:""}');
-    wrap.appendChild(app.run('phmkPanelNode("PO-110",{repaint(){}})'));wrap.appendChild(app.run('phmkThreadNode("PO-110")'));
+    wrap.appendChild(app.run('phmkThreadNode("PO-110")'));
   }
   dom.walk(wrap,n=>{
     if(n.tagName==='INPUT'){if(n.value!==undefined&&n.value!=='')n.setAttribute('value',n.value);if(n.checked)n.setAttribute('checked','');}

@@ -1490,6 +1490,14 @@
 - Gotcha: the "Make gate pass" button shows only when `window.vgpOpenMake` exists (gate pass session).
 - Details: docs/claude/production-ops.md, first section.
 
+## Floor test of the Cutting screen fixed (27 Dec 2026, branch claude/project-thread-tx6ecx, sw v552)
+- Merged: vendor-fixes-local, bx5iv3, gv9usw.
+- Decision (Afnan): each day's cut is its own dated entry -> `cutEntry.days`; `sizes` stays the sum. Rules allow it, none changed.
+- Decision: a bundle under a quarter of the bundle size joins the one before; started POs come first in the list.
+- Files: js/po-entry.js (days, typing guard, focus, split all), js/scan-box.js (`scbCatch`), js/ph-mod-cutting.js, js/po-sheet.js (old paper, papers, print all), js/po-new.js (`sheetWas`), js/pos.js (prints of a live PO, variance text and bell), js/shared.js (`typing`, My Work of Kashif), js/print-engine.js (`window.printPapers`, last function), js/ph-mod-marks.js (old panel removed, js/po-marks.js replaced it).
+- Gotcha: `scbCatch` listens on the whole document, but acts only while a PO is open in Cutting.
+- Gotcha: the joined test copy packs the app's scripts into 4 files; each still runs as a script of its own (`JTC_RUN`).
+
 
 ## Review of 04f781ea fixed, sublimation in the library (28 Dec 2026, branch claude/project-thread-gv9usw, sw v544)
 ### Decisions

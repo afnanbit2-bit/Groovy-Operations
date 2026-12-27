@@ -66,7 +66,6 @@ module.exports=async function(){
     const cm=T.dom.byClass(node,'phmk-cmt');
     s.ok('both comments are listed without a click, as text (markup stays text), with one read',cm.length===2&&/first <b>x<\/b>/.test(cm[0].textContent)&&T.ctx.__noteCalls===1);
     s.ok('read-only: no textarea, input or button',T.dom.all(node,n=>/^(TEXTAREA|INPUT|BUTTON)$/.test(n.tagName)).length===0);
-    s.ok('Kashif cannot write: phmkAddComment is refused for him',(await T.R('phmkAddComment({repaint(){}})')).code==='forbidden');
     const src=read('js/ph-mod-marks.js'),a=src.indexOf('function phmkThreadNode');
     s.ok('the thread builder uses no innerHTML and no write API',a>0&&!/innerHTML|phMarkComment|phMarksSave|setDoc|updateDoc/.test(src.slice(a,src.indexOf('\n}',a))));
   }

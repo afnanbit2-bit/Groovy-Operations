@@ -39,4 +39,28 @@ function scbBox(o){
   };
   return box;
 }
+/* A scan while another box or a button has the focus. A burst of keys that no hand types is taken back out of that box, the Enter after it presses nothing, and the code goes
+   where it belongs. o.takes(code,el): is it ours to handle? o.go(code). */
+function scbCatch(o){
+  const st={buf:'',last:0,el:null,was:'',timer:null};
+  const take=function(ev){
+    const code=scbNormalise(st.buf),el=st.el,ok=st.buf.length>=SCB_BURST_MIN&&o.takes(code,el);
+    clearTimeout(st.timer);st.buf='';
+    if(!ok)return;
+    if(ev){ev.preventDefault();ev.stopImmediatePropagation();}
+    if('value'in el&&el.value!==st.was){el.value=st.was;const f=el.tagName==='SELECT'?el.onchange:el.oninput;if(f)f();}
+    o.go(code);
+  };
+  document.addEventListener('keydown',function(ev){
+    const el=document.activeElement||document.body,k=ev.key||'',t=_scbNow(),fast=st.buf!==''&&t-st.last<SCB_FAST_MS&&st.el===el;
+    if(/^(phk|poe)-scan$/.test(el.id)||ev.ctrlKey||ev.metaKey||ev.altKey){st.buf='';clearTimeout(st.timer);return;}
+    if(k==='Enter'||k==='Tab'){if(fast)take(ev);else st.buf='';return;}
+    if(k.length!==1)return;
+    clearTimeout(st.timer);
+    if(!fast){st.buf='';st.el=el;st.was='value'in el?el.value:'';}
+    else if(k===' '&&el.tagName==='BUTTON')ev.preventDefault();   // the space of a code would press it
+    st.buf+=k;st.last=t;
+    if(st.buf.length>=SCB_BURST_MIN)st.timer=setTimeout(take,SCB_IDLE_MS);
+  },true);
+}
 if(typeof module!=='undefined'&&module.exports)module.exports={scbNormalise,scbBox};

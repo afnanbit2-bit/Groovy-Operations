@@ -185,10 +185,57 @@ module.exports=async function(){
     const po={id:'PO-120',flow:2,cutEntry:{passId:'GP-1'},jobs:[{kind:"printing",vendor:"Ali"},{kind:"embroidery",vendor:"Zed"}]},fab={id:'GP-1',poId:'PO-120',gpType:'fabric'};
     const jobs=JSON.parse((d.a.ctx.__x=[po],d.a.run('JSON.stringify(vgpJobs(...__x))')));
     if(jobs.length===2){
-      const none=run('povPapers',po,[fab]);
-      s.eq('papers: the fabric pass, the first job still to be made, the second after it',J(none.map(x=>x.pass?x.pass.id:x.make?'make':x.after?'after '+x.after.vendor:'?')),J(['GP-1','make','after '+jobs[0].vendor]));
+      const none=run('povPapers',Object.assign({cutQty:{S:50},stages:{cutting:{done:true}}},po),[fab],['printing']);
+      s.eq('papers: the fabric pass, the first job still to be made, the second after it',J(none.map(x=>x.pass?x.pass.id:x.due?(x.mine?'make':'ask'):x.after?'after '+x.after.vendor:'?')),J(['GP-1','make','after '+jobs[0].vendor]));
     }else s.ok('the PO of the papers check has two outside jobs',false,J(jobs));
     s.ok('a voided pass is not a paper',run('povPapers',{id:'PO-120',cutEntry:{passId:'GP-1'}},[Object.assign({voided:true},fab)])[0].pass===null);
+  }
+
+  s.section('the floor test: days, bundles, weight, old paper');
+  {
+    const d=await K.boot({}),val=(id,v)=>{const n=byId(d,id);n.value=v;n.oninput();},run=c=>d.a.run(c);
+    s.eq('split: equal bundles, the rest last',JSON.parse(run('JSON.stringify([poeBundles(100,12),poeBundles(26,12),poeBundles(27,12),poeBundles(5,12)])')).map(x=>x.join('-')).join(' '),'12-12-12-12-12-12-12-12-4 12-14 12-12-3 5');
+    s.ok('nothing is typed: the app may reload itself',run('poeTyping()')===false);
+    d.open();val('poe-cut-S','30');val('poe-cut-M','20');
+    s.ok('typed: it may not',run('poeTyping()')===true&&run('poeKept(allPOs[0])')===true);
+    btnWith(d,/^Split all$/).onclick();
+    s.eq('Split all does every size',[byId(d,'poe-split-S').value,byId(d,'poe-split-M').value].join(' '),'12-12-6 12-8');
+    s.eq('then the next empty box has the focus',d.a.ctx.document.activeElement.id,'poe-scan');
+    run("_poe.scan='A1';_poeAddScanned();_poe.w.master='Alam';0");
+    val('poe-use-0','21');
+    const rail=()=>textOf(byId(d,'poe-rail'));
+    s.ok('more than the roll weighs: red beside the box, Weight used is not done, Fabric is',/The roll has only 20 kg/.test(textOf(byId(d,'poe-use-err-0')))&&/✓1Fabricdone/.test(rail())&&/○2Weight usedmissing/.test(rail()),rail());
+    val('poe-use-0','18');
+    s.ok('put right: both gone',textOf(byId(d,'poe-use-err-0'))===''&&/✓2Weight useddone/.test(rail()));
+    await run('_poeDoSave()');
+    s.eq('one day, typed as totals: nothing about days is stored',run("JSON.stringify([allPOs[0].cutEntry.days,allPOs[0].cutEntry.sizes])"),'[null,{"S":30,"M":20}]');
+    run("allPOs[0].cutEntry.updatedAt-=86400000;_poe.po=allPOs[0]");
+    byId(d,'poe-day-add').onclick();
+    s.ok("Add today's cut: the saved totals are yesterday's row, today is an empty one with the focus",byId(d,'poe-day-0-S').value==='30'&&byId(d,'poe-day-1-S').value===''&&d.a.ctx.document.activeElement.id==='poe-day-1-S'&&!byId(d,'poe-cut-S')&&/Sun 13 Dec/.test(textOf(d.host()))&&/Mon 14 Dec/.test(textOf(d.host())));
+    val('poe-day-1-S','20');val('poe-day-1-M','30');
+    s.eq('the totals are the sum',textOf(byId(d,'poe-cut-cell-S'))+' '+textOf(byId(d,'poe-cut-cell-M'))+' '+textOf(byId(d,'poe-total-pieces')),'50 50 100');
+    btnWith(d,/^Split all$/).onclick();
+    s.eq('the bundles of the first day stay, the new pieces are split after them',byId(d,'poe-split-S').value+' '+byId(d,'poe-split-M').value,'12-12-6-12-8 12-8-12-12-6');
+    byId(d,'poe-day-add').onclick();s.ok('one row a day',!byId(d,'poe-day-2-S'));
+    await run('_poeDoSave()');
+    s.eq('stored: the dated rows and their sum',run("JSON.stringify([allPOs[0].cutEntry.days.map(x=>[x.by,x.sizes]),allPOs[0].cutEntry.sizes])"),'[[["uzaib",{"S":30,"M":20}],["uzaib",{"S":20,"M":30}]],{"S":50,"M":50}]');
+    s.ok('a day that does not add up to the totals is refused',/do not add up/.test(run("poeEntryClean({sizes:{S:5},days:[{at:1,by:'uzaib',sizes:{S:4}}]}).problems.join()")));
+    const live=JSON.parse(await run("poeMakeLive('PO-120',{expectedRev:2}).then(r=>JSON.stringify(r))"));
+    s.ok('going live takes the days along',live.ok&&run("allPOs[0].cutEntry.days.length")===2,JSON.stringify(live));
+    run("_poeTakeMem();_poe.dirty=false;_poeGo('done')");
+    s.ok('the finished PO shows the cut of each day and one button for all papers',/CUT DAY BY DAY/.test(textOf(d.host()))&&!!byId(d,'poe-print-all'));
+  }
+  {
+    const d=await K.boot({}),run=c=>d.a.run(c);d.open();
+    byId(d,'poe-cut-S').value='30';byId(d,'poe-cut-S').oninput();
+    byId(d,'poe-day-add').onclick();
+    s.ok('totals typed today and not saved are the row of today',byId(d,'poe-day-0-S').value==='30'&&!byId(d,'poe-day-1-S'));
+    (d.dom.all(d.host(),n=>n.getAttribute&&/Remove the cut of/.test(n.getAttribute('aria-label')||''))[0]).onclick();
+    s.ok('the last row removed: totals are typed again',byId(d,'poe-cut-S').value==='');
+    const old=x=>{d.a.ctx.__p=Object.assign({qty:80,sheetVersion:2,editedAt:200,sheetChange:'quantity 296 to 80',printLog:[{stage:'draft',at:100,by:'uzaib',byName:'Kashif'}],sheetWas:[{v:1,qty:296,till:150}]},x);return run("(function(){const o=povOld(__p);return o&&phI18nT(o.key,o.params,'en')+'|'+(o.change||'');})()");};
+    s.eq('the paper is an older version: said with both numbers',old(),'You printed version 1. It is now version 2: 296 to 80 pieces. Print again.|quantity 296 to 80');
+    s.eq('printed after the change: nothing to say',old({printLog:[{stage:'draft',at:300,by:'uzaib'}]}),null);
+    s.ok('a change from before versions were kept: the older words',/The PO changed after the last print/.test(old({sheetWas:undefined})));
   }
 
   s.section('wiring');

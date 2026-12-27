@@ -439,22 +439,15 @@ function _poJobCopyKinds(po){
   if(jc==null||typeof jc!=='object')return _PO_JOB_KINDS.map(k=>k.key);
   return _PO_JOB_KINDS.filter(k=>jc[k.key]===true).map(k=>k.key);
 }
+/* A new-style PO has the prints of its gate passes here once it is live (fabric, then each outside job), and of the job copies only the garment dye one, which has no pass. */
 function _poJobCopiesHTML(po){
-  const kinds=_poJobCopyKinds(po);
-  if(!kinds.length)return'';
-  const fb=String(po.fbKey||'').replace(/[^A-Za-z0-9_-]/g,'');
-  const _g=_poPrintGateOf(po);
-  if(!_g.ok){
-    // flow:2 and not live yet: the buttons are drawn OFF, with the reason as visible text (not only a tooltip)
-    const off=kinds.map(k=>{const d=_PO_JOB_KINDS.find(x=>x.key===k);return`<button class="btn-pdf" style="min-height:34px" data-jobcopy="${k}" disabled aria-disabled="true">⬇ ${_poDye(po,d.label)}</button>`;}).join('');
-    return`<div class="pofl-jobcopies"><span class="info-label" style="font-size:13px">Job copies</span>${off}<span class="pofl-why" data-print-gate="1">${_poCutEsc(_g.reason)}</span></div>`;
-  }
-  const btns=kinds.map(k=>{
-    const d=_PO_JOB_KINDS.find(x=>x.key===k);
-    return`<button class="btn-pdf" style="min-height:34px" data-jobcopy="${k}" onclick="window.poJobCopyPrint('${fb}','${k}')">⬇ ${_poDye(po,d.label)}</button>`;
-  }).join('');
-  const all=kinds.length>1?`<button class="btn-pdf" style="min-height:34px" data-jobcopy="all" onclick="window.poJobCopyPrintAll('${fb}')">⬇ Print all selected</button>`:'';
-  return`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px"><span class="info-label" style="font-size:13px">Job copies</span>${btns}${all}</div>`;
+  const v2=poIsV2(po);if(v2&&poFlow2NotLive(po))return'';
+  const kinds=_poJobCopyKinds(po).filter(k=>!v2||k==='washing'),fb=String(po.fbKey||'').replace(/[^A-Za-z0-9_-]/g,'');
+  const line=(label,btns)=>btns.length?`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px"><span class="info-label" style="font-size:13px">${label}</span>${btns.join('')}</div>`:'';
+  const btns=kinds.map(k=>`<button class="btn-pdf" style="min-height:34px" data-jobcopy="${k}" onclick="window.poJobCopyPrint('${fb}','${k}')">⬇ ${_poDye(po,_PO_JOB_KINDS.find(x=>x.key===k).label)}</button>`);
+  if(kinds.length>1)btns.push(`<button class="btn-pdf" style="min-height:34px" data-jobcopy="all" onclick="window.poJobCopyPrintAll('${fb}')">⬇ Print all selected</button>`);
+  const passes=v2?povPapers(po,allPasses).filter(x=>x.pass).map(x=>`<button class="btn-pdf" style="min-height:34px" data-pass="${_poCutEsc(x.pass.id)}" onclick="window.generateGPPdf(this.dataset.pass)">⬇ ${x.job?_poCutEsc(x.job.label+' gate pass, '+x.pass.dest):'Fabric gate pass'}</button>`):[];
+  return line('Gate passes',passes)+line('Job copies',btns);
 }
 async function _poJobCopyRun(po,kind){
   const _g=_poPrintGateOf(po);   // PO flow redesign: a flow:2 PO is printed only once live (checked FIRST, before anything else)
@@ -1307,7 +1300,8 @@ window.poCutOverride=async function(fbKey,reasonArg){
   if(pre.state!=='ok'){showToast(`${po.id} is not waiting to be cut — there is nothing to approve.`,true);return;}
   let reason=reasonArg;
   if(reason===undefined){
-    const ans=await poAsk(`Approve a cut outside ${poCutPct(poCutGateNow())} of the ${po.qty||'?'} pcs ordered for ${po.id} (any quantity)?\n\nMustafa will be told.`,{field:'text',label:'Reason (required)',required:true,ok:'Approve'});
+    const cut=_poSumMap(po.cutEntry&&po.cutEntry.sizes);
+    const ans=await poAsk(`${cut?`${po.id}: ${cut} of ${po.qty||'?'} pieces are cut (${Math.round(cut/po.qty*100)}%). Approve this cut?`:`Approve a cut outside ${poCutPct(poCutGateNow())} of the ${po.qty||'?'} pcs ordered for ${po.id} (any quantity)?`}\n\nMustafa will be told.`,{field:'text',label:'Reason (required)',required:true,ok:'Approve'});
     if(ans===null)return;
     reason=ans.value;
   }
@@ -1337,6 +1331,9 @@ window.poCutOverride=async function(fbKey,reasonArg){
           priority:'high',actionRequired:false,actionUrl:'po-registry'
         });
       }
+      if(poIsV2(live))tx.set(doc(db,'hrm_notifications',nid+'_uzaib'),{   // Kashif waits for it: the bell opens his entry
+        id:nid+'_uzaib',type:'po_cut_override',source:'po_cutting',title:_poCutEsc(`Approved: ${po.id} can go live`),message:_poCutEsc(`${session.name} approved the cut of ${po.id}. Open it and make it live.`),
+        forUser:'uzaib',forRole:'',relatedTo:fbKey,createdAt:nowMs,readBy:[],priority:'high',actionRequired:true,actionUrl:'po-entry:'+po.id});
       return{ok:true};
     });
     if(out.already){showToast(`A variance is already approved on ${po.id} (by ${out.already.byName||out.already.by}).`);}
@@ -1746,10 +1743,10 @@ window.markCuttingDone=async function(fbKey){
     // Tops up the embellishment job the fabric issue created with what was
     // ACTUALLY cut per size (and creates one if no issue ever did). Guarded —
     // no embellishments module, no change. See js/embellishments.js.
-    if(typeof embOnCuttingDone==='function')await embOnCuttingDone({...po,bundleIds:out.ids},{...actual}).catch(e=>console.warn('[pos] embellishment top-up failed:',e&&e.message));
-    showToast(fabricFail
+    const emb=typeof embOnCuttingDone==='function'?await embOnCuttingDone({...po,bundleIds:out.ids},{...actual}):null,embFail=emb&&emb.ok===false?' '+emb.error:'';
+    showToast((fabricFail
       ?`Cutting done ✓ — ${pend.length} bundles. Fabric was ${fabricFail.partial?'only PARTLY deducted':'NOT deducted'} (${fabricFail.error}) — deduct ${fabricFail.partial?'the skipped':'those'} rolls from Fabric Inventory by hand.`
-      :`Cutting done ✓ — ${pend.length} bundles${consumedFromInv?' · fabric deducted':''}`,!!fabricFail);await loadData();window.showPage('my-work');
+      :`Cutting done ✓ — ${pend.length} bundles${consumedFromInv?' · fabric deducted':''}`)+embFail,!!(fabricFail||embFail));await loadData();window.showPage('my-work');
   }catch(e){
     showToast(committed
       ?'Cutting was saved, but the screen could not refresh — reload the page. ('+e.message+')'

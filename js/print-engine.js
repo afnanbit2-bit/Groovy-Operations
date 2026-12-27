@@ -5008,3 +5008,43 @@ window.printDocument = async function (opts) {
   if (url) setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
   if (typeof showToast === 'function') showToast('PDF generated ✓');
 };
+
+/* ── Several papers in one PDF (js/po-sheet.js, "Print all") ───────────────
+   window.printPapers({filename, items}): items() resolves [{type:'po'|'gate-pass', data}], after the tab is open (the click must open it). Each paper is drawn by
+   its own renderer, starts on a new page and counts its own pages in its footer. Resolves true, or false when no PDF was made (the person has been told). */
+window.printPapers = async function (o) {
+  const draw = { 'po': _renderPO, 'gate-pass': _renderGatePass };
+  let win = null, url = null;
+  try { win = window.open('', '_blank'); } catch (e) { /* blocked: the file is still saved */ }
+  _previewLoading(win, 'Papers');
+  try {
+    if (!window.jspdf) await gvLib('jspdf');
+    const items = await o.items(), doc = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4' });
+    doc.__groovyFonts = _registerFonts(doc, await _ensurePrintFonts(false));
+    const pages = doc.getNumberOfPages, turn = doc.setPage;
+    for (let i = 0; i < items.length; i++) {
+      const t = items[i].type, data = items[i].data;
+      if (i) doc.addPage();
+      const before = pages.call(doc) - 1;
+      doc.getNumberOfPages = function () { return pages.call(doc) - before; };   // a renderer sees its own pages only
+      doc.setPage = function (p) { return turn.call(doc, p + before); };
+      Object.assign(doc, { __groovyUrdu: false, __groovyUrduLevel: t === 'po' ? _PRINT_URDU_DEFAULTS.po : 'none', __groovyDocType: data.documentType || _PRINT_DOC_LABELS[t], __groovyY: PRINT_LAYOUT.marginTop });
+      if (data.productImage && !data.__productImg) data.__productImg = await _loadImgDataURL(data.productImage).catch(function () { return null; });
+      draw[t](doc, data);
+      _stampFooters(doc);
+    }
+    url = URL.createObjectURL(doc.output('blob'));
+  } catch (e) {
+    console.error('[print-engine] papers failed:', e);
+    _previewError(win, e.message);
+    if (typeof showToast === 'function') showToast('The papers could not be made: ' + (e && e.message || e), true);
+    return false;
+  }
+  if (win && !win.closed) win.location = url;
+  const a = document.createElement('a');
+  a.href = url; a.download = o.filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  if (typeof showToast === 'function') showToast('PDF generated ✓');
+  return true;
+};

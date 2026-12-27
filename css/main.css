@@ -8421,10 +8421,11 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 /* PO flow redesign, Phase 3: the data-entry screen (js/po-entry.js). Tokens only. The paper column reads like the printed PO, the
    right-hand rail is the guide. Below 1000px the rail goes ABOVE the paper (single column); on a phone the screen is read-only. */
 /* The old colour names of the app stand for the workbench ones on this page, so one set of colours fits light and dark. */
-.poe-page{--surface:var(--wb-panel);--surface-2:var(--wb-soft);--border:var(--wb-line);--text:var(--wb-ink);--muted:var(--wb-mute);min-height:calc(100dvh - var(--wb-top));padding:0 18px 28px}
+.poe-page{--surface:var(--wb-panel);--surface-2:var(--wb-soft);--border:var(--wb-line);--text:var(--wb-ink);--muted:var(--wb-mute);min-height:calc(100dvh - var(--wb-top));padding:0 18px 90px}
 .poe-bar{position:sticky;top:var(--wb-top);z-index:20;display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin:0 -18px 14px;padding:10px 18px;background:var(--wb-bg);border-bottom:1px solid var(--wb-line)}
 .poe-act{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
 .poe-notices{display:grid;gap:8px;margin-bottom:14px}
+.poe-old small{flex-basis:100%;order:3}
 .poe-notices .wb-note{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
 .poe-marks{display:grid;gap:12px}
 .wb .poe-title{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:20px;font-weight:750}
@@ -8475,6 +8476,9 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 .poe-bsize{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .poe-bsize .poe-in{width:80px}
 .poe-x{min-width:38px;min-height:38px;padding:0 8px}
+.poe-use-err{color:var(--accent-urgent);font-size:13px;font-weight:700}
+.poe-days{margin-bottom:12px}
+.poe-bsize .poe-day-add{margin-right:auto}
 .poe-splitby{min-height:38px;padding:4px 10px;font-size:13px}
 .poe-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:13px;font-weight:700;border:1px solid var(--border)}
 .poe-pill-ok{background:var(--accent-success-soft);color:var(--accent-success);border-color:var(--accent-success)}
@@ -8491,6 +8495,7 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 .poe-muted{color:var(--muted);font-size:13px}
 .poe-field{max-width:340px}
 .poe-rail .card{margin:0}
+.poe-rail .poe-row{flex-wrap:wrap}
 .poe-h{margin:0 0 8px;font-size:15px;color:var(--text)}
 .poe-checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .poe-check{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--text)}
@@ -9120,8 +9125,6 @@ textarea.pha-in{width:100%;min-height:72px;font:inherit}
 .phmk-b{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:2px 8px;border-radius:999px;border:1.5px solid var(--border);background:var(--surface-2);color:var(--text);font-size:13px;font-weight:700;line-height:1.3}
 .phmk-b .phmk-w{min-width:0;overflow-wrap:anywhere;text-align:start}
 .phmk-g{font-weight:800;flex:none}
-/* WP10: the compact badge (Calendar chip) is a glyph plus a count for comments; it cannot wrap mid-word and adds one short line */
-.phmk-cnt{font-size:12px;font-weight:800}
 .phmk-c-amber{background:var(--accent-warning-soft);border-color:var(--accent-warning);color:var(--text)}
 .phmk-c-red{background:var(--accent-urgent-soft);border-color:var(--accent-urgent);color:var(--text)}
 .phmk-c-green{background:var(--accent-success-soft);border-color:var(--accent-success);color:var(--text)}
@@ -9139,19 +9142,8 @@ textarea.pha-in{width:100%;min-height:72px;font:inherit}
 .phmk-summary{margin:8px 0;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
 .phmk-line{margin:6px 0 0;font-size:14px;line-height:1.45;color:var(--text);overflow-wrap:anywhere}
 .phmk-unavail{margin:6px 0;padding:6px 10px;border:1px solid var(--accent-warning);border-radius:8px;background:var(--accent-warning-soft);color:var(--text);font-size:14px;line-height:1.45}
-.phmk-panel{margin:10px 0 0;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);display:flex;flex-direction:column;gap:10px}
-.phmk-field{display:flex;flex-direction:column;gap:4px;min-width:0}
 .phmk-lab{font-size:13px;font-weight:700;color:var(--muted)}
-.phmk-sel,.phmk-txt,.phmk-ta{width:100%;min-width:0;box-sizing:border-box;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text);font:inherit;font-size:15px}
-.phmk-hold{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.phmk-chk{font-size:14px;color:var(--text)}
-.phmk-swatches{display:flex;flex-wrap:wrap;gap:6px}
-.phmk-sw{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:4px 10px;border-radius:999px;border:1.5px solid var(--border);background:var(--surface-2);color:var(--text);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
-.phmk-sw.on{outline:3px solid var(--text);outline-offset:1px}
 .phmk-note{margin:0;font-size:13px;line-height:1.45;color:var(--muted)}
-.phmk-act{display:flex;flex-wrap:wrap;gap:8px}
-.phmk-msg{margin:0;font-size:14px;font-weight:700;color:var(--text)}
-.phmk-comments{display:flex;flex-direction:column;gap:6px}
 .phmk-thread{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .phmk-cmt{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border-radius:8px;background:var(--surface-2)}
 .phmk-cmt-who{font-size:12px;color:var(--muted)}

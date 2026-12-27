@@ -97,7 +97,7 @@ async function ponSaveEdit(S,F,o){
       if(was.sheetVersion!==ver&&!again)throw Object.assign(_ponStop(PON_OTHER),{po:was});
       if(again&&ponSame(was,f)){out={was:old,po:was,list:ponChanges(old,was)};return;}         // the answer of the first try was lost: it is saved
       if(was.code!==f.code)await _ponArticle(tx,f.code);
-      const now=Date.now(),list=ponChanges(was,f),ch=Object.assign({},f,{sheetVersion:was.sheetVersion+1,sheetChange:list.join(', ').slice(0,300),editTry:S.tryId,editedBy:session.name,editedAt:new Date(now).toISOString()});
+      const now=Date.now(),list=ponChanges(was,f),ch=Object.assign({},f,{sheetVersion:was.sheetVersion+1,sheetChange:list.join(', ').slice(0,300),sheetWas:(was.sheetWas||[]).concat({v:was.sheetVersion,qty:was.qty,till:now}).slice(-30),editTry:S.tryId,editedBy:session.name,editedAt:new Date(now).toISOString()});
       const h=phBuildHistoryRow({type:'po_edited',from:'version '+was.sheetVersion,to:'version '+ch.sheetVersion,data:{changes:list.join(', ').slice(0,900)}},{u:session.u,name:session.name,now});
       if(h.error)throw new Error(h.error);
       S.before=old;_ponKeep();

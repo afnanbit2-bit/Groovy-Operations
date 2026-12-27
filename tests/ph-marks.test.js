@@ -217,11 +217,6 @@ module.exports=async function(){
     s.eq('an unmarked PO draws nothing',T.R('phmkApply')(li2,'PO-102'),false);
     const sum=T.R('phmkSummaryNode("PO-101")');
     s.ok('the summary has the hold reason and the last comment',/waiting for the rib/.test(sum.textContent)&&/Second/.test(sum.textContent));
-    s.eq('Kashif cannot open a panel',T.R('phmkTogglePanel("PO-101",{repaint(){}})'),false);
-    const sv=await T.R('phmkSave({repaint(){}})');
-    s.ok('phmkSave refuses him itself, before the writer is called, and writes nothing',sv.ok===false&&sv.code==='forbidden'&&/Only the managers/.test(sv.error)&&T.writes().length===0);
-    const ac=await T.R('phmkAddComment({repaint(){}})');
-    s.ok('phmkAddComment refuses him too',ac.ok===false&&ac.code==='forbidden'&&/Only the managers/.test(ac.error));
   }
   {
     const hostile=Object.assign(POS(),{'po_marks/PO-101':{poId:'PO-101',rev:1,marks:{label:HOSTILE,hold:{reason:HOSTILE}},noteCount:1,lastNote:HOSTILE,lastNoteBy:HOSTILE,lastNoteAt:T0}});
@@ -230,19 +225,12 @@ module.exports=async function(){
     const node=T.R('phmkSummaryNode("PO-101")');
     const html=T.dom.toHtml?T.dom.toHtml(node):'';
     s.ok('hostile text reaches the page only as escaped text',html.indexOf('<img')<0&&node.textContent.indexOf(HOSTILE)>-1);
-    T.R('phmkTogglePanel("PO-101",{repaint(){}})');
-    const panel=T.R('phmkPanelNode("PO-101",{repaint(){}})');
-    s.ok('the manager panel opens with the priority, hold, highlight, text and comment controls',!!panel&&T.dom.all(panel,n=>/phmk-sw\b/.test(n.className)).length===7&&T.dom.all(panel,n=>n.tagName==='TEXTAREA').length===1);
-    s.ok('every swatch has a word AND a glyph (not colour alone)',T.dom.all(panel,n=>/phmk-sw\b/.test(n.className)).every(n=>n.textContent.length>2));
   }
   {
     const T=load({store:POS(),failPath:p=>p==='po_marks'?Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'}):null});
     await T.R('phLoadStage("marks")');
     const n=T.R('phmkNoteNode()');
     s.ok('an unreadable po_marks is SAID, never shown as no marks',!!n&&/po_marks/.test(n.textContent));
-    T.R('phmkTogglePanel("PO-101",{repaint(){}})');
-    const sv=await T.R('phmkSave({repaint(){}})');
-    s.ok('a manager cannot save marks over an unread collection',sv.ok===false&&sv.code==='unread'&&T.writes().length===0);
   }
 
   s.section('rules text and key lists');
@@ -271,7 +259,7 @@ module.exports=async function(){
     s.ok('no innerHTML in the module',!/innerHTML|insertAdjacentHTML/.test(read('js/ph-mod-marks.js')));
     // QC4 (15 Oct 2026): the QC writers that follow the marks section in ph-write.js write pos HISTORY rows by design, so the scan stops there
     s.ok('the writers touch no pos path',(()=>{const t=read('js/ph-write.js');const a=t.indexOf('Manager marks on a PO (WP2)'),b=t.indexOf('QC reconciliation (QC4');return a>0&&b>a&&!/doc\(db,'pos',poId\)[^;]*\bset\b|tx\.(set|update)\(doc\(db,'pos'/.test(t.slice(a,b));})());
-    const hooks=[['js/ph-mod-cutting.js','phmkNoteNode()'],['js/po-entry.js','phmkSummaryNode(id,{noComments:true})'],['js/po-entry.js','phmkThreadNode(id)'],['js/ph-mod-monitor.js','phmkApply(li,r.fbKey||r.id)'],['js/po-registry.js','phmkPanelNode(id,']];
+    const hooks=[['js/ph-mod-cutting.js','phmkNoteNode()'],['js/po-entry.js','phmkSummaryNode(id,{noComments:true})'],['js/po-entry.js','phmkThreadNode(id)'],['js/ph-mod-monitor.js','phmkApply(li,r.fbKey||r.id)']];
     hooks.forEach(h=>s.ok('the marks are drawn by '+h[0]+': '+h[1],read(h[0]).indexOf(h[1])>-1));
     s.eq('Monitor draws marks in BOTH the card and the drawer',(read('js/ph-mod-monitor.js').match(/phmkApply\(li,r\.fbKey\|\|r\.id\)/g)||[]).length,2);
     s.ok('every marks.* key the module uses exists in ph-i18n with an Urdu line marked for review',(()=>{const used=[...new Set([...read('js/ph-mod-marks.js').matchAll(/phI18nD\('(marks\.[a-z_]+)'/g)].map(m=>m[1]))];const c=load();return used.every(k=>c.R('phI18nHas("'+k+'")')&&c.R('PH_I18N_STR["'+k+'"].review===true&&PH_I18N_STR["'+k+'"].ur.length>0'));})());
@@ -315,8 +303,6 @@ module.exports=async function(){
     await brk('a pos document gets written','js/ph-write.js',"tx.set(ref,saved);\n          return;\n        }\n        const prev=s.data();\n        if(o.expectedRev!=null&&prev.rev!==o.expectedRev)throw _phRefuse('stale','The marks of","tx.set(ref,saved);tx.set(doc(db,'pos',poId),{touched:1});\n          return;\n        }\n        const prev=s.data();\n        if(o.expectedRev!=null&&prev.rev!==o.expectedRev)throw _phRefuse('stale','The marks of",async(r,r2,r3,T)=>T.writes().some(w=>w.path.indexOf('pos/')===0));
     await brk('palette widened in the core','js/ph-core.js',"const PH_MARK_COLOURS=Object.freeze(['amber','red','green','blue','purple','teal']);","const PH_MARK_COLOURS=Object.freeze(['amber','red','green','blue','purple','teal','pink']);",async T=>T.R('PH_MARK_COLOURS.length')!==6);
     await brk('hold reason no longer required','js/ph-core.js',"else if(!r)problems.push('A hold needs a reason.');","else if(!r){}",async T=>T.R('phMarksClean({hold:{reason:" "}}).problems.length')===0);
-    await brk('Kashif can open the panel','js/ph-mod-marks.js',"function phmkTogglePanel(poId,ctx){\n  if(!phmkCanMark())return false;","function phmkTogglePanel(poId,ctx){",async T=>T.R('phmkTogglePanel("PO-101",{repaint(){}})')!==false);
-    await brk('Kashif phmkSave not gated','js/ph-mod-marks.js',"async function phmkSave(ctx){\n  if(!phmkCanMark())return{ok:false,code:'forbidden',error:phI18nStr(phI18nD('marks.not_managers'))};","async function phmkSave(ctx){",async T=>{T.R('_phmkDraft={po:"PO-101",priority:"urgent",holdOn:false,holdReason:"",highlight:"",label:"",note:""}');const r=await T.R('phmkSave({repaint(){}})');return!/Only the managers/.test(r.error||'');});
     await brk('the badge drops its word (colour alone)','js/ph-mod-marks.js',"el.appendChild(phEl('span','phmk-w',phI18nD(b.key)));","el.appendChild(phEl('span','phmk-w',''));",async T=>{const li=T.R('document.createElement("li")');T.R('phmkApply')(li,'PO-101');return!/On hold/.test(li.textContent);});
     await brk('hostile text via innerHTML','js/ph-mod-marks.js',"tx.textContent=r.text||'';","tx.innerHTML=r.text||'';",async T=>/innerHTML/.test(read('js/ph-mod-marks.js').replace("tx.textContent=r.text||'';","tx.innerHTML=r.text||'';"))&&true);
     // rules text breaks

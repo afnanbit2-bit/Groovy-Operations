@@ -5,7 +5,7 @@ const PHK_CUT=15;   // finished POs shown before "Show older"
 const _phk={host:null,q:'',open:null,view:'',more:PHK_CUT,busy:false,msg:null,top:0,asked:false};
 
 /* ── rules (pure) ── */
-/* {todo, cut}: urgent first, then the oldest; and the finished ones, the newest first. o: {q, now, settings, mark(id) -> the marks of a PO} */
+/* {todo, cut}: started, urgent, high, the rest, each with the oldest first; and the finished ones, the newest first. o: {q, now, settings, mark(id) -> the marks of a PO} */
 function phkLists(pos,o){
   const words=String(o.q||'').toLowerCase().split(/\s+/).filter(Boolean),todo=[],cut=[],ms=v=>typeof v==='number'?v:Date.parse(v)||0;
   (pos||[]).forEach(po=>{
@@ -15,7 +15,7 @@ function phkLists(pos,o){
     if(s.state==='live')cut.push({po,at:ms(po.liveAt)||ms(po.cutAt)});
     else if(s.state==='draft'||s.state==='in_progress')todo.push({po,started:s.state==='in_progress',late:s.overdue,urgent:po.priority==='urgent'||m.priority==='urgent',high:po.priority==='high'||m.priority==='high',hold:m.hold||null});
   });
-  todo.sort((a,b)=>b.urgent-a.urgent||ms(a.po.ts)-ms(b.po.ts));cut.sort((a,b)=>b.at-a.at);
+  const rank=r=>r.started?0:r.urgent?1:r.high?2:3;todo.sort((a,b)=>rank(a)-rank(b)||ms(a.po.ts)-ms(b.po.ts));cut.sort((a,b)=>b.at-a.at);
   return{todo,cut};
 }
 
@@ -57,7 +57,7 @@ const _phkScan=typeof scbBox==='function'?scbBox({id:'phk-scan',get:()=>_phk.q,s
 function _phkBtn(cls,key,fn,p){const b=phEl('button','wb-btn wb-press '+cls,phI18nD(key,p));b.setAttribute('type','button');b.addEventListener('click',fn);return b;}
 const _phkDay=ms=>ms?new Date(ms).toLocaleDateString('en-GB',{timeZone:'Asia/Karachi',day:'numeric',month:'short'}):'';
 function _phkRow(r){
-  const po=r.po,li=phEl('li','phk-row'+(r.urgent?' urgent':'')),pic=phEl('span','wb-pic phk-pic'),src=_plibImg(po.imgFront,160),live=r.at!==undefined;
+  const po=r.po,li=phEl('li','phk-row'+(r.urgent?' urgent':'')),pic=phEl('span','wb-pic phk-pic'),src=_plibImg(po.imgFront,160),live=r.at!==undefined,kept=!live&&poeKept(po);
   if(src){const i=document.createElement('img');i.src=src;i.alt='';i.loading='lazy';pic.appendChild(i);}
   const no=phEl('button','phk-no',po.id),open=()=>phkOpen(po.id,live?'':'sheet');no.setAttribute('type','button');no.addEventListener('click',open);
   const tags=phEl('span','phk-tags');
@@ -67,12 +67,13 @@ function _phkRow(r){
   if(live)state.appendChild(phEl('b','',phI18nD('cutting.cut_on',{day:_phkDay(r.at)})));
   else{
     state.appendChild(phEl('b',r.late?'phk-late':'',phI18nD(r.late?'cutting.late':r.started?'cutting.started':'cutting.waiting')));
+    if(kept)state.appendChild(phEl('span','phk-typed',phI18nD('cutting.typed')));
     if(r.hold)state.appendChild(phEl('span','phk-hold',phI18nD('cutting.hold',{why:r.hold.reason||'—'})));
   }
   const cell=(cls,kids)=>phEl('span','phk-c '+cls,null,kids),pcs=live?povCut(po).cut:Number(po.qty)||0;
   [pic,cell('phk-id',[no,tags]),cell('phk-name',[phEl('b','',po.name||'—'),phEl('span','wb-mute',[po.code,po.colour].filter(Boolean).join(' · '))]),cell('phk-pcs',[phEl('b','',String(pcs)),phEl('span','wb-mute',phI18nD('cutting.pieces'))]),
     cell('phk-jobs',jobs),state,
-    live?_phkBtn('','cutting.open',open):r.started&&poeCanEnter(session.u)?_phkBtn('key','poe.continue',()=>phkOpen(po.id,'entry')):_phkBtn(r.started?'':'key','cutting.sheet',open)].forEach(n=>li.appendChild(n));
+    live?_phkBtn('','cutting.open',open):(r.started||kept)&&poeCanEnter(session.u)?_phkBtn('key','poe.continue',()=>phkOpen(po.id,'entry')):_phkBtn(r.started?'':'key','cutting.sheet',open)].forEach(n=>li.appendChild(n));
   return li;
 }
 /* The two lists and the line under the box. The box itself is never drawn again while somebody types in it. */
@@ -113,6 +114,7 @@ function phkRender(host){
   _phkPaint();
   if(poFlowIsPc()&&!_phkTyping())inp.focus();
 }
+let _phkCatch=null;
 if(typeof phRegisterTab==='function'){
   phRegisterTab('cutting',{render:phkRender});
   phAddEscapeGuard(()=>{if(!_phk.open||!document.querySelector('.phk-open'))return false;_poeBack();return true;});
@@ -121,5 +123,11 @@ if(typeof phRegisterTab==='function'){
     const box=document.getElementById('phk-scan');
     if(box&&!_phkTyping()&&ev.key&&ev.key.length===1&&ev.key!==' '&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey)box.focus();
   });
+  /* The same with a PO open. In the entry a roll goes on its list (also when it was scanned into a box); on the sheet and the finished PO the next PO opens. */
+  _phkCatch={
+    takes:(code,el)=>!!document.querySelector('.phk-open')&&(!/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)||_poeEditable()&&/^poe-(cut|day|split|use|bsize|master|fabsel)/.test(el.id)&&(!/^[\d.-]+$/.test(code)||!!_poeScanFind(code).hit)),
+    go:code=>{if(_poe.view==='entry'&&_poeEditable()){_poe.scan=code;_poeAddScanned();}else if(phPoKey(code)){_phk.q=code;phkGo().then(()=>{if(_phk.msg)_phkBack();});}}
+  };
+  if(_phkScan)scbCatch(_phkCatch);
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={phkLists};

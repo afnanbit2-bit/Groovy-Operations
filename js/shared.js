@@ -566,11 +566,11 @@ function _gvUpdForced(running,min){
   const lo=_gvUpdLead(running),hi=_gvUpdLead(min);
   return !!min&&hi>0&&lo<hi;
 }
-function _gvUpdDecide(c){
+function _gvUpdDecide(c){   // c.typing: numbers of a cut are typed and not saved: not even a page switch reloads then
   const s=c.served;
   if(!s||!c.running||s.build===c.running)return{pending:false,forced:false,swap:false};
   const safe=!c.dirty&&!c.dialog&&!c.busy;
-  return{pending:true,forced:_gvUpdForced(c.running,s.min),swap:c.ready!==false&&(!!c.navigating||safe)};
+  return{pending:true,forced:_gvUpdForced(c.running,s.min),swap:c.ready!==false&&!c.typing&&(!!c.navigating||safe)};
 }
 //   gv-upd-pure:end
 let _gvUpdRunning=null,_gvUpdServed=null,_gvUpdDirty=false,_gvUpdSwReady=false,_gvUpdSwAsked=false,_gvUpdFlight=false,_gvUpdForceTimer=null;
@@ -581,7 +581,7 @@ function _gvUpdDialogOpen(){
   return false;
 }
 function _gvUpdCtx(navigating){
-  return{running:_gvUpdRunning,served:_gvUpdServed,dirty:_gvUpdDirty,dialog:_gvUpdDialogOpen(),busy:(typeof _gvBufCount==='number'&&_gvBufCount>0),navigating:!!navigating,ready:_gvUpdSwReady};
+  return{running:_gvUpdRunning,served:_gvUpdServed,dirty:_gvUpdDirty,dialog:_gvUpdDialogOpen(),busy:(typeof _gvBufCount==='number'&&_gvBufCount>0),navigating:!!navigating,typing:typeof poeTyping==='function'&&poeTyping(),ready:_gvUpdSwReady};
 }
 function _gvUpdTry(navigating){
   const d=_gvUpdDecide(_gvUpdCtx(navigating));
@@ -1718,6 +1718,7 @@ window._hrmNotifAction=function(url){
 // reachable from the chrome rather than the sidebar belongs here.
 const _CHROME_PAGES=['profile','bug-tracker'];
 window.showPage=async function(id){
+  if(id==='my-work'&&session&&typeof poeCanEnter==='function'&&poeCanEnter(session.u)){id=PH_PAGE_ID;_phUiTab='cutting';}   // Kashif's work is the Cutting tab; an old PO is cut from its own page
   if(_gvUpdTry(true))return; // a newer build is waiting: the page switch is the safe moment to load it
   _gvUpdDirty=false;_gvUpdPoll();
   _qaNormalizeSession();

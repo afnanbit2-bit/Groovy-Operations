@@ -426,7 +426,6 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
 /* ── Manager marks and comments on a PO (WP2, 18 Oct 2026). Urdu written by Claude; every row is review:true. ── */
 (function(){
   const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
-  A('marks.panel_title','Marks and comments · {po}','نشان اور تبصرے · {po}');
   A('marks.b_hold','On hold','روکا ہوا');
   A('marks.b_urgent','Urgent','ارجنٹ');
   A('marks.b_high','High priority','اہم ترجیح');
@@ -436,32 +435,8 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('marks.hl_blue','Blue highlight','نیلا نشان');
   A('marks.hl_purple','Purple highlight','جامنی نشان');
   A('marks.hl_teal','Teal highlight','فیروزی نشان');
-  A('marks.col_none','None','کوئی نہیں');
-  A('marks.col_amber','Amber','زرد');
-  A('marks.col_red','Red','سرخ');
-  A('marks.col_green','Green','سبز');
-  A('marks.col_blue','Blue','نیلا');
-  A('marks.col_purple','Purple','جامنی');
-  A('marks.col_teal','Teal','فیروزی');
-  A('marks.priority','Priority','ترجیح');
-  A('marks.pri_normal','Normal','عام');
-  A('marks.pri_high','High','اہم');
-  A('marks.pri_urgent','Urgent','ارجنٹ');
-  A('marks.hold','Hold','روکیں');
-  A('marks.hold_on','Put this PO on hold','اس پی او کو روک دیں');
-  A('marks.hold_reason','Why is it on hold?','کیوں روکا ہے؟');
   A('marks.hold_reason_is','On hold: {why}','روکا ہوا: {why}');
-  A('marks.highlight','Highlight','نشان کا رنگ');
-  A('marks.label','Text mark','تحریری نشان');
-  A('marks.label_ph','Short note on the tile, e.g. rush for the drop','ٹائل پر مختصر نوٹ، مثلاً ڈراپ کے لیے جلدی');
-  A('marks.save','Save marks','نشان محفوظ کریں');
-  A('marks.clear','Clear all marks','سب نشان ہٹائیں');
-  A('marks.saved','Marks saved.','نشان محفوظ ہو گئے۔');
-  A('marks.cleared','Marks cleared.','نشان ہٹ گئے۔');
   A('marks.comments','Comments','تبصرے');
-  A('marks.comment_ph','Write a comment (managers only)','تبصرہ لکھیں (صرف منیجرز)');
-  A('marks.comment_add','Add comment','تبصرہ شامل کریں');
-  A('marks.comment_added','Comment added.','تبصرہ شامل ہو گیا۔');
   A('marks.comments_none','No comments yet.','ابھی کوئی تبصرہ نہیں۔');
   A('marks.comments_loading','Loading comments…','تبصرے آ رہے ہیں…');
   A('marks.comments_failed','Comments could not be read: {why}','تبصرے نہیں پڑھ سکے: {why}');
@@ -470,10 +445,6 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('marks.n_comment','{n} comment','{n} تبصرہ');
   A('marks.last_comment','Last comment · {who}: {text}','آخری تبصرہ · {who}: {text}');
   A('marks.unavailable','Marks unavailable: {why}','نشان دستیاب نہیں: {why}');
-  A('marks.unread_cannot_edit','The marks could not be read, so they cannot be edited safely. Reload and try again.','نشان پڑھے نہیں جا سکے، اس لیے انہیں محفوظ طور پر بدلا نہیں جا سکتا۔ دوبارہ لوڈ کریں۔');
-  A('marks.not_managers','Only the managers (Afnan, Ammar, Mustafa) can place marks.','صرف منیجرز (عفنان، عمار، مصطفیٰ) نشان لگا سکتے ہیں۔');
-  A('marks.fail','Could not save: {why}','محفوظ نہیں ہو سکا: {why}');
-  A('marks.hold_note','A hold is a note for everyone. It does not change delay or stuck counts.','روکنا سب کے لیے ایک نوٹ ہے۔ اس سے تاخیر یا اٹکے ہوئے کی گنتی نہیں بدلتی۔');
   /* the product instructions card of a PO */
   A('instr.title','Product instructions','پروڈکٹ ہدایات',true);
   A('instr.none','No saved instructions for this product.','اس پروڈکٹ کی کوئی محفوظ ہدایات نہیں۔',true);
@@ -710,7 +681,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.m_going_live','Making it live...','لائیو ہو رہا ہے...');
   A('poe.m_live','Live. Gate pass {gp}. The bundles are made.','لائیو ہو گیا۔ گیٹ پاس {gp}۔ بنڈل بن گئے۔');
   A('poe.m_saved','Saved. The rolls are held for this PO.','محفوظ ہوا۔ رولز اس پی او کے لیے روکے گئے۔');
-  A('poe.m_saved_dropped','Saved. Bundles for {sizes} were left out: they do not add up.','محفوظ ہوا۔ {sizes} کے بنڈل چھوڑ دیے گئے: وہ برابر نہیں۔');
+  A('poe.m_saved_dropped','Saved, but not the bundles for {sizes}: they do not add up yet.','محفوظ ہوا، مگر {sizes} کے بنڈل نہیں: وہ ابھی برابر نہیں۔');
   A('poe.m_saving','Saving...','محفوظ ہو رہا ہے...');
   A('poe.m_scan_dup','Roll {code} is already on the list.','رول {code} پہلے سے فہرست میں ہے۔');
   A('poe.m_scan_ambig','{code} matches {n} rolls once spaces and dashes are ignored. Type the full roll code.','{code} خالی جگہ اور ڈیش نظر انداز کرنے پر {n} رولز سے ملتا ہے۔ پورا رول کوڈ لکھیں۔');
@@ -830,7 +801,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.m_gone','This PO is no longer there.','یہ پی او اب موجود نہیں۔');
   A('poe.m_saved_more','Saved. What you typed while it was saving is not saved yet: press Save again.','محفوظ ہوا۔ محفوظ ہوتے وقت جو لکھا وہ ابھی محفوظ نہیں: دوبارہ محفوظ کریں دبائیں۔');
   A('poe.late_activity','The PO is live. Only its line in the activity list was not written.','پی او لائیو ہے۔ صرف سرگرمی کی فہرست میں اس کی لائن نہیں لکھی گئی۔');
-  A('poe.late_embellishment','The PO is live, but the printing board was not told. Tell the printing side.','پی او لائیو ہے، مگر پرنٹنگ بورڈ کو نہیں بتایا گیا۔ پرنٹنگ والوں کو بتائیں۔');
+  A('poe.late_embellishment','The PO is live, but the embellishment board was not told. Tell the printing side. ({why})','پی او لائیو ہے، مگر ایمبیلشمنٹ بورڈ کو نہیں بتایا گیا۔ پرنٹنگ والوں کو بتائیں۔ ({why})');
   A('poe.late_vendor','The PO is live, but the date the vendor should bring it back was not noted.','پی او لائیو ہے، مگر وینڈر کی واپسی کی تاریخ درج نہیں ہوئی۔');
   A('poe.late_passes','The PO is live. Its gate passes could not be read: press Refresh.','پی او لائیو ہے۔ اس کے گیٹ پاس پڑھے نہیں جا سکے: تازہ کریں دبائیں۔');
   A('poe.job_at','{job} · {vendor}','{job} · {vendor}');
@@ -859,6 +830,27 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('pov.passes_failed','The gate passes could not be read.','گیٹ پاس پڑھے نہیں جا سکے۔');
   A('pov.after','After these come back from {vendor}','جب یہ {vendor} سے واپس آئیں');
   A('pov.not_made','Not made yet','ابھی نہیں بنا');
-  A('pov.not_made_ask','Not made yet. Make it on the Gate Pass page.','ابھی نہیں بنا۔ گیٹ پاس پیج پر بنائیں۔');
+  A('pov.ask_qc','Ready to go. QC or a manager makes this pass.','جانے کے لیے تیار۔ یہ پاس کیو سی یا منیجر بناتے ہیں۔');
+  A('pov.more','{n} more pieces came back and can go','مزید {n} پیس واپس آ گئے اور جا سکتے ہیں');
+  A('pov.back','{n} pieces came back and can go','{n} پیس واپس آ گئے اور جا سکتے ہیں');
+  A('pov.print_all','Print all in one PDF','سب ایک پی ڈی ایف میں پرنٹ کریں');
+  A('pov.you','You','آپ');
+  A('pov.old_v','{who} printed version {a}. It is now version {v}. Print again.','{who} نے ورژن {a} پرنٹ کیا تھا۔ اب ورژن {v} ہے۔ دوبارہ پرنٹ کریں۔');
+  A('pov.old_qty','{who} printed version {a}. It is now version {v}: {p} to {n} pieces. Print again.','{who} نے ورژن {a} پرنٹ کیا تھا۔ اب ورژن {v} ہے: {p} کی جگہ {n} پیس۔ دوبارہ پرنٹ کریں۔');
+  A('pov.odd','Roll {code}: {why}','رول {code}: {why}');
+  A('pov.by_day','CUT DAY BY DAY','روزانہ کی کٹنگ');
+  A('cutting.typed','Typed, not saved','لکھا ہوا، محفوظ نہیں');
+  A('poe.day','Day','دن');
+  A('poe.day_by','By','از');
+  A('poe.day_add',"Add today's cut",'آج کی کٹنگ شامل کریں');
+  A('poe.day_remove','Remove the cut of {day}','{day} کی کٹنگ ہٹائیں');
+  A('poe.split_all','Split all','سب تقسیم کریں');
+  A('poe.roll_1','1 roll','1 رول');
+  A('poe.roll_n','{n} rolls','{n} رولز');
+  A('poe.pct','{pct}% of the order','آرڈر کا {pct}%');
+  A('poe.pct_range','{pct}% of the order ({min}-{max} allowed)','آرڈر کا {pct}% ({min}-{max} تک اجازت)');
+  A('poe.use_bad','Type a weight above 0','0 سے زیادہ وزن لکھیں');
+  A('poe.use_big','The roll has only {w} {unit}','رول میں صرف {w} {unit} ہے');
+  A('poe.var_n','{a} of {b} pieces are cut ({pct}%)','{b} میں سے {a} پیس کٹے ({pct}%)');
   A('pov.make','Make gate pass','گیٹ پاس بنائیں');
 })();

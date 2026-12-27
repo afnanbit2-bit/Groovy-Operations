@@ -13,7 +13,7 @@ function engine(){
   Object.assign(r.ctx.window,{atob:A,btoa:B,Blob});
   r.run(fs.readFileSync(path.join(ROOT,'assets/vendor/jspdf-2.5.1.umd.min.js'),'utf8'));
   r.run("window.jspdf=window.jspdf||{jsPDF:jspdf.jsPDF};(function(){const R=window.jspdf.jsPDF;window.__calls=[];window.jspdf={jsPDF:function(o){const d=new R(o);['text','rect','line','addImage'].forEach(k=>{const f=d[k];d[k]=function(){window.__calls.push([k,JSON.parse(JSON.stringify([].slice.call(arguments)))]);return f.apply(d,arguments);};});return d;}};})();_loadImgDataURL=async()=>({dataUrl:'"+PNG+"',w:1,h:1});");
-  return async(deliver,more)=>{r.run('window.__calls.length=0');r.ctx.window.__o=Object.assign({type:'po-draft',deliver,data:DATA()},more);const out=await r.run('window.printDocument(window.__o)');return{out,calls:JSON.parse(r.run('JSON.stringify(window.__calls)'))};};
+  return Object.assign(async(deliver,more)=>{r.run('window.__calls.length=0');r.ctx.window.__o=Object.assign({type:'po-draft',deliver,data:DATA()},more);const out=await r.run('window.printDocument(window.__o)');return{out,calls:JSON.parse(r.run('JSON.stringify(window.__calls)'))};},{r});
 }
 module.exports=async function(){
   const s=harness.suite('po-sheet-svg');
@@ -29,5 +29,15 @@ module.exports=async function(){
   s.section('before the pictures are here');
   const first=(await draw('svg',{photos:false})).out.svg;
   s.ok('the sheet is there without them and says so',/The picture is loading\./.test(first)&&!/<image /.test(first)&&/PO-501/.test(first));
+  s.section('several papers in one PDF');
+  {
+    const {r}=draw,W=r.ctx.window;W.open=()=>null;W.showToast=()=>{};r.ctx.Blob=Blob;r.ctx.URL=W.URL={createObjectURL:()=>'blob:x',revokeObjectURL(){}};
+    r.run('window.__calls.length=0');
+    const gp=n=>({type:'gate-pass',data:{documentType:'Gate Pass',documentNumber:n,gpType:'garments',name:'A',person:'A',destination:'Ali',items:[{size:'S',units:5}],totalUnits:5}});
+    W.__o={filename:'x.pdf',items:async()=>[{type:'po',data:{documentType:'Production Order',documentNumber:'PO-7',id:'PO-7',poNumber:'PO-7',articleName:'Tee',sizes:'S',totalQty:'5'}},gp('GP-1'),gp('GP-2')]};
+    const ok=await r.run('window.printPapers(window.__o)'),all=texts(JSON.parse(r.run('JSON.stringify(window.__calls)')));
+    s.ok('one file: the PO, then each pass',ok===true&&['PO-7','GP-1','GP-2'].map(x=>all.findIndex(t=>t.includes(x))).every((x,i,l)=>x>=0&&(!i||x>l[i-1])),J(all));
+    s.ok('each paper counts its own pages',J(all.filter(t=>/^Page /.test(t)))===J(['Page 1 of 2','Page 2 of 2','Page 1 of 1','Page 1 of 1']),J(all.filter(t=>/^Page /.test(t))));
+  }
   return s;
 };

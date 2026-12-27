@@ -25,6 +25,7 @@ module.exports=async function(){
   {
     const d=await screen([]),lists=(rows,marks,q)=>{Object.assign(d.a.ctx,{__r:rows,__m:marks||{}});return JSON.parse(d.a.run('(function(){const l=phkLists(__r,{q:'+J(q||'')+',now:Date.now(),settings:null,mark:id=>__m[id]});return JSON.stringify([l.todo.map(r=>r.po.id),l.cut.map(r=>r.po.id)]);})()'));};
     const R=[draft('PO-130',{ts:T+3*D}),draft('PO-131',{ts:T+2*D}),draft('PO-132',{ts:T+5*D,priority:'urgent'}),draft('PO-133',{ts:T+4*D}),live('PO-120',T),live('PO-121',T+D),draft('PO-140',{poStatus:'cancelled'}),draft('PO-012',{flow:undefined})];
+    s.eq('started, urgent, high, normal, each oldest first',J(lists([draft('PO-1',{ts:T}),draft('PO-2',{ts:T+D,priority:'high'}),draft('PO-3',{ts:T+2*D,priority:'urgent'}),draft('PO-4',{ts:T+3*D,poStatus:'in_production',currentStage:'cutting',entryStartedAt:T}),draft('PO-5',{ts:T-D})])[0]),J(['PO-4','PO-3','PO-2','PO-5','PO-1']));
     s.eq('oldest first; urgent on the PO goes above; cancelled and old-style POs are in neither; cut ones newest first',J(lists(R)),J([['PO-132','PO-131','PO-130','PO-133'],['PO-121','PO-120']]));
     s.eq('a manager\'s urgent mark counts the same',lists(R,{'PO-133':{priority:'urgent'}})[0][0],'PO-133');
     s.eq('the box narrows both lists by number, article code, name and colour',J([lists(R,null,'133')[0],lists(R,null,'ghd012 hoodie')[0].length,lists(R,null,'zebra')]),J([['PO-133'],4,[[],[]]]));
@@ -78,8 +79,33 @@ module.exports=async function(){
     s.ok('the page drawn again around it keeps what was typed',d.dom.find('poe-cut-S').value==='7');
     d.a.run('_poeBack()');await tick();
     s.ok('Back gives the lists and the box again',!!d.dom.find('phk-scan')&&/PO-130/.test(d.txt()));
+    s.ok('the row says that typing is not saved, and leads back to it',/Typed, not saved/.test(d.txt())&&d.btn('Continue').length===1,d.txt());
     d.a.run("phkOpen('PO-130','entry')");
     s.ok('opened again: the typing is still there',d.dom.find('poe-cut-S').value==='7');
+  }
+
+  s.section('a scan while something else has the focus');
+  {
+    const d=await screen([draft('PO-130'),draft('PO-131')]),a=d.a,on=[];let now=1000;
+    a.ctx.__add=(t,fn)=>on.push(fn);a.ctx.__clock=()=>now;
+    a.run("_scbNow=()=>__clock();(function(){const was=document.addEventListener;document.addEventListener=__add;scbCatch(_phkCatch);document.addEventListener=was;})();document.querySelector=q=>q==='.phk-open'?{}:null");
+    const scan=async(t,el,gap)=>{   // the browser's part: the letters land in the box that has the focus
+      if(el)el.focus();else a.ctx.document.body.focus();
+      let stopped=0;for(const k of[...t,'Enter']){now+=gap||5;const ev={key:k,preventDefault(){stopped++;},stopImmediatePropagation(){}};on[0](ev);if(k!=='Enter'&&el&&'value'in el&&el.tagName==='INPUT'){el.value+=k;el.oninput&&el.oninput();}}
+      now+=1000;await tick();return stopped;
+    };
+    a.ctx.allFabricInventory.find(b=>b._id===require('./po-entry-ui-kit').K1).rolls.push({rollCode:'R2001',weight:9,unit:'kg',status:'in_stock'},{rollCode:'778899',weight:9,unit:'kg',status:'in_stock'});
+    a.run("phkOpen('PO-130','entry')");
+    let c=d.dom.find('poe-cut-S');c.value='12';c.oninput();
+    s.ok('a roll scanned into a pieces box is taken out of it and goes on the list',await scan('R2001',c)>0&&d.dom.find('poe-cut-S').value==='12'&&a.run('_poe.w.sizes.S')==='12'&&a.run('_poe.w.rolls.map(r=>r.rollCode).join()')==='R2001',a.run('JSON.stringify(_poe.w)'));
+    await scan('778899',d.dom.find('poe-cut-S'));
+    s.eq('a code of digits only is a roll when the stock has it',a.run('_poe.w.rolls.map(r=>r.rollCode).join()'),'R2001,778899');
+    s.eq('digits that are no roll stay in the box',(await scan('4455',d.dom.find('poe-cut-M')),d.dom.find('poe-cut-M').value),'4455');
+    s.eq('a hand types slower: untouched',(await scan('R200',d.dom.find('poe-split-S'),120),d.dom.find('poe-split-S').value),'R200');
+    const b=d.dom.find('poe-save-btn');
+    s.ok('Enter of a scan does not press the button with the focus; the PO sheet does nothing here',await scan('PO-131',b)>0&&a.run('_phk.open')==='PO-130'&&/PO-131 is a PO sheet/.test(d.txt())&&d.f.st.commits===undefined||/PO sheet/.test(d.txt()));
+    a.run("_poeGo('sheet')");await scan('PO-131',null);
+    s.eq('on the sheet the next PO opens by its paper',a.run('_phk.open'),'PO-131');
   }
   return s;
 };
