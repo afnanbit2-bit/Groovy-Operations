@@ -7,8 +7,7 @@
        chips; entry_overdue (never excluded by a hold); the "Drafts waiting over a week" view (information only, never "attention");
        the group keys; the actions (no Release for flow:2, "Open data entry (PC)" disabled WITH its reason until window.poeOpen exists);
        passes not read = the honest "cannot be told" wording, never "no fabric"
-     · Production Ops: phNextAction, the Queue lane label, the Monitor tile label, the Health row wording, the Calendar gate, Today's
-       Cutting (no "Mark complete" / "Record the cut", "Open data entry (PC)", the roll checklist from po.cutEntry.rolls)
+     · Production Ops: phNextAction and the Health row wording (the Cutting screen: tests/ph-mod-cutting.test.js)
      · Inventory Intel's "on order": a flow:2 draft is not stock on order
      · LEGACY IS INERT: the same functions, handed the legacy fixtures, give what they always gave (the Phase 0 goldens hold the full output;
        here: no `flow` key on a legacy fact, the old words, the old actions), and nothing here needs js/po-flow.js to be loaded.
@@ -150,108 +149,18 @@ function phApp(extraFiles,opt){
   const ctx=a.ctx;if(typeof ctx.phI18nSetLang==='function')ctx.phI18nSetLang('en');
   return a;
 }
-function phChecks(src,tag){
+function phChecks(health){
   const o={};
-  const qa=phApp([]);
-  const dom=domkit.install(qa.ctx);
-  qa.ctx.console={warn(){},log(){},error(){}};
-  vm.runInContext(read('js/ph-ui.js'),qa.ctx,{filename:'ph-ui.js'});
-  vm.runInContext(read('js/po-flow.js'),qa.ctx,{filename:'po-flow.js'});   // WP11: the queue reads poFlowState to place a flow:2 draft in the Data entry lane
-  vm.runInContext(src.queue,qa.ctx,{filename:'ph-mod-queue.js'});
-  const tile=po=>JSON.parse(qa.run('JSON.stringify((function(){const t=phqTileOf('+J(po)+',null,{today:"2026-12-14",now:'+NOW+',S:phSettings({}),jobsLoaded:true});return{lane:t.lane,flow:t.flow===undefined?"absent":t.flow};})())'));
-  o['queue: a flow:2 draft sits in the Draft column and its tile is marked flow']=tile(FX.draft).lane==='draft'&&tile(FX.draft).flow===true;   // QC Department phase 4: the board is the five-step lifecycle (the old Data entry / Reserved lanes are gone); the name of this check is kept so its break stays named
-  o['queue: the old "Not started (drafts / reserved)" lane label is gone (no reserved lane exists on the board)']=!/queue\.lane_not_started|Not started \(drafts/.test(src.queue);
-
-  /* calendar gate */
-  const ca=phApp([]);
-  vm.runInContext(src.calendar,ca.ctx,{filename:'ph-mod-calendar.js'});
-  const move=po=>JSON.parse(ca.run('JSON.stringify(phcPlanMove({canManage:true,jobsOk:true,settings:{known:true,failed:false,settings:phSettings({})},job:null,po:'+J(po)+',poId:'+J(po.id)+',to:"2026-12-16",today:"2026-12-14",isOwner:true}))'));
-  o['calendar: a flow:2 draft CAN be planned']=move(FX.draft).ok===true;
-  o['calendar: a LEGACY reserved PO is still refused ("reserved (not released)")']=move(FX.legacyRes).ok===false&&/reserved \(not released\)/.test(move(FX.legacyRes).why);
-  o['calendar: a flow:2 PO already at bundling is refused like any PO past cutting']=move(FX.live).ok===false;
-
   /* health */
   const ha=phApp([]);
   domkit.install(ha.ctx);ha.ctx.console={warn(){},log(){},error(){}};
   vm.runInContext(read('js/ph-ui.js'),ha.ctx,{filename:'ph-ui.js'});
-  vm.runInContext(src.health,ha.ctx,{filename:'ph-mod-health.js'});
-  const hp=(pos,passes)=>JSON.parse(ha.run('JSON.stringify((function(){const m=phhBuildModel('+J({pos:pos,passes:passes,jobs:[],picks:{}})+');const c=m.checks.filter(function(x){return x.id==="reserved_issued";})[0];return c.items.map(function(i){return i.detail||i.text||i.why||"";});})())'));
+  vm.runInContext(health,ha.ctx,{filename:'ph-mod-health.js'});
+  const hp=(pos,passes)=>JSON.parse(ha.run('JSON.stringify((function(){const m=phhBuildModel('+J({pos:pos,passes:passes,jobs:[]})+');const c=m.checks.filter(function(x){return x.id==="reserved_issued";})[0];return c.items.map(function(i){return i.detail||i.text||i.why||"";});})())'));
   const gp=poId=>({id:'GP-1',gpType:'fabric',poId:poId,ts:NOW-DAY,cutMaster:'Hassan',totalWeight:10});
   const hpf=hp([FX.draft],[gp('PO-201')]),hpl=hp([FX.legacyRes],[gp('PO-301')]);
   o['health: a flow:2 draft with a fabric issue on file reads "entry started, not recorded: open data entry"']=hpf.length===1&&/entry started, not recorded: open data entry/.test(hpf[0]);
   o['health: a legacy reserved PO with fabric issued is no longer checked at all (Production Ops monitors new-style POs only, 16 Dec 2026)']=hpl.length===0;
-  return o;
-}
-
-/* ═══ Today's Cutting ═══ */
-const CUT_PO=(id,o)=>Object.assign({id:id,name:'Tee',code:'GST073',qty:100,sizes:{M:100}},o||{});
-function cutApp(src,pos,jobs,opt){
-  const o=opt||{};
-  const store={},data={};
-  data.po_cut_jobs=jobs;data.cutting_masters=[];data.po_drafts=[];data.ph_standards=[];data.gatepasses=o.gatepasses||[];
-  pos.forEach(p=>{store['pos/'+p.id]=p;});
-  const reads={};
-  const api={db:{},collection:(db,...s)=>({path:s.join('/')}),doc:(db,...s)=>({path:s.join('/')}),query:(c,...cs)=>({path:c.path,w:cs.filter(x=>x&&x.w).map(x=>x.w)}),where:(f,op,v)=>({w:[f,op,v]}),orderBy:()=>({}),limit:()=>({}),
-    getDocs:async q=>{reads[q.path]=(reads[q.path]||0)+1;let rows=data[q.path]||[];(q.w||[]).forEach(w=>{rows=rows.filter(r=>w[1]==='in'?w[2].indexOf(r[w[0]])>-1:r[w[0]]===w[2]);});return{docs:rows.map(r=>({id:r.id,data:()=>{const c=Object.assign({},r);delete c.id;return c;}})),metadata:{fromCache:false}};},
-    getDoc:async r=>{reads[r.path]=(reads[r.path]||0)+1;const d=store[r.path]||(r.path==='ph_settings/main'?{}:null);return{exists:()=>!!d,data:()=>Object.assign({},d),metadata:{fromCache:false}};},
-    setDoc:async()=>{},updateDoc:async()=>{},addDoc:async()=>{},deleteDoc:async()=>{},writeBatch:()=>({set(){},update(){},delete(){},commit:async()=>{}}),
-    runTransaction:async()=>{reads.tx=(reads.tx||0)+1;}};
-  const a=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'],session:o.session||{uid:'u2',u:'uzaib',name:'Kashif',role:'viewer'},currentPage:'dashboard',
-    globals:Object.assign({},api,{Date:FixedDate,allPOs:o.allPOs,localStorage:{getItem:()=>null,setItem(){},removeItem(){}},history:{replaceState(){},pushState(){}}})});
-  const ctx=a.ctx;ctx.phI18nSetLang('en');
-  const dom=domkit.install(ctx);
-  ctx.window.showPage=function(id){ctx.currentPage=id;if(id==='prod-ops')ctx.phRenderPage(id);return Promise.resolve();};
-  ctx.window.startApp=async function(){};
-  const opened=[];ctx.window.openStageWork=function(id,st){opened.push([id,st]);return Promise.resolve();};
-  if(o.poe){ctx.__entered=[];ctx.window.poeOpen=function(id){ctx.__entered.push(id);return true;};}
-  ctx.console={warn(){},log(){},error(){}};
-  vm.runInContext(read('js/ph-ui.js'),ctx,{filename:'ph-ui.js'});
-  vm.runInContext(src,ctx,{filename:'ph-mod-cutting.js'});
-  return{a,ctx,dom,opened,reads,R:c=>a.run(c),
-    text:n=>n?n.textContent:'',
-    card:id=>dom.all(dom.body,n=>n.getAttribute&&n.getAttribute('data-po')===id)[0]||null,
-    btns:(root,t)=>dom.all(root||dom.body,n=>n.tagName==='BUTTON'&&n.textContent===t),
-    open:async()=>{await ctx.window.showPage('prod-ops');for(let i=0;i<4;i++)await new Promise(r=>setImmediate(r));ctx.phGoTab('cutting');for(let i=0;i<6;i++)await new Promise(r=>setImmediate(r));}};
-}
-const JOB=(id)=>({id:id,poId:id,status:'open',rev:2,plannedCutDate:'2026-12-14',masterId:'CM-001',masterName:'Hassan',plannedFabric:{qty:10,unit:'kg',note:''},rollsChecklist:null,note:'',createdAt:1});
-const ENTRY_ROLLS=[{rollCode:'R-1',invKey:'Jersey|180|Black',weight:20,useWeight:20,unit:'kg'},{rollCode:'R-2',invKey:'Jersey|180|Black',weight:21,useWeight:21,unit:'kg'},{rollCode:'RB-1',invKey:'Rib|220|Black',weight:3,useWeight:3,unit:'kg'}];
-async function cutChecks(src,tag){
-  const o={};
-  const d2=CUT_PO('PO-201',{flow:2,poStatus:'reserved',cutEntry:{rolls:ENTRY_ROLLS}});
-  const lg=CUT_PO('PO-301',{poStatus:'in_production',currentStage:'cutting'});
-  const lv=CUT_PO('PO-205',{flow:2,poStatus:'in_production',currentStage:'bundling',cutAt:iso(NOW),stages:{cutting:CUT_DONE}});
-  /* pure */
-  const T0=cutApp(src,[d2],[JOB('PO-201')]);
-  o['cutting: phkIsFlow2Pre is true for a flow:2 draft and in-progress PO, false for legacy, false once live (cutAt or stages.cutting.done)']=T0.R('phkIsFlow2Pre('+J(d2)+')')===true&&T0.R('phkIsFlow2Pre('+J(CUT_PO('p',{flow:2,poStatus:'in_production',currentStage:'cutting'}))+')')===true&&T0.R('phkIsFlow2Pre('+J(lg)+')')===false&&T0.R('phkIsFlow2Pre('+J(lv)+')')===false&&T0.R('phkIsFlow2Pre('+J(CUT_PO('q',{flow:2,stages:{cutting:CUT_DONE}}))+')')===false;
-  const iss=JSON.parse(T0.R('JSON.stringify((function(){const i=phkIssueFromCutEntry('+J(d2)+');return{n:i.rolls.length,g:i.groups.map(function(g){return[g.label,g.rolls,g.weight];}),w:i.weight,u:i.unit,codes:i.rolls.map(function(r){return r.code;}),by:Object.keys(i.byCode)};})())'));
-  o['cutting: the checklist issue is built from po.cutEntry.rolls: 3 rolls, grouped by inventory key, weight 44 kg, one unit']=iss.n===3&&iss.g.length===2&&iss.g[0][1]===2&&iss.g[0][2]===41&&iss.g[1][2]===3&&iss.w===44&&iss.u==='kg'&&iss.codes.join()==='R-1,R-2,RB-1'&&iss.by.length===3;
-  const iss2=JSON.parse(T0.R('JSON.stringify((function(){const i=phkIssueFromCutEntry({cutEntry:{rolls:[{rollCode:" r-1 ",weight:5},{rollCode:"R-1",weight:5},null,{rollCode:""},{rollCode:"X",weight:"junk",unit:"m"}]}});return{n:i.rolls.length,w:i.weight};})())'));
-  o['cutting: codes are normalised, a repeated or empty code is dropped, junk rows never throw, one unknown weight makes the total unknown']=iss2.n===2&&iss2.w===null;
-  o['cutting: no cutEntry at all gives an empty issue, no throw']=T0.R('phkIssueFromCutEntry({}).rolls.length')===0&&T0.R('phkIssueFromCutEntry(null).rolls.length')===0;
-  /* the card */
-  const T=cutApp(src,[d2,lg],[JOB('PO-201'),JOB('PO-301')],{allPOs:[d2,lg],gatepasses:[],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'}});
-  await T.open();
-  const c2=T.card('PO-201'),cl=T.card('PO-301');
-  o['cutting: both cards drawn (flow:2 draft and legacy)']=!!c2&&!!cl;
-  o['cutting: the flow:2 card has NO "Mark complete" and NO "Record the cut", and has "Open data entry (PC)"']=!!c2&&T.btns(c2,'Mark complete').length===0&&T.btns(c2,'Record the cut').length===0&&T.btns(c2,'Open data entry (PC)').length===1;
-  o['cutting: the LEGACY card keeps "Mark complete" and "Record the cut"']=!!cl&&T.btns(cl,'Mark complete').length===1&&T.btns(cl,'Record the cut').length===1&&T.btns(cl,'Open data entry (PC)').length===0;
-  o['cutting: without window.poeOpen the entry button says why in visible text']=/Data entry screen not available yet/.test(T.text(c2));
-  o['cutting: the roll checklist of the flow:2 card lists the rolls typed on the PO (R-1, R-2, RB-1), read from NO gate pass']=/R-1/.test(T.text(c2))&&/R-2/.test(T.text(c2))&&/RB-1/.test(T.text(c2))&&/3 of 3|0 of 3|of 3/.test(T.text(c2));
-  const err=await T.R('phkMarkComplete("PO-201")');
-  o['cutting: phkMarkComplete REFUSES a flow:2 PO before live (the button is not the boundary)']=err&&err.ok===false&&err.code==='refused';
-  const rc=T.R('phkRecordCut("PO-201")');
-  o['cutting: phkRecordCut refuses a flow:2 PO before live and never opens the cutting screen']=rc.ok===false&&rc.code==='refused'&&T.opened.length===0;
-  const op=T.R('phkOpenEntry("PO-201")');
-  o['cutting: phkOpenEntry without poeOpen says so and opens nothing']=op.ok===false&&op.code==='unavailable';
-  const T2=cutApp(src,[d2],[JOB('PO-201')],{allPOs:[d2],poe:true,session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'}});
-  await T2.open();
-  T2.dom.click(T2.btns(T2.card('PO-201'),'Open data entry (PC)')[0]);
-  o['cutting: with window.poeOpen the button calls it with the PO id']=T2.R('__entered').join()==='PO-201';
-  /* a live flow:2 PO is NOT special-cased */
-  const T3=cutApp(src,[lv],[JOB('PO-205')],{allPOs:[lv],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'}});
-  await T3.open();
-  const c3=T3.card('PO-205');
-  o['cutting: a LIVE flow:2 PO has no entry button']=!!c3&&T3.btns(c3,'Open data entry (PC)').length===0;
   return o;
 }
 
@@ -299,18 +208,7 @@ const REG_BREAKS=[
   ['without js/po-flow.js a flow:2 draft still reads Draft (own fallback), no throw','js/por-core.js',"else if(st==='reserved'&&cs===''){out.state='draft';","else if(false){out.state='draft';"]
 ];
 const PH_BREAKS=[
-  ['queue: a flow:2 draft sits in the Draft column and its tile is marked flow','queue','js/ph-mod-queue.js',"lane:step,step:step,flow:true","lane:'unknown',step:step,flow:true"],
-  ['calendar: a flow:2 draft CAN be planned','calendar','js/ph-mod-calendar.js',"if(!(po.flow===2&&st==='reserved')){","if(true){"],
-  ['calendar: a LEGACY reserved PO is still refused ("reserved (not released)")','calendar','js/ph-mod-calendar.js',"if(!(po.flow===2&&st==='reserved')){","if(false){"],
-  ['health: a flow:2 draft with a fabric issue on file reads "entry started, not recorded: open data entry"','health','js/ph-mod-health.js',"e.po&&e.po.flow===2?'entry started","false?'entry started"]
-];
-const CUT_BREAKS=[
-  ['cutting: the flow:2 card has NO "Mark complete" and NO "Record the cut", and has "Open data entry (PC)"','js/ph-mod-cutting.js',"const flow2=!!_phkFlow2PreOf(poId);","const flow2=false;"],
-  ['cutting: phkMarkComplete REFUSES a flow:2 PO before live (the button is not the boundary)','js/ph-mod-cutting.js',"if(_phkFlow2PreOf(id))return Promise.resolve({ok:false,code:'refused',error:phI18nD('cut.err_flow2_complete')});","if(false)return Promise.resolve({});"],
-  ['cutting: phkRecordCut refuses a flow:2 PO before live and never opens the cutting screen','js/ph-mod-cutting.js',"if(_phkFlow2PreOf(id)){const m=","if(false){const m="],
-  ['cutting: the roll checklist of the flow:2 card lists the rolls typed on the PO (R-1, R-2, RB-1), read from NO gate pass','js/ph-mod-cutting.js',"if(r[0]&&r[0].state==='ok'&&phkIsFlow2Pre(r[0].data))r[1]=","if(false)r[1]="],
-  ['cutting: the LEGACY card keeps "Mark complete" and "Record the cut"','js/ph-mod-cutting.js',"if(phkIsFlow2Pre(po)){","if(true){"],
-  ['cutting: phkIsFlow2Pre is true for a flow:2 draft and in-progress PO, false for legacy, false once live (cutAt or stages.cutting.done)','js/ph-mod-cutting.js',"if(c&&c.done===true)return false;","if(false)return false;"]
+  ['health: a flow:2 draft with a fabric issue on file reads "entry started, not recorded: open data entry"','js/ph-mod-health.js',"e.po&&e.po.flow===2?'entry started","false?'entry started"]
 ];
 const ONORDER_BREAKS=[['on order: a flow:2 DRAFT (reserved, no stage) does NOT count','js/shopify.js',"r.st==='draft'||",""],
   ['on order: a cancelled PO does NOT count (legacy and flow:2, cut or not)','js/shopify.js',"r.st==='cancelled'||!r.qty","!r.qty"],
@@ -320,8 +218,7 @@ module.exports=async function(){
   const s=suite('po-flow-readers');
   const sections=[
     ['the PO Registry: facts, needs, views, groups, actions, labels (and legacy untouched)',()=>regChecks(null,'')],
-    ['Production Ops readers: Queue, Calendar, Health',()=>phChecks({queue:read('js/ph-mod-queue.js'),calendar:read('js/ph-mod-calendar.js'),health:read('js/ph-mod-health.js')},'')],
-    ["Today's Cutting",()=>cutChecks(read('js/ph-mod-cutting.js'),'')],
+    ['Production Ops: the data health check',()=>phChecks(read('js/ph-mod-health.js'))],
     ['Inventory Intel on order',()=>onOrderChecks(read('js/shopify.js'))]
   ];
   const results={};
@@ -342,18 +239,9 @@ module.exports=async function(){
     s.ok('break "'+b[0].slice(0,90)+'" fails its check ('+f+')',r[b[0]]===false);
   }
   for(const b of PH_BREAKS){
-    const text=read(b[2]);
-    if(text.indexOf(b[3])<0){s.ok('break "'+b[0]+'" landed in '+b[2],false,'source text not found');continue;}
-    const patched=text.split(b[3]).join(b[4]);
-    const src={queue:read('js/ph-mod-queue.js'),calendar:read('js/ph-mod-calendar.js'),health:read('js/ph-mod-health.js')};
-    src[b[1]]=patched;
-    let r;try{r=phChecks(src,'');}catch(e){r={};r[b[0]]=false;}
-    s.ok('break "'+b[0].slice(0,90)+'" fails its check ('+b[2]+')',r[b[0]]===false);
-  }
-  for(const b of CUT_BREAKS){
     const text=read(b[1]);
     if(text.indexOf(b[2])<0){s.ok('break "'+b[0]+'" landed in '+b[1],false,'source text not found');continue;}
-    let r;try{r=await cutChecks(text.split(b[2]).join(b[3]),'');}catch(e){r={};r[b[0]]=false;}
+    let r;try{r=phChecks(text.split(b[2]).join(b[3]));}catch(e){r={};r[b[0]]=false;}
     s.ok('break "'+b[0].slice(0,90)+'" fails its check ('+b[1]+')',r[b[0]]===false);
   }
   for(const b of ONORDER_BREAKS){

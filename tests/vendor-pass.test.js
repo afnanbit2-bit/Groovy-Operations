@@ -6,7 +6,6 @@
 const fs=require('fs'),path=require('path');
 const {suite,ROOT,loadApp}=require('./harness');
 const {boot,po2,GOOD}=require('./po-entry-ui-kit');
-const domkit=require('./ph-dom');
 const V=require('../js/vendor-pass.js'),B=require('../js/scan-box.js');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=JSON.stringify,clone=x=>JSON.parse(J(x));
@@ -54,11 +53,11 @@ module.exports=async function(){
     s.ok('the PO got no field about it (it is found by its poId)',!J(d.f.store.get('pos/PO-120')).includes('GP-302'));
     s.eq('both passes are put in memory',d.a.run('__mem.join()'),'GP-301:fabric,GP-302:garments');
     const again=await live(d);
-    s.ok('a second press is refused and makes nothing',!again.ok&&!d.f.store.has('gatepasses/GP-303')&&d.f.store.get('counters/main').gatepasses===302,J(again));
+    s.ok('a second press (the answer was lost) names the same two passes and makes nothing',again.ok&&again.gpId==='GP-301'&&again.vendorPass.id==='GP-302'&&!d.f.store.has('gatepasses/GP-303')&&d.f.store.get('counters/main').gatepasses===302,J(again));
   }
   {
     const d=await ready();const [x,y]=await Promise.all([live(d),live(d)]);
-    s.ok('two presses at once: one goes live, two passes in all',[x,y].filter(r=>r.ok).length===1&&d.f.keys('gatepasses/').length===2,J([x.ok,y.ok,d.f.keys('gatepasses/')]));
+    s.ok('two presses at once: two passes in all, both hear about the same ones',x.ok&&y.ok&&x.vendorPass.id===y.vendorPass.id&&d.f.keys('gatepasses/').length===2,J([x.ok,y.ok,d.f.keys('gatepasses/')]));
   }
   {
     const d=await ready();d.f.put('gatepasses/GP-302',{id:'GP-302',dest:'Someone'});
@@ -95,13 +94,11 @@ module.exports=async function(){
     s.ok('before live: which pass will be made, and what is next',t.includes('A gate pass for Nisa Embroidery (Embroidery) will be made.')&&t.includes('Aqib Sublimation (Sublimation): next, after these come back.'),t.slice(-900));
     d=await boot({entry:GOOD,po:po2()});d.open();
     s.ok('no outside work: no such line',!/gate pass for|next, after/i.test(text(d)));
-    d=await ready({live:true});d.a.ctx.allPasses.push(clone(d.f.store.get('gatepasses/GP-302')));d.open();t=text(d);
-    s.ok('after live: the pass with its number, pieces and vendor, then the next one',t.includes('GP-302: 100 pieces to Nisa Embroidery (Embroidery).')&&t.includes('Aqib Sublimation (Sublimation): next'),t.slice(-900));
+    d=await ready({live:true});d.a.ctx.allPasses.push(clone(d.f.store.get('gatepasses/GP-302')));d.open();await new Promise(r=>setTimeout(r,20));t=text(d);
+    s.ok('after live: every paper with its number, then the next one',/Embroidery gate pass · Nisa Embroidery/.test(t)&&/GP-302 · 100 pcs/.test(t)&&/Sublimation gate pass · Aqib Sublimation.*After these come back from Nisa Embroidery/.test(t),t.slice(-700));
     d.a.run("globalThis.__pr=[];window.generatePOPdf=function(x){__pr.push('po '+x);};window.generateGPPdf=function(x){__pr.push('gp '+x);};");
-    const btn=l=>d.dom.all(d.host(),n=>n.tagName==='BUTTON'&&n.textContent===l)[0];
-    btn('Print PO').onclick?btn('Print PO').onclick({}):btn('Print PO').click();
-    btn('Print gate pass GP-302').onclick?btn('Print gate pass GP-302').onclick({}):btn('Print gate pass GP-302').click();
-    s.eq('Print PO and Print gate pass each print their own paper',d.a.run('__pr.join()'),'po PO-120,gp GP-302');
+    d.dom.all(d.host(),n=>n.tagName==='BUTTON'&&n.textContent==='Print').forEach(n=>n.onclick());
+    s.eq('one Print button each: the final PO, the fabric pass, the vendor pass',d.a.run('__pr.join()'),'po PO-120,gp GP-301,gp GP-302');
     d=await ready();d.open();const before=J(d.a.run('_poe.w.rolls'));
     d.a.run("_poe.scan='PO-120';_poeAddScanned()");
     s.ok('a PO sheet scanned into the roll box: says so, changes nothing',text(d).includes('PO-120 is a PO sheet, not a roll. Scan the label on the roll.')&&J(d.a.run('_poe.w.rolls'))===before);
@@ -153,26 +150,6 @@ module.exports=async function(){
     d=await second({pass:{voided:true,expectReturn:false,returnedQty:0}});
     const again=await d.make({}, {kind:'embroidery',vendor:'Nisa Embroidery'});
     s.ok('a removed pass can be made again, for the same vendor',again.ok&&again.pass.dest==='Nisa Embroidery'&&again.pass.totalUnits===100,J(again));
-  }
-
-  s.section('the PO box of Today\'s Cutting');
-  {
-    s.eq('scanner wrapping is removed',B.scbNormalise('\u0000]C0PO-120\r\n'),'PO-120');
-    const a=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/po-flow.js','js/ph-i18n.js','js/ph-ui.js','js/ph-mod-queue.js','js/ph-mod-cutting.js','js/scan-box.js'],session:{uid:'u',u:'uzaib',name:'Kashif',role:'viewer'},currentPage:'dashboard',globals:{localStorage:{getItem:()=>null,setItem(){}},allPOs:[],allPasses:[],poeStageOf:require('../js/po-entry.js').poeStageOf}});
-    domkit.install(a.ctx);a.run("phI18nSetLang('en')");
-    a.ctx.__rows=[po2({id:'PO-120'}),po2({id:'PO-121',cutAt:'x'}),po2({id:'PO-122',poStatus:'cancelled'}),po2({id:'PO-012',flow:undefined}),po2({id:'PO-124',poStatus:'in_production',currentStage:'qc'})].map(p=>Object.assign(p,{fbKey:p.id}));
-    a.run("_phqPos={state:'ok',rows:__rows,at:Date.now(),err:null,truncated:false,stale:false};globalThis.__open=[];window.poeOpen=function(id){__open.push(id);return true;};globalThis.__reads=[];_phkReadPo=async function(id){__reads.push(id);return id==='PO-130'?{state:'ok',data:{id:'PO-130',flow:2,poStatus:'reserved'}}:id==='PO-131'?{state:'error',text:'no connection'}:{state:'missing'};};");
-    const go=async v=>{a.ctx.__v=v;await a.run('_phkScan.v=__v;phkScanGo()');return a.run('_phkScan.msg?phI18nStr(_phkScan.msg):""');};
-    s.eq('a draft opens its data entry, typed or scanned',J([await go('PO-120'),await go('120'),await go(']C0PO-120'),a.run('__open.join()')]),J(['','','','PO-120,PO-120,PO-120']));
-    s.eq('live',await go('PO-121'),'PO-121 is already live. Its data entry is finished.');
-    s.eq('cancelled',await go('PO-122'),'PO-122 is cancelled.');
-    s.eq('old-style',await go('12'),'PO-012 is an old PO. It does not use this screen.');
-    s.eq('another state',await go('PO-124'),'PO-124 is not waiting for data entry.');
-    s.eq('not a PO number',await go('BLK-R01'),'BLK-R01 is not a PO number.');
-    s.eq('unknown',await go('PO-999'),'PO-999 was not found.');
-    s.eq('the read failed',await go('PO-131'),'Could not check: no connection');
-    s.eq('one made a minute ago, not in the list yet, is read and opened',J([await go('PO-130'),a.run('__open.slice(3).join()')]),J(['','PO-130']));
-    s.eq('only the ones not in memory were read',a.run('__reads.join()'),'PO-999,PO-131,PO-130');
   }
 
   s.section('the vendor\'s own pages');

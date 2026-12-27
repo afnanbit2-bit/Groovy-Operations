@@ -209,7 +209,9 @@ module.exports=async function(){
     s.ok('the embellishment chain is topped up after the commit and an activity row written',d.calls.emb.join()==='issued:GP-301,cut'&&d.calls.act.some(a=>a.act==='PO made live'));
     s.ok('the PO is live to every reader (poFlowState)',d.a.run("poFlowState(allPOs.find(p=>p.id==='PO-120'),{passes:[],now:Date.now(),settings:null,onHold:false}).state")==='live');
     const again=await live(d,1);
-    s.ok('pressing it again: refused (already live), no second pass',!again.ok&&again.code==='live'&&!d.f.store.has('gatepasses/GP-302'));
+    s.ok('pressing it again after a lost answer: told it is live, with the same pass; no second pass is made',again.ok===true&&again.gpId==='GP-301'&&!d.f.store.has('gatepasses/GP-302'));
+    const other=await live(d,2);
+    s.ok('from another revision it is refused: already live',!other.ok&&other.code==='live');
     const sv2=await save(d,{master:'X'},1);
     s.ok('and a live PO takes no more data',!sv2.ok&&sv2.code==='live');
   }
@@ -293,7 +295,7 @@ module.exports=async function(){
     const d=boot();await save(d,GOOD,0);
     const [a,b]=await Promise.all([live(d,1),live(d,1)]);
     const oks=[a,b].filter(x=>x.ok).length;
-    s.eq('exactly one of two simultaneous presses wins',oks,1);
+    s.ok('two simultaneous presses: both hear about the same one pass',oks===2&&a.gpId===b.gpId);
     s.ok('one gate pass, one set of bundles, one counter move',d.f.keys('gatepasses/').length===1&&d.f.keys('bundles/').length===4&&d.f.store.get('counters/main').gatepasses===301);
     const e=boot();
     const [x,y]=await Promise.all([save(e,GOOD,0),save(e,GOOD,0)]);
