@@ -98,14 +98,14 @@ function kitManifestOk(m) {
   return !!m && /^kit-[A-Za-z0-9_-]+\.js$/.test(m.js || '') && /^kit-[A-Za-z0-9_-]+\.css$/.test(m.css || '') && m.global === 'GRVYKit';
 }
 
-function kitLoad() {
+function kitLoad(gate) {   // gate (optional): a promise the script and stylesheet wait for; if it rejects nothing is added to the page
   if (_kitLoading) return _kitLoading;
   if (typeof window !== 'undefined' && window.GRVYKit && typeof window.GRVYKit.mount === 'function') return (_kitLoading = Promise.resolve(window.GRVYKit));
   const p = fetch('/kit/manifest.json', { cache: 'no-store' })
     .then(r => { if (!r.ok) throw new Error('kit manifest ' + r.status); return r.json(); })
     .then(m => {
       if (!kitManifestOk(m)) throw new Error('kit manifest has an unexpected shape');
-      return new Promise((resolve, reject) => {
+      return Promise.resolve(gate).then(() => new Promise((resolve, reject) => {
         let done = false;
         const link = document.createElement('link');
         link.rel = 'stylesheet';
@@ -126,7 +126,7 @@ function kitLoad() {
         s.onload = () => end(true);
         s.onerror = () => end(false);
         document.head.appendChild(s);
-      });
+      }));
     });
   _kitLoading = p;
   p.catch(() => { if (_kitLoading === p) _kitLoading = null; });   // a failed load is tried again next time
@@ -147,11 +147,13 @@ function kitMount(hostEl, screenName, props, fallback, screenKey) {
   const token = {};
   _kitPending.set(hostEl, token);
   const t0 = Date.now();
-  return kitSwitchOff().then(off => {
+  // The off-switch and the manifest are asked at the same time (one round trip, not two); the script and stylesheet are added only once the
+  // switch has answered "on", so a switched-off kit is never downloaded and never runs.
+  const gate = kitSwitchOff().then(off => {
     if (off === true) throw new Error('switched off');
     if (off) throw new Error('off-switch unreadable');
-    return kitLoad();
-  }).then(kit => {
+  });
+  return Promise.all([gate, kitLoad(gate)]).then(r => r[1]).then(kit => {
     if (_kitPending.get(hostEl) !== token || !hostEl.isConnected) return false;   // left or replaced while loading: draw nothing
     hostEl.setAttribute('data-theme', kitThemeOf());
     kit.mount(hostEl, screenName, props || {}, err => {                              // a render error after mount
@@ -178,4 +180,28 @@ function kitUnmount(hostEl) {
   _kitUnwatchTheme();
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { KIT_PILOT_USERS, KIT_PILOT_SCREENS, kitStats, kitSwitchOff, kitEnabled, kitManifestOk, kitMount, kitUnmount, kitLoad };
+/* Warm-up, for the people on a pilot list only: a few seconds after sign-in the two hashed files are fetched at low priority into the browser's
+   own cache (they are immutable), so the first screen does not wait for the download. Nothing is added to the page and nothing runs. With both
+   lists empty (everyone today) no timer is even started. */
+let _kitWarmed = false;
+function kitListed() {
+  const s = kitSess();
+  if (!(s && s.u) || kitDeviceOff()) return false;
+  return KIT_PILOT_USERS.indexOf(s.u) > -1 || Object.keys(KIT_PILOT_SCREENS).some(k => Array.isArray(KIT_PILOT_SCREENS[k]) && KIT_PILOT_SCREENS[k].indexOf(s.u) > -1);
+}
+function kitWarm() {
+  if (_kitWarmed || !kitListed()) return Promise.resolve(false);
+  _kitWarmed = true;
+  return fetch('/kit/manifest.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(m => {
+    if (!kitManifestOk(m)) return false;
+    return Promise.all(['/kit/' + m.js, '/kit/' + m.css].map(u => fetch(u, { priority: 'low' }).then(r => r.arrayBuffer()))).then(() => true);
+  }).catch(() => false);
+}
+if ((KIT_PILOT_USERS.length || Object.keys(KIT_PILOT_SCREENS).length) && typeof setInterval === 'function') {
+  let _kitWarmTries = 0;
+  const _kitWarmTimer = setInterval(() => {
+    if (kitSess() || ++_kitWarmTries > 40) { clearInterval(_kitWarmTimer); if (kitSess()) setTimeout(kitWarm, 3000); }
+  }, 2000);
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { kitWarm, KIT_PILOT_USERS, KIT_PILOT_SCREENS, kitStats, kitSwitchOff, kitEnabled, kitManifestOk, kitMount, kitUnmount, kitLoad };

@@ -65,3 +65,8 @@ command = "node scripts/write-version.mjs && cd hrm-portal && npm ci --no-audit 
 
 3. `.github/workflows/tests.yml`: add a `ui-kit` job (node 20, `cd ui-kit && npm ci && npm run typecheck && npm run lint && npm run build`).
    Until then run those four commands locally.
+- **Speed on a slow phone (pilot rehearsal, 27 Dec 2026, Production Ops Overview; 360px touch, CPU 4x, Fast 3G or Slow 4G).** The single kit script is 610 KB (177 KB
+  brotli). The off-switch read and the manifest are asked together; the script and stylesheet are added only after the switch says "on". For people on a pilot list,
+  `kitWarm()` fetches the two hashed files at low priority a few seconds after sign-in, so the first open finds them in the browser cache (both lists empty = no timer).
+  Measured: today's screen 1.47 s (Fast 3G) and 0.66 s (Slow 4G); kit with files cached 1.65 s and 0.96 s; kit with nothing cached 4.2 s and 2.9 s. Next lever if more is
+  needed: split the screens into their own chunks (not done).
