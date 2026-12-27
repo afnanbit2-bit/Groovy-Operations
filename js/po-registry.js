@@ -27,7 +27,7 @@ let _porQTimer=null;
 let _porFresh={run:false,say:''};
 
 function _porEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
-function _porNum(n){return typeof n==='number'&&isFinite(n)?n.toLocaleString('en-US'):'—';}
+function _porNum(n){return typeof n==='number'&&isFinite(n)?n.toLocaleString('en-US'):'-';}
 function _porCount(n,one){return _porNum(n)+' '+one+(n===1?'':'s');}
 function _porRestore(){
   if(_porLoaded)return;_porLoaded=true;

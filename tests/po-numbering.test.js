@@ -523,7 +523,7 @@ module.exports=async function(){
     s.ok('the registry still lists it',html.indexOf('PO-010')>=0);
     s.ok('with a Cancelled chip',/stage-badge[^>]*>Cancelled</.test(html),html.slice(html.indexOf('PO-010')-80,html.indexOf('PO-010')+400));
     s.ok('and the chip is not mislabelled Completed',!/PO-010<\/span>\s*<span class="stage-badge"[^>]*>Completed/.test(html));
-    s.ok('the header counts live orders apart from cancelled: "2 production orders"',/2 production orders/.test(html)&&/1 cancelled/.test(html),html.slice(html.indexOf('page-sub'),html.indexOf('page-sub')+330));
+    s.ok('the header (js/pos.js) gives no count that includes it: the hub counts the chain (tests/po-registry.test.js, po-miles.test.js)',/PO Registry/.test(html)&&!/production orders/.test(html));
     s.ok('the stage filter offers Cancelled (1)',/<option value="cancelled">Cancelled \(1\)<\/option>/.test(html));
     a.run('window.filterStage("cancelled")');
     const listed=a.el('po-list-wrap').innerHTML;

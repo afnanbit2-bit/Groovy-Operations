@@ -84,7 +84,7 @@ module.exports=async function(){
   const REV=[
     ['cancel offered by role','role matrix: arfat',"if(typeof _poCanCancel==='function'&&_poCanCancel()&&","if(('owner manager').indexOf(role)>=0&&"],
     ['release offered to everyone','role matrix: uzaib',"if(f.stage==='reserved'&&(role==='owner'||role==='manager'))out.push('release');","if(f.stage==='reserved')out.push('release');"],
-    ['porDo trusts the button','porDo refuses an action the row did not offer (Arfat cannot cancel)',"    if(porActionsFor(f).indexOf(act)<0)return false;          // the gate again: an action the row did not offer is refused\n",""],
+    ['porDo trusts the button','porDo refuses an action the row did not offer (Arfat cannot cancel)',"    if(porActionsFor(_porOf(po)).indexOf(act)<0)return false;          // the gate again: an action the row did not offer is refused\n",""],
     ['marks for every manager role','role matrix: arfat',"let mgr=false;try{mgr=typeof phCanManage==='function'&&phCanManage()===true;}catch(e){}","let mgr=role==='owner'||role==='manager';"]
   ];
   for(const r of REV){
