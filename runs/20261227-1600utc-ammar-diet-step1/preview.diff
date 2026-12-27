@@ -1,0 +1,785 @@
++    5 function nul(d, k) { return d.get(k, null) == null; }
++    5 function rqNul(k) { return rqg(k, null) == null; }
++    5 function rqNum(k) { return rqg(k, null) is number; }
++    5 function gInt(d, k) { return d.get(k, null) is int; }
++    5 function gNum(d, k) { return d.get(k, null) is number; }
++    5 function szB(v, lo, hi) { return v.size() >= lo && v.size() <= hi; }
++    5 function dkOnly(a, b, l) { return dk(a, b).hasOnly(l); }
++    5 function rqOnly(l) { return kOnly(rqd(), l); }
++    5 function revInc(d, r) { return d.rev == r.rev + 1; }
++    5 function stIn(r, l) { return r.status in l; }
++    5 function signedEmailIn(l) { return signedIn() && userEmail() in l; }
++    5 function emUser() { return userEmail().split('@')[0]; }
++    5 function rqVoid() { return rqd().status == 'void'; }
++    5 function lsM(v, hi) { return v is list && v.size() <= hi; }
++    5 function dateStr(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
+-   12 && request.auth.token.get('email', '') in ['baberb26@gmail.com','takhlique@baberenterprises.biz','accounts@baberenterprises.biz','ahmed@baberenterprises.biz'];
++   13 && request.auth.token.get('email', '') in sp('baberb26@gmail.com,takhlique@baberenterprises.biz,accounts@baberenterprises.biz,ahmed@baberenterprises.biz');
+-   20 function dko(l) { return dk(rqd(), rsd()).hasOnly(l); }
++   21 function dko(l) { return dkOnly(rqd(), rsd(), l); }
+-   33 function phStampsOk() { return phBy(rqg('createdBy', '')) && phBy(rqg('updatedBy', '')) && rqg('createdAt', null) is number && rqg('updatedAt', null) is number; }
+-   34 function phUpdStampOk() { return phBy(rqg('updatedBy', '')) && rqg('updatedAt', null) is number; }
++   35 function phStampsOk() { return phBy(rqg('createdBy', '')) && phBy(rqg('updatedBy', '')) && rqNum('createdAt') && rqNum('updatedAt'); }
++   35 function phUpdStampOk() { return phBy(rqg('updatedBy', '')) && rqNum('updatedAt'); }
+-   41 return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op'];
++   42 return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op'));
+-   44 return signedIn() && userEmail() in ['mustafa@groovy.op','arfat@groovy.op'];
++   45 return signedEmailIn(sp('mustafa@groovy.op,arfat@groovy.op'));
+-   54 ['ammar@groovy.op','afnan@groovy.op','daniyal@groovy.op','mustafa@groovy.op','saim@groovy.op','claude@groovy.op'];
++   55 sp('ammar@groovy.op,afnan@groovy.op,daniyal@groovy.op,mustafa@groovy.op,saim@groovy.op,claude@groovy.op');
+-   57 return signedIn() && userEmail() in ['ammar@groovy.op','afnan@groovy.op'];
++   58 return signedEmailIn(sp('ammar@groovy.op,afnan@groovy.op'));
+-   87 || !dk(d, r).hasAny(['date','dueAt','locked','lockedBy']) ) )
++   88 || !dk(d, r).hasAny(sp('date,dueAt,locked,lockedBy')) ) )
+-   93 function isAcctSuper() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op']; }
++   94 function isAcctSuper() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op')); }
+-   96 function isProdOps() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','uzaib@groovy.op']; }
+-   97 function isProdOpsManager() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }
++   98 function isProdOps() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,uzaib@groovy.op')); }
++   98 function isProdOpsManager() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op')); }
+-   99 function pofEntryKeys() { return ['cutEntry','entryStartedAt','entryStartedBy']; }
++  100 function pofEntryKeys() { return sp('cutEntry,entryStartedAt,entryStartedBy'); }
+-  102 function pofQcStamps() { return ['qcStartedAt','qcStartedBy','qcReopenedAt','qcReopenedBy','qcReconClosedAt','qcReconClosedBy']; }
++  103 function pofQcStamps() { return sp('qcStartedAt,qcStartedBy,qcReopenedAt,qcReopenedBy,qcReconClosedAt,qcReconClosedBy'); }
+-  111 && d.get('currentStage', null) == null
++  112 && nul(d, 'currentStage')
+-  117 && pofAff().hasOnly(['cutEntry','entryStartedAt','entryStartedBy','poStatus','currentStage','releasedAt'])
++  118 && pofAff().hasOnly(sp('cutEntry,entryStartedAt,entryStartedBy,poStatus,currentStage,releasedAt'))
+-  121 && !rqd().cutEntry.keys().hasAny(['committedAt','committedBy','passId','committedRev'])
+-  122 && (!pofAff().hasAny(['entryStartedAt','entryStartedBy'])
++  123 && !rqd().cutEntry.keys().hasAny(sp('committedAt,committedBy,passId,committedRev'))
++  123 && (!pofAff().hasAny(sp('entryStartedAt,entryStartedBy'))
+-  124 && rqg('entryStartedAt', null) is number
++  125 && rqNum('entryStartedAt')
+-  126 && (!pofAff().hasAny(['poStatus','currentStage'])
++  127 && (!pofAff().hasAny(sp('poStatus,currentStage'))
+-  140 && rqg('liveAt', null) is number
++  141 && rqNum('liveAt')
+-  142 && pofAff().hasOnly(pofCutKeys().concat(['cutEntry','cutOverride']))
+-  143 && dk(rqd().cutEntry, rsd().cutEntry).hasOnly(['committedAt','committedBy','passId','committedRev'])
++  144 && pofAff().hasOnly(pofCutKeys().concat(sp('cutEntry,cutOverride')))
++  144 && dkOnly(rqd().cutEntry, rsd().cutEntry, sp('committedAt,committedBy,passId,committedRev'))
+-  154 && pofAff().hasAll(['currentStage','cutQty','cutBySize','cutAt','bundleIds','stages'])
++  155 && pofAff().hasAll(sp('currentStage,cutQty,cutBySize,cutAt,bundleIds,stages'))
+-  157 && rqg('stages', {}).get('cutting', {}).diff(rsg('stages', {}).get('cutting', {})).affectedKeys().hasOnly(['done','doneAt','doneBy'])
++  158 && rqg('stages', {}).get('cutting', {}).diff(rsg('stages', {}).get('cutting', {})).affectedKeys().hasOnly(sp('done,doneAt,doneBy'))
+-  159 || rqg('cutOverride', {}).diff(rsg('cutOverride', {})).affectedKeys().hasOnly(['usedAt','actualTotal','pct']));
++  160 || rqg('cutOverride', {}).diff(rsg('cutOverride', {})).affectedKeys().hasOnly(sp('usedAt,actualTotal,pct')));
+-  166 || (!pofAff().hasAny(pofCutKeys()) && !pofAff().hasAny(['poStatus','releasedAt']) && !pofAff().hasAny(pofQcStamps()))
++  167 || (!pofAff().hasAny(pofCutKeys()) && !pofAff().hasAny(sp('poStatus,releasedAt')) && !pofAff().hasAny(pofQcStamps()))
+-  170 function isProjectDenim() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }
++  171 function isProjectDenim() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op')); }
+-  172 function phIsDayStr(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
++  173 function phIsDayStr(v) { return dateStr(v); }
+-  187 && ((!rqd().keys().hasAny(['flow','cutEntry','entryStartedAt','entryStartedBy','liveAt','liveBy']))
++  188 && ((!rqd().keys().hasAny(sp('flow,cutEntry,entryStartedAt,entryStartedBy,liveAt,liveBy')))
+-  197 && kOnly(rqd(), sp('at,by,byName,type,from,to,reason,data'))
+-  198 && rqg('at', null) is number
++  199 && rqOnly(sp('at,by,byName,type,from,to,reason,data'))
++  199 && rqNum('at')
+-  288 && dko(['itemCode','_id']);
++  289 && dko(sp('itemCode,_id'));
+-  308 && !keys.hasAny(['voidedAt','voidedBy','voidReason']))
+-  309 || (r.status in ['posted','pending'] && d.status == 'void'
++  310 && !keys.hasAny(sp('voidedAt,voidedBy,voidReason')))
++  310 || (stIn(r, sp('posted,pending')) && d.status == 'void'
+-  311 && (r.get('reviewedAt', null) == null || isOwner())
++  312 && (nul(r, 'reviewedAt') || isOwner())
+-  316 && dko(['needsReview','reviewFlags','reviewedAt','reviewedBy']);
++  317 && dko(sp('needsReview,reviewFlags,reviewedAt,reviewedBy'));
+-  325 && r.get('reviewedAt', null) == null && d.get('reviewedAt', null) == null
+-  326 && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.month == d.date[0:7]
++  327 && nul(r, 'reviewedAt') && nul(d, 'reviewedAt')
++  327 && dateStr(d.date) && d.month == d.date[0:7]
+-  331 && d.edits[n].keys().hasOnly(['at','by','byName','reason','fields','before','after'])
++  332 && d.edits[n].keys().hasOnly(sp('at,by,byName,reason,fields,before,after'))
+-  335 && dk(d, r).difference(['edits','editedAt','editedBy','needsReview','reviewFlags','month','vendorName'].toSet()).hasAll(d.edits[n].fields)
+-  336 && dk(d, r).difference(['edits','editedAt','editedBy','needsReview','reviewFlags','month','vendorName'].toSet()).hasOnly(d.edits[n].fields)
++  337 && dk(d, r).difference(sp('edits,editedAt,editedBy,needsReview,reviewFlags,month,vendorName').toSet()).hasAll(d.edits[n].fields)
++  337 && dk(d, r).difference(sp('edits,editedAt,editedBy,needsReview,reviewFlags,month,vendorName').toSet()).hasOnly(d.edits[n].fields)
+-  338 && dk(d, r).hasOnly(sp('date,month,amount,vendorId,vendorName,payee,person,account,toAccount,via,source,floatId,category,ref,note,photo,lines,expense,edits,editedAt,editedBy,needsReview,reviewFlags'));
++  339 && dkOnly(d, r, sp('date,month,amount,vendorId,vendorName,payee,person,account,toAccount,via,source,floatId,category,ref,note,photo,lines,expense,edits,editedAt,editedBy,needsReview,reviewFlags'));
+-  347 && d.account in ['cash','mcb']
++  348 && d.account in sp('cash,mcb')
+-  365 allow create: if isOwner() || (isStoreAccounts() && kOnly(rqd(), ['categories','updatedAt','updatedBy']));
+-  366 allow update: if isOwner() || (isStoreAccounts() && dko(['categories','updatedAt','updatedBy']));
++  367 allow create: if isOwner() || (isStoreAccounts() && rqOnly(sp('categories,updatedAt,updatedBy')));
++  367 allow update: if isOwner() || (isStoreAccounts() && dko(sp('categories,updatedAt,updatedBy')));
+-  384 && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+-  385 && d.terms in ['paid','later']
++  386 && dateStr(d.date)
++  386 && d.terms in sp('paid,later')
+-  394 && rsd().status == 'active' && rqd().status == 'void'
+-  395 && dko(['status','voidedAt','voidedBy','voidedByName','voidReason'])
++  396 && rsd().status == 'active' && rqVoid()
++  396 && dko(sp('status,voidedAt,voidedBy,voidedByName,voidReason'))
+-  398 && dko(['needsReview','reviewedAt','reviewedBy','reviewedByName'])
++  399 && dko(sp('needsReview,reviewedAt,reviewedBy,reviewedByName'))
+-  408 && dko(['collectedAt','collectedBy','collectedByName','collectedVia','collectedDate'])
++  409 && dko(sp('collectedAt,collectedBy,collectedByName,collectedVia,collectedDate'))
+-  410 && rqg('collectedAt', null) is number
+-  411 && rqd().collectedVia in ['cash','bank']
++  412 && rqNum('collectedAt')
++  412 && rqd().collectedVia in sp('cash,bank')
+-  418 && rqg('collectedAt', null) == null
+-  419 && rqg('collectedBy', null) == null
+-  420 && rqg('collectedVia', null) == null
+-  421 && rqg('collectedDate', null) == null)));
++  422 && rqNul('collectedAt')
++  422 && rqNul('collectedBy')
++  422 && rqNul('collectedVia')
++  422 && rqNul('collectedDate'))));
+-  434 return !dk(rqd(), rsd()).hasAny(['status','approvedBy','approvedAt','notes']);
++  435 return !dk(rqd(), rsd()).hasAny(sp('status,approvedBy,approvedAt,notes'));
+-  445 && rqd().status in ['ready','pending_qc']
+-  446 && rqg('approvedBy', null) == null);
++  447 && rqd().status in sp('ready,pending_qc')
++  447 && rqNul('approvedBy'));
+-  460 return l is map && kEq(l, ['P1','P2','P3','P4','P5'])
++  461 return l is map && kEq(l, sp('P1,P2,P3,P4,P5'))
+-  475 && kEq(n, ['ladder','updatedAt','updatedBy'])
++  476 && kEq(n, sp('ladder,updatedAt,updatedBy'))
+-  477 && n.updatedBy == userEmail().split('@')[0]
++  478 && n.updatedBy == emUser()
+-  492 && d.leaveHolidays is list && d.leaveHolidays.size() <= 60
++  493 && lsM(d.leaveHolidays, 60)
+-  507 function empMe() { return userEmail().split('@')[0].lower(); }
++  508 function empMe() { return emUser().lower(); }
+-  538 && d.recordedBy == userEmail().split('@')[0]
++  539 && d.recordedBy == emUser()
+-  543 && d.paidOn is string && d.paidOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
++  544 && dateStr(d.paidOn);
+-  557 return v == old || (isOwner() && (v == null || (v is map && kOnly(v, ['on','reason'])
++  558 return v == old || (isOwner() && (v == null || (v is map && kOnly(v, sp('on,reason'))
+-  565 && (isOwner() || rqg('pieceAdjustment', null) == null)
++  566 && (isOwner() || rqNul('pieceAdjustment'))
+-  587 && d.updatedBy == userEmail().split('@')[0];
++  588 && d.updatedBy == emUser();
+-  597 function pbuyUser() { return userEmail().split('@')[0]; }
++  598 function pbuyUser() { return emUser(); }
+-  608 return s is string && s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
++  609 return dateStr(s)
+-  622 && d.grade in ['P1','P2','P3','P4','P5'] && d.discountPct is int && d.discountPct == ld[d.grade]
++  623 && d.grade in sp('P1,P2,P3,P4,P5') && d.discountPct is int && d.discountPct == ld[d.grade]
+-  645 && r.status in ['recorded','billed'] && n.status == 'void'
++  646 && stIn(r, sp('recorded,billed')) && n.status == 'void'
+-  659 && dko(['status','billedOnPayslip','billedAt'])
++  660 && dko(sp('status,billedOnPayslip,billedAt'))
+-  671 && dko(['creditOpen','creditSlipId','creditAppliedAt'])
++  672 && dko(sp('creditOpen,creditSlipId,creditAppliedAt'))
+-  682 && dko(['erpReturnDone','erpReturnAt','erpReturnBy'])
++  683 && dko(sp('erpReturnDone,erpReturnAt,erpReturnBy'))
+-  689 && dko(['erpStockDone','erpDoneAt','erpDoneBy'])
++  690 && dko(sp('erpStockDone,erpDoneAt,erpDoneBy'))
+-  702 && d.unit in ['piece','dozen']
++  703 && d.unit in sp('piece,dozen')
+-  704 && d.effectiveFrom is string && d.effectiveFrom.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
++  705 && dateStr(d.effectiveFrom)
+-  715 && dk(n, rsd()).hasOnly(['status','voidReason','voidedBy','voidedAt'])
+-  716 && dk(n, rsd()).hasAll(['status','voidReason','voidedBy','voidedAt'])
++  717 && dkOnly(n, rsd(), sp('status,voidReason,voidedBy,voidedAt'))
++  717 && dk(n, rsd()).hasAll(sp('status,voidReason,voidedBy,voidedAt'))
+-  727 return kEq(d, ['gpId','slipId','employeeId','qty','paidAt','by'])
++  728 return kEq(d, sp('gpId,slipId,employeeId,qty,paidAt,by'))
+-  751 && n.gradeAtApproval in ['P1','P2','P3','P4','P5']
++  752 && n.gradeAtApproval in sp('P1,P2,P3,P4,P5')
+-  765 && ((n.status == 'pending' && n.get('approvedAt', null) == null)
++  766 && ((n.status == 'pending' && nul(n, 'approvedAt'))
+-  786 || (d.status == 'active' && n.status == 'active' && k.hasOnly(['remainingBalance','paymentHistory']))
+-  787 || (d.status == 'active' && n.status == 'completed' && k.hasOnly(['remainingBalance','paymentHistory','status','completedAt'])
++  788 || (d.status == 'active' && n.status == 'active' && k.hasOnly(sp('remainingBalance,paymentHistory')))
++  788 || (d.status == 'active' && n.status == 'completed' && k.hasOnly(sp('remainingBalance,paymentHistory,status,completedAt'))
+-  790 && n.get('override', null) == null
++  791 && nul(n, 'override')
+-  793 && (k.hasOnly(['reason','notes','requestNote','editedAt','editedBy','editedByName']) && d.status in ['pending','active','paused']
+-  794 || d.status in ['active','paused'] && k.hasOnly(['monthlyDeduction','calcInstallment','calcMonths','remainingBalance','termsHistory','editedAt','editedBy','editedByName']) && n.monthlyDeduction is int && n.monthlyDeduction >= 0 && n.get('calcInstallment', n.monthlyDeduction) == n.monthlyDeduction && n.get('calcMonths', 1) is int && n.get('calcMonths', 1) >= 1 && n.get('calcMonths', 1) <= 60 && n.remainingBalance is int && n.remainingBalance > 0 && n.remainingBalance <= d.get('totalAmount', n.remainingBalance) && n.monthlyDeduction <= n.remainingBalance
++  795 && (k.hasOnly(sp('reason,notes,requestNote,editedAt,editedBy,editedByName')) && stIn(d, sp('pending,active,paused'))
++  795 || stIn(d, sp('active,paused')) && k.hasOnly(sp('monthlyDeduction,calcInstallment,calcMonths,remainingBalance,termsHistory,editedAt,editedBy,editedByName')) && n.monthlyDeduction is int && n.monthlyDeduction >= 0 && n.get('calcInstallment', n.monthlyDeduction) == n.monthlyDeduction && n.get('calcMonths', 1) is int && n.get('calcMonths', 1) >= 1 && n.get('calcMonths', 1) <= 60 && n.remainingBalance is int && n.remainingBalance > 0 && n.remainingBalance <= d.get('totalAmount', n.remainingBalance) && n.monthlyDeduction <= n.remainingBalance
+-  807 function isHrmExcuser() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }
++  808 function isHrmExcuser() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op')); }
+-  813 && d.kind in ['early','missingOut']
+-  814 && d.reason in ['machine_fault','genuine_mistake']
++  815 && d.kind in sp('early,missingOut')
++  815 && d.reason in sp('machine_fault,genuine_mistake')
+-  835 && d.kind in ['weekday','sunday','holiday']
+-  836 && d.status in ['approved','rejected']
++  837 && d.kind in sp('weekday,sunday,holiday')
++  837 && stIn(d, sp('approved,rejected'))
+-  850 && dk(d, r).hasOnly(['status','approvedMinutes','by','byName','at','edits'])
++  851 && dkOnly(d, r, sp('status,approvedMinutes,by,byName,at,edits'))
+-  854 && d.edits[n].keys().hasOnly(['status','approvedMinutes','by','byName','at'])
++  855 && d.edits[n].keys().hasOnly(sp('status,approvedMinutes,by,byName,at'))
+-  867 && kEq(o, ['action','from','time','punchType'])
++  868 && kEq(o, sp('action,from,time,punchType'))
+-  870 && o.punchType in ['in','out']
++  871 && o.punchType in sp('in,out')
+-  875 return d.ops is list && d.ops.size() <= 2
++  876 return lsM(d.ops, 2)
+-  879 && ((d.type in ['add_punch','fix_time'] && d.ops.size() >= 1)
++  880 && ((d.type in sp('add_punch,fix_time') && d.ops.size() >= 1)
+-  888 && d.type in ['add_punch','fix_time','day_present','day_unpaid']
++  889 && d.type in sp('add_punch,fix_time,day_present,day_unpaid')
+-  892 && d.status in ['active','void']
++  893 && stIn(d, sp('active,void'))
+-  906 && dk(d, r).hasOnly(sp('type,ops,dayStatus,reason,status,by,byName,at,edits'))
++  907 && dkOnly(d, r, sp('type,ops,dayStatus,reason,status,by,byName,at,edits'))
+-  925 && d.type in ['annual','casual','sick','unpaid']
++  926 && d.type in sp('annual,casual,sick,unpaid')
+-  928 && d.dates is list && d.dates.size() >= 1 && d.dates.size() <= 60
++  929 && d.dates is list && szB(d.dates, 1, 60)
+-  936 && d.status in ['pending','approved','rejected','cancelled']
++  937 && stIn(d, sp('pending,approved,rejected,cancelled'))
+-  954 && dk(d, r).hasOnly(['status','decidedBy','decidedByName','decidedAt','note','rev','edits'])
++  955 && dkOnly(d, r, sp('status,decidedBy,decidedByName,decidedAt,note,rev,edits'))
+-  956 && ((r.status == 'pending' && d.status in ['approved','rejected','cancelled']) || (r.status == 'approved' && d.status == 'cancelled'))
++  957 && ((r.status == 'pending' && stIn(d, sp('approved,rejected,cancelled'))) || (r.status == 'approved' && d.status == 'cancelled'))
+-  962 && d.rev == r.rev + 1
++  963 && revInc(d, r)
+-  965 && d.edits[n].keys().hasOnly(['status','decidedBy','decidedByName','decidedAt','note','rev'])
++  966 && d.edits[n].keys().hasOnly(sp('status,decidedBy,decidedByName,decidedAt,note,rev'))
+-  976 && strM(d.employeeName, 80) && strM(d.employeeUsername, 64) && d.type in ['annual','casual']
++  977 && strM(d.employeeName, 80) && strM(d.employeeUsername, 64) && d.type in sp('annual,casual')
+-  990 return a is map && kEq(a, ['at','by','byName','action','note'])
++  991 return a is map && kEq(a, sp('at,by,byName,action,note'))
+-  997 return it is map && kEq(it, ['key','label','done','by','byName','at','note'])
++  998 return it is map && kEq(it, sp('key,label,done,by,byName,at,note'))
+- 1020 && d.type in ['resignation','termination','end_of_contract','other']
++ 1021 && d.type in sp('resignation,termination,end_of_contract,other')
+- 1024 && d.status in ['draft','notice','clearance','settled','closed','void']
++ 1025 && d.status in sp('draft,notice,clearance,settled,closed,void')
+- 1055 && dk(n, o).hasOnly(['state','approvedBy','approvedByName','approvedAt'])
++ 1056 && dk(n, o).hasOnly(sp('state,approvedBy,approvedByName,approvedAt'))
+- 1071 return (a == b && a in ['draft','notice','clearance'])
+- 1072 || (a == 'draft' && b in ['notice','void'])
+- 1073 || (a == 'notice' && b in ['clearance','void'])
+- 1074 || (a == 'clearance' && b in ['settled','void'])
+- 1075 || (a == 'settled' && b in ['closed','void'])
++ 1076 return (a == b && a in sp('draft,notice,clearance'))
++ 1076 || (a == 'draft' && b in sp('notice,void'))
++ 1076 || (a == 'notice' && b in sp('clearance,void'))
++ 1076 || (a == 'clearance' && b in sp('settled,void'))
++ 1076 || (a == 'settled' && b in sp('closed,void'))
+- 1086 || (r.status in ['draft','notice'] && d.status == r.status)
++ 1087 || (r.status in sp('draft,notice') && d.status == r.status)
+- 1091 || (r.status in ['notice','clearance'] && d.status == r.status
++ 1092 || (r.status in sp('notice,clearance') && d.status == r.status
+- 1128 || (hnStaff() && !dk(rqd(), rsd()).hasAny(['forUser','forRole','readBy']))
++ 1129 || (hnStaff() && !dk(rqd(), rsd()).hasAny(sp('forUser,forRole,readBy')))
+- 1152 && rsg('username','') in ['afnan','ammar'])
++ 1153 && rsg('username','') in sp('afnan,ammar'))
+- 1233 && kOnly(rqd(), sp('productId,title,handle,supplier,active,addedAt,addedBy,updatedAt,updatedBy,note'))
++ 1234 && rqOnly(sp('productId,title,handle,supplier,active,addedAt,addedBy,updatedAt,updatedBy,note'))
+- 1244 && dko(['title','handle','active','updatedAt','updatedBy','note'])
++ 1245 && dko(sp('title,handle,active,updatedAt,updatedBy,note'))
+- 1263 && d.method in ['scan','manual']
+- 1264 && d.lines is list && d.lines.size() <= 40
++ 1265 && d.method in sp('scan,manual')
++ 1265 && lsM(d.lines, 40)
+- 1266 && d.productIds is list && d.productIds.size() <= 40
++ 1267 && lsM(d.productIds, 40)
+- 1276 && kOnly(rqd(), sp('trackingNumber,orderRef,status,receivedAt,receivedDay,receivedBy,receivedByName,method,lines,partial,productIds,snap,unmatched,statusMismatch,note,rev'))
++ 1277 && rqOnly(sp('trackingNumber,orderRef,status,receivedAt,receivedDay,receivedBy,receivedByName,method,lines,partial,productIds,snap,unmatched,statusMismatch,note,rev'))
+- 1280 ( dko(['status','rev','voidedAt','voidedBy','voidedByName','voidReason'])
+- 1281 && rsd().status == 'received' && rqd().status == 'void'
+- 1282 && rqd().rev == rsd().rev + 1
++ 1283 ( dko(sp('status,rev,voidedAt,voidedBy,voidedByName,voidReason'))
++ 1283 && rsd().status == 'received' && rqVoid()
++ 1283 && revInc(rqd(), rsd())
+- 1288 && kOnly(rqd(), sp('trackingNumber,orderRef,status,receivedAt,receivedDay,receivedBy,receivedByName,method,lines,partial,productIds,snap,unmatched,statusMismatch,note,rev,priorVoids'))
++ 1289 && rqOnly(sp('trackingNumber,orderRef,status,receivedAt,receivedDay,receivedBy,receivedByName,method,lines,partial,productIds,snap,unmatched,statusMismatch,note,rev,priorVoids'))
+- 1291 && rqd().rev == rsd().rev + 1
++ 1292 && revInc(rqd(), rsd())
+- 1299 && kEq(rqd(), ['type','at','by','byName','cn','data'])
+- 1300 && rqd().type in ['received','received_again','void']
++ 1301 && kEq(rqd(), sp('type,at,by,byName,cn,data'))
++ 1301 && rqd().type in sp('received,received_again,void')
+- 1309 function isWhReturns() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','umair@groovy.op']; }
++ 1310 function isWhReturns() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,umair@groovy.op')); }
+- 1319 && d.method in ['scan','manual']
+- 1320 && d.condition in ['ok','damaged']
++ 1321 && d.method in sp('scan,manual')
++ 1321 && d.condition in sp('ok,damaged')
+- 1330 && kOnly(rqd(), sp('trackingNumber,orderRef,city,status,receivedAt,receivedDay,receivedBy,receivedByName,method,condition,denim,unmatched,statusMismatch,note,snap,rev'))
++ 1331 && rqOnly(sp('trackingNumber,orderRef,city,status,receivedAt,receivedDay,receivedBy,receivedByName,method,condition,denim,unmatched,statusMismatch,note,snap,rev'))
+- 1334 ( dko(['status','rev','voidedAt','voidedBy','voidedByName','voidReason'])
+- 1335 && rsd().status == 'received' && rqd().status == 'void'
+- 1336 && rqd().rev == rsd().rev + 1
++ 1337 ( dko(sp('status,rev,voidedAt,voidedBy,voidedByName,voidReason'))
++ 1337 && rsd().status == 'received' && rqVoid()
++ 1337 && revInc(rqd(), rsd())
+- 1342 && kOnly(rqd(), sp('trackingNumber,orderRef,city,status,receivedAt,receivedDay,receivedBy,receivedByName,method,condition,denim,unmatched,statusMismatch,note,snap,rev,priorVoids'))
++ 1343 && rqOnly(sp('trackingNumber,orderRef,city,status,receivedAt,receivedDay,receivedBy,receivedByName,method,condition,denim,unmatched,statusMismatch,note,snap,rev,priorVoids'))
+- 1345 && rqd().rev == rsd().rev + 1
++ 1346 && revInc(rqd(), rsd())
+- 1353 && kEq(rqd(), ['type','at','by','byName','cn','data'])
+- 1354 && rqd().type in ['received','received_again','void']
++ 1355 && kEq(rqd(), sp('type,at,by,byName,cn,data'))
++ 1355 && rqd().type in sp('received,received_again,void')
+- 1380 function isDenimOwner() { return isProjectDenim() && userEmail() in ['afnan@groovy.op','ammar@groovy.op']; }
+- 1381 function isDenimPartner() { return isDenimExternal() && userEmail() in ['baberb26@gmail.com','takhlique@baberenterprises.biz']; }
++ 1382 function isDenimOwner() { return isProjectDenim() && userEmail() in sp('afnan@groovy.op,ammar@groovy.op'); }
++ 1382 function isDenimPartner() { return isDenimExternal() && userEmail() in sp('baberb26@gmail.com,takhlique@baberenterprises.biz'); }
+- 1391 function pdpAmtOk(k, v) { return v is number && v >= 0 && v <= (k in ['taxCod','taxOnline','babarPct'] ? 100 : (k == 'manufacturing' ? 100000 : 10000)); }
++ 1392 function pdpAmtOk(k, v) { return v is number && v >= 0 && v <= (k in sp('taxCod,taxOnline,babarPct') ? 100 : (k == 'manufacturing' ? 100000 : 10000)); }
+- 1399 && rqd().method in ['bank','cash','other']
++ 1400 && rqd().method in sp('bank,cash,other')
+- 1408 && dko(['status','voidedAt','voidedBy','voidedByName','voidReason'])
+- 1409 && kAll(rqd(), ['status','voidedAt','voidedBy','voidedByName','voidReason'])
+- 1410 && rqd().status == 'void'
++ 1411 && dko(sp('status,voidedAt,voidedBy,voidedByName,voidReason'))
++ 1411 && kAll(rqd(), sp('status,voidedAt,voidedBy,voidedByName,voidReason'))
++ 1411 && rqVoid()
+- 1431 && dko(['status','decidedBy','decidedAt','decisionComment'])
+- 1432 && kAll(rqd(), ['status','decidedBy','decidedAt','decisionComment'])
++ 1433 && dko(sp('status,decidedBy,decidedAt,decisionComment'))
++ 1433 && kAll(rqd(), sp('status,decidedBy,decidedAt,decisionComment'))
+- 1436 && ( ( isDenimPartner() && rqd().status in ['approved','rejected']
++ 1437 && ( ( isDenimPartner() && rqd().status in sp('approved,rejected')
+- 1443 && kEq(rqd(), ['type','at','by','byName','pid','text'])
+- 1444 && rqd().type in ['proposed','approved','rejected','withdrawn','comment']
+- 1445 && (rqd().type in ['proposed','withdrawn'] ? isDenimOwner() : (rqd().type in ['approved','rejected'] ? isDenimPartner() : true))
++ 1446 && kEq(rqd(), sp('type,at,by,byName,pid,text'))
++ 1446 && rqd().type in sp('proposed,approved,rejected,withdrawn,comment')
++ 1446 && (rqd().type in sp('proposed,withdrawn') ? isDenimOwner() : (rqd().type in sp('approved,rejected') ? isDenimPartner() : true))
+- 1471 && dko(['status','voidedAt','voidedBy','voidedByName','voidReason'])
+- 1472 && kAll(rqd(), ['status','voidedAt','voidedBy','voidedByName','voidReason'])
+- 1473 && rqd().status == 'void'
++ 1474 && dko(sp('status,voidedAt,voidedBy,voidedByName,voidReason'))
++ 1474 && kAll(rqd(), sp('status,voidedAt,voidedBy,voidedByName,voidReason'))
++ 1474 && rqVoid()
+- 1480 return kEq(d, ['kind','text','by','byName','role','at','ref'])
+- 1481 && d.kind in ['msg','hide']
++ 1482 return kEq(d, sp('kind,text,by,byName,role,at,ref'))
++ 1482 && d.kind in sp('msg,hide')
+- 1489 ? (d.text.size() >= 1 && d.text.size() <= 2000 && !d.text.matches('\\s*') && d.ref == '')
++ 1490 ? (szB(d.text, 1, 2000) && !d.text.matches('\\s*') && d.ref == '')
+- 1493 return kEq(d, ['type','count','lastAt','lastBy','lastByName'])
++ 1494 return kEq(d, sp('type,count,lastAt,lastBy,lastByName'))
+- 1507 && dko(['count','lastAt','lastBy','lastByName'])
++ 1508 && dko(sp('count,lastAt,lastBy,lastByName'))
+- 1553 return signedIn() && userEmail() in ['daniyal@groovy.op'];
++ 1554 return signedEmailIn(['daniyal@groovy.op']);
+- 1557 return signedIn() && userEmail() in ['ammar@groovy.op'];
++ 1558 return signedEmailIn(['ammar@groovy.op']);
+- 1560 return signedIn() && userEmail() in ['ammar@groovy.op'];
++ 1561 return signedEmailIn(['ammar@groovy.op']);
+- 1572 && rqd().status in ['active','do_not_use','blacklisted']
++ 1573 && rqd().status in sp('active,do_not_use,blacklisted')
+- 1630 .hasOnly(['deliverable','proposed_amount_pkr','timeline','rationale','updated_at','updated_by_user_id']))
++ 1631 .hasOnly(sp('deliverable,proposed_amount_pkr,timeline,rationale,updated_at,updated_by_user_id')))
+- 1633 && rqd().status in ['approved','rejected']
++ 1634 && rqd().status in sp('approved,rejected')
+- 1636 .hasOnly(['status','decided_by_user_id','decided_at','rejection_reason','dispatch_id','updated_at'])
++ 1637 .hasOnly(sp('status,decided_by_user_id,decided_at,rejection_reason,dispatch_id,updated_at'))
+- 1645 && rqd().payment_status in ['unpaid','paid']
++ 1646 && rqd().payment_status in sp('unpaid,paid')
+- 1647 .hasOnly(['payment_status','payment_method','payment_reference','payment_date','payment_logged_by_user_id','payment_logged_at','updated_at']));
++ 1648 .hasOnly(sp('payment_status,payment_method,payment_reference,payment_date,payment_logged_by_user_id,payment_logged_at,updated_at')));
+- 1694 && kOnly(rqd(), sp('code,type,season,ignoredUntil,ignoreForever,ignoredAt,ignoredBy,updatedAt,updatedBy'))
+- 1695 && kAll(rqd(), ['code','updatedAt','updatedBy'])
++ 1696 && rqOnly(sp('code,type,season,ignoredUntil,ignoreForever,ignoredAt,ignoredBy,updatedAt,updatedBy'))
++ 1696 && kAll(rqd(), sp('code,updatedAt,updatedBy'))
+- 1697 && rqd().updatedBy == userEmail().split('@')[0]
++ 1698 && rqd().updatedBy == emUser()
+- 1699 && (rqg('ignoredBy', null) == null
+- 1700 || rqd().ignoredBy == userEmail().split('@')[0])
+- 1701 && (rqg('ignoredAt', null) == null
++ 1702 && (rqNul('ignoredBy')
++ 1702 || rqd().ignoredBy == emUser())
++ 1702 && (rqNul('ignoredAt')
+- 1704 && (rqg('ignoredUntil', null) == null
++ 1705 && (rqNul('ignoredUntil')
+- 1707 && (rqg('type', null) == null
+- 1708 || rqd().type in ['top','bottom','other'])
+- 1709 && (rqg('season', null) == null
+- 1710 || rqd().season in ['winter','summer','all']);
++ 1711 && (rqNul('type')
++ 1711 || rqd().type in sp('top,bottom,other'))
++ 1711 && (rqNul('season')
++ 1711 || rqd().season in sp('winter,summer,all'));
+- 1732 .hasOnly(['status','ackBy','ackAt','ackNote'])
++ 1733 .hasOnly(sp('status,ackBy,ackAt,ackNote'))
+- 1752 && kOnly(rqd(), sp('id,status,rev,entryDevice,createdBy,createdByName,createdAt,updatedAt,updatedBy,po'))
++ 1753 && rqOnly(sp('id,status,rev,entryDevice,createdBy,createdByName,createdAt,updatedAt,updatedBy,po'))
+- 1766 && d.get('updatedAt', null) is number
++ 1767 && gNum(d, 'updatedAt')
+- 1770 && k.hasOnly(['po','rev','updatedAt','updatedBy']))
++ 1771 && k.hasOnly(sp('po,rev,updatedAt,updatedBy')))
+- 1773 && d.get('readyAt', null) is number
+- 1774 && k.hasOnly(['status','po','rev','readyAt','readyBy','updatedAt','updatedBy']))
++ 1775 && gNum(d, 'readyAt')
++ 1775 && k.hasOnly(sp('status,po,rev,readyAt,readyBy,updatedAt,updatedBy')))
+- 1777 && d.get('sentBackAt', null) is number && phReasonOk(d.get('sentBackReason', null))
+- 1778 && k.hasOnly(['status','rev','sentBackAt','sentBackBy','sentBackReason','updatedAt','updatedBy']))
++ 1779 && gNum(d, 'sentBackAt') && phReasonOk(d.get('sentBackReason', null))
++ 1779 && k.hasOnly(sp('status,rev,sentBackAt,sentBackBy,sentBackReason,updatedAt,updatedBy')))
+- 1781 && d.get('abandonedAt', null) is number && phReasonOk(d.get('abandonedReason', null))
+- 1782 && k.hasOnly(['status','rev','abandonedAt','abandonedBy','abandonedReason','updatedAt','updatedBy']))
++ 1783 && gNum(d, 'abandonedAt') && phReasonOk(d.get('abandonedReason', null))
++ 1783 && k.hasOnly(sp('status,rev,abandonedAt,abandonedBy,abandonedReason,updatedAt,updatedBy')))
+- 1785 && d.get('issuedAt', null) is number
+- 1786 && k.hasOnly(['status','rev','poId','issuedAt','issuedBy','updatedAt','updatedBy'])
++ 1787 && gNum(d, 'issuedAt')
++ 1787 && k.hasOnly(sp('status,rev,poId,issuedAt,issuedBy,updatedAt,updatedBy'))
+- 1801 && kOnly(rqd(), sp('poId,status,rev,plannedCutDate,masterId,masterName,plannedFabric,rollsChecklist,note,createdAt,createdBy,createdByName,updatedAt,updatedBy'))
++ 1802 && rqOnly(sp('poId,status,rev,plannedCutDate,masterId,masterName,plannedFabric,rollsChecklist,note,createdAt,createdBy,createdByName,updatedAt,updatedBy'))
+- 1810 return (d.get('plannedCutDate', null) == null || phIsDayStr(d.plannedCutDate))
+- 1811 && (d.get('masterId', null) == null || (d.masterId is string && d.masterId.matches('^CM-[0-9]{3,}$')))
++ 1812 return (nul(d, 'plannedCutDate') || phIsDayStr(d.plannedCutDate))
++ 1812 && (nul(d, 'masterId') || (d.masterId is string && d.masterId.matches('^CM-[0-9]{3,}$')))
+- 1813 && (d.get('plannedFabric', null) == null || d.plannedFabric is map)
+- 1814 && (d.get('rollsChecklist', null) == null || d.rollsChecklist is map)
++ 1815 && (nul(d, 'plannedFabric') || d.plannedFabric is map)
++ 1815 && (nul(d, 'rollsChecklist') || d.rollsChecklist is map)
+- 1822 && rs in ['open','complete','overridden']
+- 1823 && ds in ['open','complete','overridden','done']
++ 1824 && rs in sp('open,complete,overridden')
++ 1824 && ds in sp('open,complete,overridden,done')
+- 1828 && d.get('updatedAt', null) is number
++ 1829 && gNum(d, 'updatedAt')
+- 1838 ? k.hasAll(['completedAt','completedBy']) && phBy(d.get('completedBy', ''))
+- 1839 : !k.hasAny(['completedAt','completedBy']))
++ 1840 ? k.hasAll(sp('completedAt,completedBy')) && phBy(d.get('completedBy', ''))
++ 1840 : !k.hasAny(sp('completedAt,completedBy')))
+- 1848 && kOnly(rqd(), sp('id,name,nameKey,kind,active,aliases,notes,createdAt,createdBy,createdByName,updatedAt,updatedBy,retiredAt,retiredBy,retiredReason'))
++ 1849 && rqOnly(sp('id,name,nameKey,kind,active,aliases,notes,createdAt,createdBy,createdByName,updatedAt,updatedBy,retiredAt,retiredBy,retiredReason'))
+- 1851 && rqg('kind', '') in ['inhouse','outsource','unset']
++ 1852 && rqg('kind', '') in sp('inhouse,outsource,unset')
+- 1857 && rqg('kind', '') in ['inhouse','outsource','unset']
++ 1858 && rqg('kind', '') in sp('inhouse,outsource,unset')
+- 1870 && kOnly(rqd(), sp('code,unit,grossPerPiece,tolerancePct,sizes,sizeModel,reason,rev,createdAt,createdBy,createdByName,updatedAt,updatedBy'))
++ 1871 && rqOnly(sp('code,unit,grossPerPiece,tolerancePct,sizes,sizeModel,reason,rev,createdAt,createdBy,createdByName,updatedAt,updatedBy'))
+- 1883 return d.get('unit', '') in ['kg','m']
++ 1884 return d.get('unit', '') in sp('kg,m')
+- 1885 && (d.get('tolerancePct', null) == null || (numB(d.tolerancePct, 0, 100)))
+- 1886 && (d.get('sizes', null) == null || d.sizes is map)
+- 1887 && (d.get('sizeModel', null) == null || d.sizeModel in ['alpha','waist','free']);
++ 1888 && (nul(d, 'tolerancePct') || (numB(d.tolerancePct, 0, 100)))
++ 1888 && (nul(d, 'sizes') || d.sizes is map)
++ 1888 && (nul(d, 'sizeModel') || d.sizeModel in sp('alpha,waist,free'));
+- 1893 && kOnly(rqd(), sp('code,rev,placements,pantones,embroidery,notes,reason,createdAt,createdBy,createdByName,updatedAt,updatedBy'))
++ 1894 && rqOnly(sp('code,rev,placements,pantones,embroidery,notes,reason,createdAt,createdBy,createdByName,updatedAt,updatedBy'))
+- 1909 && kOnly(rqd(), sp('code,rev,placements,pantones,embroidery,notes,reason,at,by,byName'))
++ 1910 && rqOnly(sp('code,rev,placements,pantones,embroidery,notes,reason,at,by,byName'))
+- 1918 && rqg('at', null) is number;
++ 1919 && rqNum('at');
+- 1926 && d.get('notes', {}).keys().hasOnly(['en','ur'])
++ 1927 && d.get('notes', {}).keys().hasOnly(sp('en,ur'))
+- 1936 return m is map && kOnly(m, ['priority','hold','highlight','label'])
+- 1937 && (!('priority' in m) || m.priority in ['urgent','high'])
++ 1938 return m is map && kOnly(m, sp('priority,hold,highlight,label'))
++ 1938 && (!('priority' in m) || m.priority in sp('urgent,high'))
+- 1939 && (!('highlight' in m) || m.highlight in ['amber','red','green','blue','purple','teal'])
++ 1940 && (!('highlight' in m) || m.highlight in sp('amber,red,green,blue,purple,teal'))
+- 1944 && d.get('noteCount', null) is int && d.noteCount >= 0 && d.noteCount <= 100000
++ 1945 && gInt(d, 'noteCount') && d.noteCount >= 0 && d.noteCount <= 100000
+- 1955 && kOnly(rqd(), sp('poId,rev,marks,noteCount,lastNote,lastNoteBy,lastNoteAt,createdAt,createdBy,updatedAt,updatedBy,updatedByName'))
++ 1956 && rqOnly(sp('poId,rev,marks,noteCount,lastNote,lastNoteBy,lastNoteAt,createdAt,createdBy,updatedAt,updatedBy,updatedByName'))
+- 1977 && kOnly(rqd(), ['poId','seq','at','by','byName','text'])
++ 1978 && rqOnly(sp('poId,seq,at,by,byName,text'))
+- 1989 function isQcFloor() { return signedIn() && userEmail() in ['faizan@groovy.op', 'haris@groovy.op']; }
++ 1990 function isQcFloor() { return signedEmailIn(['faizan@groovy.op', 'haris@groovy.op']); }
+- 1993 return l is map && kEq(l, ['sizes','total','cutAt','cutBy','lockedAt','lockedBy','source'])
++ 1994 return l is map && kEq(l, sp('sizes,total,cutAt,cutBy,lockedAt,lockedBy,source'))
+- 1997 && l.source in ['first_lot','manual','relock']
++ 1998 && l.source in sp('first_lot,manual,relock')
+- 2006 && (kind != 'close_short' || o.get('cause', '') in ['cutting_miscount','lost_in_line','damaged_before_qc','other'])
++ 2007 && (kind != 'close_short' || o.get('cause', '') in sp('cutting_miscount,lost_in_line,damaged_before_qc,other'))
+- 2019 && (!('tolBasis' in d) || d.tolBasis in ['total','size'])
++ 2020 && (!('tolBasis' in d) || d.tolBasis in sp('total,size'))
+- 2045 && d.cutLock.source in ['first_lot','manual'];
++ 2046 && d.cutLock.source in sp('first_lot,manual');
+- 2048 return k.hasOnly(['lotCount','lastLotAt','legacyIds','rev','updatedAt','updatedBy','updatedByName'])
++ 2049 return k.hasOnly(sp('lotCount,lastLotAt,legacyIds,rev,updatedAt,updatedBy,updatedByName'))
+- 2055 return k.hasOnly(['voidCount','rev','updatedAt','updatedBy','updatedByName'])
++ 2056 return k.hasOnly(sp('voidCount,rev,updatedAt,updatedBy,updatedByName'))
+- 2059 return isOwner() && k.hasOnly(['cutLock','overrides','rev','updatedAt','updatedBy','updatedByName'])
++ 2060 return isOwner() && k.hasOnly(sp('cutLock,overrides,rev,updatedAt,updatedBy,updatedByName'))
+- 2074 ? (d.closeVerdict.get('phase', '') == 'ready' && d.closeVerdict.get('state', '') in ['exact','within','over'])
++ 2075 ? (d.closeVerdict.get('phase', '') == 'ready' && d.closeVerdict.get('state', '') in sp('exact,within,over'))
+- 2076 && d.closeVerdict.get('phase', '') in ['receiving','short']));
++ 2077 && d.closeVerdict.get('phase', '') in sp('receiving,short')));
+- 2080 && k.hasOnly(['status','overrides','rev','updatedAt','updatedBy','updatedByName'])
++ 2081 && k.hasOnly(sp('status,overrides,rev,updatedAt,updatedBy,updatedByName'))
+- 2085 return d.rev == r.rev + 1 && phqcStampOk(d)
++ 2086 return revInc(d, r) && phqcStampOk(d)
+- 2087 : !(r.status in ['locked','reopened']) ? false
++ 2088 : !(stIn(r, sp('locked,reopened'))) ? false
+- 2107 && (!('bundles' in d) || (d.bundles is list && d.bundles.size() <= 60))
++ 2108 && (!('bundles' in d) || (lsM(d.bundles, 60)))
+- 2109 && d.status == 'live' && d.src in ['qc','legacy'] && (d.src == 'qc' || isProdOpsManager())
++ 2110 && d.status == 'live' && d.src in sp('qc,legacy') && (d.src == 'qc' || isProdOpsManager())
+- 2117 && getAfter(dp('po_qc_recon', d.poId)).data.status in ['locked','reopened']
++ 2118 && getAfter(dp('po_qc_recon', d.poId)).data.status in sp('locked,reopened')
+- 2123 return dk(d, r).hasOnly(['status','voidedAt','voidedBy','voidReason'])
++ 2124 return dkOnly(d, r, sp('status,voidedAt,voidedBy,voidReason'))
+- 2128 && get(dp('po_qc_recon', r.poId)).data.status in ['locked','reopened']
++ 2129 && get(dp('po_qc_recon', r.poId)).data.status in sp('locked,reopened')
+- 2142 && d.type in ['receive','disp']
++ 2143 && d.type in sp('receive,disp')
+- 2156 ? (kAll(d, ['sizes','lotId']) && !d.keys().hasAny(['size','buckets'])
++ 2157 ? (kAll(d, sp('sizes,lotId')) && !d.keys().hasAny(sp('size,buckets'))
+- 2159 : (kAll(d, ['size','buckets']) && !d.keys().hasAny(['sizes','lotId'])
+- 2160 && d.size is string && d.size.size() >= 1 && d.size.size() <= 10
++ 2161 : (kAll(d, sp('size,buckets')) && !d.keys().hasAny(sp('sizes,lotId'))
++ 2161 && d.size is string && szB(d.size, 1, 10)
+- 2168 return d.diff(r).affectedKeys().hasOnly(['status','voidedAt','voidedBy','voidReason'])
++ 2169 return d.diff(r).affectedKeys().hasOnly(sp('status,voidedAt,voidedBy,voidReason'))
+- 2181 && rqg('type', '') in ['qc_lot_added','qc_lot_voided','qc_cut_locked','qc_closed','qc_receiving_started']
++ 2182 && rqg('type', '') in sp('qc_lot_added,qc_lot_voided,qc_cut_locked,qc_closed,qc_receiving_started')
+- 2183 && kOnly(rqd(), sp('at,by,byName,type,from,to,reason,data'))
+- 2184 && rqg('at', null) is number
++ 2185 && rqOnly(sp('at,by,byName,type,from,to,reason,data'))
++ 2185 && rqNum('at')
+- 2198 && kOnly(rqd(), ['cutting_masters','updatedAt','updatedBy'])
++ 2199 && rqOnly(sp('cutting_masters,updatedAt,updatedBy'))
+- 2202 && rqg('updatedAt', null) is number
++ 2203 && rqNum('updatedAt')
+- 2210 && kOnly(rqd(), ['cutting_masters','updatedAt','updatedBy'])
++ 2211 && rqOnly(sp('cutting_masters,updatedAt,updatedBy'))
+- 2214 && rqg('updatedAt', null) is number
++ 2215 && rqNum('updatedAt')
+- 2218 return l is list && l.size() <= 6
++ 2219 return lsM(l, 6)
+- 2229 && (!('skipDays' in d) || (d.skipDays is list && d.skipDays.size() <= 5000))
++ 2230 && (!('skipDays' in d) || (lsM(d.skipDays, 5000)))
+- 2237 && d.get('updatedAt', null) is number
++ 2238 && gNum(d, 'updatedAt')
+- 2313 return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op'];
++ 2314 return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op'));
+- 2347 && d.get('confirmPaper', false) == (w != null && !(w in ['afnan','ammar']));
++ 2348 && d.get('confirmPaper', false) == (w != null && !(w in sp('afnan,ammar')));
+- 2351 ? !k.hasAny(['from','to','amount','date'])
++ 2352 ? !k.hasAny(sp('from,to,amount,date'))
+- 2366 ? maCodeOk(d.get('from', null)) && maCodeOk(d.get('to', null)) && d.get('amount', null) is int && d.amount > 0
++ 2367 ? maCodeOk(d.get('from', null)) && maCodeOk(d.get('to', null)) && gInt(d, 'amount') && d.amount > 0
+- 2368 ? maCodeOk(d.get('holder', null)) && d.get('counted', null) is int && d.counted >= 0
+- 2369 && d.get('bookBalance', null) is int && d.get('amount', null) is int
++ 2370 ? maCodeOk(d.get('holder', null)) && gInt(d, 'counted') && d.counted >= 0
++ 2370 && gInt(d, 'bookBalance') && gInt(d, 'amount')
+- 2374 : d.get('amount', null) is int && d.amount > 0
+- 2375 && (!(d.get('kind', '') in ['money_out','money_in','capital','drawing']) || maCodeOk(d.get('holder', null))))));
++ 2376 : gInt(d, 'amount') && d.amount > 0
++ 2376 && (!(d.get('kind', '') in sp('money_out,money_in,capital,drawing')) || maCodeOk(d.get('holder', null))))));
+- 2377 function maCouriers() { return ['postex','tcs','bluex','bykea']; }
++ 2378 function maCouriers() { return sp('postex,tcs,bluex,bykea'); }
+- 2379 return d.get('amount', null) is int && d.amount > 0
+- 2380 && d.get('lines', null) is list && d.lines.size() >= 1 && d.lines.size() <= 200
+- 2381 && d.get('parcels', null) is int && d.parcels >= 1;
++ 2382 return gInt(d, 'amount') && d.amount > 0
++ 2382 && d.get('lines', null) is list && szB(d.lines, 1, 200)
++ 2382 && gInt(d, 'parcels') && d.parcels >= 1;
+- 2385 && d.get('amount', null) is int && d.amount > 0
+- 2386 && d.get('expected', null) is int
+- 2387 && d.get('difference', null) is int && d.difference == d.amount - d.expected
++ 2388 && gInt(d, 'amount') && d.amount > 0
++ 2388 && gInt(d, 'expected')
++ 2388 && gInt(d, 'difference') && d.difference == d.amount - d.expected
+- 2402 && d.get('confirmPaper', false) == (w != null && !(w in ['afnan','ammar']));
++ 2403 && d.get('confirmPaper', false) == (w != null && !(w in sp('afnan,ammar')));
+- 2406 ? !k.hasAny(['holder','amount','date'])
++ 2407 ? !k.hasAny(sp('holder,amount,date'))
+- 2414 && d.get('courier', null) in ['tcs','bykea']
++ 2415 && d.get('courier', null) in sp('tcs,bykea')
+- 2425 && dk(n, o).hasOnly(['dispute','disputes'])
++ 2426 && dkOnly(n, o, sp('dispute,disputes'))
+- 2427 && x.get('state', null) in ['open','resolved']
++ 2428 && x.get('state', null) in sp('open,resolved')
+- 2433 && n.disputes[h.size()].keys().hasOnly(['state','reason','note','by','at'])
++ 2434 && n.disputes[h.size()].keys().hasOnly(sp('state,reason,note,by,at'))
+- 2438 && kOnly(x, ['state','reason','by','at'])
++ 2439 && kOnly(x, sp('state,reason,by,at'))
+- 2440 && x.get('at', null) is number && nearMs(x.at, 300000)
++ 2441 && gNum(x, 'at') && nearMs(x.at, 300000)
+- 2443 && kOnly(x, ['state','reason','by','at','resolvedBy','resolvedAt','note'])
++ 2444 && kOnly(x, sp('state,reason,by,at,resolvedBy,resolvedAt,note'))
+- 2448 && x.get('resolvedAt', null) is number && nearMs(x.resolvedAt, 300000)
++ 2449 && gNum(x, 'resolvedAt') && nearMs(x.resolvedAt, 300000)
+- 2457 && kOnly(n, ['doc','collection','at','by','releasedAt'])
++ 2458 && kOnly(n, sp('doc,collection,at,by,releasedAt'))
+- 2460 && n.get('at', null) is number && nearMs(n.at, 300000)
++ 2461 && gNum(n, 'at') && nearMs(n.at, 300000)
+- 2467 && getAfter(dp('ma_collection', c)).data.get('status', null) in ['posted','pending']
++ 2468 && getAfter(dp('ma_collection', c)).data.get('status', null) in sp('posted,pending')
+- 2493 && (dt == 'transfer' ? maTrBornOk(d) : (dt == 'collection' ? maClBornOk(d) : !d.keys().hasAny(['confirmBy','confirmPaper'])))
++ 2494 && (dt == 'transfer' ? maTrBornOk(d) : (dt == 'collection' ? maClBornOk(d) : !d.keys().hasAny(sp('confirmBy,confirmPaper'))))
+- 2512 && n.rev == o.rev + 1
++ 2513 && revInc(n, o)
+- 2524 && (!k.hasAny(['reviewedAt','reviewedBy']) || (n.get('reviewedAt', null) == null && n.get('reviewedBy', null) == null))
+- 2525 && (!k.hasAny(figures) || n.get('reviewedAt', null) == null)
++ 2526 && (!k.hasAny(sp('reviewedAt,reviewedBy')) || (nul(n, 'reviewedAt') && nul(n, 'reviewedBy')))
++ 2526 && (!k.hasAny(figures) || nul(n, 'reviewedAt'))
+- 2529 && (dt != 'count' || (maCountOk(n) && (!k.hasAny(['bookBalance']) || k.hasAny(['date','counted']))))
++ 2530 && (dt != 'count' || (maCountOk(n) && (!k.hasAny(['bookBalance']) || k.hasAny(sp('date,counted')))))
+- 2542 && dk(n, o).hasOnly(['status','voidedAt','voidedBy','voidedByName','voidReason'])
++ 2543 && dkOnly(n, o, sp('status,voidedAt,voidedBy,voidedByName,voidReason'))
+- 2550 && dk(n, o).hasOnly(['status','confirmedBy','confirmedAt','confirmedFor','confirmVia'])
++ 2551 && dkOnly(n, o, sp('status,confirmedBy,confirmedAt,confirmedFor,confirmVia'))
+- 2560 && dk(n, rsd()).hasOnly(['reviewedAt','reviewedBy'])
++ 2561 && dkOnly(n, rsd(), sp('reviewedAt,reviewedBy'))
+- 2568 && o.get('reopenedAt', null) == null
+- 2569 && dk(n, o).hasOnly(['reopenedAt','reopenedBy','reopenReason'])
++ 2570 && nul(o, 'reopenedAt')
++ 2570 && dkOnly(n, o, sp('reopenedAt,reopenedBy,reopenReason'))
+- 2579 && !(o.get('locked', false) == true && o.get('reopenedAt', null) == null)
+- 2580 && dk(n, o).hasOnly(sp('locked,reopenedAt,reopenedBy,reopenReason,closedBy,closedAt,relockAudit,reopens'))
++ 2581 && !(o.get('locked', false) == true && nul(o, 'reopenedAt'))
++ 2581 && dkOnly(n, o, sp('locked,reopenedAt,reopenedBy,reopenReason,closedBy,closedAt,relockAudit,reopens'))
+- 2583 && n.get('reopenedAt', null) == null && n.get('reopenedBy', null) == null && n.get('reopenReason', null) == null
++ 2584 && nul(n, 'reopenedAt') && nul(n, 'reopenedBy') && nul(n, 'reopenReason')
+- 2586 && n.reopens == o.get('reopens', []).concat(o.get('reopenedAt', null) == null ? [] : [{'at': o.reopenedAt, 'by': o.reopenedBy, 'reason': o.reopenReason}])
++ 2587 && n.reopens == o.get('reopens', []).concat(nul(o, 'reopenedAt') ? [] : [{'at': o.reopenedAt, 'by': o.reopenedBy, 'reason': o.reopenReason}])
+- 2606 && kOnly(d, ['k','leg','n','v'])
++ 2607 && kOnly(d, sp('k,leg,n,v'))
+- 2611 && kOnly(e, ['from','to','val','by','at'])
++ 2612 && kOnly(e, sp('from,to,val,by,at'))
+- 2623 && kOnly(rqd(), sp('type,v,made,from,to,shop,p,n,by,at')) && rqd().by == maUser();
++ 2624 && rqOnly(sp('type,v,made,from,to,shop,p,n,by,at')) && rqd().by == maUser();
+- 2633 allow create: if maDocCreateOk('transfer', docId, ['posted','pending']);
+- 2634 allow update: if maEditOk('transfer', ['date','from','to','amount','note','attachments'])
++ 2635 allow create: if maDocCreateOk('transfer', docId, sp('posted,pending'));
++ 2635 allow update: if maEditOk('transfer', sp('date,from,to,amount,note,attachments'))
+- 2640 allow update: if maEditOk('count', ['date','counted','amount','note','attachments'])
++ 2641 allow update: if maEditOk('count', sp('date,counted,amount,note,attachments'))
+- 2653 allow create: if maDocCreateOk('collection', docId, ['posted','pending']) && docId.matches('^CL-[0-9]{2}-[0-9]{4,}$')
++ 2654 allow create: if maDocCreateOk('collection', docId, sp('posted,pending')) && docId.matches('^CL-[0-9]{2}-[0-9]{4,}$')
+- 2655 allow update: if maEditOk('collection', ['date','holder','amount','collectedBy','note','tags','attachments'])
++ 2656 allow update: if maEditOk('collection', sp('date,holder,amount,collectedBy,note,tags,attachments'))
+- 2669 && rqg('reopenedAt', null) == null;
++ 2670 && rqNul('reopenedAt');
+- 2688 function isGpManager() { return signedIn() && userEmail() in ['abbas@groovy.op','mustafa@groovy.op','afnan@groovy.op','ammar@groovy.op']; }
++ 2689 function isGpManager() { return signedEmailIn(sp('abbas@groovy.op,mustafa@groovy.op,afnan@groovy.op,ammar@groovy.op')); }
+- 2695 && d.aliases is list && d.aliases.size() <= 20
++ 2696 && lsM(d.aliases, 20)
+- 2699 && d.processTypes is list && d.processTypes.size() <= 12
++ 2700 && lsM(d.processTypes, 12)
+- 2717 && rqd().rev == rsd().rev + 1;
++ 2718 && revInc(rqd(), rsd());
+- 2721 && kAll(d, ['schema','rev','updatedAt','updatedBy','log'])
++ 2722 && kAll(d, sp('schema,rev,updatedAt,updatedBy,log'))
+- 2728 && (!('units' in d) || (d.units is list && d.units.size() >= 1 && d.units.size() <= 8))
+- 2729 && (!('purposes' in d) || (d.purposes is list && d.purposes.size() >= 1 && d.purposes.size() <= 20))
++ 2730 && (!('units' in d) || (d.units is list && szB(d.units, 1, 8)))
++ 2730 && (!('purposes' in d) || (d.purposes is list && szB(d.purposes, 1, 20)))
+- 2735 && d.log is list && d.log.size() >= 1 && d.log.size() <= 30
++ 2736 && d.log is list && szB(d.log, 1, 30)
+- 2745 && rqd().rev == rsd().rev + 1;
++ 2746 && revInc(rqd(), rsd());
+- 2760 && kAll(d, ['id','ts','name','issuer','article','dest','date'])
++ 2761 && kAll(d, sp('id,ts,name,issuer,article,dest,date'))
+- 2771 && (!('gpType' in d) || d.gpType in ['fabric','item','garments'])
++ 2772 && (!('gpType' in d) || d.gpType in sp('fabric,item,garments'))
+- 2802 && !aff.hasAny(['id','ts','gpType','sale','rollCodes','fabrics','inventoryKey'])
++ 2803 && !aff.hasAny(sp('id,ts,gpType,sale,rollCodes,fabrics,inventoryKey'))
+- 2807 || (signedIn() && aff.hasAll(['returnedQty']) && aff.hasOnly(['returnedQty','returnStatus','expectReturn','closedAt'])
++ 2808 || (signedIn() && aff.hasAll(['returnedQty']) && aff.hasOnly(sp('returnedQty,returnStatus,expectReturn,closedAt'))
+- 2811 && n.gateOut is map && kOnly(n.gateOut, ['at','by','byName','note']) && kAll(n.gateOut, ['at','by'])
++ 2812 && n.gateOut is map && kOnly(n.gateOut, sp('at,by,byName,note')) && kAll(n.gateOut, sp('at,by'))
+- 2816 && n.photos is list && n.photos.size() >= 1 && n.photos.size() <= 6 && n.photos.size() == o.get('photos', []).size() + 1
++ 2817 && n.photos is list && szB(n.photos, 1, 6) && n.photos.size() == o.get('photos', []).size() + 1
+- 2818 && n.photos[n.photos.size() - 1].keys().hasOnly(['url','at','by']) && n.photos[n.photos.size() - 1].keys().hasAll(['url','at','by'])
++ 2819 && n.photos[n.photos.size() - 1].keys().hasOnly(sp('url,at,by')) && n.photos[n.photos.size() - 1].keys().hasAll(sp('url,at,by'))
+- 2860 && d.type in ['gp','return','fabric'] && d.action in ['edit','delete']
++ 2861 && d.type in sp('gp,return,fabric') && d.action in sp('edit,delete')
+- 2871 return o.get('status', '') == 'pending' && n.status in ['approved','rejected']
+- 2872 && dk(n, o).hasOnly(['status','reviewedBy','reviewedByName','reviewedAt','reviewNote','outcome'])
++ 2873 return o.get('status', '') == 'pending' && stIn(n, sp('approved,rejected'))
++ 2873 && dkOnly(n, o, sp('status,reviewedBy,reviewedByName,reviewedAt,reviewNote,outcome'))
+- 2889 && d.postedBy == userEmail().split('@')[0]
++ 2890 && d.postedBy == emUser()
+- 2896 return dk(n, o).hasOnly(sp('title,body,audience,pinned,important,expiresOn,expired,rev'))
++ 2897 return dkOnly(n, o, sp('title,body,audience,pinned,important,expiresOn,expired,rev'))
+- 2898 && n.rev == o.rev + 1;
++ 2899 && revInc(n, o);
+- 2907 || (anApproved() && rsd().username == userEmail().split('@')[0]);
++ 2908 || (anApproved() && rsd().username == emUser());
+- 2909 && kEq(rqd(), ['announcementId','username','readAt'])
++ 2910 && kEq(rqd(), sp('announcementId,username,readAt'))
+- 2911 && rqd().username == userEmail().split('@')[0]
++ 2912 && rqd().username == emUser()
+- 2929 && d.details is list && d.details.size() >= 1 && d.details.size() <= 6
+- 2930 && d.loggedBy == userEmail().split('@')[0]
++ 2931 && d.details is list && szB(d.details, 1, 6)
++ 2931 && d.loggedBy == emUser()
+- 2932 && d.via in ['supervisor','kiosk']
+- 2933 && d.sentTo in ['HR','Accounts']
++ 2934 && d.via in sp('supervisor,kiosk')
++ 2934 && d.sentTo in sp('HR,Accounts')
+- 2940 return dk(n, o).hasOnly(['status','seenAt','doneAt','rev','history'])
+- 2941 && n.rev == o.rev + 1
++ 2942 return dkOnly(n, o, sp('status,seenAt,doneAt,rev,history'))
++ 2942 && revInc(n, o)
+- 2944 && ((o.status == 'Open' && n.status in ['In progress','Done'])
+- 2945 || (o.status == 'In progress' && n.status in ['Done','Open'])
++ 2946 && ((o.status == 'Open' && stIn(n, sp('In progress,Done')))
++ 2946 || (o.status == 'In progress' && stIn(n, sp('Done,Open')))
+- 2975 &&d.location in ['Karachi factory','Office','Remote']
+- 2976 &&d.employmentType in ['Full time','Part time','Contract','Piece rate']
++ 2977 &&d.location in sp('Karachi factory,Office,Remote')
++ 2977 &&d.employmentType in sp('Full time,Part time,Contract,Piece rate')
+- 2989 &&d.education in ['No formal education','Primary','Matric','Intermediate','Bachelor','Master']
++ 2990 &&d.education in sp('No formal education,Primary,Matric,Intermediate,Bachelor,Master')
+- 2993 &&d.payType in ['Fixed salary','Piece rate']
++ 2994 &&d.payType in sp('Fixed salary,Piece rate')
+- 2998 &&d.status in ['Draft','Open','On hold','Closed','Filled']
++ 2999 &&stIn(d, sp('Draft,Open,On hold,Closed,Filled'))
+- 3005 return joShapeOk(d)&&d.rev == 1&&d.status in ['Draft','Open']&&d.createdBy == pbuyUser();
++ 3006 return joShapeOk(d)&&d.rev == 1&&stIn(d, sp('Draft,Open'))&&d.createdBy == pbuyUser();
+- 3011 return n.rev == o.rev + 1
+- 3012 &&!dk(n,o).hasAny(['ref','createdBy','createdByName','createdAt'])
++ 3013 return revInc(n, o)
++ 3013 &&!dk(n,o).hasAny(sp('ref,createdBy,createdByName,createdAt'))
+- 3014 &&(o.status == 'Draft' ? joShapeOk(n) : dk(n,o).hasOnly(['status','posted','updatedAt','rev','channels'])&&n.posted.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')&&n.updatedAt is int&&joChsOk(n.get('channels',[])));
++ 3015 &&(o.status == 'Draft' ? joShapeOk(n) : dk(n,o).hasOnly(sp('status,posted,updatedAt,rev,channels'))&&n.posted.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')&&n.updatedAt is int&&joChsOk(n.get('channels',[])));
+- 3029 && d.stage in ['Applied','Screening','Interview','Offer','Hired','Rejected']
++ 3030 && d.stage in sp('Applied,Screening,Interview,Offer,Hired,Rejected')
+- 3031 && d.source in ['Walk-in','Referral','Rozee','LinkedIn','Instagram']
++ 3032 && d.source in sp('Walk-in,Referral,Rozee,LinkedIn,Instagram')
+- 3037 && d.notes is list && d.notes.size() >= 1 && d.notes.size() <= 200
++ 3038 && d.notes is list && szB(d.notes, 1, 200)
+- 3046 return jaShapeOk(n) && n.rev == o.rev + 1
+- 3047 && dk(n, o).hasOnly(['stage','stageAt','notes','docs','updatedAt','rev'])
++ 3048 return jaShapeOk(n) && revInc(n, o)
++ 3048 && dkOnly(n, o, sp('stage,stageAt,notes,docs,updatedAt,rev'))
+- 3064 && d.round in ['Round 1','Round 2','Final']
++ 3065 && d.round in sp('Round 1,Round 2,Final')
+- 3066 && d.mode in ['In person','Phone']
+- 3067 && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.time is string && d.time.matches('^[0-9]{2}:[0-9]{2}$')
+- 3068 && d.status in ['Scheduled','Done']
++ 3069 && d.mode in sp('In person,Phone')
++ 3069 && dateStr(d.date) && d.time is string && d.time.matches('^[0-9]{2}:[0-9]{2}$')
++ 3069 && stIn(d, sp('Scheduled,Done'))
+- 3075 : (d.rating >= 1 && d.recommendation in ['Hire','No hire'] && d.doneAt > 0));
++ 3076 : (d.rating >= 1 && d.recommendation in sp('Hire,No hire') && d.doneAt > 0));
+- 3081 return ivShapeOk(n) && n.rev == o.rev + 1 && n.status == 'Done'
+- 3082 && dk(n, o).hasOnly(['status','rating','recommendation','feedback','doneAt','rev'])
++ 3083 return ivShapeOk(n) && revInc(n, o) && n.status == 'Done'
++ 3083 && dkOnly(n, o, sp('status,rating,recommendation,feedback,doneAt,rev'))
+- 3096 && d.items is list && d.items.size() >= 1 && d.items.size() <= 40
++ 3097 && d.items is list && szB(d.items, 1, 40)
+- 3101 return kEq(d, ['kind','items','updatedBy','updatedAt','rev'])
++ 3102 return kEq(d, sp('kind,items,updatedBy,updatedAt,rev'))
+- 3103 && d.items is list && d.items.size() >= 1 && d.items.size() <= 40
++ 3104 && d.items is list && szB(d.items, 1, 40)
+- 3111 allow update: if (id == 'template' && isOwner() && obTemplateOk(rqd()) && rqd().rev == rsd().rev + 1)
+- 3112 || (id != 'template' && isOM() && obHireOk(id, rqd()) && rqd().rev == rsd().rev + 1
+- 3113 && dko(['items','updatedAt','rev'])
++ 3114 allow update: if (id == 'template' && isOwner() && obTemplateOk(rqd()) && revInc(rqd(), rsd()))
++ 3114 || (id != 'template' && isOM() && obHireOk(id, rqd()) && revInc(rqd(), rsd())
++ 3114 && dko(sp('items,updatedAt,rev'))
+- 3120 return kOnly(d, srqKeys().concat(['scope','customStart','customEnd','customLunch'])) && kAll(d, srqKeys())
+- 3121 && d.get('scope','person') in ['person','department']
++ 3122 return kOnly(d, srqKeys().concat(sp('scope,customStart,customEnd,customLunch'))) && kAll(d, srqKeys())
++ 3122 && d.get('scope','person') in sp('person,department')
+- 3138 return dk(n, o).hasOnly(['status','decidedBy','decidedByName','decidedAt','decisionNote'])
+- 3139 && ((o.status == 'waiting' && n.status in ['approved','rejected','cancelled'])
++ 3140 return dkOnly(n, o, sp('status,decidedBy,decidedByName,decidedAt,decisionNote'))
++ 3140 && ((o.status == 'waiting' && stIn(n, sp('approved,rejected,cancelled')))
+- 3155 allow create: if signedIn() && kOnly(rqd(), atrKeys().concat(['outTime'])) && kAll(rqd(), atrKeys())
++ 3156 allow create: if signedIn() && rqOnly(atrKeys().concat(['outTime'])) && kAll(rqd(), atrKeys())
+- 3157 && phIsDayStr(rqd().day) && rqd().reason in ['Machine fault','Forgot to punch','On duty outside'] && rqd().fix in ['IN','OUT','Whole day']
++ 3158 && phIsDayStr(rqd().day) && rqd().reason in sp('Machine fault,Forgot to punch,On duty outside') && rqd().fix in sp('IN,OUT,Whole day')
+- 3162 allow update: if isHrmExcuser() && rsd().status == 'waiting' && rqd().status in ['approved','rejected']
+- 3163 && dko(['status','decidedBy','decidedByName','decidedAt','decisionNote'])
++ 3164 allow update: if isHrmExcuser() && rsd().status == 'waiting' && rqd().status in sp('approved,rejected')
++ 3164 && dko(sp('status,decidedBy,decidedByName,decidedAt,decisionNote'))

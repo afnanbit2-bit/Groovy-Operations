@@ -1,0 +1,30 @@
+{
+  "tool": "rules-publish",
+  "requestDigest": "389ba2fcf3f038ab86668ea5ff0476a2bf78a41f87add3e3054bcb8c01a789f8",
+  "requestId": "20261227-1600utc-ammar-diet-step1",
+  "kind": "patch",
+  "liveMd5": "8ff0cf2ba56cbf6ec0a7b0e60bde6d35",
+  "liveSource": "log-branch",
+  "liveNote": "NOT fetched now: the copy on branch rules-live-log, last seen live at 2026-12-27T10:28:09.201Z",
+  "resultMd5": "bd7678c4d46e3d624af84309ba3b7907",
+  "resultBytes": 140596,
+  "nodes": {
+    "live": 18240,
+    "result": 17134
+  },
+  "compiledBytes": {
+    "live": 253141,
+    "result": 246624
+  },
+  "diff": {
+    "added": 400,
+    "removed": 385
+  },
+  "blocks": {
+    "added": [],
+    "waived": []
+  },
+  "pin": "bd7678c4d46e3d624af84309ba3b7907",
+  "computedAt": "2026-12-27T14:16:41.150Z",
+  "expiresAt": "2026-12-27T16:16:39Z"
+}

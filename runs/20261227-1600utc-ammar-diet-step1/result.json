@@ -1,0 +1,137 @@
+{
+  "tool": "rules-publish",
+  "version": 2,
+  "mode": "publish",
+  "phase": "release",
+  "project": "groovy-gatepass",
+  "database": "(default)",
+  "status": "published",
+  "stop": null,
+  "exit": 0,
+  "startedAt": "2026-12-27T14:19:55.008Z",
+  "request": {
+    "id": "20261227-1600utc-ammar-diet-step1",
+    "source": "rules-publish-requests/20261227-1600utc-ammar-diet-step1.json @ 87e10f5a2a708914bebd5779ab5f85d6b1f4583d"
+  },
+  "who": "Ammar's Claude",
+  "what": "Rules diet step 1: string lists to sp() and 15 pure helpers, behaviour identical (live 8ff0cf2b, 253,141 B to 246,624 B compiled)",
+  "warnings": [
+    "[W] 2080:27 Ternary operator result if condition is true has a different type than if condition is false."
+  ],
+  "steps": [
+    "authenticated as rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+    "live: md5 8ff0cf2ba56cbf6ec0a7b0e60bde6d35, 143,096 B, projects/groovy-gatepass/rulesets/2c82e62d-5db6-4483-836a-d0777e8cf739, released 2026-12-27T10:28:08.478338Z, published by Ammar's Claude",
+    "rollback copy saved: ROLLBACK-live-20261227-1419utc-8ff0cf2b.rules",
+    "transform diet: 143,096 B -> 140,596 B, 250 lists, helpers nul:22 rqNul:12 rqNum:11 gInt:11 gNum:10 szB:12 dkOnly:20 rqOnly:21 revInc:16 stIn:16 signedEmailIn:15 emUser:11 rqVoid:5 lsM:9 dateStr:7",
+    "equivalence proof: 171 match paths / 423 allows identical, 0 mismatches; scope lint: 3102 user-fn call sites checked, 0 violations",
+    "result: md5 bd7678c4d46e3d624af84309ba3b7907, 140,596 B",
+    "match blocks: live 173, result 173, added 0, missing 0, waived 0",
+    "compiled size (calculated): live 253,141 B, result 246,624 B compiled against the 256,000 B cap",
+    "AST nodes: live 18,240, result 17,134, ceiling 19,300",
+    "live is the text of the preview; result equals the previewed md5 bd7678c4d46e3d624af84309ba3b7907",
+    "compile test: no errors",
+    "ruleset created: projects/groovy-gatepass/rulesets/9cbb8df9-d3a8-49da-b26c-3f540f4e55ba",
+    "release updated -> projects/groovy-gatepass/rulesets/9cbb8df9-d3a8-49da-b26c-3f540f4e55ba",
+    "verified: live md5 bd7678c4d46e3d624af84309ba3b7907 equals the deployed md5",
+    "no foreign ruleset was created since the base text was released"
+  ],
+  "kind": "patch",
+  "pin": "bd7678c4d46e3d624af84309ba3b7907",
+  "expectedLiveMd5": null,
+  "expiresAt": "2026-12-27T16:16:39Z",
+  "lock": {
+    "session": "ammar",
+    "locks": [
+      {
+        "who": "Afnan's Claude",
+        "owner": "afnan",
+        "since": "2026-12-22T09:07:00.000Z",
+        "ageMin": 7513,
+        "fresh": false,
+        "mine": false
+      }
+    ],
+    "blocking": []
+  },
+  "serviceAccount": "rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+  "live": {
+    "md5": "8ff0cf2ba56cbf6ec0a7b0e60bde6d35",
+    "bytes": 143096,
+    "rulesetName": "projects/groovy-gatepass/rulesets/2c82e62d-5db6-4483-836a-d0777e8cf739",
+    "updateTime": "2026-12-27T10:28:08.478338Z",
+    "file": "ROLLBACK-live-20261227-1419utc-8ff0cf2b.rules",
+    "source": "api",
+    "note": "Google, fetched by this run",
+    "publishedBy": "Ammar's Claude",
+    "nodes": 18240,
+    "compiledBytes": 253141
+  },
+  "maxNodes": 19300,
+  "patch": {
+    "edits": [],
+    "transforms": [
+      {
+        "name": "diet",
+        "bytesBefore": 143096,
+        "bytesAfter": 140596,
+        "lists": 250,
+        "listItems": 916,
+        "helpers": "nul:22 rqNul:12 rqNum:11 gInt:11 gNum:10 szB:12 dkOnly:20 rqOnly:21 revInc:16 stIn:16 signedEmailIn:15 emUser:11 rqVoid:5 lsM:9 dateStr:7"
+      }
+    ],
+    "equivalence": {
+      "paths": 171,
+      "matches": 172,
+      "allows": 423,
+      "mismatches": 0,
+      "functionsBefore": 307,
+      "functionsAfter": 322,
+      "scopeLint": "scope lint: 3102 user-fn call sites checked, 0 violations"
+    }
+  },
+  "candidate": {
+    "md5": "bd7678c4d46e3d624af84309ba3b7907",
+    "bytes": 140596,
+    "source": "patch applied to live 8ff0cf2ba56cbf6ec0a7b0e60bde6d35",
+    "compiledBytes": 246624,
+    "nodes": 17134
+  },
+  "blocks": {
+    "liveCount": 173,
+    "candCount": 173,
+    "missing": [],
+    "waived": [],
+    "added": [],
+    "balanced": true,
+    "liveDepth": 0,
+    "candDepth": 0
+  },
+  "maxCompiled": 256000,
+  "diff": {
+    "added": 400,
+    "removed": 385
+  },
+  "preview": {
+    "resultMd5": "bd7678c4d46e3d624af84309ba3b7907",
+    "liveMd5": "8ff0cf2ba56cbf6ec0a7b0e60bde6d35",
+    "computedAt": "2026-12-27T14:16:41.150Z",
+    "liveMoved": false,
+    "sameResult": true
+  },
+  "attempts": 1,
+  "compile": {
+    "issues": 1,
+    "errors": []
+  },
+  "createdRuleset": "projects/groovy-gatepass/rulesets/9cbb8df9-d3a8-49da-b26c-3f540f4e55ba",
+  "released": {
+    "md5": "bd7678c4d46e3d624af84309ba3b7907",
+    "bytes": 140596,
+    "rulesetName": "projects/groovy-gatepass/rulesets/9cbb8df9-d3a8-49da-b26c-3f540f4e55ba",
+    "updateTime": "2026-12-27T14:20:07.303127Z"
+  },
+  "foreignRulesets": [],
+  "ledgerRow": "| 2026-12-27 14:20:07 | Ammar's Claude | bd7678c4d46e3d624af84309ba3b7907 | 140,596 | Rules diet step 1: string lists to sp() and 15 pure helpers, behaviour identical (live 8ff0cf2b, 253,141 B to 246,624 B compiled) (patch on live 8ff0cf2b) | ROLLBACK-live-20261227-1419utc-8ff0cf2b.rules |",
+  "message": "Published bd7678c4d46e3d624af84309ba3b7907 (140,596 B) at 2026-12-27T14:20:07.303127Z. Rollback file: ROLLBACK-live-20261227-1419utc-8ff0cf2b.rules.",
+  "endedAt": "2026-12-27T14:20:07.702Z"
+}
