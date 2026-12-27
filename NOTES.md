@@ -1384,5 +1384,7 @@
 - Files cached, no early boot (old method): 1435|627 / 1629|801 / 1619|818 (unchanged: this row switches the warm-up off).
 - Warm-up done (about 10 s after sign-in): 1444|614 / 1582|823 / 1484|659 = gap +0.14|+0.21 s before, +0.04|+0.05 s after.
 - Cold, nothing cached: 1429|633 / 4098|2895 / 4102|2900 (unchanged).
+### Done (tests on the merged head, sw v549)
+- kit-*.test.js all pass (mount 113); rehearsal 41/41 original + 6 new = 47/47 (4.1-4.3 pinned `_kitWarmed`, 3.8 `mounts >= 1`, premise changed, see project notes speed-round-2.md); seven browser suites 956/956 (one first-screens flake "B2 Board name after reload" under parallel load, 202/202 alone); whole node suite 339/339 exit 0, 42,610 assertions, qc-dept-cut-actions 285.6 s of 300.
 ### Next
 - Not reached: "no slower than today" (about 40 ms left, one React render of the final data plus a larger stylesheet). Cold first open still needs the 177 KB download.

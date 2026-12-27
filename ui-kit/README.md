@@ -73,5 +73,7 @@ command = "node scripts/write-version.mjs && cd hrm-portal && npm ci --no-audit 
 - **Speed on a slow phone (pilot rehearsal, 27 Dec 2026, Production Ops Overview; 360px touch, CPU 4x, Fast 3G or Slow 4G).** The single kit script is 610 KB (177 KB
   brotli). The off-switch read and the manifest are asked together; the script and stylesheet are added only after the switch says "on". For people on a pilot list,
   `kitWarm()` fetches the two hashed files at low priority a few seconds after sign-in, so the first open finds them in the browser cache (both lists empty = no timer).
-  Measured: today's screen 1.47 s (Fast 3G) and 0.66 s (Slow 4G); kit with files cached 1.65 s and 0.96 s; kit with nothing cached 4.2 s and 2.9 s. Next lever if more is
-  needed: split the screens into their own chunks (not done).
+  Measured (round 1): today's screen 1.47 s (Fast 3G) and 0.66 s (Slow 4G); kit with files cached 1.65 s and 0.96 s; kit with nothing cached 4.2 s and 2.9 s.
+  Round 2 (early boot + dry run, see "Early boot" above; interleaved n = 7 medians): a repeat visit about 10 s after load is 0.04 s (Fast 3G) and 0.05 s (Slow 4G) slower
+  than today's screen (was 0.14 s and 0.21 s); opened within seconds of load 0.18 s / 0.19 s; nothing cached 4.1 s and 2.9 s (unchanged). The per-screen split, a deferred
+  below-the-fold render and scoping Tailwind's `@property` rules were measured and bought nothing; the kit's own JavaScript is about 40 ms of the open at 4x CPU.
