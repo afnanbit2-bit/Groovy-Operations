@@ -173,6 +173,12 @@ function poStatusOf(po){
 function poIsV2(po){return !!po&&po.flow===2;}
 // PURE. A flow:2 PO that is not live yet (no recorded cut, no committed entry): its cut is recorded ONLY through data entry
 // (js/po-entry.js poeMakeLive). Every classic cutting entry point refuses such a PO. A legacy PO (no flow key) is never one.
+// The legacy stages this user works: the sign-in's stage list, plus 'qc' for a QC person (isQCWorker, js/embellishments.js) whose account has no stage list.
+function posMyStages(){
+  const st=typeof session!=='undefined'&&session&&Array.isArray(session.stages)?session.stages.slice():[];
+  if(typeof isQCWorker==='function'&&isQCWorker()&&st.indexOf('qc')<0)st.push('qc');
+  return st;
+}
 // The lifecycle list on the PO page of a flow:2 PO (QC Department phase 4). Buttons: data entry while it is a draft / in progress, the
 // manager's cut-variance approval while in progress, and the QC Department once it is live. No legacy "Go to stage" / "Force advance".
 function _poLifecycleHTML(po,lc,isOwner){
@@ -521,7 +527,7 @@ function renderDetailPage(){
   const _lc=typeof poFlowLifecycle==='function'?poFlowLifecycle(po):null;
   const stagesHTML=_lc?_poLifecycleHTML(po,_lc,isOwner):STAGES.map(s=>{
     const sd=po.stages?.[s.key]||{};const isDone=!!sd.done;const isCurrent=po.currentStage===s.key;
-    const canUpdate=session.stages?.includes(s.key)&&isCurrent;
+    const canUpdate=posMyStages().includes(s.key)&&isCurrent;
     return`<div class="stage-item">
       <div class="stage-dot ${isDone?'dot-done':isCurrent?'dot-active':'dot-pending'}"></div>
       <div class="stage-content" style="flex:1">

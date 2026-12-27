@@ -16,16 +16,16 @@ function _pu(){ return session&&session.u; }
 function canManageRecipes(){    return _pu()&&['ammar','afnan','arfat'].includes(session.u); }
 function canLockRecipe(){       return _pu()&&session.u==='ammar'; }
 function canApproveNewPP(){     return _pu()&&['ammar','afnan','arfat'].includes(session.u); }
-function canApproveRepeatPP(){  return _pu()&&['ammar','afnan','arfat','mustafa','haris'].includes(session.u); }
+function canApproveRepeatPP(){  return _pu()&&['ammar','afnan','arfat','mustafa','shahmeer'].includes(session.u); }
 function canApproveUrgentBypass(){ return _pu()&&['ammar','afnan','arfat','mustafa'].includes(session.u); }
 function canApproveBilling(){   return _pu()&&['ammar','afnan','arfat','mustafa'].includes(session.u); }
 function isObserver(){          return session&&(session.role==='owner'||session.role==='manager'); }
 function isPrintWorker(){       return _pu()&&session.u==='asghar'; }
 function isBundleWorker(){      return _pu()&&session.u==='zohaib'; }
 function isStitchWorker(){      return _pu()&&session.u==='waqas'; }
-function isQCWorker(){          return _pu()&&session.u==='haris'; }
+function isQCWorker(){          return _pu()&&['haris','shahmeer'].includes(session.u); }
 function canSeePrinting(){      return session&&(isObserver()||isPrintWorker()||isBundleWorker()||isStitchWorker()||isQCWorker()||session.u==='ammar'); }
-function canViewQCReport(){     return session&&(isObserver()||isQCWorker()||session.u==='haris'); }
+function canViewQCReport(){     return session&&(isObserver()||isQCWorker()); }
 
 // ── Constants ─────────────────────────────────────────────────────────
 const PROCESS_TYPES={
@@ -2567,7 +2567,7 @@ async function _embCreateJobByHand(){
     totalQty:qty, sizeBreakdown, bundleDetails:document.getElementById('cj-bundles')?.value.trim()||'',
     complexityTier:tier, ratePerPiece:rate,
     priority, currentStage:initialStage, status:'active',
-    assignedTo, qcIncharge:'haris',
+    assignedTo, qcIncharge:'shahmeer',
     createdBy:session.name, createdAt:now, updatedAt:now,
     ppRequired:!skipPP, ppMode, ppAttempts:[], ppApprovalStatus:skipPP?'approved':'pending',
     ppApprovedBy:skipPP?session.name:null, ppApprovedAt:skipPP?now:null,
@@ -2770,7 +2770,7 @@ async function _embCreateJob(po,patch){
     complexityTier:rate?.complexityTier||emb.complexityTier||1,
     ratePerPiece:rate?.ratePerPiece||emb.ratePerPiece||0,
     priority,currentStage:'po_received',status:'active',
-    assignedTo:'asghar',qcIncharge:'haris',
+    assignedTo:'asghar',qcIncharge:'shahmeer',
     createdBy:'System (auto-PO)',createdAt:now,updatedAt:now,
     ppRequired:true,ppMode:recipe?.status==='locked'?'repeat_article':'new_article',
     ppAttempts:[],ppApprovalStatus:'pending',
@@ -3120,7 +3120,7 @@ function renderPrintingJobDetailPage(){
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:var(--green)" onclick="window.approvePP('${j._id}')">✓ Approve PP</button>
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:#dc2626" onclick="window.rejectPP('${j._id}')">✗ Reject PP</button>
         </div>`:''}
-        ${j.currentStage==='pp_approval'&&j.ppMode==='repeat_article'&&isQCWorker()&&!canApproveNewPP()?`<div style="display:flex;gap:6px">
+        ${j.currentStage==='pp_approval'&&j.ppMode==='repeat_article'&&canApproveRepeatPP()&&!canApproveNewPP()?`<div style="display:flex;gap:6px">
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:var(--green)" onclick="window.approvePP('${j._id}')">✓ Approve PP (Repeat)</button>
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:#dc2626" onclick="window.rejectPP('${j._id}')">✗ Reject PP</button>
         </div>`:''}
@@ -3134,7 +3134,7 @@ function renderPrintingJobDetailPage(){
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
     <div class="card" style="margin-bottom:0"><div class="card-title">Job Details</div>
       <div class="info-row"><span class="info-label">Stage</span><span style="font-weight:700">${JOB_STAGE_LABELS[j.currentStage]||j.currentStage}</span></div>
-      <div class="info-row"><span class="info-label">PP Mode</span><span>${j.ppMode==='new_article'?'New Article (high approval)':'Repeat Article (QC approval ok)'}</span></div>
+      <div class="info-row"><span class="info-label">PP Mode</span><span>${j.ppMode==='new_article'?'New Article (high approval)':'Repeat Article (approver list: Ammar/Afnan/Arfat/Mustafa/Shahmeer)'}</span></div>
       <div class="info-row"><span class="info-label">Assigned</span><span>${j.assignedTo||'—'}</span></div>
       <div class="info-row"><span class="info-label">Total Qty</span><span style="font-weight:700">${j.totalQty||'?'} pcs</span></div>
       <div class="info-row"><span class="info-label">Rate</span><span>Rs. ${j.ratePerPiece||'—'}/pc</span></div>
@@ -3204,8 +3204,8 @@ function renderJobComms(j,notes){
         <div style="font-size:14px;margin-top:4px">${n.message||'—'}</div>
       </div>`).join(''):'<div style="font-size:13px;color:var(--muted)">No notes yet.</div>'}
     </div>
-    <div style="display:flex;gap:8px">
-      <input id="comm-msg-${j._id}" placeholder="Add note or ping…" style="flex:1;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;font-family:inherit;outline:none">
+    <div style="display:flex;flex-wrap:wrap;gap:8px">
+      <input id="comm-msg-${j._id}" placeholder="Add note or ping…" style="flex:1 1 160px;min-width:0;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;font-family:inherit;outline:none">
       <select id="comm-type-${j._id}" style="padding:9px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--surface);outline:none">
         <option value="text">Note</option><option value="ping">Ping</option>
       </select>
@@ -3242,7 +3242,7 @@ window.submitPPSample=async function(jobId){
     await updateDoc(doc(db,'printing_jobs',jobId),{ppAttempts:newAttempts,currentStage:'pp_approval',ppApprovalStatus:'pending',stageHistory:history,updatedAt:now,slaCurrentDue:calcDue('pp_approval',j.priority)});
     const ji=allPrintingJobs.findIndex(x=>x._id===jobId);
     if(ji>=0){allPrintingJobs[ji]={...allPrintingJobs[ji],ppAttempts:newAttempts,currentStage:'pp_approval',ppApprovalStatus:'pending',stageHistory:history,slaCurrentDue:calcDue('pp_approval',j.priority)};}
-    await addSLAEvent(jobId,j.poNumber,'pp_approval',j.priority,'haris',calcDue('pp_approval',j.priority));
+    await addSLAEvent(jobId,j.poNumber,'pp_approval',j.priority,'shahmeer',calcDue('pp_approval',j.priority));
     await logActivity('PP sample submitted',`${j.poNumber} — Attempt #${attempt.attemptNum}`);
     showToast('PP sample submitted ✓ — awaiting approval');
     window.showPage('printing-jobs');
@@ -3357,7 +3357,7 @@ async function _embCompleteBulk(jobId){
       return u;
     });
     Object.assign(j,upd);
-    await addSLAEvent(jobId,j.poNumber,'final_qc',j.priority,'haris',calcDue('final_qc',j.priority));
+    await addSLAEvent(jobId,j.poNumber,'final_qc',j.priority,'shahmeer',calcDue('final_qc',j.priority));
     await logActivity('Bulk printing complete',`${j.poNumber} — ${printedQty} pcs`);
     showToast('Printing complete ✓ — Waiting for Final QC / فائنل QC کا انتظار');
     window.showPage('printing-jobs');
@@ -4314,7 +4314,7 @@ window.completeStitching=async function(jobId){
     });
     const ji=allPrintingJobs.findIndex(x=>x._id===jobId);
     if(ji>=0)allPrintingJobs[ji]={...allPrintingJobs[ji],currentStage:'final_qc_post_stitch',stageHistory:history};
-    await addSLAEvent(jobId,j.poNumber,'final_qc',j.priority,'haris',calcDue('final_qc',j.priority));
+    await addSLAEvent(jobId,j.poNumber,'final_qc',j.priority,'shahmeer',calcDue('final_qc',j.priority));
     await logActivity('Stitching complete — returned to QC',j.poNumber);
     showToast('Stitching complete / فائنل QC کو بھیج دیا ✓');
     window.showPage('printing-jobs');
@@ -4498,7 +4498,7 @@ function renderMyWork(){
   return hrmHeader+_renderMyWorkInner();
 }
 function _renderMyWorkInner(){
-  const stages=session.stages||[];
+  const stages=posMyStages();
   const base='';
 
   // Asghar: printing jobs
@@ -4542,7 +4542,7 @@ function _renderMyWorkInner(){
       ${ppJobs.map(j=>`<div class="work-card">
         <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span class="po-num">${_embEsc(j.poNumber||'—')}</span><span style="font-size:11px;font-weight:700;color:var(--text);background:var(--soft);padding:2px 7px;border-radius:8px">AWAITING PP APPROVAL</span></div>
         <div style="font-size:15px;font-weight:600">${_embEsc(j.articleCode||'—')} — ${_embEsc(j.articleName||'—')}</div>
-        <div style="font-size:13px;color:var(--muted);margin-top:2px">${j.totalQty||'?'} pcs · ${j.ppMode==='repeat_article'?'Repeat Article (QC can approve)':'New Article (needs owner)'}</div>
+        <div style="font-size:13px;color:var(--muted);margin-top:2px">${j.totalQty||'?'} pcs · ${j.ppMode==='repeat_article'?(canApproveRepeatPP()?'Repeat Article (you can approve)':'Repeat Article (awaiting approver)'):'New Article (needs owner)'}</div>
         <button class="mark-done-btn" style="width:auto;padding:8px 16px;margin-top:8px" onclick="window.openPrintingJob('${_embEsc(j._id)}')">Review PP Sample</button>
       </div>`).join('')}
       ${qcJobs.map(j=>`<div class="work-card">
@@ -4676,10 +4676,10 @@ function renderDashboard(){
     return m[j.currentStage]||j.currentStage;
   }
   function holderLabel(j){
-    if(j.currentStage==='pp_approval')return'Haris (QC)';
+    if(j.currentStage==='pp_approval')return'Shahmeer (QC)';
     if(j.currentStage==='qc_bundling')return j.handoff?.acceptedByZohaibAt?'Zohaib':'Pending Zohaib';
     if(j.currentStage==='stitching')return j.handoff?.acceptedByWaqasAt?'Waqas':'Pending Waqas';
-    if(['final_qc','rework','final_qc_post_stitch'].includes(j.currentStage))return'Haris (QC)';
+    if(['final_qc','rework','final_qc_post_stitch'].includes(j.currentStage))return'Shahmeer (QC)';
     return j.vendorName||j.assignedTo||'Asghar';
   }
   const qvJobs=activeJobs.slice(0,5);

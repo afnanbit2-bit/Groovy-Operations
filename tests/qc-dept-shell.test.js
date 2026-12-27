@@ -220,7 +220,9 @@ module.exports=async function(){
     s.eq('a PO not started offers Start receiving',btnText(p,'PO-368'),'Start receiving');
     s.eq('a PO receiving offers Open',btnText(p,'PO-367'),'Open');
     s.eq('a closed PO offers View',btnText(p,'PO-360'),'View');
-    s.ok('a ready PO offers Close PO to Faizan (phase 3: it opens the close dialog); Open stays for receiving rows',btnText(p,'PO-366')==='Close PO'&&p.button('Close PO').length>=1);
+    s.ok('a ready PO offers Faizan Open, never Close PO (only a manager closes)',btnText(p,'PO-366')==='Open'&&p.button('Close PO').length===0);
+    {const mg=loadPage(U.afnan,{start:async id=>({ok:true,id:id,already:false})});await mg.render();await settle(()=>mg.byClass('qcd-row').length>0);
+     s.ok('a ready PO offers a manager Close PO (phase 3: it opens the close dialog)',btnText(mg,'PO-366')==='Close PO'&&mg.button('Close PO').length>=1);}
     s.ok('the tab badge counts the open ones (6)',/Live POs6/.test(p.text(p.ctx.document.getElementById('qcd-tabs'))));
     s.ok('the PO-366 chip text is on the row, with a glyph',/✓ Within tolerance: 69 of 70/.test(p.text(p.dom.all(p.dom.body,n=>n.getAttribute('data-po')==='PO-366')[0])));
     // search through the real input

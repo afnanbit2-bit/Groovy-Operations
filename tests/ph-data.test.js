@@ -664,13 +664,13 @@ module.exports=async function(){
   {
     const a=loadApp({files:['js/auth.js','js/ph-core.js','js/ph-data.js','js/ph-write.js']});
     const L=n=>a.run(n).slice();
-    s.eq('the QC floor list is faizan and haris (M2, equal rights)',J(a.run('_PH_QC_USERS')),J(['faizan','haris']));
+    s.eq('the QC floor list is faizan, haris and shahmeer (equal rights)',J(a.run('_PH_QC_USERS')),J(['faizan','haris','shahmeer']));
     s.eq('rules isQcFloor() lists exactly _PH_QC_USERS (by <u>@groovy.op)',J(emails('isQcFloor').sort()),J(L('_PH_QC_USERS').sort()));
     s.ok('isQcFloor() is built on signedIn() (which excludes the QA account); isQcOps() is isQcFloor() || isProdOpsManager()',
       /function isQcFloor\(\)\s*\{\s*return signedIn\(\)/.test(RULES)&&/function isQcOps\(\)\s*\{\s*return isQcFloor\(\) \|\| isProdOpsManager\(\);\s*\}/.test(RULES));
     s.ok('faizan is a real account (faizan@groovy.op) and KEEPS role packing',a.run("USER_DEFS.some(d=>d.u==='faizan'&&d.email==='faizan@groovy.op'&&d.role==='packing')"));
     const who=u=>a.run('['+['phCanQc','phCanQcOps','phCanSee','phCanManage'].map(f=>f+'('+J(u)+')').join(',')+']');
-    for(const u of ['faizan','haris'])s.eq(u+': QC floor and QC ops (M2 equal rights), but NOT the Production Ops audience',J(who(u)),J([true,true,false,false]));
+    for(const u of ['faizan','haris','shahmeer'])s.eq(u+': QC floor and QC ops (M2 equal rights), but NOT the Production Ops audience',J(who(u)),J([true,true,false,false]));
     for(const u of ['afnan','ammar','mustafa'])s.eq(u+': QC ops (a manager), not the floor list',J(who(u)),J([false,true,true,true]));
     for(const u of ['uzaib','raees','umair','arfat','claude','','FAIZAN','faizan ',null])s.eq('not QC ops: '+J(u),J(who(u).slice(0,2)),J([false,false]));
     const recon=funcBody('phqcReconShapeOk'),lock=funcBody('phqcLockOk'),ov=funcBody('phqcOverrideOk'),lotc=funcBody('phqcLotCreateOk'),lotv=funcBody('phqcLotVoidOk');
@@ -699,21 +699,24 @@ module.exports=async function(){
     const tbl=[...cm.matchAll(/^\s*\/\/\s+(\(none\)|[a-z]+)\s+->\s+([a-z]+)\s+:\s+(ops|manager|owner)\s+\(([a-z_]+)\)/gm)].map(m=>(m[1]==='(none)'?'':m[1])+'>'+m[2]+':'+m[3]+':'+m[4]);
     const js=L('PHQC_TRANSITIONS').map(t=>t[0]+'>'+t[1]+':'+t[3]+':'+t[2]);
     s.eq('the rules\' printed QC transition table = PHQC_TRANSITIONS ('+js.length+' rows)',J(tbl.slice().sort()),J(js.slice().sort()));
-    s.ok('nothing leaves closed but an owner\'s reopen; the close_short rows are a manager\'s and the plain close rows are QC Ops\'',
-      js.filter(x=>/^closed>/.test(x)).join()==='closed>reopened:owner:reopen'&&js.filter(x=>/:close_short$/.test(x)).every(x=>/:manager:/.test(x))&&js.filter(x=>/:close$/.test(x)).every(x=>/:ops:/.test(x)));
+    s.ok('nothing leaves closed but an owner\'s reopen; the close_short rows are a manager\'s and the plain close rows are a manager\'s too (the floor receives, only a manager closes)',
+      js.filter(x=>/^closed>/.test(x)).join()==='closed>reopened:owner:reopen'&&js.filter(x=>/:close_short$/.test(x)).every(x=>/:manager:/.test(x))&&js.filter(x=>/:close$/.test(x)).every(x=>/:manager:/.test(x)));
     const up=funcBody('phqcReconUpdateOk'),cl=funcBody('phqcCloseStepOk');
     s.ok('the rules route: closed -> reopen only; else close; else void / relock / lot by the keys that moved',/r\.status == 'closed' \? phqcReopenStepOk/.test(up)&&/d\.status == 'closed' \? phqcCloseStepOk/.test(up)&&/k\.hasAny\(\['voidCount'\]\) \? phqcVoidStepOk/.test(up)&&/k\.hasAny\(\['cutLock'\]\) \? phqcRelockStepOk/.test(up));
     s.ok('a plain close needs phase ready and an allowed state; a close_short needs a manager, one overrides row and phase receiving or short (CHANGE FROM THE PLAN)',
       /get\('phase', ''\) == 'ready' && d\.closeVerdict\.get\('state', ''\) in \['exact','within','over'\]/.test(cl)&&/isProdOpsManager\(\) && phqcOneMore\(d, r, 'close_short'\)/.test(cl)&&/get\('phase', ''\) in \['receiving','short'\]/.test(cl));
+    s.ok('a plain close (no overrides row) needs isProdOpsManager(): the QC floor cannot close',/\? \(isProdOpsManager\(\) && d\.closeVerdict\.get\('phase', ''\) == 'ready'/.test(cl));
     s.ok('relock and reopen are an owner\'s (isOwner())',/return isOwner\(\) && k\.hasOnly\(\['cutLock'/.test(funcBody('phqcRelockStepOk'))&&/return isOwner\(\) && d\.status == 'reopened'/.test(funcBody('phqcReopenStepOk')));
     for(const c of ['po_qc_recon','po_qc_lots']){
       const b=matchBlock(c);
       s.ok(c+': read starts `isQaRead() ||`; delete is refused for everyone; writes need isQcOps() and a named check',!!b&&/allow read:\s*if isQaRead\(\) \|\| signedIn\(\);/.test(b)&&/allow delete:\s*if false;/.test(b)&&/allow create: if isQcOps\(\) && phqc/.test(b)&&/allow update: if isQcOps\(\) && phqc/.test(b)&&!/request\.auth != null/.test(b));
     }
     // JS: the transition helpers
-    s.eq('phQcMoveWho reads the table',J(['locked|closed|close','locked|closed|close_short','closed|reopened|reopen','closed|locked|lot','|locked|lock'].map(x=>{const p=x.split('|');return a.run('phQcMoveWho('+J(p[0])+','+J(p[1])+','+J(p[2])+')');})),J(['ops','manager','owner',null,'ops']));
-    s.ok('phQcMoveProblem: faizan may close inside the tolerance, not close_short, not relock, not reopen; mustafa close_short yes, relock no',
-      a.run('phQcMoveProblem("locked","closed","close","faizan")')===null&&!!a.run('phQcMoveProblem("locked","closed","close_short","faizan")')&&!!a.run('phQcMoveProblem("locked","locked","relock","faizan")')
+    s.eq('phQcMoveWho reads the table',J(['locked|closed|close','locked|closed|close_short','closed|reopened|reopen','closed|locked|lot','|locked|lock'].map(x=>{const p=x.split('|');return a.run('phQcMoveWho('+J(p[0])+','+J(p[1])+','+J(p[2])+')');})),J(['manager','manager','owner',null,'ops']));
+    s.ok('phQcMoveProblem: no floor user (faizan, haris, shahmeer) may close, close_short, relock or reopen; a manager closes and close_shorts; mustafa relock no; the floor may still lock and lot',
+      !!a.run('phQcMoveProblem("locked","closed","close","faizan")')&&!!a.run('phQcMoveProblem("locked","closed","close","haris")')&&!!a.run('phQcMoveProblem("locked","closed","close","shahmeer")')&&!!a.run('phQcMoveProblem("reopened","closed","close","shahmeer")')
+      &&a.run('phQcMoveProblem("locked","closed","close","mustafa")')===null&&a.run('phQcMoveProblem("locked","closed","close","afnan")')===null&&a.run('phQcMoveProblem("locked","locked","lot","shahmeer")')===null&&a.run('phQcMoveProblem("","locked","lock","shahmeer")')===null
+      &&!!a.run('phQcMoveProblem("locked","closed","close_short","faizan")')&&!!a.run('phQcMoveProblem("locked","locked","relock","faizan")')
       &&!!a.run('phQcMoveProblem("closed","reopened","reopen","faizan")')&&a.run('phQcMoveProblem("locked","closed","close_short","mustafa")')===null&&!!a.run('phQcMoveProblem("locked","locked","relock","mustafa")')
       &&a.run('phQcMoveProblem("locked","locked","relock","ammar")')===null&&!!a.run('phQcMoveProblem("locked","locked","lot","uzaib")'));
   }

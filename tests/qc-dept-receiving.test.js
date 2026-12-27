@@ -24,6 +24,7 @@ const U={
   arfat:{uid:'u3',u:'arfat',name:'Arfat',role:'manager',email:'arfat@groovy.op'},
   faizan:{uid:'u4',u:'faizan',name:'Faizan',role:'packing',email:'faizan@groovy.op'},
   haris:{uid:'u5',u:'haris',name:'Haris',role:'worker',email:'haris@groovy.op'},
+  shahmeer:{uid:'u9',u:'shahmeer',name:'Shahmeer',role:'worker',email:'shahmeer@groovy.op'},
   uzaib:{uid:'u8',u:'uzaib',name:'Kashif',role:'viewer',email:'uzaib@groovy.op'}
 };
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -146,8 +147,8 @@ async function suiteBody(mut){
     const mm=(total,recv)=>m.R('(function(){const rc={ok:true,tolBasis:"total",phase:"receiving",verdict:{tolPct:2,total:{cut:'+total+',recv:'+recv+',allow:phQcTolerance('+total+').pieces,state:"short"}}};return qcdCloseMath(rc);})()');
     K('close math: 70 pcs -> tolerance 1, ready from 69; 30 pcs -> exact match, tolerance 0; 100 pcs -> 2',mm(70,69).allow===1&&mm(70,69).readyFrom===69&&mm(30,29).tol.exact===true&&mm(30,29).allow===0&&mm(100,94).allow===2);
     const pl=(phase,u)=>m.R('qcdClosePlan({ok:true,phase:"'+phase+'"},"'+u+'").kind');
-    K('close plan: ready -> faizan and owners close; short/receiving -> only afnan/ammar/mustafa, faizan is blocked; M2: haris is the same as faizan; arfat/uzaib none',
-      pl('ready','faizan')==='ready'&&pl('short','mustafa')==='short'&&pl('receiving','afnan')==='short'&&pl('short','faizan')==='blocked'&&pl('receiving','faizan')==='blocked'&&pl('ready','haris')==='ready'&&pl('short','haris')==='blocked'&&pl('ready','arfat')==='none'&&pl('ready','uzaib')==='none'&&pl('awaiting_qc','afnan')==='none'&&pl('closed','afnan')==='none'); });
+    K('close plan: EVERY close is a manager\'s (afnan/ammar/mustafa); faizan, haris and shahmeer get none for ready and are blocked for short/receiving; arfat/uzaib none',
+      pl('ready','faizan')==='none'&&pl('ready','shahmeer')==='none'&&pl('ready','afnan')==='ready'&&pl('ready','ammar')==='ready'&&pl('ready','mustafa')==='ready'&&pl('short','shahmeer')==='blocked'&&m.R('qcdClosePlan({ok:true,phase:"ready"},"faizan").why')==='Mustafa closes this PO.'&&pl('short','mustafa')==='short'&&pl('receiving','afnan')==='short'&&pl('short','faizan')==='blocked'&&pl('receiving','faizan')==='blocked'&&pl('ready','haris')==='none'&&pl('short','haris')==='blocked'&&pl('ready','arfat')==='none'&&pl('ready','uzaib')==='none'&&pl('awaiting_qc','afnan')==='none'&&pl('closed','afnan')==='none'); });
   /* 2. start receiving, idempotent */
   await SEC('section 2 (line 152)',async()=>{ const m=boot({mut,po:{qcStartedAt:undefined}});delete m.fk.store['pos/'+PO].qcStartedAt;
     await m.open();
@@ -199,12 +200,16 @@ async function suiteBody(mut){
   await SEC('section 6 (line 195)',async()=>{ const m=boot({mut});await m.open();
     await receive(m,'329',15);await receive(m,'330',19);await receive(m,'331',17);await receive(m,'332',18);
     K('69 of 70: chips say within tolerance, per-size gap L flagged "does not block"',/69 of 70 received/.test(m.txt())&&/Within tolerance: can close as Ready/.test(m.txt())&&/Size L: 35 of 36 \(flagged, does not block\)/.test(m.txt()));
+    K('Faizan cannot close a PO that is ready: the button is disabled and the note says Mustafa closes it',!!m.btn('Close PO as Ready')&&m.btn('Close PO as Ready').disabled===true&&/Mustafa closes this PO\./.test(m.txt()));
+    const rf=await m.R('phQcClose("'+PO+'",{expectedRev:'+m.recon().rev+'})');
+    K('and the writer refuses Faizan the plain close too (forbidden, nothing written)',rf.ok===false&&rf.code==='forbidden'&&m.recon().status!=='closed');
+    m.who('mustafa');await m.open();
     await m.press('Close PO as Ready');
     K('close dialog A shows the math (70 pcs, 2% of 70 = 1.4, tolerance 1 pc, received 69, missing 1) and Close as Ready',/Close PO-366 as Ready/.test(m.txt())&&/1\.4/.test(m.txt())&&/Tolerance \(rounded to nearest, half up\)/.test(m.txt())&&!!m.btn('Close as Ready'));
     const b=m.btn('Close as Ready');m.click(b);m.click(b);await sleep(150);
     const closes=m.fk.log.writes.filter(w=>w.path==='po_qc_recon/'+PO&&w.data&&w.data.status==='closed');
-    K('Faizan closes as Ready: ONE write (double press = one), recon closed, PO completed',closes.length===1&&m.recon().status==='closed'&&m.pos().currentStage==='completed'&&m.toasts.some(t=>/closed as Ready/.test(t.m)));
-    K('after closing: no Receive / Close buttons for Faizan, no Reopen for him',!m.btn('Receive pieces')&&!m.btn('Close PO as Ready')&&!m.btn('Reopen')); });
+    K('Mustafa closes as Ready: ONE write (double press = one), recon closed, PO completed',closes.length===1&&m.recon().status==='closed'&&m.pos().currentStage==='completed'&&m.toasts.some(t=>/closed as Ready/.test(t.m)));
+    K('after closing: no Receive / Close buttons for Mustafa, no Reopen for him',!m.btn('Receive pieces')&&!m.btn('Close PO as Ready')&&!m.btn('Reopen')); });
   /* 6. close short: faizan blocked, manager reasons */
   await SEC('Faizan sees the disabled close-short button (close short)',async()=>{ const m=boot({mut,po:{qty:100,sizes:{M:50,L:50},cutQty:{M:50,L:50}}});
     m.fk.store['bundles/B329'].units=50;m.fk.store['bundles/B330'].units=50;m.fk.store['bundles/B330'].size='L';delete m.fk.store['bundles/B331'];delete m.fk.store['bundles/B332'];
@@ -231,9 +236,10 @@ async function suiteBody(mut){
     K('Faizan: dialog C with the disabled "Close as Ready (not allowed)"; nothing closes',!!m.btn('Close as Ready (not allowed)')&&m.btn('Close as Ready (not allowed)').disabled===true&&!m.btn('Close as Ready'));
     await m.press('Back');
     await receive(m,'330',1);
+    m.who('mustafa');await m.open();
     K('after the last piece (30 of 30) the PO is exact and Close as Ready is offered',/30 of 30 received/.test(m.txt())&&/Exact match: can close as Ready/.test(m.txt()));
     await m.press('Close PO as Ready');await m.press('Close as Ready');
-    K('exact close works for Faizan',m.recon().status==='closed'); });
+    K('exact close works for Mustafa',m.recon().status==='closed'); });
   /* 8. reopen: owners only */
   await SEC('section 9 (line 234)',async()=>{ const m=boot({mut,user:'afnan'});await m.open();
     await receive(m,'329',15);await receive(m,'330',19);await receive(m,'331',18);await receive(m,'332',18);
@@ -292,7 +298,11 @@ async function suiteBody(mut){
     m.ctx.document.getElementById('main-content').textContent='';m.ctx.location.hash='';
     m.ctx.qcdRenderPage(m.ctx.document.getElementById('main-content'));
     await settle(()=>/Within tolerance/.test(m.txt()),3000);await sleep(30);
-    K('Live POs: a PO within tolerance (Ready group) offers "Close PO" to Faizan, and pressing it opens the close dialog',!!m.btn('Close PO'));
+    K('Live POs: a PO within tolerance (Ready group) offers Faizan "Open", never "Close PO"',!m.btn('Close PO')&&!!m.btn('Open'));
+    m.who('mustafa');m.ctx.document.getElementById('main-content').textContent='';
+    m.ctx.qcdRenderPage(m.ctx.document.getElementById('main-content'));
+    await settle(()=>/Within tolerance/.test(m.txt())&&!!m.btn('Close PO'),3000);await sleep(30);
+    K('Live POs: a PO within tolerance (Ready group) offers "Close PO" to Mustafa, and pressing it opens the close dialog',!!m.btn('Close PO'));
     if(m.btn('Close PO')){m.click(m.btn('Close PO'));await sleep(80);await settle(()=>/Close PO-366 as Ready/.test(m.txt()),2000);}
     K('...directly on the detail with the dialog A open',/Close PO-366 as Ready/.test(m.txt())&&!!m.btn('Close as Ready')); });
   return R;
@@ -301,6 +311,7 @@ const DAY2=86400000;
 const MUTS=[
   ['void button hidden/allowed for anyone (no ownership/window check)','js/qc-dept.js',[["l.status!=='live')return false;\n  if(_qcdIsManager())return true;","l.status!=='live')return false;\n  if(true)return true;"]],'void ownership'],
   ['Faizan may close short (plan always short)','js/qc-dept.js',[["return mgr?{kind:'short',why:''}:{kind:'blocked',why:ov?'Close over: ask an owner or Mustafa':'Close short: ask an owner or Mustafa'};","return {kind:'short',why:''};"]],'Faizan sees the disabled'],
+  ['Faizan may close a ready PO (plan ready for the floor)','js/qc-dept.js',[["return mgr?{kind:'ready',why:''}:{kind:'none',why:'Mustafa closes this PO.'};","return {kind:'ready',why:''};"]],'Faizan cannot close a PO that is ready'],
   ['reopen shown to managers, not only owners','js/qc-dept.js',[["if(_qcdIsOwner()&&closed){","if(_qcdIsManager()&&closed){"]],'Mustafa never sees Reopen'],
   ['double press not guarded on the close dialog','js/qc-dept.js',[["if(_qcd.busy[key])return{ok:false,code:'busy'};\n  const setMsg=function(t){if(D)","const setMsg0=0;\n  const setMsg=function(t){if(D)"]],'ONE write'],
   ['receive without validating pieces','js/qc-dept.js',[["if(!/^\\d+$/.test(String(S.pcs).trim())||!(n>=1)||n>100000){","if(false){"]],'0 pieces refused on the sheet itself'],

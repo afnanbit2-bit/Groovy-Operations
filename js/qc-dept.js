@@ -15,7 +15,7 @@
 const QCD_ALL_TABS=Object.freeze(['live','barcode','bstock','disposition','older']);
 const QCD_FULL=Object.freeze({tabs:QCD_ALL_TABS,receive:true,dispRecord:true});   // the ONE access shape: managers and the QC floor share it
 const QCD_VIEW=Object.freeze({tabs:QCD_ALL_TABS,receive:false,dispRecord:false});   // the QA harness: sees every tab, writes nothing
-const QCD_USERS=Object.freeze({afnan:QCD_FULL,ammar:QCD_FULL,mustafa:QCD_FULL,faizan:QCD_FULL,haris:QCD_FULL,claude:QCD_VIEW});
+const QCD_USERS=Object.freeze({afnan:QCD_FULL,ammar:QCD_FULL,mustafa:QCD_FULL,faizan:QCD_FULL,haris:QCD_FULL,shahmeer:QCD_FULL,claude:QCD_VIEW});
 const QCD_TAB_LABELS=Object.freeze({live:'Live POs',barcode:'Ready to Barcode',bstock:'B-Stock',disposition:'Disposition',older:'Older POs'});
 // the classic page each hosted tab paints (js/production.js _qcdSlot asks qcdHostsPage)
 const QCD_HOSTED=Object.freeze({barcode:'packing',older:'packing',bstock:'bstock',disposition:'qc-disposition'});
@@ -410,7 +410,7 @@ function qcdBack(){
 /* ── Phase 3 (16 Dec 2026): the RECEIVING screen and the CLOSE flow (#qc/PO-nnn) ──────────────────────────────────────────────────
    Every write is a Phase 1 writer (js/ph-qc-write.js): phQcStartReceiving, phQcAddLot (lots may carry bundles), phQcVoidLot, phQcClose,
    phQcReopen. This file decides nothing the core decides: the tolerance is phQcTolerance, the verdict and the phase come from
-   phQcReconcile; here they are only shown. WHO: receive / void / close-ready = qcdCan('receive') (owners, Mustafa, Faizan, Haris); close SHORT
+   phQcReconcile; here they are only shown. WHO: receive / void = qcdCan('receive') (owners, Mustafa, Faizan, Haris, Shahmeer); every CLOSE (ready, short, over)
    = a manager (phCanManage: afnan, ammar, mustafa); reopen = an owner (phIsOwner: afnan, ammar). Haris and any view-only account get a
    read-only screen with no button that writes. */
 const QCD_CLOSE_CAUSE_LABELS=Object.freeze({cutting_miscount:'Cutting miscount',lost_in_line:'Lost in the line',damaged_before_qc:'Damaged before QC',other:'Other'});
@@ -500,8 +500,8 @@ function qcdClosePlan(rc,u){
   if(!rc||!rc.ok)return{kind:'none',why:'The reconciliation could not be read.'};
   if(rc.phase==='closed')return{kind:'none',why:'Already closed.'};
   if(rc.phase==='awaiting_qc'||rc.phase==='awaiting_cut')return{kind:'none',why:'Nothing has been received yet.'};
-  if(rc.phase==='ready')return{kind:'ready',why:''};
   const mgr=typeof phCanManage==='function'&&phCanManage(_qcdWho(u))===true;
+  if(rc.phase==='ready')return mgr?{kind:'ready',why:''}:{kind:'none',why:'Mustafa closes this PO.'};
   const ov=rc.verdict&&rc.verdict.total&&rc.verdict.total.diff>0;
   return mgr?{kind:'short',why:''}:{kind:'blocked',why:ov?'Close over: ask an owner or Mustafa':'Close short: ask an owner or Mustafa'};
 }
@@ -719,7 +719,7 @@ function _qcdTotalCard(d){
   card.appendChild(chips);
   const plan=qcdClosePlan(rc,u);
   if(plan.kind!=='none'||(a&&a.receive&&rc.phase!=='closed')){
-    const b=_qcdEl('button','qcd-btn qcd-primary qcd-closebtn',plan.kind==='ready'?'Close PO as Ready':plan.kind==='short'?(rc.verdict.total.diff>0?'Close PO over':'Close PO short'):plan.kind==='blocked'?'Close PO':'Close PO');
+    const b=_qcdEl('button','qcd-btn qcd-primary qcd-closebtn',plan.kind==='ready'||rc.phase==='ready'?'Close PO as Ready':plan.kind==='short'?(rc.verdict.total.diff>0?'Close PO over':'Close PO short'):plan.kind==='blocked'?'Close PO':'Close PO');
     b.type='button';b.setAttribute('data-qcd-act','close');
     if(plan.kind==='none'){b.disabled=true;b.title=plan.why;card.appendChild(b);card.appendChild(_qcdEl('div','qcd-note',plan.why));}
     else{b.addEventListener('click',function(){qcdDlgOpen({kind:'close'});});card.appendChild(b);}
@@ -1223,7 +1223,7 @@ function _qcdRowEl(r,a,match){
   const act=_qcdEl('div','qcd-act');
   const start=a.receive&&r.group==='toReceive'&&r.readable&&!r.started;
   const mgr=typeof phCanManage==='function'&&phCanManage(_qcdWho())===true;
-  const closeIt=a.receive&&r.readable&&(r.group==='ready'||(r.group==='short'&&mgr));
+  const closeIt=a.receive&&r.readable&&mgr&&(r.group==='ready'||r.group==='short');
   const btn=_qcdEl('button','qcd-btn'+(start||closeIt?' qcd-primary':''),start?'Start receiving':closeIt?'Close PO':(r.group==='closed'||!a.receive?'View':'Open'));
   btn.type='button';
   btn.addEventListener('click',function(){if(start)qcdStart(r.id,btn);else qcdOpenPO(r.id,closeIt?{close:true}:null);});
