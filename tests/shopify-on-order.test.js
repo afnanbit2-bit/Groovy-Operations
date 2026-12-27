@@ -85,6 +85,28 @@ async function checks(src){
   o['threshold: a PO of 8 still needs 5 (the floor), not 4']=calc([{id:'a',qty:8,day:'2026-08-11'}],[{d:'2026-08-12',stock:109,prev:105,sold:0}],'2026-08-31').arrived.length===0;
   o['a missing snapshot day (null stock) is never read as a jump']=calc([{id:'a',qty:10,day:'2026-08-09'}],[{d:'2026-08-10',stock:null,prev:0,sold:0},{d:'2026-08-11',stock:0,prev:null,sold:0}],'2026-08-31').open.length===1;
   o['no stock history: only the expiry applies, and the result says arrival was not checked']=(()=>{const c=calc([{id:'a',qty:10,day:'2026-08-20'}],null,'2026-08-31');return c.checked===false&&c.open.length===1&&c.qty===10;})();
+  // ── the maker's answer to "For overselling?" (oversell). A PO of 100 raised 10 Aug (threshold 50), stock 20 before it; days: [August day, rise] ──
+  const days=(...l)=>{let v=20;return Array.from({length:21},(_,i)=>{const r=(l.find(x=>x[0]===i+5)||[0,0])[1],prev=v;v+=r;return{d:'2026-08-'+String(i+5).padStart(2,'0'),stock:v,prev,sold:0};});};
+  const pp=(oversell,x)=>Object.assign({id:'a',qty:100,day:'2026-08-10'},oversell==null?{}:{oversell},x),T='2026-08-26',one=(p,...l)=>calc([].concat(p),days(...l),T);
+  const up=c=>c.open.map(p=>p.id+':'+(p.up==null?'-':p.up)).join(),ar=c=>c.arrived.map(p=>p.id+':'+(p.arrivedOn||'').slice(8)).join();
+  o['oversell yes, one jump of 100 on its day: arrived, nothing on order']=(c=>c.qty===0&&ar(c)==='a:10')(one(pp(true),[10,100]));
+  o['oversell yes, 30 + 30 + 20 over three days: arrived with the load that ends it; not known: all 100 stay on order']=(c=>c.qty===0&&ar(c)==='a:13')(one(pp(true),[10,30],[11,30],[13,20]))&&one(pp(),[10,30],[11,30],[13,20]).qty===100;
+  o['oversell yes, only 30 up: 70 on order, the PO keeps its own 100']=(c=>c.qty===70&&up(c)==='a:30'&&c.open[0].qty===100)(one(pp(true),[10,30]));
+  o['oversell yes: a load on day 7 counts, on day 8 or under 5 pieces not']=one(pp(true),[17,30]).qty===70&&one(pp(true),[18,30]).qty===100&&one(pp(true),[10,4],[11,4]).qty===100;
+  o['oversell yes: a day that only sold (stock 0 all day, or lower at the close) is not a load']=calc([pp(true)],[{d:'2026-08-10',stock:0,prev:0,sold:8},{d:'2026-08-11',stock:10,prev:12,sold:9}],T).qty===100;
+  o['oversell yes, never seen: counted, and marked as not seen; not known has no mark']=(c=>c.qty===100&&up(c)==='a:0'&&c.checked)(one(pp(true)))&&up(one(pp()))==='a:-';
+  o['oversell yes, no stock history (none at all, or no count of this product): taken as up, marked not checked; the others stay on order']=[null,[{d:'2026-08-11',stock:null,prev:null,sold:0}]].every(d=>(c=>c.qty===0&&c.arrived[0].sure===false)(calc([pp(true)],d,T))&&calc([pp()],d,T).qty===100&&calc([pp(false)],d,T).qty===100);
+  o['oversell yes, a new product: its first stock count is the upload; for the others a first count is no jump, as before']=[true,false,null].map(v=>calc([pp(v)],[{d:'2026-08-09',stock:null,prev:null,sold:0},{d:'2026-08-10',stock:100,prev:null,sold:0}],T).qty).join()==='0,100,100';
+  o['the first day of the whole history is never a first count']=calc([pp(true)],[{d:'2026-08-10',stock:100,prev:null,sold:0}],T).qty===100;
+  o['oversell no: a jump of 60 on its day or 4 days later is not its own; 5 days later it is; not known: arrived as before']=one(pp(false),[10,60]).qty===100&&one(pp(false),[14,60]).qty===100&&ar(one(pp(false),[15,60]))==='a:15'&&ar(one(pp(),[10,60]))==='a:10';
+  o['oversell no: received on day 3, so a jump on day 3 is its own, on day 2 not']=ar(one(pp(false,{got:'2026-08-13'}),[13,60]))==='a:13'&&one(pp(false,{got:'2026-08-20'}),[12,60]).qty===100;
+  o['oversell no, a draft that waited: the 5 days count from the start']=one(pp(false,{start:'2026-08-14'}),[18,60]).qty===100&&one(pp(false,{start:'2026-08-14'}),[19,60]).qty===0;
+  o['two POs: a jump that is not of the PO "no" stays free for the older one']=(c=>ar(c)==='b:10'&&up(c)==='a:-')(one([pp(false),pp(null,{id:'b',day:'2026-08-06'})],[10,60]));
+  o['two POs of one day: the one for overselling has the jump, also when the other fits better; after its 7 days the fit decides again']=ar(one([pp(null,{id:'b',qty:60}),pp(true)],[10,60]))==='a:10'&&ar(one([pp(null,{id:'b',qty:60}),pp(true)],[18,60]))==='b:18';
+  o['two POs for overselling of one day: the one whose pieces fit has the jump']=ar(one([pp(true,{qty:60}),pp(true,{id:'b'})],[10,100]))==='b:10';
+  o['two POs for overselling: a load is used once, the newer one first']=(c=>up(c)==='a:0,b:30'&&c.qty===170)(one([pp(true),pp(true,{id:'b',day:'2026-08-11'})],[12,30]));
+  o['the answer is read as true or false only, and never on an old-style PO']=poRow(Object.assign({oversell:true},run)).oversell===true&&poRow(Object.assign({oversell:false},run)).oversell===false&&[{},{oversell:'yes'},{oversell:null}].every(x=>!('oversell' in poRow(Object.assign({},run,x))))&&!('oversell' in poRow({oversell:true,poStatus:'in_production',currentStage:'cutting'}));
+  o['the chip says what is still to come, and its title why']=(t=>t[0]==='On order: 70 pcs (PO 10 Aug)'&&/a: 100 pcs, raised 10 Aug, 30 already on Shopify and not counted/.test(t[1])&&/for overselling, not seen on Shopify yet/.test(t[2]))(JSON.parse(R('J=JSON.stringify([30,0].map(n=>Object.assign({state:"ok"},_siPoCalc('+J([pp(true)])+','+'n?'+J(days([10,30]))+':'+J(days())+',"'+T+'"))).flatMap((c,i)=>i?[_siPoChipTitle(c)]:[_siPoChipText(c),_siPoChipTitle(c)]))')));
   // ── unavailable / loading: nothing downgraded, nothing zeroed or hidden ──
   setPos([['O1','PO-1',240,'2026-08-25']],'error');
   o['unavailable: the state says so, the quantity is not known (never 0), the page has a note with Retry']=oo('O1').state==='unavailable'&&oo('O1').qty===null&&/could not be read, so none are taken off/.test(R('_siPoNote()'))&&/_siPoRetry/.test(R('_siPoNote()'))&&R('_siNaListHtml()').includes('id="si-po-note"');
@@ -146,6 +168,13 @@ module.exports=async function(){
   await brk('half the PO is only 10%','jumpShare:0.5','jumpShare:0.1',[k('arrival: a PO of 300 needs 150')]);
   await brk('a failed read reads as an empty list',"if(_siPoState!=='ok')return{state:'unavailable'","if(false)return{state:'unavailable'",[k('unavailable: the state'),k('read failure: never throws')]);
   await brk('read failure throws',"function _siPoFail(e){","function _siPoFail(e){throw e;",[k('read failure: never throws')]);
+  await brk('"no" is not used',"p.oversell!==false||","true||",[k('oversell no: a jump of 60'),k('two POs: a jump')]);
+  await brk('received does not open the jump',"||!!p.got&&e.d>=p.got","",[k('oversell no: received')]);
+  await brk('"yes" has no right to the jump of its day','-(early(p,e)?1e6:0)','',[k('two POs of one day: the one for')]);
+  await brk('loads are not added up',"e.load&&","false&&",[k('oversell yes, 30 + 30'),k('oversell yes, only 30')]);
+  await brk('a selling day is a load',"e.load&&","",[k('oversell yes: a day that only sold')]);
+  await brk('a load is used twice',"e.rem-=n;","",[k('two POs for overselling: a load')]);
+  await brk('pieces already up are still on order',"out.qty+=p.qty-(p.up||0)","out.qty+=p.qty",[k('oversell yes, only 30'),k('the chip says')]);
   await brk('PO codes not cleaned','_siCleanCode(_siCleanSku(d.code))','d.code',[k('read: ok; codes cleaned')]);
   await brk('read without the date window',"where('ts','>=',since),","",[k('read: one listener on pos')]);
   await brk('row chip dropped',':\'\'}${_siPoChipHtml(i.code)}</span>',':\'\'}</span>',[k('Needs Attention row: shows the chip')]);

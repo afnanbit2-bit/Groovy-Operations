@@ -95,6 +95,18 @@ async function checks(si,sp,ad){
   o['oversold on the day the PO was raised: its pieces are in the stock, so they are not taken off again']=b.item().onOrder===0&&b.item().stock===109&&b.make()===once&&/Not counted: Shopify stock rose on 22 Dec, so its pieces are already in the stock/.test(b.li('PO-1'));
   b=await jump(-3,40);await b.send([PO('PO-1',-5)]);const p40=b.item().onOrder;b=await jump(-3,60);await b.send([PO('PO-1',-5)]);
   o['KNOWN LIMIT, only a part put up early: under half the whole PO still counts, from half on none of it does']=p40===100&&b.item().onOrder===0;
+  // ── for overselling, as New PO stores it: only what is not on Shopify yet comes off ──
+  const OV={oversell:true};
+  b=await jump(-3,28);await b.send([]);const none=b.make();await b.send([PO('PO-1',-3,OV)]);   // 28 more and 2 sold that day: a load of 30
+  o['for overselling, a load of 30 of 100: only the other 70 come off, down to the quantity to make']=b.item().onOrder===70&&b.item().p.pos[0].q===100&&none-b.make()===Math.min(none,70)&&none>0;
+  await b.see('#inventory/make/now/p/GT901');await b.send([PO('PO-1',-3,OV)]);
+  o['its page says how many count and how many are in the stock already']=/100 pieces Started, not cut yet Counted: 70 pieces\. The other 30 are for overselling and already in the Shopify stock\./.test(b.li('PO-1'));
+  await b.send([PO('PO-1',-2,OV)]);
+  o['for overselling and never seen: all 100 come off, and its page says so']=b.item().onOrder===100&&/Counted, the ordered pieces\. For overselling, not seen on Shopify yet\./.test(b.li('PO-1'));
+  b.R('_siHist.byCode.delete("GT901");_siPoMemo=null;_siPoVer++');await b.send([PO('PO-1',-2,OV),PO('PO-2',-2,{oversell:false})]);
+  o['for overselling without stock history: not taken off, and its page says it was not checked; the other PO still is']=b.item().onOrder===100&&/Not counted: it is for overselling, .* Not checked, there is no stock history\./.test(b.li('PO-1'))&&/Counted, the ordered pieces\./.test(b.li('PO-2'));
+  b=await jump(-3,60);await b.send([PO('PO-1',-3,{oversell:false})]);
+  o['not for overselling: a jump on its first day is not its own, so its 100 pieces still come off']=b.item().onOrder===100;
   // ── the listener: one, only while the page is open and visible ──
   a=await open();await a.send([PO('PO-1',0)]);a.R('_siPoSync();loadShopifyData&&_siPoSync()');
   o['one listener, however often it is asked for']=a.pos.subs.length===1;
