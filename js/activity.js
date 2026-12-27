@@ -472,3 +472,82 @@ async function _monitorPopulateDashboard(){
 }
 
 // ── Users page ──
+
+// ── Bug Tracker, new look (kit screen BugTracker; flag per user, off for everyone) ──
+// The page and its actions live in js/shared.js (renderBugTrackerPage, window.bug*), which is not edited: the two functions below are wrapped HERE.
+// Flag off (or the Fix sessions tab, or a role the page refuses) = the original function runs, byte for byte. Flag on = a host div and the kit screen,
+// handed the bug list the page already loaded (allBugs, the same query) and today's own filter / sort / open cards. Every button calls today's window.bug*
+// function (the same writes as today); nothing new is read or written. A kit failure draws today's page into the host.
+const _bugOldRenderPage=typeof renderBugTrackerPage==='function'?renderBugTrackerPage:null;   // typeof: a build or test without js/shared.js just skips the wrap
+const _bugOldLoad=typeof loadBugReports==='function'?loadBugReports:null;
+let _bugKitReadErr='';   // set only when the kit flag is on: shared.js swallows a refused read (it shows an empty list), the kit shows an error instead
+function _bugKitOn(){
+  if(typeof kitEnabled!=='function'||!kitEnabled('BugTracker'))return false;
+  if(!session)return false;
+  const isOM=['owner','manager'].includes(session.role);
+  return isOM||session.role==='worker';
+}
+if(_bugOldRenderPage)renderBugTrackerPage=function(){
+  if(!_bugKitOn()||_bugTab==='sessions')return _bugOldRenderPage();
+  setTimeout(_bugKitMount,0);
+  return'<div id="bug-kit-host"></div>';
+};
+if(_bugOldLoad)loadBugReports=async function(){
+  if(!_bugKitOn())return _bugOldLoad.apply(this,arguments);
+  _bugKitReadErr='';
+  try{
+    const snap=await getDocs(query(collection(db,'bug_reports'),orderBy('reportedAt','desc')));
+    allBugs=snap.docs.map(d=>({...d.data(),_id:d.id}));
+    bugsLoaded=true;
+    if(typeof _populateOwnerBugBanner==='function')_populateOwnerBugBanner();
+  }catch(e){
+    console.warn('loadBugReports failed:',e.message);
+    _bugKitReadErr=String(e&&(e.code||e.message)||'read refused');
+    allBugs=[];bugsLoaded=true;
+  }
+};
+const _BUG_KIT_PAGE=25;
+function _bugKitModel(){
+  const isOM=['owner','manager'].includes(session.role);
+  const visible=isOM?allBugs.slice():allBugs.filter(b=>b.reportedBy===session.u);
+  const ago=t=>typeof _hrmTimeAgo==='function'?_hrmTimeAgo(t):'';
+  const bugs=visible.map(b=>{
+    const comments=Array.isArray(b.comments)?b.comments:[];
+    const cc=comments.find(c=>(c.text||'').startsWith('[CLAUDE_CODE_FIXED]'));
+    return{
+      id:String(b._id),title:String(b.title||''),description:String(b.description||''),expected:String(b.expectedBehavior||''),
+      severity:String(b.severity||''),status:String(b.status||''),category:String(b.category||'other'),
+      reporter:String(b.reporterName||''),role:String(b.reporterRole||''),page:String(b.pageWhereOccurred||''),
+      ago:ago(b.reportedAt),reportedAt:b.reportedAt||0,resolvedAt:b.resolvedAt||0,
+      upvotes:Array.isArray(b.upvotes)?b.upvotes.map(String):[],screenshot:String(b.screenshotUrl||''),
+      assignedTo:String(b.assignedTo||''),resolution:String(b.resolution||''),duplicateOf:String(b.duplicateOfBugId||''),
+      verified:!!b.verified,fixedByClaude:cc?ago(cc.at):'',
+      comments:comments.map(c=>({by:String(c.by||''),text:String(c.text||''),ago:ago(c.at)}))
+    };
+  });
+  return{isOM,me:session.u,bugs,now:Date.now(),error:_bugKitReadErr,filter:_bugFilter,sort:_bugSort,open:Object.keys(_bugExpanded).filter(k=>_bugExpanded[k]),page:_BUG_KIT_PAGE};
+}
+const _bugKitActions={
+  report:()=>window.openBugReportModal(),
+  setTab:t=>window.bugSetTab(t),
+  retry:()=>{bugsLoaded=false;_bugKitReadErr='';window.showPage('bug-tracker');},
+  exportFix:()=>window.exportBugsForFix(),
+  upvote:id=>window.bugUpvote(id),
+  comment:id=>window.bugAddComment(id),
+  assign:id=>window.bugAssign(id),
+  status:(id,s)=>window.bugUpdateStatus(id,s),
+  duplicate:id=>window.bugMarkDuplicate(id),
+  verify:id=>window.verifyFix(id),
+  openUrl:u=>window.open(u,'_blank'),
+  // the screen keeps its own filter / sort / open cards; these three mirror them into the page's own variables so a re-render (after an action) keeps them
+  remember:st=>{
+    if(st.filter!==undefined)_bugFilter=st.filter;
+    if(st.sort!==undefined)_bugSort=st.sort;
+    if(st.open)_bugExpanded=Object.fromEntries(st.open.map(k=>[k,true]));
+  }
+};
+function _bugKitMount(){
+  const host=document.getElementById('bug-kit-host');
+  if(!host)return;
+  kitMount(host,'BugTracker',{vm:_bugKitModel(),actions:_bugKitActions},()=>{if(host.isConnected!==false)host.innerHTML=_bugOldRenderPage();},'BugTracker');
+}
