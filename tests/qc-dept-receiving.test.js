@@ -108,15 +108,22 @@ function boot(o){
     btns:()=>dom.all(dom.body,n=>n.tagName==='BUTTON').map(n=>n.textContent),
     click:n=>{dom.click(n);},
     writes:()=>fk.log.writes.filter(w=>w.tx>0||w.op!=='x'),
+    // also ends on the refusal text: accounts without access (Arfat, Kashif) never get a detail node, the screen draws "not for your account" at once;
+    // before, each such open idled the full 3 s (2 per pass x 12 passes = ~72 s). Same wait and same 3 s ceiling, a condition not a shorter timeout.
     async open(po){
       po=po||PO;
       ctx.location.hash='#qc/'+po;
       ctx.document.getElementById('main-content').textContent='';
       ctx.qcdRenderPage(ctx.document.getElementById('main-content'));
-      await settle(()=>!!dom.all(dom.body,n=>n.getAttribute&&n.getAttribute('data-qcd-detail')).length||/not found|not a new-style|Could not/.test(dom.body.textContent),3000);
+      await settle(()=>!!dom.all(dom.body,n=>n.getAttribute&&n.getAttribute('data-qcd-detail')).length||/not found|not a new-style|Could not|not for your account/.test(dom.body.textContent),3000);
       await sleep(20);
     },
-    async press(label){const b=m.btn(label);if(!b)throw new Error('no button '+label);dom.click(b);await sleep(40);await settle(()=>true,50);await sleep(30);},
+    // press(): was a fixed 40+30 ms idle after every click (settle(()=>true) never waited). Now it waits until the screen text and the write log
+    // have been unchanged for 3 polls of 10 ms (and at least 30 ms after the click), ceiling 400 ms: it ends when the work has actually finished.
+    async press(label){const b=m.btn(label);if(!b)throw new Error('no button '+label);dom.click(b);
+      const sig=()=>dom.body.textContent.length+'|'+dom.body.textContent.slice(-40)+'|'+fk.log.writes.length+'|'+fk.log.reads.length+'|'+toasts.length;
+      const t0=Date.now();let last=sig(),same=0;
+      while(Date.now()-t0<400&&(same<3||Date.now()-t0<30)){await sleep(10);const x=sig();if(x===last)same++;else{same=0;last=x;}}},
     byId:id=>ctx.document.getElementById(id),
     setIn(id,v){const n=ctx.document.getElementById(id);n.value=v;dom.dispatch(n,'input');dom.dispatch(n,'change');},
     lots:()=>Object.keys(fk.store).filter(k=>/^po_qc_lots\//.test(k)).map(k=>Object.assign({_k:k},fk.store[k])),
