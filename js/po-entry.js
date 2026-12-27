@@ -750,23 +750,12 @@ function _poeMarks(id){
 function _poeEntry(po,st){
   const edit=_poeEditable(),wc=_poeWorkingCheck(),grid=_poeE('div','poe-grid'),left=_poeE('div','poe-doc');
   if(!edit&&(st==='draft'||st==='in_progress'))left.appendChild(_poeTE('div','poe-note poe-ro',poeCanEnter(_poeUser())?'poe.ro_phone':(poeIsManager(_poeUser())?'poe.ro_manager':'poe.ro_viewer')));
-  left.appendChild(_poeHeader(po));
-  left.appendChild(_poeInfoGrid(po,wc));
   const notes=_poeNotes(po);if(notes)left.appendChild(notes);
   left.appendChild(_poeCutBlock(po,st,edit,wc));
-  left.appendChild(_poeStations());
+  left.appendChild(_poeInfoGrid(po,wc));
   const rail=_poeE('div','poe-rail');rail.id='poe-rail';
   grid.appendChild(left);grid.appendChild(rail);
   return grid;
-}
-function _poeHeader(po){
-  const h=_poeE('div','poe-paper-head');
-  h.appendChild(_poeE('div','poe-logo','GROOVY'));
-  h.appendChild(_poeE('div','poe-po-no',po.id));
-  const band=_poeE('div','poe-band');
-  _poeT(band,'poe.band_progress');
-  h.appendChild(band);
-  return h;
 }
 function _poeInfoGrid(po,wc){
   const g=_poeE('div','poe-info');
@@ -801,30 +790,21 @@ function _poeNotes(po){
   added.forEach(function(n){const p=_poeE('div','poe-note-t poe-note-add');p.appendChild(_poeE('b','',n.byName+', '+_poeFmtDue(n.at)+': '));p.appendChild(document.createTextNode(n.text));d.appendChild(p);});
   return d;
 }
-function _poeStations(){
-  const d=_poeE('details','poe-stations');
-  d.appendChild(_poeTE('summary','poe-sum','poe.stations'));
-  const names=typeof STAGES!=='undefined'&&Array.isArray(STAGES)?STAGES.filter(function(s){return s.key!=='cutting';}).map(function(s){const l=s.label||s.key;return typeof porDye==='function'?porDye(_poe.po,l):l;}):[];
-  const ul=_poeE('ul','poe-station-list');
-  names.forEach(function(n){ul.appendChild(_poeE('li','',n));});
-  d.appendChild(ul);
-  return d;
-}
-// ── the cut block: 4a fabric, 4b master, 4c sizes ──
+// ── the cut block: 1 fabric, 2 master, 3 sizes ──
 function _poeCutBlock(po,st,edit,wc){
   const blk=_poeE('section','poe-cut');
   const by=po.entryStartedBy?(poeCanEnter(po.entryStartedBy)?'Kashif':po.entryStartedBy):'Kashif';
   blk.appendChild(_poeTE('div','poe-cut-head','poe.cut_head',{by:by}));
-  // 4a
-  const a=_poeE('div','poe-sec');a.appendChild(_poeSecTitle('4a','poe.fabric_used'));
+
+  const a=_poeE('div','poe-sec');a.appendChild(_poeSecTitle('1','poe.fabric_used'));
   a.appendChild(_poeRollsTable(edit));
   if(edit)a.appendChild(_poeRollPicker());
   blk.appendChild(a);
-  // 4b
-  const b=_poeE('div','poe-sec');b.appendChild(_poeSecTitle('4b','poe.master'));
+
+  const b=_poeE('div','poe-sec');b.appendChild(_poeSecTitle('2','poe.master'));
   b.appendChild(_poeMasterField(edit));blk.appendChild(b);
-  // 4c
-  const c=_poeE('div','poe-sec');c.appendChild(_poeSecTitle('4c','poe.pieces_by_size'));
+
+  const c=_poeE('div','poe-sec');c.appendChild(_poeSecTitle('3','poe.pieces_by_size'));
   c.appendChild(_poeSizesTable(po,edit,wc));blk.appendChild(c);
   return blk;
 }
@@ -1081,7 +1061,7 @@ function _poePaintRail(){
     if(x[0]==='sizes'&&!f.ok&&f.missing&&f.missing.length)li.appendChild(_poeE('span','poe-muted',' ('+f.missing.join(', ')+')'));
     ul.appendChild(li);
   });
-  g.appendChild(ul);rail.appendChild(g);
+  g.appendChild(ul);
   // totals
   const t=_poeE('div','card poe-totals');
   const T=chk.totals;
@@ -1091,8 +1071,7 @@ function _poePaintRail(){
     const gl=T.gate.open?_poeTE('div','poe-gate poe-gate-ok','poe.gate_open'):(T.gate.inside?_poeTE('div','poe-gate poe-gate-ok','poe.gate_in',{min:T.gate.min,max:T.gate.max,pct:T.pct}):_poeTE('div','poe-gate poe-gate-bad','poe.gate_out',{min:T.gate.min,max:T.gate.max,pct:T.pct}));
     t.appendChild(gl);
   }
-  rail.appendChild(t);
-  // messages
+  // messages, then what can be pressed, so Save is always in sight; the guide and the totals below (the summary replaces both)
   if(_poe.msg){const m=_poe.msg;const n=_poeE('div','card poe-msg poe-msg-'+m.kind);if(m.key)_poeT(n,m.key,m.params);else n.textContent=m.text;n.setAttribute('role',m.kind==='bad'?'alert':'status');rail.appendChild(n);}
   if(wc.dropped.length)rail.appendChild(_poeTE('div','card poe-msg poe-msg-warn','poe.m_dropped',{sizes:wc.dropped.join(', ')}));
   if(wc.cl.problems.length)rail.appendChild(_poeE('div','card poe-msg poe-msg-bad',wc.cl.problems[0]));
@@ -1133,6 +1112,7 @@ function _poePaintRail(){
     }
   }
   if(a.firstChild)rail.appendChild(a);
+  if(_poe.summary===0){rail.appendChild(g);rail.appendChild(t);}
 }
 function _poeSummaryNode(chk,wc){
   const T=chk.totals;

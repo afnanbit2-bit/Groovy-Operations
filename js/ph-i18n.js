@@ -655,7 +655,6 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.ask_variance','Ask a manager to approve this cut','منیجر سے اس کٹنگ کی منظوری مانگیں');
   A('poe.back','← PO page','← پی او پیج');
   A('poe.back_edit','Back to editing','واپس ترمیم پر');
-  A('poe.band_progress','IN PROGRESS - NOT FOR THE FACTORY','جاری - فیکٹری کے لیے نہیں');
   A('poe.c_hold','On hold','ہولڈ پر');
   A('poe.c_overdue','Overdue','تاخیر');
   A('poe.chk_bad','Not a bundle list','بنڈل فہرست درست نہیں');
@@ -756,7 +755,6 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.split_aria','Bundles, size {size}','بنڈل، سائز {size}');
   A('poe.split_by','Split','تقسیم');
   A('poe.split_by_label','Bundle size for "Split"','"تقسیم" کے لیے بنڈل سائز');
-  A('poe.stations','Floor sections (printed blank, filled by pen)','فلور سیکشن (خالی چھپتے ہیں، قلم سے بھرتے ہیں)');
   A('poe.sum_bundles','Bundles','بنڈل');
   A('poe.sum_master','Cutting master','کٹنگ ماسٹر');
   A('poe.sum_pieces','Total pieces','کل پیس');

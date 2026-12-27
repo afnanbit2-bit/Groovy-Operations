@@ -65,7 +65,7 @@ function povSheet(po){
 }
 const _povWho=u=>!u?'—':u==='uzaib'?'Kashif':u.charAt(0).toUpperCase()+u.slice(1);
 function _povTable(cls,heads,rows,foot){
-  const t=_poeE('table','poe-table '+cls),line=(tag,cells)=>{const tr=_poeE('tr');cells.forEach((c,i)=>{const td=_poeE(tag,typeof c==='number'?'poe-n':'');phI18nSet(td,tag==='th'?_poeD(c):c);if(!i&&tag==='td')td.classList.add('poe-b');tr.appendChild(td);});return tr;};
+  const t=_poeE('table','poe-table '+cls),line=(tag,cells)=>{const tr=_poeE('tr');cells.forEach((c,i)=>{const td=_poeE(tag,/^[+-]?[\d.]+( kg| m)?$/.test(c)?'poe-n':'');phI18nSet(td,tag==='th'?_poeD(c):c);if(!i&&tag==='td')td.classList.add('poe-b');tr.appendChild(td);});return tr;};
   const h=_poeE('thead'),b=_poeE('tbody');h.appendChild(line('th',heads));rows.forEach(r=>b.appendChild(line('td',r)));t.appendChild(h);t.appendChild(b);
   if(foot){const f=_poeE('tfoot'),tr=line('td',foot);f.appendChild(tr);t.appendChild(f);}
   const w=_poeE('div','poe-tablewrap');w.appendChild(t);return w;
@@ -79,7 +79,7 @@ function povDone(po,passes){
   doc.appendChild(facts);
   const h=k=>doc.appendChild(_poeTE('h2','pov-h',k));
   h('poe.pieces_by_size');
-  doc.appendChild(_povTable('',['poe.th_size','poe.th_ordered','poe.th_cut','pov.th_diff','poe.th_bundles'],c.rows.map(r=>[r.z,r.ordered,r.cut,_povDiff(r.cut-r.ordered),r.bundles.length?r.bundles.join('-')+' ('+r.bundles.length+')':'—']),
+  doc.appendChild(_povTable('',['poe.th_size','poe.th_ordered','poe.th_cut','pov.th_diff','poe.sum_bundles'],c.rows.map(r=>[r.z,r.ordered,r.cut,_povDiff(r.cut-r.ordered),r.bundles.length?r.bundles.join('-')+' ('+r.bundles.length+')':'—']),
     [_poeD('poe.total'),c.ordered,c.cut,_povDiff(c.cut-c.ordered),_poeD('pov.n_bundles',{n:c.bundles})]));
   h('poe.fabric_used');
   if(rolls.length)doc.appendChild(_povTable('',['poe.th_code','poe.th_fabric','poe.th_full','poe.th_used','poe.th_left'],rolls.map(r=>{const b=bk[r.invKey];return[r.rollCode,b?b.fabType+' '+(b.gsm||0)+'gsm '+b.color:r.invKey,r.weight,r.useWeight,Math.round((r.weight-r.useWeight)*100)/100];}),
