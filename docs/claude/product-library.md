@@ -2,7 +2,7 @@
 
 One place that shows every product. Page id `library`, only afnan, ammar and mustafa (`plibCanEdit`), plus raees for the trims (`plibCanSee`). js/product-library.js writes nothing; every write goes through a transaction (`_plibWrite` and `_plibSetting` in js/product-library-edit.js).
 
-**Links** (Back, reload and a new tab work): `#library[?filters]`, `#library/new`, `#library/web[/Category[/Sub-category]][?by=tag]`, `#library/tags[/list or /load]`, `#library/missing[/pic|code|fab|chart|trims|bars|vendor|season|tags]`, `#library/approve`, `#library/seasons`, `#library/time`, `#library/changes`, `#library/trims[/ITEM][?q=&show=no|size]`, `#library/p/CODE[/SIZE]`, `#library/p/CODE/trims` (starts at the trims). A Shopify product with no code uses `shopify-<product_id>`. The file wraps `showPage` and `startApp`; js/pos.js and the others keep their own hashes.
+**Links** (Back, reload and a new tab work): `#library[?filters]`, `#library/new[/more or /trims]`, `#library/web[/Category[/Sub-category]][?by=tag]`, `#library/tags[/list or /load]`, `#library/missing[/pic|code|fab|colour|sizes|work|chart|trims|season|tags|bars]` (an older `/vendor` opens `/work`), `#library/approve`, `#library/seasons`, `#library/time`, `#library/changes`, `#library/trims[/ITEM][?q=&show=no|size]`, `#library/p/CODE[/more|/trims|/pieces|/past]` (a tab of the product; none = Important), `#library/p/CODE/SIZE` (Pieces and barcodes, that size marked). A Shopify product with no code uses `shopify-<product_id>`. The file wraps `showPage` and `startApp`; js/pos.js and the others keep their own hashes.
 
 **Where each detail comes from** (joined by article code in `_plibModel`)
 
@@ -43,15 +43,32 @@ updatedAt    ISO text, updatedBy 'afnan'
 
 `settings/product_seasons` = `{list:[{id,name,start:'MM-DD'}], updatedAt, updatedBy}`, written by Afnan and Ammar only. A season ends the day before the next one starts, so a gap is not possible. `_plibSeasonAt(ms)` gives the season of a Pakistan day with its name and year ("Winter 2026/27") and `.next()`.
 
-**Saving (`plibSave(code, approve)`)**
+**What a product needs: one list, `_PLIB_CHECKS`**
+
+- Each check has a key, a label, an importance, its tab, its field and its words. Important: picture, code, fabric type, colour, sizes, extra work (or "No extra work"; ticked work needs its vendor). Less important: size chart, trims, season, tags, barcodes. The making time always has a value, so it is never missing.
+- `plibGaps(it, v)` gives `[{k,label,imp,tab,f,ask}]`, important first. `v` defaults to `_plibView(it)`: typed and suggested values count as filled. The model calls it with `_plibView(it, true)`, only what is saved: `it.miss`, `it.need` (how many important). Cards, Missing details, the grid of colours and the product page all use it. `_plibHas` answers for one check: true, false, or null = not known, never called missing.
+- `_plibNeed(it, v)` = the important ones in words. Only approving asks for them, also inside the save (`_plibNext`). Saving never does. What New PO asks for is its own check (docs/claude/po-flow.md).
+- A retired product and old stock ask for nothing.
+
+**The product page**
+
+- Five tabs (`_PLIB_PT`, one drawing function each in `_PLIB_PTS`): Important, More details, Trims, Pieces and barcodes, POs and changes. The number on a tab is what is missing there: filled = important, outlined = less important, a tick = done. Changing the tab replaces the address, so Back leaves the product.
+- A field is a `data-g` element with `data-s`: `need`, `soft`, `bad` or nothing, and an `em` with the words. `_plibMarks` decides, the page draws it, and `_plibMarkNow` keeps it right after each key press without drawing the field again.
+- The bar at the foot is there on every product that can be edited: Save is on as soon as anything is changed. Each missing important detail is a button; `_plibSpot(field)` opens its tab, scrolls to it and puts the cursor in it. Approve shows only when nothing important is missing.
+- "Use it" beside a value from the last PO makes it a typed value, so it can be saved without approving.
+- On a phone the row of library tabs is one list to choose from (`#plib-go`).
+
+**Saving (`plibSave(code, approve, all, other, skip)`)**
+- One wrong field holds nothing else back. `_plibWrong` names the fields that cannot be saved as typed (a number out of range, an empty name, no size, a barcode that is taken, an unfinished trim line). They stay typed, are marked and come back in `left`; the others are saved. "No" to a question (an odd size chart, retiring with an open PO, the trims of another product) leaves out only that field. A new product is created the same way: what was wrong goes along to its page, still typed.
+- What still stops the whole save: no connection, someone else changed the same detail (both are shown), "No" to two names under one code.
 - One transaction for one product. It writes only the changed fields, `log`, `updatedAt` and `updatedBy`. Never `code`, `category`, a PO, or anything from Shopify.
 - The draft keeps, for each field, the value saved when typing began. If the record now has another value, nothing is saved and both are shown ("Use mine" or "Keep the saved one").
 - Drafts: localStorage `groovy-plib-draft:<user>`, kept until Save or Undo, also after a reload.
 - A Shopify product with no record gets one on its first save with `category` = the code letters. `tac_categories.nextNumber` moves past it if it was not already.
 - A code used for two products asks before its first save, and cannot be ticked in "To approve".
-- Approving needs a picture, a code, a fabric type and an answer on extra work with vendors. It saves the suggestions shown. The approval goes when a save removes the fabric type, the answer on extra work or a vendor; no other save takes it away. An old tick in "To approve" does not count for a product with typed changes. New PO takes its products from here and saves only approved ones (docs/claude/po-flow.md, "New PO").
-- A making time outside 1 to 365 days, or a fabric weight outside 50 to 1500 gsm, is refused with a sentence, never changed.
-- Making time: `leadDays`, else the average of the last 3 finished flow:2 POs of this product (`releasedAt` to `stages.qc.doneAt`, both written by the flow itself), else 10 days + 3 printing + 3 embroidery + 4 garment dye. Fewer than 3 finished: the rule. Inventory Intel uses the same number (v531).
+- Approving needs every important detail. It saves the suggestions shown. The approval goes when a save removes the fabric type, the answer on extra work or a vendor; no other save takes it away. An old tick in "To approve" does not count for a product with typed changes. New PO takes its products from here (docs/claude/po-flow.md, "New PO").
+- A making time outside 1 to 365 days, or a fabric weight outside 50 to 1500 gsm, is not saved and says why; it is never changed.
+- Making time: `leadDays`, else the average of the last 3 finished flow:2 POs of this product (`releasedAt` to `stages.qc.doneAt`, both written by the flow itself), else 10 days + 3 printing + 3 embroidery + 4 garment dye. Fewer than 3 finished: the rule. With no answer on extra work the tags (Printed, Embroidered or Patches, Garment dye) say what to add, as New PO and Inventory Intel do. Inventory Intel uses the same number (v531).
 - The product page is made of `data-p` parts; `_plibPut` redraws only a part that changed. Typing never redraws; `_plibEdit` marks the part so the next draw takes the typed text.
 
 **New product and codes**
@@ -122,12 +139,11 @@ One record in `trim_templates` for each product code, shared with the Store and 
 - The Store's own form keeps by-size lines as they are and links to the library to change them. A new code for a store item, and an approved exchange, also reach inside the sizes. An approved new total for a by-size line changes that request only.
 
 **Rules**
-- A cap (`kind` Headwear, `_plibCap`) needs no trims and no size chart: its count is out of 7, and the Trims tab leaves it out until it has trims. New PO does not list caps.
+- A cap (`kind` Headwear, `_plibCap`) needs no trims and no size chart: they are never missing, and the Trims tab leaves it out until it has trims. New PO does not list caps.
 - When `articles` did not load, what is not seen is "Not known" for every detail.
 - A detail that did not load, or cannot be known, is "Not known". Never 0 and never "Missing" (`it.ok[x]===null`).
 - `_plibSame` decides whether two names are one product. The names a product had before it was renamed in the library (`log`, `f:'name'`) count as its own. Different names under one code are shown, never corrected. It can still be wrong when only Shopify was renamed, so the note says so.
 - Fabric type and extra work come from the newest PO that is not cancelled and whose name is this product. They are marked "not approved yet" and still count as missing. An old PO's washing copy is read as garment dye.
-- Vendor: a PO with extra work and no saved vendor is missing; no extra work is "Not needed"; no PO is "Not known".
 - A code that is only in the old product list (not in `articles`, not on Shopify) is not shown.
 
 **Reads.** The last copy is kept on the device (`siCache` key `plib2`, cleared at sign-out). Each part loads alone and a failed one is named with Try again.
