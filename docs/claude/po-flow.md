@@ -219,5 +219,6 @@ Page `po-registry`: **Live** (the chain), **Old POs** (today's list with views, 
 - **Why not `currentStage`:** make-live sends every cut PO to `qc`, so the stage cannot say where the pieces are. QC, Kashif's queue and Inventory Intel still use it; the hub never writes it.
 - **`po.moves`** (on the PO, only added to): `{to, day:'YYYY-MM-DD', at, by, byName}`, `to` = printing, embroidery, stitching, dye, qc or done. Written only by `potSave` (`js/po-track.js`) in one transaction with a history row `po_moved`. It refuses: a cancelled or closed PO, a draft, a new-style PO not cut yet, a future day, a day before the cut, a screen that is behind (it shows the newer word first), no internet.
 - **Limits** are the constants `POR_STUCK` (4 days, garment dye 10, draft 7) and `POR_OLD_FROM` (13 Dec 2026).
+- **Order:** Live with no filter opens with "Stuck now" (Urgent, High, then longest); the mile groups hold the rest, no PO twice.
 - **The PO page** starts with the track (`porSteps`): done, now, "Nobody told", to come. An old-style PO keeps its stage list, with its buttons, under "Old stage list".
 - Tests: `tests/po-miles.test.js`, `tests/po-track.test.js`, `tests/po-registry*.test.js`; the real commits against the rules: `tests/rules-emulator-poflow.js`.

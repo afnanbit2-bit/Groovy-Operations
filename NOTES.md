@@ -1322,6 +1322,8 @@
 - Place after the cut = the last thing RECORDED (`at`): QC start, a QC receipt, or a person's word in `po.moves`. "Since" = the day it is about.
 - Stuck: 4 days in one mile, garment dye 10. A draft of 7 days is "waiting long", counted apart. On hold is never stuck.
 - Live with no filter opens with "Stuck now" (every stuck PO, Urgent, High, then longest); the mile groups hold the rest. No PO twice.
+- "Where is it now?" for several POs: the day field allows the earliest cut day; each PO is judged on its own cut day and refused in words.
+- A closed panel is not drawn (css/workbench.css): `display` on `.wb-modal` had overruled the closed dialog.
 - Live = every new-style PO not finished or cancelled + an old-style PO with a word, fabric, a cut or QC since 13 Dec 2026 (`POR_OLD_FROM`).
 - "Where is it now?" may be said by afnan, ammar, mustafa (`poCanCreate`). No rules change was needed.
 - A word only ever adds to `moves` (cap 200, then refused). It never touches `currentStage`, `stages` or `poStatus`.
