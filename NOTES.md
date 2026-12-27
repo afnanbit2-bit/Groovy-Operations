@@ -1328,7 +1328,7 @@
 ### Goal
 - See in 5 seconds: how many POs are in the chain, in which mile, how many are stuck; find any PO by a part of its name.
 ### Decisions
-- Owner: the registry holds the live POs; older ones are "old news" in their own tab. Tabs: Live, Old POs, Cutting / Issue Registry.
+- Owner: the registry holds the live POs; older ones are "old news" in their own tab. Tabs: Live, Old POs. "Remove cut": the Cutting / Issue Registry tab is gone; it was a second copy of Fabric Inventory, "Issue Registry" (`renderFabricIssueRegistry` stays there). People with the PO Registry but no Fabric Inventory no longer see that list.
 - Miles: draft, cutting, cut (place not told), printing, embroidery, stitching, garment dye, QC, finished. `currentStage` is not the place: make-live puts every cut PO on `qc`.
 - Place after the cut = the last thing RECORDED (`at`): a person's word in `po.moves`, or QC once it has the whole cut (2 %, none under 40). "Start receiving" and part batches move nothing: only their pieces count at QC. Garment dye is ended only by a person.
 - Days count from when it CAME: the same place again keeps its first day; late news (2+ days) has no day pre-picked. Undo = one more entry `{undo:at}`, only the last word.
@@ -1338,25 +1338,30 @@
 - Stuck: 4 days in one mile, garment dye 10. A draft of 7 days is "waiting long", counted apart. On hold is never stuck.
 - Live with no filter opens with "Stuck now" (every stuck PO, Urgent, High, then longest); the mile groups hold the rest. No PO twice.
 - "Where is it now?" for several POs: the day field allows the earliest cut day; each PO is judged on its own cut day and refused in words.
+- Vendor passes (js/vendor-pass.js, other branch) are a record of the place, see docs/claude/po-flow.md; newest record wins (pass, word, QC whole). Not counted is never shown as 0.
+- Next job reads `po.jobs` (New PO, travel order) first, then `work`.
+- Urgent, High, Hold, notes are set on the PO page (js/po-marks.js) because the PO Queue goes away. No new storage, no rules change. Highlight colour, text mark and planned cut day still have their setter only in the PO Queue and calendar.
+- Browser Back from a PO opened in the list returns to its place in the list.
 - A closed panel is not drawn (css/workbench.css): `display` on `.wb-modal` had overruled the closed dialog.
 - Live = every new-style PO not finished or cancelled + an old-style PO with a word, fabric, a cut or QC since 13 Dec 2026 (`POR_OLD_FROM`).
 - "Where is it now?" may be said by afnan, ammar, mustafa (`poCanCreate`). No rules change was needed.
 - A word only ever adds to `moves` (cap 200, then refused). It never touches `currentStage`, `stages` or `poStatus`.
 ### Files touched
-- js/por-core.js (miles, strip, track, Live or Old), js/po-track.js (new: `potSave`, the panel), js/po-registry.js (rebuilt), js/pos.js (`renderRegistry`, `_poRegTabContent`, `switchPoRegTab`), css/workbench.css, css/main.css, index.html, sw.js.
-- Tests: tests/po-miles.test.js, tests/po-track.test.js (new), po-registry*, por-core, po-flow-*, qc-dept-retire, smoke-layout, smoke-app-phone, rules-emulator-poflow.js.
+- js/por-core.js (miles, strip, track, Live or Old), js/po-track.js (new: `potSave`, the panel), js/po-marks.js (new: priority, hold, notes), js/ph-mod-classic.js (tab hook out), js/po-registry.js (rebuilt), js/pos.js (`renderRegistry`, `_poRegTabContent`, `switchPoRegTab`), css/workbench.css, css/main.css, index.html, sw.js.
+- Tests: tests/po-miles.test.js, tests/po-track.test.js, tests/po-marks.test.js (new), po-registry*, por-core, po-flow-*, qc-dept-retire, smoke-layout, smoke-app-phone, rules-emulator-poflow.js.
 ### Gotchas
 - `#main-content:has(>.wb)` loses its padding: the scan bar of the PO page is wrapped so that no `.wb` is a direct child.
 - porStrip pieces are by place of the PIECES, the counts by place of the PO: QC can show 0 POs and 1 piece.
 - Removed: the 7 step progress (`porProgress`, `POR_STEPS`), the view `stale_drafts`, `_porLifecycleHTML`. tests/fixtures/po-legacy-golden.json was written again: only `porProgress_*` (gone) and `porRowHTML_*` (the new row) differ, checked key by key. Written again for the QC and next-job rules (v540): only `porRowHTML_*` differ (a part receipt no longer means QC, no guessed embroidery or dye steps, one full stop).
-- Refresh reads new-style POs, POs with `moves`, the old ones on Live and the marks. Not the gate passes: fabric given to an OLD-style PO shows after a reload.
+- Refresh reads new-style POs, POs with `moves`, the old ones on Live, the marks and the gate passes of the live POs (30 POs to a query). An old-style PO that is not on Live and just got fabric shows after a reload.
 - The search bar sticks under the app's top bar (52 px, phone 48 px); inside Production Ops its scroller is the canvas, so `top:0`.
 - tests/smoke-layout.js now links css/workbench.css too and skips what is inside a closed `<details>`.
 ### Done
 - Rules checked in the Firestore emulator with the repo's firestore.rules: `potSave` commits accepted for the three, refused for Kashif, Arfat, QA and signed-out.
 ### Next
+- claude/project-thread-tx6ecx holds an older copy of this hub: merge this branch into it again. The PO Queue may only go when this is in.
 - After the release: Afnan, Ammar or Mustafa say where the 14 cut POs are ("Tick all").
-- Open: `cancelPO` in js/pos.js (to agree with the other session); New PO's own sublimation tick (other session); the phone's own Back button does not restore the list; the next job from tags needs the Product Library in memory.
+- Open: `cancelPO` in js/pos.js (to agree with the other session); the next job from tags needs the Product Library in memory.
 - js/pos.js `_poFlowMainLabel` still builds "Live · Final QC"; it shows only when js/po-registry.js does not load.
 
 ## Inventory Intel uses the maker's answer "For overselling?" (27 Dec 2026, branch local/oversell, sw v538; NOT pushed)

@@ -23,7 +23,8 @@ function run(C){
   const full=(po,idx)=>C.porFull(po,C.porIndex(Object.assign({passes:[],marks:[],jobs:[]},idx||{})),{now:NOW});
   const say=(po,idx)=>{const f=full(po,idx);return[f.mile.id,f.days,f.stuck,f.live?'live':'old'].join(' ');};
   const visits=po=>full(po).visits.map(v=>v.id).join(' > ');
-  const dyeTrip=cut({qcStartedAt:at(16),packingReceipts:[got(16,40)],moves:[move('dye',18,at(18))]}),dyeBack=cut({packingReceipts:[got(16,140),got(24,6)],moves:[move('dye',18,at(18))]});
+  const dyeTrip=cut({qcStartedAt:at(16),packingReceipts:[got(16,40)],moves:[move('dye',18,at(18))]}),PJ={jobs:[{kind:'printing',vendor:'Vendor A'},{kind:'embroidery',vendor:'Vendor B'}],work:{}},gp=(d,o)=>Object.assign({id:'GP-1',poId:cut().id,gpType:'garments',gpReason:'process',purpose:'Printing',dest:'Vendor A',ts:at(d),date:'2026-12-'+d,totalUnits:146,returnedQty:0,expectReturn:true},o),
+    OVER={returnedQty:146,expectReturn:false,closedAt:at(26),returnStatus:'Complete'},pf=(l,o)=>C.porFull(cut(Object.assign({},PJ,o)),C.porIndex({passes:l}),{now:NOW}),dyeBack=cut({packingReceipts:[got(16,140),got(24,6)],moves:[move('dye',18,at(18))]});
   const where=po=>{const a=full(po).at;return Object.keys(a).sort().map(k=>k+' '+a[k]).join(', ');},qd=(kind,qty,x)=>Object.assign({size:'M',kind:kind,qty:qty,ts:new Date(at(26)).toISOString()},x),sent=(day,qty)=>({size:'M',qty:qty,ts:new Date(at(day)).toISOString()});
   const closed=o=>cut(Object.assign({currentStage:'completed',qcReconClosedAt:at(22),packingReceipts:[got(21,146)]},o)),open=po=>{const q=full(po).qc;return[q.sort,q.repair,q.ready,q.box,q.odd].join('/');};
   const tag=(code,name,m,w)=>({code:code,name:name,tags:{method:m,washed:w||[]}}),LIB={GT001:tag('GT001','Test Tee | Blue',['Screen print'],['Garment dye']),GH1:tag('GH1','Classic Hoodie | Red',['Basic']),GH2:tag('GH2','Classic Hoodie | Navy',['Basic']),GH3:{code:'GH3',name:'Classic Hoodie | Teal',tags:{}},GS1:tag('GS1','Odd One',['Patch or applique']),GX1:{code:'GX1',name:'Extra | Black',approved:{by:'a'},work:{embroidery:{vendor:'x'}},tags:{method:['Basic']}},GX2:{code:'GX2',name:'Extra | Grey',work:{embroidery:{vendor:'x'}},tags:{method:['Basic']}}};
@@ -69,6 +70,28 @@ function run(C){
     'more sorted than received: said, never a minus':[open(closed({qcDispositions:[qd('passed',150)]})).split('/').pop(),'true'],
     'QC opened it again: at QC since that day':[say(cut({qcReopenedAt:at(26),qcReconClosedAt:at(22),packingReceipts:[got(21,98)]})),'qc 1  live'],
     'an old-style PO that was completed stays finished':[say(old({currentStage:'completed',stages:{qc:{done:true,doneAt:new Date(at(20)).toISOString()}},packingReceipts:[got(20,50)]})),'done 7  old'],
+    /* a vendor's gate pass */
+    'a pass: at that vendor since the pass day, a record, no "?"':[(()=>{const f=pf([gp(24)]);return[f.mile.id,f.days,f.stuck,f.vendor.dest,f.next.id,f.next.sure].join();})(),'printing,3,,Vendor A,embroidery,true'],
+    'part of it back: it stays, with the numbers':[(()=>{const f=pf([gp(20,{returnedQty:80})]);return[f.mile.id,f.days,f.stuck,f.vendor.back+' of '+f.vendor.sent,f.vendor.over].join();})(),'printing,7,stuck,80 of 146,false'],
+    'all back: not at the vendor any more, place not told, next job kept':[(()=>{const f=pf([gp(20,OVER)]);return[f.mile.id,f.days,f.place,f.next.id,f.visits.map(v=>v.id).join('>')].join();})(),'cut,1,Back from Vendor A, place not told,embroidery,draft>cutting>cut>printing>cut'],
+    'its track: the job done, the next one to come, nothing twice':[(()=>C.porSteps(pf([gp(20,OVER)]),NOW).map(x=>x.id+':'+x.state).join(' '))(),'draft:done cutting:done cut:done printing:done cut:now embroidery:todo stitching:todo qc:todo done:todo'],
+    'closed short: what will not come back is missing, with the reason':[(()=>{const v=pf([gp(20,Object.assign({},OVER,{returnedQty:140,closedShort:true,closeReason:'burnt'}))]).vendor;return[v.short,v.why,v.over].join();})(),'6,burnt,true'],
+    'all back within the tolerance, 2 fewer: never called missing':[pf([gp(20,Object.assign({},OVER,{returnedQty:144}))]).vendor.short,0],
+    'a cancelled, a removed and a sale pass count nothing':[[{cancelled:true},{voided:{at:1}},{sale:{amount:1}}].map(x=>pf([gp(20,x)]).mile.id).join(),'cut,cut,cut'],
+    'a pass of fabric, or for another reason, is no vendor job':[[{gpType:'fabric'},{gpReason:'sale'},{purpose:'Repair'},{poId:'PO-999'}].map(x=>pf([gp(20,x)]).mile.id).join(),'cut,cut,cut,cut'],
+    'the newest pass wins':[pf([gp(20,OVER),gp(26,{id:'GP-2',purpose:'Embroidery',dest:'Vendor B'})]).vendor.dest,'Vendor B'],
+    'two passes of one job, one is back: still there, added up':[(()=>{const f=pf([gp(20,Object.assign({},OVER,{totalUnits:100,returnedQty:100})),gp(21,{id:'GP-2',totalUnits:46})]);return[f.mile.id,f.vendor.back+' of '+f.vendor.sent].join();})(),'printing,100 of 146'],
+    'a later word wins, and a return after it says nothing':[(()=>{const f=pf([gp(20,OVER)],{moves:[move('stitching',22,at(22))]});return f.mile.id;})(),'stitching'],
+    'a word before the pass: the pass wins':[pf([gp(24)],{moves:[move('stitching',22,at(22))]}).mile.id,'printing'],
+    'QC counted all of it after the pass: at QC':[pf([gp(20)],{packingReceipts:[got(25,146)]}).mile.id,'qc'],
+    'a pass does not end garment dye':[pf([gp(24)],{moves:[move('dye',22,at(22))]}).mile.id,'dye'],
+    '"Sublimation print" is sublimation':[pf([gp(24,{purpose:'Sublimation print'})]).mile.id,'sublimation'],
+    'an old-style PO with a vendor pass is live':[C.porFull(old({currentStage:'cutting',releasedAt:null}),C.porIndex({passes:[gp(24,{poId:old({}).id})]}),{now:NOW}).live,true],
+    'the vendor is found by the search':[C.porMatches(pf([gp(24)]),'vendor a'),true],
+    /* the jobs New PO saves */
+    'jobs: in the order they travel, with the vendor, no "?"':[(()=>{const o={jobs:[{kind:'sublimation',vendor:'Vendor S'},{kind:'printing',vendor:'Vendor P'}],work:{printing:true,sublimation:true,dye:true}},f=full(cut(o)),g=full(cut(Object.assign({moves:[move('sublimation',25,at(25))]},o)));
+      return[f.next.label,f.next.sure,f.next.why,g.next.label,C.porSteps(g,NOW).map(x=>x.id+':'+x.state).join(' ')].join('|');})(),'Sublimation|true|Vendor S|Printing|draft:done cutting:done cut:done sublimation:now printing:todo stitching:todo dye:todo qc:todo done:todo'],
+    'jobs empty: straight to stitching, a fact; it wins over old ticks':[nx(cut({jobs:[],sheetVersion:1,work:{printing:true}})),'Stitching tick'],
     /* the next job */
     'ticks: a fact, in the order printing, embroidery, sublimation':[[nx(draft({sheetVersion:1,work:{printing:true,embroidery:true,sublimation:true}})),nx(cut({sheetVersion:1,work:{printing:true,embroidery:true,sublimation:true},moves:[move('printing',25,at(25))]})),nx(cut({sheetVersion:1,work:{printing:true,embroidery:true,sublimation:true},moves:[move('printing',25,at(25)),move('embroidery',26,at(26))]}))].join('|'),'Printing tick|Embroidery tick|Sublimation tick'],
     'ticks with nothing ticked: straight to stitching':[nx(cut({sheetVersion:2,work:{}})),'Stitching tick'],
@@ -125,7 +148,13 @@ module.exports=async function(){
     ['within QC\'s 2 % (146: 3 pieces) is all of it, one less is not',"return n>=40?Math.floor((n*2+50)/100):0;","return 0;"],
     ['under 40 pieces QC must have every one',"n>=40?","n>=0?"],
     ['full, then one receipt voided: not at QC any more',"}else Q.fullMs=null;","}"],
-    ['garment dye ends only by a person: late pieces at QC do not end it',"if(!(e.how==='qc'&&out.length&&out[out.length-1].id==='dye'))out.push(e);","out.push(e);"],
+    ['garment dye ends only by a person: late pieces at QC do not end it',"if(l&&l.id==='dye'&&(e.how==='qc'||e.how==='pass'))return;",""],
+    ['all back: not at the vendor any more, place not told, next job kept',"if(_porPassOver(g)&&","if(false&&"],
+    ['a cancelled, a removed and a sale pass count nothing',"!g.voided&&!g.cancelled&&!g.sale","true"],
+    ['a later word wins, and a return after it says nothing',"if(e.how!=='back'||(l&&l.id===e.of))",""],
+    ['a pass does not end garment dye',"||e.how==='pass'",""],
+    ['all back within the tolerance, 2 fewer: never called missing',"l.filter(g=>g.closedShort&&_porPassOver(g))","l"],
+    ['jobs: in the order they travel, with the vendor, no "?"',"if(J)return{","if(0)return{"],
     ['a word said after QC wins, also when it is about an earlier day',"ev.sort((a,b)=>a.at-b.at)","ev.sort((a,b)=>a.sinceMs-b.sinceMs)"],
     ['the same place said again keeps its first day, one visit, and who saw it',"if(l.sinceMs===null)l.sinceMs=e.sinceMs;","l.sinceMs=e.sinceMs;"],
     ['the last word taken back: the old place and its days return',"&&gone.indexOf(m.at)<0",""],

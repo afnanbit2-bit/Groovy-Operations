@@ -388,6 +388,15 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
     await assertSucceeds(replayCommits(pre,cs,me));
     for(const id of ['PO-120','PO-020']){const s=await read(id);if(s.moves.length!==4||!s.moves[3].undo||s.currentStage!==pre['pos/'+id].currentStage)throw new Error('stored wrong');}
     if(mgr==='afnan')for(const [n,w] of [['uzaib',UZAIB],['arfat',ARFAT],['qa',QA],['anon','anon']])await refusedFor(pre,retarget(cs,'afnan',n==='qa'||n==='anon'?'afnan':n),w,n+' saying where a PO is');});
+  console.log('Urgent, hold and notes on the PO (js/po-marks.js): the real commits, replayed against the rules');
+  for(const [mgr,me] of [['afnan',AFNAN],['ammar',AMMAR],['mustafa',MUSTAFA]])await t('as '+mgr+': urgent, hold with a reason, a note, off hold, normal',async()=>{
+    const f=makeFs(),a=loadApp({files:['js/shared.js','js/ph-core.js','js/ph-data.js','js/po-flow.js','js/ph-write.js','js/por-core.js','js/po-track.js','js/po-registry.js','js/po-marks.js'],session:SESSION(mgr),globals:Object.assign({},f.api,{allPOs:[],allPasses:[],loadData:async()=>{},logActivity:async()=>{},console:{log(){},error(){},warn(){},info(){}}})});
+    a.run('session='+JSON.stringify(SESSION(mgr)));f.put('pos/PO-120',draft('PO-120'));const pre={};for(const [k,v] of f.store)pre[k]=clone(v);
+    await a.run('phLoadStage("marks")');
+    for(const c of ['pomSave("PO-120",{priority:"urgent"})','pomSave("PO-120",{hold:{reason:"zips are late"}})','(_pomOf("PO-120").note="call the vendor",pomNote("PO-120"))','pomSave("PO-120",{hold:null})','pomSave("PO-120",{priority:"normal"})']){await a.run(c);if(a.run('_pomOf("PO-120").bad'))throw new Error(a.run('_pomOf("PO-120").msg'));}
+    const cs=f.st.commitsFull;if(cs.length!==5)throw new Error('expected five commits, got '+cs.length);
+    await assertSucceeds(replayCommits(pre,cs,me));
+    if(mgr==='afnan')for(const [n,w] of [['uzaib',UZAIB],['arfat',ARFAT],['qa',QA],['anon','anon']])await refusedFor(pre,retarget(cs,'afnan',n==='qa'||n==='anon'?'afnan':n),w,n+' marking a PO');});
   console.log('\n'+pass+' passed, '+fail+' failed');
   await env.cleanup();
   process.exit(fail?1:0);

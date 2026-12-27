@@ -105,19 +105,16 @@ module.exports=async function(){
     return r.body.children.length===1&&r.body.textContent.indexOf(HOSTILE)>=0&&html.indexOf(HOSTILE)<0&&html.indexOf('&lt;img')>=0&&r.body.innerHTML===undefined;
   })());
 
-  s.section('hosting: releasing the takeover and the registry tab buttons');
+  s.section('hosting: releasing the takeover');
   {
     const T=mk('uzaib');
     const r=show(T,'registry');
-    const btn=T.dom.mk('button');btn.setAttribute('onclick',"window.switchPoRegTab('cutting')");btn.closest=()=>btn;r.body.appendChild(btn);
     T.a.run('currentPage="po-detail"');                                 // what openPODetail does, with no showPage
     T.dom.dispatch(r.wrap,'click',{target:T.dom.mk('div')});await settle(10);
     s.ok('a click that left the page (currentPage changed without showPage) asks the shell to release the takeover',calls(T).rel===1);
     T.a.run('currentPage="prod-ops"');
     T.dom.dispatch(r.wrap,'click',{target:T.dom.mk('div')});await settle(10);
     s.ok('a click that stays on Production Ops does not',calls(T).rel===1);
-    const e=T.dom.dispatch(r.wrap,'click',{target:btn,stopPropagation(){this.stopped=true;}});await settle(10);
-    s.ok('the registry\'s Orders/Cutting buttons repaint INSIDE the panel (not #main-content): tab set, renderer re-run, default prevented',T.a.run('_poRegTab')==='cutting'&&/\[cutting\]$/.test(r.body.innerHTML)&&e.defaultPrevented===true&&e.stopped===true&&calls(T).rel===1);
   }
   s.ok('direct navigation through the REAL shell hook: openPODetail-style change, then the real _phTkOnPage runs',(()=>{
     const T=mk('uzaib');   // restore the real shell hook for this check
@@ -218,10 +215,9 @@ module.exports=async function(){
   const brk=(label,fn,expectLabel)=>{let r;try{r=fn();}catch(e){r=false;}s.ok('break "'+label+'" fails "'+expectLabel+'"',r===false);};
   brk('role predicate open to everyone',()=>{const T=mk('afnan',{srcOf:n=>n==='ph-mod-classic'?mut(read('js/ph-mod-classic.js'),'const PHCL_ROLE=function(u){return phclIsFloor(u);};','const PHCL_ROLE=function(u){return true;};'):read('js/'+n+'.js')});return FLOOR.every(t=>ids(T).indexOf(t)<0);},'afnan: neither of the two');
   brk('predicate fails open',()=>{const T=mk('uzaib',{srcOf:n=>n==='ph-mod-classic'?mut(read('js/ph-mod-classic.js'),"return typeof phCanSee==='function'&&typeof phCanManage==='function'&&phCanSee(u)===true&&phCanManage(u)!==true;","return typeof phCanSee!=='function'||(phCanSee(u)===true&&phCanManage(u)!==true);"):read('js/'+n+'.js')});T.a.run('phCanManage=undefined;phCanSee=undefined');return T.a.run('phclIsFloor("uzaib")')===false;},'a missing data layer fails CLOSED');
-  brk('release listener removed',()=>{const T=mk('uzaib',{srcOf:n=>n==='ph-mod-classic'?mut(read('js/ph-mod-classic.js'),"wrap.addEventListener('click',function(ev){","wrap.addEventListener('mouseover',function(ev){"):read('js/'+n+'.js')});const r=show(T,'registry');T.a.run('currentPage="po-detail"');T.dom.dispatch(r.wrap,'click',{target:T.dom.mk('div')});return true&&T.a.run('__calls.rel')===1;},'a click that left the page asks the shell to release');
+  brk('release listener removed',()=>{const T=mk('uzaib',{srcOf:n=>n==='ph-mod-classic'?mut(read('js/ph-mod-classic.js'),"wrap.addEventListener('click',function(){","wrap.addEventListener('mouseover',function(){"):read('js/'+n+'.js')});const r=show(T,'registry');T.a.run('currentPage="po-detail"');T.dom.dispatch(r.wrap,'click',{target:T.dom.mk('div')});return true&&T.a.run('__calls.rel')===1;},'a click that left the page asks the shell to release');
   brk('nav skip removed',()=>{const src=mut(read('js/shared.js'),"if(!isWorker&&!isStore&&!phFloor)mainItems.push({id:'po-registry'","if(!isWorker&&!isStore)mainItems.push({id:'po-registry'");const a=harness.loadApp({files:['js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/ph-core.js','js/ph-data.js'],currentPage:'dashboard',globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});vm.runInContext(src,a.ctx,{filename:'shared.js'});const d=JSON.parse(a.run('JSON.stringify(USER_DEFS)')).filter(x=>x.u==='uzaib')[0];a.run('session='+J(Object.assign({uid:'u-uzaib'},d)));a.run('buildNav()');return (a.el('sidebar').innerHTML||'').indexOf("showPage('po-registry')")<0;},'uzaib: the three are gone from the sidebar');
   brk('innerHTML fed from ctx text',()=>{const code=strip(mut(read('js/ph-mod-classic.js'),'body.innerHTML=rendererHtml;','body.innerHTML=rendererHtml+String(ctx.tab&&ctx.tab.label);'));return (code.match(/\.innerHTML\b/g)||[]).length===1&&/function _phclMount\(body,rendererHtml\)\{\s*body\.innerHTML=rendererHtml;\s*\}/.test(code);},'exactly ONE innerHTML assignment, inside _phclMount');
   brk('second innerHTML in the file',()=>{const code=strip(mut(read('js/ph-mod-classic.js'),"const note=ctx.el('span','ph-cl-note',phI18nD(PHCL_NOTE_KEY));","const note=ctx.el('span','ph-cl-note',phI18nD(PHCL_NOTE_KEY));note.innerHTML=String(ctx.user);"));return (code.match(/\.innerHTML\b/g)||[]).length===1;},'exactly ONE innerHTML assignment');
-  brk('registry tab buttons not intercepted',()=>{const T=mk('uzaib',{srcOf:n=>n==='ph-mod-classic'?mut(read('js/ph-mod-classic.js'),"if(t&&page===PHCL_PAGES.registry){","if(false){"):read('js/'+n+'.js')});const r=show(T,'registry');const btn=T.dom.mk('button');btn.setAttribute('onclick',"window.switchPoRegTab('cutting')");btn.closest=()=>btn;r.body.appendChild(btn);T.dom.dispatch(r.wrap,'click',{target:btn});return T.a.run('_poRegTab')==='cutting';},'the registry buttons repaint INSIDE the panel');
   return s;
 };

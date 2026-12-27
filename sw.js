@@ -112,6 +112,7 @@ const PRECACHE_URLS = [
   '/js/ph-data.js',
   '/js/ph-write.js',
   '/js/po-track.js',
+  '/js/po-marks.js',
   '/js/ph-issue.js',
   '/js/ph-qc-write.js',
   '/js/ph-i18n.js',

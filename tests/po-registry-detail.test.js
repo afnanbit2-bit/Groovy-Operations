@@ -91,7 +91,7 @@ module.exports=async function(){
   {
     // the registry was never opened: the PO page reads the marks itself, once
     const h=await open({before:"globalThis.__asked=[];globalThis.__ok=false;phCanSee=()=>true;phLoadStage=async st=>{__asked.push(st);__ok=true;return{ok:true};};phGet=st=>__ok?{ok:true,rows:st==='marks'?[{fbKey:'PO-125',poId:'PO-125',marks:{hold:{reason:'late trims'}}}]:[]}:{ok:false};"});
-    s.ok('a hold shows although the registry was not opened first',/on hold: late trims/.test(h.after)&&!/po_marks: not read/.test(h.after),h.after.slice(h.after.indexOf('Marks'),h.after.indexOf('Marks')+80));
+    s.ok('a hold shows although the registry was not opened first',/On hold: late trims/.test(h.after)&&!/could not be read/.test(h.after),h.after.slice(h.after.indexOf('Marks'),h.after.indexOf('Marks')+80));
     s.eq('each list is read once',J(h.a.run('__asked')),J(['marks','jobs']));
   }
   s.section('deliberate reverts');
