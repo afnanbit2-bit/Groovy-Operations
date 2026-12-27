@@ -7,18 +7,22 @@
 //   WHAT: the response is built key by key from a per-template allow-list (dash-scope.shape). Pay and loan blocks need the same
 //        email check the rules use AND an owner / Operations Manager designation.
 //   ERRORS: 401 no or bad token, 403 no active employee record (non-owners), 405 other methods, 500 a generic message.
-//   CACHE: in memory, about 2 minutes, per verified uid (+ acting + preview), never shared between callers.
+//   CACHE: in memory, about 2 minutes, per verified uid (+ acting + preview), never shared between callers. Every hit re-verifies the token
+//          (revocation included) and re-reads the caller's employee record: deactivated = 403, changed role fields = rebuilt.
 'use strict';
 const srv = require('../lib/signup-server.js');
 const actas = require('../lib/actas-core.js');
 const scopeLib = require('../lib/dash-scope.js');
 const { hrmFirestore } = require('../lib/hrm-firestore.js');
+const tiles = require('../lib/dash-tiles.js');
 
 const RTDB_URL = 'https://groovy-gatepass-default-rtdb.firebaseio.com';   // same instance as netlify/functions/iclock.js
 const TTL_MS = 2 * 60 * 1000;
 const CACHE_MAX = 300;
 const EMP_LIMIT = 600;
 const REQ_LIMIT = 300;
+const SHIFT_REQ_LIMIT = 1000;   // approved shift requests read for the late rule; a full page means "not all read" and late is reported unavailable
+const CORR_LIMIT = 500;         // attendance corrections of ONE day
 const cache = new Map();
 
 const ERR = (status, error) => srv.json(status, { ok: false, error });
@@ -49,9 +53,11 @@ function empRow(id, e) {
   return {
     id, name: str(e.name, 80), department: str(e.department, 60), designation: str(e.designation, 60),
     status: lc(e.status || 'active'), username: lc(e.username), k40UserId: e.k40UserId == null ? '' : str(e.k40UserId, 32),
+    shiftStart: str(e.shiftStart, 8), shiftEnd: str(e.shiftEnd, 8),
     reportsTo: typeof e.reportsTo === 'string' ? e.reportsTo : ''
   };
 }
+const fingerprint = (r) => [r.status, r.designation, r.department, r.reportsTo, r.username].join('|');
 async function loadOwnRecord(hdb, t, email) {
   const claim = typeof t.empId === 'string' && t.empId && t.empId.indexOf('/') < 0 ? t.empId : '';
   if (claim) {
@@ -66,7 +72,7 @@ async function loadOwnRecord(hdb, t, email) {
 }
 async function loadAllEmployees(hdb) {
   let q = hdb.collection('employees');
-  if (typeof q.select === 'function') q = q.select('name', 'department', 'designation', 'status', 'username', 'k40UserId', 'reportsTo');
+  if (typeof q.select === 'function') q = q.select('name', 'department', 'designation', 'status', 'username', 'k40UserId', 'shiftStart', 'shiftEnd', 'reportsTo');
   const snap = await q.limit(EMP_LIMIT).get();
   const out = {};
   snap.docs.forEach((d) => { const r = empRow(d.id, d.data() || {}); if (r.status !== 'inactive') out[d.id] = r; });
@@ -89,19 +95,38 @@ async function rtdbRead(admin, path) {
   const snap = await rtdbOf(admin).ref(path).once('value');
   return snap.exists() ? snap.val() : null;
 }
-async function teamAttendance(admin, day, scope, employees) {
+// The inputs of the late rule (js/hrm-shifts.js): the policy, the Departments page doc, the approved shift requests and the day's
+// corrections. Any failed or cut-short read throws, so the caller reports late as unavailable rather than a wrong number.
+async function lateInputs(hdb, db, day) {
+  const [pol, dept, reqs, corr] = await Promise.all([
+    hdb.collection('hrm_policies').doc('main').get(),
+    db.collection('settings').doc('hrm_departments').get(),
+    hdb.collection('shift_requests').where('status', '==', 'approved').limit(SHIFT_REQ_LIMIT).get(),
+    hdb.collection('attendance_corrections').where('date', '==', day).limit(CORR_LIMIT).get()
+  ]);
+  if (reqs.docs.length >= SHIFT_REQ_LIMIT || corr.docs.length >= CORR_LIMIT) throw new Error('cut');
+  const rows = (snap) => snap.docs.map((d) => Object.assign({ _id: d.id }, d.data() || {}));
+  return { policies: pol.exists ? (pol.data() || {}) : {}, deptDoc: dept.exists ? (dept.data() || null) : null, shiftRequests: rows(reqs), corrections: rows(corr) };
+}
+async function teamAttendance(admin, hdb, db, day, scope, employees) {
   try {
-    const data = (await rtdbRead(admin, 'attendance/' + day)) || {};
-    const people = [];
-    Object.keys(employees).forEach((id) => {
-      const e = employees[id];
-      if (!scopeLib.inScope(scope, e)) return;
+    const [data0, lateIn] = await Promise.all([rtdbRead(admin, 'attendance/' + day), lateInputs(hdb, db, day).catch(() => null)]);
+    const data = data0 || {};
+    const inScope = Object.keys(employees).map((id) => employees[id]).filter((e) => scopeLib.inScope(scope, e));
+    let late = null;
+    if (lateIn) { try { late = tiles.lateArrivals(Object.assign({ day, rawDay: data, employees: inScope }, lateIn)); } catch (_) { late = null; } }
+    const lateSet = new Set(late ? late.lateIds : []);
+    const people = inScope.map((e) => {
       const p = e.k40UserId && data[e.k40UserId] ? punchSummary(data[e.k40UserId]) : { state: 'notIn', firstIn: '', lastPunch: '' };
-      people.push({ id, name: e.name, department: e.department, designation: e.designation, state: p.state, firstIn: p.firstIn, lastPunch: p.lastPunch });
+      const row = { id: e.id, name: e.name, department: e.department, designation: e.designation, state: p.state, firstIn: p.firstIn, lastPunch: p.lastPunch };
+      if (late) row.late = lateSet.has(e.id);
+      return row;
     });
     people.sort((a, b) => a.name.localeCompare(b.name));
-    const n = (s) => people.filter((p) => p.state === s).length;
-    return { day, total: people.length, in: n('in'), out: n('out'), notIn: n('notIn'), people };
+    const n = (st) => people.filter((p) => p.state === st).length;
+    const out = { day, total: people.length, in: n('in'), out: n('out'), notIn: n('notIn'), people };
+    if (late) out.late = late.count; else out.lateUnavailable = true;
+    return out;
   } catch (_) { return { unavailable: true }; }
 }
 async function myAttendance(admin, day, emp) {
@@ -167,6 +192,15 @@ async function orderHolds(db) {
   } catch (_) { return { unavailable: true }; }
 }
 
+const WHY_ORDERS = 'Needs the 45-day order and parcel window (about 16,800 reads); no cheap source yet';
+const WHY_QC = 'The app has no pass rate; the QC Live POs model scans pos, po_qc_recon and po_qc_lots';
+async function poStageTile(db) {
+  try { return await tiles.poStages(db); } catch (_) { return { unavailable: true, why: 'Stage counts could not be read' }; }
+}
+async function courierTile(db, day) {
+  try { return await tiles.courier(db, day); } catch (_) { return { unavailable: true, why: 'Courier report could not be read' }; }
+}
+
 async function build(admin, ctx) {
   const { scope, emp, employees, day, dept } = ctx;
   const hdb = hrmFirestore(admin);
@@ -178,7 +212,7 @@ async function build(admin, ctx) {
   const ownId = emp ? emp.id : '';
   const mine = scope.kind === 'self';
   const jobs = [
-    mine ? myAttendance(admin, day, emp) : teamAttendance(admin, day, scope, employees),
+    mine ? myAttendance(admin, day, emp) : teamAttendance(admin, hdb, admin.firestore(), day, scope, employees),
     waiting(hdb, 'attendance_requests', 'waiting', scope, employees, ownId),
     waiting(hdb, 'shift_requests', 'waiting', scope, employees, ownId),
     waiting(hdb, 'leave_requests', 'pending', scope, employees, ownId),
@@ -189,10 +223,11 @@ async function build(admin, ctx) {
   raw.requests = { attendance: ra, shift: rs, leave: rl };
   raw.announcements = ann;
   if (scope.kind === 'all' || scope.kind === 'ops') {
-    const [h, holds] = await Promise.all([hiring(hdb), orderHolds(admin.firestore())]);
+    const db = admin.firestore();
+    const [h, holds, po, cr] = await Promise.all([hiring(hdb), orderHolds(db), poStageTile(db), courierTile(db, day)]);
     raw.hiring = h;
-    // Not read from a cheap rollup yet: marked so the screen can say so instead of showing zero.
-    raw.tiles = { orderHolds: holds, ordersLate: { unavailable: true }, poStages: { unavailable: true }, qc: { unavailable: true }, courier: { unavailable: true } };
+    // ordersLate and qc have no cheap source: marked so the screen can say so instead of showing zero.
+    raw.tiles = { orderHolds: holds, ordersLate: { unavailable: true, why: WHY_ORDERS }, poStages: po, qc: { unavailable: true, why: WHY_QC }, courier: cr };
     if (scope.canSeeLoans) {
       const [adv, loans] = await Promise.all([plainCount(hdb, 'advance_requests', 'pending'), plainCount(hdb, 'loans', 'pending')]);
       raw.loans = { advances: adv, loans };
@@ -218,7 +253,8 @@ const handler = async function (event) {
   try {
     const admin = srv.getAdmin();
     let t;
-    try { t = await admin.auth().verifyIdToken(token); } catch (_) { return ERR(401, 'Sign in again and retry.'); }
+    try { t = await admin.auth().verifyIdToken(token, true); }   // true: a revoked or disabled account is refused, cached answer or not
+    catch (_) { return ERR(401, 'Sign in again and retry.'); }
     if (!t || !t.uid) return ERR(401, 'Sign in again and retry.');
     const acting = actas.isActing(t);
     if (acting && actas.actingExpired(t, nowMs)) return ERR(401, 'Sign in again and retry.');
@@ -232,10 +268,20 @@ const handler = async function (event) {
       if (r && scopeLib.PREVIEW_ROLES.includes(r)) { preview = r; previewDept = str(param(event, 'previewDepartment'), 60); }
     }
     const key = t.uid + '|' + (acting ? 'a' : '') + '|' + preview + '|' + previewDept;
-    const hit = cache.get(key);
-    if (hit && nowMs - hit.at < TTL_MS) return srv.json(200, hit.body);
-
     const hdb = hrmFirestore(admin);
+    // A cached answer is served only after the caller is checked again: the token was verified (and not revoked) above; a non-owner's
+    // employee record is read once more and must still be active with the same designation, department, line and username
+    // (otherwise the entry is dropped and rebuilt, or the caller is refused). A failed re-check never falls back to the cache.
+    const hit = cache.get(key);
+    if (hit && nowMs - hit.at < TTL_MS) {
+      if (!hit.check) return srv.json(200, hit.body);
+      const cur = await hdb.collection('employees').doc(hit.check.empId).get();
+      const row = cur && cur.exists ? empRow(hit.check.empId, cur.data() || {}) : null;
+      if (!row || row.status === 'inactive') { cache.delete(key); return ERR(403, 'No access.'); }
+      if (fingerprint(row) === hit.check.fp) return srv.json(200, hit.body);
+      cache.delete(key);
+    }
+
     const day = pktDay(nowMs);
     let scope, emp = null, employees = {}, dept = '';
     if (preview) {
@@ -262,7 +308,7 @@ const handler = async function (event) {
       for (const [k, v] of cache) if (nowMs - v.at >= TTL_MS) cache.delete(k);
       if (cache.size >= CACHE_MAX) cache.clear();
     }
-    cache.set(key, { at: nowMs, body });
+    cache.set(key, { at: nowMs, body, check: !owner && emp ? { empId: emp.id, fp: fingerprint(emp) } : null });
     return srv.json(200, body);
   } catch (e) {
     console.error('dash-summary failed', e && e.code ? e.code : 'error');
