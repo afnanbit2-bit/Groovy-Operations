@@ -1401,6 +1401,7 @@
 ### Gotchas
 - `jobCopies` has three keys only; sublimation is in `work` and `jobs`. One printing job for each PO; the others are said on it.
 ### Next
+- 28 Dec: full run 40588 pass; barcode decoded from a 300 dpi render of the sheet, versions 1 and 3. Not checked: a paper print with a scanner, live data.
 - js/po-entry.js (another thread) lists printing, embroidery and dye only: a sublimation PO reads "none" there; needs `poe.w_sublimation` in js/ph-i18n.js, better the list of `po.jobs`.
 - js/stock-calc.js and js/stock-plan-data.js count no making days for sublimation (+3 for the others).
 - js/product-library.js `_PLIB_WORK` has no sublimation yet; New PO works before and after.
