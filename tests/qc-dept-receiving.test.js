@@ -210,6 +210,14 @@ async function suiteBody(mut){
     const closes=m.fk.log.writes.filter(w=>w.path==='po_qc_recon/'+PO&&w.data&&w.data.status==='closed');
     K('Mustafa closes as Ready: ONE write (double press = one), recon closed, PO completed',closes.length===1&&m.recon().status==='closed'&&m.pos().currentStage==='completed'&&m.toasts.some(t=>/closed as Ready/.test(t.m)));
     K('after closing: no Receive / Close buttons for Mustafa, no Reopen for him',!m.btn('Receive pieces')&&!m.btn('Close PO as Ready')&&!m.btn('Reopen')); });
+  /* 5b. Ammar (27 Dec 2026): the screen lets him close a ready PO, end to end, as the dialog drives it */
+  await SEC('section 6b (Ammar plain close)',async()=>{ const m=boot({mut});await m.open();
+    await receive(m,'329',15);await receive(m,'330',19);await receive(m,'331',17);await receive(m,'332',18);
+    m.who('ammar');await m.open();
+    K('Ammar: the close plan is ready and the Close PO as Ready button is enabled (no "Mustafa closes this PO" note)',m.R('qcdClosePlan({ok:true,phase:"ready"},"ammar").kind')==='ready'&&!!m.btn('Close PO as Ready')&&m.btn('Close PO as Ready').disabled!==true&&!/Mustafa closes this PO\./.test(m.txt()));
+    await m.press('Close PO as Ready');
+    const b=m.btn('Close as Ready');m.click(b);await sleep(150);
+    K('Ammar closes as Ready: recon closed by ammar, PO completed',m.recon().status==='closed'&&m.recon().closedBy==='ammar'&&m.pos().currentStage==='completed'&&m.toasts.some(t=>/closed as Ready/.test(t.m))); });
   /* 6. close short: faizan blocked, manager reasons */
   await SEC('Faizan sees the disabled close-short button (close short)',async()=>{ const m=boot({mut,po:{qty:100,sizes:{M:50,L:50},cutQty:{M:50,L:50}}});
     m.fk.store['bundles/B329'].units=50;m.fk.store['bundles/B330'].units=50;m.fk.store['bundles/B330'].size='L';delete m.fk.store['bundles/B331'];delete m.fk.store['bundles/B332'];

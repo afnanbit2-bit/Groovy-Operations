@@ -1329,3 +1329,8 @@
 
 ## Job notes row wraps at 360px (27 Dec 2026, sw v541)
 - js/embellishments.js notes row: `flex-wrap:wrap`, input `flex:1 1 160px;min-width:0`. Measured 360/1280, light/dark: no sideways scroll, Send inside the screen. Test: tests/job-notes-row-layout.test.js (source check). Shots: /mnt/project-files/qc-rights-test/shots2/.
+
+## Emulator close cases follow the manager-only plain close (27 Dec 2026, tests only, no sw bump)
+- Cause (verified): tests/rules-emulator-ph.js (not in run.js) had 9 cases where Faizan/Haris closed with phQcClose; since 3ae018d the writer (PHQC_TRANSITIONS 'manager' + phCanManage) and rule phqcCloseStepOk (isProdOpsManager) refuse that, by design. Not a regression. One more case (stale-rev probe) failed from phQcAddLot autoMerge, unrelated: now passes autoMerge:false.
+- Cases updated: floor (faizan/haris/shahmeer) proven REFUSED, managers (afnan/ammar/mustafa) proven ALLOWED, writer and raw. close_short manager-only and reopen owner-only cases untouched. SHAHMEER added to ph.js PEOPLE.
+- Ammar CAN close: ph-data.js _PH_MANAGE_USERS, qc-dept.js qcdClosePlan, rules isProdOpsManager line ~56. New cases: ph.js emulator (writer + raw), tests/ph-qc-write.test.js, tests/qc-dept-receiving.test.js (screen).
