@@ -355,7 +355,7 @@ window.openStageWork=async function(fbKey,stage){
 };
 
 // ── PO Detail ──
-window.openPODetail=function(fbKey){viewingPO=fbKey;currentPage='po-detail';document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));renderDetailPage();};
+window.openPODetail=function(fbKey){viewingPO=fbKey;currentPage='po-detail';document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));renderDetailPage();window.scrollTo?.(0,0);const m=document.getElementById('main-content');if(m)m.scrollTop=0;};   // a PO opens at its top
 
 // Fabric currently RESERVED for a PO (rolls + weight), read from the live
 // fabric inventory. Used for the reserve-order coverage hint, and by Cancel / Delete PO.

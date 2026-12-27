@@ -362,7 +362,7 @@ function porMatches(f,q){
   const hay=[f.id,f.code,f.name,f.po&&f.po.colour,f.fabricName,f.creator].map(_porFold).join(' \u0001 ');
   const k=f.key||'';
   return words.every(function(w){
-    if(hay.indexOf(w)>=0)return true;
+    if(hay.indexOf(w)>=0||(/^[a-z]{4,}s$/.test(w)&&hay.indexOf(w.slice(0,-1))>=0))return true;   // "hoodies" finds a hoodie
     const wk=_porKeyOwn(w);                 // '125' and 'po125' find PO-125
     return wk!==null&&wk===k;
   });
@@ -416,30 +416,65 @@ function porGroup(rows,by){
 function _porTotal(rows){let t=0;rows.forEach(function(f){if(typeof f.ordered==='number')t+=f.ordered;});return t;}
 
 /* ── the miles: where a PO is ────────────────────────────────────────────
-   Printing, embroidery, stitching and garment dye write nothing on a PO by themselves, and making a PO live puts its currentStage straight
-   to 'qc'. So currentStage says nothing about the place after the cut. The place is: the cut, then the LATEST record of QC (receiving
-   started, or pieces counted) or of a person (po.moves, written by js/po-track.js). No record after the cut = "Cut, place not told". */
-const POR_MILES=Object.freeze([['draft','Draft'],['cutting','Cutting'],['cut','Cut, place not told'],['either','Printing or embroidery'],['printing','Printing'],
-  ['embroidery','Embroidery'],['stitching','Stitching'],['dye','Garment dye'],['qc','QC'],['done','Finished']].map(m=>Object.freeze({id:m[0],label:m[1]})));   // in chain order. 'either' is never a place, only a step to come
-const POR_MOVE_TO=Object.freeze(['printing','embroidery','stitching','dye','qc','done']);
+   Printing, embroidery, sublimation, stitching and garment dye write nothing on a PO by themselves, and making a PO live puts its currentStage
+   straight to 'qc'. So currentStage says nothing about the place after the cut. The place is what a PERSON said last (po.moves, js/po-track.js).
+   QC's own counts are the second place: a part batch moves nothing ("QC received 5 of 146"), the WHOLE cut counted moves the PO to QC.
+   Nobody said and QC has not all of it = "Cut, place not told". Garment dye is ended only by a person. Settled 27 Dec 2026, docs/claude/po-flow.md. */
+const POR_MILES=Object.freeze([['draft','Draft'],['cutting','Cutting'],['cut','Cut, place not told'],['either','Next job not known'],['printing','Printing'],
+  ['embroidery','Embroidery'],['sublimation','Sublimation'],['stitching','Stitching'],['dye','Garment dye'],['qc','QC'],['done','Finished']].map(m=>Object.freeze({id:m[0],label:m[1]})));   // in chain order. 'either' is never a place, only a step to come
+const POR_MOVE_TO=Object.freeze(['printing','embroidery','sublimation','stitching','dye','qc','done']);
+const POR_JOBS=Object.freeze(['printing','embroidery','sublimation']);   // the order after the cut (Afnan, 28 Dec 2026), then stitching. Sublimation is done by Aqib Sublimation
 const POR_STUCK=Object.freeze({mile:4,dye:10,draft:7});   // days in one mile. A draft is "waiting", not stuck
 const POR_OLD_FROM='2026-12-13';                         // an old-style PO with a fabric pass, a cut or a receipt since this day is Live. One fixed day: nothing drops out by itself
 const _POR_STAGE_MILE=Object.freeze({stitching:'stitching',printing:'printing',washing:'dye'});   // old-style POs only
 const _porAt=id=>POR_MILES.findIndex(m=>m.id===id);
 function porMileLabel(id){const i=_porAt(id);return i>=0?POR_MILES[i].label:id==='cancelled'?'Cancelled':'Not clear';}
 function _porMin0(n){return n===null?null:Math.max(0,n);}
-// What was recorded about the place after the cut, in the order it was RECORDED (`at`); `sinceMs` is the day it is about.
-function porEvents(po){
-  const P=_porObj(po)?po:{},rec=(Array.isArray(P.packingReceipts)?P.packingReceipts:[]).filter(_porObj),gone=rec.map(e=>e.voidOf).filter(Boolean);
-  const qc=rec.filter(e=>_porWhole(e.qty)>0&&gone.indexOf(e.receiptId)<0).map(e=>({at:porMs(e.ts),by:_porStr(e.by)}));
-  if(porMs(P.qcStartedAt)!==null)qc.unshift({at:porMs(P.qcStartedAt),by:_porStr(P.qcStartedBy)});
-  return qc.map(e=>({id:'qc',how:'qc',at:e.at||0,sinceMs:e.at,by:e.by}))
-    .concat((Array.isArray(P.moves)?P.moves:[]).filter(m=>_porObj(m)&&POR_MOVE_TO.indexOf(m.to)>=0).map(m=>({id:m.to,how:'move',at:porMs(m.at)||0,sinceMs:porMs(m.day)!==null?porMs(m.day):porMs(m.at),by:_porStr(m.byName||m.by)})))
-    .sort((a,b)=>a.at-b.at);
+const _porList=x=>(Array.isArray(x)?x:[]).filter(_porObj);
+// The words that stand. An entry {undo:<at of a word>} takes that word back; both stay in the log.
+function porWords(po){
+  const l=_porList(po&&po.moves),gone=l.map(m=>m.undo).filter(x=>x!=null);
+  return l.filter(m=>POR_MOVE_TO.indexOf(m.to)>=0&&gone.indexOf(m.at)<0);
 }
+// QC's own tolerance for a whole PO (js/ph-core.js, 2 %, none under 40 pieces). Held equal by the tests.
+function porQcAllow(n){return n>=40?Math.floor((n*2+50)/100):0;}
+/* What QC wrote on the PO, added up. cut = not come + to sort + in repair + ready to send + sent + B-stock. A cancelled receipt is a negative line, so it counts zero.
+   "washing" here is a repair at QC, never garment dye. fullMs: when the whole cut was counted (null = it is not). */
+function porQc(po){
+  const P=_porObj(po)?po:{},n=e=>_porWhole(e.qty)||0,rec=_porList(P.packingReceipts),sum=(l,k)=>l.reduce((t,e)=>t+(!k||k.indexOf(e.kind)>=0?n(e):0),0),D=k=>sum(_porList(P.qcDispositions),k),REP=['rafu','washing','alteration'];
+  const cut=porMs(P.cutAt)!==null?_porSum(P.cutQty):null,need=cut!==null?cut:_porWhole(P.qty),sent=sum(_porList(P.stockTransfers)),boxed=_porSum(P.bsBoxed)||0,back=D(['rework_to_barcode','rework_to_bstock']);
+  const Q={cut:cut,rec:sum(rec),sent:sent,boxed:boxed,repair:D(REP)-back,ready:D(['passed','rework_to_barcode'])-sent,box:D(['bstock','rework_to_bstock'])-boxed,fullMs:null,fullBy:'',lastMs:null,
+    closed:P.flow===2&&porStageOf(P)==='completed',closedMs:porMs(P.qcReconClosedAt)};
+  Q.sort=Q.rec-D(['passed','bstock'].concat(REP));
+  if(Q.ready<0){Q.sort+=Q.ready;Q.ready=0;}                 // sent on with no sorting line: those pieces wait for nothing
+  Q.odd=Q.sort<0||Q.repair<0||Q.box<0;                      // QC's lines do not add up: say so, never show a minus
+  Q.open=Q.odd||Q.sort+Q.repair+Q.ready+Q.box>0;
+  let t=0;
+  rec.map(e=>({ms:porMs(e.ts)||0,e:e})).sort((a,b)=>a.ms-b.ms).forEach(x=>{
+    t+=n(x.e);if(t>0&&need&&t>=need-porQcAllow(need)){if(Q.fullMs===null){Q.fullMs=x.ms;Q.fullBy=_porStr(x.e.by);}}else Q.fullMs=null;
+    if(Q.rec>0)Q.lastMs=Math.max(Q.lastMs||0,x.ms);
+  });
+  Q.whole=Q.fullMs!==null||Q.closed;
+  return Q;
+}
+// What was recorded about the place after the cut, in the order it was RECORDED (`at`); `sinceMs` is the day it is about.
+function porEvents(po,qc){
+  const P=_porObj(po)?po:{},Q=qc||porQc(P),out=[],back=porMs(P.qcReopenedAt);
+  const ev=porWords(P).map(m=>({id:m.to,how:'move',at:porMs(m.at)||0,sinceMs:porMs(m.day)!==null?porMs(m.day):porMs(m.at),by:_porStr(m.byName||m.by)}));
+  const add=(ms,by)=>ev.push({id:'qc',how:'qc',at:ms||0,sinceMs:ms||null,by:by||''});
+  if(Q.fullMs!==null)add(Q.fullMs,Q.fullBy);else if(Q.closed&&Q.open)add(Q.closedMs);
+  if(back!==null&&!Q.closed)add(back,_porStr(P.qcReopenedBy));   // QC closed it and opened it again: the pieces are there
+  if(porStageOf(P)==='completed'&&!(Q.closed&&Q.open)){           // closed by QC AND nothing open there: finished. A new-style PO with pieces open stays where it is
+    const st=_porObj(P.stages)&&_porObj(P.stages.qc)?porMs(P.stages.qc.doneAt):null,ms=Q.closed?Math.max(Q.closedMs||0,st||0,_porLastOut(P))||null:st!==null?st:Q.closedMs;
+    ev.push({id:'done',how:'closed',at:Q.closed&&ms?ms:Infinity,sinceMs:ms,by:''});
+  }
+  ev.sort((a,b)=>a.at-b.at).forEach(e=>{if(!(e.how==='qc'&&out.length&&out[out.length-1].id==='dye'))out.push(e);});   // late pieces at QC never end a garment dye lot
+  return out;
+}
+function _porLastOut(P){return _porList(P.stockTransfers).concat(_porList(P.qcDispositions)).reduce((t,e)=>Math.max(t,porMs(e.ts)||0),0);}
 // Every place the PO has been, oldest first: [{id,sinceMs,by,how}]. The last one is where it is now.
 function porVisits(f){
-  const P=f.po,fl=f.flow?f.flow.state:null,i=POR_REAL_STAGES.indexOf(f.stage),ev=porEvents(P);
+  const P=f.po,fl=f.flow?f.flow.state:null,i=POR_REAL_STAGES.indexOf(f.stage),ev=porEvents(P,f.qc);
   const cut=f.cutMs!==null||fl==='live'||i>0||f.stage==='completed',started=cut||fl==='in_progress'||(fl?!!P.entryStartedAt:i===0||f.releaseMs!==null);
   const out=[{id:'draft',sinceMs:f.createdMs,by:f.creator,how:'created'}];
   if(started){
@@ -451,12 +486,11 @@ function porVisits(f){
   if(cut)out.push({id:'cut',sinceMs:f.cutMs!==null?f.cutMs:f.enteredMs,by:_porStr(P.cutBy),how:'cut'});
   if(!fl&&_POR_STAGE_MILE[f.stage])out.push({id:_POR_STAGE_MILE[f.stage],sinceMs:f.enteredMs,by:'',how:'stage'});
   if(!ev.length&&(fl==='unknown'||f.stage==='unknown'))out.push({id:'unknown',sinceMs:null,by:'',how:''});
-  if(f.stage==='completed')ev.push({id:'done',how:'closed',sinceMs:f.completedMs!==null?f.completedMs:porMs(P.qcReconClosedAt),by:''});
   if(f.stage==='cancelled')ev.push({id:'cancelled',how:'',sinceMs:f.cancelled.at,by:f.cancelled.by});
-  ev.forEach(e=>{                                      // the same place again is the same visit: a newer receipt does not restart it, a person's later word corrects its day
+  ev.forEach(e=>{                                      // the same place again is the same visit and keeps its first day: "still there" is written down, the days go on
     const l=out[out.length-1];
     if(l.id!==e.id)out.push({id:e.id,sinceMs:e.sinceMs,by:e.by,how:e.how});
-    else if(e.how==='move')Object.assign(l,{sinceMs:e.sinceMs,by:e.by,how:'move'});
+    else if(e.how==='move'){l.seen={ms:e.at,by:e.by};if(l.sinceMs===null)l.sinceMs=e.sinceMs;}
   });
   return out;
 }
@@ -470,19 +504,61 @@ function porStuck(mile,days,held){
 function porIsLive(f){
   if(f.mile.id==='done'||f.mile.id==='cancelled')return false;
   if(f.flow||f.visits.some(v=>v.how==='move'))return true;
-  return(f.fabric.passes||[]).filter(g=>!g.voided).map(_porPassMs).concat([f.cutMs],porEvents(f.po).map(e=>e.at)).some(ms=>ms!==null&&porDay(ms)>=POR_OLD_FROM);
+  return(f.fabric.passes||[]).filter(g=>!g.voided).map(_porPassMs).concat([f.cutMs,f.qc.lastMs]).some(ms=>ms!==null&&porDay(ms)>=POR_OLD_FROM);
 }
-// The PO's own track: where it was, where it is, what comes. state: done | now | missed (passed, nobody told) | todo.
+/* ── the next job ────────────────────────────────────────────────────────
+   Worked out, never saved, and it never changes the place, the days or Stuck. First match wins: the ticks of the New PO form; the product's approved extra work; its
+   decoration tags; 2 or more other colours that all say the same; else not known. Only a tick is without "?". Never used: embellishment.required (the old form set it
+   when it knew nothing) and the type of a print job. lib: {code: article} of the Product Library, only if it is in memory already. */
+const _POR_TAG_JOB=Object.freeze({'Screen print':'printing','Puff print':'printing','DTF':'printing','Embroidery':'embroidery','Sublimation':'sublimation'});
+const _porParts=s=>_porStr(s).toLowerCase().split('|').map(x=>x.trim()).filter(Boolean);
+// The jobs one product's tags name, or null when they do not say (no tag, Patch, All-over print, Not known).
+function _porTagJobs(a){
+  const t=_porObj(a&&a.tags)?a.tags:{},m=Array.isArray(t.method)?t.method:[];
+  if(!m.length||m.some(x=>x!=='Basic'&&!_POR_TAG_JOB[x]))return null;
+  return{jobs:POR_JOBS.filter(j=>m.some(x=>_POR_TAG_JOB[x]===j)),dye:(Array.isArray(t.washed)?t.washed:[]).some(x=>x!=='Not known')};
+}
+function _porWorkJobs(w){return{jobs:POR_JOBS.filter(j=>w[j]),dye:!!w.dye};}
+let _porDueLib=null,_porDueMemo=null;
+// -> {jobs, dye, how: tick | extra | tags | colours | unknown, why}
+function porDue(po,lib){
+  const P=_porObj(po)?po:{},code=_porStr(P.code).trim().toUpperCase(),name=_porStr(P.name).trim();
+  if(P.sheetVersion>0&&_porObj(P.work))return Object.assign(_porWorkJobs(P.work),{how:'tick',why:'ticked on the PO'});
+  if(!_porObj(lib))return{jobs:[],dye:false,how:'unknown',why:'the Product Library is not open on this device yet'};
+  if(_porDueLib!==lib){_porDueLib=lib;_porDueMemo=new Map();}
+  const key=code+'|'+name;if(_porDueMemo.has(key))return _porDueMemo.get(key);
+  const a=code?lib[code]:null,own=a&&_porTagJobs(a),letters=code.replace(/\d+/,''),mine=_porParts(name);let d=null;
+  if(a&&a.approved&&_porObj(a.work))d=Object.assign(_porWorkJobs(a.work),{how:'extra',why:"from the product's extra work"});
+  else if(own)d=Object.assign(own,{how:'tags',why:"from the product's tags"});
+  else if(code&&!(a&&_porObj(a.tags)&&Array.isArray(a.tags.method)&&a.tags.method.length)){
+    const other=Object.keys(lib).filter(c=>c!==code&&c.replace(/\d+/,'')===letters&&_porObj(lib[c].tags)&&(lib[c].tags.method||[]).length)
+      .filter(c=>{const p=_porParts(lib[c].name);return p.length>1&&p.some(x=>mine.indexOf(x)>=0&&/hood|zip|trous|sweat|henley|pants/.test(x));}).map(c=>_porTagJobs(lib[c]));
+    if(other.length>1&&other[0]&&other.every(x=>x&&JSON.stringify(x)===JSON.stringify(other[0])))d=Object.assign(other[0],{how:'colours',why:'from '+other.length+' other colours'});
+  }
+  if(!d)d={jobs:[],dye:false,how:'unknown',why:'no ticks on the PO, no clear tags on the product'};
+  else if(a&&a.name&&name&&!_porParts(a.name).every(x=>name.toLowerCase().indexOf(x.slice(0,-1))>=0))d.why+='. Check the name: the library calls it "'+a.name+'"';
+  _porDueMemo.set(key,d);return d;
+}
+// Where the PO should go next, or null. -> {id ('' = not known), label, sure, why}
+function porNext(f){
+  const at=f.mile.id,D=f.due,been=f.visits.map(v=>v.id),k=_porAt(at);
+  if(!f.live||k<0)return null;
+  if(at==='dye')return{id:'qc',label:porMileLabel('qc'),sure:true,why:'to be counted again'};
+  if(D.how==='unknown')return at==='qc'||at==='stitching'?null:{id:'',label:'not known',sure:true,why:D.why};
+  const id=k<_porAt('stitching')?POR_JOBS.find(j=>D.jobs.indexOf(j)>=0&&been.indexOf(j)<0)||'stitching':D.dye&&been.indexOf('dye')<0?'dye':at==='qc'?'':'qc';
+  return id?{id:id,label:porMileLabel(id),sure:D.how==='tick',why:D.why}:null;
+}
+// The PO's own track: where it was, where it is, what comes. state: done | now | missed (passed, nobody told) | todo. sure:false = only worked out. part: pieces QC has already.
 function porSteps(f,now){
-  const j=_porObj(f.po.jobCopies)?f.po.jobCopies:{},V=f.visits,been=V.map(v=>v.id),last=V[V.length-1],ended=last.id==='done'||last.id==='cancelled',out=[];
-  const on={printing:j.printing===true,embroidery:j.embroidery===true,dye:j.washing===true,cut:false};
-  on.either=f.embRequired&&!on.printing&&!on.embroidery&&been.indexOf('printing')<0&&been.indexOf('embroidery')<0;
+  const D=f.due,V=f.visits,been=V.map(v=>v.id),last=V[V.length-1],ended=last.id==='done'||last.id==='cancelled',out=[],guess=D.how!=='tick';
+  const on={dye:D.dye,cut:false,either:f.live&&D.how==='unknown'&&!POR_JOBS.some(j=>been.indexOf(j)>=0)};
+  POR_JOBS.forEach(j=>{on[j]=D.jobs.indexOf(j)>=0;});
   const way=POR_MILES.map(m=>m.id).filter(id=>on[id]!==false);
-  const add=(id,state,v)=>out.push(Object.assign({id:id,label:porMileLabel(id),state:state},v));
+  const add=(id,state,v)=>out.push(Object.assign({id:id,label:porMileLabel(id),state:state,sure:!(guess&&(id==='dye'||POR_JOBS.indexOf(id)>=0)&&been.indexOf(id)<0)},v,state==='todo'&&id==='qc'&&f.at.qc>0?{part:f.at.qc}:null));
   let at=-1;
   V.forEach((v,i)=>{
     const k=_porAt(v.id),end=i<V.length-1?V[i+1].sinceMs:now;
-    way.forEach(id=>{if(_porAt(id)>at&&_porAt(id)<k&&been.indexOf(id)<0)add(id,'missed');});
+    way.forEach(id=>{if(id!=='either'&&_porAt(id)>at&&_porAt(id)<k&&been.indexOf(id)<0)add(id,'missed');});
     add(v.id,v===last&&!ended?'now':'done',{sinceMs:v.sinceMs,by:v.by,how:v.how,days:v===last?(ended?null:f.days):_porMin0(porDaysBetween(v.sinceMs,end))});
     at=Math.max(at,k);
   });
@@ -494,34 +570,49 @@ function porFirst(a,b){
   const u=f=>f.priority==='urgent'?0:f.priority==='high'?1:2,d=f=>f.days===null?-1:f.days;
   return(b.stuck?1:0)-(a.stuck?1:0)||u(a)-u(b)||d(b)-d(a)||(b.num||0)-(a.num||0);
 }
-function porPieces(f){return f.cut!==null?f.cut:f.ordered||0;}
-// Which live POs a tile or a filter shows: '' = all, a mile, or 'stuck' | 'waiting' | 'urgent' | 'hold'.
-function porShows(f,show){return!show||f.mile.id===show||f.stuck===show||(show==='urgent'&&f.priority==='urgent')||(show==='hold'&&f.held);}
+/* Where the pieces are: {mile: n}. A PO counts once, at its main place; its pieces count where they are recorded. What was sent on or boxed as B-stock has left. */
+function _porWhere(f){
+  const Q=f.qc,id=f.mile.id,o={};
+  if(id==='done'||id==='cancelled')return o;
+  if(Q.cut===null){o[id]=f.ordered||0;return o;}
+  const out=Q.sent+Q.boxed,left=Math.max(0,Q.cut-out);
+  if(id==='qc'){o.qc=Q.whole?Math.max(0,Q.rec-out):left;return o;}                 // a person said QC: all of it is there, counted or not
+  const w=porWords(f.po).slice(-1)[0],from=w&&(id==='dye'||(Q.fullMs!==null&&Q.fullMs<porMs(w.at)))?porMs(w.at):null;   // said after QC had all of it (or garment dye): all moved, only later receipts are at QC
+  const n=l=>_porList(l).reduce((t,e)=>t+(from===null||porMs(e.ts)>from?_porWhole(e.qty)||0:0),0);
+  const at=Math.min(left,Math.max(0,n(f.po.packingReceipts)-n(f.po.stockTransfers)-(from===null?Q.boxed:0)));
+  if(at)o.qc=at;
+  o[id]=left-at;return o;
+}
+function porPieces(f){return f.live?Object.keys(f.at).reduce((t,k)=>t+f.at[k],0):f.cut!==null?f.cut:f.ordered||0;}
+// Which live POs a tile or a filter shows: '' = all, a mile (also one that has only some pieces there), or 'stuck' | 'waiting' | 'urgent' | 'hold'.
+function porShows(f,show){return!show||f.mile.id===show||f.at[show]>0||f.stuck===show||(show==='urgent'&&f.priority==='urgent')||(show==='hold'&&f.held);}
 // One line for each mile of the strip. 'Not clear' only when something is in it.
 function porStrip(live){
   return POR_MILES.map(m=>m.id).filter(id=>id!=='either'&&id!=='done').concat('unknown').map(id=>{
     const r=live.filter(f=>f.mile.id===id);
-    return{id:id,label:porMileLabel(id),n:r.length,pieces:r.reduce((t,f)=>t+porPieces(f),0),stuck:r.filter(f=>f.stuck==='stuck').length,waiting:r.filter(f=>f.stuck==='waiting').length,longest:r.reduce((t,f)=>Math.max(t,f.days||0),0)};
+    return{id:id,label:porMileLabel(id),n:r.length,pieces:live.reduce((t,f)=>t+(f.at[id]||0),0),stuck:r.filter(f=>f.stuck==='stuck').length,waiting:r.filter(f=>f.stuck==='waiting').length,longest:r.reduce((t,f)=>Math.max(t,f.days||0),0)};
   }).filter(m=>m.id!=='unknown'||m.n);
 }
 
 /* ── the model ───────────────────────────────────────────────────────── */
-// Everything the screen shows of one PO. o: {now, noFabricDays, stuckDays, flowSettings}.
+// Everything the screen shows of one PO. o: {now, noFabricDays, stuckDays, flowSettings, lib}.
 function porFull(po,idx,o){
   const O=_porObj(o)?o:{},f=porFacts(po,idx,O),fl=typeof poFlowFloor==='function'?poFlowFloor(f.po):{};   // what New PO wrote. A manager's own mark wins
   f.age=porAge(f,O.now);f.delay=porDelay(f,O);f.needs=porNeeds(f,O);
   f.held=!!f.mark.hold;f.priority=f.mark.priority||fl.priority||'';
-  f.visits=porVisits(f);
+  f.qc=porQc(f.po);f.visits=porVisits(f);
   const v=f.visits[f.visits.length-1],d=v.sinceMs===null||O.now==null?null:porDaysBetween(v.sinceMs,O.now);
   f.mile=Object.assign({label:porMileLabel(v.id)},v);
   f.days=d===null||d<0?null:d;                         // a day after today (a clock behind) gives no number, never a wrong one
   f.stuck=porStuck(v.id,f.days,f.held);
   f.live=porIsLive(f);
+  f.at=_porWhere(f);f.due=porDue(f.po,O.lib);f.next=porNext(f);
   f.place=f.flow||f.live||v.how==='move'?f.mile.label:f.stageLabel;   // an old PO nobody follows keeps the words it always had
   return f;
 }
 // pos: the PO documents. idx: porIndex(). -> {rows, live (in order), old, counts (of old):{view:n}, total, junkPasses}
 function porModel(pos,idx,o){
+  _porDueLib=null;                                    // a product changed in the library is seen at the next draw
   const rows=(Array.isArray(pos)?pos:[]).filter(_porObj).map(po=>porFull(po,idx,o)),old=rows.filter(f=>!f.live),counts={};
   POR_VIEWS.forEach(v=>{counts[v.id]=old.filter(f=>porViewOf(v.id,f)).length;});
   return{rows:rows,live:rows.filter(f=>f.live).sort(porFirst),old:old,counts:counts,total:rows.length,junkPasses:_porObj(idx)&&Array.isArray(idx.junkPasses)?idx.junkPasses.length:0};
@@ -558,6 +649,6 @@ function porSizeTable(po,bundles){
 }
 
 if(typeof module!=='undefined'&&module.exports)module.exports={porIsV2,porFlowFacts,POR_REAL_STAGES,POR_VIEWS,POR_SORTS,POR_GROUPS,POR_DEFAULTS,POR_NEEDS,POR_SIZES,
-  POR_MILES,POR_MOVE_TO,POR_STUCK,POR_OLD_FROM,porMileLabel,porEvents,porVisits,porStuck,porIsLive,porSteps,porFirst,porPieces,porShows,porStrip,porFull,
+  POR_MILES,POR_MOVE_TO,POR_JOBS,POR_STUCK,POR_OLD_FROM,porMileLabel,porWords,porQc,porQcAllow,porDue,porNext,porEvents,porVisits,porStuck,porIsLive,porSteps,porFirst,porPieces,porShows,porStrip,porFull,
   porKey,porStageOf,porDye,porStageLabel,porMs,porDay,porDaysBetween,porIndex,porIndexCached,porFacts,porAge,porDelay,porNeeds,porNeedLabel,
   porViewOf,porMatches,porSort,porGroup,porGroupKey,porModel,porSelect,porSizeTable,_porKeyOwn,_porStageOwn,_porMsOwn,_porDayOwn};

@@ -1313,13 +1313,17 @@
 - Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
 
-## PO Registry as a tracking hub (27 Dec 2026, branch claude/project-thread-bx5iv3, sw v538; NOT pushed)
+## PO Registry as a tracking hub (27 Dec 2026, branch claude/project-thread-bx5iv3, sw v540; NOT pushed)
 ### Goal
 - See in 5 seconds: how many POs are in the chain, in which mile, how many are stuck; find any PO by a part of its name.
 ### Decisions
 - Owner: the registry holds the live POs; older ones are "old news" in their own tab. Tabs: Live, Old POs, Cutting / Issue Registry.
 - Miles: draft, cutting, cut (place not told), printing, embroidery, stitching, garment dye, QC, finished. `currentStage` is not the place: make-live puts every cut PO on `qc`.
-- Place after the cut = the last thing RECORDED (`at`): QC start, a QC receipt, or a person's word in `po.moves`. "Since" = the day it is about.
+- Place after the cut = the last thing RECORDED (`at`): a person's word in `po.moves`, or QC once it has the whole cut (2 %, none under 40). "Start receiving" and part batches move nothing: only their pieces count at QC. Garment dye is ended only by a person.
+- Days count from when it CAME: the same place again keeps its first day; late news (2+ days) has no day pre-picked. Undo = one more entry `{undo:at}`, only the last word.
+- Closed by QC with pieces open = still Live. "Finished" by hand asks when pieces are not counted.
+- Next job (`porDue`): tick > approved extra work > approved tags > 2+ other colours > not known. Only a tick has no "?". Never `embellishment.required`, never a new read.
+- Afnan: after the cut comes printing, embroidery, sublimation (Aqib Sublimation), then stitching. The barcode of the draft is used in every later section: Scan is a visible button.
 - Stuck: 4 days in one mile, garment dye 10. A draft of 7 days is "waiting long", counted apart. On hold is never stuck.
 - Live with no filter opens with "Stuck now" (every stuck PO, Urgent, High, then longest); the mile groups hold the rest. No PO twice.
 - "Where is it now?" for several POs: the day field allows the earliest cut day; each PO is judged on its own cut day and refused in words.
@@ -1331,6 +1335,8 @@
 - js/por-core.js (miles, strip, track, Live or Old), js/po-track.js (new: `potSave`, the panel), js/po-registry.js (rebuilt), js/pos.js (`renderRegistry`, `_poRegTabContent`, `switchPoRegTab`), css/workbench.css, css/main.css, index.html, sw.js.
 - Tests: tests/po-miles.test.js, tests/po-track.test.js (new), po-registry*, por-core, po-flow-*, qc-dept-retire, smoke-layout, smoke-app-phone, rules-emulator-poflow.js.
 ### Gotchas
+- `#main-content:has(>.wb)` loses its padding: the scan bar of the PO page is wrapped so that no `.wb` is a direct child.
+- porStrip pieces are by place of the PIECES, the counts by place of the PO: QC can show 0 POs and 1 piece.
 - Removed: the 7 step progress (`porProgress`, `POR_STEPS`), the view `stale_drafts`, `_porLifecycleHTML`. tests/fixtures/po-legacy-golden.json was written again: only `porProgress_*` (gone) and `porRowHTML_*` (the new row) differ, checked key by key.
 - Refresh reads new-style POs, POs with `moves`, the old ones on Live and the marks. Not the gate passes: fabric given to an OLD-style PO shows after a reload.
 - The search bar sticks under the app's top bar (52 px, phone 48 px); inside Production Ops its scroller is the canvas, so `top:0`.
@@ -1338,5 +1344,6 @@
 ### Done
 - Rules checked in the Firestore emulator with the repo's firestore.rules: `potSave` commits accepted for the three, refused for Kashif, Arfat, QA and signed-out.
 ### Next
-- After the release: Afnan, Ammar or Mustafa say where the 10 cut POs are ("Tick all").
+- After the release: Afnan, Ammar or Mustafa say where the 14 cut POs are ("Tick all").
+- Open: `cancelPO` in js/pos.js (to agree with the other session); New PO's own sublimation tick (other session); the phone's own Back button does not restore the list; the next job from tags needs the Product Library in memory.
 - js/pos.js `_poFlowMainLabel` still builds "Live · Final QC"; it shows only when js/po-registry.js does not load.

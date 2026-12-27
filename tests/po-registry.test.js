@@ -45,6 +45,7 @@ function app(o){
   if(opt.noReg!==true){a.run(src.reg);a.run(src.write);a.run(src.track);}
   a.run('session='+J(opt.session||OWNER));
   a.run(ESC_SRC);
+  a.run('document.scrollingElement={scrollTop:0};getComputedStyle=function(){return{overflowY:""};};');
   a.run('loadData=async function(){};logActivity=async function(){};showToast=function(){};');
   a.run('allPOs='+J(opt.pos||FIX)+';allPasses='+J(opt.passes||PASSES)+';');
   a.run('_posLoadFailed='+J(opt.failed||[])+';_posLoadAt='+(opt.loadAt===undefined?NOW:opt.loadAt)+';');
@@ -67,11 +68,11 @@ async function checks(o){
     out['Old POs: the newest first, a cancelled one last']=J(rowsOf(h))===J(['PO-020','PO-030','PO-050','PO-060','PO-040']);
   }
   {const a=app(Object.assign({},O,{pos:FIX.concat(LIVE)}));const h=a.run('renderRegistry()');
-    out['Live opens first: "Stuck now", then the rest in the order of the chain, no PO twice, no old PO']=J(rowsOf(h))===J(['PO-073','PO-070','PO-009','PO-000','PO-001','PO-071','PO-072'])&&h.indexOf('<h2>Stuck now</h2>')>0&&h.indexOf('<h2>Stuck now</h2>')<h.indexOf('<h2>Draft</h2>');
+    out['Live opens first: "Stuck now", then the rest in the order of the chain, no PO twice, no old PO']=J(rowsOf(h))===J(['PO-073','PO-070','PO-009','PO-000','PO-001','PO-072','PO-071'])&&h.indexOf('<h2>Stuck now</h2>')>0&&h.indexOf('<h2>Stuck now</h2>')<h.indexOf('<h2>Draft</h2>');
     out['Excel and PDF take the same order']=J(a.run('_porCurrentRows().map(f=>f.id)'))===J(rowsOf(h));
     out['a hostile name on a live row is text']=h.indexOf('<svg onload')<0&&h.indexOf('&lt;svg onload=alert(2)&gt;')>=0;
     a.run('window.porShow("cut")');
-    out['a press on a mile leaves only that mile']=J(rowsOf(a.el('por-list').innerHTML))===J(['PO-070','PO-071'])&&!/Stuck now/.test(a.el('por-list').innerHTML);
+    out['a press on a mile leaves only that mile']=J(rowsOf(a.el('por-list').innerHTML))===J(['PO-070','PO-072','PO-071'])&&!/Stuck now/.test(a.el('por-list').innerHTML);
     a.run('window.porShow("cut")');
     out['a second press shows all again']=rowsOf(a.el('por-list').innerHTML).length===7;
     a.run('window.porShow("stuck")');
@@ -117,17 +118,19 @@ module.exports=async function(){
     const a=app({pos:FIX.concat(LIVE)}),h=a.run('renderRegistry()');
     s.ok('the headline: 7 POs, 2 stuck',/7 POs in the chain, 78 pieces/.test(h.replace(/<[^>]+>/g,''))&&/<em>2 stuck<\/em>/.test(h),(/<p class="por-big">[\s\S]*?<\/p>/.exec(h)||[''])[0]);
     s.eq('the draft tile: 2 POs, 1 waiting long',tile(h,'draft').replace(/^.*?>/,'').trim(),'Draft 2 20 pieces 1 waiting long longest 9 days');
-    s.ok('cut and nobody said where: 2, 1 stuck, "Say where"',/not told 2 24 pieces 1 stuck longest 5 days Say where/.test(tile(h,'cut')),tile(h,'cut'));
+    s.ok('cut and nobody said where: 3, 1 stuck, "Say where"; the 5 pieces QC has count at QC',/QC 0 5 pieces/.test(tile(h,'qc'))&&/not told 3 31 pieces 1 stuck longest 5 days Say where/.test(tile(h,'cut')),tile(h,'cut'));
     s.ok('an empty mile stays on the strip',/Printing 0/.test(tile(h,'printing'))&&/Garment dye 0/.test(tile(h,'dye')));
-    s.ok('QC says how many it has',/QC has 5 of 12/.test(rowOf(h,'PO-072')));
+    s.ok('QC says how many it has',/Nobody has said where it went\. QC received 5 of 12/.test(rowOf(h,'PO-072')));
     s.ok('a told place says who and when',/Stitching/.test(rowOf(h,'PO-073'))&&/Ammar/.test(rowOf(h,'PO-073'))&&/6 days/.test(rowOf(h,'PO-073'))&&/>Stuck</.test(rowOf(h,'PO-073')),rowOf(h,'PO-073'));
+    s.ok('the next job, with its reason',/Next: <b>not known<\/b> <span>\(the Product Library is not open/.test(rowOf(h,'PO-070'))&&/Next: <b>Printing\?<\/b> <span>\(from the product&#39;s tags\)/.test(rowOf(app({pos:LIVE,globals:{_plibD:{art:{GST070:{code:'GST070',name:'Tee 70',tags:{method:['Puff print']}}}}}}).run('renderRegistry()'),'PO-070')),rowOf(h,'PO-070'));
+    s.ok('a press on QC shows the PO that has pieces there',(a.run('window.porShow("qc")'),J(rowsOf(a.el('por-list').innerHTML))===J(['PO-072'])));a.run('window.porShow("")');
     s.ok('Urgent is on the row',/Urgent/.test(rowOf(h,'PO-000')));
     s.ok('a draft has no "Where is it now?", a cut PO has',!/por-move/.test(rowOf(h,'PO-009'))&&/Where is it now\?/.test(rowOf(h,'PO-070')));
-    s.ok('a stuck row names its mile, and its mile says how many are above',/<b>Stitching<\/b>/.test(rowOf(h,'PO-073'))&&/<h2>Cut, place not told<\/h2><span class="wb-mute">1 PO, 12 pieces<\/span><span class="wb-mute">and 1 stuck, above/.test(h));
+    s.ok('a stuck row names its mile, and its mile says how many are above',/<b>Stitching<\/b>/.test(rowOf(h,'PO-073'))&&/<h2>Cut, place not told<\/h2><span class="wb-mute">2 POs, 24 pieces<\/span><span class="wb-mute">and 1 stuck, above/.test(h));
     s.ok('Urgent comes before a longer wait',J(rowsOf(app({pos:[po(80,cutAgo(20)),po(81,Object.assign(cutAgo(5),{priority:'urgent',sheetVersion:1}))]}).run('renderRegistry()')))===J(['PO-081','PO-080']));
     s.ok('nothing stuck: no such group',!/Stuck now/.test(app({pos:[LIVE[0],LIVE[3]]}).run('renderRegistry()')));
     a.run('window.porShow("cut");window.porTickAll("cut")');
-    s.ok('Tick all offers one word for all of them',/2 POs picked/.test(a.el('por-pick').innerHTML)&&/Where are they now\?/.test(a.el('por-pick').innerHTML));
+    s.ok('Tick all offers one word for all of them',/3 POs picked/.test(a.el('por-pick').innerHTML)&&/Where are they now\?/.test(a.el('por-pick').innerHTML));
     a.run('window.switchPoRegTab("old")');
     s.eq('another tab forgets the ticks',J(a.run('_porState.ticks')),'{}');
     s.ok('no em dash on the screen',h.replace(/<[^>]+>/g,' ').indexOf('\u2014')<0);
@@ -184,6 +187,35 @@ module.exports=async function(){
     const sels=blk.replace(/@media[^{]*\{/g,'').split('}').map(x=>x.split('{')[0].trim()).filter(Boolean);
     s.ok('every selector is .por- prefixed ('+sels.length+')',sels.length>15&&sels.every(x=>x.split(',').every(p=>/\.por-/.test(p))),J(sels.filter(x=>!x.split(',').every(p=>/\.por-/.test(p)))));
   }
+  s.section('the PO page after a move, the next job, Undo');
+  {
+    const day=n=>new Date(NOW-n*DAY+5*3600000).toISOString().slice(0,10),old=po(75,{moves:[{to:'stitching',day:day(1),at:NOW-DAY,by:'afnan',byName:'Afnan'}]}),h=app({pos:[old]}).run('porDetailBodyHTML(allPOs[0])'),h0=app({pos:[po(75)]}).run('porDetailBodyHTML(allPOs[0])');
+    const det=(/<details class="card por-card"><summary class="card-title">Old records, from before somebody said where it is<\/summary>[\s\S]*?<\/details>/.exec(h)||[''])[0];
+    s.ok('an old PO that was moved: its old stages are closed away and mark no "now"',!!det&&!/ cur"|>now</i.test(det)&&!/Old stage list/.test(h)&&/At Stitching since/.test(h)&&/cut pieces not entered/.test(h)&&!/not cut yet/.test(h)&&/not cut yet/.test(h0),det.slice(0,500));
+    s.ok('an old PO nobody moved keeps its list',/Old stage list/.test(h0));
+    s.ok('the last word can be taken back on the PO page',/id="por-u-PO-075"[^>]*>Undo: Stitching, told by Afnan</.test(h)&&!/id="por-u-/.test(h0));
+    s.ok('not by a person who cannot say where it is',!/id="por-u-/.test(app({pos:[old],session:{uid:'u2',name:'U',u:'uzaib',role:'manager',canPO:true}}).run('porDetailBodyHTML(allPOs[0])')));
+    const shut=Object.assign(cutAgo(9),{currentStage:'completed',qcReconClosedAt:NOW-DAY,packingReceipts:[{size:'M',qty:11,ts:new Date(NOW-2*DAY).toISOString()}],qcDispositions:[{size:'M',kind:'passed',qty:6,ts:1},{size:'M',kind:'rafu',qty:2,ts:1}],stockTransfers:[{size:'M',qty:5,ts:new Date(NOW-DAY).toISOString()}]});
+    const c=app({pos:[po(76,shut)]}).run('renderRegistry()');
+    s.ok('closed by QC with pieces open: Live, with one plain line',/QC closed it [^<]*\. Still open: 3 to sort, 2 in repair, 1 ready, not sent\. 1 not received/.test(rowOf(c,'PO-076')),rowOf(c,'PO-076').replace(/<[^>]+>/g,' ').slice(0,600));
+    s.ok('no dash that is an em dash on these screens',!/\u2014/.test(h+c));
+  }
+  s.section('Scan');
+  {
+    const a=app({pos:FIX.concat(LIVE)}),E=[];a.ctx.__open=E;a.ctx.__said=[];
+    s.ok('Scan is on the list and on the PO page',/id="por-scan-b"[^>]*>Scan</.test(a.run('renderRegistry()'))&&/id="por-scan"/.test(a.run('porDetailBodyHTML(allPOs[0])')));
+    a.run('window.openPODetail=fb=>{__open.push(fb);};showToast=m=>{__said.push(m);};');
+    let T=1000;const keys=(txt,gap,target,o)=>{const e={target:target||{tagName:'BODY'},stopped:0,preventDefault(){this.stopped++;},stopPropagation(){}};for(const k of [...txt,'Enter']){T+=gap;a.ctx.__e=Object.assign(e,{key:k,timeStamp:T},o);a.run('_porScanKey(__e)');}T+=5000;return e;};
+    const opened=(...x)=>{E.length=0;const e=keys(...x);return E.join()+(e.stopped?'!':'');};
+    s.ok('two in a row, with the cursor nowhere: both open',opened('PO-070',8)==='PO-070!'&&opened('071',8)==='PO-071!');
+    s.ok('the cursor on a button: the PO opens, the button is not pressed',opened('PO-070',8,{tagName:'BUTTON'})==='PO-070!');
+    s.ok('typing slowly is no scan; a scan into another field is left alone',opened('PO-070',250)===''&&opened('PO-070',8,{tagName:'INPUT',type:'text',id:'x'})===''&&opened('PO-070',8,{tagName:'TEXTAREA'})==='');
+    s.ok('into the search box and the scan box: opens',opened('PO-070',8,{tagName:'INPUT',type:'search',id:'por-q',select(){}})==='PO-070!'&&opened('PO-070',8,{tagName:'INPUT',type:'text',id:'por-scan',select(){}})==='PO-070!');
+    s.ok('a number that is not on file is said',opened('PO-999',8)==='!'&&/PO-999 is not on file/.test(a.ctx.__said.join()));
+    s.ok('letters that are no PO number do nothing',opened('hello',8)==='');
+  }
+  s.section('a PO opens at its top');
+  {const a=app({pos:FIX});a.run('document.getElementById("main-content").scrollTop=900;renderDetailPage=function(){};window.openPODetail("PO-001")');s.ok('the page scrolls back to the top',a.el('main-content').scrollTop===0);}
   s.section('wiring');
   {
     const IX=read('index.html'),SW=read('sw.js');
