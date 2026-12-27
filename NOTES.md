@@ -1337,7 +1337,7 @@
 ### Gotchas
 - `#main-content:has(>.wb)` loses its padding: the scan bar of the PO page is wrapped so that no `.wb` is a direct child.
 - porStrip pieces are by place of the PIECES, the counts by place of the PO: QC can show 0 POs and 1 piece.
-- Removed: the 7 step progress (`porProgress`, `POR_STEPS`), the view `stale_drafts`, `_porLifecycleHTML`. tests/fixtures/po-legacy-golden.json was written again: only `porProgress_*` (gone) and `porRowHTML_*` (the new row) differ, checked key by key.
+- Removed: the 7 step progress (`porProgress`, `POR_STEPS`), the view `stale_drafts`, `_porLifecycleHTML`. tests/fixtures/po-legacy-golden.json was written again: only `porProgress_*` (gone) and `porRowHTML_*` (the new row) differ, checked key by key. Written again for the QC and next-job rules (v540): only `porRowHTML_*` differ (a part receipt no longer means QC, no guessed embroidery or dye steps, one full stop).
 - Refresh reads new-style POs, POs with `moves`, the old ones on Live and the marks. Not the gate passes: fabric given to an OLD-style PO shows after a reload.
 - The search bar sticks under the app's top bar (52 px, phone 48 px); inside Production Ops its scroller is the canvas, so `top:0`.
 - tests/smoke-layout.js now links css/workbench.css too and skips what is inside a closed `<details>`.
