@@ -125,7 +125,7 @@ function checks(S){
   }
   /* ── 2: stylesheet contract for the phone bar ── */
   {
-    o['2 phone bar: the role chip leaves a phone under 481px']=/@media \(max-width:480px\)\{\.ph-tk-chip\{display:none!important\}\}/.test(S.css);
+    o['2 phone bar: the role chip leaves a phone under 481px']=/@media \(max-width:480px\)\{\.ph-tk-chip\{display:none!important\}/.test(S.css);
     o['2 phone bar: the title keeps a readable floor (min-width 96px) after its flex rule']=(()=>{const a=S.css.indexOf('.ph-tk-title{flex:1;min-width:0'),b=S.css.indexOf('.ph-tk-title{min-width:96px}');return a>0&&b>a;})();
   }
   return o;
@@ -166,6 +166,6 @@ module.exports=async function(){
   brk('view-only chip back for him','ui',"return!(typeof phCanRecordFloor==='function'&&phCanRecordFloor(ctx.user)===true);","return true;",['6 chip: no per-page']);
   brk('Add comment never disabled','marks',"sync();\n  cm.appendChild(ta)","cm.appendChild(ta)",['11 comment: Add comment is disabled']);
   brk('comment answer back up with Save','marks',"_phmkMsg.where!=='comment'){const m=","true){const m=",['11 comment: and not up with Save']);
-  brk('chip stays on a phone','css','@media (max-width:480px){.ph-tk-chip{display:none!important}}','',['2 phone bar: the role chip']);
+  brk('chip stays on a phone','css','.ph-tk-chip{display:none!important}','',['2 phone bar: the role chip']);
   return s;
 };

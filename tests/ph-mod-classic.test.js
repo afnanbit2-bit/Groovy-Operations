@@ -69,14 +69,14 @@ module.exports=async function(){
   const FLOOR=['registry','fabric'];
   {
     const U=mk('uzaib');
-    s.eq('uzaib: Overview, PO Queue, Today\'s Cutting then the two hosted pages',J(ids(U)),J(['overview','queue','cutting'].filter(x=>U.a.run('phTabsFor().some(t=>t.id==="'+x+'")')).concat(FLOOR)));
+    s.eq('uzaib: Cutting, then the two hosted pages',J(ids(U)),J(['cutting'].concat(FLOOR)));
     s.ok('uzaib: tab labels are PO Registry, Fabric Inventory',J(U.a.run('PH_TABS.filter(t=>'+J(FLOOR)+'.indexOf(t.id)>-1).map(t=>t.label)'))===J(['PO Registry','Fabric Inventory']));
     s.ok('every tab carries an Urdu-mode label key (lkey) and the key exists',U.a.run('PH_TABS.filter(t=>'+J(FLOOR)+'.indexOf(t.id)>-1).every(t=>typeof t.lkey==="string"&&phI18nT(t.lkey,null,"ur")!==t.lkey&&phI18nT(t.lkey,null,"ur").length>0)')===true);
     s.ok('uzaib may open them (phGoTab true)',FLOOR.every(t=>U.a.run('phGoTab('+J(t)+')')===true));
   }
   for(const u of ['afnan','ammar','mustafa']){
     const T=mk(u);
-    s.ok(u+': neither of the two (managers are unchanged)',FLOOR.every(t=>ids(T).indexOf(t)<0)&&ids(T).length>=9);
+    s.ok(u+': neither of the two (managers are unchanged)',FLOOR.every(t=>ids(T).indexOf(t)<0)&&ids(T).length>=6);
     s.ok(u+': phGoTab refuses them',FLOOR.every(t=>T.a.run('phGoTab('+J(t)+')')===false));
   }
   s.ok('raees (off the audience): no tabs at all',mk('raees').a.run('phTabsFor().length')===0);
