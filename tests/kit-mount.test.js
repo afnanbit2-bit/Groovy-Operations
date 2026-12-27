@@ -18,7 +18,7 @@ const src = read('js/kit-mount.js');
 /* kit-mount.js in a vm with a tiny page: a fetch the test controls, a head that records what is appended, a host element. */
 function world(opts) {
   opts = opts || {};
-  const log = { appended: [], mounts: [], unmounts: [], fallbacks: 0, fetches: [] };
+  const log = { appended: [], mounts: [], unmounts: [], fallbacks: 0, fetches: [], warms: 0, intervals: [], cleared: 0 };
   const mkEl = tag => {
     const el = { tag, attrs: {}, isConnected: true, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] === undefined ? null : this.attrs[k]; }, remove() { this.removed = true; } };
     return el;
@@ -26,6 +26,7 @@ function world(opts) {
   const sandbox = {
     console: { warn() {}, error() {}, log() {} },
     setTimeout, clearTimeout, Promise,
+    setInterval: (fn, ms) => { log.intervals.push({ fn, ms }); return log.intervals.length; }, clearInterval: () => { log.cleared++; },
     session: opts.session === undefined ? { u: 'ammar' } : opts.session,
     document: {
       documentElement: mkEl('html'),
@@ -38,11 +39,11 @@ function world(opts) {
     getDoc: ref => { log.switchReads = (log.switchReads || []).concat(ref.col + '/' + ref.id); if (opts.switchFails) return Promise.reject(new Error('permission-denied')); if (opts.switchHangs) return new Promise(() => {}); return Promise.resolve({ exists: () => !!opts.switchDoc, data: () => opts.switchDoc }); },
     localStorage: (() => { const m = Object.assign({}, opts.storage || {}); return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, _m: m }; })(),
   };
-  const kit = { mount(host, screen, props, onError) { log.mounts.push({ host, screen, props, onError }); }, unmount(host) { log.unmounts.push(host); } };
+  const kit = { mount(host, screen, props, onError) { log.mounts.push({ host, screen, props, onError }); }, unmount(host) { log.unmounts.push(host); }, warm() { log.warms++; } };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
-  vm.runInContext(src + '\n;this.api={kitWarm,KIT_PILOT_USERS,KIT_PILOT_SCREENS,kitStats,kitSwitchOff,kitEnabled,kitManifestOk,kitMount,kitUnmount};', sandbox);
-  return { api: sandbox.api, log, sandbox, host: Object.assign(mkEl('div'), {}) };
+  vm.runInContext(src + '\n;this.api={kitWarm,KIT_PILOT_USERS,KIT_PILOT_SCREENS,kitStats,kitSwitchOff,kitEnabled,kitManifestOk,kitMount,kitUnmount,kitLoad};', sandbox);
+  return { api: sandbox.api, log, sandbox, opts, host: Object.assign(mkEl('div'), {}) };
 }
 
 module.exports = async function () {
@@ -153,9 +154,32 @@ module.exports = async function () {
 
   s.section('3c warm-up (listed people only)');
   { const w = world(); s.ok('both lists empty: no warm-up (the unlisted never fetch anything)', (await w.api.kitWarm()) === false && w.log.fetches.length === 0); }
-  { const w = world(); w.api.KIT_PILOT_SCREENS['ProdOps:overview'] = ['ammar']; const ok = await w.api.kitWarm();
-    s.ok('a listed user: the manifest then the two hashed files, nothing added to the page', ok === true && w.log.fetches.join() === '/kit/manifest.json,/kit/kit-AbC123.js,/kit/kit-XyZ789.css' && w.log.appended.length === 0);
-    s.ok('only once per page', (await w.api.kitWarm()) === false && w.log.fetches.length === 3); }
+  { const w = world(); w.api.KIT_PILOT_SCREENS['ProdOps:overview'] = ['ammar']; w.api.KIT_PILOT_USERS.push('ammar'); const ok = await w.api.kitWarm();
+    s.ok('a listed user: the manifest then the two hashed files', ok === true && w.log.fetches.join() === '/kit/manifest.json,/kit/kit-AbC123.js,/kit/kit-XyZ789.css');
+    s.ok('the switch says "on": the stylesheet and script are added now (early boot), from the manifest already read (no second manifest fetch)', w.log.appended.length === 2 && w.log.appended[0].tag === 'link' && w.log.appended[1].tag === 'script' && w.log.fetches.filter(f => f === '/kit/manifest.json').length === 1 && w.log.switchReads.length === 1);
+    await new Promise(r => setTimeout(r, 450));
+    s.ok('nothing is mounted by the warm-up; the kit is asked once for its dry run (idle)', w.log.mounts.length === 0 && w.log.warms === 1);
+    s.eq('the answer is kept fresh: one timer of 15 s', w.log.intervals.map(i => i.ms).join(), '15000');
+    const reads = w.log.switchReads.length; const appended = w.log.appended.length; const fetches = w.log.fetches.length;
+    let fb = 0; const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    s.ok('the first screen then mounts at once: no second script, no manifest, no switch read (all already there)', r === true && fb === 0 && w.log.mounts.length === 1 && w.log.appended.length === appended && w.log.fetches.length === fetches && w.log.switchReads.length === reads);
+    s.ok('only once per page', (await w.api.kitWarm()) === false && w.log.fetches.length === 3);
+    // the timer: re-reads the switch; a failed re-read never replaces a good answer; stops when nobody is listed any more
+    w.log.intervals[0].fn(); await new Promise(r => setTimeout(r, 20));
+    s.eq('the timer re-reads the switch', w.log.switchReads.length, reads + 1);
+    w.opts.switchFails = true; w.log.intervals[0].fn(); await new Promise(r => setTimeout(r, 20));
+    const before = w.log.switchReads.length; const r2 = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    s.ok('a failed re-read keeps the last good answer: the screen still mounts without another read', r2 === true && fb === 0 && w.log.switchReads.length === before);
+    w.api.KIT_PILOT_SCREENS['ProdOps:overview'] = []; w.api.KIT_PILOT_USERS.length = 0; w.log.intervals[0].fn();
+    s.eq('nobody listed any more: the timer stops', w.log.cleared, 1); }
+  { const w = world({ switchDoc: { off: true } }); w.api.KIT_PILOT_USERS.push('ammar'); const ok = await w.api.kitWarm(); await new Promise(r => setTimeout(r, 450));
+    s.ok('switched off: the files are cached but NOTHING is added to the page, no timer, no dry run', ok === true && w.log.appended.length === 0 && w.log.intervals.length === 0 && w.log.warms === 0); }
+  { const w = world({ switchFails: true }); w.api.KIT_PILOT_USERS.push('ammar'); await w.api.kitWarm(); await new Promise(r => setTimeout(r, 450));
+    s.ok('switch unreadable: nothing added, no timer', w.log.appended.length === 0 && w.log.intervals.length === 0 && w.log.warms === 0); }
+  { const w = world({ scriptFails: true }); w.api.KIT_PILOT_USERS.push('ammar'); const ok = await w.api.kitWarm(); await new Promise(r => setTimeout(r, 450));
+    s.ok('the early script fails to load: never throws, nothing mounted, no dry run; the screen then loads it as before', ok === true && w.log.mounts.length === 0 && w.log.warms === 0); }
+  { const w = world(); w.api.KIT_PILOT_USERS.push('ammar'); await w.api.kitWarm(); await w.api.kitMount(w.host, 'KitCheck', {}, () => {}); w.sandbox.window.GRVYKit = undefined;
+    s.ok('the dry run is guarded: a kit without warm() or a throwing warm() is ignored', /try \{ if \(kit && typeof kit\.warm === 'function'\) kit\.warm\(\); \} catch/.test(src)); }
   { const w = world({ storage: { grvy_kit_off: '1' } }); w.api.KIT_PILOT_USERS.push('ammar'); s.ok('device switch off: no warm-up', (await w.api.kitWarm()) === false && w.log.fetches.length === 0); }
   { const w = world({ manifest: { js: 'x.js' } }); w.api.KIT_PILOT_USERS.push('ammar'); s.ok('a bad manifest: nothing else fetched, never throws', (await w.api.kitWarm()) === false && w.log.fetches.length === 1); }
   { const w = world({ fetchFails: true }); w.api.KIT_PILOT_USERS.push('ammar'); s.ok('network down: resolves false, never throws', (await w.api.kitWarm()) === false); }

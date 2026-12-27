@@ -18,6 +18,11 @@ npm run typecheck && npm run lint
   next mount (an answer is reused for 20 s). An absent document, or `off` not true = on. If the document cannot be read within 4 s the old screen is drawn. One
   device can be switched off with `localStorage.grvy_kit_off = '1'`. Counters (`mounts`, `fallbacks` = load or render errors, `switchedOff`, `switchUnreadable`, `lastLoadMs`, `lastFallback`) are kept on the
   device in `localStorage.grvy_kit_stats` (read with `kitStats()` in the console) and are never sent anywhere.
+- **Early boot (speed).** For people on a pilot list only, a few seconds after sign-in `kitWarm()` (js/kit-mount.js) fetches the two hashed files into the browser cache,
+  reads the off-switch and, only if it says "on", adds the stylesheet and script to the page and calls `GRVYKit.warm()` once when the browser is idle: a made-up Overview
+  (`src/screens/prodops-warm.ts`, typed as `ProdVm`) is drawn into an element that is never attached, then removed, so the browser has already compiled the components the
+  real screen uses. The off-switch answer is re-read every 15 s while the page is visible (one small read each), so opening a screen never waits for the network.
+  Nothing is mounted by this. If it fails, nothing changes: the screen loads the kit as before. Numbers and what each step bought: project notes `speed-round-2.md`.
 - **CSS isolation.** The old app has global CSS. `scripts/scope-css.mjs` (a PostCSS step) prefixes every selector with `.grvy-kit`,
   flattens Tailwind's `@layer`s (an unlayered old rule beats any layered rule, so the kit wins on scoped specificity instead) and renames
   keyframes. `scripts/check-scope.mjs` fails the build if any selector escapes or a keyframe name clashes with `css/`.

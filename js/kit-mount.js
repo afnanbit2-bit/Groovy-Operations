@@ -14,6 +14,12 @@
    cache /kit/ (like /hrm/): offline, the kit does not load and the old screen shows. Roll back, no deploy: set settings/kit_pilot {off:true} (owners, Firebase Console) = every
    kit screen draws the old screen on its next mount; or localStorage grvy_kit_off='1' on one device. Roll back with a deploy: empty the lists.
 
+   Early boot (listed people only, a few seconds after sign-in; kitWarm / kitBoot below): the two hashed files are fetched into the browser cache, then the
+   off-switch is read, and ONLY if it says "on" the stylesheet and script are added to the page (nothing is mounted or drawn) and the kit draws one made-up
+   screen off the page (GRVYKit.warm) so the real first draw is not the first run of that code. The switch answer is re-read every 15 s while the page is
+   visible, so a screen never waits for the network at the moment it opens; "off" still reaches a screen within about 20 s plus the next navigation, and an
+   "off" answer means the script is never added. Everyone not on a list: nothing runs, loads or fetches.
+
    The kit's CSS is scoped to .grvy-kit (the host element), so it cannot restyle the old page. The host gets data-theme from
    <html data-theme> and follows it while mounted. One React root per host; no state is shared between screens. */
 
@@ -64,15 +70,15 @@ function kitStats() { try { return JSON.parse(localStorage.getItem(KIT_STATS_KEY
    next mount. Only a signed-in user already on a pilot list reaches this read (kitMount asks only when kitEnabled() was true). If the answer cannot be read
    in KIT_SWITCH_MS (offline, denied, slow) the old screen is drawn: unknown means off. Answers: false = on, true = switched off, 'unknown'. */
 let _kitSwitch = null;   // { at, off } the last answer
-function kitSwitchOff() {
-  if (_kitSwitch && Date.now() - _kitSwitch.at < KIT_SWITCH_TTL) return Promise.resolve(_kitSwitch.off);
+function kitSwitchOff(force) {
+  if (!force && _kitSwitch && Date.now() - _kitSwitch.at < KIT_SWITCH_TTL) return Promise.resolve(_kitSwitch.off);
   if (typeof getDoc !== 'function' || typeof doc !== 'function' || typeof db === 'undefined') return Promise.resolve('unknown');
   const read = Promise.resolve().then(() => getDoc(doc(db, 'settings', 'kit_pilot'))).then(snap => {
     const d = snap && snap.exists && snap.exists() ? snap.data() : null;
     return !!(d && d.off === true);
   });
   const limit = new Promise(res => setTimeout(() => res('unknown'), KIT_SWITCH_MS));
-  return Promise.race([read, limit]).catch(() => 'unknown').then(off => { _kitSwitch = { at: Date.now(), off }; return off; });
+  return Promise.race([read, limit]).catch(() => 'unknown').then(off => { if (!(force && off === 'unknown')) _kitSwitch = { at: Date.now(), off }; return off; });   // a failed re-read never replaces a good answer
 }
 
 let _kitLoading = null;      // the one load in flight, or the finished one
@@ -101,11 +107,10 @@ function kitManifestOk(m) {
   return !!m && /^kit-[A-Za-z0-9_-]+\.js$/.test(m.js || '') && /^kit-[A-Za-z0-9_-]+\.css$/.test(m.css || '') && m.global === 'GRVYKit';
 }
 
-function kitLoad(gate) {   // gate (optional): a promise the script and stylesheet wait for; if it rejects nothing is added to the page
+function kitLoad(gate, manifest) {   // gate (optional): a promise the script and stylesheet wait for; if it rejects nothing is added to the page. manifest (optional): one just read by the warm-up
   if (_kitLoading) return _kitLoading;
   if (typeof window !== 'undefined' && window.GRVYKit && typeof window.GRVYKit.mount === 'function') return (_kitLoading = Promise.resolve(window.GRVYKit));
-  const p = fetch('/kit/manifest.json', { cache: 'no-store' })
-    .then(r => { if (!r.ok) throw new Error('kit manifest ' + r.status); return r.json(); })
+  const p = (manifest ? Promise.resolve(manifest) : fetch('/kit/manifest.json', { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('kit manifest ' + r.status); return r.json(); }))
     .then(m => {
       if (!kitManifestOk(m)) throw new Error('kit manifest has an unexpected shape');
       return Promise.resolve(gate).then(() => new Promise((resolve, reject) => {
@@ -208,7 +213,34 @@ function kitWarm() {
   _kitWarmed = true;
   return fetch('/kit/manifest.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(m => {
     if (!kitManifestOk(m)) return false;
-    return Promise.all(['/kit/' + m.js, '/kit/' + m.css].map(u => fetch(u, { priority: 'low' }).then(r => r.arrayBuffer()))).then(() => true);
+    return Promise.all(['/kit/' + m.js, '/kit/' + m.css].map(u => fetch(u, { priority: 'low' }).then(r => r.arrayBuffer()))).then(() => kitBoot(m)).then(() => true);
+  }).catch(() => false);
+}
+/* Early boot (listed people only): once the files are in the cache AND the off-switch says "on", the script and stylesheet are added now, while the phone
+   is idle, so the first screen only has to mount (no script to run in the open's critical path). Nothing is mounted or drawn here. The switch answer is
+   re-read every KIT_REFRESH_MS while the page is visible, so it is never older than KIT_SWITCH_TTL when a screen asks and a mount does not wait for the network;
+   switching off still reaches a screen within about 20 s plus the next navigation. If anything fails, nothing changes: the screen loads the kit as before. */
+const KIT_REFRESH_MS = 15000;
+let _kitRefresh = null;
+function kitKeepFresh() {
+  if (_kitRefresh || typeof setInterval !== 'function') return;
+  _kitRefresh = setInterval(() => {
+    if (!kitListed() || kitDeviceOff()) { clearInterval(_kitRefresh); _kitRefresh = null; return; }
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    kitSwitchOff(true).catch(() => {});
+  }, KIT_REFRESH_MS);
+}
+function kitBoot(m) {
+  return kitSwitchOff().then(off => {
+    if (off !== false) return false;
+    kitKeepFresh();
+    return kitLoad(null, m).then(kit => {
+      // a dry run of the screen off the page, when the browser is idle: the first real draw is then not the first run of that code
+      const run = () => { try { if (kit && typeof kit.warm === 'function') kit.warm(); } catch (e) { /* a warm-up never breaks anything */ } };
+      const ric = typeof window !== 'undefined' ? window['requestIdleCallback'] : null;
+      if (typeof ric === 'function') ric.call(window, run, { timeout: 2000 }); else setTimeout(run, 300);
+      return true;
+    }, () => false);
   }).catch(() => false);
 }
 if ((KIT_PILOT_USERS.length || Object.keys(KIT_PILOT_SCREENS).length) && typeof setInterval === 'function') {

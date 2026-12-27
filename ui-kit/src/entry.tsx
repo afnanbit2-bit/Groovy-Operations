@@ -10,6 +10,7 @@ import OrderLookup from '@/screens/OrderLookup'
 import StoreRoom from '@/screens/StoreRoom'
 import FabricInventory from '@/screens/FabricInventory'
 import ProdOps from '@/screens/ProdOps'
+import { warmVm } from '@/screens/prodops-warm'
 import { KitContainer } from '@/lib/container'
 
 // The kit's whole public surface, exposed as the global GRVYKit (a classic script, like the rest of the app).
@@ -39,6 +40,20 @@ export function mount(host: HTMLElement, screen: string, props?: Record<string, 
   let root = roots.get(host)
   if (!root) { root = createRoot(host); roots.set(host, root) }
   root.render(<KitContainer.Provider value={host}><Guard onError={onError}><Screen {...(props || {})} /></Guard></KitContainer.Provider>)
+}
+
+// Idle-time dry run (called by js/kit-mount.js a few seconds after sign-in, for listed people only): draws a made-up screen into an element that is never
+// attached to the page and removes it again, so the browser has already compiled the components the real screen uses. Shows nothing, sends nothing.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const WARM: Record<string, () => Record<string, any>> = { ProdOps: () => ({ vm: warmVm, actions: new Proxy({}, { get: () => () => false }) }) }
+export function warm() {
+  for (const name of Object.keys(WARM)) {
+    const Screen = SCREENS[name]
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    root.render(<KitContainer.Provider value={host}><Guard><Screen {...WARM[name]()} /></Guard></KitContainer.Provider>)
+    setTimeout(() => root.unmount(), 500)
+  }
 }
 
 export function unmount(host: HTMLElement) {
