@@ -8,8 +8,8 @@
 import { ppolIsLegacy } from './ppol'
 import { plnClean, PLN_REASON_MAX } from './loans'
 
-/** 26 Dec 2026: Mustafa's terms edit needs the loans rules patch (hrm/loan-terms-rules). Keep false until it is published, then set true: until then only owners see the fields. */
-export const LOAN_TERMS_FOR_MUSTAFA = false
+/** 27 Dec 2026: Mustafa's terms edit needs the loans rules patch (rules-publish run 20261227-1030utc-ammar-loan-terms). Set true only once that is live. */
+export const LOAN_TERMS_FOR_MUSTAFA = true
 export type LoanEditKind = 'figures' | 'text' | 'terms' | null
 /** owner = true: an owner may also correct the installment, months and what is still owed on an ACTIVE or PAUSED loan ('terms'); everyone else gets 'text'. */
 export function loanEditKind(l: { status?: unknown } | null | undefined, owner = false): LoanEditKind {

@@ -4,12 +4,23 @@
    window by the bootstrap module in index.html before __bootApp() runs.
    Code is byte-identical to the original single-file index.html. */
 
+// The rows the new-look Activity screen shows: what the old page showed (same 150 rows), plus each row's type and watched flag from
+// this file's own _monitorCategorize / _monitorIsWatched. Plain data in, plain data out; nothing is written.
+function _activityKitModel(docs){
+  return{now:Date.now(),rows:docs.map(d=>{
+    const a=d.data();
+    const c=_monitorCategorize(a.action);
+    return{id:d.id,user:a.user||'?',action:a.action||'',detail:a.detail||'',ts:a.ts||0,dateText:a.date||'',typeKey:c.key,typeLabel:c.label,watched:_monitorIsWatched(a)};
+  })};
+}
+
 async function loadActivity(){
   const m=document.getElementById('main-content');
   m.innerHTML='<div class="page-head"><div class="page-title">Activity Log</div></div>'+gvLoaderSection('Loading');
   try{
     const snap=await getDocs(query(collection(db,'activity'),orderBy('ts','desc'),limit(150)));
     const items=snap.docs.map(d=>d.data());
+    const drawOld=()=>{
     m.innerHTML=`<div class="page-head"><div class="page-title">Activity Log</div><div class="page-sub">${items.length} recent actions</div></div>
     <div class="card">${items.length?items.map(a=>`<div style="display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)">
       <div style="width:28px;height:28px;border-radius:50%;background:var(--dark);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--on-dark);flex-shrink:0">${(a.user||'?')[0].toUpperCase()}</div>
@@ -18,6 +29,14 @@ async function loadActivity(){
         <div style="font-size:11px;color:var(--muted);margin-top:1px">${a.ts?new Date(a.ts).toLocaleString('en-GB'):a.date||''}</div>
       </div></div>`).join(''):'<div class="empty">No activity yet.</div>'}
     </div><div style="height:80px"></div>`;
+    };
+    // New look (ui-kit/src/screens/Activity.tsx), behind the per-user flag in js/kit-mount.js: same rows, same query, read-only.
+    // Flag off (everyone today) or the kit fails to load / throws: drawOld() runs, byte for byte the page above.
+    if(typeof kitEnabled==='function'&&kitEnabled()){
+      m.innerHTML='<div id="activity-kit-host"></div>';
+      const host=document.getElementById('activity-kit-host');
+      kitMount(host,'Activity',{vm:_activityKitModel(snap.docs)},()=>{if(host.isConnected!==false)drawOld();});
+    }else drawOld();
   }catch(e){m.innerHTML=`<div class="empty">Error: ${e.message}</div>`;}
 }
 
@@ -155,11 +174,26 @@ async function loadMonitor(){
     _monitorPerson=null;
     _monitorExpanded=new Set();
     _monitorAuthExpanded=false;
-    _renderMonitorPage();
+    // New look (ui-kit/src/screens/Monitor.tsx), behind the per-user flag in js/kit-mount.js: the same fetched rows, read-only.
+    // Flag off (everyone today) or the kit fails to load / throws: _renderMonitorPage() draws today's page, unchanged.
+    if(typeof kitEnabled==='function'&&kitEnabled()){
+      m.innerHTML='<div id="monitor-kit-host"></div>';
+      const host=document.getElementById('monitor-kit-host');
+      kitMount(host,'Monitor',{vm:_monitorKitModel()},()=>{if(host.isConnected!==false)_renderMonitorPage();});
+    }else _renderMonitorPage();
   }catch(e){
     const timedOut=e&&e.message==='timeout';
     m.innerHTML=`<div class="empty">${timedOut?'Taking too long to load. If another Groovy Ops tab/window is open, close it and try again.':'Error: '+_monitorEsc(e.message)}<div style="margin-top:12px"><button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.loadMonitor()">Retry</button></div></div>`;
   }
+}
+
+// The rows the new-look Monitor shows: the rows loadMonitor() just fetched (same query, same limit), each with its category, watched flag
+// and role tier decided by this file's own _monitorCategorize / _monitorIsWatched / _monitorRoleTier. Plain data; nothing is written.
+function _monitorKitModel(){
+  return{now:Date.now(),fetchLimit:_MONITOR_FETCH_LIMIT,watchLabel:_monitorWatchLabel(),
+    cats:_MONITOR_CATEGORIES.map(c=>({key:c.key,label:c.label})),
+    rows:_monitorItems.map(a=>{const c=_monitorCategorize(a.action);
+      return{id:a._id,user:a.user||'',u:a.u||'',action:a.action||'',detail:a.detail||'',ts:a.ts,dateText:a.date||'',typeKey:c.key,typeLabel:c.label,watched:_monitorIsWatched(a),tier:_monitorRoleTier(a.user,a.u)};})};
 }
 
 function _monitorRangeMs(){

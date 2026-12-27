@@ -684,7 +684,7 @@ module.exports=async function(){
     s.ok('Users page: the entry point exists for an owner',/Production data/.test(boot(OWNER_A).app.run('pbUsersEntry()'))&&/window\.pbOpen\(\)/.test(boot(OWNER_A).app.run('pbUsersEntry()')));
     const auth=fs.readFileSync(path.join(ROOT,'js/auth.js'),'utf8');
     s.ok('renderUsers calls it behind typeof (a build without the module renders as before)',/\$\{typeof pbUsersEntry==='function'\?pbUsersEntry\(\):''\}/.test(auth));
-    s.eq('…and it is the ONLY mention of the module in js/auth.js',(auth.match(/pbUsersEntry|prod-backup|pbOpen/g)||[]).length,2);
+    s.eq('…and the only mentions of the module in js/auth.js are that call (2) and the new-look Users screen\'s backup flag (2) and button (1)',(auth.match(/pbUsersEntry|prod-backup|pbOpen/g)||[]).length,5);
     let renders=null;
     try{
       const a=loadApp({files:['js/auth.js','js/prod-backup.js'],session:OWNER_A,globals:STAGES_G});
