@@ -25,7 +25,7 @@ function _plibUsed(M){
   Object.keys(fab).forEach(k=>{fab[k].t=top(names[k])[0];});
   return M.used={fab,sizes,vend,top};
 }
-const _PLIB_COMBO=[[],['printing'],['embroidery'],['dye'],['printing','embroidery'],['printing','dye'],['embroidery','dye'],['printing','embroidery','dye']];
+const _PLIB_COMBO=[[],['printing'],['embroidery'],['dye'],['printing','embroidery'],['printing','dye'],['embroidery','dye'],['printing','embroidery','dye'],['sublimation'],['printing','sublimation'],['embroidery','sublimation'],['sublimation','dye']];
 function _plibVendors(M,k){const std=_PLIB_WORK.find(w=>w[0]===k)[2],U=_plibUsed(M);return[...new Set([...U.top(U.vend[k]),std])].slice(0,5);}
 function _plibPicks(f,it,v){
   const M=_plibModel(),U=_plibUsed(M),out=[],seen=new Set(),add=(k,x)=>{if(k&&!seen.has(k)){seen.add(k);out.push(x);}},fam=_plibFam(it).filter(i=>i!==it),has=(i,g)=>{const x=_plibRaw(i.a,g);return _plibStr(x)==='null'?null:x;};
@@ -43,7 +43,7 @@ function _plibPicks(f,it,v){
     all.sort((a,b)=>U.fab[b].n-U.fab[a].n).forEach(k=>put(U.fab[k].t,U.fab[k].n?_plibWords(U.fab[k].n,'product'):''));
     return out.slice(0,9);
   }
-  if(f==='work')return _PLIB_COMBO.map(l=>({v:Object.fromEntries(l.map(k=>[k,{vendor:v.work&&v.work[k]&&v.work[k].vendor.trim()||_plibVendors(M,k)[0]}])),t:_plibWorkText(Object.fromEntries(l.map(k=>[k,1]))),s:''}));
+  if(f==='work')return[..._PLIB_COMBO,...v.work&&!_PLIB_COMBO.some(l=>_plibPicked('work',Object.fromEntries(l.map(k=>[k,1])),v.work))?[_PLIB_WORK.map(k=>k[0]).filter(k=>v.work[k])]:[]].map(l=>({v:Object.fromEntries(l.map(k=>[k,{vendor:v.work&&v.work[k]&&v.work[k].vendor.trim()||_plibVendors(M,k)[0]}])),t:_plibWorkText(Object.fromEntries(l.map(k=>[k,1]))),s:''}));
   if(f==='sizes'){
     if(v.kind==='Headwear')return[{v:['One size'],t:'One size',s:''}];
     U.top(U.sizes[v.kind]).filter(z=>!z.includes('One')).slice(0,4).forEach(z=>add(z,{v:z.split('|'),t:_plibRange(z.split('|')),s:_plibWords(U.sizes[v.kind][z],'product')+' in '+v.kind}));

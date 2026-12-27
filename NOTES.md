@@ -1489,3 +1489,20 @@
 - Gotcha: a tab reads only the lists in its `stages`; a new `ctx.get('x')` needs 'x' there or it says "not loaded".
 - Gotcha: the "Make gate pass" button shows only when `window.vgpOpenMake` exists (gate pass session).
 - Details: docs/claude/production-ops.md, first section.
+
+
+## Review of 04f781ea fixed, sublimation in the library (28 Dec 2026, branch claude/project-thread-gv9usw, sw v544)
+### Decisions
+- What is saved is a copy from the press, and the form is locked meanwhile. Pieces that do not add up to the total stop the save.
+- New PO remembers the library values from the pick (`S.base`): untouched boxes follow the library, typed ones stay, a colleague's later value is never written over.
+- A PO under the same code with another product's name is not "on order" in the plan either.
+- Sublimation is extra work in the library: Aqib Sublimation, 3 days. No product was marked. Tags "Printed" + only "Sublimation" = one job.
+### Files touched
+- js/po-work-core.js (`ponBase`, `ponSync`, `ponMades`, `ponFrozen`, `ponDyed`, `ponLib`), js/po-new.js (`_ponLockForm`, `_ponFollow`, `_ponLibGo`, `ponTheirs`), css/workbench.css (low screens), js/product-library.js, -edit.js (`plibPrintTags`), -fill.js, js/stock-calc.js, js/stock-plan-data.js; tests po-new, product-library, stock-plan-data, rules-emulator-product-library, e2e/po-new (part `save`).
+### Gotchas
+- Inventory Intel's own "On order" chip and PO list go by code only (`_siPoOpenFor`), so there they still show a PO of another name.
+- js/stock-plan.js line 274 (text of the rule) does not name sublimation yet.
+- Rules emulator: /tmp/emu with firebase-tools 13; its GP001 needs a colour and sizes.
+- tests/shopify-po-live.test.js swaps the exact text `filter(o=>o.got==null)` in js/stock-plan-data.js: keep it whole, chain further filters after it.
+### Checked
+- Full run before the last one-line fix: 40,612 passed, 1 failed (that text, fixed; shopify-po-live 83 pass; the full run was not repeated). Layout 2,052 pass. New PO walks and the test copy walk (238) pass. Rules emulator 26 pass on the repo rules.

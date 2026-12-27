@@ -124,7 +124,7 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .pon-body{position:relative;flex:1}
 [data-view="form"] .pon-main{display:flex;flex-direction:column;outline:0}
 [data-view="form"] .pon-main:focus-visible{outline:0}
-.pon-main #pon-msg:not(:empty),.pon-main #pon-clash:not(:empty){padding:12px 18px 0}
+.pon-main #pon-msg:not(:empty),.pon-main #pon-news:not(:empty),.pon-main #pon-clash:not(:empty){padding:12px 18px 0}
 .pon-fly{position:fixed;z-index:40;object-fit:cover;border-radius:var(--wb-r);transform-origin:0 0;pointer-events:none}
 .wb .pon-rest{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px;margin:12px 20px 0;padding:8px 8px 8px 14px;background:var(--wb-panel);border:1.5px solid var(--wb-key);font-size:15px}
 .pon-rest span{display:flex;gap:8px}
@@ -230,6 +230,8 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .pon-need li{font-size:14px}
 .wb .pon-need .wb-link{min-height:28px}
 .pon-good{font-size:14px}.wb .pon-good .wb-link{min-height:26px;margin-right:9px;font-weight:400;color:inherit}
+.pon-busy:not(:empty){position:fixed;left:50%;top:calc(var(--wb-top) + 14px);z-index:60;transform:translateX(-50%);padding:10px 18px;border-radius:99px;background:var(--wb-key);color:var(--wb-onkey);font-weight:600}
+.is-saving .pon-form{opacity:.6}
 .pon-foot{background:var(--wb-panel)}
 .pon-foot>div:not(:empty){padding-bottom:9px}.pon-foot>.pon-act{padding-bottom:0}
 .pon-tot{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:8px 0 5px;font-size:14px}
@@ -275,6 +277,22 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
   [data-view="form"] .pon-body{grid-template-columns:320px minmax(0,1fr)}
   .pon-form{grid-template-columns:minmax(0,1fr) 300px}
 }
+/* a low screen (1366x768): the ratio and the pieces come first. The selling facts stand closer, "x of 8" is above the sizes; lower still, the facts scroll in their own box */
+@media(max-height:820px){.pon-page{--wb-head:62px}@container wb (min-width:740px){
+  .pon-rail small{position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}   /* the thin line says it too */
+  .pon-col:first-child{grid-template-columns:minmax(196px,1fr) minmax(0,2fr)}
+  .pon-col:first-child>div{padding-block:8px}
+  .pon-col:first-child>.pon-sell{padding-inline:14px}
+  #pon-pic{height:68px}#pon-w-prod{grid-template-columns:56px minmax(0,1fr)}
+  .pon-sell .wb-dl{grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:1px 10px;margin:4px 0 2px!important;font-size:13px}
+  .pon-sell .pon-zt{margin:4px 0}.pon-sell .pon-zt :is(th,td){padding-block:1px}
+  .pon-rec .z{display:none}   /* the sizes of the last PO are a row of the table below */
+  .wb .pon-tabs button{min-height:38px}
+  #pon-p-qty{padding-block:7px}
+  #pon-w-qty{display:flex;flex-direction:column;margin-top:7px}
+  #pon-w-qty .pon-tot{order:1;margin:7px 0 0}#pon-sizes{order:2;margin-top:6px}#pon-e-qty{order:3}#pon-zn{order:4}
+}}
+@media(max-height:700px){@container wb (min-width:740px){#pon-pic{height:52px}.pon-col:first-child>.pon-sell{max-height:148px;overflow-y:auto}.pon-rec{max-height:80px;overflow-y:auto}}}
 @media(min-width:1700px){
   .wb{--wb-size:17px}
   .pon-page{--wb-h:44px;--wb-head:76px}

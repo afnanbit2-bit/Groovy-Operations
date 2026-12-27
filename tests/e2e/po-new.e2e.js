@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /* tests/e2e/po-new.e2e.js: walks New PO in real Chromium (Playwright): the REAL index.html and scripts, with Firebase swapped for the in-memory Firestore of
    tests/smoke-board.js (STUB), seeded with made-up products, POs, sales and stock.
-     node tests/e2e/po-new.e2e.js [outDir] [part]          (outDir default /tmp/pon-shots; part: list, form, details, people or rest; default all. Two or three parts can run beside each other)
+     node tests/e2e/po-new.e2e.js [outDir] [part]          (outDir default /tmp/pon-shots; part: list, form, details, save, people or rest; default all. Two or three parts can run beside each other)
    list: the suggestions, a pick by row, card and search, the list beside the form, back, continue, draft made, next one. form: typing, saving, changing, approving, printing.
    details: a product that lacks things: pictures, sizes, what goes to the library, a library that fails, retired, no code, a new product.
+   save: the form is locked while a PO is saved, the last settings of a PO without sizes, sizes ticked one at a time, and the numbers at 1366x768 without scrolling.
    people: two tabs, two people, a colleague saves first. rest: the small widths, keyboard only, no numbers, old numbers, reduced motion, phones, nobody else.
    STUBBED: Firebase (no rules, no network), the clock (Sat 26 Dec 2026, 12:00 in Pakistan), the session, the pictures (one local file), and the hand-over
    of a finished PDF (kept in window.__PDF and written to outDir). It proves nothing about live data, the live rules or Shopify.
@@ -85,7 +86,7 @@ const pos = p => p.page.evaluate(() => Math.round(new DOMMatrix(getComputedStyle
 const moves = async p => { const a = await pos(p); await p.page.waitForTimeout(500); return await pos(p) !== a; };
 /* edge to edge, no sideways scroll, nothing cut off (a name that ends in dots on purpose is fine) */
 const wide = async (p, what) => { const g = await p.page.evaluate(() => { const r = document.getElementById('pon').getBoundingClientRect(), m = document.getElementById('main-content').getBoundingClientRect(); return { over: document.scrollingElement.scrollWidth - innerWidth, left: Math.round(r.left - m.left), right: Math.round(m.right - r.right),
-  cut: [...document.querySelectorAll('.pon-page :is(button,input:not([type=search]),select,h1,h2,dd,li,td,th,.why b,.c,label,small)')].filter(e => e.offsetParent && !e.closest('.spo-vp') && e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).textOverflow !== 'ellipsis' && getComputedStyle(e).display !== 'inline' && !e.querySelector('.nm')).map(e => (e.id || e.className || e.tagName) + ': ' + e.textContent.slice(0, 30)),
+  cut: [...document.querySelectorAll('.pon-page :is(button,input:not([type=search]),select,h1,h2,dd,li,td,th,.why b,.c,label,small)')].filter(e => e.offsetParent && e.clientWidth > 1 && !e.closest('.spo-vp') && e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).textOverflow !== 'ellipsis' && getComputedStyle(e).display !== 'inline' && !e.querySelector('.nm')).map(e => (e.id || e.className || e.tagName) + ': ' + e.textContent.slice(0, 30)),
   tight: [...document.querySelectorAll('#pon-sizes input')].filter(e => e.offsetParent && e.clientWidth < 40).length }; }); check(what + ': edge to edge, no sideways scroll, nothing cut off, no narrow size box', g.over <= 0 && !g.left && !g.right && !g.cut.length && !g.tight, g); };
 const tab = (p, k) => p.page.click('#pon-t-' + k);
 /* the ratio and the layers, and the colour of a fabric that is dyed later */
@@ -301,6 +302,30 @@ async function walkDetails(browser) {
     check('no errors, no browser dialogs', !p.errs.length, p.errs); await p.ctx.close();
   }
 }
+async function walkSave(browser) {
+  for (const [w, h, theme] of [[1366, 768, 'light'], [1366, 768, 'dark'], [1366, 640, 'light'], [1440, 900, 'light']]) {
+    world = 'form'; const p = await open(browser, 'afnan', theme, w, h), $ = p.page; p.name = w + 'x' + h + '-' + theme; console.log('\n== saving ' + p.name); await newPO(p);
+    const low = what => $.evaluate(() => { const b = q => Math.round(document.querySelector(q).getBoundingClientRect().bottom); return { y: scrollY, pieces: b('#pon-n-S'), bar: b('.pon-tot'), save: b('#pon-save'), h: innerHeight }; }).then(g => check(what + ': the pieces of each size, "of 8 in one layer" and the button are in sight without scrolling', g.y === 0 && g.pieces <= g.h && g.bar <= g.h && g.save <= g.h, g));
+    await pick(p, 'night orbit', 'GH901'); await sel(p); await $.waitForTimeout(400); await low('a red product'); await $.click('#pon-sug [data-do=use]'); await $.waitForTimeout(150); await low('with its suggestion'); await shot(p, 's1-fold'); await wide(p, 'the numbers'); await axe(p, 'the numbers', '#pon');
+    await $.click('#pon-over [data-v=no]'); await grey(p); await $.fill('#pon-notes', 'at the press'); await lay(p, { S: 1, M: 2, L: 2, XL: 1 }, 10); await low('typed');
+    /* locked while it is saved: the answer is held back */
+    await $.evaluate(() => { const run = window.runTransaction; window.runTransaction = (...a) => new Promise(r => { window.__go = r; }).then(() => run(...a)); window.__un = () => { window.runTransaction = run; }; });
+    await $.focus('#pon-notes'); await $.keyboard.press('Control+Enter'); await $.waitForFunction(() => !!window.__go); await $.waitForTimeout(350);
+    check('while it is saved the form is locked and says so', /Saving the PO/.test(await text(p, '#pon-busy')) && await $.evaluate(() => document.querySelector('.pon-body').inert && document.querySelector('.pon-head').inert)); await shot(p, 's2-saving'); await axe(p, 'saving', '#pon');
+    await $.keyboard.type(' LATER'); await $.mouse.click(...await $.evaluate(() => { const b = document.getElementById('pon-r-S').getBoundingClientRect(); return [b.x + 9, b.y + 9]; })); await $.keyboard.type('9'); await $.keyboard.press('Escape'); await $.keyboard.press('/'); await $.keyboard.type('x');
+    check('typing, a press, Escape and "/" do nothing', await $.evaluate(() => _ponS.notes === 'at the press' && _ponS.ratio.S === '1' && _ponS.on && !document.getElementById('spo-q').value));
+    await $.evaluate(() => { window.__BAD = 'pos'; window.__un(); window.__go(); }); await $.waitForSelector('#pon-msg .wb-note'); check('a save that fails: unlocked, as it was typed, the focus back in its box', await $.evaluate(() => !document.querySelector('.pon-body').inert && !document.getElementById('pon-busy').textContent && document.activeElement.id === 'pon-notes') && await $.inputValue('#pon-notes') === 'at the press', await $.evaluate(() => document.activeElement.id));
+    await $.evaluate(() => { window.__BAD = ''; }); await $.click('#pon-save'); await $.waitForSelector('#pon-done.is-open'); await told($); const id = await $.evaluate(() => _ponDone.id); check('then it is saved as it was at the press', await $.evaluate(k => { const x = __FS.cols.pos[k]; return x.notes === 'at the press' && x.sizes.S === 10 && x.qty === 60; }, id), await $.evaluate(k => __FS.cols.pos[k], id)); await $.click('#pon-done [data-do=close]'); check('and the page is not locked', !await $.evaluate(() => document.querySelector('.pon-body').inert));
+    /* the last PO has no sizes */
+    await $.evaluate(() => { Object.assign(allPOs.find(x => x.id === 'PO-118'), { sizes: {} }); allPOs.splice(0, allPOs.length, ...allPOs.filter(x => x.id === 'PO-118')); _plibM = null; }); await pick(p, 'night orbit', 'GH901'); await $.waitForTimeout(200); await lay(p, { S: 1, M: 1 }, 20); await $.click('[data-do=last]');
+    check('"Use last settings" of a PO without sizes: the pieces stay, and it says so', await $.inputValue('#pon-total') === '40' && await text(p, '#pon-n-S') === '20' && /no sizes/.test(await text(p, '#pon-toast')), await text(p, '#pon-toast')); await $.click('#pon-clear'); await $.click('#pon-ay');
+    /* a product without sizes: the total first, then the sizes one at a time */
+    await pick(p, 'bare', 'GB920'); await tab(p, 'qty'); await $.fill('#pon-total', '120'); await tab(p, 'det'); for (const z of ['S', 'M', 'L', 'XL']) await $.click('#pon-mzt-' + z); check('sizes ticked one at a time: still 120, and it is said', await $.evaluate(() => _ponS.total + JSON.stringify(_ponS.sizes)) === '120{"S":"20","M":"40","L":"40","XL":"20"}' && /laid again: S 20, M 40, L 40, XL 20, 120 pieces/.test(await text(p, '#pon-toast')), await $.evaluate(() => _ponS.sizes)); await tab(p, 'qty'); await shot(p, 's3-sizes'); await low('a first PO, with the test run');
+    /* a colleague corrects the product while the form waits */
+    await $.click('#pon-back'); await $.evaluate(() => { _plibD.art.GB920 = Object.assign({}, _plibD.art.GB920, { fabricTypes: ['Rib 200'], colour: 'Navy' }); _plibM = null; }); await $.click('#pon-cont'); check('the library changed while it waited: the boxes follow, and it is said', await $.inputValue('#pon-fab') === 'Rib 200' && await $.inputValue('#pon-col') === 'Navy' && /The Product Library changed after you picked this product: fabric type is Rib 200 now, it was empty; colour is Navy now/.test(await text(p, '#pon-news')), await text(p, '#pon-news')); await $.waitForTimeout(500); await shot(p, 's4-changed'); await axe(p, 'the library changed', '#pon'); await $.click('#pon-newsok'); check('OK takes the note away', !(await text(p, '#pon-news')).trim());
+    check('no errors', !p.errs.length, p.errs); await p.ctx.close();
+  }
+}
 async function walkRest(browser) {
   /* 1024 and 1280: the list has no room beside the form, a button slides it over */
   for (const [w, h, theme] of [[1024, 768, 'light'], [1024, 768, 'dark'], [1280, 800, 'light'], [1280, 800, 'dark']]) {
@@ -344,6 +369,6 @@ async function walkRest(browser) {
 
 (async () => {
   await new Promise(r => server.listen(0, '127.0.0.1', r)); const browser = await chromium.launch();
-  if (part('list')) await walkList(browser); if (part('form')) await walkForm(browser); if (part('details')) await walkDetails(browser); if (part('people')) await walkPeople(browser); if (part('rest')) await walkRest(browser);
+  if (part('list')) await walkList(browser); if (part('form')) await walkForm(browser); if (part('details')) await walkDetails(browser); if (part('save')) await walkSave(browser); if (part('people')) await walkPeople(browser); if (part('rest')) await walkRest(browser);
   await browser.close(); server.close(); console.log('\n' + (failed() ? failed() + ' FAILED' : 'all passed') + '. Pictures: ' + OUT); process.exit(failed() ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
