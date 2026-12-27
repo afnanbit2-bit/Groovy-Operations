@@ -3585,7 +3585,7 @@ function _renderPoDraft(doc, d) {
   pic(d.__productImg, L, 'Front'); if (two) pic(d.__backImg, L + bw1 + 8, 'Back');
   const X0 = L + pw + 18, W0 = R - X0;
   let ty = _pdsDraw(doc, _pdsFit(doc, _pdsText(doc, d.name) || String(d.code || ''), W0, 66, [21, 18, 15, 13, 11], 'bold'), X0, top - 3) + 12;
-  const rows = [['Code', d.code], ['Fabric type', d.fabric], [d.colourName || 'Colour', d.colour]].concat(d.finished ? [['Finished colour', d.finished]] : [], d.second ? [['Second fabric', d.second]] : [], d.roll ? [['Fabric or roll', d.roll]] : [], [['Extra work', d.work]], d.due ? [['Due date', d.due]] : []);
+  const rows = [['Code', d.code], ['Fabric type', d.fabric], [d.colourName || 'Colour', d.colour]].concat(d.finished ? [['Finished colour', d.finished]] : [], d.second ? [['Second fabric', d.second]] : [], d.roll ? [['Fabric or roll', d.roll]] : [], d.work, d.due ? [['Due date', d.due]] : []);
   const rh = Math.min(30, (top + ph - ty) / rows.length);
   rows.forEach(function (r) {
     const lab = _pdsFit(doc, r[0], 80, rh - 1, [11, 9.5, 8.5, 8], 'normal'); _setFont(doc, B, 'normal', lab.size, PRINT_COLORS.greyAccent); _pdsDraw(doc, lab, X0, ty + (lab.lines.length > 1 ? 0 : 1.5));

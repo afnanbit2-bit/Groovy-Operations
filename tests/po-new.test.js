@@ -44,8 +44,8 @@ module.exports=async function(){
   s.section('a product comes in');
   S=call(a,'ponPick',call(a,'ponBlank'),a.F());eq([S.fab,S.colour,S.work,S.none,S.reason],['Jersey 220','',{printing:true,dye:true},false,'restock'],'fabric and extra work are filled in; garment dye: the colour of the fabric is not known, so it is empty');
   eq(call(a,'ponPick',call(a,'ponBlank'),a.F({work:{printing:'V1'}})).colour,'Black','no garment dye: the colour is filled in');
-  eq(call(a,'ponPick',call(a,'ponBlank'),a.F({work:null})).none,false,'extra work not known: nothing is ticked, also not "No vendor"');
-  eq(call(a,'ponPick',call(a,'ponBlank'),a.F({work:{}})).none,true,'the library says no extra work: "No vendor"');
+  eq(call(a,'ponPick',call(a,'ponBlank'),a.F({work:null})).none,false,'extra work not known: nothing is ticked, also not "None"');
+  eq(call(a,'ponPick',call(a,'ponBlank'),a.F({work:{}})).none,true,'the library says no extra work: "None"');
   eq(call(a,'ponPick',call(a,'ponBlank'),a.F({first:true})).reason,'new_drop','the first PO of a product starts as a new drop');
   {const x=form({notes:'n',due:'2027-01-05',over:'yes',prio:'high',fab2:'Rib',colour2:'Red'});call(a,'ponSet',x,'over','yes');x.last='GH001';ok(call(a,'ponTold',x),'something was typed for the old product: it is asked');call(a,'ponPick',x,a.F());eq([x.total,x.sizes,x.ratio,x.layers,x.notes,x.due,x.over,x.fab2,x.prio],['',{},{},'','','','','','high'],'another product clears the quantity, the note, the due date and overselling');}
   eq(call(a,'ponSizesOf',['XXS','S','2XL','28']),{on:['S','2XL'],other:['XXS','28'],known:true},'only the sizes the cutting screen accepts');
@@ -109,7 +109,7 @@ module.exports=async function(){
   eq([call(a,'ponCheck',form({due:'2026-12-25'}),a.F(),'2026-12-26'),call(a,'ponCheck',form({due:'2026-12-26'}),a.F(),'2026-12-26')].map(l=>l.map(x=>x[0])),[['due'],[]],'a due date in the past is refused, today is fine');
   eq(chk({sizes:{S:'150'},reason:'new_drop'}),[],'150 itself is fine');
   eq([chk({over:''}),chk({over:'',type:'sample'})],[['over: Choose Yes or No.'],[]],'overselling needs an answer, not on a sample');
-  eq([chk({fab:' '}),chk({colour:''}),chk({work:{},none:false}),chk({work:{},none:true})],[['fab: Choose the fabric type.'],['col: Enter the colour of the fabric before dyeing.'],['work: Tick the extra work, or "No vendor".'],[]],'fabric, colour, extra work');
+  eq([chk({fab:' '}),chk({colour:''}),chk({work:{},none:false}),chk({work:{},none:true})],[['fab: Choose the fabric type.'],['col: Enter the colour of the fabric before dyeing.'],['work: Tick the extra work, or "None".'],[]],'fabric, colour, extra work');
 
   s.section('priority');
   {const x=form({prio:'high'});call(a,'ponSet',x,'over','yes');eq([x.prio,call(a,'ponLocked',x)],['urgent',true],'overselling is Urgent and locked');call(a,'ponSet',x,'over','no');eq(x.prio,'high','No gives the old choice back');
@@ -124,17 +124,42 @@ module.exports=async function(){
   s.section('the document');
   {const f=call(a,'ponFields',form({notes:' rush ',due:'2027-01-05'}),a.F(),{});
    eq(f,{name:'Orbit Tee',code:'GP001',qty:30,sizes:{XS:0,S:10,M:10,L:10,XL:0,'2XL':0},ratio:'0:1:1:1:0:0',fabric:'Jersey 220',colour:'Black',finishedColour:'Black',fabric2:null,imgFront:ART.images[0],imgBack:ART.images[1],jobCopies:{embroidery:false,printing:true,washing:true},embellishment:{required:false},
-     work:{printing:true,embroidery:false,dye:true},notes:'rush',poType:'production',reason:'restock',oversell:false,priority:'normal',dueDate:'2027-01-05',sampleRoll:'',sizeChart:{img:'',rows:[{m:'Chest',v:{S:'19',M:'20',L:'21'}}]},suggestion:null,layers:10},'every field');
+     work:{printing:true,embroidery:false,sublimation:false,dye:true},jobs:[{kind:'printing',vendor:'Asghar Printing'}],notes:'rush',poType:'production',reason:'restock',oversell:false,priority:'normal',dueDate:'2027-01-05',sampleRoll:'',sizeChart:{img:'',rows:[{m:'Chest',v:{S:'19',M:'20',L:'21'}}]},suggestion:null,layers:10},'every field');
    const h=call(a,'ponFields',form({fab2:' Rib ',colour2:'Red',work:{printing:true}}),a.F(),{});eq([h.fabric2,h.finishedColour],[{type:'Rib',colour:'Red'},''],'a second fabric; no finished colour without garment dye');eq([chk({fab2:'Rib'}),chk({colour2:'Red'})],[['two: Enter the colour of the second fabric.'],['two: Enter the second fabric, or empty its colour.']],'the second fabric needs both');
    const g=call(a,'ponFields',form({type:'sample',roll:'R-12',prio:'normal',over:'yes'}),a.F(),{sug:{qty:5,date:'x'}});eq([g.poType,g.reason,g.oversell,g.priority,g.sampleRoll,g.suggestion],['sample','',false,'urgent','R-12',null],'a sample: no reason, no overselling, no suggestion, Urgent');
    eq(call(a,'ponFields',form({roll:'R-12'}),a.F(),{}).sampleRoll,'','a roll never goes on a production PO');}
-  {const w={printing:true},r=x=>Object.assign({_id:'R1',articleName:'Orbit',status:'draft'},x);
-   eq([call(a,'ponEmb',{dye:true},a.F(),null,null),call(a,'ponEmb',w,a.F(),null,null).recipeStatus,call(a,'ponEmb',w,a.F(),r(),null).recipeStatus],[{required:false},'missing','draft'],'garment dye alone needs no print recipe');
+  {const w=[{kind:'printing'}],r=x=>Object.assign({_id:'R1',articleName:'Orbit',status:'draft'},x);
+   eq([call(a,'ponEmb',[],a.F(),null,null),call(a,'ponEmb',w,a.F(),null,null).recipeStatus,call(a,'ponEmb',w,a.F(),r(),null).recipeStatus],[{required:false},'missing','draft'],'garment dye alone needs no print recipe');
    const l=call(a,'ponEmb',w,a.F(),r({status:'locked',printing:{processTypes:['dtf'],complexityTier:2,ratePerPiece:40}}),null);eq([l.recipeStatus,l.processType,l.complexityTier,l.ratePerPiece],['locked','dtf',2,40],'a locked recipe gives the job its rate');}
 
-  {const w={embroidery:true},r={_id:'R1',status:'locked',printing:{processTypes:['dtf'],complexityTier:2,ratePerPiece:40}},t=(w,r)=>call(a,'ponEmb',w,a.F(),r,null);
+  {const w=[{kind:'embroidery'}],r={_id:'R1',status:'locked',printing:{processTypes:['dtf'],complexityTier:2,ratePerPiece:40}},t=(w,r)=>call(a,'ponEmb',w,a.F(),r,null);
    eq([t(w,null).processType,t(w,Object.assign({},r,{status:'draft'})).processType,t(w,r).processType,t(w,r).ratePerPiece],['embroidery','embroidery','embroidery',0],'only embroidery is ticked: an embroidery job, never a print, and not at the rate of a print');
-   eq([t({printing:true},null).processType,t({printing:true,embroidery:true},r).processType],[undefined,'dtf'],'with printing it stays as it was');}
+   eq([t([{kind:'printing'}],null).processType,t([{kind:'embroidery'},{kind:'printing'}],r).processType],[undefined,'dtf'],'with printing it is a print, also when the pieces go to embroidery first');
+   const sub={_id:'R2',status:'locked',printing:{processTypes:['sublimation','dtf'],complexityTier:3,ratePerPiece:70}};
+   eq([t([{kind:'sublimation'}],null).processType,t([{kind:'sublimation'}],r).ratePerPiece,t([{kind:'sublimation'}],sub).ratePerPiece,t([{kind:'embroidery'},{kind:'sublimation'}],null).processType,t([{kind:'printing'}],sub).processType],['sublimation',0,70,'embroidery','dtf'],'sublimation alone is a sublimation job; its rate only from a recipe that has it; two others: the first; a print is never made a sublimation');}
+
+  s.section('the barcode of the sheet, as it is printed');
+  {const p=loadApp({files:['js/print-engine.js']}),rects=[],doc=new Proxy({},{get:(t,k)=>k==='rect'?(x,y,w,h,m)=>rects.push([x,y,w,h,m]):k==='splitTextToSize'?x=>[].concat(x):k==='getTextWidth'?()=>10:k==='internal'?{pageSize:{getWidth:()=>595.28,getHeight:()=>841.89}}:()=>doc});
+   /* 1 0 1 1 0 0 ...: 101 modules, the length of "PO-121" in Code 128; and 145, a number twice as long */
+   for(const n of [101,145]){rects.length=0;p.ctx.__x=[doc,{id:'PO-121',barcode:Array.from({length:n},(x,i)=>i%2?0:1),sizes:[['M',10]],chart:[],work:[['Extra work','None']],total:10,version:1}];p.run('_renderPoDraft(...__x)');const l=rects.filter(r=>r[3]===38&&r[4]==='F'),mm=25.4/72,X=l[0][2],r=l[l.length-1];
+    ok(l.length===(n+1)/2&&X*mm>=.33&&38*mm>=12&&595.28-r[0]-r[2]>=10*X&&l[0][0]-10*X>200,n+' modules: narrow bar at least 0.33 mm, 12 mm high, 10 narrow bars free on both sides',[X*mm,l[0][0],r[0]+r[2]]);}}
+
+  s.section('the vendor jobs, in the order the pieces travel');
+  {const LIB=a.F({raw:Object.assign({},ART,{work:{embroidery:{vendor:'V1'},sublimation:{}}})}),j=(x,F)=>call(a,'ponJobs',form(x),F||LIB);
+   eq(j({work:{sublimation:true,dye:true,embroidery:true,printing:true}}),[{kind:'printing',vendor:'Asghar Printing'},{kind:'embroidery',vendor:'V1'},{kind:'sublimation',vendor:'Aqib Sublimation'}],'the usual order; the vendor of the product, else the usual one; garment dye is no vendor job here');
+   eq([j({work:{}}),j({work:{dye:true}})],[[],[]],'none: an empty list');
+   eq(j({work:{printing:true,sublimation:true,embroidery:true},order:['sublimation','printing']}).map(x=>x.kind),['sublimation','printing','embroidery'],'the order chosen here; one ticked later goes behind it');
+   eq(j({work:{printing:true},order:['sublimation','printing']}).map(x=>x.kind),['printing'],'one that is no longer ticked is gone');
+   const po=Object.assign(call(a,'ponFields',form({work:{printing:true,embroidery:true},order:['embroidery','printing']}),LIB,{}),{id:'PO-9',fbKey:'PO-9',sheetVersion:1,flow:2,poStatus:'reserved'});
+   eq([po.jobs,po.work,Object.keys(po.jobCopies)],[[{kind:'embroidery',vendor:'V1'},{kind:'printing',vendor:'Asghar Printing'}],{printing:true,embroidery:true,sublimation:false,dye:false},['embroidery','printing','washing']],'saved on the PO; the job copies stay the three that the rest of the app knows');
+   const E=call(a,'ponFromPO',po),NEW=a.F({raw:Object.assign({},ART,{work:{embroidery:{vendor:'Other'}}})});eq([E.order,call(a,'ponJobs',E,NEW)],[['embroidery','printing'],po.jobs],'a draft comes back with its order, and keeps its vendors when the library has another one now');
+   const ch=(w,f)=>call(a,'ponChanges',call(a,'ponSlim',w),Object.assign({},w,f)),turn={jobs:[po.jobs[1],po.jobs[0]]};
+   eq([ch(po,turn),ch(po,{}),ch(po,{work:{printing:true},jobs:[po.jobs[1]]})],[['order of the jobs embroidery, printing to printing, embroidery'],[],['extra work embroidery, printing to printing']],'a changed order is a change, in words');
+   const old=Object.assign({},po,{work:{printing:true,embroidery:true,dye:false}});delete old.jobs;eq(ch(old,{work:po.work,jobs:po.jobs}),[],'a draft from before the jobs: no false change');
+   eq([call(a,'ponSheetWork',po,po.jobs),call(a,'ponSheetWork',old,[]),call(a,'ponSheetWork',{work:{}},[]),call(a,'ponSheetWork',{work:{dye:true}},[])],[[['Extra work','Embroidery: V1'],['Then','Printing: Asghar Printing']],[['Extra work','Printing, Embroidery']],[['Extra work','None']],[['Extra work','Garment dye']]],'the sheet: one line for each stop; an older PO as before');
+   const w=p=>call(a,'ponWorkOf',p);eq([w({jobCopies:{},work:{sublimation:true}}),w({jobCopies:{washing:true}}),w({work:{sublimation:true}}),w(null)],[{sublimation:true},{dye:true},null,null],'the work of an earlier PO, sublimation too');
+   const last=Object.assign({},po,{jobCopies:{},work:{sublimation:true},jobs:[{kind:'sublimation',vendor:'Aqib Sublimation'}]});eq([call(a,'ponRecipe',last).work,call(a,'ponRecipe',po).work],['sublimation','embroidery, printing'],'and in the words about the last PO');
+   eq(call(a,'ponPick',call(a,'ponBlank'),a.F({work:{sublimation:'Aqib Sublimation',printing:'V'},last:Object.assign({},po,{jobs:[{kind:'sublimation'},{kind:'printing'}]})})).order,['sublimation','printing'],'the next PO of the product starts with the order of the last one');}
 
   s.section('the recipe book');
   {const D=864e5,t=Date.UTC(2026,5,1),p={id:'PO-7',flow:2,qty:50,sizes:{M:50},fabric:'Jersey',jobCopies:{washing:true},releasedAt:t,poStatus:'complete',currentStage:'completed',stages:{cutting:{doneAt:t+2*D},stitching:{doneAt:t+8*D},qc:{doneAt:t+9*D}}};
@@ -154,8 +179,8 @@ module.exports=async function(){
 
   s.section('the sheet');
   {const po=Object.assign(call(a,'ponFields',form({roll:'R-12',due:'2027-01-05',notes:'n',fab2:'Rib',colour2:'Red'}),a.F(),{}),{id:'PO-121',sheetVersion:3,sheetChange:'quantity 20 to 30',addNotes:[{at:Date.UTC(2026,11,26,21),by:'ammar',byName:'Ammar',text:'cut slowly'}],fabrics:[{roll:'FB-1'}]}),d=call(a,'ponSheet',po,{now:Date.UTC(2026,11,26,21),by:'Afnan',bars:[1],state:'DRAFT'});
-   eq([d.sizes,d.total,d.chart,d.work,d.due,d.version,d.printed,d.roll],[[['S',10],['M',10],['L',10]],30,[['Chest',['19','20','21']]],'Printing, Garment dye','05/01/2027',3,'27/12/2026',''],'the PO in the sheet, with the day in Pakistan');
-   eq([d.ratio,d.layers,d.changed,d.notes,d.colourName,d.finished,d.second,/b\.jpg/.test(d.backImage)],[['1','1','1'],10,'quantity 20 to 30','n\nAdded 27/12 by Ammar: cut slowly','Fabric colour (before dyeing)','Black','Rib, Red',true],'ratio, layers, what changed, added notes, both colours, the second fabric and the back picture');
+   eq([d.sizes,d.total,d.chart,d.work,d.due,d.version,d.printed,d.roll],[[['S',10],['M',10],['L',10]],30,[['Chest',['19','20','21']]],[['Extra work','Printing: Asghar Printing'],['After stitching','Garment dye']],'05/01/2027',3,'27/12/2026',''],'the PO in the sheet, with the day in Pakistan');
+   eq([d.ratio,d.layers,d.changed,d.notes,d.colourName,d.finished,d.second,/b\.jpg/.test(d.backImage)],[['1','1','1'],10,'quantity 20 to 30','n\nAdded 27/12 by Ammar: cut slowly','Colour before dyeing','Black','Rib, Red',true],'ratio, layers, what changed, added notes, both colours, the second fabric and the back picture');
    ok(!/FB-1|R-12/.test(J(d)),'never a roll');eq(call(a,'ponSheet',Object.assign({},po,{poType:'sample',sampleRoll:'R-12'}),{now:1,state:'DRAFT'}).roll,'R-12','except on a sample');}
 
   s.section('typed work on this device');
@@ -218,6 +243,9 @@ module.exports=async function(){
    eq([K.name,K.imgs[0],call(b,'ponCheck',E,K).length],['Orbit Tee',ART.images[0],0],'the library changed its name, picture and sizes: the draft keeps its own (also in the preview) and can be saved');
    const gone=call(b,'ponKept',E,call(b,'ponFacts',call(b,'ponOwnItem',E,[]),{pos:true,now:1,not:'PO-121'}));eq([call(b,'ponCheck',E,gone),gone.fab,gone.colour],[[],'Jersey 220','Black'],'the product left the library: the draft can still be changed, with its own details');
    const r=await b.edit(E,gone);eq([r.ok,b.po().name,b.po().imgFront],[true,'Orbit Tee',ART.images[0]],'and it is saved with them');}
+  {const b=boot(),r=await make(b,form({work:{sublimation:true}})),p=()=>b.f.store.get('pos/PO-121'),E=()=>call(b,'ponFromPO',Object.assign({fbKey:r.id},p()));eq([p().work.sublimation,p().jobs,p().embellishment.required,p().embellishment.processType],[true,[{kind:'sublimation',vendor:'Aqib Sublimation'}],true,'sublimation'],'a sublimation PO is made with everything the later stages need');
+   const o=p();delete o.jobs;delete o.work.sublimation;b.f.put('pos/PO-121',Object.assign(o,{work:{printing:true,embroidery:false,dye:false}}));let x=await call(b,'ponSaveEdit',E(),b.F());eq([x.none,p().sheetVersion,'jobs' in p()],[true,1,false],'a draft from before the jobs, saved with nothing changed: it stays as it is');
+   const e=E();e.work={printing:true,embroidery:true};e.order=['printing','embroidery'];await call(b,'ponSaveEdit',e,b.F());const t=E();t.order=['embroidery','printing'];x=await call(b,'ponSaveEdit',t,b.F());eq([x.ok,p().sheetVersion,p().jobs.map(j=>j.kind),p().sheetChange],[true,3,['embroidery','printing'],'order of the jobs printing, embroidery to embroidery, printing'],'only the order changed: a new version of the sheet');}
   for(const [n,x,re] of [['cutting started',{entryStartedAt:5},/Cutting has started, so the quantity is fixed/],['the PO was cancelled',{poStatus:'cancelled'},/cancelled/]]){
     const b=await saved();Object.assign(b.f.store.get('pos/PO-121'),x);const was=J(b.po()),r=await b.edit(b.E({notes:'x'}));eq([r.ok,J(b.po())===was],[false,true],n+': nothing changes');ok(re.test(r.error),'and it says so',r.error);}
   {const b=await saved(),E=b.E({notes:'x'});b.f.st.beforeCommit=()=>{const p=clone(b.po());p.entryStartedAt=9;b.f.put('pos/PO-121',p);};const r=await b.edit(E);ok(!r.ok&&/Cutting has started/.test(r.error)&&b.po().entryStartedAt===9,'cutting that starts in the same moment wins',r.error);}
@@ -290,16 +318,17 @@ module.exports=async function(){
   {const sh=fs.readFileSync(path.join(ROOT,'js/shared.js'),'utf8'),sw=fs.readFileSync(path.join(ROOT,'sw.js'),'utf8');ok(!/po-suggest|Suggested POs/.test(sh),'one entry in the menu, no page of its own for the suggestions');eq((sh.match(/pageId:'po-create'/g)||[]).length,2,'and one in each of the two phone menus');ok(/'\/js\/po-suggest\.js'/.test(sw),'its file is still kept for offline');}
 
   s.section('what goes to the Product Library with a PO');
-  {const BARE=Object.assign({},ART,{images:[],fabricTypes:[],work:null,colour:'',sizeChart:null,approved:null}),V=k=>'usual '+k,FB=x=>a.F(Object.assign({raw:BARE,imgs:[],fabs:[],fab:'',colour:'',work:null,workFrom:'',chart:null,bare:true},x)),P='https://res.cloudinary.com/x/p.jpg';
-   const lib=(S,F)=>{a.ctx.__v=V;a.ctx.__x=[S,F];return a.run('ponLib(...__x,__v)');},pk=(F,x)=>Object.assign(call(a,'ponPick',call(a,'ponBlank','t'),F),{over:'no'},x);
+  {const BARE=Object.assign({},ART,{images:[],fabricTypes:[],work:null,colour:'',sizeChart:null,approved:null}),FB=x=>a.F(Object.assign({raw:BARE,imgs:[],fabs:[],fab:'',colour:'',work:null,workFrom:'',chart:null,bare:true},x)),P='https://res.cloudinary.com/x/p.jpg';
+   const lib=(S,F)=>{return call(a,'ponLib',S,F);},pk=(F,x)=>Object.assign(call(a,'ponPick',call(a,'ponBlank','t'),F),{over:'no'},x);
    let S=pk(FB(),{fab:'Fleece 300',colour:'Red',work:{printing:true},pics:[P],chart:P,seas:['winter']});
-   eq(lib(S,FB()),{images:[[],[P]],fabricTypes:[[],['Fleece 300']],colour:['','Red'],work:[null,{printing:{vendor:'usual printing'}}],sizeChart:[null,{img:P,rows:[]}],seasons:[null,['winter']]},'what was missing is filled, with the usual vendor');
+   eq(lib(S,FB()),{images:[[],[P]],fabricTypes:[[],['Fleece 300']],colour:['','Red'],work:[null,{printing:{vendor:'Asghar Printing'}}],sizeChart:[null,{img:P,rows:[]}],seasons:[null,['winter']]},'what was missing is filled, with the usual vendor');
    eq(Object.keys(lib(Object.assign(clone(S),{only:{fab:true,col:true,work:true}}),FB())),['images','sizeChart','seasons'],'"Only for this PO" keeps fabric, colour and extra work off the library');
    eq([lib(Object.assign(clone(S),{type:'sample'}),FB()),lib(Object.assign(clone(S),{type:'sample'}),FB({bare:false}))],[{images:[[],[P]]},{}],'a sample gives a missing picture and nothing else');
    eq(lib(pk(a.F({work:{printing:'V1'}}),{colour:'black'}),a.F({raw:Object.assign({},ART,{work:{printing:{vendor:'V1'}}})})),{},'nothing is different: nothing is written, also when a capital differs');
    eq(lib(pk(a.F(),{fab:'jersey-220 ',colour:'Raw',fin:'Black',work:{printing:true}}),a.F({raw:Object.assign({},ART,{fabricTypes:['Jersey 220','Rib'],work:{printing:{vendor:'V1'},dye:{vendor:'V2'}}})})),{colour:['Black','Raw'],work:[{printing:{vendor:'V1'},dye:{vendor:'V2'}},{printing:{vendor:'V1'}}]},'a change has the old and the new; a vendor that is known stays');
    eq(lib(pk(a.F(),{fab:'Fleece 300',colour:'Raw',fin:'Black',work:{printing:true,dye:true}}),a.F({raw:Object.assign({},ART,{fabricTypes:['Jersey 220','Rib'],work:{printing:{vendor:'V1'},dye:{vendor:'V2'}}})})),{fabricTypes:[['Jersey 220','Rib'],['Fleece 300','Rib']]},'garment dye: the colour of the product is the finished one, and a second fabric stays');
    eq(lib(pk(a.F({raw:null})),a.F({raw:null})),{},'a product that left the library: nothing');
+   eq(lib(pk(FB(),{fab:'Fleece 300',colour:'Red',work:{sublimation:true}}),FB()).work,[null,{sublimation:{vendor:'Aqib Sublimation'}}],'sublimation is saved with its vendor');eq(call(a,'ponLibSay',{work:[{printing:{vendor:'V1'}},{sublimation:{vendor:'Aqib Sublimation'}}]}),['','extra work from Printing (V1) to Sublimation (Aqib Sublimation)'],'and said, also before the library page knows it');
    const w=call(a,'ponWith',S,FB());eq([w.imgs,w.chart,w.sizes.on],[[P],{img:P,rows:[]},['S','M','L']],'the PO has the new picture and size chart too');
    eq(call(a,'ponWith',Object.assign(clone(S),{mades:['XL','3XL']}),FB()).sizes,{on:['XL'],other:['3XL'],known:true},'and the new sizes');
    eq([call(a,'ponFrom',pk(a.F()),a.F(),'fab'),call(a,'ponFrom',pk(FB({fab:'Fleece',po:{id:'PO-7'}})),FB({fab:'Fleece',po:{id:'PO-7'}}),'fab'),call(a,'ponFrom',S,FB(),'fab'),call(a,'ponFrom',pk(FB()),FB(),'fab')],['From the library','From PO-7. Check it','Typed now',''],'where a detail comes from');}

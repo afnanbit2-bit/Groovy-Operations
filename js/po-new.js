@@ -3,12 +3,18 @@
    Its rules (what comes in, what stops a save, the fields of the PO, the words of the selling panel) are in js/po-work-core.js. Products come only from the Product Library
    (js/product-library.js). What is missing there is asked here and saved there with the PO (ponLib, _ponLibSave). The PO is written by poCreateDraft (js/po-flow-create.js), a change by ponSaveEdit here. The selling numbers come from
    stkPlanNow (js/stock-plan-data.js): nothing is counted here. Document fields, dialogs, notices: docs/claude/po-flow.md, "New PO". */
+/* The lines of the extra work on the sheet: [label, text], the vendor jobs in the order the pieces travel. A PO from before `jobs` has one line. */
+function ponSheetWork(po,jobs){
+  const l=jobs.map(j=>`${PON_WORK.find(w=>w[0]===j.kind)[1]}: ${j.vendor}`),dye=po.work&&po.work.dye;
+  if(!l.length)return[['Extra work',_ponWorkText([],po.work).join(', ')||'None']];
+  return[...l.map((t,i)=>[i?'Then':'Extra work',t]),...dye?[['After stitching','Garment dye']]:[]];
+}
 /* What one PO sheet prints. Pure: every value comes from the PO. o: {now, by, bars, state} */
 function ponSheet(po,o){
-  const on=PON_SZ.filter(z=>_ponNum(po.sizes&&po.sizes[z])),w=PON_WORK.filter(([k])=>po.work&&po.work[k]).map(k=>k[1]).join(', '),day=s=>/^\d{4}-\d\d-\d\d$/.test(s||'')?s.split('-').reverse().join('/'):'',c=po.sizeChart,dye=!!(po.work&&po.work.dye),r=String(po.ratio||'').split(':'),short=ms=>_poPktDay(ms).split('-').reverse().slice(0,2).join('/');
+  const on=PON_SZ.filter(z=>_ponNum(po.sizes&&po.sizes[z])),jobs=po.jobs||[],day=s=>/^\d{4}-\d\d-\d\d$/.test(s||'')?s.split('-').reverse().join('/'):'',c=po.sizeChart,dye=!!(po.work&&po.work.dye),r=String(po.ratio||'').split(':'),short=ms=>_poPktDay(ms).split('-').reverse().slice(0,2).join('/');
   const more=(po.addNotes||[]).map(n=>`Added ${short(n.at)} by ${n.byName}: ${n.text}`);
-  return{id:po.id,documentNumber:po.id,barcode:o.bars||null,priority:po.priority||'normal',sample:po.poType==='sample',state:o.state,name:po.name,code:po.code,fabric:po.fabric,colour:po.colour,colourName:dye&&po.finishedColour?'Fabric colour (before dyeing)':'Colour',finished:dye?po.finishedColour||'':'',second:_ponTwo(po),roll:po.poType==='sample'?po.sampleRoll||'':'',
-    work:w||'None',due:day(po.dueDate),sizes:on.map(z=>[z,_ponNum(po.sizes[z])]),ratio:po.layers>0&&r.length===PON_SZ.length?on.map(z=>r[PON_SZ.indexOf(z)]):null,layers:po.layers||0,total:_ponNum(po.qty),chart:c?(c.rows||[]).map(r=>[r.m,on.map(z=>r.v&&r.v[z]||'')]):[],chartImg:c&&!(c.rows||[]).length?_plibImg(c.img,1000):'',
+  return{id:po.id,documentNumber:po.id,barcode:o.bars||null,priority:po.priority||'normal',sample:po.poType==='sample',state:o.state,name:po.name,code:po.code,fabric:po.fabric,colour:po.colour,colourName:dye&&po.finishedColour?'Colour before dyeing':'Colour',finished:dye?po.finishedColour||'':'',second:_ponTwo(po),roll:po.poType==='sample'?po.sampleRoll||'':'',
+    work:ponSheetWork(po,jobs),due:day(po.dueDate),sizes:on.map(z=>[z,_ponNum(po.sizes[z])]),ratio:po.layers>0&&r.length===PON_SZ.length?on.map(z=>r[PON_SZ.indexOf(z)]):null,layers:po.layers||0,total:_ponNum(po.qty),chart:c?(c.rows||[]).map(r=>[r.m,on.map(z=>r.v&&r.v[z]||'')]):[],chartImg:c&&!(c.rows||[]).length?_plibImg(c.img,1000):'',
     notes:[po.notes||'',...more].filter(Boolean).join('\n'),version:po.sheetVersion||1,changed:po.sheetVersion>1?po.sheetChange||'':'',printed:day(_poPktDay(o.now)),by:o.by||'',productImage:_plibImg(po.imgFront,700),backImage:_plibImg(po.imgBack,700)};
 }
 
@@ -47,14 +53,14 @@ async function _ponArticle(tx,code){   // the saved record, now: the copy on thi
   const s=await tx.get(doc(db,'articles',code));if(s.exists()&&s.data().active===false)throw _ponStop('This product is retired now. Pick it again to bring it back. Nothing was saved.');
 }
 async function _ponExtra(S,F){   // the printing recipe and the suggestion of today
-  const w=S.work;let r=null;
-  if(w.printing||w.embroidery){
+  const jobs=ponJobs(S,F);let r=null;
+  if(jobs.length){
     if(!printingDataLoaded)try{await loadPrintingData();}catch(e){console.warn('[new po] recipes:',e&&e.message);}
     const is=(a,b)=>String(a||'').toLowerCase()===String(b||'').toLowerCase();
     r=allRecipes.find(x=>is(x.articleCode,F.code))||allRecipes.find(x=>x.articleName&&is(x.articleName,F.name))||null;
   }
   const v=_ponSellNow(F.code,F,S);
-  return{emb:ponEmb(w,F,r,_lookupRate(F.code)),sug:v&&v.use?{qty:v.use.qty,date:v.use.date}:null};
+  return{emb:ponEmb(jobs,F,r,_lookupRate(F.code)),sug:v&&v.use?{qty:v.use.qty,date:v.use.date}:null};
 }
 /* Make the PO. Pressed again after a lost answer it finds the PO of the first try (S.tried, S.tryId) instead of making a second one; what was typed after that try is saved as a change. */
 async function ponCreate(S,F){
@@ -362,7 +368,7 @@ function renderPOCreate(){   // what renderPage puts on the page; ponStart fills
       <div class="wb-field pon-ask" id="pon-w-fin">${_ponLab('fin','<label class="wb-lab" for="pon-fin">Colour after dyeing</label>','col')}<input class="wb-in" id="pon-fin" data-k="fin" maxlength="60" autocomplete="off"><div class="pon-chips" id="pon-c-fin"></div>${_ponErr('fin')}</div>
       <div data-sample><label class="wb-lab" for="pon-roll">Fabric or roll number</label><input class="wb-in" id="pon-roll" data-k="roll" maxlength="120" autocomplete="off" placeholder="For the sample only"></div>
       <div class="wb-field pon-two" id="pon-w-two"><div><label class="wb-lab" for="pon-fab2">Second fabric (optional)</label><input class="wb-in" id="pon-fab2" data-k="fab2" maxlength="80" list="pon-fabs" autocomplete="off" placeholder="Rib or contrast"></div><div><label class="wb-lab" for="pon-colour2">Its colour</label><input class="wb-in" id="pon-colour2" data-k="colour2" maxlength="80" autocomplete="off"></div><datalist id="pon-fabs"></datalist>${_ponErr('two')}</div>
-      <div class="wb-field" id="pon-w-work">${_ponLab('work','<span class="wb-lab" id="pon-l-work">Extra work on this PO</span>','work')}<div class="wb-chk" id="pon-work" role="group" aria-labelledby="pon-l-work">${PON_WORK.map(([k,n])=>`<button type="button" class="wb-press" data-w="${k}">${n}</button>`).join('')}<button type="button" class="wb-press" data-w="none">No vendor</button></div>${_ponErr('work')}</div></div>
+      <div class="wb-field" id="pon-w-work">${_ponLab('work','<span class="wb-lab" id="pon-l-work">Extra work on this PO</span>','work')}<div class="wb-chk" id="pon-work" role="group" aria-labelledby="pon-l-work">${PON_WORK.map(([k,n])=>`<button type="button" class="wb-press" data-w="${k}">${n}</button>`).join('')}<button type="button" class="wb-press" data-w="none">None</button></div><p class="wb-small" id="pon-order"></p>${_ponErr('work')}</div></div>
     <div role="tabpanel" id="pon-p-det" aria-labelledby="pon-t-det"><div class="pon-det">
       <div class="wb-field pon-drop" id="pon-w-pic" data-drop="pics"><span class="wb-lab">Pictures</span><div id="pon-pics"></div>${_ponErr('pic')}</div>
       <div class="wb-field pon-drop" id="pon-w-chart" data-drop="chart" data-prod><span class="wb-lab">Size chart</span><div id="pon-ch-b"></div></div>
@@ -517,7 +523,7 @@ function _ponDraw(){
   _ponE('h').textContent=_ponTitle();
   _ponE('sub').textContent=S.edit?`Version ${S.ver} now`:S.from&&S.from.rank?`From suggestion #${S.from.rank}`:'Gets its number when saved';
   _ponE('save').firstElementChild.textContent=S.edit?'Save changes':'Create draft';_ponE('clear').textContent=S.edit?'Leave it as it was':'Clear';
-  _ponPut('rail',PON_NEXT.map(([n,...need],i)=>{const off=need.length&&!need.some(k=>S.work[k]);return`<li${i?'':' aria-current="step"'} class="${off?'off':''}">${n}${off?'<small>not needed</small>':''}</li>`;}).join(''));
+  _ponPut('rail',PON_NEXT.map(([t,...need],i)=>{const off=need.length&&!need.some(k=>S.work[k]),n=i===2&&!off?ponJobs(S,F).map((j,x)=>{const y=PON_WORK.find(w=>w[0]===j.kind)[1];return x?y.toLowerCase():y;}).join(', '):t;return`<li${i?'':' aria-current="step"'} class="${off?'off':''}">${n}${off?'<small>not needed</small>':''}</li>`;}).join(''));
   R.querySelectorAll('[data-prod]').forEach(e=>{e.hidden=smp;});R.querySelectorAll('[data-sample]').forEach(e=>{e.hidden=!smp;});
   [['type',S.type],['reason',S.reason],['over',S.over],['prio',S.prio]].forEach(([k,v])=>{
     const b=_ponE(k),l=[...b.querySelectorAll('button')],i=l.findIndex(x=>x.dataset.v===v),p=b.firstElementChild;b.dataset.v=k==='prio'?v:'';p.hidden=i<0;p.style.translate=Math.max(i,0)*100+'%';
@@ -525,6 +531,8 @@ function _ponDraw(){
   });
   _ponE('why').textContent=smp?'Samples are always Urgent':lock?'Always Urgent for overselling':'';
   R.querySelectorAll('[data-w]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w==='none'?S.none:S.work[b.dataset.w]===true));
+  const jobs=ponJobs(S,F).map(j=>[j.kind,PON_WORK.find(w=>w[0]===j.kind)[1]]);   // a press on a later one sends the pieces there one step earlier
+  _ponPut('order',jobs.length<2?'':`Goes to ${jobs.map(([k,n],i)=>i?`then <button type="button" class="wb-link" id="pon-to-${k}" data-to="${k}" aria-label="${n}: go there before ${jobs[i-1][1]}">${n}</button>`:n).join(', ')}. <span class="wb-mute">Press a name to go there earlier.</span>`);
   const D=_plibD||{P:{}},fabs=D.art?_plibModel().fabs:[];
   _ponPut('fabs',fabs.map(f=>`<option value="${_ponEsc(f)}"></option>`).join(''));
   _ponE('cl').textContent=S.work.dye?'Fabric colour before dyeing':'Fabric colour';_ponE('w-fin').hidden=!S.work.dye;
@@ -596,7 +604,6 @@ function _ponPaste(e){
   e.preventDefault();const b=e.target.closest&&e.target.closest('[data-drop]');_ponUpload(b?b.dataset.drop:'pics',l);
 }
 /* ── what goes to the library with this PO ── */
-const _ponLibOf=(S,F)=>ponLib(S,F,k=>_plibVendors(_plibModel(),k)[0]);
 /* Has the product everything important when this is saved, as far as the library can know? Then the PO is its approval. */
 function _ponMayOk(it,want){
   const v=_plibView(it,true);Object.keys(want).forEach(f=>{v[f]=want[f][1];});
@@ -605,11 +612,11 @@ function _ponMayOk(it,want){
 const _ponLibWord=f=>({images:'picture',fabricTypes:'fabric type',colour:'colour',sizes:'sizes',work:'extra work',sizeChart:'size chart',seasons:'season'})[f];
 const _ponAnd=l=>l.length>1?l.slice(0,-1).join(', ')+' and '+l[l.length-1]:l[0]||'';
 function ponLibSay(want){   // {adds, changes} in words
-  const f=Object.keys(want),is=k=>k!=='images'&&_plibStr(want[k][0])!=='null';
-  return[_ponAnd(f.filter(k=>!is(k)).map(_ponLibWord)),_ponAnd(f.filter(is).map(k=>`${_ponLibWord(k)} from ${_plibSay(k,want[k][0])} to ${_plibSay(k,want[k][1])}`))];
+  const w=x=>x&&PON_WORK.filter(([k])=>x[k]).map(([k,n])=>`${n}${x[k].vendor?` (${x[k].vendor})`:''}`).join(', ')||'none',say=(k,x)=>k==='work'?w(x):_plibSay(k,x),f=Object.keys(want),is=k=>k!=='images'&&_plibStr(want[k][0])!=='null';
+  return[_ponAnd(f.filter(k=>!is(k)).map(_ponLibWord)),_ponAnd(f.filter(is).map(k=>`${_ponLibWord(k)} from ${say(k,want[k][0])} to ${say(k,want[k][1])}`))];
 }
 function _ponLibLine(F){
-  const S=_ponS,it=_ponIt(),want=it?_ponLibOf(S,F):{},[adds,changes]=ponLibSay(want),ok=it&&S.type!=='sample'&&_ponMayOk(it,want);
+  const S=_ponS,it=_ponIt(),want=it?ponLib(S,F):{},[adds,changes]=ponLibSay(want),ok=it&&S.type!=='sample'&&_ponMayOk(it,want);
   ['fab','col','work'].forEach(k=>{const f={fab:'fabricTypes',col:'colour',work:'work'}[k],show=!!want[f]||!!(S.only[k]&&it);(k==='col'?['col','fin']:[k]).forEach(b=>{const e=_ponE('o-'+b);e.hidden=!show||k==='col'&&(b==='fin')!==!!S.work.dye;e.firstElementChild.checked=!!S.only[k];});
     _ponE('f-'+(k==='col'&&S.work.dye?'fin':k)).textContent=ponFrom(S,F,k);});if(S.work.dye)_ponE('f-col').textContent='';
   _ponPut('lib',adds||changes||ok?`<p class="wb-small"><b>Saved to the Product Library with this PO:</b> ${_ponEsc([adds&&'adds '+adds,changes&&'changes '+changes,ok&&'marks it approved'].filter(Boolean).join('; '))}.</p>`:'');
@@ -736,6 +743,7 @@ function _ponClick(e){
   }
   if(d.sea){const all=_plibSeasons().map(s=>s.id),had=_ponSeas();S.seas=d.sea==='all'?had.length===all.length?[]:all:all.filter(s=>s===d.sea?!had.includes(s):had.includes(s));put();return;}
   if(d.w){const dye=S.work.dye;if(d.w==='none'){S.none=!S.none;if(S.none)S.work={};}else{S.work[d.w]=!S.work[d.w];if(S.work[d.w])S.none=false;}if(!dye!==!S.work.dye){if(S.work.dye){if(!S.fin.trim())S.fin=S.colour;if(S.colour===S.fin)S.colour='';}else if(!S.colour.trim())S.colour=S.fin;}put();return;}   // the colour that was there is the finished one
+  if(d.to){const l=ponJobs(S,F).map(j=>j.kind),i=l.indexOf(d.to);l.splice(i-1,2,l[i],l[i-1]);S.order=l;put();return;}
   if(d.n){const had=_ponSum(S.ratio),L=F.last;ponTotal(S,Number(d.n),F);_ponFill({},had?'':L&&_ponSum(L.sizes)?'Sizes as on '+L.id+'.':'Standard ratio, check it.');return;}
   if(d.po){window.openPODetail(d.po);return;}
   const go=_PON_DO[d.do];if(go&&b.getAttribute('aria-disabled')!=='true')go(b,S,F);
@@ -757,8 +765,8 @@ const _PON_DO={
   sell:()=>_ponSellPaint(ponSellAgain()),
   fresh:()=>{ponRefresh();},
   use:(b,S,F)=>{const u=_ponSellNow(S.code,F).use;ponLay(S,u.fit);_ponFill({moved:'',sug:{qty:u.qty,date:u.date}});},
-  last:(b,S,F)=>{const L=F.last,j=L.jobCopies,dye=j&&j.washing,z=Object.fromEntries(F.sizes.on.filter(k=>_ponNum(L.sizes&&L.sizes[k])).map(k=>[k,String(L.sizes[k])])),w=F.workFrom===L.id||!j?S.work:{...j.printing?{printing:true}:{},...j.embroidery?{embroidery:true}:{},...j.washing?{dye:true}:{}};
-    ponRefit(Object.assign(S,{sizes:z}));_ponFill({fab:L.fabric||S.fab,colour:dye&&!L.finishedColour?S.colour:L.colour||S.colour,fin:L.finishedColour||S.fin,fab2:L.fabric2&&L.fabric2.type||S.fab2,colour2:L.fabric2&&L.fabric2.colour||S.colour2,work:w,none:!Object.keys(w).length&&!!(j||S.none)},'Filled from '+L.id+'.');},
+  last:(b,S,F)=>{const L=F.last,j=ponWorkOf(L),dye=j&&j.dye,z=Object.fromEntries(F.sizes.on.filter(k=>_ponNum(L.sizes&&L.sizes[k])).map(k=>[k,String(L.sizes[k])])),w=F.workFrom===L.id||!j?S.work:j;
+    ponRefit(Object.assign(S,{sizes:z}));_ponFill({fab:L.fabric||S.fab,colour:dye&&!L.finishedColour?S.colour:L.colour||S.colour,fin:L.finishedColour||S.fin,fab2:L.fabric2&&L.fabric2.type||S.fab2,colour2:L.fabric2&&L.fabric2.colour||S.colour2,work:w,order:(L.jobs||[]).map(x=>x.kind),none:!Object.keys(w).length&&!!(j||S.none)},'Filled from '+L.id+'.');},
   look:async(b,S,F)=>{if(!F){_ponSay('Pick a product first.',true);return;}
     try{const po=Object.assign(ponFields(S,F,{}),{id:S.edit||'Not saved',sheetVersion:S.edit?S.ver+1:1}),see=navigator.pdfViewerEnabled!==false,r=await _ponWait(b,window.printDocument({type:'po-draft',filename:'Preview.pdf',data:ponSheet(po,{now:Date.now(),state:'NOT SAVED'}),...see?{deliver:'blob'}:{}}));if(r===false)return;if(!see){_ponSay('This browser cannot show a PDF, so the preview was downloaded.');return;}_ponShow('view');_ponPdf=URL.createObjectURL(r.blob);_ponE('pdf').src=_ponPdf;}
     catch(e){_ponSay('The preview could not be made. '+(e&&e.message||''),true);}},
@@ -810,7 +818,7 @@ async function _ponSave(){
   const sell=F&&S.type!=='sample'?_ponSellNow(F.code,F):null,big=ponBig(S,sell&&sell.use?sell.use.qty:0);if(big){_ponAskIt(...big,()=>{S.big=_ponNum(S.total);_ponSave();});return;}
   if(_ponUp.pics.n||_ponUp.chart.n){_ponMsg('A picture is still uploading. Wait a moment, then press the button again.');return;}
   if(_ponOff()){_ponMsg('No connection. Nothing was saved. Your form is kept: press the button again when you are online.');return;}
-  const it=_ponIt(),give=it&&{id:'',code:it.code,name:it.name,want:_ponLibOf(S,F),theirs:[],sample:S.type==='sample'};
+  const it=_ponIt(),give=it&&{id:'',code:it.code,name:it.name,want:ponLib(S,F),theirs:[],sample:S.type==='sample'};
   _ponBusy=S.dirty=true;let r;
   try{r=await _ponWait(_ponE('save'),_ponTry(S,F));}
   catch(e){console.warn('[new po]',e);r={ok:false,error:'It could not be saved. Your form is kept. '+(e&&e.message||'')};}
@@ -903,7 +911,7 @@ const ponAddedHtml=po=>(po.addNotes||[]).map(n=>`<div class="pon-added" style="m
 /* What the form saved, on the PO page. Nothing for a PO of the old form. */
 function ponLine(po){
   if(!ponOwns(po))return'';
-  const w=PON_WORK.filter(([k])=>po.work&&po.work[k]).map(k=>k[1]).join(', '),l=[PON_PRIO[po.priority]||'Normal',po.poType==='sample'?'Sample':PON_REASON[po.reason]||'Production',po.oversell?'For overselling':'',po.layers?`${_ponRatioOf(po)} in one layer, ${po.layers} layers`:'',(po.finishedColour?'Fabric colour '+po.colour+', finished '+po.finishedColour:'Colour '+po.colour),_ponTwo(po)?'Second fabric '+_ponTwo(po):'','Extra work '+(w||'none'),po.dueDate?'Due '+po.dueDate.split('-').reverse().join('/'):'',po.sampleRoll?'Fabric '+po.sampleRoll:'','Sheet version '+po.sheetVersion];
+  const w=_ponWorkText(po.jobs||[],po.work).join(', '),l=[PON_PRIO[po.priority]||'Normal',po.poType==='sample'?'Sample':PON_REASON[po.reason]||'Production',po.oversell?'For overselling':'',po.layers?`${_ponRatioOf(po)} in one layer, ${po.layers} layers`:'',(po.finishedColour?'Fabric colour '+po.colour+', finished '+po.finishedColour:'Colour '+po.colour),_ponTwo(po)?'Second fabric '+_ponTwo(po):'','Extra work '+(w||'none'),po.dueDate?'Due '+po.dueDate.split('-').reverse().join('/'):'',po.sampleRoll?'Fabric '+po.sampleRoll:'','Sheet version '+po.sheetVersion];
   return`<div class="card"><div class="card-title">Order details</div><div style="font-size:14px">${l.filter(Boolean).map(_ponEsc).join(' · ')}</div>${ponAddedHtml(po)}</div>`;
 }
 /* The buttons on the PO page, in place of the old Edit PO. The person who types the cutting data prints the sheet too. */

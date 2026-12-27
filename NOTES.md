@@ -1450,3 +1450,18 @@
 ## New PO and PO Registry merged into tx6ecx (27 Dec 2026, sw v544)
 - Merged origin/claude/project-thread-gv9usw, then bx5iv3. Conflicts: NOTES.md, index.html (version marks), sw.js, css/workbench.css, docs/claude/po-flow.md; both sides kept.
 - Joined clickable test copy: source in the project files, `joined-test-copy/src` (not in the repo).
+
+## Vendor jobs in travel order, sublimation (28 Dec 2026, branch claude/project-thread-gv9usw, sw v543)
+### Decisions
+- Owner: after cutting a PO goes to its next job, printing, embroidery, sublimation; Aqib Sublimation does the sublimation; the draft sheet's barcode is for every later stage.
+- `pos.jobs` = `[{kind, vendor}]` in travel order, `[]` when none; garment dye only in `work.dye`. A changed order is a new sheet version. Old POs are not rewritten.
+- Barcode = the plain PO number, the same on every version.
+### Files touched
+- js/po-work-core.js (`PON_WORK` with vendors, `PON_JOBS`, `ponJobs`, `ponWorkOf`), js/po-new.js (`ponSheetWork`, `#pon-order`), js/print-engine.js (`po-draft` rows), js/embellishments.js (`_embCreateJob`, `_embMissingKinds`), css/workbench.css, index.html, sw.js; tests po-new, embellishment-jobs, e2e/po-new.
+### Gotchas
+- `jobCopies` has three keys only; sublimation is in `work` and `jobs`. One printing job for each PO; the others are said on it.
+### Next
+- 28 Dec: full run 40588 pass; barcode decoded from a 300 dpi render of the sheet, versions 1 and 3. Not checked: a paper print with a scanner, live data.
+- js/po-entry.js (another thread) lists printing, embroidery and dye only: a sublimation PO reads "none" there; needs `poe.w_sublimation` in js/ph-i18n.js, better the list of `po.jobs`.
+- js/stock-calc.js and js/stock-plan-data.js count no making days for sublimation (+3 for the others).
+- js/product-library.js `_PLIB_WORK` has no sublimation yet; New PO works before and after.
