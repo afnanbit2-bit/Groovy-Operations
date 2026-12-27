@@ -60,7 +60,7 @@ module.exports=async function(){
     s.eq('the list is exactly the two',a.run('JSON.stringify(_STORE_SUPER_USERS)'),'["afnan","ammar"]');
     const src=fs.readFileSync(path.join(__dirname,'..','js/store.js'),'utf8');
     s.eq('no Store gate still names one username',(src.match(/session\.u\s*[!=]==\s*'afnan'/g)||[]).length,0);
-    s.eq('all four danger-zone gates read the helper',(src.match(/_storeIsSuper\(\)/g)||[]).length-1,4);
+    s.eq('all four danger-zone gates (+ the kit model read-only isSuper flag, which only points to the old page) read the helper',(src.match(/_storeIsSuper\(\)/g)||[]).length-1,5);
   }
 
   s.section("Faizan's account: role packing, title 'QC Ops \u00b7 Packing', no password, nav unchanged");
