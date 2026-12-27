@@ -1297,3 +1297,28 @@
 ### Next
 - Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
+
+## Hub phase 0: prove the full-height chat (27 Dec 2026, branch claude/project-thread-2p5jc8, from claude/kit-foundations-k7q2, sw v539)
+### Goal
+- Prove a Hub chat fills the window under the old top bar (own scrolling message area, composer fixed at the bottom, phone: list first then full-screen thread) INSIDE the real old-app shell, and find what breaks. View only, made-up data, flag list empty, nothing live.
+### Decisions
+- Flag: `HUB_PILOT_USERS = []` in js/hub.js, ON TOP of `KIT_PILOT_USERS` (js/kit-mount.js). Emulator test pushes names in from the page console (same pattern as the other kit screens); no localStorage hook.
+- Layout lives in ONE css block at the end of css/main.css (`hub-shell`), keyed on `#main-content:has(>#hub-host)`: leaving the page needs no JS clean-up. `--hub-top/--hub-bottom` are measured in js/hub.js `hubFit()` (top bar bottom edge; phone bottom bar top).
+- Phone thread is full screen: the screen sets `data-thread="open"` on its host; css hides `#mob-nav` then. List view keeps the bottom bar and the host stops above it.
+- One pane or two follows the Hub's own width (ResizeObserver, 720px), not the window (the old side menu takes 220px).
+- Dialog/sheet portal into the host and are `absolute`, not `fixed` (a fixed overlay would sit under the z100 top bar and cover the old side menu).
+- Colours: green cleared, yellow pending, grey not started (HubPill). No destructive colour. Name hues kept inside 60..300. No seen ticks/counts.
+### Files touched
+- ui-kit: package.json + lock (`@shadcn/react@0.3.1`, new dependency, provides message-scroller primitives), src/components/ui/{message-scroller,message,bubble,marker,attachment,scroll-area,sheet,dialog,tabs,tooltip,popover}.tsx (copied from the mockup seed, `cn` -> `@/lib/utils`; dialog/sheet/popover/tooltip use `useKitContainer`, popover/tooltip also `KIT_COLLISION`; dialog/sheet `fixed` -> `absolute`), src/screens/Hub.tsx, src/screens/hub/{data.ts,art.tsx,parts.tsx,hub.css}, src/logic/hub-chat.js, src/entry.tsx (SCREENS.Hub), README.
+- js/hub.js (new), js/shared.js (nav entry in mainItems + phone More sheet, showPage dispatch, group map, page name), index.html (script tag, ?v= on shared.js, main.css), css/main.css (hub-shell block), sw.js (v539, precache /js/hub.js).
+- tests/kit-hub-chat.test.js (61 checks), dev/emulator/hub-screen.js (browser test), dev/emulator/README.md.
+### Gotchas
+- The old shell is `#scr-app{min-height:100vh}` and grows with the owner's long side menu, so the DOCUMENT scrolls to reach the last menu items. With Hub open `#scr-app` is forced to 100dvh and the side menu scrolls inside itself (checked).
+- The fixed "Report Bug" button (z 500, bottom right) sat on the send button: moved into the top bar for Hub, like the Product Library does.
+- Emulator shows a fixed red "EMULATOR" banner over the top 20px of the top bar on every page (js/env.js); it is not Hub's.
+- Only the owner/main nav and the phone More sheet list Hub. Scoped roles (csr_lead, fulfilment, creator lead, designer, denim partner, QA) are rewritten by showPage and would need Hub added to their allow-lists before they can use it (CSR lead CSR_LEAD_PAGES in js/auth.js).
+- Brand accent (Studio hue 40, unread time, typing line, "new messages" pill, own bubble tint) reads rust/orange; it is not the destructive red but looks reddish on screen. Owner call.
+### Done
+- Typecheck, lint (warnings only), build, scope check, `node tests/run.js kit-hub-chat`, `node dev/emulator/hub-screen.js` (132 steps: 1280x800, 1280x720, 360x740 touch, light and dark).
+### Next
+- Not checked: real phone, Safari/iOS keyboard resize (visualViewport), real data, scoped roles, RTL/Urdu. netlify.toml still does not build the kit (see ui-kit/README follow-up).

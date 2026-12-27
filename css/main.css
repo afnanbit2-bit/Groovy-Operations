@@ -9605,6 +9605,8 @@ textarea.pha-in{width:100%;min-height:72px;font:inherit}
    --hub-top and --hub-bottom are MEASURED by js/hub.js (the top bar's bottom edge; on a phone, the top of the bottom bar); the fallbacks are the bar's CSS heights.
    z 90: under .topbar (100) and #mob-nav (100). Dialogs and sheets of the kit are drawn inside the host (absolute), so they stay under the top bar too. */
 html:has(#hub-host){overflow:hidden}
+/* the old shell is min-height:100vh and grows with the side menu (the document scrolls to reach its last items); while Hub is open the shell is exactly the window tall, so the side menu scrolls inside itself and the document never scrolls */
+html:has(#hub-host) #scr-app{height:100vh;height:100dvh;min-height:0}
 #main-content:has(>#hub-host){position:fixed;top:var(--hub-top,52px);left:var(--sidebar);right:0;bottom:var(--hub-bottom,0px);height:auto;box-sizing:border-box;padding:0;overflow:hidden;overscroll-behavior:contain;min-width:0;z-index:90;background:var(--bg)}
 #hub-host{height:100%;width:100%;min-height:0}
 @media(max-width:600px){
@@ -9613,4 +9615,7 @@ html:has(#hub-host){overflow:hidden}
   #main-content:has(>#hub-host[data-thread="open"]){bottom:0}
   body:has(#hub-host[data-thread="open"]) #mob-nav{display:none!important}
 }
+/* the floating Report Bug button (fixed, bottom right, z 500) would sit on the composer's send button: it moves into the top bar here, as it does for the Product Library */
+body:has(#hub-host) #bug-report-fab{top:8px;bottom:auto;left:350px;right:auto;z-index:101;padding:8px 14px;font-size:13px;box-shadow:none}
+@media(max-width:600px){body:has(#hub-host) #bug-report-fab{top:6px;left:auto;right:108px;padding:9px}}
 /* hub-shell END */

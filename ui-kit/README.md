@@ -1,6 +1,6 @@
 # ui-kit: the GRVY kit (React + shadcn base-nova + Tailwind v4 on the Studio tokens)
 
-Screens so far: **Profile** and **Activity** (the owner's Activity Log), both behind the per-user flag in `js/kit-mount.js` (`KIT_PILOT_USERS`, empty = nobody). Everything else is the old app.
+Screens so far: **Profile**, **Activity** and **Hub** (phase 0, a chat with made-up messages, flag `HUB_PILOT_USERS` in `js/hub.js` on top of `KIT_PILOT_USERS`) (the owner's Activity Log), both behind the per-user flag in `js/kit-mount.js` (`KIT_PILOT_USERS`, empty = nobody). Everything else is the old app.
 Plan: master plan I1 to I4, N3, N4 step 0 (project library, not in this repo).
 
 ```bash
@@ -22,7 +22,8 @@ npm run typecheck && npm run lint
   action and every write (Profile's save, photo upload and sign-out are the same `window.profile*` functions the old buttons call; Activity is
   read-only). The plain logic (filter, sort, per-day counts, form rules) is `src/logic/*.js`, tested by `tests/kit-profile.test.js` and
   `tests/kit-activity.test.js`. A page that is replaced by the old app's `innerHTML` is unmounted by `kit-mount.js` on the next mount (sweep).
-- **Popups.** Select and menu popups are drawn inside the host (`src/lib/container.tsx`) and kept 64px clear of the old fixed top bar.
+- **Popups.** Select, menu, popover and tooltip popups are drawn inside the host (`src/lib/container.tsx`) and kept 64px clear of the old fixed top bar. Dialog and sheet are also portalled into the host and positioned `absolute` (not `fixed`), so they cover only the kit screen, never the old top bar or side menu.
+- **Full-height screens (Hub).** `js/hub.js` mounts into `#hub-host`; the `hub-shell` block at the end of `css/main.css` (keyed on `#main-content:has(>#hub-host)`) pins `#main-content` under the top bar and makes the shell exactly window-tall, so only the screen's own message area scrolls. The top bar height is measured by `hubFit()` (`--hub-top`, `--hub-bottom`). The screen sets `data-thread="open"` on its host on a phone thread, which hides the old bottom bar. Pane layout follows the screen's own width (ResizeObserver), not the window's. Test: `node dev/emulator/hub-screen.js`.
 - **Browser test.** `node dev/emulator/first-screens.js` (emulator, fake data, every outside request blocked; see `dev/emulator/README.md`).
 - **Adding a screen:** one file in `src/screens/`, one line in `SCREENS` in `src/entry.tsx`, its own flag. Rules and calculations stay in
   plain `.js` modules the node test runner can run; React files hold only the view.

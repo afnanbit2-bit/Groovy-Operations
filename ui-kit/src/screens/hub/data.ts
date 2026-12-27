@@ -19,7 +19,8 @@ export const PEOPLE: Record<string, Person> = {
   haris: { n: 'Haris', r: 'QC leader', i: 'HR' },
 }
 export const nm = (k?: string | null) => (k && PEOPLE[k]?.n) || 'Nobody yet'
-export const FIRST: Record<string, string> = Object.fromEntries(Object.entries(PEOPLE).map(([k, p]) => [k, p.n.split(' ')[0]]))
+// short names for the header line and list previews; two people are called Mustafa, so the support one keeps an initial
+export const FIRST: Record<string, string> = { ...Object.fromEntries(Object.entries(PEOPLE).map(([k, p]) => [k, p.n.split(' ')[0]])), mamjad: 'Mustafa A.' }
 
 // lastRead = the last message that person had read: the "new messages" line sits just under it.
 export const GROUPS: Grp[] = [

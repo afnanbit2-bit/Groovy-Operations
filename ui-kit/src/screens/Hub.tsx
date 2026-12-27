@@ -45,7 +45,8 @@ function Info({ g }: { g: Grp }) {
 
 // Puts the message area at the "new messages" line (or the end) when a thread opens, and hands the scroller's controls to the screen.
 function Scroll({ apiRef, anchor }: { apiRef: MutableRefObject<Scroller | null>; anchor: string | null }) {
-  const s = useMessageScroller(); apiRef.current = s
+  const s = useMessageScroller()
+  useEffect(() => { apiRef.current = s })   // the screen reads the controls from event handlers only, never while rendering
   useEffect(() => {
     const r = requestAnimationFrame(() => { if (anchor) s.scrollToMessage(anchor, { align: 'center', behavior: 'auto' }); else s.scrollToEnd({ behavior: 'auto' }) })
     return () => cancelAnimationFrame(r)
@@ -154,7 +155,7 @@ export default function Hub({ me = 'afnan', demoReplies = true, onThread }: { me
             <MessageContent className="max-w-[94%] gap-0 md:max-w-[82%]">
               {first && !mine ? <MessageHeader className="px-1 pb-0.5 text-xs font-semibold"><span className="pname" style={{ ['--ph' as string]: hue(m.a) }}>{ag ? (m.agent ?? 'Agent') : PEOPLE[m.a]?.n}</span></MessageHeader> : null}
               {m.fwd ? <div className="px-1 pb-0.5 text-[11px] italic text-muted-foreground">{m.fwd}</div> : null}
-              <div className="relative" onClick={(e) => { if (!(e.target as HTMLElement).closest('button,a,input')) setSel((s) => (s === m.id ? null : m.id)) }}>
+              <div className={`relative flex flex-col ${mine ? 'items-end' : 'items-start'}`} onClick={(e) => { if (!(e.target as HTMLElement).closest('button,a,input')) setSel((s) => (s === m.id ? null : m.id)) }}>
                 <div className={`absolute -top-5 z-20 items-center gap-0.5 rounded-full border bg-popover p-0.5 shadow-md ${mine ? 'end-1' : 'start-1'} ${sel === m.id ? 'flex' : 'hidden group-hover/message:flex group-focus-within/message:flex'}`}>
                   {EMO.map((e) => <button key={e} type="button" aria-label={`React ${e}`} onClick={() => { react(m.id, e); setSel(null) }} className={`grid size-7 place-items-center rounded-full text-base hover:bg-accent ${FOCUS}`}>{e}</button>)}
                   <Button size="icon-xs" variant="ghost" aria-label="Reply" onClick={() => { setReplyTo(m.id); setSel(null); taRef.current?.focus() }}><ReplyIcon /></Button>

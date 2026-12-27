@@ -1,0 +1,269 @@
+#!/usr/bin/env node
+'use strict';
+/* dev/emulator/hub-screen.js: the browser test of Hub phase 0 (the full-height chat) inside the REAL old-app page shell, against the Firebase
+   emulator with made-up data and every outside request blocked (dev/emulator/isolation.js). Needs: node dev/emulator/start.js running and the
+   kit built (cd ui-kit && npm ci && npm run build).
+     node dev/emulator/hub-screen.js [--shots DIR] [--only 360-light]
+   For 1280x800, 1280x720 and 360x740 (touch), light and dark, as the fake owner `afnan`: the page does not scroll, the Hub fills the window under
+   the top bar, the message area scrolls on its own, the composer is fully visible, jump to latest, typing + Enter sends and groups, Shift+Enter,
+   the phone-number warning, the "3 new messages" line, phone: list first, then a full-screen thread, back arrow, bottom bar not over the composer,
+   dialogs and sheets stay inside the Hub, keyboard focus visible, no console errors, no horizontal overflow, leaving the page undoes the layout.
+   The flags are switched on from the test (KIT_PILOT_USERS and HUB_PILOT_USERS .push in the page); no repo file is edited for it. */
+const fs = require('fs');
+const path = require('path');
+const cp = require('child_process');
+const { launch } = require('./isolation');
+const { start } = require('./serve');
+const arg = n => { const i = process.argv.indexOf('--' + n); return i > -1 ? process.argv[i + 1] : null; };
+const SHOTS = arg('shots') || '/mnt/project-files/hub-build/proof';
+const ONLY = arg('only');
+const PASSWORD = 'Zq7!Kv3#Lm9$Local';
+fs.mkdirSync(SHOTS, { recursive: true });
+
+const rows = []; let cur = {};
+async function step(name, fn) {
+  let ok = true, note = '';
+  try { const r = await fn(); if (typeof r === 'string') note = r; if (r === false) ok = false; } catch (e) { ok = false; note = String(e.message || e).split('\n').slice(0, 2).join(' ').slice(0, 300); }
+  rows.push(Object.assign({}, cur, { name, ok, note }));
+  console.log((ok ? 'PASS ' : 'FAIL ') + cur.vp + ' ' + cur.theme + ' | ' + name + (note ? ' | ' + note : ''));
+}
+const expect = (c, m) => { if (!c) throw new Error(m); };
+const near = (a, b, t) => Math.abs(a - b) <= (t === undefined ? 1.5 : t);
+
+async function world(vp, h, theme) {
+  const touch = vp === 360;
+  const iso = await launch({ viewport: { width: vp, height: h }, contextOptions: touch ? { hasTouch: true, isMobile: true, deviceScaleFactor: 1 } : { deviceScaleFactor: 1 } });
+  await iso.context.addInitScript(t => { try { localStorage.setItem('groovy-theme', t); } catch (e) { /* */ } }, theme);
+  const page = await iso.context.newPage();
+  const w = { iso, page, errors: [], base: null, touch };
+  page.on('pageerror', e => w.errors.push('pageerror: ' + String(e.message).slice(0, 160)));
+  page.on('console', m => { if (m.type() === 'error') w.errors.push('console: ' + m.text().slice(0, 160)); });
+  page.on('response', r => { if (r.status() >= 400) w.errors.push('http ' + r.status() + ' ' + r.url().replace(/^https?:\/\/localhost:\d+/, '').slice(0, 100)); });
+  return w;
+}
+async function login(w, user) {
+  const { page } = w;
+  await page.goto(w.base + '/?env=emulator', { waitUntil: 'domcontentloaded' });
+  const restored = await page.waitForFunction(() => typeof session !== 'undefined' && session && session.u, null, { timeout: 4000 }).then(() => true).catch(() => false);
+  if (!restored) {
+    await page.waitForSelector('#l-user', { state: 'visible', timeout: 20000 });
+    await page.fill('#l-user', user); await page.fill('#l-pass', PASSWORD); await page.click('#login-btn');
+  }
+  await page.waitForFunction(u => typeof session !== 'undefined' && session && session.u === u && !!document.getElementById('main-content'), user, { timeout: 25000 });
+  await page.waitForTimeout(1200);
+}
+const rect = (page, sel) => page.evaluate(s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height }; }, sel);
+const shot = async (w, name) => { await w.page.mouse.move(w.touch ? 0 : 640, w.touch ? 0 : 5); await w.page.waitForTimeout(250); await w.page.screenshot({ path: path.join(SHOTS, name + '.png') }); };
+const docScroll = page => page.evaluate(() => ({ sh: document.documentElement.scrollHeight, ch: document.documentElement.clientHeight, sy: window.scrollY, bsh: document.body.scrollHeight, ih: window.innerHeight, sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+const sc = page => page.evaluate(() => { const e = document.querySelector('[data-testid=hub-scroll]'); return e ? { top: e.scrollTop, h: e.scrollHeight, c: e.clientHeight } : null; });
+const textareaSel = 'textarea[aria-label^="Message"]';
+const mineItems = page => page.evaluate(() => Array.from(document.querySelectorAll('[data-slot=message-scroller-item][data-mine=true]')).map(e => ({ first: e.dataset.first, last: e.dataset.last, text: e.textContent.slice(0, 40) })));
+async function hostOverflow(page) {
+  return page.evaluate(() => { const h = document.getElementById('hub-host'); const hr = h.getBoundingClientRect(); let worst = 0; h.querySelectorAll('*').forEach(e => { const r = e.getBoundingClientRect(); if (r.width && r.right - hr.right > worst && getComputedStyle(e).position !== 'absolute') worst = r.right - hr.right; }); return { worst, doc: document.documentElement.scrollWidth - window.innerWidth }; });
+}
+
+async function run(w, vp, h, theme) {
+  const { page } = w; const phone = vp === 360;
+  cur = { vp: vp + 'x' + h, theme };
+  const tag = vp + 'x' + h + '-' + theme;
+  await login(w, 'afnan');
+  await step('flags are empty in the repo (nobody sees Hub), page shows the fallback message', async () => {
+    const r = await page.evaluate(() => { const before = { hub: HUB_PILOT_USERS.length, kit: KIT_PILOT_USERS.length }; showPage('hub'); return { before, txt: document.getElementById('main-content').textContent.trim(), host: !!document.getElementById('hub-host') }; });
+    expect(r.before.hub === 0 && r.before.kit === 0, 'lists not empty ' + JSON.stringify(r.before));
+    expect(!r.host && /not available/.test(r.txt), JSON.stringify(r));
+  });
+  await page.evaluate(() => { HUB_PILOT_USERS.push('afnan'); KIT_PILOT_USERS.push('afnan'); showPage('hub'); });
+  await page.waitForSelector('[data-hub]', { timeout: 15000 });
+  await page.waitForTimeout(800);
+  await shot(w, 'hub-' + tag + '-1-open');
+
+  await step('the old page does not scroll', async () => { const d = await docScroll(page); const ov = await page.evaluate(() => ({ html: getComputedStyle(document.documentElement).overflowY, body: getComputedStyle(document.body).overflowY, tall: Array.from(document.body.querySelectorAll('*')).filter(e => e.getBoundingClientRect().bottom > window.innerHeight + 2 && !document.getElementById('hub-host').contains(e) && getComputedStyle(e).position !== 'fixed').slice(0, 4).map(e => e.tagName + '#' + e.id + '.' + String(e.className).slice(0, 30) + ' ' + Math.round(e.getBoundingClientRect().bottom)) }));
+    expect(d.sy === 0 && ov.html === 'hidden', JSON.stringify({ d, ov })); return JSON.stringify({ d, ov }); });
+  await step('Hub fills from just under the top bar to the window bottom' + (phone ? ' (above the bottom bar)' : ''), async () => {
+    const tb = await rect(page, '#scr-app .topbar'), hb = await rect(page, '#hub-host'), nav = await rect(page, '#mob-nav'), sb = await rect(page, '#sidebar');
+    expect(near(hb.top, tb.bottom), 'top ' + hb.top + ' vs topbar bottom ' + tb.bottom);
+    if (phone) { expect(nav && nav.height > 20, 'bottom bar not shown'); expect(near(hb.bottom, nav.top), 'bottom ' + hb.bottom + ' vs nav top ' + nav.top); expect(near(hb.left, 0) && near(hb.right, vp), 'width'); }
+    else { expect(near(hb.bottom, h), 'bottom ' + hb.bottom + ' vs ' + h); expect(near(hb.left, sb.right, 2), 'left ' + hb.left + ' vs sidebar right ' + sb.right); }
+    return 'topbar ' + Math.round(tb.bottom) + ', host ' + Math.round(hb.top) + '..' + Math.round(hb.bottom) + (phone ? ', nav top ' + Math.round(nav.top) : '');
+  });
+  await step('top bar is not covered by the Hub', async () => { const ok = await page.evaluate(() => { const e = document.elementFromPoint(window.innerWidth / 2, 20); return !!e.closest('.topbar'); }); expect(ok, 'something covers the top bar'); });
+
+  if (phone) {
+    await step('phone: the list of groups shows first, thread hidden, 4 groups', async () => {
+      const r = await page.evaluate(() => ({ rows: document.querySelectorAll('[data-group]').length, composer: !!document.querySelector('[data-testid=hub-composer]') && document.querySelector('[data-testid=hub-composer]').offsetParent !== null, aside: document.querySelector('aside[aria-label=Groups]').offsetParent !== null, names: Array.from(document.querySelectorAll('[data-group]')).map(e => e.textContent.slice(0, 40)) }));
+      expect(r.rows === 4 && r.aside && !r.composer, JSON.stringify(r)); return r.names.join(' / ');
+    });
+    await step('phone: unread badges on the list (CSR 3, Operations 2, Owners 2)', async () => {
+      const b = await page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll('[data-group]')).map(e => [e.dataset.group, (e.querySelector('[data-testid=hub-badge]') || {}).textContent || ''])));
+      expect(b.csr === '3' && b.ops === '2' && b.own === '2' && b.perf === '', JSON.stringify(b));
+    });
+    await step('phone: list rows are at least 44px tall (touch targets)', async () => { const hs = await page.evaluate(() => Array.from(document.querySelectorAll('[data-group]')).map(e => e.getBoundingClientRect().height)); expect(hs.every(x => x >= 44), JSON.stringify(hs)); });
+    await shot(w, 'hub-' + tag + '-2-list');
+    await page.tap('[data-group=csr]');
+    await page.waitForSelector('[data-testid=hub-unread]', { timeout: 8000 });
+    await page.waitForTimeout(700);
+    await step('phone: opening CSR shows the thread full screen with the "3 new messages" line in view', async () => {
+      const r = await page.evaluate(() => { const u = document.querySelector('[data-testid=hub-unread]'); const v = document.querySelector('[data-testid=hub-scroll]').getBoundingClientRect(); const ur = u.getBoundingClientRect(); return { txt: u.textContent, inView: ur.top >= v.top - 1 && ur.bottom <= v.bottom + 1, list: document.querySelector('aside[aria-label=Groups]').offsetParent !== null, attr: document.getElementById('hub-host').dataset.thread }; });
+      expect(/3 new messages/.test(r.txt) && r.inView && !r.list && r.attr === 'open', JSON.stringify(r)); return r.txt;
+    });
+    await step('phone: bottom bar is hidden and the composer sits on the window bottom edge, fully visible', async () => {
+      const nav = await page.evaluate(() => getComputedStyle(document.getElementById('mob-nav')).display);
+      const c = await rect(page, '[data-testid=hub-composer]'), hb = await rect(page, '#hub-host'), ta = await rect(page, textareaSel);
+      expect(nav === 'none', 'nav ' + nav); expect(near(hb.bottom, h), 'host bottom ' + hb.bottom); expect(near(c.bottom, h) && c.top > 0 && ta.bottom <= h && ta.top >= 0, JSON.stringify({ c, ta }));
+    });
+    await shot(w, 'hub-' + tag + '-3-thread-new-line');
+  } else {
+    await step('desktop: list and thread side by side, CSR open with the "3 new messages" line', async () => {
+      const r = await page.evaluate(() => ({ list: document.querySelector('aside[aria-label=Groups]').offsetParent !== null, line: (document.querySelector('[data-testid=hub-unread]') || {}).textContent }));
+      expect(r.list && /3 new messages/.test(r.line), JSON.stringify(r));
+    });
+    await step('desktop: unread badges on the other groups (Operations 2, Owners 2), none on the open one', async () => {
+      const b = await page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll('[data-group]')).map(e => [e.dataset.group, (e.querySelector('[data-testid=hub-badge]') || {}).textContent || ''])));
+      expect(b.csr === '' && b.ops === '2' && b.own === '2', JSON.stringify(b));
+    });
+  }
+
+  await step('composer fully visible at the bottom of the window', async () => {
+    const c = await rect(page, '[data-testid=hub-composer]'), ta = await rect(page, textareaSel); const wallBox = await rect(page, '[data-testid=hub-wall]');
+    expect(c && ta, 'no composer'); const lim = phone ? h : h;
+    expect(c.top >= 0 && c.bottom <= lim + 1 && ta.top >= wallBox.bottom - 1 && ta.bottom <= c.bottom, JSON.stringify({ c, ta, wallBox })); return 'composer ' + Math.round(c.top) + '..' + Math.round(c.bottom) + ' of ' + h;
+  });
+  await step('message area scrolls on its own, the page and the composer stay still', async () => {
+    const before = await sc(page); const c0 = await rect(page, '[data-testid=hub-composer]'); const t0 = await rect(page, '#scr-app .topbar');
+    expect(before.h > before.c + 100, 'message area does not overflow: ' + JSON.stringify(before));
+    if (!phone) { const box = await rect(page, '[data-testid=hub-scroll]'); await page.mouse.move(box.left + box.width / 2, box.top + box.height / 2); await page.mouse.wheel(0, -600); }
+    else await page.evaluate(() => { document.querySelector('[data-testid=hub-scroll]').scrollTop -= 600; });
+    await page.waitForTimeout(400);
+    const after = await sc(page); const c1 = await rect(page, '[data-testid=hub-composer]'); const t1 = await rect(page, '#scr-app .topbar'); const d = await docScroll(page);
+    expect(after.top < before.top - 100, 'did not scroll ' + JSON.stringify({ before, after })); expect(d.sy === 0, 'page scrolled ' + JSON.stringify(d)); expect(near(c0.top, c1.top, 0.5) && near(t0.top, t1.top, 0.5), 'composer or top bar moved');
+    return 'scrollTop ' + Math.round(before.top) + ' -> ' + Math.round(after.top) + ' of ' + before.h;
+  });
+  await step('jump to latest button appears when scrolled up and takes me to the end', async () => {
+    await page.evaluate(() => { document.querySelector('[data-testid=hub-scroll]').scrollTop = 0; });
+    await page.waitForTimeout(500);
+    const a = await page.evaluate(() => { const b = document.querySelector('[data-testid=hub-jump]'); const r = b.getBoundingClientRect(); const wr = document.querySelector('[data-testid=hub-wall]').getBoundingClientRect(); return { active: b.dataset.active, inside: r.bottom <= wr.bottom && r.top >= wr.top, w: r.width }; });
+    expect(a.active === 'true' && a.inside, JSON.stringify(a));
+    await shot(w, 'hub-' + tag + '-4-scrolled-up-jump');
+    if (phone) await page.tap('[data-testid=hub-jump]'); else await page.click('[data-testid=hub-jump]');
+    await page.waitForTimeout(1200);
+    const s = await sc(page); expect(s.top + s.c >= s.h - 6, 'not at the end ' + JSON.stringify(s));
+    const after = await page.evaluate(() => document.querySelector('[data-testid=hub-jump]').dataset.active); expect(after === 'false', 'button still shown: ' + after);
+  });
+  await step('typing and Enter sends; two quick messages are grouped (one run, one avatar-less second bubble)', async () => {
+    const n0 = (await mineItems(page)).length;
+    await page.click(textareaSel);
+    await page.keyboard.type('Pehla message');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(250);
+    await page.keyboard.type('Dusra message');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(700);
+    const m = await mineItems(page); expect(m.length === n0 + 2, 'count ' + m.length + ' vs ' + (n0 + 2));
+    const [a, b] = m.slice(-2);
+    expect(a.first === 'true' && a.last === 'false' && b.first === 'false' && b.last === 'true', JSON.stringify([a, b]));
+    const empty = await page.evaluate(s => document.querySelector(s).value, textareaSel); expect(empty === '', 'textarea not cleared');
+    const vis = await page.evaluate(() => { const items = Array.from(document.querySelectorAll('[data-slot=message-scroller-item][data-mine=true]')); const l = items[items.length - 1].getBoundingClientRect(); const v = document.querySelector('[data-testid=hub-scroll]').getBoundingClientRect(); return l.bottom <= v.bottom + 1 && l.top >= v.top; });
+    expect(vis, 'the new message is not in view');
+    return a.text + ' | ' + b.text;
+  });
+  await step('Shift+Enter makes a new line and does not send; the box grows', async () => {
+    const n0 = (await mineItems(page)).length;
+    const h0 = (await rect(page, textareaSel)).height;
+    await page.click(textareaSel); await page.keyboard.type('line one'); await page.keyboard.down('Shift'); await page.keyboard.press('Enter'); await page.keyboard.up('Shift'); await page.keyboard.type('line two');
+    await page.waitForTimeout(200);
+    const v = await page.evaluate(s => document.querySelector(s).value, textareaSel); const h1 = (await rect(page, textareaSel)).height; const n1 = (await mineItems(page)).length;
+    expect(v === 'line one\nline two' && n1 === n0 && h1 > h0, JSON.stringify({ v, n0, n1, h0, h1 }));
+    const c = await rect(page, '[data-testid=hub-composer]'); expect(c.bottom <= h + 1, 'composer pushed out: ' + c.bottom);
+    await shot(w, 'hub-' + tag + '-5-two-line-composer');
+    await page.fill(textareaSel, '');
+  });
+  await step('phone number shows the warning; an order number does not', async () => {
+    await page.fill(textareaSel, 'order 48213 is packed'); await page.waitForTimeout(150);
+    expect((await page.locator('[data-testid=hub-phone-warning]').count()) === 0, 'warned on an order number');
+    await page.fill(textareaSel, 'call 0300 1234567 please'); await page.waitForTimeout(200);
+    const t = await page.locator('[data-testid=hub-phone-warning]').textContent(); expect(/That looks like a phone number\. Customer details stay in GRVY Ops, not in chat\./.test(t), 'text: ' + t);
+    const c = await rect(page, '[data-testid=hub-composer]'); expect(c.bottom <= h + 1, 'composer pushed out');
+    await shot(w, 'hub-' + tag + '-6-phone-warning');
+    await page.fill(textareaSel, '');
+  });
+  await step('typing indicator shows after a send (demo reply) and the reply arrives', async () => {
+    await page.click(textareaSel); await page.keyboard.type('check karo'); await page.keyboard.press('Enter');
+    await page.waitForSelector('[aria-label$="is typing"]', { timeout: 4000 }); await shot(w, 'hub-' + tag + '-7-typing');
+    await page.waitForFunction(() => !document.querySelector('[aria-label$="is typing"]'), null, { timeout: 5000 });
+  });
+  await step('group info sheet opens inside the Hub (under the top bar), closes with Escape', async () => {
+    await page.click('[aria-label="Group info"]'); await page.waitForSelector('[data-slot=sheet-content]', { timeout: 4000 }); await page.waitForTimeout(400);
+    const r = await page.evaluate(() => { const s = document.querySelector('[data-slot=sheet-content]').getBoundingClientRect(); const hb = document.getElementById('hub-host').getBoundingClientRect(); const tb = document.querySelector('#scr-app .topbar').getBoundingClientRect(); const inHost = document.getElementById('hub-host').contains(document.querySelector('[data-slot=sheet-content]')); return { s, hb: { top: hb.top, bottom: hb.bottom, left: hb.left, right: hb.right }, tbBottom: tb.bottom, inHost }; });
+    expect(r.inHost && r.s.top >= r.tbBottom - 1 && r.s.bottom <= r.hb.bottom + 1 && r.s.left >= r.hb.left - 1 && r.s.right <= r.hb.right + 1, JSON.stringify(r));
+    await shot(w, 'hub-' + tag + '-8-group-info');
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('[data-slot=sheet-content]'), null, { timeout: 3000 });
+  });
+  await step('keyboard focus is visible on the composer, the send, the attach, the back or search buttons and a group row', async () => {
+    const results = [];
+    const probe = async label => { const r = await page.evaluate(() => { const e = document.activeElement; const cs = getComputedStyle(e); return { tag: e.tagName, label: e.getAttribute('aria-label') || e.getAttribute('data-group') || '', ring: cs.boxShadow !== 'none' && /\d+px/.test(cs.boxShadow), outline: cs.outlineStyle !== 'none' && cs.outlineWidth !== '0px' }; }); results.push(label + ':' + (r.ring || r.outline ? 'ok' : 'NONE') + ' (' + r.tag + ' ' + r.label + ')'); return r.ring || r.outline; };
+    // reach elements with the keyboard, so :focus-visible applies
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    const seen = []; let okAll = true;
+    await page.focus(textareaSel); await page.keyboard.press('Shift+Tab'); okAll = (await probe('before textarea')) && okAll; await page.keyboard.press('Tab'); okAll = (await probe('textarea')) && okAll;
+    await page.fill(textareaSel, 'x'); await page.keyboard.press('Tab'); okAll = (await probe('after textarea (send)')) && okAll; await page.fill(textareaSel, '');
+    await page.focus('[aria-label="Search in this group"]'); await page.keyboard.press('Shift+Tab'); okAll = (await probe('header button before search')) && okAll;
+    await page.keyboard.press('Tab'); okAll = (await probe('search')) && okAll;
+    await page.evaluate(() => { const g = document.querySelector('[data-group=ops]'); g.focus(); }); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab'); okAll = (await probe('group row')) && okAll;
+    seen.push(...results); expect(okAll, results.join('; ')); return results.join('; ');
+  });
+  if (!phone) await step('the side menu still scrolls inside itself (its last entries stay reachable)', async () => {
+    const r = await page.evaluate(() => { const e = document.getElementById('sidebar'); const before = e.scrollTop; e.scrollTop = 9999; return { over: e.scrollHeight > e.clientHeight, moved: e.scrollTop > before, sy: window.scrollY }; });
+    expect(r.over ? r.moved : true, JSON.stringify(r)); expect(r.sy === 0, 'document moved'); await page.evaluate(() => { document.getElementById('sidebar').scrollTop = 0; }); return JSON.stringify(r);
+  });
+  await step('no horizontal overflow', async () => { const o = await hostOverflow(w.page); expect(o.doc <= 1 && o.worst <= 1, JSON.stringify(o)); });
+
+  if (phone) {
+    await step('phone: back arrow returns to the list; bottom bar is back; opened group is now read (no badge on CSR)', async () => {
+      await page.tap('[aria-label="Back to groups"]'); await page.waitForTimeout(500);
+      const r = await page.evaluate(() => ({ list: document.querySelector('aside[aria-label=Groups]').offsetParent !== null, nav: getComputedStyle(document.getElementById('mob-nav')).display, attr: document.getElementById('hub-host').dataset.thread, csr: (document.querySelector('[data-group=csr] [data-testid=hub-badge]') || {}).textContent || '' }));
+      expect(r.list && r.nav !== 'none' && r.attr === 'list' && r.csr === '', JSON.stringify(r));
+      const hb = await rect(page, '#hub-host'), nav = await rect(page, '#mob-nav'); expect(near(hb.bottom, nav.top), 'host bottom ' + hb.bottom + ' nav top ' + nav.top);
+      await shot(w, 'hub-' + tag + '-9-back-on-list');
+    });
+    await step('phone: the list preview shows my newest message or the reply, not the old last message', async () => { await page.waitForFunction(() => !/is typing/.test(document.querySelector('[data-group=csr]').textContent), null, { timeout: 7000 }); const t = await page.evaluate(() => document.querySelector('[data-group=csr]').textContent); expect(/(You|Sami|Abdullah): /.test(t) && !/Great work/.test(t), 'stale preview: ' + t); return t.slice(0, 60); });
+  } else {
+    await step('desktop: opening Operations switches the thread, header shows its members, list marks it as current', async () => {
+      await page.click('[data-group=ops]'); await page.waitForTimeout(700);
+      const r = await page.evaluate(() => ({ title: document.querySelector('section[aria-label$="thread"]').getAttribute('aria-label'), cur: document.querySelector('[data-group=ops]').getAttribute('aria-current'), line: (document.querySelector('[data-testid=hub-unread]') || {}).textContent }));
+      expect(/Operations/.test(r.title) && r.cur === 'true' && /2 new messages/.test(r.line), JSON.stringify(r));
+      await shot(w, 'hub-' + tag + '-9-operations');
+    });
+  }
+  await step('photo dialog opens inside the Hub and closes', async () => {
+    await page.click('[data-group=csr]'); await page.waitForTimeout(500);
+    const btn = page.locator('button[aria-label="Open photo (placeholder art)"]').first(); await btn.scrollIntoViewIfNeeded(); await btn.click();
+    await page.waitForSelector('[data-slot=dialog-content]', { timeout: 3000 }); await page.waitForTimeout(300);
+    const r = await page.evaluate(() => { const d = document.querySelector('[data-slot=dialog-content]').getBoundingClientRect(); const hb = document.getElementById('hub-host').getBoundingClientRect(); const tb = document.querySelector('#scr-app .topbar').getBoundingClientRect(); return { inHost: document.getElementById('hub-host').contains(document.querySelector('[data-slot=dialog-content]')), ok: d.top >= tb.bottom - 1 && d.bottom <= hb.bottom + 1 && d.left >= hb.left - 1 && d.right <= hb.right + 1 }; });
+    expect(r.inHost && r.ok, JSON.stringify(r)); await shot(w, 'hub-' + tag + '-10-photo-dialog');
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('[data-slot=dialog-content]'), null, { timeout: 3000 });
+  });
+  await step('leaving the page undoes the layout (Dashboard scrolls normally, nothing fixed)', async () => {
+    await page.evaluate(() => showPage('dashboard')); await page.waitForTimeout(800);
+    const r = await page.evaluate(() => ({ pos: getComputedStyle(document.getElementById('main-content')).position, ov: getComputedStyle(document.documentElement).overflow, host: !!document.getElementById('hub-host'), nav: getComputedStyle(document.getElementById('mob-nav')).display }));
+    expect(r.pos !== 'fixed' && r.ov !== 'hidden' && !r.host && (!phone || r.nav !== 'none'), JSON.stringify(r));
+  });
+  await step('no console errors, no failed requests, nothing reached a live address', async () => { const bad = w.errors.filter(e => !/^http 404 \/(favicon|icons?\/|manifest|version\.json)|^console: Failed to load resource.*404|127\.0\.0\.1:9000|ERR_CONNECTION_REFUSED/.test(e)); expect(bad.length === 0, bad.join(' ; ')); expect(w.iso.report.liveAttempts.length === 0, JSON.stringify(w.iso.report.liveAttempts)); });
+}
+
+(async () => {
+  const srv = await start(0);
+  const base = 'http://localhost:' + srv.address().port;
+  const combos = [[1280, 800], [1280, 720], [360, 740]].flatMap(v => ['light', 'dark'].map(t => [v[0], v[1], t])).filter(c => !ONLY || ONLY === c[0] + '-' + c[2] || ONLY === c[0] + 'x' + c[1] + '-' + c[2]);
+  for (const [vp, h, theme] of combos) {
+    await fetch('http://127.0.0.1:8080/emulator/v1/projects/demo-groovy-ops/databases/(default)/documents', { method: 'DELETE' }).catch(() => {});
+    cp.spawnSync('node', [path.join(__dirname, 'seed.js'), '--small'], { stdio: 'ignore' });
+    const w = await world(vp, h, theme); w.base = base;
+    try { await run(w, vp, h, theme); } catch (e) { rows.push({ vp: vp + 'x' + h, theme, name: 'RUN ABORTED', ok: false, note: String(e.message).slice(0, 250) }); console.log('FAIL run aborted: ' + e.message); try { await w.page.screenshot({ path: path.join(SHOTS, 'aborted-' + vp + 'x' + h + '-' + theme + '.png') }); } catch (x) { /* */ } }
+    await w.iso.close();
+  }
+  srv.close();
+  const fail = rows.filter(r => !r.ok);
+  console.log('\n' + (rows.length - fail.length) + ' passed, ' + fail.length + ' failed');
+  fail.forEach(r => console.log('  FAIL ' + r.vp + ' ' + r.theme + ' | ' + r.name + ' | ' + r.note));
+  process.exit(fail.length ? 1 : 0);
+})().catch(e => { console.error('ERROR', e); process.exit(1); });
