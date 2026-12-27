@@ -126,6 +126,15 @@ module.exports=async function(H){
     const {pre,ch,r}=await drive(a,"_gpReturnOp('record','GP-004',{qty:30,date:'2026-12-05',notes:'first lot'})");must(r,'record');
     if(!ch.some(c=>c.path==='returns/RET-012')||!ch.some(c=>c.path==='gatepasses/GP-004')||!ch.some(c=>c.path==='counters/main'))throw new Error('unexpected changes '+J(ch.map(c=>c.op+' '+c.path)));
     await same(pre,ch,ALL,'record return');});
+  await t('B: a PO vendor pass (js/vendor-pass.js): one short stays Partial, the last piece completes it - both accepted for every signed-in person',async()=>{
+    const vp=o=>GARM(Object.assign({poId:'PO-120',purpose:'Printing',dest:'Asghar Printing',qtyUnit:'pcs',boras:'0'},o||{}));
+    const a=mkApp('uzaib',{passes:[vp()]});
+    const x=await drive(a,"_gpReturnOp('record','GP-004',{qty:69,date:'2026-12-05',notes:''})");must(x.r,'69 of 70');
+    if(!x.ch.some(c=>c.path==='gatepasses/GP-004'&&c.data.returnStatus==='Partial'&&c.data.expectReturn!==false))throw new Error('69 of 70 did not stay open '+J(x.ch));
+    await same(x.pre,x.ch,ALL,'69 of 70');
+    const y=await drive(a,"_gpReturnOp('record','GP-004',{qty:1,date:'2026-12-06',notes:''})");must(y.r,'the last one');
+    if(!y.ch.some(c=>c.path==='gatepasses/GP-004'&&c.data.returnStatus==='Complete'&&c.data.expectReturn===false))throw new Error('70 of 70 did not complete '+J(y.ch));
+    await same(y.pre,y.ch,ALL,'the last one');});
   await t('B: _gpReturnOp record, the LAST load (the pass completes) - accepted for every signed-in person',async()=>{
     const a=mkApp('raees',{passes:[GARM({returnedQty:30,returnStatus:'Partial'})],returns:[{id:'RET-011',ts:NOW-5000,gpNum:'GP-004',returnedQty:30,cumulative:30,status:'Partial',date:'2026-12-05',receivedBy:'Abbas',unit:'units',sentQty:70,shortage:40,vendor:'Vendor X',article:'Tee',notes:''}]});
     const {pre,ch,r}=await drive(a,"_gpReturnOp('record','GP-004',{qty:40,date:'2026-12-06',notes:''})");must(r,'last load');

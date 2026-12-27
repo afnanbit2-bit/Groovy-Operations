@@ -1323,3 +1323,31 @@
 - js/shopify.js (`_SI_PO`, `_siPoRow`, `_siPoClean`, `_siPoCalc`, `_siPoList`, `_siPoChipTitle`), js/stock-plan-data.js (`up`), js/stock-plan.js (`_stkpPoSays`), tests/shopify-on-order.test.js, tests/shopify-po-live.test.js, docs/claude/inventory-intel.md.
 ### Gotchas
 - A draft takes no jump, so the upload of a PO that is still a draft can close an older open PO (as before, not changed).
+
+---
+
+# Cutting to vendor gate pass (branch claude/project-thread-tx6ecx, 27 Dec 2026)
+
+## Goal
+- PO live = the first outside vendor's gate pass is made with it; the PO barcode is scanned to open data entry.
+
+## Decisions
+- Only the first vendor's pass at make-live, same transaction, numbers n and n+1. The next vendor's pass is made by hand after the pieces come back.
+- The pass points to the PO by `poId` only (no new PO key, no rules change).
+- Exact count for these passes; short is closed by a manager.
+- Garment dye has no pass here (it leaves after stitching, from QC).
+
+## Files touched
+- New: js/vendor-pass.js (`vgp*`), js/scan-box.js (`scb*`), tests/vendor-pass.test.js.
+- js/shared.js `mintNextIdInTx` (`count`), js/fabric.js `fabIssueCommit` (`mintCount`), js/po-entry.js (`poeMakeLive`, `_poeJobs`, `_poeAddScanned`), js/ph-mod-cutting.js (`phkScanGo`), js/gatepass.js `_gpTolFor`, js/gp-nav.js, js/gp-load.js, js/gp-parties.js, js/store-accounts.js `_acctVendorPasses`, js/po-print.js `poPrintOutside`, js/print-engine.js, js/ph-i18n.js, css/main.css.
+
+## Gotchas
+- `mintNextIdInTx` with `count` returns the extra numbers in `more`; the caller must write those documents itself.
+- js/product-library.js `_PLIB_WORK` has no sublimation row; `VGP_JOBS` names Aqib Sublimation itself.
+- Urdu of the new lines was written by Claude, not read by an Urdu speaker.
+
+## Done
+- Built and tested; both rules emulator suites pass with the new pass shape.
+
+## Next
+- Owner: read the Urdu lines, try one real barcode scan from paper.

@@ -279,9 +279,9 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
   const ST6B=ST6;
   const po2=(o)=>{const stages={};ST6B.forEach(k=>stages[k]={done:false,doneAt:null,doneBy:null,dueDate:'',notes:''});
     return Object.assign({id:'PO-120',name:'Black Hoodie',code:'GHD012',qty:100,sizes:{S:50,M:50},fabric:'Fleece',poStatus:'reserved',stages,flow:2,createdBy:'Afnan',ts:NOWR-86400000},o||{});};
-  const bootE=(user)=>{
+  const bootE=(user,po)=>{
     const f=makeFs();
-    const a=loadApp({files:['js/ph-core.js','js/po-flow.js','js/ph-write.js','js/gatepass.js','js/gp-edit.js','js/fabric.js','js/pos.js','js/po-entry.js'],session:SESSION(user||'uzaib'),globals:Object.assign({},f.api,{Date:FixedDate,
+    const a=loadApp({files:['js/ph-core.js','js/po-flow.js','js/ph-write.js','js/gatepass.js','js/gp-edit.js','js/vendor-pass.js','js/scan-box.js','js/fabric.js','js/pos.js','js/po-entry.js'],session:SESSION(user||'uzaib'),globals:Object.assign({},f.api,{Date:FixedDate,
       _gpEsc:s=>String(s==null?'':s),allPasses:[],allFabricInventory:[],allFabricMovements:[],allReturns:[],allGPEditRequests:[],allFabricIn:[],allPOs:[],currentPage:'',viewingPO:null,_fabInvDrillKey:null,_fabInvFilter:'all',_fabInvCatFilter:'',_fabInvSearchQ:'',loadData:async()=>{},
       console:{log(){},error(){},warn(){},info(){}},logActivity:async()=>{},embOnFabricIssued:async()=>{},embOnCuttingDone:async()=>{},confirm:()=>true})});
     installMint(a);
@@ -290,7 +290,7 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
     const seedInv=(rolls,key,b)=>{const d=Object.assign({key:key,rolls:JSON.parse(JSON.stringify(rolls)),totalWeight:0,lastMovementAt:1},b);f.put('fabric_inventory/'+key,d);a.ctx.allFabricInventory.push(Object.assign(JSON.parse(JSON.stringify(d)),{_id:key}));};
     seedInv([rollOf('A1',20),rollOf('A2',30),rollOf('A3',10)],K1,{fabType:'Jersey',gsm:220,color:'Black',unit:'kg'});
     seedInv([rollOf('B1',40),rollOf('B2',12)],K2,{fabType:'Twill',gsm:300,color:'Navy',unit:'kg'});
-    const p=po2();f.put('pos/'+p.id,p);a.ctx.allPOs.push(Object.assign(JSON.parse(JSON.stringify(p)),{fbKey:p.id}));
+    const p=po2(po);f.put('pos/'+p.id,p);a.ctx.allPOs.push(Object.assign(JSON.parse(JSON.stringify(p)),{fbKey:p.id}));
     f.put('counters/main',{pos:120,gatepasses:300,bundles:40});
     return{a:a,f:f};
   };
@@ -327,7 +327,7 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
     for(const [n,w] of [['Afnan',AFNAN],['Mustafa',MUSTAFA],['Arfat',ARFAT],['Raees',RAEES],['Umair',UMAIR],['QA',QA],['signed-out','anon']]){
       const to=n==='QA'||n==='signed-out'?'uzaib':n.toLowerCase();
       await refusedFor(pre,retarget(d.f.st.commitsFull,'uzaib',to),w,n+' replaying Kashif\'s save');}});
-  const liveReady=async()=>{const d=bootE();need(await callE(d,'poeSaveEntry','PO-120',{input:GOODE,expectedRev:0}),'save');const pre=dumpPre(d);const n0=d.f.st.commitsFull.length;
+  const liveReady=async po=>{const d=bootE(null,po);need(await callE(d,'poeSaveEntry','PO-120',{input:GOODE,expectedRev:0}),'save');const pre=dumpPre(d);const n0=d.f.st.commitsFull.length;
     need(await callE(d,'poeMakeLive','PO-120',{expectedRev:1}),'live');return{d:d,pre:pre,commits:d.f.st.commitsFull.slice(n0)};};
   await t('poeMakeLive: the ONE commit (gate pass, counters, both inventory buckets, movements, bundles, the PO, the history row) is accepted for Kashif',async()=>{
     const {pre,commits}=await liveReady();if(commits.length!==1)throw new Error('make-live is not one commit: '+commits.length);
@@ -337,6 +337,19 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
     await seedAll(pre);const ok=await batchRaw(UZAIB,clone(commits[0])).then(()=>null,e=>String(e&&e.message||e).split('\n')[0]);
     if(ok)throw new Error('the make-live batch was refused as Kashif: '+ok+' | docs: '+paths);
     const s=await read('PO-120');if(s.currentStage!=='qc'||s.cutEntry.committedAt==null||s.stages.cutting.done!==true||s.flow!==2)throw new Error('stored wrong');});
+  await t('poeMakeLive with outside work: the same ONE commit with the vendor gate pass in it (two numbers) is accepted for Kashif, and refused whole when that pass is bad',async()=>{
+    const {pre,commits,d}=await liveReady({jobs:[{kind:'printing',vendor:'Asghar Printing'},{kind:'sublimation',vendor:'Aqib Sublimation'}]});
+    const v=commits[0].find(w=>w.path==='gatepasses/GP-302');if(commits.length!==1||!v)throw new Error('no vendor pass in the commit');
+    await assertSucceeds(replayCommits(pre,commits,UZAIB));
+    const s=await env.withSecurityRulesDisabled(async c=>{globalThis.__vp=(await getDoc(doc(c.firestore(),'gatepasses','GP-302'))).data();}).then(()=>globalThis.__vp);if(s.dest!=='Asghar Printing'||s.poId!=='PO-120'||s.totalUnits!==100)throw new Error('stored wrong');
+    const bad=clone(commits);bad[0].find(w=>w.path==='gatepasses/GP-302').data.cost=5;await refusedFor(pre,bad,UZAIB,'a vendor pass with a cost');
+    // the next vendor, from the pass that came back, by the real writer: QC and the three managers
+    for(const [u,w] of [['faizan',P('faizan')],['haris',P('haris')],['afnan',AFNAN],['ammar',AMMAR],['mustafa',MUSTAFA]]){
+      const back=Object.assign(clone(d.f.store.get('gatepasses/GP-302')),{returnedQty:100,returnStatus:'Complete',expectReturn:false});
+      const e=await liveReady({jobs:[{kind:'printing',vendor:'Asghar Printing'},{kind:'sublimation',vendor:'Aqib Sublimation'}]});e.d.f.put('gatepasses/GP-302',back);
+      e.d.a.ctx.session=SESSION(u);e.d.a.run("_gpFloorNow=async()=>0;gplAfterIssue=()=>true;phCanQc=x=>['faizan','haris'].includes(x);");
+      const p2=dumpPre(e.d),n=e.d.f.st.commitsFull.length,r=await e.d.a.run("vgpMakeNext('GP-302',{},{kind:'sublimation',vendor:'Aqib Sublimation'})");need(r,'next as '+u);
+      await assertSucceeds(replayCommits(p2,e.d.f.st.commitsFull.slice(n),w)).catch(x=>{throw new Error('next vendor as '+u+': '+x.message);});}});
   await t('poeMakeLive: the same batch is refused for every other person (managers included)',async()=>{
     const {pre,commits}=await liveReady();
     for(const [n,w] of [['afnan',AFNAN],['mustafa',MUSTAFA],['arfat',ARFAT],['raees',RAEES],['umair',UMAIR],['qa',QA],['anon','anon']]){

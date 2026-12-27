@@ -66,7 +66,7 @@ function _acctFixture(){
   let seq=0;
   const E=(type,o)=>Object.assign({_id:'e'+(++seq),type,date:day(0),month:day(0).slice(0,7),ts:1000+seq,by:'raees',byName:'Raees',vendorId:null,vendorName:'',person:'',account:null,toAccount:null,source:null,floatId:null,amount:0,lines:[],category:'',ref:'',note:'',photo:null,status:'posted',needsReview:false,reviewFlags:[]},o||{});
   const V=(id,o)=>Object.assign({_id:id,name:id,kind:'goods',terms:{mode:'credit',creditDays:30,creditLimit:0,billDay:0,expectedAmount:0},meter:null,contact:{person:'',phone:'',address:''},supplies:[],notes:'',active:true,openingBalance:0},o||{});
-  const app=loadApp({files:['js/store.js','js/store-accounts.js'],currentPage:'acct-ledger',globals:{
+  const app=loadApp({files:['js/store.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/store-accounts.js'],currentPage:'acct-ledger',globals:{allPasses:[],allReturns:[],_posLoadFailed:[],
     allItems:[{code:'TH1',name:'Thread white 40/2',unit:'cone',balance:20,sizeSpecific:false,_id:'TH1'}],allTransactions:[],allTemplates:[],allRequests:[],allActivePOs:[],
     allStoreCategories:[],allPoIssueRequests:[],allPoEditRequests:[],allPoShortfalls:[],
     auth:{currentUser:{getIdToken:async()=>'tok'}},localStorage:LS,
@@ -604,7 +604,7 @@ async function _phEntryFragment(o){
     base('PO-204',{flow:2,poStatus:'reserved',ts:NOW-DAY}),base('PO-203',{flow:2,poStatus:'in_production',currentStage:'cutting',entryStartedAt:NOW-HOUR,releasedAt:NOW-HOUR}),
     base('PO-201',{flow:2,poStatus:'reserved',ts:NOW-12*DAY}),base('PO-101',{poStatus:'reserved'})];
   const U=o.manager?{uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'}:{uid:'u-uzaib',u:'uzaib',name:'Uzaib',role:'viewer'};
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/po-flow.js','js/ph-i18n.js'],currentPage:'prod-ops',session:U,globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}},allPOs:[]}});
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/po-flow.js','js/ph-i18n.js','js/scan-box.js'],currentPage:'prod-ops',session:U,globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}},allPOs:[]}});
   const dom=domkit.install(app.ctx);app.ctx.console={warn(){},log(){},error(){}};
   ['ph-ui','ph-mod-queue','ph-mod-marks','ph-mod-cutting','ph-mod-monitor'].forEach(f=>vm.runInContext(fs.readFileSync(path.join(ROOT,'js/'+f+'.js'),'utf8'),app.ctx,{filename:f+'.js'}));
   app.ctx.__pos=pos;
@@ -613,7 +613,10 @@ async function _phEntryFragment(o){
   app.run('poFlowIsPc=function(){return '+(o.phone?'false':'true')+';}');
   app.ctx.__c={canManage:!!o.manager,readOnly:!o.manager,user:U.u,get:s=>s==='jobs'?{ok:true,rows:[],truncated:false}:{ok:true,rows:[]},el:app.ctx.phEl,clear:app.ctx.phClear,status:{stages:[],failed:[]},tab:{id:'overview'},repaint(){},reload(){return Promise.resolve();}};
   const host=dom.mk('div');app.ctx.__h=host;
-  if(o.view==='cutting')app.run('phkRenderTab(__h,__c)');
+  if(o.view==='cutting'){
+    app.run("_phkScan.msg=phI18nD('entry.scan_live',{po:'PO-205'})");app.run('phkRenderTab(__h,__c)');
+    if(!dom.all(host,n=>n.id==='phk-scan').length)throw new Error('the scan box is not in the fragment');
+  }
   else if(o.view==='queue'){
     app.run("_phqBoardEl=__h;_phqCountEl=null;phqCanPlan=function(){return "+(o.manager?'true':'false')+";};_phqPaintBoard(phqModel(__pos,[],{now:Date.now(),settings:{},jobsLoaded:true}),__c,"+(o.manager?'true':'false')+",true)");
   }else{
@@ -780,7 +783,8 @@ async function _phMarksFragment(o){
 // PO flow Phase 3: the data-entry screen (js/po-entry.js) in its states, over the REAL module, an in-memory Firestore and tests/ph-dom.js.
 async function _poEntryFragment(o){
   const K=require('./po-entry-ui-kit'),domkit=require('./ph-dom');
-  const d=await K.boot({who:o.who,ua:o.phone?K.PHONE:undefined,width:o.phone?390:1400,entry:o.entry,live:o.live,marks:o.marks});
+  const d=await K.boot({who:o.who,ua:o.phone?K.PHONE:undefined,width:o.phone?390:1400,entry:o.entry,live:o.live,marks:o.marks,po:o.jobs?K.po2({jobs:o.jobs}):undefined});
+  if(o.jobs&&o.live)d.a.ctx.allPasses.push(JSON.parse(JSON.stringify(d.f.store.get('gatepasses/GP-302'))));
   if(o.overdue){d.f.store.get('pos/PO-120').entryStartedAt=K.NOW-5*86400000;d.pushPo();}
   if(o.marks)await d.a.run("phLoadStage('marks')");
   d.open();
@@ -1651,7 +1655,7 @@ function _gpnFragment(kind){
   passes.find(p=>p.id==='GP-109').log=[{at:Date.now()-3*86400000,by:'abbas',byName:'Abbas',act:'edit',note:'fixed the spec',changes:[{f:'spec',from:'wash 3',to:'wash 4'}]}];
   passes.find(p=>p.id==='GP-109').weirdStoredField={a:1,b:'x'};
   const who=kind==='detail-uzaib'?{uid:'u2',u:'uzaib',name:'Uzaib',role:'worker'}:{uid:'u0',u:'abbas',name:'Abbas',role:'worker'};
-  const app=loadApp({files:['js/gp-core.js','js/gatepass.js','js/gp-parties.js','js/gp-edit.js','js/gp-load.js','js/gp-nav.js'],currentPage:'gatepass',session:who,globals:{db:{},allPasses:passes,allReturns:returns,allGPEditRequests:[],allFabricIn:[],allFabricInventory:[],allFabricMovements:[],gpActiveTab:'out',gpPage:1,gpRowIdx:0,_posLoadFailed:[]}});
+  const app=loadApp({files:['js/gp-core.js','js/gatepass.js','js/gp-parties.js','js/gp-edit.js','js/gp-load.js','js/gp-nav.js','js/vendor-pass.js'],currentPage:'gatepass',session:kind==='vendor-next'?{uid:'u9',u:'mustafa',name:'Mustafa',role:'manager'}:who,globals:{db:{},allPOs:[],allPasses:passes,allReturns:returns,allGPEditRequests:[],allFabricIn:[],allFabricInventory:[],allFabricMovements:[],gpActiveTab:'out',gpPage:1,gpRowIdx:0,_posLoadFailed:[]}});
   const flat=h=>h.replace(/<div class="gpn-drawer"/,'<div class="gpn-drawer" style="position:static;width:auto;max-height:none;box-shadow:none;border:1px solid var(--border);border-radius:12px"');
   let html='';
   if(kind==='page'){
@@ -1670,6 +1674,13 @@ function _gpnFragment(kind){
     const one=id=>{const p=passes.find(x=>x.id===id);return '<div class="gpn-drawer" style="position:static"><div class="gpn-d-head"><div class="gpn-d-headtxt"><div class="gpn-d-title">'+p.id+'</div><div class="gpn-d-sub">'+(p.article||'').replace(/</g,'&lt;')+'</div></div><button type="button" class="gpn-iconbtn" aria-label="Close details" title="Close details">'+app.run('gpnIcon("close",20)')+'</button></div><div class="gpn-d-body">'+app.run('gpnDetailBodyHtml(allPasses.find(p=>p.id==='+JSON.stringify(id)+'))')+'</div><div class="gpn-d-foot">'+app.run('gpnDetailFootHtml(allPasses.find(p=>p.id==='+JSON.stringify(id)+'))')+'</div></div>';};
     html=flat(['GP-109','GP-104','GP-108','GP-105','GP-106','GP-107'].map(one).join('<div style="height:14px"></div>')).replace(/<div class="gpn-drawer" style="position:static"/g,'<div class="gpn-drawer" style="position:static;width:auto;max-height:none;box-shadow:none;border:1px solid var(--border);border-radius:12px"');
     ['Other recorded fields','weirdStoredField','Returns','History','Print PDF','Removed (void)','R-77, R-78','Sewing machine','first lot'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the gate pass nav fragment ("'+kind+'") lacks "'+x+'"');});
+  }else if(kind==='vendor-next'){
+    const sizes=['XS','S','M','L','XL','2XL'].map(s=>({size:s,bundles:[20],bundleCount:1,units:20}));
+    app.run('allPasses.push('+JSON.stringify(P('GP-120','Nisa Embroidery',9,{poId:'PO-130',purpose:'Embroidery',expectReturn:false,returnedQty:120,items:sizes}))+');allPOs=[{id:"PO-130",flow:2,jobs:[{kind:"embroidery",vendor:"Nisa Embroidery"},{kind:"sublimation",vendor:'+JSON.stringify(LONG)+'}]}]');
+    const p='vgpNextHtml(allPasses.find(p=>p.id==="GP-120"))',offer=app.run(p);
+    app.run("_vgpF={id:'GP-120',job:null,q:{S:'25'},err:'Not saved: no connection.',busy:false}");
+    html=[offer,app.run(p)].map(h=>'<div class="gpn-drawer" style="position:static;width:auto;max-height:none">'+h+'</div>').join('<div style="height:14px"></div>');
+    ['Make gate pass for','120 pieces came back','only 20 went out','vgp-q5'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the gate pass nav fragment ("vendor-next") lacks "'+x+'"');});
   }else if(kind==='form'){
     app.run("window.switchGPTab('outward')");
     const f=app.run('renderOutward()');
@@ -1723,6 +1734,7 @@ const FRAGMENTS={
   'gate pass nav — find results (party, not tracked, nothing found)':()=>_gpnFragment('find'),
   'gate pass nav — the pass detail (garments with returns and log, fabric, item, void, long party, hostile) as Abbas':()=>_gpnFragment('detail'),
   'gate pass nav — the pass detail as Uzaib (request buttons only)':()=>_gpnFragment('detail-uzaib'),
+  'gate pass nav — the next vendor\'s pass: the offer and the open form (six sizes, a very long vendor, an error)':()=>_gpnFragment('vendor-next'),
   'gate pass nav — the New pass form (done panel, party hints, unit, transport open, sticky submit)':()=>_gpnFragment('form'),
   'gate pass nav — All passes with removable filter chips':()=>_gpnFragment('registry'),
   // Courier Performance > Settings (js/fulfillment.js): both lists with an active, an archived, a brand-new and a long-named row, and the
@@ -2734,7 +2746,9 @@ const FRAGMENTS={
     app.run("currentPage='acct-ledger';_acctView='cash';_acctPeriod={preset:'all'}");
     const ledger=app.run("_acctPageHead('acct-ledger')+_acctLedgerPage()");
     app.run("_acctVendorId='thread';_acctVendorTab='aging';currentPage='acct-vendor'");
-    const vendor=app.run("_acctVendorPage()");
+    const vp=(id,x)=>Object.assign({id,gpType:'garments',gpReason:'process',purpose:'Embroidery',dest:app.run("_acctVendor('thread').name"),poId:'PO-120',date:'2026-12-18',ts:1,expectReturn:true,totalUnits:480,items:['XS','S','M','L','XL','2XL'].map(s=>({size:s,bundles:[80],bundleCount:1,units:80}))},x||{});
+    app.ctx.allPasses.push(vp('GP-302'),vp('GP-290',{voided:{at:1}}));app.run('_gpp.parties=[]');
+    const vendor=app.run("_acctVendorPage()");if(!/Gate passes \(2\)/.test(vendor))throw new Error('the vendor page lacks its gate passes');
     // the Runners and Categories cards on the Vendors tab, and a page of each
     const cards=app.run("_acctRunnersCard()+_acctCategoriesCard()");
     const pages=app.run("(()=>{_acctCategoryId=_acctCategoryStats()[0].name;_acctRunnerId=_acctRunners()[0];return _acctCategoryPage()+_acctRunnerPage();})()");
@@ -4369,6 +4383,8 @@ const FRAGMENTS={
   'po entry — ready: summary open, and the second confirm':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,summary:2,widths:[1900,1280],need:[/Summary: check before going live/,/cannot be undone/,/poe-done/,/poe-gate-ok/]}),
   'po entry — overdue and on hold (a manager\'s hold, read in words)':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,overdue:true,marks:{marks:{hold:{reason:'Waiting for the rib to arrive'}}},widths:[1900,1280],need:[/poe-chip-over/,/poe-chip-hold/,/A manager has put this PO on hold/]}),
   'po entry — live: read-only for everyone':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,live:true,need:[/poe-chip-live/,/This PO is live/,/25-25/]}),
+  'po entry — outside work, before live: which gate pass will be made (a very long vendor name)':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,jobs:[{kind:'printing',vendor:'A Very Long Outside Vendor Name (Private) Limited, Industrial Estate'},{kind:'sublimation',vendor:'Aqib Sublimation'}],need:[/will be made/,/next, after these come back/]}),
+  'po entry — outside work, live: the pass with its print button':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,live:true,jobs:[{kind:'printing',vendor:'A Very Long Outside Vendor Name (Private) Limited, Industrial Estate'},{kind:'sublimation',vendor:'Aqib Sublimation'}],need:[/GP-302: 100 pieces/,/Print gate pass GP-302/,/Print PO/]}),
   'po entry — a phone: read-only, not hidden':()=>_poEntryFragment({phone:true,entry:require('./po-entry-ui-kit').GOOD,widths:[420],need:[/On a phone this PO is read-only/,/poe-guide/,/GROOVY/]}),
   'production ops — marks and comments (the cutting floor, read-only)':()=>_phMarksFragment({floor:true}),
   'production ops — hosted PO Registry (the cutting floor)':()=>_phclFragment({tab:'registry'}),

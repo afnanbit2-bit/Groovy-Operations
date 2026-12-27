@@ -188,3 +188,10 @@ Stage 9 (`gp-phase9`, built on main `a574fff`, v385) merged first; Stage 10's tw
 - **Reports, turnaround:** a pass closed by the engine (`expectReturn` false) still counts.
 - **One press, one pass:** while the "issued" panel is on the form (`gpnIssuedOpen`), its button is off and `submitGP` refuses, until "Add another article" or "Done".
 - Second look (26 Dec 2026): "the return is dated before the pass" is only checked when the pass has a `YYYY-MM-DD` date; older passes hold free text. A sale counts as posted when a live cash-in names the pass number in its reference OR its note.
+
+## Gate pass for an outside vendor (27 Dec 2026, js/vendor-pass.js, cache v542)
+- A process pass for the pieces of one PO at one vendor: `gpType` garments, `gpReason` process, `poId`, `purpose` = the job (Printing, Embroidery, Sublimation), items per size with the cut bundles. Only keys the live rules allow; no money. No new rule.
+- The first is made when the PO goes live (docs/claude/po-flow.md). The next is made on the page of the pass before it, once everything came back or it was closed short: "Make gate pass for ...", for Afnan, Ammar, Mustafa and QC (`phCanQc`). `vgpMakeNext` checks again on the server's copies inside the numbering transaction, so two people cannot make the same one. No size can be above what went out, and the total not above what came back.
+- A removed (void) pass does not count: its own page offers to make it again.
+- `_gpTolFor` is 0 for these passes (`poId` + process + garments): 479 of 480 stays Partial until the last piece comes or a manager closes it short. Every other pass keeps its allowance.
+- Store Accounts, vendor page: a read-only "Gate passes" list (`_acctVendorPasses`), matched by party key and other names, from the passes in memory. Parties rows show PO, job and pieces by size.
