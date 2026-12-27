@@ -211,7 +211,7 @@ Only a `flow:2` LIVE PO prints these changes: `js/po-print.js` `poPrintFlow2Extr
 - Tests: `tests/po-suggest.test.js`; the page in Chromium: `node tests/e2e/po-suggest.e2e.js [folder]` (shared set-up: `tests/e2e/po-app.js`).
 - Accessibility: `axe` in `tests/e2e/po-app.js` runs axe-core (colours too) in both walks; `tests/smoke-axe.js` opens both pages at 1440 px too.
 
-## PO Registry as a tracking hub (27 Dec 2026, cache v542)
+## PO Registry as a tracking hub (27 Dec 2026, cache v550)
 
 Page `po-registry`: **Live** (the chain) and **Old POs** (views, sort and group). The third tab, Cutting / Issue Registry, was a second copy of Fabric Inventory, "Issue Registry" and is gone. One search box looks in both lists. Numbers are read by everyone who has the page; "Where is it now?" is for afnan, ammar and mustafa.
 

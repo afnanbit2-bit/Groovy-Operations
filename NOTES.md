@@ -1324,7 +1324,7 @@
 - Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
 
-## PO Registry as a tracking hub (27 Dec 2026, branch claude/project-thread-bx5iv3, sw v542; NOT pushed)
+## PO Registry as a tracking hub (27 Dec 2026, branch claude/project-thread-bx5iv3, sw v550; pushed, PR 239 not merged. CI compares with the last push: bump on every push that changes a served file)
 ### Goal
 - See in 5 seconds: how many POs are in the chain, in which mile, how many are stuck; find any PO by a part of its name.
 ### Decisions
