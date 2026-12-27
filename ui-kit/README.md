@@ -61,3 +61,6 @@ command = "node scripts/write-version.mjs && cd hrm-portal && npm ci --no-audit 
 
 3. `.github/workflows/tests.yml`: add a `ui-kit` job (node 20, `cd ui-kit && npm ci && npm run typecheck && npm run lint && npm run build`).
    Until then run those four commands locally.
+
+## Hub accent token
+The Hub's accent (rust/orange) lives in ONE place: `--hub-accent` (solid fills), `--hub-accent-soft` (gentle tint, own bubbles) and `--hub-accent-text` (accent text), defined once for light and once for dark in `src/screens/hub/hub.css`, as literals under `.grvy-kit`. Hub files use it only through the `.hub-a-*` classes (or `var(--hub-accent)`); never the kit's `brand` classes. To change the colour, edit those six lines. `tests/kit-hub-today.test.js` enforces this and also that Hub uses no red or destructive colour.

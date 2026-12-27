@@ -4,7 +4,10 @@ import { PEOPLE } from './data'
 // Placeholder art: flat garment silhouettes instead of product photos, coloured initials instead of face photos.
 type Kind = 'hoodie' | 'tee' | 'cargo' | 'jacket'
 const TONE: Record<string, [string, string]> = { black: ['#1d1d1f', '#e9e9ea'], navy: ['#22305a', '#e4e8f3'], grey: ['#8b8e95', '#eceef0'], olive: ['#5c6340', '#eaecdf'], white: ['#f6f6f4', '#dcdcd8'] }
-export const ART: Record<string, [Kind, string]> = { '48213': ['hoodie', 'black'], '48190': ['hoodie', 'navy'], '48177': ['cargo', 'grey'] }
+export const ART: Record<string, [Kind, string]> = {
+  '48213': ['hoodie', 'black'], '48190': ['hoodie', 'navy'], '48177': ['cargo', 'grey'], '48102': ['jacket', 'olive'], '48061': ['tee', 'white'], '47955': ['hoodie', 'black'],
+  '48044': ['tee', 'white'], '48031': ['cargo', 'grey'], '47988': ['hoodie', 'navy'], '47971': ['jacket', 'olive'], '47950': ['tee', 'white'], '47902': ['hoodie', 'black'], '47889': ['cargo', 'grey'],
+}
 
 export function Garment({ kind, tone, size = 48, className = '' }: { kind: Kind; tone: string; size?: number; className?: string }) {
   const [c, bg] = TONE[tone] ?? TONE.black
@@ -32,7 +35,7 @@ export const hue = (k: string) => { let n = 0; for (const ch of k) n = (n * 31 +
 export function Face({ k, size = 36, here = false }: { k: string; size?: number; here?: boolean }) {
   const p = PEOPLE[k]; const ag = k.startsWith('ag')
   return (
-    <span className="relative inline-grid shrink-0 place-items-center rounded-full font-semibold" style={{ width: size, height: size, fontSize: size * 0.34, background: ag ? 'var(--brand)' : `oklch(0.9 0.07 ${hue(k)})`, color: ag ? 'var(--brand-foreground)' : `oklch(0.32 0.09 ${hue(k)})` }} title={p?.n}>
+    <span className="relative inline-grid shrink-0 place-items-center rounded-full font-semibold" style={{ width: size, height: size, fontSize: size * 0.34, background: ag ? 'var(--hub-accent)' : `oklch(0.9 0.07 ${hue(k)})`, color: ag ? 'oklch(0.15 0 0)' : `oklch(0.32 0.09 ${hue(k)})` }} title={p?.n}>
       {ag ? 'AI' : p?.i}
       {here ? <span className="absolute -end-0.5 -bottom-0.5 size-3 rounded-full border-2 border-card bg-success" /> : null}
     </span>

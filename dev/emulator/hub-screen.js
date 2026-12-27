@@ -16,9 +16,10 @@ const { launch } = require('./isolation');
 const { start } = require('./serve');
 const arg = n => { const i = process.argv.indexOf('--' + n); return i > -1 ? process.argv[i + 1] : null; };
 const SHOTS = arg('shots') || '/mnt/project-files/hub-build/proof';
+const TODAY_SHOTS = arg('today-shots') || '/mnt/project-files/hub-build/proof-today';
 const ONLY = arg('only');
 const PASSWORD = 'Zq7!Kv3#Lm9$Local';
-fs.mkdirSync(SHOTS, { recursive: true });
+fs.mkdirSync(SHOTS, { recursive: true }); fs.mkdirSync(TODAY_SHOTS, { recursive: true });
 
 const rows = []; let cur = {};
 async function step(name, fn) {
@@ -59,7 +60,8 @@ const sc = page => page.evaluate(() => { const e = document.querySelector('[data
 const textareaSel = 'textarea[aria-label^="Message"]';
 const mineItems = page => page.evaluate(() => Array.from(document.querySelectorAll('[data-slot=message-scroller-item][data-mine=true]')).map(e => ({ first: e.dataset.first, last: e.dataset.last, text: e.textContent.slice(0, 40) })));
 async function hostOverflow(page) {
-  return page.evaluate(() => { const h = document.getElementById('hub-host'); const hr = h.getBoundingClientRect(); let worst = 0; h.querySelectorAll('*').forEach(e => { const r = e.getBoundingClientRect(); if (r.width && r.right - hr.right > worst && getComputedStyle(e).position !== 'absolute') worst = r.right - hr.right; }); return { worst, doc: document.documentElement.scrollWidth - window.innerWidth }; });
+  return page.evaluate(() => { const h = document.getElementById('hub-host'); const hr = h.getBoundingClientRect(); let worst = 0; const clipped = e => { const c = e.closest('[data-testid=hub-flow-cols]'); return !!c && c !== e; };   // the sideways scroller of Today clips its own columns: that is its job, not an overflow
+    h.querySelectorAll('*').forEach(e => { const r = e.getBoundingClientRect(); if (r.width && r.right - hr.right > worst && getComputedStyle(e).position !== 'absolute' && !clipped(e)) worst = r.right - hr.right; }); return { worst, doc: document.documentElement.scrollWidth - window.innerWidth }; });
 }
 
 async function run(w, vp, h, theme) {
@@ -73,7 +75,7 @@ async function run(w, vp, h, theme) {
     expect(!r.host && /not available/.test(r.txt), JSON.stringify(r));
   });
   await page.evaluate(() => { HUB_PILOT_USERS.push('afnan'); KIT_PILOT_USERS.push('afnan'); showPage('hub'); });
-  await page.waitForSelector('[data-hub]', { timeout: 15000 });
+  await page.waitForSelector('[data-hub-shell]', { timeout: 15000 });
   await page.waitForTimeout(800);
   await shot(w, 'hub-' + tag + '-1-open');
 
@@ -87,6 +89,120 @@ async function run(w, vp, h, theme) {
     return 'topbar ' + Math.round(tb.bottom) + ', host ' + Math.round(hb.top) + '..' + Math.round(hb.bottom) + (phone ? ', nav top ' + Math.round(nav.top) : '');
   });
   await step('top bar is not covered by the Hub', async () => { const ok = await page.evaluate(() => { const e = document.elementFromPoint(window.innerWidth / 2, 20); return !!e.closest('.topbar'); }); expect(ok, 'something covers the top bar'); });
+
+
+  /* ---- Today: the page Hub opens on ---- */
+  const T = sel => page.locator('[data-testid=hub-today] ' + sel);
+  const tops = () => page.evaluate(() => Object.fromEntries(['hub-greeting', 'hub-presence', 'hub-headline', 'hub-flow', 'hub-wins', 'hub-needs', 'hub-cards'].map(id => [id, Math.round(document.querySelector('[data-testid=' + id + ']').getBoundingClientRect().top + document.querySelector('[data-testid=hub-today-scroll]').scrollTop)])));
+  await step('Hub opens on Today: Today tab selected, Groups not shown', async () => {
+    const r = await page.evaluate(() => ({ today: document.getElementById('hub-tab-today').getAttribute('aria-selected'), groups: document.getElementById('hub-tab-groups').getAttribute('aria-selected'), view: document.querySelector('[data-hub-shell]').dataset.view, chat: !!document.querySelector('[data-hub]'), tabs: Array.from(document.querySelectorAll('[role=tab]')).map(e => e.textContent) }));
+    expect(r.today === 'true' && r.groups === 'false' && r.view === 'today' && !r.chat && r.tabs.join() === 'Today,Groups', JSON.stringify(r)); return r.tabs.join(' | ');
+  });
+  await step('Today: greeting with the name, six faces and "6 here now"', async () => {
+    const g = (await page.textContent('[data-testid=hub-greeting]')).trim(); const p = await page.evaluate(() => ({ t: document.querySelector('[data-testid=hub-presence]').textContent.trim(), faces: document.querySelectorAll('[data-testid=hub-presence] .-space-x-1\\.5 > span').length }));
+    expect(g === 'Good afternoon, Afnan' && /6 here now/.test(p.t) && p.faces === 6, JSON.stringify({ g, p })); return g + ' | ' + p.t;
+  });
+  await step('Today: the headline block says "41 parcels out." and "6 would love a hand." with no suggestion label and no remove button', async () => {
+    const r = await page.evaluate(() => { const e = document.querySelector('[data-testid=hub-headline]'); return { t: e.textContent, accent: getComputedStyle(e.querySelector('.hub-a-on-dark')).color, bg: getComputedStyle(e).backgroundColor, all: document.querySelector('[data-testid=hub-today]').textContent }; });
+    expect(/41 parcels out\./.test(r.t) && /6 would love a hand\./.test(r.t) && !/uggest|Remove/i.test(r.all), JSON.stringify(r)); return r.accent + ' on ' + r.bg;
+  });
+  await step('Today: the order is greeting, headline, orders, good things, needs your yes, cards for you', async () => {
+    const t = await tops(); const keys = ['hub-greeting', 'hub-headline', 'hub-flow', 'hub-wins', 'hub-needs'];
+    expect(keys.every((k, i) => i === 0 || t[k] > t[keys[i - 1]]) && t['hub-cards'] >= t['hub-needs'], JSON.stringify(t)); return JSON.stringify(t);
+  });
+  await step('Today: five columns with counts 12, 38, 9, 41, 27, owner and ideal target, chips "N date passed" or "All on track", packing data line', async () => {
+    const r = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid=hub-flow-cols] > li')).map(li => ({ k: li.dataset.col, n: li.querySelector('[data-testid=hub-col-count]').textContent, name: li.children[0].textContent.replace(/^\d+/, ''), chip: (li.querySelector('[data-status]') || {}).textContent, status: (li.querySelector('[data-status]') || {}).dataset.status, tiles: li.querySelectorAll('[data-order]').length, ideal: /Ideal|Same day|Courier feed/.test(li.textContent), face: !!li.querySelector('[title]'), art: li.querySelectorAll('svg[role=img]').length })));
+    const line = await page.evaluate(() => /Packing data last updated 14:10 from Trade Unleashed/.test(document.querySelector('[data-testid=hub-flow]').textContent));
+    expect(r.map(x => x.n).join() === '12,38,9,41,27' && r.map(x => x.name).join('|') === 'Confirm|Pick and pack|Book|Hand to courier|On the way', JSON.stringify(r));
+    expect(r.map(x => x.chip).join('|') === '2 date passed|1 date passed|3 date passed|All on track|All on track', JSON.stringify(r.map(x => x.chip)));
+    expect(r.map(x => x.status).join() === 'pending,pending,pending,cleared,cleared' && r.every(x => x.tiles >= 2 && x.ideal && x.art >= x.tiles), JSON.stringify(r)); expect(line, 'no packing data line');
+    expect(r.slice(0, 4).every(x => x.face), 'owner face missing'); return r.map(x => x.n + ' ' + x.chip + ' ' + x.tiles + ' tiles').join(' / ');
+  });
+  await step('Today: no overdue, late, escalate, enforce anywhere on the page', async () => { const t = await page.evaluate(() => document.querySelector('[data-testid=hub-today]').textContent); expect(!/\b(overdue|late|escalat\w*|enforce)\b/i.test(t), (t.match(/\b(overdue|late|escalat\w*|enforce)\b/i) || [])[0]); });
+  await step('Today: no red anywhere (no element is painted in a red hue)', async () => {
+    const bad = await page.evaluate(() => { const isRed = c => { const m = /rgba?\((\d+), (\d+), (\d+)/.exec(c); if (!m) return false; const [r, g, b] = [+m[1], +m[2], +m[3]]; return r > 170 && g < 90 && b < 90; };
+      return Array.from(document.querySelectorAll('[data-testid=hub-today] *')).filter(e => { const cs = getComputedStyle(e); return isRed(cs.color) || isRed(cs.backgroundColor) || isRed(cs.borderTopColor) && parseFloat(cs.borderTopWidth) > 0; }).slice(0, 3).map(e => e.tagName + '.' + String(e.className).slice(0, 40)); });
+    expect(bad.length === 0, JSON.stringify(bad));
+  });
+  await step('Today: columns ' + (phone ? 'scroll sideways with snap on a phone' : 'all five fit side by side on a desktop'), async () => {
+    const r = await page.evaluate(() => { const e = document.querySelector('[data-testid=hub-flow-cols]'); const cs = getComputedStyle(e); return { sw: e.scrollWidth, cw: e.clientWidth, snap: cs.scrollSnapType, ox: cs.overflowX }; });
+    if (phone) { expect(r.sw > r.cw + 100 && /x/.test(r.snap) && /mandatory/.test(r.snap), JSON.stringify(r)); await page.evaluate(() => { document.querySelector('[data-testid=hub-flow-cols]').scrollLeft = 400; }); await page.waitForTimeout(500); const x = await page.evaluate(() => document.querySelector('[data-testid=hub-flow-cols]').scrollLeft); expect(x > 100, 'did not scroll sideways ' + x); await page.evaluate(() => { document.querySelector('[data-testid=hub-flow-cols]').scrollLeft = 0; }); }
+    else expect(r.sw <= r.cw + 1, JSON.stringify(r)); return JSON.stringify(r);
+  });
+  await step('Today scrolls inside the Hub content area: the page, the top bar and the Today/Groups switch stay still', async () => {
+    const sc0 = await page.evaluate(() => { const e = document.querySelector('[data-testid=hub-today-scroll]'); return { top: e.scrollTop, h: e.scrollHeight, c: e.clientHeight, ov: getComputedStyle(e).overflowY }; });
+    expect(sc0.h > sc0.c + 100 && sc0.ov === 'auto', JSON.stringify(sc0));
+    const tb0 = await rect(page, '#scr-app .topbar'), sw0 = await rect(page, '[role=tablist]');
+    if (!phone) { const box = await rect(page, '[data-testid=hub-today-scroll]'); await page.mouse.move(box.left + box.width / 2, box.top + box.height / 2); await page.mouse.wheel(0, 700); } else await page.evaluate(() => { document.querySelector('[data-testid=hub-today-scroll]').scrollTop += 700; });
+    await page.waitForTimeout(500);
+    const sc1 = await page.evaluate(() => document.querySelector('[data-testid=hub-today-scroll]').scrollTop); const d = await docScroll(page); const tb1 = await rect(page, '#scr-app .topbar'), sw1 = await rect(page, '[role=tablist]');
+    expect(sc1 > 300 && d.sy === 0 && near(tb0.top, tb1.top, 0.5) && near(sw0.top, sw1.top, 0.5), JSON.stringify({ sc1, d, sw0, sw1 }));
+    await shot(w, 'hub-' + tag + '-today-scrolled');
+    await page.evaluate(() => { document.querySelector('[data-testid=hub-today-scroll]').scrollTop = 0; });
+    return 'scrollTop 0 -> ' + Math.round(sc1) + ' of ' + sc0.h;
+  });
+  await step('Today: tapping an order tile says it opens in a later phase', async () => {
+    await page.locator('[data-order]').first().scrollIntoViewIfNeeded(); await (phone ? page.tap('[data-order]') : page.click('[data-order]'));
+    await page.waitForSelector('[data-testid=hub-toast]', { timeout: 2000 }); const t = await page.textContent('[data-testid=hub-toast]'); expect(t === 'Opens the order page in a later phase', t);
+  });
+  await step('Today: "Say thanks" and "High five" on a win show their toast and a small celebration', async () => {
+    const wins = await page.evaluate(() => Array.from(document.querySelectorAll('[data-win]')).map(e => ({ k: e.dataset.win, b: Array.from(e.querySelectorAll('button')).map(b => b.textContent.trim()) })));
+    expect(wins.length === 3 && wins.every(x => x.b.join() === 'Say thanks,High five'), JSON.stringify(wins));
+    const tap = sel => phone ? page.tap(sel) : page.click(sel);
+    await page.locator('[data-win=umair]').scrollIntoViewIfNeeded();
+    await tap('[data-win=umair] button:has-text("High five")'); await page.waitForSelector('[data-testid=hub-toast]', { timeout: 2000 });
+    const t1 = await page.textContent('[data-testid=hub-toast]'); const c1 = await page.locator('[data-testid=hub-confetti] i').count();
+    expect(t1 === 'High five sent to Umair' && c1 > 5, JSON.stringify({ t1, c1 })); await shot(w, 'hub-' + tag + '-today-high-five');
+    await page.waitForTimeout(2000);
+    await tap('[data-win=haris] button:has-text("Say thanks")'); await page.waitForSelector('[data-testid=hub-toast]', { timeout: 2000 });
+    const t2 = await page.textContent('[data-testid=hub-toast]'); expect(t2 === 'Thanks sent to Haris', t2);
+    await page.waitForFunction(() => !document.querySelector('[data-testid=hub-confetti]'), null, { timeout: 4000 });
+    return t1 + ' | ' + t2 + ' | ' + c1 + ' confetti pieces';
+  });
+  await step('Today: with reduced motion the thanks still toast but no confetti is drawn', async () => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.locator('[data-win=sami]').scrollIntoViewIfNeeded(); await (phone ? page.tap('[data-win=sami] button:has-text("High five")') : page.click('[data-win=sami] button:has-text("High five")'));
+    await page.waitForSelector('[data-testid=hub-toast]', { timeout: 2000 }); const t = await page.textContent('[data-testid=hub-toast]'); const c = await page.locator('[data-testid=hub-confetti]').count();
+    await page.emulateMedia({ reducedMotion: 'no-preference' }); expect(t === 'High five sent to Sami' && c === 0, JSON.stringify({ t, c }));
+  });
+  await step('Today: "Needs your yes" takes one answer, and "Cards for you" lists three cards', async () => {
+    await page.locator('[data-testid=hub-needs]').scrollIntoViewIfNeeded();
+    const dis = await page.evaluate(() => document.querySelector('[data-testid=hub-needs] button[type=submit]').disabled); expect(dis, 'send is enabled before choosing');
+    await (phone ? page.tap('[data-testid=hub-needs] label:has-text("Yes, go ahead")') : page.click('[data-testid=hub-needs] label:has-text("Yes, go ahead")'));
+    await (phone ? page.tap('[data-testid=hub-needs] button[type=submit]') : page.click('[data-testid=hub-needs] button[type=submit]'));
+    await page.waitForFunction(() => /Answer sent/.test(document.querySelector('[data-testid=hub-needs]').textContent), null, { timeout: 2000 });
+    const n = await page.locator('[data-testid=hub-cards] [data-card]').count(); expect(n === 3, 'cards ' + n);
+    await page.locator('[data-testid=hub-cards]').scrollIntoViewIfNeeded(); await shot(w, 'hub-' + tag + '-today-needs-cards');
+  });
+  await step('Today: no horizontal overflow in the Hub or the page', async () => { const o = await hostOverflow(page); expect(o.doc <= 1 && o.worst <= 1, JSON.stringify(o)); });
+  await step('Today: proof screenshots (top of the page, and the whole content in one tall window)', async () => {
+    await page.evaluate(() => { document.querySelector('[data-testid=hub-today-scroll]').scrollTop = 0; });
+    await page.waitForTimeout(3000);   // let the toast go
+    const base = (vp === 1280 ? 'today-1280' : 'today-' + vp) + (h === 720 ? 'x720' : '') + '-' + theme;
+    await page.mouse.move(phone ? 0 : 640, phone ? 0 : 5); await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(TODAY_SHOTS, base + (phone ? '-top' : '') + '.png') });
+    const need = await page.evaluate(() => { const e = document.querySelector('[data-testid=hub-today-scroll]'); return e.scrollHeight - e.clientHeight; });
+    if (phone || h === 800) {
+      await page.setViewportSize({ width: vp, height: h + need + 4 }); await page.waitForTimeout(1200);
+      const fit = await page.evaluate(() => { const e = document.querySelector('[data-testid=hub-today-scroll]'); return { sh: e.scrollHeight, ch: e.clientHeight, ih: window.innerHeight }; });
+      await page.screenshot({ path: path.join(TODAY_SHOTS, base + (phone ? '' : '-full') + '.png') });
+      await page.setViewportSize({ width: vp, height: h }); await page.waitForTimeout(800);
+      expect(fit.sh <= fit.ch + 2, 'content did not fit the tall window ' + JSON.stringify(fit)); return 'content height ' + fit.sh + ' (window needed ' + (h + need) + ')';
+    }
+  });
+  await step('switch to Groups and back to Today (and the Groups chat shows)', async () => {
+    await page.click('[data-testid=hub-tab-groups]'); await page.waitForSelector('[data-hub]', { timeout: 5000 });
+    const a = await page.evaluate(() => ({ view: document.querySelector('[data-hub-shell]').dataset.view, today: !!document.querySelector('[data-testid=hub-today]'), groups: document.querySelectorAll('[data-group]').length }));
+    expect(a.view === 'groups' && !a.today && a.groups === 4, JSON.stringify(a));
+    await page.click('[data-testid=hub-tab-today]'); await page.waitForSelector('[data-testid=hub-today]', { timeout: 5000 });
+    const b = await page.evaluate(() => ({ view: document.querySelector('[data-hub-shell]').dataset.view, chat: !!document.querySelector('[data-hub]'), thread: document.getElementById('hub-host').dataset.thread }));
+    expect(b.view === 'today' && !b.chat && b.thread !== 'open', JSON.stringify(b));
+    await page.click('[data-testid=hub-tab-groups]'); await page.waitForSelector('[data-hub]', { timeout: 5000 }); await page.waitForTimeout(600);
+  });
+  await step('Groups: no read-only line for a normal login, and the composer is enabled', async () => {
+    const r = await page.evaluate(() => ({ line: document.querySelectorAll('[data-testid=hub-readonly]').length, ta: (document.querySelector('textarea') || {}).disabled }));
+    expect(r.line === 0 && r.ta === false, JSON.stringify(r));
+  });
 
   if (phone) {
     await step('phone: the list of groups shows first, thread hidden, 4 groups', async () => {
@@ -298,11 +414,28 @@ async function run(w, vp, h, theme) {
       const vars = await page.evaluate(() => document.documentElement.style.getPropertyValue('--hub-kb'));
       expect((await active()) === 0 && vars === '', 'listeners ' + (await active()) + ', var ' + JSON.stringify(vars));
       await kbReset();
-      await page.evaluate(() => showPage('hub')); await page.waitForSelector('[data-hub]', { timeout: 8000 }); await page.waitForTimeout(500);
+      await page.evaluate(() => showPage('hub')); await page.waitForSelector('[data-hub-shell]', { timeout: 8000 }); await page.waitForTimeout(500);
       const hb = await rect(page, '#hub-host'); const nav = await rect(page, '#mob-nav'); expect(near(hb.bottom, nav.top), 'fresh visit sized by a stale value: ' + JSON.stringify({ hb, nav }));
-      await page.tap('[data-group=csr]'); await page.waitForTimeout(500);
+      await page.tap('[data-testid=hub-tab-groups]'); await page.waitForSelector('[data-hub]', { timeout: 5000 }); await page.tap('[data-group=csr]'); await page.waitForTimeout(500);
     });
   }
+  await step('QA login (read only): Hub opens, the composer, reactions, forward and attach are disabled, one quiet line says so, nothing can be sent', async () => {
+    await page.evaluate(() => { session.qa = true; showPage('hub'); });
+    await page.waitForSelector('[data-hub-shell]', { timeout: 8000 }); await page.click('[data-testid=hub-tab-groups]'); await page.waitForSelector('[data-hub]', { timeout: 5000 }); await page.waitForTimeout(500);
+    if (phone) { await page.tap('[data-group=csr]'); await page.waitForTimeout(600); }
+    const r = await page.evaluate(() => { const dis = sel => Array.from(document.querySelectorAll(sel)).map(e => e.disabled || e.getAttribute('aria-disabled') === 'true'); return {
+      line: Array.from(document.querySelectorAll('[data-testid=hub-readonly]')).map(e => e.textContent), ta: document.querySelector('textarea').disabled, attach: dis('[aria-label=Attach]'), mic: dis('[aria-label="Record a voice note"]'),
+      react: dis('button[aria-label^="React "]'), reply: dis('button[aria-label=Reply]'), fwd: dis('button[aria-label=Forward]'), chips: dis('[data-slot=bubble-reactions] button'), count: document.querySelectorAll('[data-slot=message-scroller-item][data-mine=true]').length }; });
+    expect(r.line.length === 1 && r.line[0] === 'Read only for this login.', JSON.stringify(r.line));
+    expect(r.ta && r.attach.length === 1 && r.attach.every(Boolean) && r.mic.every(Boolean), JSON.stringify(r));
+    expect(r.react.length > 5 && r.react.every(Boolean) && r.reply.every(Boolean) && r.fwd.length > 0 && r.fwd.every(Boolean), JSON.stringify({ react: r.react.length, reply: r.reply, fwd: r.fwd }));
+    expect(r.chips.length > 0 && r.chips.every(Boolean), 'reaction chips not disabled ' + JSON.stringify(r.chips));
+    await page.click(textareaSel, { force: true, timeout: 1500 }).catch(() => {}); await page.keyboard.type('should not send'); await page.keyboard.press('Enter'); await page.waitForTimeout(400);
+    const c = await page.evaluate(() => document.querySelectorAll('[data-slot=message-scroller-item][data-mine=true]').length); expect(c === r.count, 'a message was added: ' + r.count + ' -> ' + c);
+    await shot(w, 'hub-' + tag + '-12-read-only');
+    await page.evaluate(() => { session.qa = false; });
+    return r.line[0];
+  });
   await step('leaving the page undoes the layout (Dashboard scrolls normally, nothing fixed)', async () => {
     await page.evaluate(() => showPage('dashboard')); await page.waitForTimeout(800);
     const r = await page.evaluate(() => ({ pos: getComputedStyle(document.getElementById('main-content')).position, ov: getComputedStyle(document.documentElement).overflow, host: !!document.getElementById('hub-host'), nav: getComputedStyle(document.getElementById('mob-nav')).display }));

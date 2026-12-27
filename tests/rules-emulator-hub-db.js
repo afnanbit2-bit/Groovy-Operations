@@ -60,8 +60,8 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
   await t('anonymous reads nothing',()=>rdNo('anon','hub_groups/csr'));
   await t('a collection that is not in the file is closed even to an owner (read)',()=>rdNo(AFNAN,'other_stuff/x'));
   await t('a collection that is not in the file is closed even to an owner (write)',()=>no(AFNAN,'other_stuff/x',{a:1}));
-  await t('the QA harness is refused a group read',()=>rdNo(QA,'hub_groups/csr'));
-  await t('the QA harness is refused message creation',()=>no(QA,'hub_groups/csr/messages/q1',msg({author:'claude'})));
+  await t('the QA login may read a group (read only)',()=>rdOk(QA,'hub_groups/csr'));
+  await t('the QA login is refused message creation',()=>no(QA,'hub_groups/csr/messages/q1',msg({author:'claude'})));
   await t('an external Project Denim login is refused a group read',()=>rdNo(DENIM,'hub_groups/csr'));
   await t('an address outside groovy.op is refused a group read',()=>rdNo(OUTSIDE,'hub_groups/csr'));
 
@@ -193,7 +193,7 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
   await t('a member cannot write an objective',()=>no(SAMI,'hub_objectives/o2',{title:'Mine',status:'open'}));
   await t('a Hub member reads objectives',async()=>{await seed('hub_objectives/o1',{title:'Ship on time',status:'open'});await rdOk(SAMI,'hub_objectives/o1');});
   await t('a signed-in person with no hub_members doc cannot read objectives',()=>rdNo(NOBODY,'hub_objectives/o1'));
-  await t('the QA harness cannot read objectives',()=>rdNo(QA,'hub_objectives/o1'));
+  await t('the QA login may read objectives (read only)',()=>rdOk(QA,'hub_objectives/o1'));
   await t('an objective with a phone field is refused',()=>no(AFNAN,'hub_objectives/o3',{title:'x',status:'open',phone:'1'}));
 
   console.log('device tokens');
@@ -221,6 +221,36 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
   await t('a member cannot read audit rows',()=>rdNo(SAMI,'hub_audit/a9'));
   await t('a person with no hub_members doc cannot append',()=>no(NOBODY,'hub_audit/a4',aud({actor:'nobody'})));
   await t('an audit row with an email field is refused',()=>no(SAMI,'hub_audit/a5',aud({email:'a@b.c'})));
+
+  console.log('QA login: reads, never writes');
+  await reset();
+  await seed('hub_objectives/oq',{title:'Calm launch',body:'',status:'open'});
+  await seed('hub_groups/csr/reads/sami',{lastRead:ago(5)});
+  await seed('hub_devices/sami/tokens/dq',tok({createdAt:ago(1)}));
+  await seed('hub_audit/aq',{actor:'sami',action:'x',at:ago(1)});
+  const QAW={uid:'someone-else',email:'claude@groovy.op',u:'claude'};   // the QA email on a different uid is the same identity to the rules
+  await t('QA reads a message',()=>rdOk(QA,'hub_groups/csr/messages/m1'));
+  await t('QA lists a group\'s messages',()=>assertSucceeds(getDocs(collection(as(QA),'hub_groups/csr/messages'))));
+  await t('QA reads a card and a card thread',async()=>{await seed('hub_cards/c1/thread/t1',{author:'sami',text:'hi',createdAt:ago(3),kind:'text'});await rdOk(QA,'hub_cards/c1');await rdOk(QA,'hub_cards/c1/thread/t1');});
+  await t('QA by email alone (other uid) reads a group',()=>rdOk(QAW,'hub_groups/csr'));
+  await t('QA cannot read a push token',()=>rdNo(QA,'hub_devices/sami/tokens/dq'));
+  await t('QA cannot read audit rows',()=>rdNo(QA,'hub_audit/aq'));
+  await t('QA cannot read a read marker',()=>rdNo(QA,'hub_groups/csr/reads/sami'));
+  await t('QA cannot create a message (own name)',()=>no(QA,'hub_groups/csr/messages/q2',msg({author:'claude'})));
+  await t('QA cannot create a message as someone else',()=>no(QA,'hub_groups/csr/messages/q3',msg({author:'sami'})));
+  await t('QA cannot create a system or agent message',async()=>{await no(QA,'hub_groups/csr/messages/q4',msg({author:'claude',kind:'system'}));await no(QA,'hub_groups/csr/messages/q5',msg({author:'claude',kind:'agent'}));});
+  await t('QA cannot react to a message',()=>upNo(QA,'hub_groups/csr/messages/m1',{reactions:{claude:'👍'}}));
+  await t('QA cannot edit a message',()=>upNo(QA,'hub_groups/csr/messages/m1',{text:'changed',editedAt:serverTimestamp()}));
+  await t('QA cannot delete a message',()=>assertFails(deleteDoc(D(QA,'hub_groups/csr/messages/m1'))));
+  await t('QA cannot mark a group read',()=>no(QA,'hub_groups/csr/reads/claude',{lastRead:serverTimestamp()}));
+  await t('QA cannot create a card',()=>no(QA,'hub_cards/qc1',{gid:'csr',title:'Check',status:'pending',createdBy:'claude',createdAt:serverTimestamp()}));
+  await t('QA cannot update a card',()=>upNo(QA,'hub_cards/c1',{status:'cleared',updatedAt:serverTimestamp()}));
+  await t('QA cannot delete a card',()=>assertFails(deleteDoc(D(QA,'hub_cards/c1'))));
+  await t('QA cannot write a card thread message',()=>no(QA,'hub_cards/c1/thread/q9',msg({author:'claude'})));
+  await t('QA cannot create or change a group',async()=>{await no(QA,'hub_groups/qg',{name:'QA',members:['claude'],createdAt:serverTimestamp(),createdBy:'claude'});await upNo(QA,'hub_groups/csr',{members:['sami','umair','claude']});});
+  await t('QA cannot write hub_members, objectives or audit',async()=>{await no(QA,'hub_members/claude',{profile:'p',role:'owner',groups:[],displayName:'QA'});await upNo(QA,'hub_objectives/oq',{status:'done'});await no(QA,'hub_audit/qa9',{actor:'claude',action:'x',at:serverTimestamp()});});
+  await t('QA cannot write a device token (own or another)',async()=>{await no(QA,'hub_devices/claude/tokens/d7',tok());await no(QA,'hub_devices/sami/tokens/d8',tok());});
+  await t('QA cannot write on the QA email with an owner-looking name',()=>no({uid:QA.uid,email:'claude@groovy.op',u:'afnan'},'hub_groups/csr/messages/q6',msg({author:'afnan'})));
 
   await env.cleanup();
   console.log('\n'+(fail?fail+' FAILED, ':'')+pass+' passed'+(fail?'':', 0 failed'));

@@ -1342,3 +1342,20 @@
 - Full suite on the final commit: 337 files, 38,002 assertions, 1 failure (payroll-phasee, needs git commit 7957054 missing in this shallow clone; fails on main identically). `node dev/emulator/hub-screen.js` 140/140. tests/rules-emulator-hub-db.js 136/136. hub-roles + kit-hub-chat 154/154.
 ### Next
 - Owner: Daniyal yes/no; whether the QA login must be read-only in Hub once it has real data; real phone test; publish hub-db rules only via the publish workflow when asked.
+
+## Hub phase 1b: Daniyal, QA read-only, one accent token, Today (27 Dec 2026, branch claude/project-thread-2p5jc8, sw v541)
+### Decisions
+- `creator_content_ops_lead` (Daniyal) is in HUB_ROLES; Hub nav entry (sidebar `_hubNavAppend`, More sheet `openMktMoreSheet`) and `_hubPass` in his showPage scope. `denim_partner` stays out (tests: section 3 and 6 of tests/hub-roles.test.js).
+- QA login = read only. Rules candidate: `isQaRead()` added to every hub read EXCEPT hub_devices tokens, hub_audit and per-person read markers; writes were already refused (signedIn() excludes isQa()); 22 new emulator tests. App: `hubReadOnly(session)` in js/hub.js (qa:true or role 'qa') -> `readOnly` prop; Groups disables composer, attach, mic, reactions, reply, forward and reaction chips, one line "Read only for this login."
+- Accent: `--hub-accent`, `--hub-accent-soft`, `--hub-accent-text` defined once (light + dark) in ui-kit/src/screens/hub/hub.css under `.grvy-kit`; everything reads them through `.hub-a-*` classes. tests/kit-hub-today.test.js fails on any `brand` class, a second definition, or any red/destructive in hub files.
+- Hub.tsx is now only the frame (Today | Groups switch, toast, confetti); the old chat moved to screens/hub/Groups.tsx. Hub opens on Today. Switching tabs unmounts Groups (sample chat state resets). On a phone the switch hides while a thread is open.
+- Today: screens/hub/Today.tsx + logic/hub-today.js + data.ts additions. Headline is permanent (no label, no remove).
+### Files touched
+- js/hub.js, js/shared.js, index.html (?v= hub4 shared.js, hub5 hub.js), sw.js v541, rules-candidates/hub-db/firestore.hub.rules, tests/{hub-roles,kit-hub-today,rules-emulator-hub-db}, dev/emulator/hub-screen.js, ui-kit/src/screens/{Hub.tsx,hub/*}, ui-kit/src/logic/hub-today.js, ui-kit/README.md.
+### Gotchas
+- Old dark rules `[data-theme="dark"] .gstrong` never matched (data-theme is on .grvy-kit itself): now `.grvy-kit[data-theme="dark"] ...`.
+- Emulator for rules tests needs a config with 127.0.0.1 hosts (IPv6 missing here): /tmp config with firestore 8080 + hub 4400 + logging 4500.
+### Done
+- see commit; browser test 248 steps pass; rules 158 pass.
+### Next
+- Owner: accent colour final; real phone test; Cards and Objectives phases.

@@ -10,9 +10,9 @@ const HUB_PAGE = 'hub';
 
 const hubSess = () => { try { return typeof session !== 'undefined' && session ? session : null; } catch (e) { return null; } };
 /* Roles that may open Hub: INTERNAL office roles only (an allow-list, so a role added later is out until someone adds it here). `owner` also
-   covers the QA harness, which is owner-styled with qa:true. Left OUT on purpose: denim_partner (external), creator_content_ops_lead
-   (owner question, not decided). The pilot list below still decides WHO of these roles sees it. */
-const HUB_ROLES = ['owner', 'manager', 'store', 'worker', 'viewer', 'packing', 'fulfillment', 'csr_lead', 'designer'];
+   covers the QA harness, which is owner-styled with qa:true. creator_content_ops_lead (Daniyal, internal) is in since the owner's yes.
+   Left OUT on purpose: denim_partner (external) and any external or creator-outside role. The pilot list below still decides WHO of these roles sees it. */
+const HUB_ROLES = ['owner', 'manager', 'store', 'worker', 'viewer', 'packing', 'fulfillment', 'csr_lead', 'designer', 'creator_content_ops_lead'];
 function hubRoleOk() {
   const s = hubSess();
   return !!(s && HUB_ROLES.indexOf(s.role) > -1);
@@ -21,6 +21,9 @@ function hubEnabled() {
   const s = hubSess();
   return !!(s && s.u && hubRoleOk() && HUB_PILOT_USERS.indexOf(s.u) > -1);
 }
+/* The QA login (claude@groovy.op, role 'qa', owner-styled with qa:true) may OPEN hub but never WRITE to it: the screen disables the composer, reactions,
+   forward and card actions and says "Read only for this login."; the hub-db rules refuse its writes as well (rules-candidates/hub-db). Pure on purpose. */
+function hubReadOnly(s) { return !!(s && (s.qa === true || s.role === 'qa')); }
 const hubCanSee = () => hubEnabled() && typeof kitEnabled === 'function' && kitEnabled();   // the navigation predicate (js/shared.js, typeof-guarded)
 
 /* The real heights of the old shell, measured, not assumed: the top bar's bottom edge (52px, 48px on a phone, +30px under the admin banner)
@@ -104,9 +107,9 @@ function hubRenderPage(m) {
   hubKbOff();   // a stale value from an earlier visit must never size a fresh page
   hubFit();
   const me = hubSess();
-  kitMount(host, 'Hub', { me: me && me.u }, () => {
+  kitMount(host, 'Hub', { me: me && me.u, readOnly: hubReadOnly(me) }, () => {
     if (host.isConnected !== false) host.textContent = 'Hub could not load. Open another page and come back.';
   });
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { HUB_PILOT_USERS, HUB_PAGE, HUB_ROLES, hubRoleOk, hubEnabled, hubCanSee, hubRenderPage, hubFit, hubKbFit, hubKbOn, hubKbOff };
+if (typeof module !== 'undefined' && module.exports) module.exports = { HUB_PILOT_USERS, HUB_PAGE, HUB_ROLES, hubRoleOk, hubReadOnly, hubEnabled, hubCanSee, hubRenderPage, hubFit, hubKbFit, hubKbOn, hubKbOff };

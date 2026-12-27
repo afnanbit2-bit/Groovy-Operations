@@ -2,12 +2,16 @@
 // work. Publishing goes through the publish-firestore-rules workflow (database input) after the owners say yes; see docs/claude/rules-publish-protocol.md.
 // Same identity approach as firestore.hrm.rules: the signed-in email claim (<username>@groovy.op) is the person and the role; the QA harness and the
 // external Project Denim logins are never "signed in" here. Default-deny: no catch-all. Every get()/exists() below names a hub-db collection only.
+// QA reads everything EXCEPT hub_devices (push tokens are secrets), hub_audit (owner-only) and the per-person read markers; it writes nothing anywhere.
 // Owners: afnan, ammar (keep in step with firestore.rules isOwner by hand). Membership is hub_groups/{gid}.members (a list of usernames) and is
 // written by owners only, so nobody can add themselves to a group.
 rules_version = '2';
 service cloud.firestore {
 match /databases/{database}/documents {
 function isQa() { return request.auth != null && (rtk().get('email', '') == 'claude@groovy.op' || request.auth.uid == '8TKOO3GKhBb0NSEEK15LFTIAshI2'); }
+// QA login (claude@groovy.op, docs/claude/qa-access.md): owner-styled in the app, it may READ most of hub (isQaRead) but never WRITE any of it. signedIn() and
+// therefore isOwner(), isMember() and hubStaff() are false for it, so every create/update/delete below refuses it; no write rule may name isQa()/isQaRead().
+function isQaRead() { return isQa() && request.method in ['get', 'list']; }
 function isDenimExternal() { return request.auth != null && rtk().get('email', '') in ['baberb26@gmail.com','takhlique@baberenterprises.biz','accounts@baberenterprises.biz','ahmed@baberenterprises.biz']; }
 function signedIn() { return request.auth != null && !isQa() && !isDenimExternal() && rtk().get('email', '').matches('^[a-z0-9._]+@groovy[.]op$'); }
 function rtk() { return request.auth.token; }
@@ -55,19 +59,19 @@ return isMember(g) && reactOk()
 function msgDel(g) { return isOwner() || (isMember(g) && rsd().author == me() && rsd().createdAt + duration.value(15, 'm') >= request.time); }
 
 match /hub_members/{u} {
-allow read: if isOwner() || (signedIn() && me() == u);
+allow read: if isQaRead() || isOwner() || (signedIn() && me() == u);
 allow create, update: if isOwner() && request.resource.data.keys().hasOnly(['profile','role','groups','displayName','active'])
 && strM(request.resource.data.get('profile', ''), 200) && strM(request.resource.data.get('role', ''), 40)
 && request.resource.data.get('groups', []) is list && request.resource.data.get('groups', []).size() <= 50 && strM(request.resource.data.get('displayName', ''), 80);
 allow delete: if isOwner();
 }
 match /hub_groups/{g} {
-allow read: if isOwner() || isMember(g);
+allow read: if isQaRead() || isOwner() || isMember(g);
 allow create, update: if isOwner() && request.resource.data.keys().hasOnly(['name','members','createdAt','createdBy'])
 && strB(request.resource.data.get('name', ''), 1, 80) && request.resource.data.get('members', []) is list && request.resource.data.get('members', []).size() <= 200;
 allow delete: if isOwner();
 match /messages/{m} {
-allow read: if isOwner() || isMember(g);
+allow read: if isQaRead() || isOwner() || isMember(g);
 allow create: if msgNew(g);
 allow update: if msgUpd(g);
 allow delete: if msgDel(g);
@@ -78,7 +82,7 @@ allow create, update: if signedIn() && me() == u && isMember(g) && request.resou
 }
 }
 match /hub_cards/{c} {
-allow read: if isOwner() || isMember(rsd().gid);
+allow read: if isQaRead() || isOwner() || isMember(rsd().gid);
 allow create: if isMember(rqd().gid) && rqd().keys().hasOnly(['gid','title','body','status','assignee','createdBy','createdAt','updatedAt','ref'])
 && rqd().keys().hasAll(['gid','title','status','createdBy','createdAt']) && rqd().createdBy == me() && rqd().createdAt == request.time
 && strB(rqd().title, 1, 200) && strM(rqg('body', ''), 4000) && strM(rqg('assignee', ''), 60) && strM(rqg('ref', ''), 200)
@@ -88,14 +92,14 @@ allow update: if isMember(rsd().gid) && dk(rqd(), rsd()).hasOnly(['title','body'
 && rqd().status in ['not_started','pending','cleared'];
 allow delete: if isOwner();
 match /thread/{m} {
-allow read: if isOwner() || isMember(cardGid(c));
+allow read: if isQaRead() || isOwner() || isMember(cardGid(c));
 allow create: if msgNew(cardGid(c));
 allow update: if msgUpd(cardGid(c));
 allow delete: if msgDel(cardGid(c));
 }
 }
 match /hub_objectives/{o} {
-allow read: if isOwner() || hubStaff();
+allow read: if isQaRead() || isOwner() || hubStaff();
 allow create, update: if isOwner() && request.resource.data.keys().hasOnly(['title','body','status','owner','dueAt','createdAt','updatedAt'])
 && strB(request.resource.data.get('title', ''), 1, 200) && strM(request.resource.data.get('body', ''), 4000) && strM(request.resource.data.get('status', ''), 30);
 allow delete: if isOwner();

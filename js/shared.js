@@ -1120,6 +1120,7 @@ function buildNav(){
       +`<div class="nav-divider"></div><div class="nav-item" id="nav-shopify-intel" onclick="window.showPage('shopify-intel')">Inventory Intel</div>`
       +(_canSeeGatePass()?_gpNavItemHTML():'')
       +(_canSeeCreativeHub()?`<div class="nav-item" id="nav-creative-hub" onclick="window.showPage('creative-hub')">Milanote</div>`:'');
+    _hubNavAppend();
     _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -1624,6 +1625,7 @@ window.openMktMoreSheet=function(){
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
   if(_canSeeTheBoard())items.unshift({label:_tbNavLabel(),pageId:_tbNavHome()});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'}); // no icon — see buildNav()
+  if(_hubOk())items.push({iconName:'list',label:'Hub',pageId:'hub'});
   if(_canSeeHRM())items.push(_HRM_MORE_ITEM);
   window.openMobSheet('More',items);
 };
@@ -1762,7 +1764,7 @@ window.showPage=async function(id){
   // action this grant must be revisited (logged in the Inventory
   // Intelligence change request). Creative Hub's pages get through only
   // for someone ON the hub list (_canSeeCreativeHub), never for the role.
-  if(session&&session.role==='creator_content_ops_lead'&&!String(id).startsWith('mkt-')&&!String(id).startsWith('tb-')&&id!=='shopify-intel'&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0
+  if(session&&session.role==='creator_content_ops_lead'&&!String(id).startsWith('mkt-')&&!String(id).startsWith('tb-')&&id!=='shopify-intel'&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0&&!_hubPass
      &&!(_CREATIVE_HUB_PAGES.indexOf(id)>-1&&_canSeeCreativeHub()))id='mkt-creators';
   // Project Denim external login: the Denim page and the profile page, nothing else (same rewrite-the-id shape as the scopes above).
   if(session&&session.role==='denim_partner'&&id!=='project-denim'&&id!=='profile')id='project-denim';

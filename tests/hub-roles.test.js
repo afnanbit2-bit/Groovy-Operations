@@ -2,7 +2,7 @@
    Hub (js/hub.js) and the role scopes of js/shared.js showPage / buildNav.
 
    Guards: every INTERNAL office role on the pilot lists can open 'hub' and finds it in its sidebar and phone bar or More sheet; the external
-   partner and the creator lead can not, even when named on the list; a person who is not on the list never sees it; the QA harness (owner-styled,
+   partner can not, even when named on the list; a person who is not on the list never sees it; the QA harness (owner-styled,
    qa:true) can open it. What it does NOT prove: how the bars look, or that the pilot lists name the right people (they are empty).
    ──────────────────────────────────────────────────────────────────────── */
 'use strict';
@@ -25,7 +25,7 @@ const ROLES=[
   ['fulfilment (umair)',def('umair','fulfillment'),true],
   ['CSR lead (sami)',def('sami','csr_lead',{canFabric:true}),true],
   ['designer (saim)',def('saim','designer'),true],
-  ['creator and content ops lead (daniyal): NOT decided, left out',def('daniyal','creator_content_ops_lead'),false],
+  ['creator and content ops lead (daniyal)',def('daniyal','creator_content_ops_lead'),true],
   ['denim partner (babar): external',def('babar','denim_partner'),false],
   ['unknown future role',def('newbie','intern'),false]
 ];
@@ -69,6 +69,10 @@ module.exports=async function(){
     s.eq('designer still sent to the board from users',go(des,'users'),'tb-dash');
     const den=boot(ROLES.find(r=>r[1].u==='babar')[1],true);
     s.eq('denim partner still lands on Project Denim',go(den,'hub'),'project-denim');
+    s.ok('denim partner cannot reach hub even when listed (hubCanSee false)',den.run('hubCanSee()')===false);
+    const cr=boot(ROLES.find(r=>r[1].u==='daniyal')[1],true);
+    s.eq('creator lead still sent to Creators from users',go(cr,'users'),'mkt-creators');
+    s.eq('creator lead reaches hub',go(cr,'hub'),'hub');
   }
 
   s.section('4 navigation: sidebar entry for each role that reaches hub');
@@ -102,9 +106,23 @@ module.exports=async function(){
     const a=boot(def('x','owner'),false);
     const roles=a.run('HUB_ROLES');
     s.ok('denim_partner is not in HUB_ROLES',roles.indexOf('denim_partner')<0);
-    s.ok('creator_content_ops_lead is not in HUB_ROLES',roles.indexOf('creator_content_ops_lead')<0);
+    s.ok('creator_content_ops_lead (Daniyal) is in HUB_ROLES',roles.indexOf('creator_content_ops_lead')>-1);
+    s.ok('no external role is in HUB_ROLES',['denim_partner'].every(r=>roles.indexOf(r)<0));
     s.ok('every signup role (ROLE_TEMPLATES) is an internal one that is in HUB_ROLES',a.run('Object.keys(ROLE_TEMPLATES)').every(r=>roles.indexOf(r)>-1));
     s.ok('the flag is still empty by default',a.run('HUB_PILOT_USERS.length')===0);
+  }
+
+  s.section('7 the QA login is read only in Hub (hubReadOnly)');
+  {
+    const a=boot(def('x','owner'),false);
+    const ro=x=>a.run('hubReadOnly('+J(x)+')');
+    s.ok('the QA harness (owner-styled, qa:true) is read only',ro(ROLES.find(r=>r[1].qa)[1])===true);
+    s.ok('role "qa" alone is read only',ro({u:'claude',role:'qa'})===true);
+    s.ok('an owner is not read only',ro(ROLES.find(r=>r[1].u==='afnan')[1])===false);
+    s.ok('every other role is not read only',ROLES.filter(r=>!r[1].qa).every(r=>ro(r[1])===false));
+    s.ok('no session is not read only (false, not an error)',a.run('hubReadOnly(null)')===false&&a.run('hubReadOnly(undefined)')===false);
+    s.ok('qa:"true" (a string) does not count',ro({u:'x',role:'owner',qa:'true'})===false);
+    s.ok('hub.js passes readOnly to the screen',/readOnly:\s*hubReadOnly\(me\)/.test(require('fs').readFileSync(require('path').join(__dirname,'..','js','hub.js'),'utf8')));
   }
   return s.done?s.done():s;
 };

@@ -32,7 +32,7 @@ export function VoiceNote({ id, v }: { id: string; v: Voice }) {
         <div className="flex h-8 min-w-0 flex-1 items-center gap-[2px] overflow-hidden" aria-hidden>{Array.from({ length: bars }, (_, i) => <i key={i} className={`w-[3px] shrink-0 rounded-full ${i / bars < p ? 'bg-foreground' : 'bg-foreground/30'}`} style={{ height: 6 + ((n * (i + 3) * 7) % 20) }} />)}</div>
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{on ? `0:${String(Math.round(p * v.secs)).padStart(2, '0')}` : v.len}</span>
       </div>
-      <button type="button" onClick={() => setTr((x) => !x)} className="w-fit text-xs font-medium text-brand-text hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{tr ? 'Hide transcript' : 'Show transcript'}</button>
+      <button type="button" onClick={() => setTr((x) => !x)} className="w-fit text-xs font-medium hub-a-text hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{tr ? 'Hide transcript' : 'Show transcript'}</button>
       {tr ? <p className="text-xs leading-relaxed text-muted-foreground">Draft transcript: {v.tr}</p> : null}
     </div>
   )
@@ -46,7 +46,7 @@ export function PhotoGrid({ ph }: { ph: Photo[] }) {
         {ph.map((p, i) => (
           <button key={i} type="button" onClick={() => setOpen(p)} className={`relative overflow-hidden rounded-lg focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none ${ph.length > 1 ? 'aspect-square' : 'aspect-[4/3] w-60 max-w-full'}`} aria-label="Open photo (placeholder art)">
             <Garment kind={p.kind} tone={p.tone} size={240} className="size-full rounded-none!" />
-            {p.ring ? <span className="hub-ring absolute start-[38%] top-[18%] size-10 rounded-full border-[3px] border-brand" /> : null}
+            {p.ring ? <span className="hub-ring absolute start-[38%] top-[18%] size-10 rounded-full border-[3px] hub-a-border" /> : null}
           </button>))}
       </div>
       <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
