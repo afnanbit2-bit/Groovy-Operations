@@ -1079,7 +1079,7 @@ function _phmFloorOverview(host,ctx){
     card.appendChild(E('p','ph-note',(jobs&&jobs.text)?phI18nErr(jobs.text):phI18nD('cut.jobs_not_loaded')));
   }else{
     const today=typeof phkToday==='function'?phkToday():phDay(Date.now());
-    const sp=typeof phkSplitJobs==='function'?phkSplitJobs(jobs.rows,today):{today:[],overdue:[]};
+    const sp=typeof phkSplitJobs==='function'?phkSplitJobs(jobs.rows,today,typeof _phkPoDataOf==='function'?_phkPoDataOf:null):{today:[],overdue:[]};
     const w=function(n,one,many){return phI18nD('cut.n_w',{n:n,w:phI18nD(n===1?one:many)});};
     const line=E('p','phm-floor-line',phI18nD('cut.bar_text',{today:w(sp.today.length,'cut.w_job_one','cut.w_job_many'),overdue:sp.overdue.length}));
     line.setAttribute('data-floor-line','1');
