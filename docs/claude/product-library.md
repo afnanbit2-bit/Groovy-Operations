@@ -1,8 +1,8 @@
-# Product Library (js/product-library.js reads and shows; js/product-library-edit.js changes and approves; js/product-library-new.js creates, colours, bulk, tags; js/product-library-trims.js trims; js/product-library-load.js tags from a file; js/trims.js is shared with the Store)
+# Product Library (js/product-library.js reads and shows; js/product-library-edit.js changes and approves; js/product-library-new.js creates, colours, bulk, tags; js/product-library-trims.js trims; js/product-library-load.js tags from a file; js/product-library-fill.js the choices and "Fill one by one"; js/trims.js is shared with the Store)
 
 One place that shows every product. Page id `library`, only afnan, ammar and mustafa (`plibCanEdit`), plus raees for the trims (`plibCanSee`). js/product-library.js writes nothing; every write goes through a transaction (`_plibWrite` and `_plibSetting` in js/product-library-edit.js).
 
-**Links** (Back, reload and a new tab work): `#library[?filters]`, `#library/new[/more or /trims]`, `#library/web[/Category[/Sub-category]][?by=tag]`, `#library/tags[/list or /load]`, `#library/missing[/pic|code|fab|colour|sizes|work|chart|trims|season|tags|bars]` (an older `/vendor` opens `/work`), `#library/approve`, `#library/seasons`, `#library/time`, `#library/changes`, `#library/trims[/ITEM][?q=&show=no|size]`, `#library/p/CODE[/more|/trims|/pieces|/past]` (a tab of the product; none = Important), `#library/p/CODE/SIZE` (Pieces and barcodes, that size marked). A Shopify product with no code uses `shopify-<product_id>`. The file wraps `showPage` and `startApp`; js/pos.js and the others keep their own hashes.
+**Links** (Back, reload and a new tab work): `#library[?filters]`, `#library/new[/GROUP]`, `#library/web[/Category[/Sub-category]][?by=tag]`, `#library/tags[/list or /load]`, `#library/missing[/pic|code|fab|colour|sizes|work|chart|trims|season|tags|bars]` (an older `/vendor` opens `/work`), `#library/approve`, `#library/seasons`, `#library/time`, `#library/changes`, `#library/trims[/ITEM][?q=&show=no|size]`, `#library/fill/pic|fab|colour|sizes|work|chart|trims|season|tags`, `#library/p/CODE[/pic|name|fab|sizes|work|chart|trims|season|tags|bars|past|fam]` (a group of the product; none = the first one that is not finished), `#library/p/CODE/SIZE` (Pieces and barcodes, that size marked). A Shopify product with no code uses `shopify-<product_id>`. The file wraps `showPage` and `startApp`; js/pos.js and the others keep their own hashes.
 
 **Where each detail comes from** (joined by article code in `_plibModel`)
 
@@ -45,18 +45,33 @@ updatedAt    ISO text, updatedBy 'afnan'
 
 **What a product needs: one list, `_PLIB_CHECKS`**
 
-- Each check has a key, a label, an importance, its tab, its field and its words. Important: picture, code, fabric type, colour, sizes, extra work (or "No extra work"; ticked work needs its vendor). Less important: size chart, trims, season, tags, barcodes. The making time always has a value, so it is never missing.
-- `plibGaps(it, v)` gives `[{k,label,imp,tab,f,ask}]`, important first. `v` defaults to `_plibView(it)`: typed and suggested values count as filled. The model calls it with `_plibView(it, true)`, only what is saved: `it.miss`, `it.need` (how many important). Cards, Missing details, the grid of colours and the product page all use it. `_plibHas` answers for one check: true, false, or null = not known, never called missing.
+- Each check has a key, a label, an importance, its group, its field and its words. Important: picture, code, fabric type, colour, sizes, extra work (or "No extra work"; ticked work needs its vendor). Less important: size chart, trims, season, tags, barcodes. The making time always has a value, so it is never missing.
+- `plibGaps(it, v)` gives `[{k,label,imp,grp,f,ask}]`, important first. `v` defaults to `_plibView(it)`: typed and suggested values count as filled. The model calls it with `_plibView(it, true)`, only what is saved: `it.miss`, `it.need` (how many important). Cards, Missing details, the grid of colours and the product page all use it. `_plibHas` answers for one check: true, false, or null = not known, never called missing.
 - `_plibNeed(it, v)` = the important ones in words. Only approving asks for them, also inside the save (`_plibNext`). Saving never does. What New PO asks for is its own check (docs/claude/po-flow.md).
 - A retired product and old stock ask for nothing.
 
-**The product page**
+**The product page: one screen, one group at a time**
 
-- Five tabs (`_PLIB_PT`, one drawing function each in `_PLIB_PTS`): Important, More details, Trims, Pieces and barcodes, POs and changes. The number on a tab is what is missing there: filled = important, outlined = less important, a tick = done. Changing the tab replaces the address, so Back leaves the product.
-- A field is a `data-g` element with `data-s`: `need`, `soft`, `bad` or nothing, and an `em` with the words. `_plibMarks` decides, the page draws it, and `_plibMarkNow` keeps it right after each key press without drawing the field again.
-- The bar at the foot is there on every product that can be edited: Save is on as soon as anything is changed. Each missing important detail is a button; `_plibSpot(field)` opens its tab, scrolls to it and puts the cursor in it. Approve shows only when nothing important is missing.
-- "Use it" beside a value from the last PO makes it a typed value, so it can be saved without approving.
-- On a phone the row of library tabs is one list to choose from (`#plib-go`).
+- `#plib` gets `data-v`: `one` (a product or New product) or `fill`. Then the window is filled and the page itself never scrolls; only a long table (trims, size chart, changes) scrolls inside `#plib-pan`. tests/smoke-layout.js measures every group (`data-fit`) at 1280x720, and more at 1366x768 and 1440x900: a new field has to fit.
+- `_PLIB_GRP` is the list of groups: key, importance, name, question, fields. The list on the left (`_plibRail`, `_plibGrpSay`) is the menu, the marks and the summary: "Missing" (important), "Not filled", "Check it" (a suggestion), "Not saved" (typed), "Look at this" (it stopped at the last save), or a tick with the saved value. The headings say what is important; the word is nowhere else on the page. Each group is drawn by `_PLIB_PTS[key]`.
+- Changing the group replaces the address, so Back leaves the product. What is typed is a draft and stays.
+- "Next" (`_plibNextNow`): saves first when something is typed or suggested in the open group, then the next group that is not finished, then the next product with something missing from the list the person came from (`_plib.list`).
+- On a phone the list is one line ("Fabric type, 3 of 12") that opens it.
+- A field is a `data-g` element with `data-s`: `need`, `soft`, `bad` or nothing. `_plibMarks` decides, the page draws it, and `_plibMarkNow` keeps it right after each key press without drawing the field again. `_plibSpot(field)` opens its group and puts the cursor in it.
+
+**Choices (js/product-library-fill.js)**
+
+- `_plibPicks(field, it, v)` is the one place that makes the choices of fabric, extra work, sizes, seasons and colour, likely ones first: last PO, the other colours, most used in the category, the rest. Their order never depends on what is chosen now.
+- Fabric search: `_plibNorm` ignores capitals, spaces and signs; `_plibNear` finds a name with one or two letters different and shows it first ("Do you mean this one?"). Different numbers (220 and 280) are different fabrics. "Add it as a new one" is only there when the name is not known.
+- Suggestions (`v.sug = {field: 'PO-12' or 'the other colours'}`) are chosen on the screen and marked "Not saved yet". Save takes those of the open group only (`_plibTake`). They do not count for Approve on the page until they are saved.
+
+**Fill one by one (`#library/fill/WHAT`, from Missing details)**
+
+- One product and one detail fill the window. One press on a choice saves it and shows the next product at once; the save runs behind it, one after the other (`_plibFillPut`). Keys: 1 to 9 a choice, Enter save and next, S skip, arrows back and next.
+- The order: selling now or on an open PO first, best sellers first. Colours of one product that miss the same detail are asked once ("All 5 colours", or only this one, then the others are asked next). A colour with its own value keeps it.
+- An answer that could not be saved stays as a draft and is named with Try again (`_plibFS.bad`); when someone else changed it meanwhile, open it to choose.
+- Left out: a code with two names, and trims that belong to another product.
+- "Fill many at once" is "Change several" on Products, which sets seasons and tags only, so the button is there only for those two.
 
 **Saving (`plibSave(code, approve, all, other, skip)`)**
 - One wrong field holds nothing else back. `_plibWrong` names the fields that cannot be saved as typed (a number out of range, an empty name, no size, a barcode that is taken, an unfinished trim line). They stay typed, are marked and come back in `left`; the others are saved. "No" to a question (an odd size chart, retiring with an open PO, the trims of another product) leaves out only that field. A new product is created the same way: what was wrong goes along to its page, still typed.

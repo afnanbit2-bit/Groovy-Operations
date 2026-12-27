@@ -879,9 +879,12 @@
 
 ## Easier product page (27 Dec 2026, sw v538)
 - One list `_PLIB_CHECKS`: important = picture, code, fabric, colour, sizes, extra work (with vendor); less important = chart, trims, season, tags, barcodes. Read it with `plibGaps`; `_plibNeed` = the important ones in words.
-- Five tabs on a product (`_PLIB_PTS`), in the address. Only approving asks for the important details; saving never does. One wrong field stays typed and marked (`left`), the rest is saved.
+- One screen, one group of questions at a time (`_PLIB_GRP`, `_PLIB_PTS`), no page scroll (Afnan: no long page). Choices instead of typing in one place, `_plibPicks` (new file js/product-library-fill.js). Only approving asks for the important details; saving never does. One wrong field stays typed and marked (`left`), the rest is saved.
 - Making time: the library ignored the design tags while New PO and Inventory Intel counted them (10 against 13 days). `_plibLead` now reads the tags too when extra work has no answer.
-- "What is missing" on cards counts only saved values; the product page also counts what is typed or taken from the last PO.
+- "What is missing" on cards counts only saved values; the product page also counts what is typed.
+- "Fill one by one" (`#library/fill/WHAT`): one detail, product after product, saved in the background. A failed save stays a draft and is named.
+- Gotcha: `_plibPut` redraws only `data-p` parts; a state on the wrapper itself does not change, so use `:has()` in the css.
+- Gotcha: the style of a product sits with the tags; it belongs to the check "Tags".
 - Gotcha: a phone has no tab row for the library, it is one list to choose from (`#plib-go`).
 
 ## Last review (sw v520)
