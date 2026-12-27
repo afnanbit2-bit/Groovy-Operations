@@ -216,6 +216,17 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
   await t('a token with an extra field is refused',()=>no(SAMI,'hub_devices/sami/tokens/d5',tok({phone:'0300'})));
   await t('a person deletes their own token',()=>assertSucceeds(deleteDoc(D(SAMI,'hub_devices/sami/tokens/d1'))));
   await t('the QA harness cannot write a token',()=>no(QA,'hub_devices/claude/tokens/d6',tok()));
+  // phase 2: the exact document js/hub-data.js putDevice writes, token rotation, sign out
+  const dev=(over)=>Object.assign({token:'f'.repeat(60),platform:'ios',createdAt:serverTimestamp(),lastSeen:serverTimestamp()},over||{});
+  await t('the document putDevice writes (token, platform, createdAt, lastSeen) is allowed',()=>ok(SAMI,'hub_devices/sami/tokens/dev12345678',dev()));
+  await t('token rotation: the same device document is overwritten with the new token',()=>ok(SAMI,'hub_devices/sami/tokens/dev12345678',dev({token:'r'.repeat(60)})));
+  await t('a second phone is a second document, the first is untouched',async()=>{await ok(SAMI,'hub_devices/sami/tokens/phone2222222',dev());const a=await read('hub_devices/sami/tokens/dev12345678');if(!a||a.token!=='r'.repeat(60))throw new Error('first device changed');});
+  await t('owners (afnan, ammar) cannot read a person\'s device token',async()=>{await rdNo(AFNAN,'hub_devices/sami/tokens/dev12345678');await rdNo(AMMAR,'hub_devices/sami/tokens/dev12345678');});
+  await t('nobody can list another person\'s tokens',()=>assertFails(getDocs(collection(as(AFNAN),'hub_devices','sami','tokens'))));
+  await t('another person cannot delete or overwrite my device document',async()=>{await assertFails(deleteDoc(D(UMAIR,'hub_devices/sami/tokens/dev12345678')));await no(UMAIR,'hub_devices/sami/tokens/dev12345678',dev());});
+  await t('SIGN OUT: a person deletes their own device document (deleting a missing one also succeeds)',async()=>{await assertSucceeds(deleteDoc(D(SAMI,'hub_devices/sami/tokens/dev12345678')));await assertSucceeds(deleteDoc(D(SAMI,'hub_devices/sami/tokens/dev12345678')));});
+  await t('...and only that device: the other phone is still registered',async()=>{if(!(await read('hub_devices/sami/tokens/phone2222222')))throw new Error('other phone gone');if(await read('hub_devices/sami/tokens/dev12345678'))throw new Error('still there');});
+  await t('the sender\'s one-send marker collection (hub_notified, server only) is closed to every client, owners and QA included',async()=>{for(const w of [SAMI,AFNAN,QA]){await no(w,'hub_notified/csr__m1',{at:1});await rdNo(w,'hub_notified/csr__m1');}});
 
   console.log('audit (append only)');
   const aud=(over)=>Object.assign({actor:'sami',action:'message.delete',target:'csr/m1',at:serverTimestamp()},over||{});

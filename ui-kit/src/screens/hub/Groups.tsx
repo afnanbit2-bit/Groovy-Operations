@@ -12,6 +12,7 @@ import { canDeleteMsg, canEditMsg, HUB_ATTACH_MAX, HUB_FILE_MAX, HUB_SEND_FAILED
 import { ABOUT, HERE, firstOf, isAgentKey, nm, personOf, type Att, type CM, type Grp } from './data'
 import { Face, gv, hue } from './art'
 import { CardPrev, OrderPrev, PhotoGrid, VoiceNote } from './parts'
+import { FileRow, MediaImg, type Resolve } from './Media'
 
 // Hub, Groups view: the team chat, full height under the old app's top bar. No direct messages, no "seen" state, no typing line for real data.
 // The messages come from ONE store (logic/hub-data.js createHubStore) that Hub.tsx owns, so the open group, the draft, the scroll position and the live
@@ -60,20 +61,18 @@ function Scroll({ apiRef, anchor }: { apiRef: MutableRefObject<Scroller | null>;
 
 const kb = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`)
 
-function Attachments({ at }: { at: Att[] }) {
+function Attachments({ at, gid, mid, resolve }: { at: Att[]; gid: string; mid: string; resolve?: Resolve }) {
   const imgs = at.filter((a) => /^image\//.test(a.type || '') && a.url)
   const rest = at.filter((a) => !imgs.includes(a))
   return (
     <>
-      {imgs.length ? <div data-testid="hub-att-images" className={`grid gap-1 ${imgs.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>{imgs.map((a, i) => <img key={i} src={a.url} alt={a.name} data-testid="hub-att-image" className="max-h-60 w-full rounded-lg bg-muted object-cover" />)}</div> : null}
-      {rest.map((a, i) => (
-        <div key={i} data-testid="hub-att-file" className="flex items-center gap-2.5 rounded-md bg-background/70 p-2"><span className="grid size-9 place-items-center rounded-md bg-muted">{/^image\//.test(a.type || '') ? <ImageIcon className="size-4" /> : <FileTextIcon className="size-4" />}</span>
-          <span className="min-w-0"><span className="block truncate text-sm font-medium">{a.name}</span><span className="block text-xs text-muted-foreground">{a.size ? kb(a.size) : ''}</span></span></div>))}
+      {imgs.length ? <div data-testid="hub-att-images" className={`grid gap-1 ${imgs.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>{imgs.map((a, i) => <MediaImg key={i} a={a} gid={gid} mid={mid} resolve={resolve} />)}</div> : null}
+      {rest.map((a, i) => <FileRow key={i} a={a} gid={gid} mid={mid} resolve={resolve} kb={kb} />)}
     </>
   )
 }
 
-export default function Groups({ store, me = 'afnan', readOnly = false, demo = false, active = true, onThread }: { store: Store; me?: string; readOnly?: boolean; demo?: boolean; active?: boolean; onThread?: (open: boolean) => void }) {
+export default function Groups({ store, me = 'afnan', readOnly = false, demo = false, active = true, onThread, resolveMedia }: { resolveMedia?: Resolve; store: Store; me?: string; readOnly?: boolean; demo?: boolean; active?: boolean; onThread?: (open: boolean) => void }) {
   const host = useKitContainer()
   const S = useSyncExternalStore(store.subscribe, store.getState)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -195,6 +194,17 @@ export default function Groups({ store, me = 'afnan', readOnly = false, demo = f
     if (!m.x && !m.at?.length) { setNote('Only text and files can be forwarded.'); return }
     sendNow({ to, text: m.x ?? '', attachments: m.at, fwd: `Forwarded from ${g?.n ?? ''}`.slice(0, 80) }); setNote(`Forwarded to ${groups.find((x) => x.id === to)?.n}`)
   }
+  // A tap on a phone alert (js/hub-push.js) asks for one group: window event `hub-open-group` {detail: gid}, or window.__hubFocusGid left before this screen mounted.
+  const wantGid = useRef<string>(typeof window !== 'undefined' ? ((window as unknown as { __hubFocusGid?: string }).__hubFocusGid ?? '') : '')
+  const openRef = useRef(openGroup); openRef.current = openGroup
+  useEffect(() => {
+    const on = (e: Event) => { wantGid.current = String((e as CustomEvent).detail ?? '') }
+    window.addEventListener('hub-open-group', on); return () => window.removeEventListener('hub-open-group', on)
+  })
+  useEffect(() => {
+    const id = wantGid.current
+    if (id && groups.some((x) => x.id === id)) { wantGid.current = ''; (window as unknown as { __hubFocusGid?: string }).__hubFocusGid = ''; openRef.current(id) }
+  })
   const pick = (files: FileList | null, kind: 'photo' | 'file') => {
     if (!files || !files.length) return
     const all = [...picked, ...Array.from(files)].slice(0, HUB_ATTACH_MAX)
@@ -255,7 +265,7 @@ export default function Groups({ store, me = 'afnan', readOnly = false, demo = f
                   <BubbleContent className={`flex flex-col gap-1.5 px-3 py-2 ${chip} ${rad} ${m.st ? 'opacity-80' : ''}`}>
                     {o ? <button type="button" onClick={() => { const el = rootRef.current?.querySelector(`#m-${o.id}`); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.setAttribute('data-flash', 'true'); window.setTimeout(() => el?.removeAttribute('data-flash'), 1400) }} className={`rounded-md border-s-4 hub-a-border bg-black/5 px-2 py-1 text-start text-xs dark:bg-white/10 ${FOCUS}`}><span className="pname block font-semibold" style={{ ['--ph' as string]: hue(o.a) }}>{quoteOf(o)}</span><span className="line-clamp-2 text-muted-foreground">{previewOf(o, '', names).replace(/^[^:]*: /, '')}</span></button> : null}
                     {m.ph ? <PhotoGrid ph={m.ph} /> : null}
-                    {m.at?.length ? <Attachments at={m.at} /> : null}
+                    {m.at?.length ? <Attachments at={m.at} gid={gid} mid={m.id} resolve={resolveMedia} /> : null}
                     {m.voice ? <VoiceNote id={m.id} v={m.voice} /> : null}
                     {m.file ? <div className="flex items-center gap-2.5 rounded-md bg-background/70 p-2"><span className="grid size-9 place-items-center rounded-md bg-muted"><FileTextIcon className="size-4" /></span><span className="min-w-0"><span className="block truncate text-sm font-medium">{m.file[0]}</span><span className="block text-xs text-muted-foreground">{m.file[1]}</span></span></div> : null}
                     {m.x ? <p className="whitespace-pre-wrap leading-snug [overflow-wrap:anywhere]">{m.x}<span className="float-end ms-3 mt-2">{meta(m)}</span></p> : null}

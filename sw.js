@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on every deploy that changes a precached file; the
  * activate handler deletes every cache from a prior version.
  */
-const CACHE_VERSION = 'v542';
+const CACHE_VERSION = 'v543';
 const STATIC_CACHE = `groovy-ops-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `groovy-ops-runtime-${CACHE_VERSION}`;
 // Deliberately NOT version-scoped: a Cloudinary delivery URL is immutable
@@ -97,6 +97,7 @@ const PRECACHE_URLS = [
   '/assets/vendor/firebase-firestore-10.12.2.js',
   '/assets/vendor/firebase-auth-10.12.2.js',
   '/assets/vendor/firebase-database-10.12.2.js',
+  '/assets/vendor/firebase-messaging-10.12.2.js',
   // The Board (session 2, P1): the date picker and the icon sprite.
   '/assets/vendor/flatpickr-4.6.13.min.js',
   '/assets/vendor/flatpickr-4.6.13.min.css',
@@ -133,6 +134,8 @@ const PRECACHE_URLS = [
   '/js/qc-write.js',
   '/js/qc-datacheck.js',
   '/js/order-lookup.js',
+  '/js/hub-media.js',
+  '/js/hub-push.js',
   '/js/hub-data.js',
   '/js/hub.js',
   '/js/parcel-stage.js',
@@ -425,4 +428,35 @@ self.addEventListener('fetch', event => {
   } else {
     event.respondWith(networkFirst(request));
   }
+});
+
+/* ── Hub phone alerts (Dec 2026; js/hub-push.js, netlify/functions/hub-notify.js). BUILT BUT OFF: nothing subscribes to push until the app's public push key is
+   filled in, so this worker never receives a push today. Firebase Cloud Messaging delivers a standard Web Push to THIS worker (the page gives its registration to
+   getToken), so no firebase-messaging-sw.js and no SDK in the worker. The server sends a data-only message (a `notification` field would be shown by the browser
+   itself, where we cannot choose the words): {data:{type:'hub', gid, mid, title, body}} with the body "New message in <group>". The server NEVER sends message text,
+   so a locked screen shows where, not what; nothing here reads or stores a message either. Tapping it focuses an open window and tells it which group (postMessage
+   {type:'hub-open', gid}), or opens /?hub=<gid>. Payload shape (data under `data`, or flat) is handled both ways; UNVERIFIED against real FCM delivery. */
+function hubPushPayload(event) {
+  let p = null;
+  try { p = event.data ? event.data.json() : null; } catch (e) { p = null; }
+  const d = p && typeof p === 'object' ? (p.data && typeof p.data === 'object' ? p.data : p) : null;
+  if (!d || d.type !== 'hub') return null;
+  const gid = typeof d.gid === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(d.gid) ? d.gid : '';
+  const body = typeof d.body === 'string' && d.body ? d.body.slice(0, 120) : 'New message in Operations';
+  return { gid, title: typeof d.title === 'string' && d.title ? d.title.slice(0, 40) : 'Hub', body };
+}
+self.addEventListener('push', event => {
+  const n = hubPushPayload(event);
+  if (!n) return;
+  event.waitUntil(self.registration.showNotification(n.title, { body: n.body, tag: n.gid ? 'hub-' + n.gid : 'hub', renotify: true, icon: '/assets/icons/icon-192.png', data: { gid: n.gid } }));
+});
+self.addEventListener('notificationclick', event => {
+  const gid = event.notification && event.notification.data && event.notification.data.gid || '';
+  event.notification.close();
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const win = wins.find(w => 'focus' in w);
+    if (win) { try { await win.focus(); } catch (e) { /* not allowed */ } win.postMessage({ type: 'hub-open', gid }); return; }
+    await self.clients.openWindow(gid ? '/?hub=' + encodeURIComponent(gid) : '/');
+  })());
 });

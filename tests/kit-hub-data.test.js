@@ -194,13 +194,14 @@ module.exports = async function () {
     sami.stop(); }
 
   s.section('11 attachments: metadata only, through the one upload door');
-  { const calls = []; const upload = async (f) => { calls.push(f.name); return { url: 'https://files.example.test/' + f.name, name: f.name, size: f.size, type: f.type }; };
+  { const calls = []; const gids = []; const upload = async (f, ctx) => { calls.push(f.name); gids.push(ctx && ctx.gid); return { url: 'https://files.example.test/' + f.name, name: f.name, size: f.size, type: f.type }; };
     const w = world(); const sami = w.mk('sami', { uploadFile: upload }); const umair = w.mk('umair'); await tick();
     const id = sami.send('ops', { text: 'see photo', files: [{ name: 'floor.jpg', size: 2048, type: 'image/jpeg' }] });
     const m0 = msgs(sami, 'ops')[0];
     s.ok('while uploading it is shown as sending with the file name', m0.st === 'sending' && m0.at && m0.at[0].name === 'floor.jpg' && m0.at[0].url === '', JSON.stringify(m0));
     await tick(5);
     s.eq('the uploader was called once, with that file', calls.join(), 'floor.jpg');
+    s.eq('...and was told which group the file is for (the private-photo server checks membership)', gids.join(), 'ops');
     const doc = w.hub.docs('ops')[0];
     s.ok('the document carries metadata only (name, type, size, url) and kind photo', doc.kind === 'photo' && doc.attachments.length === 1 && Object.keys(doc.attachments[0]).sort().join() === 'name,size,type,url', JSON.stringify(doc));
     s.ok('Umair gets a message with the attachment', msgs(umair, 'ops')[0].at[0].url === 'https://files.example.test/floor.jpg' && msgs(umair, 'ops')[0].id === id);
@@ -266,7 +267,7 @@ module.exports = async function () {
     s.eq('with no page globals, hubdbForPage gives nothing (the sample data shows)', H.hubdbForPage('sami'), null);
     const src = fs.readFileSync(path.join(ROOT, 'js/hub-data.js'), 'utf8');
     s.ok('the file names no live host or project', !/googleapis|firebaseio|groovy-gatepass|netlify\.app|cloudinary/i.test(src));
-    s.ok('the file writes only the collections of the rules candidate', ['hub_groups', 'messages', 'reads'].every((c) => src.indexOf("'" + c + "'") > -1) && !/hub_cards|hub_members|hub_devices|hub_audit|hub_objectives/.test(src)); }
+    s.ok('the file writes only the collections of the rules candidate (groups, messages, reads, own device tokens)', ['hub_groups', 'messages', 'reads', 'hub_devices', 'tokens'].every((c) => src.indexOf("'" + c + "'") > -1) && !/hub_cards|hub_members|hub_audit|hub_objectives/.test(src)); }
 
   s.section('15 js/hub-data.js: what it writes (a fake Firebase bag records every call)');
   { const log = []; const ts = { _ts: true };

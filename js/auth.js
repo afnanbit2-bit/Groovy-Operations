@@ -454,6 +454,7 @@ window.doLogout=function(){
       location.reload();return;
     }
   }
+  if(typeof window.hubpushOffDevice==='function'){try{await window.hubpushOffDevice();}catch(_){}}   // Hub phone alerts: this phone's push token goes first, so a signed-out phone gets nothing
   if(typeof window.stkmOffDevice==='function'){try{await window.stkmOffDevice();}catch(_){}}   // Money's unsent costs: sent if the database answers, then off this device
   _authSiStart();_authSiTell();await _authSiClear();   // Inventory Intel's saved copy (bounded, never blocks)
   await signOut(auth);session=null;sessionStorage.clear();

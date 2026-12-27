@@ -33,6 +33,12 @@ async function put(db, col, id, data) {
   const r = await fetch(url, { method: 'PATCH', headers: H, body: JSON.stringify({ fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, val(v)])) }) });
   if (!r.ok) throw new Error('seed ' + col + '/' + id + ' ' + r.status + ' ' + (await r.text()).slice(0, 120));
 }
+async function listDocs(db, col) {   // the emulator's own REST list (Bearer owner): what is really stored
+  const r = await fetch('http://' + FS_HOST + '/v1/projects/' + PROJECT + '/databases/' + db + '/documents/' + col, { headers: H });
+  if (!r.ok) throw new Error('list ' + col + ' ' + r.status);
+  const j = await r.json();
+  return (j.documents || []).map(d => Object.assign({ _id: d.name.split('/').pop() }, Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, v.stringValue !== undefined ? v.stringValue : v.arrayValue ? JSON.stringify(v.arrayValue) : v.timestampValue || v.integerValue || ''])), { _raw: d.fields }));
+}
 async function authUser(email, name) {
   const base = 'http://' + AUTH_HOST + '/identitytoolkit.googleapis.com/v1/accounts:';
   let r = await fetch(base + 'signUp?key=demo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD, displayName: name, returnSecureToken: true }) });
@@ -95,8 +101,16 @@ async function person(base, user, vp, h, theme) {
   await page.waitForFunction(u => typeof session !== 'undefined' && session && session.u === u && !!document.getElementById('main-content'), user, { timeout: 25000 });
   await page.waitForTimeout(1000);
   await page.evaluate(u => { HUB_PILOT_USERS.push(u); KIT_PILOT_USERS.push(u); }, user);
-  await page.evaluate(() => {   // the FAKE uploader: a tiny grey picture as a data address (the real upload service is an open decision)
-    hubdbSetUploader(async f => ({ url: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#b9c2cf"/><circle cx="80" cy="60" r="28" fill="#eef1f5"/></svg>'), name: f.name, size: f.size, type: f.type }));
+  await page.evaluate(() => {   // the FAKE media service (private photos: a message carries a reference; the screen asks for a short-lived link) and the FAKE messaging layer
+    const svg = n => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#b9c2cf"/><circle cx="80" cy="60" r="28" fill="#eef1f5"/><text x="8" y="14" font-size="9">' + n + '</text></svg>');
+    window.__resolves = 0; window.__mediaFail = false; window.__uploads = []; window.__notified = []; window.__permAsked = 0; window.__perm = 'default';
+    hubdbSetUploader(async (f, ctx) => { const ref = 'hubmedia:hub/' + 'ab'.repeat(30) + String(window.__uploads.length).padStart(4, '0') + '.png'; window.__uploads.push({ gid: ctx && ctx.gid, name: f.name }); return { url: ref, name: f.name, size: f.size, type: f.type }; });
+    hubdbSetResolver(async (att, o) => { window.__resolves++; if (window.__mediaFail) throw new Error('fake: unavailable'); return { url: svg(window.__resolves), expiresAt: Date.now() + 600000 }; });
+    window.__hubpushFake = {
+      messaging: { supported: async () => true, getToken: async () => 'fake-fcm-token-' + session.u + '-0123456789abcdef', deleteToken: async () => { localStorage.setItem('__fcm_deleted', '1'); } },
+      perm: { get: () => window.__perm, request: async () => { window.__permAsked++; window.__perm = 'granted'; return 'granted'; } },
+      notify: (gid, mid) => { window.__notified.push(gid + '/' + mid); },
+    };
   });
   return w;
 }
@@ -108,6 +122,7 @@ const hasText = (page, s) => page.evaluate(x => Array.from(document.querySelecto
 const statusOf = (page, s) => page.evaluate(x => { const e = Array.from(document.querySelectorAll('[data-hub] [data-slot=message-scroller-item][data-status]')).reverse().find(i => i.textContent.includes(x)); return e ? e.dataset.status : null; }, s);
 const scrollInfo = page => page.evaluate(() => { const e = document.querySelector('[data-hub] [data-testid=hub-scroll]'); return e ? { top: Math.round(e.scrollTop), h: e.scrollHeight, c: e.clientHeight } : null; });
 const sendText = async (w, s) => { const ta = w.page.locator('textarea[aria-label^="Message"]'); await ta.click(); await ta.fill(s); await ta.press('Enter'); };
+const showAtt = (w, sel) => w.page.evaluate(q => { const e = Array.from(document.querySelectorAll(q)).pop(); if (e) e.scrollIntoView({ block: 'center' }); }, sel).then(() => w.page.waitForTimeout(350));
 const tap = loc => loc.evaluate(el => el.click());
 const pick = (w, text) => w.page.locator('[data-slot=message-scroller-item]', { hasText: text }).last().locator('p');
 const countMsgs = page => page.evaluate(() => document.querySelectorAll('[data-hub] [data-slot=message-scroller-item][data-status]').length);
@@ -127,6 +142,26 @@ async function run(base, vp, h, theme) {
       const r = await S.page.evaluate(() => Array.from(document.querySelectorAll('[data-group]')).map(e => e.dataset.group));
       expect(r.join() === CSR + ',' + OPS, r.join()); await tab(S, 'today'); await tab(U, 'today');
     });
+    await step('alerts: after sign-in a quiet "Turn on alerts on this phone" line shows; nothing was asked of the browser or stored until a tap', async () => {
+      const bar = await until(() => S.page.evaluate(() => { const b = document.querySelector('[data-testid=hub-alerts]'); return b && b.textContent; }), 5000, 'the alerts line');
+      expect(/Turn on alerts on this phone/.test(bar), bar);
+      await sleep(900);
+      const asked = await S.page.evaluate(() => window.__permAsked); expect(asked === 0, 'the browser was asked ' + asked + ' times before any tap');
+      expect((await listDocs(HUBDB, 'hub_devices/sami/tokens')).length === 0, 'a token was stored before the tap');
+      const prop = await S.page.evaluate(() => { const b = document.querySelector('[data-testid=hub-alerts]'); const r = b.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), fits: r.right <= window.innerWidth + 1 }; }); expect(prop.fits && prop.h < 90, JSON.stringify(prop));
+      await shot(S, 'alerts-' + tag + '-prompt');
+    });
+    await step('alerts: Sami taps "Turn on": one browser question, one token document for this device; Umair taps "Not now": nothing stored', async () => {
+      await S.page.click('[data-testid=hub-alerts-on]');
+      await until(() => S.page.evaluate(() => document.querySelector('[data-testid=hub-alerts]')?.dataset.state === 'on'), 4000, 'state on');
+      expect(await S.page.evaluate(() => window.__permAsked) === 1, 'asked once');
+      const docs = await listDocs(HUBDB, 'hub_devices/sami/tokens');
+      expect(docs.length === 1 && /^fake-fcm-token-sami-/.test(docs[0].token) && docs[0].platform === 'web', JSON.stringify(docs.map(d => [d._id, d.token, d.platform])));
+      await shot(S, 'alerts-' + tag + '-on');
+      await U.page.click('[data-testid=hub-alerts-later]');
+      await until(() => U.page.evaluate(() => !document.querySelector('[data-testid=hub-alerts]')), 2000, 'Umair\'s line is gone');
+      expect(await U.page.evaluate(() => window.__permAsked) === 0 && (await listDocs(HUBDB, 'hub_devices/umair/tokens')).length === 0, 'Umair stored or asked something');
+    });
     await step('the screen says it is live data: no "Sample messages" label', async () => { await tab(S, 'groups'); const t = await S.page.evaluate(() => document.querySelector('aside[aria-label=Groups]').textContent); expect(!/Sample messages/.test(t) && /Office team only/.test(t), t.slice(0, 80)); await tab(S, 'today'); });
 
     // Sami reads Operations (marker = newest), then types; Umair is on Today with Groups hidden
@@ -143,6 +178,9 @@ async function run(base, vp, h, theme) {
       await until(async () => (await statusOf(S.page, 'Order 48213 is packed')) === 'sent', 4000, 'turns normal');
       const log = await S.page.evaluate(() => Array.from(new Set(window.__sendLog)).join());
       expect(/sending/.test(log) && /sent/.test(log), 'states seen: ' + log);
+    });
+    await step('after a message is saved the app asks the server to notify: the hook is called once for that message, with the group id', async () => {
+      const n = await S.page.evaluate(() => window.__notified); expect(n.length === 1 && n[0].startsWith(OPS + '/'), JSON.stringify(n));
     });
     await step('Umair is on Today with Groups hidden: the Groups tab shows a badge "1" within a second', async () => {
       const t0 = Date.now(); await until(() => U.page.evaluate(() => { const b = document.querySelector('[data-testid=hub-tab-badge]'); return !!b && b.textContent.trim() === '1'; }), 1500, 'tab badge 1');
@@ -179,6 +217,26 @@ async function run(base, vp, h, theme) {
       await until(() => U.page.evaluate(() => !!document.querySelector('[data-testid=hub-att-image]')), 3000, 'image tile on Umair');
       const ok = await U.page.evaluate(() => { const i = document.querySelector('[data-testid=hub-att-image]'); return i.complete && i.naturalWidth > 0; }); expect(ok, 'the picture did not load');
       await until(async () => (await statusOf(S.page, 'Packing table from above')) === 'sent', 4000, 'photo message turns normal');
+      // PRIVATE: what is stored is a reference, never a web address
+      const stored = (await listDocs(HUBDB, 'hub_groups/' + OPS + '/messages')).find(d => /Packing table from above/.test(d.text));
+      const at = stored && stored._raw.attachments.arrayValue.values[0].mapValue.fields;
+      expect(at && /^hubmedia:hub\/[0-9a-f]{64}\.png$/.test(at.url.stringValue), 'stored url ' + (at && at.url.stringValue));
+      expect(await S.page.evaluate(() => window.__uploads.length === 1 && window.__uploads[0].gid) === OPS, 'the uploader was not told the group');
+      await showAtt(S, '[data-testid=hub-att-image]'); await showAtt(U, '[data-testid=hub-att-image]'); await shot(S, 'photo-' + tag + '-sami'); await shot(U, 'photo-' + tag + '-umair');
+    });
+    await step('a photo whose link cannot be fetched shows a calm "Photo unavailable. Tap to retry." and the tap loads it', async () => {
+      await U.page.evaluate(() => { window.__mediaFail = true; });
+      await S.page.setInputFiles('[data-testid=hub-photo-input]', { name: 'shelf.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') });
+      await until(() => S.page.evaluate(() => !!document.querySelector('[data-testid=hub-picked]')), 2000, 'picked chip');
+      await S.page.locator('textarea[aria-label^="Message"]').fill('Shelf B after restock');
+      await S.page.click('button[aria-label=Send]');
+      await until(() => U.page.evaluate(() => document.querySelector('[data-testid=hub-att-unavailable]')?.textContent.trim()), 5000, 'unavailable tile on Umair');
+      const txt = await U.page.evaluate(() => document.querySelector('[data-testid=hub-att-unavailable]').textContent.trim()); expect(txt === 'Photo unavailable. Tap to retry.', txt);
+      const col = await U.page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=hub-att-unavailable]')).color); expect(!/rgb\(2[0-9]{2}, [0-9]{1,2}, [0-9]{1,2}\)/.test(col), 'reddish text ' + col);
+      await showAtt(U, '[data-testid=hub-att-unavailable]'); await shot(U, 'photo-' + tag + '-unavailable');
+      await U.page.evaluate(() => { window.__mediaFail = false; });
+      await tap(U.page.locator('[data-testid=hub-att-unavailable]'));
+      await until(() => U.page.evaluate(() => { const i = Array.from(document.querySelectorAll('[data-testid=hub-att-image]')).pop(); return !!i && i.complete && i.naturalWidth > 0 && !document.querySelector('[data-testid=hub-att-unavailable]'); }), 4000, 'the retry loaded the picture');
     });
     await step('edit: Sami edits his message; Umair sees "edited"', async () => {
       await tap(pick(S, 'Order 48213 is packed'));
@@ -300,6 +358,14 @@ async function run(base, vp, h, theme) {
         const list = await S.page.evaluate(() => document.querySelector('aside[aria-label=Groups]').offsetParent !== null); expect(list);
       });
     }
+    await step('SIGN OUT: this phone\'s token document is deleted and the FCM token deleted, before the session ends', async () => {
+      expect((await listDocs(HUBDB, 'hub_devices/sami/tokens')).length === 1, 'the token document should exist before sign out');
+      await S.page.evaluate(() => { doLogout(); });
+      await until(async () => (await listDocs(HUBDB, 'hub_devices/sami/tokens')).length === 0, 10000, 'the token document is gone');
+      await S.page.waitForSelector('#l-user', { state: 'visible', timeout: 25000 });
+      expect(await S.page.evaluate(() => localStorage.getItem('__fcm_deleted')) === '1', 'the FCM token was not deleted');
+      expect(await S.page.evaluate(() => !localStorage.getItem('hubpush:on:sami')), 'this phone still thinks alerts are on');
+    });
   } finally { await S.iso.close(); await U.iso.close(); }
 }
 

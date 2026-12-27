@@ -89,7 +89,10 @@ function hubdbBackend(hdb, fs, me) {  /* hdb, not db: the hub-db handle is never
       const d = { author: me, text: doc.text || '', createdAt: fs.serverTimestamp(), kind: doc.kind || 'text', attachments: doc.attachments || [] };
       if (doc.replyTo) d.replyTo = doc.replyTo;
       if (doc.fwd) d.fwd = String(doc.fwd).slice(0, 80);
-      return fs.setDoc(one(gid, id), d);
+      const w = fs.setDoc(one(gid, id), d);
+      // phone alerts for the others (js/hub-push.js; does nothing while HUB_VAPID_PUBLIC_KEY is empty). The returned promise is the write itself, unchanged.
+      w.then(() => { if (typeof hubpushNotify === 'function') hubpushNotify(gid, id); }, () => {});
+      return w;
     },
     async exists(gid, id) {
       const s = await fs.getDoc(one(gid, id));
@@ -98,6 +101,13 @@ function hubdbBackend(hdb, fs, me) {  /* hdb, not db: the hub-db handle is never
     react(gid, id, emoji) { return fs.updateDoc(one(gid, id), new fs.FieldPath('reactions', me), emoji ? emoji : fs.deleteField()); },
     edit(gid, id, text) { return fs.updateDoc(one(gid, id), { text, editedAt: fs.serverTimestamp() }); },
     remove(gid, id) { return fs.deleteDoc(one(gid, id)); },
+    /* Phone alerts (js/hub-push.js): this device's push token, one document per device under the person's own hub_devices collection (rules candidate:
+       the person alone reads, writes and deletes it; owners cannot read others'). `id` is the client-made device id. */
+    putDevice(id, token, platform) {
+      const t = fs.serverTimestamp();
+      return fs.setDoc(fs.doc(hdb, 'hub_devices', me, 'tokens', id), { token, platform, createdAt: t, lastSeen: t });
+    },
+    deleteDevice(id) { return fs.deleteDoc(fs.doc(hdb, 'hub_devices', me, 'tokens', id)); },
     watchOnline(fn) { onlineWatchers.add(fn); fn(net && !(typeof navigator !== 'undefined' && navigator.onLine === false)); return () => { onlineWatchers.delete(fn); }; },
     /* For tests and for a "work offline" switch: Firestore's own network switch. Writes made while it is off wait in Firestore's queue and go out, once, when it is back. */
     async setNetwork(up) { net = !!up; if (up) await fs.enableNetwork(hdb); else await fs.disableNetwork(hdb); tell(); },
@@ -116,13 +126,25 @@ function hubdbForPage(me) {
   } catch (e) { return null; }
 }
 
-/* The uploader the screen calls: uploadFile(file) -> Promise<{ url, name, size, type }>. In this phase there is NO real upload service wired (an open
-   decision for the owners, NOTES.md "Hub photos and files"), so the default refuses, honestly. The emulator test sets a fake with hubdbSetUploader. */
+/* The uploader the screen calls: uploadFile(file, {gid}) -> Promise<{ url, name, size, type }>. `url` is a private REFERENCE (hubmedia:hub/<id>.<ext>), never a
+   link: js/hub-media.js signs the upload through the hub-media function and the screen asks for a 10 minute link whenever it shows a photo. The tests (and the
+   emulator browser test) put a FAKE uploader in with hubdbSetUploader. Without the media client on the page the default refuses, honestly. */
 let _hubdbUploader = null;
 function hubdbSetUploader(fn) { _hubdbUploader = typeof fn === 'function' ? fn : null; }
-function hubdbUploadFile(file) {
-  if (!_hubdbUploader) return Promise.reject(new Error('Photos and files are not set up yet.'));
-  return _hubdbUploader(file);
+function hubdbUploadFile(file, ctx) {
+  if (_hubdbUploader) return _hubdbUploader(file, ctx);
+  const c = typeof hubmediaShared === 'function' ? hubmediaShared() : null;
+  if (c) return c.upload(file, ctx || {});
+  return Promise.reject(new Error('Photos and files are not set up yet.'));
+}
+/* How the screen turns a message's photo reference into something it can show: resolveMedia({url, gid, mid}, {fresh}) -> Promise<{url, expiresAt}>. A fake can be
+   put in with hubdbSetResolver (browser test). Old-style http(s) urls (sample data, older messages) pass through untouched. */
+let _hubdbResolver = null;
+function hubdbSetResolver(fn) { _hubdbResolver = typeof fn === 'function' ? fn : null; }
+function hubdbResolveMedia(att, opts) {
+  if (_hubdbResolver) return _hubdbResolver(att, opts);
+  if (typeof hubmediaResolve === 'function') return hubmediaResolve(att, opts);
+  return Promise.reject(new Error('Photos are not available here.'));
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { HUBDB_DATABASE_ID, hubdbOpen, hubdbBackend, hubdbForPage, hubdbSetUploader, hubdbUploadFile, hubdbHostOk };
+if (typeof module !== 'undefined' && module.exports) module.exports = { HUBDB_DATABASE_ID, hubdbOpen, hubdbBackend, hubdbForPage, hubdbSetUploader, hubdbUploadFile, hubdbSetResolver, hubdbResolveMedia, hubdbHostOk };

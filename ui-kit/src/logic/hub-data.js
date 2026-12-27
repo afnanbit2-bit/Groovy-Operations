@@ -332,7 +332,7 @@ export function createHubStore(opts) {
           const f = entry.files[i]
           if (f.size > HUB_FILE_MAX) { fail(null, entry, 'too-large'); return }
           let r
-          try { r = await uploadFile(f) } catch (e) { entry.atts = done; fail(e, entry, 'upload'); return }
+          try { r = await uploadFile(f, { gid: entry.gid }) } catch (e) { entry.atts = done; fail(e, entry, 'upload'); return }
           done.push({ name: String(r.name || f.name || 'file').slice(0, 200), type: String(r.type || f.type || '').slice(0, 100), size: Number(r.size || f.size || 0), url: String(r.url || '') })
           entry.atts = done
         }

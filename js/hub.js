@@ -109,9 +109,13 @@ function hubRenderPage(m) {
   hubFit();
   const me = hubSess();
   /* Live groups and messages only where hub-db may be used (the emulator, js/hub-data.js hubdbForPage); everywhere else backend is null and the screen shows its
-     sample data, as in phase 0. uploadFile is the one upload door (js/hub-data.js hubdbUploadFile): no real upload service is wired in this phase. */
+     sample data, as in phase 0. uploadFile is the one upload door (js/hub-data.js hubdbUploadFile). */
   const backend = me && me.u && typeof hubdbForPage === 'function' ? hubdbForPage(me.u) : null;
-  kitMount(host, 'Hub', { me: me && me.u, readOnly: hubReadOnly(me), backend, uploadFile: typeof hubdbUploadFile === 'function' ? hubdbUploadFile : null }, () => {
+  /* Private photos (js/hub-media.js, js/hub-data.js hubdbResolveMedia) and phone alerts (js/hub-push.js, off while its public key is empty): both are handed in, the screen holds no Firebase. */
+  const push = !hubReadOnly(me) && typeof hubpushForPage === 'function' && me && me.u ? hubpushForPage(me.u, backend) : null;
+  if (push) push.start();
+  const alerts = push ? { getState: push.getState, subscribe: push.subscribe, enable: () => { push.enable(); }, disable: () => { push.disable(); }, dismiss: push.dismiss } : null;
+  kitMount(host, 'Hub', { me: me && me.u, readOnly: hubReadOnly(me), backend, alerts, resolveMedia: typeof hubdbResolveMedia === 'function' ? hubdbResolveMedia : null, uploadFile: typeof hubdbUploadFile === 'function' ? hubdbUploadFile : null }, () => {
     if (host.isConnected !== false) host.textContent = 'Hub could not load. Open another page and come back.';
   });
 }

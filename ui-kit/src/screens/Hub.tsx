@@ -4,6 +4,8 @@ import Groups from './hub/Groups'
 import { makeDemo } from './hub/demo'
 import { REPLIES } from './hub/data'
 import Today from './hub/Today'
+import AlertsBar, { type Alerts } from './hub/Alerts'
+import type { Resolve } from './hub/Media'
 import './hub/hub.css'
 
 // Hub (phase 1): the office team's home. It opens on Today; Groups is the team chat. Cards and Objectives come in later phases.
@@ -30,10 +32,10 @@ function Confetti({ run }: { run: number }) {
 }
 
 type Backend = Parameters<typeof createHubStore>[0]['backend']
-type Upload = (file: File) => Promise<{ url: string; name: string; size: number; type: string }>
+type Upload = (file: File, ctx?: { gid: string }) => Promise<{ url: string; name: string; size: number; type: string }>
 const sampleUpload: Upload = async (f) => ({ url: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#cfd4dc"/></svg>')}`, name: f.name, size: f.size, type: f.type })
 
-export default function Hub({ me = 'afnan', demoReplies = true, readOnly = false, backend, uploadFile, onThread }: { me?: string; demoReplies?: boolean; readOnly?: boolean; backend?: Backend | null; uploadFile?: Upload | null; onThread?: (open: boolean) => void }) {
+export default function Hub({ me = 'afnan', demoReplies = true, readOnly = false, backend, uploadFile, onThread, resolveMedia, alerts }: { resolveMedia?: Resolve; alerts?: Alerts | null; me?: string; demoReplies?: boolean; readOnly?: boolean; backend?: Backend | null; uploadFile?: Upload | null; onThread?: (open: boolean) => void }) {
   const [view, setView] = useState<View>('today')
   const [phoneThread, setPhoneThread] = useState(false)   // a phone thread covers the screen: the switch steps aside, like the old bottom bar does
   const [toast, setToast] = useState('')
@@ -43,6 +45,7 @@ export default function Hub({ me = 'afnan', demoReplies = true, readOnly = false
   const celebrate = useCallback(() => { if (!reduced()) { setBurst((b) => b + 1) } }, [])
   useEffect(() => { if (!burst) return; const t = window.setTimeout(() => setBurst(0), 1700); return () => clearTimeout(t) }, [burst])
   useEffect(() => () => window.clearTimeout(timer.current), [])
+  useEffect(() => { const on = () => setView('groups'); window.addEventListener('hub-open-group', on); if ((window as unknown as { __hubFocusGid?: string }).__hubFocusGid) setView('groups'); return () => window.removeEventListener('hub-open-group', on) }, [])
   const thread = useCallback((open: boolean) => { setPhoneThread(open); onThread?.(open) }, [onThread])
 
   // the store: live (a backend was handed in) or the sample conversation. One per person; it is stopped when the page goes.
@@ -79,10 +82,11 @@ export default function Hub({ me = 'afnan', demoReplies = true, readOnly = false
           </div>
           <span className="text-xs text-muted-foreground max-sm:hidden">Office team only</span>
         </div>) : null}
+      {alerts && !(view === 'groups' && phoneThread) ? <AlertsBar alerts={alerts} /> : null}
       <div role="tabpanel" aria-labelledby={`hub-tab-${view}`} data-testid="hub-content" className="relative min-h-0 flex-1">
         {/* both layers stay mounted: the hidden one keeps its size (so its scroll position and its width are kept) but cannot be seen, focused or clicked */}
         <div data-testid="hub-layer-today" aria-hidden={view !== 'today'} inert={view !== 'today'} className={`absolute inset-0 ${view === 'today' ? '' : 'pointer-events-none invisible'}`}><Today me={me} say={say} celebrate={celebrate} /></div>
-        <div data-testid="hub-layer-groups" aria-hidden={view !== 'groups'} inert={view !== 'groups'} className={`absolute inset-0 ${view === 'groups' ? '' : 'pointer-events-none invisible'}`}><Groups store={store} me={me} readOnly={readOnly} demo={made.demo} active={view === 'groups'} onThread={thread} /></div>
+        <div data-testid="hub-layer-groups" aria-hidden={view !== 'groups'} inert={view !== 'groups'} className={`absolute inset-0 ${view === 'groups' ? '' : 'pointer-events-none invisible'}`}><Groups store={store} me={me} readOnly={readOnly} demo={made.demo} active={view === 'groups'} onThread={thread} resolveMedia={resolveMedia} /></div>
       </div>
       {toast ? <div role="status" data-testid="hub-toast" className="pointer-events-none absolute inset-x-0 bottom-4 z-50 flex justify-center px-3"><span className="rounded-full bg-foreground px-4 py-2 text-sm text-background shadow-lg">{toast}</span></div> : null}
       {burst ? <Confetti run={burst} /> : null}
