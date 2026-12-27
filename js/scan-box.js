@@ -1,5 +1,5 @@
 /* scan-box.js: one text box for a barcode scanner (it types the code like a keyboard, maybe with Enter / Tab / nothing after it) or a hand. Prefix scb.
-   Used by the roll box of data entry (js/po-entry.js) and the PO box of Today's Cutting (js/ph-mod-cutting.js). A later section (stitching, QC) makes its own box:
+   Used by the roll box of data entry (js/po-entry.js) and the PO box of Cutting (js/ph-mod-cutting.js). A later section (stitching, QC) makes its own box:
      const box=scbBox({id:'the-input-id',get,set,on,go});   inp.oninput=()=>box.input(inp); inp.onkeydown=ev=>box.key(ev,inp); inp.onblur=()=>box.cancel();
    get/set: where the text is kept. on(): may it act now. go(): take the text and use it (the page clears it). */
 const SCB_FAST_MS=40;      // keys closer than this are a scanner, not a hand

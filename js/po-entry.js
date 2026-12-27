@@ -13,6 +13,10 @@
    70-130 % gate and the manager's override apply unchanged), makes the bundles, moves the PO to QC (currentStage 'qc', QC Department Phase 1; it was 'bundling') and appends the
    `po_live` history row. A manager's hold (po_marks) blocks make-live; it never stops typing and never pauses the clock.
 
+   The screen has three views in one frame (_poe.view): 'sheet' (the printed sheet, js/po-sheet.js), 'entry' (the typing, here) and 'done' (the finished
+   PO with its papers, js/po-sheet.js). It draws into the element it is given (the Cutting tab, js/ph-mod-cutting.js) or into #main-content. What is typed is
+   also kept on this device until it is saved (_poeKeep*), so a reload loses nothing.
+
    Names: poe* / _poe* / POE_* / .poe-. Classic script; the pure half (poeEntryClean, poeCheck, ...) has a guarded
    module.exports so node can test it. Everything that touches other files is reached at call time behind typeof.
    Phase 4 must let the rules admit these writes (see CLAUDE.md, "PO flow redesign, Phase 3"): nothing here edits firestore.rules.
@@ -401,7 +405,7 @@ async function poeMakeLive(poId,o){
     if(rd.err)return rd.err;
     const live=rd.po;
     const g=poeWritable(live,o.expectedRev);
-    if(!g.ok)return _poeFail(g.code,g.error);
+    if(!g.ok)return await _poeWasLive(live,o.expectedRev,who)||_poeFail(g.code,g.error);
     if(g.stage!=='in_progress')return _poeFail('incomplete',poId+' has no data entered yet.');
     const cl=poeEntryClean(live.cutEntry);
     if(cl.problems.length)return _poeFail('invalid','The saved entry has a problem: '+cl.problems[0]+' Fix it and save again. Nothing was changed.');
@@ -418,6 +422,7 @@ async function poeMakeLive(poId,o){
     const nowMs=Date.now();
     const entryRev=g.rev;
     const job=vgpJobs(live)[0]||null;let vendorPass=null;   // the first outside vendor: its gate pass is made in this same commit
+    const days=await _poeVendorDays(job);                    // the day the pieces are expected back is the vendor's own
     const txReads=async function(tx){
       const ps=await tx.get(poRef);
       const l2=ps&&ps.exists()?ps.data():null;
@@ -450,29 +455,68 @@ async function poeMakeLive(poId,o){
       ctx.pre.plan.write(tx,{extraPo:extraPo,history:{id:h.id,data:h.data}});
       if(job){const v=ctx.mint.more[0];vendorPass=Object.assign({id:v.id},vgpBuild(live,job,plan.sizeBreakdown));tx.set(v.dref,vendorPass);}
     };
-    const done=await fabIssueCommit({po:poId,articleName:live.name||'',articleCode:live.code||'',dest:'Factory',date:typeof _fabToday==='function'?_fabToday():new Date(nowMs+5*3600000).toISOString().slice(0,10),
+    let done;
+    try{done=await fabIssueCommit({po:poId,articleName:live.name||'',articleCode:live.code||'',dest:'Factory',date:typeof _fabToday==='function'?_fabToday():new Date(nowMs+5*3600000).toISOString().slice(0,10),
       groups:plan.groups,primary:plan.primary,rollCodes:plan.rollCodes,fabUnit:cl.entry.unit,fabQty:plan.fabQty,partialUse:plan.partialUse,partialRolls:plan.partialRolls,fabrics:plan.fabrics,
       ribStock:null,ribCodes:[],ribData:{},sizeBreakdown:plan.sizeBreakdown,cutQty:plan.cutQty,totalBundles:plan.totalBundles,avgConsumption:plan.avgConsumption,consumptionUnit:cl.entry.unit,
-      cutMaster:cl.entry.master,requireReservedFor:poId,mintCount:job?2:1,txReads:txReads,txWrites:txWrites});
-    const follow=await _poeAfterLive(poId,live,done,plan,who,vendorPass);
+      cutMaster:cl.entry.master,requireReservedFor:poId,mintCount:job?2:1,txReads:txReads,txWrites:txWrites});}
+    catch(e){   // the answer can be lost after the server did it: look before saying that it failed
+      const again=e&&e.poe&&e.poe!=='live'?{}:await _poeReadPo(poId),was=again.po?await _poeWasLive(again.po,entryRev,who):null;
+      if(was)return was;
+      throw e;
+    }
+    const follow=days.concat(await _poeAfterLive(poId,entryRev,done.payload,{actual:plan.actual,cutQty:plan.cutQty,totalBundles:plan.totalBundles},who,vendorPass));
     return{ok:true,gpId:done.gpId,vendorPass:vendorPass,pieces:plan.cutQty,bundles:plan.totalBundles,followUps:follow};
   }catch(e){return _poeFromError(e);}
 }
-// After the commit, best effort, never undoing the PO: the in-memory PO, the activity row, and the embellishment chain the legacy flow tops up.
-async function _poeAfterLive(poId,live,done,plan,who,vendorPass){
-  const notes=[];
-  if(typeof gplAfterIssue==='function')[done.payload,vendorPass].filter(Boolean).forEach(gplAfterIssue);
+/* The vendor's own days for the expected-back date (js/gp-parties.js). Not read: the usual days are used, and it is said. */
+async function _poeVendorDays(job){
+  if(!job||typeof gppLoad!=='function')return[];
+  try{await gppLoad(false);}catch(e){}
+  return _gpp.parties?[]:['vendor'];
+}
+/* The PO is live already: by this person, from this very entry? Then an earlier press did it and only its answer was lost. The follow-ups run now (each is safe to run twice). */
+async function _poeWasLive(po,rev,who){
+  const e=po&&poeStageOf(po)==='live'&&_poeObj(po.cutEntry)?po.cutEntry:null;
+  if(!e||e.committedBy!==who.u||e.committedRev!==rev)return null;
+  let rows=[];const notes=[];
+  try{rows=await _poeReadPasses(po.id);}catch(x){notes.push('passes');}
+  const pass=rows.find(function(p){return p.id===e.passId;})||null,job=vgpJobs(po)[0],vendorPass=job?vgpPassOf(po,job.kind,rows):null,t=poeCheck(po,e).totals,actual={};
+  POE_SIZES.forEach(function(z){actual[z]=e.sizes&&e.sizes[z]||0;});
+  const follow=pass?await _poeAfterLive(po.id,rev,pass,{actual:actual,cutQty:t.pieces,totalBundles:t.bundles},who,vendorPass):[];
+  return{ok:true,gpId:e.passId,vendorPass:vendorPass,pieces:t.pieces,bundles:t.bundles,followUps:notes.concat(follow)};
+}
+/* The gate passes of one PO as the server has them. They replace the copies on this page. */
+async function _poeReadPasses(poId){
+  const s=await getDocs(query(collection(db,'gatepasses'),where('poId','==',poId)));
+  if(s.metadata&&s.metadata.fromCache)throw new Error('no connection');
+  const rows=s.docs.map(function(d){return d.data();}),on={};
+  rows.forEach(function(p){on[p.id]=true;});
+  if(typeof allPasses!=='undefined'&&Array.isArray(allPasses))allPasses=rows.concat(allPasses.filter(function(p){return p&&!on[p.id];})).sort(function(a,b){return(b.ts||0)-(a.ts||0);});
+  return rows;
+}
+// After the commit, best effort, never undoing the PO: the PO and its passes in memory, the activity row, and the embellishment chain the legacy flow tops up. Gives back the names of what failed.
+async function _poeAfterLive(poId,rev,pass,cut,who,vendorPass){
+  const notes=[],now=Date.now();
+  if(typeof gplAfterIssue==='function')[pass,vendorPass].filter(Boolean).forEach(gplAfterIssue);
+  const po=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.find(function(p){return p&&(p.id===poId||p.fbKey===poId);}):null;
+  if(po&&poeStageOf(po)!=='live')Object.assign(po,{currentStage:'qc',cutAt:new Date(now).toISOString(),cutQty:Object.assign({},cut.actual),liveAt:now,liveBy:who.u,
+    stages:Object.assign({},po.stages||{},{cutting:Object.assign({},(po.stages||{}).cutting,{done:true})}),cutEntry:Object.assign({},po.cutEntry,{committedAt:now,committedBy:who.u,committedRev:rev,passId:pass.id})});
+  try{if(typeof logActivity==='function')await logActivity('PO made live',poId+' · '+pass.id+' · '+cut.cutQty+' pcs in '+cut.totalBundles+' bundles by '+who.name+(vendorPass?' · '+vendorPass.id+' to '+vendorPass.dest+' ('+vendorPass.purpose+')':''));}catch(e){notes.push('activity');}
   try{
-    const mem=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.find(function(p){return p&&(p.id===poId||p.fbKey===poId);}):null;
-    if(mem){mem.currentStage='qc';mem.cutAt=new Date().toISOString();mem.cutQty=Object.assign({},plan.actual);mem.stages=Object.assign({},mem.stages||{},{cutting:Object.assign({},(mem.stages||{}).cutting,{done:true})});}
-  }catch(e){}
-  try{if(typeof logActivity==='function')await logActivity('PO made live',poId+' · '+done.gpId+' · '+plan.cutQty+' pcs in '+plan.totalBundles+' bundles by '+who.name+(vendorPass?' · '+vendorPass.id+' to '+vendorPass.dest+' ('+vendorPass.purpose+')':''));}catch(e){notes.push('activity');}
-  try{
-    const po=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.find(function(p){return p&&(p.id===poId||p.fbKey===poId);}):null;
-    if(po&&typeof embOnFabricIssued==='function')await embOnFabricIssued(po,done.payload);
-    if(po&&typeof embOnCuttingDone==='function')await embOnCuttingDone(po,Object.assign({},plan.actual));
+    if(po&&typeof embOnFabricIssued==='function')await embOnFabricIssued(po,pass);
+    if(po&&typeof embOnCuttingDone==='function')await embOnCuttingDone(po,Object.assign({},cut.actual));
   }catch(e){notes.push('embellishment');}
   return notes;
+}
+/* The words on a roll that is not the fabric (or not the colour) the PO asks for: 'fabric', 'colour' or ''. A warning only. Rib is a trim of any PO, and what is not written is never a warning. */
+function poeRollOdd(po,b){
+  const known=function(map,t){const m=map.find(function(x){return x[0].test(String(t||'').trim());});return m?m[1]:'';},gsm=function(t){const m=/(\d{2,3})\s*gsm/i.exec(t);return m?Number(m[1]):0;};
+  if(!b||typeof FABRIC_TYPE_MAP==='undefined'||/rib/i.test(b.fabType))return'';
+  const want=[[po.fabric,po.colour],po.fabric2?[po.fabric2.type,po.fabric2.colour||po.colour]:null].filter(function(w){return w&&w[0];}),have=known(FABRIC_TYPE_MAP,b.fabType),tint=known(FABRIC_COLOR_MAP,b.color);
+  const same=want.filter(function(w){const k=known(FABRIC_TYPE_MAP,w[0]),g=gsm(w[0]);return(!k||!have||k===have)&&(!g||!b.gsm||Math.abs(g-b.gsm)<=g*0.1);});
+  if(want.length&&!same.length)return'fabric';
+  return same.length&&!same.some(function(w){const c=known(FABRIC_COLOR_MAP,w[1]);return!c||!tint||c===tint;})?'colour':'';
 }
 /** Kashif asks for a cut variance: a bell row to each manager (the manager approves on the PO page, the existing override). Never throws. */
 async function poeRequestVariance(poId,o){
@@ -497,14 +541,14 @@ async function poeRequestVariance(poId,o){
 }
 
 /* ═══ Screen ══════════════════════════════════════════════════════════════ */
-const _poe={active:null,po:null,w:null,msg:null,busy:false,dirty:false,summary:0,pick:{key:'',sel:{}},scan:'',bundleSize:12,variance:false,loadErr:null};
+const _poe={active:null,po:null,w:null,host:null,back:null,view:'entry',msg:null,busy:false,dirty:false,typed:0,summary:0,pick:{key:'',sel:{}},scan:'',variance:false,newer:false,keep:null,passes:'',late:[]};
 function _poeE(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined&&text!==null)n.textContent=text;return n;}
 function _poeD(key,params){return typeof phI18nD==='function'?phI18nD(key,params):String(key);}
 function _poeT(node,key,params){if(typeof phI18nSet==='function')phI18nSet(node,_poeD(key,params));else node.textContent=String(key);return node;}
 function _poeTE(tag,cls,key,params){return _poeT(_poeE(tag,cls),key,params);}
 function _poeAttr(key,params){return typeof phI18nAttr==='function'?phI18nAttr(_poeD(key,params)):String(key);}
 function _poeBtn(cls,key,onclick,opts){
-  const b=_poeE('button','btn-outline '+cls);b.type='button';_poeT(b,key,opts&&opts.params);
+  const b=_poeE('button','wb-btn wb-press '+cls);b.type='button';_poeT(b,key,opts&&opts.params);
   if(opts&&opts.disabled){b.disabled=true;b.setAttribute('aria-disabled','true');}
   if(onclick&&!(opts&&opts.disabled))b.onclick=onclick;
   return b;
@@ -523,7 +567,7 @@ function _poeFmtDue(ms){
 }
 function _poeWorkingFrom(po){
   const ce=_poeObj(po.cutEntry)?po.cutEntry:{};
-  const w={sizes:{},splitText:{},master:ce.master||'',rolls:[],bundleSize:12};
+  const w={sizes:{},splitText:{},master:ce.master||'',rolls:[],bundleSize:_poe.w&&_poe.w.bundleSize||12};
   POE_SIZES.forEach(function(s){if(ce.sizes&&ce.sizes[s]!==undefined)w.sizes[s]=String(ce.sizes[s]);if(ce.split&&Array.isArray(ce.split[s]))w.splitText[s]=ce.split[s].join('-');});
   w.rolls=(Array.isArray(ce.rolls)?ce.rolls:[]).map(function(r){return{rollCode:r.rollCode,invKey:r.invKey,weight:r.weight,useWeight:String(r.useWeight),unit:r.unit||'kg'};});
   return w;
@@ -554,46 +598,93 @@ function _poeWorkingCheck(){
 }
 function _poeMsg(kind,text,key,params){_poe.msg=text||key?{kind:kind,text:text||'',key:key||null,params:params||null}:null;}
 
-/** Open the data-entry screen for a PO (by PO number or document key). */
-function poeOpen(id){
+/* ── typing that is not saved yet, kept on this device: one copy per person and PO, with the revision it was typed on ── */
+function _poeKeepKey(){return'groovy-poe-'+_poeUser()+'-'+_poe.active;}
+function _poeRev(){return _poeNum(_poe.po.cutEntry&&_poe.po.cutEntry.rev)||0;}
+function _poeKeepWrite(){try{localStorage.setItem(_poeKeepKey(),JSON.stringify({rev:_poeRev(),w:_poe.w,at:Date.now()}));}catch(e){}}
+function _poeKeepDrop(){_poe.keep=null;try{localStorage.removeItem(_poeKeepKey());}catch(e){}}
+/* On opening: typing from the same revision comes back by itself. Typing on an older one is only offered, it never replaces what was saved after it. */
+function _poeKeepTake(){
+  let k=null;try{k=JSON.parse(localStorage.getItem(_poeKeepKey()));}catch(e){}
+  if(!k||!_poeObj(k.w)||!Array.isArray(k.w.rolls)||!_poeObj(k.w.sizes)||!_poeObj(k.w.splitText)||!_poeEditable())return;
+  if(k.rev===_poeRev()){_poe.w=k.w;_poe.dirty=true;_poeMsg('warn',null,'poe.m_kept',{when:_poeFmtDue(k.at)});}
+  else _poe.keep=k;
+}
+
+/**
+ * Open a new-style PO (by PO number or document key). o.host: the element to draw into (else the page itself), o.back(): what Back does,
+ * o.view: 'sheet' | 'entry' | 'done'. Without a view: a live PO opens finished, a started one in its entry, a draft on its sheet.
+ */
+function poeOpen(id,o){
+  o=o||{};
   const sid=String(id==null?'':id);
   const list=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[];
   const po=list.find(function(p){return p&&(p.fbKey===sid||p.id===sid);});
   if(!po){if(typeof showToast==='function')showToast('That PO is not loaded. Reload the page.',true);return false;}
   if(po.flow!==2){if(typeof showToast==='function')showToast(po.id+' is not a data-entry PO.',true);return false;}
-  _poe.active=po.fbKey||po.id;_poe.po=po;_poe.w=_poeWorkingFrom(po);_poe.msg=null;_poe.dirty=false;_poe.summary=0;_poe.busy=false;_poe.variance=false;
-  try{viewingPO=po.fbKey||po.id;currentPage='po-detail';}catch(e){}
-  try{document.querySelectorAll('.nav-item,.mob-nav-item').forEach(function(n){n.classList.remove('on');});}catch(e){}
+  const key=po.fbKey||po.id,st=poeStageOf(po);
+  Object.assign(_poe,{active:key,po:po,host:o.host||null,back:o.back||null,view:st==='live'?'done':o.view||(st==='in_progress'?'entry':'sheet'),msg:null,dirty:false,summary:0,busy:false,variance:false,newer:false,keep:null,passes:'',late:[],pick:{key:'',sel:{}},scan:''});
+  _poe.w=_poeWorkingFrom(po);_poeKeepTake();
+  if(!o.host){
+    try{viewingPO=key;currentPage='po-detail';}catch(e){}
+    try{document.querySelectorAll('.nav-item,.mob-nav-item').forEach(function(n){n.classList.remove('on');});}catch(e){}
+  }
   _poeRender();
   _poeScan.reset();_poeFocusScan();
-  // A manager's hold is read here too, not only when the PO Registry was opened before.
-  if(typeof phLoadStage==='function'&&typeof phCanSee==='function'&&phCanSee()){
-    const key=_poe.active;
-    phLoadStage('marks').then(function(){
-      if(_poe.active!==key||_poe.busy||document.querySelector('.poe-chip-hold')||typeof phPoOnHold!=='function'||!phPoOnHold(_poe.po.id))return;
-      _poeRender();_poeFocusScan();
-    });
-  }
+  _poeFresh();
+  // the masters, the marks (a hold, the comments) and the settings (the working days of "Due") when this page does not have them yet
+  if(typeof phLoadAll==='function'&&typeof phCanSee==='function'&&phCanSee()&&['masters','marks','settings'].some(function(x){return!phGet(x).ok;}))
+    phLoadAll({only:['masters','marks','settings']}).then(function(){if(_poe.active===key&&!_poe.busy)_poeRender();});
+  if(poeCanEnter(_poeUser())&&vgpJobs(po).length&&typeof gppLoad==='function')Promise.resolve(gppLoad(false)).catch(function(){});
   return true;
 }
+/* The same PO in a new element: the page around it was drawn again. What was typed stays. */
+function poeHost(host){if(!_poe.active)return false;_poe.host=host;_poeTakeMem();_poeRender();return true;}
+function poeClose(){_poe.active=null;_poe.host=null;}
 // pos.js renderDetailPage asks first: true = this screen owns the page for that PO (so a background refresh does not replace it).
 function poeDetailOverride(po){
-  if(!_poe.active||!po||(po.fbKey!==_poe.active&&po.id!==_poe.active))return false;
-  const fresh=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.find(function(p){return p&&(p.fbKey===_poe.active||p.id===_poe.active);}):null;
-  if(fresh&&!_poe.dirty){_poe.po=fresh;if(!_poe.busy)_poe.w=_poeWorkingFrom(fresh);}
-  _poeRender();
+  if(!_poe.active||_poe.host||!po||(po.fbKey!==_poe.active&&po.id!==_poe.active))return false;
+  _poeTakeMem();_poeRender();
   return true;
 }
-function _poeBack(){
-  const k=_poe.active;_poe.active=null;
-  if(typeof window.openPODetail==='function'&&k)window.openPODetail(k);else if(typeof window.showPage==='function')window.showPage('po-registry');
+/* The PO as this page holds it now, unless there is unsaved typing on the screen. */
+function _poeTakeMem(){
+  const fresh=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.find(function(p){return p&&(p.fbKey===_poe.active||p.id===_poe.active);}):null;
+  if(!fresh||_poe.dirty||_poe.busy)return;
+  _poe.po=fresh;_poe.w=_poeWorkingFrom(fresh);
+  if(poeStageOf(fresh)==='live')_poe.view='done';
 }
-function _poeReload(){
-  const k=_poe.active;
-  (async function(){
-    try{if(typeof loadData==='function')await loadData();}catch(e){}
-    if(k)poeOpen(k);
-  })();
+/* One read of this PO when it is opened: somebody may have changed it since the page loaded. A finished one reads its gate passes too. Unsaved typing is never replaced: it is said, with a button. */
+async function _poeFresh(){
+  const key=_poe.active,was=_poeRev(),r=await _poeReadPo(key),here=function(){return _poe.active===key;};
+  if(!here()||_poe.busy)return;
+  if(r.err){if(!_poe.msg)_poeMsg('warn',null,'poe.m_old_copy');}
+  else if(!r.po)_poeMsg('bad',null,'poe.m_gone');
+  else{
+    const po=Object.assign({},r.po,{fbKey:key});_ponHold(po);
+    if(_poe.dirty&&(_poeNum(po.cutEntry&&po.cutEntry.rev)||0)!==was)_poe.newer=true;
+    else{const w=_poe.dirty?_poe.w:null;_poe.po=po;_poe.w=w||_poeWorkingFrom(po);if(poeStageOf(po)==='live')_poe.view='done';}
+  }
+  _poeRender();
+  if(poeStageOf(_poe.po)!=='live')return;
+  _poe.passes='loading';
+  try{await _poeReadPasses(_poe.po.id);if(here())_poe.passes='ok';}catch(e){if(here())_poe.passes='error';}
+  if(here())_poeRender();
+}
+/* The newest saved version on the screen. What was typed is offered, not thrown away. */
+async function _poeTakeNewest(){
+  const mine={rev:_poeRev(),w:_poe.w,at:Date.now()},key=_poe.active,r=await _poeReadPo(key);
+  if(_poe.active!==key)return;
+  if(!r.po){_poeMsg('bad',r.err?r.err.error:null,r.err?null:'poe.m_gone');_poeRender();return;}
+  const po=Object.assign({},r.po,{fbKey:key});_ponHold(po);
+  Object.assign(_poe,{po:po,w:_poeWorkingFrom(po),newer:false,dirty:false,summary:0,msg:null,keep:mine});
+  if(poeStageOf(po)==='live')_poe.view='done';
+  _poeRender();
+}
+function _poeGo(view){_poe.view=view;_poe.summary=0;_poeRender();if(view==='entry')_poeFocusScan();try{(_poe.host?document.getElementById('main-content'):window).scrollTo(0,0);}catch(e){}}
+function _poeBack(){
+  const k=_poe.active,back=_poe.back;poeClose();
+  if(back)back();else if(typeof window.openPODetail==='function'&&k)window.openPODetail(k);
 }
 function _poeFlowState(){
   if(typeof poFlowState!=='function')return null;
@@ -603,56 +694,77 @@ function _poeFlowState(){
   try{if(typeof allPasses!=='undefined'&&Array.isArray(allPasses))passes=allPasses;}catch(e){}
   try{const s=poFlowState(_poe.po,{passes:passes,now:Date.now(),settings:settings,onHold:hold});return s&&s.model==='flow2'?s:null;}catch(e){return null;}
 }
-function _poeRender(){
-  const host=document.getElementById('main-content');
-  if(!host||!_poe.po)return;
-  const po=_poe.po,st=poeStageOf(po),edit=_poeEditable(),fs=_poeFlowState();
-  const wc=_poeWorkingCheck();
-  const page=_poeE('div','poe-page');page.id='poe-page';
-  // top bar
-  const bar=_poeE('div','poe-bar card');
-  const back=_poeBtn('poe-back','poe.back',function(){_poeBack();});
-  bar.appendChild(back);
-  bar.appendChild(_poeE('span','poe-title',po.id+(po.name?' · '+po.name:'')));
+function _poePrintSheet(b){b.disabled=true;return ponPrint(_poe.active).then(function(){b.disabled=false;_poeTakeMem();_poeRender();});}
+/* The one bar of the three views: Back, the PO, its state, and what can be done next. */
+function _poeBar(po,st,fs){
+  const bar=_poeE('div','poe-bar'),on=st==='draft'||st==='in_progress',sheet=typeof ponOwns==='function'&&ponOwns(po)&&on;
+  bar.appendChild(_poeBtn('poe-back',_poe.back?'poe.back_list':'poe.back',function(){_poeBack();}));
+  bar.appendChild(_poeE('h1','poe-title',po.id+(po.name?' · '+po.name:'')));
   const chips=_poeE('span','poe-chips');
-  const main=st==='live'?'poe.s_live':(st==='in_progress'?'poe.s_progress':(st==='cancelled'?'poe.s_cancelled':'poe.s_draft'));
-  chips.appendChild(_poeTE('span','poe-chip poe-chip-'+st,main));
+  chips.appendChild(_poeTE('span','poe-chip poe-chip-'+st,st==='live'?'poe.s_live':(st==='in_progress'?'poe.s_progress':(st==='cancelled'?'poe.s_cancelled':'poe.s_draft'))));
   if(fs&&fs.overdue)chips.appendChild(_poeTE('span','poe-chip poe-chip-over','poe.c_overdue'));
   if(fs&&fs.onHold)chips.appendChild(_poeTE('span','poe-chip poe-chip-hold','poe.c_hold'));
   bar.appendChild(chips);
-  if(fs&&fs.due&&st==='in_progress'){const due=_poeTE('span','poe-due','poe.due',{when:_poeFmtDue(fs.due)});bar.appendChild(due);}
-  if(typeof ponOwns==='function'&&ponOwns(po)&&(st==='draft'||st==='in_progress')){
-    const pr=_poeBtn('poe-print','poe.print_sheet',function(){pr.disabled=true;ponPrint(po.fbKey||po.id).then(function(){pr.disabled=false;});});bar.appendChild(pr);
+  if(fs&&fs.due&&st==='in_progress')bar.appendChild(_poeTE('span','poe-due','poe.due',{when:_poeFmtDue(fs.due)}));
+  if(_poe.view==='entry'){const save=_poeE('span','poe-save');save.id='poe-save-state';bar.appendChild(save);}
+  const act=_poeE('span','poe-act');bar.appendChild(act);
+  if(_poe.view==='entry')act.appendChild(_poeBtn('','poe.see_sheet',function(){_poeGo('sheet');}));
+  if(sheet){const pr=_poeBtn('poe-print','poe.print_sheet',function(){_poePrintSheet(pr);});act.appendChild(pr);}
+  if(_poe.view==='sheet'&&on){
+    if(_poeEditable())act.appendChild(_poeBtn('key poe-start',st==='draft'?'poe.start':'poe.continue',function(){_poeGo('entry');}));
+    else if(st==='in_progress')act.appendChild(_poeBtn('poe-start','poe.see_entry',function(){_poeGo('entry');}));
   }
-  const save=_poeE('span','poe-save');save.id='poe-save-state';
-  bar.appendChild(save);
-  page.appendChild(bar);
-  if(_poe.loadErr)page.appendChild(_poeE('div','poe-alert',_poe.loadErr));
-  // who/why read-only
-  if(!edit&&(st==='draft'||st==='in_progress')){
-    const why=poeCanEnter(_poeUser())?'poe.ro_phone':(poeIsManager(_poeUser())?'poe.ro_manager':'poe.ro_viewer');
-    page.appendChild(_poeTE('div','poe-note poe-ro',why));
-  }
-  const grid=_poeE('div','poe-grid');
-  const left=_poeE('div','poe-doc');
-  left.appendChild(_poeHeader(po,st));
+  return bar;
+}
+/* What is wrong or new, above every view, each with its way out. */
+function _poeNotices(){
+  const box=_poeE('div','poe-notices'),line=function(cls,key,params,btns){const n=_poeE('div','wb-note '+cls);n.setAttribute('role',cls==='bad'?'alert':'status');n.appendChild(_poeTE('span','',key,params));(btns||[]).forEach(function(b){n.appendChild(b);});box.appendChild(n);};
+  if(_poe.newer)line('bad','poe.m_newer',null,[_poeBtn('','poe.show_newest',function(){_poeTakeNewest();})]);
+  if(_poe.keep)line('warn','poe.m_keep_old',{when:_poeFmtDue(_poe.keep.at)},[
+    _poeBtn('','poe.keep_use',function(){_poe.w=_poe.keep.w;_poe.keep=null;_poeTouched();_poeRender();}),_poeBtn('','poe.keep_drop',function(){_poeKeepDrop();_poeRender();})]);
+  _poe.late.forEach(function(k){line('warn','poe.late_'+k);});
+  if(_poe.view!=='entry'&&_poe.msg){const n=_poeE('div','wb-note '+({bad:'bad',warn:'warn'}[_poe.msg.kind]||'')),m=_poe.msg;if(m.key)_poeT(n,m.key,m.params);else n.textContent=m.text;n.setAttribute('role',m.kind==='bad'?'alert':'status');box.appendChild(n);}
+  return box.firstChild?box:null;
+}
+/* Draw again, and leave the caret where it was. */
+function _poeRender(){
+  const host=_poe.host||document.getElementById('main-content');
+  if(!host||!_poe.po)return;
+  const po=_poe.po,st=poeStageOf(po),fs=_poeFlowState(),was=document.activeElement,id=was&&was.id&&/^poe-/.test(was.id)?was.id:'',at=id&&typeof was.selectionStart==='number'?[was.selectionStart,was.selectionEnd]:null;
+  const page=_poeE('div','wb poe-page');page.id='poe-page';
+  page.appendChild(_poeBar(po,st,fs));
+  const notices=_poeNotices();if(notices)page.appendChild(notices);
+  page.appendChild(_poe.view==='done'?povDone(po,_poe.passes):_poe.view==='sheet'?povSheet(po):_poeEntry(po,st));
+  while(host.firstChild)host.removeChild(host.firstChild);
+  host.appendChild(page);
+  if(_poe.view==='entry')_poeLive();
+  const now=id?document.getElementById(id):null;
+  if(now&&now.focus){now.focus();if(at&&now.setSelectionRange)try{now.setSelectionRange(at[0],at[1]);}catch(e){}}
+}
+/* The manager's marks (a hold with its reason, priority, colour) and every comment on the PO. */
+function _poeMarks(id){
+  const box=_poeE('div','poe-marks');
+  if(typeof phmkSummaryNode==='function')[phmkSummaryNode(id,{noComments:true}),phmkThreadNode(id)].forEach(function(n){if(n)box.appendChild(n);});
+  return box.firstChild?box:null;
+}
+function _poeEntry(po,st){
+  const edit=_poeEditable(),wc=_poeWorkingCheck(),grid=_poeE('div','poe-grid'),left=_poeE('div','poe-doc');
+  if(!edit&&(st==='draft'||st==='in_progress'))left.appendChild(_poeTE('div','poe-note poe-ro',poeCanEnter(_poeUser())?'poe.ro_phone':(poeIsManager(_poeUser())?'poe.ro_manager':'poe.ro_viewer')));
+  left.appendChild(_poeHeader(po));
   left.appendChild(_poeInfoGrid(po,wc));
   const notes=_poeNotes(po);if(notes)left.appendChild(notes);
   left.appendChild(_poeCutBlock(po,st,edit,wc));
   left.appendChild(_poeStations());
   const rail=_poeE('div','poe-rail');rail.id='poe-rail';
   grid.appendChild(left);grid.appendChild(rail);
-  page.appendChild(grid);
-  while(host.firstChild)host.removeChild(host.firstChild);
-  host.appendChild(page);
-  _poeLive();
+  return grid;
 }
-function _poeHeader(po,st){
+function _poeHeader(po){
   const h=_poeE('div','poe-paper-head');
   h.appendChild(_poeE('div','poe-logo','GROOVY'));
   h.appendChild(_poeE('div','poe-po-no',po.id));
   const band=_poeE('div','poe-band');
-  _poeT(band,st==='live'?'poe.band_live':'poe.band_progress');
+  _poeT(band,'poe.band_progress');
   h.appendChild(band);
   return h;
 }
@@ -670,9 +782,9 @@ function _poeInfoGrid(po,wc){
     cell('poe.k_colour',po.colour||'');
     if(po.finishedColour)cell('poe.k_finished',po.finishedColour);
     if(_ponTwo(po))cell('poe.k_fabric2',_ponTwo(po));
-    const tr=function(k){const v=_poeE('span','poe-v');_poeT(v,k);return v;},put=function(lk,ks){const c=_poeE('div','poe-cell');c.appendChild(_poeTE('span','poe-k',lk));ks.forEach(function(k){c.appendChild(tr(k));});g.appendChild(c);};
-    const w=['printing','embroidery','dye'].filter(function(k){return po.work&&po.work[k];});
-    put('poe.k_work',w.length?w.map(function(k){return'poe.w_'+k;}):['poe.w_none']);
+    const tr=function(k){return k.key?_poeTE('span','poe-v',k.key,k.params):_poeTE('span','poe-v',k);},put=function(lk,ks){const c=_poeE('div','poe-cell');c.appendChild(_poeTE('span','poe-k',lk));ks.forEach(function(k){c.appendChild(tr(k));});g.appendChild(c);};
+    const w=vgpJobs(po).map(function(j){return{key:'poe.job_at',params:{job:_poeD('poe.job_'+j.kind),vendor:j.vendor}};}).concat(po.work&&po.work.dye?['poe.w_dye']:[]);
+    put('poe.k_work',w.length?w:['poe.w_none']);
     put('poe.k_prio',['poe.p_'+(PON_PRIO[po.priority]?po.priority:'normal')]);
   }
   const t=wc.chk.totals;
@@ -752,9 +864,11 @@ function _poeRollsTable(edit){
     }else tdu.textContent=String(r.useWeight);
     tr.appendChild(tdu);
     const left=_poeE('td','poe-n');left.id='poe-left-'+i;left.textContent=_poeLeft(r);tr.appendChild(left);
-    const stt=_poeRollState(r);const tds=_poeE('td');tds.appendChild(_poeTE('span','poe-pill poe-pill-'+stt.cls,stt.key));tr.appendChild(tds);
+    const stt=_poeRollState(r);const tds=_poeE('td');tds.appendChild(_poeTE('span','poe-pill poe-pill-'+stt.cls,stt.key));
+    const odd=poeRollOdd(_poe.po,bk);if(odd)tds.appendChild(_poeTE('span','poe-pill poe-pill-warn','poe.odd_'+odd));
+    tr.appendChild(tds);
     const rm=_poeE('td');
-    if(edit){const b=_poeE('button','btn-outline poe-x');b.type='button';b.textContent='×';b.setAttribute('aria-label',_poeAttr('poe.remove_roll',{code:r.rollCode}));b.onclick=function(){_poe.w.rolls.splice(i,1);_poeTouched();_poeRender();};rm.appendChild(b);}
+    if(edit){const b=_poeE('button','wb-btn poe-x');b.type='button';b.textContent='×';b.setAttribute('aria-label',_poeAttr('poe.remove_roll',{code:r.rollCode}));b.onclick=function(){_poe.w.rolls.splice(i,1);_poeTouched();_poeRender();};rm.appendChild(b);}
     tr.appendChild(rm);
     tb.appendChild(tr);
   });
@@ -904,7 +1018,7 @@ function _poeSizesTable(po,edit,wc){
     tr.appendChild(tbn);
     const ck=_poeE('td');ck.id='poe-check-'+s;tr.appendChild(ck);
     const ac=_poeE('td');
-    if(edit){const b=_poeE('button','btn-outline poe-splitby');b.type='button';_poeT(b,'poe.split_by');b.onclick=function(){
+    if(edit){const b=_poeE('button','wb-btn poe-splitby');b.type='button';_poeT(b,'poe.split_by');b.onclick=function(){
       const q=_poeNum(_poe.w.sizes[s]);const n=Number(_poe.w.bundleSize)||0;
       if(q===null||!_poeWhole(q)||q<1||!(n>0)){_poeMsg('bad',null,'poe.m_split_need');_poeRender();return;}
       const parts=[];let left=q;while(left>0){const x=Math.min(n,left);parts.push(x);left-=x;}
@@ -922,7 +1036,7 @@ function _poeSizesTable(po,edit,wc){
   wrap.appendChild(t);
   return wrap;
 }
-function _poeTouched(){_poe.dirty=true;_poe.msg=null;_poe.summary=0;}
+function _poeTouched(){_poe.dirty=true;_poe.typed++;_poe.msg=null;_poe.summary=0;_poeKeepWrite();}
 // Recompute everything that depends on typed numbers without rebuilding the inputs (the caret stays where it is).
 function _poeLive(){
   const wc=_poeWorkingCheck();
@@ -982,36 +1096,26 @@ function _poePaintRail(){
   if(_poe.msg){const m=_poe.msg;const n=_poeE('div','card poe-msg poe-msg-'+m.kind);if(m.key)_poeT(n,m.key,m.params);else n.textContent=m.text;n.setAttribute('role',m.kind==='bad'?'alert':'status');rail.appendChild(n);}
   if(wc.dropped.length)rail.appendChild(_poeTE('div','card poe-msg poe-msg-warn','poe.m_dropped',{sizes:wc.dropped.join(', ')}));
   if(wc.cl.problems.length)rail.appendChild(_poeE('div','card poe-msg poe-msg-bad',wc.cl.problems[0]));
-  // hold
-  const held=fs&&fs.onHold;
-  if(held||(typeof phmkSummaryNode==='function'&&st!=='live')){
-    const slot=_poeE('div','poe-holdslot');
-    try{const n=typeof phmkSummaryNode==='function'?phmkSummaryNode(po.id):null;if(n)slot.appendChild(n);}catch(e){}
-    if(slot.firstChild||held)rail.appendChild(slot);
-  }
+  const held=fs&&fs.onHold,marks=_poeMarks(po.id);if(marks)rail.appendChild(marks);
   // actions
   const a=_poeE('div','card poe-actions');
-  if(st==='live'){
-    a.appendChild(_poeTE('div','poe-verdict poe-verdict-ok','poe.live_note',{gp:(po.cutEntry&&po.cutEntry.passId)||'—'}));
-    a.appendChild(_poeBtn('poe-primary','poe.print_po',function(){window.generatePOPdf(po.fbKey||po.id);}));
-    _poeJobs(a,po,true);
-  }else if(edit){
-    _poeJobs(a,po,false);
+  if(edit){
+    vgpJobs(po).forEach(function(j,i){a.appendChild(_poeTE('div','poe-note poe-job',i?'poe.job_next':'poe.job_will',{vendor:j.vendor,job:_poeD('poe.job_'+j.kind)}));});   // what going live will make
     const busy=_poe.busy;
-    a.appendChild(_poeBtn('poe-primary poe-save-btn','poe.save',function(){_poeDoSave();},{disabled:busy||!_poe.dirty}));
+    a.appendChild(_poeBtn('key poe-primary poe-save-btn','poe.save',function(){_poeDoSave();},{disabled:busy||!_poe.dirty}));
     const ready=chk.complete&&!_poe.dirty&&!held&&!busy&&!(T.gate&&!T.gate.inside&&!T.gate.open);
     if(_poe.summary===0){
-      a.appendChild(_poeBtn('poe-primary poe-live-btn','poe.make_live',function(){_poe.summary=1;_poePaintRail();},{disabled:!ready}));
+      a.appendChild(_poeBtn('key poe-primary poe-live-btn','poe.make_live',function(){_poe.summary=1;_poePaintRail();},{disabled:!ready}));
       a.appendChild(_poeTE('p','poe-muted poe-help',held?'poe.why_hold':(_poe.dirty?'poe.why_unsaved':(!chk.complete?'poe.why_incomplete':(T.gate&&!T.gate.inside&&!T.gate.open?'poe.why_gate':'poe.live_help')))));
       if(T.gate&&!T.gate.inside&&!T.gate.open&&chk.complete)a.appendChild(_poeBtn('poe-req','poe.ask_variance',function(){_poeDoVariance();},{disabled:_poe.variance}));
     }else{
       a.appendChild(_poeSummaryNode(chk,wc));
       if(_poe.summary===1){
-        a.appendChild(_poeBtn('poe-primary poe-confirm1','poe.confirm_make',function(){_poe.summary=2;_poePaintRail();},{disabled:busy}));
+        a.appendChild(_poeBtn('key poe-primary poe-confirm1','poe.confirm_make',function(){_poe.summary=2;_poePaintRail();},{disabled:busy}));
         a.appendChild(_poeBtn('poe-back2','poe.back_edit',function(){_poe.summary=0;_poePaintRail();}));
       }else{
         const c=_poeTE('div','poe-confirm','poe.confirm_text',{po:po.id});c.setAttribute('role','group');a.appendChild(c);
-        a.appendChild(_poeBtn('poe-primary poe-confirm2','poe.yes_live',function(){_poeDoLive();},{disabled:busy}));
+        a.appendChild(_poeBtn('key poe-primary poe-confirm2','poe.yes_live',function(){_poeDoLive();},{disabled:busy}));
         a.appendChild(_poeBtn('poe-back2','poe.back_edit',function(){_poe.summary=0;_poePaintRail();},{disabled:busy}));
       }
     }
@@ -1022,24 +1126,13 @@ function _poePaintRail(){
         const r=_poeE('div','poe-row');const inp=_poeE('input','poe-in');inp.id='poe-var-reason';inp.type='text';inp.placeholder=_poeAttr('poe.var_reason_ph');r.appendChild(inp);
         r.appendChild(_poeBtn('poe-req','poe.approve_variance',function(){
           const v=document.getElementById('poe-var-reason');
-          Promise.resolve(window.poCutOverride(po.fbKey||po.id,v?v.value:'')).then(function(){_poeReload();});
+          Promise.resolve(window.poCutOverride(po.fbKey||po.id,v?v.value:'')).then(function(){_poeFresh();});
         }));
         a.appendChild(r);
       }
     }
   }
   if(a.firstChild)rail.appendChild(a);
-}
-// The outside work of the PO in words. live: each gate pass that was made, with its own print button; before that: what going live will make.
-function _poeJobs(box,po,live){
-  const jobs=vgpJobs(po),passes=typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[];
-  jobs.forEach(function(j,i){
-    const p=live?vgpPassOf(po,j.kind,passes):null,at={vendor:p?p.dest:j.vendor,job:_poeD('poe.job_'+j.kind),gp:p?p.id:'',n:p?p.totalUnits:''};
-    if(p){
-      box.appendChild(_poeTE('div','poe-note poe-job','poe.job_made',at));
-      box.appendChild(_poeBtn('poe-job-print','poe.job_print',function(){window.generateGPPdf(p.id);},{params:at}));
-    }else if(!live||i>0)box.appendChild(_poeTE('div','poe-note poe-job',i?'poe.job_next':'poe.job_will',at));
-  });
 }
 function _poeSummaryNode(chk,wc){
   const T=chk.totals;
@@ -1059,42 +1152,43 @@ function _poeSummaryNode(chk,wc){
 }
 async function _poeDoSave(){
   if(_poe.busy||!_poeEditable())return;
-  const r=_poeInputFromWorking();
-  const rev=_poeNum(_poe.po.cutEntry&&_poe.po.cutEntry.rev)||0;
+  const r=_poeInputFromWorking(),key=_poe.active,typed=_poe.typed;
   _poe.busy=true;_poeMsg('info',null,'poe.m_saving');_poePaintRail();
-  const res=await poeSaveEntry(_poe.po.fbKey||_poe.po.id,{input:r.input,expectedRev:rev,sheetVersion:_poe.po.sheetVersion||0});
+  const res=await poeSaveEntry(key,{input:r.input,expectedRev:_poeRev(),sheetVersion:_poe.po.sheetVersion||0});
   _poe.busy=false;
+  if(_poe.active!==key)return;   // another PO is on the screen now
   if(res.ok){
-    _poe.dirty=false;
     const fresh=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.find(function(p){return p&&(p.id===_poe.po.id);}):null;
     if(fresh)_poe.po=fresh;else _poe.po=Object.assign({},_poe.po,{cutEntry:res.entry});
-    _poeMsg('ok',null,r.dropped.length?'poe.m_saved_dropped':'poe.m_saved',{sizes:r.dropped.join(', ')});
+    _poe.newer=false;
+    if(_poe.typed!==typed){_poeKeepWrite();_poeMsg('warn',null,'poe.m_saved_more');}   // typed while it was saving: that part is not saved
+    else{_poe.dirty=false;_poeKeepDrop();_poeMsg('ok',null,r.dropped.length?'poe.m_saved_dropped':'poe.m_saved',{sizes:r.dropped.join(', ')});}
     _poeRender();
   }else if(res.code==='changed'){   // the new version on the screen; what was typed (_poe.w) stays
-    const p=Object.assign({},res.po,{fbKey:_poe.po.fbKey||_poe.po.id}),held=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.findIndex(function(x){return x&&x.id===p.id;}):-1;
-    if(held>=0)allPOs[held]=p;
+    const p=Object.assign({},res.po,{fbKey:key});_ponHold(p);
     _poe.po=p;
     _poeMsg('bad',null,'poe.m_changed',{po:p.id,by:p.editedBy||'—',v:p.sheetVersion||1,n:p.qty});
     _poeRender();
   }else{
     _poeMsg('bad',res.error);
-    if(res.code==='stale')_poe.loadErr=res.error;
-    _poePaintRail();
+    if(res.code==='stale'||res.code==='live'){_poe.newer=true;_poe.msg=null;_poeRender();}else _poePaintRail();
   }
 }
 async function _poeDoLive(){
   if(_poe.busy||!_poeEditable())return;
+  const key=_poe.active,id=_poe.po.id;
   _poe.busy=true;_poeMsg('info',null,'poe.m_going_live');_poePaintRail();
-  const rev=_poeNum(_poe.po.cutEntry&&_poe.po.cutEntry.rev)||0;
-  const res=await poeMakeLive(_poe.po.fbKey||_poe.po.id,{expectedRev:rev});
+  const res=await poeMakeLive(key,{expectedRev:_poeRev()});
   _poe.busy=false;
-  if(res.ok){
-    try{if(typeof showToast==='function')showToast(_poe.po.id+' is live · '+res.gpId+(res.vendorPass?' · '+res.vendorPass.id:''));}catch(e){}
-    try{if(typeof loadData==='function')await loadData();}catch(e){}
-    const fresh=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.find(function(p){return p&&p.id===_poe.po.id;}):null;
-    if(fresh)_poe.po=fresh;
-    _poe.summary=0;_poeMsg('ok',null,'poe.m_live',{gp:res.gpId});_poeRender();
-  }else{_poe.summary=0;_poeMsg('bad',res.error);_poePaintRail();}
+  if(!res.ok){if(_poe.active===key){_poe.summary=0;_poeMsg('bad',res.error);if(res.code==='stale'||res.code==='live'){_poe.newer=true;_poe.msg=null;_poeRender();}else _poePaintRail();}return;}
+  try{if(typeof showToast==='function')showToast(id+' is live · '+res.gpId+(res.vendorPass?' · '+res.vendorPass.id:''));}catch(e){}
+  if(_poe.active!==key)return;
+  _poeKeepDrop();
+  // one read of this PO; its passes and the rolls are in memory already
+  const r=await _poeReadPo(key);if(r.po)_ponHold(Object.assign({},r.po,{fbKey:key}));
+  if(_poe.active!==key)return;
+  Object.assign(_poe,{dirty:false,summary:0,late:res.followUps,passes:res.followUps.includes('passes')?'error':'ok'});_poeTakeMem();
+  _poeMsg('ok',null,'poe.m_live',{gp:res.gpId});_poeGo('done');
 }
 async function _poeDoVariance(){
   if(_poe.variance)return;
@@ -1106,8 +1200,8 @@ async function _poeDoVariance(){
 }
 
 if(typeof window!=='undefined'){
-  window.poeOpen=poeOpen;window.poeSaveEntry=poeSaveEntry;window.poeMakeLive=poeMakeLive;window.poeRequestVariance=poeRequestVariance;window.poeDetailOverride=poeDetailOverride;
+  window.poeOpen=poeOpen;window.poeHost=poeHost;window.poeClose=poeClose;window.poeSaveEntry=poeSaveEntry;window.poeMakeLive=poeMakeLive;window.poeRequestVariance=poeRequestVariance;window.poeDetailOverride=poeDetailOverride;
 }
 if(typeof module!=='undefined'&&module.exports){
-  module.exports={POE_SIZES,POE_ENTRY_USERS,POE_MANAGERS,poeCanEnter,poeIsManager,poeEntryClean,poeEntryEmpty,poeCheck,poeBuildCommitPlan,poeStageOf,poeWritable};
+  module.exports={POE_SIZES,POE_ENTRY_USERS,POE_MANAGERS,poeCanEnter,poeIsManager,poeEntryClean,poeEntryEmpty,poeCheck,poeBuildCommitPlan,poeStageOf,poeWritable,poeRollOdd};
 }

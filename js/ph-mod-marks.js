@@ -3,7 +3,7 @@
 
    Managers (afnan, ammar, mustafa) place per-PO marks: priority (urgent / high), a hold with a reason, a highlight colour
    from a fixed palette and a short text mark, plus a comment thread. Kashif (login `uzaib`) SEES every mark, on the
-   PO Queue tile, the Calendar chip, the Today's Cutting card and the Monitor attention rows, and can never create, edit or remove one:
+   Cutting list, the draft sheet, the data entry screen and the Monitor attention rows, and can never create, edit or remove one:
    the controls are not drawn for him, every entry point here refuses him, and firestore.rules refuses the write.
 
    Reads: the 'marks' stage of js/ph-data.js (po_marks, one bounded read, never rejects). A failed read is NAMED
@@ -22,7 +22,6 @@ let _phmkDraft=null;           // the form state of the open panel: {po, priorit
 let _phmkMsg=null;             // {po, ok, text}
 let _phmkNotes={};             // poId -> {state:'idle'|'loading'|'ok'|'error', rows, text}
 let _phmkBusy=false;
-let _phmkThreadOpen={};        // poId -> true while a READ-ONLY thread is expanded (floor view / dialogs)
 
 function _phmkUser(u){
   if(u!==undefined)return typeof u==='string'?u:'';
@@ -35,29 +34,19 @@ function _phmkMarks(poId){const r=_phmkRow(poId);return r&&r.marks&&typeof r.mar
 
 /* ── what everybody sees ──────────────────────────────────────────────── */
 // One badge: glyph (decorative) + word. The colour is the third cue, never the only one.
-function _phmkBadge(b,compact){
+function _phmkBadge(b){
   const el=phEl('span','phmk-b phmk-c-'+b.colour+' phmk-k-'+b.kind);
   el.appendChild(phEl('span','phmk-g',b.glyph));
   el.lastChild.setAttribute('aria-hidden','true');
-  if(compact){
-    // WP10: a COMPACT badge (the Calendar chip) is the glyph alone, so it never wraps mid-word in a narrow chip. The word is still there for a
-    // screen reader (aria-label) and on hover (title); the full text (hold reason, text mark, comments) is in the Move dialog and the chip's title.
-    const word=b.kind==='label'?b.text:phI18nAttr(phI18nD(b.key));
-    el.classList.add('phmk-b-compact');
-    el.setAttribute('role','img');
-    el.setAttribute('aria-label',word+(b.kind==='hold'&&b.text?' - '+b.text:''));
-    el.setAttribute('title',word+(b.kind==='hold'&&b.text?' - '+b.text:''));
-    return el;
-  }
   if(b.kind==='label'){el.appendChild(phEl('span','phmk-w',null));el.lastChild.textContent=b.text;}
   else{
     el.appendChild(phEl('span','phmk-w',phI18nD(b.key)));
   }
-  if(b.kind==='hold'&&b.text&&!compact)el.setAttribute('title',phI18nAttr(phI18nD('marks.hold_reason_is',{why:b.text})));
+  if(b.kind==='hold'&&b.text)el.setAttribute('title',phI18nAttr(phI18nD('marks.hold_reason_is',{why:b.text})));
   return el;
 }
 // The badges of a PO as a span, or null when it has no mark (or marks were not read: the caller says so once, phmkNoteNode).
-function phmkBadgesNode(poId,opts){
+function phmkBadgesNode(poId){
   if(typeof phMarkBadges!=='function')return null;
   const m=_phmkMarks(poId);
   if(!m)return null;
@@ -65,36 +54,22 @@ function phmkBadgesNode(poId,opts){
   const row=_phmkRow(poId);
   const n=row&&typeof row.noteCount==='number'?row.noteCount:0;
   if(!list.length&&!n)return null;
-  const compact=!!(opts&&opts.compact);
-  const wrap=phEl('span','phmk-badges'+(compact?' phmk-compact':''));
+  const wrap=phEl('span','phmk-badges');
   wrap.setAttribute('data-phmk-po',String(poId));
-  list.forEach(function(b){wrap.appendChild(_phmkBadge(b,compact));});
+  list.forEach(function(b){wrap.appendChild(_phmkBadge(b));});
   if(n>0){
     const c=phEl('span','phmk-b phmk-c-blue phmk-k-comments');
     c.appendChild(phEl('span','phmk-g','\u{1F4AC}'));c.lastChild.setAttribute('aria-hidden','true');
-    if(compact){   // glyph + count; the sentence is the title / aria-label
-      const sent=phI18nAttr(phI18nD(n===1?'marks.n_comment':'marks.n_comments',{n:n}));
-      c.classList.add('phmk-b-compact');c.setAttribute('role','img');c.setAttribute('aria-label',sent);c.setAttribute('title',sent);
-      c.appendChild(phEl('span','phmk-cnt',String(n)));
-    }else c.appendChild(phEl('span','phmk-w',phI18nD(n===1?'marks.n_comment':'marks.n_comments',{n:n})));
+    c.appendChild(phEl('span','phmk-w',phI18nD(n===1?'marks.n_comment':'marks.n_comments',{n:n})));
     wrap.appendChild(c);
   }
   return wrap;
 }
-// The marks of a PO as ONE plain sentence (English words; hold reason, text mark, comment count) for a title / aria-label. '' = no mark or marks not read.
-function phmkTextOf(poId){
-  if(typeof phMarkBadges!=='function')return'';
-  const m=_phmkMarks(poId);if(!m)return'';
-  const row=_phmkRow(poId),n=row&&typeof row.noteCount==='number'?row.noteCount:0;
-  const bits=phMarkBadges(m).map(function(b){return b.kind==='label'?b.text:phI18nT(b.key,null,'en')+(b.kind==='hold'&&b.text?' ('+b.text+')':'');});
-  if(n>0)bits.push(phI18nT(n===1?'marks.n_comment':'marks.n_comments',{n:n},'en'));
-  return bits.join(', ');
-}
 // Tint a tile / chip / row for a highlight and a hold, and add its badges. Returns true when anything was added.
-function phmkApply(node,poId,opts){
+function phmkApply(node,poId){
   if(!node)return false;
   const m=_phmkMarks(poId);
-  const b=phmkBadgesNode(poId,opts);
+  const b=phmkBadgesNode(poId);
   if(!m||!b)return false;
   if(PHMK_COLOURS.indexOf(m.highlight)>-1){node.classList.add('phmk-hl');node.classList.add('phmk-hl-'+m.highlight);}
   if(m.hold)node.classList.add('phmk-held');
@@ -103,7 +78,7 @@ function phmkApply(node,poId,opts){
   return true;
 }
 // The full read-only text of the marks (hold reason, text mark, last comment) for a bigger surface (the cutting card).
-function phmkSummaryNode(poId){
+function phmkSummaryNode(poId,opts){
   const row=_phmkRow(poId),m=_phmkMarks(poId);
   if(!row)return null;
   const box=phEl('div','phmk-summary');
@@ -112,7 +87,7 @@ function phmkSummaryNode(poId){
   if(!b)return null;
   box.appendChild(b);
   if(m&&m.hold&&m.hold.reason){const p=phEl('p','phmk-line',null);p.textContent=phI18nStr(phI18nD('marks.hold_reason_is',{why:m.hold.reason}));box.appendChild(p);}
-  if(row.lastNote){
+  if(row.lastNote&&!(opts&&opts.noComments)){   // a page that shows every comment asks for none here
     const p=phEl('p','phmk-line phmk-last',null);
     p.textContent=phI18nStr(phI18nD('marks.last_comment',{who:row.lastNoteBy||'',text:row.lastNote}));
     box.appendChild(p);
@@ -130,7 +105,7 @@ function phmkNoteNode(){
   return p;
 }
 
-/* ── manager panel on a Queue tile ────────────────────────────────────── */
+/* ── manager panel (PO Registry) ────────────────────────────────────── */
 function _phmkSeed(poId){
   const m=_phmkMarks(poId)||{};
   return{po:poId,priority:m.priority||'normal',holdOn:!!m.hold,holdReason:m.hold&&m.hold.reason?m.hold.reason:'',highlight:m.highlight||'',label:m.label||'',note:''};
@@ -149,8 +124,8 @@ async function _phmkLoadNotes(poId,ctx){
   if(typeof phMarkNotesOf!=='function')return;
   _phmkNotes[poId]={state:'loading',rows:null,text:''};
   const r=await phMarkNotesOf(poId);
-  _phmkNotes[poId]=r.ok?{state:'ok',rows:r.rows,text:''}:{state:'error',rows:null,text:r.text||''};
-  if(_phmkOpen===poId&&ctx&&typeof ctx.repaint==='function')ctx.repaint();
+  _phmkNotes[poId]=r.ok?{state:'ok',rows:r.rows,count:(_phmkRow(poId)||{}).noteCount,text:''}:{state:'error',rows:null,text:r.text||''};
+  if((_phmkOpen===poId||ctx&&ctx.always)&&ctx&&typeof ctx.repaint==='function')ctx.repaint();
 }
 // Save the form. Gated again here (the button is not the boundary).
 async function phmkSave(ctx){
@@ -195,6 +170,24 @@ function _phmkField(label,child,cls){
   w.appendChild(phEl('div','phmk-lab',label));
   w.appendChild(child);
   return w;
+}
+// The comments of a PO as they stand (being read, failed, none, or the list), added to node. load() reads them again.
+function _phmkRows(node,poId,load){
+  const ns=_phmkNotes[poId]||{state:'idle'};
+  if(ns.state==='loading')node.appendChild(phEl('p','phmk-note',phI18nD('marks.comments_loading')));
+  else if(ns.state==='ok'&&!ns.rows.length)node.appendChild(phEl('p','phmk-note',phI18nD('marks.comments_none')));
+  else if(ns.state==='ok'){
+    const ul=phEl('ul','phmk-thread');
+    ns.rows.forEach(function(r){
+      const who=phEl('span','phmk-cmt-who',null),tx=phEl('span','phmk-cmt-text',null);
+      who.textContent=(r.byName||r.by||'')+' · '+(typeof r.at==='number'?new Date(r.at).toLocaleString('en-GB'):'');tx.textContent=r.text||'';
+      ul.appendChild(phEl('li','phmk-cmt',null,[who,tx]));
+    });
+    node.appendChild(ul);
+  }else{
+    if(ns.state==='error'){const p=phEl('p','phmk-unavail',null);p.setAttribute('role','alert');p.textContent=phI18nStr(phI18nD('marks.comments_failed',{why:ns.text||''}));node.appendChild(p);}
+    const b=phEl('button','ph-btn phmk-load',phI18nD('marks.comments_load'));b.setAttribute('type','button');b.addEventListener('click',load);node.appendChild(b);
+  }
 }
 // The panel node for one PO (managers only). Inputs write into _phmkDraft as they change; no repaint per keystroke.
 function phmkPanelNode(poId,ctx){
@@ -257,23 +250,7 @@ function phmkPanelNode(poId,ctx){
   // comments
   const cm=phEl('div','phmk-comments');
   cm.appendChild(phEl('div','phmk-lab',phI18nD('marks.comments')));
-  const ns=_phmkNotes[poId]||{state:'idle'};
-  if(ns.state==='loading')cm.appendChild(phEl('p','phmk-note',phI18nD('marks.comments_loading')));
-  else if(ns.state==='error'){const p=phEl('p','phmk-unavail',null);p.setAttribute('role','alert');p.textContent=phI18nStr(phI18nD('marks.comments_failed',{why:ns.text||''}));cm.appendChild(p);}
-  else if(ns.state==='ok'){
-    if(!ns.rows.length)cm.appendChild(phEl('p','phmk-note',phI18nD('marks.comments_none')));
-    const ul=phEl('ul','phmk-thread');
-    ns.rows.forEach(function(r){
-      const li=phEl('li','phmk-cmt');
-      const who=phEl('span','phmk-cmt-who',null);who.textContent=(r.byName||r.by||'')+' · '+(typeof r.at==='number'?new Date(r.at).toLocaleString('en-GB'):'');
-      const tx=phEl('span','phmk-cmt-text',null);tx.textContent=r.text||'';
-      li.appendChild(who);li.appendChild(tx);ul.appendChild(li);
-    });
-    cm.appendChild(ul);
-  }else{
-    const b=phEl('button','ph-btn phmk-load',phI18nD('marks.comments_load'));b.setAttribute('type','button');
-    b.addEventListener('click',function(){_phmkLoadNotes(poId,ctx);});cm.appendChild(b);
-  }
+  _phmkRows(cm,poId,function(){_phmkLoadNotes(poId,ctx);});
   const ta=document.createElement('textarea');ta.className='phmk-ta';ta.maxLength=500;ta.rows=2;ta.value=d.note||'';
   ta.placeholder=phI18nStr(phI18nD('marks.comment_ph'));ta.setAttribute('aria-label',phI18nAttr(phI18nD('marks.comment_ph')));
   // WP10: Add comment is DISABLED while the box is empty (the writer refused an empty comment anyway, after a round trip), and the answer to an add
@@ -288,59 +265,14 @@ function phmkPanelNode(poId,ctx){
   box.appendChild(cm);
   return box;
 }
-// What the PO Queue tile calls: the Marks button (managers only) and, when open, the panel. Floor users get nothing here
-// (their badges come from phmkApply). Returns the node to append to the tile's action row / tile.
-function phmkTileControls(poId,ctx,manage){
-  if(!manage||!phmkCanMark())return null;
-  const wrap=phEl('span','phmk-ctl');
-  const open=_phmkOpen===poId;
-  const b=phEl('button','ph-btn phq-btn phmk-btn'+(open?' on':''),phI18nD('marks.btn'));
-  b.setAttribute('type','button');b.setAttribute('aria-expanded',open?'true':'false');b.setAttribute('data-act','marks');
-  b.setAttribute('aria-label',phI18nAttr(phI18nD('marks.btn_aria',{po:poId})));
-  b.addEventListener('click',function(){phmkTogglePanel(poId,ctx);});
-  wrap.appendChild(b);
-  return wrap;
-}
-function phmkTilePanel(poId,ctx,manage){
-  if(!manage||!phmkCanMark()||_phmkOpen!==poId)return null;
-  return phmkPanelNode(poId,ctx);
-}
-// READ-ONLY full comment thread for a PO (the floor view: Today's Cutting cards; Calendar dialog). Everyone who can read po_marks
-// sees it; nothing here writes (no textarea, no button other than show/hide). Returns null when the PO has no comment.
-// ctx.repaint (or opts.repaint) is called after a load so the host redraws.
-function phmkThreadNode(poId,ctx,opts){
-  const row=_phmkRow(poId);
-  const n=row&&typeof row.noteCount==='number'?row.noteCount:0;
-  if(!row||n<1)return null;
-  const rep=function(){const f=(opts&&opts.repaint)||(ctx&&ctx.repaint);if(typeof f==='function')f();};
-  const box=phEl('div','phmk-thread-ro');
-  box.setAttribute('data-phmk-thread',String(poId));
-  const open=!!_phmkThreadOpen[poId];
-  const b=phEl('button','ph-btn phmk-load phmk-thread-btn',phI18nD(open?'marks.thread_hide':'marks.thread_show',{n:n}));
-  b.setAttribute('type','button');b.setAttribute('aria-expanded',open?'true':'false');
-  b.addEventListener('click',function(){
-    _phmkThreadOpen[poId]=!_phmkThreadOpen[poId];
-    if(_phmkThreadOpen[poId]){
-      _phmkLoadNotes(poId,{repaint:rep});
-      rep();
-    }else rep();
-  });
-  box.appendChild(b);
-  if(open){
-    const ns=_phmkNotes[poId]||{state:'idle'};
-    if(ns.state==='loading'||ns.state==='idle')box.appendChild(phEl('p','phmk-note',phI18nD('marks.comments_loading')));
-    else if(ns.state==='error'){const p=phEl('p','phmk-unavail',null);p.setAttribute('role','alert');p.textContent=phI18nStr(phI18nD('marks.comments_failed',{why:ns.text||''}));box.appendChild(p);}
-    else{
-      const ul=phEl('ul','phmk-thread');
-      ns.rows.forEach(function(r){
-        const li=phEl('li','phmk-cmt');
-        const who=phEl('span','phmk-cmt-who',null);who.textContent=(r.byName||r.by||'')+' \u00b7 '+(typeof r.at==='number'?new Date(r.at).toLocaleString('en-GB'):'');
-        const tx=phEl('span','phmk-cmt-text',null);tx.textContent=r.text||'';
-        li.appendChild(who);li.appendChild(tx);ul.appendChild(li);
-      });
-      box.appendChild(ul);
-    }
-  }
+/* Every comment on a PO, read only (the draft sheet and the data entry screen). null when there is none. It reads them by itself and fills its own box; a page that is drawn again uses the copy in memory. */
+function phmkThreadNode(poId){
+  const row=_phmkRow(poId);if(!row||!(row.noteCount>0))return null;
+  const box=phEl('div','phmk-thread-ro',null,[phEl('div','phmk-lab',phI18nD('marks.comments'))]),body=phEl('div','');
+  body.id='phmk-thread-body';body.setAttribute('data-po',String(poId));box.appendChild(body);
+  const ns=_phmkNotes[poId],load=function(){_phmkLoadNotes(poId,{always:true,repaint:function(){const b=document.getElementById('phmk-thread-body');if(b&&b.getAttribute('data-po')===String(poId))_phmkRows(phClear(b),poId,load);}});};
+  if(!ns||ns.state==='ok'&&ns.count!==row.noteCount)load();
+  _phmkRows(body,poId,load);
   return box;
 }
-function phmkReset(){_phmkThreadOpen={};_phmkOpen=null;_phmkDraft=null;_phmkMsg=null;_phmkNotes={};_phmkBusy=false;}
+function phmkReset(){_phmkOpen=null;_phmkDraft=null;_phmkMsg=null;_phmkNotes={};_phmkBusy=false;}

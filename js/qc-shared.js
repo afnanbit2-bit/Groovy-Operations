@@ -11,7 +11,7 @@
    Load order: after js/ph-ui.js and before js/qc-confirms.js and js/qc-dept.js (index.html). Nothing here runs at load time except
    declarations. Globals keep their phqc / _phqc / PHAF_ prefixes (classic scripts share ONE lexical scope).
    ─────────────────────────────────────────────────────────────────────────── */
-const PHAF_POS_LIMIT=1000;          // newest POs read (the PO Queue's bound)
+const PHAF_POS_LIMIT=1000;          // newest POs read
 const PHAF_TIMEOUT_MS=20000;
 const PHAF_STALE_MS=60000;          // a visit after this long re-reads the POs
 const PHAF_CLOSED_DAYS=7;           // closed reconciliations listed for this many days
