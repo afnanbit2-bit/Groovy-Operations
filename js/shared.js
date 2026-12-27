@@ -1219,6 +1219,7 @@ function buildNav(){
   if(!phFloor&&(om||session.canFabric))mainItems.push({id:'fabric-inventory',label:'Fabric Inventory'});
   if(om)mainItems.push({id:'fulfillment',label:'Courier Performance'});
   if(typeof olkCanSee==='function'&&olkCanSee())mainItems.push({id:'order-lookup',label:'Order Lookup'});   // Support order lookup (js/order-lookup.js, loads after this file: typeof, fails closed; flag OLK_PILOT_USERS)
+  if(typeof hubCanSee==='function'&&hubCanSee())mainItems.push({id:'hub',label:'Hub'});   // Hub phase 0 (js/hub.js: typeof, fails closed; flags HUB_PILOT_USERS + KIT_PILOT_USERS)
   if(om&&!(typeof isQaSession==='function'&&isQaSession()))mainItems.push({id:'bug-tracker',label:'🐛 Bug Tracker'});   // the rules refuse the QA harness bug_reports
   // Inventory Intel: owners + Mustafa (Sept 2026 grant, by username — he's
   // Ecom Manager; mirrors the other isMustafa()-style per-person grants, not
@@ -1474,7 +1475,7 @@ function _updateMobNavActive(pageId){
     'attendance':'hrm','hrm-employees':'hrm','hrm-payroll':'hrm','hrm-leave':'hrm','hrm-exits':'hrm','hrm-advances':'hrm','hrm-loans':'hrm','hrm-policy':'hrm',
     'recipe-directory':'more','recipe-create':'more','recipe-detail':'more','recipe-draft':'more','recipe-draft-review':'more','printing-jobs':'more','printing-job-detail':'more','observer-tower':'more','qc-report-page':'more','billing-detail':'more','color-library':'more',
     'store-dashboard':'more','store-inventory':'more','store-receive':'more','store-issue':'more','store-log':'more','store-analytics':'more','store-templates':'more','po-issue-list':'more','po-issue-detail':'more','po-edit-inbox':'more','acct-ledger':'more','acct-vendors':'more','acct-vendor':'more','acct-category':'more','acct-runner':'more','acct-consumables':'more','acct-review':'more',
-    'activity':'more','monitor':'more','users':'more','bug-tracker':'more','shopify-intel':'more','fulfillment':'more','library':'more','prod-ops':'more','project-denim':'more','qc-dept':'more','order-lookup':'more',
+    'activity':'more','monitor':'more','users':'more','bug-tracker':'more','shopify-intel':'more','fulfillment':'more','library':'more','prod-ops':'more','project-denim':'more','qc-dept':'more','order-lookup':'more','hub':'more',
     'mkt-creators':'more','mkt-dispatches':'more','mkt-paid-pr':'more','mkt-reports':'more','mkt-import':'more',
     'ma-overview':'more','ma-money':'more','ma-holder':'more','ma-in':'more','ma-out':'more','ma-parties':'more','ma-party':'more','ma-ledger':'more','ma-close':'more',
     'creative-hub':'more','notes':'more','note-detail':'more','boards':'more','boards-all':'more','board-canvas':'more',
@@ -1623,6 +1624,7 @@ window.openMoreSheet=function(){
   if(typeof pdCanSee==='function'&&pdCanSee())items.push({label:'Project Denim',pageId:'project-denim'}); // no icon — see buildNav()
   if(om)items.push({iconName:'activity',label:'Courier Performance',pageId:'fulfillment'});
   if(typeof olkCanSee==='function'&&olkCanSee())items.push({iconName:'list',label:'Order Lookup',pageId:'order-lookup'});   // Support order lookup (flagged)
+  if(typeof hubCanSee==='function'&&hubCanSee())items.push({iconName:'list',label:'Hub',pageId:'hub'});   // Hub phase 0 (flagged)
   if(typeof maNavItems==='function'&&maNavItems().length)items.push({iconName:'money',label:'Master Accounts ›',onClick:'window.openMaSheet()'});
   if(_salesTeamGroups().length)items.push({iconName:'people',label:'The Sales Team ›',onClick:'window.openSalesSheet()'});
   // Embellishments dept items (visible to owners/managers + relevant workers)
@@ -1817,6 +1819,7 @@ function renderPage(id){
   else if(id==='gatepass'){gpPage=1;m.innerHTML=renderGatePass();window.switchGPTab(gpActiveTab||'outward');}
   else if(id==='fabric-inventory'){_fabInvDrillKey=null;m.innerHTML=renderFabricPage();window.switchFabTab('stock');}
   else if(id==='packing')m.innerHTML=renderPacking();
+  else if(id==='hub'){if(typeof hubRenderPage==='function')hubRenderPage(m);else m.textContent='';}   // Hub phase 0 (js/hub.js: typeof, fails closed)
   else if(id==='order-lookup'){if(typeof olkRenderPage==='function')olkRenderPage(m);else m.textContent='';}   // Support order lookup (js/order-lookup.js: typeof, fails closed)
   else if(id==='library'){if(typeof plibRenderPage==='function')plibRenderPage(m);else m.textContent='';}   // Product Library (js/product-library.js)
   else if(id==='qc-dept'){if(typeof qcdRenderPage==='function')qcdRenderPage(m);else m.textContent='';}   // QC Department (js/qc-dept.js, loads after this file: typeof, fails closed)
@@ -1932,6 +1935,7 @@ function renderPage(id){
 const BUG_PAGE_NAMES={
   'qc-dept':'QC Department',
   'order-lookup':'Order Lookup',
+  'hub':'Hub',
   'dashboard':'Dashboard',
   'po-suggest':'Suggested POs',
   'po-create':'New PO',

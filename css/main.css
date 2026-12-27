@@ -9599,3 +9599,18 @@ textarea.pha-in{width:100%;min-height:72px;font:inherit}
   .phaf-ov-table th,.phaf-ov-table td{padding:6px 5px}
 }
 /* ph-mod-afloat END */
+
+/* hub-shell START (Dec 2026, Hub phase 0): the Hub page fills the window under the top bar and only its own message area scrolls (js/hub.js, ui-kit/src/screens/Hub.tsx).
+   Every rule keys on #hub-host being inside #main-content (:has), so leaving the page (every page replaces #main-content's innerHTML) undoes all of it with no JS clean-up.
+   --hub-top and --hub-bottom are MEASURED by js/hub.js (the top bar's bottom edge; on a phone, the top of the bottom bar); the fallbacks are the bar's CSS heights.
+   z 90: under .topbar (100) and #mob-nav (100). Dialogs and sheets of the kit are drawn inside the host (absolute), so they stay under the top bar too. */
+html:has(#hub-host){overflow:hidden}
+#main-content:has(>#hub-host){position:fixed;top:var(--hub-top,52px);left:var(--sidebar);right:0;bottom:var(--hub-bottom,0px);height:auto;box-sizing:border-box;padding:0;overflow:hidden;overscroll-behavior:contain;min-width:0;z-index:90;background:var(--bg)}
+#hub-host{height:100%;width:100%;min-height:0}
+@media(max-width:600px){
+  #main-content:has(>#hub-host){left:0;padding:0;padding-bottom:0}
+  /* a thread open on a phone is full screen: no bottom bar, the composer sits on the window's bottom edge */
+  #main-content:has(>#hub-host[data-thread="open"]){bottom:0}
+  body:has(#hub-host[data-thread="open"]) #mob-nav{display:none!important}
+}
+/* hub-shell END */
