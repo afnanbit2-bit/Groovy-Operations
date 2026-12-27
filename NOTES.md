@@ -63,6 +63,8 @@
 - M3 MERGED TO MAIN 21 Dec 2026 (client + po_qc_entries rules block + index + qc-m3 tests, cache v495, on top of main 08d6339). po_qc_entries rules + firestore.indexes.json poId+at were already live/deployed 21 Dec (rules 09:38 UTC). Repo-only change, nothing to publish.
 
 - QC audit safe-fixes PR (branch claude/project-thread-krq7xu, sw v504): _qcLastBy shows PKT; rules-refusal texts say "rules publisher (Afnan's session)"; removed dead qcdDetailRetry/phmReset/_phqcWhen/_phGateOf/_qcdDlgRun kind/shared.js haris clause; M2 comments fixed; qc-dept-receiving "Faizan may close short" mutation retargeted.
+- QC rights change (Ammar, 27 Dec 2026, sw v538, local commit, rules NOT published): shahmeer joins the QC floor (QCD_USERS, _PH_QC_USERS, rules isQcFloor + isQcWorker, isQCWorker list haris+shahmeer, phone bar); every PO close (plain, short, over) is a manager's (qcdClosePlan, PHQC_TRANSITIONS close rows, rules phqcCloseStepOk plain branch needs isProdOpsManager()); canApproveRepeatPP haris -> shahmeer; qcIncharge and SLA owners pp_approval / final_qc -> shahmeer. Not built: Haris-records / Shahmeer-confirms step. Publish order: rules (additive shahmeer) BEFORE code; the plain-close tightening goes AFTER.
+
 ## Next
 - M3 DECIDED (Afnan, go with recommendations): A server-bound stamp (not a second person), B own 24h + managers, D legacy gets no entries, E client at +-5 min, F receive + disp only.
 - M3 deferred: entry types transfer/box/rework/carton_out/close/start; separate LATER release tightening stock_transfers/bstock_items/bstock_cartons (+ change tests/qc-m2.test.js:59; confirm who else writes them; Arfat boxing); sat/server time; rules-emulator-qc.js has 8 stale Haris-refused failures since M2.

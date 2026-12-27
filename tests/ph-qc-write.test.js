@@ -200,14 +200,14 @@ const SC={
   'close inside the tolerance: the pos patch is EXACTLY the classic completeQC fields plus qcReconClosedAt / qcReconClosedBy, in the close\'s transaction':async(o)=>{
     const m=mk(o);seedPo(m);seedBundles(m,['pass','pass','fail']);      // R1: at stage qc, every bundle dispositioned (one failed)
     await add(m,'faizan',{S:20,M:39,L:40,XL:20},0);
-    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c=await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     if(!c.ok)return false;
     const w=m.log.writes.filter(x=>x.tx===m.log.tx&&x.path==='pos/'+P)[0];
     const keys=Object.keys(w.data);
     const classic=CLASSIC.slice().sort(),mine=keys.filter(k=>k!=='qcReconClosedAt'&&k!=='qcReconClosedBy').sort();
     return CLASSIC.length===5&&J(mine)===J(classic)&&keys.length===7&&w.data.currentStage==='completed'&&w.data['stages.qc.done']===true
-      &&/^2026-10-15T/.test(w.data['stages.qc.doneAt'])&&w.data['stages.qc.doneBy']==='Faizan'&&/119 of 120/.test(w.data['stages.qc.notes'])
-      &&w.data.qcReconClosedBy==='faizan'&&typeof w.data.qcReconClosedAt==='number'&&c.action==='close'&&m.store['po_qc_recon/'+P].closeVerdict.state==='within'
+      &&/^2026-10-15T/.test(w.data['stages.qc.doneAt'])&&w.data['stages.qc.doneBy']==='Mustafa'&&/119 of 120/.test(w.data['stages.qc.notes'])
+      &&w.data.qcReconClosedBy==='mustafa'&&typeof w.data.qcReconClosedAt==='number'&&c.action==='close'&&m.store['po_qc_recon/'+P].closeVerdict.state==='within'
       &&/1 bundle failed QC/.test(w.data['stages.qc.notes'])&&c.classic&&c.classic.written===true
       &&hist(m).some(h=>h.type==='qc_closed')&&!Object.keys(m.store).some(k=>/^hrm_notifications\//.test(k));
   },
@@ -215,7 +215,7 @@ const SC={
     const m=mk(o);seedPo(m);seedBundles(m,['pass']);
     await add(m,'faizan',{S:20,M:40,L:40,XL:20},0);
     Object.assign(m.store['pos/'+P],{currentStage:'completed',stages:{cutting:{done:true},qc:{done:true,doneAt:'2026-10-10T00:00:00.000Z',doneBy:'Haris',notes:''}}});
-    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c=await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     const w=m.log.writes.filter(x=>x.tx===m.log.tx&&x.path==='pos/'+P)[0];
     return c.ok&&J(Object.keys(w.data).sort())===J(['qcReconClosedAt','qcReconClosedBy'])&&m.store['pos/'+P].stages.qc.doneBy==='Haris'
       &&c.classic.written===false&&/already completed Final QC/.test(c.classic.why);
@@ -252,7 +252,7 @@ const SC={
   'a PO before stitching cannot be closed; a cancelled PO cannot receive':async(o)=>{
     const m=mk(o);seedPo(m,{currentStage:'bundling'});
     await add(m,'faizan',{S:20,M:40,L:40,XL:20},0);
-    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c=await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     const m2=mk(o);seedPo(m2,{poStatus:'cancelled'});
     const l=await add(m2,'faizan',{S:1},0);
     return!c.ok&&/from stitching on/.test(c.error)&&!l.ok&&l.code==='refused'&&!m2.store['po_qc_recon/'+P];
@@ -305,7 +305,7 @@ const SC={
   'a closed reconciliation refuses a lot and a void; an owner reopens it (the pos document untouched); then a lot is accepted':async(o)=>{
     const m=mk(o);seedPo(m);seedBundles(m,['pass','pass']);           // R1: so the close marks Final QC complete
     const a=await add(m,'faizan',{S:20,M:40,L:40,XL:20},0);
-    await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     const l=await add(m,'faizan',{M:1},2);
     const v=await m.call('mustafa','phQcVoidLot("'+a.lotId+'","wrong count",'+A('mustafa')+')');
     const pos0=J(m.store['pos/'+P]);
@@ -326,7 +326,7 @@ const SC={
   'R1: a PO at STITCHING, 120 of 120 received: the reconciliation closes, pos.currentStage stays stitching, classic.written false naming the stage':async(o)=>{
     const m=mk(o);seedPo(m,{currentStage:'stitching',stages:{cutting:{done:true},qc:{done:false}}});seedBundles(m,['pass','pass']);
     await add(m,'faizan',{S:20,M:40,L:40,XL:20},0);
-    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c=await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     const w=m.log.writes.filter(x=>x.tx===m.log.tx&&x.path==='pos/'+P)[0];
     const h=hist(m).filter(x=>x.type==='qc_closed')[0];
     return c.ok&&m.store['po_qc_recon/'+P].status==='closed'&&m.store['pos/'+P].currentStage==='stitching'&&m.store['pos/'+P].stages.qc.done===false
@@ -336,47 +336,47 @@ const SC={
   'R1: a PO at QC with every bundle dispositioned: the classic fields are written, the bundles re-read inside the transaction and never written':async(o)=>{
     const m=mk(o);seedPo(m);seedBundles(m,['pass','fail','pass']);
     await add(m,'faizan',{S:20,M:40,L:40,XL:20},0);
-    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c=await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     const p=m.store['pos/'+P],h=hist(m).filter(x=>x.type==='qc_closed')[0];
     const q=m.log.queries.filter(x=>x.path==='bundles');
     const txReads=m.log.reads.filter(r=>/^bundles\//.test(r)).sort();
-    return c.ok&&c.classic.written===true&&p.currentStage==='completed'&&p['stages.qc.done']===true&&p['stages.qc.doneBy']==='Faizan'&&h.data.classicWritten===true
+    return c.ok&&c.classic.written===true&&p.currentStage==='completed'&&p['stages.qc.done']===true&&p['stages.qc.doneBy']==='Mustafa'&&h.data.classicWritten===true
       &&q.length===1&&q[0].wheres.length===1&&q[0].wheres[0][0]==='poId'&&q[0].wheres[0][2]===P
       &&J(txReads)===J(['bundles/B0001','bundles/B0002','bundles/B0003'])&&!m.log.writes.some(x=>/^bundles\//.test(x.path));
   },
   'R1: bundles still pending: not written, the reason names the count (1 bundle / 3 bundles)':async(o)=>{
     const m=mk(o);seedPo(m);seedBundles(m,['pass',null,'fail']);
     await add(m,'faizan',{S:20,M:40,L:40,XL:20},0);
-    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c=await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     const m2=mk(o);seedPo(m2);seedBundles(m2,[null,null,'','pass']);
     await add(m2,'faizan',{S:20,M:40,L:40,XL:20},0);
-    const c2=await m2.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c2=await m2.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     return c.ok&&m.store['po_qc_recon/'+P].status==='closed'&&m.store['pos/'+P].currentStage==='qc'&&J(c.classic)===J({written:false,why:'1 bundle not yet dispositioned by QC'})
       &&c2.ok&&J(c2.classic)===J({written:false,why:'3 bundles not yet dispositioned by QC'})&&m2.store['pos/'+P].currentStage==='qc';
   },
   'R1: bundles unreadable (refused, or answered from the offline copy): the PO closes, the classic fields are NOT written, said':async(o)=>{
     const m=mk(Object.assign({},o,{failBundles:true}));seedPo(m);seedBundles(m,['pass']);
     await add(m,'faizan',{S:20,M:40,L:40,XL:20},0);
-    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c=await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     const m2=mk(Object.assign({},o,{cacheBundles:true}));seedPo(m2);seedBundles(m2,['pass']);
     await add(m2,'faizan',{S:20,M:40,L:40,XL:20},0);
-    const c2=await m2.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c2=await m2.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     return c.ok&&m.store['po_qc_recon/'+P].status==='closed'&&m.store['pos/'+P].currentStage==='qc'&&J(c.classic)===J({written:false,why:'bundles could not be read'})
       &&c2.ok&&m2.store['pos/'+P].currentStage==='qc'&&J(c2.classic)===J({written:false,why:'bundles could not be read'});
   },
   'R1: a PO at QC with NO bundles on record (the classic button stays disabled): not written':async(o)=>{
     const m=mk(o);seedPo(m);seedBundles(m,['pass'],'PO-999');          // a bundle of ANOTHER PO does not count
     await add(m,'faizan',{S:20,M:40,L:40,XL:20},0);
-    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c=await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     return c.ok&&m.store['pos/'+P].currentStage==='qc'&&J(c.classic)===J({written:false,why:'no bundles on record for this PO'});
   },
   'R1: re-checked INSIDE the transaction: a bundle that went back to pending, or vanished, after the read stops the classic write':async(o)=>{
     const m=mk(Object.assign({},o,{afterBundles:st=>{st['bundles/B0002'].qcStatus=null;}}));seedPo(m);seedBundles(m,['pass','pass']);
     await add(m,'faizan',{S:20,M:40,L:40,XL:20},0);
-    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c=await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     const m2=mk(Object.assign({},o,{afterBundles:st=>{delete st['bundles/B0001'];}}));seedPo(m2);seedBundles(m2,['pass','pass']);
     await add(m2,'faizan',{S:20,M:40,L:40,XL:20},0);
-    const c2=await m2.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c2=await m2.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     return c.ok&&m.store['pos/'+P].currentStage==='qc'&&J(c.classic)===J({written:false,why:'1 bundle not yet dispositioned by QC'})
       &&c2.ok&&m2.store['pos/'+P].currentStage==='qc'&&J(c2.classic)===J({written:false,why:'bundles changed while saving'});
   },
@@ -400,7 +400,7 @@ const SC={
     const m2=mk(o);seedPo(m2);seedBundles(m2,['pass']);
     await add(m2,'faizan',{S:20,M:40,L:40,XL:20},0);
     const k=m2.app.state.activity.length;
-    const c2=await m2.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c2=await m2.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     const a2=m2.app.state.activity.slice(k);
     return!f.ok&&!st.ok&&st.code==='stale'&&n1===n0&&c.ok&&after.length===1&&after[0].action==='QC PO closed with shortfall'&&after[0].detail.indexOf(P)===0&&after[0].detail.indexOf('two lost')<0
       &&c2.ok&&a2.length===1&&a2[0].action==='QC PO closed'&&/120 of 120/.test(a2[0].detail);
@@ -415,7 +415,7 @@ const SC={
     const r5=await m.call('afnan','phQcRelock("'+P+'",'+A('afnan',{expectedRev:4,reason:'SECRET-RELOCK'})+')');
     m.store['pos/'+P].cutQty=Object.assign({},CUT);
     const r6=await m.call('afnan','phQcRelock("'+P+'",'+A('afnan',{expectedRev:5,reason:'SECRET-RELOCK2'})+')');
-    const r7=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:6})+')');
+    const r7=await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:6})+')');
     const r8=await m.call('ammar','phQcReopen("'+P+'",'+A('ammar',{expectedRev:7,reason:'SECRET-REOPEN'})+')');
     const m2=mk(o);seedPo(m2);
     const q1=await m2.call('mustafa','phQcLockCut("'+P+'",'+A('mustafa',{expectedRev:0})+')');
@@ -440,7 +440,7 @@ const SC={
     for(const st of ['stitching','printing','washing']){
       const m=mk(o);seedPo(m,{currentStage:st});seedBundles(m,['pass','pass']);
       await add(m,'faizan',{S:20,M:40,L:40,XL:20},0);
-      const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+      const c=await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
       if(!c.ok||c.classic.written!==false||m.store['pos/'+P].currentStage!==st||c.classic.why!=='PO is still at '+st)return false;
     }
     return true;
@@ -464,7 +464,7 @@ const SC={
     const a=await add(m,'faizan',{S:20,M:20,L:40,XL:20},0);if(!a.ok)return false;      // 100 of 120, per-size basis
     m.run('(function(){const f=phQcReconcile;phQcReconcile=function(po,r,l,x){const rc=f(po,r,l,x);if(rc&&rc.ok&&rc.phase==="receiving")rc.phase="ready";return rc;};})()');
     const n=m.log.writes.length;
-    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c=await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     return!c.ok&&/do not allow a plain close/.test(c.error||c.message||J(c))&&m.log.writes.length===n;
   },
   'CV: a verdict whose received total is not the sum of the committed lots is refused, nothing is written (a lie in the snapshot)':async(o)=>{
@@ -472,7 +472,7 @@ const SC={
     const a=await add(m,'faizan',{S:20,M:39,L:40,XL:20},0);if(!a.ok)return false;
     m.run('(function(){const f=phQcVerdictSnap;phQcVerdictSnap=function(rc){const s=f(rc);s.total.recv+=5;s.total.diff+=5;return s;};})()');
     const n=m.log.writes.length;
-    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c=await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     return!c.ok&&/committed lots add up to 119/.test(c.error||c.message||J(c))&&m.log.writes.length===n&&m.store['po_qc_recon/'+P].status==='locked';
   },
   'CV: "ready" is refused when the numbers say short (a phase that lies), plain close, nothing is written':async(o)=>{
@@ -480,7 +480,7 @@ const SC={
     const a=await add(m,'faizan',{S:20,M:20,L:40,XL:20},0);if(!a.ok)return false;      // 100 of 120: outside the tolerance
     m.run('(function(){const f=phQcReconcile;phQcReconcile=function(po,r,l,x){const rc=f(po,r,l,x);if(rc&&rc.ok&&rc.phase==="receiving")rc.phase="ready";return rc;};})()');
     const n=m.log.writes.length;
-    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c=await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     return!c.ok&&/outside the tolerance|do not allow a plain close/.test(c.error||c.message||J(c))&&m.log.writes.length===n&&m.store['po_qc_recon/'+P].status==='locked';
   },
   'CV: "ready" with a verdict state that lies (exact) on a short total is refused by the tolerance check alone':async(o)=>{
@@ -488,13 +488,13 @@ const SC={
     const a=await add(m,'faizan',{S:20,M:20,L:40,XL:20},0);if(!a.ok)return false;
     m.run('(function(){const f=phQcReconcile;phQcReconcile=function(po,r,l,x){const rc=f(po,r,l,x);if(rc&&rc.ok&&rc.phase==="receiving"){rc.phase="ready";rc.verdict.state="exact";}return rc;};})()');
     const n=m.log.writes.length;
-    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c=await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     return!c.ok&&/outside the tolerance of 2/.test(c.error||c.message||J(c))&&m.log.writes.length===n;
   },
   'CV: the honest closes still go through: 118 of 120 plain, 117 of 120 by a manager with a reason':async(o)=>{
     const m=mk(o);seedPo(m,{flow:2});
     const a=await add(m,'faizan',{S:20,M:38,L:40,XL:20},0);if(!a.ok)return false;
-    const c=await m.call('faizan','phQcClose("'+P+'",'+A('faizan',{expectedRev:1})+')');
+    const c=await m.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1})+')');
     const m2=mk(o);seedPo(m2,{flow:2});
     const b=await add(m2,'faizan',{S:20,M:37,L:40,XL:20},0);if(!b.ok)return false;
     const d=await m2.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1,reason:'three lost in line',cause:'lost_in_line'})+')');

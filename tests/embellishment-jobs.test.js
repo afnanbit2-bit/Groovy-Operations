@@ -353,6 +353,19 @@ _pending.push((async()=>{
     x=await mk({priority:'urgent',embellishment:emb});s.eq('an older PO: as it always was',J([x.j.processType,x.j.priority,'processSet' in x.j]),J(['rubber','normal',false]));
   }catch(e){s.ok('the New PO block ran',false,e&&e.stack);}
 
+  s.section('QC people: Shahmeer approves repeat print samples and is the QC in-charge; Haris still records QC reports');
+  try{
+    const a=await app();
+    const as=(u,role)=>a.run('session='+J({uid:'u-'+u,u:u,name:u,role:role||'worker'}));
+    const can=u=>{as(u);return a.run('['+['canApproveRepeatPP','isQCWorker','canViewQCReport','canSeePrinting'].map(f=>f+'()').join(',')+'].map(Boolean)');};
+    s.eq('Shahmeer approves a repeat print sample, and is a QC worker',J(can('shahmeer')),J([true,true,true,true]));
+    s.eq('Haris cannot approve a repeat print sample but still records QC reports',J(can('haris')),J([false,true,true,true]));
+    for(const u of ['ammar','afnan','arfat','mustafa']){as(u,u==='ammar'||u==='afnan'?'owner':'manager');s.ok(u+' still approves a repeat print sample',a.run('canApproveRepeatPP()')===true);}
+    s.eq('a printer approves nothing here',J(can('asghar')),J([false,false,false,true]));
+    const x=await (async()=>{const b=await app();b.run('allRecipes=[]');b.run('window.__po='+J(po({flow:2,sheetVersion:1,priority:'high',embellishment:{required:true,articleCode:'GD007',articleName:'Live In Pants',processType:'embroidery',recipeStatus:'missing'}}))+';window.__gp='+J(gp()));await b.run('embOnFabricIssued(window.__po,window.__gp)');return jobs(b)[0]||{};})();
+    s.eq('a job made from a PO has Shahmeer as QC in-charge',x.qcIncharge,'shahmeer');
+  }catch(e){s.ok('the QC people block ran',false,e&&e.stack);}
+
   return s;
 })());
 
