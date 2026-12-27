@@ -9,7 +9,7 @@ const harness=require('./harness'),domkit=require('./ph-dom');
 const {suite}=harness;
 const ROOT=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
-const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/ph-ui.js','js/ph-mod-monitor.js','js/ph-mod-queue.js','js/ph-mod-afloat.js','js/ph-mod-health.js','js/ph-mod-reports.js','js/ph-mod-calendar.js','js/ph-mod-admin.js'];
+const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/ph-ui.js','js/ph-mod-monitor.js','js/ph-mod-queue.js','js/qc-shared.js','js/qc-confirms.js','js/ph-mod-health.js','js/ph-mod-reports.js','js/ph-mod-calendar.js','js/ph-mod-admin.js'];
 const NOW=Date.UTC(2026,11,16,4,0);                       // 16 Dec 2026 09:00 PKT
 const d=n=>NOW-n*86400000;
 const day=n=>new Date(d(n)+5*3600000).toISOString().slice(0,10);
@@ -135,7 +135,7 @@ function part1(s){
   const src=f=>read(f);
   s.ok(/phMonitoredRows\(I0\.pos\)/.test(src('js/ph-mod-monitor.js')),'monitor model');
   s.ok(/phMonitoredRows\(pos\)/.test(src('js/ph-mod-queue.js')),'queue model');
-  s.ok(/phMonitoredRows\(pos\)/.test(src('js/ph-mod-afloat.js')),'afloat model');
+  s.ok(/phMonitoredRows\(pos\)/.test(src('js/qc-shared.js')),'afloat model');
   s.ok(/phMonitoredRows\(I0\.pos\)/.test(src('js/ph-mod-health.js')),'health model');
   s.ok(/phMonitoredRows\(P0\.rows\)/.test(src('js/ph-mod-reports.js')),'reports model');
   s.ok(/phIsMonitored\(po\)/.test(src('js/ph-mod-calendar.js')),'calendar model');
@@ -158,7 +158,7 @@ function part2(s){
   run('flow 1 counts','js/ph-core.js',"po.flow===2;","po.flow>=1;",c=>c.phIsMonitored({flow:1})===false);
   run('monitor model unfiltered','js/ph-mod-monitor.js',"{pos:phMonitoredRows(I0.pos)}","{pos:I0.pos}",c=>String(c.phmBuildModel({pos:pos(),jobs:[],now:NOW,range:{from:day(30),to:day(0)}}).tiles.pipeline.value)==='3');
   run('queue model unfiltered','js/ph-mod-queue.js',"phMonitoredRows(pos):[]","pos:[]",c=>c.phqModel(pos(),[],{now:NOW}).tiles.length===4);
-  run('afloat model unfiltered','js/ph-mod-afloat.js',"phMonitoredRows(pos):pos","pos",c=>c.phqcModel(pos(),[],[],{now:NOW}).counts.afloat===3);
+  run('afloat model unfiltered','js/qc-shared.js',"phMonitoredRows(pos):pos","pos",c=>c.phqcModel(pos(),[],[],{now:NOW}).counts.afloat===3);
   run('health model unfiltered','js/ph-mod-health.js',[["{pos:phMonitoredRows(I0.pos)}","{pos:I0.pos}"],["    if(!phIsMonitored(po))return;\n    live.push","    live.push"]],null,c=>c.phhBuildModel({pos:pos(),passes:[],jobs:[],qc:false,bundles:[]}).checks.filter(k=>k.id==='cutting_no_pass')[0].items.length===2);
   run('health: old POs stop existing','js/ph-mod-health.js',"allPosRaw.forEach(function(po){\n    if(!_phhObj(po))return;\n    const k=phPoKey(_phhPoId(po));\n    if(k!==null&&(phMs","I.pos.forEach(function(po){\n    if(!_phhObj(po))return;\n    const k=phPoKey(_phhPoId(po));\n    if(k!==null&&(phMs",c=>c.phhBuildModel({pos:pos(),passes:[{id:'GP-1',gpType:'fabric',poId:'300',date:day(5)}],jobs:[],qc:false,bundles:[]}).checks.filter(k=>k.id==='orphan_passes')[0].items.length===0);
   run('reports model unfiltered','js/ph-mod-reports.js',"rows:phMonitoredRows(P0.rows)","rows:P0.rows",c=>c.phrBuild({pos:{state:'ok',rows:pos()},passes:{state:'ok',rows:[]},jobs:{ok:true,rows:[]},filters:{},today:day(0)}).counts.posLoaded===4);
