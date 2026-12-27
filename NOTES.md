@@ -1359,3 +1359,37 @@
 - see commit; browser test 248 steps pass; rules 158 pass.
 ### Next
 - Owner: accent colour final; real phone test; Cards and Objectives phases.
+
+## Hub phase 1: data layer for groups and messages, EMULATOR ONLY (27 Dec 2026, branch claude/project-thread-2p5jc8, sw v542)
+### Goal
+- Groups screen on live groups/messages from the named database `hub-db`, against the Firestore EMULATOR only. Flag `HUB_PILOT_USERS` stays empty. Nothing live, no rules published, no deploy.
+### Decisions
+- Logic in plain JS, screens view-only: `ui-kit/src/logic/hub-data.js` = `createHubStore` (state, optimistic send, outbox, read marker, unread, older pages) + `createMemoryHub` (in-memory "server": used for the phase 0 sample data and by the tests). Firebase calls only in `js/hub-data.js` (`hubdb*`/`HUBDB_*` names, script tag, PRECACHE_URLS, `?v=hub6`/`hub7`). index.html puts the SDK functions on `window.hubdbSdk`; js/hub.js hands `backend` + `uploadFile` to the screen (`hubdbForPage`).
+- Safety in code: `hubdbOpen` throws unless `window.__GV_ENV.mode==='emulator'`, emulator host is 127.0.0.1/localhost and project id starts `demo-`. No path to live hub-db exists. On the real site backend=null and the screen shows the sample conversation, labelled "Sample messages". One emulator-only exception: `env.hubDatabase:'(default)'` (rules test, see Gotchas).
+- Send: client-made id (`newMessageId`), shown at once as "Sending" (outbox + Firestore pending write), normal on server ack; refused/failed -> "Not sent. Tap to retry." (+ Discard), retry reuses the id; a repeat that the rules refuse is checked with `exists()` and counted as sent, so one document only. Offline: Firestore's own queue; "You are offline" line.
+- Read marker `hub_groups/{g}/reads/{me}.lastRead` (timestamp = newest message time, never moves back). Unread count and "N new messages" line come from it through `logic/hub-chat.js unreadDivider` (new sentinel `'^'` = nothing read yet: counts from the first message; with more pages unread shows "N+"). Line is frozen while a group is open; moves when you come back from Today without moving the scroll.
+- Hub.tsx owns the store; Today and Groups layers are both mounted (hidden = `invisible`, `inert`, same size), so open group, draft (per group), scroll position and subscriptions survive a tab switch. Groups tab shows an unread badge while on Today. Phone: switch hides while a thread is open (unchanged), back arrow unchanged.
+- Edit own text (any time, shows "edited"), delete own within 15 min (owners any), reactions = own key only (field path, so a dot in a name cannot nest), forward = text + attachment metadata + `fwd` label, reply. Typing, Seen ticks, voice: out (mic only in the sample mode). Orders/cards attach items removed from the menu (no data yet).
+- Groups shown = `hub_groups where members array-contains me`; owners who are not members do not get them in the list (rules let them read, and post only kind 'agent'; an 'agent' post shows as "Ops agent").
+- Photos/files: repo does not use Firebase Storage; images go to Cloudinary (unsigned preset `groovy-ops`, cloud name already in js/shared.js and js/boards.js). Interface `uploadFile(file) -> {url,name,size,type}`; message docs carry metadata only (name, type, size, url, max 10, 10 MB client limit). Default uploader REFUSES ("Photos and files are not set up yet."); tests inject a fake with `hubdbSetUploader`. No credential wired.
+### OPEN DECISION for the owners: real upload service for Hub photos/files
+- A. Cloudinary unsigned preset like the rest of the app (recommended for photos): already paid and used, nothing new to run; but unsigned uploads give PUBLIC, unguessable but unauthenticated URLs, so anyone with a link sees the picture, and it is a client-side preset (abuse = storage cost). Add a separate Hub preset with size and format limits and a folder.
+- B. Firebase Storage with rules tied to hub membership: private, per-group access, the right home for files (PDFs); needs a new bucket + storage rules + SDK vendoring (not in repo) + a publish path for storage rules.
+- C. Netlify function that signs Cloudinary uploads (private/authenticated delivery): best privacy with Cloudinary, needs CLOUDINARY key+secret in Netlify (not there today per master-accounts notes) and a function.
+- Recommendation: A for photos now (separate preset), B later when files/voice arrive; decide before any real-staff pilot. Customer photos with faces/addresses on parcels are the privacy risk to weigh.
+### Files touched
+- New: ui-kit/src/logic/hub-data.js, ui-kit/src/screens/hub/demo.ts, js/hub-data.js, tests/kit-hub-data.test.js (123), tests/hub-data-emulator.js (29, emulator), dev/emulator/hub-live.js (68 steps), dev/emulator/hub-rules.js.
+- Changed: ui-kit/src/screens/Hub.tsx, screens/hub/{Groups.tsx,data.ts,art.tsx}, logic/hub-chat.js (HEAD sentinel, attachments preview, agent key, failed message ends a run), js/hub.js, index.html (SDK bag, script tag), sw.js (v542, precache), dev/emulator/{firebase.json (hub/logging hosts 127.0.0.1),hub-screen.js,README.md}, rules candidate + tests/rules-emulator-hub-db.js, docs.
+### Rules candidate changes (FILE ONLY, never firestore.rules)
+- `fwd` (string, max 80) allowed on a new message (forward label). 3 tests.
+- `hub_groups` read now `isQaRead() || isOwner() || (signedIn() && me() in resource.data.members)` instead of `isMember(g)`: the old form (get() of the same document) was REFUSED for the list query "groups where members array-contains me" that the Groups screen needs (found by the emulator test). Single get unchanged. 5 new tests (rules suite now 166).
+### Gotchas
+- firebase-tools 13 / emulator 1.19.8: "does not support multiple databases": rules apply to the DEFAULT database only, hub-db is open there; the array form in dev/emulator/firebase.json therefore loads NO rules (the dev emulator has always been open). So: rules are proven in tests/hub-data-emulator.js (+ rules suite) using its own project `demo-hubdb` and `env.hubDatabase:'(default)'`, loaded by dev/emulator/hub-rules.js; the browser test (hub-live.js) uses the real name `hub-db` without rules. Loading rules by PUT securityRules into demo-groovy-ops would deny the whole old app: do not.
+- Sample data day is moved back when now is before 15:22 so a message sent now is always newest (`makeDemo`).
+- Playwright's own scroll-into-view hangs inside the message scroller (it keeps itself at the bottom): hub-live.js clicks through the DOM (`tap`).
+- Older page loads only on an UP-scroll to the top, 1.2 s after the scroll area appeared (initial positioning fired it). Replies to a message older than the loaded page show no quote.
+- Emulator run: `/tmp/emu/node_modules/.bin/firebase emulators:start --only auth,firestore --project demo-groovy-ops --config dev/emulator/firebase.json`; hub/logging hosts set to 127.0.0.1 in that config (no IPv6 here).
+### Done (verified in this session)
+- kit-hub-data 123, kit-hub-chat 61, kit-hub-today, hub-roles; tests/hub-data-emulator.js 29/29 (3 runs); rules suite 166/166; dev/emulator/hub-live.js 68/68 (1280x800 + 360x740 touch, light + dark); hub-screen.js (sample mode) see result below; ui-kit typecheck, lint (warnings only), build + scope check.
+### Next / not verified
+- Real phone/Safari, real keyboard, live hub-db and its rules publish, real upload service, Urdu/RTL, long offline periods with a persistent cache (emulator uses memory cache), more than ~200 messages scrolling, push, QA read-only on live data (screen path tested in sample mode only).

@@ -74,7 +74,8 @@ async function run(w, vp, h, theme) {
     expect(r.before.hub === 0 && r.before.kit === 0, 'lists not empty ' + JSON.stringify(r.before));
     expect(!r.host && /not available/.test(r.txt), JSON.stringify(r));
   });
-  await page.evaluate(() => { HUB_PILOT_USERS.push('afnan'); KIT_PILOT_USERS.push('afnan'); showPage('hub'); });
+  // phase 0 test of the SAMPLE data: no live backend (the live-data screen is tested by dev/emulator/hub-live.js)
+  await page.evaluate(() => { window.hubdbSdk = null; HUB_PILOT_USERS.push('afnan'); KIT_PILOT_USERS.push('afnan'); showPage('hub'); });
   await page.waitForSelector('[data-hub-shell]', { timeout: 15000 });
   await page.waitForTimeout(800);
   await shot(w, 'hub-' + tag + '-1-open');
@@ -95,7 +96,7 @@ async function run(w, vp, h, theme) {
   const T = sel => page.locator('[data-testid=hub-today] ' + sel);
   const tops = () => page.evaluate(() => Object.fromEntries(['hub-greeting', 'hub-presence', 'hub-headline', 'hub-flow', 'hub-wins', 'hub-needs', 'hub-cards'].map(id => [id, Math.round(document.querySelector('[data-testid=' + id + ']').getBoundingClientRect().top + document.querySelector('[data-testid=hub-today-scroll]').scrollTop)])));
   await step('Hub opens on Today: Today tab selected, Groups not shown', async () => {
-    const r = await page.evaluate(() => ({ today: document.getElementById('hub-tab-today').getAttribute('aria-selected'), groups: document.getElementById('hub-tab-groups').getAttribute('aria-selected'), view: document.querySelector('[data-hub-shell]').dataset.view, chat: !!document.querySelector('[data-hub]'), tabs: Array.from(document.querySelectorAll('[role=tab]')).map(e => e.textContent) }));
+    const r = await page.evaluate(() => ({ today: document.getElementById('hub-tab-today').getAttribute('aria-selected'), groups: document.getElementById('hub-tab-groups').getAttribute('aria-selected'), view: document.querySelector('[data-hub-shell]').dataset.view, chat: !!document.querySelector('[data-hub]') && document.querySelector('[data-testid=hub-layer-groups]').offsetParent !== null && getComputedStyle(document.querySelector('[data-testid=hub-layer-groups]')).visibility !== 'hidden', tabs: Array.from(document.querySelectorAll('[role=tab]')).map(e => e.firstChild.textContent) }));   // Groups stays mounted but hidden on Today; its unread badge is a second child
     expect(r.today === 'true' && r.groups === 'false' && r.view === 'today' && !r.chat && r.tabs.join() === 'Today,Groups', JSON.stringify(r)); return r.tabs.join(' | ');
   });
   await step('Today: greeting with the name, six faces and "6 here now"', async () => {
@@ -192,10 +193,10 @@ async function run(w, vp, h, theme) {
   });
   await step('switch to Groups and back to Today (and the Groups chat shows)', async () => {
     await page.click('[data-testid=hub-tab-groups]'); await page.waitForSelector('[data-hub]', { timeout: 5000 });
-    const a = await page.evaluate(() => ({ view: document.querySelector('[data-hub-shell]').dataset.view, today: !!document.querySelector('[data-testid=hub-today]'), groups: document.querySelectorAll('[data-group]').length }));
+    const a = await page.evaluate(() => ({ view: document.querySelector('[data-hub-shell]').dataset.view, today: getComputedStyle(document.querySelector('[data-testid=hub-layer-today]')).visibility !== 'hidden', groups: document.querySelectorAll('[data-group]').length }));
     expect(a.view === 'groups' && !a.today && a.groups === 4, JSON.stringify(a));
     await page.click('[data-testid=hub-tab-today]'); await page.waitForSelector('[data-testid=hub-today]', { timeout: 5000 });
-    const b = await page.evaluate(() => ({ view: document.querySelector('[data-hub-shell]').dataset.view, chat: !!document.querySelector('[data-hub]'), thread: document.getElementById('hub-host').dataset.thread }));
+    const b = await page.evaluate(() => ({ view: document.querySelector('[data-hub-shell]').dataset.view, chat: getComputedStyle(document.querySelector('[data-testid=hub-layer-groups]')).visibility !== 'hidden', thread: document.getElementById('hub-host').dataset.thread }));
     expect(b.view === 'today' && !b.chat && b.thread !== 'open', JSON.stringify(b));
     await page.click('[data-testid=hub-tab-groups]'); await page.waitForSelector('[data-hub]', { timeout: 5000 }); await page.waitForTimeout(600);
   });
@@ -229,6 +230,8 @@ async function run(w, vp, h, theme) {
     });
     await shot(w, 'hub-' + tag + '-3-thread-new-line');
   } else {
+    // coming back to Groups from Today moves the line to what is new since you left (the earlier tab-switch step read CSR), so the first-open line needs a fresh page
+    await page.evaluate(() => showPage('hub')); await page.waitForSelector('[data-hub-shell]', { timeout: 15000 }); await page.click('[data-testid=hub-tab-groups]'); await page.waitForSelector('[data-testid=hub-unread]', { timeout: 8000 }); await page.waitForTimeout(500);
     await step('desktop: list and thread side by side, CSR open with the "3 new messages" line', async () => {
       const r = await page.evaluate(() => ({ list: document.querySelector('aside[aria-label=Groups]').offsetParent !== null, line: (document.querySelector('[data-testid=hub-unread]') || {}).textContent }));
       expect(r.list && /3 new messages/.test(r.line), JSON.stringify(r));

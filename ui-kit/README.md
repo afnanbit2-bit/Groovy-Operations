@@ -64,3 +64,6 @@ command = "node scripts/write-version.mjs && cd hrm-portal && npm ci --no-audit 
 
 ## Hub accent token
 The Hub's accent (rust/orange) lives in ONE place: `--hub-accent` (solid fills), `--hub-accent-soft` (gentle tint, own bubbles) and `--hub-accent-text` (accent text), defined once for light and once for dark in `src/screens/hub/hub.css`, as literals under `.grvy-kit`. Hub files use it only through the `.hub-a-*` classes (or `var(--hub-accent)`); never the kit's `brand` classes. To change the colour, edit those six lines. `tests/kit-hub-today.test.js` enforces this and also that Hub uses no red or destructive colour.
+
+## Hub data (phase 1, emulator only)
+Groups run on one store (`src/logic/hub-data.js`, plain JS, tested by `tests/kit-hub-data.test.js`); `Hub.tsx` owns it and keeps Groups mounted (hidden) on the Today tab. The Firebase calls live in `js/hub-data.js` (named database `hub-db`, refuses anything but the local emulator). Without a backend the screen shows the made-up sample conversation through the same store (`screens/hub/demo.ts`). Tests: `tests/hub-data-emulator.js` (two people, real rules), `dev/emulator/hub-live.js` (two browsers). See NOTES.md "Hub phase 1".

@@ -27,6 +27,7 @@ const TOP_PX = 120    // scrolled this close to the top: fetch the older page
 const END_PX = 140    // this close to the bottom counts as reading the newest message
 
 type Scroller = ReturnType<typeof useMessageScroller>
+const SEEN = new WeakMap<HTMLElement, number>()
 
 function GAvatar({ g, size = 44 }: { g: Grp; size?: number }) {
   const I = ICON[g.id] ?? UsersIcon
@@ -127,10 +128,13 @@ export default function Groups({ store, me = 'afnan', readOnly = false, demo = f
   // an inactive Groups (the Today tab) gives up the keyboard
   useEffect(() => { if (!active && document.activeElement instanceof HTMLElement && rootRef.current?.contains(document.activeElement)) document.activeElement.blur() }, [active])
 
-  // opening a group on screen: remember where the reading stopped (frozen for the "new messages" line), then read it up to the newest message
+  // opening a group on screen (or coming back to it from Today): remember where the reading stopped (frozen for the "new messages" line), then read it up to
+  // the newest message. Coming back from Today moves the line without remounting the scroller, so the scroll position stays.
+  const wasViewing = useRef(false)
   useEffect(() => {
-    if (!viewing(gid) || !ready) return
-    if (!(gid in anchors)) setAnchors((a) => ({ ...a, [gid]: S.lastRead[gid] ?? null }))
+    if (!viewing(gid) || !ready) { wasViewing.current = false; return }
+    if (!wasViewing.current || !(gid in anchors)) setAnchors((a) => ({ ...a, [gid]: S.lastRead[gid] ?? null }))
+    wasViewing.current = true
     store.markRead(gid)
   }, [gid, active, threadShown, ready]) // eslint-disable-line react-hooks/exhaustive-deps
   // a new message while the newest end is on screen is read at once; one that arrives while reading further up waits until the end is reached
@@ -146,14 +150,16 @@ export default function Groups({ store, me = 'afnan', readOnly = false, demo = f
   useEffect(() => {
     if (!viewing(gid) || !ready) return
     const el = sv(); if (!el) return
+    let lastTop = el.scrollTop; const t0 = SEEN.get(el) ?? Date.now(); SEEN.set(el, t0)   // when this scroll area first appeared (not when this effect last ran)
     const on = () => {
+      const up = el.scrollTop < lastTop && Date.now() - t0 > 1200; lastTop = el.scrollTop   // older messages load only when the person scrolls UP to the top, never from the first positioning
       atEndRef.current = el.scrollTop + el.clientHeight >= el.scrollHeight - END_PX
       if (atEndRef.current) store.markRead(gid)
-      if (el.scrollTop < TOP_PX && S.hasMore[gid] && !store.isLoadingOlder(gid)) { prevTop.current = { id: firstId, h: el.scrollHeight, top: el.scrollTop }; void store.loadOlder(gid) }
+      if (up && el.scrollTop < TOP_PX && S.hasMore[gid] && !store.isLoadingOlder(gid)) { prevTop.current = { id: firstId, h: el.scrollHeight, top: el.scrollTop }; void store.loadOlder(gid) }
     }
     el.addEventListener('scroll', on, { passive: true })
     return () => el.removeEventListener('scroll', on)
-  }, [gid, active, threadShown, ready, S.hasMore[gid], firstId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gid, active, threadShown, ready, gid in anchors, S.hasMore[gid], firstId]) // eslint-disable-line react-hooks/exhaustive-deps
   // an older page was added above: keep the message that was at the top where it was
   useLayoutEffect(() => {
     const p = prevTop.current; const el = sv()
