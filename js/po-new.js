@@ -333,6 +333,7 @@ const _ponTabs=(k,label,opts,req)=>`<span class="wb-lab" id="pon-l-${k}">${label
 const _ponErr=k=>`<p class="wb-err" id="pon-e-${k}" role="alert"></p>`;
 // A label with where the value came from, and the choice to keep it off the library
 const _ponLab=(k,label,only)=>`<div class="pon-l">${label}<span class="wb-mute" id="pon-f-${k}"></span><label class="pon-only" id="pon-o-${k}" hidden><input type="checkbox" data-only="${only}"> Only for this PO</label></div>`;
+const _ponTitle=()=>_ponS&&_ponS.edit?'Change '+_ponS.edit:'New production order';
 let _ponWas={};
 function renderPOCreate(){   // what renderPage puts on the page; ponStart fills it
   _ponWas=_ponHere()?{f:(document.activeElement||{}).id||'',lay:_ponLayer?_ponLayer.id:''}:{};   // the page can be drawn again while someone types (the PO list arrived)
@@ -340,7 +341,7 @@ function renderPOCreate(){   // what renderPage puts on the page; ponStart fills
   if(!poFlowIsPc())return`<div class="wb" id="pon"><div class="wb-page pon-page"><p class="wb-note" id="po-create-pc-note"><b>Creating a PO needs a computer.</b> Nothing can be saved from this screen on a phone or tablet.</p>${spoShell()}</div></div>`;
   return`<div class="wb" id="pon"><div class="wb-page pon-page">
   <div class="pon-head"><button type="button" class="wb-btn wb-press" id="pon-back" data-do="back"><span aria-hidden="true">←</span> Back to all suggestions</button><button type="button" class="wb-btn wb-press" id="pon-sugs" data-do="sugs" aria-expanded="false" aria-controls="spo">Suggestions</button>
-    <div class="pon-top"><h1 id="pon-h"></h1><span class="wb-mute wb-small" id="pon-sub"></span></div><ol class="pon-rail" id="pon-rail" aria-label="Where this PO goes"></ol></div>
+    <div class="pon-top"><h1 id="pon-h">${_ponEsc(_ponTitle())}</h1><span class="wb-mute wb-small" id="pon-sub"></span></div><ol class="pon-rail" id="pon-rail" aria-label="Where this PO goes"></ol></div>
   <div class="pon-body">${spoShell()}
   <section class="pon-main" id="pon-form" tabindex="-1" aria-labelledby="pon-h"><div id="pon-msg" role="alert"></div><div id="pon-clash"></div>
   <div class="pon-form">
@@ -513,7 +514,7 @@ function _ponFind(){if(getComputedStyle(document.getElementById('spo')).visibili
 function _ponDraw(){
   if(!_ponHere())return;
   const end=_ponTurn(),S=_ponS,F=_ponF(),smp=S.type==='sample',lock=ponLocked(S),R=document.getElementById('pon');
-  _ponE('h').textContent=S.edit?'Change '+S.edit:'New production order';
+  _ponE('h').textContent=_ponTitle();
   _ponE('sub').textContent=S.edit?`Version ${S.ver} now`:S.from&&S.from.rank?`From suggestion #${S.from.rank}`:'Gets its number when saved';
   _ponE('save').firstElementChild.textContent=S.edit?'Save changes':'Create draft';_ponE('clear').textContent=S.edit?'Leave it as it was':'Clear';
   _ponPut('rail',PON_NEXT.map(([n,...need],i)=>{const off=need.length&&!need.some(k=>S.work[k]);return`<li${i?'':' aria-current="step"'} class="${off?'off':''}">${n}${off?'<small>not needed</small>':''}</li>`;}).join(''));
