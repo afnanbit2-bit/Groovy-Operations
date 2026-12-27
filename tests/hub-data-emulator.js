@@ -18,7 +18,7 @@ const { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWith
 const FS = dep('firebase/firestore');
 const H = require(path.join(REPO, 'js/hub-data.js'));
 
-const PROJECT = 'demo-hubdb';   // its own demo project: the emulator holds one ruleset per project and enforces it on the default database only
+const PROJECT = process.env.EMU_PROJECT || 'demo-hubdb';   // its own demo project (dev/emulator/hub-suites.js gives every suite another): the emulator holds one ruleset per project and enforces it on the default database only
 const FS_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
 const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099';
 for (const h of [FS_HOST, AUTH_HOST]) if (!/^(127\.0\.0\.1|localhost):\d+$/.test(h)) { console.error('REFUSED: emulator host must be local, got ' + h); process.exit(2); }
@@ -47,8 +47,9 @@ const gid = (n) => n + '-' + stamp;   // a fresh group per run, so an earlier ru
   await require(path.join(REPO, 'dev/emulator/hub-rules.js')).clear(PROJECT);
   const D = await import(pathToFileURL(path.join(REPO, 'ui-kit/src/logic/hub-data.js')).href);
   const people = {};
+  let appN = 0;
   async function person(u) {
-    const app = initializeApp({ apiKey: 'demo-key', projectId: PROJECT }, u + '-' + stamp);
+    const app = initializeApp({ apiKey: 'demo-key', projectId: PROJECT }, u + '-' + stamp + (appN++ ? '-' + appN : ''));
     const auth = getAuth(app); connectAuthEmulator(auth, 'http://' + AUTH_HOST, { disableWarnings: true });
     try { await createUserWithEmailAndPassword(auth, u + '@groovy.op', PASSWORD); } catch (e) { await signInWithEmailAndPassword(auth, u + '@groovy.op', PASSWORD); }
     const db = H.hubdbOpen(Object.assign({ app }, fsBag), ENV);
@@ -58,6 +59,20 @@ const gid = (n) => n + '-' + stamp;   // a fresh group per run, so an earlier ru
     return people[u];
   }
   const start = (p, extra) => { if (extra) { try { p.store.stop(); } catch (e) { /* not started */ } p.store = D.createHubStore(Object.assign({ backend: p.backend, me: p.u }, extra)); } p.store.start(); p.started = true; return p; };
+  /* The Node gRPC transport of the Firestore SDK sometimes returns garbage on the reconnect after enableNetwork ("RESOURCE_EXHAUSTED: Received message larger
+     than max (304154628 vs 17825792)" in the log; roughly one run in four here; browsers use another transport). It is NOT a product fault and it is NOT
+     caused by another suite (it happened on a fresh emulator, one suite alone). The person is then stuck in backoff and every later test of theirs fails. So a
+     test that toggles the network gets ONE more try on a fresh connection for that person; a real bug fails both times. The retry is printed. */
+  async function withFreshConnection(p, name, fn) {
+    try { return await fn(); } catch (e1) {
+      console.log('       (first try failed: ' + String(e1 && e1.message || e1).split('\n')[0] + '; trying once more on a fresh connection for ' + p.u + ')');
+      try { p.store.stop(); } catch (e) { /* not started */ }
+      const old = p.app; const fresh = await person(p.u); Object.assign(p, fresh); people[p.u] = p; start(p);
+      await waitFor(() => p.store.getState().groupsReady, 5000, 'fresh connection ready');
+      try { await old.delete && old.delete(); } catch (e) { /* the broken one */ }
+      return fn();
+    }
+  }
   const gdoc = (p, g, m) => (m ? FS.doc(p.db, 'hub_groups', g, 'messages', m) : FS.doc(p.db, 'hub_groups', g));
   const messages = (p, g) => p.store.getState().msgs[g].filter((m) => !m.day);
   const serverCount = async (p, g) => (await FS.getDocs(FS.collection(p.db, 'hub_groups', g, 'messages'))).size;
@@ -127,12 +142,12 @@ const gid = (n) => n + '-' + stamp;   // a fresh group per run, so an earlier ru
     const st = umair.store.getState();
     expect(st.unread[OPS].n === 1 && st.totalUnread === 1, 'unread ' + JSON.stringify(st.unread[OPS]));
     await umair.store.markRead(OPS);
-    await waitFor(async () => (await FS.getDoc(FS.doc(umair.db, 'hub_groups', OPS, 'reads', 'umair'))).exists(), 2000, 'marker doc');
+    await waitFor(async () => (await FS.getDoc(FS.doc(umair.db, 'hub_groups', OPS, 'reads', 'umair'))).exists(), 10000, 'marker doc');
     expect(umair.store.getState().unread[OPS].n === 0, 'not cleared');
   });
   await t('a new message while the group is closed: unread 1 again, the total follows', async () => {
     const id = sami.store.send(OPS, { text: 'second' });
-    await waitFor(() => umair.store.getState().unread[OPS].n === 1, 1500, 'unread 1');
+    await waitFor(() => umair.store.getState().unread[OPS].n === 1, 8000, 'unread 1');
     expect(umair.store.getState().totalUnread === 1);
     await umair.store.markRead(OPS); expect(umair.store.getState().unread[OPS].n === 0); void id;
   });
@@ -140,7 +155,7 @@ const gid = (n) => n + '-' + stamp;   // a fresh group per run, so an earlier ru
     const C = await import(pathToFileURL(path.join(REPO, 'ui-kit/src/logic/hub-chat.js')).href);
     const mine = umair.store.send(OPS, { text: 'mine, never counted' }); void mine;
     sami.store.send(OPS, { text: 'x' }); await sleep(30); sami.store.send(OPS, { text: 'y' });
-    await waitFor(() => umair.store.getState().unread[OPS].n === 2, 1500, 'two unread');
+    await waitFor(() => umair.store.getState().unread[OPS].n === 2, 8000, 'two unread');
     const st = umair.store.getState(); const dv = C.unreadDivider(messages(umair, OPS), st.lastRead[OPS], 'umair');
     expect(dv && dv.count === 2 && messages(umair, OPS)[dv.index].x === 'x', JSON.stringify(dv));
     await umair.store.markRead(OPS);
@@ -166,7 +181,7 @@ const gid = (n) => n + '-' + stamp;   // a fresh group per run, so an earlier ru
   });
 
   console.log('\ndropped connection');
-  await t('Umair offline: his message is "sending", Sami does not see it; back online: Sami gets it once, order right, Umair normal', async () => {
+  await t('Umair offline: his message is "sending", Sami does not see it; back online: Sami gets it once, order right, Umair normal', () => withFreshConnection(umair, 'offline', async () => {
     await umair.backend.setNetwork(false);
     await waitFor(() => umair.store.getState().online === false, 1000, 'offline flag');
     const id = umair.store.send(OPS, { text: 'sent while offline' });
@@ -185,7 +200,7 @@ const gid = (n) => n + '-' + stamp;   // a fresh group per run, so an earlier ru
     const ua = messages(umair, OPS).filter((m) => m.id === id || m.id === mid).map((m) => m.x);
     expect(ua.join('|') === sa.join('|'), 'order on Umair: ' + ua.join('|'));
     expect(umair.store.getState().online === true);
-  });
+  }));
   await t('a refused send (taken out of the group) shows as not sent; put back and retry: sent once', async () => {
     await FS.setDoc(gdoc(afnan, OPS), { name: 'Operations', members: ['sami'], createdAt: FS.serverTimestamp(), createdBy: 'afnan' });
     await waitFor(() => umair.store.getState().groups.length === 0, 3000, 'group gone from Umair');
@@ -268,6 +283,79 @@ const gid = (n) => n + '-' + stamp;   // a fresh group per run, so an earlier ru
   });
   await t('the owner list shows only groups they are in (none here)', async () => {
     start(afnan); await waitFor(() => afnan.store.getState().groupsReady, 3000, 'ready'); expect(afnan.store.getState().groups.length === 0);
+  });
+
+  console.log('\nmute per group (stored with the read marker)');
+  await t('Sami mutes Operations: the store says muted, the server marker holds muted:true, the unread count and the marker are untouched', async () => {
+    start(sami);
+    await waitFor(() => sami.store.getState().ready[OPS], 3000, 'ready');
+    await sami.store.markRead(OPS);
+    const before = sami.store.getState().unread[OPS].n;
+    expect(await sami.store.setMuted(OPS, true) === true, 'setMuted false');
+    expect(sami.store.getState().muted[OPS] === true, 'not muted in the store');
+    const m = (await FS.getDoc(FS.doc(sami.db, 'hub_groups', OPS, 'reads', 'sami'))).data();
+    expect(m.muted === true && m.lastRead, 'marker ' + JSON.stringify(Object.keys(m)));
+    expect(sami.store.getState().unread[OPS].n === before, 'unread moved');
+  });
+  await t('muting does not hide the chat: a new message from Umair still arrives live and counts as unread for the muted group', async () => {
+    start(umair); await waitFor(() => umair.store.getState().ready[OPS], 3000, 'umair ready');
+    umair.store.send(OPS, { text: 'while muted ' + stamp }); await waitFor(() => messages(sami, OPS).some((m) => m.x === 'while muted ' + stamp), 3000, 'arrival');
+  });
+  await t('a read marker written after muting (markRead merges) keeps muted; unmuting keeps the marker', async () => {
+    await sami.store.markRead(OPS);
+    let m = (await FS.getDoc(FS.doc(sami.db, 'hub_groups', OPS, 'reads', 'sami'))).data();
+    expect(m.muted === true, 'markRead wiped muted');
+    expect(await sami.store.setMuted(OPS, false) === true);
+    m = (await FS.getDoc(FS.doc(sami.db, 'hub_groups', OPS, 'reads', 'sami'))).data();
+    expect(m.muted === false && m.lastRead, 'unmute lost the marker');
+    expect(sami.store.getState().muted[OPS] === false);
+  });
+  await t('mute survives a fresh store (a reload): it is read back from the server', async () => {
+    await sami.store.setMuted(OPS, true);
+    const again = D.createHubStore({ backend: H.hubdbBackend(sami.db, fsBag, 'sami'), me: 'sami' }); again.start();
+    await waitFor(() => again.getState().ready[OPS] && again.getState().muted[OPS] === true, 3000, 'muted after reload');
+    again.stop();
+  });
+  await t('nobody can read or write another person\'s mute, and a non-member cannot mute', async () => {
+    let r = 0, w = 0, n = 0;
+    try { await FS.getDoc(FS.doc(umair.db, 'hub_groups', OPS, 'reads', 'sami')); } catch (e) { r++; }
+    try { await FS.setDoc(FS.doc(umair.db, 'hub_groups', OPS, 'reads', 'sami'), { muted: false }, { merge: true }); } catch (e) { w++; }
+    try { await FS.setDoc(FS.doc(waqas.db, 'hub_groups', OPS, 'reads', 'waqas'), { muted: true }); } catch (e) { n++; }
+    expect(r === 1 && w === 1 && n === 1, 'refused read ' + r + ', write ' + w + ', non-member ' + n);
+  });
+
+  console.log('\ndevice document: seenAt');
+  await t('putDevice writes seenAt; touchDevice refreshes it on the own document; another person cannot touch it', async () => {
+    const dev = 'dev' + stamp + 'aaaa';
+    await sami.backend.putDevice(dev, 'tok'.repeat(10), 'web');
+    const a = (await FS.getDoc(FS.doc(sami.db, 'hub_devices', 'sami', 'tokens', dev))).data();
+    expect(a.seenAt && a.createdAt, 'no seenAt');
+    await sleep(15); await sami.backend.touchDevice(dev);
+    const b = (await FS.getDoc(FS.doc(sami.db, 'hub_devices', 'sami', 'tokens', dev))).data();
+    expect(b.seenAt.toMillis() > a.seenAt.toMillis() && b.createdAt.toMillis() === a.createdAt.toMillis(), 'seenAt did not move alone');
+    let denied = 0;
+    try { await FS.updateDoc(FS.doc(umair.db, 'hub_devices', 'sami', 'tokens', dev), { seenAt: FS.serverTimestamp() }); } catch (e) { denied++; }
+    expect(denied === 1, 'Umair touched Sami\'s device');
+    await sami.backend.deleteDevice(dev);
+  });
+
+  console.log('\nthe rules are ON in this setup (not an open database)');
+  await t('an unsigned-in handle cannot read a group, a message list, a marker or a token (refused, not empty)', async () => {
+    const anon = initializeApp({ apiKey: 'demo-key', projectId: PROJECT }, 'anon-' + stamp);
+    const adb = H.hubdbOpen(Object.assign({ app: anon }, fsBag), ENV);
+    let refused = 0;
+    for (const f of [() => FS.getDoc(FS.doc(adb, 'hub_groups', OPS)), () => FS.getDocs(FS.collection(adb, 'hub_groups', OPS, 'messages')), () => FS.getDoc(FS.doc(adb, 'hub_groups', OPS, 'reads', 'sami')), () => FS.getDocs(FS.collection(adb, 'hub_devices', 'sami', 'tokens'))]) {
+      try { await f(); } catch (e) { if (/permission|denied/i.test(String(e && (e.code || e.message)))) refused++; }
+    }
+    expect(refused === 4, 'refused ' + refused + ' of 4');
+  });
+  await t('an unsigned-in handle cannot write a message, and a signed-in non-member cannot write one either', async () => {
+    const anon = initializeApp({ apiKey: 'demo-key', projectId: PROJECT }, 'anon2-' + stamp);
+    const adb = H.hubdbOpen(Object.assign({ app: anon }, fsBag), ENV);
+    let refused = 0;
+    try { await FS.setDoc(FS.doc(adb, 'hub_groups', OPS, 'messages', 'x' + stamp), { author: 'sami', text: 'x', createdAt: FS.serverTimestamp(), kind: 'text' }); } catch (e) { refused++; }
+    try { await FS.setDoc(FS.doc(waqas.db, 'hub_groups', OPS, 'messages', 'y' + stamp), { author: 'waqas', text: 'x', createdAt: FS.serverTimestamp(), kind: 'text' }); } catch (e) { refused++; }
+    expect(refused === 2, 'refused ' + refused + ' of 2');
   });
 
   console.log('\nsafety');

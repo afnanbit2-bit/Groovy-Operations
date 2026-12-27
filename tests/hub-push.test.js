@@ -16,7 +16,7 @@ function world(over) {
   const w = { calls: [], docs: {}, store: {}, perm: 'default', asked: 0, token: 'tok-AAAAAAAAAAAAAAAAAAAA', supported: true };
   const deps = Object.assign({
     vapidKey: 'BPublicKeyMadeUp', me: 'sami', ios: false, standalone: false, platform: 'android', boundMs: 30, now: () => w.now || 1000,
-    store: { putDevice: async (id, t, p) => { w.calls.push('put'); w.docs[id] = { token: t, platform: p }; }, deleteDevice: async (id) => { w.calls.push('del-doc'); delete w.docs[id]; } },
+    store: { putDevice: async (id, t, p) => { w.calls.push('put'); w.docs[id] = { token: t, platform: p, seenAt: w.now || 1000 }; }, touchDevice: async (id) => { w.calls.push('touch'); if (!w.docs[id]) throw new Error('not-found'); w.docs[id].seenAt = w.now || 1000; }, deleteDevice: async (id) => { w.calls.push('del-doc'); delete w.docs[id]; } },
     messaging: { supported: async () => w.supported, getToken: async () => { w.calls.push('getToken'); return w.token; }, deleteToken: async () => { w.calls.push('del-token'); } },
     perm: { get: () => w.perm, request: async () => { w.asked++; w.perm = w.answer || 'granted'; return w.perm; } },
     storage: { get: (k) => (k in w.store ? w.store[k] : null), set: (k, v) => { w.store[k] = v; }, remove: (k) => { delete w.store[k]; } },
@@ -49,7 +49,7 @@ module.exports = async function () {
     await w.c.enable();
     s.eq('one permission question, after the tap', w.asked, 1);
     s.eq('state on', w.c.getState().status, 'on');
-    s.eq('the token document: one per device, with the platform', JSON.stringify(w.docs), JSON.stringify({ dev12345678: { token: w.token, platform: 'android' } }));
+    s.eq('the token document: one per device, with the platform (and seenAt)', JSON.stringify(w.docs), JSON.stringify({ dev12345678: { token: w.token, platform: 'android', seenAt: 1000 } }));
     s.ok('this phone remembers alerts are on, for this person', w.store['hubpush:on:sami'] === '1');
     s.ok('listeners were told', n >= 2);
     const w2 = world(); w2.answer = 'denied'; await w2.c.start(); await w2.c.enable();
@@ -107,6 +107,47 @@ module.exports = async function () {
     const auth = read('js/auth.js'); const i = auth.indexOf('window.hubpushOffDevice'); const j = auth.indexOf('await signOut(auth);session=null');
     s.ok('doLogout calls hubpushOffDevice BEFORE signOut', i > 0 && j > i && auth.lastIndexOf('window.doLogout=function', i) > auth.lastIndexOf('window.doLogout=function', j) - 4000); }
 
+  s.section('4b alerts left behind by an expired session: the client half');
+  { const DAY = 24 * 3600 * 1000;
+    const w = world(); await w.c.start(); await w.c.enable(); w.calls.length = 0;
+    await w.c.touch();
+    s.ok('opening the app the same day does not touch the document again (once a day)', !w.calls.includes('touch'));
+    w.now = 1000 + DAY + 1; await w.c.touch();
+    s.eq('a day later seenAt is refreshed on this phone\'s own document (one write)', w.calls.filter((c) => c === 'touch').length, 1);
+    s.eq('...and the stored seenAt moved', w.docs.dev12345678.seenAt, 1000 + DAY + 1);
+    w.calls.length = 0; w.now += 1000; await w.c.touch();
+    s.ok('and then not again within the day', !w.calls.includes('touch'));
+    const off = world(); await off.c.start(); await off.c.touch();
+    s.ok('alerts never turned on here: touch writes nothing and asks nothing', !off.calls.includes('touch') && !off.calls.includes('put') && off.asked === 0);
+    const hidden = world({ vapidKey: '' }); await hidden.c.touch();
+    s.ok('with the key empty touch does nothing at all', !hidden.calls.length && !Object.keys(hidden.store).length);
+    // the document was pruned by the server: touch registers again
+    const lost = world(); await lost.c.start(); await lost.c.enable(); delete lost.docs.dev12345678; lost.now = 1000 + 2 * DAY; lost.calls.length = 0; await lost.c.touch();
+    s.ok('the document is gone (pruned): touch registers this phone again (put, same device id)', lost.calls.includes('put') && !!lost.docs.dev12345678);
+    const thr = world({ store: { putDevice: async () => {}, touchDevice: async () => { throw new Error('refused'); }, deleteDevice: async () => {} } }); await thr.c.start(); await thr.c.enable(); thr.now = 1000 + 2 * DAY;
+    s.ok('touch never throws', await thr.c.touch() === undefined);
+    // someone else signs in on a phone that holds a stale registration of another person
+    const phone = {}; const mkP = (me, over) => world(Object.assign({ me, storage: { get: (k) => (k in phone ? phone[k] : null), set: (k, v) => { phone[k] = v; }, remove: (k) => { delete phone[k]; } } }, over || {}));
+    const sa = mkP('sami'); await sa.c.start(); await sa.c.enable();
+    s.ok('Sami turned alerts on: the phone remembers it and who registered', phone['hubpush:on:sami'] === '1' && phone['hubpush:owner'] === 'sami');
+    // Sami's session ends WITHOUT the sign-out button: nothing was cleared. Umair signs in on this phone.
+    const ub = mkP('umair'); await ub.c.start();
+    s.ok('Umair opens the app on that phone: Sami\'s stale flag is cleared and Sami\'s FCM token is deleted (it can never deliver to Sami again)', !phone['hubpush:on:sami'] && ub.calls.includes('del-token'));
+    s.eq('Umair is NOT switched on by that (he asks for himself)', ub.c.getState().status, 'ask');
+    await ub.c.enable();
+    s.ok('Umair turns alerts on: his document is written with his own token and the phone is his now', ub.docs.dev12345678 && phone['hubpush:owner'] === 'umair' && phone['hubpush:on:umair'] === '1');
+    const ub2 = mkP('umair'); ub2.perm = 'granted'; ub2.calls.length = 0; await ub2.c.start();
+    s.ok('Umair coming back re-registers (overwrite) without deleting anything', ub2.calls.includes('put') && !ub2.calls.includes('del-token'));
+    const sb = mkP('sami'); await sb.c.start();
+    s.eq('Sami signing in again later: her flag was cleared, so she is asked, not assumed on', sb.c.getState().status, 'ask');
+    phone['hubpush:on:umair'] = '1'; phone['hubpush:owner'] = 'umair';
+    const clean = mkP('haris'); await clean.c.touch();
+    s.ok('touch (the app opening, Hub not opened) also clears the stale registration of the person before', !phone['hubpush:on:umair'] && clean.calls.includes('del-token') && phone['hubpush:owner'] === 'umair');
+    const sOut = mkP('umair'); await sOut.c.start(); await sOut.c.enable(); await sOut.c.off();
+    s.ok('a normal sign out forgets who owned the phone', !phone['hubpush:owner'] && !phone['hubpush:on:umair']);
+    const nxt = mkP('sami'); await nxt.c.start();
+    s.ok('after a normal sign out the next person deletes no token (nothing stale)', !nxt.calls.includes('del-token')); }
+
   s.section('5 the sender: hub-notify-core with fakes');
   { for (const f of ['netlify/lib/hub-server.js', 'netlify/lib/hub-notify-core.js']) delete require.cache[path.join(ROOT, f)];
     const core = loadFn('netlify/lib/hub-notify-core.js', {});
@@ -114,7 +155,7 @@ module.exports = async function () {
     const mk = (over) => {
       const st = { sent: [], pruned: [], claimed: new Set(), released: [], tokens: {
         sami: [{ id: 'dev12345678', token: 'sami-phone' }, { id: 'samilaptop1', token: 'sami-laptop' }],
-        umair: [{ id: 'umairphone1', token: 'umair-phone' }, { id: 'umairdead01', token: 'umair-dead' }],
+        umair: [{ id: 'umairphone1', token: 'umair-phone' }, { id: 'umairdead01', token: 'umair-dead' }, { id: 'umairflaky1', token: 'umair-flaky' }],
         haris: [], zed: [{ id: 'zedphone001', token: 'zed-phone' }] } };
       const deps = Object.assign({
         env: {}, verifyToken: async (t) => { if (!TOK[t]) throw new Error('x'); return { uid: t, email: TOK[t] }; },
@@ -124,7 +165,7 @@ module.exports = async function () {
         releaseSend: async (g, m) => { st.released.push(m); st.claimed.delete(g + '__' + m); },
         listTokens: async (u) => st.tokens[u] || [],
         deleteToken: async (u, id) => { st.pruned.push(u + '/' + id); },
-        sendMulticast: async (tokens, data) => { st.sent.push({ tokens, data }); return { responses: tokens.map((t) => (t === 'umair-dead' ? { success: false, errorCode: 'messaging/registration-token-not-registered' } : t === 'sami-laptop' ? { success: false, errorCode: 'messaging/internal-error' } : { success: true })) }; },
+        sendMulticast: async (tokens, data) => { st.sent.push({ tokens, data }); return { responses: tokens.map((t) => (t === 'umair-dead' ? { success: false, errorCode: 'messaging/registration-token-not-registered' } : t === 'umair-flaky' ? { success: false, errorCode: 'messaging/internal-error' } : { success: true })) }; },
       }, over || {});
       return { st, deps };
     };
@@ -140,14 +181,15 @@ module.exports = async function () {
     s.ok('a message older than 15 minutes: 409, nothing sent', r.statusCode === 409 && !m.st.sent.length);
     r = await run({ gid: 'ops', mid: '../x' }, 't_sami'); s.eq('a malformed message id: 400', r.statusCode, 400);
     m = mk(); r = await run({ gid: 'ops', mid: 'm1', deviceId: 'dev12345678' }, 't_sami', m);
-    const j = J(r);
+    let j = J(r);
     s.eq('the good path: 200', r.statusCode, 200);
-    s.eq('the sender\'s own device is left out; her other device and the others get it', JSON.stringify(m.st.sent[0].tokens.sort()), JSON.stringify(['sami-laptop', 'umair-dead', 'umair-phone']));
+    s.eq('the AUTHOR gets nothing on ANY of her devices (the phone she sent from and her laptop); the others get it', JSON.stringify(m.st.sent[0].tokens.sort()), JSON.stringify(['umair-dead', 'umair-flaky', 'umair-phone']));
+    s.ok('and she is never sent to even without a deviceId in the request', !m.st.sent[0].tokens.some((t) => t.indexOf('sami') === 0));
     s.eq('a member in the group with no devices is just skipped; a person outside the group never gets one (zed)', m.st.sent[0].tokens.includes('zed-phone'), false);
-    s.eq('the answer is counts only', JSON.stringify(Object.keys(j).sort()), JSON.stringify(['duplicate', 'failed', 'pruned', 'recipients', 'sent']));
-    s.ok('counts: 3 recipients, 1 sent, 2 failed, 1 pruned', j.recipients === 3 && j.sent === 1 && j.failed === 2 && j.pruned === 1, r.body);
+    s.eq('the answer is counts only', JSON.stringify(Object.keys(j).sort()), JSON.stringify(['duplicate', 'failed', 'moved', 'muted', 'pruned', 'recipients', 'sent', 'stale']));
+    s.ok('counts: 3 recipients, 1 sent, 2 failed, 1 pruned', j.recipients === 3 && j.sent === 1 && j.failed === 2 && j.pruned === 1 && j.stale === 0 && j.moved === 0 && j.muted === 0, r.body);
     s.eq('the token FCM called not registered was deleted from its owner', JSON.stringify(m.st.pruned), JSON.stringify(['umair/umairdead01']));
-    s.ok('a transient failure (internal-error) is NOT pruned', !m.st.pruned.some((x) => x.indexOf('samilaptop1') > -1));
+    s.ok('a transient failure (internal-error) is NOT pruned', !m.st.pruned.some((x) => x.indexOf('umairflaky1') > -1));
     const d = m.st.sent[0].data;
     s.eq('the push says where, never what: type, gid, mid, title, body only', JSON.stringify(Object.keys(d).sort()), JSON.stringify(['body', 'gid', 'mid', 'title', 'type']));
     s.eq('...body is exactly "New message in Operations"', d.body, 'New message in Operations');
@@ -157,10 +199,40 @@ module.exports = async function () {
     s.ok('no tokens at all: 200, zero sends, and FCM was never called', r.statusCode === 200 && J(r).sent === 0 && J(r).recipients === 0 && !m.st.sent.length);
     m = mk({ sendMulticast: async () => { throw new Error('fcm unreachable'); } }); r = await run({ gid: 'ops', mid: 'm1' }, 't_sami', m);
     s.ok('FCM down: 502, the claim is released so the alert can be tried again, no detail leaked', r.statusCode === 502 && m.st.released.length === 1 && r.body.indexOf('fcm unreachable') < 0);
-    m = mk({ listTokens: async (u) => [{ id: 'shared00001', token: 'same-token' }] }); r = await run({ gid: 'ops', mid: 'm1' }, 't_sami', m);
-    s.eq('one token listed twice is sent once', m.st.sent[0].tokens.length, 1);
+    m = mk({ listTokens: async (u) => (u === 'haris' ? [] : [{ id: 'shared00001', token: 'same-token', createdAtMs: u === 'umair' ? NOW - 1000 : NOW - 5000 }]) }); r = await run({ gid: 'ops', mid: 'm1' }, 't_sami', m);
+    s.eq('one token string stored under two people is sent once (the author\'s older copy never sends)', m.st.sent[0].tokens.length, 1);
     m = mk({ listTokens: async (u) => Array.from({ length: 600 }, (_, i) => ({ id: u + 'dev' + i + '0000', token: u + '-t' + i })) }); r = await run({ gid: 'ops', mid: 'm1' }, 't_sami', m);
-    s.ok('more than 500 tokens go in batches of at most 500', m.st.sent.length === 4 && m.st.sent.every((x) => x.tokens.length <= 500), String(m.st.sent.length));
+    s.ok('more than 500 tokens go in batches of at most 500 (1200 for the two other members, the author has none)', m.st.sent.length === 3 && m.st.sent.every((x) => x.tokens.length <= 500), String(m.st.sent.length));
+    // ---- expired sessions: seenAt, one owner per token string ----
+    const DAY = 24 * 3600 * 1000;
+    const tk = (id, token, reg, seen) => ({ id, token, createdAtMs: reg, seenAtMs: seen });
+    m = mk({ listTokens: async (u) => (u === 'umair' ? [tk('umairfresh1', 'u-fresh', NOW - 3 * DAY, NOW - 1 * DAY), tk('umairold001', 'u-old', NOW - 80 * DAY, NOW - 31 * DAY), tk('umairedge01', 'u-edge', NOW - 80 * DAY, NOW - 29 * DAY), { id: 'umairlegacy', token: 'u-legacy' }] : []) }); r = await run({ gid: 'ops', mid: 'm1' }, 't_sami', m); j = J(r);
+    s.eq('a token not seen for 30 days is not sent to; 29 days, fresh and a legacy document with no times are', JSON.stringify(m.st.sent[0].tokens.sort()), JSON.stringify(['u-edge', 'u-fresh', 'u-legacy']));
+    s.eq('and its document is deleted (the leftover of an expired session)', JSON.stringify(m.st.pruned), JSON.stringify(['umair/umairold001']));
+    s.ok('counts say 1 stale, pruned includes it', j.stale === 1 && j.pruned === 1 && j.recipients === 3, r.body);
+    m = mk({ listTokens: async (u) => (u === 'umair' ? [tk('umairnoseen', 'u-reg', NOW - 40 * DAY, 0)] : []) }); r = await run({ gid: 'ops', mid: 'm1' }, 't_sami', m);
+    s.eq('with no seenAt the registration time stands in for it (40 days old = stale)', m.st.pruned.length === 1 && !m.st.sent.length, true);
+    // same token string under two people: the newest registration keeps it, the older document is deleted
+    m = mk({ listTokens: async (u) => (u === 'umair' ? [tk('umairphone1', 'shared-phone', NOW - 10 * DAY, NOW - 1 * DAY)] : u === 'haris' ? [tk('harisphone1', 'shared-phone', NOW - 2 * DAY, NOW - 2 * DAY)] : []) }); r = await run({ gid: 'ops', mid: 'm1' }, 't_sami', m); j = J(r);
+    s.eq('one phone, two people: only the most recently registered (haris) gets it', JSON.stringify(m.st.sent[0].tokens), JSON.stringify(['shared-phone']));
+    s.eq('the older registration (umair) is deleted', JSON.stringify(m.st.pruned), JSON.stringify(['umair/umairphone1']));
+    s.ok('counts: 1 moved, 1 recipient', j.moved === 1 && j.recipients === 1 && j.pruned === 1, r.body);
+    m = mk({ listTokens: async (u) => (u === 'umair' ? [tk('umairphone1', 'shared-phone', NOW - 10 * DAY, NOW - 1 * DAY)] : u === 'sami' ? [tk('samiphone01', 'shared-phone', NOW - 1 * DAY, NOW - 1 * DAY)] : []) }); r = await run({ gid: 'ops', mid: 'm1' }, 't_sami', m);
+    s.ok('if the NEWEST registration is the author\'s, nobody else gets it (the phone is hers now) and the older one is deleted', !m.st.sent.length && m.st.pruned.join() === 'umair/umairphone1');
+    m = mk({ listTokens: async (u) => (u === 'umair' ? [tk('umairphone1', 'shared-phone', NOW - 3 * DAY, NOW - 1 * DAY)] : u === 'haris' ? [tk('harisphone1', 'shared-phone', NOW - 3 * DAY, NOW - 1 * DAY - 5000)] : []) }); r = await run({ gid: 'ops', mid: 'm1' }, 't_sami', m);
+    s.eq('equal registration time: the one seen later keeps it', m.st.pruned.join(), 'haris/harisphone1');
+    m = mk({ listTokens: async (u) => (u === 'umair' ? [tk('umairphone1', 'shared-phone', NOW - 10 * DAY, NOW - 1 * DAY)] : u === 'haris' ? [tk('harisphone1', 'shared-phone', NOW - 2 * DAY, NOW - 2 * DAY)] : []), deleteToken: async () => { throw new Error('offline'); } }); r = await run({ gid: 'ops', mid: 'm1' }, 't_sami', m);
+    s.ok('a delete that fails does not stop the send (it is tried again next time)', r.statusCode === 200 && m.st.sent.length === 1);
+    // ---- mute ----
+    m = mk({ isMuted: async (g, u) => u === 'umair' }); r = await run({ gid: 'ops', mid: 'm1' }, 't_sami', m); j = J(r);
+    s.ok('a member who muted the group is skipped (all their devices) and nothing of theirs is deleted', !m.st.sent.length && !m.st.pruned.length && j.muted === 3 && j.recipients === 0, r.body);
+    m = mk({ isMuted: async (g, u) => (g === 'ops' && u === 'umair') }); m.deps.listTokens = async (u) => (u === 'umair' ? [{ id: 'umairphone1', token: 'umair-phone' }] : u === 'haris' ? [{ id: 'harisphone1', token: 'haris-phone' }] : []); r = await run({ gid: 'ops', mid: 'm1' }, 't_sami', m);
+    s.eq('one member muted, another not: only the one who did not mute gets it', JSON.stringify(m.st.sent[0].tokens), JSON.stringify(['haris-phone']));
+    let asked = []; m = mk({ isMuted: async (g, u) => { asked.push(g + '/' + u); return false; } }); r = await run({ gid: 'ops', mid: 'm1' }, 't_sami', m);
+    s.ok('the mute is looked up per group and per member (the author is never looked up), once each', asked.sort().join() === 'ops/umair', asked.join());
+    m = mk({ isMuted: async () => { throw new Error('read failed'); } }); r = await run({ gid: 'ops', mid: 'm1' }, 't_sami', m);
+    s.ok('a mute lookup that fails does not block alerts (the person gets it; a missed mute is better than a missed alert)', r.statusCode === 200 && m.st.sent.length === 1);
+    s.ok('a deps object without isMuted (older server code) mutes nobody', (() => { m = mk(); return !m.deps.isMuted; })());
     const src = read('netlify/lib/hub-notify-core.js').replace(/\/\*[\s\S]*?\*\//g, '');
     s.ok('the sender builds its payload from the group name only (no message text field is read)', !/\.text\b/.test(src)); }
 
@@ -197,6 +269,7 @@ module.exports = async function () {
     s.ok('no private key material anywhere in the push files', !/BEGIN [A-Z ]*PRIVATE KEY|"private_key"|serviceAccount/.test(src + read('netlify/lib/hub-notify-core.js') + read('sw.js')));
     s.ok('the browser permission is asked only inside enable(), never at load', (src.match(/requestPermission/g) || []).length === 1 && /request: \(\) => Notification\.requestPermission\(\)/.test(src));
     s.ok('hub-notify.js ends with the two fn-modern lines and no exports.handler', /exports\.default = modern\(exports, handler\);/.test(read('netlify/functions/hub-notify.js')) && !/exports\.handler\s*=/.test(read('netlify/functions/hub-notify.js')));
+    s.ok('startApp calls hubpushOnOpen, never awaited (nothing on the critical path may wait on the network)', /\n\s*try\{if\(typeof window\.hubpushOnOpen==='function'\)window\.hubpushOnOpen\(\);\}catch\(_\)\{\}/.test(read('js/auth.js')) && !/await\s+window\.hubpushOnOpen/.test(read('js/auth.js')));
     s.ok('the test seam reads window.__hubpushFake only in emulator mode', /__GV_ENV\.mode === 'emulator' && window\.__hubpushFake/.test(src));
     s.ok('the sender is called after a write only through hubpushNotify (a no-op while the key is empty)', /hubpushNotify\(gid, id\)/.test(read('js/hub-data.js')) && /if \(!hubpushKey\(\)\) return;/.test(src)); }
   return s.done ? s.done() : s;

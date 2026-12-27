@@ -9,6 +9,10 @@
        hub-db: hub_devices/<person>/tokens/<device id>. The device id is made here once per phone and kept on it. Nobody else can read that document
        (rules candidate), the server (hub-notify) reads it with the Admin SDK.
      - Tokens can change: every time Hub opens on an alerts-on phone the token is asked for again (the SDK answers from its cache) and, if it changed, stored again.
+     - EXPIRED SESSIONS: a session that ends without the sign-out button leaves its token document behind. Three layers: (1) the document carries seenAt, refreshed
+       whenever the app opens signed in (hubpushOnOpen, at most once a day) and hub-notify skips and deletes tokens not seen for 30 days; (2) hub-notify sends a token
+       string to ONE person only, the most recently registered; (3) when someone signs in on a phone that another person had alerts on, this file clears that
+       stale registration (the flag and the FCM token) and registers again (the document is overwritten).
      - SIGN OUT (js/auth.js doLogout -> hubpushOffDevice): this device's token document is deleted and the FCM token is deleted, both before the session
        ends, each bounded to a few seconds so a bad network never blocks signing out. If the document delete is refused or lost, deleting the FCM token still makes the
        phone unreachable: FCM reports that token as not registered on the next send and hub-notify deletes the leftover document.
@@ -28,6 +32,7 @@ function hubpushFake() {
 function hubpushKey() { return hubpushFake() ? 'fake-key-for-the-emulator-test' : HUB_VAPID_PUBLIC_KEY; }
 const HUBPUSH_BOUND_MS = 4000;
 const HUBPUSH_LATER_MS = 14 * 24 * 3600 * 1000;
+const HUBPUSH_SEEN_MS = 24 * 3600 * 1000;   // seenAt is refreshed at most once a day
 
 function hubpushDeviceIdOk(s) { return typeof s === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(s); }
 function hubpushIsIos(nav) {
@@ -43,7 +48,8 @@ const hubpushBound = (p, ms) => Promise.race([Promise.resolve(p).then(() => true
             storage:{ get(k), set(k,v), remove(k) }, ios:bool, standalone:bool, deviceId():string, now():number, platform:'ios'|'android'|'web' } */
 function hubpushController(deps) {
   const me = deps.me;
-  const kOn = 'hubpush:on:' + me, kLater = 'hubpush:later:' + me;
+  const kOn = 'hubpush:on:' + me, kLater = 'hubpush:later:' + me, kSeen = 'hubpush:seen:' + me;
+  const kOwner = 'hubpush:owner';                // who last registered a token on THIS phone (one value per phone)
   const now = deps.now || (() => Date.now());
   const subs = new Set();
   let st = { status: 'hidden' };
@@ -55,8 +61,23 @@ function hubpushController(deps) {
     try { tok = await deps.messaging.getToken(); } catch (e) { return ''; }
     return typeof tok === 'string' ? tok : '';
   }
+  /* This phone was last used for alerts by someone else (signed out without the sign-out button, or the phone was handed on): their registration is stale. Clear it
+     here (the flag, and the FCM token itself, so it can never deliver to them again; hub-notify then drops their leftover document). A normal sign-out already did this. */
+  async function claimDevice() {
+    const prev = deps.storage.get(kOwner);
+    if (prev && prev !== me && deps.storage.get('hubpush:on:' + prev)) {
+      deps.storage.remove('hubpush:on:' + prev);
+      if (deps.messaging) await hubpushBound(deps.messaging.deleteToken(), deps.boundMs);
+    }
+  }
+  /* (Re)registers this phone for this person: the device document is OVERWRITTEN (token, createdAt, seenAt), so the newest person on a phone is the newest registration. */
+  async function register(tok) {
+    await deps.store.putDevice(deps.deviceId(), tok, deps.platform || 'web');
+    deps.storage.set(kOwner, me); deps.storage.set(kSeen, String(now()));
+  }
   async function start() {
     if (!live()) return set('hidden');
+    await claimDevice();
     let ok = false;
     try { ok = await deps.messaging.supported(); } catch (e) { ok = false; }
     if (deps.ios && !deps.standalone) return set(later() ? 'hidden' : 'ios');   // iPhone Safari tab: alerts need Hub on the Home Screen
@@ -65,7 +86,7 @@ function hubpushController(deps) {
     if (deps.storage.get(kOn) && perm === 'granted') {
       // already on: ask again for the token (a rotated one is stored), never prompts
       const tok = await savedToken();
-      if (tok) { try { await deps.store.putDevice(deps.deviceId(), tok, deps.platform || 'web'); } catch (e) { /* tried again next time Hub opens */ } return set('on'); }
+      if (tok) { try { await register(tok); } catch (e) { /* tried again next time Hub opens */ } return set('on'); }
       deps.storage.remove(kOn);
     }
     if (perm === 'denied' || perm === 'unsupported') return set('hidden');
@@ -80,7 +101,8 @@ function hubpushController(deps) {
       if (p !== 'granted') return set(p === 'denied' ? 'blocked' : 'ask');
       const tok = await savedToken();
       if (!tok) return set('error');
-      await deps.store.putDevice(deps.deviceId(), tok, deps.platform || 'web');
+      await claimDevice();
+      await register(tok);
       deps.storage.set(kOn, '1'); deps.storage.remove(kLater);
       set('on');
     } catch (e) { set('error'); }
@@ -91,10 +113,30 @@ function hubpushController(deps) {
     const doc = await hubpushBound(deps.store.deleteDevice(deps.deviceId()), deps.boundMs);
     const token = await hubpushBound(deps.messaging.deleteToken(), deps.boundMs);
     deps.storage.remove(kOn);
+    if (deps.storage.get(kOwner) === me) deps.storage.remove(kOwner);
     return { doc, token };
   }
+  /* Called whenever the app opens signed in (js/auth.js startApp, not only Hub): clears a stale registration of someone else, and refreshes seenAt on this phone's own
+     document at most once a day, so hub-notify can tell a phone in use from the leftover of an expired session. Asks nothing, shows nothing. Never throws. */
+  async function touch() {
+    try {
+      if (!live()) return;
+      await claimDevice();
+      if (!deps.storage.get(kOn)) return;
+      const last = Number(deps.storage.get(kSeen));
+      if (last > 0 && now() - last < HUBPUSH_SEEN_MS) return;
+      try {
+        if (typeof deps.store.touchDevice !== 'function') return;
+        await deps.store.touchDevice(deps.deviceId());
+        deps.storage.set(kSeen, String(now()));
+      } catch (e) {
+        // the document is gone (pruned) or the update was refused: register again if this phone still holds a granted permission and a token
+        if (deps.perm.get() === 'granted') { const tok = await savedToken(); if (tok) await register(tok); }
+      }
+    } catch (e) { /* alerts are best effort */ }
+  }
   return {
-    start, enable, off,
+    start, enable, off, touch,
     async disable() { await off(); await start(); },
     dismiss() { deps.storage.set(kLater, String(now())); set('hidden'); },
     getState: () => st,
@@ -167,6 +209,18 @@ async function hubpushOffDevice() {
   } catch (e) { return null; }
 }
 if (typeof window !== 'undefined') window.hubpushOffDevice = hubpushOffDevice;
+/* js/auth.js startApp calls this (never awaited) every time the app opens signed in: see touch() above. Does nothing while the key is empty or hub-db may not be used. */
+async function hubpushOnOpen() {
+  try {
+    const s = typeof session !== 'undefined' && session ? session : null;
+    if (!hubpushKey() || !s || !s.u || (typeof hubEnabled === 'function' && !hubEnabled())) return;
+    const backend = typeof hubdbForPage === 'function' ? hubdbForPage(s.u) : null;
+    const c = hubpushForPage(s.u, backend);
+    if (c) await c.touch();
+    if (backend && backend.close) backend.close();
+  } catch (e) { /* best effort */ }
+}
+if (typeof window !== 'undefined') window.hubpushOnOpen = hubpushOnOpen;
 /* After a message is written: ask the server to push to the others. Fire and forget; the server sends once per message whatever happens here. */
 async function hubpushNotify(gid, mid) {
   if (!hubpushKey()) return;
@@ -176,7 +230,7 @@ async function hubpushNotify(gid, mid) {
     const u = typeof auth !== 'undefined' && auth ? auth.currentUser : null;
     if (!u) return;
     const token = await u.getIdToken();
-    await fetch(HUBPUSH_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ gid, mid, deviceId: hubpushPageDeviceId(hubpushStorage()) }) });
+    await fetch(HUBPUSH_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ gid, mid }) });
   } catch (e) { /* alerts are best effort; the message itself is already saved */ }
 }
 
@@ -195,4 +249,4 @@ if (typeof window !== 'undefined' && typeof navigator !== 'undefined' && navigat
   } catch (e) { /* no query */ }
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { HUB_VAPID_PUBLIC_KEY, hubpushController, hubpushIsIos, hubpushDeviceIdOk, HUBPUSH_BOUND_MS };
+if (typeof module !== 'undefined' && module.exports) module.exports = { HUB_VAPID_PUBLIC_KEY, HUBPUSH_SEEN_MS, hubpushController, hubpushIsIos, hubpushDeviceIdOk, HUBPUSH_BOUND_MS };

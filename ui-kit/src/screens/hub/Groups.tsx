@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type MutableRefObject } from 'react'
-import { ArrowLeftIcon, ClockIcon, FileTextIcon, ForwardIcon, HeadsetIcon, ImageIcon, MegaphoneIcon, MicIcon, PackageIcon, PanelRightIcon, PaperclipIcon, PencilIcon, ReplyIcon, SearchIcon, SendIcon, SparklesIcon, StarIcon, Trash2Icon, UsersIcon, XIcon } from 'lucide-react'
+import { ArrowLeftIcon, BellOffIcon, ClockIcon, EllipsisVerticalIcon, FileTextIcon, ForwardIcon, HeadsetIcon, ImageIcon, MegaphoneIcon, MicIcon, PackageIcon, PanelRightIcon, PaperclipIcon, PencilIcon, ReplyIcon, SearchIcon, SendIcon, SparklesIcon, StarIcon, Trash2Icon, UsersIcon, XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -275,7 +275,7 @@ export default function Groups({ store, me = 'afnan', readOnly = false, demo = f
                   </BubbleContent>
                   {m.r?.length ? <BubbleReactions align={mine ? 'end' : 'start'} className="flex gap-1">{m.r.map(([e, w]) => <button key={e} type="button" aria-label={`${e} from ${w.map(nm).join(', ')}`} disabled={readOnly} onClick={() => react(m, e)} className={`flex items-center gap-1 rounded-full border bg-card px-1.5 py-0.5 text-xs shadow-xs ${FOCUS} ${w.includes(me) ? 'hub-a-border hub-a-wash' : ''}`}>{e}{w.length > 1 ? <span className="tabular-nums">{w.length}</span> : null}</button>)}</BubbleReactions> : null}
                 </Bubble>
-                {failed ? <div className="mt-1 flex items-center gap-2 text-xs"><button type="button" data-testid="hub-retry" onClick={() => store.retry(gid, m.id)} className={`rounded-md px-1 py-0.5 font-medium hub-a-text underline-offset-2 hover:underline ${FOCUS}`}>{HUB_SEND_FAILED}</button><button type="button" data-testid="hub-discard" aria-label="Discard this message" onClick={() => store.discard(gid, m.id)} className={`rounded-md px-1 py-0.5 text-muted-foreground hover:text-foreground ${FOCUS}`}>Discard</button></div> : null}
+                {failed ? <div className="mt-1 flex items-center gap-2 text-xs"><button type="button" data-testid="hub-retry" onClick={() => store.retry(gid, m.id)} className={`rounded-md px-1 py-0.5 font-medium text-foreground underline underline-offset-2 ${FOCUS}`}>{HUB_SEND_FAILED}</button><button type="button" data-testid="hub-discard" aria-label="Discard this message" onClick={() => store.discard(gid, m.id)} className={`rounded-md px-1 py-0.5 text-muted-foreground hover:text-foreground ${FOCUS}`}>Discard</button></div> : null}
               </div>
             </MessageContent>
           </Message>
@@ -304,7 +304,7 @@ export default function Groups({ store, me = 'afnan', readOnly = false, demo = f
               <li key={x.id}><button type="button" data-group={x.id} onClick={() => openGroup(x.id)} aria-current={on} className={`flex min-h-16 w-full items-center gap-3 px-3 py-3 text-start transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset lg:px-4 ${on && wide ? 'bg-accent' : ''}`}>
                 <GAvatar g={x} size={48} />
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-baseline justify-between gap-2"><span className="truncate font-semibold">{x.n}</span><span className={`shrink-0 text-xs ${u ? 'font-medium hub-a-text' : 'text-muted-foreground'}`}>{lm?.t}</span></span>
+                  <span className="flex items-baseline justify-between gap-2"><span className="flex min-w-0 items-center gap-1.5"><span className="truncate font-semibold">{x.n}</span>{S.muted?.[x.id] ? <BellOffIcon data-testid="hub-muted-icon" aria-label="Alerts are off for this group" role="img" className="size-3.5 shrink-0 text-muted-foreground" /> : null}</span><span className={`shrink-0 text-xs ${u ? 'font-medium hub-a-text' : 'text-muted-foreground'}`}>{lm?.t}</span></span>
                   <span className="mt-0.5 flex items-center justify-between gap-2"><span className={`line-clamp-1 text-sm ${ty ? 'hub-a-text' : 'text-muted-foreground'}`}>{ty ? `${nm(ty)} is typing…` : previewOf(lm, me, nameOf)}</span>{u ? <span data-testid="hub-badge" aria-label={`${u}${un.more ? ' or more' : ''} unread`} className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-foreground px-1.5 text-[11px] font-semibold text-background">{u}{un.more ? '+' : ''}</span> : null}</span>
                 </span>
               </button></li>)
@@ -320,10 +320,12 @@ export default function Groups({ store, me = 'afnan', readOnly = false, demo = f
           <header className="flex shrink-0 items-center gap-2.5 border-b bg-card px-2.5 py-2 lg:px-4">
             {!wide ? <Button size="icon" variant="ghost" className="size-10" aria-label="Back to groups" onClick={back}><ArrowLeftIcon /></Button> : null}
             <GAvatar g={g} size={40} />
-            <div className="min-w-0 flex-1"><div className="truncate font-semibold leading-tight">{g.n}</div>
+            <div className="min-w-0 flex-1"><div className="flex min-w-0 items-center gap-1.5"><span className="truncate font-semibold leading-tight">{g.n}</span>{S.muted?.[gid] ? <BellOffIcon data-testid="hub-muted-icon-head" aria-label="Alerts are off for this group" role="img" className="size-3.5 shrink-0 text-muted-foreground" /> : null}</div>
               <div className={`truncate text-xs ${typer ? 'hub-a-text' : 'text-muted-foreground'}`}>{typer ? `${nm(typer)} is typing…` : `${g.m.map(firstOf).join(', ')}${demo ? ` · ${here} here` : ''}`}</div></div>
             <Button size="icon" variant="ghost" className="size-10 sm:size-8" aria-label="Search in this group" onClick={() => { setTs((x) => !x); setTq('') }}><SearchIcon /></Button>
             <Button size="icon" variant="ghost" className="size-10 sm:size-8" aria-label="Group info" onClick={() => setInfo(true)}><PanelRightIcon /></Button>
+            <DropdownMenu><DropdownMenuTrigger render={<Button size="icon" variant="ghost" className="size-10 sm:size-8" aria-label="Group menu" data-testid="hub-group-menu" />}><EllipsisVerticalIcon /></DropdownMenuTrigger>
+              <DropdownMenuContent align="end"><DropdownMenuItem data-testid="hub-mute-toggle" disabled={readOnly} onClick={() => { void store.setMuted(gid, !S.muted?.[gid]) }}><BellOffIcon />{S.muted?.[gid] ? 'Turn alerts back on' : 'Mute alerts for this group'}</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
           </header>
           {ts ? <div className="flex shrink-0 items-center gap-2 border-b bg-card px-3 py-2"><input autoFocus value={tq} onChange={(e) => setTq(e.target.value)} placeholder={`Search in ${g.n}`} aria-label="Search messages" className="h-9 min-w-0 flex-1 rounded-full bg-muted px-4 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" /><span className="text-xs text-muted-foreground">{tq ? `${rows.length} found` : ''}</span><Button size="sm" variant="ghost" onClick={() => { setTs(false); setTq('') }}>Done</Button></div> : null}
           {!S.online ? <div role="status" data-testid="hub-offline" className="shrink-0 bg-muted px-3 py-1 text-center text-xs text-muted-foreground">You are offline. Messages wait here and send when you are back.</div> : null}
@@ -339,7 +341,7 @@ export default function Groups({ store, me = 'afnan', readOnly = false, demo = f
                       : rows.length ? rows.map(renderMsg) : <div className="py-16 text-center text-sm text-muted-foreground">{tq ? <>No message matches &ldquo;{tq}&rdquo;</> : 'No messages yet. Say hello.'}</div>}
                     {typer ? <MessageScrollerItem className="mt-2.5"><Message className="gap-1.5"><MessageAvatar className="bg-transparent"><Face k={typer} size={30} /></MessageAvatar><Bubble variant="secondary"><BubbleContent className="bg-card! px-3.5 py-3 ring-1 ring-foreground/10" aria-label={`${nm(typer)} is typing`}><span className="flex gap-1">{[0, 1, 2].map((d) => <i key={d} className="hub-dot size-1.5 rounded-full bg-muted-foreground" style={{ animationDelay: `${d * 160}ms` }} />)}</span></BubbleContent></Bubble></Message></MessageScrollerItem> : null}
                   </MessageScrollerContent></MessageScrollerViewport>
-                  <MessageScrollerButton data-testid="hub-jump" className="size-10 sm:size-8" aria-label="Jump to latest message"><ArrowDownGlyph /><span className="sr-only">Jump to latest</span></MessageScrollerButton>
+                  <MessageScrollerButton data-testid="hub-jump" className="size-10 inset-s-3 translate-x-0 rtl:translate-x-0 sm:size-8" aria-label="Jump to latest message"><ArrowDownGlyph /><span className="sr-only">Jump to latest</span></MessageScrollerButton>
                 </MessageScroller>
               </MessageScrollerProvider>
             ) : null}

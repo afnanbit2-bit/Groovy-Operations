@@ -483,7 +483,8 @@ async function startApp(){
   sessionStorage.setItem('u',session.u);
   try{window.__gvSignOutStarted=false;}catch(_){}   // a fresh sign-in: saving the copy is allowed again
   _authSiOwnerCheck(session.uid);   // a different account than last time on this device: its saved Inventory Intel copy goes
-  try{if(window.aaInit)window.aaInit();}catch(_){}   // owner act-as: the amber banner while the token says so (js/actas.js); never awaited
+  try{if(window.aaInit)window.aaInit();}catch(_){}
+  try{if(typeof window.hubpushOnOpen==='function')window.hubpushOnOpen();}catch(_){}   // Hub alerts: stale registration of someone else cleared, seenAt refreshed (once a day); never awaited   // owner act-as: the amber banner while the token says so (js/actas.js); never awaited
   // Whatever name and photo this person chose on their Profile.
   //
   // NEVER AWAIT THIS. It was awaited when Profiles shipped, so that

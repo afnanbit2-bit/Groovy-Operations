@@ -31,7 +31,7 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
 
 (async()=>{
   const RULES=fs.readFileSync(process.env.RULES_FILE||path.join(REPO,'rules-candidates/hub-db/firestore.hub.rules'),'utf8');
-  const env=await initializeTestEnvironment({projectId:process.env.EMU_PROJECT||'demo-hubdb',firestore:Object.assign({rules:RULES},hostOpt())});
+  const env=await initializeTestEnvironment({projectId:process.env.EMU_PROJECT||'demo-hubrules',firestore:Object.assign({rules:RULES},hostOpt())});
   const as=w=>w==='anon'?env.unauthenticatedContext().firestore():env.authenticatedContext(w.uid,{email:w.email}).firestore();
   const seed=(p,data)=>env.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),...p.split('/')),data);});
   const read=async p=>{let out=null;await env.withSecurityRulesDisabled(async c=>{const s=await getDoc(doc(c.firestore(),...p.split('/')));out=s.exists()?s.data():null;});return out;};
@@ -166,6 +166,18 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
   await t('lastRead that is not a timestamp is refused',()=>no(SAMI,'hub_groups/csr/reads/sami',{lastRead:'yesterday'}));
   await t('a non-member cannot write a lastRead in that group',()=>no(RAEES,'hub_groups/csr/reads/raees',{lastRead:serverTimestamp()}));
   await t('an owner who is not a member cannot read someone\'s lastRead',()=>rdNo(AFNAN,'hub_groups/csr/reads/umair'));
+  // mute per group (same document: keys lastRead and muted)
+  await t('mute: a member writes muted:true on their own marker',()=>ok(SAMI,'hub_groups/csr/reads/sami',{muted:true}));
+  await t('mute: the merged write js/hub-data.js makes (lastRead + muted together) is allowed',()=>ok(SAMI,'hub_groups/csr/reads/sami',{lastRead:serverTimestamp(),muted:false}));
+  await t('mute: a member reads their own muted flag',async()=>{await seed('hub_groups/csr/reads/sami',{lastRead:ago(1),muted:true});await rdOk(SAMI,'hub_groups/csr/reads/sami');});
+  await t('mute: nobody else can read it (another member)',async()=>{await seed('hub_groups/csr/reads/umair',{muted:true});await rdNo(SAMI,'hub_groups/csr/reads/umair');});
+  await t('mute: an owner cannot read it',()=>rdNo(AFNAN,'hub_groups/csr/reads/umair'));
+  await t('mute: nobody else can write it (another member, an owner)',async()=>{await no(SAMI,'hub_groups/csr/reads/umair',{muted:true});await no(AFNAN,'hub_groups/csr/reads/umair',{muted:true});});
+  await t('mute: a non-member cannot write it',()=>no(RAEES,'hub_groups/csr/reads/raees',{muted:true}));
+  await t('mute: muted that is not a boolean is refused',async()=>{await no(SAMI,'hub_groups/csr/reads/sami',{muted:'yes'});await no(SAMI,'hub_groups/csr/reads/sami',{muted:1});});
+  await t('mute: an extra field next to muted is refused',()=>no(SAMI,'hub_groups/csr/reads/sami',{muted:true,note:'x'}));
+  await t('mute: an empty marker is refused',()=>no(SAMI,'hub_groups/csr/reads/sami',{}));
+  await t('mute: the QA harness cannot read or write it',async()=>{await seed('hub_groups/csr/reads/sami',{muted:true});await rdNo(QA,'hub_groups/csr/reads/sami');await no(QA,'hub_groups/csr/reads/claude',{muted:true});});
 
   console.log('cards and their thread');
   const card=(over)=>Object.assign({gid:'csr',title:'Courier refresh',status:'not_started',createdBy:'sami',createdAt:serverTimestamp()},over||{});
@@ -216,6 +228,12 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
   await t('a token with an extra field is refused',()=>no(SAMI,'hub_devices/sami/tokens/d5',tok({phone:'0300'})));
   await t('a person deletes their own token',()=>assertSucceeds(deleteDoc(D(SAMI,'hub_devices/sami/tokens/d1'))));
   await t('the QA harness cannot write a token',()=>no(QA,'hub_devices/claude/tokens/d6',tok()));
+  // expired sessions: seenAt on the person's OWN device document only
+  await t('seenAt: the document putDevice writes now (with seenAt) is allowed',()=>ok(SAMI,'hub_devices/sami/tokens/dev12345678',{token:'f'.repeat(60),platform:'ios',createdAt:serverTimestamp(),lastSeen:serverTimestamp(),seenAt:serverTimestamp()}));
+  await t('seenAt: the person refreshes seenAt on their own document (touchDevice)',async()=>{await seed('hub_devices/sami/tokens/dev12345678',{token:'f'.repeat(60),platform:'ios',createdAt:ago(5000)});await upOk(SAMI,'hub_devices/sami/tokens/dev12345678',{seenAt:serverTimestamp()});});
+  await t('seenAt: nobody can refresh it on another person\'s document',async()=>{await upNo(UMAIR,'hub_devices/sami/tokens/dev12345678',{seenAt:serverTimestamp()});await upNo(AFNAN,'hub_devices/sami/tokens/dev12345678',{seenAt:serverTimestamp()});});
+  await t('seenAt: not a timestamp is refused',()=>upNo(SAMI,'hub_devices/sami/tokens/dev12345678',{seenAt:'today'}));
+  await t('seenAt: the QA harness cannot write it',()=>upNo(QA,'hub_devices/sami/tokens/dev12345678',{seenAt:serverTimestamp()}));
   // phase 2: the exact document js/hub-data.js putDevice writes, token rotation, sign out
   const dev=(over)=>Object.assign({token:'f'.repeat(60),platform:'ios',createdAt:serverTimestamp(),lastSeen:serverTimestamp()},over||{});
   await t('the document putDevice writes (token, platform, createdAt, lastSeen) is allowed',()=>ok(SAMI,'hub_devices/sami/tokens/dev12345678',dev()));

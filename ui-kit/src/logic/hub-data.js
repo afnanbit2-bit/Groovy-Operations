@@ -7,8 +7,9 @@
 //   watchGroups(onGroups, onError)                 onGroups([{ id, name, members }])   the groups this person is a member of
 //   watchMessages(gid, limit, onWin, onError)      onWin({ docs:[Doc], fromCache })    the newest `limit` messages, live
 //   fetchOlder(gid, cursor, limit)                 -> { docs:[Doc], hasMore }          messages before `cursor` (a Doc's _cursor)
-//   watchRead(gid, onMs, onError)                  onMs(number|null)                   this person's read marker (ms), null = none
+//   watchRead(gid, onMs, onError)                  onMs(number|null, muted:boolean)    this person's read marker (ms), null = none, and whether they muted the group
 //   setRead(gid, ms)                               -> Promise
+//   setMuted(gid, muted)                           -> Promise                          alerts for this group off/on; unread count and chat keep working
 //   send(gid, id, doc)                             -> Promise, settles when the SERVER has it; doc = { author, text, replyTo, attachments, kind, fwd }
 //   exists(gid, id)                                -> Promise<{ author }|null>         used to treat a repeated send as already sent
 //   react(gid, id, emoji|null) / edit(gid, id, text) / remove(gid, id)
@@ -169,6 +170,7 @@ export function createHubStore(opts) {
     const msgs = {}
     const lastRead = {}
     const unread = {}
+    const muted = {}
     const hasMore = {}
     const ready = {}
     let total = 0
@@ -183,10 +185,11 @@ export function createHubStore(opts) {
       const more = !!(p && p.hasMore && lr === HUB_HEAD)
       unread[g.id] = { n: d ? d.count : 0, more: !!d && more }
       hasMore[g.id] = !!(p && p.hasMore)
+      muted[g.id] = !!(p && p.muted)
       ready[g.id] = !!(p && p.winLoaded && p.markerLoaded)
       total += unread[g.id].n
     })
-    return { groups, groupsReady, msgs, lastRead, unread, hasMore, ready, online, error, typing: Object.assign({}, typing), totalUnread: total, readOnly }
+    return { groups, groupsReady, msgs, lastRead, unread, muted, hasMore, ready, online, error, typing: Object.assign({}, typing), totalUnread: total, readOnly }
   }
 
   function applyWindow(gid, win) {
@@ -206,10 +209,10 @@ export function createHubStore(opts) {
 
   function watchGroup(g) {
     const gid = g.id
-    const p = { live: new Map(), older: new Map(), hasMore: false, exhausted: false, loadingOlder: false, markerMs: null, markerLoaded: false, winLoaded: false, unsubs: [] }
+    const p = { live: new Map(), older: new Map(), hasMore: false, exhausted: false, loadingOlder: false, markerMs: null, muted: false, markerLoaded: false, winLoaded: false, unsubs: [] }
     per.set(gid, p)
     p.unsubs.push(backend.watchMessages(gid, pageSize, (win) => applyWindow(gid, win), (e) => { error = errCode(e); emit() }))
-    p.unsubs.push(backend.watchRead(gid, (ms) => { p.markerMs = ms === undefined ? null : ms; p.markerLoaded = true; emit() }, () => { p.markerLoaded = true; emit() }))
+    p.unsubs.push(backend.watchRead(gid, (ms, muted) => { p.markerMs = ms === undefined ? null : ms; p.muted = muted === true; p.markerLoaded = true; emit() }, () => { p.markerLoaded = true; emit() }))
   }
   function unwatchGroup(gid) {
     const p = P(gid); if (!p) return
@@ -296,6 +299,14 @@ export function createHubStore(opts) {
       p.markerMs = newest; emit()
       return backend.setRead(gid, newest).then(() => true, (e) => { error = errCode(e); emit(); return false })
     },
+    /** Alerts for one group off (true) or on (false). Only the phone alerts stop: the chat, the unread count and the read marker keep working. */
+    setMuted(gid, on) {
+      const p = P(gid)
+      if (!p || readOnly || !backend.setMuted) return Promise.resolve(false)
+      const was = p.muted
+      p.muted = !!on; emit()
+      return backend.setMuted(gid, !!on).then(() => true, (e) => { p.muted = was; error = errCode(e); emit(); return false })
+    },
     loadOlder(gid) {
       const p = P(gid)
       if (!p || !p.winLoaded || !p.hasMore || p.loadingOlder) return Promise.resolve(0)
@@ -367,6 +378,7 @@ export function createMemoryHub(o) {
   const now = (o && o.now) || Date.now
   const groups = new Map()       // gid -> { name, members, msgs: Map(id->doc) }
   const markers = new Map()      // gid|user -> ms
+  const mutes = new Map()        // gid|user -> true (alerts off)
   const watchers = new Set()     // { kind, user, gid, fn, ... }
   const all = new Set()          // people who see (and may post in) every group: the sample owner of phase 0
   const net = new Map()          // user -> boolean
@@ -385,7 +397,7 @@ export function createMemoryHub(o) {
     if (!up(w.user)) return
     if (w.kind === 'groups') w.fn(groupsFor(w.user))
     else if (w.kind === 'msgs') { const g = groups.get(w.gid); if (g && (g.members.indexOf(w.user) > -1 || all.has(w.user))) w.fn({ docs: windowOf(w.gid, w.limit), fromCache: false }) }
-    else if (w.kind === 'read') { const v = markers.get(w.gid + '|' + w.user); w.fn(v === undefined ? null : v) }
+    else if (w.kind === 'read') { const v = markers.get(w.gid + '|' + w.user); w.fn(v === undefined ? null : v, mutes.get(w.gid + '|' + w.user) === true) }
   }
   const pushAll = (pred) => { watchers.forEach((w) => { if (!pred || pred(w)) pushTo(w) }) }
   function member(u, gid) { const g = groups.get(gid); return !!g && (g.members.indexOf(u) > -1 || all.has(u)) }
@@ -407,6 +419,7 @@ export function createMemoryHub(o) {
       pushAll((w) => w.kind === 'msgs' && w.gid === gid)
     },
     setMarker(gid, user, ms) { markers.set(gid + '|' + user, ms); pushAll((w) => w.kind === 'read' && w.gid === gid && w.user === user) },
+    muted(gid, user) { return mutes.get(gid + '|' + user) === true },
     marker(gid, user) { const v = markers.get(gid + '|' + user); return v === undefined ? null : v },
     docs(gid) { return Array.from(groups.get(gid).msgs.values()).sort((a, b) => a.createdAtMs - b.createdAtMs) },
     setNet(user, isUp) {
@@ -427,6 +440,7 @@ export function createMemoryHub(o) {
           return { docs: all.slice(0, limit).map((d) => Object.assign(clone(d), { _cursor: d._seq })), hasMore: all.length > limit }
         }),
         setRead: (gid, ms) => write(user, () => { markers.set(gid + '|' + user, ms); pushAll((w) => w.kind === 'read' && w.gid === gid && w.user === user) }),
+        setMuted: (gid, on) => write(user, () => { if (!member(user, gid)) throw refuse(); if (on) mutes.set(gid + '|' + user, true); else mutes.delete(gid + '|' + user); pushAll((w) => w.kind === 'read' && w.gid === gid && w.user === user) }),
         exists: (gid, id) => Promise.resolve().then(() => { const d = groups.get(gid) && groups.get(gid).msgs.get(id); return d ? { author: d.author } : null }),
         send: (gid, id, doc) => write(user, () => {
           if (!member(user, gid)) throw refuse()

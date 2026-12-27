@@ -18,6 +18,7 @@ node dev/emulator/monitor-screen.js    # the Monitor screen (owners only); also 
 node dev/emulator/hub-screen.js [--only 360x740-light] [--shots DIR]   # Hub phase 0 (full-height chat): 1280x800, 1280x720, 360x740 touch, light + dark; screenshots go to /mnt/project-files/hub-build/proof by default
 node dev/emulator/hub-live.js [--only 1280x800-light] [--shots DIR]   # Hub phase 1 (live groups/messages in hub-db): TWO browsers, Sami and Umair; proofs to /mnt/project-files/hub-build/proof-data
 node dev/emulator/hub-rules.js          # loads the hub-db rules CANDIDATE into project demo-hubdb (used by tests/hub-data-emulator.js; the emulator enforces rules on the default database only)
+node dev/emulator/hub-suites.js          # ALL hub emulator suites (rules + data layer), one fresh emulator and own project id each; needs /tmp/emu (see its header)
 node dev/emulator/order-lookup-screen.js [--no-scale] [--only 1280-light]   # the Order Lookup screen: made-up PostEx parcels, holds and named orders (EMULATOR only), then a 16,800-orders-past-due scale run
 ```
 

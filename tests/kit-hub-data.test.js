@@ -275,7 +275,7 @@ module.exports = async function () {
       collection: (db, ...p) => ({ path: p.join('/') }), doc: (db, ...p) => ({ path: p.join('/') }),
       query: (c, ...x) => ({ c, x }), where: (...a) => ({ where: a }), orderBy: (...a) => ({ orderBy: a }), limit: (n) => ({ limit: n }), startAfter: (v) => ({ startAfter: v }),
       onSnapshot: (q, ...r) => { log.push(['onSnapshot', q.c ? q.c.path : q.path, JSON.stringify(q.x || [])]); return () => {}; },
-      setDoc: (r, d) => { log.push(['setDoc', r.path, d]); return Promise.resolve(); }, updateDoc: (r, ...a) => { log.push(['updateDoc', r.path, a]); return Promise.resolve(); },
+      setDoc: (r, d, o) => { log.push(['setDoc', r.path, d, o]); return Promise.resolve(); }, updateDoc: (r, ...a) => { log.push(['updateDoc', r.path, a]); return Promise.resolve(); },
       deleteDoc: (r) => { log.push(['deleteDoc', r.path]); return Promise.resolve(); }, getDoc: async (r) => ({ exists: () => false }), getDocs: async () => ({ docs: [] }),
       serverTimestamp: () => ts, deleteField: () => ({ _del: true }), Timestamp: { fromMillis: (n) => ({ ms: n }) }, FieldPath: function (...p) { this.p = p; }, enableNetwork: async () => {}, disableNetwork: async () => {},
     };
@@ -289,11 +289,20 @@ module.exports = async function () {
     eqj('a plain message has no replyTo or fwd key', Object.keys(log.filter((l) => l[0] === 'setDoc')[1][2]).sort(), ['attachments', 'author', 'createdAt', 'kind', 'text']);
     await be.setRead('ops', 1234);
     eqj('a read marker is hub_groups/<gid>/reads/<me>.lastRead only', [log[log.length - 1][1], Object.keys(log[log.length - 1][2])], ['hub_groups/ops/reads/sami', ['lastRead']]);
+    s.ok('the marker write MERGES (it must never wipe the mute switch that lives in the same document)', log[log.length - 1][3] && log[log.length - 1][3].merge === true);
+    await be.setMuted('ops', true);
+    eqj('muting writes muted:true alone, merged, to the same marker document', [log[log.length - 1][1], log[log.length - 1][2], log[log.length - 1][3]], ['hub_groups/ops/reads/sami', { muted: true }, { merge: true }]);
+    await be.setMuted('ops', false);
+    eqj('turning alerts back on writes muted:false', log[log.length - 1][2], { muted: false });
     await be.react('ops', 'id1', '👍'); await be.react('ops', 'id1', null);
     const ups = log.filter((l) => l[0] === 'updateDoc');
     s.ok('a reaction writes only reactions.<me> (a field path, so a dot in a name cannot nest)', ups[0][2][0] instanceof fsb.FieldPath && ups[0][2][0].p.join() === 'reactions,sami' && ups[0][2][1] === '👍' && ups[1][2][1]._del === true);
     await be.edit('ops', 'id1', 'new');
     eqj('an edit writes text and editedAt only', Object.keys(log.filter((l) => l[0] === 'updateDoc')[2][2][0]).sort(), ['editedAt', 'text']);
+    await be.putDevice('dev12345678', 'tokentokentokentoken', 'web');
+    eqj('putDevice writes token, platform, createdAt, lastSeen and seenAt', Object.keys(log[log.length - 1][2]).sort(), ['createdAt', 'lastSeen', 'platform', 'seenAt', 'token']);
+    await be.touchDevice('dev12345678');
+    eqj('touchDevice updates seenAt alone on the own device document', [log[log.length - 1][0], log[log.length - 1][1], Object.keys(log[log.length - 1][2][0])], ['updateDoc', 'hub_devices/sami/tokens/dev12345678', ['seenAt']]);
     be.watchGroups(() => {}, () => {});
     s.ok('the group list asks for the groups this person is a member of', /array-contains/.test(log.find((l) => l[0] === 'onSnapshot')[2]) && /sami/.test(log.find((l) => l[0] === 'onSnapshot')[2]));
     let msg = ''; try { await H.hubdbUploadFile({ name: 'x' }); } catch (e) { msg = e.message; }
@@ -301,6 +310,30 @@ module.exports = async function () {
     H.hubdbSetUploader(async (f) => ({ url: 'u', name: f.name, size: 1, type: 't' }));
     s.eq('a set uploader is used', (await H.hubdbUploadFile({ name: 'f' })).url, 'u');
     H.hubdbSetUploader(null); be.close(); }
+
+  s.section('16 mute per group (store + memory hub)');
+  { const w = world();
+    w.hub.seed('ops', [{ id: 'a1', author: 'umair', text: 'hi', createdAtMs: clock - 60000 }]);
+    const sami = w.mk('sami'); const umair = w.mk('umair'); await tick(20);
+    s.ok('nobody is muted at the start', sami.getState().muted.ops === false && sami.getState().muted.csr === false);
+    s.eq('setMuted(true) resolves true', await sami.setMuted('ops', true), true);
+    await tick(20);
+    s.ok('the store says muted for that group only', sami.getState().muted.ops === true && sami.getState().muted.csr === false);
+    s.ok('the server holds it for Sami, not for Umair', w.hub.muted('ops', 'sami') === true && w.hub.muted('ops', 'umair') === false && umair.getState().muted.ops === false);
+    w.hub.seed('ops', [{ id: 'a2', author: 'umair', text: 'second', createdAtMs: clock - 1000 }]); await tick(20);
+    s.ok('muted: the chat and the unread count keep working', msgs(sami, 'ops').some((m) => m.id === 'a2') && sami.getState().unread.ops.n === 2, JSON.stringify(sami.getState().unread.ops));
+    await sami.markRead('ops'); await tick(20);
+    s.ok('reading still moves the marker and keeps the mute', sami.getState().unread.ops.n === 0 && sami.getState().muted.ops === true);
+    const again = w.mk('sami'); await tick(20);
+    s.ok('a fresh store (a reload) reads the mute back', again.getState().muted.ops === true);
+    s.eq('turn alerts back on', await sami.setMuted('ops', false), true); await tick(20);
+    s.ok('unmuted in the store and on the server', sami.getState().muted.ops === false && w.hub.muted('ops', 'sami') === false);
+    w.hub.failNext('sami', 'permission-denied');
+    s.eq('a refused write answers false', await sami.setMuted('ops', true), false);
+    s.ok('and the switch goes back (the screen never claims a mute that did not happen)', sami.getState().muted.ops === false);
+    const ro = D.createHubStore({ backend: w.hub.backendFor('sami'), me: 'sami', now, readOnly: true }); ro.start(); await tick(20);
+    s.eq('a read only login cannot mute', await ro.setMuted('ops', true), false);
+    s.eq('a group you are not in cannot be muted', await sami.setMuted('own', true), false); }
 
   return s;
 };

@@ -81,7 +81,9 @@ allow delete: if msgDel(g);
 }
 match /reads/{u} {
 allow read, delete: if signedIn() && me() == u && isMember(g);
-allow create, update: if signedIn() && me() == u && isMember(g) && request.resource.data.keys().hasOnly(['lastRead']) && request.resource.data.lastRead is timestamp;
+// lastRead = the read marker; muted = this person's own switch "no phone alerts for this group". Only the person reads or writes it (owners cannot); hub-notify reads it with the Admin SDK.
+allow create, update: if signedIn() && me() == u && isMember(g) && request.resource.data.keys().hasOnly(['lastRead','muted']) && request.resource.data.keys().hasAny(['lastRead','muted'])
+&& (!('lastRead' in request.resource.data) || request.resource.data.lastRead is timestamp) && (!('muted' in request.resource.data) || request.resource.data.muted is bool);
 }
 }
 match /hub_cards/{c} {
@@ -109,9 +111,9 @@ allow delete: if isOwner();
 }
 match /hub_devices/{u}/tokens/{t} {
 allow read, delete: if signedIn() && me() == u;
-allow create, update: if signedIn() && me() == u && request.resource.data.keys().hasOnly(['token','platform','createdAt','lastSeen'])
+allow create, update: if signedIn() && me() == u && request.resource.data.keys().hasOnly(['token','platform','createdAt','lastSeen','seenAt'])
 && request.resource.data.keys().hasAll(['token','platform']) && strB(request.resource.data.token, 20, 4096)
-&& request.resource.data.platform in ['ios','android','web'];
+&& request.resource.data.platform in ['ios','android','web'] && (!('seenAt' in request.resource.data) || request.resource.data.seenAt is timestamp);
 }
 match /hub_audit/{a} {
 allow read: if isOwner();

@@ -82,9 +82,12 @@ function hubdbBackend(hdb, fs, me) {  /* hdb, not db: the hub-db handle is never
       return { docs: snap.docs.map(hubdbDoc), hasMore: snap.docs.length >= n };
     },
     watchRead(gid, fn, onErr) {
-      return fs.onSnapshot(fs.doc(hdb, 'hub_groups', gid, 'reads', me), (s) => fn(s.exists() ? hubdbMs(s.data().lastRead) : null), onErr);
+      return fs.onSnapshot(fs.doc(hdb, 'hub_groups', gid, 'reads', me), (s) => { const d = s.exists() ? s.data() : null; fn(d ? hubdbMs(d.lastRead) : null, !!d && d.muted === true); }, onErr);
     },
-    setRead(gid, ms) { return fs.setDoc(fs.doc(hdb, 'hub_groups', gid, 'reads', me), { lastRead: fs.Timestamp.fromMillis(ms) }); },
+    // merge: true on both writes, so the read marker and the mute switch (same document, rules: keys lastRead and muted) never overwrite each other
+    setRead(gid, ms) { return fs.setDoc(fs.doc(hdb, 'hub_groups', gid, 'reads', me), { lastRead: fs.Timestamp.fromMillis(ms) }, { merge: true }); },
+    /* Mute alerts for one group (stored with the person's read marker: nobody else can read it; hub-notify reads it with the Admin SDK and skips the person). */
+    setMuted(gid, on) { return fs.setDoc(fs.doc(hdb, 'hub_groups', gid, 'reads', me), { muted: !!on }, { merge: true }); },
     send(gid, id, doc) {
       const d = { author: me, text: doc.text || '', createdAt: fs.serverTimestamp(), kind: doc.kind || 'text', attachments: doc.attachments || [] };
       if (doc.replyTo) d.replyTo = doc.replyTo;
@@ -105,8 +108,10 @@ function hubdbBackend(hdb, fs, me) {  /* hdb, not db: the hub-db handle is never
        the person alone reads, writes and deletes it; owners cannot read others'). `id` is the client-made device id. */
     putDevice(id, token, platform) {
       const t = fs.serverTimestamp();
-      return fs.setDoc(fs.doc(hdb, 'hub_devices', me, 'tokens', id), { token, platform, createdAt: t, lastSeen: t });
+      return fs.setDoc(fs.doc(hdb, 'hub_devices', me, 'tokens', id), { token, platform, createdAt: t, lastSeen: t, seenAt: t });
     },
+    /* Opening the app signed in refreshes seenAt on this device's own document (js/hub-push.js throttles it to once a day); hub-notify drops tokens not seen for 30 days. */
+    touchDevice(id) { return fs.updateDoc(fs.doc(hdb, 'hub_devices', me, 'tokens', id), { seenAt: fs.serverTimestamp() }); },
     deleteDevice(id) { return fs.deleteDoc(fs.doc(hdb, 'hub_devices', me, 'tokens', id)); },
     watchOnline(fn) { onlineWatchers.add(fn); fn(net && !(typeof navigator !== 'undefined' && navigator.onLine === false)); return () => { onlineWatchers.delete(fn); }; },
     /* For tests and for a "work offline" switch: Firestore's own network switch. Writes made while it is off wait in Firestore's queue and go out, once, when it is back. */

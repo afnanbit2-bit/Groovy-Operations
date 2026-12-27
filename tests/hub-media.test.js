@@ -193,6 +193,44 @@ module.exports = async function () {
     e = await mkc({ post: async () => { throw new Error('offline'); } }).resolve({ url: refOk, gid: 'ops', mid: 'm1' }).catch((x) => x);
     s.eq('no network: code network', e.code, 'network'); }
 
+  s.section('6b iPhone HEIC photos: converted to JPEG when the browser can decode them');
+  { const M = require('../js/hub-media.js');
+    s.ok('HEIC is recognised by type or by file name, JPEG is not', M.hubmediaIsHeic({ type: 'image/heic', name: 'a' }) && M.hubmediaIsHeic({ type: 'image/heif', name: 'a' }) && M.hubmediaIsHeic({ type: '', name: 'IMG_1.HEIC' }) && M.hubmediaIsHeic({ type: 'application/octet-stream', name: 'x.heif' }) && !M.hubmediaIsHeic({ type: 'image/jpeg', name: 'a.jpg' }) && !M.hubmediaIsHeic(null));
+    s.eq('the name keeps its stem and gets .jpg', M.hubmediaJpegName('IMG_0042.HEIC') + '|' + M.hubmediaJpegName('x.heif') + '|' + M.hubmediaJpegName('noext'), 'IMG_0042.jpg|x.jpg|noext.jpg');
+    const calls = [];
+    class FakeFile { constructor(parts, name, o) { this.parts = parts; this.name = name; this.type = o.type; this.size = parts.reduce((a, p) => a + (p.size || 0), 0); } }
+    const mkEnv = (w, h, over) => Object.assign({
+      File: FakeFile,
+      createImageBitmap: async (f, o) => { calls.push(['bitmap', o]); return { width: w, height: h, close() { calls.push(['close']); } }; },
+      canvas: (cw, ch) => ({ getContext: () => ({ drawImage: (b, x, y, dw, dh) => calls.push(['draw', dw, dh]) }), toBlob: (cb, type, q) => { calls.push(['blob', type, q, cw, ch]); cb({ size: 1234 }); } }),
+    }, over || {});
+    let f = await M.hubmediaToJpeg({ name: 'IMG_7.HEIC', type: 'image/heic', size: 9e6, lastModified: 5 }, mkEnv(4032, 3024));
+    s.ok('a decodable HEIC becomes a JPEG file named IMG_7.jpg', f && f.name === 'IMG_7.jpg' && f.type === 'image/jpeg');
+    s.eq('EXIF rotation is asked for (imageOrientation from-image)', JSON.stringify(calls.find((c) => c[0] === 'bitmap')[1]), JSON.stringify({ imageOrientation: 'from-image' }));
+    const bl = calls.find((c) => c[0] === 'blob');
+    s.ok('JPEG at quality 0.85, longest side scaled to 2560 (4032x3024 -> 2560x1920)', bl[1] === 'image/jpeg' && bl[2] === 0.85 && bl[3] === 2560 && bl[4] === 1920, JSON.stringify(bl));
+    s.ok('the bitmap is released', calls.some((c) => c[0] === 'close'));
+    calls.length = 0; f = await M.hubmediaToJpeg({ name: 'small.heif', type: 'image/heif' }, mkEnv(800, 600));
+    s.ok('a small picture is never scaled up', calls.find((c) => c[0] === 'blob')[3] === 800 && calls.find((c) => c[0] === 'blob')[4] === 600 && f.name === 'small.jpg');
+    calls.length = 0; await M.hubmediaToJpeg({ name: 'tall.heic', type: 'image/heic' }, mkEnv(1000, 5120));
+    s.ok('a tall picture is scaled on its height (1000x5120 -> 500x2560)', calls.find((c) => c[0] === 'blob')[3] === 500 && calls.find((c) => c[0] === 'blob')[4] === 2560);
+    s.eq('a browser that cannot decode: null (no throw)', await M.hubmediaToJpeg({ name: 'a.heic', type: 'image/heic' }, mkEnv(1, 1, { createImageBitmap: async () => { throw new Error('EncodingError'); } })), null);
+    s.eq('no createImageBitmap at all: null', await M.hubmediaToJpeg({ name: 'a.heic' }, { canvas: () => ({}) }), null);
+    s.eq('an empty blob from the canvas: null', await M.hubmediaToJpeg({ name: 'a.heic' }, mkEnv(10, 10, { canvas: () => ({ getContext: () => ({ drawImage() {} }), toBlob: (cb) => cb(null) }) })), null);
+    // through the client: the converted file is what gets signed and uploaded
+    let signed = null, uploaded = null;
+    const mk2 = (convert) => M.hubmediaClient({ getToken: async () => 'tok', now: () => 1e12, convert,
+      post: async (u, b) => { signed = b; return { status: 200, json: { ref: 'hubmedia:hub/' + 'a'.repeat(64) + '.jpg', publicId: 'hub/' + 'a'.repeat(64), uploadUrl: 'https://api.cloudinary.com/v1_1/x/image/upload', fields: { a: 1 }, name: b.file.name, bytes: b.file.size, mime: b.file.type } }; },
+      upload: async (u, fi, file) => { uploaded = file; return { public_id: 'hub/' + 'a'.repeat(64) }; } });
+    const orig = { name: 'IMG_9.HEIC', type: 'image/heic', size: 5000 };
+    await mk2(async () => ({ name: 'IMG_9.jpg', type: 'image/jpeg', size: 900 })).upload(orig, { gid: 'ops' });
+    s.ok('the converted JPEG is signed and uploaded, not the HEIC', signed.file.name === 'IMG_9.jpg' && signed.file.type === 'image/jpeg' && uploaded.name === 'IMG_9.jpg');
+    await mk2(async () => null).upload(orig, { gid: 'ops' });
+    s.ok('when it cannot be decoded the ORIGINAL is uploaded (hub-media accepts HEIC)', signed.file.name === 'IMG_9.HEIC' && uploaded === orig);
+    await mk2(async () => { throw new Error('x'); }).upload(orig, { gid: 'ops' }).catch(() => {});
+    await mk2(async () => ({ name: 'never.jpg' })).upload({ name: 'p.jpg', type: 'image/jpeg', size: 5 }, { gid: 'ops' });
+    s.eq('a JPEG never goes through the converter', signed.file.name, 'p.jpg'); }
+
   s.section('7 source guards');
   { const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
     const client = read('js/hub-media.js'), fn = read('netlify/functions/hub-media.js'), coreSrc = read('netlify/lib/hub-media-core.js');

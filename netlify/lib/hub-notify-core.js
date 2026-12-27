@@ -1,15 +1,20 @@
 /* hub-notify-core: phone alerts for a new Hub message (the logic of netlify/functions/hub-notify.js). BUILT BUT OFF: nothing calls it until the app's
    HUB_VAPID_PUBLIC_KEY (js/hub-push.js) is filled in, and it cannot send until the server's Google account may use Firebase Cloud Messaging (NOTES.md, live steps).
 
-   The browser calls it ONCE after it has written a message: POST {gid, mid, deviceId} with `Authorization: Bearer <Firebase ID token>`.
+   The browser calls it ONCE after it has written a message: POST {gid, mid} with `Authorization: Bearer <Firebase ID token>`.
    It checks: the caller is who the token says, is a member of gid, and IS THE AUTHOR of message gid/mid (read from hub-db with the Admin SDK), and the message is
    recent (15 minutes), so nobody can use it to ping a group about someone else's message or an old one. Then:
      - one send per message: the first call for gid/mid claims hub_notified/<gid>__<mid> (create(), which fails if it exists); a repeat sends nothing;
-     - recipients = the group's members' device tokens (hub_devices/<person>/tokens), EXCLUDING the sender's own device (deviceId). There is no "mute" field in the
-       hub-db data shape yet, so nobody is skipped for muting; add that here when a mute field exists;
+     - recipients = the group's members' device tokens (hub_devices/<person>/tokens), in this order:
+         1. ONE owner per token string: if the same FCM token string is stored under more than one person (someone else signed in on that phone), only the most
+            recently registered document keeps it (createdAt, then seenAt) and the older ones are deleted;
+         2. a token not seen for 30 days (seenAt, else createdAt; the app refreshes seenAt whenever it opens signed in) is not sent to and its document is deleted:
+            that is what an expired session leaves behind. A document with no time at all (written before seenAt existed) is kept;
+         3. the AUTHOR gets nothing on ANY of their devices (decision: the author just wrote it);
+         4. a member who muted this group (hub_groups/<gid>/reads/<person>.muted, read with the Admin SDK) is skipped; their tokens stay;
      - the push carries NO message text: only {type, gid, mid, title:'Hub', body:'New message in <group name>'}. A locked phone therefore shows who/where, never what;
      - a token FCM reports as not registered or invalid is deleted from its owner's collection, so a signed-out or uninstalled phone drops out;
-     - the answer is counts only: {recipients, sent, failed, pruned, duplicate}. */
+     - the answer is counts only: {recipients, sent, failed, pruned, stale, moved, muted, duplicate} (pruned = stale + moved + tokens FCM called dead). */
 'use strict';
 const S = require('./hub-server.js');
 const lib = S.lib;
@@ -17,7 +22,7 @@ const lib = S.lib;
 const MAX_AGE_MS = 15 * 60 * 1000;
 const CHUNK = 500;                       // FCM multicast limit
 const PRUNE_CODES = ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'];
-const DEVICE_ID = /^[A-Za-z0-9_-]{8,64}$/;
+const STALE_MS = 30 * 24 * 3600 * 1000;   // a token not seen for this long is dropped
 
 async function handle(event, deps, nowMs) {
   if (!event || event.httpMethod !== 'POST') return lib.fail(405, 'method', 'POST only.', { Allow: 'POST' });
@@ -27,27 +32,47 @@ async function handle(event, deps, nowMs) {
   if (rb.error) return rb.error;
   const b = rb.body;
   if (typeof b.mid !== 'string' || !S.MID.test(b.mid)) return lib.fail(400, 'message', 'That is not a message.');
-  const deviceId = typeof b.deviceId === 'string' && DEVICE_ID.test(b.deviceId) ? b.deviceId : '';
   try {
     const m = await S.hubMember(b.gid, w.user, deps);
     if (m.error) return m.error;
     const msg = await deps.getMessage(m.group.id, b.mid);
     if (!msg || msg.author !== w.user.u) return lib.fail(403, 'not_author', 'Only the person who wrote a message can send its alert.');
     if (typeof msg.createdAtMs !== 'number' || nowMs - msg.createdAtMs > MAX_AGE_MS || msg.createdAtMs - nowMs > 5 * 60 * 1000) return lib.fail(409, 'stale', 'That message is too old to send an alert for.');
-    if (!(await deps.claimSend(m.group.id, b.mid, w.user.u))) return lib.json(200, { recipients: 0, sent: 0, failed: 0, pruned: 0, duplicate: true });
+    if (!(await deps.claimSend(m.group.id, b.mid, w.user.u))) return lib.json(200, { recipients: 0, sent: 0, failed: 0, pruned: 0, stale: 0, moved: 0, muted: 0, duplicate: true });
 
-    const targets = [];                  // {u, id, token}
-    const seen = new Set();
+    const num = (v) => (typeof v === 'number' && v > 0 ? v : 0);
+    const all = [];                      // every stored token of every member: {u, id, token, reg, seen}
     for (const u of m.group.members) {
-      const list = await deps.listTokens(u);
-      for (const t of list || []) {
-        if (!t || typeof t.token !== 'string' || !t.token || seen.has(t.token)) continue;
-        if (u === w.user.u && deviceId && t.id === deviceId) continue;      // the phone that just sent it
-        seen.add(t.token); targets.push({ u, id: t.id, token: t.token });
+      for (const t of (await deps.listTokens(u)) || []) {
+        if (!t || typeof t.token !== 'string' || !t.token) continue;
+        const reg = num(t.createdAtMs);
+        all.push({ u, id: t.id, token: t.token, reg, seen: Math.max(num(t.seenAtMs), reg) });
       }
     }
+    let moved = 0, stale = 0, muted = 0;
+    const drop = async (e) => { try { await deps.deleteToken(e.u, e.id); return true; } catch (x) { return false; } };   // a failed delete is tried again on the next send
+    // 1. one owner per token string: the most recently registered document keeps it
+    const best = new Map();
+    for (const e of all) {
+      const b = best.get(e.token);
+      if (!b || e.reg > b.reg || (e.reg === b.reg && e.seen > b.seen)) best.set(e.token, e);
+    }
+    const keep = [];
+    for (const e of all) { if (best.get(e.token) === e) keep.push(e); else if (await drop(e)) moved++; }
+    // 2. not seen for 30 days: gone
+    const live = [];
+    for (const e of keep) { if (e.seen > 0 && nowMs - e.seen > STALE_MS) { if (await drop(e)) stale++; } else live.push(e); }
+    // 3. the author: nothing on any device. 4. muted members: skipped
+    const mutedBy = new Map();
+    const isMuted = async (u) => { if (!mutedBy.has(u)) { let v = false; try { v = deps.isMuted ? await deps.isMuted(m.group.id, u) === true : false; } catch (x) { v = false; } mutedBy.set(u, v); } return mutedBy.get(u); };
+    const targets = [];                  // {u, id, token}
+    for (const e of live) {
+      if (e.u === w.user.u) continue;
+      if (await isMuted(e.u)) { muted++; continue; }
+      targets.push({ u: e.u, id: e.id, token: e.token });
+    }
     const data = { type: 'hub', gid: m.group.id, mid: b.mid, title: 'Hub', body: 'New message in ' + String(m.group.name).slice(0, 80) };
-    let sent = 0, failed = 0, pruned = 0;
+    let sent = 0, failed = 0, pruned = moved + stale;
     try {
       for (let i = 0; i < targets.length; i += CHUNK) {
         const part = targets.slice(i, i + CHUNK);
@@ -64,7 +89,7 @@ async function handle(event, deps, nowMs) {
       if (!sent) { try { await deps.releaseSend(m.group.id, b.mid); } catch (e2) { /* the claim stays; nothing was sent */ } }
       throw e;
     }
-    return lib.json(200, { recipients: targets.length, sent, failed, pruned, duplicate: false });
+    return lib.json(200, { recipients: targets.length, sent, failed, pruned, stale, moved, muted, duplicate: false });
   } catch (e) {
     console.error('[hub-notify]', (e && e.stack) || e);
     return lib.fail(502, 'send', 'The alert could not be sent.');
@@ -84,8 +109,11 @@ function pushDeps(admin) {
     async releaseSend(gid, mid) { await claimRef(gid, mid).delete(); },
     async listTokens(u) {
       const s = await db.collection('hub_devices').doc(u).collection('tokens').get();
-      return s.docs.map((d) => ({ id: d.id, token: (d.data() || {}).token }));
+      const ms = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : 0);
+      return s.docs.map((d) => { const x = d.data() || {}; return { id: d.id, token: x.token, createdAtMs: ms(x.createdAt), seenAtMs: ms(x.seenAt) || ms(x.lastSeen) }; });
     },
+    // the person's own switch (hub_groups/<gid>/reads/<person>.muted); the Admin SDK reads it, nobody else can
+    async isMuted(gid, u) { const s = await db.collection('hub_groups').doc(gid).collection('reads').doc(u).get(); return s.exists && (s.data() || {}).muted === true; },
     async deleteToken(u, id) { await db.collection('hub_devices').doc(u).collection('tokens').doc(id).delete(); },
     async sendMulticast(tokens, data) {
       const r = await admin.messaging().sendEachForMulticast({ tokens, data, webpush: { headers: { Urgency: 'high', TTL: '3600' } } });

@@ -87,6 +87,18 @@ const expect = (c, m) => { if (!c) throw new Error(m || 'expectation failed'); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn, ms, what) { const t0 = Date.now(); let l; while (Date.now() - t0 < (ms || 3000)) { try { l = await fn(); if (l) return l; } catch (e) { l = e; } await sleep(40); } throw new Error('timed out (' + (ms || 3000) + 'ms): ' + what + (l && l.message ? ' ' + l.message : '')); }
 
+const FAKES = () => {   // the FAKE media service (private photos: a message carries a reference; the screen asks for a short-lived link) and the FAKE messaging layer
+    const svg = n => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#b9c2cf"/><circle cx="80" cy="60" r="28" fill="#eef1f5"/><text x="8" y="14" font-size="9">' + n + '</text></svg>');
+    window.__resolves = 0; window.__mediaFail = false; window.__uploads = []; window.__notified = []; window.__permAsked = 0; window.__perm = 'default';
+    hubdbSetUploader(async (f, ctx) => { const ref = 'hubmedia:hub/' + 'ab'.repeat(30) + String(window.__uploads.length).padStart(4, '0') + (/heic|heif/.test(f.type) ? '.heic' : '.png'); window.__uploads.push({ gid: ctx && ctx.gid, name: f.name }); return { url: ref, name: f.name, size: f.size, type: f.type }; });
+    window.__downloads = [];
+    hubdbSetResolver(async (att, o) => { window.__resolves++; if (window.__mediaFail) throw new Error('fake: unavailable'); if (o && o.download) window.__downloads.push(att.url); if (/\.heic$/.test(att.url) && !(o && o.download)) return { url: 'data:image/heic;base64,AAAAGGZ0eXBoZWljAAAAAG1pZjE=', expiresAt: Date.now() + 600000 }; return { url: svg(window.__resolves), expiresAt: Date.now() + 600000 }; });
+    window.__hubpushFake = {
+      messaging: { supported: async () => true, getToken: async () => 'fake-fcm-token-' + session.u + '-0123456789abcdef', deleteToken: async () => { localStorage.setItem('__fcm_deleted', '1'); } },
+      perm: { get: () => window.__perm, request: async () => { window.__permAsked++; window.__perm = 'granted'; return 'granted'; } },
+      notify: (gid, mid) => { window.__notified.push(gid + '/' + mid); },
+    };
+  };
 async function person(base, user, vp, h, theme) {
   const touch = vp === 360;
   const iso = await launch({ viewport: { width: vp, height: h }, contextOptions: touch ? { hasTouch: true, isMobile: true, deviceScaleFactor: 1 } : { deviceScaleFactor: 1 } });
@@ -101,17 +113,7 @@ async function person(base, user, vp, h, theme) {
   await page.waitForFunction(u => typeof session !== 'undefined' && session && session.u === u && !!document.getElementById('main-content'), user, { timeout: 25000 });
   await page.waitForTimeout(1000);
   await page.evaluate(u => { HUB_PILOT_USERS.push(u); KIT_PILOT_USERS.push(u); }, user);
-  await page.evaluate(() => {   // the FAKE media service (private photos: a message carries a reference; the screen asks for a short-lived link) and the FAKE messaging layer
-    const svg = n => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#b9c2cf"/><circle cx="80" cy="60" r="28" fill="#eef1f5"/><text x="8" y="14" font-size="9">' + n + '</text></svg>');
-    window.__resolves = 0; window.__mediaFail = false; window.__uploads = []; window.__notified = []; window.__permAsked = 0; window.__perm = 'default';
-    hubdbSetUploader(async (f, ctx) => { const ref = 'hubmedia:hub/' + 'ab'.repeat(30) + String(window.__uploads.length).padStart(4, '0') + '.png'; window.__uploads.push({ gid: ctx && ctx.gid, name: f.name }); return { url: ref, name: f.name, size: f.size, type: f.type }; });
-    hubdbSetResolver(async (att, o) => { window.__resolves++; if (window.__mediaFail) throw new Error('fake: unavailable'); return { url: svg(window.__resolves), expiresAt: Date.now() + 600000 }; });
-    window.__hubpushFake = {
-      messaging: { supported: async () => true, getToken: async () => 'fake-fcm-token-' + session.u + '-0123456789abcdef', deleteToken: async () => { localStorage.setItem('__fcm_deleted', '1'); } },
-      perm: { get: () => window.__perm, request: async () => { window.__permAsked++; window.__perm = 'granted'; return 'granted'; } },
-      notify: (gid, mid) => { window.__notified.push(gid + '/' + mid); },
-    };
-  });
+  await page.evaluate(FAKES);
   return w;
 }
 const open = async w => { await w.page.evaluate(() => showPage('hub')); await w.page.waitForSelector('[data-hub-shell]', { timeout: 15000 }); await w.page.waitForTimeout(500); };
@@ -237,6 +239,75 @@ async function run(base, vp, h, theme) {
       await U.page.evaluate(() => { window.__mediaFail = false; });
       await tap(U.page.locator('[data-testid=hub-att-unavailable]'));
       await until(() => U.page.evaluate(() => { const i = Array.from(document.querySelectorAll('[data-testid=hub-att-image]')).pop(); return !!i && i.complete && i.naturalWidth > 0 && !document.querySelector('[data-testid=hub-att-unavailable]'); }), 4000, 'the retry loaded the picture');
+    });
+    await step('MUTE: Sami mutes Operations from the thread header menu: bell-off icon in the header and the list, stored with his marker, kept after a reload; turning it back on clears it', async () => {
+      const iconsOf = (w) => w.page.evaluate(() => ({ head: !!document.querySelector('[data-testid=hub-muted-icon-head]'), list: !!document.querySelector('[data-group] [data-testid=hub-muted-icon]') }));
+      expect(!(await iconsOf(S)).head, 'icon before muting');
+      await S.page.click('[data-testid=hub-group-menu]');
+      const label = await until(() => S.page.evaluate(() => document.querySelector('[data-testid=hub-mute-toggle]')?.textContent.trim()), 2000, 'the menu item');
+      expect(label === 'Mute alerts for this group', label);
+      await shot(S, 'mute-' + tag + '-menu');
+      await tap(S.page.locator('[data-testid=hub-mute-toggle]'));
+      await until(async () => (await iconsOf(S)).head, 3000, 'the bell-off icon in the header');
+      if (!phone) expect((await iconsOf(S)).list, 'the bell-off icon in the group list');
+      const mk = async () => { const r = await fetch('http://' + FS_HOST + '/v1/projects/' + PROJECT + '/databases/' + HUBDB + '/documents/hub_groups/' + OPS + '/reads/sami', { headers: H }); const j = await r.json(); return j.fields || {}; };
+      await until(async () => (await mk()).muted?.booleanValue === true, 3000, 'muted:true stored with the marker');
+      expect((await mk()).lastRead, 'the read marker was wiped by muting');
+      await shot(S, 'mute-' + tag + '-on');
+      await S.page.click('[data-testid=hub-group-menu]');
+      const l2 = await until(() => S.page.evaluate(() => document.querySelector('[data-testid=hub-mute-toggle]')?.textContent.trim()), 2000, 'the menu item again');
+      expect(l2 === 'Turn alerts back on', l2);
+      await S.page.keyboard.press('Escape');
+      // a reload: the mute is read back from the database
+      await S.page.reload({ waitUntil: 'domcontentloaded' });
+      await S.page.waitForFunction(u => typeof session !== 'undefined' && session && session.u === u && !!document.getElementById('main-content'), 'sami', { timeout: 25000 });
+      await S.page.waitForTimeout(800);
+      await S.page.evaluate(() => { HUB_PILOT_USERS.push('sami'); KIT_PILOT_USERS.push('sami'); });
+      await S.page.evaluate(FAKES); await S.page.evaluate(() => { window.__perm = 'granted'; });   // a reload keeps the phone's permission
+      await open(S); await tab(S, 'groups');
+      await until(() => S.page.evaluate(() => document.querySelectorAll('[data-group]').length === 2), 6000, 'groups after the reload');
+      if (!phone) await until(async () => (await iconsOf(S)).list, 4000, 'the list icon after the reload');
+      else { await S.page.click('[data-group=' + OPS + ']'); await until(async () => (await iconsOf(S)).head, 4000, 'the header icon after the reload'); }
+      await shot(S, 'mute-' + tag + '-after-reload');
+      if (!phone) await S.page.click('[data-group=' + OPS + ']');
+      await S.page.click('[data-testid=hub-group-menu]');
+      await tap(S.page.locator('[data-testid=hub-mute-toggle]'));
+      await until(async () => !(await iconsOf(S)).head, 3000, 'icon gone after turning alerts back on');
+      await until(async () => (await mk()).muted?.booleanValue === false, 3000, 'muted:false stored');
+      await until(() => hasText(S.page, 'Batch three is packed (70)'), 6000, 'the chat is still there after muting and unmuting');
+    });
+    await step('HEIC: a HEIC the browser can decode becomes a JPEG (name .jpg, at most 2560 on the long side); one it cannot decode is uploaded as it is and shown as "Photo saved. Preview not available in this browser." with a Download action', async () => {
+      const conv = await S.page.evaluate(async () => {
+        const mkPng = async (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.fillStyle = '#c0c8d4'; x.fillRect(0, 0, w, h); x.fillStyle = '#334'; x.fillRect(0, 0, w / 2, h / 4); return new Promise(r => c.toBlob(r, 'image/png')); };
+        const env = { createImageBitmap: createImageBitmap.bind(window), canvas: (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }, File };
+        const out = {};
+        let b = await mkPng(120, 80);
+        const small = await hubmediaToJpeg(new File([b], 'IMG_0001.HEIC', { type: 'image/heic' }), env);
+        const bm = small && await createImageBitmap(small);
+        out.small = small && { name: small.name, type: small.type, size: small.size > 0, w: bm.width, h: bm.height };
+        b = await mkPng(3200, 2400);
+        const big = await hubmediaToJpeg(new File([b], 'big.heif', { type: '' }), env);
+        const bb = big && await createImageBitmap(big);
+        out.big = big && { name: big.name, type: big.type, w: bb.width, h: bb.height };
+        out.bad = await hubmediaToJpeg(new File([new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 104, 101, 105, 99])], 'IMG_0002.HEIC', { type: 'image/heic' }), env);
+        return out;
+      });
+      expect(conv.small && conv.small.name === 'IMG_0001.jpg' && conv.small.type === 'image/jpeg' && conv.small.size && conv.small.w === 120 && conv.small.h === 80, JSON.stringify(conv.small));
+      expect(conv.big && conv.big.name === 'big.jpg' && conv.big.w === 2560 && conv.big.h === 1920, JSON.stringify(conv.big));
+      expect(conv.bad === null, 'a file this browser cannot decode must give null, got ' + JSON.stringify(conv.bad));
+      await S.page.setInputFiles('[data-testid=hub-photo-input]', { name: 'IMG_0002.HEIC', mimeType: 'image/heic', buffer: Buffer.from([0, 0, 0, 24, 102, 116, 121, 112, 104, 101, 105, 99]) });
+      await until(() => S.page.evaluate(() => !!document.querySelector('[data-testid=hub-picked]')), 2000, 'picked chip');
+      await S.page.locator('textarea[aria-label^="Message"]').fill('Photo from an iPhone');
+      await S.page.click('button[aria-label=Send]');
+      const t = await until(() => U.page.evaluate(() => document.querySelector('[data-testid=hub-att-nopreview]')?.textContent), 6000, 'the calm tile on Umair');
+      expect(/Photo saved\. Preview not available in this browser\./.test(t) && /Download/.test(t), t);
+      expect(!(await U.page.evaluate(() => !!document.querySelector('[data-testid=hub-att-unavailable]'))), 'the broken-image state showed');
+      const col = await U.page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=hub-att-nopreview]')).color); expect(!/rgb\(2[0-9]{2}, [0-9]{1,2}, [0-9]{1,2}\)/.test(col), 'reddish text ' + col);
+      await showAtt(U, '[data-testid=hub-att-nopreview]'); await shot(U, 'heic-' + tag + '-tile');
+      const pop = U.page.context().waitForEvent('page', { timeout: 4000 }).catch(() => null);
+      await tap(U.page.locator('[data-testid=hub-att-download]'));
+      await until(() => U.page.evaluate(() => window.__downloads.length === 1), 3000, 'Download asked for a fresh link with download:true');
+      const pg = await pop; if (pg) await pg.close().catch(() => {});
     });
     await step('edit: Sami edits his message; Umair sees "edited"', async () => {
       await tap(pick(S, 'Order 48213 is packed'));

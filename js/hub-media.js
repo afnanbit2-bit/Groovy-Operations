@@ -6,10 +6,44 @@
 
    hubmediaClient(deps) is the whole logic with every outside thing handed in (the tests give fakes; hubmediaForPage gives the real ones):
      deps = { getToken(): Promise<string>, post(url, jsonBody, token): Promise<{status, json}>, upload(url, fields, file): Promise<json>, now(), blobUrl(file), fn }
+   deps.convert(file) -> Promise<File|null> (optional): HEIC/HEIF -> JPEG; null = cannot be decoded here, the original is uploaded.
    upload(file, {gid}) -> {url: <ref>, name, size, type}   resolve({url: ref, gid, mid}, {fresh}) -> {url, expiresAt|null}
    Resolved links are kept per page visit and reused until a minute before they expire; the uploader's own device shows its local copy at once. */
 const HUBMEDIA_FN = '/.netlify/functions/hub-media';
 const HUBMEDIA_REF = /^hubmedia:hub\/[0-9a-f]{64}\.(jpg|png|webp|heic|heif|pdf)$/;
+
+const HUBMEDIA_MAX_SIDE = 2560;      // a converted iPhone photo is scaled to at most this on its longest side
+const HUBMEDIA_JPEG_QUALITY = 0.85;
+
+/* iPhone pictures come as HEIC/HEIF, which most browsers cannot show. By type or by file name. */
+function hubmediaIsHeic(f) {
+  if (!f) return false;
+  const t = String(f.type || '').toLowerCase();
+  return t === 'image/heic' || t === 'image/heif' || /\.(heic|heif)$/i.test(String(f.name || ''));
+}
+function hubmediaJpegName(name) { const n = String(name || 'photo'); return (/\.(heic|heif)$/i.test(n) ? n.replace(/\.(heic|heif)$/i, '') : n) + '.jpg'; }
+
+/* HEIC/HEIF -> JPEG in the browser, when the browser can decode it (Safari can; Chrome/Firefox usually cannot): createImageBitmap with the EXIF orientation applied,
+   drawn on a canvas at most 2560 px on the long side, JPEG quality 0.85. Returns a File named like the original with .jpg, or NULL when it cannot be decoded (the
+   caller then uploads the original, which hub-media accepts, and the picture is shown as a download tile). env = { createImageBitmap, canvas(w,h) -> { getContext('2d'), toBlob(cb, type, q) }, File }. Never throws. */
+async function hubmediaToJpeg(file, env) {
+  try {
+    if (!env || typeof env.createImageBitmap !== 'function' || typeof env.canvas !== 'function') return null;
+    const bmp = await env.createImageBitmap(file, { imageOrientation: 'from-image' });
+    if (!bmp || !(bmp.width > 0) || !(bmp.height > 0)) return null;
+    const k = Math.min(1, HUBMEDIA_MAX_SIDE / Math.max(bmp.width, bmp.height));
+    const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+    const cv = env.canvas(w, h);
+    const cx = cv.getContext('2d');
+    if (!cx) return null;
+    cx.drawImage(bmp, 0, 0, w, h);
+    if (typeof bmp.close === 'function') { try { bmp.close(); } catch (e) { /* already closed */ } }
+    const blob = await new Promise((ok) => { try { cv.toBlob((b) => ok(b), 'image/jpeg', HUBMEDIA_JPEG_QUALITY); } catch (e) { ok(null); } });
+    if (!blob || !(blob.size > 0)) return null;
+    const F = env.File || (typeof File !== 'undefined' ? File : null);
+    return F ? new F([blob], hubmediaJpegName(file.name), { type: 'image/jpeg', lastModified: file.lastModified || Date.now() }) : null;
+  } catch (e) { return null; }
+}
 
 function hubmediaIsRef(u) { return typeof u === 'string' && u.indexOf('hubmedia:') === 0; }
 
@@ -32,6 +66,7 @@ function hubmediaClient(deps) {
     async upload(file, opts) {
       const gid = opts && opts.gid;
       if (!file) throw new Error('No file.');
+      if (hubmediaIsHeic(file) && deps.convert) { const j = await deps.convert(file); if (j) file = j; }   // null = this browser cannot decode it: the original goes up as it is
       const s = await ask({ action: 'sign', gid, file: { name: file.name, type: file.type, size: file.size } });
       if (!HUBMEDIA_REF.test(String(s.ref || '')) || !s.fields || !/^https:\/\/api\.cloudinary\.com\//.test(String(s.uploadUrl || ''))) throw new Error('The photo server gave an answer that cannot be used.');
       let res;
@@ -85,6 +120,11 @@ function hubmediaForPage() {
       return r.json();
     },
     blobUrl: (f) => URL.createObjectURL(f),
+    convert: (f) => hubmediaToJpeg(f, {
+      createImageBitmap: typeof createImageBitmap === 'function' ? createImageBitmap.bind(window) : null,
+      canvas: (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; },
+      File,
+    }),
   });
 }
 
@@ -93,4 +133,4 @@ function hubmediaShared() { if (!_hubmediaPage) _hubmediaPage = hubmediaForPage(
 /* What js/hub.js hands the screen: the resolver for a message's photo. Null when the page cannot do it. */
 function hubmediaResolve(att, opts) { const c = hubmediaShared(); return c ? c.resolve(att, opts) : Promise.reject(new Error('Photos are not available here.')); }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { hubmediaClient, hubmediaIsRef, HUBMEDIA_REF, HUBMEDIA_FN };
+if (typeof module !== 'undefined' && module.exports) module.exports = { hubmediaClient, hubmediaToJpeg, hubmediaIsHeic, hubmediaJpegName, HUBMEDIA_MAX_SIDE, hubmediaIsRef, HUBMEDIA_REF, HUBMEDIA_FN };
