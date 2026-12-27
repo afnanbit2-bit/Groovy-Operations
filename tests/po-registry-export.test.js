@@ -28,11 +28,11 @@ function app(o){
 }
 async function checks(o){
   const out={};
-  {const a=app(o);a.run('_porState.view="cancelled";window.porExportXlsx();');const x=a.run('__x');
+  {const a=app(o);a.run('_porState.tab="old";_porState.view="cancelled";window.porExportXlsx();');const x=a.run('__x');
     out['the Excel holds the filtered rows only (Cancelled: 1)']=Array.isArray(x[0])&&x[0].length===2&&x[0][1][0]==='PO-130';
-    out['a cut not recorded is an empty cell, never 0']=Array.isArray(x[0])&&x[0][1][9]==='';
-    out['the file is named for the view']=/^PO-registry-cancelled-\d{4}-\d{2}-\d{2}\.xlsx$/.test(String(x[1]));}
-  {const a=app(o);a.run('_porState.view="active";window.porExportPdf();');const d=a.run('__pd')[0];
+    out['a cut not recorded is an empty cell, never 0']=Array.isArray(x[0])&&x[0][1][11]==='';
+    out['the file is named for the view']=/^PO-registry-old-pos-cancelled-\d{4}-\d{2}-\d{2}\.xlsx$/.test(String(x[1]));}
+  {const a=app(o);a.run('_porState.tab="old";_porState.view="active";window.porExportPdf();');const d=a.run('__pd')[0];
     out['the PDF goes through the print engine generic variant with the filtered rows']=!!d&&d.type==='generic'&&/PO-101/.test(d.data.bodyHtml)&&!/PO-130/.test(d.data.bodyHtml);}
   {const a=app(o);a.run('location.hash="#po=125";');await a.run('window.startApp()');
     out['#po=125 opens PO-125']=J(a.run('__open'))===J(['PO-125']);}
@@ -45,11 +45,11 @@ async function checks(o){
 module.exports=async function(){
   const s=suite('po-registry-export');
   const ck=await checks();Object.keys(ck).forEach(k=>s.ok(k,ck[k]===true));
-  {const a=app();a.run('window.porExportXlsx();');s.eq('the header row',J(a.run('__x')[0][0]),J(['PO','Code','Name','Stage','Age (days)','Age','Fabric issued','Cutting master','Ordered','Cut','Received','Needs attention','On hold','Season','Created by','Created']));}
+  {const a=app();a.run('_porState.tab="old";window.porExportXlsx();');s.eq('the header row',J(a.run('__x')[0][0]),J(['PO','Code','Name','Mile','Days in mile','Stuck','What we know','Priority','Due','On hold','Ordered','Cut','QC received','Fabric issued','Cutting master','Needs attention','Season','Created by','Created']));}
   s.ok('no jsPDF call in the file',!/new jsPDF|window\.jspdf|\bjsPDF\(/.test(SRC.reg));
   s.section('deliberate reverts');
   const REV=[
-    ['export every PO','the Excel holds the filtered rows only (Cancelled: 1)',"function _porCurrentRows(){return _porRows(porBuild());}","function _porCurrentRows(){return porBuild().rows;}"],
+    ['export every PO','the Excel holds the filtered rows only (Cancelled: 1)',"  const r=_porRows(porBuild());\n  return(_porState","  const r=porBuild();\n  return(_porState"],
     ['0 for not recorded','a cut not recorded is an empty cell, never 0',"const v=function(x){return typeof x==='number'&&isFinite(x)?x:'';};","const v=function(x){return typeof x==='number'&&isFinite(x)?x:0;};"],
     ['the id not normalised','#po=125 opens PO-125',"return m?porKey(m[1]):null;}","return m?m[1]:null;}"],
     ['the packing gate dropped','Faizan (packing) is not opened a PO by link',"  if(porRestricted()||typeof session==='undefined'||!session)return false;\n","  if(typeof session==='undefined'||!session)return false;\n"]

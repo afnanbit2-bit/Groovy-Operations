@@ -236,3 +236,15 @@ The form: `js/po-new.js` (prefix `pon`, look in `css/workbench.css`; its rules w
 - The jobs come from `vgpJobs(po)` (js/vendor-pass.js): `po.jobs` when it has rows, else `po.work` in the order printing, embroidery, sublimation. Garment dye is not one. Nothing is written on the PO: a vendor pass is found by its `poId`. Later vendors: docs/claude/gate-pass.md, "Gate pass for an outside vendor".
 - js/scan-box.js (`scbBox`) is the one scanner box: used by the roll box of data entry and by "Scan or type PO number" in Today's Cutting (`phkScanGo`, PC only). The next sections (stitching, QC) should use it too; its header shows how.
 - The live PO print (flow:2 only) has the same CODE128 PO barcode as the draft sheet, in the header, and one "Outside work" line per job (`poPrintOutside`).
+
+## PO Registry as a tracking hub (27 Dec 2026, cache v538)
+
+Page `po-registry`: **Live** (the chain), **Old POs** (today's list with views, sort and group) and **Cutting / Issue Registry** (unchanged). One search box looks in both lists. Numbers are read by everyone who has the page; "Where is it now?" is for afnan, ammar and mustafa.
+
+- **`js/por-core.js` holds the rules** (pure, `require` works in node). `porFull(po,idx,{now})` gives `mile`, `days`, `stuck` ('' | 'stuck' | 'waiting'), `live`, `visits`. `porVisits` is the way of the PO: made, cutting, cut, then what was recorded, in the order of `at` (QC start, QC receipts that are not voided, `po.moves`). The same place again is one visit; a newer receipt does not restart its days; a person's later word corrects the day.
+- **Why not `currentStage`:** make-live sends every cut PO to `qc`, so the stage cannot say where the pieces are. QC, Kashif's queue and Inventory Intel still use it; the hub never writes it.
+- **`po.moves`** (on the PO, only added to): `{to, day:'YYYY-MM-DD', at, by, byName}`, `to` = printing, embroidery, stitching, dye, qc or done. Written only by `potSave` (`js/po-track.js`) in one transaction with a history row `po_moved`. It refuses: a cancelled or closed PO, a draft, a new-style PO not cut yet, a future day, a day before the cut, a screen that is behind (it shows the newer word first), no internet.
+- **Limits** are the constants `POR_STUCK` (4 days, garment dye 10, draft 7) and `POR_OLD_FROM` (13 Dec 2026).
+- **Order:** Live with no filter opens with "Stuck now" (Urgent, High, then longest); the mile groups hold the rest, no PO twice.
+- **The PO page** starts with the track (`porSteps`): done, now, "Nobody told", to come. An old-style PO keeps its stage list, with its buttons, under "Old stage list".
+- Tests: `tests/po-miles.test.js`, `tests/po-track.test.js`, `tests/po-registry*.test.js`; the real commits against the rules: `tests/rules-emulator-poflow.js`.

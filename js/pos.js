@@ -307,27 +307,19 @@ function poFullyReceived(po){
 }
 
 // ── Registry ──
-let _poRegTab='orders';
+let _poRegTab='live';
+const _PO_REG_TABS=[['live','Live'],['old','Old POs'],['cutting','Cutting / Issue Registry']];
 function renderRegistry(){
-  const reservedCount=allPOs.filter(p=>poStatusOf(p)===PO_STATUS.RESERVED).length;
-  // A cancelled PO stays in the list (with its chip) but is not a live order,
-  // so it is counted apart from the pipeline figure.
-  const cancelledCount=allPOs.filter(p=>poStatusOf(p)===_PO_CANCELLED).length;
-  const liveCount=allPOs.length-cancelledCount;
-  const sub=`${liveCount} production order${liveCount!==1?'s':''}${reservedCount?` · <span style="color:var(--accent-warning);font-weight:600">${reservedCount} reserved</span>`:''}${cancelledCount?` · <span style="color:var(--accent-urgent);font-weight:600">${cancelledCount} cancelled</span>`:''}`;
-  return`<div class="page-head"><div class="page-title">PO Registry</div><div class="page-sub">${sub}</div></div>
-  <div class="gp-tabs">
-    <button class="gp-tab${_poRegTab==='orders'?' active':''}" onclick="window.switchPoRegTab('orders')">Orders</button>
-    <button class="gp-tab${_poRegTab==='cutting'?' active':''}" onclick="window.switchPoRegTab('cutting')">Cutting / Issue Registry</button>
-  </div>
-  <div id="po-reg-tab-content">${_poRegTabContent()}</div>`;
+  const cut=_poRegTab==='cutting',body=_poRegTabContent();
+  return`<div class="wb por-reg${cut?' flat':''}"><div class="wb-page">
+  <div class="por-head"><h1>PO Registry</h1><div class="por-tabs" role="group" aria-label="Which POs">${_PO_REG_TABS.map(([id,label])=>`<button type="button" aria-pressed="${_poRegTab===id}" onclick="window.switchPoRegTab('${id}')">${label}</button>`).join('')}</div></div>
+  ${cut?'':body}</div></div>${cut?`<div class="por-classic">${body}</div>`:''}`;
 }
-// Tab body: the Orders list, or a live mirror of the Fabric Issue Registry
-// (issue-to-production records, with the same overview + tags). See
-// PO_PRODUCTION_FLOW_PLAN.md §4.3.
+// Live and Old: the hub (js/po-registry.js). Cutting: a live mirror of the Fabric Issue Registry
+// (issue-to-production records, with the same overview + tags). See PO_PRODUCTION_FLOW_PLAN.md §4.3.
 function _poRegTabContent(){
   if(_poRegTab==='cutting')return typeof renderFabricIssueRegistry==='function'?renderFabricIssueRegistry():'<div class="empty" style="padding:24px">Fabric Issue Registry unavailable.</div>';
-  if(typeof porRegistryHTML==='function'){try{return porRegistryHTML();}catch(e){console.warn('[pos] the PO Registry body failed, drawing the old list:',e);}}
+  if(typeof porRegistryHTML==='function'){try{return porRegistryHTML(_poRegTab);}catch(e){console.warn('[pos] the PO Registry body failed, drawing the old list:',e);}}
   return _poRegOrdersHTML();
 }
 function _poRegOrdersHTML(){
@@ -341,7 +333,7 @@ function _poRegOrdersHTML(){
   </div>
   <div id="po-list-wrap">${allPOs.length?allPOs.map(p=>poRowHTML(p)).join(''):'<div class="empty">No POs yet.</div>'}</div>`;
 }
-window.switchPoRegTab=function(tab){_poRegTab=tab;const m=document.getElementById('main-content');if(m)m.innerHTML=renderRegistry();};
+window.switchPoRegTab=function(tab){_poRegTab=tab;const m=document.getElementById('main-content');if(m)m.innerHTML=renderRegistry();window.scrollTo?.(0,0);};
 window.filterPOs=function(q){const f=allPOs.filter(p=>!q||[p.name,p.id,p.code,p.fabric].some(v=>(v||'').toLowerCase().includes(q.toLowerCase())));document.getElementById('po-list-wrap').innerHTML=f.length?f.map(p=>poRowHTML(p)).join(''):'<div class="empty">No results.</div>';};
 window.filterStage=function(s){const f=!s?allPOs:(s==='reserved'?allPOs.filter(p=>poStatusOf(p)===PO_STATUS.RESERVED):s==='cancelled'?allPOs.filter(p=>poStatusOf(p)===_PO_CANCELLED):allPOs.filter(p=>p.currentStage===s));document.getElementById('po-list-wrap').innerHTML=f.length?f.map(p=>poRowHTML(p)).join(''):'<div class="empty">No results.</div>';};
 

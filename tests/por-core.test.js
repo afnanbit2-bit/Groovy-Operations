@@ -84,7 +84,6 @@ module.exports=async function(){
     s.eq('stage cutting',a.stage,'cutting');
     s.eq('20 Aug -> 15 Oct = 11 + 30 + 15 = 56 days since release',a.age.words,'56 days since release');
     s.eq('needs: fabric not issued (56 >= 7) and stuck (56 >= 7)',J(a.needs),J(['no_fabric','stuck']));
-    s.eq('progress: created + released = 2 of 7',a.progress.done+'/'+a.progress.of,'2/7');
     s.eq('cut not recorded is null, never 0',a.cut,null);
     s.eq('received not recorded is null',a.received,null);
     s.ok('a process gate pass (not fabric) is not counted as fabric',a.fabric.state==='none');
@@ -94,7 +93,6 @@ module.exports=async function(){
     s.eq('stage reserved',b.stage,'reserved');
     s.eq('10 Aug -> 15 Oct = 21 + 30 + 15 = 66 days, never released',b.age.words,'created 66 days ago · not released');
     s.eq('needs nothing (reserved is never stuck or short of fabric)',J(b.needs),'[]');
-    s.eq('progress: created only',b.progress.done,1);
 
     s.section('PO-125: stitching, cut 119 of 120, two passes in two spellings, on hold'+tag);
     const c=byId(m,'PO-125');
@@ -105,7 +103,6 @@ module.exports=async function(){
     s.eq('fabric weight 40.1 + 6 = 46.1',c.fabric.weight,46.1);
     s.eq('entered stitching when bundling was done (14 Sep): 16 + 15 = 31 days',c.age.words,'31 days at stitching');
     s.eq('needs: on hold only (a hold takes it out of stuck)',J(c.needs),J(['hold']));
-    s.eq('progress: created, released, fabric, cut, bundled = 5 of 7',c.progress.done,5);
     s.eq('the hold reason is carried',c.mark.hold.reason,'waiting for rib');
 
     s.section('PO-152: releasedAt is a NUMBER; fabric issued 13 Oct; qty 100 but sizes add to 90'+tag);

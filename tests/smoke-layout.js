@@ -850,7 +850,7 @@ async function _phrFragment(o){
 }
 
 
-// PO Registry fragments (RG3/RG4): the REAL js/shared.js + js/pos.js + ph-core + por-core + po-registry, a hand fixture.
+// PO Registry fragments: the REAL js/shared.js + js/pos.js + ph-core + po-flow + por-core + po-registry + po-track, a hand fixture. Drawn on the Old tab (o.live: the hub).
 function _porFragment(o){
   const DAY=86400000,NOW=Date.parse('2026-10-15T12:00:00+05:00');
   const mk=(n,over)=>Object.assign({fbKey:'PO-'+n,id:'PO-'+n,name:'Tee '+n,code:'GST'+n,fabric:'Single Jersey 180',createdBy:'Mustafa',ts:NOW-(n-100)*DAY,
@@ -867,11 +867,16 @@ function _porFragment(o){
     mk(170,{currentStage:'completed',stages:{qc:{done:true,doneAt:'2026-10-10T06:00:00.000Z'}}})
   ];
   const passes=[{id:'GP-312',gpType:'fabric',poId:'125',date:'2026-09-07',cutMaster:'Alam',totalWeight:40.1},{id:'GP-315',gpType:'fabric',poId:'152',date:'2026-10-13',cutMaster:'Hassan Ahmed Khan'}];
-  const app=loadApp({files:['js/shared.js','js/pos.js','js/ph-core.js','js/por-core.js','js/po-registry.js'],currentPage:'po-registry',
+  if(o.live)pos.push(
+    mk(181,{flow:2,poStatus:'reserved',currentStage:null,releasedAt:null,ts:Date.now()-9*DAY,createdAt:null,name:'Draft Tee With A Rather Long Article Name That Has To Wrap',priority:'urgent',sheetVersion:1,oversell:true,dueDate:'2026-10-01'}),
+    mk(182,{flow:2,currentStage:'qc',cutAt:new Date(Date.now()-6*DAY).toISOString(),cutQty:{S:20,M:41},stages:{cutting:{done:true}}}),
+    mk(183,{flow:2,currentStage:'qc',cutAt:new Date(Date.now()-9*DAY).toISOString(),cutQty:{S:20,M:41},stages:{cutting:{done:true}},moves:[{to:'dye',day:new Date(Date.now()-2*DAY).toISOString().slice(0,10),at:Date.now()-2*DAY,by:'ammar',byName:'Ammar'}]}));
+  const app=loadApp({files:['js/shared.js','js/pos.js','js/ph-core.js','js/po-flow.js','js/por-core.js','js/po-registry.js','js/ph-write.js','js/po-track.js'],currentPage:'po-registry',
     session:{u:'afnan',name:'Afnan',role:'owner',canPO:true}});
-  app.run('session='+JSON.stringify({u:'afnan',name:'Afnan',role:'owner',canPO:true}));
+  app.run('session='+JSON.stringify({u:'afnan',name:'Afnan',role:'owner',canPO:true})+';_poRegTab='+JSON.stringify(o.live?'live':'old')+';');
   app.run('loadData=async function(){};');
   app.run(fs.readFileSync(path.join(ROOT,'js/gatepass.js'),'utf8').match(/function _gpEsc\(s\)\{[^\n]*\}/)[0]);
+  if(o.live)app.run('_porState.ticks={"PO-182":1};');
   app.run('allPOs='+JSON.stringify(o.empty?[]:pos)+';allPasses='+JSON.stringify(passes)+';_posLoadAt='+NOW+';_posLoadFailed='+JSON.stringify(o.failed?['pos']:[])+';');
   app.run('phCanSee=function(){return true;};phLoadStage=function(){return Promise.resolve({ok:true});};phGet=function(s){return s==="marks"?{ok:true,rows:[{fbKey:"PO-140",marks:{hold:{reason:"waiting for rib"},priority:"urgent"}}]}:{ok:true,rows:[]};};');
   if(o.acts)app.run('window.generatePOPdf=function(){};_porActOpen='+JSON.stringify(o.acts)+';');
@@ -882,6 +887,7 @@ function _porFragment(o){
   }
   let html=app.run('renderRegistry()');
   if(o.failed){app.run('_posLoadFailed=[];allPOs=[];');html+='<hr>'+app.run('porRegistryHTML()');}
+  html=html.replace('<div id="por-pick">','<div id="por-pick" style="position:static">');   // sticky: here it would cover the row scrolled under it (the documented false hit)
   return Promise.resolve(html);
 }
 // PO flow redesign, Phase 2 (flow:2 readers): the REAL js/shared.js + pos.js + po-print.js + por-core + po-registry + ph-core + po-flow over a hand fixture of
@@ -916,12 +922,11 @@ function _poflFragment(kind){
   const need=(html,list,what)=>{list.forEach(function(re){if(!re.test(html))throw new Error('po flow fragment ('+what+'): the markup lacks '+re+' so it would measure nothing');});return html;};
   const app=_poflApp();
   if(kind==='rows'){
-    app.run('_porState.view="all";_porState.group="stage";');
     let html=app.run('renderRegistry()');
     // the opened actions of a draft (entry item switched off WITH its reason) and of an in-progress PO, drawn under their own rows
     const acts=['PO-201','PO-204'].map(function(id){return app.run('porActionsHTML(Object.assign(porFacts(allPOs.filter(function(p){return p.id==="'+id+'";})[0],porIndexCached({passes:[],marks:[],jobs:[]}),{now:Date.now()}),{}))');}).join('<hr>');
-    html+='<hr>'+acts+'<hr>'+app.run('(function(){_porState.view="stale_drafts";return renderRegistry();})()');
-    return Promise.resolve(need(html,[/>Draft</,/>In progress</,/data-flow-chip="Overdue"/,/data-flow-chip="On hold"/,/Live · (Bundling|Final QC)/,/Cancelled/,/pofl-gated/,/Data entry screen not available yet/,/Drafts waiting over a week/,/data entry not started/,/por-st-draft/,/por-st-inprog/],'rows'));
+    html+='<hr>'+acts+'<hr>'+app.run('(function(){_poRegTab="old";_porState.view="all";_porState.group="none";return renderRegistry();})()');
+    return Promise.resolve(need(html,[/>Draft</,/>Cutting</,/>Entry late</,/On hold: waiting for the trims/,/Cut, place not told/,/Cancelled/,/pofl-gated/,/Data entry screen not available yet/,/Waiting long/,/Waiting for cutting/,/por-mile/],'rows'));
   }
   if(kind==='print'){
     const out=['PO-201','PO-203','PO-205','PO-301'].map(function(id){app.run('viewingPO='+JSON.stringify(id)+';renderDetailPage();');return app.el('main-content').innerHTML;});
@@ -3005,6 +3010,7 @@ const FRAGMENTS={
   // Recipe Embroidery Codes: the edit-form rows (code/candle/shade/position/
   // note, remove button) and the worker card's list, with long values.
   // PO Registry (js/po-registry.js, RG3): the real body through the real js/pos.js renderRegistry() hand-over, over a hand fixture.
+  'po registry — Live: the chain, stuck, drafts waiting, one picked':()=>_porFragment({live:true}),
   'po registry — the list (Active, long name, on hold, qty mismatch, no fabric)':()=>_porFragment({}),
   'po registry — grouped by stage with a collapsed reserved group':()=>_porFragment({group:'stage'}),
   'po registry — failed read and empty':()=>_porFragment({failed:true}),
@@ -5660,6 +5666,7 @@ function textOfOwn(el){
 // collapsible form in this app (the delay-reason textarea, the QC defect
 // rows) reported as zero-size invisible text. Walk up instead.
 function hiddenEl(el){
+  if(!el.checkVisibility())return true;   // inside a closed <details>: it has a box, nobody sees it
   for(let n=el;n&&n.id!=='main-content';n=n.parentElement){
     const s=getComputedStyle(n);
     if(s.display==='none'||s.visibility==='hidden')return true;
@@ -6122,7 +6129,7 @@ document.querySelectorAll('[data-fit]').forEach(e=>{const y=e.scrollHeight-e.cli
       }
       return res.end(`<!doctype html><html><head>
 <script>document.documentElement.setAttribute('data-theme',new URL(location).searchParams.get('t')||'light');<\/script>
-<link rel="stylesheet" href="/css/main.css"></head><body>
+<link rel="stylesheet" href="/css/main.css"><link rel="stylesheet" href="/css/workbench.css"></head><body>
 <div id="main-content" style="padding:18px 16px">${c.html}</div>
 <pre id="__out">running</pre>
 <script>${PROBE}<\/script></body></html>`);
