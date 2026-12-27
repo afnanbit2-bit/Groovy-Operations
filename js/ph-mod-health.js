@@ -158,7 +158,7 @@ function phhBuildModel(inp){
     if(n==='bundles'&&Array.isArray(I.bundles)&&I.bundlesTruncated===true)return'bundles (list cut at its limit, not complete)';
     return n;
   };
-  const M={legacy:phLegacyCount(I0.pos),avail:avail,checks:[],total:0,anyUnavailable:false,counts:{pos:posOk?I.pos.length:null,fabricPasses:passOk?I.passes.filter(_phhIsFabric).length:null},qc:null};
+  const M={avail:avail,checks:[],total:0,anyUnavailable:false,counts:{pos:posOk?I.pos.length:null,fabricPasses:passOk?I.passes.filter(_phhIsFabric).length:null},qc:null};
   if(qcOn){const lv=phhQcLiveDay(reconOk?I.recon:null);M.qc={liveDay:lv.day,liveSource:lv.source,beforeQcOps:0,undated:0};}
   const pidx=passOk?phhPassIndex(I.passes):null;
   const allKeys=new Set(),live=[],cutKeys=new Set();

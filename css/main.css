@@ -6686,9 +6686,9 @@ body.ph-fullscreen.ph-rail-min .ph-tk-label{opacity:0;pointer-events:none;flex:0
 body.ph-fullscreen #bug-report-fab{bottom:20px}
 /* WP10: the title must stay readable. On a narrow phone the role chip (Data entry & cutting) leaves the bar and the title keeps a floor. */
 .ph-tk-title{min-width:96px}
-@media (max-width:480px){.ph-tk-chip{display:none!important}}
+@media (max-width:480px){.ph-tk-chip{display:none!important}.ph-tk-title{font-size:13px}}
 @media (max-width:600px){
-  body.ph-fullscreen .ph-tk-bar{gap:8px;padding:0 10px}
+  body.ph-fullscreen .ph-tk-bar{gap:6px;padding:0 8px}
   .ph-tk-toggle{display:none}
   body.ph-fullscreen .ph-tk-rail,body.ph-fullscreen.ph-rail-min .ph-tk-rail{top:auto;left:0;right:0;bottom:0;width:auto;height:calc(var(--ph-tk-dock) + env(safe-area-inset-bottom));flex-direction:row;gap:4px;padding:6px 8px env(safe-area-inset-bottom);overflow-x:auto;overflow-y:hidden;border-right:none;border-top:1px solid var(--border);transition:none;touch-action:pan-x}
   .ph-tk-item{flex:0 0 auto;width:auto;min-width:76px;min-height:48px;flex-direction:column;justify-content:center;gap:2px;padding:0 10px}

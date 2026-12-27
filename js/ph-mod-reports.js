@@ -172,11 +172,10 @@ function phrBuild(inp){
   const P0=I.pos||{state:'idle'},G=I.passes||{state:'idle'};
   // new-style POs (flow 2) only; the older ones are counted for the honest line
   const P=Object.assign({},P0,{rows:phMonitoredRows(P0.rows)});
-  const legacyN=P0.state==='ok'?phLegacyCount(P0.rows):null;
   const stdOk=!!(I.standards&&I.standards.ok),mstOk=!!(I.masters&&I.masters.ok),setOk=!!(I.settings&&I.settings.ok);
   const m={filters:F,range:range,badRange:F.range.bad,rangeText:_phrRangeText(F),today:today,
     srcState:{pos:P.state||'idle',gatepasses:G.state||'idle',ph_standards:stdOk?'ok':'error',cutting_masters:mstOk?'ok':'error',ph_settings:setOk?'ok':'error'},
-    legacy:legacyN,notices:[],sections:[],counts:{},report:null,members:Object.create(null),poIndex:Object.create(null),masterNames:Object.create(null),
+    notices:[],sections:[],counts:{},report:null,members:Object.create(null),poIndex:Object.create(null),masterNames:Object.create(null),
     exportable:false,loading:false};
   const notice=function(level,text){m.notices.push({level:level,text:text});};
   if(P.state==='loading'||P.state==='idle'||G.state==='loading'||G.state==='idle'){m.loading=true;}

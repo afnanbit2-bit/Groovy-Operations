@@ -1472,3 +1472,14 @@
 - js/po-entry.js (another thread) lists printing, embroidery and dye only: a sublimation PO reads "none" there; needs `poe.w_sublimation` in js/ph-i18n.js, better the list of `po.jobs`.
 - js/stock-calc.js and js/stock-plan-data.js count no making days for sublimation (+3 for the others).
 - js/product-library.js `_PLIB_WORK` has no sublimation yet; New PO works before and after.
+
+## Production Ops made simple (27 Dec 2026, branch claude/project-thread-tx6ecx, cache v549)
+- Goal (Afnan): one Cutting screen; no PO Queue, Today's Cutting, Calendar, Overview; the draft on screen = the printed sheet; reprint with ease.
+- Decision: the sheet on screen is the print engine's own drawing as SVG (`deliver:'svg'`), not a second layout.
+- Decision: `phSaveCutJob` and the draft builders in js/ph-write.js stay (they mirror live rules; rules tests use them); no screen calls them.
+- Decision: a lost answer on make-live is success when the PO is live by the same person from the same revision.
+- Files: js/ph-mod-cutting.js (lists, scan box), js/po-sheet.js (sheet, finished PO, papers), js/po-entry.js (three views, local typing, follow-ups), js/ph-ui.js (tabs, reads per tab), js/print-engine.js (svg), js/ph-i18n.js (English first).
+- Gone: js/ph-mod-queue.js, js/ph-mod-calendar.js, Overview, `po_drafts` read, `phLegacyNote`, `phLegacyCount`. Firestore data untouched.
+- Gotcha: a tab reads only the lists in its `stages`; a new `ctx.get('x')` needs 'x' there or it says "not loaded".
+- Gotcha: the "Make gate pass" button shows only when `window.vgpOpenMake` exists (gate pass session).
+- Details: docs/claude/production-ops.md, first section.

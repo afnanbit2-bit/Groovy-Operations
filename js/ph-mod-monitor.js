@@ -154,16 +154,15 @@ function _phmFinish(t){   // a number and the list behind it must agree; if they
 // -> {now,today,range,settings,tiles:{id:tile},attention:{items,rows,count,…},quality,members,rep}
 function phmBuildModel(inp){
   const I0=_phmObj(inp)?inp:{};
-  // Production Ops monitors new-style POs only (flow 2): everything below sees only those; the older ones are counted for the honest line
+  // Production Ops monitors new-style POs only (flow 2): everything below sees only those
   const I=Object.assign({},I0,{pos:phMonitoredRows(I0.pos)});
-  const legacyN=phLegacyCount(I0.pos);
   const now=typeof I.now==='number'&&isFinite(I.now)?I.now:Date.now();
   const today=phDay(now);
   const rg={from:_phmObj(I.range)&&I.range.from?I.range.from:null,to:_phmObj(I.range)&&I.range.to?I.range.to:null};
   const posOk=Array.isArray(I.pos),jobsOk=Array.isArray(I.jobs);
   const sv=_phmSettingsView(_phmObj(I.settingsRaw)?I.settingsRaw:null,I.errors&&I.errors.ph_settings);
   const S=sv.S,rawS=sv.known?I.settingsRaw:{};
-  const M={legacy:legacyN,now:now,today:today,range:rg,settings:sv,tiles:{},attention:{items:[],rows:[],count:0,unavailable:null,note:''},quality:{cancelled:0,unknown:0,junk:0,truncated:!!I.truncated,jobsTruncated:!!I.jobsTruncated},members:null,rep:null,avail:{pos:posOk,po_cut_jobs:jobsOk,ph_settings:sv.known}};
+  const M={now:now,today:today,range:rg,settings:sv,tiles:{},attention:{items:[],rows:[],count:0,unavailable:null,note:''},quality:{cancelled:0,unknown:0,junk:0,truncated:!!I.truncated,jobsTruncated:!!I.jobsTruncated},members:null,rep:null,avail:{pos:posOk,po_cut_jobs:jobsOk,ph_settings:sv.known}};
   {   // QC reconciliation (QC8): its own model, so a PO read that failed makes the QC lines say so and nothing else moves
     const qi=_phmObj(I.qc)?I.qc:{};
     M.qc=phmQcBuild({now:now,pos:posOk?I.pos:null,recon:qi.recon,lots:qi.lots,loading:qi.loading,errors:qi.errors,truncated:Object.assign({pos:!!I.truncated},_phmObj(qi.truncated)?qi.truncated:{})});
