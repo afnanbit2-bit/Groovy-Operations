@@ -11,7 +11,7 @@ import PAvatar from '@/components/PAvatar.vue'
 import GradeBadge from '@/components/GradeBadge.vue'
 import LoanMonthsSlider from '@/components/LoanMonthsSlider.vue'
 import LoansSelf from '@/components/LoansSelf.vue'
-import { useLoansStore, isCalculated, type LoanRow } from '@/stores/loans'
+import { useLoansStore, isCalculated, loanMonths, type LoanRow } from '@/stores/loans'
 import { useEmployeesStore } from '@/stores/employees'
 import { useActor } from '@/stores/p6'
 import { useToast } from '@/composables'
@@ -48,7 +48,7 @@ const goDisabled = computed(() => {
   if (dlg.value === 'edit') return false
   return ls.isOwner && !!p?.reasons.length && !nf.value.override.trim()
 })
-const pct = (l: LoanRow) => (l.totalMonths ? Math.min(100, Math.round(((l.paymentHistory || []).length / l.totalMonths) * 100)) : 0)
+const pct = (l: LoanRow) => (loanMonths(l) ? Math.min(100, Math.round(((l.paymentHistory || []).length / loanMonths(l)) * 100)) : 0)
 const limits = computed(() => ['P1', 'P2', 'P3', 'P4', 'P5'].map((g) => ({ g, row: (ls.pol.loanTable as Record<string, any>)[g] || {}, disc: (ls.pol.discountLadder as Record<string, number>)?.[g] })))
 const kind = (l: LoanRow) => (isCalculated(l) ? 'calculated loan' : 'legacy loan')
 const hist = (l: LoanRow) => (l.paymentHistory || []).map((h) => ({ period: h.month || h.date || '', ded: pkr(h.amount ?? h.deducted ?? 0), rem: pkr(h.remaining ?? h.remainingBalance ?? 0) }))
@@ -117,9 +117,9 @@ async function approve(l: LoanRow) {
         <article v-for="l in list" :key="l._id" class="sc-ac" :data-loan="l._id">
           <div class="h"><PAvatar :name="l.employeeName || '?'" :size="28" /><b>{{ l.employeeName }}</b><span class="pill" :class="isCalculated(l) ? 'blue' : 'gray'">{{ kind(l) }}</span><span class="sp" /><span class="pill" :class="(THEME[l.status] || ['', 'gray'])[1]">{{ (THEME[l.status] || [l.status])[0] }}</span></div>
           <div><span class="muted" style="font-size: 11px; letter-spacing: 0.1em; font-weight: 700">{{ l.status === 'pending' ? 'TO REPAY' : 'REMAINING' }}</span><div class="sc-big">{{ pkr(l.status === 'pending' ? l.totalAmount || 0 : ls.left(l)) }}</div></div>
-          <div v-if="l.totalMonths" class="prog" role="progressbar" :aria-valuenow="pct(l)" aria-valuemin="0" aria-valuemax="100"><i :style="{ width: pct(l) + '%' }" /></div>
+          <div v-if="loanMonths(l)" class="prog" role="progressbar" :aria-valuenow="pct(l)" aria-valuemin="0" aria-valuemax="100"><i :style="{ width: pct(l) + '%' }" /></div>
           <div class="sc-g2">
-            <span><small>Progress</small>{{ (l.paymentHistory || []).length }} of {{ l.calcMonths || l.totalMonths || '-' }} months</span>
+            <span><small>Progress</small>{{ (l.paymentHistory || []).length }} of {{ loanMonths(l) || '-' }} months</span>
             <span><small>Monthly deduction</small>{{ pkr(l.monthlyDeduction || 0) }}</span>
             <span><small>Start</small>{{ l.startMonth || 'On approval' }}</span>
             <span><small>End</small>{{ l.endMonth || 'On approval' }}</span>

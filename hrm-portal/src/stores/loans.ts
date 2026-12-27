@@ -32,6 +32,8 @@ export interface LoanRow { _id: string; employeeId: string; employeeName?: strin
   rejectReason?: string; removeReason?: string; notes?: string; editedByName?: string; removedFromStatus?: string; createdVia?: string; completedAt?: number }
 type ApproveInput = { loanId?: string; employeeId?: string; amount?: unknown; months?: unknown; reason?: string; expect?: Record<string, unknown> | null; override?: string }
 export interface LoanRequestRow extends LoanRow { requestedAt?: number; rejectedBy?: string; rejectedAt?: number; rejectReason?: string; principal?: number }
+/** The loan's total months as shown everywhere: the calculated months (an owner's terms edit changes these), else the old totalMonths. */
+export const loanMonths = (l: { calcMonths?: unknown; totalMonths?: unknown }) => Number(l.calcMonths) || Number(l.totalMonths) || 0
 export const isCalculated = (l: LoanRow) => !L.ppolIsLegacy(l)
 
 /** Worker-facing refusal: a worker is told to ask HR, never a person's name. */
