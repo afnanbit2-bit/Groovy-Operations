@@ -1092,6 +1092,19 @@ function _hrmMobAppend(mob){
   mob.className=n<5?'cols-'+n:'';   // cols-2/3/4 exist in main.css; five is the default grid
   mob.style.gridTemplateColumns=n>5?'repeat('+n+',1fr)':'';
 }
+// Hub (js/hub.js, typeof-guarded, fails closed): the same two appenders for the role-scoped bars that have no More sheet. Only for a person on the pilot lists.
+function _hubOk(){return typeof hubCanSee==='function'&&hubCanSee()===true;}
+function _hubNavAppend(){
+  const sb=document.getElementById('sidebar');
+  if(sb&&_hubOk()&&String(sb.innerHTML).indexOf('id="nav-hub"')<0)sb.innerHTML+='<div class="nav-item" id="nav-hub" onclick="window.showPage(\'hub\')">Hub</div>';
+}
+function _hubMobAppend(mob){
+  if(!mob||!_hubOk()||String(mob.innerHTML).indexOf('id="mobnav-hub"')>=0)return;
+  mob.innerHTML+=_mobNavBtn('hub','list','Hub',"window.showPage('hub')");
+  const n=(String(mob.innerHTML).match(/class="mob-nav-btn"/g)||[]).length;
+  mob.className=n<5?'cols-'+n:'';
+  mob.style.gridTemplateColumns=n>5?'repeat('+n+',1fr)':'';
+}
 const _HRM_MORE_ITEM={iconName:'people',label:_HRL_LABEL,onClick:'window.closeMobSheet();window.openHRMPortal()'};
 function buildNav(){
   _qaNormalizeSession();
@@ -1120,6 +1133,7 @@ function buildNav(){
       +(typeof olkCanSee==='function'&&olkCanSee()?item('order-lookup','Order Lookup'):'')
       +(_canSeeGatePass()?item('gatepass','Gate Pass'):'')
       +(_canSeeCreativeHub()?item('creative-hub','Milanote'):'');
+    _hubNavAppend();
     _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -1138,6 +1152,7 @@ function buildNav(){
     const sb=document.getElementById('sidebar');
     if(sb)sb.innerHTML=(_canSeeTheBoard()?_tbNavItemHTML(true)
       :'<div class="nav-item on">no pages</div>')+(_canSeeGatePass()?_gpNavItemHTML():'');
+    _hubNavAppend();
     _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -1161,6 +1176,7 @@ function buildNav(){
       +`<div class="nav-item" id="nav-shopify-intel" onclick="window.showPage('shopify-intel')">Inventory</div>`
       +(typeof olkCanSee==='function'&&olkCanSee()?`<div class="nav-item" id="nav-order-lookup" onclick="window.showPage('order-lookup')">Order Lookup</div>`:'')
       +(_canSeeGatePass()?_gpNavItemHTML():'');
+    _hubNavAppend();
     _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -1178,6 +1194,7 @@ function buildNav(){
       <div class="nav-item" id="nav-bstock" onclick="window.showPage('bstock')">B-Stock</div>`)
       +(_canSeeGatePass()?_gpNavItemHTML():'')
       +(!qcdHas&&qcOps?`<div class="nav-item" id="nav-prod-ops" onclick="window.showPage('prod-ops')">QC Ops</div>`:'');
+    _hubNavAppend();
     _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -1356,6 +1373,7 @@ function _renderMobNav(ctx){
                  +_mobNavBtn('fulfillment-log','list','Log',"window.showFulfillTab('log')")
                  +(acc?_mobNavBtn('fulfillment-accounts','money','Accounts',"window.showFulfillTab('accounts')"):'')
                  +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'');
+    _hubMobAppend(mob);
     _hrmMobAppend(mob);
     _updateMobNavActive(currentPage);
     return;
@@ -1409,6 +1427,7 @@ function _renderMobNav(ctx){
                  +_mobNavBtn('tb-lists','list','Lists',"window.showPage('tb-lists')")
                  +_mobNavBtn('tb-inbox','tray','Inbox',"window.showPage('tb-inbox')")
                  +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'');
+    _hubMobAppend(mob);
     _hrmMobAppend(mob);
     _updateMobNavActive(currentPage);
     return;
@@ -1425,6 +1444,7 @@ function _renderMobNav(ctx){
                     :_mobNavBtn('packing','box','Packing',"window.showPage('packing')")+_mobNavBtn('bstock','tray','B-Stock',"window.showPage('bstock')"))
                  +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'')
                  +(!qcd&&qcOps?_mobNavBtn('prod-ops','list','QC Ops',"window.showPage('prod-ops')"):'');
+    _hubMobAppend(mob);
     _hrmMobAppend(mob);
     _updateMobNavActive(currentPage);
     return;
@@ -1461,6 +1481,7 @@ function _renderMobNav(ctx){
   }
   mob.className=cols===3?'cols-3':cols===4?'cols-4':'';
   mob.innerHTML=html;
+  if(isWorker||isViewer)_hubMobAppend(mob);   // their fixed bar has no More sheet (Hub is flagged: nothing is added unless they are on the pilot lists)
   _updateMobNavActive(currentPage);
 }
 
@@ -1541,6 +1562,7 @@ window.openCsrMoreSheet=function(){
   if(typeof olkCanSee==='function'&&olkCanSee())items.push({iconName:'list',label:'Order Lookup',pageId:'order-lookup'});
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'});
+  if(_hubOk())items.push({iconName:'list',label:'Hub',pageId:'hub'});
   if(_canSeeHRM())items.push(_HRM_MORE_ITEM);
   window.openMobSheet('More',items);
 };
@@ -1553,6 +1575,7 @@ window.openFulfillMoreSheet=function(){
   items.push({iconName:'shop',label:'Inventory',pageId:'shopify-intel'});
   if(typeof olkCanSee==='function'&&olkCanSee())items.push({iconName:'list',label:'Order Lookup',pageId:'order-lookup'});
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
+  if(_hubOk())items.push({iconName:'list',label:'Hub',pageId:'hub'});
   if(_canSeeHRM())items.push(_HRM_MORE_ITEM);
   window.openMobSheet('More',items);
 };
@@ -1677,6 +1700,7 @@ window.openStoreMoreSheet=function(){
   );
   if(typeof _canApproveEdits==='function'&&_canApproveEdits())items.push({iconName:'list',label:'Edit Inbox',pageId:'po-edit-inbox'});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'}); // staged rollout, no icon — see buildNav()
+  if(_hubOk())items.push({iconName:'list',label:'Hub',pageId:'hub'});
   if(_canSeeHRM())items.push(_HRM_MORE_ITEM);
   window.openMobSheet('More',items);
 };
@@ -1729,7 +1753,9 @@ window.showPage=async function(id){
   // other pages (e.g. the topbar logo's dashboard link) EXCEPT the chrome
   // pages above, which are for everyone.
   // (Phase D: 'shopify-intel' is the one other page this role reaches — Inventory Intel in its units-only view, js/shopify.js.)
-  if(session&&session.role==='fulfillment'&&id!=='fulfillment'&&id!=='shopify-intel'&&id!=='gatepass'&&id!=='order-lookup'&&_CHROME_PAGES.indexOf(id)<0)id='fulfillment';
+  // Hub (js/hub.js): an internal role on the pilot lists reaches it through every scope below (_hubOk fails closed; external and creator roles are never in HUB_ROLES).
+  const _hubPass=id==='hub'&&_hubOk();
+  if(session&&session.role==='fulfillment'&&id!=='fulfillment'&&id!=='shopify-intel'&&id!=='gatepass'&&id!=='order-lookup'&&_CHROME_PAGES.indexOf(id)<0&&!_hubPass)id='fulfillment';
   // Creator & Content Operations Lead: the Sales Team pages and a
   // view-only Inventory Intel, plus the chrome pages. Inventory Intel is
   // allowed ONLY because that page never writes — if it ever gains a write
@@ -1742,7 +1768,7 @@ window.showPage=async function(id){
   if(session&&session.role==='denim_partner'&&id!=='project-denim'&&id!=='profile')id='project-denim';
   // Designer (Saim): the board and the chrome pages, nothing else. Same
   // rewrite-the-id shape as the scopes above.
-  if(session&&session.role==='designer'&&!String(id).startsWith('tb-')&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0)id='tb-dash';
+  if(session&&session.role==='designer'&&!String(id).startsWith('tb-')&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0&&!_hubPass)id='tb-dash';
   // QA harness (17 Dec 2026, Ammar approved): it may SEE every page, so there is no allow-list any more -- only a
   // short REFUSED list, the pages the rules would answer with an error: Master Accounts (ma-*, owner-only by
   // username and refused to this account by design), the bug tracker (bug_reports is refused it) and the Notes
@@ -1753,7 +1779,7 @@ window.showPage=async function(id){
   }
   // CSR Team Lead: CSR_LEAD_PAGES (js/auth.js, which loads after this file —
   // hence typeof; an unparsed auth.js fails CLOSED to the dashboard).
-  if(session&&session.role==='csr_lead'&&_CHROME_PAGES.indexOf(id)<0
+  if(session&&session.role==='csr_lead'&&_CHROME_PAGES.indexOf(id)<0&&!_hubPass
      &&!(typeof CSR_LEAD_PAGES!=='undefined'&&CSR_LEAD_PAGES.indexOf(id)>-1))id='dashboard';
   // Milanote opens straight onto Mood Boards (29 Sept 2026, Afnan): the hub
   // grid of Notes / SOPs / Storage / Chat is not in use yet, so the nav's

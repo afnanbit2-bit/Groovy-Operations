@@ -8699,6 +8699,26 @@ html.aa-on .gpn-drawer{top:30px}
   html.aa-on .tb-drawer{top:30px;height:calc(100vh - 30px);height:calc(100dvh - 30px)}
 }
 
+/* hub-shell START (Dec 2026, Hub phase 0): the Hub page fills the window under the top bar and only its own message area scrolls (js/hub.js, ui-kit/src/screens/Hub.tsx).
+   Every rule keys on #hub-host being inside #main-content (:has), so leaving the page (every page replaces #main-content's innerHTML) undoes all of it with no JS clean-up.
+   --hub-top and --hub-bottom are MEASURED by js/hub.js (the top bar's bottom edge; on a phone, the top of the bottom bar); the fallbacks are the bar's CSS heights.
+   z 90: under .topbar (100) and #mob-nav (100). Dialogs and sheets of the kit are drawn inside the host (absolute), so they stay under the top bar too. */
+html:has(#hub-host){overflow:hidden}
+/* the old shell is min-height:100vh and grows with the side menu (the document scrolls to reach its last items); while Hub is open the shell is exactly the window tall, so the side menu scrolls inside itself and the document never scrolls */
+html:has(#hub-host) #scr-app{height:100vh;height:100dvh;min-height:0}
+#main-content:has(>#hub-host){position:fixed;top:max(var(--hub-top,52px),var(--hub-vtop,0px));left:var(--sidebar);right:0;bottom:calc(var(--hub-bottom,0px) + var(--hub-kb,0px));height:auto;box-sizing:border-box;padding:0;overflow:hidden;overscroll-behavior:contain;min-width:0;z-index:90;background:var(--bg)}
+#hub-host{height:100%;width:100%;min-height:0}
+@media(max-width:600px){
+  #main-content:has(>#hub-host){left:0;padding:0;padding-bottom:0}
+  /* a thread open on a phone is full screen: no bottom bar, the composer sits on the window's bottom edge */
+  #main-content:has(>#hub-host[data-thread="open"]){bottom:var(--hub-kb,0px)}   /* --hub-kb: the on-screen keyboard (js/hub.js hubKbFit), 0 when it is closed */
+  body:has(#hub-host[data-thread="open"]) #mob-nav{display:none!important}
+}
+/* the floating Report Bug button (fixed, bottom right, z 500) would sit on the composer's send button: it moves into the top bar here, as it does for the Product Library */
+body:has(#hub-host) #bug-report-fab{top:8px;bottom:auto;left:350px;right:auto;z-index:101;padding:8px 14px;font-size:13px;box-shadow:none}
+@media(max-width:600px){body:has(#hub-host) #bug-report-fab{top:6px;left:auto;right:108px;padding:9px}}
+/* hub-shell END */
+
 /* ph-mod-queue START */
 /* Production Ops ▸ PO Queue (js/ph-mod-queue.js). Tokens only; text >= 12px; every selector is .phq-/phq- prefixed. No motion is used,
    so prefers-reduced-motion has nothing to switch off. A tile's left edge is coloured by delay, and the badge beside it repeats it in words. */
@@ -9600,22 +9620,3 @@ textarea.pha-in{width:100%;min-height:72px;font:inherit}
 }
 /* ph-mod-afloat END */
 
-/* hub-shell START (Dec 2026, Hub phase 0): the Hub page fills the window under the top bar and only its own message area scrolls (js/hub.js, ui-kit/src/screens/Hub.tsx).
-   Every rule keys on #hub-host being inside #main-content (:has), so leaving the page (every page replaces #main-content's innerHTML) undoes all of it with no JS clean-up.
-   --hub-top and --hub-bottom are MEASURED by js/hub.js (the top bar's bottom edge; on a phone, the top of the bottom bar); the fallbacks are the bar's CSS heights.
-   z 90: under .topbar (100) and #mob-nav (100). Dialogs and sheets of the kit are drawn inside the host (absolute), so they stay under the top bar too. */
-html:has(#hub-host){overflow:hidden}
-/* the old shell is min-height:100vh and grows with the side menu (the document scrolls to reach its last items); while Hub is open the shell is exactly the window tall, so the side menu scrolls inside itself and the document never scrolls */
-html:has(#hub-host) #scr-app{height:100vh;height:100dvh;min-height:0}
-#main-content:has(>#hub-host){position:fixed;top:var(--hub-top,52px);left:var(--sidebar);right:0;bottom:var(--hub-bottom,0px);height:auto;box-sizing:border-box;padding:0;overflow:hidden;overscroll-behavior:contain;min-width:0;z-index:90;background:var(--bg)}
-#hub-host{height:100%;width:100%;min-height:0}
-@media(max-width:600px){
-  #main-content:has(>#hub-host){left:0;padding:0;padding-bottom:0}
-  /* a thread open on a phone is full screen: no bottom bar, the composer sits on the window's bottom edge */
-  #main-content:has(>#hub-host[data-thread="open"]){bottom:0}
-  body:has(#hub-host[data-thread="open"]) #mob-nav{display:none!important}
-}
-/* the floating Report Bug button (fixed, bottom right, z 500) would sit on the composer's send button: it moves into the top bar here, as it does for the Product Library */
-body:has(#hub-host) #bug-report-fab{top:8px;bottom:auto;left:350px;right:auto;z-index:101;padding:8px 14px;font-size:13px;box-shadow:none}
-@media(max-width:600px){body:has(#hub-host) #bug-report-fab{top:6px;left:auto;right:108px;padding:9px}}
-/* hub-shell END */

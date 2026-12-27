@@ -1322,3 +1322,22 @@
 - Typecheck, lint (warnings only), build, scope check, `node tests/run.js kit-hub-chat`, `node dev/emulator/hub-screen.js` (132 steps: 1280x800, 1280x720, 360x740 touch, light and dark).
 ### Next
 - Not checked: real phone, Safari/iOS keyboard resize (visualViewport), real data, scoped roles, RTL/Urdu. netlify.toml still does not build the kit (see ui-kit/README follow-up).
+
+## Hub phase 1 prep: pin, roles, keyboard, rules candidate (27 Dec 2026, branch claude/project-thread-2p5jc8, sw v540)
+### Decisions
+- `@shadcn/react` pinned to exactly 0.3.1 (ui-kit/package.json + lock). Provenance (lead checked): npm 0.3.1, MIT, maintainer shadcn, repo github.com/shadcn-ui/ui, docs https://ui.shadcn.com/docs/react/message-scroller. Also in ui-kit/README.md.
+- Roles: `HUB_ROLES` in js/hub.js (owner, manager, store, worker, viewer, packing, fulfillment, csr_lead, designer; QA harness is owner-styled so it passes as owner). Allow-list: an unknown role is OUT. `hubEnabled()` = role ok AND on HUB_PILOT_USERS (still empty).
+- NOT included, owner question: `creator_content_ops_lead` (Daniyal, internal but not named in the launch list). Never: `denim_partner` (external). There is no separate CSR agent or support role in USER_DEFS/ROLE_TEMPLATES (only csr_lead).
+- showPage: `_hubPass` lets 'hub' through the fulfilment, designer and csr_lead scopes when `_hubOk()`. Nav: `_hubNavAppend` / `_hubMobAppend` (like the HRM appenders) for csr_lead, designer, fulfilment, packing, and the worker/viewer phone bar; Hub in the store, CSR and fulfilment More sheets.
+- Keyboard: js/hub.js `hubKbOn/hubKbFit/hubKbOff` follow window.visualViewport only while the composer textarea has focus: `--hub-kb` (hidden bottom strip), `--hub-vtop`; css hub-shell reads them. visualViewport listeners exist only between focus and blur (or until the page is gone); two document focusin/focusout listeners are bound once.
+- Rules candidate (FILE ONLY, not in firebase.json, nothing published): rules-candidates/hub-db/firestore.hub.rules. Identity = email claim like firestore.hrm.rules; owners afnan, ammar; membership = hub_groups/{gid}.members written by owners only. Emulator tests load it into the emulator's default db under demo-hubdb (same as the hrm-db suites; the name `hub-db` only matters at publish).
+### Files touched
+- js/hub.js, js/shared.js, css/main.css (hub-shell block moved ABOVE the trailing ph-mod-* run: tests/ph-*.test.js require that run to be the end of the file), index.html (distinct ?v= tags hub1 css, hub2 shared.js, hub3 hub.js: ph-mod-afloat-write wants a tag no other file uses), sw.js v540.
+- tests/hub-roles.test.js (new), tests/rules-emulator-hub-db.js (new), dev/emulator/hub-screen.js (+8 keyboard steps), rules-candidates/hub-db/firestore.hub.rules (new), ui-kit/package.json + lock + README.
+### Gotchas
+- Moving the hub-shell block was needed: left at the end of main.css it broke 8 ph-* test files (stylesheet trailing-run checks).
+- tests/payroll-phasee.test.js needs git commit 7957054, absent in this shallow clone: fails here and on main for that reason only.
+- Simulated keyboard only (visualViewport override in Playwright). A real iPhone/Android keyboard is untested.
+### Next
+- Owner: Daniyal yes/no; whether the QA login must be read-only in Hub once it has real data; real phone test; publish hub-db rules only via the publish workflow when asked.
+

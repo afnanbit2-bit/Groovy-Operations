@@ -9,9 +9,17 @@ const HUB_PILOT_USERS = [];   // sign-in names (session.u). Empty = off for ever
 const HUB_PAGE = 'hub';
 
 const hubSess = () => { try { return typeof session !== 'undefined' && session ? session : null; } catch (e) { return null; } };
+/* Roles that may open Hub: INTERNAL office roles only (an allow-list, so a role added later is out until someone adds it here). `owner` also
+   covers the QA harness, which is owner-styled with qa:true. Left OUT on purpose: denim_partner (external), creator_content_ops_lead
+   (owner question, not decided). The pilot list below still decides WHO of these roles sees it. */
+const HUB_ROLES = ['owner', 'manager', 'store', 'worker', 'viewer', 'packing', 'fulfillment', 'csr_lead', 'designer'];
+function hubRoleOk() {
+  const s = hubSess();
+  return !!(s && HUB_ROLES.indexOf(s.role) > -1);
+}
 function hubEnabled() {
   const s = hubSess();
-  return !!(s && s.u && HUB_PILOT_USERS.indexOf(s.u) > -1);
+  return !!(s && s.u && hubRoleOk() && HUB_PILOT_USERS.indexOf(s.u) > -1);
 }
 const hubCanSee = () => hubEnabled() && typeof kitEnabled === 'function' && kitEnabled();   // the navigation predicate (js/shared.js, typeof-guarded)
 
@@ -37,6 +45,48 @@ function hubBindFit() {
   window.addEventListener('orientationchange', () => setTimeout(() => { if (document.getElementById('hub-host')) hubFit(); }, 200));
 }
 
+/* On-screen keyboard (iPhone Safari, Android Chrome): the keyboard covers the bottom of the LAYOUT viewport and the fixed shell keeps its old size, so the
+   composer ends up under it. While the composer textarea has focus, the VISUAL viewport (window.visualViewport) is followed: --hub-kb is the strip at the
+   bottom that the keyboard hides, --hub-vtop is how far the visual viewport is scrolled down; css/main.css (hub-shell) lifts the shell's bottom edge by
+   --hub-kb and keeps its top inside the visible part. On blur, on leaving the page or when there is no visualViewport, nothing is set and the normal
+   sizing applies. The visualViewport listeners exist only between focus and blur (or until the page is gone); no listener outlives that. */
+let _hubKbVv = null;
+function hubKbClear() {
+  try { const st = document.documentElement.style; st.removeProperty('--hub-kb'); st.removeProperty('--hub-vtop'); } catch (e) { /* nothing set */ }
+}
+function hubKbFit() {
+  if (!document.getElementById('hub-host')) { hubKbOff(); return; }   // the page was left while the composer had focus
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const kb = Math.max(0, Math.round(window.innerHeight - (vv.offsetTop + vv.height)));
+  const st = document.documentElement.style;
+  const sc = document.querySelector('#hub-host [data-testid="hub-scroll"]');
+  const atEnd = !!sc && sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 8;   // reading the newest message: keep reading it when the area shrinks
+  st.setProperty('--hub-kb', kb + 'px');
+  st.setProperty('--hub-vtop', Math.max(0, Math.round(vv.offsetTop)) + 'px');
+  if (atEnd) sc.scrollTop = sc.scrollHeight;
+}
+function hubKbOn() {
+  const vv = typeof window !== 'undefined' && window.visualViewport;
+  if (!vv || _hubKbVv) return;
+  _hubKbVv = vv;
+  vv.addEventListener('resize', hubKbFit);
+  vv.addEventListener('scroll', hubKbFit);
+  hubKbFit();
+}
+function hubKbOff() {
+  if (_hubKbVv) { _hubKbVv.removeEventListener('resize', hubKbFit); _hubKbVv.removeEventListener('scroll', hubKbFit); _hubKbVv = null; }
+  hubKbClear();
+}
+const hubIsComposer = (t) => !!(t && t.tagName === 'TEXTAREA' && t.closest && t.closest('#hub-host'));
+let _hubKbBound = false;
+function hubKbBind() {
+  if (_hubKbBound || typeof document === 'undefined') return;
+  _hubKbBound = true;
+  document.addEventListener('focusin', (e) => { if (hubIsComposer(e.target)) hubKbOn(); });
+  document.addEventListener('focusout', (e) => { if (hubIsComposer(e.target)) hubKbOff(); });
+}
+
 function hubRenderPage(m) {
   if (!m) return;
   while (m.firstChild) m.removeChild(m.firstChild);
@@ -50,6 +100,8 @@ function hubRenderPage(m) {
   host.id = 'hub-host';
   m.appendChild(host);
   hubBindFit();
+  hubKbBind();
+  hubKbOff();   // a stale value from an earlier visit must never size a fresh page
   hubFit();
   const me = hubSess();
   kitMount(host, 'Hub', { me: me && me.u }, () => {
@@ -57,4 +109,4 @@ function hubRenderPage(m) {
   });
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { HUB_PILOT_USERS, HUB_PAGE, hubEnabled, hubCanSee, hubRenderPage, hubFit };
+if (typeof module !== 'undefined' && module.exports) module.exports = { HUB_PILOT_USERS, HUB_PAGE, HUB_ROLES, hubRoleOk, hubEnabled, hubCanSee, hubRenderPage, hubFit, hubKbFit, hubKbOn, hubKbOff };

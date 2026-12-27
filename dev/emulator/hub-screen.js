@@ -215,6 +215,49 @@ async function run(w, vp, h, theme) {
     const r = await page.evaluate(() => { const e = document.getElementById('sidebar'); const before = e.scrollTop; e.scrollTop = 9999; return { over: e.scrollHeight > e.clientHeight, moved: e.scrollTop > before, sy: window.scrollY }; });
     expect(r.over ? r.moved : true, JSON.stringify(r)); expect(r.sy === 0, 'document moved'); await page.evaluate(() => { document.getElementById('sidebar').scrollTop = 0; }); return JSON.stringify(r);
   });
+  if (phone) {
+    /* ON-SCREEN KEYBOARD, SIMULATED. Playwright has no real keyboard: window.visualViewport.height is overridden (h - 300) and a resize event is
+       dispatched on it, which is what iOS Safari and Android Chrome do. This proves the LOGIC of js/hub.js (hubKbOn/hubKbFit/hubKbOff) and the css; it does
+       NOT prove a real iPhone or Android keyboard: that is still untested. */
+    const KB = 300;
+    await page.evaluate(() => { const vv = window.visualViewport; window.__kbSpy = { on: 0, off: 0 }; const a = vv.addEventListener.bind(vv), r = vv.removeEventListener.bind(vv);
+      vv.addEventListener = (t, f, o) => { window.__kbSpy.on++; return a(t, f, o); }; vv.removeEventListener = (t, f, o) => { window.__kbSpy.off++; return r(t, f, o); }; });
+    const kbOn = async (offsetTop) => page.evaluate(([hh, off]) => { const vv = window.visualViewport; Object.defineProperty(vv, 'height', { get: () => hh, configurable: true }); Object.defineProperty(vv, 'offsetTop', { get: () => off, configurable: true }); vv.dispatchEvent(new Event('resize')); }, [h - KB, offsetTop || 0]);
+    const kbReset = async () => page.evaluate(() => { const vv = window.visualViewport; delete vv.height; delete vv.offsetTop; });
+    const active = () => page.evaluate(() => window.__kbSpy.on - window.__kbSpy.off);
+    await step('phone keyboard (simulated): composer stays above the keyboard, the message area shrinks, the last message is still in view', async () => {
+      await page.evaluate(() => { const e = document.querySelector('[data-testid=hub-scroll]'); e.scrollTop = e.scrollHeight; });
+      await page.waitForTimeout(300);
+      const full = await sc(page); const nav0 = await active();
+      expect(nav0 === 0, 'listeners before focus: ' + nav0);
+      await page.tap(textareaSel); await page.waitForTimeout(200);
+      await kbOn(0); await page.waitForTimeout(500);
+      const vvh = h - KB;
+      const hb = await rect(page, '#hub-host'), c = await rect(page, '[data-testid=hub-composer]'), ta = await rect(page, textareaSel), s2 = await sc(page);
+      expect(near(hb.bottom, vvh, 1.5), 'host bottom ' + hb.bottom + ' vs ' + vvh);
+      expect(c.bottom <= vvh + 1 && ta.bottom <= vvh + 1 && ta.top >= 0, JSON.stringify({ c, ta, vvh }));
+      expect(s2.c < full.c - 200, 'message area did not shrink: ' + full.c + ' -> ' + s2.c);
+      const last = await page.evaluate(() => { const items = Array.from(document.querySelectorAll('[data-slot=message-scroller-item]')); const l = items[items.length - 1].getBoundingClientRect(); const v = document.querySelector('[data-testid=hub-scroll]').getBoundingClientRect(); return { lb: l.bottom, lt: l.top, vb: v.bottom, vt: v.top }; });
+      expect(last.lb <= last.vb + 1 && last.lt >= last.vt - 1, 'last message out of view ' + JSON.stringify(last));
+      expect((await active()) === 2, 'expected 2 visualViewport listeners while focused, got ' + (await active()));
+      await shot(w, 'hub-' + tag + '-11-keyboard-simulated');
+      return 'host bottom ' + Math.round(hb.bottom) + ', composer bottom ' + Math.round(c.bottom) + ', message area ' + full.c + ' -> ' + s2.c;
+    });
+    await step('phone keyboard (simulated): the visual viewport scrolled down (offsetTop 40) keeps the composer visible', async () => {
+      await kbOn(40); await page.waitForTimeout(300);
+      const vis = await page.evaluate(() => ({ bottom: window.visualViewport.offsetTop + window.visualViewport.height }));
+      const c = await rect(page, '[data-testid=hub-composer]'), hb = await rect(page, '#hub-host');
+      expect(c.bottom <= vis.bottom + 1 && hb.top >= 40 - 1, JSON.stringify({ c, hb, vis }));
+    });
+    await step('phone keyboard (simulated): blur restores normal sizing and removes the listeners', async () => {
+      await kbReset(); await page.evaluate(() => document.activeElement && document.activeElement.blur()); await page.waitForTimeout(300);
+      const hb = await rect(page, '#hub-host'), c = await rect(page, '[data-testid=hub-composer]');
+      const vars = await page.evaluate(() => [getComputedStyle(document.documentElement).getPropertyValue('--hub-kb'), document.documentElement.style.getPropertyValue('--hub-vtop')]);
+      expect(near(hb.bottom, h) && near(c.bottom, h), JSON.stringify({ hb, c }));
+      expect(vars[0].trim() === '' && vars[1].trim() === '', 'vars left: ' + JSON.stringify(vars));
+      expect((await active()) === 0, 'listeners left: ' + (await active()));
+    });
+  }
   await step('no horizontal overflow', async () => { const o = await hostOverflow(w.page); expect(o.doc <= 1 && o.worst <= 1, JSON.stringify(o)); });
 
   if (phone) {
@@ -242,6 +285,24 @@ async function run(w, vp, h, theme) {
     expect(r.inHost && r.ok, JSON.stringify(r)); await shot(w, 'hub-' + tag + '-10-photo-dialog');
     await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('[data-slot=dialog-content]'), null, { timeout: 3000 });
   });
+  if (phone) {
+    const KB = 300;
+    const kbOn = async (offsetTop) => page.evaluate(([hh, off]) => { const vv = window.visualViewport; Object.defineProperty(vv, 'height', { get: () => hh, configurable: true }); Object.defineProperty(vv, 'offsetTop', { get: () => off, configurable: true }); vv.dispatchEvent(new Event('resize')); }, [h - KB, offsetTop || 0]);
+    const kbReset = async () => page.evaluate(() => { const vv = window.visualViewport; delete vv.height; delete vv.offsetTop; });
+    const active = () => page.evaluate(() => window.__kbSpy.on - window.__kbSpy.off);
+    await step('phone keyboard (simulated): leaving the page with the keyboard up cleans up on the next viewport event', async () => {
+      await page.tap(textareaSel); await kbOn(0); await page.waitForTimeout(200);
+      expect((await active()) === 2, 'not attached');
+      await page.evaluate(() => showPage('dashboard')); await page.waitForTimeout(500);
+      await page.evaluate(() => window.visualViewport.dispatchEvent(new Event('resize'))); await page.waitForTimeout(200);
+      const vars = await page.evaluate(() => document.documentElement.style.getPropertyValue('--hub-kb'));
+      expect((await active()) === 0 && vars === '', 'listeners ' + (await active()) + ', var ' + JSON.stringify(vars));
+      await kbReset();
+      await page.evaluate(() => showPage('hub')); await page.waitForSelector('[data-hub]', { timeout: 8000 }); await page.waitForTimeout(500);
+      const hb = await rect(page, '#hub-host'); const nav = await rect(page, '#mob-nav'); expect(near(hb.bottom, nav.top), 'fresh visit sized by a stale value: ' + JSON.stringify({ hb, nav }));
+      await page.tap('[data-group=csr]'); await page.waitForTimeout(500);
+    });
+  }
   await step('leaving the page undoes the layout (Dashboard scrolls normally, nothing fixed)', async () => {
     await page.evaluate(() => showPage('dashboard')); await page.waitForTimeout(800);
     const r = await page.evaluate(() => ({ pos: getComputedStyle(document.getElementById('main-content')).position, ov: getComputedStyle(document.documentElement).overflow, host: !!document.getElementById('hub-host'), nav: getComputedStyle(document.getElementById('mob-nav')).display }));
