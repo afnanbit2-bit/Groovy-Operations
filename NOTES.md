@@ -1388,5 +1388,5 @@
 - `plibGaps` breaks when a saved `sizeChart` has no `rows`; every writer of the app saves `rows`.
 - `_ponClick` ignores presses inside `#spo` except `#pon-rest` and `#pon-owed`.
 ### Next
-- 27 Dec: full run 40566 pass. PR 238 (oversell) is merged here through project-thread-3ltzct; it was not in main yet.
+- 27 Dec: full run 40566 pass. PR 238 (oversell) is in main and merged here.
 - Not checked: live data, a real upload to Cloudinary, a real phone, a paper print.
