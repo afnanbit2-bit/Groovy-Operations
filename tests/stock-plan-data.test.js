@@ -83,6 +83,9 @@ async function checks(si,ad){
   // ── extra work ──
   const sb=app({si,ad});sb.run("_plibD.art.GH901.work={sublimation:{vendor:'V'}};_plibM=null");o['sublimation on the record: 3 days more']=sb.run('stkPlanNow()').by.get('GH901').making.days===13;
   const st=app({si,ad});st.run("Object.assign(_plibD.art.GH901,{work:null,tags:{design:['Printed'],method:['Sublimation']}});_plibM=null");o['tagged Printed and only by sublimation: one job, not two']=(m=>m.days===13&&!m.sure)(st.run('stkPlanNow()').by.get('GH901').making);
+  // ── a PO under the same code with another product's name ──
+  const nm=app({si,ad,globals:{allPOs:[{id:'PO-9',code:'GH901',name:'Another product',qty:12,ts:1},{id:'PO-8',code:'GH901',name:'Another product',qty:500,ts:1}]}}),nh=nm.run('stkPlanNow()').by.get('GH901');
+  o['a PO of another product on this code is not on order here, as New PO says']=nh.onOrder===0&&nh.p.pos.length===0&&nh.p.oldPos.length===0;
   // ── the library copy of the device ──
   const c=app({si,ad,lib:false});c.ctx.window.siCache={get:async k=>k==='plib2'?{value:JSON.parse(J({P:{},art:{GH901:{code:'GH901',name:'Name of GH901',seasons:['winter']}}}))}:null};
   const got=await c.run('stkLibrary()');
