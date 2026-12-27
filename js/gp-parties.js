@@ -97,7 +97,8 @@ function _gppAdapter() {
 }
 function _gppPassState() {
   // 'ok' | 'unread'. loadData records which hard reads failed; null = it has not finished yet.
-  const failed = (typeof _posLoadFailed !== 'undefined') ? _posLoadFailed : null;
+  const st = typeof gplPassState === 'function' ? gplPassState() : null;
+  const failed = st ? (st.state === 'loading' ? null : st.names) : (typeof _posLoadFailed !== 'undefined') ? _posLoadFailed : null;
   if (failed === null || failed === undefined) return { ok: false, why: 'Gate passes are still loading. Open the page again in a moment.' };
   if (failed.indexOf('gatepasses') >= 0 || failed.indexOf('returns') >= 0) return { ok: false, why: 'Could not read ' + failed.filter(n => n === 'gatepasses' || n === 'returns').join(' and ') + '. The directory cannot be worked out until they load: reload the page.' };
   return { ok: true, why: '' };

@@ -1335,10 +1335,12 @@ function _gpRetStamp(r){
   if(!r)return'missing';
   return JSON.stringify([r.voided?1:0,parseInt(r.rev,10)||0,r.returnedQty==null?null:r.returnedQty,r.date||'',r.notes||'']);
 }
-async function _gpReadLiveReturns(gpId){
-  let ps,rs;
+// chain: also the PO and the other passes when these pieces go from vendor to vendor (js/vendor-pass.js), read first.
+async function _gpReadLiveReturns(gpId,chain){
+  let ps,rs,ch=null;
   try{
     ps=await getDoc(doc(db,'gatepasses',gpId));
+    if(chain)ch=await _gpChainOf(ps.exists()?ps.data():null);
     rs=await getDocs(query(collection(db,'returns'),where('gpNum','==',gpId)));
   }catch(e){
     throw _gpManageErr('unread','Could not read '+gpId+' and its returns from the server ('+((e&&e.message)||e)+'). Check the connection and try again. Nothing was saved.');
@@ -1347,8 +1349,9 @@ async function _gpReadLiveReturns(gpId){
     throw _gpManageErr('unread','Cannot confirm '+gpId+' against the server (you are offline, or the answer came from this device\'s copy). Reload the page first and try again when you are online. Nothing was saved.');
   const pass=(typeof ps.exists==='function'&&ps.exists())?ps.data():null;
   const returns=(rs.docs||[]).map(d=>d.data()).filter(r=>r&&r.gpNum===gpId);
-  return{pass,returns};
+  return{pass,returns,chain:ch};
 }
+async function _gpChainOf(p){return typeof vgpKindOf==='function'&&vgpKindOf(p)?vgpChain(p.poId):null;}
 // After a return changes the pass: its total, its status, and whether it is open or closed.
 // Closed short stays closed short. Closed by completion and no longer full: REOPENED.
 function _gpRecountPatch(live,back,now,who,entry){
@@ -1411,10 +1414,11 @@ function _gpPlanReturn(kind,fresh,input,now,who){
   }
   if(!pass)throw E('missing',gpId+' no longer exists, so '+r.id+' cannot be changed here. Nothing was saved.');
   const others=counted.filter(x=>x.id!==r.id),backOthers=_gpBackSum(others);
+  const chainStop=b=>{const t=fresh.chain?vgpReturnBlock(pass,b,fresh.chain.po,fresh.chain.passes):'';if(t)throw E('chain',t+' Nothing was saved.');};   // the next vendor has them already
   const hadStock=_gpReturnHadStock(pass);
   const rollCode=_gpRetRollCode(r.id,pass.id);
   if(kind==='void'){
-    const newBack=backOthers;
+    const newBack=backOthers;chainStop(newBack);
     const entry={action:'return-void',ret:r.id,reason,qty:_gpRound2(r.returnedQty)};
     const rc=_gpRecountPatch(pass,newBack,now,who,entry);
     const rentry={at:now,by:who.u,byName:who.name,action:'void',reason};
@@ -1434,6 +1438,7 @@ function _gpPlanReturn(kind,fresh,input,now,who){
   if(!changes.length)throw E('nochange','Nothing was changed on '+r.id+'.');
   const newBack=_gpRound2(backOthers+qty),ns=_gpBackState(pass,newBack),st0=_gpBackState(pass,backOthers);
   if(ns.over)throw E('over','Not saved: '+_gpFmtQ(qty)+' on '+r.id+' would make '+_gpFmtQ(newBack)+' back on '+gpId+', more than was sent. Live figures without this return: '+_gpRetFigures(pass,st0)+'. Nothing was saved.',{live:st0});
+  chainStop(newBack);
   // this return's own running total, in time order, and the status it had at that point
   const before=others.filter(x=>(x.ts||0)<(r.ts||0)||((x.ts||0)===(r.ts||0)&&String(x.id)<String(r.id)));
   const cum=_gpRound2(_gpBackSum(before)+qty),cs=_gpBackState(pass,cum);
@@ -1460,6 +1465,7 @@ async function _gpCommitReturnOp(plan,fresh,floor){
       const rl=(rs&&typeof rs.exists==='function'&&rs.exists())?rs.data():null;
       if(_gpRetStamp(rl)!==retStamp)throw _gpManageErr('moved',plan.retId+' was changed by someone else while this was being saved.');
     }
+    if(kind!=='record'&&fresh.chain&&!await vgpChainSame(tx,fresh.chain))throw _gpManageErr('moved','Another gate pass of this PO was made or changed while this was being saved.');
     return live;
   };
   const writes=(tx)=>{
@@ -1495,7 +1501,17 @@ async function _gpCommitReturnOp(plan,fresh,floor){
   await runTransaction(db,async tx=>{await reads(tx);writes(tx);});
   return{id:plan.retId};
 }
-const _gpRetBusy={};
+const _gpRetBusy={};let _gpRetLast=0;
+// Did THIS try reach the server although its answer got lost? The save has one time (now) for all its tries, so its own return is told apart from everybody else's.
+// Gives the result to report, or null. A lost answer must never be tried again as a new return: it would be counted twice.
+function _gpRetLanded(kind,fresh,input,now,who){
+  const p=fresh.pass,mine=r=>kind==='record'?r.ts===now&&r.receivedBy===who.name&&Number(r.returnedQty)===Number(input.qty)&&!_gpRetIsVoid(r)
+    :r.id===input.retId&&(kind==='void'?!!r.voided&&r.voided.at===now&&r.voided.by===who.u:(r.log||[]).some(l=>l.action==='edit'&&l.at===now&&l.by===who.u));
+  const r=p&&fresh.returns.find(mine);if(!r)return null;
+  const state=_gpBackState(p,_gpBackSum(fresh.returns)),passPatch={};
+  ['returnedQty','returnStatus','expectReturn','closedAt','closedShort','rev','log'].forEach(k=>{if(p[k]!==undefined)passPatch[k]=p[k];});
+  return{plan:{kind,gpId:input.gpId,pass:p,retId:r.id,newBack:state.back,status:r.status,closed:state.full,state,reopened:false,legacy:_gpRetIsLegacy(r),stock:null,passPatch,retPatch:r},record:kind==='record'?r:null,id:r.id,reopened:false};
+}
 // kind: 'record' | 'edit' | 'void'. Resolves {ok,...} and never throws.
 async function _gpReturnOp(kind,gpId,input){
   const res=(ok,o)=>Object.assign({ok},o||{});
@@ -1505,10 +1521,12 @@ async function _gpReturnOp(kind,gpId,input){
   if(_gpRetBusy[gpId])return res(false,{code:'busy',error:'Already saving a return on '+gpId+'. Wait a moment.'});
   _gpRetBusy[gpId]=true;
   const who={u:String(session.u||''),name:session.name||session.u||''};
+  const now=Math.max(Date.now(),_gpRetLast+1);_gpRetLast=now;   // one time for all tries of this save
   try{
     for(let attempt=0;attempt<3;attempt++){
-      const fresh=await _gpReadLiveReturns(gpId);
-      const plan=_gpPlanReturn(kind,fresh,input,Date.now(),who);
+      const fresh=await _gpReadLiveReturns(gpId,kind!=='record');
+      const had=attempt?_gpRetLanded(kind,fresh,input,now,who):null;if(had)return res(true,had);
+      const plan=_gpPlanReturn(kind,fresh,input,now,who);
       let floor=0;
       if(kind==='record')floor=await _gpRetFloorNow();
       try{
@@ -1516,8 +1534,10 @@ async function _gpReturnOp(kind,gpId,input){
         return res(true,{plan,record:out.record||null,id:out.id,reopened:!!plan.reopened});
       }catch(e){
         if(e&&e.gpCode==='moved'&&attempt<2)continue;
+        const f2=e&&(e.gpCode&&e.gpCode!=='moved'||e.code==='fabric/rolls-unavailable')?null:await _gpReadLiveReturns(gpId).catch(()=>null);   // refused by name: it was not saved. Anything else: look
+        const had=f2&&_gpRetLanded(kind,f2,input,now,who);if(had)return res(true,had);
+        if(!f2&&!(e&&(e.gpCode||e.code==='fabric/rolls-unavailable')))throw _gpManageErr('unsure','The answer of the server was lost, so it is not known if this was saved. Reload and look at the returns of '+gpId+' before you try again.');
         if(e&&e.gpCode==='moved'){
-          const f2=await _gpReadLiveReturns(gpId).catch(()=>null);
           const live=f2&&f2.pass?_gpRetFigures(f2.pass,_gpBackState(f2.pass,_gpBackSum(f2.returns))):'';
           throw _gpManageErr('moved',gpId+' keeps changing: someone else is saving returns on it right now. '+(live?'Live figures: '+live+'. ':'')+'Nothing was saved. Look at the figures and try again.');
         }
