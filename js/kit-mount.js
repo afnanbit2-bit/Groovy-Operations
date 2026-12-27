@@ -1,6 +1,6 @@
 /* kit-mount: how the old pages show a screen of the new kit (ui-kit/, React + shadcn, built into /kit/ at deploy).
-   The kit is OFF for everyone: KIT_PILOT_USERS is an explicit list of sign-in names, like OLK_PILOT_USERS in js/order-lookup.js,
-   and an empty list means nobody. Nothing here runs, loads or fetches anything until a page asks to mount a kit screen, and a page
+   The kit is OFF for everyone: KIT_PILOT_USERS (all screens) and KIT_PILOT_SCREENS (one screen or 'Screen:view' at a time) are explicit lists of
+   sign-in names, like OLK_PILOT_USERS in js/order-lookup.js, and empty means nobody. Nothing here runs, loads or fetches anything until a page asks to mount a kit screen, and a page
    only asks when kitEnabled() is true, so with the list empty this file costs one parse and nothing else.
 
      kitMount(hostEl, 'ScreenName', props, fallback)  -> Promise<boolean>   true = the kit screen is showing in hostEl.
@@ -11,18 +11,59 @@
 
    Loading: /kit/manifest.json (never cached) names the one hashed script and the one hashed stylesheet; they are added to the page
    the first time a screen is mounted, with the same single-flight, time-out and retry rules as gvLib in js/shared.js. sw.js does not
-   cache /kit/ (like /hrm/): offline, the kit does not load and the old screen shows. Roll back = empty KIT_PILOT_USERS and deploy.
+   cache /kit/ (like /hrm/): offline, the kit does not load and the old screen shows. Roll back, no deploy: set settings/kit_pilot {off:true} (owners, Firebase Console) = every
+   kit screen draws the old screen on its next mount; or localStorage grvy_kit_off='1' on one device. Roll back with a deploy: empty the lists.
 
    The kit's CSS is scoped to .grvy-kit (the host element), so it cannot restyle the old page. The host gets data-theme from
    <html data-theme> and follows it while mounted. One React root per host; no state is shared between screens. */
 
-const KIT_PILOT_USERS = [];   // sign-in names (session.u). Empty = off for everyone. Add a name only with the owners' yes.
+const KIT_PILOT_USERS = [];   // sign-in names for EVERY kit screen. Empty = off for everyone. Keep it empty for a one-screen pilot: use KIT_PILOT_SCREENS.
+/* One screen at a time: key = a screen name or 'Screen:view' (e.g. 'ProdOps:overview'), value = the sign-in names it is on for. Empty = off for everyone.
+   Only a call site that passes its key to kitEnabled(key) consults this map; a call site that passes nothing sees KIT_PILOT_USERS only. */
+const KIT_PILOT_SCREENS = {};
 const KIT_LOAD_MS = 11000;
+const KIT_SWITCH_MS = 4000;     // how long the remote off-switch may take to answer before the old screen is drawn
+const KIT_SWITCH_TTL = 20000;   // an answer is reused this long, so the switch is felt within ~20 s even without navigating
+const KIT_OFF_KEY = 'grvy_kit_off';       // localStorage '1' = kit off on THIS device
+const KIT_STATS_KEY = 'grvy_kit_stats';   // localStorage: counters kept on THIS device only, never sent anywhere
 
 const kitSess = () => { try { return typeof session !== 'undefined' && session ? session : null; } catch (e) { return null; } };
-function kitEnabled() {
+function kitDeviceOff() { try { return typeof localStorage !== 'undefined' && localStorage.getItem(KIT_OFF_KEY) === '1'; } catch (e) { return false; } }
+function kitEnabled(key) {
   const s = kitSess();
-  return !!(s && s.u && KIT_PILOT_USERS.indexOf(s.u) > -1);
+  if (!(s && s.u) || kitDeviceOff()) return false;
+  if (KIT_PILOT_USERS.indexOf(s.u) > -1) return true;
+  if (!key) return false;
+  const base = String(key).split(':')[0];
+  return [key, base].some(k => Array.isArray(KIT_PILOT_SCREENS[k]) && KIT_PILOT_SCREENS[k].indexOf(s.u) > -1);
+}
+
+/* Counters for the pilot (this device only): how many screens mounted, how many fell back and why, the last load time. Read with kitStats(). */
+function kitCount(field, extra) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const o = JSON.parse(localStorage.getItem(KIT_STATS_KEY) || '{}') || {};
+    o[field] = (o[field] || 0) + 1;
+    if (extra) Object.keys(extra).forEach(k => { o[k] = extra[k]; });
+    localStorage.setItem(KIT_STATS_KEY, JSON.stringify(o));
+  } catch (e) { /* counting never breaks a screen */ }
+}
+function kitStats() { try { return JSON.parse(localStorage.getItem(KIT_STATS_KEY) || '{}') || {}; } catch (e) { return {}; } }
+
+/* The remote off-switch: the document settings/kit_pilot ({off:true}). The settings collection is readable by every signed-in user and writable by owners
+   only (the rules file, unchanged), so this adds NO write path and no rule. Absent document = on; {off:true} = every kit screen draws the old screen on its
+   next mount. Only a signed-in user already on a pilot list reaches this read (kitMount asks only when kitEnabled() was true). If the answer cannot be read
+   in KIT_SWITCH_MS (offline, denied, slow) the old screen is drawn: unknown means off. Answers: false = on, true = switched off, 'unknown'. */
+let _kitSwitch = null;   // { at, off } the last answer
+function kitSwitchOff() {
+  if (_kitSwitch && Date.now() - _kitSwitch.at < KIT_SWITCH_TTL) return Promise.resolve(_kitSwitch.off);
+  if (typeof getDoc !== 'function' || typeof doc !== 'function' || typeof db === 'undefined') return Promise.resolve('unknown');
+  const read = Promise.resolve().then(() => getDoc(doc(db, 'settings', 'kit_pilot'))).then(snap => {
+    const d = snap && snap.exists && snap.exists() ? snap.data() : null;
+    return !!(d && d.off === true);
+  });
+  const limit = new Promise(res => setTimeout(() => res('unknown'), KIT_SWITCH_MS));
+  return Promise.race([read, limit]).catch(() => 'unknown').then(off => { _kitSwitch = { at: Date.now(), off }; return off; });
 }
 
 let _kitLoading = null;      // the one load in flight, or the finished one
@@ -86,20 +127,25 @@ function kitLoad() {
   return p;
 }
 
-function kitMount(hostEl, screenName, props, fallback) {
+function kitMount(hostEl, screenName, props, fallback, screenKey) {
   let used = false;
   const fall = why => {
-    if (why) console.warn('[kit] ' + screenName + ': ' + why + '; showing the old screen');
+    if (why) { console.warn('[kit] ' + screenName + ': ' + why + '; showing the old screen'); kitCount(why === 'switched off' ? 'switchedOff' : 'fallbacks', why === 'switched off' ? null : { lastFallback: screenName + ': ' + why }); }
     if (used) return false;
     used = true;
     try { if (typeof fallback === 'function') fallback(); } catch (e) { console.error('[kit] fallback failed', e); }
     return false;
   };
-  if (!hostEl || !kitEnabled()) { fall(); return Promise.resolve(false); }
+  if (!hostEl || !kitEnabled(screenKey || screenName)) { fall(); return Promise.resolve(false); }
   _kitSweep();
   const token = {};
   _kitPending.set(hostEl, token);
-  return kitLoad().then(kit => {
+  const t0 = Date.now();
+  return kitSwitchOff().then(off => {
+    if (off === true) throw new Error('switched off');
+    if (off) throw new Error('off-switch unreadable');
+    return kitLoad();
+  }).then(kit => {
     if (_kitPending.get(hostEl) !== token || !hostEl.isConnected) return false;   // left or replaced while loading: draw nothing
     hostEl.setAttribute('data-theme', kitThemeOf());
     kit.mount(hostEl, screenName, props || {}, err => {                              // a render error after mount
@@ -109,6 +155,7 @@ function kitMount(hostEl, screenName, props, fallback) {
     _kitPending.delete(hostEl);
     _kitHosts.add(hostEl);
     _kitWatchTheme();
+    kitCount('mounts', { lastLoadMs: Date.now() - t0 });
     return true;
   }).catch(err => {
     if (_kitPending.get(hostEl) === token) _kitPending.delete(hostEl);
@@ -125,4 +172,4 @@ function kitUnmount(hostEl) {
   _kitUnwatchTheme();
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { KIT_PILOT_USERS, kitEnabled, kitManifestOk, kitMount, kitUnmount, kitLoad };
+if (typeof module !== 'undefined' && module.exports) module.exports = { KIT_PILOT_USERS, KIT_PILOT_SCREENS, kitStats, kitSwitchOff, kitEnabled, kitManifestOk, kitMount, kitUnmount, kitLoad };

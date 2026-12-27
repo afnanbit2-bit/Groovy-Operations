@@ -143,10 +143,10 @@ function _phclRender(id){
 let _phkDown=false;            // the kit failed to load or threw once in this page: today's tabs for the rest of the visit
 const _phkHosts={};            // view -> its host element (kept between repaints so the kit updates in place and keeps its own choices)
 function _phkS(x){return typeof phI18nStr==='function'?phI18nStr(x,'en'):String(x==null?'':x);}
-function _phkFlag(){
-  try{return typeof kitEnabled==='function'&&kitEnabled()===true&&!_phkDown&&!(typeof phI18nUrduOn==='function'&&phI18nUrduOn());}catch(e){return false;}
+function _phkFlag(view){
+  try{return typeof kitEnabled==='function'&&kitEnabled('ProdOps:'+(view||''))===true&&!_phkDown&&!(typeof phI18nUrduOn==='function'&&phI18nUrduOn());}catch(e){return false;}
 }
-function _phkOn(ctx){return _phkFlag()&&!!ctx&&ctx.canManage===true;}
+function _phkOn(ctx,view){return _phkFlag(view)&&!!ctx&&ctx.canManage===true;}
 function _phkRowOf(r){
   const k=r.fbKey||r.id;
   let mark='';try{if(typeof phmkTextOf==='function')mark=phmkTextOf(k);}catch(e){mark='';}
@@ -393,7 +393,7 @@ let _phkLastView='';
 function _phkWrap(view,oldRender,build){
   return function(host,ctx){
     if(_phkLastView!==view){_phkOld[view]=false;_phkLastView=view;if(_phkSubKeep)_phkSubKeep=false;else _phkSub='';}
-    if(!_phkOn(ctx)||_phkOld[view]===true)return oldRender(host,ctx);
+    if(!_phkOn(ctx,view)||_phkOld[view]===true)return oldRender(host,ctx);
     let h=_phkHosts[view];
     if(!h){h=document.createElement('div');h.setAttribute('data-ph-kit',view);if(view==='reports')h.id='phr-root';_phkHosts[view]=h;}
     ctx.clear(host);host.appendChild(h);
@@ -405,7 +405,7 @@ function _phkWrap(view,oldRender,build){
     kitMount(h,'ProdOps',{vm:vm,actions:_phkActions(ctx)},function(){
       _phkDown=true;
       if(h.isConnected!==false){ctx.clear(host);oldRender(host,ctx);}
-    });
+    },'ProdOps:'+view);
   };
 }
 (function(){

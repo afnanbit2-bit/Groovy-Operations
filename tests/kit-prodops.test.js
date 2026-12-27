@@ -258,6 +258,7 @@ module.exports = async function () {
     const block = src.slice(src.indexOf('New look (ui-kit/src/screens/ProdOps.tsx)'));
     o['source: the New look block calls no write function (setDoc, updateDoc, addDoc, deleteDoc, writeBatch, runTransaction, ph-write, phWrite)'] = !/\b(setDoc|updateDoc|addDoc|deleteDoc|writeBatch|runTransaction|phWrite\w*|phw[A-Z]\w*)\s*\(/.test(block);
     o['source: the new block edits no other ph file (it is the only file with the kit block)'] = ['js/ph-mod-monitor.js', 'js/ph-mod-calendar.js', 'js/ph-mod-reports.js', 'js/ph-mod-health.js', 'js/ph-ui.js'].every(f => !/ProdOps/.test(read(f)));
+    o['source: each tab asks the flag by its own key (ProdOps:<view>), so one view can be piloted alone'] = /kitEnabled\('ProdOps:'\+\(view\|\|''\)\)/.test(read('js/ph-mod-classic.js')) && /_phkOn\(ctx,view\)/.test(read('js/ph-mod-classic.js')) && /'ProdOps:'\+view\);/.test(read('js/ph-mod-classic.js'));
     o['source: the screen is registered in the kit entry'] = /ProdOps/.test(read('ui-kit/src/entry.tsx'));
     o['source: the screen has no write call either (read-only view)'] = !/\b(setDoc|updateDoc|addDoc|deleteDoc|fetch)\s*\(/.test(read('ui-kit/src/screens/ProdOps.tsx'));
   }
