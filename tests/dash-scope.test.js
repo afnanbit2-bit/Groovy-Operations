@@ -20,7 +20,8 @@ module.exports = async function () {
   ];
   TABLE.forEach(([t, tier]) => s.eq(t + ' -> ' + tier, D.tierFromDesignation(t), tier));
   s.eq('CSR alone is staff (a title cannot tell the lead from the rest: fails small)', D.tierFromDesignation('CSR'), 'staff');
-  s.eq('CSR Lead is a team lead', D.tierFromDesignation('CSR Lead'), 'lead');
+  s.eq('Sami (CSR) stays at self scope: both the current title and a "CSR Lead" title are staff', [D.tierFromDesignation('CSR'), D.tierFromDesignation('CSR Lead'), D.tierFromDesignation('Support Lead')].join(), 'staff,staff,staff');
+  s.eq('Arfat (Account Manager) stays at self scope', D.tierFromDesignation('Account Manager'), 'staff');
   s.eq('Account Manager (undecided) is staff, a generic manager is not a head', D.tierFromDesignation('Account Manager'), 'staff');
   const ladder = [['Co-founder', 'cofounder'], ['Operations Manager', 'om'], ['Department Manager', 'head'], ['Team Lead', 'lead'], ['Senior Staff / Master', 'senior'], ['Staff / Operator', 'staff'], ['Helper / Trainee', 'helper']];
   ladder.forEach(([t, tier]) => s.eq('ladder ' + t, D.tierFromDesignation(t), tier));

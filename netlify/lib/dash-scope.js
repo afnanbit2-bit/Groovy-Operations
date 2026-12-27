@@ -25,8 +25,8 @@ const TIER_PHRASES = [
   ['om', ['operations manager', 'operation manager', 'ecom manager', 'ecommerce manager', 'e commerce manager']],
   ['head', ['department manager', 'dept manager', 'department head', 'dept head', 'stitching manager', 'printing manager',
     'qc manager', 'quality manager', 'quality check manager', 'store manager']],
-  ['lead', ['team lead', 'team leader', 'csr lead', 'cutting incharge', 'cutting in charge', 'incharge', 'in charge',
-    'fulfillment manager', 'fulfilment manager', 'fulfillment lead', 'fulfilment lead', 'support lead']],
+  ['lead', ['team lead', 'team leader', 'cutting incharge', 'cutting in charge', 'incharge', 'in charge',
+    'fulfillment manager', 'fulfilment manager', 'fulfillment lead', 'fulfilment lead']],
   ['senior', ['senior staff', 'master cutting', 'cutting master', 'master']],
   ['helper', ['helper', 'trainee', 'loader', 'office boy', 'apprentice', 'intern']]
 ];
@@ -153,15 +153,17 @@ const P = true;
 const SCOPE = { kind: P, template: P, department: P, tier: P };
 const ME = { id: P, name: P, department: P, designation: P };
 const ANN = [{ id: P, title: P, body: P, important: P, pinned: P, createdAt: P, expiresOn: P }];
-const PERSON = { id: P, name: P, department: P, designation: P, state: P, firstIn: P, lastPunch: P };
+const PERSON = { id: P, name: P, department: P, designation: P, state: P, firstIn: P, lastPunch: P, late: P };
 const COUNT = { count: P, truncated: P, unavailable: P };
-const UNAVAIL = { unavailable: P };
-const TEAM_ATT = { unavailable: P, day: P, total: P, in: P, out: P, notIn: P, people: [PERSON] };
+const UNAVAIL = { unavailable: P, why: P };
+const TEAM_ATT = { unavailable: P, day: P, total: P, in: P, out: P, notIn: P, late: P, lateUnavailable: P, people: [PERSON] };
 const MY_ATT = { unavailable: P, day: P, mine: { state: P, firstIn: P, lastPunch: P } };
 const TEAM_REQ = { unavailable: P, attendance: COUNT, shift: COUNT, leave: COUNT };
 const MY_REQ = { unavailable: P, attendance: COUNT, shift: COUNT, leave: COUNT };
 const HOLDS = { unavailable: P, count: P, latest: [{ order: P, reason: P, expectedDate: P }] };
-const TILES = { orderHolds: HOLDS, ordersLate: UNAVAIL, poStages: UNAVAIL, qc: UNAVAIL, courier: UNAVAIL };
+const PO_STAGES = { unavailable: P, why: P, cutting: P, embellishments: P, embellishmentQc: P, bundling: P, stitching: P, washing: P, finalQc: P };
+const COURIER = { unavailable: P, why: P, date: P, dispatched: P, returnRatePct: P, missedDate: P, missed: P };
+const TILES = { orderHolds: HOLDS, ordersLate: UNAVAIL, poStages: PO_STAGES, qc: UNAVAIL, courier: COURIER };
 const HIRING = { unavailable: P, open: P, openings: [{ id: P, title: P, dept: P, vacancies: P }] };
 const LOANS = { unavailable: P, advances: COUNT, loans: COUNT };
 const PAYROLL = UNAVAIL;
