@@ -19,6 +19,7 @@ function potWhyNot(po){
 }
 function potCan(po){return typeof poCanCreateNow==='function'&&poCanCreateNow()&&!potWhyNot(po);}
 const _potCutDay=po=>porDay(po&&po.cutAt)||'';
+const _potFirstDay=pos=>pos.map(_potCutDay).sort()[0]||'';   // several POs: the earliest cut day. The writer holds each PO to its own and says so
 
 /* ── the writer: never throws, {ok, po?, error?} ── */
 async function potSave(id,to,day,seen,now){
@@ -83,7 +84,7 @@ function _potClick(b){
 function _potDraw(){
   const d=document.querySelector('#pot dialog');if(!d||!_pot)return;
   const E=_porEsc,P=_pot,pos=P.ids.map(_potPo),one=pos.length===1?porFull(pos[0],_porIdxNow(),{now:Date.now()}):null;
-  const today=porDay(Date.now()),yest=porDay(Date.now()-86400000),min=pos.map(_potCutDay).sort().pop()||'',other=P.day!==today&&P.day!==yest;
+  const today=porDay(Date.now()),yest=porDay(Date.now()-86400000),min=_potFirstDay(pos),other=P.day!==today&&P.day!==yest;
   const focus=document.activeElement&&d.contains(document.activeElement)?document.activeElement.id:'',fails=Object.keys(P.fails);
   d.innerHTML=`<div><h2 id="pot-t">${one?`Where is ${E(one.id)} now?`:`Where are these ${pos.length} POs now?`}</h2>
     <p class="wb-mute">${one?`${E(one.name)}. On the list now: ${E(one.mile.label)}${one.mile.sinceMs?', since '+E(_potDayText(porDay(one.mile.sinceMs))):''}${one.mile.how==='move'&&one.mile.by?', told by '+E(one.mile.by):''}.`:E(pos.map(p=>p.id).join(', '))}</p></div>

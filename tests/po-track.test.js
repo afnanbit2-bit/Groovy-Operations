@@ -74,6 +74,10 @@ async function checks(src){
   {const d=boot({src});d.f.st.rejectPaths=['pos/PO-802'];
     await d.a.run('_pot={ids:["PO-801","PO-802"],seen:{"PO-801":null,"PO-802":null},to:"printing",day:porDay(Date.now()),msg:"",fails:{}};_potGo()');
     R('several at once: the good one is saved, the other stays on the panel with its reason',d.doc('PO-801').moves.length===1&&!d.doc('PO-802').moves&&J(JSON.parse(d.a.run('JSON.stringify(_pot.ids)')))===J(['PO-802'])&&!!d.a.run('_pot.msg')&&/PO-801 is at Printing/.test(d.toasts.join()));}
+  {const d=boot({src}),p=d.doc('PO-802');p.cutAt=new Date(at(24)).toISOString();d.f.put('pos/PO-802',p);d.a.run('allPOs.find(p=>p.id==="PO-802").cutAt='+J(p.cutAt));
+    const first=ids=>d.a.run('_potFirstDay('+J(ids)+'.map(_potPo))');
+    await d.a.run('_pot={ids:["PO-801","PO-802"],seen:{"PO-801":null,"PO-802":null},to:"stitching",day:"2026-12-22",msg:"",fails:{}};_potGo()');
+    R('several with different cut days: any day from the earliest can be picked; each is held to its own, in words',first(['PO-802','PO-801'])==='2026-12-20'&&first(['PO-801','PO-807'])===''&&d.doc('PO-801').moves[0].day==='2026-12-22'&&!d.doc('PO-802').moves&&/It was cut on 24 Dec\. Pick that day or later/.test(d.a.run('_pot.msg'))&&J(JSON.parse(d.a.run('JSON.stringify(_pot.ids)')))===J(['PO-802']));}
   return out;
 }
 module.exports=async function(){
@@ -103,6 +107,7 @@ module.exports=async function(){
     ['no internet: said, nothing written',"if(_phOffline())","if(false)"],
     ['only `moves` changes on the PO',"tx.update(ref,{moves:po.moves})","tx.update(ref,{moves:po.moves,currentStage:to})"],
     ['one history row in the SAME transaction: from, to, day, who',"tx.set(doc(db,'pos',id,'history',h.id),h.data);",""],
+    ['several with different cut days: any day from the earliest can be picked; each is held to its own, in words',".sort()[0]||''",".sort().pop()||''"],
     ['the 200 cap refuses, it never drops an old word',"if(moves.length>=POT_MAX)","if(false)"]
   ]){
     const T=read('js/po-track.js');

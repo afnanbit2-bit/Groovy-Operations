@@ -254,6 +254,11 @@ function _porHead(label,rows,extra){
   const st=rows.filter(f=>f.live&&f.stuck==='stuck').length;
   return'<div class="por-gh"><h2>'+_porEsc(label)+'</h2><span class="wb-mute">'+_porCount(rows.length,'PO')+', '+_porCount(rows.reduce((t,f)=>t+porPieces(f),0),'piece')+'</span>'+(st?'<em>'+st+' stuck</em>':'')+(extra||'')+'</div>';
 }
+// The Live list in groups. With no filter the stuck ones come first, whatever their mile; then the rest, mile by mile. No PO twice.
+function _porGroups(live){
+  const stuck=_porState.show?[]:live.filter(f=>f.stuck==='stuck'),rest=live.filter(f=>stuck.indexOf(f)<0);
+  return[{id:'stuck',label:'Stuck now',rows:stuck}].concat(POR_MILES.map(m=>m.id).concat('unknown').map(id=>({id:id,label:porMileLabel(id),rows:rest.filter(f=>f.mile.id===id),above:stuck.filter(f=>f.mile.id===id).length}))).filter(g=>g.rows.length);
+}
 function _porListHTML(model){
   const S=_porState,R=_porRows(model),q=S.q.trim();let html='';
   if(!R.live.length&&!R.old.length){
@@ -261,9 +266,9 @@ function _porListHTML(model){
     return'<div class="por-empty">'+(q?'No PO matches "'+_porEsc(q)+'".':S.tab==='live'&&!model.live.length?'No PO is in the chain now.':'No PO here.')+' <button type="button" class="wb-btn" onclick="window.porClear()">Show all</button></div>';
   }
   if(q&&R.live.length)html+=_porHead('Live POs',R.live)+R.live.map(f=>porRowHTML(f)).join('');
-  else POR_MILES.map(m=>m.id).concat('unknown').forEach(id=>{
-    const r=R.live.filter(f=>f.mile.id===id),can=r.filter(f=>typeof potCan==='function'&&potCan(f.po));if(!r.length)return;
-    html+=_porHead(porMileLabel(id),r,(id==='cut'&&can.length?'<span class="say">Say where these are</span>':'')+(can.length>1?'<button type="button" class="wb-link" id="por-a-'+id+'" data-show="'+id+'" onclick="window.porTickAll(this.getAttribute(\'data-show\'))">'+(can.every(f=>S.ticks[f.fb])?'Untick all':'Tick all '+can.length)+'</button>':''))+r.map(f=>porRowHTML(f)).join('');
+  else _porGroups(R.live).forEach(g=>{
+    const can=g.id==='stuck'?[]:g.rows.filter(f=>typeof potCan==='function'&&potCan(f.po));   // stuck in different miles: no "Tick all" there
+    html+=_porHead(g.label,g.rows,(g.above?'<span class="wb-mute">and '+g.above+' stuck, above</span>':'')+(g.id==='cut'&&can.length?'<span class="say">Say where these are</span>':'')+(can.length>1?'<button type="button" class="wb-link" id="por-a-'+g.id+'" data-show="'+g.id+'" onclick="window.porTickAll(this.getAttribute(\'data-show\'))">'+(can.every(f=>S.ticks[f.fb])?'Untick all':'Tick all '+can.length)+'</button>':''))+g.rows.map(f=>porRowHTML(f)).join('');
   });
   if(R.old.length){
     let left=S.shown;
@@ -334,7 +339,7 @@ if(typeof window!=='undefined'){
   window.porMove=function(fb){if(_porKeyOk(fb)&&typeof potOpen==='function')potOpen(fb);};
   window.porTick=function(fb,on){if(!_porKeyOk(fb))return;if(on)_porState.ticks[fb]=1;else delete _porState.ticks[fb];_porRepaint(true);};
   window.porTickAll=function(mile){
-    const r=porBuild().live.filter(f=>f.mile.id===mile&&porShows(f,_porState.show)&&potCan(f.po)),all=r.every(f=>_porState.ticks[f.fb]);
+    const g=_porGroups(_porRows(porBuild()).live).find(x=>x.id===mile),r=g?g.rows.filter(f=>potCan(f.po)):[],all=r.every(f=>_porState.ticks[f.fb]);
     r.forEach(f=>{if(all)delete _porState.ticks[f.fb];else _porState.ticks[f.fb]=1;});_porRepaint(true);
   };
   window.porTickNone=function(){_porState.ticks={};_porRepaint(true);};
@@ -644,10 +649,10 @@ function _porShown(){
   return S.show?({stuck:'Stuck',waiting:'Drafts waiting long',urgent:'Urgent',hold:'On hold'}[S.show]||porMileLabel(S.show)):'Live';
 }
 function _porExportName(){return'PO-registry-'+_porShown().toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+(porDay(Date.now())||'');}
-// The rows as the list shows them: the Live ones mile by mile.
+// The rows as the list shows them.
 function _porCurrentRows(){
-  const r=_porRows(porBuild()),at=f=>f.mile.id==='unknown'?99:_porAt(f.mile.id);
-  return(_porState.q.trim()?r.live:r.live.slice().sort((a,b)=>at(a)-at(b))).concat(r.old);
+  const r=_porRows(porBuild());
+  return(_porState.q.trim()?r.live:_porGroups(r.live).flatMap(g=>g.rows)).concat(r.old);
 }
 function _porPdfBody(rows){
   return rows.map(f=>[f.id,f.code,f.name,f.place,f.live&&f.days!==null?_porCount(f.days,'day')+' here':'',f.live&&f.stuck==='stuck'?'STUCK':'',_porNum(f.ordered)+' ordered',f.cut!==null?_porNum(f.cut)+' cut':'',f.received>0?'QC has '+_porNum(f.received):'',f.held?'on hold':''].filter(Boolean).join('  ·  ')).join('\n');

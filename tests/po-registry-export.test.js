@@ -49,7 +49,7 @@ module.exports=async function(){
   s.ok('no jsPDF call in the file',!/new jsPDF|window\.jspdf|\bjsPDF\(/.test(SRC.reg));
   s.section('deliberate reverts');
   const REV=[
-    ['export every PO','the Excel holds the filtered rows only (Cancelled: 1)',"const r=_porRows(porBuild()),","const r={live:porBuild().live,old:porBuild().old},"],
+    ['export every PO','the Excel holds the filtered rows only (Cancelled: 1)',"  const r=_porRows(porBuild());\n  return(_porState","  const r=porBuild();\n  return(_porState"],
     ['0 for not recorded','a cut not recorded is an empty cell, never 0',"const v=function(x){return typeof x==='number'&&isFinite(x)?x:'';};","const v=function(x){return typeof x==='number'&&isFinite(x)?x:0;};"],
     ['the id not normalised','#po=125 opens PO-125',"return m?porKey(m[1]):null;}","return m?m[1]:null;}"],
     ['the packing gate dropped','Faizan (packing) is not opened a PO by link',"  if(porRestricted()||typeof session==='undefined'||!session)return false;\n","  if(typeof session==='undefined'||!session)return false;\n"]

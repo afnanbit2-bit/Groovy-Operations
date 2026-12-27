@@ -67,16 +67,17 @@ async function checks(o){
     out['Old POs: the newest first, a cancelled one last']=J(rowsOf(h))===J(['PO-020','PO-030','PO-050','PO-060','PO-040']);
   }
   {const a=app(Object.assign({},O,{pos:FIX.concat(LIVE)}));const h=a.run('renderRegistry()');
-    out['Live opens first: every live PO, in the order of the chain, stuck first, no old PO']=J(rowsOf(h))===J(['PO-009','PO-000','PO-001','PO-070','PO-071','PO-073','PO-072']);
+    out['Live opens first: "Stuck now", then the rest in the order of the chain, no PO twice, no old PO']=J(rowsOf(h))===J(['PO-073','PO-070','PO-009','PO-000','PO-001','PO-071','PO-072'])&&h.indexOf('<h2>Stuck now</h2>')>0&&h.indexOf('<h2>Stuck now</h2>')<h.indexOf('<h2>Draft</h2>');
+    out['Excel and PDF take the same order']=J(a.run('_porCurrentRows().map(f=>f.id)'))===J(rowsOf(h));
     out['a hostile name on a live row is text']=h.indexOf('<svg onload')<0&&h.indexOf('&lt;svg onload=alert(2)&gt;')>=0;
     a.run('window.porShow("cut")');
-    out['a press on a mile leaves only that mile']=J(rowsOf(a.el('por-list').innerHTML))===J(['PO-070','PO-071']);
+    out['a press on a mile leaves only that mile']=J(rowsOf(a.el('por-list').innerHTML))===J(['PO-070','PO-071'])&&!/Stuck now/.test(a.el('por-list').innerHTML);
     a.run('window.porShow("cut")');
     out['a second press shows all again']=rowsOf(a.el('por-list').innerHTML).length===7;
     a.run('window.porShow("stuck")');
     out['Stuck shows the two stuck ones']=J(rowsOf(a.el('por-list').innerHTML))===J(['PO-070','PO-073']);
     a.run('window.porSearch("polo")');await wait(200);const f=a.el('por-list').innerHTML;
-    out['a search looks in Live and Old, under two headings']=J(rowsOf(f))===J(['PO-009','PO-050'])&&/Live POs/.test(f)&&/Old POs/.test(f);
+    out['a search looks in Live and Old, under two headings']=J(rowsOf(f))===J(['PO-009','PO-050'])&&/Live POs/.test(f)&&/Old POs/.test(f)&&!/Stuck now/.test(f);
   }
   {const a=app(Object.assign({},O,{failed:['pos']}));const h=a.run('renderRegistry()');
     out['no rows and no counts on a failed pos read']=/PO list could not be read/.test(h)&&rowsOf(h).length===0&&!/in the chain|por-mile/.test(h);
@@ -122,7 +123,10 @@ module.exports=async function(){
     s.ok('a told place says who and when',/Stitching/.test(rowOf(h,'PO-073'))&&/Ammar/.test(rowOf(h,'PO-073'))&&/6 days/.test(rowOf(h,'PO-073'))&&/>Stuck</.test(rowOf(h,'PO-073')),rowOf(h,'PO-073'));
     s.ok('Urgent is on the row',/Urgent/.test(rowOf(h,'PO-000')));
     s.ok('a draft has no "Where is it now?", a cut PO has',!/por-move/.test(rowOf(h,'PO-009'))&&/Where is it now\?/.test(rowOf(h,'PO-070')));
-    a.run('window.porTickAll("cut")');
+    s.ok('a stuck row names its mile, and its mile says how many are above',/<b>Stitching<\/b>/.test(rowOf(h,'PO-073'))&&/<h2>Cut, place not told<\/h2><span class="wb-mute">1 PO, 12 pieces<\/span><span class="wb-mute">and 1 stuck, above/.test(h));
+    s.ok('Urgent comes before a longer wait',J(rowsOf(app({pos:[po(80,cutAgo(20)),po(81,Object.assign(cutAgo(5),{priority:'urgent',sheetVersion:1}))]}).run('renderRegistry()')))===J(['PO-081','PO-080']));
+    s.ok('nothing stuck: no such group',!/Stuck now/.test(app({pos:[LIVE[0],LIVE[3]]}).run('renderRegistry()')));
+    a.run('window.porShow("cut");window.porTickAll("cut")');
     s.ok('Tick all offers one word for all of them',/2 POs picked/.test(a.el('por-pick').innerHTML)&&/Where are they now\?/.test(a.el('por-pick').innerHTML));
     a.run('window.switchPoRegTab("old")');
     s.eq('another tab forgets the ticks',J(a.run('_porState.ticks')),'{}');
@@ -201,6 +205,7 @@ module.exports=async function(){
     ['the name not escaped (Live)','a hostile name on a live row is text','reg',"_porEsc(f.name||'No name')","(f.name||'No name')"],
     ['the alt text dropped','every picture has alt text','reg',"alt=\"'+_porEsc(alt)+'\" ",""],
     ['the search looks in one tab only','a search looks in Live and Old, under two headings','reg',"):q?porSelect(","):q&&onOld?porSelect("],
+    ['the stuck ones left in their miles too','Live opens first: "Stuck now", then the rest in the order of the chain, no PO twice, no old PO','reg',"rest=live.filter(f=>stuck.indexOf(f)<0)","rest=live"],
     ['the mile filter does nothing','a press on a mile leaves only that mile','core',"f.mile.id===show","true"],
     ['a stuck PO not marked','Stuck shows the two stuck ones','core',"POR_STUCK=Object.freeze({mile:4,","POR_STUCK=Object.freeze({mile:400,"]
   ];
