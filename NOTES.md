@@ -1403,5 +1403,16 @@
 ### Next
 - 28 Dec: full run 40588 pass; barcode decoded from a 300 dpi render of the sheet, versions 1 and 3. Not checked: a paper print with a scanner, live data.
 - js/po-entry.js (another thread) lists printing, embroidery and dye only: a sublimation PO reads "none" there; needs `poe.w_sublimation` in js/ph-i18n.js, better the list of `po.jobs`.
-- js/stock-calc.js and js/stock-plan-data.js count no making days for sublimation (+3 for the others).
-- js/product-library.js `_PLIB_WORK` has no sublimation yet; New PO works before and after.
+
+## Review of 04f781ea fixed, sublimation in the library (28 Dec 2026, branch claude/project-thread-gv9usw, sw v544)
+### Decisions
+- What is saved is a copy from the press, and the form is locked meanwhile. Pieces that do not add up to the total stop the save.
+- New PO remembers the library values from the pick (`S.base`): untouched boxes follow the library, typed ones stay, a colleague's later value is never written over.
+- A PO under the same code with another product's name is not "on order" in the plan either.
+- Sublimation is extra work in the library: Aqib Sublimation, 3 days. No product was marked. Tags "Printed" + only "Sublimation" = one job.
+### Files touched
+- js/po-work-core.js (`ponBase`, `ponSync`, `ponMades`, `ponFrozen`, `ponDyed`, `ponLib`), js/po-new.js (`_ponLockForm`, `_ponFollow`, `_ponLibGo`, `ponTheirs`), css/workbench.css (low screens), js/product-library.js, -edit.js (`plibPrintTags`), -fill.js, js/stock-calc.js, js/stock-plan-data.js; tests po-new, product-library, stock-plan-data, rules-emulator-product-library, e2e/po-new (part `save`).
+### Gotchas
+- Inventory Intel's own "On order" chip and PO list go by code only (`_siPoOpenFor`), so there they still show a PO of another name.
+- js/stock-plan.js line 274 (text of the rule) does not name sublimation yet.
+- Rules emulator: /tmp/emu with firebase-tools 13; its GP001 needs a colour and sizes.

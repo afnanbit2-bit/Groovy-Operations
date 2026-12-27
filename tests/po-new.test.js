@@ -325,8 +325,9 @@ module.exports=async function(){
    eq(Object.keys(lib(Object.assign(clone(S),{only:{fab:true,col:true,work:true}}),FB())),['images','sizeChart','seasons'],'"Only for this PO" keeps fabric, colour and extra work off the library');
    eq([lib(Object.assign(clone(S),{type:'sample'}),FB()),lib(Object.assign(clone(S),{type:'sample'}),FB({bare:false}))],[{images:[[],[P]]},{}],'a sample gives a missing picture and nothing else');
    eq(lib(pk(a.F({work:{printing:'V1'}}),{colour:'black'}),a.F({raw:Object.assign({},ART,{work:{printing:{vendor:'V1'}}})})),{},'nothing is different: nothing is written, also when a capital differs');
-   eq(lib(pk(a.F(),{fab:'jersey-220 ',colour:'Raw',fin:'Black',work:{printing:true}}),a.F({raw:Object.assign({},ART,{fabricTypes:['Jersey 220','Rib'],work:{printing:{vendor:'V1'},dye:{vendor:'V2'}}})})),{colour:['Black','Raw'],work:[{printing:{vendor:'V1'},dye:{vendor:'V2'}},{printing:{vendor:'V1'}}]},'a change has the old and the new; a vendor that is known stays');
-   eq(lib(pk(a.F(),{fab:'Fleece 300',colour:'Raw',fin:'Black',work:{printing:true,dye:true}}),a.F({raw:Object.assign({},ART,{fabricTypes:['Jersey 220','Rib'],work:{printing:{vendor:'V1'},dye:{vendor:'V2'}}})})),{fabricTypes:[['Jersey 220','Rib'],['Fleece 300','Rib']]},'garment dye: the colour of the product is the finished one, and a second fabric stays');
+   const TWO=a.F({raw:Object.assign({},ART,{fabricTypes:['Jersey 220','Rib'],work:{printing:{vendor:'V1'},dye:{vendor:'V2'}}})});
+   eq(lib(pk(TWO,{fab:'jersey-220 ',colour:'Raw',fin:'Black',work:{printing:true}}),TWO),{colour:['Black','Raw'],work:[{printing:{vendor:'V1'},dye:{vendor:'V2'}},{printing:{vendor:'V1'}}]},'a change has the old and the new; a vendor that is known stays');
+   eq(lib(pk(TWO,{fab:'Fleece 300',colour:'Raw',fin:'Black',work:{printing:true,dye:true}}),TWO),{fabricTypes:[['Jersey 220','Rib'],['Fleece 300','Rib']]},'garment dye: the colour of the product is the finished one, and a second fabric stays');
    eq(lib(pk(a.F({raw:null})),a.F({raw:null})),{},'a product that left the library: nothing');
    eq(lib(pk(FB(),{fab:'Fleece 300',colour:'Red',work:{sublimation:true}}),FB()).work,[null,{sublimation:{vendor:'Aqib Sublimation'}}],'sublimation is saved with its vendor');eq(call(a,'ponLibSay',{work:[{printing:{vendor:'V1'}},{sublimation:{vendor:'Aqib Sublimation'}}]}),['','extra work from Printing (V1) to Sublimation (Aqib Sublimation)'],'and said, also before the library page knows it');
    const w=call(a,'ponWith',S,FB());eq([w.imgs,w.chart,w.sizes.on],[[P],{img:P,rows:[]},['S','M','L']],'the PO has the new picture and size chart too');
@@ -343,6 +344,41 @@ module.exports=async function(){
   {const it={make:200,sizes:Object.entries({XS:30,S:50,M:80,L:50,XL:15,'2XL':10}).map(([z,make])=>({z,make}))},f=call(a,'powFit',it,null,0);
    ok(/^Not exact, because of the 8 in a layer: /.test(call(a,'powFitOff',f))&&call(a,'powFitSay',f).some(x=>/^Not exact/.test(x)),'a fit more than 10% away says so in numbers',call(a,'powFitOff',f));
    eq(call(a,'powFitOff',call(a,'powFit',{make:60,sizes:[{z:'S',make:30},{z:'M',make:30}]},null,0)),'','an exact one says nothing');}
+
+  s.section('review of 04f781ea: what was wrong stays right');
+  {const press=(b,data)=>{b.ctx.__b={closest:q=>q==='button'?b.ctx.__b:null,getAttribute:()=>null,dataset:data};return b.run("_ponClick({composedPath:()=>[{id:'pon-form'}],target:__b})");};
+   const lib=async(art,x)=>{const b=boot();await b.mine();b.run('_ponOut=()=>{};_ponReplay2=0');b.run('_plibD={P:{},art:{GP001:'+J(art)+'},shop:{},season:{},sea:{list:null},tg:{lists:{}},trims:{},sold:{}};_plibM=null;plibCanEdit=()=>true;getProductCatalog=()=>[];_posLoadAt=1;_posLoadFailed=[]');b.run('allPOs='+J(x||[]));b.pick=()=>b.run('_ponS.code="GP001";ponPick(_ponS,_ponF());_ponS.dirty=true;_ponS.on=true');return b;},S1=b=>b.run('_ponS');
+   const BASE=Object.assign({},ART,{work:{printing:{vendor:'V1'}},colour:'Black'});
+   /* 1 */
+   {const b=await lib(BASE,[{id:'PO-9',code:'GP001',name:ART.name,flow:2,sheetVersion:1,poStatus:'complete',currentStage:'completed',qty:40,sizes:{},jobCopies:{printing:true},fabric:'Old fleece',ts:1}]);b.pick();b.run("Object.assign(_ponS,{ratio:{S:'1',M:'1'},layers:'20',over:'no'});ponCount(_ponS)");
+    try{press(b,{do:'last'});}catch(e){}   // the drawing after it has no page here
+    eq([S1(b).total,S1(b).sizes,S1(b).ratio,S1(b).fab],['40',{S:'20',M:'20'},{S:'1',M:'1'},'Old fleece'],'"Use last settings" of a PO without sizes leaves the pieces alone');
+    ok(call(b,'ponCheck',Object.assign(form(),{total:'40',sizes:{}}),b.F()).some(x=>x[0]==='qty')&&call(b,'ponCheck',Object.assign(form(),{total:'0'}),b.F()).some(x=>x[0]==='qty'),'and pieces that are not in the sizes, or none at all, stop the save');b.close();}
+   /* 3 */
+   {const b=await lib(BASE),NEW=Object.assign({},BASE,{fabricTypes:['Fleece 300'],colour:'Navy',work:{embroidery:{vendor:'V9'}}}),turn=x=>b.run('_plibD.art.GP001='+J(x)+';_plibM=null'),want=()=>b.run('ponLib(_ponS,_ponF())');
+    b.pick();turn(NEW);eq(want(),{},'a colleague corrected fabric, colour and extra work: what was only filled in here is not written back');
+    b.run('ponSync(_ponS,_ponF())');eq([S1(b).fab,S1(b).colour,S1(b).work,S1(b).none,want()],['Fleece 300','Navy',{embroidery:true},false,{}],'and the boxes that nobody touched follow the library');
+    eq(S1(b).news,['The Product Library changed after you picked this product: fabric type is Fleece 300 now, it was Jersey 220; colour is Navy now, it was Black; extra work is Embroidery now, it was Printing.'],'which is said');b.run('ponSync(_ponS,_ponF())');eq(S1(b).news.length,1,'once');
+    const c=await lib(BASE);c.pick();c.run("_ponS.fab='Rib 200'");c.run('_plibD.art.GP001='+J(NEW)+';_plibM=null;ponSync(_ponS,_ponF());ponSync(_ponS,_ponF())');eq([S1(c).fab,S1(c).colour,c.run('ponLib(_ponS,_ponF())')],['Rib 200','Navy',{fabricTypes:[['Jersey 220'],['Rib 200']]}],'what was typed stays, and is offered against the value from before: the save then finds the change');
+    eq(S1(c).news.length===1&&/fabric type is Fleece 300 there now, and this PO keeps yours/.test(S1(c).news[0]),true,'and that is said too');
+    c.f.put('articles/GP001',NEW);c.ctx.__o={id:'PO-1',code:'GP001',name:'x',want:c.run('ponLib(_ponS,_ponF())'),theirs:[],sample:true};eq([await c.run('_ponLibSave(__o)'),c.f.store.get('articles/GP001').fabricTypes,c.ctx.__o.theirs],['',['Fleece 300'],[['fabricTypes','Fleece 300']]],'the colleague is not written over');
+    const d=await lib(BASE);d.pick();d.run('_plibD.art.GP001='+J(Object.assign({},BASE,{work:{printing:{vendor:'V1'},dye:{vendor:'V2'}}}))+';_plibM=null;ponSync(_ponS,_ponF())');eq([S1(d).work,S1(d).colour,S1(d).fin],[{printing:true,dye:true},'','Black'],'garment dye was added there: the colour is the finished one');[b,c,d].forEach(x=>x.close());}
+   /* 4 */
+   {const b=await lib(Object.assign({},BASE,{sizes:[]}));b.pick();b.run('ponTotal(_ponS,120,_ponF())');const T=z=>{try{press(b,{mzt:z});}catch(e){}const S=S1(b);return[S.sizes,S.total];};
+    eq([S1(b).total,T('S'),T('M'),T('L'),T('XL')],['120',[{S:'120'},'120'],[{S:'40',M:'80'},'120'],[{S:'24',M:'48',L:'48'},'120'],[{S:'20',M:'40',L:'40',XL:'20'},'120']],'sizes ticked one at a time: the 120 pieces are laid over them each time');
+    ok(/The sizes changed, so the pieces are laid again: S 20, M 40, L 40, XL 20, 120 pieces/.test(call(b,'ponSaid',S1(b))),'and it is said',call(b,'ponSaid',S1(b)));eq([T('L')[1],T('L')],['120',[{S:'20',M:'40',L:'40',XL:'20'},'120']],'a size off and on again: as it was');
+    b.run("Object.assign(_ponS,{ratio:{S:'3',M:'2',L:'1',XL:'1'},layers:'10',typed:''});ponCount(_ponS)");T('L');eq([T('L'),S1(b).ratio,call(b,'ponSaid',S1(b))===''],[[{S:'30',M:'20',L:'10',XL:'10'},'70'],{S:'3',M:'2',L:'1',XL:'1'},false],'a ratio that was typed comes back too');b.close();}
+   /* 6, 7 */
+   {const art=Object.assign({},BASE,{images:[],updatedAt:'x',log:[]}),P='https://res.cloudinary.com/x/p.jpg',b=boot();await b.mine();b.f.put('articles/GP001',art);b.f.put('articles/GP002',Object.assign({},art,{code:'GP002',colour:'Blue'}));b.run('plibCanEdit=()=>true;getProductCatalog=()=>[];_plibD=null;_plibM=null');let loads=0;
+    b.ctx._plibLoad=async()=>{loads++;b.run('_plibD={P:{},art:{GP001:'+J(art)+',GP002:'+J(Object.assign({},art,{code:'GP002',colour:'Blue'}))+'},shop:{},season:{},sea:{list:null},tg:{lists:{}},trims:{},sold:{}};_plibM=null');};b.run('_plibLoad=globalThis._plibLoad||_plibLoad');
+    const L=(code,want,x)=>({lib:Object.assign({id:'PO-1',code,name:code,want,theirs:[],sample:false},x),why:'x'});b.run('_ponS.owe='+J([L('GP001',{images:[[],[P]]}),L('GP002',{colour:['Black','Red'],images:[[],[P]]}),L('GP001',{},{mark:true})]));
+    await b.run('_ponSendOwed()').catch(()=>{});eq([b.run('_ponS.owe.length'),b.f.store.get('articles/GP001').images,!!b.f.store.get('articles/GP001').approved,b.f.store.get('articles/GP002').images],[0,[P],true,[P]],'owed after a refresh: the library is waited for, each one is done, the approval too');
+    ok(b.toasts.some(t=>/theirs stays: colour, Blue/.test(t))&&b.run('_ponOwedNews.length')===1,'a later try says that a colleague\'s value stayed',b.toasts);
+    b.run('_ponS.owe='+J([L('GP001',{colour:['Black','Red']}),L('GP002',{leadDays:[null,3]})])+';__real=_plibWrite;_plibWrite=async j=>{if(j[0].code==="GP001")throw new Error("x");return __real(j,true);}');await b.run('_ponSendOwed()').catch(()=>{});
+    eq([b.run('_ponS.owe.map(o=>[o.lib.code,o.busy,!!o.why])'),b.f.store.get('articles/GP002').leadDays],[[['GP001',false,true]],3],'one that breaks is kept with its reason and can be tried again; the next one is sent');b.close();}
+   /* 2 */
+   {const b=boot(),S=form({notes:'at the press'}),Z=call(b,'ponFrozen',S);S.ratio.S='9';S.notes='typed later';b.run('ponCount')(S);const r=await make(b,Z);eq([r.po?r.po.notes:b.f.store.get('pos/PO-121').notes,b.f.store.get('pos/PO-121').sizes.S,S.tried],['at the press',10,['PO-121']],'what was in the form at the press is saved, and the form knows the number that was tried');}
+  }
 
   s.section('source');
   {const src=fs.readFileSync(path.join(ROOT,'js/po-work-core.js'),'utf8')+fs.readFileSync(path.join(ROOT,'js/po-new.js'),'utf8'),css=fs.readFileSync(path.join(ROOT,'css/workbench.css'),'utf8');

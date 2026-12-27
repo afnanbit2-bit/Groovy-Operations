@@ -349,7 +349,7 @@ function renderPOCreate(){   // what renderPage puts on the page; ponStart fills
   <div class="pon-head"><button type="button" class="wb-btn wb-press" id="pon-back" data-do="back"><span aria-hidden="true">←</span> Back to all suggestions</button><button type="button" class="wb-btn wb-press" id="pon-sugs" data-do="sugs" aria-expanded="false" aria-controls="spo">Suggestions</button>
     <div class="pon-top"><h1 id="pon-h">${_ponEsc(_ponTitle())}</h1><span class="wb-mute wb-small" id="pon-sub"></span></div><ol class="pon-rail" id="pon-rail" aria-label="Where this PO goes"></ol></div>
   <div class="pon-body">${spoShell()}
-  <section class="pon-main" id="pon-form" tabindex="-1" aria-labelledby="pon-h"><div id="pon-msg" role="alert"></div><div id="pon-clash"></div>
+  <section class="pon-main" id="pon-form" tabindex="-1" aria-labelledby="pon-h"><div id="pon-msg" role="alert"></div><div id="pon-news" role="status"></div><div id="pon-clash"></div>
   <div class="pon-form">
   <div class="pon-col">
     <div class="pon-prod wb-field" id="pon-w-prod"><div class="wb-pic" id="pon-pic"></div><div id="pon-what"></div>${_ponErr('prod')}</div>
@@ -387,7 +387,7 @@ function renderPOCreate(){   // what renderPage puts on the page; ponStart fills
     <div class="wb-row"><button type="button" class="wb-btn key wb-press wb-busy" data-do="print" data-first><span>Print sheet</span></button><button type="button" class="wb-btn wb-press" data-do="see">See this PO</button><button type="button" class="wb-btn wb-press" data-do="close">New PO</button></div></div></div>
   <div class="wb-layer" id="pon-ask"><div class="wb-modal" role="dialog" aria-modal="true" aria-labelledby="pon-ah"><h2 id="pon-ah"></h2><p id="pon-at"></p><div class="wb-row"><button type="button" class="wb-btn key wb-press" data-do="close" data-first>Go back</button><button type="button" class="wb-btn wb-press" id="pon-ay" data-do="yes"></button></div></div></div>
   <div class="wb-layer" id="pon-view"><div class="wb-modal wide" role="dialog" aria-modal="true" aria-label="Sheet preview"><div class="wb-row" style="align-items:center"><p>Preview only. Save the PO, then print it.</p><button type="button" class="wb-btn wb-press" data-do="close" data-first style="flex:none">Close</button></div><iframe id="pon-pdf" title="Sheet preview"></iframe></div></div>
-  <div class="wb-toast" id="pon-toast" role="status"></div></div>`;
+  <div class="wb-toast" id="pon-toast" role="status"></div><div class="pon-busy" id="pon-busy" role="status"></div></div>`;
 }
 /* After renderPage put the form there: fill it, listen on it, and load what it needs. The form can be used at once. */
 function ponStart(){
@@ -517,9 +517,13 @@ function _ponTurn(){
 /* The list where there is no room beside the form: it slides over it. */
 function _ponOut(on){const R=document.getElementById('pon');R.classList.toggle('is-out',on);_ponE('sugs').setAttribute('aria-expanded',on);}
 function _ponFind(){if(getComputedStyle(document.getElementById('spo')).visibility==='hidden')_ponOut(true);const q=_spoE('q');q.focus({preventScroll:true});q.select();}
+function _ponFollow(){   // the library can have changed since the form was filled in (another day, a colleague, the copy on this device was old)
+  const S=_ponS,was=[S.base,S.news].map(_ponStr).join();if(_ponBusy||!S.code)return;
+  ponSync(S,_ponF());if([S.base,S.news].map(_ponStr).join()!==was)_ponKeep();
+}
 function _ponDraw(){
   if(!_ponHere())return;
-  const end=_ponTurn(),S=_ponS,F=_ponF(),smp=S.type==='sample',lock=ponLocked(S),R=document.getElementById('pon');
+  _ponFollow();const end=_ponTurn(),S=_ponS,F=_ponF(),smp=S.type==='sample',lock=ponLocked(S),R=document.getElementById('pon');
   _ponE('h').textContent=_ponTitle();
   _ponE('sub').textContent=S.edit?`Version ${S.ver} now`:S.from&&S.from.rank?`From suggestion #${S.from.rank}`:'Gets its number when saved';
   _ponE('save').firstElementChild.textContent=S.edit?'Save changes':'Create draft';_ponE('clear').textContent=S.edit?'Leave it as it was':'Clear';
@@ -542,10 +546,11 @@ function _ponDraw(){
   const img=F&&_plibImg(F.imgs[0],400),err=D.P.art&&D.P.art.err&&!D.art;
   _ponPut('pic',img?`<img src="${_ponEsc(img)}" alt="">`:`<span class="wb-mute">${F?'No picture':'Picture'}</span>`);
   _ponPut('what',F?`<b>${_ponEsc(F.name)}</b>${_ponEsc(F.code)}${_ponOwn()&&D.art&&!_ponIt()?'<br><span class="wb-mute">Not in the Product Library any more. The PO keeps its own details.</span>':''}${S.edit?'<br><button type="button" class="wb-link" id="pon-swap" data-do="swap">Change the product</button>':''}`:err?'<p class="wb-err">The products could not be loaded.</p><button type="button" class="wb-link" data-do="lib">Try again</button>':!D.art?'<p class="wb-mute">Loading the Product Library.</p>':'<p class="wb-mute">Pick a product from the suggestions, or search. Its picture, fabric and sizes come from the Product Library.</p>');
+  _ponPut('news',S.news.length?`<p class="wb-note warn">${S.news.map(_ponEsc).join(' ')} <button type="button" class="wb-link" id="pon-newsok" data-do="newsok">OK</button></p>`:'');
   _ponRecipe(F);_ponSell();_ponSug();
   _ponPut('warn',[...ponWarn(F),..._ponKeepBad?[['This device cannot keep what you type. Save before you leave the page.']]:[]].map(([t,id,go])=>`<p class="wb-note warn" style="margin-bottom:6px">${_ponEsc(t)}${id?` <button type="button" class="wb-link" data-po="${_ponEsc(id)}">See it</button>`:go?` <button type="button" class="wb-link" id="pon-pos" data-do="${go}">Try again</button>`:''}</p>`).join('')
     +(F&&F.oldies.length?`<p class="wb-mute wb-small">Old style PO still moving: ${F.oldies.map(p=>_ponEsc(p.id)).join(', ')}. Not counted.</p>`:''));
-  _ponLight();if(end)end();
+  _ponLight();_ponLockForm();if(end)end();
 }
 function _ponSizes(F){   // the table; a new one only when the sizes, what the app wants or the last PO differ. The numbers are filled in by _ponLight
   const S=_ponS,on=PON_SZ.filter(z=>!F||F.sizes.on.includes(z)||_ponNum(S.sizes[z])),L=F&&F.last,v=F&&S.type!=='sample'&&_ponSellNow(F.code,F),f=v&&v.use&&v.use.fit,row=(h,g)=>`<span class="rh">${h}</span>`+on.map(z=>`<span>${g(z)}</span>`).join('');
@@ -621,9 +626,13 @@ function _ponLibLine(F){
     _ponE('f-'+(k==='col'&&S.work.dye?'fin':k)).textContent=ponFrom(S,F,k);});if(S.work.dye)_ponE('f-col').textContent='';
   _ponPut('lib',adds||changes||ok?`<p class="wb-small"><b>Saved to the Product Library with this PO:</b> ${_ponEsc([adds&&'adds '+adds,changes&&'changes '+changes,ok&&'marks it approved'].filter(Boolean).join('; '))}.</p>`:'');
 }
-/* Save the details after the PO. o: {id: the PO, code, name, want, theirs}. A detail that somebody else changed meanwhile stays theirs. Gives '' when it is done, else why not; o.want is what is still to do. */
+/* What somebody else changed meanwhile, in words, or ''. o: as in _ponLibSave. */
+const ponTheirs=o=>o.theirs.length?`Somebody else changed this in the Product Library meanwhile, and theirs stays: ${o.theirs.map(([f,x])=>`${_ponLibWord(f)}, ${x}`).join('; ')}. ${o.id} keeps what you typed.`:'';
+/* Save the details after the PO. o: {id: the PO, code, name, want, theirs, mark: it was to be approved with it}. A detail that somebody else changed meanwhile stays theirs. Gives '' when it is done, else why not; o.want is what is still to do. */
 async function _ponLibSave(o){
-  let no=!!o.sample;
+  let no=!!o.sample;const here=()=>!!(_plibD&&_plibD.art&&(_plibD.shop||!o.mark));
+  if(!here())await _plibLoad();if(!here())await _plibLoad('failed');         // after a refresh the library is not here yet
+  if(!here())return'The Product Library did not load.';
   for(let i=0;i<9;i++){
     const it=_plibModel().by.get(o.code),ok=!no&&!!it&&_ponMayOk(it,o.want);
     if(!Object.keys(o.want).length&&!ok)return'';
@@ -664,7 +673,7 @@ function _ponGo(x){
 }
 function _ponRecipe(F){
   const r=F&&ponRecipe(F.last),E=_ponEsc;
-  _ponPut('rec',`<h2>Recipe book</h2>`+(r?`<p>${E(r.id)}, ${r.qty} pieces${r.days?`, ${r.days} ${r.days===1?'day':'days'} from start to QC`:''}<br>${E(PON_SZ.filter(z=>_ponNum(r.sizes[z])).map(z=>z+' '+r.sizes[z]).join(', ')||'No sizes on it')}<br>${E(r.fab)}${r.work?', '+E(r.work):''}${r.slow?`<br>Slowest: ${E(r.slow[0])}, ${r.slow[1]} days`:''}${r.done&&r.days?'':'<br><span class="wb-mute">Real days show here once a PO finishes.</span>'}</p><button type="button" class="wb-link" data-do="last">Use last settings</button>`
+  _ponPut('rec',`<h2>Recipe book</h2>`+(r?`<p>${E(r.id)}, ${r.qty} pieces${r.days?`, ${r.days} ${r.days===1?'day':'days'} from start to QC`:''}<span class="z"><br>${E(PON_SZ.filter(z=>_ponNum(r.sizes[z])).map(z=>z+' '+r.sizes[z]).join(', ')||'No sizes on it')}</span><br>${E(r.fab)}${r.work?', '+E(r.work):''}${r.slow?`<br>Slowest: ${E(r.slow[0])}, ${r.slow[1]} days`:''}${r.done&&r.days?'':'<br><span class="wb-mute">Real days show here once a PO finishes.</span>'}</p><button type="button" class="wb-link" data-do="last">Use last settings</button>`
     :`<p class="wb-mute">${!F?'Pick a product to see its last PO.':F.first===null?'The PO list did not load.':'First PO for this product. It starts learning from here.'}</p>`));
 }
 function _ponSell(){
@@ -690,7 +699,7 @@ function _ponSay(t,bad){const e=_ponE('toast');if(!e){showToast(t,!!bad);return;
 function _ponMsg(t,more){_ponPut('msg',t?`<p class="wb-note bad">${_ponEsc(t)}${more||''}</p>`:'');if(t)_ponE('msg').scrollIntoView({block:'nearest'});}
 function _ponShow(k){   // the focus goes in, stays in, and comes back
   const e=_ponE(k);if(!e)return;_ponHide();_ponBack=document.activeElement;_ponLayer=e;
-  [...e.parentNode.children].forEach(x=>{if(x!==e&&!x.classList.contains('wb-toast'))x.inert=true;});
+  [...e.parentNode.children].forEach(x=>{if(x!==e&&!x.matches('.wb-toast,.pon-busy'))x.inert=true;});
   e.classList.add('is-open');(e.querySelector('[data-first]')||e.querySelector('button')).focus({preventScroll:true});
 }
 function _ponHide(){
@@ -737,12 +746,12 @@ function _ponClick(e){
   if(d.pick){S[d.pick]=d.v;put();return;}
   if(d.again){_ponUpload(d.again,_ponUp[d.again].bad);return;}
   if(d.off){if(d.off==='chart')S.chart='';else S.pics.splice(Number(d.off),1);put();const e=_ponE(d.off==='chart'?'up-chart':'up-pics');if(e)e.focus({preventScroll:true});return;}
-  if(d.mz||d.mzt){   // the sizes it is made in. A size that is taken off leaves the ratio too
-    const had=S.mades||F.made||[],l=d.mz?d.mz.split('|'):had.includes(d.mzt)?had.filter(z=>z!==d.mzt):[...had,d.mzt];S.mades=_PLIB_MADE.filter(z=>l.includes(z));
-    if(!S.loose){Object.keys(S.ratio).forEach(z=>{if(S.mades.length&&!S.mades.includes(z))delete S.ratio[z];});ponCount(S);}put();return;
+  if(d.mz||d.mzt){   // the sizes it is made in. The wanted pieces are laid again over them (ponMades)
+    const had=S.mades||F.made||[],l=d.mz?d.mz.split('|'):had.includes(d.mzt)?had.filter(z=>z!==d.mzt):[...had,d.mzt];was=S.total;
+    ponMades(S,F,_PLIB_MADE.filter(z=>l.includes(z)));put();if(_ponNum(was)||_ponNum(S.total))_ponSay(ponSaid(S)||`The pieces are as they were: ${S.total||0}.`);return;
   }
   if(d.sea){const all=_plibSeasons().map(s=>s.id),had=_ponSeas();S.seas=d.sea==='all'?had.length===all.length?[]:all:all.filter(s=>s===d.sea?!had.includes(s):had.includes(s));put();return;}
-  if(d.w){const dye=S.work.dye;if(d.w==='none'){S.none=!S.none;if(S.none)S.work={};}else{S.work[d.w]=!S.work[d.w];if(S.work[d.w])S.none=false;}if(!dye!==!S.work.dye){if(S.work.dye){if(!S.fin.trim())S.fin=S.colour;if(S.colour===S.fin)S.colour='';}else if(!S.colour.trim())S.colour=S.fin;}put();return;}   // the colour that was there is the finished one
+  if(d.w){const dye=S.work.dye;if(d.w==='none'){S.none=!S.none;if(S.none)S.work={};}else{S.work[d.w]=!S.work[d.w];if(S.work[d.w])S.none=false;}ponDyed(S,dye);put();return;}
   if(d.to){const l=ponJobs(S,F).map(j=>j.kind),i=l.indexOf(d.to);l.splice(i-1,2,l[i],l[i-1]);S.order=l;put();return;}
   if(d.n){const had=_ponSum(S.ratio),L=F.last;ponTotal(S,Number(d.n),F);_ponFill({},had?'':L&&_ponSum(L.sizes)?'Sizes as on '+L.id+'.':'Standard ratio, check it.');return;}
   if(d.po){window.openPODetail(d.po);return;}
@@ -765,14 +774,16 @@ const _PON_DO={
   sell:()=>_ponSellPaint(ponSellAgain()),
   fresh:()=>{ponRefresh();},
   use:(b,S,F)=>{const u=_ponSellNow(S.code,F).use;ponLay(S,u.fit);_ponFill({moved:'',sug:{qty:u.qty,date:u.date}});},
-  last:(b,S,F)=>{const L=F.last,j=ponWorkOf(L),dye=j&&j.dye,z=Object.fromEntries(F.sizes.on.filter(k=>_ponNum(L.sizes&&L.sizes[k])).map(k=>[k,String(L.sizes[k])])),w=F.workFrom===L.id||!j?S.work:j;
-    ponRefit(Object.assign(S,{sizes:z}));_ponFill({fab:L.fabric||S.fab,colour:dye&&!L.finishedColour?S.colour:L.colour||S.colour,fin:L.finishedColour||S.fin,fab2:L.fabric2&&L.fabric2.type||S.fab2,colour2:L.fabric2&&L.fabric2.colour||S.colour2,work:w,order:(L.jobs||[]).map(x=>x.kind),none:!Object.keys(w).length&&!!(j||S.none)},'Filled from '+L.id+'.');},
+  last:(b,S,F)=>{const L=F.last,j=ponWorkOf(L),dye=j&&j.dye,z=Object.fromEntries(F.sizes.on.filter(k=>_ponNum(L.sizes&&L.sizes[k])).map(k=>[k,String(L.sizes[k])])),some=Object.keys(z).length>0,w=F.workFrom===L.id||!j?S.work:j;
+    if(some)ponRefit(Object.assign(S,{sizes:z}));_ponFill({fab:L.fabric||S.fab,colour:dye&&!L.finishedColour?S.colour:L.colour||S.colour,fin:L.finishedColour||S.fin,fab2:L.fabric2&&L.fabric2.type||S.fab2,colour2:L.fabric2&&L.fabric2.colour||S.colour2,work:w,order:(L.jobs||[]).map(x=>x.kind),none:!Object.keys(w).length&&!!(j||S.none)},`Filled from ${L.id}.${some?'':' It has no sizes that fit, so the pieces stay as they were.'}`);},
   look:async(b,S,F)=>{if(!F){_ponSay('Pick a product first.',true);return;}
     try{const po=Object.assign(ponFields(S,F,{}),{id:S.edit||'Not saved',sheetVersion:S.edit?S.ver+1:1}),see=navigator.pdfViewerEnabled!==false,r=await _ponWait(b,window.printDocument({type:'po-draft',filename:'Preview.pdf',data:ponSheet(po,{now:Date.now(),state:'NOT SAVED'}),...see?{deliver:'blob'}:{}}));if(r===false)return;if(!see){_ponSay('This browser cannot show a PDF, so the preview was downloaded.');return;}_ponShow('view');_ponPdf=URL.createObjectURL(r.blob);_ponE('pdf').src=_ponPdf;}
     catch(e){_ponSay('The preview could not be made. '+(e&&e.message||''),true);}},
   print:b=>_ponWait(b,ponPrint(_ponDone.id)).then(ok=>{if(ok&&_ponDone)_ponDone.again=false;_ponDoneDraw();}),
   see:()=>{const id=_ponDone.id;_ponHide();window.openPODetail(id);},
   tell:()=>_ponTellNow(),
+  newsok:(b,S)=>{S.news=[];_ponKeep();_ponDraw();_ponE('form').focus({preventScroll:true});},
+  owedok:()=>{_ponOwedNews=[];_ponOwedSay();},
   libsave:()=>{if(_ponDone&&_ponDone.lib&&_ponLayer)_ponLibNow();else _ponSendOwed();}
 };
 function _ponKeys(e){
@@ -784,6 +795,7 @@ function _ponKeys(e){
 document.addEventListener('keydown',e=>{   // one listener for the whole visit; it does nothing on another page
   if(typeof currentPage==='undefined'||currentPage!=='po-create'||!_ponHere())return;
   if(_ponLayer){if(e.key==='Escape')_ponHide();return;}
+  if(_ponBusy)return;                                                        // it is being saved
   const t=e.target,tag=t.tagName||'';
   if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){if(_ponS.on){e.preventDefault();_ponSave();}}
   else if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(tag)){e.preventDefault();_ponFind();}
@@ -807,7 +819,15 @@ async function _ponTry(S,F){
   }
   return S.edit?ponSaveEdit(S,F):ponCreate(S,F);
 }
-/* The button. The form stays as it was typed until the save is confirmed. */
+/* While a PO is being saved the form is locked, and says so. The menu of the app still works. */
+function _ponLockForm(){
+  const R=document.getElementById('pon');if(!R)return;
+  const at=document.activeElement;if(_ponBusy&&R.contains(at)&&at.id)_ponAt=at.id;
+  R.querySelectorAll('.pon-head,.pon-body').forEach(e=>{e.inert=_ponBusy;});R.classList.toggle('is-saving',_ponBusy);_ponE('busy').textContent=_ponBusy?'Saving the PO. The form is locked until the answer is here.':'';
+  if(!_ponBusy&&_ponAt){const e=document.getElementById(_ponAt);_ponAt='';if(e)e.focus({preventScroll:true});}
+}
+let _ponAt='';
+/* The button. What was in the form at the press is saved. The form stays as it was typed until the save is confirmed. */
 async function _ponSave(){
   if(_ponBusy||!_ponHere())return;
   const S=_ponS,F=_ponF(),bad=ponCheck(S,F,_poPktDay());_ponMsg('');
@@ -819,10 +839,10 @@ async function _ponSave(){
   if(_ponUp.pics.n||_ponUp.chart.n){_ponMsg('A picture is still uploading. Wait a moment, then press the button again.');return;}
   if(_ponOff()){_ponMsg('No connection. Nothing was saved. Your form is kept: press the button again when you are online.');return;}
   const it=_ponIt(),give=it&&{id:'',code:it.code,name:it.name,want:ponLib(S,F),theirs:[],sample:S.type==='sample'};
-  _ponBusy=S.dirty=true;let r;
-  try{r=await _ponWait(_ponE('save'),_ponTry(S,F));}
+  _ponBusy=S.dirty=true;_ponKeep();_ponLockForm();let r;
+  try{r=await _ponWait(_ponE('save'),_ponTry(ponFrozen(S),F));}
   catch(e){console.warn('[new po]',e);r={ok:false,error:'It could not be saved. Your form is kept. '+(e&&e.message||'')};}
-  finally{_ponBusy=false;}
+  finally{_ponBusy=false;if(_ponHere())_ponLockForm();}
   if(r.ask){if(_ponS===S&&_ponHere()){_ponDraw();_ponAskIt(...r.ask,()=>{S.okay=[...S.okay,...r.ids];_ponKeep();_ponSave();});}return;}
   if(!r.ok){
     if(_ponS!==S||!_ponHere()){showToast(r.error,true);if(_ponS!==S)return;}
@@ -839,20 +859,27 @@ async function _ponSave(){
     const m=po.embellishment;if(m.required&&m.recipeStatus!=='locked')logActivity(m.recipeStatus==='missing'?'Recipe Missing':'Recipe Needs Lock',`${po.id} — ${po.code}: ${m.recipeStatus==='missing'?'Recipe required before PP approval.':'Recipe exists but not locked by Ammar.'}`);}catch(e){}
   _ponDone={id:po.id,po,ed,again:!!ed&&ed.printed&&ed.list.length>0,left:ponTell(po,F,ed),fail:[],busy:false};
   if(_ponDone.left.length){_ponS.owe.push(_ponDone.owe=_ponOwe(po,F,ed,_ponDone.left.map(j=>j[0])));_ponKeep();}   // kept until each one is told, also when the tab is closed now
-  if(give&&(Object.keys(give.want).length||!give.sample&&_ponMayOk(it,give.want))){give.id=po.id;_ponS.owe.push(_ponDone.lib={lib:give});_ponKeep();}   // the PO is safe; its details go to the library now, and wait here when that fails
+  if(give&&(give.mark=!give.sample&&_ponMayOk(it,give.want),give.mark||Object.keys(give.want).length)){give.id=po.id;_ponS.owe.push(_ponDone.lib={lib:give});_ponKeep();}   // the PO is safe; its details go to the library now, and wait here when that fails
   if(_ponHere()){_ponDraw();spoLoad();_ponDoneDraw();_ponShow('done');}else showToast(po.id+(ed?' is changed.':' is saved as a draft.'));
   _ponTellNow();if(_ponDone.lib)_ponLibNow();
 }
+/* One owed write to the library. It always ends: with '' in why when it is done, else with the reason, and then it is kept. */
+async function _ponLibGo(o){
+  o.busy=true;_ponDoneDraw();
+  try{o.why=await _ponLibSave(o.lib);}catch(e){console.warn('[new po] library:',e);o.why='It could not be saved.';}finally{o.busy=false;}
+  _ponOweDone(o,o.why?['x']:[]);
+}
 async function _ponLibNow(){   // the library, after the PO. It never touches the PO
   const D=_ponDone,L=D&&D.lib;if(!L||L.busy)return;
-  L.busy=true;_ponDoneDraw();L.why=await _ponLibSave(L.lib);L.busy=false;_ponOweDone(L,L.why?['x']:[]);
+  await _ponLibGo(L);
   _ponDoneDraw();if(_ponHere()){_ponDraw();spoPaint();}
   if(L.why&&!(_ponHere()&&_ponLayer))showToast(`${D.id} is saved, but its details are not in the Product Library yet.`,true);
 }
+let _ponOwedNews=[];                                                         // what a later try found: somebody else's value stayed
 /* Details of a saved PO that did not reach the library: said above the list, with a button. */
 function _ponOwedSay(){
-  const l=_ponS.on?[]:_ponS.owe.filter(o=>o.lib&&o.why&&!o.busy);
-  _ponPut('owed',l.length?`<p class="wb-note warn pon-rest"><span>${_ponEsc(l.map(o=>`${o.lib.id} is saved, but its ${_ponAnd(Object.keys(o.lib.want).map(_ponLibWord))||'approval'} did not reach the Product Library. ${o.why}`).join(' '))}</span> <button type="button" class="wb-btn wb-press" data-do="libsave">Try again</button></p>`:'');
+  const l=_ponS.on?[]:_ponS.owe.filter(o=>o.lib&&o.why&&!o.busy),n=_ponS.on?[]:_ponOwedNews;
+  _ponPut('owed',(n.length?`<p class="wb-note warn pon-rest"><span>${_ponEsc(n.join(' '))}</span> <button type="button" class="wb-btn wb-press" id="pon-owedok" data-do="owedok">Close</button></p>`:'')+(l.length?`<p class="wb-note warn pon-rest"><span>${_ponEsc(l.map(o=>`${o.lib.id} is saved, but its ${_ponAnd(Object.keys(o.lib.want).map(_ponLibWord))||'approval'} did not reach the Product Library. ${o.why}`).join(' '))}</span> <button type="button" class="wb-btn wb-press" data-do="libsave">Try again</button></p>`:''));
 }
 async function _ponTellNow(){   // the notices, after the PO is safe. What fails is said and can be tried again
   const D=_ponDone;if(!D||D.busy)return;
@@ -868,10 +895,10 @@ const _ponOwe=(po,F,ed,left)=>({po:ponSlim(po),was:ed?ed.was:null,list:ed?ed.lis
 function _ponOweDone(o,left){o.left=left;const L=_ponS.owe,i=L.indexOf(o);if(!left.length&&i>=0)L.splice(i,1);_ponTidy();}
 async function _ponSendOwed(){
   for(const o of _ponS.owe.filter(x=>!_ponDone||_ponDone.owe!==x&&(_ponDone.lib!==x||x.why))){
-    if(o.lib){if(o.busy)continue;o.busy=true;o.why=await _ponLibSave(o.lib);o.busy=false;_ponOweDone(o,o.why?['x']:[]);if(!o.why)showToast(`The details of ${o.lib.name} are in the Product Library now.`);if(_ponHere())_ponOwedSay();continue;}
+    if(o.lib){if(o.busy)continue;await _ponLibGo(o);if(!o.why){const t=ponTheirs(o.lib);if(t)_ponOwedNews.push(`${o.lib.name}: ${t}`);showToast(t||`The details of ${o.lib.name} are in the Product Library now.`,!!t);}if(_ponHere())_ponOwedSay();continue;}
     let left=o.left;
     try{
-      if(_ponOff())return;
+      if(_ponOff())throw new Error('no connection');
       const p=await _ponLive(o.po.id);
       if(!p||p.poStatus==='cancelled'||p.sheetVersion!==o.po.sheetVersion)left=[];      // changed again since: the later change told them
       else for(const j of ponTell(p,{trims:o.trims},o.was?{was:o.was,list:o.list,printed:o.printed}:null))if(left.includes(j[0])){await j[2]();left=left.filter(x=>x!==j[0]);}
@@ -886,7 +913,7 @@ function _ponDoneDraw(){
   _ponE('dh').textContent=D.ed&&D.ed.none?`${D.id} is not changed`:D.ed?`${D.id} is now version ${D.po.sheetVersion}`:`${D.id} saved as draft`;
   if(sent.includes('Raees'))n.push(D.ed?'Raees is told what changed.':'Raees is told.');if(sent.includes('Mustafa'))n.push('Mustafa is told about TU.');if(sent.includes('Kashif'))n.push(D.ed?'Kashif is told to use the new sheet.':'Kashif is told.');if(D.busy&&D.left.length)n.push('Telling the others.');
   const B=D.lib,G=B&&B.lib,had=G&&(G.said=G.said||ponLibSay(G.want).concat(Object.keys(G.want).length)),lib=!B?'':B.busy?'<p>Saving the details to the Product Library.</p>':B.why?`<p class="wb-note bad">The PO is saved, but its details are not in the Product Library yet. ${_ponEsc(B.why)} They are kept here. <button type="button" class="wb-link" id="pon-libs" data-do="libsave">Try again</button></p>`
-    :(G.done?`<p>Product Library: ${_ponEsc([had[2]>G.theirs.length&&!G.theirs.length&&had[0]&&'added '+had[0],!G.theirs.length&&had[1]&&'changed '+had[1],G.theirs.length&&had[2]>G.theirs.length&&'the other details are saved',G.ok&&'the product is approved'].filter(Boolean).join('; '))}.</p>`:'')+(G.theirs.length?`<p class="wb-note warn">Somebody else changed this in the Product Library meanwhile, and theirs stays: ${_ponEsc(G.theirs.map(([f,x])=>`${_ponLibWord(f)}, ${x}`).join('; '))}. ${_ponEsc(D.id)} keeps what you typed.</p>`:'');
+    :(G.done?`<p>Product Library: ${_ponEsc([had[2]>G.theirs.length&&!G.theirs.length&&had[0]&&'added '+had[0],!G.theirs.length&&had[1]&&'changed '+had[1],G.theirs.length&&had[2]>G.theirs.length&&'the other details are saved',G.ok&&'the product is approved'].filter(Boolean).join('; '))}.</p>`:'')+(G.theirs.length?`<p class="wb-note warn">${_ponEsc(ponTheirs(G))}</p>`:'');
   _ponPut('dn',lib+(n.filter(Boolean).length?`<p>${n.filter(Boolean).map(_ponEsc).join(' ')}</p>`:'')+(D.again?'<p class="wb-note warn"><b>Print the sheet again.</b> The one on paper is an older version.</p>':'')
     +(D.fail.length?`<p class="wb-note bad">The PO is saved, but ${_ponEsc(D.fail.map(j=>j[1]).join(' and '))} could not be told. <button type="button" class="wb-link" data-do="tell">Try again</button></p>`:''));
 }
