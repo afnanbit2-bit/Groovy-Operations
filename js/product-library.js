@@ -70,7 +70,7 @@ const _PLIB_MUST=['style','color','fabric','design'];   // the tags that must be
 // The chain of seasons when settings/product_seasons is not saved yet. Each ends the day before the next one starts.
 const _PLIB_SEASONS=[{id:'spring',name:'Spring',start:'02-01'},{id:'summer',name:'Summer',start:'05-01'},{id:'autumn',name:'Autumn',start:'09-01'},{id:'winter',name:'Winter',start:'11-01'}];
 const _PLIB_OLDMARK={winter:'Winter',summer:'Summer',all:'All season'};   // inventory_article_meta.season, shown until a product has its new seasons
-const _PLIB_WORK=[['printing','Printing','Asghar Printing',3],['embroidery','Embroidery','Nisa Embroidery',3],['dye','Garment dye','Febknit',4]];   // key, name, usual vendor, days it adds
+const _PLIB_WORK=[['printing','Printing','Asghar Printing',3],['embroidery','Embroidery','Nisa Embroidery',3],['sublimation','Sublimation','Aqib Sublimation',3],['dye','Garment dye','Febknit',4]];   // key, name, usual vendor, days it adds
 const _PLIB_SHOW=[['use','In use'],['miss','Missing details'],['wait','Not approved'],['draft','Not saved yet'],['shop','Only on Shopify'],['app','Not on Shopify'],['nocode','No code yet'],['two','Code used for two products'],['old','Retired'],['every','Everything']];
 const _PLIB_SIZES=['XXXS','XXS','XS','S','M','L','XL','2XL','3XL','4XL'];
 const _PLIB_PARTS={art:'products',shop:'the Shopify copy',season:'the old season marks',sea:'the season list',tg:'the tag list',trims:'trims',stock:'Shopify pieces',sold:'sales'};
@@ -227,7 +227,7 @@ const plibApproved=a=>!!(a&&a.approved);   // is this article record approved, s
 function _plibFromPO(mine,pos){
   const po=mine[0];
   if(!po)return{other:pos.length?pos[0]:null};
-  const j=po.jobCopies,e=po.embellishment,has=j?{printing:j.printing,embroidery:j.embroidery,dye:j.washing}:{},unsure=!!(e&&e.required)&&!has.printing&&!has.embroidery,work={};
+  const j=po.jobCopies,e=po.embellishment,has=j?{printing:j.printing,embroidery:j.embroidery,sublimation:!!(po.work&&po.work.sublimation),dye:j.washing}:{},unsure=!!(e&&e.required)&&!has.printing&&!has.embroidery&&!has.sublimation,work={};   // sublimation has no job copy: New PO saves it in work
   _PLIB_WORK.forEach(([k,,vendor])=>{if(has[k])work[k]={vendor};});   // an old PO's washing copy is garment dye
   return{id:po.id||po.fbKey,fab:String(po.fabric||'').trim(),unsure,work:(j||e)&&!unsure?work:null};
 }

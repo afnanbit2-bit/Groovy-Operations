@@ -80,6 +80,9 @@ async function checks(si,ad){
   o['one missing stock day: it and the day after are left out on both sides (L still finds 30 days further back)']=(x=>x.on===30&&x.sold===35)(g.run('stkPlanNow()').by.get('GH901').sizes.find(x=>x.z==='L'));
   const nr=app({si,ad});nr.run('_siLineItems.forEach(l=>{delete l.status_synced_at;});_siAxCache=null');m=nr.run('stkPlanNow()');
   o['returns not synced: null, not 0%']=m.returns===null&&m.state.returns===false&&m.by.get('GH901').returns===null;
+  // ── extra work ──
+  const sb=app({si,ad});sb.run("_plibD.art.GH901.work={sublimation:{vendor:'V'}};_plibM=null");o['sublimation on the record: 3 days more']=sb.run('stkPlanNow()').by.get('GH901').making.days===13;
+  const st=app({si,ad});st.run("Object.assign(_plibD.art.GH901,{work:null,tags:{design:['Printed'],method:['Sublimation']}});_plibM=null");o['tagged Printed and only by sublimation: one job, not two']=(m=>m.days===13&&!m.sure)(st.run('stkPlanNow()').by.get('GH901').making);
   // ── the library copy of the device ──
   const c=app({si,ad,lib:false});c.ctx.window.siCache={get:async k=>k==='plib2'?{value:JSON.parse(J({P:{},art:{GH901:{code:'GH901',name:'Name of GH901',seasons:['winter']}}}))}:null};
   const got=await c.run('stkLibrary()');
