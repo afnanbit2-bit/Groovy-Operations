@@ -106,6 +106,14 @@ async function checks(src){
     await d.a.run('_potGo()');const q=d.a.run('_pot.msg'),none=!d.doc('PO-801').moves;await d.a.run('_potGo()');const twice=!d.doc('PO-801').moves;d.a.run('_pot.ask-=1000');await d.a.run('_potGo()');
     R('Finished with pieces not counted: asked first, a double press is no answer, then saved',/QC has counted 5 of 98\. 93 pieces not counted\. Finished anyway\?/.test(q)&&none&&twice&&d.doc('PO-801').moves.length===1);
     R('and it keeps saying what is missing',/Finished .*, told by Afnan\. 93 not received/.test(d.a.run('_porSay(_potF(_potPo("PO-801")))')));}
+  // a vendor's gate pass is a record too
+  const GP=(o)=>Object.assign({id:'GP-901',poId:'PO-801',gpType:'garments',gpReason:'process',purpose:'Printing',dest:'Vendor A',ts:at(23),date:'2026-12-23',totalUnits:98,returnedQty:0,expectReturn:true},o);
+  {const d=boot({src});d.a.run('allPasses='+J([GP()]));const r=await d.save('PO-801','printing','');const m=d.doc('PO-801').moves[0];
+    R('"still there" at a vendor known by its pass keeps the pass day',r.ok===true&&m.day==='2026-12-23'&&d.hist('PO-801')[0].from==='printing');
+    const n=await d.save('PO-801','stitching','2026-12-27',m.at,NOW+9);const u=await d.undo('PO-801',d.doc('PO-801').moves[1].at,NOW+99);
+    R('a later word wins over the pass, and Undo brings the vendor back',n.ok===true&&u.ok===true&&/at Printing again/.test(u.text));}
+  {const d=boot({src});d.a.run('allPasses='+J([GP({ts:NOW+5000})]));const r=await d.save('PO-801','qc','2026-12-27');
+    R('a pass made on a computer whose clock is ahead: the word still comes last',r.ok===true&&d.a.run('_potF(_potPo("PO-801")).mile.id')==='qc');}
   return out;
 }
 module.exports=async function(){
@@ -129,7 +137,7 @@ module.exports=async function(){
   for(const b of [
     ['a screen that is behind is refused, and names the newer word',"if(last&&last.at!==was.at){","if(false){"],
     ['pressed twice: saved once, and the second says saved',"if(last.by===a.u&&last.to===to&&last.day===d)return null;",""],
-    ['a clock that is behind: the new word still comes last',"at=Math.max(t,moves.concat(porEvents(po)).reduce((m,e)=>isFinite(e.at)?Math.max(m,e.at+1):m,0));","at=t;"],
+    ['a clock that is behind: the new word still comes last',"at=Math.max(t,moves.concat(porEvents(po,f.qc,f.out)).reduce((m,e)=>isFinite(e.at)?Math.max(m,e.at+1):m,0));","at=t;"],
     ['only Afnan, Ammar and Mustafa may say it',"if(!(typeof poCanCreate==='function'&&poCanCreate(a.u)))","if(false)"],
     ['a draft, a cancelled, a finished and a missing PO are refused with the reason',"if(st==='cancelled')return'This PO is cancelled.';",""],
     ['a future day, a day before the cut, no place, no day: refused, nothing written',"if(cut&&day<cut)","if(false)"],
@@ -144,6 +152,7 @@ module.exports=async function(){
     ['QC has all: a day before that is refused, the day itself is fine',"&&full&&day<full)","&&false)"],
     ['no day is picked when the last known day is 2 or more days old; Today when it is not',"day:late?'':today","day:today"],
     ['Finished with pieces not counted: asked first, a double press is no answer, then saved',"if(lack&&!P.ask)","if(false)"],
+    ['a pass made on a computer whose clock is ahead: the word still comes last',"porEvents(po,f.qc,f.out)","porEvents(po)"],
     ['the 200 cap refuses, it never drops an old word',"if(moves.length>=POT_MAX)","if(false)"]
   ]){
     const T=read('js/po-track.js');

@@ -45,7 +45,7 @@ function app(o){
   if(opt.noReg!==true){a.run(src.reg);a.run(src.write);a.run(src.track);}
   a.run('session='+J(opt.session||OWNER));
   a.run(ESC_SRC);
-  a.run('document.scrollingElement={scrollTop:0};getComputedStyle=function(){return{overflowY:""};};');
+  a.run('document.scrollingElement={scrollTop:0};getComputedStyle=function(){return{overflowY:""};};history={state:null,n:0,pushState(s){this.state=s;this.n++;}};location.hash=location.hash||"";');
   a.run('loadData=async function(){};logActivity=async function(){};showToast=function(){};');
   a.run('allPOs='+J(opt.pos||FIX)+';allPasses='+J(opt.passes||PASSES)+';');
   a.run('_posLoadFailed='+J(opt.failed||[])+';_posLoadAt='+(opt.loadAt===undefined?NOW:opt.loadAt)+';');
@@ -103,7 +103,7 @@ module.exports=async function(){
   Object.keys(ck).forEach(k=>s.ok(k,ck[k]===true));
   {
     const a=app();const h=a.run('renderRegistry()');
-    s.ok('the header and the three tabs (js/pos.js)',/PO Registry/.test(h)&&['live','old','cutting'].every(t=>h.indexOf("switchPoRegTab('"+t+"')")>0));
+    s.ok('the header and the two tabs (js/pos.js), no cutting tab',/PO Registry/.test(h)&&['live','old'].every(t=>h.indexOf("switchPoRegTab('"+t+"')")>0)&&!/Cutting \/ Issue|cutting'\)/.test(h)&&!/renderFabricIssueRegistry/.test(SRC.pos));
     s.ok('Live says an old-style PO that is being cut now is live, with its fabric and master',J(rowsOf(h))===J(['PO-001'])&&/Fabric given [^<]* to Alam, cut not entered/.test(h));
     const o=a.run('_poRegTab="old";renderRegistry()');
     s.ok('the old views count: Not finished 4, Cancelled 1, All 5',/data-v="active"[^>]*>Not finished <b>4<\/b>/.test(o)&&/data-v="cancelled"[^>]*>Cancelled <b>1<\/b>/.test(o)&&/data-v="all"[^>]*>All <b>5<\/b>/.test(o));
@@ -213,6 +213,30 @@ module.exports=async function(){
     s.ok('into the search box and the scan box: opens',opened('PO-070',8,{tagName:'INPUT',type:'search',id:'por-q',select(){}})==='PO-070!'&&opened('PO-070',8,{tagName:'INPUT',type:'text',id:'por-scan',select(){}})==='PO-070!');
     s.ok('a number that is not on file is said',opened('PO-999',8)==='!'&&/PO-999 is not on file/.test(a.ctx.__said.join()));
     s.ok('letters that are no PO number do nothing',opened('hello',8)==='');
+  }
+  s.section('a vendor\'s gate pass: the words, and Refresh');
+  {
+    const G=o=>Object.assign({id:'GP-7',poId:'PO-070',gpType:'garments',gpReason:'process',purpose:'Printing',dest:'Vendor <A>',ts:NOW-2*DAY,date:new Date(NOW-2*DAY+5*3600000).toISOString().slice(0,10),totalUnits:12,returnedQty:0,expectReturn:true,expectedBack:'2027-01-20'},o),r=g=>rowOf(app({pos:LIVE,passes:[g]}).run('renderRegistry()'),'PO-070');
+    const open=r(G()),part=r(G({returnedQty:8})),back=r(G({returnedQty:12,expectReturn:false,closedAt:NOW-DAY,returnStatus:'Complete'})),short=r(G({returnedQty:10,expectReturn:false,closedAt:NOW,closedShort:true,closeReason:'burnt'}));
+    s.ok('at the vendor since the pass day, with the pass and the day it is due',/<b>Printing<\/b>/.test(open)&&/At Vendor &lt;A&gt; since [^,]+, gate pass GP-7, due back 20 Jan/.test(open)&&!/ back,|not counted/.test(open),open.slice(-900));
+    s.ok('partly back: it stays, 8 of 12 back',/data-mile="printing"/.test(part)&&/8 of 12 back/.test(part));
+    s.ok('all back: from whom, place not told, damage never written as 0',/data-mile="cut"/.test(back)&&/<b>Back from Vendor &lt;A&gt;, place not told<\/b>/.test(back)&&/12 of 12 back, damage not counted/.test(back)&&!/missing/.test(back));
+    s.ok('closed short: 2 missing with the reason',/10 of 12 back, 2 missing \(burnt\)/.test(short));
+    const F=require('./po-entry-fs').makeFs(),a=app({pos:LIVE,passes:[G(),{id:'GP-9',poId:'PO-500',gpType:'garments',ts:5},{id:'GP-8',poId:'PO-071',gpType:'garments',ts:6}]});a.ctx.__f=F.api;
+    LIVE.forEach(p=>F.put('pos/'+p.id,p));F.put('gatepasses/GP-7',G({returnedQty:5}));F.put('gatepasses/GP-10',G({id:'GP-10',poId:'PO-073',ts:NOW}));F.put('gatepasses/GP-9',{id:'GP-9',poId:'PO-500',ts:5});
+    a.run('for(const k of ["db","collection","query","where","getDocs","getDoc","doc"])globalThis[k]=__f[k];');await a.run('_porReadAgain()');
+    s.eq('Refresh reads the passes of the live POs only: new ones come, changed ones change, deleted ones go, the others stay',J(a.run('allPasses.map(g=>g.id+":"+(g.returnedQty||0))')),J(['GP-10:0','GP-7:5','GP-9:0']));
+    s.ok('in one query for up to 30 POs',F.st.reads.filter(x=>/gatepasses/.test(x)).length===1);
+  }
+  s.section('the phone\'s own Back button');
+  {
+    const a=app({pos:LIVE}),L={};a.ctx.__L=L;a.ctx.__p=[];
+    const src=SRC.reg.slice(SRC.reg.indexOf("window.addEventListener('popstate'"));a.run('window.addEventListener=(k,f)=>{__L[k]=f;};window.showPage=p=>{__p.push(p);currentPage=p;};document.querySelector=()=>null;'+src.slice(0,src.indexOf('\n  });')+6));
+    a.run('window.openPODetail=()=>{currentPage="po-detail";};history.state=null;history.n=0;window.porOpen("PO-070")');
+    s.ok('opening from the list adds one step to go back',a.run('history.n')===1);
+    L.popstate();s.eq('Back on the PO goes to the list',J(a.ctx.__p),J(['po-registry']));
+    L.popstate();s.ok('Back anywhere else is left alone',a.ctx.__p.length===1);
+    a.run('currentPage="po-detail";location.hash="#library"');L.popstate();s.ok('a link to another page is not a step back',a.ctx.__p.length===1);
   }
   s.section('a PO opens at its top');
   {const a=app({pos:FIX});a.run('document.getElementById("main-content").scrollTop=900;renderDetailPage=function(){};window.openPODetail("PO-001")');s.ok('the page scrolls back to the top',a.el('main-content').scrollTop===0);}

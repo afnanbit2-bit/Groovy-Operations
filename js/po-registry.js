@@ -1,7 +1,7 @@
 /* ─────────────────────────────────────────────────────────────────────────
    js/po-registry.js — the PO Registry page (classic page `po-registry`): the hub that says where every PO is.
 
-   js/pos.js renderRegistry() draws the title and the tabs (Live | Old POs | Cutting / Issue Registry) and hands the body of the first two
+   js/pos.js renderRegistry() draws the title and the tabs (Live | Old POs) and hands the body
    to porRegistryHTML(tab) behind `typeof` (try/catch): if this file is missing or throws, a plain list is drawn instead.
    Every decision (the mile, stuck, live or old, the order) comes from the pure core, js/por-core.js. This file only arranges it.
 
@@ -126,6 +126,11 @@ function _porMsTime(ms){return typeof ms==='number'?_porMsDay(ms)+' '+new Date(m
 function _porQcText(f){const Q=f.qc;return Q.rec>0?'QC received '+_porNum(Q.rec)+(Q.cut!==null?' of '+_porNum(Q.cut):'')+(Q.sent>0?', sent '+_porNum(Q.sent):''):'';}
 function _porOpenText(f){const Q=f.qc;return Q.odd?"QC's numbers do not add up":[[Q.sort,'to sort'],[Q.repair,'in repair'],[Q.ready,'ready, not sent'],[Q.box,'B-stock not boxed']].filter(x=>x[0]>0).map(x=>_porNum(x[0])+' '+x[1]).join(', ');}
 function _porShortText(f){const Q=f.qc,n=Q.cut!==null?Q.cut-Math.max(0,Q.rec):0;return n>0&&(f.flow||Q.rec>0)?_porNum(n)+' not received':'';}
+// The gate pass to the vendor, in words: how much came back, what never will. Damage has no field on a pass, so it is said as not counted, never as 0.
+function _porVendorText(f){
+  const v=f.vendor,left=v.sent-v.back;
+  return['gate pass '+v.ids.join(', '),v.back>0||v.over?_porNum(v.back)+' of '+_porNum(v.sent)+' back':'',v.short?_porNum(v.short)+' missing'+(v.why?' ('+v.why+')':''):v.over&&left>0?_porNum(left)+' not counted':'',v.over?'damage not counted':'',v.due?'due back '+_porDayShort(v.due):''].filter(Boolean).join(', ');
+}
 // What the PO waits for, or what is known, in one plain line.
 function _porSay(f){
   const m=f.mile,d=_porMsDay(m.sinceMs),told=(m.how==='move'&&m.by?', told by '+m.by:'')+(m.seen&&porDay(m.seen.ms)!==porDay(m.sinceMs)?'. Still there '+_porMsDay(m.seen.ms)+', '+m.seen.by:''),tail=l=>l.filter(Boolean).map(x=>'. '+x).join('');
@@ -137,13 +142,14 @@ function _porSay(f){
     if(f.fabric.state==='unread')return'Fabric: the gate passes could not be read';
     return f.fabric.state==='none'?'No fabric given yet':'Fabric given '+d+(f.fabric.master?' to '+f.fabric.master:'')+', cut not entered';
   }
+  if(m.how==='back')return m.label+(d?' '+d:'')+', '+_porVendorText(f)+tail(['Nobody has said where it went',_porQcText(f)]);
   if(m.id==='cut')return'Cut'+(d?' on '+d:'')+'. Nobody has said where it went'+tail([_porQcText(f)]);
   if(m.id==='qc'){
     const Q=f.qc,open=Q.rec>0?_porOpenText(f):'';
     return'At QC'+(d?' since '+d:'')+told+tail([_porQcText(f)||'Nothing counted yet',Q.closed?'QC closed it'+(Q.closedMs?' '+_porMsDay(Q.closedMs):''):'',open&&'Still open: '+open,Q.closed?_porShortText(f):'']);
   }
   if(m.id==='unknown')return'The record does not say where it is';
-  return'At '+m.label+(d?' since '+d:'')+told+tail([m.id==='dye'||f.qc.whole?(f.at.qc?_porNum(f.at.qc)+' more at QC':''):_porQcText(f)]);
+  return'At '+(f.vendor&&f.vendor.dest||m.label)+(d?' since '+d:'')+told+(f.vendor?', '+_porVendorText(f):'')+tail([m.id==='dye'||f.qc.whole?(f.at.qc?_porNum(f.at.qc)+' more at QC':''):_porQcText(f)]);
 }
 // "Next: Printing?" and why. A tick on the PO is a fact, everything else is only worked out.
 function _porNextHTML(f){const n=f.next;return n?'<small class="por-next">Next: <b>'+_porEsc(n.label)+(n.sure||!n.id?'':'?')+'</b> <span>('+_porEsc(n.why)+')</span></small>':'';}
@@ -152,6 +158,7 @@ function _porBadges(f){
   if(f.priority==='urgent')out.push(b('urg','Urgent'));
   if(f.priority==='high')out.push(b('amb','High'));
   if(f.held)out.push(b('amb','On hold'+(f.mark.hold.reason?': '+f.mark.hold.reason:'')));
+  const own=f.mark.row&&f.mark.row.marks&&f.mark.row.marks.label;if(own)out.push(b('',own));      // a text mark from the old PO Queue
   if(f.po.oversell===true)out.push(b('bad','Overselling'));
   if(typeof poFlowFloor==='function'&&poFlowFloor(f.po).sample)out.push(b('','Sample'));
   if(due)out.push(b(late>0?'bad':'','Due '+_porDayShort(due)+(late>0?', '+_porCount(late,'day')+' late':'')));
@@ -174,7 +181,7 @@ function porRowHTML(f,o){
   return'<div class="por-row'+(solo?' solo':'')+'" data-mile="'+f.mile.id+'">'
     +(solo||!f.live?'':move?'<label class="por-tick"><input type="checkbox" id="por-t-'+k+'" data-por="'+k+'"'+(_porState.ticks[f.fb]?' checked':'')+' aria-label="'+_porEsc('Pick '+f.id)+'" onchange="window.porTick(this.getAttribute(\'data-por\'),this.checked)"></label>':'<span class="por-tick"></span>')
     +porImageHTML(f.po,'tile')
-    +'<div class="por-nm"><button type="button" class="por-open" id="por-o-'+k+'" data-por="'+k+'" onclick="window.porOpen(this.getAttribute(\'data-por\'))"><b class="por-num">'+_porEsc(f.id)+'</b> <span class="por-name">'+_porEsc(f.name||'No name')+'</span></button><small class="por-code">'+_porEsc(by)+'</small><span class="por-tags">'+_porBadges(f)+'</span></div>'
+    +'<div class="por-nm"><button type="button" class="por-open" id="por-o-'+k+'" data-por="'+k+'" onclick="window.porOpen(this.getAttribute(\'data-por\'))"><b class="por-num">'+_porEsc(f.id)+'</b> <span class="por-name">'+_porEsc(f.name||'No name')+'</span></button><small class="por-code">'+_porEsc(by)+'</small><span class="por-tags">'+_porBadges(f)+'</span>'+(typeof pomLastHTML==='function'?pomLastHTML(f):'')+'</div>'
     +'<div class="por-pl"><b>'+_porEsc(f.place)+'</b>'+_porDots(f)+'<small>'+_porEsc(_porSay(f))+'</small>'+_porNextHTML(f)+'</div>'
     +'<div class="por-pcs"><b>'+(f.cut!==null?_porNum(f.cut)+' cut':_porNum(f.ordered)+' ordered')+'</b>'+(f.cut!==null&&f.ordered!==null?'<small>of '+_porNum(f.ordered)+' ordered</small>':'')+(f.qc.rec>0?'<small>QC received '+_porNum(f.qc.rec)+'</small>':'')+'</div>'
     +'<div class="por-days">'+(f.live&&f.days!==null?(f.days?'<b>'+_porCount(f.days,'day')+'</b><small>here</small>':'<b>Today</b>'):'')+(f.live?_porStuckTag(f):'')+'</div>'
@@ -190,12 +197,12 @@ function porActionsFor(f){
   if(typeof window!=='undefined'&&typeof window.generatePOPdf==='function')out.push('print');
   if(f.flow&&(f.flow.state==='draft'||f.flow.state==='in_progress'))out.push('entry');    // flow:2: data entry replaces Release (Phase 3 builds the screen)
   else if(f.stage==='reserved'&&(role==='owner'||role==='manager'))out.push('release');
-  if(typeof _poCanCancel==='function'&&_poCanCancel()&&f.stage!=='cancelled'&&f.stage!=='completed')out.push('cancel');
+  if(typeof _poCanCancel==='function'&&_poCanCancel()&&f.stage!=='cancelled'&&f.stage!=='completed'&&!_poCutDone(f.po))out.push('cancel');
   let mgr=false;try{mgr=typeof phCanManage==='function'&&phCanManage()===true;}catch(e){}
   if(mgr&&/^PO-\d{3,}$/.test(f.id||''))out.push('marks');
   return out;
 }
-const POR_ACT_LABELS=Object.freeze({print:'Print PO',release:'Release to production',entry:'Open data entry (PC)',cancel:'Cancel PO…',marks:'Marks and hold…'});
+const POR_ACT_LABELS=Object.freeze({print:'Print PO',release:'Release to production',entry:'Open data entry (PC)',cancel:'Cancel PO…',marks:'Urgent, hold, notes'});
 // An action that cannot run yet is drawn disabled WITH its reason as text (never a tooltip only).
 function _porActGate(f,a){
   if(a==='print'&&f&&f.po&&f.po.flow===2&&typeof window!=='undefined'&&typeof window.poPrintGate==='function'){const g=window.poPrintGate(f.po);if(g&&g.ok===false)return g.reason;}
@@ -332,7 +339,8 @@ function _porRepaint(listOnly){
 // js/po-track.js calls it after a save (or a refused one): the newer word is in memory.
 function porAfterMove(){_porState.ticks={};_porRepaint();_porDetailRepaint();}
 
-/* The Refresh button: only this part. Read again: the new-style POs, every PO somebody moved, and the few old ones that are Live by their dates; and the marks. */
+/* The Refresh button: only this part. Read again: the new-style POs, every PO somebody moved, and the few old ones that are Live by their dates; the marks; and the gate
+   passes of the live POs (30 POs to a query, one or two passes to a PO), so a vendor's pass made or returned on another computer is seen. */
 async function _porReadAgain(){
   const get=async q=>{const s=await getDocs(q);if(s.metadata&&s.metadata.fromCache)throw new Error('no answer from the server');return s.docs;},c=collection(db,'pos');
   const one=porBuild().live.filter(f=>!f.flow&&!porEvents(f.po).some(e=>e.how==='move')).map(f=>getDoc(doc(db,'pos',f.fb)));
@@ -340,6 +348,10 @@ async function _porReadAgain(){
   const now=new Map();r[0].concat(r[1],r[2]).forEach(d=>{if(!d.exists||d.exists())now.set(d.id,Object.assign({},d.data(),{fbKey:d.id}));});
   allPOs=allPOs.filter(p=>now.has(p.fbKey)||p.flow!==2).map(p=>now.get(p.fbKey)||p);
   const held=new Set(allPOs.map(p=>p.fbKey));allPOs=[...now.values()].filter(p=>!held.has(p.fbKey)).concat(allPOs);
+  if((typeof _posLoadFailed!=='undefined'?_posLoadFailed:[]).indexOf('gatepasses')>=0)return;     // never read: a part of them would look like all of them
+  const ids=porBuild().live.map(f=>f.id),part=[];while(ids.length)part.push(ids.splice(0,30));
+  const G=(await Promise.all(part.map(l=>get(query(collection(db,'gatepasses'),where('poId','in',l)))))).flat().map(d=>d.data()),asked=new Set(part.flat());
+  const got=new Set(G.map(g=>g.id));allPasses=G.concat(allPasses.filter(g=>g&&!asked.has(g.poId)&&!got.has(g.id))).sort((a,b)=>(b.ts||0)-(a.ts||0));
 }
 
 /* ── the scanner and the way back ─────────────────────────────────────────
@@ -378,7 +390,7 @@ function _porKeyOk(fb){return typeof fb==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test
 if(typeof window!=='undefined'){
   // porRegistryHTML, porRowHTML and porImgNext are top-level functions, so the browser already has them on window; they are
   // deliberately NOT reassigned here (a window.X= handler named after a top-level function replaced it once: The Board's freeze).
-  window.porOpen=function(fb){if(!_porKeyOk(fb))return;if(typeof document!=='undefined'&&document.getElementById('por-list'))_porBack={top:_porScroller().scrollTop,fb:fb};if(typeof window.openPODetail==='function')window.openPODetail(fb);};
+  window.porOpen=function(fb){if(!_porKeyOk(fb))return;if(typeof document!=='undefined'&&document.getElementById('por-list')){_porBack={top:_porScroller().scrollTop,fb:fb,hash:location.hash};if(!(history.state&&history.state.por))history.pushState({por:1},'');}if(typeof window.openPODetail==='function')window.openPODetail(fb);};
   window.porShow=function(v){clearTimeout(_porQTimer);_porState.show=v===_porState.show?'':v;_porState.q='';_porState.ticks={};const i=document.getElementById('por-q');if(i)i.value='';_porRepaint();};
   window.porMove=function(fb){if(_porKeyOk(fb)&&typeof potOpen==='function')potOpen(fb);};
   window.porTick=function(fb,on){if(!_porKeyOk(fb))return;if(on)_porState.ticks[fb]=1;else delete _porState.ticks[fb];_porRepaint(true);};
@@ -438,7 +450,7 @@ if(typeof window!=='undefined'){
     }
     if(act==='release')return window.releaseToProduction(po.fbKey);
     if(act==='cancel')return window.cancelPO(po.fbKey,po.id);
-    if(act==='marks'){_porMarksWant=po.id;if(typeof window.openPODetail==='function')window.openPODetail(po.fbKey);return true;}
+    if(act==='marks'){window.porOpen(po.fbKey);const e=document.getElementById('pom-normal');if(e)e.focus();return true;}
     return false;
   };
   window.porClear=function(){_porState.need='';_porState.view='all';_porState.shown=POR_PAGE;_porState.show='x';window.porShow('');};
@@ -450,6 +462,12 @@ if(typeof window!=='undefined'){
     _porFresh.run=false;b(false);_porRepaint();const t=document.getElementById('por-at');if(t)t.textContent=_porAtText();
   };
   if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('keydown',_porScanKey,true);
+  // The phone's own Back button on a PO opened from the list: back to the list, at the same place. An open panel is closed first.
+  if(typeof window.addEventListener==='function')window.addEventListener('popstate',function(){
+    if(currentPage!=='po-detail'||!_porBack||location.hash!==_porBack.hash)return;
+    if(document.querySelector('#pot dialog[open]')){history.pushState({por:1},'');_potClose();return;}
+    window.showPage('po-registry');
+  });
   if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('keyup',function(e){   // "/" goes to the search
     const q=e.key==='/'&&document.getElementById('por-q');if(q&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName||'')&&!e.target.isContentEditable)q.focus();
   });
@@ -500,6 +518,7 @@ function _porTrackHTML(f){
       if(x.how==='move'&&x.by)L.push('told by '+x.by);
       if(x.how==='fabric'&&f.fabric.master)L.push('fabric to '+f.fabric.master);
       if(x.how==='cut'&&f.cut!==null)L.push(_porNum(f.cut)+' pieces'+(po.cutMaster?', '+po.cutMaster:''));
+      if(x.out)L.push(x.out.length?porVendor(x.out).dest:'',..._porVendorText({vendor:porVendor(x.out)}).split(', '));
       if(x.id==='qc'&&now)L.push(...[_porQcText(f)||'Nothing counted yet',f.qc.rec>0?_porOpenText(f):''].filter(Boolean));
       if(x.days!==null&&x.days!==undefined)L.push(now?(x.days?_porCount(x.days,'day')+' here':'Came today'):!x.days?'left the same day':x.id==='cut'?_porCount(x.days,'day')+' with no word':'stayed '+_porCount(x.days,'day'));
     }
@@ -512,10 +531,10 @@ function _porTrackHTML(f){
   if((fl==='draft'||fl==='in_progress')&&stages.indexOf('cutting')>=0&&typeof window.poeOpen==='function')a+='<button type="button" class="wb-btn key wb-press" data-por="'+fb+'" onclick="window.poeOpen(this.getAttribute(\'data-por\'))">Open data entry (PC)</button>';
   if(fl==='in_progress'&&typeof _poCutCanOverride==='function'&&_poCutCanOverride())a+='<button type="button" class="wb-btn wb-press" data-por="'+fb+'" onclick="window.poCutOverride(this.getAttribute(\'data-por\'))">'+(po.cutOverride&&po.cutOverride.by?'Cut variance approved ✓':'Approve cut variance')+'</button>';
   if(fl==='live'&&f.stage!=='completed'&&typeof qcdCanSee==='function'&&qcdCanSee()===true&&typeof qcdGoPO==='function')a+='<button type="button" class="wb-btn wb-press" data-por="'+fb+'" onclick="window.qcdGoPO(this.getAttribute(\'data-por\'))">Open in QC Department</button>';
-  return(a?'<div class="por-trk-a">'+a+'</div>':'')+'<ol class="por-trk" aria-label="Where it was, where it is, what comes">'+li+'</ol>';
+  return(a?'<div class="por-trk-a">'+a+'</div>':'')+(typeof pomHTML==='function'?pomHTML(f):'')+'<ol class="por-trk" aria-label="Where it was, where it is, what comes">'+li+'</ol>';
 }
 function _porTimelineHTML(po,f){
-  const items=[],moved=f.visits.some(v=>v.how==='move');            // somebody said where it is: the old list no longer marks a "now"
+  const items=[],moved=f.visits.some(v=>v.how==='move'||v.how==='pass');            // somebody said where it is: the old list no longer marks a "now"
   const order=POR_REAL_STAGES;
   const si=order.indexOf(f.stage),done=f.stage==='completed';
   const past=function(k){const i=order.indexOf(k);return done||(si>i&&i>=0);};
@@ -570,12 +589,8 @@ function _porMoreHTML(po,f){
   const parts=[];
   const pl=Array.isArray(po.printLog)?po.printLog:[];
   if(pl.length){const l=pl[pl.length-1];parts.push('<li><b>Prints</b> '+pl.length+' · last '+_porEsc(l&&l.stage||'')+' by '+_porEsc(l&&(l.byName||l.by)||'—')+(l&&l.at?' on '+_porEsc(_porDayOf(l.at)):'')+'</li>');}
-  if(f.mark.state==='unread')parts.push('<li><b>Marks</b> '+(_porCanSide()?'po_marks: not read':'read only for the Production Ops team')+'</li>');
-  else if(f.mark.state==='marked'){const m=[];if(f.mark.hold)m.push('on hold'+(f.mark.hold.reason?': '+f.mark.hold.reason:''));if(f.mark.priority)m.push(f.mark.priority+' priority');parts.push('<li><b>Marks</b> '+_porEsc(m.join(' · ')||'marked')+'</li>');}
   const jobs=typeof allPrintingJobs!=='undefined'&&Array.isArray(allPrintingJobs)?allPrintingJobs.filter(function(j){return j&&(j.poNumber===po.id||j.poId===po.id);}).length:null;
   const linked=[jobs===null?'':jobs+(jobs===1?' embellishment job':' embellishment jobs'),(Array.isArray(po.stockTransfers)?po.stockTransfers.length:0)+' stock transfers',(Array.isArray(po.packingReceipts)?po.packingReceipts.length:0)+' receipts'].filter(Boolean);
-  let canMark=false;try{canMark=typeof phmkCanMark==='function'&&phmkCanMark()===true&&typeof phmkTogglePanel==='function';}catch(e){}
-  if(canMark&&/^PO-\d{3,}$/.test(String(po.id||'')))parts.push('<li><button type="button" class="btn-outline por-act" data-po="'+_porEsc(po.id)+'" onclick="window.porMarksToggle(this.getAttribute(\'data-po\'))">Marks and hold…</button><div id="por-marks-host"></div></li>');
   parts.push('<li><b>Linked</b> '+_porEsc(linked.join(' · '))+'</li>');
   if(/^PO-\d{3,}$/.test(String(po.id||'')))parts.push('<li><button type="button" class="btn-outline por-act" data-po="'+_porEsc(po.id)+'" onclick="window.porCopyLink(this.getAttribute(\'data-po\'))">Copy link to this PO</button></li>');
   if(po.notes)parts.push('<li class="por-notes"><b>Notes</b> <span>'+_porEsc(po.notes)+'</span></li>');
@@ -610,23 +625,12 @@ function _porDetailInner(po){
     +'<div class="por-tags">'+_porBadges(f)+needs.map(n=>'<span class="por-tag amb">'+_porEsc(porNeedLabel(n))+'</span>').join('')+'</div>'
     +'</div></div>'+_porTrackHTML(f)+'</div>'
     +'<div class="card por-card"><div class="card-title">Sizes</div>'+_porSizesHTML(po)+'</div>'
-    +(f.flow?'':f.visits.some(v=>v.how==='move')?'<details class="card por-card"><summary class="card-title">Old records, from before somebody said where it is</summary>'+_porTimelineHTML(po,f)+'</details>':'<div class="card por-card"><div class="card-title">Old stage list</div>'+_porTimelineHTML(po,f)+'</div>')
+    +(f.flow?'':f.visits.some(v=>v.how==='move'||v.how==='pass')?'<details class="card por-card"><summary class="card-title">Old records, from before somebody said where it is</summary>'+_porTimelineHTML(po,f)+'</details>':'<div class="card por-card"><div class="card-title">Old stage list</div>'+_porTimelineHTML(po,f)+'</div>')
     +'<div class="card por-card"><div class="card-title">More</div>'+_porMoreHTML(po,f)+_porPhotosHTML(po)+'</div>';
-}
-// The marks panel (js/ph-mod-marks.js, managers) mounted into the detail's More card. Its own writer and gates.
-let _porMarksWant=null;
-function _porMountMarks(){
-  if(typeof document==='undefined')return;
-  const host=document.getElementById('por-marks-host');if(!host)return;
-  const id=_porDet.id;
-  if(typeof phmkPanelNode!=='function'||typeof phmkCanMark!=='function'||!phmkCanMark()||typeof _phmkOpen==='undefined'||_phmkOpen!==id){host.innerHTML='';return;}
-  host.innerHTML='';
-  try{host.appendChild(phmkPanelNode(id,{repaint:_porMountMarks}));}catch(e){host.textContent='The marks panel could not be drawn.';}
 }
 function porDetailBodyHTML(po){
   if(!po||typeof po!=='object')return null;
   if(_porDet.id!==po.id)_porDet={id:po.id,bundles:{state:'idle',rows:null,text:''},hist:{state:'idle',rows:null,text:''}};
-  if(_porMarksWant===po.id){_porMarksWant=null;try{if(typeof phmkCanMark==='function'&&phmkCanMark()&&typeof _phmkOpen!=='undefined'&&_phmkOpen!==po.id&&typeof phmkTogglePanel==='function')phmkTogglePanel(po.id,null);}catch(e){}}
   // .wb not as a direct child of #main-content: css/workbench.css takes the page's padding away there
   return'<div><div class="wb por-scanbar"><label for="por-scan">Scan the next PO</label><input id="por-scan" class="wb-in" type="text" placeholder="Barcode or number, then Enter" onfocus="this.select()" onkeydown="window.porScanIn(event)" autocomplete="off" enterkeyhint="go"></div></div><div class="por-det" id="por-detail">'+_porDetailInner(po)+'</div>';
 }
@@ -634,8 +638,10 @@ function _porDetailRepaint(){
   if(typeof document==='undefined')return;
   const el=document.getElementById('por-detail');if(!el)return;
   const po=(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).filter(function(p){return p&&p.id===_porDet.id;})[0];
-  if(po)el.innerHTML=_porDetailInner(po);
-  _porMountMarks();
+  if(!po)return;
+  const o=document.activeElement,at=o&&el.contains(o)?o.id:'',from=at&&typeof o.selectionStart==='number'?[o.selectionStart,o.selectionEnd]:null;     // somebody may be writing a note
+  el.innerHTML=_porDetailInner(po);
+  const n=at&&document.getElementById(at);if(n){n.focus({preventScroll:true});if(from)n.setSelectionRange(from[0],from[1]);}
 }
 async function _porReadBundles(id){
   if(typeof getDocs!=='function'||typeof query!=='function'||typeof collection!=='function'||typeof db==='undefined')throw new Error('Firestore is not available');
@@ -650,7 +656,7 @@ async function _porReadBundles(id){
 // After the detail is in the document: read this PO's bundles once (never rejects) and repaint the body.
 function porDetailAfter(po){
   _porSideEnsure();   // the marks (a hold) are read here too: the registry may not have been opened
-  if(!po||_porDet.id!==po.id||_porDet.bundles.state!=='idle'){_porMountMarks();return Promise.resolve(false);}
+  if(!po||_porDet.id!==po.id||_porDet.bundles.state!=='idle')return Promise.resolve(false);
   _porDet.bundles={state:'loading',rows:null,text:''};
   _porDetailRepaint();
   const id=po.id;
@@ -665,7 +671,6 @@ function porDetailAfter(po){
   });
 }
 if(typeof window!=='undefined'){
-  window.porMarksToggle=function(id){if(typeof phmkTogglePanel!=='function'||id!==_porDet.id)return;phmkTogglePanel(id,{repaint:_porMountMarks});_porMountMarks();};
   window.porHistory=function(){
     if(!_porCanSide()||typeof phHistoryOf!=='function'||!_porDet.id)return;
     if(_porDet.hist.state==='loading')return;

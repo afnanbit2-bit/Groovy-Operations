@@ -308,17 +308,14 @@ function poFullyReceived(po){
 
 // ── Registry ──
 let _poRegTab='live';
-const _PO_REG_TABS=[['live','Live'],['old','Old POs'],['cutting','Cutting / Issue Registry']];
+const _PO_REG_TABS=[['live','Live'],['old','Old POs']];
 function renderRegistry(){
-  const cut=_poRegTab==='cutting',body=_poRegTabContent();
-  return`<div class="wb por-reg${cut?' flat':''}"><div class="wb-page">
+  return`<div class="wb por-reg"><div class="wb-page">
   <div class="por-head"><h1>PO Registry</h1><div class="por-tabs" role="group" aria-label="Which POs">${_PO_REG_TABS.map(([id,label])=>`<button type="button" aria-pressed="${_poRegTab===id}" onclick="window.switchPoRegTab('${id}')">${label}</button>`).join('')}</div></div>
-  ${cut?'':body}</div></div>${cut?`<div class="por-classic">${body}</div>`:''}`;
+  ${_poRegTabContent()}</div></div>`;
 }
-// Live and Old: the hub (js/po-registry.js). Cutting: a live mirror of the Fabric Issue Registry
-// (issue-to-production records, with the same overview + tags). See PO_PRODUCTION_FLOW_PLAN.md §4.3.
+// Live and Old: the hub (js/po-registry.js). The fabric issues are in Fabric Inventory, "Issue Registry".
 function _poRegTabContent(){
-  if(_poRegTab==='cutting')return typeof renderFabricIssueRegistry==='function'?renderFabricIssueRegistry():'<div class="empty" style="padding:24px">Fabric Issue Registry unavailable.</div>';
   if(typeof porRegistryHTML==='function'){try{return porRegistryHTML(_poRegTab);}catch(e){console.warn('[pos] the PO Registry body failed, drawing the old list:',e);}}
   return _poRegOrdersHTML();
 }
@@ -333,7 +330,7 @@ function _poRegOrdersHTML(){
   </div>
   <div id="po-list-wrap">${allPOs.length?allPOs.map(p=>poRowHTML(p)).join(''):'<div class="empty">No POs yet.</div>'}</div>`;
 }
-window.switchPoRegTab=function(tab){_poRegTab=tab;const m=document.getElementById('main-content');if(m)m.innerHTML=renderRegistry();window.scrollTo?.(0,0);};
+window.switchPoRegTab=function(tab){_poRegTab=tab;const m=document.querySelector('.por-reg'),h=renderRegistry();if(m)m.outerHTML=h;window.scrollTo?.(0,0);};   // only the registry itself: it also stands inside Production Ops
 window.filterPOs=function(q){const f=allPOs.filter(p=>!q||[p.name,p.id,p.code,p.fabric].some(v=>(v||'').toLowerCase().includes(q.toLowerCase())));document.getElementById('po-list-wrap').innerHTML=f.length?f.map(p=>poRowHTML(p)).join(''):'<div class="empty">No results.</div>';};
 window.filterStage=function(s){const f=!s?allPOs:(s==='reserved'?allPOs.filter(p=>poStatusOf(p)===PO_STATUS.RESERVED):s==='cancelled'?allPOs.filter(p=>poStatusOf(p)===_PO_CANCELLED):allPOs.filter(p=>p.currentStage===s));document.getElementById('po-list-wrap').innerHTML=f.length?f.map(p=>poRowHTML(p)).join(''):'<div class="empty">No results.</div>';};
 
@@ -824,9 +821,9 @@ function _poLinkSummary(res){
   if(res.own>0)parts.push('production already recorded on the PO itself ('+res.own+' item'+(res.own===1?'':'s')+')');
   return parts.join(', ');
 }
-/* A flow:2 PO whose cut is recorded: the cloth is cut, so it cannot be cancelled any more. */
-const _poCutDone=po=>!!po&&po.flow===2&&!!(po.cutAt||po.cutEntry&&po.cutEntry.committedAt||po.stages&&po.stages.cutting&&po.stages.cutting.done);
 function _poCanCancel(){return !!(session&&(session.role==='owner'||session.u==='mustafa'));}
+// A PO that is cut cannot be cancelled, old-style or new (Afnan): the pieces exist, so it goes on or is finished.
+const _poCutDone=po=>!!po&&!!(po.cutAt||po.cutEntry&&po.cutEntry.committedAt||po.stages&&po.stages.cutting&&po.stages.cutting.done);
 // Cancel a PO without removing anything. Only NEW fields are added, and the
 // two values it overwrites are kept beside them (cancelledFromStatus /
 // cancelledFromStage), so a cancel can always be read back and undone by
@@ -919,8 +916,8 @@ window.cancelPO=async function(fbKey,poId){
   const id=po.id||poId;
   const st=poStatusOf(po),isCut=`${id} is already cut, so it cannot be cancelled. Nothing was changed.`;
   if(st===_PO_CANCELLED){showToast(`${id} is already cancelled.`,true);return;}
-  if(_poCutDone(po)){showToast(isCut,true);return;}
   if(st===PO_STATUS.COMPLETE||po.currentStage==='completed'){showToast(`${id} is completed and cannot be cancelled.`,true);return;}
+  if(_poCutDone(po)){showToast(isCut,true);return;}
   const ans=await poAsk(`Why is ${id} being cancelled? (Required — it is kept on the PO.)`,{field:'text',label:'Reason',required:true,ok:'Cancel the PO',no:'Keep it',danger:true});
   const reason=String(ans&&ans.value||'').trim();
   if(!reason){showToast(`${id} was NOT cancelled: a reason is required. Nothing was changed.`,true);return;}
@@ -941,7 +938,7 @@ window.cancelPO=async function(fbKey,poId){
       const lst=poStatusOf(lv);
       if(lst===_PO_CANCELLED)return{blocked:'already'};
       if(lst===PO_STATUS.COMPLETE||lv.currentStage==='completed')return{blocked:'complete'};
-      if(_poCutDone(lv))return{blocked:'cut'};
+      if(_poCutDone(lv))return{blocked:'cut'};   // cut on another computer while the reason was typed
       const patch={
         poStatus:_PO_CANCELLED,currentStage:null,
         cancelledAt:cancel.at,cancelledBy:cancel.by,cancelledReason:cancel.reason,

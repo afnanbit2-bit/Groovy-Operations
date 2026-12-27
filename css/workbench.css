@@ -442,8 +442,6 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 
 /* ── PO Registry (js/po-registry.js), its rows on other pages, the track on the PO page, and "Where is it now?" (js/po-track.js) ── */
 .por-reg .wb-page{padding:12px 20px 76px}   /* the app's Report Bug button floats at the foot */
-.por-reg.flat .wb-page{min-height:0;padding-bottom:0}
-.por-classic{padding:14px 20px 0;min-width:0}
 .ph-cl-body .por-reg .wb-page{min-height:0;height:auto;padding-inline:14px}
 .por-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px}
 .por-tabs{display:flex;gap:4px;border-bottom:1px solid var(--wb-line);flex:1 1 auto;overflow-x:auto;scrollbar-width:none}
@@ -549,6 +547,11 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .por-trk b{font-size:15px}.por-trk small{display:block;font-size:13px;color:var(--wb-mute)}
 .por-trk :is(.missed,.todo) b{font-weight:500;color:var(--wb-mute)}
 .por-trk .now small{color:var(--wb-ink)}
+.pom{margin-top:12px}.pom-row{display:flex;flex-wrap:wrap;gap:8px}.pom-pri{display:inline-flex}.wb .pom .wb-btn{min-height:40px;padding:0 12px;font-size:14px}
+.wb .pom-pri .wb-btn{border-radius:0;margin-left:-1px}.wb .pom-pri .wb-btn:first-child{border-radius:var(--wb-r) 0 0 var(--wb-r);margin:0}.wb .pom-pri .wb-btn:last-child{border-radius:0 var(--wb-r) var(--wb-r) 0}
+.wb .pom-pri [aria-pressed="true"]{background:var(--wb-soft);font-weight:700;text-decoration:underline;text-underline-offset:4px}.wb .pom-pri #pom-urgent[aria-pressed="true"]{background:var(--wb-urg);color:var(--wb-onurg)}.wb .pom-pri #pom-high[aria-pressed="true"]{background:var(--wb-high);color:var(--wb-onhigh)}
+.pom-form{display:grid;gap:6px;max-width:560px;margin-top:10px;justify-items:start}.pom p{margin-top:8px}.pom-last{display:block;font-size:13px;color:var(--wb-mute);overflow-wrap:anywhere}
+.pom-notes{display:grid;gap:8px;margin:12px 0 0;padding:0;list-style:none;overflow-wrap:anywhere}.pom-notes small{display:block;font-size:13px;color:var(--wb-mute)}
 .por-trk-a{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .por-next{display:block;font-size:13px;color:var(--wb-mute)}.por-next b{color:var(--wb-ink)}
 .por-scanbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-bottom:12px;background:none}.por-scanbar label{font-size:14px;font-weight:600}.wb.por-scanbar .wb-in{flex:0 1 300px;min-height:44px}
@@ -584,7 +587,7 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
   .por-strip li{flex:0 0 132px}.por-strip li:has(.ask){flex-basis:158px}.por-strip .nil{flex-basis:108px;min-width:0}
   .por-find{top:48px;flex-wrap:nowrap;align-items:end;gap:8px}.por-search{flex:1;min-width:0}.por-find .wb-fresh{flex-direction:column;font-size:12px}
   .por-head{gap:2px}.por-tabs{flex-basis:100%}
-  .wb .por-chip{min-height:44px}.por-sel{flex:1 1 150px}.wb .por-sel select{flex:1}
+  .wb .pom .wb-btn{min-height:44px}.wb .por-chip{min-height:44px}.por-sel{flex:1 1 150px}.wb .por-sel select{flex:1}
 }
 @media(max-width:600px){#pot-said{bottom:calc(84px + env(safe-area-inset-bottom,0px))}.wb #por-pick{bottom:calc(84px + env(safe-area-inset-bottom,0px))}.por-pick{margin-inline:0 60px;padding:8px 10px;gap:6px}.por-pick b{flex-basis:100%;text-align:center}.wb .por-pick .wb-btn{padding:0 12px;font-size:14px}.pot-day input{grid-column:1/-1}.pot-day{grid-template-columns:1fr 1fr}.por-reg .wb-page{padding-inline:14px}.wb .pot{padding:16px}.wb .pot-to .wb-btn{font-size:15px}}
 @media(min-width:1700px){

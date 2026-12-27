@@ -948,6 +948,7 @@
     "name": "Live In Pants 21",
     "num": 90,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -1026,6 +1027,7 @@
     "name": "Live In Pants 21",
     "num": 90,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -1232,6 +1234,7 @@
     "name": "Live In Pants 14",
     "num": 14,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -1314,6 +1317,7 @@
     "name": "Live In Pants 14",
     "num": 14,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -1539,6 +1543,7 @@
     "name": "Live In Pants 15",
     "num": 15,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -1621,6 +1626,7 @@
     "name": "Live In Pants 15",
     "num": 15,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -1877,6 +1883,7 @@
     "name": "Live In Pants 13",
     "num": 13,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -1955,6 +1962,7 @@
     "name": "Live In Pants 13",
     "num": 13,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -2217,6 +2225,7 @@
     "name": "Live In Pants 31",
     "num": 30,
     "ordered": 100,
+    "out": [],
     "printed": 1,
     "qtyMismatch": false,
     "received": null,
@@ -2295,6 +2304,7 @@
     "name": "Live In Pants 31",
     "num": 30,
     "ordered": 100,
+    "out": [],
     "printed": 1,
     "qtyMismatch": false,
     "received": null,
@@ -2480,15 +2490,13 @@
    "poPrintInfoHTML": "<div id=\"po-print-info\" style=\"font-size:13px;color:var(--muted);margin-bottom:10px\">Not printed yet.</div>",
    "poStatusOf": "in_production",
    "porActionsFor_empty_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_empty_worker": [
     "print"
    ],
    "porActionsFor_full_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_full_worker": [
     "print"
@@ -2553,6 +2561,7 @@
     "name": "Live In Pants 17",
     "num": 17,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -2631,6 +2640,7 @@
     "name": "Live In Pants 17",
     "num": 17,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -2797,15 +2807,13 @@
    "poPrintInfoHTML": "<div id=\"po-print-info\" style=\"font-size:13px;color:var(--muted);margin-bottom:10px\">Not printed yet.</div>",
    "poStatusOf": "in_production",
    "porActionsFor_empty_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_empty_worker": [
     "print"
    ],
    "porActionsFor_full_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_full_worker": [
     "print"
@@ -2870,6 +2878,7 @@
     "name": "Live In Pants 30",
     "num": 29,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -2948,6 +2957,7 @@
     "name": "Live In Pants 30",
     "num": 29,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -3138,15 +3148,13 @@
    "poPrintInfoHTML": "<div id=\"po-print-info\" style=\"font-size:13px;color:var(--muted);margin-bottom:10px\">Not printed yet.</div>",
    "poStatusOf": "in_production",
    "porActionsFor_empty_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_empty_worker": [
     "print"
    ],
    "porActionsFor_full_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_full_worker": [
     "print"
@@ -3211,6 +3219,7 @@
     "name": "Live In Pants 16",
     "num": 16,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -3289,6 +3298,7 @@
     "name": "Live In Pants 16",
     "num": 16,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -3479,15 +3489,13 @@
    "poPrintInfoHTML": "<div id=\"po-print-info\" style=\"font-size:13px;color:var(--muted);margin-bottom:10px\">Not printed yet.</div>",
    "poStatusOf": "in_production",
    "porActionsFor_empty_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_empty_worker": [
     "print"
    ],
    "porActionsFor_full_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_full_worker": [
     "print"
@@ -3552,6 +3560,7 @@
     "name": "Live In Pants 8",
     "num": 8,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -3630,6 +3639,7 @@
     "name": "Live In Pants 8",
     "num": 8,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -3869,6 +3879,7 @@
     "name": "Live In Pants 6",
     "num": 6,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -3947,6 +3958,7 @@
     "name": "Live In Pants 6",
     "num": 6,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -4187,6 +4199,7 @@
     "name": "Live In Pants 7",
     "num": 7,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -4265,6 +4278,7 @@
     "name": "Live In Pants 7",
     "num": 7,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -4459,15 +4473,13 @@
    "poPrintInfoHTML": "<div id=\"po-print-info\" style=\"font-size:13px;color:var(--muted);margin-bottom:10px\">Not printed yet.</div>",
    "poStatusOf": "in_production",
    "porActionsFor_empty_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_empty_worker": [
     "print"
    ],
    "porActionsFor_full_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_full_worker": [
     "print"
@@ -4532,6 +4544,7 @@
     "name": "Live In Pants 10",
     "num": 10,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -4610,6 +4623,7 @@
     "name": "Live In Pants 10",
     "num": 10,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -4800,15 +4814,13 @@
    "poPrintInfoHTML": "<div id=\"po-print-info\" style=\"font-size:13px;color:var(--muted);margin-bottom:10px\">Not printed yet.</div>",
    "poStatusOf": "in_production",
    "porActionsFor_empty_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_empty_worker": [
     "print"
    ],
    "porActionsFor_full_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_full_worker": [
     "print"
@@ -4873,6 +4885,7 @@
     "name": "Live In Pants 12",
     "num": 12,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": 30,
@@ -4951,6 +4964,7 @@
     "name": "Live In Pants 12",
     "num": 12,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": 30,
@@ -5141,15 +5155,13 @@
    "poPrintInfoHTML": "<div id=\"po-print-info\" style=\"font-size:13px;color:var(--muted);margin-bottom:10px\">Not printed yet.</div>",
    "poStatusOf": "in_production",
    "porActionsFor_empty_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_empty_worker": [
     "print"
    ],
    "porActionsFor_full_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_full_worker": [
     "print"
@@ -5214,6 +5226,7 @@
     "name": "Live In Pants 9",
     "num": 9,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -5292,6 +5305,7 @@
     "name": "Live In Pants 9",
     "num": 9,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -5482,15 +5496,13 @@
    "poPrintInfoHTML": "<div id=\"po-print-info\" style=\"font-size:13px;color:var(--muted);margin-bottom:10px\">Not printed yet.</div>",
    "poStatusOf": "in_production",
    "porActionsFor_empty_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_empty_worker": [
     "print"
    ],
    "porActionsFor_full_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_full_worker": [
     "print"
@@ -5555,6 +5567,7 @@
     "name": "Live In Pants 11",
     "num": 11,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -5633,6 +5646,7 @@
     "name": "Live In Pants 11",
     "num": 11,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -5872,6 +5886,7 @@
     "name": "Live In Pants 20",
     "num": 20,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -5950,6 +5965,7 @@
     "name": "Live In Pants 20",
     "num": 20,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -6189,6 +6205,7 @@
     "name": "Live In Pants 18",
     "num": 18,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -6267,6 +6284,7 @@
     "name": "Live In Pants 18",
     "num": 18,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -6510,6 +6528,7 @@
     "name": "Live In Pants 23",
     "num": 22,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -6588,6 +6607,7 @@
     "name": "Live In Pants 23",
     "num": 22,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -6827,6 +6847,7 @@
     "name": "Live In Pants 24",
     "num": 23,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -6905,6 +6926,7 @@
     "name": "Live In Pants 24",
     "num": 23,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -7147,6 +7169,7 @@
     "name": "Live In Pants 22",
     "num": 21,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -7225,6 +7248,7 @@
     "name": "Live In Pants 22",
     "num": 21,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -7391,15 +7415,13 @@
    "poPrintInfoHTML": "<div id=\"po-print-info\" style=\"font-size:13px;color:var(--muted);margin-bottom:10px\">Not printed yet.</div>",
    "poStatusOf": "in_production",
    "porActionsFor_empty_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_empty_worker": [
     "print"
    ],
    "porActionsFor_full_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_full_worker": [
     "print"
@@ -7464,6 +7486,7 @@
     "name": "Live In Pants 29",
     "num": 28,
     "ordered": null,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -7542,6 +7565,7 @@
     "name": "Live In Pants 29",
     "num": 28,
     "ordered": null,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -7781,6 +7805,7 @@
     "name": "Live In Pants 2",
     "num": 2,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -7859,6 +7884,7 @@
     "name": "Live In Pants 2",
     "num": 2,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -8120,6 +8146,7 @@
     "name": "Live In Pants 3",
     "num": 3,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -8198,6 +8225,7 @@
     "name": "Live In Pants 3",
     "num": 3,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -8434,6 +8462,7 @@
     "name": "Live In Pants 1",
     "num": 1,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -8512,6 +8541,7 @@
     "name": "Live In Pants 1",
     "num": 1,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -8749,6 +8779,7 @@
     "name": "Live In Pants 28",
     "num": 27,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -8827,6 +8858,7 @@
     "name": "Live In Pants 28",
     "num": 27,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -9027,15 +9059,13 @@
    "poPrintInfoHTML": "<div id=\"po-print-info\" style=\"font-size:13px;color:var(--muted);margin-bottom:10px\">Printed 2 times, last by Mustafa on 15/10/2026 (after cut)</div>",
    "poStatusOf": "in_production",
    "porActionsFor_empty_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_empty_worker": [
     "print"
    ],
    "porActionsFor_full_owner": [
-    "print",
-    "cancel"
+    "print"
    ],
    "porActionsFor_full_worker": [
     "print"
@@ -9100,6 +9130,7 @@
     "name": "Live In Pants 19",
     "num": 19,
     "ordered": 100,
+    "out": [],
     "printed": 2,
     "qtyMismatch": false,
     "received": null,
@@ -9178,6 +9209,7 @@
     "name": "Live In Pants 19",
     "num": 19,
     "ordered": 100,
+    "out": [],
     "printed": 2,
     "qtyMismatch": false,
     "received": null,
@@ -9419,6 +9451,7 @@
     "name": "Live In Pants 25",
     "num": 24,
     "ordered": 120,
+    "out": [],
     "printed": 0,
     "qtyMismatch": true,
     "received": null,
@@ -9497,6 +9530,7 @@
     "name": "Live In Pants 25",
     "num": 24,
     "ordered": 120,
+    "out": [],
     "printed": 0,
     "qtyMismatch": true,
     "received": null,
@@ -9738,6 +9772,7 @@
     "name": "Live In Pants 27",
     "num": 26,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -9816,6 +9851,7 @@
     "name": "Live In Pants 27",
     "num": 26,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -10058,6 +10094,7 @@
     "name": "Live In Pants 4",
     "num": 4,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -10136,6 +10173,7 @@
     "name": "Live In Pants 4",
     "num": 4,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -10375,6 +10413,7 @@
     "name": "Live In Pants 5",
     "num": 5,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -10453,6 +10492,7 @@
     "name": "Live In Pants 5",
     "num": 5,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -10690,6 +10730,7 @@
     "name": "Live In Pants 26",
     "num": 25,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,
@@ -10768,6 +10809,7 @@
     "name": "Live In Pants 26",
     "num": 25,
     "ordered": 100,
+    "out": [],
     "printed": 0,
     "qtyMismatch": false,
     "received": null,

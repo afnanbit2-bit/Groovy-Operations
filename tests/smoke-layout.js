@@ -674,8 +674,10 @@ function _porFragment(o){
   if(o.live)pos.push(
     mk(181,{flow:2,poStatus:'reserved',currentStage:null,releasedAt:null,ts:Date.now()-9*DAY,createdAt:null,name:'Draft Tee With A Rather Long Article Name That Has To Wrap',priority:'urgent',sheetVersion:1,oversell:true,dueDate:'2026-10-01'}),
     mk(182,{flow:2,currentStage:'qc',cutAt:new Date(Date.now()-6*DAY).toISOString(),cutQty:{S:20,M:41},stages:{cutting:{done:true}}}),
-    mk(183,{flow:2,currentStage:'qc',cutAt:new Date(Date.now()-9*DAY).toISOString(),cutQty:{S:20,M:41},stages:{cutting:{done:true}},moves:[{to:'dye',day:new Date(Date.now()-2*DAY).toISOString().slice(0,10),at:Date.now()-2*DAY,by:'ammar',byName:'Ammar'}]}));
-  const app=loadApp({files:['js/shared.js','js/pos.js','js/ph-core.js','js/po-flow.js','js/por-core.js','js/po-registry.js','js/ph-write.js','js/po-track.js'],currentPage:'po-registry',
+    mk(183,{flow:2,currentStage:'qc',cutAt:new Date(Date.now()-9*DAY).toISOString(),cutQty:{S:20,M:41},stages:{cutting:{done:true}},moves:[{to:'dye',day:new Date(Date.now()-2*DAY).toISOString().slice(0,10),at:Date.now()-2*DAY,by:'ammar',byName:'Ammar'}]}),
+    mk(184,{flow:2,currentStage:'qc',cutAt:new Date(Date.now()-6*DAY).toISOString(),cutQty:{S:20,M:41},stages:{cutting:{done:true}},sheetVersion:1,jobs:[{kind:'printing',vendor:'Asghar Printing'}]}));
+  if(o.live)passes.push({id:'GP-401',gpType:'garments',gpReason:'process',poId:'184',purpose:'Printing',dest:'Asghar Printing',date:new Date(Date.now()-5*DAY).toISOString().slice(0,10),ts:Date.now()-5*DAY,items:[{size:'S',units:20},{size:'M',units:41}],totalUnits:61,returnedQty:20,expectReturn:true,returnStatus:'Partial'});
+  const app=loadApp({files:['js/shared.js','js/pos.js','js/ph-core.js','js/po-flow.js','js/por-core.js','js/po-registry.js','js/ph-write.js','js/po-track.js','js/po-marks.js'],currentPage:'po-registry',
     session:{u:'afnan',name:'Afnan',role:'owner',canPO:true}});
   app.run('session='+JSON.stringify({u:'afnan',name:'Afnan',role:'owner',canPO:true})+';_poRegTab='+JSON.stringify(o.live?'live':'old')+';');
   app.run('loadData=async function(){};');

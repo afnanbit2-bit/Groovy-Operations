@@ -25,6 +25,7 @@ function app(u,o){
   a.run(src.shared);a.run(src.pos);a.run(src.ph);a.run(src.data);a.run(src.core);a.run(src.reg);
   a.run('session='+J({u:u,name:u,role:USERS[u],stages:null}));a.run(ESC_SRC);
   a.run('globalThis.__calls=[];window.generatePOPdf=function(k){__calls.push("print:"+k);};window.releaseToProduction=function(k){__calls.push("release:"+k);};window.cancelPO=function(k,i){__calls.push("cancel:"+k);};window.openPODetail=function(k){__calls.push("open:"+k);};');
+  a.run('document.scrollingElement={scrollTop:0};getComputedStyle=function(){return{overflowY:""};};history={pushState(){}};');
   a.run('allPOs='+J(POS)+';allPasses=[];_posLoadFailed=[];_posLoadAt=Date.now();');
   return a;
 }
@@ -53,32 +54,20 @@ function checks(o){
 }
 module.exports=async function(){
   const s=suite('po-registry-actions');
+  {const a=app('afnan'),f=x=>a.run('porActionsFor(porFacts(Object.assign({},allPOs[0],'+J(x)+'),porIndex({}),{now:Date.now()}))').join(',');
+   s.eq('no Cancel on a row of a cut PO, old-style or new',[f({cutAt:'2026-10-02'}),f({stages:{cutting:{done:true}}}),f({flow:2,cutAt:'2026-10-02'}),f({stages:{cutting:{done:false}}})].map(x=>/cancel/.test(x)).join(),'false,false,false,true');}
   s.section('the role matrix (8 accounts) and the second gate');
   const ck=checks();Object.keys(ck).forEach(k=>s.ok(k,ck[k]===true,k.indexOf('role matrix')===0?J(matrix()[k.slice(13)]):undefined));
   {
     const a=app('afnan');
     a.run('window.porDo("print","PO-101");window.porDo("release","PO-102");window.porDo("cancel","PO-101");window.porDo("marks","PO-101");');
     s.eq('each action calls the existing function',J(a.run('__calls')),J(['print:PO-101','release:PO-102','cancel:PO-101','open:PO-101']));
-    s.ok('Marks opens the detail with the marks panel wanted',a.run('_porMarksWant')==='PO-101');
     a.run('_porState.tab="old";window.porActs("PO-101")');
     const h=a.el('por-list').innerHTML;
     s.ok('⋯ opens the action strip under its row, a labelled group',/aria-expanded="true" aria-label="More for PO-101"/.test(h)&&/<div class="por-acts" role="group" aria-label="Actions for PO-101">/.test(h));
     s.ok('the actions carry the PO in an attribute, never in script text',!/porDo\('[a-z]+','PO-/.test(h)&&/data-act="cancel"/.test(h));
     const r=app('uzaib').run('_poRegTab="old";renderRegistry()');
     s.ok('every row still offers Print to the floor (the ⋯ is drawn)',(r.match(/por-kebab"/g)||[]).length===3);
-  }
-  s.section('the marks panel on the detail (js/ph-mod-marks.js, stubbed)');
-  {
-    const a=app('mustafa');
-    a.run('globalThis._phmkOpen=null;phmkCanMark=function(){return true;};phmkTogglePanel=function(id){_phmkOpen=_phmkOpen===id?null:id;return true;};phmkPanelNode=function(id){var d=document.createElement("div");d.id="phmk-"+id;return d;};');
-    a.run('_porMarksWant="PO-101";');
-    const body=a.run('porDetailBodyHTML(allPOs[0])');
-    s.ok('the More card has a Marks and hold button and a host',/Marks and hold…/.test(body)&&/id="por-marks-host"/.test(body));
-    s.ok('arriving through the row action opens the panel',a.run('_phmkOpen')==='PO-101');
-    a.run('_porMountMarks()');
-    s.ok('the panel node is mounted into the host',/phmk-PO-101/.test(J(a.el('por-marks-host').children&&a.el('por-marks-host').children.map?a.el('por-marks-host').children.map(c=>c.id):a.el('por-marks-host').innerHTML)));
-    const b=app('arfat');b.run('phmkCanMark=function(){return false;};phmkTogglePanel=function(){return true;};');
-    s.ok('not for Arfat',!/Marks and hold/.test(b.run('porDetailBodyHTML(allPOs[0])')));
   }
   s.section('deliberate reverts');
   const REV=[

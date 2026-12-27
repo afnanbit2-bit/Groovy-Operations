@@ -43,7 +43,7 @@ async function checks(o){
   const tl=(first.match(/<ol class="por-tl"[\s\S]*?<\/ol>/)||[''])[0];
   const labels=(tl.match(/<b>([^<]+)<\/b>/g)||[]).map(x=>x.replace(/<\/?b>/g,''));
   out['the timeline is in the real order']=J(labels)===J(['Created','Released','Fabric issued','Cut','Bundling','Stitching','Printing','Washing','Final QC','Completed']);
-  out['the header slots are kept']=/generatePOPdf|Print PO/.test(first)&&/Edit PO/.test(first)&&/Cancel PO/.test(first);
+  out['the header slots are kept, without Cancel: it is cut']=/generatePOPdf|Print PO/.test(first)&&/Edit PO/.test(first)&&!/Cancel PO/.test(first);
   out['the old cards are not drawn']=!/class="stage-item"/.test(first)&&!/Product images/.test(first);
   out['six sizes, 2XL included']=/<th scope="col">2XL<\/th>/.test(first);
   out['a pass spelt 125 is on the timeline']=/GP-312 · 7 Sep · Alam · 40.1 kg/.test(first);
@@ -91,7 +91,7 @@ module.exports=async function(){
   {
     // the registry was never opened: the PO page reads the marks itself, once
     const h=await open({before:"globalThis.__asked=[];globalThis.__ok=false;phCanSee=()=>true;phLoadStage=async st=>{__asked.push(st);__ok=true;return{ok:true};};phGet=st=>__ok?{ok:true,rows:st==='marks'?[{fbKey:'PO-125',poId:'PO-125',marks:{hold:{reason:'late trims'}}}]:[]}:{ok:false};"});
-    s.ok('a hold shows although the registry was not opened first',/on hold: late trims/.test(h.after)&&!/po_marks: not read/.test(h.after),h.after.slice(h.after.indexOf('Marks'),h.after.indexOf('Marks')+80));
+    s.ok('a hold shows although the registry was not opened first',/On hold: late trims/.test(h.after)&&!/could not be read/.test(h.after),h.after.slice(h.after.indexOf('Marks'),h.after.indexOf('Marks')+80));
     s.eq('each list is read once',J(h.a.run('__asked')),J(['marks','jobs']));
   }
   s.section('deliberate reverts');

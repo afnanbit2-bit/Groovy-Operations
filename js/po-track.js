@@ -37,11 +37,11 @@ async function _potWrite(id,now,make){
       const ref=doc(db,'pos',id),s=await tx.get(ref);
       po=s.exists()?Object.assign({},s.data(),{fbKey:id}):null;at=null;
       const no=potWhyNot(po);if(no)throw _phRefuse('refused',no);
-      const f=porFull(po,porIndex({}),{now:t}),w=make(po,a,f),moves=Array.isArray(po.moves)?po.moves:[];if(!w)return;
+      const f=porFull(po,_porIdxNow(),{now:t}),w=make(po,a,f),moves=Array.isArray(po.moves)?po.moves:[];if(!w)return;
       if(moves.length>=POT_MAX)throw _phRefuse('refused','This PO was moved '+POT_MAX+' times. Tell Afnan.');
-      at=Math.max(t,moves.concat(porEvents(po)).reduce((m,e)=>isFinite(e.at)?Math.max(m,e.at+1):m,0));   // always after what is on the PO, also when this clock is behind
+      at=Math.max(t,moves.concat(porEvents(po,f.qc,f.out)).reduce((m,e)=>isFinite(e.at)?Math.max(m,e.at+1):m,0));   // always after what is on the PO, also when this clock is behind
       po=Object.assign({},po,{moves:moves.concat(Object.assign(w.entry,{day:w.day,at:at,by:a.u,byName:a.name}))});
-      const h=phBuildHistoryRow({type:'po_moved',from:f.mile.id,to:w.to||porFull(po,porIndex({}),{now:t}).mile.id,data:Object.assign({day:w.day},w.entry.undo?{undo:w.entry.undo}:{})},{u:a.u,name:a.name,now:t});
+      const h=phBuildHistoryRow({type:'po_moved',from:f.mile.id,to:w.to||porFull(po,_porIdxNow(),{now:t}).mile.id,data:Object.assign({day:w.day},w.entry.undo?{undo:w.entry.undo}:{})},{u:a.u,name:a.name,now:t});
       if(h.error)throw _phRefuse('invalid',h.error);
       tx.update(ref,{moves:po.moves});
       tx.set(doc(db,'pos',id,'history',h.id),h.data);
@@ -83,7 +83,7 @@ async function potUndo(id,at,now){
     if(!last||last.at!==at||last.undo)throw _phRefuse('stale',last?`${_potWho(last)} ${last.undo?'took a word back':'said '+porMileLabel(last.to)} after that. Nothing was undone.`:'There is no word to take back.');
     return{entry:{undo:at},day:porDay(typeof now==='number'?now:Date.now())};
   });
-  if(r.ok){const m=porFull(r.po,porIndex({}),{now:Date.now()}).mile;r.text=`${r.po.id}: taken back. It is ${m.id==='cut'?'cut, place not told':'at '+m.label} again`;}
+  if(r.ok){const m=porFull(r.po,_porIdxNow(),{now:Date.now()}).mile;r.text=`${r.po.id}: taken back. It is ${m.id==='cut'?'cut, place not told':'at '+m.label} again`;}
   return r;
 }
 // The word that Undo takes back, or null: only the last entry of the log.
@@ -132,7 +132,7 @@ function _potDraw(){
   const focus=document.activeElement&&d.contains(document.activeElement)?document.activeElement.id:'',fails=Object.keys(P.fails),nx=one&&one.next;
   const hint=id=>one&&_potSame(one,id)?'here since '+_potDayText(porDay(one.mile.sinceMs)):nx&&nx.id===id?'next'+(nx.sure?'':'?'):'';
   d.innerHTML=`<div><h2 id="pot-t">${one?`Where is ${E(one.id)} now?`:`Where are these ${pos.length} POs now?`}</h2>
-    <p class="wb-mute">${one?`${E(one.name)}. On the list now: ${E(one.mile.label)}${one.mile.sinceMs?', since '+E(_potDayText(porDay(one.mile.sinceMs))):''}${one.mile.how==='move'&&one.mile.by?', told by '+E(one.mile.by):''}.`:E(pos.map(p=>p.id).join(', '))}</p></div>
+    <p class="wb-mute">${one?`${E(one.name)}. On the list now: ${E(one.mile.label)}${one.mile.sinceMs?', since '+E(_potDayText(porDay(one.mile.sinceMs))):''}${one.mile.how==='move'&&one.mile.by?', told by '+E(one.mile.by):one.vendor?', '+E(_porVendorText(one)):''}.`:E(pos.map(p=>p.id).join(', '))}</p></div>
   <div class="pot-to" role="group" aria-label="Place">${POR_MOVE_TO.map(id=>`<button type="button" id="pot-${id}" data-to="${id}" class="wb-btn wb-press" aria-pressed="${P.to===id}"><span>${porMileLabel(id)}${hint(id)?`<small>${E(hint(id))}</small>`:''}</span></button>`).join('')}</div>
   ${still?`<p class="wb-note">Still there. The days go on from ${one?E(_potDayText(porDay(one.mile.sinceMs))):'the first day of each'}.</p>`:same.length?`<p class="wb-note">${E(same.map(f=>f.id).join(', '))}: there already, the days go on.</p>`:''}
   ${P.to==='qc'&&!still?'<p class="wb-note">This only says where it is. QC still counts the pieces in the QC Department.</p>':P.to==='done'?'<p class="wb-note">Finished takes it off the Live list. You find it under Old POs.</p>':''}
