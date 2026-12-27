@@ -1314,3 +1314,15 @@
 ### Next
 - Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
+
+## Shahmeer sees what Haris sees (27 Dec 2026, branch claude/project-thread-j45zot, sw v540)
+### Goal
+- Sign-up account shahmeer (worker, stages []) gets Haris's QC reach, nothing outside QC.
+### Decisions
+- Recipe Directory link: `isQCWorker()` (haris, shahmeer) replaces the hard-coded haris test in js/shared.js (sidebar + More sheet).
+- Legacy "Go to stage" gate was `session.stages`: new `posMyStages()` (js/pos.js) = stages plus 'qc' for isQCWorker; used by js/pos.js PO detail, js/po-registry.js `_porStageActions`, My Work in js/embellishments.js.
+- Title: comes from USER_DEFS row, else ROLE_TEMPLATES (js/auth.js); no employee-record link. `_GV_SIGNUP_TITLES` ({shahmeer:'QC Manager'}) feeds `_gvDefFromAccount`; title only, no rights. Haris unchanged.
+### Files touched
+- js/shared.js, js/pos.js, js/po-registry.js, js/embellishments.js, js/auth.js, sw.js, tests/signup-account.test.js, tests/qc-shahmeer-parity.test.js.
+### Gotchas
+- Phone More sheet: a worker has none, so that parity check is null===null; the sidebar check is the real one.

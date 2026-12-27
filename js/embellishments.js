@@ -4498,7 +4498,7 @@ function renderMyWork(){
   return hrmHeader+_renderMyWorkInner();
 }
 function _renderMyWorkInner(){
-  const stages=session.stages||[];
+  const stages=posMyStages();
   const base='';
 
   // Asghar: printing jobs

@@ -1229,7 +1229,7 @@ function buildNav(){
   // The old in-app pages (attendance, hrm-*) are untouched and still open by hash route / showPage; they just have no nav entry.
   // Printing module nav items (worker-aware; used for mobile bottom nav)
   const printItems=[];
-  if(om||session.u==='ammar'||session.u==='haris'||isPrintWorker())printItems.push({id:'recipe-directory',label:'Recipe Directory'});
+  if(om||session.u==='ammar'||isQCWorker()||isPrintWorker())printItems.push({id:'recipe-directory',label:'Recipe Directory'});
   if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u))printItems.push({id:'printing-jobs',label:'Embellishment Jobs'});
   if(om)printItems.push({id:'observer-tower',label:'Observer Tower'});
   if(canManageRecipes()||isQCWorker())printItems.push({id:'color-library',label:'Color Library'});
@@ -1620,7 +1620,7 @@ window.openMoreSheet=function(){
   if(typeof maNavItems==='function'&&maNavItems().length)items.push({iconName:'money',label:'Master Accounts ›',onClick:'window.openMaSheet()'});
   if(_salesTeamGroups().length)items.push({iconName:'people',label:'The Sales Team ›',onClick:'window.openSalesSheet()'});
   // Embellishments dept items (visible to owners/managers + relevant workers)
-  if(om||session.u==='ammar'||session.u==='haris'||(typeof isPrintWorker==='function'&&isPrintWorker()))items.push({iconName:'palette',label:'Recipe Directory',pageId:'recipe-directory'});
+  if(om||session.u==='ammar'||(typeof isQCWorker==='function'&&isQCWorker())||(typeof isPrintWorker==='function'&&isPrintWorker()))items.push({iconName:'palette',label:'Recipe Directory',pageId:'recipe-directory'});
   if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u))items.push({iconName:'print',label:'Embellishment Jobs',pageId:'printing-jobs'});
   if(om)items.push({iconName:'eye',label:'Observer Tower',pageId:'observer-tower'});
   if(typeof canManageRecipes==='function'&&(canManageRecipes()||(typeof isQCWorker==='function'&&isQCWorker())))items.push({iconName:'palette',label:'Color Library',pageId:'color-library'});

@@ -55,6 +55,9 @@ module.exports=async function(){
     s.eq('name from Auth displayName',ses.name,'Real Name');
     s.eq('title from the role template',ses.title,'Worker');
     s.eq('no PO right',ses.canPO,false);s.eq('no fabric right',ses.canFabric,false);
+    {const b2=boot({'uid-shahmeer':acct({username:'shahmeer'})});await login(b2,'shahmeer');
+      const q=JSON.parse(b2.run('JSON.stringify(session)'));
+      s.eq('shahmeer: title QC Manager, rights unchanged (worker, no PO, no fabric, no stages)',[q.title,q.role,q.canPO,q.canFabric,J(q.stages)].join('|'),'QC Manager|worker|false|false|[]');}
     s.eq('stages empty array, as scoped USER_DEFS entries',J(ses.stages),'[]');
     s.eq('employeeId',ses.employeeId,'E-7');s.eq('empId',ses.empId,'E-7');s.eq('k40',ses.k40,'4021');
     s.eq('email on the session',ses.email,'newbie@groovy.op');
