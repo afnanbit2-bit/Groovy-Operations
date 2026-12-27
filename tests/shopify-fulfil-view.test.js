@@ -1,8 +1,8 @@
 /* Inventory Intel for the FULFILMENT role (Umair), Phase D (D15 / D16). Units only: revenue, stock at selling price, cash tied up, rupees at
-   stake, the average selling price, revenue charts and shares, the Weekly Close, Advanced and Ignored views and every write to the shared
-   ignore / type / season list are hidden. ONE predicate (_siMoneyHidden) decides; _siPKR, the one money formatter, can only print an em dash
-   for a hidden role. The owner / Mustafa / CSR lead / Marketing lead views are held byte for byte against digests captured from the pre-change
-   file (9bc7e78). The clock is pinned to 2026-08-31 and the checks DRIVE the real renderers over a fixture with real issues in every band.
+   stake, the average selling price, revenue charts and shares, the Weekly Close and Ignored views and every write to the shared
+   ignore list are hidden. ONE predicate (_siMoneyHidden) decides; _siPKR, the one money formatter, can only print an em dash
+   for a hidden role. The owner / Mustafa / CSR lead / Marketing lead views are held byte for byte against digests, taken again on 26 Dec 2026
+   when the stock side moved to the shared count. The clock is pinned to 2026-08-31 and the checks DRIVE the real renderers over a fixture with real issues in every band.
    Each "break" mutates the source and requires the named check to FAIL. On-screen redaction only: shopify_* is readable by every signed-in user. */
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm'),crypto=require('crypto');
@@ -23,7 +23,7 @@ const PIN_MS=Date.parse('2026-08-31T12:00:00+05:00');
 let PIN_CLOCK=true;   // the clock-pin break below switches it off: the digests must then fail
 function load(src,sess,extra){
   const store={},calls={setDoc:0};
-  const a=harness.loadApp({files:[],session:sess,
+  const a=harness.loadApp({files:['js/stock-calc.js'],session:sess,
     globals:Object.assign({localStorage:{getItem:k=>store[k]==null?null:store[k],setItem(k,v){store[k]=String(v);},removeItem(k){delete store[k];}},
       getDocs:()=>Promise.resolve({forEach(){}}),getDoc:()=>Promise.resolve({exists:()=>false}),setDoc:()=>{calls.setDoc++;return Promise.resolve();}},extra||{})});
   vm.runInContext(src,a.ctx,{filename:'shopify.js'});
@@ -80,20 +80,15 @@ const hits=h=>{const m=MONEY.exec(String(h));return m?m[0]:null;};
 // Every renderer the role could reach, in every state. Returns {scenario name: html}.
 function snap(a){
   const R=c=>a.run(c),out={};
-  const reset='_siNaSel="";_siNaBand="";_siNaFilter="all";_siAxOvSit="";_siAxOvTile="reorder";_siAxModeSel="overview";_siAxSel="";_siAxCmp=[];_siAxMetric="units_week";_siAxBasis="calendar";_siAxBucket="week";_siAxWin="all";_siAxPrev=false;_siAxQuery="";_siAxPfSort="demand";_siAxPfCls="";_siAxPfCat="";_siAxPfSeason="";_siAxPfAll=false;_siAxPfConcAll=false;_siAxMsg="";';
+  const reset='_siNaSel="";_siNaBand="";_siNaFilter="all";_siAxOvSit="";_siAxModeSel="overview";_siAxSel="";_siAxCmp=[];_siAxMetric="units_week";_siAxBasis="calendar";_siAxBucket="week";_siAxWin="all";_siAxPrev=false;_siAxQuery="";_siAxPfSort="demand";_siAxPfCls="";_siAxPfCat="";_siAxPfSeason="";_siAxPfAll=false;_siAxPfConcAll=false;_siAxMsg="";';
   const sec=(name,s,sub,pre)=>{R(reset+'_siSection='+J(s)+';_siSub='+J(sub||'')+';'+(pre||''));out[name]=R('_siRenderSection(_siComputeMetrics(),_siComputeSkuTable())');};
   sec('today','today','');
-  sec('today / weekly','today','weekly');sec('today / ignored','today','ignored');sec('today / advanced','today','advanced');
-  sec('articles / type & season','articles','typeseason');
+  sec('today / weekly','today','weekly');sec('today / ignored','today','ignored');
   sec('attention','attention','');
-  ['urgent','saleloss','returns','overstock','dead','demand','cash'].forEach(f=>sec('attention filter '+f,'attention','','_siNaFilter='+J(f)+';'));
-  ['critical','act','watch'].forEach(b=>sec('attention band '+b,'attention','','_siNaBand='+J(b)+';_siNaShow={critical:true,act:true,watch:true};_siNaWatchOpen=true;'));
-  ['R10','R1','A1','O1','V1','D1','D2','F1','T1','H'].forEach(c=>sec('attention detail '+c,'attention','','_siNaSel='+J(c)+';'));
-  ['reorder','risk','stuck','winner'].forEach(t=>{
-    sec('articles overview '+t,'articles','','_siAxOvTile='+J(t)+';_siAxOvAll=true;');
-    const first=R('(()=>{try{const l=_siAxOvList().list;return l.length?l[0].a.code:""}catch(e){return""}})()');
-    if(first)sec('overview situation '+t+' '+first,'articles','','_siAxOvTile='+J(t)+';_siAxOvSit='+J(first)+';');
-  });
+  ['saleloss','returns','demand','data'].forEach(f=>sec('attention filter '+f,'attention','','_siNaFilter='+J(f)+';'));
+  ['act','watch'].forEach(b=>sec('attention band '+b,'attention','','_siNaBand='+J(b)+';_siNaShow={act:true,watch:true};_siNaWatchOpen=true;'));
+  ['O1','F1','T1'].forEach(c=>sec('attention detail '+c,'attention','','_siNaSel='+J(c)+';'));
+  sec('articles overview','articles','','_siAxOvAll=true;');
   sec('portfolio','articles','','_siAxModeSel="portfolio";_siAxPfAll=true;_siAxPfConcAll=true;');
   ['demand','cover','value','units'].forEach(k=>sec('portfolio order by '+k,'articles','','_siAxModeSel="portfolio";_siAxPfSort='+J(k)+';'));
   sec('search (nothing picked)','articles','','_siAxModeSel="search";');
@@ -117,12 +112,10 @@ function snap(a){
   out['restock card']=R('_siRestockCardHtml()');
   out['overview tiles']=R('_siOverviewAttnTiles()');
   out['ignore button']=R('_siIgBtnHtml("R10","si-na-ig")+_siIgBtnHtml("O1")');
-  out['season control']=R('_siSeasonCtlHtml("R10")');
+  out['season line']=R('_siSeasonLine("R10")');
   // the sub-view renderers called DIRECTLY (not through the section list): they must not hand over their figures either
   out['direct: weekly']=R('_siWeeklySection()');
-  out['direct: advanced']=R('_siAdvancedSection(_siComputeSkuTable())');
   out['direct: ignored']=R('_siIgnoredSectionHtml()');
-  out['direct: type & season']=R('_siTsSectionHtml()');
   out['direct: daily movement']=R('_siDailyMovementTable()');
   out['direct: playbooks']=R('(()=>{const s=_siNaState();return s.issues.map(i=>{const p=_siNaPlaybook(i);return [p.situation,p.why,p.actions.map(x=>x.text).join(" "),p.avoid.join(" "),p.confidence,_siNaAtText(i),_siNaFactsHtml(i)].join(" | ");}).join("\\n")})()');
   out['direct: metrics']=R('JSON.stringify(_siComputeMetrics())');
@@ -131,9 +124,9 @@ function snap(a){
 const dig=h=>crypto.createHash('sha1').update(String(h)).digest('hex').slice(0,12);
 const digAll=o=>dig(Object.keys(o).map(k=>k+'\u0001'+o[k]).join('\u0002'));
 
-// Digests captured from the PRE-CHANGE file (git show 9bc7e78:js/shopify.js) over this exact fixture: the audiences that keep money must not move.
-const GOLDEN={owner:'ddfce409fbad',mustafa:'487cdac7d669',csr:'f2b142db0beb',mkt:'f2b142db0beb'};
-const GOLDEN_COUNT=98;
+// Digests over this exact fixture: the audiences that keep money must not move by accident. A change on purpose takes them again.
+const GOLDEN={owner:'30536f6fa3ca',mustafa:'7e4d8a9b2fdc',csr:'7e4d8a9b2fdc',mkt:'7e4d8a9b2fdc'};
+const GOLDEN_COUNT=76;
 
 function check(src){
   const o={};
@@ -160,18 +153,17 @@ function check(src){
   const U=load(src,SESS.umair);fixture(U);
   const su=snap(U);
   const names=Object.keys(su);
-  o['Umair: the scenario set is large (sections, filters, bands, details, situations, portfolio, 8 articles x 2, compare x metrics, tables)']=names.length>=90;
+  o['Umair: the scenario set is large (sections, filters, bands, details, situations, portfolio, 8 articles x 2, compare x metrics, tables)']=names.length>=70;
   const bad=names.filter(n=>n!=='direct: metrics'&&hits(su[n]));
   o['Umair: NO scenario carries a money figure or a sales-value label ('+(bad.length?bad.slice(0,3).map(n=>n+' -> '+hits(su[n])).join('; '):'none')+')']=bad.length===0;
-  const empty=names.filter(n=>!/^(ignore button|season control|restock card|direct: daily movement)$/.test(n)&&!String(su[n]).trim());
+  const empty=names.filter(n=>!/^(ignore button|season line|restock card|direct: daily movement)$/.test(n)&&!String(su[n]).trim());
   o['Umair: no scenario is blank (a leak check on an empty string would pass for the wrong reason)']=empty.length===0;
-  o['Umair: units still show: Today has Units On Hand, Sell-Through and Units Sold, and the article codes are in Needs Attention']=/Units On Hand/.test(su['today'])&&/Sell-Through 7d/.test(su['today'])&&/Units Sold 7d/.test(su['today'])&&/data-code="R10"/.test(su['attention'])&&/Overstocked \/ dead stock/.test(su['today']);
-  o['Umair: Needs Attention still lists the lost units and the reasons (units are not hidden)']=/units/.test(su['attention detail O1'])&&/Out of stock|Runs out/.test(su['attention'])&&/Overstocked/.test(su['attention filter overstock'])&&/Dead stock/.test(su['attention filter dead']);
+  o['Umair: units still show: Today has Units On Hand, Sell-Through and Units Sold, and the article codes are in Needs Attention']=/Units On Hand/.test(su['today'])&&/Sell-Through 7d/.test(su['today'])&&/Units Sold 7d/.test(su['today'])&&/data-code="O1"/.test(su['attention'])&&/Left over/.test(su['today']);
+  o['Umair: Needs Attention still lists the lost units and the reasons (units are not hidden)']=/units/.test(su['attention detail O1'])&&/Demand dropped/.test(su['attention'])&&/Sales loss/.test(su['attention']);
   o['Umair: the SKU table keeps On Hand, Sold 7d, Sold 30d, Sold since live and no revenue column']=/On Hand/.test(su['sku table'])&&/Sold 7d/.test(su['sku table'])&&/Sold since live/.test(su['sku table']);
-  o['Umair: Articles keeps Overview, Portfolio, Search and Compare with units figures']=/Portfolio/.test(su['articles overview reorder'])&&/Units sold/.test(su['portfolio'])&&/Units on hand/.test(su['portfolio'])&&/Units sold per week/.test(su['compare units_week calendar']);
+  o['Umair: Articles keeps Overview, Portfolio, Search and Compare with units figures']=/Portfolio/.test(su['articles overview'])&&/Units sold/.test(su['portfolio'])&&/Units on hand/.test(su['portfolio'])&&/Units sold per week/.test(su['compare units_week calendar']);
   // Today's money cards are not drawn
   o['Umair: Today has no Inventory Value card and no Daily Movement card']=!/Inventory Value/.test(su['today'])&&!/Daily Movement/.test(su['today']);
-  o['Umair: the Overstocked / dead stock tile counts articles, it does not value them']=/articles? with stock that is not moving/.test(su['overview tiles']);
   // Portfolio structure
   o['Umair: the Portfolio has no revenue / stock-value tile, column, bar or cash table']=!/Revenue at list price|Stock at selling price|% revenue|Revenue \(list\)|Cash tied up|Value at selling price/.test(su['portfolio']);
   o['Umair: the Portfolio keeps the units tables (class mix, category, selling window, concentration) and the stock-out card']=/Class mix/.test(su['portfolio'])&&/% units/.test(su['portfolio'])&&/Concentration/.test(su['portfolio'])&&/Stock-outs/.test(su['portfolio'])&&/Winter share of units/.test(su['portfolio']);
@@ -184,19 +176,16 @@ function check(src){
   o['Umair: the measure definitions drop "Average unit price" (it is revenue divided by units)']=!/Average unit price/.test(su['article R10'])&&!/Average unit price/.test(su['compare units_week calendar']);
   // sub-views: unreachable
   const same=(x,y)=>su[x]===su[y];
-  o['Umair: Weekly Close, Ignored and Advanced render Today (the sub-view ids do not resolve)']=same('today / weekly','today')&&same('today / ignored','today')&&same('today / advanced','today');
-  o['Umair: Type & season (a write queue) renders the Articles section, not the queue']=!/si-ts-/.test(su['articles / type & season']);
+  o['Umair: Weekly Close and Ignored render Today (the sub-view ids do not resolve)']=same('today / weekly','today')&&same('today / ignored','today');
   {const a=load(src,SESS.umair);fixture(a);
     const ids=a.run('JSON.stringify(_siSubviews().map(x=>x.id))');
-    o['Umair: the sub-view list is empty of weekly, ignored, advanced and typeseason']=ids==='[]';
-    o['Umair: every old id for those views resolves to a section, never to a hidden sub-view']=['weekly','ignored','advanced','typeseason'].every(id=>{const r=JSON.parse(a.run('JSON.stringify(_siSecResolve('+J(id)+'))'));return r.sub===''&&(r.sec==='today');});
+    o['Umair: the sub-view list is empty of weekly and ignored']=ids==='[]';
+    o['Umair: every old id for those views resolves to a section, never to a hidden sub-view']=['weekly','ignored'].every(id=>{const r=JSON.parse(a.run('JSON.stringify(_siSecResolve('+J(id)+'))'));return r.sub===''&&(r.sec==='today');});
     a.run('_siSection="today";_siSub=""');
     const bar=a.run('_siTabBar()');
-    o['Umair: the tab bar has four tabs and no sub-view bar (no Weekly Close, Ignored, Advanced, Type & season)']=(bar.match(/class="gp-tab[ "]/g)||[]).length===4&&!/si-sub-bar|Weekly Close|Ignored|Advanced|Type &amp; season/.test(bar);
+    o['Umair: the tab bar has four tabs and no sub-view bar (no Weekly Close, no Ignored)']=(bar.match(/class="gp-tab[ "]/g)||[]).length===4&&!/si-sub-bar|Weekly Close|Ignored/.test(bar);
     o['Umair: the left rail lists the four sections']=(a.run('_siTkRailHtml()').match(/si-tk-item/g)||[]).length===4;
-    a.run('_siSection="articles";_siSub=""');
-    o['Umair: the Articles tab has no Type & season button']=!/Type &amp; season/.test(a.run('_siTabBar()'));
-    o['direct calls of the four hidden sub-view renderers draw "not available"']=['direct: weekly','direct: advanced','direct: ignored','direct: type & season'].every(n=>/not available for your account/.test(su[n]));
+    o['direct calls of the two hidden sub-view renderers draw "not available"']=['direct: weekly','direct: ignored'].every(n=>/not available for your account/.test(su[n]));
     o['direct: the daily movement table draws nothing']=su['direct: daily movement']==='';
     o['direct: _siComputeMetrics carries no revenue or stock value for Umair']=(()=>{const m=JSON.parse(su['direct: metrics']);return!('revenue7' in m)&&!('totalValue' in m)&&m.totalOnHand>0&&m.unitsSold7>0;})();}
   // writes
@@ -205,42 +194,39 @@ function check(src){
     a.run('window.__w1=null');
     o['Umair: the ignore writer refuses (no setDoc, the list is unchanged)']=a.calls.setDoc===0&&a.run('_siMeta.has("R10")')===false;
     Promise.resolve(r1);
-    const r2=a.run('window._siTsSet("R10","season","winter")');Promise.resolve(r2);
-    o['Umair: the type / season setter refuses too']=a.calls.setDoc===0&&a.run('_siMetaOf("R10").season')==null;
-    o['Umair: no Ignore / Restore button and no season control is drawn anywhere on Needs Attention or an article']=!/si-ig-btn/.test(su['attention'])&&!/si-ig-btn/.test(su['attention detail R10'])&&!/si-ig-btn/.test(su['article R10'])&&su['ignore button']===''&&su['season control']==='';
-    o['Umair: the attention rows and details show no season / type control']=!/si-ts-opt|si-sc/.test(su['attention detail R10'])&&!/si-ts-opt|si-sc/.test(su['article R10']);}
+    o['Umair: no Ignore / Restore button is drawn anywhere on Needs Attention or an article']=!/si-ig-btn/.test(su['attention'])&&!/si-ig-btn/.test(su['attention detail O1'])&&!/si-ig-btn/.test(su['article R10'])&&su['ignore button']==='';
+  }
   // restock card: a manager tool (PO draft, bell recipients), not drawn for this role
-  o['Umair: the restock card (a PO-draft and bell tool for the three managers) is not drawn; the owner still gets it']=su['restock card']===''&&su['today'].indexOf('id="si-rs"')<0&&(()=>{const b=load(src,SESS.owner);fixture(b);return/id="si-rs"/.test(b.run('_siRestockCardHtml()'));})();
+  o['Umair: the restock card (for the three who plan) is not drawn']=su['restock card']===''&&su['today'].indexOf('id="si-rs"')<0
   // CSV export
   {let csv='';
     const a=load(src,SESS.umair,{Blob:function(parts){csv=parts.join('');},URL:{createObjectURL:()=> 'blob:x',revokeObjectURL(){}}});fixture(a);
     a.run('_siSkuSelected=new Set(["R10-M","O1-M","V1-M"])');
     a.run('window._siExportSelectedCsv()');
-    o['Umair: the SKU CSV export has rows and no money column or word']=csv.split('\n').length===4&&!hits(csv)&&/^SKU,Product,Color,Size,On Hand,Sold 7d,Sold 30d,Weeks of Supply/.test(csv);}
+    o['Umair: the SKU CSV export has rows and no money column or word']=csv.split('\n').length===4&&!hits(csv)&&/^SKU,Product,Color,Size,On Hand,Sold 7d,Sold 30d,Weeks of Supply,Suggested/.test(csv);}
   // sort
   {const a=load(src,SESS.umair);fixture(a);const b=load(src,SESS.owner);fixture(b);
     const cmp=(x,y)=>'_siNaCmp({band:"act",at:5,lost:1,clsLabel:"x",code:"A"},{band:"act",at:1,lost:9,clsLabel:"x",code:"B"})';
     o['Needs Attention order: the owner ranks by rupees at stake first, Umair ranks by units lost']=b.run(cmp())<0&&a.run(cmp())>0;
     const ids=x=>JSON.stringify(x.run('_siNaState().issues.map(i=>i.code)'));
-    o['Needs Attention order for Umair is still banded (critical first), rupees never used']=a.run('_siNaState().issues.slice(0,11).every(i=>i.band==="critical")')===true&&ids(a).length>10;
-    o['Umair: the issue rows carry an empty "at" cell (no rupees at stake, no "at selling price")']=!/class="at">[^<]/.test(su['attention'])&&!/class="at">[^<]/.test(su['attention filter cash']);
+    o['Needs Attention order for Umair is still banded (this week first), rupees never used']=a.run('_siNaState().issues.slice(0,2).every(i=>i.band==="act")')===true&&ids(a).length>10;
+    o['Umair: the issue rows carry an empty "at" cell (no rupees at stake, no "at selling price")']=!/class="at">[^<]/.test(su['attention'])&&!/class="at">[^<]/.test(su['attention filter saleloss']);
     // memo: the Needs Attention and Portfolio memos are rebuilt when the role changes under the same page
     const sw=load(src,SESS.owner);fixture(sw);sw.run('_siNaState();_siAxPf();');
-    const before=sw.run('JSON.stringify([_siNaMemo.hid,_siAxPfMemo.hid])');
+    const before=sw.run('JSON.stringify([_siNaMemo.sig.split("|").pop()==="true",_siAxPfMemo.hid])');
     sw.run('session={uid:"u9",u:"umair",name:"U",role:"fulfillment"};_siNaState();_siAxPf();');
-    const after=sw.run('JSON.stringify([_siNaMemo.hid,_siAxPfMemo.hid])');
+    const after=sw.run('JSON.stringify([_siNaMemo.sig.split("|").pop()==="true",_siAxPfMemo.hid])');
     o['the Needs Attention and Portfolio memos are keyed on the money flag (owner builds, then the role changes: both are rebuilt)']=before==='[false,false]'&&after==='[true,true]';}
   // ── the other audiences are unchanged ──
   {const c=load(src,SESS.owner);o['the page clock is pinned: Date.now() and new Date() read 2026-08-31 12:00 PKT, an explicit Date is untouched']=c.run('Date.now()')===PIN_MS&&c.run('new Date().getTime()')===PIN_MS&&c.run('new Date("2020-01-02T03:04:05Z").getTime()')===Date.parse('2020-01-02T03:04:05Z');}
   const golden={};
   Object.keys(GOLDEN).forEach(k=>{const a=load(src,SESS[k]);fixture(a);const s=snap(a);golden[k]=digAll(s);
-    o['unchanged for '+k+': every one of '+Object.keys(s).length+' scenarios is byte for byte what the pre-change file drew (digest)']=golden[k]===GOLDEN[k]&&Object.keys(s).length===GOLDEN_COUNT;
+    o['unchanged for '+k+': every one of '+Object.keys(s).length+' scenarios is byte for byte what the held digest says']=golden[k]===GOLDEN[k]&&Object.keys(s).length===GOLDEN_COUNT;
     if(k==='owner'){
       const mon=Object.keys(s).filter(n=>hits(s[n]));
-      o['teeth: the OWNER view does carry money in many scenarios ('+mon.length+'), so the Umair scan above is not scanning an empty field']=mon.length>=60;
-      o['teeth: the owner still has Inventory Value, Daily Movement, Revenue, Stock at selling price and the revenue metrics']=/Inventory Value/.test(s['today'])&&/Daily Movement/.test(s['today'])&&/Revenue \(counted\)/.test(s['article R10 by month'])&&/Stock at selling price/.test(s['portfolio'])&&/revenue_week/.test(s['compare units_week calendar'])&&/PKR [\d,]+ at selling price/.test(s['attention filter cash'])&&/si-ig-btn/.test(s['attention'])&&/si-sc/.test(s['article R10']);
-      o['teeth: the owner still has Weekly Close, Ignored, Advanced and Type & season in the tab bar sub-views']=/Weekly Close/.test(a.run('(_siSection="today",_siSub="",_siTabBar())'))&&/Type &amp; season/.test(a.run('(_siSection="articles",_siSub="",_siTabBar())'));
-      o['teeth: the owner restock card still has the PO-draft path gate (draft button only for production managers)']=/id="si-rs"/.test(s['restock card']);
+      o['teeth: the OWNER view does carry money in many scenarios ('+mon.length+'), so the Umair scan above is not scanning an empty field']=mon.length>=50;
+      o['teeth: the owner still has Inventory Value, Daily Movement, Revenue, Stock at selling price and the revenue metrics']=/Inventory Value/.test(s['today'])&&/Daily Movement/.test(s['today'])&&/Revenue \(counted\)/.test(s['article R10 by month'])&&/Stock at selling price/.test(s['portfolio'])&&/revenue_week/.test(s['compare units_week calendar'])&&/PKR [\d,]+/.test(s['attention filter saleloss'])&&/si-ig-btn/.test(s['attention'])&&/si-sc/.test(s['article R10']);
+      o['teeth: the owner still has Weekly Close and Ignored in the tab bar']=/Weekly Close/.test(a.run('(_siSection="today",_siSub="",_siTabBar())'));
     }});
   // determinism: the digests mean something only if the same run twice agrees
   {const a=load(src,SESS.owner);fixture(a);o['the scenario digest is deterministic (same source, same clock, same fixture, twice)']=digAll(snap(a))===golden.owner;}
@@ -249,7 +235,7 @@ function check(src){
   o['structure: the money formatter is the only place that spells "PKR " (every site reads it)']=(code.match(/'PKR '/g)||[]).length===1;
   o['structure: _siPKR checks the predicate itself']=/function _siPKR\(n\)\{if\(n==null\|\|_siMoneyHidden\(\)\)return'—';/.test(src);
   o['structure: exactly one function decides (a second copy of the role test would be a second source of truth)']=(code.match(/role==='fulfillment'/g)||[]).length===2&&(src.match(/function _siMoneyHidden\(/g)||[]).length===1;
-  o['structure: the three money-bearing renderers in the sub-view list are filtered by ONE list']=/_SI_SUBVIEWS_NOMONEY=Object\.freeze\(\['weekly','ignored','advanced','typeseason'\]\)/.test(src);
+  o['structure: the three money-bearing renderers in the sub-view list are filtered by ONE list']=/_SI_SUBVIEWS_NOMONEY=Object\.freeze\(\['weekly','ignored'\]\)/.test(src);
   o['structure: this role is let in at the page (the shared.js scope grant is the other half)']=/session\.role==='fulfillment'\);\}catch/.test(src)&&/id!=='shopify-intel'/.test(SHARED);
   return o;
 }
@@ -272,13 +258,10 @@ module.exports=async function(){
   brk('daily movement card drawn again',"${_siMoneyHidden()?'':`<div class=\"card\">\n    <div class=\"card-title\">Daily Movement (14 days)</div>","${false?'':`<div class=\"card\">\n    <div class=\"card-title\">Daily Movement (14 days)</div>",['Umair: Today has no Inventory Value card']);
   brk('daily movement table not guarded',"  if(_siMoneyHidden())return'';   // a revenue-per-day table","  if(false)return'';   // a revenue-per-day table",['direct: the daily movement table draws nothing']);
   brk('metrics source keeps revenue',"if(_siMoneyHidden()){delete out.revenue7;delete out.totalValue;}","",['direct: _siComputeMetrics carries no revenue']);
-  brk('cash tile says the value',"const cashSub=_siMoneyHidden()?","const cashSub=false?",['Umair: the Overstocked / dead stock tile counts articles']);
   brk('sub-views not filtered',"function _siSubviews(){return _siMoneyHidden()?","function _siSubviews(){return false?",['Umair: the sub-view list is empty']);
   brk('hidden sub-view ids resolve to their sub-view',"if(_siMoneyHidden()&&_SI_SUBVIEWS_NOMONEY.indexOf(id)>=0)return{sec:'today',sub:''};","",['Umair: every old id for those views resolves to a section']);
-  brk('typeseason left in the list',"['weekly','ignored','advanced','typeseason']","['weekly','ignored','advanced']",['Umair: the sub-view list is empty']);
   brk('ignore button drawn','  if(_siMoneyHidden())return\'\';   // the ignore list is shared and writable','  if(false)return\'\';   // the ignore list is shared and writable',['Umair: no Ignore / Restore button']);
   brk('ignore writer not guarded',"  if(_siMoneyHidden()){if(typeof showToast==='function')showToast('This view is read only.',true);return false;}","",['Umair: the ignore writer refuses']);
-  brk('season control drawn',"  if(_siMoneyHidden())return'';   // writes to the shared type/season list","  if(false)return'';   // writes to the shared type/season list",['Umair: no Ignore / Restore button']);
   brk('revenue metric offered',"function _siAxMetricKeys(){return Object.keys(_SI_AX_METRICS).filter(k=>!(_SI_AX_METRICS[k].money&&_siMoneyHidden()));}","function _siAxMetricKeys(){return Object.keys(_SI_AX_METRICS);}",['Umair: the Compare metric list has no revenue option']);
   brk('revenue metric not repaired in the series',"if(_SI_AX_METRICS[metric]&&_SI_AX_METRICS[metric].money&&_siMoneyHidden())metric='units_week';","",['Umair: the Compare metric list has no revenue option']);
   brk('revenue metric not repaired in the setter',"_siAxMetric=_siAxMetricEff(v);","_siAxMetric=v;",['Umair: the revenue-metric state is repaired at the setter too']);
@@ -296,12 +279,10 @@ module.exports=async function(){
   brk('portfolio readout names the stock value',"  if(_siMoneyHidden()){}   // no stock-value sentence for a role that sees units only\n  else if(pf.tot.stockVal>0","  if(pf.tot.stockVal>0",['Umair: NO scenario carries a money figure']);
   brk('portfolio value sort offered',"function _siPfSorts(){return _siMoneyHidden()?_SI_PF_SORTS.filter(o=>o.k!=='value'):_SI_PF_SORTS;}","function _siPfSorts(){return _SI_PF_SORTS;}",['Umair: the Portfolio "Order by" has no Stock value']);
   brk('Needs Attention rupees text drawn',"  if(_siMoneyHidden())return'';   // rupees at stake / at selling price","  if(false)return'';   // rupees at stake / at selling price",['Umair: the issue rows carry an empty']);
-  brk('Needs Attention facts show the value',"if(n.valueTied!=null&&!_siMoneyHidden())F.push","if(n.valueTied!=null)F.push",['Umair: NO scenario carries a money figure']);
-  brk('Needs Attention playbook names the value',"(n.valueTied!=null&&!hid?' ('+money(n.valueTied)+' at selling price, cost is not recorded)':'')","' ('+money(n.valueTied)+' at selling price, cost is not recorded)'",['Umair: NO scenario carries a money figure']);
   brk('Needs Attention ranks by rupees for everyone',"if(!_siMoneyHidden()){const ax=x.at==null","if(true){const ax=x.at==null",['Needs Attention order: the owner ranks by rupees']);
-  brk('Needs Attention memo not keyed on the flag',"if(_siNaMemo&&_siNaMemo.hid!==_siMoneyHidden())_siNaMemo=null;","",['the Needs Attention and Portfolio memos are keyed']);
+  brk('Needs Attention memo not keyed on the flag',"_siIgKey(),_siMoneyHidden()].join('|')","_siIgKey()].join('|')",['the Needs Attention and Portfolio memos are keyed']);
   brk('Portfolio memo not keyed on the flag',"if(_siAxPfMemo&&_siAxPfMemo.hid!==_siMoneyHidden())_siAxPfMemo=null;","",['the Needs Attention and Portfolio memos are keyed']);
-  brk('restock card drawn for the units-only role',"function _siRestockCardHtml(){\n  if(!_siRestockCanSee())return'';","function _siRestockCardHtml(){\n  if(!_siRestockCanSee()&&!_siMoneyHidden())return'';",['Umair: the restock card (a PO-draft']);
+  brk('restock card drawn for the units-only role',"function _siRestockCardHtml(){\n  if(!_siPlanCan())return'';","function _siRestockCardHtml(){\n  if(!_siPlanCan()&&!_siMoneyHidden())return'';",['Umair: the restock card']);
   brk('page audience forgets the role',"||session.role==='fulfillment');}catch(e){return false;}","||false);}catch(e){return false;}",['the page audience: Umair is let in']);
   brk('data-quality note quotes the price floor',"(_siMoneyHidden()?'every sale was for a token price; ':'every sale priced under Rs 1; ')","'every sale priced under Rs 1; '",['Umair: NO scenario carries a money figure']);
   brk('timeline note quotes the lost value',"const rs=!_siMoneyHidden()&&sum.price!=null","const rs=sum.price!=null",['Umair: NO scenario carries a money figure']);

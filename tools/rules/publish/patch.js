@@ -27,6 +27,20 @@ function tool(toolsDir, rel, args, env) {
 }
 const must = (r, what) => { if (r.error || r.code !== 0) throw new L.PatchError('TRANSFORM_FAILED', what + ' failed: ' + String((r.error && r.error.message) || r.out).trim().split('\n').slice(-2).join(' / ').slice(0, 400)); return r; };
 
+/* lists = tierA on the LONG field-name lists only (8 or more items, never a list of people): ['a','b',...] becomes sp('a,b,...') with
+   ONE helper, sp = split(','). About 5 KB compiled on live dc0c49a2 in 93 places. One kind of change and nothing else, so it is the
+   first thing to reach for when a rule does not fit. */
+const LONG = '8';
+const lists = (text, toolsDir, tmp) => tierA(text, toolsDir, tmp, { LONG });
+function tierA(text, toolsDir, tmp, env) {
+  const f = n => path.join(tmp, n), hasSp = text.split('\n').indexOf(SP_DEF) >= 0;
+  if (!hasSp && /^function sp\(/m.test(text)) throw new L.PatchError('TRANSFORM_FAILED', 'live has a different function named sp: the transform cannot be applied');
+  fs.writeFileSync(f('in.rules'), text);
+  must(tool(toolsDir, 'tierA.js', [f('in.rules'), f('A.rules'), f('A.json')].concat(hasSp ? ['--no-helper'] : []), env), 'tierA');
+  const l = JSON.parse(fs.readFileSync(f('A.json'), 'utf8'));
+  return { text: L.crudeStrip(fs.readFileSync(f('A.rules'), 'utf8')), report: { lists: l.length, listItems: l.reduce((a, c) => a + c.items.length, 0), helpers: hasSp ? '' : 'sp:' + l.length } };
+}
+
 /* diet = tierA (all-string lists -> sp('a,b')) then tierB (15 service-scope helpers), the transforms that produced
    candidate AB. Made safe to run on a text that was ALREADY dieted (live after the first diet publish):
    - the sp helper is not added twice;
@@ -34,12 +48,7 @@ const must = (r, what) => { if (r.error || r.code !== 0) throw new L.PatchError(
      into a call of rqVoid) and a definition tierB adds again is dropped when it is identical to the existing one.
    A different function that already uses a helper's name is refused. */
 function diet(text, toolsDir, tmp) {
-  const f = n => path.join(tmp, n);
-  const hasSp = text.split('\n').indexOf(SP_DEF) >= 0;
-  if (!hasSp && /^function sp\(/m.test(text)) throw new L.PatchError('TRANSFORM_FAILED', 'live has a different function named sp: the diet cannot be applied');
-  fs.writeFileSync(f('in.rules'), text);
-  must(tool(toolsDir, 'tierA.js', [f('in.rules'), f('A.rules'), f('A.json')].concat(hasSp ? ['--no-helper'] : [])), 'tierA');
-  const lists = JSON.parse(fs.readFileSync(f('A.json'), 'utf8'));
+  const f = n => path.join(tmp, n), one = tierA(text, toolsDir, tmp);   // writes A.rules
   // pass 1 only to learn the helper names tierB owns
   must(tool(toolsDir, 'tierB.js', [f('A.rules'), f('B0.rules'), f('B0.json')], { OFF: DIET_OFF }), 'tierB');
   const names = JSON.parse(fs.readFileSync(f('B0.json'), 'utf8')).map(h => h.name);
@@ -64,9 +73,9 @@ function diet(text, toolsDir, tmp) {
     out.push(line);
   }
   const result = L.crudeStrip(out.join('\n'));
-  return { text: result, report: { lists: lists.length, listItems: lists.reduce((a, c) => a + c.items.length, 0), helpers: helpers.filter(h => h.count > 0).map(h => h.name + ':' + h.count).join(' ') } };
+  return { text: result, report: { lists: one.report.lists, listItems: one.report.listItems, helpers: helpers.filter(h => h.count > 0).map(h => h.name + ':' + h.count).join(' ') } };
 }
-const REGISTRY = { diet };
+const REGISTRY = { lists, diet };
 
 /* Proof that `after` behaves as `before`. sp('a,b') is expanded back to a list on both sides first (unsp.js): the
    checker compares lists, and tierA only writes items without a comma, which is re-checked here. */
@@ -126,4 +135,12 @@ function nodeCount(text, toolsDir, astTool) {
   finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
-module.exports = { apply, diet, proveEquivalent, nodeCount, SP_DEF, DIET_OFF };
+/* Compiled size of a rules text (tools/rules/csize.js), or null with the reason when it cannot be counted. */
+function compiledSize(text, toolsDir) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rp-size-'));
+  try { fs.writeFileSync(path.join(tmp, 't.rules'), text); return { bytes: require(path.join(toolsDir || path.join(__dirname, '..'), 'csize.js')).sizeOf(path.join(tmp, 't.rules')) }; }
+  catch (e) { return { bytes: null, why: String(e.message).split('\n')[0].slice(0, 160) }; }
+  finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+module.exports = { apply, diet, lists, compiledSize, proveEquivalent, nodeCount, SP_DEF, DIET_OFF };

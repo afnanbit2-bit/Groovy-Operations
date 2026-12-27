@@ -56,7 +56,7 @@ function setup(src,store,counter,withLoc){
 }
 const near=(x,y)=>Math.abs(x-y)<1e-6;
 function checks(src){
-  const store={'groovy-si-leadtimes-article':'{"GT":10}'},counter={n:0};
+  const store={},counter={n:0};
   const {R,fx}=setup(src,store,counter,true);
   const TL=c=>R('(()=>{const idx=_siAxIndex();const a=idx.map.get("'+c+'");return _siAxTimeline(a,_siHist,{from:idx.cov,to:"2026-09-15"});})()');
   const o={},gt=TL('GT'),gl=TL('GL'),gs=TL('GS');
@@ -71,14 +71,14 @@ function checks(src){
   o['run 1 baseline before 2/day, after 4/day (first 3 days after the restock skipped)']=!!gt.runs[0].est&&near(gt.runs[0].est.lo,2)&&near(gt.runs[0].est.hi,4)&&gt.runs[0].est.basis==='before and after';
   // run 2 before only: last 28 in-stock days = 20 (08-22..09-10, 4 each) + 08-19 (4) + 08-16..08-18 (10 each) + 08-08..08-11 (2 each) = 80+4+30+8 = 122 -> 4.357143; range [0.5b, b]
   o['run 2 has a baseline before only: 122/28, half-width range']=!!gt.runs[1].est&&near(gt.runs[1].est.hi,122/28)&&near(gt.runs[1].est.lo,61/28)&&gt.runs[1].est.basis==='before only';
-  const sum=R('(()=>{const idx=_siAxIndex();const a=idx.map.get("GT");const tl=_siAxTimeline(a,_siHist,{from:idx.cov,to:"2026-09-15"});return _siAxTlSummary(tl,"all",_siAxLeadTime(a));})()');
+  const sum=R('(()=>{const idx=_siAxIndex();const a=idx.map.get("GT");const tl=_siAxTimeline(a,_siHist,{from:idx.cov,to:"2026-09-15"});return _siAxTlSummary(tl,"all",{days:10});})()');
   // lo = 4*2 + 5*61/28 = 18.893 -> 19 | hi = 4*4 + 5*122/28 = 37.786 -> 38 | mid = 12 + 5*91.5/28 = 28.339 -> 28 | pace = 28.339/9 = 3.149
   o['lost units over the whole view: 19 to 38 (mid 28), pace 3.1 a day']=!!sum.lost&&sum.lost.lo===19&&sum.lost.hi===38&&sum.lost.mid===28&&near(sum.lost.pace,(12+5*91.5/28)/9);
   o['out 9 of 65 measured days, 1 unit sold at zero stock']=sum.out===9&&sum.measured===65&&sum.soldAtZero===1;
   // a missing snapshot (08-20) leaves 2 no-data days inside the stretch: it continues across them (span 51 days, 49 of them measured out)
   o['a 51-day stretch is not estimated: probably discontinued']=gl.runs.length===1&&gl.runs[0].days===51&&gl.runs[0].outDays===49&&gl.runs[0].est===null&&/longer than 42 days/.test(gl.runs[0].why);
   o['a stretch with under 5 in-stock units before it has no baseline']=gs.runs.length===1&&gs.runs[0].days===35&&gs.runs[0].outDays===33&&gs.runs[0].est===null&&/not enough in-stock selling/.test(gs.runs[0].why);
-  const w30=R('(()=>{const idx=_siAxIndex();const a=idx.map.get("GT");const tl=_siAxTimeline(a,_siHist,{from:idx.cov,to:"2026-09-15"});return _siAxTlSummary(tl,"30",_siAxLeadTime(a));})()');
+  const w30=R('(()=>{const idx=_siAxIndex();const a=idx.map.get("GT");const tl=_siAxTimeline(a,_siHist,{from:idx.cov,to:"2026-09-15"});return _siAxTlSummary(tl,"30",{days:10});})()');
   // last 30 days = 08-17..09-15: 08-20 and 08-21 have no reading -> 28 measured; 5 out days; run 2 only: 5*61/28=10.89 -> 11, 5*122/28=21.79 -> 22, mid 16.34 -> 16
   o['30-day window: 28 measured, 5 out, lost 11 to 22']=w30.measured===28&&w30.out===5&&!!w30.lost&&w30.lost.lo===11&&w30.lost.hi===22&&w30.lost.mid===16&&w30.runs.length===1;
   // ── gaps and the negative clamp ──
@@ -92,14 +92,14 @@ function checks(src){
   // ── readout, coverage, lead time ──
   const card=R('(()=>{_siAxTlRes="day";_siAxTlRange="all";return _siAxTlCardHtml(_siAxIndex().map.get("GT"));})()');
   const sumLt=sum.lt||{};
-  o['lead time 10 days (article override): an order on 09-05 lands today; the stretch from 09-11 needed ordering by 09-01']=sumLt.days===10&&sumLt.placed==='2026-09-05'&&sumLt.lands==='2026-09-15'&&!!sumLt.latest&&sumLt.latest.orderBy==='2026-09-01';
-  const lines=R('(()=>{const idx=_siAxIndex();const a=idx.map.get("GT");const tl=_siAxTimeline(a,_siHist,{from:idx.cov,to:"2026-09-15"});return _siAxTlReadout(_siAxTlSummary(tl,"all",_siAxLeadTime(a)),true);})()');
+  o['making time 10 days: a PO on 09-05 lands today; the stretch from 09-11 needed ordering by 09-01']=sumLt.days===10&&sumLt.placed==='2026-09-05'&&sumLt.lands==='2026-09-15'&&!!sumLt.latest&&sumLt.latest.orderBy==='2026-09-01';
+  const lines=R('(()=>{const idx=_siAxIndex();const a=idx.map.get("GT");const tl=_siAxTimeline(a,_siHist,{from:idx.cov,to:"2026-09-15"});return _siAxTlReadout(_siAxTlSummary(tl,"all",{days:10}),true);})()');
   const txt=lines.join('\n');
   o['readout: out of stock 9 of the 65 days (14%)']=lines[0]==='Out of stock 9 of the 65 days measured in this view (14%).';
   o['readout: lost units labelled an estimate, in-stock pace only, with rupees']=/Estimate, not a count: about 19–38 units of sales were likely lost/.test(txt)&&/in-stock pace \(about 3\.1 a day\)/.test(txt)&&/PKR 19,000–PKR 38,000/.test(txt);
   o['readout: still out of stock since 11 Sep (5 days) and the 1 unit sold at zero stock']=/Out of stock now: since 11 Sep 2026 \(5 days\)/.test(txt)&&/1 unit sold on days stock read zero/.test(txt);
   o['readout: one restock, about 210 units, inferred not received']=/1 restock inferred from stock jumps \(about 210 units in total\)/.test(txt);
-  o['readout: lead time sentence with the order-by date']=/Lead time 10 days \(your lead time for this article\): an order placed on 5 Sep 2026 would land today\./.test(txt)&&/had to be placed by 1 Sep 2026/.test(txt);
+  o['readout: making time sentence with the date of the PO']=/Making takes 10 days: a PO placed on 5 Sep 2026 would land today\./.test(txt)&&/had to be placed by 1 Sep 2026/.test(txt);
   const cov=R('(()=>{const idx=_siAxIndex();const a=idx.map.get("GT");const tl=_siAxTimeline(a,_siHist,{from:idx.cov,to:"2026-09-15"});return _siAxTlCoverage(tl,_siHist,idx.cov,"all");})()').join('\n');
   o['coverage: stock history 10 Jul to 15 Sep, 67 snapshots, sales from 1 Jul']=/Stock history: 10 Jul 2026 to 15 Sep 2026 \(67 daily snapshots/.test(cov)&&/Sales are counted from 1 Jul 2026/.test(cov);
   o['coverage: days before the history are a gap, the missing day is blank, negative stock clamped (1 day)']=/Days before 10 Jul 2026 have no stock data/.test(cov)&&/1 day inside the stock history has no snapshot and is left blank/.test(cov)&&/Negative stock counts as 0 \(1 day in this view had an oversold variant\)/.test(cov);
@@ -107,7 +107,7 @@ function checks(src){
   const covNone=setup(src,{},{n:0},false).R('(()=>{const idx=_siAxIndex();const a=idx.map.get("GT");const tl=_siAxTimeline(a,_siHist,{from:idx.cov,to:"2026-09-15"});return _siAxTlCoverage(tl,_siHist,idx.cov,"all");})()').join('\n');
   o['coverage: snapshots that never recorded locations say so']=/do not record how many locations/.test(covNone);
   // ── chart: day view ──
-  const dayHtml=R('(()=>{const idx=_siAxIndex();const a=idx.map.get("GT");const tl=_siAxTimeline(a,_siHist,{from:idx.cov,to:"2026-09-15"});return _siAxTlChartHtml(tl,"day","all",_siAxLeadTime(a));})()');
+  const dayHtml=R('(()=>{const idx=_siAxIndex();const a=idx.map.get("GT");const tl=_siAxTimeline(a,_siHist,{from:idx.cov,to:"2026-09-15"});return _siAxTlChartHtml(tl,"day","all",{days:10});})()');
   o['day view: 77 columns, hover table has one entry per day']=R('_siAxTlHov.n')===77&&R('_siAxTlHov.cols.length')===77;
   // lead-time marker: 09-05 is day index 66 (07-01 = 0): (66+0.5)/77 = 86.36%
   o['lead-time marker sits on 5 Sep (86.36%)']=/class="si-tl-lt" style="left:86.36%"/.test(dayHtml);
@@ -127,11 +127,11 @@ function checks(src){
   o['week view: 12 Monday-start columns']=wk.length===12&&wk[0][0]==='2026-06-29'&&wk[11][0]==='2026-09-14';
   o['a week is out only with 4+ days out (08-10 out, 09-07 in, a 2-day last week with both out is out)']=wc('2026-08-10')[1]==='out'&&wc('2026-09-07')[1]==='in'&&wc('2026-09-14')[1]==='out';
   o['week stock is the last close of the week (160), sales are summed (4+4+... = 08-17..08-23: 10+10+4+4+4+4+4 = 40)']=wc('2026-08-17')[2]===160&&wc('2026-08-17')[3]===40;
-  const weekHtml=R('(()=>{const idx=_siAxIndex();const a=idx.map.get("GT");const tl=_siAxTimeline(a,_siHist,{from:idx.cov,to:"2026-09-15"});return _siAxTlChartHtml(tl,"week","all",_siAxLeadTime(a));})()');
+  const weekHtml=R('(()=>{const idx=_siAxIndex();const a=idx.map.get("GT");const tl=_siAxTimeline(a,_siHist,{from:idx.cov,to:"2026-09-15"});return _siAxTlChartHtml(tl,"week","all",{days:10});})()');
   // 09-05 falls in the week of 08-31 = column 9 of 12: 9.5/12 = 79.17%
   o['week view: lead-time marker in the week of 31 Aug (79.17%)']=/class="si-tl-lt" style="left:79.17%"/.test(weekHtml)&&R('_siAxTlHov.n')===12;
   // ── 30-day range labels the stretch ──
-  const d30=R('(()=>{const idx=_siAxIndex();const a=idx.map.get("GT");const tl=_siAxTimeline(a,_siHist,{from:idx.cov,to:"2026-09-15"});return _siAxTlChartHtml(tl,"day","30",_siAxLeadTime(a));})()');
+  const d30=R('(()=>{const idx=_siAxIndex();const a=idx.map.get("GT");const tl=_siAxTimeline(a,_siHist,{from:idx.cov,to:"2026-09-15"});return _siAxTlChartHtml(tl,"day","30",{days:10});})()');
   o['30-day range: 30 columns and the stretch is labelled "Out 5 d" once']=R('_siAxTlHov.n')===30&&(d30.match(/<b>Out 5 d<\/b>/g)||[]).length===1;
   // ── toggle handlers ──
   R('window._siAxTlSet("res","week");window._siAxTlSet("range","30");');
@@ -181,7 +181,7 @@ module.exports=async function(){
   brk('lost units not multiplied by days','lo+=nWin*run.est.lo;hi+=nWin*run.est.hi;mid+=nWin*run.est.mid','lo+=run.est.lo;hi+=run.est.hi;mid+=run.est.mid',['lost units over the whole view: 19 to 38 (mid 28), pace 3.1 a day','30-day window: 28 measured, 5 out, lost 11 to 22']);
   brk('missing snapshot read as zero','const stock=sv==null?null:sv,prev=pv==null?null:pv','const stock=sv==null?0:sv,prev=pv==null?0:pv',['a day with no snapshot is a gap (null, no data), never zero','the stock line is broken at the missing day (two sub-paths, nothing joined across it)']);
   brk('negative stock not clamped','sums.set(code,(sums.get(code)||0)+Math.max(0,it.available||0))','sums.set(code,(sums.get(code)||0)+(it.available||0))',['negative stock is clamped to 0 (50 + 0, not 47) and counted as oversold']);
-  brk('lead time marker on the wrong side','placed:_siAxDayStr(tn-lt.days)','placed:_siAxDayStr(tn+lt.days)',['lead time 10 days (article override): an order on 09-05 lands today; the stretch from 09-11 needed ordering by 09-01','readout: lead time sentence with the order-by date']);
+  brk('lead time marker on the wrong side','placed:_siAxDayStr(tn-lt.days)','placed:_siAxDayStr(tn+lt.days)',['making time 10 days: a PO on 09-05 lands today; the stretch from 09-11 needed ordering by 09-01','readout: making time sentence with the date of the PO']);
   brk('chart lead marker on the wrong day','const placed=_siAxDayStr(_siAxDayNum(tl.to)-lt.days);','const placed=_siAxDayStr(_siAxDayNum(tl.to)-lt.days-1);',['lead-time marker sits on 5 Sep (86.36%)']);
   brk('a week is out after one day','weekOutDays:4','weekOutDays:1',['a week is out only with 4+ days out (08-10 out, 09-07 in, a 2-day last week with both out is out)']);
   brk('week stock is the first close','if(x.stock!=null)stock=x.stock;','if(x.stock!=null&&stock==null)stock=x.stock;',['week stock is the last close of the week (160), sales are summed (4+4+... = 08-17..08-23: 10+10+4+4+4+4+4 = 40)']);

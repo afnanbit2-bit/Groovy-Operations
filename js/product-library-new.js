@@ -2,7 +2,7 @@
    The one place that gives codes, the New product page, the colours of one product, changing several products, and the tags.
    Nothing here writes by itself: products go through _plibWrite, the tag list through _plibSetting (both in js/product-library-edit.js). */
 
-/* ── codes. New PO (js/pos.js) uses these too ── */
+/* ── codes ── */
 // The next allowed number of each code letters: the ones before are used or promised (docs/claude/product-library.md)
 const _PLIB_FLOOR={GB:28,GS:31,GP:105,GTT:12,GJ:12,GBT:25,GH:69,GSH:5,GHZ:23,GO:4,GD:16,GC:19,GST:77,GSO:17,GJO:3,GCO:9,GHW:15,CJ:4,CB:4,CP:19,CS:3,CH:17,CD:3,CC:5,AP:25,ATT:4,AD:6,AST:18,ASO:3,AH:8,AJ:6};
 // Promised codes that are not in every list yet. Each goes only to the product with this name.
@@ -26,7 +26,7 @@ function plibNextCode(pre){
   const D=_plibD||{},all=[],miss=[],add=(name,ok,list)=>{if(!ok)miss.push(name);all.push(...list||[]);};
   add('the products',D.art,Object.keys(D.art||{}));
   add('the Shopify copy',D.shop,Object.entries(D.shop||{}).flatMap(([c,s])=>[c,...Object.values(s.v||{}).map(x=>x.barcode)]));
-  add('the New PO list',typeof _productsLoaded==='undefined'||_productsLoaded,getProductCatalog().map(p=>p.code));
+  add('the old product list',typeof _productsLoaded==='undefined'||_productsLoaded,getProductCatalog().map(p=>p.code));
   add('the POs',_plibPosOk(),_plibPOs().map(p=>p.code));
   all.push(...Object.keys(D.trims||{}));   // a code that has trims is used
   let n=Math.max(_PLIB_FLOOR[pre]||1,(_plibCnt[pre]||{}).n||0);
@@ -84,7 +84,7 @@ async function _plibCreateNow(approve){
   if(!await _plibChartAsk(_plibDrafts().new||{}))return;
   const r=await plibCreate(approve),here=currentPage==='library'&&_plib.r.tab==='new';   // the person may have gone to another page while it was saving: then stay there
   _plib.msg=r.ok?null:{code:'new',err:r.err||'Someone changed the other colour meanwhile. Nothing was saved. Try again.'};
-  if(r.ok){showToast(r.codes[0]+' was created. New PO does not list it yet: to use it there, press "Add new product" and type this name and this code.');if(here)location.hash=_plibHref('p',r.codes[0]);}else if(!here)showToast('The new product was not created. '+_plib.msg.err,true);
+  if(r.ok){showToast(r.codes[0]+' was created. '+(approve?'It can be used in New PO.':'Approve it to use it in New PO.'));if(here)location.hash=_plibHref('p',r.codes[0]);}else if(!here)showToast('The new product was not created. '+_plib.msg.err,true);
   _plibPaint();
 }
 // A product that is on Shopify without a code: a record with its code, linked by shopifyProductId. Shopify itself is not changed.
@@ -175,11 +175,15 @@ async function _plibBulkGo(){
 }
 
 /* ── the list you see, as a file ── */
-function _plibExport(kind){
+async function _plibExport(kind){
   const M=_plibModel(),rows=_plibFind(M).L.map(i=>[i.code||'No code',i.name,i.group+', '+i.kind,i.colour||'',i.ret?'Retired':'In use']).sort((a,b)=>a[0]<b[0]?-1:1),name='Products-'+_plibDay(Date.now());
-  if(kind==='pdf')window.printDocument({type:'generic',filename:name+'.pdf',data:{documentNumber:name,title:'Products',subtitle:_plibWords(rows.length,'product'),bodyHtml:rows.map(r=>r.filter(Boolean).join('   ')).join('\n'),urduLevel:'none'}});
-  else{const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Code','Name','Category','Colour','Status'],...rows]),'Products');XLSX.writeFile(wb,name+'.xlsx');}
+  if(kind==='pdf'){if(await window.printDocument({type:'generic',filename:name+'.pdf',data:{documentNumber:name,title:'Products',subtitle:_plibWords(rows.length,'product'),bodyHtml:rows.map(r=>r.filter(Boolean).join('   ')).join('\n'),urduLevel:'none'}})===false)return false;}   // no PDF was made: the print engine has said why
+  else{
+    if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){showToast('The spreadsheet library did not load. Refresh and try again.',true);return false;}
+    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Code','Name','Category','Colour','Status'],...rows]),'Products');XLSX.writeFile(wb,name+'.xlsx');
+  }
   showToast(_plibWords(rows.length,'product')+' in the file: the list you see now. For all of them choose "Everything" first.');
+  return true;
 }
 
 /* ── Read Shopify now: the daily copy, on request (netlify/functions/shopify-catalog-now-background.js). That function gives no answer,

@@ -78,8 +78,8 @@ permissions: {}
 env:
   PROJECT_ID: groovy-gatepass
   LOG_BRANCH: rules-live-log
-  # AST node ceiling (19,046 nodes is live and accepted; 19,963 was refused). A request can only lower it.
-  MAX_NODES: ${{ vars.RULES_MAX_NODES || '19500' }}
+  # AST node ceiling: the second guard behind the calculated compiled size (19,224 nodes is live, 19,389 was refused). A request can only lower it.
+  MAX_NODES: ${{ vars.RULES_MAX_NODES || '19300' }}
   # A request that sets no expires_at dies this many minutes after its preview.
   APPROVAL_MINUTES: ${{ vars.RULES_APPROVAL_MINUTES || '120' }}
 
@@ -181,6 +181,7 @@ jobs:
           set -euo pipefail
           node tools/rules/publish/test/unit.test.js
           node tools/rules/publish/test/patch.unit.test.js
+          node tools/rules/publish/test/size.unit.test.js
           node tools/rules/publish/test/e2e.test.js
           node tools/rules/publish/test/patch.e2e.test.js
           node tools/rules/publish/test/database.e2e.test.js

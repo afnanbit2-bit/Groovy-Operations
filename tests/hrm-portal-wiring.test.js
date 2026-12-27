@@ -83,14 +83,15 @@ module.exports=async function(){
     const m=new RegExp(k+":'([^']+)'").exec(live);
     s.ok('the gate bootstrap (public/enter.html) uses index.html\'s firebase '+k,!!m&&enter.indexOf("'"+m[1]+"'")>=0);
   }
-  s.ok('the gate bootstrap loads the same SDK version as index.html',/firebasejs\/10\.12\.2\/firebase-app\.js/.test(enter)&&/firebasejs\/10\.12\.2\/firebase-auth\.js/.test(enter));
+  const sdk=[...new Set([...idx.matchAll(/firebase-[a-z]+-(\d+\.\d+\.\d+)\.js'/g)].map(m=>m[1]))].join();
+  s.eq('index.html loads one Firebase SDK version',sdk,'10.12.2');
+  s.eq('the gate bootstrap loads the same SDK version as index.html',[...enter.matchAll(/firebasejs\/([\d.]+)\/firebase-(app|auth)\.js/g)].map(m=>m[2]+' '+m[1]).join(),'app '+sdk+',auth '+sdk);
   const pkg=JSON.parse(read('hrm-portal/package.json'));
   const d=Object.assign({},pkg.dependencies,pkg.devDependencies);
   s.eq('frappe-ui is pinned to 1.3.0',d['frappe-ui'],'1.3.0');
-  s.eq('firebase is 10.12.2, the main app\'s version',d.firebase,'10.12.2');
+  s.eq('firebase is the version index.html loads',d.firebase,sdk);
   s.ok('tailwindcss is 3.x (frappe-ui peer: <4)',/^3\./.test(d.tailwindcss||''),d.tailwindcss);
   s.ok('the Vite base is /hrm/',/base:\s*'\/hrm\/'/.test(read('hrm-portal/vite.config.ts')));
-  s.ok('index.html loads the Firebase SDK from the same version URL the portal pins',/firebasejs\/10\.12\.2\//.test(idx));
 
   s.section('W5 isolation');
   s.ok('the build output /hrm/ is gitignored',/^\/hrm\/\s*$/m.test(read('.gitignore')));

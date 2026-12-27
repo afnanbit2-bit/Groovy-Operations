@@ -23,7 +23,8 @@
      CANDIDATE_FILE, CANDIDATE_META_FILE, EXPECTED_LIVE_MD5, EXPECTED_CANDIDATE_MD5, SHELL_STRIP_MD5   snapshot
      PIN_RESULT_MD5          patch: publish only if the result has exactly this md5
      ALLOW_REMOVED_BLOCKS    comma list of match paths removed on purpose, or ALL (a rollback)
-     MAX_NODES               AST node ceiling (default 19500); the request's max_nodes can only lower it
+     MAX_COMPILED            compiled-size cap in bytes (default 256000, Google's); only the tests set it
+     MAX_NODES               AST node ceiling (default 19300); the request's max_nodes can only lower it
      EXPIRES_AT              UTC instant after which the request is dead; APPROVAL_MINUTES (default 120) when not given
      PREVIEW_FILE            release: the preview.json the reviewer saw; REQUIRE_PREVIEW=1 refuses to release without
      LOCK_FILE, SESSION, OVERRIDE_LOCK   soft lock: NOTES.md text, who asks (afnan|ammar), reason to pass a foreign lock
@@ -94,6 +95,7 @@ function summary() {
     if (r.patch.equivalence) o.push('| equivalence proof | ' + r.patch.equivalence.paths + ' match paths / ' + r.patch.equivalence.allows + ' allows identical after full inlining, ' + r.patch.equivalence.mismatches + ' mismatches · ' + L.cell(r.patch.equivalence.scopeLint) + ' |');
   }
   if (c) o.push('| ' + (r.released ? 'published text' : r.status === 'previewed' ? '**will publish**' : 'result') + ' | `' + c.md5 + '` · ' + L.num(c.bytes) + ' B' + (c.nodes ? ' · ' + L.num(c.nodes) + ' nodes' + (r.live && r.live.nodes ? ' (' + (c.nodes >= r.live.nodes ? '+' : '') + L.num(c.nodes - r.live.nodes) + ', ' + ((c.nodes - r.live.nodes) / r.live.nodes * 100).toFixed(2) + '%; ceiling ' + L.num(r.maxNodes) + ')' : '') : ' · node count: headroom unknown') + ' |');
+  if (c && c.compiledBytes) o.push('| compiled size (calculated) | ' + L.num(c.compiledBytes) + ' B of ' + L.num(r.maxCompiled) + ' B' + (r.live && r.live.compiledBytes ? ' (live now ' + L.num(r.live.compiledBytes) + ' B)' : '') + ' · ' + (c.compiledBytes < r.maxCompiled ? L.num(r.maxCompiled - c.compiledBytes) + ' B left' : '**OVER THE CAP**') + ' |');
   if (r.diff) o.push('| lines | +' + r.diff.added + ' / -' + r.diff.removed + ' |');
   if (r.blocks) o.push('| match blocks | live ' + r.blocks.liveCount + ', result ' + r.blocks.candCount + ', added ' + r.blocks.added.length + ', missing ' + r.blocks.missing.length + ', waived ' + r.blocks.waived.length + ' |');
   if (r.preview) o.push('| previewed | `' + r.preview.resultMd5 + '` on live `' + r.preview.liveMd5 + '` at ' + r.preview.computedAt + (r.preview.liveMoved ? ' · **live moved after the preview: the approved patch was applied to the newer live text**' : ' · live unchanged since the preview') + ' |');
@@ -240,8 +242,10 @@ async function main() {
   if (MODE === 'fetch') finish('fetched', 0, null, 'live md5 ' + live.md5 + ' (' + L.num(result.live.bytes) + ' B)');
 
   const allowed = pick('ALLOW_REMOVED_BLOCKS', 'allow_removed_blocks').split(',').map(s => s.trim()).filter(Boolean);
-  const envMax = Number(env.MAX_NODES) > 0 ? Number(env.MAX_NODES) : 19500, reqMax = Number(pick('', 'max_nodes')) || 0;
+  const envMax = Number(env.MAX_NODES) > 0 ? Number(env.MAX_NODES) : 19300, reqMax = Number(pick('', 'max_nodes')) || 0;
   result.maxNodes = reqMax > 0 ? Math.min(envMax, reqMax) : envMax;
+
+  const CAP = Number(env.MAX_COMPILED) > 0 ? Number(env.MAX_COMPILED) : L.SIZE_CAP;
 
   /* live text -> the text to deploy, through every gate that needs no Google call. Stops the run on any failure. */
   function compute(l) {
@@ -293,10 +297,20 @@ async function main() {
     if (result.blocks.waived.length) warn('blocks removed on purpose (written in the ledger row): ' + result.blocks.waived.join(', '));
     if (result.blocks.missing.length) finish('stopped', 12, 'MISSING_BLOCKS', 'The result lacks ' + result.blocks.missing.length + ' match block(s) that are live: ' + result.blocks.missing.join(', ') + '. Nothing was changed.');
 
-    // f. size: AST node count against the ceiling (a proxy: Google's compiled-size check is the judge, and it is atomic)
+    // f. size: the compiled size Google will count (tools/rules/csize.js), refused here, before anyone is asked to approve
+    const z = P.compiledSize(deploy, TOOLS), was = P.compiledSize(l.content, TOOLS).bytes;
+    result.live.compiledBytes = was; result.candidate.compiledBytes = z.bytes; result.maxCompiled = CAP;
+    if (z.bytes === null) warn('compiled size not countable (' + z.why + '): only the node ceiling guards the 256,000 B cap in this run');
+    else {
+      const left = CAP - z.bytes, sz = L.num(z.bytes) + ' B compiled against the ' + L.num(CAP) + ' B cap';
+      log('compiled size (calculated): live ' + (was === null ? 'unknown' : L.num(was) + ' B') + ', result ' + sz);
+      if (left <= 0) finish('stopped', 14, 'SIZE_CAP', 'Refused before approval: the result is ' + sz + ' (calculated), ' + L.num(-left) + ' B over. Google would refuse it. Make it smaller (transform "lists" frees about 5 KB, "diet" about 12 KB). Nothing was changed.');
+      if (left < L.SIZE_NEAR) warn('NEAR THE CAP: ' + sz + ' (calculated), only ' + L.num(left) + ' B left. Google may refuse it, and the next rule will not fit: consider transform "lists"');
+    }
+    // AST node count against the ceiling: the second guard, for a text the size calculation cannot read
     const n = P.nodeCount(deploy, TOOLS, env.AST_TOOL === undefined ? null : env.AST_TOOL);
     result.candidate.nodes = n.nodes;
-    if (n.nodes && result.live.nodes) log('AST nodes: live ' + L.num(result.live.nodes) + ', result ' + L.num(n.nodes) + ', ceiling ' + L.num(result.maxNodes) + ' (19,046 was accepted, 19,963 was refused at 272,411 B)');
+    if (n.nodes && result.live.nodes) log('AST nodes: live ' + L.num(result.live.nodes) + ', result ' + L.num(n.nodes) + ', ceiling ' + L.num(result.maxNodes));
     else if (result.warnings.every(w => !/^node count not available/.test(w))) warn('node count not available (' + (n.why || 'live not countable') + '): compiled-size headroom unknown until the release is attempted');
     if (n.nodes && n.nodes > result.maxNodes && !(result.live.nodes && n.nodes <= result.live.nodes)) finish('stopped', 14, 'NODE_CEILING', 'The result has ' + L.num(n.nodes) + ' AST nodes, over the ceiling of ' + L.num(result.maxNodes) + ' (live has ' + L.num(result.live.nodes || 0) + '). Google would very likely refuse it on compiled size. Shrink it (transform "diet") or raise the ceiling on purpose. Nothing was changed.');
 
@@ -323,9 +337,9 @@ async function main() {
         else finish('error', k.exit, k.code, 'compile test: ' + L.messageOf(e.body || e.message) + '. Nothing was changed.');
       }
     } else if (!api) warn('no compile test in a preview without a key: Google compiles the text in the release job, before anything is released');
-    if (MODE === 'check') finish('checked', 0, null, 'All checks passed. Result ' + c.candMd5 + ' on live ' + live.md5 + '. Nothing was changed (the compiled-size cap is only known at release).');
+    if (MODE === 'check') finish('checked', 0, null, 'All checks passed. Result ' + c.candMd5 + ' on live ' + live.md5 + '. Nothing was changed (Google itself judges the compiled size only at the release).');
     const pv = { tool: 'rules-publish', requestDigest: digest, requestId: result.request && result.request.id, kind: result.kind, liveMd5: live.md5, liveSource: live.source, liveNote: live.note, resultMd5: c.candMd5, resultBytes: result.candidate.bytes,
-      nodes: { live: result.live.nodes, result: result.candidate.nodes }, diff: result.diff, blocks: { added: result.blocks.added, waived: result.blocks.waived }, pin: pin || null, computedAt: now().toISOString(), expiresAt: result.expiresAt };
+      nodes: { live: result.live.nodes, result: result.candidate.nodes }, compiledBytes: { live: result.live.compiledBytes, result: result.candidate.compiledBytes }, diff: result.diff, blocks: { added: result.blocks.added, waived: result.blocks.waived }, pin: pin || null, computedAt: now().toISOString(), expiresAt: result.expiresAt };
     fs.writeFileSync(path.join(OUT, 'preview.json'), JSON.stringify(pv, null, 2) + '\n');
     finish('previewed', 0, null, 'Will publish ' + c.candMd5 + ' (' + L.num(result.candidate.bytes) + ' B) on live ' + live.md5 + '. Waiting for approval.');
   }

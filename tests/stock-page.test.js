@@ -1,5 +1,5 @@
 /* The hidden stock page (stock/): the pure functions of its first script (in index.html) and of stock/app.js, run in node, and the rules its files must keep.
-   What a real browser does with it (sign-out, lock, slow lines) is not tested here. */
+   Also the start of the page on a stand-in screen. What a real browser does with it (slow lines, Firebase itself) is not tested here. */
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm'),crypto=require('crypto');
 const {suite}=require('./harness');
@@ -119,6 +119,40 @@ module.exports=async function(){
   s.no('sign-in not kept, even in the tab that signed in',A.sxSavedOk(L(),own,env({keep:'0',tab:'afnan'}),now));
   s.no('no list',A.sxSavedOk(null,own,env(),now));
 
+  s.section('the start of the page: hidden and shown again, signed out, locked');
+  // the real scripts on a small stand-in screen. The device answers a question only when the test lets it: go('user'), go('list'), go('names')
+  const tick=async()=>{for(let i=0;i<12;i++)await new Promise(r=>setImmediate(r));};
+  const start=async(o={})=>{
+    const T=Math.floor(Date.now()/1000),els={},on={},gates={},kv={list:{uid:'U1',at:T-60,off:0,stock_at:T-120,rows:[['Alpha','M',5],['Beta','S',3]]},names:null},ls=Object.assign({'groovy-keep-signed-in':'1'},o.ls);if(o.nolist)kv.list=null;
+    const node=()=>({hidden:false,textContent:'',value:'',childNodes:[],attrs:{},dataset:{},setAttribute(k,v){this.attrs[k]=v;},addEventListener(){},append(...x){for(const c of x)if(c&&c.frag)this.append(...c.childNodes);else{if(c&&typeof c==='object')c.up=this;this.childNodes.push(c);}},remove(){if(this.up)this.up.childNodes=this.up.childNodes.filter(c=>c!==this);},focus(){},closest(){return null;}});
+    const by=id=>els[id]||(els[id]=node());const L=by('list');let own='';Object.defineProperty(L,'textContent',{get:()=>own,set(v){own=v;L.childNodes=[];}});
+    const wait=k=>(gates[k]=gates[k]||(()=>{let f;const p=new Promise(r=>{f=r;});return{p,f};})()),go=async k=>{wait(k).f();await tick();};
+    const user=o.user===undefined?own1:o.user,rec=user&&{value:{uid:user.uid,email:user.email,stsTokenManager:{accessToken:good,refreshToken:'r',expirationTime:Date.now()+36e5}}};
+    const db=name=>({close(){},transaction(){const t={},st={get(k){const q={},v=kv[k];(name==='stock-page'?wait(k):wait('user')).p.then(()=>{q.result=name==='stock-page'?v:rec;if(q.onsuccess)q.onsuccess();if(t.oncomplete)t.oncomplete();});return q;},put(v,k){kv[k]=v;setImmediate(()=>t.oncomplete());return{};},clear(){for(const k in kv)delete kv[k];setImmediate(()=>t.oncomplete());return{};}};t.objectStore=()=>st;return t;}});
+    const doc={hidden:false,getElementById:by,createElement:node,createDocumentFragment:()=>Object.assign(node(),{frag:true}),querySelector:by,head:node(),addEventListener:(k,f)=>{on[k]=f;}};
+    const c={document:doc,location:{pathname:'/stock/',reload(){c.reloads=(c.reloads||0)+1;}},navigator:{},localStorage:{getItem:k=>k in ls?ls[k]:null},sessionStorage:{getItem:k=>o.tab&&k==='u'?o.tab:null},indexedDB:{open:n=>{const q={result:db(n)};setImmediate(()=>q.onsuccess());return q;}},
+      performance,Intl,atob,btoa,URLSearchParams,Response,Blob,DecompressionStream,IntersectionObserver:class{observe(){}unobserve(){}},requestAnimationFrame(){},scrollY:0,scrollTo(){},addEventListener:(k,f)=>{on[k]=f;},setTimeout:()=>0,clearTimeout(){},setInterval(){},fetch:u=>o.net&&u.includes('batchGet')?Promise.resolve(js(o.net)):new Promise(()=>{})}; // without o.net the network never answers
+    c.window=c;vm.runInNewContext(BOOT+'\n'+rd('stock/app.js'),c);await tick();
+    return{go,kv,ls,c,show:async()=>{doc.hidden=true;on.visibilitychange();doc.hidden=false;on.visibilitychange();await tick();},storage:async()=>{on.storage();await tick();},scroll:async y=>{c.scrollY=y;on.scroll();await tick();},
+      see:()=>[L.childNodes.length+' rows',by('age').textContent==='Closed.'?'closed':'open',by('msg').hidden?'':by('msg').textContent,kv.list?'list kept':'no list'].join('|')};};
+  const own1={uid:'U1',email:'afnan@groovy.op'},OPEN='2 rows|open||list kept',shutBy=w=>`0 rows|closed|${w}|no list`,SIGNIN='Sign in in Groovy Ops first, then open this page again.',LOCK='The fingerprint lock is on for this device, so this page stays closed. Use Groovy Ops.';
+  const steps=['user','list','names'];
+  let p=await start();for(const k of steps)await p.go(k);s.eq('owner, never hidden: the saved rows',p.see(),OPEN);
+  for(let n=0;n<=3;n++){p=await start();for(const k of steps.slice(0,n))await p.go(k);await p.show();for(const k of steps.slice(n))await p.go(k);
+    s.eq(`owner, hidden and shown after ${n} of 3 answers of the device: the page stays open`,p.see(),OPEN);}
+  p=await start({ls:{'groovy-keep-signed-in':'0'},tab:'afnan',nolist:true});for(const k of steps)await p.go(k);await p.show();s.eq('"Remember me" off, the tab that signed in, Firebase has not answered yet: open',p.see(),'0 rows|open||no list');
+  for(const[n,user,ls,why]of[['nobody',null,{},SIGNIN],['staff',{uid:'U1',email:'mustafa@groovy.op'},{},'This page is for the owners only.'],['lock on',own1,{'groovy-applock':'{"U1":{}}'},LOCK]])for(const hide of[false,true]){
+    p=await start({user,ls});if(hide)await p.show();for(const k of steps)await p.go(k);s.eq(`${n}${hide?', hidden and shown at the start':''}: closed, nothing stays`,p.see(),shutBy(why));}
+  for(const[n,ls,why]of[['signed out',{'groovy-keep-signed-in':'0'},SIGNIN],['the lock put on',{'groovy-applock':'{"U1":{}}'},LOCK]])for(let k=0;k<=3;k++)for(const how of['storage','show']){
+    p=await start();for(const x of steps.slice(0,k))await p.go(x);Object.assign(p.ls,ls);await p[how]();if(k>=2)s.eq(`${n} in another tab after ${k} answers (${how}): closed at once`,p.see(),shutBy(why));
+    for(const x of steps.slice(k))await p.go(x);s.eq(`${n} in another tab after ${k} answers (${how}): closed at the end`,p.see(),shutBy(why));}
+
+  const gz=o=>({bytesValue:require('zlib').gzipSync(JSON.stringify(o)).toString('base64')}),T1=String(Math.floor(Date.now()/1000)-60),found=(n,fields)=>({found:{name:base+n,fields}});
+  p=await start({net:[found('shopify_sync_meta/sync',{stock_at:{integerValue:T1},orders_to:{integerValue:T1},ready:{booleanValue:true}}),found('shopify_article_summary/stock',{v:{integerValue:'1'},z:gz({a:[5],b:[3]})}),found('shopify_article_summary/first',{z:gz([['a','Alpha','M'],['b','Beta','S']])}),found('shopify_article_summary/names',{z:gz({a:['Alpha','M','A'],b:['Beta','S','B']})})]});
+  await p.go('user');await p.go('list');await p.scroll(50);await p.go('names');await new Promise(r=>setTimeout(r,200));
+  s.eq('new numbers while somebody reads further down',p.see(),OPEN);
+  Object.assign(p.ls,{'groovy-applock':'{"U1":{}}'});await p.storage();await p.scroll(0);s.eq('then the lock: the empty list jumps to the top, the reason stays on the page',p.see(),shutBy(LOCK));
+
   s.section('when it asks again');
   const d=(st,t,r)=>A.sxPollDelay(st,t,r===undefined?0:r);
   let st=A.sxPollNext(null,{stock_at:1000,rev:5},1100);
@@ -210,7 +244,7 @@ module.exports=async function(){
   const hash=sum(html+app0+fb);
   s.eq('BUILD in stock/app.js is the hash of the files (else phones keep the old page)',A.SX_BUILD,hash);
   s.eq('BUILD in stock/sw.js is the same',/const BUILD = '([^']*)'/.exec(sw)[1],hash);
-  s.ok('Firebase version of the app in fb.js',fb.includes('firebase@10.12.2')&&/registerVersion|"10\.12\.2"/.test(fb)&&rd('index.html').includes('firebasejs/10.12.2/'));
+  s.ok('Firebase version of the app in fb.js',fb.includes('firebase@10.12.2')&&/registerVersion|"10\.12\.2"/.test(fb)&&rd('index.html').includes('/assets/vendor/firebase-app-10.12.2.js'));
   s.no('fb.js holds no full Firestore: no device copy, no listener',/persistentLocalCache|IndexedDbPersistence|onSnapshot/.test(fb.replace(/^\/\*[\s\S]*?\*\//,'')));
   s.eq('the same Firebase project as the app',/apiKey: '([^']+)'/.exec(html)[1],/apiKey:'(AIza[^']+)'/.exec(rd('index.html'))[1]);
   s.no('text only: nothing is put on the page as HTML',/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/.test(app+html));

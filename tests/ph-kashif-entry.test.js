@@ -68,6 +68,9 @@ function checks(S){
     o['1 helper: only flow:2 drafts and in-progress POs are listed (live, cancelled, legacy are not)']=m.rows.map(r=>r.id).sort().join()==='PO-201,PO-202,PO-203,PO-204';
     o['1 helper: overdue first, then the oldest']=m.rows[0].id==='PO-202'&&m.rows[0].overdue===true&&m.rows.slice(1).map(r=>r.id).join()==='PO-201,PO-204,PO-203';
     o['1 helper: counts (2 drafts, 2 in progress, 1 overdue, 1 held)']=m.draft===2&&m.inProgress===2&&m.overdue===1&&m.held===1;
+    const N=[FX[0],FX[1],Object.assign({},FX[2],{sheetVersion:1,priority:'urgent',poType:'sample'}),Object.assign({},FX[3],{sheetVersion:1,priority:'high'})],nm=F.poFlowEntryList(N,{now:NOW}).rows;
+    o['1 helper: an Urgent PO of the New PO form is first, before the overdue one; High and Sample are on the row']=nm.map(r=>r.id).join()==='PO-203,PO-202,PO-201,PO-204'&&nm[0].priority==='urgent'&&nm[0].sample===true&&nm[3].priority==='high';
+    o['1 helper: a row of an older PO has nothing new on it, also when that PO says Urgent']=!('priority' in nm[1])&&!('sample' in nm[1])&&F.poFlowEntryList([Object.assign({},FX[0],{priority:'urgent'})],{now:NOW}).rows.every(r=>!('priority' in r));
     const h=m.rows.filter(r=>r.id==='PO-204')[0];
     o['1 helper: a held row carries the reason']=h.onHold===true&&h.holdReason==='Waiting for the trim';
     o['1 helper: an in-progress row carries its due time (a number); a draft has none']=typeof m.rows[0].due==='number'&&m.rows.filter(r=>r.id==='PO-201')[0].due===null;
@@ -95,6 +98,8 @@ function checks(S){
     o['2 overview: a legacy PO (reserved or at cutting) is not in the list']=T.dom.all(host,n=>/phk-entry-row/.test(n.className)).every(n=>!/PO-10[12]/.test(n.getAttribute('data-po')));
     o['2 overview: the entry section comes BEFORE the jobs line']=(()=>{const kids=host.children;let iE=-1,iJ=-1;kids.forEach((k,i)=>{if(k.getAttribute&&k.getAttribute('data-entry-section')==='1')iE=i;if(/phm-floor\b/.test(k.className||''))iJ=i;});return iE>-1&&iJ>-1&&iE<iJ;})();
     o['2 overview: more than five POs: five rows and "+N more" with a button to the queue']=(()=>{const many=[];for(let i=0;i<8;i++)many.push(Object.assign({},FX[0],{id:'PO-3'+i+'0',fbKey:'PO-3'+i+'0'}));setPos(T,many);const h2=T.dom.mk('div');T.ctx.__h2=h2;T.R('_phmRenderOverview(__h2,__c)');const rows=T.dom.all(h2,n=>/phk-entry-row/.test(n.className)).length;const more=T.dom.all(h2,n=>/phk-entry-more/.test(n.className))[0];setPos(T,FX);return rows===5&&!!more&&/\+3 more/.test(txt(more));})();
+    {const N=load(S,'uzaib');setPos(N,[FX[0],Object.assign({},FX[2],{sheetVersion:1,priority:'urgent',poType:'sample'})]);N.R("poFlowIsPc=function(){return true;}");N.ctx.__c=ctxOf(N,'uzaib',false);const h=N.dom.mk('div');N.ctx.__h=h;N.R('_phmRenderOverview(__h,__c)');
+     const g=id=>txt(N.dom.all(h,n=>n.getAttribute&&n.getAttribute('data-po')===id&&/phk-entry-row/.test(n.className))[0]);o['2 overview: Urgent and Sample are written on the row, and not on an older one']=/Urgent/.test(g('PO-203'))&&/Sample/.test(g('PO-203'))&&!/Urgent|Sample/.test(g('PO-201'));}
     // 3. a phone
     T.R("poFlowIsPc=function(){return false;}");
     const ph=T.dom.mk('div');T.ctx.__ph=ph;T.R('_phmRenderOverview(__ph,__c)');

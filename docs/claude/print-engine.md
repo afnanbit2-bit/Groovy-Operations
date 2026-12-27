@@ -67,7 +67,8 @@ do not call jsPDF directly for new print features.**
   (`_renderDailyPerformance`), ✅ `stock-transfer`
   (`_renderStockTransfer`), and ✅ **`mood-board`** (Sept 2026 — the board
   as one picture fitted to the page plus a text index of every card
-  carrying text; `_renderMoodBoard`). The mood-board picture is rasterised
+  carrying text; `_renderMoodBoard`), and ✅ **`po-draft`** (Dec 2026, the one-page
+  English sheet for cutting; `_renderPoDraft`, data from `ponSheet` in `js/po-new.js`). The mood-board picture is rasterised
   by the CALLER (`js/boards.js` draws the board onto a 2D canvas and
   passes a JPEG data URL) so the variant stays synchronous like every
   other one and the engine never learns how a board is drawn. ✅
@@ -220,7 +221,7 @@ do not call jsPDF directly for new print features.**
 
   | Default `urduLevel` | Types |
   |---|---|
-  | `none` | `gate-pass` (forced, Dec 2026), `ma-ledger`, `ma-statement-holder` |
+  | `none` | `gate-pass` (forced, Dec 2026), `po-draft`, `ma-ledger`, `ma-statement-holder` |
   | `minimal` | `po` (2 Oct 2026), `generic`, `payroll-sheet`, `payslip`, `daily-performance`, `stock-transfer`, `mood-board`, `consumable-log`, `ma-statement-party` |
   | `full` | `embroidery-vendor`, `sublimation-vendor`, `qc-report`, `placement-sheet`, `ma-receipt`, `ma-voucher` |
 

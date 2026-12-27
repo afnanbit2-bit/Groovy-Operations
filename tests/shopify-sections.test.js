@@ -20,13 +20,13 @@ function checks(src){
   const o={};
   let a=load(src);const R=c=>a.run(c);
   o['four top-level sections in one list: today, attention, articles, skutable (ids, labels, render fns)']=R('JSON.stringify(_siSections().map(s=>[s.id,s.label,typeof s.render]))')==='[["today","Today","function"],["attention","Needs Attention","function"],["articles","Articles","function"],["skutable","SKU Table","function"]]';
-  o['sub-views are Weekly Close, Ignored, Advanced (nothing lost) under Today, and Type & season under Articles']=R('JSON.stringify(_SI_SUBVIEWS.map(s=>s.id+":"+s.parent))')==='["weekly:today","ignored:today","advanced:today","typeseason:articles"]';
+  o['sub-views are Weekly Close and Ignored under Today']=R('JSON.stringify(_SI_SUBVIEWS.map(s=>s.id+":"+s.parent))')==='["weekly:today","ignored:today"]';
   const res=(id)=>JSON.parse(R('JSON.stringify(_siSecResolve('+JSON.stringify(id)+'))'));
   const same=(r,s,u)=>r.sec===s&&r.sub===u;
   o['legacy id overview -> today']=same(res('overview'),'today','');
   o['legacy id explorer -> articles']=same(res('explorer'),'articles','');
   o['legacy ids attention and skutable unchanged']=same(res('attention'),'attention','')&&same(res('skutable'),'skutable','');
-  o['legacy ids weekly / ignored / advanced -> Today sub-view']=same(res('weekly'),'today','weekly')&&same(res('ignored'),'today','ignored')&&same(res('advanced'),'today','advanced');
+  o['legacy ids: weekly and ignored open Today, advanced the SKU Table, typeseason Articles']=same(res('weekly'),'today','weekly')&&same(res('ignored'),'today','ignored')&&same(res('advanced'),'skutable','')&&same(res('typeseason'),'articles','');
   o['stale / unknown / empty ids -> today']=same(res('patterns'),'today','')&&same(res('zzz'),'today','')&&same(res(''),'today','');
   ready(a);R('window._siSwitchTab("explorer")');
   o['switching with a legacy id lands on Articles']=R('_siSection')==='articles';
@@ -60,8 +60,8 @@ module.exports=async function(){
     let r;try{r=checks(SRC.replace(a,b));}catch(e){r={};names.forEach(n=>r[n]=false);}
     o['break "'+name+'" fails "'+names[0]+'"']=names.every(n=>r[n]===false);
   };
-  brk('overview alias dropped',"const _SI_LEGACY_IDS={overview:'today',explorer:'articles'};","const _SI_LEGACY_IDS={};",['legacy id explorer -> articles']);
-  brk('sub-views resolve to nothing',"{const v=_SI_SUBVIEWS.find(x=>x.id===id);if(v)return{sec:v.parent,sub:id};}","",['legacy ids weekly / ignored / advanced -> Today sub-view']);
+  brk('overview alias dropped',"const _SI_LEGACY_IDS={overview:'today',explorer:'articles',advanced:'skutable',typeseason:'articles'};","const _SI_LEGACY_IDS={};",['legacy id explorer -> articles']);
+  brk('sub-views resolve to nothing',"{const v=_SI_SUBVIEWS.find(x=>x.id===id);if(v)return{sec:v.parent,sub:id};}","",['legacy ids: weekly and ignored open Today, advanced the SKU Table, typeseason Articles']);
   brk('raees landing removed',"raees:'attention',","",['landing: raees -> attention']);
   brk('daniyal landing removed',"daniyal:'articles',","",['landing: daniyal and sami -> articles']);
   brk('landing re-applies every open',"if(_siLandDone)return;_siLandDone=true;","",['the last-used section is kept: landing applies on the first open only']);

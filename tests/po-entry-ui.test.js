@@ -48,6 +48,15 @@ module.exports=async function(){
     s.ok('a Split button exists per size',!!sb);
   }
 
+  s.section('the PO was changed after Kashif opened it');
+  {
+    const d=await K.boot({});const key=d.f.keys('pos/').find(k=>k.split('/').length===2);d.f.put(key,Object.assign(d.f.store.get(key),{sheetVersion:1}));d.a.ctx.allPOs[0].sheetVersion=1;d.open();type(d,'poe-cut-S','50');
+    d.f.put(key,Object.assign(d.f.store.get(key),{sheetVersion:2,qty:80,editedBy:'Ammar'}));btnWith(d,/^Save$/).onclick();for(let i=0;i<20;i++)await new Promise(r=>setTimeout(r,0));
+    s.ok('it is said on the screen, with who, the version and the pieces',/Ammar changed PO-120 after you opened it. It is version 2 now, 80 pieces/.test(textOf(d.host())),textOf(byId(d,'poe-rail')));
+    s.ok('what he typed is still there, the new version is on the page, nothing was saved',byId(d,'poe-cut-S').value==='50'&&/of 80 ordered|80/.test(textOf(d.host()))&&!d.f.store.get(key).cutEntry);
+    btnWith(d,/^Save$/).onclick();for(let i=0;i<20;i++)await new Promise(r=>setTimeout(r,0));s.ok('pressed again, now that he saw it: saved',!!d.f.store.get(key).cutEntry);
+  }
+
   s.section('Kashif: save, then the full path to live, through the screen');
   {
     const d=await K.boot({});d.open();

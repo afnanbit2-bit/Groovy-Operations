@@ -1079,11 +1079,54 @@
 ### Files touched
 - js/shopify.js: `legacy` on a row (`_siPoRow`, `_siPoClean`), third argument `plan` of `_siPoCalc` / `_siPoOpenFor`, `_siPoList` always with it. js/stock-plan-data.js: `oldPos`. js/stock-plan.js: row chip, `_stkpPoSays`, `_stkpOld`, `_stkpHow`.
 - Tests: shopify-po-live, stock-plan-data, shopify-on-order, stock-plan-screens, smoke-layout.
+- stock-plan-screens (26 Dec): the planted break "the check has no limit of its own" was missed on a SLOW run (library read over 60 ms). The library checks now wait until it is idle and count its reads; no clock in the break.
 ### Gotchas
 - The row chip leaves out old-style POs of 45 days or more and finished ones; the line under the lists leaves out finished ones only.
 ### Next
 - Not checked: live data (how many rows get the chip), a phone. sw: origin/main v516, origin/claude/project-thread-3ltzct v524.
 - v527, after review: Make next and Sell off refresh the library themselves (`_stkpFresh`); the restock bell waits for the open POs (`_siRestockWait`, a failed read still raises it); `groovy-stkp-fullread` is saved only after a good read. In tests, wait with the page's own timer length: timers of different lengths can fire out of order on a busy machine.
+
+## One count everywhere (26 Dec 2026, branch local/alerts, sw v531)
+### Goal
+- One answer to "what to restock and how many": every place reads `stkPlanNow()`.
+### Decisions
+- Bell, Restock card, SKU Table, Needs Attention, article page and sizes card show the shared numbers. Needs Attention keeps signals only.
+- No Make next access: the same lists as plain text in Needs Attention, no card, no bell, no links. Fulfilment role: no rupees.
+- Count not ready: said with the reason, never an empty list. No season + empty + selling = alert without a quantity.
+- Lead times typed on devices and saved type/season marks are kept, not used for verdicts.
+### Files touched
+- js/shopify.js (`_siPlanBrief`, `_siPlanOf`, `_siPlanRepaint`; old rules, Advanced, Type & season deleted), js/stock-plan.js, js/stock-plan-data.js, js/stock-calc.js, js/product-library.js, js/ph-mod-monitor.js, js/ph-i18n.js, css/main.css.
+- Tests: new shopify-one-count; deleted shopify-typeseason, -season-inline, -leadtime-article, -na-reasons, -restock.
+- `_plibReadPart` is gone: `_plibRead(k,force,full)` is the one reader. `full` is given only by `stkLibrary()` (people without the library page: products once, then only changes; seasons each time), which opens the device copy with `_plibOpenCopy()`.
+### Gotchas
+- An ignored product still has a count inside the plan: a screen must check `it.ignored` before it shows `make`.
+- shopify-po-live waits a few ms per check: its breaks run six at a time.
+- Merged main 555923c2 (PR 220 faster loading, PR 222 /stock/): both sides were v530 with different bytes, so v531. The Restock card, bell and SKU Table use no Excel or PDF library: the SKU export is a plain CSV, so nothing there waits for `gvLib`.
+### Next
+- Not checked: live data, a phone. Compare and Portfolio keep the old "cover" measure.
+
+## Money in Inventory Intel (26 Dec 2026, branch local/next, sw v532)
+### Goal
+- Owners-only section Money (Costs, Margin, Return on money, Ads, Loose ends), ported from the preview /tmp/w. The rule is live; next: merge.
+### Decisions
+- Storage `ma_std_costs/<row>~<leg>` one cell a document, append-only history; `ma_std_base/shopify` for the loaded Shopify costs.
+- Writes in a transaction, one entry each; rule allows exactly +1 entry signed by the writer (no "correct the last entry").
+- Ad spend of another period counts at its daily rate; Shopify's own profit only on the file's days.
+- First request refused by Google on size (257,904 B). The second one (`20261226-1248utc-afnan-stdcosts2`, shorter rule + transform `lists`) was released 26 Dec 2026 12:52:51 UTC: live md5 756be312ff781392d56a98202db1b0c7, 142,537 B, 252,075 B compiled (calculated), 3,925 B free.
+### Files touched
+- `js/stock-money-calc.js`, `js/stock-money.js` (new); hooks in `js/shopify.js`; one line twice in `js/auth.js` (sign-out); `css/main.css` (.stkm block); `index.html`, `sw.js` (two entries).
+- `tests/stock-money.test.js`, `tests/rules-emulator-std-costs.js`, six fragments in `tests/smoke-layout.js`; break text in `tests/stock-plan-screens.test.js` follows `_siSections`.
+- `firestore.rules` (the same rule written out after `ma_feedback`; no `sp()` there), md5 in `tests/ph-mod-classic.test.js`; docs/claude/inventory-intel.md "Money".
+### Gotchas
+- Every `ma_*` block in `firestore.rules` must be in `MA_BACKUP_COLLECTIONS` (netlify/functions/ma-backup.js, tests/ma-backup.test.js): `ma_std_costs` and `ma_std_base` added, so the nightly backup takes them once deployed. The owners' own "Download the books" (`MA_BOOK_COLS`) does not hold them.
+- Rule published (both sessions, 26 Dec 2026): live now holds `sp('a,b')` lists, so take patch anchors from `live/LATEST.rules`. The message "rule isn't published" stays in the app for a refused read.
+- The review copy's after.js replaces the render of non-plan sections: see /tmp/money-review.js.
+### Done
+- Built; totals equal to the preview on /tmp/w data.
+- Merged local/alerts (v531: restock alerts, SKU Table, faster loading, rules tools): local/next = local/alerts + Money only. Own `?v=` tags `20261226mn*`.
+- Money uses no Excel, PDF or barcode library, so nothing in it waits for `gvLib`.
+### Next
+- Merge this. Not checked: live data, a phone.
 
 ## Hidden stock page /stock/: taps and place in the list (26 Dec 2026, branch claude/sync-gaps-page)
 ### Goal
@@ -1104,7 +1147,168 @@
 ### Decisions
 - origin/main b2c65a76 (PR 218, /stock/) merged with a merge commit; both sides kept whole. `CACHE_VERSION` v523 + v516 -> v524. No `?v=` tag moved: main changed no js/css file.
 
+## New PO (26 Dec 2026, branch claude/project-thread-gv9usw, sw v528)
+### Decisions
+- Products only from the Product Library; a not approved one can be picked, not saved. Approving is the library's own save.
+- The 150 stop is for a first PO and a new drop, not for a sample.
+- The selling panel does not check for newer numbers by itself (that can start a full re-read): it says the day of the stock.
+- Old POs and drafts of the old form keep Edit PO; only POs with `sheetVersion` open in the new form.
+### Files touched
+- js/po-new.js and css/workbench.css (new; `.wb` is general, `.pon-` is New PO), js/po-flow-create.js, js/print-engine.js (`po-draft`), js/store.js (`_createPoIssueRequest`), js/shopify.js (`siPoSeed`), js/pos.js, js/shared.js, js/embellishments.js, js/po-print.js, js/product-library*.js (words), css/main.css, tests.
+- Deleted: the old form, `poCreateSubmit`, the roll card, "Add new product" in New PO.
+### Gotchas
+- No scan box reads a PO number: data entry scans fabric rolls. The sheet's barcode is CODE128 of "PO-121".
+- The PO page still says "Washing job" for the job copy (js/pos.js, held by the golden test).
+- Headless Chromium has no PDF viewer: the Preview frame is white in the e2e pictures.
+### Next
+- No rules change needed.
+
+## Suggested POs (26 Dec 2026, branch claude/project-thread-gv9usw, sw v529)
+- Fixed (sw v530): `po-draft` stands before `bstock-carton` in the `known` list of js/print-engine.js; two older tests want the list to end pattern-label, consumable-log, generic.
+### Decisions
+- Rules of New PO and Suggested POs are in js/po-work-core.js (no page, node can require it), so they can move to another framework.
+- One rule for "late" (`powLate`) for the list and for New PO's selling panel.
+- Small top-ups (under 30) are on the list after the POs of their group, not on the train. Next season stands under "Enough".
+- Older sales (all lines) are read only when somebody presses the button; until then the page says what is missing.
+### Files touched
+- js/po-work-core.js, js/po-suggest.js (new); js/po-new.js (rules moved out, `ponRefresh`, `ponStockAt`, `ponFreshHtml`, `ponSellAgain`), js/shopify.js (`siRefresh({anywhere:true})`), js/shared.js (menu, page, title), css/workbench.css (`.spo-`, `.wb-fresh`), index.html, sw.js.
+- tests/po-suggest.test.js, tests/e2e/po-suggest.e2e.js, tests/e2e/po-app.js (set-up shared with po-new.e2e.js).
+### Gotchas
+- `ponSellLoad` works with 90 days of sales; "Make next" waits for all of them. Without the older sales "no sales last year" is not known (`powNoWhy`).
+- Changing the page ends the wait of `loadShopifyData`, not its reads: `ponSellLoad` follows them again.
+- A PO changed in place does not rebuild the library list by itself: `ponSellLoad` does it (`powPoSig`).
+### Next
+- Owner: should the page read the older sales by itself, as "Make next" does?
+
+## Speed work 26 Dec (branch claude/project-thread-3g1yqe, sw v530)
+### Goal
+- Faster first open and kept sign-in (study: project files, sync-plan/gap-results/page/full-app-speed.md, rows 1, 3, 6).
+### Decisions
+- Part 1: Firebase SDK 10.12.2 served from our own site (`assets/vendor/firebase-*-10.12.2.js`, from the npm package, integrity checked), in the worker's list.
+- Part 2: the worker's first fill asks for the page's own `?v=` addresses with `no-cache` (sw.js `pageAddresses`), keys stay plain paths.
+- Part 3: deploy-only shrink step, repo and local run unchanged: `scripts/minify-site.mjs` in the netlify.toml build command. Whitespace only; renaming local names would save 4 % more, left out for readable stack traces. The owner is still to be asked ("no build step" is a project rule).
+### Gotchas
+- Many suites grep source text, so they cannot run on a minified copy. For a proof, load only the harness's `loadApp` files from the `--out` copy (tests/harness.js) and keep the text reads on the originals.
+- `no-cache` alone would save nothing: `/js/hrm.js` and `/js/hrm.js?v=…` are two entries in the browser's HTTP cache (the study missed it).
+- Only one copy of the Firebase app module may load: the other three import it by a relative address; tests/invariants.test.js holds it. No gstatic fallback for that reason.
+- `gvLib('xlsx')` / `gvLib('jspdf')` (js/shared.js) load SheetJS / jsPDF on first use; their addresses are in `_GV_LIBS`, not in index.html.
+- `gvLib` gives each address 11 s (22 s for both): it must stay under the 25 s after which the loader cover clears itself.
+- New Excel code: capture the rows first, then `await gvLib('xlsx')` (the screen's data can change during the wait).
+- Export functions return promises: await them before a success toast.
+- `printDocument` resolves `false` when no PDF was made: record a print only when it is not `false`.
+- Bench of the study: its browser kept no gstatic files (its README). Likely cause, not tested on its own: `--ignore-certificate-errors` stops Chromium's HTTP cache, which would hide part 2 too. Kept files need `--ignore-certificate-errors-spki-list`.
+### Files touched
+- Part 1: index.html, sw.js, assets/vendor/ (4 modules, licence, README), tests (invariants, login, hrm-portal-wiring, stock-page).
+- Part 2: sw.js, tests/sw-first-fill.test.js (new).
+- Part 3: scripts/minify-site.mjs (new), netlify.toml, tests/site-minify.test.js (new), .github/workflows/tests.yml, CLAUDE.md, docs/claude.
+### Done
+- Measured in Chromium (gzip): first visit incl. worker 7.7 MB -> 4.1 MB (part 2) -> 3.3 MB (part 3).
+- Bench, medians, main / branch without shrink / branch with shrink (1.6 Mbit, 150 ms, 4x slower computer, gzip, made-up data, emulators; load under 1):
+  - first open to the sign-in form (6 opens): 19.78 / 17.42 / 13.09 s
+  - kept sign-in to home (6 opens): 1.55 / 1.33 / 1.33 s; when the browser no longer has the gstatic files: 2.96 / 1.33 / 1.32 s
+  - first visit incl. the worker's fill: 7.53 / 4.15 / 3.33 MB
+  - first sign-in to 20 rows of Inventory Intel, typing left out (5 opens, 4,000 of 27,450 sales lines): 44.47 / 40.43 / 36.74 s
+- Full suite on the branch: 41,021 passed, 1 failed (payroll-phasee needs commit 7957054, missing in a shallow clone; passes in a full clone).
+- Merged main e45a8b3a (Pattern Hub gone, app v525): js/patterns.js stays deleted; `_plibExport` (js/product-library-new.js) now loads SheetJS through gvLib and says a file was made only when one was.
+- Merged main 1524d134 (Make next and Sell off): both sides were v528 with different bytes, so v529.
+- Merged PR 222 (599f6cbb, /stock/ "Closed." fix) ahead of its release: both sides were v529 with different bytes, so v530. stock/ is 222's exactly. tests/stock-plan-screens.test.js: 222's redraw 4 minutes on and its planted break, plus ours: exactly one library check, and waits until the library is idle instead of a fixed time.
+### Next
+- After the first deploy: look for `minify-site: 106 of 106 files` in the Netlify log. Not seen on Netlify yet.
+
 ## Merge of origin/main v525 (PR 221, Pattern Hub removed) into Make next and Sell off (26 Dec 2026, branch local/release, sw v528)
 - Conflicts only in index.html and sw.js: Pattern Hub's script tag and precache entry stay out, the three `stock-*` files load after js/product-library-load.js. `CACHE_VERSION` v525 + v527 -> v528.
 - New `?v=` tags: js/shopify.js (changed on both sides) and css/main.css (our change had kept main's tag).
 - Checked, no code change needed: `_plibLoad`, `_plibRun`, `_plibRan`, `_plibD`, `_plibModel` keep their meaning after the split into `_plibOpenCopy` / `_plibRead`; nothing in js/shopify.js or js/stock-*.js used Pattern Hub, `patternId` or `needsPattern`.
+
+## Afloat retirement, steps 1-2 (26 Dec 2026, branch claude/project-thread-6drxpq from origin/main c07984e6, sw v531; NOT pushed, NOT merged)
+- Goal: the QC Department keeps everything Production Ops > Afloat POs does, so js/ph-mod-afloat.js (the tab `afloat`) can be deleted in a later commit. Nothing is deleted here.
+- Commit 1: js/qc-shared.js (new) holds the shared QC code moved VERBATIM out of ph-mod-afloat.js (phqcLoadPos / phqcPosNow / phqcLiveApplyPos, phqcModel, phqcImage, phqcLoadBundles + `_phqcBundles`, phqcLotNode, phqcCloseBlock / phqcCloseSkippedWarn, phqcPackPointerHTML, phqcPoCard + `window.phPoQcCardSlot/Fill`, the PHAF_* constants they need). Only change: phqcLotNode(x) no longer draws Afloat's Void button (Afloat appends it itself).
+- Commit 2: js/qc-confirms.js (new) holds the confirm dialogs moved out of ph-mod-afloat.js (Lock cut now, Close PO, Void a lot, Close with a shortfall, Replace the cut snapshot, Reopen, Adopt old receipts) + `phqcCutActions(t,u)` (who sees Lock / Replace / Adopt, and why one is disabled; Afloat's `_phqcActions` and QC Dept both read it). Seam: `phqcSetHost({paint,find,opened})`; Afloat registers PHAF_HOST, QC Dept registers QCD_HOST (js/qc-dept.js, in `_qcdPaintDetail`).
+- QC Dept UI: `_qcdCutBar` (buttons `data-qcd-act="lock|relock|adopt"`, ids `qcd-act-*`, in `.qcd-d-actions` after Reopen), `_qcdCutNotes` (drift band, old-receipts note, flash line), `_qcdTile(id)` (phqcModel row from QC Dept's own reads). Writers unchanged: phQcLockCut / phQcRelock / phQcAdoptLegacy with the revision confirmed on step 2.
+- Gotcha: Production Ops monitors flow:2 POs ONLY (js/ph-core.js phIsMonitored, owner decision 16 Dec 2026) and phqcModel filters through it, so Afloat has NOT listed old-style POs since then. The old-style gate in qc-dept.js `_qcdDetailData` (`po.flow!==2`) therefore removes nothing that Afloat still offers. An old-style PO with an OPEN reconciliation is stuck: phqcCloseBlock refuses the classic Final QC while any recon is not closed, and no screen lists it.
+- Gotcha: classic scripts; ph-mod-afloat.js, qc-confirms.js, qc-shared.js are one lexical scope; tests that load Afloat load all three (the afloat suites concatenate them into one SRC so their break-mutations still land).
+- Next (step 3, not done): delete ph-mod-afloat.js + its tests + the `afloat` tab/precache/tag, prune the Afloat-only dialog kinds from qc-confirms.js (close, void, short, reopen: QC Dept has its own), move the phaf-* CSS the shared pieces use, ph-mod-monitor.js `phqcOpen` deep link (#prodops/afloat) and the `afloat.*` i18n keys.
+
+## Afloat retirement, step 3 (26 Dec 2026, same branch, sw v532; NOT pushed, NOT merged)
+- Goal: remove Production Ops > Afloat POs. Done: js/ph-mod-afloat.js + script tag + precache deleted; PH_TABS `afloat`, PH_ROLE_QC, QC chip removed (js/ph-ui.js: audience = phCanSee; the QC floor opening prod-ops is sent to qc-dept); Faizan's QC Ops nav entries removed (js/shared.js); Monitor buttons retargeted to qcdGoPO / showPage('qc-dept'); qc-confirms pruned to lock / relock / adopt; 238 afloat.* + shell.chip_qc* i18n keys and the dead phaf-* CSS removed (block now `qc-shared START/END`); texts in po-registry / ph-i18n / qc-shared say QC Department.
+- Tests: tests/qc-kit.js (the old suites' kit), tests/qc-shared.test.js (new, ported assertions), ph-qc-wave2 trimmed; three ph-mod-afloat*.test.js deleted; smoke-layout / smoke-app-phone edited (Chromium suites, not run here).
+- Gotcha: kept metric names (`afloat` in phPipeline, queue chips, reports, golden fixture) are units at cutting, not the page.
+- Leftover: phqcModel counters (counts, cancelled, reserved, closedOlder, junk, legacy) and focus ids phaf-flash / phaf-*-btn are unused by the app (see docs/claude/qc-department.md).
+
+## Merge of claude/project-thread-gftsm0 (with origin/main v525) into New PO and Suggested POs (26 Dec 2026, branch claude/project-thread-gv9usw, sw v531)
+- gftsm0 (f8f2c800) already holds origin/main e45a8b3a, so one merge brings both. `CACHE_VERSION` v525 + v528 + v530 -> v531; a file changed on both sides has its own new `?v=` tag (`20261226pom...`).
+- Gotcha: a clean merge had taken `extra` out of `poCreateClean` and `poCreateBuildDraft` (main dropped it with Pattern Hub); New PO writes all its new fields through it. Kept, tests/po-new.test.js holds it.
+- New PO no longer asks `ptnPoFieldsFor`; `patternId`, `patternCode`, `patternHook` are not written. The code floors are main's list; the counter is the read one only.
+- `_stkpState` now loads the library itself, so "no library copy" is said only when the read failed too.
+- Older sales: used from the device copy without asking (`_siFullFromCopy`, js/shopify.js); `lines-old` is not deleted any more at 00:00 and 12:00, only by a full read of the window. So after a Refresh that reads the whole window again, the button is back.
+- Accessibility: tests/smoke-axe.js has a PC job (1440) for the two screens; the two walks run axe-core, colours too, on the filled screens, light and dark (`axe` in tests/e2e/po-app.js).
+- Test copy to click (real files, products of 25 Dec, no network): project files, po-test-copy/src (build.js, walk.js) and po-test-copy/site.
+
+## Review findings of New PO and Suggested POs fixed (26 Dec 2026, branch claude/project-thread-gv9usw, sw v535, merged with origin/main 2edd2556)
+### Decisions
+- One form per browser tab: storage `groovy-pon:<user>:<place>`, the place is held by a Web Lock (no locks: a heartbeat `groovy-pon-tab:...`, free after 150 s). A closed tab's form comes back in the next free tab. No form of the old key is taken over (it never was on main).
+- Kept in the saved form now: `before` (the PO before a change that is on its way), `made`, `clash`, `okay`, `owe` (notices that did not go out).
+- A PO found again after a lost answer is only finished when nobody else touched it (`ponMoved`); else nothing is saved.
+- Before a new PO, or a change of product: `pos` where code and flow==2, from the server (1 read for each PO of the product). No answer = not saved. Two people in the same second can still both pass.
+- Refresh reads the open flow:2 POs too (1 read each), plus 1 for each PO this page held as open that is not any more.
+- Samples count nowhere: first PO, last PO, recipe book, on order, making time, fabric and vendor suggestions.
+- `high` got its own row in `SLA_HOURS` (halfway between urgent and normal); only new-form POs pass a priority on.
+- Suggested POs: top-ups under `STK.minPO` pieces are a group of their own after next season.
+### Files touched
+- js/po-work-core.js, po-new.js, po-suggest.js, po-entry.js, po-flow.js (`poFlowFloor`), por-core.js (`porDye`), po-registry.js, ph-mod-cutting.js, ph-i18n.js, pos.js (cancel bells), embellishments.js (`processSet`), product-library.js, product-library-edit.js, shopify.js, css/workbench.css, their tests, both walks.
+### Gotchas
+- Kashif's login is `uzaib`: bells for data entry go there.
+- js/embellishments.js may not call a `por...` function (tests/po-registry-rows.test.js).
+- The printed "Washing Job" PDF still says Washing.
+- `ponPrint` reads the PO before the print tab opens; when a browser blocks that late tab, the print engine saves the file instead (js/print-engine.js).
+- Merge with the speed branch: v530 + v533 -> v534; a file changed on both sides has a new tag `20261226porm...`; `printDocument` giving `false` is not noted as a print.
+- Merge with restock alerts on the one stock count (sw v531): `_stkpState` is called `stkpState` now; js/po-new.js follows it. New tags `20261226porn...`.
+
+## Rules size: compiled size calculated before the approval, `lists` transform (26 Dec 2026, branch local/rule)
+### Goal
+- Request 20261226-1013utc-afnan-stdcosts was refused by Google at 257,904 B compiled (cap 256,000 B). Make room without changing who can do what; never ask for an approval of a text that cannot fit.
+### Decisions
+- Compiled size is calculable: the compiler's tree without source positions except one per allow, + 8 B. Exact on all 3 refusals (272,411 / 256,960 / 257,904). Live dc0c49a2 = 255,762 B: 238 B free.
+- New transform `lists`: only field-name lists of 8+ items, never a list of people, become `sp('a,b')`; proven by the publisher on every run. 93 lists on live, -5,337 B. `diet` stays as the bigger step (-11,779 B).
+- Node ceiling 19,500 -> 19,300, only the second guard now.
+### Files touched
+- tools/rules/csize.js (calculation), tools/rules/CompiledSize.java (reference, Google's compiler), tools/rules/tierA.js (`LONG`), tools/rules/publish/{lib,patch,publish}.js (gate `SIZE_CAP` at the preview, warning under 1,000 B), publish/test/size.unit.test.js, workflow, protocol + README docs.
+### Gotchas
+- After `lists` is live, drafts whose anchors hold a long `['a','b',...]` list stop with CONFLICT: take anchors from `live/LATEST.rules`.
+- The repo's `firestore.rules` is NOT live and could not be published as it stands: 285,185 B compiled.
+- When the repo's `firestore.rules` takes the new live text: the checks that read key lists out of the TEXT (`rules-emulator-poflow.js` "exactly the test table", `rules-emulator-gatepass-b.js` "Z: every key", tests/gp-rules-lists.test.js) must expand `sp('a,b')` first (`tools/rules/unsp.js`).
+- The GitHub variable `RULES_MAX_NODES`, if set, overrides the new default.
+### Next
+- Done: `lists` is live since 26 Dec 2026 12:52 UTC (756be312, 252,075 B, 3,925 B free).
+
+## /stock/ said "Closed." to a signed-in owner (26 Dec 2026, sw v529)
+### Decisions
+- Cause: hide and show while the page still starts (`me` = null) ran `allowed()`, which took null for "signed out" and shut the page; the start then drew the saved rows over it and wiped the message.
+- `allowed()` shuts nothing while `me` is null; the start looks at the gate itself. `me` is now set before the first saved row is drawn, so a lock or sign-out flag from another tab shuts the page also in that moment.
+- `hideRows()` also resets `held`: with the page scrolled down, the emptied list jumped to the top, the scroll listener drew again and wiped the reason under "Closed.".
+### Files touched
+- stock/app.js (+ version numbers in stock/index.html, stock/sw.js), sw.js, tests/stock-page.test.js (start of the page on a stand-in screen).
+### Gotchas
+- Not from this page's gate, was there before: a sign-out in the app in the same moment as /stock/ opens (about 100 to 150 ms, bench only) can be undone: the kept user is on the device again and the app is signed in again. Probably Firebase writing back the user it had just read (hypothesis, unverified). Not repaired.
+
+## Merge of origin/main a635ade4 (PR 230, Money in Inventory Intel) into New PO and Suggested POs (26 Dec 2026, branch claude/project-thread-gv9usw, sw v536)
+- Conflicts only in index.html and sw.js: main's stock-money files load after js/stock-plan.js, then ours. `CACHE_VERSION` v532 + v535 -> v536; css/main.css and js/shopify.js (changed on both sides) have new tags (`20261226pos...`), js/auth.js and js/stock-plan.js keep main's.
+- Money counts no PO itself: it takes the plan of `stkPlanNow()`, so samples stay out through `_siPoClean`.
+- Checked on the 25 Dec snapshot (test copy): Suggested POs = the plan's now, small and next: 138 products, 8,310 pieces, no difference.
+- Open, wording only: a sample in "Every PO of this product" (js/stock-plan.js `_stkpPoSays`) reads "Not counted: it has no number of pieces"; it is rightly not counted.
+
+## HR collections in the nightly backup (26 Dec 2026, branch claude/hrm-backup-coverage)
+### Goal
+- The nightly export covers every HR collection, not only payroll_runs and payslips.
+### Decisions
+- `HRM_COLLECTIONS` (netlify/lib/hrm-firestore.js) = the same 33 as js/hrm-db.js and the portal's hrmDb.ts (it had 25: the 8 no function touches were missing).
+- `MA_BACKUP_COLLECTIONS` = 27 books and feeders + `HRM_COLLECTIONS` = 60 (was 29). Never type an HR name in ma-backup.js.
+### Files touched
+- netlify/lib/hrm-firestore.js, netlify/functions/ma-backup.js, tests/hrm-db-netlify.test.js, docs/claude/master-accounts.md, MASTER_ACCOUNTS_PLAN.md. No served file, so no CACHE_VERSION bump.
+### Gotchas
+- Firestore takes at most 100 collection ids per export (quotas page) and refuses a repeated one. A subcollection is exported only if its own id is listed.
+- With HRM_DB=1 the documents and size on the ma_backups row count the default export only (as before), so HR is not in those figures.
+- tools/migrations/hrm-second-db.js copies 22 collections and assumes the 8 start empty in hrm-db; the notes above list live rules for them, so check for live documents before the cutover (PR 202).
+### Next
+- Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
+- PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).

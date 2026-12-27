@@ -173,6 +173,23 @@ describe('advance edit: the store and the screen', () => {
 })
 
 describe('loan edit', () => {
+  it('owner terms edit: installment, months and balance change; amount, total and history never', () => {
+    expect(LE.loanEditKind({ status: 'active' }, true)).toBe('terms')
+    expect(LE.loanEditKind({ status: 'paused' }, true)).toBe('terms')
+    expect(LE.loanEditKind({ status: 'completed' }, true)).toBeNull()
+    const live = { monthlyDeduction: 0, calcInstallment: 0, calcMonths: 1, remainingBalance: 50000, totalAmount: 80000, principal: 80000, paymentHistory: [{ a: 1 }] }
+    const r = LE.loanTermsPatch(live, { installment: '5,000', months: '10', balance: '50000' })
+    expect(r).toEqual({ ok: true, patch: { monthlyDeduction: 5000, calcInstallment: 5000, calcMonths: 10 } })
+    expect(LE.loanTermsPatch(live, { installment: '60000', months: '10', balance: '50000' }).ok).toBe(false)
+    expect(LE.loanTermsPatch(live, { installment: '5000', months: '61', balance: '50000' }).ok).toBe(false)
+    expect(LE.loanTermsPatch(live, { installment: '5000', months: '10', balance: '0' }).ok).toBe(false)
+    // a calculated loan: what is owed cannot go above its total
+    expect(LE.loanTermsPatch({ ...live, calcInstallment: 1, gradeAtApproval: 'P1' }, { installment: '1', months: '1', balance: '80001' }).ok).toBe(false)
+    // a legacy loan keeps its shape: only the installment and balance are written, and 0 installment is allowed
+    const leg = { monthlyDeduction: 0, remainingBalance: 50000, totalAmount: 50000 }
+    expect(LE.loanTermsPatch(leg, { installment: '0', months: '', balance: '30000' })).toEqual({ ok: true, patch: { remainingBalance: 30000 } })
+    expect(LE.loanTermsPatch(leg, { installment: '4000', months: '', balance: '50000' })).toEqual({ ok: true, patch: { monthlyDeduction: 4000 } })
+  })
   it('loanEditKind: pending calculated = figures, pending legacy / active / paused = text, the rest locked', () => {
     const calc = { principal: 1000, calcMonths: 2, calcInstallment: 500, gradeAtApproval: 'P1' }
     expect(LE.loanEditKind({ status: 'pending', ...calc })).toBe('figures')
@@ -184,18 +201,85 @@ describe('loan edit', () => {
     expect(LE.loanFiguresChanged({ principal: 36000, calcMonths: 6 }, '30000', '6')).toBe(true)
     expect(LE.loanFiguresChanged({ principal: 36000, calcMonths: 6 }, '36000', null)).toBe(true)
   })
-  it('Mustafa edits an ACTIVE loan: only the reason and notes; figures, balance, history and the employee are untouched', async () => {
+  it('Mustafa edits an ACTIVE loan (terms edit on, 27 Dec): with the figures left as they are only the reason and notes change; balance, history and the employee are untouched', async () => {
     const f = p6()
     await boot({ role: 'manager', path: '/home', adapter: f })
     const s = useLoansStore()
     await s.load()
     const before = { ...f.peek('loans', 'ln1')! }
-    const r = await s.edit('ln1', { amount: '999999', months: '3', reason: 'Surgery', note: 'receipt seen' })
+    const r = await s.edit('ln1', { amount: '999999', installment: String(before.monthlyDeduction), months: String(before.calcMonths), balance: String(before.remainingBalance), reason: 'Surgery', note: 'receipt seen' })
     expect(r).toEqual({ ok: true, message: 'Loan updated.' })
     const after = f.peek('loans', 'ln1')!
     expect(after).toMatchObject({ reason: 'Surgery', notes: 'receipt seen', editedBy: 'mustafa', status: 'active' })
     for (const k of ['principal', 'totalAmount', 'remainingBalance', 'monthlyDeduction', 'calcInstallment', 'calcMonths', 'totalMonths', 'paymentHistory', 'startMonth', 'endMonth', 'approvedAt']) expect(after[k]).toEqual(before[k])
     expect(writes(f, 'employees')).toHaveLength(0)
+  })
+  it('an OWNER edits an ACTIVE loan: installment and balance move, the person figures follow, total and history stay, a bad value writes nothing', async () => {
+    const f = p6()
+    await boot({ role: 'owner', path: '/home', adapter: f })
+    const s = useLoansStore()
+    await s.load()
+    const before = { ...f.peek('loans', 'ln1')! }
+    const emp0 = { ...f.peek('employees', before.employeeId as string)! }
+    const left = Number(before.remainingBalance)
+    // refused: more than the total, an installment above the balance
+    expect((await s.edit('ln1', { installment: '1000', months: String(before.calcMonths), balance: String(Number(before.totalAmount) + 1) })).ok).toBe(false)
+    expect((await s.edit('ln1', { installment: String(left + 1), months: String(before.calcMonths), balance: String(left) })).ok).toBe(false)
+    expect(f.peek('loans', 'ln1')).toEqual(before)
+    const r = await s.edit('ln1', { installment: '777', months: '9', balance: String(left - 1000), reason: before.reason, note: before.notes })
+    expect(r.ok, r.message).toBe(true)
+    const after = f.peek('loans', 'ln1')!
+    expect(after).toMatchObject({ monthlyDeduction: 777, calcInstallment: 777, calcMonths: 9, remainingBalance: left - 1000, editedBy: expect.any(String) })
+    for (const k of ['principal', 'totalAmount', 'paymentHistory', 'status']) expect(after[k]).toEqual(before[k])
+    expect((after.termsHistory as unknown[]).length).toBe(1)
+    const emp1 = f.peek('employees', before.employeeId as string)!
+    expect(emp1.loanBalance).toBe(Number(emp0.loanBalance) - 1000)
+    expect(emp1.loanMonthlyDeduction).toBe(777)
+    expect(writes(f, 'payslips')).toHaveLength(0)
+  })
+  it('SCREEN after an owner edit and a reload: total months, progress and balance follow; an old opening-balance loan keeps its shape and its slip uses the new figures', async () => {
+    const f = p6()
+    const legacy = { id: 'lnL', employeeId: 'EMP-0044', employeeName: 'Omar Farooq', status: 'active', reason: 'Opening balance', totalAmount: 50000, remainingBalance: 50000, monthlyDeduction: 0, totalMonths: 1, paymentHistory: [], notes: '', approvedAt: 1, approvedBy: 'AFNAN' }
+    await f.set('loans', 'lnL', legacy, { merge: false })
+    await f.set('employees', 'EMP-0044', { ...f.peek('employees', 'EMP-0044')!, loanBalance: 50000, loanMonthlyDeduction: 0 }, { merge: false })
+    await boot({ role: 'owner', path: '/loans', adapter: f })
+    await settle()
+    q('[data-loan=ln1] [data-act=edit]')!.click()
+    await settle()
+    await type('#nl-mon', '9')
+    await type('#nl-bal', '45000')
+    q('[data-testid=loan-go]')!.click()
+    await settle()
+    expect(f.peek('loans', 'ln1')).toMatchObject({ calcMonths: 9, remainingBalance: 45000 })
+    // reload: a fresh app over the same stored data
+    await boot({ role: 'owner', path: '/loans', adapter: f })
+    await settle()
+    expect(q('[data-loan=ln1]')!.textContent).toContain('0 of 9 months')
+    expect(q('[data-loan=ln1]')!.textContent).toContain('45,000')
+    // the old opening-balance loan: no months box, installment 0 -> 4000, balance down, the person follows
+    q('[data-loan=lnL] [data-act=edit]')!.click()
+    await settle()
+    expect(q('#nl-mon')).toBeNull()
+    await type('#nl-inst', '4000')
+    await type('#nl-bal', '30000')
+    q('[data-testid=loan-go]')!.click()
+    await settle()
+    expect(f.peek('loans', 'lnL')).toMatchObject({ monthlyDeduction: 4000, remainingBalance: 30000, totalAmount: 50000, totalMonths: 1 })
+    expect(f.peek('loans', 'lnL')!.calcMonths).toBeUndefined()
+    expect(f.peek('employees', 'EMP-0044')).toMatchObject({ loanBalance: 30000, loanMonthlyDeduction: 4000 })
+    expect(LE.loanTermsPatch(f.peek('loans', 'lnL')!, { installment: '4000', months: '', balance: '30000' })).toEqual({ ok: true, patch: {} })
+  })
+  it('Mustafa (manager) corrects installment and balance of an active loan', async () => {
+    const f = p6()
+    await boot({ role: 'manager', path: '/home', adapter: f })
+    const s = useLoansStore()
+    await s.load()
+    const before = { ...f.peek('loans', 'ln1')! }
+    const r = await s.edit('ln1', { installment: '5000', months: String(before.calcMonths), balance: String(Number(before.remainingBalance) - 4000), reason: before.reason, note: before.notes })
+    expect(r.ok, r.message).toBe(true)
+    expect(f.peek('loans', 'ln1')).toMatchObject({ monthlyDeduction: 5000, calcInstallment: 5000, remainingBalance: Number(before.remainingBalance) - 4000, editedBy: 'mustafa' })
+    for (const k of ['principal', 'totalAmount', 'paymentHistory', 'status']) expect(f.peek('loans', 'ln1')![k]).toEqual(before[k])
+    expect(f.peek('employees', before.employeeId as string)).toMatchObject({ loanMonthlyDeduction: 5000 })
   })
   it('Mustafa edits a PENDING request: amount and months are worked out again by the policy, it stays pending, no employee write', async () => {
     const f = p6()
@@ -217,7 +301,8 @@ describe('loan edit', () => {
     await boot({ role: 'manager', path: '/home', adapter: f })
     const s = useLoansStore()
     await s.load()
-    await s.edit('ln1', { reason: 'Surgery', note: 'receipt seen' })
+    const l1 = f.peek('loans', 'ln1')!
+    await s.edit('ln1', { installment: String(l1.monthlyDeduction), months: String(l1.calcMonths), balance: String(l1.remainingBalance), reason: 'Surgery', note: 'receipt seen' })
     await s.edit('ln2', { amount: '30000', months: '5', reason: 'Dental', note: 'smaller amount agreed' })
     const w = writes(f, 'loans')
     expect(w).toHaveLength(2)
@@ -246,7 +331,7 @@ describe('loan edit', () => {
     q('[data-loan=ln1] [data-act=edit]')!.click()
     await settle()
     expect(q('#nl-amt')).toBeNull()
-    expect(q('[data-testid=edit-hint]')!.textContent).toContain('locked')
+    expect(q('[data-testid=edit-hint]')!.textContent).toContain('Past payments')
     await type('#nl-why', 'Hospital bill')
     q('[data-testid=loan-go]')!.click()
     await settle()

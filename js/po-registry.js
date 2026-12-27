@@ -45,7 +45,7 @@ function _porSave(){
 }
 function _porUser(){return typeof session!=='undefined'&&session&&typeof session.u==='string'?session.u:'';}
 function _porRole(){return typeof session!=='undefined'&&session?session.role:'';}
-// Faizan (packing, QC Ops) reaches QC through Afloat POs, not this registry (owner, Oct 2026: yes to the default).
+// Faizan (packing, QC Ops) reaches QC through the QC Department, not this registry (owner, Oct 2026: yes to the default).
 function porRestricted(){return _porRole()==='packing';}
 function _porCanSide(){try{return typeof phCanSee==='function'&&phCanSee()===true;}catch(e){return false;}}
 
@@ -88,7 +88,7 @@ function porBuild(now){
   return porModel(pos,idx,{now:typeof now==='number'?now:Date.now(),stuckDays:S.stuckDays,noFabricDays:S.noFabricDays,flowSettings:_porFlowSettings()});
 }
 
-/* ── the picture (the Afloat module's chain, never a copy) ───────────── */
+/* ── the picture (same order as the QC screens' chain, never a copy) ───────────── */
 function _porImgSafe(u){const s=String(u==null?'':u).trim();return/^https:\/\/[^\s"'<>]+$/.test(s)?s:'';}
 function porImageHTML(po,size){
   const P=po||{};
@@ -173,6 +173,9 @@ function _porBadges(f){
   if(f.mark&&f.mark.hold)out.push('<span class="por-badge por-b-hold" title="'+_porEsc(f.mark.hold.reason||'on hold')+'">⏸ On hold</span>');
   if(f.mark&&f.mark.priority==='urgent')out.push('<span class="por-badge por-b-urgent">‼ Urgent</span>');
   else if(f.mark&&f.mark.priority==='high')out.push('<span class="por-badge por-b-high">▲ High</span>');
+  const fl=typeof poFlowFloor==='function'?poFlowFloor(f.po):{};   // what New PO wrote. A manager's own mark wins
+  if(fl.priority&&!(f.mark&&f.mark.priority))out.push(fl.priority==='urgent'?'<span class="por-badge por-b-urgent">‼ Urgent</span>':'<span class="por-badge por-b-high">▲ High</span>');
+  if(fl.sample)out.push('<span class="por-badge por-b-high">Sample</span>');
   if(f.qtyMismatch)out.push('<span class="por-badge por-b-warn">qty ≠ sizes ('+_porNum(f.ordered)+' / '+_porNum(f.sizesSum)+')</span>');
   if(f.damageFlagged)out.push('<span class="por-badge por-b-urgent">⚠ Loss</span>');
   return out.join('');
@@ -321,7 +324,7 @@ function _porBodyInner(){
 }
 // The Orders body (js/pos.js renderRegistry hands it over). Never deletes, never writes.
 function porRegistryHTML(){
-  if(porRestricted())return'<div class="por-empty" data-por-restricted="1">The PO Registry is not on your account. Your POs are in <b>Production Ops ▸ Afloat POs</b>.</div>';
+  if(porRestricted())return'<div class="por-empty" data-por-restricted="1">The PO Registry is not on your account. Your POs are in the <b>QC Department</b>.</div>';
   _porRestore();
   if(_porPosState()==='ok')setTimeout(_porSideEnsure,0);
   return'<div class="por-wrap" id="por-body">'+_porBodyInner()+'</div>';
@@ -479,7 +482,7 @@ function _porTimelineHTML(po,f){
   const bl=B.state==='ok'?B.rows.length+' bundles, '+B.rows.filter(function(b){return b&&b.stitchingDone===true;}).length+' stitched':B.state==='error'?'bundles: could not be read':B.state==='loading'?'reading bundles…':'';
   items.push(_porTlItem(stateOf('stitching'),'Stitching',[_porStageBy(po,'stitching'),f.stage==='stitching'||past('stitching')?bl:''],_porStageActions(po,'stitching')));
   items.push(_porTlItem(stateOf('printing'),'Printing',[_porStageBy(po,'printing')],_porStageActions(po,'printing')));
-  items.push(_porTlItem(stateOf('washing'),'Washing',[_porStageBy(po,'washing')],_porStageActions(po,'washing')));
+  items.push(_porTlItem(stateOf('washing'),porDye(po,'Washing'),[_porStageBy(po,'washing')],_porStageActions(po,'washing')));
   items.push(_porTlItem(stateOf('qc'),'Final QC',[_porStageBy(po,'qc'),f.received!==null?'received '+f.received+(f.cut!==null?' of '+f.cut:''):''],_porStageActions(po,'qc')));
   if(f.stage==='cancelled')items.push(_porTlItem('bad','Cancelled',[f.age.words,f.cancelled&&f.cancelled.by?'by '+f.cancelled.by:'',f.cancelled&&f.cancelled.reason?'reason: '+f.cancelled.reason:'']));
   else items.push(_porTlItem(done?'done':'todo','Completed',[done?f.age.words:'']));
@@ -655,13 +658,14 @@ function _porConsumeLink(){
   return true;
 }
 if(typeof window!=='undefined'){
-  window.porExportXlsx=function(){
+  window.porExportXlsx=async function(){
     const rows=_porCurrentRows();
     if(!rows.length){if(typeof showToast==='function')showToast('Nothing to export.',true);return false;}
-    if(typeof XLSX==='undefined'){if(typeof showToast==='function')showToast('The spreadsheet library did not load — refresh and try again.',true);return false;}
-    const ws=XLSX.utils.aoa_to_sheet([POR_EXPORT_HEAD.slice()].concat(porExportRows(rows)));
+    const aoa=[POR_EXPORT_HEAD.slice()].concat(porExportRows(rows)),name=_porExportName()+'.xlsx';
+    if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){if(typeof showToast==='function')showToast('The spreadsheet library did not load — refresh and try again.',true);return false;}
+    const ws=XLSX.utils.aoa_to_sheet(aoa);
     const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'PO Registry');
-    XLSX.writeFile(wb,_porExportName()+'.xlsx');
+    XLSX.writeFile(wb,name);
     return true;
   };
   window.porExportPdf=function(){

@@ -1,9 +1,9 @@
 /* ─────────────────────────────────────────────────────────────────────────
    PO job copies (Oct 2026) — po.jobCopies = {embroidery,printing,washing}.
-   Drives the REAL js/pos.js create form (renderPOCreate), the edit path
-   (window.savePOEdit) and the two renderers; asserts the stored shape (all
-   three keys, real booleans), the all-unticked default and that an older PO
-   with no field reads as all false. Not seen on a real screen.
+   Drives the REAL js/pos.js edit path (window.savePOEdit) and the two
+   renderers; asserts the stored shape (all three keys, real booleans) and
+   that an older PO with no field reads as all false. New PO writes the same
+   shape: tests/po-new.test.js. Not seen on a real screen.
    ───────────────────────────────────────────────────────────────────────── */
 'use strict';
 const {loadApp,suite}=require('./harness');
@@ -14,7 +14,7 @@ function app(extra){
     allPOs:[],allPasses:[],allReturns:[],allFabricIn:[],
     allGPEditRequests:[],allFabricInventory:[],allFabricMovements:[],
     STAGE_KEYS:['cutting','bundling'],
-    PO_STATUS:{RESERVED:'reserved'},poImages:{front:null,back:null},editingPO:null,_poEmbellishment:null,session:{uid:'u1',name:'Afnan',u:'afnan',role:'owner',canPO:true},
+    PO_STATUS:{RESERVED:'reserved'},editingPO:null,session:{uid:'u1',name:'Afnan',u:'afnan',role:'owner',canPO:true},
     loadData:async()=>{},
     _gpEsc:s=>String(s)
   },extra||{})});
@@ -27,12 +27,6 @@ const ticked=(html,k)=>new RegExp('id="po-jc-'+k+'" checked').test(html);
 module.exports=async function(){
   const s=suite('po-jobcopies');
 
-  s.section('create: the form offers the three boxes, none pre-ticked (the stored shape is held by tests/po-create-draft.test.js)');
-  {
-    const html=app({poCanCreateNow:()=>true,poFlowIsPc:()=>true}).run('renderPOCreate()');   // Phase 4: the form is for the creators on a PC
-    s.ok('the create form offers all three checkboxes',KEYS.every(k=>html.indexOf('id="po-jc-'+k+'"')>=0));
-    s.ok('none is pre-ticked on a new PO',KEYS.every(k=>!ticked(html,k)));
-  }
   s.section('legacy PO reads as all false');
   {
     const a=app();

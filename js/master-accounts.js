@@ -3559,8 +3559,8 @@ window.maDocPdf=function(dt,id){
 };
 
 /* ═══ Excel — every table, the filters in the filename ═══════════════════ */
-function _maXlsx(name,sheets){
-  if(typeof XLSX==='undefined'||!XLSX.utils){_maToast('Excel is not available in this build.');return false;}
+async function _maXlsx(name,sheets){
+  if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){_maToast('Excel is not available in this build.');return false;}
   const wb=XLSX.utils.book_new();
   sheets.forEach(sh=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(sh.rows),String(sh.name).slice(0,31)));
   XLSX.writeFile(wb,name.replace(/[^A-Za-z0-9_.\-]+/g,'-')+'.xlsx');
@@ -4157,7 +4157,7 @@ window.maDownloadBooks=async function(){
     const name='groovy-books_'+maDay(t)+'_'+maPad(t.getHours())+maPad(t.getMinutes());
     const okJson=_maSaveFile(name+'.json',JSON.stringify(maBooksJson({cols,failed,at,by:session.u}),null,1),'application/json');
     let okXlsx=false;
-    if(typeof XLSX!=='undefined'&&XLSX&&XLSX.utils){
+    if(typeof XLSX!=='undefined'||await gvLib('xlsx').catch(()=>null)){
       try{
         const wb=XLSX.utils.book_new();
         maBooksSheets({cols,failed,at,by:session.u,byName:session.name||session.u,when:_maWhen}).forEach(sh=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(sh.rows),String(sh.name).slice(0,31)));

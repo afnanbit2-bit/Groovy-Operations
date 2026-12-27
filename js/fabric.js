@@ -2082,7 +2082,7 @@ window._fabRegSaveEdit=async function(gpId){
   if(typeof loadData==='function')await loadData();
   window.switchFabTab('registry');
 };
-window.fabExportIssueRegistry=function(){
+window.fabExportIssueRegistry=async function(){
   // Exports WHAT IS ON SCREEN, filters included — a date filter you then have
   // to re-apply in Excel would defeat the point of picking one.
   const issues=_fabRegFiltered();
@@ -2110,8 +2110,8 @@ window.fabExportIssueRegistry=function(){
   const totRowM=totM?['TOTAL (metres)','','','','','','','','','',totM,'m','','','','','','','','','','']:null;
   const[dFrom,dTo]=_fabRegDateBounds();
   const base='fabric-issue-registry'+(dFrom||dTo?`-${dFrom||'start'}_to_${dTo||'latest'}`:'');
-  _fabXlsx([header,...rows,[],tot,...(totRowM?[totRowM]:[])],'Fabric Issues',base);
-  showToast(`Exported ${issues.length} issue${issues.length===1?'':'s'} · ${_fabRegRangeLabel()} ✓`);
+  const done=`Exported ${issues.length} issue${issues.length===1?'':'s'} · ${_fabRegRangeLabel()} ✓`;
+  if(await _fabXlsx([header,...rows,[],tot,...(totRowM?[totRowM]:[])],'Fabric Issues',base))showToast(done);
 };
 
 // ════════════════════════════════════════════════════════════════════════
@@ -3214,11 +3214,12 @@ window.fabLogSearch=function(v){
   window._fabLogTo=setTimeout(()=>{const m=document.getElementById('fab-tab-content');if(m){m.innerHTML=renderFabricLogTab();const i=document.getElementById('fab-log-search');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}}},180);
 };
 
-function _fabXlsx(aoa,sheetName,fileBase){
-  if(typeof XLSX==='undefined'){showToast('Excel library not loaded.',true);return;}
+async function _fabXlsx(aoa,sheetName,fileBase){
+  if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){showToast('Excel library not loaded.',true);return false;}
   const ws=XLSX.utils.aoa_to_sheet(aoa);const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,sheetName);
   XLSX.writeFile(wb,`${fileBase}-${_fabToday()}.xlsx`);
+  return true;
 }
 
 window.fabExportStock=function(){

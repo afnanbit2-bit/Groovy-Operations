@@ -88,7 +88,7 @@ function seed(){
   return cols;
 }
 
-const OWNER_PAGES=['dashboard','po-create','po-registry','gatepass','fabric-inventory','qc-disposition','bstock',
+const OWNER_PAGES=['dashboard','po-suggest','po-create','po-registry','gatepass','fabric-inventory','qc-disposition','bstock',
   'fulfillment','activity','monitor','users','bug-tracker','profile','creative-hub','notes','boards-all',
   'store-dashboard','store-inventory','store-receive','store-issue','store-templates','store-log',
   'store-analytics','acct-ledger','po-issue-list','recipe-directory','printing-jobs','observer-tower',
@@ -100,7 +100,8 @@ const JOBS=[
   {id:'owner-light',user:'afnan',theme:'light',pages:OWNER_PAGES},
   {id:'owner-dark',user:'afnan',theme:'dark',pages:['','dashboard','po-registry','notes','boards-all']},
   {id:'worker',user:'abbas',theme:'light',pages:['','gatepass','me']},
-  {id:'store',user:'raees',theme:'light',pages:['','store-inventory','acct-ledger','store-receive']}
+  {id:'store',user:'raees',theme:'light',pages:['','store-inventory','acct-ledger','store-receive']},
+  {id:'owner-pc',user:'mustafa',theme:'light',w:1440,pages:['po-suggest','po-create']}   // a PO is made on a PC: a phone only says so. The filled screens: tests/e2e/po-*.e2e.js
 ];
 
 
@@ -145,7 +146,7 @@ function appPage(job){
   return idx.replace('<head>','<head>'+pre).replace('</body>','<script src="/tests/vendor/axe-core-4.13.0.min.js"></script><script>('+DRIVE+')();</script></body>');
 }
 function framePage(job){
-  return '<!doctype html><html><body style="margin:0"><iframe src="/__app/'+job.id+'" style="width:390px;height:844px;border:0"></iframe>'
+  return '<!doctype html><html><body style="margin:0"><iframe src="/__app/'+job.id+'" style="width:'+(job.w||390)+'px;height:844px;border:0"></iframe>'
     +'<pre id="__out">running</pre></body></html>';
 }
 

@@ -188,8 +188,8 @@ open work, not something already done.
 ## Running locally
 
 The app is now multi-file (`index.html` shell + `/css/main.css` + the
-`/js/*.js` scripts), but there is still **no build step** — the files are
-served as-is. `python -m http.server` from the repo root still works
+`/js/*.js` scripts), but there is still **no build step** — locally the files are
+served as-is (only Netlify shrinks whitespace at deploy, `scripts/minify-site.mjs`). `python -m http.server` from the repo root still works
 exactly as before; open `http://localhost:8000/` (serving from the repo
 root is required so the absolute `/css/...` and `/js/...` paths resolve).
 The Firebase config in `index.html` points at the live `groovy-gatepass`
@@ -204,6 +204,7 @@ are NOT — they mutate live data.
 `js/shopify.js` block "ONE section list". The page has four top-level sections, **Today** (the old Overview), **Needs Attention**, **Articles** (the Article Explorer with its Overview / Portfolio / Search / Compare sub-tabs, unchanged) and **SKU Table**.
 
 - **One constant, `_SI_SECTIONS`** = `[{id,label,render,badge?}]`; the tab bar, `_siRenderSection` and `_siSecResolve` all read it, so a side bar or freshness line plugs in there. Ids changed: `overview`->`today`, `explorer`->`articles`; `attention` and `skutable` are unchanged.
+- (v531: the sub-views Advanced and Type & season are gone; only Weekly Close and Ignored are left.)
 - **Weekly Close, Ignored and Advanced are kept, not dropped**: they are sub-views of Today (`_SI_SUBVIEWS`, `_siSub`), reached from a small button bar under the tabs (the Ignored count sits on its button). Pressing the active one returns to Today. This placement is a call, not an instruction: change it if Afnan wants them elsewhere.
 - **Old ids still resolve** (`_siSecResolve`, one function; `_siSecId` is its section half): `overview`/`explorer` via `_SI_LEGACY_IDS`, `weekly`/`ignored`/`advanced` -> Today + that sub-view, anything unknown or empty -> Today. Used by both `renderShopifyDashboard` and `_siSwitchTab`.
 - **Landing, not a gate**: `_SI_LANDING` (one place): raees -> Needs Attention, afnan and mustafa -> Today, daniyal and sami -> Articles, everyone else -> Today. Applied once per page load in `renderShopifyDashboard` (`_siLandDone`), and skipped if a tab or deep link was already used (`_siSecTouched`, set by `_siSwitchTab` and the Ignored -> Explorer jump). The last-used section is kept by `_siSection` itself. Lookup is `hasOwnProperty`, so `constructor` is not a username.

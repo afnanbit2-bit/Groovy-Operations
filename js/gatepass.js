@@ -777,7 +777,7 @@ window.gpRegSearch=function(v){_gpRegQ=v||'';_gpRegPage=1;clearTimeout(_gpRegTo2
 window.gpRegSet=function(k,v){if(k==='type')_gpRegType=v;else if(k==='reason')_gpRegReason=v;else if(k==='issuer')_gpRegIssuer=v;else if(k==='from')_gpRegFrom=v;else if(k==='to')_gpRegTo=v;else if(k==='per')_gpRegPer=parseInt(v)||25;_gpRegPage=1;_gpRegRender();};
 window.gpRegGoto=function(n){_gpRegPage=Math.max(1,n);_gpRegRender();};
 window.gpRegClear=function(){_gpRegQ='';_gpRegType='all';_gpRegReason='all';_gpRegIssuer='all';_gpRegFrom='';_gpRegTo='';_gpRegPage=1;const el=document.getElementById('gp-pane-registry')||document.getElementById('gp-tab-content');if(el){el.innerHTML=renderGPRegistry();_gpRegRender();}};
-window.gpRegExport=function(){
+window.gpRegExport=async function(){
   const rows=_gpRegFiltered();
   if(!rows.length){showToast('Nothing to export.',true);return;}
   const header=['Date','Time','GP','Type','Reason','Article','Spec','PO','Destination','Qty','Unit','Rolls','Boras','Expected back','Return status','Issued by','Status'];
@@ -788,9 +788,7 @@ window.gpRegExport=function(){
     const retSt=p.expectReturn?_gpReturnStatus(p):(p.returnStatus||'');
     return [p.date||'',p.time||'',p.id||'',p.gpType||'garments',GP_REASON_LABEL[p.gpReason]||p.gpReason||'',p.article||'',p.spec||'',p.poId||'',p.dest||'',qty,unit,p.rollsCount||'',p.boras||'',p.expectedBack||'',retSt,p.issuer||p.name||'',p.voided?'Void: '+(p.voided.reason||''):''];
   })];
-  if(typeof _fabXlsx==='function')_fabXlsx(aoa,'Gate Passes','gate-pass-registry');
-  else{const ws=XLSX.utils.aoa_to_sheet(aoa);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Gate Passes');XLSX.writeFile(wb,'gate-pass-registry.xlsx');}
-  showToast('Exported ✓');
+  if(await _fabXlsx(aoa,'Gate Passes','gate-pass-registry'))showToast('Exported ✓');
 };
 window.setDest=function(v){document.getElementById('gp-dest').value=v;};
 // Garments go out in BUNDLES (like cutting): per size, one number per bundle
@@ -2649,7 +2647,7 @@ function _gpSaleAccountLabel(key){
   const m={cash:'Cash',mcb:'MCB',groovymcb:'GROOVY MCB',ubl:'UBL'};
   return m[k]||k;
 }
-window.generateGPPdf=function(gpId){
+window.generateGPPdf=async function(gpId){
   const gp=allPasses.find(p=>p.id===gpId);if(!gp){showToast('Gate pass not found.',true);return;}
   if(gp.voided){showToast(gpId+' was removed (void) and is not printed, so a removed pass cannot be mistaken for a valid one.',true);return;}   // Stage 3
   if(window.__usePrintEngine&&typeof window.printDocument==='function'){
@@ -2662,6 +2660,7 @@ window.generateGPPdf=function(gpId){
       urduLevel:'none'
     },typeof gpxPdfExtras==='function'?gpxPdfExtras(gp):{})});   // Stage 10: {} unless a settings owner switched an extra on
   }
+  if(!window.jspdf&&!await gvLib('jspdf').catch(()=>null))return showToast('PDF library not loaded yet, retry in a moment.',true);
   const{jsPDF}=window.jspdf;const pdf=new jsPDF({unit:'mm',format:'a4'});
   const W=210,M=14;let y=18;
   // Header
@@ -2726,7 +2725,7 @@ window.generateGPPdf=function(gpId){
 };
 
 // ── PDF: Vendor Job Sheet (embroidery / sublimation outsourced jobs) ──
-window.generateJobSheetPDF=function(jobId){
+window.generateJobSheetPDF=async function(jobId){
   const j=allPrintingJobs.find(x=>x._id===jobId);
   if(!j){showToast('Job not found.',true);return;}
   const recipe=_embJobRecipe(j);
@@ -2740,6 +2739,7 @@ window.generateJobSheetPDF=function(jobId){
       bodyHtml:`<p>Article: ${j.articleCode||'—'} ${j.articleName||''}</p><p>Job Type: ${meta.label}</p><p>Total Qty: ${j.totalQty||0} pcs</p><p>Tier: ${j.complexityTier||'—'}</p><p>Vendor: ${j.vendorName||'—'}</p><p>Priority: ${(j.priority||'normal').toUpperCase()}</p>`
     }});
   }
+  if(!window.jspdf&&!await gvLib('jspdf').catch(()=>null))return showToast('PDF library not loaded yet, retry in a moment.',true);
   const{jsPDF}=window.jspdf;const pdf=new jsPDF({unit:'mm',format:'a4'});
   const W=210,M=14;let y=18;
   // Header

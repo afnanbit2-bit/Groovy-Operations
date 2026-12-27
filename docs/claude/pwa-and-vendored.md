@@ -2,7 +2,7 @@
 
 ## PWA / offline caching
 
-The app is an installable PWA. No build step, no framework — just
+The app is an installable PWA. No build step (one deploy-only shrink step, below), no framework — just
 `manifest.json`, `sw.js`, and a registration snippet in each HTML page.
 
 ### Bump `CACHE_VERSION` on every deploy that changes HTML/CSS/JS
@@ -91,6 +91,33 @@ Three places, or it breaks offline:
 2. the `PRECACHE_URLS` array in `sw.js`
 3. bump `CACHE_VERSION`
 
+### How the worker fills its cache (26 Dec 2026)
+
+`install` reads `/index.html`, takes the exact `?v=` addresses the page loads, and fetches each precached file from that
+address with `cache:'no-cache'`, storing it under the plain path. The server is asked about every file (Netlify answers 304
+to a matching ETag), so nothing stale can be stored, but only files that changed are downloaded: a first visit no longer
+loads everything twice, and an update downloads only the changed files. Before: `cache:'reload'` on the plain addresses.
+The `?v=` matters: `/js/hrm.js` and `/js/hrm.js?v=…` are two entries in the browser's HTTP cache. `index.html` unreadable
+= plain addresses; one file failing never fails the install. `tests/sw-first-fill.test.js`.
+
+### Deploy-only shrink step (26 Dec 2026)
+
+The repo and a local run are unchanged: no build. On Netlify only, after the portal build, `scripts/minify-site.mjs` takes
+comments and spaces out of the main app's `js/*.js` and `css/*.css` in the deploy checkout, using the esbuild
+`hrm-portal` installs anyway. Not touched: `assets/vendor`, `hrm/`, `stock/`, `sw.js`, the HTML files.
+
+- **Whitespace only** (no renaming, no syntax rewrite). gzip of own js + css: 2.86 MB -> 2.03 MB. Renaming local names
+  would save another 4 % and make stack traces unreadable: left out.
+- **Cannot break a deploy:** each result is parsed and its top-level names compared with the original's; anything unsure
+  is served as it is, with a `!!! minify-site` line in the deploy log. It writes to a temporary file, then renames.
+- **Finding an error line:** reports carry `file:line` of the SERVED file (lines of about 500 characters). The browser's
+  developer tools show the original through `/js/<file>.js.map`; or `node scripts/minify-site.mjs --out /tmp/site` in the
+  same commit (after `npm ci` in `hrm-portal/`) gives the same served file. Maps are not precached and nobody else
+  downloads them.
+- Refuses to run in place unless `NETLIFY=true`. To test a minified site: `--out <dir>`, then serve that folder.
+- `netlify/lib/ma-server.js` requires `js/ma-core.js`, so the functions bundle the shrunk file: same exports (compared).
+- `tests/site-minify.test.js`. `CACHE_VERSION` rules are unchanged: they follow the repo's files.
+
 ### How the fetch handler routes
 
 - **Cache-first** — same-origin `/`, `*.html`, `/css/*`, `/js/*`,
@@ -101,7 +128,7 @@ Three places, or it breaks offline:
   include the jsPDF / SheetJS / JsBarcode CDN scripts, which is exactly why
   PDF and Excel export silently failed offline; they are vendored now and
   precached like any other asset.
-- **Never intercepted** — Firebase and Cloudinary's API host, matched by
+- **Never intercepted** — Firebase's data hosts and Cloudinary's API host, matched by
   hostname in `BYPASS_HOSTS` (`firestore.googleapis.com`, `firebaseio.com`,
   `firebaseapp.com`, `googleapis.com` — so every `*.googleapis.com` —
   `google.com`, `gstatic.com`, `api.cloudinary.com`) and passed straight to
@@ -203,6 +230,12 @@ otherwise throw off every fill-ratio calculation above.
 
 ## Vendored libraries (Sept 2026)
 
+*(26 Dec 2026)* The Firebase SDK (10.12.2: app, firestore, auth, database) is vendored too: `index.html` imports
+`/assets/vendor/firebase-<name>-10.12.2.js`, precached and immutable like the rest, so a kept sign-in no longer waits
+for gstatic and opens with no signal. The three service modules import the app file by a relative address: only ONE copy
+of the app module may ever load. No CDN fallback on purpose (a fallback would be a second copy). `gstatic.com` stays in
+`BYPASS_HOSTS` for `color-backfill.html` and `pantone-importer.html`. Provenance and hashes: `assets/vendor/README.md`.
+
 jsPDF, SheetJS and JsBarcode live in **`/assets/vendor`** and are served from
 this origin. They used to load from `cdnjs.cloudflare.com` and
 `cdn.jsdelivr.net`, which cost three things:
@@ -226,11 +259,12 @@ this origin. They used to load from `cdnjs.cloudflare.com` and
 - **The version is in the filename** (`jspdf-2.5.1.umd.min.js`), so the bytes
   at a URL never change: `netlify.toml` serves `/assets/vendor/*` with
   `immutable`, and they carry no `?v=` query string. **An upgrade is a new
-  file plus a changed `<script src>`, never an edit in place.** Add the new
+  file plus a changed address (xlsx and jspdf: `_GV_LIBS` in `js/shared.js`;
+  the others: `index.html`), never an edit in place.** Add the new
   path to `PRECACHE_URLS`, drop the old one, bump `CACHE_VERSION`.
 - Each library ships its licence beside it (`*.LICENSE`) — jsPDF MIT,
   SheetJS Apache-2.0, JsBarcode MIT. `tests/invariants.test.js` fails if one
-  is missing, if a vendored file is not referenced by `index.html`, or if any
+  is missing, if a vendored file is not referenced by `index.html` or `js/shared.js`, or if any
   HTML file grows a `<script src>` pointing at a CDN again.
 - Each tag carries an **`onerror` CDN fallback**. Reaching it means offline
   export is already broken for that visit, so it logs loudly; it exists so a

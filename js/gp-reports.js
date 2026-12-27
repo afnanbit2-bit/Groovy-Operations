@@ -348,8 +348,8 @@ function gprDigestSoon(n) {
 }
 
 /* ═══ Excel ═══════════════════════════════════════════════════════════════════════════════════════════════ */
-function gprXlsx(sheets, fileBase) {            // sheets: [{name, aoa}]
-  if (typeof XLSX === 'undefined') { try { showToast('The Excel library did not load. Reload the page and try again.', true); } catch (e) { /* silent */ } return false; }
+async function gprXlsx(sheets, fileBase) {            // sheets: [{name, aoa}]
+  if (typeof XLSX === 'undefined' && !await gvLib('xlsx').catch(() => null)) { try { showToast('The Excel library did not load. Reload the page and try again.', true); } catch (e) { /* silent */ } return false; }
   const wb = XLSX.utils.book_new();
   sheets.forEach(s => { XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s.aoa), String(s.name).slice(0, 31)); });
   XLSX.writeFile(wb, fileBase + '.xlsx');
@@ -405,46 +405,46 @@ function gprPartyStatement(model, passes, returns, key) {   // {sheets, summary}
   return { name: e.name, sheets: [{ name: 'Summary', aoa: sum }, gprSheetPasses(ps, 'Passes'), gprSheetReturns((returns || []).filter(r => r && ids.has(r.gpNum)), ps, '', '')] };
 }
 
-window.gprExportRegistry = function () {       // replaces the Registry's own export: same rows (what is on screen), range in the name
+window.gprExportRegistry = async function () {       // replaces the Registry's own export: same rows (what is on screen), range in the name
   if (typeof _gpRegFiltered !== 'function') return;
   const rows = _gpRegFiltered();
   if (!rows.length) { showToast('Nothing to export.', true); return; }
   const filt = [['Search', _gpRegQ || ''], ['Type', _gpRegType], ['Reason', _gpRegReason], ['Issued by', _gpRegIssuer], ['From', _gpRegFrom || ''], ['To', _gpRegTo || ''], ['Rows', rows.length], ['Exported on', _gprToday()]];
-  const ok = gprXlsx([gprSheetPasses(rows, 'Gate Passes'), { name: 'Filters', aoa: [['Filter', 'Value']].concat(filt) }], 'gate-pass-registry_' + _gprRangeName(_gpRegFrom, _gpRegTo, rows, p => p.date));
+  const ok = await gprXlsx([gprSheetPasses(rows, 'Gate Passes'), { name: 'Filters', aoa: [['Filter', 'Value']].concat(filt) }], 'gate-pass-registry_' + _gprRangeName(_gpRegFrom, _gpRegTo, rows, p => p.date));
   if (ok) showToast('Exported ' + rows.length + ' passes');
 };
-window.gprExportOutstanding = function () {
+window.gprExportOutstanding = async function () {
   try {
     const m = _gprModel(_gpr.range());
     if (!m.outstanding.totals.passes) { showToast('Nothing is out.', true); return; }
     const out = (typeof allPasses !== 'undefined' ? allPasses : []).filter(p => m.outstanding.ids.indexOf(p.id) >= 0);
-    if (gprXlsx([gprSheetOutstanding(m), gprSheetPasses(out, 'Passes out')], 'gate-pass-outstanding_as-of_' + m.today)) showToast('Exported');
+    if (await gprXlsx([gprSheetOutstanding(m), gprSheetPasses(out, 'Passes out')], 'gate-pass-outstanding_as-of_' + m.today)) showToast('Exported');
   } catch (e) { showToast('Could not export: ' + (e && e.message || e), true); }
 };
-window.gprExportReturns = function () {
+window.gprExportReturns = async function () {
   try {
     const r = _gpr.range();
     const sh = gprSheetReturns(allReturns, allPasses, r.from, r.to);
     if (sh.aoa.length < 2) { showToast('No returns in this range.', true); return; }
-    if (gprXlsx([sh], 'gate-pass-returns_' + _gprRangeName(r.from, r.to, [], () => ''))) showToast('Exported ' + (sh.aoa.length - 1) + ' returns');
+    if (await gprXlsx([sh], 'gate-pass-returns_' + _gprRangeName(r.from, r.to, [], () => ''))) showToast('Exported ' + (sh.aoa.length - 1) + ' returns');
   } catch (e) { showToast('Could not export: ' + (e && e.message || e), true); }
 };
-window.gprExportPasses = function () {
+window.gprExportPasses = async function () {
   try {
     const r = _gpr.range();
     const list = allPasses.filter(p => p && p.date && p.date >= r.from && p.date <= r.to).sort((a, b) => (a.date || '').localeCompare(b.date || '') || String(a.id).localeCompare(String(b.id)));
     if (!list.length) { showToast('No passes in this range.', true); return; }
-    if (gprXlsx([gprSheetPasses(list, 'Passes'), gprSheetReturns(allReturns, list, '', '')], 'gate-pass-passes_' + _gprRangeName(r.from, r.to, [], () => ''))) showToast('Exported ' + list.length + ' passes');
+    if (await gprXlsx([gprSheetPasses(list, 'Passes'), gprSheetReturns(allReturns, list, '', '')], 'gate-pass-passes_' + _gprRangeName(r.from, r.to, [], () => ''))) showToast('Exported ' + list.length + ' passes');
   } catch (e) { showToast('Could not export: ' + (e && e.message || e), true); }
 };
-window.gprExportParty = function () {
+window.gprExportParty = async function () {
   try {
     const key = _gpr.party;
     if (!key) { showToast('Choose a party first.', true); return; }
     const m = _gprModel(_gpr.range());
     const st = gprPartyStatement(m, allPasses, allReturns, key);
     if (!st) { showToast('That party has no passes.', true); return; }
-    if (gprXlsx(st.sheets, 'gate-pass-party_' + (key || 'party') + '_as-of_' + m.today)) showToast('Exported');
+    if (await gprXlsx(st.sheets, 'gate-pass-party_' + (key || 'party') + '_as-of_' + m.today)) showToast('Exported');
   } catch (e) { showToast('Could not export: ' + (e && e.message || e), true); }
 };
 

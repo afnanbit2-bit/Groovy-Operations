@@ -104,13 +104,28 @@ module.exports=function(){
   });
   fs.readdirSync(path.join(ROOT,'assets','vendor'))
     .filter(f=>f.endsWith('.js')).forEach(f=>{
-      s.ok('vendored '+f+' is referenced by index.html',
-        indexHtml.indexOf('/assets/vendor/'+f)!==-1);
+      s.ok('vendored '+f+' is loaded by index.html or by gvLib (js/shared.js)',
+        (indexHtml+read('js/shared.js')).indexOf('/assets/vendor/'+f)!==-1);
       s.ok('vendored '+f+' carries its version in the filename',
         /-\d+\.\d+\.\d+[.-]/.test(f));
-      const lic='assets/vendor/'+f.replace(/(\.(umd|full|all))?(\.min)?\.js$/,'.LICENSE');
+      const lic='assets/vendor/'+f.replace(/^firebase-[a-z]+-/,'firebase-').replace(/(\.(umd|full|all))?(\.min)?\.js$/,'.LICENSE');
       s.ok('vendored '+f+' ships its licence',exists(lic),exists(lic)?undefined:'missing '+lic);
     });
+
+  // Two copies of the app module = Auth and Firestore never register. So nothing vendored may name gstatic, and the
+  // three service modules import exactly the app file that index.html imports.
+  s.section('one copy of the Firebase app module');
+  {
+    const fb=fs.readdirSync(path.join(ROOT,'assets','vendor')).filter(f=>/^firebase-.*\.js$/.test(f));
+    const app=fb.filter(f=>/^firebase-app-/.test(f));
+    s.eq('four modules, one of them the app',[fb.length,app.length].join('/'),'4/1');
+    fb.forEach(f=>{
+      const src=read('assets/vendor/'+f);
+      s.eq(f+' imports only the app file next to it',[...src.matchAll(/\bfrom\s*"([^"]+)"/g)].map(m=>m[1]).join(),f===app[0]?'':'./'+app[0]);
+      s.ok(f+' names no other host for a module and no source map',!/from\s*"https?:|import\(\s*["'`]https?:|\n\/\/# sourceMappingURL/.test(src));
+      s.ok(f+' is imported by index.html',indexHtml.indexOf("from'/assets/vendor/"+f+"'")>-1);
+    });
+  }
 
   // ── The Board's vendored stylesheet and sprite (session 2, P1.1) ───────
   // The .js loop above covers scripts. A stylesheet or a sprite that is not
@@ -189,9 +204,10 @@ module.exports=function(){
   // SDK. If a client write function ever gets imported, ".write": false
   // stops being merely correct and starts breaking a feature silently.
   s.section('the browser never writes to RTDB');
-  const rtdbImport=(/from'https:\/\/www\.gstatic\.com\/firebasejs\/[^']*firebase-database\.js'/.test(indexHtml))
-    ? (/import\{([^}]*)\}from'https:\/\/www\.gstatic\.com\/firebasejs\/[^']*firebase-database\.js'/.exec(indexHtml)||[,''])[1]
+  const rtdbImport=(/from'\/assets\/vendor\/firebase-database-[\d.]+\.js'/.test(indexHtml))
+    ? (/import\{([^}]*)\}from'\/assets\/vendor\/firebase-database-[\d.]+\.js'/.exec(indexHtml)||[,''])[1]
     : '';
+  s.ok('the firebase-database import was found',/\brtdbGet\b/.test(rtdbImport));
   s.ok('no set/update/push imported from firebase-database',
     !/\b(set|update|push)\b\s*(as|,|})/.test(rtdbImport.replace(/\bas\s+\w+/g,m=>m)),
     rtdbImport.trim());

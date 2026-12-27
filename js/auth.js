@@ -454,6 +454,7 @@ window.doLogout=function(){
       location.reload();return;
     }
   }
+  if(typeof window.stkmOffDevice==='function'){try{await window.stkmOffDevice();}catch(_){}}   // Money's unsent costs: sent if the database answers, then off this device
   _authSiStart();_authSiTell();await _authSiClear();   // Inventory Intel's saved copy (bounded, never blocks)
   await signOut(auth);session=null;sessionStorage.clear();
   try{sessionStorage.setItem('gv-no-auto-fp','1');}catch(_){}   // signing out on purpose: may be switching account
@@ -1881,6 +1882,7 @@ window.lockUsePassword=function(){return _authLeave(async()=>{
   const msg=document.getElementById('lock-msg');if(msg)msg.textContent='Signing out…';
   const u=(session&&session.u)||'';
   if(typeof window.maBooksOffDevice==='function'){try{await window.maBooksOffDevice({leaving:true});}catch(_){}}
+  if(typeof window.stkmOffDevice==='function'){try{await window.stkmOffDevice();}catch(_){}}   // Money's unsent costs: sent if the database answers, then off this device
   _authSiStart();_authSiTell();await _authSiClear();   // Inventory Intel's saved copy (bounded, never blocks)
   try{await signOut(auth);}catch(_){}
   session=null;

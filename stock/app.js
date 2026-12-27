@@ -11,7 +11,7 @@
  * - A change to index.html, app.js or fb.js needs a new BUILD here and in stock/sw.js; tests/stock-page.test.js says which one.
  * The functions named sx* are pure and also load in node (sxGate, sxKept, sxKeyOk: in index.html). */
 'use strict';
-const SX_BUILD = '0474f7a6b593';
+const SX_BUILD = 'a88a24c207ba';
 const SX_LIST_AGE = 12 * 3600, SX_NAMES_AGE = 24 * 3600;
 
 function sxSavedOk(list, user, env, now) {
@@ -233,7 +233,7 @@ if (typeof document !== 'undefined') (() => {
     if (act === 'again') { const b = el('button', '', 'Try again'); b.id = 'again'; b.type = 'button'; b.onclick = () => location.reload(); m.append(b); }
   }
   function hideRows() {
-    all = []; orders = {}; from = {}; view = []; saved = null; stockAt = 0; clearTimeout(prep);
+    all = []; orders = {}; from = {}; view = []; saved = null; held = false; stockAt = 0; clearTimeout(prep);
     while (nodes.length) nodes.pop();
     list.textContent = ''; $('tools').hidden = true; $('health').hidden = true; $('q').value = '';
   }
@@ -244,7 +244,8 @@ if (typeof document !== 'undefined') (() => {
     hideRows(); have = { sync: null }; copy = coming = null; dropSaved();
     $('age').textContent = 'Closed.'; say(WHY[why], 'open');
   }
-  const allowed = () => { if (closed) return false; const g = sxGate(me, sxEnv()); if (g !== 'ok') shut(g); return g === 'ok'; };
+  // me = null while the page starts: not known yet who it is, so nothing is shut. The start looks at the gate itself
+  const allowed = () => { if (closed || !me) return false; const g = sxGate(me, sxEnv()); if (g !== 'ok') shut(g); return g === 'ok'; };
 
   // ── reading ──
   const slow = (p, s) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('no answer')), s * 1000))]);
@@ -368,7 +369,7 @@ if (typeof document !== 'undefined') (() => {
     if (!allowed()) return;
     top(); if (poll && now() >= poll.stock_at + SX_DUE && !busy) update(); else plan();
   });
-  addEventListener('storage', () => { if (me) allowed(); });
+  addEventListener('storage', allowed);
   addEventListener('pagehide', () => { hideRows(); }); // the Back button must not bring rows back after a sign-out
   addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
   setInterval(() => { if (!document.hidden) top(); }, 15000);
@@ -381,6 +382,7 @@ if (typeof document !== 'undefined') (() => {
     const names = getSaved('names'), [user, l] = await Promise.all([sxBoot.user, getSaved('list')]);
     if (user === null) return shut('signin');
     if (user) { const g = sxGate(user, sxEnv()); if (g !== 'ok') return shut(g); }
+    if (user && sxKept(user, sxEnv())) me = user; // before the first row: from here on a sign-out or a lock in another tab shuts the page
     if (l && user && sxSavedOk(l, user, sxEnv(), Math.floor(Date.now() / 1000 + (l.off || 0)))) {
       if (!off) off = l.off || 0;
       saved = l; stockAt = l.stock_at;
@@ -391,7 +393,6 @@ if (typeof document !== 'undefined') (() => {
     copy = await names; // up to 80 KB: the saved list does not wait for it
     if (closed) return;
     let early = null;
-    if (user && sxKept(user, sxEnv())) me = user;
     setTimeout(wantFb, 3000); // the kept key gives no answer: do not wait longer for Firebase
     sxBoot.reader.then((r) => {
       if (!r || ask || closed) return wantFb();

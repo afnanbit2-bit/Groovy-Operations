@@ -11,7 +11,7 @@
    embellishment job, gate pass, transfer and trim request that named it. It
    now REFUSES when anything is linked and offers a non-destructive Cancel.
 
-   These DRIVE the real entry points (window.poCreateSubmit (Phase 5: the classic submitPO is gone), window.deletePO,
+   These DRIVE the real entry points (poCreateDraft, window.deletePO,
    window.cancelPO) against the real js/shared.js createWithNextId and an
    in-memory Firestore whose transactions are all-or-nothing and enforce
    "every read before every write" — the two rules a transaction mock that
@@ -103,7 +103,6 @@ function mkApp(seed,opts){
   const db=fakeFirestore(seed);
   const calls={restock:[]};
   const a=loadApp({files:FILES,currentPage:'dashboard',globals:Object.assign({},db.globals,{
-    _poEmbellishment:null,
     fabReleaseForPO:async(id,codes,why)=>{if(opts.releaseFails)throw new Error('offline');calls.restock.push([id,codes,why]);return codes.length;},
     confirm:m=>{(calls.confirms=calls.confirms||[]).push(String(m));return opts.confirm===undefined?true:(typeof opts.confirm==='function'?opts.confirm(m):opts.confirm);},
     prompt:m=>{(calls.prompts=calls.prompts||[]).push(String(m));return opts.prompt===undefined?'':opts.prompt;}
@@ -121,12 +120,12 @@ function mkApp(seed,opts){
   return Object.assign(a,{db,calls,toasts:()=>a.run('__toasts'),acts:()=>a.run('__acts')});
 }
 
-// Fill the New-PO form the way a person would and press Create.
+// Make a PO with the writer New PO uses.
 async function createPO(a,over){
-  const v=Object.assign({'po-name':'Tee','po-code':'GST001','po-qty':'100','po-fabric':'Terry'},over||{});
-  Object.keys(v).forEach(k=>{a.el(k).value=v[k];});
-  a.run("poImages.front='x';");
-  await a.run('window.poCreateSubmit()');
+  a.ctx.__in=Object.assign({name:'Tee',code:'GST001',qty:100,sizes:{S:100},fabric:'Terry',imgFront:'https://res.cloudinary.com/x/up.jpg',jobCopies:{},embellishment:{required:false}},over||{});
+  a.last=await a.run('poCreateDraft(__in)');
+  if(!a.last.ok)a.ctx.__toasts.push(a.last.error);   // what New PO shows on the form
+  return a.last;
 }
 const po=(n,extra)=>Object.assign({id:'PO-'+String(n).padStart(3,'0'),fbKey:'PO-'+String(n).padStart(3,'0'),name:'PO '+n,qty:100,fabric:'Terry',createdAt:'2026-09-01',poStatus:'reserved',currentStage:null,stages:{cutting:{done:false}}},extra||{});
 const seedPOs=(...ns)=>ns.reduce((m,n)=>{m['pos/'+po(n).id]=po(n);return m;},{});
@@ -153,7 +152,7 @@ module.exports=async function(){
     const made=a.db.get('pos/PO-007')||null;
     s.ok('the retry is PO-007, not PO-008',!!made&&made.id==='PO-007',J(made&&made.id));
     s.eq('and the counter is now 7',at(a,'counters/main').pos,7);
-    s.ok('the success toast is clean (no trim-request noise)',a.toasts().some(t=>/^PO-007 created as a draft ✓$/.test(t)),a.toasts().join('|'));
+    s.eq('and the answer names it',a.last.ok&&a.last.id,'PO-007');
     s.eq('the PO carries what was typed',J([made&&made.name,made&&made.code,made&&made.qty,made&&made.fabric]),J(['Tee','GST001',100,'Terry']));
     s.eq('stored as a flow:2 draft: reserved, flow 2, no stage (Phase 4/5: the classic in_production birth is gone)',J([made&&made.poStatus,made&&made.flow,made&&made.currentStage]),J(['reserved',2,null]));
   }
@@ -184,7 +183,6 @@ module.exports=async function(){
     s.eq('the counter did not move',at(a,'counters/main').pos,0);
     s.ok('the refusal says it already exists',a.toasts().some(t=>/PO-001 already exists/.test(t)),a.toasts().join('|'));
     s.ok('and says nothing was overwritten',a.toasts().some(t=>/nothing was overwritten/.test(t)));
-    s.ok('the button is usable again',a.el('po-submit-btn').disabled===false);
 
     // The same with the counter doc missing outright.
     const b=mkApp({'pos/PO-001':original});
@@ -214,7 +212,6 @@ module.exports=async function(){
     await createPO(b);
     s.ok('a refused read says to reload first',b.toasts().some(t=>/PO list did not load.*Reload the page first.*Nothing was created/.test(t)),b.toasts().join('|'));
     s.eq('nothing written',J([b.db.get('pos/PO-001'),at(b,'counters/main').pos,b.db.store.size]),J([original,0,2]));
-    s.ok('and the button is usable',b.el('po-submit-btn').disabled===false);
     // An answer from the offline cache is not an answer either.
     const c=mkApp({'counters/main':{pos:0},'pos/PO-001':original});
     c.db.fail.cached=col=>col==='pos';
@@ -222,7 +219,7 @@ module.exports=async function(){
     s.ok('a cached PO list is refused too',c.toasts().some(t=>/PO list did not load/.test(t))&&c.db.store.size===2,c.toasts().join('|'));
   }
 
-  s.section('offline: a clear message, nothing created, the form kept');
+  s.section('offline: a clear message, nothing created');
   {
     const a=mkApp({'counters/main':{pos:6},'pos/PO-006':po(6)});
     load(a,6);
@@ -232,14 +229,6 @@ module.exports=async function(){
     s.ok('says it needs a connection and nothing was created',a.toasts().some(t=>/^Needs a connection; nothing was created/.test(t)),a.toasts().join('|'));
     s.ok('and is not the generic Error: toast',!a.toasts().some(t=>/^Error:/.test(t)));
     s.eq('no PO and the counter unmoved',J([a.db.get('pos/PO-007'),at(a,'counters/main').pos]),J([undefined,6]));
-    s.eq('the typed form is still there',J([a.el('po-name').value,a.el('po-qty').value,a.run('poImages.front')]),J(['Tee','100','x']));
-    s.ok('the button is usable again',a.el('po-submit-btn').disabled===false);
-    // A failure AFTER the PO was written must not claim nothing was created.
-    const c=mkApp({'counters/main':{pos:6},'pos/PO-006':po(6)});load(c,6);
-    c.run('loadData=async function(){throw new Error("Failed to get document because the client is offline.")};');
-    await createPO(c);
-    s.ok('the PO exists',!!c.db.get('pos/PO-007'));
-    s.ok('and the toast does not say nothing was created',!c.toasts().some(t=>/nothing was created/.test(t)),c.toasts().join('|'));
     // A refusal that is NOT connectivity keeps the plain error.
     const b=mkApp({'counters/main':{pos:6},'pos/PO-006':po(6)});load(b,6);
     b.db.fail.commit=()=>true;
@@ -571,7 +560,7 @@ module.exports=async function(){
   // ── cancelled POs must not look active anywhere else ──────────────────
   const wide=(session)=>{
     const a=loadApp({files:['js/shared.js','js/auth.js','js/pos.js','js/fabric.js','js/embellishments.js','js/activity.js'],currentPage:'dashboard',
-      globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}},_poEmbellishment:null}});
+      globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     a.run('session='+J(session||{uid:'u1',u:'afnan',name:'Afnan',role:'owner',stages:[]}));
     a.run(ESC_SRC);
     return a;

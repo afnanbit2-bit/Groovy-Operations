@@ -488,7 +488,7 @@ const PRODUCT_CATALOG=[
   {code:'AH007',name:"Camel Brown Hoodie"}
 ];
 
-let session=null,allPOs=[],allPasses=[],currentPage='',viewingPO=null,editingPO=null,poImages={front:null,back:null},gpRowIdx=0,loginInProgress=false,gpPage=1;
+let session=null,allPOs=[],allPasses=[],currentPage='',viewingPO=null,editingPO=null,gpRowIdx=0,loginInProgress=false,gpPage=1;
 // Custom products created at runtime (persisted in Firestore `products`),
 // merged with the static PRODUCT_CATALOG for search/select. See getProductCatalog().
 let allCustomProducts=[],_productsLoaded=false;
@@ -498,7 +498,7 @@ let allGPEditRequests=[],_gpEditRowIdx=0;
 let allFabricInventory=[],allFabricMovements=[];
 let _fabInvFilter='in_stock',_fabInvSearchQ='',_fabInvDrillKey=null;
 let _gpOutwardFabRolls=[];
-let bundleDamage={},bundlePartIdx=0;
+let bundleDamage={};
 // ── Store state ──
 let allItems=[],allTransactions=[],allTemplates=[],allRequests=[],allActivePOs=[];
 let allStoreCategories=[];
@@ -676,6 +676,30 @@ async function withLoader(fn,label){
   showLoader(label);
   try{return await(typeof fn==='function'?fn():fn);}
   finally{hideLoader();}
+}
+// SheetJS (Excel) and jsPDF are big, so they are not loaded with the page: gvLib('xlsx') / gvLib('jspdf') loads one the first time it is
+// needed and gives it back. sw.js keeps both files, so this works offline. The CDN copy is the last resort. The loader covers the page
+// meanwhile, so a second tap cannot make a second file. The cover clears itself after 25 s, so each address gets 11 s. Not loaded by then:
+// it rejects, and the next call tries again (a file that still arrives later is simply there for it).
+const _GV_LIBS={
+  xlsx:['XLSX','/assets/vendor/xlsx-0.18.5.full.min.js','https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'],
+  jspdf:['jspdf','/assets/vendor/jspdf-2.5.1.umd.min.js','https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js']
+};
+const _gvLibLoading={};
+function gvLib(name){
+  const [key,...urls]=_GV_LIBS[name];
+  if(window[key])return Promise.resolve(window[key]);
+  return _gvLibLoading[name]=_gvLibLoading[name]||withLoader(async()=>{
+    const slow=setTimeout(()=>showToast('Preparing the file…'),400);
+    try{
+      for(const url of urls){
+        await new Promise(done=>{const s=document.createElement('script');s.src=url;s.onload=s.onerror=()=>{s.remove();done();};setTimeout(s.onload,11000);document.head.appendChild(s);});
+        if(window[key])return window[key];
+        console.error('[vendor] did not load:',url);
+      }
+      throw new Error('A part of the app did not load. Check the internet and try again.');
+    }finally{clearTimeout(slow);delete _gvLibLoading[name];}
+  },'Preparing the file…');
 }
 // Non-blocking top progress bar (ref-counted).
 function _gvProgStart(){
@@ -1144,16 +1168,12 @@ function buildNav(){
   // Packing/dispatch account (Faizan) — Packing + B-stock cartons.
   if(session.role==='packing'){
     const sb=document.getElementById('sidebar');
-    // QC Ops (QC5, 15 Oct 2026): Faizan is the QC floor (phCanQc, js/ph-data.js, which loads AFTER this file: typeof, fails closed) --
-    // his entry opens the Production Ops takeover, where his only tab is Afloat POs. Nothing about the packing role itself changes.
-    let qcOps=false;try{qcOps=typeof phCanQc==='function'&&phCanQc()===true;}catch(e){qcOps=false;}
-    // Phase 4: with the QC Department, Packing / B-Stock / QC Ops are its tabs and no longer separate entries (the pages stay as aliases).
+    // Phase 4: with the QC Department, Packing / B-Stock are its tabs and no longer separate entries (the pages stay as aliases).
     const qcdHas=typeof qcdCanSee==='function'&&qcdCanSee()===true;
     if(sb)sb.innerHTML=(qcdHas?`<div class="nav-item on" id="nav-qc-dept" onclick="window.showPage('qc-dept')">QC Department</div>`
       :`<div class="nav-item on" id="nav-packing" onclick="window.showPage('packing')">Packing</div>
       <div class="nav-item" id="nav-bstock" onclick="window.showPage('bstock')">B-Stock</div>`)
-      +(_canSeeGatePass()?_gpNavItemHTML():'')
-      +(!qcdHas&&qcOps?`<div class="nav-item" id="nav-prod-ops" onclick="window.showPage('prod-ops')">QC Ops</div>`:'');
+      +(_canSeeGatePass()?_gpNavItemHTML():'');
     _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -1171,6 +1191,7 @@ function buildNav(){
   // mainItems entry because it carries the unread badge.
   if(_canSeeTheBoard())mainItems.push({id:_tbNavHome(),label:_tbNavLabel(),html:_tbNavItemHTML(currentPage===_tbNavHome())});
   if(!isWorker&&!isStore)mainItems.push({id:'dashboard',label:'Dashboard'});
+  if(typeof poCanCreateNow==='function'&&poCanCreateNow())mainItems.push({id:'po-suggest',label:'Suggested POs'});   // js/po-suggest.js: the three who make POs, by username
   if(canPO)mainItems.push({id:'po-create',label:'New PO'});
   if(!isWorker&&!isStore&&!phFloor)mainItems.push({id:'po-registry',label:'PO Registry'});
   if(isWorker||isViewer)mainItems.push({id:'my-work',label:'My Work'});
@@ -1389,16 +1410,14 @@ function _renderMobNav(ctx){
   }
   if(session&&session.role==='packing'){
     // Packing (Faizan): Packing + B-stock (Ready-to-Barcode arrives later).
-    let qcOps=false;try{qcOps=typeof phCanQc==='function'&&phCanQc()===true;}catch(e){qcOps=false;}   // QC5: QC Ops (the takeover, one tab)
     const gpb=_canSeeGatePass();
     const qcd=typeof qcdCanSee==='function'&&qcdCanSee()===true;   // QC Department (phase 2)
-    const nb=qcd?1+(gpb?1:0):2+(qcOps?1:0)+(gpb?1:0);   // Phase 4: the department replaces Packing / B-Stock / QC Ops
+    const nb=qcd?1+(gpb?1:0):2+(gpb?1:0);   // Phase 4: the department replaces Packing / B-Stock
     mob.className=nb>=5?'':'cols-'+nb;
     mob.style.gridTemplateColumns='';
     mob.innerHTML=(qcd?_mobNavBtn('qc-dept','list','QC Dept',"window.showPage('qc-dept')")
                     :_mobNavBtn('packing','box','Packing',"window.showPage('packing')")+_mobNavBtn('bstock','tray','B-Stock',"window.showPage('bstock')"))
-                 +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'')
-                 +(!qcd&&qcOps?_mobNavBtn('prod-ops','list','QC Ops',"window.showPage('prod-ops')"):'');
+                 +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'');
     _hrmMobAppend(mob);
     _updateMobNavActive(currentPage);
     return;
@@ -1445,7 +1464,7 @@ function _updateMobNavActive(pageId){
   if(direct){direct.classList.add('active');return;}
   // Group mappings (page belongs to a sheet group)
   const groups={
-    'po-create':'po','po-registry':'po','po-detail':'po','po-edit':'po','stage-work':'po',
+    'po-suggest':'po','po-create':'po','po-registry':'po','po-detail':'po','po-edit':'po','stage-work':'po',
     'attendance':'hrm','hrm-employees':'hrm','hrm-payroll':'hrm','hrm-leave':'hrm','hrm-exits':'hrm','hrm-advances':'hrm','hrm-loans':'hrm','hrm-policy':'hrm',
     'recipe-directory':'more','recipe-create':'more','recipe-detail':'more','recipe-draft':'more','recipe-draft-review':'more','printing-jobs':'more','printing-job-detail':'more','observer-tower':'more','qc-report-page':'more','billing-detail':'more','color-library':'more',
     'store-dashboard':'more','store-inventory':'more','store-receive':'more','store-issue':'more','store-log':'more','store-analytics':'more','store-templates':'more','po-issue-list':'more','po-issue-detail':'more','po-edit-inbox':'more','acct-ledger':'more','acct-vendors':'more','acct-vendor':'more','acct-category':'more','acct-runner':'more','acct-consumables':'more','acct-review':'more',
@@ -1558,6 +1577,7 @@ window.closeMobSheet=function(){
 
 window.openPOSheet=function(){
   const items=[];
+  if(typeof poCanCreateNow==='function'&&poCanCreateNow())items.push({iconName:'list',label:'Suggested POs',pageId:'po-suggest'});
   if(session.canPO)items.push({iconName:'plus',label:'New PO',pageId:'po-create'});
   items.push({iconName:'po',label:'PO Registry',pageId:'po-registry'});
   window.openMobSheet('Production Orders',items);
@@ -1585,6 +1605,7 @@ window.openMoreSheet=function(){
   // First in the sheet, as it is first in the sidebar. No icon -- same
   // deliberate choice as Creative Hub.
   if(_canSeeTheBoard())items.push({label:_tbNavLabel(),pageId:_tbNavHome()});
+  if(typeof poCanCreateNow==='function'&&poCanCreateNow())items.push({iconName:'list',label:'Suggested POs',pageId:'po-suggest'});
   if(session.canPO)items.push({iconName:'plus',label:'New PO',pageId:'po-create'});
   items.push({iconName:'po',label:'PO Registry',pageId:'po-registry'});
   if(typeof qcdCanSee==='function'&&qcdCanSee()===true)items.push({iconName:'list',label:'QC Department',pageId:'qc-dept'});   // QC Department (phase 2): afnan/ammar/mustafa/faizan/haris by username
@@ -1779,9 +1800,11 @@ window.showPage=async function(id){
 };
 
 function renderPage(id){
+  if(id!=='po-suggest'&&typeof spoStop==='function')spoStop();   // its train and its clock stop with the page
   const m=document.getElementById('main-content');
   if(id==='dashboard'){m.innerHTML=renderDashboard(); if(typeof _hrmPopulateDashboard==='function')setTimeout(_hrmPopulateDashboard,0); if(typeof _fulfillDashboardInject==='function')setTimeout(_fulfillDashboardInject,0); if(typeof _monitorPopulateDashboard==='function')setTimeout(_monitorPopulateDashboard,0); if(typeof _mktPopulateDashboard==='function')setTimeout(_mktPopulateDashboard,0); if(typeof _maPopulateDashboard==='function')setTimeout(_maPopulateDashboard,0);}
-  else if(id==='po-create'){m.innerHTML=renderPOCreate(); if(typeof loadProducts==='function'&&!_productsLoaded)loadProducts();}
+  else if(id==='po-suggest'){if(typeof spoRenderPage==='function')spoRenderPage(m);else m.textContent='';}   // Suggested POs (js/po-suggest.js)
+  else if(id==='po-create'){m.innerHTML=renderPOCreate();ponStart();}
   else if(id==='po-registry')m.innerHTML=renderRegistry();
   else if(id==='my-work'){m.innerHTML=renderMyWork(); if(typeof _populateWorkerHRMWidget==='function')setTimeout(_populateWorkerHRMWidget,0);}
   else if(id==='me'){m.innerHTML=renderMePage(); if(typeof _populateWorkerHRMWidget==='function')setTimeout(_populateWorkerHRMWidget,0); if(typeof hleaveMeAfterRender==='function')setTimeout(hleaveMeAfterRender,0);}
@@ -1904,6 +1927,7 @@ const BUG_PAGE_NAMES={
   'qc-dept':'QC Department',
   'order-lookup':'Order Lookup',
   'dashboard':'Dashboard',
+  'po-suggest':'Suggested POs',
   'po-create':'New PO',
   'po-registry':'PO Registry',
   'po-detail':'PO Detail',

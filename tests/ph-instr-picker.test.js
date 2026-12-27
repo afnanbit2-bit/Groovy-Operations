@@ -65,9 +65,6 @@ module.exports=async function(){
     const big=Array.from({length:40},(_,i)=>({code:'GX'+i,name:'n'}));
     s.eq('capped at 18',t.R('phiArticleMatches("gx",'+JSON.stringify(big)+').length'),18);
     s.eq('junk catalog never throws',t.R('phiArticleMatches("a",null).length+"/"+phiArticleMatches("a",[null,{code:5}]).length'),'0/0');
-    // agree with js/pos.js's own rule line for line
-    const POS=read('js/pos.js');
-    s.ok('js/pos.js filterProducts uses the same includes() rule on code and name with slice(0,18)',/p\.code\.toLowerCase\(\)\.includes\(q\)\|\|p\.name\.toLowerCase\(\)\.includes\(q\)\)\.slice\(0,18\)/.test(POS));
   }
 
   s.section('typing, arrows, Enter, Escape, tap');

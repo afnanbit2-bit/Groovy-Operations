@@ -56,7 +56,7 @@ A silently skipped Netlify deploy looks exactly like a stale cache; the deploy l
 
 ## Architecture in brief
 
-Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Firebase ES-module bootstrap; everything in `/js/*.js` is a plain global classic script in ONE shared lexical scope (so every top-level name must be prefixed per module; load order is fixed in `index.html`). Firebase Auth + Firestore (+ RTDB for attendance only), Cloudinary images, jsPDF/SheetJS/JsBarcode vendored in `/assets/vendor`, Netlify hosting and functions, PWA via `manifest.json` + `sw.js`. Credentials never in client code. Tests are plain node suites: `node tests/run.js [name]`.
+Vanilla-JS multi-file SPA, no build step (repo and local run; at deploy only, `scripts/minify-site.mjs` shrinks whitespace in own js/css). `index.html` is the shell plus one Firebase ES-module bootstrap; everything in `/js/*.js` is a plain global classic script in ONE shared lexical scope (so every top-level name must be prefixed per module; load order is fixed in `index.html`). Firebase Auth + Firestore (+ RTDB for attendance only), Cloudinary images, jsPDF/SheetJS/JsBarcode vendored in `/assets/vendor`, Netlify hosting and functions, PWA via `manifest.json` + `sw.js`. Credentials never in client code. Tests are plain node suites: `node tests/run.js [name]`.
 
 **The one exception to "no framework": the HRM portal in `hrm-portal/`** (Vue 3, Vite, TypeScript, Pinia, Tailwind 3, frappe-ui 1.3.0 for visual components only), built into `/hrm/` on the same Netlify site. The main app stays plain JS with no build step; add no frameworks there. Any further framework or library in the portal needs Ammar's approval. `sw.js` ignores `/hrm/` and never precaches it; portal source never goes under `js/`. K40 sync (`attendance-sync/`) is never touched by portal work. Details: docs/claude/architecture.md, "HRM portal", and `hrm-portal/README.md`.
 
@@ -101,7 +101,7 @@ A slimmed code graph of this repo is committed at `code-map/graph.json` (code st
 | The Board | docs/claude/the-board.md | js/theboard.js |
 | Embellishments, fabric engine, cutting | docs/claude/embellishments-fabric.md | fabric issue, cutting integrity, number burn, embroidery codes |
 | Production Ops | docs/claude/production-ops.md | js/ph-*.js modules, marks, instructions, Urdu-first |
-| PO flow redesign (flow:2), PO print | docs/claude/po-flow.md | PO creation, data entry, make-live, PO printing |
+| PO flow redesign (flow:2), New PO, Suggested POs, PO print | docs/claude/po-flow.md | js/po-new.js, js/po-suggest.js, js/po-work-core.js, PO creation, data entry, make-live, PO printing |
 | QC Department | docs/claude/qc-department.md | QC phases/M0-M1 |
 | Product Library, the daily Shopify copy (`shopify_articles`) | docs/claude/product-library.md | js/product-library.js, js/product-library-edit.js, shopify-catalog-sync.js |
 | Pattern Hub (removed): what data remains | docs/claude/pattern-hub.md | old patterns data, patternCode on old POs |

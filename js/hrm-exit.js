@@ -1101,7 +1101,7 @@ async function hexitPrintStatement(id){
     const data=hexitStatementData(cur.row,_hexitEmpById(cur.row.employeeId),session.name,new Date(Date.now()+5*3600000).toISOString().slice(0,10));
     if(!data)return _hexitNo('invalid','There is no settlement to print yet. Prepare it first.');
     if(typeof window==='undefined'||typeof window.printDocument!=='function')return _hexitNo('failed','The print engine is not loaded.');
-    await window.printDocument({type:'exit-settlement',filename:'exit-settlement-'+String(cur.row.employeeName||id).replace(/[^A-Za-z0-9]+/g,'-').slice(0,40)+'.pdf',data});
+    if(await window.printDocument({type:'exit-settlement',filename:'exit-settlement-'+String(cur.row.employeeName||id).replace(/[^A-Za-z0-9]+/g,'-').slice(0,40)+'.pdf',data})===false)return _hexitNo('failed','Could not print: the PDF was not made.');
     return{ok:true,code:'ok',message:'Settlement statement opened.'};
   }catch(e){return _hexitNo('failed','Could not print: '+String((e&&e.message)||e));}
 }

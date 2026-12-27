@@ -91,16 +91,14 @@ async function checks(src){
     o['Overview: strip with the Load full history button and the window start; tiles read "needs full history", never a 0']=/Load full history/.test(ov)&&ov.indexOf(cut)>=0&&/si-na-tile/.test(ov)&&(ov.match(/needs full history/g)||[]).length>=2&&!/class="num">0</.test(ov);
     o['the tab pill is absent while partial (a class needs each article\'s whole history), even with the stock history loaded']=B('_siHistState="ok";_siNaBadge()')===null&&!/si-na-pill/.test(B('_siTabBar()'));
     o['Overview units 7d / 30d are real from the window: 2+6 = 8 in 7 days and in 30']=B('_siComputeMetrics().unitsSold7')===8&&B('_siComputeMetrics().unitsSold30')===8;
-    const adv=B('(_siSection="today",_siSub="advanced",'+SEC+')');
-    o['Advanced: Variant Aging, Returns Signal and Markdown Candidates say needs full history; Weeks of Supply and Reorder still render']=(adv.match(/si-full-need-card/g)||[]).length===3&&/Weeks of Supply by Category/.test(adv)&&/Reorder Points/.test(adv)&&/si-full-strip/.test(adv);
     o['Weekly Close does not use line items: no strip, no gate']=!/si-full/.test(B('(_siSection="today",_siSub="weekly",'+SEC+')'));
     o['the loader sub-line says the line items are the last 90 days']=/line items \(last 90 days\)/.test(B('_siLoadView().sub'));
   }
   // ── 3. phase 2: only when a view that needs it opens, once ──
   {
     const {fk,B}=await open();
-    B('_siSection="today";_siSub=""');B(SEC);B('_siSection="skutable";_siSub=""');B(SEC);B('_siSection="today";_siSub="advanced"');B(SEC);B('_siSection="today";_siSub="weekly"');B(SEC);await flush();
-    o['phase 2 is NOT started by Overview, SKU Table, Advanced or Weekly (no extra read)']=fk.st.reads.shopify_line_items===4&&B('_siFull.st')==='idle';
+    B('_siSection="today";_siSub=""');B(SEC);B('_siSection="skutable";_siSub=""');B(SEC);B('_siSection="today";_siSub="weekly"');B(SEC);await flush();
+    o['phase 2 is NOT started by Overview, SKU Table or Weekly (no extra read)']=fk.st.reads.shopify_line_items===4&&B('_siFull.st')==='idle';
     B('_siSection="articles";_siSub=""');
     const gate=B(SEC);
     const gate2=B(SEC);
@@ -113,8 +111,6 @@ async function checks(src){
     o['after phase 2: AA-S lifetime is 2+3+4 = 9 (refunded BB-S not counted) and complete']=B('_siComputeSkuTable().find(r=>r.sku==="AA-S").totalSold')===9&&B('_siComputeSkuTable().find(r=>r.sku==="AA-S").totalSoldPartial')===false;
     B('_siSection="articles";_siSub=""');B(SEC);
     o['re-opening the Explorer after done reads nothing more']=fk.st.reads.shopify_line_items===7&&fk.st.queries.length===NCH+1;
-    const adv=B('(_siSection="today",_siSub="advanced",'+SEC+')');
-    o['after phase 2: Advanced renders Variant Aging and no strip']=/Variant Aging/.test(adv)&&!/si-full-need-card/.test(adv)&&!/si-full-strip/.test(adv);
   }
   // ── 4. the button ──
   {
@@ -176,12 +172,11 @@ module.exports=async function(){
   await brk('the cut day is excluded',"where('order_created_at','>=',lo),where","where('order_created_at','>',lo+'Z'),where",['phase 1: 4 documents']);
   await brk('everything reads as full history',"function _siFullHist(){return _siLinesScope!=='window';}","function _siFullHist(){return true;}",['opening the Explorer shows the gate','the tab pill is absent while partial']);
   await brk('Overview starts the full read',"function _siOverview(m){\n  return _siFullStripHtml()+","function _siOverview(m){\n  _siFullStart(false);return _siFullStripHtml()+",['phase 2 is NOT started by Overview']);
-  await brk('partial total shown as complete',"totalSoldPartial:_siLinesPartial()&&","totalSoldPartial:false&&",['SKU rows: a product live 300 days ago','SKU table body']);
+  await brk('partial total shown as complete',"totalSoldPartial:_siLinesPartial()&&","totalSoldPartial:false&&",['SKU rows: a product live 300 days ago']);
   await brk('the pill counts from the window',"function _siNaBadge(){\n  if(!_siFullHist())return null;","function _siNaBadge(){\n  if(false)return null;",['the tab pill is absent while partial']);
   await brk('a second open restarts the read',"if(!_siLinesPartial()||F.st==='loading'||F.st==='done')return;","if(!_siLinesPartial()||F.st==='done')return;",['opening the Explorer shows the gate']);
   await brk('a failed read restarts by itself',"if(F.st==='failed'&&!manual)return;","",['phase 2 failed: the gate says it could not read']);
   await brk('the failure loses its reason',"F.st='failed';F.err=_siLoadErr(e);_siFullPaint();","F.st='failed';F.err=null;_siFullPaint();",['phase 2 failed: the window data is kept']);
-  await brk('Advanced shows aging from the window',"${part?needCard('Variant Aging (first / last sold)'):","${false?needCard('Variant Aging (first / last sold)'):",['Advanced: Variant Aging, Returns Signal']);
   const css=fs.readFileSync(path.join(__dirname,'../css/main.css'),'utf8');
   s.section('source rules');
   s.ok('the load stages are unchanged and phase 2 is outside them',/id:'build'/.test(SRC)&&!/id:'older'|id:'linesfull'/.test(SRC));

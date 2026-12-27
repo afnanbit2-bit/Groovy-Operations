@@ -22,7 +22,7 @@
    ❌ Real browser behaviour: touch gestures, pointer capture, the
       keyboard, execCommand, DOMParser's real parsing, IndexedDB.
    ❌ Anything requiring the network. The build sandbox cannot reach
-      gstatic/cdnjs/jsdelivr, so the app cannot boot in a browser there.
+      Firebase or Cloudinary, so nobody can sign in there.
 
    A green run means "the logic still holds". It does not mean "it works".
    Real UI verification still needs a human, a phone, or Claude in Chrome.
@@ -236,6 +236,9 @@ function loadApp(opts){
     logActivity(a,d){state.activity.push({action:a,detail:d});},
     uploadToCloudinary:async()=>'https://res.cloudinary.com/deww4lpym/image/upload/v1/up.jpg',
     gvSkeleton:()=>'<div class="skeleton"></div>',
+    // js/shared.js loads SheetJS / jsPDF through this when they are not there yet. A test that installs its own copy never reaches it;
+    // one that does not gets the "did not load" answer.
+    gvLib:async n=>{throw new Error(n+' did not load');},
     gvLoaderHtml:(px,l,inl)=>'<span class="gv-loader"><span class="gv-sr">'+(l||'Loading')+'</span></span>',
     gvLoaderNode:(l)=>{const w=document.createElement('div');w.className='gv-loader-sec';w.textContent=l||'Loading';return w;},
     gvLoaderSection:(l)=>'<div class="gv-loader-sec"><span class="gv-sr">'+(l||'Loading')+'</span></div>',

@@ -106,7 +106,7 @@ module.exports=async function(){
   await brk('pieces that came back are not a sale',"if(x.kind!=='refunded')return;","return;",'L: 30 days');
   await brk('voided orders are sales',"if(x.kind!=='refunded')return;","",'L: 30 days');
   await brk('stock below 0 becomes 0',"+(Number(x.available)||0)","+Math.max(0,Number(x.available)||0)",'stock below 0');
-  await brk('an old-style PO counts','_siPoOpenFor(a.code,today,true)','Object.assign(_siPoOpenFor(a.code,today),{legacy:[]})','an old-style PO of 500');
+  await brk('an old-style PO counts','_siPoOpenFor(a.code,today)','(p=>Object.assign({},p,{qty:p.qty+p.legacy.reduce((s,x)=>s+x.qty,0),open:p.open.concat(p.legacy)}))(_siPoOpenFor(a.code,today))','an old-style PO of 500');
   await brk('PO sizes dropped',"sizes:(raised.get(o.id)||{}).sizes||null","sizes:null",'S: the open PO');
   await brk('ignore list not asked','ignored:_siIgnored(a.code)','ignored:false','ignored:');
   await brk('old mark used as a season','seasons:it&&it.seasons||null','seasons:it&&it.seasons&&it.seasons.length?it.seasons:old?[old]:null','no season');
