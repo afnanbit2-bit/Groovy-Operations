@@ -41,8 +41,8 @@ const PHM_NOW_TILES=Object.freeze(['pipeline','afloat','inProduction','reserved'
 const PHM_RANGE_TILES=Object.freeze(['seasons','avgIssue','avgCut','leadTime','cutGap']);
 /* QC reconciliation touch points (QC8). The plan (§6.8/§7.4) fixes WHAT is shown, not the day counts, so these two are stated defaults, not facts:
    PHM_QC_IDLE_DAYS    a PO at QC with no lot yet, or one still receiving whose newest live lot is this old, is listed as "no new lot" (default 3)
-   PHM_QC_RECENT_DAYS  "closed with a shortfall" and "lots voided" look back this many days (default 7 = js/ph-mod-afloat.js PHAF_CLOSED_DAYS, so a
-                       closed PO listed here is still on the Afloat tab's closed list when it is opened; a test holds the two equal) */
+   PHM_QC_RECENT_DAYS  "closed with a shortfall" and "lots voided" look back this many days (default 7 = js/qc-shared.js PHAF_CLOSED_DAYS, the QC
+                       Department's "Closed last 7 days"; a test holds the two equal) */
 const PHM_QC_IDLE_DAYS=3;
 const PHM_QC_RECENT_DAYS=7;
 const PHM_QC_LIST_LIMIT=5;                    // rows per QC group on the Monitor's Needs attention card before "more"
@@ -693,30 +693,24 @@ function _phmOpenBtn(r){
   return b;
 }
 
-/* ── open a PO in the Afloat POs tab (QC8; managers) ───────────────────── */
-// The tab is `afloat` (deep link #prodops/afloat, which phGoTab writes itself); the PO's detail is opened by js/ph-mod-afloat.js phqcOpen(id). Afloat DROPS an
-// opened PO it cannot find a tile for, and it builds its tiles from its OWN read of `pos`, so that read is awaited first (phqcLoadPos, shared and never rejecting).
-// If it fails, Afloat shows its list and its own error - the PO is then one tap away. Returns true when the jump was started.
+/* ── open a PO in the QC Department (QC8; managers) ────────────────────── */
+// The PO's receiving screen is the QC Department's (js/qc-dept.js qcdGoPO: it shows the department, then opens #qc/<PO>). Only a person who has the
+// department's Live POs tab is offered the button; qcdGoPO re-checks and refuses a PO id it does not recognise. Returns true when the jump was started.
 function phmQcCanOpen(u){
   const w=u!==undefined?(typeof u==='string'?u:''):((typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'');
-  return typeof phCanManage==='function'&&phCanManage(w)===true&&typeof phGoTab==='function';
+  return typeof phCanManage==='function'&&phCanManage(w)===true&&typeof qcdGoPO==='function'&&typeof qcdCan==='function'&&qcdCan('tab:live',w)===true;
 }
 function phmQcOpen(poId){
   const id=phStr(poId).trim();
   if(!phmQcCanOpen()||!/^[A-Za-z0-9_-]{1,60}$/.test(id))return false;
   phmCloseDrawer(false);
-  const go=function(){
-    if(phGoTab('afloat')!==true)return false;
-    if(typeof phqcOpen==='function'){try{phqcOpen(id);}catch(e){}}
-    return true;
-  };
-  if(typeof phqcLoadPos==='function'){Promise.resolve(phqcLoadPos(false)).then(go,go);return true;}
-  return go();
+  try{Promise.resolve(qcdGoPO(id)).catch(function(){});}catch(e){}
+  return true;
 }
 function _phmQcOpenBtn(r){
-  const b=phEl('button','ph-btn phm-open','Open '+r.id+' in Afloat POs');
+  const b=phEl('button','ph-btn phm-open','Open '+r.id+' in QC Department');
   b.setAttribute('type','button');b.setAttribute('data-act','open-qc');b.setAttribute('data-po',r.fbKey||r.id);
-  b.setAttribute('aria-label','Open '+r.id+' in the Afloat POs tab');
+  b.setAttribute('aria-label','Open '+r.id+' in the QC Department');
   b.addEventListener('click',function(){phmQcOpen(r.fbKey||r.id);});
   return b;
 }
@@ -878,7 +872,7 @@ function _phmQcNotes(Q,host){
   if(failed.length){const p=E('p','phm-note-soft phm-bad',failed.join(' '));p.setAttribute('role','alert');out.push(p);}
   else if(Q.pending.length)out.push(E('p','phm-note-soft','Reading QC receipts…'));
   if(Q.truncated.length)out.push(E('p','phm-note-soft',Q.truncated.join(', ')+' hit '+(Q.truncated.length===1?'its':'their')+' read limit, so these counts may be incomplete.'));
-  if(Q.notJudged.length)out.push(E('p','phm-note-soft',_phmPlural(Q.notJudged.length,'PO')+' could not be judged by QC reconciliation: '+Q.notJudged.slice(0,5).map(function(r){return r.id;}).join(', ')+(Q.notJudged.length>5?', …':'')+' (open Afloat POs for the reason).'));
+  if(Q.notJudged.length)out.push(E('p','phm-note-soft',_phmPlural(Q.notJudged.length,'PO')+' could not be judged by QC reconciliation: '+Q.notJudged.slice(0,5).map(function(r){return r.id;}).join(', ')+(Q.notJudged.length>5?', …':'')+' (open the QC Department for the reason).'));
   if(Q.idleNoDate)out.push(E('p','phm-note-soft',_phmPlural(Q.idleNoDate,'PO')+' at QC with no lot could not be dated (the washing stage has no finish date), so "no new lot" does not judge '+(Q.idleNoDate===1?'it':'them')+'.'));
   return out;
 }
@@ -894,7 +888,7 @@ function _phmQcAttRow(r,k){
   if(phmQcCanOpen())li.appendChild(_phmQcOpenBtn(r));
   return li;
 }
-// The Monitor card: one group per problem kind with rows, each row able to open the PO in Afloat POs.
+// The Monitor card: one group per problem kind with rows, each row able to open the PO in the QC Department.
 function _phmQcAttention(card,Q,host){
   const E=phEl;
   PHM_QC_ATTENTION.forEach(function(k){
@@ -959,7 +953,7 @@ function _phmQcCard(M,host,ctx){
     if(_phmPos.state==='error')_phmEnsure(ctx,true);
     ctx.repaint();
   },{'data-act':'qc-retry'}));
-  if(typeof phGoTab==='function')act.appendChild(_phmBtn('ph-btn','Open Afloat POs',function(){phGoTab('afloat');},{'data-act':'open-afloat'}));
+  if(typeof qcdCan==='function'&&qcdCan('tab:live')===true&&typeof window!=='undefined'&&typeof window.showPage==='function')act.appendChild(_phmBtn('ph-btn','Open QC Department',function(){window.showPage('qc-dept');},{'data-act':'open-qcd'}));
   card.appendChild(act);
   return card;
 }

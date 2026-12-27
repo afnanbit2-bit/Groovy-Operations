@@ -19,7 +19,16 @@ function start(port) {
     let st; try { st = fs.statSync(f); } catch (e) { st = null; }
     if (st && st.isDirectory()) { f = path.join(f, 'index.html'); try { st = fs.statSync(f); } catch (e) { st = null; } }
     if (!st) { if (path.extname(p)) { res.writeHead(404); return res.end('not found'); } f = path.join(ROOT, 'index.html'); }
-    res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' });
+    const type = { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' };
+    const FSP = process.env.EMU_FS_PORT, AUP = process.env.EMU_AUTH_PORT;
+    if ((FSP || AUP) && path.basename(f) === 'env.js' && path.basename(path.dirname(f)) === 'js') {
+      // other emulator ports: re-point the app in what is SERVED (js/env.js itself is not edited)
+      let t = fs.readFileSync(f, 'utf8');
+      if (FSP) t = t.replace("firestore:{host:'127.0.0.1',port:8080}", "firestore:{host:'127.0.0.1',port:" + Number(FSP) + '}');
+      if (AUP) t = t.replace("auth:{url:'http://127.0.0.1:9099'}", "auth:{url:'http://127.0.0.1:" + Number(AUP) + "'}");
+      res.writeHead(200, type); return res.end(t);
+    }
+    res.writeHead(200, type);
     fs.createReadStream(f).pipe(res);
   });
   return new Promise((ok, bad) => { srv.on('error', bad); srv.listen(port || 8000, '127.0.0.1', () => ok(srv)); });

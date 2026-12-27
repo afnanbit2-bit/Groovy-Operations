@@ -11,7 +11,13 @@ npm run typecheck && npm run lint
 - **Output** goes to `./kit/` at the repo root (git-ignored like `/hrm/`), served at `/kit/`. `sw.js` never caches `/kit/`.
   `netlify.toml` is NOT changed in this PR, so the kit is not built at deploy yet (see "Follow-up" below).
 - **One classic script** exposes the global `GRVYKit` (`mount(host, screen, props, onError)`, `unmount(host)`, `screens`, `version`).
-  Only `js/kit-mount.js` (in the main app) calls it, and only for users in `KIT_PILOT_USERS` (empty = nobody).
+  Only `js/kit-mount.js` (in the main app) calls it, and only for users in `KIT_PILOT_USERS` (every screen) or in `KIT_PILOT_SCREENS` (one screen, or one view as
+  `'ProdOps:overview'`; only a call site that passes its key to `kitEnabled(key)` reads it, today Production Ops). Both empty = nobody.
+- **Off-switch without a deploy.** An owner creates the document `settings/kit_pilot` with `off: true` (Firebase Console; the `settings` collection is already
+  readable by every signed-in user and writable by owners only, so there is no new rule and no new write path): every kit screen then draws the old screen on its
+  next mount (an answer is reused for 20 s). An absent document, or `off` not true = on. If the document cannot be read within 4 s the old screen is drawn. One
+  device can be switched off with `localStorage.grvy_kit_off = '1'`. Counters (`mounts`, `fallbacks` = load or render errors, `switchedOff`, `switchUnreadable`, `lastLoadMs`, `lastFallback`) are kept on the
+  device in `localStorage.grvy_kit_stats` (read with `kitStats()` in the console) and are never sent anywhere.
 - **CSS isolation.** The old app has global CSS. `scripts/scope-css.mjs` (a PostCSS step) prefixes every selector with `.grvy-kit`,
   flattens Tailwind's `@layer`s (an unlayered old rule beats any layered rule, so the kit wins on scoped specificity instead) and renames
   keyframes. `scripts/check-scope.mjs` fails the build if any selector escapes or a keyframe name clashes with `css/`.
@@ -59,3 +65,8 @@ command = "node scripts/write-version.mjs && cd hrm-portal && npm ci --no-audit 
 
 3. `.github/workflows/tests.yml`: add a `ui-kit` job (node 20, `cd ui-kit && npm ci && npm run typecheck && npm run lint && npm run build`).
    Until then run those four commands locally.
+- **Speed on a slow phone (pilot rehearsal, 27 Dec 2026, Production Ops Overview; 360px touch, CPU 4x, Fast 3G or Slow 4G).** The single kit script is 610 KB (177 KB
+  brotli). The off-switch read and the manifest are asked together; the script and stylesheet are added only after the switch says "on". For people on a pilot list,
+  `kitWarm()` fetches the two hashed files at low priority a few seconds after sign-in, so the first open finds them in the browser cache (both lists empty = no timer).
+  Measured: today's screen 1.47 s (Fast 3G) and 0.66 s (Slow 4G); kit with files cached 1.65 s and 0.96 s; kit with nothing cached 4.2 s and 2.9 s. Next lever if more is
+  needed: split the screens into their own chunks (not done).

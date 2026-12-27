@@ -22,8 +22,8 @@ const ONLY = arg('only');
 const NO_SCALE = process.argv.includes('--no-scale');
 const PASSWORD = 'Zq7!Kv3#Lm9$Local';
 const SLOW = 2000;
-const DB = 'http://127.0.0.1:8080/v1/projects/demo-groovy-ops/databases/(default)/documents';
-const AUTH = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo';
+const DB = 'http://127.0.0.1:' + (process.env.EMU_FS_PORT || 8080) + '/v1/projects/demo-groovy-ops/databases/(default)/documents';
+const AUTH = 'http://127.0.0.1:' + (process.env.EMU_AUTH_PORT || 9099) + '/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo';
 fs.mkdirSync(SHOTS, { recursive: true });
 
 const rows = [];
@@ -93,7 +93,7 @@ async function signUp(name) {
   await fetch(AUTH, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: name + '@groovy.op', password: PASSWORD, displayName: name, returnSecureToken: true }) }).catch(() => {});
 }
 async function reseed(small) {
-  await fetch('http://127.0.0.1:8080/emulator/v1/projects/demo-groovy-ops/databases/(default)/documents', { method: 'DELETE' }).catch(() => {});
+  await fetch('http://127.0.0.1:' + (process.env.EMU_FS_PORT || 8080) + '/emulator/v1/projects/demo-groovy-ops/databases/(default)/documents', { method: 'DELETE' }).catch(() => {});
   const r = cp.spawnSync('node', [path.join(__dirname, 'seed.js')].concat(small ? ['--small'] : []), { stdio: 'ignore' });
   if (r.status) throw new Error('seed failed');
   await signUp('sami');

@@ -1220,6 +1220,21 @@
 - New `?v=` tags: js/shopify.js (changed on both sides) and css/main.css (our change had kept main's tag).
 - Checked, no code change needed: `_plibLoad`, `_plibRun`, `_plibRan`, `_plibD`, `_plibModel` keep their meaning after the split into `_plibOpenCopy` / `_plibRead`; nothing in js/shopify.js or js/stock-*.js used Pattern Hub, `patternId` or `needsPattern`.
 
+## Afloat retirement, steps 1-2 (26 Dec 2026, branch claude/project-thread-6drxpq from origin/main c07984e6, sw v531; NOT pushed, NOT merged)
+- Goal: the QC Department keeps everything Production Ops > Afloat POs does, so js/ph-mod-afloat.js (the tab `afloat`) can be deleted in a later commit. Nothing is deleted here.
+- Commit 1: js/qc-shared.js (new) holds the shared QC code moved VERBATIM out of ph-mod-afloat.js (phqcLoadPos / phqcPosNow / phqcLiveApplyPos, phqcModel, phqcImage, phqcLoadBundles + `_phqcBundles`, phqcLotNode, phqcCloseBlock / phqcCloseSkippedWarn, phqcPackPointerHTML, phqcPoCard + `window.phPoQcCardSlot/Fill`, the PHAF_* constants they need). Only change: phqcLotNode(x) no longer draws Afloat's Void button (Afloat appends it itself).
+- Commit 2: js/qc-confirms.js (new) holds the confirm dialogs moved out of ph-mod-afloat.js (Lock cut now, Close PO, Void a lot, Close with a shortfall, Replace the cut snapshot, Reopen, Adopt old receipts) + `phqcCutActions(t,u)` (who sees Lock / Replace / Adopt, and why one is disabled; Afloat's `_phqcActions` and QC Dept both read it). Seam: `phqcSetHost({paint,find,opened})`; Afloat registers PHAF_HOST, QC Dept registers QCD_HOST (js/qc-dept.js, in `_qcdPaintDetail`).
+- QC Dept UI: `_qcdCutBar` (buttons `data-qcd-act="lock|relock|adopt"`, ids `qcd-act-*`, in `.qcd-d-actions` after Reopen), `_qcdCutNotes` (drift band, old-receipts note, flash line), `_qcdTile(id)` (phqcModel row from QC Dept's own reads). Writers unchanged: phQcLockCut / phQcRelock / phQcAdoptLegacy with the revision confirmed on step 2.
+- Gotcha: Production Ops monitors flow:2 POs ONLY (js/ph-core.js phIsMonitored, owner decision 16 Dec 2026) and phqcModel filters through it, so Afloat has NOT listed old-style POs since then. The old-style gate in qc-dept.js `_qcdDetailData` (`po.flow!==2`) therefore removes nothing that Afloat still offers. An old-style PO with an OPEN reconciliation is stuck: phqcCloseBlock refuses the classic Final QC while any recon is not closed, and no screen lists it.
+- Gotcha: classic scripts; ph-mod-afloat.js, qc-confirms.js, qc-shared.js are one lexical scope; tests that load Afloat load all three (the afloat suites concatenate them into one SRC so their break-mutations still land).
+- Next (step 3, not done): delete ph-mod-afloat.js + its tests + the `afloat` tab/precache/tag, prune the Afloat-only dialog kinds from qc-confirms.js (close, void, short, reopen: QC Dept has its own), move the phaf-* CSS the shared pieces use, ph-mod-monitor.js `phqcOpen` deep link (#prodops/afloat) and the `afloat.*` i18n keys.
+
+## Afloat retirement, step 3 (26 Dec 2026, same branch, sw v532; NOT pushed, NOT merged)
+- Goal: remove Production Ops > Afloat POs. Done: js/ph-mod-afloat.js + script tag + precache deleted; PH_TABS `afloat`, PH_ROLE_QC, QC chip removed (js/ph-ui.js: audience = phCanSee; the QC floor opening prod-ops is sent to qc-dept); Faizan's QC Ops nav entries removed (js/shared.js); Monitor buttons retargeted to qcdGoPO / showPage('qc-dept'); qc-confirms pruned to lock / relock / adopt; 238 afloat.* + shell.chip_qc* i18n keys and the dead phaf-* CSS removed (block now `qc-shared START/END`); texts in po-registry / ph-i18n / qc-shared say QC Department.
+- Tests: tests/qc-kit.js (the old suites' kit), tests/qc-shared.test.js (new, ported assertions), ph-qc-wave2 trimmed; three ph-mod-afloat*.test.js deleted; smoke-layout / smoke-app-phone edited (Chromium suites, not run here).
+- Gotcha: kept metric names (`afloat` in phPipeline, queue chips, reports, golden fixture) are units at cutting, not the page.
+- Leftover: phqcModel counters (counts, cancelled, reserved, closedOlder, junk, legacy) and focus ids phaf-flash / phaf-*-btn are unused by the app (see docs/claude/qc-department.md).
+
 ## Merge of claude/project-thread-gftsm0 (with origin/main v525) into New PO and Suggested POs (26 Dec 2026, branch claude/project-thread-gv9usw, sw v531)
 - gftsm0 (f8f2c800) already holds origin/main e45a8b3a, so one merge brings both. `CACHE_VERSION` v525 + v528 + v530 -> v531; a file changed on both sides has its own new `?v=` tag (`20261226pom...`).
 - Gotcha: a clean merge had taken `extra` out of `poCreateClean` and `poCreateBuildDraft` (main dropped it with Pattern Hub); New PO writes all its new fields through it. Kept, tests/po-new.test.js holds it.
@@ -1349,3 +1364,31 @@
 - See docs Phase 2b; shots in /mnt/project-files/dashboard/phase2b-shots/.
 ## Next
 - Orders-late daily summary doc (needs rules publish); wire buttons; kit deploy step.
+# UI kit pilot rehearsal (27 Dec 2026, branch claude/kit-foundations-k7q2)
+
+## Goal
+- One view-only kit screen live for afnan, ammar, mustafa for 48 h. Recommended: Production Ops Overview (`ProdOps:overview`). Plan: project library notes/pilot-release-plan.md.
+
+## Decisions
+- Flag is per screen: `KIT_PILOT_SCREENS` in js/kit-mount.js, key `Screen` or `Screen:view`, only read when a call site passes its key (today only ph-mod-classic.js). `KIT_PILOT_USERS` (all screens) stays empty.
+- No-deploy off-switch: Firestore doc `settings/kit_pilot` `{off:true}` (existing `settings` rule: signed-in read, owner write; no rule change). Unreadable in 4 s = old screen. Device switch: localStorage `grvy_kit_off='1'`. Counters in localStorage `grvy_kit_stats` (`kitStats()`), never sent.
+- Switch and manifest asked together; script added only after "on". `kitWarm()` prefetches the two hashed files for listed people only.
+
+## Files touched
+- js/kit-mount.js, js/ph-mod-classic.js (`_phkFlag(view)`), tests/kit-mount.test.js, tests/kit-prodops.test.js, ui-kit/README.md, sw.js v546, index.html (kit-mount ?v=...kit5).
+
+## Gotchas
+- dev/emulator/firebase.json (array form) makes firebase-tools 13.35.1 ignore the rules file: emulator runs OPEN_RULES. Use a single-object `firestore` with a path inside the config dir.
+- Playwright `context.route` switches the HTTP cache off: no warm-cache timing through the isolation helper.
+- Speed on a throttled phone (CPU 4x, Fast 3G): today 1.47 s, kit cached 1.65 s, kit first open 4.2 s. Pass mark "no slower" NOT met; next lever = per-screen chunks.
+- A hung kit script leaves the content area empty up to KIT_LOAD_MS (11 s) before today's screen.
+
+## Next
+- Ammar approves screen, names, pass mark; Afnan applies netlify.toml kit line + headers + CI job; merge branch; release commit = one line in KIT_PILOT_SCREENS + sw.js bump.
+
+## Update 27 Dec (merge of PR 234, emulator rules, speed)
+- Merged origin/main e412ab8c (PR 234, Afloat POs removed, sw v537) into the branch (merge commit 9dd72d6a); index.html and sw.js conflicts resolved keeping both sides, sw.js CACHE_VERSION v547 (past both). The kit's Production Ops glue followed the removal: buttons say "Open QC Department" / "Open <PO> in QC Department" (ui-kit ProdOps.tsx), new action `openQcDept` in js/ph-mod-classic.js (showPage('qc-dept') when `qcdCan('tab:live')`), no reference to the Afloat tab is left in the kit.
+- dev/emulator now enforces the repo's real firestore.rules: firebase.json is ONE firestore object (an array of databases makes firebase-tools 13.35.1 ignore rules: open rules); start.js copies firestore.rules + indexes next to a temp config (rules path outside the config dir is refused), prints the md5; rules-proof.js proves enforcement; EMU_FS_PORT / EMU_AUTH_PORT move the ports for start.js, seed.js, serve.js (rewrites js/env.js ports in what it serves) and every test script. hrm-db is not emulated. All seven kit browser suites (956 steps) and the pilot rehearsal (38 steps) pass under the enforced rules.
+- Speed: per-screen ES chunks + modulepreload + kept manifest + early entry run were built and measured: no gain beyond noise (about 0.1 s) in the cached / warm-up rows; cold bytes -25%. Not kept (patch in the project notes folder). "No slower than today" is not reachable; suggested pass mark +0.25 s (Fast 3G) / +0.3 s (Slow 4G) with files cached.
+- Gotcha: after the fourth big emulator suite in a row the emulator can wedge (fetch HeadersTimeout, 409 on seed writes); restart it and re-run. `qc-dept-cut-actions.test.js` takes about 286 s of the 300 s limit.
+

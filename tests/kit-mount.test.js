@@ -32,13 +32,16 @@ function world(opts) {
       createElement: mkEl,
       head: { appendChild(el) { log.appended.push(el); if (el.tag === 'script') setTimeout(() => { if (opts.scriptFails) el.onerror && el.onerror(); else { if (!opts.noGlobal) sandbox.window.GRVYKit = kit; el.onload && el.onload(); } }, 0); } },
     },
-    fetch: url => { log.fetches.push(url); return opts.fetchFails ? Promise.reject(new Error('offline')) : Promise.resolve({ ok: opts.manifestStatus ? false : true, status: opts.manifestStatus || 200, json: () => Promise.resolve(opts.manifest || { js: 'kit-AbC123.js', css: 'kit-XyZ789.css', global: 'GRVYKit' }) }); },
+    fetch: url => { log.fetches.push(url); return opts.fetchFails ? Promise.reject(new Error('offline')) : Promise.resolve({ ok: opts.manifestStatus ? false : true, status: opts.manifestStatus || 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)), json: () => Promise.resolve(opts.manifest || { js: 'kit-AbC123.js', css: 'kit-XyZ789.css', global: 'GRVYKit' }) }); },
     MutationObserver: undefined,
+    db: {}, doc: (db, col, id) => ({ col, id }),
+    getDoc: ref => { log.switchReads = (log.switchReads || []).concat(ref.col + '/' + ref.id); if (opts.switchFails) return Promise.reject(new Error('permission-denied')); if (opts.switchHangs) return new Promise(() => {}); return Promise.resolve({ exists: () => !!opts.switchDoc, data: () => opts.switchDoc }); },
+    localStorage: (() => { const m = Object.assign({}, opts.storage || {}); return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, _m: m }; })(),
   };
   const kit = { mount(host, screen, props, onError) { log.mounts.push({ host, screen, props, onError }); }, unmount(host) { log.unmounts.push(host); } };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
-  vm.runInContext(src + '\n;this.api={KIT_PILOT_USERS,kitEnabled,kitManifestOk,kitMount,kitUnmount};', sandbox);
+  vm.runInContext(src + '\n;this.api={kitWarm,KIT_PILOT_USERS,KIT_PILOT_SCREENS,kitStats,kitSwitchOff,kitEnabled,kitManifestOk,kitMount,kitUnmount};', sandbox);
   return { api: sandbox.api, log, sandbox, host: Object.assign(mkEl('div'), {}) };
 }
 
@@ -112,6 +115,52 @@ module.exports = async function () {
   s.ok('no window.X= assignment named after a top-level function', !/window\.[A-Za-z_]+\s*=/.test(src));
   s.ok('every top-level name starts with kit / KIT / _kit', (src.match(/^(?:function|const|let) +([A-Za-z_$][\w$]*)/gm) || []).every(l => /^(?:function|const|let) +(?:kit|KIT|_kit)/.test(l)));
   s.ok('no em dash', src.indexOf('\u2014') < 0);
+
+  s.section('3b one screen at a time, the off-switch, the counters');
+  s.eq('the shipped per-screen list is empty', J(world().api.KIT_PILOT_SCREENS), '{}');
+  { const w = world(); w.api.KIT_PILOT_SCREENS['ProdOps:overview'] = ['ammar'];
+    s.eq('a call site that passes no key never sees the per-screen list', w.api.kitEnabled(), false);
+    s.eq('the listed screen and view: on', w.api.kitEnabled('ProdOps:overview'), true);
+    s.eq('another view of the same screen: off', w.api.kitEnabled('ProdOps:monitor'), false);
+    s.eq('another screen: off', w.api.kitEnabled('Profile'), false);
+    w.sandbox.session = { u: 'uzaib' }; s.eq('an unlisted user: off', w.api.kitEnabled('ProdOps:overview'), false); }
+  { const w = world(); w.api.KIT_PILOT_SCREENS.ProdOps = ['ammar']; s.eq('a whole-screen entry covers its views', w.api.kitEnabled('ProdOps:calendar'), true); }
+  { const w = world({ storage: { grvy_kit_off: '1' } }); w.api.KIT_PILOT_USERS.push('ammar');
+    s.eq('the device switch turns it off even for a listed user', w.api.kitEnabled(), false); }
+  { const w = world(); w.api.KIT_PILOT_SCREENS['ProdOps:overview'] = ['ammar']; let fb = 0;
+    const r = await w.api.kitMount(w.host, 'ProdOps', {}, () => fb++, 'ProdOps:overview');
+    s.ok('keyed mount: on, reads exactly settings/kit_pilot, no write', r === true && fb === 0 && w.log.switchReads.join() === 'settings/kit_pilot' && !/setDoc|addDoc|updateDoc/.test(src));
+    s.ok('counted as a mount, with its load time', w.api.kitStats().mounts === 1 && typeof w.api.kitStats().lastLoadMs === 'number'); }
+  { const w = world({ switchDoc: { off: true } }); w.api.KIT_PILOT_SCREENS['ProdOps:overview'] = ['ammar']; let fb = 0;
+    const r = await w.api.kitMount(w.host, 'ProdOps', {}, () => fb++, 'ProdOps:overview');
+    s.ok('settings/kit_pilot {off:true}: old screen once; the kit script and stylesheet are never added to the page', r === false && fb === 1 && w.log.appended.length === 0 && w.log.mounts.length === 0);
+    s.ok('counted as switched off, not as an error fallback', w.api.kitStats().switchedOff === 1 && !w.api.kitStats().fallbacks); }
+  { const w = world({ switchDoc: { off: false, note: 'x' } }); w.api.KIT_PILOT_USERS.push('ammar');
+    s.ok('a doc without off:true leaves it on', (await w.api.kitMount(w.host, 'KitCheck', {}, () => {})) === true); }
+  { const w = world({ switchFails: true }); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0;
+    s.ok('switch unreadable (denied/offline): old screen, counted on its own (not as a load or render error)', (await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++)) === false && fb === 1 && w.api.kitStats().switchUnreadable === 1 && !w.api.kitStats().fallbacks); }
+  { const w = world({ switchHangs: true }); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0; const t = Date.now();
+    const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    s.ok('switch read hangs: old screen after about 4 s, never a blank page', r === false && fb === 1 && Date.now() - t < 6000 && Date.now() - t >= 3500); }
+  { const w = world(); w.api.KIT_PILOT_USERS.push('ammar'); await w.api.kitMount(w.host, 'KitCheck', {}, () => {}); await w.api.kitMount(w.host, 'KitCheck', {}, () => {});
+    s.eq('the answer is reused for a short time: one read for two mounts', w.log.switchReads.length, 1); }
+  { const w = world({ scriptFails: true }); w.api.KIT_PILOT_USERS.push('ammar'); await w.api.kitMount(w.host, 'KitCheck', {}, () => {});
+    s.ok('a load failure is counted with its screen and reason', w.api.kitStats().fallbacks === 1 && /KitCheck: kit did not load/.test(w.api.kitStats().lastFallback)); }
+  { const w = world({ scriptFails: true }); w.api.KIT_PILOT_USERS.push('ammar');
+    await Promise.all([1, 2, 3].map(() => w.api.kitMount(Object.assign({}, w.host, { attrs: {} }), 'KitCheck', {}, () => {})));
+    s.eq('the same failure asked three times in one repaint burst is counted once', w.api.kitStats().fallbacks, 1); }
+  s.ok('counters stay on the device: no fetch or send in the counting code', !/sendBeacon|XMLHttpRequest/.test(src) && (src.match(/fetch\(/g) || []).length === 3 && (src.match(/fetch\('\/kit\/manifest\.json'/g) || []).length === 2);
+
+  s.section('3c warm-up (listed people only)');
+  { const w = world(); s.ok('both lists empty: no warm-up (the unlisted never fetch anything)', (await w.api.kitWarm()) === false && w.log.fetches.length === 0); }
+  { const w = world(); w.api.KIT_PILOT_SCREENS['ProdOps:overview'] = ['ammar']; const ok = await w.api.kitWarm();
+    s.ok('a listed user: the manifest then the two hashed files, nothing added to the page', ok === true && w.log.fetches.join() === '/kit/manifest.json,/kit/kit-AbC123.js,/kit/kit-XyZ789.css' && w.log.appended.length === 0);
+    s.ok('only once per page', (await w.api.kitWarm()) === false && w.log.fetches.length === 3); }
+  { const w = world({ storage: { grvy_kit_off: '1' } }); w.api.KIT_PILOT_USERS.push('ammar'); s.ok('device switch off: no warm-up', (await w.api.kitWarm()) === false && w.log.fetches.length === 0); }
+  { const w = world({ manifest: { js: 'x.js' } }); w.api.KIT_PILOT_USERS.push('ammar'); s.ok('a bad manifest: nothing else fetched, never throws', (await w.api.kitWarm()) === false && w.log.fetches.length === 1); }
+  { const w = world({ fetchFails: true }); w.api.KIT_PILOT_USERS.push('ammar'); s.ok('network down: resolves false, never throws', (await w.api.kitWarm()) === false); }
+  { const w = world(); w.api.KIT_PILOT_USERS.push('ammar'); await w.api.kitWarm();
+    s.ok('the two files are fetched with low priority', /fetch\(u, \{ priority: 'low' \}\)/.test(src)); }
 
   s.section('4 tokens and scope (source guards; the built CSS is checked by ui-kit scripts/check-scope.mjs)');
   const tok = read('ui-kit/src/tokens.css');

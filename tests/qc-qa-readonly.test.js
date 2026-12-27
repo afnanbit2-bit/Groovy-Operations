@@ -35,7 +35,8 @@ function loadPage(user,opts){
   if(typeof ctx.phI18nSetLang==='function')ctx.phI18nSetLang('en');
   const dom=domkit.install(ctx);
   ctx.console={warn(){},log(){},error(){}};
-  vm.runInContext(read('js/ph-mod-afloat.js'),ctx,{filename:'ph-mod-afloat.js'});
+  vm.runInContext(read('js/qc-shared.js'),ctx,{filename:'qc-shared.js'});
+  vm.runInContext(read('js/qc-confirms.js'),ctx,{filename:'qc-confirms.js'});
   vm.runInContext(opts.src||read('js/qc-dept.js'),ctx,{filename:'qc-dept.js'});
   ctx.window.showPage=function(id){ctx.currentPage=id;return Promise.resolve();};
   ctx.phQcStartReceiving=async function(id){calls.start.push(id);return{ok:true,id:id};};

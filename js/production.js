@@ -141,7 +141,7 @@ function renderPacking(){
 window.packTab=function(tab){_packTab=tab;const m=_qcdSlot('packing');if(m)m.innerHTML=renderPacking();};
 
 function _receivingListHTML(){
-  if(typeof phqcPackPointerHTML==='function'){const qp=phqcPackPointerHTML();if(qp)return qp;}   // QC6: QC Ops receives in Production Ops ▸ Afloat POs (js/ph-mod-afloat.js)
+  if(typeof phqcPackPointerHTML==='function'){const qp=phqcPackPointerHTML();if(qp)return qp;}   // QC6: QC Ops receives in the QC Department (js/qc-dept.js)
   const all=_packOpenPOs();
   const q=_packQ.trim().toLowerCase();
   const list=q?all.filter(p=>[p.id,p.name,p.code,p.fabric].some(v=>(v||'').toLowerCase().includes(q))):all;
