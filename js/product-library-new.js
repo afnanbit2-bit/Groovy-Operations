@@ -54,37 +54,37 @@ function _plibLetters(v){
 /* ── New product. It is a draft on this device, 'new', until it is created. The page is _plibProduct in js/product-library-edit.js ── */
 const _plibNewIt=()=>({id:'new',code:'',name:'',a:null,s:null,group:'',kind:'',seasons:[],old:'',tpl:null,trims:null,real:[],v:{},stock:null,sizes:[],made:[],pos:[],mine:[],po:{},colour:'',tags:{},ok:{},miss:[],text:''});
 const _plibNewName=v=>{const n=v.name.trim(),c=(v.colour||'').trim();return v.family&&c&&!n.includes('|')?n+' | '+c:n;};   // a new colour is named "Name | Colour", like the others
-const _plibNewNeed=v=>{const l=[!v.name.trim()&&'a name',!v.kind&&'a category',!v.sizes.length&&'at least one size',v.family&&!(v.colour||'').trim()&&'the colour'].filter(Boolean),miss=v.kind?plibNextCode(_plibLetters(v)).miss:[];return l.length?'add '+l.join(', '):miss.length?'wait until '+miss.join(' and ')+' have loaded. If they do not, press Refresh':'';};
+// What a new product must have before it can be created: its category gives the code, its sizes the barcodes. The same shape as plibGaps
+const _plibNewMust=v=>[!v.name.trim()&&['name','Name','Type the name'],!v.kind&&['kind','Category','Choose the category'],!v.sizes.length&&['sizes','Sizes','Tick at least one size'],v.family&&!(v.colour||'').trim()&&['colour','Colour','Type the colour']].filter(Boolean).map(([k,label,ask])=>({k,label,imp:true,grp:k==='sizes'?k:'name',f:k,ask}));
+const _plibNewNeed=v=>{const l=_plibNewMust(v).map(x=>x.label.toLowerCase()),miss=v.kind?plibNextCode(_plibLetters(v)).miss:[];return l.length?'fill: '+l.join(', '):miss.length?'wait until '+miss.join(' and ')+' have loaded. If they do not, press Refresh':'';};
 function _plibNewCode(v){
   const p=_plibLetters(v);if(!p)return'';_plibCount(p);
   const c=_plibCnt[p];return c.ok?`The code will be ${plibNextCode(p).code}.`:c.run?'Looking up the next code.':'The next code could not be looked up.';
 }
-function _plibNewHead(M,v){
+function _plibNewFam(M,v){   // a new colour of a product that is here
   const G=v.family&&(M.fam[v.family]||[M.by.get(v.family.split('.')[0])]).filter(Boolean);
-  return`<h2>${_plibEsc(_plibNewName(v))||'New product'}</h2><p>${v.kind?`<span class="plib-cd">${_plibNewCode(v)}</span><span class="plib-mute">The app gives the code when you create it.</span>`:'<span class="plib-mute">Choose a category to see the code. A name, a category and one size are enough to create it.</span>'}</p>
-    ${G&&G.length?`<div class="plib-note">A new colour of ${_plibEsc(_plibBase(G[0].name))}. Everything was copied from it. Type the colour and add its pictures. <button data-k="nofam">Make it a product of its own</button></div>`:''}`;
+  return G&&G.length?`<div class="plib-note">A new colour of ${_plibEsc(_plibBase(G[0].name))}. Everything was copied from it. Type the colour and add its pictures. <button data-k="nofam">Make it a product of its own</button></div>`:'';
 }
-async function plibCreate(approve){
-  const v=_plibView(_plibNewIt()),need=_plibNewNeed(v),pre=_plibLetters(v),d=_plibDrafts().new||{},want={},M=_plibModel();
+async function plibCreate(approve,skip){   // skip and left: as in plibSave. What was left out moves to the new product, still typed
+  const v=_plibView(_plibNewIt()),need=_plibNewNeed(v),pre=_plibLetters(v),d=_plibDrafts().new||{},want={},M=_plibModel(),left=Object.assign({},skip,_plibWrong(_plibNewIt(),d));
   if(need)return{err:'To create it, '+need+'.'};
   if(!pre)return{err:'This category cannot be made here.'};
-  if(_plibNumBad(d))return{err:_plibNumBad(d)};
-  if(d.trims){const e=_plibTrimBad(d.trims.v);if(e)return{err:e};}
-  Object.keys(d).forEach(f=>{want[f]=[null,_plibClean(f,d[f].v)];});
+  Object.keys(d).filter(f=>!left[f]).forEach(f=>{want[f]=[null,_plibClean(f,d[f].v)];});
   const sent=Object.assign({},want);want.name=[null,_plibNewName(v).slice(0,160)];
   const jobs=[{make:pre,name:want.name[1],want,approve}],src=v.family&&!M.fam[v.family]&&v.family.split('.')[0];
   if(src)jobs.push({code:src,name:(M.by.get(src)||{}).name||src,want:{family:[null,v.family]}});   // the first new colour also puts the old one in the group
   const r=await _plibWrite(jobs);
-  if(r.ok){_plibDone('new',sent,r.codes[0]);_plibNewGone();}delete _plibCnt[pre];
+  if(r.ok){_plibDone('new',sent,r.codes[0]);_plibNewGone();if(Object.keys(left).length)r.left=left;}delete _plibCnt[pre];
   return r;
 }
 async function _plibCreateNow(approve){
-  const v=_plibView(_plibNewIt()),same=_plibModel().items.find(i=>i.name.trim().toLowerCase()===_plibNewName(v).toLowerCase()&&(i.colour||'').toLowerCase()===(v.colour||'').trim().toLowerCase());
+  const v=_plibView(_plibNewIt()),must=_plibNewMust(v),skip={};if(must.length)return _plibSpot(must[0].f);
+  const same=_plibModel().items.find(i=>i.name.trim().toLowerCase()===_plibNewName(v).toLowerCase()&&(i.colour||'').toLowerCase()===(v.colour||'').trim().toLowerCase());
   if(same&&!await poAsk(`There is already a product called "${same.name}"${same.code?' ('+same.code+')':''}. Create another one?`,{ok:'Create another',no:'Go back'}))return;
-  if(!await _plibChartAsk(_plibDrafts().new||{}))return;
-  const r=await plibCreate(approve),here=currentPage==='library'&&_plib.r.tab==='new';   // the person may have gone to another page while it was saving: then stay there
-  _plib.msg=r.ok?null:{code:'new',err:r.err||'Someone changed the other colour meanwhile. Nothing was saved. Try again.'};
-  if(r.ok){showToast(r.codes[0]+' was created. '+(approve?'It can be used in New PO.':'Approve it to use it in New PO.'));if(here)location.hash=_plibHref('p',r.codes[0]);}else if(!here)showToast('The new product was not created. '+_plib.msg.err,true);
+  if(!await _plibChartAsk(_plibDrafts().new||{}))skip.sizeChart=_PLIB_OUT;
+  const r=await plibCreate(approve,skip),here=currentPage==='library'&&_plib.r.tab==='new';   // the person may have gone to another page while it was saving: then stay there
+  const rest=r.left&&Object.keys(r.left);_plib.msg=r.ok?rest?{code:r.codes[0],ok:true,left:r.left}:null:{code:'new',err:r.err||'Someone changed the other colour meanwhile. Nothing was saved. Try again.'};
+  if(r.ok){showToast(r.codes[0]+' was created'+(approve?' and approved.':'.')+(rest?` Not saved yet: ${rest.map(f=>_PLIB_F[f].toLowerCase()).join(', ')}.`:''));if(here&&rest)window.addEventListener('hashchange',()=>_plibSpot(rest[0]),{once:true});if(here)location.hash=_plibHref('p',r.codes[0],...rest?[_plibFieldGrp(rest[0])]:[]);}else if(!here)showToast('The new product was not created. '+_plib.msg.err,true);
   _plibPaint();
 }
 // A product that is on Shopify without a code: a record with its code, linked by shopifyProductId. Shopify itself is not changed.
@@ -109,7 +109,7 @@ function _plibColours(M,it,off){
   const G=_plibFam(it).slice().sort((a,b)=>a.ret-b.ret||(a.code<b.code?-1:1)),bar=_plib.vm==='bars',Z=[...new Set(G.flatMap(i=>i.sizes))].sort((a,b)=>_plibOrder(a)-_plibOrder(b)),may=_plibMaybe(M,it),sum=L=>L.some(x=>x!=null)?L.reduce((n,x)=>n+(x||0),0):null;
   const cell=(i,z)=>{const on=i.made.includes(z),n=i.stock?i.stock[z]||0:null;if(!i.sizes.includes(z))return'<td class="n plib-mute">-</td>';const b=bar&&_plibBar1(i,z,M.bars);return`<td class="${bar?'plib-mono':'n'}${on?'':' off'}">${bar?b.code?_plibEsc(b.code)+(b.ok?'':'<small class="plib-from">Used twice</small>'):'<small class="plib-from">'+b.text+'</small>':_plibNum(n)}${on?'':'<small>Not made now</small>'}</td>`;};
   return`${G.length>1?`<div class="plib-acts"><span class="plib-seg" role="group" aria-label="Show in the grid">${[['','Pieces'],['bars','Barcodes']].map(([k,l])=>`<button data-k="vm" data-v="${k}" aria-pressed="${(_plib.vm||'')===k}">${l}</button>`).join('')}</span><span class="plib-mute">${_plibWords(G.length,'colour')}, ${_plibWords(Z.length,'size')}</span></div>
-    <div class="plib-tw"><table class="plib-t plib-cg"><thead><tr><th>Colour</th>${Z.map(z=>`<th class="${bar?'':'n'}">${_plibEsc(z)}</th>`).join('')}${bar?'':'<th class="n">Total</th>'}<td></td></tr></thead><tbody>${G.map(i=>`<tr${i===it?' class="on" aria-current="true"':''}><th scope="row"><a class="plib-who" href="${_plibHref('p',i.id)}">${_plibPic(i,120)}<span><b>${_plibDot(i)} ${_plibEsc(_plibColour(i))}</b><small>${_plibEsc(i.code)}, ${i.ret?'retired':i.wait?'not approved yet':i.miss.length?i.miss.length+' missing':'complete'}</small></span></a></th>${Z.map(z=>cell(i,z)).join('')}${bar?'':`<td class="n"><b>${_plibNum(i.pieces)}</b></td>`}<td class="n">${off?'':`<button data-k="leave" data-v="${_plibEsc(i.code)}" aria-label="Take ${_plibEsc(_plibColour(i))} out of this product">Take out</button>`}</td></tr>`).join('')}</tbody>
+    <div class="plib-tw"><table class="plib-t plib-cg"><thead><tr><th>Colour</th>${Z.map(z=>`<th class="${bar?'':'n'}">${_plibEsc(z)}</th>`).join('')}${bar?'':'<th class="n">Total</th>'}<td></td></tr></thead><tbody>${G.map(i=>`<tr${i===it?' class="on" aria-current="true"':''}><th scope="row"><a class="plib-who" href="${_plibHref('p',i.id)}">${_plibPic(i,120)}<span><b>${_plibDot(i)} ${_plibEsc(_plibColour(i))}</b><small>${_plibEsc(i.code)}, ${i.ret?'retired':i.need?i.need+' important missing':i.wait?'not approved yet':i.miss.length?i.miss.length+' not filled':'complete'}</small></span></a></th>${Z.map(z=>cell(i,z)).join('')}${bar?'':`<td class="n"><b>${_plibNum(i.pieces)}</b></td>`}<td class="n">${off?'':`<button data-k="leave" data-v="${_plibEsc(i.code)}" aria-label="Take ${_plibEsc(_plibColour(i))} out of this product">Take out</button>`}</td></tr>`).join('')}</tbody>
       ${bar?'':`<tfoot><tr class="sum"><th scope="row">All colours</th>${Z.map(z=>`<td class="n">${_plibNum(sum(G.map(i=>i.stock?i.stock[z]||0:null)))}</td>`).join('')}<td class="n">${_plibNum(sum(G.map(i=>i.pieces)))}</td><td></td></tr></tfoot>`}</table></div>`:'<p class="plib-mute">This is the only colour. One colour has one code and one PO.</p>'}
     ${off?'':`${may.length?`<p class="plib-say"><b>Are these other colours of it?</b> Tick them and press Join.</p><div class="plib-cks">${may.slice(0,12).map(i=>`<label class="plib-ck"><input type="checkbox" id="plib-j-${_plibEsc(i.code)}" data-n="join" data-i="${_plibEsc(i.code)}"${_plib.jn.has(i.code)?' checked':''}><span>${_plibEsc(i.name)} <small class="plib-mute">${_plibEsc(i.code)}</small></span></label>`).join('')}</div>`:''}
     <div class="plib-acts plib-ja"><button data-k="colour">Add a colour</button><input id="plib-jc" data-n="code" aria-label="Code of another colour" placeholder="Or the code of another colour" autocomplete="off" value="${_plibEsc(_plib.jc||'')}"><button data-k="join">Join</button></div>`}`;
@@ -208,13 +208,13 @@ async function plibShopNow(){
 }
 
 /* ── tags ── */
-function _plibTagBox(it,v,dis,tick){   // choices, never free text. The ones that count for "Missing details" come first
-  const sure=it.tags.sure||{};
-  return`<div class="plib-form">${Object.entries(_PLIB_TAGS).map(([k,[label,max]])=>{
+function _plibTagBox(it,v,dis,tick,field){   // choices, never free text. The ones that count for "Missing details" come first
+  const sure=it.tags.sure||{},styles=_plibList(v.group+' > '+v.kind).filter(o=>!o.off||o.id===v.style);if(v.style&&!styles.some(o=>o.id===v.style))styles.push({id:v.style,name:v.style});
+  return`<div class="plib-form">${field('style','Style',`<select id="plib-e-style" data-e="style"${styles.length?dis:' disabled'}><option value="">${v.kind?'Choose':'Choose the category first'}</option>${styles.map(o=>`<option value="${_plibEsc(o.id)}"${o.id===v.style?' selected':''}>${_plibEsc(o.name)}</option>`).join('')}</select>`,'','label')}${Object.entries(_PLIB_TAGS).map(([k,[label,max]])=>{
     const f='tags.'+k,x=v[f],has=[].concat(x||[]),o=_plibList(k).filter(y=>!y.off||has.includes(y.id)),note=sure[k]==='guess'?'<small class="plib-from">A guess. Please check it.</small>':'';
-    if(!max)return`<label class="plib-f"><span>${label}, gsm</span><input id="plib-e-${f}" data-e="${f}" type="number" inputmode="numeric" min="50" max="1500" value="${_plibEsc(x||'')}"${dis}>${note}</label>`;
-    if(max===1)return`<label class="plib-f"><span>${label}</span><select id="plib-e-${f}" data-e="${f}"${dis}><option value="">${_PLIB_TAGS[k][3]||'Not filled'}</option>${o.map(y=>`<option value="${_plibEsc(y.id)}"${x===y.id?' selected':''}>${_plibEsc(y.name)}</option>`).join('')}</select>${note}</label>`;
-    return`<div class="plib-f w"><span>${label}, up to ${max}${k==='color'?'. The main colour first':''}</span><div class="plib-cks sm">${has.map(y=>tick(f,y,'on',_plibName(k,y),true)).join('')}${has.length<max?`<select id="plib-e-${f}" data-e="${f}" data-i="+" aria-label="Add: ${label}"${dis}><option value="">${has.length?'Add another':_PLIB_TAGS[k][3]||'Choose'}</option>${o.filter(y=>!has.includes(y.id)).map(y=>`<option value="${_plibEsc(y.id)}">${_plibEsc(y.name)}</option>`).join('')}</select>`:''}</div>${note}</div>`;
+    if(!max)return field(f,label+', gsm',`<input id="plib-e-${f}" data-e="${f}" type="number" inputmode="numeric" min="50" max="1500" value="${_plibEsc(x||'')}"${dis}>${note}`,'','label');
+    if(max===1)return field(f,label,`<select id="plib-e-${f}" data-e="${f}"${dis}><option value="">${_PLIB_TAGS[k][3]||'Choose'}</option>${o.map(y=>`<option value="${_plibEsc(y.id)}"${x===y.id?' selected':''}>${_plibEsc(y.name)}</option>`).join('')}</select>${note}`,'','label');
+    return field(f,label,`<div class="plib-cks sm">${has.map(y=>tick(f,y,'on',_plibName(k,y),true)).join('')}${has.length<max?`<select id="plib-e-${f}" data-e="${f}" data-i="+" aria-label="Add: ${label}"${dis}><option value="">${has.length?'Add another':_PLIB_TAGS[k][3]||(k==='color'?'Main one first':'Up to '+max)}</option>${o.filter(y=>!has.includes(y.id)).map(y=>`<option value="${_plibEsc(y.id)}">${_plibEsc(y.name)}</option>`).join('')}</select>`:''}</div>${note}`);
   }).join('')}</div>${it.tags.why?`<p class="plib-mute">Note: ${_plibEsc(it.tags.why)}${it.tags.missing?' '+_plibEsc(it.tags.missing):''}</p>`:''}`;
 }
 const _plibTagLists=()=>[...Object.keys(_PLIB_TAGS).filter(k=>_PLIB_TAGS[k][1]).map(k=>[k,_PLIB_TAGS[k][0]]),...Object.entries(_PLIB_TREE).flatMap(([c,s])=>Object.keys(s).map(x=>[c+' > '+x,x]))];
@@ -248,6 +248,7 @@ function _plibNewOn(t,d){
   const B=_plib.bk;
   if(d.n==='join'){if(t.checked)_plib.jn.add(d.i);else _plib.jn.delete(d.i);return;}
   if(d.n==='code'){_plib.jc=t.value;return;}
+  if(d.n==='fq'){_plib.fq=t.value;_plibPaint();return;}
   if(d.n==='tag'){_plib.tf.rows[d.i].name=t.value;return;}
   if(d.n==='tagadd'){_plib.tf.add=t.value;return;}
   if(d.n==='ldt'){_plib.ld.use[t.checked?'add':'delete'](d.i);_plibPaint();return;}
