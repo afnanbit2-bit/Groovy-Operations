@@ -1329,3 +1329,9 @@
 
 ## Job notes row wraps at 360px (27 Dec 2026, sw v541)
 - js/embellishments.js notes row: `flex-wrap:wrap`, input `flex:1 1 160px;min-width:0`. Measured 360/1280, light/dark: no sideways scroll, Send inside the screen. Test: tests/job-notes-row-layout.test.js (source check). Shots: /mnt/project-files/qc-rights-test/shots2/.
+
+## QC confirm step (27 Dec 2026, branch claude/qc-confirm-step-unapproved, sw v542; not merged, only this branch pushed)
+- Mockup /mnt/project-files/qc-confirm/mockup.html is NOT yet approved by Ammar. Branch kept separate so it can be dropped.
+- Haris enters report; Shahmeer confirms (qcConfirmedBy/ByU/At on qc_reports/final_<jobId>); Approve/Dispute Billing locked until then (page + transaction).
+- Marker `qcNeedsConfirm:true` only on new reports; older reports never held, never rewritten. Entering person cannot confirm; if Shahmeer entered, afnan/ammar/mustafa confirm.
+- Forward to QC Bundling not gated (stage already moves at submit). No rules change (emulator cases added). Files: js/embellishments.js, css/main.css, index.html (css ?v), sw.js, tests/qc-confirm.test.js, tests/rules-emulator-qc.js, docs/claude/qc-department.md.

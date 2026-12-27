@@ -19,6 +19,25 @@ function canApproveNewPP(){     return _pu()&&['ammar','afnan','arfat'].includes
 function canApproveRepeatPP(){  return _pu()&&['ammar','afnan','arfat','mustafa','shahmeer'].includes(session.u); }
 function canApproveUrgentBypass(){ return _pu()&&['ammar','afnan','arfat','mustafa'].includes(session.u); }
 function canApproveBilling(){   return _pu()&&['ammar','afnan','arfat','mustafa'].includes(session.u); }
+// Confirm step on the final QC report. Only a report made by the code that added the step carries qcNeedsConfirm:true;
+// a report without it (made before) is never held and never rewritten.
+function _embQcPending(rep){ return !!rep&&rep.qcNeedsConfirm===true&&!rep.qcConfirmedAt; }
+// Shahmeer confirms what someone else entered; when Shahmeer entered it himself, a manager confirms instead.
+function _embCanConfirmQC(rep){
+  if(!_embQcPending(rep)||!_pu())return false;
+  if(rep.submittedByU==='shahmeer')return ['afnan','ammar','mustafa'].includes(session.u);
+  return session.u==='shahmeer';
+}
+function _embBillLocked(b){ return !!b&&_embQcPending(allQCReports.find(r=>r._id===b.qcReportId)); }
+function _embBillNet(b){
+  const ded=(b.deductions||[]).filter(d=>d.status==='approved').reduce((s,d)=>s+d.amount,0);
+  return b.grossBill-ded-(b.materialCostImpact||0)-(b.monetaryWithhold||0);
+}
+// 27 Dec 2026, 11:42 AM PKT
+function _embPkt(ts){
+  if(!ts)return'—'; const d=new Date(ts); if(isNaN(d))return'—';
+  return d.toLocaleString('en-GB',{timeZone:'Asia/Karachi',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true}).replace(/\s?([ap])m$/i,(m,x)=>' '+x.toUpperCase()+'M')+' PKT';
+}
 function isObserver(){          return session&&(session.role==='owner'||session.role==='manager'); }
 function isPrintWorker(){       return _pu()&&session.u==='asghar'; }
 function isBundleWorker(){      return _pu()&&session.u==='zohaib'; }
@@ -3424,7 +3443,7 @@ function renderQCReportPage(){
 
 function renderExistingQCReport(rep,j){
   const f=rep.final||{};
-  return`<div class="alert-banner alert-green">✓ QC Report submitted by ${rep.submittedBy||'—'} at ${tsLabel2(rep.submittedAt)}</div>
+  return`<div class="alert-banner alert-green">✓ QC Report submitted by ${rep.submittedBy||'—'} at ${_embPkt(rep.submittedAt)}</div>
 
   <div class="card"><div class="card-title">QC Summary</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin-bottom:12px">
@@ -3464,10 +3483,49 @@ function renderExistingQCReport(rep,j){
     ${rep.rejection.notes?`<div class="info-row"><span class="info-label">Notes</span><span>${rep.rejection.notes}</span></div>`:''}
   </div>`:''}
 
+  ${_embConfirmCardHtml(rep,j)}
+  ${_embBillCardHtml(rep,j)}
+
   ${isQCWorker()&&(j.currentStage==='final_qc'||j.currentStage==='rework')&&!rep.handoff?.forwardedToBundlingAt?`
     <button class="btn-primary" style="background:var(--green)" onclick="window.forwardToQCBundling('${j._id}')">
       ✓ Forward to QC Bundling / QC بنڈلنگ کو بھیجیں
     </button>`:''}`;
+}
+
+function _embStepHtml(on,now,t,sub){
+  return`<div class="qcc-step"><div class="qcc-dot ${on?'on':now?'now':''}">${on?'✓':''}</div><div>${t}<small>${sub}</small></div></div>`;
+}
+// The Confirmation card (mockup: Haris waits, Shahmeer gets the button, confirmed shows the stamp, everyone else waits).
+function _embConfirmCardHtml(rep,j){
+  if(rep.qcNeedsConfirm!==true)return'';
+  const bill=allPrintBilling.find(b=>b.printingJobId===j._id);
+  const done=!!rep.qcConfirmedAt, who=rep.submittedByU==='shahmeer'?'a manager':'Shahmeer';
+  const billStep=bill&&bill.status==='approved'
+    ?_embStepHtml(true,false,'Billing approved',`${bill.approvedBy||'—'}, ${_embPkt(bill.approvedAt)}`)
+    :_embStepHtml(false,done,'Billing approved',done?'Ready for approval':'Locked until the report is confirmed');
+  const steps=_embStepHtml(true,false,'QC report entered',`${rep.submittedBy||'—'}, ${_embPkt(rep.submittedAt)}`)
+    +_embStepHtml(done,!done,'QC report confirmed',done?`${rep.qcConfirmedBy||'—'}, ${_embPkt(rep.qcConfirmedAt)}`:'Waiting for '+who)+billStep;
+  if(done)return`<div class="card confirm-card"><div class="card-title">Confirmation</div>
+    <div class="alert-banner qcc-stamp">✓ Confirmed by ${rep.qcConfirmedBy||'—'}, ${_embPkt(rep.qcConfirmedAt)}</div>${steps}</div>`;
+  if(_embCanConfirmQC(rep))return`<div class="card confirm-card"><div class="card-title">Confirmation</div>
+    <div class="alert-banner qcc-wait">${rep.submittedBy||'Someone'} entered this report. It needs your confirmation.</div>${steps}
+    <button class="btn-primary" style="margin-top:12px" onclick="window.confirmQCReport('${j._id}')">Confirm QC report</button>
+    <div class="qcc-lock">Check the numbers above first. Confirming records your name and the time.</div></div>`;
+  return`<div class="card confirm-card waiting"><div class="card-title">Confirmation</div>
+    <div class="alert-banner qcc-wait">Waiting for ${who} to confirm</div>${steps}</div>`;
+}
+// The Billing card on the report page (the same bill as the Billing page; Approve stays locked until the report is confirmed).
+function _embBillCardHtml(rep,j){
+  const b=allPrintBilling.find(x=>x.printingJobId===j._id);
+  if(!b||rep.qcNeedsConfirm!==true)return'';
+  const locked=_embBillLocked(b), can=canApproveBilling()&&b.status==='ready';
+  return`<div class="card"><div class="card-title">Billing · ${b.poNumber||j.poNumber||''}</div>
+    <div class="billing-row"><span>Final Approved Qty</span><span style="font-weight:700">${b.finalApprovedQty||0} pcs</span></div>
+    <div class="billing-row"><span>Rate / Piece</span><span>Rs. ${b.ratePerPiece||0}</span></div>
+    <div class="billing-row"><span style="font-weight:800">NET PAYABLE</span><span style="font-size:23px;font-weight:900">Rs. ${Math.round(_embBillNet(b)||0).toLocaleString()}</span></div>
+    ${b.status!=='ready'?`<div class="billing-row"><span class="info-label">Status</span><span style="font-weight:700;padding:3px 10px;border-radius:8px;background:var(--soft)">${(b.status||'pending').replace('_',' ').toUpperCase()}</span></div>`:''}
+    ${can?`<div class="qcc-btnrow"><button class="btn-primary" ${locked?'disabled':''} onclick="window.approveBilling('${b._id}')">Approve Billing ✓</button><button class="btn-outline" ${locked?'disabled':''} onclick="window.disputeBilling('${b._id}')">Dispute / Adjust</button></div>`:''}
+    ${locked?'<div class="qcc-lock">🔒 Locked until Shahmeer confirms the QC report</div>':''}</div>`;
 }
 
 function renderQCReportForm(j){
@@ -3719,7 +3777,8 @@ async function _embSubmitQCReport(jobId){
     rework:{sentQty:rwQty,sentTo:rwTo,sentAt:rwQty>0?now:null,minSlaDeadline:rwDeadline,returnedQty:0,passedAfterRework:0,rejectedAfterRework:0,costMode:rwCostMode,costAmount:rwCost},
     rejection:{totalRejectedQty:rejectedQty,rejectionBoxNo:rejBoxNo,materialCostPerPiece:rejMatCost,totalMaterialCostImpact:rejMatCost*rejectedQty,responsibleDept:rejDept,notes:rejNotes},
     final:{totalReceived:totalRecv,totalCleared:finalApproved,totalRejected:rejectedQty,billingApprovedQty:finalApproved,checkedBy:session.name,checkedAt:now,remarks,outcome},
-    submittedBy:session.name, submittedAt:now, createdAt:now
+    submittedBy:session.name, submittedByU:session.u, submittedAt:now, createdAt:now,
+    qcNeedsConfirm:true
   };
 
   // Determine next stage
@@ -3784,6 +3843,29 @@ function _embBillOf(j,report,qcReportId,held=0){
   };
 }
 
+// ── Confirm the final QC report ───────────────────────────────────────
+window.confirmQCReport=function(jobId){return _embOnce('qcc-'+jobId,()=>_embConfirmQCReport(jobId));};
+async function _embConfirmQCReport(jobId){
+  const repId='final_'+jobId, rep=allQCReports.find(r=>r._id===repId);
+  if(!rep||!_embCanConfirmQC(rep)){showToast('Not authorized.',true);return;}
+  const now=nowIso();
+  try{
+    await runTransaction(db,async tx=>{
+      const rRef=doc(db,'qc_reports',repId), rs=await tx.get(rRef);
+      if(!rs.exists())throw new Error('This QC report is not there any more. Open the page again.');
+      const d=rs.data();
+      if(d.qcConfirmedAt)throw new Error('This QC report is already confirmed. Open the page again.');
+      if(d.qcNeedsConfirm!==true)throw new Error('This QC report does not need confirming.');
+      if(!_embCanConfirmQC(d))throw new Error('Not authorized.');
+      tx.update(rRef,{qcConfirmedBy:session.name,qcConfirmedByU:session.u,qcConfirmedAt:now,updatedAt:now});
+    });
+    Object.assign(rep,{qcConfirmedBy:session.name,qcConfirmedByU:session.u,qcConfirmedAt:now,updatedAt:now});
+    await logActivity('QC Report confirmed',`${rep.poNumber||jobId}`);
+    showToast('QC report confirmed ✓');
+  }catch(e){showToast('Error: '+e.message,true);}
+  renderQCReportPage();
+}
+
 // ── Forward to QC Bundling ────────────────────────────────────────────
 window.forwardToQCBundling=async function(jobId){
   if(!isQCWorker()&&!isObserver()){showToast('QC only.',true);return;}
@@ -3813,7 +3895,7 @@ function renderBillingDetailPage(){
   if(!billing){m.innerHTML=`<button class="back-btn" onclick="window.openPrintingJob('${viewingPrintJob||''}')">← Back</button><div class="empty">Billing not generated yet.</div>`;return;}
 
   const deductTotal=(billing.deductions||[]).filter(d=>d.status==='approved').reduce((s,d)=>s+d.amount,0);
-  const net=billing.grossBill-deductTotal-(billing.materialCostImpact||0)-(billing.monetaryWithhold||0);
+  const net=_embBillNet(billing), locked=_embBillLocked(billing);
 
   m.innerHTML=`<button class="back-btn" onclick="window.openPrintingJob('${j._id}')">← Back to Job</button>
   <div class="page-head"><div class="page-title">Billing — ${billing.poNumber}</div><div class="page-sub">${billing.articleCode} · ${billing.processType}</div></div>
@@ -3847,10 +3929,11 @@ function renderBillingDetailPage(){
     </div>`).join('')}
   </div>`:''}
 
-  ${canApproveBilling()&&billing.status==='ready'?`<div style="display:flex;gap:8px;margin-top:4px">
-    <button class="btn-primary" style="flex:1;background:var(--green)" onclick="window.approveBilling('${billing._id}')">Approve Billing ✓</button>
-    <button class="btn-outline" style="flex:1" onclick="window.disputeBilling('${billing._id}')">Dispute / Adjust</button>
+  ${canApproveBilling()&&billing.status==='ready'?`<div class="qcc-btnrow" style="margin-top:4px">
+    <button class="btn-primary" ${locked?'disabled':''} onclick="window.approveBilling('${billing._id}')">Approve Billing ✓</button>
+    <button class="btn-outline" ${locked?'disabled':''} onclick="window.disputeBilling('${billing._id}')">Dispute / Adjust</button>
   </div>`:''}
+  ${locked?'<div class="qcc-lock">🔒 Locked until Shahmeer confirms the QC report</div>':''}
   <div style="height:80px"></div>`;
 }
 
@@ -3860,10 +3943,13 @@ async function _embBillFromReady(billingId,u){
     const ref=doc(db,'printing_billing',billingId),sn=await tx.get(ref);
     if(!sn.exists())throw new Error('This bill is not there any more. Open the page again.');
     if(sn.data().status!=='ready')throw new Error('This bill is already '+String(sn.data().status||'').replace('_',' ')+'. Open the page again.');
+    const rid=sn.data().qcReportId, rs=rid?await tx.get(doc(db,'qc_reports',rid)):null;
+    if(rs&&rs.exists()&&_embQcPending(rs.data()))throw new Error('Locked until Shahmeer confirms the QC report. Nothing was saved.');
     tx.update(ref,u);
     return{...sn.data(),...u};
   });
 }
+function _embBillRedraw(){ if(currentPage==='qc-report-page')renderQCReportPage(); else renderBillingDetailPage(); }
 window.approveBilling=async function(billingId){
   if(!canApproveBilling()){showToast('Not authorized.',true);return;}
   const b=allPrintBilling.find(x=>x._id===billingId); if(!b)return;
@@ -3871,7 +3957,7 @@ window.approveBilling=async function(billingId){
     const u={status:'approved',approvedBy:session.name,approvedAt:nowIso(),updatedAt:nowIso()};
     Object.assign(b,await _embBillFromReady(billingId,u));
     await logActivity('Billing approved',`${b.poNumber} — Rs.${b.netPayable?.toFixed(0)||0}`);
-    showToast('Billing approved ✓'); renderBillingDetailPage();
+    showToast('Billing approved ✓'); _embBillRedraw();
   }catch(e){showToast('Error: '+e.message,true);}
 };
 window.disputeBilling=async function(billingId){
@@ -3879,7 +3965,7 @@ window.disputeBilling=async function(billingId){
   try{
     const live=await _embBillFromReady(billingId,{status:'disputed',notes:note,updatedAt:nowIso()});
     const b=allPrintBilling.find(x=>x._id===billingId); if(b)Object.assign(b,live);
-    showToast('Billing disputed — marked for review'); renderBillingDetailPage();
+    showToast('Billing disputed — marked for review'); _embBillRedraw();
   }catch(e){showToast('Error: '+e.message,true);}
 };
 

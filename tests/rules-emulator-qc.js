@@ -175,6 +175,16 @@ async function main(){
   }
   for(const w of ['faizan','haris','shahmeer','arfat','uzaib'])
     await t(w+' cannot close an over-beyond-tolerance PO (the same commit, identity rewritten)',async()=>{await assertFails(run(ov5.afnan.commits[5],PEOPLE[w],PEOPLE.afnan));});
+  console.log('CONFIRM QC REPORT (27 Dec 2026): no rules change; the confirm is a plain update of qc_reports/final_<jobId> and the report is a plain create');
+  const REP={printingJobId:'jx',reportType:'final_qc',receivedQty:99,final:{totalCleared:95,billingApprovedQty:95},submittedBy:'Haris',submittedByU:'haris',submittedAt:'2026-12-27T06:42:00.000Z',createdAt:'2026-12-27T06:42:00.000Z',qcNeedsConfirm:true};
+  const CONF={qcConfirmedBy:'Shahmeer',qcConfirmedByU:'shahmeer',qcConfirmedAt:'2026-12-27T09:15:00.000Z',updatedAt:'2026-12-27T09:15:00.000Z'};
+  await t('haris still creates qc_reports/final_jx (the new fields included)',async()=>{await env.clearFirestore();await assertSucceeds(setDoc(doc(as(PEOPLE.haris),'qc_reports','final_jx'),REP));});
+  await t('shahmeer creates one too',async()=>{await env.clearFirestore();await assertSucceeds(setDoc(doc(as(PEOPLE.shahmeer),'qc_reports','final_jx'),Object.assign({},REP,{submittedBy:'Shahmeer',submittedByU:'shahmeer'})));});
+  for(const w of ['shahmeer','afnan','ammar','mustafa'])
+    await t(w+' can update qc_reports/final_jx with the confirm fields',async()=>{await seedAll({'qc_reports/final_jx':REP});await assertSucceeds(updateDoc(doc(as(PEOPLE[w]),'qc_reports','final_jx'),CONF));});
+  for(const w of ['faizan','uzaib','raees','umair'])
+    await t(w+' cannot (a plain signed-in worker)',async()=>{await seedAll({'qc_reports/final_jx':REP});await assertFails(updateDoc(doc(as(PEOPLE[w]),'qc_reports','final_jx'),CONF));});
+  await t('an unauthenticated caller cannot',async()=>{await seedAll({'qc_reports/final_jx':REP});await assertFails(updateDoc(doc(as('anon'),'qc_reports','final_jx'),CONF));});
   await env.cleanup();
   console.log('\n'+pass+' passed, '+fail+' failed');
   process.exit(fail?1:0);

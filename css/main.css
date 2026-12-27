@@ -9437,3 +9437,18 @@ textarea.pha-in{width:100%;min-height:72px;font:inherit}
 /* WP7: the same card on the PO detail page */
 #ph-detail-instr .phk-ins{margin:0}
 /* ph-mod-jobcopy END */
+/* qc-confirm: the Confirmation card on the final QC report (mockup shared with Ammar, not yet approved) */
+.confirm-card{border:1px solid var(--line)}
+.confirm-card.waiting{border-style:dashed;border-color:var(--border)}
+.qcc-step{display:flex;align-items:flex-start;gap:10px;padding:6px 0;font-size:14px}
+.qcc-dot{flex:none;width:20px;height:20px;border-radius:50%;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;margin-top:1px}
+.qcc-dot.on{background:var(--dark);border-color:var(--dark);color:var(--on-dark)}
+.qcc-dot.now{border-color:var(--dark)}
+.qcc-step small{display:block;color:var(--muted);font-size:12px;margin-top:1px}
+.qcc-lock{font-size:12.5px;color:var(--muted);margin-top:8px;display:flex;gap:6px;align-items:flex-start}
+.qcc-stamp{background:var(--accent-success-soft);color:var(--accent-success);border:1px solid var(--border);font-weight:600}
+.qcc-wait{background:var(--accent-warning-soft);color:var(--accent-warning);border:1px solid var(--border)}
+.qcc-btnrow{display:flex;gap:8px;margin-top:12px}.qcc-btnrow>*{flex:1}
+.qcc-btnrow .btn-primary{margin-top:0;background:var(--green)}
+.qcc-btnrow .btn-outline{padding:12px}
+.qcc-btnrow button:disabled{opacity:.45;cursor:not-allowed}
