@@ -201,13 +201,13 @@ describe('loan edit', () => {
     expect(LE.loanFiguresChanged({ principal: 36000, calcMonths: 6 }, '30000', '6')).toBe(true)
     expect(LE.loanFiguresChanged({ principal: 36000, calcMonths: 6 }, '36000', null)).toBe(true)
   })
-  it('Mustafa edits an ACTIVE loan: only the reason and notes; figures, balance, history and the employee are untouched', async () => {
+  it('Mustafa edits an ACTIVE loan (terms edit on, 27 Dec): with the figures left as they are only the reason and notes change; balance, history and the employee are untouched', async () => {
     const f = p6()
     await boot({ role: 'manager', path: '/home', adapter: f })
     const s = useLoansStore()
     await s.load()
     const before = { ...f.peek('loans', 'ln1')! }
-    const r = await s.edit('ln1', { amount: '999999', months: '3', reason: 'Surgery', note: 'receipt seen' })
+    const r = await s.edit('ln1', { amount: '999999', installment: String(before.monthlyDeduction), months: String(before.calcMonths), balance: String(before.remainingBalance), reason: 'Surgery', note: 'receipt seen' })
     expect(r).toEqual({ ok: true, message: 'Loan updated.' })
     const after = f.peek('loans', 'ln1')!
     expect(after).toMatchObject({ reason: 'Surgery', notes: 'receipt seen', editedBy: 'mustafa', status: 'active' })
@@ -269,6 +269,18 @@ describe('loan edit', () => {
     expect(f.peek('employees', 'EMP-0044')).toMatchObject({ loanBalance: 30000, loanMonthlyDeduction: 4000 })
     expect(LE.loanTermsPatch(f.peek('loans', 'lnL')!, { installment: '4000', months: '', balance: '30000' })).toEqual({ ok: true, patch: {} })
   })
+  it('Mustafa (manager) corrects installment and balance of an active loan', async () => {
+    const f = p6()
+    await boot({ role: 'manager', path: '/home', adapter: f })
+    const s = useLoansStore()
+    await s.load()
+    const before = { ...f.peek('loans', 'ln1')! }
+    const r = await s.edit('ln1', { installment: '5000', months: String(before.calcMonths), balance: String(Number(before.remainingBalance) - 4000), reason: before.reason, note: before.notes })
+    expect(r.ok, r.message).toBe(true)
+    expect(f.peek('loans', 'ln1')).toMatchObject({ monthlyDeduction: 5000, calcInstallment: 5000, remainingBalance: Number(before.remainingBalance) - 4000, editedBy: 'mustafa' })
+    for (const k of ['principal', 'totalAmount', 'paymentHistory', 'status']) expect(f.peek('loans', 'ln1')![k]).toEqual(before[k])
+    expect(f.peek('employees', before.employeeId as string)).toMatchObject({ loanMonthlyDeduction: 5000 })
+  })
   it('Mustafa edits a PENDING request: amount and months are worked out again by the policy, it stays pending, no employee write', async () => {
     const f = p6()
     await boot({ role: 'manager', path: '/home', adapter: f })
@@ -289,7 +301,8 @@ describe('loan edit', () => {
     await boot({ role: 'manager', path: '/home', adapter: f })
     const s = useLoansStore()
     await s.load()
-    await s.edit('ln1', { reason: 'Surgery', note: 'receipt seen' })
+    const l1 = f.peek('loans', 'ln1')!
+    await s.edit('ln1', { installment: String(l1.monthlyDeduction), months: String(l1.calcMonths), balance: String(l1.remainingBalance), reason: 'Surgery', note: 'receipt seen' })
     await s.edit('ln2', { amount: '30000', months: '5', reason: 'Dental', note: 'smaller amount agreed' })
     const w = writes(f, 'loans')
     expect(w).toHaveLength(2)
@@ -318,7 +331,7 @@ describe('loan edit', () => {
     q('[data-loan=ln1] [data-act=edit]')!.click()
     await settle()
     expect(q('#nl-amt')).toBeNull()
-    expect(q('[data-testid=edit-hint]')!.textContent).toContain('locked')
+    expect(q('[data-testid=edit-hint]')!.textContent).toContain('Past payments')
     await type('#nl-why', 'Hospital bill')
     q('[data-testid=loan-go]')!.click()
     await settle()
