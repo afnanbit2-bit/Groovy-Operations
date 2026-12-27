@@ -169,7 +169,8 @@ module.exports=async function(){
     s.ok('PO page source: the legacy stage list is still built for a PO with no lifecycle (legacy keeps Go to stage / Force advance)',/const stagesHTML=_lc\?_poLifecycleHTML\(po,_lc,isOwner\):STAGES\.map/.test(read('js/pos.js'))&&/Go to stage/.test(read('js/pos.js')));
     // the PO page body of js/po-registry.js: the track for a new-style PO; the old stage list only for an older one
     const tl=(po,sess)=>{const c=mk(sess||owner,{});return c.run('_porDetailInner('+J(po)+')');};
-    const NOW_AT={draft:'Draft',prog:'Cutting',live:'Cut, place not told',qc:'QC',done3:'Finished'};
+    // qc: Start receiving was pressed, QC has not counted the whole cut
+    const NOW_AT={draft:'Draft',prog:'Cutting',live:'Cut, place not told',qc:'Cut, place not told',done3:'Finished'};
     for(const k of Object.keys(NOW_AT)){
       const html=tl(PO[k]),now=((k==='done3'?/<li class="done"><b>([^<]+)<\/b>(?:<small>[^<]*<\/small>)*<\/li><\/ol>/:/<li class="now[^"]*"[^>]*><b>([^<]+)/).exec(html)||[])[1];   // a finished PO has no "now": Finished is the last step, done
       s.ok('PO page body, '+k+': the track, now at '+NOW_AT[k]+', no stage-work / force-advance button, no old stage list',/<ol class="por-trk"/.test(html)&&now===NOW_AT[k]&&!BAD.test(html)&&!/Old stage list|Bundling/.test(html),now+' '+(html.match(BAD)||'')+(/<ol class="por-trk"[\s\S]*?<\/ol>/.exec(html)||[''])[0].replace(/<[^>]+>/g,' '));
@@ -286,7 +287,7 @@ module.exports=async function(){
     const src=(label,text,from,to,fn)=>{if(text.split(from).length<2){s.ok('break target exists: '+label,false);return;}s.ok('break "'+label+'" fails its check',fn(text.split(from).join(to))===false);};
     src('the PO page draws the legacy stages for flow:2 too',PS,"const stagesHTML=_lc?_poLifecycleHTML(po,_lc,isOwner):STAGES.map","const stagesHTML=false?_poLifecycleHTML(po,_lc,isOwner):STAGES.map",t=>/const stagesHTML=_lc\?/.test(t));
     src('My Work lists live flow:2 POs',EM,"&&!(p.flow===2&&!(typeof poFlow2NotLive==='function'&&poFlow2NotLive(p))));","));",t=>/p\.flow===2&&!\(typeof poFlow2NotLive/.test(t));
-    src('the PO page body draws the old stage list for a new-style PO too',RG,"(f.flow?'':'<div class=\"card por-card\"><div class=\"card-title\">Old stage list","(false?'':'<div class=\"card por-card\"><div class=\"card-title\">Old stage list",t=>/\(f\.flow\?'':'<div class="card por-card"><div class="card-title">Old stage list/.test(t));
+    src('the PO page body draws the old stage list for a new-style PO too',RG,"(f.flow?'':f.visits.some(","(false?'':f.visits.some(",t=>/\(f\.flow\?'':f\.visits\.some\([^\n]*Old stage list/.test(t));
   }
   return s;
 };

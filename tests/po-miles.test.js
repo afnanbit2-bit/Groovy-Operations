@@ -23,7 +23,11 @@ function run(C){
   const full=(po,idx)=>C.porFull(po,C.porIndex(Object.assign({passes:[],marks:[],jobs:[]},idx||{})),{now:NOW});
   const say=(po,idx)=>{const f=full(po,idx);return[f.mile.id,f.days,f.stuck,f.live?'live':'old'].join(' ');};
   const visits=po=>full(po).visits.map(v=>v.id).join(' > ');
-  const dyeTrip=cut({qcStartedAt:at(16),packingReceipts:[got(16,40)],moves:[move('dye',18,at(18))]}),dyeBack=cut({qcStartedAt:at(16),packingReceipts:[got(16,40),got(24,60)],moves:[move('dye',18,at(18))]});
+  const dyeTrip=cut({qcStartedAt:at(16),packingReceipts:[got(16,40)],moves:[move('dye',18,at(18))]}),dyeBack=cut({packingReceipts:[got(16,140),got(24,6)],moves:[move('dye',18,at(18))]});
+  const where=po=>{const a=full(po).at;return Object.keys(a).sort().map(k=>k+' '+a[k]).join(', ');},qd=(kind,qty,x)=>Object.assign({size:'M',kind:kind,qty:qty,ts:new Date(at(26)).toISOString()},x),sent=(day,qty)=>({size:'M',qty:qty,ts:new Date(at(day)).toISOString()});
+  const closed=o=>cut(Object.assign({currentStage:'completed',qcReconClosedAt:at(22),packingReceipts:[got(21,146)]},o)),open=po=>{const q=full(po).qc;return[q.sort,q.repair,q.ready,q.box,q.odd].join('/');};
+  const tag=(code,name,m,w)=>({code:code,name:name,tags:{method:m,washed:w||[]}}),LIB={GT001:tag('GT001','Test Tee | Blue',['Screen print'],['Garment dye']),GH1:tag('GH1','Classic Hoodie | Red',['Basic']),GH2:tag('GH2','Classic Hoodie | Navy',['Basic']),GH3:{code:'GH3',name:'Classic Hoodie | Teal',tags:{}},GS1:tag('GS1','Odd One',['Patch or applique']),GX1:{code:'GX1',name:'Extra | Black',approved:{by:'a'},work:{embroidery:{vendor:'x'}},tags:{method:['Basic']}},GX2:{code:'GX2',name:'Extra | Grey',work:{embroidery:{vendor:'x'}},tags:{method:['Basic']}}};
+  const nx=(po,lib)=>{const f=C.porFull(po,C.porIndex({}),{now:NOW,lib:lib===undefined?LIB:lib});return f.next?f.next.label+(f.next.sure?'':'?')+' '+f.due.how:'none';};
   return{
     /* the way through */
     'a draft of 17 days waits long, it is not "stuck"':[say(draft()),'draft 17 waiting live'],
@@ -33,20 +37,54 @@ function run(C){
     '3 days is not stuck, 4 is':[[say(cut({cutAt:new Date(at(24)).toISOString()})),say(cut({cutAt:new Date(at(23)).toISOString()}))].join('|'),'cut 3  live|cut 4 stuck live'],
     'told printing / embroidery / stitching':[['printing','embroidery','stitching'].map(x=>say(cut({moves:[move(x,25,at(25))]}))).join('|'),'printing 2  live|embroidery 2  live|stitching 2  live'],
     'garment dye is stuck from 10 days, not from 4':[[say(cut({moves:[move('dye',18,at(18))]})),say(cut({moves:[move('dye',17,at(17))]}))].join('|'),'dye 9  live|dye 10 stuck live'],
-    'QC pressed Start: QC, since that day':[say(cut({qcStartedAt:at(26)})),'qc 1  live'],
-    'a receipt alone also means QC':[say(cut({packingReceipts:[got(25,5)]})),'qc 2  live'],
+    'QC pressed Start and counted nothing: nothing moves':[say(cut({qcStartedAt:at(26)})),'cut 13 stuck live'],
+    'QC counted all of it: at QC, from the day it became full':[say(cut({packingReceipts:[got(18,100),got(25,46)]})),'qc 2  live'],
+    'within QC\'s 2 % (146: 3 pieces) is all of it, one less is not':[[say(cut({packingReceipts:[got(25,143)]})),say(cut({packingReceipts:[got(25,142)]}))].join('|'),'qc 2  live|cut 13 stuck live'],
+    'under 40 pieces QC must have every one':[[say(cut({cutQty:{M:39},packingReceipts:[got(25,38)]})),say(cut({cutQty:{M:39},packingReceipts:[got(25,39)]}))].join('|'),'cut 13 stuck live|qc 2  live'],
+    'full, then one receipt voided: not at QC any more':[say(cut({packingReceipts:[got(20,100),got(25,46),got(26,-46,{receiptId:'v',voidOf:'r25'})]})),'cut 13 stuck live'],
     /* the numbers */
-    '5 of 146 received: at QC since QC began, not since the newest receipt':[(()=>{const f=full(cut({qcStartedAt:at(16),packingReceipts:[got(26,5)]}));return[f.mile.id,f.days,f.stuck,f.received,f.cut].join(' ');})(),'qc 11 stuck 5 146'],
-    'a voided receipt is no visit to QC':[say(cut({packingReceipts:[got(25,5),got(26,-5,{receiptId:'v',voidOf:'r25'})]})),'cut 13 stuck live'],
+    '5 of 146 at QC: the PO, its days and Stuck stay at its own place, the 5 count at QC':[(()=>{const p=cut({moves:[move('stitching',18,at(18))],packingReceipts:[got(27,5)]});return say(p)+' | '+where(p);})(),'stitching 9 stuck live | qc 5, stitching 141'],
+    'nobody said where, 5 at QC of which 4 were sent on':[(()=>{const p=cut({packingReceipts:[got(19,5)],stockTransfers:[sent(19,4)]});return say(p)+' | '+where(p);})(),'cut 13 stuck live | cut 141, qc 1'],
+    'a person says QC: all of it is there, counted or not':[(()=>{const p=cut({moves:[move('qc',26,at(26))],packingReceipts:[got(26,5)]});return say(p)+' | '+where(p);})(),'qc 1  live | qc 146'],
+    'QC has all, 40 sent, 6 boxed as B-stock: 100 left':[where(cut({packingReceipts:[got(25,146)],stockTransfers:[sent(26,40)],bsBoxed:{M:6}})),'qc 100'],
+    'a word after QC counted all moves the whole PO':[(()=>{const p=cut({packingReceipts:[got(24,146)],moves:[move('stitching',26,at(26))]});return say(p)+' | '+where(p);})(),'stitching 1  live | stitching 146'],
+    'a voided receipt counts zero':[(()=>{const p=cut({qcStartedAt:at(25),packingReceipts:[got(25,5),got(26,-5,{receiptId:'v',voidOf:'r25'})]});return say(p)+' | '+where(p);})(),'cut 13 stuck live | cut 146'],
     /* back and forth */
-    'QC, then garment dye':[say(dyeTrip)+' | '+visits(dyeTrip),'dye 9  live | draft > cutting > cut > qc > dye'],
-    'QC, garment dye, QC again: since the second visit':[say(dyeBack)+' | '+visits(dyeBack),'qc 3  live | draft > cutting > cut > qc > dye > qc'],
-    'a word said after QC wins, also when it is about an earlier day':[say(cut({qcStartedAt:at(20),moves:[move('stitching',19,at(22))]})),'stitching 8 stuck live'],
-    'a word said before QC loses to QC':[say(cut({qcStartedAt:at(26),moves:[move('stitching',19,at(19))]})),'qc 1  live'],
-    'the same place said again corrects the day, one visit':[(()=>{const p=cut({moves:[move('stitching',16,at(16)),move('stitching',25,at(26))]});return say(p)+' | '+visits(p);})(),'stitching 2  live | draft > cutting > cut > stitching'],
+    'a part at QC, then garment dye: all of it went':[say(dyeTrip)+' | '+visits(dyeTrip)+' | '+where(dyeTrip),'dye 9  live | draft > cutting > cut > dye | dye 146'],
+    'garment dye ends only by a person: late pieces at QC do not end it':[say(dyeBack)+' | '+visits(dyeBack)+' | '+where(dyeBack),'dye 9  live | draft > cutting > cut > dye | dye 140, qc 6'],
+    'a person says it is back at QC':[say(Object.assign({},dyeBack,{moves:[move('dye',18,at(18)),move('qc',25,at(25))]})),'qc 2  live'],
+    'a word said after QC wins, also when it is about an earlier day':[say(cut({packingReceipts:[got(20,146)],moves:[move('stitching',19,at(22))]})),'stitching 8 stuck live'],
+    'a word said before QC had all loses to QC':[say(cut({packingReceipts:[got(26,146)],moves:[move('stitching',19,at(19))]})),'qc 1  live'],
+    'the same place said again keeps its first day, one visit, and who saw it':[(()=>{const p=cut({moves:[move('stitching',16,at(16)),move('stitching',25,at(26),'Ammar')]});return say(p)+' | '+visits(p)+' | '+full(p).mile.seen.by;})(),'stitching 11 stuck live | draft > cutting > cut > stitching | Ammar'],
+    /* undo */
+    'the last word taken back: the old place and its days return':[(()=>{const p=cut({moves:[move('stitching',18,at(18)),move('qc',27,at(27)),{undo:at(27),day:'2026-12-27',at:at(27)+1,by:'afnan'}]});return say(p)+' | '+visits(p);})(),'stitching 9 stuck live | draft > cutting > cut > stitching'],
+    'the only word taken back: "place not told" again':[say(cut({moves:[move('done',26,at(26)),{undo:at(26),day:'2026-12-27',at:at(27),by:'afnan'}]})),'cut 13 stuck live'],
+    /* closed by QC */
+    'QC closed it, 27 to sort and 8 in repair: still live, at QC':[(()=>{const p=closed({qcDispositions:[qd('passed',111),qd('rafu',5),qd('washing',3)],stockTransfers:[sent(26,111)]});return say(p)+' | '+open(p)+' | '+where(p);})(),'qc 6 stuck live | 27/8/0/0/false | qc 35'],
+    'passed and not sent, B-stock not boxed: still live':[(()=>{const p=closed({qcDispositions:[qd('passed',136),qd('bstock',10)],stockTransfers:[sent(26,126)],bsBoxed:{M:4}});return say(p)+' | '+open(p);})(),'qc 6 stuck live | 0/0/10/6/false'],
+    'every piece sent or boxed: finished, on the day the last one left':[say(closed({qcDispositions:[qd('passed',130),qd('alteration',6),qd('rework_to_barcode',4),qd('rework_to_bstock',2),qd('bstock',10)],stockTransfers:[sent(26,134)],bsBoxed:{M:12}})),'done 1  old'],
+    'closed short at 98 of 146 with all 98 sent: finished, 48 never came':[(()=>{const p=closed({packingReceipts:[got(21,98)],qcDispositions:[qd('passed',98)],stockTransfers:[sent(26,98)]});return say(p)+' | '+(full(p).qc.cut-full(p).qc.rec);})(),'done 1  old | 48'],
+    'closed with pieces open, then sent to garment dye by a person':[say(closed({qcDispositions:[],moves:[move('dye',26,at(26))]})),'dye 1  live'],
+    'a cancelled sorting line (minus) opens the pieces again':[open(closed({qcDispositions:[qd('rafu',8),qd('rafu',-8)]})),'146/0/0/0/false'],
+    'more sorted than received: said, never a minus':[open(closed({qcDispositions:[qd('passed',150)]})).split('/').pop(),'true'],
+    'QC opened it again: at QC since that day':[say(cut({qcReopenedAt:at(26),qcReconClosedAt:at(22),packingReceipts:[got(21,98)]})),'qc 1  live'],
+    'an old-style PO that was completed stays finished':[say(old({currentStage:'completed',stages:{qc:{done:true,doneAt:new Date(at(20)).toISOString()}},packingReceipts:[got(20,50)]})),'done 7  old'],
+    /* the next job */
+    'ticks: a fact, in the order printing, embroidery, sublimation':[[nx(draft({sheetVersion:1,work:{printing:true,embroidery:true,sublimation:true}})),nx(cut({sheetVersion:1,work:{printing:true,embroidery:true,sublimation:true},moves:[move('printing',25,at(25))]})),nx(cut({sheetVersion:1,work:{printing:true,embroidery:true,sublimation:true},moves:[move('printing',25,at(25)),move('embroidery',26,at(26))]}))].join('|'),'Printing tick|Embroidery tick|Sublimation tick'],
+    'ticks with nothing ticked: straight to stitching':[nx(cut({sheetVersion:2,work:{}})),'Stitching tick'],
+    'tags: with "?"':[nx(cut()),'Printing? tags'],
+    'after stitching: garment dye when the tag says so':[nx(cut({moves:[move('printing',20,at(20)),move('stitching',26,at(26))]})),'Garment dye? tags'],
+    'approved extra work comes before the tags; not approved, it does not count':[[nx(cut({code:'GX1',name:'Extra'})),nx(cut({code:'GX2',name:'Extra'}))].join('|'),'Embroidery? extra|Stitching? tags'],
+    'two other colours that say the same':[nx(cut({code:'GH3',name:'Classic Hoodie | Teal'})),'Stitching? colours'],
+    'one other colour is not enough; a patch says nothing; no library: not known':[[nx(cut({code:'GH3',name:'Classic Hoodie | Teal'}),{GH1:LIB.GH1}),nx(cut({code:'GS1',name:'Odd One'})),nx(cut(),null)].join('|'),'not known unknown|not known unknown|not known unknown'],
+    'embellishment.required and old job copies are never used':[nx(cut({code:'GZ9',embellishment:{required:true},jobCopies:{embroidery:true}})),'not known unknown'],
+    'another name in the library: said':[/Check the name: the library calls it "Test Tee \| Blue"/.test(C.porFull(cut({name:'Other thing'}),C.porIndex({}),{now:NOW,lib:LIB}).next.why),true],
+    'the next job changes no place, no day, no Stuck':[J(['mile','days','stuck','visits','at'].map(k=>C.porFull(cut(),C.porIndex({}),{now:NOW,lib:LIB})[k])),J(['mile','days','stuck','visits','at'].map(k=>C.porFull(cut(),C.porIndex({}),{now:NOW})[k]))],
+    /* search */
+    'plurals: trousers, black hoodies, and a word that ends in s by itself':[[['Essential Trouser | Black','trousers'],['Classic Hoodie | Black','black hoodies'],['Classic Hoodie | Navy','black hoodies'],['Boss Tee','boss']].map(x=>C.porMatches(full(cut({name:x[0]})),x[1])).join(),'true,true,false,true'],
     /* clocks */
     'a day after today (a clock ahead) gives no number and no stuck':[(()=>{const f=full(cut({moves:[{to:'stitching',day:'2026-12-30',at:at(26),by:'afnan'}]}));return[f.mile.id,f.days,f.stuck].join('/');})(),'stitching//'],
-    'a phone clock behind: the order is by "at", so the writer must put it last':[say(cut({qcStartedAt:at(20),moves:[move('dye',26,at(20)+1)]})),'dye 1  live'],
+    'a phone clock behind: the order is by "at", so the writer must put it last':[say(cut({packingReceipts:[got(20,146)],moves:[move('dye',26,at(20)+1)]})),'dye 1  live'],
     'a word that is no place is not used':[say(cut({moves:[{to:'moon',day:'2026-12-20',at:at(20)},null,'x']})),'cut 13 stuck live'],
     /* hold */
     'on hold is never stuck':[say(cut(),{marks:[{fbKey:'PO-900',marks:{hold:{reason:'trims'}}}]}),'cut 13  live'],
@@ -66,9 +104,10 @@ function run(C){
     /* a broken record */
     'junk never throws':[[null,{},{flow:2},{moves:7,packingReceipts:'x',stages:[]}].map(p=>{try{return typeof full(p).mile.id;}catch(e){return'THREW '+e.message;}}).join(),'string,string,string,string'],
     /* the track */
-    'the track: done, now, passed with no word, to come':[C.porSteps(full(cut({embellishment:{required:true},qcStartedAt:at(16)})),NOW).map(x=>x.id+':'+x.state).join(' '),'draft:done cutting:done cut:done either:missed stitching:missed qc:now done:todo'],
-    'a sheet that asks for a dye job shows garment dye to come; one that does not, does not':[[true,false].map(w=>C.porSteps(full(draft({jobCopies:{washing:w}})),NOW).some(x=>x.id==='dye')).join(),'true,false'],
-    'days at each mile: cutting 12 to 14 Dec = 2, cut 14 to 16 Dec = 2':[(()=>{const t=C.porSteps(full(cut({qcStartedAt:at(16)})),NOW),d=id=>t.find(x=>x.id===id).days;return[d('cutting'),d('cut'),d('qc')].join();})(),'2,2,11'],
+    'the track: done, now, passed with no word, to come':[C.porSteps(C.porFull(cut({packingReceipts:[got(16,146)]}),C.porIndex({}),{now:NOW,lib:LIB}),NOW).map(x=>x.id+':'+x.state+(x.sure?'':'?')).join(' '),'draft:done cutting:done cut:done printing:missed? stitching:missed dye:missed? qc:now done:todo'],
+    'the track says how many QC has already':[C.porSteps(full(cut({packingReceipts:[got(16,5)]})),NOW).find(x=>x.id==='qc').part,5],
+    'a sheet that asks for a dye job shows garment dye to come; one that does not, does not':[[true,false].map(w=>C.porSteps(full(draft({sheetVersion:1,work:{dye:w}})),NOW).some(x=>x.id==='dye')).join(),'true,false'],
+    'days at each mile: cutting 12 to 14 Dec = 2, cut 14 to 16 Dec = 2':[(()=>{const t=C.porSteps(full(cut({packingReceipts:[got(16,146)]})),NOW),d=id=>t.find(x=>x.id===id).days;return[d('cutting'),d('cut'),d('qc')].join();})(),'2,2,11'],
     /* the list */
     'the order: stuck, then urgent, then the longest':[C.porModel([draft({id:'PO-901',fbKey:'PO-901',ts:at(25)}),draft({id:'PO-902',fbKey:'PO-902',ts:at(26),priority:'urgent',sheetVersion:1}),cut({id:'PO-903',fbKey:'PO-903'}),cut({id:'PO-904',fbKey:'PO-904',cutAt:new Date(at(26)).toISOString()}),cut({id:'PO-905',fbKey:'PO-905',cutAt:new Date(at(25)).toISOString()})].map(p=>Object.assign(p,{createdAt:null})),C.porIndex({passes:[],marks:[{fbKey:'PO-904',marks:{priority:'urgent'}}],jobs:[]}),{now:NOW}).live.filter(f=>f.mile.id==='cut').map(f=>f.id).join(),'PO-903,PO-904,PO-905'],
     'the strip counts POs, pieces (cut, else ordered), stuck, longest':[(()=>{const L=C.porModel([draft(),cut(),cut({id:'PO-901',fbKey:'PO-901',cutAt:new Date(at(26)).toISOString()})],C.porIndex({}),{now:NOW}).live,s=C.porStrip(L);const r=id=>{const m=s.find(x=>x.id===id);return[m.n,m.pieces,m.stuck,m.waiting,m.longest].join('/');};return[r('draft'),r('cut'),r('dye')].join(' ');})(),'1/150/0/1/17 2/292/1/0/13 0/0/0/0/0']
@@ -78,12 +117,22 @@ module.exports=async function(){
   const s=suite('po-miles');
   s.section('where a PO is, since when, stuck or not');
   const R=run(core());Object.keys(R).forEach(k=>s.eq(k,R[k][0],R[k][1]));
+  {const ph={exports:{}},src=fs.readFileSync(path.join(ROOT,'js/ph-core.js'),'utf8'),n=/PHQC_TOTAL_EXACT_BELOW=(\d+)/.exec(src)[1];
+    s.ok('the 2 % is QC\'s own (js/ph-core.js): none under 40, a half goes up',n==='40'&&/PHQC_TOL_PCT=2\b/.test(src)&&[1,39,40,74,75,125,146].map(core().porQcAllow).join()==='0,0,1,1,2,3,3');}
   s.section('each rule undone once: a named check fails');
   [
-    ['5 of 146 received: at QC since QC began, not since the newest receipt',"if(porMs(P.qcStartedAt)!==null)qc.unshift(","if(false)qc.unshift("],
-    ['a word said after QC wins, also when it is about an earlier day',".sort((a,b)=>a.at-b.at)",".sort((a,b)=>a.sinceMs-b.sinceMs)"],
-    ['a voided receipt is no visit to QC',"&&gone.indexOf(e.receiptId)<0",""],
-    ['the same place said again corrects the day, one visit',"else if(e.how==='move')Object.assign(l,{sinceMs:e.sinceMs,by:e.by,how:'move'});",""],
+    ['5 of 146 at QC: the PO, its days and Stuck stay at its own place, the 5 count at QC',"t>=need-porQcAllow(need)","t>=1"],
+    ['within QC\'s 2 % (146: 3 pieces) is all of it, one less is not',"return n>=40?Math.floor((n*2+50)/100):0;","return 0;"],
+    ['under 40 pieces QC must have every one',"n>=40?","n>=0?"],
+    ['full, then one receipt voided: not at QC any more',"}else Q.fullMs=null;","}"],
+    ['garment dye ends only by a person: late pieces at QC do not end it',"if(!(e.how==='qc'&&out.length&&out[out.length-1].id==='dye'))out.push(e);","out.push(e);"],
+    ['a word said after QC wins, also when it is about an earlier day',"ev.sort((a,b)=>a.at-b.at)","ev.sort((a,b)=>a.sinceMs-b.sinceMs)"],
+    ['the same place said again keeps its first day, one visit, and who saw it',"if(l.sinceMs===null)l.sinceMs=e.sinceMs;","l.sinceMs=e.sinceMs;"],
+    ['the last word taken back: the old place and its days return',"&&gone.indexOf(m.at)<0",""],
+    ['QC closed it, 27 to sort and 8 in repair: still live, at QC',"&&!(Q.closed&&Q.open)){","){"],
+    ['a word after QC counted all moves the whole PO',"(Q.fullMs!==null&&Q.fullMs<porMs(w.at))","false"],
+    ['embellishment.required and old job copies are never used',"if(P.sheetVersion>0&&_porObj(P.work))return Object.assign(_porWorkJobs(P.work)","if(P.jobCopies)return Object.assign(_porWorkJobs(P.jobCopies)"],
+    ['plurals: trousers, black hoodies, and a word that ends in s by itself',"/^[a-z]{4,}s$/.test(w)","false"],
     ['on hold is never stuck',"if(held||typeof days","if(typeof days"],
     ['garment dye is stuck from 10 days, not from 4',"mile==='dye'?POR_STUCK.dye:POR_STUCK.mile","POR_STUCK.mile"],
     ['a day after today (a clock ahead) gives no number and no stuck',"d===null||d<0?null:d","d"],

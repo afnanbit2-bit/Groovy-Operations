@@ -23,9 +23,10 @@ function boot(o){
   a.ctx.__toast=m=>toasts.push(m);a.run('showToast=__toast;session='+J(opt.session||{u:'afnan',name:'Afnan',role:'owner'})+';');
   POS.forEach(p=>f.put('pos/'+p.id,p));
   a.run('allPOs='+J(POS.map(p=>Object.assign({fbKey:p.id},p)))+';allPasses=[];_posLoadFailed=[];_posLoadAt=1;');
-  const save=(id,to,day,seen,now)=>a.run('potSave('+[id,to,day].map(J).join()+','+J(seen===undefined?null:seen)+','+(now||NOW)+')');
+  const save=(id,to,day,seen,now)=>a.run('potSave('+[id,to,day].map(J).join()+','+J(typeof seen==='number'?{at:seen,qc:false}:seen===undefined?null:seen)+','+(now||NOW)+')');
+  const undo=(id,w,now)=>a.run('potUndo('+J(id)+','+w+','+(now||NOW)+')');
   const doc=id=>clone(f.store.get('pos/'+id)),hist=id=>f.keys('pos/'+id+'/history/').map(k=>f.store.get(k));
-  return{a,f,save,doc,hist,toasts,held:id=>JSON.parse(a.run('JSON.stringify(allPOs.find(p=>p.id==='+J(id)+'))'))};
+  return{a,f,save,undo,doc,hist,toasts,held:id=>JSON.parse(a.run('JSON.stringify(allPOs.find(p=>p.id==='+J(id)+'))'))};
 }
 async function checks(src){
   const out={},R=(k,v)=>{out[k]=v===true;};
@@ -52,7 +53,7 @@ async function checks(src){
     R('two people at the same second: the second is refused, the first is kept',r.code==='stale'&&/Mustafa/.test(r.error)&&d.doc('PO-801').moves.length===1&&d.doc('PO-801').moves[0].by==='mustafa');}
   {const d=boot({src}),t=[];for(const [id,re] of [['PO-804',/not cut yet/],['PO-805',/cancelled/],['PO-806',/finished/],['PO-899',/not on file/]]){const r=await d.save(id,'qc','2026-12-27');t.push(r.ok===false&&re.test(r.error));}
     R('a draft, a cancelled, a finished and a missing PO are refused with the reason',t.every(Boolean)&&d.f.st.commits.length===0);}
-  {const d=boot({src}),bad=[['PO-801','qc','2026-12-28',/after today/],['PO-801','qc','2026-12-19',/cut on 20 Dec/],['PO-801','moon','2026-12-27',/Pick a place/],['PO-801','qc','soon',/Pick a day/],['PO-801','cut','2026-12-27',/Pick a place/]],t=[];
+  {const d=boot({src}),bad=[['PO-801','qc','2026-12-28',/after today/],['PO-801','qc','2026-12-19',/cut on 20 Dec/],['PO-801','moon','2026-12-27',/Pick a place/],['PO-801','qc','soon',/Pick the day it came/],['PO-801','cut','2026-12-27',/Pick a place/]],t=[];
     for(const b of bad){const r=await d.save(b[0],b[1],b[2]);t.push(r.ok===false&&b[3].test(r.error));}
     R('a future day, a day before the cut, no place, no day: refused, nothing written',t.every(Boolean)&&d.f.st.commits.length===0);}
   {const d=boot({src,nav:{onLine:false}}),r=await d.save('PO-801','qc','2026-12-27');
@@ -72,12 +73,39 @@ async function checks(src){
     const r=await d.save('PO-801','stitching','2026-12-26',at(21)+199);
     R('the 200 cap refuses, it never drops an old word',r.ok===false&&/200 times/.test(r.error)&&d.doc('PO-801').moves.length===200);}
   {const d=boot({src});d.f.st.rejectPaths=['pos/PO-802'];
-    await d.a.run('_pot={ids:["PO-801","PO-802"],seen:{"PO-801":null,"PO-802":null},to:"printing",day:porDay(Date.now()),msg:"",fails:{}};_potGo()');
-    R('several at once: the good one is saved, the other stays on the panel with its reason',d.doc('PO-801').moves.length===1&&!d.doc('PO-802').moves&&J(JSON.parse(d.a.run('JSON.stringify(_pot.ids)')))===J(['PO-802'])&&!!d.a.run('_pot.msg')&&/PO-801 is at Printing/.test(d.toasts.join()));}
+    await d.a.run('_pot={ids:["PO-801","PO-802"],seen:{},to:"printing",day:porDay(Date.now()),msg:"",fails:{}};_potGo()');
+    R('several at once: the good one is saved, the other stays on the panel with its reason',d.doc('PO-801').moves.length===1&&!d.doc('PO-802').moves&&J(JSON.parse(d.a.run('JSON.stringify(_pot.ids)')))===J(['PO-802'])&&!!d.a.run('_pot.msg')&&/PO-801 is at Printing/.test(d.a.run('document.getElementById("pot-said").innerHTML'))&&/>Undo</.test(d.a.run('document.getElementById("pot-said").innerHTML')));}
   {const d=boot({src}),p=d.doc('PO-802');p.cutAt=new Date(at(24)).toISOString();d.f.put('pos/PO-802',p);d.a.run('allPOs.find(p=>p.id==="PO-802").cutAt='+J(p.cutAt));
     const first=ids=>d.a.run('_potFirstDay('+J(ids)+'.map(_potPo))');
-    await d.a.run('_pot={ids:["PO-801","PO-802"],seen:{"PO-801":null,"PO-802":null},to:"stitching",day:"2026-12-22",msg:"",fails:{}};_potGo()');
+    await d.a.run('_pot={ids:["PO-801","PO-802"],seen:{},to:"stitching",day:"2026-12-22",msg:"",fails:{}};_potGo()');
     R('several with different cut days: any day from the earliest can be picked; each is held to its own, in words',first(['PO-802','PO-801'])==='2026-12-20'&&first(['PO-801','PO-807'])===''&&d.doc('PO-801').moves[0].day==='2026-12-22'&&!d.doc('PO-802').moves&&/It was cut on 24 Dec\. Pick that day or later/.test(d.a.run('_pot.msg'))&&J(JSON.parse(d.a.run('JSON.stringify(_pot.ids)')))===J(['PO-802']));}
+  const rcv=(day,qty,x)=>Object.assign({receiptId:'r'+day,size:'M',qty:qty,ts:new Date(at(day)).toISOString(),by:'QC'},x),put=(d,id,x)=>{const p=Object.assign(d.doc(id),x);d.f.put('pos/'+id,p);d.a.run('Object.assign(allPOs.find(p=>p.id==='+J(id)+'),'+J(x)+')');};
+  {const d=boot({src}),r=await d.save('PO-803','printing','2026-12-27',at(22)),m=d.doc('PO-803').moves[1]||{};
+    R('the same place again keeps its first day and is written down',r.ok===true&&m.day==='2026-12-22'&&m.at===NOW&&d.a.run('_potF(_potPo("PO-803")).mile.sinceMs')===Date.parse('2026-12-22T00:00:00+05:00'));}
+  {const d=boot({src});await d.save('PO-803','qc','2026-12-27',at(22));const w=d.doc('PO-803').moves[1].at,r=await d.undo('PO-803',w,NOW+9000),p=d.doc('PO-803'),h=d.hist('PO-803');
+    R('undo adds an entry, nothing goes, the old place and day return',r.ok===true&&p.moves.length===3&&p.moves[2].undo===w&&p.moves[2].by==='afnan'&&/at Printing again/.test(r.text)&&d.a.run('_potF(_potPo("PO-803")).mile.id')==='printing'&&h.length===2&&h.some(x=>x.from==='qc'&&x.to==='printing'&&x.data.undo===w));
+    const again=await d.undo('PO-803',w,NOW+9900);R('undo pressed twice: once',again.ok===true&&d.doc('PO-803').moves.length===3);
+    R('only the last word: there is no second undo behind it',d.a.run('potUndoable(_potPo("PO-803"))')===null&&(await d.undo('PO-803',at(22))).code==='stale'&&d.doc('PO-803').moves.length===3);
+    const n=await d.save('PO-803','stitching','2026-12-27',{at:w,qc:false});R('a screen from before the undo is refused, in words',n.code==='stale'&&/Afnan took the last word back/.test(n.error));}
+  {const d=boot({src}),l=[];await d.save('PO-801','printing','2026-12-26');const w=d.doc('PO-801').moves[0].at;await d.save('PO-801','stitching','2026-12-27',w,NOW+5);l.push((await d.undo('PO-801',w)).code==='stale');
+    const e=boot({src,session:{u:'uzaib',name:'U',role:'manager'}});l.push((await e.undo('PO-803',at(22))).code==='forbidden'&&e.doc('PO-803').moves.length===1);
+    R('undo of a word somebody spoke after, or by another person\'s login: refused',l.every(Boolean)&&d.doc('PO-801').moves.length===2);}
+  {const d=boot({src});await d.save('PO-801','done','2026-12-26');const r=await d.undo('PO-801',d.doc('PO-801').moves[0].at,NOW+1);
+    R('Finished by mistake comes back to Live, place not told',r.ok===true&&/cut, place not told again/.test(r.text)&&d.a.run('_potF(_potPo("PO-801")).live')===true);}
+  {const d=boot({src}),seen={at:null,qc:false};put(d,'PO-801',{packingReceipts:[rcv(27,40)]});put(d,'PO-802',{packingReceipts:[rcv(27,98)]});
+    const part=await d.save('PO-801','stitching','2026-12-22',seen),all=await d.save('PO-802','stitching','2026-12-22',seen);
+    R('a new part batch at QC does not block, also for a day before it',part.ok===true&&d.doc('PO-801').moves.length===1);
+    R('QC counted all since the screen was drawn: refused, with the numbers',all.code==='stale'&&/QC has counted all of it \(98 of 98, 27 Dec\)/.test(all.error)&&!d.doc('PO-802').moves);
+    const early=await d.save('PO-802','stitching','2026-12-26',{at:null,qc:true}),ok=await d.save('PO-802','dye','2026-12-27',{at:null,qc:true});
+    R('QC has all: a day before that is refused, the day itself is fine',early.code==='invalid'&&/QC had all of it on 27 Dec/.test(early.error)&&ok.ok===true);}
+  {const d=boot({src});put(d,'PO-806',{poStatus:'in_production',currentStage:'completed',qcReconClosedAt:at(26),packingReceipts:[rcv(26,98)]});
+    const r=await d.save('PO-806','dye','2026-12-27',{at:null,qc:true});R('closed by QC with pieces open: a person can still move it',r.ok===true&&d.a.run('_potF(_potPo("PO-806")).mile.id')==='dye');}
+  {const d=boot({src}),T=id=>d.a.run('_potNew('+J([].concat(id))+').day');const old=T('PO-801');d.a.run('allPOs.find(p=>p.id==="PO-802").cutAt=new Date().toISOString()');
+    R('no day is picked when the last known day is 2 or more days old; Today when it is not',old===''&&T('PO-802')===d.a.run('porDay(Date.now())')&&T(['PO-801','PO-802'])==='');}
+  {const d=boot({src});put(d,'PO-801',{packingReceipts:[rcv(26,5)]});d.a.run('_pot={ids:["PO-801"],seen:{"PO-801":potSeen(_potPo("PO-801"))},to:"done",day:porDay(Date.now()),msg:"",fails:{},ask:0}');
+    await d.a.run('_potGo()');const q=d.a.run('_pot.msg'),none=!d.doc('PO-801').moves;await d.a.run('_potGo()');const twice=!d.doc('PO-801').moves;d.a.run('_pot.ask-=1000');await d.a.run('_potGo()');
+    R('Finished with pieces not counted: asked first, a double press is no answer, then saved',/QC has counted 5 of 98\. 93 pieces not counted\. Finished anyway\?/.test(q)&&none&&twice&&d.doc('PO-801').moves.length===1);
+    R('and it keeps saying what is missing',/Finished .*, told by Afnan\. 93 not received/.test(d.a.run('_porSay(_potF(_potPo("PO-801")))')));}
   return out;
 }
 module.exports=async function(){
@@ -99,9 +127,9 @@ module.exports=async function(){
   }
   s.section('each guard undone once: a named check fails');
   for(const b of [
-    ['a screen that is behind is refused, and names the newer word',"if(last&&last.at!==(seen||null)){","if(false){"],
-    ['pressed twice: saved once, and the second says saved',"if(last.by===a.u&&last.to===to&&last.day===day)return;",""],
-    ['a clock that is behind: the new word still comes last',"at:Math.max(t,ev.length?ev[ev.length-1].at+1:0)","at:t"],
+    ['a screen that is behind is refused, and names the newer word',"if(last&&last.at!==was.at){","if(false){"],
+    ['pressed twice: saved once, and the second says saved',"if(last.by===a.u&&last.to===to&&last.day===d)return null;",""],
+    ['a clock that is behind: the new word still comes last',"at=Math.max(t,moves.concat(porEvents(po)).reduce((m,e)=>isFinite(e.at)?Math.max(m,e.at+1):m,0));","at=t;"],
     ['only Afnan, Ammar and Mustafa may say it',"if(!(typeof poCanCreate==='function'&&poCanCreate(a.u)))","if(false)"],
     ['a draft, a cancelled, a finished and a missing PO are refused with the reason',"if(st==='cancelled')return'This PO is cancelled.';",""],
     ['a future day, a day before the cut, no place, no day: refused, nothing written',"if(cut&&day<cut)","if(false)"],
@@ -109,6 +137,13 @@ module.exports=async function(){
     ['only `moves` changes on the PO',"tx.update(ref,{moves:po.moves})","tx.update(ref,{moves:po.moves,currentStage:to})"],
     ['one history row in the SAME transaction: from, to, day, who',"tx.set(doc(db,'pos',id,'history',h.id),h.data);",""],
     ['several with different cut days: any day from the earliest can be picked; each is held to its own, in words',".sort()[0]||''",".sort().pop()||''"],
+    ['the same place again keeps its first day and is written down',"d=same?porDay(f.mile.sinceMs):day","d=day"],
+    ['undo of a word somebody spoke after, or by another person\'s login: refused',"if(!last||last.at!==at||last.undo)","if(!last)"],
+    ['QC counted all since the screen was drawn: refused, with the numbers',"if(Q.whole&&!was.qc)","if(false)"],
+    ['a new part batch at QC does not block, also for a day before it',"if(Q.whole&&!was.qc)","if(Q.rec>0)"],
+    ['QC has all: a day before that is refused, the day itself is fine',"&&full&&day<full)","&&false)"],
+    ['no day is picked when the last known day is 2 or more days old; Today when it is not',"day:late?'':today","day:today"],
+    ['Finished with pieces not counted: asked first, a double press is no answer, then saved',"if(lack&&!P.ask)","if(false)"],
     ['the 200 cap refuses, it never drops an old word',"if(moves.length>=POT_MAX)","if(false)"]
   ]){
     const T=read('js/po-track.js');
