@@ -253,7 +253,7 @@ module.exports=async function(){
     // An ordinary PO is unaffected.
     a.run('window.__ok='+J(po(77,{embellishment:emb})));
     const r3=await a.run('embOnCuttingDone(window.__ok,{S:50})');
-    s.ok('a live PO still gets its job',!!r3&&r3.poNumber==='PO-077');
+    s.ok('a live PO still gets its job',!!r3&&r3.ok&&r3.jobs[0].poNumber==='PO-077');
   }
 
   /* ── The fabric rolls held for the PO: real js/gatepass.js engine + js/fabric.js fabReleaseForPO ── */

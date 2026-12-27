@@ -2860,11 +2860,13 @@ window.submitFabricIssue=async function(){
     // which PO, which fabric, which article and the planned cut per size. It
     // does nothing for a PO with no embellishment, and a failure here must
     // never undo an issue that already landed. See js/embellishments.js.
+    let embFail='';
     if(typeof embOnFabricIssued==='function'){
       const _poDoc=(typeof allPOs!=='undefined'&&allPOs||[]).find(p=>p.id===po);
-      if(_poDoc)await embOnFabricIssued(_poDoc,payload).catch(e=>console.warn('embOnFabricIssued failed:',e));
+      const _emb=_poDoc?await embOnFabricIssued(_poDoc,payload).catch(e=>({ok:false,error:String(e&&e.message||e)})):null;
+      if(_emb&&_emb.ok===false)embFail=' · '+_emb.error;
     }
-    showToast(`${gpId} issued ✓ · ${rollCodes.length} rolls${ribCodes.length?` + ${ribCodes.length} rib`:''}`);
+    showToast(`${gpId} issued ✓ · ${rollCodes.length} rolls${ribCodes.length?` + ${ribCodes.length} rib`:''}${embFail}`,!!embFail);
     _fabIssueRolls=[];_fabIssueKey=null;_fabIssueSizes=[{size:'',bundles:''}];_fabRibRolls=[];_fabRibKey=null;
     _fabBusyEnd();   // drop the overlay before the (slower) refresh so the UI never stays blocked
     if(typeof loadData==='function')await loadData();

@@ -126,7 +126,7 @@ function _gplColAt(k){
 /* Can the lists be shown? {state:'ok'|'loading'|'error',names}. loadData() (js/pos.js) says it for most people (_posLoadFailed is a list once it ran). A login it never runs for (store, fulfilment)
    gets the passes from this file only, so its own reads count. Never "none" before a read finished. */
 function gplPassState(){
-  const ran=typeof _posLoadFailed==='undefined'||Array.isArray(_posLoadFailed);
+  const ran=typeof _posLoadFailed==='undefined'||_posLoadFailed!=null;
   const bad=ran?_gplLoadFailedNames().filter(n=>n==='gatepasses'||n==='returns'):['passes','returns'].filter(k=>_gpl[k].err&&!_gplColAt(k)).map(k=>_GPL_COLS[k]);
   if(bad.length)return{state:'error',names:bad};
   return{state:ran||['passes','returns'].every(k=>_gplColAt(k)>0||_gpl[k].fromCache)?'ok':'loading',names:[]};
