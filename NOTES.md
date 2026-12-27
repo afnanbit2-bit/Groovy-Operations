@@ -1330,3 +1330,9 @@
 - `openPODetail` does not go through `renderPage`; it calls `ponLeave` itself.
 ### Next
 - Not checked: a real sign-in with live data, a real phone. No PR yet.
+
+## POs lost when a code has two names (27 Dec 2026, branch claude/project-thread-gv9usw, sw v539)
+- Root cause: `it.mine` (js/product-library.js) wanted the PO name to match the library name AND the Shopify name; with two names every PO of the code was lost (first PO, last PO, making time, recipe).
+- Rule now: the name in Shopify decides; without one the library name; a PO with `sheetVersion` belongs to its code always; logged renames still count when the product still has the Shopify name among its own.
+- `it.others` = the POs of the code with another name: never counted, never learnt from.
+- Readers: `ponFacts`, `it.po` (fabric, work, approve tab), `_plibLead` (average of 3 finished POs) and through it stock-plan-data `avgDays` and `work`. On order (`_siPoClean`, `_siPoOpenFor`) goes by code only: not touched, never missed these POs.

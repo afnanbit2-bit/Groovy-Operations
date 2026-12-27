@@ -230,7 +230,8 @@ function _plibModel(){
     const [g,k]=_plibKind(code,type,s&&s.waist),stock=!D.stock?null:free?(free.some(v=>v in D.stock.rest)?free.reduce((o,v)=>o+(D.stock.rest[v]||0),0):null):D.stock.by[code]||null;
     const it={id,code,name,real:[...real,...was],two:code&&names.some(n=>!is(n[1]))?names:null,a,s,group:a&&a.group||g,kind:a&&a.kind||k,style:a&&a.style||'',tags:a&&a.tags||{},family:a&&a.family||'',seasons:D.art?a&&a.seasons||[]:null,old:D.season&&D.season[code]||'',
       ret:!!a&&a.active===false,img:a&&a.images&&a.images[0]||s&&s.img||'',work:a&&a.work||null,sold:D.sold&&D.sold[code]?D.sold[code].n:null,colour:a&&a.colour||(D.sold&&D.sold[code]?D.sold[code].colour:''),pos:byCode[code]||[]};
-    it.mine=it.pos.filter(p=>real.length&&(real.every(n=>_plibSame(p.name,n))||was.length&&real.every(is)&&is(p.name)));   // the POs of this product; another name under the code is never used
+    const ours=p=>p.sheetVersion>0||(title&&!is(title)?_plibSame(title,p.name):real.length>0&&is(p.name));   // New PO writes the code itself. An older PO has a typed name: it must be the name in Shopify, or without one the library's, and the names before a logged change count when the product still has them
+    it.mine=it.pos.filter(ours);it.others=it.pos.filter(p=>!ours(p));   // others: under this code with another name. Never counted, never learnt from
     it.po=code?_plibFromPO(it.mine.filter(p=>p.poType!=='sample'),it.pos.filter(p=>p.poType!=='sample')):{};   // a sample teaches nothing about fabric, vendors or sizes
     it.wait=!!code&&!!D.art&&!it.ret&&it.group!==_PLIB_OLD&&!plibApproved(a);
     it.fab=a&&a.fabricTypes&&a.fabricTypes.length?a.fabricTypes.join(', '):'';
