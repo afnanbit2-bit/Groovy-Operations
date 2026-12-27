@@ -76,7 +76,7 @@ function makeDom(state){
       // A synthetic <a> is how a blob download is triggered; without this
       // the download path cannot be exercised at all.
       click(){},
-      select(){},setSelectionRange(){},
+      select(){},setSelectionRange(){},scrollIntoView(){},
       remove(){delete nodes[this.id];state.body=state.body.filter(x=>x!==this);}
     };
     return node;
