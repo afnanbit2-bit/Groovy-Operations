@@ -154,6 +154,7 @@ const PRECACHE_URLS = [
   '/js/product-library-new.js',
   '/js/product-library-trims.js',
   '/js/product-library-load.js',
+  '/js/product-library-fill.js',
   '/js/stock-calc.js',
   '/js/stock-plan-data.js',
   '/js/stock-plan.js',
