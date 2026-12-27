@@ -210,11 +210,78 @@ async function callKeep(token, query, method) {
   ok('a disabled Auth account is 401 even with a cached answer (revocation check)', c.code === 401 && !/attendance/.test(c.raw), c.code + ' ' + c.raw.slice(0, 100));
   await admin.auth().updateUser('U-QC2', { disabled: false });
 
+  section('ext: request list, 14-day trends and stock alerts (the real function over the emulators)');
+  await fs.collection('employees').doc('E-HEAD').update({ designation: 'QC Manager' });   // put back after the cache section
+  const minAgo = (m) => Date.now() - m * 60000;
+  const dayAdd = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+  const more = [
+    ['E-STORE', 'U-STORE', 'store.head@groovy.op', E('Store Head', 'Store', 'Store Manager', 'store.head', { k40UserId: 'K7' }), { empId: 'E-STORE' }],
+    ['E-SUP', 'U-SUP', 'support.head@groovy.op', E('Support Head', 'Customer Support', 'Support Lead', 'support.head', { k40UserId: 'K8' }), { empId: 'E-SUP' }]
+  ];
+  for (const [eid, uid, email, rec, claims] of more) {
+    await admin.auth().createUser({ uid, email, password: pw });
+    await admin.auth().setCustomUserClaims(uid, claims);
+    await fs.collection('employees').doc(eid).set(rec);
+    tok[eid] = await signIn(email, pw);
+  }
+  await fs.collection('employees').doc('E-SUP').update({ designation: 'Department Manager' });   // the title table has no Support title: a department head
+  const P2 = (d, time) => ({ a: { time, type: 'in', timestamp: d + ' ' + time + ':00' } });
+  for (let i = 1; i <= 20; i++) {
+    const d = dayAdd(day, -i);
+    await rt.ref('attendance/' + d).set({ K1: P2(d, '09:00'), K2: P2(d, '09:10'), K3: P2(d, i % 3 === 0 ? '10:05' : '08:55') });
+  }
+  await Promise.all([
+    fs.collection('attendance_requests').doc('a1').update({ createdAt: minAgo(90), day: '2026-12-20', fix: 'OUT', time: '18:05', employeeName: 'Quality Staff', reason: 'PRIVATE-REASON', note: 'PRIVATE-NOTE' }),
+    fs.collection('attendance_requests').doc('a2').update({ createdAt: minAgo(30), day: '2026-12-21', fix: 'Whole day', time: '09:00', employeeName: 'Cutting Lead' }),
+    fs.collection('leave_requests').doc('l1').update({ createdAt: minAgo(200), employeeName: 'Quality Head', type: 'annual', from: '2026-12-29', to: '2026-12-30', days: 2, halfDay: false, reason: 'PRIVATE-REASON' }),
+    fs.collection('leave_requests').doc('l2').update({ createdAt: minAgo(10), employeeName: 'Quality Staff', type: 'sick', from: '2026-12-28', to: '2026-12-28', days: 1, halfDay: false, reason: 'PRIVATE-REASON' }),
+    fs.collection('shift_requests').doc('s1').update({ createdAt: minAgo(5), employeeName: 'Quality Staff', department: 'Quality Check', shift: 'office', fromDate: '2026-12-29', toDate: '2026-12-29', reason: 'PRIVATE-REASON' }),
+    fs.collection('advance_requests').doc('v1').update({ employeeName: 'Quality Staff', amount: 15000, monthDeductionPlan: 2, requestedAt: minAgo(60 * 30), reason: 'PRIVATE-REASON' }),
+    fs.collection('loan_requests').doc('n1').update({ employeeName: 'Cutting Lead', principal: 90000, totalMonths: 6, requestedAt: minAgo(60 * 50), reason: 'PRIVATE-REASON' }),
+    fs.collection('store_items').doc('NL1').set({ code: 'NL1', name: 'Neck label black', unit: 'pcs', sizeSpecific: false, balance: 0, lowStockThreshold: 100 }),
+    fs.collection('store_items').doc('NL2').set({ code: 'NL2', name: 'Neck label cream', unit: 'pcs', sizeSpecific: true, sizes: { S: 20, M: 30 }, lowStockThreshold: 100 }),
+    fs.collection('store_items').doc('NL3').set({ code: 'NL3', name: 'Neck label red', unit: 'pcs', sizeSpecific: false, balance: 900, lowStockThreshold: 100 }),
+    fs.collection('fabric_inventory').doc('rib1').set({ fabType: 'Rib', color: 'Black', unit: 'kg', totalWeight: 5 }),
+    fs.collection('fabric_inventory').doc('rib2').set({ fabType: 'Rib', color: 'White', unit: 'kg', totalWeight: 400 }),
+    fs.collection('fabric_drawstrings').doc('ds1').set({ color: 'Black', balance: 0, threshold: 50 }),
+    fs.collection('fabric_drawstrings').doc('ds2').set({ color: 'Sand', balance: 30, threshold: 50 })
+  ]);
+  const items = (rr) => ((rr.body.ext || {}).requestItems || []);
+  r = await call(tok['E-OWN']);
+  const ew = r.body.ext || {};
+  ok('owner: attendance trend has 14 working days, in against expected, from the real RTDB reads', Array.isArray(ew.attendance14) && ew.attendance14.length === 14 && ew.attendance14.slice(0, 13).every((x) => x.in === 3 && x.exp === 8), J(ew.attendance14 || ew.unavailable));
+  ok('owner: late trend counts the 10:05 arrivals with the department split', Array.isArray(ew.late14) && ew.late14.length === 14 && ew.late14.some((x) => x.total === 1 && x.split.Cutting === 1) && ew.late14.slice(0, 13).every((x) => x.total <= 1), J(ew.late14 || ew.unavailable));
+  ok('owner: the request list holds every kind, advances and loans included, newest first', ['attendance', 'leave', 'shift', 'advance', 'loan'].every((t) => items(r).some((x) => x.type === t)) && items(r)[0].type === 'shift', items(r).map((x) => x.type).join());
+  ok('owner: no employee id, reason or note in the list; the loan id is a hash', !/E-[A-Z]{2,6}\b|PRIVATE-/.test(J(ew.requestItems)) && items(r).filter((x) => x.type === 'loan').every((x) => /^loan:h[0-9a-f]{12}$/.test(x.id)));
+  ok('owner: each item has the approver line', items(r).every((x) => /^Approver: /.test(x.approver)), J(items(r)[0]));
+  ok('owner: QC pass rate says it is not available', !!(ew.unavailable || {}).qcRate && !('qcRate' in ew));
+  const dump = (name, rr) => { if (process.env.DASH_DUMP_DIR) require('fs').writeFileSync(path.join(process.env.DASH_DUMP_DIR, name + '.json'), J(rr.body, null, 1)); };
+  dump('owner', r);
+  r = await call(tok['E-OM']); dump('ops', r);
+  ok('ops: the same wide trend and lists', r.body.scope.kind === 'ops' && Array.isArray(r.body.ext.attendance14) && items(r).some((x) => x.type === 'loan'));
+  r = await call(tok['E-HEAD']); dump('qc', r);
+  ok('QC head: only requests of the department, no advances or loans, no trend, no stock', items(r).length === 4 && items(r).every((x) => x.dept === 'Quality Check' && ['leave', 'attendance', 'shift'].includes(x.type)) && !('attendance14' in r.body.ext) && !('stock' in r.body.ext) && !/Cutting Lead|Fulfilment/.test(J(r.body.ext)), J(items(r)));
+  ok('QC head: the QC pass rate and defects say not available', !!r.body.ext.unavailable.qcRate && !!r.body.ext.unavailable.defects);
+  r = await call(tok['E-LEAD']);
+  ok('Cutting lead: own department only, the whole-department shift request shown as such', items(r).every((x) => x.dept === 'Cutting') && items(r).some((x) => x.who === 'Everyone in Cutting') && !/Quality/.test(J(r.body.ext)), J(items(r)));
+  r = await call(tok['E-SUP']); dump('support', r);
+  ok('Support head: no requests of other departments, no stock', items(r).length === 0 && !('stock' in r.body.ext) && !!r.body.ext.unavailable.lateByDue, J(r.body.ext));
+  r = await call(tok['E-STORE']); dump('store', r);
+  const st = r.body.ext.stock;
+  ok('Store head: low and out stock, worst first (store items, the rib and the drawstrings)', Array.isArray(st) && st.length === 5 && st[0].tone === 'bad' && st.some((x) => x.n === 'Rib Black') && !st.some((x) => /White|red/.test(x.n)), J(st));
+  r = await call(tok['E-QC2']); dump('staff', r);
+  ok('staff: only their own requests (attendance, leave, shift), nothing of a colleague', items(r).length === 3 && items(r).every((x) => x.who === 'Quality Staff') && !/Quality Head|Cutting|PKR|PRIVATE-/.test(J(r.body.ext)), J(items(r)));
+  ok('staff: no trend, no stock, no advance or loan', !['attendance14', 'late14', 'stock'].some((k) => k in r.body.ext) && !items(r).some((x) => x.type === 'advance' || x.type === 'loan'));
+  r = await call(tok['E-HELP']);
+  ok('helper: own requests only (none of the QC staff\'s)', items(r).every((x) => x.who === 'Cutting Helper') && !/Quality/.test(J(r.body.ext)), J(items(r)));
+  r = await call(tok['E-OWN'], { previewRole: 'staff' });
+  ok('owner previewing staff gets the staff ext shape: no trend, no loans', r.body.scope.template === 'staff' && !('attendance14' in (r.body.ext || {})) && !items(r).some((x) => x.type === 'loan'));
+
   section('failures');
   mod.cache.clear();
   await rt.ref('attendance/' + day).remove();
   r = await call(tok['E-OWN']);
-  ok('an empty attendance day is a zero floor, not an error', r.code === 200 && r.body.attendance.in === 0 && r.body.attendance.notIn === 6, J(r.body.attendance));
+  ok('an empty attendance day is a zero floor, not an error', r.code === 200 && r.body.attendance.in === 0 && r.body.attendance.notIn === 8, J(r.body.attendance));
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);

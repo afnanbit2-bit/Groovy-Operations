@@ -3,6 +3,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { courierView, deptRows, hhmm, myDay, tileState } from '@/logic/dashboard.js'
 import { AdSpend, AttendanceArea, Creators, CutVsPlan, Defects, Dispatch, FactoryNow, Flow, HoldsByReason, LateByDue, LateTrend, OrdersBlock, Pending, PoStages, QcRate } from './charts'
+import { extWhy } from './chart-consts'
 import { HrBlock, LeaveToday, NoticesBlock, Requests, RequestsBlock } from './hr'
 import { Block, Dot, Empty, Meter, NotAvailable, Pill, Roll, Tile, grid12, useDash } from './parts'
 import type { DashModel, Ext, Person, Tone } from './types'
@@ -43,7 +44,7 @@ function CourierBlock({ model, className }: V & { className?: string }) {
 function QcTile({ model, ext: e, className }: V & { ext?: Ext; className?: string }) {
   if (e?.qcRate) return <QcRate ext={e} className={className} />
   const t = tileState(model.tiles?.qc)
-  return <Pending title="QC pass rate" why={t.state === 'unavailable' ? t.why : undefined} className={className} prov="existing QC reports" />
+  return <Pending title="QC pass rate" why={extWhy(e, 'qcRate') || (t.state === 'unavailable' ? t.why : undefined)} className={className} prov="existing QC reports" />
 }
 
 /* ---------------- OWNER ---------------- */
@@ -130,7 +131,7 @@ export function QcView({ model }: V) {
                 <div className="flex gap-2">{['Pass', 'Rework', 'Hold'].map((x, i) => <Button key={x} size="sm" variant={i ? 'outline' : 'default'} onClick={() => onAction({ kind: 'review', what: 'qc-lot:' + l.id + ':' + x.toLowerCase() })}>{x}</Button>)}</div>
               </li>))}</ul>}
           </Block>
-        ) : <Pending title="Lots waiting for a decision" desc="Pass, send back for rework, or hold" className="@3xl:col-span-7" prov="existing QC lot data" />}
+        ) : <Pending title="Lots waiting for a decision" desc="Pass, send back for rework, or hold" why={extWhy(e, 'qcLots')} className="@3xl:col-span-7" prov="existing QC lot data" />}
         <TeamRoll model={model} title="QC team" className="@3xl:col-span-5" />
       </div>
       <HrBlock model={model} ext={e} title="Your branch, HR activity" />
@@ -153,7 +154,7 @@ export function CuttingView({ model }: V) {
               return <li key={l.id}><div className="flex items-center justify-between gap-2 text-sm"><span className="truncate font-medium">{l.id}<span className="ms-2 text-xs font-normal text-muted-foreground">{l.style}</span></span><span className="shrink-0 text-xs tabular-nums text-muted-foreground">{l.done}/{l.plan}</span></div><Meter value={l.done} max={l.plan} tone={tone} className="mt-1.5" label={`${l.id}: ${l.done} of ${l.plan}`} /><div className="mt-1 text-xs text-muted-foreground">{l.state}</div></li>
             })}</ul>
           </Block>
-        ) : <Pending title="Lots on the table" desc="Cut so far against plan" className="@3xl:col-span-4" prov="existing cutting lot data" />}
+        ) : <Pending title="Lots on the table" desc="Cut so far against plan" why={extWhy(e, 'cutting')} className="@3xl:col-span-4" prov="existing cutting lot data" />}
       </div>
       <div className={grid12}><TeamRoll model={model} title="Cutting team" className="@3xl:col-span-5" /><div className="min-w-0 @3xl:col-span-7"><HrBlock model={model} ext={e} parts={['waiting', 'leave', 'notices']} title="Requests to forward" /></div></div>
     </>
@@ -173,7 +174,7 @@ export function FulfilView({ model }: V) {
           <Block className="@3xl:col-span-5" title="Courier performance" desc="Last 30 days, delivered and returned" prov="existing courier reports">
             <ul className="flex flex-col gap-4">{perf.map((p) => <li key={p.c}><div className="flex items-center justify-between text-sm"><span className="font-medium">{p.c}</span><span className="text-xs tabular-nums text-muted-foreground">{p.del}% delivered, {p.ret}% returned</span></div><Meter value={p.del} tone={p.ret > 10 ? 'bad' : 'ok'} className="mt-1.5" label={`${p.c}: ${p.del}% delivered`} /></li>)}</ul>
           </Block>
-        ) : <Pending title="Courier performance" desc="Last 30 days, delivered and returned" className="@3xl:col-span-5" prov="existing courier reports" />}
+        ) : <Pending title="Courier performance" desc="Last 30 days, delivered and returned" why={extWhy(e, 'courierPerf')} className="@3xl:col-span-5" prov="existing courier reports" />}
       </div>
       <div className={grid12}>
         {lateOrders ? (
@@ -184,7 +185,7 @@ export function FulfilView({ model }: V) {
                 <div className="flex flex-wrap items-center gap-2"><span className="whitespace-nowrap text-xs text-muted-foreground">Due {r.due}</span><Pill tone={r.tone} className="h-auto min-h-5 whitespace-normal py-0.5 text-start">{r.why}</Pill></div>
               </li>))}</ul>
           </Block>
-        ) : <Pending title="Late orders" desc="Needs your look, oldest first" className="@3xl:col-span-8" prov="existing order data" />}
+        ) : <Pending title="Late orders" desc="Needs your look, oldest first" why={extWhy(e, 'lateOrders')} className="@3xl:col-span-8" prov="existing order data" />}
         <TeamRoll model={model} title="Fulfilment team" className="@3xl:col-span-4" />
       </div>
       <HrBlock model={model} ext={e} parts={['waiting', 'leave', 'notices']} title="Requests to forward" />
@@ -218,7 +219,7 @@ export function StoreView({ model }: V) {
         <Block id="stock" title="Stock alerts" desc="Out in red, running low in yellow" prov="Trade Unleashed stock and existing store room counts" action={out ? <Pill tone="bad">{out} out</Pill> : undefined}>
           <div className="grid gap-x-8 gap-y-4 @xl:grid-cols-2">{stock.map((s) => <div key={s.n} className="min-w-0"><div className="flex items-center justify-between gap-2 text-sm"><span className="flex min-w-0 items-center gap-2"><Dot tone={s.tone} /><span className="truncate font-medium">{s.n}</span></span><span className="shrink-0 text-xs tabular-nums text-muted-foreground">{s.left} {s.u}</span></div><Meter value={s.left} max={s.of} tone={s.tone} className="mt-1.5" label={`${s.n}: ${s.left} ${s.u}`} /></div>)}</div>
         </Block>
-      ) : <Pending title="Stock alerts" desc="Out in red, running low in yellow" prov="Trade Unleashed stock and existing store room counts" />}
+      ) : <Pending title="Stock alerts" desc="Out in red, running low in yellow" why={extWhy(e, 'stock')} prov="Trade Unleashed stock and existing store room counts" />}
       <div className={grid12}>
         <Flow ext={e} className="@3xl:col-span-7" />
         <Col span="@3xl:col-span-5">

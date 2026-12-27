@@ -163,5 +163,22 @@ module.exports = async function () {
     s.ok('KIT_PILOT_USERS is still empty', /const KIT_PILOT_USERS = \[\];/.test(read('js/kit-mount.js')));
     s.ok('the stage list in the logic matches the function allow-list', ['cutting', 'embellishments', 'embellishmentQc', 'bundling', 'stitching', 'washing', 'finalQc'].every(k => L.STAGES.some(x => x[0] === k))); }
 
+
+  s.section('the chart code is a second script, fetched only when a chart is drawn');
+  {
+    const src = []; (function walk(d) { fs.readdirSync(path.join(ROOT, d), { withFileTypes: true }).forEach(e => { const p = d + '/' + e.name; if (e.isDirectory()) walk(p); else if (/\.(tsx?|jsx?)$/.test(e.name)) src.push(p); }); })('ui-kit/src');
+    s.eq('only charts-inner.tsx and the shadcn chart part import recharts', src.filter(f => /from ['"]recharts['"]|import\(['"]recharts/.test(read(f))).sort(), ['ui-kit/src/components/ui/chart.tsx', 'ui-kit/src/screens/dashboard/charts-inner.tsx']);
+    s.ok('only charts-inner.tsx imports the shadcn chart part (so the main script never holds recharts)', src.filter(f => /components\/ui\/chart['"]/.test(read(f))).join() === 'ui-kit/src/screens/dashboard/charts-inner.tsx');
+    s.ok('the cards (charts.tsx) draw through ChartSlot, never a recharts element', /ChartSlot/.test(read('ui-kit/src/screens/dashboard/charts.tsx')) && !/<(BarChart|AreaChart|LineChart|PieChart|ChartContainer)/.test(read('ui-kit/src/screens/dashboard/charts.tsx')));
+    const slot = read('ui-kit/src/screens/dashboard/chart-slot.tsx');
+    s.ok('ChartSlot loads the script named by the manifest, only a kitcharts-*.js name, same origin /kit/', /fetch\('\/kit\/manifest\.json'/.test(slot) && /\^kitcharts-\[A-Za-z0-9_-\]\+\\\.js\$/.test(slot) && /s\.src = '\/kit\/' \+ m\.charts/.test(slot));
+    s.ok('a failed or slow load ends in the card message, not a throw (time-out, guard, retry)', /LOAD_MS/.test(slot) && /getDerivedStateFromError/.test(slot) && /if \(loading === p\) loading = null/.test(slot));
+    const cfg = read('ui-kit/vite.charts.config.ts');
+    s.ok('the second build is one IIFE named GRVYKitCharts, kitcharts-[hash].js, adds `charts` to the manifest and empties nothing', /name: 'GRVYKitCharts'/.test(cfg) && /formats: \['iife'\]/.test(cfg) && /emptyOutDir: false/.test(cfg) && /charts: files\[0\]/.test(cfg));
+    s.ok('React is the main script\'s (GRVYKit.__shared), never a second copy', /globalThis\.GRVYKit\.__shared/.test(cfg) && /__shared = \{ react: React/.test(read('ui-kit/src/entry.tsx')));
+    s.ok('npm run build runs both builds before the scope check', /vite build && vite build --config vite\.charts\.config\.ts && node scripts\/check-scope\.mjs/.test(read('ui-kit/package.json')));
+    s.ok('js/kit-mount.js is untouched by the split (it still loads one script and one stylesheet)', /kitManifestOk/.test(read('js/kit-mount.js')) && !/kitcharts/.test(read('js/kit-mount.js')));
+    s.ok('every chart a card can draw has a component in charts-inner.tsx', ['FactoryNow', 'PoStages', 'OrdersDue', 'AttendanceArea', 'LateTrend', 'QcRate', 'Defects', 'CutVsPlan', 'Dispatch', 'LateByDue', 'HoldsByReason', 'Flow', 'AdSpend', 'Creators'].every(n => new RegExp('name="' + n + '"').test(read('ui-kit/src/screens/dashboard/charts.tsx')) && new RegExp('\\b' + n + '\\b').test(read('ui-kit/src/screens/dashboard/charts-inner.tsx').split('export const inner')[1])));
+  }
   return s;
 };

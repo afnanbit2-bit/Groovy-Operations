@@ -15,6 +15,7 @@ const actas = require('../lib/actas-core.js');
 const scopeLib = require('../lib/dash-scope.js');
 const { hrmFirestore } = require('../lib/hrm-firestore.js');
 const tiles = require('../lib/dash-tiles.js');
+const ext = require('../lib/dash-ext.js');
 
 const RTDB_URL = 'https://groovy-gatepass-default-rtdb.firebaseio.com';   // same instance as netlify/functions/iclock.js
 const TTL_MS = 2 * 60 * 1000;
@@ -23,7 +24,12 @@ const EMP_LIMIT = 600;
 const REQ_LIMIT = 300;
 const SHIFT_REQ_LIMIT = 1000;   // approved shift requests read for the late rule; a full page means "not all read" and late is reported unavailable
 const CORR_LIMIT = 500;         // attendance corrections of ONE day
+const TREND_DAYS = 14;          // working days drawn by the two trend charts
+const TREND_CORR_LIMIT = 1000;  // attendance corrections of the whole trend range, leave rows, approved shift requests: a full page = not all read = no chart
+const REQ_ITEM_LIMIT = 25;      // waiting requests listed per kind, newest first
+const PAST_DAY_TTL_MS = 30 * 60 * 1000;   // a finished day's punches are re-read at most this often (one RTDB read each)
 const cache = new Map();
+const dayCache = new Map();    // 'YYYY-MM-DD' -> {at, val}: raw attendance/{day} of finished days only, server memory, never sent as is
 
 const ERR = (status, error) => srv.json(status, { ok: false, error });
 const lc = (v) => String(v == null ? '' : v).trim().toLowerCase();
@@ -54,7 +60,8 @@ function empRow(id, e) {
     id, name: str(e.name, 80), department: str(e.department, 60), designation: str(e.designation, 60),
     status: lc(e.status || 'active'), username: lc(e.username), k40UserId: e.k40UserId == null ? '' : str(e.k40UserId, 32),
     shiftStart: str(e.shiftStart, 8), shiftEnd: str(e.shiftEnd, 8),
-    reportsTo: typeof e.reportsTo === 'string' ? e.reportsTo : ''
+    reportsTo: typeof e.reportsTo === 'string' ? e.reportsTo : '',
+    joinDate: typeof e.joinDate === 'string' ? e.joinDate.slice(0, 10) : ''
   };
 }
 const fingerprint = (r) => [r.status, r.designation, r.department, r.reportsTo, r.username].join('|');
@@ -72,7 +79,7 @@ async function loadOwnRecord(hdb, t, email) {
 }
 async function loadAllEmployees(hdb) {
   let q = hdb.collection('employees');
-  if (typeof q.select === 'function') q = q.select('name', 'department', 'designation', 'status', 'username', 'k40UserId', 'shiftStart', 'shiftEnd', 'reportsTo');
+  if (typeof q.select === 'function') q = q.select('name', 'department', 'designation', 'status', 'username', 'k40UserId', 'shiftStart', 'shiftEnd', 'reportsTo', 'joinDate');
   const snap = await q.limit(EMP_LIMIT).get();
   const out = {};
   snap.docs.forEach((d) => { const r = empRow(d.id, d.data() || {}); if (r.status !== 'inactive') out[d.id] = r; });
@@ -108,10 +115,11 @@ async function lateInputs(hdb, db, day) {
   const rows = (snap) => snap.docs.map((d) => Object.assign({ _id: d.id }, d.data() || {}));
   return { policies: pol.exists ? (pol.data() || {}) : {}, deptDoc: dept.exists ? (dept.data() || null) : null, shiftRequests: rows(reqs), corrections: rows(corr) };
 }
-async function teamAttendance(admin, hdb, db, day, scope, employees) {
+async function teamAttendance(admin, hdb, db, day, scope, employees, memo) {
   try {
     const [data0, lateIn] = await Promise.all([rtdbRead(admin, 'attendance/' + day), lateInputs(hdb, db, day).catch(() => null)]);
     const data = data0 || {};
+    if (memo) { memo.rawToday = data0; memo.lateIn = lateIn; }   // the trend reuses today's punches and the policy reads
     const inScope = Object.keys(employees).map((id) => employees[id]).filter((e) => scopeLib.inScope(scope, e));
     let late = null;
     if (lateIn) { try { late = tiles.lateArrivals(Object.assign({ day, rawDay: data, employees: inScope }, lateIn)); } catch (_) { late = null; } }
@@ -136,8 +144,9 @@ async function myAttendance(admin, day, emp) {
   } catch (_) { return { unavailable: true }; }
 }
 
-// Waiting requests: team callers get the count inside their scope, own-scope callers only their own.
-async function waiting(hdb, coll, status, scope, employees, ownId) {
+// Waiting requests: team callers get the count inside their scope, own-scope callers only their own. Returns {res, rows}: `res` is the count block
+// of the response, `rows` the in-scope documents (id, data, the person) the request list is built from, so each source is read once.
+async function waiting(hdb, coll, status, scope, employees, ownId, ownEmp) {
   try {
     let q = hdb.collection(coll).where('status', '==', status);
     const own = scope.kind === 'self';
@@ -145,22 +154,24 @@ async function waiting(hdb, coll, status, scope, employees, ownId) {
     const lim = own ? 50 : REQ_LIMIT;
     const snap = await q.limit(lim).get();
     let n = 0;
+    const rows = [];
     snap.docs.forEach((d) => {
       const r = d.data() || {};
-      if (own) { n++; return; }
-      let id = String(r.employeeId == null ? '' : r.employeeId);
+      const id = String(r.employeeId == null ? '' : r.employeeId);
       let emp = employees[id];
-      if (!emp && id.indexOf('dept:') === 0) emp = { id, department: r.department || id.slice(5) };   // a department-wide shift request
-      if (emp && scopeLib.inScope(scope, emp)) n++;
+      if (!emp && id.indexOf('dept:') === 0) emp = { id, name: 'Everyone in ' + str(r.department || id.slice(5), 40), department: r.department || id.slice(5) };   // a department-wide shift request
+      if (own) { n++; rows.push({ id: d.id, r, emp: emp || ownEmp || { id, name: str(r.employeeName, 80), department: str(r.department, 60) } }); return; }
+      if (emp && scopeLib.inScope(scope, emp)) { n++; rows.push({ id: d.id, r, emp }); }
     });
-    return snap.docs.length >= lim ? { count: n, truncated: true } : { count: n };
-  } catch (_) { return { unavailable: true }; }
+    return { res: snap.docs.length >= lim ? { count: n, truncated: true } : { count: n }, rows };
+  } catch (_) { return { res: { unavailable: true }, rows: [] }; }
 }
 async function plainCount(hdb, coll, status) {
   try {
     const snap = await hdb.collection(coll).where('status', '==', status).limit(REQ_LIMIT).get();
-    return snap.docs.length >= REQ_LIMIT ? { count: snap.docs.length, truncated: true } : { count: snap.docs.length };
-  } catch (_) { return { unavailable: true }; }
+    const rows = snap.docs.map((d) => ({ id: d.id, r: d.data() || {} }));
+    return { res: snap.docs.length >= REQ_LIMIT ? { count: snap.docs.length, truncated: true } : { count: snap.docs.length }, rows };
+  } catch (_) { return { res: { unavailable: true }, rows: [] }; }
 }
 async function announcements(hdb, day, scope, dept) {
   try {
@@ -201,9 +212,115 @@ async function courierTile(db, day) {
   try { return await tiles.courier(db, day); } catch (_) { return { unavailable: true, why: 'Courier report could not be read' }; }
 }
 
+// ── ext cards (docs/claude/dashboard-scope.md, "Phase 2b") ───────────────
+const WHY_NONE = 'The app has no ready-made calculation for this yet; it needs its own first.';
+const WHY_TREND = 'The attendance days could not all be read just now';
+const UNAVAIL_BY_VIEW = {   // keys the screen draws that nothing in the app computes today (checked in the app's js/, see the doc): they say so instead of a number
+  wide: { qcRate: 'The app has no QC pass rate; the QC Live POs model scans pos, po_qc_recon and po_qc_lots' },
+  qc: { qcRate: 'The app has no QC pass rate; the QC Live POs model scans pos, po_qc_recon and po_qc_lots', defects: 'QC records where pieces went (passed, rework, washing, alteration, B-stock), not a defect type', qcLots: WHY_NONE },
+  cutting: { cutting: 'The app records each cut on its gate pass; it has no daily plan to compare it with' },
+  fulfil: { dispatch: WHY_NONE, courierPerf: WHY_NONE, lateOrders: 'The Late orders list reads the whole 45-day order and parcel window; no cheap source yet' },
+  support: { lateByDue: 'The Late orders list reads the whole 45-day order and parcel window; no cheap source yet', holdsByReason: WHY_NONE },
+  store: { flow: WHY_NONE },
+  sales: { ads: WHY_NONE, creators: WHY_NONE },
+  design: { cards: WHY_NONE, dueWeek: WHY_NONE }
+};
+const DEPT_VIEW = [['qc', /(^|\W)qc(\W|$)|quality/], ['cutting', /cutting/], ['fulfil', /fulfil|dispatch|warehouse/], ['support', /support/], ['store', /(^|\W)store(\W|$)/], ['sales', /sales|marketing|product(?!ion)/], ['design', /design/]];   // as ui-kit/src/logic/dashboard.js
+function unavailableFor(scope, dept) {
+  if (scope.kind === 'all' || scope.kind === 'ops') return UNAVAIL_BY_VIEW.wide;
+  if (scope.template !== 'head' && scope.template !== 'lead') return null;
+  const d = lc(dept);
+  for (const [k, re] of DEPT_VIEW) if (re.test(d)) return UNAVAIL_BY_VIEW[k];
+  return null;
+}
+
+// One finished day's punches, from the server's memory when read in the last 30 minutes. A day that cannot be read is simply absent from the result.
+async function trendDay(admin, day, today, memo) {
+  if (day === today && memo && memo.rawToday !== undefined) return { ok: true, val: memo.rawToday };
+  const hit = day === today ? null : dayCache.get(day);
+  if (hit && Date.now() - hit.at < PAST_DAY_TTL_MS) return { ok: true, val: hit.val };
+  try {
+    const val = await rtdbRead(admin, 'attendance/' + day);
+    if (day !== today && val !== null) {   // an empty day is never remembered: the clock upload may simply be late
+      if (dayCache.size >= 40) dayCache.clear();
+      dayCache.set(day, { at: Date.now(), val });
+    }
+    return { ok: true, val };
+  } catch (_) { return { ok: false }; }
+}
+// The 14-working-day attendance and late charts (netlify/lib/dash-ext.js trend). Only for the wide templates, which are the only ones that draw them.
+// Reads: up to 14 RTDB days (past days kept 30 minutes), one range of corrections, one of leave requests; the policy and the approved shift requests
+// are the ones the late tile already read. Any read that fails or fills its page = no chart (never a partial number).
+async function trendBlock(admin, hdb, day, scope, employees, memo) {
+  const fail = (why) => ({ attendance14: undefined, late14: undefined, why });
+  try {
+    const lateIn = memo.lateIn || (await lateInputs(hdb, admin.firestore(), day));
+    const base = ext.prepare({ policies: lateIn.policies, deptDoc: lateIn.deptDoc, shiftRequests: lateIn.shiftRequests });
+    const days = ext.workingDays(base, day, TREND_DAYS);
+    const from = days[0];
+    const leaveOn = ext.leaveActiveOn(lateIn.policies, day);
+    const [corr, leave, got] = await Promise.all([
+      hdb.collection('attendance_corrections').where('date', '>=', from).where('date', '<=', day).limit(TREND_CORR_LIMIT).get(),
+      leaveOn ? hdb.collection('leave_requests').where('from', '>=', ext.addDays(from, -92)).where('from', '<=', day).limit(TREND_CORR_LIMIT).get() : Promise.resolve({ docs: [] }),
+      Promise.all(days.map((d) => trendDay(admin, d, day, memo)))
+    ]);
+    if (corr.docs.length >= TREND_CORR_LIMIT || leave.docs.length >= TREND_CORR_LIMIT) return fail(WHY_TREND);
+    const rawByDay = {};
+    days.forEach((d, i) => { if (got[i].ok) rawByDay[d] = got[i].val; });
+    if (!Object.keys(rawByDay).length) return fail(WHY_TREND);
+    const rows = (snap) => snap.docs.map((d) => Object.assign({ _id: d.id }, d.data() || {}));
+    const all = Object.keys(employees).map((id) => employees[id]);
+    const people = all.filter((e) => scopeLib.inScope(scope, e));
+    const t = ext.trend({
+      today: day, days, rawByDay, employees: people, allEmployees: all,
+      policies: lateIn.policies, deptDoc: lateIn.deptDoc, shiftRequests: lateIn.shiftRequests, corrections: rows(corr), leaveRows: rows(leave)
+    });
+    if (!t.attendance14.length) return fail(WHY_TREND);
+    return t;
+  } catch (_) { return fail(WHY_TREND); }
+}
+
+// Low and out stock: the rib and drawstring lists of fabTrimAlertsCard (js/fabric.js) and the store room items (js/store.js getStatus). Three bounded reads
+// of the default database; a page that fills up is "not all read" and gives no list.
+async function stockBlock(db) {
+  const FAB = 400, DS = 200, IT = 600;
+  try {
+    const [fab, ds, it] = await Promise.all([
+      db.collection('fabric_inventory').select('fabType', 'color', 'unit', 'totalWeight', 'thresholds').limit(FAB).get(),
+      db.collection('fabric_drawstrings').select('color', 'balance', 'threshold').limit(DS).get(),
+      db.collection('store_items').select('name', 'code', 'unit', 'balance', 'sizeSpecific', 'sizes', 'lowStockThreshold').limit(IT).get()
+    ]);
+    if (fab.docs.length >= FAB || ds.docs.length >= DS || it.docs.length >= IT) return { why: 'There are more stock lines than one read can cover' };
+    const rows = (snap) => snap.docs.map((d) => d.data() || {});
+    return { stock: ext.stockAlerts({ fabrics: rows(fab), drawstrings: rows(ds), items: rows(it) }) };
+  } catch (_) { return { why: 'Stock could not be read just now' }; }
+}
+
+// The request list: every in-scope waiting request of the four HR kinds (and, for callers who may see them, advances and loans), newest first, 25 per kind.
+function requestItemsOf(sources, scope, employees, approvers, nowMs) {
+  const items = [];
+  const add = (type, list) => list.forEach((x) => {
+    const e = x.emp || {};
+    const who = e.name || x.r.employeeName || '';
+    items.push(ext.requestItem(type, ext.safeId(type, x.id, x.r.employeeId), x.r, who, e.department || x.r.department || '', type === 'leave' ? approvers.leave : approvers.other, nowMs, scope.canSeeLoans === true));
+  });
+  add('attendance', sources.attendance); add('shift', sources.shift); add('leave', sources.leave);
+  if (scope.canSeeLoans) {
+    const known = (x) => {
+      const e = employees[String(x.r.employeeId == null ? '' : x.r.employeeId)];
+      if (e) return scopeLib.inScope(scope, e) ? e : null;
+      return scope.kind === 'all' ? { name: x.r.employeeName, department: '' } : null;   // a person nobody can place goes to the owner only
+    };
+    const place = (list) => list.map((x) => { const e = known(x); return e ? { id: x.id, r: x.r, emp: e } : null; }).filter(Boolean);
+    add('advance', place(sources.advance)); add('loan', place(sources.loan));
+  }
+  return ext.requestList(items, REQ_ITEM_LIMIT);
+}
+
 async function build(admin, ctx) {
   const { scope, emp, employees, day, dept } = ctx;
   const hdb = hrmFirestore(admin);
+  const memo = {};
   const raw = {
     scope: { kind: scope.kind, template: scope.template, department: dept, tier: scope.tier },
     generatedAt: new Date(ctx.nowMs).toISOString()
@@ -212,29 +329,46 @@ async function build(admin, ctx) {
   const ownId = emp ? emp.id : '';
   const mine = scope.kind === 'self';
   const jobs = [
-    mine ? myAttendance(admin, day, emp) : teamAttendance(admin, hdb, admin.firestore(), day, scope, employees),
-    waiting(hdb, 'attendance_requests', 'waiting', scope, employees, ownId),
-    waiting(hdb, 'shift_requests', 'waiting', scope, employees, ownId),
-    waiting(hdb, 'leave_requests', 'pending', scope, employees, ownId),
+    mine ? myAttendance(admin, day, emp) : teamAttendance(admin, hdb, admin.firestore(), day, scope, employees, memo),
+    waiting(hdb, 'attendance_requests', 'waiting', scope, employees, ownId, emp),
+    waiting(hdb, 'shift_requests', 'waiting', scope, employees, ownId, emp),
+    waiting(hdb, 'leave_requests', 'pending', scope, employees, ownId, emp),
     announcements(hdb, day, scope, dept)
   ];
   const [att, ra, rs, rl, ann] = await Promise.all(jobs);
   raw.attendance = att;
-  raw.requests = { attendance: ra, shift: rs, leave: rl };
+  raw.requests = { attendance: ra.res, shift: rs.res, leave: rl.res };
   raw.announcements = ann;
-  if (scope.kind === 'all' || scope.kind === 'ops') {
+  const sources = { attendance: ra.rows, shift: rs.rows, leave: rl.rows, advance: [], loan: [] };
+  const wide = scope.kind === 'all' || scope.kind === 'ops';
+  const extra = {};
+  const un = unavailableFor(scope, dept);
+  if (un) extra.unavailable = Object.assign({}, un);
+  if (wide) {
     const db = admin.firestore();
-    const [h, holds, po, cr] = await Promise.all([hiring(hdb), orderHolds(db), poStageTile(db), courierTile(db, day)]);
+    const [h, holds, po, cr, tr] = await Promise.all([hiring(hdb), orderHolds(db), poStageTile(db), courierTile(db, day), trendBlock(admin, hdb, day, scope, employees, memo)]);
     raw.hiring = h;
     // ordersLate and qc have no cheap source: marked so the screen can say so instead of showing zero.
     raw.tiles = { orderHolds: holds, ordersLate: { unavailable: true, why: WHY_ORDERS }, poStages: po, qc: { unavailable: true, why: WHY_QC }, courier: cr };
+    if (tr.attendance14) { extra.attendance14 = tr.attendance14; extra.late14 = tr.late14; }
+    else extra.unavailable = Object.assign({}, extra.unavailable, { attendance14: tr.why, late14: tr.why });
     if (scope.canSeeLoans) {
       const [adv, loans] = await Promise.all([plainCount(hdb, 'advance_requests', 'pending'), plainCount(hdb, 'loan_requests', 'pending')]);
-      raw.loans = { advances: adv, loans };
+      raw.loans = { advances: adv.res, loans: loans.res };
+      sources.advance = adv.rows; sources.loan = loans.rows;
     }
     if (scope.canSeePayroll) raw.payroll = { unavailable: true };   // amounts are not read in phase 1
   }
-  return scopeLib.shape(scope.template, raw, scope);
+  if (scopeLib.extKeys(scope.template, dept).indexOf('stock') >= 0) {
+    const st = await stockBlock(admin.firestore());
+    if (st.stock) extra.stock = st.stock; else extra.unavailable = Object.assign({}, extra.unavailable, { stock: st.why });
+  }
+  const leavePol = memo.lateIn ? memo.lateIn.policies : null;
+  const own = (u) => String(u).split('@')[0];
+  const approvers = ext.approverLines(leavePol ? leavePol.leaveApprovers : undefined, scopeLib.OWNER_EMAILS.map(own), scopeLib.PAY_EMAILS.map(own));
+  extra.requestItems = requestItemsOf(sources, scope, employees, approvers, ctx.nowMs);
+  raw.ext = extra;
+  return scopeLib.shape(scope.template, raw, Object.assign({}, scope, { department: dept }));
 }
 
 // ── handler ──────────────────────────────────────────────────────────────

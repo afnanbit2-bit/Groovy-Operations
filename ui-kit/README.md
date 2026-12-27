@@ -4,7 +4,7 @@ Screens so far: **Profile**, **Activity** (the owner's Activity Log), **Users**,
 Plan: master plan I1 to I4, N3, N4 step 0 (project library, not in this repo).
 
 ```bash
-cd ui-kit && npm ci && npm run build   # -> ../kit/ : kit-<hash>.js, kit-<hash>.css, manifest.json
+cd ui-kit && npm ci && npm run build   # -> ../kit/ : kit-<hash>.js, kitcharts-<hash>.js (chart code, loaded on demand), kit-<hash>.css, manifest.json
 npm run typecheck && npm run lint
 ```
 

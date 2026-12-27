@@ -74,8 +74,7 @@ A kit screen, `Dashboard`, in `ui-kit/` (view only; the legacy page keeps every 
   `viewFor` reads `scope.template` (owner / ops / head / lead / staff / helper / self); heads and leads pick the department view from `scope.department`;
   a self-scope designer or marketing person is picked by `me.designation`.
 - A tile that is `{unavailable:true, why}`, or missing from the response, draws "Not available yet" with the reason and no number.
-- `model.ext` holds tiles the department templates will add later (14-day trends, QC pass rate, defects, cutting plan, stock, creators, cards, ...).
-  The function sends none of them today, so a real response draws those cards as "Not available yet". Only the dev fixtures fill `ext`.
+- `model.ext` holds the department tiles. Since phase 2b the function fills part of it (see "Phase 2b"); a key it does not send draws "Not available yet" with the reason from `ext.unavailable[key]`.
 - Buttons (Review, Approve, Decline, Pass, Move on, tick) only call the `onAction` prop. In this phase the legacy page's `dashKitAction` does nothing.
 - **Mount and flag:** `js/dash-kit.js` (`dashKitShow`), called from the `dashboard` branch of `renderPage` in `js/shared.js`. The flag is
   `DASHK_PILOT_USERS` (empty) AND the kit's own `KIT_PILOT_USERS` (empty). Flag off: returns false before any fetch, the old `renderDashboard()` is drawn
@@ -87,7 +86,23 @@ A kit screen, `Dashboard`, in `ui-kit/` (view only; the legacy page keeps every 
   `node dev/emulator/dashboard-flag.js` (legacy page flag off / on / function failing, against the Auth and Firestore emulators; the function's answer is stubbed locally).
 - Dependency added: `recharts` (the stock shadcn `chart`, `tabs` parts are in `ui-kit/src/components/ui/`).
 
+## Phase 2b: real `ext` (branch claude/project-thread-v26mw4)
+- **Code:** `netlify/lib/dash-ext.js` (ports, no `js/*` edits), wired in `dash-summary.js` (`trendBlock`, `stockBlock`, `requestItemsOf`); allow-lists in `dash-scope.js` (`EXT_KEYS`, `EXT_SPEC`, `extKeys`).
+- **Keys per template:** owner/ops: `attendance14`, `late14`, `requestItems`, `unavailable`. head/lead: `requestItems`, `unavailable` (+`stock` only for a Store department). staff/helper/self: `requestItems`.
+- **attendance14 / late14:** per-day tally ported from `js/hrm.js _computeAttendanceRange` (about 2104-2160). Up to 14 RTDB days, one corrections range, one leave range. Past days cached 30 min in memory; a day whose read failed is omitted; failure marks the key unavailable.
+  `tests/dash-ext.test.js` runs the original function in a node vm beside the port on the same fixtures.
+- **stock:** `js/fabric.js` (`_fabAlertLevel`, `_dsAlertLevel`, `fabTrimAlertsCard`) and `js/store.js` (`getStatus/getBalance/_thresholdOf`); capped at 24 rows; a full read page makes it unavailable.
+- **requestItems:** attendance, shift (waiting), leave, advance/loan (pending; loans only for loan-permitted callers), newest first, at most 25 per source. Fields `id, type, who, dept, text, when, approver, at`; no employee id, no free-text reason or note. Loan ids are hashed. Scoped like the counts (own / branch / all).
+- **Unavailable with a reason:** QC pass rate, defects, QC lots (no such computation exists in `js/qc-*.js`), cutting plan, dispatch, courier performance, late orders (45-day window), holds by reason, and the rest listed in `UNAVAIL_BY_VIEW`.
+- **Chart code is a separate script:** recharts lives in `kitcharts-[hash].js` (global `GRVYKitCharts`), listed as `charts` in `kit/manifest.json` and fetched by `chart-slot.tsx` only when a chart card is drawn. A failed load shows a message; the rest of the screen stays. `js/kit-mount.js` is unchanged.
+  First-load kit JS (gzip -9): 307,118 before, 190,614 after (raw 1,057,372 to 641,915); chart script 127,147 gzip (444,764 raw), fetched on chart screens only.
+- **Real-response screenshots:** `DASH_DUMP_DIR=/tmp/dash-real` with the emulator run of `dev/emulator/dash-summary.js`, then `node dev/emulator/dashboard-screen.js --real /tmp/dash-real --real-shots DIR`.
+
+## Next
+- Orders late, not built. Source idea: one small summary document per day, written by a scheduled function, holding late count, on-hold count and due-date buckets. The dashboard reads that one document instead of the 45-day window.
+  It needs one read rule and a rules publish, so it waits for that.
+
 ## What waits
 - `reportsTo` on employee records (hierarchy thread). Until it is filled, heads and leads get their own department.
-- Per-department templates on the server (QC, Fulfilment, Support, Cutting, Store, Sales and Marketing, Design) and the `ext` tiles above.
+- Per-department templates on the server (QC, Fulfilment, Support, Cutting, Store, Sales and Marketing, Design) and the `ext` tiles still marked unavailable.
 - Wiring the buttons (every write stays in the legacy page), the kit deploy step (netlify.toml, CI), and turning a flag on for a pilot.

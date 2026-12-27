@@ -18,6 +18,8 @@ const ROOT = path.join(__dirname, '..', '..');
 const SHOTS = arg('shots') || '/mnt/project-files/dashboard/phase2-shots/';
 const RESULTS = arg('results');
 const ONLY = arg('only');
+const REAL = arg('real');   // a folder of REAL function responses (dev/emulator/dash-summary.js with DASH_DUMP_DIR): drawn instead of the fixtures, made-up data all the same
+const REAL_SHOTS = arg('real-shots');
 const PORT = 5199;
 fs.mkdirSync(SHOTS, { recursive: true });
 
@@ -40,23 +42,53 @@ async function step(name, fn) {
   const ctxFor = async (w, h, theme, role, notes) => {
     const context = await L.browser.newContext({ viewport: { width: w, height: h }, serviceWorkers: 'block', hasTouch: w < 500 });
     const page = await context.newPage();
+    const reqs = [];
+    page.on('request', r => reqs.push(r.url()));
     page.on('console', m => { if (m.type() === 'error') errors.push(cur + ' console: ' + m.text().slice(0, 200)); });
     page.on('pageerror', e => errors.push(cur + ' pageerror: ' + String(e.message).slice(0, 200)));
     await page.goto(base + '/dev/preview.html?role=' + role + '&theme=' + theme + (notes ? '&notes=1' : ''));
     await page.waitForSelector('[data-testid=kit-dashboard]', { timeout: 15000 });
     await page.waitForTimeout(1500);
-    return { context, page };
+    return { context, page, reqs };
   };
   const roles = await (async () => { const { context, page } = await ctxFor(1280, 800, 'light', 'owner'); const r = await page.$$eval('#role option', o => o.map(x => x.value)); await context.close(); return r; })();
   const list = ONLY ? roles.filter(r => r === ONLY) : roles;
 
   for (const role of list) for (const [w, h] of [[1280, 800], [360, 740]]) for (const theme of ['light', 'dark']) {
     cur = role + ' ' + w + ' ' + theme;
-    const { context, page } = await ctxFor(w, h, theme, role);
+    const { context, page, reqs } = await ctxFor(w, h, theme, role);
     await step('mounts the ' + role + ' view', async () => { const v = await page.getAttribute('[data-testid=kit-dashboard]', 'data-view'); expect(v === role || role === 'team', 'view is ' + v); });
     await step('nothing wider than the screen', async () => { const m = await page.evaluate(() => ({ s: document.documentElement.scrollWidth, c: document.documentElement.clientWidth, h: document.querySelector('#host').scrollWidth, hc: document.querySelector('#host').clientWidth })); expect(m.s <= m.c && m.h <= m.hc, JSON.stringify(m)); });
     await step('no text clipped inside a card', async () => { const bad = await page.evaluate(() => [...document.querySelectorAll('[data-slot=card] *')].filter(e => e.children.length === 0 && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow !== 'visible' && !/truncate|line-clamp/.test(e.className.toString()) && getComputedStyle(e).textOverflow !== 'ellipsis').map(e => (e.textContent || '').slice(0, 30))); expect(!bad.length, bad.join(' | ')); });
     await page.screenshot({ path: path.join(SHOTS, role + '-' + w + '-' + theme + '.png'), fullPage: true });
+    if (w === 1280 && theme === 'light') {   // the recharts script (kitcharts-*.js) is fetched only when a chart is drawn, and only once
+      const n = reqs.filter(u => /\/kitcharts-[\w-]+\.js$/.test(u)).length;
+      const drawn = await page.$$eval('.recharts-wrapper', e => e.length);
+      await step('chart script: ' + (drawn ? 'fetched once because charts are on screen' : 'not fetched, no chart on screen'), async () => { expect(drawn ? n === 1 : n === 0, 'charts drawn ' + drawn + ', script requests ' + n); return 'charts drawn ' + drawn + ', script requests ' + n; });
+      if (role === 'staff' || role === 'helper') await step('a screen with no chart never fetches the chart script', async () => { expect(n === 0 && drawn === 0, 'requests ' + n + ', charts ' + drawn); });
+    }
+    await context.close();
+  }
+
+  // the chart script fails to load: the cards say so, the rest of the screen stays, nothing throws
+  cur = 'owner 1280 light, chart script blocked';
+  {
+    const context = await L.browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+    const page = await context.newPage();
+    const own = [];
+    page.on('pageerror', e => own.push(String(e.message).slice(0, 160)));
+    await page.route(/kitcharts-[\w-]+\.js/, r => r.abort());
+    await page.goto(base + '/dev/preview.html?role=owner&theme=light');
+    await page.waitForSelector('[data-testid=kit-dashboard]', { timeout: 15000 });
+    await page.waitForTimeout(1500);
+    await step('the owner view still draws and each chart card says it could not load', async () => {
+      const t = await page.textContent('[data-testid=kit-dashboard]');
+      expect(/could not be loaded just now/.test(t), 'no message');
+      expect(await page.$$eval('.recharts-wrapper', e => e.length) === 0, 'a chart drew');
+      expect(/Needs your decision/.test(t) && /Courier/.test(t), 'the rest of the screen is gone');
+      expect(!own.length, own.join(' || '));
+    });
+    await page.screenshot({ path: path.join(SHOTS, 'owner-chart-script-blocked-1280-light.png'), fullPage: true });
     await context.close();
   }
 
@@ -108,11 +140,40 @@ async function step(name, fn) {
     await context.close();
   }
 
+  // the REAL response of dash-summary over the emulators (owner, ops, qc, support, store, staff) drawn by the production kit: 1280 and 360, light and dark
+  // for owner and staff, no console error, nothing wider than the screen
+  if (REAL) {
+    const OUT = REAL_SHOTS || SHOTS;
+    fs.mkdirSync(OUT, { recursive: true });
+    const VIEW = { owner: 'owner', ops: 'ops', qc: 'qc', support: 'support', store: 'store', staff: 'staff' };
+    for (const name of Object.keys(VIEW)) {
+      const model = JSON.parse(fs.readFileSync(path.join(REAL, name + '.json'), 'utf8'));
+      for (const [w, h] of [[1280, 800], [360, 740]]) for (const theme of (name === 'owner' || name === 'staff' ? ['light', 'dark'] : ['light'])) {
+        cur = 'REAL ' + name + ' ' + w + ' ' + theme;
+        const { context, page } = await ctxFor(w, h, theme, 'owner');
+        await page.evaluate((m) => { GRVYKit.mount(document.getElementById('host'), 'Dashboard', { model: m, onAction: () => {} }); }, model);
+        await page.waitForSelector('[data-testid=kit-dashboard][data-view=' + VIEW[name] + ']', { timeout: 10000 }).catch(() => {});
+        await page.waitForTimeout(1500);
+        await step('the real ' + name + ' response draws the ' + VIEW[name] + ' view', async () => { const v = await page.getAttribute('[data-testid=kit-dashboard]', 'data-view'); expect(v === VIEW[name], 'view is ' + v); });
+        await step('nothing wider than the screen', async () => { const m = await page.evaluate(() => ({ s: document.documentElement.scrollWidth, c: document.documentElement.clientWidth, h: document.querySelector('#host').scrollWidth, hc: document.querySelector('#host').clientWidth })); expect(m.s <= m.c && m.h <= m.hc, JSON.stringify(m)); });
+        if (name === 'owner' && w === 1280 && theme === 'light') {
+          await step('the 14-day charts draw from the real ext (no "Not available" card for attendance or late)', async () => { const t = await page.textContent('[data-testid=kit-dashboard]'); expect(await page.$$eval('.recharts-wrapper', e => e.length) >= 3, 'fewer than 3 charts drawn'); expect(!/Attendance, last 14 working days[\s\S]{0,40}Not available yet/.test(t), 'attendance card empty'); });
+          await step('the QC pass rate card says why it is not available', async () => { const t = await page.textContent('[data-testid=kit-dashboard]'); expect(/The app has no QC pass rate/.test(t), 'no reason'); });
+          await step('the request list shows the approver line and the amount only for the owner', async () => { await page.click('[data-testid=request-items] >> text=/Show all/'); const t = await page.textContent('[data-testid=request-items]'); expect(/Approver: /.test(t) && /PKR 15,000/.test(t) && /Loan request/.test(t), t.slice(0, 200)); });
+        }
+        if (name === 'staff' && w === 1280 && theme === 'light') await step('staff sees no colleague and no amount', async () => { const t = await page.textContent('[data-testid=kit-dashboard]'); expect(!/Quality Head|Cutting Lead|PKR/.test(t), 'a colleague or an amount shown'); });
+        if (name === 'store' && w === 1280) await step('the Store view lists the real stock alerts', async () => { const t = await page.textContent('[data-block="stock"]'); expect(/Neck label black/.test(t || '') && /Rib Black/.test(t || ''), (t || '').slice(0, 200)); });
+        await page.screenshot({ path: path.join(OUT, 'real-' + name + '-' + w + '-' + theme + '.png'), fullPage: true });
+        await context.close();
+      }
+    }
+  }
+
   // the production kit files hold none of the made-up names
   cur = 'bundle';
   await step('the built /kit/ files contain no made-up fixture name', async () => {
     const dir = path.join(ROOT, 'kit');
-    const files = fs.readdirSync(dir).filter(f => /^kit-.*\.(js|css)$/.test(f));
+    const files = fs.readdirSync(dir).filter(f => /^kit(charts)?-.*\.(js|css)$/.test(f));
     const hit = [];
     for (const f of files) { const s = fs.readFileSync(path.join(dir, f), 'utf8'); for (const n of ['Demo Owner One', 'Anila Demo', 'Hamid Demo', 'Vaneeza Demo', 'Bushra Demo', 'creator.one', 'GRVYDashFixtures']) if (s.includes(n)) hit.push(f + ':' + n); }
     expect(!hit.length, hit.join(', '));

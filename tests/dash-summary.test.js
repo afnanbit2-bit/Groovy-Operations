@@ -107,6 +107,7 @@ async function body(env, logs) {
     const r = await H({ httpMethod: method || 'GET', headers: tok ? { Authorization: 'Bearer ' + tok } : {}, queryStringParameters: query || {}, body: '' });
     return { code: r.statusCode, body: JSON.parse(r.body), raw: r.body };
   };
+  const noApprover = (raw) => raw.replace(/"approver":"[^"]*"/g, "");   // a request line names who decides it (the approvers list), which is not colleague data
   const names = (r) => ((r.body.attendance || {}).people || []).map((p) => p.name).sort();
 
   s.section('who is let in');
@@ -157,7 +158,7 @@ async function body(env, logs) {
   s.ok('head counts: in 1, out 1', r.body.attendance.in === 1 && r.body.attendance.out === 1);
   s.ok('head request counts only for QC people', r.body.requests.attendance.count === 1 && r.body.requests.leave.count === 2 && r.body.requests.shift.count === 1, J(r.body.requests));
   s.ok('head late count covers the department only (nobody late there)', r.body.attendance.late === 0);
-  s.ok('head has no pay, loans, hiring, holds, other-department names', !('payroll' in r.body) && !('loans' in r.body) && !('hiring' in r.body) && !('tiles' in r.body) && !/Kashif|Umair|Abdul|Mustafa|Afnan/.test(r.raw));
+  s.ok('head has no pay, loans, hiring, holds, other-department names', !('payroll' in r.body) && !('loans' in r.body) && !('hiring' in r.body) && !('tiles' in r.body) && !/Kashif|Umair|Abdul|Mustafa|Afnan/.test(noApprover(r.raw)));
   s.ok('head sees Everyone and own-department notices only', r.body.announcements.map((a) => a.title).sort().join() === 'Eid hours,QC only', J(r.body.announcements));
   r = await call('lead');
   s.ok('lead: Cutting only, shift request for the whole department counted', r.body.scope.template === 'lead' && names(r).join() === 'Abdul Hameed,Kashif' && r.body.requests.shift.count === 1 && r.body.requests.attendance.count === 2, names(r).join() + J(r.body.requests));
@@ -167,7 +168,7 @@ async function body(env, logs) {
   s.section('staff and helper see nothing about colleagues');
   for (const tok of ['staff', 'helper', 'passkeyStaff', 'forged']) {
     r = await call(tok);
-    const other = /Shahmeer|Kashif|Umair|Mustafa|Afnan|Abdul Hameed|Left Company|E-SH|E-KA|E-UM|E-MU/.test(tok === 'helper' ? r.raw.replace(/Abdul Hameed|E-LO/g, '') : r.raw);
+    const other = /Shahmeer|Kashif|Umair|Mustafa|Afnan|Abdul Hameed|Left Company|E-SH|E-KA|E-UM|E-MU/.test(noApprover(tok === 'helper' ? r.raw.replace(/Abdul Hameed|E-LO/g, '') : r.raw));   // the approver line of a request names who decides, not a colleague
     s.ok(tok + ': 200, self scope, no colleague names or ids', r.code === 200 && r.body.scope.kind === 'self' && !other, r.raw.slice(0, 200));
     s.ok(tok + ': no team list, no loans, payroll, hiring, tiles', !('people' in r.body.attendance) && !['loans', 'payroll', 'hiring', 'tiles'].some((k) => k in r.body));
     s.ok(tok + ': no late count or flag', !('late' in r.body.attendance) && !/"late"/.test(r.raw));
@@ -219,6 +220,65 @@ async function body(env, logs) {
   s.ok('a head or lead preview without a department is empty, not wide', (r.body.attendance.people || []).length === 0 || r.body.attendance.unavailable);
   r = await call('ammar', { previewRole: 'god' });
   s.ok('an unknown previewRole is ignored', r.body.scope.kind === 'all');
+
+  s.section('ext: the request list, the trends and the stock alerts (made-up data)');
+  const NOW = Date.now(), minAgo = (m) => NOW - m * 60000;
+  env.seed('attendance_requests', 'a1', { employeeId: 'E-HA', employeeName: 'Haris Basheer', status: 'waiting', day: '2026-12-20', fix: 'OUT', time: '18:05', reason: 'PRIVATE-REASON-1', note: 'PRIVATE-NOTE', createdAt: minAgo(90) });
+  env.seed('attendance_requests', 'a2', { employeeId: 'E-KA', employeeName: 'Kashif', status: 'waiting', day: '2026-12-21', fix: 'Whole day', time: '09:00', createdAt: minAgo(30) });
+  env.seed('leave_requests', 'l1', { employeeId: 'E-SH', employeeName: 'Shahmeer Butt', status: 'pending', type: 'annual', from: '2026-12-29', to: '2026-12-30', days: 2, halfDay: false, reason: 'PRIVATE-REASON-2', createdAt: minAgo(200) });
+  env.seed('leave_requests', 'l2', { employeeId: 'E-HA', employeeName: 'Haris Basheer', status: 'pending', type: 'sick', from: '2026-12-28', to: '2026-12-28', days: 1, halfDay: false, reason: 'PRIVATE-REASON-3', createdAt: minAgo(10) });
+  env.seed('shift_requests', 's1', { employeeId: 'E-HA', employeeName: 'Haris Basheer', department: 'Quality Check', status: 'waiting', shift: 'office', fromDate: '2026-12-29', toDate: '2026-12-29', reason: 'PRIVATE-REASON-4', createdAt: minAgo(5) });
+  env.seed('advance_requests', 'v1', { employeeId: 'E-HA', employeeName: 'Haris Basheer', status: 'pending', amount: 15000, monthDeductionPlan: 2, reason: 'PRIVATE-REASON-5', requestedAt: minAgo(60 * 30) });
+  env.seed('loan_requests', 'E-KA', { employeeId: 'E-KA', employeeName: 'Kashif', status: 'pending', principal: 90000, totalMonths: 6, reason: 'PRIVATE-REASON-6', requestedAt: minAgo(60 * 50) });
+  const items = (r) => ((r.body.ext || {}).requestItems || []);
+  const dayAdd = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+  for (let i = 1; i <= 20; i++) {   // 20 earlier days: K1, K2 on time; Kashif (K3) 10:05 on every third day; nobody else
+    const d = dayAdd(day, -i);
+    rtdb['attendance/' + d] = { K1: { a: { time: '09:00', type: 'in', timestamp: d + ' 09:00:00' } }, K2: { a: { time: '09:10', type: 'in', timestamp: d + ' 09:10:00' } }, K3: { a: { time: i % 3 === 0 ? '10:05' : '08:55', type: 'in', timestamp: d + ' 09:00:00' } } };
+  }
+  r = await call('ammar');
+  const eo = r.body.ext || {};
+  s.ok('owner: the list holds every kind, newest first, no id twice', items(r)[0].type === 'shift' && ['advance', 'attendance', 'leave', 'loan', 'shift'].every((t) => items(r).some((x) => x.type === t)) && new Set(items(r).map((x) => x.id)).size === items(r).length, items(r).map((x) => x.type).join());
+  s.ok('every item has id, type, who, dept, text, when and the approver line, and nothing else', items(r).every((x) => Object.keys(x).sort().join() === 'approver,dept,id,text,type,when,who'), J(items(r)[0]));
+  s.ok('no employee id, no reason, no note ever leaves in the list', !/E-[A-Z]{2,5}\b|PRIVATE-/.test(J(eo.requestItems)), J(eo.requestItems).slice(0, 300));
+  s.ok('the loan item id is a hash (the document id IS the employee id)', items(r).filter((x) => x.type === 'loan').every((x) => /^loan:h[0-9a-f]{12}$/.test(x.id)) && items(r).some((x) => x.type === 'loan'));
+  s.ok('owner: advance and loan text carry the amount (loans are allowed for owners)', items(r).some((x) => /PKR 15,000/.test(x.text)) && items(r).some((x) => /PKR 90,000/.test(x.text)));
+  s.ok('the approver line names the people who decide', items(r).every((x) => /^Approver: /.test(x.approver)) && items(r).some((x) => x.type === 'leave' && /Afnan/.test(x.approver)), J(items(r).filter((x) => x.type === 'leave')[0]));
+  s.ok('age is words from the stamp', items(r).some((x) => x.when === '10 min ago' || x.when === '9 min ago' || /min ago|Just now/.test(x.when)) && items(r).some((x) => /h ago|Yesterday|days ago/.test(x.when)));
+  s.ok('owner: attendance trend has working days with in against expected', Array.isArray(eo.attendance14) && eo.attendance14.length === 14 && eo.attendance14.slice(0, 13).every((p) => p.in === 3 && p.exp === 6), J(eo.attendance14 || eo.unavailable));
+  s.ok('owner: late trend is per working day with a department split', Array.isArray(eo.late14) && eo.late14.length === 14 && eo.late14.some((p) => p.total === 1 && p.split.Cutting === 1) && eo.late14.every((p) => p.total >= 0), J(eo.late14 || eo.unavailable));
+  s.ok('owner: no stock card (only the Store view draws it)', !('stock' in eo));
+  s.ok('owner: the QC pass rate says it is not available', !!(eo.unavailable || {}).qcRate);
+  r = await call('mustafa');
+  s.ok('Mustafa (ops): the same wide lists, advances and loans included', r.body.scope.kind === 'ops' && items(r).some((x) => x.type === 'advance') && items(r).some((x) => x.type === 'loan') && Array.isArray(r.body.ext.attendance14));
+  r = await call('head');
+  s.ok('head: only requests from people in the department, no advances or loans', items(r).length === 4 && items(r).every((x) => x.dept === 'Quality Check' && ['leave', 'attendance', 'shift'].includes(x.type)), J(items(r)));
+  s.ok('head: no colleague of another department, no trend, no stock', !/Kashif|Umair|Abdul/.test(J(r.body.ext)) && !('attendance14' in r.body.ext) && !('stock' in r.body.ext) && !('late14' in r.body.ext));
+  r = await call('lead');
+  s.ok('lead: own department only (a department-wide shift request is shown as such)', items(r).every((x) => x.dept === 'Cutting') && items(r).some((x) => x.who === 'Everyone in Cutting') && !/Haris|Shahmeer/.test(J(r.body.ext)), J(items(r)));
+  r = await call('staff');
+  s.ok('staff: only their own requests, three of them, newest first', items(r).length === 3 && items(r).every((x) => x.who === 'Haris Basheer') && items(r)[0].type === 'shift', J(items(r)));
+  s.ok('staff: no colleague name, no amounts, no loans, no trend', !/Shahmeer|Kashif|Umair|PKR/.test(J(r.body.ext)) && !('attendance14' in r.body.ext) && !items(r).some((x) => x.type === 'advance' || x.type === 'loan'));
+  r = await call('helper');
+  s.ok('helper: own requests only', items(r).length > 0 && items(r).every((x) => x.who === 'Abdul Hameed'), J(items(r)));
+  r = await call('ammar', { previewRole: 'staff' });
+  s.ok('owner previewing staff: the staff list is empty for the preview person, never the owner list', !('attendance14' in (r.body.ext || {})) && items(r).length === 0, J(r.body.ext));
+  // store: a Store head sees the stock alerts, nobody else below the wide templates does
+  env.seed('employees', 'E-RA', E('Raees', 'Store', 'Store Manager', 'raees', { k40UserId: 'K7' })); user('U-RA', 'raees@groovy.op'); T.store = { uid: 'U-RA', email: 'raees@groovy.op' };
+  env.seed('store_items', 'NL1', { code: 'NL1', name: 'Neck label black', unit: 'pcs', sizeSpecific: false, balance: 0, lowStockThreshold: 100 });
+  env.seed('store_items', 'NL2', { code: 'NL2', name: 'Neck label cream', unit: 'pcs', sizeSpecific: true, sizes: { S: 20, M: 30 }, lowStockThreshold: 100 });
+  env.seed('store_items', 'NL3', { code: 'NL3', name: 'Neck label red', unit: 'pcs', sizeSpecific: false, balance: 900, lowStockThreshold: 100 });
+  env.seed('fabric_inventory', 'rib1', { fabType: 'Rib', color: 'Black', unit: 'kg', totalWeight: 5 });
+  env.seed('fabric_inventory', 'rib2', { fabType: 'Rib', color: 'White', unit: 'kg', totalWeight: 400 });
+  env.seed('fabric_inventory', 'jer1', { fabType: 'Jersey', color: 'Black', unit: 'kg', totalWeight: 1 });
+  env.seed('fabric_drawstrings', 'ds1', { color: 'Black', balance: 0, threshold: 50 });
+  env.seed('fabric_drawstrings', 'ds2', { color: 'Sand', balance: 30, threshold: 50 });
+  r = await call('store');
+  const st = (r.body.ext || {}).stock;
+  s.ok('Store head: stock alerts list what the app lists as low or out, worst first', Array.isArray(st) && st.length === 5 && st[0].tone === 'bad' && st.slice(-1)[0].tone === 'wait' && st.some((x) => x.n === 'Rib Black') && !st.some((x) => /Jersey|White|red/.test(x.n)), J(st));
+  s.ok('stock rows carry only name, left, threshold, unit, tone', st.every((x) => Object.keys(x).sort().join() === 'left,n,of,tone,u'));
+  r = await call('lead');
+  s.ok('a Cutting lead gets no stock', !('stock' in r.body.ext));
 
   s.section('cache and failures');
   mod.cache.clear();

@@ -110,5 +110,32 @@ module.exports = async function () {
   s.ok('head shape has no hiring, tiles, loans, payroll even with caps', !['hiring', 'tiles', 'loans', 'payroll'].some((k) => k in D.shape('head', raw, { canSeePayroll: true, canSeeLoans: true })));
   s.ok('nested objects where a leaf is expected are dropped', D.shape('head', { scope: { kind: { a: 1 }, tier: 'head' } }).scope.kind === undefined);
   s.ok('shape of junk is {}', JSON.stringify(D.shape('head', null)) === '{}' && JSON.stringify(D.shape('head', 'x')) === '{}');
+
+  s.section('ext: exactly these keys per template, exactly these fields per key');
+  const extRaw = {
+    scope: { kind: 'x', template: 'x' },
+    ext: {
+      attendance14: [{ d: '1 Dec', in: 3, exp: 4, secret: 1 }], late14: [{ d: '1 Dec', total: 2, split: { Cutting: 1, QC: 1 }, ids: ['E-1'] }],
+      stock: [{ n: 'Rib', left: 1, of: 50, u: 'kg', tone: 'bad', cost: 9 }],
+      requestItems: [{ id: 'leave:a', type: 'leave', who: 'N', dept: 'D', text: 't', when: '1h ago', approver: 'Approver: X', employeeId: 'E-1', amount: 5000 }],
+      unavailable: { qcRate: 'why' }, qcRate: { target: 1 }, cutting: { today: {} }, myRequests: [{ title: 'x' }], payrollTotals: [1], __secret: 1
+    }
+  };
+  const EXT_WANT = { owner: 'attendance14,late14,requestItems,unavailable', ops: 'attendance14,late14,requestItems,unavailable', head: 'requestItems,unavailable', lead: 'requestItems,unavailable', staff: 'requestItems', helper: 'requestItems', self: 'requestItems', nonsense: 'requestItems' };
+  Object.keys(EXT_WANT).forEach((tpl) => {
+    const out = D.shape(tpl, extRaw, {});
+    s.ok(tpl + ': ext keys are exactly ' + EXT_WANT[tpl], Object.keys(out.ext || {}).sort().join() === EXT_WANT[tpl].split(',').sort().join(), Object.keys(out.ext || {}).join());
+    const j = JSON.stringify(out.ext);
+    s.ok(tpl + ': no field outside the allow-list (employee id, amount, cost, ids) survives', !/secret|E-1|5000|cost|"ids"|target|myRequests|payrollTotals/.test(j), j.slice(0, 200));
+  });
+  s.ok('late14 keeps its department split map', JSON.stringify(D.shape('owner', extRaw, {}).ext.late14[0].split) === '{"Cutting":1,"QC":1}');
+  s.ok('a split map with objects as values drops them; more than 12 keys are cut', JSON.stringify(D.shape('owner', { ext: { late14: [{ d: 'x', total: 1, split: { a: { b: 1 }, c: 2 } }] } }, {}).ext.late14[0].split) === '{"c":2}'
+    && Object.keys(D.shape('owner', { ext: { late14: [{ d: 'x', total: 1, split: Object.fromEntries(Array.from({ length: 30 }, (_, i) => ['k' + i, i])) }] } }, {}).ext.late14[0].split).length === 12);
+  ['head', 'lead'].forEach((tpl) => {
+    s.ok(tpl + ' of Store: stock allowed', Object.keys(D.shape(tpl, extRaw, { department: 'Store' }).ext).includes('stock'));
+    s.ok(tpl + ' of Cutting, of Quality Check and with no department: no stock', ['Cutting', 'Quality Check', '', undefined, 'Restoration'].every((d) => !Object.keys(D.shape(tpl, extRaw, { department: d }).ext).includes('stock')));
+  });
+  ['owner', 'ops', 'staff', 'helper', 'self'].forEach((tpl) => s.ok(tpl + ': stock is never allowed, whatever department the caller names', !Object.keys(D.shape(tpl, extRaw, { department: 'Store' }).ext).includes('stock')));
+  s.ok('a caller flag cannot add ext keys (only the template and department decide)', !('attendance14' in D.shape('staff', extRaw, { canSeePayroll: true, canSeeLoans: true, template: 'owner', kind: 'all' }).ext));
   return s;
 };

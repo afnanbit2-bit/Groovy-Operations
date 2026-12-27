@@ -7,8 +7,8 @@ import { agoText, announcementRows, lateRows, requestRows, waitingTotal } from '
 import { Block, Empty, NotAvailable, Pill, Tile, useDash } from './parts'
 import type { DashModel, Ext, Tone } from './types'
 
-const TYPE_LABEL: Record<string, string> = { leave: 'Leave', attendance: 'Attendance', shift: 'Shift', advance: 'Advance', hiring: 'Hiring' }
-const KEY_OF: Record<string, string> = { advance: 'advances' }
+const TYPE_LABEL: Record<string, string> = { leave: 'Leave', attendance: 'Attendance', shift: 'Shift', advance: 'Advance', hiring: 'Hiring', loan: 'Loan' }
+const KEY_OF: Record<string, string> = { advance: 'advances', loan: 'loans' }
 
 /** The announcements the function sent for this scope. */
 export function Notices({ model }: { model: DashModel }) {
@@ -53,7 +53,7 @@ export function Requests({ model, ext, types, limit = 6 }: { model: DashModel; e
               <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
                 <div className="min-w-0 flex-1 basis-48">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-sm font-medium">{r.who}</span><span className="text-xs text-muted-foreground">{r.dept}</span><Badge variant="outline">{TYPE_LABEL[r.type] || r.type}</Badge></div>
-                  <div className="text-sm text-muted-foreground">{r.text}</div><div className="text-xs text-muted-foreground">{r.when}</div>
+                  <div className="text-sm text-muted-foreground">{r.text}</div><div className="text-xs text-muted-foreground">{[r.when, r.approver].filter(Boolean).join(', ')}</div>
                 </div>
                 <div className="flex gap-2"><Button size="sm" onClick={() => onAction({ kind: 'approve', id: r.id, type: r.type })}><Check aria-hidden />Approve</Button><Button size="sm" variant="outline" onClick={() => onAction({ kind: 'decline', id: r.id, type: r.type })}><X aria-hidden />Decline</Button></div>
               </li>

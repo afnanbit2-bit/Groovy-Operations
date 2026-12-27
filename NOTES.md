@@ -1331,3 +1331,21 @@
 - Screens opened and compared with the mockup shots; flag-off/on/failing-function browser run on the emulator; kit-dashboard test 102 assertions.
 ## Next
 - Wire buttons (legacy writes), server department templates + ext tiles, kit deploy step, pilot flag with owners' yes.
+
+# Role dashboard, phase 2b: real ext, requests, lazy charts (27 Dec 2026)
+## Goal
+- Feed model.ext from real sources, requestItems, lazy chart script. Branch only, emulator only, no PR.
+## Decisions
+- Ports in netlify/lib/dash-ext.js, no js/* edits; oracle test runs originals in vm.
+- Chart code = second IIFE (kitcharts-*.js, manifest.charts) because IIFE cannot split; React shared via GRVYKit.__shared.
+- Loan item ids hashed; no reasons/notes/employee ids in items. QC rate/defects/cutting/dispatch/late orders stay unavailable.
+## Files touched
+- netlify/lib/dash-ext.js (new), dash-scope.js, netlify/functions/dash-summary.js, tests/dash-ext.test.js (new), dash-scope/dash-summary/kit-dashboard tests
+- ui-kit: chart-slot.tsx, charts-inner.tsx, chart-consts.ts, charts-entry.ts, vite.charts.config.ts, charts/views/hr/parts/types/entry, package.json
+- dev/emulator/dash-summary.js, dashboard-screen.js (--real), docs/claude/dashboard-scope.md
+## Gotchas
+- netlify.toml still has no kit build step. Emulator announcements show "20815 days ago" (fixture createdAt tiny).
+## Done
+- See docs Phase 2b; shots in /mnt/project-files/dashboard/phase2b-shots/.
+## Next
+- Orders-late daily summary doc (needs rules publish); wire buttons; kit deploy step.

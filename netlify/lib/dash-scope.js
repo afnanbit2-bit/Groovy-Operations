@@ -167,6 +167,32 @@ const TILES = { orderHolds: HOLDS, ordersLate: UNAVAIL, poStages: PO_STAGES, qc:
 const HIRING = { unavailable: P, open: P, openings: [{ id: P, title: P, dept: P, vacancies: P }] };
 const LOANS = { unavailable: P, advances: COUNT, loans: COUNT };
 const PAYROLL = UNAVAIL;
+// `ext`: the extra cards of the screen (docs/claude/dashboard-scope.md, "Phase 2b"). EXT_SPEC says what each key looks like; EXT_KEYS says which
+// keys a template may carry at all. A key '*' in a spec is a map with any (short) text keys and plain values. A department decides one more key.
+const REQ_ITEM = { id: P, type: P, who: P, dept: P, text: P, when: P, approver: P };
+const EXT_SPEC = {
+  attendance14: [{ d: P, in: P, exp: P }],
+  late14: [{ d: P, total: P, split: { '*': P } }],
+  stock: [{ n: P, left: P, of: P, u: P, tone: P }],
+  requestItems: [REQ_ITEM],
+  unavailable: { '*': P }
+};
+const EXT_KEYS = {
+  owner: ['attendance14', 'late14', 'requestItems', 'unavailable'],
+  ops: ['attendance14', 'late14', 'requestItems', 'unavailable'],
+  head: ['requestItems', 'unavailable'],
+  lead: ['requestItems', 'unavailable'],
+  staff: ['requestItems'],
+  helper: ['requestItems'],
+  self: ['requestItems']
+};
+const STORE_DEPT = /(^|\W)store(\W|$)/;   // the same test the screen's viewFor uses for the Store view
+// The ext keys one caller may carry. Stock alerts: Store heads and leads (the Store view draws them) and nobody else below the wide templates.
+function extKeys(template, department) {
+  const base = (EXT_KEYS[template] || EXT_KEYS.self).slice();
+  if ((template === 'head' || template === 'lead') && STORE_DEPT.test(lc(department))) base.push('stock');
+  return base;
+}
 const SELF_SHAPE = { scope: SCOPE, generatedAt: P, me: ME, attendance: MY_ATT, requests: MY_REQ, announcements: ANN };
 const TEAM_SHAPE = { scope: SCOPE, generatedAt: P, me: ME, attendance: TEAM_ATT, requests: TEAM_REQ, announcements: ANN };
 const WIDE_SHAPE = Object.assign({}, TEAM_SHAPE, { hiring: HIRING, tiles: TILES, loans: LOANS, payroll: PAYROLL });
@@ -187,6 +213,11 @@ function pick(spec, v) {
   if (Array.isArray(spec)) return Array.isArray(v) ? v.map((x) => pick(spec[0], x)).filter((x) => x !== undefined) : undefined;
   if (spec && typeof spec === 'object') {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+    if (Object.prototype.hasOwnProperty.call(spec, '*')) {   // a map: up to 12 short keys, plain values only
+      const m = {};
+      Object.keys(v).slice(0, 12).forEach((k) => { const x = pick(spec['*'], v[k]); if (x !== undefined && k.length <= 60) m[k] = x; });
+      return m;
+    }
     const out = {};
     for (const k of Object.keys(spec)) {
       if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
@@ -204,6 +235,9 @@ function shape(template, raw, caps) {
   const spec = Object.assign({}, ALLOW[template] || ALLOW.self);
   const c = caps && typeof caps === 'object' ? caps : {};
   for (const k of Object.keys(GATED)) if (c[GATED[k]] !== true) delete spec[k];
+  const ext = {};
+  extKeys(ALLOW[template] ? template : 'self', c.department).forEach((k) => { ext[k] = EXT_SPEC[k]; });
+  spec.ext = ext;
   return pick(spec, raw) || {};
 }
 
@@ -211,6 +245,6 @@ function shape(template, raw, caps) {
 const PREVIEW_ROLES = ['owner', 'ops', 'head', 'lead', 'staff', 'helper'];
 
 module.exports = {
-  OM_EMAILS, PAY_EMAILS, TIERS, PREVIEW_ROLES, MAX_DEPTH,
-  isOwnerEmail, isOmEmail, isPayEmail, tierFromDesignation, branchOf, decideScope, inScope, deptKey, shape
+  OWNER_EMAILS, OM_EMAILS, PAY_EMAILS, TIERS, PREVIEW_ROLES, MAX_DEPTH,
+  isOwnerEmail, isOmEmail, isPayEmail, tierFromDesignation, branchOf, decideScope, inScope, deptKey, shape, extKeys, EXT_SPEC
 };

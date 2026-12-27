@@ -1,7 +1,7 @@
 // The model of the Dashboard screen: the response of netlify/functions/dash-summary.js (docs/claude/dashboard-scope.md).
-// Every block is optional, because the function builds each template from its own allow-list. `ext` is NOT part of today's response:
-// it names the extra tiles the department templates will add later. The function sends none of them yet, so a real response draws
-// them as "Not available yet". Only the dev fixtures fill them in.
+// Every block is optional, because the function builds each template from its own allow-list. `ext` holds the extra cards: the function fills the
+// ones the app already calculates (attendance14, late14, stock, requestItems) and lists the rest under ext.unavailable with a reason; a key that is
+// missing draws "Not available yet". The dev fixtures fill all of them.
 
 export type Count = { count?: number; truncated?: boolean; unavailable?: boolean }
 export type Unavail = { unavailable?: boolean; why?: string }
@@ -34,7 +34,9 @@ export type Ext = {
   leave?: { l: string; left: number; of: number }[]
   tasks?: { k: string; l: string; done: boolean }[]
   onLeave?: { name: string; dept: string; back: string }[]
-  requestItems?: { id: string; type: 'leave' | 'attendance' | 'shift' | 'advance' | 'hiring'; who: string; dept: string; text: string; when: string }[]
+  requestItems?: { id: string; type: 'leave' | 'attendance' | 'shift' | 'advance' | 'loan' | 'hiring'; who: string; dept: string; text: string; when: string; approver?: string }[]
+  /** Cards the response says it cannot fill, by ext key, with the reason (docs/claude/dashboard-scope.md): they draw "Not available yet" and the reason. */
+  unavailable?: Record<string, string>
   myRequests?: { title: string; state: 'waiting' | 'approved' | 'declined'; steps: { l: string; s: 'done' | 'now' | 'todo'; who?: string }[] }[]
   shift?: { start: string; end: string; punches: { t: string; k: 'in' | 'out'; m: number }[]; nowM: number }
 }

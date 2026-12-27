@@ -90,6 +90,5 @@ export function Roll({ people, title }: { people: Person[]; title: string }) {
   )
 }
 
-export const axis = { tickLine: false, axisLine: false, tickMargin: 8 } as const
-export const CH = 'aspect-auto w-full'
+export { axis, CH } from './chart-consts'
 export const grid12 = 'grid min-w-0 items-start gap-4 @3xl:grid-cols-12'
