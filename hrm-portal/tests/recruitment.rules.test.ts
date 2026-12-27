@@ -34,7 +34,8 @@ describe('proposed recruitment rules match the code', () => {
   it('a request that is not a draft needs a department and a posted date, not a salary; the repo rules and openingRuleCheck agree', () => {
     expect(rules).toContain("(d.status == 'Draft' || (d.dept.size() >= 1 && d.posted != ''))")
     expect(rules).not.toContain('d.salaryMin >= 1')
-    const base = { ...opening, status: 'Open', rev: 1, channels: [] } as Record<string, unknown>
+    // a create is always a Draft waiting for approval now, so the salary bounds are checked on that
+    const base = { ...opening, status: 'Draft', posted: '', rev: 1, channels: [], apprState: 'pending', appr: {}, apprHist: [] } as Record<string, unknown>
     for (const [lo, hi] of [[0, 0], [0, 40000], [10000000, 10000000]]) expect(openingRuleCheck(null, { ...base, salaryMin: lo, salaryMax: hi }), `${lo}-${hi}`).toBe('')
     expect(openingRuleCheck(null, { ...base, salaryMin: 50000, salaryMax: 40000 })).toBe('salary')
     expect(openingRuleCheck(null, { ...base, salaryMin: 0, salaryMax: 10000001 })).toBe('salary')
@@ -59,7 +60,7 @@ describe('proposed recruitment rules match the code', () => {
 })
 
 describe('openingRuleCheck: grade, notes, neededBy (mirrors the repo rules)', () => {
-  const base = (o: Record<string, unknown> = {}): Record<string, unknown> => ({ ...R.buildOpening(R.newForm(), 'Draft', { now: 1, today: '2026-12-20', by: 'afnan', byName: 'Afnan' }, 'OP-001'), title: 'T', ...o })
+  const base = (o: Record<string, unknown> = {}): Record<string, unknown> => ({ ...R.buildOpening(R.newForm(), 'Draft', { now: 1, today: '2026-12-20', by: 'afnan', byName: 'Afnan' }, 'OP-001'), title: 'T', apprState: 'pending', appr: {}, apprHist: [], ...o })
   const ok = (o: Record<string, unknown>) => openingRuleCheck(null, base(o))
   it('absent is fine (old documents); the rules text names the three keys and bounds', () => {
     const d = base()
@@ -85,7 +86,9 @@ describe('openingRuleCheck: grade, notes, neededBy (mirrors the repo rules)', ()
   })
   it('an unknown key is still refused; a published request cannot change the three fields', () => {
     expect(ok({ gradeLevel: 3 })).toMatch(/unknown key/)
+    // a request that is open and has no approval step (an old one): only status, posted, channels and the stamps may change
     const pub = base({ status: 'Open', dept: 'Packing', posted: '2026-12-20', grade: 3, notes: 'a', neededBy: '2027-01-01' })
+    for (const k of ['apprState', 'appr', 'apprHist']) delete pub[k]
     const next = (o: Record<string, unknown>) => ({ ...pub, rev: 2, updatedAt: 5, ...o })
     expect(openingRuleCheck(pub, next({ status: 'On hold' }))).toBe('')
     for (const o of [{ grade: 4 }, { notes: 'b' }, { neededBy: '2027-02-02' }]) expect(openingRuleCheck(pub, next(o)), JSON.stringify(o)).not.toBe('')
@@ -93,5 +96,32 @@ describe('openingRuleCheck: grade, notes, neededBy (mirrors the repo rules)', ()
   it('a draft can change them', () => {
     const d = base({ grade: 2 })
     expect(openingRuleCheck(d, { ...d, rev: 2, grade: 4, notes: 'x', neededBy: '2027-03-01' })).toBe('')
+  })
+})
+
+describe('the approval rules text (hiring-approval patch) and the code agree', () => {
+  const hrm = readFileSync(resolve(__dirname, '../../firestore.hrm.rules'), 'utf8')
+  const list = (src: string, fn: string): string[] => {
+    const m = new RegExp(`function ${fn}\\(\\) \\{\\s*return[^\\[]*\\[([^\\]]*)\\]`).exec(src)
+    if (!m) throw new Error('not found: ' + fn)
+    return [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1])
+  }
+  it('the approving owners in the code are the two owner logins of the rules, and the joOM() list is isOwner() plus isManager()', () => {
+    const owners = list(hrm, 'isOwner').map((e) => e.split('@')[0]).sort()
+    expect(R.APPR_LOGINS.slice().sort()).toEqual(owners)
+    const om = /function joOM\(\) \{ return userEmail\(\) in \[([^\]]*)\]/.exec(hrm)
+    expect(om).toBeTruthy()
+    const joOM = [...om![1].matchAll(/'([^']+)'/g)].map((x) => x[1]).sort()
+    expect(joOM).toEqual([...list(hrm, 'isOwner'), ...list(hrm, 'isManager')].sort())
+    // the same two logins are the only ones the rules let write an answer slot
+    expect(hrm).toMatch(/u in \['(ammar|afnan)','(ammar|afnan)'\]/)
+    for (const l of R.APPR_LOGINS) expect(/u in \[([^\]]*)\]/.exec(hrm)![1]).toContain(`'${l}'`)
+  })
+  it('both rule files carry the three new keys, in the order the registry maps them', () => {
+    for (const src of [rules, hrm]) {
+      expect(src).toContain("'neededBy','apprState','appr','apprHist']")
+      expect(src).toContain("d.status == 'Draft'&&d.apprState == 'pending'".replace(/&&/g, src === rules ? ' && ' : '&&'))
+    }
+    expect(sorted(Object.keys(REGISTRY['Job Opening'].fields))).toContain('apprHist')
   })
 })
