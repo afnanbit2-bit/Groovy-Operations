@@ -877,7 +877,8 @@
 - Device copy key is `plib2`: the copy of part 1 has other trim fields.
 - Default tag lists follow the tagging thread's vocab.json of 25 Dec 12:26 UTC (`washed` can be two). Tags are still NOT imported.
 
-## Easier product page (27 Dec 2026, sw v538)
+## Easier product page (27 Dec 2026, sw v541)
+- Combined with the head of PR 238 (36ff31cc) on branch claude/project-thread-3ltzct: v541 (v540 is taken by another branch). Merge it after PR 238.
 - One list `_PLIB_CHECKS`: important = picture, code, fabric, colour, sizes, extra work (with vendor); less important = chart, trims, season, tags, barcodes. Read it with `plibGaps`; `_plibNeed` = the important ones in words.
 - One screen, one group of questions at a time (`_PLIB_GRP`, `_PLIB_PTS`), no page scroll (Afnan: no long page). Choices instead of typing in one place, `_plibPicks` (new file js/product-library-fill.js). Only approving asks for the important details; saving never does. One wrong field stays typed and marked (`left`), the rest is saved.
 - Making time: the library ignored the design tags while New PO and Inventory Intel counted them (10 against 13 days). `_plibLead` now reads the tags too when extra work has no answer.
@@ -1322,3 +1323,14 @@
 ### Next
 - Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
+
+## Inventory Intel uses the maker's answer "For overselling?" (27 Dec 2026, branch local/oversell, sw v538; NOT pushed)
+- v539: the New PO heading was empty until the form had its lock, so `smoke-axe` failed at random (`empty-heading:po-create`, also on main). It now has its text from the start (`_ponTitle`, js/po-new.js).
+### Decisions
+- `oversell` missing = today's rules exactly. No = a jump counts only from day 5 (`_SI_PO.realDays`) or the received day. Yes = loads of days 0-7 (`_SI_PO.upDays`) add up to `up`, and only the rest is taken off. Both numbers are our suggestions: ask the owner.
+- Yes without any stock count of the product = taken as up, said as "Not checked". Yes and never seen = still counted, said as "not seen on Shopify yet".
+- Beyond the brief: a load needs the stock itself to rise (history holds stock below 0 as 0, so sales at 0 look like a rise); a new product's first count is a rise for "yes" only.
+### Files touched
+- js/shopify.js (`_SI_PO`, `_siPoRow`, `_siPoClean`, `_siPoCalc`, `_siPoList`, `_siPoChipTitle`), js/stock-plan-data.js (`up`), js/stock-plan.js (`_stkpPoSays`), tests/shopify-on-order.test.js, tests/shopify-po-live.test.js, docs/claude/inventory-intel.md.
+### Gotchas
+- A draft takes no jump, so the upload of a PO that is still a draft can close an older open PO (as before, not changed).
