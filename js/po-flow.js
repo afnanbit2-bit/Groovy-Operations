@@ -215,6 +215,11 @@ function poEntrySplitParse(text) {
  * @returns {{rows:Array, draft:number, inProgress:number, overdue:number, held:number, marksRead:boolean, passesUnread:boolean}}
  *          rows sorted overdue first, then oldest first (by the clock's start, else the PO's creation), then id.
  */
+// What the floor must see of a PO of the New PO form: {priority:'urgent'|'high'|'', sample}. {} for every other PO, so an old PO looks as it always did.
+function poFlowFloor(po) {
+  if (!_pofObj(po) || po.flow !== 2 || !(po.sheetVersion > 0) || po.poStatus === 'cancelled') return {};
+  return { priority: po.priority === 'urgent' || po.priority === 'high' ? po.priority : '', sample: po.poType === 'sample' };
+}
 function poFlowEntryList(pos, opts) {
   const o = _pofObj(opts) ? opts : {};
   const now = typeof o.now === 'number' && isFinite(o.now) ? o.now : null;
@@ -240,12 +245,15 @@ function poFlowEntryList(pos, opts) {
       passesUnread: st.repair === 'unread', repair: st.repair,
       ageDays: now !== null && ref !== null ? Math.max(0, Math.floor((now - ref) / 86400000)) : null, refMs: ref
     };
+    Object.assign(row, poFlowFloor(po));
     out.rows.push(row);
     if (row.state === 'draft') out.draft++; else out.inProgress++;
     if (row.overdue) out.overdue++;
     if (row.onHold) out.held++;
   });
   out.rows.sort(function (a, b) {
+    const u = (b.priority === 'urgent') - (a.priority === 'urgent');
+    if (u) return u;
     if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;
     const ra = a.refMs === null ? Infinity : a.refMs, rb = b.refMs === null ? Infinity : b.refMs;
     if (ra !== rb) return ra < rb ? -1 : 1;
@@ -288,5 +296,5 @@ function poFlowLifecycle(po, opts) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { PO_FLOW2_ENTRY_HOURS, PO_FLOW2_STALE_DRAFT_MS, PO_FLOW2_CREATORS,
-    phEntryDue, poFlowState, poFlowLifecycle, PO_FLOW2_STEPS, poFlowEntryList, poFlowDueText, poFlowLabel, poCanCreate, poCanCreateNow, poFlowIsPc, poEntrySplitParse };
+    phEntryDue, poFlowState, poFlowLifecycle, PO_FLOW2_STEPS, poFlowEntryList, poFlowFloor, poFlowDueText, poFlowLabel, poCanCreate, poCanCreateNow, poFlowIsPc, poEntrySplitParse };
 }

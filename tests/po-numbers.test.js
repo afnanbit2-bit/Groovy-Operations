@@ -1,5 +1,4 @@
-/* PO numbers and small PO faults (25 Dec 2026): bundling damage, the average per piece in kg and metres, Edit PO, and the
-   embellishment question for an article without a recipe. Drives the REAL js/pos.js and js/po-flow-create.js. */
+/* PO numbers and small PO faults (25 Dec 2026): bundling damage, the average per piece in kg and metres and Edit PO. Drives the REAL js/pos.js. */
 'use strict';
 const {loadApp,suite}=require('./harness');
 const J=JSON.stringify;
@@ -7,7 +6,7 @@ function app(extra,files){
   const said=[],ask=[];
   const a=loadApp({files:files||['js/pos.js'],globals:Object.assign({
     currentPage:'',allPOs:[],allPasses:[],allReturns:[],allFabricIn:[],allGPEditRequests:[],allFabricInventory:[],allFabricMovements:[],
-    STAGE_KEYS:['cutting','bundling'],PO_STATUS:{RESERVED:'reserved'},poImages:{front:null,back:null},editingPO:null,_poEmbellishment:null,_poEmbAsk:false,
+    STAGE_KEYS:['cutting','bundling'],PO_STATUS:{RESERVED:'reserved'},editingPO:null,
     printingDataLoaded:true,allRecipes:[],PROCESS_TYPES:{},TIER_INFO:{},_lookupRate:()=>null,currentBundles:[],bundleDamage:{},
     session:{uid:'u1',name:'Afnan',u:'afnan',role:'owner',canPO:true},loadData:async()=>{},_gpEsc:s=>String(s)
   },extra||{})});
@@ -52,24 +51,6 @@ module.exports=async function(){
     s.eq('Yes saves',r.w.length,1);
     r=await go({currentStage:'completed'},{'po-notes':'x'},false);
     s.eq('a note on a finished PO needs no question',J([r.w.length,r.a.asked.length]),J([1,0]));
-  }
-  s.section('an article without a recipe');
-  {
-    const a=app({poCanCreateNow:()=>true,poFlowIsPc:()=>true,uploadToCloudinary:async()=>{throw new Error('must not upload');}},['js/pos.js','js/po-flow-create.js']);
-    await a.run("window._checkEmbRecipe('ZZ1','Plain hoodie')");
-    s.eq('no answer is picked',J([a.run('_poEmbellishment'),a.run('_poEmbAsk')]),J([null,true]));
-    a.run("poImages.front='x'");
-    Object.entries({'po-name':'Plain hoodie','po-code':'ZZ1','po-qty':'5','po-fabric':'Terry'}).forEach(([k,v])=>{a.el(k).value=v;});
-    await a.run('window.poCreateSubmit()');
-    s.ok('the PO waits for one',/needs printing or embroidery/.test(a.said.join()),a.said.join());
-    a.run('window.poEmbAnswer(false)');
-    s.eq('No: nothing to print',J([a.run('_poEmbellishment'),a.run('_poEmbAsk')]),J([{required:false},false]));
-    a.run('window.poEmbAnswer(true)');
-    s.eq('Yes: needed, recipe missing',J([a.run('_poEmbellishment.required'),a.run('_poEmbellishment.recipeStatus'),a.run('_poEmbAsk')]),J([true,'missing',false]));
-    a.el('emb-not-required').checked=false;
-    a.run("allRecipes=[{_id:'R1',articleCode:'ZZ2',status:'locked',printing:{processTypes:['rubber']}}]");
-    await a.run("window._checkEmbRecipe('ZZ2','x')");
-    s.eq('with a recipe nothing is asked',J([a.run('_poEmbellishment.recipeId'),a.run('_poEmbAsk')]),J(['R1',false]));
   }
   return s;
 };

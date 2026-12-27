@@ -7,8 +7,6 @@
 let allCancelledPrintingJobs=[];   // jobs closed by a PO cancel (js/pos.js cancelPO) — kept out of every job list and count
 let allRecipes=[], allPrintingJobs=[], allQCReports=[], allPrintBilling=[], allSLAEvents=[], allCommNotes=[];
 let allColors=[], colorLibLoaded=false, pendingColorImport=[];
-let _poEmbellishment=null; // set during PO create when recipe is detected
-let _poEmbAsk=false;       // New PO: an article without a recipe waits for a yes or no
 let printingDataLoaded=false;
 let viewingRecipe=null, viewingPrintJob=null, viewingQCReport=null;
 let _recipeTab='all', _jobTab='active';
@@ -188,7 +186,7 @@ const JOB_STAGE_LABELS={
   qc_bundling:'QC Bundling',       stitching:'Stitching',       final_qc_post_stitch:'Final QC (Post-Stitch)',
   closed:'Closed'
 };
-const PRIORITY_COLORS={urgent:'var(--text)', normal:'var(--text)', flexible:'var(--muted)'};
+const PRIORITY_COLORS={urgent:'var(--text)', high:'var(--text)', normal:'var(--text)', flexible:'var(--muted)'};
 /* The priority chip used to build its background by appending an alpha
    suffix to that colour ('#111111'+'22') and use the colour raw as the
    text. Both halves were fixed near-black, so in dark mode the chip was
@@ -237,6 +235,7 @@ const PLACEMENT_TEMPLATES=[
 ];
 const SLA_HOURS={
   urgent:{pp_sample:4,  pp_approval:2,  bulk_printing:8,  final_qc:4,  rework:12, qc_bundling:4, stitching:24},
+  high:  {pp_sample:6,  pp_approval:3,  bulk_printing:12, final_qc:6,  rework:18, qc_bundling:6, stitching:36},   // from a PO of the New PO form: halfway between urgent and normal
   normal:{pp_sample:8,  pp_approval:4,  bulk_printing:16, final_qc:8,  rework:24, qc_bundling:8, stitching:48},
   flexible:{pp_sample:24,pp_approval:8, bulk_printing:32, final_qc:16, rework:48, qc_bundling:16,stitching:72}
 };
@@ -2745,7 +2744,10 @@ async function _embCreateJob(po,patch){
   const recipe=_embJobRecipe({recipeId:emb.recipeId,articleCode:emb.articleCode||po.code});
   const processType=emb.processType||(recipe?.printing?.processTypes||[])[0]||'rubber';
   const dept=PROCESS_TYPES[processType]?.dept==='external'?('external_'+processType):'inhouse_printing';
-  const priority='normal';
+  // A PO of the New PO form (sheetVersion) passes its priority on; an older PO always gave a normal job. Embroidery ticked alone (emb.processType) with a
+  // recipe that only prints: that print's rate and tier are not this job's, and approving the recipe does not turn it into a print (processSet).
+  const own=po.sheetVersion>0,priority=own&&SLA_HOURS[po.priority]?po.priority:'normal';
+  const types=recipe?.printing?.processTypes||[],only=own&&emb.processType==='embroidery',rate=only&&!types.includes('embroidery')?null:recipe?.printing;
   const now=nowIso();
   const id=prntId();
   const plannedSizes=patch.plannedSizes||{};
@@ -2759,14 +2761,14 @@ async function _embCreateJob(po,patch){
     articleCode:emb.articleCode||po.code,
     articleName:emb.articleName||po.name,
     recipeId:recipe?._id||emb.recipeId||null,
-    processType,departmentType:dept,vendorName:null,
+    processType,departmentType:dept,...(only?{processSet:true}:{}),vendorName:null,
     totalQty:disp.totalQty,sizeBreakdown:disp.sizeBreakdown,bundleDetails:'',
     plannedSizes,plannedTotal:_embSizesTotal(plannedSizes),
     actualSizes:actualSizes||null,actualTotal:actualSizes?_embSizesTotal(actualSizes):0,
     fabricIssues:patch.issue?[patch.issue]:[],
     cutMaster:(patch.issue&&patch.issue.cutMaster)||'',
-    complexityTier:recipe?.printing?.complexityTier||emb.complexityTier||1,
-    ratePerPiece:recipe?.printing?.ratePerPiece||emb.ratePerPiece||0,
+    complexityTier:rate?.complexityTier||emb.complexityTier||1,
+    ratePerPiece:rate?.ratePerPiece||emb.ratePerPiece||0,
     priority,currentStage:'po_received',status:'active',
     assignedTo:'asghar',qcIncharge:'haris',
     createdBy:'System (auto-PO)',createdAt:now,updatedAt:now,
@@ -3260,6 +3262,7 @@ async function _embFreshRecipes(j){
 // takes the recipe's rate, tier and process; one made by hand keeps what was typed. ppMode (who may approve) stays.
 function _embRecipePatch(j,r){
   const pt=r.printing||{},auto=/^System/.test(j.createdBy||''),upd={recipeId:r._id,recipeWarning:''};
+  if(j.processSet&&!(pt.processTypes||[]).includes(j.processType))return upd;   // the PO asked for this work: a print recipe gives it no rate and no other process
   if(pt.ratePerPiece&&(auto||!j.ratePerPiece))upd.ratePerPiece=pt.ratePerPiece;
   if(auto&&pt.complexityTier)upd.complexityTier=pt.complexityTier;
   const types=pt.processTypes||[];

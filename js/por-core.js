@@ -117,7 +117,9 @@ function _porStageOwn(po){
   return'unknown';
 }
 function porStageOf(po){return typeof phStageOf==='function'?phStageOf(po):_porStageOwn(po);}
-function porStageLabel(st){return POR_STAGE_LABELS[st]||POR_STAGE_LABELS.unknown;}
+/* A PO of the New PO form says "Garment dye" where older POs say "Washing". Words only: the stage key stays 'washing'. */
+function porDye(po,t){return po&&po.flow===2&&po.sheetVersion>0?String(t).replace('Washing','Garment dye'):t;}
+function porStageLabel(st,po){return porDye(po,POR_STAGE_LABELS[st]||POR_STAGE_LABELS.unknown);}
 function _porSum(map){
   if(!_porObj(map))return null;
   let t=0,any=false;
@@ -247,7 +249,7 @@ function porFacts(po,idx,o){
   }
   const b=X.bundlesOk?{n:side.bundles.length,stitched:side.bundles.filter(function(x){return x&&x.stitchingDone===true;}).length}:null;
   const R={
-    fb:_porStr(P.fbKey).trim()||id,id:id,key:key,stage:stage,stageLabel:porStageLabel(stage),
+    fb:_porStr(P.fbKey).trim()||id,id:id,key:key,stage:stage,stageLabel:porStageLabel(stage,P),
     code:_porStr(P.code).trim(),name:_porStr(P.name).trim(),fabricName:_porStr(P.fabric).trim(),creator:_porStr(P.createdBy).trim(),
     ordered:ordered,sizesSum:sizesSum,qtyMismatch:ordered!==null&&sizesSum!==null&&ordered!==sizesSum,
     cut:cut,cutMs:cutMs,received:rec,
@@ -267,7 +269,7 @@ function porFacts(po,idx,o){
     // flow:2 only: the state, and the words that replace the stage words ("Draft", "In progress", "Live · Bundling")
     const fl=porFlowFacts(P,side,X,O,!!(mark&&mark.hold));
     R.flow=fl;
-    R.stageLabel=fl.state==='draft'?'Draft':fl.state==='in_progress'?'In progress':fl.state==='live'?'Live · '+porStageLabel(stage):R.stageLabel;
+    R.stageLabel=fl.state==='draft'?'Draft':fl.state==='in_progress'?'In progress':fl.state==='live'?'Live · '+porStageLabel(stage,P):R.stageLabel;
   }
   return R;
 }
@@ -488,5 +490,5 @@ function porSizeTable(po,bundles){
 }
 
 if(typeof module!=='undefined'&&module.exports)module.exports={porIsV2,porFlowFacts,POR_REAL_STAGES,POR_VIEWS,POR_SORTS,POR_GROUPS,POR_DEFAULTS,POR_NEEDS,POR_STEPS,POR_SIZES,
-  porKey,porStageOf,porStageLabel,porMs,porDay,porDaysBetween,porIndex,porIndexCached,porFacts,porProgress,porAge,porDelay,porNeeds,porNeedLabel,
+  porKey,porStageOf,porDye,porStageLabel,porMs,porDay,porDaysBetween,porIndex,porIndexCached,porFacts,porProgress,porAge,porDelay,porNeeds,porNeedLabel,
   porViewOf,porMatches,porSort,porGroup,porGroupKey,porModel,porSelect,porSizeTable,_porKeyOwn,_porStageOwn,_porMsOwn,_porDayOwn};

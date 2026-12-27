@@ -586,8 +586,6 @@ html.aa-on .topbar{top:30px}
 .mark-done-btn{padding:10px 18px;background:var(--green);color:var(--on-dark);border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;margin-top:8px;width:100%}
 .mark-done-btn:hover{opacity:.88}
 .mark-done-btn:disabled{opacity:.4;cursor:not-allowed}
-.img-upload-box{border:2px dashed var(--border);border-radius:10px;aspect-ratio:3/4;display:flex;align-items:center;justify-content:center;cursor:pointer;background:var(--surface-2);overflow:hidden;font-size:13px;color:var(--muted);text-align:center;padding:8px;transition:border-color .15s;position:relative}
-.img-upload-box:hover{border-color:var(--red)}
 .info-row{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);font-size:14px}
 .info-row:last-child{border-bottom:none}
 .info-label{color:var(--muted);font-size:12px;font-weight:500}

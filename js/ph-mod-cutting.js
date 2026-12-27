@@ -952,6 +952,7 @@ function _phkBuildCard(poId,host,kind){
   const late=kind==='overdue'?phDaysBetween(job.plannedCutDate,today):null;
   const head=_phkE('header','phk-card-head',null,[_phkE('h3','phk-po',poId),_phkStatusChip(job.status)]);
   if(late!==null&&late>0)head.appendChild(_phkChip(phI18nD(late===1?'cut.day_late':'cut.days_late',{n:late}),'bad'));
+  if(entry&&entry.po.state==='ok'&&typeof poFlowFloor==='function')_phkFloorChips(head,poFlowFloor(entry.po.data),_phkE);
   const body=_phkE('div','phk-card-body',null,[_phkInfoCol(poId,job,entry)]);
   const right=_phkCheckCol(poId,job,entry);
   body.appendChild(right);
@@ -1067,6 +1068,12 @@ function phkEntryOpen(row){
   try{if(typeof _phTkLeave==='function')_phTkLeave();}catch(e){}
   try{return window.poeOpen(row.id)!==false;}catch(e){return false;}
 }
+// Urgent, High and Sample of a PO made on New PO (poFlowFloor, js/po-flow.js). Nothing for an older PO.
+function _phkFloorChips(host,f,E){
+  const chip=function(k,cls,g){const c=E('span','ph-chip phk-chip '+cls,null);if(g)c.appendChild(E('span','phk-glyph',g+' '));c.appendChild(E('span',null,phI18nD(k)));host.appendChild(c);};
+  if(f.priority)chip(f.priority==='urgent'?'marks.b_urgent':'marks.b_high',f.priority==='urgent'?'phk-chip-bad':'phk-chip-warn',f.priority==='urgent'?'‼':'▲');
+  if(f.sample)chip('entry.sample','phk-chip-warn','');
+}
 function _phkEntryRow(r,ctx,E){
   const li=E('li','phk-entry-row'+(r.overdue?' phk-entry-late':'')+(r.onHold?' phk-entry-hold':''));
   li.setAttribute('data-po',r.id);li.setAttribute('data-entry-state',r.state);
@@ -1075,6 +1082,7 @@ function _phkEntryRow(r,ctx,E){
   top.appendChild(E('span','ph-chip phk-chip phk-entry-st',phI18nD(r.state==='draft'?'entry.s_draft':'entry.s_progress')));
   if(r.overdue){const c=E('span','ph-chip phk-chip phk-chip-bad phk-entry-od',null);c.appendChild(E('span','phk-glyph','▲ '));c.appendChild(E('span',null,phI18nD('entry.overdue')));top.appendChild(c);}
   if(r.onHold){const c=E('span','ph-chip phk-chip phk-chip-warn phk-entry-h',null);c.appendChild(E('span','phk-glyph','⏸ '));c.appendChild(E('span',null,phI18nD('entry.hold_nowhy')));top.appendChild(c);}
+  _phkFloorChips(top,r,E);
   li.appendChild(top);
   const art=E('div','phk-entry-art');
   art.appendChild(E('span','phk-entry-code',r.code||phI18nD('queue.no_article_code')));

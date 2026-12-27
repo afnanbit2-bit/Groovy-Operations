@@ -231,6 +231,8 @@ module.exports=async function(){
   eq(await lead(three),[20,'Last 3 finished POs'],'the average of the last 3');eq(await lead([fin('PO-9',0,1),...three]),[20,'Last 3 finished POs'],'an older one is left out');
   eq(await lead(three,33),[33,'Typed on the product'],'days typed on the product win');
   eq([await lead(three.slice(1)),await lead([...three.slice(1),fin('PO-14',4,90,{name:'Diesel Ice Shirt'})]),await lead([...three.slice(1),fin('PO-14',4,90,{flow:1})]),await lead([])],[[13,'The rule'],[13,'The rule'],[13,'The rule'],[10,'The rule']],'fewer than 3 of this product: the rule');
+  eq(await lead([fin('PO-15',5,99,{poType:'sample'}),...three]),[20,'Last 3 finished POs'],'a sample is not one of them');
+  {const Y=await make({pos:[fin('PO-15',5,99,{poType:'sample',fabric:'Sample cloth',ts:9e15}),...three.map(p=>Object.assign({fabric:'Jersey 220'},p))]});eq(Y.run("_plibModel().by.get('GP001').po.id"),'PO-13','and it suggests no fabric and no extra work');}
   A=await make();set(A,'GP001','work',{printing:{vendor:'a'},embroidery:{vendor:'b'},dye:{vendor:'c'}});eq(A.run("_plibLead(_plibModel().by.get('GP001'),_plibView(_plibModel().by.get('GP001'))).days"),20,'10 days, 3 for printing, 3 for embroidery, 4 for garment dye');
 
   s.section('Seasons');
@@ -315,7 +317,7 @@ module.exports=async function(){
   function view2(X){return X.run('_plibView(_plibNewIt())');}
   A=await make();A.S.articles.GS031={code:'GS031',name:'By Ammar'};A.S.products.GS032={code:'GS032'};A.S.shopify_articles.GS033={};A.S.tac_categories.GS={prefix:'GS',nextNumber:30};start(A);
   eq([(await create(A)).codes,A.S.articles.GS031.name,A.S.tac_categories.GS.nextNumber],[['GS034'],'By Ammar',35],'codes taken meanwhile, in any list, are stepped over');
-  for(const [f,t] of [['_plibD.art=null','the products'],['_plibD.shop=null','the Shopify copy'],['_productsLoaded=false','the New PO list'],["_posLoadFailed=['pos']",'the POs']]){A=await make();start(A);A.run(f);r=await create(A);ok(r.err&&r.err.includes(t)&&!A.tx.length&&draft(A).new,'no code while '+t+' have not loaded');}
+  for(const [f,t] of [['_plibD.art=null','the products'],['_plibD.shop=null','the Shopify copy'],['_productsLoaded=false','the old product list'],["_posLoadFailed=['pos']",'the POs']]){A=await make();start(A);A.run(f);r=await create(A);ok(r.err&&r.err.includes(t)&&!A.tx.length&&draft(A).new,'no code while '+t+' have not loaded');}
   A=await make();const lt=v=>A.run(`_plibLetters(${J(Object.assign({group:'Tops',kind:'T-shirts'},v))})`);
   eq([lt({}),lt({'tags.design':'Basic'}),lt({group:'Winter tops',kind:'Hoodies'}),lt({group:'Winter tops',kind:'Hoodies',style:'Full zip'}),lt({group:'Bottoms',kind:'Trousers'}),lt({group:'Winter bottoms',kind:'Sweatpants'}),lt({group:'Winter tops',kind:'Knitwear'}),lt({group:'Not made here',kind:'Denim'}),lt({group:'Sets',kind:'Co-ord sets'})],['GP','GB','GH','GHZ','GST','GST','GSW','',''],'the letters follow the category, "Basic" and the style; jeans have none');
   h=A.run("_plibProduct(_plibModel(),'new')");ok(!/Not made here|Co-ord|value="Other&#124;|value="Other\|/.test(h)&&/Knitwear/.test(h)&&!/Open POs/.test(h)&&/Trims for one piece/.test(h),'jeans and pairs cannot be chosen, and only what a new product needs is shown');
@@ -464,16 +466,6 @@ module.exports=async function(){
   tr(R,[lab]);r=await R.run(`_plibWrite([{code:'GP001',want:{trims:[null,[]],colour:[null,'Red']}}])`);ok(/Only Afnan/.test(r.err)&&R.tx.length===1,'not even together with trims');
   r=[await R.run("_plibWrite([{code:'GP001',approve:true,want:{trims:[null,[]]}}])"),await R.run("_plibWrite([{make:'GS',want:{trims:[null,[]]}}])")];ok(r.every(x=>x.err)&&R.tx.length===1,'no approving and no new product');
 
-  s.section('New PO: add a product');
-  const po=async()=>{const S=store(),X=await make({store:S}),els={};['np-name','np-code','np-save-btn','np-code-hint','np-prefix'].forEach(i=>{els[i]=X.el(i);});X.run("PRODUCT_CATALOG=[{code:'GS022',name:'The Wanted'}];allCustomProducts=[];_checked=[]");X.ctx.window._checkEmbRecipe=()=>{};
-    require('vm').runInContext(require('fs').readFileSync(__dirname+'/../js/pos.js','utf8').split('// Load runtime-created products')[1].split('function poRowHTML')[0].replace(/^/,'//'),X.ctx);return X;};
-  A=await po();const add=async(name,code,typed)=>{A.el('np-name').value=name;A.el('np-code').value=code;A.el('np-prefix').value=code.replace(/\d.*/,'');A.run(`window._npCodeEdited=${!!typed}`);await A.run('window._saveNewProduct()');};
-  eq(A.run("_nextProductCode('GS')"),'GS031','the same next code');A.S.articles.GS031={code:'GS031',name:'Made in the library'};await add('New One','GS031');eq(Object.keys(A.S.products),['GS032'],'a code the library used meanwhile is stepped over');
-  {const X=await po();X.S.tac_categories=Object.assign({},X.S.tac_categories,{GS:{nextNumber:77}});X.el('np-prefix').value='GS';X.run('window._npCodeEdited=false;window._npUpdateCode()');const first=X.el('np-code').value;await new Promise(r=>setTimeout(r,5));
-   eq([first!=='GS077',X.el('np-code').value],[true,'GS077'],'the code shown follows the counter once it is read, so it is the code the product gets');
-   X.run("_plibCnt.GS.at=0;window._npCodeEdited=false;window._npUpdateCode();window._npCodeEdited=true");X.el('np-code').value='GS500';await new Promise(r=>setTimeout(r,5));eq(X.el('np-code').value,'GS500','a code typed meanwhile stays');}
-  await add('Another','GS031',true);await add('Another','GS025',true);eq(Object.keys(A.S.products),['GS032'],'a typed code that is used or kept is refused');await add('Made in the Library','GS031',true);eq(A.S.products.GS031.name,'Made in the Library','the library product itself can be added to the list');
-  start(A);eq((await create(A)).codes,['GS033'],'and the library steps over what New PO made');
   s.section('The last review');
   const capApp=async()=>{const S=store();S.articles.GHW001={code:'GHW001',name:'Night Cap',active:true,style:'Caps',seasons:['winter'],images:['https://a.b/c.jpg'],fabricTypes:['Twill'],work:{},sizes:['One size'],bars:{'One size':'GHW001-ONE'},tags:{color:['Black'],fabric:'Cotton',design:['Basic']},updatedAt:'2026-01-01T00:00:00.000Z'};return make({store:S});};
   A=await capApp();const cap=()=>A.M().by.get('GHW001');ok(!cap().miss.length&&/Complete/.test(A.run("_plibState(_plibModel().by.get('GHW001'))")),'a cap needs no trims and no size chart');
@@ -490,10 +482,7 @@ module.exports=async function(){
   for(const how of ['again','stop']){A=await make();start(A);nset(A,'trims',[{itemCode:'L1',itemName:'Main label',qtyPerPiece:1,pricePerUnit:5}]);A.box.lost=how;r=await create(A);if(how==='stop'){ok(r.err&&draft(A).new,'the answer is lost: said, the draft stays');nset(A,'colour','Late');r=await create(A);}
     eq([r.codes,Object.keys(A.S.articles).filter(x=>/^GS03/.test(x)),draft(A),A.S.trim_templates['TT-GS031'].log.length],[['GS031'],['GS031'],{},1],'saved but the answer was lost ('+how+'): one product, not two');}
   eq([A.S.articles.GS031.colour,A.S.articles.GS031.log.map(l=>l.f)],['Late',['new','colour']],'and what was changed in between is saved on it');
-  A=await po();A.box.lost='again';await add('Lost One','GS031');eq(Object.keys(A.S.products),['GS031'],'New PO too');A.box.lost='stop';await add('Lost Two','GS032');await add('Lost Two','GS032');eq(Object.keys(A.S.products),['GS031','GS032'],'also when it is pressed again');
-  A.run("allPOs=[...allPOs,{id:'PO-77',code:'GS040',name:'Other Shirt'}]");await add('My Shirt','GS040',true);ok(!A.S.products.GS040&&/PO-77/.test(A.el('np-code-hint').textContent),'a typed code that is on a PO of another product is refused');
   eq(A.run("['GS16','GS0016','GS016-T','GP0104','GS15','GS31'].map(c=>plibHeld(c,'x'))"),[true,true,true,true,false,false],'a kept number is kept however it is typed');
-  A.run("_posLoadFailed=['pos']");await add('Blind','GS050');ok(!Object.values(A.S.products).some(x=>x.name==='Blind'),'no code when the POs could not be read');
   // approval
   A=await make();await save(A,'GP001',true);set(A,'GP001','work',null);await save(A,'GP001');eq([A.S.articles.GP001.work,A.S.articles.GP001.approved],[null,null],'no answer on extra work any more: not approved any more');
   A=await make();A.run("_plib.tick.add('GP001')");set(A,'GP001','colour','Half typed');h=A.run('_plibApprove(_plibModel())');A.run("_plib.r={tab:'approve',a:[]}");await A.run("_plibDo('okmany')");ok(!A.S.articles.GP001.approved&&!A.S.articles.GP001.colour&&!/ checked/.test(h),'an old tick does not approve a product with typed changes');
@@ -544,8 +533,8 @@ module.exports=async function(){
   await A.run("_plibDo('bkgo')");ok(/1 of them is not on the list you see now: Meadow Jacket \(GO001\)/.test(qq),'and the question names them');eq([A.S.articles.GP001.active,A.S.articles.GO001.active],[true,true],'retired products can be put back in use together');
   A.run("Object.assign(_plib.bk,{ids:new Set(['GP001']),do:'retire'});_plib.f=_plibNoF()");await A.run("_plibDo('bkgo')");ok(/PO-2/.test(qq)&&!/not on the list/.test(qq),'retiring several names the open POs');
   // what the library promises about New PO
-  A=await make();A.run("_plib.r={tab:'p',a:['GP001']}");set(A,'GP001','fabricTypes',['Terry 300']);A.run('_plibBar()');h=A.el('plib-save-t').innerHTML;ok(/New PO does not read these details/.test(h)&&!/next PO/.test(h),'a fabric type is not promised to New PO');
-  set(A,'GP001','fabricTypes',[]);tr(A,[Object.assign({},lab,{qtyPerPiece:4})]);A.run('_plibBar()');h=A.el('plib-save-t').innerHTML;ok(/trims apply from the next PO/.test(h)&&!/New PO does not read/.test(h),'trims are');
+  A=await make();A.run("_plib.r={tab:'p',a:['GP001']}");set(A,'GP001','fabricTypes',['Terry 300']);A.run('_plibBar()');h=A.el('plib-save-t').innerHTML;ok(/New PO uses them from the next PO/.test(h)&&!/trims apply/.test(h),'a fabric type is used from the next PO');
+  set(A,'GP001','fabricTypes',[]);tr(A,[Object.assign({},lab,{qtyPerPiece:4})]);A.run('_plibBar()');h=A.el('plib-save-t').innerHTML;ok(/trims apply from the next PO/.test(h)&&!/New PO uses/.test(h),'trims are');
   const price=x=>{A.run(`_plibTrimEdit({dataset:{e:'trims',i:'0',z:'',w:'price'},value:${J(x)},closest:()=>null},_plibModel().by.get('GP001'))`);return view(A,'GP001').trims[0].pricePerUnit;};
   eq([price('1,500'),price('12,500.5'),price('2,5'),price('0,125'),price('7.25')],[1500,12500.5,2.5,0.125,7.25],'a comma for thousands is not read as a decimal');
   // garment dye

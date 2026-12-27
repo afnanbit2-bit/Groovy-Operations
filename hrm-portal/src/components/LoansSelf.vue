@@ -5,7 +5,7 @@
 // (worker-read-rules) is what lets a login read its own loans. Refused or not published yet = a calm card, never a broken page.
 import { computed, onMounted, ref, watch } from 'vue'
 import NeedsRules from '@/components/NeedsRules.vue'
-import { useLoansStore, type LoanRow } from '@/stores/loans'
+import { useLoansStore, loanMonths, type LoanRow } from '@/stores/loans'
 import { reasonOk, REASON_MIN } from '@/logic/loanOffer'
 import { PLN_REASON_MAX } from '@/logic/loans'
 import LoaderLogo from '@/components/LoaderLogo.vue'
@@ -86,7 +86,7 @@ async function cancel() {
             <div class="sc-g2">
               <span><small>Monthly deduction</small><span data-testid="my-loan-monthly">{{ (l.monthlyDeduction || 0) > 0 ? pkr(l.monthlyDeduction || 0) : 'Not fixed' }}</span></span>
               <span><small>Months left</small><span data-testid="my-loan-months">{{ monthsLeft(l) ?? '-' }}</span></span>
-              <span><small>Paid so far</small>{{ done(l) }}<template v-if="l.totalMonths"> of {{ l.totalMonths }}</template> months</span>
+              <span><small>Paid so far</small>{{ done(l) }}<template v-if="loanMonths(l)"> of {{ loanMonths(l) }}</template> months</span>
               <span><small>Ends</small>{{ l.endMonth || '-' }}</span>
             </div>
           </article>

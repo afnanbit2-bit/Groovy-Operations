@@ -1951,27 +1951,28 @@ async function _notifyApprovers(payload){
   for(const u of _EDIT_APPROVERS){await _hrmNotify({forUser:u,...payload});}
 }
 
+/* The trims a PO needs, as one request for the Store. Asked again (a second try, or the draft was changed) it is counted again, but only while nothing was given out:
+   the check and the write are one transaction. Gives {id,state,items,short,note}: state 'made', 'recounted', or 'issued' (nothing was touched). Tells nobody: js/po-new.js does. */
 async function _createPoIssueRequest(po,tpl){
   if(!Array.isArray(allItems)||!allItems.length){try{await loadStoreData();}catch(_){}}
   // This screen has always read qtyPerPiece only (the Issue Stock screen also reads the older qtyPerUnit)
-  const need=trimNeed(tpl.items,po,ti=>ti.qtyPerPiece||1);
+  const need=trimNeed(tpl.items||[],po,ti=>ti.qtyPerPiece||1);
   const snapshot=need.lines.map(l=>{
     const take=trimTake(_findItem(l.itemCode),l),stock=take?take.qty:_itemStockOf(l.itemCode);
     return{lineId:_lineId(),itemCode:l.itemCode,itemName:l.itemName||l.itemCode,qtyPerPiece:l.qtyPerPiece,required:l.required,pricePerUnit:l.pricePerUnit||0,issued:0,shortfall:Math.max(0,l.required-stock),...(l.bySize?{bySize:l.bySize}:{})};
   });
-  const pirId='PIR-'+po.id;
-  const pirDoc={id:pirId,poId:po.id,poName:po.name||po.id,productCode:po.code||'',poQty:parseInt(po.qty)||0,templateId:tpl._id||'',templateName:tpl.productName||tpl.productType||po.code,snapshot,status:'pending',createdBy:session.name,createdAt:Date.now(),...(need.note?{note:need.note}:{})};
-  await fsSet('po_issue_requests',pirId,pirDoc);
-  allPoIssueRequests=allPoIssueRequests.filter(r=>r.id!==pirId);
-  allPoIssueRequests.unshift(pirDoc);
-  const shortLines=snapshot.filter(l=>l.shortfall>0);
-  await _notifyStoreRole({
-    type:'po_issue_request',priority:'high',
-    title:`Trim issue needed — ${po.id}`,
-    message:`${po.name||po.id} (${po.qty} pcs). ${snapshot.length} items to issue.`+(shortLines.length?` ⚠ ${shortLines.length} shortfall(s).`:'')+(need.note?' '+need.note:''),
-    relatedTo:pirId,actionUrl:`po-issue-detail:${pirId}`
+  const pirId='PIR-'+po.id,ref=doc(db,'po_issue_requests',pirId);
+  let rec=null,state='';
+  await runTransaction(db,async tx=>{
+    const s=await tx.get(ref),old=s.exists()?s.data():null;
+    if(old&&(old.snapshot||[]).some(l=>Number(l.issued)>0)){state='issued';rec=old;return;}
+    rec={id:pirId,poId:po.id,poName:po.name||po.id,productCode:po.code||'',poQty:parseInt(po.qty)||0,templateId:tpl._id||'',templateName:tpl.productName||tpl.productType||po.code,snapshot,status:'pending',createdBy:old&&old.createdBy||session.name,createdAt:old&&old.createdAt||Date.now(),...(old?{recountedBy:session.name,recountedAt:Date.now()}:{}),...(need.note?{note:need.note}:{})};
+    state=old?'recounted':'made';
+    tx.set(ref,_storeClean(rec));
   });
-  return pirId;
+  allPoIssueRequests=allPoIssueRequests.filter(r=>r.id!==pirId);
+  allPoIssueRequests.unshift({...rec,id:pirId});
+  return{id:pirId,state,items:(rec.snapshot||[]).length,short:(rec.snapshot||[]).filter(l=>l.shortfall>0).length,note:rec.note||''};
 }
 
 function renderPoIssueList(){
@@ -2370,7 +2371,6 @@ window.filterTplProd=filterTplProd;
 window.renderPoIssueList=renderPoIssueList;
 window.renderPoIssuePickList=renderPoIssuePickList;
 window.renderPoEditInbox=renderPoEditInbox;
-window._createPoIssueRequest=_createPoIssueRequest;
 window.selectTplProd=selectTplProd;
 window.addTplRow=addTplRow;
 window.submitTemplate=submitTemplate;

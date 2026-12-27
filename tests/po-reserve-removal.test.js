@@ -80,7 +80,6 @@ function mkApp(seed,extraGlobals){
   const db=fakeFirestore(seed);
   const calls={commit:[],reset:0};
   const a=loadApp({files:['js/shared.js','js/pos.js','js/ph-core.js'],currentPage:'dashboard',globals:Object.assign({},db.globals,{
-    _poEmbellishment:null,
     confirm:()=>true,prompt:()=>''
   },extraGlobals||{})});
   a.run('session='+J(OWNER));

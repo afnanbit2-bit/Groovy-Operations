@@ -647,6 +647,21 @@ function _siFullStart(manual){
     F.st='failed';F.err=_siLoadErr(e);_siFullPaint();
   });
 }
+// The older rows from this device's copy, for New PO and Suggested POs (ponSellLoad): no read of the database. Also rows from before the last 00:00/12:00 PKT boundary, up to
+// 7 days old: a sale of more than 90 days ago hardly changes, and those screens name the time of their numbers. The next full read of the window replaces them, as before. True when they are in memory now.
+async function _siFullFromCopy(){
+  if(!_siLinesPartial()||_siFull.st==='loading'||!_siCacheOn())return false;
+  const old=await _siCacheGet('lines-old');if(!old||!/^(ok|aged)$/.test(_siCacheKind(old,true,true)))return false;
+  let join=[];
+  if(old.meta.cut!==_siLinesCut){   // the window in memory starts later than these rows end: the saved window holds the days between
+    const w=await _siCacheGet('lines');if(!w||!/^(ok|aged)$/.test(_siCacheKind(w,true,true))||w.meta.cut!==old.meta.cut||old.meta.cut>_siLinesCut)return false;
+    join=w.value;
+  }
+  if(!siCacheOldAgedOk(old.meta,old.meta.cut,_siNow())||!_siLinesPartial()||_siFull.st==='loading')return false;
+  if(!siCacheOldOk(old.meta,old.meta.cut,_siNow()))_siLinesForceFull=true;
+  _siLineItems=siMergeLines(siMergeLines(old.value,join),_siLineItems);_siLinesScope='full';_siFull.st='done';_siFull.err=null;_siFull.n=old.value.length;
+  return true;
+}
 window._siFullLoad=function(){_siFullStart(true);_siFullPaint();};
 function _siFullErrText(){
   const e=_siFull.err;if(!e)return'';
@@ -706,7 +721,7 @@ async function loadShopifyData(){
 // WHY LINE ITEMS WERE NOT CACHED BEFORE, AND HOW THAT IS HONOURED: a refund, void or cancellation changes a line IN PLACE, on a line of any age.
 //   So (1) the copy of the last 90 days carries the time of its last FULL read (fullAt); a refresh that finds the sources moved and the copy's
 //   full read older than the latest 00:00/12:00 PKT boundary does a FULL window re-read (siLinesFullDue, unchanged), not an incremental one;
-//   (2) the older rows (phase 2, key 'lines-old') are trusted only if they were read at or after that same boundary, else ignored and re-read
+//   (2) the older rows (phase 2, key 'lines-old') are trusted only if they were read at or after that same boundary, else ignored and re-read (New PO and Suggested POs also use them later: _siFullFromCopy)
 //   when a view needs them. A copy never makes the page claim fresh: the freshness strip says it came from the device and is being checked.
 // HOW A VISIT USES IT: loadShopifyData hydrates the arrays from the copy BEFORE the load begins (so the stages count as done and the page
 //   paints), records the stamps the copy was filed under as the "seen" stamps, and the first thing after the load is the EXISTING meta-gated
@@ -951,7 +966,7 @@ function _siCacheApply(rs,allowAged,only,ctx){
       else if(siCacheOldOk(o.r.meta,m.cut,_siNow())||(allowAged&&siCacheOldAgedOk(o.r.meta,m.cut,_siNow()))){
         _siLineItems=siMergeLines(_siLineItems,o.r.value);_siLinesScope='full';_siFull.st='done';_siFull.err=null;_siFull.n=o.r.value.length;ctx.times.push(o.r.savedAt);
         if(!siCacheOldOk(o.r.meta,m.cut,_siNow())){ctx.aged.push('lines-old');_siLinesForceFull=true;}
-      }else if(!allowAged)ctx.bad.push('lines-old'); // online: older rows from before the last 00:00/12:00 PKT boundary are ignored and deleted (refunds mutate them), as before
+      } // online: older rows from before the last 00:00/12:00 PKT boundary are ignored here (refunds mutate them), but stay saved for _siFullFromCopy
     }
   }
   if(ctx.linesFrom&&_siLinesScope==='window'&&_siCache.linesCut&&_siLinesCut!==_siCache.linesCut)_siLineItems=_siLineItems.filter(x=>!(x&&typeof x.order_created_at==='string'&&x.order_created_at<_siLinesCut)); // the rows between the old and the raised cut belong to phase 2 now
@@ -1312,9 +1327,9 @@ function _siFrApply(force){
 window._siFrShow=function(){_siFrApply(true);_siFrPaint();};
 function _siFrIsHidden(){try{return typeof document!=='undefined'&&(document.hidden===true||document.visibilityState==='hidden');}catch(_){return false;}}
 // ── The refresh ──
-async function siRefresh(o){
+async function siRefresh(o){   // o.anywhere: asked by another page that shows these numbers (New PO, Suggested POs): it reads the same and draws nothing here
   const F=_siFr,C=_siRetryCtl;
-  if(!_siLoaded||!_siLoadAlive())return{skipped:'not-ready'};
+  if(!_siLoaded||!(o&&o.anywhere)&&!_siLoadAlive())return{skipped:'not-ready'};
   if(F.busy)return{skipped:'busy'};
   if(_siIsOffline()&&!_siOff.bypass){ // no connection: no read is attempted (it could hang); the saved-copy note already says so
     if(_siOff.on)return{skipped:'offline'};
@@ -5432,6 +5447,7 @@ function _siPoRow(id,d){
   return r;
 }
 function _siPoClean(id,d){   // the PO as the count takes it, or null when it never counts
+  if(d&&d.poType==='sample')return null;                                       // a sample is not stock that is coming
   const r=_siPoRow(id,d);if(!r||r.st==='draft'||r.st==='cancelled'||!r.qty)return null;
   return Object.assign({id:r.id,code:r.code,qty:r.qty,day:r.day},r.start?{start:r.start}:{},r.sizes?{sizes:r.sizes}:{},r.st==='received'?{got:r.got}:{},r.legacy?{legacy:true}:{});
 }
@@ -5479,6 +5495,13 @@ function _siPoApply(){   // the last snapshot becomes the list. Nothing is count
   if(_siPoState==='ok'&&sig===S.sig)return;
   if(S.sig!==null&&sig!==S.sig)S.changed=S.seen;
   S.sig=sig;_siPoAll=all;_siPoByCode=by;_siPoState='ok';_siPoVer++;_siPoMemo=null;
+}
+/* New PO: the open POs from the list this page already holds (allPOs), in the same shape and the same limits as the live read. Costs no read. Does nothing while the listener stands. */
+function siPoSeed(list){
+  const S=_siPoSub;if(S.on||!Array.isArray(list))return;
+  const since=(Math.floor(_siNow()/86400000)-_SI_PO.readDays)*86400000;
+  S.snap=list.filter(p=>p&&p.ts>=since).sort((a,b)=>b.ts-a.ts).slice(0,_SI_PO.readCap).map(p=>({id:p.fbKey||p.id,data:()=>p}));
+  _siPoApply();S.sig=null;   // the first live answer is not a change
 }
 function _siPoLost(){   // no answer, or cut off. What was read stays counted and the page says it is not live; if nothing was ever read it is "not known"
   const S=_siPoSub;if(S.live)S.seen=_siNow();S.live=false;S.down=true;
