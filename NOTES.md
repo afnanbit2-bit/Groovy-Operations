@@ -1342,6 +1342,7 @@
 - Next job reads `po.jobs` (New PO, travel order) first, then `work`.
 - Urgent, High, Hold, notes are set on the PO page (js/po-marks.js) because the PO Queue goes away. No new storage, no rules change. Highlight colour, text mark and planned cut day still have their setter only in the PO Queue and calendar.
 - Browser Back from a PO opened in the list returns to its place in the list.
+- Afnan: a PO that is cut cannot be cancelled, old-style or new (`_poCutDone`, js/pos.js, same name as on gv9usw, which has it for new POs only: on a merge keep the version without `po.flow===2`).
 - A closed panel is not drawn (css/workbench.css): `display` on `.wb-modal` had overruled the closed dialog.
 - Live = every new-style PO not finished or cancelled + an old-style PO with a word, fabric, a cut or QC since 13 Dec 2026 (`POR_OLD_FROM`).
 - "Where is it now?" may be said by afnan, ammar, mustafa (`poCanCreate`). No rules change was needed.
@@ -1361,7 +1362,7 @@
 ### Next
 - claude/project-thread-tx6ecx holds an older copy of this hub: merge this branch into it again. The PO Queue may only go when this is in.
 - After the release: Afnan, Ammar or Mustafa say where the 14 cut POs are ("Tick all").
-- Open: `cancelPO` in js/pos.js (to agree with the other session); the next job from tags needs the Product Library in memory.
+- Open: the next job from tags needs the Product Library in memory.
 - js/pos.js `_poFlowMainLabel` still builds "Live · Final QC"; it shows only when js/po-registry.js does not load.
 
 ## Inventory Intel uses the maker's answer "For overselling?" (27 Dec 2026, branch local/oversell, sw v538; NOT pushed)

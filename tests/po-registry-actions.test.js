@@ -54,6 +54,8 @@ function checks(o){
 }
 module.exports=async function(){
   const s=suite('po-registry-actions');
+  {const a=app('afnan'),f=x=>a.run('porActionsFor(porFacts(Object.assign({},allPOs[0],'+J(x)+'),porIndex({}),{now:Date.now()}))').join(',');
+   s.eq('no Cancel on a row of a cut PO, old-style or new',[f({cutAt:'2026-10-02'}),f({stages:{cutting:{done:true}}}),f({flow:2,cutAt:'2026-10-02'}),f({stages:{cutting:{done:false}}})].map(x=>/cancel/.test(x)).join(),'false,false,false,true');}
   s.section('the role matrix (8 accounts) and the second gate');
   const ck=checks();Object.keys(ck).forEach(k=>s.ok(k,ck[k]===true,k.indexOf('role matrix')===0?J(matrix()[k.slice(13)]):undefined));
   {

@@ -43,7 +43,7 @@ async function checks(o){
   const tl=(first.match(/<ol class="por-tl"[\s\S]*?<\/ol>/)||[''])[0];
   const labels=(tl.match(/<b>([^<]+)<\/b>/g)||[]).map(x=>x.replace(/<\/?b>/g,''));
   out['the timeline is in the real order']=J(labels)===J(['Created','Released','Fabric issued','Cut','Bundling','Stitching','Printing','Washing','Final QC','Completed']);
-  out['the header slots are kept']=/generatePOPdf|Print PO/.test(first)&&/Edit PO/.test(first)&&/Cancel PO/.test(first);
+  out['the header slots are kept, without Cancel: it is cut']=/generatePOPdf|Print PO/.test(first)&&/Edit PO/.test(first)&&!/Cancel PO/.test(first);
   out['the old cards are not drawn']=!/class="stage-item"/.test(first)&&!/Product images/.test(first);
   out['six sizes, 2XL included']=/<th scope="col">2XL<\/th>/.test(first);
   out['a pass spelt 125 is on the timeline']=/GP-312 · 7 Sep · Alam · 40.1 kg/.test(first);
