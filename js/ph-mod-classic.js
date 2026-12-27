@@ -135,9 +135,9 @@ function _phclRender(id){
    throws: today's tab draws, untouched (the wrappers below call the very render function each tab registered). This block lives in this file because
    it is loaded after every other ph-mod-*.js and no open change touches it; it edits NO other ph file. READ-ONLY: every number is read from the
    model today's tab builds (phmBuildModel, phcBuildModel, phrBuild, phhBuildModel) on the same inputs; the kit's filters call the setters today's
-   buttons call (the range, the report filters, the calendar month / week); Open PO, Open in Afloat POs, the exports and Refresh are today's functions.
+   buttons call (the range, the report filters, the calendar month / week); Open PO, Open in QC Department, the exports and Refresh are today's functions.
    Moving or planning a job (a write) stays today's Calendar: "Move or plan jobs" draws it. Planning, Today's Cutting, PO Queue, Masters, Standards,
-   Settings, Instructions, Afloat POs and the floor user's Overview are not part of this and stay as they are.
+   Settings, Instructions and the floor user's Overview are not part of this and stay as they are.
    "Data health" is today's Monitor section as a view of its own inside the Monitor tab (the kit's strip and the Monitor / Overview cards open it);
    no tab is added to the rail. */
 let _phkDown=false;            // the kit failed to load or threw once in this page: today's tabs for the rest of the visit
@@ -173,7 +173,7 @@ function _phkQcOf(M,ctx){
   if(failed.length)notes.push({bad:true,text:failed.join(' ')});
   else if(Q.pending.length)notes.push({bad:false,text:'Reading QC receipts…'});
   if(Q.truncated.length)notes.push({bad:false,text:Q.truncated.join(', ')+' hit '+(Q.truncated.length===1?'its':'their')+' read limit, so these counts may be incomplete.'});
-  if(Q.notJudged.length)notes.push({bad:false,text:_phmPlural(Q.notJudged.length,'PO')+' could not be judged by QC reconciliation: '+Q.notJudged.slice(0,5).map(function(r){return r.id;}).join(', ')+(Q.notJudged.length>5?', …':'')+' (open Afloat POs for the reason).'});
+  if(Q.notJudged.length)notes.push({bad:false,text:_phmPlural(Q.notJudged.length,'PO')+' could not be judged by QC reconciliation: '+Q.notJudged.slice(0,5).map(function(r){return r.id;}).join(', ')+(Q.notJudged.length>5?', …':'')+' (open the QC Department for the reason).'});
   if(Q.idleNoDate)notes.push({bad:false,text:_phmPlural(Q.idleNoDate,'PO')+' at QC with no lot could not be dated (the washing stage has no finish date), so "no new lot" does not judge '+(Q.idleNoDate===1?'it':'them')+'.'});
   return{tol:typeof PHQC_TOL_PCT==='number'?PHQC_TOL_PCT:2,lotsVoided:Q.lotsVoided,notes:notes,canRetry:Q.failed.some(function(n){return n!=='pos';}),
     lines:PHM_QC_KEYS.map(function(k){
@@ -368,6 +368,7 @@ function _phkActions(ctx){
     },
     openPO:function(k){return phmOpenPO(k);},
     openQc:function(k){return phmQcOpen(k);},
+    openQcDept:function(){if(typeof qcdCan==='function'&&qcdCan('tab:live')===true&&typeof window!=='undefined'&&typeof window.showPage==='function'){window.showPage('qc-dept');return true;}return false;},
     openPass:function(id){return phhOpenPass(id);},
     openLegacy:function(){try{if(typeof _phTkLeave==='function')_phTkLeave();}catch(e){}if(typeof showPage==='function')showPage('po-registry');},
     refresh:refresh,

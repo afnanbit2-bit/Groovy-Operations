@@ -462,7 +462,7 @@ async function board(w, vp, theme) {
   const combos = [[360, 'light'], [360, 'dark'], [1280, 'light'], [1280, 'dark']].filter(c => !ONLY || ONLY === c[0] + '-' + c[1]);
   const liveAll = [], stubbed = [];
   for (const [vp, theme] of combos) {
-    await fetch('http://127.0.0.1:8080/emulator/v1/projects/demo-groovy-ops/databases/(default)/documents', { method: 'DELETE' }).catch(() => {});   // the emulator only: starts every run from the seed alone
+    await fetch('http://127.0.0.1:' + (process.env.EMU_FS_PORT || 8080) + '/emulator/v1/projects/demo-groovy-ops/databases/(default)/documents', { method: 'DELETE' }).catch(() => {});   // the emulator only: starts every run from the seed alone
     cp.spawnSync('node', [path.join(__dirname, 'seed.js'), '--small'], { stdio: 'ignore' });
     const w = await world(vp, theme); w.base = base;
     try {

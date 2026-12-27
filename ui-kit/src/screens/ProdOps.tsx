@@ -69,6 +69,7 @@ type Actions = {
   goTab: (id: string) => boolean
   openPO: (k: string) => boolean
   openQc: (k: string) => boolean
+  openQcDept: () => boolean
   openPass: (id: string) => boolean
   openLegacy: () => void
   refresh: () => void
@@ -171,7 +172,7 @@ function PoRows({ rows, actions, vm, qc, testid }: { rows: Row[]; actions: Actio
             {r.title ? <div className="text-sm">{r.title}</div> : null}
             {r.detail ? <div className="text-xs text-muted-foreground">{r.detail}</div> : null}
             {r.mark ? <div className="text-xs text-muted-foreground" data-testid="po-mark">{r.mark}</div> : null}
-            {qc ? (vm.canOpenQc ? <Button size="sm" variant="outline" className="h-9 self-start" data-act="open-qc" onClick={() => actions.openQc(r.fbKey)}>Open {r.id} in Afloat POs</Button> : null)
+            {qc ? (vm.canOpenQc ? <Button size="sm" variant="outline" className="h-9 self-start" data-act="open-qc" onClick={() => actions.openQc(r.fbKey)}>Open {r.id} in QC Department</Button> : null)
               : (vm.canOpenPO ? <Button size="sm" variant="outline" className="h-9 self-start" data-act="open-po" onClick={() => actions.openPO(r.fbKey)}>Open {r.id}</Button> : null)}
           </li>
         ))}
@@ -307,7 +308,7 @@ function QcCard({ q, vm, actions, only }: { q: Qc; vm: ProdVm; actions: Actions;
         {q.notes.map(n => <p key={n.text} role={n.bad ? 'alert' : undefined} className={'text-xs ' + (n.bad ? 'font-medium text-destructive-soft-foreground' : 'text-muted-foreground')}>{n.text}</p>)}
         <div className="flex flex-wrap gap-2">
           {q.canRetry ? <Button size="sm" variant="outline" className="h-9" data-act="qc-retry" onClick={actions.retryQc}>Retry the QC reads</Button> : null}
-          {vm.canOpenQc ? <Button size="sm" variant="outline" className="h-9" data-act="open-afloat" onClick={() => actions.goTab('afloat')}>Open Afloat POs</Button> : null}
+          {vm.canOpenQc ? <Button size="sm" variant="outline" className="h-9" data-act="open-qcd" onClick={actions.openQcDept}>Open QC Department</Button> : null}
         </div>
       </CardContent>
     </Card>
