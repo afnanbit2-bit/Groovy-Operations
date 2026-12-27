@@ -1,4 +1,4 @@
-/* tests/e2e/po-app.js: what the two PO walks share (po-new.e2e.js, po-suggest.e2e.js): the REAL index.html and scripts on a small local server, with Firebase swapped for the in-memory
+/* tests/e2e/po-app.js: what the walk of New PO stands on (po-new.e2e.js): the REAL index.html and scripts on a small local server, with Firebase swapped for the in-memory
    Firestore of tests/smoke-board.js, the clock (Sat 26 Dec 2026, 12:00 in Pakistan) and the session set, and the pictures replaced by one local file. */
 'use strict';
 const fs = require('fs'), path = require('path'), http = require('http');

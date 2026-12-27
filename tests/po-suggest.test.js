@@ -1,5 +1,5 @@
-/* Suggested POs without a page: the rules (js/po-work-core.js, required in node as it is), then the real screen over the real Inventory Intel, calculator and "Make next" with the invented
-   shop of tests/stock-plan-screens.test.js: the same products and quantities as "Make next", drafts, old numbers, a phone, who gets in. The page itself: tests/e2e/po-suggest.e2e.js. */
+/* The suggestions of New PO without a page: the rules (js/po-work-core.js, required in node as it is), then the real screen over the real Inventory Intel, calculator and "Make next" with the invented
+   shop of tests/stock-plan-screens.test.js: the same products and quantities as "Make next", drafts, old numbers, a phone, who gets in. The page itself: tests/e2e/po-new.e2e.js. */
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const {suite,ROOT}=require('./harness'),{app}=require('./stock-plan-screens.test'),J=JSON.stringify;
@@ -31,6 +31,12 @@ function checks(X){
   o['train: 12 at most']=G(Array.from({length:20},(x,i)=>({code:'K'+(10+i),sizes:[Z('M',0,60)]}))).train.length===12;
   // ── what New PO opens with ──
   o['prefill: the pieces of the plan, by size, and the priority']=g.rows.every(r=>{const p=X.powPrefill(r,T),it=plan.by.get(r.code);return p.qty===it.make&&Object.values(p.sizes).reduce((a,b)=>a+b,0)===(it.sizes.some(z=>z.make)?it.make:0)&&p.from.rank===r.rank&&p.from.date===T;})&&g.rows.map(r=>X.powPrefill(r,T).priority).join()==='urgent,urgent,high,normal,normal,normal';
+  // ── every product has a row, also when nothing is suggested ──
+  {const q=G([...L,{code:'FULL',sizes:[Z('M',900,60)]},{code:'NOS',seasons:null,sizes:[Z('M',5,60)]}]),p=C0.stkPlan([...L,{code:'FULL',sizes:[Z('M',900,60)]},{code:'NOS',seasons:null,sizes:[Z('M',5,60)]}].map(P),T),w=(c,x)=>X.powRowOf(q,p,F(c,x)),D={open:[draft(7)]};
+   o['a searched product: the row of the list when it is on it']=w('E')===q.rows[0]&&w('NOS')===q.none.find(r=>r.code==='NOS');
+   o['enough stock: its numbers, no rank, and nothing filled in']=(r=>r.it.make===0&&r.late.level==='ok'&&!r.rank&&J(X.powPrefill(r,T))===J({code:'FULL'}))(w('FULL'));
+   o['a product Shopify does not have: said']=(r=>!r.it&&/not in the stock list/.test(X.powWhy(r)[0]))(w('ZZ'));o['a new code (-T) finds the numbers of the old one']=w('FULL-T').it===p.by.get('FULL')&&w('FULL-T').code==='FULL-T';
+   o['no numbers at all: a row that can still be picked, with its draft']=(r=>r.code==='E'&&!r.it&&X.powWhy(r)[0]===''&&r.d.length===1&&J(X.powPrefill(r,T))===J({code:'E'}))(X.powRowOf(null,null,F('E',D)));}
   // ── left out ──
   g=G([...L,{code:'CAP',cat:'Accessories',sizes:[Z('M',0,60)]},{code:'JEAN',cat:'Not made here',sizes:[Z('30',0,60)]},{code:'RET',retired:true,sizes:[Z('M',0,60)]},{code:'IGN',ignored:true,sizes:[Z('M',0,60)]},{code:'FULL',sizes:[Z('M',900,60)]}]);
   o['left out: caps, jeans, retired, ignored, and nothing to make']=codes(g.rows)==='E,D,C,B,N,S';
@@ -109,15 +115,23 @@ module.exports=async function(){
   b.R('_siLinesScope="window"');const w=await b.R('ponSellLoad()');s.ok('only the last 90 days are read: said',w.part===true);b.R('_siFullFromCopy=async()=>{_siLinesScope="full";return true;}');s.ok('the older sales are on this device: used without asking',(await b.R('ponSellLoad()')).part===false);
 
   s.section('Refresh');
-  {b=await screen();const calls=[];b.A.ctx.__calls=calls;b.R('currentPage="po-suggest";siRefresh=async o=>{__calls.push(o);return{read:[]};}');await Promise.all([b.R('ponRefresh()'),b.R('ponRefresh()')]);
+  {b=await screen();const calls=[];b.A.ctx.__calls=calls;b.R('currentPage="po-create";_ponDraw=_ponSell=()=>{};siRefresh=async o=>{__calls.push(o);return{read:[]};}');await Promise.all([b.R('ponRefresh()'),b.R('ponRefresh()')]);
    s.eq('one refresh of Inventory Intel for two presses, allowed on this page',J(calls),J([{anywhere:true}]));s.ok('nothing newer is said',/nothing newer/.test(b.R('_ponFresh.say')));
    b.R('siRefresh=async()=>({error:"meta"})');await b.R('ponRefresh()');s.ok('a refresh that fails is said, and the plan stays',b.R('_ponFresh.bad')&&b.R('_ponSellR.st')==='ok');}
-  {const c=app({hist:'ok'});await c.ready();c.R('currentPage="po-suggest"');s.eq('without that, the refresh stays Inventory Intel\'s own',J(await c.R('siRefresh()')),J({skipped:'not-ready'}));}
+  {const c=app({hist:'ok'});await c.ready();c.R('currentPage="po-create"');s.eq('without that, the refresh stays Inventory Intel\'s own',J(await c.R('siRefresh()')),J({skipped:'not-ready'}));}
+
+  s.section('the search, and the list beside the form');
+  {b=await screen();b.R('poFlowIsPc=()=>true');const by=q=>b.R('_spoHits('+J(q)+').map(i=>i.code)'),all=b.R('_ponPool().map(i=>i.code)'),c=all[0];
+   s.eq('the exact code comes first',by(c.toLowerCase())[0],c);s.ok('every word must be there',by(c.toLowerCase()+' zzzz').length===0);s.ok('it looks through the whole library, not only what is suggested',by('').length===all.length&&all.length>b.g().rows.filter(r=>r.F).length);
+   s.ok('a searched product opens the form, also one with a draft; on the list its PO opens',b.R('_spo.q="x";_spoTo({code:"A",d:[{id:"PO-1"}]})')==='data-go="A"'&&b.R('_spo.q="";_spoTo({code:"A",d:[{id:"PO-1"}]})')==='data-po="PO-1"'&&b.R('_spo.mode="sample";_spoTo({code:"A",d:[{id:"PO-1"}]})')==='data-go="A"');b.R('_spo.mode=""');
+   const r=b.g().rows[0],slim=b.R('_ponS={code:'+J(r.F.code)+'};(()=>{const G=powSuggest(_ponSellR.plan,_spoFact,_spoSkip);return G.rows.map(x=>_spoSlim(_ponSellR.plan,x)).join("");})()');
+   s.ok('the narrow row: pieces, and the open one is marked once',slim.includes('<span class="q">'+r.it.make.toLocaleString('en-US')+'<')&&(slim.match(/aria-current/g)||[]).length===1);
+   const h=b.rowsHtml();s.ok('the wide row: stock and pieces by size, and the total of the plan',(h.match(/<table class="spo-z"/g)||[]).length===b.g().rows.length&&h.includes('<td>'+r.it.make.toLocaleString('en-US')+'</td></tr></tbody>'));s.ok('and sells a day, lasts, making time, on order',['Sells a day','Lasts','Making','On order'].every(t=>h.includes('<small>'+t+'</small>')));}
 
   s.section('phone, and who');
-  b=await screen({phone:true});{const h=b.rowsHtml(),G=b.g();s.ok('phone: it says to make it on a PC, and nothing opens New PO',(h.match(/Make it on a PC/g)||[]).length===G.rows.length+G.none.length&&!/data-go/.test(h));}
+  b=await screen({phone:true});{const h=b.rowsHtml(),G=b.g();s.ok('phone: it says to make it on a PC, and nothing opens the form',(h.match(/Make it on a PC/g)||[]).length===G.rows.length+G.none.length&&!/data-go/.test(h));}
   {const src=SRC('po-suggest.js');s.ok('no browser dialogs, no listener on the database, no writing',!/\b(alert|confirm|prompt)\(|onSnapshot|setDoc|updateDoc|runTransaction|getDocs/.test(src));
    s.ok('it never works out a quantity',!/stkMake|\bmake\s*[*+-]/.test(src));s.ok('"Garment dye" is the only word for it',!/wash/i.test(src));}
-  const m={innerHTML:''};b.A.ctx.__m=m;b.R('session.u="arfat";spoRenderPage(__m)');s.ok('for nobody else',/Only Afnan, Ammar and Mustafa/.test(m.innerHTML));
+  b.R('session.u="arfat"');s.ok('for nobody else',/Not authorized/.test(b.R('renderPOCreate()')));
   return s;
 };

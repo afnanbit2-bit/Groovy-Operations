@@ -1,6 +1,6 @@
-/* po-work-core.js: the rules of the screens where POs are planned and made (New PO, js/po-new.js; Suggested POs, js/po-suggest.js). Pure: no page, no Firebase, no session.
-   Apart from the screens on purpose: when a screen moves to another framework these rules move unchanged. On the page it is a plain script; in node: require('./js/po-work-core.js').
-   The rules of New PO keep the prefix pon; the shared ones and those of Suggested POs have pow. docs/claude/po-flow.md, "New PO" and "Suggested POs". */
+/* po-work-core.js: the rules of New PO, where POs are planned and made (the form, js/po-new.js; the suggestions, js/po-suggest.js). Pure: no page, no Firebase, no session.
+   Apart from the screen on purpose: when it moves to another framework these rules move unchanged. On the page it is a plain script; in node: require('./js/po-work-core.js').
+   The rules of the form have the prefix pon; the shared ones and those of the suggestions have pow. docs/claude/po-flow.md, "New PO". */
 const _powLib=typeof module!=='undefined'&&module.exports?Object.assign({},require('./por-core.js'),require('./po-flow.js')):null;   // node: the two rule files it stands on. On the page they are loaded already
 const _powStage=p=>(_powLib?_powLib.porStageOf:porStageOf)(p),_powMs=x=>(_powLib?_powLib.porMs:porMs)(x),_powFlow=p=>(_powLib?_powLib.poFlowState:poFlowState)(p,{passes:[]}).state;
 const PON_SZ=['XS','S','M','L','XL','2XL'];                                 // the sizes the cutting screen accepts
@@ -10,15 +10,15 @@ const PON_CAP=PON_TEST[PON_TEST.length-1];
 const PON_PRIO={urgent:'Urgent',high:'High',normal:'Normal'},PON_REASON={restock:'Restock',new_drop:'New drop'};
 const PON_NEXT=[['New PO'],['Cutting bundles'],['Printing, embroidery','printing','embroidery'],['Rebundle and check','printing','embroidery'],['Stitching'],['Garment dye labels','dye'],['QC'],['Warehouse']];
 
-/* ── New PO: what is typed, checked and written ── */
+/* ── the form: what is typed, checked and written ── */
 const _ponNum=v=>/^\d+$/.test(String(v==null?'':v).trim())?Number(v):0;     // a box holds digits only; anything else is not a number
 const _ponSum=z=>PON_SZ.reduce((n,k)=>n+_ponNum(z&&z[k]),0);
 const _ponNew=()=>'pon-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 function ponBlank(id){   // one form. tryId is made when the form starts: it says which PO came from it, also when the answer was lost
-  return{v:1,tryId:id||_ponNew(),tried:[],code:'',last:'',q:'',type:'production',reason:'restock',over:'',total:'',sizes:{},prio:'normal',was:'',fab:'',colour:'',roll:'',work:{},none:false,due:'',notes:'',
-    sug:null,from:null,edit:'',ver:0,dirty:false,
+  return{v:1,tryId:id||_ponNew(),tried:[],code:'',last:'',name:'',type:'production',reason:'restock',over:'',total:'',sizes:{},prio:'normal',was:'',fab:'',colour:'',roll:'',work:{},none:false,due:'',notes:'',
+    sug:null,from:null,edit:'',ver:0,dirty:false,on:false,
     before:null,made:false,clash:null,okay:[],owe:[]};
-  // before: the saved PO before the change that is on its way. made: the PO is saved, but nobody was told. clash: the version somebody else saved. okay: other POs of the product that were accepted. owe: notices of a saved PO that did not go out yet
+  // on: the form is on the screen; false = the list of suggestions is, and what was typed waits. before: the saved PO before the change that is on its way. made: the PO is saved, but nobody was told. clash: the version somebody else saved. okay: other POs of the product that were accepted. owe: notices of a saved PO that did not go out yet
 }
 const ponLocked=S=>S.type==='sample'||S.over==='yes';
 function ponSet(S,k,v){   // a choice that changes other things
@@ -52,7 +52,7 @@ function ponHold(F){
 }
 function ponPick(S,F){   // a product was chosen: its details come in, an earlier product's quantity goes out
   if(S.last&&S.last!==F.code)Object.assign(S,{total:'',sizes:{}});
-  Object.assign(S,{code:F.code,last:F.code,q:F.name+', '+F.code,fab:F.fab,colour:F.colour,work:{},none:false,reason:F.first?'new_drop':'restock',sug:null,from:null});
+  Object.assign(S,{code:F.code,last:F.code,name:F.name,fab:F.fab,colour:F.colour,work:{},none:false,reason:F.first?'new_drop':'restock',sug:null,from:null});
   if(F.work){PON_WORK.forEach(([k])=>{if(F.work[k])S.work[k]=true;});S.none=!Object.keys(S.work).length;}
   return S;
 }
@@ -85,6 +85,7 @@ function ponCheck(S,F,today){   // today: the day in Pakistan, YYYY-MM-DD
   if(today&&S.due&&S.due<today)add('due','The due date is in the past. Choose a later day, or empty it.','due');
   return out;
 }
+const ponRest=S=>`${S.edit?`Unfinished change of ${S.edit}`:'Unfinished PO'}: ${S.name||S.code||'no product yet'}, ${_ponNum(S.total)||_ponSum(S.sizes)||'no'} pieces.`;   // what waits, above the list
 function ponLeft(S){const t=_ponNum(S.total),l=t-_ponSum(S.sizes);return!t?'Enter the total first':l>0?l+' left to place':l<0?-l+' too many':'Sizes match the total';}
 /* Warnings: they are said and stop nothing. */
 function ponWarn(F){
@@ -122,7 +123,7 @@ const ponDraft=po=>ponOwns(po)&&po.poStatus==='reserved'&&!po.currentStage&&!po.
 const PON_STARTED='Cutting has started, so the quantity is fixed.',PON_OTHER='Someone else changed this PO first. Nothing was saved.';
 function ponFromPO(po){   // a draft PO back in the form
   const s=ponBlank();
-  return Object.assign(s,{code:po.code,last:po.code,editCode:po.code,q:po.name+', '+po.code,type:po.poType==='sample'?'sample':'production',reason:po.reason||'restock',over:po.poType==='sample'?'':po.oversell?'yes':'no',total:String(po.qty),
+  return Object.assign(s,{code:po.code,last:po.code,editCode:po.code,name:po.name,type:po.poType==='sample'?'sample':'production',reason:po.reason||'restock',over:po.poType==='sample'?'':po.oversell?'yes':'no',total:String(po.qty),
     sizes:Object.fromEntries(PON_SZ.filter(z=>po.sizes&&po.sizes[z]).map(z=>[z,String(po.sizes[z])])),prio:PON_PRIO[po.priority]?po.priority:'normal',fab:po.fabric||'',colour:po.colour||'',roll:po.sampleRoll||'',
     work:Object.fromEntries(PON_WORK.filter(([k])=>po.work&&po.work[k]).map(([k])=>[k,true])),none:!PON_WORK.some(([k])=>po.work&&po.work[k]),due:po.dueDate||'',notes:po.notes||'',sug:po.suggestion||null,edit:po.fbKey||po.id,ver:po.sheetVersion,
     own:{name:po.name,imgFront:po.imgFront||'',imgBack:po.imgBack||'',sizeChart:po.sizeChart||null,fabric:po.fabric||'',colour:po.colour||'',work:Object.fromEntries(PON_WORK.filter(([k])=>po.work&&po.work[k]).map(([k])=>[k,true])),sizes:PON_SZ.filter(z=>po.sizes&&po.sizes[z])}});
@@ -166,7 +167,7 @@ function ponRecipe(p){
 }
 const _powDays=x=>Math.round(x)+(Math.round(x)===1?' day':' days');
 const powSizes=it=>Object.fromEntries(it.sizes.filter(x=>x.make>0).map(x=>[x.z,x.make]));   // the suggested pieces of each size, as the plan has them
-/* Is this product late? ONE rule for New PO's panel and for Suggested POs. it: an item of the plan. late = a size is empty, or ends before new pieces could arrive (its making days);
+/* Is this product late? ONE rule for the form's selling panel and for the list. it: an item of the plan. late = a size is empty, or ends before new pieces could arrive (its making days);
    soon = it ends within POW_SOON days after that; next = its season has not started; ok = the rest. low = [size, days] of what ends first; the size is '' when only the whole product has a pace. */
 const POW_SOON=14;
 function powLate(it){
@@ -188,14 +189,14 @@ function ponSell(R,code,open){   // open: the open POs of the product (ponFacts)
   else if(L.level==='late')Object.assign(v,{cls:'red',head:L.head,say:[`New pieces need ${day(mk.days)}${L.out?'':', so it runs out first'}.`]});
   else if(it.make>0)Object.assign(v,{cls:'amber',head:'Make it soon',say:[`Every size lasts longer than the ${day(mk.days)} it takes to make.`]});
   if(it.estimate)v.say.push('The pace is an estimate from the same season last year.');
-  v.dl=[['Selling',it.pace==null?'Not known':(Math.round(it.pace*10)/10).toFixed(1)+' a day'],['Stock',pc(it.stock)],['Already on order',it.p.pos===null?'Not known':it.onOrder>0?pc(it.onOrder):'None'],['Open drafts',!open?'Not known':dr.length?pc(dr.reduce((t,p)=>t+_ponNum(p.qty),0)):'None'],['Making time',day(mk.days)+(mk.sure?'':', not sure')],
+  v.dl=[['Selling',it.pace==null?'Not known':(Math.round(it.pace*10)/10).toFixed(1)+' a day'],['Stock',pc(it.stock)],['Already on order',it.p.pos===null?'Not known':it.onOrder>0?pc(it.onOrder):'None'],['Open drafts',!open?'Not known':dr.length?pc(dr.reduce((t,p)=>t+_ponNum(p.qty),0))+', not counted':'None'],['Making time',day(mk.days)+(mk.sure?'':', not sure')],
     ['Suggested',it.ignored?'Ignored in Inventory Intel':!it.made?'Not made here':it.make>0?pc(it.make):'None']];
   v.rows=z.map(x=>[x.z,x.q==null?'?':String(x.q),x.q!=null&&x.q<=0?'Out':x.lasts!=null?String(Math.round(x.lasts)):x.pace===0?'No sale':'?']);
   if(it.made&&!it.ignored&&it.make>0)v.use={qty:it.make,date:P.today,sizes:powSizes(it),small:!it.isPO};
   return v;
 }
 
-/* ── Suggested POs: the plan's "Make next", late ones first, small top-ups last ── */
+/* ── the suggestions: the plan's "Make next", late ones first, small top-ups last ── */
 const POW_LEVELS=['late','soon','ok','next'],POW_TRAIN=12,POW_PRIO={late:'urgent',soon:'high'};
 const powSmall=r=>r.list==='small';                                         // a top-up under STK.minPO pieces: its own group, never late or soon
 const _POW_LISTS=['now','small','next'];                                    // the lists of "Make next" that can become a PO here. Bought-in products (order) and quantities that were never counted (empty) cannot. The plan has already left out what is ignored, retired, not made here, or has nothing to make
@@ -220,13 +221,20 @@ const _POW_SAID=['empty','pace','nopace','season','making','nopo','left'];
 /* Only the last 90 days of sales are read at first (part): then "no sales last year" is not known, and must not be said. */
 const powNoWhy=(why,part)=>part&&/last year/.test(why||'')?'Its older sales are not read yet':why;
 const powWhy=(r,part)=>r.it?[r.late.head,r.it.why.filter(w=>!_POW_SAID.includes(w.k)).map(w=>w.t).slice(0,3)]:[powNoWhy(r.m.why,part),[]];
-function powPrefill(r,day){   // what New PO opens with
+/* The row of one product of the library, also when nothing is suggested for it. G, P: null when there are no selling numbers. */
+function powRowOf(G,P,F){
+  const code=F.code,r=G&&[...G.rows,...G.drafts,...G.none].find(x=>(x.F?x.F.code:x.code)===code);if(r)return r;
+  const d=F.open.filter(p=>_powFlow(p)==='draft'),x=d.length?{d}:{};if(!P)return Object.assign({code,F,m:{why:''}},x);
+  const k=P.by.has(code)?code:code.replace(/-[TB]$/,''),it=P.by.get(k),m=P.missing.find(y=>y.code===k);
+  return Object.assign(it&&it.make!=null?{code,F,it,late:powLate(it)}:{code,F,m:{why:it&&it.why0||m&&m.why||'It is not in the stock list from Shopify'}},x);
+}
+function powPrefill(r,day){   // what the form opens with: the pieces only when they are suggested now
   const code=r.F?r.F.code:r.code;
-  return r.it?{code,qty:r.it.make,sizes:powSizes(r.it),priority:!powSmall(r)&&POW_PRIO[r.late.level]||'normal',from:{rank:r.rank,date:day}}:{code};
+  return r.rank?{code,qty:r.it.make,sizes:powSizes(r.it),priority:!powSmall(r)&&POW_PRIO[r.late.level]||'normal',from:{rank:r.rank,date:day}}:{code};
 }
 /* Did a PO change? Everything of a PO that can move a product on the list. */
 const powPoSig=l=>(l||[]).map(p=>[p.fbKey||p.id,p.code,p.name,p.flow,p.poStatus,p.currentStage,p.qty,p.cutAt?1:0,p.entryStartedAt?1:0,p.releasedAt?1:0,p.sheetVersion,p.poType].join()).join(';');
 const powOld=(at,now)=>at!=null&&now-at>864e5;                              // stock numbers of more than 24 hours
 
-if(typeof module!=='undefined'&&module.exports)module.exports={PON_SZ,PON_WORK,PON_TEST,PON_CAP,PON_PRIO,PON_REASON,PON_NEXT,ponBlank,ponLocked,ponSet,ponSizesOf,ponRatio,ponFacts,ponHold,ponPick,ponCapped,ponCheck,ponLeft,ponWarn,
-  ponFields,ponEmb,ponSame,ponOwns,ponDraft,PON_STARTED,PON_OTHER,ponFromPO,ponOwnItem,ponKept,ponSlim,ponPrinted,ponClash,ponMoved,ponUnseen,powSample,powSmall,ponChanges,ponRecipe,ponSell,POW_SOON,POW_LEVELS,POW_TRAIN,powLate,powSizes,powSuggest,powShow,powNoWhy,powWhy,powPrefill,powPoSig,powOld};
+if(typeof module!=='undefined'&&module.exports)module.exports={PON_SZ,PON_WORK,PON_TEST,PON_CAP,PON_PRIO,PON_REASON,PON_NEXT,ponBlank,ponLocked,ponSet,ponSizesOf,ponRatio,ponFacts,ponHold,ponPick,ponCapped,ponCheck,ponRest,ponLeft,ponWarn,
+  ponFields,ponEmb,ponSame,ponOwns,ponDraft,PON_STARTED,PON_OTHER,ponFromPO,ponOwnItem,ponKept,ponSlim,ponPrinted,ponClash,ponMoved,ponUnseen,powSample,powSmall,ponChanges,ponRecipe,ponSell,POW_SOON,POW_LEVELS,POW_TRAIN,powLate,powSizes,powSuggest,powShow,powNoWhy,powWhy,powRowOf,powPrefill,powPoSig,powOld};

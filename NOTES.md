@@ -1312,3 +1312,21 @@
 ### Next
 - Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
+
+## New PO and the suggestions are one screen (27 Dec 2026, branch claude/project-thread-gv9usw, sw v538)
+### Goal
+- Afnan: two tabs "kills the whole purpose". New PO lands on the suggestions; a pick opens the form on the same screen with the list beside it.
+### Decisions
+- One menu entry, one page (`po-create`); `po-suggest` (menu, title, route, More sheet on phones) is removed. `S.on` says list or form, `data-view` on `#pon` shows it.
+- js/po-suggest.js draws the list, the rail and the search; js/po-new.js the form and the page. The product box of the form is gone: the one search does it, also for a sample and "Change the product" (`_spo.mode`).
+- Back or Escape: typed work waits as "Unfinished PO, Continue / Clear"; an untouched form is dropped. After Create draft the list stands behind the dialog.
+- The rail needs 1120 px beside the menu; under that a "Suggestions" button slides it over the form.
+### Files touched
+- js/po-new.js, js/po-suggest.js, js/po-work-core.js (`ponRest`, `powRowOf`), js/shared.js and js/pos.js (`ponLeave`), css/workbench.css, index.html, sw.js, docs/claude/po-flow.md.
+- Tests: po-new, po-suggest, smoke-layout, smoke-axe, smoke-app-phone; tests/e2e/po-new.e2e.js walks everything in four parts, po-suggest.e2e.js is deleted.
+### Gotchas
+- `.wb-page` is the size container, so a container query cannot style it, only what is inside.
+- A press in the list redraws it before the click ends; use `e.composedPath()`, not `closest()`.
+- `openPODetail` does not go through `renderPage`; it calls `ponLeave` itself.
+### Next
+- Not checked: a real sign-in with live data, a real phone. No PR yet.

@@ -1,4 +1,5 @@
-/* po-new.js: New PO, the screen where Afnan, Ammar and Mustafa make a PO, and change one that is still a draft. PC only. Look: css/workbench.css. Prefix: pon.
+/* po-new.js: New PO, the screen where Afnan, Ammar and Mustafa make a PO, and change one that is still a draft. It opens on what to make next (js/po-suggest.js); a product that is
+   picked opens the form beside that list. The form needs a PC, a phone shows the list. Look: css/workbench.css. Prefix: pon.
    Its rules (what comes in, what stops a save, the fields of the PO, the words of the selling panel) are in js/po-work-core.js. Products come only from the Product Library
    (js/product-library.js); approving uses its own save. The PO is written by poCreateDraft (js/po-flow-create.js), a change by ponSaveEdit here. The selling numbers come from
    stkPlanNow (js/stock-plan-data.js): nothing is counted here. Document fields, dialogs, notices: docs/claude/po-flow.md, "New PO". */
@@ -143,7 +144,7 @@ function ponSellLoad(){
     const no=(st,why,again)=>({st,why,again:!!again});
     if(!stkpCan())return no('no','These numbers are for the three who plan production.');
     await stkLibrary();
-    for(let i=0;i<4&&!_siLoaded&&(!i||!_siLoadError&&!_siOff.nocopy&&['po-create','po-suggest'].includes(currentPage));i++)await loadShopifyData();   // changing the page ends the wait, not the reads: follow them again
+    for(let i=0;i<4&&!_siLoaded&&(!i||!_siLoadError&&!_siOff.nocopy&&currentPage==='po-create');i++)await loadShopifyData();   // changing the page ends the wait, not the reads: follow them again
     if(!_siLoaded)return no('fail',_siLoadError?'The stock and the sales could not be loaded.':'There is no copy of the stock and the sales on this device, and no connection.',true);
     await _siFullFromCopy();   // the older sales, when this device has them
     const sig=_plibPosOk()?powPoSig(allPOs):'';if(sig&&sig!==_ponSeeded){_ponSeeded=sig;_plibM=null;siPoSeed(allPOs);}   // a PO was made or changed
@@ -168,7 +169,7 @@ function ponStockAt(){
   const t=_siAxSnapMs(s.snapshot_at),d=t==null&&s.date?Date.parse(s.date+'T23:59:59+05:00'):NaN;
   return t!=null?[t,_siFrFmt(t)]:isNaN(d)?null:[d,s.date.split('-').reverse().join('/')];
 }
-/* The Refresh button of New PO and Suggested POs: the open POs, and Inventory Intel's own refresh (five small reads, then only what is newer in Shopify's copy). Never rejects; both screens draw themselves. */
+/* The two Refresh buttons, above the list and in the selling panel: the open POs, and Inventory Intel's own refresh (five small reads, then only what is newer in Shopify's copy). Never rejects. */
 let _ponFresh={run:null,say:'',bad:false};
 function ponRefresh(){
   const X=_ponFresh;if(X.run)return X.run;
@@ -190,9 +191,9 @@ function ponRefresh(){
   X.say='';if(_ponHere())_ponSell();spoPaint();
   return X.run;
 }
-function ponFreshHtml(now){   // the date and time of the stock numbers, a warning when they are old, and Refresh
+function ponFreshHtml(now,id){   // the date and time of the stock numbers, a warning when they are old, and Refresh
   const X=_ponFresh,t=ponStockAt();if(!t&&!X.run)return'';
-  return`<div class="wb-fresh"><span>${t?`Stock numbers of <b>${_ponEsc(t[1])}</b>`:'Reading the numbers'}</span><button type="button" class="wb-link" id="pon-fresh" data-do="fresh"${X.run?' aria-disabled="true"':''}>${X.run?'Reading':'Refresh'}</button></div>`
+  return`<div class="wb-fresh"><span>${t?`Stock numbers of <b>${_ponEsc(t[1])}</b>`:'Reading the numbers'}</span><button type="button" class="wb-link" id="${id}" data-do="fresh"${X.run?' aria-disabled="true"':''}>${X.run?'Reading':'Refresh'}</button></div>`
     +(t&&powOld(t[0],now)?'<p class="wb-note warn" role="status"><b>These numbers are more than 24 hours old.</b> Press Refresh before you use them.</p>':'')+(X.say?`<p class="wb-small${X.bad?' wb-err':' wb-mute'}" role="status">${_ponEsc(X.say)}</p>`:'');
 }
 const _ponSellNow=(code,F)=>code?ponSell(_ponSellR,code,F&&F.first!==null?F.open:null):null;
@@ -200,7 +201,7 @@ const _ponSellNow=(code,F)=>code?ponSell(_ponSellR,code,F&&F.first!==null?F.open
 /* ── the form on this device ──
    One form belongs to one tab. Each tab has a place of its own in this browser's storage, groovy-pon:<user>:<place>, and holds its lock while it is open.
    A place whose tab is gone is taken over with the form in it; a second open tab starts a form of its own. So two tabs never save the same form. */
-let _ponS=null,_ponPlace=null,_ponBusy=false,_ponKeepBad=false,_ponHits=[],_ponAt=0,_ponDone=null,_ponToastT=0,_ponAsk=null,_ponLayer=null,_ponBack=null,_ponPdf='';
+let _ponS=null,_ponPlace=null,_ponBusy=false,_ponKeepBad=false,_ponDone=null,_ponToastT=0,_ponAsk=null,_ponLayer=null,_ponBack=null,_ponPdf='';
 const _PON_BEAT=5000,_PON_GONE=150000;                                       // without locks: a tab says it is there every 5 seconds; a browser slows a hidden tab to once a minute
 function _ponLock(key){   // a function that gives the lock back, or null when another tab has it
   const L=typeof navigator!=='undefined'&&navigator.locks;if(!L)return Promise.resolve(_ponBeat(key));
@@ -231,7 +232,7 @@ function _ponMine(){
     for(const [k] of L.sort((a,b)=>(b[0]===own)-(a[0]===own)||b[1]-a[1])){free=await _ponLock(k);s=free&&_ponRead(k);if(s){key=k;break;}if(free)free();}
     if(!key){key=pre+_ponNew();free=await _ponLock(key);}
     if(_ponPlace!==P){if(free)free();return;}
-    Object.assign(P,{key,free});if(s)_ponS=Object.assign(ponBlank(s.tryId),s);
+    Object.assign(P,{key,free});if(s)_ponS=Object.assign(ponBlank(s.tryId),s,{on:!!s.on&&key===own});   // a refresh stays in the form; the work of a closed tab waits above the list
     try{sessionStorage.setItem('groovy-pon',key);}catch(e){}
   })();
   return P.run;
@@ -239,8 +240,11 @@ function _ponMine(){
 const _ponState=()=>{_ponMine();return _ponS;};
 function _ponKeep(){const P=_ponPlace;if(!P||!P.key)return;_ponS.at=Date.now();try{localStorage.setItem(P.key,JSON.stringify(_ponS));_ponKeepBad=false;}catch(e){_ponKeepBad=true;}}
 function _ponPutS(s){const owe=_ponS?_ponS.owe:[];return _ponS=Object.assign(s,{owe});}   // another form in this tab. The notices that did not go out yet stay
+function _ponShut(){if(_ponS.dirty){_ponS.on=false;_ponKeep();}else _ponWipe();}   // back to the list: what was typed waits, a form that nobody touched is dropped
+/* Another page was opened (renderPage, js/shared.js; openPODetail, js/pos.js). */
+function ponLeave(){spoStop();spoReset();if(_ponS&&_ponS.on)_ponShut();}
 function _ponWipe(){_ponPutS(ponBlank());_ponTidy();}
-function _ponTidy(){if(_ponS.dirty||_ponS.code||_ponS.owe.length)_ponKeep();else try{localStorage.removeItem(_ponPlace.key);}catch(e){}}
+function _ponTidy(){if(!_ponPlace||!_ponPlace.key)return;if(_ponS.dirty||_ponS.code||_ponS.owe.length)_ponKeep();else try{localStorage.removeItem(_ponPlace.key);}catch(e){}}
 const _ponIt=()=>{const S=_ponState();return S.code&&_plibD&&(_plibD.art||_plibD.shop)?_plibModel().by.get(S.code)||null:null;};
 const _ponOwn=()=>{const S=_ponS;return!!(S.edit&&S.own&&S.code===S.editCode);};
 const _ponF=()=>{
@@ -257,17 +261,17 @@ let _ponWas={};
 function renderPOCreate(){   // what renderPage puts on the page; ponStart fills it
   _ponWas=_ponHere()?{f:(document.activeElement||{}).id||'',lay:_ponLayer?_ponLayer.id:''}:{};   // the page can be drawn again while someone types (the PO list arrived)
   if(!session.canPO||!poCanCreateNow())return'<div class="empty">Not authorized to create POs.</div>';
-  if(!poFlowIsPc())return`<div class="page-head"><div class="page-title">New production order</div><div class="page-sub">Read only on this device</div></div>
-  <div class="card" id="po-create-pc-note"><div class="card-title">Creating a PO needs a computer</div><div style="font-size:14px;line-height:1.5">A new PO is made on a PC. Open Groovy Ops on a computer to make one. Nothing can be saved from this screen on a phone or tablet.</div></div>`;
+  if(!poFlowIsPc())return`<div class="wb" id="pon"><div class="wb-page pon-page"><p class="wb-note" id="po-create-pc-note"><b>Creating a PO needs a computer.</b> Nothing can be saved from this screen on a phone or tablet.</p>${spoShell()}</div></div>`;
   return`<div class="wb" id="pon"><div class="wb-page pon-page">
-  <div class="pon-head"><div class="pon-top"><h1 id="pon-h"></h1><span class="wb-mute wb-small" id="pon-sub"></span></div><ol class="pon-rail" id="pon-rail" aria-label="Where this PO goes"></ol></div>
-  <div id="pon-msg" role="alert"></div><div id="pon-clash"></div>
-  <div class="pon-form" id="pon-form">
+  <div class="pon-head"><button type="button" class="wb-btn wb-press" id="pon-back" data-do="back"><span aria-hidden="true">←</span> Back to all suggestions</button><button type="button" class="wb-btn wb-press" id="pon-sugs" data-do="sugs" aria-expanded="false" aria-controls="spo">Suggestions</button>
+    <div class="pon-top"><h1 id="pon-h"></h1><span class="wb-mute wb-small" id="pon-sub"></span></div><ol class="pon-rail" id="pon-rail" aria-label="Where this PO goes"></ol></div>
+  <div class="pon-body">${spoShell()}
+  <section class="pon-main" id="pon-form" tabindex="-1" aria-labelledby="pon-h"><div id="pon-msg" role="alert"></div><div id="pon-clash"></div>
+  <div class="pon-form">
   <div class="pon-col">
-    <div class="pon-prod"><div class="wb-field wb-pick" id="pon-w-prod"><label class="wb-lab" for="pon-prod">Product</label><input class="wb-in" id="pon-prod" data-k="q" role="combobox" aria-expanded="false" aria-controls="pon-menu" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Name, code or colour"><ul class="wb-menu" id="pon-menu" role="listbox" aria-label="Products"></ul>${_ponErr('prod')}</div>
-      <div class="wb-pic" id="pon-pic"></div><div id="pon-what"></div></div>
-    <div id="pon-ap"></div>
+    <div class="pon-prod wb-field" id="pon-w-prod"><div class="wb-pic" id="pon-pic"></div><div id="pon-what"></div>${_ponErr('prod')}</div>
     <div class="pon-sell" id="pon-sell" aria-live="polite"></div>
+    <div id="pon-ap"></div>
     <div class="pon-rec" id="pon-rec"></div>
   </div>
   <div class="pon-col">
@@ -286,8 +290,8 @@ function renderPOCreate(){   // what renderPage puts on the page; ponStart fills
     <div class="pon-more"><div class="wb-field" id="pon-w-due"><label class="wb-lab" for="pon-due">Due date (optional)</label><input class="wb-in" id="pon-due" data-k="due" type="date">${_ponErr('due')}</div><div><label class="wb-lab" for="pon-notes">Notes for the floor</label><textarea class="wb-in" id="pon-notes" data-k="notes" maxlength="2000"></textarea></div></div>
     <div id="pon-warn"></div>
     <div class="pon-act"><button type="button" class="wb-btn key wb-press wb-busy" id="pon-save" data-do="save"><span></span></button><button type="button" class="wb-btn wb-press" data-do="look">Preview sheet</button><button type="button" class="wb-btn wb-press" id="pon-clear" data-do="clear"></button>
-      <p class="pon-keys wb-mute"><kbd>/</kbd> product <kbd>Enter</kbd> next box <kbd>Ctrl</kbd> <kbd>Enter</kbd> save</p></div>
-  </div></div></div>
+      <p class="pon-keys wb-mute"><kbd>Enter</kbd> next box <kbd>Ctrl</kbd> <kbd>Enter</kbd> save <kbd>/</kbd> find <kbd>Esc</kbd> back</p></div>
+  </div></div></section></div></div>
   <div class="wb-layer" id="pon-done"><div class="wb-modal" role="dialog" aria-modal="true" aria-labelledby="pon-dh"><svg class="wb-tick" viewBox="0 0 52 52" aria-hidden="true"><path pathLength="1" d="M26 3a23 23 0 1 1-.1 0"/><path pathLength="1" d="M15 27l8 8 15-17"/></svg><h2 id="pon-dh"></h2><div class="wb-notes" id="pon-dn" role="status"></div>
     <div class="wb-row"><button type="button" class="wb-btn key wb-press wb-busy" data-do="print" data-first><span>Print sheet</span></button><button type="button" class="wb-btn wb-press" data-do="see">See this PO</button><button type="button" class="wb-btn wb-press" data-do="close">New PO</button></div></div></div>
   <div class="wb-layer" id="pon-ask"><div class="wb-modal" role="dialog" aria-modal="true" aria-labelledby="pon-ah"><h2 id="pon-ah"></h2><p id="pon-at"></p><div class="wb-row"><button type="button" class="wb-btn key wb-press" data-do="close" data-first>Go back</button><button type="button" class="wb-btn wb-press" id="pon-ay" data-do="yes"></button></div></div></div>
@@ -298,43 +302,49 @@ function renderPOCreate(){   // what renderPage puts on the page; ponStart fills
 function ponStart(){
   const R=document.getElementById('pon');if(!R)return;
   _ponLayer=null;if(!_ponFresh.run)_ponFresh.say='';
-  R.addEventListener('input',_ponInput);R.addEventListener('click',_ponClick);R.addEventListener('keydown',_ponKeys);
-  const q=_ponE('prod');q.addEventListener('focus',()=>q.select());q.addEventListener('blur',()=>_ponMenu(false));
-  _ponE('menu').addEventListener('pointerdown',e=>e.preventDefault());
+  const E=_ponE('form');if(!E){spoStart();return;}                               // a phone: the list only
+  R.addEventListener('click',_ponClick);E.addEventListener('input',_ponInput);E.addEventListener('keydown',_ponKeys);
   const M=_ponMine();if(_ponPlace.key){_ponBegin();return;}
-  _ponE('form').inert=true;M.then(()=>{if(_ponHere()&&document.getElementById('pon')===R){_ponE('form').inert=false;_ponBegin();}});   // a moment: which form is this tab's
+  M.then(()=>{if(_ponHere()&&document.getElementById('pon')===R)_ponBegin();});   // a moment: which form is this tab's
 }
 let _ponOwed=false;
 function _ponBegin(){
   _ponDraw();
-  const lib=_plibLoad();_ponDraw();lib.then(()=>{_ponWant();_ponDraw();});
+  const lib=_plibLoad();_ponDraw();spoStart();lib.then(()=>{_ponWant();_ponDraw();});
   if(_ponWant())_ponDraw();
-  if(_ponWas.f&&_ponWas.f.startsWith('pon-')){const e=document.getElementById(_ponWas.f);if(e)e.focus({preventScroll:true});}
+  if(/^(pon|spo)-/.test(_ponWas.f||'')){const e=document.getElementById(_ponWas.f);if(e)e.focus({preventScroll:true});}
   if(_ponWas.lay==='pon-done'){_ponDoneDraw();_ponShow('done');}else if(_ponWas.lay==='pon-ask'&&_ponAsk)_ponAskIt(..._ponAsk);
   _ponSellPaint(ponSellLoad());
   if(!_ponOwed){_ponOwed=true;_ponSendOwed();}
 }
 function _ponSellPaint(p){if(_ponSellR.st!=='ok')_ponSellR={st:'load',wait:true,why:'The stock and the sales are loading. You can fill in the form now.'};_ponSell();p.then(()=>{_ponSell();_ponSug();});}
-const _ponHere=()=>currentPage==='po-create'&&!!document.getElementById('pon');
+const _ponHere=()=>currentPage==='po-create'&&!!document.getElementById('pon-form');
 /* A prefill (ponOpen) waits here until the library is there. true: it was put in the form. */
 let _ponPre=null;
 function _ponWant(){
   const w=_ponPre;if(!w||!_plibD||!(_plibD.art||_plibD.shop))return false;
   if(_plibRun&&!_plibModel().by.has(w.code))return false;                    // the list is still being read
   _ponPre=null;_ponPutS(ponBlank());_ponS.code=w.code;const F=_ponF();
-  if(!F){_ponS.code='';_ponS.q=w.code;_ponSay(`${w.code} is not in the Product Library.`,true);_ponKeep();return true;}
-  ponPick(_ponS,F);
+  if(!F){_ponS.code='';spoFind(w.code);_ponSay(`${w.code} is not in the Product Library.`,true);_ponKeep();return true;}
+  ponPick(_ponS,F).on=true;if(w.type)ponSet(_ponS,'type',w.type);
   const z=w.sizes||{};Object.assign(_ponS,{sizes:Object.fromEntries(PON_SZ.filter(k=>z[k]>0).map(k=>[k,String(Math.round(z[k]))])),total:w.qty>0?String(Math.round(w.qty)):'',from:w.from||null,sug:w.qty>0?{qty:Math.round(w.qty),date:w.from&&w.from.date||_poPktDay()}:null});
   if(PON_PRIO[w.priority])_ponS.prio=w.priority;
   _ponKeep();return true;
 }
-/* Open New PO filled in. prefill={code, qty, sizes:{S:10}, priority:'urgent'|'high'|'normal', from:{rank,date}}. An unsaved form is replaced only after a yes. Gives false when this person or device cannot make a PO. */
+/* Open New PO filled in. prefill={code, qty, sizes:{S:10}, priority:'urgent'|'high'|'normal', from:{rank,date}, type:'sample'}. An unsaved form is replaced only after a yes. Gives false when this person or device cannot make a PO. */
 function ponOpen(prefill){
   if(!poCanCreateNow()||!poFlowIsPc()){showToast(poCanCreateNow()?'Making a PO needs a computer.':'Only Afnan, Ammar and Mustafa create a PO.',true);return false;}
   const w=prefill&&prefill.code?Object.assign({},prefill,{code:String(prefill.code).trim().toUpperCase()}):null;
   if(!_ponHere())window.showPage('po-create');
   if(w)_ponMine().then(()=>{const go=()=>{_ponPre=w;if(_ponHere()){_ponWant();_ponDraw();}};if(_ponS.dirty)_ponSwap(go);else go();});
   return true;
+}
+/* A product was picked in the list. An unfinished PO of the same product just opens again; a PO without a product yet, or a draft whose product is changed (mode 'swap'), takes it. */
+function ponTake(r,mode){
+  const S=_ponS,it=r.F&&_plibModel().by.get(r.F.code),same=S.code&&r.F&&S.code===r.F.code,open=()=>{S.on=true;spoMode('');_ponKeep();_ponDraw();};
+  if(it&&(mode==='swap'||S.dirty&&!S.code)){S.on=true;_ponChoose(it);spoMode('');_ponDraw();}
+  else if(same&&!mode&&S.dirty&&(!S.edit||S.on))open();
+  else ponOpen(mode==='sample'?{code:r.F?r.F.code:r.code,type:'sample'}:powPrefill(r,_ponSellR.plan&&_ponSellR.plan.today));
 }
 function _ponSwap(go){   // showPage draws the page a moment later: wait for it
   const f=n=>{if(_ponHere())_ponAskIt('Replace the PO you started?','What you typed in New PO is not saved yet. Opening this one will remove it.','Replace it',go);else if(n)setTimeout(()=>f(n-1),50);};f(40);
@@ -346,10 +356,10 @@ async function ponEdit(key){
   let po=allPOs.find(p=>(p.fbKey||p.id)===key);
   try{const now=await _ponLive(key);if(now){po=now;_ponHold(po);}}catch(e){}   // the newest version; the save checks it again
   if(!ponDraft(po)){showToast(po&&po.poStatus==='cancelled'?'This PO is cancelled.':PON_STARTED,true);return;}
-  const S=_ponS,show=()=>{if(_ponHere())_ponDraw();},go=()=>{_ponPre=null;_ponPutS(ponFromPO(po));_ponKeep();show();};
+  const S=_ponS,show=()=>{if(_ponHere())_ponDraw();},go=()=>{_ponPre=null;_ponPutS(ponFromPO(po)).on=true;_ponKeep();show();};
   if(S.dirty&&S.edit===key){                                                 // the same draft, half changed already: it is never replaced without asking
-    if(S.ver!==po.sheetVersion&&po.editTry!==S.tryId){S.clash=ponClash(po);_ponKeep();}
-    window.showPage('po-create');show();return;
+    if(S.ver!==po.sheetVersion&&po.editTry!==S.tryId)S.clash=ponClash(po);
+    S.on=true;_ponKeep();window.showPage('po-create');show();return;
   }
   if(!S.dirty)go();
   window.showPage('po-create');
@@ -365,11 +375,35 @@ function _ponClashDraw(F){   // somebody saved the draft first: both versions, s
 }
 
 function _ponPut(k,h){const e=_ponE(k),f=e&&e.contains(document.activeElement)&&document.activeElement.id;if(!e||e._h===h)return;e._h=h;e.innerHTML=h;const b=f&&document.getElementById(f);if(b)b.focus({preventScroll:true});}
+/* The one screen has two looks: the list, and the form with the list beside it (S.on). Called by every drawing; what it gives runs when the form is filled. The focus is where the work
+   goes on at once, the movement is only drawn over it. */
+function _ponTurn(){
+  const S=_ponS,R=document.getElementById('pon'),view=S.on?'form':'list',code=S.on?S.code:'',was=R.dataset.view,old=R.dataset.code;
+  _ponPut('rest',!S.on&&S.dirty?`<p class="wb-note pon-rest"><b>${_ponEsc(ponRest(S))}</b> <span><button type="button" class="wb-btn wb-press" id="pon-cont" data-do="cont">Continue</button><button type="button" class="wb-btn wb-press" id="pon-drop" data-do="clear">Clear</button></span></p>`:'');
+  if(was===view&&old===code)return null;
+  const li=_spo.from,pic=S.on&&li&&li.isConnected&&li.querySelector('img'),at=pic&&pic.getBoundingClientRect();_spo.from=null;
+  R.dataset.view=view;R.dataset.code=code;_ponOut(false);_spo.mode='';spoSide(S.on,code||old);
+  if(!was)return null;
+  _ponMsg('');_ponCalm();_ponE('toast').classList.remove('is-open');if(S.on){window.scrollTo(0,0);_ponE('form').focus({preventScroll:true});}
+  return()=>{
+    if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+    const ease='cubic-bezier(.22,1,.36,1)',go=(e,from,ms)=>e.animate([from,{}],{duration:ms,easing:ease}),list=document.getElementById('spo');
+    if(!S.on){go(list,{opacity:0,transform:'translateY(10px)'},300);return;}
+    if(was===view)go(R.querySelector('.pon-form'),{opacity:.3},250);
+    else{go(R.querySelector('.pon-form'),{opacity:0,transform:'translateX(24px)'},360);if(getComputedStyle(list).visibility==='visible')go(list,{opacity:0,transform:'translateX(-16px)'},320);}
+    const to=_ponE('pic').getBoundingClientRect(),fly=at&&_ponE('pic').querySelector('img')&&pic.cloneNode();if(!fly)return;   // the picture goes from its row into the form
+    fly.className='pon-fly';Object.assign(fly.style,{left:to.left+'px',top:to.top+'px',width:to.width+'px',height:to.height+'px'});R.append(fly);
+    fly.animate([{transform:`translate(${at.left-to.left}px,${at.top-to.top}px) scale(${at.width/to.width},${at.height/to.height})`},{transform:'none',offset:.85},{transform:'none',opacity:0}],{duration:420,easing:ease}).finished.catch(()=>{}).then(()=>fly.remove());
+  };
+}
+/* The list where there is no room beside the form: it slides over it. */
+function _ponOut(on){const R=document.getElementById('pon');R.classList.toggle('is-out',on);_ponE('sugs').setAttribute('aria-expanded',on);}
+function _ponFind(){if(getComputedStyle(document.getElementById('spo')).visibility==='hidden')_ponOut(true);const q=_spoE('q');q.focus({preventScroll:true});q.select();}
 function _ponDraw(){
   if(!_ponHere())return;
-  const S=_ponS,F=_ponF(),smp=S.type==='sample',lock=ponLocked(S),R=document.getElementById('pon');
+  const end=_ponTurn(),S=_ponS,F=_ponF(),smp=S.type==='sample',lock=ponLocked(S),R=document.getElementById('pon');
   _ponE('h').textContent=S.edit?'Change '+S.edit:'New production order';
-  _ponE('sub').textContent=S.edit?`Version ${S.ver} now`:S.from&&S.from.rank?`From suggestion #${S.from.rank}`:'The PO number is given when you save.';
+  _ponE('sub').textContent=S.edit?`Version ${S.ver} now`:S.from&&S.from.rank?`From suggestion #${S.from.rank}`:'Gets its number when saved';
   _ponE('save').firstElementChild.textContent=S.edit?'Save changes':'Create draft';_ponE('clear').textContent=S.edit?'Leave it as it was':'Clear';
   _ponPut('rail',PON_NEXT.map(([n,...need],i)=>{const off=need.length&&!need.some(k=>S.work[k]);return`<li${i?'':' aria-current="step"'} class="${off?'off':''}">${n}${off?'<small>not needed</small>':''}</li>`;}).join(''));
   R.querySelectorAll('[data-prod]').forEach(e=>{e.hidden=smp;});R.querySelectorAll('[data-sample]').forEach(e=>{e.hidden=!smp;});
@@ -387,11 +421,11 @@ function _ponDraw(){
   R.querySelectorAll('[data-z]').forEach(e=>{const x=S.sizes[e.dataset.z]||'';if(e.value!==x)e.value=x;});
   const img=F&&_plibImg(F.imgs[0],400),err=D.P.art&&D.P.art.err&&!D.art;
   _ponPut('pic',img?`<img src="${_ponEsc(img)}" alt="">`:`<span class="wb-mute">${F?'No picture':'Picture'}</span>`);
-  _ponPut('what',F?`<b>${_ponEsc(F.name)}</b>${_ponEsc(F.code)}<br>${F.approved?'<span class="wb-mute">Approved</span>':'<span class="wb-tag">To approve</span>'}${_ponOwn()&&D.art&&!_ponIt()?'<br><span class="wb-mute">Not in the Product Library any more. The PO keeps its own details.</span>':''}`:err?'<p class="wb-err">The products could not be loaded.</p><button type="button" class="wb-link" data-do="lib">Try again</button>':!D.art?'<p class="wb-mute">Loading the Product Library.</p>':'<p class="wb-mute">Pick a product. Its picture, fabric and sizes come from the Product Library.</p>');
+  _ponPut('what',F?`<b>${_ponEsc(F.name)}</b>${_ponEsc(F.code)}<br>${F.approved?'<span class="wb-mute">Approved</span>':'<span class="wb-tag">To approve</span>'}${_ponOwn()&&D.art&&!_ponIt()?'<br><span class="wb-mute">Not in the Product Library any more. The PO keeps its own details.</span>':''}${S.edit?'<br><button type="button" class="wb-link" id="pon-swap" data-do="swap">Change the product</button>':''}`:err?'<p class="wb-err">The products could not be loaded.</p><button type="button" class="wb-link" data-do="lib">Try again</button>':!D.art?'<p class="wb-mute">Loading the Product Library.</p>':'<p class="wb-mute">Pick a product from the suggestions, or search. Its picture, fabric and sizes come from the Product Library.</p>');
   _ponApprove(F);_ponRecipe(F);_ponSell();_ponSug();
   _ponPut('warn',[...ponWarn(F),..._ponKeepBad?[['This device cannot keep what you type. Save before you leave the page.']]:[]].map(([t,id,go])=>`<p class="wb-note warn" style="margin-bottom:6px">${_ponEsc(t)}${id?` <button type="button" class="wb-link" data-po="${_ponEsc(id)}">See it</button>`:go?` <button type="button" class="wb-link" id="pon-pos" data-do="${go}">Try again</button>`:''}</p>`).join('')
     +(F&&F.oldies.length?`<p class="wb-mute wb-small">Old style PO still moving: ${F.oldies.map(p=>_ponEsc(p.id)).join(', ')}. Not counted.</p>`:''));
-  _ponLight();
+  _ponLight();if(end)end();
 }
 function _ponSizes(F){   // the table; a new one only when the sizes, the chart or the last PO differ
   const S=_ponS,on=PON_SZ.filter(z=>!F||F.sizes.on.includes(z)||_ponNum(S.sizes[z])),L=F&&F.last,E=_ponEsc,rows=F&&F.chart?F.chart.rows.slice(0,8):[],row=(h,f)=>`<span class="rh">${E(h)}</span>`+on.map(z=>`<span>${E(f(z))}</span>`).join('');
@@ -426,7 +460,7 @@ function _ponSell(){
   const v=_ponSellNow(F.code,F);e.className='pon-sell '+v.cls;
   _ponPut('sell',`<h2><i class="wb-dot ${v.cls}"></i><span>${E(v.head)}</span></h2>${v.say.map(t=>`<p>${E(t)}</p>`).join('')}${v.again?'<button type="button" class="wb-link" data-do="sell">Try again</button>':''}${v.link?`<a class="wb-link" href="${E(_plibHref('p',F.code))}">Open in the library</a>`:''}`
     +(v.dl?`<dl class="wb-dl">${v.dl.map(([a,b])=>`<dt>${a}</dt><dd>${E(b)}</dd>`).join('')}</dl><table class="pon-zt"><thead><tr><th scope="col">Size</th>${v.rows.map(r=>`<th scope="col">${E(r[0])}</th>`).join('')}</tr></thead><tbody><tr><th scope="row">Stock</th>${v.rows.map(r=>`<td${Number(r[1])<=0?' class="out"':''}>${E(r[1])}</td>`).join('')}</tr><tr><th scope="row">Days left</th>${v.rows.map(r=>`<td${r[2]==='Out'?' class="out"':''}>${E(r[2])}</td>`).join('')}</tr></tbody></table>
-    ${ponFreshHtml(Date.now())}<p class="wb-mute wb-small">Drafts are not counted as on order.</p>`:''));
+    ${ponFreshHtml(Date.now(),'pon-fresh')}`:''));
 }
 function _ponSug(){
   if(!_ponHere())return;
@@ -438,7 +472,7 @@ function _ponSug(){
 /* ── movement, dialogs ── */
 const _ponReplay=(e,c)=>{e.classList.remove(c);void e.offsetWidth;e.classList.add(c);};
 function _ponSay(t,bad){const e=_ponE('toast');if(!e){showToast(t,!!bad);return;}e.textContent=t;e.classList.add('is-open');clearTimeout(_ponToastT);_ponToastT=setTimeout(()=>e.classList.remove('is-open'),3500);}
-function _ponMsg(t,more){_ponPut('msg',t?`<p class="wb-note bad" style="margin:0 18px 10px">${_ponEsc(t)}${more||''}</p>`:'');if(t)_ponE('msg').scrollIntoView({block:'nearest'});}
+function _ponMsg(t,more){_ponPut('msg',t?`<p class="wb-note bad">${_ponEsc(t)}${more||''}</p>`:'');if(t)_ponE('msg').scrollIntoView({block:'nearest'});}
 function _ponShow(k){   // the focus goes in, stays in, and comes back
   const e=_ponE(k);if(!e)return;_ponHide();_ponBack=document.activeElement;_ponLayer=e;
   [...e.parentNode.children].forEach(x=>{if(x!==e&&!x.classList.contains('wb-toast'))x.inert=true;});
@@ -447,7 +481,7 @@ function _ponShow(k){   // the focus goes in, stays in, and comes back
 function _ponHide(){
   const e=_ponLayer;if(!e)return;_ponLayer=null;[...e.parentNode.children].forEach(x=>{x.inert=false;});e.classList.remove('is-open');
   if(_ponPdf){URL.revokeObjectURL(_ponPdf);_ponPdf='';_ponE('pdf').removeAttribute('src');}
-  if(_ponBack&&_ponBack.isConnected)_ponBack.focus({preventScroll:true});
+  const b=_ponBack&&(_ponBack.isConnected?_ponBack:document.getElementById(_ponBack.id));if(b)b.focus({preventScroll:true});
 }
 function _ponAskIt(h,t,yes,go){_ponE('ah').textContent=h;_ponE('at').textContent=t;_ponE('ay').textContent=yes;_ponAsk=[h,t,yes,go];_ponShow('ask');}
 async function _ponWait(btn,work){btn.setAttribute('aria-disabled','true');const t=setTimeout(()=>btn.setAttribute('aria-busy','true'),300);try{return await work;}finally{clearTimeout(t);btn.removeAttribute('aria-busy');btn.removeAttribute('aria-disabled');}}
@@ -458,24 +492,16 @@ function _ponInput(e){
   if(d.z||d.k==='total'){const x=t.value.replace(/\D/g,'').slice(0,5);if(x!==t.value)t.value=x;}
   if(d.z)S.sizes[d.z]=t.value;else S[d.k]=t.value;
   S.dirty=true;
-  if(d.k==='q'){const had=S.code;S.code='';S.from=null;_ponAt=0;_ponList();_ponMenu(true);if(had)_ponDraw();}
   _ponLight();_ponKeep();
 }
-function _ponMenu(open){const m=_ponE('menu'),q=_ponE('prod');m.classList.toggle('is-open',open);q.setAttribute('aria-expanded',open);if(!open)q.removeAttribute('aria-activedescendant');}
-function _ponList(){
-  const S=_ponS,q=S.code?'':S.q.trim().toLowerCase(),w=q.split(/\s+/).filter(Boolean),best=_plibBest(_ponPool()),E=_ponEsc,D=_plibD||{P:{}};
-  _ponHits=best.filter(i=>w.every(x=>i.text.includes(x))).sort((a,b)=>(b.code.toLowerCase()===q)-(a.code.toLowerCase()===q)).slice(0,40);_ponAt=Math.min(_ponAt,Math.max(0,_ponHits.length-1));
-  _ponPut('menu',_ponHits.map((i,n)=>{const u=_plibImg(i.img,120);return`<li role="option" id="pon-o${n}" data-i="${n}" aria-selected="${n===_ponAt}"><span class="wb-pic">${u?`<img src="${E(u)}" alt="" loading="lazy">`:''}</span><span>${E(i.name)}<small>${E(i.code)}${i.colour?', '+E(i.colour):''}</small></span>${plibApproved(i.a)?'':'<span class="wb-tag">To approve</span>'}</li>`;}).join('')
-    ||`<li class="wb-mute">${D.art?'No product found. Add it in the Product Library.':_plibRun?'Loading the Product Library.':'The products could not be loaded.'}</li>`);
-  if(_ponHits.length){_ponE('prod').setAttribute('aria-activedescendant','pon-o'+_ponAt);const o=_ponE('o'+_ponAt);if(o)o.scrollIntoView({block:'nearest'});}
-}
 function _ponChoose(it){
-  const S=_ponS;S.code=it.code;ponPick(S,_ponF());S.dirty=true;_ponMenu(false);_ponMsg('');_ponKeep();_ponDraw();
+  const S=_ponS;S.code=it.code;ponPick(S,_ponF());S.dirty=true;_ponMsg('');_ponKeep();_ponDraw();
 }
 function _ponFill(o,say){Object.assign(_ponS,o,{dirty:true});_ponKeep();_ponDraw();_ponReplay(_ponE('sum'),'wb-num');if(say)_ponSay(say);}
 function _ponClick(e){
-  const o=e.target.closest('[data-i]');if(o&&_ponHits[o.dataset.i]){_ponChoose(_ponHits[o.dataset.i]);return;}
-  if(e.target.id==='pon-prod'){_ponAt=0;_ponList();_ponMenu(true);return;}
+  const at=k=>e.composedPath().some(x=>x.id===k);                            // the path of the press: the button may have been drawn again since
+  if(at('spo')&&!at('pon-rest'))return;                                       // the list has its own (js/po-suggest.js)
+  if(at('pon-form'))_ponOut(false);
   const b=e.target.closest('button');if(!b||b.disabled)return;
   const d=b.dataset,S=_ponS,F=_ponF(),box=b.closest('[data-tabs]');
   if(box){ponSet(S,box.dataset.tabs,d.v);S.dirty=true;_ponKeep();_ponDraw();return;}
@@ -488,9 +514,13 @@ const _PON_DO={
   save:()=>_ponSave(),
   close:()=>_ponHide(),
   yes:()=>{const f=_ponAsk;_ponAsk=null;_ponHide();if(f)f[3]();},
-  clear:(b,S)=>{const go=()=>{_ponWipe();_ponMsg('');_ponDraw();_ponCalm();};if(S.edit){const k=S.edit,off=()=>{_ponWipe();window.openPODetail(k);};if(S.dirty)_ponAskIt('Leave '+k+' as it was?','What you changed is not saved. It will be removed.','Leave it',off);else off();}else _ponAskIt('Clear this PO?','Everything typed here will be removed.','Clear',go);},
+  back:()=>{_ponShut();_ponDraw();},
+  cont:(b,S)=>{S.on=true;_ponKeep();_ponDraw();},
+  sugs:()=>{if(document.getElementById('pon').classList.contains('is-out'))_ponOut(false);else _ponFind();},
+  swap:()=>{_ponFind();spoMode('swap');},
+  clear:(b,S)=>{const go=()=>{_ponWipe();_ponDraw();};if(S.edit){const k=S.edit,off=()=>{const on=S.on;go();if(on)window.openPODetail(k);};if(S.dirty)_ponAskIt('Leave '+k+' as it was?','What you changed is not saved. It will be removed.','Leave it',off);else off();}else _ponAskIt('Clear this PO?','Everything typed here will be removed.','Clear',go);},
   lib:()=>{_plibLoad('failed').then(_ponDraw);_ponDraw();},
-  theirs:(b,S)=>{const p=S.clash.po;_ponPutS(ponFromPO(p));_ponKeep();_ponMsg('');_ponDraw();_ponCalm();},
+  theirs:(b,S)=>{const p=S.clash.po;_ponPutS(ponFromPO(p)).on=true;_ponKeep();_ponMsg('');_ponDraw();_ponCalm();},
   mine:(b,S)=>{const n=ponFromPO(S.clash.po);Object.assign(S,{ver:n.ver,editCode:n.editCode,own:n.own,clash:null,dirty:true});_ponKeep();_ponMsg('');_ponDraw();_ponE('save').focus({preventScroll:true});_ponSay('Your numbers stay. Press Save changes to put them on the PO.');},
   another:(b,S)=>{Object.assign(S,{tryId:_ponNew(),tried:[],before:null,made:false});_ponKeep();_ponMsg('');_ponE('save').focus({preventScroll:true});_ponSay('This form makes a new PO now. Press Create draft.');},
   pos:async b=>{if(_posLoadAt===null){_ponSay('The PO list is still loading.');return;}await _ponWait(b,_ponPosAll());_ponDraw();if(_plibPosOk())_ponSellPaint(ponSellLoad());else _ponSay('The PO list did not load. Check your connection.',true);},
@@ -510,13 +540,7 @@ const _PON_DO={
   tell:()=>_ponTellNow()
 };
 function _ponKeys(e){
-  const t=e.target,S=_ponS;
-  if(t.id==='pon-prod'){
-    const open=_ponE('menu').classList.contains('is-open');
-    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(open)_ponAt=(_ponAt+(e.key==='ArrowDown'?1:-1)+_ponHits.length)%(_ponHits.length||1);_ponList();_ponMenu(true);return;}
-    if(e.key==='Enter'&&open&&_ponHits[_ponAt]&&!e.ctrlKey){e.preventDefault();_ponChoose(_ponHits[_ponAt]);return;}
-    if(e.key==='Escape'&&open){e.stopPropagation();_ponMenu(false);return;}
-  }
+  const t=e.target;
   const box=t.closest('[data-tabs]'),step={ArrowRight:1,ArrowLeft:-1}[e.key];
   if(box&&step){e.preventDefault();const l=[...box.querySelectorAll('button')].filter(x=>!x.disabled),n=l[(l.indexOf(t)+step+l.length)%l.length];n.click();n.focus();return;}
   if(e.key==='Enter'&&t.tagName==='INPUT'&&!e.ctrlKey&&!e.metaKey){e.preventDefault();const l=[..._ponE('form').querySelectorAll('input,select,textarea')].filter(x=>x.offsetParent);const n=l[l.indexOf(t)+1];if(n)n.focus();}
@@ -524,8 +548,16 @@ function _ponKeys(e){
 document.addEventListener('keydown',e=>{   // one listener for the whole visit; it does nothing on another page
   if(typeof currentPage==='undefined'||currentPage!=='po-create'||!_ponHere())return;
   if(_ponLayer){if(e.key==='Escape')_ponHide();return;}
-  if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();_ponSave();}
-  else if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName||'')){e.preventDefault();_ponE('prod').focus();}
+  const t=e.target,tag=t.tagName||'';
+  if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){if(_ponS.on){e.preventDefault();_ponSave();}}
+  else if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(tag)){e.preventDefault();_ponFind();}
+  else if(e.key==='Escape'&&tag!=='SELECT'&&t.type!=='date'){               // one step back: the search, the pick, the list over the form, the form. A drop-down and a calendar close themselves
+    if(t.id==='spo-q'&&_spo.q){e.preventDefault();spoFind('');}
+    else if(_spo.mode)spoMode('');
+    else if(document.getElementById('pon').classList.contains('is-out')){_ponOut(false);_ponE('sugs').focus({preventScroll:true});}
+    else if(_ponS.on)_PON_DO.back();
+    else if(_spo.q)spoFind('');
+  }
 });
 function _ponCalm(){_PON_PLACES.forEach(k=>{_ponE('w-'+k).classList.remove('is-error','wb-shake');_ponE('e-'+k).textContent='';});}
 /* Look for a PO that somebody else made of this product meanwhile, then save. */
@@ -544,11 +576,11 @@ async function _ponSave(){
   if(bad.length){
     bad.forEach(([k,m])=>{const w=_ponE('w-'+k);w.classList.add('is-error');_ponReplay(w,'wb-shake');_ponE('e-'+k).textContent=m;});
     _ponE('total').classList.toggle('okv',_ponNum(S.total)>0);
-    const f=bad[0][2],el=f==='size'?_ponE('z-'+(F?F.sizes.on:PON_SZ).find((z,i,l)=>!_ponNum(S.sizes[z])||i===l.length-1)):f==='over'||f==='work'?_ponE(f).querySelector('button'):_ponE(f);
-    if(el)el.focus({preventScroll:true});_ponMenu(false);_ponE('e-'+bad[0][0]).scrollIntoView({block:'nearest'});return;
+    const f=bad[0][2],el=f==='size'?_ponE('z-'+(F?F.sizes.on:PON_SZ).find((z,i,l)=>!_ponNum(S.sizes[z])||i===l.length-1)):f==='over'||f==='work'?_ponE(f).querySelector('button'):f==='prod'?_ponE('ok')||_ponE('form'):_ponE(f);
+    if(el)el.focus({preventScroll:true});_ponE('e-'+bad[0][0]).scrollIntoView({block:'nearest'});return;
   }
   if(_ponOff()){_ponMsg('No connection. Nothing was saved. Your form is kept: press the button again when you are online.');return;}
-  _ponBusy=true;let r;
+  _ponBusy=S.dirty=true;let r;
   try{r=await _ponWait(_ponE('save'),_ponTry(S,F));}
   catch(e){console.warn('[new po]',e);r={ok:false,error:'It could not be saved. Your form is kept. '+(e&&e.message||'')};}
   finally{_ponBusy=false;}
@@ -562,12 +594,12 @@ async function _ponSave(){
     _ponKeep();if(!_ponHere())return;
     _ponDraw();_ponMsg(r.error,r.code==='moved'?` <button type="button" class="wb-link" data-po="${_ponEsc(r.id)}">See ${_ponEsc(r.id)}</button> <button type="button" class="wb-link" data-do="another">Make a new PO from this form</button>`:'');return;
   }
-  const ed=S.edit&&!S.made?r:null,po=r.po;if(_ponS===S)_ponWipe();
+  const ed=S.edit&&!S.made?r:null,po=r.po;if(_ponS===S){_spo.gone=!ed;_ponWipe();}
   try{logActivity(ed?'PO edited':'PO created',`${po.id} — ${ed?ed.list.join(', ')||'no change':po.name+' ('+po.qty+' pcs) — draft'}`);
     const m=po.embellishment;if(m.required&&m.recipeStatus!=='locked')logActivity(m.recipeStatus==='missing'?'Recipe Missing':'Recipe Needs Lock',`${po.id} — ${po.code}: ${m.recipeStatus==='missing'?'Recipe required before PP approval.':'Recipe exists but not locked by Ammar.'}`);}catch(e){}
   _ponDone={id:po.id,po,ed,again:!!ed&&ed.printed&&ed.list.length>0,left:ponTell(po,F,ed),fail:[],busy:false};
   if(_ponDone.left.length){_ponS.owe.push(_ponDone.owe=_ponOwe(po,F,ed,_ponDone.left.map(j=>j[0])));_ponKeep();}   // kept until each one is told, also when the tab is closed now
-  if(_ponHere()){_ponDraw();_ponDoneDraw();_ponShow('done');}else showToast(po.id+(ed?' is changed.':' is saved as a draft.'));
+  if(_ponHere()){_ponDraw();spoLoad();_ponDoneDraw();_ponShow('done');}else showToast(po.id+(ed?' is changed.':' is saved as a draft.'));
   _ponTellNow();
 }
 async function _ponTellNow(){   // the notices, after the PO is safe. What fails is said and can be tried again

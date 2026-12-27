@@ -21,7 +21,7 @@ function boot(o){
   const api=Object.assign({},f.api,{
     runTransaction:async(d,fn)=>{let r;await f.api.runTransaction(d,async tx=>{r=await fn(tx);});if(box.lose){box.lose--;throw Object.assign(new Error('the client is offline'),{code:'unavailable'});}return r;},
     setDoc:async(r,d,x)=>{if(box.badSet&&box.badSet.test(r.path))throw new Error('refused');return f.api.setDoc(r,d,x);}});
-  const a=loadApp({files:['js/ph-core.js','js/por-core.js','js/po-flow.js','js/ph-write.js','js/pos.js','js/trims.js','js/store.js','js/product-library.js','js/product-library-edit.js','js/po-flow-create.js','js/stock-calc.js','js/stock-plan-data.js','js/po-work-core.js','js/po-new.js'],session:o.session||AFNAN,currentPage:'x',
+  const a=loadApp({files:['js/ph-core.js','js/por-core.js','js/po-flow.js','js/ph-write.js','js/pos.js','js/trims.js','js/store.js','js/product-library.js','js/product-library-edit.js','js/po-flow-create.js','js/stock-calc.js','js/stock-plan-data.js','js/po-work-core.js','js/po-new.js','js/po-suggest.js'],session:o.session||AFNAN,currentPage:'x',
     globals:Object.assign(api,{allPOs:[],allPasses:[],allItems:[{code:'L1',name:'Main label',balance:1000}],allPoIssueRequests:[],console:{log(){},error(){},warn(){},info(){}},printingDataLoaded:true,allRecipes:[],_lookupRate:()=>null,showToast:t=>toasts.push(t),navigator:o.nolocks?{onLine:true}:{onLine:true,locks:locksOf(ls,toasts)},sessionStorage:{getItem:k=>k in ss?ss[k]:null,setItem(k,v){ss[k]=String(v);},removeItem(k){delete ss[k];}},
      
       localStorage:{get length(){return Object.keys(ls).length;},key:i=>Object.keys(ls)[i],getItem:k=>k in ls?ls[k]:null,setItem(k,v){if(box.full)throw new Error('full');ls[k]=String(v);},removeItem(k){delete ls[k];}}})});
@@ -110,7 +110,7 @@ module.exports=async function(){
   {const z=(n,q,l,m)=>({z:n,q,lasts:l,pace:1,make:m||0}),it=x=>Object.assign({make:40,sizes:[z('S',5,5,30),z('M',50,60,10)],days:{live:true,wait:0},making:{days:20,sure:true},stock:55,pace:1.25,p:{pos:0},onOrder:0,made:true,isPO:true},x);
    const R=(i,m)=>{const by=new Map(i?[['GP001',i]]:[]);return{st:'ok',plan:{by,missing:m||[],state:{stock:'2026-12-25'},today:'2026-12-26'}};},v=(i,m)=>call(a,'ponSell',R(i,m),'GP001',i===null?null:[{id:'PO-9',flow:2,poStatus:'reserved',qty:40},{id:'PO-8',flow:2,poStatus:'in_production',currentStage:'cutting',qty:9}]);
    let r=v(it());eq([r.cls,r.head,r.use.qty,r.use.sizes,r.rows[0]],['red','Size S ends in 5 days',40,{S:30,M:10},['S','5','5']],'a size that runs out first');
-   eq(r.dl.map(x=>x[1]),['1.3 a day','55 pieces','None','40 pieces','20 days','40 pieces'],'pace, stock, on order, open drafts, making time, suggestion');
+   eq(r.dl.map(x=>x[1]),['1.3 a day','55 pieces','None','40 pieces, not counted','20 days','40 pieces'],'pace, stock, on order, open drafts, making time, suggestion');
    r=v(it({pace:null,stock:null,p:{pos:null},sizes:[{z:'S',q:null,lasts:null,pace:null,make:0}]}));eq([r.dl.slice(0,3).map(x=>x[1]),r.rows[0]],[['Not known','Not known','Not known'],['S','?','?']],'what is not known is never 0');
    eq(!!v(it({ignored:true})).use,false,'no suggestion to use for an ignored product');
    eq(!!v(it({make:0})).use,false,'nothing to make: nothing to use');
@@ -224,6 +224,15 @@ module.exports=async function(){
    Object.assign(b.po(),{currentStage:'stitching',poStatus:'in_production',cutAt:5,releasedAt:5});r=await say();ok(r[0]===false&&/live already/.test(r[1]),'it went live meanwhile: said',J(r));
    Object.assign(b.po(),{poStatus:'cancelled'});r=await say();ok(r[0]===false&&/is cancelled/.test(r[1]),'cancelled: said',J(r));}
   {const b=await saved({over:'yes'});b.box.badSet=/hrm_notifications/;eq(await tell(b,b.po(),b.F({trims:false})),['Raees failed','Mustafa failed'],'a notice that fails is known');ok(b.po().qty===30&&b.po().poStatus==='reserved','and the PO is untouched');}
+
+  s.section('one screen: the list, and the form beside it');
+  {const b=boot({ss:{}});await b.mine();const put=x=>b.run('_ponPutS(Object.assign(ponBlank(),'+J(Object.assign({code:'GP001',name:'Orbit Tee',total:'30',on:true},x))+'));_ponKeep()'),kept=()=>Object.keys(b.ls).filter(k=>/^groovy-pon:/.test(k)).length;
+   put({dirty:true});b.run('ponLeave()');eq([b.run('_ponS.on'),b.run('_ponS.total'),kept()],[false,'30',1],'another page: the form closes, what was typed is kept');
+   eq([call(b,'ponRest',b.run('_ponS')),call(b,'ponRest',Object.assign(call(b,'ponBlank'),{edit:'PO-9',code:'X1'}))],['Unfinished PO: Orbit Tee, 30 pieces.','Unfinished change of PO-9: X1, no pieces.'],'and the list says what waits');
+   put({dirty:false});b.run('ponLeave()');eq([b.run('_ponS.code'),kept()],['',0],'a suggestion that was only looked at is dropped: New PO opens on the list');
+   put({dirty:true});b.run('_ponKeep()');b.close();const same=boot({ls:b.ls,ss:b.ss});await same.mine();eq([same.run('_ponS.on'),same.run('_ponS.total')],[true,'30'],'a refresh stays in the form');same.close();
+   const next=boot({ls:b.ls});await next.mine();eq([next.run('_ponS.on'),next.run('_ponS.total')],[false,'30'],'the form of a closed tab waits above the list');}
+  {const sh=fs.readFileSync(path.join(ROOT,'js/shared.js'),'utf8'),sw=fs.readFileSync(path.join(ROOT,'sw.js'),'utf8');ok(!/po-suggest|Suggested POs/.test(sh),'one entry in the menu, no page of its own for the suggestions');eq((sh.match(/pageId:'po-create'/g)||[]).length,2,'and one in each of the two phone menus');ok(/'\/js\/po-suggest\.js'/.test(sw),'its file is still kept for offline');}
 
   s.section('source');
   {const src=fs.readFileSync(path.join(ROOT,'js/po-work-core.js'),'utf8')+fs.readFileSync(path.join(ROOT,'js/po-new.js'),'utf8'),css=fs.readFileSync(path.join(ROOT,'css/workbench.css'),'utf8');
