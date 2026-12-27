@@ -410,8 +410,7 @@ function _porTlItem(state,label,lines,actions){
 function _porStageActions(po,key){
   if(po.currentStage!==key)return'';
   const fb=String(po.fbKey||'').replace(/[^A-Za-z0-9_-]/g,'');
-  const st=typeof session!=='undefined'&&session&&Array.isArray(session.stages)?session.stages:[];
-  const canUpdate=st.indexOf(key)>=0;
+  const canUpdate=posMyStages().indexOf(key)>=0;
   const mgr=['owner','manager'].indexOf(_porRole())>=0;
   let a='';
   const nl=typeof poFlow2NotLive==='function'&&poFlow2NotLive(po);

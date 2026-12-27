@@ -46,10 +46,11 @@ async function body(mut){
     K('the receipt is saved (71 of 70)',m.lots().length===5&&m.recon().lotCount===5&&/71 of 70 received/.test(m.txt()));
     K('total chip: "Over by 1 pcs (inside the tolerance): can close as Ready", glyph ▲',/Over by 1 pcs \(inside the tolerance\): can close as Ready/.test(m.txt()));
     K('bundle row #329 shows "Over by 1 pcs" and the size chip says over by 1 pcs',/Over by 1 pcs/.test(m.txt())&&/Size M: over by 1 pcs, 35 of 34 \(flagged, does not block\)/.test(m.txt()));
+    m.who('mustafa');await m.open();   // only a manager closes
     await m.press('Close PO as Ready');
     K('dialog A: Over by 1 pcs, inside the tolerance',/Over by 1 pcs, inside the tolerance/.test(m.txt())&&!!m.btn('Close as Ready'));
     await m.press('Close as Ready');
-    K('Faizan closes it as Ready (no reason needed): recon closed, PO completed, no override row',m.recon().status==='closed'&&m.pos().currentStage==='completed'&&!(m.recon().overrides||[]).some(x=>x.kind==='close_short'));
+    K('Mustafa closes it as Ready (no reason needed): recon closed, PO completed, no override row',m.recon().status==='closed'&&m.pos().currentStage==='completed'&&!(m.recon().overrides||[]).some(x=>x.kind==='close_short'));
   });
   /* 3. over beyond the tolerance: manager with a reason */
   await SEC('beyond',async()=>{const m=boot({mut});await m.open();

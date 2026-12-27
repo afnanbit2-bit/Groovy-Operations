@@ -63,6 +63,8 @@
 - M3 MERGED TO MAIN 21 Dec 2026 (client + po_qc_entries rules block + index + qc-m3 tests, cache v495, on top of main 08d6339). po_qc_entries rules + firestore.indexes.json poId+at were already live/deployed 21 Dec (rules 09:38 UTC). Repo-only change, nothing to publish.
 
 - QC audit safe-fixes PR (branch claude/project-thread-krq7xu, sw v504): _qcLastBy shows PKT; rules-refusal texts say "rules publisher (Afnan's session)"; removed dead qcdDetailRetry/phmReset/_phqcWhen/_phGateOf/_qcdDlgRun kind/shared.js haris clause; M2 comments fixed; qc-dept-receiving "Faizan may close short" mutation retargeted.
+- QC rights change (Ammar, 27 Dec 2026, sw v538, local commit, rules NOT published): shahmeer joins the QC floor (QCD_USERS, _PH_QC_USERS, rules isQcFloor + isQcWorker, isQCWorker list haris+shahmeer, phone bar); every PO close (plain, short, over) is a manager's (qcdClosePlan, PHQC_TRANSITIONS close rows, rules phqcCloseStepOk plain branch needs isProdOpsManager()); canApproveRepeatPP haris -> shahmeer; qcIncharge and SLA owners pp_approval / final_qc -> shahmeer. Not built: Haris-records / Shahmeer-confirms step. Publish order: rules (additive shahmeer) BEFORE code; the plain-close tightening goes AFTER.
+
 ## Next
 - M3 DECIDED (Afnan, go with recommendations): A server-bound stamp (not a second person), B own 24h + managers, D legacy gets no entries, E client at +-5 min, F receive + disp only.
 - M3 deferred: entry types transfer/box/rework/carton_out/close/start; separate LATER release tightening stock_transfers/bstock_items/bstock_cartons (+ change tests/qc-m2.test.js:59; confirm who else writes them; Arfat boxing); sat/server time; rules-emulator-qc.js has 8 stale Haris-refused failures since M2.
@@ -1340,3 +1342,18 @@
 - Files: js/hrm.js (_canCheckPayslips, _payCheckGate, guard in _payMarkPaidTx), js/payroll-individual.js (pindCheck, pindCheckSelected, clear on unapprove/save, Pay selected skip), js/payslip-screen.js, css/main.css (.pind-tag*), index.html ?v=, sw.js v538; portal: stores/payrollWriter.ts, stores/payroll.ts, PayslipDialog.vue, Payroll.vue, data/registry.ts, data/devFixtures.ts, styles/portal.css.
 - Gotcha: portal registry rejects unregistered fields ("field not registered"); the dev owner is afnan, dev manager is mustafa. Rules NOT changed, so the gate is app-side only.
 - Gotcha: older payroll suites run with the gate off (tests/harness.js payCheckGate); new tests turn it on.
+
+## Shahmeer sees what Haris sees (27 Dec 2026, branch claude/project-thread-j45zot, sw v540)
+### Goal
+- Sign-up account shahmeer (worker, stages []) gets Haris's QC reach, nothing outside QC.
+### Decisions
+- Recipe Directory link: `isQCWorker()` (haris, shahmeer) replaces the hard-coded haris test in js/shared.js (sidebar + More sheet).
+- Legacy "Go to stage" gate was `session.stages`: new `posMyStages()` (js/pos.js) = stages plus 'qc' for isQCWorker; used by js/pos.js PO detail, js/po-registry.js `_porStageActions`, My Work in js/embellishments.js.
+- Title: comes from USER_DEFS row, else ROLE_TEMPLATES (js/auth.js); no employee-record link. `_GV_SIGNUP_TITLES` ({shahmeer:'QC Manager'}) feeds `_gvDefFromAccount`; title only, no rights. Haris unchanged.
+### Files touched
+- js/shared.js, js/pos.js, js/po-registry.js, js/embellishments.js, js/auth.js, sw.js, tests/signup-account.test.js, tests/qc-shahmeer-parity.test.js.
+### Gotchas
+- Phone More sheet: a worker has none, so that parity check is null===null; the sidebar check is the real one.
+
+## Job notes row wraps at 360px (27 Dec 2026, sw v541)
+- js/embellishments.js notes row: `flex-wrap:wrap`, input `flex:1 1 160px;min-width:0`. Measured 360/1280, light/dark: no sideways scroll, Send inside the screen. Test: tests/job-notes-row-layout.test.js (source check). Shots: /mnt/project-files/qc-rights-test/shots2/.
