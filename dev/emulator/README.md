@@ -7,6 +7,7 @@ Local only. Nothing here is served, deployed or imported by the app. The app is 
 node dev/emulator/start.js              # Auth :9099 + Firestore :8080 (npx firebase-tools@13.35.1; needs Java; not a repo dependency)
 node dev/emulator/seed.js               # made-up users, 24 POs, 120 activity rows, 16,800 orders (--small skips the orders)
 node dev/emulator/serve.js              # http://localhost:8000/?env=emulator
+node dev/emulator/rules-proof.js        # PASS = the emulator ENFORCES firestore.rules (an unsigned write is refused); fails if it is in allow-everything mode
 node dev/emulator/isolation-proof.js    # PASS = normal load + sign-in made no request to any live address
 node dev/emulator/isolation-proof.js --inject-live   # MUST FAIL: deliberately calls 4 live addresses (all still blocked)
 
@@ -31,5 +32,5 @@ both with password `Zq7!Kv3#Lm9$Local`. All data is invented and marked `fake: t
 `*.googleapis.com`, `firebaseio.com`, identitytoolkit, Cloudinary, Netlify), blocks
 service workers, and resolves no foreign host name at all (`--host-resolver-rules`). `report.liveAttempts` is what a test asserts is empty.
 
-Limits: the emulator runs the repo's real `firestore.rules`, but the seed bypasses them (emulator-only `Bearer owner`). RTDB (attendance)
+Limits: the emulator runs the repo's real `firestore.rules` (start.js copies the file to a temp folder and prints its md5; `rules-proof.js` shows they are enforced; firebase-tools 13.35.1 ignores the rules of a database ARRAY in firebase.json, so the config is one object, and the second database `hrm-db` is not emulated), but the seed bypasses them (emulator-only `Bearer owner`). Another set of ports: `EMU_FS_PORT` / `EMU_AUTH_PORT` for start.js, serve.js and every script. RTDB (attendance)
 is not started: pages that read it show their empty state. Cloudinary images do not load (blocked on purpose).
