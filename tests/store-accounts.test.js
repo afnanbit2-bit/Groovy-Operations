@@ -18,7 +18,7 @@ const harness=require('./harness');
 const {suite,ROOT}=harness;
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 
-const FILES=['js/store.js','js/store-accounts.js'];
+const FILES=['js/store.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/store-accounts.js'];
 const LS={getItem:()=>null,setItem(){},removeItem(){}};
 const OWNER={uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'};
 const RAEES={uid:'u9',u:'raees',name:'Raees',role:'store',email:'raees@groovy.op'};

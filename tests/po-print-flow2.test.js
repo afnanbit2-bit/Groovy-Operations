@@ -57,6 +57,7 @@ async function printPO(e,data){
 const txt=d=>d.log.text.map(t=>t.t);
 const has=(d,t)=>d.log.text.some(x=>x.t===t);
 const find=(d,t)=>d.log.text.find(x=>x.t===t);
+let WITH_CODE=null;   // a page with the barcode and three outside jobs, also drawn by the real jsPDF below
 const digest=d=>md5(J(d.log));
 
 /* ── the app half: the real js/po-print.js with a PO shaped like PO-366 ── */
@@ -73,11 +74,11 @@ async function capture(po,bundles,opts){
     getDocs:async()=>{if(opts.failBundles)throw new Error('read failed');return{docs:bundles.map(b=>({data:()=>b})),metadata:{fromCache:false}};},
     runTransaction:async(db,fn)=>{await fn({get:async()=>({exists:()=>true,data:()=>({printLog:[]})}),update(){}});},
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}}};
-  const a=loadApp({files:['js/shared.js','js/auth.js','js/pos.js','js/po-print.js'],currentPage:'dashboard',globals});
+  const a=loadApp({files:['js/shared.js','js/auth.js','js/production.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/gp-extras.js','js/vendor-pass.js','js/pos.js','js/po-print.js'],currentPage:'dashboard',globals});
   a.run('session='+J({uid:'u1',u:'afnan',name:'Afnan',role:'owner',canPO:true}));
   a.run('globalThis.__toasts=[];showToast=function(m,e){__toasts.push(String(m));};');
   a.run('globalThis.__printed=[];window.__usePrintEngine=true;window.printDocument=async function(o){__printed.push(o);return {ok:true};};');
-  a.run('allPOs='+J([po]));
+  a.run('allPOs='+J([po])+';allPasses='+J(opts.passes||[])+';_posLoadFailed='+J(opts.failed||[])+';');
   await a.run('window.generatePOPdf('+J(po.fbKey)+')');
   return {data:a.run('__printed[0]&&__printed[0].data'),toasts:a.run('__toasts')};
 }
@@ -206,6 +207,22 @@ module.exports=async function(){
     const m=d.log.text.find(t=>t.ink===BLUE&&/^Extraordinarily/.test(t.t));
     s.ok('long master is clipped with an ellipsis to its cell',!!m&&/…$/.test(m.t)&&m.t.length<L.length); }
 
+  s.section('the PO barcode and the outside work');
+  { const J3=[{kind:'printing',vendor:'Asghar Printing'},{kind:'embroidery',vendor:'Nisa Embroidery'},{kind:'sublimation'}];
+    const x=(await capture(PO366({jobs:J3}),BUNDLES366,{passes:[{id:'GP-411',poId:'PO-366',gpType:'garments',gpReason:'process',purpose:'Printing',dest:'Asghar Printing'}]})).data;
+    s.eq('one line per job: job, vendor, gate pass number when made',J(x.cut.outside),J(['Printing · Asghar Printing · GP-411','Embroidery · Nisa Embroidery · gate pass not made yet','Sublimation · Aqib Sublimation · gate pass not made yet']));
+    s.eq('passes that did not load are not called "not made"',(await capture(PO366({jobs:[J3[0]]}),BUNDLES366,{failed:['gatepasses']})).data.cut.outside[0],'Printing · Asghar Printing · gate pass not known (passes did not load)');
+    const g=loadApp({files:['js/gp-extras.js'],currentPage:'x'});g.run(read('assets/vendor/jsbarcode-3.11.6.all.min.js'));g.run('globalThis.JsBarcode=globalThis.JsBarcode||window.JsBarcode');
+    const bars=JSON.parse(g.run("JSON.stringify(gpxBarcodeBars('PO-366'))"));
+    s.ok('the barcode is a CODE128 of the PO number, the same call as the draft sheet',bars.length>60&&/bars:_bscBars\(po\.id\)/.test(read('js/po-new.js'))&&/barcode: _bscBars\(po\.id\)/.test(read('js/po-print.js')));
+    WITH_CODE=Object.assign({},x,{cut:Object.assign({},x.cut,{barcode:bars})});
+    const a=await printPO(e,WITH_CODE),b=await printPO(e,Object.assign({},x,{cut:Object.assign({},x.cut,{outside:[]})}));
+    const code=a.log.rect.filter(r=>r.y===16&&r.h===28);
+    s.eq('every bar is drawn once, on page 1',J([code.length,code.every(r=>r.page===1)]),J([bars.join('').split(/0+/).filter(Boolean).length,true]));
+    s.ok('the lines are printed',has(a,'Outside work: Printing · Asghar Printing · GP-411')&&txt(a).some(t=>/^Outside work: Sublimation/.test(t)));
+    s.eq('same page count as without them',a.log.pages,b.log.pages);
+    s.ok('START DATE stays where it was, below the barcode',find(a,'START DATE:  ').y===find(b,'START DATE:  ').y&&find(a,'START DATE:  ').y-10>=52,String(find(a,'START DATE:  ').y)); }
+
   s.section('legacy and non-flow2: drawn exactly as before');
   const legacyCut={sizes:{S:34,M:15,L:19},bundles:[{no:329,size:'S',units:15},{no:330,size:'S',units:19},{no:331,size:'M',units:15},{no:332,size:'L',units:19}],by:'Kashif',fabricUsed:'61.7 (2 rolls)'};
   const BASE={documentType:'Production Order',documentNumber:'PO-366',id:'PO-366',poNumber:'PO-366',startDate:'',pattern:'',articleName:'Classic Sweatpants',articleCode:'GST084',sizes:'S-M-L',fabricName:'DEEP BLUE FLEECE',fabricCode:'',totalQty:'70',ratio:'',issuedBy:'Afnan',totalWeight:'61.7',avgPerUnit:'907g'};
@@ -244,7 +261,9 @@ module.exports=async function(){
       ['one-size',await mk({cutQty:{M:30},qty:30},[{poId:'PO-366',bundleNumber:1,size:'M',units:30}])],
       ['six-sizes-12-rolls',await mk({cutQty:six,qty:135,fabricConsumed:{qty:120},cutEntry:Object.assign(PO366().cutEntry,{rolls:rolls12})},bl6)],
       ['long-names',await mk({cutMaster:'Extraordinarily Long Cutting Master Name Of Somebody '.repeat(2),name:'OVERSIZED ACID WASH HEAVYWEIGHT GRAPHIC TEE | VINTAGE FADED BLACK | LIMITED WINTER DROP 2027 AND MORE WORDS'})],
-      ['forty-bundles',await mk({cutQty:{S:400},qty:400},Array.from({length:40},(_,i)=>({poId:'PO-366',bundleNumber:200+i,size:'S',units:10})))]];
+      ['forty-bundles',await mk({cutQty:{S:400},qty:400},Array.from({length:40},(_,i)=>({poId:'PO-366',bundleNumber:200+i,size:'S',units:10})))],
+      ['barcode-outside',WITH_CODE],
+      ['barcode-outside-worst',await (async()=>{const w=await mk({cutQty:six,qty:135,cutEntry:Object.assign(PO366().cutEntry,{rolls:rolls12})},bl6);w.cut.outside=WITH_CODE.cut.outside.map(t=>t.replace('Nisa','A very long vendor name that does not fit on one line of'));w.cut.barcode=WITH_CODE.cut.barcode;return w;})()]];
     for(const [name,data] of cases){
       const x=await real(name,data);
       s.ok('real jsPDF: '+name+' -> '+x.pages+' page(s), at most 2',x.pages<=2);

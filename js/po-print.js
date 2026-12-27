@@ -95,6 +95,15 @@ window.poPrintFlow2Extras = function (po) {
   };
 };
 
+/* One line for each outside job of the PO: job, vendor, gate pass number. */
+function poPrintOutside(po) {
+  const known = _gppPassState().ok;
+  return vgpJobs(po).map(function (j) {
+    const p = vgpPassOf(po, j.kind, allPasses);
+    return j.label + ' \u00b7 ' + String(p ? p.dest : j.vendor).slice(0, 36) + ' \u00b7 ' + (p ? p.id : 'gate pass ' + (known ? 'not made yet' : 'not known (passes did not load)'));
+  });
+}
+
 window.poPrintButtonHTML = function (po, cancelled) {
   const k = _poPrintEsc(po.fbKey);
   const gate = window.poPrintGate(po);
@@ -179,7 +188,7 @@ window.poPrintRun = async function (po, data) {
     };
     if (po.flow === 2) {
       const x = window.poPrintFlow2Extras(po);
-      Object.assign(d.cut, x.cut);
+      Object.assign(d.cut, x.cut, { barcode: _bscBars(po.id), outside: poPrintOutside(po) });
       if (x.fabricCode) { d.fabricCode = x.fabricCode; d.fabricCodeDerived = true; }
     }
     stage = 'after-cut';

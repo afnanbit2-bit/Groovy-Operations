@@ -2687,7 +2687,8 @@ function _poF2Data(c, bl, sizes) {
     master: String(c.master || ''), cutDay: String(c.cutDay || ''), gpId: String(c.gpId || ''),
     variance: variance, weightText: String(c.weightText || ''), unit: String(c.unit || ''),
     rolls: rolls, rollTotal: num(c.rollTotal), tableRows: bl.length ? tableRows : null,
-    tableTotal: tableRows.reduce(function (a, r) { return a + r.total; }, 0)
+    tableTotal: tableRows.reduce(function (a, r) { return a + r.total; }, 0),
+    barcode: Array.isArray(c.barcode) ? c.barcode : [], outside: Array.isArray(c.outside) ? c.outside.map(String) : []
   };
 }
 function _poF2DayText(d) {
@@ -2737,6 +2738,13 @@ function _renderPO(doc, data) {
   if (cut || data.qtyBasis === 'ordered') {
     _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 9, PRINT_COLORS.text);
     doc.text(cut ? 'ACTUAL CUT QUANTITIES' : 'ORDERED QUANTITIES - BEFORE CUT', R, doc.__groovyY + 8, { align: 'right' });
+  }
+  if (cut && cut.f2 && cut.f2.barcode.length) {   // the PO number, as on the draft sheet: in the free middle of the header, above START DATE, so no block moves
+    const bars = cut.f2.barcode, X = Math.min(1.4, 170 / bars.length), bx = L + (W - bars.length * X) / 2;
+    doc.setFillColor(0, 0, 0);
+    for (let i = 0; i < bars.length;) { if (!bars[i]) { i++; continue; } let j = i; while (j < bars.length && bars[j]) j++; doc.rect(bx + i * X, 16, (j - i) * X, 28, 'F'); i = j; }
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, PRINT_COLORS.text);
+    doc.text(String(data.documentNumber || data.id || ''), L + W / 2, 52, { align: 'center' });
   }
   const y0 = doc.__groovyY + 16;
 
@@ -2872,7 +2880,8 @@ function _renderPO(doc, data) {
     const extra = [];
     if (cut.bundleNote) wrap(cut.bundleNote, leftW, 8, 'normal').forEach(function (ln) { extra.push(ln); });
     if (cut.fabricNote) wrap(cut.fabricNote, leftW, 8, 'normal').forEach(function (ln) { extra.push(ln); });
-    const leftRows = shown.concat(extra);
+    const outside = f2.outside.map(function (t) { return fitTxt('Outside work: ' + t, leftW, 8, 'bold'); });
+    const leftRows = outside.concat(shown, extra);
     const MAXR = 8, rr = rolls.slice(0, MAXR), hidden = rolls.length - rr.length;
     const rh = 11.5;
     const rollRows = hasRolls ? rr.length + 2 + (hidden > 0 ? 1 : 0) : 0;   // head + rolls + (more) + total
@@ -2916,7 +2925,10 @@ function _renderPO(doc, data) {
         });
         yy += stripH + 8;
         _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, PRINT_COLORS.text);
-        leftRows.forEach(function (t, i) { doc.text(String(t), L + 4, yy + 8 + i * 10.5); });
+        leftRows.forEach(function (t, i) {
+          if (i < outside.length || i === outside.length && i) _setFont(doc, PRINT_FONTS.bodyRegular, i < outside.length ? 'bold' : 'normal', 8, PRINT_COLORS.text);
+          doc.text(String(t), L + 4, yy + 8 + i * 10.5);
+        });
         if (hasRolls) {
           const rx = L + W - rollW, c1 = rollW * 0.64;
           let ry = yy;

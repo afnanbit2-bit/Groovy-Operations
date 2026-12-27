@@ -49,6 +49,7 @@ function app(src,opt){
     updateDoc:async r=>{rec.writes.push('updateDoc '+r.path);},setDoc:async r=>{rec.writes.push('setDoc '+r.path);},addDoc:async()=>{rec.writes.push('addDoc');},deleteDoc:async()=>{rec.writes.push('deleteDoc');},writeBatch:()=>{rec.writes.push('writeBatch');return{set(){},update(){},delete(){},commit:async()=>{}};}};
   const a=loadApp({files:[],currentPage:'dashboard',globals:Object.assign({},api,{Date:FixedDate,localStorage:{getItem:()=>null,setItem(){},removeItem(){}}})});
   [s.shared,s.auth,s.pos].forEach(x=>a.run(x));
+  ['js/production.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/gp-extras.js','js/vendor-pass.js'].forEach(f=>a.run(read(f)));
   if(o.noPrint!==true)a.run(s.print);
   a.run('session='+J({uid:'u1',u:'afnan',name:'Afnan',role:'owner',stages:null}));
   a.ctx.__rec=rec;
@@ -148,7 +149,7 @@ async function checks(src){
     // 16 Dec 2026 (owner-approved): a live flow:2 PO also carries the printed-PO extras (data.cut.flow2, tests/po-print-flow2.test.js).
     // With exactly those keys removed the payload is deep-equal to the legacy after-cut one.
     const liveBase=clone(live);
-    if(liveBase.data&&liveBase.data.cut){['flow2','master','cutDay','gpId','ordered','weightText','rolls','rollTotal','unit','fabricUsed'].forEach(k=>{delete liveBase.data.cut[k];});}
+    if(liveBase.data&&liveBase.data.cut){['flow2','master','cutDay','gpId','ordered','weightText','rolls','rollTotal','unit','fabricUsed','barcode','outside'].forEach(k=>{delete liveBase.data.cut[k];});}
     if(liveBase.data)delete liveBase.data.fabricCodeDerived;
     if(twin&&twin.data&&twin.data.cut)delete twin.data.cut.fabricUsed;
     o['payload: a LIVE flow:2 PO is printed with the same data a legacy after-cut PO with the same numbers gets (deep equal, `flow` leaks nowhere)']=!!live&&!!twin&&J(liveBase)===J(twin)&&J(live).indexOf('"flow"')<0&&live.data.cut&&live.data.cut.sizes&&!live.data.qtyBasis&&live.data.cut.flow2===true;

@@ -1069,7 +1069,21 @@ function _acctVendorPage(){
   else if(_acctVendorTab==='rates')h+=_acctVendorRates(v);
   else h+=_acctVendorAgingTable(v,ag);
   h+=`</div>`;
-  return h;
+  return h+_acctVendorPasses(v);
+}
+// Read only: the gate passes that went to this vendor, from the passes and returns already in memory. No money here.
+const ACCT_PASS_MAX=50;
+function _acctVendorPasses(v){
+  if(!_gpp.parties&&!_gpp.loading&&!_gpp.partiesErr)gppLoad(false).then(()=>{if(_acctVendorId===v._id&&currentPage==='acct-vendor')_acctRerender();});   // the vendor's other names, read once
+  const st=_gppPassState(),am=gpcAliasMap(_gpp.parties||[]).map,key=gpcResolveKey(gpcPartyKey(v.name),am);
+  const all=st.ok&&key?allPasses.filter(p=>gpcPartyOf(p,_gpp.parties||[])===key).sort((a,b)=>(b.ts||0)-(a.ts||0)):[];
+  const row=p=>{
+    const s=_gpBackState(p,_gpReturnedSoFar(p.id)),u=_acctEsc(_gpUnitLabel(p)),dead=p.voided||p.cancelled,out=dead||!p.expectReturn?0:Math.max(0,s.outstanding);
+    return `<tr${dead?' style="opacity:.6"':''}><td><b>${_acctEsc(p.id)}</b>${dead?' <span class="acct-chip">removed</span>':''}</td><td>${_acctEsc(p.date||'')}</td><td>${_acctEsc(p.poId||'-')}</td><td>${_acctEsc(p.purpose||'-')}</td><td class="num">${s.sent} ${u}</td><td class="num">${s.back}</td><td class="num"><b>${out}</b></td><td>${_gppSizes(p).replace(/^ · /,'')||'-'}</td></tr>`;
+  };
+  return `<div class="card" style="padding:0;overflow:hidden"><div style="padding:14px 16px;font-weight:700">Gate passes${all.length?` (${all.length})`:''}</div>${!st.ok?`<div class="empty" role="alert">${_acctEsc(st.why)}</div>`
+    :!all.length?`<div class="empty">No gate passes for ${_acctEsc(v.name)} yet.</div>`
+    :`<div class="acct-table-wrap"><table class="acct-table"><thead><tr><th>Gate pass</th><th>Date</th><th>PO</th><th>Job</th><th class="num">Sent</th><th class="num">Back</th><th class="num">Still out</th><th>Pieces by size</th></tr></thead><tbody>${all.slice(0,ACCT_PASS_MAX).map(row).join('')}</tbody></table></div>${all.length>ACCT_PASS_MAX?`<div class="empty">The newest ${ACCT_PASS_MAX} are shown.</div>`:''}`}</div>`;
 }
 window.acctVendorTab=function(t){_acctVendorTab=t;_acctRerender();};
 window.acctVendorRange=function(k,v){_acctVendorRange[k]=v;_acctRerender();};
