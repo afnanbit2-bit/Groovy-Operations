@@ -416,7 +416,8 @@ async function runRollup(opts) {
   let prev = null;
   try { const s = await metaRef.get(); prev = s.exists ? s.data() : null; } catch (e) { prev = null; }
   let mode = opts.mode === 'full' ? 'full' : 'nightly', upgraded = false;
-  if (mode === 'nightly' && (!prev || prev.version !== ROLLUP_VERSION || prev.state === 'failed' || !prev.coverage_from)) { mode = 'full'; upgraded = true; }
+  // A previous 'failed' state alone never forces a full rebuild: after a quota failure that would re-read everything and fail again every night.
+  if (mode === 'nightly' && (!prev || prev.version !== ROLLUP_VERSION || !prev.coverage_from)) { mode = 'full'; upgraded = true; }
   let windowFrom = mode === 'full' ? '0000-01-01' : dayStr(dayNum(today) - (TRAILING_DAYS - 1));
   let readFrom = mode === 'full' ? windowFrom : dayStr(dayNum(windowFrom) - BUFFER_DAYS);
   const base = { version: ROLLUP_VERSION, mode, upgraded_to_full: upgraded, triggered_by: opts.triggeredBy || 'schedule', started_at: nowIso, window: { from: mode === 'full' ? null : windowFrom, to: today } };

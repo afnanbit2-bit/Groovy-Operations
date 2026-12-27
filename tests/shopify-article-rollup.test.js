@@ -243,6 +243,22 @@ module.exports=async function(){
   s.ok('the summary is identical',J(before['shopify_article_summary/all'])===J(D['shopify_article_summary/all']));
   s.eq('coverage_from is carried, not recomputed from the window',rep2.coverage_from,'2026-09-25');
 
+  s.section('a previous failure (quota) does not force a full rebuild: no death spiral');
+  {
+    const M='shopify_rollup_meta/status';
+    const good=clone(D[M]);
+    D[M]=Object.assign(clone(good),{state:'failed',error:'8 RESOURCE_EXHAUSTED: Quota exceeded.'});
+    const rf=await R.runRollup({db,nowMs:NOW});
+    s.eq('failed + valid coverage_from + current version: nightly, not upgraded',J([rf.mode,rf.upgraded_to_full,rf.state]),J(['nightly',false,'done']));
+    s.eq('coverage_from is kept',rf.coverage_from,good.coverage_from);
+    D[M]=Object.assign(clone(good),{state:'failed',error:'x',coverage_from:null});
+    const rn=await R.runRollup({db,nowMs:NOW});
+    s.eq('failed and no coverage_from: still a full rebuild',J([rn.mode,rn.upgraded_to_full]),J(['full',true]));
+    D[M]=Object.assign(clone(good),{state:'failed',error:'x',version:0});
+    const rv=await R.runRollup({db,nowMs:NOW});
+    s.eq('failed and an old version: still a full rebuild',J([rv.mode,rv.upgraded_to_full]),J(['full',true]));
+  }
+
   s.section('a status change inside the window is picked up, and only that article is rewritten');
   const lines2=clone(LINES);lines2[0].financial_status='refunded';           // GST001-S 2 units, 25 Sep
   Object.keys(D).filter(k=>/shopify_line_items/.test(k)).forEach(k=>delete D[k]);
