@@ -66,7 +66,7 @@ module.exports=async function(){
     s.ok('bundling: 3 damaged (M 2, L 1) · 2.5%',/3 damaged \(M 2, L 1\) · 2.5%/.test(first));
     s.ok('before the read: "reading bundles…"',/reading bundles…/.test(loading));
     s.ok('Final QC: received 55 of 119',/received 55 of 119/.test(first));
-    s.ok('sizes: received S 20, M 35',/<th scope="row">Received<\/th><td>0<\/td><td>20<\/td><td>35<\/td><td>0<\/td><td>0<\/td><td>0<\/td><td class="por-tot">55<\/td>/.test(after),after.slice(after.indexOf('Received'),after.indexOf('Received')+120));
+    s.ok('sizes: QC received S 20, M 35',/<th scope="row">QC received<\/th><td>0<\/td><td>20<\/td><td>35<\/td><td>0<\/td><td>0<\/td><td>0<\/td><td class="por-tot">55<\/td>/.test(after),after.slice(after.indexOf('QC received'),after.indexOf('QC received')+120));
   }
   {
     const {after}=await open({getDocs:async()=>{throw Object.assign(new Error('Missing or insufficient permissions'),{code:'permission-denied'});}});

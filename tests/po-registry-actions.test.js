@@ -60,12 +60,12 @@ module.exports=async function(){
     a.run('window.porDo("print","PO-101");window.porDo("release","PO-102");window.porDo("cancel","PO-101");window.porDo("marks","PO-101");');
     s.eq('each action calls the existing function',J(a.run('__calls')),J(['print:PO-101','release:PO-102','cancel:PO-101','open:PO-101']));
     s.ok('Marks opens the detail with the marks panel wanted',a.run('_porMarksWant')==='PO-101');
-    a.run('window.porActs("PO-101")');
+    a.run('_porState.tab="old";window.porActs("PO-101")');
     const h=a.el('por-list').innerHTML;
-    s.ok('⋯ opens the action strip under its row, a labelled group',/aria-expanded="true" aria-label="Actions for PO-101"/.test(h)&&/<div class="por-acts" role="group" aria-label="Actions for PO-101">/.test(h));
+    s.ok('⋯ opens the action strip under its row, a labelled group',/aria-expanded="true" aria-label="More for PO-101"/.test(h)&&/<div class="por-acts" role="group" aria-label="Actions for PO-101">/.test(h));
     s.ok('the actions carry the PO in an attribute, never in script text',!/porDo\('[a-z]+','PO-/.test(h)&&/data-act="cancel"/.test(h));
-    const r=app('uzaib').run('renderRegistry()');
-    s.ok('every row still offers Print to the floor (the ⋯ is drawn)',/class="por-kebab"/.test(r));
+    const r=app('uzaib').run('_poRegTab="old";renderRegistry()');
+    s.ok('every row still offers Print to the floor (the ⋯ is drawn)',(r.match(/por-kebab"/g)||[]).length===3);
   }
   s.section('the marks panel on the detail (js/ph-mod-marks.js, stubbed)');
   {

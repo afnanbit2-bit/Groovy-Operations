@@ -3,8 +3,9 @@
 
    No DOM, no Firestore, no session and no clock unless a caller passes `now`. A guarded module.exports at the foot
    lets node require it. Every decision the PO Registry screen (js/po-registry.js) draws lives here ONCE: which
-   stage a PO is at, how far along it is, how old it is, why it needs attention, which saved view it belongs to,
-   how a search matches, how the list sorts and groups. The screen arranges these answers and decides nothing.
+   MILE a PO is in, since when and who said so, is it stuck, is it Live or Old (all in "the miles" below); why it needs
+   attention, which saved view of the Old tab it belongs to, how a search matches, how the list sorts and groups.
+   The screen arranges these answers and decides nothing.
 
    It REUSES ph-core when loaded (phPoKey, phStageOf, phMs, phDay, phSeasonOf, phDelayGap) through `typeof`, and
    carries a small copy of the id and stage rules so it still answers when ph-core is absent (node, a parse failure).
@@ -20,14 +21,13 @@ const POR_REAL_STAGES=Object.freeze(['cutting','bundling','stitching','printing'
 const POR_STAGE_LABELS=Object.freeze({reserved:'Reserved',cutting:'Cutting',bundling:'Bundling',stitching:'Stitching',printing:'Printing',
   washing:'Washing',qc:'Final QC',completed:'Completed',cancelled:'Cancelled',unknown:'Stage not recognised'});
 const POR_VIEWS=Object.freeze([
-  {id:'active',label:'Active'},
+  {id:'active',label:'Not finished'},
   {id:'attention',label:'Needs attention'},
   {id:'cutting',label:'Cutting floor'},
   {id:'finishing',label:'Finishing'},
   {id:'done',label:'Done'},
   {id:'cancelled',label:'Cancelled'},
-  {id:'all',label:'All'},
-  {id:'stale_drafts',label:'Drafts waiting over a week',info:true}
+  {id:'all',label:'All'}
 ]);
 const POR_SORTS=Object.freeze([
   {id:'age',label:'Oldest at this stage'},
@@ -58,7 +58,6 @@ const POR_NEEDS=Object.freeze([
   {id:'over_gate',label:'cut outside the gate'},
   {id:'no_photo',label:'no photo'}
 ]);
-const POR_STEPS=Object.freeze(['created','released','fabric','cut','bundled','stitched','qc']);
 const POR_SIZES=Object.freeze(['XS','S','M','L','XL','2XL']);
 const _POR_DAY_MS=86400000,_POR_PKT_MS=5*3600000;
 
@@ -266,30 +265,12 @@ function porFacts(po,idx,o){
     po:P
   };
   if(porIsV2(P)){
-    // flow:2 only: the state, and the words that replace the stage words ("Draft", "In progress", "Live · Bundling")
+    // flow:2 only: the state, and the words that replace the stage words ("Draft", "In progress", "Live")
     const fl=porFlowFacts(P,side,X,O,!!(mark&&mark.hold));
     R.flow=fl;
-    R.stageLabel=fl.state==='draft'?'Draft':fl.state==='in_progress'?'In progress':fl.state==='live'?'Live · '+porStageLabel(stage,P):R.stageLabel;
+    R.stageLabel=fl.state==='draft'?'Draft':fl.state==='in_progress'?'In progress':fl.state==='live'?'Live':R.stageLabel;   // where it is after the cut: porMile, never the stage
   }
   return R;
-}
-
-/* ── progress: 7 steps ───────────────────────────────────────────────── */
-function porProgress(f){
-  const F=_porObj(f)?f:{};
-  const st=F.stage,si=POR_REAL_STAGES.indexOf(st);
-  const done=st==='completed';
-  const past=function(s){const k=POR_REAL_STAGES.indexOf(s);return done||(si>k&&k>=0);};
-  const steps=[
-    {id:'created',done:F.createdMs!=null},
-    {id:'released',done:st!=='reserved'&&(F.releaseMs!=null||si>=0||done)},
-    {id:'fabric',done:(F.fabric&&F.fabric.state==='issued')||past('cutting')},
-    {id:'cut',done:F.cut!=null||past('cutting')},
-    {id:'bundled',done:past('bundling')},
-    {id:'stitched',done:past('stitching')},
-    {id:'qc',done:done}
-  ];
-  return{done:steps.filter(function(s){return s.done;}).length,of:steps.length,steps:steps};
 }
 
 /* ── age, with honest words ──────────────────────────────────────────── */
@@ -370,7 +351,6 @@ function porViewOf(view,f){
   if(view==='done')return st==='completed';
   if(view==='cancelled')return st==='cancelled';
   if(view==='all')return true;
-  if(view==='stale_drafts')return!!(f&&f.flow&&f.flow.state==='draft'&&f.flow.stale);   // information only: never a "need"
   return false;
 }
 
@@ -379,7 +359,7 @@ function _porFold(s){return _porStr(s).toLowerCase().replace(/\s+/g,' ').trim();
 function porMatches(f,q){
   const words=_porFold(q).split(' ').filter(Boolean);
   if(!words.length)return true;
-  const hay=[f.id,f.code,f.name,f.fabricName,f.creator].map(_porFold).join(' \u0001 ');
+  const hay=[f.id,f.code,f.name,f.po&&f.po.colour,f.fabricName,f.creator].map(_porFold).join(' \u0001 ');
   const k=f.key||'';
   return words.every(function(w){
     if(hay.indexOf(w)>=0)return true;
@@ -411,11 +391,7 @@ function porSort(list,by){
 }
 const _POR_MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function porGroupKey(f,by){
-  if(by==='stage'){
-    if(f.flow&&f.flow.state==='draft')return{key:'draft',label:'Draft'};
-    if(f.flow&&f.flow.state==='in_progress')return{key:'in_progress',label:'In progress'};
-    return{key:f.stage||'unknown',label:f.stage==='reserved'?'Reserved (legacy)':porStageLabel(f.stage)};
-  }
+  if(by==='stage')return{key:f.stage||'unknown',label:f.stage==='reserved'?'Reserved (legacy)':porStageLabel(f.stage)};
   if(by==='article')return f.code?{key:'a:'+f.code,label:f.code}:{key:'a:',label:'No article code'};
   if(by==='season')return f.season&&f.season.key?{key:'s:'+f.season.key,label:f.season.label||f.season.key}:{key:'s:',label:'No season'};
   if(by==='month'){const d=f.createdDay;return d?{key:'m:'+d.slice(0,7),label:_POR_MONTHS[+d.slice(5,7)-1]+' '+d.slice(0,4)}:{key:'m:',label:'No date'};}
@@ -427,7 +403,7 @@ function porGroup(rows,by){
   const m=new Map();
   rows.forEach(function(f){const g=porGroupKey(f,by);if(!m.has(g.key))m.set(g.key,{key:g.key,label:g.label,rows:[]});m.get(g.key).rows.push(f);});
   let groups=Array.from(m.values());
-  const order=['in_progress','draft','cutting','bundling','stitching','printing','washing','qc','unknown','completed','reserved','cancelled'];
+  const order=['cutting','bundling','stitching','printing','washing','qc','unknown','completed','reserved','cancelled'];
   groups.sort(function(a,b){
     if(by==='stage')return order.indexOf(a.key)-order.indexOf(b.key);
     const ae=/:$/.test(a.key),be=/:$/.test(b.key);
@@ -439,30 +415,121 @@ function porGroup(rows,by){
 }
 function _porTotal(rows){let t=0;rows.forEach(function(f){if(typeof f.ordered==='number')t+=f.ordered;});return t;}
 
-/* ── the model ───────────────────────────────────────────────────────── */
-// pos: the PO documents. idx: porIndex(). o: {now, noFabricDays, stuckDays}. -> {rows, counts:{view:n}, total, junkPasses}
-function porModel(pos,idx,o){
-  const O=_porObj(o)?o:{};
-  const rows=(Array.isArray(pos)?pos:[]).filter(_porObj).map(function(po){
-    const f=porFacts(po,idx,O);
-    f.progress=porProgress(f);
-    f.age=porAge(f,O.now);
-    f.delay=porDelay(f,O);
-    f.needs=porNeeds(f,O);
-    return f;
-  });
-  const counts={};
-  POR_VIEWS.forEach(function(v){
-    const n=rows.filter(function(f){return porViewOf(v.id,f);}).length;
-    if(v.info&&n===0)return;               // an informational view (flow:2 only) is counted only when something is in it: a legacy book keeps the counts it always had
-    counts[v.id]=n;
-  });
-  return{rows:rows,counts:counts,total:rows.length,junkPasses:_porObj(idx)&&Array.isArray(idx.junkPasses)?idx.junkPasses.length:0};
+/* ── the miles: where a PO is ────────────────────────────────────────────
+   Printing, embroidery, stitching and garment dye write nothing on a PO by themselves, and making a PO live puts its currentStage straight
+   to 'qc'. So currentStage says nothing about the place after the cut. The place is: the cut, then the LATEST record of QC (receiving
+   started, or pieces counted) or of a person (po.moves, written by js/po-track.js). No record after the cut = "Cut, place not told". */
+const POR_MILES=Object.freeze([['draft','Draft'],['cutting','Cutting'],['cut','Cut, place not told'],['either','Printing or embroidery'],['printing','Printing'],
+  ['embroidery','Embroidery'],['stitching','Stitching'],['dye','Garment dye'],['qc','QC'],['done','Finished']].map(m=>Object.freeze({id:m[0],label:m[1]})));   // in chain order. 'either' is never a place, only a step to come
+const POR_MOVE_TO=Object.freeze(['printing','embroidery','stitching','dye','qc','done']);
+const POR_STUCK=Object.freeze({mile:4,dye:10,draft:7});   // days in one mile. A draft is "waiting", not stuck
+const POR_OLD_FROM='2026-12-13';                         // an old-style PO with a fabric pass, a cut or a receipt since this day is Live. One fixed day: nothing drops out by itself
+const _POR_STAGE_MILE=Object.freeze({stitching:'stitching',printing:'printing',washing:'dye'});   // old-style POs only
+const _porAt=id=>POR_MILES.findIndex(m=>m.id===id);
+function porMileLabel(id){const i=_porAt(id);return i>=0?POR_MILES[i].label:id==='cancelled'?'Cancelled':'Not clear';}
+function _porMin0(n){return n===null?null:Math.max(0,n);}
+// What was recorded about the place after the cut, in the order it was RECORDED (`at`); `sinceMs` is the day it is about.
+function porEvents(po){
+  const P=_porObj(po)?po:{},rec=(Array.isArray(P.packingReceipts)?P.packingReceipts:[]).filter(_porObj),gone=rec.map(e=>e.voidOf).filter(Boolean);
+  const qc=rec.filter(e=>_porWhole(e.qty)>0&&gone.indexOf(e.receiptId)<0).map(e=>({at:porMs(e.ts),by:_porStr(e.by)}));
+  if(porMs(P.qcStartedAt)!==null)qc.unshift({at:porMs(P.qcStartedAt),by:_porStr(P.qcStartedBy)});
+  return qc.map(e=>({id:'qc',how:'qc',at:e.at||0,sinceMs:e.at,by:e.by}))
+    .concat((Array.isArray(P.moves)?P.moves:[]).filter(m=>_porObj(m)&&POR_MOVE_TO.indexOf(m.to)>=0).map(m=>({id:m.to,how:'move',at:porMs(m.at)||0,sinceMs:porMs(m.day)!==null?porMs(m.day):porMs(m.at),by:_porStr(m.byName||m.by)})))
+    .sort((a,b)=>a.at-b.at);
 }
-// One list: view, then search, then sort. -> rows (cancelled last in 'all').
+// Every place the PO has been, oldest first: [{id,sinceMs,by,how}]. The last one is where it is now.
+function porVisits(f){
+  const P=f.po,fl=f.flow?f.flow.state:null,i=POR_REAL_STAGES.indexOf(f.stage),ev=porEvents(P);
+  const cut=f.cutMs!==null||fl==='live'||i>0||f.stage==='completed',started=cut||fl==='in_progress'||(fl?!!P.entryStartedAt:i===0||f.releaseMs!==null);
+  const out=[{id:'draft',sinceMs:f.createdMs,by:f.creator,how:'created'}];
+  if(started){
+    const given=f.fabric.passes?f.fabric.passes.filter(g=>!g.voided).map(_porPassMs).filter(ms=>ms!==null):null;
+    const entry=porMs(P.entryStartedAt);
+    out.push({id:'cutting',by:'',how:fl?'entry':given&&given.length?'fabric':'release',
+      sinceMs:fl?(entry!==null?entry:f.flow.startMs!=null?f.flow.startMs:f.releaseMs):given===null?null:given.length?Math.max.apply(null,given):f.releaseMs});
+  }
+  if(cut)out.push({id:'cut',sinceMs:f.cutMs!==null?f.cutMs:f.enteredMs,by:_porStr(P.cutBy),how:'cut'});
+  if(!fl&&_POR_STAGE_MILE[f.stage])out.push({id:_POR_STAGE_MILE[f.stage],sinceMs:f.enteredMs,by:'',how:'stage'});
+  if(!ev.length&&(fl==='unknown'||f.stage==='unknown'))out.push({id:'unknown',sinceMs:null,by:'',how:''});
+  if(f.stage==='completed')ev.push({id:'done',how:'closed',sinceMs:f.completedMs!==null?f.completedMs:porMs(P.qcReconClosedAt),by:''});
+  if(f.stage==='cancelled')ev.push({id:'cancelled',how:'',sinceMs:f.cancelled.at,by:f.cancelled.by});
+  ev.forEach(e=>{                                      // the same place again is the same visit: a newer receipt does not restart it, a person's later word corrects its day
+    const l=out[out.length-1];
+    if(l.id!==e.id)out.push({id:e.id,sinceMs:e.sinceMs,by:e.by,how:e.how});
+    else if(e.how==='move')Object.assign(l,{sinceMs:e.sinceMs,by:e.by,how:'move'});
+  });
+  return out;
+}
+// '' | 'stuck' | 'waiting' (a draft). A PO on hold is neither.
+function porStuck(mile,days,held){
+  if(held||typeof days!=='number'||(_porAt(mile)<0)||mile==='done')return'';
+  if(mile==='draft')return days>=POR_STUCK.draft?'waiting':'';
+  return days>=(mile==='dye'?POR_STUCK.dye:POR_STUCK.mile)?'stuck':'';
+}
+// Live = in the chain now. Everything else is in the Old tab.
+function porIsLive(f){
+  if(f.mile.id==='done'||f.mile.id==='cancelled')return false;
+  if(f.flow||f.visits.some(v=>v.how==='move'))return true;
+  return(f.fabric.passes||[]).filter(g=>!g.voided).map(_porPassMs).concat([f.cutMs],porEvents(f.po).map(e=>e.at)).some(ms=>ms!==null&&porDay(ms)>=POR_OLD_FROM);
+}
+// The PO's own track: where it was, where it is, what comes. state: done | now | missed (passed, nobody told) | todo.
+function porSteps(f,now){
+  const j=_porObj(f.po.jobCopies)?f.po.jobCopies:{},V=f.visits,been=V.map(v=>v.id),last=V[V.length-1],ended=last.id==='done'||last.id==='cancelled',out=[];
+  const on={printing:j.printing===true,embroidery:j.embroidery===true,dye:j.washing===true,cut:false};
+  on.either=f.embRequired&&!on.printing&&!on.embroidery&&been.indexOf('printing')<0&&been.indexOf('embroidery')<0;
+  const way=POR_MILES.map(m=>m.id).filter(id=>on[id]!==false);
+  const add=(id,state,v)=>out.push(Object.assign({id:id,label:porMileLabel(id),state:state},v));
+  let at=-1;
+  V.forEach((v,i)=>{
+    const k=_porAt(v.id),end=i<V.length-1?V[i+1].sinceMs:now;
+    way.forEach(id=>{if(_porAt(id)>at&&_porAt(id)<k&&been.indexOf(id)<0)add(id,'missed');});
+    add(v.id,v===last&&!ended?'now':'done',{sinceMs:v.sinceMs,by:v.by,how:v.how,days:v===last?(ended?null:f.days):_porMin0(porDaysBetween(v.sinceMs,end))});
+    at=Math.max(at,k);
+  });
+  if(!ended)way.forEach(id=>{if(_porAt(id)>_porAt(last.id))add(id,'todo');});
+  return out;
+}
+// Stuck first, inside that Urgent, High, Normal, then the longest in its mile.
+function porFirst(a,b){
+  const u=f=>f.priority==='urgent'?0:f.priority==='high'?1:2,d=f=>f.days===null?-1:f.days;
+  return(b.stuck?1:0)-(a.stuck?1:0)||u(a)-u(b)||d(b)-d(a)||(b.num||0)-(a.num||0);
+}
+function porPieces(f){return f.cut!==null?f.cut:f.ordered||0;}
+// Which live POs a tile or a filter shows: '' = all, a mile, or 'stuck' | 'waiting' | 'urgent' | 'hold'.
+function porShows(f,show){return!show||f.mile.id===show||f.stuck===show||(show==='urgent'&&f.priority==='urgent')||(show==='hold'&&f.held);}
+// One line for each mile of the strip. 'Not clear' only when something is in it.
+function porStrip(live){
+  return POR_MILES.map(m=>m.id).filter(id=>id!=='either'&&id!=='done').concat('unknown').map(id=>{
+    const r=live.filter(f=>f.mile.id===id);
+    return{id:id,label:porMileLabel(id),n:r.length,pieces:r.reduce((t,f)=>t+porPieces(f),0),stuck:r.filter(f=>f.stuck==='stuck').length,waiting:r.filter(f=>f.stuck==='waiting').length,longest:r.reduce((t,f)=>Math.max(t,f.days||0),0)};
+  }).filter(m=>m.id!=='unknown'||m.n);
+}
+
+/* ── the model ───────────────────────────────────────────────────────── */
+// Everything the screen shows of one PO. o: {now, noFabricDays, stuckDays, flowSettings}.
+function porFull(po,idx,o){
+  const O=_porObj(o)?o:{},f=porFacts(po,idx,O),fl=typeof poFlowFloor==='function'?poFlowFloor(f.po):{};   // what New PO wrote. A manager's own mark wins
+  f.age=porAge(f,O.now);f.delay=porDelay(f,O);f.needs=porNeeds(f,O);
+  f.held=!!f.mark.hold;f.priority=f.mark.priority||fl.priority||'';
+  f.visits=porVisits(f);
+  const v=f.visits[f.visits.length-1],d=v.sinceMs===null||O.now==null?null:porDaysBetween(v.sinceMs,O.now);
+  f.mile=Object.assign({label:porMileLabel(v.id)},v);
+  f.days=d===null||d<0?null:d;                         // a day after today (a clock behind) gives no number, never a wrong one
+  f.stuck=porStuck(v.id,f.days,f.held);
+  f.live=porIsLive(f);
+  f.place=f.flow||f.live||v.how==='move'?f.mile.label:f.stageLabel;   // an old PO nobody follows keeps the words it always had
+  return f;
+}
+// pos: the PO documents. idx: porIndex(). -> {rows, live (in order), old, counts (of old):{view:n}, total, junkPasses}
+function porModel(pos,idx,o){
+  const rows=(Array.isArray(pos)?pos:[]).filter(_porObj).map(po=>porFull(po,idx,o)),old=rows.filter(f=>!f.live),counts={};
+  POR_VIEWS.forEach(v=>{counts[v.id]=old.filter(f=>porViewOf(v.id,f)).length;});
+  return{rows:rows,live:rows.filter(f=>f.live).sort(porFirst),old:old,counts:counts,total:rows.length,junkPasses:_porObj(idx)&&Array.isArray(idx.junkPasses)?idx.junkPasses.length:0};
+}
+// The Old list: view, then search, then sort. -> rows (cancelled last in 'all').
 function porSelect(model,s){
   const S=_porObj(s)?s:{};
-  let rows=(model&&model.rows||[]).filter(function(f){return porViewOf(S.view||'active',f)&&porMatches(f,S.q||'');});
+  let rows=(model&&model.old||[]).filter(function(f){return porViewOf(S.view||'active',f)&&porMatches(f,S.q||'');});
   rows=porSort(rows,S.sort||'age');
   if((S.view||'active')==='all')rows=rows.filter(function(f){return f.stage!=='cancelled';}).concat(rows.filter(function(f){return f.stage==='cancelled';}));
   return rows;
@@ -475,8 +542,8 @@ function porSizeTable(po,bundles){
   [P.sizes,P.cutQty].forEach(function(m){if(_porObj(m))Object.keys(m).forEach(function(k){if(POR_SIZES.indexOf(k)<0&&extra.indexOf(k)<0)extra.push(k);});});
   const sizes=POR_SIZES.concat(extra);
   const cutOk=porMs(P.cutAt)!==null&&_porObj(P.cutQty);
-  const recv={};let anyRecv=false;
-  (Array.isArray(P.packingReceipts)?P.packingReceipts:[]).forEach(function(e){if(e&&e.size){const n=_porWhole(e.qty);if(n!==null){recv[e.size]=(recv[e.size]||0)+n;anyRecv=true;}}});
+  const perSize=function(l){const r={};let any=false;(Array.isArray(l)?l:[]).forEach(function(e){if(e&&e.size){const n=_porWhole(e.qty);if(n!==null){r[e.size]=(r[e.size]||0)+n;any=true;}}});return any?r:null;};
+  const recv=perSize(P.packingReceipts),sent=perSize(P.stockTransfers);
   const B=Array.isArray(bundles)?bundles:null;
   const row=function(fn){const r={};let t=0,any=false;sizes.forEach(function(sz){const v=fn(sz);r[sz]=v;if(typeof v==='number'){t+=v;any=true;}});r.total=any?t:null;return r;};
   return{
@@ -485,10 +552,12 @@ function porSizeTable(po,bundles){
     cut:cutOk?row(function(sz){const n=_porWhole(P.cutQty[sz]);return n===null?0:n;}):null,
     bundles:B?row(function(sz){return B.filter(function(b){return b&&b.size===sz;}).length;}):null,
     stitched:B?row(function(sz){return B.filter(function(b){return b&&b.size===sz&&b.stitchingDone===true;}).reduce(function(a,b){const n=_porWhole(b.units);return a+(n===null?0:n);},0);}):null,
-    received:anyRecv?row(function(sz){return recv[sz]||0;}):null
+    received:recv?row(function(sz){return recv[sz]||0;}):null,
+    sent:sent?row(function(sz){return sent[sz]||0;}):null
   };
 }
 
-if(typeof module!=='undefined'&&module.exports)module.exports={porIsV2,porFlowFacts,POR_REAL_STAGES,POR_VIEWS,POR_SORTS,POR_GROUPS,POR_DEFAULTS,POR_NEEDS,POR_STEPS,POR_SIZES,
-  porKey,porStageOf,porDye,porStageLabel,porMs,porDay,porDaysBetween,porIndex,porIndexCached,porFacts,porProgress,porAge,porDelay,porNeeds,porNeedLabel,
+if(typeof module!=='undefined'&&module.exports)module.exports={porIsV2,porFlowFacts,POR_REAL_STAGES,POR_VIEWS,POR_SORTS,POR_GROUPS,POR_DEFAULTS,POR_NEEDS,POR_SIZES,
+  POR_MILES,POR_MOVE_TO,POR_STUCK,POR_OLD_FROM,porMileLabel,porEvents,porVisits,porStuck,porIsLive,porSteps,porFirst,porPieces,porShows,porStrip,porFull,
+  porKey,porStageOf,porDye,porStageLabel,porMs,porDay,porDaysBetween,porIndex,porIndexCached,porFacts,porAge,porDelay,porNeeds,porNeedLabel,
   porViewOf,porMatches,porSort,porGroup,porGroupKey,porModel,porSelect,porSizeTable,_porKeyOwn,_porStageOwn,_porMsOwn,_porDayOwn};

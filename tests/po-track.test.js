@@ -1,0 +1,114 @@
+/* js/po-track.js: "Where is it now?" The writer potSave against an in-memory Firestore with optimistic transactions (tests/po-entry-fs.js), with the real
+   js/por-core.js, js/po-flow.js, js/ph-write.js. What it holds: one transaction per PO, only `moves` changes on the PO, one history row beside it, nothing lost, nothing
+   written twice, and a refusal always says why. Made-up POs. Logic only: the live rules are checked by reading firestore.rules here, not by a real Firestore. */
+'use strict';
+const fs=require('fs');
+const path=require('path');
+const {loadApp,suite,ROOT}=require('./harness');
+const {makeFs,clone}=require('./po-entry-fs');
+const J=JSON.stringify,read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
+const FILES=['js/shared.js','js/ph-core.js','js/por-core.js','js/po-flow.js','js/ph-write.js','js/po-track.js','js/po-registry.js'];
+const at=(d,h)=>Date.parse('2026-12-'+String(d).padStart(2,'0')+'T'+(h||'11')+':00:00+05:00'),NOW=at(27,'14');
+const cut=(id,o)=>Object.assign({id:id,name:'Tee <b>'+id+'</b>',code:'GT1',flow:2,ts:at(10),createdAt:'2026-12-10',createdBy:'Afnan',qty:100,sizes:{M:100},poStatus:'in_production',currentStage:'qc',entryStartedAt:at(12),
+  cutAt:new Date(at(20)).toISOString(),cutQty:{M:98},stages:{cutting:{done:true,doneAt:'x'}},notes:'keep me',bundleIds:['B-1']},o);
+const POS=[cut('PO-801'),cut('PO-802'),cut('PO-803',{moves:[{to:'printing',day:'2026-12-22',at:at(22),by:'ammar',byName:'Ammar'}]}),
+  cut('PO-804',{poStatus:'reserved',currentStage:null,cutAt:null,cutQty:null,stages:{}}),cut('PO-805',{poStatus:'cancelled',cancelledAt:'2026-12-21T06:00:00.000Z'}),
+  cut('PO-806',{currentStage:'completed',poStatus:'complete'}),
+  {id:'PO-807',name:'Old one',ts:at(1),createdAt:'2026-10-01',poStatus:'in_production',currentStage:'cutting',releasedAt:'2026-10-02T06:00:00.000Z',qty:50,sizes:{M:50}}];
+
+function boot(o){
+  const opt=o||{},f=makeFs(),toasts=[];
+  const a=loadApp({files:[],currentPage:'po-registry',globals:Object.assign({},f.api,{logActivity:async()=>{},navigator:opt.nav||{onLine:true},_gpEsc:s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')})});
+  FILES.forEach(x=>a.run(opt.src&&opt.src[x]||read(x)));
+  a.ctx.__toast=m=>toasts.push(m);a.run('showToast=__toast;session='+J(opt.session||{u:'afnan',name:'Afnan',role:'owner'})+';');
+  POS.forEach(p=>f.put('pos/'+p.id,p));
+  a.run('allPOs='+J(POS.map(p=>Object.assign({fbKey:p.id},p)))+';allPasses=[];_posLoadFailed=[];_posLoadAt=1;');
+  const save=(id,to,day,seen,now)=>a.run('potSave('+[id,to,day].map(J).join()+','+J(seen===undefined?null:seen)+','+(now||NOW)+')');
+  const doc=id=>clone(f.store.get('pos/'+id)),hist=id=>f.keys('pos/'+id+'/history/').map(k=>f.store.get(k));
+  return{a,f,save,doc,hist,toasts,held:id=>JSON.parse(a.run('JSON.stringify(allPOs.find(p=>p.id==='+J(id)+'))'))};
+}
+async function checks(src){
+  const out={},R=(k,v)=>{out[k]=v===true;};
+  {const d=boot({src}),before=d.doc('PO-801'),r=await d.save('PO-801','stitching','2026-12-25');
+    const after=d.doc('PO-801'),rest=clone(after);delete rest.moves;
+    R('it is saved, in easy words',r.ok===true&&r.text==='PO-801 is at Stitching');
+    R('only `moves` changes on the PO',J(rest)===J(before)&&after.moves.length===1);
+    R('the word: place, day, time, who',J(after.moves[0])===J({to:'stitching',day:'2026-12-25',at:NOW,by:'afnan',byName:'Afnan'}));
+    const h=d.hist('PO-801')[0]||{};
+    R('one history row in the SAME transaction: from, to, day, who',d.f.st.commits.length===1&&d.f.st.commits[0].length===2&&d.hist('PO-801').length===1&&h.type==='po_moved'&&h.from==='cut'&&h.to==='stitching'&&/afnan/i.test(J(h))&&/2026-12-25/.test(J(h)));
+    R('no write outside the transaction',d.f.st.plain.length===0);
+    R('the list on the screen has it at once',d.held('PO-801').moves.length===1);
+    await d.save('PO-801','qc','2026-12-26',NOW,NOW+5000);
+    R('the next word is added, the first is kept',J(d.doc('PO-801').moves.map(m=>m.to))===J(['stitching','qc'])&&d.hist('PO-801').length===2&&d.hist('PO-801').some(x=>x.from==='stitching'&&x.to==='qc'));
+  }
+  {const d=boot({src});await d.save('PO-801','dye','2026-12-27');const r=await d.save('PO-801','dye','2026-12-27',null,NOW+900);
+    R('pressed twice: saved once, and the second says saved',r.ok===true&&d.doc('PO-801').moves.length===1&&d.hist('PO-801').length===1);}
+  {const d=boot({src}),r=await d.save('PO-803','stitching','2026-12-26',null);
+    R('a screen that is behind is refused, and names the newer word',r.ok===false&&r.code==='stale'&&/Ammar already said Printing, 22 Dec/.test(r.error)&&d.doc('PO-803').moves.length===1&&d.hist('PO-803').length===0);
+    const again=await d.save('PO-803','stitching','2026-12-26',at(22));
+    R('after looking again it saves',again.ok===true&&d.doc('PO-803').moves.length===2);}
+  {const d=boot({src});d.f.st.beforeCommit=()=>{const p=d.doc('PO-801');p.moves=[{to:'printing',day:'2026-12-27',at:NOW-1,by:'mustafa',byName:'Mustafa'}];d.f.put('pos/PO-801',p);};
+    const r=await d.save('PO-801','stitching','2026-12-27');
+    R('two people at the same second: the second is refused, the first is kept',r.code==='stale'&&/Mustafa/.test(r.error)&&d.doc('PO-801').moves.length===1&&d.doc('PO-801').moves[0].by==='mustafa');}
+  {const d=boot({src}),t=[];for(const [id,re] of [['PO-804',/not cut yet/],['PO-805',/cancelled/],['PO-806',/finished/],['PO-899',/not on file/]]){const r=await d.save(id,'qc','2026-12-27');t.push(r.ok===false&&re.test(r.error));}
+    R('a draft, a cancelled, a finished and a missing PO are refused with the reason',t.every(Boolean)&&d.f.st.commits.length===0);}
+  {const d=boot({src}),bad=[['PO-801','qc','2026-12-28',/after today/],['PO-801','qc','2026-12-19',/cut on 20 Dec/],['PO-801','moon','2026-12-27',/Pick a place/],['PO-801','qc','soon',/Pick a day/],['PO-801','cut','2026-12-27',/Pick a place/]],t=[];
+    for(const b of bad){const r=await d.save(b[0],b[1],b[2]);t.push(r.ok===false&&b[3].test(r.error));}
+    R('a future day, a day before the cut, no place, no day: refused, nothing written',t.every(Boolean)&&d.f.st.commits.length===0);}
+  {const d=boot({src,nav:{onLine:false}}),r=await d.save('PO-801','qc','2026-12-27');
+    R('no internet: said, nothing written',r.code==='offline'&&/Nothing was saved/.test(r.error)&&!d.doc('PO-801').moves);
+    const e=boot({src});e.f.st.offline=true;const r2=await e.save('PO-801','qc','2026-12-27');
+    R('the internet goes while saving: a refusal, never "saved"',r2.ok===false&&!!r2.error&&!e.doc('PO-801').moves&&!e.held('PO-801').moves);}
+  {const d=boot({src});d.f.st.rejectPaths=d.f.st.rejectPaths.concat('pos/PO-801');const r=await d.save('PO-801','qc','2026-12-27');
+    R('the rules refuse the PO: no history row either',r.ok===false&&d.hist('PO-801').length===0);}
+  {const d=boot({src}),r=await d.save('PO-803','qc','2026-12-21',at(22),at(21));
+    R('a clock that is behind: the new word still comes last',r.ok===true&&d.doc('PO-803').moves[1].at===at(22)+1&&d.a.run('porFull(allPOs.find(p=>p.id==="PO-803"),porIndex({}),{now:'+NOW+'}).mile.id')==='qc');}
+  {const t=[];for(const u of ['ammar','mustafa']){t.push((await boot({src,session:{u:u,name:u,role:'manager'}}).save('PO-801','qc','2026-12-27')).ok===true);}
+    for(const u of ['arfat','uzaib','faizan','haris']){const d=boot({src,session:{u:u,name:u,role:'manager'}});t.push((await d.save('PO-801','qc','2026-12-27')).code==='forbidden'&&!d.doc('PO-801').moves&&d.a.run('potCan(allPOs[0])')===false);}
+    R('only Afnan, Ammar and Mustafa may say it',t.every(Boolean));}
+  {const d=boot({src}),r=await d.save('PO-807','stitching','2026-12-26');
+    R('an old PO comes back to Live',r.ok===true&&d.a.run('porModel(allPOs,porIndex({}),{now:'+NOW+'}).live.some(f=>f.id==="PO-807")')===true);}
+  {const d=boot({src}),many=Array.from({length:200},(x,i)=>({to:i%2?'qc':'dye',day:'2026-12-21',at:at(21)+i,by:'afnan',byName:'Afnan'}));d.f.put('pos/PO-801',Object.assign(d.doc('PO-801'),{moves:many}));
+    const r=await d.save('PO-801','stitching','2026-12-26',at(21)+199);
+    R('the 200 cap refuses, it never drops an old word',r.ok===false&&/200 times/.test(r.error)&&d.doc('PO-801').moves.length===200);}
+  {const d=boot({src});d.f.st.rejectPaths=['pos/PO-802'];
+    await d.a.run('_pot={ids:["PO-801","PO-802"],seen:{"PO-801":null,"PO-802":null},to:"printing",day:porDay(Date.now()),msg:"",fails:{}};_potGo()');
+    R('several at once: the good one is saved, the other stays on the panel with its reason',d.doc('PO-801').moves.length===1&&!d.doc('PO-802').moves&&J(JSON.parse(d.a.run('JSON.stringify(_pot.ids)')))===J(['PO-802'])&&!!d.a.run('_pot.msg')&&/PO-801 is at Printing/.test(d.toasts.join()));}
+  return out;
+}
+module.exports=async function(){
+  const s=suite('po-track');
+  s.section('the writer');
+  const ck=await checks();Object.keys(ck).forEach(k=>s.ok(k,ck[k]));
+  s.section('the live rules, read from firestore.rules');
+  {
+    const R=read('firestore.rules'),T=read('js/po-track.js');
+    s.ok('nothing in the rules names `moves`: no list there blocks or needs it',!/['"]moves['"]/.test(R));
+    s.ok('the file writes `moves` and a history row, and nothing else',(T.match(/tx\.(update|set|delete)\(/g)||[]).length===2&&/tx\.update\(ref,\{moves:po\.moves\}\)/.test(T)&&!/updateDoc|setDoc|addDoc|deleteDoc/.test(T));
+  }
+  s.section('wiring');
+  {
+    const IX=read('index.html'),SW=read('sw.js');
+    s.ok('loaded once, after ph-write.js',IX.split('/js/po-track.js?v=').length===2&&IX.indexOf('/js/po-track.js?v=')>IX.indexOf('/js/ph-write.js?v='));
+    s.ok('precached once',SW.split("'/js/po-track.js'").length===2);
+  }
+  s.section('each guard undone once: a named check fails');
+  for(const b of [
+    ['a screen that is behind is refused, and names the newer word',"if(last&&last.at!==(seen||null)){","if(false){"],
+    ['pressed twice: saved once, and the second says saved',"if(last.by===a.u&&last.to===to&&last.day===day)return;",""],
+    ['a clock that is behind: the new word still comes last',"at:Math.max(t,ev.length?ev[ev.length-1].at+1:0)","at:t"],
+    ['only Afnan, Ammar and Mustafa may say it',"if(!(typeof poCanCreate==='function'&&poCanCreate(a.u)))","if(false)"],
+    ['a draft, a cancelled, a finished and a missing PO are refused with the reason',"if(st==='cancelled')return'This PO is cancelled.';",""],
+    ['a future day, a day before the cut, no place, no day: refused, nothing written',"if(cut&&day<cut)","if(false)"],
+    ['no internet: said, nothing written',"if(_phOffline())","if(false)"],
+    ['only `moves` changes on the PO',"tx.update(ref,{moves:po.moves})","tx.update(ref,{moves:po.moves,currentStage:to})"],
+    ['one history row in the SAME transaction: from, to, day, who',"tx.set(doc(db,'pos',id,'history',h.id),h.data);",""],
+    ['the 200 cap refuses, it never drops an old word',"if(moves.length>=POT_MAX)","if(false)"]
+  ]){
+    const T=read('js/po-track.js');
+    if(T.indexOf(b[1])<0){s.ok('"'+b[0]+'": the source line is there',false);continue;}
+    let r;try{r=await checks({'js/po-track.js':T.split(b[1]).join(b[2])});}catch(e){r={};}
+    s.ok('undone, "'+b[0]+'" fails',r[b[0]]!==true);
+  }
+  return s;
+};

@@ -148,9 +148,8 @@ const PURE_FN=`(function(po,idxs,now){
   ['empty','full'].forEach(function(name){
     const idx=idxs[name];
     T('porFacts_'+name,()=>{const f=porFacts(po,idx,{now:now});const c=Object.assign({},f);delete c.po;return c;});
-    const f=porFacts(po,idx,{now:now});
-    f.progress=porProgress(f);f.age=porAge(f,now);f.delay=porDelay(f,{now:now});f.needs=porNeeds(f,{now:now,stuckDays:7,noFabricDays:3});
-    T('porProgress_'+name,()=>f.progress);T('porAge_'+name,()=>f.age);T('porDelay_'+name,()=>f.delay);T('porNeeds_'+name,()=>f.needs);
+    const f=porFull(po,idx,{now:now,stuckDays:7,noFabricDays:3});   // 27 Dec 2026: the facts plus the mile (the tracking hub); the row is drawn from them
+    T('porAge_'+name,()=>f.age);T('porDelay_'+name,()=>f.delay);T('porNeeds_'+name,()=>f.needs);
     T('porRowHTML_'+name,()=>porRowHTML(f));
     T('porActionsFor_'+name+'_owner',()=>{session=ownerS;return porActionsFor(f);});
     T('porActionsFor_'+name+'_worker',()=>{session=workerS;return porActionsFor(f);});
