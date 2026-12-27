@@ -5,10 +5,11 @@
    stkPlanNow (js/stock-plan-data.js): nothing is counted here. Document fields, dialogs, notices: docs/claude/po-flow.md, "New PO". */
 /* What one PO sheet prints. Pure: every value comes from the PO. o: {now, by, bars, state} */
 function ponSheet(po,o){
-  const on=PON_SZ.filter(z=>_ponNum(po.sizes&&po.sizes[z])),w=PON_WORK.filter(([k])=>po.work&&po.work[k]).map(k=>k[1]).join(', '),day=s=>/^\d{4}-\d\d-\d\d$/.test(s||'')?s.split('-').reverse().join('/'):'',c=po.sizeChart;
-  return{id:po.id,documentNumber:po.id,barcode:o.bars||null,priority:po.priority||'normal',sample:po.poType==='sample',state:o.state,name:po.name,code:po.code,fabric:po.fabric,colour:po.colour,roll:po.poType==='sample'?po.sampleRoll||'':'',
-    work:w||'None',due:day(po.dueDate),sizes:on.map(z=>[z,_ponNum(po.sizes[z])]),total:_ponNum(po.qty),chart:c?(c.rows||[]).map(r=>[r.m,on.map(z=>r.v&&r.v[z]||'')]):[],chartImg:c&&!(c.rows||[]).length?_plibImg(c.img,1000):'',
-    notes:po.notes||'',version:po.sheetVersion||1,printed:day(_poPktDay(o.now)),by:o.by||'',productImage:_plibImg(po.imgFront,700)};
+  const on=PON_SZ.filter(z=>_ponNum(po.sizes&&po.sizes[z])),w=PON_WORK.filter(([k])=>po.work&&po.work[k]).map(k=>k[1]).join(', '),day=s=>/^\d{4}-\d\d-\d\d$/.test(s||'')?s.split('-').reverse().join('/'):'',c=po.sizeChart,dye=!!(po.work&&po.work.dye),r=String(po.ratio||'').split(':'),short=ms=>_poPktDay(ms).split('-').reverse().slice(0,2).join('/');
+  const more=(po.addNotes||[]).map(n=>`Added ${short(n.at)} by ${n.byName}: ${n.text}`);
+  return{id:po.id,documentNumber:po.id,barcode:o.bars||null,priority:po.priority||'normal',sample:po.poType==='sample',state:o.state,name:po.name,code:po.code,fabric:po.fabric,colour:po.colour,colourName:dye&&po.finishedColour?'Fabric colour (before dyeing)':'Colour',finished:dye?po.finishedColour||'':'',second:_ponTwo(po),roll:po.poType==='sample'?po.sampleRoll||'':'',
+    work:w||'None',due:day(po.dueDate),sizes:on.map(z=>[z,_ponNum(po.sizes[z])]),ratio:po.layers>0&&r.length===PON_SZ.length?on.map(z=>r[PON_SZ.indexOf(z)]):null,layers:po.layers||0,total:_ponNum(po.qty),chart:c?(c.rows||[]).map(r=>[r.m,on.map(z=>r.v&&r.v[z]||'')]):[],chartImg:c&&!(c.rows||[]).length?_plibImg(c.img,1000):'',
+    notes:[po.notes||'',...more].filter(Boolean).join('\n'),version:po.sheetVersion||1,changed:po.sheetVersion>1?po.sheetChange||'':'',printed:day(_poPktDay(o.now)),by:o.by||'',productImage:_plibImg(po.imgFront,700),backImage:_plibImg(po.imgBack,700)};
 }
 
 /* ── writing ── */
@@ -54,7 +55,7 @@ async function _ponExtra(S,F){   // the printing recipe and the suggestion of to
     const is=(a,b)=>String(a||'').toLowerCase()===String(b||'').toLowerCase();
     r=allRecipes.find(x=>is(x.articleCode,F.code))||allRecipes.find(x=>x.articleName&&is(x.articleName,F.name))||null;
   }
-  const v=_ponSellNow(F.code);
+  const v=_ponSellNow(F.code,F,S);
   return{emb:ponEmb(w,F,r,_lookupRate(F.code)),sug:v&&v.use?{qty:v.use.qty,date:v.use.date}:null};
 }
 /* Make the PO. Pressed again after a lost answer it finds the PO of the first try (S.tried, S.tryId) instead of making a second one; what was typed after that try is saved as a change. */
@@ -85,20 +86,22 @@ async function ponSaveEdit(S,F,o){
       const ref=doc(db,'pos',key),s=await tx.get(ref),was=s.exists()?s.data():null;
       if(!was)throw _ponStop('This PO is not there any more. Nothing was saved.');
       if(!ponDraft(was))throw _ponStop(was.poStatus==='cancelled'?'This PO is cancelled. Nothing was saved.':PON_STARTED+' Nothing was saved.');
-      if(was.code===f.code)Object.assign(f,{name:was.name,imgFront:was.imgFront,imgBack:was.imgBack,sizeChart:was.sizeChart||f.sizeChart});   // the PO keeps the details it was made with
-      const again=was.editTry===S.tryId,old=again&&S.before||Object.assign(ponSlim(was),{printed:ponPrinted(was)});   // old: what people last knew
+      const again=was.editTry===S.tryId,own={name:was.name,imgFront:was.imgFront,imgBack:was.imgBack,sizeChart:was.sizeChart||f.sizeChart},same=was.code===f.code;
+      if(same)Object.assign(f,own);                                          // the PO keeps the details it was made with
+      if(same&&!again&&was.sheetVersion===ver&&ponSame(Object.assign(ponFields(ponFromPO(was),F,x),own),f)){out={was:ponSlim(was),po:was,list:[],none:true};return;}   // nothing is different: no new version, and nobody is told
+      const old=again&&S.before||Object.assign(ponSlim(was),{printed:ponPrinted(was)});   // old: what people last knew
       if(was.sheetVersion!==ver&&!again)throw Object.assign(_ponStop(PON_OTHER),{po:was});
       if(again&&ponSame(was,f)){out={was:old,po:was,list:ponChanges(old,was)};return;}         // the answer of the first try was lost: it is saved
       if(was.code!==f.code)await _ponArticle(tx,f.code);
-      const now=Date.now(),ch=Object.assign({},f,{sheetVersion:was.sheetVersion+1,editTry:S.tryId,editedBy:session.name,editedAt:new Date(now).toISOString()});
-      const list=ponChanges(was,f),h=phBuildHistoryRow({type:'po_edited',from:'version '+was.sheetVersion,to:'version '+ch.sheetVersion,data:{changes:list.join(', ').slice(0,900)}},{u:session.u,name:session.name,now});
+      const now=Date.now(),list=ponChanges(was,f),ch=Object.assign({},f,{sheetVersion:was.sheetVersion+1,sheetChange:list.join(', ').slice(0,300),editTry:S.tryId,editedBy:session.name,editedAt:new Date(now).toISOString()});
+      const h=phBuildHistoryRow({type:'po_edited',from:'version '+was.sheetVersion,to:'version '+ch.sheetVersion,data:{changes:list.join(', ').slice(0,900)}},{u:session.u,name:session.name,now});
       if(h.error)throw new Error(h.error);
       S.before=old;_ponKeep();
       tx.update(ref,ch);tx.set(doc(db,'pos',key,'history',h.id),h.data);
       out={was:old,po:Object.assign({},was,ch),list:ponChanges(old,f)};
     });
     const held=allPOs.find(p=>(p.fbKey||p.id)===key);if(held)Object.assign(held,out.po);
-    return Object.assign({ok:true,id:out.po.id,ver:out.po.sheetVersion,printed:out.was.printed||ponPrinted(out.po)},out);
+    return Object.assign({ok:true,id:out.po.id||key,ver:out.po.sheetVersion,printed:out.was.printed||ponPrinted(out.po)},out);
   }catch(e){
     if(e&&e.say)return Object.assign({ok:false,error:e.say},e.po?{code:'other',po:Object.assign({},e.po,{fbKey:key})}:{});
     console.warn('[new po] change:',e);
@@ -107,6 +110,7 @@ async function ponSaveEdit(S,F,o){
 }
 /* Who is told. Each one is [who, words when it failed, work]. One that fails never touches the PO; pressed again, the same bell is written again, not a second one. */
 const _ponBell=(po,to,kind,title,message,actionUrl,hot)=>{const id=['pon',po.id,kind].join('-');return setDoc(doc(db,'hrm_notifications',id),{id,type:'po_new',source:'po_new',title,message,forUser:to,forRole:'',relatedTo:po.id,createdAt:Date.now(),readBy:[],priority:hot?'high':'normal',actionRequired:true,actionUrl});};
+const _ponCut=po=>'po-entry:'+po.id;                                          // the bell opens data entry, where the sheet is printed (ponBellOpen)
 function ponTell(po,F,ed){
   const L=[],url='#library/p/'+encodeURIComponent(po.code)+'/trims',bell=(to,kind,...x)=>_ponBell(po,to,kind+(ed?'-v'+po.sheetVersion:''),...x);
   const what=`${po.name} (${po.code}), ${po.qty} pieces`,moved=!ed||ed.was.qty!==po.qty||ed.was.code!==po.code||_ponStr(ed.was.sizes)!==_ponStr(po.sizes);
@@ -122,33 +126,91 @@ function ponTell(po,F,ed){
   }]);
   if(ed?!ed.was.oversell&&po.oversell:po.oversell)L.push(['Mustafa','Mustafa',()=>bell('mustafa','tu',`Put ${po.id} up early in TU`,`${what}. It is for overselling: ${PON_SZ.filter(z=>po.sizes[z]).map(z=>z+' '+po.sizes[z]).join(', ')}.`,'po-registry',true)]);
   if(ed&&ed.was.oversell&&(!po.oversell||moved))L.push(['Mustafa','Mustafa',()=>bell('mustafa','tu',po.oversell?`${po.id} changed: check it in TU`:`${po.id} is no longer for overselling`,`${what}. Changed: ${ed.list.join(', ')}.`,'po-registry',true)]);
-  if(ed&&ed.list.length&&(ed.printed||ed.was.qty!==po.qty||_ponStr(ed.was.sizes)!==_ponStr(po.sizes)))L.push(['Kashif','Kashif',()=>bell('uzaib','cut',`${po.id} changed, version ${po.sheetVersion}. Print the new sheet.`,`${what}. Changed: ${ed.list.join(', ')}.`,'prod-ops',true)]);
+  if(ed&&ed.list.length&&(ed.printed||ed.was.qty!==po.qty||_ponStr(ed.was.sizes)!==_ponStr(po.sizes)))L.push(['Kashif','Kashif',()=>bell('uzaib','cut',`${po.id} changed, version ${po.sheetVersion}. Print the new sheet.`,`${what}. Changed: ${ed.list.join(', ')}.`,_ponCut(po),true)]);
+  if(!ed){const u=po.priority==='urgent';L.push(['Kashif','Kashif',()=>bell('uzaib','cut',u?`URGENT: cut ${po.id} first`:`New PO to cut: ${po.id}`,`${what}.${po.layers?` ${_ponRatioOf(po)} in one layer, ${po.layers} layers.`:''}${po.dueDate?' Due '+po.dueDate.split('-').reverse().join('/')+'.':''} Open it to print the sheet.`,_ponCut(po),u)]);}
   return L;
 }
 /* A PO of this form was cancelled (cancelPO, js/pos.js, after it is saved). Gives what to say about a bell that failed, or ''. Waits 8 seconds at most: the cancel is done already. */
 async function ponTellCancel(po){
   if(!ponOwns(po))return'';
   const n=_ponNum(po.qty),what=`${po.name} (${po.code}), ${n} pieces. Cancelled by ${session.name}.`,L=[['Raees',()=>_ponBell(po,'raees','off-store',`${po.id} was cancelled`,`${what} If trims were set aside for it, put them back.`,'po-registry',true)]];
+  L.push(['Kashif',()=>_ponBell(po,'uzaib','off-cut',`${po.id} was cancelled. Do not cut it.`,what,_ponCut(po),true)]);
   if(po.oversell)L.push(['Mustafa',()=>_ponBell(po,'mustafa','off-tu',`${po.id} was cancelled. Take its ${n} pieces off in TU.`,what,'po-registry',true)]);
   const bad=(await Promise.all(L.map(async j=>{let t;try{if(_ponOff())throw new Error('no connection');await Promise.race([j[1](),new Promise((_,no)=>{t=setTimeout(()=>no(new Error('no answer')),8000);})]);return'';}catch(e){console.warn('[new po] cancel notice:',e&&e.message);return j[0];}finally{clearTimeout(t);}}))).filter(Boolean);
   return bad.length?`${bad.join(' and ')} could not be told. Tell ${bad.length>1?'them':'him'} yourself.`:'';
 }
+/* Deleting a draft of this form (deletePO, js/pos.js) takes its own store request and bells with it. true: the request is there and nothing was given out, so it is no reason to keep the PO. */
+async function ponTrail(po){
+  if(!ponDraft(po))return false;
+  const s=await getDoc(doc(db,'po_issue_requests','PIR-'+po.id));if(s.metadata&&s.metadata.fromCache)throw new Error('no answer from the server');
+  return s.exists()&&!(s.data().snapshot||[]).some(l=>Number(l.issued)>0);
+}
+/* One transaction: the PO and its request go together, and only while it is still a draft and nothing was given out. */
+async function ponDelete(po){
+  const key=po.fbKey||po.id,pir='PIR-'+po.id;
+  await runTransaction(db,async tx=>{
+    const a=doc(db,'pos',key),b=doc(db,'po_issue_requests',pir),s=await tx.get(a),r=await tx.get(b);
+    if(s.exists()&&!ponDraft(s.data()))throw new Error('Cutting has started from it, or it was cancelled. Nothing was deleted.');
+    if(r.exists()&&(r.data().snapshot||[]).some(l=>Number(l.issued)>0))throw new Error('Trims were given out for it. Nothing was deleted.');
+    if(r.exists())tx.delete(b);tx.delete(a);
+  });
+  allPoIssueRequests=allPoIssueRequests.filter(r=>r.id!==pir);
+  try{const s=await getDocs(query(collection(db,'hrm_notifications'),where('relatedTo','==',po.id)));await Promise.all(s.docs.filter(d=>d.id.startsWith('pon-'+po.id+'-')).map(d=>deleteDoc(doc(db,'hrm_notifications',d.id))));}
+  catch(e){console.warn('[new po] bells of a deleted PO:',e&&e.message);}       // one that stays says that the PO was deleted when it is opened
+}
+/* A bell of this form was opened (_hrmNotifAction, js/shared.js). page: 'po-entry' (data entry) or the store's request page. */
+async function ponBellOpen(page,id){
+  let key=id.replace(/^PIR-/,''),po=allPOs.find(p=>p.fbKey===key||p.id===key);if(po)key=po.fbKey||po.id;
+  try{po=await _ponLive(key);_ponHold(po,key);if(!po){showToast(`${key} was deleted. There is nothing left to do for it.`);return;}}catch(e){}   // no connection: what this page holds
+  if(page!=='po-entry')window.openPoIssueDetail(id);
+  else if(!po)showToast('No connection, so '+key+' could not be opened.',true);
+  else if(['draft','in_progress'].includes(poFlowState(po,{passes:[]}).state)){poeOpen(key);setTimeout(()=>window.scrollTo(0,0),0);}           // data entry goes to its scan box; from a bell the order itself is what is read first
+  else window.openPODetail(key);
+}
+/* A note for the floor after cutting has started, when the PO itself is fixed. Notes are only added, never changed. */
+const _PON_ADD=300;
+const ponCanAdd=po=>poCanCreateNow()&&po.poStatus!=='complete'&&po.currentStage!=='completed'&&['in_progress','live'].includes(poFlowState(po,{passes:[]}).state);
+async function ponAddNote(key){
+  const a=await poAsk(`Add a note to ${key}. The floor sees it on the PO and in data entry. It cannot be changed later.`,{field:'text',label:`Note, ${_PON_ADD} characters at most`,required:true,ok:'Add the note'}),text=String(a&&a.value||'').trim();
+  if(!text)return false;
+  if(text.length>_PON_ADD){showToast(`The note is ${text.length} characters, ${_PON_ADD} is the most. It was not added.`,true);return false;}
+  let po=null;
+  try{
+    if(_ponOff())throw new Error('no connection');
+    await runTransaction(db,async tx=>{
+      const ref=doc(db,'pos',key),s=await tx.get(ref),d=s.exists()?s.data():null;
+      if(!d)throw _ponStop('This PO is not there any more.');
+      if(!ponCanAdd(d))throw _ponStop('A note can only be added while the PO is being made. A draft is changed with "Change PO".');
+      const l=d.addNotes||[],last=l[l.length-1];
+      if(!last||last.by!==session.u||last.text!==text){l.push({at:Date.now(),by:session.u,byName:session.name,text});tx.update(ref,{addNotes:l});}   // the same words again: the answer of the first try was lost
+      po=Object.assign({},d,{addNotes:l,fbKey:key});
+    });
+  }catch(e){showToast(e&&e.say?e.say+' The note was not added.':'The answer did not come back, so it is not known if the note was added. Look at the PO, then try again.',true);return false;}
+  const held=allPOs.find(p=>(p.fbKey||p.id)===key);if(held)held.addNotes=po.addNotes;
+  let bad=false;
+  if(poFlowState(po,{passes:[]}).state==='in_progress')try{await _ponBell(po,'uzaib','note-'+po.addNotes.length,`New note on ${po.id}`,`${session.name}: ${text}`,_ponCut(po),true);}catch(e){console.warn('[new po] note bell:',e&&e.message);bad=true;}
+  showToast(bad?'The note is on the PO, but Kashif could not be told. Tell him yourself.':'The note is on the PO.',bad);
+  if(currentPage==='po-detail'&&viewingPO===key)renderDetailPage();
+  return true;
+}
 
 /* ── the selling numbers ── */
-let _ponSellRun=null,_ponSellR={st:'load',wait:true,why:'The stock and the sales are loading.'},_ponSeeded='';
+let _ponSellRun=null,_ponStep={at:0,t:''},_ponSellR={st:'load',wait:true,why:'The stock and the sales are loading.'},_ponSeeded='';
 /* Loads what the selling panel needs, once: the library copy, then Inventory Intel's own load (from its device copy when there is one), the POs this page holds, the stock history.
    Draws nothing and never rejects. Gives {st:'ok',plan}, or {st, why, again} when there are no numbers. Inventory Intel's own screen does the check for newer numbers. */
 function ponSellLoad(){
   if(_ponSellRun)return _ponSellRun;
-  _ponSellRun=(async()=>{
+  _ponStep={at:Date.now(),t:''};
+  const step=t=>{_ponStep.t=t;},run=async()=>{
     const no=(st,why,again)=>({st,why,again:!!again});
     if(!stkpCan())return no('no','These numbers are for the three who plan production.');
-    await stkLibrary();
+    step('the Product Library');await stkLibrary();
+    step('the stock and the sales from Shopify\'s copy');
     for(let i=0;i<4&&!_siLoaded&&(!i||!_siLoadError&&!_siOff.nocopy&&currentPage==='po-create');i++)await loadShopifyData();   // changing the page ends the wait, not the reads: follow them again
     if(!_siLoaded)return no('fail',_siLoadError?'The stock and the sales could not be loaded.':'There is no copy of the stock and the sales on this device, and no connection.',true);
-    await _siFullFromCopy();   // the older sales, when this device has them
+    step('the older sales');await _siFullFromCopy();   // the older sales, when this device has them
     const sig=_plibPosOk()?powPoSig(allPOs):'';if(sig&&sig!==_ponSeeded){_ponSeeded=sig;_plibM=null;siPoSeed(allPOs);}   // a PO was made or changed
-    let r=null;
+    let r=null;step('the stock history');
     for(let i=0;i<6;i++){
       r=stkpState();
       if(r.st==='ask'){await stkLibrary();await new Promise(f=>setTimeout(f,0));}
@@ -158,9 +220,17 @@ function ponSellLoad(){
     }
     return r.st==='ok'?{st:'ok',plan:r.plan,part:_siLinesPartial()}:r.st==='nostock'?no('nostock',"Today's stock count from Shopify is not here yet."):r.st==='nolib'?no('nolib','The Product Library is not on this device yet.',true)
       :r.st==='few'?no('few',`Only ${r.plan.state.sizeDays} of the last ${STK.inStock} days have a stock count by size, and ${STKD_KNOWN} are needed.`):r.st==='broken'?no('broken','The count could not be made.',true):no('histerr','The stock history could not be read.',true);
-  })().catch(e=>{console.warn('[new po] selling numbers:',e&&e.message);return{st:'fail',why:'The stock and the sales could not be loaded.',again:true};}).then(r=>{_ponSellR=r;_ponSellRun=null;return r;});
+  },safe=()=>run().catch(e=>{console.warn('[new po] selling numbers:',e&&e.message);return{st:'fail',why:'The stock and the sales could not be loaded.',again:true};});
+  _ponSellRun=safe().then(async r=>{   // one more try by itself, then the reason and a button
+    if(!r.again||_ponOff())return r;
+    step('everything once more, because the first try failed');await new Promise(f=>setTimeout(f,_PON_AGAIN));if(r.st==='histerr')await _siAxEnsureHistory(true);
+    return safe();
+  }).then(r=>{_ponSellR=r;_ponSellRun=null;return r;});
   return _ponSellRun;
 }
+const _PON_AGAIN=1500,_PON_SLOW=8000;
+/* After 8 seconds of reading: what is being read, else ''. */
+const ponSlow=()=>_ponSellRun&&_ponStep.t&&Date.now()-_ponStep.at>=_PON_SLOW?`This takes longer than usual. Reading ${_ponStep.t}. You can search and fill in a PO already.`:'';
 /* Try again: a stock history that could not be read is only read again when it is asked for. */
 const ponSellAgain=async()=>{if(_ponSellR.st==='histerr')await _siAxEnsureHistory(true);return ponSellLoad();};
 /* When the stock was counted: [time in ms, in words], or null. A count without a time is taken as the end of its day. */
@@ -196,12 +266,12 @@ function ponFreshHtml(now,id){   // the date and time of the stock numbers, a wa
   return`<div class="wb-fresh"><span>${t?`Stock numbers of <b>${_ponEsc(t[1])}</b>`:'Reading the numbers'}</span><button type="button" class="wb-link" id="${id}" data-do="fresh"${X.run?' aria-disabled="true"':''}>${X.run?'Reading':'Refresh'}</button></div>`
     +(t&&powOld(t[0],now)?'<p class="wb-note warn" role="status"><b>These numbers are more than 24 hours old.</b> Press Refresh before you use them.</p>':'')+(X.say?`<p class="wb-small${X.bad?' wb-err':' wb-mute'}" role="status">${_ponEsc(X.say)}</p>`:'');
 }
-const _ponSellNow=(code,F)=>code?ponSell(_ponSellR,code,F&&F.first!==null?F.open:null):null;
+const _ponSellNow=(code,F,S)=>code?ponSell(_ponSellR,code,F,F&&ponCapped(S||_ponS,F)?PON_CAP:0):null;
 
 /* ── the form on this device ──
    One form belongs to one tab. Each tab has a place of its own in this browser's storage, groovy-pon:<user>:<place>, and holds its lock while it is open.
    A place whose tab is gone is taken over with the form in it; a second open tab starts a form of its own. So two tabs never save the same form. */
-let _ponS=null,_ponPlace=null,_ponBusy=false,_ponKeepBad=false,_ponDone=null,_ponToastT=0,_ponAsk=null,_ponLayer=null,_ponBack=null,_ponPdf='';
+let _ponS=null,_ponTab='qty',_ponPlace=null,_ponBusy=false,_ponKeepBad=false,_ponDone=null,_ponToastT=0,_ponAsk=null,_ponLayer=null,_ponBack=null,_ponPdf='';
 const _PON_BEAT=5000,_PON_GONE=150000;                                       // without locks: a tab says it is there every 5 seconds; a browser slows a hidden tab to once a minute
 function _ponLock(key){   // a function that gives the lock back, or null when another tab has it
   const L=typeof navigator!=='undefined'&&navigator.locks;if(!L)return Promise.resolve(_ponBeat(key));
@@ -232,14 +302,14 @@ function _ponMine(){
     for(const [k] of L.sort((a,b)=>(b[0]===own)-(a[0]===own)||b[1]-a[1])){free=await _ponLock(k);s=free&&_ponRead(k);if(s){key=k;break;}if(free)free();}
     if(!key){key=pre+_ponNew();free=await _ponLock(key);}
     if(_ponPlace!==P){if(free)free();return;}
-    Object.assign(P,{key,free});if(s)_ponS=Object.assign(ponBlank(s.tryId),s,{on:!!s.on&&key===own});   // a refresh stays in the form; the work of a closed tab waits above the list
+    Object.assign(P,{key,free});if(s){_ponS=Object.assign(ponBlank(s.tryId),s,{on:!!s.on&&key===own});if(!s.ratio)ponLoose(_ponS);}   // a refresh stays in the form; the work of a closed tab waits above the list
     try{sessionStorage.setItem('groovy-pon',key);}catch(e){}
   })();
   return P.run;
 }
 const _ponState=()=>{_ponMine();return _ponS;};
 function _ponKeep(){const P=_ponPlace;if(!P||!P.key)return;_ponS.at=Date.now();try{localStorage.setItem(P.key,JSON.stringify(_ponS));_ponKeepBad=false;}catch(e){_ponKeepBad=true;}}
-function _ponPutS(s){const owe=_ponS?_ponS.owe:[];return _ponS=Object.assign(s,{owe});}   // another form in this tab. The notices that did not go out yet stay
+function _ponPutS(s){_ponTab='qty';const owe=_ponS?_ponS.owe:[];return _ponS=Object.assign(s,{owe});}   // another form in this tab. The notices that did not go out yet stay
 function _ponShut(){if(_ponS.dirty){_ponS.on=false;_ponKeep();}else _ponWipe();}   // back to the list: what was typed waits, a form that nobody touched is dropped
 /* Another page was opened (renderPage, js/shared.js; openPODetail, js/pos.js). */
 function ponLeave(){spoStop();spoReset();if(_ponS&&_ponS.on)_ponShut();}
@@ -274,21 +344,24 @@ function renderPOCreate(){   // what renderPage puts on the page; ponStart fills
     <div id="pon-ap"></div>
     <div class="pon-rec" id="pon-rec"></div>
   </div>
-  <div class="pon-col">
-    <div><div class="wb-row"><div>${_ponTabs('type','PO type',[['production','Production'],['sample','Sample']])}</div><div data-prod>${_ponTabs('reason','Reason',Object.entries(PON_REASON))}</div>
-      <div class="wb-field" id="pon-w-over" data-prod>${_ponTabs('over','For overselling?',[['yes','Yes'],['no','No']],true)}${_ponErr('over')}</div></div></div>
-    <div><div class="wb-field" id="pon-w-qty"><div class="pon-qtop"><div><label class="wb-lab" for="pon-total">Total quantity</label><input class="wb-in" id="pon-total" data-k="total" inputmode="numeric" autocomplete="off" placeholder="0"></div><div class="pon-sug" id="pon-sug"></div></div>
-      <div class="pon-sizes" id="pon-sizes" role="group" aria-label="Quantity per size"></div><p class="wb-mute wb-small" id="pon-zn"></p>
-      <div class="pon-tot"><span id="pon-left"></span><span><b id="pon-sum"></b> of <span id="pon-of"></span></span></div><div class="wb-bar"><div id="pon-bar"></div></div>${_ponErr('qty')}</div></div>
-    <div class="pon-fab"><div class="wb-row"><div class="wb-field" id="pon-w-fab"><label class="wb-lab" for="pon-fab">Fabric type</label><select class="wb-in" id="pon-fab" data-k="fab"></select>${_ponErr('fab')}</div>
-      <div class="wb-field" id="pon-w-col"><label class="wb-lab" for="pon-col">Fabric colour</label><input class="wb-in" id="pon-col" data-k="colour" maxlength="80" autocomplete="off">${_ponErr('col')}</div>
-      <div data-sample><label class="wb-lab" for="pon-roll">Fabric or roll number</label><input class="wb-in" id="pon-roll" data-k="roll" maxlength="120" autocomplete="off" placeholder="For the sample only"></div></div>
-      <div class="wb-field" id="pon-w-work" style="margin-top:11px"><span class="wb-lab" id="pon-l-work">Extra work on this PO</span><div class="wb-chk" id="pon-work" role="group" aria-labelledby="pon-l-work">${PON_WORK.map(([k,n])=>`<button type="button" class="wb-press" data-w="${k}">${n}</button>`).join('')}<button type="button" class="wb-press" data-w="none">No vendor</button></div>${_ponErr('work')}<p class="wb-mute wb-small" id="pon-wn" style="margin-top:6px"></p></div></div>
+  <div class="pon-col" id="pon-mid">
+    <div class="pon-tabs" id="pon-tabs" role="tablist" aria-label="Parts of the PO">${[['qty','Quantity'],['fab','Fabric and work']].map(([k,t])=>`<button type="button" role="tab" id="pon-t-${k}" data-tab="${k}" aria-controls="pon-p-${k}">${t} <span id="pon-tn-${k}"></span></button>`).join('')}</div>
+    <div role="tabpanel" id="pon-p-qty" aria-labelledby="pon-t-qty"><div class="wb-row"><div>${_ponTabs('type','PO type',[['production','Production'],['sample','Sample']])}</div><div data-prod>${_ponTabs('reason','Reason',Object.entries(PON_REASON))}</div>
+      <div class="wb-field" id="pon-w-over" data-prod>${_ponTabs('over','For overselling?',[['yes','Yes'],['no','No']],true)}${_ponErr('over')}</div></div>
+    <div class="wb-field" id="pon-w-qty"><div class="pon-qtop"><div><label class="wb-lab" for="pon-total">Total pieces</label><input class="wb-in" id="pon-total" data-q="total" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="0"></div><div><label class="wb-lab" for="pon-layers">Layers</label><input class="wb-in" id="pon-layers" data-q="layers" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="0"></div><div class="pon-sug" id="pon-sug"></div></div><p class="wb-small" id="pon-said" role="status"></p>
+      <div class="pon-sizes" id="pon-sizes" role="group" aria-label="Pieces of each size"></div>
+      <div class="pon-tot"><span class="pon-lay"><span id="pon-left"></span><span class="wb-bar"><span id="pon-bar"></span></span></span><span id="pon-sum"></span></div>${_ponErr('qty')}<p class="wb-mute wb-small" id="pon-zn"></p></div></div>
+    <div role="tabpanel" id="pon-p-fab" aria-labelledby="pon-t-fab"><div class="pon-fabs"><div class="wb-field" id="pon-w-fab"><label class="wb-lab" for="pon-fab">Fabric type</label><select class="wb-in" id="pon-fab" data-k="fab"></select>${_ponErr('fab')}</div>
+      <div class="wb-field" id="pon-w-col"><label class="wb-lab" for="pon-col"><span id="pon-cl"></span> <span class="wb-mute" id="pon-fin"></span></label><input class="wb-in" id="pon-col" data-k="colour" maxlength="80" autocomplete="off">${_ponErr('col')}</div>
+      <div data-sample><label class="wb-lab" for="pon-roll">Fabric or roll number</label><input class="wb-in" id="pon-roll" data-k="roll" maxlength="120" autocomplete="off" placeholder="For the sample only"></div>
+      <div class="wb-field pon-two" id="pon-w-two"><div><label class="wb-lab" for="pon-fab2">Second fabric (optional)</label><input class="wb-in" id="pon-fab2" data-k="fab2" maxlength="80" list="pon-fabs" autocomplete="off" placeholder="Rib or contrast"></div><div><label class="wb-lab" for="pon-colour2">Its colour</label><input class="wb-in" id="pon-colour2" data-k="colour2" maxlength="80" autocomplete="off"></div><datalist id="pon-fabs"></datalist>${_ponErr('two')}</div></div>
+      <div class="wb-field" id="pon-w-work"><span class="wb-lab" id="pon-l-work">Extra work on this PO <span class="wb-mute" id="pon-wn"></span></span><div class="wb-chk" id="pon-work" role="group" aria-labelledby="pon-l-work">${PON_WORK.map(([k,n])=>`<button type="button" class="wb-press" data-w="${k}">${n}</button>`).join('')}<button type="button" class="wb-press" data-w="none">No vendor</button></div>${_ponErr('work')}</div>
+      <div id="pon-chart"></div></div>
   </div>
   <div class="pon-col">
     <div>${_ponTabs('prio','Priority <span class="wb-mute" id="pon-why" style="font-weight:400"></span>',Object.entries(PON_PRIO))}</div>
-    <div class="pon-more"><div class="wb-field" id="pon-w-due"><label class="wb-lab" for="pon-due">Due date (optional)</label><input class="wb-in" id="pon-due" data-k="due" type="date">${_ponErr('due')}</div><div><label class="wb-lab" for="pon-notes">Notes for the floor</label><textarea class="wb-in" id="pon-notes" data-k="notes" maxlength="2000"></textarea></div></div>
-    <div id="pon-warn"></div>
+    <div class="pon-more"><div class="wb-field" id="pon-w-due"><label class="wb-lab" for="pon-due">Due date (optional)</label><input class="wb-in" id="pon-due" data-k="due" type="date">${_ponErr('due')}</div><div class="wb-field" id="pon-w-notes"><label class="wb-lab" for="pon-notes">Notes for the floor <span class="wb-mute" id="pon-nn"></span></label><textarea class="wb-in" id="pon-notes" data-k="notes" aria-describedby="pon-nn"></textarea>${_ponErr('notes')}</div></div>
+    <div id="pon-warn"></div><div id="pon-need"></div>
     <div class="pon-act"><button type="button" class="wb-btn key wb-press wb-busy" id="pon-save" data-do="save"><span></span></button><button type="button" class="wb-btn wb-press" data-do="look">Preview sheet</button><button type="button" class="wb-btn wb-press" id="pon-clear" data-do="clear"></button>
       <p class="pon-keys wb-mute"><kbd>Enter</kbd> next box <kbd>Ctrl</kbd> <kbd>Enter</kbd> save <kbd>/</kbd> find <kbd>Esc</kbd> back</p></div>
   </div></div></section></div></div>
@@ -327,7 +400,9 @@ function _ponWant(){
   _ponPre=null;_ponPutS(ponBlank());_ponS.code=w.code;const F=_ponF();
   if(!F){_ponS.code='';spoFind(w.code);_ponSay(`${w.code} is not in the Product Library.`,true);_ponKeep();return true;}
   ponPick(_ponS,F).on=true;if(w.type)ponSet(_ponS,'type',w.type);
-  const z=w.sizes||{};Object.assign(_ponS,{sizes:Object.fromEntries(PON_SZ.filter(k=>z[k]>0).map(k=>[k,String(Math.round(z[k]))])),total:w.qty>0?String(Math.round(w.qty)):'',from:w.from||null,sug:w.qty>0?{qty:Math.round(w.qty),date:w.from&&w.from.date||_poPktDay()}:null});
+  if(w.sizes)ponLoose(Object.assign(_ponS,{sizes:Object.fromEntries(PON_SZ.filter(k=>w.sizes[k]>0).map(k=>[k,String(Math.round(w.sizes[k]))]))}));
+  else if(w.qty>0)ponTotal(_ponS,Math.round(w.qty),F);
+  Object.assign(_ponS,{from:w.from||null,sug:w.qty>0?{qty:Math.round(w.qty),date:w.from&&w.from.date||_poPktDay()}:null});
   if(PON_PRIO[w.priority])_ponS.prio=w.priority;
   _ponKeep();return true;
 }
@@ -368,7 +443,7 @@ async function ponEdit(key){
 function _ponClashDraw(F){   // somebody saved the draft first: both versions, side by side, and a choice
   const S=_ponS,C=S.clash,E=_ponEsc;if(!C){_ponPut('clash','');return;}
   const p=C.po,on=PON_SZ.filter(z=>_ponNum(S.sizes[z])||_ponNum(p.sizes[z])),row=(n,z,t)=>`<tr><th scope="row">${E(n)}</th>${on.map(k=>`<td${_ponNum(S.sizes[k])!==_ponNum(p.sizes[k])?' class="out"':''}>${_ponNum(z[k])}</td>`).join('')}<td${_ponNum(S.total)!==_ponNum(p.qty)?' class="out"':''}>${t}</td></tr>`;
-  const more=F?ponChanges(p,ponFields(S,F,{})).filter(t=>!/^(quantity|XS|S|M|L|XL|2XL) \d/.test(t)):[];
+  const more=F?ponChanges(p,ponFields(S,F,{})).filter(t=>!/^((quantity|XS|S|M|L|XL|2XL) \d|layers |in one layer )/.test(t)):[];
   _ponPut('clash',`<div class="wb-note pon-clash" role="group" aria-labelledby="pon-ch"><p id="pon-ch"><b>${E(C.by)} saved version ${C.ver} of ${E(p.id)} while you were changing it.</b> What you typed is not saved. It is still here.</p>
     <table class="pon-zt"><thead><tr><th scope="col">Pieces</th>${on.map(z=>`<th scope="col">${z}</th>`).join('')}<th scope="col">Total</th></tr></thead><tbody>${row('You typed',S.sizes,_ponNum(S.total))}${row('Version '+C.ver,p.sizes,_ponNum(p.qty))}</tbody></table>
     ${more.length?`<p class="wb-small">From version ${C.ver} to yours: ${E(more.join(', '))}.</p>`:''}<div class="wb-row"><button type="button" class="wb-btn wb-press" id="pon-theirs" data-do="theirs">Use version ${C.ver}</button><button type="button" class="wb-btn wb-press" id="pon-mine" data-do="mine">Keep what I typed</button></div></div>`);
@@ -416,9 +491,11 @@ function _ponDraw(){
   _ponE('wn').textContent=!F||_ponOwn()?'':F.workFrom==='library'?'Filled in from the Product Library.':F.workFrom?`Filled in from ${F.workFrom}. Check it.`:'Not known for this product. Tick what it needs, or "No vendor".';
   const D=_plibD||{P:{}},fabs=[...new Set([...(F?F.fabs:[]),S.fab,...(D.art?_plibModel().fabs:[])])].filter(Boolean);
   _ponPut('fab','<option value="">Choose</option>'+fabs.map(f=>`<option value="${_ponEsc(f)}">${_ponEsc(f)}</option>`).join(''));
-  const v=_ponSizes(F);_ponE('zn').textContent=v;
+  _ponPut('fabs',fabs.map(f=>`<option value="${_ponEsc(f)}"></option>`).join(''));
+  _ponE('cl').textContent=S.work.dye?'Fabric colour before dyeing':'Fabric colour';_ponE('fin').textContent=S.work.dye&&F?F.colour?`finished: ${F.colour}`:'no finished colour in the library':'';
+  _ponE('zn').textContent=_ponSizes(F);_ponChart(F);
   R.querySelectorAll('[data-k]').forEach(e=>{const x=S[e.dataset.k]||'';if(e.value!==x)e.value=x;});
-  R.querySelectorAll('[data-z]').forEach(e=>{const x=S.sizes[e.dataset.z]||'';if(e.value!==x)e.value=x;});
+  R.querySelectorAll('[data-tab]').forEach(b=>{const on=b.dataset.tab===_ponTab;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;_ponE('p-'+b.dataset.tab).hidden=!on;});
   const img=F&&_plibImg(F.imgs[0],400),err=D.P.art&&D.P.art.err&&!D.art;
   _ponPut('pic',img?`<img src="${_ponEsc(img)}" alt="">`:`<span class="wb-mute">${F?'No picture':'Picture'}</span>`);
   _ponPut('what',F?`<b>${_ponEsc(F.name)}</b>${_ponEsc(F.code)}<br>${F.approved?'<span class="wb-mute">Approved</span>':'<span class="wb-tag">To approve</span>'}${_ponOwn()&&D.art&&!_ponIt()?'<br><span class="wb-mute">Not in the Product Library any more. The PO keeps its own details.</span>':''}${S.edit?'<br><button type="button" class="wb-link" id="pon-swap" data-do="swap">Change the product</button>':''}`:err?'<p class="wb-err">The products could not be loaded.</p><button type="button" class="wb-link" data-do="lib">Try again</button>':!D.art?'<p class="wb-mute">Loading the Product Library.</p>':'<p class="wb-mute">Pick a product from the suggestions, or search. Its picture, fabric and sizes come from the Product Library.</p>');
@@ -427,20 +504,40 @@ function _ponDraw(){
     +(F&&F.oldies.length?`<p class="wb-mute wb-small">Old style PO still moving: ${F.oldies.map(p=>_ponEsc(p.id)).join(', ')}. Not counted.</p>`:''));
   _ponLight();if(end)end();
 }
-function _ponSizes(F){   // the table; a new one only when the sizes, the chart or the last PO differ
-  const S=_ponS,on=PON_SZ.filter(z=>!F||F.sizes.on.includes(z)||_ponNum(S.sizes[z])),L=F&&F.last,E=_ponEsc,rows=F&&F.chart?F.chart.rows.slice(0,8):[],row=(h,f)=>`<span class="rh">${E(h)}</span>`+on.map(z=>`<span>${E(f(z))}</span>`).join('');
+function _ponSizes(F){   // the table; a new one only when the sizes, what the app wants or the last PO differ. The numbers are filled in by _ponLight
+  const S=_ponS,on=PON_SZ.filter(z=>!F||F.sizes.on.includes(z)||_ponNum(S.sizes[z])),L=F&&F.last,v=F&&S.type!=='sample'&&_ponSellNow(F.code,F),f=v&&v.use&&v.use.fit,row=(h,g)=>`<span class="rh">${h}</span>`+on.map(z=>`<span>${g(z)}</span>`).join('');
   _ponE('sizes').style.setProperty('--zn',on.length);_ponE('sizes').hidden=!on.length;
-  _ponPut('sizes','<span class="rh h1">Size</span>'+on.map(z=>`<label class="h1" for="pon-z-${z}">${z}</label>`).join('')+'<span class="rh">Quantity</span>'+on.map(z=>`<input id="pon-z-${z}" data-z="${z}" inputmode="numeric" autocomplete="off" placeholder="0">`).join('')
-    +(F?row('Last PO',z=>L?String(_ponNum(L.sizes&&L.sizes[z])):'–')+rows.map(r=>row(r.m,z=>r.v&&r.v[z]||'–')).join(''):''));
-  if(!F)return'';
-  return[F.sizes.other.length?`It also comes in ${F.sizes.other.join(', ')}. The cutting screen takes XS to 2XL only, so not on this PO.`:'',!F.sizes.known?'The library has no sizes for this product, so all six are shown.':'',!F.chart?'No size chart.':!rows.length?'The size chart is a picture. It is printed on the sheet.':F.chart.rows.length>8?'More measures are in the library.':''].filter(Boolean).join(' ');
+  _ponPut('sizes','<span class="rh h1">Size</span>'+on.map(z=>`<label class="h1" for="pon-r-${z}">${z}</label>`).join('')+'<span class="rh">In one layer</span>'+on.map(z=>`<input id="pon-r-${z}" data-r="${z}" inputmode="numeric" autocomplete="off" maxlength="3" placeholder="0">`).join('')
+    +'<span class="rh">Pieces</span>'+on.map(z=>`<output class="pc" id="pon-n-${z}" for="pon-r-${z} pon-layers"></output>`).join('')
+    +(f&&f.want?row('App wants',z=>f.want[z]?Math.round(f.want[z])+(f.est.includes(z)?'<small>estimate</small>':''):'–'):'')+(L?row('Last PO',z=>_ponNum(L.sizes&&L.sizes[z])||'–'):''));
+  return!F?'':[F.sizes.other.length?`It also comes in ${F.sizes.other.join(', ')}. The cutting screen takes XS to 2XL only, so not on this PO.`:'',!F.sizes.known?'The library has no sizes for this product, so all six are shown.':''].filter(Boolean).join(' ');
 }
-const _PON_PLACES=['prod','qty','over','fab','col','work','due'];            // the places that can be wrong
+function _ponChart(F){
+  const E=_ponEsc,c=F&&F.chart,l=c?c.rows.slice(0,8):[],on=F?F.sizes.on:[];
+  _ponPut('chart',!F?'':!c?'<p class="wb-mute wb-small">No size chart in the library.</p>':!l.length?'<p class="wb-mute wb-small">The size chart is a picture. It is printed on the sheet.</p>'
+    :`<table class="pon-zt"><caption>Size chart</caption><thead><tr><th scope="col">Measure</th>${on.map(z=>`<th scope="col">${z}</th>`).join('')}</tr></thead><tbody>${l.map(r=>`<tr><th scope="row">${E(r.m)}</th>${on.map(z=>`<td>${E(r.v&&r.v[z]||'–')}</td>`).join('')}</tr>`).join('')}</tbody></table>${c.rows.length>8?'<p class="wb-mute wb-small">More measures are in the library.</p>':''}`);
+}
+const _PON_PLACES=['prod','qty','over','fab','col','work','two','due','notes'],_PON_NEED={prod:'Product',qty:'Quantity',over:'Overselling, yes or no',fab:'Fabric type',col:'Fabric colour',work:'Extra work',two:'Second fabric',due:'Due date',notes:'Shorter note'};   // the places that can be wrong
+const _ponTabOf=k=>['qty','over'].includes(k)?'qty':['fab','col','work','two'].includes(k)?'fab':'';
 function _ponLight(){   // runs on every key
-  const S=_ponS,F=_ponF(),t=_ponNum(S.total),s=_ponSum(S.sizes),no=ponCheck(S,F,_poPktDay()),bad=no.map(x=>x[0]);
-  _ponE('sum').textContent=s;_ponE('of').textContent=t;_ponE('left').textContent=ponLeft(S);_ponE('bar').style.setProperty('--v',t?Math.min(1,s/t):0);
+  const S=_ponS,F=_ponF(),lay=_ponSum(S.ratio),l=_ponNum(S.layers),t=_ponNum(S.total),no=ponCheck(S,F,_poPktDay()),bad=no.map(x=>x[0]),at=document.activeElement,put=(e,v)=>{if(e&&e.value!==v)e.value=v;};
+  document.querySelectorAll('#pon-sizes [data-r]').forEach(e=>{put(e,S.ratio[e.dataset.r]||'');_ponE('n-'+e.dataset.r).textContent=_ponNum(S.sizes[e.dataset.r])||'–';});
+  put(_ponE('layers'),S.layers);if(at!==_ponE('total')||!S.typed&&!S.total)put(_ponE('total'),_ponWhole(S.typed)?S.total:S.typed);   // the box keeps what is typed until it is left
+  _ponE('left').textContent=S.loose?'No ratio yet':lay?`${lay} of ${POW_LAYER} in one layer`:`Up to ${POW_LAYER} pieces in one layer`;_ponE('left').classList.toggle('wb-err',lay>POW_LAYER);
+  _ponE('sum').innerHTML=`${l&&lay?`${l} ${l===1?'layer':'layers'} × ${lay} = `:''}<b>${t.toLocaleString('en-US')}</b> ${t===1?'piece':'pieces'}`;_ponE('bar').style.setProperty('--v',Math.min(1,lay/POW_LAYER));
+  _ponE('said').textContent=ponSaid(S);
+  const [n,li]=ponNoteLen(S);_ponE('nn').textContent=`${n} of ${PON_NOTE}${li>PON_NOTE_LINES?', '+li+' lines':''}`;_ponE('nn').classList.toggle('wb-err',n>PON_NOTE||li>PON_NOTE_LINES);
+  _ponPut('need',F&&no.length?`<h2>Still needed</h2><ul class="pon-need">${no.map(([k])=>`<li><button type="button" class="wb-link" id="pon-g-${k}" data-need="${k}">${k==='prod'?ponHold(F)&&!F.approved?'Approval':_PON_NEED[k]:_PON_NEED[k]}</button></li>`).join('')}</ul>`:'');
+  ['qty','fab'].forEach(k=>{const c=F?bad.filter(b=>_ponTabOf(b)===k).length:0,e=_ponE('tn-'+k);e.textContent=c||'';e.className=c?'wb-tag':'';if(c)e.setAttribute('aria-label',c+' still needed');else e.removeAttribute('aria-label');});
   _ponClashDraw(F);
   _PON_PLACES.forEach(k=>{const w=_ponE('w-'+k);if(!w.classList.contains('is-error'))return;if(!bad.includes(k)){w.classList.remove('is-error','wb-shake');_ponE('e-'+k).textContent='';}else _ponE('e-'+k).textContent=no.find(x=>x[0]===k)[1];});
+}
+function _ponShowTab(k){if(k&&k!==_ponTab){_ponTab=k;_ponDraw();}}
+/* To the box of one thing that is still needed. x: a line of ponCheck. */
+function _ponGo(x){
+  const S=_ponS,F=_ponF(),f=x[2];_ponShowTab(_ponTabOf(x[0]));
+  const el=f==='ratio'?_ponE('r-'+((F?F.sizes.on:PON_SZ).reduce((a,z)=>_ponNum(S.ratio[z])>_ponNum(S.ratio[a])?z:a))):f==='over'||f==='work'?_ponE(f).querySelector('button'):f==='prod'?_ponE('ok')||_ponE('form'):_ponE(f);
+  if(el)el.focus({preventScroll:true});_ponE('w-'+x[0]).scrollIntoView({block:'nearest'});
 }
 function _ponApprove(F){   // a product nobody approved yet: what is known, and the library's own approval
   if(!F||F.approved||F.retired){_ponPut('ap','');return;}
@@ -464,9 +561,10 @@ function _ponSell(){
 }
 function _ponSug(){
   if(!_ponHere())return;
-  const S=_ponS,F=_ponF(),v=F&&_ponSellNow(F.code),mute=t=>`<span class="wb-mute">${t}</span>`,cap=ponCapped(S,F);
-  _ponPut('sug',S.type==='sample'?mute('Samples have no suggested quantity'):!F?mute('Pick a product for a suggestion'):cap?'<span>Test run</span>'+PON_TEST.map(n=>`<button type="button" class="wb-press" data-n="${n}">${n}</button>`).join('')+mute(`${PON_CAP} at most ${S.reason==='new_drop'?'on a new drop':F.first?'on a first PO':'until the PO list is here'}`)
-    :v&&v.use?`<button type="button" class="wb-press" data-do="use">Use these ${v.use.qty}</button>${mute(`Suggested today, by size.${v.use.small?` Fewer than ${STK.minPO}: small for a PO.`:''}`)}`:mute(v&&v.dl?v.make>0?'No suggestion for this product':'Enough for now, nothing to add':_ponSellR.wait?'The suggestion is loading':'No suggestion'));
+  const S=_ponS,F=_ponF(),v=F&&_ponSellNow(F.code,F),dr=F&&F.open.find(p=>_ponWord(p)==='a draft'),use=!dr&&v&&v.use,mute=t=>`<span class="wb-mute">${t}</span>`,cap=ponCapped(S,F);
+  _ponPut('sug',S.type==='sample'?mute('Samples have no suggested quantity'):!F?mute('Pick a product for a suggestion'):dr?`<span><b>${_ponEsc(dr.id)}</b>, a draft of ${_ponEsc(dr.createdBy||'someone')}, has ${_ponNum(dr.qty)} pieces already.</span><button type="button" class="wb-press" id="pon-dr" data-po="${_ponEsc(dr.fbKey||dr.id)}">See it</button>`
+    :cap?(use?`<button type="button" class="wb-press" data-do="use">Use these ${use.qty}</button>`:'')+'<span>Test run</span>'+PON_TEST.map(n=>`<button type="button" class="wb-press" data-n="${n}">${n}</button>`).join('')+mute(`${PON_CAP} at most ${S.reason==='new_drop'?'on a new drop':F.first?'on a first PO':'until the PO list is here'}`)
+    :use?`<button type="button" class="wb-press" data-do="use">Use these ${use.qty}</button>${mute(_ponEsc(powFitSay(use.fit).join('. '))+`.${use.small?` Fewer than ${STK.minPO}: small for a PO.`:''}`)}`:mute(v&&v.dl?v.make>0?'No suggestion for this product':'Enough for now, nothing to add':_ponSellR.wait?'The suggestion is loading':'No suggestion'));
 }
 
 /* ── movement, dialogs ── */
@@ -488,14 +586,22 @@ async function _ponWait(btn,work){btn.setAttribute('aria-disabled','true');const
 
 /* ── typing and pressing ── */
 function _ponInput(e){
-  const t=e.target,d=t.dataset,S=_ponS;if(!d.k&&!d.z)return;
-  if(d.z||d.k==='total'){const x=t.value.replace(/\D/g,'').slice(0,5);if(x!==t.value)t.value=x;}
-  if(d.z)S.sizes[d.z]=t.value;else S[d.k]=t.value;
+  const t=e.target,d=t.dataset,S=_ponS,x=t.value.trim();if(!d.k&&!d.r&&!d.q)return;
+  if(d.k)S[d.k]=t.value;
+  else if(d.q==='total'){   // what is not a whole number stays in its box and stops the save; it never becomes another number
+    if(_ponNum(x))ponTotal(S,_ponNum(x),_ponF());else{S.typed=x;if(!x){S.layers='';if(!S.loose)ponCount(S);}}
+  }else{
+    if(S.loose&&_ponWhole(x))ponRefit(S);
+    S.typed='';if(d.r)S.ratio[d.r]=x;else S.layers=x;
+    if(!S.loose)ponCount(S);
+  }
+  if(!d.k){const no=ponCheck(S,_ponF(),''),q=no.find(y=>y[0]==='qty'&&(_ponSum(S.ratio)>POW_LAYER||/^Whole/.test(y[1]))),w=_ponE('w-qty');if(q){w.classList.add('is-error');_ponE('e-qty').textContent=q[1];}}   // these two are said at once
   S.dirty=true;
   _ponLight();_ponKeep();
 }
-function _ponChoose(it){
-  const S=_ponS;S.code=it.code;ponPick(S,_ponF());S.dirty=true;_ponMsg('');_ponKeep();_ponDraw();
+function _ponChoose(it,yes){
+  const S=_ponS;if(!yes&&S.last&&S.last!==it.code&&ponTold(S)){_ponAskIt('Change the product?','The note, the due date and the answer about overselling were for the old product. They will be emptied.','Change it',()=>_ponChoose(it,true));return;}
+  S.code=it.code;ponPick(S,_ponF());S.dirty=true;_ponMsg('');_ponKeep();_ponDraw();
 }
 function _ponFill(o,say){Object.assign(_ponS,o,{dirty:true});_ponKeep();_ponDraw();_ponReplay(_ponE('sum'),'wb-num');if(say)_ponSay(say);}
 function _ponClick(e){
@@ -505,8 +611,10 @@ function _ponClick(e){
   const b=e.target.closest('button');if(!b||b.disabled)return;
   const d=b.dataset,S=_ponS,F=_ponF(),box=b.closest('[data-tabs]');
   if(box){ponSet(S,box.dataset.tabs,d.v);S.dirty=true;_ponKeep();_ponDraw();return;}
-  if(d.w){if(d.w==='none'){S.none=!S.none;if(S.none)S.work={};}else{S.work[d.w]=!S.work[d.w];if(S.work[d.w])S.none=false;}S.dirty=true;_ponKeep();_ponDraw();return;}
-  if(d.n){const n=Number(d.n),v=_ponSellNow(S.code),L=F&&F.last,on=F.sizes.on,w=on.map(z=>_ponNum(L&&L.sizes&&L.sizes[z])),sh=_stkShare(n,w.some(Boolean)?w:on.map(()=>1));_ponFill({total:d.n,sizes:Object.fromEntries(on.map((z,i)=>[z,sh[i]?String(sh[i]):'']))},v&&!w.some(Boolean)?'Shared out evenly. Change the sizes as you need.':'Shared out as on '+(L&&L.id)+'.');return;}
+  if(d.tab){_ponShowTab(d.tab);return;}
+  if(d.need){const x=ponCheck(S,F,_poPktDay()).find(y=>y[0]===d.need);if(x)_ponGo(x);return;}
+  if(d.w){const dye=S.work.dye;if(d.w==='none'){S.none=!S.none;if(S.none)S.work={};}else{S.work[d.w]=!S.work[d.w];if(S.work[d.w])S.none=false;}if(F&&!dye!==!S.work.dye){if(S.work.dye){if(S.colour===F.colour)S.colour='';}else if(!S.colour.trim())S.colour=F.colour;}S.dirty=true;_ponKeep();_ponDraw();return;}
+  if(d.n){const had=_ponSum(S.ratio),L=F.last;ponTotal(S,Number(d.n),F);_ponFill({},had?'':L&&_ponSum(L.sizes)?'Sizes as on '+L.id+'.':'Standard ratio, check it.');return;}
   if(d.po){window.openPODetail(d.po);return;}
   const go=_PON_DO[d.do];if(go&&b.getAttribute('aria-disabled')!=='true')go(b,S,F);
 }
@@ -526,11 +634,11 @@ const _PON_DO={
   pos:async b=>{if(_posLoadAt===null){_ponSay('The PO list is still loading.');return;}await _ponWait(b,_ponPosAll());_ponDraw();if(_plibPosOk())_ponSellPaint(ponSellLoad());else _ponSay('The PO list did not load. Check your connection.',true);},
   sell:()=>_ponSellPaint(ponSellAgain()),
   fresh:()=>{ponRefresh();},
-  use:(b,S,F)=>{const u=_ponSellNow(S.code).use,on=F.sizes.on,z=Object.fromEntries(on.filter(k=>u.sizes[k]).map(k=>[k,String(u.sizes[k])])),n=_ponSum(z);_ponFill({sizes:z,total:String(n||u.qty),sug:{qty:u.qty,date:u.date}},n&&n<u.qty?`${u.qty-n} of the ${u.qty} are for sizes that are not on this PO.`:'');},
-  last:(b,S,F)=>{const L=F.last,j=L.jobCopies,on=F.sizes.on,z=Object.fromEntries(on.filter(k=>_ponNum(L.sizes&&L.sizes[k])).map(k=>[k,String(L.sizes[k])])),w=F.workFrom===L.id||!j?S.work:{...j.printing?{printing:true}:{},...j.embroidery?{embroidery:true}:{},...j.washing?{dye:true}:{}};
-    _ponFill({sizes:z,total:String(_ponSum(z)||''),fab:L.fabric||S.fab,colour:L.colour||S.colour,work:w,none:!Object.keys(w).length&&!!(j||S.none)},'Filled from '+L.id+'.');},
+  use:(b,S,F)=>{const u=_ponSellNow(S.code,F).use;ponLay(S,u.fit);_ponFill({moved:'',sug:{qty:u.qty,date:u.date}});},
+  last:(b,S,F)=>{const L=F.last,j=L.jobCopies,dye=j&&j.washing,z=Object.fromEntries(F.sizes.on.filter(k=>_ponNum(L.sizes&&L.sizes[k])).map(k=>[k,String(L.sizes[k])])),w=F.workFrom===L.id||!j?S.work:{...j.printing?{printing:true}:{},...j.embroidery?{embroidery:true}:{},...j.washing?{dye:true}:{}};
+    ponRefit(Object.assign(S,{sizes:z}));_ponFill({fab:L.fabric||S.fab,colour:dye&&!L.finishedColour?S.colour:L.colour||S.colour,fab2:L.fabric2&&L.fabric2.type||S.fab2,colour2:L.fabric2&&L.fabric2.colour||S.colour2,work:w,none:!Object.keys(w).length&&!!(j||S.none)},'Filled from '+L.id+'.');},
   approve:async b=>{const code=_ponS.code,r=await _ponWait(b,plibSave(code,true));if(_ponS.code!==code)return;
-    if(r.ok){const F=_ponF(),S=_ponS;if(!S.fab)S.fab=F.fab;if(!S.colour)S.colour=F.colour;if(!S.none&&!Object.keys(S.work).some(k=>S.work[k])&&F.work){ponPick(S,Object.assign({},F,{fab:S.fab,colour:S.colour}));}_ponKeep();_ponDraw();_ponSay('Approved. It is saved on the product.');}
+    if(r.ok){const F=_ponF(),S=_ponS;if(!S.fab)S.fab=F.fab;if(!S.colour&&!S.work.dye)S.colour=F.colour;if(!S.none&&!Object.keys(S.work).some(k=>S.work[k])&&F.work){ponPick(S,Object.assign({},F,{fab:S.fab,colour:S.colour}));}_ponKeep();_ponDraw();_ponSay('Approved. It is saved on the product.');}
     else{_ponDraw();_ponMsg(r.clash?'Someone changed this product meanwhile. Look at it in the Product Library.':r.err);}},
   look:async(b,S,F)=>{if(!F){_ponSay('Pick a product first.',true);return;}
     try{const po=Object.assign(ponFields(S,F,{}),{id:S.edit||'Not saved',sheetVersion:S.edit?S.ver+1:1}),see=navigator.pdfViewerEnabled!==false,r=await _ponWait(b,window.printDocument({type:'po-draft',filename:'Preview.pdf',data:ponSheet(po,{now:Date.now(),state:'NOT SAVED'}),...see?{deliver:'blob'}:{}}));if(r===false)return;if(!see){_ponSay('This browser cannot show a PDF, so the preview was downloaded.');return;}_ponShow('view');_ponPdf=URL.createObjectURL(r.blob);_ponE('pdf').src=_ponPdf;}
@@ -541,7 +649,7 @@ const _PON_DO={
 };
 function _ponKeys(e){
   const t=e.target;
-  const box=t.closest('[data-tabs]'),step={ArrowRight:1,ArrowLeft:-1}[e.key];
+  const box=t.closest('[data-tabs],[role=tablist]'),step={ArrowRight:1,ArrowLeft:-1}[e.key];
   if(box&&step){e.preventDefault();const l=[...box.querySelectorAll('button')].filter(x=>!x.disabled),n=l[(l.indexOf(t)+step+l.length)%l.length];n.click();n.focus();return;}
   if(e.key==='Enter'&&t.tagName==='INPUT'&&!e.ctrlKey&&!e.metaKey){e.preventDefault();const l=[..._ponE('form').querySelectorAll('input,select,textarea')].filter(x=>x.offsetParent);const n=l[l.indexOf(t)+1];if(n)n.focus();}
 }
@@ -564,7 +672,9 @@ function _ponCalm(){_PON_PLACES.forEach(k=>{_ponE('w-'+k).classList.remove('is-e
 async function _ponTry(S,F){
   if(!S.edit||S.code!==S.editCode){
     let l;try{l=await _ponPosOf(F.code);}catch(e){console.warn('[new po] other POs:',e&&e.message);return{ok:false,error:'It could not be checked if somebody else made a PO for this product. Nothing was saved. Check your connection and press the button again.'};}
-    const u=ponUnseen(l,S,F),by=p=>p.createdBy===session.name?'you':p.createdBy||'someone';l.forEach(p=>{if(ponDraft(p)||u.includes(p))_ponHold(p);});
+    const by=p=>p.createdBy===session.name?'you':p.createdBy||'someone',v=ponUnseen(l,S,F);l.forEach(p=>{if(ponDraft(p)||v.includes(p))_ponHold(p);});
+    const o=((_ponF()||F).others||F.others).filter(p=>!S.okay.includes(p.id)&&powSample(p)===(S.type==='sample')),u=[...o,...v.filter(p=>!o.some(x=>x.id===p.id))];   // a PO under another name is asked about also when it was shown: it may be the same product
+    if(o.length)return{ids:u.map(p=>p.id),ask:[`${o[0].id} is under this code with another name: ${o[0].name||'no name'}. Make another?`,`It has ${_ponNum(o[0].qty)} pieces and is ${_ponWord(o[0])}. It may be the same product.${u.length>1?' There is also '+u.slice(1).map(p=>p.id).join(', ')+'.':''}`,'Make another']};
     if(u.length)return{ids:u.map(p=>p.id),ask:[`${u[0].id} was made for this product by ${by(u[0])}. Make another?`,`It has ${_ponNum(u[0].qty)} pieces and is ${_ponWord(u[0])}.${u.length>1?' There is also '+u.slice(1).map(p=>`${p.id} by ${by(p)}`).join(', ')+'.':''}`,'Make another']};
   }
   return S.edit?ponSaveEdit(S,F):ponCreate(S,F);
@@ -575,10 +685,9 @@ async function _ponSave(){
   const S=_ponS,F=_ponF(),bad=ponCheck(S,F,_poPktDay());_ponMsg('');
   if(bad.length){
     bad.forEach(([k,m])=>{const w=_ponE('w-'+k);w.classList.add('is-error');_ponReplay(w,'wb-shake');_ponE('e-'+k).textContent=m;});
-    _ponE('total').classList.toggle('okv',_ponNum(S.total)>0);
-    const f=bad[0][2],el=f==='size'?_ponE('z-'+(F?F.sizes.on:PON_SZ).find((z,i,l)=>!_ponNum(S.sizes[z])||i===l.length-1)):f==='over'||f==='work'?_ponE(f).querySelector('button'):f==='prod'?_ponE('ok')||_ponE('form'):_ponE(f);
-    if(el)el.focus({preventScroll:true});_ponE('e-'+bad[0][0]).scrollIntoView({block:'nearest'});return;
+    _ponGo(bad[0]);return;
   }
+  const sell=F&&S.type!=='sample'?_ponSellNow(F.code,F):null,big=ponBig(S,sell&&sell.use?sell.use.qty:0);if(big){_ponAskIt(...big,()=>{S.big=_ponNum(S.total);_ponSave();});return;}
   if(_ponOff()){_ponMsg('No connection. Nothing was saved. Your form is kept: press the button again when you are online.');return;}
   _ponBusy=S.dirty=true;let r;
   try{r=await _ponWait(_ponE('save'),_ponTry(S,F));}
@@ -589,11 +698,12 @@ async function _ponSave(){
     if(_ponS!==S||!_ponHere()){showToast(r.error,true);if(_ponS!==S)return;}
     if(r.code==='half'){const n=ponFromPO(Object.assign({fbKey:r.id},r.po));Object.assign(S,{made:true,edit:r.id,ver:n.ver,editCode:n.editCode,own:n.own});}
     if(r.code==='other')S.clash=ponClash(r.po);
-    if(r.code==='moved'&&r.po.poStatus!=='cancelled'&&!S.made){S.made=true;S.owe.push(_ponOwe(r.po,F,null,['Raees','Mustafa']));_ponSendOwed();}   // the first try told nobody
+    if(r.code==='moved'&&r.po.poStatus!=='cancelled'&&!S.made){S.made=true;S.owe.push(_ponOwe(r.po,F,null,['Raees','Mustafa','Kashif']));_ponSendOwed();}   // the first try told nobody
     if(r.code==='moved')_ponHold(Object.assign({},r.po,{fbKey:r.id}));
     _ponKeep();if(!_ponHere())return;
     _ponDraw();_ponMsg(r.error,r.code==='moved'?` <button type="button" class="wb-link" data-po="${_ponEsc(r.id)}">See ${_ponEsc(r.id)}</button> <button type="button" class="wb-link" data-do="another">Make a new PO from this form</button>`:'');return;
   }
+  if(r.none&&!S.made){_ponSay(`Nothing is changed, so there is no new version. ${r.id} is still version ${r.ver}.`);return;}
   const ed=S.edit&&!S.made?r:null,po=r.po;if(_ponS===S){_spo.gone=!ed;_ponWipe();}
   try{logActivity(ed?'PO edited':'PO created',`${po.id} — ${ed?ed.list.join(', ')||'no change':po.name+' ('+po.qty+' pcs) — draft'}`);
     const m=po.embellishment;if(m.required&&m.recipeStatus!=='locked')logActivity(m.recipeStatus==='missing'?'Recipe Missing':'Recipe Needs Lock',`${po.id} — ${po.code}: ${m.recipeStatus==='missing'?'Recipe required before PP approval.':'Recipe exists but not locked by Ammar.'}`);}catch(e){}
@@ -631,7 +741,7 @@ function _ponDoneDraw(){
   const D=_ponDone;if(!D||!_ponHere())return;
   const n=[D.ed?'':'Kashif can start cutting from it.'],sent=D.sent||[];
   _ponE('dh').textContent=D.ed?`${D.id} is now version ${D.po.sheetVersion}`:`${D.id} saved as draft`;
-  if(sent.includes('Raees'))n.push(D.ed?'Raees is told what changed.':'Raees is told.');if(sent.includes('Mustafa'))n.push('Mustafa is told about TU.');if(sent.includes('Kashif'))n.push('Kashif is told to use the new sheet.');if(D.busy&&D.left.length)n.push('Telling the others.');
+  if(sent.includes('Raees'))n.push(D.ed?'Raees is told what changed.':'Raees is told.');if(sent.includes('Mustafa'))n.push('Mustafa is told about TU.');if(sent.includes('Kashif'))n.push(D.ed?'Kashif is told to use the new sheet.':'Kashif is told.');if(D.busy&&D.left.length)n.push('Telling the others.');
   _ponPut('dn',(n.filter(Boolean).length?`<p>${n.filter(Boolean).map(_ponEsc).join(' ')}</p>`:'')+(D.again?'<p class="wb-note warn"><b>Print the sheet again.</b> The one on paper is an older version.</p>':'')
     +(D.fail.length?`<p class="wb-note bad">The PO is saved, but ${_ponEsc(D.fail.map(j=>j[1]).join(' and '))} could not be told. <button type="button" class="wb-link" data-do="tell">Try again</button></p>`:''));
 }
@@ -651,15 +761,17 @@ async function ponPrint(key){
   if(bad)showToast('The sheet was made, but the print could not be noted: '+bad,true);
   return true;
 }
+/* The notes that were added after cutting started. */
+const ponAddedHtml=po=>(po.addNotes||[]).map(n=>`<div class="pon-added" style="margin-top:8px;font-size:14px"><b>${_ponEsc(n.byName)}, ${new Date(n.at).toLocaleString('en-GB',{timeZone:'Asia/Karachi',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}:</b> ${_ponEsc(n.text)}</div>`).join('');
 /* What the form saved, on the PO page. Nothing for a PO of the old form. */
 function ponLine(po){
   if(!ponOwns(po))return'';
-  const w=PON_WORK.filter(([k])=>po.work&&po.work[k]).map(k=>k[1]).join(', '),l=[PON_PRIO[po.priority]||'Normal',po.poType==='sample'?'Sample':PON_REASON[po.reason]||'Production',po.oversell?'For overselling':'','Colour '+po.colour,'Extra work '+(w||'none'),po.dueDate?'Due '+po.dueDate.split('-').reverse().join('/'):'',po.sampleRoll?'Fabric '+po.sampleRoll:'','Sheet version '+po.sheetVersion];
-  return`<div class="card"><div class="card-title">Order details</div><div style="font-size:14px">${l.filter(Boolean).map(_ponEsc).join(' · ')}</div></div>`;
+  const w=PON_WORK.filter(([k])=>po.work&&po.work[k]).map(k=>k[1]).join(', '),l=[PON_PRIO[po.priority]||'Normal',po.poType==='sample'?'Sample':PON_REASON[po.reason]||'Production',po.oversell?'For overselling':'',po.layers?`${_ponRatioOf(po)} in one layer, ${po.layers} layers`:'',(po.finishedColour?'Fabric colour '+po.colour+', finished '+po.finishedColour:'Colour '+po.colour),_ponTwo(po)?'Second fabric '+_ponTwo(po):'','Extra work '+(w||'none'),po.dueDate?'Due '+po.dueDate.split('-').reverse().join('/'):'',po.sampleRoll?'Fabric '+po.sampleRoll:'','Sheet version '+po.sheetVersion];
+  return`<div class="card"><div class="card-title">Order details</div><div style="font-size:14px">${l.filter(Boolean).map(_ponEsc).join(' · ')}</div>${ponAddedHtml(po)}</div>`;
 }
-/* The buttons on the PO page, in place of the old Edit PO. */
+/* The buttons on the PO page, in place of the old Edit PO. The person who types the cutting data prints the sheet too. */
 function ponButtons(po){
-  if(!ponOwns(po)||!poCanCreateNow())return'';
-  const s=poFlowState(po,{passes:[]}).state,k=_ponEsc(po.fbKey||po.id);
-  return(['draft','in_progress'].includes(s)?`<button class="btn-pdf" onclick="ponPrint('${k}').then(()=>{if(viewingPO==='${k}'&&currentPage==='po-detail')renderDetailPage();})">Print draft sheet</button>`:'')+(ponDraft(po)?`<button class="btn-outline" style="font-size:13px" onclick="ponEdit('${k}')">Change PO</button>`:'');
+  if(!ponOwns(po)||!poCanCreateNow()&&!poeCanEnter(session.u))return'';
+  const own=poCanCreateNow(),s=poFlowState(po,{passes:[]}).state,k=_ponEsc(po.fbKey||po.id);
+  return(['draft','in_progress'].includes(s)?`<button class="btn-pdf" onclick="ponPrint('${k}').then(()=>{if(viewingPO==='${k}'&&currentPage==='po-detail')renderDetailPage();})">Print draft sheet</button>`:'')+(own&&ponDraft(po)?`<button class="btn-outline" style="font-size:13px" onclick="ponEdit('${k}')">Change PO</button>`:'')+(ponCanAdd(po)?`<button class="btn-outline" style="font-size:13px" onclick="ponAddNote('${k}')">Add a note</button>`:'');
 }

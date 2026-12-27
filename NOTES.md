@@ -1336,3 +1336,19 @@
 - Rule now: the name in Shopify decides; without one the library name; a PO with `sheetVersion` belongs to its code always; logged renames still count when the product still has the Shopify name among its own.
 - `it.others` = the POs of the code with another name: never counted, never learnt from.
 - Readers: `ponFacts`, `it.po` (fabric, work, approve tab), `_plibLead` (average of 3 finished POs) and through it stock-plan-data `avgDays` and `work`. On order (`_siPoClean`, `_siPoOpenFor`) goes by code only: not touched, never missed these POs.
+
+## Cutting ratio and the flaws of the live test (27 Dec 2026, branch claude/project-thread-gv9usw, sw v540)
+### Decisions
+- Owner: ratio = pieces of each size in one layer, at most 8 together; pieces = ratio x layers; every suggestion follows it.
+- `powLay`, `powFit` in js/po-work-core.js; the form types ratio and layers, never pieces. Estimates of sold-out sizes are counted in and marked.
+- New PO fields: `layers`, `finishedColour`, `fabric2`, `addNotes`, `sheetChange`. No rules change.
+- Late opens as High; Urgent only for overselling or a sample.
+- Form middle is two tabs (Quantity; Fabric and work) with "Still needed" beside the save button.
+### Files touched
+- js/po-work-core.js, po-new.js, po-suggest.js, pos.js (cancel, delete), po-print.js, po-entry.js, print-engine.js (`po-draft`), shared.js (bell), ph-i18n.js, css/main.css, css/workbench.css, index.html, sw.js; tests po-new, po-suggest, e2e/po-new.
+### Gotchas
+- An old draft has no `layers`: its pieces stay until a number is changed, then the form says they moved.
+- Long notes need room on the sheet: size chart rows give way first (`_renderPoDraft`).
+- GST062 shows 13 making days in New PO and 10 in the library: the plan adds embroidery from the design tags, `_plibLead` reads only saved or PO work. Not changed.
+### Next
+- 27 Dec: full run 40438 pass. Collect missing product details inside New PO (next step). Not now: 12, 17, 20, 21, 30 of the live test. Not checked: live data, a real phone, a paper print.

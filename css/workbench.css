@@ -33,9 +33,10 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .wb .wb-link{min-height:32px;font-weight:600;text-decoration:underline;text-underline-offset:3px;color:inherit;text-align:left}
 .wb-row{display:flex;flex-wrap:wrap;gap:var(--wb-gap)}
 .wb-row>*{flex:1 1 180px}
+.wb-lab .wb-mute{font-weight:400}
 .wb-err{color:var(--wb-bad);font-size:14px;font-weight:600;scroll-margin:80px 0 24px}
 .wb-err:not(:empty){margin-top:5px!important}
-.wb-field.is-error .wb-in:not(.okv){border-color:var(--wb-bad);background:var(--wb-badbg)}
+.wb-field.is-error .wb-in{border-color:var(--wb-bad);background:var(--wb-badbg)}
 .wb .wb-note{padding:8px 11px;border-radius:var(--wb-r);background:var(--wb-soft);font-size:14px}
 .wb-note.warn{background:var(--wb-high);color:var(--wb-onhigh)}
 .wb-note.bad{background:var(--wb-badbg);color:var(--wb-bad)}
@@ -142,9 +143,9 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .pon-col>div{padding:13px 18px}
 .pon-col>div:empty{display:none}
 .pon-col>div+div{border-top:1px solid var(--wb-line)}
-#pon-w-prod{display:grid;grid-template-columns:84px minmax(0,1fr);gap:0 12px;align-content:start}
+#pon-w-prod{display:grid;grid-template-columns:68px minmax(0,1fr);gap:0 12px;align-content:start}
 #pon-w-prod>.wb-err{grid-column:1/-1}
-#pon-pic{height:104px;font-size:13px;text-align:center}
+#pon-pic{height:84px;font-size:13px;text-align:center}
 #pon-what{align-self:center;font-size:14px}
 #pon-what b{display:block;font-size:16px;line-height:1.25}
 .pon-ap{display:grid;gap:8px}.pon-ap .wb-btn{flex:1 1 210px}
@@ -165,24 +166,46 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .pon-rec{background:color-mix(in srgb,var(--wb-key) 9%,var(--wb-panel));font-size:13px}
 .pon-qtop{display:grid;gap:8px}
 .pon-qtop .wb-in{font-size:20px;font-weight:700}
+#pon-w-qty{margin-top:12px}
 .pon-sug{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;font-size:14px}
 .wb .pon-sug button{min-height:36px;padding:0 12px;border:1px solid var(--wb-key);border-radius:99px;font-weight:700}
 .pon-sizes{display:grid;grid-template-columns:80px repeat(var(--zn),minmax(0,1fr));margin-top:10px;border:1px solid var(--wb-line);border-radius:var(--wb-r);overflow:hidden}
 .pon-sizes>*{display:flex;align-items:center;justify-content:center;margin:0;padding:3px 2px;border-top:1px solid var(--wb-line);font-size:13px;overflow-wrap:anywhere}
 .pon-sizes>.rh{justify-content:flex-start;padding-left:5px;color:var(--wb-mute)}
 .pon-sizes>.h1{min-height:30px;border-top:0;background:var(--wb-soft);color:var(--wb-ink);font-weight:600}
-.wb .pon-sizes>input{width:100%;min-height:46px;padding:0;text-align:center;font:700 17px/1.2 inherit;font-size:17px;font-weight:700;font-family:inherit;color:var(--wb-ink);background:var(--wb-panel);border:solid var(--wb-line);border-width:1px 0 0 1px;border-radius:0;box-shadow:none}
+.wb .pon-sizes>input{width:100%;min-height:42px;padding:0;text-align:center;font:700 17px/1.2 inherit;font-size:17px;font-weight:700;font-family:inherit;color:var(--wb-ink);background:var(--wb-panel);border:solid var(--wb-line);border-width:1px 0 0 1px;border-radius:0;box-shadow:none}
 .wb .pon-sizes>input:focus{outline:2px solid var(--wb-key);outline-offset:-3px}
 .wb-field.is-error .pon-sizes>input{background:var(--wb-badbg)}
+.pon-sizes>.pc{min-height:40px;border-left:1px solid var(--wb-line);background:var(--wb-soft);font-size:21px;font-weight:750;color:var(--wb-ink)}
+#pon-said:not(:empty){margin-top:6px;font-weight:600}
+.pon-sizes small{margin-left:4px;font-size:13px;color:var(--wb-mute)}
+/* the two parts of the form */
+.wb .pon-col>.pon-tabs{display:flex;gap:4px;padding:0 14px;border-bottom:1px solid var(--wb-line)}
+.wb .pon-tabs button{min-height:44px;padding:0 12px;font-weight:600;color:var(--wb-mute);border-bottom:3px solid transparent}
+.wb .pon-tabs [aria-selected="true"]{color:var(--wb-ink);border-bottom-color:var(--wb-key)}
+.pon-tabs+div{border-top:0!important}
+#pon-p-fab{display:grid;gap:10px;align-content:start}
+#pon-w-prod,.pon-fabs>*{scroll-margin:80px}
+#pon-p-qty>.wb-row>*{flex-basis:160px}
+#pon-chart .pon-zt{margin:0}
+.pon-fabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;align-items:start}
+.pon-two{display:grid;grid-column:1/-1;grid-template-columns:1fr 1fr;gap:0 12px}
+.pon-two .wb-err{grid-column:1/-1}
+#pon-chart caption{padding-bottom:4px;text-align:left;font-weight:600}
+.wb .pon-need{display:flex;flex-wrap:wrap;gap:0 14px;list-style:none}
+.pon-need li{font-size:14px}
+.wb .pon-need .wb-link{min-height:28px}
 .pon-tot{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:8px 0 5px;font-size:14px}
 .pon-tot b{font-size:19px}
-.pon-tot span:last-child{white-space:nowrap}
+.pon-lay{display:flex;align-items:center;gap:10px}
+.pon-lay .wb-bar{flex:none;width:90px}.pon-lay .wb-bar>*{display:block}
 .pon-more{display:grid;gap:10px;align-content:start}
 .pon-act{display:flex;flex-wrap:wrap;gap:10px}
 .pon-act>*{flex:1 1 auto}
 .pon-act .key,.pon-act .pon-keys{flex:1 1 100%}
 .pon-keys{display:none;font-size:13px}
 .pon-keys kbd{padding:0 5px;font:600 13px system-ui;color:inherit;background:none;border:1px solid var(--wb-edge);border-radius:3px;box-shadow:none}
+@media(min-width:601px){body:has([data-view="form"]) #sidebar{position:sticky;top:52px;align-self:start;height:calc(100dvh - 52px)}}   /* the app's long menu scrolls by itself, so the form decides if the page scrolls */
 @container wb (min-width:740px){   /* the form in two columns: the product, its numbers and the sizes, and beside them the priority, the notes and the button, always in sight */
   .pon-form{display:grid;grid-template-columns:minmax(0,1fr) 276px;grid-template-rows:auto 1fr;border-bottom:0;min-height:calc(100dvh - var(--wb-top) - var(--wb-head))}
   .pon-col{border-bottom:0}
@@ -195,12 +218,11 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
   .pon-col:last-child{grid-area:1/2/3/3;border-left:1px solid var(--wb-line)}
   .pon-act .key{min-height:46px;font-size:16px}
   .pon-col:last-child{position:sticky;top:calc(var(--wb-top) + var(--wb-head));align-self:start;display:flex;flex-direction:column;min-height:calc(100dvh - var(--wb-top) - var(--wb-head))}
-  .pon-more{flex:1;grid-template-rows:auto minmax(110px,1fr);border-top:0!important;padding-top:0!important}
+  .pon-more{flex:1;grid-template-rows:auto minmax(90px,1fr);border-top:0!important;padding-top:0!important}
   .pon-more>div:last-child{display:flex;flex-direction:column}
-  .wb .pon-more textarea.wb-in{flex:1;max-height:260px;resize:none;min-height:90px}
-  .pon-col>.pon-act{padding-bottom:64px}   /* the app's Report Bug button floats here */
+  .wb .pon-more textarea.wb-in{flex:1;max-height:260px;resize:none;min-height:60px}
   .pon-keys{display:block}
-  .pon-qtop{grid-template-columns:130px minmax(0,1fr);gap:16px;align-items:end}
+  .pon-qtop{grid-template-columns:120px 90px minmax(0,1fr);gap:16px;align-items:end}
   .pon-sizes{grid-template-columns:96px repeat(var(--zn),minmax(0,1fr))}
   .pon-sizes>*{padding-inline:6px;font-size:14px}
   .pon-sizes>.rh{padding-left:10px}
@@ -225,7 +247,6 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
   .pon-sug,.pon-tot,.wb-note,.wb-err,.pon-sizes>*{font-size:16px}
   .pon-sell h2{font-size:21px}.pon-tot b{font-size:23px}
   .pon-col>div{padding:15px 24px}
-  .pon-col>.pon-act{padding-bottom:68px}
   .wb .pon-sizes>input{font-size:24px;min-height:58px}
   .pon-qtop .wb-in{font-size:24px}
   #pon-w-prod{grid-template-columns:112px minmax(0,1fr)}#pon-pic{height:138px}#pon-what{font-size:16px}#pon-what b{font-size:19px}
@@ -233,7 +254,7 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 @media(max-width:600px){.wb .wb-in{font-size:16px}}
 
 /* ── the suggestions (js/po-suggest.js) ── */
-#spo{padding-bottom:72px}   /* the app's Report Bug button floats here */
+#spo{padding-bottom:20px}
 .spo-head,.spo-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;padding:14px 20px 0}
 .wb .spo-head h1{font-size:25px}
 .spo-bar{padding-top:18px;padding-bottom:8px}
@@ -296,6 +317,7 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .spo-z tr>:first-child{width:44px;text-align:left;color:var(--wb-mute);font-size:13px}
 .spo-z tr>:last-child{width:52px;font-weight:650}
 .spo-z thead th{font-size:13px;color:var(--wb-mute)}
+.spo-z caption{caption-side:bottom;padding-top:2px;text-align:left;font-size:13px;color:var(--wb-mute)}
 .spo-z .out{color:var(--wb-bad);font-weight:700}
 .spo-z .mk>*{border-top:1px solid var(--wb-line);font-weight:700}
 .spo-none{padding:16px 20px!important}.wb .spo-none .wb-btn{margin-top:10px}

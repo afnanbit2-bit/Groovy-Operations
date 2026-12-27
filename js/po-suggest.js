@@ -43,7 +43,7 @@ function spoStop(){   // the page was left, or is drawn again: nothing goes on r
 const spoReset=()=>{Object.assign(_spo,{show:'all',n:_SPO_MORE,q:'',mode:'',side:false,gone:false,from:null});};   // the next visit starts with the whole list
 /* What can change under the page without a word: a PO in memory, the library, the day, the age of the numbers. Looked at, never read from the database. */
 const _spoKey=()=>{const t=ponStockAt();return[_plibPosOk()?powPoSig(allPOs):'-',_siPktDate(0),_siLinesPartial()+_siFull.st,t&&t[0],!!t&&powOld(t[0],Date.now())].join('|');};
-function _spoTick(){if(!_spoHere()){ponLeave();return;}if(document.hidden)return;const k=_spoKey();if(k!==_spo.key){_spo.key=k;spoLoad();}}
+function _spoTick(){if(!_spoHere()){ponLeave();return;}if(document.hidden)return;if(_ponSellRun&&ponSlow()&&!_spo.G)_spoPaint();const k=_spoKey();if(k!==_spo.key){_spo.key=k;spoLoad();}}
 function spoLoad(){if(!_spoHere())return Promise.resolve();const p=ponSellLoad();return p.then(()=>{_spo.key=_spoKey();spoPaint();});}
 /* The form opened (on), or the whole list is back. code: the product of the form. Back on the list the focus is on its row, or on the next one when it just became a draft. */
 function spoSide(on,code){
@@ -94,7 +94,7 @@ function _spoPaint(){
     const D=_plibD||{},ok=D.art||D.shop,hits=ok?_spoHits(q):[];S.rows=hits.slice(0,S.n).map(i=>powRowOf(G,P,_spoFact(i.code)));
     _spoPut('list',`<div class="spo-bar"><h2><span role="status">${ok?hits.length?_spoN(hits.length,'product')+' found':'No product found':_plibRun?'Loading the Product Library':'The products could not be loaded'}</span></h2></div>${hits.length?_spoRows(P,S.rows):ok?'<p class="spo-none">Try fewer words. A new product is added in the Product Library first.</p>':_plibRun?'':'<div class="spo-none"><button type="button" class="wb-btn wb-press" id="spo-lib" data-do="lib">Try again</button></div>'}${_spoMore(hits.length)}`);
   }else if(!G){
-    S.rows=[];_spoPut('list',R.wait?`<div class="spo-skel" role="status" aria-label="Reading the numbers">${'<i></i>'.repeat(7)}</div>`:`<div class="spo-none" role="alert"><p><b>The list cannot be made now.</b> ${E(R.why)}</p><p>Search still works.</p>${R.again?'<button type="button" class="wb-btn wb-press" id="spo-retry" data-do="again">Try again</button>':''}</div>`);
+    S.rows=[];_spoPut('list',R.wait?`<p class="wb-note spo-slow" role="status"${ponSlow()?'':' hidden'}>${_ponEsc(ponSlow())}</p><div class="spo-skel" role="status" aria-label="Reading the numbers">${'<i></i>'.repeat(7)}</div>`:`<div class="spo-none" role="alert"><p><b>The list cannot be made now.</b> ${E(R.why)}</p><p>Search still works.</p>${R.again?'<button type="button" class="wb-btn wb-press" id="spo-retry" data-do="again">Try again</button>':''}</div>`);
   }else{
     const L=powShow(G,S.show),opt=_SPO_SHOW.map(([k,t])=>[k,`${t} ${G.n[k]}`]);S.rows=L.slice(0,S.n);
     _spoPut('list',(side?`<div class="spo-bar"><label class="spo-sel"><span>Show</span> <select class="wb-in" id="spo-sel">${opt.map(([k,t])=>`<option value="${k}"${S.show===k?' selected':''}>${t}</option>`).join('')}</select></label><div class="spo-sh" aria-hidden="true"><span>Product</span><span>Pieces</span></div></div>`
@@ -123,7 +123,7 @@ const _spoName=r=>r.F?r.F.name:r.it?r.it.name:r.m.name||r.code;
 const _spoTo=r=>r.d&&!_spo.q.trim()&&!_spo.mode?`data-po="${_ponEsc(r.d[0].fbKey||r.d[0].id)}"`:`data-go="${_ponEsc(r.code)}"`;
 const _spoWhat=(r,w)=>_ponEsc(`${r.rank?'Number '+r.rank+', ':''}${_spoName(r)}${r.F&&r.F.colour?', '+r.F.colour:''}. ${w?w+'. ':''}${/^data-po/.test(_spoTo(r))?'See '+r.d[0].id:_spo.mode?'Pick it':'Make a PO'}`);
 function _spoSlim(P,r){   // beside the form: rank, picture, name and colour, reason, pieces
-  const w=powWhy(r,_ponSellR.part)[0]||'',n=r.d?_ponNum(r.d[0].qty):r.it&&r.it.make>0?r.it.make:0,on=_spoCode(r)===_ponS.code;
+  const w=powWhy(r,_ponSellR.part)[0]||'',n=r.d?_ponNum(r.d[0].qty):r.fit?r.fit.total:0,on=_spoCode(r)===_ponS.code;
   return`<li class="spo-slim"${on?' aria-current="true"':''}><button type="button" class="spo-go" id="spo-r-${_ponEsc(r.code)}" ${_spoTo(r)} aria-label="${_spoWhat(r,w+(n?`. ${_spoN(n,'piece')}`:''))}"><span class="rk">${r.rank||''}</span>${_spoPic(r)}<span class="nm"><b>${_ponEsc(_spoName(r))}</b> ${_ponEsc(r.F&&r.F.colour||'')}</span><small>${r.d?'Draft '+_ponEsc(r.d[0].id):`${_spoDot(r)}${_ponEsc(w||_spoCode(r))}`}</small><span class="q">${n?n.toLocaleString('en-US'):''}</span></button></li>`;
 }
 function _spoRow(P,r){
@@ -135,17 +135,17 @@ function _spoRow(P,r){
     <div class="why">${w[0]?`${_spoDot(r)}<div><b>${E(w[0])}</b>${more.length?`<small>${E(more.join('. '))}.</small>`:''}${d?`<small>${E(d[0].id)} has ${_spoN(_ponNum(d[0].qty),'piece')}. It is counted as on order when cutting starts.</small>`:''}${r.m&&r.m.why==='No season yet'?'<small>Set its season in the Product Library to get a number.</small>':''}</div>`:''}</div>${it?_spoNums(r):''}</li>`;
 }
 function _spoNums(r){   // what the app knows of a product, without a click
-  const it=r.it,mk=it.making,z=it.sizes.filter(x=>!x.off),n=x=>x==null?'?':Math.round(x).toLocaleString('en-US'),none='<span class="wb-mute">None</span>',c=(t,v)=>`<div class="c"><small>${t}</small> ${v}</div>`;
+  const it=r.it,f=r.fit,mk=it.making,z=it.sizes.filter(x=>!x.off),n=x=>x==null?'?':Math.round(x).toLocaleString('en-US'),none='<span class="wb-mute">None</span>',c=(t,v)=>`<div class="c"><small>${t}</small> ${v}</div>`;
   const lasts=it.stock===0?'Sold out':r.late.none?r.late.none.length>2?r.late.none.length+' sizes out':_ponEsc(r.late.none.join(', '))+' out':r.late.low?`${r.late.low[0]?_ponEsc(r.late.low[0])+', ':''}${_powDays(r.late.low[1])}`:'Not known';
   return`<div class="fx">${c('Sells a day',_stkpD1(it.pace))}${c('Lasts',lasts)}${c('Making',(mk.sure?'':'About ')+_powDays(mk.days))}${c('On order',it.p.pos===null?'Not known':it.onOrder>0?n(it.onOrder):none)}</div>
-    <table class="spo-z" aria-label="Stock and pieces to make by size"><thead><tr><td></td>${z.map(x=>`<th scope="col">${_ponEsc(x.z)}</th>`).join('')}<th scope="col">All</th></tr></thead><tbody><tr><th scope="row">Stock</th>${z.map(x=>`<td${x.q!=null&&x.q<=0?' class="out"':''}>${n(x.q)}</td>`).join('')}<td${it.stock===0?' class="out"':''}>${n(it.stock)}</td></tr><tr class="mk"><th scope="row">Make</th>${z.map(x=>`<td>${x.make>0?n(x.make):''}</td>`).join('')}<td>${it.make>0?n(it.make):'None'}</td></tr></tbody></table>`;
+    <table class="spo-z" aria-label="Stock and pieces to make by size"><thead><tr><td></td>${z.map(x=>`<th scope="col">${_ponEsc(x.z)}</th>`).join('')}<th scope="col">All</th></tr></thead><tbody><tr><th scope="row">Stock</th>${z.map(x=>`<td${x.q!=null&&x.q<=0?' class="out"':''}>${n(x.q)}</td>`).join('')}<td${it.stock===0?' class="out"':''}>${n(it.stock)}</td></tr><tr class="mk"><th scope="row">Make</th>${z.map(x=>`<td>${f&&f.sizes[x.z]||''}</td>`).join('')}<td>${f?n(f.total):'None'}</td></tr></tbody>${f?`<caption>${_ponEsc(powFitSay(f).join('. '))}.</caption>`:''}</table>`;
 }
 
 /* ── the train: one row moved by one transform, so the browser moves it without drawing it again ── */
 const _spoStill=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
 function _spoCard(r,copy){
   const E=_ponEsc,pc=poFlowIsPc(),t=pc?'button':'div';
-  return`<${t} class="spo-card"${pc?` type="button" data-go="${E(r.code)}"${copy?' tabindex="-1"':` id="spo-c-${E(r.code)}" aria-label="${E(`Number ${r.rank}, ${_spoName(r)}. ${r.late.head}. Make ${_spoN(r.it.make,'piece')}. Make a PO`)}"`}`:''}><span class="rk">#${r.rank}</span>${_spoPic(r)}<span class="nm"><b>${E(_spoName(r))}</b> ${E(r.F&&r.F.colour||'')}</span><span class="why">${_spoDot(r)}<b>${E(r.late.head)}</b></span>${pc?'':'<small class="spo-pc">Make it on a PC</small>'}</${t}>`;
+  return`<${t} class="spo-card"${pc?` type="button" data-go="${E(r.code)}"${copy?' tabindex="-1"':` id="spo-c-${E(r.code)}" aria-label="${E(`Number ${r.rank}, ${_spoName(r)}. ${r.late.head}. ${r.fit?`Make ${_spoN(r.fit.total,'piece')}. `:''}Make a PO`)}"`}`:''}><span class="rk">#${r.rank}</span>${_spoPic(r)}<span class="nm"><b>${E(_spoName(r))}</b> ${E(r.F&&r.F.colour||'')}</span><span class="why">${_spoDot(r)}<b>${E(r.late.head)}</b></span>${pc?'':'<small class="spo-pc">Make it on a PC</small>'}</${t}>`;
 }
 function _spoTrain(){
   const S=_spo;if(S.side)return;                                             // hidden beside the form: it has no width there

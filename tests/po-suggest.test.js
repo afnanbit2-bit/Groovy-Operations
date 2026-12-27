@@ -30,7 +30,7 @@ function checks(X){
   o['train: late ones, without a top-up that is too small for a PO']=codes(g.train)==='E,D';
   o['train: 12 at most']=G(Array.from({length:20},(x,i)=>({code:'K'+(10+i),sizes:[Z('M',0,60)]}))).train.length===12;
   // ── what New PO opens with ──
-  o['prefill: the pieces of the plan, by size, and the priority']=g.rows.every(r=>{const p=X.powPrefill(r,T),it=plan.by.get(r.code);return p.qty===it.make&&Object.values(p.sizes).reduce((a,b)=>a+b,0)===(it.sizes.some(z=>z.make)?it.make:0)&&p.from.rank===r.rank&&p.from.date===T;})&&g.rows.map(r=>X.powPrefill(r,T).priority).join()==='urgent,urgent,high,normal,normal,normal';
+  o['prefill: the pieces of the plan, by size, and the priority']=g.rows.every(r=>{const p=X.powPrefill(r,T),f=X.powFit(plan.by.get(r.code),r.F,0);return p.qty===f.total&&J(p.sizes)===J(f.sizes)&&Object.values(p.sizes).reduce((a,b)=>a+b,0)===p.qty&&X.powLay(p.sizes,{near:0}).off===0&&p.from.rank===r.rank&&p.from.date===T;})&&g.rows.map(r=>X.powPrefill(r,T).priority).join()==='high,high,normal,normal,normal,normal';
   // ── every product has a row, also when nothing is suggested ──
   {const q=G([...L,{code:'FULL',sizes:[Z('M',900,60)]},{code:'NOS',seasons:null,sizes:[Z('M',5,60)]}]),p=C0.stkPlan([...L,{code:'FULL',sizes:[Z('M',900,60)]},{code:'NOS',seasons:null,sizes:[Z('M',5,60)]}].map(P),T),w=(c,x)=>X.powRowOf(q,p,F(c,x)),D={open:[draft(7)]};
    o['a searched product: the row of the list when it is on it']=w('E')===q.rows[0]&&w('NOS')===q.none.find(r=>r.code==='NOS');
@@ -85,7 +85,7 @@ module.exports=async function(){
   brk('late counts the soon days',"low[1]<mk?'late'","low[1]<mk+POW_SOON?'late'",'soon:');
   brk('drafts stay on the list',"if(d.length)drafts.push(Object.assign(r,{d}));else rows.push(r);","rows.push(r);",'a draft takes');
   brk('late ones are not first',"at(a[0])-at(b[0])||","",'order:');
-  brk('the small top-ups ride',"&&r.list==='now').slice",").slice",'train: late ones');
+  brk('the small top-ups ride',"&&r.list!=='next'&&!powSmall(r)).slice",").slice",'train: late ones');
   brk('small top-ups count as late',"G.rows.filter(r=>!powSmall(r)&&(","G.rows.filter(r=>(",'a small top-up');
   brk('a cap is asked for its season',"if(skip(m.code))return;","",'no season:');
 
@@ -125,8 +125,8 @@ module.exports=async function(){
    s.eq('the exact code comes first',by(c.toLowerCase())[0],c);s.ok('every word must be there',by(c.toLowerCase()+' zzzz').length===0);s.ok('it looks through the whole library, not only what is suggested',by('').length===all.length&&all.length>b.g().rows.filter(r=>r.F).length);
    s.ok('a searched product opens the form, also one with a draft; on the list its PO opens',b.R('_spo.q="x";_spoTo({code:"A",d:[{id:"PO-1"}]})')==='data-go="A"'&&b.R('_spo.q="";_spoTo({code:"A",d:[{id:"PO-1"}]})')==='data-po="PO-1"'&&b.R('_spo.mode="sample";_spoTo({code:"A",d:[{id:"PO-1"}]})')==='data-go="A"');b.R('_spo.mode=""');
    const r=b.g().rows[0],slim=b.R('_ponS={code:'+J(r.F.code)+'};(()=>{const G=powSuggest(_ponSellR.plan,_spoFact,_spoSkip);return G.rows.map(x=>_spoSlim(_ponSellR.plan,x)).join("");})()');
-   s.ok('the narrow row: pieces, and the open one is marked once',slim.includes('<span class="q">'+r.it.make.toLocaleString('en-US')+'<')&&(slim.match(/aria-current/g)||[]).length===1);
-   const h=b.rowsHtml();s.ok('the wide row: stock and pieces by size, and the total of the plan',(h.match(/<table class="spo-z"/g)||[]).length===b.g().rows.length&&h.includes('<td>'+r.it.make.toLocaleString('en-US')+'</td></tr></tbody>'));s.ok('and sells a day, lasts, making time, on order',['Sells a day','Lasts','Making','On order'].every(t=>h.includes('<small>'+t+'</small>')));}
+   s.ok('the narrow row: pieces, and the open one is marked once',slim.includes('<span class="q">'+r.fit.total.toLocaleString('en-US')+'<')&&(slim.match(/aria-current/g)||[]).length===1);
+   const h=b.rowsHtml();s.ok('the wide row: stock and pieces by size, and the total of the plan',(h.match(/<table class="spo-z"/g)||[]).length===b.g().rows.length&&h.includes('<td>'+r.fit.total.toLocaleString('en-US')+'</td></tr></tbody><caption>'));s.ok('and sells a day, lasts, making time, on order',['Sells a day','Lasts','Making','On order'].every(t=>h.includes('<small>'+t+'</small>')));}
 
   s.section('phone, and who');
   b=await screen({phone:true});{const h=b.rowsHtml(),G=b.g();s.ok('phone: it says to make it on a PC, and nothing opens the form',(h.match(/Make it on a PC/g)||[]).length===G.rows.length+G.none.length&&!/data-go/.test(h));}

@@ -3553,45 +3553,56 @@ function _renderPoDraft(doc, d) {
   }
   y += 74; line(y);
   // picture and details
-  const top = y + 12, pw = 176, ph = 220, im = d.__productImg && d.__productImg.dataUrl ? d.__productImg : null;
-  let drawn = false;
-  if (im) try {
-    const s = Math.min(pw / im.w, ph / im.h), w = im.w * s, h = im.h * s;
-    doc.addImage(im.dataUrl, im.fmt || 'JPEG', L + (pw - w) / 2, top + (ph - h) / 2, w, h); drawn = true;
-  } catch (e) { drawn = false; }
-  if (!drawn) {
-    doc.setDrawColor(150, 150, 150); doc.setLineWidth(0.8); doc.rect(L, top, pw, ph, 'S');
-    _setFont(doc, B, 'normal', 11, PRINT_COLORS.greyAccent); doc.text(['The picture did not load.', 'See it in the app.'], L + pw / 2, top + ph / 2 - 4, { align: 'center' });
-  }
+  // what changed since the version before, on one line: the person who holds the older sheet looks for this
+  if (d.changed) { y += 17; _setFont(doc, B, 'bold', 11.5, K); doc.text(_psClipLine(doc, 'Version ' + d.version + ' changed: ' + _pdsText(doc, d.changed).replace(/\n/g, ' '), W), L, y - 1); y += 5; line(y); }
+  // the front picture, and beside it the back when the PO has one
+  const top = y + 12, ph = 220, two = !!d.backImage, bw1 = two ? 128 : 176, pw = two ? bw1 * 2 + 8 : bw1;
+  const pic = function (pi, x, name) {
+    const im = pi && pi.dataUrl ? pi : null, bh = two ? ph - 14 : ph;
+    let drawn = false, low = top + bh;
+    if (im) try {
+      const s = Math.min(bw1 / im.w, bh / im.h), w = im.w * s, h = im.h * s;
+      doc.addImage(im.dataUrl, im.fmt || 'JPEG', x + (bw1 - w) / 2, top + (two ? 0 : (bh - h) / 2), w, h); drawn = true; low = top + h;
+    } catch (e) { drawn = false; }
+    if (!drawn) {
+      doc.setDrawColor(150, 150, 150); doc.setLineWidth(0.8); doc.rect(x, top, bw1, bh, 'S');
+      _setFont(doc, B, 'normal', 10, PRINT_COLORS.greyAccent); doc.text(['The picture did not load.', 'See it in the app.'], x + bw1 / 2, top + bh / 2 - 4, { align: 'center' });
+    }
+    if (two) { _setFont(doc, B, 'normal', 10, K); doc.text(name, x + bw1 / 2, low + 12, { align: 'center' }); }
+  };
+  pic(d.__productImg, L, 'Front'); if (two) pic(d.__backImg, L + bw1 + 8, 'Back');
   const X0 = L + pw + 18, W0 = R - X0;
   let ty = _pdsDraw(doc, _pdsFit(doc, _pdsText(doc, d.name) || String(d.code || ''), W0, 66, [21, 18, 15, 13, 11], 'bold'), X0, top - 3) + 12;
-  const rows = [['Code', d.code], ['Fabric type', d.fabric], ['Colour', d.colour]].concat(d.roll ? [['Fabric or roll', d.roll]] : [], [['Extra work', d.work]], d.due ? [['Due date', d.due]] : []);
+  const rows = [['Code', d.code], ['Fabric type', d.fabric], [d.colourName || 'Colour', d.colour]].concat(d.finished ? [['Finished colour', d.finished]] : [], d.second ? [['Second fabric', d.second]] : [], d.roll ? [['Fabric or roll', d.roll]] : [], [['Extra work', d.work]], d.due ? [['Due date', d.due]] : []);
   const rh = Math.min(30, (top + ph - ty) / rows.length);
   rows.forEach(function (r) {
-    _setFont(doc, B, 'normal', 11, PRINT_COLORS.greyAccent); doc.text(r[0], X0, ty + 13);
+    const lab = _pdsFit(doc, r[0], 80, rh - 1, [11, 9.5, 8.5, 8], 'normal'); _setFont(doc, B, 'normal', lab.size, PRINT_COLORS.greyAccent); _pdsDraw(doc, lab, X0, ty + (lab.lines.length > 1 ? 0 : 1.5));
     _pdsDraw(doc, _pdsFit(doc, _pdsText(doc, r[1]) || 'Not given', W0 - 84, rh - 1, [14, 12, 10, 8.5], 'bold'), X0 + 84, ty);
     ty += rh;
   });
   y = top + ph + 12; line(y); y += 12;
   // sizes, pieces, website size chart
-  const n = Math.max(1, d.sizes.length), h0 = 118, cw = (W - h0) / n, chart = (d.chart || []).slice(0, 12), ch = chart.length > 8 ? 17 : 21, y0 = y;
+  // The note goes before the measures: rows that would push it under a size the floor can read (10.5 pt for PON_NOTE characters, js/po-work-core.js) are left out and counted below the table.
+  const end = PRINT_LAYOUT.pageHeight - 72, note = _pdsText(doc, d.notes); _setFont(doc, B, 'normal', 10.5, K);
+  const room = end - y - 22 - (d.ratio ? 24 : 0) - 36 - 29 - (note ? Math.min(190, doc.splitTextToSize(note, W - 16).length * 13.125 + 30) : 60), all = Math.min(12, (d.chart || []).length), ch = all > 8 || all * 21 > room ? 17 : 21;
+  const n = Math.max(1, d.sizes.length), h0 = 118, cw = (W - h0) / n, chart = (d.chart || []).slice(0, Math.max(0, Math.min(all, Math.floor(room / ch)))), y0 = y;
   const cell = function (t, i, yy, h, size, style) { _setFont(doc, B, style, size, K); while (size > 6 && doc.getTextWidth(String(t)) > cw - 4) { size -= 1; doc.setFontSize(size); } doc.text(String(t), L + h0 + cw * (i + 0.5), yy + h / 2 + size * 0.36, { align: 'center' }); };
   const head = function (t, yy, h, style) { _setFont(doc, B, style, 11, K); doc.text(_psClipLine(doc, _psLatin(t, 60) || '-', h0 - 10), L + 6, yy + h / 2 + 4); };
   doc.setFillColor(232, 232, 232); doc.rect(L, y, W, 22, 'F');
   head('Size', y, 22, 'bold'); d.sizes.forEach(function (s, i) { cell(s[0], i, y, 22, 14, 'bold'); }); y += 22;
   const ys = [y0, y];
-  head('Cut', y, 36, 'bold'); d.sizes.forEach(function (s, i) { cell(s[1], i, y, 36, 24, 'bold'); }); y += 36; ys.push(y);
+  if (d.ratio) { head('In one layer', y, 24, 'normal'); d.ratio.forEach(function (v, i) { cell(v, i, y, 24, 15, 'normal'); }); y += 24; ys.push(y); }
+  head('To cut', y, 36, 'bold'); d.sizes.forEach(function (s, i) { cell(s[1], i, y, 36, 24, 'bold'); }); y += 36; ys.push(y);
   chart.forEach(function (r) { head(r[0], y, ch, 'normal'); r[1].forEach(function (v, i) { cell(_psLatin(v, 12) || '-', i, y, ch, 11, 'normal'); }); y += ch; ys.push(y); });
   doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.8);
   ys.forEach(function (v) { doc.line(L, v, R, v); });
   [L].concat(d.sizes.map(function (s, i) { return L + h0 + cw * i; }), [R]).forEach(function (x) { doc.line(x, y0, x, y); });
-  y += 17; _setFont(doc, B, 'bold', 15, K); doc.text('Total ' + d.total + ' pieces', R, y, { align: 'right' });
+  y += 17; _setFont(doc, B, 'bold', 15, K); doc.text((d.layers ? d.layers + (d.layers === 1 ? ' layer x ' : ' layers x ') + d.ratio.reduce(function (a, b) { return a + Number(b); }, 0) + ' = ' : 'Total ') + d.total + ' pieces', R, y, { align: 'right' });
   _setFont(doc, B, 'normal', 10, PRINT_COLORS.greyAccent);
   const cut = (d.chart || []).length - chart.length, ci = d.__chartImg && d.__chartImg.dataUrl ? d.__chartImg : null;
   doc.text(chart.length ? 'Measures: the size chart of the website.' + (cut > 0 ? ' ' + cut + ' more in the app.' : '') : ci ? 'Size chart of the website: below.' : d.chartImg ? 'The size chart is a picture that did not load. See it in the app.' : 'No size chart in the Product Library.', L, y);
   y += 12;
   // notes, and beside them the chart when it is a picture
-  const end = PRINT_LAYOUT.pageHeight - 72;
   let nw = W;
   if (ci && end - y > 60) {
     const bw = W * 0.55, s = Math.min(bw / ci.w, (end - y) / ci.h);
@@ -3599,7 +3610,6 @@ function _renderPoDraft(doc, d) {
   }
   doc.setLineWidth(0.8); doc.rect(L, y, nw, end - y, 'S');
   _setFont(doc, B, 'bold', 11, K); doc.text('Notes', L + 8, y + 15);
-  const note = _pdsText(doc, d.notes);
   if (note) _pdsDraw(doc, _pdsFit(doc, note, nw - 16, end - y - 26, [14, 12, 10.5, 9, 8], 'normal', '… The rest of the note is on the PO in the app.'), L + 8, y + 19);
   _setFont(doc, B, 'bold', 12, K); doc.text('Version ' + d.version, L, end + 17);
   _setFont(doc, B, 'normal', 11, K); doc.text('Printed ' + d.printed + (d.by ? ' by ' + _psLatin(d.by, 40) : ''), R, end + 17, { align: 'right' });
@@ -4881,6 +4891,7 @@ window.printDocument = async function (opts) {
     try { data.__productImg = await _loadImgDataURL(data.productImage); }
     catch (e) { data.__productImg = null; }
   }
+  if (type === 'po-draft' && data.backImage) data.__backImg = await _loadImgDataURL(data.backImage).catch(function () { return null; });
   if (type === 'po-draft' && data.chartImg) data.__chartImg = await _loadImgDataURL(data.chartImg);   // a size chart that is a picture
 
   try {
