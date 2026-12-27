@@ -6,7 +6,9 @@
   "scripts": {
     "build": "tsc -b && vite build && node scripts/check-scope.mjs",
     "lint": "oxlint",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "preview:fixtures": "vite build --config vite.fixtures.config.ts",
+    "preview": "npm run build && npm run preview:fixtures && node dev/serve.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
@@ -16,6 +18,7 @@
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "recharts": "^3.8.0",
     "shadcn": "^4.24.1",
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.3.5",
