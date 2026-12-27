@@ -384,6 +384,7 @@ function _poeBlockedText(b,po){
 /**
  * 'Data complete: make PO live'. Kashif only. ONE transaction: the gate pass (number minted inside it, every roll must be held for
  * exactly this PO), the roll takes, the cut, the bundles and their counter, the PO's move to QC and the po_live history row.
+ * When the PO has outside work, the gate pass for the FIRST vendor (js/vendor-pass.js) is written in it too, with the next number.
  * Refused, with nothing written and no number spent, when: the data is incomplete, a manager's hold is on, the cut is outside the
  * gate and no variance is approved, a roll is gone or no longer held for this PO, a roll's weight changed, or anyone saved the entry
  * since expectedRev.
@@ -395,7 +396,7 @@ async function poeMakeLive(poId,o){
     if(!who||!poeCanEnter(who.u))return _poeFail('forbidden','Only Kashif makes a PO live. Nothing was saved.');
     if(typeof poId!=='string'||!POE_ID_RE.test(poId))return _poeFail('invalid','That is not a PO number.');
     if(_poeOffline())return _poeFail('offline','No connection. Going live needs a connection, so nothing was saved.');
-    if(typeof fabIssueCommit!=='function'||typeof poCutTxPlan!=='function')return _poeFail('unavailable','The stock and cutting code is not loaded. Reload the page. Nothing was saved.');
+    if(typeof fabIssueCommit!=='function'||typeof poCutTxPlan!=='function'||typeof vgpBuild!=='function')return _poeFail('unavailable','The stock and cutting code is not loaded. Reload the page. Nothing was saved.');
     const rd=await _poeReadPo(poId);
     if(rd.err)return rd.err;
     const live=rd.po;
@@ -416,11 +417,13 @@ async function poeMakeLive(poId,o){
     const poRef=doc(db,'pos',poId);
     const nowMs=Date.now();
     const entryRev=g.rev;
+    const job=vgpJobs(live)[0]||null;let vendorPass=null;   // the first outside vendor: its gate pass is made in this same commit
     const txReads=async function(tx){
       const ps=await tx.get(poRef);
       const l2=ps&&ps.exists()?ps.data():null;
       const w2=poeWritable(l2,entryRev);
       if(!w2.ok)throw _poeErr(w2.code,w2.error);
+      if(JSON.stringify(vgpJobs(l2)[0]||null)!==JSON.stringify(job))throw _poeErr('stale',poId+' was changed a moment ago (its outside work). Reload it. Nothing was changed.');
       const ms=await tx.get(doc(db,'po_marks',poId));
       const row=ms&&ms.exists()?ms.data():null;
       if(typeof phMarkOnHold==='function'&&phMarkOnHold(row))throw _poeErr('hold',poId+' was put on hold by a manager a moment ago. Nothing was changed.');
@@ -445,23 +448,25 @@ async function poeMakeLive(poId,o){
       if(h.error)throw _poeErr('failed',h.error);
       const extraPo={'cutEntry.committedAt':nowMs,'cutEntry.committedBy':who.u,'cutEntry.passId':gpId,'cutEntry.committedRev':entryRev,'cutMaster':cl.entry.master,'liveAt':nowMs,'liveBy':who.u};
       ctx.pre.plan.write(tx,{extraPo:extraPo,history:{id:h.id,data:h.data}});
+      if(job){const v=ctx.mint.more[0];vendorPass=Object.assign({id:v.id},vgpBuild(live,job,plan.sizeBreakdown));tx.set(v.dref,vendorPass);}
     };
     const done=await fabIssueCommit({po:poId,articleName:live.name||'',articleCode:live.code||'',dest:'Factory',date:typeof _fabToday==='function'?_fabToday():new Date(nowMs+5*3600000).toISOString().slice(0,10),
       groups:plan.groups,primary:plan.primary,rollCodes:plan.rollCodes,fabUnit:cl.entry.unit,fabQty:plan.fabQty,partialUse:plan.partialUse,partialRolls:plan.partialRolls,fabrics:plan.fabrics,
       ribStock:null,ribCodes:[],ribData:{},sizeBreakdown:plan.sizeBreakdown,cutQty:plan.cutQty,totalBundles:plan.totalBundles,avgConsumption:plan.avgConsumption,consumptionUnit:cl.entry.unit,
-      cutMaster:cl.entry.master,requireReservedFor:poId,txReads:txReads,txWrites:txWrites});
-    const follow=await _poeAfterLive(poId,live,done,plan,who);
-    return{ok:true,gpId:done.gpId,pieces:plan.cutQty,bundles:plan.totalBundles,followUps:follow};
+      cutMaster:cl.entry.master,requireReservedFor:poId,mintCount:job?2:1,txReads:txReads,txWrites:txWrites});
+    const follow=await _poeAfterLive(poId,live,done,plan,who,vendorPass);
+    return{ok:true,gpId:done.gpId,vendorPass:vendorPass,pieces:plan.cutQty,bundles:plan.totalBundles,followUps:follow};
   }catch(e){return _poeFromError(e);}
 }
 // After the commit, best effort, never undoing the PO: the in-memory PO, the activity row, and the embellishment chain the legacy flow tops up.
-async function _poeAfterLive(poId,live,done,plan,who){
+async function _poeAfterLive(poId,live,done,plan,who,vendorPass){
   const notes=[];
+  if(typeof gplAfterIssue==='function')[done.payload,vendorPass].filter(Boolean).forEach(gplAfterIssue);
   try{
     const mem=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.find(function(p){return p&&(p.id===poId||p.fbKey===poId);}):null;
     if(mem){mem.currentStage='qc';mem.cutAt=new Date().toISOString();mem.cutQty=Object.assign({},plan.actual);mem.stages=Object.assign({},mem.stages||{},{cutting:Object.assign({},(mem.stages||{}).cutting,{done:true})});}
   }catch(e){}
-  try{if(typeof logActivity==='function')await logActivity('PO made live',poId+' · '+done.gpId+' · '+plan.cutQty+' pcs in '+plan.totalBundles+' bundles by '+who.name);}catch(e){notes.push('activity');}
+  try{if(typeof logActivity==='function')await logActivity('PO made live',poId+' · '+done.gpId+' · '+plan.cutQty+' pcs in '+plan.totalBundles+' bundles by '+who.name+(vendorPass?' · '+vendorPass.id+' to '+vendorPass.dest+' ('+vendorPass.purpose+')':''));}catch(e){notes.push('activity');}
   try{
     const po=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.find(function(p){return p&&(p.id===poId||p.fbKey===poId);}):null;
     if(po&&typeof embOnFabricIssued==='function')await embOnFabricIssued(po,done.payload);
@@ -560,7 +565,7 @@ function poeOpen(id){
   try{viewingPO=po.fbKey||po.id;currentPage='po-detail';}catch(e){}
   try{document.querySelectorAll('.nav-item,.mob-nav-item').forEach(function(n){n.classList.remove('on');});}catch(e){}
   _poeRender();
-  _poeScanReset();_poeFocusScan();
+  _poeScan.reset();_poeFocusScan();
   // A manager's hold is read here too, not only when the PO Registry was opened before.
   if(typeof phLoadStage==='function'&&typeof phCanSee==='function'&&phCanSee()){
     const key=_poe.active;
@@ -746,9 +751,9 @@ function _poeRollPicker(){
   const lab=_poeE('label','poe-k');lab.setAttribute('for','poe-scan');_poeT(lab,'poe.scan_label');scan.appendChild(lab);
   const row=_poeE('div','poe-row');
   const inp=_poeE('input','poe-in poe-scan-in');inp.id='poe-scan';inp.type='text';inp.autocomplete='off';inp.value=_poe.scan;inp.placeholder=_poeAttr('poe.scan_ph');
-  inp.oninput=function(){_poeScanInput(inp);};
-  inp.onkeydown=function(ev){_poeScanKey(ev,inp);};
-  inp.onblur=function(){_poeScanCancel();};
+  inp.oninput=function(){_poeScan.input(inp);};
+  inp.onkeydown=function(ev){_poeScan.key(ev,inp);};
+  inp.onblur=function(){_poeScan.cancel();};
   row.appendChild(inp);
   row.appendChild(_poeBtn('poe-add','poe.add',function(){_poeAddScanned();}));
   scan.appendChild(row);box.appendChild(scan);
@@ -793,52 +798,8 @@ function _poeAvailable(b){
 function _poeAddRoll(bucket,r){
   _poe.w.rolls.push({rollCode:r.rollCode,invKey:bucket._id,weight:r.weight,useWeight:String(r.weight),unit:bucket.unit||'kg'});
 }
-// ---- the roll scan box: a barcode scanner (keyboard wedge) types the code, maybe with Enter / Tab / nothing after it ----
-const POE_SCAN_FAST_MS=40;      // keys closer than this are a scanner, not a hand
-const POE_SCAN_BURST_MIN=4;     // characters in such a burst before auto-add may fire
-const POE_SCAN_IDLE_MS=150;     // quiet time after a burst before the code is added without a terminator
-const POE_SCAN_MIN_LEN=3;       // shortest code that auto-adds
-const _poeScanSt={last:0,len:0,burst:0,timer:null};
-function _poeNow(){return Date.now();}
-function _poeScanCancel(){if(_poeScanSt.timer!==null){try{clearTimeout(_poeScanSt.timer);}catch(e){}_poeScanSt.timer=null;}}
-function _poeScanReset(){_poeScanCancel();_poeScanSt.last=0;_poeScanSt.len=0;_poeScanSt.burst=0;}
-/** What a scanner may have wrapped around the code: control characters, zero-width / BOM characters, spaces, a leading AIM identifier like ]C0. */
-function poeScanNormalise(raw){
-  let t=String(raw==null?'':raw).replace(/[\u0000-\u001F\u007F\u200B-\u200D\u2060\uFEFF]/g,'').trim();
-  t=t.replace(/^\][A-Za-z][0-9]/,'').trim();
-  return t;
-}
-function _poeScanKey(ev,inp){
-  const k=ev&&ev.key;
-  if(k==='Enter'||k==='Tab'){
-    _poe.scan=inp.value;
-    // an empty box lets Tab move on as usual; with text, Tab is a scanner terminator and must not leave the box
-    if(k==='Tab'&&!String(_poe.scan||'').trim())return;
-    if(ev.preventDefault)ev.preventDefault();
-    _poeScanCancel();
-    _poeAddScanned();
-  }
-}
-function _poeScanInput(inp){
-  const v=String(inp.value||'');
-  _poe.scan=v;
-  const st=_poeScanSt,t=_poeNow(),delta=v.length-st.len;
-  if(delta>0){
-    // a paste-like jump of several characters at once, or keys arriving faster than a hand types, build a burst
-    if(delta>=2||(st.last&&t-st.last<POE_SCAN_FAST_MS))st.burst+=delta;else st.burst=1;
-  }else st.burst=0;
-  st.last=t;st.len=v.length;
-  _poeScanCancel();
-  if(v.trim().length>=POE_SCAN_MIN_LEN&&st.burst>=POE_SCAN_BURST_MIN){
-    st.timer=setTimeout(function(){
-      st.timer=null;
-      const a=document.activeElement;
-      if(a&&a!==inp&&a.id!=='poe-scan')return;   // the person moved on to another field: leave it
-      if(_poe.scan!==v||!_poeEditable())return;
-      _poeAddScanned();
-    },POE_SCAN_IDLE_MS);
-  }
-}
+// ---- the roll scan box (js/scan-box.js) ----
+const _poeScan=typeof scbBox==='function'?scbBox({id:'poe-scan',get:function(){return _poe.scan;},set:function(v){_poe.scan=v;},on:function(){return _poeEditable();},go:function(){_poeAddScanned();}}):null;   // null only where node requires this file for its pure half
 function _poeFocusScan(){
   try{if(!_poeEditable())return;const n=document.getElementById('poe-scan');if(n&&n.focus)n.focus();}catch(e){}
 }
@@ -857,14 +818,14 @@ function _poeScanFind(code){
   return{};
 }
 function _poeAddScanned(){
-  _poeScanReset();
-  const code=poeScanNormalise(_poe.scan);
+  _poeScan.reset();
+  const code=scbNormalise(_poe.scan);
   _poe.scan='';
   if(!code){_poeRender();_poeFocusScan();return;}
   const f=_poeScanFind(code);
   const done=function(kind,key,params){_poeMsg(kind,null,key,params);_poeRender();_poeFocusScan();};
   if(f.ambiguous)return done('bad','poe.m_scan_ambig',{code:code,n:f.ambiguous});
-  if(!f.hit)return done('bad','poe.m_scan_none',{code:code});
+  if(!f.hit)return/^po/i.test(code)&&phPoKey(code)?done('warn','poe.m_scan_po',{po:phPoKey(code)}):done('bad','poe.m_scan_none',{code:code});
   const hit=f.hit;
   if(_poe.w.rolls.some(function(x){return x.rollCode===hit.r.rollCode;}))return done('warn','poe.m_scan_dup',{code:hit.r.rollCode});
   const s=hit.r.status||'in_stock';
@@ -1009,7 +970,10 @@ function _poePaintRail(){
   const a=_poeE('div','card poe-actions');
   if(st==='live'){
     a.appendChild(_poeTE('div','poe-verdict poe-verdict-ok','poe.live_note',{gp:(po.cutEntry&&po.cutEntry.passId)||'—'}));
+    a.appendChild(_poeBtn('poe-primary','poe.print_po',function(){window.generatePOPdf(po.fbKey||po.id);}));
+    _poeJobs(a,po,true);
   }else if(edit){
+    _poeJobs(a,po,false);
     const busy=_poe.busy;
     a.appendChild(_poeBtn('poe-primary poe-save-btn','poe.save',function(){_poeDoSave();},{disabled:busy||!_poe.dirty}));
     const ready=chk.complete&&!_poe.dirty&&!held&&!busy&&!(T.gate&&!T.gate.inside&&!T.gate.open);
@@ -1042,6 +1006,17 @@ function _poePaintRail(){
     }
   }
   if(a.firstChild)rail.appendChild(a);
+}
+// The outside work of the PO in words. live: each gate pass that was made, with its own print button; before that: what going live will make.
+function _poeJobs(box,po,live){
+  const jobs=vgpJobs(po),passes=typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[];
+  jobs.forEach(function(j,i){
+    const p=live?vgpPassOf(po,j.kind,passes):null,at={vendor:p?p.dest:j.vendor,job:_poeD('poe.job_'+j.kind),gp:p?p.id:'',n:p?p.totalUnits:''};
+    if(p){
+      box.appendChild(_poeTE('div','poe-note poe-job','poe.job_made',at));
+      box.appendChild(_poeBtn('poe-job-print','poe.job_print',function(){window.generateGPPdf(p.id);},{params:at}));
+    }else if(!live||i>0)box.appendChild(_poeTE('div','poe-note poe-job',i?'poe.job_next':'poe.job_will',at));
+  });
 }
 function _poeSummaryNode(chk,wc){
   const T=chk.totals;
@@ -1091,7 +1066,7 @@ async function _poeDoLive(){
   const res=await poeMakeLive(_poe.po.fbKey||_poe.po.id,{expectedRev:rev});
   _poe.busy=false;
   if(res.ok){
-    try{if(typeof showToast==='function')showToast(_poe.po.id+' is live · '+res.gpId);}catch(e){}
+    try{if(typeof showToast==='function')showToast(_poe.po.id+' is live · '+res.gpId+(res.vendorPass?' · '+res.vendorPass.id:''));}catch(e){}
     try{if(typeof loadData==='function')await loadData();}catch(e){}
     const fresh=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.find(function(p){return p&&p.id===_poe.po.id;}):null;
     if(fresh)_poe.po=fresh;

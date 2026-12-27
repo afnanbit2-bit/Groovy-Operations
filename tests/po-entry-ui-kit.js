@@ -29,7 +29,7 @@ const GOOD={sizes:{S:'50',M:'50'},split:{S:[25,25],M:[30,20]},master:'Alam',roll
 async function boot(o){
   o=o||{};
   const f=makeFs();
-  const files=['js/ph-core.js','js/po-flow.js','js/ph-data.js','js/ph-write.js','js/gatepass.js','js/gp-edit.js','js/fabric.js','js/pos.js','js/ph-i18n.js','js/po-entry.js'];
+  const files=['js/ph-core.js','js/po-flow.js','js/ph-data.js','js/ph-write.js','js/gatepass.js','js/gp-edit.js','js/vendor-pass.js','js/scan-box.js','js/fabric.js','js/pos.js','js/ph-i18n.js','js/po-entry.js'];
   const who=USERS[o.who||'kashif'];
   const a=loadApp({files:files,session:who,currentPage:'dashboard',globals:Object.assign({},f.api,{Date:FixedDate,
     _gpEsc:s=>String(s==null?'':s),allPasses:[],allFabricInventory:[],allFabricMovements:[],allReturns:[],allGPEditRequests:[],allFabricIn:[],allPOs:[],

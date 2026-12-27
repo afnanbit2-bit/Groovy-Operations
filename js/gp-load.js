@@ -366,7 +366,7 @@ function gplAfterIssue(rec){
 
 // ── write handlers: offline pre-check + write bookkeeping ───────────────────
 const _GPL_WRITERS={
-  submitGP:{what:'Issuing a pass'},submitReturn:{what:'Recording a return'},
+  submitGP:{what:'Issuing a pass'},submitReturn:{what:'Recording a return'},vgpNextGo:{what:'Making a gate pass'},
   gpActConfirm:{what:'This change'},
   gpTrackReturn:{what:'Tracking a return',obj:true},gpCloseShort:{what:'Closing a pass',obj:true},gpReopen:{what:'Reopening a pass',obj:true},
   submitGPEdit:{what:'Saving this edit'},requestDeleteGP:{what:'This request'},gpRetModalGo:{what:'This change to a return'},
@@ -376,7 +376,7 @@ const _GPL_WRITERS={
   gpeReturnRequestGo:{what:'This request',obj:true},gpeRejectGo:{what:'Rejecting this request',obj:true}
 };
 // Only the transactions refuse offline (they cannot queue); the plain edits are still counted as writes.
-const _GPL_NEEDS_NET=['submitGP','submitReturn','gpActConfirm','gpTrackReturn','gpCloseShort','gpReopen','gpRetModalGo','gpeEditGo','gpeRemoveGo','gpeDeleteGo','gpeReturnRequestGo','gpeRejectGo'];
+const _GPL_NEEDS_NET=['submitGP','submitReturn','vgpNextGo','gpActConfirm','gpTrackReturn','gpCloseShort','gpReopen','gpRetModalGo','gpeEditGo','gpeRemoveGo','gpeDeleteGo','gpeReturnRequestGo','gpeRejectGo'];
 function gplWrapWrites(){
   if(typeof window==='undefined')return;   // required from node for the pure day helpers
   Object.keys(_GPL_WRITERS).forEach(name=>{

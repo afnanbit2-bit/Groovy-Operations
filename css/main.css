@@ -8318,7 +8318,13 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 .gpx-check{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px;font-weight:600;color:var(--text);cursor:pointer}
 .gpx-check input{width:20px;height:20px;flex:0 0 auto}
 .gpx-sethint{font-size:12.5px;color:var(--muted);line-height:1.45;margin-left:30px}
-/* gatepass-extras END *//* po-entry START */
+/* gatepass-extras END */
+/* The form for the next outside vendor's gate pass (js/vendor-pass.js). */
+.vgp-sizes{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.vgp-sizes label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:700;color:var(--text)}
+.vgp-sizes input{width:84px;min-height:44px;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text);font:inherit;font-size:16px}
+.vgp-next p{margin:6px 0;font-size:14px;color:var(--text)}
+/* po-entry START */
 /* PO flow redesign, Phase 3: the data-entry screen (js/po-entry.js). Tokens only. The paper column reads like the printed PO, the
    right-hand rail is the guide. Below 1000px the rail goes ABOVE the paper (single column); on a phone the screen is read-only. */
 .poe-page{max-width:1280px;margin:0 auto}
@@ -9082,6 +9088,10 @@ body.phc-dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
 /* WP11: flow:2 POs waiting for data entry (Today's Cutting, Overview, PO Queue). Tokens only; every state also carries a word. */
 .phk-entry{margin:0 0 16px}
 .phk-entry-line{margin:0 0 10px;font-size:15px;font-weight:700;color:var(--text)}
+.phk-scan{max-width:420px;margin:0 0 12px}
+.phk-scan .phk-btn{flex:none;white-space:nowrap}
+.phk-scan-msg{margin:6px 0 0;font-size:14px;font-weight:700;color:var(--text)}
+.phk-scan-msg:empty{display:none}
 .phk-entry-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
 .phk-entry-row{display:flex;flex-direction:column;gap:6px;min-width:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-card);background:var(--surface);color:var(--text)}
 .phk-entry-late{border-color:var(--accent-urgent);background:var(--accent-urgent-soft)}

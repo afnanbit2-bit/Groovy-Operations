@@ -121,7 +121,8 @@ function _gpSentQtyForPass(p){
   if(p.gpType==='item')return (p.assetItems||[]).filter(i=>i.returnable).reduce((s,i)=>s+(parseFloat(i.qty)||0),0);
   return parseFloat(p.totalUnits)||0;
 }
-function _gpTolFor(p){const s=_gpSentQtyForPass(p);return +(s*(GP_RET_TOL[_gpRetUnitKey(p)]||0)).toFixed(2);}
+// Pieces of a PO at an outside vendor (a pass with a PO, js/vendor-pass.js) are counted exactly: 99 back of 100 is not complete. A manager can close it short.
+function _gpTolFor(p){if(p.poId&&p.gpReason==='process'&&p.gpType==='garments')return 0;const s=_gpSentQtyForPass(p);return +(s*(GP_RET_TOL[_gpRetUnitKey(p)]||0)).toFixed(2);}
 // ── Returns correctness (Stage 4, Dec 2026) ────────────────────────────────
 // ONE place decides what counts as "back" and what "fully back" means; the Returns
 // tab, the Outstanding list, the Registry badge, the why-not card, the manager

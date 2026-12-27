@@ -912,6 +912,9 @@ async function numberFloorNow(opts){
 // `write` buffers the counter move and the document in the caller's
 // transaction — call it once, after every read the caller has to make. If the
 // transaction never commits, the counter never moves.
+// opts.count (default 1) takes that many numbers in a row with ONE counter write;
+// `more` = [{n,id,dref}] of the others, whose documents the caller writes itself
+// in the same transaction (a second mint would read the same number again).
 async function mintNextIdInTx(tx,opts){
   opts=opts||{};
   const field=opts.field,colName=opts.collection;
@@ -924,16 +927,19 @@ async function mintNextIdInTx(tx,opts){
   const csnap=await tx.get(cref);
   const has=!!csnap&&typeof csnap.exists==='function'&&csnap.exists();
   const cur=has?(Number((csnap.data()||{})[field])||0):0;
-  const n=Math.max(cur,floor)+1;
-  const id=opts.idFor(n);
-  const dref=doc(db,colName,id);
-  const dsnap=await tx.get(dref);
-  if(dsnap&&typeof dsnap.exists==='function'&&dsnap.exists()){
-    throw new Error(id+' already exists, so nothing was created and nothing was overwritten. Reload the page and try again.');
+  const count=Math.max(1,Math.floor(Number(opts.count))||1),made=[];
+  for(let n=Math.max(cur,floor)+1;made.length<count;n++){
+    const id=opts.idFor(n),dref=doc(db,colName,id);
+    const dsnap=await tx.get(dref);
+    if(dsnap&&typeof dsnap.exists==='function'&&dsnap.exists()){
+      throw new Error(id+' already exists, so nothing was created and nothing was overwritten. Reload the page and try again.');
+    }
+    made.push({n,id,dref});
   }
-  return{n,id,dref,write(record){
-    if(has)tx.update(cref,{[field]:n});
-    else tx.set(cref,{pos:0,gatepasses:0,bundles:0,[field]:n});
+  const{n,id,dref}=made[0],last=made[count-1].n;
+  return{n,id,dref,more:made.slice(1),write(record){
+    if(has)tx.update(cref,{[field]:last});
+    else tx.set(cref,{pos:0,gatepasses:0,bundles:0,[field]:last});
     tx.set(dref,record);
   }};
 }

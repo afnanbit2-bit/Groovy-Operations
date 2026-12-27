@@ -515,6 +515,7 @@ function gpnDetailBodyHtml(p) {
   let h = '<div class="gpn-d-status">' + gpnChipHtml(st) + '<span class="gpn-dim">' + _gpnEsc(GPN_TYPE_NAME[(typeof _gpPdfType === 'function' ? _gpPdfType(p) : p.gpType)] || '') + '</span></div>';
   if (p.voided) h += typeof gpeVoidLineHtml === 'function' ? gpeVoidLineHtml(p) : '<div class="gpn-alert">Removed (void).</div>';
   if (typeof gpWhyNotOutstanding === 'function' && !p.voided) { const w = gpWhyNotOutstanding(p); if (w && w.text) h += '<div class="gpn-why">' + _gpnEsc(w.text) + '</div>'; }
+  if (typeof vgpNextHtml === 'function') h += vgpNextHtml(p);   // pieces of a PO are back: the gate pass for the next vendor (js/vendor-pass.js)
   GPN_SECTIONS.forEach(s => {
     const rows = fl.sections[s[0]]; if (!rows.length && !(s[0] === 'qty' && ((p.items && p.items.length) || (p.assetItems && p.assetItems.length)))) return;
     h += '<section class="gpn-sec"><h3 class="gpn-h3">' + _gpnEsc(s[1]) + '</h3><div class="gpn-facts">' + rows.map(f => f.key === 'dest' && typeof gppDestHtml === 'function' ? '<div class="gpn-fact"><div class="gpn-fact-l">' + _gpnEsc(f.label) + '</div><div class="gpn-fact-v">' + gppDestHtml(p.dest, p) + '</div></div>' : _gpnFactHtml(f)).join('') + '</div>' + (s[0] === 'qty' ? _gpnItemsHtml(p) : '') + '</section>';

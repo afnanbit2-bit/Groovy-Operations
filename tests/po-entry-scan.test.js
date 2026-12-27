@@ -14,7 +14,7 @@ module.exports=async function(){
     d.a.ctx.setTimeout=function(fn,ms){const id=++T.id;T.timers.push({id,fn,at:T.now+ms});return id;};
     d.a.ctx.clearTimeout=function(id){T.timers=T.timers.filter(t=>t.id!==id);};
     d.a.ctx.__clock=()=>T.now;
-    d.a.run('_poeNow=function(){return __clock();}');
+    d.a.run('_scbNow=function(){return __clock();}');
     d.advance=function(ms){T.now+=ms;const due=T.timers.filter(t=>t.at<=T.now).sort((x,y)=>x.at-y.at);T.timers=T.timers.filter(t=>t.at>T.now);due.forEach(t=>t.fn());};
     d.box=()=>d.dom.find('poe-scan');
     d.rolls=()=>d.dom.all(d.host(),n=>n.tagName==='TR').filter(n=>/Held when saved/.test(n.textContent)).length;
@@ -85,7 +85,7 @@ module.exports=async function(){
   {
     const d=await screen();
     const norm=d.a.run.bind(d.a);
-    const N=v=>{d.a.ctx.__v=v;return d.a.run('poeScanNormalise(__v)');};
+    const N=v=>{d.a.ctx.__v=v;return d.a.run('scbNormalise(__v)');};
     s.eq('control chars and CR/LF stripped',N('A1\r\n'),'A1');
     s.eq('NUL, TAB, DEL, zero-width and BOM stripped',N('\u0000\tA​1\u007F﻿'),'A1');
     s.eq('surrounding spaces trimmed',N('   A1   '),'A1');

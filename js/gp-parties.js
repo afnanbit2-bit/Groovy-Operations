@@ -298,9 +298,11 @@ function _gppOutRow(f, e) {
     + (f.due ? ' · due ' + _gppEsc(f.due) : '') + '</span>' + (f.overdue ? '<span class="gpp-pill bad">Overdue</span>' : '')
     + (typeof gpPickReturn === 'function' ? '<button type="button" class="gpp-btn" data-id="' + _gppEsc(f.id) + '" onclick="window.gppRecordReturn(this.getAttribute(\'data-id\'))">Record return</button>' : '') + '</div>';
 }
+// The pieces of a pass by size, short: " · S 40, M 60". '' for a pass without sizes.
+function _gppSizes(p) { const l = ((p && p.items) || []).filter(i => i && i.size).map(i => i.size + ' ' + i.units); return l.length ? ' · ' + _gppEsc(l.join(', ')) : ''; }
 function _gppPassRow(f, p) {
   const st = !f.live ? 'Void' : (f.outstanding ? (f.overdue ? 'Overdue' : 'Out') : (f.expectReturn ? 'Back' : 'One way'));
-  return '<div class="gpp-line"><span class="gpp-id">' + _gppEsc(f.id) + '</span><span>' + _gppEsc(f.date) + ' · ' + _gppEsc((p && p.article) || '') + ' · ' + f.sent + ' ' + _gppEsc(f.unit) + '</span><span class="gpp-pill' + (st === 'Overdue' ? ' bad' : '') + '">' + st + '</span></div>';
+  return '<div class="gpp-line"><span class="gpp-id">' + _gppEsc(f.id) + '</span><span>' + _gppEsc(f.date) + ' · ' + _gppEsc((p && p.article) || '') + ' · ' + f.sent + ' ' + _gppEsc(f.unit) + (p && p.poId ? ' · ' + _gppEsc(p.poId + (p.purpose ? ' · ' + p.purpose : '')) : '') + _gppSizes(p) + '</span><span class="gpp-pill' + (st === 'Overdue' ? ' bad' : '') + '">' + st + '</span></div>';
 }
 
 // ── forms ──────────────────────────────────────────────────────────────────

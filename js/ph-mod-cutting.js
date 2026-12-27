@@ -1113,6 +1113,47 @@ function _phkEntryRow(r,ctx,E){
   li.appendChild(act);
   return li;
 }
+// ---- "Scan or type PO number": the barcode on the draft sheet opens that PO's data entry ----
+let _phkScan={v:'',msg:null,n:0};   // kept across a repaint. n: the newest look-up, so a slow older answer is dropped
+let _phkScanBox=null;
+/** What the box does with a PO document: '' = open it, else the message. */
+function phkScanSay(po){
+  const s=typeof poeStageOf==='function'?poeStageOf(po):'';
+  return s==='draft'||s==='in_progress'?'':'entry.scan_'+(s==='live'||s==='cancelled'||s==='legacy'?s:'other');
+}
+async function phkScanGo(){
+  const code=scbNormalise(_phkScan.v),id=phPoKey(code),n=++_phkScan.n;
+  const say=function(k,p){_phkScan.msg=k?phI18nD(k,p):null;_phkScanPaint();return false;};
+  _phkScan.v='';
+  if(!code)return say('');
+  if(!id)return say('entry.scan_bad',{code:code});
+  const by=function(p){return p&&(p.fbKey===id||p.id===id);};
+  let po=(phqPosSnapshot().rows||[]).find(by)||(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.find(by):null);
+  if(!po){
+    say('entry.scan_look',{po:id});
+    const r=await _phkReadPo(id);
+    if(n!==_phkScan.n)return false;
+    if(r.state!=='ok')return r.state==='missing'?say('entry.scan_none',{po:id}):say('entry.scan_err',{why:r.text});
+    po=r.data;
+  }
+  const no=phkScanSay(po);if(no)return say(no,{po:id});
+  say('');return phkEntryOpen({id:id,src:po});
+}
+function _phkScanPaint(){
+  const i=document.getElementById('phk-scan'),m=document.getElementById('phk-scan-msg');
+  if(i)i.value=_phkScan.v;
+  if(m){_phkClear(m);if(_phkScan.msg)m.appendChild(_phkE('span',null,_phkScan.msg));}
+}
+function _phkScanNode(E){
+  if(!_phkScanBox)_phkScanBox=scbBox({id:'phk-scan',get:function(){return _phkScan.v;},set:function(v){_phkScan.v=v;},on:function(){return true;},go:function(){phkScanGo();}});
+  const box=E('div','phk-scan'),lab=E('label','phk-k',phI18nD('entry.scan_label')),row=E('div','phk-row'),i=E('input','phk-in');
+  lab.setAttribute('for','phk-scan');i.id='phk-scan';i.type='text';i.autocomplete='off';i.placeholder='PO-120';i.value=_phkScan.v;
+  i.addEventListener('input',function(){_phkScanBox.input(i);});i.addEventListener('keydown',function(ev){_phkScanBox.key(ev,i);});i.addEventListener('blur',function(){_phkScanBox.cancel();});
+  row.appendChild(i);row.appendChild(_phkBtn('ph-btn phk-btn',phI18nD('entry.scan_open'),function(){_phkScan.v=i.value;_phkScanBox.reset();phkScanGo();}));
+  const m=E('p','phk-scan-msg',_phkScan.msg);m.id='phk-scan-msg';m.setAttribute('role','status');
+  box.appendChild(lab);box.appendChild(row);box.appendChild(m);
+  return box;
+}
 // The full section (Today's Cutting; Kashif's Overview with a lower limit). `o.limit` = rows drawn before "+N more".
 function phkEntrySection(ctx,o){
   const opt=o||{};
@@ -1134,6 +1175,7 @@ function phkEntrySection(ctx,o){
   const line=E('p','phk-entry-line',phI18nD('entry.line',{po:phI18nD('cut.n_w',{n:n,w:phI18nD(n===1?'queue.w_po_one':'queue.w_po_many')}),overdue:m.overdue}));
   line.setAttribute('data-entry-line','1');line.setAttribute('role','status');sec.appendChild(line);
   if(!m.marksRead)sec.appendChild(E('p','phk-muted phk-entry-marks',phI18nD('entry.marks_unread')));
+  if(typeof poFlowIsPc==='function'&&poFlowIsPc()&&typeof scbBox==='function')sec.appendChild(_phkScanNode(E));   // data entry needs a PC, so the box does too
   if(!n){sec.appendChild(E('p','phk-empty',phI18nD('entry.none')));return sec;}
   const lim=typeof opt.limit==='number'?opt.limit:n;
   const ul=E('ul','phk-entry-list');
