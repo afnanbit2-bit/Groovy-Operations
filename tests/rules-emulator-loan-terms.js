@@ -6,7 +6,7 @@
 const fs=require('fs');
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
 const {initializeTestEnvironment,assertSucceeds,assertFails}=dep('@firebase/rules-unit-testing');
-const {doc,setDoc,updateDoc}=dep('firebase/firestore');
+const {doc,setDoc,updateDoc,getDoc,runTransaction}=dep('firebase/firestore');
 const P=u=>({uid:'u-'+u,email:u+'@groovy.op'});
 const AFNAN=P('afnan'),MUSTAFA=P('mustafa'),ARFAT=P('arfat'),EMPA=P('emp-a');
 let pass=0,fail=0;
@@ -48,5 +48,23 @@ const ED={editedAt:1790000500000,editedBy:'mustafa',editedByName:'MUSTAFA'};
     await assertSucceeds(U(MUSTAFA,'l1',Object.assign({reason:'x',notes:'y'},ED)));
     await assertSucceeds(U(MUSTAFA,'l1',{remainingBalance:25000,paymentHistory:[{month:'2026-12'}]}));});
   await t('an owner can still correct an active loan (live rule, unchanged)',async()=>{await reset();await assertSucceeds(U(AFNAN,'l1',Object.assign({},TERMS,{editedAt:1,editedBy:'afnan',editedByName:'AFNAN'})));});
+  // The app's COMPLETE save (stores/loans.ts edit, terms): ONE transaction that reads the loan and the person, then updates the loan and the person's two loan figures.
+  const SAVE=(w,loanId,empId,loanPatch)=>{const db=as(w);return runTransaction(db,async tx=>{
+    const l=await tx.get(doc(db,'loans',loanId));const e=await tx.get(doc(db,'employees',empId));
+    if(!l.exists()||!e.exists())throw new Error('missing');
+    tx.update(doc(db,'loans',loanId),loanPatch);
+    tx.update(doc(db,'employees',empId),{loanBalance:(e.data().loanBalance||0)-2000,loanMonthlyDeduction:4000,updatedAt:1790000500000});});};
+  await t('the complete save as Mustafa (loan + the person\'s balance and monthly figure in one transaction) is allowed',async()=>{await reset();
+    await env.withSecurityRulesDisabled(c=>setDoc(doc(c.firestore(),'employees','e1'),{name:'Employee A',username:'emp-a',status:'active',loanBalance:30000,loanMonthlyDeduction:5000}));
+    await assertSucceeds(SAVE(MUSTAFA,'l1','e1',Object.assign({},TERMS,ED)));
+    await env.withSecurityRulesDisabled(async c=>{const e=(await getDoc(doc(c.firestore(),'employees','e1'))).data();if(e.loanBalance!==28000||e.loanMonthlyDeduction!==4000)throw new Error('person not updated');});});
+  await t('the complete save is refused as a whole on his own loan (nothing written)',async()=>{await reset();
+    await env.withSecurityRulesDisabled(c=>setDoc(doc(c.firestore(),'employees','e2'),{name:'Employee M',username:'mustafa',status:'active',loanBalance:30000,loanMonthlyDeduction:5000}));
+    await assertFails(SAVE(MUSTAFA,'l3','e2',Object.assign({},TERMS,ED)));
+    await env.withSecurityRulesDisabled(async c=>{const e=(await getDoc(doc(c.firestore(),'employees','e2'))).data();if(e.loanBalance!==30000)throw new Error('person changed');});});
+  await t('the complete save is refused as a whole when the loan part is not allowed (amount changed): the person is not touched either',async()=>{await reset();
+    await env.withSecurityRulesDisabled(c=>setDoc(doc(c.firestore(),'employees','e1'),{name:'Employee A',username:'emp-a',status:'active',loanBalance:30000,loanMonthlyDeduction:5000}));
+    await assertFails(SAVE(MUSTAFA,'l1','e1',Object.assign({},TERMS,ED,{totalAmount:1})));
+    await env.withSecurityRulesDisabled(async c=>{const e=(await getDoc(doc(c.firestore(),'employees','e1'))).data();if(e.loanBalance!==30000)throw new Error('person changed');});});
   console.log('\n'+pass+' passed, '+fail+' failed');await env.cleanup();process.exit(fail?1:0);
 })();

@@ -33,4 +33,11 @@ describe('the slip after a loan terms edit', () => {
     const d = slip(EMP({ loanBalance: 2500, loanMonthlyDeduction: 4000 }), [loan])
     expect(d.loanDeduction).toBe(2500)
   })
+  it('an old opening-balance loan (legacy, no calculated fields) after the edit: the slip takes the new installment and stops at the new balance', () => {
+    const legacy = { employeeId: 'e1', status: 'active', totalAmount: 50000, remainingBalance: 30000, monthlyDeduction: 4000, totalMonths: 1 }
+    expect(slip(EMP({ loanBalance: 30000, loanMonthlyDeduction: 4000 }), [legacy]).loanDeduction).toBe(4000)
+    expect(slip(EMP({ loanBalance: 1500, loanMonthlyDeduction: 4000 }), [{ ...legacy, remainingBalance: 1500 }]).loanDeduction).toBe(1500)
+    // before the edit the installment was 0 (variable): nothing is taken unless an owner types an amount
+    expect(slip(EMP({ loanBalance: 50000, loanMonthlyDeduction: 0 }), [{ ...legacy, monthlyDeduction: 0, remainingBalance: 50000 }]).loanDeduction).toBe(0)
+  })
 })
