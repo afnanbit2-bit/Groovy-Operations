@@ -355,7 +355,7 @@ window.openStageWork=async function(fbKey,stage){
 };
 
 // ── PO Detail ──
-window.openPODetail=function(fbKey){if(typeof ponLeave==='function')ponLeave();viewingPO=fbKey;currentPage='po-detail';document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));renderDetailPage();};
+window.openPODetail=function(fbKey){if(typeof ponLeave==='function')ponLeave();if(typeof poeClose==='function')poeClose();viewingPO=fbKey;currentPage='po-detail';document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));renderDetailPage();window.scrollTo?.(0,0);const m=document.getElementById('main-content');if(m)m.scrollTop=0;};   // a PO opens at its top
 
 // Fabric currently RESERVED for a PO (rolls + weight), read from the live
 // fabric inventory. Used for the reserve-order coverage hint, and by Cancel / Delete PO.
@@ -555,7 +555,6 @@ function renderDetailPage(){
   ${_reservedBanner}
   ${_flowBanner}
   ${_cancelledBanner}
-  ${typeof window.phPoInstructionsSlot==='function'?window.phPoInstructionsSlot(po):''}
   ${typeof window.phPoDetailCardSlot==='function'?window.phPoDetailCardSlot(po):''}
   ${typeof window.phPoQcCardSlot==='function'?window.phPoQcCardSlot(po):''}
   ${typeof ponOwns==='function'?ponLine(po):''}${_porBody!==null?_porBody+'<div style="height:80px"></div>':`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">

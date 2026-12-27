@@ -21,9 +21,10 @@ const J=JSON.stringify;
 // QC4 (15 Oct 2026): ph-qc-write.js (the QC reconciliation writers that touch pos) sits right after ph-issue.js, the other writer
 // merge 15 Oct 2026: main's WP-15 ph-mod-classic.js joins the end
 // 26 Dec 2026: the Afloat POs tab (ph-mod-afloat.js) is gone; ph-mod-classic.js is the last module
-const ORDER=['ph-core','ph-data','ph-write','ph-issue','ph-qc-write','ph-ui','ph-mod-health','ph-mod-queue','ph-mod-calendar','ph-mod-cutting','ph-mod-monitor','ph-mod-reports','ph-mod-admin','ph-mod-instructions','ph-mod-marks','ph-mod-classic'];
+const ORDER=['ph-core','ph-data','ph-write','ph-issue','ph-qc-write','ph-ui','ph-mod-health','ph-mod-cutting','ph-mod-monitor','ph-mod-reports','ph-mod-admin','ph-mod-instructions','ph-mod-marks','ph-mod-classic'];
 const MODS=ORDER.slice(6);
-const TABS=['overview','queue','calendar','cutting','monitor','reports','masters','standards','settings','instructions'];
+const TABS=['cutting','monitor','reports','masters','standards','settings','instructions'];
+const CSS_MODS=MODS.filter(n=>n!=='ph-mod-cutting');   // Cutting is drawn with css/workbench.css
 const FLOOR_ONLY=['registry','fabric'];   // WP-15: hosted classic pages, the cutting floor's tabs only
 const ALL_TABS=TABS.concat(FLOOR_ONLY);
 const USERS={
@@ -74,26 +75,25 @@ module.exports=async function(){
   s.ok('CACHE_VERSION is past v313 (taken twice on two branches for different bytes)',ver>=314);
 
   s.section('stylesheet: one balanced block per module, at the end');
-  const trail=css.slice(css.indexOf('/* ph-mod-queue START */'));
-  s.ok('the trailing run is only ph-mod-* blocks, one per module',MODS.length===10&&MODS.map(n=>n.replace('ph-mod-','')).every(m=>trail.split('/* ph-mod-'+m+' START */').length===2&&trail.split('/* ph-mod-'+m+' END */').length===2)&&trail.replace(/\/\* ph-mod-[a-z]+ START \*\/[\s\S]*?\/\* ph-mod-[a-z]+ END \*\//g,'').trim()==='');
-  s.ok('and every block\'s braces balance',MODS.every(n=>{const m=n.replace('ph-mod-','');const a=css.indexOf('/* ph-mod-'+m+' START */'),b=css.indexOf('/* ph-mod-'+m+' END */');const blk=css.slice(a,b).replace(/\/\*[\s\S]*?\*\//g,'');return a>0&&b>a&&(blk.match(/\{/g)||[]).length===(blk.match(/\}/g)||[]).length;}));
+  const trail=css.slice(css.indexOf('/* ph-mod-monitor START */'));
+  s.ok('the trailing run is only ph-mod-* blocks, one per module',CSS_MODS.length===7&&CSS_MODS.map(n=>n.replace('ph-mod-','')).every(m=>trail.split('/* ph-mod-'+m+' START */').length===2&&trail.split('/* ph-mod-'+m+' END */').length===2)&&trail.replace(/\/\* ph-mod-[a-z]+ START \*\/[\s\S]*?\/\* ph-mod-[a-z]+ END \*\//g,'').trim()==='');
+  s.ok('and every block\'s braces balance',CSS_MODS.every(n=>{const m=n.replace('ph-mod-','');const a=css.indexOf('/* ph-mod-'+m+' START */'),b=css.indexOf('/* ph-mod-'+m+' END */');const blk=css.slice(a,b).replace(/\/\*[\s\S]*?\*\//g,'');return a>0&&b>a&&(blk.match(/\{/g)||[]).length===(blk.match(/\}/g)||[]).length;}));
   s.ok('the START/END pairs are not interleaved (each END precedes the next START)',(()=>{const re=/\/\* ph-mod-([a-z]+) (START|END) \*\//g;let m,open=null,ok=true;while((m=re.exec(css))){if(m[2]==='START'){if(open)ok=false;open=m[1];}else{if(open!==m[1])ok=false;open=null;}}return ok&&open===null;})());
 
   s.section('the shell with ALL the modules loaded');
   const M=mk('afnan');
   const ids=M.a.run('JSON.stringify(PH_TABS.map(t=>t.id))');
-  s.eq('PH_TABS is the eleven plus the two floor-only tabs, in the rail order',ids,J(ALL_TABS));
-  s.ok('every tab\'s render was replaced by a module (none is still the shell\'s placeholder)',M.a.run('PH_TABS.map(t=>t.render)').every((r,i)=>r!==M.renders0[i]));
-  s.ok('the modules added no tab beyond the twelve',M.a.run('PH_TABS.length')===12);
+  s.eq('PH_TABS is the seven plus the two floor-only tabs, in the rail order',ids,J(ALL_TABS));
+  s.ok('every tab has a render from its module',M.a.run('PH_TABS.every(t=>typeof t.render==="function")')===true&&M.renders0.every(r=>r===undefined));
+  s.ok('the modules added no tab beyond the nine',M.a.run('PH_TABS.length')===9);
   for(const u of ['afnan','ammar','mustafa']){
     const T=mk(u);
-    s.eq(u+': all eleven tabs',T.a.run('JSON.stringify(phTabsFor().map(t=>t.id))'),J(TABS));
+    s.eq(u+': all seven tabs',T.a.run('JSON.stringify(phTabsFor().map(t=>t.id))'),J(TABS));
   }
   const U=mk('uzaib');
-  s.eq("uzaib (Kashif): EXACTLY Overview, PO Queue, Today's Cutting, PO Registry, Fabric Inventory",U.a.run('JSON.stringify(phTabsFor().map(t=>t.id))'),J(['overview','queue','cutting','registry','fabric']));
-  s.ok('uzaib cannot go to Calendar, Monitor, Reports, Masters, Standards or Settings',['calendar','monitor','reports','masters','standards','settings','instructions'].every(t=>U.a.run('phGoTab('+J(t)+')')===false));
-  s.ok('uzaib can go to PO Queue and Today\'s Cutting',U.a.run('phResolveTab("queue","uzaib").id')==='queue'&&U.a.run('phResolveTab("cutting","uzaib").id')==='cutting');
-  s.ok('PO Queue is PH_ROLE_ALL in the shell itself (coherent without the module)',(()=>{const T=mk('uzaib',n=>n==='ph-ui'?read('js/ph-ui.js'):'');return T.a.run('JSON.stringify(phTabsFor().map(t=>t.id))')===J(['overview','queue','cutting']);})());
+  s.eq("uzaib (Kashif): EXACTLY Cutting, PO Registry, Fabric Inventory",U.a.run('JSON.stringify(phTabsFor().map(t=>t.id))'),J(['cutting','registry','fabric']));
+  s.ok('uzaib cannot go to Monitor, Reports, Masters, Standards or Settings',['monitor','reports','masters','standards','settings','instructions'].every(t=>U.a.run('phGoTab('+J(t)+')')===false));
+  s.ok('the removed tabs are gone and their old links land on Cutting',['overview','queue','calendar'].every(t=>U.a.run('phGoTab('+J(t)+')')===false&&U.a.run('phResolveTab('+J(t)+').id')==='cutting'&&M.a.run('phResolveTab('+J(t)+').id')==='cutting'));
   {
     const F=mk('faizan');
     s.eq('faizan (QC floor): no Production Ops tab at all (the QC Department is his page)',F.a.run('JSON.stringify(phTabsFor().map(t=>t.id))'),J([]));
@@ -157,15 +157,14 @@ module.exports=async function(){
     s.ok('break "'+label+'" fails "'+expectLabel+'"',r===false);
   };
   const mut=(t,a,b)=>{if(t.indexOf(a)<0)throw new Error('break target missing: '+a.slice(0,40));return t.split(a).join(b);};
-  brk('Uzaib sees Calendar',()=>{const T=mk('uzaib',n=>n==='ph-mod-calendar'?mut(read('js/ph-mod-calendar.js'),"if(typeof phRegisterTab==='function')phRegisterTab('calendar',{render:phcRender});","if(typeof phRegisterTab==='function')phRegisterTab('calendar',{render:phcRender,roles:function(u){return phCanSee(u)===true;}});"):read('js/'+n+'.js'));return T.a.run('JSON.stringify(phTabsFor().map(t=>t.id))')===J(['overview','queue','cutting']);},"uzaib (Kashif): EXACTLY Overview, PO Queue, Today's Cutting");
-  brk('PO Queue manager-only again',()=>{const T=mk('uzaib',n=>n==='ph-mod-queue'?mut(read('js/ph-mod-queue.js'),"roles:function(u){return typeof phCanSee==='function'&&phCanSee(u)===true;}","roles:function(u){return typeof phCanManage==='function'&&phCanManage(u)===true;}"):n==='ph-ui'?mut(read('js/ph-ui.js'),"short:'PQ',roles:PH_ROLE_ALL,","short:'PQ',roles:PH_ROLE_MANAGE,"):read('js/'+n+'.js'));return T.a.run('JSON.stringify(phTabsFor().map(t=>t.id))')===J(['overview','queue','cutting']);},"uzaib (Kashif): EXACTLY Overview, PO Queue, Today's Cutting");
-  brk('a module never registers',()=>{const T=mk('afnan',n=>n==='ph-mod-reports'?mut(read('js/ph-mod-reports.js'),"if(typeof phRegisterTab==='function')phRegisterTab('reports',{render:phrRender});",""):read('js/'+n+'.js'));return T.a.run('PH_TABS.map(t=>t.render)').every((r,i)=>r!==T.renders0[i]);},"every tab's render was replaced by a module (none is still the shell's placeholder)");
+  brk('Uzaib sees Monitor',()=>{const T=mk('uzaib',n=>n==='ph-ui'?mut(read('js/ph-ui.js'),"short:'Mo',roles:PH_ROLE_MANAGE","short:'Mo',roles:PH_ROLE_ALL"):read('js/'+n+'.js'));return T.a.run('JSON.stringify(phTabsFor().map(t=>t.id))')===J(['cutting','registry','fabric']);},"uzaib (Kashif): EXACTLY Cutting, PO Registry, Fabric Inventory");
+  brk('a module never registers',()=>{const T=mk('afnan',n=>n==='ph-mod-reports'?mut(read('js/ph-mod-reports.js'),"if(typeof phRegisterTab==='function')phRegisterTab('reports',{render:phrRender});",""):read('js/'+n+'.js'));return T.a.run('PH_TABS.every(t=>typeof t.render==="function")');},'every tab has a render from its module');
   brk('script tag missing',()=>{const h=html.replace(/<script src="\/js\/ph-mod-monitor\.js[^\n]*\n/,'');return ORDER.every(n=>(h.match(new RegExp('/js/'+n+'\\.js','g'))||[]).length===1);},'every Production Ops script has exactly ONE tag');
   brk('precache line missing',()=>{const w=sw.replace("  '/js/ph-mod-cutting.js',\n",'');return ORDER.every(n=>(w.match(new RegExp("'/js/"+n+"\\.js'",'g'))||[]).length===1);},'every Production Ops script is in PRECACHE_URLS exactly once');
   brk('cache version not bumped',()=>+(/CACHE_VERSION = 'v(\d+)'/.exec(sw.replace(/CACHE_VERSION = 'v\d+'/,"CACHE_VERSION = 'v313'"))||[0,0])[1]>=314,'CACHE_VERSION is past v313');
-  brk('two scripts share one ?v= tag',()=>{const h=html.replace(/ph-mod-admin\.js\?v=[^"]*/,'ph-mod-queue.js?v=X').replace(/ph-mod-queue\.js\?v=X/,'ph-mod-admin.js?v='+((/ph-mod-queue\.js\?v=([^"]*)/.exec(html)||[])[1]));const t2=(h.match(/<script src="\/js\/[^"]+"/g)||[]).map(t=>/\/js\/([^?"]+)(?:\?v=([^"]*))?/.exec(t));const v2=ORDER.map(n=>t2.filter(x=>x[1]===n+'.js')[0][2]);return new Set(v2).size===v2.length;},'and no two of them share one (a shared tag would hide a changed file behind an unchanged URL)');
-  brk('a module writes directly',()=>!WRITE.test(strip(mut(read('js/ph-mod-calendar.js'),"r=await phSaveCutJob(poId,{plannedCutDate:plan.to},o);","r=await phSaveCutJob(poId,{plannedCutDate:plan.to},o);await updateDoc(doc(db,'pos',poId),{x:1});"))),'no ph-mod-* file calls a Firestore write API');
-  brk('a css block left unclosed',()=>{const c=css.replace('/* ph-mod-monitor END */','');const t=c.slice(c.indexOf('/* ph-mod-queue START */'));return t.split('/* ph-mod-monitor END */').length===2;},'the trailing run is only ph-mod-* blocks, one per module');
+  brk('two scripts share one ?v= tag',()=>{const h=html.replace(/ph-mod-admin\.js\?v=[^"]*/,'ph-mod-admin.js?v=X').replace(/ph-mod-admin\.js\?v=X/,'ph-mod-admin.js?v='+((/ph-mod-monitor\.js\?v=([^"]*)/.exec(html)||[])[1]));const t2=(h.match(/<script src="\/js\/[^"]+"/g)||[]).map(t=>/\/js\/([^?"]+)(?:\?v=([^"]*))?/.exec(t));const v2=ORDER.map(n=>t2.filter(x=>x[1]===n+'.js')[0][2]);return new Set(v2).size===v2.length;},'and no two of them share one (a shared tag would hide a changed file behind an unchanged URL)');
+  brk('a module writes directly',()=>!WRITE.test(strip(mut(read('js/ph-mod-cutting.js'),"const _phkDraw=","const _x=()=>updateDoc(doc(db,'pos',poId),{x:1});"))),'no ph-mod-* file calls a Firestore write API');
+  brk('a css block left unclosed',()=>{const c=css.replace('/* ph-mod-monitor END */','');const t=c.slice(c.indexOf('/* ph-mod-monitor START */'));return t.split('/* ph-mod-monitor END */').length===2;},'the trailing run is only ph-mod-* blocks, one per module');
 
   return s;
 };

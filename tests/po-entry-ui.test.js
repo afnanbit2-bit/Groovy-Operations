@@ -1,7 +1,7 @@
 /* ─────────────────────────────────────────────────────────────────────────
    tests/po-entry-ui.test.js — js/po-entry.js, the screen (PO flow redesign, Phase 3), over tests/ph-dom.js and an in-memory
    Firestore. Who sees an editable form, who sees it read-only, the guide rail, the two-step make-live, hostile strings, the wiring
-   from the registry / Today's Cutting / the PO page. Geometry is the layout fragments' job; this holds the behaviour.
+   from the registry / Cutting / the PO page, the views before and after (js/po-sheet.js). Geometry is the layout fragments' job; this holds the behaviour.
    ───────────────────────────────────────────────────────────────────────── */
 'use strict';
 const fs=require('fs'),path=require('path');
@@ -24,7 +24,7 @@ module.exports=async function(){
     const d=await K.boot({});
     s.ok('poeOpen opens it',d.open()===true);
     const h=d.host();
-    s.ok('the paper header and the in-progress band are there',/GROOVY/.test(textOf(h))&&/IN PROGRESS - NOT FOR THE FACTORY/.test(textOf(h))&&/PO-120/.test(textOf(h)));
+    s.ok('the bar names the PO and its state, and has Save on it',/PO-120 · Black Hoodie/.test(textOf(h))&&/Draft/.test(textOf(h))&&!!byId(d,'poe-save-state'));
     s.ok('the info grid shows the PO facts',/Black Hoodie/.test(textOf(h))&&/GHD012/.test(textOf(h))&&/Fleece 320gsm Black/.test(textOf(h)));
     s.eq('one input per size + the bundle box per size',['XS','S','M','L','XL','2XL'].filter(z=>byId(d,'poe-cut-'+z)&&byId(d,'poe-split-'+z)).length,6);
     s.ok('the scan box, the fabric picker and the master list are there',!!byId(d,'poe-scan')&&!!byId(d,'poe-fabsel')&&!!byId(d,'poe-master'));
@@ -90,14 +90,14 @@ module.exports=async function(){
     btnWith(d,/^Yes, make it live$/).onclick();
     await new Promise(r=>setTimeout(r,40));
     s.ok('the PO went live: gate pass, bundles, PO at qc (QC Department Phase 1)',d.f.store.has('gatepasses/GP-301')&&d.f.store.get('pos/PO-120').currentStage==='qc');
-    s.ok('the screen is now read-only and says which gate pass',d.dom.all(d.host(),n=>n.tagName==='INPUT').length===0&&/This PO is live\. Gate pass GP-301/.test(textOf(d.host()))&&/LIVE - ENTERED IN THE SYSTEM/.test(textOf(d.host())));
+    s.ok('the finished PO is shown right after, read only, with every paper of it and the pass number',d.dom.all(d.host(),n=>n.tagName==='INPUT').length===0&&/Fabric gate pass/.test(textOf(d.host()))&&/GP-301/.test(textOf(d.host()))&&/Final PO/.test(textOf(d.host())));
   }
 
   s.section('who sees what');
   {
     const ph=await K.boot({ua:K.PHONE,width:390});ph.open();
     s.ok('Kashif on a phone: nothing to type, a read-only note instead',K.inputs(ph.dom,ph.host()).length===0&&/Data entry is done on a PC\. On a phone this PO is read-only\./.test(textOf(ph.host())));
-    s.ok('and the paper is still shown (read-only, not hidden)',/GROOVY/.test(textOf(ph.host()))&&/Black Hoodie/.test(textOf(ph.host())));
+    s.ok('and the PO is still shown (read-only, not hidden)',/PO-120/.test(textOf(ph.host()))&&/Black Hoodie/.test(textOf(ph.host())));
     const narrow=await K.boot({width:500});narrow.open();
     s.ok('a narrow desktop window is not a PC either',K.inputs(narrow.dom,narrow.host()).length===0);
     const mg=await K.boot({who:'mustafa'});mg.open();
@@ -138,12 +138,63 @@ module.exports=async function(){
     s.ok('markup in the PO name, pattern, fabric and the master reaches the page only as escaped text',html.indexOf('<img')<0&&/&lt;img src=x onerror=alert\(1\)&gt;/.test(html));
   }
 
+  s.section('typing that was not saved survives a reload; saved data is never replaced by it');
+  {
+    const store={},tick=()=>new Promise(r=>setTimeout(r,20));
+    const a=await K.boot({store});a.open();type(a,'poe-cut-S','44');
+    const b=await K.boot({store});b.open();await tick();
+    s.ok('opened again: the typing is back, unsaved, and it is said',byId(b,'poe-cut-S').value==='44'&&/Unsaved changes/.test(textOf(byId(b,'poe-save-state')))&&/not saved/i.test(textOf(b.host())),textOf(byId(b,'poe-rail')).slice(0,160));
+    const c=await K.boot({store,entry:K.GOOD});c.open();await tick();
+    s.ok('somebody saved a newer revision meanwhile: that one is on the screen, the typing is only offered',byId(c,'poe-cut-S').value==='50'&&!!btnWith(c,/Use the typed numbers/));
+    btnWith(c,/Use the typed numbers/).onclick();
+    s.ok('taken on purpose: it is in the fields, not saved yet',byId(c,'poe-cut-S').value==='44'&&!btnWith(c,/^Save$/).disabled);
+    btnWith(c,/^Save$/).onclick();await tick();
+    s.eq('a save clears the copy on the device',Object.keys(store).filter(k=>/^groovy-poe-/.test(k)).length,0);
+  }
+
+  s.section('typing during a save is not marked as saved');
+  {
+    const d=await K.boot({});d.open();type(d,'poe-cut-S','50');btnWith(d,/^Save$/).onclick();type(d,'poe-cut-S','51');
+    await new Promise(r=>setTimeout(r,20));
+    s.ok('the first value is saved, the later one is still there and still unsaved',d.f.store.get('pos/PO-120').cutEntry.sizes.S===50&&byId(d,'poe-cut-S').value==='51'&&/Unsaved changes/.test(textOf(byId(d,'poe-save-state'))));
+  }
+
+  s.section('a roll that is not the fabric of the PO: a warning, not a stop');
+  {
+    const d=await K.boot({}),odd=(po,b)=>{Object.assign(d.a.ctx,{__p:po,__b:b});return d.a.run('poeRollOdd(__p,__b)');};
+    const P={fabric:'Jersey 220gsm',colour:'Black'};
+    s.eq('same fabric and colour: nothing',odd(P,{fabType:'Jersey',gsm:220,color:'Black'}),'');
+    s.eq('another fabric',odd(P,{fabType:'Twill',gsm:300,color:'Black'}),'fabric');
+    s.eq('another colour',odd(P,{fabType:'Jersey',gsm:220,color:'White'}),'colour');
+    s.eq('rib is a trim of any PO',odd(P,{fabType:'Rib 1x1',gsm:300,color:'White'}),'');
+    s.eq('the second fabric counts',odd(Object.assign({fabric2:{type:'Twill 300gsm',colour:'Navy'}},P),{fabType:'Twill',gsm:300,color:'Navy'}),'');
+    s.eq('a PO with no fabric written: no warning',odd({fabric:'',colour:''},{fabType:'Twill',gsm:300,color:'Navy'}),'');
+  }
+
+  s.section('before and after: the sheet and the finished PO');
+  {
+    const d=await K.boot({}),J=JSON.stringify,run=(fn,...a)=>{d.a.ctx.__x=a;return JSON.parse(d.a.run('JSON.stringify('+fn+'(...__x))'));},T=K.NOW;
+    d.open('sheet');
+    s.ok('a draft made before sheets had versions: its facts in words, no drawing',/Black Hoodie/.test(textOf(d.host()))&&!byId(d,'pov-paper')&&!!btnWith(d,/Start entering the cut/));
+    s.eq('never printed',run('povPrinted',{}).state,'never');
+    s.eq('printed after the last change',run('povPrinted',{editedAt:T-50,printLog:[{stage:'draft',at:T}]}).state,'ok');
+    s.eq('changed after it was printed: the paper is old',run('povPrinted',{editedAt:T+50,printLog:[{stage:'draft',at:T}]}).state,'old');
+    s.eq('a note added after it was printed: old too',run('povPrinted',{addNotes:[{at:T+50}],printLog:[{stage:'draft',at:T}]}).state,'old');
+    const c=run('povCut',{sizes:{S:50,M:50},cutQty:{S:48,M:51},cutEntry:{split:{S:[24,24],M:[51]}}});
+    s.eq('ordered against cut, per size and in all',J([c.ordered,c.cut,c.bundles,c.rows.map(r=>r.z+r.ordered+'/'+r.cut)]),J([100,99,3,['S50/48','M50/51']]));
+    const po={id:'PO-120',flow:2,cutEntry:{passId:'GP-1'},jobs:[{kind:"printing",vendor:"Ali"},{kind:"embroidery",vendor:"Zed"}]},fab={id:'GP-1',poId:'PO-120',gpType:'fabric'};
+    const jobs=JSON.parse((d.a.ctx.__x=[po],d.a.run('JSON.stringify(vgpJobs(...__x))')));
+    if(jobs.length===2){
+      const none=run('povPapers',po,[fab]);
+      s.eq('papers: the fabric pass, the first job still to be made, the second after it',J(none.map(x=>x.pass?x.pass.id:x.make?'make':x.after?'after '+x.after.vendor:'?')),J(['GP-1','make','after '+jobs[0].vendor]));
+    }else s.ok('the PO of the papers check has two outside jobs',false,J(jobs));
+    s.ok('a voided pass is not a paper',run('povPapers',{id:'PO-120',cutEntry:{passId:'GP-1'}},[Object.assign({voided:true},fab)])[0].pass===null);
+  }
+
   s.section('wiring');
   {
     const reg=fs.readFileSync(path.join(ROOT,'js/po-registry.js'),'utf8');
     s.ok('the registry\'s entry action calls window.poeOpen when it exists, gated with a reason when it does not',/typeof window\.poeOpen!=='function'/.test(reg)&&/window\.poeOpen\(po\.id\)/.test(reg));
-    const cut=fs.readFileSync(path.join(ROOT,'js/ph-mod-cutting.js'),'utf8');
-    s.ok('Today\'s Cutting opens it through window.poeOpen',/window\.poeOpen\(id\)/.test(cut));
     const d=await K.boot({});
     s.ok('window.poeOpen is a function once the file is loaded',d.a.run("typeof window.poeOpen")==='function');
     const banner=d.a.run("_poFlowBannerHTML(allPOs[0])");
@@ -153,7 +204,7 @@ module.exports=async function(){
     s.ok('renderDetailPage hands a flow:2 PO to the screen first, behind typeof',/po\.flow===2&&typeof window\.poeDetailOverride==='function'&&window\.poeDetailOverride\(po\)/.test(pos));
     const d2=await K.boot({});d2.open();
     d2.a.run("viewingPO='PO-120';renderDetailPage()");
-    s.ok('a background re-render of the PO page keeps the data-entry screen (does not replace it)',/GROOVY/.test(textOf(d2.host()))&&byId(d2,'poe-cut-S')!==null);
+    s.ok('a background re-render of the PO page keeps the data-entry screen (does not replace it)',byId(d2,'poe-cut-S')!==null);
     const bk=btnWith(d2,/PO page/);
     s.ok('the back button leaves it',!!bk);
   }

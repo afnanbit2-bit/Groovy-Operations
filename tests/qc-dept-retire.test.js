@@ -169,7 +169,8 @@ module.exports=async function(){
     s.ok('PO page source: the legacy stage list is still built for a PO with no lifecycle (legacy keeps Go to stage / Force advance)',/const stagesHTML=_lc\?_poLifecycleHTML\(po,_lc,isOwner\):STAGES\.map/.test(read('js/pos.js'))&&/Go to stage/.test(read('js/pos.js')));
     // the PO page body of js/po-registry.js: the track for a new-style PO; the old stage list only for an older one
     const tl=(po,sess)=>{const c=mk(sess||owner,{});return c.run('_porDetailInner('+J(po)+')');};
-    const NOW_AT={draft:'Draft',prog:'Cutting',live:'Cut, place not told',qc:'QC',done3:'Finished'};
+    // qc: Start receiving was pressed, QC has not counted the whole cut
+    const NOW_AT={draft:'Draft',prog:'Cutting',live:'Cut, place not told',qc:'Cut, place not told',done3:'Finished'};
     for(const k of Object.keys(NOW_AT)){
       const html=tl(PO[k]),now=((k==='done3'?/<li class="done"><b>([^<]+)<\/b>(?:<small>[^<]*<\/small>)*<\/li><\/ol>/:/<li class="now[^"]*"[^>]*><b>([^<]+)/).exec(html)||[])[1];   // a finished PO has no "now": Finished is the last step, done
       s.ok('PO page body, '+k+': the track, now at '+NOW_AT[k]+', no stage-work / force-advance button, no old stage list',/<ol class="por-trk"/.test(html)&&now===NOW_AT[k]&&!BAD.test(html)&&!/Old stage list|Bundling/.test(html),now+' '+(html.match(BAD)||'')+(/<ol class="por-trk"[\s\S]*?<\/ol>/.exec(html)||[''])[0].replace(/<[^>]+>/g,' '));
@@ -183,26 +184,6 @@ module.exports=async function(){
     const k=mw(['cutting'],[PO.prog,PO.draft]);
     s.ok('My Work (Kashif, cutting): the flow:2 in-progress PO is a data-entry card, not a stage-work card',/PO-602/.test(k)&&!/openStageWork/.test(k));
     s.ok('My Work source: the filter is by stage AND by flow:2 not-live',/stages\.includes\(p\.currentStage\)&&!\(p\.flow===2&&!\(typeof poFlow2NotLive==='function'&&poFlow2NotLive\(p\)\)\)/.test(read('js/embellishments.js')));
-  }
-
-  /* ── 5. the board classification ── */
-  s.section('PO Queue board: five-step classification on a fixture of every case');
-  {
-    const b=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/po-flow.js','js/pos.js'],globals:{Date:FixedDate,localStorage:LS,allPOs:[]}});
-    const dom=domkit.install(b.ctx);
-    b.ctx.console={warn(){},log(){},error(){}};
-    vm.runInContext(read('js/ph-mod-queue.js'),b.ctx,{filename:'ph-mod-queue.js'});
-    const all=Object.keys(PO).map(k=>PO[k]);
-    const m=JSON.parse(b.run('JSON.stringify((function(rows){const m=phqModel(rows,[],{now:'+NOW+',settings:{},jobsLoaded:true});return{lanes:Object.fromEntries(Object.keys(m.lanes).map(k=>[k,m.lanes[k].map(t=>t.id)])),older:m.doneOlder,legacy:m.legacy,cancelled:m.cancelled,od:m.tiles.filter(t=>t.delay.delayed).map(t=>t.id)};})('+J(all)+'))'));
-    s.eq('Draft',J(m.lanes.draft),J(['PO-601']));
-    s.eq('In progress (overdue data entry first)',J(m.lanes.inprogress),J(['PO-603','PO-602','PO-608']));
-    s.eq('Live = made live, QC not started',J(m.lanes.live),J(['PO-604']));
-    s.eq('QC = receiving started',J(m.lanes.qc),J(['PO-605']));
-    s.eq('Done = closed in the last 7 days (3 days ago yes, 10 days ago no)',J(m.lanes.done),J(['PO-606']));
-    s.ok('the PO closed 10 days ago is counted apart, an older PO is counted as older, a cancelled PO is counted and hidden',m.older===1&&m.legacy===1&&m.cancelled===1);
-    s.ok('overdue data entry is the one flagged delay',J(m.od)===J(['PO-603']));
-    const held=JSON.parse(b.run('JSON.stringify((function(){phPoOnHold=function(id){return id==="PO-608";};const m=phqModel('+J(all)+',[],{now:'+NOW+',settings:{},jobsLoaded:true});return m.tiles.filter(t=>t.onHold).map(t=>t.id);})())'));
-    s.ok('a held PO keeps its step (In progress) and is marked held',J(held)===J(['PO-608']));
   }
 
   /* ── 6. guards: each reverted once ── */
@@ -286,7 +267,7 @@ module.exports=async function(){
     const src=(label,text,from,to,fn)=>{if(text.split(from).length<2){s.ok('break target exists: '+label,false);return;}s.ok('break "'+label+'" fails its check',fn(text.split(from).join(to))===false);};
     src('the PO page draws the legacy stages for flow:2 too',PS,"const stagesHTML=_lc?_poLifecycleHTML(po,_lc,isOwner):STAGES.map","const stagesHTML=false?_poLifecycleHTML(po,_lc,isOwner):STAGES.map",t=>/const stagesHTML=_lc\?/.test(t));
     src('My Work lists live flow:2 POs',EM,"&&!(p.flow===2&&!(typeof poFlow2NotLive==='function'&&poFlow2NotLive(p))));","));",t=>/p\.flow===2&&!\(typeof poFlow2NotLive/.test(t));
-    src('the PO page body draws the old stage list for a new-style PO too',RG,"(f.flow?'':'<div class=\"card por-card\"><div class=\"card-title\">Old stage list","(false?'':'<div class=\"card por-card\"><div class=\"card-title\">Old stage list",t=>/\(f\.flow\?'':'<div class="card por-card"><div class="card-title">Old stage list/.test(t));
+    src('the PO page body draws the old stage list for a new-style PO too',RG,"(f.flow?'':f.visits.some(","(false?'':f.visits.some(",t=>/\(f\.flow\?'':f\.visits\.some\([^\n]*Old stage list/.test(t));
   }
   return s;
 };

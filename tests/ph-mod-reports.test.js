@@ -446,7 +446,7 @@ async function checks(src){
   // ── audience ──
   {
     const U=load({src:src,session:USERS.uzaib});
-    o['audience: Uzaib\'s tab list has no Reports and he cannot go to it']=U.R('phTabsFor().map(t=>t.id).join()')==='overview,queue,cutting'&&U.R('phGoTab("reports")')===false;
+    o['audience: Uzaib\'s tab list has no Reports and he cannot go to it']=U.R('phTabsFor().map(t=>t.id).join()')==='cutting'&&U.R('phGoTab("reports")')===false;
     const Rz=load({src:src,session:USERS.raees});
     o['audience: Raees has no tabs at all']=Rz.R('phTabsFor().length')===0;
     const M=load({src:src,session:USERS.mustafa});

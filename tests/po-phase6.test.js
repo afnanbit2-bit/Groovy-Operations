@@ -114,7 +114,7 @@ module.exports=async function(){
   s.section('source wiring');
   const strip=t=>t.replace(/\/\*[\s\S]*?\*\//g,'').replace(/(^|[^:'"\\])\/\/.*$/gm,'$1');
   s.ok('po-entry passes entry:true to poCutTxPlan (make-live is the one caller that opts in)',/poCutTxPlan\(tx,[\s\S]{0,400}?entry:true/.test(read('js/po-entry.js')));
-  s.ok('a new-style PO has no stage list (so no Go to stage) on the PO page, it has Open data entry (PC); My Work swaps the button',/\(f\.flow\?'':'[^\n]*Old stage list/.test(read('js/po-registry.js'))&&/\(fl==='draft'\|\|fl==='in_progress'\)[^\n]*Open data entry \(PC\)/.test(read('js/po-registry.js'))&&/poFlow2NotLive/.test(read('js/embellishments.js')));
+  s.ok('a new-style PO has no stage list (so no Go to stage) on the PO page, it has Open data entry (PC); My Work swaps the button',/\(f\.flow\?'':[^\n]*Old stage list/.test(read('js/po-registry.js'))&&/\(fl==='draft'\|\|fl==='in_progress'\)[^\n]*Open data entry \(PC\)/.test(read('js/po-registry.js'))&&/poFlow2NotLive/.test(read('js/embellishments.js')));
   s.ok('production.js packing list excludes a non-live flow:2 PO',/poFlow2NotLive/.test(strip(read('js/production.js'))));
   s.ok('submitFabricIssue and the registry edit both ask the server (_fabPoIsFlow2Fresh)',(strip(FAB_SRC).match(/await _fabPoIsFlow2Fresh\(po\)/g)||[]).length===2);
   const REV=[

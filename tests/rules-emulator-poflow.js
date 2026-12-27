@@ -402,16 +402,17 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
     if(mgr==='afnan')await refusedFor(pre,retarget(cs.slice(0,1),'afnan','arfat'),ARFAT,'arfat making this draft');});
 
   console.log('"Where is it now?" (js/po-track.js potSave): the real commit, replayed against the rules');
-  for(const [mgr,me] of [['afnan',AFNAN],['ammar',AMMAR],['mustafa',MUSTAFA]])await t('potSave as '+mgr+': a cut new-style PO at qc, and a legacy PO; `moves` and the history row, twice in a row',async()=>{
+  for(const [mgr,me] of [['afnan',AFNAN],['ammar',AMMAR],['mustafa',MUSTAFA]])await t('potSave as '+mgr+': a cut new-style PO at qc, and a legacy PO; `moves` and the history rows: two words, sublimation, and one taken back',async()=>{
     const DAY=86400000,f=makeFs(),iso=n=>new Date(Date.now()-n*DAY).toISOString();
     const a=loadApp({files:['js/shared.js','js/ph-core.js','js/po-flow.js','js/ph-write.js','js/por-core.js','js/po-track.js','js/po-registry.js'],session:SESSION(mgr),globals:Object.assign({},f.api,{allPOs:[],allPasses:[],loadData:async()=>{},logActivity:async()=>{},console:{log(){},error(){},warn(){},info(){}}})});
     a.run('session='+JSON.stringify(SESSION(mgr)));
     f.put('pos/PO-120',Object.assign(draft('PO-120'),FIRST_SAVE(),{currentStage:'qc',stages:{cutting:{done:true}},cutAt:iso(5),cutQty:{S:50,M:50},liveAt:NOW,liveBy:'uzaib'}));f.put('pos/PO-020',legacy('PO-020'));
     const pre={};for(const [k,v] of f.store)pre[k]=clone(v);
-    for(const id of ['PO-120','PO-020']){const day=iso(1).slice(0,10);need(await a.run('potSave("'+id+'","printing","'+day+'",null)'),'first');const at=f.store.get('pos/'+id).moves[0].at;need(await a.run('potSave("'+id+'","stitching",porDay(Date.now()),'+at+')'),'second');}
-    const cs=f.st.commitsFull;if(cs.length!==4||cs.some(c=>c.length!==2))throw new Error('expected four commits of two writes');
+    for(const id of ['PO-120','PO-020']){const day=iso(1).slice(0,10);need(await a.run('potSave("'+id+'","printing","'+day+'",null)'),'first');const at=f.store.get('pos/'+id).moves[0].at;need(await a.run('potSave("'+id+'","stitching",porDay(Date.now()),{at:'+at+',qc:false})'),'second');const w=()=>f.store.get('pos/'+id).moves.slice(-1)[0].at;
+      need(await a.run('potSave("'+id+'","sublimation",porDay(Date.now()),{at:'+w()+',qc:false})'),'third');need(await a.run('potUndo("'+id+'",'+w()+')'),'undo');}
+    const cs=f.st.commitsFull;if(cs.length!==8||cs.some(c=>c.length!==2))throw new Error('expected eight commits of two writes');
     await assertSucceeds(replayCommits(pre,cs,me));
-    for(const id of ['PO-120','PO-020']){const s=await read(id);if(s.moves.length!==2||s.currentStage!==pre['pos/'+id].currentStage)throw new Error('stored wrong');}
+    for(const id of ['PO-120','PO-020']){const s=await read(id);if(s.moves.length!==4||!s.moves[3].undo||s.currentStage!==pre['pos/'+id].currentStage)throw new Error('stored wrong');}
     if(mgr==='afnan')for(const [n,w] of [['uzaib',UZAIB],['arfat',ARFAT],['qa',QA],['anon','anon']])await refusedFor(pre,retarget(cs,'afnan',n==='qa'||n==='anon'?'afnan':n),w,n+' saying where a PO is');});
   console.log('\n'+pass+' passed, '+fail+' failed');
   await env.cleanup();

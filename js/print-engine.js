@@ -3578,7 +3578,7 @@ function _renderPoDraft(doc, d) {
     } catch (e) { drawn = false; }
     if (!drawn) {
       doc.setDrawColor(150, 150, 150); doc.setLineWidth(0.8); doc.rect(x, top, bw1, bh, 'S');
-      _setFont(doc, B, 'normal', 10, PRINT_COLORS.greyAccent); doc.text(['The picture did not load.', 'See it in the app.'], x + bw1 / 2, top + bh / 2 - 4, { align: 'center' });
+      _setFont(doc, B, 'normal', 10, PRINT_COLORS.greyAccent); doc.text(d.__photosLater ? 'The picture is loading.' : ['The picture did not load.', 'See it in the app.'], x + bw1 / 2, top + bh / 2 - 4, { align: 'center' });
     }
     if (two) { _setFont(doc, B, 'normal', 10, K); doc.text(name, x + bw1 / 2, low + 12, { align: 'center' }); }
   };
@@ -3612,7 +3612,7 @@ function _renderPoDraft(doc, d) {
   y += 17; _setFont(doc, B, 'bold', 15, K); doc.text((d.layers ? d.layers + (d.layers === 1 ? ' layer x ' : ' layers x ') + d.ratio.reduce(function (a, b) { return a + Number(b); }, 0) + ' = ' : 'Total ') + d.total + ' pieces', R, y, { align: 'right' });
   _setFont(doc, B, 'normal', 10, PRINT_COLORS.greyAccent);
   const cut = (d.chart || []).length - chart.length, ci = d.__chartImg && d.__chartImg.dataUrl ? d.__chartImg : null;
-  doc.text(chart.length ? 'Measures: the size chart of the website.' + (cut > 0 ? ' ' + cut + ' more in the app.' : '') : ci ? 'Size chart of the website: below.' : d.chartImg ? 'The size chart is a picture that did not load. See it in the app.' : 'No size chart in the Product Library.', L, y);
+  doc.text(chart.length ? 'Measures: the size chart of the website.' + (cut > 0 ? ' ' + cut + ' more in the app.' : '') : ci ? 'Size chart of the website: below.' : d.chartImg ? (d.__photosLater ? 'The size chart is a picture that is loading.' : 'The size chart is a picture that did not load. See it in the app.') : 'No size chart in the Product Library.', L, y);
   y += 12;
   // notes, and beside them the chart when it is a picture
   let nw = W;
@@ -4779,6 +4779,38 @@ function _renderMaCollection(doc, data) {
   _prMaSlipFooter(doc, data);
 }
 
+/* ── The same page on the screen (opts.deliver === 'svg') ──────────────────
+   Every draw call the renderer makes on the real jsPDF is also written as SVG, so the sheet on the screen and the printed one cannot differ.
+   It knows the calls of the A4 sheet for cutting (text, rect, line, addImage, one page). Aptos comes from the @font-face lines of css/main.css (the
+   same files the PDF embeds), without kerning, as jsPDF sets it. Gives back a function that returns the SVG. */
+function _svgRecord(doc) {
+  const out = [], st = { font: 'helvetica', style: 'normal', size: 16, ink: 'rgb(0,0,0)', fill: 'rgb(0,0,0)', draw: 'rgb(0,0,0)', w: 0.57 };
+  const n = function (v) { return Math.round(v * 100) / 100; }, esc = function (v) { return String(v).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  const rgb = function (a) { return 'rgb(' + a.join(',') + ')'; };
+  const family = {}; family[PRINT_FONTS.bodyRegular] = 'Aptos'; family[PRINT_FONTS.display] = "'Aptos Display'";
+  const on = function (name, f) { const real = doc[name]; doc[name] = function () { f.apply(null, arguments); return real.apply(doc, arguments); }; };
+  on('setFont', function (f, s) { st.font = f; st.style = s || 'normal'; });
+  on('setFontSize', function (v) { st.size = v; });
+  on('setTextColor', function (r, g, b) { st.ink = rgb([r, g, b]); });
+  on('setFillColor', function (r, g, b) { st.fill = rgb([r, g, b]); });
+  on('setDrawColor', function (r, g, b) { st.draw = rgb([r, g, b]); });
+  on('setLineWidth', function (v) { st.w = v; });
+  on('line', function (x1, y1, x2, y2) { out.push('<line x1="' + n(x1) + '" y1="' + n(y1) + '" x2="' + n(x2) + '" y2="' + n(y2) + '" stroke="' + st.draw + '" stroke-width="' + st.w + '"/>'); });
+  on('rect', function (x, y, w, h, mode) { out.push('<rect x="' + n(x) + '" y="' + n(y) + '" width="' + n(w) + '" height="' + n(h) + '" ' + (mode === 'F' ? 'fill="' + st.fill + '"' : 'fill="none" stroke="' + st.draw + '" stroke-width="' + st.w + '"') + '/>'); });
+  on('addImage', function (src, fmt, x, y, w, h) { out.push('<image href="' + esc(src) + '" x="' + n(x) + '" y="' + n(y) + '" width="' + n(w) + '" height="' + n(h) + '" preserveAspectRatio="none"/>'); });
+  on('text', function (t, x, y, o) {
+    const al = o && o.align;
+    (Array.isArray(t) ? t : [t]).forEach(function (l, i) {
+      out.push('<text x="' + n(x) + '" y="' + n(y + i * st.size * 1.15) + '" font-family="' + (family[st.font] || 'Helvetica,Arial,sans-serif') + '" font-size="' + st.size + '"' + (/bold/.test(st.style) ? ' font-weight="700"' : '')
+        + (/italic/.test(st.style) ? ' font-style="italic"' : '') + (al === 'center' ? ' text-anchor="middle"' : al === 'right' ? ' text-anchor="end"' : '') + ' fill="' + st.ink + '">' + esc(l) + '</text>');
+    });
+  });
+  return function () {
+    const p = doc.internal.pageSize, w = n(p.getWidth()), h = n(p.getHeight());
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" style="font-kerning:none;font-variant-ligatures:none"><rect width="' + w + '" height="' + h + '" fill="#fff"/>' + out.join('') + '</svg>';
+  };
+}
+
 /* ── PART 2 — Public API ───────────────────────────────────────────────────
    The ONLY global this engine exposes.
 
@@ -4788,12 +4820,16 @@ function _renderMaCollection(doc, data) {
    say what went wrong. It sits on `opts` beside type/data/filename because
    it is about where the PDF goes, not what is on it. Without it every call
    behaves exactly as it always has, and resolves false when no PDF was made
-   (the person has been told), so a caller never records a print that failed. */
+   (the person has been told), so a caller never records a print that failed.
+
+   opts.deliver === 'svg': the page as SVG text for the screen, {svg}; nothing
+   is opened or saved, and a failure REJECTS. opts.photos === false draws it
+   without waiting for the pictures (the sheet says that they are loading). */
 window.printDocument = async function (opts) {
   opts = opts || {};
   const type = opts.type || 'generic';
   const data = opts.data || {};
-  const toBlob = opts.deliver === 'blob';
+  const toSvg = opts.deliver === 'svg', toBlob = opts.deliver === 'blob' || toSvg;   // quiet: no tab, no download, a failure rejects
 
   const known = ['po', 'embroidery-job', 'printing-job', 'washing-job', 'embroidery-vendor', 'sublimation-vendor',
     'gate-pass', 'placement-sheet', 'qc-report', 'payslip',
@@ -4899,16 +4935,19 @@ window.printDocument = async function (opts) {
 
   // Preload the product photo (if any) into a data URL so the synchronous
   // renderer can embed it. Best-effort — a failed/blocked load just omits it.
-  if (data && data.productImage && !data.__productImg) {
+  if (opts.photos === false) data.__photosLater = true;
+  if (!data.__photosLater && data.productImage && !data.__productImg) {
     try { data.__productImg = await _loadImgDataURL(data.productImage); }
     catch (e) { data.__productImg = null; }
   }
-  if (type === 'po-draft' && data.backImage) data.__backImg = await _loadImgDataURL(data.backImage).catch(function () { return null; });
-  if (type === 'po-draft' && data.chartImg) data.__chartImg = await _loadImgDataURL(data.chartImg);   // a size chart that is a picture
+  if (type === 'po-draft' && data.backImage && !data.__photosLater) data.__backImg = await _loadImgDataURL(data.backImage).catch(function () { return null; });
+  if (type === 'po-draft' && data.chartImg && !data.__photosLater) data.__chartImg = await _loadImgDataURL(data.chartImg);   // a size chart that is a picture
 
+  const svg = toSvg ? _svgRecord(doc) : null;
   try {
     render(doc, data);
     if (!customPage) _stampFooters(doc);
+    if (svg) return { svg: svg() };
   } catch (e) {
     console.error('[print-engine] render failed:', e);
     if (toBlob) throw e;

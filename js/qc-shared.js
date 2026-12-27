@@ -11,7 +11,7 @@
    Load order: after js/ph-ui.js and before js/qc-confirms.js and js/qc-dept.js (index.html). Nothing here runs at load time except
    declarations. Globals keep their phqc / _phqc / PHAF_ prefixes (classic scripts share ONE lexical scope).
    ─────────────────────────────────────────────────────────────────────────── */
-const PHAF_POS_LIMIT=1000;          // newest POs read (the PO Queue's bound)
+const PHAF_POS_LIMIT=1000;          // newest POs read
 const PHAF_TIMEOUT_MS=20000;
 const PHAF_STALE_MS=60000;          // a visit after this long re-reads the POs
 const PHAF_CLOSED_DAYS=7;           // closed reconciliations listed for this many days
@@ -134,7 +134,6 @@ function phqcModel(pos,recon,lots,o){
   (Array.isArray(x.jobs)?x.jobs:[]).forEach(function(j){const k=j&&_phqcKeyOf(j.fbKey||j.poId);if(k)jobBy[k]=j;});
   const out={tiles:[],groups:{},counts:{afloat:0,finishing:0,ready:null,short:null,closed:null,units:0},cancelled:0,reserved:0,closedOlder:0,junk:0,reconOk:reconOk,lotsOk:lotsOk};
   PHAF_GROUPS.forEach(function(g){out.groups[g.id]=[];});
-  out.legacy=typeof phLegacyCount==='function'?phLegacyCount(pos):null;
   (Array.isArray(pos)?(typeof phMonitoredRows==='function'?phMonitoredRows(pos):pos):[]).forEach(function(p){
     const st=typeof phStageOf==='function'?phStageOf(p):null;
     if(st===null){out.junk++;return;}

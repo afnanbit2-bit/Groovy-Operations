@@ -228,45 +228,45 @@ module.exports=async function(){
   /* ═══ 4. the loaders ═══ */
   s.section('loaders: never reject, name what failed, never look empty');
   {
-    // all five stages read, bounded
+    // every stage read, bounded
     const m=mk();
-    m.store['po_drafts/DRAFT-A-AAAA']={id:'DRAFT-A-AAAA',status:'draft',updatedAt:2};
-    m.store['po_drafts/DRAFT-B-BBBB']={id:'DRAFT-B-BBBB',status:'draft',updatedAt:1};
+    m.store['po_cut_jobs/PO-101']={poId:'PO-101',status:'open',updatedAt:2};
+    m.store['po_cut_jobs/PO-102']={poId:'PO-102',status:'open',updatedAt:1};
     m.store['cutting_masters/CM-001']={id:'CM-001',name:'Alam',active:true};
     m.store['ph_settings/main']={dailyCapacity:500,rev:1};
     const r=await m.call('phLoadAll({})');
-    s.ok('phLoadAll resolves ok:true with all seven stages loaded',r.ok===true&&r.loaded.length===7&&r.failed.length===0);
-    const d=m.run('phGet("drafts")');
-    s.ok('drafts read: ok, 2 rows, each carries its document id as fbKey',d.ok&&d.rows.length===2&&d.rows.every(x=>/^DRAFT-/.test(x.fbKey)));
-    s.ok('an empty collection that WAS read is ok with rows [] (so [] can only mean empty)',m.run('phGet("jobs")').ok===true&&m.run('phGet("jobs")').rows.length===0);
+    s.ok('phLoadAll resolves ok:true with all six stages loaded',r.ok===true&&r.loaded.length===6&&r.failed.length===0);
+    const d=m.run('phGet("jobs")');
+    s.ok('cut jobs read: ok, 2 rows, each carries its document id as fbKey',d.ok&&d.rows.length===2&&d.rows.every(x=>/^PO-10/.test(x.fbKey)));
+    s.ok('an empty collection that WAS read is ok with rows [] (so [] can only mean empty)',m.run('phGet("standards")').ok===true&&m.run('phGet("standards")').rows.length===0);
     s.eq('settings resolved through the core: capacity 500',m.run('phSettingsNow().dailyCapacity'),500);
-    s.ok('every list query is bounded by limit() and no query touches a pos history',m.log.queries.length===6&&m.log.queries.every(q=>typeof q.limit==='number'&&q.limit>0&&q.limit<=1500)&&m.log.queries.every(q=>q.path.indexOf('history')<0));
-    s.eq('the limits are the declared ones',J(m.log.queries.map(q=>q.limit).sort((a,b)=>a-b)),J([300,500,500,1500,1500,1500]));
+    s.ok('every list query is bounded by limit() and no query touches a pos history',m.log.queries.length===5&&m.log.queries.every(q=>typeof q.limit==='number'&&q.limit>0&&q.limit<=1500)&&m.log.queries.every(q=>q.path.indexOf('history')<0));
+    s.eq('the limits are the declared ones',J(m.log.queries.map(q=>q.limit).sort((a,b)=>a-b)),J([500,500,1500,1500,1500]));
     s.ok('ordered lists ask for newest first on a single field (no composite index)',m.log.queries.filter(q=>q.order).every(q=>q.order[1]==='desc'));
     const again=await m.call('phLoadAll({})');
-    s.eq('a second phLoadAll reads nothing (cached) unless forced',m.log.getDocs,6);
+    s.eq('a second phLoadAll reads nothing (cached) unless forced',m.log.getDocs,5);
     await m.call('phLoadAll({force:true})');
-    s.eq('force re-reads',m.log.getDocs,12);
+    s.eq('force re-reads',m.log.getDocs,10);
   }
   {
     // a refused read is NAMED and not empty; others still load
     const e=Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});
     const m=mk({failPath:p=>p==='cutting_masters'?e:null});
-    m.store['po_drafts/DRAFT-A-AAAA']={id:'DRAFT-A-AAAA',status:'draft',updatedAt:2};
+    m.store['po_cut_jobs/PO-101']={poId:'PO-101',status:'open',updatedAt:2};
     const r=await m.call('phLoadAll({})');
-    s.ok('one refused collection does not take the others down (allSettled shape)',r.ok===false&&r.failed.length===1&&r.loaded.length===6);
+    s.ok('one refused collection does not take the others down (allSettled shape)',r.ok===false&&r.failed.length===1&&r.loaded.length===5);
     s.eq('the failure names the collection',r.failed[0].name,'cutting_masters');
     s.ok('and says to republish firestore.rules, starting with the collection name',/^cutting_masters: could not be read - republish firestore\.rules/.test(r.failed[0].text));
     const g=m.run('phGet("masters")');
     s.ok('the refused stage reads as NOT loaded: ok:false, rows:null (never [])',g.ok===false&&g.rows===null&&g.state==='error');
     s.ok('phLoadFailed / phLoadErrors / phMasterList agree',m.run('phLoadFailed("masters")')===true&&m.run('phLoadErrors().length')===1&&m.run('phMasterList()')===null);
     s.ok('the permission failure was retried ONCE behind a token refresh',m.log.tokenRefresh===1);
-    s.ok('drafts still loaded',m.run('phGet("drafts")').rows.length===1);
+    s.ok('the cut jobs still loaded',m.run('phGet("jobs")').rows.length===1);
   }
   {
-    const m=mk({failPath:p=>p==='po_drafts'?Object.assign(new Error('unavailable'),{code:'unavailable'}):null});
+    const m=mk({failPath:p=>p==='po_cut_jobs'?Object.assign(new Error('unavailable'),{code:'unavailable'}):null});
     const r=await m.call('phLoadAll({})');
-    s.ok('a non-permission failure is not retried with a token refresh and is still named',m.log.tokenRefresh===0&&r.failed[0].name==='po_drafts'&&/read failed/.test(r.failed[0].text));
+    s.ok('a non-permission failure is not retried with a token refresh and is still named',m.log.tokenRefresh===0&&r.failed[0].name==='po_cut_jobs'&&/read failed/.test(r.failed[0].text));
     const q=mk({failPath:p=>p==='ph_standards'?Object.assign(new Error('HTTP 429'),{code:'resource-exhausted'}):null});
     const rq=await q.call('phLoadAll({})');
     s.ok('a quota failure says so',/quota/.test(rq.failed[0].text));
@@ -275,7 +275,7 @@ module.exports=async function(){
     const m=mk({getDocsSync:true});
     let out,threw=false;
     try{out=await m.call('phLoadAll({force:true})');}catch(e){threw=true;}
-    s.ok('a getDocs that THROWS synchronously does not reject phLoadAll',!threw&&out.failed.length===6);
+    s.ok('a getDocs that THROWS synchronously does not reject phLoadAll',!threw&&out.failed.length===5);
     const h=mk({hang:p=>p==='po_cut_jobs'});
     const t0=Date.now();
     // guarded: a loader that really hung would leave node with an empty event loop and exit 0 in silence
@@ -283,7 +283,7 @@ module.exports=async function(){
     s.ok('a read that never settles is cut off and reported as a timeout (not a hang)',!rh.hung&&Date.now()-t0<2900&&rh.failed.length===1&&rh.failed[0].name==='po_cut_jobs'&&/did not finish/.test(rh.failed[0].text));
     const c=mk({fromCache:true});
     const rc=await c.call('phLoadAll({})');
-    s.ok('an answer from the offline copy is a FAILURE, not an empty list (all seven)',rc.failed.length===7&&rc.failed.every(f=>/offline copy/.test(f.text))&&c.run('phGet("drafts")').rows===null);
+    s.ok('an answer from the offline copy is a FAILURE, not an empty list (all six)',rc.failed.length===6&&rc.failed.every(f=>/offline copy/.test(f.text))&&c.run('phGet("jobs")').rows===null);
     const bad=await m.call('phLoadStage("nonsense")');
     s.ok('an unknown stage resolves {ok:false}, never throws',bad.ok===false);
     const co=mk();let reads=0;
@@ -293,10 +293,10 @@ module.exports=async function(){
   {
     // truncation is said, not hidden
     const m=mk();
-    for(let i=0;i<300;i++)m.store['po_drafts/DRAFT-'+i+'-AAAA']={id:'x',updatedAt:i};
-    await m.call('phLoadStage("drafts")');
-    const g=m.run('phGet("drafts")');
-    s.ok('a list that hit its limit says truncated and holds exactly the limit',g.ok&&g.truncated===true&&g.rows.length===300);
+    for(let i=0;i<500;i++)m.store['po_cut_jobs/PO-'+(1000+i)]={id:'x',updatedAt:i};
+    await m.call('phLoadStage("jobs")');
+    const g=m.run('phGet("jobs")');
+    s.ok('a list that hit its limit says truncated and holds exactly the limit',g.ok&&g.truncated===true&&g.rows.length===500);
   }
   {
     // settings: missing doc vs failed read
@@ -727,11 +727,11 @@ module.exports=async function(){
     m.store['po_qc_lots/PO-001-1790000000002-bbbb']={poId:'PO-001',seq:2,status:'void',sizes:{M:3},total:3,at:2};
     m.store['po_qc_lots/PO-002-1790000000003-cccc']={poId:'PO-002',seq:1,status:'live',sizes:{S:1},total:1,at:3};
     m.store['shopify_articles/GAT012']={image_url:'https://cdn.shopify.com/x.jpg'};
-    s.eq('PH_STAGE_IDS (the default load) is unchanged: the seven',J(m.run('PH_STAGE_IDS.slice()')),J(['drafts','jobs','masters','standards','settings','instructions','marks']));
+    s.eq('PH_STAGE_IDS (the default load) is the six',J(m.run('PH_STAGE_IDS.slice()')),J(['jobs','masters','standards','settings','instructions','marks']));
     s.eq('PH_QC_STAGE_IDS are the three lazy QC stages',J(m.run('PH_QC_STAGE_IDS.slice()')),J(['recon','lots','shopimg']));
     s.eq('their collections and bounds',J(m.run('PH_QC_STAGE_IDS.map(k=>PH_COLLECTIONS[k].col+":"+PH_COLLECTIONS[k].order+":"+PH_COLLECTIONS[k].limit)')),J(['po_qc_recon:updatedAt:1500','po_qc_lots:at:3000','shopify_articles:null:1500']));
     const r=await m.call('phLoadAll({})');
-    s.ok('phLoadAll() with no list reads the seven and NONE of the QC stages (Kashif pays nothing)',r.ok&&r.loaded.length===7&&!m.log.queries.some(q=>/^po_qc_|^shopify_articles/.test(q.path)));
+    s.ok('phLoadAll() with no list reads the six and NONE of the QC stages',r.ok&&r.loaded.length===6&&!m.log.queries.some(q=>/^po_qc_|^shopify_articles/.test(q.path)));
     s.ok('before they are read, every accessor is null and phQcState says not ok (never "no reconciliation")',m.run('phQcReconOf("PO-001")')===null&&m.run('phQcLotsOf("PO-001")')===null&&m.run('phQcShopImageOf("GAT012")')===null&&m.run('phQcState().ok')===false);
     const q=await m.call('phLoadAll({only:PH_QC_STAGE_IDS})');
     s.ok('phLoadAll({only:PH_QC_STAGE_IDS}) reads the three, bounded',q.ok&&q.loaded.length===3&&['po_qc_recon','po_qc_lots','shopify_articles'].every(c=>m.log.queries.some(x=>x.path===c&&x.limit>0)));

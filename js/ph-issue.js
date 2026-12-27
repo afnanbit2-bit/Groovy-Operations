@@ -6,7 +6,7 @@
    path was removed with the Drafts panel; po_drafts documents stay readable (js/ph-data.js) and the rules are unchanged.
 
    What is left is WP3b's manager refresh of a PO's instruction snapshot: phPoInstructionsRefresh and the PO detail page
-   card (phPoInstructionsSlot / Ask / Do; js/ph-mod-cutting.js merges the card into the read-only one).
+   card (phPoDetailCardSlot / Fill, phPoInstructionsAsk / Do).
    Loaded after js/ph-write.js. Globals are ph / _phi / PH_ISSUE_ prefixed.
    ─────────────────────────────────────────────────────────────────�*/
 
@@ -78,19 +78,59 @@ async function phPoInstructionsRefresh(poId,opts){
   }catch(e){return _phFromError(e);}
 }
 
-/* ── WP3b follow-up (integration 5): the manager-only "Refresh instructions" control on the PO detail page ─────────────
-   js/pos.js renderDetailPage calls window.phPoInstructionsSlot(po) behind a typeof guard. It returns '' for anyone who is not
-   a manager (the button is not drawn; phPoInstructionsRefresh refuses a non-manager again). Two steps: the button shows the
-   revision the PO holds now (0 = none); "Yes, refresh" calls phPoInstructionsRefresh(poId,{expectedRev}). All text is set with
-   textContent after the markup (a PO id is validated against PH_PO_ID_RE first, so it is safe in an attribute). */
+/* ── the product instructions on the PO page (js/pos.js): one card for everybody, with a manager's "Refresh instructions" inside it ─────────────
+   Read from the PO's own snapshot (po.instructions), never from the product-instructions collection: no read, no write. pos.js puts the empty slot in the page
+   (phPoDetailCardSlot) and fills it once it is in the DOM (phPoDetailCardFill). The refresh is two steps: the button shows the revision the PO holds now (0 = none);
+   "Yes, refresh" calls phPoInstructionsRefresh(poId,{expectedRev}). Stored text goes in with textContent only. */
+function _phiSwatchHex(p){
+  let hex='';
+  try{if(typeof phPantoneHex==='function'){const libs=typeof _phiLibs==='function'?_phiLibs():undefined;hex=phPantoneHex(p.code,p.system,libs)||'';}}catch(e){}
+  if(!hex&&typeof phHexOk==='function'&&phHexOk(String(p.hex||'')))hex=String(p.hex).trim();
+  return hex&&typeof phHexOk==='function'&&phHexOk(hex)?hex:'';
+}
+function _phiCardRow(parts,ur,lead){
+  const li=phEl('li','phi-ins-row'),t=parts.filter(Boolean).join(' · ');
+  if(lead)li.appendChild(lead);
+  if(t)li.appendChild(phEl('span','phi-ins-t',t));
+  if(ur){const u=phEl('span','phi-ins-ur',ur);u.setAttribute('lang','ur');u.setAttribute('dir','rtl');li.appendChild(u);}
+  return li;
+}
+function _phiCardSection(key,rows){return rows.length?phEl('div','phi-ins-sec',null,[phEl('h4','phi-ins-h',phI18nD(key)),phEl('ul','phi-ins-list',null,rows)]):null;}
+function phiInstructionsCard(po){
+  const card=phEl('section','phi-ins',null,[phEl('h3','phi-ins-title',phI18nD('instr.title'))]),say=function(key,bad){if(bad)card.classList.add('phi-ins-bad');card.appendChild(phEl('p','phi-ins-msg',phI18nD(key)));return card;};
+  card.setAttribute('data-phi-instructions','1');
+  const raw=po&&po.instructions,map=raw&&typeof raw==='object'&&!Array.isArray(raw);
+  if(raw!==undefined&&raw!==null&&!map)return say('instr.malformed',true);
+  const v=map?phInstructionsClean(raw).value:null;
+  if(!v||phInstructionsEmpty(v))return say('instr.none');
+  [_phiCardSection('instr.placement',v.placements.map(function(r){return _phiCardRow([r.side,r.en],r.ur);})),
+    _phiCardSection('instr.pantone',v.pantones.map(function(r){
+      const hex=_phiSwatchHex(r),sw=hex?phEl('i','phi-ins-sw'):null;
+      if(sw){sw.style.background=hex;sw.setAttribute('aria-hidden','true');}
+      return _phiCardRow([r.code+' '+r.system,r.name,r.use],'',sw);})),
+    _phiCardSection('instr.embroidery',v.embroidery.map(function(r){return _phiCardRow([r.code,r.candle&&('candle '+r.candle),r.shade&&('shade '+r.shade),r.position,r.note]);})),
+    v.notes.en||v.notes.ur?_phiCardSection('instr.notes',[_phiCardRow([v.notes.en],v.notes.ur)]):null].forEach(function(n){if(n)card.appendChild(n);});
+  if(typeof po.instructionsRev==='number')card.appendChild(phEl('p','phi-ins-rev',phI18nD('instr.rev',{n:po.instructionsRev})));
+  return card;
+}
 function _phiSlotId(po){const k=po&&(po.fbKey||po.id);return typeof k==='string'&&PH_PO_ID_RE.test(k)?k:null;}
 function _phiSlotRev(po){return po&&typeof po.instructionsRev==='number'&&isFinite(po.instructionsRev)&&po.instructionsRev>=0?Math.floor(po.instructionsRev):0;}
-window.phPoInstructionsSlot=function(po){
-  if(typeof phCanManage!=='function'||phCanManage()!==true)return'';
-  const id=_phiSlotId(po);if(!id)return'';
-  return'<div class="card" id="ph-instr-slot" data-po="'+id+'" style="margin-bottom:12px"><div class="card-title">Product instructions on this PO</div>'
-    +'<div id="ph-instr-slot-body"><div class="info-row"><span class="info-label">Snapshot</span><span id="ph-instr-slot-rev">'+(_phiSlotRev(po)?'revision '+_phiSlotRev(po):'none')+'</span></div>'
-    +'<button class="btn-outline" style="font-size:13px" id="ph-instr-slot-btn" onclick="window.phPoInstructionsAsk(\''+id+'\')">Refresh instructions…</button></div></div>';
+function _phiRefreshBox(po){
+  const id=_phiSlotId(po);if(!id||phCanManage()!==true)return null;
+  const btn=phEl('button','btn-outline phi-ins-refresh-btn',phI18nD('instr.refresh')),body=phEl('div','',null,[btn]),box=phEl('div','phi-ins-refresh',null,[body]);
+  btn.id='ph-instr-slot-btn';btn.setAttribute('type','button');btn.addEventListener('click',function(){window.phPoInstructionsAsk(id);});
+  body.id='ph-instr-slot-body';box.id='ph-instr-slot';box.setAttribute('data-po',id);
+  return box;
+}
+window.phPoDetailCardSlot=function(){return'<div id="ph-detail-instr" data-ph-detail-instr="1" style="margin-bottom:12px"></div>';};
+window.phPoDetailCardFill=function(po){
+  try{
+    const host=document.getElementById('ph-detail-instr');if(!host)return false;
+    const card=phiInstructionsCard(po),rf=_phiRefreshBox(po);
+    if(rf)card.appendChild(rf);
+    phClear(host).appendChild(card);
+    return true;
+  }catch(e){return false;}
 };
 window.phPoInstructionsAsk=function(id){
   const body=document.getElementById('ph-instr-slot-body');if(!body||!PH_PO_ID_RE.test(String(id)))return false;
