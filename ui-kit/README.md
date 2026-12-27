@@ -27,7 +27,7 @@ npm run typecheck && npm run lint
 - **Adding a screen:** one file in `src/screens/`, one line in `SCREENS` in `src/entry.tsx`, its own flag. Rules and calculations stay in
   plain `.js` modules the node test runner can run; React files hold only the view.
 - **Known gaps (for the pilot):** no Geist font file yet (lib builds inline fonts as base64; system stack until it is a separate hashed
-  file); a dialog still needs `container` set to the host (select and menu already do);
+  file); no dialog or popover part exists yet: when one is added its Portal must take `container={useKitContainer()}` like select and menu (tests/kit-popups.test.js fails otherwise);
   Urdu / right-to-left not tried; not tested on a real phone.
 - **Node:** 20.19 or newer (Vite 8). Netlify and CI use `20`, which resolves to the latest 20.x.
 
