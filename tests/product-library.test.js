@@ -91,6 +91,19 @@ module.exports=async function(){
   ok(!it('GP001').miss.includes('trims')&&it('GS010').miss.includes('trims'),'trims saved for the other product do not count');
   eq(it('GB009').miss,[],'a retired product is not on the missing list');
 
+  {  // two names under one code: the library says one colour, Shopify another
+    const shopIs=n=>({status:'active',size_axis:'alpha',image_url:'',product_titles:[n],sizes_seen:['S'],variants:{}}),po=(id,name,more)=>Object.assign({id,ts:Number(id.slice(3)),code:'GST062',name,fabric:'F'+id,qty:9},more);
+    const two=async(lib,shop,pos,log)=>{const st=store();if(lib)st.articles.GST062=Object.assign({code:'GST062',name:lib,active:true,updatedAt:'2026-01-01T00:00:00.000Z'},log?{log:[{f:'name',from:log,to:lib,by:'afnan',at:'2026-02-01T00:00:00.000Z'}]}:{});if(shop)Object.values(st).forEach(t=>{if(t.GP001&&t.GP001.product_titles)t.GST062=shopIs(shop);});
+      const X=app({store:st,pos:[...POS,...pos]});await X.load();const i=X.M().by.get('GST062');return[i.mine.map(p=>p.id),i.others.map(p=>p.id),i.po.id||null];};
+    const L='Live in Pants | Heather Grey',W='Live in Pants | Arctyc White',l=[po('PO-11',W),po('PO-12',L),po('PO-13','Something Else',{flow:2,sheetVersion:1})];
+    eq(await two(L,W,l),[['PO-13','PO-11'],['PO-12'],'PO-13'],'the name in Shopify decides, and a PO of New PO always belongs');
+    eq(await two(L,'',l),[['PO-13','PO-12'],['PO-11'],'PO-13'],'without a name in Shopify the library name decides');
+    eq(await two(W,W,l),[['PO-13','PO-11'],['PO-12'],'PO-13'],'one name: as before');
+    eq(await two(W,W,l,L),[['PO-13','PO-12','PO-11'],[],'PO-13'],'renamed in the library to the name in Shopify: the POs with the old name still belong');
+    eq(await two(L,W,l,'Meadow Jacket'),[['PO-13','PO-11'],['PO-12'],'PO-13'],'a rename that has nothing to do with the name in Shopify changes nothing');
+    eq(await two(L,W,[po('PO-12',L)]),[[],['PO-12'],null],'nothing is learnt from a PO with another name');
+  }
+
   const cutPos=[...POS,{id:'PO-6',ts:6,code:'GP001',name:'Orbit Lantern Tee',qty:50,currentStage:'printing',cutAt:'2026-12-01',cutQty:{S:20,M:24}}];
   const C=app({pos:cutPos});await C.load();const open=C.run("__all('GP001')");
   ok(/#po=PO-2"/.test(open)&&!/PO-3/.test(open),'a cancelled PO is not an open PO');

@@ -5763,7 +5763,7 @@ body:has(#plib[data-v=fill]) #bug-report-fab{display:none!important}
 .plib-log small{color:var(--pl-mute)}
 #plib-save{position:sticky;bottom:0;z-index:5;display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;padding:12px 20px calc(12px + env(safe-area-inset-bottom,0px));background:var(--pl-panel);border-top:1px solid var(--pl-edge);animation:plibup .2s ease-out}
 #plib-save-t{flex:1 1 420px}
-body:has(#plib) #bug-report-fab{top:8px;bottom:auto;left:350px;right:auto;z-index:101;padding:8px 14px;font-size:13px;box-shadow:none}   /* in the top bar here: it covers no list and no Save button */
+body:has(#plib) #bug-report-fab,body:has(#pon) #bug-report-fab{top:8px;bottom:auto;left:350px;right:auto;z-index:101;padding:8px 14px;font-size:13px;box-shadow:none}   /* in the top bar here: it covers no list and no Save button */
 #plib-save .plib-note{margin-bottom:8px}
 #plib-save .plib-note button{margin:8px 8px 0 0}
 #plib:has(>#plib-save:not([hidden])){padding-bottom:0}
@@ -5968,7 +5968,7 @@ body:has(#plib) #bug-report-fab{top:8px;bottom:auto;left:350px;right:auto;z-inde
   .plib-ldn{grid-template-columns:repeat(2,minmax(0,1fr))}
   .plib-by{margin:0;width:100%}
   .plib-wt tbody th,.plib-wt thead th:first-child{position:sticky;left:0;background:var(--pl-panel)}
-  body:has(#plib) #bug-report-fab{left:auto;right:108px;padding:9px}
+  body:has(#plib) #bug-report-fab,body:has(#pon) #bug-report-fab{left:auto;right:108px;padding:9px}
   .plib-rows li{grid-template-columns:minmax(0,1fr) auto}
   .plib-rows li>:last-child{grid-column:1/-1}
   .plib-rows.ap li{grid-template-columns:34px minmax(0,1fr) minmax(0,1fr)}
@@ -8519,6 +8519,9 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 .poe-band{grid-column:1 / -1;justify-self:end;border:2px solid var(--text);padding:3px 10px;font-weight:800;font-size:13px;color:var(--text)}
 .poe-info{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));border:1px solid var(--text);margin-bottom:14px}
 .poe-cell{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border:1px solid var(--border);min-width:0}
+.poe-notes{margin-bottom:14px;padding:8px 10px;border:1px solid var(--text)}
+.poe-note-t{font-size:15px;white-space:pre-line;overflow-wrap:anywhere}
+.poe-note-add{margin-top:6px}
 .poe-k{font-size:13px;font-weight:700;color:var(--muted)}
 .poe-v{font-size:15px;color:var(--text);overflow-wrap:anywhere}
 .poe-cut{border:2px solid var(--accent-urgent);border-radius:6px;margin-bottom:14px}

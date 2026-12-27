@@ -1012,6 +1012,13 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.k_article','Article name','آرٹیکل کا نام');
   A('poe.k_avg','Average per unit','فی پیس اوسط');
   A('poe.k_code','Article code','آرٹیکل کوڈ');
+  A('poe.k_colour','Fabric colour','کپڑے کا رنگ');
+  A('poe.k_fabric2','Second fabric','دوسرا کپڑا');
+  A('poe.k_finished','Finished colour','تیار رنگ');
+  A('poe.k_layers','Layers','تہیں');
+  A('poe.k_notes','Notes','ہدایات');
+  A('poe.k_prio','Priority','ترجیح');
+  A('poe.k_work','Extra work','اضافی کام');
   A('poe.k_fabric','Fabric name','کپڑے کا نام');
   A('poe.k_issuedby','Issued by','جاری کنندہ');
   A('poe.k_pattern','Pattern / name','پیٹرن / نام');
@@ -1052,6 +1059,14 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.mgr_note','Managers do not type the data. You can put a hold on the PO page; the hold stops it going live.','منیجر ڈیٹا نہیں لکھتے۔ آپ پی او پیج پر ہولڈ لگا سکتے ہیں؛ ہولڈ لائیو ہونے سے روکتا ہے۔');
   A('poe.missing','missing','کمی');
   A('poe.no_rolls','No rolls yet. Scan a roll code or pick from stock below.','ابھی کوئی رول نہیں۔ رول کوڈ اسکین کریں یا نیچے اسٹاک سے چنیں۔');
+  A('poe.p_high','High','زیادہ');
+  A('poe.p_normal','Normal','عام');
+  A('poe.p_urgent','Urgent','فوری');
+  A('poe.print_sheet','Print sheet','شیٹ پرنٹ کریں');
+  A('poe.w_dye','Garment dye','گارمنٹ ڈائی');
+  A('poe.w_embroidery','Embroidery','کڑھائی');
+  A('poe.w_none','None','کوئی نہیں');
+  A('poe.w_printing','Printing','پرنٹنگ');
   A('poe.pick_fabric','...or pick from stock','...یا اسٹاک سے چنیں');
   A('poe.pick_none','Choose a fabric','کپڑا چنیں');
   A('poe.pieces_by_size','PIECES CUT BY SIZE','سائز کے مطابق کٹے پیس');

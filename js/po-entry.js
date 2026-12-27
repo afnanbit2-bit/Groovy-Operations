@@ -621,6 +621,9 @@ function _poeRender(){
   if(fs&&fs.onHold)chips.appendChild(_poeTE('span','poe-chip poe-chip-hold','poe.c_hold'));
   bar.appendChild(chips);
   if(fs&&fs.due&&st==='in_progress'){const due=_poeTE('span','poe-due','poe.due',{when:_poeFmtDue(fs.due)});bar.appendChild(due);}
+  if(typeof ponOwns==='function'&&ponOwns(po)&&(st==='draft'||st==='in_progress')){
+    const pr=_poeBtn('poe-print','poe.print_sheet',function(){pr.disabled=true;ponPrint(po.fbKey||po.id).then(function(){pr.disabled=false;});});bar.appendChild(pr);
+  }
   const save=_poeE('span','poe-save');save.id='poe-save-state';
   bar.appendChild(save);
   page.appendChild(bar);
@@ -634,6 +637,7 @@ function _poeRender(){
   const left=_poeE('div','poe-doc');
   left.appendChild(_poeHeader(po,st));
   left.appendChild(_poeInfoGrid(po,wc));
+  const notes=_poeNotes(po);if(notes)left.appendChild(notes);
   left.appendChild(_poeCutBlock(po,st,edit,wc));
   left.appendChild(_poeStations());
   const rail=_poeE('div','poe-rail');rail.id='poe-rail';
@@ -660,11 +664,30 @@ function _poeInfoGrid(po,wc){
   const sizes=POE_SIZES.filter(function(s){return(Number(po.sizes&&po.sizes[s])||0)>0;}).map(function(s){return s+' '+po.sizes[s];}).join('   ');
   cell('poe.k_sizes',sizes);
   cell('poe.k_qty',po.qty);
-  cell('poe.k_ratio',po.ratio||'');
+  cell('poe.k_ratio',po.layers>0?_ponRatioOf(po):po.ratio||'');
+  if(typeof ponOwns==='function'&&ponOwns(po)){
+    if(po.layers>0)cell('poe.k_layers',po.layers);
+    cell('poe.k_colour',po.colour||'');
+    if(po.finishedColour)cell('poe.k_finished',po.finishedColour);
+    if(_ponTwo(po))cell('poe.k_fabric2',_ponTwo(po));
+    const tr=function(k){const v=_poeE('span','poe-v');_poeT(v,k);return v;},put=function(lk,ks){const c=_poeE('div','poe-cell');c.appendChild(_poeTE('span','poe-k',lk));ks.forEach(function(k){c.appendChild(tr(k));});g.appendChild(c);};
+    const w=['printing','embroidery','dye'].filter(function(k){return po.work&&po.work[k];});
+    put('poe.k_work',w.length?w.map(function(k){return'poe.w_'+k;}):['poe.w_none']);
+    put('poe.k_prio',['poe.p_'+(PON_PRIO[po.priority]?po.priority:'normal')]);
+  }
   const t=wc.chk.totals;
   cell('poe.k_weight',t.used>0?t.used+' '+t.unit:'');
   cell('poe.k_avg',t.avgG!==null?t.avgG+' g':t.avgM!==null?t.avgM+' m':'');
   return g;
+}
+/* The notes of the PO, and those added after cutting started. */
+function _poeNotes(po){
+  const added=Array.isArray(po.addNotes)?po.addNotes:[],d=_poeE('div','poe-notes');
+  if(!po.notes&&!added.length)return null;
+  d.appendChild(_poeTE('div','poe-k','poe.k_notes'));
+  if(po.notes)d.appendChild(_poeE('div','poe-note-t',po.notes));
+  added.forEach(function(n){const p=_poeE('div','poe-note-t poe-note-add');p.appendChild(_poeE('b','',n.byName+', '+_poeFmtDue(n.at)+': '));p.appendChild(document.createTextNode(n.text));d.appendChild(p);});
+  return d;
 }
 function _poeStations(){
   const d=_poeE('details','poe-stations');
