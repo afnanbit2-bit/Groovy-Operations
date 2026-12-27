@@ -1,6 +1,6 @@
 # ui-kit: the GRVY kit (React + shadcn base-nova + Tailwind v4 on the Studio tokens)
 
-Screens so far: **Profile** and **Activity** (the owner's Activity Log), both behind the per-user flag in `js/kit-mount.js` (`KIT_PILOT_USERS`, empty = nobody). Everything else is the old app.
+Screens so far: **Profile**, **Activity** (the owner's Activity Log), **Users**, **Monitor**, **Order Lookup** and the **Store Room** reads (Dashboard, Inventory, Log; `src/screens/StoreRoom.tsx`, logic `src/logic/store.js`, test `tests/kit-store.test.js`), all behind the per-user flag in `js/kit-mount.js` (`KIT_PILOT_USERS`, empty = nobody). Everything else is the old app.
 Plan: master plan I1 to I4, N3, N4 step 0 (project library, not in this repo).
 
 ```bash
