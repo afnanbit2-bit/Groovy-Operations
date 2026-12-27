@@ -3204,8 +3204,8 @@ function renderJobComms(j,notes){
         <div style="font-size:14px;margin-top:4px">${n.message||'—'}</div>
       </div>`).join(''):'<div style="font-size:13px;color:var(--muted)">No notes yet.</div>'}
     </div>
-    <div style="display:flex;gap:8px">
-      <input id="comm-msg-${j._id}" placeholder="Add note or ping…" style="flex:1;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;font-family:inherit;outline:none">
+    <div style="display:flex;flex-wrap:wrap;gap:8px">
+      <input id="comm-msg-${j._id}" placeholder="Add note or ping…" style="flex:1 1 160px;min-width:0;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;font-family:inherit;outline:none">
       <select id="comm-type-${j._id}" style="padding:9px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--surface);outline:none">
         <option value="text">Note</option><option value="ping">Ping</option>
       </select>

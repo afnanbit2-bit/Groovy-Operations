@@ -1326,3 +1326,6 @@
 - js/shared.js, js/pos.js, js/po-registry.js, js/embellishments.js, js/auth.js, sw.js, tests/signup-account.test.js, tests/qc-shahmeer-parity.test.js.
 ### Gotchas
 - Phone More sheet: a worker has none, so that parity check is null===null; the sidebar check is the real one.
+
+## Job notes row wraps at 360px (27 Dec 2026, sw v541)
+- js/embellishments.js notes row: `flex-wrap:wrap`, input `flex:1 1 160px;min-width:0`. Measured 360/1280, light/dark: no sideways scroll, Send inside the screen. Test: tests/job-notes-row-layout.test.js (source check). Shots: /mnt/project-files/qc-rights-test/shots2/.
