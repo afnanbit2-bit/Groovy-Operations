@@ -211,9 +211,9 @@ function _stkpPoSays(r,it,today){   // [the state in words, counted or not and w
   const day=_siPoDateText,n=_siAxDayNum(today)-_siAxDayNum(r.start||r.day),late=r.st!=='received'&&_stkpLate(it,n),C=_SI_PO,oldie='Old PO, not counted';
   const at=typeof porStageLabel==='function'&&r.stage!=='unknown'?porStageLabel(r.stage):'';
   const st={draft:'Draft, not started',cancelled:'Cancelled',reserved:'Not started in the app',started:!at||r.stage==='cutting'?'Started, not cut yet':'At '+at+', the cut is not recorded',cut:'Cut'+(at?', now at '+at:''),received:'Received'+(r.got?' on '+day(r.got):', day not recorded')+(r.v==='open'?', waiting to show in Shopify':'')}[r.st];
-  const why={draft:'Not counted until it is started',cancelled:'Not counted',none:'Not counted: it has no number of pieces',arrived:`Not counted: Shopify stock rose on ${day(r.on)}, so its pieces are already in the stock`,
+  const why={draft:'Not counted until it is started',cancelled:'Not counted',none:'Not counted: it has no number of pieces',arrived:r.sure===false?'Not counted: it is for overselling, so its pieces should already be in the Shopify stock. Not checked, there is no stock history':`Not counted: Shopify stock rose on ${day(r.on)}, so its pieces are already in the stock`,
     legacy:oldie,old:r.legacy?oldie:`Too old, not counted: ${r.start?'started':'raised'} ${C.expiryDays} days ago or longer`,gone:`Not counted: received ${C.gotDays} days ago or longer, so its pieces should be in the Shopify stock by now`,
-    open:'Counted'+(r.st==='cut'?', the cut pieces':r.st==='received'?` until Shopify shows them, ${C.gotDays} days at most`:', the ordered pieces')}[r.v];
+    open:r.up>0?`Counted: ${_stkpWords(r.qty-r.up,'piece','pieces')}. The other ${r.up} are for overselling and already in the Shopify stock`:'Counted'+(r.st==='cut'?', the cut pieces':r.st==='received'?` until Shopify shows them, ${C.gotDays} days at most`:', the ordered pieces')+(r.up===0?'. For overselling, not seen on Shopify yet':'')}[r.v];
   return[st+(r.v==='open'&&late>0?`. Late by ${_stkpWords(late,'day','days')}`:''),why];
 }
 function _stkpPoList(it,code,today){   // every PO of one product
@@ -275,7 +275,7 @@ function _stkpHow(plan,sec){
     'Losing a day is "up to": it assumes no buyer took another size or another product.'+(money&&T.losing.n?` The whole shop loses up to ${_stkpRs(T.losing.day)} a day in ${_stkpWords(T.losing.n,'product','products')}.`:''),
     plan.returns==null?'Returns are not known yet, so the pace is before returns.':`Returns: ${pc(plan.returns)}% of the shop's pieces came back in the last 90 days. A product with few orders is pulled to that share.`,
     T.now.retHigh?`${_stkpWords(T.now.retHigh,'product','products')} had ${pc(STK.retHigh)}% or more of ${T.now.retHigh===1?'its':'their'} pieces returned and ${T.now.retHigh===1?'stands':'stand'} at the end: check the size chart and the quality first.`:'',
-    `Open POs: a started PO counts with its ordered pieces, a cut one with its cut pieces, a received one until Shopify shows it (${_SI_PO.gotDays} days at most). A draft, a cancelled PO and one raised ${_SI_PO.expiryDays} days ago or longer (a PO that waited as a draft: started) do not count.`,
+    `Open POs: a started PO counts with its ordered pieces, a cut one with its cut pieces, a received one until Shopify shows it (${_SI_PO.gotDays} days at most). Pieces put up early for overselling are in the stock, so they are not taken off again. A draft, a cancelled PO and one raised ${_SI_PO.expiryDays} days ago or longer (a PO that waited as a draft: started) do not count.`,
     'Only new-style POs count. An old-style PO lowers no quantity, whatever its age: the row only says that there is one.',
     'Open POs are live: a change shows here by itself. Stock is not live: it is read from Shopify twice a day, at about 10 am and 10 pm.',
     `A PO is ${STK.minPO} pieces or more of one colour. Smaller needs are under Small top-ups.`
