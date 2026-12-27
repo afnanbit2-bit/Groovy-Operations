@@ -150,7 +150,7 @@ function _phkOn(ctx){return _phkFlag()&&!!ctx&&ctx.canManage===true;}
 function _phkRowOf(r){
   const k=r.fbKey||r.id;
   let mark='';try{if(typeof phmkTextOf==='function')mark=phmkTextOf(k);}catch(e){mark='';}
-  return{id:_phkS(r.id),fbKey:_phkS(k),title:_phkS(r.title),stage:_phmStageLabel(r.stage),stageKey:_phkS(r.stage),units:typeof r.units==='number'&&isFinite(r.units)?r.units:null,
+  return{id:_phkS(r.id),fbKey:_phkS(k),title:_phkS(r.title),stage:_phkS(_phmStageLabel(r.stage)),stageKey:_phkS(r.stage),units:typeof r.units==='number'&&isFinite(r.units)?r.units:null,
     detail:_phkS(r.detail),kind:r.kind||'',kindLabel:_phkS(r.kindLabel||''),mark:mark};
 }
 function _phkTileOf(t){
@@ -242,7 +242,8 @@ function _phkBase(view,ctx){
   const tabs=[['overview','Overview'],['monitor','Monitor'],['calendar','Calendar'],['reports','Reports'],['health','Data health']];
   let hc=null;
   try{if(typeof _phhSrc!=='undefined'&&_phhSrc.pos.state==='ok'&&_phhSrc.gatepasses.state==='ok'&&!_phhLoading()){const H=phhModel(ctx);hc=H.total;}}catch(e){hc=null;}
-  return{view:view,viewChip:typeof phViewChipOn==='function'?phViewChipOn(ctx):!!ctx.readOnly,
+  return{view:view,viewChip:true,   // the kit screens are read-only for everyone (the approved mockups say so); writes stay in today's tabs
+    
     tabs:tabs.map(function(t){return{id:t[0],label:t[1]};}),healthCount:hc,loading:false,error:null,canOpenPO:phmCanOpenPO(),canOpenQc:phmQcCanOpen()};
 }
 function _phkPosErr(){return{title:_phkS(phI18nD('ov.pos_failed')),text:_phmPos.errText?_phkS(phI18nErr(_phmPos.errText)):_phkS(phI18nD('ov.pos_read_failed')),note:_phkS(phI18nD('ov.pos_failed_note'))};}
@@ -276,7 +277,7 @@ function _phkMonitorVm(ctx){
   vm.now=PHM_NOW_TILES.filter(function(id){return M.tiles[id];}).map(function(id){return _phkTileOf(M.tiles[id]);});
   vm.inRange=PHM_RANGE_TILES.filter(function(id){return M.tiles[id];}).map(function(id){return _phkTileOf(M.tiles[id]);});
   const pt=M.tiles.pipeline;
-  vm.stages=!pt||pt.state==='unavailable'?null:PH_REAL_STAGE_ORDER.map(function(s){return{key:s,label:_phmStageLabel(s),n:pt.rows.filter(function(r){return r.stage===s;}).length};});
+  vm.stages=!pt||pt.state==='unavailable'?null:PH_REAL_STAGE_ORDER.map(function(s){return{key:s,label:_phkS(_phmStageLabel(s)),n:pt.rows.filter(function(r){return r.stage===s;}).length};});
   vm.stagesNote=!pt||pt.state==='unavailable'?_phkS(pt?pt.value:'unavailable — pos'):'';
   vm.attention=_phkAttentionOf(M);
   vm.qc=_phkQcOf(M,ctx);

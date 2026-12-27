@@ -84,6 +84,8 @@ async function load(opts) {
   return T;
 }
 const ids = rows => rows.map(r => r.id).join();
+// deep: the kit draws what it is handed, so nothing in the data may be an i18n descriptor ({__phi18n}) or a function (JSON.stringify would hide a descriptor: it has toJSON)
+const plain = v => v === null || ['string', 'number', 'boolean'].includes(typeof v) || (Array.isArray(v) ? v.every(plain) : (typeof v === 'object' && !('__phi18n' in v) && Object.keys(v).every(k => k === 'model' || plain(v[k]))));
 
 module.exports = async function () {
   const L = await import(pathToFileURL(path.join(ROOT, 'ui-kit/src/logic/prodops.js')).href);
@@ -139,7 +141,7 @@ module.exports = async function () {
     o['Overview: the QC lines are the seven lines of today\'s card with the same counts'] = vmv.qc.lines.length === 7 && oldQc.length === 7 && vmv.qc.lines.every((l, i) => l.key === oldQc[i].k && (l.count === null ? /unavailable|reading/.test(oldQc[i].t) : String(l.count) === oldQc[i].t.split(' ')[0]));
     o['Overview: the Data health total is the number on today\'s card'] = String(vmv.health.total) === oldHealth && !vmv.health.loading;
     o['Overview: the data sources line is OK with one row per collection read'] = vmv.sources.failed === false && vmv.sources.lines.some(l => l.name === 'pos' && l.state === 'ok');
-    o['Overview: every row carries the plain strings the screen needs (no descriptor objects, no functions)'] = (() => { try { JSON.stringify(vmv); return !/"__phi18n"/.test(JSON.stringify(vmv)); } catch (e) { return false; } })();
+    o['Overview: every value in the data is a plain string, number, boolean, null, array or plain object (no i18n descriptor, no function: React cannot draw one)'] = plain(vmv);
     o['Overview: Open PO / Open Monitor / Refresh are today\'s functions (the actions call phmOpenPO, phGoTab, the reload)'] = typeof K.last().actions.openPO === 'function' && K.last().actions.goTab('monitor') === true;
 
     // Monitor: every range preset gives the same tiles and bars as today's tab
@@ -168,6 +170,7 @@ module.exports = async function () {
     o['Monitor: attention rows are the first part of today\'s list (limit 8 in the kit, the same rows in the same order)'] = ids(v.attention.rows) === ids(MK.eval('phmBuildModel(_phmInputs(_phkCtxForTest,{})).attention.rows'.replace('_phkCtxForTest', '({get:s=>phGet(s),status:phUiStatus(),canManage:true})')));
     o['Monitor: the "In range" caption is there and the as-of line names PKT'] = /PKT/.test(v.asOf);
     o['Monitor: the strip lists the five views, the Data health tab included'] = v.tabs.map(t => t.id).join() === 'overview,monitor,calendar,reports,health';
+    o['Monitor: the data is plain (no i18n descriptor anywhere)'] = plain(v);
     o['Monitor: no tab is added to the rail'] = MK.eval('PH_TABS.some(t=>t.id==="health")') === false;
 
     // setters
@@ -185,6 +188,7 @@ module.exports = async function () {
     const v = K.vm();
     o['Data health: the Monitor tab\'s own view with the kit on, the same checks as today\'s section in the same order'] = v.view === 'health' && v.health.checks.map(c => c.id).join() === oldChecks.map(c => c.id).join() && oldChecks.length >= 9;
     o['Data health: every count equals today\'s (— for a check that could not run, never 0)'] = v.health.checks.every((c, i) => (c.state === 'ok' ? String(c.count) : '—') === oldChecks[i].n);
+    o['Data health: the data is plain (no i18n descriptor anywhere)'] = plain(v);
     o['Data health: a check with a count lists exactly that many items'] = v.health.checks.every(c => c.state !== 'ok' || c.items.length === c.count);
     o['Data health: leaving for another tab and coming back shows the Monitor, not the health view'] = (await (async () => { await K.go('overview'); await K.go('monitor'); return K.vm().view === 'monitor'; })());
     const bad = await load({ flag: true, fail: { gatepasses: PERM } }); await bad.show(); await bad.go('monitor'); await settle(100); await bad.go('monitor'); bad.last().actions.goTab('health'); await settle(100);
@@ -213,6 +217,7 @@ module.exports = async function () {
     o['Calendar: every day has the same chips (the kit gets all of them, trims for the cell itself)'] = cal.days.every((d, i) => d.chips.map(c => c.poId).slice(0, 3).join() === oldDays[i].chips.join());
     o['Calendar: every day\'s load text equals today\'s ("planned / capacity pcs")'] = cal.days.every((d, i) => (d.chips.length || d.planned ? (d.cap === null ? d.planned + ' pcs planned (capacity unknown)' : d.planned + ' / ' + d.cap + ' pcs') : '') === oldDays[i].load);
     o['Calendar: the not-planned-yet tray lists the same POs'] = cal.tray.map(c => c.poId).join() === oldTray.join() && cal.trayTotal === cal.tray.length;
+    o['Calendar: the data is plain (no i18n descriptor anywhere)'] = plain(cal);
     o['Calendar: view-only note is part of the screen and the way to today\'s Calendar is an action (openOld)'] = typeof K.last().actions.openOld === 'function';
     K.last().actions.openOld(); await settle(60);
     o['Calendar: "Move or plan jobs" draws today\'s Calendar (its grid cells are there, no new kit mount)'] = K.cls(K.panel(), 'phc-cell').length > 0 && K.mounts.length >= 1;
@@ -232,6 +237,7 @@ module.exports = async function () {
     o['Reports: the same sections in the same order'] = r.sections.map(s => s.id).join() === oldSecs.map(s => s.id).join() && oldSecs.length >= 8;
     o['Reports: every section has the same rows (keys) as today\'s table'] = r.sections.every((s, i) => s.state !== 'ok' ? oldSecs[i].state === 1 : s.rows.map(x => x.key).join() === oldSecs[i].rows.map(x => x.key).join());
     o['Reports: every cell prints the same text as today\'s cell (numbers, dashes, verdicts)'] = r.sections.every((s, i) => s.state !== 'ok' || s.rows.every((row, j) => row.cells.every((c, k) => s.columns[k].bar || c.t === oldSecs[i].rows[j].cells[k])));
+    o['Reports: the data is plain (no i18n descriptor anywhere)'] = plain(r);
     o['Reports: filters default to this week, all masters, all seasons'] = r.mode === 'week' && r.master === '' && r.season === '' && r.article === '';
     const withPos = r.sections.find(s => s.state === 'ok' && s.rows.some(x => x.pos));
     const row = withPos.rows.find(x => x.pos);

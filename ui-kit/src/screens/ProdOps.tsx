@@ -157,7 +157,7 @@ function Frame({ vm, actions, children }: { vm: ProdVm; actions: Actions; childr
 /* ───────────── PO rows behind a number ───────────── */
 function RowChip({ r }: { r: Row }) {
   if (!r.kind) return null
-  return <StatusChip tone={kindTone(r.kind) as StatusTone} label={r.kindLabel} />
+  return <StatusChip tone={kindTone(r.kind) as StatusTone} label={r.kindLabel.replace(/^[^A-Za-z0-9]+\s*/, '')} />
 }
 function PoRows({ rows, actions, vm, qc, testid }: { rows: Row[]; actions: Actions; vm: ProdVm; qc?: boolean; testid: string }) {
   const part = usePart(rows, ROWS_PART)
@@ -230,7 +230,7 @@ function TileBody({ t, tone }: { t: Tile; tone: StatusTone | null }) {
       <span className={'text-2xl font-semibold tabular-nums ' + (t.state === 'ok' ? '' : 'text-base text-muted-foreground')} data-testid="po-tile-value">{t.value}</span>
       {t.sub ? <span className={'text-xs ' + (tone === 'uncleared' ? 'text-destructive-soft-foreground' : 'text-muted-foreground')}>{t.sub}</span> : null}
       {t.lines.length ? <ul className="text-xs text-muted-foreground">{t.lines.map(l => <li key={l.text}>{l.text}{l.flag ? ' ' + l.flag : ''}</li>)}</ul> : null}
-      {t.cap ? <span className={'text-xs ' + (tone === 'uncleared' ? 'text-destructive-soft-foreground' : 'text-muted-foreground')}>{t.cap}</span> : null}
+      {t.cap && t.state !== 'ok' ? <span className="text-xs text-muted-foreground">{t.cap}</span> : null}
     </>
   )
 }
