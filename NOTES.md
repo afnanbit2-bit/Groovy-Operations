@@ -1334,3 +1334,10 @@
 
 ## Next
 - Ammar approves screen, names, pass mark; Afnan applies netlify.toml kit line + headers + CI job; merge branch; release commit = one line in KIT_PILOT_SCREENS + sw.js bump.
+
+## Update 27 Dec (merge of PR 234, emulator rules, speed)
+- Merged origin/main e412ab8c (PR 234, Afloat POs removed, sw v537) into the branch (merge commit 9dd72d6a); index.html and sw.js conflicts resolved keeping both sides, sw.js CACHE_VERSION v547 (past both). The kit's Production Ops glue followed the removal: buttons say "Open QC Department" / "Open <PO> in QC Department" (ui-kit ProdOps.tsx), new action `openQcDept` in js/ph-mod-classic.js (showPage('qc-dept') when `qcdCan('tab:live')`), no reference to the Afloat tab is left in the kit.
+- dev/emulator now enforces the repo's real firestore.rules: firebase.json is ONE firestore object (an array of databases makes firebase-tools 13.35.1 ignore rules: open rules); start.js copies firestore.rules + indexes next to a temp config (rules path outside the config dir is refused), prints the md5; rules-proof.js proves enforcement; EMU_FS_PORT / EMU_AUTH_PORT move the ports for start.js, seed.js, serve.js (rewrites js/env.js ports in what it serves) and every test script. hrm-db is not emulated. All seven kit browser suites (956 steps) and the pilot rehearsal (38 steps) pass under the enforced rules.
+- Speed: per-screen ES chunks + modulepreload + kept manifest + early entry run were built and measured: no gain beyond noise (about 0.1 s) in the cached / warm-up rows; cold bytes -25%. Not kept (patch in the project notes folder). "No slower than today" is not reachable; suggested pass mark +0.25 s (Fast 3G) / +0.3 s (Slow 4G) with files cached.
+- Gotcha: after the fourth big emulator suite in a row the emulator can wedge (fetch HeadersTimeout, 409 on seed writes); restart it and re-run. `qc-dept-cut-actions.test.js` takes about 286 s of the 300 s limit.
+
