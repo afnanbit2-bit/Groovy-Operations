@@ -34,7 +34,7 @@ export function loanCard(rows: LoanRow[]): LoanCard {
       kind: 'loan', paused: live.status === 'paused', total, left,
       pct: total > 0 ? Math.max(0, Math.min(100, Math.round(((total - left) / total) * 100))) : 0,
       monthly, monthsLeft: monthly > 0 ? Math.ceil(left / monthly) : null,
-      paid: (live.paymentHistory || []).length, months: live.totalMonths ? Number(live.totalMonths) : null,
+      paid: (live.paymentHistory || []).length, months: Number(live.calcMonths) || Number(live.totalMonths) || null,
     }
   }
   const wait = rows.find((l) => l.status === 'pending')
