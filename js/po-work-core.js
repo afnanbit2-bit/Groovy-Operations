@@ -48,7 +48,13 @@ function powFit(it,F,cap){
   const known=z.some(x=>x.make>0),f=known?Object.assign(powLay(want,{cap}),{want,from:'plan'}):powSplit(it.make,on,F&&F.last,cap);
   return f&&Object.assign(f,{est:known?est:[],raw:Math.round(known?_powAll(want):it.make)});
 }
-const powFitSay=f=>[`${powRatioText(f.ratio)}, ${f.layers} ${f.layers===1?'layer':'layers'}`,f.raw!==f.total?`Counted: ${f.raw}`:'',f.est.length?`${f.est.join(' and ')} ${f.est.length>1?'are estimates':'is an estimate'}`:'',f.from==='std'?'Standard ratio, check it':f.from==='last'?'Sizes as on the last PO':''].filter(Boolean);
+/* When whole layers are more than 10% away from what is wanted, added up over the sizes: the sizes that are furthest off, in numbers. A PO that stops at its most pieces is compared with its share of them. */
+function powFitOff(f){
+  if(!f.want)return'';
+  const all=_powAll(f.want),k=f.total<all*.9?f.total/all:1,l=PON_SZ.filter(z=>f.want[z]>0).map(z=>[z,f.sizes[z],Math.round(f.want[z]*k)]).filter(x=>x[1]!==x[2]).sort((a,b)=>Math.abs(b[1]-b[2])-Math.abs(a[1]-a[2])),off=l.reduce((n,x)=>n+Math.abs(x[1]-x[2]),0);
+  return off>all*k*.1?`Not exact, because of the ${POW_LAYER} in a layer: ${l.slice(0,3).map(x=>`${x[0]} ${x[1]} instead of ${x[2]}`).join(', ')}`:'';
+}
+const powFitSay=f=>[`${powRatioText(f.ratio)}, ${f.layers} ${f.layers===1?'layer':'layers'}`,f.raw!==f.total?`Counted: ${f.raw}`:'',f.est.length?`${f.est.join(' and ')} ${f.est.length>1?'are estimates':'is an estimate'}`:'',powFitOff(f),f.from==='std'?'Standard ratio, check it':f.from==='last'?'Sizes as on the last PO':''].filter(Boolean);
 
 /* ── the form: what is typed, checked and written ── */
 const _ponNum=v=>/^\d+$/.test(String(v==null?'':v).trim())?Number(v):0;     // a box holds digits only; anything else is not a number
@@ -56,9 +62,11 @@ const _ponSum=z=>PON_SZ.reduce((n,k)=>n+_ponNum(z&&z[k]),0);
 const _ponNew=()=>'pon-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 function ponBlank(id){   // one form. tryId is made when the form starts: it says which PO came from it, also when the answer was lost
   return{v:1,tryId:id||_ponNew(),tried:[],code:'',last:'',name:'',type:'production',reason:'restock',over:'',ratio:{},layers:'',total:'',typed:'',sizes:{},loose:false,moved:'',big:0,prio:'normal',was:'',fab:'',colour:'',fab2:'',colour2:'',roll:'',work:{},none:false,due:'',notes:'',
+    fin:'',pics:[],chart:'',mades:null,seas:null,only:{},
     sug:null,from:null,edit:'',ver:0,dirty:false,on:false,
     before:null,made:false,clash:null,okay:[],owe:[]};
   // sizes and total: the pieces, always ratio x layers. typed: the total as it was typed. loose: pieces of a draft from before the ratio, kept as they are. moved: what they were before they were fitted. big: a large total that was said yes to
+  // fin: the finished colour, when the garment is dyed. pics, chart, mades, seas: pictures, size chart picture, sizes and seasons of the product, given here. only: {fab, col, work}: that one is for this PO and does not go to the library
   // on: the form is on the screen; false = the list of suggestions is, and what was typed waits. before: the saved PO before the change that is on its way. made: the PO is saved, but nobody was told. clash: the version somebody else saved. okay: other POs of the product that were accepted. owe: notices of a saved PO that did not go out yet
 }
 const ponLocked=S=>S.type==='sample'||S.over==='yes';
@@ -110,47 +118,78 @@ function ponBig(S,sug){
 }
 const powSample=p=>!!p&&p.poType==='sample';                               // a sample is never the first or last PO of its product, and never on order
 /* What the form needs to know about one product. it: a row of the library's list. o: {pos: the POs were read, now, not: the PO that is being changed}. */
-function ponFacts(it,o){
+function ponFacts(it,o){   // raw: what is saved in the library, null when the product is not in it. miss: what is still missing there, of the details that this form can ask
   const a=it.a||{},all=it.mine.filter(p=>(p.fbKey||p.id)!==o.not),mine=all.filter(p=>!powSample(p)),old=p=>p.flow!==2,done=p=>_powStage(p)==='completed'||p.poStatus==='complete';
   const seen=p=>Math.max(0,...[p.ts,p.createdAt,p.editedAt,p.releasedAt,p.cutAt,...Object.values(p.stages||{}).map(s=>s&&s.doneAt)].map(x=>_powMs(x)||0));
   const from=mine[0],has=from&&from.jobCopies?{printing:from.jobCopies.printing,embroidery:from.jobCopies.embroidery,dye:from.jobCopies.washing}:null,unsure=!!(from&&from.embellishment&&from.embellishment.required)&&!(has&&(has.printing||has.embroidery));
   const w=it.work||(has&&!unsure?Object.fromEntries(Object.entries(has).filter(x=>x[1])):null);
   const imgs=[...(a.images||[]),it.img].filter((u,i,l)=>/^https:\/\//.test(u||'')&&l.indexOf(u)===i),c=a.sizeChart;
-  return{code:it.code,name:it.name,colour:it.colour||it.name.split('|')[1]&&it.name.split('|')[1].trim()||'',imgs,retired:it.ret,approved:!!a.approved,fabs:a.fabricTypes||[],fab:(a.fabricTypes||[])[0]||it.po.fab||'',
+  return{raw:it.gone?null:a,made:it.made,miss:(it.miss||[]).filter(PON_ASKS),id:it.id||it.code,po:it.po,code:it.code,name:it.name,colour:it.colour||it.name.split('|')[1]&&it.name.split('|')[1].trim()||'',imgs,retired:it.ret,fabs:a.fabricTypes||[],fab:(a.fabricTypes||[])[0]||it.po.fab||'',
     sizes:ponSizesOf(it.made),work:w,workFrom:it.work?'library':w?from.id:'',chart:c&&((c.rows||[]).length||c.img)?{img:c.img||'',rows:(c.rows||[]).filter(r=>r.m||Object.keys(r.v||{}).length)}:null,
     trims:it.ok.trims,first:o.pos?!mine.length:null,last:from||null,
     others:(it.others||[]).filter(p=>(p.fbKey||p.id)!==o.not&&!done(p)&&(!old(p)||o.now-seen(p)<30*864e5)),   // under this code with another name: shown, never counted
     open:mine.filter(p=>!old(p)&&!done(p)),samples:all.filter(p=>powSample(p)&&!done(p)),oldies:mine.filter(p=>old(p)&&!done(p)&&o.now-seen(p)<30*864e5)};
 }
-/* Why this product cannot be on a PO, or ''. */
-function ponHold(F){
-  return F.retired?'This product is retired. Set it back to "In use" in the Product Library first.':!F.imgs.length?'Add a picture in the Product Library first.':!F.fab?'Add the fabric type in the Product Library first.'
-    :!F.approved?'This product is not approved yet. Check its details and approve it.':'';
+const PON_ASKS=k=>k!=='tags'&&k!=='bars';                                    // the gaps of the library (plibGaps) that belong to a PO; tags and barcodes do not
+/* The product as the form has it now: its own details, with what was given here. gaps: plibGaps of exactly that, or [] (js/po-new.js). */
+function ponWith(S,F){
+  if(!F)return F;
+  const n=((F.raw||{}).images||[]).length,imgs=[...F.imgs.slice(0,n),...S.pics,...F.imgs.slice(n)],c=F.chart;
+  return Object.assign({},F,{bare:!F.imgs.length,imgs,sizes:S.mades?ponSizesOf(S.mades):F.sizes,chart:S.chart?{img:S.chart,rows:c?c.rows:[]}:c});
 }
-const ponTold=S=>!!(S.notes.trim()||S.due||S.over);                         // typed for this product only: another product empties it
+const _ponKey=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,''),_ponNil=v=>v==null||v===''||Array.isArray(v)&&!v.length;
+/* What this PO gives to the Product Library: {field: [what is there, what it becomes]}, only what is new or different, and nothing that is ticked "Only for this PO".
+   On a change of a draft only what was changed here counts. A sample gives a picture when there was none, and nothing else. vendor(k): the usual vendor of an extra work. */
+function ponLib(S,F,vendor){
+  const raw=F&&F.raw,out={},own=S.edit&&S.own&&S.code===S.editCode?S.own:null,put=(f,v)=>{if((_ponNil(raw[f])?'':_ponStr(raw[f]))!==_ponStr(v))out[f]=[raw[f]==null?null:raw[f],v];};if(!raw)return out;
+  if(S.pics.length&&(S.type!=='sample'||F.bare))put('images',[...raw.images||[],...S.pics]);
+  if(S.type==='sample')return out;
+  const fab=S.fab.trim(),dye=!!S.work.dye,col=(dye?S.fin:S.colour).trim(),keys=PON_WORK.map(w=>w[0]).filter(k=>S.work[k]),list=raw.fabricTypes||[],w=raw.work;
+  if(fab&&!S.only.fab&&!(own&&own.fabric===fab)&&!list.some(x=>_ponKey(x)===_ponKey(fab)))put('fabricTypes',[fab,...list.slice(1)]);
+  if(col&&!S.only.col&&!(own&&(dye?own.finished:own.colour)===col)&&_ponKey(raw.colour)!==_ponKey(col))put('colour',col);
+  if(S.mades&&S.mades.length&&S.mades.join()!==(F.made||[]).join())put('sizes',S.mades);
+  if((S.none||keys.length)&&!S.only.work&&!(own&&keys.join()===PON_WORK.map(x=>x[0]).filter(k=>own.work[k]).join())&&!(w&&Object.keys(w).sort().join()===[...keys].sort().join()&&keys.every(k=>w[k].vendor)))put('work',Object.fromEntries(keys.map(k=>[k,w&&w[k]&&w[k].vendor?w[k]:{vendor:vendor(k)}])));
+  if(S.chart)put('sizeChart',{img:S.chart,rows:raw.sizeChart&&raw.sizeChart.rows||[]});
+  if(S.seas&&S.seas.length)put('seasons',S.seas);
+  return out;
+}
+/* Where a filled detail comes from, in a few words. k: fab, col or work. */
+function ponFrom(S,F,k){
+  if(!F||S.edit&&S.code===S.editCode)return'';
+  const keys=x=>PON_WORK.map(w=>w[0]).filter(y=>x&&x[y]).join(),typed='Typed now',src=(yes,lib,from)=>!yes?typed:lib?'From the library':from?`From ${from}. Check it`:typed;
+  if(k==='fab')return S.fab.trim()?src(_ponKey(S.fab)===_ponKey(F.fab)||F.fabs.some(x=>_ponKey(x)===_ponKey(S.fab)),F.fabs.length,F.po&&F.po.id):'';
+  if(k==='col'){const c=(S.work.dye?S.fin:S.colour).trim();return c?src(_ponKey(c)===_ponKey(F.colour),!!F.colour,''):'';}
+  return S.none||keys(S.work)?src(F.work&&keys(F.work)===keys(S.work),F.workFrom==='library',F.workFrom):'';
+}
+const ponTold=S=>!!(S.notes.trim()||S.due||S.over||S.pics.length||S.chart||S.seas);                         // typed for this product only: another product empties it
 function ponPick(S,F){   // a product was chosen: its details come in, what was typed for an earlier product goes out
-  if(S.last&&S.last!==F.code){Object.assign(S,{total:'',typed:'',sizes:{},ratio:{},layers:'',loose:false,moved:'',big:0,notes:'',due:'',fab2:'',colour2:''});ponSet(S,'over','');}
-  Object.assign(S,{code:F.code,last:F.code,name:F.name,fab:F.fab,colour:F.colour,work:{},none:false,reason:F.first?'new_drop':'restock',sug:null,from:null});
+  if(S.last&&S.last!==F.code){Object.assign(S,{total:'',typed:'',sizes:{},ratio:{},layers:'',loose:false,moved:'',big:0,notes:'',due:'',fab2:'',colour2:'',pics:[],chart:'',mades:null,seas:null,only:{}});ponSet(S,'over','');}
+  Object.assign(S,{code:F.code,last:F.code,name:F.name,fab:F.fab,colour:F.colour,fin:F.colour,work:{},none:false,reason:F.first?'new_drop':'restock',sug:null,from:null});
   if(F.work){PON_WORK.forEach(([k])=>{if(F.work[k])S.work[k]=true;});S.none=!Object.keys(S.work).length;}
   if(S.work.dye)S.colour='';                                                 // F.colour is the finished colour; the fabric had another one before it was dyed
   return S;
 }
 /* The product of a draft that left the library (or a library that did not load): as the PO itself has it. own: ponFromPO. pos: the other POs with this code. */
 function ponOwnItem(S,pos){
-  const w=S.own;return{code:S.code,name:w.name,a:{approved:true,images:[w.imgFront,w.imgBack],fabricTypes:[w.fabric].filter(Boolean),sizeChart:w.sizeChart},mine:pos,img:'',ret:false,colour:w.colour,po:{},made:w.sizes,work:w.work,ok:{trims:null}};
+  const w=S.own;return{gone:true,code:S.code,name:w.name,a:{images:[w.imgFront,w.imgBack],fabricTypes:[w.fabric].filter(Boolean),sizeChart:w.sizeChart},mine:pos,img:'',ret:false,colour:w.colour,po:{},made:w.sizes,work:w.work,ok:{trims:null}};
 }
 /* A draft keeps the name, pictures and size chart it was made with, and every size that is on it. */
 function ponKept(S,F){
   if(!F||!S.edit||!S.own||S.code!==S.editCode)return F;
   const w=S.own,on=PON_SZ.filter(z=>F.sizes.on.includes(z)||w.sizes.includes(z));
-  return Object.assign({},F,{name:w.name,colour:w.finished||F.colour,imgs:[w.imgFront,w.imgBack],chart:w.sizeChart||F.chart,sizes:Object.assign({},F.sizes,{on})});
+  return Object.assign({},F,{name:w.name,colour:w.finished||F.colour,imgs:[w.imgFront||F.imgs[0]||'',w.imgBack||S.pics[0]||''],chart:S.chart?F.chart:w.sizeChart||F.chart,sizes:Object.assign({},F.sizes,{on})});
 }
 const ponCapped=(S,F)=>S.type==='production'&&(S.reason==='new_drop'||!!F&&F.first!==false);   // first is null while the PO list is not here: it can be a first PO
 /* What is still wrong: [place, words, box to go to]. The first one is where the person is taken. */
 function ponCheck(S,F,today){   // today: the day in Pakistan, YYYY-MM-DD
   const out=[],add=(...x)=>out.push(x),t=_ponNum(S.total),lay=_ponSum(S.ratio),wr=PON_SZ.find(z=>!_ponWhole(S.ratio[z])),whole='Whole numbers only, no points or minus.';
   if(!F)add('prod','Pick a product from the list.','prod');
-  else if(!(S.edit&&S.code===S.editCode)&&ponHold(F))add('prod',ponHold(F),'prod');
+  const own=S.edit&&S.code===S.editCode;                                     // a draft keeps the details it was made with
+  if(F&&!own){
+    if(F.retired)add('prod','This product is retired. Pick it again to bring it back.','prod');
+    if(!F.imgs.length)add('pic','Add a picture. The floor needs it on the sheet.','pic');
+    if(S.type!=='sample'&&(F.gaps||[]).some(g=>g.imp&&g.k==='sizes'))add('sizes','Choose the sizes this product is made in.','sizes');
+  }
   if(F&&!F.sizes.on.length)add('qty',`This product comes only in ${F.sizes.other.join(', ')}. The cutting screen takes XS to 2XL, so it cannot be on a PO.`,'prod');
   else if(wr)add('qty',whole,'r-'+wr);
   else if(!_ponWhole(S.layers))add('qty',whole,'layers');
@@ -163,6 +202,7 @@ function ponCheck(S,F,today){   // today: the day in Pakistan, YYYY-MM-DD
   if(S.type==='production'&&S.over!=='yes'&&S.over!=='no')add('over','Choose Yes or No.','over');
   if(!S.fab.trim())add('fab','Choose the fabric type.','fab');
   if(!S.colour.trim())add('col',S.work.dye?'Enter the colour of the fabric before dyeing.':'Enter the fabric colour.','col');
+  if(S.work.dye&&!own&&!S.fin.trim())add('fin','Enter the colour after dyeing.','fin');
   if(!S.fab2.trim()!==!S.colour2.trim())add('two',S.fab2.trim()?'Enter the colour of the second fabric.':'Enter the second fabric, or empty its colour.',S.fab2.trim()?'colour2':'fab2');
   if(!S.none&&!PON_WORK.some(([k])=>S.work[k]))add('work','Tick the extra work, or "No vendor".','work');
   if(today&&S.due&&S.due<today)add('due','The due date is in the past. Choose a later day, or empty it.','due');
@@ -177,8 +217,6 @@ const ponRest=S=>`${S.edit?`Unfinished change of ${S.edit}`:'Unfinished PO'}: ${
 /* Warnings: they are said and stop nothing. */
 function ponWarn(F){
   const w=[];if(!F)return w;
-  if(!F.chart)w.push(['No size chart in the library. The sheet prints without measures.']);
-  if(F.trims===false)w.push(['No trims list in the library. The store is told to add it.']);
   F.open.forEach(p=>w.push([`${p.id} is already open: ${_ponWord(p)}, ${_ponNum(p.qty)} pieces.`,p.fbKey||p.id]));
   (F.samples||[]).forEach(p=>w.push([`${p.id} is an open sample: ${_ponWord(p)}, ${_ponNum(p.qty)} pieces.`,p.fbKey||p.id]));
   F.others.forEach(p=>w.push([`${p.id} is under this code with another name: ${p.name||'no name'}. It is ${_ponWord(p)}, ${_ponNum(p.qty)} pieces, and it is not counted here.`,p.fbKey||p.id]));
@@ -189,7 +227,7 @@ const _ponWord=p=>{const s=p.flow===2?_powFlow(p):'';return s==='draft'?'a draft
 /* The fields this form writes, on a new PO and on a change. Everything about the product is a copy: a later change in the library does not reach the PO. */
 function ponFields(S,F,x){
   const sizes=Object.fromEntries(PON_SZ.map(z=>[z,_ponNum(S.sizes[z])])),smp=S.type==='sample',w=Object.fromEntries(PON_WORK.map(([k])=>[k,S.work[k]===true]));
-  return Object.assign({name:F.name,code:F.code,qty:_ponNum(S.total),sizes,ratio:S.loose?S.own.ratio:PON_SZ.map(z=>_ponNum(S.ratio[z])).join(':'),fabric:S.fab.trim(),colour:S.colour.trim(),finishedColour:w.dye?F.colour:'',
+  return Object.assign({name:F.name,code:F.code,qty:_ponNum(S.total),sizes,ratio:S.loose?S.own.ratio:PON_SZ.map(z=>_ponNum(S.ratio[z])).join(':'),fabric:S.fab.trim(),colour:S.colour.trim(),finishedColour:w.dye?S.fin.trim():'',
     fabric2:S.fab2.trim()?{type:S.fab2.trim(),colour:S.colour2.trim()}:null,imgFront:F.imgs[0]||'',imgBack:F.imgs[1]||'',
     jobCopies:{embroidery:w.embroidery,printing:w.printing,washing:w.dye},embellishment:x&&x.emb||{required:false},work:w,notes:S.notes.trim().slice(0,2000),
     poType:S.type,reason:smp?'':S.reason,oversell:!smp&&S.over==='yes',priority:smp||S.over==='yes'?'urgent':S.prio,dueDate:S.due||'',sampleRoll:smp?S.roll.trim().slice(0,120):'',
@@ -213,14 +251,14 @@ const PON_STARTED='Cutting has started, so the quantity is fixed.',PON_OTHER='So
 function ponFromPO(po){   // a draft PO back in the form
   const s=ponBlank(),f2=po.fabric2||{};
   Object.assign(s,{code:po.code,last:po.code,editCode:po.code,name:po.name,type:po.poType==='sample'?'sample':'production',reason:po.reason||'restock',over:po.poType==='sample'?'':po.oversell?'yes':'no',total:String(po.qty),
-    sizes:Object.fromEntries(PON_SZ.filter(z=>po.sizes&&po.sizes[z]).map(z=>[z,String(po.sizes[z])])),prio:PON_PRIO[po.priority]?po.priority:'normal',was:po.oversell||po.poType==='sample'?'normal':'',fab:po.fabric||'',colour:po.colour||'',fab2:f2.type||'',colour2:f2.colour||'',roll:po.sampleRoll||'',
+    sizes:Object.fromEntries(PON_SZ.filter(z=>po.sizes&&po.sizes[z]).map(z=>[z,String(po.sizes[z])])),prio:PON_PRIO[po.priority]?po.priority:'normal',was:po.oversell||po.poType==='sample'?'normal':'',fab:po.fabric||'',colour:po.colour||'',fin:po.finishedColour||'',fab2:f2.type||'',colour2:f2.colour||'',roll:po.sampleRoll||'',
     work:Object.fromEntries(PON_WORK.filter(([k])=>po.work&&po.work[k]).map(([k])=>[k,true])),none:!PON_WORK.some(([k])=>po.work&&po.work[k]),due:po.dueDate||'',notes:po.notes||'',sug:po.suggestion||null,edit:po.fbKey||po.id,ver:po.sheetVersion,
     own:{name:po.name,imgFront:po.imgFront||'',imgBack:po.imgBack||'',sizeChart:po.sizeChart||null,fabric:po.fabric||'',colour:po.colour||'',finished:po.finishedColour||'',ratio:po.ratio||'',notes:(po.notes||'').trim(),work:Object.fromEntries(PON_WORK.filter(([k])=>po.work&&po.work[k]).map(([k])=>[k,true])),sizes:PON_SZ.filter(z=>po.sizes&&po.sizes[z])}});
   const r=String(po.ratio||'').split(':').map(_ponNum),laid=po.layers>0&&r.length===PON_SZ.length&&PON_SZ.every((z,i)=>r[i]*po.layers===_ponNum(po.sizes&&po.sizes[z]));
   return laid?ponLay(s,{ratio:Object.fromEntries(PON_SZ.map((z,i)=>[z,r[i]])),layers:po.layers}):ponLoose(s);
 }
 /* What the form keeps of a PO, so that a change whose answer was lost, or a notice that did not go out, can still be told. */
-const ponSlim=po=>({id:po.id,name:po.name,code:po.code,qty:po.qty,sizes:po.sizes,ratio:po.ratio||'',layers:po.layers||0,fabric:po.fabric,colour:po.colour,finishedColour:po.finishedColour||'',fabric2:po.fabric2||null,priority:po.priority,dueDate:po.dueDate||'',poType:po.poType,reason:po.reason||'',sampleRoll:po.sampleRoll||'',oversell:!!po.oversell,work:po.work,notes:po.notes||'',sheetVersion:po.sheetVersion});
+const ponSlim=po=>({id:po.id,name:po.name,code:po.code,qty:po.qty,sizes:po.sizes,ratio:po.ratio||'',layers:po.layers||0,fabric:po.fabric,colour:po.colour,finishedColour:po.finishedColour||'',fabric2:po.fabric2||null,priority:po.priority,dueDate:po.dueDate||'',poType:po.poType,reason:po.reason||'',sampleRoll:po.sampleRoll||'',oversell:!!po.oversell,work:po.work,imgBack:po.imgBack||'',sizeChart:po.sizeChart||null,notes:po.notes||'',sheetVersion:po.sheetVersion});
 const ponPrinted=po=>(po.printLog||[]).some(l=>l.stage==='draft');
 /* Somebody else saved the draft first. S.clash = the new version beside what is typed. */
 const ponClash=po=>({po:Object.assign({},po,{fbKey:po.fbKey||po.id,printLog:undefined,stages:undefined}),by:po.editedBy||po.createdBy||'Someone',ver:po.sheetVersion});
@@ -246,6 +284,7 @@ function ponChanges(was,f){   // in words, for the people who are told and for t
   if(_ponStr(was.fabric2)!==_ponStr(f.fabric2))out.push(`second fabric ${_ponTwo(was)||'none'} to ${_ponTwo(f)||'none'}`);
   if(_ponStr(was.work)!==_ponStr(f.work))out.push(`extra work ${w(was.work)} to ${w(f.work)}`);
   if((was.notes||'')!==f.notes)out.push('notes');
+  if(was.imgBack===''&&f.imgBack)out.push('back picture');if(was.sizeChart!==undefined&&_ponStr(was.sizeChart)!==_ponStr(f.sizeChart))out.push('size chart');
   return out;
 }
 /* The last PO in a few words. Days and the slowest step only when that PO is finished and its times are known. */
@@ -276,7 +315,7 @@ function ponSell(R,code,F,cap){   // F: ponFacts, or null; cap: the most pieces 
   const open=F&&F.first!==null?F.open:null,NO='No selling numbers yet';
   if(R.st!=='ok')return{cls:'',head:R.wait?'Reading the selling numbers':NO,say:[R.why],again:!!R.again};
   const P=R.plan,k=P.by.has(code)?code:code.replace(/-[TB]$/,''),it=P.by.get(k),m=P.missing.find(x=>x.code===k),n=x=>x==null?'Not known':Math.round(x).toLocaleString('en-US'),pc=x=>x==null?'Not known':n(x)+(x===1?' piece':' pieces');
-  if(!it||it.make==null)return{cls:'',head:NO,say:[powNoWhy(it&&it.why0||m&&m.why||'It is not in the stock list from Shopify',R.part)+'.',...m&&m.why==='No season yet'?['Set its season in the Product Library.']:[]],link:!!m&&m.why==='No season yet'};
+  if(!it||it.make==null)return{cls:'',head:NO,say:[powNoWhy(it&&it.why0||m&&m.why||'It is not in the stock list from Shopify',R.part)+'.',...m&&m.why==='No season yet'?['Set its season under "Product details".']:[]],link:!!m&&m.why==='No season yet'};
   const d=it.days,mk=it.making,z=it.sizes.filter(x=>!x.off),L=powLate(it),day=_powDays;
   const dr=(open||[]).filter(p=>_powFlow(p)==='draft'),fit=it.made&&!it.ignored?powFit(it,F,cap):null,v={cls:'green',head:'Nothing to make now',say:[],item:it,make:it.make,draft:dr[0]||null};
   if(!d.live)Object.assign(v,{cls:it.make>0?'amber':'green',head:'Out of season now',say:[`Its season starts in ${day(d.wait)}.`]});
@@ -294,7 +333,7 @@ function ponSell(R,code,F,cap){   // F: ponFacts, or null; cap: the most pieces 
 const POW_LEVELS=['late','soon','ok','next'],POW_TRAIN=12,POW_PRIO={late:'high'};   // Urgent is for overselling and samples
 const powSmall=r=>r.list==='small'&&!r.it.estCounts;                                         // a top-up under STK.minPO pieces: its own group, never late or soon
 const _POW_LISTS=['now','small','next'];                                    // the lists of "Make next" that can become a PO here. Bought-in products (order) and quantities that were never counted (empty) cannot. The plan has already left out what is ignored, retired, not made here, or has nothing to make
-/* P: the plan (stkPlanNow). fact(code) = {code, name, colour, img, approved, open, oldies} of the library, or null; skip(code): true = never a PO (cap, retired, jeans).
+/* P: the plan (stkPlanNow). fact(code) = {code, name, colour, img, open, oldies} of the library, or null; skip(code): true = never a PO (cap, retired, jeans).
    rows = to make, in order, with a rank; drafts = a draft was made already; none = nothing is counted. Quantities are the plan's own. The order inside a level is the plan's. */
 const _powFitOf=(it,F)=>powFit(it,F,F&&F.first?PON_CAP:0);
 function powSuggest(P,fact,skip){
@@ -331,6 +370,6 @@ function powPrefill(r,day){   // what the form opens with: the pieces only when 
 const powPoSig=l=>(l||[]).map(p=>[p.fbKey||p.id,p.code,p.name,p.flow,p.poStatus,p.currentStage,p.qty,p.cutAt?1:0,p.entryStartedAt?1:0,p.releasedAt?1:0,p.sheetVersion,p.poType].join()).join(';');
 const powOld=(at,now)=>at!=null&&now-at>864e5;                              // stock numbers of more than 24 hours
 
-if(typeof module!=='undefined'&&module.exports)module.exports={PON_SZ,PON_WORK,PON_TEST,PON_CAP,PON_PRIO,PON_REASON,PON_NEXT,PON_NOTE,PON_NOTE_LINES,PON_BIG,POW_LAYER,powLay,powLayers,powRatioText,powSplit,powFit,powFitSay,ponBlank,ponLocked,ponSet,ponSizesOf,ponCount,ponLay,ponRefit,ponLoose,ponTotal,ponSaid,ponBig,
-  ponFacts,ponHold,ponTold,ponPick,ponCapped,ponCheck,ponNoteLen,ponRest,ponWarn,
+if(typeof module!=='undefined'&&module.exports)module.exports={PON_SZ,PON_WORK,PON_TEST,PON_CAP,PON_PRIO,PON_REASON,PON_NEXT,PON_NOTE,PON_NOTE_LINES,PON_BIG,POW_LAYER,powLay,powLayers,powRatioText,powSplit,powFit,powFitOff,powFitSay,ponBlank,ponLocked,ponSet,ponSizesOf,ponCount,ponLay,ponRefit,ponLoose,ponTotal,ponSaid,ponBig,
+  ponFacts,PON_ASKS,ponWith,ponLib,ponFrom,ponTold,ponPick,ponCapped,ponCheck,ponNoteLen,ponRest,ponWarn,
   ponFields,ponEmb,ponSame,ponOwns,ponDraft,PON_STARTED,PON_OTHER,ponFromPO,ponOwnItem,ponKept,ponSlim,ponPrinted,ponClash,ponMoved,ponUnseen,powSample,powSmall,ponChanges,ponRecipe,ponSell,POW_SOON,POW_LEVELS,POW_TRAIN,powLate,powSuggest,powShow,powNoWhy,powWhy,powRowOf,powPrefill,powPoSig,powOld};

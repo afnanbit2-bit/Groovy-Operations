@@ -1362,3 +1362,18 @@
 - GST062 shows 13 making days in New PO and 10 in the library: the plan adds embroidery from the design tags, `_plibLead` reads only saved or PO work. Not changed.
 ### Next
 - 27 Dec: full run 40438 pass. Collect missing product details inside New PO (next step). Not now: 12, 17, 20, 21, 30 of the live test. Not checked: live data, a real phone, a paper print.
+
+## Any product can go on a PO, details collected in New PO (27 Dec 2026, branch claude/project-thread-gv9usw, sw v541)
+### Decisions
+- Owner: nothing restricts a PO; what is missing is asked in New PO and goes to the Product Library with it. Approve step removed; creating the PO approves the product when every important detail is there.
+- Needed: product, picture, fabric, colour, sizes, extra work or none, ratio, layers, overselling. Good to add: size chart, trims, season, due date, notes.
+- PO first, library second; an owed library write waits in the form's `owe`. A colleague's change stays.
+- Only this colour is written, never the other colours of the product.
+### Files touched
+- js/po-work-core.js (`ponWith`, `ponLib`, `ponFrom`, `powFitOff`), js/po-new.js (third tab, uploads, `_ponLibSave`, `_ponRevive`, `_ponMake`), js/po-suggest.js (`_spoNote`), css/workbench.css, index.html, sw.js; tests po-new, po-suggest, e2e/po-new (part `details`), e2e/po-app. js/product-library*.js not touched.
+### Gotchas
+- `_PLIB_TU_OK=false`: a product without a code cannot get one yet, so it can be found but not ordered.
+- `plibGaps` breaks when a saved `sizeChart` has no `rows`; every writer of the app saves `rows`.
+- `_ponClick` ignores presses inside `#spo` except `#pon-rest` and `#pon-owed`.
+### Next
+- Not checked: live data, a real upload to Cloudinary, a real phone, a paper print.

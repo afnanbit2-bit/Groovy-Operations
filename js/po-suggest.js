@@ -14,7 +14,7 @@ const _spoN=(n,one)=>Math.round(n).toLocaleString('en-US')+' '+one+(n===1?'':'s'
 const spoShell=()=>`<section id="spo" aria-label="Suggestions">
   <div class="spo-head"><div><h1>New PO</h1><p class="wb-mute" id="spo-sum"></p></div><div id="spo-fresh"></div></div>
   <div class="spo-find"><input class="wb-in" id="spo-q" type="search" aria-label="Find any product by name, code or colour" placeholder="Find any product by name, code or colour" autocomplete="off" spellcheck="false" value="${_ponEsc(_spo.q)}">${poFlowIsPc()?'<button type="button" class="wb-btn wb-press" id="spo-smp" data-do="sample" aria-pressed="false">Make a sample</button>':''}</div>
-  <div id="spo-mode" role="status"></div><div id="pon-rest"></div>
+  <div id="spo-mode" role="status"></div><div id="pon-rest"></div><div id="pon-owed"></div>
   <div class="wb-notes" id="spo-notes"></div>
   <section id="spo-train" aria-label="Late now" hidden><div class="spo-bar"><h2>Late now</h2><div id="spo-tb"><button type="button" class="wb-btn wb-press" data-t="-1" aria-label="Previous">‹</button><button type="button" class="wb-btn wb-press" id="spo-pause" data-t="0">Pause</button><button type="button" class="wb-btn wb-press" data-t="1" aria-label="Next">›</button></div></div>
     <div class="spo-vp" id="spo-vp" role="region" aria-label="Moving row of late products"></div></section>
@@ -62,9 +62,13 @@ function spoMode(k){_spo.mode=k;_spoPaint();if(k)_spoE('q').focus({preventScroll
 function _spoShow(k){Object.assign(_spo,{show:k,n:_SPO_MORE});_spoPaint();if(_spo.side)_spoE('list').scrollTop=0;}
 
 /* ── what is on it ── */
-const _spoCode=r=>r.F?r.F.code:r.code;
+const _spoCode=r=>r.F&&r.F.code||r.code;
+/* What a product is before it can be on a PO, in quiet words: no code, retired, or how many details are missing. The form asks for them. */
+const _spoNote=F=>!F?'':!F.code?'Needs a code first':F.retired?'Retired':F.miss.length?`${F.miss.length} ${F.miss.length===1?'detail':'details'} missing`:'';
 function _spoFact(code){   // the product in the library, the way the form sees it
-  const M=_plibModel(),it=M.by.get(code)||M.by.get(code+'-T');if(!it)return null;
+  const M=_plibModel(),it=M.by.get(code)||M.by.get(code+'-T');return it?_spoOf(it):null;
+}
+function _spoOf(it){
   const F=ponFacts(it,{pos:_plibPosOk(),now:Date.now()});return Object.assign(F,{name:_plibBase(F.name),img:F.imgs[0]||''});
 }
 function _spoSkip(code){   // no PO is ever made of it: a cap, a retired product, jeans and waist sizes
@@ -81,7 +85,7 @@ function _spoPut(k,h){   // only what differs, and the focus stays where it was
 }
 /* Every product of the library that has all the words, the exact code first, then the best sellers. */
 function _spoHits(q){
-  const w=q.split(/\s+/);return _plibBest(_ponPool()).filter(i=>w.every(x=>i.text.includes(x))).sort((a,b)=>(b.code.toLowerCase()===q)-(a.code.toLowerCase()===q));
+  const w=q.split(/\s+/);return _plibBest(_ponPool()).filter(i=>w.every(x=>i.text.includes(x))).sort((a,b)=>(b.code.toLowerCase()===q)-(a.code.toLowerCase()===q)||(a.ret||!a.code)-(b.ret||!b.code));   // retired ones and those without a code come last
 }
 function _spoPaint(){
   if(!_spoHere())return;
@@ -91,8 +95,8 @@ function _spoPaint(){
   if(!side){_spoPut('fresh',ponFreshHtml(Date.now(),'spo-again'));_spoPut('sum',!G?R.wait?'Reading the stock and the sales. You can search already.':'':!G.n.all?'Nothing needs a PO today.':`${_spoN(G.n.all,'product')} to make, ${G.n.late} already late.`);_spoPut('notes',G?_spoNotes(G,P):'');}
   _spoTrain();
   if(q){
-    const D=_plibD||{},ok=D.art||D.shop,hits=ok?_spoHits(q):[];S.rows=hits.slice(0,S.n).map(i=>powRowOf(G,P,_spoFact(i.code)));
-    _spoPut('list',`<div class="spo-bar"><h2><span role="status">${ok?hits.length?_spoN(hits.length,'product')+' found':'No product found':_plibRun?'Loading the Product Library':'The products could not be loaded'}</span></h2></div>${hits.length?_spoRows(P,S.rows):ok?'<p class="spo-none">Try fewer words. A new product is added in the Product Library first.</p>':_plibRun?'':'<div class="spo-none"><button type="button" class="wb-btn wb-press" id="spo-lib" data-do="lib">Try again</button></div>'}${_spoMore(hits.length)}`);
+    const D=_plibD||{},ok=D.art||D.shop,hits=ok?_spoHits(q):[];S.rows=hits.slice(0,S.n).map(i=>i.code?powRowOf(G,P,_spoOf(i)):{code:i.id,F:_spoOf(i),m:{why:''}});
+    _spoPut('list',`<div class="spo-bar"><h2><span role="status">${ok?hits.length?_spoN(hits.length,'product')+' found':'No product found':_plibRun?'Loading the Product Library':'The products could not be loaded'}</span></h2></div>${hits.length?_spoRows(P,S.rows):ok?'<p class="spo-none">Try fewer words.</p>':_plibRun?'':'<div class="spo-none"><button type="button" class="wb-btn wb-press" id="spo-lib" data-do="lib">Try again</button></div>'}${_spoMore(hits.length)}${ok&&poFlowIsPc()&&S.mode!=='swap'?'<p class="spo-none">Not in the list? <button type="button" class="wb-link" id="spo-new" data-do="new">Make a new product</button></p>':''}`);
   }else if(!G){
     S.rows=[];_spoPut('list',R.wait?`<p class="wb-note spo-slow" role="status"${ponSlow()?'':' hidden'}>${_ponEsc(ponSlow())}</p><div class="spo-skel" role="status" aria-label="Reading the numbers">${'<i></i>'.repeat(7)}</div>`:`<div class="spo-none" role="alert"><p><b>The list cannot be made now.</b> ${E(R.why)}</p><p>Search still works.</p>${R.again?'<button type="button" class="wb-btn wb-press" id="spo-retry" data-do="again">Try again</button>':''}</div>`);
   }else{
@@ -121,18 +125,18 @@ const _spoPic=r=>{const u=r.F&&_plibImg(r.F.img,160);return`<span class="wb-pic"
 const _spoName=r=>r.F?r.F.name:r.it?r.it.name:r.m.name||r.code;
 /* What a press does: an open draft on the list opens its PO; a searched product, and any pick for a sample or a change, always goes into the form. */
 const _spoTo=r=>r.d&&!_spo.q.trim()&&!_spo.mode?`data-po="${_ponEsc(r.d[0].fbKey||r.d[0].id)}"`:`data-go="${_ponEsc(r.code)}"`;
-const _spoWhat=(r,w)=>_ponEsc(`${r.rank?'Number '+r.rank+', ':''}${_spoName(r)}${r.F&&r.F.colour?', '+r.F.colour:''}. ${w?w+'. ':''}${/^data-po/.test(_spoTo(r))?'See '+r.d[0].id:_spo.mode?'Pick it':'Make a PO'}`);
+const _spoWhat=(r,w)=>_ponEsc(`${r.rank?'Number '+r.rank+', ':''}${_spoName(r)}${r.F&&r.F.colour?', '+r.F.colour:''}. ${w?w+'. ':''}${/^data-po/.test(_spoTo(r))?'See '+r.d[0].id:_spo.mode?'Pick it':!r.F||r.F.code?'Make a PO':'Open it in the Product Library'}`);
 function _spoSlim(P,r){   // beside the form: rank, picture, name and colour, reason, pieces
   const w=powWhy(r,_ponSellR.part)[0]||'',n=r.d?_ponNum(r.d[0].qty):r.fit?r.fit.total:0,on=_spoCode(r)===_ponS.code;
-  return`<li class="spo-slim"${on?' aria-current="true"':''}><button type="button" class="spo-go" id="spo-r-${_ponEsc(r.code)}" ${_spoTo(r)} aria-label="${_spoWhat(r,w+(n?`. ${_spoN(n,'piece')}`:''))}"><span class="rk">${r.rank||''}</span>${_spoPic(r)}<span class="nm"><b>${_ponEsc(_spoName(r))}</b> ${_ponEsc(r.F&&r.F.colour||'')}</span><small>${r.d?'Draft '+_ponEsc(r.d[0].id):`${_spoDot(r)}${_ponEsc(w||_spoCode(r))}`}</small><span class="q">${n?n.toLocaleString('en-US'):''}</span></button></li>`;
+  return`<li class="spo-slim"${on?' aria-current="true"':''}><button type="button" class="spo-go" id="spo-r-${_ponEsc(r.code)}" ${_spoTo(r)} aria-label="${_spoWhat(r,w+(n?`. ${_spoN(n,'piece')}`:''))}"><span class="rk">${r.rank||''}</span>${_spoPic(r)}<span class="nm"><b>${_ponEsc(_spoName(r))}</b> ${_ponEsc(r.F&&r.F.colour||'')}</span><small>${r.d?'Draft '+_ponEsc(r.d[0].id):`${_spoDot(r)}${_ponEsc(w||_spoNote(r.F)||_spoCode(r))}`}</small><span class="q">${n?n.toLocaleString('en-US'):''}</span></button></li>`;
 }
 function _spoRow(P,r){
   const E=_ponEsc,it=r.it,F=r.F,id=E(r.code),pc=poFlowIsPc(),d=r.d,w=powWhy(r,_ponSellR.part),lost=it&&it.lostDay>0&&!_siMoneyHidden()?`Losing up to ${_stkpRs(it.lostDay)} a day`:'',more=[...w[1],lost].filter(Boolean);
-  const nm=`<b>${E(_spoName(r))}</b><small>${E([F&&F.colour,_spoCode(r)].filter(Boolean).join(', '))}</small>`,go=pc||/^data-po/.test(_spoTo(r));
-  const tags=(F&&!F.approved?'<span class="wb-tag">To approve</span>':'')+(powSmall(r)?'<span class="wb-tag">Small top-up</span>':'')+(d?`<span class="wb-tag">Draft ${E(d.map(p=>p.id).join(', '))}</span>`:'');
+  const nm=`<b>${E(_spoName(r))}</b><small>${E([F&&F.colour,F?F.code:r.code].filter(Boolean).join(', '))}</small>`,go=pc||/^data-po/.test(_spoTo(r));
+  const tags=(_spoNote(F)?`<small>${_spoNote(F)}</small>`:'')+(powSmall(r)?'<span class="wb-tag">Small top-up</span>':'')+(d?`<span class="wb-tag">Draft ${E(d.map(p=>p.id).join(', '))}</span>`:'');
   const old=F&&F.oldies.length?`<small>Old PO still moving: ${F.oldies.slice(0,3).map(p=>E(p.id)).join(', ')}. Not counted.</small>`:'';
   return`<li class="spo-row${it?'':' nonum'}"><span class="rk">${r.rank?'#'+r.rank:''}</span>${_spoPic(r)}<div class="nm">${go?`<button type="button" class="spo-go" id="spo-r-${id}" ${_spoTo(r)} aria-label="${_spoWhat(r,w[0])}">${nm}</button>`:`<span>${nm}</span>`}${tags}${old}${go?'':'<small class="spo-pc">Make it on a PC</small>'}</div>
-    <div class="why">${w[0]?`${_spoDot(r)}<div><b>${E(w[0])}</b>${more.length?`<small>${E(more.join('. '))}.</small>`:''}${d?`<small>${E(d[0].id)} has ${_spoN(_ponNum(d[0].qty),'piece')}. It is counted as on order when cutting starts.</small>`:''}${r.m&&r.m.why==='No season yet'?'<small>Set its season in the Product Library to get a number.</small>':''}</div>`:''}</div>${it?_spoNums(r):''}</li>`;
+    <div class="why">${w[0]?`${_spoDot(r)}<div><b>${E(w[0])}</b>${more.length?`<small>${E(more.join('. '))}.</small>`:''}${d?`<small>${E(d[0].id)} has ${_spoN(_ponNum(d[0].qty),'piece')}. It is counted as on order when cutting starts.</small>`:''}${r.m&&r.m.why==='No season yet'?'<small>Set its season under "Product details" to get a number.</small>':''}</div>`:''}</div>${it?_spoNums(r):''}</li>`;
 }
 function _spoNums(r){   // what the app knows of a product, without a click
   const it=r.it,f=r.fit,mk=it.making,z=it.sizes.filter(x=>!x.off),n=x=>x==null?'?':Math.round(x).toLocaleString('en-US'),none='<span class="wb-mute">None</span>',c=(t,v)=>`<div class="c"><small>${t}</small> ${v}</div>`;
@@ -191,6 +195,7 @@ function _spoClick(e){
   if(d.go){const r=[..._spo.rows,...G?G.train:[]].find(x=>x.code===d.go);if(r){_spo.from=b.closest('li')||b;ponTake(r,_spo.mode);}return;}
   if(d.do==='more'){const n=_spo.n;_spo.n+=_SPO_MORE;_spoPaint();const x=document.querySelectorAll('#spo-list .spo-go')[n];if(x)x.focus({preventScroll:true});}
   if(d.do==='sample')spoMode(_spo.mode==='sample'?'':'sample');
+  if(d.do==='new')_ponMake('',_spo.mode);
   if(d.do==='off'){spoMode('');_spoE('q').focus({preventScroll:true});}
   if(d.do==='fresh')ponRefresh();
   if(d.do==='lib'){const p=_plibLoad('failed');_spoPaint();p.then(spoLoad);}

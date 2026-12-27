@@ -21,7 +21,7 @@ function boot(o){
   const api=Object.assign({},f.api,{
     runTransaction:async(d,fn)=>{let r;await f.api.runTransaction(d,async tx=>{r=await fn(tx);});if(box.lose){box.lose--;throw Object.assign(new Error('the client is offline'),{code:'unavailable'});}return r;},
     setDoc:async(r,d,x)=>{if(box.badSet&&box.badSet.test(r.path))throw new Error('refused');return f.api.setDoc(r,d,x);}});
-  const a=loadApp({files:['js/ph-core.js','js/por-core.js','js/po-flow.js','js/ph-write.js','js/pos.js','js/trims.js','js/store.js','js/product-library.js','js/product-library-edit.js','js/po-flow-create.js','js/stock-calc.js','js/stock-plan-data.js','js/po-work-core.js','js/po-new.js','js/po-suggest.js'],session:o.session||AFNAN,currentPage:'x',
+  const a=loadApp({files:['js/ph-core.js','js/por-core.js','js/po-flow.js','js/ph-write.js','js/pos.js','js/trims.js','js/store.js','js/product-library.js','js/product-library-edit.js','js/product-library-new.js','js/product-library-fill.js','js/po-flow-create.js','js/stock-calc.js','js/stock-plan-data.js','js/po-work-core.js','js/po-new.js','js/po-suggest.js'],session:o.session||AFNAN,currentPage:'x',
     globals:Object.assign(api,{allPOs:[],allPasses:[],allItems:[{code:'L1',name:'Main label',balance:1000}],allPoIssueRequests:[],console:{log(){},error(){},warn(){},info(){}},printingDataLoaded:true,allRecipes:[],_lookupRate:()=>null,showToast:t=>toasts.push(t),navigator:o.nolocks?{onLine:true}:{onLine:true,locks:locksOf(ls,toasts)},sessionStorage:{getItem:k=>k in ss?ss[k]:null,setItem(k,v){ss[k]=String(v);},removeItem(k){delete ss[k];}},
      
       localStorage:{get length(){return Object.keys(ls).length;},key:i=>Object.keys(ls)[i],getItem:k=>k in ls?ls[k]:null,setItem(k,v){if(box.full)throw new Error('full');ls[k]=String(v);},removeItem(k){delete ls[k];}}})});
@@ -30,7 +30,7 @@ function boot(o){
   a.run('poFlowIsPc=()=>true;loadData=async()=>{};');
   f.put('counters/main',{pos:120});f.put('articles/GP001',o.art||ART);
   a.ctx.__f=null;
-  return Object.assign(a,{f,ls,ss,box,toasts,close(){a.ctx.navigator.locks.close();},mine:()=>a.run('_ponMine()'),F:x=>Object.assign({code:'GP001',name:'Orbit Tee',colour:'Black',imgs:ART.images,retired:false,approved:true,fabs:['Jersey 220'],fab:'Jersey 220',sizes:{on:['S','M','L'],other:['XXS'],known:true},work:{printing:'V1',dye:'V2'},workFrom:'library',
+  return Object.assign(a,{f,ls,ss,box,toasts,close(){a.ctx.navigator.locks.close();},mine:()=>a.run('_ponMine()'),F:x=>Object.assign({code:'GP001',name:'Orbit Tee',colour:'Black',imgs:ART.images,retired:false,raw:ART,made:ART.sizes,miss:[],gaps:[],po:{},id:'GP001',fabs:['Jersey 220'],fab:'Jersey 220',sizes:{on:['S','M','L'],other:['XXS'],known:true},work:{printing:'V1',dye:'V2'},workFrom:'library',
     chart:ART.sizeChart,trims:true,first:false,last:null,open:[],others:[],oldies:[]},x)});
 }
 const call=(a,fn,...x)=>{a.ctx.__x=x;return a.run(fn+'(...__x)');};
@@ -96,8 +96,8 @@ module.exports=async function(){
   s.section('what stops a save');
   eq(chk(),[],'a full form is fine');
   eq(chk({},null),['prod: Pick a product from the list.'],'no product');
-  eq(chk({},a.F({approved:false})),['prod: This product is not approved yet. Check its details and approve it.'],'not approved');
-  eq([chk({},a.F({retired:true}))[0],chk({},a.F({imgs:[]}))[0],chk({},a.F({fab:''}))[0]].map(x=>/retired|picture|fabric type/.exec(x)[0]),['retired','picture','fabric type'],'retired, no picture, no fabric type');
+  eq([chk({},a.F({retired:true})),chk({},a.F({imgs:[]})),chk({},a.F({gaps:[{k:'sizes',imp:true}]})),chk({fin:''}),chk({type:'sample',over:''},a.F({gaps:[{k:'sizes',imp:true}]}))],[['prod: This product is retired. Pick it again to bring it back.'],['pic: Add a picture. The floor needs it on the sheet.'],['sizes: Choose the sizes this product is made in.'],['fin: Enter the colour after dyeing.'],[]],'retired, no picture, no sizes, no finished colour; a sample needs no sizes in the library');
+  eq(chk({},a.F({gaps:[{k:'chart',imp:false},{k:'trims',imp:false},{k:'season',imp:false}],chart:null,trims:false})),[],'size chart, trims and season never stop a PO');
   eq([chk({ratio:{},layers:''}),chk({ratio:{S:'1'},layers:''}),chk({ratio:{S:'4',M:'5'},layers:'10',total:'90'})],[['qty: Enter the total, or how many of each size are in one layer.'],['qty: Enter the layers or the total.'],['qty: 9 pieces in one layer. 8 is the most the cutting table takes: make a size smaller.']],'a ratio, layers, and at most 8 in one layer');
   eq([chk({typed:'12.5',ratio:{S:'1'},layers:'12',total:'12'}),chk({ratio:{S:'1.5'},layers:'3'}),chk({ratio:{S:'1'},layers:'-3'})].map(l=>l[0]),Array(3).fill('qty: Whole numbers only, no points or minus.'),'whole numbers in every box; 12.5 is refused, it does not become 125');
   eq(chk({sizes:{S:'10',M:'10',XL:'10'}}),['qty: Size XL is not made for this product.'],'a size the product does not have');
@@ -117,7 +117,7 @@ module.exports=async function(){
    const y=call(a,'ponFromPO',{id:'PO-9',code:'GP001',qty:30,sizes:{S:30},ratio:'0:1:0:0:0:0',layers:30,oversell:true,priority:'urgent',sheetVersion:1});call(a,'ponSet',y,'over','no');eq(y.prio,'normal','a saved overselling draft put back to No is not left on Urgent');}
 
   s.section('warnings stop nothing');
-  eq(call(a,'ponWarn',a.F({chart:null,trims:false,open:[{id:'PO-9',flow:2,poStatus:'reserved',qty:40}]})).map(x=>x[0]),['No size chart in the library. The sheet prints without measures.','No trims list in the library. The store is told to add it.','PO-9 is already open: a draft, 40 pieces.'],'no chart, no trims, another open PO');
+  eq(call(a,'ponWarn',a.F({chart:null,trims:false,open:[{id:'PO-9',flow:2,poStatus:'reserved',qty:40}]})).map(x=>x[0]),['PO-9 is already open: a draft, 40 pieces.'],'another open PO; a missing chart or trims list is asked in Product details');
   ok(/not loaded/.test(call(a,'ponWarn',a.F({first:null}))[0][0]),'the PO list did not load: said, with a way to load it');
   eq(call(a,'ponWarn',a.F({trims:null})),[],'trims that did not load are not called missing');
 
@@ -149,7 +149,7 @@ module.exports=async function(){
    r=v(it({pace:null,stock:null,p:{pos:null},sizes:[{z:'S',q:null,lasts:null,pace:null,make:0}]}));eq([r.dl.slice(0,3).map(x=>x[1]),r.rows[0]],[['Not known','Not known','Not known'],['S','?','?']],'what is not known is never 0');
    eq(!!v(it({ignored:true})).use,false,'no suggestion to use for an ignored product');
    eq(!!v(it({make:0})).use,false,'nothing to make: nothing to use');
-   r=v(null,[{code:'GP001',why:'No season yet'}]);eq([r.head,r.say,r.link,!!r.use],['No selling numbers yet',['No season yet.','Set its season in the Product Library.'],true,false],'the reason when there are no numbers');
+   r=v(null,[{code:'GP001',why:'No season yet'}]);eq([r.head,r.say,r.link,!!r.use],['No selling numbers yet',['No season yet.','Set its season under "Product details".'],true,false],'the reason when there are no numbers');
    r=call(a,'ponSell',{st:'fail',why:'x',again:true},'GP001');eq([r.head,r.say,r.again],['No selling numbers yet',['x'],true],'and when the load failed');}
 
   s.section('the sheet');
@@ -183,7 +183,8 @@ module.exports=async function(){
    r=await make(b,S);eq([r.ok,r.again,r.id,b.f.store.get('counters/main').pos,b.f.keys('pos/').filter(k=>k.split('/').length===2).length],[true,true,'PO-121',121,1],'pressed again: the same PO is found, no second one');
    const c=boot();S=form();c.box.lose=1;await make(c,S);S.notes='late';r=await make(c,S);const p=c.f.store.get('pos/PO-121');eq([r.ok,r.id,p.notes,p.sheetVersion],[true,'PO-121','late',2],'what was typed after the lost answer is saved on it');
    const d=boot();S=form();d.f.st.failCommit='boom';r=await make(d,S);ok(!r.ok,'a save that failed');r=await make(d,S);eq([r.ok,r.id,!!r.again],[true,'PO-121',false],'is made on the next press, with no number lost');}
-  {const b=boot({art:Object.assign({},ART,{approved:null})}),r=await make(b,form());eq([r.ok,r.code,b.f.store.get('counters/main').pos,b.f.keys('pos/').length],[false,'blocked',120,0],'not approved any more on the server: nothing is made');
+  {const b=boot({art:Object.assign({},ART,{approved:null})}),r=await make(b,form());eq([r.ok,r.id],[true,'PO-121'],'a product that nobody approved can be on a PO');}
+  {const b=boot({art:Object.assign({},ART,{active:false})}),r=await make(b,form());eq([r.ok,r.code,b.f.store.get('counters/main').pos,b.f.keys('pos/').length],[false,'blocked',120,0],'retired meanwhile on the server: nothing is made');
    const c=boot();c.ctx.navigator={onLine:false};const q=await make(c,form());eq([q.ok,q.code,c.f.keys('pos/').length],[false,'offline',0],'no connection: nothing is made');}
 
   {const ls={},b=boot({ls});await b.mine();b.run('Object.assign(_ponS,'+J(Object.assign(form(),{dirty:true}))+')');b.run('_ponKeep()');let seen=null;const tx=b.ctx.runTransaction;b.ctx.runTransaction=async(d,fn)=>tx(d,async t=>{const r=await fn(t);seen=JSON.parse(ls[b.run('_ponPlace.key')]).tried;return r;});
@@ -287,6 +288,32 @@ module.exports=async function(){
    put({dirty:true});b.run('_ponKeep()');b.close();const same=boot({ls:b.ls,ss:b.ss});await same.mine();eq([same.run('_ponS.on'),same.run('_ponS.total')],[true,'30'],'a refresh stays in the form');same.close();
    const next=boot({ls:b.ls});await next.mine();eq([next.run('_ponS.on'),next.run('_ponS.total')],[false,'30'],'the form of a closed tab waits above the list');}
   {const sh=fs.readFileSync(path.join(ROOT,'js/shared.js'),'utf8'),sw=fs.readFileSync(path.join(ROOT,'sw.js'),'utf8');ok(!/po-suggest|Suggested POs/.test(sh),'one entry in the menu, no page of its own for the suggestions');eq((sh.match(/pageId:'po-create'/g)||[]).length,2,'and one in each of the two phone menus');ok(/'\/js\/po-suggest\.js'/.test(sw),'its file is still kept for offline');}
+
+  s.section('what goes to the Product Library with a PO');
+  {const BARE=Object.assign({},ART,{images:[],fabricTypes:[],work:null,colour:'',sizeChart:null,approved:null}),V=k=>'usual '+k,FB=x=>a.F(Object.assign({raw:BARE,imgs:[],fabs:[],fab:'',colour:'',work:null,workFrom:'',chart:null,bare:true},x)),P='https://res.cloudinary.com/x/p.jpg';
+   const lib=(S,F)=>{a.ctx.__v=V;a.ctx.__x=[S,F];return a.run('ponLib(...__x,__v)');},pk=(F,x)=>Object.assign(call(a,'ponPick',call(a,'ponBlank','t'),F),{over:'no'},x);
+   let S=pk(FB(),{fab:'Fleece 300',colour:'Red',work:{printing:true},pics:[P],chart:P,seas:['winter']});
+   eq(lib(S,FB()),{images:[[],[P]],fabricTypes:[[],['Fleece 300']],colour:['','Red'],work:[null,{printing:{vendor:'usual printing'}}],sizeChart:[null,{img:P,rows:[]}],seasons:[null,['winter']]},'what was missing is filled, with the usual vendor');
+   eq(Object.keys(lib(Object.assign(clone(S),{only:{fab:true,col:true,work:true}}),FB())),['images','sizeChart','seasons'],'"Only for this PO" keeps fabric, colour and extra work off the library');
+   eq([lib(Object.assign(clone(S),{type:'sample'}),FB()),lib(Object.assign(clone(S),{type:'sample'}),FB({bare:false}))],[{images:[[],[P]]},{}],'a sample gives a missing picture and nothing else');
+   eq(lib(pk(a.F({work:{printing:'V1'}}),{colour:'black'}),a.F({raw:Object.assign({},ART,{work:{printing:{vendor:'V1'}}})})),{},'nothing is different: nothing is written, also when a capital differs');
+   eq(lib(pk(a.F(),{fab:'jersey-220 ',colour:'Raw',fin:'Black',work:{printing:true}}),a.F({raw:Object.assign({},ART,{fabricTypes:['Jersey 220','Rib'],work:{printing:{vendor:'V1'},dye:{vendor:'V2'}}})})),{colour:['Black','Raw'],work:[{printing:{vendor:'V1'},dye:{vendor:'V2'}},{printing:{vendor:'V1'}}]},'a change has the old and the new; a vendor that is known stays');
+   eq(lib(pk(a.F(),{fab:'Fleece 300',colour:'Raw',fin:'Black',work:{printing:true,dye:true}}),a.F({raw:Object.assign({},ART,{fabricTypes:['Jersey 220','Rib'],work:{printing:{vendor:'V1'},dye:{vendor:'V2'}}})})),{fabricTypes:[['Jersey 220','Rib'],['Fleece 300','Rib']]},'garment dye: the colour of the product is the finished one, and a second fabric stays');
+   eq(lib(pk(a.F({raw:null})),a.F({raw:null})),{},'a product that left the library: nothing');
+   const w=call(a,'ponWith',S,FB());eq([w.imgs,w.chart,w.sizes.on],[[P],{img:P,rows:[]},['S','M','L']],'the PO has the new picture and size chart too');
+   eq(call(a,'ponWith',Object.assign(clone(S),{mades:['XL','3XL']}),FB()).sizes,{on:['XL'],other:['3XL'],known:true},'and the new sizes');
+   eq([call(a,'ponFrom',pk(a.F()),a.F(),'fab'),call(a,'ponFrom',pk(FB({fab:'Fleece',po:{id:'PO-7'}})),FB({fab:'Fleece',po:{id:'PO-7'}}),'fab'),call(a,'ponFrom',S,FB(),'fab'),call(a,'ponFrom',pk(FB()),FB(),'fab')],['From the library','From PO-7. Check it','Typed now',''],'where a detail comes from');}
+  {const P='https://res.cloudinary.com/x/p.jpg',BARE=Object.assign({},ART,{images:[],approved:null,work:{printing:{vendor:'V1'}},updatedAt:'2026-12-01T00:00:00.000Z',log:[]});
+   const lb=async(art,o)=>{const b=boot({art});b.run('_plibD={P:{},art:{GP001:'+J(art)+'},shop:{},season:{},sea:{list:null},tg:{lists:{}},trims:{},sold:{}};_plibM=null;plibCanEdit=()=>true;getProductCatalog=()=>[]');b.save=async()=>{b.ctx.__o=b.ctx.__o||Object.assign({id:'PO-1',code:'GP001',name:'Orbit Tee',want:{images:[[],[P]]},theirs:[],sample:false},o);return b.run('_ponLibSave(__o)');};b.a=()=>b.f.store.get('articles/GP001');return b;};
+   let b=await lb(BARE),r=await b.save();eq([r,b.a().images,b.a().approved&&b.a().approved.by,b.a().log.map(l=>l.f)],['',[P],'afnan',['images','approved']],'the missing picture is saved with its line in the log, and the product is approved');
+   b=await lb(Object.assign({},BARE,{fabricTypes:[]}));r=await b.save();eq([r,b.a().images,b.a().approved],['',[P],null],'something important is still missing: saved, not approved');
+   b=await lb(BARE,{sample:true});await b.save();eq([b.a().images,b.a().approved],[[P],null],'a sample is no approval');
+   b=await lb(BARE,{want:{images:[[],[P]],colour:['Black','Red']}});b.f.put('articles/GP001',Object.assign({},BARE,{colour:'Blue'}));r=await b.save();eq([r,b.a().images,b.a().colour,b.ctx.__o.theirs],['',[P],'Blue',[['colour','Blue']]],'somebody changed the colour meanwhile: theirs stays and is said, the rest is saved');
+   b=await lb(BARE);b.ctx.navigator.onLine=false;r=await b.save();ok(/No connection/.test(r)&&b.a().images.length===0&&Object.keys(b.ctx.__o.want).length===1,'no connection: not saved, said, and kept',r);b.ctx.navigator.onLine=true;eq([await b.save(),b.a().images],['',[P]],'tried again: saved');
+   b=await lb(BARE);b.box.lose=1;r=await b.save();ok(r,'a lost answer is not called saved');eq([await b.save(),b.a().images,b.a().log.length],['',[P],2],'and tried again it is not written twice');}
+  {const it={make:200,sizes:Object.entries({XS:30,S:50,M:80,L:50,XL:15,'2XL':10}).map(([z,make])=>({z,make}))},f=call(a,'powFit',it,null,0);
+   ok(/^Not exact, because of the 8 in a layer: /.test(call(a,'powFitOff',f))&&call(a,'powFitSay',f).some(x=>/^Not exact/.test(x)),'a fit more than 10% away says so in numbers',call(a,'powFitOff',f));
+   eq(call(a,'powFitOff',call(a,'powFit',{make:60,sizes:[{z:'S',make:30},{z:'M',make:30}]},null,0)),'','an exact one says nothing');}
 
   s.section('source');
   {const src=fs.readFileSync(path.join(ROOT,'js/po-work-core.js'),'utf8')+fs.readFileSync(path.join(ROOT,'js/po-new.js'),'utf8'),css=fs.readFileSync(path.join(ROOT,'css/workbench.css'),'utf8');

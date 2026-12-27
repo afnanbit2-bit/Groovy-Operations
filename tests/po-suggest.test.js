@@ -8,7 +8,7 @@ const core=src=>{const m={exports:{}};new Function('module','require',src)(m,f=>
 const C0={console};vm.createContext(C0);vm.runInContext(SRC('stock-calc.js')+';this.stkPlan=stkPlan;',C0);
 const T='2026-12-26',P=o=>Object.assign({id:o.code,name:o.code,cat:'Winter tops',sub:'Hoodies',seasons:['winter','spring'],seasonOk:true,price:1000,launched:'2024-01-01',salesFrom:'2024-01-01',months:{},ord:0,rtd:0,lastSale:'2026-12-25',work:{},pos:[],sizes:[]},o);
 const Z=(z,q,sold)=>({z,q,on:sold==null?0:30,sold:sold||0,all:sold||0});   // sold in 30 days in stock
-const F=(code,x)=>Object.assign({code,name:code,approved:true,open:[],oldies:[]},x),draft=n=>({id:'PO-'+n,flow:2,poStatus:'reserved',qty:50});
+const F=(code,x)=>Object.assign({code,name:code,miss:[],open:[],oldies:[]},x),draft=n=>({id:'PO-'+n,flow:2,poStatus:'reserved',qty:50});
 function checks(X){
   const o={},one=p=>C0.stkPlan([P(Object.assign({code:'A1'},p))],T).items[0],lv=p=>X.powLate(one(p)),G=(l,f,skip)=>X.powSuggest(C0.stkPlan(l.map(P),T),f||(c=>F(c)),skip||(()=>false));
   // ── late: making takes 10 days ──   60 sold in 30 days = 2 a day
@@ -41,11 +41,11 @@ function checks(X){
   g=G([...L,{code:'CAP',cat:'Accessories',sizes:[Z('M',0,60)]},{code:'JEAN',cat:'Not made here',sizes:[Z('30',0,60)]},{code:'RET',retired:true,sizes:[Z('M',0,60)]},{code:'IGN',ignored:true,sizes:[Z('M',0,60)]},{code:'FULL',sizes:[Z('M',900,60)]}]);
   o['left out: caps, jeans, retired, ignored, and nothing to make']=codes(g.rows)==='E,D,C,B,N,S';
   // ── drafts ──
-  const f=c=>F(c,{D:{open:[draft(7)]},E:{open:[{id:'PO-8',flow:2,poStatus:'in_production',currentStage:'cutting',qty:5}]},C:{approved:false,oldies:[{id:'PO-3'}]},Q:{open:[draft(9)]}}[c]);
+  const f=c=>F(c,{D:{open:[draft(7)]},E:{open:[{id:'PO-8',flow:2,poStatus:'in_production',currentStage:'cutting',qty:5}]},C:{miss:['fab','chart'],oldies:[{id:'PO-3'}]},Q:{open:[draft(9)]}}[c]);
   g=G([...L,{code:'Q',seasons:null,sizes:[Z('M',5,60)]},{code:'R',seasons:[],sizes:[Z('M',5,60)]},{code:'CAP2',seasons:null,sizes:[]}],f,c=>c==='CAP2');
   o['a draft takes its product off the list and the train; a PO that is being cut does not']=codes(g.rows)==='E,C,B,N,S'&&codes(g.train)==='E'&&codes(g.drafts)==='D,Q'&&g.drafts[0].d[0].id==='PO-7'&&g.rows.map(r=>r.rank).join()==='1,2,3,4,5';
   o['no season: counted apart, a cap is not among them']=codes(g.none)==='R'&&g.noSeason===1&&X.powWhy(g.none[0])[0]==='No season yet';
-  o['a product that is not approved, and one with an old PO, stay on the list']=g.rows.some(r=>r.code==='C'&&!r.F.approved&&r.F.oldies.length===1);
+  o['a product with missing details, and one with an old PO, stay on the list']=g.rows.some(r=>r.code==='C'&&r.F.oldies.length===1);
   o['nothing to make: an empty list, no train']=(e=>!e.rows.length&&!e.train.length&&e.n.all===0)(G([{code:'FULL',sizes:[Z('M',900,60)]}]));
   // ── words, changes, age ──
   o['only 90 days of sales are read: "no sales last year" is not said']=X.powNoWhy('No sales in its season last year to go on',true)==='Its older sales are not read yet'&&X.powNoWhy('No season yet',true)==='No season yet'&&/last year/.test(X.powNoWhy('No sales in its season last year to go on',false));
@@ -98,7 +98,7 @@ module.exports=async function(){
   s.ok('a name is never markup',!/<img src=x/.test(b.rowsHtml())&&/&#60;img src=x/.test(b.rowsHtml()));
   s.ok('no season: with a way to the library',b.g().noSeason>=1&&/No season yet/.test(b.rowsHtml()));
   s.ok('money is the selling price only, as "Make next" shows it',!/cost|margin|profit/i.test(b.rowsHtml()));
-  s.ok('an unapproved product is on the list with a tag',b.g().rows.filter(r=>!r.F.approved).length===(b.rowsHtml().match(/To approve/g)||[]).length-b.g().none.filter(r=>r.F&&!r.F.approved).length);
+  {const g=b.g(),all=[...g.rows,...g.drafts,...g.none].filter(r=>r.F&&r.F.code&&!r.F.retired&&r.F.miss.length);s.ok('a product with missing details says how many',all.length>0&&all.length===(b.rowsHtml().match(/\d+ details? missing</g)||[]).length,all.length+' '+(b.rowsHtml().match(/\d+ details? missing/g)||[]).length);s.ok('no word of approving is left',!/approve/i.test(b.rowsHtml()));}
 
   s.section('a PO is made');
   {const c=b.g().rows[0],reads=b.reads(),pre=b.R('_spoKey()');b.R('allPOs.unshift('+J({id:'PO-50',fbKey:'PO-50',code:c.code,name:c.F.name,qty:40,flow:2,poStatus:'reserved',stages:{},ts:Date.parse('2026-12-25'),createdAt:'2026-12-25'})+')');

@@ -56,7 +56,7 @@
 <!-- flatpickr's base sheet FIRST, so css/main.css restyles it to the app's tokens (The Board, P1). -->
 <link rel="stylesheet" href="/assets/vendor/flatpickr-4.6.13.min.css">
 <link rel="stylesheet" href="/css/main.css?v=20261227detmain">
-<link rel="stylesheet" href="/css/workbench.css?v=20261227ratioworkbench">
+<link rel="stylesheet" href="/css/workbench.css?v=20261227detworkbench">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#000000">
 <script>try{if(window.__gvThemeDark)document.querySelector('meta[name="theme-color"]').setAttribute('content','#0E0E10');}catch(e){}</script>
@@ -444,9 +444,9 @@ window.__vendorFallback=function(url){
 <script src="/js/stock-plan.js?v=20261226mnplan"></script>
 <script src="/js/stock-money-calc.js?v=20261226mncalc"></script>
 <script src="/js/stock-money.js?v=20261226mnmoney"></script>
-<script src="/js/po-work-core.js?v=20261227ratiopoworkcore"></script>
-<script src="/js/po-new.js?v=20261227ratioponew"></script>
-<script src="/js/po-suggest.js?v=20261227ratioposuggest"></script>
+<script src="/js/po-work-core.js?v=20261227detpoworkcore"></script>
+<script src="/js/po-new.js?v=20261227detponew"></script>
+<script src="/js/po-suggest.js?v=20261227detposuggest"></script>
 <script type="module">
 import{initializeApp}from'/assets/vendor/firebase-app-10.12.2.js';
 import{initializeFirestore,connectFirestoreEmulator,persistentLocalCache,persistentMultipleTabManager,getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction,writeBatch,onSnapshot,terminate,clearIndexedDbPersistence,waitForPendingWrites}from'/assets/vendor/firebase-firestore-10.12.2.js';
