@@ -1,0 +1,113 @@
+/* Role dashboard scope rules (Dec 2026): netlify/lib/dash-scope.js. Pure logic, no Firebase. */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { suite } = require('./harness');
+const D = require('../netlify/lib/dash-scope.js');
+
+module.exports = async function () {
+  const s = suite('dash-scope');
+
+  s.section('tiers: every HRM title in hrm/hierarchy/people-table.md');
+  // [HRM title, tier the table gives]. 'Ecom Manager' = Operations Manager; Co-Founder = Co-founder.
+  const TABLE = [
+    ['Co-Founder', 'cofounder'], ['Ecom Manager', 'om'], ['Cutting Incharge', 'lead'], ['Master Cutting', 'senior'], ['Cutting', 'staff'],
+    ['Loader', 'helper'], ['Stitching Manager', 'head'], ['Stitching QC', 'staff'], ['Machine Operator', 'staff'], ['Stitching Ops', 'staff'],
+    ['Printing Manager', 'head'], ['Pressman', 'staff'], ['Washing/Rider', 'staff'], ['QC Ops', 'staff'], ['QC Manager', 'head'],
+    ['QC Final Packing', 'staff'], ['Fulfillment Manager', 'lead'], ['Fulfillment Ops', 'staff'], ['Store Manager', 'head'],
+    ['Outdoor Rider', 'staff'], ['Rider', 'staff'], ['Marketing Ops', 'staff'], ['Jr. Designer', 'staff'], ['Chef', 'staff'],
+    ['Security Guard', 'staff'], ['Office Boy', 'helper'], ['Mechanic', 'staff']
+  ];
+  TABLE.forEach(([t, tier]) => s.eq(t + ' -> ' + tier, D.tierFromDesignation(t), tier));
+  s.eq('CSR alone is staff (a title cannot tell the lead from the rest: fails small)', D.tierFromDesignation('CSR'), 'staff');
+  s.eq('CSR Lead is a team lead', D.tierFromDesignation('CSR Lead'), 'lead');
+  s.eq('Account Manager (undecided) is staff, a generic manager is not a head', D.tierFromDesignation('Account Manager'), 'staff');
+  const ladder = [['Co-founder', 'cofounder'], ['Operations Manager', 'om'], ['Department Manager', 'head'], ['Team Lead', 'lead'], ['Senior Staff / Master', 'senior'], ['Staff / Operator', 'staff'], ['Helper / Trainee', 'helper']];
+  ladder.forEach(([t, tier]) => s.eq('ladder ' + t, D.tierFromDesignation(t), tier));
+  s.eq('case-insensitive', D.tierFromDesignation('  sTiTcHiNg   MANAGER '), 'head');
+  s.ok('unknown, empty and odd input are staff', ['', null, undefined, 42, {}, 'wizard', 'Chief Happiness Officer'].every((x) => D.tierFromDesignation(x) === 'staff'));
+
+  s.section('email lists mirror the rules');
+  const rules = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
+  const m = /function isHrmExcuser\(\)[^\n]*\[([^\]]*)\]/.exec(rules);
+  const ruleList = m ? m[1].split(',').map((x) => x.replace(/['"\s]/g, '')).sort() : [];
+  s.eq('PAY_EMAILS equals isHrmExcuser() in firestore.rules', JSON.stringify(D.PAY_EMAILS.slice().sort()), JSON.stringify(ruleList));
+  s.ok('owner check is case-insensitive and exact', D.isOwnerEmail('Ammar@groovy.op') && !D.isOwnerEmail('mustafa@groovy.op') && !D.isOwnerEmail('ammar@groovy.op.evil') && !D.isOwnerEmail(null));
+
+  s.section('branch from reportsTo');
+  const E = {
+    A: { department: 'Cutting', username: 'kashif' }, B: { reportsTo: 'A' }, C: { reportsTo: 'B' }, D: { reportsTo: 'kashif' },
+    X: { reportsTo: 'Y' }, Y: { reportsTo: 'X' }, Z: { reportsTo: 'GHOST' }, S: { reportsTo: 'S' }
+  };
+  s.eq('a head sees self and everyone below, by id or username', JSON.stringify(D.branchOf('A', E).sort()), JSON.stringify(['A', 'B', 'C', 'D']));
+  s.eq('a leaf sees only self', JSON.stringify(D.branchOf('C', E)), JSON.stringify(['C']));
+  s.eq('a cycle is cut, each id once', JSON.stringify(D.branchOf('X', E).sort()), JSON.stringify(['X', 'Y']));
+  s.eq('self-reporting adds nothing', JSON.stringify(D.branchOf('S', E)), JSON.stringify(['S']));
+  s.eq('unknown caller: empty', D.branchOf('NOPE', E).length, 0);
+  s.eq('missing map: empty', D.branchOf('A', null).length, 0);
+  s.ok('an unknown reportsTo id is ignored', !D.branchOf('A', E).includes('Z'));
+  const chain = {}; for (let i = 0; i < 30; i++) chain['n' + i] = { reportsTo: i ? 'n' + (i - 1) : '' };
+  s.eq('depth is capped', D.branchOf('n0', chain).length, D.MAX_DEPTH + 1);
+
+  s.section('decideScope');
+  const emps = { H: { department: 'Quality Check' }, Q: { department: 'Quality Check', reportsTo: 'H' }, F: { department: 'Fulfilment' } };
+  let sc = D.decideScope({ email: 'ammar@groovy.op', isOwner: true });
+  s.ok('owner: all, pay and loans', sc.kind === 'all' && sc.canSeePayroll && sc.canSeeLoans && sc.template === 'owner');
+  sc = D.decideScope({ email: 'mustafa@groovy.op', tier: 'om', department: 'E-Commerce', empId: 'M', isOm: true });
+  s.ok('Operations Manager (Mustafa): ops, no Management, pay and loans', sc.kind === 'ops' && sc.excludeDepartments[0] === 'management' && sc.canSeePayroll && sc.canSeeLoans);
+  sc = D.decideScope({ email: 'someone@groovy.op', tier: 'om', department: 'Cutting', empId: 'M', isOm: false });
+  s.ok('an OM title on a non-OM email is lowered to a department head, no pay', sc.kind === 'dept' && !sc.canSeePayroll && sc.template === 'head');
+  sc = D.decideScope({ email: 'someone@groovy.op', tier: 'cofounder', department: 'Cutting', empId: 'M', isOwner: false });
+  s.ok('a Co-founder title on a non-owner is lowered, no pay', sc.kind === 'dept' && !sc.canSeePayroll);
+  sc = D.decideScope({ email: 'arfat@groovy.op', tier: 'head', department: 'Quality Check', empId: 'X1', employees: emps });
+  s.ok('head with nobody below: own department only', sc.kind === 'dept' && sc.departments[0] === 'quality check' && sc.basis === 'department' && !sc.canSeePayroll && !sc.canSeeLoans);
+  sc = D.decideScope({ email: 'h@groovy.op', tier: 'head', department: 'Quality Check', empId: 'H', employees: emps });
+  s.ok('head with reportsTo below: that branch', sc.kind === 'dept' && sc.basis === 'branch' && JSON.stringify(sc.empIds.sort()) === JSON.stringify(['H', 'Q']) && sc.departments.length === 0);
+  s.ok('branch scope keeps other departments out', D.inScope(sc, { id: 'Q', department: 'x' }) && !D.inScope(sc, { id: 'F', department: 'Quality Check' }));
+  sc = D.decideScope({ email: 'l@groovy.op', tier: 'lead', department: 'Cutting', empId: 'K', employees: emps });
+  s.ok('team lead: department; sees own dept, not others', D.inScope(sc, { id: 'z', department: ' CUTTING ' }) && !D.inScope(sc, { id: 'z', department: 'Store Room' }));
+  sc = D.decideScope({ email: 's@groovy.op', tier: 'staff', department: 'Cutting', empId: 'S1' });
+  s.ok('staff: self only', sc.kind === 'self' && sc.empIds.join() === 'S1' && D.inScope(sc, { id: 'S1' }) && !D.inScope(sc, { id: 'S2', department: 'Cutting' }));
+  sc = D.decideScope({ email: 's@groovy.op', tier: 'senior', department: 'Cutting', empId: 'S1' });
+  s.ok('senior is self scope, staff template', sc.kind === 'self' && sc.template === 'staff');
+  sc = D.decideScope({ email: 's@groovy.op', tier: 'helper', department: 'Cutting', empId: 'S1' });
+  s.eq('helper template', sc.template, 'helper');
+
+  s.section('fails closed');
+  [undefined, null, 'x', 5, [], {}, { tier: 'head' }, { empId: 'A', tier: 'bogus' }, { empId: 7, tier: 'head', department: 'X' },
+    { empId: 'A', tier: 'head' }, { empId: 'A', tier: 'head', department: '   ' }, { empId: 'A', tier: 'om', isOm: 'true' }, { empId: 'A', tier: 'cofounder', isOwner: 'yes' }]
+    .forEach((inp, i) => {
+      const r = D.decideScope(inp);
+      s.ok('input #' + i + ' -> not wider than self/department, no pay', (r.kind === 'self' || (r.kind === 'dept' && inp && inp.tier !== 'x')) && !r.canSeePayroll && !r.canSeeLoans && r.kind !== 'all' && r.kind !== 'ops');
+    });
+  s.ok('no empId and no department: self with nothing in it', D.decideScope({ tier: 'head' }).empIds.length === 0);
+  s.eq('a truthy non-true isOwner is not an owner', D.decideScope({ empId: 'A', tier: 'staff', isOwner: 1 }).kind, 'self');
+  s.ok('inScope on junk is false', !D.inScope(null, {}) && !D.inScope({ kind: 'all' }, null));
+
+  s.section('allow-list shaping');
+  const raw = {
+    scope: { kind: 'dept', template: 'head', department: 'QC', tier: 'head', secret: 'x' }, generatedAt: 'now', basicSalary: 9, cnic: '1',
+    me: { id: 'a', name: 'n', department: 'd', designation: 'x', cnic: '42101', phone: '03' },
+    attendance: { day: '2026-12-27', total: 1, in: 1, out: 0, notIn: 0, people: [{ id: 'a', name: 'n', state: 'in', salary: 5, bankAccount: 'PK' }], extra: { deep: 1 } },
+    requests: { attendance: { count: 2, secret: 1 }, shift: { count: 0 }, leave: { count: 1 } }, announcements: [{ id: '1', title: 't', body: 'b', author: 'x' }],
+    payroll: { unavailable: true }, loans: { advances: { count: 3 } }, hiring: { open: 1 }, tiles: { orderHolds: { count: 1 } }, __proto__x: 1
+  };
+  const walk = (o, fn) => { if (o && typeof o === 'object') Object.keys(o).forEach((k) => { fn(k); walk(o[k], fn); }); };
+  const keysOf = (o) => { const a = []; walk(o, (k) => a.push(k)); return a; };
+  ['owner', 'ops', 'head', 'lead', 'staff', 'helper', 'self', 'nonsense', undefined].forEach((tpl) => {
+    [{}, { canSeePayroll: true }, { canSeeLoans: true }, { canSeePayroll: true, canSeeLoans: true }, undefined].forEach((caps, ci) => {
+      const out = D.shape(tpl, raw, caps);
+      const ks = keysOf(out);
+      const bad = ['secret', 'basicSalary', 'cnic', 'phone', 'salary', 'bankAccount', 'author', 'extra', 'deep', '__proto__x'].filter((k) => ks.includes(k));
+      s.ok('template ' + tpl + ' caps#' + ci + ': no unlisted field survives', bad.length === 0, bad.join());
+      const wantPay = (tpl === 'owner' || tpl === 'ops') && caps && caps.canSeePayroll === true;
+      const wantLoan = (tpl === 'owner' || tpl === 'ops') && caps && caps.canSeeLoans === true;
+      s.ok('template ' + tpl + ' caps#' + ci + ': payroll/loans only for owner/ops with the cap', ('payroll' in out) === !!wantPay && ('loans' in out) === !!wantLoan);
+    });
+  });
+  s.ok('staff shape has no colleague people list or hiring', !('people' in (D.shape('staff', raw, {}).attendance || {})) && !('hiring' in D.shape('staff', raw, {})) && !('tiles' in D.shape('staff', raw, {})));
+  s.ok('head shape has no hiring, tiles, loans, payroll even with caps', !['hiring', 'tiles', 'loans', 'payroll'].some((k) => k in D.shape('head', raw, { canSeePayroll: true, canSeeLoans: true })));
+  s.ok('nested objects where a leaf is expected are dropped', D.shape('head', { scope: { kind: { a: 1 }, tier: 'head' } }).scope.kind === undefined);
+  s.ok('shape of junk is {}', JSON.stringify(D.shape('head', null)) === '{}' && JSON.stringify(D.shape('head', 'x')) === '{}');
+  return s;
+};

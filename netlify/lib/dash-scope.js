@@ -1,0 +1,214 @@
+// ── Role dashboard: who sees what (Dec 2026) ─────────────────────────────
+// Pure rules for netlify/functions/dash-summary.js: no Firebase, no I/O, so node tests cover every case.
+// Scope = f(email-based system role, designation tier, department, reportsTo branch). Never decided by a name typed here
+// and never by anything the request says. Every doubt falls to the SMALLER scope ("self").
+// Docs: docs/claude/dashboard-scope.md.
+'use strict';
+const { OWNER_EMAILS } = require('./signup-core.js');   // afnan@ and ammar@groovy.op, the repo's one owner list
+
+// Mustafa: the one non-owner who prepares payroll and approves loans. Mirrors isHrmExcuser() in firestore.rules
+// (afnan, ammar, mustafa); tests/dash-scope.test.js compares this list with that rule so the two cannot drift.
+const OM_EMAILS = ['mustafa@groovy.op'];
+const PAY_EMAILS = OWNER_EMAILS.concat(OM_EMAILS);
+
+const lc = (v) => String(v == null ? '' : v).trim().toLowerCase();
+const isOwnerEmail = (email) => OWNER_EMAILS.indexOf(lc(email)) >= 0;
+const isOmEmail = (email) => OM_EMAILS.indexOf(lc(email)) >= 0;
+const isPayEmail = (email) => PAY_EMAILS.indexOf(lc(email)) >= 0;
+
+// ── designation text -> tier ─────────────────────────────────────────────
+// The approved ladder (17 Dec 2026). Tier keys: cofounder, om, head, lead, senior, staff, helper.
+// Phrases are matched on whole words, first hit in this order wins. The HRM titles come from hrm/hierarchy/people-table.md.
+// Unknown text, and any generic "manager" not listed here, is STAFF (smallest scope).
+const TIER_PHRASES = [
+  ['cofounder', ['co founder', 'cofounder', 'co-founder']],
+  ['om', ['operations manager', 'operation manager', 'ecom manager', 'ecommerce manager', 'e commerce manager']],
+  ['head', ['department manager', 'dept manager', 'department head', 'dept head', 'stitching manager', 'printing manager',
+    'qc manager', 'quality manager', 'quality check manager', 'store manager']],
+  ['lead', ['team lead', 'team leader', 'csr lead', 'cutting incharge', 'cutting in charge', 'incharge', 'in charge',
+    'fulfillment manager', 'fulfilment manager', 'fulfillment lead', 'fulfilment lead', 'support lead']],
+  ['senior', ['senior staff', 'master cutting', 'cutting master', 'master']],
+  ['helper', ['helper', 'trainee', 'loader', 'office boy', 'apprentice', 'intern']]
+];
+const TIERS = ['cofounder', 'om', 'head', 'lead', 'senior', 'staff', 'helper'];
+
+function normText(s) {
+  return ' ' + String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+}
+function tierFromDesignation(text) {
+  const t = normText(text);
+  if (t.trim() === '') return 'staff';
+  for (const [tier, phrases] of TIER_PHRASES) {
+    for (const p of phrases) if (t.indexOf(normText(p)) >= 0) return tier;
+  }
+  return 'staff';
+}
+
+// ── reportsTo branch ─────────────────────────────────────────────────────
+// employees: {id: {department, reportsTo, username, ...}}. A reportsTo value may be an employee id or a username (the portal
+// resolves both); an id that resolves to nobody is ignored, a cycle is cut, depth is capped.
+const MAX_DEPTH = 8;
+const MAX_NODES = 5000;
+
+function buildIndex(employees) {
+  const byId = Object.create(null), byUser = Object.create(null);
+  if (!employees || typeof employees !== 'object') return { byId, byUser };
+  for (const id of Object.keys(employees)) {
+    byId[id] = employees[id];
+    const u = lc(employees[id] && employees[id].username);
+    if (u && !byUser[u]) byUser[u] = id;
+  }
+  return { byId, byUser };
+}
+function resolveRef(idx, ref) {
+  if (typeof ref !== 'string' || !ref) return null;
+  if (idx.byId[ref]) return ref;
+  return idx.byUser[lc(ref)] || null;
+}
+
+// The person plus everyone below them. [] when empId is unknown. Order: breadth first, the person first.
+function branchOf(empId, employees) {
+  const idx = buildIndex(employees);
+  const root = resolveRef(idx, empId);
+  if (!root) return [];
+  const kids = Object.create(null);
+  for (const id of Object.keys(idx.byId)) {
+    const e = idx.byId[id];
+    const parent = e && resolveRef(idx, e.reportsTo);
+    if (parent && parent !== id) (kids[parent] = kids[parent] || []).push(id);
+  }
+  const seen = new Set([root]);
+  const out = [root];
+  let level = [root];
+  for (let depth = 0; depth < MAX_DEPTH && level.length && out.length < MAX_NODES; depth++) {
+    const next = [];
+    for (const p of level) for (const c of (kids[p] || [])) {
+      if (seen.has(c)) continue;      // a cycle, or a person listed twice
+      seen.add(c); out.push(c); next.push(c);
+    }
+    level = next;
+  }
+  return out;
+}
+
+// ── scope ────────────────────────────────────────────────────────────────
+const SELF = (empId, why) => ({
+  kind: 'self', departments: [], excludeDepartments: [], empIds: empId ? [String(empId)] : [],
+  canSeePayroll: false, canSeeLoans: false, template: 'self', tier: 'staff', basis: why || 'self'
+});
+const deptKey = (d) => lc(d).replace(/\s+/g, ' ');
+const MANAGEMENT_DEPT = 'management';
+
+// {email, tier, department, empId, employees, isOwner, isOm}: isOwner / isOm are the EMAIL-based answers (isOwnerEmail / isOmEmail of the
+// verified caller). The tier comes from the employee record. A cross-check that fails (an Operations Manager title on a non-OM email, a
+// Co-founder title on a non-owner) lowers the person to a department head, never raises them.
+function decideScope(input) {
+  const i = input && typeof input === 'object' ? input : {};
+  const empId = typeof i.empId === 'string' && i.empId ? i.empId : '';
+  const emailOk = isPayEmail(i.email);
+  try {
+    if (i.isOwner === true) {
+      return { kind: 'all', departments: [], excludeDepartments: [], empIds: [], canSeePayroll: emailOk && isOwnerEmail(i.email), canSeeLoans: emailOk && isOwnerEmail(i.email), template: 'owner', tier: 'cofounder', basis: 'owner' };
+    }
+    if (!empId || !TIERS.includes(i.tier)) return SELF(empId, 'no-record');
+    let tier = i.tier;
+    if (tier === 'cofounder') tier = 'head';
+    if (tier === 'om' && i.isOm !== true) tier = 'head';
+    const department = deptKey(i.department);
+    if (tier === 'om') {
+      return { kind: 'ops', departments: [], excludeDepartments: [MANAGEMENT_DEPT], empIds: [empId], canSeePayroll: emailOk && isOmEmail(i.email), canSeeLoans: emailOk && isOmEmail(i.email), template: 'ops', tier: 'om', basis: 'ops' };
+    }
+    if (tier === 'head' || tier === 'lead') {
+      const template = tier === 'head' ? 'head' : 'lead';
+      const branch = branchOf(empId, i.employees);
+      if (branch.length > 1) {   // someone reports to them: the branch, nothing wider
+        return { kind: 'dept', departments: [], excludeDepartments: [], empIds: branch, canSeePayroll: false, canSeeLoans: false, template, tier, basis: 'branch' };
+      }
+      if (!department) return SELF(empId, 'no-department');
+      return { kind: 'dept', departments: [department], excludeDepartments: [], empIds: [empId], canSeePayroll: false, canSeeLoans: false, template, tier, basis: 'department' };
+    }
+    const s = SELF(empId, 'self');
+    s.template = tier === 'helper' ? 'helper' : 'staff';
+    s.tier = tier;
+    return s;
+  } catch (_) {
+    return SELF(empId, 'error');
+  }
+}
+
+// Is this employee inside the scope? (employee: {id, department}). Self-scope sees only itself.
+function inScope(scope, emp) {
+  if (!scope || !emp || typeof emp !== 'object') return false;
+  const id = String(emp.id == null ? '' : emp.id);
+  const dept = deptKey(emp.department);
+  if (scope.kind === 'all') return true;
+  if (scope.kind === 'ops') return dept !== MANAGEMENT_DEPT || scope.empIds.includes(id);
+  if (scope.kind === 'dept') return scope.empIds.includes(id) || (!!dept && scope.departments.includes(dept));
+  return scope.empIds.includes(id);
+}
+
+// ── allow-lists: only these keys can ever be returned ─────────────────────
+// A spec is `true` (a primitive or null), an object {key: spec}, or [spec] (an array of that shape). Everything else is dropped.
+const P = true;
+const SCOPE = { kind: P, template: P, department: P, tier: P };
+const ME = { id: P, name: P, department: P, designation: P };
+const ANN = [{ id: P, title: P, body: P, important: P, pinned: P, createdAt: P, expiresOn: P }];
+const PERSON = { id: P, name: P, department: P, designation: P, state: P, firstIn: P, lastPunch: P };
+const COUNT = { count: P, truncated: P, unavailable: P };
+const UNAVAIL = { unavailable: P };
+const TEAM_ATT = { unavailable: P, day: P, total: P, in: P, out: P, notIn: P, people: [PERSON] };
+const MY_ATT = { unavailable: P, day: P, mine: { state: P, firstIn: P, lastPunch: P } };
+const TEAM_REQ = { unavailable: P, attendance: COUNT, shift: COUNT, leave: COUNT };
+const MY_REQ = { unavailable: P, attendance: COUNT, shift: COUNT, leave: COUNT };
+const HOLDS = { unavailable: P, count: P, latest: [{ order: P, reason: P, expectedDate: P }] };
+const TILES = { orderHolds: HOLDS, ordersLate: UNAVAIL, poStages: UNAVAIL, qc: UNAVAIL, courier: UNAVAIL };
+const HIRING = { unavailable: P, open: P, openings: [{ id: P, title: P, dept: P, vacancies: P }] };
+const LOANS = { unavailable: P, advances: COUNT, loans: COUNT };
+const PAYROLL = UNAVAIL;
+const SELF_SHAPE = { scope: SCOPE, generatedAt: P, me: ME, attendance: MY_ATT, requests: MY_REQ, announcements: ANN };
+const TEAM_SHAPE = { scope: SCOPE, generatedAt: P, me: ME, attendance: TEAM_ATT, requests: TEAM_REQ, announcements: ANN };
+const WIDE_SHAPE = Object.assign({}, TEAM_SHAPE, { hiring: HIRING, tiles: TILES, loans: LOANS, payroll: PAYROLL });
+
+const ALLOW = {
+  owner: WIDE_SHAPE,
+  ops: WIDE_SHAPE,
+  head: TEAM_SHAPE,
+  lead: TEAM_SHAPE,
+  staff: SELF_SHAPE,
+  helper: SELF_SHAPE,
+  self: SELF_SHAPE
+};
+const GATED = { payroll: 'canSeePayroll', loans: 'canSeeLoans' };
+
+function pick(spec, v) {
+  if (spec === true) return v !== null && typeof v === 'object' ? undefined : v;
+  if (Array.isArray(spec)) return Array.isArray(v) ? v.map((x) => pick(spec[0], x)).filter((x) => x !== undefined) : undefined;
+  if (spec && typeof spec === 'object') {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+    const out = {};
+    for (const k of Object.keys(spec)) {
+      if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
+      const x = pick(spec[k], v[k]);
+      if (x !== undefined) out[k] = x;
+    }
+    return out;
+  }
+  return undefined;
+}
+
+// shape(template, raw, caps): the response, built key by key from the template's allow-list. An unknown template is the self shape.
+// payroll and loans additionally need caps.canSeePayroll / caps.canSeeLoans, so a wrong template alone can never show them.
+function shape(template, raw, caps) {
+  const spec = Object.assign({}, ALLOW[template] || ALLOW.self);
+  const c = caps && typeof caps === 'object' ? caps : {};
+  for (const k of Object.keys(GATED)) if (c[GATED[k]] !== true) delete spec[k];
+  return pick(spec, raw) || {};
+}
+
+// The preview roles an owner may ask for: a tier template, never a person.
+const PREVIEW_ROLES = ['owner', 'ops', 'head', 'lead', 'staff', 'helper'];
+
+module.exports = {
+  OM_EMAILS, PAY_EMAILS, TIERS, PREVIEW_ROLES, MAX_DEPTH,
+  isOwnerEmail, isOmEmail, isPayEmail, tierFromDesignation, branchOf, decideScope, inScope, deptKey, shape
+};
