@@ -1297,3 +1297,25 @@
 ### Next
 - Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
+
+# UI kit pilot rehearsal (27 Dec 2026, branch claude/kit-foundations-k7q2)
+
+## Goal
+- One view-only kit screen live for afnan, ammar, mustafa for 48 h. Recommended: Production Ops Overview (`ProdOps:overview`). Plan: project library notes/pilot-release-plan.md.
+
+## Decisions
+- Flag is per screen: `KIT_PILOT_SCREENS` in js/kit-mount.js, key `Screen` or `Screen:view`, only read when a call site passes its key (today only ph-mod-classic.js). `KIT_PILOT_USERS` (all screens) stays empty.
+- No-deploy off-switch: Firestore doc `settings/kit_pilot` `{off:true}` (existing `settings` rule: signed-in read, owner write; no rule change). Unreadable in 4 s = old screen. Device switch: localStorage `grvy_kit_off='1'`. Counters in localStorage `grvy_kit_stats` (`kitStats()`), never sent.
+- Switch and manifest asked together; script added only after "on". `kitWarm()` prefetches the two hashed files for listed people only.
+
+## Files touched
+- js/kit-mount.js, js/ph-mod-classic.js (`_phkFlag(view)`), tests/kit-mount.test.js, tests/kit-prodops.test.js, ui-kit/README.md, sw.js v546, index.html (kit-mount ?v=...kit5).
+
+## Gotchas
+- dev/emulator/firebase.json (array form) makes firebase-tools 13.35.1 ignore the rules file: emulator runs OPEN_RULES. Use a single-object `firestore` with a path inside the config dir.
+- Playwright `context.route` switches the HTTP cache off: no warm-cache timing through the isolation helper.
+- Speed on a throttled phone (CPU 4x, Fast 3G): today 1.47 s, kit cached 1.65 s, kit first open 4.2 s. Pass mark "no slower" NOT met; next lever = per-screen chunks.
+- A hung kit script leaves the content area empty up to KIT_LOAD_MS (11 s) before today's screen.
+
+## Next
+- Ammar approves screen, names, pass mark; Afnan applies netlify.toml kit line + headers + CI job; merge branch; release commit = one line in KIT_PILOT_SCREENS + sw.js bump.
