@@ -1314,6 +1314,7 @@
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
 
 ## Inventory Intel uses the maker's answer "For overselling?" (27 Dec 2026, branch local/oversell, sw v538; NOT pushed)
+- v539: the New PO heading was empty until the form had its lock, so `smoke-axe` failed at random (`empty-heading:po-create`, also on main). It now has its text from the start (`_ponTitle`, js/po-new.js).
 ### Decisions
 - `oversell` missing = today's rules exactly. No = a jump counts only from day 5 (`_SI_PO.realDays`) or the received day. Yes = loads of days 0-7 (`_SI_PO.upDays`) add up to `up`, and only the rest is taken off. Both numbers are our suggestions: ask the owner.
 - Yes without any stock count of the product = taken as up, said as "Not checked". Yes and never seen = still counted, said as "not seen on Shopify yet".
