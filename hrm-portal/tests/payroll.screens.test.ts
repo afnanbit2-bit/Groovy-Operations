@@ -142,6 +142,21 @@ describe('payslip dialog: approve, unapprove and mark paid', () => {
     expect(W(f).filter((c) => c.collection === 'payslips')).toEqual([])
     expect(errors).toEqual([])
   })
+  it('the slip footer is two groups (slip actions, then PDF / Check slip / Close) so it can sit on one row at 520px or drop to two clean rows on a phone', async () => {
+    const f = fx()
+    await boot({ role: 'owner', path: '/payroll?tab=history', adapter: f })
+    await settle()
+    qa('[data-slip]').find((r) => /Hira Siddiqui/.test(r.textContent || '') && /Approved/.test(r.textContent || ''))!.click()
+    await settle()
+    const groups = qa('.mf > .pf-grp')
+    expect(groups.length).toBe(2)
+    expect([...groups[0].querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Unapprove', 'Mark paid'])
+    expect([...groups[1].querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Download PDF', 'Check slip', 'Close'])
+    expect(groups[1].classList.contains('pf-end')).toBe(true)
+    const css = (await import('node:fs')).readFileSync('src/styles/portal.css', 'utf8')
+    expect(css).toMatch(/\.mf:has\(>\.pf-grp\)\{[^}]*justify-content:space-between/)
+    expect(css).toMatch(/\.pf-grp\.pf-end\{[^}]*margin-left:auto/)
+  })
   it('Unapprove sets an approved payslip back to a draft, Approve approves it again', async () => {
     const f = fx()
     await boot({ role: 'owner', path: '/payroll?tab=history', adapter: f })
@@ -174,6 +189,38 @@ describe('payslip dialog: approve, unapprove and mark paid', () => {
     expect(f.peek('payslips', 'monthly_2026-11-01_EMP-0046')!.status).toBe('draft')
     expect(q('[data-testid=bulk-msg]')!.textContent).toMatch(/1 paid\..*has not been checked yet/)
     expect(errors).toEqual([])
+  })
+  // Bulk-run ticks (one rule for Pay selected and Check selected, legacy screen and portal): rows that were processed are unticked, rows that were
+  // skipped stay ticked so the person sees what is left.
+  it('after Pay selected the paid row is unticked and the skipped row stays ticked', async () => {
+    const f = fx()
+    await boot({ role: 'owner', path: '/payroll', adapter: f })
+    await settle()
+    const box = (id: string) => q(`[data-due=${id}] input[type=checkbox]`) as HTMLInputElement
+    await click('[data-testid=select-approved]')
+    expect(box('EMP-0043').checked && box('EMP-0044').checked).toBe(true)
+    await click('[data-testid=pay-selected]')
+    await set('#bp-by', 'Afnan')
+    await click('[data-testid=bulk-go]')
+    expect(f.peek('payslips', 'monthly_2026-11-01_EMP-0044')!.status).toBe('paid')
+    expect(q('[data-testid=pay-selected]')!.textContent).toBe('Pay selected (1)') // only the skipped EMP-0043 is still ticked
+    expect(box('EMP-0043').checked).toBe(true)
+    expect(q('[data-due=EMP-0044]')?.querySelector('input[type=checkbox]') ? box('EMP-0044').checked : false).toBe(false)
+  })
+  it('after Check selected the checked row is unticked', async () => {
+    const f = fx()
+    await boot({ role: 'owner', path: '/payroll', adapter: f })
+    await settle()
+    __setSessionForTest({ status: 'signedIn', uid: 'u-ammar', username: 'ammar', email: 'ammar@groovy.op', name: 'Ammar', title: '', role: 'owner', rawRole: 'owner', empId: null, source: 'claims', dev: false } as never)
+    await settle()
+    const box = (id: string) => q(`[data-due=${id}] input[type=checkbox]`) as HTMLInputElement
+    await click('[data-testid=select-approved]')
+    expect(q('[data-testid=check-selected]')!.textContent).toBe('Check selected (1)') // EMP-0043 only; EMP-0044 is checked already
+    await click('[data-testid=check-selected]')
+    expect(f.peek('payslips', 'monthly_2026-11-01_EMP-0043')).toMatchObject({ checkedBy: 'ammar' })
+    expect(box('EMP-0043').checked).toBe(false) // processed: unticked
+    expect(box('EMP-0044').checked).toBe(true) // not part of the run: left as it was
+    expect(q('[data-testid=check-selected]')!.textContent).toBe('Check selected (0)')
   })
   it('a due person with no payslip opens straight to the slip (or the reason it cannot be computed), with no save-first step and nothing written', async () => {
     const f = fx()

@@ -287,16 +287,19 @@ function startPay() {
       <DraftBar v-if="ps.canView && (state === 'draft' || state === 'approved')" :slip-id="curId" :emp-id="String(s.employeeId)" :period-start="String(s.periodStart)" :input="slipInput" :blocked-why="capBlocked" @approve="approve" @saved="savedAs" @refresh="loadPreview" />
     </div>
     <template #footer>
-      <template v-if="ps.canView">
-        <template v-if="state === 'approved'">
-          <button class="btn" type="button" data-act="unapprove" :disabled="ps.busy || off" :title="offTip" @click="unapprove">Unapprove</button>
-          <button class="btn pri" type="button" data-act="markpaid" :disabled="ps.busy || off || paying || !!gate" :title="gate ? 'Needs a check by Afnan or Ammar first' : offTip" @click="startPay">Mark paid</button>
+      <div class="pf-grp">
+        <template v-if="ps.canView">
+          <template v-if="state === 'approved'">
+            <button class="btn" type="button" data-act="unapprove" :disabled="ps.busy || off" :title="offTip" @click="unapprove">Unapprove</button>
+            <button class="btn pri" type="button" data-act="markpaid" :disabled="ps.busy || off || paying || !!gate" :title="gate ? 'Needs a check by Afnan or Ammar first' : offTip" @click="startPay">Mark paid</button>
+          </template>
         </template>
-      </template>
-      <button class="btn out" type="button" :disabled="printing" title="Opens the print dialog; choose Save as PDF" data-testid="slip-pdf" @click="downloadPdf">Download PDF</button>
-      <span style="flex: 1"></span>
-      <button v-if="ps.canView && state === 'approved' && !checked" class="btn out" type="button" data-act="check" :disabled="ps.busy || off || !!checkWhy" :title="checkWhy || offTip" @click="check">Check slip</button>
-      <button class="btn pri" type="button" data-close @click="emit('close')">Close</button>
+      </div>
+      <div class="pf-grp pf-end">
+        <button class="btn out" type="button" :disabled="printing" title="Opens the print dialog; choose Save as PDF" data-testid="slip-pdf" @click="downloadPdf">Download PDF</button>
+        <button v-if="ps.canView && state === 'approved' && !checked" class="btn out" type="button" data-act="check" :disabled="ps.busy || off || !!checkWhy" :title="checkWhy || offTip" @click="check">Check slip</button>
+        <button class="btn pri" type="button" data-close @click="emit('close')">Close</button>
+      </div>
     </template>
   </Dialog>
   <Dialog v-else title="Payslip" @close="emit('close')">

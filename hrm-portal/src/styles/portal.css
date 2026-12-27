@@ -129,6 +129,11 @@ table.kt{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .mh b{flex:1;font-size:14.5px;font-weight:600;min-width:0}
 .mb{padding:14px;overflow:auto;min-height:0}
 .mf{display:flex;justify-content:flex-end;gap:8px;padding:12px 14px;border-top:1px solid var(--border);flex-wrap:wrap}
+/* Payslip dialog footer: the Unapprove + Mark paid on the left, Download PDF + Check slip + Close on the right. Five buttons fit one row in the 520px dialog (1280 screens); on a 360px phone the right group drops to its own row, right-aligned: two clean rows, no button wraps alone, nothing cut off. */
+.mf:has(>.pf-grp){justify-content:space-between;row-gap:8px}
+.pf-grp{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.pf-grp.pf-end{margin-left:auto;justify-content:flex-end}
+.pf-grp .btn{white-space:nowrap}
 .dscrim{position:absolute;inset:0;background:var(--scrim);display:flex;justify-content:flex-end}
 .sdrawer{background:var(--surface);color:var(--text);border-left:1px solid var(--border);box-shadow:var(--pop-shadow);width:min(440px,100%);height:100%;display:flex;flex-direction:column;animation:drin .18s ease-out}
 @keyframes drin{from{transform:translateX(24px);opacity:.4}to{transform:none;opacity:1}}

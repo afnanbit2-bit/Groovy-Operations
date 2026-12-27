@@ -188,6 +188,50 @@ module.exports=async function(){
     s.ok('the tags are outlined (no background colour of their own), unlike the green/amber chips',/\.pind-tag\{[^}]*background:transparent/.test(css)&&/\.pind-tag-wait\{[^}]*border-style:dashed/.test(css));
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
+  s.section('bulk runs: the toast style follows the outcome (all done = plain, some left = amber warning, nothing done = red), and the ticks follow the run');
+  try{
+    // Rule (one for Pay selected and Check selected, legacy Due tab and portal Due tab): rows that were processed are UNTICKED; rows that were
+    // skipped stay ticked, so the person sees what is left to deal with.
+    const kinds=x=>{const rec=[];x.F.showToast=(m,e)=>{rec.push(e);};return rec;};
+    const bulk=app(Object.assign(W3(),{slips:[AP('e1',CK()),AP('e2'),AP('e3',CK({checkedNet:1}))],session:MANAGER}));
+    let rec=kinds(bulk);
+    await bulk.F.pindPaySelected([{employeeId:'e1'},{employeeId:'e2'}],PAYOPT);
+    s.eq('Pay selected, one paid and one skipped: amber (warn), not red',J(rec),J(['warn']));
+    rec=kinds(bulk);
+    await bulk.F.pindPaySelected([{employeeId:'e2'},{employeeId:'e3'}],PAYOPT);
+    s.eq('Pay selected, none paid: red (error)',J(rec),J([true]));
+    const good=app(Object.assign(W3(),{slips:[AP('e1',CK()),AP('e2',CK())],session:MANAGER}));
+    rec=kinds(good);
+    await good.F.pindPaySelected([{employeeId:'e1'},{employeeId:'e2'}],PAYOPT);
+    s.eq('Pay selected, all paid: plain success',J(rec),J([false]));
+    const ck=app(Object.assign(W3(),{slips:[AP('e1'),AP('e2',{approvedBy:'afnan'}),AP('e3')],session:OWNER}));
+    rec=kinds(ck);
+    await ck.F.pindCheckSelected([{employeeId:'e1'},{employeeId:'e2'}]);
+    s.eq('Check selected, one checked and one skipped: amber (warn)',J(rec),J(['warn']));
+    rec=kinds(ck);
+    await ck.F.pindCheckSelected([{employeeId:'e2'}]);
+    s.eq('Check selected, nothing checked: red',J(rec),J([true]));
+    rec=kinds(ck);
+    await ck.F.pindCheckSelected([{employeeId:'e3'}]);
+    s.eq('Check selected, all checked: plain success',J(rec),J([false]));
+    const css=fs.readFileSync(path.join(__dirname,'..','css','main.css'),'utf8');
+    const sh=fs.readFileSync(path.join(__dirname,'..','js','shared.js'),'utf8');
+    s.ok('showToast knows the "warn" kind and the stylesheet has an amber .toast.warn',/isErr==='warn'\?' warn'/.test(sh)&&/\.toast\.warn\{[^}]*--accent-warning/.test(css));
+
+    // the ticks on the Due tab
+    const u=app(Object.assign(W3(),{slips:[AP('e1'),AP('e2',{approvedBy:'afnan'}),AP('e3')],dom:true,session:OWNER}));
+    const host=u.kit.mk('div');u.kit.body.appendChild(host);
+    await u.F.pindRenderDue(host);
+    const cb=n=>u.kit.all(host,x=>x.tagName==='INPUT'&&x.getAttribute('type')==='checkbox'&&x.getAttribute('aria-label')==='Select '+n)[0];
+    const tickIt=(n,on)=>{const c=cb(n);c.checked=on;u.kit.dispatch(c,'change');};
+    tickIt('Employee A',true);tickIt('Employee B',true);tickIt('Employee C',true);
+    s.eq('three ticked, three to check',[u.kit.find('pind-pay-selected').textContent,u.kit.find('pind-check-selected').textContent].join(' | '),'Pay selected (3) | Check selected (3)');
+    u.kit.click(u.kit.find('pind-check-selected'));
+    for(let i=0;i<40;i++)await new Promise(r=>setImmediate(r));
+    s.eq('Check selected: the two checked rows are unticked, the skipped one (Afnan approved it himself) stays ticked',[!!cb('Employee A').checked,!!cb('Employee B').checked,!!cb('Employee C').checked].join(),'false,true,false');
+    s.eq('...so the buttons count only what is left',u.kit.find('pind-pay-selected').textContent,'Pay selected (1)');
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
   s.section('the files: the gate is in the transaction path, the ?v= and the cache version moved');
   try{
     const src=fs.readFileSync(path.join(__dirname,'..','js','hrm.js'),'utf8');
@@ -195,7 +239,7 @@ module.exports=async function(){
     const ind=fs.readFileSync(path.join(__dirname,'..','js','payroll-individual.js'),'utf8');
     s.ok('no top-level name in payroll-individual.js broke the prefix rule (pindCheck, pindCheckSelected, _pindCanCheck, _pindClearCheck)',/function pindCheck\(|async function pindCheck\(/.test(ind)&&/function pindCheckSelected|async function pindCheckSelected/.test(ind));
     const idx=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
-    s.ok('index.html loads the changed files with a new ?v=',/hrm\.js\?v=20261227paycheck/.test(idx)&&/payroll-individual\.js\?v=20261227paycheck/.test(idx)&&/payslip-screen\.js\?v=20261227paycheck/.test(idx)&&/main\.css\?v=20261227paycheck/.test(idx));
+    s.ok('index.html loads the changed files with a new ?v=',/hrm\.js\?v=20261227paycheck/.test(idx)&&/payroll-individual\.js\?v=20261227paycheck2/.test(idx)&&/payslip-screen\.js\?v=20261227paycheck/.test(idx)&&/main\.css\?v=20261227paycheck/.test(idx));
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   return s;

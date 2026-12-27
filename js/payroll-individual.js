@@ -62,7 +62,9 @@ function _pindFail(e){
 function _pindCanManage(){return typeof _canManagePayslips==='function'&&!!_canManagePayslips();}
 function _pindCanView(){return typeof _canViewPayroll==='function'&&!!_canViewPayroll();}
 function _pindOffline(){return typeof navigator!=='undefined'&&!!navigator&&navigator.onLine===false;}
-function _pindToast(m,err){if(typeof showToast==='function')showToast(m,!!err);}
+function _pindToast(m,err){if(typeof showToast==='function')showToast(m,err==='warn'?'warn':!!err);}
+// Toast style of a bulk run: nothing done = error (red), some done and some left = warning (amber, like the pind-banner-warn banner), all done = plain.
+function _pindBulkKind(done,left,noted){return done===0&&left>0?'err':(left>0||noted>0?'warn':'');}
 async function _pindLog(action,detail){try{if(typeof logActivity==='function')await logActivity(action,detail);}catch(_e){}}
 function _pindPol(){
   const src=(typeof hrmPolicies!=='undefined'&&hrmPolicies)?hrmPolicies:(typeof HRM_DEFAULT_POLICIES!=='undefined'?HRM_DEFAULT_POLICIES:{});
@@ -754,7 +756,7 @@ async function pindCheckSelected(rows){
     const left=out.skipped.concat(out.failed);
     if(left.length)parts.push(left.length+' skipped: '+left.map(x=>x.name+' ('+(x.reason||x.message||x.code)+')').join('; '));
     out.message=parts.join(' · ');
-    _pindToast(out.message,left.length>0);
+    _pindToast(out.message,_pindBulkKind(out.checked.length,left.length,0));
     return out;
   }catch(e){return Object.assign(_pindFail(e),{checked:[],skipped:[],failed:[]});}
 }
@@ -793,7 +795,7 @@ async function pindPaySelected(rows,opts){
     const noted=out.paid.filter(x=>x.notes&&x.notes.length);
     if(noted.length)parts.push('paid, but check: '+noted.map(x=>x.name+' ('+x.notes.join('; ')+')').join('; '));
     out.message=parts.join(' · ');
-    _pindToast(out.message,left.length>0||noted.length>0);
+    _pindToast(out.message,_pindBulkKind(out.paid.length,left.length,noted.length));
     return out;
   }catch(e){return Object.assign(_pindFail(e),{paid:[],skipped:[],failed:[]});}
 }
@@ -985,7 +987,9 @@ async function pindRenderDue(host){
     const chosen=vis.filter(r=>_pindSel.has(r.emp._id)&&needsCheck(r));
     if(!chosen.length)return;
     checkBtn.setAttribute('disabled','disabled');
-    await pindCheckSelected(chosen.map(r=>({employeeId:r.emp._id})));
+    const res=await pindCheckSelected(chosen.map(r=>({employeeId:r.emp._id})));
+    // untick what was checked; the skipped ones stay ticked so the person sees what is left (same rule as Pay selected)
+    if(res&&res.checked)res.checked.forEach(x=>_pindSel.delete(x.employeeId));
     _pindRepaint();
   });
   paint();
@@ -1011,7 +1015,7 @@ function _pindOpenPayForm(form,rows){
     go.setAttribute('disabled','disabled');msg.textContent='Paying…';
     const res=await pindPaySelected(chosen.map(r=>({employeeId:r.emp._id})),{paidOn:chk.paidOn,handedOverBy:chk.handedOverBy});
     if(!res.ok){msg.textContent=res.message||'Could not pay.';go.removeAttribute('disabled');return;}
-    res.paid.forEach(x=>_pindSel.delete(x.employeeId));
+    res.paid.forEach(x=>_pindSel.delete(x.employeeId));    // paid rows are unticked; skipped ones stay ticked so the person sees what is left
     _pindRepaint();
     // the result stays on screen after the repaint
     const host=_pindLast&&_pindLast.host;

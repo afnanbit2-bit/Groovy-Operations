@@ -75,6 +75,12 @@ function selectApproved() {
   for (const r of ps.due) if (r.slip && r.state === 'approved') m[r.slip._id] = true
   selected.value = m
 }
+/** After a bulk run: untick the rows that were processed; rows that were skipped stay ticked so the person sees what is left. */
+function untickDone(results: Array<{ id: string; r: { ok: boolean } }>) {
+  const m = { ...selected.value }
+  for (const x of results) if (x.r.ok) delete m[x.id]
+  selected.value = m
+}
 /** Approved payslips in the ticked rows that still need the second check. */
 const checkSel = computed(() => dueSel.value.filter((r) => r.state === 'approved' && !r.slip!.checkedBy))
 async function checkBulk() {
@@ -83,7 +89,7 @@ async function checkBulk() {
   const okN = res.results.filter((x) => x.r.ok).length
   const bad = res.results.filter((x) => !x.r.ok)
   toast(`${okN} checked.${bad.length ? ` ${bad.length} skipped: ${bad.map((b) => `${ps.byId(b.id)?.employeeName || b.id} (${b.r.message})`).join('; ')}` : ''}`)
-  selected.value = {}
+  untickDone(res.results)
 }
 async function payBulk() {
   const ids = dueSel.value.filter((r) => r.state === 'approved').map((r) => r.slip!._id)
@@ -94,7 +100,7 @@ async function payBulk() {
   if (unchecked) toast(`${unchecked} skipped: not checked yet`)
   bulkMsg.value = { ok: !bad.length, text: `${okN} paid.${bad.length ? ' ' + bad.map((b) => `${ps.byId(b.id)?.employeeName || b.id}: ${b.r.message}`).join(' ') : ''}` }
   if (!bad.length) { bulk.value = false; toast(`${okN} payslip${okN === 1 ? '' : 's'} marked paid`) }
-  selected.value = {}
+  untickDone(res.results)
 }
 function exportCsv() {
   const blob = new Blob([registerCsv(regRows.value)], { type: 'text/csv;charset=utf-8' })

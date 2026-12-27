@@ -618,6 +618,7 @@ html.aa-on .topbar{top:30px}
   .btn-sm,.btn-outline,.filter-chip,.dest-chip{min-height:34px}
 }
 .toast.err{background:#dc2626}
+.toast.warn{background:var(--accent-warning);color:#fff}
 /* On a phone the bottom nav (#mob-nav, ~71px) is fixed at the foot of the
    screen, and a toast at 20px painted straight over it (phone sweep, 27
    Sept 2026). It sits above the nav now. */

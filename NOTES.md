@@ -1318,3 +1318,8 @@
 - Files: js/hrm.js (_canCheckPayslips, _payCheckGate, guard in _payMarkPaidTx), js/payroll-individual.js (pindCheck, pindCheckSelected, clear on unapprove/save, Pay selected skip), js/payslip-screen.js, css/main.css (.pind-tag*), index.html ?v=, sw.js v538; portal: stores/payrollWriter.ts, stores/payroll.ts, PayslipDialog.vue, Payroll.vue, data/registry.ts, data/devFixtures.ts, styles/portal.css.
 - Gotcha: portal registry rejects unregistered fields ("field not registered"); the dev owner is afnan, dev manager is mustafa. Rules NOT changed, so the gate is app-side only.
 - Gotcha: older payroll suites run with the gate off (tests/harness.js payCheckGate); new tests turn it on.
+
+## Second check: UI fixes (27 Dec 2026, sw.js v539)
+- Legacy bulk Check/Pay selected: toast kind follows the outcome (all ok plain, partial amber `warn`, none done red); showToast(msg,'warn') + `.toast.warn` (js/shared.js, css/main.css).
+- Bulk ticks (legacy + portal Due tab): processed rows unticked, skipped rows stay ticked. Portal: `untickDone` in views/Payroll.vue.
+- Portal PayslipDialog footer: two groups (`.pf-grp`), one row at 1280, two rows at 360.
