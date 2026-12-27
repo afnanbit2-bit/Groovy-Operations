@@ -16,7 +16,7 @@ npm run typecheck && npm run lint
 - **Off-switch without a deploy.** An owner creates the document `settings/kit_pilot` with `off: true` (Firebase Console; the `settings` collection is already
   readable by every signed-in user and writable by owners only, so there is no new rule and no new write path): every kit screen then draws the old screen on its
   next mount (an answer is reused for 20 s). An absent document, or `off` not true = on. If the document cannot be read within 4 s the old screen is drawn. One
-  device can be switched off with `localStorage.grvy_kit_off = '1'`. Counters (`mounts`, `fallbacks`, `switchedOff`, `lastLoadMs`, `lastFallback`) are kept on the
+  device can be switched off with `localStorage.grvy_kit_off = '1'`. Counters (`mounts`, `fallbacks` = load or render errors, `switchedOff`, `switchUnreadable`, `lastLoadMs`, `lastFallback`) are kept on the
   device in `localStorage.grvy_kit_stats` (read with `kitStats()` in the console) and are never sent anywhere.
 - **CSS isolation.** The old app has global CSS. `scripts/scope-css.mjs` (a PostCSS step) prefixes every selector with `.grvy-kit`,
   flattens Tailwind's `@layer`s (an unlayered old rule beats any layered rule, so the kit wins on scoped specificity instead) and renames

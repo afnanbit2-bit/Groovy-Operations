@@ -136,7 +136,7 @@ function kitLoad() {
 function kitMount(hostEl, screenName, props, fallback, screenKey) {
   let used = false;
   const fall = why => {
-    if (why) { console.warn('[kit] ' + screenName + ': ' + why + '; showing the old screen'); kitCount(why === 'switched off' ? 'switchedOff' : 'fallbacks', why === 'switched off' ? null : { lastFallback: screenName + ': ' + why }); }
+    if (why) { console.warn('[kit] ' + screenName + ': ' + why + '; showing the old screen'); if (why === 'switched off') kitCount('switchedOff'); else if (why === 'off-switch unreadable') kitCount('switchUnreadable', { lastFallback: screenName + ': ' + why }); else kitCount('fallbacks', { lastFallback: screenName + ': ' + why }); }
     if (used) return false;
     used = true;
     try { if (typeof fallback === 'function') fallback(); } catch (e) { console.error('[kit] fallback failed', e); }

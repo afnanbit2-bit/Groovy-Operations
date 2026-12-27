@@ -138,7 +138,7 @@ module.exports = async function () {
   { const w = world({ switchDoc: { off: false, note: 'x' } }); w.api.KIT_PILOT_USERS.push('ammar');
     s.ok('a doc without off:true leaves it on', (await w.api.kitMount(w.host, 'KitCheck', {}, () => {})) === true); }
   { const w = world({ switchFails: true }); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0;
-    s.ok('switch unreadable (denied/offline): old screen, counted as a fallback', (await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++)) === false && fb === 1 && w.api.kitStats().fallbacks === 1); }
+    s.ok('switch unreadable (denied/offline): old screen, counted on its own (not as a load or render error)', (await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++)) === false && fb === 1 && w.api.kitStats().switchUnreadable === 1 && !w.api.kitStats().fallbacks); }
   { const w = world({ switchHangs: true }); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0; const t = Date.now();
     const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
     s.ok('switch read hangs: old screen after about 4 s, never a blank page', r === false && fb === 1 && Date.now() - t < 6000 && Date.now() - t >= 3500); }
