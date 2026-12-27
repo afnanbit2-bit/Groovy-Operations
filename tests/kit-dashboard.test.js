@@ -153,7 +153,7 @@ module.exports = async function () {
     s.ok('index.html loads js/dash-kit.js after js/kit-mount.js', /kit-mount\.js[^\n]*\n<script src="\/js\/dash-kit\.js\?v=/.test(read('index.html')));
     s.ok('sw.js precaches /js/dash-kit.js', /'\/js\/dash-kit\.js'/.test(read('sw.js')));
     const entry = read('ui-kit/src/entry.tsx');
-    s.ok('one SCREENS entry for Dashboard', /import Dashboard from '@\/screens\/Dashboard'/.test(entry) && /FabricInventory, Dashboard \}/.test(entry));
+    s.ok('one SCREENS entry for Dashboard', /import Dashboard from '@\/screens\/Dashboard'/.test(entry) && /SCREENS[^\n]*\bDashboard\b[^\n]*\}/.test(entry) && (entry.match(/\bDashboard\b(?=[ ,}])/g) || []).length >= 2);
     s.ok('the shipped entry and screen never import the fixtures', !/fixtures/.test(entry) && !/fixtures/.test(read('ui-kit/src/screens/Dashboard.tsx')) && !fs.readdirSync(path.join(ROOT, 'ui-kit/src')).some(f => false));
     const files = ['ui-kit/src/screens/Dashboard.tsx', 'ui-kit/src/screens/dashboard/parts.tsx', 'ui-kit/src/screens/dashboard/charts.tsx', 'ui-kit/src/screens/dashboard/hr.tsx', 'ui-kit/src/screens/dashboard/views.tsx', 'ui-kit/src/logic/dashboard.js', 'js/dash-kit.js'];
     s.ok('no write call, no Firestore in the screen, logic or mount file', files.every(f => !/setDoc|addDoc|updateDoc|deleteDoc|fsSet|fsAdd|fsDelete|firebase|method:\s*'(POST|PUT|PATCH|DELETE)'/.test(read(f))));
