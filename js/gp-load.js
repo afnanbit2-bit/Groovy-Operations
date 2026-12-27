@@ -123,6 +123,20 @@ function _gplColAt(k){
   }catch(e){}
   return at;
 }
+/* Can the lists be shown? {state:'ok'|'loading'|'error',names}. loadData() (js/pos.js) says it for most people (_posLoadFailed is a list once it ran). A login it never runs for (store, fulfilment)
+   gets the passes from this file only, so its own reads count. Never "none" before a read finished. */
+function gplPassState(){
+  const ran=typeof _posLoadFailed==='undefined'||Array.isArray(_posLoadFailed);
+  const bad=ran?_gplLoadFailedNames().filter(n=>n==='gatepasses'||n==='returns'):['passes','returns'].filter(k=>_gpl[k].err&&!_gplColAt(k)).map(k=>_GPL_COLS[k]);
+  if(bad.length)return{state:'error',names:bad};
+  return{state:ran||['passes','returns'].every(k=>_gplColAt(k)>0||_gpl[k].fromCache)?'ok':'loading',names:[]};
+}
+/* For another page that shows passes: reads them once when nobody has. A promise, or null when there is nothing to wait for (loaded, or tried less than a minute ago). */
+function gplEnsureLoaded(){
+  if(gplPassState().state==='ok')return null;
+  if(_gpl.busy)return _gpl.busy;
+  return _gpl.lastTry&&Date.now()-_gpl.lastTry<GPL_FRESH_MS?null:gplReload({});
+}
 function gplFreshness(now){
   now=now==null?Date.now():now;
   _gplSeed();

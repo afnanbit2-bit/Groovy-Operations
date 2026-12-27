@@ -90,6 +90,28 @@ module.exports=async function(){
     s.eq('new roll code = RET id + pass id',rollsOf(a)[0].rollCode,'RET-012-GP-010');
   }
 
+  /* ═══ 1b — a lost answer is never a second return ══════════════════════════ */
+  s.section('1b — the save landed but its answer got lost');
+  for(const kind of ['garments','fabric'])for(const how of ['again','fails']){
+    const G=kind==='fabric'?FAB():GARM(),a=app(OWNER(),{passes:[G]}),real=a.ctx.runTransaction;let n=0;
+    a.ctx.runTransaction=async(db,fn)=>{if(n++)return real(db,fn);await real(db,fn);if(how==='again')return real(db,fn);throw new Error('network lost');};   // Firestore runs the callback again, or gives up
+    const r=await rec(a,G.id,20);
+    s.ok(kind+', '+how+': one return, reported as saved with its number',r.ok&&r.id==='RET-012'&&a.fs.keys('returns/').length===1&&store(a,'gatepasses/'+G.id).returnedQty===20&&counter(a)===12,J(r));
+    s.ok('the page follows',a.run('allReturns.length')===1&&a.run('allPasses[0].returnedQty')===20);
+    if(kind==='fabric')s.eq('one roll in stock',rollsOf(a).length,1);
+    n=1;const r2=await rec(a,G.id,20);s.ok('the same amount recorded again on purpose is a second return',r2.ok&&r2.id==='RET-013'&&store(a,'gatepasses/'+G.id).returnedQty===40,J(r2.error||r2.id));
+  }
+  {
+    const a=app(OWNER()),real=a.ctx.runTransaction,read=a.ctx.getDoc;
+    a.ctx.runTransaction=async(db,fn)=>{await real(db,fn);a.ctx.getDoc=async()=>{throw new Error('offline');};throw new Error('network lost');};
+    const r=await rec(a,'GP-004',20);
+    s.ok('it cannot look afterwards: says so, never "nothing was saved"',!r.ok&&r.code==='unsure'&&!/Nothing was saved/.test(r.error),J(r));
+    a.ctx.getDoc=read;
+    a.ctx.runTransaction=async(db,fn)=>{await real(db,fn);throw new Error('network lost');};
+    const v=await op(a,'void','GP-004',{retId:'RET-012',reason:'wrong count'});
+    s.ok('a void whose answer got lost is reported as done',v.ok&&!!store(a,'returns/RET-012').voided&&store(a,'gatepasses/GP-004').returnedQty===0,J(v));
+  }
+
   /* ═══ 2 — RACES: the live data decides, not the page ═══════════════════════ */
   s.section('2 — two returns on one pass');
   {

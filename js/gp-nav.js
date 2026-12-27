@@ -171,6 +171,7 @@ function _gpnPartyName(p) { return (typeof gpcRawName === 'function' ? gpcRawNam
 function _gpnLoadState() {
   // 'loading' | 'error' | 'ok'. Never claims "nothing out" before the read finished (the Store lesson).
   try {
+    if (typeof gplPassState === 'function') return gplPassState();
     const failed = (typeof _gpLoadFailedNames === 'function') ? _gpLoadFailedNames(['gatepasses', 'returns']) : [];
     if (failed.length) return { state: 'error', names: failed };
     if (typeof _posLoadFailed !== 'undefined' && (_posLoadFailed === null || _posLoadFailed === undefined)) return { state: 'loading', names: [] };

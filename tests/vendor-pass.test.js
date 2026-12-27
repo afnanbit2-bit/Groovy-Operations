@@ -124,7 +124,8 @@ module.exports=async function(){
     d.a.ctx.session={uid:'u',u:x.u||'faizan',name:'Faizan',role:'viewer'};
     d.f.put('gatepasses/GP-302',Object.assign(clone(d.f.store.get('gatepasses/GP-302')),{expectReturn:false,returnedQty:100},x.pass));
     d.a.ctx.allPasses.length=0;d.a.ctx.allPasses.push(clone(d.f.store.get('gatepasses/GP-302')));
-    d.make=(q,job,id)=>{d.a.ctx.__q=q||{};d.a.ctx.__j=job||{kind:'sublimation',vendor:'Aqib Sublimation'};return d.a.run("vgpMakeNext('"+(id||'GP-302')+"',__q,__j)");};
+    d.make=(q,job)=>{d.a.ctx.__q=q||{};d.a.ctx.__j=job||{kind:'sublimation',vendor:'Aqib Sublimation'};return d.a.run("vgpMake('PO-120',__j,__q)");};
+    d.set=(id,x)=>{d.f.put('gatepasses/'+id,Object.assign(clone(d.f.store.get('gatepasses/'+id)),x));const m=d.a.ctx.allPasses,i=m.findIndex(p=>p.id===id),v=clone(d.f.store.get('gatepasses/'+id));if(i<0)m.unshift(v);else m[i]=v;};
     d.html=()=>d.a.run('vgpNextHtml(allPasses.find(p=>p.id==="GP-302"))');
     return d;
   };
@@ -153,6 +154,124 @@ module.exports=async function(){
     d=await second({pass:{voided:true,expectReturn:false,returnedQty:0}});
     const again=await d.make({}, {kind:'embroidery',vendor:'Nisa Embroidery'});
     s.ok('a removed pass can be made again, for the same vendor',again.ok&&again.pass.dest==='Nisa Embroidery'&&again.pass.totalUnits===100,J(again));
+  }
+
+  s.section('pieces that come late');
+  {
+    const d=await second({pass:{returnedQty:90,closedShort:true}});
+    const r=await d.make({S:'45',M:'45'});
+    s.ok('90 went on; nothing more is offered',r.ok&&d.html()==='',J(r));
+    d.set('GP-302',{expectReturn:true,closedShort:false,returnedQty:97});
+    s.ok('7 of the missing 10 came: a further pass for the same job, before the first is finished',d.html().includes('7 more pieces came back')&&d.html().includes('Make gate pass for Aqib Sublimation'),d.html());
+    const over=await d.make(),big=await d.make({S:'6',M:'1'}),ok=await d.make({S:'5',M:'2'});
+    s.ok('never more than the 7, and never more of a size than is missing',!over.ok&&/only 7 more came back/.test(over.error)&&/Size S: only 5 can go/.test(big.error)&&ok.ok&&ok.pass.totalUnits===7,J([over,ok]));
+    d.set('GP-302',{expectReturn:false,returnedQty:100});
+    const last=await d.make();
+    s.ok('the last 3 fit the missing sizes exactly, so nothing has to be typed',last.ok&&last.pass.totalUnits===3&&J(last.pass.items)==='[{"size":"M","bundles":[3],"bundleCount":1,"units":3}]',J(last));
+    s.eq('three passes of one job, the first one first',d.a.run("vgpPassesOf(allPOs[0],'sublimation',allPasses).map(p=>p.id).join()+' '+vgpPassOf(allPOs[0],'sublimation',allPasses).id"),'GP-303,GP-304,GP-305 GP-303');
+    s.ok('all gone: refused',!(await d.make()).ok&&d.html()==='');
+  }
+
+  s.section('a lost answer');
+  {
+    // the pass is saved, but the answer never arrives: Firestore runs the callback again, or the call fails
+    for(const how of ['again','fails']){
+      const d=await second(),real=d.a.ctx.runTransaction;let n=0;
+      d.a.ctx.runTransaction=async(db,fn)=>{n++;await real(db,fn);if(how==='again')return real(db,fn);throw new Error('network lost');};
+      const r=await d.make();
+      s.ok(how+': reported as made, once, and put in memory',r.ok&&r.pass.id==='GP-303'&&d.f.keys('gatepasses/').length===3&&d.a.run('allPasses.filter(p=>p.id==="GP-303").length')===1,J([r,n]));
+    }
+    const d=await second(),real=d.a.ctx.runTransaction,read=d.a.ctx.getDocs;
+    d.a.ctx.runTransaction=async(db,fn)=>{await real(db,fn);d.a.ctx.getDocs=async()=>{throw new Error('offline');};throw new Error('network lost');};
+    d.a.ctx.__t=[];const go=()=>d.a.run("vgpMake('PO-120',{kind:'sublimation',vendor:'Aqib Sublimation'},{S:'30',M:'10'},__t)");
+    const r=await go();
+    s.ok('it cannot look either: says so, never "nothing was saved"',!r.ok&&/answer of the server was lost/.test(r.error)&&!/Nothing was saved/.test(r.error),J(r));
+    d.a.ctx.runTransaction=real;d.a.ctx.getDocs=read;const r2=await go();
+    s.ok('the next press of the same form finds it: no second pass although pieces are left',r2.ok&&r2.pass.id==='GP-303'&&d.f.keys('gatepasses/').length===3,J(r2));
+  }
+
+  s.section('window.vgpOpenMake: from any page');
+  {
+    const open=async(o,po)=>{
+      const d=await second(o);
+      d.a.run("globalThis.__sh=[];_gpRetModalShell=function(t,s,b){__sh.push(t+'|'+s+'|'+b);};globalThis.__el={value:''};document.getElementById=function(id){return id==='hrm-modal-back'||id==='vgp-sum'?__el:null;};");
+      if(po)d.f.put('pos/PO-120',Object.assign(clone(d.f.store.get('pos/PO-120')),po));
+      d.open2=()=>d.a.run("window.vgpOpenMake('PO-120',{onDone:function(p){globalThis.__done=p.id;}})");
+      d.last=()=>d.a.run('__sh[__sh.length-1]||""');return d;
+    };
+    let d=await open();let r=await d.open2();
+    s.ok('the next vendor of a PO whose pieces are back',r.ok&&/Gate pass for Aqib Sublimation \(Sublimation\)\|PO-120/.test(d.last())&&d.last().includes('Came back: 100.'),d.last());
+    await d.a.run('window.vgpNextGo()');
+    s.ok('made, said with a print button, and the caller is told',d.f.store.get('gatepasses/GP-303').totalUnits===100&&/GP-303 is made\|100 pieces to Aqib Sublimation/.test(d.last())&&d.a.run('__done')==='GP-303',d.last());
+    r=await d.open2();s.ok('then nothing is left to make',!r.ok&&/Nothing can go out now/.test(r.error),J(r));
+    d=await open({pass:{voided:{by:'afnan'},expectReturn:false},u:'uzaib'});r=await d.open2();
+    s.ok('Kashif: the first job when its pass was removed, with the pieces of the cut and their bundles',r.ok&&d.last().includes('Gate pass for Nisa Embroidery')&&d.last().includes('Not sent yet: 100.'),d.last());
+    d.a.run("window.vgpType(0,'40')");await d.a.run('window.vgpNextGo()');
+    s.eq('what he typed is made',J(d.f.store.get('gatepasses/GP-303').items),J([{size:'S',bundles:[40],bundleCount:1,units:40},{size:'M',bundles:[30,20],bundleCount:2,units:50}]));
+    r=await d.open2();s.ok('the 10 that stayed can go on another pass of the same job',r.ok&&d.last().includes('Not sent yet: 10.')&&!d.last().includes('>M<'),d.last());
+    d=await open({u:'uzaib'});r=await d.open2();
+    s.ok('Kashif may not make the second one, in the window or past it',!r.ok&&!(await d.make()).ok&&!d.f.store.has('gatepasses/GP-303'),J(r));
+    d=await open({u:'abbas'});s.ok('others may not at all',/Only Afnan, Ammar, Mustafa and QC/.test((await d.open2()).error));
+    d=await open();d.f.store.delete('gatepasses/GP-302');r=await d.open2();
+    s.ok('a PO that went live before the vendor passes: its first job',r.ok&&d.last().includes('Nisa Embroidery')&&d.last().includes('100.'),d.last());
+    for(const [n,po,t] of [['cancelled',{poStatus:'cancelled'},/cancelled/],['no outside work',{jobs:[],work:{}},/no outside work/],['not live',{cutQty:{}},/not live yet/],['completed',{currentStage:'completed'},/Nothing can go out/]]){
+      d=await open(null,po);r=await d.open2();s.ok(n+': refused in words',!r.ok&&t.test(r.error),J(r));}
+    d=await open();d.a.ctx.getDocs=async()=>({metadata:{fromCache:true},docs:[]});r=await d.open2();s.ok('offline: refused',!r.ok&&/Could not read PO-120/.test(r.error),J(r));
+  }
+
+  s.section('a change to the first pass after the next one is made');
+  const chain=async(back,sent)=>{
+    const d=await second({pass:{returnedQty:back,returnStatus:back===100?'Complete':'Closed short',closedShort:back<100},u:'faizan'});
+    d.f.put('returns/RET-001',{id:'RET-001',ts:5,gpNum:'GP-302',unit:'pcs',returnedQty:back,cumulative:back,date:'2026-12-14',receivedBy:'Haris'});
+    if(sent){const r=await d.make(sent);if(!r.ok)throw new Error(r.error);}
+    d.a.ctx.session={uid:'u',u:'afnan',name:'Afnan',role:'owner'};
+    d.ret=(k,x)=>{d.a.ctx.__x=Object.assign({retId:'RET-001',reason:'wrong count',date:'2026-12-14',notes:''},x);return d.a.run("_gpReturnOp('"+k+"','GP-302',__x)");};
+    d.edit=(id,x)=>{d.a.ctx.__x=Object.assign({reason:'plan changed'},x);return d.a.run("gpeEdit('"+id+"',__x)");};
+    return d;
+  };
+  {
+    let d=await chain(100,{}),before=J(d.f.dump()),r=await d.ret('void');
+    s.ok('voiding the return is refused and says which pass to remove first',!r.ok&&r.code==='chain'&&/already went on to Aqib Sublimation \(GP-303\)/.test(r.error)&&/Remove GP-303 first/.test(r.error)&&J(d.f.dump())===before,J(r));
+    r=await d.ret('edit',{qty:80});s.ok('lowering it too',!r.ok&&r.code==='chain'&&/only 80 would be back/.test(r.error),J(r));
+    d.f.put('gatepasses/GP-303',Object.assign(clone(d.f.store.get('gatepasses/GP-303')),{voided:{by:'afnan'}}));
+    s.ok('once the later pass is removed it can be voided',(await d.ret('void')).ok);
+    d=await chain(100,{S:'30',M:'30'});r=await d.ret('edit',{qty:60});s.ok('down to what went on is allowed',r.ok,J(r));
+    d=await chain(100,null);
+    const gp3=Object.assign(gp('GP-303','PO-120','Sublimation',{dest:'Aqib Sublimation'}));
+    d.f.st.beforeCommit=()=>{d.f.put('gatepasses/GP-303',gp3);d.f.put('counters/main',Object.assign(clone(d.f.store.get('counters/main')),{gatepasses:303}));};
+    r=await d.ret('void');s.ok('the next pass is made while the void is being saved: seen, refused',!r.ok&&r.code==='chain'&&!d.f.store.get('returns/RET-001').voided,J(r));
+    d=await chain(90,{S:'45',M:'45'});r=await d.a.run("(allPasses.find(p=>p.id==='GP-302').closedShort=true,window.gpReopen('GP-302','found some'))");
+    s.ok('reopening is allowed: the total stays, and late pieces need it',r.ok,J(r));
+  }
+
+  s.section('editing a pass of the chain');
+  {
+    let d=await chain(100,{});
+    let r=await d.edit('GP-303',{fields:{purpose:'Printing'}});s.ok('the job cannot be changed',!r.ok&&r.code==='locked'&&/remove this pass and make it again/.test(r.error),J(r));
+    s.ok('the sheet shows it locked, with the reason',(h=>!h.includes('id="gpe-f-purpose"')&&h.includes('next vendor depends on it')&&h.includes('id="gpe-f-dest"'))(d.a.run('gpeEditHtml(allPasses.find(p=>p.id==="GP-303"),"direct")')));
+    r=await d.edit('GP-302',{fields:{dest:'Other Embroidery'}});
+    s.ok('the vendor can be changed, and the chain holds',r.ok&&d.html()===''&&d.a.run("vgpPassOf(allPOs[0],'embroidery',allPasses).dest")==='Other Embroidery'&&!(await d.make()).ok,J(r));
+    const items=(a,b)=>({items:[{size:'S',bundles:[a],units:a},{size:'M',bundles:[b],units:b}]});
+    r=await d.edit('GP-303',items(51,49));s.ok('a size above what came through is refused',!r.ok&&r.code==='too-many'&&/Size S: 51 is too many/.test(r.error),J(r));
+    r=await d.edit('GP-303',items(40,50));s.ok('fewer is fine',r.ok,J(r));
+    r=await d.edit('GP-303',items(50,50));s.ok('and back up to what came back',r.ok,J(r));
+    d=await chain(90,{S:'45',M:'45'});r=await d.edit('GP-303',items(50,45));s.ok('95 when 90 came back is refused',!r.ok&&/at most 90, because only that many came back/.test(r.error),J(r));
+    d=await ready({live:true});d.a.ctx.session={uid:'u',u:'mustafa',name:'Mustafa',role:'manager'};d.a.ctx.allPasses.push(clone(d.f.store.get('gatepasses/GP-302')));
+    d.a.ctx.__x=Object.assign({reason:'miscount'},items(60,50));r=await d.a.run("gpeEdit('GP-302',__x)");
+    s.ok('the first pass: never above the cut',!r.ok&&/Size S: 60 is too many. This pass can carry at most 50/.test(r.error),J(r));
+    d.a.run("gpnPartyIdFor=x=>x==='New Mill'?'new_mill':'';");d.f.put('gatepasses/GP-302',Object.assign(clone(d.f.store.get('gatepasses/GP-302')),{partyId:'nisa_embroidery'}));
+    d.a.ctx.__x={reason:'other vendor',fields:{dest:'New Mill'}};r=await d.a.run("gpeEdit('GP-302',__x)");
+    s.eq('a new vendor: the pass moves to that vendor\'s page too',d.f.store.get('gatepasses/GP-302').partyId,'new_mill');
+  }
+
+  s.section('the vendor\'s own days');
+  {
+    const d=await second();
+    d.a.run("globalThis._gpp={parties:null,partiesErr:''};globalThis.gppLoad=async()=>{_gpp.parties=[{key:'aqib',name:'Aqib Sublimation',expectedBackDays:7}];};gpnPartyIdFor=()=>_gpp.parties?'aqib':'';_gpnPartySaved=k=>(_gpp.parties||[]).find(x=>x.key===k)||null;gppSettings=()=>({expectedBackDays:21});");
+    const r=await d.make();s.eq('read before the pass is made: 7 days, not 21',r.pass.expectedBack+' '+r.pass.partyId,'2026-12-21 aqib');
+    s.eq('vgpReady says it',J(await d.a.run('vgpReady()')),'{"ok":true,"error":""}');
+    d.a.run("_gpp.parties=null;_gpp.partiesErr='Could not read gp_parties';gppLoad=async()=>{throw new Error('x');}");
+    s.eq('and never rejects',J(await d.a.run('vgpReady()')),'{"ok":false,"error":"Could not read gp_parties"}');
   }
 
   s.section('the PO box of Today\'s Cutting');
@@ -187,6 +306,18 @@ module.exports=async function(){
     s.ok('an empty list is said',a.run("_acctVendorPasses({_id:'v2',name:'New Vendor'})").includes('No gate passes for New Vendor yet.'));
     a.run("_posLoadFailed=['returns']");
     s.ok('passes that did not load are said, never shown as none',!a.run("_acctVendorPasses({_id:'v1',name:'Nisa Embroidery'})").includes('No gate passes')&&a.run("_acctVendorPasses({_id:'v1',name:'Nisa Embroidery'})").includes('Could not read returns'));
+    // the store login: loadData() never runs for it, so nobody else reads the passes
+    const f=require('./gp-fs').makeFs();f.put('gatepasses/GP-301',a.ctx.allPasses[0]);
+    const b=loadApp({files:['js/store.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/gp-load.js','js/gp-nav.js','js/store-accounts.js'],session:{uid:'u',u:'raees',name:'Raees',role:'store'},currentPage:'acct-vendor',globals:Object.assign({},f.api,{allReturns:[],allPasses:[],allGPEditRequests:[],_posLoadFailed:null,_posLoadAt:null,_gpEsc:x=>String(x)})});
+    b.run("globalThis.__n=0;_acctRerender=function(){__n++;};_acctVendorId='v1'");
+    const see=()=>b.run("_acctVendorPasses({_id:'v1',name:'Nisa Embroidery'})");
+    s.ok('Raees: loading at first',see().includes('Loading gate passes'));
+    s.eq('the Gate Pass page says loading too, not "nothing is out"',b.run('_gpnLoadState().state'),'loading');
+    await b.run('gplEnsureLoaded()||_gpl.busy');await new Promise(r=>setTimeout(r,20));
+    s.ok('then his passes show, on both pages',see().includes('GP-301')&&b.run('__n')>0&&b.run('_gpnLoadState().state')==='ok',see());
+    s.ok('and are read once',(see(),see(),f.st.reads.filter(x=>x==='getDocs gatepasses').length===1),J(f.st.reads));
+    b.run("allPasses=[];_gpl.passes.at=_gpl.returns.at=0;_gpl.lastTry=0;_posLoadFailed=null");f.st.offline=true;see();await b.run('_gpl.busy');
+    s.ok('a failed read is said, and not tried again at once',/Could not read gatepasses/.test(see())&&b.run('gplEnsureLoaded()')===null,see());
     const row=a.run("_gppPassRow({id:'GP-301',live:true,date:'2026-12-14',sent:100,unit:'pcs',outstanding:true,expectReturn:true},allPasses[0])");
     s.ok('Parties: a pass row says PO, job and pieces by size',row.includes('PO-120 · Embroidery · S 50, M 50'),row);
   }
