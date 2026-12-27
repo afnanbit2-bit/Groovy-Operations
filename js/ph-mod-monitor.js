@@ -792,7 +792,7 @@ function _phmTileEl(t,host){
   }
   if(t.cap)main.appendChild(E('div','phm-tile-cap',t.cap));
   if(clickable)main.appendChild(E('div','phm-tile-foot',phI18nD('ov.show_pos_foot',{po:_phmPoD(t.rows.length,'po')})));
-  if(clickable)main.addEventListener('click',function(){phmOpenDrawer(host,{title:t.label,rows:t.rows,note:t.cap,sum:t.sum,sumLabel:t.sumLabel,openable:t.id==='attention'},main);});
+  if(clickable)main.addEventListener('click',function(){phmOpenDrawer(host,{title:t.label,rows:t.rows,note:t.cap,sum:t.sum,sumLabel:t.sumLabel},main);});
   box.appendChild(main);
   t.links.forEach(function(l){
     const b=E('button','phm-sublink',phI18nD('ov.sublink',{label:l.label}));b.setAttribute('type','button');

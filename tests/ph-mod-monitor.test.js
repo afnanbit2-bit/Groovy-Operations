@@ -1,4 +1,4 @@
-/* Production Ops ▸ Monitor and Overview (12 Oct 2026): js/ph-mod-monitor.js and its wiring (index.html, sw.js, css/main.css).
+/* Production Ops ▸ Monitor (12 Oct 2026): js/ph-mod-monitor.js and its wiring (index.html, sw.js, css/main.css).
 
    What this drives: the REAL js/ph-core.js + js/ph-data.js + js/ph-ui.js + js/ph-mod-monitor.js over tests/ph-dom.js's small DOM and a fake
    Firestore, with a fifteen-PO fixture (tests/ph-mod-monitor-fixture.js, now = Mon 12 Oct 2026 09:00 PKT) designed so that every number on
@@ -8,7 +8,7 @@
        collection failed says `unavailable — <collection>` and prints no number), missing settings shown as defaults
      · the date range (today / week / month / all / custom), the working-day vs calendar-day delay, the 14-day load against capacity
      · read-only (a recorded-write test and a source scan), XSS (hostile PO names reach the page as text only), the audience (Uzaib sees
-       Overview read-only, a manager sees Monitor, others see nothing), the shell's FAILED status strip kept on Overview
+       a manager sees Monitor, Kashif and the others do not)
    What it does NOT prove: geometry (the harness has no layout; the stylesheet assertions below and tests/smoke-layout.js's "production ops
    — monitor" fragments hold that in real Chromium), the live `pos` collection, or anything on a real screen/phone. Each "break" mutates
    the source and requires the named check to FAIL. */
@@ -93,6 +93,7 @@ function load(src,opts){
   ctx.console={warn(){},log(){},error(){}};
   vm.runInContext(UI,ctx,{filename:'ph-ui.js'});
   vm.runInContext(src,ctx,{filename:'ph-mod-monitor.js'});
+  let _first=false;   // a manager opens the page on the Monitor here, as with a saved #prodops/monitor link
   const T={a,ctx,dom,fk,store,calls,shown,qcdLog,
     R:c=>a.run(c),
     keys:e=>(a.state.listeners.keydown||[]).forEach(f=>f(e)),
@@ -106,7 +107,7 @@ function load(src,opts){
     drawer:()=>dom.byClass(dom.find('ph-panel')||dom.body,'phm-drawer')[0]||null,
     drawerRows:()=>{const d=T.drawer();return d?dom.byClass(d,'phm-row').filter(r=>!/phm-row-empty/.test(r.className)):[];},
     tokenRefreshes:()=>tokenRefreshes,
-    show:async id=>{await ctx.window.showPage(id);await settle();},
+    show:async id=>{if(!_first&&ctx.phCanManage((opts.session||{}).u))vm.runInContext('_phUiTab="monitor"',ctx);_first=true;await ctx.window.showPage(id);await settle();},
     go:async id=>{ctx.phGoTab(id);await settle();},
     btn:(label)=>dom.all(dom.find('ph-panel')||dom.body,n=>n.tagName==='BUTTON'&&n.textContent===label)[0]||null
   };
@@ -228,15 +229,10 @@ async function checks(src,opts){
   await sec(async()=>{
     const T=load(src);
     await T.show('prod-ops');
-    const idsOv=T.tiles().map(n=>n.getAttribute('data-tile'));
-    o['Overview: the six headline tiles, then the attention list']=idsOv.join()==='pipeline,afloat,inProduction,reserved,stuck,attention'&&/Needs attention/.test(T.text(T.panel()));
-    o['Overview: values on screen are the hand-worked ones (10, 1,050, 2,160, 2, 2, 4)']=['10','1,050','2,160','2','2','4'].every((v,i)=>T.dom.byClass(T.tiles()[i],'phm-tile-val')[0].textContent===v);
-    o['Overview: the PO documents are read once for the page (one pos read)']=T.fk.reads.pos===1;
-    o['Overview: the attention list shows at most five rows and the four listed are the hand-worked ones']=T.dom.byClass(T.panel(),'phm-att-row').length===4&&/PO-103/.test(T.text(T.dom.byClass(T.panel(),'phm-att-row')[0]));
-    await T.go('monitor');
+    o['Monitor: the PO documents are read once for the page (one pos read)']=T.fk.reads.pos===1;
     const idsMo=T.tiles().map(n=>n.getAttribute('data-tile'));
     o['Monitor: seven "now" tiles then five "in range" tiles, with the range selector, the stage bars, the attention card and the settings in use']=idsMo.join()==='pipeline,afloat,inProduction,reserved,stuck,capacity,queueDelay,seasons,avgIssue,avgCut,leadTime,cutGap'&&T.dom.byClass(T.panel(),'phm-range').length===1&&T.dom.byClass(T.panel(),'phm-bar-row').length===6&&/Settings in use/.test(T.text(T.panel()))&&/Needs attention/.test(T.text(T.panel()));
-    o['Monitor: switching tab did not read pos again (cached)']=T.fk.reads.pos===1;
+    o['Monitor: switching tab and back did not read pos again (cached)']=(await T.go('reports'),await T.go('monitor'),T.fk.reads.pos===1||T.fk.reads.pos);
     o['Monitor: the default range is this month and it is said, with which tiles it moves']=/Showing: This month \(1 Oct – 12 Oct\)/.test(T.text(T.panel()))&&/"Now" tiles are snapshots/.test(T.text(T.panel()));
     o['Monitor: every tile is labelled Now or In range']=T.tiles().every(n=>/phm-scope/.test(n.children[0].children[0].children[1].className));
     // drawer
@@ -280,22 +276,11 @@ async function checks(src,opts){
     o['Refresh reads pos again (2 reads in all)']=T.fk.reads.pos===2;
     o['read-only: nothing was written through the whole session']=T.fk.writes.length===0;
   });
-  /* ── the shell's FAILED strip is kept on Overview ── */
-  await sec(async()=>{
-    const T=load(src,{db:{fail:{ph_standards:PERM,cutting_masters:()=>new Error('boom: masters')}}});
-    await T.show('prod-ops');
-    const txt=T.text(T.panel());
-    const lineOf=label=>{const l=T.dom.all(T.panel(),n=>/\bph-line\b/.test(n.className)&&n.children[0]&&n.children[0].textContent===label)[0];return l?l.textContent:'';};
-    o['Overview keeps the per-collection status strip: both failed collections read FAILED by name']=/FAILED/.test(lineOf('Consumption standards'))&&/ph_standards/.test(lineOf('Consumption standards'))&&/FAILED/.test(lineOf('Cutting masters'))&&/cutting_masters/.test(lineOf('Cutting masters'));
-    o['Overview strip: the collections that loaded read Loaded, and so does pos, which this tab reads itself']=/Loaded/.test(lineOf('Cutting jobs'))&&/Loaded/.test(lineOf('Purchase orders'))&&/10 records|15 records/.test(lineOf('Purchase orders'));
-    o['Overview strip: a failed collection prints no record count']=!/\d+ records?/.test(lineOf('Consumption standards'));
-    o['unrelated failed collections do not blank the tiles (the PO numbers are still there)']=T.dom.byClass(T.tile('pipeline'),'phm-tile-val')[0].textContent==='10';
-  });
   /* ── pos failed: the tiles say so, Retry recovers and re-reads only pos ── */
   await sec(async()=>{
     const T=load(src,{db:{fail:{pos:PERM},failTimes:2}});    // refused twice (the first read and the one retry behind a token refresh), then fine
     await T.show('prod-ops');
-    o['pos refused: every Overview tile reads "unavailable — pos" and there is no zero']=T.tiles().length===6&&T.tiles().every(n=>T.dom.byClass(n,'phm-tile-val')[0].textContent==='unavailable — pos');
+    o['pos refused: every tile reads "unavailable — pos" and there is no zero']=T.tiles().length===12&&T.tiles().every(n=>T.dom.byClass(n,'phm-tile-val')[0].textContent==='unavailable — pos');
     o['pos refused: the alert card names pos and says permission, and one retry was made behind a token refresh']=/Could not read the purchase orders/.test(T.text(T.panel()))&&/pos: could not be read - permission denied/.test(T.text(T.panel()))&&T.tokenRefreshes()===1&&T.fk.reads.pos===2;
     o['pos refused: the attention card reads unavailable too (not "nothing needs attention")']=/unavailable — pos/.test(T.text(T.dom.byClass(T.panel(),'phm-att')[0]))&&!/Nothing is stuck/.test(T.text(T.panel()));
     const before=T.fk.reads.ph_standards||0;
@@ -360,11 +345,11 @@ async function checks(src,opts){
     o['open PO: showing the buttons opened nothing']=M.ctx.__log.length===0;
     M.dom.click(opens(rows[0])[0]);
     o['open PO: pressing it leaves the Production Ops takeover FIRST, then calls openPODetail with that PO']=J(M.ctx.__log)===J(['leave','open:PO-103']);
-    // the drawer behind the Needs attention tile
+    // the drawer with every attention row
     const D=load(src,{session:USERS.afnan});
     setup(D);
     await D.show('prod-ops');
-    D.dom.click(D.main('attention'));
+    D.R('phmOpenDrawer(document.getElementById("ph-panel"),{title:"Needs attention",rows:phmBuildModel(_phmInputs(_phUiCtx(phResolveTab("monitor")),{})).attention.rows,openable:true},null)');   // what the card's "all of them" button does when there are more than eight
     const dBtns=D.dom.all(D.drawer(),n=>n.getAttribute&&n.getAttribute('data-act')==='open-po');
     o['open PO: the Needs attention drawer rows carry the button too (owner)']=D.drawerRows().length===4&&dBtns.length===4;
     D.dom.click(dBtns[1]);
@@ -378,13 +363,11 @@ async function checks(src,opts){
     const U=load(src,{session:USERS.uzaib});
     setup(U);
     await U.show('prod-ops');
-    // WP10: Kashif's Overview is the short view and he has no Monitor tab, so the attention card is rendered through the Monitor builder directly (what a
+    // Kashif has no Monitor tab, so the attention card is rendered through the Monitor builder directly (what a
     // build that showed it to him would draw): plain text rows, no Open button, because phmCanOpenPO() reads HIS session.
-    await U.R('phmLoadPos(true)');   // he lands on Today's Cutting now, so Monitor's own read of pos has not run
+    await U.R('phmLoadPos(true)');   // he lands on Cutting, so Monitor's own read of pos has not run
     const mon=U.R('(function(){const h=document.createElement("div");_phmRenderMonitor(h,_phUiCtx(PH_TABS.filter(function(t){return t.id==="monitor";})[0]));return h;})()');
     o['open PO: uzaib (Kashif) sees the attention rows as plain text, NO Open button']=U.dom.byClass(mon,'phm-att-row').length===4&&U.dom.all(mon,n=>n.getAttribute&&n.getAttribute('data-act')==='open-po').length===0;
-    U.R('phGoTab("overview")');
-    o['open PO: and his real Overview (the short view) has no attention rows and no Open button at all']=U.dom.byClass(U.panel(),'phm-att-row').length===0&&U.dom.all(U.panel(),n=>n.getAttribute&&n.getAttribute('data-act')==='open-po').length===0;
     o['open PO: phmOpenPO refuses him and calls nothing']=U.R('phmOpenPO("PO-103")')===false&&U.ctx.__log.length===0;
     // no openPODetail in this build: no button, nothing thrown
     const N=load(src,{session:USERS.mustafa});
@@ -396,13 +379,11 @@ async function checks(src,opts){
   await sec(async()=>{
     const U=load(src,{session:USERS.uzaib});
     await U.show('prod-ops');
-    U.R('phGoTab("overview")');await settle(60);   // WP10: he lands on Today's Cutting now; his Overview is the short view (no tiles, no per-page View only chip)
-    o['uzaib: Overview is the SHORT view: a jobs line and one button, no tiles, no per-page View only chip']=U.tiles().length===0&&!/View only/.test(U.text(U.panel()))&&U.dom.byClass(U.panel(),'phm-floor').length===1&&/planned today/.test(U.text(U.panel()));
-    o['uzaib: no button leads to the Monitor (he is not allowed it) and phGoTab refuses it']=!U.btn('Open the Monitor')&&U.R('phGoTab("monitor")')===false;
+    o['uzaib: phGoTab refuses the Monitor']=U.R('phGoTab("monitor")')===false;
     o['uzaib: nothing was written']=U.fk.writes.length===0;
     const M=load(src,{session:USERS.mustafa});
     await M.show('prod-ops');
-    o['a manager (mustafa): Overview has the Open the Monitor button and the Monitor tab opens']=!!M.btn('Open the Monitor')&&(M.dom.click(M.btn('Open the Monitor')),await settle(),M.tiles().length===12);
+    o['a manager (mustafa): the Monitor opens']=M.tiles().length===12;
     const R=load(src,{session:USERS.raees});
     await R.show('prod-ops');
     o['raees (off the audience): no tab content, no PO read at all']=R.tiles().length===0&&!R.fk.reads.pos;
@@ -474,29 +455,8 @@ async function checks(src,opts){
     const AF=vm.runInContext('phqcModel(__a.pos,__a.recon,__a.lots,{now:'+qcfx.NOW+'}).counts',T.ctx);
     o['qc model: agrees with the Afloat tab - its Ready group (ready + short, 5) minus its short count (1) is my ready (4), and its short is my short (1)']=AF.ready===5&&AF.short===1&&AF.ready-AF.short===Q.counts.ready&&AF.short===Q.counts.short;
   });
-  /* ── the Overview card, the Monitor groups, the jump to the QC Department ── */
+  /* ── the Monitor groups, the jump to the QC Department ── */
   await sec(async()=>{
-    const T=load(src,{data:qcfx.dbData()});
-    await T.show('prod-ops');await settle(120);
-    const card=()=>T.dom.all(T.panel(),n=>n.getAttribute&&n.getAttribute('data-card')==='qc')[0]||null;
-    const line=k=>{const c=card();return c?T.dom.all(c,n=>n.getAttribute&&n.getAttribute('data-qc-line')===k)[0]||null:null;};
-    const chip=k=>{const l=line(k);return l?l.children[0].children[1].textContent:null;};
-    o['qc card: a manager\'s Overview has the card, titled QC reconciliation']=!!card()&&/QC reconciliation/.test(T.text(card()));
-    o['qc card: counts - ready 4, short 1, receiving 3, no new lot 3, cut changed 1, closed with a shortfall 1, voided "2 POs · 3 lots"']=chip('ready')==='4'&&chip('short')==='1'&&chip('receiving')==='3'&&chip('idle')==='3'&&chip('drift')==='1'&&chip('closedShort')==='1'&&chip('voided')==='2 POs · 3 lots';
-    o['qc card: every line is a glyph AND a word (the colour is a third cue)']=['ready','short','receiving','idle','drift','closedShort','voided'].every(k=>/^[●✗◐◷△↺] \S/.test(line(k).children[0].children[0].textContent));
-    o['qc card: the data was read once - one read of po_qc_recon and one of po_qc_lots after several repaints']=T.fk.reads.po_qc_recon===1&&T.fk.reads.po_qc_lots===1;
-    o['qc card: Show the POs on the short line opens the list: PO-204 with its worded reason and an Open in QC Department button']=(()=>{
-      const b=T.dom.all(line('short'),n=>n.tagName==='BUTTON'&&n.getAttribute('data-act')==='qc-list')[0];
-      if(!b)return false;T.dom.click(b);
-      const rows=T.drawerRows();
-      return rows.length===1&&/PO-204/.test(T.text(rows[0]))&&/M is 2 short \(allowance 1\)/.test(T.text(rows[0]))&&T.dom.all(rows[0],n=>n.getAttribute&&n.getAttribute('data-act')==='open-qc').length===1&&!T.dom.all(rows[0],n=>n.getAttribute&&n.getAttribute('data-act')==='open-po').length;
-    })();
-    // the jump: the QC Department opens the PO itself (qcdGoPO, stubbed here), the drawer closes
-    const ob=T.dom.all(T.drawer(),n=>n.getAttribute&&n.getAttribute('data-act')==='open-qc')[0];
-    o['qc open: the button is worded "Open PO-204 in QC Department"']=!!ob&&ob.textContent==='Open PO-204 in QC Department';
-    T.dom.click(ob);await settle(20);
-    o['qc open: the drawer closes and the QC Department is asked to open PO-204 (qcdGoPO), the shell stays on the Overview']=!T.drawer()&&T.qcdLog.join()==='PO-204'&&T.R('_phUiTab')==='overview';
-    o['qc open: the Overview still works after the jump']=!!card();
     const N=load(src,{data:qcfx.dbData()});
     await N.show('prod-ops');await settle(100);
     o['qc open: an id that is not a plain PO key is refused']=N.R('phmQcOpen("PO-204/../x")')===false&&N.R('phmQcOpen("")')===false&&N.qcdLog.length===0;
@@ -508,50 +468,31 @@ async function checks(src,opts){
     const M=load(src,{data:qcfx.dbData()});
     await M.show('prod-ops');await settle(100);
     const qcGroups=()=>M.dom.all(M.panel(),n=>/^qc-/.test((n.getAttribute&&n.getAttribute('data-att-group'))||''));
-    const overviewGroups=qcGroups().length;
-    M.R('phGoTab("monitor")');await settle(100);
     const groups=qcGroups();
     const gid=g=>g.getAttribute('data-att-group');
     o['qc monitor: Needs attention gets exactly five QC groups, in this order: short, cut changed, no new lot, closed with a shortfall, voided']=groups.map(gid).join()==='qc-short,qc-drift,qc-idle,qc-closedShort,qc-voided';
-    o['qc monitor: ready and receiving are normal flow and are NOT attention groups; the Overview\'s attention card has no QC groups at all']=!groups.some(g=>/ready|receiving/.test(gid(g)))&&overviewGroups===0;
+    o['qc monitor: ready and receiving are normal flow and are NOT attention groups']=!groups.some(g=>/ready|receiving/.test(gid(g)));
+    {const ob=M.dom.all(groups[0],n=>n.getAttribute&&n.getAttribute('data-act')==='open-qc')[0];M.dom.click(ob);await settle(20);
+      o['qc open: the button asks the QC Department to open PO-204 (qcdGoPO)']=M.qcdLog.join()==='PO-204';}
+    o['qc monitor: one read of each QC collection']=M.fk.reads.po_qc_recon===1&&M.fk.reads.po_qc_lots===1;
     const rowsOf=g=>M.dom.all(g,n=>n.getAttribute&&n.getAttribute('data-qc-po')).map(n=>n.getAttribute('data-qc-po'));
     o['qc monitor: group rows - short PO-204; cut changed PO-210; no new lot PO-207, 206, 218; closed short PO-211; voided PO-201, 204']=groups.length===5&&rowsOf(groups[0]).join()==='PO-204'&&rowsOf(groups[1]).join()==='PO-210'&&rowsOf(groups[2]).join()==='PO-207,PO-206,PO-218'&&rowsOf(groups[3]).join()==='PO-211'&&rowsOf(groups[4]).join()==='PO-201,PO-204';
     o['qc monitor: every QC row has an "Open ... in QC Department" button naming the PO, and no classic Open PO button']=groups.length===5&&M.dom.all(M.panel(),n=>n.getAttribute&&n.getAttribute('data-act')==='open-qc').length===8&&M.dom.all(groups[0],n=>n.getAttribute&&n.getAttribute('data-act')==='open-qc')[0].textContent==='Open PO-204 in QC Department'&&M.dom.all(groups[0],n=>n.getAttribute&&n.getAttribute('data-act')==='open-po').length===0;
     o['qc monitor: the existing attention rows are untouched (the stuck / delayed rows are still there)']=M.dom.all(M.panel(),n=>/phm-att-row/.test(n.className||'')).length>=1;
-    // the Data sources rows
-    const S=T.dom.all(T.panel(),n=>n.getAttribute&&n.getAttribute('data-sources'))[0];
-    o['qc sources: the Overview\'s Data sources lists the two QC collections, loaded']=!!S&&/po_qc_recon/.test(T.text(S))&&/po_qc_lots/.test(T.text(S))&&S.getAttribute('data-sources')==='ok';
   });
   /* ── failed reads on the screen: named, never 0, not re-read in a loop ── */
   await sec(async()=>{
     const BOOM=()=>Object.assign(new Error('boom'),{code:'unavailable'});
     const T=load(src,{data:qcfx.dbData(),db:{fail:{po_qc_lots:BOOM}}});
     await T.show('prod-ops');await settle(120);
-    const card=T.dom.all(T.panel(),n=>n.getAttribute&&n.getAttribute('data-card')==='qc')[0];
-    const line=k=>T.dom.all(card,n=>n.getAttribute&&n.getAttribute('data-qc-line')===k)[0];
-    const chip=k=>line(k).children[0].children[1].textContent;
-    o['qc card failed: lots refused -> the six lists say "unavailable — po_qc_lots", none says 0']=['ready','short','receiving','idle','drift','voided'].every(k=>chip(k)==='unavailable — po_qc_lots');
-    o['qc card failed: closed with a shortfall (needs only po_qc_recon) still counts 1']=chip('closedShort')==='1';
-    o['qc card failed: the card names the failure in an alert and offers Retry the QC reads']=T.dom.all(card,n=>n.getAttribute&&n.getAttribute('role')==='alert'&&/po_qc_lots/.test(n.textContent)).length===1&&!!T.dom.all(card,n=>n.getAttribute&&n.getAttribute('data-act')==='qc-retry')[0];
-    o['qc card failed: no "Show the POs" button on an unavailable line']=T.dom.all(line('ready'),n=>n.tagName==='BUTTON').length===0;
     const r1=T.fk.reads.po_qc_lots;
-    T.ctx.phGoTab('monitor');await settle(60);T.ctx.phGoTab('overview');await settle(60);
-    o['qc card failed: a failed stage is read once, then NOT re-read by repaints (no loop on a persistent refusal)']=r1===1&&T.fk.reads.po_qc_lots===1;
-    o['qc card failed: the Data sources card opens itself and marks po_qc_lots FAILED']=(()=>{const S=T.dom.all(T.panel(),n=>n.getAttribute&&n.getAttribute('data-sources'))[0];return !!S&&S.getAttribute('data-sources')==='failed'&&/po_qc_lots/.test(T.text(S))&&/FAILED/.test(T.text(S));})();
-    T.ctx.phGoTab('monitor');await settle(80);
-    o['qc card failed: Monitor says it too - the unavailable kinds are named, the short group is not drawn empty']=/unavailable — po_qc_lots/.test(T.text(T.panel()))&&T.dom.all(T.panel(),n=>(n.getAttribute&&n.getAttribute('data-att-group'))==='qc-short').length===0;
-    // Retry re-reads only what failed
-    T.ctx.phGoTab('overview');await settle(60);
-    const rb=T.dom.all(T.panel(),n=>n.getAttribute&&n.getAttribute('data-act')==='qc-retry')[0];
-    const rc0=T.fk.reads.po_qc_recon;
-    if(rb)T.dom.click(rb);
-    await settle(80);
-    o['qc card failed: Retry the QC reads re-reads po_qc_lots again and not po_qc_recon']=!!rb&&T.fk.reads.po_qc_lots===2&&T.fk.reads.po_qc_recon===rc0;
+    T.ctx.phGoTab('settings');await settle(60);T.ctx.phGoTab('monitor');await settle(60);
+    o['qc screen failed: a failed stage is read once, then NOT re-read by repaints (no loop on a persistent refusal)']=r1===1&&T.fk.reads.po_qc_lots===1;
+    o['qc screen failed: the unavailable kinds are named, the short group is not drawn empty']=/unavailable — po_qc_lots/.test(T.text(T.panel()))&&T.dom.all(T.panel(),n=>(n.getAttribute&&n.getAttribute('data-att-group'))==='qc-short').length===0;
     // an offline-copy answer is a failure
     const C=load(src,{data:qcfx.dbData(),db:{cachePaths:['po_qc_recon']}});
     await C.show('prod-ops');await settle(120);
-    const cc=C.dom.all(C.panel(),n=>n.getAttribute&&n.getAttribute('data-card')==='qc')[0];
-    o['qc card failed: an answer from the device\'s offline copy is not a read - po_qc_recon is named unavailable (not an empty list)']=!!cc&&/unavailable — po_qc_recon/.test(C.text(cc))&&/offline copy/.test(C.text(cc))&&C.dom.all(cc,n=>n.getAttribute&&n.getAttribute('data-qc-line')==='closedShort')[0].children[0].children[1].textContent==='unavailable — po_qc_recon';
+    o['qc screen failed: an answer from the device\'s offline copy is not a read - po_qc_recon is named unavailable (not an empty list)']=/unavailable — po_qc_recon/.test(C.text(C.panel()));
     // Refresh reads both again
     const F=load(src,{data:qcfx.dbData()});
     await F.show('prod-ops');await settle(120);
@@ -563,12 +504,12 @@ async function checks(src,opts){
   /* ── who sees it: managers only ── */
   await sec(async()=>{
     const U=load(src,{session:USERS.uzaib,data:qcfx.dbData()});
-    await U.show('prod-ops');U.R('phGoTab("overview")');await settle(100);
-    o['qc audience: Kashif (uzaib) - no QC card on his Overview and not one QC collection read']=U.dom.all(U.panel(),n=>n.getAttribute&&n.getAttribute('data-card')==='qc').length===0&&!U.fk.reads.po_qc_recon&&!U.fk.reads.po_qc_lots&&!/QC reconciliation/.test(U.text(U.panel()));
+    await U.show('prod-ops');await settle(100);
+    o['qc audience: Kashif (uzaib) - not one QC collection read']=U.dom.all(U.panel(),n=>n.getAttribute&&n.getAttribute('data-card')==='qc').length===0&&!U.fk.reads.po_qc_recon&&!U.fk.reads.po_qc_lots&&!/QC reconciliation/.test(U.text(U.panel()));
     o['qc audience: Kashif cannot jump (phmQcOpen refuses him) and cannot reach the Monitor']=U.R('phmQcOpen("PO-204")')===false&&U.R('phGoTab("monitor")')===false&&U.qcdLog.length===0;
     const Fz=load(src,{session:USERS.faizan,data:qcfx.dbData()});
     await Fz.show('prod-ops');await settle(100);
-    o['qc audience: Faizan\'s tab list is empty - he has neither Overview nor Monitor, so he gets none of this']=Fz.R('JSON.stringify(phTabsFor("faizan").map(t=>t.id))')==='[]'&&Fz.R('phGoTab("overview")')===false&&Fz.R('phGoTab("monitor")')===false;
+    o['qc audience: Faizan\'s tab list is empty - he has no Monitor, so he gets none of this']=Fz.R('JSON.stringify(phTabsFor("faizan").map(t=>t.id))')==='[]'&&Fz.R('phGoTab("cutting")')===false&&Fz.R('phGoTab("monitor")')===false;
     o['qc audience: Faizan\'s takeover draws no QC card, no Monitor tile and reads nothing from this file (no pos, no QC collection)']=Fz.dom.all(Fz.panel()||Fz.dom.body,n=>n.getAttribute&&(n.getAttribute('data-card')==='qc'||n.getAttribute('data-tile'))).length===0&&!Fz.fk.reads.pos&&!Fz.fk.reads.po_qc_recon&&!Fz.fk.reads.po_qc_lots;
     o['qc audience: phmQcOpen refuses Faizan too (the jump is a manager\'s from the Monitor; his page is the QC Department)']=Fz.R('phmQcOpen("PO-204")')===false&&Fz.qcdLog.length===0;
     const Rs=load(src,{session:USERS.raees,data:qcfx.dbData()});
@@ -582,7 +523,7 @@ async function checks(src,opts){
     X.po_qc_recon.filter(r=>r.poId==='PO-211')[0].overrides[0].reason='<img src=x onerror=alert(1)>';
     X.po_qc_lots.filter(l=>l.status==='void'&&l.poId==='PO-201')[0].voidReason='<script>alert(2)</script>';
     const H=load(src,{data:X});
-    await H.show('prod-ops');H.R('phGoTab("monitor")');await settle(120);
+    await H.show('prod-ops');await settle(120);
     o['qc XSS: a hostile close reason and void reason reach the Monitor as text only (no img, no script element)']=/<img src=x onerror=alert\(1\)>/.test(H.text(H.panel()))&&/<script>alert\(2\)<\/script>/.test(H.text(H.panel()))&&H.dom.all(H.panel(),n=>n.tagName==='IMG'||n.tagName==='SCRIPT').length===0;
     o['qc read-only: nothing was written by any of these runs']=H.fk.writes.length===0&&G.fk.writes.length===0&&U.fk.writes.length===0;
   });
@@ -597,10 +538,10 @@ async function checks(src,opts){
   return o;
 }
 
-const secOf=f=>/^qc (model|failed|pending|truncated):/.test(f)?1:/^qc (card failed|refresh)/.test(f)?3:/^qc (card|open|monitor|sources):/.test(f)?2:/^qc (audience|XSS|read-only)/.test(f)?4:/^qc source/.test(f)?5:0;
+const secOf=f=>/^qc (model|failed|pending|truncated):/.test(f)?1:/^qc (screen failed|refresh)/.test(f)?3:/^qc (open|monitor):/.test(f)?2:/^qc (audience|XSS|read-only)/.test(f)?4:/^qc source/.test(f)?5:0;
 module.exports=async function(){
   const s=suite('ph-mod-monitor');
-  s.section('Monitor and Overview over the real shell');
+  s.section('Monitor over the real shell');
   const keySec={};
   const base=await checks(SRC,{keySecOut:keySec});
   Object.keys(base).forEach(k=>{if(k==='(sections that threw)')return s.ok('no section threw: '+base[k],false);s.ok(k,base[k]===true);});
@@ -614,8 +555,8 @@ module.exports=async function(){
   s.ok('sw.js precaches it after js/ph-ui.js',SW.indexOf("'/js/ph-mod-monitor.js'")>SW.indexOf("'/js/ph-ui.js'")&&SW.indexOf("'/js/ph-ui.js'")>0);
   {
     const T=load(SRC);
-    s.ok('the overview and monitor tabs render with this file\'s functions, and the others are still the shell\'s placeholders',T.R('PH_TABS.filter(t=>t.id==="overview")[0].render===_phmRenderOverview&&PH_TABS.filter(t=>t.id==="monitor")[0].render===_phmRenderMonitor&&PH_TABS.filter(t=>!/^(overview|monitor)$/.test(t.id)).every(t=>t.render!==_phmRenderOverview&&t.render!==_phmRenderMonitor)'));
-    s.ok('the audience is the shell\'s: Overview for all four, Monitor for the three managers only',T.R('JSON.stringify(["afnan","ammar","mustafa","uzaib","raees"].map(u=>phTabsFor(u).filter(t=>t.id==="overview"||t.id==="monitor").map(t=>t.id)))')===JSON.stringify([['overview','monitor'],['overview','monitor'],['overview','monitor'],['overview'],[]]));
+    s.ok('the monitor tab renders with this file\'s function, and no other tab does',T.R('PH_TABS.filter(t=>t.render===_phmRenderMonitor).map(t=>t.id).join()')==='monitor');
+    s.ok('the audience is the shell\'s: Monitor for the three managers only',T.R('["afnan","ammar","mustafa","uzaib","raees"].filter(u=>phTabsFor(u).some(t=>t.id==="monitor")).join()')==='afnan,ammar,mustafa');
     s.ok('the Escape guard is registered once at load',T.R('PH_ESCAPE_GUARDS.indexOf(_phmEscape)>-1&&PH_ESCAPE_GUARDS.filter(f=>f===_phmEscape).length===1'));
   }
 
@@ -654,7 +595,7 @@ module.exports=async function(){
   await brk('Open on the attention rows for everyone',"    if(typeof phmkApply==='function')phmkApply(li,r.fbKey||r.id);\n    if(phmCanOpenPO())li.appendChild(_phmOpenBtn(r));","    if(typeof phmkApply==='function')phmkApply(li,r.fbKey||r.id);\n    li.appendChild(_phmOpenBtn(r));",K('open PO: uzaib (Kashif) sees'));
   await brk('phmOpenPO does not check who',"  if(!phmCanOpenPO()||!/^[A-Za-z0-9_-]{1,60}$/.test(k))return false;","  if(!/^[A-Za-z0-9_-]{1,60}$/.test(k))return false;",K('open PO: phmOpenPO refuses him'));
   await brk('the takeover stays up when a PO opens',"  try{if(typeof _phTkLeave==='function')_phTkLeave();}catch(e){}\n  window.openPODetail(k);","  window.openPODetail(k);",K('open PO: pressing it leaves'));
-  await brk('every drawer gets Open buttons',"openable:t.id==='attention'","openable:true",K('open PO: the other tiles'));
+  await brk('every drawer gets Open buttons',"if(spec.openable&&phmCanOpenPO())","if(phmCanOpenPO())",K('open PO: the other tiles'));
   await brk('the attention rows lose the button',"    if(phmCanOpenPO())li.appendChild(_phmOpenBtn(r));\n    return li;","    return li;",K('open PO: a manager gets an Open button'));
   await brk('the PO key is not validated',"!/^[A-Za-z0-9_-]{1,60}$/.test(k)","false",K('open PO: an id that is not a plain PO key'));
   await brk('pipeline counts every PO (reserved and completed too)','value:_phmN(pl.state===\'ok\'?pl.inProduction.pos:0),sub:cnt','value:_phmN(pl.state===\'ok\'?pl.total:0),sub:cnt',K('pipeline: 10 released'));
@@ -683,8 +624,6 @@ module.exports=async function(){
   await brk('the drawer shows one row too few',"spec.rows.forEach(function(r){\n    const li=E('li','phm-row');","spec.rows.slice(1).forEach(function(r){\n    const li=E('li','phm-row');",K('a tile opens the list of POs behind it').concat(K('every tile on screen')));
   await brk('a PO title written as HTML',"if(r.detail)li.appendChild(E('div','phm-row-detail',r.detail));","if(r.detail)li.appendChild(E('div','phm-row-detail',r.detail));li.children[1].innerHTML=r.title;",K('XSS: the source never'));
   await brk('a write sneaks in',"function phmCloseDrawer(restore){","function phmCloseDrawer(restore){ setDoc(doc(db,'pos','x'),{});",K('read-only: the source calls no Firestore write API'));
-  await brk('the status strip is dropped from Overview',"(ctx.status.stages||[]).forEach(function(r){strip.appendChild(_phmStageLine(r));});","",K('Overview keeps the per-collection'));
-  await brk('the view-only account gets the Monitor button (WP10: and loses the short view that returns before it)',[["if(ctx.canManage)foot.appendChild(_phmBtn('ph-btn',phI18nD('shell.open_monitor')","if(true)foot.appendChild(_phmBtn('ph-btn',phI18nD('shell.open_monitor')"],["  if(!ctx.canManage)return _phmFloorOverview(host,ctx);\n",""]],null,K('uzaib: no button'));
   await brk('a global without the prefix',"function _phmObj(x){","function monObj(x){return x!==null&&typeof x==='object'&&!Array.isArray(x);}\nfunction _phmObj(x){",K('globals: every top-level'));
   await brk('a global that collides with another script',"function _phmObj(x){","function phEl(){return 1;}\nfunction _phmObj(x){",K('globals: none of them'));
   await brk('queue delay reports calendar days as working days',".map(function(j){return j.delayDays;})",".map(function(j){return j.delayCalendarDays;})",K('queue delay'));
@@ -693,7 +632,7 @@ module.exports=async function(){
   await brk('no Retry button on the pos error card',"c.appendChild(_phmBtn('ph-btn ph-btn-primary',phI18nD('shell.retry'),function(){_phmEnsure(ctx,true);ctx.repaint();}));","",K('Retry reads again'));
   await brk('Refresh does not re-read pos',"phmCloseDrawer(false);_phmEnsure(ctx,true);ctx.repaint();","phmCloseDrawer(false);ctx.repaint();",K('Refresh reads pos again'));
   await brk('the po_cut_jobs note is dropped from the attention list',"note:jobsOk?'':phI18nD('ov.jobs_unread_delays')","note:''",K('po_cut_jobs failed: the planned-day reason'));
-  await brk('a view-only user cannot open a list (the tile button is inert)',"if(clickable)main.addEventListener('click',function(){phmOpenDrawer(host,{title:t.label,rows:t.rows,note:t.cap,sum:t.sum,sumLabel:t.sumLabel,openable:t.id==='attention'},main);});","",K('a tile opens the list'));
+  await brk('a view-only user cannot open a list (the tile button is inert)',"if(clickable)main.addEventListener('click',function(){phmOpenDrawer(host,{title:t.label,rows:t.rows,note:t.cap,sum:t.sum,sumLabel:t.sumLabel},main);});","",K('a tile opens the list'));
   await brk('the sum of the list is not shown',"if(spec.sum!==null&&spec.sum!==undefined)panel.appendChild","if(false)panel.appendChild",K('a tile opens the list'));
   /* QC8 breaks: each rule above is undone once in the source and the named checks must fail */
   await brk('QC: a short PO is listed as ready',"if(rec.phase==='ready')Q.lists.ready.push(","if(rec.phase==='ready'||rec.phase==='short')Q.lists.ready.push(",K('qc model: ready =').concat(K('qc model: short =')));
@@ -708,16 +647,14 @@ module.exports=async function(){
   await brk('QC: lots voided long ago are listed',"||!isFinite(l.voidedAt)||now-l.voidedAt>recentMs)return;","||!isFinite(l.voidedAt))return;",K('qc model: voided ='));
   await brk('QC: a live lot is read as a voided one',"if(!_phmObj(l)||l.status!=='void'||","if(!_phmObj(l)||l.status!=='live'||",K('qc model: voided ='));
   await brk('QC: a PO ph-core cannot judge is dropped without a word',"if(!rec.ok){Q.notJudged.push(","if(!rec.ok){0&&Q.notJudged.push(",K('qc model: a PO ph-core cannot judge'));
-  await brk('QC: an unread list counts 0',"if(miss.length){Q.counts[k]=null;","if(miss.length){Q.counts[k]=0;",K('qc failed:').concat(K('qc card failed: lots refused')));
+  await brk('QC: an unread list counts 0',"if(miss.length){Q.counts[k]=null;","if(miss.length){Q.counts[k]=0;",K('qc failed:').concat(K('qc screen failed: lots refused')));
   await brk('QC: the look-back constant drifts from the Afloat tab',"const PHM_QC_RECENT_DAYS=7;","const PHM_QC_RECENT_DAYS=8;",K('qc model: the look-back equals').concat(K('qc model: the two day limits')));
   await brk('QC: ready and receiving become attention groups',"const PHM_QC_ATTENTION=Object.freeze(['short',","const PHM_QC_ATTENTION=Object.freeze(['ready','short',",K('qc monitor: Needs attention gets exactly five'));
   await brk('QC: the jump does not go through the QC Department',"  try{Promise.resolve(qcdGoPO(id)).catch(function(){});}catch(e){}\n","",K('qc open: the drawer closes'));
   await brk('QC: the jump is open to anyone on the audience',"return typeof phCanManage==='function'&&phCanManage(w)===true&&typeof qcdGoPO==='function'","return typeof qcdGoPO==='function'",K('qc audience: phmQcOpen refuses Faizan'));
   await brk('QC: a non-manager context reads the QC stages',"if(!ctx||!ctx.canManage||typeof phLoadStage","if(!ctx||typeof phLoadStage",K('qc audience: _phmQcEnsure on a non-manager'));
   await brk('QC: Refresh does not force the QC stages',"  _phmQcEnsure(ctx,force);\n","  _phmQcEnsure(ctx,false);\n",K('qc refresh: Refresh re-reads'));
-  await brk('QC: Retry re-reads every stage, not only the failed one',"if(typeof phLoadFailed==='function'&&phLoadFailed(s))phLoadStage(s,{force:true})","if(true)phLoadStage(s,{force:true})",K('qc card failed: Retry'));
   await brk('QC: a QC row detail written as HTML',"  li.appendChild(E('div','phm-row-detail',r.detail));\n  if(phmQcCanOpen())","  li.appendChild(E('div','phm-row-detail',r.detail));li.children[1].innerHTML=r.detail;\n  if(phmQcCanOpen())",K('XSS: the source never'));
-  await brk('QC: the card shows to the floor too (the manager guard on the Overview is gone)',"  if(!ctx.canManage)return _phmFloorOverview(host,ctx);\n  _phmEnsure(ctx,false);","  _phmEnsure(ctx,false);",K('uzaib: Overview is the SHORT view').concat(K('qc audience: Kashif (uzaib)')));
   s.ok('breaks run: '+broken,broken>=(process.env.PH_MON_QC_ONLY==='1'?30:60));
   return s;
 };
