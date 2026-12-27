@@ -193,7 +193,7 @@ function applyEdits(base, edits) {
 
 /* Shape of a patch object: {edits:[{old_text,new_text,label?}], transform:[name]}. Returns the normalised patch. */
 const SIZE_CAP = 256000, SIZE_NEAR = 1000;   // compiled bytes: Google's cap ("must be smaller than"); warn when less than SIZE_NEAR is left
-const TRANSFORMS = ['lists', 'diet'];
+const TRANSFORMS = ['lists', 'diet', 'shortnames'];
 function validatePatch(p) {
   const bad = m => { throw new PatchError('BAD_PATCH', m); };
   if (!p || typeof p !== 'object' || Array.isArray(p)) bad('patch must be an object');
