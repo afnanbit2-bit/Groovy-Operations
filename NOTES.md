@@ -1297,3 +1297,18 @@
 ### Next
 - Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
+
+---
+
+# Role dashboard, phase 1 (branch claude/project-thread-v26mw4)
+## Goal
+- dash-summary Netlify function + pure scope logic + tests. No UI, no rules, nothing live.
+## Decisions
+- Scope: owner email = all; OM tier AND mustafa email = ops (not Management dept); head/lead = reportsTo branch if anyone reports to them, else own dept; rest self. Doubt lowers scope.
+- No/inactive employee record (non-owner) = 403. Payroll/loans need email list (= isHrmExcuser) AND owner/OM tier. Payroll amounts not read in P1.
+## Files touched
+- netlify/lib/dash-scope.js, netlify/functions/dash-summary.js, tests/dash-scope.test.js, tests/dash-summary.test.js, docs/claude/dashboard-scope.md, CLAUDE.md (index row).
+## Gotchas
+- Title "CSR" is Staff (Sami is Team Lead in the table, title cannot tell); late list, PO/QC/courier tiles = unavailable.
+## Next
+- Phase 2 kit screen; fill reportsTo; per-department templates.

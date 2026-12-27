@@ -118,5 +118,6 @@ A slimmed code graph of this repo is committed at `code-map/graph.json` (code st
 | Rules publish from GitHub: owner setup (key, Environment) | docs/claude/rules-publish-setup.md | setting up or debugging the publish workflow |
 | Credentials, RTDB rules, Firestore rules publish history | docs/claude/rules-and-credentials.md | publishing rules, secrets, password reset |
 | Firestore rules publishing (patch requests, approval, ledger) | docs/claude/rules-publish-protocol.md, tools/rules/publish/README.md | any change to live Firestore rules |
+| Role dashboard scope, `dash-summary` function | docs/claude/dashboard-scope.md | netlify/functions/dash-summary.js, netlify/lib/dash-scope.js |
 | Monitor page, Diagnostics | docs/claude/monitor-and-diagnostics.md | js/activity.js, js/diagnostics.js |
 | Tests, CI, branch workflow, running locally | docs/claude/testing-and-ci.md | writing/running tests, smoke suites |
