@@ -39,9 +39,15 @@ function kitEnabled(key) {
 }
 
 /* Counters for the pilot (this device only): how many screens mounted, how many fell back and why, the last load time. Read with kitStats(). */
+let _kitLastFall = { k: '', at: 0 };
 function kitCount(field, extra) {
   try {
     if (typeof localStorage === 'undefined') return;
+    if (field === 'fallbacks') {   // a page that repaints while its data loads asks again and again: the same failure inside 3 s is one
+      const k = String(extra && extra.lastFallback || ''), now = Date.now();
+      if (k && _kitLastFall.k === k && now - _kitLastFall.at < 3000) return;
+      _kitLastFall = { k, at: now };
+    }
     const o = JSON.parse(localStorage.getItem(KIT_STATS_KEY) || '{}') || {};
     o[field] = (o[field] || 0) + 1;
     if (extra) Object.keys(extra).forEach(k => { o[k] = extra[k]; });

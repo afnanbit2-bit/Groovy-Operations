@@ -146,6 +146,9 @@ module.exports = async function () {
     s.eq('the answer is reused for a short time: one read for two mounts', w.log.switchReads.length, 1); }
   { const w = world({ scriptFails: true }); w.api.KIT_PILOT_USERS.push('ammar'); await w.api.kitMount(w.host, 'KitCheck', {}, () => {});
     s.ok('a load failure is counted with its screen and reason', w.api.kitStats().fallbacks === 1 && /KitCheck: kit did not load/.test(w.api.kitStats().lastFallback)); }
+  { const w = world({ scriptFails: true }); w.api.KIT_PILOT_USERS.push('ammar');
+    await Promise.all([1, 2, 3].map(() => w.api.kitMount(Object.assign({}, w.host, { attrs: {} }), 'KitCheck', {}, () => {})));
+    s.eq('the same failure asked three times in one repaint burst is counted once', w.api.kitStats().fallbacks, 1); }
   s.ok('counters stay on the device: no fetch or send in the counting code', !/sendBeacon|XMLHttpRequest/.test(src) && (src.match(/fetch\(/g) || []).length === 1);
 
   s.section('4 tokens and scope (source guards; the built CSS is checked by ui-kit scripts/check-scope.mjs)');
