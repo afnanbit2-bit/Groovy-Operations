@@ -42,6 +42,8 @@ const _POS_LOADS=[
 // Which hard reads failed on the last loadData() (null = never loaded) and when it finished. The PO Registry
 // (js/po-registry.js) reads them so a failed pos read draws an error card, never an empty list.
 let _posLoadFailed=null,_posLoadAt=null;
+// The OPTIONAL reads that failed on the last loadData() ({name,err}); the new-look Fabric screens (js/fabric.js) read it so a refused fabric read is an error, never an empty list.
+let _posOptFailed=null;
 function _posIsPermission(e){
   return !!e&&(e.code==='permission-denied'||String(e.message||'').indexOf('permissions')>-1);
 }
@@ -75,6 +77,7 @@ async function loadData(){
     }catch(e){console.warn('[loadData] token refresh failed:',e);}
   }
   _posLoadFailed=failed.filter(f=>!f.job.optional).map(f=>f.job.name);_posLoadAt=Date.now();
+  _posOptFailed=failed.filter(f=>f.job.optional).map(f=>({name:f.job.name,err:f.err}));
   // Whatever loaded is rendered either way — a dashboard showing six of
   // seven datasets beats a dashboard showing zeros.
   if(currentPage&&typeof renderPage==='function')renderPage(currentPage);
