@@ -75,11 +75,23 @@ function selectApproved() {
   for (const r of ps.due) if (r.slip && r.state === 'approved') m[r.slip._id] = true
   selected.value = m
 }
+/** Approved payslips in the ticked rows that still need the second check. */
+const checkSel = computed(() => dueSel.value.filter((r) => r.state === 'approved' && !r.slip!.checkedBy))
+async function checkBulk() {
+  const ids = checkSel.value.map((r) => r.slip!._id)
+  const res = (await ps.checkSelected(ids)) as unknown as { results: Array<{ id: string; r: { ok: boolean; message: string } }> }
+  const okN = res.results.filter((x) => x.r.ok).length
+  const bad = res.results.filter((x) => !x.r.ok)
+  toast(`${okN} checked.${bad.length ? ` ${bad.length} skipped: ${bad.map((b) => `${ps.byId(b.id)?.employeeName || b.id} (${b.r.message})`).join('; ')}` : ''}`)
+  selected.value = {}
+}
 async function payBulk() {
   const ids = dueSel.value.filter((r) => r.state === 'approved').map((r) => r.slip!._id)
   const res = (await ps.paySelected(ids, { paidOn: bulkForm.value.paidOn, handedOverBy: bulkForm.value.by })) as unknown as { results: Array<{ id: string; r: { ok: boolean; message: string } }> }
   const okN = res.results.filter((x) => x.r.ok).length
   const bad = res.results.filter((x) => !x.r.ok)
+  const unchecked = bad.filter((b) => ['not-checked', 'check-stale'].includes((b.r as { code?: string }).code || '')).length
+  if (unchecked) toast(`${unchecked} skipped: not checked yet`)
   bulkMsg.value = { ok: !bad.length, text: `${okN} paid.${bad.length ? ' ' + bad.map((b) => `${ps.byId(b.id)?.employeeName || b.id}: ${b.r.message}`).join(' ') : ''}` }
   if (!bad.length) { bulk.value = false; toast(`${okN} payslip${okN === 1 ? '' : 's'} marked paid`) }
   selected.value = {}
@@ -114,6 +126,7 @@ const stripPct = computed(() => (ps.strip.m ? Math.round((ps.strip.n / ps.strip.
       <template v-if="tab === 'due'">
         <div class="sc-top"><b>{{ ps.due.length }} {{ ps.due.length === 1 ? 'person has' : 'people have' }} pay due.</b><span class="sp" />
           <template v-if="ps.writeOn"><button class="btn out sm" type="button" data-testid="select-approved" @click="selectApproved">Select approved</button>
+            <button v-if="ps.canCheck" class="btn out sm" type="button" data-testid="check-selected" :disabled="!checkSel.length || ps.busy" @click="checkBulk">Check selected ({{ checkSel.length }})</button>
             <button class="btn pri sm" type="button" data-testid="pay-selected" :disabled="!dueSel.length" @click="bulkMsg = null; bulk = true">Pay selected ({{ dueSel.length }})</button></template></div>
         <div class="tw"><table class="kt" style="min-width: 760px">
           <thead><tr><th v-if="ps.writeOn" scope="col" style="width: 40px" /><th scope="col">Person</th><th scope="col">Cycle</th><th scope="col">Period</th><th scope="col">Pay day</th><th scope="col">Payslip</th><th scope="col" /></tr></thead>
@@ -125,7 +138,7 @@ const stripPct = computed(() => (ps.strip.m ? Math.round((ps.strip.n / ps.strip.
               <td>{{ CYCLE_LABEL(r.cycle) }}</td>
               <td>{{ r.label }}</td>
               <td>{{ r.payDay ? whenText(r.payDay) : '-' }}<span v-if="r.days > 0" class="sc-over">overdue {{ r.days }} {{ r.days === 1 ? 'day' : 'days' }}</span></td>
-              <td><span class="pill" :class="chipOf(r.state).theme">{{ chipOf(r.state).label }}</span></td>
+              <td><span class="pill" :class="chipOf(r.state).theme">{{ chipOf(r.state).label }}</span><template v-if="r.slip && r.state === 'approved'"><span v-if="r.slip.checkedBy" class="ck-tag" data-testid="ck-tag">Checked by {{ r.slip.checkedByName || r.slip.checkedBy }}</span><span v-else class="ck-tag wait" data-testid="ck-tag">Waiting for check</span></template></td>
               <td style="text-align: right"><button class="btn out sm" type="button" data-act="open" @click="openDue(r)">Open</button></td>
             </tr>
           </tbody></table></div>

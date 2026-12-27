@@ -757,6 +757,10 @@ function _pslipPaintNet(st,v){
   }else if(st.kind==='approved'&&sl.approvedByName){
     n.appendChild(_pslipEl('div','pslip-paidinfo','Approved by '+sl.approvedByName+(sl.approvedAt?' on '+new Date(sl.approvedAt).toLocaleDateString('en-GB'):'')));
   }
+  if(st.kind==='approved'){      // second check: who checked it, or that it is waiting (plain text, no new colour)
+    const ck=_pslipEl('div','pslip-paidinfo',sl.checkedBy?'Checked by '+(sl.checkedByName||sl.checkedBy)+(sl.checkedAt?' on '+new Date(sl.checkedAt).toLocaleDateString('en-GB'):''):'Waiting for check');
+    ck.id='ps-check-info';n.appendChild(ck);
+  }
 }
 
 // Phase C: an EARLIER period of this person that is not paid yet (a draft or an approved payslip). What an earlier payslip leaves
@@ -825,7 +829,8 @@ function _pslipApplyEnabled(st){
   if(b.approve){b.approve.disabled=st.busy||stale||!st.emp||f.unread||capBad;b.approve.title=capBad?'Type the reason for lifting the cap first.':'';}
   if(b.recalc){b.recalc.disabled=st.busy||!st.emp||capBad;b.recalc.title=capBad?'Type the reason for lifting the cap first.':'';}
   if(b.unapprove)b.unapprove.disabled=st.busy;
-  if(b.markpaid)b.markpaid.disabled=st.busy;
+  if(b.check){const why=_pslipCheckWhy(st);b.check.disabled=st.busy||!!why;b.check.title=why;}
+  if(b.markpaid){const g=st.slip?_payCheckGate(st.slip):null;b.markpaid.disabled=st.busy||!!g;b.markpaid.title=g?'Needs a check by Afnan or Ammar first':'';}
   if(b.print)b.print.disabled=false;
   if(r.paidConfirm)r.paidConfirm.disabled=st.busy;
 }
@@ -966,7 +971,9 @@ function _pslipBuildActions(st){
     }else if(st.kind==='approved'){
       r.btn.unapprove=_pslipBtn('Unapprove','unapprove',false,()=>_pslipUnapprove(st));
       r.btn.markpaid=_pslipBtn('Mark paid','markpaid',true,()=>_pslipOpenPaid(st));
-      a.appendChild(r.btn.unapprove);a.appendChild(r.btn.markpaid);
+      a.appendChild(r.btn.unapprove);
+      if(st.slip&&!st.slip.checkedBy){r.btn.check=_pslipBtn('Check slip','check',false,()=>_pslipCheck(st));a.appendChild(r.btn.check);}
+      a.appendChild(r.btn.markpaid);
     }
   }else if(st.can&&st.kind==='approved'&&!st.outside){
     // the employee record is gone from this page's list: the payment can still be judged by the writer
@@ -1082,6 +1089,17 @@ async function _pslipRefreshAfterChange(st){
 async function _pslipUnapprove(st){
   if(st.busy||st.closed||!st.can||st.kind!=='approved'||!st.slip)return;
   return _pslipRun(st,'pindUnapprove',w=>w(st.slip._id,{expectedRev:Number(st.slip.rev)||0}),'Back to a draft.');
+}
+// Second check: why the Check slip button is off ('' = it may be pressed). Only afnan and ammar check, never the person who approved it.
+function _pslipCheckWhy(st){
+  if(!st.slip||st.slip.checkedBy)return'';
+  if(typeof _canCheckPayslips!=='function'||!_canCheckPayslips())return'Someone else must check this.';
+  if(st.slip.approvedBy&&typeof session!=='undefined'&&session&&st.slip.approvedBy===session.u)return'Someone else must check this.';
+  return'';
+}
+async function _pslipCheck(st){
+  if(st.busy||st.closed||!st.can||st.kind!=='approved'||!st.slip||_pslipCheckWhy(st))return;
+  return _pslipRun(st,'pindCheck',w=>w(st.slip._id,{expectedRev:Number(st.slip.rev)||0,seen:{netPayable:st.slip.netPayable}}),'Checked.');
 }
 async function _pslipConfirmPaid(st){
   if(st.busy||st.closed||!st.can||st.kind!=='approved'||!st.slip)return;

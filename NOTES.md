@@ -1334,3 +1334,9 @@
 - js/shopify.js (`_SI_PO`, `_siPoRow`, `_siPoClean`, `_siPoCalc`, `_siPoList`, `_siPoChipTitle`), js/stock-plan-data.js (`up`), js/stock-plan.js (`_stkpPoSays`), tests/shopify-on-order.test.js, tests/shopify-po-live.test.js, docs/claude/inventory-intel.md.
 ### Gotchas
 - A draft takes no jump, so the upload of a PO that is still a draft can close an older open PO (as before, not changed).
+
+## Second check on payslips (27 Dec 2026, branch claude/project-thread-tup518, sw v538; NOT pushed)
+- Decision (Ammar): Mustafa prepares, Afnan/Ammar checks, Mustafa marks paid. Status gate only; fields checkedBy/ByName/At/Net; statuses unchanged.
+- Files: js/hrm.js (_canCheckPayslips, _payCheckGate, guard in _payMarkPaidTx), js/payroll-individual.js (pindCheck, pindCheckSelected, clear on unapprove/save, Pay selected skip), js/payslip-screen.js, css/main.css (.pind-tag*), index.html ?v=, sw.js v538; portal: stores/payrollWriter.ts, stores/payroll.ts, PayslipDialog.vue, Payroll.vue, data/registry.ts, data/devFixtures.ts, styles/portal.css.
+- Gotcha: portal registry rejects unregistered fields ("field not registered"); the dev owner is afnan, dev manager is mustafa. Rules NOT changed, so the gate is app-side only.
+- Gotcha: older payroll suites run with the gate off (tests/harness.js payCheckGate); new tests turn it on.

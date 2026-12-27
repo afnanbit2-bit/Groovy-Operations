@@ -533,7 +533,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     collection: 'payslips',
     scope: 'own',
     own: null,
-    fields: identity(['absentDeduction', 'actualAbsentDays', 'advanceDeduction', 'approvedAt', 'approvedBy', 'approvedByName', 'attendance', 'basicSalary', 'createdAt', 'createdBy', 'createdVia', 'creditIds', 'cycle', 'dailyRate', 'deductionDetail', 'department', 'designation',
+    fields: identity(['absentDeduction', 'actualAbsentDays', 'advanceDeduction', 'approvedAt', 'approvedBy', 'approvedByName', 'attendance', 'basicSalary', 'checkedAt', 'checkedBy', 'checkedByName', 'checkedNet', 'createdAt', 'createdBy', 'createdVia', 'creditIds', 'cycle', 'dailyRate', 'deductionDetail', 'department', 'designation',
       'earlyAbsentEquivalent', 'earlyLeaves', 'effectiveAbsentDays', 'employeeId', 'employeeName', 'excusesUnread', 'grossSalary', 'id', 'lateAbsentEquivalent', 'lateDays', 'loanDeduction', 'loanVariable', 'manualAdjustments', 'missingOutAbsentEquivalent', 'missingOuts', 'month', 'monthlyBasic',
       'netPayable', 'notes', 'otherDeductions', 'otherNote', 'overtime', 'overtimeMinutes', 'overtimePay', 'overtimeUnread', 'paidBy', 'paidOn', 'paidVia', 'payDay', 'payType', 'paygrade', 'payrollRunId', 'periodEnd', 'periodLabel', 'periodStart', 'pieceAdjustment', 'pieceAliasKey', 'pieceAttention',
       'pieceBasis', 'pieceFlags', 'pieceGross', 'pieceLines', 'piecePassIds', 'pieceUnrated', 'presentDays', 'purchaseIds', 'purchaseRefund', 'purchasingDeduction', 'rev', 'status', 'totalDeductions', 'updatedAt', 'updatedBy', 'workingDays',

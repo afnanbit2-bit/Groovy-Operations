@@ -250,6 +250,17 @@ function _hrmFmtPKR(n){return'PKR '+(Number(n)||0).toLocaleString('en-PK');}
 function _canViewPayroll(){ return session&&(['afnan','ammar','mustafa'].includes(session.u)||(typeof isQaSession==='function'&&isQaSession())); }   // QA harness: view only (17 Dec 2026)
 function _canProcessPayroll(){ return session&&['afnan','ammar'].includes(session.u); }
 function _canManagePayslips(){ return session&&['afnan','ammar','mustafa'].includes(session.u); }
+// Second check on a payslip (January payroll, Ammar's rule): Mustafa prepares and clears, Afnan or Ammar checks in between.
+// ONE place says who may check (the portal mirrors it in stores/payrollWriter.ts, PayEnv.canCheck). A status GATE only: no money is touched.
+function _canCheckPayslips(sess){ const u=sess===undefined?session:sess; return !!u&&['afnan','ammar'].includes(u.u); }
+// Why an APPROVED payslip may not be paid yet (null = fine). Only an approved slip is gated: a paid or legacy slip is never judged here.
+// The check must exist and the net the checker saw must still be the net now (a changed slip is back to a draft and loses its check anyway).
+function _payCheckGate(slip){
+  if(!slip||slip.status!=='approved')return null;
+  if(!slip.checkedBy)return{code:'not-checked',message:'This payslip has not been checked yet. Afnan or Ammar must check it first.',short:'not checked yet'};
+  if(Number(slip.checkedNet)!==Number(slip.netPayable))return{code:'check-stale',message:'The net pay changed after the check. It must be checked again.',short:'net changed since the check'};
+  return null;
+}
 // Session 4 — Advances / Loans / Policy: same view tier as Payroll.
 // Advance approve/reject/mark-paid is _canApproveAdvances (afnan, ammar,
 // mustafa — Afnan's explicit grant, Dec 2026; by username, so Arfat, who
@@ -3497,6 +3508,7 @@ async function _payMarkPaidTx(slipId,opts){
   // may be paid (the individual flow); paidOn = the day the money was handed over (a real YYYY-MM-DD, validated by the caller;
   // default today in Pakistan); handedOverBy = who handed it over (written on the payslip only when given).
   if(opts.requireApproved&&mem.status!=='approved')throw _payMarkErr('not-approved','This payslip is not approved yet. Approve it first.');
+  {const g=_payCheckGate(mem);if(g)throw _payMarkErr(g.code,g.message,g.short);}   // second check: an approved payslip is paid only once checked (also re-judged inside the transaction below)
   // A payslip made one person at a time (createdVia 'individual') is paid only once approved, by whichever path asks (the old
   // "Mark Paid" button, the console, the deprecated batch): the lifecycle must not have a side door (Phase B review B6). A slip
   // with no createdVia (older payslips, batch runs, outside payments) behaves exactly as before.
@@ -3546,6 +3558,7 @@ async function _payMarkPaidTx(slipId,opts){
     if(live.status==='paid')throw _payMarkErr('already-paid','Already paid.');
     if(opts.requireApproved&&live.status!=='approved')throw _payMarkErr('not-approved','This payslip is not approved (any more). Reload the page.');
     if(live.createdVia==='individual'&&live.status!=='approved'&&live.paidExternally!==true)throw _payMarkErr('not-approved','This payslip is not approved (any more). Reload the page.');
+    {const g=_payCheckGate(live);if(g)throw _payMarkErr(g.code,g.message,g.short);}
     if(live.employeeId!==empId)throw _payMarkErr('invalid','This payslip belongs to another employee now. Reload the page.');
     if(opts.skipVariable&&live.loanVariable)throw _payMarkErr('variable','loan installment not entered');
     const eSnap=await tx.get(empRef);

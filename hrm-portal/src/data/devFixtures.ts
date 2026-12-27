@@ -272,10 +272,12 @@ function phase7Slips(employees: Record<string, Record<string, unknown>>): Record
     const ded = adv + loan
     return [id, { ...base, employeeId: emp, employeeName: e.name, designation: e.designation, department: e.department, paygrade: e.paygrade, status, basicSalary: e.basicSalary, monthlyBasic: e.basicSalary, dailyRate: Math.round(e.basicSalary / 26), grossSalary: e.basicSalary, advanceDeduction: adv, loanDeduction: loan, totalDeductions: ded, netPayable: e.basicSalary - ded, ...extra }] as const
   }
-  const by = { approvedBy: 'afnan', approvedByName: 'Imran Sheikh', approvedAt: Date.now() - 3 * 86400000 }
+  // prepared and approved by the manager (mustafa), the way January payroll will go; the second check is by afnan or ammar
+  const by = { approvedBy: 'mustafa', approvedByName: 'Dev Manager', approvedAt: Date.now() - 3 * 86400000 }
+  const checked = (e: readonly [string, { netPayable?: unknown }]): [string, Record<string, unknown>] => [e[0], { ...e[1], checkedBy: 'ammar', checkedByName: 'Ammar', checkedAt: Date.now() - 2 * 86400000, checkedNet: e[1].netPayable }]
   return Object.fromEntries([
     mk('monthly_2026-11-01_EMP-0043', 'EMP-0043', 'approved', 0, 6000, by),
-    mk('monthly_2026-11-01_EMP-0044', 'EMP-0044', 'approved', 1000, 0, by),
+    checked(mk('monthly_2026-11-01_EMP-0044', 'EMP-0044', 'approved', 1000, 0, by)),   // approved AND checked (by ammar); EMP-0043 above is approved and still waiting for its check
     mk('monthly_2026-11-01_EMP-0045', 'EMP-0045', 'paid', 0, 0, { ...by, paidOn: '2026-12-01', paidBy: 'Imran Sheikh', handedOverBy: 'Afnan', paidAt: Date.now() - 2 * 86400000 }),
     mk('monthly_2026-11-01_EMP-0046', 'EMP-0046', 'draft', 0, 0),
     // `?devcap=1`: two slips made by the real engine (js/payroll-core.js, cap on) for a 60,000 gross: a DRAFT over the 50% cap (advance 20,000 + loan due 12,000, loan cut by 2,000 to 30,000; the owner's record carries the same balances so Recalculate and the override reproduce it), and an approved one under it.

@@ -262,6 +262,9 @@ select.inp.kin{padding-right:6px}
   .ed-sws{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 .pill.violet{background:var(--v-bg);color:var(--v-fg)}
+/* second check on a payslip: an outlined tag beside the Approved pill, never a pill colour (green means Paid) */
+.ck-tag{display:inline-flex;align-items:center;height:20px;padding:0 8px;margin-left:6px;border-radius:6px;font-size:12px;font-weight:500;white-space:nowrap;background:transparent;border:1px solid var(--b-fg);color:var(--b-fg)}
+.ck-tag.wait{border-style:dashed;border-color:var(--a-fg);color:var(--a-fg)}
 
 /* My Team fills the whole content area; the chart is absolutely positioned inside it (mock: .orgvp.full) */
 .fillpage{position:absolute;inset:0}
