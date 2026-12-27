@@ -2,9 +2,10 @@
 'use strict';
 /* dev/emulator/hub-live.js: the browser test of Hub phase 1 (LIVE groups and messages) with TWO people signed in at the same time, each in their own browser
    context (Sami and Umair, made-up users), inside the real old-app page, against the Firebase emulators with every outside request blocked.
-   The groups and messages are in the emulator's NAMED database `hub-db` (js/hub-data.js). Note: this emulator enforces rules on the default database only,
-   so the hub-db RULES are proven by tests/hub-data-emulator.js (and tests/rules-emulator-hub-db.js), not here; this test proves the SCREEN.
-   Needs: node dev/emulator/start.js running (or the same emulators) and the kit built (cd ui-kit && npm ci && npm run build).
+   RULES ENFORCED: the hub rules candidate (rules-candidates/hub-db/firestore.hub.rules) is loaded at start (dev/emulator/hub-enforce.js) and the page uses the emulator's
+   DEFAULT database through the emulator-only env.hubDatabase seam, because the emulator applies rules to that database only. Seed data goes in with the emulator's bypass token;
+   everything the two browsers do goes through their real sign-ins, so the rules decide. One step proves it inside the run (refusals are 403, a member's send is accepted).
+   Needs: the emulators on 8080/9099 (node dev/emulator/hub-browser-suites.js starts them) and the kit built (cd ui-kit && npm ci && npm run build).
      node dev/emulator/hub-live.js [--only 1280x800-light] [--shots DIR]
    For 1280x800 and 360x740 (touch), light and dark: type in one browser and see it live in the other; "Sending" then normal; unread badge on the Groups tab
    while on Today; the "new messages" line from the read marker; reactions; photo attach through a FAKE uploader (a tile appears); tab switch Today ->
@@ -15,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const { launch } = require('./isolation');
 const { start } = require('./serve');
+const enforce = require('./hub-enforce');
 const arg = n => { const i = process.argv.indexOf('--' + n); return i > -1 ? process.argv[i + 1] : null; };
 const SHOTS = arg('shots') || '/mnt/project-files/hub-build/proof-data';
 const ONLY = arg('only');
@@ -47,7 +49,8 @@ async function authUser(email, name) {
   if (!j.localId) throw new Error('auth user ' + email);
   return j.localId;
 }
-const HUBDB = 'hub-db';
+const HUBDB = '(default)';   // ENFORCED mode: the hub collections live in the DEFAULT database of the demo- project, where the emulator applies rules (see hub-enforce.js)
+let SEEDLAST = 0;
 let OPS = 'ops', CSR = 'csr';   // fresh group ids for every configuration (the emulator keeps what an earlier run wrote)
 async function seedWorld() {
   const now = Date.now();
@@ -70,6 +73,7 @@ async function seedWorld() {
     last = at;
     await put(HUBDB, 'hub_groups/' + OPS + '/messages', 'seed' + String(i).padStart(3, '0'), { author: i % 3 ? 'umair' : 'sami', text: lines[i % lines.length] + ' (' + (i + 1) + ')', createdAt: at, kind: 'text', attachments: [] });
   }
+  SEEDLAST = last.getTime();
   await put(HUBDB, 'hub_groups/' + OPS + '/reads', 'umair', { lastRead: last });
   await put(HUBDB, 'hub_groups/' + OPS + '/reads', 'sami', { lastRead: last });
   await put(HUBDB, 'hub_groups/' + CSR + '/messages', 'c1', { author: 'sami', text: 'Confirmation calls are done for today', createdAt: new Date(now - 3600000), kind: 'text', attachments: [] });
@@ -104,8 +108,9 @@ async function person(base, user, vp, h, theme) {
   const iso = await launch({ viewport: { width: vp, height: h }, contextOptions: touch ? { hasTouch: true, isMobile: true, deviceScaleFactor: 1 } : { deviceScaleFactor: 1 } });
   await iso.context.addInitScript(t => { try { localStorage.setItem('groovy-theme', t); } catch (e) { /* */ } }, theme);
   const page = await iso.context.newPage();
-  const w = { user, iso, page, errors: [], touch };
+  const w = { user, iso, page, errors: [], touch, denied: [] };
   page.on('pageerror', e => w.errors.push('pageerror: ' + String(e.message).slice(0, 160)));
+  page.on('console', m => { if (/permission-denied|insufficient permissions/i.test(m.text())) w.denied.push(m.type() + ': ' + m.text().slice(0, 140)); });   // a refusal the screen swallowed would show here
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|ERR_|net::|offline/i.test(m.text())) w.errors.push('console: ' + m.text().slice(0, 160)); });
   await page.goto(base + '/?env=emulator', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#l-user', { state: 'visible', timeout: 20000 });
@@ -113,6 +118,7 @@ async function person(base, user, vp, h, theme) {
   await page.waitForFunction(u => typeof session !== 'undefined' && session && session.u === u && !!document.getElementById('main-content'), user, { timeout: 25000 });
   await page.waitForTimeout(1000);
   await page.evaluate(u => { HUB_PILOT_USERS.push(u); KIT_PILOT_USERS.push(u); }, user);
+  await page.evaluate(() => { window.__GV_ENV.hubDatabase = '(default)'; });   // emulator-only seam (js/hub-data.js hubdbOpen), set before the first Hub open
   await page.evaluate(FAKES);
   return w;
 }
@@ -131,7 +137,7 @@ const countMsgs = page => page.evaluate(() => document.querySelectorAll('[data-h
 
 async function run(base, vp, h, theme) {
   cur = { vp: vp + 'x' + h, theme };
-  const tag = vp + 'x' + h + '-' + theme; const phone = vp === 360;
+  const tag = vp + 'x' + h + '-' + theme; const phone = vp === 360; const tagKey = tag.replace(/[^a-z0-9]/g, '');
   await seedWorld();
   const S = await person(base, 'sami', vp, h, theme);
   const U = await person(base, 'umair', vp, h, theme);
@@ -143,6 +149,12 @@ async function run(base, vp, h, theme) {
       await until(() => U.page.evaluate(() => document.querySelectorAll('[data-group]').length === 1), 5000, 'Umair has 1 group');
       const r = await S.page.evaluate(() => Array.from(document.querySelectorAll('[data-group]')).map(e => e.dataset.group));
       expect(r.join() === CSR + ',' + OPS, r.join()); await tab(S, 'today'); await tab(U, 'today');
+    });
+    await step('RULES ARE ENFORCED in this run (from the page, real sign-ins): unsigned and non-member reads/writes are refused (403), posting as somebody else is refused, a member cannot add people, a member\'s normal send is accepted', async () => {
+      const a = Object.assign({ name: 'sami' }, await enforce.user('sami')), b = Object.assign({ name: 'umair' }, await enforce.user('umair'));
+      const res = await enforce.proof(S.page, { gid: CSR, tag: tagKey, member: a, outsider: b });   // CSR has only Sami: Umair is the person who is not a member
+      const bad = res.filter(r => !r.ok); expect(bad.length === 0, bad.map(r => r.name + ' -> ' + r.note).join(' | '));
+      return res.length + ' checks, all as the rules say';
     });
     await step('alerts: after sign-in a quiet "Turn on alerts on this phone" line shows; nothing was asked of the browser or stored until a tap', async () => {
       const bar = await until(() => S.page.evaluate(() => { const b = document.querySelector('[data-testid=hub-alerts]'); return b && b.textContent; }), 5000, 'the alerts line');
@@ -195,6 +207,8 @@ async function run(base, vp, h, theme) {
       await until(() => hasText(U.page, 'Order 48213 is packed'), 4000, 'message in Umair\'s thread');
       const line = await until(() => U.page.evaluate(() => document.querySelector('[data-testid=hub-unread]')?.textContent), 3000, 'new messages line');
       expect(/^1 new message$/.test(line), line);
+      // the read marker is written through the rules (Umair's own marker, as a member): it moves past the seeded one
+      await until(async () => { const r = await fetch('http://' + FS_HOST + '/v1/projects/' + PROJECT + '/databases/' + HUBDB + '/documents/hub_groups/' + OPS + '/reads/umair', { headers: H }); const j = await r.json(); const t = j.fields && j.fields.lastRead && j.fields.lastRead.timestampValue; return t && Date.parse(t) > SEEDLAST; }, 6000, 'Umair\'s read marker did not move past the seeded one');
       const b = await U.page.evaluate(o => ({ tab: !!document.querySelector('[data-testid=hub-tab-badge]'), row: !!document.querySelector('[data-group=' + o + '] [data-testid=hub-badge]') }), OPS); expect(!b.tab && !b.row, JSON.stringify(b));
     });
     await step('Umair types; Sami sees it live within a second, without a reload', async () => {
@@ -263,6 +277,7 @@ async function run(base, vp, h, theme) {
       await S.page.waitForFunction(u => typeof session !== 'undefined' && session && session.u === u && !!document.getElementById('main-content'), 'sami', { timeout: 25000 });
       await S.page.waitForTimeout(800);
       await S.page.evaluate(() => { HUB_PILOT_USERS.push('sami'); KIT_PILOT_USERS.push('sami'); });
+      await S.page.evaluate(() => { window.__GV_ENV.hubDatabase = '(default)'; });
       await S.page.evaluate(FAKES); await S.page.evaluate(() => { window.__perm = 'granted'; });   // a reload keeps the phone's permission
       await open(S); await tab(S, 'groups');
       await until(() => S.page.evaluate(() => document.querySelectorAll('[data-group]').length === 2), 6000, 'groups after the reload');
@@ -389,13 +404,15 @@ async function run(base, vp, h, theme) {
       const off = await U.page.evaluate(() => !!document.querySelector('[data-testid=hub-offline]')); expect(!off, 'offline line still shown');
     });
     await step('a refused send, calm and tappable: shows "Not sent. Tap to retry." (no red), and the tap sends it', async () => {
-      // the server's refusal cannot come from rules here (a named database is open in this emulator; the real refusal is tested in tests/hub-data-emulator.js):
-      // the next write is refused at the Firebase function boundary, once, with the code the rules would give
-      await U.page.evaluate(() => { const orig = hubdbSdk.setDoc; hubdbSdk.setDoc = () => { hubdbSdk.setDoc = orig; return Promise.reject(Object.assign(new Error('simulated refusal'), { code: 'permission-denied' })); }; });
+      // a REAL refusal by the enforced rules: the next write is changed on its way out so that it names somebody else as the author (impersonation); the server's rules
+      // answer permission-denied, the screen must show the calm retry line, nothing may be stored; the retry (not changed) is accepted
+      await U.page.evaluate(() => { const orig = hubdbSdk.setDoc; hubdbSdk.setDoc = (ref, data, ...rest) => { hubdbSdk.setDoc = orig; window.__tampered = true; return orig(ref, Object.assign({}, data, { author: 'sami' }), ...rest); }; });
       await sendText(U, 'This one fails once');
       await until(async () => (await statusOf(U.page, 'This one fails once')) !== null, 2000, 'on screen');
       const st = await until(async () => { const s = await statusOf(U.page, 'This one fails once'); return s === 'failed' ? s : null; }, 5000, 'failed state');
       expect(st === 'failed');
+      expect(await U.page.evaluate(() => window.__tampered === true), 'the tampered write was not made');
+      expect((await listDocs(HUBDB, 'hub_groups/' + OPS + '/messages')).every(d => !/This one fails once/.test(d.text)), 'the refused message was stored');
       const line = await U.page.evaluate(() => { const b = document.querySelector('[data-testid=hub-retry]'); return b ? { t: b.textContent, color: getComputedStyle(b).color } : null; });
       expect(line && line.t === 'Not sent. Tap to retry.', JSON.stringify(line));
       const rgb = (line.color.match(/\d+(\.\d+)?/g) || []).map(Number); expect(!(rgb[0] > 150 && rgb[1] < 90 && rgb[2] < 90), 'the retry line is red: ' + line.color);
@@ -412,6 +429,7 @@ async function run(base, vp, h, theme) {
         expect(live.length === 0, w.user + ' live attempts: ' + JSON.stringify(live));
         const o = await w.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth); expect(o <= 1, w.user + ' overflow ' + o);
         expect(w.errors.length === 0, w.user + ': ' + w.errors.slice(0, 2).join(' | '));
+        expect(w.denied.length === 0, w.user + ' had refusals from the rules that no step expected: ' + w.denied.slice(0, 3).join(' | '));
       }
     });
     if (phone) {   // the phone picture: the list with its badge, then the open thread
@@ -441,8 +459,9 @@ async function run(base, vp, h, theme) {
 }
 
 (async () => {
+  await enforce.load();   // hub rules candidate ENFORCED on the emulator's default database (see hub-enforce.js)
   const srv = await start(0); const base = 'http://localhost:' + srv.address().port;
-  const configs = [[1280, 800, 'light'], [1280, 800, 'dark'], [360, 740, 'light'], [360, 740, 'dark']].filter(c => !ONLY || ONLY === c[0] + 'x' + c[1] + '-' + c[2]);
+  const configs = [[1280, 800, 'light'], [1280, 800, 'dark'], [360, 740, 'light'], [360, 740, 'dark']].filter(c => !ONLY || ONLY.split(',').includes(c[0] + 'x' + c[1] + '-' + c[2]));
   for (const [vp, h, theme] of configs) { try { await run(base, vp, h, theme); } catch (e) { cur = { vp: vp + 'x' + h, theme }; rows.push(Object.assign({}, cur, { name: 'setup', ok: false, note: String(e.message).slice(0, 300) })); console.log('FAIL ' + cur.vp + ' ' + theme + ' | setup | ' + e.message); } }
   srv.close();
   const bad = rows.filter(r => !r.ok);

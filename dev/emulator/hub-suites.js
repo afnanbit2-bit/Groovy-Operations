@@ -4,6 +4,7 @@
    (single-object form: it names NO rules file on purpose, firebase-tools 13 refuses a rules path outside dev/emulator; every suite loads rules/hub-db/firestore.hub.rules itself, by PUT or by the rules testing library, and proves refusals), and stops it when done. Nothing live is contacted.
      (once) mkdir -p /tmp/emu && cd /tmp/emu && npm init -y >/dev/null && npm install firebase-tools@13 @firebase/rules-unit-testing firebase
      node dev/emulator/hub-suites.js            # from the repo root
+   Browser suites with the rules enforced: node dev/emulator/hub-browser-suites.js.
    Suites (project id each): tests/rules-emulator-hub-db.js (demo-hubrules), tests/hub-data-emulator.js (demo-hubdb), tests/hub-notify-emulator.js (demo-hubnotify). */
 'use strict';
 const { spawnSync } = require('child_process');

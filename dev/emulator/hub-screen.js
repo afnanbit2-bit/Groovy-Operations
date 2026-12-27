@@ -12,6 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
+const enforce = require('./hub-enforce');
 const { launch } = require('./isolation');
 const { start } = require('./serve');
 const arg = n => { const i = process.argv.indexOf('--' + n); return i > -1 ? process.argv[i + 1] : null; };
@@ -75,7 +76,7 @@ async function run(w, vp, h, theme) {
     expect(!r.host && /not available/.test(r.txt), JSON.stringify(r));
   });
   // phase 0 test of the SAMPLE data: no live backend (the live-data screen is tested by dev/emulator/hub-live.js)
-  await page.evaluate(() => { window.hubdbSdk = null; HUB_PILOT_USERS.push('afnan'); KIT_PILOT_USERS.push('afnan'); showPage('hub'); });
+  await page.evaluate(() => { window.__hubdbSdkKept = window.hubdbSdk; window.hubdbSdk = null; HUB_PILOT_USERS.push('afnan'); KIT_PILOT_USERS.push('afnan'); showPage('hub'); });
   await page.waitForSelector('[data-hub-shell]', { timeout: 15000 });
   await page.waitForTimeout(800);
   await shot(w, 'hub-' + tag + '-1-open');
@@ -439,6 +440,31 @@ async function run(w, vp, h, theme) {
     await page.evaluate(() => { session.qa = false; });
     return r.line[0];
   });
+  /* ---- the same screen on LIVE data with the hub rules ENFORCED (the steps above run on the sample conversation) ---- */
+  await step('RULES ENFORCED (real backend, rules on): the owner, as a member of a group, sends from the screen and it is stored; unsigned and non-member reads/writes are refused (403), posting as somebody else is refused, a normal member send is accepted', async () => {
+    const gid = 'scr-' + tag.replace(/[^a-z0-9]/g, '');
+    await enforce.ownerPut('hub_groups', gid, { name: 'Floor desk', members: ['afnan', 'probe'], createdAt: new Date(Date.now() - 864e5), createdBy: 'afnan' });
+    await enforce.ownerPut('hub_groups/' + gid + '/messages', 'm1', { author: 'probe', text: 'Good morning from the floor', createdAt: new Date(Date.now() - 3600e3), kind: 'text', attachments: [] });
+    await page.evaluate(() => { window.hubdbSdk = window.__hubdbSdkKept; window.__GV_ENV.hubDatabase = '(default)'; showPage('dashboard'); });
+    await page.waitForTimeout(500);
+    await page.evaluate(() => showPage('hub')); await page.waitForSelector('[data-hub-shell]', { timeout: 15000 }); await page.waitForTimeout(600);
+    await page.click('[data-testid=hub-tab-groups]'); await page.waitForSelector('[data-group=' + gid + ']', { timeout: 8000 });
+    expect(!/Sample messages/.test(await page.evaluate(() => document.querySelector('aside[aria-label=Groups]').textContent)), 'the screen still shows the sample conversation');
+    await page.click('[data-group=' + gid + ']');
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('[data-slot=message-scroller-item][data-status]')).some(e => e.textContent.includes('Good morning from the floor')), null, { timeout: 8000 });
+    await page.locator(textareaSel).fill('Parcels for the courier are staged'); await page.locator(textareaSel).press('Enter');
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('[data-slot=message-scroller-item][data-status]')).some(e => e.textContent.includes('Parcels for the courier are staged') && e.dataset.status === 'sent'), null, { timeout: 8000 });
+    const r = await fetch('http://' + enforce.HOST + '/v1/projects/' + enforce.PROJECT + '/databases/(default)/documents/hub_groups/' + gid + '/messages', { headers: { authorization: 'Bearer owner' } }).then(x => x.json());
+    expect((r.documents || []).some(d => d.fields.text.stringValue === 'Parcels for the courier are staged' && d.fields.author.stringValue === 'afnan'), 'the sent message is not stored under the owner\'s name');
+    await shot(w, 'hub-' + tag + '-13-live-enforced');
+    const m = Object.assign({ name: 'probe' }, await enforce.user('probe')), o = Object.assign({ name: 'outsider' }, await enforce.user('outsider'));
+    const nErr = w.errors.length;   // the probe's own refusals are expected 403s, not page errors
+    const res = await enforce.proof(page, { gid, tag: 'scr' + tag.replace(/[^a-z0-9]/g, ''), member: m, outsider: o });
+    w.errors.length = nErr;
+    const bad = res.filter(x => !x.ok); expect(bad.length === 0, bad.map(x => x.name + ' -> ' + x.note).join(' | '));
+    await page.evaluate(() => { window.hubdbSdk = null; });
+    return res.length + ' checks, all as the rules say';
+  });
   await step('leaving the page undoes the layout (Dashboard scrolls normally, nothing fixed)', async () => {
     await page.evaluate(() => showPage('dashboard')); await page.waitForTimeout(800);
     const r = await page.evaluate(() => ({ pos: getComputedStyle(document.getElementById('main-content')).position, ov: getComputedStyle(document.documentElement).overflow, host: !!document.getElementById('hub-host'), nav: getComputedStyle(document.getElementById('mob-nav')).display }));
@@ -448,9 +474,10 @@ async function run(w, vp, h, theme) {
 }
 
 (async () => {
+  await enforce.load();   // hub rules candidate ENFORCED on the emulator's default database (see hub-enforce.js)
   const srv = await start(0);
   const base = 'http://localhost:' + srv.address().port;
-  const combos = [[1280, 800], [1280, 720], [360, 740]].flatMap(v => ['light', 'dark'].map(t => [v[0], v[1], t])).filter(c => !ONLY || ONLY === c[0] + '-' + c[2] || ONLY === c[0] + 'x' + c[1] + '-' + c[2]);
+  const combos = [[1280, 800], [1280, 720], [360, 740]].flatMap(v => ['light', 'dark'].map(t => [v[0], v[1], t])).filter(c => !ONLY || ONLY.split(',').some(o => o === c[0] + '-' + c[2] || o === c[0] + 'x' + c[1] + '-' + c[2]));
   for (const [vp, h, theme] of combos) {
     await fetch('http://127.0.0.1:8080/emulator/v1/projects/demo-groovy-ops/databases/(default)/documents', { method: 'DELETE' }).catch(() => {});
     cp.spawnSync('node', [path.join(__dirname, 'seed.js'), '--small'], { stdio: 'ignore' });

@@ -35,7 +35,11 @@ function hubdbOpen(sdk, env) {
   const cached = _hubdbHandles && _hubdbHandles.get(sdk.app);
   if (cached) return cached;
   const db = useDefault ? sdk.getFirestore(sdk.app) : sdk.getFirestore(sdk.app, HUBDB_DATABASE_ID);
-  sdk.connectFirestoreEmulator(db, f.host, Number(f.port));
+  try { sdk.connectFirestoreEmulator(db, f.host, Number(f.port)); } catch (e) {
+    /* Only for the (default) seam: inside the page the app's OWN default handle is the same object and index.html already connected it to this emulator (emulator mode only), so
+       Firestore says "already started": keep using it. Every other case, and every other error, still refuses. */
+    if (!(useDefault && /already been started/i.test(String(e && e.message)))) throw e;
+  }
   if (_hubdbHandles) _hubdbHandles.set(sdk.app, db);
   return db;
 }
