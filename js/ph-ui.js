@@ -71,7 +71,7 @@ const PH_TABS=[
   {id:'cutting',  label:'Cutting',  lkey:'shell.tab_cutting',short:'Cu',roles:PH_ROLE_ALL,stages:[]},
   {id:'monitor',  label:'Monitor',  short:'Mo',roles:PH_ROLE_MANAGE,stages:['jobs','settings','marks']},
   {id:'reports',  label:'Reports',  short:'Re',roles:PH_ROLE_MANAGE,stages:['standards','masters','settings']},
-  {id:'masters',  label:'Masters',  short:'Ma',roles:PH_ROLE_MANAGE,stages:['masters']},
+  {id:'masters',  label:'Masters',  short:'Ma',roles:PH_ROLE_MANAGE,stages:['masters','standards','jobs','settings']},
   {id:'standards',label:'Standards',short:'St',roles:PH_ROLE_MANAGE,stages:['standards']},
   {id:'settings', label:'Settings', short:'Se',roles:PH_ROLE_MANAGE,stages:['settings']}
 ];
