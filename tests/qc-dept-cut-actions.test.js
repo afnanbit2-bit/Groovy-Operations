@@ -15,7 +15,15 @@ const RC=require('./qc-dept-receiving.test.js');
 const fs=require('fs'),vm=require('vm');
 // the receiving screen's boot, plus js/ph-ui.js: the shared confirm dialogs (js/qc-confirms.js) build their nodes with ph-ui's phEl, which
 // index.html loads long before the QC Department
-const boot=function(o){const m=RC.boot(o);vm.runInContext(fs.readFileSync(path.join(__dirname,'..','js/ph-ui.js'),'utf8'),m.ctx,{filename:'ph-ui.js'});return m;};
+// open(): the shared open() waits up to 3 s for the PO detail, which accounts without access (Arfat, Kashif) never get: the screen draws
+// "This page is not for your account" at once, so each such open burned the full 3 s (6 per pass x 13 passes = ~230 s). Same wait, but it
+// also ends on that refusal text (a condition, not a shorter timeout); the 20 ms settle after it is unchanged.
+const boot=function(o){const m=RC.boot(o);vm.runInContext(fs.readFileSync(path.join(__dirname,'..','js/ph-ui.js'),'utf8'),m.ctx,{filename:'ph-ui.js'});
+  m.open=async function(po){po=po||'PO-366';const ctx=m.ctx,dom=m.dom;ctx.location.hash='#qc/'+po;ctx.document.getElementById('main-content').textContent='';
+    ctx.qcdRenderPage(ctx.document.getElementById('main-content'));
+    await settle(()=>!!dom.all(dom.body,n=>n.getAttribute&&n.getAttribute('data-qcd-detail')).length||/not found|not a new-style|Could not|not for your account/.test(dom.body.textContent),3000);
+    await sleep(20);};
+  return m;};
 const J=JSON.stringify;
 const NOW=Date.UTC(2026,11,16,7,0,0),DAY=86400000;
 const PO='PO-366';
