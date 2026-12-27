@@ -210,3 +210,14 @@ Only a `flow:2` LIVE PO prints these changes: `js/po-print.js` `poPrintFlow2Extr
 - **Refresh (`ponRefresh`, both screens)** is `siRefresh({anywhere:true})`: 5 small documents of `shopify_sync_meta`, then only the parts whose sync time moved: the stock count (1 document, one more for a week ago, and the new days of the history), the lines of the last days (all lines of the last 90 days once after 00:00 and 12:00), cancelled orders, products; the weekly closes once a day. It also reads the open `flow:2` POs (`_ponPosNow`): 1 read for each, and 1 for each PO this page still held as open that is not any more; the whole PO list only when it had not loaded. Nothing typed is touched. Stock numbers of more than 24 hours show a warning and stop the train.
 - Tests: `tests/po-suggest.test.js`; the page in Chromium: `node tests/e2e/po-suggest.e2e.js [folder]` (shared set-up: `tests/e2e/po-app.js`).
 - Accessibility: `axe` in `tests/e2e/po-app.js` runs axe-core (colours too) in both walks; `tests/smoke-axe.js` opens both pages at 1440 px too.
+
+## PO Registry as a tracking hub (27 Dec 2026, cache v538)
+
+Page `po-registry`: **Live** (the chain), **Old POs** (today's list with views, sort and group) and **Cutting / Issue Registry** (unchanged). One search box looks in both lists. Numbers are read by everyone who has the page; "Where is it now?" is for afnan, ammar and mustafa.
+
+- **`js/por-core.js` holds the rules** (pure, `require` works in node). `porFull(po,idx,{now})` gives `mile`, `days`, `stuck` ('' | 'stuck' | 'waiting'), `live`, `visits`. `porVisits` is the way of the PO: made, cutting, cut, then what was recorded, in the order of `at` (QC start, QC receipts that are not voided, `po.moves`). The same place again is one visit; a newer receipt does not restart its days; a person's later word corrects the day.
+- **Why not `currentStage`:** make-live sends every cut PO to `qc`, so the stage cannot say where the pieces are. QC, Kashif's queue and Inventory Intel still use it; the hub never writes it.
+- **`po.moves`** (on the PO, only added to): `{to, day:'YYYY-MM-DD', at, by, byName}`, `to` = printing, embroidery, stitching, dye, qc or done. Written only by `potSave` (`js/po-track.js`) in one transaction with a history row `po_moved`. It refuses: a cancelled or closed PO, a draft, a new-style PO not cut yet, a future day, a day before the cut, a screen that is behind (it shows the newer word first), no internet.
+- **Limits** are the constants `POR_STUCK` (4 days, garment dye 10, draft 7) and `POR_OLD_FROM` (13 Dec 2026).
+- **The PO page** starts with the track (`porSteps`): done, now, "Nobody told", to come. An old-style PO keeps its stage list, with its buttons, under "Old stage list".
+- Tests: `tests/po-miles.test.js`, `tests/po-track.test.js`, `tests/po-registry*.test.js`; the real commits against the rules: `tests/rules-emulator-poflow.js`.
