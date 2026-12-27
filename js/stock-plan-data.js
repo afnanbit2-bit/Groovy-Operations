@@ -67,7 +67,7 @@ function _stkdInput(today){
       typedDays:A.leadDays||null,avgDays:lead&&lead.from==='Last 3 finished POs'?lead.auto:null,
       work:w?{print:!!w.printing,emb:!!w.embroidery,sub:!!w.sublimation,dye:!!w.dye}:des.length?{print:prn.printing,sub:prn.sublimation,emb:des.includes('Embroidered')||des.includes('Patches'),dye:tag('washed').includes('Garment dye')}:null,workSug:!(it&&it.work),
       pos:po.state==='ok'?po.open.filter(mine).map(o=>({id:o.id,q:o.qty,up:o.up||0,age:o.ageDays,got:o.got!=null,sizes:(raised.get(o.id)||{}).sizes||null})):null,
-      oldPos:po.state==='ok'?po.legacy.filter(o=>o.got==null&&mine(o)).map(o=>({id:o.id,q:o.qty})):[],   // old style, under 45 days, not seen arriving or finished: only said on the row, in no quantity
+      oldPos:po.state==='ok'?po.legacy.filter(o=>o.got==null).filter(mine).map(o=>({id:o.id,q:o.qty})):[],   // old style, under 45 days, not seen arriving or finished: only said on the row, in no quantity
       outDays:_siHist&&_siHist.byCode.get(a.code)?[..._siHist.byCode.get(a.code)].filter(x=>x[1]===0).map(x=>x[0]):[],
       sizes:names.map(z=>{const m=s.sizes[z],d=known<STKD_KNOWN?{on:null,sold:null}:_stkdDays(z,stock.get(a.code),m,ins,today);let all=0;if(m)m.forEach(n=>{all+=n;});return{z,q:have?have[z]:null,on:d.on,sold:d.sold,all};})});
   });

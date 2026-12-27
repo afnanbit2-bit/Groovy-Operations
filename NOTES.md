@@ -1416,3 +1416,6 @@
 - Inventory Intel's own "On order" chip and PO list go by code only (`_siPoOpenFor`), so there they still show a PO of another name.
 - js/stock-plan.js line 274 (text of the rule) does not name sublimation yet.
 - Rules emulator: /tmp/emu with firebase-tools 13; its GP001 needs a colour and sizes.
+- tests/shopify-po-live.test.js swaps the exact text `filter(o=>o.got==null)` in js/stock-plan-data.js: keep it whole, chain further filters after it.
+### Checked
+- Full run before the last one-line fix: 40,612 passed, 1 failed (that text, fixed; shopify-po-live 83 pass; the full run was not repeated). Layout 2,052 pass. New PO walks and the test copy walk (238) pass. Rules emulator 26 pass on the repo rules.
