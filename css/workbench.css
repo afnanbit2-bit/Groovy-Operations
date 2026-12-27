@@ -417,7 +417,7 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .por-trk-a{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 /* Where is it now? */
 #pot{background:none}
-.wb .pot{border:0;color:inherit;margin:auto;width:min(540px,calc(100vw - 24px));padding:22px;max-height:94dvh;overflow:auto}
+.wb .pot{border:0;color:inherit;margin:auto;width:min(540px,calc(100vw - 24px));padding:22px;max-height:94dvh;overflow:auto}.wb .pot:not([open]){display:none}
 .pot[open]{animation:pot-in var(--wb-fast) var(--wb-ease)}.pot::backdrop{background:#14120fb0}
 @keyframes pot-in{from{opacity:0;scale:var(--wb-scale)}}
 .pot-to{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}

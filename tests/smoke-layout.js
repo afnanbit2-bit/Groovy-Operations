@@ -883,6 +883,7 @@ function _porFragment(o){
   }
   let html=app.run('renderRegistry()');
   if(o.failed){app.run('_posLoadFailed=[];allPOs=[];');html+='<hr>'+app.run('porRegistryHTML()');}
+  html=html.replace('<div id="por-pick">','<div id="por-pick" style="position:static">');   // sticky: here it would cover the row scrolled under it (the documented false hit)
   return Promise.resolve(html);
 }
 // PO flow redesign, Phase 2 (flow:2 readers): the REAL js/shared.js + pos.js + po-print.js + por-core + po-registry + ph-core + po-flow over a hand fixture of

@@ -95,6 +95,7 @@ module.exports=async function(){
     const IX=read('index.html'),SW=read('sw.js');
     s.ok('loaded once, after ph-write.js',IX.split('/js/po-track.js?v=').length===2&&IX.indexOf('/js/po-track.js?v=')>IX.indexOf('/js/ph-write.js?v='));
     s.ok('precached once',SW.split("'/js/po-track.js'").length===2);
+    s.ok('a closed panel is not drawn (.wb-modal is a grid, which undoes the browser\'s own hiding)',/\.wb \.pot:not\(\[open\]\)\{display:none\}/.test(read('css/workbench.css')));
   }
   s.section('each guard undone once: a named check fails');
   for(const b of [
