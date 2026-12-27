@@ -85,7 +85,7 @@ async function body(env, logs) {
   rq(['attendance_requests', 'a5'], 'E-HA', 'approved');
   rq(['leave_requests', 'l1'], 'E-SH', 'pending'); rq(['leave_requests', 'l2'], 'E-HA', 'pending'); rq(['leave_requests', 'l3'], 'E-UM', 'pending');
   rq(['shift_requests', 's1'], 'E-HA', 'waiting'); rq(['shift_requests', 's2'], 'dept:Cutting', 'waiting', { department: 'Cutting' });
-  rq(['advance_requests', 'v1'], 'E-HA', 'pending'); rq(['advance_requests', 'v2'], 'E-LO', 'pending'); rq(['loans', 'n1'], 'E-KA', 'pending');
+  rq(['advance_requests', 'v1'], 'E-HA', 'pending'); rq(['advance_requests', 'v2'], 'E-LO', 'pending'); rq(['loan_requests', 'n1'], 'E-KA', 'pending'); rq(['loans', 'n2'], 'E-KA', 'pending');
   env.seed('job_openings', 'j1', { title: 'Stitcher', dept: 'Stitching', vacancies: 2, status: 'Open', salaryMin: 99999 });
   env.seed('job_openings', 'j2', { title: 'Old', dept: 'X', status: 'Closed' });
   env.seed('announcements', 'n1', { title: 'Eid hours', body: 'Open late', audience: 'Everyone', createdAt: 3, expiresOn: '2999-01-01', pinned: true, important: false, postedBy: 'secretposter' });

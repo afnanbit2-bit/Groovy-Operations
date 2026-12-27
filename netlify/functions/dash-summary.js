@@ -99,10 +99,10 @@ async function rtdbRead(admin, path) {
 // corrections. Any failed or cut-short read throws, so the caller reports late as unavailable rather than a wrong number.
 async function lateInputs(hdb, db, day) {
   const [pol, dept, reqs, corr] = await Promise.all([
-    hdb.collection('hrm_policies').doc('main').get(),
-    db.collection('settings').doc('hrm_departments').get(),
-    hdb.collection('shift_requests').where('status', '==', 'approved').limit(SHIFT_REQ_LIMIT).get(),
-    hdb.collection('attendance_corrections').where('date', '==', day).limit(CORR_LIMIT).get()
+    (async () => hdb.collection('hrm_policies').doc('main').get())(),   // each read built inside its own promise: a failure to build one never strands another
+    (async () => db.collection('settings').doc('hrm_departments').get())(),
+    (async () => hdb.collection('shift_requests').where('status', '==', 'approved').limit(SHIFT_REQ_LIMIT).get())(),
+    (async () => hdb.collection('attendance_corrections').where('date', '==', day).limit(CORR_LIMIT).get())()
   ]);
   if (reqs.docs.length >= SHIFT_REQ_LIMIT || corr.docs.length >= CORR_LIMIT) throw new Error('cut');
   const rows = (snap) => snap.docs.map((d) => Object.assign({ _id: d.id }, d.data() || {}));
@@ -229,7 +229,7 @@ async function build(admin, ctx) {
     // ordersLate and qc have no cheap source: marked so the screen can say so instead of showing zero.
     raw.tiles = { orderHolds: holds, ordersLate: { unavailable: true, why: WHY_ORDERS }, poStages: po, qc: { unavailable: true, why: WHY_QC }, courier: cr };
     if (scope.canSeeLoans) {
-      const [adv, loans] = await Promise.all([plainCount(hdb, 'advance_requests', 'pending'), plainCount(hdb, 'loans', 'pending')]);
+      const [adv, loans] = await Promise.all([plainCount(hdb, 'advance_requests', 'pending'), plainCount(hdb, 'loan_requests', 'pending')]);
       raw.loans = { advances: adv, loans };
     }
     if (scope.canSeePayroll) raw.payroll = { unavailable: true };   // amounts are not read in phase 1

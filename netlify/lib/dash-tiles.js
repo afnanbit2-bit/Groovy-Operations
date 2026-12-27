@@ -65,8 +65,8 @@ const EMB_EXEC = ['po_received', 'pp_sample', 'bulk_printing'];
 const EMB_QC = ['pp_approval', 'final_qc', 'rework', 'final_qc_post_stitch'];
 const PO_STAGE_KEYS = [['cutting', 'cutting'], ['bundling', 'bundling'], ['stitching', 'stitching'], ['washing', 'washing'], ['finalQc', 'qc']];
 
-async function countOf(q) {
-  const snap = await q.count().get();
+async function countOf(makeQuery) {   // a factory, so even a query that fails to build is a rejection of THIS promise, never a stray one
+  const snap = await makeQuery().count().get();
   const d = snap && typeof snap.data === 'function' ? snap.data() : null;
   const n = d && Number(d.count);
   if (!Number.isFinite(n)) throw new Error('count');
@@ -76,14 +76,16 @@ async function countOf(q) {
 async function poStages(db) {
   const out = {};
   const jobs = [];
-  PO_STAGE_KEYS.forEach(([key, stage]) => jobs.push(countOf(db.collection('pos').where('currentStage', '==', stage)).then((n) => { out[key] = n; })));
+  PO_STAGE_KEYS.forEach(([key, stage]) => jobs.push(countOf(() => db.collection('pos').where('currentStage', '==', stage)).then((n) => { out[key] = n; })));
   const emb = (key, stages) => jobs.push(Promise.all([
-    countOf(db.collection('printing_jobs').where('currentStage', 'in', stages)),
-    countOf(db.collection('printing_jobs').where('currentStage', 'in', stages).where('cancelled', '==', true))
+    countOf(() => db.collection('printing_jobs').where('currentStage', 'in', stages)),
+    countOf(() => db.collection('printing_jobs').where('currentStage', 'in', stages).where('cancelled', '==', true))
   ]).then(([all, cancelled]) => { out[key] = Math.max(0, all - cancelled); }));   // allPrintingJobs keeps cancelled !== true
   emb('embellishments', EMB_EXEC);
   emb('embellishmentQc', EMB_QC);
-  await Promise.all(jobs);
+  const done = await Promise.allSettled(jobs);   // allSettled: a second failure is never left unhandled
+  const bad = done.find((d) => d.status === 'rejected');
+  if (bad) throw bad.reason;
   return out;
 }
 
