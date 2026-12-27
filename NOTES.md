@@ -1338,6 +1338,7 @@
 - Moving the hub-shell block was needed: left at the end of main.css it broke 8 ph-* test files (stylesheet trailing-run checks).
 - tests/payroll-phasee.test.js needs git commit 7957054, absent in this shallow clone: fails here and on main for that reason only.
 - Simulated keyboard only (visualViewport override in Playwright). A real iPhone/Android keyboard is untested.
+### Done
+- Full suite on the final commit: 337 files, 38,002 assertions, 1 failure (payroll-phasee, needs git commit 7957054 missing in this shallow clone; fails on main identically). `node dev/emulator/hub-screen.js` 140/140. tests/rules-emulator-hub-db.js 136/136. hub-roles + kit-hub-chat 154/154.
 ### Next
 - Owner: Daniyal yes/no; whether the QA login must be read-only in Hub once it has real data; real phone test; publish hub-db rules only via the publish workflow when asked.
-
