@@ -63,7 +63,31 @@ Exit code 0 means every check passed. It uses the same Realtime Database URL as 
   by a test) AND the owner or Operations Manager tier. Payroll amounts are not read in phase 1.
 - `shape(template, raw, caps)` builds the response from a per-template allow-list; a field not listed can never leave.
 
+## Phase 2: the screen (flag off, made-up data only)
+A kit screen, `Dashboard`, in `ui-kit/` (view only; the legacy page keeps every write; nothing is wired yet). Files:
+- `ui-kit/src/screens/Dashboard.tsx` (shell: greeting, Review notes switch, scope strip) and `ui-kit/src/screens/dashboard/` (`parts.tsx` cards and
+  empty state, `charts.tsx` recharts blocks, `hr.tsx` requests / late / hiring / announcements, `views.tsx` one component per view, `types.ts` the model).
+- `ui-kit/src/logic/dashboard.js`: the plain rules, tested by `tests/kit-dashboard.test.js`: which view a scope gets (`viewFor`), scope text
+  (`scopeLabel`), "Hidden from you" lists (`HIDDEN`), how a tile value is read (`tileState`, `countView`), request / department / late / roll rows,
+  the Karachi greeting. The screen decides nothing about who sees what; the function's allow-list does.
+- Views (12): owner, ops (Operations Manager), qc, cutting, fulfil, support, store, sales, design, staff, helper, plus `team` for any other head or lead.
+  `viewFor` reads `scope.template` (owner / ops / head / lead / staff / helper / self); heads and leads pick the department view from `scope.department`;
+  a self-scope designer or marketing person is picked by `me.designation`.
+- A tile that is `{unavailable:true, why}`, or missing from the response, draws "Not available yet" with the reason and no number.
+- `model.ext` holds tiles the department templates will add later (14-day trends, QC pass rate, defects, cutting plan, stock, creators, cards, ...).
+  The function sends none of them today, so a real response draws those cards as "Not available yet". Only the dev fixtures fill `ext`.
+- Buttons (Review, Approve, Decline, Pass, Move on, tick) only call the `onAction` prop. In this phase the legacy page's `dashKitAction` does nothing.
+- **Mount and flag:** `js/dash-kit.js` (`dashKitShow`), called from the `dashboard` branch of `renderPage` in `js/shared.js`. The flag is
+  `DASHK_PILOT_USERS` (empty) AND the kit's own `KIT_PILOT_USERS` (empty). Flag off: returns false before any fetch, the old `renderDashboard()` is drawn
+  unchanged. Flag on: GET `/.netlify/functions/dash-summary` with the ID token, then `kitMount(host, 'Dashboard', {model, onAction})`; any failure draws the old page.
+- **Preview on made-up data:** `ui-kit/src/screens/dashboard/fixtures.ts` (invented people, all views; dev only). `cd ui-kit && npm run preview` builds the kit
+  and the fixtures bundle (`ui-kit/dev/.out/`, git-ignored) and serves `http://localhost:5174/dev/preview.html?role=owner&theme=dark&notes=1`, which loads the
+  PRODUCTION kit build and has a "Viewing as" select. Nothing in `src/` imports the fixtures, so `/kit/` does not contain them (a test and the browser run check).
+- **Browser checks:** `node dev/emulator/dashboard-screen.js` (every view, 1280 and 360, light and dark, overflow, console, empty states, buttons; no emulator needed);
+  `node dev/emulator/dashboard-flag.js` (legacy page flag off / on / function failing, against the Auth and Firestore emulators; the function's answer is stubbed locally).
+- Dependency added: `recharts` (the stock shadcn `chart`, `tabs` parts are in `ui-kit/src/components/ui/`).
+
 ## What waits
 - `reportsTo` on employee records (hierarchy thread). Until it is filled, heads and leads get their own department.
-- Per-department templates (QC, Fulfilment, Support, Cutting, Store, Sales and Marketing, Design).
-- The screen and its flag (phase 2).
+- Per-department templates on the server (QC, Fulfilment, Support, Cutting, Store, Sales and Marketing, Design) and the `ext` tiles above.
+- Wiring the buttons (every write stays in the legacy page), the kit deploy step (netlify.toml, CI), and turning a flag on for a pilot.

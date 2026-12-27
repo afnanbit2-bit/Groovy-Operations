@@ -1312,3 +1312,22 @@
 - Title "CSR" is Staff (Sami is Team Lead in the table, title cannot tell); late list, PO/QC/courier tiles = unavailable.
 ## Next
 - Phase 2 kit screen; fill reportsTo; per-department templates.
+
+# Role dashboard, phase 2: the screen (27 Dec 2026, branch claude/project-thread-v26mw4)
+## Goal
+- Kit screen `Dashboard` on made-up data, flag OFF. Plan: /mnt/project-files/dashboard/BUILD-PLAN.md. No PR, no live data.
+## Decisions
+- View-only: buttons call `onAction`; `dashKitAction` in js/dash-kit.js does nothing yet.
+- Own flag `DASHK_PILOT_USERS` (empty) AND kit `KIT_PILOT_USERS` (empty). Flag off returns before any fetch.
+- `model.ext` = planned extra tiles; real response has none, so they draw "Not available yet". Only fixtures fill them.
+- Fixtures are a separate dev bundle (ui-kit/dev/.out), preview loads the production kit build. src/ never imports them.
+- Added dep: recharts; stock shadcn chart + tabs parts.
+## Files touched
+- ui-kit/src/screens/Dashboard.tsx, ui-kit/src/screens/dashboard/*, ui-kit/src/logic/dashboard.js, ui-kit/src/components/ui/{chart,tabs}.tsx, ui-kit/src/entry.tsx
+- ui-kit/dev/*, ui-kit/vite.fixtures.config.ts, ui-kit/package.json (+recharts, preview scripts)
+- js/dash-kit.js (new), js/shared.js (dashboard branch of renderPage), index.html, sw.js (v541, precache)
+- tests/kit-dashboard.test.js, dev/emulator/dashboard-screen.js, dev/emulator/dashboard-flag.js, docs/claude/dashboard-scope.md
+## Done
+- Screens opened and compared with the mockup shots; flag-off/on/failing-function browser run on the emulator; kit-dashboard test 102 assertions.
+## Next
+- Wire buttons (legacy writes), server department templates + ext tiles, kit deploy step, pilot flag with owners' yes.
