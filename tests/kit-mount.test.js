@@ -30,7 +30,7 @@ function world(opts) {
     document: {
       documentElement: mkEl('html'),
       createElement: mkEl,
-      head: { appendChild(el) { log.appended.push(el); if (el.tag === 'script') setTimeout(() => { if (opts.scriptFails) el.onerror && el.onerror(); else { if (!opts.noGlobal) sandbox.window.GRVYKit = kit; el.onload && el.onload(); } }, 0); } },
+      head: { appendChild(el) { log.appended.push(el); if (el.tag === 'script' && !opts.scriptHangs) setTimeout(() => { if (opts.scriptFails) el.onerror && el.onerror(); else { if (!opts.noGlobal) sandbox.window.GRVYKit = kit; el.onload && el.onload(); } }, opts.scriptDelay || 0); } },
     },
     fetch: url => { log.fetches.push(url); return opts.fetchFails ? Promise.reject(new Error('offline')) : Promise.resolve({ ok: opts.manifestStatus ? false : true, status: opts.manifestStatus || 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)), json: () => Promise.resolve(opts.manifest || { js: 'kit-AbC123.js', css: 'kit-XyZ789.css', global: 'GRVYKit' }) }); },
     MutationObserver: undefined,
@@ -141,7 +141,7 @@ module.exports = async function () {
     s.ok('switch unreadable (denied/offline): old screen, counted on its own (not as a load or render error)', (await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++)) === false && fb === 1 && w.api.kitStats().switchUnreadable === 1 && !w.api.kitStats().fallbacks); }
   { const w = world({ switchHangs: true }); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0; const t = Date.now();
     const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
-    s.ok('switch read hangs: old screen after about 4 s, never a blank page', r === false && fb === 1 && Date.now() - t < 6000 && Date.now() - t >= 3500); }
+    s.ok('switch read hangs: old screen after about 2.5 s (inside the 3 s limit), counted on its own, never a blank page', r === false && fb === 1 && Date.now() - t < 3000 && Date.now() - t >= 2300 && w.api.kitStats().switchUnreadable === 1 && !w.api.kitStats().slowFallbacks); }
   { const w = world(); w.api.KIT_PILOT_USERS.push('ammar'); await w.api.kitMount(w.host, 'KitCheck', {}, () => {}); await w.api.kitMount(w.host, 'KitCheck', {}, () => {});
     s.eq('the answer is reused for a short time: one read for two mounts', w.log.switchReads.length, 1); }
   { const w = world({ scriptFails: true }); w.api.KIT_PILOT_USERS.push('ammar'); await w.api.kitMount(w.host, 'KitCheck', {}, () => {});
@@ -161,6 +161,38 @@ module.exports = async function () {
   { const w = world({ fetchFails: true }); w.api.KIT_PILOT_USERS.push('ammar'); s.ok('network down: resolves false, never throws', (await w.api.kitWarm()) === false); }
   { const w = world(); w.api.KIT_PILOT_USERS.push('ammar'); await w.api.kitWarm();
     s.ok('the two files are fetched with low priority', /fetch\(u, \{ priority: 'low' \}\)/.test(src)); }
+
+
+  s.section('3d hung or slow kit script: today\'s screen after about 3 s, a late kit never replaces it');
+  s.ok('the limit is a named constant of 3000 ms; the 11 s load limit only bounds the background load', /const KIT_FALLBACK_MS = 3000;/.test(src) && /const KIT_LOAD_MS = 11000;/.test(src) && /setTimeout\(\(\) => \{[\s\S]{0,300}\}, KIT_FALLBACK_MS\)/.test(src));
+  { const w = world({ scriptHangs: true }); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0, at = 0; const t = Date.now();
+    const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => { fb++; at = Date.now() - t; });
+    s.ok('HUNG (requested, never answers): old screen drawn once at about 3 s (2.9-3.4 s), not 11 s', r === false && fb === 1 && at >= 2900 && at <= 3400 && w.log.mounts.length === 0);
+    s.ok('a hung script is counted as a slow fallback, not as a load error', w.api.kitStats().slowFallbacks === 1 && !w.api.kitStats().fallbacks && /KitCheck: kit slow/.test(w.api.kitStats().lastFallback));
+    s.eq('mount did not draw the kit at the same time', w.log.mounts.length, 0); }
+  { const w = world({ scriptDelay: 3600 }); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0, at = 0; const t = Date.now();
+    const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => { fb++; at = Date.now() - t; });
+    s.ok('SLOW (arrives at about 3.6 s): old screen at about 3 s, the promise ends false', r === false && fb === 1 && at >= 2900 && at <= 3400);
+    await new Promise(res => setTimeout(res, 900));   // the script arrives now
+    s.ok('the late kit does NOT mount, does not unmount the old screen and does not run the fallback again', w.log.mounts.length === 0 && w.log.unmounts.length === 0 && fb === 1);
+    s.ok('the late arrival is counted (late, with its time) and the slow fallback once', w.api.kitStats().late === 1 && w.api.kitStats().lastLateMs >= 3500 && w.api.kitStats().slowFallbacks === 1 && !w.api.kitStats().mounts && !w.api.kitStats().fallbacks);
+    const r2 = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    s.ok('the NEXT mount finds the kit already loaded and uses it at once (one mount, no extra fallback)', r2 === true && w.log.mounts.length === 1 && fb === 1); }
+  { const w = world({ scriptDelay: 150 }); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0; const t = Date.now();
+    const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    s.ok('FAST (150 ms): the kit mounts, no fallback, nothing counted slow or late', r === true && fb === 0 && w.log.mounts.length === 1 && Date.now() - t < 1000);
+    await new Promise(res => setTimeout(res, 3300));   // the 3 s timer must have been cleared: nothing happens at 3 s
+    s.ok('after 3 s a mounted screen is untouched: no fallback, no unmount, no counters', fb === 0 && w.log.unmounts.length === 0 && !w.api.kitStats().slowFallbacks && !w.api.kitStats().late && w.api.kitStats().mounts === 1); }
+  { const w = world({ scriptFails: true }); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0; const t = Date.now();
+    const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    s.ok('FAILS FAST (script error): old screen at once (not at 3 s), counted as a load failure', r === false && fb === 1 && Date.now() - t < 500 && w.api.kitStats().fallbacks === 1);
+    await new Promise(res => setTimeout(res, 3300));
+    s.ok('and the 3 s timer does nothing afterwards: still one fallback, no slow count', fb === 1 && !w.api.kitStats().slowFallbacks && w.api.kitStats().fallbacks === 1); }
+  { const w = world({ scriptHangs: true }); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0;
+    const p = w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    setTimeout(() => w.api.kitUnmount(w.host), 500);   // the person leaves the page while it waits
+    const r = await Promise.race([p, new Promise(res => setTimeout(() => res('pending'), 4000))]);
+    s.ok('left the page during the wait: no old screen is drawn into a page that is gone, nothing counted slow', fb === 0 && !w.api.kitStats().slowFallbacks); }
 
   s.section('4 tokens and scope (source guards; the built CSS is checked by ui-kit scripts/check-scope.mjs)');
   const tok = read('ui-kit/src/tokens.css');

@@ -1330,7 +1330,7 @@
 - dev/emulator/firebase.json (array form) makes firebase-tools 13.35.1 ignore the rules file: emulator runs OPEN_RULES. Use a single-object `firestore` with a path inside the config dir.
 - Playwright `context.route` switches the HTTP cache off: no warm-cache timing through the isolation helper.
 - Speed on a throttled phone (CPU 4x, Fast 3G): today 1.47 s, kit cached 1.65 s, kit first open 4.2 s. Pass mark "no slower" NOT met; next lever = per-screen chunks.
-- A hung kit script leaves the content area empty up to KIT_LOAD_MS (11 s) before today's screen.
+- (fixed 27 Dec, see Update below) A hung kit script used to leave the content area empty up to KIT_LOAD_MS (11 s) before today's screen.
 
 ## Next
 - Ammar approves screen, names, pass mark; Afnan applies netlify.toml kit line + headers + CI job; merge branch; release commit = one line in KIT_PILOT_SCREENS + sw.js bump.
@@ -1340,4 +1340,10 @@
 - dev/emulator now enforces the repo's real firestore.rules: firebase.json is ONE firestore object (an array of databases makes firebase-tools 13.35.1 ignore rules: open rules); start.js copies firestore.rules + indexes next to a temp config (rules path outside the config dir is refused), prints the md5; rules-proof.js proves enforcement; EMU_FS_PORT / EMU_AUTH_PORT move the ports for start.js, seed.js, serve.js (rewrites js/env.js ports in what it serves) and every test script. hrm-db is not emulated. All seven kit browser suites (956 steps) and the pilot rehearsal (38 steps) pass under the enforced rules.
 - Speed: per-screen ES chunks + modulepreload + kept manifest + early entry run were built and measured: no gain beyond noise (about 0.1 s) in the cached / warm-up rows; cold bytes -25%. Not kept (patch in the project notes folder). "No slower than today" is not reachable; suggested pass mark +0.25 s (Fast 3G) / +0.3 s (Slow 4G) with files cached.
 - Gotcha: after the fourth big emulator suite in a row the emulator can wedge (fetch HeadersTimeout, 409 on seed writes); restart it and re-run. `qc-dept-cut-actions.test.js` takes about 286 s of the 300 s limit.
+
+## Update 27 Dec (hung kit script: today's screen after 3 s)
+- js/kit-mount.js: new `KIT_FALLBACK_MS = 3000`. kitMount starts a timer; if the kit has not mounted when it fires, today's screen is drawn (once, via the call site's fallback) and the mount is marked "gave up". `KIT_LOAD_MS` (11 s) now only bounds the background script load. `KIT_SWITCH_MS` 4000 -> 2500 so an unreadable off-switch still ends first and keeps its own counter.
+- Late-kit rule: a kit that arrives after the 3 s fallback is ignored for that mount (no mount, no unmount, no second render, no flicker); counted as `late` (+ `lastLateMs`). The slow fallback itself is counted as `slowFallbacks` (not as `fallbacks`, which stays "errors"). The script stays in memory/cache, so the next mount (or a reload) uses the kit. The Production Ops wrapper stays on today's tabs for the rest of the visit after any fallback (`_phkDown`).
+- Fast mounts: the timer is cleared on success and on any failure; verified nothing happens at the 3 s mark.
+- Tests: tests/kit-mount.test.js section 3d (hung, slow-arrives-after-3s, fast, fails fast, left the page); rehearsal func.js 3.4 (hung, <= 3.6 s), 3.7 (slow, 0 DOM mutations after the late kit), 3.8 (fast unchanged), perf5.js (time-to-fallback on Fast 3G / Slow 4G). sw v548, kit-mount ?v=...kit6.
 
