@@ -52,9 +52,9 @@ function hubdbDoc(s) {
 }
 
 /* The backend for one signed-in person: `db` from hubdbOpen, `fs` the Firebase function bag, `me` the username (the part of the sign-in before @). */
-function hubdbBackend(db, fs, me) {
-  const msgs = (gid) => fs.collection(db, 'hub_groups', gid, 'messages');
-  const one = (gid, id) => fs.doc(db, 'hub_groups', gid, 'messages', id);
+function hubdbBackend(hdb, fs, me) {  /* hdb, not db: the hub-db handle is never the app's window.db (tests/invariants.test.js looks for collection(db, ...) to find the old database's collections) */
+  const msgs = (gid) => fs.collection(hdb, 'hub_groups', gid, 'messages');
+  const one = (gid, id) => fs.doc(hdb, 'hub_groups', gid, 'messages', id);
   const onlineWatchers = new Set();
   let net = true;
   const tell = () => onlineWatchers.forEach((f) => { try { f(net && !(typeof navigator !== 'undefined' && navigator.onLine === false)); } catch (e) { /* a watcher must not break the rest */ } });
@@ -66,7 +66,7 @@ function hubdbBackend(db, fs, me) {
   }
   return {
     watchGroups(fn, onErr) {
-      const q = fs.query(fs.collection(db, 'hub_groups'), fs.where('members', 'array-contains', me));
+      const q = fs.query(fs.collection(hdb, 'hub_groups'), fs.where('members', 'array-contains', me));
       return fs.onSnapshot(q, (snap) => fn(snap.docs.map((s) => { const d = s.data(); return { id: s.id, name: d.name || s.id, members: d.members || [] }; })), onErr);
     },
     watchMessages(gid, limit, fn, onErr) {
@@ -82,9 +82,9 @@ function hubdbBackend(db, fs, me) {
       return { docs: snap.docs.map(hubdbDoc), hasMore: snap.docs.length >= n };
     },
     watchRead(gid, fn, onErr) {
-      return fs.onSnapshot(fs.doc(db, 'hub_groups', gid, 'reads', me), (s) => fn(s.exists() ? hubdbMs(s.data().lastRead) : null), onErr);
+      return fs.onSnapshot(fs.doc(hdb, 'hub_groups', gid, 'reads', me), (s) => fn(s.exists() ? hubdbMs(s.data().lastRead) : null), onErr);
     },
-    setRead(gid, ms) { return fs.setDoc(fs.doc(db, 'hub_groups', gid, 'reads', me), { lastRead: fs.Timestamp.fromMillis(ms) }); },
+    setRead(gid, ms) { return fs.setDoc(fs.doc(hdb, 'hub_groups', gid, 'reads', me), { lastRead: fs.Timestamp.fromMillis(ms) }); },
     send(gid, id, doc) {
       const d = { author: me, text: doc.text || '', createdAt: fs.serverTimestamp(), kind: doc.kind || 'text', attachments: doc.attachments || [] };
       if (doc.replyTo) d.replyTo = doc.replyTo;
@@ -100,7 +100,7 @@ function hubdbBackend(db, fs, me) {
     remove(gid, id) { return fs.deleteDoc(one(gid, id)); },
     watchOnline(fn) { onlineWatchers.add(fn); fn(net && !(typeof navigator !== 'undefined' && navigator.onLine === false)); return () => { onlineWatchers.delete(fn); }; },
     /* For tests and for a "work offline" switch: Firestore's own network switch. Writes made while it is off wait in Firestore's queue and go out, once, when it is back. */
-    async setNetwork(up) { net = !!up; if (up) await fs.enableNetwork(db); else await fs.disableNetwork(db); tell(); },
+    async setNetwork(up) { net = !!up; if (up) await fs.enableNetwork(hdb); else await fs.disableNetwork(hdb); tell(); },
     close() { winListeners.forEach((p) => window.removeEventListener(p[0], p[1])); winListeners.length = 0; onlineWatchers.clear(); },
   };
 }
