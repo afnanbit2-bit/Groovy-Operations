@@ -937,7 +937,7 @@ async function submitPoIssue(){
       }
       return{moves};
     });
-    if(out.dup){showToast(`Items for ${po.id} were already issued. Nothing was issued again.`,true);return;}
+    if(out.dup){showToast(`The trims for ${po.id} were already issued. Nothing was issued again. For anything extra, use Manual issue.`,true);return;}
     showToast(`Items issued for ${po.id} ✓`);_poIssueData=null;
     document.getElementById('iss-po').value='';
     document.getElementById('iss-po-status').innerHTML='';

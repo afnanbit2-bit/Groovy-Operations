@@ -96,7 +96,7 @@ module.exports=async function(){
   const against=async(A,po)=>{A.ctx.__a=[Object.assign(po||PO(),{_id:'PO-1'}),{items:[{itemCode:'HT01',itemName:'x',qtyPerPiece:1}]}];A.run('_poIssueData={po:__a[0],tpl:__a[1]}');A.el('iss-chk-HT01').checked=true;await A.run('submitPoIssue()');};
   F=world({'store_items/HT01':HT(100),'pos/PO-1':PO()});a=page(F);b=page(F);
   await against(a);await against(b);
-  eq([F.stock('HT01'),F.moves()],[80,[['issued','HT01',20]]],'issued to a PO twice (two pages): applies once');ok(/already issued/.test(b.last()),'and the second is told',b.last());
+  eq([F.stock('HT01'),F.moves()],[80,[['issued','HT01',20]]],'issued to a PO twice (two pages): applies once');ok(/trims for PO-1 were already issued/.test(b.last())&&/Manual issue/.test(b.last())&&/Nothing was issued again/.test(b.last()),'and the second is told the trims went out and where extra goes',b.last());
   F=world({'store_items/HT01':HT(100),'pos/PO-1':PO()});a=page(F);F.store.get('pos/PO-1').qty=40;
   await against(a);eq([F.stock('HT01'),F.moves().length],[100,0],'a PO that changed since the screen worked out its need issues nothing');ok(/changed since you opened it/.test(a.last()),'and says so',a.last());
   F=world({'store_items/HT01':HT(10),'pos/PO-1':PO()});a=page(F);
