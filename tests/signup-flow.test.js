@@ -124,6 +124,12 @@ async function body(s, restores) {
     s.ok('the list never carries a hash, salt or lookup', !/codeLookup|codeSalt|codeVerify|personKey|ipKey/.test(JSON.stringify(r.body)));
     s.eq('newest first', J(r.body.requests.map(x => x.createdAt).slice(0, 3).every((v, i, a) => i === 0 || a[i - 1] >= v)), 'true');
     s.eq('roles offered', r.body.roles.join(), 'worker,viewer,store,packing,fulfillment');
+    // The HRM portal's Approve dialog offers SIGNUP_ROLES (hrm-portal/src/api/signup.ts): every value must be one the server accepts.
+    const portalSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'hrm-portal', 'src', 'api', 'signup.ts'), 'utf8');
+    const portalRoles = (/export const SIGNUP_ROLES: SignupRole\[\] = \[([^\]]*)\]/.exec(portalSrc) || [, ''])[1].split(',').map(x => x.trim().replace(/'/g, '')).filter(Boolean);
+    s.ok('the portal Approve dialog offers roles', portalRoles.length > 0);
+    s.eq('every role the portal dialog offers is one the server accepts', J(portalRoles.filter(x => !r.body.roles.includes(x))), '[]');
+    s.eq('the portal dialog offers exactly the server roles', portalRoles.join(), r.body.roles.join());
   }
 
   s.section('signup-admin: username-available (advisory pre-check)');
