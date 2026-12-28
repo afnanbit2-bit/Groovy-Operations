@@ -1,0 +1,81 @@
+/* Kit screen registry (ui-kit/src/entry.tsx + ui-kit/src/screens/<group>/register.ts): plain node, reads the source files.
+   1 OLD KEYS   every screen name the old code ever passed to kitMount() still resolves, in exactly one group
+   2 GROUPS     every group folder has a register.ts, each default-exports a KitGroup, imports exist, no name twice
+   3 ENTRY      entry.tsx collects groups by glob and names no screen (so a new screen never edits it)
+   4 CALL SITES every kitMount('Name') and kitEnabled('Key') in js/ resolves
+   5 FLAGS      the shipped lists are empty (flags stay owner-controlled and in one place)
+   The built bundle is checked too, by ui-kit/scripts/check-registry.mjs (npm run build). */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { suite } = require('./harness');
+const ROOT = path.join(__dirname, '..');
+const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
+
+// Every key the app passed before the registry moved into groups (entry.tsx, 28 Dec 2026). Never remove one.
+const OLD_KEYS = ['KitCheck', 'Profile', 'Activity', 'Users', 'Monitor', 'OrderLookup', 'StoreRoom', 'FabricInventory', 'ProdOps', 'BugTracker', 'CourierReports', 'Postex'];
+// kitEnabled() keys that are flag keys, not screen names (js/fulfillment.js asks 'Courier:<tab>'); documented in ui-kit/SCREENS.md.
+const FLAG_ONLY = ['Courier'];
+
+function groups() {
+  const dir = path.join(ROOT, 'ui-kit/src/screens');
+  return fs.readdirSync(dir).filter(d => fs.statSync(path.join(dir, d)).isDirectory()).sort().map(d => {
+    const file = 'ui-kit/src/screens/' + d + '/register.ts';
+    const has = fs.existsSync(path.join(ROOT, file));
+    const src = has ? read(file) : '';
+    const m = src.match(/screens:\s*\{([^}]*)\}/);
+    const names = m ? m[1].split(',').map(x => x.trim().split(':')[0].trim()).filter(Boolean) : [];
+    return { d, file, has, src, names };
+  });
+}
+
+module.exports = async function () {
+  const s = suite('kit-registry');
+  const G = groups();
+  const all = G.reduce((a, g) => a.concat(g.names), []);
+
+  s.section('1 old keys');
+  OLD_KEYS.forEach(k => s.eq(k + ' is registered in exactly one group', all.filter(n => n === k).length, 1));
+  s.ok('at least the old screens are there (a group may add more)', OLD_KEYS.every(k => all.indexOf(k) > -1));
+
+  s.section('2 groups');
+  s.ok('there are groups', G.length >= 6);
+  G.forEach(g => {
+    s.ok(g.d + ': has register.ts', g.has);
+    if (!g.has) return;
+    s.ok(g.d + ': default-exports a KitGroup', /const group: KitGroup = /.test(g.src) && /export default group/.test(g.src));
+    s.ok(g.d + ': lists at least one screen', g.names.length > 0);
+    g.names.forEach(n => {
+      const imp = g.src.match(new RegExp("import " + n + " from '@/screens/([^']+)'"));
+      s.ok(g.d + ': ' + n + ' is imported from a file that exists', !!imp && ['.tsx', '.ts'].some(e => fs.existsSync(path.join(ROOT, 'ui-kit/src/screens', imp[1] + e))));
+    });
+  });
+  s.eq('no screen name is registered twice', all.length, new Set(all).size);
+  s.ok('every screen file in a group folder is reachable from that group\'s register.ts', G.every(g => fs.readdirSync(path.join(ROOT, 'ui-kit/src/screens', g.d)).filter(f => /^[A-Z].*\.tsx$/.test(f)).every(f => new RegExp("import \\w+ from '@/screens/" + g.d + '/' + f.replace('.tsx', '') + "'").test(g.src))));
+
+  s.section('3 entry.tsx');
+  const entry = read('ui-kit/src/entry.tsx');
+  s.ok('collects groups with import.meta.glob over screens/*/register.ts', /import\.meta\.glob<KitGroup>\('\.\/screens\/\*\/register\.ts'/.test(entry));
+  s.ok('names no screen file (type-only import of the registry types is the only @/screens import)', (entry.match(/from '@\/screens\/[^']+'/g) || []).every(x => /registry-types/.test(x)));
+  s.ok('a name registered twice throws at load', /registered twice/.test(entry));
+  OLD_KEYS.forEach(k => s.ok('entry.tsx does not hard-code ' + k, !new RegExp('\\b' + k + '\\b').test(entry.replace(/\/\/.*$/gm, ''))));
+
+  s.section('4 call sites in js/');
+  const jsFiles = fs.readdirSync(path.join(ROOT, 'js')).filter(f => f.endsWith('.js') && f !== 'kit-mount.js');
+  const mounted = new Set(), keys = new Set();
+  jsFiles.forEach(f => {
+    const t = read('js/' + f);
+    (t.match(/kitMount\(\s*\w+\s*,\s*'(\w+)'/g) || []).forEach(x => mounted.add(x.match(/'(\w+)'/)[1]));
+    (t.match(/kitEnabled\('([^']*)'/g) || []).forEach(x => keys.add(x.match(/'([^']*)'/)[1].split(':')[0]));
+  });
+  s.ok('the old code mounts at least ten screens by name (the grep works)', mounted.size >= 10);
+  [...mounted].sort().forEach(n => s.ok('kitMount(..., \'' + n + '\') resolves', all.indexOf(n) > -1));
+  [...keys].filter(Boolean).sort().forEach(k => s.ok('kitEnabled(\'' + k + '...\') is a screen or a documented flag-only key', all.indexOf(k) > -1 || FLAG_ONLY.indexOf(k) > -1));
+
+  s.section('5 flags');
+  const km = require(path.join(ROOT, 'js/kit-mount.js'));
+  s.eq('KIT_PILOT_USERS is empty', JSON.stringify(km.KIT_PILOT_USERS), '[]');
+  s.eq('KIT_PILOT_SCREENS is empty', JSON.stringify(km.KIT_PILOT_SCREENS), '{}');
+  s.ok('no group file touches the flags', G.every(g => !/KIT_PILOT|kitEnabled/.test(g.src)));
+  return s;
+};

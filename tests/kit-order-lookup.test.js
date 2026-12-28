@@ -295,8 +295,8 @@ module.exports = async function () {
     s.ok('the screen only calls the six actions it is given (no other global)', [...tsx.matchAll(/\ba\.(\w+)\(|actions\.(\w+)\(/g)].map(m => m[1] || m[2]).every(n => ['lookup', 'loadLate', 'loadHolds', 'openOld', 'setTab'].indexOf(n) > -1));
     const lg = read('ui-kit/src/logic/order-lookup.js');
     s.ok('the logic touches no DOM, no Firebase', !/document\.|window\.|firebase|setDoc|addDoc|updateDoc|deleteDoc/.test(lg));
-    const e = read('ui-kit/src/entry.tsx');
-    s.ok('OrderLookup is registered in the kit entry', /import OrderLookup/.test(e) && /Monitor, OrderLookup/.test(e));
+    const e = require('fs').readdirSync(path.join(ROOT, 'ui-kit/src/screens')).map(d => { try { return fs.readFileSync(path.join(ROOT, 'ui-kit/src/screens', d, 'register.ts'), 'utf8'); } catch (e) { return ''; } }).join('\n');
+    s.ok('OrderLookup is registered in a kit group', /import OrderLookup/.test(e) && /screens: \{ OrderLookup \}/.test(e));
     const part4 = read('js/order-lookup.js').split('PART 4: the new look')[1].split("if (typeof module !== 'undefined'")[0];
     s.ok('PART 4 contains no write call (setDoc / addDoc / updateDoc / deleteDoc) and no fetch', !/\b(setDoc|addDoc|updateDoc|deleteDoc|writeBatch|runTransaction)\b|fetch\(/.test(part4));
     s.ok('the old hold write is still in the old function, once', (read('js/order-lookup.js').match(/await setDoc\(doc\(db, 'order_holds'/g) || []).length === 1);
