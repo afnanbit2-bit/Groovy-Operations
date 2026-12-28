@@ -89,7 +89,7 @@ function orderFulfilFields(order, prevFulfillments) {
     fulfillments: list,
     fulfil_open: !o.cancelled_at && live.some((f) => !isDelivered(f)),
   };
-  // Hub Today (Dec 2026): how the customer pays ("Cash on Delivery", "Bank Deposit", ...), gateway NAMES only, no personal data. Present only when the
+  // Hub Today (Dec 2026): how the order is paid ("Cash on Delivery", "Bank Deposit", ...), gateway NAMES only, no personal data. Present only when the
   // payload carries the field: the narrow open-order read (NARROW_FIELDS) has none, and must never overwrite the stored list with an empty one.
   if (Array.isArray(o.payment_gateway_names)) out.payment_gateway_names = o.payment_gateway_names.map((g) => str(g, 60)).filter(Boolean).slice(0, 5);
   return out;
