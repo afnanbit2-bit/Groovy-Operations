@@ -42,8 +42,20 @@ async function main() {
     console.log('smoke: seed');
     const nPos = await list('(default)', 'pos', ownerHdr), nGp = await list('(default)', 'gatepasses', ownerHdr), nStore = await list('(default)', 'store_items', ownerHdr);
     const nEmpD = await list('(default)', 'employees', ownerHdr), nEmpH = await list(HRM_DB, 'employees', ownerHdr), nSlipH = await list(HRM_DB, 'payslips', ownerHdr);
-    check('(default): 5 POs, 3 gate passes, 6 store items', nPos.n === 5 && nGp.n === 3 && nStore.n === 6, [nPos, nGp, nStore]);
-    check('10 employees in (default) and in hrm-db, 20 payslips in hrm-db', nEmpD.n === 10 && nEmpH.n === 10 && nSlipH.n === 20, [nEmpD, nEmpH, nSlipH]);
+    check('(default): 8 POs (5 classic + 3 at QC), 3 gate passes, 6 store items', nPos.n === 8 && nGp.n === 3 && nStore.n === 6, [nPos, nGp, nStore]);
+    check('10 employees in (default) and in hrm-db, 20 payslips in hrm-db (10 draft, 7 paid, 3 unpaid November)', nEmpD.n === 10 && nEmpH.n === 10 && nSlipH.n === 20, [nEmpD, nEmpH, nSlipH]);
+    // depth: every collection the new screens read, counted in the database the app reads it from (rows: [db, collection, expected count])
+    const depth = [['(default)', 'ma_journal', 20], ['(default)', 'ma_transfer', 2], ['(default)', 'ma_counts', 1], ['(default)', 'ma_cpr', 1], ['(default)', 'ma_collection', 1], ['(default)', 'ma_parties', 8], ['(default)', 'ma_items', 4], ['(default)', 'ma_commitments', 3], ['(default)', 'ma_audit', 25],
+      ['(default)', 'po_qc_recon', 2], ['(default)', 'po_qc_lots', 4], ['(default)', 'bstock_items', 2], ['(default)', 'bstock_cartons', 1],
+      ['(default)', 'creators', 5], ['(default)', 'dispatches', 4], ['(default)', 'paid_pr_requests', 3], ['(default)', 'discount_codes', 1], ['(default)', 'signup_requests', 3],
+      [HRM_DB, 'leave_requests', 5], [HRM_DB, 'announcements', 4], [HRM_DB, 'job_openings', 7], [HRM_DB, 'job_applicants', 8], [HRM_DB, 'interviews', 7], [HRM_DB, 'onboarding_tasks', 4], [HRM_DB, 'employee_exits', 2], [HRM_DB, 'kiosk_requests', 2], [HRM_DB, 'shift_requests', 4],
+      [HRM_DB, 'attendance_requests', 3], [HRM_DB, 'overtime_approvals', 4], [HRM_DB, 'pay_rates', 3], [HRM_DB, 'loans', 4], [HRM_DB, 'loan_limits', 10], [HRM_DB, 'policy_change_log', 3]];
+    const got = [];
+    for (const [db, c, n] of depth) { const r = await list(db, c, ownerHdr); if (r.n !== n) got.push(`${db}/${c}: ${r.n} (want ${n})`); }
+    check(`seed depth: ${depth.length} collections for Master Accounts, QC, marketing, sign-ups and the HRM portal hold the expected counts`, got.length === 0, got);
+    const pol = await (await fetch(fsRest(HRM_DB, 'hrm_policies/main'), { headers: ownerHdr })).json();
+    const on = ['leaveActive', 'exitActive', 'overtimeActive', 'shiftTemplatesActive'].filter(k => pol.fields && pol.fields[k] && pol.fields[k].booleanValue === true);
+    check('HRM policy switches are ON in the seed (leave, exit, overtime, shift templates)', on.length === 4, on);
     const att = await (await fetch(`http://${HOST}:${PORTS.database}/attendance/live.json?ns=${PROJECT}`, { headers: ownerHdr })).json();
     check('rtdb: 10 people on attendance/live', att && Object.keys(att).length === 10, att && Object.keys(att).length);
     const owner = await idToken('afnan@groovy.op'), worker = await idToken('abbas@groovy.op');
@@ -80,7 +92,7 @@ async function main() {
     check('a Shopify function is stubbed: 503 "disabled in test copy"', st.status === 503 && /disabled in test copy/.test(stj.error), stj);
     const sr = await fetch(FN('signup-request'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Imran Test', machineId: '501', cnicLast6: '000000', mobile: '03000001000' }) });
     const sreq = await list('(default)', 'signup_requests', ownerHdr);
-    check('function signup-request stores one pending request in the emulator', sr.status === 200 && sreq.n === 1, { s: sr.status, n: sreq.n });
+    check('function signup-request stores one more pending request in the emulator (3 seeded + 1)', sr.status === 200 && sreq.n === 4, { s: sr.status, n: sreq.n });
 
     if (args.has('--browser')) {
       console.log('smoke: browser');

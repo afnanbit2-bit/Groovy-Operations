@@ -60,7 +60,10 @@ export function buildPortal({ force = false } = {}) {
     [/projectId: '[^']+'/, `projectId: '${PROJECT}'`],
     ['onAuthStateChanged(getAuth(app), (user) => {', `const tcAuth = getAuth(app); connectAuthEmulator(tcAuth, 'http://${HOST}:${PORTS.auth}', { disableWarnings: true })\nonAuthStateChanged(tcAuth, (user) => {`],
   ]);
-  const run = (cmd, args) => { const r = spawnSync(cmd, args, { cwd: SRC, stdio: 'inherit' }); if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed (${r.status})`); };
+  // every portal switch ON in the test copy (all but Piece Rates are on by default; that one is OFF unless VITE_PIECE_RATES says so)
+  const FLAGS_ON = Object.fromEntries(['VITE_PIECE_RATES', 'VITE_SIGNUP_BACKEND', 'VITE_SELF_SERVICE', 'VITE_KIOSK_REQUESTS', 'VITE_ANNOUNCEMENTS', 'VITE_SHIFT_SETTINGS_WRITE', 'VITE_HOLIDAYS_WRITE', 'VITE_OVERTIME_WRITE', 'VITE_CORRECTIONS_WRITE',
+    'VITE_SHIFT_REQUESTS_WRITE', 'VITE_RECRUITMENT_WRITE', 'VITE_EMPLOYEES_WRITE', 'VITE_EXITS_WRITE', 'VITE_ADVANCES_WRITE', 'VITE_LOANS_WRITE', 'VITE_POLICY_WRITE', 'VITE_PAYROLL_WRITE'].map(k => [k, 'on']));
+  const run = (cmd, args) => { const r = spawnSync(cmd, args, { cwd: SRC, stdio: 'inherit', env: Object.assign({}, process.env, FLAGS_ON) }); if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed (${r.status})`); };
   if (!fs.existsSync(path.join(SRC, 'node_modules', '.bin', 'vite'))) run('npm', ['ci', '--no-audit', '--no-fund']);
   fs.rmSync(PORTAL_DIST, { recursive: true, force: true });
   run('npx', ['vite', 'build', '--outDir', PORTAL_DIST, '--emptyOutDir']);

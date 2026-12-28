@@ -4,6 +4,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildMa } from './seed-ma.mjs';
+import { buildQc } from './seed-qc.mjs';
+import { buildHrm } from './seed-hrm.mjs';
+import { buildMkt } from './seed-mkt.mjs';
 import { REPO, PROJECT, HRM_DB, HOST, PORTS, TEST_PASSWORD, emulatorEnv, ensureDeps, depsRequire, ownerHdr, refuseIfLive } from './lib.mjs';
 
 // ── the clock of the seed: 12:00 in Pakistan on TESTCOPY_SEED_DATE (YYYY-MM-DD), else on today's date. Every date below is
@@ -131,16 +135,39 @@ function rtdbData() {
       if ((d + i) % 11 === 0 && d !== 0) return; // a made-up absence
       const late = (i + d) % 4 === 0 ? 25 : 0;
       const inT = new Date(Date.parse(date + 'T04:00:00Z') + late * 60000).toISOString(); // 09:00 PKT
-      out.attendance[date][k40] = { p1: { timestamp: inT, type: 'in' }, ...(d < 0 ? { p2: { timestamp: date + 'T12:30:00.000Z', type: 'out' } } : {}) };
+      out.attendance[date][k40] = { p1: { timestamp: inT, type: 'in' }, ...(d < 0 ? { p2: { timestamp: date + (i % 3 === 0 ? 'T13:40:00.000Z' : 'T12:30:00.000Z'), type: 'out' } } : {}) };
     });
   }
   EMP.forEach(([name, , , , , k40], i) => { out.attendance.live[k40] = { status: i < 8 ? 'in' : 'out', name, timestamp: new Date(SEED_NOW).toISOString() }; });
   return out;
 }
 
+// Depth (added Dec 2026): Master Accounts, QC, the HRM portal's switched-on features and marketing. Each builder returns plain collections.
+const ONLY_DEFAULT = new Set(['hrm_notifications', 'settings', 'signup_requests']);   // the portal keeps these in the (default) database even with the HRM database on
+function addDepth(main, hrm) {
+  const h = { SEED_NOW, ms, iso, dayStr, EMP, empId };
+  const put = (target, col, docs) => { target[col] = Object.assign(target[col] || {}, docs); };
+  for (const [col, docs] of Object.entries(buildMa(h))) if (!col.startsWith('_')) put(main, col, docs);
+  const qc = buildQc(h);
+  for (const col of ['pos', 'po_qc_recon', 'po_qc_lots', 'po_qc_entries', 'bstock_items', 'bstock_cartons']) put(main, col, qc[col]);
+  for (const [id, patch] of Object.entries(qc.posPatch)) Object.assign(main.pos[id], patch);
+  main.counters.main.pos = qc.counters.posTo;
+  for (const [col, docs] of Object.entries(buildMkt(h))) put(main, col, docs);
+  const x = buildHrm(h);
+  for (const [col, docs] of Object.entries(x)) {
+    if (col.startsWith('_')) continue;
+    if (col === 'hrm_policies') { hrm.hrm_policies.main = Object.assign({}, hrm.hrm_policies.main, docs.main); continue; }
+    put(ONLY_DEFAULT.has(col) ? main : hrm, col, docs);
+  }
+  put(main, 'settings', x._settings);
+  for (const k of x._dropSlips) { for (const id of Object.keys(hrm.payslips)) if (id.startsWith(k)) delete hrm.payslips[id]; }
+  for (const [i, boss] of Object.entries(x._reportsTo)) hrm.employees[empId(+i)].reportsTo = empId(boss);
+  for (const [i, e] of Object.entries(hrm.employees)) { e.paygrade = e.paygrade || 'P1'; }
+}
 export function buildSeed() {
   const hrm = hrmCollections();
   const main = mainCollections();
+  addDepth(main, hrm);
   // The HRM collections are written to BOTH databases: `(default)` serves the app while its flag is off (as live today),
   // `hrm-db` serves it with the flag on (node tools/testcopy/start.mjs --hrm-db).
   const both = Object.assign({}, main, hrm);
