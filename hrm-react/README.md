@@ -43,6 +43,9 @@ on any other host a notice is shown. Verified in a browser: no request left loca
 **Gap:** `data/provider.ts` imports `devFixtures` statically, so (as in `hrm-portal`) the made-up fixtures are *not* tree-shaken from the production bundle (made-up names only, no real data).
 Fixing it means changing hrm-portal's provider, which this task may not do.
 
+## Test copy (dev only): real sign-in against the local emulators
+`HRM_REACT_TESTCOPY=1 VITE_*_WRITE=on ... npx vite --port 5174` (see `tools/testcopy-plugin.ts`) points the three portal Firebase entry points at the test copy's emulators (Auth 9099, Firestore 8080, RTDB 9000, project `demo-groovy-ops`) IN MEMORY, proxies `/.netlify/functions` to 127.0.0.1:8888 and shows a real sign-in (`username` + test password, `<username>@groovy.op`). Locks: the plugin exists only for `vite` serve with that variable (`vite build` with it THROWS and a normal build has `__TESTCOPY__` false); every rewritten file throws unless the host is localhost/127.0.0.1/[::1]; `main.tsx` shows the "not wired" notice on any other host; the config names only the demo project. Start the test copy from a worktree of `claude/project-thread-u3oyus` (`node tools/testcopy/start.mjs`), then `TC_PASSWORD=<printed> node e2e/testcopy.cjs` (every page, 3 roles, 360 + 1280), `e2e/testcopy-vue.cjs` (Vue portal text for comparison), `e2e/testcopy-orgsetup.cjs` (org chart save under the real rules).
+
 ## Dependencies
 Same pins as ui-kit where they overlap (react, base-ui, tailwind, shadcn, vite, typescript, plugin-react ...). Same pins as hrm-portal for `vue`, `pinia`, `firebase`, `date-holidays`, `d3-hierarchy`, `@types/d3-hierarchy`, `jsdom`.
 New: `@vue/reactivity` 3.5.47 (the bridge; equals vue's), `react-router` (above), `vitest` ^5.1.2 (the portal's 3.2.7 does not support Vite 8, which the kit uses; the portal itself still runs 3.2.7).

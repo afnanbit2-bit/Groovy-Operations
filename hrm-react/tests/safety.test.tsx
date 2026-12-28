@@ -20,11 +20,23 @@ describe('safety', () => {
   })
   it('hrm-react source never imports firebase or starts an auth listener itself', () => {
     const files = walk(resolve(__dirname, '../src')).filter((f) => /\.(ts|tsx)$/.test(f))
-    for (const f of files) {
+    const ALLOWED = join('src', 'testcopy', 'TestcopyGate.tsx') // dev-only emulator sign-in, checked below
+    for (const f of files.filter((x) => !x.endsWith(ALLOWED))) {
       const t = readFileSync(f, 'utf8')
       expect(/from ['"]firebase/.test(t), f).toBe(false)
       expect(/getPortalAuth|onAuthStateChanged|signInWith/.test(t), f).toBe(false)
     }
+  })
+  it('the emulator sign-in file is reachable only behind __TESTCOPY__ and a localhost check, and a build with the switch throws', () => {
+    const files = walk(resolve(__dirname, '../src')).filter((f) => /\.(ts|tsx)$/.test(f))
+    const users = files.filter((f) => /testcopy\/TestcopyGate/.test(readFileSync(f, 'utf8')) && !f.includes('TestcopyGate.tsx'))
+    expect(users.map((f) => f.split('/').pop())).toEqual(['main.tsx'])
+    const main = readFileSync(resolve(__dirname, '../src/main.tsx'), 'utf8')
+    expect(main).toMatch(/if \(__TESTCOPY__\) \{\s*if \(!\['localhost', '127\.0\.0\.1', '\[::1\]'\]\.includes\(location\.hostname\)\)/)
+    const plugin = readFileSync(resolve(__dirname, '../tools/testcopy-plugin.ts'), 'utf8')
+    expect(plugin).toMatch(/command !== 'serve'\) throw/)
+    expect(plugin).toContain("includes(location.hostname)) throw")
+    expect(plugin).not.toMatch(/groovy-gatepass/) // the live project id appears nowhere in it
   })
   it('in a simulated session the store sits on a FakeAdapter and the screens make no network request', async () => {
     const fetchSpy = vi.fn(() => Promise.reject(new Error('network is off in tests')))

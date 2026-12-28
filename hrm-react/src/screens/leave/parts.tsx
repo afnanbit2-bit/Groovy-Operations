@@ -74,7 +74,7 @@ export function LeaveCard({ row, showWho, children }: { row: LeaveRow; showWho?:
   const role = useVue(session.role)
   const staff = role !== 'worker'
   const label = row.status[0].toUpperCase() + row.status.slice(1)
-  const hist = [`Sent ${whenText(todayKarachi(row.createdAt))} by ${row.onBehalf ? staffLabel(row.requestedByName || row.requestedBy, staff) : row.requestedByName || row.requestedBy}${row.onBehalf ? ' for them' : ''}`]
+  const hist = [`Sent ${whenText(todayKarachi(row.createdAt))} by ${row.onBehalf ? staffLabel(row.requestedByName || row.requestedBy, staff) : row.requestedByName || row.requestedBy || 'someone not recorded'}${row.onBehalf ? ' for them' : ''}`]
   for (const e of row.edits || []) hist.push(`${e.status[0].toUpperCase() + e.status.slice(1)} by ${staffLabel(e.decidedByName || e.decidedBy, staff)}${e.note ? ': ' + e.note : ''}`)
   const typeName = LEAVE_TYPE_INFO[row.type]?.label || row.type
   return (

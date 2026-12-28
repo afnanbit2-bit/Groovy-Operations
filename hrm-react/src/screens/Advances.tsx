@@ -157,8 +157,8 @@ function AdvancesStaff() {
                 <div><span className="text-xs text-muted-foreground">Requesting: </span><span className="text-lg font-semibold tabular-nums">{pkr(a.amount)}</span>{a.status === 'approved' || a.status === 'paid' ? <span className="text-xs text-muted-foreground"> ({pkr(a.remainingBalance ?? a.amount)} still to repay)</span> : null}</div>
                 <p className="m-0 text-sm">{a.reason}{a.rejectionReason ? <b> Rejected: {a.rejectionReason}</b> : null}</p>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                  <Muted>Requested by {a.requestedBy}, {ago(a.requestedAt)}</Muted>
-                  <Muted>Repayment: {planText(a.monthDeductionPlan)}</Muted>
+                  <Muted>Requested by {a.requestedBy || "someone not recorded"}, {ago(a.requestedAt)}</Muted>
+                  {Number.isFinite(a.monthDeductionPlan) && a.monthDeductionPlan > 0 ? <Muted>Repayment: {planText(a.monthDeductionPlan)}</Muted> : null}
                   {a.editedByName ? <Muted data-testid="adv-edited">Edited by {a.editedByName}</Muted> : null}
                   <span className="flex-1" />
                   {as.canApprove ? (

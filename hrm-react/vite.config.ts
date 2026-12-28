@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig, type Plugin } from 'vitest/config'
+import { testcopyEmulators, TESTCOPY_PROXY } from './tools/testcopy-plugin'
 
 const here = import.meta.dirname
 const portalSrc = path.resolve(here, '../hrm-portal/src')
@@ -47,16 +48,18 @@ function atAlias(): Plugin {
 // Dev fixtures + fake adapter live in hrm-portal/src/data and are reached only through a simulated session (see src/main.tsx).
 // Packages the portal files import (vue, pinia, firebase ...) are resolved from THIS app's node_modules, so there is exactly one
 // copy of Vue's reactivity for the bridge and for the stores.
-export default defineConfig({
-  plugins: [atAlias(), react(), tailwindcss()],
+export default defineConfig(({ command }) => {
+  const tc = testcopyEmulators(command) // dev-only emulator switch: see tools/testcopy-plugin.ts
+  return {
+  plugins: [atAlias(), ...(tc.plugin ? [tc.plugin] : []), react(), tailwindcss()],
   resolve: {
     dedupe: [
       'vue', 'pinia', '@vue/reactivity', 'firebase', 'date-holidays', 'd3-hierarchy', // hrm-portal's packages
       'react', 'react-dom', '@base-ui/react', 'lucide-react', 'class-variance-authority', 'clsx', 'tailwind-merge', // ui-kit's packages
     ],
   },
-  server: { fs: { allow: [path.resolve(here, '..')] } },
-  define: { __APP_BUILD__: JSON.stringify('dev') },
+  server: { fs: { allow: [path.resolve(here, '..')] }, ...(tc.on ? { proxy: TESTCOPY_PROXY } : {}) },
+  define: { __APP_BUILD__: JSON.stringify('dev'), __TESTCOPY__: JSON.stringify(tc.on) },
   build: { outDir: 'dist', emptyOutDir: true, sourcemap: false },
   test: {
     environment: 'jsdom',
@@ -65,4 +68,5 @@ export default defineConfig({
     setupFiles: ['tests/setup.ts'],
     testTimeout: 20000,
   },
+}
 })

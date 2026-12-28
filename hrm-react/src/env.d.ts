@@ -5,3 +5,4 @@ declare module '*.vue' {
   export default component
 }
 declare const __APP_BUILD__: string
+declare const __TESTCOPY__: boolean
