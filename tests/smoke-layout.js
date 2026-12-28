@@ -2751,6 +2751,18 @@ const FRAGMENTS={
     const modal=(c,w)=>'<div class="acct-modal" style="position:static;max-width:'+(w||640)+'px;margin-top:14px;max-height:none"><div class="acct-modal-head"><span>'+c.t+'</span><button class="acct-x">×</button></div><div class="acct-modal-body">'+c.b+'</div><div class="acct-modal-foot">'+c.f+'</div></div>';
     return Promise.resolve(modal({t:pc.t,b:pc.b.replace('<div id="acct-lines"></div>','<div id="acct-lines">'+lines+'</div>'),f:pc.f},720)+modal(pay)+modal(det,620)+modal(locked,620));
   },
+  'store accounts — outside work vendors as Raees, and the mark in the profile':()=>{
+    const {app,seed}=_acctFixture();
+    seed(app);
+    const vp=n=>({id:'GP-'+n,gpType:'garments',gpReason:'process',purpose:'Printing',dest:'Asghar Printing',poId:'PO-120',date:'2026-12-18',ts:n,expectReturn:true,totalUnits:480,items:['XS','S','M','L','XL','2XL'].map(s=>({size:s,bundles:[80],bundleCount:1,units:80}))});
+    app.ctx.allPasses.push(vp(302),vp(290));
+    app.run("session.u='raees';session.role='store';_gpp.parties=[];acctVendors.push({_id:'asg',name:'Asghar Printing',kind:'service',terms:{mode:'credit',creditDays:15},contact:{person:'Asghar Ali',phone:'0300-1234567',address:'Korangi Industrial Area, Karachi'},supplies:[],active:true});_acctHideOutside();currentPage='acct-vendors'");
+    const list=app.run("_acctOutNote()+_acctVendorsPage()");
+    const page=app.run("_acctVendorId='asg';currentPage='acct-vendor';_acctVendorPage()");if(!/Gate passes \(2\)/.test(page)||/Balance owed/.test(page))throw new Error('the outside vendor page is not name, contact and gate passes');
+    app.run("session.u='afnan';session.role='owner';_acctModal=function(t,b,f){window.__cap={t,b,f};};window.acctVendorWizard('thread');_acctWizard.step=1;_acctWizardRender()");
+    const c=JSON.parse(app.run("JSON.stringify(window.__cap)"));if(!/wz-outside/.test(c.b))throw new Error('the profile lacks the outside work question');
+    return Promise.resolve({widths:[1900,1280],html:list+page+'<div class="acct-modal" style="position:static;max-width:600px"><div class="acct-modal-head"><span>'+c.t+'</span></div><div class="acct-modal-body">'+c.b+'</div><div class="acct-modal-foot">'+c.f+'</div></div>'});
+  },
   'store accounts — admin tools, edit and reset':()=>{
     const {app,seed}=_acctFixture();
     seed(app);

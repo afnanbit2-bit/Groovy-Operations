@@ -136,6 +136,69 @@ function _acctIsSuper(){return !!session&&_ACCT_SUPER_USERS.includes(session.u);
 // Kept under the old name so js/shared.js's four nav sites need no rename.
 function _canViewCash(){return _acctCanView();}
 
+// ── OUTSIDE WORK: printing, embroidery, sublimation and garment dye vendors (Afnan, 28 Dec 2026) ──
+// Their balances and bills are for the three below only, by USERNAME. Any other login (Raees, Arfat) keeps the
+// name, the contact and the gate passes. What such a login may not see is taken OUT of acctVendors, acctEntries and
+// acctCloses as soon as it is read, so every list, total, search, form and export leaves it out by itself.
+// This is the app only: firestore.rules still let any signed-in login read acct_entries and acct_vendors.
+const ACCT_OUTSIDE_USERS=['afnan','ammar','mustafa'];
+const _ACCT_OUT_WAIT_MS=8000;     // the page waits this long for the gate passes that say who does outside work
+function _acctSeesOutside(){return !!session&&ACCT_OUTSIDE_USERS.includes(session.u);}
+// The usual four by name, whatever else is loaded: Asghar Printing, Nisa Embroidery / Al-Nisa, Aqib Sublimation, Febknit.
+const _ACCT_OUT_FIXED=/^(asghar$|asghar(ali)?print|nisa$|alnisa|nisaemb|aqib$|aqibsub|febknit)/;
+function _acctOutFixed(name){return _ACCT_OUT_FIXED.test(String(name||'').toLowerCase().replace(/[^a-z0-9]+/g,''));}
+let _acctOutMemo=null;
+// Who else does outside work, as gate pass party keys: vendors on garment passes of a PO for one of the four jobs, on the
+// jobs of a PO and on a product, as far as this login has them in memory. The parties' aliases tie the spellings together.
+function _acctOutKeys(){
+  const passes=typeof allPasses!=='undefined'&&allPasses||[],pos=typeof allPOs!=='undefined'&&allPOs||[],parties=typeof _gpp!=='undefined'&&_gpp.parties||[],art=typeof _plibD!=='undefined'&&_plibD&&_plibD.art||null;
+  const m=_acctOutMemo,src=[passes,passes.length,pos,pos.length,parties,art];
+  if(m&&src.every((x,i)=>x===m.src[i]))return m;
+  const keys=new Set(),am=typeof gpcAliasMap==='function'?gpcAliasMap(parties).map:null;
+  const keyOf=n=>typeof gpcPartyKey==='function'?gpcResolveKey(gpcPartyKey(n),am):'';
+  const add=n=>{const k=keyOf(n);if(k)keys.add(k);};
+  for(const p of parties)if([p.key,p.name].concat(p.aliases||[]).some(_acctOutFixed))keys.add(p.key);
+  if(typeof vgpKindOf==='function')for(const p of passes)if(p&&!p.voided&&!p.cancelled&&vgpKindOf(p))add(p.partyId||p.dest);
+  if(typeof vgpJobs==='function')for(const po of pos)for(const j of vgpJobs(po))add(j.vendor);
+  if(art)for(const a of Object.values(art))for(const w of Object.values(a&&a.work||{}))if(w&&w.vendor&&!/^(unknown|not known|none|-+)$/i.test(w.vendor.trim()))add(w.vendor);
+  return _acctOutMemo={src,keys,keyOf};
+}
+function _acctOutName(name){if(!name)return false;const o=_acctOutKeys();return _acctOutFixed(name)||o.keys.has(o.keyOf(name));}
+// `outside` on the vendor is set by Afnan or Ammar in the profile: true or false; without it the name decides. "No" never opens the usual four.
+function _acctOutVendor(v){return !!v&&(_acctOutFixed(v.name)||v.outside===true||(v.outside!==false&&_acctOutName(v.name)));}
+function _acctOutEntry(e){
+  if(!e)return false;
+  if(e.vendorId){if(_acctOutside.some(v=>v._id===e.vendorId))return true;const v=_acctVendor(e.vendorId);if(v)return _acctOutVendor(v);if(!e.vendorName)return true;}   // a vendor nobody can name is not shown
+  return _acctOutName(e.vendorName||e.payee);
+}
+let _acctOutside=[];              // the vendors taken out: {_id,name,contact,active}, never money
+let _acctOutFloats=new Set();     // floats that carry an outside work bill this login does not see
+function _acctHideOutside(){
+  if(_acctSeesOutside())return;
+  for(const v of acctVendors)if(_acctOutVendor(v))_acctOutside.push({_id:v._id,name:v.name,contact:v.contact||{},active:v.active});
+  acctVendors=acctVendors.filter(v=>!_acctOutside.some(o=>o._id===v._id));
+  acctEntries=acctEntries.filter(e=>{if(!_acctOutEntry(e))return true;if(e.floatId&&e.status!=='void')_acctOutFloats.add(e.floatId);return false;});
+  acctCloses=acctCloses.map(c=>c.payables?Object.assign({},c,{payables:Object.fromEntries(Object.entries(c.payables).filter(([id])=>acctVendors.some(v=>v._id===id)))}):c);
+}
+// The store login reads no gate passes at sign-in, so they are read here, beside the ledger. Never rejects.
+function _acctOutReady(){
+  if(_acctSeesOutside())return null;
+  const l=[];
+  if(typeof gppLoad==='function')l.push(gppLoad(false));
+  if(typeof gplEnsureLoaded==='function')l.push(gplEnsureLoaded());
+  const all=Promise.all(l.filter(Boolean).map(p=>p.catch(()=>{})));
+  let late=false,to;
+  all.then(()=>{clearTimeout(to);if(late){_acctHideOutside();_acctRerender();}});
+  return Promise.race([all,new Promise(ok=>{to=setTimeout(()=>{late=true;ok();},_ACCT_OUT_WAIT_MS);})]);
+}
+const _ACCT_OUT_FLOAT='An outside work bill was paid from this float, so less is left than shown here. Ask Afnan or Ammar.';
+const ACCT_OUT_LINE='Outside work vendors are not included.';
+const _ACCT_OUT_NO='Afnan or Ammar records the bills and payments of outside work vendors (printing, embroidery, sublimation, garment dye).';
+// True, and says why, when this login asked for the money of an outside work vendor.
+function _acctOutRefuse(id){if(!id||!_acctOutside.some(v=>v._id===id))return false;showToast('This is an outside work vendor. Only Afnan, Ammar and Mustafa see the bills and the balance.',true);return true;}
+function _acctOutFormHint(){return _acctOutside.length?`<div style="font-size:13px;color:var(--muted);margin-top:4px">Outside work vendors are not listed. ${_ACCT_OUT_NO}</div>`:'';}
+function _acctOutNote(){return _acctSeesOutside()||!_acctLoaded?'':`<div class="acct-outnote">${ACCT_OUT_LINE} Cash and bank here can differ from the real amount when one of them was paid.</div>`;}
+
 // ── Helpers ──
 function _acctEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function _acctPKR(n){const v=Math.abs(Math.round(n||0));return (n<0?'−':'')+'₨'+v.toLocaleString('en-PK');}
@@ -216,19 +279,22 @@ async function loadAccountsData(force){
   if(_acctLoading)return _acctLoading;
   _acctLoading=(async()=>{
     _acctLoadErr=null;
+    const ready=_acctOutReady();
     const [v,s,c]=await Promise.all([
       _acctSafe('acct_vendors',()=>fsList('acct_vendors',300),[]),
       _acctSafe('acct_settings',()=>fsList('acct_settings',10),[]),
       _acctSafe('acct_closes',()=>fsList('acct_closes',300),[])
     ]);
-    acctVendors=v.val||[];
+    const vendors=v.val||[];
     acctSettings=(s.val||[]).find(d=>d._id==='main')||null;
-    acctCloses=(c.val||[]).sort((a,b)=>String(a.month).localeCompare(String(b.month)));
+    const closes=(c.val||[]).sort((a,b)=>String(a.month).localeCompare(String(b.month)));
     // Entries: everything after the latest close, or the whole ledger when
     // nothing has been closed yet (paged by fsList, never one body).
-    const last=acctCloses.length?acctCloses[acctCloses.length-1].month:null;
+    const last=closes.length?closes[closes.length-1].month:null;
     const e=await _acctSafe('acct_entries',()=>last?_acctQueryRange('acct_entries','month',_acctMonthAdd(last,1)):fsList('acct_entries',500),[]);
-    acctEntries=(e.val||[]);
+    if(ready)await ready;
+    acctVendors=vendors;acctCloses=closes;acctEntries=(e.val||[]);_acctOutside=[];_acctOutFloats=new Set();
+    _acctHideOutside();
     _acctSort(acctEntries);
     const failed=[v,s,c,e].filter(r=>!r.ok);
     if(failed.length){
@@ -539,11 +605,12 @@ window.acctExportStatement=async function(from,to){
   const b0=_acctBalances(_acctAddDays(from,-1)),b1=_acctBalances(to);
   const summary=[['GRVY Operations — Store Accounts statement'],['Period',from+' to '+to],['Generated',new Date().toLocaleString('en-PK')],['By',(session&&session.name)||''],[],
     ['Account','Opening','Closing']].concat(ACCT_ACCOUNTS.map(a=>[a.label,b0[a.key],b1[a.key]]),[['Vendor payables',Object.values(b0.payables).reduce((s,v)=>s+Math.max(0,v),0),Object.values(b1.payables).reduce((s,v)=>s+Math.max(0,v),0)],['Owed to runners',Object.values(_acctRunnerOwed(_acctAddDays(from,-1))).reduce((s,r)=>s+r.owed,0),Object.values(_acctRunnerOwed(to)).reduce((s,r)=>s+r.owed,0)],[],
-    ['Payables by vendor as of '+to,'Balance']]).concat(acctVendors.filter(v=>(b1.payables[v._id]||0)!==0).map(v=>[v.name,Math.round(b1.payables[v._id]||0)]));
+    ['Payables by vendor as of '+to,'Balance']]).concat(acctVendors.filter(v=>(b1.payables[v._id]||0)!==0).map(v=>[v.name,Math.round(b1.payables[v._id]||0)]),_acctSeesOutside()?[]:[[],[ACCT_OUT_LINE]]);
   const ok=await _acctXlsx([['Summary',summary]].concat(ACCT_ACCOUNTS.map(a=>[a.short+' book',_acctBookRows(a.key,from,to)]),[['All entries',_acctAllRows(from,to)]]),'Groovy-Cash-Statement-'+from+'_'+to);
   if(ok){showToast('Statement exported ✓');_acctLog('Cash statement exported',from+' → '+to);}
 };
 window.acctExportVendor=async function(vendorId,from,to){
+  if(_acctOutRefuse(vendorId))return;
   const v=_acctVendor(vendorId);if(!v){showToast('Vendor not found.',true);return;}
   from=from||'0000-00-00';to=to||_acctToday();
   const list=acctEntries.filter(e=>e.vendorId===vendorId&&e.date>=from&&e.date<=to&&e.status!=='pending').slice().reverse();
@@ -573,6 +640,7 @@ window.acctExportPayables=async function(){
     rows.push([v.name,_acctTermsLabel(v),Math.round(b.payables[v._id]||0),ag.overdue,ag.oldest||'',v.contact&&v.contact.phone||'']);
   }
   rows.push(['TOTAL','',_acctTotalPayables(),rows.slice(1).reduce((s,r)=>s+(r[3]||0),0),'','']);
+  if(!_acctSeesOutside())rows.push([ACCT_OUT_LINE]);
   if(await _acctXlsx([['Payables '+_acctToday(),rows]],'Groovy-Payables-'+_acctToday()))showToast('Payables exported ✓');
 };
 function _acctTermsLabel(v){
@@ -594,10 +662,12 @@ function acctRenderPage(id,m){
     loadAccountsData().then(()=>{if(currentPage===id)acctRenderPage(id,m);});
     return;
   }
+  _acctHideOutside();   // again: gate passes read since may name one more
   // Store items are needed for the purchase form's item picker.
   if(typeof _storeDataLoaded==='function'&&!_storeDataLoaded()&&typeof loadStoreData==='function')loadStoreData().catch(()=>{});
   let h=_acctPageHead(id);
   if(_acctLoadErr)h+=_acctLoadErrorCard();
+  h+=_acctOutNote();
   if(id==='acct-ledger')h+=_acctLedgerPage();
   else if(id==='acct-vendors')h+=_acctVendorsPage();
   else if(id==='acct-vendor')h+=_acctVendorPage();
@@ -819,7 +889,7 @@ function _acctVendorsPage(){
     const ag=_acctVendorAging(v._id);
     const last=acctEntries.find(e=>e.vendorId===v._id&&e.type==='purchase'&&e.status!=='void');
     h+=`<tr onclick="window.acctOpenVendor('${v._id}')"${v.active===false?' class="void"':''}>
-      <td class="part"><b>${_acctEsc(v.name)}</b>${v.active===false?' <span class="acct-chip">inactive</span>':''}</td>
+      <td class="part"><b>${_acctEsc(v.name)}</b>${v.active===false?' <span class="acct-chip">inactive</span>':''}${_acctOutVendor(v)?' <span class="acct-chip">outside work</span>':''}</td>
       <td>${_acctEsc((ACCT_VENDOR_KINDS.find(k=>k.key===v.kind)||{}).label||'')}${v.kind==='consumable'&&v.meter?` · ${_acctEsc(v.meter.label||v.meter.unit)} @ ${_acctRatePKR(v.meter.rate)}`:''}</td>
       <td>${_acctEsc(_acctTermsLabel(v))}</td>
       <td>${_acctEsc(v.contact&&v.contact.person||'')}${v.contact&&v.contact.phone?` · ${_acctEsc(v.contact.phone)}`:''}</td>
@@ -828,6 +898,9 @@ function _acctVendorsPage(){
       <td class="num">${last?_acctDateLabel(last.date):'—'}</td>
     </tr>`;
   }
+  for(const v of _acctOutside.slice().sort((x,y)=>(x.name||'').localeCompare(y.name||'')))h+=`<tr onclick="window.acctOpenVendor('${v._id}')"${v.active===false?' class="void"':''}>
+      <td class="part"><b>${_acctEsc(v.name)}</b></td><td colspan="2">Outside work: gate passes only</td>
+      <td>${_acctEsc([v.contact.person,v.contact.phone].filter(Boolean).join(' · '))}</td><td colspan="3"></td></tr>`;
   h+=`</tbody></table></div></div>`;
   h+=_acctRunnersCard();
   h+=_acctCategoriesCard();
@@ -1030,7 +1103,12 @@ function _acctCategoryPage(){
 }
 window.acctOpenVendor=function(id){_acctVendorId=id;_acctVendorTab='statement';_acctVendorRange={from:'',to:''};window.showPage('acct-vendor');};
 function _acctVendorPage(){
-  const v=_acctVendor(_acctVendorId);
+  const v=_acctVendor(_acctVendorId),out=_acctOutside.find(x=>x._id===_acctVendorId);
+  if(out)return `<div class="card">
+    <button class="btn-outline" style="padding:4px 10px;font-size:12px;margin-bottom:8px" onclick="window.acctGo('acct-vendors')">← Vendors</button>
+    <div style="font-size:21px;font-weight:800;line-height:1.2">${_acctEsc(out.name)}</div>
+    <div style="font-size:13px;margin-top:6px">${[_acctEsc(out.contact.person||''),out.contact.phone?`<a href="tel:${_acctEsc(out.contact.phone)}" style="color:var(--text)">${_acctEsc(out.contact.phone)}</a>`:'',_acctEsc(out.contact.address||'')].filter(Boolean).join(' · ')}</div>
+    <div style="font-size:13px;color:var(--muted);margin-top:6px">Outside work vendor. Only the gate passes are shown here.</div></div>`+_acctVendorPasses(out);
   if(!v)return `<div class="card"><div class="empty">Vendor not found. <button class="btn-outline" onclick="window.acctGo('acct-vendors')">Back to vendors</button></div></div>`;
   const ag=_acctVendorAging(v._id);const bal=_acctVendorBalance(v._id);
   const kind=(ACCT_VENDOR_KINDS.find(k=>k.key===v.kind)||{}).label||v.kind;
@@ -1038,7 +1116,7 @@ function _acctVendorPage(){
     <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
       <div style="min-width:0">
         <button class="btn-outline" style="padding:4px 10px;font-size:12px;margin-bottom:8px" onclick="window.acctGo('acct-vendors')">← Vendors</button>
-        <div style="font-size:21px;font-weight:800;line-height:1.2">${_acctEsc(v.name)}${v.active===false?' <span class="acct-chip">inactive</span>':''}</div>
+        <div style="font-size:21px;font-weight:800;line-height:1.2">${_acctEsc(v.name)}${v.active===false?' <span class="acct-chip">inactive</span>':''}${_acctOutVendor(v)?' <span class="acct-chip" title="Only Afnan, Ammar and Mustafa see this vendor\'s bills and balance">outside work</span>':''}</div>
         <div style="font-size:13px;color:var(--muted);margin-top:4px">${_acctEsc(kind)} · ${_acctEsc(_acctTermsLabel(v))}${v.kind==='consumable'&&v.meter?` · ${_acctEsc(v.meter.type==='weighed'?'weighed':'counted')} in ${_acctEsc(v.meter.unit)} @ ${_acctRatePKR(v.meter.rate)}`:''}${_acctVendorBalance(v._id)>0?` · next pay day ${_acctIsPayDay(_acctToday())?'<b>today</b>':_acctEsc(_ACCT_WEEKDAYS[_acctWeekdayOf(_acctNextPayDay(_acctToday()))]+' '+_acctDateLabel(_acctNextPayDay(_acctToday())))}`:''}</div>
         <div style="font-size:13px;margin-top:6px">${v.contact&&v.contact.person?_acctEsc(v.contact.person)+' · ':''}${v.contact&&v.contact.phone?`<a href="tel:${_acctEsc(v.contact.phone)}" style="color:var(--text)">${_acctEsc(v.contact.phone)}</a>`:''}${v.contact&&v.contact.address?` · ${_acctEsc(v.contact.address)}`:''}</div>
         ${(v.supplies||[]).length?`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${v.supplies.map(s=>`<span class="acct-chip">${_acctEsc(s)}</span>`).join('')}</div>`:''}
@@ -1141,7 +1219,7 @@ window.acctVendorToggleActive=async function(id){
 };
 
 /* ── CONSUMABLES (daily meter logs) ── */
-window.acctOpenConsumable=function(vendorId,month){_acctConsVendor=vendorId||_acctConsVendor;_acctConsMonth=month||_acctConsMonth||_acctThisMonth();window.showPage('acct-consumables');};
+window.acctOpenConsumable=function(vendorId,month){if(_acctOutRefuse(vendorId))return;_acctConsVendor=vendorId||_acctConsVendor;_acctConsMonth=month||_acctConsMonth||_acctThisMonth();window.showPage('acct-consumables');};
 function _acctConsumablesPage(){
   const vendors=acctVendors.filter(v=>v.kind==='consumable'&&v.active!==false);
   if(!vendors.length)return `<div class="card"><div class="empty" style="padding:32px">No daily-consumable vendors yet.<br><span style="font-size:13px">Create a vendor and answer <b>“Daily consumable”</b> to the “what do they supply” question — the wizard then asks whether it is counted (bottles) or weighed (gas, kg) and at what rate.</span>${_acctCanEntry()?`<div style="margin-top:12px"><button class="btn-primary" style="width:auto;margin:0;padding:9px 14px" onclick="window.acctVendorWizard(null,'consumable')">+ New consumable vendor</button></div>`:''}</div></div>`;
@@ -1295,6 +1373,7 @@ function _acctConsPdfData(v,month,logs){
     issuedBy:_acctUser().byName,urduLevel:'none'};
 }
 window.acctConsPdf=async function(vendorId,month){
+  if(_acctOutRefuse(vendorId))return;
   const v=_acctVendor(vendorId);if(!v){showToast('Vendor not found.',true);return;}
   if(!month&&typeof vendorId==='string')month=_acctConsMonth||_acctThisMonth();
   if(typeof window.printDocument!=='function'){showToast('The print engine is not loaded — reload the app and try again.',true);return;}
@@ -1409,6 +1488,7 @@ async function _acctWhCloseBlock(last){
 }
 window.acctCloseMonth=async function(month){
   if(!_acctCanAdmin())return;
+  if(!_acctSeesOutside()){showToast('Afnan or Ammar closes the month: this login does not see every bill.',true);return;}
   const counted=parseInt(document.getElementById('acct-close-counted')?.value);
   const note=(document.getElementById('acct-close-note')?.value||'').trim();
   if(isNaN(counted)||counted<0){showToast('Enter the counted cash.',true);return;}
@@ -1733,6 +1813,7 @@ async function _acctWrite(entry,quiet){
   if(_acctBusy&&!quiet){showToast('Please wait…',true);return null;}
   if(!_acctCanEntry()){showToast('You cannot record entries.',true);return null;}
   if(!entry.date||!/^\d{4}-\d{2}-\d{2}$/.test(entry.date)){showToast('Enter a valid date.',true);return null;}
+  if(!_acctSeesOutside()&&_acctOutEntry(entry)){showToast(_ACCT_OUT_NO,true);return null;}
   entry.month=_acctMonthOf(entry.date);
   if(_acctMonthClosed(entry.month)){showToast(_acctMonthLabel(entry.month)+' is closed — pick a date after the close.',true);return null;}
   if(entry.date>_acctToday()){showToast('The date cannot be in the future.',true);return null;}
@@ -1778,6 +1859,7 @@ window.acctVoid=async function(id){
   if(!_acctCanEntry())return;
   if(_acctMonthClosed(e.month)){showToast(_acctMonthLabel(e.month)+' is closed — this entry can no longer be voided.',true);return;}
   if(e.reviewedAt&&!_acctCanAdmin()){showToast('An owner has reviewed this entry — ask an owner to void it.',true);return;}
+  if(_acctOutFloats.has(e._id)){showToast(_ACCT_OUT_FLOAT,true);return;}
   if(e.type==='float_out'){const b=_acctBalances();const f=b.floats[e._id];if(f&&(f.used||f.back)){showToast('Purchases or change were recorded against this float — void those first.',true);return;}}
   if(e.type==='purchase'&&e.stockPosted===true){if(!confirm('This purchase posted stock into inventory. Voiding it will NOT reverse the stock — do that on the Store side if the goods were not really received.\n\nVoid the money entry anyway?'))return;}
   const reason=prompt('Why is this entry being voided? (kept on the record)');
@@ -2088,6 +2170,7 @@ window.acctForm=function(type,pre){
   pre=pre||{};
   if(!_acctCanEntry())return;
   if(type==='adjust'&&!_acctCanAdmin())return;
+  if(_acctOutRefuse(pre.vendorId))return;
   // EDIT: the same form, filled from the entry (window.acctEditEntry).
   const ed=pre.edit?_acctById(pre.edit):null;
   if(pre.edit){const why=_acctEditBlock(ed);if(why){showToast(why,true);return;}if(ed.type!==type)return;pre=Object.assign(_acctEditPre(ed),pre);}
@@ -2101,7 +2184,7 @@ window.acctForm=function(type,pre){
   if(type==='payment'){
     const v=_acctVendor(pre.vendorId);const bal=v?_acctVendorBalance(v._id):0;
     body=`<div class="form-grid">
-      <div class="field" style="grid-column:1/-1"><label>Vendor *</label><select id="f-vendor" onchange="window.acctPayVendorChanged(this.value)">${_acctVendorOptions(pre.vendorId)}</select><div id="f-vendor-bal" style="font-size:13px;color:var(--muted);margin-top:4px">${v?`Owed: <b>${_acctPKR(bal)}</b>${_acctVendorAging(v._id).overdue?` · <span style="color:var(--accent-urgent)">${_acctPKR(_acctVendorAging(v._id).overdue)} overdue</span>`:''}`:''}</div></div>
+      <div class="field" style="grid-column:1/-1"><label>Vendor *</label><select id="f-vendor" onchange="window.acctPayVendorChanged(this.value)">${_acctVendorOptions(pre.vendorId)}</select><div id="f-vendor-bal" style="font-size:13px;color:var(--muted);margin-top:4px">${v?`Owed: <b>${_acctPKR(bal)}</b>${_acctVendorAging(v._id).overdue?` · <span style="color:var(--accent-urgent)">${_acctPKR(_acctVendorAging(v._id).overdue)} overdue</span>`:''}`:''}</div>${_acctOutFormHint()}</div>
       <div class="field"><label>Amount (₨) *</label><input id="f-amount" type="number" inputmode="numeric" min="1" value="${bal>0?bal:''}" placeholder="0" autofocus></div>
       ${_acctDateField('f-date')}
       <div class="field" style="grid-column:1/-1"><label>Paid from *</label>${_acctAccountChips('f-acc','cash',[ACCT_OTHER])}<div id="f-acc-hint" style="font-size:13px;color:var(--muted);margin-top:4px;display:none">Other: the vendor's balance drops, but no Cash or bank movement is recorded — say how it was settled in the note.</div></div>
@@ -2336,7 +2419,7 @@ function _acctPurchaseForm(pre){
   const payees=_acctPayees();
   const body=`<div class="form-grid">
     <div class="field" style="grid-column:1/-1"><label>Does it have a vendor? *</label><div class="acct-chips" id="f-hasv-chips"><button type="button" class="acct-chipbtn${hasV?' on':''}" data-v="yes" onclick="window.acctPurchaseHasVendor(true)">Yes — a vendor account<small>store purchase, a regular supplier</small></button><button type="button" class="acct-chipbtn${hasV?'':' on'}" data-v="no" onclick="window.acctPurchaseHasVendor(false)">No — just a bill<small>repairs, wages, fuel, stationery…</small></button><input type="hidden" id="f-hasv" value="${hasV?'yes':'no'}"></div></div>
-    <div class="field" style="grid-column:1/-1${hasV?'':';display:none'}" id="f-vendor-wrap"><label>Vendor *</label><select id="f-vendor" onchange="window.acctPurchaseVendorChanged(this.value)">${_acctVendorOptions(pre.vendorId)}</select><div id="f-vendor-hint" style="font-size:13px;color:var(--muted);margin-top:4px">${v?_acctEsc(_acctTermsLabel(v))+(_acctVendorBalance(v._id)?' · owed '+_acctPKR(_acctVendorBalance(v._id)):''):''}</div></div>
+    <div class="field" style="grid-column:1/-1${hasV?'':';display:none'}" id="f-vendor-wrap"><label>Vendor *</label><select id="f-vendor" onchange="window.acctPurchaseVendorChanged(this.value)">${_acctVendorOptions(pre.vendorId)}</select><div id="f-vendor-hint" style="font-size:13px;color:var(--muted);margin-top:4px">${v?_acctEsc(_acctTermsLabel(v))+(_acctVendorBalance(v._id)?' · owed '+_acctPKR(_acctVendorBalance(v._id)):''):''}</div>${_acctOutFormHint()}</div>
     <div class="field" style="grid-column:1/-1${hasV?';display:none':''}" id="f-payee-wrap"><label>Paid to *</label><input id="f-payee" list="acct-payees" placeholder="Who was paid — e.g. Ali electrician, PSO pump" value="${_acctEsc(pre.payee||'')}"><datalist id="acct-payees">${payees.map(n=>`<option value="${_acctEsc(n)}">`).join('')}</datalist><div style="font-size:13px;color:var(--muted);margin-top:4px">No vendor account — nothing goes on credit, and the bill photo is <b>required above ${_acctPKR(ACCT_NOVENDOR_PHOTO_ABOVE)}</b>.</div></div>
     ${_acctDateField('f-date')}
     <div class="field"><label>Bill / invoice no.</label><input id="f-ref" placeholder="optional"></div>
@@ -2600,6 +2683,7 @@ const _ACCT_EDIT_TYPES=['purchase','payment','cash_in','transfer','float_out','f
 function _acctEditBlock(e){
   if(!e)return 'Entry not found.';
   if(!_acctCanEntry())return 'You cannot change entries.';
+  if(_acctOutFloats.has(e._id))return _ACCT_OUT_FLOAT;
   if(e.status==='void')return 'This entry is void — it stays on the record as it was.';
   if(!_ACCT_EDIT_TYPES.includes(e.type))return 'An opening balance is corrected by Afnan or Ammar.';
   if(e.legacyId)return 'Imported from the old cash ledger — ask Afnan or Ammar to correct it.';
@@ -2729,6 +2813,7 @@ function _acctEditOverpaysRunner(old,next){
 }
 async function _acctSaveEdit(old,next){
   const why=_acctEditBlock(old);if(why){showToast(why,true);return null;}
+  if(!_acctSeesOutside()&&_acctOutEntry(next)){showToast(_ACCT_OUT_NO,true);return null;}
   _acctKeepUnshown(old,next);
   const over=_acctEditOverpaysRunner(old,next);if(over){showToast(over,true);return null;}
   if(_acctBusy){showToast('Please wait…',true);return null;}
@@ -2782,7 +2867,7 @@ function _acctEditVal(k,v,e){
   switch(k){
     case 'date':return _acctDateLabel(v);
     case 'amount':return _acctPKR(v);
-    case 'vendorId':{const vd=_acctVendor(v);return _acctEsc(vd?vd.name:v);}
+    case 'vendorId':{const vd=_acctVendor(v);return _acctEsc(vd?vd.name:(_acctOutside.some(o=>o._id===v)?'an outside work vendor':v));}
     case 'account':case 'toAccount':return _acctEsc(_acctAccountLabel(v));
     case 'source':return _acctEsc(v==='credit'?'On credit':v==='float'?'A float':(_acctIsMoney(v)?_acctAccountLabel(v):v));
     case 'via':return _acctIsBank(v)?_acctEsc(_acctAccountLabel(v))+' transfer':'Physical cash';
@@ -3060,7 +3145,7 @@ window.acctExportPrompt=function(){
 /* ════════════════════════ VENDOR WIZARD ════════════════════════ */
 // Five questions, branching on the answers, so the profile matches the terms.
 window.acctVendorWizard=function(vendorId,presetKind,opts){
-  if(!_acctCanEntry())return;
+  if(!_acctCanEntry()||_acctOutRefuse(vendorId))return;
   const v=vendorId?_acctVendor(vendorId):null;
   _acctWizard={step:0,editing:!!v,id:vendorId||null,then:opts&&opts.then||null,
     data:v?JSON.parse(JSON.stringify(v)):{name:'',kind:presetKind||'',terms:{mode:'',creditDays:30,creditLimit:'',billDay:'',billWeekdays:[],expectedAmount:''},meter:{type:'count',unit:'',rate:'',label:''},contact:{person:'',phone:'',address:''},supplies:[],notes:'',openingBalance:0,openingDate:_acctToday(),active:true}};
@@ -3078,7 +3163,7 @@ function _acctWizardRender(){
   let body=`<div class="acct-steps">${steps.map((t,i)=>`<span class="${i===vis?'on':(i<vis?'done':'')}">${i+1}. ${t}</span>`).join('')}</div>`;
   const radio=(name,opts,val)=>`<div class="acct-radios">${opts.map(o=>`<label class="acct-radio${val===o.key?' on':''}"><input type="radio" name="${name}" value="${o.key}"${val===o.key?' checked':''} onchange="window.acctWzSet('${name}',this.value)"><b>${o.label}</b><span>${o.hint}</span></label>`).join('')}</div>`;
   if(s===0)body+=`<div class="field"><label>Vendor / business name *</label><input id="wz-name" value="${_acctEsc(d.name)}" placeholder="e.g. Karachi Thread House" autofocus></div>`;
-  else if(s===1)body+=`<div class="field"><label>What does ${_acctEsc(d.name||'this vendor')} supply? *</label>${radio('kind',ACCT_VENDOR_KINDS,d.kind)}</div>`;
+  else if(s===1)body+=`<div class="field"><label>What does ${_acctEsc(d.name||'this vendor')} supply? *</label>${radio('kind',ACCT_VENDOR_KINDS,d.kind)}</div>${_acctSeesOutside()?`<div class="field" style="margin-top:12px"><label>Outside work (printing, embroidery, sublimation, garment dye)?</label><select id="wz-outside"><option value="">Decide by the name and the gate passes</option><option value="yes"${d.outside===true?' selected':''}>Yes: hide the bills and balance from Raees and Arfat</option><option value="no"${d.outside===false?' selected':''}>No: Raees sees everything</option></select></div>`:''}`;
   else if(s===2){
     body+=`<div class="field"><label>How do you pay them? *</label>${radio('mode',ACCT_TERM_MODES,d.terms.mode)}</div><div id="wz-terms" class="form-grid" style="margin-top:12px">${_acctWzTermsHTML(d)}</div>`;
     if(d.kind==='consumable')body+=`<div style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px"><div class="field"><label>How is it metered? *</label>${radio('mtype',[{key:'count',label:'Counted',hint:'e.g. bottles delivered per day'},{key:'weighed',label:'Weighed with a return',hint:'e.g. gas: kg delivered minus kg left in the returned cylinder'}],d.meter.type)}</div>
@@ -3121,8 +3206,10 @@ window.acctWzNav=async function(dir){
   const w=_acctWizard;if(!w)return;const d=w.data;const g=id=>{const el=document.getElementById(id);return el?el.value:'';};
   if(dir>0){
     if(w.step===0){d.name=(g('wz-name')||'').trim();if(!d.name){showToast('Enter the vendor name.',true);return;}
-      const dup=acctVendors.find(v=>v._id!==w.id&&(v.name||'').trim().toLowerCase()===d.name.toLowerCase());if(dup){showToast('A vendor with that name already exists.',true);return;}}
+      const dup=acctVendors.find(v=>v._id!==w.id&&(v.name||'').trim().toLowerCase()===d.name.toLowerCase());if(dup){showToast('A vendor with that name already exists.',true);return;}
+      if(!_acctSeesOutside()&&_acctOutName(d.name)){showToast('This is an outside work vendor. '+_ACCT_OUT_NO,true);return;}}
     if(w.step===1&&!d.kind){showToast('Pick what they supply.',true);return;}
+    if(w.step===1&&document.getElementById('wz-outside')){const o=g('wz-outside');if(o)d.outside=o==='yes';else delete d.outside;}
     if(w.step===2){
       if(!d.terms.mode){showToast('Pick how you pay them.',true);return;}
       if(d.terms.mode==='credit'){d.terms.creditDays=parseInt(g('wz-days'));if(isNaN(d.terms.creditDays)||d.terms.creditDays<0){showToast('Enter the credit days.',true);return;}d.terms.creditLimit=parseInt(g('wz-limit'))||0;}
@@ -3143,11 +3230,12 @@ async function _acctWzSave(){
   const doc={name:d.name,kind:d.kind,terms:{mode:d.terms.mode,creditDays:d.terms.mode==='credit'?(d.terms.creditDays||0):0,creditLimit:d.terms.mode==='credit'?(d.terms.creditLimit||0):0,billDay:d.terms.mode==='monthly'?(d.terms.billDay||0):0,billWeekdays:d.terms.mode==='weekly'?_acctBillDays(d.terms):[],expectedAmount:(d.terms.mode==='monthly'||d.terms.mode==='weekly')?(d.terms.expectedAmount||0):0},
     meter:d.kind==='consumable'?{type:d.meter.type||'count',unit:d.meter.unit,rate:Number(d.meter.rate)||0,label:d.meter.label||d.name}:null,
     contact:d.contact,supplies:d.supplies||[],notes:d.notes||'',active:d.active!==false,updatedAt:Date.now()};
+  if(typeof d.outside==='boolean')doc.outside=d.outside;
   try{
     let id=w.id;
     if(w.editing){
       const old=_acctVendor(id);Object.assign(doc,{openingBalance:old.openingBalance||0,openingDate:old.openingDate||null,createdAt:old.createdAt,createdBy:old.createdBy});
-      await fsSet('acct_vendors',id,doc);Object.assign(old,doc);
+      await fsSet('acct_vendors',id,doc);if(!('outside' in doc))delete old.outside;Object.assign(old,doc);
       showToast('Vendor profile saved ✓');
     }else{
       Object.assign(doc,{openingBalance:d.openingBalance||0,openingDate:d.openingBalance?d.openingDate:null,createdAt:Date.now(),createdBy:_acctUser().by});

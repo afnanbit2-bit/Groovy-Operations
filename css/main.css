@@ -3614,6 +3614,7 @@ span.flatpickr-weekday{color:var(--muted);font-weight:600;background:transparent
 /* ── Store Accounts (js/store-accounts.js, Sept 2026) ──
    A ledger that reads like a ledger: one table shape everywhere, tabular
    numbers right-aligned, in/out/balance, tokens only (no literal colours). */
+.acct-outnote{font-size:13px;color:var(--muted);margin:0 0 12px}
 .acct-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px}
 .acct-tile{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;border-top:3px solid var(--dark);min-width:0}
 .acct-tile.danger{border-top-color:var(--accent-urgent)}
