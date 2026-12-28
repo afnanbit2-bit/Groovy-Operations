@@ -55,7 +55,7 @@ Kept up to date by Ammar's Claude. Marks: **Decided** (by whom, when), **Positio
 - How to fit new database rules in the room left.
 
 ## Claims (shared files I am changing or plan to change)
-- `index.html`, `sw.js`, `netlify.toml`, `.github/workflows/tests.yml`: for the release of the first new-look screen (2026-12-28). Not yet edited.
+- `index.html`, `sw.js`, `netlify.toml`, `.github/workflows/tests.yml`: for the release of the first new-look screen (2026-12-28). Not yet edited, except `netlify.toml`: one forced 404 block for `/plans/*` (28 Dec, small PR, same as `/code-map/*`).
 - `CLAUDE.md`: one line pointing to this folder (2026-12-28).
 - Branches: `claude/kit-foundations-k7q2` (screens), plus separate branches for the QC rights, payroll check, hiring approval, dashboard and stock-report work.
 

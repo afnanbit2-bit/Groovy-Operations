@@ -247,6 +247,13 @@
   status = 404
   force = true
 
+# The builders' plans (plans/*.md) are committed to the public repo for the builders, not for the site.
+[[redirects]]
+  from = "/plans/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
 [[redirects]]
   from = "/hrm"
   to = "/hrm/"
