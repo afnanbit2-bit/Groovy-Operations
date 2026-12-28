@@ -1419,7 +1419,7 @@
 - 27 Dec: full run 40566 pass. PR 238 (oversell) is in main and merged here.
 - Not checked: live data, a real upload to Cloudinary, a real phone, a paper print.
 
-## PO Registry as a tracking hub (27 Dec 2026, branch claude/project-thread-bx5iv3, joined into tx6ecx at v561, again at v563 (d040223d), PR 239 not merged. CI compares with the last push: bump on every push that changes a served file)
+## PO Registry as a tracking hub (27 Dec 2026, branch claude/project-thread-bx5iv3, joined into tx6ecx at v561, again at v563 (d040223d); main 20f3b7a9 (New PO, live) is in from v564; PR 239 not merged. CI compares with the last push: bump on every push that changes a served file)
 ### Goal
 - See in 5 seconds: how many POs are in the chain, in which mile, how many are stuck; find any PO by a part of its name.
 ### Decisions
