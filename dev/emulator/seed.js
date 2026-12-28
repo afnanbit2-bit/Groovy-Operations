@@ -10,8 +10,8 @@
    worker  username  testworker   password  Zq7!Kv3#Lm9$Local   (a sign-up style account: user_accounts doc, role worker) */
 'use strict';
 const PROJECT = 'demo-groovy-ops';
-const FS_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
-const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099';
+const FS_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:' + (process.env.EMU_FS_PORT || 8080);
+const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:' + (process.env.EMU_AUTH_PORT || 9099);
 const PASSWORD = 'Zq7!Kv3#Lm9$Local';
 const SMALL = process.argv.includes('--small');
 const N_ORDERS = 16800;

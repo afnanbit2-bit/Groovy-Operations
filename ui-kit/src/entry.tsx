@@ -1,19 +1,25 @@
-import { Component, type ComponentType, type ReactNode } from 'react'
+import { Component, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import './index.css'
-import KitCheck from '@/screens/KitCheck'
-import Profile from '@/screens/Profile'
-import Activity from '@/screens/Activity'
-import Users from '@/screens/Users'
-import Monitor from '@/screens/Monitor'
-import OrderLookup from '@/screens/OrderLookup'
-import Hub from '@/screens/Hub'
+import type { KitGroup, KitScreens, KitWarm } from '@/screens/registry-types'
 import { KitContainer } from '@/lib/container'
 
 // The kit's whole public surface, exposed as the global GRVYKit (a classic script, like the rest of the app).
 // js/kit-mount.js is the only caller. One React root per host element; nothing is shared between screens.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const SCREENS: Record<string, ComponentType<any>> = { KitCheck, Profile, Activity, Users, Monitor, OrderLookup, Hub }
+// The registry is built from screens/<group>/register.ts, one file per group (see ui-kit/SCREENS.md). Adding a screen never edits this file:
+// the glob below finds every register.ts at build time. Eager on purpose: the kit is one classic script (IIFE), so a lazy import would only be
+// wrapped in a promise inside the same file, and mount() stays synchronous. A name registered twice fails the first load, loudly.
+const GROUPS = import.meta.glob<KitGroup>('./screens/*/register.ts', { eager: true, import: 'default' })
+const SCREENS: KitScreens = {}
+const WARM: KitWarm = {}
+for (const path of Object.keys(GROUPS).sort()) {
+  const g = GROUPS[path]
+  for (const name of Object.keys(g.screens)) {
+    if (SCREENS[name]) throw new Error('GRVYKit: screen "' + name + '" is registered twice (second one in ' + path + ')')
+    SCREENS[name] = g.screens[name]
+  }
+  Object.assign(WARM, g.warm || {})
+}
 const roots = new WeakMap<Element, Root>()
 
 // A screen that throws must not leave a blank hole in an old page: the host (js/kit-mount.js) gets the error and draws the old screen.
@@ -37,6 +43,18 @@ export function mount(host: HTMLElement, screen: string, props?: Record<string, 
   let root = roots.get(host)
   if (!root) { root = createRoot(host); roots.set(host, root) }
   root.render(<KitContainer.Provider value={host}><Guard onError={onError}><Screen {...(props || {})} /></Guard></KitContainer.Provider>)
+}
+
+// Idle-time dry run (called by js/kit-mount.js a few seconds after sign-in, for listed people only): draws a made-up screen into an element that is never
+// attached to the page and removes it again, so the browser has already compiled the components the real screen uses. Shows nothing, sends nothing.
+export function warm() {
+  for (const name of Object.keys(WARM)) {
+    const Screen = SCREENS[name]
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    root.render(<KitContainer.Provider value={host}><Guard><Screen {...WARM[name]()} /></Guard></KitContainer.Provider>)
+    setTimeout(() => root.unmount(), 500)
+  }
 }
 
 export function unmount(host: HTMLElement) {

@@ -39,6 +39,14 @@ f. Compile test by Google, then release, then re-fetch: live md5 must equal the 
 g. Soft lock: a fresh `PUBLISHING:` line of the OTHER session in `NOTES.md` on `main` stops the run (`LOCKED`) unless the request sets `override_lock` to the reason.
 Still the session's job before asking: the emulator suites (`tests/rules-emulator-*.js`) on the text the preview shows, for any edit that changes behaviour.
 
+## Shortened live text (transform `shortnames`)
+`"transform": ["diet", "shortnames"]` (shortnames always last) gives every rule function a short name at the very end of a release: compiled size -16 KB on the live text of 27 Dec 2026 (246,624 to 230,295 B). The names carry no meaning, so the READABLE text stays the source of truth:
+- The release keeps the readable text on the log branch as `live/READABLE-<md5 of the text that went live>.rules`. Read that file, not `live/LATEST.rules`, when you write an `edits.json` against function names.
+- From then on every patch is applied to the readable copy found for the live md5 and the result is shortened again (sticky; no need to ask). The names are assigned by use count, so one patch can rename many functions: the preview diff of a patch on shortened live is larger than the patch.
+- Hard stops: `NAMES_MISMATCH` (the readable copy shortened is not exactly live: someone published outside the workflow, or the copy is stale); the shortening check (same tokens, only function names differ, names unique, none already used) fails; a patch that anchors on a long name when no readable copy exists is a `CONFLICT`.
+- Rollback: publish a saved ROLLBACK file as a snapshot. A shortened rollback target already has its READABLE file (named by its md5), so the next patch still works.
+- Code: `tools/rules/publish/shortnames.js`, test `test/shortnames.test.js` (runs in the self-test of every publish).
+
 ## Soft lock (only for multi-step work)
 A single patch needs no lock: the workflow re-applies it. Take the lock when you need live to hold still across several requests (additive now, tightening later): add `PUBLISHING: <who> since <UTC time>, base md5 <md5>` to the lock section of `NOTES.md`, push, remove it when done. `<who>` must contain Afnan or Ammar. Stale after 2 hours.
 

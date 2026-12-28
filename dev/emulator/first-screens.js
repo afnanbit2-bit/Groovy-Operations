@@ -445,7 +445,14 @@ async function board(w, vp, theme) {
   await step('B2 after a reload, The Board shows the new name', async () => {
     await page.reload({ waitUntil: 'domcontentloaded' }); await login(w, 'afnan');
     await page.evaluate(() => showPage('tb-dash'));
-    await page.waitForFunction(() => /Fake Owner Renamed/.test(document.getElementById('main-content').innerText), null, { timeout: 12000 });
+    try { await page.waitForFunction(() => /Fake Owner Renamed/.test(document.getElementById('main-content').innerText), null, { timeout: 12000 }); }
+    catch (e) {
+      // Still a FAIL (nothing is relaxed). The cause is recorded: the known Board race (js/theboard.js ~4293), where the signed-in user's profile row in the page
+      // holds only {uid, boardLastSeenAt} after a reload although the saved row (read from the emulator) has the new name. Waiting longer does not help (checked: +30s).
+      const d = await page.evaluate(() => { const me = session && session.uid; const p = (typeof userProfiles !== 'undefined' && userProfiles || []).filter(x => x && x.uid === me)[0]; return { me, keys: p ? Object.keys(p).join(',') : 'none' }; }).catch(() => ({ me: null, keys: '?' }));
+      const saved = d.me ? await fetch('http://127.0.0.1:' + (process.env.EMU_FS_PORT || 8080) + '/v1/projects/demo-groovy-ops/databases/(default)/documents/user_profiles/' + d.me, { headers: { Authorization: 'Bearer owner' } }).then(r => r.json()).then(j => j.fields && j.fields.displayName && j.fields.displayName.stringValue).catch(() => '?') : '?';
+      throw new Error('Board never showed the name in 12s. Page profile row fields: [' + d.keys + ']; saved displayName in the emulator: "' + saved + '"' + (saved === 'Fake Owner Renamed' && d.keys === 'uid,boardLastSeenAt' ? ' => the known Board race (profile row holds only uid,boardLastSeenAt), not a slow wait' : ''));
+    }
     // The owner accounts' topbar does not take a chosen display name after a reload (their session name is set again after the profile is applied):
     // this is the same with the flag off and not touched by this change (see the notes). It is recorded here, not asserted.
     const tb = await page.evaluate(() => document.getElementById('user-name').textContent);
@@ -462,7 +469,7 @@ async function board(w, vp, theme) {
   const combos = [[360, 'light'], [360, 'dark'], [1280, 'light'], [1280, 'dark']].filter(c => !ONLY || ONLY === c[0] + '-' + c[1]);
   const liveAll = [], stubbed = [];
   for (const [vp, theme] of combos) {
-    await fetch('http://127.0.0.1:8080/emulator/v1/projects/demo-groovy-ops/databases/(default)/documents', { method: 'DELETE' }).catch(() => {});   // the emulator only: starts every run from the seed alone
+    await fetch('http://127.0.0.1:' + (process.env.EMU_FS_PORT || 8080) + '/emulator/v1/projects/demo-groovy-ops/databases/(default)/documents', { method: 'DELETE' }).catch(() => {});   // the emulator only: starts every run from the seed alone
     cp.spawnSync('node', [path.join(__dirname, 'seed.js'), '--small'], { stdio: 'ignore' });
     const w = await world(vp, theme); w.base = base;
     try {

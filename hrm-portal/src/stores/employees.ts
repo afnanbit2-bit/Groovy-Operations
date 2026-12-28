@@ -18,10 +18,13 @@ import { isActiveEmployee } from '@/logic/active'
 import { dobError } from '@/logic/birthdays'
 import { useBirthdaysStore } from './birthdays'
 import { syncLoanLimitOf } from './loanLimits'
+import { useOrgStore } from './org'
+import { buildHierarchy, descendantsOf } from '@/logic/hierarchy'
+import { toHierRows } from '@/logic/orgSync'
 
 export interface Emp { _id: string; name?: string; username?: string; designation?: string; department?: string; basicSalary?: number; joinDate?: string; k40UserId?: string | number; shiftStart?: string; shiftEnd?: string
   phone?: string; cnic?: string; bankAccount?: string; status?: string; address?: string; notes?: string; payCycle?: string; payType?: string; onPayroll?: boolean; paygrade?: string
-  loanMonthlyDeduction?: number; advanceBalance?: number; loanBalance?: number; cutMasterAlias?: string; dateOfBirth?: string; referenceIncome?: number; createdAt?: number; updatedAt?: number }
+  loanMonthlyDeduction?: number; advanceBalance?: number; loanBalance?: number; cutMasterAlias?: string; dateOfBirth?: string; reportsTo?: string; office?: string; referenceIncome?: number; createdAt?: number; updatedAt?: number }
 export interface Account { _id: string; username?: string; email?: string; employeeId?: string; status?: string; role?: string; fingerprintAllowed?: boolean }
 export interface Increment { _id: string; employeeId: string; oldSalary: number; newSalary: number; incrementAmount: number; incrementPercent: number; reason: string; approvedBy: string; approvedAt: number; effectiveFrom: string; type: string; wasOverridden?: boolean }
 export interface FormInput { name: string; username: string; designation: string; department: string; salary: string; joinDate: string; k40UserId: string; shiftStart: string; shiftEnd: string; phone: string; cnic: string; bankAccount: string
@@ -215,7 +218,41 @@ export const useEmployeesStore = defineStore('employees', () => {
       const bs = useBirthdaysStore()
       if (bs.canWrite && !(await bs.write(rows.value))) note += ' The birthday list workers see could not be updated yet.'
     }
+    // The company tree workers see (hrm_public/org nodes) follows the fields it shows: name, designation, department, reporting line, office and whether the person is active.
+    const orgMoved = !base || ['name', 'designation', 'department', 'status', 'reportsTo', 'office'].some((k) => k in data && String(data[k] ?? '').trim() !== was(k))
+    if (orgMoved) {
+      const r = await useOrgStore().sync(rows.value as unknown as Array<Record<string, unknown>>)
+      if (!r.ok && !r.skipped) note += ' The company tree workers see could not be updated yet.'
+    }
     return note
+  }
+  /**
+   * Set (or clear, with null) the one person a person reports to. Owners and managers; the parent must be an active person and must not be the person or anyone below them (that would close a loop).
+   * Writes ONLY reportsTo (and updatedAt) on the employee, then brings hrm_public/org up to date.
+   */
+  async function setReportsTo(employeeId: string, parentId: string | null): Promise<Done> {
+    if (!canEdit.value) return fail('Owners and managers only.')
+    if (!writeOn.value) return fail('Saving an employee here needs the switch turned on first (VITE_EMPLOYEES_WRITE). Nothing was changed.')
+    const me = byId(employeeId)
+    if (!me) return fail('That person was not found.')
+    const parent = parentId ? byId(parentId) : null
+    if (parentId) {
+      if (!parent || archived(parent)) return fail('The person to report to must be an active person.')
+      if (parentId === employeeId) return fail('Nobody reports to themself.')
+      const h = buildHierarchy(toHierRows(rows.value as unknown as Array<Record<string, unknown>>))
+      if (descendantsOf(employeeId, h.parentOf).includes(parentId)) return fail('That would make a loop: that person already reports, directly or not, to this one.')
+    }
+    if (String(me.reportsTo || '') === (parentId || '')) return ok('Nothing to change.')
+    try {
+      const patch = { reportsTo: parentId || '', updatedAt: Date.now() }
+      await store.value.updateStaff('Employee Record', employeeId, patch)
+      rows.value = rows.value.map((e) => (e._id === employeeId ? { ...e, ...patch } : e))
+      await logActivity('Reporting line changed', `${me.name} (${employeeId}): reports to ${parent ? parent.name : 'nobody'}`, who.actor.value, who.session.title.value)
+      const r = await useOrgStore().sync(rows.value as unknown as Array<Record<string, unknown>>)
+      return ok('Reporting line saved.' + (!r.ok && !r.skipped ? ' The company tree workers see could not be updated yet.' : ''))
+    } catch (e) {
+      return refused(e, 'Not saved')
+    }
   }
   /** The owner-only switch. One field on user_accounts/{uid}; refused for anyone else, and when there is no login to switch. */
   async function setFingerprint(e: Emp, allowed: boolean): Promise<Done> {
@@ -232,5 +269,5 @@ export const useEmployeesStore = defineStore('employees', () => {
       return refused(err, 'Not changed')
     }
   }
-  return { status, rows, accounts, accountsState, policy, policyRead, increments, gradeAck, writeOn, canEdit, isOwner, canSeeLogin, today, load, loadIncrements, byId, accountOf, loginOf, duplicates, isProvisional, archived, gradeTarget, save, setFingerprint }
+  return { status, rows, accounts, accountsState, policy, policyRead, increments, gradeAck, writeOn, canEdit, isOwner, canSeeLogin, today, load, loadIncrements, byId, accountOf, loginOf, duplicates, isProvisional, archived, gradeTarget, save, setReportsTo, setFingerprint }
 })

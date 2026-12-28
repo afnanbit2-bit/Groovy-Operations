@@ -73,4 +73,7 @@
   /* Touch target: the starter's value for the office palette (the Floor palette will set 48px). Not part of the colour tokens. */
   .grvy-kit { --touch: 40px; }
   .grvy-kit [data-slot="button"] { min-height: var(--touch); }
+  /* The old app can style bare headings globally (colour, capitals, spacing). Reset them inside the kit root only; Tailwind utilities on a
+     heading (text-xl, text-muted-foreground, uppercase ...) are scoped one class deeper and still win. */
+  .grvy-kit :is(h1, h2, h3, h4, h5, h6) { color: inherit; text-transform: none; letter-spacing: normal; font-family: inherit; }
 }

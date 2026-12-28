@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on every deploy that changes a precached file; the
  * activate handler deletes every cache from a prior version.
  */
-const CACHE_VERSION = 'v547';
+const CACHE_VERSION = 'v578';
 const STATIC_CACHE = `groovy-ops-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `groovy-ops-runtime-${CACHE_VERSION}`;
 // Deliberately NOT version-scoped: a Cloudinary delivery URL is immutable
@@ -112,6 +112,9 @@ const PRECACHE_URLS = [
   '/js/po-flow.js',
   '/js/ph-data.js',
   '/js/ph-write.js',
+  '/js/po-track.js',
+  '/js/po-marks.js',
+  '/js/por-screens.js',
   '/js/ph-issue.js',
   '/js/ph-qc-write.js',
   '/js/ph-i18n.js',
@@ -128,7 +131,8 @@ const PRECACHE_URLS = [
   '/js/po-entry.js',
   '/js/po-flow-create.js',
   '/js/ph-mod-classic.js',
-  '/js/ph-mod-afloat.js',
+  '/js/qc-shared.js',
+  '/js/qc-confirms.js',
   '/js/qc-dept.js',
   '/js/qc-live.js',
   '/js/qc-write.js',
@@ -158,6 +162,7 @@ const PRECACHE_URLS = [
   '/js/product-library-new.js',
   '/js/product-library-trims.js',
   '/js/product-library-load.js',
+  '/js/product-library-fill.js',
   '/js/stock-calc.js',
   '/js/stock-plan-data.js',
   '/js/stock-plan.js',

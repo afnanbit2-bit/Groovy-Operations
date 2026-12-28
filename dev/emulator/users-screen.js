@@ -74,10 +74,10 @@ const toast = page => page.evaluate(() => { const t = document.querySelector('.t
 const themeOf = page => page.evaluate(() => document.documentElement.getAttribute('data-theme'));
 const overflow = w => w.page.evaluate(() => { const d = document.documentElement; const el = document.querySelector('#users-kit-host'); return { doc: d.scrollWidth - d.clientWidth, host: el ? el.scrollWidth - el.clientWidth : 0 }; });
 const activityRows = async (action) => {
-  const r = await fetch('http://127.0.0.1:8080/v1/projects/demo-groovy-ops/databases/(default)/documents/activity?pageSize=1000', { headers: { Authorization: 'Bearer owner' } }).then(x => x.json());
+  const r = await fetch('http://127.0.0.1:' + (process.env.EMU_FS_PORT || 8080) + '/v1/projects/demo-groovy-ops/databases/(default)/documents/activity?pageSize=1000', { headers: { Authorization: 'Bearer owner' } }).then(x => x.json());
   return (r.documents || []).filter(d => d.fields && d.fields.action && d.fields.action.stringValue === action).map(d => d.fields);
 };
-const activityCount = async () => { const r = await fetch('http://127.0.0.1:8080/v1/projects/demo-groovy-ops/databases/(default)/documents/activity?pageSize=1000', { headers: { Authorization: 'Bearer owner' } }).then(x => x.json()); return (r.documents || []).length; };
+const activityCount = async () => { const r = await fetch('http://127.0.0.1:' + (process.env.EMU_FS_PORT || 8080) + '/v1/projects/demo-groovy-ops/databases/(default)/documents/activity?pageSize=1000', { headers: { Authorization: 'Bearer owner' } }).then(x => x.json()); return (r.documents || []).length; };
 
 async function fabGap(page, sel) {
   return page.evaluate(async sel => {
@@ -270,7 +270,7 @@ async function users(w, vp, theme) {
   const combos = [[360, 'light'], [360, 'dark'], [1280, 'light'], [1280, 'dark']].filter(c => !ONLY || ONLY === c[0] + '-' + c[1]);
   const liveAll = [];
   for (const [vp, theme] of combos) {
-    await fetch('http://127.0.0.1:8080/emulator/v1/projects/demo-groovy-ops/databases/(default)/documents', { method: 'DELETE' }).catch(() => {});
+    await fetch('http://127.0.0.1:' + (process.env.EMU_FS_PORT || 8080) + '/emulator/v1/projects/demo-groovy-ops/databases/(default)/documents', { method: 'DELETE' }).catch(() => {});
     cp.spawnSync('node', [path.join(__dirname, 'seed.js'), '--small'], { stdio: 'ignore' });
     const w = await world(vp, theme); w.base = base;
     try { await users(w, vp, theme); } catch (e) { rows.push(Object.assign({}, cur, { w: undefined, name: 'RUN ABORTED', ok: false, ms: 0, note: String(e.message).slice(0, 200) })); console.log('FAIL run aborted: ' + e.message); }

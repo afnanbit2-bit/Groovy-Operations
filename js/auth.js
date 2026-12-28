@@ -751,9 +751,16 @@ window.authForcedSignOut=async function(){
 // client-side gate because the function re-checks server-side regardless.
 function _genPassword(){
   const chars='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%';
-  const bytes=new Uint32Array(12);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes,b=>chars[b%chars.length]).join('');
+  // Draw again until today's new-password policy accepts it: a plain draw is all letters about 1 time in 20, which the
+  // Set password check then refuses ("Use at least 3 of ..."). Bounded so a broken random source cannot loop forever.
+  let pw='';
+  for(let i=0;i<50;i++){
+    const bytes=new Uint32Array(12);
+    crypto.getRandomValues(bytes);
+    pw=Array.from(bytes,b=>chars[b%chars.length]).join('');
+    if(window.authCheckNewPassword(pw,{})===null)break;
+  }
+  return pw;
 }
 window.openOwnerResetModal=function(username){
   if(window.aaBlock&&window.aaBlock())return;
