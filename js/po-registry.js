@@ -35,7 +35,6 @@ function _porRestore(){
 function _porSave(){
   try{if(typeof localStorage!=='undefined'&&localStorage)localStorage.setItem(POR_STORE_KEY,JSON.stringify({view:_porState.view,sort:_porState.sort}));}catch(e){}
 }
-function _porUser(){return typeof session!=='undefined'&&session&&typeof session.u==='string'?session.u:'';}
 function _porRole(){return typeof session!=='undefined'&&session?session.role:'';}
 // Faizan (packing, QC Ops) reaches QC through the QC Department, not this registry (owner, Oct 2026: yes to the default).
 function porRestricted(){return _porRole()==='packing';}

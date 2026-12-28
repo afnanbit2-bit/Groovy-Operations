@@ -8,7 +8,6 @@ const _pomOf=id=>_pom[id]||(_pom[id]={hold:null,note:'',notes:null,msg:'',bad:fa
 const _pomPri=[['normal','Normal'],['high','High'],['urgent','Urgent']];
 const _pomWhen=n=>[n.byName||n.by,_porMsTime(n.at)].filter(Boolean).join(', ');
 function pomCan(f){return typeof phCanManage==='function'&&phCanManage()===true&&/^PO-\d{3,}$/.test(f.id);}
-const _pomMarks=f=>f.mark.row&&f.mark.row.marks||{};
 
 // The last note, one quiet line on a row of the list.
 function pomLastHTML(f){
