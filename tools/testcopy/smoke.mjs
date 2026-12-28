@@ -43,10 +43,10 @@ async function main() {
     const nPos = await list('(default)', 'pos', ownerHdr), nGp = await list('(default)', 'gatepasses', ownerHdr), nStore = await list('(default)', 'store_items', ownerHdr);
     const nEmpD = await list('(default)', 'employees', ownerHdr), nEmpH = await list(HRM_DB, 'employees', ownerHdr), nSlipH = await list(HRM_DB, 'payslips', ownerHdr);
     check('(default): 8 POs (5 classic + 3 at QC), 3 gate passes, 6 store items', nPos.n === 8 && nGp.n === 3 && nStore.n === 6, [nPos, nGp, nStore]);
-    check('10 employees in (default) and in hrm-db, 20 payslips in hrm-db (10 draft, 7 paid, 3 unpaid November)', nEmpD.n === 10 && nEmpH.n === 10 && nSlipH.n === 20, [nEmpD, nEmpH, nSlipH]);
+    check('26 employees in (default) and in hrm-db (10 invented staff + one record per other sign-in), 52 payslips in hrm-db (10 draft, 7 paid, 3 unpaid November, 2 paid for each of the 16 sign-in records)', nEmpD.n === 26 && nEmpH.n === 26 && nSlipH.n === 52, [nEmpD, nEmpH, nSlipH]);
     // depth: every collection the new screens read, counted in the database the app reads it from (rows: [db, collection, expected count])
     const depth = [['(default)', 'ma_journal', 20], ['(default)', 'ma_transfer', 2], ['(default)', 'ma_counts', 1], ['(default)', 'ma_cpr', 1], ['(default)', 'ma_collection', 1], ['(default)', 'ma_parties', 8], ['(default)', 'ma_items', 4], ['(default)', 'ma_commitments', 3], ['(default)', 'ma_audit', 25],
-      ['(default)', 'po_qc_recon', 2], ['(default)', 'po_qc_lots', 4], ['(default)', 'bstock_items', 2], ['(default)', 'bstock_cartons', 1],
+      ['(default)', 'po_qc_recon', 2], ['(default)', 'po_qc_lots', 4], ['(default)', 'bstock_items', 2], ['(default)', 'bstock_cartons', 1], ['(default)', 'po_qc_entries', 4], ['(default)', 'scoring_config', 1], ['(default)', 'store_transactions', 16], ['(default)', 'fulfillment_reports', 30],
       ['(default)', 'creators', 5], ['(default)', 'dispatches', 4], ['(default)', 'paid_pr_requests', 3], ['(default)', 'discount_codes', 1], ['(default)', 'signup_requests', 3],
       [HRM_DB, 'leave_requests', 5], [HRM_DB, 'announcements', 4], [HRM_DB, 'job_openings', 7], [HRM_DB, 'job_applicants', 8], [HRM_DB, 'interviews', 7], [HRM_DB, 'onboarding_tasks', 4], [HRM_DB, 'employee_exits', 2], [HRM_DB, 'kiosk_requests', 2], [HRM_DB, 'shift_requests', 4],
       [HRM_DB, 'attendance_requests', 3], [HRM_DB, 'overtime_approvals', 4], [HRM_DB, 'pay_rates', 3], [HRM_DB, 'loans', 4], [HRM_DB, 'loan_limits', 10], [HRM_DB, 'policy_change_log', 3]];
@@ -57,7 +57,7 @@ async function main() {
     const on = ['leaveActive', 'exitActive', 'overtimeActive', 'shiftTemplatesActive'].filter(k => pol.fields && pol.fields[k] && pol.fields[k].booleanValue === true);
     check('HRM policy switches are ON in the seed (leave, exit, overtime, shift templates)', on.length === 4, on);
     const att = await (await fetch(`http://${HOST}:${PORTS.database}/attendance/live.json?ns=${PROJECT}`, { headers: ownerHdr })).json();
-    check('rtdb: 10 people on attendance/live', att && Object.keys(att).length === 10, att && Object.keys(att).length);
+    check('rtdb: 22 people on attendance/live (10 staff + 12 sign-ins with a device id)', att && Object.keys(att).length === 22, att && Object.keys(att).length);
     const owner = await idToken('afnan@groovy.op'), worker = await idToken('abbas@groovy.op');
     check('auth: afnan (owner) and abbas (worker) sign in with the test password', !!owner && !!worker);
     const wrong = await fetch(`http://${HOST}:${PORTS.auth}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=x`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'afnan@groovy.op', password: 'wrong-password-123!', returnSecureToken: true }) });
@@ -83,7 +83,7 @@ async function main() {
     const ss = await fetch(FN('signup-status')); const ssj = await ss.json();
     check('function signup-status answers {open:true}', ss.status === 200 && ssj.open === true, ssj);
     const ao = await fetch(FN('act-as'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'list', idToken: owner }) }); const aoj = await ao.json();
-    check('function act-as (owner, action list) returns the 10 employees', ao.status === 200 && aoj.ok === true && (aoj.employees || []).length === 10, { s: ao.status, n: (aoj.employees || []).length });
+    check('function act-as (owner, action list) returns the 26 employees', ao.status === 200 && aoj.ok === true && (aoj.employees || []).length === 26, { s: ao.status, n: (aoj.employees || []).length });
     const aw = await fetch(FN('act-as'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'list', idToken: worker }) });
     check('function act-as refuses a worker (403)', aw.status === 403, aw.status);
     const hs = await fetch(FN('hrm-session'), { method: 'POST', headers: bearer(owner) }); const hsj = await hs.json();
@@ -111,8 +111,15 @@ async function main() {
           check(`browser: ${u} signs in to the app (${role})`, ok === u + '/' + role, ok);
           if (args.has('--portal') && u === 'afnan') {
             await p.goto(`http://localhost:${PORTS.web}/hrm/`);
-            const txt = await p.waitForFunction(() => /People\s*10\s*Employees on file/.test(document.body.innerText) ? document.body.innerText : null, null, { timeout: 40000 }).then(h => h.jsonValue()).catch(() => null);
-            check('browser: the HRM portal opens for the owner (cookie via hrm-session) and counts 10 employees', !!txt && /People\s*10\s*Employees on file/.test(txt), (txt || '').slice(0, 120));
+            const txt = await p.waitForFunction(() => /People\s*26\s*Employees on file/.test(document.body.innerText) ? document.body.innerText : null, null, { timeout: 40000 }).then(h => h.jsonValue()).catch(() => null);
+            check('browser: the HRM portal opens for the owner (cookie via hrm-session) and counts 26 employees', !!txt && /People\s*26\s*Employees on file/.test(txt), (txt || '').slice(0, 120));
+            // the thin spots of Dec 2026: overtime days waiting, the owner's own payslips
+            await p.goto(`http://localhost:${PORTS.web}/hrm/overtime`);
+            const ot = await p.waitForFunction(() => /Waiting for approval[\s\S]{0,40}?([1-9]\d*) days?/.test(document.body.innerText) ? document.body.innerText : null, null, { timeout: 40000 }).then(h => h.jsonValue()).catch(() => null);
+            check('browser: the portal Overtime queue shows days waiting for approval', !!ot, (ot || '').slice(0, 160));
+            await p.goto(`http://localhost:${PORTS.web}/hrm/payslips`);
+            const ps = await p.waitForFunction(() => /Payslip History[\s\S]*PKR 150,000/.test(document.body.innerText) ? document.body.innerText : null, null, { timeout: 40000 }).then(h => h.jsonValue()).catch(() => null);
+            check("browser: the owner's own Payslips page lists their payslips (login linked to an employee record)", !!ps, (ps || '').slice(0, 160));
           }
           await ctx.close();
         }

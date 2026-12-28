@@ -50,7 +50,7 @@ export function buildHrm(h) {
   // keep the fixtures' own keys readable, but a bell notice is for the seed's role names
   // policy: the seed's own, plus everything the fixture sets, plus every flag ON
   const pol = conv((col.hrm_policies || {}).main || {});
-  out.hrm_policies = { main: Object.assign({ workingDaysPerMonth: 26, lateAfter: '09:15' }, pol, Object.fromEntries(POLICY_FLAGS_ON.map(k => [k, true])), { exitNoticeDays: 30, leaveDaysAnnual: 14, leaveDaysCasual: 10, leaveDaysSick: 8, updatedAt: ms(-5), updatedBy: 'afnan' }) };
+  out.hrm_policies = { main: Object.assign({ workingDaysPerMonth: 26, lateAfter: '09:15' }, pol, Object.fromEntries(POLICY_FLAGS_ON.map(k => [k, true])), { overtimeFrom: dayStr(-14), otThresholdMinutes: 30, otRoundMinutes: 15, exitNoticeDays: 30, leaveDaysAnnual: 14, leaveDaysCasual: 10, leaveDaysSick: 8, updatedAt: ms(-5), updatedBy: 'afnan' }) };
   out.hrm_public = conv(col.hrm_public || {});
   out.hrm_policy_public = Object.assign({}, out.hrm_policy_public, { main: { workingDaysPerMonth: 26, lateAfter: '09:15', updatedAt: ms(-60) } });
   out.policy_change_log = Object.assign({}, out.policy_change_log, {

@@ -17,6 +17,11 @@ export function buildQc(h) {
   const lot = (poId, seq, sizes, daysAgo, by, status = 'live') => {
     const at = ms(-daysAgo), id = poId + '-' + String(at).padStart(13, '0') + '-t' + String(seq).padStart(3, '0');
     out.po_qc_lots[id] = { poId, seq, sizes, total: sum(sizes), day: dayStr(-daysAgo), note: '', at, by, byName: by === 'haris' ? 'Haris' : 'Faizan', status, src: 'qc' };
+    // QC M3 audit entry of the lot (js/qc-write.js qcwBuild): id PO-nnn-R-<ms>-<rand4> mirrors the lot id; read by the QC page's entry log (js/qc-live.js, poId + at)
+    const eid = poId + '-R-' + String(at).padStart(13, '0') + '-t' + String(seq).padStart(3, '0');
+    out.po_qc_entries[eid] = { poId, type: 'receive', status: 'live', flow: 2, by, byName: by === 'haris' ? 'Haris' : 'Faizan', byUid: 'tc-uid-' + by, at, day: dayStr(-daysAgo), month: dayStr(-daysAgo).slice(0, 7), dev: 'pc qc-dept',
+      total: sum(sizes), code: out.pos[poId].code, article: out.pos[poId].name, firstRecvAt: out.pos[poId].qcStartedAt || at, lotId: id, sizes };
+    out.pos[poId].qcEntryCount = (out.pos[poId].qcEntryCount || 0) + 1;
     return id;
   };
   // PO-130: cut done, QC receiving not started ("To receive")

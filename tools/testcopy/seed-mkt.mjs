@@ -1,4 +1,19 @@
 // tools/testcopy/seed-mkt.mjs: invented marketing data (js/marketing.js: creators, dispatches, Paid PR, discount codes). Handles are made up.
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { REPO } from './lib.mjs';
+
+// scoring_config/current as the app saves it (mktSaveScoring: the config + updated_at + updated_by_user_id). The values are the app's OWN defaults, read
+// from js/marketing.js (the MKT_DEFAULT_SCORING literal), so they cannot drift.
+function defaultScoring() {
+  const src = fs.readFileSync(path.join(REPO, 'js', 'marketing.js'), 'utf8');
+  const i = src.indexOf('const MKT_DEFAULT_SCORING=');
+  let depth = 0, j = src.indexOf('{', i);
+  const start = j;
+  for (; j < src.length; j++) { if (src[j] === '{') depth++; else if (src[j] === '}' && --depth === 0) break; }
+  return vm.runInNewContext('(' + src.slice(start, j + 1) + ')');
+}
 export function buildMkt(h) {
   const { ms, dayStr } = h;
   const out = { creators: {}, creator_handles: {}, dispatches: {}, paid_pr_requests: {}, discount_codes: {}, marketing_settings: {}, scoring_config: {} };
@@ -32,5 +47,6 @@ export function buildMkt(h) {
   out.paid_pr_requests['pr3'] = pr('pr3', 'cr3', 15000, 'rejected', { decided_by_user_id: 'tc-afnan', decided_at: ms(-6), rejection_reason: 'Too high for the tier (invented).' });
   out.discount_codes['dc1'] = { code: 'TESTCODE10', creator_id: 'cr1', dispatch_id: 'dp1', percent: 10, active: true, created_at: ms(-25), redemptions: 0, revenue: 0 };
   out.marketing_settings['niche_tags'] = { tags: ['fashion', 'streetwear', 'lifestyle', 'fitness', 'comedy'], updated_at: ms(-30) };
+  out.scoring_config['current'] = Object.assign(defaultScoring(), { updated_at: ms(-30), updated_by_user_id: 'tc-uid-ammar' });
   return out;
 }
