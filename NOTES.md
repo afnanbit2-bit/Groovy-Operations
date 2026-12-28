@@ -1439,3 +1439,7 @@
 - kit-*.test.js all pass (mount 113); rehearsal 41/41 original + 6 new = 47/47 (4.1-4.3 pinned `_kitWarmed`, 3.8 `mounts >= 1`, premise changed, see project notes speed-round-2.md); seven browser suites 956/956 (one first-screens flake "B2 Board name after reload" under parallel load, 202/202 alone); whole node suite 339/339 exit 0, 42,610 assertions, qc-dept-cut-actions 285.6 s of 300.
 ### Next
 - Not reached: "no slower than today" (about 40 ms left, one React render of the final data plus a larger stylesheet). Cold first open still needs the 177 KB download.
+
+## Merge: kit-foundations-k7q2 + main into project-thread (28 Dec)
+- Conflicts kept both sides: .gitignore, index.html (kit-mount kit7 + dash-kit), ui-kit/src/entry.tsx SCREENS (BugTracker, CourierReports, Postex, Dashboard), sw.js CACHE_VERSION v551 (kit side v550, branch v548, main v541).
+- tests/kit-bugs.test.js: the "js/shared.js unchanged" guard now ignores lines that are not bug code (the dashboard wiring edits renderPage in the same file).

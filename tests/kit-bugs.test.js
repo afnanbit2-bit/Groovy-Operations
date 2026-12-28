@@ -97,7 +97,7 @@ module.exports = async function () {
   { const w = world({});
     const same = () => w.app.run('renderBugTrackerPage()') === w.app.run('_bugOldRenderPage()');
     s.ok('no kitEnabled at all: the wrapper returns today\'s html', same());
-    s.ok('the original function is unchanged in js/shared.js (git diff vs the kit branch base is empty)', cp.execSync('git diff --stat cc9c459e -- js/shared.js', { cwd: ROOT }).toString().trim() === '');
+    s.ok('the original function is unchanged in js/shared.js (git diff vs the kit branch base touches no bug line; other branches may edit other parts of the file)', cp.execSync('git diff -U0 cc9c459e -- js/shared.js', { cwd: ROOT }).toString().split('\n').filter(l => /^[+-][^+-]/.test(l) && /_?bug/i.test(l)).length === 0);
     const k = world({ kit: true, kitKey: 'Other' });
     s.ok('kit on for another screen only: today\'s page', k.app.run('renderBugTrackerPage()') === k.app.run('_bugOldRenderPage()'));
     const t = world({ kit: true }); t.app.run('_bugTab="sessions"');
