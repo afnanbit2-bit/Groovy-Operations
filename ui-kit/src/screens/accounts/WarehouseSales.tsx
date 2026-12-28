@@ -403,6 +403,21 @@ function Record({ vm, actions, from, close }: { vm: WarehouseSalesVm; actions: A
   const [cat, setCat] = useState<{ count: number; err: string } | null>(null)
   const [term, setTerm] = useState('')
   const set = (p: Partial<Form>) => setF(x => ({ ...x, ...p }))
+  // Returning customers: the same phone-to-name list the old form uses (first sale per phone wins), so typing a known name fills in the phone.
+  const known = useMemo(() => { const m = new Map<string, string>(); for (const s of vm.sales) if (s && s.customerPhone && !m.has(s.customerPhone)) m.set(s.customerPhone, String(s.customerName || '')); return m }, [vm.sales])
+  const auto = useRef('')
+  const fmtPh = (p: string) => (/^03\d{9}$/.test(p) ? p.slice(0, 4) + '-' + p.slice(4) : p)
+  const nameInput = (v: string) => {
+    const want = v.trim().toLowerCase()
+    let hit = ''
+    if (want) for (const [ph, n] of known) if (n.trim().toLowerCase() === want) { hit = fmtPh(ph); break }
+    setF(x => {
+      let phone = x.customerPhone
+      if (auto.current && phone.trim() === auto.current && phone.trim() !== hit) { phone = ''; auto.current = '' }
+      if (hit && !phone.trim()) { phone = hit; auto.current = hit }
+      return { ...x, customerName: v, customerPhone: phone }
+    })
+  }
   const upd = (i: number, p: Sale) => setF(x => ({ ...x, lines: x.lines.map((l, j) => (j === i ? { ...l, ...p } : l)) }))
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; actions.loadCatalog().then(r => { if (mounted.current) setCat(r) }); return () => { mounted.current = false } }, [actions])
@@ -443,7 +458,7 @@ function Record({ vm, actions, from, close }: { vm: WarehouseSalesVm; actions: A
         <section className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1"><Label htmlFor="whs-r-order">Order # (from the bill) *</Label><Input id="whs-r-order" placeholder="e.g. SO0334" autoCapitalize="characters" spellCheck={false} value={f.orderNo} onChange={e => set({ orderNo: e.target.value })} /></div>
           <div className="space-y-1"><Label htmlFor="whs-r-date">Date of sale *</Label><Input id="whs-r-date" type="date" max={vm.today} value={f.date} onChange={e => set({ date: e.target.value })} /></div>
-          <div className="space-y-1"><Label htmlFor="whs-r-name">Customer name *</Label><Input id="whs-r-name" value={f.customerName} onChange={e => set({ customerName: e.target.value })} /></div>
+          <div className="space-y-1"><Label htmlFor="whs-r-name">Customer name *</Label><Input id="whs-r-name" list="whs-r-names" autoComplete="off" value={f.customerName} onChange={e => nameInput(e.target.value)} /><datalist id="whs-r-names">{[...new Set([...known.values()].filter(Boolean))].map(n => <option key={n} value={n} />)}</datalist></div>
           <div className="space-y-1"><Label htmlFor="whs-r-phone">Phone number *</Label><Input id="whs-r-phone" type="tel" inputMode="tel" placeholder="0300 1234567" value={f.customerPhone} onChange={e => set({ customerPhone: e.target.value })} /></div>
         </section>
         <section className="space-y-2">
