@@ -38,6 +38,10 @@ for attempt in 1 2 3 4; do
   rm -rf "runs/$REQUEST_ID"; mkdir -p "runs/$REQUEST_ID" live
   for f in result.json summary.md candidate.stripped.rules preview.json preview.diff; do [ -f "$OUT_DIR/$f" ] && cp "$OUT_DIR/$f" "runs/$REQUEST_ID/$f"; done
   printf '%s\n' "${RUN_URL:-}" > "runs/$REQUEST_ID/run-url.txt"
+  # a release of SHORTENED text keeps the readable text under the md5 of what went live: live/READABLE-<live md5>.rules (default database only)
+  if [ -f "$OUT_DIR/readable.rules" ] && [ -f "$OUT_DIR/candidate.stripped.rules" ] && [ "$(node -p 'require(process.argv[1]).status' "$OUT_DIR/result.json")" = "published" ] && [ "$(node -p 'require(process.argv[1]).database||"(default)"' "$OUT_DIR/result.json")" = "(default)" ]; then
+    cp "$OUT_DIR/readable.rules" "live/READABLE-$(md5sum "$OUT_DIR/candidate.stripped.rules" | cut -d' ' -f1).rules"
+  fi
   for f in "$OUT_DIR"/ROLLBACK-live-*.rules; do
     [ -f "$f" ] || continue
     cp "$f" "live/$(basename "$f")"

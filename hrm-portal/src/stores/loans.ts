@@ -374,6 +374,14 @@ export const useLoansStore = defineStore('loans', () => {
     const terms0 = kind === 'terms' ? LE.loanTermsPatch(l as unknown as Record<string, unknown>, input) : null
     if (terms0 && !terms0.ok) return fail(terms0.error)
     if (!figures && !Object.keys(t0.patch).length && !(terms0 && Object.keys(terms0.patch).length)) return fail('Nothing was changed.')
+    // 28 Dec 2026: the rules let Mustafa change the money OR the text of an approved loan in one write, never both together (owners may). So his save with both goes as two saves,
+    // the money first, then the text. If the text save fails the money is already saved: say so, and a retry then sends only what is left (the loan is re-read, so the money no longer differs).
+    if (kind === 'terms' && !isOwner.value && Object.keys(t0.patch).length && terms0 && Object.keys(terms0.patch).length) {
+      const r1 = await edit(id, { ...input, reason: l.reason ?? '', note: (l as unknown as Record<string, unknown>)[LE.loanNoteKey(l)] ?? '' })
+      if (!r1.ok) return r1
+      const r2 = await edit(id, input)
+      return r2.ok ? ok('Loan updated.') : fail(`The installment and what is still owed were saved. The reason and notes were not: ${r2.message} Press Save again to send only those.`)
+    }
     busy.value = true
     try {
       const empId = l.employeeId
