@@ -181,10 +181,10 @@ const olkTrackShown = f => {
 
 const OLK_STEPS = ['Booked', 'Picked up', 'In transit', 'Out for delivery', 'Delivered'];
 
-/* A PostEx document that is only a label: statusCategory 'pending' / status 'Unbooked' (PostEx creates it when the order is sent
+/* A PostEx document that is only a label: stage `unbooked` (status 'Unbooked' / un-assigned, or no readable status and category 'pending') (PostEx creates it when the order is sent
    and leaves it behind when the order is booked again under a split ref such as #215862_2). Verified live: 533 of 7,991 documents
    in 45 days; every order with a delivered parcel next to a pending one has the pending one as a leftover. It is never a live parcel. */
-const olkIsUnbooked = x => { x = x || {}; return String(x.statusCategory || '').toLowerCase() === 'pending' || /unbooked/i.test(String(x.status || '')); };
+const olkIsUnbooked = x => _olkPs.psStage(x) === 'unbooked';   // by STAGE (parcel-stage.js), not the courier's category: it can never disagree with the stage shown
 
 /* A parcel from a postex_orders document. */
 function olkPostexParcel(id, x) {

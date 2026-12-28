@@ -163,6 +163,55 @@ module.exports=async function(){
   s.eq('order-lookup: null = Not booked',olk.olkStageOfPostex(null),'Not booked');
   s.ok('every PS stage has an order-lookup label',PS.PS_STAGES.every(x=>x.key==='unknown'||!!olk.OLK_FROM_PS[x.key]));
 
+  s.section('the PostEx tab: every figure counts by STAGE and they agree with each other');
+  {
+    const {loadApp}=require('./harness');
+    const a=loadApp({files:['js/parcel-stage.js','js/fulfillment.js'],currentPage:'fulfillment'});
+    // [status, category, cod, extra] : 2 Delivered (one with a stale category), 1 Return, 2 Return In-Transit (category returned and in_transit), 3 moving, 1 Unbooked, 1 Cancelled
+    const P=[['Delivered','delivered',1000],['Delivered','in_transit',200],['Return','returned',300],['Return In-Transit','returned',400],['Return In-Transit','in_transit',50],
+      ['Delivery En-Route','in_transit',10],['In Stock','in_transit',20],['Attempted','in_transit',30],['Unbooked','pending',5],['Cancelled','cancelled',7]]
+      .map((r,i)=>({trackingNumber:'T'+i,status:r[0],statusCategory:r[1],cod:r[2],dispatched:true,orderPickupDate:'2026-12-01T10:00:00+0500',cprNumber_1:'C'+i}));
+    a.run('postexOrders='+JSON.stringify(P)+';_postexIdxCache=null;1');
+    const ov=a.run('_postexOverview()');
+    s.eq('overview: delivered counts the stale-category Delivered too',ov.delivered,2);
+    s.eq('overview: Returned is stage returned only',ov.returned,1);
+    s.eq('overview: on the way back is its own figure',ov.back,2);
+    s.eq('overview: in flight = moving + unbooked',ov.in_transit+ov.pending,4);
+    s.eq('overview: COD in flight excludes delivered and the parcels coming back',ov.codInTransit,10+20+30+5);
+    s.eq('overview: COD collected counts the stale-category Delivered',ov.codDelivered,1200);
+    const html=a.run('_renderPostexOverview()');
+    s.ok('overview shows the On the way back tile',/On the way back/.test(html));
+    a.run('_postexPipeMode="all";1');
+    const pipe=a.run('_renderPostexPipeline()');
+    const kpi=l=>{const m=pipe.replace(/\s+/g,' ').match(new RegExp(l+'</div> <div[^>]*>([^<]*)<'));return m&&m[1];};
+    s.eq('pipeline: In flight now',kpi('In flight now'),'4');
+    s.eq('pipeline: Returned is stage returned only',kpi('Returned'),'1');
+    s.eq('pipeline: On the way back',kpi('On the way back'),'2');
+    const cod=a.run('_postexCOD()');
+    s.eq('COD tab: collected includes the stale-category Delivered',cod.collected,1200);
+    s.eq('COD tab: still to collect = the pipeline COD in flight',cod.inflight,65);
+    s.eq('COD tab: COD lost to returns keeps the parcels still coming back (money as before)',cod.lost,300+400+50);
+    s.eq('COD tab: returned count names both',cod.returnedN,3);
+    const cp=a.run('_postexCPRs()');
+    s.eq('CPR tab: eligible = delivered + returns (incl. coming back)',cp.eligible,5);
+    const day=a.run('_postexDayIndex()');const d=day['2026-12-01'];
+    s.eq('daily table: delivered / returned / unresolved',[d.delivered,d.returned,d.inTransit].join('/'),'2/1/7');
+    s.ok('fulfillment.js reads no statusCategory any more',!/statusCategory/.test(ful.replace(/\/\/.*$/gm,'')));
+  }
+  s.section('order lookup: an order with several parcels shows the least advanced open one; the label parcel is by stage');
+  {
+    const mk=(id,st,cat)=>({id,x:{orderRefNumber:'#1',trackingNumber:id,status:st,statusCategory:cat,orderPickupDate:PICK,transactionDate:BOOK}});
+    const ps=olk.olkParcels({}, [mk('A','Delivered','delivered'),mk('B','Delivery En-Route','in_transit'),mk('C','In Stock','in_transit')]);
+    s.eq('three parcels, three stages',ps.live.map(p=>p.stage).join(','),'Delivered,Out for delivery,In transit');
+    s.eq('order stage = least advanced open parcel',olk.olkOrderStage({},ps.live),'In transit');
+    const ps2=olk.olkParcels({}, [mk('A','Delivered','in_transit'),mk('B','Unbooked','pending')]);
+    s.eq('a Delivered parcel with a stale category is live and Delivered; the Unbooked label is hidden',ps2.live.map(p=>p.stage).join(',')+' '+ps2.hidden.length,'Delivered 1');
+    const ps3=olk.olkParcels({}, [mk('A','Un-Assigned','in_transit')]);
+    s.eq('an un-assigned parcel is a label (hidden) whatever its category',ps3.live.length+' '+ps3.hidden.length,'0 1');
+    const ps4=olk.olkParcels({}, [mk('A','Booked','pending')]);
+    s.eq('a Booked parcel with category pending is live (the stage says booked)',ps4.live.length,1);
+  }
+
   s.section('the module is pure');
   const src=require('fs').readFileSync(path.join(ROOT,'js/parcel-stage.js'),'utf8');
   s.ok('no DOM, Firebase or window reference',!/\b(document|window|firebase|getDocs?|localStorage)\b/.test(src.replace(/\/\*[\s\S]*?\*\//g,'')));

@@ -941,9 +941,9 @@ function _postexDayIndex(){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(day))continue;
     const e=idx[day]||(idx[day]={ship:0,cod:0,delivered:0,returned:0,inTransit:0});
     e.ship++;e.cod+=Number(o.cod||0);
-    const c=o.statusCategory;
-    if(c==='delivered')e.delivered++;
-    else if(c==='returned')e.returned++;
+    const k=psStage(o);   // by STAGE: a parcel still on its way back is not "returned" (the stock is not here yet), it stays unresolved
+    if(psStageInfo(k).kind==='delivered')e.delivered++;
+    else if(k==='returned')e.returned++;
     else e.inTransit++;
   }
   _postexIdxCache=idx;return idx;
@@ -961,16 +961,23 @@ function _postexAgo(ts){
 
 // Whole-portfolio status tally across every cached parcel.
 function _postexOverview(){
-  const s={total:0,delivered:0,returned:0,in_transit:0,pending:0,cancelled:0,dispatched:0,cod:0,codDelivered:0,codInTransit:0};
+  // Counted by STAGE (psStage, js/parcel-stage.js), the same truth as the Pipeline tab: returned = stage `returned` only; a parcel still coming
+  // back is `back` (not returned, not in flight); in_transit + pending (not booked) = in flight.
+  const s={total:0,delivered:0,returned:0,back:0,in_transit:0,pending:0,cancelled:0,dispatched:0,cod:0,codDelivered:0,codInTransit:0};
   for(const o of postexOrders){
     s.total++;
-    const c=o.statusCategory;
-    if(s[c]!=null)s[c]++;
+    const k=psStage(o),kind=psStageInfo(k).kind;
+    if(kind==='delivered')s.delivered++;
+    else if(k==='returned')s.returned++;
+    else if(k==='out_for_return')s.back++;
+    else if(kind==='cancelled')s.cancelled++;
+    else if(kind==='pre')s.pending++;
+    else if(kind==='transit')s.in_transit++;
     const cod=Number(o.cod||0);
     s.cod+=cod;
     if(o.dispatched)s.dispatched++;
-    if(c==='delivered')s.codDelivered+=cod;
-    else if(c==='in_transit'||c==='pending')s.codInTransit+=cod;
+    if(kind==='delivered')s.codDelivered+=cod;
+    else if(PS_FLIGHT_KINDS.includes(kind))s.codInTransit+=cod;
   }
   return s;
 }
@@ -1055,7 +1062,8 @@ function _renderPostexOverview(){
   const segs=[
     {k:'delivered',label:'Delivered',c:'#14532D'},
     {k:'in_transit',label:'In transit',c:'#B47512'},
-    {k:'pending',label:'Pending',c:'#9CA3AF'},
+    {k:'pending',label:'Unbooked',c:'#9CA3AF'},
+    {k:'back',label:'On the way back',c:'#B91C1C'},
     {k:'returned',label:'Returned',c:'#7B1F2A'},
     {k:'cancelled',label:'Cancelled',c:'#4B5563'},
   ].map(x=>({...x,v:s[x.k]})).filter(x=>x.v>0);
@@ -1069,10 +1077,11 @@ function _renderPostexOverview(){
 
   const sec=(title,body)=>`<div class="card" style="margin-bottom:14px"><div class="card-title" style="font-size:13px">${title}</div>${body}</div>`;
   return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px">
-      ${_pxKpi('Total parcels',_fnum(s.total),`${_fnum(s.dispatched)} dispatched`,'#111')}
+      <div style="grid-column:1/-1">${_pxKpi('Total parcels',_fnum(s.total),`${_fnum(s.dispatched)} dispatched`,'#111')}</div>
       ${_pxKpi('Delivered',_fnum(s.delivered),`${delRate}% of completed`,'#14532D')}
       ${_pxKpi('Returned',_fnum(s.returned),`${retRate}% return rate`,retRate>=15?'#7B1F2A':retRate>=8?'#B47512':'#14532D')}
-      ${_pxKpi('In transit',_fnum(s.in_transit+s.pending),'still moving','#B47512')}
+      ${_pxKpi('On the way back',_fnum(s.back),'not back yet','#B91C1C')}
+      ${_pxKpi('In flight now',_fnum(s.in_transit+s.pending),'still moving','#B47512')}
     </div>
     ${sec('Status distribution — all synced parcels',bar)}
     ${sec('COD value',`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
@@ -1085,7 +1094,7 @@ function _renderPostexOverview(){
 // Shipment-journey stages. WHICH stage a parcel is in comes from js/parcel-stage.js (psStage; the stages, their order, labels and kinds are PS_STAGES),
 // the same truth order-lookup uses. Only the bar colour (and the one label this screen kept, "Unbooked") is this screen's.
 const _POSTEX_COLORS={unbooked:'#9CA3AF',booked:'#94A3B8',picked_up:'#CA8A04',at_warehouse:'#CA8A04',in_transit:'#B47512',out_for_delivery:'#D97706',attempted:'#EA580C',delivered:'#14532D',out_for_return:'#B91C1C',returned:'#7B1F2A',cancelled:'#4B5563',unknown:'#6B7280'};
-const _postexLabel=st=>st.key==='unbooked'?'Unbooked':st.label;
+const _postexLabel=st=>st.key==='unbooked'?'Unbooked':st.key==='out_for_return'?'On the way back':st.label;
 function _postexPipeline(){
   const counts={},cod={};
   PS_STAGES.forEach(st=>{counts[st.key]=0;cod[st.key]=0;});
@@ -1106,7 +1115,7 @@ function _renderPostexPipeline(){
   const byKind=k=>PS_STAGES.filter(s=>s.kind===k).reduce((a,s)=>a+counts[s.key],0);
   const inFlight=PS_FLIGHT_KINDS.reduce((a,k)=>a+byKind(k),0);
   const codFlight=PS_STAGES.filter(s=>PS_FLIGHT_KINDS.includes(s.kind)).reduce((a,s)=>a+cod[s.key],0);
-  const delivered=byKind('delivered'),returned=byKind('rto'),cancelled=byKind('cancelled');
+  const delivered=byKind('delivered'),returned=counts.returned,onTheWayBack=counts.out_for_return,cancelled=byKind('cancelled');   // Returned = stage returned only; a parcel still coming back is its own figure and is not in flight
 
   const mode=_postexPipeMode;
   const stages=PS_STAGES.filter(s=>counts[s.key]>0&&(mode==='all'||PS_FLIGHT_KINDS.includes(s.kind)));
@@ -1140,9 +1149,10 @@ function _renderPostexPipeline(){
       ${_pxKpi('In flight now',_fnum(inFlight),'still moving','#B47512')}
       ${_pxKpi('COD in flight',_fRs(codFlight),'not yet collected','#B47512')}
     </div>
-    <div style="display:flex;gap:10px;margin-bottom:14px">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px">
       ${_pxKpi('Delivered',_fnum(delivered),'terminal','#14532D')}
-      ${_pxKpi('Returned',_fnum(returned),'RTO','#7B1F2A')}
+      ${_pxKpi('Returned',_fnum(returned),'back with us','#7B1F2A')}
+      ${_pxKpi('On the way back',_fnum(onTheWayBack),'not back yet','#B91C1C')}
       ${_pxKpi('Cancelled',_fnum(cancelled),'terminal','#4B5563')}
     </div>
     <div class="card" style="margin-bottom:14px">
@@ -1272,10 +1282,10 @@ function _postexCOD(){
   const r={collected:0,inflight:0,lost:0,delFee:0,delTax:0,revFee:0,revTax:0,
            released:0,reserve:0,balance:0,deliveredN:0,inflightN:0,returnedN:0};
   for(const o of postexOrders){
-    const c=o.statusCategory,cod=Number(o.cod||0);
-    if(c==='delivered'){r.collected+=cod;r.delFee+=Number(o.transactionFee||0);r.delTax+=Number(o.transactionTax||0);r.deliveredN++;}
-    else if(c==='in_transit'||c==='pending'){r.inflight+=cod;r.inflightN++;}
-    else if(c==='returned'){r.lost+=cod;r.revFee+=Number(o.reversalFee||0);r.revTax+=Number(o.reversalTax||0);r.returnedN++;}
+    const kind=psStageInfo(psStage(o)).kind,cod=Number(o.cod||0);   // by STAGE, not the courier's category (a Delivered parcel with a stale category is still collected)
+    if(kind==='delivered'){r.collected+=cod;r.delFee+=Number(o.transactionFee||0);r.delTax+=Number(o.transactionTax||0);r.deliveredN++;}
+    else if(PS_FLIGHT_KINDS.includes(kind)){r.inflight+=cod;r.inflightN++;}
+    else if(kind==='rto'){r.lost+=cod;r.revFee+=Number(o.reversalFee||0);r.revTax+=Number(o.reversalTax||0);r.returnedN++;}
     r.released+=Number(o.upfrontPayment||0);
     r.reserve+=Number(o.reservePayment||0);
     r.balance+=Number(o.balancePayment||0);
@@ -1318,7 +1328,7 @@ function _renderPostexCOD(){
     ${sec('Return cost',
       row('COD lost to returns (not collected)',r.lost,'','#7B1F2A')+
       row('Reversal charges paid on returns',r.revFee+r.revTax,'','#7B1F2A')+
-      `<div style="font-size:13px;color:var(--muted);margin-top:8px">${_fnum(r.returnedN)} returned parcels — you neither collect their COD nor recover the reversal handling charge.</div>`)}
+      `<div style="font-size:13px;color:var(--muted);margin-top:8px">${_fnum(r.returnedN)} parcels returned or on their way back — you neither collect their COD nor recover the reversal handling charge.</div>`)}
     <div style="font-size:12px;color:var(--muted);margin:-4px 2px 8px">Figures are summed from parcel records. Settlement releases follow PostEx's payout cycle, so "Outstanding" reflects timing as well as amounts.</div>`;
 }
 
@@ -1331,20 +1341,20 @@ function _postexCPRs(){
   const map={};
   let withCpr=0,eligible=0;
   for(const o of postexOrders){
-    const c=o.statusCategory;
-    if(c==='delivered'||c==='returned')eligible++;
+    const kind=psStageInfo(psStage(o)).kind;   // by STAGE: delivered, or a return (back or still coming)
+    if(kind==='delivered'||kind==='rto')eligible++;
     const cpr=o.cprNumber_1||o.cprNumber_2;      // the order's CPR (either field)
     if(!cpr)continue;
     withCpr++;
     // Per-order net exactly as the CPR computes it: collected COD (0 on a
     // return) minus PostEx's shipping charge (transactionFee) and GST
     // (transactionTax). Delivered orders net positive; returns net negative.
-    const delivered=c==='delivered';
+    const delivered=kind==='delivered';
     const gross=delivered?Number(o.cod||0):0;
     const net=gross-Number(o.transactionFee||0)-Number(o.transactionTax||0);
     const m=map[cpr]||(map[cpr]={cpr,n:0,delivered:0,returned:0,gross:0,net:0,settled:0,date:null});
     m.n++;
-    if(delivered)m.delivered++;else if(c==='returned')m.returned++;
+    if(delivered)m.delivered++;else if(kind==='rto')m.returned++;
     m.gross+=gross;m.net+=net;
     if(o.settle===true)m.settled++;
     // A receipt shows its OWN date: the upfront date for a group keyed by the
