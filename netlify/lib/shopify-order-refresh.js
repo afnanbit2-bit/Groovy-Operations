@@ -26,6 +26,7 @@
 const admin = require("firebase-admin");
 const status = require("./shopify-order-status.js");
 const fulfil = require("./shopify-fulfil.js");
+const hubSummary = require("./hub-summary.js");
 
 const SHOPIFY_API_VERSION = "2026-04";
 const PAGE_SIZE = 100;
@@ -186,6 +187,8 @@ async function refreshOrders(opts) {
         status: "complete", last_status: "success", last_error: null, stopped_because: null,
         last_complete_at: runStarted, last_success_at: TS,
       }, c));
+      // Hub Today (Dec 2026): refresh the small summary document after the run's own result is saved. Never throws, never changes this run's result.
+      if (opts.todaySummary !== false && left() > 60000) c.today_summary = await hubSummary.safeWriteTodaySummary({ db, now: opts.summaryNow ? opts.summaryNow() : Date.now() });
     }
     return Object.assign({ status: url ? "partial" : "complete", stopped_because: stoppedBecause, window_start: windowStart }, c);
   } catch (err) {

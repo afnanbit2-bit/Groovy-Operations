@@ -89,6 +89,8 @@ function withEnv(fn){const sv={};ENV.forEach(k=>{sv[k]=process.env[k];process.en
 
 module.exports=async function(){
   const s=suite('order-refresh');
+  // Hub Today (Dec 2026): the refresh now ends with a call to the summary writer; this in-memory Firestore has no where(), so that call FAILS here on purpose and the refresh must not care.
+  const ce=console.error;console.error=(...a)=>{if(/^\[hub-summary\]/.test(String(a[0])))return;ce(...a);};
   const NOW=Date.parse('2026-09-30T00:00:00Z');
   const base=st=>({db:st.fresh.db,token:'t',store:'shop',metaDoc:'order_refresh',mode:'scheduled',now:()=>NOW,clock:()=>st.T,budgetMs:10000,sleep:async ms=>{st.sleeps.push(ms);}});
   const mk=(docs)=>{const st={docs:docs||seed(),writes:[],urls:[],pageNo:0,T:0,sleeps:[],tokens:{}};st.fresh=loadFresh(st,[]);return st;};
@@ -99,6 +101,12 @@ module.exports=async function(){
   let r=await st.fresh.lib.refreshOrders(base(st));
   const D=st.docs;
   s.eq('complete',r.status,'complete');
+  { const st2=mk();global.fetch=scripted(st2,[page1()]);
+    const r2=await st2.fresh.lib.refreshOrders(Object.assign(base(st2),{budgetMs:300000}));
+    s.ok('Today summary: it failed in this fake (no where()), was reported, and the refresh still completed with its own counts',r2.status==='complete'&&r2.today_summary&&r2.today_summary.ok===false&&r2.orders_changed===3);
+    const r3=await (async()=>{const st3=mk();global.fetch=scripted(st3,[page1()]);return st3.fresh.lib.refreshOrders(Object.assign(base(st3),{budgetMs:300000,todaySummary:false}));})();
+    s.ok('todaySummary:false skips it (the on-demand tools and tests can opt out)',r3.status==='complete'&&r3.today_summary===undefined);
+    global.fetch=scripted(st,[page1()]); }
   s.eq('5 seen, 1 not held (9999), 3 orders changed (1004 already right)',J([r.orders_seen,r.orders_missing,r.orders_changed]),J([5,1,3]));
   s.eq('4 line docs changed (11,12,21,31), 1 line with no doc (13)',J([r.line_items_changed,r.line_items_missing]),J([4,1]));
   s.eq('line 11: 1+1 refunded of 3, latest refund date',J([D['shopify_line_items/1001_11'].refunded_quantity,D['shopify_line_items/1001_11'].refunded_at]),J([2,'2026-09-22T10:00:00Z']));
@@ -228,5 +236,6 @@ module.exports=async function(){
     r=await st.fresh.lib.refreshOrders(base(st));
     s.eq('second run over the same data: no write',st.writes.length,0);
   }
+  console.error=ce;
   return s;
 };

@@ -5,7 +5,7 @@
      (once) mkdir -p /tmp/emu && cd /tmp/emu && npm init -y >/dev/null && npm install firebase-tools@13 @firebase/rules-unit-testing firebase
      node dev/emulator/hub-suites.js            # from the repo root
    Browser suites with the rules enforced: node dev/emulator/hub-browser-suites.js.
-   Suites (project id each): tests/rules-emulator-hub-db.js (demo-hubrules), tests/hub-data-emulator.js (demo-hubdb), tests/hub-notify-emulator.js (demo-hubnotify). */
+   Suites (project id each): tests/rules-emulator-hub-db.js (demo-hubrules), tests/hub-data-emulator.js (demo-hubdb), tests/hub-notify-emulator.js (demo-hubnotify), tests/rules-emulator-order-summary.js (demo-ordersum: the real firestore.rules + the order_lookup_summary candidate block, in memory). */
 'use strict';
 const { spawnSync } = require('child_process');
 const path = require('path');
@@ -18,6 +18,7 @@ const SUITES = [
   ['tests/rules-emulator-hub-db.js', 'demo-hubrules'],
   ['tests/hub-data-emulator.js', 'demo-hubdb'],
   ['tests/hub-notify-emulator.js', 'demo-hubnotify'],
+  ['tests/rules-emulator-order-summary.js', 'demo-ordersum'],
 ].filter((s) => fs.existsSync(path.join(REPO, s[0])));
 let failed = 0;
 const pause = (ms) => spawnSync('sleep', [String(ms / 1000)]);

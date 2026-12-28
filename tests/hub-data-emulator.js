@@ -28,8 +28,19 @@ const PASSWORD = 'Zq7!Kv3#Lm9$Local';
 const fsBag = { getFirestore: FS.getFirestore, connectFirestoreEmulator: FS.connectFirestoreEmulator, collection: FS.collection, doc: FS.doc, getDoc: FS.getDoc, getDocs: FS.getDocs, setDoc: FS.setDoc, updateDoc: FS.updateDoc, deleteDoc: FS.deleteDoc, query: FS.query, orderBy: FS.orderBy, where: FS.where, limit: FS.limit, startAfter: FS.startAfter, onSnapshot: FS.onSnapshot, serverTimestamp: FS.serverTimestamp, deleteField: FS.deleteField, disableNetwork: FS.disableNetwork, enableNetwork: FS.enableNetwork, Timestamp: FS.Timestamp, FieldPath: FS.FieldPath };
 
 let pass = 0, fail = 0;
+/* DIAGNOSTIC (28 Dec 2026): one run once failed 2 of 46 and then passed 46/46 three times; 1 run in 10 reproduced it (the two read-marker tests). Every test now prints how long it took,
+   a failing one also prints the state dump a test registered with `dumpOnFail` (the person's store state), and the run ends with the list of failed names and their timings,
+   so the next flake explains itself instead of needing a rerun. */
+const failed = [];
+let dumpOnFail = null;
 async function t(name, fn) {
-  try { await fn(); pass++; console.log('  ok   ' + name); } catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + String(e && e.message || e).split('\n')[0]); }
+  const t0 = Date.now();
+  try { await fn(); pass++; console.log('  ok   ' + name + (Date.now() - t0 > 1500 ? '  [' + (Date.now() - t0) + ' ms]' : '')); } catch (e) {
+    fail++; const ms = Date.now() - t0;
+    let dump = ''; try { dump = dumpOnFail ? ' | state: ' + JSON.stringify(dumpOnFail()) : ''; } catch (x) { dump = ''; }
+    failed.push(name + ' [' + ms + ' ms]');
+    console.log('  FAIL ' + name + '  [' + ms + ' ms, at ' + new Date().toISOString().slice(11, 23) + ']\n       ' + String(e && e.message || e).split('\n')[0] + dump);
+  }
 }
 const expect = (c, m) => { if (!c) throw new Error(m || 'expectation failed'); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -138,6 +149,7 @@ const gid = (n) => n + '-' + stamp;   // a fresh group per run, so an earlier ru
   });
 
   console.log('\nunread counts and the read marker');
+  dumpOnFail = () => { const st = umair.store.getState(); return { online: st.online, error: st.error, unread: st.unread[OPS], lastRead: st.lastRead[OPS], ready: st.ready[OPS], msgs: (st.msgs[OPS] || []).filter((m) => !m.day).length }; };
   await t('Umair has the group closed (never read): 1 unread; reading it clears it, on the server too', async () => {
     const st = umair.store.getState();
     expect(st.unread[OPS].n === 1 && st.totalUnread === 1, 'unread ' + JSON.stringify(st.unread[OPS]));
@@ -415,5 +427,6 @@ const gid = (n) => n + '-' + stamp;   // a fresh group per run, so an earlier ru
 
   Object.values(people).forEach((p) => { try { p.store.stop(); } catch (e) { /* stopped */ } });
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
+  failed.forEach((f) => console.log('  FAILED: ' + f));
   setTimeout(() => process.exit(fail ? 1 : 0), 200);
 })().catch((e) => { console.error('RUN FAILED:', e && e.stack || e); process.exit(1); });

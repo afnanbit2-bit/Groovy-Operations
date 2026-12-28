@@ -4,12 +4,12 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
   HUB_LOAD_ERROR, HUB_PACKING_NOTE, HUB_REASON_LABEL, HUB_REFRESH_NOTE, HUB_VIEWS, HUB_VIEW_LABEL,
-  hubBoard, hubCanHold, hubCanSwitch, hubDateLabel, hubDefaultView, hubToday,
+  hubBoard, hubCanHold, hubCanSwitch, hubDateLabel, hubDefaultView, hubSummaryToData, hubToday,
 } from '@/logic/hub-orders.js'
 import { gv } from './art'
 import { HubPill } from './parts'
 import OrderSheet, { garmentsOf, Tiles } from './OrderSheet'
-import type { OrdersData, OrdersSource } from './orders-types'
+import type { OrdersData, OrdersLoad, OrdersSource } from './orders-types'
 
 // Hub Today, the orders: the headline, the "Viewing as" preview (owners only), the three columns (a segmented control on a phone), the quiet bank-payment line and the order sheet.
 // Every rule is in logic/hub-orders.js; this file only draws. A tap on an order opens its sheet. Nothing here is red; "Past ideal time" and "Due today" are yellow chips.
@@ -50,10 +50,22 @@ function Card({ r, can, onOpen }: { r: Row; can: boolean; onOpen: () => void }) 
   )
 }
 
+function MoreRows({ rows, can, open }: { rows: Row[]; can: boolean; open: (r: Row) => void }) {
+  const [shown, setShown] = useState(PAGE)
+  return (
+    <>
+      {rows.slice(0, shown).map((r: Row) => <Card key={r.key} r={r} can={can} onOpen={() => open(r)} />)}
+      {rows.length > shown ? <Button variant="ghost" size="sm" className="self-start" onClick={() => setShown((n) => n + PAGE)}>Show {Math.min(PAGE, rows.length - shown)} more of {rows.length - shown}</Button> : null}
+    </>
+  )
+}
+
 function Column({ c, active, can, open }: { c: Col; active: boolean; can: boolean; open: (r: Row) => void }) {
   const info = CINFO[c.k] ?? CINFO.wait
   const I = info.icon
   const [shown, setShown] = useState(PAGE)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const more = (c as Col & { more?: { title: string; count: number; rows: Row[] } }).more
   const sub = c.sub || info.sub
   return (
     <section aria-label={c.title} data-testid={`hub-col-${c.k}`} data-active={active ? '1' : '0'} style={gv(info.g)} className={`${active ? 'flex' : 'hidden'} min-w-0 flex-col gap-2 rounded-2xl p-2.5 gtint md:flex`}>
@@ -64,6 +76,14 @@ function Column({ c, active, can, open }: { c: Col; active: boolean; can: boolea
       </header>
       {c.rows.length ? c.rows.slice(0, shown).map((r: Row) => <Card key={r.key} r={r} can={can} onOpen={() => open(r)} />) : <div className="rounded-xl bg-card/60 p-3 text-xs dark:bg-black/20">Nothing here right now</div>}
       {c.rows.length > shown ? <Button variant="ghost" size="sm" className="self-start" data-testid="hub-col-more" onClick={() => setShown((n) => n + PAGE)}>Show {Math.min(PAGE, c.rows.length - shown)} more of {c.rows.length - shown}</Button> : null}
+      {more && more.count ? (
+        <div data-testid="hub-col-group" className="mt-1 flex flex-col gap-2">
+          <button type="button" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)} data-testid="hub-group-toggle" className="flex min-h-9 items-center justify-between rounded-xl bg-card/60 px-3 text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-black/20">
+            <span>{more.title}</span><span data-testid="hub-group-count" className="tabular-nums text-xs text-muted-foreground">{more.count}</span>
+          </button>
+          {moreOpen ? <MoreRows rows={more.rows} can={can} open={open} /> : null}
+        </div>
+      ) : null}
     </section>
   )
 }
@@ -79,10 +99,11 @@ export default function OrdersBoard({ me, role, readOnly, source, sample, say }:
 
   const load = useCallback((force: boolean) => {
     setFailed(false)
-    source.load(force).then((d) => setData(d), () => setFailed(true))
+    source.load(force).then((d) => setData('summary' in d ? (hubSummaryToData((d as OrdersLoad).summary, (d as OrdersLoad).overlay, (d as OrdersLoad).now) as OrdersData) : d), () => setFailed(true))
   }, [source])
   useEffect(() => { load(false) }, [load])
 
+  const missing = !!data && data.generatedAt === null   // no summary document yet: say so, never claim "nothing due" from an empty board
   const board = useMemo(() => (data ? hubBoard(data) : null), [data])
   const t = useMemo(() => (board ? hubToday(board, view) : null), [board, view])
   const open = board && openKey ? board.rows.find((r) => r.key === openKey) ?? null : null
@@ -96,10 +117,10 @@ export default function OrdersBoard({ me, role, readOnly, source, sample, say }:
     <>
       <section data-testid="hub-headline" className="hub-headline relative overflow-hidden rounded-3xl p-5 md:p-7" aria-label="Headline">
         <p className="text-sm opacity-70">{data ? hubDateLabel(data.now) : 'Today'}</p>
-        {t ? (
-          <h3 className="mt-1 text-4xl font-semibold leading-[1.02] tracking-tight md:text-6xl"><span data-testid="hub-h1">{t.h1}</span><br /><span data-testid="hub-h2" className="hub-a-on-dark">{t.h2}</span></h3>
+        {t && !missing ? (
+          <h3 className="mt-1 text-4xl font-semibold leading-[1.02] tracking-tight md:text-6xl"><span data-testid="hub-h1">{t.h1}</span>{t.h2 ? <><br /><span data-testid="hub-h2" className="hub-a-on-dark">{t.h2}</span></> : null}</h3>
         ) : (
-          <h3 className="mt-1 text-4xl font-semibold leading-[1.02] tracking-tight md:text-6xl">{failed ? 'Today’s orders' : 'Loading today’s orders'}<span className="hub-a-on-dark">{failed ? '' : '.'}</span></h3>
+          <h3 className="mt-1 text-4xl font-semibold leading-[1.02] tracking-tight md:text-6xl">{failed ? 'Today’s orders' : missing ? 'Today’s orders' : 'Loading today’s orders'}<span className="hub-a-on-dark">{failed || missing ? '' : '.'}</span></h3>
         )}
       </section>
 
@@ -118,10 +139,13 @@ export default function OrdersBoard({ me, role, readOnly, source, sample, say }:
 
         {failed ? (
           <button type="button" data-testid="hub-orders-error" onClick={() => load(true)} className="rounded-2xl bg-muted/60 p-4 text-start text-sm focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{HUB_LOAD_ERROR}</button>
+        ) : missing ? (
+          <div data-testid="hub-orders-notice" role="status" className="rounded-2xl bg-muted/60 p-4 text-sm">{data?.notice}</div>
         ) : !t ? (
           <div data-testid="hub-orders-loading" role="status" className="rounded-2xl bg-muted/60 p-4 text-sm text-muted-foreground">Loading orders. The first load can take a little while.</div>
         ) : (
           <>
+            {data?.notice ? <p data-testid="hub-orders-notice" role="status" className="rounded-2xl bg-muted/60 p-3 text-sm">{data.notice}</p> : null}
             {t.cols.length > 1 ? (
               <div className="grid gap-0.5 rounded-full bg-muted p-0.5 md:hidden" style={{ gridTemplateColumns: `repeat(${t.cols.length}, minmax(0, 1fr))` }} role="group" aria-label="Columns" data-testid="hub-seg">
                 {t.cols.map((c) => <button key={c.k} type="button" aria-pressed={segOn === c.k} data-seg={c.k} onClick={() => setSeg(c.k)} className={`min-h-9 rounded-full px-1 py-1.5 text-xs transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${segOn === c.k ? 'bg-card font-medium shadow-xs' : 'text-muted-foreground'}`}>{SHORT[c.title] ?? c.title} <span className="tabular-nums">{c.count}</span></button>)}

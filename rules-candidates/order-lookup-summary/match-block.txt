@@ -1,0 +1,2 @@
+    // Hub Today (Dec 2026): the small summary of open orders (doc id "today"), written only by the Netlify sync (Admin SDK, bypasses rules). Read-only for the app.
+    match /order_lookup_summary/{doc} { allow read: if isQaRead() || (signedIn()); allow write: if false; }

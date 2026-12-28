@@ -295,7 +295,7 @@ export const hubCanSwitch = (me) => HUB_OWNERS.indexOf(String(me || '').toLowerC
 /** May this person add or change a hold reason? Owners, Mustafa, Umair; never the read-only (QA) login. */
 export const hubCanHold = (me, readOnly) => !readOnly && (HUB_OWNERS.indexOf(String(me || '').toLowerCase()) > -1 || HUB_HOLD_USERS.indexOf(String(me || '').toLowerCase()) > -1)
 
-/** The page for one view. board = hubBoard(...). Returns { view, h1, h2, cols:[{k,title,sub,count,updated,rows}], restNote, bank:{n,rows,text}, flow:[...] }. */
+/** The page for one view. board = hubBoard(...). Returns { view, h1, h2 ('' = no second line), cols:[{k,title,sub,count,updated,rows,more?:{title,count,rows}}], restNote, bank:{n,rows,text}, flow:[...] }. */
 export function hubToday(board, view) {
   const rows = board.rows
   const st = board.stamps
@@ -307,25 +307,30 @@ export function hubToday(board, view) {
   const ordersUpd = hubUpdated(hubStampMs(st, 'orders')), courierUpd = hubUpdated(hubStampMs(st, 'courier'))
   let h1, h2, cols, restNote = ''
   if (v === 'sami') {
+    // The tab count and the headline's first line are the same number: every order waiting on a customer.
     h1 = cust.length ? n(cust.length, 'order is', 'orders are') + ' waiting on a customer.' : 'Nothing is waiting on a customer.'
-    h2 = !cust.length ? 'Nice.' : custToday.length ? `${custToday.length} of them ${custToday.length === 1 ? 'is' : 'are'} due today.` : 'None of them are due today.'
+    h2 = !cust.length ? 'Nice.' : custToday.length ? `${custToday.length} of them ${custToday.length === 1 ? 'is' : 'are'} due today.` : ''
     cols = [{ k: 'cust', title: 'Waiting on a customer', sub: 'Address, confirmation', count: cust.length, updated: ordersUpd, rows: cust }]
     const rest = rows.filter((r) => !hubNeedsCustomer(r))
     const restWait = wait.filter((r) => !hubNeedsCustomer(r)).length, restHold = hold.filter((r) => !hubNeedsCustomer(r)).length
     restNote = `The other ${rest.length} orders: ${restWait} waiting to go out, ${restHold} on hold for stock or production, ${courier.length} with the courier. Umair has these.`
   } else if (v === 'umair') {
-    const leave = due.filter((r) => !hubNeedsCustomer(r))
-    const wc = due.length - leave.length
+    // "Has to leave" = Waiting-to-go-out orders whose ideal handover is today and that are not waiting on a customer. The headline's first line and the tab count are
+    // that SAME number. The rest of the unbooked list stays inside the column as a second group, "Not due today", with its own count.
+    const waitFree = wait.filter((r) => !hubNeedsCustomer(r))
+    const leave = waitFree.filter((r) => r.due === 'today')
+    const notToday = waitFree.filter((r) => r.due !== 'today')
+    const wc = due.filter(hubNeedsCustomer).length
     h1 = leave.length ? n(leave.length, 'order has', 'orders have') + ' to leave today.' : 'Nothing has to leave today.'
-    h2 = !leave.length && !wc ? 'Nice.' : wc ? `${n(wc, 'more is', 'more are')} due today but waiting on a customer.` : 'None are waiting on a customer.'
+    h2 = !leave.length && !wc ? 'Nice.' : wc ? `${n(wc, 'more is', 'more are')} due today but waiting on a customer.` : ''
     cols = [
-      { k: 'wait', title: 'Has to leave', sub: 'Due today first', count: wait.filter((r) => !hubNeedsCustomer(r)).length, updated: ordersUpd, rows: wait.filter((r) => !hubNeedsCustomer(r)) },
+      { k: 'wait', title: 'Has to leave', sub: 'Due today first', count: leave.length, updated: ordersUpd, rows: leave, more: { title: 'Not due today', count: notToday.length, rows: notToday } },
       { k: 'hold', title: 'On hold', sub: 'Stock or production', count: hold.filter((r) => !hubNeedsCustomer(r)).length, updated: ordersUpd, rows: hold.filter((r) => !hubNeedsCustomer(r)) },
       { k: 'courier', title: 'With the courier', sub: '', count: courier.length, updated: courierUpd, rows: courier },
     ]
   } else {
     h1 = due.length ? n(due.length, 'order', 'orders') + ' due today, not yet out.' : 'Nothing due today is waiting.'
-    h2 = !due.length ? 'Nice.' : custToday.length ? `${custToday.length} ${custToday.length === 1 ? 'is' : 'are'} waiting on a customer.` : 'None are waiting on a customer.'
+    h2 = !due.length ? 'Nice.' : custToday.length ? `${custToday.length} ${custToday.length === 1 ? 'is' : 'are'} waiting on a customer.` : ''
     cols = [
       { k: 'wait', title: 'Waiting to go out', sub: '', count: wait.length, updated: ordersUpd, rows: wait },
       { k: 'hold', title: 'On hold', sub: '', count: hold.length, updated: ordersUpd, rows: hold },
@@ -372,4 +377,134 @@ export function hubGarment(title) {
   const kind = /hood/.test(t) ? 'hoodie' : /cargo|trouser|pant|jean|denim/.test(t) ? 'cargo' : /jacket|coat|puffer|bomber/.test(t) ? 'jacket' : /tee|t-shirt|tshirt|shirt|polo/.test(t) ? 'tee' : 'generic'
   const tone = /navy|blue/.test(t) ? 'navy' : /olive|green/.test(t) ? 'olive' : /grey|gray/.test(t) ? 'grey' : /white|cream|ivory/.test(t) ? 'white' : 'black'
   return { kind, tone }
+}
+
+// ---- the summary record: order_lookup_summary/today (written by the sync, read by Today with ONE read) ----
+// The sync (netlify/lib/hub-summary.js) and the screen share THIS file: netlify/lib/hub-orders-core.js is generated from it (scripts/gen-hub-orders-core.mjs, a test fails when
+// it is stale), so the summary is built by hubBoard itself and read back through hubBoard. The document holds the board's raw INPUT for the open orders only, in the same
+// {id, d} / {id, x} shape the board already takes, with every field the board does not use left out. No customer field exists in it.
+export const HUB_SUMMARY_COLLECTION = 'order_lookup_summary'
+export const HUB_SUMMARY_DOC = 'today'
+export const HUB_SUMMARY_VERSION = 1
+export const HUB_SUMMARY_STALE_MS = 12 * 3600000            // older than this: Today says so calmly and still shows the last update
+export const HUB_SUMMARY_MAX_BYTES = 700000                 // Firestore's limit is 1 MiB (1,048,576); above this the courier column is trimmed, oldest first
+export const HUB_OVERLAY_LIMIT = 100                        // holds newer than the summary that the screen reads live
+export const HUB_SUMMARY_MISSING = 'Order data is out of date. No update has been saved yet.'
+export const hubSummaryStaleText = (generatedMs) => 'Order data is out of date. Showing the last update from ' + hubClock(generatedMs) + '.'
+
+/** Firestore's documented stored size of a value (field name = bytes + 1, string = bytes + 1, number 8, boolean/null 1, map/array = sum of its parts). Used to keep the summary under the cap. */
+export function hubBytes(v) {
+  if (v == null) return 1
+  if (typeof v === 'string') return new TextEncoder().encode(v).length + 1
+  if (typeof v === 'number') return 8
+  if (typeof v === 'boolean') return 1
+  if (Array.isArray(v)) return v.reduce((a, x) => a + hubBytes(x), 0)
+  return Object.keys(v).reduce((a, k) => a + (v[k] === undefined ? 0 : new TextEncoder().encode(k).length + 1 + hubBytes(v[k])), 0)
+}
+
+const slimFulfilment = (f) => {
+  f = f || {}
+  const seen = new Set(), ev = []
+  ;(Array.isArray(f.events) ? f.events : []).forEach((e) => { const st = String((e && e.status) || ''); if (st && !seen.has(st)) { seen.add(st); ev.push({ status: st }) } })
+  const url = String(f.tracking_url || '')
+  const out = { status: String(f.status || ''), shipment_status: String(f.shipment_status || ''), tracking_company: String(f.tracking_company || ''), tracking_number: String(f.tracking_number || '') }
+  if (url) out.tracking_url = /bridgecourier/i.test(url) ? 'bridgecourier' : 'link'   // the board only asks "is there a link" and "is it Bridge": the address itself is not kept
+  const ms = hubMs(f.created_at); if (ms != null) out.created_at = ms
+  if (ev.length) out.events = ev
+  return out
+}
+const slimPostex = (x) => {
+  x = x || {}
+  const out = {}
+  ;['orderRefNumber', 'statusCategory', 'status', 'trackingNumber'].forEach((k) => { if (x[k] != null && x[k] !== '') out[k] = String(x[k]) })
+  ;['transactionDate', 'orderPickupDate'].forEach((k) => { if (x[k] == null || x[k] === '') return; const ms = hubMs(x[k]); out[k] = ms != null ? ms : String(x[k]) })   // an unreadable but present date stays "present": the stage rule only asks whether it exists
+  return out
+}
+
+/** Cheap pre-filter for the sync: could this shopify_orders document be a row of the board? False for orders outside the window, cancelled, voided or refunded, and the exchanges that
+ *  say so themselves (name, tag, exchange_of). A nameless exchange is only known from its parcel: hubBoard drops it later. Saves PostEx look-ups. */
+export function hubMayBeOpen(id, d, now) {
+  const o = hubOrderModel(id, d)
+  const cutoffMs = hubPkt(Number(now) || Date.now()).dayMs - HUB_WINDOW_DAYS * HUB_DAY_MS - HUB_PKT_MS
+  return o.createdMs != null && o.createdMs >= cutoffMs && o.cancelledMs == null && !closedFinancial(o.financial) && !o.isEx
+}
+/** The PostEx references an order can carry (#N, EXN and the split parcels _1, _2): the sync asks for exactly these. */
+export function hubPostexRefs(name, number) {
+  const out = []
+  const add = (b) => { if (b && out.indexOf(b) < 0) { out.push(b); out.push(b + '_1'); out.push(b + '_2') } }
+  add(number ? '#' + number : '')
+  add(number ? 'EX' + number : '')
+  add(name)
+  return out
+}
+
+/** Builds the summary document from the board's raw input (same shape as hubBoard). Returns { doc, bytes, trimmed, board }. doc = { version, generatedAt, orders:[{id,d}], postex:[{id,x}],
+ *  holds:{key:doc}, holidays:[], stamps:{orderSyncMs, postexMs}, counts:{open, trimmed} }. Only orders that hubBoard puts on a column are kept (delivered, returned, cancelled, refunded,
+ *  voided, exchanges and orders older than the window are not), so reading the summary through hubBoard gives the same rows. */
+export function hubSummaryBuild(input, opts) {
+  const o = opts || {}
+  const board = hubBoard(input)
+  const rawById = new Map(); ;((input && input.orders) || []).forEach((it) => rawById.set(String(it.id), it.d || {}))
+  const pxByRef = new Map()
+  ;((input && input.postex) || []).forEach((it) => { const k = baseRef(it && it.x && it.x.orderRefNumber); if (!k) return; if (!pxByRef.has(k)) pxByRef.set(k, []); pxByRef.get(k).push(it) })
+  const maxBytes = o.maxBytes || HUB_SUMMARY_MAX_BYTES
+  let kept = board.rows.slice()
+  const pack = (rows) => {
+    const orders = [], postex = [], holds = {}, seenPx = new Set()
+    rows.forEach((r) => {
+      const d = rawById.get(String(r.id)) || {}
+      const od = { order_number: Number(r.number) || r.number, name: r.name, created_at: r.createdMs, financial_status: String(d.financial_status || '') }
+      if (Array.isArray(d.payment_gateway_names)) od.payment_gateway_names = d.payment_gateway_names.map((g) => String(g || '').trim()).filter(Boolean).slice(0, 5)
+      if (Array.isArray(d.fulfillments)) od.fulfillments = d.fulfillments.map(slimFulfilment)
+      if (d.confirmed === false) od.confirmed = false
+      orders.push({ id: String(r.id), d: od })
+      ;[r.name, r.number ? '#' + r.number : '', r.number ? 'EX' + r.number : ''].forEach((k) => { if (!k) return; (pxByRef.get(k) || []).forEach((it) => { if (!seenPx.has(it.id)) { seenPx.add(it.id); postex.push({ id: String(it.id), x: slimPostex(it.x) }) } }) })
+      const h = (input && input.holds && input.holds[r.key]) || null
+      if (h) holds[r.key] = { order: String(h.order || r.key), reason: String(h.reason || ''), expectedDate: String(h.expectedDate || ''), note: String(h.note || ''), setBy: String(h.setBy || ''), setAt: hubMs(h.setAt) || 0 }
+    })
+    return { orders, postex, holds }
+  }
+  const stampsIn = (input && input.stamps) || {}
+  const build = (rows, trimmed) => {
+    const p = pack(rows)
+    return {
+      version: HUB_SUMMARY_VERSION, generatedAt: board.now, orders: p.orders, postex: p.postex, holds: p.holds,
+      holidays: ((input && input.holidays) || []).map((x) => (typeof x === 'string' ? x : x && x.date)).filter((x) => typeof x === 'string').slice(0, 80),
+      stamps: { orderSyncMs: stampsIn.orderSyncMs == null ? null : Number(stampsIn.orderSyncMs), postexMs: stampsIn.postexMs == null ? null : Number(stampsIn.postexMs) },
+      counts: { open: rows.length, trimmed },
+    }
+  }
+  let doc = build(kept, 0), bytes = hubBytes(doc)
+  let trimmed = 0
+  if (bytes > maxBytes) {
+    const courierOldest = kept.filter((r) => r.col === 'courier').sort((a, b) => a.createdMs - b.createdMs)
+    const drop = new Set()
+    const per = bytes / Math.max(1, kept.length)
+    let need = Math.ceil((bytes - maxBytes) / per) + 1
+    for (const r of courierOldest) { if (need <= 0) break; drop.add(r.key); need-- }
+    for (;;) {
+      kept = board.rows.filter((r) => !drop.has(r.key)); trimmed = drop.size
+      doc = build(kept, trimmed); bytes = hubBytes(doc)
+      if (bytes <= maxBytes || drop.size >= courierOldest.length) break
+      for (const r of courierOldest) { if (!drop.has(r.key)) { drop.add(r.key); break } }
+    }
+  }
+  return { doc, bytes, trimmed, board }
+}
+
+/** The summary document + the live overlay of newer holds -> the data the screen gives hubBoard. sum = the stored document or null (missing), overlay = { key: hold doc } of holds saved
+ *  after the summary was generated (js/hub-orders-data.js reads at most HUB_OVERLAY_LIMIT of them), now = the clock. Adds `notice` (calm text) when the summary is missing or older than 12 hours. */
+export function hubSummaryToData(sum, overlay, now) {
+  const t = Number(now) || Date.now()
+  if (!sum || sum.version !== HUB_SUMMARY_VERSION || !Array.isArray(sum.orders)) return { orders: [], postex: [], holds: {}, holidays: [], stamps: { orderSyncMs: null, postexMs: null }, now: t, notice: HUB_SUMMARY_MISSING, generatedAt: null }
+  const gen = hubMs(sum.generatedAt)
+  const holds = Object.assign({}, sum.holds || {})
+  Object.keys(overlay || {}).forEach((k) => { const h = overlay[k]; const cur = holds[k]; if (!cur || (hubMs(h && h.setAt) || 0) >= (hubMs(cur.setAt) || 0)) holds[k] = h })
+  const stale = gen == null || t - gen > HUB_SUMMARY_STALE_MS
+  return {
+    orders: sum.orders, postex: (sum.postex || []).map((p) => ({ id: p.id, x: p.x })), holds, holidays: Array.isArray(sum.holidays) ? sum.holidays : [],
+    stamps: { orderSyncMs: sum.stamps && sum.stamps.orderSyncMs != null ? Number(sum.stamps.orderSyncMs) : null, postexMs: sum.stamps && sum.stamps.postexMs != null ? Number(sum.stamps.postexMs) : null },
+    now: t, generatedAt: gen, notice: stale ? (gen == null ? HUB_SUMMARY_MISSING : hubSummaryStaleText(gen)) : '',
+    trimmed: sum.counts && sum.counts.trimmed ? Number(sum.counts.trimmed) : 0,
+  }
 }

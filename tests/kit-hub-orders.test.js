@@ -164,12 +164,13 @@ module.exports = async function () {
     s.eq('umair h1', um.h1, '2 orders have to leave today.');
     s.eq('umair h2', um.h2, '1 more is due today but waiting on a customer.');
     s.eq('umair columns', J(um.cols.map((c) => c.title)), J(['Has to leave', 'On hold', 'With the courier']));
-    s.eq('umair first column leaves out the customer-waiting order', J(names(um.cols[0].rows)), J(['#48213', '#48190', '#48133', '#48177']));
+    s.eq('umair first column = what has to leave TODAY (the headline count), without the customer-waiting order', J([um.cols[0].count, names(um.cols[0].rows)]), J([2, ['#48213', '#48190']]));
+    s.eq('the rest of the unbooked list is a second group, "Not due today", with its own count', J([um.cols[0].more.title, um.cols[0].more.count, names(um.cols[0].more.rows)]), J(['Not due today', 2, ['#48133', '#48177']]));
     s.eq('everything has the three columns', J(a.cols.map((c) => c.title)), J(['Waiting to go out', 'On hold', 'With the courier']));
     // singular / plural
     const one = O.hubToday(board([ord(48190, iso(26, 11, 0))]), 'all');
     s.eq('one order: singular', one.h1, '1 order due today, not yet out.');
-    s.eq('none waiting on a customer', one.h2, 'None are waiting on a customer.'); }
+    s.eq('nobody waiting on a customer: no second line at all (never a "none" clause)', one.h2, ''); }
 
   s.section('9 zero states are calm');
   { const b = board([]);
@@ -240,6 +241,30 @@ module.exports = async function () {
     s.ok('the file reads no global (window, document, localStorage, firebase, session)', !/\b(window|document|localStorage|firebase|session)\b/.test(src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')));
     s.ok('no phone-like number or e-mail in the file', !/\b0?3\d{2}[- ]?\d{7}\b/.test(src) && !/[\w.]+@[\w.]+\.\w+/.test(src)); }
 
+  s.section('15b headlines: no "none" clauses; the tab count is the headline count; the same for Sami');
+  { const words = /\bnone\b|\bno one\b/i;
+    const mk = (n, w) => { const orders = []; for (let i = 0; i < n; i++) orders.push(ord(60000 + i, iso(26, 10, 0))); for (let i = 0; i < w; i++) orders.push(ord(61000 + i, iso(28, 9, 0))); return orders; };
+    const holdsOf = (k) => { const h = {}; for (let i = 0; i < k; i++) h[String(60000 + i)] = { order: String(60000 + i), reason: 'Address or confirmation', setBy: 'sami', setAt: NOW - 1000 }; return h; };
+    let bad = [], seen = 0, mism = [];
+    for (const n of [0, 1, 2, 5]) for (const w of [0, 1, 3]) for (const k of [0, 1, 2]) {
+      if (k > n) continue;
+      const b = board(mk(n, w), { holds: holdsOf(k) });
+      for (const v of ['all', 'sami', 'umair']) {
+        const t = O.hubToday(b, v); seen++;
+        if (words.test(t.h1) || words.test(t.h2)) bad.push(v + ' ' + n + '/' + w + '/' + k + ': ' + t.h1 + ' | ' + t.h2);
+        const first = Number((/^(\d+) /.exec(t.h1) || [0, 0])[1]);
+        if (v === 'umair' && first !== t.cols[0].count) mism.push('umair ' + n + '/' + w + '/' + k + ' headline ' + first + ' tab ' + t.cols[0].count);
+        if (v === 'sami' && first !== t.cols[0].count) mism.push('sami ' + n + '/' + w + '/' + k + ' headline ' + first + ' tab ' + t.cols[0].count);
+      } }
+    s.eq('no headline line says "none" or "no one" in ' + seen + ' scenarios (' + (bad[0] || 'all clear') + ')', bad.length, 0);
+    s.eq('Umair: "To leave N" equals the first headline line in every scenario (' + (mism[0] || 'all agree') + ')', mism.length, 0);
+    const b = board(mk(2, 3), { holds: holdsOf(1) }); const um = O.hubToday(b, 'umair'), sm = O.hubToday(b, 'sami'), al = O.hubToday(b, 'all');
+    s.eq('Umair with 1 order due today, 1 waiting on a customer, 3 not due today', J([um.h1, um.h2, um.cols[0].count, um.cols[0].more.count]), J(['1 order has to leave today.', '1 more is due today but waiting on a customer.', 1, 3]));
+    s.eq('Sami: first line and tab are the same number (1) and the second line only when something is due today', J([sm.h1, sm.h2, sm.cols[0].count]), J(['1 order is waiting on a customer.', '1 of them is due today.', 1]));
+    s.eq('Everything: second line only when somebody is waiting on a customer', J([al.h1, al.h2]), J(['2 orders due today, not yet out.', '1 is waiting on a customer.']));
+    const calm = O.hubToday(board(mk(1, 0)), 'all'); s.eq('nothing waiting on a customer: the second line is left out', calm.h2, '');
+    s.eq('nothing due: "Nothing due today is waiting. Nice."', J([O.hubToday(board(mk(0, 2)), 'all').h1, O.hubToday(board(mk(0, 2)), 'all').h2]), J(['Nothing due today is waiting.', 'Nice.'])); }
+
   s.section('15 the adapter refuses a hold from anyone who may not write one');
   { const A = require(path.join(ROOT, 'js/hub-orders-data.js'));
     s.eq('adapter list = owners + HUB_HOLD_USERS (the two lists cannot drift)', J(A.HUBORD_HOLD_USERS.slice().sort()), J(O.HUB_OWNERS.concat(O.HUB_HOLD_USERS).sort()));
@@ -249,6 +274,41 @@ module.exports = async function () {
     s.eq('Umair, Mustafa and an owner write', J([await tryAs('umair'), await tryAs('mustafa'), await tryAs('afnan')]), J(['wrote', 'wrote', 'wrote']));
     s.eq('Sami, a stranger and a read-only login are refused', J([await tryAs('sami'), await tryAs('zed'), await tryAs('afnan', true)]), J(['refused', 'refused', 'refused']));
     s.eq('exactly three documents were written', wrote.length, 3); }
+
+  s.section('16 the adapter reads the summary and a small overlay, nothing else');
+  { const A = require(path.join(ROOT, 'js/hub-orders-data.js'));
+    const mkFs = (state) => ({
+      collection: (_d, c) => ({ c }), doc: (_d, c, id) => ({ c, id }), where: (f, op, v) => ({ where: [f, op, v] }), orderBy: (f, d) => ({ orderBy: [f, d] }), limit: (n) => ({ limit: n }),
+      query: (col, ...parts) => Object.assign({ col: col.c }, ...parts),
+      getDoc: (r) => { state.reads++; state.calls.push('doc ' + r.c + '/' + r.id); const d = state.docs[r.c + '/' + r.id]; if (state.failSummary && r.c === 'order_lookup_summary') return Promise.reject(new Error('unavailable')); return Promise.resolve({ exists: () => !!d, data: () => d }); },
+      getDocs: (q) => { state.calls.push('query ' + q.col + ' ' + JSON.stringify(q.where || []) + ' lim ' + (q.limit || 0)); if (state.failOverlay) return Promise.reject(new Error('x')); const rows = (state.overlay || []).slice(0, q.limit || 1e9); state.reads += Math.max(1, rows.length); return Promise.resolve({ forEach: (f) => rows.forEach((r) => f({ id: r.id, data: () => r.d })) }); },
+      setDoc: () => Promise.resolve(),
+    });
+    const gen = NOW - 3 * 3600000;
+    const sumDoc = O.hubSummaryBuild({ orders: [ord(48190, iso(26, 11, 0)), ord(48213, iso(26, 10, 0))], postex: [], holds: {}, holidays: [], now: gen, stamps: {} }).doc;
+    const st = { reads: 0, calls: [], docs: { 'order_lookup_summary/today': sumDoc }, overlay: [] };
+    const src = A.hubordersMake({ readOnly: false, db: {}, fs: mkFs(st), now: () => NOW }, 'afnan');
+    const r = await src.load();
+    s.eq('a cold open reads ONE summary document and ONE (empty) overlay query: 2 reads', st.reads, 2);
+    s.eq('nothing else is touched (no orders window, no PostEx window, no holds list, no holidays or stamps doc)', J(st.calls), J(['doc order_lookup_summary/today', 'query order_holds ' + J(['setAt', '>', gen]) + ' lim 100']));
+    s.eq('the overlay is bounded: limit 100, only holds newer than the summary', J(st.calls[1].indexOf('lim 100') > -1), 'true');
+    await src.load(); s.eq('the second open in the same page session reads nothing', st.reads, 2);
+    const st2 = { reads: 0, calls: [], docs: { 'order_lookup_summary/today': sumDoc }, overlay: Array.from({ length: 250 }, (_, i) => ({ id: 'h' + i, d: { order: 'h' + i, reason: 'Other', setAt: gen + 1000 + i } })) };
+    await A.hubordersMake({ readOnly: false, db: {}, fs: mkFs(st2), now: () => NOW }, 'afnan').load();
+    s.ok('worst case: the summary + a full overlay = ' + st2.reads + ' reads (limit: 1 + 100 = 101, under 110)', st2.reads === 101 && st2.reads < 110);
+    const data = O.hubSummaryToData(r.summary, r.overlay, r.now);
+    s.eq('the screen turns it into the board: both orders, no notice (3 hours old)', J([O.hubBoard(data).rows.length, data.notice]), J([2, '']));
+    const st3 = { reads: 0, calls: [], docs: {}, overlay: [] };
+    const miss = await A.hubordersMake({ readOnly: false, db: {}, fs: mkFs(st3), now: () => NOW }, 'afnan').load();
+    s.eq('no summary: ONE read, no overlay query, and NO fallback to the old windows', J([st3.reads, st3.calls, miss.summary]), J([1, ['doc order_lookup_summary/today'], null]));
+    const st4 = { reads: 0, calls: [], docs: { 'order_lookup_summary/today': sumDoc }, failSummary: true };
+    let failed = false; try { await A.hubordersMake({ readOnly: false, db: {}, fs: mkFs(st4), now: () => NOW }, 'afnan').load(); } catch (e) { failed = true; }
+    s.ok('a failed summary read rejects (the screen says "Tap to retry") and still reads nothing else', failed && st4.calls.length === 1);
+    const st5 = { reads: 0, calls: [], docs: { 'order_lookup_summary/today': sumDoc }, failOverlay: true };
+    const q5 = await A.hubordersMake({ readOnly: false, db: {}, fs: mkFs(st5), now: () => NOW }, 'afnan').load();
+    s.eq('a failed overlay read is quiet: the summary still shows', J([Object.keys(q5.overlay).length, !!q5.summary]), J([0, true]));
+    const js = fs.readFileSync(path.join(ROOT, 'js/hub-orders-data.js'), 'utf8');
+    s.ok('the old 16,800-read path is gone from the adapter (no window paging, no loadWindow, no summary hook)', !/hubordPageAll|loadWindow|olkLoadWindow|hubordersSetSummary|HUBORD_CEILING|shopify_orders|postex_orders/.test(js.replace(/\/\*[\s\S]*?\*\//g, ''))); }
 
   return s;
 };

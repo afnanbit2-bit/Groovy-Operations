@@ -47,26 +47,31 @@ function worldOrders(now) {
   const o = (no, h, extra) => [String(900000 + no), Object.assign({ order_number: no, name: '#' + no, created_at: at(h), cancelled_at: null, financial_status: 'pending', fulfillments: [], tags: '', payment_gateway_names: ['Cash on Delivery (COD)'] }, extra || {})];
   return [
     o(48201, 3), o(48202, 30), o(48203, 6, { financial_status: 'paid', payment_gateway_names: ['Shopify Payments'] }), o(48204, 8),
-    o(48205, 2, { payment_gateway_names: ['Bank Alfalah'] }),                                                       // bank payment pending: the quiet line
+    o(48205, 4, { payment_gateway_names: ['Bank Alfalah'] }),                                                       // bank payment pending: the quiet line
     o(48206, 20, { fulfillments: [{ tracking_number: 'TRK48206', tracking_company: 'PostEx', shipment_status: 'in_transit', created_at: at(10) }] }),   // with the courier
     o(48207, 26), o(48208, 14), o(48212, 12), o(48213, 13), o(48214, 50), o(48215, 74),                                                                                    // on hold (holds below)
     o(48209, 5, { cancelled_at: at(4) }), o(48210, 7, { financial_status: 'refunded' }), o(48211, 9, { name: 'EX48211', tags: 'exchange_order' }),
   ];
 }
-const HOLDS = (now) => [['48207', { order: '48207', reason: 'In production', expectedDate: '', note: 'Embroidery run is on', setBy: 'Umair', setAt: now - 5 * HOUR }], ['48208', { order: '48208', reason: '', expectedDate: '', note: '', setBy: '', setAt: now - 4 * HOUR }], ['48212', { order: '48212', reason: '', expectedDate: '', note: '', setBy: '', setAt: now - 3 * HOUR }], ['48213', { order: '48213', reason: 'Address or confirmation', expectedDate: '', note: 'Waiting for the customer to confirm the address', setBy: 'Sami', setAt: now - 2 * HOUR }]];
+const HOLDS = (now) => [['48207', { order: '48207', reason: 'In production', expectedDate: '', note: 'Embroidery run is on', setBy: 'Umair', setAt: now - 5 * HOUR }], ['48208', { order: '48208', reason: '', expectedDate: '', note: '', setBy: '', setAt: now - 4 * HOUR }], ['48212', { order: '48212', reason: '', expectedDate: '', note: '', setBy: '', setAt: now - 1 * HOUR }], ['48213', { order: '48213', reason: 'Address or confirmation', expectedDate: '', note: 'Waiting for the customer to confirm the address', setBy: 'Sami', setAt: now - 2 * HOUR }]];
 
 let LOGIC = null;
 let WORLD = null;   // { now, board }
+const SUM_AGE = 2.5 * HOUR;   // the summary was written this long ago: holds newer than that exist ONLY as the live overlay (48212 and 48213)
+const clean = (v) => JSON.parse(JSON.stringify(v));
+/* The summary document the sync would have written SUM_AGE ago, built by the same function the sync uses (hubSummaryBuild). Orders and holds that did not exist yet are not in it. */
+function summaryDoc(now, ageMs) {
+  const gen = now - ageMs;
+  const orders = worldOrders(now).filter(([, d]) => Date.parse(d.created_at) <= gen);
+  const holds = Object.fromEntries(HOLDS(now).filter(([, h]) => h.setAt <= gen));
+  return LOGIC.hubSummaryBuild({ orders: orders.map(([id, d]) => ({ id, d })), postex: [], holds, holidays: [], now: gen, stamps: { orderSyncMs: now - 2 * HOUR, postexMs: now - 3 * HOUR } }).doc;
+}
 async function seedWorld() {
   const now = Date.now();
   const orders = worldOrders(now);
-  for (const [id] of orders) await del('shopify_orders', id);
-  for (const [id, d] of orders) await put('shopify_orders', id, d);
+  await put('order_lookup_summary', 'today', clean(summaryDoc(now, SUM_AGE)));
   for (const [id, h] of HOLDS(now)) await put('order_holds', id, h);
   await del('order_holds', '48204'); await del('order_holds', '48201');   // a repeat configuration starts clean
-  await put('shopify_sync_meta', 'order_sync', { last_success_at: new Date(now - 2 * HOUR).toISOString() });
-  await put('postex_sync_meta', 'last_run', { lastSuccessAt: new Date(now - 3 * HOUR).toISOString() });
-  await put('hrm_policy_public', 'leave', { leaveHolidays: [] });
   await put('shopify_line_items', 'li-48201-a', { order_id: 948201, product_title: 'Black Hoodie', sku: 'HD-BLK-L', quantity: 1 });
   await put('shopify_line_items', 'li-48201-b', { order_id: 948201, product_title: 'Cargo Pants', sku: 'CG-OLV-32', quantity: 2 });
   const accts = [['afnan', 'owner', 'Afnan'], ['sami', 'csr_lead', 'Sami'], ['umair', 'fulfillment', 'Umair'], ['haris', 'worker', 'Haris']];
@@ -76,7 +81,8 @@ async function seedWorld() {
     await put('user_profiles', uid, { uid, username: u, updatedAt: now });
     if (u !== 'afnan') await put('hub_members', u, { name: n, role, addedAt: now });
   }
-  const board = LOGIC.hubBoard({ orders: orders.map(([id, d]) => ({ id, d })), postex: [], holds: Object.fromEntries(HOLDS(now)), holidays: [], now, stamps: {} });
+  // what the screen must show = the board over ALL orders and ALL holds (summary + overlay together must give exactly this)
+  const board = LOGIC.hubBoard({ orders: orders.map(([id, d]) => ({ id, d })), postex: [], holds: Object.fromEntries(HOLDS(now)), holidays: [], now, stamps: { orderSyncMs: now - 2 * HOUR, postexMs: now - 3 * HOUR } });
   WORLD = { now, board, ids: orders.map(([id]) => id) };
 }
 
@@ -146,7 +152,7 @@ async function run(base, vp, h, theme) {
     });
 
     await step('headline, one refresh note, freshness stamps, no old-tool line, no blame words, calm', async () => {
-      const r = await A.page.evaluate(() => ({ board: Array.from(document.querySelectorAll('[data-testid=hub-headline], [data-testid=hub-cols], [data-testid=hub-rest], [data-testid=hub-bank]')).map((e) => e.innerText).join(' \n '), h1: document.querySelector('[data-testid=hub-h1]').textContent, h2: document.querySelector('[data-testid=hub-h2]').textContent, body: document.querySelector('[data-hub-shell]').innerText,
+      const r = await A.page.evaluate(() => ({ board: Array.from(document.querySelectorAll('[data-testid=hub-headline], [data-testid=hub-cols], [data-testid=hub-rest], [data-testid=hub-bank]')).map((e) => e.innerText).join(' \n '), h1: document.querySelector('[data-testid=hub-h1]').textContent, h2: ((document.querySelector('[data-testid=hub-h2]') || {}).textContent || ''), body: document.querySelector('[data-hub-shell]').innerText,
         stamps: Array.from(document.querySelectorAll('[data-testid=hub-col-updated]')).map((e) => e.textContent.trim()) }));
       expect(r.h1 === today.h1 && r.h2 === today.h2, 'headline ' + r.h1 + ' / ' + r.h2 + ' expected ' + today.h1 + ' / ' + today.h2);
       expect(r.stamps.length === 3 && r.stamps.every((s) => /^Updated \d\d:\d\d$/.test(s)), JSON.stringify(r.stamps));
@@ -197,7 +203,7 @@ async function run(base, vp, h, theme) {
     });
 
     await step('Sami: opens on her own view (orders waiting on a customer + a count of the rest), no Viewing-as switch, no Add a reason', async () => {
-      const r = await S.page.evaluate(() => ({ switchOn: !!document.querySelector('[data-testid=hub-viewas]'), h: document.querySelector('[data-testid=hub-h1]').textContent + ' / ' + document.querySelector('[data-testid=hub-h2]').textContent, rest: (document.querySelector('[data-testid=hub-rest]') || {}).textContent || '', cols: Array.from(document.querySelectorAll('[data-testid^=hub-col-][aria-label]')).length, add: document.querySelectorAll('[data-testid=hub-add-reason]').length, body: document.querySelector('[data-hub-shell]').innerText }));
+      const r = await S.page.evaluate(() => ({ switchOn: !!document.querySelector('[data-testid=hub-viewas]'), h: document.querySelector('[data-testid=hub-h1]').textContent + ' / ' + ((document.querySelector('[data-testid=hub-h2]') || {}).textContent || ''), rest: (document.querySelector('[data-testid=hub-rest]') || {}).textContent || '', cols: Array.from(document.querySelectorAll('[data-testid^=hub-col-][aria-label]')).length, add: document.querySelectorAll('[data-testid=hub-add-reason]').length, body: document.querySelector('[data-hub-shell]').innerText }));
       const exp = LOGIC.hubToday(WORLD.board, 'sami');
       expect(!r.switchOn, 'Sami has the preview switch'); expect(r.h === exp.h1 + ' / ' + exp.h2, 'Sami headline ' + r.h + ' expected ' + exp.h1 + ' / ' + exp.h2);
       expect(!exp.restNote || r.rest.trim() === exp.restNote, 'rest note: ' + r.rest + ' expected ' + exp.restNote);
@@ -206,9 +212,29 @@ async function run(base, vp, h, theme) {
       return r.h;
     });
 
+    await step('Sami: the number in the headline is the number on her tab; Umair: "To leave N" equals the headline count and the rest of the unbooked list is a second group "Not due today" with its own count', async () => {
+      const num = (t) => { const m = /^(\d+)\b/.exec(t || ''); return m ? Number(m[1]) : 0; };
+      const rs = await S.page.evaluate(() => ({ h1: document.querySelector('[data-testid=hub-h1]').textContent, col: Number(document.querySelector('[data-testid^=hub-col-][aria-label] [data-testid=hub-col-count]').textContent) }));
+      expect(num(rs.h1) === rs.col, 'Sami headline ' + rs.h1 + ' vs column ' + rs.col);
+      const exp = LOGIC.hubToday(WORLD.board, 'umair');
+      const ru = await U.page.evaluate(() => { const c = document.querySelector('[data-testid=hub-col-wait] [data-testid=hub-col-count]'); const g = document.querySelector('[data-testid=hub-col-wait] [data-testid=hub-group-count]'); const t = document.querySelector('[data-testid=hub-col-wait] [data-testid=hub-group-toggle]'); const seg = document.querySelector('[data-testid=hub-seg] [data-seg=wait]'); return { h1: document.querySelector('[data-testid=hub-h1]').textContent, col: Number(c.textContent), grp: g ? Number(g.textContent) : -1, label: t ? t.textContent : '', seg: seg ? seg.textContent.trim() : '' }; });
+      expect(num(ru.h1) === ru.col && ru.col === exp.cols[0].count, 'Umair headline ' + ru.h1 + ' vs "Has to leave" ' + ru.col + ' expected ' + exp.cols[0].count);
+      if (phone) expect(new RegExp('To leave\\s*' + ru.col + '$').test(ru.seg), 'phone tab says "' + ru.seg + '"');
+      expect(exp.cols[0].more.count === 0 ? ru.grp === -1 : ru.grp === exp.cols[0].more.count && /^Not due today/.test(ru.label), 'second group: ' + ru.label + ' / ' + ru.grp + ' expected ' + exp.cols[0].more.count);
+      if (exp.cols[0].more.count) {
+        await showCol(U, 'wait');
+        const before = await U.page.evaluate(() => document.querySelectorAll('[data-testid=hub-col-wait] [data-order]').length);
+        await U.page.evaluate(() => document.querySelector('[data-testid=hub-col-wait] [data-testid=hub-group-toggle]').click()); await U.page.waitForTimeout(250);
+        const after = await U.page.evaluate(() => Array.from(document.querySelectorAll('[data-testid=hub-col-wait] [data-order]')).map((e) => e.getAttribute('data-order')));
+        expect(after.length === before + Math.min(20, exp.cols[0].more.count) && exp.cols[0].more.rows.slice(0, 3).every((r) => after.indexOf(r.key) > -1), 'group did not open: ' + before + ' -> ' + after.length);
+        await U.page.evaluate(() => document.querySelector('[data-testid=hub-col-wait] [data-testid=hub-group-toggle]').click());
+      }
+      return 'Sami ' + rs.col + ', Umair ' + ru.col + ' + ' + ru.grp + ' not due today';
+    });
+
     await step('Umair: opens on what has to leave, then holds, then the courier; he CAN add a reason (writes order_holds)', async () => {
       const exp = LOGIC.hubToday(WORLD.board, 'umair');
-      const r = await U.page.evaluate(() => ({ switchOn: !!document.querySelector('[data-testid=hub-viewas]'), h: document.querySelector('[data-testid=hub-h1]').textContent + ' / ' + document.querySelector('[data-testid=hub-h2]').textContent, titles: Array.from(document.querySelectorAll('[data-testid^=hub-col-][aria-label]')).map((e) => e.getAttribute('aria-label')) }));
+      const r = await U.page.evaluate(() => ({ switchOn: !!document.querySelector('[data-testid=hub-viewas]'), h: document.querySelector('[data-testid=hub-h1]').textContent + ' / ' + ((document.querySelector('[data-testid=hub-h2]') || {}).textContent || ''), titles: Array.from(document.querySelectorAll('[data-testid^=hub-col-][aria-label]')).map((e) => e.getAttribute('aria-label')) }));
       expect(!r.switchOn, 'Umair has the switch'); expect(r.h === exp.h1 + ' / ' + exp.h2, 'headline ' + r.h + ' expected ' + exp.h1 + ' / ' + exp.h2);
       expect(r.titles.join('|') === exp.cols.map((c) => c.title).join('|'), 'column order ' + r.titles + ' expected ' + exp.cols.map((c) => c.title));
       if (phone && lightOnly) await shot(U, 'today-umair-360');
@@ -277,6 +303,35 @@ async function run(base, vp, h, theme) {
       expect(w.errors.length === 0, w.errors.join(' ; '));
     });
   } finally { for (const w of all) await w.iso.close(); }
+
+  // the summary's two calm states, each in its own page: older than 12 hours (last update still shown) and missing (a notice, no claims)
+  const X = await person(base, 'afnan', vp, h, theme);
+  try {
+    await step('summary older than 12 hours: a calm notice with the time of the last update, and the last update still on the board', async () => {
+      const gen = WORLD.now - 14 * HOUR;
+      await put('order_lookup_summary', 'today', clean(summaryDoc(WORLD.now, 14 * HOUR)));
+      await open(X);
+      const want = 'Order data is out of date. Showing the last update from ' + LOGIC.hubClock(gen) + '.';
+      const r = await X.page.evaluate(() => ({ n: (document.querySelector('[data-testid=hub-orders-notice]') || {}).textContent || '', cards: document.querySelectorAll('[data-order]').length }));
+      expect(r.n === want, 'notice "' + r.n + '" expected "' + want + '"');
+      expect(r.cards > 0, 'the last update should still be on the board');
+      if (lightOnly && big === '1280') await shot(X, 'stale-notice-1280');
+      return r.n;
+    });
+    await step('no summary at all: a calm notice, no columns, no "nothing due" claim, and nothing falls back to reading the order windows', async () => {
+      await del('order_lookup_summary', 'today');
+      await X.page.evaluate(() => showPage('today')).catch(() => {});
+      await X.page.reload({ waitUntil: 'domcontentloaded' });
+      await X.page.waitForFunction(() => typeof session !== 'undefined' && session && !!document.getElementById('main-content'), null, { timeout: 25000 });
+      await X.page.evaluate((u) => { HUB_PILOT_USERS.push(u); KIT_PILOT_USERS.push(u); window.__GV_ENV.hubDatabase = '(default)'; }, 'afnan');
+      await X.page.evaluate(() => showPage('hub')); await X.page.waitForSelector('[data-testid=hub-orders-notice]', { timeout: 20000 });
+      const r = await X.page.evaluate(() => ({ n: document.querySelector('[data-testid=hub-orders-notice]').textContent, cols: document.querySelectorAll('[data-testid=hub-cols]').length, head: document.querySelector('[data-testid=hub-headline]').innerText }));
+      expect(r.n === 'Order data is out of date. No update has been saved yet.', 'notice: ' + r.n);
+      expect(r.cols === 0 && !/Nice|Nothing due/.test(r.head), 'the board must not claim anything: ' + r.head);
+      expect(X.denied.length === 0 && X.errors.length === 0, 'refusals/errors: ' + X.denied.concat(X.errors).join(' ; '));
+      return r.n;
+    });
+  } finally { await X.iso.close(); await put('order_lookup_summary', 'today', clean(summaryDoc(WORLD.now, SUM_AGE))); }
 
   // the read-only (QA) login in its own page: it can read the orders, it cannot add a reason or post
   const Q = await person(base, 'afnan', vp, h, theme, { qa: true });
