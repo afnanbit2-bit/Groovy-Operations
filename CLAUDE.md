@@ -74,6 +74,7 @@ Vanilla-JS multi-file SPA, no build step (repo and local run; at deploy only, `s
   4. Additive rules go out BEFORE the code, tightening AFTER. Afterwards re-fetch, verify the md5, add a ledger row, update the repo `firestore.rules` and `NOTES.md`, and tell the owner.
 - The Stop hook complains about untracked `.claude/worktrees`; leave that directory alone.
 - Never create a pull request unless asked.
+- **The test login opens every page, look-only.** The test login (see docs/claude/qa-access.md) must be able to open every page, tab and role list, because nothing can be tested otherwise. A PR that adds a page, a tab or a role list lets the test login in, look-only, in the same PR, through the one shared look-only check once it is on main, and never by adding the name to each list by hand. Saving and approving stay refused for it. A test that fails when a new page leaves the test login out is being added by the app-wide bug test.
 - End commit messages with the attribution trailers given in the session system-reminder; do not add a model identifier elsewhere.
 - Never use a bare `git stash` (shared worktrees); commit or use a named branch instead.
 
