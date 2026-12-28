@@ -82,13 +82,17 @@ function orderFulfilFields(order, prevFulfillments) {
     .map((f) => mapFulfilment(f, prevById.get(String(f && f.id))));
   const tags = parseTags(o.tags);
   const live = list.filter((f) => f.status !== "cancelled");
-  return {
+  const out = {
     name: o.name ? str(o.name, 40) : "",
     tags,
     exchange_of: exchangeOf(tags),
     fulfillments: list,
     fulfil_open: !o.cancelled_at && live.some((f) => !isDelivered(f)),
   };
+  // Hub Today (Dec 2026): how the customer pays ("Cash on Delivery", "Bank Deposit", ...), gateway NAMES only, no personal data. Present only when the
+  // payload carries the field: the narrow open-order read (NARROW_FIELDS) has none, and must never overwrite the stored list with an empty one.
+  if (Array.isArray(o.payment_gateway_names)) out.payment_gateway_names = o.payment_gateway_names.map((g) => str(g, 60)).filter(Boolean).slice(0, 5);
+  return out;
 }
 
 // Empty values count as "missing" so an order with nothing to say is not rewritten on every refresh.

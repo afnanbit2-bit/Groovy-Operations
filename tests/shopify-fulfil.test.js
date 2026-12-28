@@ -35,6 +35,14 @@ module.exports = async function () {
   s.ok('no customer, phone, address, note or line-item text is stored', !/Ali|0300|House 1|Call before|secret product|customer|line_items/.test(all));
   s.eq('"fulfilled" in Shopify does not change anything: no stage field exists', Object.keys(m).sort().join(','), 'exchange_of,fulfil_open,fulfillments,name,tags');
 
+  s.section('payment gateway names (Hub Today)');
+  s.eq('a payload with the field: names only, trimmed list', J(f.orderFulfilFields(Object.assign({}, order222794, { payment_gateway_names: ['Cash on Delivery', 'Bank Deposit'] })).payment_gateway_names), J(['Cash on Delivery', 'Bank Deposit']));
+  s.ok('a payload without the field has NO key (a narrow read never wipes the stored list)', !('payment_gateway_names' in f.orderFulfilFields(order222794)));
+  s.eq('an empty list is stored as empty', J(f.orderFulfilFields(Object.assign({}, order222794, { payment_gateway_names: [] })).payment_gateway_names), '[]');
+  s.eq('at most five, each cut to 60', f.orderFulfilFields(Object.assign({}, order222794, { payment_gateway_names: ['a', 'b', 'c', 'd', 'e', 'f', 'x'.repeat(90)] })).payment_gateway_names.length, 5);
+  s.eq('diff: same list twice writes nothing', J(f.diffFulfil({ payment_gateway_names: ['Bank Deposit'] }, { payment_gateway_names: ['Bank Deposit'] })), '{}');
+  s.ok('diff: a missing field is written', 'payment_gateway_names' in f.diffFulfil({ order_number: 1 }, { payment_gateway_names: ['Bank Deposit'] }));
+
   s.section('events and the delivered / cancelled cases');
   const withEv = f.orderFulfilFields(Object.assign({}, order222794, { fulfillments: [bridge({ events: eventRows })] }));
   s.eq('events mapped, sorted, small', J(withEv.fulfillments[0].events.map(e => e.status)), J(['confirmed', 'carrier_picked_up', 'in_transit', 'out_for_delivery']));
@@ -98,7 +106,7 @@ module.exports = async function () {
   const w1 = writes.filter(w => w[0] === 'shopify_orders/5550001')[0];
   s.eq('events written for #222794', w1 && w1[1].fulfillments[0].events.length, 4);
   s.eq('the delivered order is closed', J(writes.filter(w => w[0] === 'shopify_orders/5550009')[0][1].fulfil_open), 'false');
-  s.ok('every write carries fulfil_synced_at and only the additive fields', writes.every(w => w[1].fulfil_synced_at === 'TS' && Object.keys(w[1]).every(k => ['name', 'tags', 'exchange_of', 'fulfillments', 'fulfil_open', 'fulfil_synced_at'].indexOf(k) > -1)));
+  s.ok('every write carries fulfil_synced_at and only the additive fields', writes.every(w => w[1].fulfil_synced_at === 'TS' && Object.keys(w[1]).every(k => ['name', 'tags', 'exchange_of', 'fulfillments', 'fulfil_open', 'fulfil_synced_at', 'payment_gateway_names'].indexOf(k) > -1)));
   const w2 = [];
   const before = calls.length;
   const out2 = await f.refreshOpenFulfilments({ db: Object.assign({}, db, { bulkWriter: () => ({ update: (r, d) => w2.push([r, d]), async close() {} }) }), token: 't', store: 'x', apiVersion: '2026-04', fetchFn, ts: 'TS', maxEventCalls: 0, leftMs: () => 1 });

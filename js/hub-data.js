@@ -124,6 +124,53 @@ function hubdbBackend(hdb, fs, me) {  /* hdb, not db: the hub-db handle is never
   };
 }
 
+/* The chat about ONE order (Hub Today, order sheet): hub-db collection hub_order_threads/{orderKey}/messages, the same message shape and the same 'sending' / ack logic as a
+   group (the kit's createHubStore runs both; the order is a one-group world whose id is the order key). The backend is the group one minus what an order thread does not
+   have: no group list (one fixed entry), no read marker, no mute, no reactions, no edits (the rules candidate refuses them). Who may read and write is the rules candidate's job (hub staff only). `key` = the order
+   name without the hash, upper case ("48190", "EX224118"). */
+function hubdbOrderBackend(hdb, fs, me, key) {
+  const msgs = fs.collection(hdb, 'hub_order_threads', key, 'messages');
+  const one = (id) => fs.doc(hdb, 'hub_order_threads', key, 'messages', id);
+  return {
+    watchGroups(fn) { fn([{ id: key, name: key, members: [me] }]); return () => {}; },
+    watchMessages(gid, limit, fn, onErr) {
+      const q = fs.query(msgs, fs.orderBy('createdAt', 'desc'), fs.limit(limit || HUBDB_PAGE));
+      return fs.onSnapshot(q, { includeMetadataChanges: true }, (snap) => fn({ docs: snap.docs.map(hubdbDoc), fromCache: !!snap.metadata.fromCache }), onErr);
+    },
+    async fetchOlder(gid, cursor, limit) {
+      const n = limit || HUBDB_PAGE;
+      const parts = [fs.orderBy('createdAt', 'desc')];
+      if (cursor) parts.push(fs.startAfter(cursor));
+      parts.push(fs.limit(n));
+      const snap = await fs.getDocs(fs.query(msgs, ...parts));
+      return { docs: snap.docs.map(hubdbDoc), hasMore: snap.docs.length >= n };
+    },
+    watchRead(gid, fn) { fn(null, false); return () => {}; },
+    setRead() { return Promise.resolve(); },
+    setMuted() { return Promise.resolve(); },
+    send(gid, id, doc) { return fs.setDoc(one(id), { author: me, text: doc.text || '', createdAt: fs.serverTimestamp(), kind: 'text', attachments: [] }); },
+    async exists(gid, id) { const s = await fs.getDoc(one(id)); return s.exists() ? { author: s.data().author } : null; },
+    remove(gid, id) { return fs.deleteDoc(one(id)); },
+    watchOnline(fn) { fn(!(typeof navigator !== 'undefined' && navigator.onLine === false)); return () => {}; },
+    close() {},
+  };
+}
+/* Is hub-db usable on this page at all (the same guards as hubdbForPage, without making a backend)? */
+function hubdbAvailable() {
+  try {
+    const sdk = typeof window !== 'undefined' ? window.hubdbSdk : null;
+    return !!(sdk && hubdbOpen(sdk, typeof window !== 'undefined' ? window.__GV_ENV : null));
+  } catch (e) { return false; }
+}
+/* The backend of one order's chat for the signed-in person, or null when hub-db may not be used here. */
+function hubdbOrderThread(me, key) {
+  try {
+    const sdk = typeof window !== 'undefined' ? window.hubdbSdk : null;
+    if (!sdk || !me || !/^[A-Z0-9]{1,24}$/.test(String(key))) return null;
+    return hubdbOrderBackend(hubdbOpen(sdk, window.__GV_ENV), sdk, me, String(key));
+  } catch (e) { return null; }
+}
+
 /* What the page asks for: a backend for the signed-in person, or null when hub-db may not be used here (then Hub shows its sample data). */
 function hubdbForPage(me) {
   try {
@@ -156,4 +203,4 @@ function hubdbResolveMedia(att, opts) {
   return Promise.reject(new Error('Photos are not available here.'));
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { HUBDB_DATABASE_ID, hubdbOpen, hubdbBackend, hubdbForPage, hubdbSetUploader, hubdbUploadFile, hubdbSetResolver, hubdbResolveMedia, hubdbHostOk };
+if (typeof module !== 'undefined' && module.exports) module.exports = { HUBDB_DATABASE_ID, hubdbOpen, hubdbBackend, hubdbOrderBackend, hubdbOrderThread, hubdbAvailable, hubdbForPage, hubdbSetUploader, hubdbUploadFile, hubdbSetResolver, hubdbResolveMedia, hubdbHostOk };

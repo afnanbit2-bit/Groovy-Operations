@@ -199,7 +199,7 @@ module.exports=async function(){
     st={docs:{},writes:[],urls:[],pageNo:0,tokens:{}};
     const f=loadFresh(st,['functions/shopify-order-sync.js']);
     global.fetch=scripted(st,[[{id:5001,order_number:5,created_at:'2026-09-29T00:00:00Z',currency:'PKR',total_price:'200',financial_status:'partially_refunded',cancelled_at:null,
-      line_items:[L(51,2),L(52,1)],refunds:[R('2026-09-29T05:00:00Z',51,1)]}]]);
+      payment_gateway_names:['Bank Deposit'],line_items:[L(51,2),L(52,1)],refunds:[R('2026-09-29T05:00:00Z',51,1)]}]]);
     const res=await f['functions/shopify-order-sync.js'].handler({});
     s.eq('200',res.statusCode,200);
     const a=st.docs['shopify_line_items/5001_51'],b=st.docs['shopify_line_items/5001_52'];
@@ -207,6 +207,26 @@ module.exports=async function(){
     s.eq('untouched line: 0 / null, cancelled_at null',J([b.refunded_quantity,b.refunded_at,b.cancelled_at]),J([0,null,null]));
     s.eq('order doc has refunded_at and cancelled_at',J([st.docs['shopify_orders/5001'].refunded_at,st.docs['shopify_orders/5001'].cancelled_at]),J(['2026-09-29T05:00:00Z',null]));
     s.eq('existing fields unchanged (quantity, price, financial_status)',J([a.quantity,a.price,a.financial_status]),J([2,100,'partially_refunded']));
+    s.eq('the new order doc carries the payment gateway names (names only)',J(st.docs['shopify_orders/5001'].payment_gateway_names),J(['Bank Deposit']));
   });
+
+  s.section('Hub Today: payment_gateway_names, backfilled by the refresh, idempotent, never wiped');
+  {
+    const gw=(docs)=>{const st={docs,writes:[],urls:[],pageNo:0,T:0,sleeps:[],tokens:{}};st.fresh=loadFresh(st,[]);return st;};
+    const mkDoc=(extra)=>Object.assign({order_number:7,created_at:'2026-09-28T00:00:00Z',total_price:300,financial_status:'pending',cancelled_at:null,refunded_at:null,synced_at:'OLD'},extra||{});
+    const gdocs={'shopify_orders/7001':mkDoc(),'shopify_orders/7002':mkDoc({payment_gateway_names:['Cash on Delivery'],name:'#7',tags:[],fulfillments:[],fulfil_open:false,exchange_of:''}),'shopify_orders/7003':mkDoc({payment_gateway_names:['Bank Deposit']})};
+    const st=gw(gdocs);
+    const feed=[{id:7001,financial_status:'pending',cancelled_at:null,payment_gateway_names:['Bank Deposit'],line_items:[],refunds:[]},
+      {id:7002,financial_status:'pending',cancelled_at:null,payment_gateway_names:['Cash on Delivery'],name:'#7',tags:'',fulfillments:[],line_items:[],refunds:[]},
+      {id:7003,financial_status:'pending',cancelled_at:null,line_items:[],refunds:[]}];   // payload without the field: must not wipe the stored one
+    global.fetch=scripted(st,[feed]);
+    let r=await st.fresh.lib.refreshOrders(base(st));
+    s.eq('an order missing the field gets it',J(st.docs['shopify_orders/7001'].payment_gateway_names),J(['Bank Deposit']));
+    s.eq('a payload without the field does not wipe the stored one',J(st.docs['shopify_orders/7003'].payment_gateway_names),J(['Bank Deposit']));
+    s.eq('the stored value is unchanged for an order that already had it',J(st.docs['shopify_orders/7002'].payment_gateway_names),J(['Cash on Delivery']));
+    st.writes.length=0;st.pageNo=0;
+    r=await st.fresh.lib.refreshOrders(base(st));
+    s.eq('second run over the same data: no write',st.writes.length,0);
+  }
   return s;
 };

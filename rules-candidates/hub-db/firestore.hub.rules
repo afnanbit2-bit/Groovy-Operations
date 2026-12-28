@@ -103,6 +103,18 @@ allow update: if msgUpd(cardGid(c));
 allow delete: if msgDel(cardGid(c));
 }
 }
+// ---- the chat about ONE order (Hub Today, order sheet): hub_order_threads/{ORDERKEY}/messages. ORDERKEY = the order name without the hash, upper case ("48190", "EX224118").
+// Any hub staff member (hubStaff(): has a hub_members doc) or owner reads and writes (an owner needs no hub_members doc); QA reads only. Plain text only (no attachments, no replies, no reactions),
+// author = own username, createdAt = server time, same 4000-character limit. An author may delete their OWN message for 15 minutes (owners get no extra right here). No edits.
+function orderKeyOk(k) { return k.matches('^[A-Z0-9]{1,24}$'); }
+function orderStaff(k) { return (isOwner() || hubStaff()) && orderKeyOk(k); }
+match /hub_order_threads/{k}/messages/{m} {
+allow read: if isQaRead() || orderStaff(k);
+allow create: if orderStaff(k) && rqd().keys().hasOnly(['author','text','createdAt','kind','attachments']) && rqd().keys().hasAll(['author','text','createdAt','kind'])
+&& rqd().author == me() && rqd().createdAt == request.time && strB(rqd().text, 1, 4000) && rqd().kind == 'text' && rqg('attachments', []) == [];
+allow update: if false;
+allow delete: if orderStaff(k) && rsd().author == me() && rsd().createdAt + duration.value(15, 'm') >= request.time;
+}
 match /hub_objectives/{o} {
 allow read: if isQaRead() || isOwner() || hubStaff();
 allow create, update: if isOwner() && request.resource.data.keys().hasOnly(['title','body','status','owner','dueAt','createdAt','updatedAt'])

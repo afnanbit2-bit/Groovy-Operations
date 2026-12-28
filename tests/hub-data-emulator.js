@@ -358,6 +358,55 @@ const gid = (n) => n + '-' + stamp;   // a fresh group per run, so an earlier ru
     expect(refused === 2, 'refused ' + refused + ' of 2');
   });
 
+  console.log('\norder chat (hub_order_threads): Sami and Umair about one order');
+  {
+    const KEY = String(48000 + (parseInt(stamp, 36) % 900));   // a fresh order number per run
+    for (const u of ['sami', 'umair']) await FS.setDoc(FS.doc(afnan.db, 'hub_members', u), { profile: 'employees/' + u, role: 'staff', groups: [] });
+    const open = (p) => { const backend = H.hubdbOrderBackend(p.db, fsBag, p.u, KEY); const store = D.createHubStore({ backend, me: p.u }); store.start(); return { backend, store }; };
+    const sa = open(sami), um = open(umair);
+    const list = (c) => (c.store.getState().msgs[KEY] || []).filter((m) => !m.day);
+    await t('both open the same order thread and start empty', async () => { await waitFor(() => sa.store.getState().ready[KEY] && um.store.getState().ready[KEY], 4000, 'ready'); expect(list(sa).length === 0 && list(um).length === 0); });
+    await t('Sami writes about the order and Umair sees it live', async () => {
+      sa.store.send(KEY, { text: 'Customer wants to wait for the navy' });
+      await waitFor(() => list(um).some((m) => m.x === 'Customer wants to wait for the navy' && m.a === 'sami'), 4000, 'Umair sees Sami');
+    });
+    await t('Umair answers and Sami sees it live, in order', async () => {
+      um.store.send(KEY, { text: 'Holding it, stock lands Tuesday' });
+      await waitFor(() => list(sa).length === 2 && list(sa)[1].a === 'umair', 4000, 'Sami sees Umair');
+      expect(list(sa).map((m) => m.a).join() === 'sami,umair');
+    });
+    await t('the message lives at hub_order_threads/<key>/messages with the group message shape (author, text, createdAt, kind, attachments) and nothing else', async () => {
+      const snap = await FS.getDocs(FS.collection(afnan.db, 'hub_order_threads', KEY, 'messages'));
+      expect(snap.size === 2, 'size ' + snap.size);
+      snap.forEach((d) => { const k = Object.keys(d.data()).sort().join(); expect(k === 'attachments,author,createdAt,kind,text', k); });
+    });
+    await t('a message is sent once even when the same id is sent twice', async () => {
+      const id = 'dup' + stamp; await sa.backend.send(KEY, id, { text: 'once' }); let refused = false; try { await sa.backend.send(KEY, id, { text: 'twice' }); } catch (e) { refused = e.code === 'permission-denied'; }
+      expect(refused, 'the repeat was not refused'); expect((await FS.getDocs(FS.collection(afnan.db, 'hub_order_threads', KEY, 'messages'))).size === 3);
+    });
+    await t('a person with no hub_members doc (Waqas) can neither read nor write the thread', async () => {
+      let r = 0; try { await FS.getDocs(FS.collection(waqas.db, 'hub_order_threads', KEY, 'messages')); } catch (e) { r++; }
+      try { await H.hubdbOrderBackend(waqas.db, fsBag, 'waqas', KEY).send(KEY, 'w' + stamp, { text: 'hi' }); } catch (e) { r++; }
+      expect(r === 2, 'refused ' + r + ' of 2');
+    });
+    await t('posting as somebody else is refused', async () => {
+      let refused = false; try { await FS.setDoc(FS.doc(sami.db, 'hub_order_threads', KEY, 'messages', 'imp' + stamp), { author: 'umair', text: 'x', createdAt: FS.serverTimestamp(), kind: 'text', attachments: [] }); } catch (e) { refused = e.code === 'permission-denied'; }
+      expect(refused);
+    });
+    await t('the author deletes their own message and the other person sees it go', async () => {
+      const mine = list(sa).filter((m) => m.a === 'sami')[0];
+      expect(await sa.store.remove(KEY, mine.id) === true, 'remove did not succeed');
+      await waitFor(() => !list(um).some((m) => m.id === mine.id), 4000, 'Umair sees the delete');
+    });
+    await t('Umair cannot delete Sami\'s message, and an owner cannot either', async () => {
+      const other = list(um).filter((m) => m.a === 'sami')[0]; expect(!!other, 'no message of Sami left');
+      expect(await um.store.remove(KEY, other.id) === false, 'Umair deleted it');
+      let refused = false; try { await FS.deleteDoc(FS.doc(afnan.db, 'hub_order_threads', KEY, 'messages', other.id)); } catch (e) { refused = e.code === 'permission-denied'; }
+      expect(refused, 'the owner delete was not refused');
+    });
+    sa.store.stop(); um.store.stop();
+  }
+
   console.log('\nsafety');
   await t('the opener refuses live mode, a real project and a remote host (so the harness can never reach live hub-db)', async () => {
     const bad = [[{ mode: 'live', firestore: ENV.firestore }, 'demo-x'], [ENV, 'groovy-gatepass'], [{ mode: 'emulator', firestore: { host: 'firestore.googleapis.com', port: 443 } }, 'demo-x']];

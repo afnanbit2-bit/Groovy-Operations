@@ -1488,3 +1488,30 @@ Names only, never values. Nothing below is done yet. "Unverified" = not checked 
 13. After the week: owner reads feedback, removes the four names from the two lists, decides on keeping hub-db.
 
 Order: 1, 2, 3, 4, 7, 6, 5, then 8-10 if alerts are wanted. Rollback: empty `HUB_PILOT_USERS` (one line) hides Hub for everyone; data stays in hub-db.
+
+## Hub Today, the real order board (28 Dec 2026, branch claude/project-thread-2p5jc8, sw v546)
+### Goal
+- Replace the five demo columns with three real ones (Waiting to go out / On hold / With the courier), a sheet per order, per-person views, an order chat. Emulator and sample data only; nothing live.
+### Decisions
+- Rules live in ONE pure file `ui-kit/src/logic/hub-orders.js` (tests/kit-hub-orders.test.js, 125 assertions, includes agreement tables against olkDueOf, the olkAssemble stage and olkHoldBuild). The page only draws.
+- Waiting to go out = created within 45 days, not cancelled, financial_status not voided/refunded, not an exchange, stage Not booked, no order_holds entry, and NOT (pending/authorized with a recorded gateway that is not COD). Those bank-pending orders become one quiet line "N orders are waiting for a bank payment" (tap shows the list). No gateway recorded = COD / ready.
+- "Add a reason" writes the SAME doc as olkHoldBuild/olkSaveHold: order_holds/{name without #}: {order, reason, expectedDate, note, setBy, setAt}. Stored reason stays "Waiting stock", the screen says "Waiting for stock". Only owners, Mustafa, Umair (verified: firestore.rules order_holds, create/update isOwner() || isMustafa() || isFulfil(); read = any signed-in; no field validation). NO rules change needed, none made.
+- Order chat = hub-db `hub_order_threads/{orderKey}/messages`, same shape and ack logic as the group chat, via the same store (js/hub-data.js hubdbOrderBackend). Added to the RULES CANDIDATE `rules-candidates/hub-db/firestore.hub.rules` ONLY (unpublished; orderStaff(k) = (owner or hub_members doc) and a key matching ^[A-Z0-9]{1,24}$).
+- Freshness: orders = shopify_sync_meta/order_sync.last_success_at; courier = the older of that and postex_sync_meta/last_run.lastSuccessAt; "Updated --:--" until known. Greeting and dates use PKT.
+- Sync change (BRANCH ONLY, never deployed): `payment_gateway_names` (array, max 5 names of 60 chars) in netlify/lib/shopify-fulfil.js orderFulfilFields, used by shopify-order-sync.js and shopify-order-refresh.js (the refresh backfills when missing, idempotent, the narrow open-order read never wipes it). Live ONLY after merge + deploy. Until the refresh has backfilled (48 h window) an order with no field is treated as ready to ship, so the exclusion degrades safely (an order is never hidden). Diagnostic: board.diag.gatewayMissing counts those. netlify.toml and schedules untouched.
+- Data adapter js/hub-orders-data.js (hubordersMake / hubordersForPage / hubordersSetSummary), gated by hubdbAvailable() = emulator only today. Reads from the MAIN db: shopify_orders and postex_orders (45 days), 500 newest order_holds, 3 stamp docs, once per page session, cached; calm error "Order data can't be loaded right now. Tap to retry."
+- READ COST (hypothesis, unverified: from the olk notes, not measured live): about 16,800 documents cold (8,800 Shopify orders + 8,000 PostEx in 45 days) once per page session; olk's REST path about 3 s warm, the SDK about 20 s. RECOMMENDATION: a small `order_lookup_summary` document written by the sync, read as ONE doc, wired through hubordersSetSummary. The hook exists; the doc and its rule are NOT created.
+### Files touched
+- New: ui-kit/src/logic/hub-orders.js, ui-kit/src/screens/hub/{TodayOrders,OrderSheet}.tsx, orders-types.ts, orders-demo.ts (labelled sample data), js/hub-orders-data.js, tests/kit-hub-orders.test.js, dev/emulator/hub-orders.js (browser suite).
+- Changed: ui-kit Hub.tsx, hub/Today.tsx, hub/data.ts, hub/art.tsx, logic/hub-today.js (old chip/tiles/headline helpers deleted), js/hub.js, js/hub-data.js, index.html (?v= hub17/18/19), sw.js (v546, one bump, PRECACHE entry), netlify/lib/shopify-fulfil.js, rules candidate, tests (kit-hub-today, shopify-fulfil, order-refresh, rules-emulator-hub-db, hub-data-emulator), dev/emulator/{hub-screen,hub-browser-suites}.js.
+### Gotchas
+- Hub members: the order chat rule needs a `hub_members/{name}` doc for Sami, Umair, Mustafa (owners pass by isOwner()). The existing PILOT-SETUP does not list this step. DECISION for the lead.
+- The sync stores NO confirmation field: `confirmed` is a hook (true unless a doc says false), so Sami's "waiting on a customer" = holds with reason "Address or confirmation" in real data.
+- The courier column leaves out delivered, returned and cancelled orders.
+- A held order shows only "Due today"; "Past ideal time" is on Waiting orders only.
+- Forbidden words (overdue, late, escalate, enforce) and red are checked in the kit tests over the new files.
+### Done
+- Tests (28 Dec): kit-hub-orders 125, kit-hub-today 85, kit-hub-chat 61, kit-hub-data 142, hub-roles 104, hub-media 105, hub-push 108, shopify-fulfil 141 + order-refresh 51; hub-suites rules 220 + data 46; browser suites hub-live 100, hub-screen 278, hub-orders 64 (1280x800 + 360x740 touch, light + dark, hub rules enforced). The 360 sheet fills the Hub area (the app's top bar stays), not the whole window.
+- Everything above, in the emulator and in sample mode. Not done: real data, real Firestore main DB, the real read cost, a real phone, publishing the rules candidate, deploying the sync change.
+### Next
+- Lead: approve the hub_members step, decide on order_lookup_summary, merge + deploy the sync change (then the bank-payment line becomes real after the refresh backfill), publish the rules candidate through the protocol.

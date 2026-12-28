@@ -118,20 +118,7 @@ export const CARDS: Record<string, { id: string; src: string; t: string; who: st
   c10: { id: 'c10', src: 'CSR', t: 'Six confirmation calls for today', who: 'sami', ref: 'Today', word: 'Cleared', tone: 'cleared' },
 }
 
-// ---- Today (made up). The clock of the sample day: Saturday, 15:41. Order numbers and counts are invented. ----
-export const DEMO_NOW = { min: 15 * 60 + 41, label: 'Sat 26 Dec, 15:41 Karachi', packedAt: '14:10' }
-export type TodayCol = { k: string; n: string; o: string; c: number; t: string; passed: number; g: string; orders: string[] }
-export const TODAY_COLS: TodayCol[] = [
-  { k: 'confirm', n: 'Confirm', o: 'sami', c: 12, t: 'Ideal 4 working hours', passed: 2, g: 'csr', orders: ['48177', '48102', '48061'] },
-  { k: 'pack', n: 'Pick and pack', o: 'umair', c: 38, t: 'Ideal 13:00', passed: 1, g: 'ops', orders: ['48213', '48190', '47955'] },
-  { k: 'book', n: 'Book', o: 'umair', c: 9, t: 'Ideal 16:00', passed: 3, g: 'ops', orders: ['48044', '48031'] },
-  { k: 'hand', n: 'Hand to courier', o: 'umair', c: 41, t: 'Same day', passed: 0, g: 'ops', orders: ['47988', '47971', '47950'] },
-  { k: 'out', n: 'On the way', o: '', c: 27, t: 'Courier feed, every 15 min', passed: 0, g: 'own', orders: ['47902', '47889'] },
-]
-export const ORDER_LINE: Record<string, string> = {
-  '48177': 'Cargo grey 32', '48102': 'Jacket olive M', '48061': 'Tee white L', '48213': 'Hoodie black L', '48190': 'Hoodie navy XL', '47955': 'Hoodie black M',
-  '48044': 'Tee white S', '48031': 'Cargo grey 30', '47988': 'Hoodie navy L', '47971': 'Jacket olive L', '47950': 'Tee white M', '47902': 'Hoodie black XL', '47889': 'Cargo grey 34',
-}
+// ---- Today: the sample orders live in orders-demo.ts; here only the good-things list, the one question and the cards (made up) ----
 export const WINS: { k: string; t: string }[] = [
   { k: 'umair', t: 'Packed 41 parcels, a Saturday best' },
   { k: 'haris', t: 'Cleared the zip-fault lot with QC' },

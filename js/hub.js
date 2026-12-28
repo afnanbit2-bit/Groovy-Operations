@@ -115,7 +115,9 @@ function hubRenderPage(m) {
   const push = !hubReadOnly(me) && typeof hubpushForPage === 'function' && me && me.u ? hubpushForPage(me.u, backend) : null;
   if (push) push.start();
   const alerts = push ? { getState: push.getState, subscribe: push.subscribe, enable: () => { push.enable(); }, disable: () => { push.disable(); }, dismiss: push.dismiss } : null;
-  kitMount(host, 'Hub', { me: me && me.u, readOnly: hubReadOnly(me), backend, alerts, resolveMedia: typeof hubdbResolveMedia === 'function' ? hubdbResolveMedia : null, uploadFile: typeof hubdbUploadFile === 'function' ? hubdbUploadFile : null }, () => {
+  /* Today's orders (js/hub-orders-data.js): the app's main database read through the app's own handle, ONLY where hub-db may be used (the emulator); null = the labelled sample orders. */
+  const orders = backend && typeof hubordersForPage === 'function' && me && me.u ? hubordersForPage(me.u) : null;
+  kitMount(host, 'Hub', { me: me && me.u, role: me && me.role, orders, readOnly: hubReadOnly(me), backend, alerts, resolveMedia: typeof hubdbResolveMedia === 'function' ? hubdbResolveMedia : null, uploadFile: typeof hubdbUploadFile === 'function' ? hubdbUploadFile : null }, () => {
     if (host.isConnected !== false) host.textContent = 'Hub could not load. Open another page and come back.';
   });
 }

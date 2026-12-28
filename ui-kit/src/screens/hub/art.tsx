@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react'
 import { isAgentKey, personOf } from './data'
 
 // Placeholder art: flat garment silhouettes instead of product photos, coloured initials instead of face photos.
-type Kind = 'hoodie' | 'tee' | 'cargo' | 'jacket'
+export type Kind = 'hoodie' | 'tee' | 'cargo' | 'jacket' | 'generic'   // generic = an order whose lines are not known: a folded garment
 const TONE: Record<string, [string, string]> = { black: ['#1d1d1f', '#e9e9ea'], navy: ['#22305a', '#e4e8f3'], grey: ['#8b8e95', '#eceef0'], olive: ['#5c6340', '#eaecdf'], white: ['#f6f6f4', '#dcdcd8'] }
 export const ART: Record<string, [Kind, string]> = {
   '48213': ['hoodie', 'black'], '48190': ['hoodie', 'navy'], '48177': ['cargo', 'grey'], '48102': ['jacket', 'olive'], '48061': ['tee', 'white'], '47955': ['hoodie', 'black'],
@@ -17,6 +17,7 @@ export function Garment({ kind, tone, size = 48, className = '' }: { kind: Kind;
       {kind === 'tee' && <path d="M30 20 L42 15 Q50 24 58 15 L70 20 L90 36 L80 48 L70 42 L70 86 L30 86 L30 42 L20 48 L10 36 Z" fill={c} stroke="#0002" />}
       {kind === 'hoodie' && <><path d="M32 26 Q50 14 68 26 L92 62 L80 70 L70 54 L70 88 L30 88 L30 54 L20 70 L8 62 Z" fill={c} stroke="#0002" /><path d="M38 24 Q50 38 62 24 Q50 8 38 24Z" fill={sh} /><rect x="40" y="62" width="20" height="12" rx="3" fill={sh} /></>}
       {kind === 'cargo' && <><path d="M30 12 L70 12 L75 90 L56 90 L50 44 L44 90 L25 90 Z" fill={c} stroke="#0002" /><rect x="31" y="52" width="10" height="12" rx="2" fill={sh} /><rect x="59" y="52" width="10" height="12" rx="2" fill={sh} /></>}
+      {kind === 'generic' && <><rect x="22" y="30" width="56" height="44" rx="7" fill={c} stroke="#0002" /><path d="M22 42 L78 42" stroke={sh} strokeWidth="2" /><rect x="40" y="22" width="20" height="10" rx="4" fill={c} stroke="#0002" /></>}
       {kind === 'jacket' && <><path d="M30 16 L44 12 L50 22 L56 12 L70 16 L90 58 L78 64 L70 48 L70 88 L30 88 L30 48 L22 64 L10 58 Z" fill={c} stroke="#0002" /><path d="M50 22 L50 88" stroke={sh} strokeWidth="2" /></>}
     </svg>
   )

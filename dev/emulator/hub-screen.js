@@ -61,8 +61,8 @@ const sc = page => page.evaluate(() => { const e = document.querySelector('[data
 const textareaSel = 'textarea[aria-label^="Message"]';
 const mineItems = page => page.evaluate(() => Array.from(document.querySelectorAll('[data-slot=message-scroller-item][data-mine=true]')).map(e => ({ first: e.dataset.first, last: e.dataset.last, text: e.textContent.slice(0, 40) })));
 async function hostOverflow(page) {
-  return page.evaluate(() => { const h = document.getElementById('hub-host'); const hr = h.getBoundingClientRect(); let worst = 0; const clipped = e => { const c = e.closest('[data-testid=hub-flow-cols]'); return !!c && c !== e; };   // the sideways scroller of Today clips its own columns: that is its job, not an overflow
-    h.querySelectorAll('*').forEach(e => { const r = e.getBoundingClientRect(); if (r.width && r.right - hr.right > worst && getComputedStyle(e).position !== 'absolute' && !clipped(e)) worst = r.right - hr.right; }); return { worst, doc: document.documentElement.scrollWidth - window.innerWidth }; });
+  return page.evaluate(() => { const h = document.getElementById('hub-host'); const hr = h.getBoundingClientRect(); let worst = 0;
+    h.querySelectorAll('*').forEach(e => { const r = e.getBoundingClientRect(); if (r.width && r.right - hr.right > worst && getComputedStyle(e).position !== 'absolute') worst = r.right - hr.right; }); return { worst, doc: document.documentElement.scrollWidth - window.innerWidth }; });
 }
 
 async function run(w, vp, h, theme) {
@@ -95,7 +95,7 @@ async function run(w, vp, h, theme) {
 
   /* ---- Today: the page Hub opens on ---- */
   const T = sel => page.locator('[data-testid=hub-today] ' + sel);
-  const tops = () => page.evaluate(() => Object.fromEntries(['hub-greeting', 'hub-presence', 'hub-headline', 'hub-flow', 'hub-wins', 'hub-needs', 'hub-cards'].map(id => [id, Math.round(document.querySelector('[data-testid=' + id + ']').getBoundingClientRect().top + document.querySelector('[data-testid=hub-today-scroll]').scrollTop)])));
+  const tops = () => page.evaluate(() => Object.fromEntries(['hub-greeting', 'hub-presence', 'hub-headline', 'hub-cols', 'hub-wins', 'hub-needs', 'hub-cards'].map(id => [id, Math.round(document.querySelector('[data-testid=' + id + ']').getBoundingClientRect().top + document.querySelector('[data-testid=hub-today-scroll]').scrollTop)])));
   await step('Hub opens on Today: Today tab selected, Groups not shown', async () => {
     const r = await page.evaluate(() => ({ today: document.getElementById('hub-tab-today').getAttribute('aria-selected'), groups: document.getElementById('hub-tab-groups').getAttribute('aria-selected'), view: document.querySelector('[data-hub-shell]').dataset.view, chat: !!document.querySelector('[data-hub]') && document.querySelector('[data-testid=hub-layer-groups]').offsetParent !== null && getComputedStyle(document.querySelector('[data-testid=hub-layer-groups]')).visibility !== 'hidden', tabs: Array.from(document.querySelectorAll('[role=tab]')).map(e => e.firstChild.textContent) }));   // Groups stays mounted but hidden on Today; its unread badge is a second child
     expect(r.today === 'true' && r.groups === 'false' && r.view === 'today' && !r.chat && r.tabs.join() === 'Today,Groups', JSON.stringify(r)); return r.tabs.join(' | ');
@@ -104,21 +104,33 @@ async function run(w, vp, h, theme) {
     const g = (await page.textContent('[data-testid=hub-greeting]')).trim(); const p = await page.evaluate(() => ({ t: document.querySelector('[data-testid=hub-presence]').textContent.trim(), faces: document.querySelectorAll('[data-testid=hub-presence] .-space-x-1\\.5 > span').length }));
     expect(g === 'Good afternoon, Afnan' && /6 here now/.test(p.t) && p.faces === 6, JSON.stringify({ g, p })); return g + ' | ' + p.t;
   });
-  await step('Today: the headline block says "41 parcels out." and "6 would love a hand." with no suggestion label and no remove button', async () => {
-    const r = await page.evaluate(() => { const e = document.querySelector('[data-testid=hub-headline]'); return { t: e.textContent, accent: getComputedStyle(e.querySelector('.hub-a-on-dark')).color, bg: getComputedStyle(e).backgroundColor, all: document.querySelector('[data-testid=hub-today]').textContent }; });
-    expect(/41 parcels out\./.test(r.t) && /6 would love a hand\./.test(r.t) && !/uggest|Remove/i.test(r.all), JSON.stringify(r)); return r.accent + ' on ' + r.bg;
+  await step('Today (sample orders, owner): the headline is the dark block, "N orders due today, not yet out." and "M are waiting on a customer.", no suggestion label, no remove button', async () => {
+    const r = await page.evaluate(() => { const e = document.querySelector('[data-testid=hub-headline]'); return { h1: e.querySelector('[data-testid=hub-h1]').textContent, h2: e.querySelector('[data-testid=hub-h2]').textContent, date: e.querySelector('p').textContent, accent: getComputedStyle(e.querySelector('.hub-a-on-dark')).color, bg: getComputedStyle(e).backgroundColor, all: document.querySelector('[data-testid=hub-today]').textContent }; });
+    expect(r.h1 === '3 orders due today, not yet out.' && r.h2 === '2 are waiting on a customer.' && r.date === 'Mon 28 Dec, 15:41 Karachi' && !/uggest|Remove/i.test(r.all), JSON.stringify(r)); return r.h1 + ' ' + r.h2 + ' | ' + r.accent + ' on ' + r.bg;
   });
-  await step('Today: the order is greeting, headline, orders, good things, needs your yes, cards for you', async () => {
-    const t = await tops(); const keys = ['hub-greeting', 'hub-headline', 'hub-flow', 'hub-wins', 'hub-needs'];
+  await step('Today: the sample is labelled, the refresh note is said once, no Trade Unleashed line, one quiet packing note', async () => {
+    const r = await page.evaluate(() => { const t = document.querySelector('[data-testid=hub-today]').textContent; return { tag: (document.querySelector('[data-testid=hub-sample-tag]') || {}).textContent, refresh: (t.match(/Refreshes about every 4 hours/g) || []).length, tu: /Trade Unleashed/.test(t.replace('Status differs between Trade Unleashed and Shopify', '')), pack: /Packing steps arrive when a live packing feed exists\./.test(t) }; });
+    expect(r.tag === 'Sample orders' && r.refresh === 1 && !r.tu && r.pack, JSON.stringify(r));
+  });
+  await step('Today: the order is greeting, headline, three columns, good things, needs your yes, cards for you', async () => {
+    const t = await tops(); const keys = ['hub-greeting', 'hub-headline', 'hub-cols', 'hub-wins', 'hub-needs'];
     expect(keys.every((k, i) => i === 0 || t[k] > t[keys[i - 1]]) && t['hub-cards'] >= t['hub-needs'], JSON.stringify(t)); return JSON.stringify(t);
   });
-  await step('Today: five columns with counts 12, 38, 9, 41, 27, owner and ideal target, chips "N date passed" or "All on track", packing data line', async () => {
-    const r = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid=hub-flow-cols] > li')).map(li => ({ k: li.dataset.col, n: li.querySelector('[data-testid=hub-col-count]').textContent, name: li.children[0].textContent.replace(/^\d+/, ''), chip: (li.querySelector('[data-status]') || {}).textContent, status: (li.querySelector('[data-status]') || {}).dataset.status, tiles: li.querySelectorAll('[data-order]').length, ideal: /Ideal|Same day|Courier feed/.test(li.textContent), face: !!li.querySelector('[title]'), art: li.querySelectorAll('svg[role=img]').length })));
-    const line = await page.evaluate(() => /Packing data last updated 14:10 from Trade Unleashed/.test(document.querySelector('[data-testid=hub-flow]').textContent));
-    expect(r.map(x => x.n).join() === '12,38,9,41,27' && r.map(x => x.name).join('|') === 'Confirm|Pick and pack|Book|Hand to courier|On the way', JSON.stringify(r));
-    expect(r.map(x => x.chip).join('|') === '2 date passed|1 date passed|3 date passed|All on track|All on track', JSON.stringify(r.map(x => x.chip)));
-    expect(r.map(x => x.status).join() === 'pending,pending,pending,cleared,cleared' && r.every(x => x.tiles >= 2 && x.ideal && x.art >= x.tiles), JSON.stringify(r)); expect(line, 'no packing data line');
-    expect(r.slice(0, 4).every(x => x.face), 'owner face missing'); return r.map(x => x.n + ' ' + x.chip + ' ' + x.tiles + ' tiles').join(' / ');
+  await step('Today: three columns (Waiting to go out 7, On hold 3, With the courier 4) with their counts, "Updated 12:20" / "Updated 12:05", due-today orders first with a yellow chip', async () => {
+    const r = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid=hub-cols] > section')).map(c => ({ k: c.dataset.testid, title: c.querySelector('h4').textContent, n: c.querySelector('[data-testid=hub-col-count]').textContent, upd: c.querySelector('[data-testid=hub-col-updated]').textContent.trim(), order: Array.from(c.querySelectorAll('[data-order]')).map(o => o.dataset.order), chips: Array.from(c.querySelectorAll('[data-order]')).map(o => (o.querySelector('[data-status]') || {}).textContent || ''), art: c.querySelectorAll('svg[role=img]').length })));
+    expect(r.map(x => x.title).join('|') === 'Waiting to go out|On hold|With the courier' && r.map(x => x.n).join() === '7,3,4', JSON.stringify(r));
+    expect(r.map(x => x.upd).join('|') === 'Updated 12:20|Updated 12:20|Updated 12:05', JSON.stringify(r.map(x => x.upd)));
+    const w = r[0]; expect(w.order.slice(0, 3).join() === '48213,48190,48133' && w.chips.slice(0, 3).join() === 'Due today,Due today,Past ideal time', JSON.stringify(w));
+    expect(r[1].order[0] === '48151' && r[1].chips[0] === 'Due today', JSON.stringify(r[1])); expect(r.every(x => x.art >= x.order.length), 'tiles missing');
+    return r.map(x => x.n + ' ' + x.upd + ' ' + x.order.slice(0, 3).join('/')).join(' | ');
+  });
+  await step('Today: the quiet fourth line "2 orders are waiting for a bank payment" and its list (no column)', async () => {
+    const t = (await page.textContent('[data-testid=hub-bank]')).trim(); expect(t === '2 orders are waiting for a bank payment', t);
+    await (phone ? page.tap('[data-testid=hub-bank]') : page.click('[data-testid=hub-bank]'));
+    await page.waitForSelector('[data-testid=hub-bank-list]', { timeout: 3000 });
+    const l = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid=hub-bank-list] [data-order]')).map(e => e.dataset.order + ' ' + e.textContent));
+    expect(l.length === 2 && l.every(x => /Payment pending/.test(x)), JSON.stringify(l)); await shot(w, 'hub-' + tag + '-today-bank');
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('[data-testid=hub-bank-list]'), null, { timeout: 3000 }); return l.join(' / ');
   });
   await step('Today: no overdue, late, escalate, enforce anywhere on the page', async () => { const t = await page.evaluate(() => document.querySelector('[data-testid=hub-today]').textContent); expect(!/\b(overdue|late|escalat\w*|enforce)\b/i.test(t), (t.match(/\b(overdue|late|escalat\w*|enforce)\b/i) || [])[0]); });
   await step('Today: no red anywhere (no element is painted in a red hue)', async () => {
@@ -126,10 +138,14 @@ async function run(w, vp, h, theme) {
       return Array.from(document.querySelectorAll('[data-testid=hub-today] *')).filter(e => { const cs = getComputedStyle(e); return isRed(cs.color) || isRed(cs.backgroundColor) || isRed(cs.borderTopColor) && parseFloat(cs.borderTopWidth) > 0; }).slice(0, 3).map(e => e.tagName + '.' + String(e.className).slice(0, 40)); });
     expect(bad.length === 0, JSON.stringify(bad));
   });
-  await step('Today: columns ' + (phone ? 'scroll sideways with snap on a phone' : 'all five fit side by side on a desktop'), async () => {
-    const r = await page.evaluate(() => { const e = document.querySelector('[data-testid=hub-flow-cols]'); const cs = getComputedStyle(e); return { sw: e.scrollWidth, cw: e.clientWidth, snap: cs.scrollSnapType, ox: cs.overflowX }; });
-    if (phone) { expect(r.sw > r.cw + 100 && /x/.test(r.snap) && /mandatory/.test(r.snap), JSON.stringify(r)); await page.evaluate(() => { document.querySelector('[data-testid=hub-flow-cols]').scrollLeft = 400; }); await page.waitForTimeout(500); const x = await page.evaluate(() => document.querySelector('[data-testid=hub-flow-cols]').scrollLeft); expect(x > 100, 'did not scroll sideways ' + x); await page.evaluate(() => { document.querySelector('[data-testid=hub-flow-cols]').scrollLeft = 0; }); }
-    else expect(r.sw <= r.cw + 1, JSON.stringify(r)); return JSON.stringify(r);
+  await step('Today: ' + (phone ? 'on a phone the three columns are a segmented control (one column at a time), the switch is the only control' : 'all three columns sit side by side on a desktop, no segmented control'), async () => {
+    const r = await page.evaluate(() => { const seg = document.querySelector('[data-testid=hub-seg]'); const cols = Array.from(document.querySelectorAll('[data-testid=hub-cols] > section')); return { seg: !!seg && getComputedStyle(seg).display !== 'none', visible: cols.filter(c => c.getBoundingClientRect().width > 0 && getComputedStyle(c).display !== 'none').length, lefts: cols.filter(c => getComputedStyle(c).display !== 'none').map(c => Math.round(c.getBoundingClientRect().left)) }; });
+    if (phone) {
+      expect(r.seg && r.visible === 1, JSON.stringify(r));
+      await page.tap('[data-seg=hold]'); await page.waitForTimeout(250);
+      const v = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid=hub-cols] > section')).filter(c => getComputedStyle(c).display !== 'none').map(c => c.querySelector('h4').textContent)); expect(v.join() === 'On hold', JSON.stringify(v));
+      await page.tap('[data-seg=wait]'); await page.waitForTimeout(200);
+    } else expect(!r.seg && r.visible === 3 && r.lefts[0] < r.lefts[1] && r.lefts[1] < r.lefts[2], JSON.stringify(r)); return JSON.stringify(r);
   });
   await step('Today scrolls inside the Hub content area: the page, the top bar and the Today/Groups switch stay still', async () => {
     const sc0 = await page.evaluate(() => { const e = document.querySelector('[data-testid=hub-today-scroll]'); return { top: e.scrollTop, h: e.scrollHeight, c: e.clientHeight, ov: getComputedStyle(e).overflowY }; });
@@ -143,9 +159,40 @@ async function run(w, vp, h, theme) {
     await page.evaluate(() => { document.querySelector('[data-testid=hub-today-scroll]').scrollTop = 0; });
     return 'scrollTop 0 -> ' + Math.round(sc1) + ' of ' + sc0.h;
   });
-  await step('Today: tapping an order tile says it opens in a later phase', async () => {
-    await page.locator('[data-order]').first().scrollIntoViewIfNeeded(); await (phone ? page.tap('[data-order]') : page.click('[data-order]'));
-    await page.waitForSelector('[data-testid=hub-toast]', { timeout: 2000 }); const t = await page.textContent('[data-testid=hub-toast]'); expect(t === 'Opens the order page in a later phase', t);
+  await step('Today: tapping an order opens its sheet (side sheet on a desktop, full-width on a phone) with garments, payment, courier, timing, hold area and the order chat; Close closes it', async () => {
+    await page.locator('[data-order="48190"]').first().scrollIntoViewIfNeeded(); await (phone ? page.tap('[data-order="48190"] button') : page.click('[data-order="48190"] button'));
+    await page.waitForSelector('[data-testid=hub-sheet]', { timeout: 3000 }); await page.waitForTimeout(400);
+    const r = await page.evaluate(() => { const e = document.querySelector('[data-testid=hub-sheet]'); const b = e.getBoundingClientRect(); return { title: e.querySelector('h2,[data-slot=sheet-title]') && e.querySelector('[data-slot=sheet-title]').textContent, pay: e.querySelector('[data-testid=hub-pay]').textContent, ship: e.querySelector('[data-testid=hub-ship]').textContent, timing: e.querySelector('[data-testid=hub-timing]').textContent, hold: e.querySelector('[data-testid=hub-hold-area]').textContent, thread: !!e.querySelector('[data-testid=hub-thread-input]'), w: Math.round(b.width), h: Math.round(b.height), l: Math.round(b.left) }; });
+    expect(r.title === '#48190' && r.pay === 'Paid online' && /Not booked/.test(r.ship) && /^Due today/.test(r.timing) && /No reason added yet\. Umair or Mustafa can add one\./.test(r.hold) && r.thread, JSON.stringify(r));
+    if (phone) expect(r.w >= vp - 2 && r.h >= h - 140, 'phone sheet is not full width/height ' + JSON.stringify(r)); else expect(r.w >= 400 && r.w <= 520 && r.l > vp / 2, 'desktop side sheet ' + JSON.stringify(r));
+    await shot(w, 'hub-' + tag + '-today-sheet');
+    await (phone ? page.tap('[data-testid=hub-sheet] button:has-text("Close")') : page.click('[data-testid=hub-sheet] button:has-text("Close")')); await page.waitForFunction(() => !document.querySelector('[data-testid=hub-sheet]'), null, { timeout: 3000 });
+    return JSON.stringify({ w: r.w, h: r.h });
+  });
+  await step('Today (sample): an owner adds a reason from the sheet and the order moves to On hold; the quiet toast says so', async () => {
+    await page.locator('[data-order="48177"]').first().scrollIntoViewIfNeeded(); await (phone ? page.tap('[data-order="48177"] button') : page.click('[data-order="48177"] button'));
+    await page.waitForSelector('[data-testid=hub-add-reason]', { timeout: 3000 });
+    await (phone ? page.tap('[data-testid=hub-add-reason]') : page.click('[data-testid=hub-add-reason]'));
+    await page.waitForSelector('[data-testid=hub-reason-form]'); const save0 = await page.evaluate(() => document.querySelector('[data-testid=hub-save-reason]').disabled); expect(save0, 'save is enabled before a reason is picked');
+    await (phone ? page.tap('label:has([data-reason="Waiting stock"])') : page.click('label:has([data-reason="Waiting stock"])'));
+    await page.fill('[aria-label="Note"]', 'back Tuesday'); await (phone ? page.tap('[data-testid=hub-save-reason]') : page.click('[data-testid=hub-save-reason]'));
+    await page.waitForFunction(() => document.querySelector('[data-testid=hub-hold-set]'), null, { timeout: 4000 });
+    const h = await page.textContent('[data-testid=hub-hold-set]'); expect(/Waiting for stock/.test(h) && /back Tuesday/.test(h) && /set by Afnan/.test(h), h);
+    await shot(w, 'hub-' + tag + '-today-sheet-reason');
+    await (phone ? page.tap('[data-testid=hub-sheet] button:has-text("Close")') : page.click('[data-testid=hub-sheet] button:has-text("Close")')); await page.waitForFunction(() => !document.querySelector('[data-testid=hub-sheet]'), null, { timeout: 3000 });
+    const c = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid=hub-cols] > section')).map(x => x.querySelector('[data-testid=hub-col-count]').textContent + ':' + !!x.querySelector('[data-order="48177"]')));
+    expect(c.join() === '6:false,4:true,4:false', JSON.stringify(c)); return c.join(' ');
+  });
+  await step('Today (sample): the Viewing as switch (owners only) changes the headline and columns for Sami and Umair, and says it is a preview', async () => {
+    const lab = await page.textContent('[data-testid=hub-viewas]'); expect(/Viewing as/.test(lab) && /Everything/.test(lab) && /Sami/.test(lab) && /Umair/.test(lab), lab);
+    const tapv = v => phone ? page.tap('[data-view=' + v + ']') : page.click('[data-view=' + v + ']');
+    await tapv('sami'); await page.waitForTimeout(300);
+    const s1 = await page.evaluate(() => ({ h1: document.querySelector('[data-testid=hub-h1]').textContent, h2: document.querySelector('[data-testid=hub-h2]').textContent, cols: Array.from(document.querySelectorAll('[data-testid=hub-cols] > section h4')).map(e => e.textContent), rest: (document.querySelector('[data-testid=hub-rest]') || {}).textContent }));
+    expect(s1.h1 === '3 orders are waiting on a customer.' && s1.cols.join() === 'Waiting on a customer' && /Umair has these\.$/.test(s1.rest), JSON.stringify(s1)); await shot(w, 'hub-' + tag + '-today-sami');
+    await tapv('umair'); await page.waitForTimeout(300);
+    const s2 = await page.evaluate(() => ({ h1: document.querySelector('[data-testid=hub-h1]').textContent, h2: document.querySelector('[data-testid=hub-h2]').textContent, cols: Array.from(document.querySelectorAll('[data-testid=hub-cols] > section h4')).map(e => e.textContent) }));
+    expect(/to leave today\.$/.test(s2.h1) && s2.cols.join() === 'Has to leave,On hold,With the courier', JSON.stringify(s2)); await shot(w, 'hub-' + tag + '-today-umair');
+    await tapv('all'); await page.waitForTimeout(300); return s1.h1 + ' | ' + s2.h1;
   });
   await step('Today: "Say thanks" and "High five" on a win show their toast and a small celebration', async () => {
     const wins = await page.evaluate(() => Array.from(document.querySelectorAll('[data-win]')).map(e => ({ k: e.dataset.win, b: Array.from(e.querySelectorAll('button')).map(b => b.textContent.trim()) })));
