@@ -356,7 +356,7 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
   await t('garment dye: no pass at going live; QC and the three managers make the one for Febknit from what QC received, with a shortfall noted',async()=>{
     for(const [u,w] of [['faizan',P('faizan')],['haris',P('haris')],['afnan',AFNAN],['ammar',AMMAR],['mustafa',MUSTAFA]]){
       const e=await liveReady({work:{dye:true},jobs:[]});if(e.commits[0].some(x=>x.path==='gatepasses/GP-302'))throw new Error('a vendor pass at going live');
-      const p=clone(e.d.f.store.get('pos/PO-120'));p.packingReceipts=Object.entries(p.cutQty).map(([size,n],i)=>({size,qty:i?n:n-3,by:'Faizan',ts:Date.now()}));e.d.f.put('pos/PO-120',p);
+      const p=clone(e.d.f.store.get('pos/PO-120'));p.packingReceipts=Object.entries(p.cutQty).filter(x=>x[1]>0).map(([size,n],i)=>({size,qty:i?n:n-3,by:'Faizan',ts:Date.now()}));e.d.f.put('pos/PO-120',p);
       e.d.a.ctx.session=SESSION(u);e.d.a.run("_gpFloorNow=async()=>0;gplAfterIssue=()=>true;phCanQc=x=>['faizan','haris'].includes(x);");const pre=dumpPre(e.d),n=e.d.f.st.commitsFull.length,r=await e.d.a.run("vgpMake('PO-120',{kind:'dye',vendor:'Febknit'},{})");need(r,'dye as '+u);if(!r.pass.notes||r.pass.dest!=='Febknit')throw new Error(JSON.stringify(r.pass));
       await assertSucceeds(replayCommits(pre,e.d.f.st.commitsFull.slice(n),w)).catch(x=>{throw new Error('dye as '+u+': '+x.message);});
     }});
