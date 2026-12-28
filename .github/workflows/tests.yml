@@ -23,7 +23,14 @@ name: tests
 on:
   push:
     branches: ['**']
+    paths-ignore: ['plans/**']
   pull_request:
+    paths-ignore: ['plans/**']
+
+# A newer push to the same branch cancels the older run. Never on main: every merge to main keeps its own full run.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   test:
