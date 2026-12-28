@@ -426,7 +426,8 @@ html[data-theme="dark"] .prs{--prs-bg:#1c1f22;--prs-panel:#24282c;--prs-soft:#30
 /* full screen: the app's own top bar and menu wait behind the menu button */
 #main-content:has(>#prs){display:block;padding:0;overflow:visible;min-width:0}
 @media screen{
-  body:not(.prs-menu) :is(.topbar,#sidebar,#mob-nav):is(#scr-app:has(#main-content>#prs) *),#scr-app:has(#main-content>#prs)~#bug-report-fab{display:none!important}
+  body:not(.prs-menu) :is(.topbar,#sidebar,#mob-nav):is(#scr-app:has(#main-content>#prs) *){display:none!important}
+  body:not(.prs-menu) #scr-app:has(#prs)~#bug-report-fab{display:none!important}   /* also inside Production Ops: it stood on the tiles */
   body.prs-menu #scr-app:has(#main-content>#prs) .topbar{position:fixed;inset:0 0 auto;z-index:1002}
   body.prs-menu #scr-app:has(#main-content>#prs) #sidebar{display:block;position:fixed;z-index:1002;inset:52px auto 0 0;width:min(300px,86vw)}
   body.prs-menu #scr-app:has(#main-content>#prs) #mob-nav{display:none!important}

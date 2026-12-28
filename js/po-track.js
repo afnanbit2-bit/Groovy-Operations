@@ -9,7 +9,7 @@ const POT_MAX=200;
 
 function _potPo(id){return(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).find(p=>p&&(p.fbKey===id||p.id===id))||null;}
 function _potLast(po){const l=Array.isArray(po&&po.moves)?po.moves:[];return l.length?l[l.length-1]:null;}   // the last entry of the log, a word or an undo
-const _potF=po=>porFull(po,_porIdxNow(),{now:Date.now(),lib:_porLib()});
+const _potF=po=>porFull(po,_porIdxNow(),Object.assign({now:Date.now()},_porLibs()));
 // What a screen knew when it was drawn: the last entry, and the last time QC counted.
 function potSeen(po){const l=_potLast(po);return{at:l?l.at:null,qc:porQc(po).lastMs};}
 const _potDayText=d=>_porDayShort(d)||d;

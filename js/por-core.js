@@ -353,7 +353,7 @@ function _porFold(s){return _porStr(s).toLowerCase().replace(/\s+/g,' ').trim();
 function porMatches(f,q){
   const words=_porFold(q).split(' ').filter(Boolean);
   if(!words.length)return true;
-  const hay=[f.id,f.code,f.name,f.po&&f.po.colour,f.fabricName,f.creator].concat((f.out||[]).map(g=>g.dest)).map(_porFold).join(' \u0001 ');
+  const hay=[f.id,f.code,f.name,f.po&&f.po.name,f.po&&f.po.colour,f.fabricName,f.creator].concat((f.out||[]).map(g=>g.dest)).map(_porFold).join(' \u0001 ');
   const k=f.key||'';
   return words.every(function(w){
     if(hay.indexOf(w)>=0||(/^[a-z]{4,}s$/.test(w)&&hay.indexOf(w.slice(0,-1))>=0))return true;   // "hoodies" finds a hoodie
@@ -534,10 +534,13 @@ function porDue(po,lib){
   if(!d)d={jobs:[],dye:false,how:'unknown',why:'no ticks on the PO, no clear tags on the product'};
   _porDueMemo.set(key,d);return d;
 }
-// The shop's name for this article when it is another one, or ''.
-function porShopName(po,lib){
-  const a=_porObj(lib)?lib[_porStr(po.code).trim().toUpperCase()]:null,name=_porStr(po.name).trim().toLowerCase();
-  return a&&a.name&&name&&!_porParts(a.name).every(x=>name.indexOf(x.slice(0,-1))>=0)?_porStr(a.name):'';
+// The code on the PO decides the article (Afnan). lib and shop are the Product Library's own maps (_plibD), either may be null: not read yet.
+// -> {name: as the library names it ('' = not known), written: the PO's own name where that is really another one, missing: nobody knows the code}
+function porArticle(po,lib,shop){
+  const code=_porStr(po.code).trim().toUpperCase(),a=_porObj(lib)&&_porObj(lib[code])?lib[code]:null,s=_porObj(shop)&&_porObj(shop[code])?shop[code]:null;
+  const own=_porStr(po.name).trim(),low=own.toLowerCase(),mine=_porStr(a&&a.name).trim(),T=s&&Array.isArray(s.titles)?s.titles.map(x=>_porStr(x).trim()).filter(Boolean):[];
+  const name=mine&&(!T.length||(Array.isArray(a.log)?a.log:[]).some(l=>l&&l.f==='name')||T.some(t=>t.toLowerCase()===mine.toLowerCase()))?mine:T[0]||mine;   // the same choice as the library's page
+  return{name,written:name&&own&&!_porParts(name).every(x=>low.indexOf(x.slice(0,-1))>=0)?own:'',missing:!!code&&po.poType!=='sample'&&_porObj(lib)&&_porObj(shop)&&!a&&!s};
 }
 // Where the PO should go next, or null. -> {id ('' = not known), label, sure, why}
 function porNext(f){
@@ -576,6 +579,7 @@ function porFirst(a,b){const d=f=>f.days===null?-1:f.days;return d(b)-d(a)||porP
 // Everything the screen shows of one PO. o: {now, noFabricDays, stuckDays, flowSettings, lib}.
 function porFull(po,idx,o){
   const O=_porObj(o)?o:{},f=porFacts(po,idx,O),fl=typeof poFlowFloor==='function'?poFlowFloor(f.po):{};   // what New PO wrote. A manager's own mark wins
+  f.article=porArticle(f.po,O.lib,O.shop);f.name=f.article.name||f.name;
   f.age=porAge(f,O.now);f.delay=porDelay(f,O);f.needs=porNeeds(f,O);
   f.held=!!f.mark.hold;f.priority=f.mark.priority||fl.priority||'';
   f.qc=porQc(f.po);f.visits=porVisits(f);
@@ -628,6 +632,6 @@ function porSizeTable(po,bundles){
 }
 
 if(typeof module!=='undefined'&&module.exports)module.exports={porIsV2,porFlowFacts,POR_REAL_STAGES,POR_VIEWS,POR_SORTS,POR_DEFAULTS,POR_NEEDS,POR_SIZES,
-  POR_MILES,POR_MOVE_TO,POR_JOBS,POR_STUCK,POR_OLD_FROM,porMileLabel,porWords,porQc,porDue,porShopName,porNext,porEvents,porJobOfPass,porVendor,porVisits,porStuck,porIsLive,porSteps,porFirst,porPieces,porFull,
+  POR_MILES,POR_MOVE_TO,POR_JOBS,POR_STUCK,POR_OLD_FROM,porMileLabel,porWords,porQc,porDue,porArticle,porNext,porEvents,porJobOfPass,porVendor,porVisits,porStuck,porIsLive,porSteps,porFirst,porPieces,porFull,
   porKey,porStageOf,porDye,porStageLabel,porMs,porDay,porDaysBetween,porIndex,porIndexCached,porFacts,porAge,porDelay,porNeeds,porNeedLabel,
   porViewOf,porMatches,porSort,porModel,porSelect,porSizeTable,_porKeyOwn,_porStageOwn,_porMsOwn,_porDayOwn};

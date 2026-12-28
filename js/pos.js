@@ -665,8 +665,7 @@ function _poOwnRecords(po){
   if(!po)return 0;
   let n=0;
   Object.keys(po.stages||{}).forEach(k=>{if(po.stages[k]&&po.stages[k].done)n++;});
-  const nonEmpty=o=>!!o&&typeof o==='object'&&Object.keys(o).some(k=>Number(o[k])>0);
-  if(nonEmpty(po.cutQty)||nonEmpty(po.cutBySize))n++;
+  if(_poHasPieces(po.cutQty)||_poHasPieces(po.cutBySize)||_poHasPieces(po.cutEntry&&po.cutEntry.sizes))n++;
   ['bundleIds','packingReceipts','stockTransfers'].forEach(k=>{if(Array.isArray(po[k])&&po[k].length)n+=po[k].length;});
   return n;
 }
@@ -703,8 +702,10 @@ function _poLinkSummary(res){
   return parts.join(', ');
 }
 function _poCanCancel(){return !!(session&&(session.role==='owner'||session.u==='mustafa'));}
-// A PO that is cut cannot be cancelled, old-style or new (Afnan): the pieces exist, so it goes on or is finished.
-const _poCutDone=po=>!!po&&!!(po.cutAt||po.cutEntry&&po.cutEntry.committedAt||po.stages&&po.stages.cutting&&po.stages.cutting.done);
+// A PO that is cut, or cut in part, cannot be cancelled, old-style or new (Afnan): the pieces exist, so it goes on or is finished.
+// Cut pieces typed in data entry count at once (cutEntry.sizes), before the PO is made live.
+const _poHasPieces=o=>!!o&&typeof o==='object'&&Object.keys(o).some(k=>Number(o[k])>0);
+const _poCutDone=po=>!!po&&!!(po.cutAt||po.cutEntry&&(po.cutEntry.committedAt||_poHasPieces(po.cutEntry.sizes))||po.stages&&po.stages.cutting&&po.stages.cutting.done||_poHasPieces(po.cutQty)||_poHasPieces(po.cutBySize));
 // Cancel a PO without removing anything. Only NEW fields are added, and the
 // two values it overwrites are kept beside them (cancelledFromStatus /
 // cancelledFromStage), so a cancel can always be read back and undone by
@@ -795,7 +796,7 @@ window.cancelPO=async function(fbKey,poId){
   const po=(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
   const id=po.id||poId;
-  const st=poStatusOf(po),isCut=`${id} is already cut, so it cannot be cancelled. Nothing was changed.`;
+  const st=poStatusOf(po),isCut=`${id} already has cut pieces, so it cannot be cancelled. Nothing was changed.`;
   if(st===_PO_CANCELLED){showToast(`${id} is already cancelled.`,true);return;}
   if(st===PO_STATUS.COMPLETE||po.currentStage==='completed'){showToast(`${id} is completed and cannot be cancelled.`,true);return;}
   if(_poCutDone(po)){showToast(isCut,true);return;}

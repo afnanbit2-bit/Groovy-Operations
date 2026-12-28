@@ -191,7 +191,7 @@ function _prsMoreHTML(po){try{return poMoreHTML(po);}catch(e){console.warn('[por
 function _prsPoHTML(){
   const S=_prs,E=_porEsc,po=_prsPo();
   if(!po)return`<main><h1>This PO is not on file</h1><div>${_prsBtn('up',null,'prs-btn','Close')}</div></main>`;
-  const f=_porOf(po),m=f.mile,shop=porShopName(po,_porLib()),A=PRS_ASK[m.id],n=S.list.length,Q=f.qc,tags=[f.priority==='urgent'?'Urgent':f.priority==='high'?'High':'',f.held?'On hold'+(f.mark.hold.reason?': '+f.mark.hold.reason:''):''].filter(Boolean).join(', ');
+  const f=_porOf(po),m=f.mile,art=f.article,A=PRS_ASK[m.id],n=S.list.length,Q=f.qc,tags=[f.priority==='urgent'?'Urgent':f.priority==='high'?'High':'',f.held?'On hold'+(f.mark.hold.reason?': '+f.mark.hold.reason:''):''].filter(Boolean).join(', ');
   const trail=porSteps(f,Date.now()).filter(x=>x.state==='done'&&x.days>0).map(x=>x.label+' '+_porCount(x.days,'day')).join(', ');
   const fl=f.flow&&f.flow.state,enter=(fl==='draft'||fl==='in_progress')&&!(typeof poCanCreateNow==='function'&&poCanCreateNow())&&Array.isArray(session.stages)&&session.stages.indexOf('cutting')>=0&&typeof window.poeOpen==='function';
   _prsSeen=potSeen(po);
@@ -199,7 +199,7 @@ function _prsPoHTML(){
   return`<main class="po"><div class="photo">${porImageHTML(po,'head')}</div><div class="side">
     <div class="bar">${_prsBtn('step','-1','prs-sq',_prsIcon(_PRS_L),' aria-label="Previous PO"'+(S.i<1?' disabled':''))}${_prsBtn('step','1','prs-sq',_prsIcon(_PRS_R),' aria-label="Next PO"'+(S.i>=n-1?' disabled':''))}<span class="pos">${S.i+1} of ${n}</span>${_prsScanBox()}${_prsBtn('up',null,'prs-btn','Close')}</div>
     ${_prsWaitHTML()}
-    <div><p class="id"><b>${E(f.id)}</b> <span>${E(f.code)}</span> <b class="bad">${E(tags)}</b></p><h1>${E(f.name||'No name')}</h1>${shop?`<p class="amb">Check the article: the shop calls ${E(f.code)} "${E(shop)}".</p>`:''}</div>
+    <div><p class="id"><b>${E(f.id)}</b> <span>${E(f.code)}</span> <b class="bad">${E(tags)}</b></p><h1>${E(f.name||'No name')}</h1>${art.written?`<p class="mute">Written on the PO as: ${E(art.written)}</p>`:''}${f.live&&art.missing?`<p class="amb">${E(f.code)} is not in Shopify. Check the code.</p>`:''}</div>
     <div><p class="big ${f.live?f.stuck==='stuck'?'bad':f.stuck?'amb':'':''}">${f.live?_prsDays(f.days):_prsOldWord(f)}</p><p class="where">${E(_prsWhere(f))}</p>${f.vendor?`<p class="mute">${E(_porVendorText(f))}</p>`:''}</div>
     <dl>${fact('Ask',f.held?'Nobody, it is on hold':f.stuck&&A?`${A.ask}: ${_prsQ(A,'it')}`:'Nothing to ask yet')}${fact('Next',_prsNextText(f))}${fact('Pieces',f.cut!==null?`${_porNum(f.cut)} cut of ${_porNum(f.ordered)}${Q.rec>0?'. '+_porQcOf(f):''}`:_porNum(f.ordered)+' ordered, no cut entered')}</dl>
     ${_prsMovesHTML(f)}${enter?`<div>${_prsBtn('entry',po.fbKey,'prs-key','Open data entry (PC)')}</div>`:''}

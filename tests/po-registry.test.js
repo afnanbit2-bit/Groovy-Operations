@@ -88,7 +88,8 @@ module.exports=async function(){
     s.ok('who has it, since when, whom to ask, what is next',/7 days at Printing, Asghar, since/.test(W('PO-074'))&&/Ask Asghar: when is it done\?/.test(W('PO-074')),W('PO-074'));
     s.ok('after the cut: nobody said where',/since the cut on [^.]+\. Nobody said where it went/.test(W('PO-070'))&&/Ask Mustafa: where did it go\?/.test(W('PO-070')));
     s.ok('a draft: no place buttons, in words',/Still a draft/.test(W('PO-009'))&&!/Where is it now/.test(W('PO-009')));
-    const w=words(b.open('PO-070'));s.ok('the shop has another name for the code: said',/Check the article: the shop calls GT70 "Other name"/.test(w)&&!/Check the article/.test(W('PO-070')));
+    const w=words(b.open('PO-070'));s.ok('the shop has another name for the code: it is the name, and the written one is said',/GT70 Other name Written on the PO as: /.test(w)&&!/Written on the PO/.test(W('PO-070'))&&!/not in Shopify/.test(w),w);
+    const c=boot({pos:LIVE,globals:{_plibD:{art:{},shop:{}}}});s.ok('a code the shop does not have: said',/GT70 is not in Shopify\. Check the code\./.test(words(c.open('PO-070'))));
     s.ok('likely next from the tags',/Next Printing, likely/.test(w)&&/Printing Asghar, likely next/.test(w),w);
     s.ok('not known is said as not known',/Next Not known/.test(W('PO-070')));
     s.ok('no em dash on any screen',!/\u2014/.test(['PO-070','PO-009','PO-072'].map(W).join()+words(a.home())));

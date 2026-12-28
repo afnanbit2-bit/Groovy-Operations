@@ -188,8 +188,8 @@ module.exports=async function(){
   }
 
   s.section('a PO that is cut cannot be cancelled: old-style and new, judged on the live document');
-  for(const [what,x] of [['old-style, cutAt',{cutAt:'2026-10-01T06:00:00.000Z',currentStage:'stitching'}],['old-style, only the stage done',{currentStage:'bundling',stages:{cutting:{done:true}}}],['new, cutAt',{flow:2,currentStage:'qc',cutAt:'2026-10-01T06:00:00.000Z'}],['new, the cut entry is saved',{flow:2,cutEntry:{committedAt:1}}]]){
-    const say=/PO-010 is already cut, so it cannot be cancelled\. Nothing was changed\./,cut=po(10,x);
+  for(const [what,x] of [['old-style, cutAt',{cutAt:'2026-10-01T06:00:00.000Z',currentStage:'stitching'}],['old-style, only the stage done',{currentStage:'bundling',stages:{cutting:{done:true}}}],['new, cutAt',{flow:2,currentStage:'qc',cutAt:'2026-10-01T06:00:00.000Z'}],['new, the cut entry is saved',{flow:2,cutEntry:{committedAt:1}}],['new, cut in part, not live yet',{flow:2,currentStage:'cutting',cutEntry:{rev:2,sizes:{S:0,M:12}}}]]){
+    const say=/PO-010 already has cut pieces, so it cannot be cancelled\. Nothing was changed\./,cut=po(10,x);
     const a=mkApp(seedFor({'pos/PO-010':cut}));a.run('allPOs='+J([cut]));
     a.run('globalThis.__asked=0;{const k=poAsk;poAsk=function(){__asked++;return k.apply(null,arguments);};}');
     await a.run('window.cancelPO("PO-010","PO-010")');
@@ -201,6 +201,10 @@ module.exports=async function(){
   }
   {
     const a=mkApp(seedFor());load(a,10);a.run('viewingPO="PO-010";renderDetailPage()');s.ok('a PO that is not cut keeps the button',/cancelPO\(/.test(a.el('main-content').innerHTML));
+    // Delete: refused for a cut in part, and Cancel is not offered instead. Nothing typed, or zeros: no cut.
+    const p=po(10,{flow:2,poStatus:'reserved',currentStage:null,cutEntry:{rev:1,sizes:{M:12}}}),e=mkApp({'pos/PO-010':p});e.run('allPOs='+J([p])+';globalThis.__ask=0;poAsk=async()=>{__ask++;return true;};');
+    await e.run('window.deletePO("PO-010","PO-010")');s.ok('a PO cut in part cannot be deleted either',e.run('__ask')===0&&/cannot be deleted/.test(e.toasts().join('|'))&&J(e.db.get('pos/PO-010'))===J(p),e.toasts());
+    s.eq('zeros and an empty entry are no cut',J([{sizes:{M:0}},{sizes:{}},{},null].map(x=>a.run('_poCutDone('+J({cutEntry:x})+')'))),'[false,false,false,false]');
     const d=mkApp(seedFor({'pos/PO-010':po(10,{flow:2,poStatus:'reserved',currentStage:null})}));d.run('allPOs='+J([po(10,{flow:2,poStatus:'reserved',currentStage:null})]));
     await d.run('window.cancelPO("PO-010","PO-010")');s.eq('a draft cancels as before',d.db.get('pos/PO-010').poStatus,'cancelled');
   }

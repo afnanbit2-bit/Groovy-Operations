@@ -1324,13 +1324,16 @@
 - Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
 
-## PO Registry as a tracking hub (27 Dec 2026, branch claude/project-thread-bx5iv3, sw v551; the three screens of 28 Dec are NOT pushed, PR 239 not merged. CI compares with the last push: bump on every push that changes a served file)
+## PO Registry as a tracking hub (27 Dec 2026, branch claude/project-thread-bx5iv3, sw v558; the three screens of 28 Dec are NOT pushed, PR 239 not merged. CI compares with the last push: bump on every push that changes a served file)
 ### Goal
 - See in 5 seconds: how many POs are in the chain, in which mile, how many are stuck; find any PO by a part of its name.
 ### Decisions
 - 28 Dec 2026, Afnan's own design (three screens: how many are stuck, one place, one PO) replaces the Live tab, its strip, groups and rows, and the top of the PO page. js/por-screens.js. Details: docs/claude/po-flow.md.
 - 28 Dec, Afnan: stuck = 4 days everywhere (dye 10); a PO is at QC when QC counts the FIRST pieces. This replaces "the whole cut within 2 %" below.
 - 28 Dec: without internet a word waits on the device (per user) and is sent later; overtaken = the person is asked.
+- 28 Dec, Afnan: the codes are Shopify's, so the code decides the article: `porArticle` (js/por-core.js) replaces "Check the article". PO data is not changed.
+- 28 Dec: a PO cut in part (any piece in `cutEntry.sizes`) can neither be cancelled nor deleted (`_poCutDone`, `_poOwnRecords`).
+- 28 Dec: the Report Bug button is hidden wherever these screens show, also inside Production Ops; it is there while the app menu is open.
 - Gone with the design: ticks and "say where" for several POs, the PDF list, grouping, "What needs a look", the row's action menu (all of it is under More on the PO), the mile strip with pieces per place, "still there". Excel, Refresh, views and sort of the old POs stay.
 - Owner: the registry holds the live POs; older ones are "old news" in their own tab. Tabs: Live, Old POs. "Remove cut": the Cutting / Issue Registry tab is gone; it was a second copy of Fabric Inventory, "Issue Registry" (`renderFabricIssueRegistry` stays there). People with the PO Registry but no Fabric Inventory no longer see that list.
 - Miles: draft, cutting, cut (place not told), printing, embroidery, stitching, garment dye, QC, finished. `currentStage` is not the place: make-live puts every cut PO on `qc`.

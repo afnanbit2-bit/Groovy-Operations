@@ -71,7 +71,7 @@ function _porFlowSettings(){
 }
 // The model for the current data (pure core). now: ms (default the clock).
 function porBuild(now){
-  return porModel(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[],_porIdxNow(),Object.assign({now:typeof now==='number'?now:Date.now(),flowSettings:_porFlowSettings(),lib:_porLib()},_porSettings()));
+  return porModel(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[],_porIdxNow(),Object.assign({now:typeof now==='number'?now:Date.now(),flowSettings:_porFlowSettings()},_porLibs(),_porSettings()));
 }
 
 /* ── the picture (same order as the QC screens' chain, never a copy) ───────────── */
@@ -183,8 +183,8 @@ function _porIdxNow(){
   return porIndexCached({passes:passes,marks:_porSideRows('marks'),jobs:_porSideRows('jobs')});
 }
 // The products, only if the Product Library is in memory already: this page never reads them.
-function _porLib(){return typeof _plibD!=='undefined'&&_plibD&&_plibD.art||null;}
-function _porOf(po){return porFull(po,_porIdxNow(),Object.assign({now:Date.now(),flowSettings:_porFlowSettings(),lib:_porLib()},_porSettings()));}
+function _porLibs(){const D=typeof _plibD!=='undefined'&&_plibD||{};return{lib:D.art||null,shop:D.shop||null};}
+function _porOf(po){return porFull(po,_porIdxNow(),Object.assign({now:Date.now(),flowSettings:_porFlowSettings()},_porLibs(),_porSettings()));}
 function porRowForPO(po){return'<div class="por-solo"><div class="wb">'+porRowHTML(_porOf(po))+'</div></div>';}
 
 /* ── the page ─────────────────────────────────────────────────────────── */
