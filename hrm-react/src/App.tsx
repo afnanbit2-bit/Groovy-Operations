@@ -25,8 +25,13 @@ import { Notifications } from '~/screens/Notifications'
 import { KioskRequests } from '~/screens/KioskRequests'
 import { ShiftTimings } from '~/screens/ShiftTimings'
 import { Policy } from '~/screens/Policy'
+import { Advances } from '~/screens/Advances'
+import { Loans } from '~/screens/Loans'
+import { PieceRates } from '~/screens/PieceRates'
+import { Payroll } from '~/screens/Payroll'
+import { Payslips } from '~/screens/Payslips'
 
-const IMPLEMENTATIONS: Record<string, () => React.JSX.Element> = { Holidays, Departments, Checkins, Home, Attendance, Reports, Leave, LeaveSelf, AttRequests, ShiftRequests, Announcements, Overtime, Notifications, KioskRequests, ShiftTimings, Policy }
+const IMPLEMENTATIONS: Record<string, () => React.JSX.Element> = { Holidays, Departments, Checkins, Home, Attendance, Reports, Leave, LeaveSelf, AttRequests, ShiftRequests, Announcements, Overtime, Notifications, KioskRequests, ShiftTimings, Policy, Advances, Loans, PieceRates, Payroll, Payslips }
 
 /** Same rule as the portal's router guard: a typed address for a screen the role may not see goes home. */
 function Guarded({ navId, children }: { navId?: string; children: React.ReactNode }) {
