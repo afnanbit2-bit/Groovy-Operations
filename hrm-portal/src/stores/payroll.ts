@@ -128,7 +128,7 @@ export const usePayrollStore = defineStore('payroll', () => {
    * returns with `settled`, the real write running in the background (stale-rev, overlap, loan and advance checks all still run inside it). If it is
    * refused or fails, the slip goes back exactly as it was and `settled` carries the reason.
    */
-  function pay(id: string, d: { paidOn: string; handedOverBy: string }): Promise<Paid & { settled?: Promise<Paid> }> {
+  function pay(id: string, d: { paidOn: string; handedOverBy: string; paidWithoutCheckReason?: string }): Promise<Paid & { settled?: Promise<Paid> }> {
     const v = W.paidPreflight(env(), id, d)
     if (!v.ok) return Promise.resolve({ ok: false, message: v.message })
     const before = byId(id)
@@ -166,7 +166,7 @@ export const usePayrollStore = defineStore('payroll', () => {
   const recalculate = (id: string, input: Row = {}) => wrap([id], () => W.recalculateDraft(env(), id, input))
   /** Reads only: have the inputs of this stored draft changed since it was calculated? */
   const draftStatus = (id: string) => W.draftStatus(env(), id)
-  const paySelected = (ids: string[], d: { paidOn: string; handedOverBy: string }) => wrap(ids, async () => ({ ok: true, results: await W.paySelected(env(), ids, d) }))
+  const paySelected = (ids: string[], d: { paidOn: string; handedOverBy: string; paidWithoutCheckReason?: string }) => wrap(ids, async () => ({ ok: true, results: await W.paySelected(env(), ids, d) }))
 
   return { status, slips, legacyRunsFailed, busy, today, writeOn, canView, canProcess, load, byId, empOf, empRows, due, staff, strip, runs, slipsOfRun, approve, unapprove, canCheck, me, check, checkSelected, pay, paySelected, saveDraft, previewDraft, recalculate, draftStatus }
 })

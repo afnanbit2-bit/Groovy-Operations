@@ -270,6 +270,13 @@ select.inp.kin{padding-right:6px}
 /* second check on a payslip: an outlined tag beside the Approved pill, never a pill colour (green means Paid) */
 .ck-tag{display:inline-flex;align-items:center;height:20px;padding:0 8px;margin-left:6px;border-radius:6px;font-size:12px;font-weight:500;white-space:nowrap;background:transparent;border:1px solid var(--b-fg);color:var(--b-fg)}
 .ck-tag.wait{border-style:dashed;border-color:var(--a-fg);color:var(--a-fg)}
+.chip-f{height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--b-bd,var(--border));background:transparent;color:inherit;font:inherit;font-size:13px;font-weight:500;cursor:pointer}
+.chip-f.on{border-color:var(--a-fg);color:var(--a-fg);background:var(--a-bg)}
+.nc-row{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:4px}
+.nc-t{margin-left:0}
+.nc-why{display:block;max-width:230px;white-space:normal;overflow-wrap:anywhere}
+.nc-ask{margin-top:10px}
+.nc-ask-b{display:flex;flex-direction:column;gap:8px;width:100%}
 
 /* My Team fills the whole content area; the chart is absolutely positioned inside it (mock: .orgvp.full) */
 .fillpage{position:absolute;inset:0}

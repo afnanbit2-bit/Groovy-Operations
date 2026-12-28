@@ -12,6 +12,7 @@ import PAvatar from '@/components/PAvatar.vue'
 import { usePayrollStore } from '@/stores/payroll'
 import { useFeature, useToast } from '@/composables'
 import { pkr } from '@/logic/payslip'
+import { payNoCheckReason, payUnchecked } from '@/stores/payrollWriter'
 import { whenText } from '@/logic/dates'
 import { CYCLES, CYCLE_LABEL, RUN_CHIP, STATE_CHIP, registerCsv, registerRows, registerTotals, slipState } from '@/logic/payroll'
 import LoaderLogo from '@/components/LoaderLogo.vue'
@@ -29,7 +30,10 @@ const selected = ref<Record<string, boolean>>({})
 const bulk = ref(false)
 const bulkForm = ref({ paidOn: ps.today, by: '' })
 const bulkMsg = ref<{ ok: boolean; text: string } | null>(null)
-const hf = ref({ person: '', cycle: '', status: '' })
+/** The confirm step of a bulk pay that holds unchecked slips: one shared reason for all of them. */
+const bulkAsk = ref(false)
+const bulkWhy = ref('')
+const hf = ref({ person: '', cycle: '', status: '', nocheck: false })
 const limit = ref(20)
 const sheetCycle = ref('')
 const sheetRun = ref(typeof route.query.run === 'string' ? route.query.run : '')
@@ -44,9 +48,13 @@ const chipOf = (st: string) => (st === 'none' ? none : STATE_CHIP[st as keyof ty
 const dueSel = computed(() => ps.due.filter((r) => r.slip && selected.value[r.slip._id]))
 const history = computed(() => {
   const f = hf.value
-  return ps.slips.filter((s) => (!f.person || String(s.employeeName || '').toLowerCase().includes(f.person.toLowerCase())) && (!f.cycle || s.cycle === f.cycle) && (!f.status || slipState(s) === f.status))
+  return ps.slips.filter((s) => (!f.person || String(s.employeeName || '').toLowerCase().includes(f.person.toLowerCase())) && (!f.cycle || s.cycle === f.cycle) && (!f.status || slipState(s) === f.status) && (!f.nocheck || (s.paidWithoutCheck === true && s.status === 'paid')))
     .sort((a, b) => (String(a.periodEnd) < String(b.periodEnd) ? 1 : String(a.periodEnd) > String(b.periodEnd) ? -1 : String(a.employeeName).localeCompare(String(b.employeeName))))
 })
+/** Approved ticked slips, and how many of them have no valid check. */
+const bulkAppr = computed(() => dueSel.value.filter((r) => r.state === 'approved'))
+const bulkUn = computed(() => bulkAppr.value.filter((r) => payUnchecked(r.slip)).length)
+const noCheckCount = computed(() => ps.slips.filter((x) => x.paidWithoutCheck === true && x.status === 'paid').length)
 const cycleRuns = computed(() => ps.runs.filter((r) => r.cycle === sheetCycle.value))
 const run = computed(() => cycleRuns.value.find((r) => r.key === sheetRun.value) || cycleRuns.value[0] || null)
 const regRows = computed(() => (run.value ? registerRows(ps.slipsOfRun(run.value.key)) : []))
@@ -91,15 +99,24 @@ async function checkBulk() {
   toast(`${okN} checked.${bad.length ? ` ${bad.length} skipped: ${bad.map((b) => `${ps.byId(b.id)?.employeeName || b.id} (${b.r.message})`).join('; ')}` : ''}`)
   untickDone(res.results)
 }
-async function payBulk() {
-  const ids = dueSel.value.filter((r) => r.state === 'approved').map((r) => r.slip!._id)
-  const res = (await ps.paySelected(ids, { paidOn: bulkForm.value.paidOn, handedOverBy: bulkForm.value.by })) as unknown as { results: Array<{ id: string; r: { ok: boolean; message: string } }> }
+/** Pay now: with unchecked slips in the ticked rows, ask first (one confirm step); otherwise pay straight away. */
+function payNow() {
+  if (bulkUn.value > 0) { bulkWhy.value = ''; bulkAsk.value = true; return }
+  void payBulk()
+}
+/** `reason` = pay the unchecked ones too and flag them; `onlyChecked` = leave the unchecked ones out (they stay ticked). */
+async function payBulk(reason?: string, onlyChecked = false) {
+  bulkAsk.value = false
+  const rows = bulkAppr.value.filter((r) => !onlyChecked || !payUnchecked(r.slip))
+  const ids = rows.map((r) => r.slip!._id)
+  const res = (await ps.paySelected(ids, { paidOn: bulkForm.value.paidOn, handedOverBy: bulkForm.value.by, ...(reason ? { paidWithoutCheckReason: reason } : {}) })) as unknown as { results: Array<{ id: string; r: { ok: boolean; message: string } }> }
   const okN = res.results.filter((x) => x.r.ok).length
   const bad = res.results.filter((x) => !x.r.ok)
-  const unchecked = bad.filter((b) => ['not-checked', 'check-stale'].includes((b.r as { code?: string }).code || '')).length
+  const unchecked = bad.filter((b) => (b.r as { code?: string }).code === 'not-checked').length
   if (unchecked) toast(`${unchecked} skipped: not checked yet`)
-  bulkMsg.value = { ok: !bad.length, text: `${okN} paid.${bad.length ? ' ' + bad.map((b) => `${ps.byId(b.id)?.employeeName || b.id}: ${b.r.message}`).join(' ') : ''}` }
-  if (!bad.length) { bulk.value = false; toast(`${okN} payslip${okN === 1 ? '' : 's'} marked paid`) }
+  const left = onlyChecked ? bulkUn.value : 0
+  bulkMsg.value = { ok: !bad.length, text: `${okN} paid.${left ? ` ${left} not checked, left ticked.` : ''}${bad.length ? ' ' + bad.map((b) => `${ps.byId(b.id)?.employeeName || b.id}: ${b.r.message}`).join(' ') : ''}` }
+  if (!bad.length && !left) { bulk.value = false; toast(`${okN} payslip${okN === 1 ? '' : 's'} marked paid`) }
   untickDone(res.results)
 }
 function exportCsv() {
@@ -133,7 +150,7 @@ const stripPct = computed(() => (ps.strip.m ? Math.round((ps.strip.n / ps.strip.
         <div class="sc-top"><b>{{ ps.due.length }} {{ ps.due.length === 1 ? 'person has' : 'people have' }} pay due.</b><span class="sp" />
           <template v-if="ps.writeOn"><button class="btn out sm" type="button" data-testid="select-approved" @click="selectApproved">Select approved</button>
             <button v-if="ps.canCheck" class="btn out sm" type="button" data-testid="check-selected" :disabled="!checkSel.length || ps.busy" @click="checkBulk">Check selected ({{ checkSel.length }})</button>
-            <button class="btn pri sm" type="button" data-testid="pay-selected" :disabled="!dueSel.length" @click="bulkMsg = null; bulk = true">Pay selected ({{ dueSel.length }})</button></template></div>
+            <button class="btn pri sm" type="button" data-testid="pay-selected" :disabled="!dueSel.length" @click="bulkMsg = null; bulkAsk = false; bulk = true">Pay selected ({{ dueSel.length }})</button></template></div>
         <div class="tw"><table class="kt" style="min-width: 760px">
           <thead><tr><th v-if="ps.writeOn" scope="col" style="width: 40px" /><th scope="col">Person</th><th scope="col">Cycle</th><th scope="col">Period</th><th scope="col">Pay day</th><th scope="col">Payslip</th><th scope="col" /></tr></thead>
           <tbody>
@@ -187,13 +204,14 @@ const stripPct = computed(() => (ps.strip.m ? Math.round((ps.strip.n / ps.strip.
           <div class="kf" style="min-width: 160px"><label for="hf-p">Person</label><input id="hf-p" v-model="hf.person" class="inp kin" type="text" placeholder="Name" @input="limit = 20" /></div>
           <div class="kf" style="min-width: 130px"><label for="hf-c">Cycle</label><select id="hf-c" v-model="hf.cycle" class="inp kin" @change="limit = 20"><option value="">All</option><option v-for="c in CYCLES" :key="c" :value="c">{{ CYCLE_LABEL(c) }}</option></select></div>
           <div class="kf" style="min-width: 130px"><label for="hf-s">Status</label><select id="hf-s" v-model="hf.status" class="inp kin" @change="limit = 20"><option value="">All</option><option value="draft">Draft</option><option value="approved">Approved</option><option value="paid">Paid</option><option value="paidout">Paid outside the app</option></select></div>
+          <div class="kf" style="min-width: 160px"><label for="hf-n">Checks</label><button id="hf-n" class="chip-f" :class="{ on: hf.nocheck }" type="button" :aria-pressed="hf.nocheck" data-testid="nocheck-filter" @click="hf.nocheck = !hf.nocheck; limit = 20">Paid without a check ({{ noCheckCount }})</button></div>
         </div>
         <div class="tw"><table class="kt" style="min-width: 800px">
           <thead><tr><th scope="col">Person</th><th scope="col">Period</th><th scope="col">Cycle</th><th scope="col">Status</th><th scope="col">Paid on</th><th scope="col">Marked paid by</th><th scope="col" style="text-align: right">Gross</th><th scope="col" style="text-align: right">Deductions</th><th scope="col" style="text-align: right">Net</th></tr></thead>
           <tbody>
             <tr v-if="!history.length"><td colspan="9" style="height: auto; position: static"><div class="emp"><b>No payslips match.</b><p>Try clearing a filter.</p></div></td></tr>
             <tr v-for="s in history.slice(0, limit)" :key="s._id" class="row" tabindex="0" :data-slip="s._id" @click="openId = s._id" @keydown.enter.prevent="openId = s._id">
-              <td><b>{{ s.employeeName }}</b></td><td>{{ s.periodLabel }}</td><td>{{ CYCLE_LABEL(s.cycle) }}</td>
+              <td><b>{{ s.employeeName }}</b><div v-if="s.paidWithoutCheck === true && s.status === 'paid'" class="nc-row"><span class="ck-tag wait nc-t" data-testid="nocheck-row-tag">Paid without check</span><small class="muted nc-why" data-testid="nocheck-row-why">{{ s.paidWithoutCheckReason }}, by {{ s.paidWithoutCheckByName || s.paidWithoutCheckBy }}<template v-if="s.paidWithoutCheckAt">, {{ whenText(new Date(Number(s.paidWithoutCheckAt)).toISOString().slice(0, 10)) }}</template></small></div></td><td>{{ s.periodLabel }}</td><td>{{ CYCLE_LABEL(s.cycle) }}</td>
               <td><span class="pill" :class="STATE_CHIP[slipState(s)].theme">{{ STATE_CHIP[slipState(s)].label }}</span></td>
               <td>{{ s.paidOn ? whenText(s.paidOn) : '-' }}</td><td>{{ s.paidBy || '-' }}</td>
               <td style="text-align: right">{{ pkr(s.grossSalary || 0) }}</td><td style="text-align: right">{{ pkr(s.totalDeductions || 0) }}</td><td style="text-align: right"><b>{{ pkr(s.netPayable || 0) }}</b></td>
@@ -234,10 +252,21 @@ const stripPct = computed(() => (ps.strip.m ? Math.round((ps.strip.n / ps.strip.
 
     <PayslipDialog v-if="openId || openNew" :slip-id="openId" :emp-id="openNew?.empId" :period-start="openNew?.periodStart" @close="closeSlip" />
     <Dialog v-if="bulk" title="Pay selected" @close="bulk = false">
-      <p style="margin: 0 0 10px; font-size: 13px">{{ dueSel.filter((r) => r.state === 'approved').length }} approved payslip{{ dueSel.filter((r) => r.state === 'approved').length === 1 ? '' : 's' }} will be paid.<template v-if="dueSel.some((r) => r.state !== 'approved')"> {{ dueSel.filter((r) => r.state !== 'approved').length }} not approved yet and will be skipped.</template></p>
+      <p style="margin: 0 0 10px; font-size: 13px">{{ bulkAppr.length }} approved payslip{{ bulkAppr.length === 1 ? '' : 's' }} will be paid.<template v-if="dueSel.some((r) => r.state !== 'approved')"> {{ dueSel.filter((r) => r.state !== 'approved').length }} not approved yet and will be skipped.</template></p>
       <div class="kform"><div class="kf"><label for="bp-on">Paid on</label><input id="bp-on" v-model="bulkForm.paidOn" class="inp kin" type="date" :max="ps.today" /></div><div class="kf"><label for="bp-by">Handed over by</label><input id="bp-by" v-model="bulkForm.by" class="inp kin" type="text" maxlength="60" placeholder="Name" /></div></div>
+      <div v-if="bulkAsk" class="bn amber nc-ask" role="alertdialog" data-testid="bulk-ask"><div class="nc-ask-b"><b data-testid="bulk-ask-text">{{ bulkUn }} of {{ bulkAppr.length }} are not checked. Pay them anyway?</b>
+        <div class="kf"><label for="bp-why">Reason for paying without a check</label><textarea id="bp-why" v-model="bulkWhy" class="inp" maxlength="200" rows="2" placeholder="Why are these paid now?" data-testid="bulk-ask-reason"></textarea></div></div></div>
       <div v-if="bulkMsg" class="bn" :class="bulkMsg.ok ? 'blue' : 'red'" role="status" data-testid="bulk-msg"><span>{{ bulkMsg.text }}</span></div>
-      <template #footer><button class="btn" type="button" @click="bulk = false">Cancel</button><button class="btn pri" type="button" data-testid="bulk-go" :disabled="ps.busy || !dueSel.some((r) => r.state === 'approved')" @click="payBulk">Pay now</button></template>
+      <template #footer>
+        <template v-if="bulkAsk">
+          <button class="btn" type="button" data-testid="bulk-ask-back" @click="bulkAsk = false">Back</button>
+          <button v-if="bulkAppr.length - bulkUn > 0" class="btn out" type="button" data-testid="bulk-ask-only" :disabled="ps.busy" @click="payBulk(undefined, true)">Pay only the checked ones</button>
+          <button class="btn pri" type="button" data-testid="bulk-ask-yes" :disabled="ps.busy || !payNoCheckReason(bulkWhy)" @click="payBulk(payNoCheckReason(bulkWhy) || undefined)">Pay them anyway</button>
+        </template>
+        <template v-else>
+          <button class="btn" type="button" @click="bulk = false">Cancel</button><button class="btn pri" type="button" data-testid="bulk-go" :disabled="ps.busy || !bulkAppr.length" @click="payNow">Pay now</button>
+        </template>
+      </template>
     </Dialog>
   </div>
 </template>

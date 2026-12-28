@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { FakeAdapter } from '@/data/fakeAdapter'
 import { ScopedStore } from '@/data/scope'
-import { approveSlip, canCheckPayslips, checkSlip, markPaid, paidPreflight, paySelected, payCheckGate, unapproveSlip, type PayEnv, type Row } from '@/stores/payrollWriter'
+import { approveSlip, canCheckPayslips, checkSlip, markPaid, paidPreflight, paySelected, payCheckGate, payNoCheckReason, payUnchecked, unapproveSlip, type PayEnv, type Row } from '@/stores/payrollWriter'
 import { writerWorld, call, ser } from './payWorld'
 
 const MON = { periodStart: '2026-11-01', periodEnd: '2026-11-30', month: '2026-11', cycle: 'monthly', periodLabel: 'November 2026', payDay: '2026-12-05' }
@@ -44,6 +44,14 @@ describe('who may check, and the gate: the same as the original js/hrm.js', () =
       slips.push({ status, checkedBy, checkedNet, netPayable })
     expect(slips.length).toBeGreaterThan(190)
     for (const s of slips) expect(ser(payCheckGate(s as never))).toBe(ser(call(O, '_payCheckGate', s)))
+    // the reason route too: 5 to 200 characters trimmed, from a payer only (the original judges _canManagePayslips() on its session)
+    const reasons: unknown[] = [undefined, null, '', '    ', 'abcd', '  abcd  ', 'abcde', '  abcde  ', 'x'.repeat(200), ' ' + 'x'.repeat(200) + ' ', 'x'.repeat(201), 7, {}, ['abcdef']]
+    for (const u of ['afnan', 'ammar', 'mustafa', 'arfat', 'worker1']) for (const reason of reasons) for (const s of slips) {
+      O.session = { u, name: 'x' }
+      expect(ser(payCheckGate(s as never, reason, ['afnan', 'ammar', 'mustafa'].includes(u)))).toBe(ser(call(O, '_payCheckGate', s, reason)))
+    }
+    for (const reason of reasons) expect(ser(payNoCheckReason(reason))).toBe(ser(call(O, '_payNoCheckReason', reason)))
+    for (const s of slips) expect(payUnchecked(s as never)).toBe(call(O, '_payUnchecked', s))
   })
 })
 
@@ -93,7 +101,7 @@ describe('check slip', () => {
 describe('mark paid needs the check (single, and inside the transaction)', () => {
   it('an unchecked approved slip is refused with a clear reason, nothing written', async () => {
     const r = await markPaid(env('mustafa'), 's1', PAY)
-    expect(r).toMatchObject({ ok: false, code: 'not-checked', message: 'This payslip has not been checked yet. Afnan or Ammar must check it first.' })
+    expect(r).toMatchObject({ ok: false, code: 'not-checked', message: 'Not checked. Add a reason to pay it anyway.' })   // CHANGED: new wording, the reason route is offered
     expect(writes()).toEqual([])
     expect(paidPreflight(env('mustafa'), 's1', PAY)).toMatchObject({ ok: false, code: 'not-checked' })
   })
@@ -103,9 +111,9 @@ describe('mark paid needs the check (single, and inside the transaction)', () =>
     expect(writes()).toEqual([])
     expect(fake.peek('payslips', 's1')).toMatchObject({ status: 'approved' })
   })
-  it('a check against another net is refused (check-stale), the page or the database', async () => {
+  it('a check against another net counts as unchecked (CHANGED: code not-checked, it was check-stale), the page or the database', async () => {
     fake = new FakeAdapter(seed(slip({ ...CHECKED, checkedNet: 50000 })))
-    expect(await markPaid(env('mustafa'), 's1', PAY)).toMatchObject({ ok: false, code: 'check-stale' })
+    expect(await markPaid(env('mustafa'), 's1', PAY)).toMatchObject({ ok: false, code: 'not-checked' })
     expect(writes()).toEqual([])
   })
   it('after the check, mustafa marks it paid and the money moves exactly as before', async () => {
@@ -131,7 +139,7 @@ describe('mark paid needs the check (single, and inside the transaction)', () =>
       employees: { e1: emp(), e2: emp({ name: 'Omar Farooq', username: 'omar', advanceBalance: 0, loanBalance: 0 }), e3: emp({ name: 'Hira S', username: 'hira', advanceBalance: 0, loanBalance: 0 }) },
     })
     const out = await paySelected(env('mustafa'), ['s1', 's2', 's3'], PAY)
-    expect(out.map((x) => [x.id, x.r.ok, x.r.ok ? 'ok' : x.r.code])).toEqual([['s1', true, 'ok'], ['s2', false, 'not-checked'], ['s3', false, 'check-stale']])
+    expect(out.map((x) => [x.id, x.r.ok, x.r.ok ? 'ok' : x.r.code])).toEqual([['s1', true, 'ok'], ['s2', false, 'not-checked'], ['s3', false, 'not-checked']])
     expect(fake.peek('payslips', 's2')).toMatchObject({ status: 'approved' })
     expect(fake.peek('payslips', 's3')).toMatchObject({ status: 'approved' })
     expect(fake.peek('payslips', 's1')).toMatchObject({ status: 'paid' })
@@ -159,5 +167,88 @@ describe('anything that takes the approval away takes the check away', () => {
     fake = new FakeAdapter({ ...seed(), payslips: { s1: { ...fake.peek('payslips', 's1')!, deductionDetail: undefined } } })
     expect(await approveSlip(env('mustafa'), 's1')).toMatchObject({ ok: true })
     expect(await markPaid(env('mustafa'), 's1', PAY)).toMatchObject({ ok: false, code: 'not-checked' })
+  })
+})
+
+describe('paid without a check: a payer with a typed reason may pay an unchecked slip', () => {
+  const WHY = 'Afnan and Ammar are away, pay day is today'
+  const logs: Array<[string, string]> = []
+  const envL = (u: string, over: Partial<PayEnv> = {}) => env(u, { log: async (a, d) => { logs.push([a, d]) }, ...over })
+  const flags = (id = 's1') => Object.keys(fake.peek('payslips', id) || {}).filter((k) => /^paidWithoutCheck/.test(k))
+  beforeEach(() => { logs.length = 0 })
+  it('refused without a usable reason, nothing written', async () => {
+    for (const bad of [undefined, '', '    ', 'abcd', '  abc  ', 'x'.repeat(201)]) {
+      expect(await markPaid(env('mustafa'), 's1', { ...PAY, paidWithoutCheckReason: bad })).toMatchObject({ ok: false, code: 'not-checked', message: 'Not checked. Add a reason to pay it anyway.' })
+      expect(paidPreflight(env('mustafa'), 's1', { ...PAY, paidWithoutCheckReason: bad })).toMatchObject({ ok: false, code: 'not-checked' })
+    }
+    expect(writes()).toEqual([])
+  })
+  it('mustafa, afnan and ammar pay it with a reason: paid, flagged, history line, activity rows', async () => {
+    for (const u of ['mustafa', 'afnan', 'ammar']) {
+      fake = new FakeAdapter(seed(slip(u === 'mustafa' ? {} : {})))
+      logs.length = 0
+      const r = await markPaid(envL(u), 's1', { ...PAY, paidWithoutCheckReason: `  ${WHY}  ` })
+      expect(r.ok).toBe(true)
+      const s = fake.peek('payslips', 's1')!
+      expect(s).toMatchObject({ status: 'paid', paidWithoutCheck: true, paidWithoutCheckReason: WHY, paidWithoutCheckBy: u, paidWithoutCheckByName: NAMES[u] })
+      expect(typeof s.paidWithoutCheckAt).toBe('number')
+      expect((s.manualAdjustments as Row[]).map((h) => [h.reason, h.by])).toEqual([['paid without check', NAMES[u]]])
+      await Promise.resolve()
+      expect(logs.map((l) => l[0])).toEqual(['Payslip paid', 'Payslip paid without check'])
+      expect(fake.peek('employees', 'e1')).toMatchObject({ advanceBalance: 4000, loanBalance: 18000 })   // the money moves exactly as before
+    }
+  })
+  it('5 and 200 characters are enough', async () => {
+    expect((await markPaid(env('mustafa'), 's1', { ...PAY, paidWithoutCheckReason: '12345' })).ok).toBe(true)
+    fake = new FakeAdapter(seed())
+    expect((await markPaid(env('mustafa'), 's1', { ...PAY, paidWithoutCheckReason: 'y'.repeat(200) })).ok).toBe(true)
+  })
+  it('a login that may not manage payslips stays refused even with a reason, nothing written', async () => {
+    expect(await markPaid(env('arfat', { canManage: false }), 's1', { ...PAY, paidWithoutCheckReason: WHY })).toMatchObject({ ok: false, code: 'forbidden' })
+    expect(payCheckGate(slip(), WHY, false)).toMatchObject({ code: 'not-checked' })
+    expect(writes()).toEqual([])
+  })
+  it('a checked slip pays with no reason and carries no flag field; a reason given anyway is ignored', async () => {
+    fake = new FakeAdapter(seed(slip(CHECKED)))
+    expect((await markPaid(env('mustafa'), 's1', PAY)).ok).toBe(true)
+    expect(flags()).toEqual([])
+    expect((fake.peek('payslips', 's1')!.manualAdjustments as Row[]).map((h) => h.reason)).toEqual([])
+    fake = new FakeAdapter(seed(slip(CHECKED)))
+    await markPaid(env('mustafa'), 's1', { ...PAY, paidWithoutCheckReason: WHY })
+    expect(flags()).toEqual([])
+  })
+  it('a check against another net is treated as unchecked: needs the reason and is flagged', async () => {
+    fake = new FakeAdapter(seed(slip({ ...CHECKED, checkedNet: 50000 })))
+    expect(await markPaid(env('mustafa'), 's1', PAY)).toMatchObject({ ok: false, code: 'not-checked' })
+    expect((await markPaid(env('mustafa'), 's1', { ...PAY, paidWithoutCheckReason: WHY })).ok).toBe(true)
+    expect(fake.peek('payslips', 's1')).toMatchObject({ paidWithoutCheck: true, checkedNet: 50000 })
+  })
+  it('the transaction judges the live slip: a page that thinks it is unchecked while the database says checked pays with no flag', async () => {
+    fake = new FakeAdapter(seed(slip(CHECKED)))
+    const stale = envL('mustafa', { lists: () => ({ slips: [{ ...slip(), _id: 's1' }], emps: rowsOf('employees'), policies: null }) })
+    expect((await markPaid(stale, 's1', { ...PAY, paidWithoutCheckReason: WHY })).ok).toBe(true)
+    expect(flags()).toEqual([])
+    await Promise.resolve()
+    expect(logs.map((l) => l[0])).toEqual(['Payslip paid'])
+  })
+  it('Pay selected with one shared reason pays and flags the unchecked ones only; without it they are skipped', async () => {
+    const mk = () => new FakeAdapter({
+      ...seed(slip(CHECKED)),
+      payslips: { s1: slip(CHECKED), s2: slip({ employeeId: 'e2', employeeName: 'Omar Farooq' }), s3: slip({ employeeId: 'e3', employeeName: 'Hira S', ...CHECKED, checkedNet: 1 }) },
+      employees: { e1: emp(), e2: emp({ name: 'Omar Farooq', username: 'omar' }), e3: emp({ name: 'Hira S', username: 'hira' }) },
+    })
+    fake = mk()
+    const out = await paySelected(env('mustafa'), ['s1', 's2', 's3'], { ...PAY, paidWithoutCheckReason: WHY })
+    expect(out.every((x) => x.r.ok)).toBe(true)
+    expect(['s1', 's2', 's3'].map((id) => flags(id).length > 0)).toEqual([false, true, true])
+    fake = mk()
+    const only = await paySelected(env('mustafa'), ['s1', 's2', 's3'], PAY)
+    expect(only.map((x) => x.r.ok)).toEqual([true, false, false])
+    expect(['s1', 's2', 's3'].every((id) => flags(id).length === 0)).toBe(true)
+  })
+  it('the registry accepts the five new fields (the portal rejects an unregistered one)', async () => {
+    const reg = await import('@/data/registry')
+    const f = JSON.stringify(reg)
+    for (const k of ['paidWithoutCheck', 'paidWithoutCheckAt', 'paidWithoutCheckBy', 'paidWithoutCheckByName', 'paidWithoutCheckReason']) expect(f).toContain(`"${k}"`)
   })
 })

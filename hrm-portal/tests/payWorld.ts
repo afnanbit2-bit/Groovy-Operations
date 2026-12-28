@@ -217,7 +217,7 @@ export function runSlip(w: any, useTs: boolean, c: ReturnType<typeof slipCase>) 
 /** The world plus js/payroll-individual.js and js/purchases.js (the writers), with the globals their pure functions read (the page lists, the policy, the permission helper). */
 export function writerWorld(): any {
   const w = world()
-  const extra = ['_isProvisionalJoinDate', '_provisionalJoinDateValue', '_hrmFmtPKR', '_canCheckPayslips', '_payCheckGate']
+  const extra = ['_isProvisionalJoinDate', '_provisionalJoinDateValue', '_hrmFmtPKR', '_canCheckPayslips', '_canManagePayslips', '_payUnchecked', '_payNoCheckReason', '_payCheckGate']
   runInContext(extra.map(grab).join('\n'), w)
   w.allPayslips = []
   w.allEmployees = []
