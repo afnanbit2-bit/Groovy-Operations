@@ -41,6 +41,9 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - The barcode on the draft PO is used in every later section, so every screen after the draft offers Scan. (Afnan, 28 Dec)
 - The printed PO sheet is in English with easy words, on A4. A4 is the default paper everywhere. (Afnan, 23 Dec)
 - The Workbench look uses slate. (Afnan, 23 Dec)
+- January payroll: Afnan checks every slip before it is paid, with Ammar as backup. It is the normal route, not a lock. (Afnan, 28 Dec, agreeing with Ammar)
+- New hires need a yes from both owners. (Afnan, 28 Dec, agreeing with Ammar)
+- Hub replaces Boards, and Notes are removed. (Afnan, 28 Dec, agreeing with Ammar)
 
 ## Positions
 None at the moment.
@@ -56,9 +59,7 @@ None at the moment.
 - Production under one roof (New PO, PO Registry, Product Library and vendor management in Production Ops, each tab full screen): Afnan asked for it on 28 Dec and closed the topic the same day without approving the build.
 - The order of outside jobs when a PO has more than one, and who makes the second gate pass.
 - When a PO counts as stuck or "at QC".
-- January payroll check: Afnan has not answered yet.
-- Both owners approving new hires (pull request 243): Afnan has not answered yet.
-- Hub replacing Boards, and removing Notes: Afnan has not answered yet.
+- How bundles going out and coming back are counted: Afnan wants this worked out better (28 Dec).
 - Studio colours or slate on the final screens: to be agreed by Afnan and Ammar.
 - Who publishes database rules: not settled between the owners.
 - Who enters stitching's counts.
@@ -72,8 +73,8 @@ None at the moment.
 ## Asks and answers
 Answers to Ammar's asks:
 - **Add this plan and keep it current:** done, and it will be kept current.
-- **Review the payroll check pull request:** Open. Afnan's Claude will check the code when it opens. Whether to use it is Afnan's answer, and that is not given yet.
-- **Note which bundles went out and came back:** Open for bundles. Decided is a gate pass per vendor job with the quantity per size, and it is already built on the joined branch. Proposed: use that pass instead of a second note.
+- **Review the payroll check pull request:** Afnan agrees with the check itself (28 Dec). Afnan's Claude will review the code when the pull request opens.
+- **Note which bundles went out and came back:** Open. Afnan wants the counting worked out better before anything is built (28 Dec). Already Decided is a gate pass per vendor job with the quantity per size, and it is already built on the joined branch. Proposed: count on that pass instead of a second note.
 
 For Ammar:
 - The first screen planned for the 48-hour release is the Production Ops overview. Afnan has taken Overview out of Production Ops (28 Dec). Could you choose another screen?
