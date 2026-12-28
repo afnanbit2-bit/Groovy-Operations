@@ -1,15 +1,38 @@
 # Parcel stage (`js/parcel-stage.js`)
 
-One pure module that says what a PostEx parcel stage is. **Built and tested; NOT wired in** (no script tag, no `sw.js` entry, no caller changed; wiring is a later step).
-Tests: `tests/parcel-stage.test.js` (the three old functions are copied verbatim into it as the oracle; every adapter must equal its old function on a 60-row fixture table).
-Source of the status strings: the regexes of the three old functions, `docs/claude/project-denim.md` (statuses seen live on 7 Dec 2026), `docs/claude/support-lookup.md`, and the `tests/ma-*` fixtures. **Not read from live PostEx or Firestore in this change.**
+One pure module that says what a PostEx parcel stage is. **Wired (28 Dec 2026, step 1):** the PostEx tab in `js/fulfillment.js` and `js/order-lookup.js` call `psStage` / `PS_STAGES`; `js/parcel-stage.js` loads before both in `index.html`. Project Denim (paused) still has its own `pdPxBucket`; `psToPdBucket` is its faithful copy until that module moves.
+Tests: `tests/parcel-stage.test.js` (the Project Denim mapping is copied verbatim into it as the oracle; also the two callers' labels on the live status pairs). The old `olkPostexStage` and `_POSTEX_PIPELINE` / `_postexStageFor` and their adapters (`psToOlkLabel`, `psToPipelineKey`) were deleted in step 1.
+Source of the status strings: the regexes of the old functions, `docs/claude/project-denim.md`, `docs/claude/support-lookup.md`, the `tests/ma-*` fixtures, and now one live read (below).
 
 ## What it exports
-- `psStage(parcel)`: the new truth. One key of `PS_STAGES`: `unbooked, booked, picked_up, at_warehouse, in_transit, out_for_delivery, attempted, delivered, out_for_return, returned, cancelled, unknown` (each with a `label` and a `kind`: `pre | transit | delivered | rto | cancelled | unknown`).
-- Rules, in order: (1) a terminal STATUS (delivered, return, out for return, cancelled, expired) wins; (2) else a terminal `statusCategory` (delivered, returned, cancelled) wins over a still-moving status; (3) else the in-flight status; (4) else the category (`pending` = unbooked, `in_transit`); (5) else `unknown`. **A delivered parcel never shows late**: no stale `in_transit` category or "Attempted" status can undo a delivery; only a return/cancel status can.
-- Adapters, each equal to its old function for every input the old one handled: `psToOlkLabel(parcel)` = `olkPostexStage` (js/order-lookup.js), `psToPipelineKey(parcel)` = `_postexStageFor` (js/fulfillment.js), `psToPdBucket(rawStatusText)` = `pdPxBucket` (js/project-denim.js; takes the raw status text, like the old one). They are faithful PORTS, not derived from `psStage` (the three disagree, so one stage cannot reproduce all three). Delete them and their tests when the callers use `psStage`.
+- `psStage(parcel)`: the truth. One key of `PS_STAGES`: `unbooked, booked, picked_up, at_warehouse, in_transit, out_for_delivery, attempted, delivered, out_for_return, returned, cancelled, unknown` (each with a `label` and a `kind`: `pre | transit | delivered | rto | cancelled | unknown`).
+- Rules, in order: (1) a terminal STATUS (delivered, return, out for return, cancelled, expired) wins; (2) else a terminal `statusCategory` (delivered, returned, cancelled) wins over a still-moving status; (3) else the in-flight status; (4) else the category (`pending` = unbooked, `in_transit`); (5) else `unknown`. **A delivered parcel never shows late.**
+- `psToPdBucket(rawStatusText)` = `pdPxBucket` (js/project-denim.js). Delete with its test when Project Denim calls `psStage`.
+- Callers keep their own look: the PostEx tab keeps its bar colours and the label "Unbooked" (`_POSTEX_COLORS`, `_postexLabel`); order-lookup names the stage in its eight labels through `OLK_FROM_PS` / `olkStageOfPostex` (warehouse scan and attempt = In transit, on its way back = Returned, a booking with a pickup date = Picked up).
 
-## Where the three old mappings disagree
+## Real data read, 28 Dec 2026 (verified: read-only REST read of `postex_orders` as the QA account, fields status / statusCategory / pickup / transaction / delivery dates only, one week of parcels in late Dec 2026; counts are left out on purpose, this repo is public)
+Distinct (status, statusCategory) pairs seen:
+
+| status | statusCategory | old pipeline | old order-lookup | new stage |
+|---|---|---|---|---|
+| Delivered | delivered | delivered | Delivered | delivered |
+| Transferred | in_transit | transit | In transit | in_transit |
+| Unbooked | pending | unbooked | Not booked | unbooked |
+| Delivery En-Route | in_transit | transit | In transit | out_for_delivery |
+| In Stock | in_transit | transit | In transit | in_transit |
+| Attempted | in_transit | attempted | In transit | attempted |
+| Cancelled | cancelled | cancelled | Cancelled | cancelled |
+| Return In-Transit | returned | **transit** | Returned | out_for_return |
+| Picked | in_transit | warehouse | Picked up | picked_up |
+| Return | returned | returned | Returned | returned |
+
+What this settles:
+- **Delivered vs not, return vs not, cancelled vs not: the only disagreement is `Return In-Transit` / `returned` (a handful): the old PostEx tab counted it as in flight (in transit); the new stage counts it as a return (kind rto).** Confirmed on real data.
+- `Delivery En-Route` (category `in_transit`) is the live out-for-delivery status; no `Out For Delivery` string was seen. The old PostEx tab and order-lookup showed it as plain In transit; both now show Out for delivery (order-lookup test updated).
+- `Picked`: the old PostEx tab lumped it into "At warehouse"; it is now its own "Picked up" row.
+- **Not seen in that week (still hypothesis, unverified live): `Un-Assigned`, `Unassigned`, `Undelivered`, `Under Verification`, `Expired`, and a status/category contradiction (Delivered + in_transit etc.).** Their rules below stay as chosen; `psStage` was not changed.
+
+## Where the three old mappings disagreed (historic: the olk and pipeline columns describe the deleted functions)
 Columns: olk = `olkPostexStage`, pipe = `_postexStageFor`, pd = `pdPxBucket(status)`, canon = `psStage`. Every row below was produced by running the real functions (verified by the test run), not by reading the regexes.
 
 | status | statusCategory | olk | pipe | pd | canon | chosen, and why |
@@ -44,4 +67,4 @@ Columns: olk = `olkPostexStage`, pipe = `_postexStageFor`, pd = `pdPxBucket(stat
 Other differences, not in the table: pd matches the whole lower-cased text exactly (so `Delivered.` is unmapped); olk and pipe match substrings. The pipeline `booked` matcher excludes any status containing "un". olk is the only one that reads `orderPickupDate` and `transactionDate`; canon deliberately ignores both (a date is not a stage; PostEx also fills `orderDeliveryDate` on parcels that were never delivered).
 
 ## Not verified
-Real PostEx statuses beyond those in the three old functions and project-denim.md; whether `Un-Assigned`, `Undelivered`, or a contradictory status/category pair ever occurs live; the labels (`Not booked` vs `Unbooked`) are a choice. Nothing here has been run against live data.
+Statuses beyond the ten pairs above (7 days only); whether `Un-Assigned`, `Undelivered`, `Under Verification`, `Expired`, or a contradictory status/category pair ever occurs live; the labels (`Not booked` vs `Unbooked`) are a choice. The cash KPIs elsewhere in `js/fulfillment.js` (daily table, COD totals, CPR) still read `statusCategory` directly and were not moved.

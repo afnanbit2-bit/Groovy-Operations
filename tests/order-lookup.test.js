@@ -89,7 +89,7 @@ module.exports = async function () {
   s.eq('hold key for ex224118', olk.olkHoldKey('ex224118'), 'EX224118');
 
   s.section('4 PostEx stages');
-  const pxs = x => olk.olkPostexStage(x);
+  const pxs = x => olk.olkStageOfPostex(x);
   s.eq('pending = Not booked', pxs({ statusCategory: 'pending', status: 'Unbooked' }), 'Not booked');
   s.eq('in_transit, booking, no pickup date = Booked', pxs({ statusCategory: 'in_transit', status: 'Booked', transactionDate: '2026-12-22T10:00:00' }), 'Booked');
   s.eq('a pickup date = Picked up', pxs({ statusCategory: 'in_transit', status: 'Booked', transactionDate: '2026-12-22T10:00:00', orderPickupDate: '2026-12-23T10:00:00' }), 'Picked up');
@@ -97,7 +97,9 @@ module.exports = async function () {
   s.eq('En-Route = In transit', pxs({ statusCategory: 'in_transit', status: 'En-Route', orderPickupDate: 'x' }), 'In transit');
   s.eq('Out For Delivery', pxs({ statusCategory: 'in_transit', status: 'Out For Delivery', orderPickupDate: 'x' }), 'Out for delivery');
   // live PostEx statuses (7,991 documents, 45 days): Transferred, In Stock, Attempted, Under Verification, Delivery En-Route are all in_transit WITH a pickup date
-  ['Transferred', 'In Stock', 'Attempted', 'Under Verification', 'Delivery En-Route'].forEach(st => s.eq('#223822 style: in_transit "' + st + '" with a pickup date = In transit', pxs({ statusCategory: 'in_transit', status: st, orderPickupDate: '2026-12-21T20:43:00.000+0500', dispatched: true }), 'In transit'));
+  ['Transferred', 'In Stock', 'Attempted', 'Under Verification'].forEach(st => s.eq('#223822 style: in_transit "' + st + '" with a pickup date = In transit', pxs({ statusCategory: 'in_transit', status: st, orderPickupDate: '2026-12-21T20:43:00.000+0500', dispatched: true }), 'In transit'));
+  // 28 Dec 2026: "Delivery En-Route" is PostEx's live out-for-delivery status (docs/claude/parcel-stage.md); it now reads Out for delivery, as it does on the PostEx tab. Was "In transit".
+  s.eq('"Delivery En-Route" with a pickup date = Out for delivery', pxs({ statusCategory: 'in_transit', status: 'Delivery En-Route', orderPickupDate: '2026-12-21T20:43:00.000+0500', dispatched: true }), 'Out for delivery');
   s.eq('"Picked" with a pickup date stays Picked up', pxs({ statusCategory: 'in_transit', status: 'Picked', orderPickupDate: '2026-12-21T20:43:00.000+0500' }), 'Picked up');
   s.eq('an unknown in_transit status after pickup = In transit, not Picked up', pxs({ statusCategory: 'in_transit', status: 'Some New Status', orderPickupDate: 'x' }), 'In transit');
   s.eq('Unbooked / pending = Not booked', pxs({ statusCategory: 'pending', status: 'Unbooked', transactionDate: '2026-12-23T15:21:01.000+0500' }), 'Not booked');
@@ -282,7 +284,7 @@ module.exports = async function () {
   s.eq('neither', olk.olkSyncMs(null, null), null);
 
   s.section('10 flag, navigation, no extra reads when off');
-  const FILES = ['js/shared.js', 'js/auth.js', 'js/embellishments.js', 'js/hrm.js', 'js/store.js', 'js/store-accounts.js', 'js/purchases-core.js', 'js/purchases.js', 'js/warehouse-returns.js', 'js/order-lookup.js'];
+  const FILES = ['js/shared.js', 'js/auth.js', 'js/embellishments.js', 'js/hrm.js', 'js/store.js', 'js/store-accounts.js', 'js/purchases-core.js', 'js/purchases.js', 'js/warehouse-returns.js', 'js/parcel-stage.js', 'js/order-lookup.js'];
   const LS = { getItem: () => null, setItem() {}, removeItem() {} };
   const boot = (u, pilot, extra) => {
     const a = loadApp(Object.assign({ files: (extra && extra.noOlk) ? FILES.slice(0, -1) : FILES, currentPage: 'dashboard', globals: Object.assign({ localStorage: LS }, (extra && extra.globals) || {}) }, {}));

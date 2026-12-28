@@ -140,23 +140,19 @@ const olkBaseRef = ref => String(ref == null ? '' : ref).trim().replace(/_\d{1,2
 const olkHoldKey = name => String(name == null ? '' : name).trim().replace(/^#/, '').toUpperCase();
 
 /* ---- stages ---- */
-function olkPostexStage(x) {
+/* parcel-stage.js (the one PostEx stage truth): the page's global, or (node) required. */
+const _olkPs = typeof psStage === 'function' ? { psStage: psStage } : require('./parcel-stage.js');
+/* A postex_orders document -> the label this screen shows. The stage is psStage; this only names it in the screen's eight labels
+   (a warehouse scan or an attempt is "In transit"; a parcel on its way back is "Returned"). Two screen rules sit on top: a booking
+   with a pickup date is "Picked up", and a document PostEx gave no readable status shows what its dates say. */
+const OLK_FROM_PS = { unbooked: 'Not booked', booked: 'Booked', picked_up: 'Picked up', at_warehouse: 'In transit', in_transit: 'In transit',
+  out_for_delivery: 'Out for delivery', attempted: 'In transit', delivered: 'Delivered', out_for_return: 'Returned', returned: 'Returned', cancelled: 'Cancelled' };
+function olkStageOfPostex(x) {
   x = x || {};
-  const cat = String(x.statusCategory || '').toLowerCase();
-  const st = String(x.status || '').toLowerCase();
-  if (cat === 'cancelled') return 'Cancelled';
-  if (cat === 'delivered') return 'Delivered';
-  if (cat === 'returned') return 'Returned';
-  if (cat === 'pending' || /unbooked/.test(st)) return 'Not booked';
-  if (/out for delivery/.test(st)) return 'Out for delivery';
-  if (/en-?route|warehouse|attempt|under review|transit|arriv|dispatch|transfer|in stock|verif/.test(st)) return 'In transit';
-  if (x.orderPickupDate || /pick/.test(st)) {
-    // PostEx statuses seen live after pickup: Transferred, In Stock, Attempted, Under Verification, Delivery En-Route (all in_transit).
-    // Only "Picked" itself means picked up and not yet moving; any other in_transit status after a pickup date is In transit.
-    if (cat === 'in_transit' && st && !/pick|book/.test(st)) return 'In transit';
-    return 'Picked up';
-  }
-  return x.transactionDate || cat === 'in_transit' ? 'Booked' : 'Not booked';
+  const k = _olkPs.psStage(x);
+  if (k === 'booked' && x.orderPickupDate) return 'Picked up';
+  if (OLK_FROM_PS[k]) return OLK_FROM_PS[k];
+  return x.orderPickupDate ? 'Picked up' : x.transactionDate ? 'Booked' : 'Not booked';   // 'unknown'
 }
 
 /* One Shopify shipment status or event status word -> a stage name (or null when it says nothing about progress). */
@@ -193,7 +189,7 @@ const olkIsUnbooked = x => { x = x || {}; return String(x.statusCategory || '').
 /* A parcel from a postex_orders document. */
 function olkPostexParcel(id, x) {
   x = x || {};
-  const stage = olkPostexStage(x);
+  const stage = olkStageOfPostex(x);
   // PostEx also fills orderDeliveryDate on parcels that were never delivered (returned ones): it is a delivery only on a delivered parcel.
   const times = { 'Booked': olkMs(x.transactionDate), 'Picked up': olkMs(x.orderPickupDate), 'Delivered': stage === 'Delivered' ? olkMs(x.orderDeliveryDate) : null };
   return {
@@ -972,5 +968,5 @@ function olkRenderPage(m) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { olkPageAll, olkNum, olkParcelSkus, olkOrderSkus, olkItemCheck, olkApplyItems, olkSkuKey, olkMs, olkPkt, olkDueOf, olkDaysLate, olkParseOrder, olkPostexRefs, olkBaseRef, olkHoldKey, olkPostexStage, olkShipStage, olkPostexParcel, olkShopifyParcel, olkParcels, olkOrderStage, olkOrderModel, olkNameFromParcels, olkParcelsOf, olkFsValue, olkFsDocs, olkSlices, olkAssemble, olkCourierStageText, olkLateRows, olkHoldBuild, olkSyncMs, olkFmtTime, olkHolSet, OLK_FIXED_HOLIDAYS, OLK_REASONS };
+  module.exports = { olkPageAll, olkNum, olkParcelSkus, olkOrderSkus, olkItemCheck, olkApplyItems, olkSkuKey, olkMs, olkPkt, olkDueOf, olkDaysLate, olkParseOrder, olkPostexRefs, olkBaseRef, olkHoldKey, olkStageOfPostex, OLK_FROM_PS, olkShipStage, olkPostexParcel, olkShopifyParcel, olkParcels, olkOrderStage, olkOrderModel, olkNameFromParcels, olkParcelsOf, olkFsValue, olkFsDocs, olkSlices, olkAssemble, olkCourierStageText, olkLateRows, olkHoldBuild, olkSyncMs, olkFmtTime, olkHolSet, OLK_FIXED_HOLIDAYS, OLK_REASONS };
 }

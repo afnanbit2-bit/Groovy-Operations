@@ -1,52 +1,13 @@
 /* js/parcel-stage.js: the one definition of a PostEx parcel stage (docs/claude/parcel-stage.md).
-   Held: each adapter equals the OLD function it replaces, on a fixture table of real-looking PostEx statuses and categories (the old functions are copied VERBATIM below
-   as the oracle: when a caller is swapped, nothing changes); the canonical psStage is fixed per fixture, always one key of PS_STAGES, and a delivered parcel never shows late.
-   NOT proved: that the status strings are all the strings PostEx can send (they come from the three old regexes, the docs and the test fixtures, not from a live read). */
+   Held: psToPdBucket equals the old Project Denim function (copied VERBATIM below as the oracle); the canonical psStage is fixed per fixture, always one key of PS_STAGES,
+   a delivered parcel never shows late; and the two callers (js/fulfillment.js PostEx tab, js/order-lookup.js) name the stages through psStage with the labels they showed before.
+   Fixtures marked (live) are statuses and categories read from postex_orders on 28 Dec 2026 (one week of documents). Others are hypotheses, unverified live. */
 'use strict';
 const path=require('path');
 const {suite,ROOT}=require('./harness');
 const PS=require(path.join(ROOT,'js/parcel-stage.js'));
 
-/* ---- ORACLE: the three old mappings, copied verbatim. Do not edit; delete with the adapters once the callers use psStage. ---- */
-// js/order-lookup.js
-function olkPostexStage(x) {
-  x = x || {};
-  const cat = String(x.statusCategory || '').toLowerCase();
-  const st = String(x.status || '').toLowerCase();
-  if (cat === 'cancelled') return 'Cancelled';
-  if (cat === 'delivered') return 'Delivered';
-  if (cat === 'returned') return 'Returned';
-  if (cat === 'pending' || /unbooked/.test(st)) return 'Not booked';
-  if (/out for delivery/.test(st)) return 'Out for delivery';
-  if (/en-?route|warehouse|attempt|under review|transit|arriv|dispatch|transfer|in stock|verif/.test(st)) return 'In transit';
-  if (x.orderPickupDate || /pick/.test(st)) {
-    // PostEx statuses seen live after pickup: Transferred, In Stock, Attempted, Under Verification, Delivery En-Route (all in_transit).
-    // Only "Picked" itself means picked up and not yet moving; any other in_transit status after a pickup date is In transit.
-    if (cat === 'in_transit' && st && !/pick|book/.test(st)) return 'In transit';
-    return 'Picked up';
-  }
-  return x.transactionDate || cat === 'in_transit' ? 'Booked' : 'Not booked';
-}
-// js/fulfillment.js
-const _POSTEX_PIPELINE=[
-  {key:'unbooked', label:'Unbooked',         kind:'pre',      color:'#9CA3AF', match:s=>s.includes('unbooked')},
-  {key:'booked',   label:'Booked',           kind:'transit',  color:'#94A3B8', match:s=>s.includes('booked')&&!s.includes('un')},
-  {key:'warehouse',label:'At warehouse',     kind:'transit',  color:'#CA8A04', match:s=>s.includes('warehouse')||s.includes('picked')},
-  {key:'transit',  label:'In transit',       kind:'transit',  color:'#B47512', match:s=>s.includes('transit')||s.includes('route')||s.includes('arrived')||s.includes('on the way')||s.includes('dispatch')},
-  {key:'ofd',      label:'Out for delivery', kind:'transit',  color:'#D97706', match:s=>s.includes('out for delivery')},
-  {key:'attempted',label:'Attempted',        kind:'transit',  color:'#EA580C', match:s=>s.includes('attempt')||s.includes('under review')},
-  {key:'delivered',label:'Delivered',        kind:'delivered',color:'#14532D', match:s=>s.includes('delivered')},
-  {key:'ofr',      label:'Out for return',   kind:'rto',      color:'#B91C1C', match:s=>s.includes('out for return')},
-  {key:'returned', label:'Returned',         kind:'rto',      color:'#7B1F2A', match:s=>s.includes('return')&&!s.includes('out for')},
-  {key:'cancelled',label:'Cancelled',        kind:'cancelled',color:'#4B5563', match:s=>s.includes('cancel')||s.includes('expired')||s.includes('un-assigned')||s.includes('unassigned')},
-];
-function _postexStageFor(o){
-  const raw=String(o.status||'').toLowerCase();
-  const hit=_POSTEX_PIPELINE.find(x=>x.match(raw));
-  if(hit)return hit.key;
-  const cat=o.statusCategory;                     // fallback by coarse category
-  return cat==='pending'?'unbooked':cat==='in_transit'?'transit':cat==='delivered'?'delivered':cat==='returned'?'returned':cat==='cancelled'?'cancelled':'transit';
-}
+/* ---- ORACLE: the old Project Denim mapping, copied verbatim. Do not edit; delete with psToPdBucket once project-denim.js calls psStage. (The order-lookup and fulfillment oracles went with their functions; the callers use psStage.) ---- */
 // js/project-denim.js
 const PD_PX_MAP={ // lower-case raw PostEx transactionStatus -> bucket. Raw values seen in postex_orders on 7 Dec 2026 are marked (seen).
   'booked':'dispatched','picked':'dispatched','transferred':'dispatched','in stock':'dispatched','warehouse':'dispatched','attempted':'dispatched','under verification':'dispatched','delivery under review':'dispatched', // Picked/Transferred/In Stock/Attempted/Under Verification (seen): in the courier's hands, raw status shown as the sub-label
@@ -65,6 +26,10 @@ function pdPxBucket(raw){
 const PICK='2026-12-01T10:00:00+0500',BOOK='2026-11-30T09:00:00+0500';
 // [status, statusCategory, extra fields, expected canonical stage]
 const F=[
+  ['Delivered','delivered',{orderPickupDate:PICK},'delivered'],   // (live)
+  ['Delivery En-Route','in_transit',{orderPickupDate:PICK},'out_for_delivery'],   // (live)
+  ['Return In-Transit','returned',{orderPickupDate:PICK},'out_for_return'],   // (live)
+  ['Return','returned',{orderPickupDate:PICK},'returned'],   // (live)
   ['Unbooked','pending',{},'unbooked'],
   ['Unbooked','in_transit',{},'unbooked'],
   ['Booked','in_transit',{transactionDate:BOOK},'booked'],
@@ -138,18 +103,12 @@ module.exports=async function(){
   s.section('fixture table');
   s.ok('at least 40 fixtures',F.length>=40,F.length);
 
-  s.section('adapters equal the old functions, fixture by fixture');
+  s.section('psToPdBucket equals the old Project Denim function, fixture by fixture');
   F.forEach(f=>{
     const o=mk(f);
-    s.eq('olk label   '+label(f),PS.psToOlkLabel(o),olkPostexStage(o));
-    s.eq('pipeline key '+label(f),PS.psToPipelineKey(o),_postexStageFor(o));
     s.eq('pd bucket   '+label(f),PS.psToPdBucket(o.status),pdPxBucket(o.status));
   });
-  s.section('adapters: inputs the old functions handled besides a normal document');
-  s.eq('olk label of null',PS.psToOlkLabel(null),olkPostexStage(null));
-  s.eq('olk label of undefined',PS.psToOlkLabel(undefined),olkPostexStage(undefined));
-  s.eq('olk label of {}',PS.psToOlkLabel({}),olkPostexStage({}));
-  s.eq('pipeline key of {}',PS.psToPipelineKey({}),_postexStageFor({}));
+  s.section('psToPdBucket: inputs the old function handled besides a normal document');
   s.eq('pd bucket of null',PS.psToPdBucket(null),pdPxBucket(null));
   s.eq('pd bucket of undefined',PS.psToPdBucket(undefined),pdPxBucket(undefined));
   s.eq('pd bucket of 0',PS.psToPdBucket(0),pdPxBucket(0));
@@ -158,7 +117,6 @@ module.exports=async function(){
     s.eq('pd bucket of map key upper-cased with spaces '+k,PS.psToPdBucket('  '+k.toUpperCase().replace(/ /g,'   ')+' '),pdPxBucket('  '+k.toUpperCase().replace(/ /g,'   ')+' '));
   });
   ['Ordered','Hold','Lost','Picked Up','Booked ','Delivered.'].forEach(k=>s.eq('pd bucket of '+JSON.stringify(k),PS.psToPdBucket(k),pdPxBucket(k)));
-  _POSTEX_PIPELINE.forEach(st=>s.ok('pipeline keys equal the PS adapter output keys: '+st.key,['unbooked','booked','warehouse','transit','ofd','attempted','delivered','ofr','returned','cancelled'].indexOf(st.key)>-1));
 
   s.section('canonical psStage');
   F.forEach(f=>s.eq('stage '+label(f),PS.psStage(mk(f)),f[3]));
@@ -183,6 +141,27 @@ module.exports=async function(){
   s.ok('a still-moving status cannot undo a delivered category',PS.psStage({status:'Attempted',statusCategory:'delivered'})==='delivered');
   s.ok('a return status beats a delivered category',PS.psStage({status:'Return',statusCategory:'delivered'})==='returned');
   s.ok('Undelivered is not delivered',PS.psStage({status:'Undelivered',statusCategory:'in_transit'})==='attempted');
+
+  s.section('callers: the PostEx tab and order-lookup name stages through psStage');
+  const ful=require('fs').readFileSync(path.join(ROOT,'js/fulfillment.js'),'utf8');
+  const olk=require(path.join(ROOT,'js/order-lookup.js'));
+  s.ok('fulfillment.js has no private stage list or matcher left',!/_POSTEX_PIPELINE|_postexStageFor|_POSTEX_FLIGHT_KINDS/.test(ful));
+  s.ok('fulfillment.js counts parcels with psStage',/const k=psStage\(o\)/.test(ful));
+  s.ok('order-lookup.js has no olkPostexStage left',!/olkPostexStage/.test(require('fs').readFileSync(path.join(ROOT,'js/order-lookup.js'),'utf8')));
+  const idx=require('fs').readFileSync(path.join(ROOT,'index.html'),'utf8');
+  const at=f=>idx.indexOf('<script src="/js/'+f+'?');
+  s.ok('index.html loads parcel-stage.js before fulfillment.js and order-lookup.js',at('parcel-stage.js')>-1&&at('parcel-stage.js')<at('fulfillment.js')&&at('parcel-stage.js')<at('order-lookup.js'));
+  // order-lookup labels for every live pair, as the screen showed them before the swap
+  [['Delivered','delivered','Delivered'],['Transferred','in_transit','In transit'],['In Stock','in_transit','In transit'],['Delivery En-Route','in_transit','Out for delivery'],
+   ['Attempted','in_transit','In transit'],['Picked','in_transit','Picked up'],['Unbooked','pending','Not booked'],['Cancelled','cancelled','Cancelled'],
+   ['Return In-Transit','returned','Returned'],['Return','returned','Returned']].forEach(r=>
+    s.eq('order-lookup label (live) '+r[0]+' / '+r[1],olk.olkStageOfPostex({status:r[0],statusCategory:r[1],orderPickupDate:PICK}),r[2]));
+  s.eq('order-lookup: a delivered parcel with a stale in_transit category is Delivered, not Booked',olk.olkStageOfPostex({status:'Delivered',statusCategory:'in_transit',transactionDate:BOOK}),'Delivered');
+  s.eq('order-lookup: Undelivered is not Delivered',olk.olkStageOfPostex({status:'Undelivered',statusCategory:'in_transit',orderPickupDate:PICK}),'In transit');
+  s.eq('order-lookup: no status, no category, a booking date = Booked',olk.olkStageOfPostex({transactionDate:BOOK}),'Booked');
+  s.eq('order-lookup: nothing = Not booked',olk.olkStageOfPostex({}),'Not booked');
+  s.eq('order-lookup: null = Not booked',olk.olkStageOfPostex(null),'Not booked');
+  s.ok('every PS stage has an order-lookup label',PS.PS_STAGES.every(x=>x.key==='unknown'||!!olk.OLK_FROM_PS[x.key]));
 
   s.section('the module is pure');
   const src=require('fs').readFileSync(path.join(ROOT,'js/parcel-stage.js'),'utf8');

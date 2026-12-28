@@ -1082,34 +1082,15 @@ function _renderPostexOverview(){
 }
 
 // ── PostEx › Pipeline ──
-// Ordered shipment-journey stages. A parcel is placed in the first stage whose
-// matcher hits its raw PostEx status; unknown statuses fall back to their coarse
-// statusCategory so every parcel lands somewhere sensible.
-const _POSTEX_PIPELINE=[
-  {key:'unbooked', label:'Unbooked',         kind:'pre',      color:'#9CA3AF', match:s=>s.includes('unbooked')},
-  {key:'booked',   label:'Booked',           kind:'transit',  color:'#94A3B8', match:s=>s.includes('booked')&&!s.includes('un')},
-  {key:'warehouse',label:'At warehouse',     kind:'transit',  color:'#CA8A04', match:s=>s.includes('warehouse')||s.includes('picked')},
-  {key:'transit',  label:'In transit',       kind:'transit',  color:'#B47512', match:s=>s.includes('transit')||s.includes('route')||s.includes('arrived')||s.includes('on the way')||s.includes('dispatch')},
-  {key:'ofd',      label:'Out for delivery', kind:'transit',  color:'#D97706', match:s=>s.includes('out for delivery')},
-  {key:'attempted',label:'Attempted',        kind:'transit',  color:'#EA580C', match:s=>s.includes('attempt')||s.includes('under review')},
-  {key:'delivered',label:'Delivered',        kind:'delivered',color:'#14532D', match:s=>s.includes('delivered')},
-  {key:'ofr',      label:'Out for return',   kind:'rto',      color:'#B91C1C', match:s=>s.includes('out for return')},
-  {key:'returned', label:'Returned',         kind:'rto',      color:'#7B1F2A', match:s=>s.includes('return')&&!s.includes('out for')},
-  {key:'cancelled',label:'Cancelled',        kind:'cancelled',color:'#4B5563', match:s=>s.includes('cancel')||s.includes('expired')||s.includes('un-assigned')||s.includes('unassigned')},
-];
-const _POSTEX_FLIGHT_KINDS=['pre','transit'];   // non-terminal = still moving
-function _postexStageFor(o){
-  const raw=String(o.status||'').toLowerCase();
-  const hit=_POSTEX_PIPELINE.find(x=>x.match(raw));
-  if(hit)return hit.key;
-  const cat=o.statusCategory;                     // fallback by coarse category
-  return cat==='pending'?'unbooked':cat==='in_transit'?'transit':cat==='delivered'?'delivered':cat==='returned'?'returned':cat==='cancelled'?'cancelled':'transit';
-}
+// Shipment-journey stages. WHICH stage a parcel is in comes from js/parcel-stage.js (psStage; the stages, their order, labels and kinds are PS_STAGES),
+// the same truth order-lookup uses. Only the bar colour (and the one label this screen kept, "Unbooked") is this screen's.
+const _POSTEX_COLORS={unbooked:'#9CA3AF',booked:'#94A3B8',picked_up:'#CA8A04',at_warehouse:'#CA8A04',in_transit:'#B47512',out_for_delivery:'#D97706',attempted:'#EA580C',delivered:'#14532D',out_for_return:'#B91C1C',returned:'#7B1F2A',cancelled:'#4B5563',unknown:'#6B7280'};
+const _postexLabel=st=>st.key==='unbooked'?'Unbooked':st.label;
 function _postexPipeline(){
   const counts={},cod={};
-  _POSTEX_PIPELINE.forEach(st=>{counts[st.key]=0;cod[st.key]=0;});
+  PS_STAGES.forEach(st=>{counts[st.key]=0;cod[st.key]=0;});
   for(const o of postexOrders){
-    const k=_postexStageFor(o);
+    const k=psStage(o);
     counts[k]++;cod[k]+=Number(o.cod||0);
   }
   return {counts,cod};
@@ -1122,21 +1103,21 @@ window.setPostexPipeMode=function(m){
 function _renderPostexPipeline(){
   const {counts,cod}=_postexPipeline();
   const total=postexOrders.length||1;
-  const byKind=k=>_POSTEX_PIPELINE.filter(s=>s.kind===k).reduce((a,s)=>a+counts[s.key],0);
-  const inFlight=_POSTEX_FLIGHT_KINDS.reduce((a,k)=>a+byKind(k),0);
-  const codFlight=_POSTEX_PIPELINE.filter(s=>_POSTEX_FLIGHT_KINDS.includes(s.kind)).reduce((a,s)=>a+cod[s.key],0);
+  const byKind=k=>PS_STAGES.filter(s=>s.kind===k).reduce((a,s)=>a+counts[s.key],0);
+  const inFlight=PS_FLIGHT_KINDS.reduce((a,k)=>a+byKind(k),0);
+  const codFlight=PS_STAGES.filter(s=>PS_FLIGHT_KINDS.includes(s.kind)).reduce((a,s)=>a+cod[s.key],0);
   const delivered=byKind('delivered'),returned=byKind('rto'),cancelled=byKind('cancelled');
 
   const mode=_postexPipeMode;
-  const stages=_POSTEX_PIPELINE.filter(s=>counts[s.key]>0&&(mode==='all'||_POSTEX_FLIGHT_KINDS.includes(s.kind)));
+  const stages=PS_STAGES.filter(s=>counts[s.key]>0&&(mode==='all'||PS_FLIGHT_KINDS.includes(s.kind)));
   const maxV=Math.max(1,...stages.map(s=>counts[s.key]));
   const rows=stages.map(s=>{
     const v=counts[s.key],pct=total?Math.round(100*v/total):0;
-    const term=!_POSTEX_FLIGHT_KINDS.includes(s.kind);
+    const term=!PS_FLIGHT_KINDS.includes(s.kind);
     return `<div style="display:flex;align-items:center;gap:9px;margin-bottom:9px">
-        <div style="width:104px;flex-shrink:0;font-size:13.5px;font-weight:600;line-height:1.2">${s.label}${term?'':' <span style="color:var(--muted);font-weight:400">•</span>'}</div>
+        <div style="width:104px;flex-shrink:0;font-size:13.5px;font-weight:600;line-height:1.2">${_postexLabel(s)}${term?'':' <span style="color:var(--muted);font-weight:400">•</span>'}</div>
         <div style="flex:1;min-width:0;background:var(--soft);border-radius:6px;height:22px;overflow:hidden">
-          <div style="width:${Math.max(2,100*v/maxV).toFixed(1)}%;background:${s.color};height:100%;border-radius:6px"></div>
+          <div style="width:${Math.max(2,100*v/maxV).toFixed(1)}%;background:${_POSTEX_COLORS[s.key]};height:100%;border-radius:6px"></div>
         </div>
         <div style="width:88px;flex-shrink:0;text-align:right;font-size:13.5px"><b>${_fnum(v)}</b> <span style="color:var(--muted)">${pct}%</span></div>
       </div>`;
@@ -1146,14 +1127,13 @@ function _renderPostexPipeline(){
 
   // Transparency: the exact raw PostEx status strings and where each one maps.
   const raw={};
-  for(const o of postexOrders){const k=o.status||'(blank)';raw[k]=(raw[k]||0)+1;}
-  const rawRows=Object.entries(raw).sort((a,b)=>b[1]-a[1]).map(([k,v])=>{
-    const st=_POSTEX_PIPELINE.find(x=>x.match(String(k).toLowerCase()));
-    const label=st?st.label:'<span style="color:var(--accent-warning)">In transit (fallback)</span>';
+  for(const o of postexOrders){const k=o.status||'(blank)';const e=raw[k]||(raw[k]={n:0,stages:{}});e.n++;e.stages[psStage(o)]=1;}
+  const rawRows=Object.entries(raw).sort((a,b)=>b[1].n-a[1].n).map(([k,e])=>{
+    const labels=Object.keys(e.stages).map(sk=>sk==='unknown'?'<span style="color:var(--accent-warning)">Unknown</span>':_postexLabel(psStageInfo(sk))).join(' / ');
     return `<tr style="border-bottom:1px solid var(--border);font-size:13.5px">
         <td style="padding:5px 6px">${_fulfillEsc(k)}</td>
-        <td style="padding:5px 6px;color:var(--muted)">→ ${label}</td>
-        <td style="padding:5px 6px;text-align:right;font-weight:600">${_fnum(v)}</td></tr>`;
+        <td style="padding:5px 6px;color:var(--muted)">→ ${labels}</td>
+        <td style="padding:5px 6px;text-align:right;font-weight:600">${_fnum(e.n)}</td></tr>`;
   }).join('');
 
   return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px">
@@ -1179,7 +1159,7 @@ function _renderPostexPipeline(){
         <thead><tr style="text-align:left"><th style="padding:5px 6px;font-size:12px;color:var(--muted)">PostEx status</th><th style="padding:5px 6px;font-size:12px;color:var(--muted)">Mapped stage</th><th style="padding:5px 6px;font-size:12px;color:var(--muted);text-align:right">Count</th></tr></thead>
         <tbody>${rawRows}</tbody>
       </table></div>
-      <div style="font-size:12px;color:var(--muted);margin-top:6px">Any "In transit (fallback)" row is a status with no specific stage matcher — tell me and I'll add it.</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:6px">Any "Unknown" row is a status js/parcel-stage.js does not recognise — tell me and I'll add it. The stage also reads the PostEx category, so one status can map to two stages.</div>
     </details>`;
 }
 

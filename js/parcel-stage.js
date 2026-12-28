@@ -6,9 +6,8 @@
      1. a terminal STATUS (delivered / return / out for return / cancelled / expired) wins;
      2. else a terminal statusCategory (delivered / returned / cancelled) wins over a still-moving status: a delivered parcel never shows late;
      3. else the in-flight status; 4. else the category (pending, in_transit); 5. else 'unknown'.
-   The three adapters below are NOT derived from psStage. They reproduce the three older mappings exactly (the three disagree with each other),
-   so callers can be swapped with zero behaviour change first and moved to psStage deliberately later. DELETE the adapters (and their tests) once
-   js/fulfillment.js (_POSTEX_PIPELINE), js/order-lookup.js (olkPostexStage) and js/project-denim.js (pdPxBucket) call psStage. */
+   Callers: js/fulfillment.js (PostEx tab) and js/order-lookup.js use psStage / PS_STAGES. psToPdBucket below is a faithful copy of the Project Denim
+   mapping (pdPxBucket) kept until that paused module moves onto psStage. */
 
 const PS_STAGES=Object.freeze([
   Object.freeze({key:'unbooked',        label:'Not booked',       kind:'pre'}),
@@ -59,47 +58,7 @@ function psStage(parcel){
   return'unknown';
 }
 
-/* ---- adapter 1: the old olkPostexStage (js/order-lookup.js): the label order-lookup shows. Same input (a postex_orders document), same output. ---- */
-function psToOlkLabel(x){
-  x = x || {};
-  const cat = String(x.statusCategory || '').toLowerCase();
-  const st = String(x.status || '').toLowerCase();
-  if (cat === 'cancelled') return 'Cancelled';
-  if (cat === 'delivered') return 'Delivered';
-  if (cat === 'returned') return 'Returned';
-  if (cat === 'pending' || /unbooked/.test(st)) return 'Not booked';
-  if (/out for delivery/.test(st)) return 'Out for delivery';
-  if (/en-?route|warehouse|attempt|under review|transit|arriv|dispatch|transfer|in stock|verif/.test(st)) return 'In transit';
-  if (x.orderPickupDate || /pick/.test(st)) {
-    if (cat === 'in_transit' && st && !/pick|book/.test(st)) return 'In transit';
-    return 'Picked up';
-  }
-  return x.transactionDate || cat === 'in_transit' ? 'Booked' : 'Not booked';
-}
-
-/* ---- adapter 2: the old _POSTEX_PIPELINE / _postexStageFor (js/fulfillment.js): the pipeline key. Keys: unbooked booked warehouse transit ofd attempted delivered ofr returned cancelled. ---- */
-const _PS_PIPE=[
-  ['unbooked', s=>s.includes('unbooked')],
-  ['booked',   s=>s.includes('booked')&&!s.includes('un')],
-  ['warehouse',s=>s.includes('warehouse')||s.includes('picked')],
-  ['transit',  s=>s.includes('transit')||s.includes('route')||s.includes('arrived')||s.includes('on the way')||s.includes('dispatch')],
-  ['ofd',      s=>s.includes('out for delivery')],
-  ['attempted',s=>s.includes('attempt')||s.includes('under review')],
-  ['delivered',s=>s.includes('delivered')],
-  ['ofr',      s=>s.includes('out for return')],
-  ['returned', s=>s.includes('return')&&!s.includes('out for')],
-  ['cancelled',s=>s.includes('cancel')||s.includes('expired')||s.includes('un-assigned')||s.includes('unassigned')]
-];
-function psToPipelineKey(o){
-  o=o||{};
-  const raw=String(o.status||'').toLowerCase();
-  const hit=_PS_PIPE.find(x=>x[1](raw));
-  if(hit)return hit[0];
-  const cat=o.statusCategory;
-  return cat==='pending'?'unbooked':cat==='in_transit'?'transit':cat==='delivered'?'delivered':cat==='returned'?'returned':cat==='cancelled'?'cancelled':'transit';
-}
-
-/* ---- adapter 3: the old pdPxBucket + PD_PX_MAP (js/project-denim.js): the Project Denim bucket. Input is the RAW STATUS TEXT (not the document), as before.
+/* ---- the old pdPxBucket + PD_PX_MAP (js/project-denim.js): the Project Denim bucket (Project Denim is paused, so this copy stays; delete it when project-denim.js calls psStage). Input is the RAW STATUS TEXT (not the document), as before.
    Buckets: dispatched out delivered returned other unmapped. ---- */
 const _PS_PD_MAP={
   'booked':'dispatched','picked':'dispatched','transferred':'dispatched','in stock':'dispatched','warehouse':'dispatched','attempted':'dispatched','under verification':'dispatched','delivery under review':'dispatched',
@@ -114,4 +73,4 @@ function psToPdBucket(raw){
   return Object.prototype.hasOwnProperty.call(_PS_PD_MAP,k)?_PS_PD_MAP[k]:'unmapped';
 }
 
-if(typeof module!=='undefined'&&module.exports)module.exports={PS_STAGES,PS_KINDS,PS_FLIGHT_KINDS,psStage,psStageInfo,psIsFinalKind,psToOlkLabel,psToPdBucket,psToPipelineKey};
+if(typeof module!=='undefined'&&module.exports)module.exports={PS_STAGES,PS_KINDS,PS_FLIGHT_KINDS,psStage,psStageInfo,psIsFinalKind,psToPdBucket};
