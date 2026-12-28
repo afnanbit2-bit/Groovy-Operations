@@ -12,8 +12,8 @@ let chromium; try { chromium = createRequire(import.meta.url)('playwright').chro
 const BASE = `http://localhost:${PORTS.web}`;
 const APP = ['dashboard', 'po-registry', 'store-dashboard', 'gatepass', 'ma-overview', 'ma-money', 'ma-out', 'ma-parties', 'ma-ledger', 'ma-close', 'qc-dept', 'qc-disposition', 'bstock', 'packing',
   'mkt-creators', 'mkt-dispatches', 'mkt-paid-pr', 'mkt-reports', 'hrm-employees', 'attendance', 'hrm-payroll', 'hrm-leave', 'hrm-exits', 'hrm-advances', 'hrm-loans', 'hrm-policy'];
-const PORTAL = ['home', 'my-profile', 'my-team', 'signup-requests', 'leave', 'leave-self', 'att-requests', 'shift-requests', 'payslips', 'advances', 'kiosk-requests', 'announcements', 'notifications', 'attendance', 'checkins',
-  'shift-timings', 'holidays', 'overtime', 'reports', 'openings', 'candidates', 'interviews', 'onboarding', 'employees', 'departments', 'exits', 'loans', 'piece-rates', 'policy', 'policy-log', 'payroll'];
+const PORTAL = (arg('routes') ? arg('routes').split(',') : ['home', 'my-profile', 'my-team', 'signup-requests', 'leave', 'leave-self', 'att-requests', 'shift-requests', 'payslips', 'advances', 'kiosk-requests', 'announcements', 'notifications', 'attendance', 'checkins',
+  'shift-timings', 'holidays', 'overtime', 'reports', 'openings', 'candidates', 'interviews', 'onboarding', 'employees', 'departments', 'exits', 'loans', 'piece-rates', 'policy', 'policy-log', 'payroll']);
 const BAD = /No [a-z ]{3,30} (yet|here)|Nothing (here|to show|yet|in this tab)|Nobody|not switched on|Missing or insufficient|needs rules|could not be read|did not load|is for Afnan and Ammar|nothing to show|No data|Not found|denied|went wrong/i;
 
 const b = await chromium.launch();
@@ -34,7 +34,7 @@ const report = async (kind, name, shotName) => {
   rows.push({ kind, name, chars: t.length, flag: bad, head: t.slice(0, 90) });
   if (shots) await p.screenshot({ path: `${shots}${shotName}.png` });
 };
-if (only !== 'portal') for (const id of APP) { errs.length = 0; await p.evaluate(i => window.showPage(i), id); await report('app', id, 'app-' + id); if (errs.length) rows[rows.length - 1].err = errs[0]; }
+if (only !== 'portal' && !arg('routes')) for (const id of APP) { errs.length = 0; await p.evaluate(i => window.showPage(i), id); await report('app', id, 'app-' + id); if (errs.length) rows[rows.length - 1].err = errs[0]; }
 if (only !== 'app') {
   await p.goto(BASE + '/hrm/'); await p.waitForTimeout(5000);
   for (const r of PORTAL) { errs.length = 0; await p.goto(`${BASE}/hrm/${r}`); await report('portal', r, 'hrm-' + r); if (errs.length) rows[rows.length - 1].err = errs[0]; }

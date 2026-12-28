@@ -10,7 +10,7 @@ never contact Google). Built Dec 2026 on branch `claude/project-thread-u3oyus`.
 npm run testcopy          # same as: node tools/testcopy/start.mjs
 ```
 
-Flags: `--no-seed` (empty emulators), `--no-web`, `--no-functions`, `--no-portal`, `--hrm-db` (turn the HRM second database ON in the app
+Flags: `--no-seed` (empty emulators), `--no-web`, `--no-functions`, `--no-portal`, `--rules=repo` (load the repo's rules files instead of the live text), `--hrm-db` (turn the HRM second database ON in the app
 and the functions, see below). First run installs `firebase-tools` and `firebase-admin` into `tools/testcopy/node_modules`
 (gitignored, never part of the Netlify build) and downloads the emulator jars; needs Java and Node 22. Start takes about 20 s
 once installed. Ctrl-C stops everything it started. Logs: `tools/testcopy/.run/emulators.log`.
@@ -52,14 +52,29 @@ QC `haris`; workers `abbas`, `waqas`, `asghar`, `zohaib`; CSR lead `sami`; and s
 `imran.t` is a signed-up-style employee (claims `role`, `empId`, `k40`) for the HRM portal and act-as. The external Denim
 logins (real addresses) are **not** created.
 
-## The seed (`seed.mjs`)
+## The seed (`seed.mjs` plus `seed-ma|qc|mkt|hrm.mjs`)
 
-Deterministic and invented, anchored to today (or `TESTCOPY_SEED_DATE=YYYY-MM-DD`): 10 employees (round pay figures, fake phone/CNIC) with
-`staff_directory`, one draft and one paid payslip each, a payroll run, a loan, advance/loan/leave requests, HRM policy; 5 POs
-(one complete, four in production, spread over stages), 4 articles with Shopify-like products/orders/line items/inventory
-snapshots, store items, a fabric receipt with rolls, 3 gate passes, counters, user profiles, a bell notice. The HRM
-collections are written to **both** databases, so the app works with the flag off (as live today) or on.
-`node tools/testcopy/seed.mjs` clears and re-seeds a running emulator set.
+Deterministic and invented, anchored to today (or `TESTCOPY_SEED_DATE=YYYY-MM-DD`). Base: 10 employees (round pay figures, fake phone/CNIC) with
+`staff_directory`, payslips, a payroll run, loans, requests, 5 classic POs, 4 articles with Shopify-like products/orders/inventory snapshots, store
+items, a fabric receipt, 3 gate passes, user profiles. Depth added Dec 2026 (each builder returns plain collections, `addDepth` in `seed.mjs` merges them):
+
+* **Master Accounts** (`seed-ma.mjs`): 8 parties, 4 items, 3 commitments, 20 journals (opening balance, capital, drawing, money in/out), 2 transfers,
+  1 count, a typed TCS statement and its collection, counters, 25 audit rows. The documents are built by the app's OWN `maBuildDoc`
+  (`js/ma-core.js` loaded read-only in a `vm` sandbox), so the shape cannot drift. Dates are relative to the seed day, books go live 1 Oct 2026.
+* **QC** (`seed-qc.mjs`): three flow:2 POs at QC (PO-130 to receive, PO-131 receiving with 2 lots, PO-132 closed) with `po_qc_recon` / `po_qc_lots`;
+  classic Disposition data on PO-124 (`packingReceipts`, `qcDispositions`), `bstock_items`, `bstock_cartons`. Not seeded: `po_qc_entries`.
+* **Marketing** (`seed-mkt.mjs`): 5 creators (+ handle locks), 4 dispatches, 3 Paid PR requests, 1 code. Not seeded: `scoring_config` (app defaults).
+* **HRM portal** (`seed-hrm.mjs`): the portal's own invented dev fixtures (`hrm-portal/src/data/devFixtures.ts`, dumped by
+  `node tools/testcopy/gen-hrm-fixtures.mjs` to `seed-data/hrm-fixtures.json`, anchored at 2026-12-28) are mapped onto the ten employees and moved to the
+  seed day: leave, advances, attendance/kiosk/shift requests, announcements, overtime approvals, corrections, 7 job openings with candidates, interviews and
+  onboarding, an open and a closed exit, pay rates, loan limits, unpaid November payslips (so Payroll has people due), sign-up requests, departments,
+  policy log. **Every switch is on:** `hrm_policies/main` gets `leaveActive, leaveAutoDeduct, exitActive, overtimeActive, shiftTemplatesActive,
+  lateCutoffActive, deductionCapOn` = true (plus leave days and exit notice days), the worker copies `hrm_policy_public/leave` and `hrm_public/*`;
+  the portal is BUILT with every `VITE_*` switch `on` (`portal.mjs`; Piece Rates is the only one off by default). Server switches: `HRM_ACCESS=all`,
+  `SIGNUP_ENABLED=1`; the write switches that default off on Netlify (`DENIM_LEDGER_WRITE`, `POSTEX_RECONCILE_WRITE`) stay off (Denim paused, couriers stubbed).
+
+`node tools/testcopy/seed.mjs` clears and re-seeds a running emulator set. `node tools/testcopy/pages.mjs [--shots=DIR/] [--only=app|portal] [--routes=a,b]`
+opens the app pages and every portal route as the owner in Chromium and prints chars rendered plus empty/error hints.
 
 ## Running rules tests against it
 
@@ -124,9 +139,10 @@ Node 22, Java and the one-time `npm install` of `firebase-tools` (to the registr
 
 ## Honest limits (read these)
 
-* HRM portal features that the portal itself hides behind policy flags ("Leave is not switched on", "Announcements are not
-  switched on on the server yet") stay hidden: the seed's `hrm_policies/main` does not switch them on. A worker session shows
-  "Your login cannot read loans yet. Rules need publishing" because the CURRENT repo rules say so.
+* The portal's policy-flag features are switched on in the seed (see above). A worker session may still show "Your login cannot read loans yet"
+  where the LIVE rules (loaded by default) really say so. The owner's own "Payslips" page says "not linked to an employee" (the owner has no employee record).
+* Still thin: Overtime shows an empty approval queue (the dev feed computes none from the seeded punches), Store Dashboard has no store transactions,
+  the home Courier Performance card has no PostEx days, Denim is empty (paused), `po_qc_entries` and `scoring_config` are not seeded.
 * Shopify, couriers, Instagram, Cloudinary pictures (the app shows broken images; the seed has no picture URLs), the K40
   device, push notifications and email are not there. The seed has no Shopify-synced customer data beyond a few invented orders.
 * The seed is wide, not deep: the main screens render, many rarely used collections (Master Accounts, QC lots, marketing, Denim)
