@@ -142,7 +142,9 @@ module.exports=async function(){
 
   s.section('Who, and no writes');
   const see=u=>app({session:{u,role:'owner',title:'x'}}).run('plibCanSee()');
-  eq(['afnan','ammar','mustafa','uzaib','raees'].map(see),[true,true,true,false,true],'the three, and Raees for the trims');
+  eq(['afnan','ammar','mustafa','uzaib','raees','claude'].map(see),[true,true,true,false,true,true],'the three, Raees for the trims, and the test login to look');
+  const can=(u,f)=>app({session:{u,role:'owner',title:'x'}}).run(f+'()');
+  eq(['claude','raees','afnan'].map(u=>[can(u,'plibCanEdit'),can(u,'plibCanTrim')]),[[false,false],[false,true],[true,true]],'the test login cannot change anything, not even trims');
   B=app({session:{u:'uzaib',role:'worker',title:'x'}});B.run("(m=>{plibRenderPage(m);globalThis.__m=m.innerHTML})({})");ok(/is for Afnan, Ammar and Mustafa/.test(B.ctx.__m)&&!B.reads.length,'anyone else gets a line, and nothing is read');
   eq([A.tx.length+A.state.writes.length,A.state.activity.length,A.state.fetches.length],[0,0,0],'nothing is written or logged');
   const src=require('fs').readFileSync(__dirname+'/../js/product-library.js','utf8');

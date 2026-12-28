@@ -127,7 +127,7 @@ function _plibKeep(){if(window.siCache&&!window.__gvSignOutStarted)window.siCach
 async function _plibWrite(jobs,quiet){
   const keys=jobs.map(j=>j.key||j.code||'new'),at=new Date().toISOString(),by=session.u;let out;
   const only=j=>j.want&&j.want.trims&&!j.make&&!j.approve&&Object.keys(j.want).length===1;   // nothing but trims
-  if(!plibCanEdit()&&!(plibCanSee()&&jobs.every(only)))return{err:'Only Afnan, Ammar and Mustafa can change products.'};
+  if(!plibCanEdit()&&!(plibCanTrim()&&jobs.every(only)))return{err:'Only Afnan, Ammar and Mustafa can change products.'};
   if(keys.some(k=>_plibBusy.has(k)))return{err:'It is already being saved.'};
   if(navigator.onLine===false)return{err:'No connection. Nothing was saved. Your changes are kept here.'};
   keys.forEach(k=>_plibBusy.add(k));if(!quiet)_plibPaint();
@@ -224,7 +224,7 @@ function _plibSpread(it,d){
 /* Save one product, whatever is still missing on it. all: its shared details also on the other colours, in the same transaction. other: the trims of another product under this code
    may be taken over. skip: {field: why} the person chose to leave out. A field that is wrong or left out stays typed and comes back in `left`; the others are saved. Anything but ok leaves the draft as it was. */
 async function plibSave(code,approve,all,other,skip,quiet){
-  const it=_plibModel().by.get(code),typed=_plibDrafts()[code]||{},left=it?Object.assign({},skip,_plibWrong(it,typed)):{},d=Object.fromEntries(Object.entries(typed).filter(([f])=>!left[f])),bad=!plibCanSee()?'Only Afnan, Ammar and Mustafa can change products.':!it?'This product is not in the list.':!approve&&typed.trims&&Object.keys(typed).length===1?_plibTrimStop(it):_plibNoEdit(it)||(approve&&!_plibD.shop?'The Shopify copy has not loaded, so it is not known what is missing. Press Refresh first.':'');
+  const it=_plibModel().by.get(code),typed=_plibDrafts()[code]||{},left=it?Object.assign({},skip,_plibWrong(it,typed)):{},d=Object.fromEntries(Object.entries(typed).filter(([f])=>!left[f])),bad=!plibCanTrim()?'Only Afnan, Ammar and Mustafa can change products.':!it?'This product is not in the list.':!approve&&typed.trims&&Object.keys(typed).length===1?_plibTrimStop(it):_plibNoEdit(it)||(approve&&!_plibD.shop?'The Shopify copy has not loaded, so it is not known what is missing. Press Refresh first.':'');
   if(bad)return{err:bad};
   const view=_plibView(it),want={};
   Object.keys(d).forEach(f=>{want[f]=[d[f].b,_plibClean(f,d[f].v)];});

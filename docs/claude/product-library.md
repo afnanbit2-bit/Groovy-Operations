@@ -144,6 +144,7 @@ One record in `trim_templates` for each product code, shared with the Store and 
 - A list whose `productName` is another product (`it.trimsOther`) is shown with that name and changed only after a yes.
 - A line needs a store item, an amount and a price. A size with another item needs its price too. The price comes filled in with the last one typed for that item.
 - Raees changes trims and nothing else. The code refuses the rest (`_plibWrite`), and so do the rules: `articles`, `tac_categories` and `settings` are not his to write.
+- The Claude test login (`claude`, role qa) can open the Product Library to look (`_PLIB_LOOKERS`, `plibCanSee`), nothing more: `plibCanEdit` and `plibCanTrim` stay false, so every write is refused in the code, and the rules already refuse QA writes. No rules change was needed: `articles`, `shopify_articles`, `trim_templates`, `products` all carry `isQaRead()`.
 
 **What a PO needs (`trimNeed(items, po)` in js/trims.js, pure)**
 - Lines without `bySize`: amount x quantity, rounded up, one answer for each line, as before. tests/trims.test.js runs the store functions from before (tests/fixtures/store-before-trim-sizes.js) beside the present ones.

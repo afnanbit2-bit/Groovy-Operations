@@ -5,7 +5,7 @@
    trims, and the small page Raees sees, in js/product-library-trims.js.
    Links: #library[?filters], #library/{new,approve,missing[/what],fill/what,web[/Category[/Sub-category]][?by=tag],trims[/ITEM],seasons,tags[/list or /load],time,changes}, #library/p/CODE[/SIZE or /a group of _PLIB_GRP].
    Few reads: the last copy is kept on the device (js/si-cache.js, cleared at sign-out); see _plibLoad and docs/claude/product-library.md. */
-const _PLIB_USERS=['afnan','ammar','mustafa'],_PLIB_TRIMMERS=['raees'];   // the second list sees and changes trims only
+const _PLIB_USERS=['afnan','ammar','mustafa'],_PLIB_TRIMMERS=['raees'],_PLIB_LOOKERS=['claude'];   // the second list sees and changes trims only; the third (the test login) only looks
 const _PLIB_FULL_MS=12*3600000,_PLIB_CHECK_MS=5*60000,_PLIB_OVERLAP_MS=10*60000,_PLIB_PAGE=48;
 const _PLIB_OLD='Not made here';   // jeans, jorts and waist sizes: old stock that is still on Shopify
 // Category > sub-category > styles. The names are also what is saved (group, kind, style).
@@ -83,7 +83,8 @@ let _plibRun=null,_plibRan=0,_plibCopy=null,_plibM=null,_plibMKey=[];
 
 /* ── small helpers ── */
 function plibCanEdit(){return typeof session!=='undefined'&&!!session&&_PLIB_USERS.includes(session.u);}
-function plibCanSee(){return plibCanEdit()||typeof session!=='undefined'&&!!session&&_PLIB_TRIMMERS.includes(session.u);}
+function plibCanTrim(){return plibCanEdit()||typeof session!=='undefined'&&!!session&&_PLIB_TRIMMERS.includes(session.u);}
+function plibCanSee(){return plibCanTrim()||typeof session!=='undefined'&&!!session&&_PLIB_LOOKERS.includes(session.u);}
 const _plibOwner=()=>!!session&&(session.u==='afnan'||session.u==='ammar');   // they change the lists and load tags
 const _plibEsc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const _plibNum=n=>n==null?'Not known':Number(n).toLocaleString('en-US');
