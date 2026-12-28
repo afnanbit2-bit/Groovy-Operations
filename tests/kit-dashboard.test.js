@@ -92,6 +92,12 @@ module.exports = async function () {
     s.eq('a waiting count is tone wait, zero is none', [rr[1].tone, rr[2].tone], ['wait', 'none']);
     s.eq('truncated loans', rr[4].text, '2+');
     s.eq('waiting total ignores hiring and unavailable', L.waitingTotal(rr), 3 + 0 + 1 + 2);
+    { const m2 = { loans: { advances: { count: 1 }, loans: { count: 2 }, loanRequests: { count: 4 } } }; const r2 = L.requestRows(m2);
+      s.eq('two loan queues, two keys, two labels, counted apart', r2.map(r => [r.key, r.label, r.n]), [['advances', 'Advances', 1], ['loans', 'Loans waiting for approval', 2], ['loanRequests', 'Loan requests from workers', 4]]);
+      s.eq('the waiting total adds each queue once', L.waitingTotal(r2), 7);
+      s.eq('loans unavailable: both loan queues are unavailable, not zero', L.requestRows({ loans: { unavailable: true } }).map(r => [r.key, r.state]), [['advances', 'unavailable'], ['loans', 'unavailable'], ['loanRequests', 'unavailable']]);
+      s.eq('an older response without loanRequests draws no request row (never a made-up zero)', L.requestRows({ loans: { advances: { count: 1 }, loans: { count: 2 } } }).map(r => r.key), ['advances', 'loans']);
+      s.eq('Approve needs type loan: a loanRequest row with an approve object is not approvable', [L.canApprove({ type: 'loanRequest', approve: { loanId: 'a', amount: 5, version: 'v' } }), L.canApprove({ type: 'loan', approve: { loanId: 'a', amount: 5, version: 'v' } })], [false, true]); }
     s.eq('no loans block: no loan rows', L.requestRows({ requests: { leave: { count: 1 } } }).map(r => r.key), ['leave']);
     s.eq('requests unavailable as a whole', L.requestRows({ requests: { unavailable: true } }).map(r => r.state), ['unavailable', 'unavailable', 'unavailable']);
     s.eq('nothing at all', L.requestRows({}), []); }

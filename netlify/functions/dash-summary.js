@@ -16,6 +16,7 @@ const scopeLib = require('../lib/dash-scope.js');
 const { hrmFirestore } = require('../lib/hrm-firestore.js');
 const tiles = require('../lib/dash-tiles.js');
 const ext = require('../lib/dash-ext.js');
+const { loanApproveCommand } = require('../lib/cmd-loan-approve.js');
 
 const RTDB_URL = 'https://groovy-gatepass-default-rtdb.firebaseio.com';   // same instance as netlify/functions/iclock.js
 const TTL_MS = 2 * 60 * 1000;
@@ -167,13 +168,15 @@ async function waiting(hdb, coll, status, scope, employees, ownId, ownEmp) {
     return { res: snap.docs.length >= lim ? { count: n, truncated: true } : { count: n }, rows };
   } catch (_) { return { res: { unavailable: true }, rows: [] }; }
 }
-// The loans count of two sources: one source that cannot be read leaves the other's number (never a made-up zero); both unreadable stays unavailable.
-function addCounts(a, b) {
-  if (a.unavailable) return b.unavailable ? { unavailable: true } : b;
-  if (b.unavailable) return a;
-  const out = { count: a.count + b.count };
-  if (a.truncated || b.truncated) out.truncated = true;
-  return out;
+// Would the command `loan.approve` accept this caller? It reads `staff_roles/{uid}` in the default database and asks its own authorize() (policy:
+// role owner or hr_approver, status active, not disabled). The dashboard's own loan-permitted set (owners plus Mustafa by email) is wider, so `approve` is
+// attached only when this is true. A missing or unreadable document, or any error, is false (fail closed).
+async function commandAllows(admin, uid) {
+  try {
+    if (typeof uid !== 'string' || !uid) return false;
+    const snap = await admin.firestore().collection('staff_roles').doc(uid).get();
+    return !!(snap && snap.exists) && loanApproveCommand(null).authorize(snap.data()) === null;
+  } catch (_) { return false; }
 }
 async function plainCount(hdb, coll, status) {
   try {
@@ -323,7 +326,7 @@ function requestItemsOf(sources, scope, employees, approvers, nowMs, approveOk) 
       return scope.kind === 'all' ? { name: x.r.employeeName, department: '' } : null;   // a person nobody can place goes to the owner only
     };
     const place = (list) => list.map((x) => { const e = known(x); return e ? { id: x.id, r: x.r, emp: e, src: x.src } : null; }).filter(Boolean);
-    add('advance', place(sources.advance)); add('loan', place(sources.loan));
+    add('advance', place(sources.advance)); add('loan', place(sources.loan)); add('loanRequest', place(sources.loanRequest || []));
   }
   return ext.requestList(items, REQ_ITEM_LIMIT);
 }
@@ -350,7 +353,7 @@ async function build(admin, ctx) {
   raw.attendance = att;
   raw.requests = { attendance: ra.res, shift: rs.res, leave: rl.res };
   raw.announcements = ann;
-  const sources = { attendance: ra.rows, shift: rs.rows, leave: rl.rows, advance: [], loan: [] };
+  const sources = { attendance: ra.rows, shift: rs.rows, leave: rl.rows, advance: [], loan: [], loanRequest: [] };
   const wide = scope.kind === 'all' || scope.kind === 'ops';
   const extra = {};
   const un = unavailableFor(scope, dept);
@@ -364,10 +367,13 @@ async function build(admin, ctx) {
     if (tr.attendance14) { extra.attendance14 = tr.attendance14; extra.late14 = tr.late14; }
     else extra.unavailable = Object.assign({}, extra.unavailable, { attendance14: tr.why, late14: tr.why });
     if (scope.canSeeLoans) {
-      // Loans waiting = a worker's request (`loan_requests`) plus a pending loan of the HR pages (`loans`, the collection the command `loan.approve` decides).
-      const [adv, loans, plain] = await Promise.all([plainCount(hdb, 'advance_requests', 'pending'), plainCount(hdb, 'loan_requests', 'pending'), plainCount(hdb, 'loans', 'pending')]);
-      raw.loans = { advances: adv.res, loans: addCounts(loans.res, plain.res) };
-      sources.advance = adv.rows; sources.loan = loans.rows.concat(plain.rows.map((x) => Object.assign({ src: 'loans' }, x)));
+      // Two queues, counted and listed apart: `loans` = pending loan documents (what the command `loan.approve` decides), `loanRequests` = a worker's own
+      // `loan_requests` document. A request a pending loan already stands for is dropped (ext.loanRequestsLeft), so one ask is never in both.
+      const [adv, reqs, plain] = await Promise.all([plainCount(hdb, 'advance_requests', 'pending'), plainCount(hdb, 'loan_requests', 'pending'), plainCount(hdb, 'loans', 'pending')]);
+      const kept = ext.loanRequestsLeft(reqs.rows, plain.rows);
+      const reqRes = reqs.res.unavailable ? reqs.res : (reqs.res.truncated ? { count: kept.length, truncated: true } : { count: kept.length });
+      raw.loans = { advances: adv.res, loans: plain.res, loanRequests: reqRes };
+      sources.advance = adv.rows; sources.loan = plain.rows.map((x) => Object.assign({ src: 'loans' }, x)); sources.loanRequest = kept;
     }
     if (scope.canSeePayroll) raw.payroll = { unavailable: true };   // amounts are not read in phase 1
   }
@@ -449,7 +455,9 @@ const handler = async function (event) {
       scope = scopeLib.decideScope({ email, tier, department: dept, empId: emp ? emp.id : '', employees, isOwner: owner, isOm: scopeLib.isOmEmail(email) });
       if (scope.kind !== 'all' && scope.kind !== 'ops' && scope.kind !== 'dept') employees = {};
     }
-    const body = await build(admin, { scope, emp, employees, day, dept, nowMs, approveOk: !preview && !acting });
+    // approveOk: a real (not previewing, not acting) caller who may see loans AND whom the command itself would accept.
+    const approveOk = !preview && !acting && scope.canSeeLoans === true && await commandAllows(admin, t.uid);
+    const body = await build(admin, { scope, emp, employees, day, dept, nowMs, approveOk });
     if (cache.size >= CACHE_MAX) {
       for (const [k, v] of cache) if (nowMs - v.at >= TTL_MS) cache.delete(k);
       if (cache.size >= CACHE_MAX) cache.clear();

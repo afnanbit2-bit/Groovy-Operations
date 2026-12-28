@@ -74,6 +74,7 @@ Kept up to date by Ammar's Claude. Marks: **Decided** (by whom, when), **Positio
 - Branches: `claude/kit-foundations-k7q2` (screens), plus separate branches for the QC rights, payroll check, hiring approval, dashboard and stock-report work.
 
 ## Asks
+- Loan queues (Dec 2026): the dashboard now counts and lists `loans` (pending, Approve when allowed) and `loan_requests` (Review only) apart; `approve` only when the caller's `staff_roles` doc passes the command's own check. The request/loan link could not be found in code (hypothesis, rule in docs/claude/dashboard-scope.md): Afnan, please say how a worker's request becomes a loan today.
 - For Afnan: please review the loan Approve wiring (`netlify/lib/dash-ext.js` `loanApprove`, `dash-summary.js`, `ui-kit/src/screens/dashboard/loan-approve.tsx`), especially that pending `loans` documents now count in the dashboard's loans number.
 - For Afnan: please add your plan in `plans/afnan.md` and keep it current.
 - For Afnan: review the payroll check pull request when it is open (HRM code).

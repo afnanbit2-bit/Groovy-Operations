@@ -156,6 +156,16 @@ async function step(name, fn) {
           expect(r.filter(x => !x.approve).every(x => x.review), 'a row has neither');
           expect(!r.some(x => /Decline/.test(x.t)), 'a Decline button is drawn');
         });
+        await step('two labelled queues: "Loans waiting for approval" (Approve when allowed) and "Loan requests from workers" (Review only, never Approve); counted apart', async () => {
+          const g = await page.$$eval('[data-testid=request-items] [data-group]', els => els.map(e => ({ id: e.getAttribute('data-group'), head: (e.firstElementChild.textContent || '').trim(), rows: [...e.querySelectorAll('li')].map(li => ({ approve: !!li.querySelector('[data-testid=approve-btn]'), review: !!li.querySelector('[data-testid=item-review]') })) })));
+          const by = (id) => g.find(x => x.id === id);
+          expect(by('loan') && /^Loans waiting for approval/.test(by('loan').head), 'loan group: ' + JSON.stringify(g.map(x => x.head)));
+          expect(by('loanRequest') && /^Loan requests from workers/.test(by('loanRequest').head), 'request group: ' + JSON.stringify(g.map(x => x.head)));
+          expect(by('loan').rows.some(x => x.approve), 'no Approve in the loans group');
+          expect(by('loanRequest').rows.length >= 1 && by('loanRequest').rows.every(x => !x.approve && x.review), 'a request row has Approve or no Review');
+          const labels = await page.$$eval('[data-testid=request-counts] li', els => els.map(li => (li.textContent || '').trim()));
+          expect(labels.some(t => /^Loans waiting for approval/.test(t)) && labels.some(t => /^Loan requests from workers/.test(t)), 'count rows: ' + JSON.stringify(labels));
+        });
         if (w === 360) await step('360: nothing wider than the screen (idle)', () => noOverflow(page));
         await page.screenshot({ path: path.join(SHOTS, 'loan-approve-idle-' + tag + '.png'), fullPage: true });
         await row(page).locator('[data-testid=approve-btn]').click();

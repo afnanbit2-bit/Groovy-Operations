@@ -132,7 +132,7 @@ async function callKeep(token, query, method) {
   ok('the RTDB read worked through app.database(url).ref().once("value"): all six have punches today: five in, one out', r.body.attendance && r.body.attendance.in === 5 && r.body.attendance.out === 1, J(r.body.attendance && [r.body.attendance.in, r.body.attendance.out, r.body.attendance.notIn]));
   ok('late count from the app rule: the 09:40 arrival is the only one late (nobody on a Sunday)', r.body.attendance.late === (isSunday ? 0 : 1), String(r.body.attendance.late));
   ok('request counts (statuses waiting / pending are the strings the queries use)', r.body.requests.attendance.count === 3 && r.body.requests.leave.count === 2 && r.body.requests.shift.count === 2, J(r.body.requests));
-  ok('advances and loans queue (status "pending"), payroll marked unavailable', r.body.loans.advances.count === 2 && r.body.loans.loans.count === 1 && r.body.payroll.unavailable === true, J([r.body.loans, r.body.payroll]));
+  ok('advances, loans (pending loans documents: none yet) and loan requests (1) counted apart, payroll marked unavailable', r.body.loans.advances.count === 2 && r.body.loans.loans.count === 0 && r.body.loans.loanRequests.count === 1 && r.body.payroll.unavailable === true, J([r.body.loans, r.body.payroll]));
   ok('hiring, holds', r.body.hiring.open === 1 && r.body.tiles.orderHolds.count === 1);
   ok('PO stages by count() queries: cutting 1, final QC 1, embellishments 1, cancelled job not counted', r.body.tiles.poStages.cutting === 1 && r.body.tiles.poStages.finalQc === 1 && r.body.tiles.poStages.embellishments === 1 && r.body.tiles.poStages.embellishmentQc === 0, J(r.body.tiles.poStages));
   ok('courier tile', r.body.tiles.courier.dispatched === 100 && r.body.tiles.courier.returnRatePct === 7 && r.body.tiles.courier.date === yday, J(r.body.tiles.courier));
@@ -256,14 +256,14 @@ async function callKeep(token, query, method) {
   const ew = r.body.ext || {};
   ok('owner: attendance trend has 14 working days, in against expected, from the real RTDB reads', Array.isArray(ew.attendance14) && ew.attendance14.length === 14 && ew.attendance14.slice(0, 13).every((x) => x.in === 3 && x.exp === 8), J(ew.attendance14 || ew.unavailable));
   ok('owner: late trend counts the 10:05 arrivals with the department split', Array.isArray(ew.late14) && ew.late14.length === 14 && ew.late14.some((x) => x.total === 1 && x.split.Cutting === 1) && ew.late14.slice(0, 13).every((x) => x.total <= 1), J(ew.late14 || ew.unavailable));
-  ok('owner: the request list holds every kind, advances and loans included, newest first', ['attendance', 'leave', 'shift', 'advance', 'loan'].every((t) => items(r).some((x) => x.type === t)) && items(r)[0].type === 'shift', items(r).map((x) => x.type).join());
-  ok('owner: no employee id, reason or note in the list; the loan id is a hash', !/E-[A-Z]{2,6}\b|PRIVATE-/.test(J(ew.requestItems)) && items(r).filter((x) => x.type === 'loan').every((x) => /^loan:h[0-9a-f]{12}$/.test(x.id)));
+  ok('owner: the request list holds every kind, advances and loans included, newest first', ['attendance', 'leave', 'shift', 'advance', 'loanRequest'].every((t) => items(r).some((x) => x.type === t)) && items(r)[0].type === 'shift', items(r).map((x) => x.type).join());
+  ok('owner: no employee id, reason or note in the list; the loan id is a hash', !/E-[A-Z]{2,6}\b|PRIVATE-/.test(J(ew.requestItems)) && items(r).filter((x) => x.type === 'loanRequest').every((x) => /^loanRequest:h[0-9a-f]{12}$/.test(x.id)) && items(r).some((x) => x.type === 'loanRequest'));
   ok('owner: each item has the approver line', items(r).every((x) => /^Approver: /.test(x.approver)), J(items(r)[0]));
   ok('owner: QC pass rate says it is not available', !!(ew.unavailable || {}).qcRate && !('qcRate' in ew));
   const dump = (name, rr) => { if (process.env.DASH_DUMP_DIR) require('fs').writeFileSync(path.join(process.env.DASH_DUMP_DIR, name + '.json'), J(rr.body, null, 1)); };
   dump('owner', r);
   r = await call(tok['E-OM']); dump('ops', r);
-  ok('ops: the same wide trend and lists', r.body.scope.kind === 'ops' && Array.isArray(r.body.ext.attendance14) && items(r).some((x) => x.type === 'loan'));
+  ok('ops: the same wide trend and lists', r.body.scope.kind === 'ops' && Array.isArray(r.body.ext.attendance14) && items(r).some((x) => x.type === 'loanRequest'));
   r = await call(tok['E-HEAD']); dump('qc', r);
   ok('QC head: only requests of the department, no advances or loans, no trend, no stock', items(r).length === 4 && items(r).every((x) => x.dept === 'Quality Check' && ['leave', 'attendance', 'shift'].includes(x.type)) && !('attendance14' in r.body.ext) && !('stock' in r.body.ext) && !/Cutting Lead|Fulfilment/.test(J(r.body.ext)), J(items(r)));
   ok('QC head: the QC pass rate and defects say not available', !!r.body.ext.unavailable.qcRate && !!r.body.ext.unavailable.defects);
@@ -276,11 +276,11 @@ async function callKeep(token, query, method) {
   ok('Store head: low and out stock, worst first (store items, the rib and the drawstrings)', Array.isArray(st) && st.length === 5 && st[0].tone === 'bad' && st.some((x) => x.n === 'Rib Black') && !st.some((x) => /White|red/.test(x.n)), J(st));
   r = await call(tok['E-QC2']); dump('staff', r);
   ok('staff: only their own requests (attendance, leave, shift), nothing of a colleague', items(r).length === 3 && items(r).every((x) => x.who === 'Quality Staff') && !/Quality Head|Cutting|PKR|PRIVATE-/.test(J(r.body.ext)), J(items(r)));
-  ok('staff: no trend, no stock, no advance or loan', !['attendance14', 'late14', 'stock'].some((k) => k in r.body.ext) && !items(r).some((x) => x.type === 'advance' || x.type === 'loan'));
+  ok('staff: no trend, no stock, no advance or loan', !['attendance14', 'late14', 'stock'].some((k) => k in r.body.ext) && !items(r).some((x) => x.type === 'advance' || x.type === 'loan' || x.type === 'loanRequest'));
   r = await call(tok['E-HELP']);
   ok('helper: own requests only (none of the QC staff\'s)', items(r).every((x) => x.who === 'Cutting Helper') && !/Quality/.test(J(r.body.ext)), J(items(r)));
   r = await call(tok['E-OWN'], { previewRole: 'staff' });
-  ok('owner previewing staff gets the staff ext shape: no trend, no loans', r.body.scope.template === 'staff' && !('attendance14' in (r.body.ext || {})) && !items(r).some((x) => x.type === 'loan'));
+  ok('owner previewing staff gets the staff ext shape: no trend, no loans', r.body.scope.template === 'staff' && !('attendance14' in (r.body.ext || {})) && !items(r).some((x) => x.type === 'loan' || x.type === 'loanRequest'));
 
   // ── loan Approve: the dashboard's `approve` pair, and the REAL command netlify/functions/cmd-loan-approve.js (CMD_LOAN_APPROVE=live) run against the same emulators ──
   section('loan Approve: approve pair from the dashboard, accepted or refused by the real command (made-up loans and made-up staff_roles)');
@@ -307,6 +307,8 @@ async function callKeep(token, query, method) {
     await fs.collection('staff_roles').doc('U-OWN').set({ status: 'active', username: 'owner.test', displayName: 'Owner Test', role: 'owner' });
     await fs.collection('staff_roles').doc('U-OM').set({ status: 'active', username: 'mustafa', displayName: 'Ops Manager', role: 'manager', roles: ['hr_approver'] });
     for (const id of ['a', 'b', 'c', 'd', 'e']) await fs.collection('loans').doc('loan-' + id).set(Object.assign({ employeeId: 'E-BORR-' + id, employeeName: 'Loan Borrower ' + id.toUpperCase(), requestedBy: 'loan.borrower.' + id }, LN));
+    // a worker's request that is ALREADY a loan: same person, same figure, same months as loan-e. It must be listed once (as the loan), never also as a request.
+    await fs.collection('loan_requests').doc('E-BORR-e').set({ employeeId: 'E-BORR-e', employeeName: 'Loan Borrower E', status: 'pending', principal: 30000, totalMonths: 6, requestedAt: Date.now() - 3600000, reason: 'PRIVATE-REASON-REQ' });
     const approveOf = (rr, id) => items(rr).filter((x) => x.type === 'loan' && x.approve && x.approve.loanId === id).map((x) => x.approve)[0];
     const stored = async (id) => (await fs.collection('loans').doc(id).get()).data();
 
@@ -314,8 +316,9 @@ async function callKeep(token, query, method) {
     const apA = approveOf(r, 'loan-a');
     ok('owner: the loan row carries approve = {loanId, amount, version}; amount is the requested figure, version = loanVersion of the stored loan', !!apA && apA.amount === 30000 && apA.version === loanVersion(await stored('loan-a')), J(apA));
     ok('the row id is still a hash, and no reason or employee id left with approve', items(r).filter((x) => x.approve).every((x) => /^loan:h[0-9a-f]{12}$/.test(x.id)) && !/PRIVATE-REASON-LN|E-BORR-/.test(J(r.body.ext.requestItems)));
-    ok('the legacy-style loan_requests row and the already-active loan carry no approve', items(r).filter((x) => x.type === 'loan' && !x.approve).length >= 1 && !items(r).some((x) => x.approve && x.approve.loanId === 'n2'));
-    ok('loans count = loan_requests (1) + pending loans (5)', r.body.loans.loans.count === 6, J(r.body.loans));
+    ok('the worker\'s request row and the already-active loan carry no approve (an active loan is not listed)', items(r).filter((x) => x.type === 'loanRequest').length === 1 && items(r).filter((x) => x.type === 'loanRequest').every((x) => !x.approve) && !items(r).some((x) => x.approve && x.approve.loanId === 'n2'));
+    ok('TWO counts: loans = 5 pending loans documents, loanRequests = 1 (the request that is already loan-e is not counted twice)', r.body.loans.loans.count === 5 && r.body.loans.loanRequests.count === 1, J(r.body.loans));
+    ok('the converted request appears once: as the loan row, never as a request row; rows match the counts', items(r).filter((x) => x.type === 'loan').length === 5 && items(r).filter((x) => x.type === 'loanRequest').length === 1 && !/PRIVATE-REASON-REQ/.test(r.raw), items(r).map((x) => x.type).join());
 
     // OFF first (nothing changed, nothing read)
     let c = await runCmd(tok['E-OWN'], bodyFor(apA, 'req-offoff'), {});
@@ -362,18 +365,31 @@ async function callKeep(token, query, method) {
     // Mustafa: loan-permitted on the dashboard (email list) AND hr_approver in staff_roles
     r = await call(omTok);
     const apOM = approveOf(r, 'loan-c');
-    ok('Mustafa (dashboard loan-permitted): approve present', !!apOM);
+    ok('Mustafa (loan-permitted by email AND a staff_roles hr_approver document): approve present on the loan rows, none on the request row', !!apOM && items(r).filter((x) => x.type === 'loanRequest').every((x) => !x.approve));
     c = await runCmd(omTok, bodyFor(apOM, 'req-cccc-1'));
     ok('Mustafa with staff_roles hr_approver: the command accepts (200 OK)', c.code === 200 && c.body.outcome === 'OK', J(c));
-    // the sets differ: loan-permitted on the dashboard (email list) but no staff_roles doc -> approve shown, command refuses
+    // the sets differ: loan-permitted on the dashboard (email list) but no staff_roles document -> the command would refuse him, so NO approve is sent
+    const apD = approveOf(await call(tok['E-OWN']), 'loan-d');
     await fs.collection('staff_roles').doc('U-OM').delete();
     r = await call(omTok);
-    const apOM2 = approveOf(r, 'loan-d');
-    ok('Mustafa without a staff_roles doc: the dashboard STILL sends approve (its set is the email list)', !!apOM2);
-    c = await runCmd(omTok, bodyFor(apOM2, 'req-dddd-1'));
-    ok('... and the command refuses him: 403 NOT_ALLOWED (the button would say "You can\'t approve this one")', c.code === 403 && c.body.outcome === 'NOT_ALLOWED' && (await stored('loan-d')).status === 'pending', J(c));
+    ok('Mustafa WITHOUT a staff_roles document: loan rows still listed, NO approve object, no raw loan id', r.code === 200 && items(r).some((x) => x.type === 'loan') && !/"approve":|loan-[a-e]/.test(r.raw), r.raw.slice(0, 100));
+    c = await runCmd(omTok, bodyFor(apD, 'req-dddd-1'));
+    ok('... and the command refuses him anyway: 403 NOT_ALLOWED, the loan stays pending', c.code === 403 && c.body.outcome === 'NOT_ALLOWED' && (await stored('loan-d')).status === 'pending', J(c));
+    await fs.collection('staff_roles').doc('U-OM').set({ status: 'active', username: 'mustafa', displayName: 'Ops Manager', role: 'manager', roles: ['hr_approver'], disabled: true });
+    r = await call(omTok);
+    ok('Mustafa with a DISABLED hr_approver document: NO approve', r.code === 200 && !/"approve":/.test(r.raw));
+    await fs.collection('staff_roles').doc('U-OM').set({ status: 'active', username: 'mustafa', displayName: 'Ops Manager', role: 'manager' });
+    r = await call(omTok);
+    ok('Mustafa with a staff_roles document that has no approving role (manager only): NO approve', r.code === 200 && !/"approve":/.test(r.raw));
+    await fs.collection('staff_roles').doc('U-OM').set({ status: 'active', username: 'mustafa', displayName: 'Ops Manager', role: 'manager', roles: ['hr_approver'] });
+    r = await call(omTok);
+    ok('Mustafa with a staff_roles hr_approver document again: approve is back (loan-d)', !!approveOf(r, 'loan-d'));
+    await fs.collection('staff_roles').doc('U-OWN').delete();
+    r = await call(tok['E-OWN']);
+    ok('an owner whose staff_roles document is missing: loans listed, NO approve (fail closed)', r.code === 200 && items(r).some((x) => x.type === 'loan') && !/"approve":/.test(r.raw));
+    await fs.collection('staff_roles').doc('U-OWN').set({ status: 'active', username: 'owner.test', displayName: 'Owner Test', role: 'owner' });
     // not signed in
-    c = await runCmd('', bodyFor(apOM2, 'req-xxxxxx'));
+    c = await runCmd('', bodyFor(apD, 'req-xxxxxx'));
     ok('no token: 401', c.code === 401);
     ok('no pay, id, bank or internal-note field in the response that carries approve', noPay((await call(tok['E-OWN'])).raw));
   }

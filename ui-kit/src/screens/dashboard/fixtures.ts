@@ -44,8 +44,8 @@ const REQ_ITEMS: NonNullable<Ext['requestItems']> = [
   { id: 'r5', type: 'shift', who: 'Javeria Demo', dept: 'QC', text: 'Swap to the early shift for January', when: '4h ago' },
   { id: 'r6', type: 'shift', who: 'Tehmina Demo', dept: 'Store', text: 'Late shift on delivery days', when: 'Yesterday' },
   { id: 'r7', type: 'advance', who: 'Adeel Demo', dept: 'Stitching', text: 'Advance request, repay over two months', when: 'Yesterday' },
-  { id: 'r9', type: 'loan', who: 'Rahim Demo', dept: 'Stitching', text: 'Loan request of PKR 60,000, 6 months', when: 'Yesterday', approve: { loanId: 'demo-loan-1', amount: 60000, version: 'pending|60000|6|10000|60000|0|1' } },
-  { id: 'r10', type: 'loan', who: 'Nida Demo', dept: 'Cutting', text: 'Loan request of PKR 25,000, 3 months', when: '2 days ago' },
+  { id: 'r9', type: 'loan', who: 'Rahim Demo', dept: 'Stitching', text: 'Loan of PKR 60,000, 6 months', when: 'Yesterday', approve: { loanId: 'demo-loan-1', amount: 60000, version: 'pending|60000|6|10000|60000|0|1' } },
+  { id: 'r10', type: 'loanRequest', who: 'Nida Demo', dept: 'Cutting', text: 'Loan request of PKR 25,000, 3 months', when: '2 days ago' },
   { id: 'r8', type: 'hiring', who: 'Anila Demo', dept: 'QC', text: 'One QC operator for the January rush', when: '2 days ago' },
 ]
 
@@ -71,7 +71,7 @@ const wide = (template: 'owner' | 'ops', me: DashModel['me'], tier: string): Das
       qc: { unavailable: true, why: 'The app has no pass rate; the QC Live POs model scans pos, po_qc_recon and po_qc_lots' },
       courier: { date: '2026-12-25', dispatched: 187, returnRatePct: 6.4, missed: true, missedDate: '2026-12-26' },
     },
-    loans: { advances: c(1), loans: c(2) },
+    loans: { advances: c(1), loans: c(1), loanRequests: c(1) },
     payroll: { unavailable: true },
     ext: template === 'owner' ? EXT_WIDE : { ...EXT_WIDE, requestItems: REQ_ITEMS.filter((r) => r.type !== 'hiring') },
   }

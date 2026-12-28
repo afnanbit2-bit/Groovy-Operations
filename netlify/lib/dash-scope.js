@@ -210,7 +210,8 @@ const PO_STAGES = { unavailable: P, why: P, cutting: P, embellishments: P, embel
 const COURIER = { unavailable: P, why: P, date: P, dispatched: P, returnRatePct: P, missedDate: P, missed: P };
 const TILES = { orderHolds: HOLDS, ordersLate: UNAVAIL, poStages: PO_STAGES, qc: UNAVAIL, courier: COURIER };
 const HIRING = { unavailable: P, open: P, openings: [{ id: P, title: P, dept: P, vacancies: P }] };
-const LOANS = { unavailable: P, advances: COUNT, loans: COUNT };
+// loans = pending `loans` documents; loanRequests = workers' own `loan_requests` (already without any a pending loan stands for): two counts, never added.
+const LOANS = { unavailable: P, advances: COUNT, loans: COUNT, loanRequests: COUNT };
 const PAYROLL = UNAVAIL;
 // `ext`: the extra cards of the screen (docs/claude/dashboard-scope.md, "Phase 2b"). EXT_SPEC says what each key looks like; EXT_KEYS says which
 // keys a template may carry at all. A key '*' in a spec is a map with any (short) text keys and plain values. A department decides one more key.

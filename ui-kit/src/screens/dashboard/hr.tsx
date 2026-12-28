@@ -8,8 +8,8 @@ import { Block, Empty, NotAvailable, Pill, Tile, useDash } from './parts'
 import { LoanApprove } from './loan-approve'
 import type { DashModel, Ext, Tone } from './types'
 
-const TYPE_LABEL: Record<string, string> = { leave: 'Leave', attendance: 'Attendance', shift: 'Shift', advance: 'Advance', hiring: 'Hiring', loan: 'Loan' }
-const KEY_OF: Record<string, string> = { advance: 'advances', loan: 'loans' }
+const TYPE_LABEL: Record<string, string> = { leave: 'Leave', attendance: 'Attendance', shift: 'Shift', advance: 'Advance', hiring: 'Hiring', loan: 'Loan', loanRequest: 'Loan request' }
+const KEY_OF: Record<string, string> = { advance: 'advances', loan: 'loans', loanRequest: 'loanRequests' }
 
 /** The announcements the function sent for this scope. */
 export function Notices({ model }: { model: DashModel }) {
@@ -33,7 +33,12 @@ export function Requests({ model, ext, types, limit = 6 }: { model: DashModel; e
   const [more, setMore] = useState(false)
   const rows = requestRows(model).filter((r) => !types || types.includes(r.key))
   const items = (ext?.requestItems || []).filter((i) => !types || types.includes(KEY_OF[i.type] || i.type))
-  const shown = more ? items : items.slice(0, limit)
+  // Three labelled groups: everything else, loans waiting for approval (the `loans` documents), loan requests from workers (their own `loan_requests`; Review only).
+  const groups = [
+    { id: 'other', title: 'Waiting now', list: items.filter((i) => i.type !== 'loan' && i.type !== 'loanRequest') },
+    { id: 'loan', title: 'Loans waiting for approval', list: items.filter((i) => i.type === 'loan') },
+    { id: 'loanRequest', title: 'Loan requests from workers', list: items.filter((i) => i.type === 'loanRequest') },
+  ].filter((g) => g.list.length)
   if (!rows.length) return <NotAvailable why="No request counts came with this view." />
   return (
     <div className="flex flex-col gap-4">
@@ -46,11 +51,13 @@ export function Requests({ model, ext, types, limit = 6 }: { model: DashModel; e
           </li>
         ))}
       </ul>
-      {items.length ? (
-        <div data-testid="request-items">
-          <div className="mb-2 text-xs font-medium text-muted-foreground">Waiting now</div>
+      {groups.length ? (
+        <div className="flex flex-col gap-4" data-testid="request-items">
+          {groups.map((g) => (
+        <div key={g.id} data-group={g.id}>
+          <div className="mb-2 text-xs font-medium text-muted-foreground">{g.title}<span className="ms-1 tabular-nums">({g.list.length})</span></div>
           <ul className="flex flex-col divide-y">
-            {shown.map((r) => (
+            {(more ? g.list : g.list.slice(0, limit)).map((r) => (
               <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
                 <div className="min-w-0 flex-1 basis-48">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-sm font-medium">{r.who}</span><span className="text-xs text-muted-foreground">{r.dept}</span><Badge variant="outline">{TYPE_LABEL[r.type] || r.type}</Badge></div>
@@ -60,7 +67,9 @@ export function Requests({ model, ext, types, limit = 6 }: { model: DashModel; e
               </li>
             ))}
           </ul>
-          {items.length > limit ? <Button variant="ghost" size="sm" className="mt-3 w-full" onClick={() => setMore(!more)}>{more ? 'Show fewer' : `Show all ${items.length}`}</Button> : null}
+        </div>
+          ))}
+          {groups.some((g) => g.list.length > limit) ? <Button variant="ghost" size="sm" className="w-full" onClick={() => setMore(!more)}>{more ? 'Show fewer' : 'Show all'}</Button> : null}
         </div>
       ) : null}
     </div>

@@ -100,7 +100,7 @@ export function countView(c) {
   return { state: 'ok', n, text: c.truncated === true ? n + '+' : String(n), why: '' }
 }
 
-export const REQUEST_LABEL = { attendance: 'Attendance', shift: 'Shift', leave: 'Leave', advances: 'Advances', loans: 'Loans', hiring: 'Hiring' }
+export const REQUEST_LABEL = { attendance: 'Attendance', shift: 'Shift', leave: 'Leave', advances: 'Advances', loans: 'Loans waiting for approval', loanRequests: 'Loan requests from workers', hiring: 'Hiring' }
 
 /**
  * The waiting-request rows: attendance, shift and leave from `requests`, advances and loans from `loans` (only when the response has it),
@@ -114,8 +114,8 @@ export function requestRows(model) {
   if (r && !r.unavailable) { ['leave', 'attendance', 'shift'].forEach((k) => { if (r[k] !== undefined) push(k, r[k]) }) }
   else if (r && r.unavailable) { ['leave', 'attendance', 'shift'].forEach((k) => push(k, { unavailable: true })) }
   const l = model && model.loans
-  if (l && !l.unavailable) { ['advances', 'loans'].forEach((k) => { if (l[k] !== undefined) push(k, l[k]) }) }
-  else if (l && l.unavailable) { ['advances', 'loans'].forEach((k) => push(k, { unavailable: true })) }
+  if (l && !l.unavailable) { ['advances', 'loans', 'loanRequests'].forEach((k) => { if (l[k] !== undefined) push(k, l[k]) }) }
+  else if (l && l.unavailable) { ['advances', 'loans', 'loanRequests'].forEach((k) => push(k, { unavailable: true })) }
   const h = model && model.hiring
   if (h) {
     if (h.unavailable) push('hiring', { unavailable: true })

@@ -139,7 +139,7 @@ async function body(env, logs) {
   s.ok('owner sees the whole active floor', names(r).length === 7 && names(r).includes('Mustafa') && !names(r).includes('Left Company') && !names(r).includes('Mirror Off'), names(r).join());
   s.ok('owner attendance counts: 3 in, 1 out', r.body.attendance.in === 3 && r.body.attendance.out === 1 && r.body.attendance.notIn === 3, J([r.body.attendance.in, r.body.attendance.out, r.body.attendance.notIn]));
   s.ok('owner request counts', r.body.requests.attendance.count === 4 && r.body.requests.leave.count === 3 && r.body.requests.shift.count === 2, J(r.body.requests));
-  s.ok('owner has advances and loans queue, payroll marked unavailable', r.body.loans.advances.count === 2 && r.body.loans.loans.count === 2 && r.body.payroll.unavailable === true);
+  s.ok('owner has advances, loans (pending loans documents) and loan requests (own by the worker) as three counts, payroll marked unavailable', r.body.loans.advances.count === 2 && r.body.loans.loans.count === 1 && r.body.loans.loanRequests.count === 1 && r.body.payroll.unavailable === true, J(r.body.loans));
   s.ok('owner has hiring and holds', r.body.hiring.open === 1 && r.body.tiles.orderHolds.count === 1);
   s.ok('owner PO stages come from the app\'s stage counts', Object.entries({ cutting: 1, bundling: 0, stitching: 0, washing: 0, finalQc: 2, embellishments: 1, embellishmentQc: 1 }).every(([k, v]) => r.body.tiles.poStages[k] === v), J(r.body.tiles.poStages));
   s.ok('owner courier tile: latest day, dispatched, return rate, yesterday recorded', r.body.tiles.courier.dispatched === 200 && r.body.tiles.courier.returnRatePct === 5 && r.body.tiles.courier.date === yday, J(r.body.tiles.courier));
@@ -284,30 +284,58 @@ async function body(env, logs) {
   r = await call('lead');
   s.ok('a Cutting lead gets no stock', !('stock' in r.body.ext));
 
-  s.section('loan Approve data: the `approve` object (the pair the command loan.approve checks)');
+  s.section('loan queues: two counts, two lists, one ask never in both; the `approve` object (the pair the command loan.approve checks)');
   const { loanVersion } = require('../netlify/lib/cmd-loan-approve.js');
   const LN = { employeeId: 'E-KA', employeeName: 'Kashif', status: 'pending', principal: 90000, calcMonths: 6, calcInstallment: 15000, totalAmount: 90000, gradeAtApproval: 'G1', requestedAt: minAgo(60 * 20), reason: 'PRIVATE-REASON-7' };
-  env.seed('loans', 'ln-ok_1', LN);
+  env.seed('loans', 'ln-ok_1', LN);   // the same person and figure as loan_requests/E-KA (90000, 6 months): that request is already a loan
   env.seed('loans', 'ln-old', { employeeId: 'E-KA', employeeName: 'Kashif', status: 'pending', principal: 5000, requestedAt: minAgo(60 * 25) });   // no calculated figures: the command would refuse it
   env.seed('loans', 'ln-done', Object.assign({}, LN, { status: 'active' }));
-  const approveOf = (r) => items(r).filter((x) => x.type === 'loan' && x.approve);
+  env.seed('loan_requests', 'E-HA', { employeeId: 'E-HA', employeeName: 'Haris Basheer', status: 'pending', principal: 40000, totalMonths: 3, requestedAt: minAgo(60 * 5), reason: 'PRIVATE-REASON-8' });   // a request nothing stands for: stays
+  env.seed('loan_requests', 'E-LO', { employeeId: 'E-LO', employeeName: 'Abdul Hameed', status: 'approved', principal: 30000, totalMonths: 3, requestedAt: minAgo(60 * 6) });   // decided: never listed
+  env.seed('loan_requests', 'E-UM', { employeeId: 'E-UM', employeeName: 'Umair', status: 'pending', principal: 20000, totalMonths: 2, requestedAt: minAgo(60 * 7) });
+  env.seed('loans', 'ln-ref', { employeeId: 'E-UM', employeeName: 'Umair', status: 'pending', principal: 25000, requestedAt: minAgo(60 * 8), requestId: 'E-UM' });   // names the request by id: that request is hidden
+  const loanItems = (r) => items(r).filter((x) => x.type === 'loan');
+  const reqItems = (r) => items(r).filter((x) => x.type === 'loanRequest');
+  const approveOf = (r) => items(r).filter((x) => x.approve);
   T.actingMustafa = { uid: 'U-MU', email: 'mustafa@groovy.op', actAs: 'U-AM', actAsExp: Date.now() + 600000, actId: 'LOG' };
+  env.seed('staff_roles', 'U-AM', { role: 'owner', status: 'active' });
   r = await call('ammar');
   const ap = approveOf(r);
-  s.ok('owner: exactly the one approvable loan carries approve = raw id, requested figure, version computed from the stored loan', ap.length === 1 && J(ap[0].approve) === J({ loanId: 'ln-ok_1', amount: 90000, version: loanVersion(LN) }), J(ap));
+  s.ok('two separate counts: loans = pending loan documents (4), loanRequests = requests left after the dedupe (2), never added', r.body.loans.loans.count === 4 && r.body.loans.loanRequests.count === 2 && r.body.loans.advances.count === 2, J(r.body.loans));
+  s.ok('two separate lists: loan rows are loans documents, loanRequest rows are requests; the counts match the rows', loanItems(r).length === 4 && reqItems(r).length === 2, items(r).map((x) => x.type).join());
+  s.ok('a request already turned into a loan appears once: the 90000/6-month ask is in the loans list only, and so is the request a loan names by id', loanItems(r).some((x) => /PKR 90,000/.test(x.text)) && !reqItems(r).some((x) => /PKR 90,000|PKR 20,000/.test(x.text)) && reqItems(r).some((x) => /PKR 40,000/.test(x.text)), J(reqItems(r)));
+  s.ok('a decided request (status approved) is in neither queue', !/PKR 30,000/.test(J(items(r))));
+  s.ok('loan request rows never carry approve; loan rows hash their id, request rows too', reqItems(r).every((x) => !('approve' in x) && /^loanRequest:h[0-9a-f]{12}$/.test(x.id)) && loanItems(r).every((x) => /^loan:h[0-9a-f]{12}$/.test(x.id)));
+  s.ok('owner with a staff_roles owner document: exactly the one approvable loan carries approve = raw id, requested figure, version computed from the stored loan', ap.length === 1 && ap[0].type === 'loan' && J(ap[0].approve) === J({ loanId: 'ln-ok_1', amount: 90000, version: loanVersion(LN) }), J(ap));
   s.ok('the version is the command\'s own token (status|principal|months|installment|total|editedAt|requestedAt)', ap[0].approve.version === ['pending', 90000, 6, 15000, 90000, 0, LN.requestedAt].join('|'));
-  s.ok('the row id stays hashed even with approve; a legacy loan and a decided loan carry no approve', /^loan:h[0-9a-f]{12}$/.test(ap[0].id) && items(r).filter((x) => x.type === 'loan').length === 5 && !items(r).some((x) => x.approve && x.type !== 'loan'), J(items(r).filter((x) => x.type === 'loan').map((x) => Object.keys(x).sort().join())));
-  s.ok('an active loan is not listed at all (only pending ones wait)', items(r).filter((x) => x.type === 'loan').length === 5);
-  s.ok('no reason or employee id leaves with approve', !/PRIVATE-|E-KA/.test(J(r.body.ext.requestItems)));
+  s.ok('a legacy loan and a decided loan carry no approve; an active loan is not listed at all', loanItems(r).filter((x) => x.approve).length === 1 && loanItems(r).length === 4);
+  s.ok('no reason or employee id leaves with approve', !/PRIVATE-|E-KA|E-HA|E-UM/.test(J(r.body.ext.requestItems)));
   r = await call('mustafa');
-  s.ok('Mustafa (ops, the other loan-permitted caller): approve present', approveOf(r).length === 1 && approveOf(r)[0].approve.loanId === 'ln-ok_1');
+  s.ok('Mustafa WITHOUT a staff_roles document (allowed to see loans by email, not by the command): loans and requests shown, NO approve', loanItems(r).length === 4 && reqItems(r).length === 2 && approveOf(r).length === 0 && !/ln-ok_1/.test(r.raw), J(approveOf(r)));
+  env.seed('staff_roles', 'U-MU', { role: 'worker', status: 'active' });
+  r = await call('mustafa');
+  s.ok('Mustafa with a staff_roles document of a role the command refuses (worker): NO approve', loanItems(r).length === 4 && approveOf(r).length === 0);
+  env.seed('staff_roles', 'U-MU', { role: 'hr_approver', status: 'active', disabled: true });
+  r = await call('mustafa');
+  s.ok('a disabled hr_approver document: NO approve', approveOf(r).length === 0);
+  env.seed('staff_roles', 'U-MU', { role: 'hr_approver', status: 'inactive' });
+  r = await call('mustafa');
+  s.ok('an inactive hr_approver document: NO approve', approveOf(r).length === 0);
+  env.seed('staff_roles', 'U-MU', { role: 'hr_approver', status: 'active' });
+  r = await call('mustafa');
+  s.ok('Mustafa with a staff_roles hr_approver document: approve on the one approvable loan, none on any request', approveOf(r).length === 1 && approveOf(r)[0].approve.loanId === 'ln-ok_1' && reqItems(r).every((x) => !x.approve));
+  const colNow = env.db.collection;
+  env.db.collection = (c) => { if (c === 'staff_roles') throw new Error('staff_roles unreadable'); return colNow(c); };
+  r = await call('ammar');
+  s.ok('an unreadable staff_roles read fails closed: answer still 200, loans listed, NO approve', r.code === 200 && loanItems(r).length === 4 && approveOf(r).length === 0, String(r.code));
+  env.db.collection = colNow;
   r = await call('ammar', { previewRole: 'owner' });
-  s.ok('owner previewing the owner view: NO approve object (Viewing as)', items(r).some((x) => x.type === 'loan') && approveOf(r).length === 0);
+  s.ok('owner previewing the owner view: NO approve object (Viewing as)', loanItems(r).length > 0 && approveOf(r).length === 0);
   r = await call('ammar', { previewRole: 'ops' });
-  s.ok('owner previewing ops: NO approve object', items(r).some((x) => x.type === 'loan') && approveOf(r).length === 0);
+  s.ok('owner previewing ops: NO approve object', loanItems(r).length > 0 && approveOf(r).length === 0);
   r = await call('actingMustafa');
-  s.ok('an act-as session as a loan-permitted person: NO approve object and no raw loan id anywhere', r.code === 200 && approveOf(r).length === 0 && !/ln-ok_1/.test(r.raw), String(r.code));
-  for (const who of ['head', 'lead', 'staff', 'helper']) { r = await call(who); s.ok(who + ': no loan row, no approve, no raw loan id', !items(r).some((x) => x.type === 'loan') && !/"approve":|ln-ok_1/.test(r.raw)); }
+  s.ok('an act-as session as a loan-permitted person (with staff_roles documents): NO approve object and no raw loan id anywhere', r.code === 200 && approveOf(r).length === 0 && !/ln-ok_1/.test(r.raw), String(r.code));
+  for (const who of ['head', 'lead', 'staff', 'helper']) { r = await call(who); s.ok(who + ': no loan row, no request row, no loan counts, no approve, no raw loan id', !items(r).some((x) => x.type === 'loan' || x.type === 'loanRequest') && !('loans' in r.body) && !/"approve":|ln-ok_1/.test(r.raw)); }
 
   s.section('cache and failures');
   mod.cache.clear();

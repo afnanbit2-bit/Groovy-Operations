@@ -207,7 +207,7 @@ function stockAlerts(input) {
 }
 
 // ── waiting requests ─────────────────────────────────────────────────────
-const TYPE_ORDER = ['leave', 'attendance', 'shift', 'advance', 'loan'];
+const TYPE_ORDER = ['leave', 'attendance', 'shift', 'advance', 'loan', 'loanRequest'];
 const capital = (s) => { const t = str(s, 24).trim(); return t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : ''; };
 const pkr = (n) => 'PKR ' + Math.round(Number(n) || 0).toLocaleString('en-US');
 const dayRange = (a, b) => (!b || b === a) ? dayLabel(a) : dayLabel(a) + ' to ' + dayLabel(b);
@@ -226,7 +226,7 @@ function ageText(createdMs, nowMs) {
 // An id that carries the employee's id (the loan request document IS the employee id) is replaced by a short hash, so no item ever holds an employee id.
 function safeId(type, docId, empId) {
   const id = String(docId == null ? '' : docId), e = String(empId == null ? '' : empId);
-  const leaks = !id || (e && (id === e || lc(id).indexOf(lc(e)) >= 0)) || type === 'loan';
+  const leaks = !id || (e && (id === e || lc(id).indexOf(lc(e)) >= 0)) || type === 'loan' || type === 'loanRequest';
   return type + ':' + (leaks ? 'h' + crypto.createHash('sha256').update(type + '|' + id).digest('hex').slice(0, 12) : id.slice(0, 40));
 }
 const SHIFT_NAME = { office: 'Office', stitching: 'Stitching', cutting: 'Cutting', fulfilment: 'Fulfilment', quality_check: 'Quality Check' };
@@ -248,16 +248,37 @@ function requestItem(type, id, r, who, dept, approver, nowMs, canSeeLoans, appro
     if (!canSeeLoans) return null;
     text = 'Advance of ' + pkr(r.amount) + (Number(r.monthDeductionPlan) > 0 ? ', repay over ' + Number(r.monthDeductionPlan) + (Number(r.monthDeductionPlan) === 1 ? ' month' : ' months') : '');
     at = r.requestedAt;
-  } else if (type === 'loan') {
+  } else if (type === 'loan' || type === 'loanRequest') {
+    // `loan` = a pending `loans` document (what the command decides); `loanRequest` = a worker's own `loan_requests` document (never approvable here).
     if (!canSeeLoans) return null;
     const months = Number(r.totalMonths) > 0 ? Number(r.totalMonths) : Number(r.calcMonths);
-    text = 'Loan request' + (Number(r.principal) > 0 ? ' of ' + pkr(r.principal) : '') + (months > 0 ? ', ' + months + ' months' : '');
+    text = (type === 'loan' ? 'Loan' : 'Loan request') + (Number(r.principal) > 0 ? ' of ' + pkr(r.principal) : '') + (months > 0 ? ', ' + months + ' months' : '');
     at = r.requestedAt;
   } else return null;
   const item = { id, type, who: str(who, 80), dept: str(dept, 60), text: str(text, 120), when: ageText(at, nowMs), approver: str(approver, 80), at: Number(at) || 0 };
   // The one-tap Approve of a loan: only when the caller passed the raw `loans` document id (the caller decides who may; see approveDocId in dash-summary.js).
   if (type === 'loan' && approveDocId) { const a = loanApprove(approveDocId, r); if (a) item.approve = a; }
   return item;
+}
+// A worker's request (`loan_requests`, one document per worker, id = employee id) next to the pending `loans` documents. NOTHING in this repo turns a
+// request into a loan, so no link field is KNOWN (hypothesis, unverified; docs/claude/dashboard-scope.md). The safest rule that follows from that: a request
+// is listed only when its status is exactly 'pending' AND no pending loan refers to it. A loan refers to it when it names it in one of the id fields below
+// (requestId / loanRequestId / sourceRequestId / fromRequest / source, holding the request's document id, its `id` field, or the loan_requests path), or
+// (the same person, the same requested figure and the same number of months), so one ask is never counted in both queues. Pure.
+const REQ_REF_FIELDS = ['requestId', 'loanRequestId', 'sourceRequestId', 'fromRequest', 'source'];
+function loanRequestsLeft(requests, loans) {
+  const lo = (loans || []).map((x) => x.r || {});
+  const monthsOf = (r) => (Number(r.calcMonths) > 0 ? Number(r.calcMonths) : Number(r.totalMonths) > 0 ? Number(r.totalMonths) : 0);
+  return (requests || []).filter((q) => {
+    const r = q.r || {};
+    if (r.status !== 'pending') return false;
+    const ids = [String(q.id), String(r.id == null ? '' : r.id), 'loan_requests/' + q.id].filter((v) => v !== '');
+    return !lo.some((l) => {
+      if (REQ_REF_FIELDS.some((f) => typeof l[f] === 'string' && ids.indexOf(l[f]) >= 0)) return true;
+      return l.status === 'pending' && String(l.employeeId || '') !== '' && String(l.employeeId) === String(r.employeeId)
+        && Number(l.principal) > 0 && Number(l.principal) === Number(r.principal) && monthsOf(l) > 0 && monthsOf(l) === monthsOf(r);
+    });
+  });
 }
 // What the command `loan.approve` (netlify/lib/cmd-loan-approve.js) needs to be asked: the raw loan id, the requested figure exactly as the command
 // compares it (a whole number of rupees), and the version token of the loan as it stands now. Null when the command could not accept it anyway
@@ -295,5 +316,5 @@ function approverLines(leaveApproversRaw, ownerUsers, payUsers) {
 module.exports = {
   dayNum, addDays, dayLabel, leaveActiveOn, joinFromMap, prepare, dayTally, workingDays, trend,
   fabAlertLevel, dsAlertLevel, storeBalance, storeThreshold, storeStatus, stockAlerts, STOCK_CAP,
-  requestItem, loanApprove, requestList, ageText, safeId, approverLines, TYPE_ORDER
+  requestItem, loanApprove, loanRequestsLeft, requestList, ageText, safeId, approverLines, TYPE_ORDER
 };

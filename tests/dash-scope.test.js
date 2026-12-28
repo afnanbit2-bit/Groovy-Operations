@@ -152,6 +152,13 @@ module.exports = async function () {
   s.ok('approve is dropped when canApproveLoans is missing or not exactly true (preview, act-as, no flag)', [undefined, false, 'true', 1, null].every((f) => apOf('owner', { canSeeLoans: true, canApproveLoans: f }) === undefined) && apOf('owner', { canSeeLoans: true }) === undefined && apOf('owner', undefined) === undefined);
   s.ok('approve is dropped without canSeeLoans even if canApproveLoans is set', apOf('owner', { canApproveLoans: true }) === undefined && apOf('ops', { canSeeLoans: false, canApproveLoans: true }) === undefined);
   s.ok('approve is dropped for every template below the wide ones, flags or not', ['head', 'lead', 'staff', 'helper', 'self', 'nonsense'].every((t) => apOf(t, { canSeeLoans: true, canApproveLoans: true }) === undefined));
+  // two loan queues: a count for each, and the request row type passes; only the server decides who gets `approve`
+  const lqRaw = { loans: { advances: { count: 1 }, loans: { count: 2 }, loanRequests: { count: 3, truncated: true }, extra: { count: 9 } }, ext: { requestItems: [{ id: 'loanRequest:h1', type: 'loanRequest', who: 'A', dept: 'B', text: 'C', when: 'D', approver: 'E' }] } };
+  ['owner', 'ops'].forEach((t) => {
+    const o = D.shape(t, lqRaw, { canSeeLoans: true });
+    s.ok(t + ': loans carries three separate counts (advances, loans, loanRequests), nothing else; the request row type is kept', JSON.stringify(o.loans) === JSON.stringify({ advances: { count: 1 }, loans: { count: 2 }, loanRequests: { count: 3, truncated: true } }) && o.ext.requestItems[0].type === 'loanRequest', JSON.stringify(o.loans));
+  });
+  s.ok('no loan counts at all without canSeeLoans, for any template', ['owner', 'ops', 'head', 'lead', 'staff', 'helper', 'self'].every((t) => !('loans' in D.shape(t, lqRaw, { canSeeLoans: false }))) && ['head', 'lead', 'staff', 'helper', 'self'].every((t) => !('loans' in D.shape(t, lqRaw, { canSeeLoans: true }))));
   s.ok('the other item fields are kept and unknown ones dropped', (() => { const it = D.shape('owner', apRaw, { canSeeLoans: true, canApproveLoans: true }).ext.requestItems[0]; return Object.keys(it).sort().join() === 'approve,approver,dept,id,text,type,when,who'; })());
   return s;
 };

@@ -1478,3 +1478,9 @@
 - Portal rules allow one open loan per borrower; requestId must be 8-64 chars.
 ### Next
 - Afnan review; owners: CMD_LOAN_APPROVE=live + staff_roles; then flip the constant.
+
+## Dashboard loan queues (Dec 2026, branch claude/project-thread-v26mw4)
+- Decision: `loans` (pending docs, Approve) and `loan_requests` (Review only) are counted and listed apart: `loans.loans`, `loans.loanRequests`, item types `loan` / `loanRequest`.
+- Dedupe rule is a HYPOTHESIS: no code converts a request to a loan, no link field exists (hrm-portal stores/loans.ts, Loans.vue). Rule: status 'pending' and no loan naming it / same person+principal+months (dash-ext.loanRequestsLeft).
+- `approve` only if staff_roles/{uid} passes loanApproveCommand().authorize (dash-summary commandAllows); fail closed. DASHK_LOAN_APPROVE stays false.
+- Files: netlify/functions/dash-summary.js, netlify/lib/dash-ext.js, dash-scope.js, ui-kit (logic/dashboard.js, screens/dashboard/hr.tsx, types.ts, fixtures.ts, views.tsx), tests, dev/emulator/dash-summary.js + dashboard-screen.js, sw.js v553.

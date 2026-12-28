@@ -95,7 +95,7 @@ export function OpsView({ model }: V) {
       <Block id="floor" title="Today across the floor" desc={a && !a.unavailable ? `${present} of ${total} in. Each card is in against expected.` : undefined} prov="via dash-summary, all branches (RTDB today + HRM)"><DeptStrip model={model} /></Block>
       <div className={stretchGrid}>
         <Col span="@3xl:col-span-7">
-          <RequestsBlock model={model} ext={e} types={['leave', 'attendance', 'shift', 'advances', 'loans']} title="Approvals you own" desc="Loans and advances can be approved or edited by you" />
+          <RequestsBlock model={model} ext={e} types={['leave', 'attendance', 'shift', 'advances', 'loans', 'loanRequests']} title="Approvals you own" desc="Loans and advances can be approved or edited by you" />
           <Block id="hiring" title="Open hiring" desc="All departments" prov="via dash-summary, all branches (RTDB today + HRM)" className="flex-1"><Requests model={model} ext={e} types={['hiring']} /></Block>
         </Col>
         <Col span="@3xl:col-span-5"><LateTrend ext={e} today={typeof a?.late === 'number' ? a.late : undefined} /><PayrollBlock model={model} who="ops" className="flex-1" /></Col>
