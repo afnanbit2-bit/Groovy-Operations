@@ -1153,3 +1153,41 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('queue.f_closed','Closed {day}','بند {day}',true);
   A('queue.entry_n','Data entry {n}','ڈیٹا انٹری {n}');
 })();
+
+/* ── Printing handoff scans (bundle trips out to a vendor and back; js/bundle-trips.js block 4d, QC receive). Words that exist in the app are reused
+   (بنڈل, سائز, عدد, گیٹ پاس, محفوظ کریں, لائیو); the Urdu below was written by Claude and has NOT been read by an Urdu speaker: every row is review:true. ── */
+(function(){
+  const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
+  A('bt.title','SEND TO PRINTING','پرنٹنگ پر بھیجیں');
+  A('bt.count','{n} of {t} out','{t} میں سے {n} باہر');
+  A('bt.partner','Partner','پارٹنر');
+  A('bt.process','Process','کام');
+  A('bt.expected','Expected back','متوقع واپسی');
+  A('bt.gp','Gate pass (optional)','گیٹ پاس (اختیاری)');
+  A('bt.pick','Tap the bundles in the box','ڈبے میں موجود بنڈل چنیں');
+  A('bt.bundle','Bundle','بنڈل');
+  A('bt.size','Size','سائز');
+  A('bt.pcs','Pcs','عدد');
+  A('bt.at_printing','At printing','پرنٹنگ پر');
+  A('bt.late','Late','تاخیر');
+  A('bt.back','Back','واپس');
+  A('bt.confirm','Confirm: {n} bundles go out','تصدیق: {n} بنڈل باہر جائیں گے');
+  A('bt.saving','Saving…','محفوظ ہو رہا ہے…');
+  A('bt.fine','Nothing goes out until you confirm.','تصدیق تک نہیں جاتا');
+  A('bt.reading','Reading the bundles…','بنڈل پڑھے جا رہے ہیں…');
+  A('bt.read_err','The bundles could not be read: {err}','بنڈل پڑھے نہیں جا سکے: {err}');
+  A('bt.no_bundles','No bundles are on file for this PO.','اس پی او کے بنڈل درج نہیں ہیں۔');
+  A('bt.no_job','No printing job was found for this PO. The bundles are still noted.','اس پی او کا پرنٹنگ جاب نہیں ملا۔ بنڈل پھر بھی درج ہوں گے۔');
+  A('bt.ro_pc','Sending bundles out is done on a PC. Here you can only look.','بنڈل باہر بھیجنے کا کام پی سی پر ہوتا ہے۔ یہاں صرف دیکھ سکتے ہیں۔');
+  A('bt.m_none','Tick at least one bundle.','کم از کم ایک بنڈل چنیں۔');
+  A('bt.m_saved','{n} bundles noted as out.','{n} بنڈل باہر درج ہو گئے۔');
+  A('bt.m_fail','Not saved: {err}','محفوظ نہیں ہوا: {err}');
+  A('bt.p_rubber','Rubber Print','ربر پرنٹ');
+  A('bt.p_plastisol','Screen / Plastisol','اسکرین / پلاسٹی سول');
+  A('bt.p_puff','Puff Print','پف پرنٹ');
+  A('bt.p_sublimation','Sublimation','سبلی میشن');
+  A('bt.p_embroidery','Embroidery','کڑھائی');
+  A('bt.p_dtf','DTF','ڈی ٹی ایف');
+  A('bt.p_dye','Garment dye','گارمنٹ ڈائی');
+  A('bt.p_washing','Washing','دھلائی');
+})();

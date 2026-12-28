@@ -151,6 +151,7 @@ function STUB(){
       commit:function(){return ops.reduce(function(p,f){return p.then(f);},Promise.resolve());}};},
     runTransaction:function(db,fn){return fn({get:api.getDoc,set:api.setDoc,update:api.updateDoc,delete:api.deleteDoc});},
     onSnapshot:function(q,next,err){
+      if(typeof next!=='function'){next=arguments[2];err=arguments[3];}   // onSnapshot(q, options, next, err): js/qc-live.js passes options
       var l={q:q,next:next,err:err,dead:false};S.listeners.push(l);
       setTimeout(function(){ if(!l.dead)try{next(q.type==='doc'?snapDoc(q.col,q.id,col(q.col)[q.id]):run(q));}catch(e){console.error(e);} },5);
       return function(){l.dead=true;};},

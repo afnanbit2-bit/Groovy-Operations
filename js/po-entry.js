@@ -686,6 +686,9 @@ function _poeCutBlock(po,st,edit,wc){
   // 4c
   const c=_poeE('div','poe-sec');c.appendChild(_poeSecTitle('4c','poe.pieces_by_size'));
   c.appendChild(_poeSizesTable(po,edit,wc));blk.appendChild(c);
+  // 4d: printing handoff scan-out (js/bundle-trips.js): only a live flow:2 PO with printing work ticked; typing needs the PC like the rest of this screen
+  const d=typeof btScanOutNode==='function'&&st==='live'?btScanOutNode(po,poeCanEnter(_poeUser())&&_poeIsPc()):null;
+  if(d)blk.appendChild(d);
   return blk;
 }
 function _poeSecTitle(no,key){const t=_poeE('div','poe-sec-t');t.appendChild(_poeE('span','poe-no',no));t.appendChild(_poeTE('span','poe-sec-name',key));return t;}

@@ -443,7 +443,8 @@ function _qcdClock(ms){
 
 /* the pure model of the per-bundle table. bundles = the PO's bundle documents (units, size, bundleNumber), lots = po_qc_lots rows
    (live and void). -> {rows:[{id,size,exp,recv,gap,status}], loose, looseLots, unknown} */
-function qcdBundleTable(bundles,lots){
+function qcdBundleTable(bundles,lots,today){
+  if(!today&&typeof btPktDay==='function')today=btPktDay(Date.now());
   const got=Object.create(null);let loose=0,looseLots=0;
   (Array.isArray(lots)?lots:[]).forEach(function(l){
     if(!l||l.status!=='live')return;
@@ -458,11 +459,13 @@ function qcdBundleTable(bundles,lots){
     const exp=_qcdNum(b.units),recv=got[id]||0;
     seen[id]=true;
     let status;
-    if(recv===0)status={tone:'wait',glyph:'○',text:'Not received yet'};
+    const vs=typeof btStatus==='function'?btStatus(b):'';   // printing handoff (js/bundle-trips.js): a bundle still out is At printing / Late, never "not received"
+    if(recv===0&&vs==='out')status=btIsLate(b,today)?{tone:'warn',glyph:'▲',text:'Late',out:true}:{tone:'wait',glyph:'○',text:'At printing',out:true};
+    else if(recv===0)status={tone:'wait',glyph:'○',text:'Not received yet'};
     else if(recv===exp)status={tone:'ok',glyph:'✓',text:'Received'};
     else if(recv<exp)status={tone:'warn',glyph:'▲',text:(exp-recv)+' short'};
     else status={tone:'warn',glyph:'▲',text:'Over by '+(recv-exp)+' pcs'};
-    return{id:id,size:String(b.size||''),exp:exp,recv:recv,gap:recv-exp,status:status};
+    return{id:id,fbKey:b.fbKey||'',size:String(b.size||''),exp:exp,recv:recv,gap:recv-exp,status:status,out:vs==='out',trip:vs==='out'&&typeof btLatestTrip==='function'?btLatestTrip(b):null};
   }).filter(Boolean).sort(function(a,b){const x=+a.id,y=+b.id;return isFinite(x)&&isFinite(y)&&x!==y?x-y:(a.id<b.id?-1:a.id>b.id?1:0);});
   const unknown=Object.keys(got).filter(function(k){return!seen[k];});
   return{rows:rows,loose:loose,looseLots:looseLots,unknown:unknown};
@@ -673,15 +676,16 @@ function _qcdBundleCard(d){
   const t=qcdBundleTable(b.rows,d.lots);
   if(!t.rows.length){card.appendChild(_qcdEl('div','qcd-note','No bundles are on file for this PO. Receive by size.'));}
   else{
-    const tb=_qcdEl('table','qcd-tbl');
+    const tb=_qcdEl('table','qcd-tbl qcd-btbl');
     const hd=_qcdEl('tr');['Bundle','Size','Expected','Received','Status',''].forEach(function(h){hd.appendChild(_qcdEl('th','',h));});
     const th=_qcdEl('thead');th.appendChild(hd);tb.appendChild(th);
     const tbody=_qcdEl('tbody');
     t.rows.forEach(function(r){
       const tr=_qcdEl('tr');tr.setAttribute('data-bundle',r.id);
-      tr.appendChild(_qcdEl('td','qcd-bid','#'+r.id));tr.appendChild(_qcdEl('td','',r.size));
-      tr.appendChild(_qcdEl('td','',r.exp));tr.appendChild(_qcdEl('td','',r.recv));
-      const st=_qcdEl('td');const c=_qcdEl('span','qcd-chip qcd-t-'+r.status.tone);c.appendChild(_qcdEl('span','qcd-g',r.status.glyph));c.appendChild(document.createTextNode(' '+r.status.text));st.appendChild(c);tr.appendChild(st);
+      const cell=function(cls,txt,l){const c=_qcdEl('td',cls,txt);if(l)c.setAttribute('data-l',l);return c;};   // data-l: the phone layout prints it as a small label
+      tr.appendChild(cell('qcd-bid','#'+r.id));tr.appendChild(cell('qcd-bsz',r.size));
+      tr.appendChild(cell('qcd-bnum',r.exp,'Expected'));tr.appendChild(cell('qcd-bnum',r.recv,'Received'));
+      const st=_qcdEl('td','qcd-bst');const c=_qcdEl('span','qcd-chip qcd-t-'+r.status.tone);c.appendChild(_qcdEl('span','qcd-g',r.status.glyph));c.appendChild(document.createTextNode(' '+r.status.text));st.appendChild(c);tr.appendChild(st);
       const ac=_qcdEl('td','qcd-tdact');
       if(canRecv&&!closed){const rb=_qcdEl('button','qcd-btn qcd-sm','Receive');rb.type='button';rb.addEventListener('click',function(){qcdSheetOpen(r.id);});ac.appendChild(rb);}
       tr.appendChild(ac);tbody.appendChild(tr);
@@ -709,13 +713,17 @@ function _qcdTotalCard(d){
   card.appendChild(box);
   const chips=_qcdEl('div','qcd-chips');
   const ch=function(tone,glyph,text){const c=_qcdEl('span','qcd-chip qcd-t-'+tone);c.appendChild(_qcdEl('span','qcd-g',glyph));c.appendChild(document.createTextNode(' '+text));chips.appendChild(c);};
+  // printing handoff: bundles still at the vendor are shown as such, never as missing (display only: the totals and the tolerance above are untouched)
+  const po_out=typeof btOutSummary==='function'&&d.bundles&&d.bundles.state==='ok'?btOutSummary(d.bundles.rows,typeof btPktDay==='function'?btPktDay(Date.now()):''):{bundles:0,pcs:0,late:0};
   if(rc.phase==='closed')ch('ok','✓','Closed');
   else if(rc.phase==='awaiting_qc')ch('wait','○','Nothing received yet');
   else if(rc.phase==='ready')ch(m.state==='over'?'warn':'ok',m.state==='over'?'▲':'✓',m.state==='exact'?'Exact match: can close as Ready':m.state==='over'?'Over by '+m.over+' pcs (inside the tolerance): can close as Ready':'Within tolerance: can close as Ready');
   else if(m.over>0)ch('warn','▲','Over by '+m.over+' pcs, beyond the tolerance'+(m.tol.exact?' (exact match needed)':' (limit '+m.allow+')')+': an owner or Mustafa closes it with a reason');
+  else if(po_out.pcs>0&&m.missing<=po_out.pcs)ch('wait','○','Waiting: '+po_out.pcs+' pcs are still at printing, not missing');
   else ch('short','✕',m.tol.exact?'Exact match needed: '+m.missing+(m.missing===1?' piece':' pieces')+' missing':'Below tolerance: short by '+m.missing+' (limit '+m.allow+')');
   const v=rc.verdict;
   (v.order||[]).forEach(function(k){const s=v.sizes[k];if(s&&s.diff!==0&&m.totalBasis&&rc.phase!=='awaiting_qc')ch('warn','▲','Size '+k+': '+(s.diff>0?'over by '+s.diff+' pcs, ':'')+s.recv+' of '+s.cut+' (flagged, does not block)');});
+  if(po_out.bundles>0)ch(po_out.late>0?'warn':'wait',po_out.late>0?'▲':'○','Still at printing: '+po_out.bundles+(po_out.bundles===1?' bundle':' bundles')+', '+po_out.pcs+' pcs'+(po_out.late>0?' ('+po_out.late+' late)':''));
   card.appendChild(chips);
   const plan=qcdClosePlan(rc,u);
   if(plan.kind!=='none'||(a&&a.receive&&rc.phase!=='closed')){
@@ -837,8 +845,15 @@ function _qcdSheetEl(d){
   const pcs=_qcdEl('input','qcd-in');pcs.id='qcd-rs-pcs';pcs.type='text';pcs.inputMode='numeric';pcs.value=S.pcs;pcs.setAttribute('autocomplete','off');f2.appendChild(pcs);sh.appendChild(f2);
   const f3=_qcdEl('label','qcd-fld');f3.appendChild(_qcdEl('span','qcd-lab','Note (optional)'));
   const note=_qcdEl('input','qcd-in');note.id='qcd-rs-note';note.type='text';note.value=S.note;note.placeholder='e.g. 1 piece with open seam';f3.appendChild(note);sh.appendChild(f3);
+  // printing handoff: a bundle that is still out at the vendor comes back with this receipt; the optional damaged count is kept as a note on the trip
+  const fd=_qcdEl('label','qcd-fld');fd.id='qcd-rs-outfld';fd.appendChild(_qcdEl('span','qcd-lab','Damaged pieces at return (optional)'));
+  const dmg=_qcdEl('input','qcd-in');dmg.id='qcd-rs-damaged';dmg.type='text';dmg.inputMode='numeric';dmg.value=S.damaged||'';dmg.setAttribute('autocomplete','off');fd.appendChild(dmg);
+  fd.appendChild(_qcdEl('span','qcd-note','This bundle is at printing. Saving marks it back and then records the receipt. The damaged count is kept as a note only.'));
+  sh.appendChild(fd);
+  const showOut=function(){const r=bt.filter(function(x){return x.id===S.bundle;})[0];fd.style.display=r&&r.out?'':'none';};
+  showOut();
   const sync=function(){
-    S.bundle=sel.value;S.size=ssel.value;S.pcs=pcs.value;S.note=note.value;
+    S.bundle=sel.value;S.size=ssel.value;S.pcs=pcs.value;S.note=note.value;S.damaged=dmg.value;showOut();
     const r=bt.filter(function(x){return x.id===S.bundle;})[0];
     fs.style.display=S.bundle?'none':'';
     if(r&&ssel.value!==r.size){ssel.value=r.size;S.size=r.size;}
@@ -849,7 +864,7 @@ function _qcdSheetEl(d){
     const r=bt.filter(function(x){return x.id===S.bundle;})[0];
     if(r&&!pcs.value&&r.exp-r.recv>0){pcs.value=String(r.exp-r.recv);S.pcs=pcs.value;}
   });
-  [ssel,pcs,note].forEach(function(e){e.addEventListener('input',sync);e.addEventListener('change',sync);});
+  [ssel,pcs,note,dmg].forEach(function(e){e.addEventListener('input',sync);e.addEventListener('change',sync);});
   fs.style.display=S.bundle?'none':'';
   const warn=_qcdEl('div','qcd-overwarn');warn.id='qcd-rs-warn';warn.setAttribute('aria-live','polite');
   const paintWarn=function(){
@@ -896,6 +911,15 @@ async function qcdReceiveSave(btn){
   if(bundles)input.bundles=bundles;
   if(String(S.note||'').trim())input.note=String(S.note).trim().slice(0,200);
   _qcd.busy[key]=true;if(btn){btn.disabled=true;btn.textContent='Saving…';}
+  // printing handoff: a bundle still out is first recorded back, then the receipt goes through the unchanged writer below
+  if(S.bundle&&typeof btScanIn==='function'){
+    const brow=(d.bundles&&d.bundles.state==='ok'?qcdBundleTable(d.bundles.rows,d.lots).rows:[]).filter(function(x){return x.id===S.bundle;})[0];
+    if(brow&&brow.out){
+      const bk=await btScanIn({poId:id,bundleKey:brow.fbKey,damagedQty:String(S.damaged||'').trim()});
+      if(!bk.ok&&bk.code!=='not-out'){delete _qcd.busy[key];if(btn){btn.disabled=false;btn.textContent='Save receipt';}setMsg('Not saved: '+bk.error);return bk;}
+      if(typeof _phqcBundles!=='undefined'&&typeof phqcLoadBundles==='function'){delete _phqcBundles[id];await phqcLoadBundles(id);}
+    }
+  }
   let res;
   // QC M0: the lot id is fixed ONCE per open sheet (now + rand), so a double press or a retry after a dropped answer finds the same lot
   // ("already saved") instead of counting the pieces twice; the writer itself merges with a lot someone else saved meanwhile.
