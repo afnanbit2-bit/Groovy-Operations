@@ -65,14 +65,19 @@ function phkNormCode(c){return String(c==null?'':c).trim().toUpperCase();}
 function phkToday(now){return phDay(typeof now==='number'?now:Date.now());}
 // rows: the cut-job documents. Today's = planned for today (any status, so a finished job stays visible);
 // overdue = still OPEN and planned before today. An open job with no planned day is counted, never hidden.
-function phkSplitJobs(rows,today){
+// poOf (optional): poId -> PO or null. A flow:2 PO that is LIVE is cut through data entry, which never closes its job, so its open job is
+// not overdue. A legacy PO, a flow:2 PO not yet live, or a PO that is not loaded keeps the plain rule.
+function phkSplitJobs(rows,today,poOf){
   const out={today:[],overdue:[],undated:0};
   (Array.isArray(rows)?rows:[]).forEach(function(r){
     if(!r||typeof r!=='object')return;
     const pd=phIsDay(r.plannedCutDate)?r.plannedCutDate:null;
     if(pd===null){if(r.status==='open')out.undated++;return;}
     if(pd===today)out.today.push(r);
-    else if(pd<today&&r.status==='open')out.overdue.push(r);
+    else if(pd<today&&r.status==='open'){
+      const po=typeof poOf==='function'?poOf(r.fbKey):null;
+      if(!(po&&po.flow===2&&_phFlow2Live(po)))out.overdue.push(r);
+    }
   });
   const k=function(a,b){return a.fbKey<b.fbKey?-1:a.fbKey>b.fbKey?1:0;};
   out.today.sort(k);
@@ -1185,7 +1190,7 @@ function phkRenderTab(host,ctx){
     host.appendChild(card);
     return;
   }
-  const sp=phkSplitJobs(jobs.rows,today);
+  const sp=phkSplitJobs(jobs.rows,today,_phkPoDataOf);
   const bar=E('div','phk-bar');
   bar.appendChild(E('span','phk-bar-t',sp.undated?phI18nD('cut.bar_text_undated',{today:_phkPlural(sp.today.length,phI18nD('cut.w_job_one'),phI18nD('cut.w_job_many')),overdue:sp.overdue.length,undated:_phkPlural(sp.undated,phI18nD('cut.w_openjob_one'),phI18nD('cut.w_openjob_many'))}):phI18nD('cut.bar_text',{today:_phkPlural(sp.today.length,phI18nD('cut.w_job_one'),phI18nD('cut.w_job_many')),overdue:sp.overdue.length})));
   bar.appendChild(_phkBtn('ph-btn phk-btn',phI18nD('shell.refresh'),function(){_phkReloadAll();}));
