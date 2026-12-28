@@ -75,9 +75,10 @@ function poPrintFinal(po, bundles, passes, known, o) {
     + (po.avgPerUnit ? ', ' + po.avgPerUnit + ' for one piece' : '') + '. Gate pass: ' + (ce.passId || 'none') + '.' + (used.length ? ' ' + used.map(words).join(', ') + '.' : '')]
     .concat(rolls.length ? ['Rolls: ' + rolls.slice(0, 8).map(function (r) { return r.rollCode + (use(r) ? '\u00a0(' + two(use(r)) + ')' : ''); }).join(', ') + (rolls.length > 8 ? ' and ' + (rolls.length - 8) + ' more' : '')] : []);
   // outside work: every gate pass of every job
+  const wait = { qc: 'After stitching', dye: 'After garment dye' };
   const jobs = [].concat.apply([], vgpJobs(po).map(function (j) {
     const l = vgpPassesOf(po, j.kind, passes);
-    if (!l.length) return [[j.label, j.vendor, known ? 'Not made yet' : 'Not known', known ? '' : 'The passes did not load', '']];
+    if (!l.length) return [[j.label, j.vendor, known ? 'Not made yet' : 'Not known', known ? wait[j.at] || '' : 'The passes did not load', '']];
     return l.map(function (p, i) {
       const sent = n(p.totalUnits), back = n(p.returnedQty);
       return [i ? '' : j.label, p.dest || j.vendor, p.id, pcs(sent) + ', ' + day(p.date), p.closedShort ? 'Closed short, ' + back + ' of ' + sent + vgpShortText(p, ' (', ')')
@@ -91,9 +92,10 @@ function poPrintFinal(po, bundles, passes, known, o) {
       [['Cut by', po.cutMaster || ce.master], ['Cut on', cutDay]], day(po.dueDate) ? [['Due', day(po.dueDate)]] : []),
     sizes: sizes, ordered: ordered, cut: total, bundleNote: (bundles ? bl.length + (bl.length === 1 ? ' bundle' : ' bundles') : 'Bundles unavailable') + (diff ? '. ' + pcs(Math.abs(diff)) + (diff < 0 ? ' less' : ' more') + ' than ordered' : ''),
     fabricLines: fabricLines,
+    days: (ce.days || []).length > 1 ? 'Cut on ' + ce.days.map(function (x) { return day(_poPktDay(x.at)).slice(0, 5) + ': ' + Object.values(poeDaySum([x])).reduce(function (a, b) { return a + b; }, 0); }).join(', ') : '',
     odd: odd.length ? odd.map(function (x) { return 'Not the ' + (x[1] === 'fabric' ? 'fabric' : 'colour') + ' of this PO: used ' + words(x[0]) + ', ordered ' + [po.fabric, po.colour].filter(Boolean).join(' ') + '.'; }).join(' ')
       : ce.passId && !fp && !known ? 'The gate passes did not load, so the fabric used was not compared with the PO.' : '',
-    jobs: jobs, dye: dye ? 'Garment dye: ' + (_vgpLibVendor(po.code, 'dye') || 'Febknit') + ', after stitching' + (po.finishedColour ? '. Finished colour: ' + po.finishedColour : '') : '',
+    jobs: jobs,
     notes: [po.notes || ''].concat((po.addNotes || []).map(function (x) { return 'Added by ' + x.byName + ': ' + x.text; })).filter(Boolean).join('\n'), issuedBy: po.createdBy || '', printed: pkt(o.now), by: o.by || ''
   };
 }

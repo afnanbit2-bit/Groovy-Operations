@@ -1558,11 +1558,16 @@ function phQcVerdict(cut,recv,opts){
     _phQcSet(out.sizes,k,row);out.order.push(k);
     if(row.state!=='exact'&&row.state!=='within')out.flagged.push({size:k,state:row.state});
   });
-  // total basis only: pieces confirmed lost at an outside vendor (o.lost, a gate pass closed short) are not expected any more; the cut itself never changes
+  // total basis only: pieces confirmed lost at an outside vendor (o.lost, a gate pass closed short) are not expected any more. cut, diff and allow stay those of the TRUE cut (the rules check them
+  // against the locked cut); the loss is told apart: lost, expected (cut less lost), from (the fewest pieces that are enough). Between from and the cut nothing is missing.
   const lost=totalBasis&&Number.isInteger(o.lost)&&o.lost>0?Math.min(o.lost,c.total):0,want=c.total-lost;
-  const tAllow=totalBasis?phQcTolerance(want,pct).pieces:phQcAllowance(c.total,pct);
-  out.total={cut:want,recv:r.total,diff:r.total-want,allow:tAllow,state:_phQcState(want,r.total,tAllow,overAllowed)};
-  if(lost)out.total.lost=lost;
+  const tAllow=totalBasis?phQcTolerance(c.total,pct).pieces:phQcAllowance(c.total,pct);
+  out.total={cut:c.total,recv:r.total,diff:r.total-c.total,allow:tAllow,state:_phQcState(c.total,r.total,tAllow,overAllowed)};
+  if(lost){
+    const from=want-phQcTolerance(want,pct).pieces;
+    Object.assign(out.total,{lost:lost,expected:want,from:from});
+    if(r.total<=c.total)out.total.state=r.total===want?'exact':r.total>=from?'within':'short';
+  }
   // total basis: the PO is judged on its total alone; the sizes above stay in `sizes` and `flagged` (information, never the verdict)
   out.state=totalBasis?out.total.state:_phQcWorst(out.order.map(function(k){return out.sizes[k].state;}).concat([out.total.state]));
   if(totalBasis){out.tolBasis='total';out.tolPct=pct;}
@@ -1707,9 +1712,11 @@ function phQcReconcile(po,recon,lots,opts){
   else if(verdict.total.state==='short')phase='receiving';
   else if(verdict.state==='exact'||verdict.state==='within'||verdict.state==='over')phase='ready';
   else phase='short';
-  const pct=exp.total>0?Math.min(100,Math.floor(recv.total*100/exp.total)):null;
+  const want=exp.total-(verdict.total.lost||0),pct=want>0?Math.min(100,Math.floor(recv.total*100/want)):null;
+  // Everything that can come is in, but the rules let the floor close only inside the tolerance of the whole cut: a manager closes it, the loss is the reason.
+  const lossClose=phase==='ready'&&!!verdict.total.lost&&Math.abs(verdict.total.diff)>verdict.total.allow;
   return Object.assign({ok:true,why:'',cut:exp,recv:recv,verdict:verdict,tolBasis:basis,
-    canClose:{floor:phase==='ready',manager:phase==='ready'||phase==='short'||phase==='receiving'},phase:phase,progressPct:pct,issues:[]},base);
+    canClose:{floor:phase==='ready'&&!lossClose,manager:phase==='ready'||phase==='short'||phase==='receiving'},lossClose:lossClose,phase:phase,progressPct:pct,issues:[]},base);
 }
 // Which group of the Afloat list a PO sits in. rec = {stage, phase} (a phQcReconcile result carries both).
 // 'closed' (phase closed) | 'ready' (phase ready / short, from the stitching stage on) | 'cutting' (stage cutting) |

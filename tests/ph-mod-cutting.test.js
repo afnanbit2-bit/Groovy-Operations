@@ -84,14 +84,24 @@ module.exports=async function(){
     s.ok('opened again: the typing is still there',d.dom.find('poe-cut-S').value==='7');
   }
 
+  s.section('the browser and the state of a cut');
+  {
+    const d=await screen([draft('PO-130',{qty:100,poStatus:'in_production',currentStage:'cutting',entryStartedAt:T,cutEntry:{rev:1,sizes:{S:30,M:20}}}),draft('PO-131')]),a=d.a;
+    s.ok('a part that is cut: how many of how many',/50 of 100/.test(d.txt()),d.txt());
+    a.run("globalThis.__h=[{}];history.pushState=s=>__h.push(s);history.back=()=>{__h.pop();};Object.defineProperty(history,'state',{get:()=>__h[__h.length-1]});phkOpen('PO-130','sheet');phkOpen('PO-131','sheet')");
+    s.eq('an opened PO is one step in the browser, the next one too',a.run('__h.length'),2);
+    a.run('_phkBack()');s.eq('Back on the page takes the step out',J([a.run('__h.length'),a.run('_phk.open')]),'[1,null]');
+    s.ok("the browser's own Back comes to the lists",/addEventListener\('popstate',\(\)=>\{if\(currentPage===PH_PAGE_ID&&_phk\.open\)_phkLists\(\);\}\)/.test(require('fs').readFileSync(require('path').join(__dirname,'../js/ph-mod-cutting.js'),'utf8')));
+  }
+
   s.section('a scan while something else has the focus');
   {
     const d=await screen([draft('PO-130'),draft('PO-131')]),a=d.a,on=[];let now=1000;
-    a.ctx.__add=(t,fn)=>on.push(fn);a.ctx.__clock=()=>now;
-    a.run("_scbNow=()=>__clock();(function(){const was=document.addEventListener;document.addEventListener=__add;scbCatch(_phkCatch);document.addEventListener=was;})();document.querySelector=q=>q==='.phk-open'?{}:null");
-    const scan=async(t,el,gap)=>{   // the browser's part: the letters land in the box that has the focus
+    a.ctx.__add=(t,fn)=>on.push(fn);
+    a.run("(function(){const was=document.addEventListener;document.addEventListener=__add;scbCatch(_phkCatch);document.addEventListener=was;})();document.querySelector=q=>q==='.phk-open'?{}:null");
+    const scan=async(t,el,gap)=>{   // the browser's part: the letters land in the box that has the focus. timeStamp: when the key was pressed (all are handled at once here)
       if(el)el.focus();else a.ctx.document.body.focus();
-      let stopped=0;for(const k of[...t,'Enter']){now+=gap||5;const ev={key:k,preventDefault(){stopped++;},stopImmediatePropagation(){}};on[0](ev);if(k!=='Enter'&&el&&'value'in el&&el.tagName==='INPUT'){el.value+=k;el.oninput&&el.oninput();}}
+      let stopped=0;for(const k of[...t,'Enter']){now+=gap||5;const ev={key:k,timeStamp:now,preventDefault(){stopped++;},stopImmediatePropagation(){}};on[0](ev);if(k!=='Enter'&&el&&'value'in el&&el.tagName==='INPUT'){el.value+=k;el.oninput&&el.oninput();}}
       now+=1000;await tick();return stopped;
     };
     a.ctx.allFabricInventory.find(b=>b._id===require('./po-entry-ui-kit').K1).rolls.push({rollCode:'R2001',weight:9,unit:'kg',status:'in_stock'},{rollCode:'778899',weight:9,unit:'kg',status:'in_stock'});

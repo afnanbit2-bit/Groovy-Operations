@@ -69,6 +69,7 @@ function _phI18nAdd(k,en,ur,review){PH_I18N_STR[k]=review?{en:en,ur:ur,review:tr
   A('ov.lane_stitching','Stitching','سلائی');
   A('ov.lane_printing','Printing','پرنٹنگ');
   A('ov.lane_washing','Washing','واشنگ');
+  A('ov.lane_washdye','Washing, garment dye','واشنگ، گارمنٹ ڈائی');
   A('ov.lane_qc','Final QC','فائنل کیو سی');
   A('ov.lane_completed','Completed','مکمل');
   A('ov.no_season','No season','سیزن نہیں');
@@ -545,6 +546,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('afloat.pc_st_reopened','Reopened — QC is receiving again.','دوبارہ کھولا گیا — کیو سی دوبارہ وصول کر رہا ہے۔');
   A('afloat.pc_st_closed','Closed {when}.','{when} کو بند ہوا۔');
   A('afloat.pc_st_none','No reconciliation record yet.','ابھی ملان کا ریکارڈ نہیں۔');
+  A('afloat.pc_lost','Cut {cut}. Lost at a vendor {lost}. Expected {want}.','کٹے {cut}۔ وینڈر پر ضائع {lost}۔ متوقع {want}۔');
   A('afloat.pc_nocut','No cut is recorded for this PO yet.','اس پی او کی کٹنگ ابھی درج نہیں۔');
   A('afloat.pc_capped','Only the first {n} lots were read.','صرف پہلی {n} لاٹس پڑھی گئیں۔');
   A('afloat.pc_readonly','Read-only. Lots are received and the PO is closed in the QC Department.','صرف دیکھنے کے لیے۔ لاٹس کیو سی ڈیپارٹمنٹ میں وصول اور بند ہوتی ہیں۔');
@@ -649,6 +651,10 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.g_weight','Weight used','استعمال شدہ وزن');
   A('poe.gate_in','{pct}% of the order, inside {min}-{max}.','آرڈر کا {pct}%، حد {min}-{max} کے اندر۔');
   A('poe.gate_open','A manager approved any quantity for this PO.','منیجر نے اس پی او کے لیے کوئی بھی مقدار منظور کی ہے۔');
+  A('poe.part',"{a} of {b} cut, {n} to go. Add the next day's cut, or ask for approval to finish short.",'{b} میں سے {a} کٹ گئے، {n} باقی۔ اگلے دن کی کٹنگ شامل کریں، یا کم پر ختم کرنے کی منظوری مانگیں۔');
+  A('poe.togo','{n} to go','{n} باقی');
+  A('poe.ask_short','Ask for approval to finish short','کم پر ختم کرنے کی منظوری مانگیں');
+  A('poe.why_part','It can go live when the rest is cut.','باقی کٹنے پر لائیو ہو سکتا ہے۔');
   A('poe.gate_out','{pct}% of the order: outside {min}-{max}. A manager must approve a variance.','آرڈر کا {pct}%: حد {min}-{max} سے باہر۔ منیجر کی منظوری ضروری ہے۔');
   A('poe.guide','Guide','رہنما');
   A('poe.k_article','Article name','آرٹیکل کا نام');
@@ -673,6 +679,9 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.job_printing','Printing','پرنٹنگ');
   A('poe.job_embroidery','Embroidery','کڑھائی');
   A('poe.job_sublimation','Sublimation','سبلیمیشن');
+  A('poe.job_dye','Garment dye','گارمنٹ ڈائی');
+  A('poe.job_dye_after','{vendor} ({job}): after stitching. QC makes the gate pass.','{vendor} ({job}): سلائی کے بعد۔ گیٹ پاس کیو سی بنائے گا۔');
+  A('poe.job_after_dye','{vendor} ({job}): after the garment dye.','{vendor} ({job}): گارمنٹ ڈائی کے بعد۔');
   A('poe.job_will','A gate pass for {vendor} ({job}) will be made.','{vendor} ({job}) کے لیے گیٹ پاس بنے گا۔');
   A('poe.job_next','{vendor} ({job}): next, after these come back.','{vendor} ({job}): اگلا، جب یہ مال واپس آ جائے۔');
   A('poe.m_scan_po','{po} is a PO sheet, not a roll. Scan the label on the roll.','{po} پی او کا کاغذ ہے، رول نہیں۔ رول کا لیبل اسکین کریں۔');
@@ -771,6 +780,8 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('cutting.pieces','pieces','پیس');
   A('cutting.waiting','Waiting','انتظار میں');
   A('cutting.started','Started','شروع ہو چکا');
+  A('cutting.started_n','Started, {a} of {b}','شروع، {b} میں سے {a}');
+  A('cutting.late_n','Late, {a} of {b}','تاخیر، {b} میں سے {a}');
   A('cutting.late','Late','تاخیر');
   A('cutting.hold','On hold: {why}','روکا ہوا: {why}');
   A('cutting.cut_on','Cut {day}','کٹا {day}');
@@ -829,6 +840,8 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('pov.not_read','Could not be read','پڑھا نہیں جا سکا');
   A('pov.passes_failed','The gate passes could not be read.','گیٹ پاس پڑھے نہیں جا سکے۔');
   A('pov.after','After these come back from {vendor}','جب یہ {vendor} سے واپس آئیں');
+  A('pov.dye_next','Next: garment dye, after stitching','اگلا: گارمنٹ ڈائی، سلائی کے بعد');
+  A('pov.dye_ready','QC received {n} pieces and they can go','کیو سی کو {n} پیس مل گئے اور جا سکتے ہیں');
   A('pov.not_made','Not made yet','ابھی نہیں بنا');
   A('pov.ask_qc','Ready to go. QC or a manager makes this pass.','جانے کے لیے تیار۔ یہ پاس کیو سی یا منیجر بناتے ہیں۔');
   A('pov.more','{n} more pieces came back and can go','مزید {n} پیس واپس آ گئے اور جا سکتے ہیں');

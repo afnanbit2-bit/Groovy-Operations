@@ -2685,9 +2685,11 @@ async function embOnCuttingDone(po,actualSizes){
   return _embUpsertJob(po,{actualSizes:{...(actualSizes||{})}});
 }
 
+// The outside jobs that have a job on the embellishment screens: garment dye has only its gate pass.
+const _embOutside=po=>typeof vgpJobs==='function'?vgpJobs(po).filter(j=>j.kind!=='dye'):[];
 async function _embUpsertJob(po,patch){
   // A plain garment reaches the printing floor never: no job, no noise.
-  const outside=po&&typeof vgpJobs==='function'?vgpJobs(po):[];   // a PO of the new flow: each outside job with its vendor (js/vendor-pass.js)
+  const outside=po?_embOutside(po):[];   // a PO of the new flow: each outside job with its vendor (js/vendor-pass.js)
   if(!po||!outside.length&&!(po.embellishment&&po.embellishment.required))return null;
   if(po.poStatus==='cancelled')return null;
   const out={ok:true,jobs:[],error:''};
@@ -2695,10 +2697,11 @@ async function _embUpsertJob(po,patch){
     // The people of the printing screens have, or get, all jobs and recipes. Anybody else (Kashif makes a PO live) reads the jobs of this PO only.
     if(canSeePrinting()&&!printingDataLoaded)await loadPrintingData();
     if(outside.length||!canSeePrinting())await _embReadJobsOf(po.id);
+    if(!outside.length&&!canSeePrinting())await _embReadRecipeOf(po);   // the one job of an older PO takes its print, rate and lock from the recipe
     // A cancelled PO gets no new job and its cancelled job is not topped up or
     // re-created (the app's copy of the PO may be stale on a second device).
     if(allCancelledPrintingJobs.some(j=>j.poNumber===po.id))return null;
-  }catch(e){return{ok:false,jobs:[],error:'The embellishment jobs of '+po.id+' could not be read: '+(e&&e.message||e)};}
+  }catch(e){return{ok:false,jobs:[],error:'The embellishment jobs or the recipe of '+po.id+' could not be read: '+(e&&e.message||e)};}
   // A PO can also have jobs made by hand: the cut belongs to the one the system made. In the new flow each kind of outside work has its own job.
   for(const k of outside.length?outside:[null]){
     const same=allPrintingJobs.filter(j=>j.poNumber===po.id&&(!k||inferJobType(j)===k.kind)),had=same.find(j=>/^System/.test(j.createdBy||''))||same[0];
@@ -2706,6 +2709,13 @@ async function _embUpsertJob(po,patch){
     catch(e){out.ok=false;out.error+=(out.error?' ':'')+(k?k.label+': ':'')+'the embellishment job of '+po.id+' was not saved ('+(e&&e.message||e)+').';console.warn('[emb] job of',po.id,e);}
   }
   return out;
+}
+// The recipe of one PO from the server, into the list of the page: by its id, and every one of its article.
+async function _embReadRecipeOf(po){
+  const emb=po.embellishment||{},code=String(emb.articleCode||po.code||'').trim(),put=d=>{const r={...d.data(),_id:d.id},i=allRecipes.findIndex(x=>x._id===d.id);if(i>=0)allRecipes[i]=r;else allRecipes.push(r);};
+  const one=emb.recipeId?await getDoc(doc(db,'article_recipes',emb.recipeId)):null,own=code?await getDocs(query(collection(db,'article_recipes'),where('articleCode','in',[...new Set([code,code.toUpperCase(),code.toLowerCase()])]))):null;
+  if([one,own].some(x=>x&&x.metadata&&x.metadata.fromCache))throw new Error('no connection');
+  if(one&&one.exists())put(one);if(own)own.docs.forEach(put);
 }
 // The jobs of one PO from the server, into the lists of the page.
 async function _embReadJobsOf(poId){
@@ -2773,7 +2783,7 @@ async function _embCreateJob(po,patch,job){
   const own=po.sheetVersion>0,priority=own&&SLA_HOURS[po.priority]?po.priority:'normal';
   const outside=!isPrint(processType),only=outside&&(job?true:own&&asked===processType);
   // One recipe has ONE rate. In a PO with more jobs it belongs to the print, else to the first job (as ponEmb, js/po-work-core.js); the others get theirs by hand (rateByHand, embSetRate).
-  const kinds=job?vgpJobs(po).map(x=>x.kind):[],second=!!job&&job.kind!==(kinds.includes('printing')?'printing':kinds[0]);
+  const kinds=job?_embOutside(po).map(x=>x.kind):[],second=!!job&&job.kind!==(kinds.includes('printing')?'printing':kinds[0]);
   const rate=second||only&&!all.includes(processType)?null:recipe?.printing,given=second?{}:emb,recipeIs=recipe?recipe.status:canSeePrinting()||emb.recipeStatus==='missing'?'':emb.recipeStatus||'';
   const skipPP=only&&processType==='sublimation',first=skipPP?'bulk_printing':'po_received';   // sublimation has no PP step, as in a job made by hand
   const now=nowIso();
@@ -4614,7 +4624,7 @@ function _renderMyWorkInner(){
         </div>
         <div style="flex:1">
           <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px"><span class="po-num">${_embEsc(p.id)}</span>
-            <span class="stage-badge" style="background:var(--soft);color:var(--text)">${_embEsc(STAGES.find(s=>s.key===p.currentStage)?.label||p.currentStage)}</span></div>
+            <span class="stage-badge" style="background:var(--soft);color:var(--text)">${_embEsc(porDye(p,STAGES.find(s=>s.key===p.currentStage)?.label||p.currentStage))}</span></div>
           <div style="font-size:16px;font-weight:700;margin-bottom:3px">${_embEsc(p.name||'—')}</div>
           <div style="font-size:13px;color:var(--muted)">${p.qty||'?'} pcs · ${_embEsc(p.fabric||'')}</div>
           <button class="mark-done-btn" style="background:${p.currentStage==='cutting'||p.currentStage==='bundling'||p.currentStage==='stitching'||p.currentStage==='qc'?'var(--dark)':'var(--green)'}" onclick="${typeof poFlow2NotLive==='function'&&poFlow2NotLive(p)&&typeof window.poeOpen==='function'?`window.poeOpen('${p.fbKey}')`:`window.openStageWork('${p.fbKey}','${p.currentStage}')`}">${typeof poFlow2NotLive==='function'&&poFlow2NotLive(p)?'Open data entry (PC)':(stageLabel[p.currentStage]||'Mark Done')}</button>
@@ -4670,7 +4680,7 @@ function renderDashboard(){
     ]:[stageCard('Embellishment QC', poByStage('printing').length, '#854F0B', 0, false)]),
     stageCard('Bundling',     poByStage('bundling').length,  '#534AB7', 0, false),
     stageCard('Stitching',    poByStage('stitching').length, '#0F6E56', 0, false),
-    stageCard('Washing',      poByStage('washing').length,   '#72243E', 0, false),
+    stageCard(porWashWord(poByStage('washing')),poByStage('washing').length,   '#72243E', 0, false),
     stageCard('Final QC',     poByStage('qc').length,        '#3B6D11', 0, false),
   ].join('');
 

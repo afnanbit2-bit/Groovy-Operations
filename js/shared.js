@@ -1199,7 +1199,7 @@ function buildNav(){
   if(!isWorker&&!isStore)mainItems.push({id:'dashboard',label:'Dashboard'});
   if(canPO)mainItems.push({id:'po-create',label:'New PO'});
   if(!isWorker&&!isStore&&!phFloor)mainItems.push({id:'po-registry',label:'PO Registry'});
-  if(isWorker||isViewer)mainItems.push({id:'my-work',label:'My Work'});
+  if((isWorker||isViewer)&&!(typeof poeCanEnter==='function'&&poeCanEnter(session.u)))mainItems.push({id:'my-work',label:'My Work'});   // Kashif's work is Production Ops, one line below
   // Garment QC disposition — owners/managers without the QC Department (Arfat); the department's people reach it through its tabs.
   // Phase 4: people WITH the QC Department (afnan, ammar, mustafa, faizan, haris: all equal) reach Disposition / B-Stock through its tabs; Arfat (manager, no department) keeps both.
   const _qcdHas=typeof qcdCanSee==='function'&&qcdCanSee()===true;

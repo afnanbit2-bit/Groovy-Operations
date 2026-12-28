@@ -89,8 +89,12 @@ function run(C){
     'an old-style PO with a vendor pass is live':[C.porFull(old({currentStage:'cutting',releasedAt:null}),C.porIndex({passes:[gp(24,{poId:old({}).id})]}),{now:NOW}).live,true],
     'the vendor is found by the search':[C.porMatches(pf([gp(24)]),'vendor a'),true],
     /* the jobs New PO saves */
-    'jobs: in the order they travel, with the vendor, no "?"':[(()=>{const o={jobs:[{kind:'sublimation',vendor:'Vendor S'},{kind:'printing',vendor:'Vendor P'}],work:{printing:true,sublimation:true,dye:true}},f=full(cut(o)),g=full(cut(Object.assign({moves:[move('sublimation',25,at(25))]},o)));
-      return[f.next.label,f.next.sure,f.next.why,g.next.label,C.porSteps(g,NOW).map(x=>x.id+':'+x.state).join(' ')].join('|');})(),'Sublimation|true|Vendor S|Printing|draft:done cutting:done cut:done sublimation:now printing:todo stitching:todo dye:todo qc:todo done:todo'],
+    'jobs: in the order they travel, with the vendor, no "?"':[(()=>{const o={jobs:[{kind:'sublimation',vendor:'Vendor S',after:'cut'},{kind:'printing',vendor:'Vendor P',after:'cut'}],work:{printing:true,sublimation:true,dye:true}},f=full(cut(o)),g=full(cut(Object.assign({moves:[move('sublimation',25,at(25))]},o)));
+      return[f.next.label,f.next.sure,f.next.why,g.next.label,C.porSteps(g,NOW).map(x=>x.id+':'+x.state).join(' ')].join('|');})(),'Sublimation|true|Vendor S|Printing|draft:done cutting:done cut:done sublimation:now printing:todo stitching:todo qc:todo dye:todo done:todo'],
+    'garment dye PO: stitching, QC, garment dye, QC, then the jobs with no mark':[(()=>{const o=m=>Object.assign({jobs:[{kind:'printing',vendor:'Vendor P'}],work:{printing:true,dye:true}},m),l=[gp(20,{purpose:'Garment dye',dest:'Febknit'})],back=[Object.assign({},l[0],OVER)],rec={packingReceipts:[got(18,146)]},nxt=f=>f.mile.id+'>'+(f.next?f.next.id:'');
+      const F=(m,p)=>C.porFull(cut(o(m)),C.porIndex({passes:p||[]}),{now:NOW}),b=F(rec,back);
+      return[nxt(F({})),nxt(F({moves:[move('stitching',17,at(17))]})),nxt(F(rec)),nxt(F(rec,l)),nxt(b),b.place,nxt(F(rec,back.concat(gp(27,{purpose:'Printing'})))),C.porSteps(b,NOW).map(x=>x.id+':'+x.state).join(' ')].join('|');})(),
+      'cut>stitching|stitching>qc|qc>dye|dye>qc|qc>printing|Back from Febknit|printing>qc|draft:done cutting:done cut:done stitching:missed qc:done dye:done qc:now printing:todo done:todo'],
     'jobs empty: straight to stitching, a fact; it wins over old ticks':[nx(cut({jobs:[],sheetVersion:1,work:{printing:true}})),'Stitching tick'],
     /* the next job */
     'ticks: a fact, in the order printing, embroidery, sublimation':[[nx(draft({sheetVersion:1,work:{printing:true,embroidery:true,sublimation:true}})),nx(cut({sheetVersion:1,work:{printing:true,embroidery:true,sublimation:true},moves:[move('printing',25,at(25))]})),nx(cut({sheetVersion:1,work:{printing:true,embroidery:true,sublimation:true},moves:[move('printing',25,at(25)),move('embroidery',26,at(26))]}))].join('|'),'Printing tick|Embroidery tick|Sublimation tick'],
@@ -148,7 +152,7 @@ module.exports=async function(){
     ['within QC\'s 2 % (146: 3 pieces) is all of it, one less is not',"return n>=40?Math.floor((n*2+50)/100):0;","return 0;"],
     ['under 40 pieces QC must have every one',"n>=40?","n>=0?"],
     ['full, then one receipt voided: not at QC any more',"}else Q.fullMs=null;","}"],
-    ['garment dye ends only by a person: late pieces at QC do not end it',"if(l&&l.id==='dye'&&(e.how==='qc'||e.how==='pass'))return;",""],
+    ['garment dye ends only by a person: late pieces at QC do not end it',"if(l&&l.id==='dye'&&(e.how==='qc'||e.how==='pass'&&e.id!=='dye'))return;",""],
     ['all back: not at the vendor any more, place not told, next job kept',"if(_porPassOver(g)&&","if(false&&"],
     ['a cancelled, a removed and a sale pass count nothing',"!g.voided&&!g.cancelled&&!g.sale","true"],
     ['a later word wins, and a return after it says nothing',"if(e.how!=='back'||(l&&l.id===e.of))",""],

@@ -21,7 +21,12 @@ module.exports=async function(){
     s.eq('po.jobs is used as written, in its own order',lead(V.vgpJobs({flow:2,jobs:JOBS,work:{printing:true}})),'embroidery=Nisa Embroidery; sublimation=Aqib Sublimation');
     s.eq('no po.jobs: from po.work, in the order printing, embroidery, sublimation, with the usual vendors',lead(V.vgpJobs({flow:2,work:{sublimation:true,embroidery:true,printing:true}})),'printing=Asghar Printing; embroidery=Nisa Embroidery; sublimation=Aqib Sublimation');
     s.eq('an empty po.jobs also falls back to po.work',lead(V.vgpJobs({flow:2,jobs:[],work:{printing:true}})),'printing=Asghar Printing');
-    s.eq('garment dye is never a job here',J(V.vgpJobs({flow:2,work:{dye:true},jobs:[{kind:'dye',vendor:'D'}]})),'[]');
+    const at=p=>V.vgpJobs(Object.assign({flow:2},p)).map(j=>j.kind+':'+j.at).join(' '),f1=p=>(V.vgpFirst(Object.assign({flow:2},p))||{}).kind||'';
+    s.eq('garment dye: after QC, with the jobs that have no mark behind it',at({work:{dye:true},jobs:JOBS}),'dye:qc embroidery:dye sublimation:dye');
+    s.eq("a job marked after:'cut' stays before stitching",at({work:{dye:true},jobs:[JOBS[0],Object.assign({after:'cut'},JOBS[1])]}),'sublimation:cut dye:qc embroidery:dye');
+    s.eq('without garment dye every job starts from the cut, whatever its mark',at({work:{},jobs:[Object.assign({after:'dye'},JOBS[0])]}),'embroidery:cut');
+    s.eq('the pass at going live: only a job that starts from the cut',J([f1({jobs:JOBS}),f1({work:{dye:true},jobs:JOBS}),f1({work:{dye:true},jobs:[Object.assign({after:'cut'},JOBS[1])]}),f1({work:{dye:true}})]),J(['embroidery','','sublimation','']));
+    s.eq('Febknit, unless the PO names another',J([V.vgpJobs({flow:2,work:{dye:true}})[0].vendor,V.vgpJobs({flow:2,work:{dye:{vendor:'Dyer B'}}})[0].vendor]),'["Febknit","Dyer B"]');
     s.eq('an old-style PO has none',J([V.vgpJobs({jobs:JOBS,work:{printing:true}}),V.vgpJobs(null)]),'[[],[]]');
     s.eq('an unknown, empty or missing vendor becomes the usual one',lead(V.vgpJobs({flow:2,jobs:[{kind:'printing',vendor:'unknown'},{kind:'embroidery',vendor:'  '},{kind:'sublimation'}]})),'printing=Asghar Printing; embroidery=Nisa Embroidery; sublimation=Aqib Sublimation');
     s.eq('a job listed twice counts once',V.vgpJobs({flow:2,jobs:[JOBS[0],JOBS[0]]}).length,1);
@@ -143,7 +148,7 @@ module.exports=async function(){
     s.ok('not all back yet: not offered, and refused',d.html()===''&&!(await d.make()).ok);
     d=await second({pass:{returnedQty:90}});
     const over=await d.make(),ok=await d.make({S:'45',M:'45'});
-    s.ok('closed with 90 back: 100 is refused, 90 is made',!over.ok&&/only 90 came back/.test(over.error)&&ok.ok&&ok.pass.totalUnits===90&&J(ok.pass.items[0].bundles)==='[45]',J([over,ok]));
+    s.ok('closed with 90 back: 100 is refused, 90 is made',!over.ok&&/only 90 came back/.test(over.error)&&ok.ok&&ok.pass.totalUnits===90&&J(ok.pass.items[0].bundles)==='[]',J([over,ok]));
     d=await second();
     s.ok('a size above what went out, or a word, is refused',/Size S: only 50/.test((await d.make({S:'51'})).error)&&/whole numbers/.test((await d.make({S:'ten'})).error)&&!d.f.store.has('gatepasses/GP-303'));
     for(const u of ['afnan','ammar','mustafa','haris'])s.ok(u+' may make it',(await second({u})).html().includes('Make gate pass'));
@@ -151,6 +156,27 @@ module.exports=async function(){
     d=await second({pass:{voided:true,expectReturn:false,returnedQty:0}});
     const again=await d.make({}, {kind:'embroidery',vendor:'Nisa Embroidery'});
     s.ok('a removed pass can be made again, for the same vendor',again.ok&&again.pass.dest==='Nisa Embroidery'&&again.pass.totalUnits===100,J(again));
+  }
+
+  s.section('garment dye: made by QC, once, with what QC received');
+  {
+    const boot2=async(x,u)=>{
+      const d=await boot({po:po2({work:{dye:true},jobs:[JOBS[0]]}),entry:GOOD,live:true});d.a.run('_gpFloorNow=async()=>0;gplAfterIssue=function(p){allPasses.unshift(p);return true;};');
+      d.a.ctx.session={uid:'u',u:u||'faizan',name:'Faizan',role:'viewer'};d.put=x=>{const p=Object.assign(clone(d.f.store.get('pos/PO-120')),x);d.f.put('pos/PO-120',p);Object.assign(d.a.ctx.allPOs[0],clone(p));};d.put(x);
+      d.due=k=>JSON.parse(d.a.run("JSON.stringify(vgpDue(allPOs[0],"+J(k||'dye')+",allPasses))"));d.make=(q,k,v)=>{d.a.ctx.__q=q||{};return d.a.run("vgpMake('PO-120',{kind:'"+(k||'dye')+"',vendor:'"+(v||'Febknit')+"'},__q)");};return d;};
+    const rec=l=>({packingReceipts:Object.entries(l).map(([size,qty])=>({size,qty,by:'Faizan'}))});
+    let d=await boot2({});
+    s.ok('at going live no vendor pass is made; before QC counts nothing can go',!d.f.keys('gatepasses/').some(k=>d.f.store.get(k).gpType==='garments')&&d.due()===null&&!(await d.make()).ok);
+    d=await boot2(rec({S:50,M:47}));const a=d.due();
+    s.eq('QC received 97 of 100: 97 can go, 3 are named as missing',J([a.max,a.short,a.rows.map(r=>r.size+r.units).join()]),J([97,3,'S50,M47']));
+    const over=await d.make({M:'50'}),r=await d.make(),p=r.pass||{};
+    s.ok('more than received is refused; the pass is for Febknit, 10 days, with the shortfall noted',!over.ok&&r.ok&&p.dest==='Febknit'&&p.purpose==='Garment dye'&&p.totalUnits===97&&p.expectedBack==='2026-12-24'&&/3/.test(p.notes),J([over,r]));
+    const allowed=/function gpPassCreateKeys\(\)[\s\S]*?\}/.exec(read('firestore.rules'))[0];s.ok('its fields are ones the live rules let a pass carry',Object.keys(p).every(k=>allowed.includes("'"+k+"'")));
+    s.ok('one pass for a PO, no second lot; the job behind it waits',d.due()===null&&!(await d.make()).ok&&d.due('embroidery')===null);
+    s.ok('pieces at Febknit were received before: QC may still receive the last 3',d.a.run('vgpQcWhy(allPOs[0],allPasses,3,97)')===''&&/still at Febknit/.test(d.a.run('vgpQcWhy(allPOs[0],allPasses,null)')));
+    Object.assign(d.a.ctx.allPasses.find(x=>x.id===p.id),{returnedQty:96,expectReturn:false,closedShort:true});
+    s.eq('back with 1 lost: embroidery can go with 96; that loss does not change what QC expected from stitching',J([d.due('embroidery').max,d.a.run('vgpLost(allPOs[0])'),d.a.run('vgpOutside(allPOs[0],allPasses).lostLate')]),'[96,0,1]');
+    for(const [u,want]of[['uzaib',false],['faizan',true],['mustafa',true],['abbas',false]])s.eq(u+(want?' may':' may not')+' make the dye pass',(await boot2(rec({S:50,M:50}),u)).a.run("vgpCanMake(allPOs[0],'dye')"),want);
   }
 
   s.section('pieces that come late');
@@ -164,7 +190,7 @@ module.exports=async function(){
     s.ok('never more than the 7, and never more of a size than is missing',!over.ok&&/only 7 more came back/.test(over.error)&&/Size S: only 5 can go/.test(big.error)&&ok.ok&&ok.pass.totalUnits===7,J([over,ok]));
     d.set('GP-302',{expectReturn:false,returnedQty:100});
     const last=await d.make();
-    s.ok('the last 3 fit the missing sizes exactly, so nothing has to be typed',last.ok&&last.pass.totalUnits===3&&J(last.pass.items)==='[{"size":"M","bundles":[3],"bundleCount":1,"units":3}]',J(last));
+    s.ok('the last 3 fit the missing sizes exactly, so nothing has to be typed',last.ok&&last.pass.totalUnits===3&&J(last.pass.items)==='[{"size":"M","bundles":[],"bundleCount":0,"units":3}]',J(last));
     s.eq('three passes of one job, the first one first',d.a.run("vgpPassesOf(allPOs[0],'sublimation',allPasses).map(p=>p.id).join()+' '+vgpPassOf(allPOs[0],'sublimation',allPasses).id"),'GP-303,GP-304,GP-305 GP-303');
     s.ok('all gone: refused',!(await d.make()).ok&&d.html()==='');
   }
@@ -204,7 +230,7 @@ module.exports=async function(){
     d=await open({pass:{voided:{by:'afnan'},expectReturn:false},u:'uzaib'});r=await d.open2();
     s.ok('Kashif: the first job when its pass was removed, with the pieces of the cut and their bundles',r.ok&&d.last().includes('Gate pass for Nisa Embroidery')&&d.last().includes('Not sent yet: 100.'),d.last());
     d.a.run("window.vgpType(0,'40')");await d.a.run('window.vgpNextGo()');
-    s.eq('what he typed is made',J(d.f.store.get('gatepasses/GP-303').items),J([{size:'S',bundles:[40],bundleCount:1,units:40},{size:'M',bundles:[30,20],bundleCount:2,units:50}]));
+    s.eq('what he typed is made',J(d.f.store.get('gatepasses/GP-303').items),J([{size:'S',bundles:[],bundleCount:0,units:40},{size:'M',bundles:[30,20],bundleCount:2,units:50}]));
     r=await d.open2();s.ok('the 10 that stayed can go on another pass of the same job',r.ok&&d.last().includes('Not sent yet: 10.')&&!d.last().includes('>M<'),d.last());
     d=await open({u:'uzaib'});r=await d.open2();
     s.ok('Kashif may not make the second one, in the window or past it',!r.ok&&!(await d.make()).ok&&!d.f.store.has('gatepasses/GP-303'),J(r));
@@ -306,7 +332,7 @@ module.exports=async function(){
       J([{damaged:1,missing:2},'Write how many of the 3 pieces are damaged and how many are missing.',{damaged:3,missing:0},'Damaged and missing must add up to 3. Now they add up to 2.','Damaged and missing: use whole numbers only.']));
     s.eq('in words, from the log of the pass',V.vgpShortText(short(),' (',')'),' (1 damaged, 2 missing)');
     s.eq('an older record, a reopened pass, or pieces that came after it: nothing is claimed',J([short({log:[{action:'close-short'}]}),short({closedShort:false}),short({returnedQty:118})].map(p=>V.vgpShort(p))),'[null,null,null]');
-    s.eq('outside: still waited for, and lost',J(V.vgpOutside(po,[V1({returnedQty:20}),V1({id:'GP-2',voided:true}),gp('GP-3','PO-121','Printing')]))+J(V.vgpOutside(po,[short()])),J({open:[{id:'GP-1',dest:'Aqib Sublimation',left:100}],out:100,lost:0})+J({open:[],out:0,lost:3}));
+    s.eq('outside: still waited for, and lost',J(V.vgpOutside(po,[V1({returnedQty:20}),V1({id:'GP-2',voided:true}),gp('GP-3','PO-121','Printing')]))+J(V.vgpOutside(po,[short()])),J({open:[{id:'GP-1',dest:'Aqib Sublimation',left:100,late:false}],out:100,lost:0,lostLate:0})+J({open:[],out:0,lost:3,lostLate:0}));
     s.eq('QC cannot close while pieces are out',V.vgpQcWhy(po,[V1()],null),'GP-1: 120 pieces are still at Aqib Sublimation. Record their return, or close the gate pass short, first.');
     s.eq('QC receives only what is not at a vendor',J([V.vgpQcWhy(po,[V1()],1,0),V.vgpQcWhy(po,[V1({returnedQty:20})],20,0),V.vgpQcWhy(po,[V1({returnedQty:20})],5,16)]),J(['GP-1: 120 pieces are still at Aqib Sublimation. No more pieces can be received now.','','GP-1: 100 pieces are still at Aqib Sublimation. Only 4 more pieces can be received now.']));
     s.eq('all back, closed short, or an old-style PO: QC is free',J([V.vgpQcWhy(po,[V1({returnedQty:120,expectReturn:false})],null),V.vgpQcWhy(po,[short()],null),V.vgpQcWhy({id:'PO-120',cutQty:{S:120}},[V1()],null)]),'["","",""]');

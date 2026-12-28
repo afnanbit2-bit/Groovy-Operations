@@ -446,7 +446,8 @@ function _poJobCopiesHTML(po){
   const line=(label,btns)=>btns.length?`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px"><span class="info-label" style="font-size:13px">${label}</span>${btns.join('')}</div>`:'';
   const btns=kinds.map(k=>`<button class="btn-pdf" style="min-height:34px" data-jobcopy="${k}" onclick="window.poJobCopyPrint('${fb}','${k}')">⬇ ${_poDye(po,_PO_JOB_KINDS.find(x=>x.key===k).label)}</button>`);
   if(kinds.length>1)btns.push(`<button class="btn-pdf" style="min-height:34px" data-jobcopy="all" onclick="window.poJobCopyPrintAll('${fb}')">⬇ Print all selected</button>`);
-  const passes=v2?povPapers(po,allPasses).filter(x=>x.pass).map(x=>`<button class="btn-pdf" style="min-height:34px" data-pass="${_poCutEsc(x.pass.id)}" onclick="window.generateGPPdf(this.dataset.pass)">⬇ ${x.job?_poCutEsc(x.job.label+' gate pass, '+x.pass.dest):'Fabric gate pass'}</button>`):[];
+  const own=v2?povPapers(po,allPasses).filter(x=>x.pass):[],twice=x=>own.filter(y=>y.job&&y.job.kind===x.job.kind).length>1;   // two passes for one job: their numbers tell them apart
+  const passes=own.map(x=>`<button class="btn-pdf" style="min-height:34px" data-pass="${_poCutEsc(x.pass.id)}" onclick="window.generateGPPdf(this.dataset.pass)">⬇ ${x.job?_poCutEsc(x.job.label+' gate pass'+(twice(x)?' '+x.pass.id:'')+', '+x.pass.dest):'Fabric gate pass'}</button>`);
   return line('Gate passes',passes)+line('Job copies',btns);
 }
 async function _poJobCopyRun(po,kind){

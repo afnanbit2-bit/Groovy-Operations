@@ -482,7 +482,7 @@ function _gpnItemsHtml(p) {
   const unit = typeof gpcUnitLabel === 'function' ? gpcUnitLabel(p) : (p.qtyUnit || 'pcs');
   if (Array.isArray(p.items) && p.items.length && p.items.some(i => i && (i.size !== undefined || i.units !== undefined || i.qty !== undefined))) {
     h += '<div class="gpn-table-wrap"><table class="gpn-table"><thead><tr><th scope="col">Size / line</th><th scope="col">Bundles</th><th scope="col" class="gpn-num">Quantity (' + _gpnEsc(unit) + ')</th></tr></thead><tbody>'
-      + p.items.map(i => '<tr><th scope="row">' + _gpnEsc(i.size || i.name || '—') + '</th><td>' + _gpnEsc(Array.isArray(i.bundles) ? i.bundles.join(' - ') + ' (' + (i.bundleCount || i.bundles.length) + ')' : (i.bundleCount || '')) + '</td><td class="gpn-num">' + _gpnEsc(i.units != null ? i.units : (i.qty != null ? i.qty : '')) + '</td></tr>').join('') + '</tbody></table></div>';
+      + p.items.map(i => '<tr><th scope="row">' + _gpnEsc(i.size || i.name || '—') + '</th><td>' + _gpnEsc(Array.isArray(i.bundles) && i.bundles.length ? i.bundles.join(' - ') + ' (' + (i.bundleCount || i.bundles.length) + ')' : (i.bundleCount || '')) + '</td><td class="gpn-num">' + _gpnEsc(i.units != null ? i.units : (i.qty != null ? i.qty : '')) + '</td></tr>').join('') + '</tbody></table></div>';
   }
   if (Array.isArray(p.assetItems) && p.assetItems.length) {
     h += '<div class="gpn-table-wrap"><table class="gpn-table"><thead><tr><th scope="col">Item</th><th scope="col" class="gpn-num">Qty</th><th scope="col">Returnable</th></tr></thead><tbody>'

@@ -108,7 +108,7 @@ const MUTS=[
   ['bundle over wording back to " over"','js/qc-dept.js',[["text:'Over by '+(recv-exp)+' pcs'}","text:(recv-exp)+' over'}"]],'core: the bundle row status words'],
   ['list chip for over dropped','js/qc-dept.js',[["if(ov>0)chip={tone:'warn',glyph:'▲',text:'Over by '+ov+' pcs (limit '","if(false)chip={tone:'warn',glyph:'▲',text:'Over by '+ov+' pcs (limit '"]],'Live POs: group'],
   ['legacy size basis given the total basis cap lifted','js/ph-core.js',[["    if(totalBasis)continue;                                // total basis: a size is flagged on the screen, never refused","    if(true)continue;"]],'an OLDER per-size recon'],
-  ['Faizan may close an over PO as Ready','js/qc-dept.js',[["return mgr?{kind:'short',why:''}:{kind:'blocked'","return true?{kind:'short',why:''}:{kind:'blocked'"]],'core: close plan for Faizan']
+  ['Faizan may close an over PO as Ready','js/qc-dept.js',[["return mgr?{kind:'short',why:'',noDye:noDye}:{kind:'blocked'","return true?{kind:'short',why:'',noDye:noDye}:{kind:'blocked'"]],'core: close plan for Faizan']
 ];
 module.exports=async function(){
   const s=suite('qc-dept-overreceive');

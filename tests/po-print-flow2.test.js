@@ -89,10 +89,13 @@ module.exports=async function(){
   s.eq('the rolls',F.fabricLines[1].replace(/\u00a0/g,' '),'Rolls: DBFLC240-01-R03 (31.2), DBFLC240-01-R04 (30.5)');
   s.eq('colour, who cut, when',J(F.facts.slice(2)),J([['Fabric colour','Deep Blue'],['Cut by','Hassan'],['Cut on','16/12/2026']]));
   s.eq('the same fabric is no warning',F.odd,'');
-  s.eq('no dye line without garment dye',F.dye,'');
+  s.ok('no dye row without garment dye, no cut days when it was one',!J(F.jobs).includes('dye')&&F.days==='');
+  s.eq('a cut of two days: one short line',(await fin({cutEntry:{rolls:[],days:[{at:Date.UTC(2026,11,15,7),by:'uzaib',sizes:{S:20,M:15}},{at:Date.UTC(2026,11,16,7),by:'uzaib',sizes:{S:14,L:19}}]}})).days,'Cut on 15/12: 35, 16/12: 33');
   s.eq('an ordered size that was not cut stays, with 0',J((await fin({sizes:{S:30,M:20,L:45}, cutQty:{S:34,M:15}},BUNDLES366.slice(0,3))).sizes[2]),J({k:'L',ordered:45,cut:0,bundles:'No bundles recorded'}));
   const D=await fin(DYE,null,{passes:[FAB({fabricType:'French Terry',fabricGsm:320})]});
-  s.eq('garment dye: vendor, when, finished colour',D.dye,'Garment dye: Febknit, after stitching. Finished colour: Washed Navy');
+  s.eq('garment dye is a job like the others, after stitching',J(D.jobs.slice(-1)),J([['Printing','Asghar Printing','Not made yet','After garment dye','']]));
+  s.eq('and its own row before it',J(D.jobs[0]),J(['Garment dye','Febknit','Not made yet','After stitching','']));
+  s.eq('a job after the dye says so; its pass and the dye pass show',J((await fin(Object.assign({},DYE,{jobs:[J3[0]],work:{printing:true,dye:true}}),null,{passes:[gp('GP-420','Garment dye','Febknit',68,{returnedQty:68,expectReturn:false})]})).jobs),J([['Garment dye','Febknit','GP-420','68 pieces, 16/12/2026','All 68 back'],['Printing','Asghar Printing','Not made yet','After garment dye','']]));
   s.eq('both colours in the details',J(D.facts.slice(2,4)),J([['Colour before dyeing','White'],['Finished colour','Washed Navy']]));
   s.eq('a fabric that is not the PO\'s is said',D.odd,'Not the fabric of this PO: used French Terry 320gsm Deep Blue, ordered Fleece 240gsm White.');
   s.ok('a colour that is not the PO\'s too',/^Not the colour of this PO: used Fleece 240gsm Black/.test((await fin({fabric:'Fleece 240gsm',colour:'White'},null,{passes:[FAB({fabrics:[{fabType:'Fleece',gsm:240,color:'Black'}]})]})).odd));

@@ -353,6 +353,13 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
       // the 10 that stayed follow on a further pass of the same job
       const p3=dumpPre(e.d),n3=e.d.f.st.commitsFull.length,r3=await e.d.a.run("vgpMake('PO-120',{kind:'sublimation',vendor:'Aqib Sublimation'},{})");need(r3,'late pieces as '+u);if(r3.pass.totalUnits!==10)throw new Error('late pieces: '+r3.pass.totalUnits);
       await assertSucceeds(replayCommits(p3,e.d.f.st.commitsFull.slice(n3),w)).catch(x=>{throw new Error('late pieces as '+u+': '+x.message);});}});
+  await t('garment dye: no pass at going live; QC and the three managers make the one for Febknit from what QC received, with a shortfall noted',async()=>{
+    for(const [u,w] of [['faizan',P('faizan')],['haris',P('haris')],['afnan',AFNAN],['ammar',AMMAR],['mustafa',MUSTAFA]]){
+      const e=await liveReady({work:{dye:true},jobs:[]});if(e.commits[0].some(x=>x.path==='gatepasses/GP-302'))throw new Error('a vendor pass at going live');
+      const p=clone(e.d.f.store.get('pos/PO-120'));p.packingReceipts=Object.entries(p.cutQty).map(([size,n],i)=>({size,qty:i?n:n-3,by:'Faizan',ts:Date.now()}));e.d.f.put('pos/PO-120',p);
+      e.d.a.ctx.session=SESSION(u);e.d.a.run("_gpFloorNow=async()=>0;gplAfterIssue=()=>true;phCanQc=x=>['faizan','haris'].includes(x);");const pre=dumpPre(e.d),n=e.d.f.st.commitsFull.length,r=await e.d.a.run("vgpMake('PO-120',{kind:'dye',vendor:'Febknit'},{})");need(r,'dye as '+u);if(!r.pass.notes||r.pass.dest!=='Febknit')throw new Error(JSON.stringify(r.pass));
+      await assertSucceeds(replayCommits(pre,e.d.f.st.commitsFull.slice(n),w)).catch(x=>{throw new Error('dye as '+u+': '+x.message);});
+    }});
   await t('vgpMake: Kashif makes the first vendor\'s pass again after it was removed; a manager changes the vendor (dest + partyId)',async()=>{
     const {d}=await liveReady({jobs:[{kind:'printing',vendor:'Asghar Printing'}]});
     d.f.put('gatepasses/GP-302',Object.assign(clone(d.f.store.get('gatepasses/GP-302')),{voided:{at:1,by:'afnan',byName:'Afnan',reason:'wrong'},partyId:'asghar_printing'}));

@@ -3520,13 +3520,13 @@ function _renderPoFinal(doc, d, data) {
   table([{ t: 'Size', w: 52, bold: true, size: 13 }, { t: 'Ordered', w: 60, size: 13 }, { t: 'Cut', w: 60, bold: true, size: 13 }, { t: 'Bundles (number: pieces)', w: W - 172 }],
     d.sizes.map(function (s) { return { t: [s.k, s.ordered, s.cut, s.cut ? s.bundles : 'Not cut'] }; }).concat([{ bold: true, t: ['Total', d.ordered, d.cut, d.bundleNote] }]));
   y += 5;
+  if (d.days) text(d.days, 'normal');
   d.fabricLines.forEach(function (t, i) { text(t, 'normal', i ? 10 : 11); });
   if (d.odd) { y += 2; text(d.odd, 'bold'); }
   // outside work
-  if (d.jobs.length || d.dye) {
+  if (d.jobs.length) {
     y += 7; room(60); _setFont(doc, B, 'bold', 13, K); doc.text('Outside work', L, y + 12); y += 18;
-    if (d.jobs.length) table([{ t: 'Job', w: 78, bold: true }, { t: 'Vendor', w: 110 }, { t: 'Gate pass', w: 82, bold: true }, { t: 'Sent', w: 122 }, { t: 'Back', w: W - 392 }], d.jobs.map(function (j) { return { t: j }; }));
-    if (d.dye) { y += 4; text(d.dye, 'bold'); }
+    table([{ t: 'Job', w: 78, bold: true }, { t: 'Vendor', w: 110 }, { t: 'Gate pass', w: 82, bold: true }, { t: 'Sent', w: 122 }, { t: 'Back', w: W - 392 }], d.jobs.map(function (j) { return { t: j }; }));
   }
   // the note takes the room that is left
   const note = _pdsText(doc, d.notes);

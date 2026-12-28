@@ -94,6 +94,7 @@ function qcdRowOf(t){
   const r=t.rec,po=t.po;
   const cut=r.ok&&r.cut?_qcdNum(r.cut.total):0,recv=r.ok&&r.recv?_qcdNum(r.recv.total):0;
   const v=r.ok?r.verdict:null,tot=v&&v.total?v.total:null;
+  const lost=tot&&tot.lost||0,want=lost?tot.expected:cut;   // what QC waits for: the cut less what a vendor lost
   let group,chip;
   const started=typeof po.qcStartedAt==='number';
   if(!r.ok){
@@ -101,13 +102,15 @@ function qcdRowOf(t){
     chip={tone:'unread',glyph:'?',text:'Could not be read: '+(r.why||'unknown')};
   }else if(isClosed){
     group='closed';
-    if(tot&&tot.state==='short')chip={tone:'short',glyph:'✕',text:'Closed short ('+recv+' of '+cut+')'};
+    if(lost)chip={tone:tot.state==='short'?'short':'ok',glyph:tot.state==='short'?'✕':'✓',text:(tot.state==='short'?'Closed short (':'Closed (')+recv+' of '+want+', '+lost+' lost at a vendor)'};
+    else if(tot&&tot.state==='short')chip={tone:'short',glyph:'✕',text:'Closed short ('+recv+' of '+cut+')'};
     else if(tot&&tot.diff>0&&tot.state!=='over')chip={tone:'warn',glyph:'▲',text:'Closed over: over by '+tot.diff+' pcs ('+recv+' of '+cut+')'};
     else if(tot&&tot.state==='over')chip={tone:'warn',glyph:'▲',text:'Closed ready, over by '+tot.diff+' pcs ('+recv+' of '+cut+')'};
     else chip={tone:'ok',glyph:'✓',text:'Closed ready ('+(tot&&tot.state==='exact'?'exact':recv+' of '+cut)+')'};
   }else if(r.phase==='ready'){
     group='ready';
-    if(tot&&tot.state==='exact')chip={tone:'ok',glyph:'✓',text:'Exact match: '+recv+' of '+cut};
+    if(lost)chip={tone:'ok',glyph:'✓',text:recv+' of '+want+' in, '+lost+' lost at a vendor'+(r.lossClose?'. A manager closes.':'')};
+    else if(tot&&tot.state==='exact')chip={tone:'ok',glyph:'✓',text:'Exact match: '+recv+' of '+cut};
     else if(tot&&tot.state==='over')chip={tone:'warn',glyph:'▲',text:'Over by '+Math.max(0,recv-cut)+' pcs: '+recv+' of '+cut+' (inside the tolerance)'};
     else chip={tone:'ok',glyph:'✓',text:'Within tolerance: '+recv+' of '+cut};
   }else if(r.phase==='short'){
@@ -117,7 +120,7 @@ function qcdRowOf(t){
     else chip={tone:'short',glyph:'✕',text:gap>0?'Short by '+gap+' (limit '+(tot?_qcdNum(tot.allow):0)+'). Owner closes.':'Sizes are off, the total is in. Owner closes.'};
   }else if(r.phase==='receiving'||(r.phase==='awaiting_qc'&&started)){
     group='receiving';
-    chip={tone:'recv',glyph:'●',text:'Receiving: '+Math.max(0,cut-recv)+' still to come'};
+    chip={tone:'recv',glyph:'●',text:'Receiving: '+Math.max(0,want-recv)+' still to come'};
   }else{
     group='toReceive';
     const tol=typeof phQcTolerance==='function'?phQcTolerance(cut):{exact:false};
@@ -489,21 +492,33 @@ function qcdOverWarn(rc,bundleRows,pick){
 // the numbers of the close dialogs: {total, tol:{pieces,exact}, recv, missing, over, readyFrom}
 function qcdCloseMath(rc){
   if(!rc||!rc.ok||!rc.verdict||!rc.verdict.total)return null;
-  const t=rc.verdict.total,tol=typeof phQcTolerance==='function'?phQcTolerance(t.cut,rc.tolBasis==='total'&&typeof rc.verdict.tolPct==='number'?rc.verdict.tolPct:undefined):{pieces:t.allow,exact:t.allow===0};
-  return{total:t.cut,recv:t.recv,tol:tol,allow:t.allow,missing:Math.max(0,t.cut-t.recv),over:Math.max(0,t.recv-t.cut),readyFrom:t.cut-t.allow,state:t.state,phase:rc.phase,
+  const t=rc.verdict.total,want=t.lost?t.expected:t.cut,tol=typeof phQcTolerance==='function'?phQcTolerance(want,rc.tolBasis==='total'&&typeof rc.verdict.tolPct==='number'?rc.verdict.tolPct:undefined):{pieces:t.allow,exact:t.allow===0};
+  return{total:want,recv:t.recv,tol:tol,allow:t.lost?tol.pieces:t.allow,missing:Math.max(0,want-t.recv),over:Math.max(0,t.recv-t.cut),readyFrom:t.lost?t.from:t.cut-t.allow,state:t.state,phase:rc.phase,
     pct:rc.tolBasis==='total'&&typeof rc.verdict.tolPct==='number'?rc.verdict.tolPct:2,totalBasis:rc.tolBasis==='total'};
 }
-// What the close button does for this person on this PO: {kind:'none'|'ready'|'short'|'blocked', why}
-function qcdClosePlan(rc,u){
+/* What the gate passes say about closing a PO: {away, dye, lost, next}. away: pieces are at a vendor. dye: the garment dye pass was never made. lost: "3 lost at Asghar Printing, GP-1274".
+   next: a job after the garment dye that was never sent. Nothing is said while the passes are not loaded: the save judges them on the server. */
+function qcdGate(po){
+  if(typeof _gppPassState!=='function'||!_gppPassState().ok)return{};
+  const n=vgpNext(po,allPasses);
+  return{away:vgpQcWhy(po,allPasses,null),dye:vgpDyeWhy(po,allPasses),lost:vgpLostText(po,allPasses),next:n&&n.at==='dye'?n:null};
+}
+// What the close button does for this person on this PO: {kind:'none'|'ready'|'lost'|'short'|'blocked', why, noDye}. g: qcdGate
+function qcdClosePlan(rc,u,g){
+  g=g||{};
   const a=qcdAccess(u);
   if(!a||!a.receive)return{kind:'none',why:'View only.'};
   if(!rc||!rc.ok)return{kind:'none',why:'The reconciliation could not be read.'};
   if(rc.phase==='closed')return{kind:'none',why:'Already closed.'};
   if(rc.phase==='awaiting_qc'||rc.phase==='awaiting_cut')return{kind:'none',why:'Nothing has been received yet.'};
-  if(rc.phase==='ready')return{kind:'ready',why:''};
   const mgr=typeof phCanManage==='function'&&phCanManage(_qcdWho(u))===true;
+  if(g.away)return{kind:'none',why:g.away};
+  if(g.dye&&!mgr)return{kind:'none',why:g.dye+' If it was dyed without a gate pass, Afnan, Ammar or Mustafa closes it.'};
+  const noDye=!!g.dye;
+  if(rc.lossClose)return mgr?{kind:'lost',why:'',noDye:noDye}:{kind:'none',why:(g.lost||rc.verdict.total.lost+' lost at a vendor')+'. The rest is in. Afnan, Ammar or Mustafa closes this PO.'};
+  if(rc.phase==='ready')return{kind:'ready',why:'',noDye:noDye};
   const ov=rc.verdict&&rc.verdict.total&&rc.verdict.total.diff>0;
-  return mgr?{kind:'short',why:''}:{kind:'blocked',why:ov?'Close over: ask an owner or Mustafa':'Close short: ask an owner or Mustafa'};
+  return mgr?{kind:'short',why:'',noDye:noDye}:{kind:'blocked',why:ov?'Close over: ask an owner or Mustafa':'Close short: ask an owner or Mustafa'};
 }
 
 /* ── Lock cut now / Replace the cut snapshot / Adopt old receipts (26 Dec 2026) ───────────────────────────────────────────────────────
@@ -592,7 +607,7 @@ function _qcdDetailData(id){
   const lots=typeof phQcLotsOf==='function'?phQcLotsOf(id):null;
   if(!Array.isArray(lots))return{loading:true};
   const rec=typeof phQcReconcile==='function'?phQcReconcile(po,recon,lots,{lost:vgpLost(po)}):{ok:false,why:'the QC core did not load'};
-  return{po:po,recon:recon,lots:lots,rc:rec,bundles:_qcdBundlesState(id)};
+  return{po:po,recon:recon,lots:lots,rc:rec,gate:qcdGate(po),bundles:_qcdBundlesState(id)};
 }
 
 /* ── the screen ── */
@@ -633,6 +648,7 @@ function _qcdPaintDetail(host){
   fact('Gate pass',(po.cutEntry&&po.cutEntry.passId)||'not recorded');
   const out=vgpOutside(po,typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[]);
   if(out.open.length)fact('At a vendor',vgpOutText(out));
+  if(out.lostLate)fact('Lost after QC counted',out.lostLate+(out.lostLate===1?' piece':' pieces'));
   head.appendChild(facts);
   const bar=_qcdEl('div','qcd-d-actions');
   if(canRecv&&!closed){
@@ -653,6 +669,7 @@ function _qcdPaintDetail(host){
   head.appendChild(bar);
   const cn=_qcdCutNotes(id,ct);if(cn)head.appendChild(cn);
   left.appendChild(head);
+  const vc=_qcdVendorCard(po);if(vc)left.appendChild(vc);
   // receive sheet (inline on a desktop, bottom sheet on a phone)
   if(_qcdUi.sheet&&canRecv&&!closed)left.appendChild(_qcdSheetEl(d));
   // the bundle table
@@ -666,6 +683,23 @@ function _qcdPaintDetail(host){
   if(_qcdUi.dlg)host.appendChild(_qcdDlgEl(d));
   if(_qcdCutDlgOpen()&&ct)host.appendChild(_phqcDlgNode(ct,{}));   // a cut action's confirm (js/qc-confirms.js)
   if(typeof _phqcFocusPending==='function')_phqcFocusPending();
+}
+/* The outside work of the PO in the order it travels: every gate pass with its state, and the button for the pass that is due. */
+function _qcdVendorCard(po){
+  const u=_qcdUser(),jobs=vgpJobs(po);if(!jobs.length)return null;
+  const known=typeof _gppPassState==='function'&&_gppPassState().ok,l=povPapers(po,allPasses,jobs.map(function(j){return j.kind;}).filter(function(k){return vgpCanMake(po,k);})).slice(1);
+  const card=_qcdEl('div','qcd-card qcd-vendors');card.appendChild(_qcdEl('div','qcd-lab qcd-lh','Work outside, in order'));
+  if(!known){card.appendChild(_qcdEl('div','qcd-note',_gppPassState().why));return card;}
+  l.forEach(function(x){
+    const r=_qcdEl('div','qcd-vrow'),t=_qcdEl('div'),p=x.pass;
+    t.appendChild(_qcdEl('b','',x.job.label+', '+(p?p.dest:x.job.vendor)));
+    t.appendChild(_qcdEl('span','qcd-note',p?[p.id,p.totalUnits+' pcs',gpnStatus(p).label].join(' · '):x.due?(x.job.kind==='dye'?'QC received '+x.due.max+' pieces':x.due.max+' pieces can go'):x.after?'After '+x.after.label.toLowerCase()+' is back':x.job.kind==='dye'?'After QC received the pieces':'Not made yet'));
+    r.appendChild(t);
+    if(x.due&&x.mine&&(p===undefined)){const b=_qcdEl('button','qcd-btn qcd-primary','Make gate pass for '+x.job.vendor);b.type='button';b.setAttribute('data-qcd-act','pass-'+x.job.kind);
+      b.addEventListener('click',function(){window.vgpOpenMake(po.id||po.fbKey,{onDone:function(){_qcdRepaintDetail();}});});r.appendChild(b);}
+    card.appendChild(r);
+  });
+  return u?card:null;
 }
 function _qcdBundleCard(d){
   const card=_qcdEl('div','qcd-card qcd-btable');
@@ -698,7 +732,7 @@ function _qcdBundleCard(d){
 // What QC expects: the PO total, or the cut less the pieces lost at a vendor (js/vendor-pass.js).
 function _qcdTotalRows(rc,m){
   const lost=rc.verdict&&rc.verdict.total.lost||0;
-  return lost?[['Cut',m.total+lost+' pcs'],['Lost at a vendor',lost+(lost===1?' pc':' pcs')],['Expected',m.total+' pcs']]:[['PO total',m.total+' pcs']];
+  return lost?[['Cut',rc.verdict.total.cut+' pcs'],['Lost at a vendor',lost+(lost===1?' pc':' pcs')],['Expected',m.total+' pcs']]:[['PO total',m.total+' pcs']];
 }
 function _qcdTotalCard(d){
   const card=_qcdEl('div','qcd-card qcd-tot');
@@ -718,15 +752,16 @@ function _qcdTotalCard(d){
   const ch=function(tone,glyph,text){const c=_qcdEl('span','qcd-chip qcd-t-'+tone);c.appendChild(_qcdEl('span','qcd-g',glyph));c.appendChild(document.createTextNode(' '+text));chips.appendChild(c);};
   if(rc.phase==='closed')ch('ok','✓','Closed');
   else if(rc.phase==='awaiting_qc')ch('wait','○','Nothing received yet');
+  else if(rc.lossClose)ch('ok','✓',m.recv===m.total?'Everything that came back is in':'Within tolerance of what came back');
   else if(rc.phase==='ready')ch(m.state==='over'?'warn':'ok',m.state==='over'?'▲':'✓',m.state==='exact'?'Exact match: can close as Ready':m.state==='over'?'Over by '+m.over+' pcs (inside the tolerance): can close as Ready':'Within tolerance: can close as Ready');
   else if(m.over>0)ch('warn','▲','Over by '+m.over+' pcs, beyond the tolerance'+(m.tol.exact?' (exact match needed)':' (limit '+m.allow+')')+': an owner or Mustafa closes it with a reason');
   else ch('short','✕',m.tol.exact?'Exact match needed: '+m.missing+(m.missing===1?' piece':' pieces')+' missing':'Below tolerance: short by '+m.missing+' (limit '+m.allow+')');
   const v=rc.verdict;
   (v.order||[]).forEach(function(k){const s=v.sizes[k];if(s&&s.diff!==0&&m.totalBasis&&rc.phase!=='awaiting_qc')ch('warn','▲','Size '+k+': '+(s.diff>0?'over by '+s.diff+' pcs, ':'')+s.recv+' of '+s.cut+' (flagged, does not block)');});
   card.appendChild(chips);
-  const plan=qcdClosePlan(rc,u);
+  const plan=qcdClosePlan(rc,u,d.gate);
   if(plan.kind!=='none'||(a&&a.receive&&rc.phase!=='closed')){
-    const b=_qcdEl('button','qcd-btn qcd-primary qcd-closebtn',plan.kind==='ready'?'Close PO as Ready':plan.kind==='short'?(rc.verdict.total.diff>0?'Close PO over':'Close PO short'):plan.kind==='blocked'?'Close PO':'Close PO');
+    const b=_qcdEl('button','qcd-btn qcd-primary qcd-closebtn',plan.noDye?'Close without garment dye':plan.kind==='ready'?'Close PO as Ready':plan.kind==='short'?(rc.verdict.total.diff>0?'Close PO over':'Close PO short'):plan.kind==='blocked'?'Close PO':'Close PO');
     b.type='button';b.setAttribute('data-qcd-act','close');
     if(plan.kind==='none'){b.disabled=true;b.title=plan.why;card.appendChild(b);card.appendChild(_qcdEl('div','qcd-note',plan.why));}
     else{b.addEventListener('click',function(){qcdDlgOpen({kind:'close'});});card.appendChild(b);}
@@ -950,7 +985,13 @@ function _qcdDlgEl(d){
   const chip=function(tone,glyph,text){const c=_qcdEl('span','qcd-chip qcd-t-'+tone);c.appendChild(_qcdEl('span','qcd-g',glyph));c.appendChild(document.createTextNode(' '+text));return c;};
   const name=d.po.name||d.po.code||'';
   if(D.kind==='close'){
-    const m=qcdCloseMath(d.rc),plan=qcdClosePlan(d.rc,u);
+    const m=qcdCloseMath(d.rc),plan=qcdClosePlan(d.rc,u,d.gate),gate=d.gate||{};
+    // what the gate passes say, and the reason a manager gives when the PO was dyed without one
+    const gateLines=function(){
+      if(plan.noDye){dl.appendChild(_qcdEl('p','qcd-note',gate.dye+' Close it now only if it was dyed without a gate pass.'));if(plan.kind==='ready')dl.appendChild(field('Reason (required)','For example: dyed at Febknit in October, before gate passes','reason',true));}
+      if(gate.next)dl.appendChild(_qcdEl('p','qcd-note','Not sent yet: '+gate.next.label+' at '+gate.next.vendor+'. After closing, no gate pass can be made for it.'));
+    };
+    if(plan.kind==='lost'&&!D.reason)D.reason=gate.lost||'';
     if(!m||plan.kind==='none'){dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id));dl.appendChild(_qcdEl('p','qcd-note',plan.why||'This PO cannot be closed now.'));acts.appendChild(cancel('Back'));dl.appendChild(acts);back.appendChild(dl);return back;}
     if(plan.kind==='ready'){
       dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id+' as Ready'));dl.appendChild(_qcdEl('div','qcd-d-sub',name));
@@ -962,8 +1003,15 @@ function _qcdDlgEl(d){
       dl.appendChild(chip(m.over>0?'warn':'ok',m.over>0?'▲':'✓',m.state==='exact'?'Exact match':m.over>0?'Over by '+m.over+' pcs, inside the tolerance':'Within tolerance'));
       const fl=(d.rc.verdict.order||[]).filter(function(k){return d.rc.verdict.sizes[k].diff!==0;});
       if(fl.length&&m.totalBasis)dl.appendChild(_qcdEl('p','qcd-note','Per-size gap on '+fl.map(function(k){return k+' ('+Math.abs(d.rc.verdict.sizes[k].diff)+(Math.abs(d.rc.verdict.sizes[k].diff)===1?' piece':' pieces')+')';}).join(', ')+' is flagged but does not block.'));
-      dl.appendChild(msg);
+      gateLines();dl.appendChild(msg);
       acts.appendChild(cancel());acts.appendChild(go('Close as Ready',function(b){qcdCloseSave(b);}));dl.appendChild(acts);
+    }else if(plan.kind==='lost'){
+      dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id));dl.appendChild(_qcdEl('div','qcd-d-sub',name));
+      dl.appendChild(math(_qcdTotalRows(d.rc,m).concat([['Received',m.recv+' pcs']])));
+      dl.appendChild(_qcdEl('p','qcd-note','The rest is in. The PO closes with the loss as the reason.'));
+      dl.appendChild(field('Reason','','reason',true));
+      gateLines();dl.appendChild(msg);
+      acts.appendChild(cancel());acts.appendChild(go('Close PO',function(b){qcdCloseSave(b);}));dl.appendChild(acts);
     }else if(plan.kind==='short'){
       const over=m.over>0;
       dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id+(over?' over':' short')));dl.appendChild(_qcdEl('div','qcd-d-sub',name));
@@ -979,7 +1027,7 @@ function _qcdDlgEl(d){
       (typeof PHQC_CLOSE_CAUSES!=='undefined'?PHQC_CLOSE_CAUSES:['other']).forEach(function(c){const o=_qcdEl('option','',QCD_CLOSE_CAUSE_LABELS[c]||c);o.value=c;if(D.cause===c)o.selected=true;cs.appendChild(o);});
       cs.addEventListener('change',function(){D.cause=cs.value;});cf.appendChild(cs);dl.appendChild(cf);
       dl.appendChild(_qcdEl('p','qcd-note',over?'Only owners (Afnan, Ammar) and Mustafa can close a PO that is over beyond the tolerance.':'Only owners (Afnan, Ammar) and Mustafa can close short.'));
-      dl.appendChild(msg);
+      gateLines();dl.appendChild(msg);
       acts.appendChild(cancel());acts.appendChild(go(over?'Close over':'Close short',function(b){qcdCloseSave(b);}));dl.appendChild(acts);
     }else{
       dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id));dl.appendChild(_qcdEl('div','qcd-d-sub',name+' · '+m.total+' pcs'));
@@ -1053,19 +1101,20 @@ async function qcdCloseSave(btn){
   if(!qcdCan('receive'))return{ok:false,code:'forbidden'};
   const d=_qcdDetailData(id);
   if(!d||!d.po||!d.recon)return{ok:false,code:'unread'};
-  const plan=qcdClosePlan(d.rc,_qcdUser());
+  const plan=qcdClosePlan(d.rc,_qcdUser(),d.gate);
   if(plan.kind==='none'||plan.kind==='blocked')return{ok:false,code:'forbidden',error:plan.why};
   const D=_qcdUi.dlg||{};
   const o={expectedRev:d.recon.rev};
-  if(plan.kind==='short'){
+  if(plan.noDye)o.noDye=true;
+  if(plan.kind==='short'||plan.kind==='lost'||plan.noDye){
     const reason=String(D.reason||'').trim(),min=typeof PHQC_REASON_MIN==='number'?PHQC_REASON_MIN:5;
     if(reason.length<min){const m=document.getElementById('qcd-dlg-msg');if(D)D.msg='Enter a reason of at least '+min+' characters.';if(m){m.textContent=D.msg;m.className='qcd-msg qcd-msg-err';}return{ok:false,code:'invalid'};}
-    if(!D.cause){const m=document.getElementById('qcd-dlg-msg');if(D)D.msg='Choose a cause.';if(m){m.textContent=D.msg;m.className='qcd-msg qcd-msg-err';}return{ok:false,code:'invalid'};}
-    o.reason=reason;o.cause=D.cause;
+    if(plan.kind==='short'&&!D.cause){const m=document.getElementById('qcd-dlg-msg');if(D)D.msg='Choose a cause.';if(m){m.textContent=D.msg;m.className='qcd-msg qcd-msg-err';}return{ok:false,code:'invalid'};}
+    o.reason=reason;if(plan.kind==='short')o.cause=D.cause;
   }
   if(typeof phQcClose!=='function')return{ok:false,code:'missing',error:'The close writer did not load.'};
   const res=await _qcdDlgRun(btn,function(){return phQcClose(id,o);});
-  if(res&&res.ok&&typeof showToast==='function')showToast(id+(res.action==='close'?' closed as Ready.':' closed short.'));
+  if(res&&res.ok&&typeof showToast==='function')showToast(id+(res.action==='close'?' closed as Ready.':plan.kind==='lost'?' closed.':' closed short.'));
   return res;
 }
 async function qcdVoidSave(btn){

@@ -402,6 +402,8 @@ function _phTkLeave(){
 }
 // Called after every showPage: the PAGE decides, never a flag set elsewhere. Not on the audience = no takeover.
 function _phTkOnPage(){
+  // the data entry of a PO stops when its page is left: nothing is drawn over the next page, and unsaved typing (kept on this computer) does not hold back an update of the app
+  if(typeof poeClose==='function'&&_poe.active&&currentPage!==(_poe.host?PH_PAGE_ID:'po-detail'))poeClose();
   const want=typeof currentPage!=='undefined'&&currentPage===PH_PAGE_ID&&_phUiCanSee();
   if(want&&!_phUiOn)_phTkEnter();else if(!want&&_phUiOn)_phTkLeave();else if(want)_phTkSync();
 }

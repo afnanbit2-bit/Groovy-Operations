@@ -42,7 +42,7 @@ module.exports=async function(){
     s.ok('without js/po-registry.js the old row is drawn (the counts do not change)',count(d,/class="po-row"/g)===3);}
   {const a=app({src:{reg:SRC.reg+'\nporRowForPO=function(){throw new Error("x");};'}});const d=a.run('renderDashboard()');
     s.ok('a throwing row falls back to the old row',count(d,/class="po-row"/g)===3);}
-  s.ok('js/embellishments.js is not edited for this (no por call in it)',!/\bpor[A-Z]\w*\(/.test(SRC.emb));
+  s.ok('js/embellishments.js takes only the word for garment dye from here',(SRC.emb.match(/\bpor[A-Z]\w*\(/g)||[]).every(x=>x==='porDye('||x==='porWashWord('));
   s.section('a PO of the New PO form');
   {const a=app();a.run(SRC.flow);const row=x=>a.run('porRowForPO('+J(Object.assign({},POS[0],x))+')'),old=row({}),nw={flow:2,sheetVersion:1,jobCopies:{washing:true}};
     s.ok('Urgent, High and Sample are on its row',/>Urgent</.test(row(Object.assign({priority:'urgent'},nw)))&&/>High</.test(row(Object.assign({priority:'high'},nw)))&&/>Sample</.test(row(Object.assign({poType:'sample'},nw))));

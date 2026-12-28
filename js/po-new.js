@@ -5,9 +5,9 @@
    stkPlanNow (js/stock-plan-data.js): nothing is counted here. Document fields, dialogs, notices: docs/claude/po-flow.md, "New PO". */
 /* The lines of the extra work on the sheet: [label, text], the vendor jobs in the order the pieces travel. A PO from before `jobs` has one line. */
 function ponSheetWork(po,jobs){
-  const l=jobs.map(j=>`${PON_WORK.find(w=>w[0]===j.kind)[1]}: ${j.vendor}`),dye=po.work&&po.work.dye;
-  if(!l.length)return[['Extra work',_ponWorkText([],po.work).join(', ')||'None']];
-  return[...l.map((t,i)=>[i?'Then':'Extra work',t]),...dye?[['After stitching','Garment dye']]:[]];
+  const say=j=>`${PON_WORK.find(w=>w[0]===j.kind)[1]}: ${j.vendor}`,dye=po.work&&po.work.dye,late=dye?jobs.filter(j=>j.after!=='cut'):[],l=jobs.filter(j=>!late.includes(j)).map(say);   // a job of a garment dye PO waits for the dye, unless it is marked for the cut
+  if(!jobs.length)return[['Extra work',_ponWorkText([],po.work).join(', ')||'None']];
+  return[...l.map((t,i)=>[i?'Then':'Extra work',t]),...dye?[['After stitching','Garment dye']]:[],...late.map(j=>['After the dye',say(j)])];
 }
 /* What one PO sheet prints. Pure: every value comes from the PO. o: {now, by, bars, state} */
 function ponSheet(po,o){

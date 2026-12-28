@@ -16,7 +16,7 @@ function povCut(po){
   const rows=POE_SIZES.filter(z=>n(own[z])||n(cut[z])).map(z=>({z,ordered:n(own[z]),cut:n(cut[z]),bundles:e.split&&e.split[z]||[]})),sum=k=>rows.reduce((a,r)=>a+r[k],0);
   return{rows,ordered:sum('ordered'),cut:sum('cut'),bundles:rows.reduce((a,r)=>a+r.bundles.length,0)};
 }
-/* The gate passes of a finished PO: [{pass} for the fabric, then for each outside job {job,pass} for every pass it has, {job,due,mine} for what can go out now, or {job,after} while it waits].
+/* The gate passes of a finished PO: [{pass} for the fabric, then for each outside job {job,pass} for every pass it has, {job,due,mine} for what can go out now, or {job,after} while it waits (after null: for the stitching)].
    kinds: the jobs this person may make a pass for. */
 function povPapers(po,passes,kinds){
   const id=po.cutEntry&&po.cutEntry.passId,jobs=vgpJobs(po),own=(passes||[]).filter(p=>p&&p.poId===po.id&&!p.voided&&!p.cancelled&&p.gpType==='fabric');
@@ -105,16 +105,16 @@ function _povPapersBox(po,state){
   const side=_poeE('aside','pov-side pov-papers'),line=(title,sub,btn)=>{const d=_poeE('div','pov-paperline'),t=_poeE('div','');t.appendChild(title);if(sub)t.appendChild(sub);d.appendChild(t);if(btn)d.appendChild(btn);side.appendChild(d);};
   const passes=typeof allPasses!=='undefined'&&allPasses||[],kinds=vgpJobs(po).map(j=>j.kind).filter(k=>vgpCanMake(po,k)),l=povPapers(po,passes,kinds);
   side.appendChild(_poeTE('h2','pov-h','pov.papers'));
-  const all=_poeBtn('key pov-all','pov.print_all',()=>{all.disabled=true;povPrintAll(po,l).then(()=>{all.disabled=false;});},{disabled:state!=='ok'&&state!=='error'});all.id='poe-print-all';side.appendChild(all);
+  const all=_poeBtn('key pov-all','pov.print_all',()=>{all.disabled=true;povPrintAll(po,l).then(()=>{all.disabled=false;});},{disabled:state!=='ok'});all.id='poe-print-all';side.appendChild(all);
   line(_poeTE('b','','pov.final_po'),null,_poeBtn('','pov.print',()=>window.generatePOPdf(po.fbKey||po.id)));
   if(state==='error'){side.appendChild(_poeTE('p','wb-note bad','pov.passes_failed'));side.appendChild(_poeBtn('','cutting.refresh',()=>_poeFresh()));}
   l.forEach(x=>{
     const p=x.pass,title=x.job?_poeTE('b','','pov.job_pass',{job:_poeD('poe.job_'+x.job.kind),vendor:p?p.dest:x.job.vendor}):_poeTE('b','','pov.fabric_pass');
     if(p)return line(title,_poeE('span','wb-mute',[p.id,p.totalUnits?p.totalUnits+' pcs':'',typeof gpnStatus==='function'?gpnStatus(p).label:''].filter(Boolean).join(' · ')),_poeBtn('','pov.print',()=>window.generateGPPdf(p.id)));
     if(state!=='ok')return line(title,_poeTE('span','wb-mute',state==='error'?'pov.not_read':'pov.reading'));
-    if(x.after)return line(title,_poeTE('span','wb-mute','pov.after',{vendor:x.after.vendor}));
-    if(!x.mine)return line(title,_poeTE('span','wb-mute',x.due?'pov.ask_qc':'pov.not_made'));
-    line(title,_poeTE('span','wb-mute',x.due.more?'pov.more':x.due.first?'pov.not_made':'pov.back',{n:x.due.max}),_poeBtn('key','pov.make',()=>window.vgpOpenMake(po.id,{onDone:()=>{if(_poe.active)_poeRender();}})));
+    if(!x.due)return line(title,_poeTE('span','wb-mute',x.job&&x.job.kind==='dye'?'pov.dye_next':x.after?'pov.after':'pov.not_made',{vendor:x.after&&x.after.vendor}));
+    if(!x.mine)return line(title,_poeTE('span','wb-mute','pov.ask_qc'));
+    line(title,_poeTE('span','wb-mute',x.job.kind==='dye'?'pov.dye_ready':x.due.more?'pov.more':x.due.first?'pov.not_made':'pov.back',{n:x.due.max}),_poeBtn('key','pov.make',()=>window.vgpOpenMake(po.id,{onDone:()=>{if(_poe.active)_poeRender();}})));
   });
   return side;
 }

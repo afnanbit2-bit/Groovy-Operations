@@ -81,7 +81,12 @@ function _phmTitle(ep){
   const code=phStr(ep.code!=null?ep.code:ep.articleCode).trim(),name=phStr(ep.name).trim();
   return[code,name].filter(Boolean).join(' · ')||'(no name)';
 }
-function _phmStageLabel(st){return PHM_STAGE_LABEL[st]||phStr(st)||'—';}
+/* rows: the POs, or their rows ({dye}), that are in the stage. Washing of a PO of the New PO form is its garment dye. */
+function _phmStageLabel(st,rows){
+  const l=st==='washing'&&rows||[],n=l.filter(_phmDye).length;if(n)return phI18nD(n===l.length?'poe.w_dye':'ov.lane_washdye');
+  return PHM_STAGE_LABEL[st]||phStr(st)||'—';
+}
+function _phmDye(p){return p.dye===true||p.flow===2&&p.sheetVersion>0;}
 
 /* ── date range ────────────────────────────────────────────────────────── */
 // -> {from,to,label,bad,error}. from/to are inclusive PKT days; `all` has neither.
@@ -131,7 +136,7 @@ function _phmDef(sv,k){return sv.isDefault[k]?' (default)':'';}
 /* ── rows (one per PO behind a number) ─────────────────────────────────── */
 function _phmRow(ep,detail,extra){
   const u=phPoUnits(ep);
-  return Object.assign({id:ep.id,fbKey:phStr(ep.fbKey).trim()||ep.id,title:_phmTitle(ep),stage:phStageOf(ep),units:u.units,basis:u.basis,detail:detail||''},extra||{});
+  return Object.assign({id:ep.id,fbKey:phStr(ep.fbKey).trim()||ep.id,title:_phmTitle(ep),stage:phStageOf(ep),units:u.units,basis:u.basis,detail:detail||''},phStageOf(ep)==='washing'&&_phmDye(ep)?{dye:true}:null,extra||{});
 }
 function _phmByIdRows(list,fn){return list.map(function(ep){return _phmRow(ep,fn?fn(ep):'');});}
 function _phmSumUnits(rows){let t=0,k=0;rows.forEach(function(r){if(typeof r.units==='number'&&isFinite(r.units)){t+=r.units;k++;}});return{total:t,known:k,unknown:rows.length-k};}
@@ -191,10 +196,10 @@ function phmBuildModel(inp){
 
   /* pipeline / afloat / in production / reserved */
   {
-    const cnt=_phmJoinD(PH_REAL_STAGE_ORDER.map(function(s){return phI18nD('ov.stage_n',{s:_phmStageLabel(s),n:at(s).length});}),'ov.join_dot');
+    const cnt=_phmJoinD(PH_REAL_STAGE_ORDER.map(function(s){return phI18nD('ov.stage_n',{s:_phmStageLabel(s,at(s)),n:at(s).length});}),'ov.join_dot');
     const t=_phmT('pipeline',phI18nD('ov.t_pipeline'),'now','ok',{value:_phmN(pl.state==='ok'?pl.inProduction.pos:0),sub:cnt,
       cap:phI18nD('ov.t_pipeline_cap'),count:pl.state==='ok'?pl.inProduction.pos:0,
-      rows:_phmByIdRows(inProdList,function(e){return phI18nD('ov.at_stage',{stage:_phmStageLabel(stageOf(e))});})});
+      rows:_phmByIdRows(inProdList,function(e){return phI18nD('ov.at_stage',{stage:_phmStageLabel(stageOf(e),[e])});})});
     const unk=at('unknown');
     if(unk.length)t.links.push({label:phI18nD('ov.unrecognised_link',{po:_phmPoD(unk.length,'po')}),count:unk.length,rows:_phmByIdRows(unk,function(e){return phI18nD('ov.stage_colon',{v:phStr(e.currentStage).trim()||phStr(e.poStatus).trim()||'—'});})});
     M.tiles.pipeline=_phmFinish(t);
@@ -226,7 +231,7 @@ function phmBuildModel(inp){
   const items=[],noStart=[],unjudged=[];
   const fiMap=_phmObj(I.firstIssueById)?I.firstIssueById:null,basis={issue:0,release:0,passesOk:!!I.passesOk};
   inProdList.forEach(function(ep){
-    const st=stageOf(ep),sl=_phmStageLabel(st);
+    const st=stageOf(ep),sl=_phmStageLabel(st,[ep]);
     let l=null,since='';
     if(st==='cutting'){
       // start: the FIRST fabric-issue gate pass when there is one (matched through phPoKey, so '125' and 'PO-125' agree), else the release date
@@ -294,7 +299,7 @@ function phmBuildModel(inp){
     const stuckRows=attRows.filter(function(r){return r.kind==='stuck';});
     const t=_phmT('stuck',phI18nD('ov.t_stuck'),'now','ok',{value:_phmN(nStuck),sub:phI18nD(sv.isDefault.stuckDays?'ov.stuck_sub_def':'ov.t_stuck_sub',{n:S.stuckDays}),
       cap:basis.passesOk?phI18nD('ov.stuck_cap_ok',{a:_phmPoD(basis.issue,'po'),b:_phmPoD(basis.release,'po')}):phI18nD('ov.stuck_cap_nopass'),count:nStuck,rows:stuckRows});
-    if(noStart.length)t.links.push({label:phI18nD('ov.nostart_link',{po:_phmPoD(noStart.length,'openpo')}),count:noStart.length,rows:_phmByIdRows(noStart,function(e){return phI18nD('ov.r_at_no_date',{stage:_phmStageLabel(stageOf(e))});})});
+    if(noStart.length)t.links.push({label:phI18nD('ov.nostart_link',{po:_phmPoD(noStart.length,'openpo')}),count:noStart.length,rows:_phmByIdRows(noStart,function(e){return phI18nD('ov.r_at_no_date',{stage:_phmStageLabel(stageOf(e),[e])});})});
     M.tiles.stuck=_phmFinish(t);
   }
   {
@@ -466,7 +471,7 @@ function _phmQcCause(c){return phStr(c).replace(/_/g,' ');}
 function _phmQcStill(v){
   const gaps=v.order.map(function(k){return{k:k,n:-v.sizes[k].diff};}).filter(function(g){return g.n>0;}).sort(function(a,b){return b.n-a.n;});
   if(!gaps.length)return'';
-  return gaps.slice(0,3).map(function(g){return g.n+' '+g.k;}).join(', ')+(gaps.length>3?', …':'')+' still expected';
+  return gaps.slice(0,3).map(function(g){return g.n+' '+g.k;}).join(', ')+(gaps.length>3?', …':'')+(v.total.lost?' missing, '+v.total.lost+' of them lost at a vendor':' still expected');
 }
 // Why a short PO is short: every size beyond its allowance, then the total if that is short too
 function _phmQcShortWords(v){
@@ -487,6 +492,7 @@ function _phmQcOverBy(v){
 }
 function _phmQcReadyWords(v){
   const pct=typeof PHQC_TOL_PCT==='number'?PHQC_TOL_PCT:2;
+  if(v.total.lost)return v.total.lost+' lost at a vendor, the rest is in';
   if(v.state==='exact')return'exact';
   if(v.state==='over')return _phmQcOverBy(v)+' over, inside the '+pct+' % allowance';
   return(v.total.diff<0?(-v.total.diff)+' short, ':'')+'inside the '+pct+' % allowance';
@@ -744,7 +750,7 @@ function phmOpenDrawer(host,spec,opener){
     const top=E('div','phm-row-top');
     top.appendChild(E('span','phm-row-id',r.id));
     if(r.kindLabel)top.appendChild(E('span','ph-chip phm-kind phm-kind-'+r.kind,r.kindLabel));
-    top.appendChild(E('span','ph-chip phm-stage',_phmStageLabel(r.stage)));
+    top.appendChild(E('span','ph-chip phm-stage',_phmStageLabel(r.stage,[r])));
     top.appendChild(E('span','phm-row-units',r.units===null||r.units===undefined?phI18nD('ov.no_qty'):phI18nD('ov.pcs',{n:_phmN(r.units)})));
     li.appendChild(top);
     li.appendChild(E('div','phm-row-title',r.title));
@@ -821,7 +827,7 @@ function _phmAttentionCard(M,host,opts){
     const top=E('div','phm-row-top');
     top.appendChild(E('span','ph-chip phm-kind phm-kind-'+r.kind,r.kindLabel));
     top.appendChild(E('span','phm-row-id',r.id));
-    top.appendChild(E('span','ph-chip phm-stage',_phmStageLabel(r.stage)));
+    top.appendChild(E('span','ph-chip phm-stage',_phmStageLabel(r.stage,[r])));
     li.appendChild(top);
     li.appendChild(E('div','phm-row-title',r.title));
     li.appendChild(E('div','phm-row-detail',r.detail));
@@ -871,7 +877,7 @@ function _phmQcAttRow(r,k){
   const top=E('div','phm-row-top');
   top.appendChild(E('span','ph-chip phm-kind phm-kind-'+PHM_QC_TONE[k],PHM_QC_LABEL[k]));
   top.appendChild(E('span','phm-row-id',r.id));
-  top.appendChild(E('span','ph-chip phm-stage',_phmStageLabel(r.stage)));
+  top.appendChild(E('span','ph-chip phm-stage',_phmStageLabel(r.stage,[r])));
   li.appendChild(top);
   li.appendChild(E('div','phm-row-title',r.title));
   li.appendChild(E('div','phm-row-detail',r.detail));
@@ -1024,7 +1030,7 @@ function _phmStageBars(M){
   const ul=E('ul','phm-bars');
   counts.forEach(function(c){
     const li=E('li','phm-bar-row');
-    li.appendChild(E('span','phm-bar-label',_phmStageLabel(c[0])));
+    li.appendChild(E('span','phm-bar-label',_phmStageLabel(c[0],t.rows.filter(function(r){return r.stage===c[0];}))));
     const track=E('span','phm-bar-track');const fill=E('span','phm-bar-fill');fill.style.width=Math.round(c[1]/max*100)+'%';track.appendChild(fill);
     li.appendChild(track);li.appendChild(E('span','phm-bar-n',String(c[1])));
     ul.appendChild(li);

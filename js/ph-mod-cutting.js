@@ -21,8 +21,14 @@ function phkLists(pos,o){
 
 /* ── opening ── */
 const _phkDraw=()=>{if(_phk.host)phkRender(_phk.host);};
-function phkOpen(id,view){const m=document.getElementById('main-content');_phk.top=m?m.scrollTop:0;Object.assign(_phk,{open:id,view:view||'',msg:null,q:''});_phkDraw();if(m)m.scrollTop=0;}
-function _phkBack(){Object.assign(_phk,{open:null});_phkDraw();const m=document.getElementById('main-content');if(m)m.scrollTop=_phk.top;}
+function phkOpen(id,view){
+  const m=document.getElementById('main-content');if(!_phk.open)_phk.top=m?m.scrollTop:0;
+  if(!(history.state&&history.state.phk))history.pushState({phk:1},'');   // the browser's Back comes back to the lists, it does not leave the app
+  Object.assign(_phk,{open:id,view:view||'',msg:null,q:''});_phkDraw();if(m)m.scrollTop=0;
+}
+function _phkLists(){Object.assign(_phk,{open:null});_phkDraw();const m=document.getElementById('main-content');if(m)m.scrollTop=_phk.top;}
+/* Back on the page: the lists, and the step that phkOpen put into the browser's history is taken out again. */
+function _phkBack(){_phkLists();if(history.state&&history.state.phk)history.back();}
 /* What the scanner or a hand put in the box: a PO number opens that PO, anything else opens the only PO it fits. */
 async function phkGo(){
   const q=scbNormalise(_phk.q),id=phPoKey(q),say=(key,p,old)=>{_phk.msg={key,p,old};_phkPaint();};
@@ -62,11 +68,12 @@ function _phkRow(r){
   const no=phEl('button','phk-no',po.id),open=()=>phkOpen(po.id,live?'':'sheet');no.setAttribute('type','button');no.addEventListener('click',open);
   const tags=phEl('span','phk-tags');
   if(r.urgent)tags.appendChild(phEl('span','wb-tag urg',phI18nD('poe.p_urgent')));else if(r.high)tags.appendChild(phEl('span','wb-tag',phI18nD('poe.p_high')));
-  const jobs=vgpJobs(po).map(j=>phEl('span','',phI18nD('poe.job_at',{job:phI18nD('poe.job_'+j.kind),vendor:j.vendor})));if(po.work&&po.work.dye)jobs.push(phEl('span','',phI18nD('poe.w_dye')));
+  const jobs=vgpJobs(po).map(j=>phEl('span','',phI18nD('poe.job_at',{job:phI18nD('poe.job_'+j.kind),vendor:j.vendor})));
   const state=phEl('span','phk-state');
   if(live)state.appendChild(phEl('b','',phI18nD('cutting.cut_on',{day:_phkDay(r.at)})));
   else{
-    state.appendChild(phEl('b',r.late?'phk-late':'',phI18nD(r.late?'cutting.late':r.started?'cutting.started':'cutting.waiting')));
+    const n=povCut(po).cut,some=n>0&&n<Number(po.qty),k=r.late?'late':r.started?'started':'waiting';
+    state.appendChild(phEl('b',r.late?'phk-late':'',phI18nD('cutting.'+k+(some&&k!=='waiting'?'_n':''),{a:n,b:po.qty})));
     if(kept)state.appendChild(phEl('span','phk-typed',phI18nD('cutting.typed')));
     if(r.hold)state.appendChild(phEl('span','phk-hold',phI18nD('cutting.hold',{why:r.hold.reason||'—'})));
   }
@@ -102,7 +109,7 @@ function phkRender(host){
   if(!_phk.asked){_phk.asked=true;phLoadAll({only:['marks','settings']}).then(()=>_phkPaint());}
   if(_phk.open){
     const box=phClear(host).appendChild(phEl('div','phk-open'));
-    if(_poe.host&&(_poe.active===_phk.open||_poe.po&&_poe.po.id===_phk.open)?poeHost(box):poeOpen(_phk.open,{host:box,back:_phkBack,view:_phk.view||undefined}))return;
+    if(_poe.active&&_poe.host&&(_poe.active===_phk.open||_poe.po&&_poe.po.id===_phk.open)?poeHost(box):poeOpen(_phk.open,{host:box,back:_phkBack,view:_phk.view||undefined}))return;
     _phk.open=null;
   }
   poeClose();
@@ -117,6 +124,7 @@ function phkRender(host){
 let _phkCatch=null;
 if(typeof phRegisterTab==='function'){
   phRegisterTab('cutting',{render:phkRender});
+  window.addEventListener('popstate',()=>{if(currentPage===PH_PAGE_ID&&_phk.open)_phkLists();});
   phAddEscapeGuard(()=>{if(!_phk.open||!document.querySelector('.phk-open'))return false;_poeBack();return true;});
   /* A scanner types wherever the page is: a key pressed while no field has the focus goes to the box. */
   document.addEventListener('keydown',ev=>{

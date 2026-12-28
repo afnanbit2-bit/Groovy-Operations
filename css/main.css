@@ -6682,8 +6682,12 @@ body.ph-fullscreen .ph-tk-rail{display:flex;position:fixed;top:var(--ph-tk-bar);
 .ph-tk-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;transition:opacity .18s}
 .ph-tk-item:focus-visible,.ph-tk-exit:focus-visible,.ph-tk-toggle:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 body.ph-fullscreen.ph-rail-min .ph-tk-label{opacity:0;pointer-events:none;flex:0 0 auto}
-/* the FAB stays usable: it keeps its place on desktop; on a phone it clears the dock */
-body.ph-fullscreen #bug-report-fab{bottom:20px}
+/* the FAB stays usable and covers no button of a tab: on desktop it stands as an icon in its own corner under the rail's list; on a phone it clears the dock */
+@media (min-width:601px){
+  body.ph-fullscreen #bug-report-fab{left:10px;right:auto;bottom:12px;width:44px;height:44px;padding:0;justify-content:center}
+  body.ph-fullscreen #bug-report-fab .bug-fab-text{display:none}
+  body.ph-fullscreen .ph-tk-rail{padding-bottom:68px}
+}
 /* WP10: the title must stay readable. On a narrow phone the role chip (Data entry & cutting) leaves the bar and the title keeps a floor. */
 .ph-tk-title{min-width:96px}
 @media (max-width:480px){.ph-tk-chip{display:none!important}.ph-tk-title{font-size:13px}}
@@ -8493,6 +8497,8 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 .poe-roll input{width:18px;height:18px}
 .poe-muted{color:var(--muted);font-size:13px}
 .poe-field{max-width:340px}
+.poe-rail:has(.poe-summary){max-height:calc(100vh - var(--wb-top) - 150px);max-height:calc(100dvh - var(--wb-top) - 150px);overflow-y:auto}   /* the question before going live is in sight as a whole */
+.poe-summary:focus{outline:none}
 .poe-rail .card{margin:0}
 .poe-rail .poe-row{flex-wrap:wrap}
 .poe-h{margin:0 0 8px;font-size:15px;color:var(--text)}
@@ -8510,6 +8516,7 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 .poe-tile .poe-v{font-weight:800;font-size:16px}
 .poe-gate{grid-column:1 / -1;padding:8px;border-radius:8px;font-size:14px;font-weight:600}
 .poe-gate-ok{background:var(--accent-success-soft);color:var(--accent-success)}
+.poe-gate-part{background:var(--accent-info-soft,var(--bg-card-2));color:var(--accent-info,var(--text-primary))}
 .poe-gate-bad{background:var(--accent-urgent-soft);color:var(--accent-urgent)}
 .poe-msg{font-size:14px}
 .poe-msg-ok{background:var(--accent-success-soft);color:var(--accent-success)}
@@ -8624,6 +8631,10 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 .qcd-void td:not(.qcd-tdact){text-decoration:line-through}
 .qcd-lh{margin-bottom:6px}
 .qcd-entries{padding:14px}
+.qcd-vendors{padding:14px}
+.qcd-vrow{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border);font-size:14px;color:var(--text)}
+.qcd-vrow:last-child{border-bottom:0}
+.qcd-vrow .qcd-note{display:block}
 .qcd-erow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border);font-size:14px;color:var(--text)}
 .qcd-etime{font-weight:600;min-width:48px}
 .qcd-ewho{color:var(--muted)}

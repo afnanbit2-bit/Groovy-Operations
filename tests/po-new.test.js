@@ -184,7 +184,7 @@ module.exports=async function(){
 
   s.section('the sheet');
   {const po=Object.assign(call(a,'ponFields',form({roll:'R-12',due:'2027-01-05',notes:'n',fab2:'Rib',colour2:'Red'}),a.F(),{}),{id:'PO-121',sheetVersion:3,sheetChange:'quantity 20 to 30',addNotes:[{at:Date.UTC(2026,11,26,21),by:'ammar',byName:'Ammar',text:'cut slowly'}],fabrics:[{roll:'FB-1'}]}),d=call(a,'ponSheet',po,{now:Date.UTC(2026,11,26,21),by:'Afnan',bars:[1],state:'DRAFT'});
-   eq([d.sizes,d.total,d.chart,d.work,d.due,d.version,d.printed,d.roll],[[['S',10],['M',10],['L',10]],30,[['Chest',['19','20','21']]],[['Extra work','Printing: Asghar Printing'],['After stitching','Garment dye']],'05/01/2027',3,'27/12/2026',''],'the PO in the sheet, with the day in Pakistan');
+   eq([d.sizes,d.total,d.chart,d.work,d.due,d.version,d.printed,d.roll],[[['S',10],['M',10],['L',10]],30,[['Chest',['19','20','21']]],[['After stitching','Garment dye'],['After the dye','Printing: Asghar Printing']],'05/01/2027',3,'27/12/2026',''],'the PO in the sheet, with the day in Pakistan');
    eq([d.ratio,d.layers,d.changed,d.notes,d.colourName,d.finished,d.second,/b\.jpg/.test(d.backImage)],[['1','1','1'],10,'quantity 20 to 30','n\nAdded 27/12 by Ammar: cut slowly','Colour before dyeing','Black','Rib, Red',true],'ratio, layers, what changed, added notes, both colours, the second fabric and the back picture');
    ok(!/FB-1|R-12/.test(J(d)),'never a roll');eq(call(a,'ponSheet',Object.assign({},po,{poType:'sample',sampleRoll:'R-12'}),{now:1,state:'DRAFT'}).roll,'R-12','except on a sample');}
 

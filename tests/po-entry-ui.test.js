@@ -34,7 +34,7 @@ module.exports=async function(){
     // type a size and see the check cell and totals update WITHOUT rebuilding the input
     const cut=byId(d,'poe-cut-S');type(d,'poe-cut-S','50');
     s.ok('the input is the same element after typing (the caret survives)',byId(d,'poe-cut-S')===cut);
-    s.ok('totals: cut 50 of 100 ordered, 50% outside 70-130: said in words',/50% of the order: outside 70-130/.test(textOf(byId(d,'poe-rail'))));
+    s.ok('totals: cut 50 of 100 ordered, below what may go live: how many to go, in words',/50 of 100 cut, 50 to go/.test(textOf(byId(d,'poe-rail'))));
     s.ok('Save is on now ("Unsaved changes" shown)',!btnWith(d,/^Save$/).disabled&&/Unsaved changes/.test(textOf(byId(d,'poe-save-state'))));
     type(d,'poe-split-S','25-25');
     s.ok('a bundle list that adds up shows OK 50 = 50 with its count',/OK 50 = 50 \(2\)/.test(textOf(byId(d,'poe-check-S'))));
@@ -122,8 +122,10 @@ module.exports=async function(){
     await new Promise(r=>setTimeout(r,20));
     s.ok('opened with the marks not read before: the screen reads them itself and shows the hold',/On hold/.test(textOf(h.host()))&&btnWith(h,/Data complete: make PO live/).disabled===true);
     const g=await K.boot({entry:{sizes:{S:'20',M:'20'},split:{S:[20],M:[20]},master:'Alam',rolls:[K.GOOD.rolls[0]]}});g.open();
-    s.ok('outside the gate: the rail says so, Make live is off, and "Ask a manager" is offered',/outside 70-130/.test(textOf(byId(g,'poe-rail')))&&btnWith(g,/Data complete: make PO live/).disabled===true&&!!btnWith(g,/Ask a manager to approve this cut/));
-    btnWith(g,/Ask a manager to approve this cut/).onclick();
+    s.ok('cutting goes on: how many are cut and how many to go, no alarm, the pieces are not ticked, Make live is off, and finishing short can be asked',(t=>/40 of 100 cut, 60 to go\. Add the next day's cut, or ask for approval to finish short\./.test(t)&&/○3Pieces60 to go/.test(t)&&!/outside/.test(t))(textOf(byId(g,'poe-rail')))&&btnWith(g,/Data complete: make PO live/).disabled===true&&!!btnWith(g,/Ask for approval to finish short/),textOf(byId(g,'poe-rail')));
+    const ov=await K.boot({entry:{sizes:{S:'80',M:'80'},split:{S:[80],M:[80]},master:'Alam',rolls:[K.GOOD.rolls[0]]}});ov.open();
+    s.ok('too many: outside the gate, as before',/outside 70-130/.test(textOf(byId(ov,'poe-rail')))&&!!btnWith(ov,/Ask a manager to approve this cut/));
+    btnWith(g,/Ask for approval to finish short/).onclick();
     await new Promise(r=>setTimeout(r,20));
     s.ok('asking sends the bell rows to the three managers',g.f.keys('hrm_notifications/').length===3&&/The managers were told/.test(textOf(byId(g,'poe-rail'))));
     const od=await K.boot({entry:K.GOOD});
@@ -150,6 +152,49 @@ module.exports=async function(){
     s.ok('taken on purpose: it is in the fields, not saved yet',byId(c,'poe-cut-S').value==='44'&&!btnWith(c,/^Save$/).disabled);
     btnWith(c,/^Save$/).onclick();await tick();
     s.eq('a save clears the copy on the device',Object.keys(store).filter(k=>/^groovy-poe-/.test(k)).length,0);
+  }
+
+  s.section('an offered older copy that is not answered');
+  {
+    const store={},tick=()=>new Promise(r=>setTimeout(r,20)),rep=d=>textOf(byId(d,'poe-rail'));
+    const a=await K.boot({store});a.open();type(a,'poe-cut-S','44');
+    const c=await K.boot({store,entry:K.GOOD});c.open();await tick();type(c,'poe-use-1','25');
+    const e=await K.boot({store,entry:K.GOOD});e.open();await tick();
+    s.ok('typing on does not write over it: after a reload both are there',byId(e,'poe-use-1').value==='25'&&byId(e,'poe-cut-S').value==='50'&&!!btnWith(e,/Use the typed numbers/));
+    btnWith(e,/^Save$/).onclick();await tick();await tick();
+    const f=await K.boot({store,entry:K.GOOD});f.open();await tick();
+    s.ok('nor does saving: it is still offered',!!btnWith(f,/Use the typed numbers/)&&!/Unsaved changes/.test(textOf(byId(f,'poe-save-state'))));
+    btnWith(f,/Use the typed numbers/).onclick();
+    s.eq('taken: the older numbers are in the fields',byId(f,'poe-cut-S').value,'44');
+    btnWith(f,/^Save$/).onclick();await tick();await tick();
+    s.eq('answered and saved: nothing stays on the device',Object.keys(store).filter(k=>/^groovy-poe-/.test(k)).length,0);
+  }
+
+  s.section('Enter goes to the next box');
+  {
+    const d=await K.boot({});d.open();const at=()=>d.a.ctx.document.activeElement.id,key=(id,k)=>{let p=0;byId(d,id).onkeydown({key:k||'Enter',preventDefault(){p++;}});return p;};
+    byId(d,'poe-cut-S').focus();
+    s.ok('from S to M, not to a size that was not ordered',key('poe-cut-S')===1&&at()==='poe-cut-M');
+    key('poe-cut-M');s.eq('after the last size: Split all',at(),'poe-split-all');
+    key('poe-split-S');s.eq('bundles: S to M',at(),'poe-split-M');
+    s.ok('another key is left alone',key('poe-cut-S','5')===0&&at()==='poe-split-M');
+  }
+
+  s.section('going live is asked in sight');
+  {
+    const d=await K.boot({entry:K.GOOD});d.open();btnWith(d,/Data complete: make PO live/).onclick();
+    s.ok('the question has the focus, not its button; Save, the guide and the totals make room',d.a.ctx.document.activeElement.id==='poe-summary'&&!btnWith(d,/^Save$/)&&!/Guide/.test(textOf(byId(d,'poe-rail'))));
+    btnWith(d,/^Make it live$/).onclick();
+    s.eq('the last question too',d.a.ctx.document.activeElement.id,'poe-summary');
+  }
+
+  s.section('leaving by the menu');
+  {
+    const d=await K.boot({}),run=c=>d.a.run(c);d.open();type(d,'poe-cut-S','9');
+    run("currentPage='gatepass';_phTkOnPage()");
+    s.ok('the entry stops: it draws nothing over the next page and does not hold back an update',run('_poe.active')===null&&run('poeTyping()')===false);
+    d.open();s.eq('the typing is back when he returns',byId(d,'poe-cut-S').value,'9');
+    run("currentPage='po-detail';_phTkOnPage()");s.ok('on its own page it goes on',!!run('_poe.active'));
   }
 
   s.section('typing during a save is not marked as saved');
@@ -228,6 +273,11 @@ module.exports=async function(){
     s.ok('going live takes the days along',live.ok&&run("allPOs[0].cutEntry.days.length")===2,JSON.stringify(live));
     run("_poeTakeMem();_poe.dirty=false;_poeGo('done')");
     s.ok('the finished PO shows the cut of each day and one button for all papers',/CUT DAY BY DAY/.test(textOf(d.host()))&&!!byId(d,'poe-print-all'));
+  }
+  {
+    const d=await K.boot({entry:{sizes:{S:'30',M:'20'},split:{S:[30],M:[20]},master:'Alam',rolls:[K.GOOD.rolls[0]]}}),run=c=>d.a.run(c);
+    run("allPOs[0].cutEntry.updatedAt-=86400000");d.open();type(d,'poe-cut-S','45');byId(d,'poe-day-add').onclick();
+    s.ok("totals changed after yesterday's save: they are today's, not yesterday's",byId(d,'poe-day-0-S').value==='45'&&!byId(d,'poe-day-1-S')&&/Mon 14 Dec/.test(textOf(d.host()))&&!/Sun 13 Dec/.test(textOf(d.host())));
   }
   {
     const d=await K.boot({}),run=c=>d.a.run(c);d.open();

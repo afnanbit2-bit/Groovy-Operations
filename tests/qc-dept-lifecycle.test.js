@@ -105,8 +105,17 @@ async function checks(mut){
     const over=await add(m,'faizan',{S:50,M:41},0),r=await add(m,'faizan',{S:50,M:40},0),held=await close(m,'faizan',1);
     K('vendor: 91 of the 90 that are back is refused and nothing is saved; 90 is received; the close is refused while 10 are out',!over.ok&&over.code==='at_vendor'&&/Only 90 more pieces/.test(over.error)&&r.ok&&r.rev===1&&!held.ok&&held.code==='at_vendor'&&/GP-7: 10 pieces are still at Aqib/.test(held.error));
     gp({expectReturn:false,closedShort:true});
-    const c=await close(m,'faizan',1),v=c.ok&&c.recon.closeVerdict;
-    K('vendor: 10 confirmed lost there, 90 received: an exact close by QC, expected 90, lost 10 kept in the verdict, the cut stays 100',c.ok&&c.action==='close'&&v.state==='exact'&&v.total.cut===90&&v.total.lost===10&&c.recon.cutLock.total===100);
+    const no=await close(m,'faizan',1),c=await close(m,'mustafa',1),v=c.ok&&c.recon.closeVerdict;
+    K('vendor: 10 confirmed lost there, 90 received: QC is sent to a manager in words; a manager closes with no reason to type, the reason names the pass, the verdict keeps the cut 100, lost 10, expected 90',!no.ok&&/Afnan, Ammar or Mustafa/.test(no.error)&&c.ok&&v.total.cut===100&&v.total.lost===10&&v.total.expected===90&&v.total.diff===-10&&c.recon.cutLock.total===100&&/10 lost at Aqib, GP-7/.test(J(c.recon)));
+    const w=mk({mut});seed(w);w.store['gatepasses/GP-7']={id:'GP-7',poId:P,gpType:'garments',gpReason:'process',purpose:'Sublimation',dest:'Aqib',closedShort:true,expectReturn:false,totalUnits:100,returnedQty:98};
+    await add(w,'faizan',{S:50,M:48},0);const wc=await close(w,'faizan',1);
+    K('vendor: 2 lost of 100 is inside the tolerance: QC closes it plain, the cut stays 100 and the loss is written apart',wc.ok&&wc.recon.closeVerdict.total.cut===100&&wc.recon.closeVerdict.total.recv===98&&wc.recon.closeVerdict.total.lost===2);
+    // garment dye: QC counts once, the dye pass is made after it
+    const y=mk({mut}),dp=x=>{y.store['gatepasses/GP-8']=Object.assign({id:'GP-8',poId:P,gpType:'garments',gpReason:'process',purpose:'Garment dye',dest:'Febknit',expectReturn:true,totalUnits:100,returnedQty:0},x);};
+    seed(y,{work:{dye:true}});await add(y,'faizan',{S:50,M:50},0);const y1=await close(y,'faizan',1),y1m=await close(y,'mustafa',1);dp();const y2=await close(y,'faizan',1);dp({expectReturn:false,returnedQty:100});const y3=await close(y,'faizan',1);
+    K('garment dye: no close while its pass was never made (QC and manager alike), none while it is out; when it is back, QC closes with the count of the one receipt',!y1.ok&&/Make the gate pass for Febknit/.test(y1.error)&&!y1m.ok&&!y2.ok&&/GP-8: 100 pieces are still at Febknit/.test(y2.error)&&y3.ok&&y3.recon.closeVerdict.total.recv===100);
+    const z=mk({mut});seed(z,{work:{dye:true}});await add(z,'faizan',{S:50,M:50},0);const z1=await close(z,'faizan',1,{noDye:true,reason:'Dyed in October'}),z2=await close(z,'mustafa',1,{noDye:true,reason:'Dyed in October'});
+    K('garment dye: a manager may close without the pass, with a reason; QC may not',!z1.ok&&z2.ok&&/Dyed in October/.test(J(z.store)));
     const o=mk({mut});o.store['pos/'+P]=f2({flow:undefined});delete o.store['pos/'+P].flow;o.store['gatepasses/GP-7']=Object.assign({},m.store['gatepasses/GP-7'],{expectReturn:true,closedShort:false});
     K('vendor: an old-style PO never looks at the passes',(await add(o,'faizan',{S:50,M:50},0)).ok&&!o.log.queries.includes('gatepasses')); }
   // ── pure: the stage self-heal ──

@@ -449,9 +449,10 @@ function phqcPoCard(po,r){
       [label,String(s.cut),String(s.recv),s.diff===0?'0':(s.diff>0?'+'+s.diff:'−'+(-s.diff))].forEach(function(x,i){const c=document.createElement('td');c.className=i?'phaf-n':'phaf-k';phI18nSet(c,x);tr.appendChild(c);});
       tbody.appendChild(tr);};
     rec.verdict.order.forEach(function(k){row(k,rec.verdict.sizes[k]);});
-    row(phI18nD('afloat.t_total'),rec.verdict.total,'phaf-total');
+    const T=rec.verdict.total;row(phI18nD('afloat.t_total'),T,'phaf-total');
     tb.appendChild(tbody);
     const wrap=phEl('div','phaf-tablewrap');wrap.appendChild(tb);card.appendChild(wrap);
+    if(T.lost)card.appendChild(phEl('p','phaf-pc-lost',phI18nD('afloat.pc_lost',{cut:T.cut,lost:T.lost,want:T.expected})));   // which sizes were lost is not known: said under the table, not in it
   }else card.appendChild(phEl('p','ph-note',phI18nD('afloat.pc_nocut')));
   // the lots, oldest first (void ones struck through), each with its 12-hour PKT stamp
   const l=_phqcLotsSorted(lots);
