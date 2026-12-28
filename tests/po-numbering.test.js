@@ -112,6 +112,7 @@ function mkApp(seed,opts){
   // shared.js defines its own showToast/logActivity/uploadToCloudinary/loadData
   // (pos.js defines loadData), which shadow the harness stubs — replace them
   // AFTER load. None of the four is what is under test.
+  a.run('prsHTML=()=>"";prsShow=()=>{};');   // the screens: tests/po-registry.test.js
   a.run('globalThis.__toasts=[];showToast=function(m){__toasts.push(String(m));};');
   a.run('globalThis.__acts=[];logActivity=async function(x,d){__acts.push(x+" | "+d);};');
   a.run("uploadToCloudinary=async function(){return 'https://res.cloudinary.com/x/up.jpg';};");

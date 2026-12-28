@@ -23,6 +23,7 @@
 const fs=require('fs');
 const path=require('path');
 const {loadApp,suite,ROOT}=require('./harness');
+const {moreOnly}=require('./prs-app');
 
 const FILES=['js/shared.js','js/auth.js','js/pos.js','js/embellishments.js'];
 const J=v=>JSON.stringify(v);
@@ -97,6 +98,7 @@ function mkApp(seed,opts){
     confirm:()=>true,
     prompt:()=>opts.prompt===undefined?'Buyer pulled the order':opts.prompt
   },opts.globals||{})});
+  moreOnly(a);
   a.run('session='+J(opts.session||OWNER));
   a.run(ESC_SRC);
   a.run('globalThis.__toasts=[];showToast=function(m,e){__toasts.push(String(m));};');

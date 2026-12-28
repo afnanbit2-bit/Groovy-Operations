@@ -23,4 +23,6 @@ function boot(o){
   return a;
 }
 const words=h=>h.replace(/<svg[\s\S]*?<\/svg>/g,'').replace(/<[^>]+>/g,' ').replace(/&#39;/g,"'").replace(/\s+/g,' ').trim();
-module.exports={boot,words,read,FILES};
+// For suites about js/pos.js: the "More" part of the PO on the screen goes into main-content, with no screen around it.
+function moreOnly(a){['por-core','po-registry'].forEach(f=>a.run(read('js/'+f+'.js')));a.run('prsDraw=()=>{};prsShow=fb=>{const p=allPOs.find(p=>p.fbKey===fb);document.getElementById("main-content").innerHTML=p.id+poMoreHTML(p);};');return a;}
+module.exports={boot,words,read,FILES,moreOnly};
