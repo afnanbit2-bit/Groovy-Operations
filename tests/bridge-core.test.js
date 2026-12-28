@@ -327,7 +327,7 @@ module.exports=async function(){
 
   s.section('auth shell (functions)');
   const ev=(tok,body,method)=>({httpMethod:method||'POST',body:JSON.stringify(Object.assign({idToken:tok},body||{}))});
-  const run=async(action,tok,body,opts)=>{const ww=opts&&opts.w||world();ww.state.tokens.t_acting={uid:'u-x',email:'mustafa@groovy.op',actAs:'u-afnan',actAsExp:Date.now()+1e6,actId:'a1'};ww.state.tokens.t_umair={uid:'u-um',email:'umair@groovy.op'};return{ww,r:await core.http(action,ev(tok,body),{admin:ww.admin,env:{},now:()=>T0})};};
+  const run=async(action,tok,body,opts)=>{const ww=opts&&opts.w||world();ww.state.tokens.t_acting={uid:'u-x',email:'mustafa@groovy.op',actAs:'u-afnan',actAsExp:Date.now()+1e6,actId:'a1'};ww.state.tokens.t_umair={uid:'u-um',email:'umair@groovy.op'};ww.state.tokens.t_sami={uid:'u-sa',email:'sami@groovy.op'};return{ww,r:await core.http(action,ev(tok,body),{admin:ww.admin,env:{},now:()=>T0})};};
   let x=await run('book','nope',BODY());
   s.eq('bad token',x.r.statusCode,401);
   x=await run('book','t_raees',BODY());
@@ -340,15 +340,22 @@ module.exports=async function(){
   s.eq('mixed-case email is lower-cased and allowed',x.r.statusCode,200);
   x=await run('book','t_noemail',BODY());
   s.eq('a token with no email',x.r.statusCode,403);
-  x=await run('book','t_umair',BODY());
-  s.eq('umair may NOT book',x.r.statusCode,403);
-  x=await run('cancel','t_umair',{orderNumber:'1'});
-  s.eq('umair may NOT cancel',x.r.statusCode,403);
   x=await run('label','t_umair',{orderNumber:'1'});
   s.eq('umair may read a label (parcel missing: 404)',x.r.statusCode,404);
   x=await run('cities','t_umair',{});
   s.eq('umair may read cities',x.r.statusCode,200);
-  for(const who of ['t_afnan','t_ammar','t_mustafa']){x=await run('book',who,BODY());s.eq(who+' may book',x.r.statusCode,200);}
+  x=await run('cancel','t_umair',{orderNumber:'1'});
+  s.ok('umair may cancel (not a 403; parcel missing)',x.r.statusCode!==403);
+  x=await run('cancel','t_sami',{orderNumber:'1'});
+  s.ok('sami may cancel (not a 403; parcel missing)',x.r.statusCode!==403);
+  x=await run('cities','t_sami',{});
+  s.eq('sami may read cities',x.r.statusCode,200);
+  x=await run('cancel','t_raees',{orderNumber:'1'});
+  s.eq('someone not on the list may not cancel',x.r.statusCode,403);
+  x=await run('cities','t_raees',{});
+  s.eq('someone not on the list may not read cities',x.r.statusCode,403);
+  s.eq('the allow-list is one constant of five',core.BRIDGE_USERS.join(),'afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,umair@groovy.op,sami@groovy.op');
+  for(const who of ['t_afnan','t_ammar','t_mustafa','t_umair','t_sami']){x=await run('book',who,BODY());s.eq(who+' may book',x.r.statusCode,200);}
   x=await run('book','t_afnan',BODY({cod:1}));
   s.eq('COD mismatch is a 409',x.r.statusCode,409);
   x=await run('book','t_afnan',{});

@@ -50,8 +50,8 @@ const BRG_KEYS = {
 const CANCELABLE = ["unbooked", "booked"];                       // before pickup
 const TERMINAL = ["cancelled", "failed", "delivered", "returned"]; // no longer open (the poller skips them)
 const REBOOKABLE = ["cancelled", "failed"];                      // a new booking may replace these
-const WRITE_USERS = ["afnan@groovy.op", "ammar@groovy.op", "mustafa@groovy.op"];   // book, cancel (Ammar to confirm, PLAN.md)
-const READ_USERS = WRITE_USERS.concat(["umair@groovy.op"]);                         // cities, label
+// The ONE allow-list: may book, cancel, print a label and read cities. Adding a person = one line here + the same email in the bridge_parcels read rule.
+const BRIDGE_USERS = ["afnan@groovy.op", "ammar@groovy.op", "mustafa@groovy.op", "umair@groovy.op", "sami@groovy.op"];
 const AUDIT_CAP = 200, RAW_CAP = 8000, FETCH_MS = 25000, BULK_CHUNK = 50, SYNC_LIMIT = 500;
 
 const STAND_IN_CITIES = [{ id: "1", name: "Karachi" }, { id: "2", name: "Lahore" }, { id: "3", name: "Islamabad" }, { id: "4", name: "Rawalpindi" }, { id: "5", name: "Peshawar" }];
@@ -463,13 +463,13 @@ function makeBridge(deps) {
 }
 
 // ── who may do what ────────────────────────────────────────────────────────────────────────
-const ACTION_LEVEL = { book: "write", cancel: "write", label: "read", cities: "read", advise: "write", charges: "read" };
+const BRIDGE_ACTIONS = ["book", "cancel", "label", "cities", "advise", "charges"];
 
 // The one HTTP shell for the four synchronous functions. deps: {admin, env, fetchFn, now} (all optional; tests inject).
 async function http(action, event, deps) {
   const d = deps || {};
   const json = (statusCode, obj) => ({ statusCode, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }, body: JSON.stringify(obj) });
-  if (!ACTION_LEVEL[action]) return json(404, { error: "unknown action" });
+  if (BRIDGE_ACTIONS.indexOf(action) < 0) return json(404, { error: "unknown action" });
   if (event.httpMethod !== "POST") return json(405, { error: "POST only" });
   let body;
   try { body = JSON.parse(event.body || "{}"); } catch (e) { return json(400, { error: "Invalid JSON body" }); }
@@ -482,8 +482,7 @@ async function http(action, event, deps) {
   const blocked = require("./actas-core.js").actAsRefusal(caller);      // never from an owner's act-as session
   if (blocked) return json(blocked.status, { error: blocked.error });
   const email = String(caller.email || "").toLowerCase();
-  const allowed = ACTION_LEVEL[action] === "write" ? WRITE_USERS : READ_USERS;
-  if (allowed.indexOf(email) < 0) return json(403, { error: ACTION_LEVEL[action] === "write" ? "Only afnan, ammar and mustafa can do this." : "You are not allowed to use Bridge." });
+  if (BRIDGE_USERS.indexOf(email) < 0) return json(403, { error: "You are not allowed to use Bridge." });
 
   let out;
   const secret = readConfig(d.env || process.env).token;
@@ -511,6 +510,6 @@ function getAdmin() {
 }
 
 module.exports = {
-  BRG_PATHS, BRG_STAGES, BRG_STATUS_MAP, BRG_KEYS, CANCELABLE, WRITE_USERS, READ_USERS, STAND_IN_CITIES,
+  BRG_PATHS, BRG_STAGES, BRG_STATUS_MAP, BRG_KEYS, CANCELABLE, BRIDGE_USERS, STAND_IN_CITIES,
   mapStatus, findFirst, findParcels, looksFailed, scrub, orderKey, readConfig, callApi, makeBridge, http, getAdmin,
 };
