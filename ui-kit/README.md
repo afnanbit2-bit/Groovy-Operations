@@ -14,6 +14,7 @@ npm run typecheck && npm run lint
   Only `js/kit-mount.js` (in the main app) calls it, and only for users in `KIT_PILOT_USERS` (every screen) or in `KIT_PILOT_SCREENS` (one screen, or one view as
   `'Courier:analytics'`; only a call site that passes its key to `kitEnabled(key)` reads it, today Courier Performance in js/fulfillment.js and Production Ops). Both empty = nobody.
   The planned 48-hour pilot screen is Courier Analytics (`'Courier:analytics'`). Production Ops Overview was the first choice; Afnan took it out of Production Ops (28 Dec 2026).
+  **QA look-only login** (`claude@groovy.op`, 28 Dec 2026): `kitEnabled()` and `kitListed()` also say yes when `qaCanLook()` (js/shared.js, branch `claude/qa-look-everywhere`) is true, guarded by `typeof qaCanLook === 'function'`, so it does nothing until that function is on `main`. It sees every kit screen, for itself only; `grvy_kit_off`, `settings/kit_pilot` `off:true` and the fallback still win; kit buttons call today's functions, so saves are refused as today. Tests: `tests/kit-mount.test.js` section 1b.
 - **Off-switch without a deploy.** An owner creates the document `settings/kit_pilot` with `off: true` (Firebase Console; the `settings` collection is already
   readable by every signed-in user and writable by owners only, so there is no new rule and no new write path): every kit screen then draws the old screen on its
   next mount (an answer is reused for 20 s). An absent document, or `off` not true = on. If the document cannot be read within 4 s the old screen is drawn. One

@@ -35,6 +35,7 @@ function world(opts) {
     },
     fetch: url => { log.fetches.push(url); return opts.fetchFails ? Promise.reject(new Error('offline')) : Promise.resolve({ ok: opts.manifestStatus ? false : true, status: opts.manifestStatus || 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)), json: () => Promise.resolve(opts.manifest || { js: 'kit-AbC123.js', css: 'kit-XyZ789.css', global: 'GRVYKit' }) }); },
     MutationObserver: undefined,
+    qaCanLook: opts.qaCanLook,
     db: {}, doc: (db, col, id) => ({ col, id }),
     getDoc: ref => { log.switchReads = (log.switchReads || []).concat(ref.col + '/' + ref.id); if (opts.switchFails) return Promise.reject(new Error('permission-denied')); if (opts.switchHangs) return new Promise(() => {}); return Promise.resolve({ exists: () => !!opts.switchDoc, data: () => opts.switchDoc }); },
     localStorage: (() => { const m = Object.assign({}, opts.storage || {}); return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, _m: m }; })(),
@@ -56,6 +57,36 @@ module.exports = async function () {
   { const w = world(); w.api.KIT_PILOT_USERS.push('ammar'); s.eq('listed user: on', w.api.kitEnabled(), true);
     w.sandbox.session = { u: 'someone' }; s.eq('unlisted user: off', w.api.kitEnabled(), false); }
   s.ok('no rollout-for-all switch exists', !/KIT_ROLLOUT/.test(src));
+
+  s.section('1b QA look-only account (qaCanLook, js/shared.js): on for itself, every off-switch still wins');
+  { const qa = () => true, notQa = () => false, S = { u: 'claude', qa: true };
+    s.eq('QA account, empty lists: on for a screen key', world({ session: S, qaCanLook: qa }).api.kitEnabled('Courier:analytics'), true);
+    s.eq('QA account, empty lists: on with no key', world({ session: S, qaCanLook: qa }).api.kitEnabled(), true);
+    s.eq('qaCanLook missing (function not shipped yet): off', world({ session: S }).api.kitEnabled('BugTracker'), false);
+    s.eq('qaCanLook throws: off', world({ session: S, qaCanLook: () => { throw new Error('x'); } }).api.kitEnabled(), false);
+    s.eq('qaCanLook returns a truthy non-true: off', world({ session: S, qaCanLook: () => 1 }).api.kitEnabled(), false);
+    s.eq('not the QA account (qaCanLook false), empty lists: off', world({ session: { u: 'ammar' }, qaCanLook: notQa }).api.kitEnabled('BugTracker'), false);
+    s.eq('device switch wins over QA', world({ session: S, qaCanLook: qa, storage: { grvy_kit_off: '1' } }).api.kitEnabled(), false);
+    s.eq('no session: off even if qaCanLook says yes', world({ session: null, qaCanLook: qa }).api.kitEnabled(), false);
+    { const w = world({ session: { u: 'ammar' }, qaCanLook: notQa }); w.api.KIT_PILOT_USERS.push('ammar'); s.eq('listed user is unaffected by qaCanLook', w.api.kitEnabled(), true);
+      w.api.KIT_PILOT_USERS.length = 0; w.api.KIT_PILOT_SCREENS.Courier = ['ammar']; s.eq('screen-listed user: its screen on, another off', [w.api.kitEnabled('Courier:analytics'), w.api.kitEnabled('Users')].join(), 'true,false'); }
+    { const w = world({ session: S, qaCanLook: qa }); let fb = 0; const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+      s.ok('QA mount: kit shows (true, no fallback)', r === true && fb === 0 && w.log.mounts.length === 1); }
+    { const w = world({ session: S, qaCanLook: qa, switchDoc: { off: true } }); let fb = 0; const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+      s.ok('QA + settings/kit_pilot off:true: today\'s screen once, nothing mounted', r === false && fb === 1 && w.log.mounts.length === 0); }
+    { const w = world({ session: S, qaCanLook: qa, scriptFails: true }); let fb = 0; const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+      s.ok('QA + kit fails to load: falls back once', r === false && fb === 1); }
+    { const w = world({ session: S, qaCanLook: qa, storage: { grvy_kit_off: '1' } }); let fb = 0; const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+      s.ok('QA + device off: fallback, nothing fetched', r === false && fb === 1 && w.log.fetches.length === 0); }
+    { const w = world({ session: S, qaCanLook: qa }); w.api.kitPrepare('KitCheck'); await new Promise(r => setTimeout(r, 50));
+      s.ok('kitPrepare for QA starts the load (manifest fetched)', w.log.fetches.indexOf('/kit/manifest.json') > -1); }
+    { const w = world({ session: { u: 'ammar' }, qaCanLook: notQa }); w.api.kitPrepare('KitCheck'); await new Promise(r => setTimeout(r, 50));
+      s.ok('kitPrepare for an unlisted person: nothing fetched', w.log.fetches.length === 0); }
+    { const w = world({ session: S, qaCanLook: qa }); const a = await w.api.kitWarm(); s.ok('kitWarm: QA is listed (warm-up runs, manifest fetched)', a === true && w.log.fetches[0] === '/kit/manifest.json'); }
+    { const w = world({ session: S }); s.ok('kitWarm: qaCanLook missing, unlisted: nothing fetched', (await w.api.kitWarm()) === false && w.log.fetches.length === 0); }
+    { const w = world({ session: { u: 'ammar' }, qaCanLook: notQa }); s.ok('kitWarm: unlisted, lists empty: nothing fetched', (await w.api.kitWarm()) === false && w.log.fetches.length === 0); }
+    s.ok('the sign-in poll still starts only when a list is not empty (QA warm-up needs a listed pilot; mounts do not)', /if \(\(KIT_PILOT_USERS\.length \|\| Object\.keys\(KIT_PILOT_SCREENS\)\.length\) && typeof setInterval/.test(src));
+  }
 
   s.section('2 manifest shape');
   const ok = world().api.kitManifestOk;

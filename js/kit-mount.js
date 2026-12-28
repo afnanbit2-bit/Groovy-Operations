@@ -41,9 +41,14 @@ const KIT_STATS_KEY = 'grvy_kit_stats';   // localStorage: counters kept on THIS
 
 const kitSess = () => { try { return typeof session !== 'undefined' && session ? session : null; } catch (e) { return null; } };
 function kitDeviceOff() { try { return typeof localStorage !== 'undefined' && localStorage.getItem(KIT_OFF_KEY) === '1'; } catch (e) { return false; } }
+/* The QA look-only login (claude@groovy.op, qaCanLook() in js/shared.js, the branch claude/qa-look-everywhere) sees every kit screen, for ITSELF only. Absent function = false,
+   so until qaCanLook exists this changes nothing. It is only a "who": the device switch and settings/kit_pilot {off:true} still win (kitDeviceOff here, the remote read in kitMount),
+   the fallback to today's screen is unchanged, and every kit button calls today's own function, whose guards (and the QA write guard + the rules) refuse a save. */
+function kitQa() { try { return typeof qaCanLook === 'function' && qaCanLook() === true; } catch (e) { return false; } }
 function kitEnabled(key) {
   const s = kitSess();
   if (!(s && s.u) || kitDeviceOff()) return false;
+  if (kitQa()) return true;
   if (KIT_PILOT_USERS.indexOf(s.u) > -1) return true;
   if (!key) return false;
   const base = String(key).split(':')[0];
@@ -234,7 +239,7 @@ let _kitWarmed = false;
 function kitListed() {
   const s = kitSess();
   if (!(s && s.u) || kitDeviceOff()) return false;
-  return KIT_PILOT_USERS.indexOf(s.u) > -1 || Object.keys(KIT_PILOT_SCREENS).some(k => Array.isArray(KIT_PILOT_SCREENS[k]) && KIT_PILOT_SCREENS[k].indexOf(s.u) > -1);
+  return kitQa() || KIT_PILOT_USERS.indexOf(s.u) > -1 || Object.keys(KIT_PILOT_SCREENS).some(k => Array.isArray(KIT_PILOT_SCREENS[k]) && KIT_PILOT_SCREENS[k].indexOf(s.u) > -1);
 }
 function kitWarm() {
   if (_kitWarmed || !kitListed()) return Promise.resolve(false);
