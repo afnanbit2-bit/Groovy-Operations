@@ -200,6 +200,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
      paid, checkedBy must be afnan or ammar, not the approvedBy, and checkedNet == netPayable, and a checkedBy is only writable by that owner for himself.
      This suite runs against today's rules AND the patched draft (RULES_FILE=<patched copy>), so EVERY place that marks a slip paid first performs the check
      (chk / ckState below: a real update, as the right owner, through the rules under test) and then pays; no existing assertion is weakened.
+     28 Dec 2026: the patched draft ALSO lets an owner or Mustafa pay an unchecked slip by the reason route (paidWithoutCheck + reason + own name): part 8 'reason route'.
      CHECK_RULE=on|off states which ruleset you expect; the suite detects it itself and fails a test if the two disagree. */
   const CHK_WANT=String(process.env.CHECK_RULE||'').toLowerCase();
   let CHK_ENF=false;
@@ -2426,6 +2427,34 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       await assertFails(U8(MUSTAFA,'s',Object.assign({checkedBy:null,checkedNet:null},PAY8)));});
     await t('8: ENFORCED: a checkedNet with no checkedBy cannot be written on a draft',async()=>{
       await reset();await seed('payslips/s',S8({status:'draft',approvedBy:undefined}));await assertFails(U8(AFNAN,'s',{checkedNet:1000}));});
+    // ── 28 Dec 2026: the reason route. Paying an UNCHECKED slip is allowed ONLY with paidWithoutCheck == true, a non-empty string reason and paidWithoutCheckBy == the writer's own name.
+    // (The assertions above stay as they were: they all pay with NO flag, so they are still refused. The enclosing allow update already limits writers to owners and Mustafa.)
+    const NC8=w=>Object.assign({paidWithoutCheck:true,paidWithoutCheckReason:'Owners away on pay day',paidWithoutCheckBy:w&&w.u},PAY8);
+    await t('8: ENFORCED (reason route): Mustafa, Afnan and Ammar pay an UNCHECKED slip with the flag, a reason and their own name',async()=>{
+      for(const w of [MUSTAFA,AFNAN,AMMAR]){await reset();await seed('payslips/s',S8());await assertSucceeds(U8(w,'s',NC8(w)));const d=await read('payslips/s');if(d.status!=='paid'||d.paidWithoutCheckBy!==w.u)throw new Error('not stored');}});
+    await t('8: ENFORCED (reason route): the flag with no reason, an empty reason, a non-string reason, a false or non-boolean flag is refused',async()=>{
+      await reset();await seed('payslips/s',S8());
+      await assertFails(U8(MUSTAFA,'s',Object.assign({paidWithoutCheck:true,paidWithoutCheckBy:'mustafa'},PAY8)));
+      for(const bad of ['',12345,null])await assertFails(U8(MUSTAFA,'s',Object.assign({},NC8(MUSTAFA),{paidWithoutCheckReason:bad})));
+      for(const bad of [false,'true',1])await assertFails(U8(MUSTAFA,'s',Object.assign({},NC8(MUSTAFA),{paidWithoutCheck:bad})));
+      await assertFails(U8(MUSTAFA,'s',Object.assign({paidWithoutCheckReason:'Owners away',paidWithoutCheckBy:'mustafa'},PAY8)));});
+    await t('8: ENFORCED (reason route): paidWithoutCheckBy must be the writer (nobody writes another person\'s name), and none at all is refused',async()=>{
+      await reset();await seed('payslips/s',S8());
+      await assertFails(U8(MUSTAFA,'s',NC8(AFNAN)));await assertFails(U8(AFNAN,'s',NC8(MUSTAFA)));await assertFails(U8(AMMAR,'s',NC8(AFNAN)));
+      await assertFails(U8(MUSTAFA,'s',Object.assign({paidWithoutCheck:true,paidWithoutCheckReason:'Owners away'},PAY8)));});
+    await t('8: ENFORCED (reason route): Arfat, Umair, a worker and a signed-out client still cannot pay, flag or not',async()=>{
+      for(const w of [ARFAT,UMAIR,WORKER,'anon']){await reset();await seed('payslips/s',S8());await assertFails(U8(w,'s',NC8(w==='anon'?{u:'anon'}:w)));}});
+    await t('8: ENFORCED (reason route): a check whose net moved pays only through the reason route; a VALID check still pays with no flag',async()=>{
+      await reset();await seed('payslips/s',C8());await assertFails(U8(MUSTAFA,'s',Object.assign({netPayable:1200},PAY8)));await assertSucceeds(U8(MUSTAFA,'s',Object.assign({netPayable:1200},NC8(MUSTAFA))));
+      await reset();await seed('payslips/s',C8());await assertSucceeds(U8(MUSTAFA,'s',PAY8));});
+    await t('8: ENFORCED (reason route): it cannot forge or alter a check (checkedBy of another name, altered or cleared checkedNet)',async()=>{
+      await reset();await seed('payslips/s',S8());
+      await assertFails(U8(MUSTAFA,'s',Object.assign({checkedBy:'afnan',checkedNet:1000},NC8(MUSTAFA))));await assertFails(U8(AFNAN,'s',Object.assign({checkedBy:'ammar',checkedNet:1000},NC8(AFNAN))));
+      await reset();await seed('payslips/s',C8());
+      await assertFails(U8(MUSTAFA,'s',Object.assign({checkedNet:999},NC8(MUSTAFA))));await assertFails(U8(MUSTAFA,'s',Object.assign({checkedBy:null,checkedNet:null},NC8(MUSTAFA))));});
+    await t('8: ENFORCED (reason route): once paid without a check the slip is closed like any paid slip; the flag on a non-paid write grants nothing',async()=>{
+      await reset();await seed('payslips/s',S8());await assertSucceeds(U8(MUSTAFA,'s',NC8(MUSTAFA)));for(const w of [AFNAN,MUSTAFA])await assertFails(U8(w,'s',{rev:9}));
+      await reset();await seed('payslips/s',S8());await assertSucceeds(U8(MUSTAFA,'s',{paidWithoutCheck:true,rev:2}));await assertFails(U8(MUSTAFA,'s',PAY8));});
   } else {
     await t('8: RECORDED LIMIT (today\'s rules, rule not yet published): an UNCHECKED approved slip CAN be paid by Mustafa; the check gate is in the app only',async()=>{
       await reset();await seed('payslips/s',S8());await assertSucceeds(U8(MUSTAFA,'s',PAY8));

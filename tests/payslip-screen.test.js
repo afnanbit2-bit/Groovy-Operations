@@ -465,7 +465,7 @@ module.exports=async function(){
     const sl=stored(x,'e1',NOV,{},'approved',null,{approvedBy:'mustafa',approvedByName:'Manager One',createdVia:'individual'});
     await x.open({slipId:sl._id,employeeId:'e1'});
     s.eq('buttons: unapprove, check, markpaid, print, close',x.acts().join(),'unapprove,check,markpaid,print,close');
-    s.eq('Check slip on, Mark paid off with its reason',[x.btn('check').disabled,x.btn('markpaid').disabled,x.btn('markpaid').title].join('|'),'false|true|Needs a check by Afnan or Ammar first');
+    s.eq('Check slip on, Mark paid ON (CHANGED: it was off; now a reason opens the way) with its hint',[x.btn('check').disabled,x.btn('markpaid').disabled,x.btn('markpaid').title].join('|'),'false|false|Not checked: a reason is needed to pay it anyway');
     s.eq('the screen says it is waiting',x.text('ps-check-info'),'Waiting for check');
     await x.click('check');
     s.eq('after Check slip: checked by the owner, the check button is gone, Mark paid is on',[x.text('ps-check-info').indexOf('Checked by Owner One')===0,x.acts().indexOf('check')<0,x.btn('markpaid').disabled].join(),'true,true,false');
@@ -474,7 +474,31 @@ module.exports=async function(){
     const y=mkApp({policy:IGNORED,real:true,payCheckGate:true,session:MGR});
     const sy=stored(y,'e1',NOV,{},'approved',null,{approvedBy:'mustafa',approvedByName:'Manager One',createdVia:'individual'});
     await y.open({slipId:sy._id,employeeId:'e1'});
-    s.eq('Mustafa: Check slip off ("Someone else must check this."), Mark paid off',[y.btn('check').disabled,y.btn('check').title,y.btn('markpaid').disabled].join('|'),'true|Someone else must check this.|true');
+    s.eq('Mustafa: Check slip off ("Someone else must check this."), Mark paid ON (CHANGED: was off)',[y.btn('check').disabled,y.btn('check').title,y.btn('markpaid').disabled].join('|'),'true|Someone else must check this.|false');
+    // Mustafa opens the pay form on the unchecked slip: amber notice, a required reason, Confirm off until it is typed
+    await y.click('markpaid');
+    s.ok('the form shows the amber notice and the reason field',y.text('pslip-nocheck-note')==='This slip has not been checked by Afnan or Ammar.'&&/pslip-warn/.test(y.byId('pslip-nocheck-note').className)&&!!y.byId('pslip-nocheck-reason'));
+    s.eq('Confirm is off with no reason',y.btn('paid-confirm').disabled,true);
+    await y.type('pslip-nocheck-reason','abc');
+    s.eq('Confirm stays off for 3 characters',y.btn('paid-confirm').disabled,true);
+    await y.type('pslip-nocheck-reason','  both owners are away  ');
+    s.eq('Confirm is on once a real reason is typed',y.btn('paid-confirm').disabled,false);
+    y.byId('pslip-paid-on').value=TODAY;y.byId('pslip-handed-by').value='Cashier One';
+    await y.click('paid-confirm');
+    const dy=y.db.get('payslips/'+sy._id);
+    s.eq('paid with the reason: flagged on the slip (real writers)',[dy.status,dy.paidWithoutCheck,dy.paidWithoutCheckReason,dy.paidWithoutCheckBy].join('|'),'paid|true|both owners are away|mustafa');
+    s.ok('the paid slip shows the amber "Paid without check" tag with reason, who and when',/Paid without check/.test(y.text('ps-nocheck')||'')&&/both owners are away/.test(y.text('ps-nocheck')||'')&&/by Manager One/.test(y.text('ps-nocheck')||''),y.text('ps-nocheck'));
+    // a checked slip's form has no notice and no reason field
+    const x2=mkApp({policy:IGNORED,real:true,payCheckGate:true,session:MGR});
+    const s2=stored(x2,'e1',NOV,{},'approved',null,{approvedBy:'mustafa',approvedByName:'Manager One',createdVia:'individual',checkedBy:'afnan',checkedByName:'Owner One',checkedAt:2000,checkedNet:stored(mkApp({policy:IGNORED}),'e1',NOV,{},'approved').netPayable});
+    await x2.open({slipId:s2._id,employeeId:'e1'});
+    await x2.click('markpaid');
+    s.ok('checked slip: no notice, no reason field, Confirm on',!x2.byId('pslip-nocheck-note')&&!x2.byId('pslip-nocheck-reason')&&x2.btn('paid-confirm').disabled===false);
+    // a user who may not manage payslips never sees the tag on a slip paid without a check
+    const w=mkApp({policy:IGNORED,real:true,payCheckGate:true,session:{uid:'u9',name:'Worker One',u:'worker1',role:'worker',email:'w@groovy.op'}});
+    const sw=stored(w,'e1',NOV,{},'paid',null,{paidOn:'2026-11-30',paidBy:'Manager One',paidWithoutCheck:true,paidWithoutCheckReason:'secret reason',paidWithoutCheckBy:'mustafa',paidWithoutCheckByName:'Manager One',paidWithoutCheckAt:5000});
+    await w.open({slipId:sw._id,employeeId:'e1'});
+    s.ok('a person who cannot manage payslips: no "Paid without check" line, the reason is not on the screen',!w.byId('ps-nocheck')&&!/secret reason/.test(w.all()));
     // the approver (afnan) cannot check his own approval
     const z=mkApp({policy:IGNORED,real:true,payCheckGate:true});
     const sz=stored(z,'e1',NOV,{},'approved',null,{createdVia:'individual'});

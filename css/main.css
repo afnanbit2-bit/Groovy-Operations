@@ -7033,6 +7033,9 @@ div.si-na-sl{padding:12px 0;color:var(--muted)}
 .phist-record{width:auto;margin-top:0;padding:8px 16px}
 .phist-filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .phist-filter{display:flex;flex-direction:column;gap:4px;min-width:150px;flex:1 1 150px;max-width:260px}
+.phist-nc{margin-top:4px;max-width:220px}
+.phist-nc .pslip-tag{margin-bottom:2px}
+.phist-filter-chip{justify-content:flex-end;flex:0 0 auto;min-width:0}
 .phist-flabel{font-size:12px;color:var(--muted);font-weight:600}
 .phist-select{padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--surface);color:var(--text);min-width:0;width:100%}
 .phist-wrap{padding:0;overflow:auto;-webkit-overflow-scrolling:touch}
@@ -7833,6 +7836,11 @@ body.pd-fullscreen .topbar,body.pd-fullscreen #sidebar,body.pd-fullscreen #mob-n
 .pind-tag{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:6px;font-size:12px;font-weight:600;line-height:1.4;background:transparent;border:1px solid var(--border);color:var(--text);overflow-wrap:anywhere}
 .pind-tag-wait{border-style:dashed;border-color:var(--accent-warning);color:var(--accent-warning)}
 .pind-tag-checked{border-color:var(--text);color:var(--text)}
+.pind-confirm{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--accent-warning);border-radius:var(--radius-card);background:var(--accent-warning-soft)}
+.pind-confirm-text{font-size:14px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
+.pind-tag-nocheck{border-color:var(--accent-warning);color:var(--accent-warning)}
+.pind-chip-filter{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:4px 12px;font-size:13px;font-weight:600;font-family:inherit;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--text);cursor:pointer}
+.pind-chip-filter[aria-pressed="true"]{border-color:var(--accent-warning);color:var(--accent-warning);background:var(--accent-warning-soft)}
 .pind-listhost{min-width:0}
 .pind-wrap>.pind-searchbar{margin-bottom:0}
 /* the name search box shared by Due, All staff, History and the Period sheet (js/hrm.js paySearchBox) */
@@ -7900,6 +7908,7 @@ body.pd-fullscreen .topbar,body.pd-fullscreen #sidebar,body.pd-fullscreen #mob-n
 .pslip-sum-label{min-width:0}
 .pslip-sum-amt{flex-shrink:0;font-variant-numeric:tabular-nums}
 .pslip-tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:var(--soft);color:var(--text);border:1px solid var(--border)}
+.pslip-tag-amber{background:transparent;border-color:var(--accent-warning);color:var(--accent-warning);font-weight:600}
 .pslip-warn{background:var(--accent-warning-soft);color:var(--accent-warning);border:1px solid var(--accent-warning);border-radius:var(--radius-card);padding:8px 12px;font-size:13px;margin:8px 20px}
 .pslip-bad{color:var(--accent-urgent);font-weight:600}
 .pslip-notes{padding:0}

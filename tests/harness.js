@@ -301,7 +301,8 @@ function loadApp(opts){
 
   // Second check on payslips (js/hrm.js _payCheckGate): the payroll suites written before it approve a payslip and pay it straight away to test
   // money paths. Their sandbox switches the gate OFF here; tests/payroll-check.test.js asks for it with `payCheckGate:true` and tests it for real.
-  if(!opts.payCheckGate&&typeof ctx._payCheckGate==='function')ctx._payCheckGate=()=>null;
+  // (switched off = nothing is judged unchecked either, so no paidWithoutCheck flag is ever written in those suites)
+  if(!opts.payCheckGate&&typeof ctx._payCheckGate==='function'){ctx._payCheckGate=()=>null;if(typeof ctx._payUnchecked==='function')ctx._payUnchecked=()=>false;}
 
   // js/pos.js's own dialog (poAsk, 16 Dec 2026) replaced window.confirm / window.prompt on the PO flows. A node context has no real
   // dialog, so here poAsk is routed to the SAME two stubs those flows used to call (recorded in state.confirms / state.prompts,

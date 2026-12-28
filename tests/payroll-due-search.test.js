@@ -81,6 +81,8 @@ async function mkDue(o){
 }
 // Alpha One, Alpha Two and Bravo Three have APPROVED payslips for 1-15 Dec; Charlie Four and the hostile name have none
 const SLIPS=()=>[FN('e1'),FN('e2'),FN('e3')];
+// the same slips WITH a valid check (28 Dec 2026): an unchecked ticked slip now makes Pay selected ask its one question first; these tests are about WHICH rows are handed over, not about checks
+const SLIPS_CHECKED=()=>SLIPS().map(x=>Object.assign({},x,{checkedBy:'ammar',checkedByName:'Ammar',checkedAt:1,checkedNet:x.netPayable}));
 
 module.exports=async function(){
   const s=suite('payroll-due-search');
@@ -189,7 +191,7 @@ module.exports=async function(){
   // ═════════════════════════ 3. MONEY SAFETY ═════════════════════════
   s.section('MONEY: a ticked row the search hides is unticked; Pay selected is handed only the visible ticked rows');
   try{
-    const{x,host}=await mkDue({slips:SLIPS()});
+    const{x,host}=await mkDue({slips:SLIPS_CHECKED()});
     const paid=[];
     x.F.pindPaySelected=async(rows,opts)=>{paid.push({rows:rows.map(r=>r.employeeId),opts});return{ok:true,paid:[],skipped:[],failed:[],message:'stub'};};
     tickBox(x,cbOf(x,host,'Alpha One'),true);
@@ -215,7 +217,7 @@ module.exports=async function(){
 
   s.section('MONEY: Select approved selects only the rows on screen');
   try{
-    const{x,host}=await mkDue({slips:SLIPS()});
+    const{x,host}=await mkDue({slips:SLIPS_CHECKED()});
     const paid=[];
     x.F.pindPaySelected=async rows=>{paid.push(rows.map(r=>r.employeeId));return{ok:true,paid:[],skipped:[],failed:[],message:'stub'};};
     await typeIn(x,'alpha two');

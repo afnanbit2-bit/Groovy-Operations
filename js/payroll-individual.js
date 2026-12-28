@@ -705,7 +705,7 @@ async function _pindPayCore(slipId,opts){
   if(_pindBusy.has(slipId))return _pindNo('busy','This payslip is being paid right now.');
   _pindBusy.add(slipId);
   try{
-    const r=await _payMarkPaidTx(slipId,{requireApproved:true,paidOn:v.paidOn,handedOverBy:v.handedOverBy,skipVariable:!!opts.skipVariable});
+    const r=await _payMarkPaidTx(slipId,{requireApproved:true,paidOn:v.paidOn,handedOverBy:v.handedOverBy,skipVariable:!!opts.skipVariable,paidWithoutCheckReason:opts.paidWithoutCheckReason});
     return{ok:true,code:'ok',message:'Paid.',id:slipId,slip:r.slip,result:r,notes:(typeof _payResultNotes==='function'?_payResultNotes(r):[])};
   }catch(e){
     if(e&&e.code)return _pindNo(e.code,e.message,{short:e.short});
@@ -719,6 +719,7 @@ async function pindMarkPaid(slipId,opts){
     if(r.ok){
       const s=r.slip||{};
       await _pindLog('Payslip paid',(s.employeeName||slipId)+' · '+_hrmFmtPKR(s.netPayable));
+      if(s.paidWithoutCheck===true)await _pindLog('Payslip paid without check',(s.employeeName||slipId)+' · '+(s.paidWithoutCheckReason||''));
     }
     return r;
   }catch(e){return _pindFail(e);}
@@ -780,14 +781,15 @@ async function pindPaySelected(rows,opts){
       const slip=found.row.slip;
       if(!slip){skip('no payslip yet for '+found.row.period.label+' — open it, save and approve it','no-slip');continue;}
       if(slip.status!=='approved'){skip('not approved yet for '+found.row.period.label,'not-approved',slip._id);continue;}
-      {const g=_payCheckGate(slip);if(g){skip(g.short,g.code,slip._id);continue;}}      // second check: not checked yet, or the net moved since
-      const r=await _pindPayCore(slip._id,{paidOn:pre.paidOn,handedOverBy:pre.handedOverBy,skipVariable:true});
-      if(r.ok)out.paid.push({id:slip._id,employeeId:empId,name,net:(r.slip&&r.slip.netPayable)||0,notes:r.notes||[]});
-      else if(r.code==='already-paid'||r.code==='overlap'||r.code==='variable'||r.code==='balance-changed'||r.code==='carry-changed'||r.code==='earlier-unpaid'||r.code==='loan-changed'||r.code==='paid-before-period'||r.code==='busy'||r.code==='not-approved'||r.code==='not-checked'||r.code==='check-stale')
+      {const g=_payCheckGate(slip,opts.paidWithoutCheckReason);if(g){skip(g.short,g.code,slip._id);continue;}}      // second check: not checked (or the net moved since) is paid only with the shared reason
+      const r=await _pindPayCore(slip._id,{paidOn:pre.paidOn,handedOverBy:pre.handedOverBy,skipVariable:true,paidWithoutCheckReason:opts.paidWithoutCheckReason});
+      if(r.ok)out.paid.push({id:slip._id,employeeId:empId,name,net:(r.slip&&r.slip.netPayable)||0,notes:r.notes||[],withoutCheck:!!(r.slip&&r.slip.paidWithoutCheck)});
+      else if(r.code==='already-paid'||r.code==='overlap'||r.code==='variable'||r.code==='balance-changed'||r.code==='carry-changed'||r.code==='earlier-unpaid'||r.code==='loan-changed'||r.code==='paid-before-period'||r.code==='busy'||r.code==='not-approved'||r.code==='not-checked')
         skip(r.code==='variable'?'loan installment not entered':r.code==='busy'?'already being paid':(r.short||r.message),r.code,slip._id);
       else out.failed.push({id:slip._id,employeeId:empId,name,code:r.code,message:r.message});
     }
     const netPaid=out.paid.reduce((a,x)=>a+x.net,0);
+    for(const x of out.paid)if(x.withoutCheck)await _pindLog('Payslip paid without check',x.name+' · '+(_payNoCheckReason(opts.paidWithoutCheckReason)||''));
     if(out.paid.length)await _pindLog('Payroll paid',out.paid.length+' payslip'+(out.paid.length===1?'':'s')+' · '+_hrmFmtPKR(netPaid)+' net');
     const parts=[out.paid.length+' paid · '+_hrmFmtPKR(netPaid)];
     const left=out.skipped.concat(out.failed);
@@ -995,6 +997,29 @@ async function pindRenderDue(host){
   paint();
   if(typeof paySearchRefocus==='function')paySearchRefocus(focusMark);
 }
+// The confirm step of a bulk pay that holds unchecked slips. Resolves a reason (pay all, flag the unchecked), '' (pay only the checked ones) or null (cancel).
+function _pindAskNoCheck(form,nUn,nAppr){
+  return new Promise(resolve=>{
+    const box=_pindEl('div','pind-confirm',null,{id:'pind-nocheck',role:'alertdialog','aria-label':'Pay unchecked payslips'});
+    box.appendChild(_pindEl('div','pind-confirm-text',nUn+' of '+nAppr+' are not checked. Pay them anyway?',{id:'pind-nocheck-text'}));
+    const lab=_pindEl('label','pind-field','Reason for paying without a check');
+    const inp=_pindEl('input','pind-input',null,{type:'text',id:'pind-nocheck-reason',maxlength:'200',placeholder:'Why these are paid now'});
+    lab.appendChild(inp);box.appendChild(lab);
+    const yes=_pindEl('button','pind-btn pind-btn-primary','Pay them anyway',{type:'button',id:'pind-nocheck-yes'});
+    const only=_pindEl('button','pind-btn','Pay only the checked ones',{type:'button',id:'pind-nocheck-only'});
+    const no=_pindEl('button','pind-btn pind-btn-quiet','Cancel',{type:'button',id:'pind-nocheck-cancel'});
+    const done=v=>{if(box.parentNode)box.parentNode.removeChild(box);resolve(v);};
+    const okR=()=>typeof _payNoCheckReason==='function'&&!!_payNoCheckReason(inp.value);
+    const upd=()=>{if(okR())yes.removeAttribute('disabled');else yes.setAttribute('disabled','disabled');};
+    inp.addEventListener('input',upd);upd();
+    yes.addEventListener('click',()=>{if(okR())done(_payNoCheckReason(inp.value));});
+    only.addEventListener('click',()=>done(''));
+    no.addEventListener('click',()=>done(null));
+    const acts=_pindEl('div','pind-form-actions');acts.appendChild(yes);if(nAppr-nUn>0)acts.appendChild(only);acts.appendChild(no);
+    box.appendChild(acts);form.appendChild(box);
+    try{if(box.scrollIntoView)box.scrollIntoView({block:'center'});inp.focus();}catch(_e){}
+  });
+}
 function _pindOpenPayForm(form,rows){
   _pindClear(form);
   const chosen=rows.filter(r=>_pindSel.has(r.emp._id));
@@ -1012,8 +1037,19 @@ function _pindOpenPayForm(form,rows){
   go.addEventListener('click',async()=>{
     const chk=pcoreValidatePaid({paidOn:d.value,handedOverBy:h.value},null,_payTodayPkt());
     if(!chk.ok){msg.textContent=chk.message;return;}
+    // Unchecked approved slips are no longer skipped in silence: ONE confirm step, one shared reason (same rule as the portal).
+    const apprRows=chosen.filter(r=>r.row.slip&&r.row.slip.status==='approved');
+    const nUn=typeof _payUnchecked==='function'?apprRows.filter(r=>_payUnchecked(r.row.slip)).length:0;      // typeof-guarded like the other hrm.js hooks
+    let reason;
+    if(nUn>0){
+      go.setAttribute('disabled','disabled');
+      const ans=await _pindAskNoCheck(form,nUn,apprRows.length);
+      go.removeAttribute('disabled');
+      if(ans===null)return;                                  // Cancel on the confirm step: nothing paid, form stays open
+      reason=ans;                                            // '' = pay only the checked ones, a reason = pay all and flag the unchecked
+    }
     go.setAttribute('disabled','disabled');msg.textContent='Paying…';
-    const res=await pindPaySelected(chosen.map(r=>({employeeId:r.emp._id})),{paidOn:chk.paidOn,handedOverBy:chk.handedOverBy});
+    const res=await pindPaySelected(chosen.map(r=>({employeeId:r.emp._id})),{paidOn:chk.paidOn,handedOverBy:chk.handedOverBy,paidWithoutCheckReason:reason||undefined});
     if(!res.ok){msg.textContent=res.message||'Could not pay.';go.removeAttribute('disabled');return;}
     res.paid.forEach(x=>_pindSel.delete(x.employeeId));    // paid rows are unticked; skipped ones stay ticked so the person sees what is left
     _pindRepaint();
