@@ -8683,6 +8683,20 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 .qcd-tbl th{text-align:left;font-weight:600;color:var(--muted);font-size:13px;padding:8px 8px;border-bottom:1px solid var(--border)}
 .qcd-tbl td{padding:8px;border-bottom:1px solid var(--border);vertical-align:middle}
 .qcd-bid{font-weight:700}
+/* phone: the receive table's chips never wrap letter by letter; each bundle is a two-line card with Receive in reach (desktop unchanged) */
+.qcd-btable .qcd-chip{white-space:nowrap;overflow-wrap:normal}
+@media (max-width:760px){
+  .qcd-btable{padding:10px}
+  .qcd-btable .qcd-tscroll{overflow-x:visible}
+  .qcd-btbl,.qcd-btbl tbody{display:block}
+  .qcd-btbl thead{display:none}
+  .qcd-btbl tr{display:grid;grid-template-columns:auto auto 1fr 1fr;grid-template-areas:"id sz ex rc" "st st act act";gap:6px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)}
+  .qcd-btbl td{display:block;padding:0;border:0}
+  .qcd-btbl .qcd-bid{grid-area:id}.qcd-btbl .qcd-bsz{grid-area:sz}
+  .qcd-btbl .qcd-bnum:nth-of-type(3){grid-area:ex}.qcd-btbl .qcd-bnum:nth-of-type(4){grid-area:rc}
+  .qcd-btbl .qcd-bst{grid-area:st}.qcd-btbl .qcd-tdact{grid-area:act;text-align:right}
+  .qcd-btbl .qcd-bnum::before{content:attr(data-l) ' ';color:var(--muted);font-size:12px}
+}
 .qcd-tdact{text-align:right;white-space:normal}
 .qcd-sm{min-height:44px;padding:0 14px}
 .qcd-danger{color:var(--accent-urgent);border-color:var(--accent-urgent)}
