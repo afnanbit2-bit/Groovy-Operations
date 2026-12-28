@@ -119,21 +119,21 @@ module.exports = async function () {
 
   s.section('3b one screen at a time, the off-switch, the counters');
   s.eq('the shipped per-screen list is empty', J(world().api.KIT_PILOT_SCREENS), '{}');
-  { const w = world(); w.api.KIT_PILOT_SCREENS['ProdOps:overview'] = ['ammar'];
+  { const w = world(); w.api.KIT_PILOT_SCREENS['Courier:analytics'] = ['ammar'];
     s.eq('a call site that passes no key never sees the per-screen list', w.api.kitEnabled(), false);
-    s.eq('the listed screen and view: on', w.api.kitEnabled('ProdOps:overview'), true);
+    s.eq('the listed screen and view: on', w.api.kitEnabled('Courier:analytics'), true);
     s.eq('another view of the same screen: off', w.api.kitEnabled('ProdOps:monitor'), false);
     s.eq('another screen: off', w.api.kitEnabled('Profile'), false);
-    w.sandbox.session = { u: 'uzaib' }; s.eq('an unlisted user: off', w.api.kitEnabled('ProdOps:overview'), false); }
+    w.sandbox.session = { u: 'uzaib' }; s.eq('an unlisted user: off', w.api.kitEnabled('Courier:analytics'), false); }
   { const w = world(); w.api.KIT_PILOT_SCREENS.ProdOps = ['ammar']; s.eq('a whole-screen entry covers its views', w.api.kitEnabled('ProdOps:calendar'), true); }
   { const w = world({ storage: { grvy_kit_off: '1' } }); w.api.KIT_PILOT_USERS.push('ammar');
     s.eq('the device switch turns it off even for a listed user', w.api.kitEnabled(), false); }
-  { const w = world(); w.api.KIT_PILOT_SCREENS['ProdOps:overview'] = ['ammar']; let fb = 0;
-    const r = await w.api.kitMount(w.host, 'ProdOps', {}, () => fb++, 'ProdOps:overview');
+  { const w = world(); w.api.KIT_PILOT_SCREENS['Courier:analytics'] = ['ammar']; let fb = 0;
+    const r = await w.api.kitMount(w.host, 'ProdOps', {}, () => fb++, 'Courier:analytics');
     s.ok('keyed mount: on, reads exactly settings/kit_pilot, no write', r === true && fb === 0 && w.log.switchReads.join() === 'settings/kit_pilot' && !/setDoc|addDoc|updateDoc/.test(src));
     s.ok('counted as a mount, with its load time', w.api.kitStats().mounts === 1 && typeof w.api.kitStats().lastLoadMs === 'number'); }
-  { const w = world({ switchDoc: { off: true } }); w.api.KIT_PILOT_SCREENS['ProdOps:overview'] = ['ammar']; let fb = 0;
-    const r = await w.api.kitMount(w.host, 'ProdOps', {}, () => fb++, 'ProdOps:overview');
+  { const w = world({ switchDoc: { off: true } }); w.api.KIT_PILOT_SCREENS['Courier:analytics'] = ['ammar']; let fb = 0;
+    const r = await w.api.kitMount(w.host, 'ProdOps', {}, () => fb++, 'Courier:analytics');
     s.ok('settings/kit_pilot {off:true}: old screen once; the kit script and stylesheet are never added to the page', r === false && fb === 1 && w.log.appended.length === 0 && w.log.mounts.length === 0);
     s.ok('counted as switched off, not as an error fallback', w.api.kitStats().switchedOff === 1 && !w.api.kitStats().fallbacks); }
   { const w = world({ switchDoc: { off: false, note: 'x' } }); w.api.KIT_PILOT_USERS.push('ammar');
@@ -154,7 +154,7 @@ module.exports = async function () {
 
   s.section('3c warm-up (listed people only)');
   { const w = world(); s.ok('both lists empty: no warm-up (the unlisted never fetch anything)', (await w.api.kitWarm()) === false && w.log.fetches.length === 0); }
-  { const w = world(); w.api.KIT_PILOT_SCREENS['ProdOps:overview'] = ['ammar']; w.api.KIT_PILOT_USERS.push('ammar'); const ok = await w.api.kitWarm();
+  { const w = world(); w.api.KIT_PILOT_SCREENS['Courier:analytics'] = ['ammar']; w.api.KIT_PILOT_USERS.push('ammar'); const ok = await w.api.kitWarm();
     s.ok('a listed user: the manifest then the two hashed files', ok === true && w.log.fetches.join() === '/kit/manifest.json,/kit/kit-AbC123.js,/kit/kit-XyZ789.css');
     s.ok('the switch says "on": the stylesheet and script are added now (early boot), from the manifest already read (no second manifest fetch)', w.log.appended.length === 2 && w.log.appended[0].tag === 'link' && w.log.appended[1].tag === 'script' && w.log.fetches.filter(f => f === '/kit/manifest.json').length === 1 && w.log.switchReads.length === 1);
     await new Promise(r => setTimeout(r, 450));
@@ -170,7 +170,7 @@ module.exports = async function () {
     w.opts.switchFails = true; w.log.intervals[0].fn(); await new Promise(r => setTimeout(r, 20));
     const before = w.log.switchReads.length; const r2 = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
     s.ok('a failed re-read keeps the last good answer: the screen still mounts without another read', r2 === true && fb === 0 && w.log.switchReads.length === before);
-    w.api.KIT_PILOT_SCREENS['ProdOps:overview'] = []; w.api.KIT_PILOT_USERS.length = 0; w.log.intervals[0].fn();
+    w.api.KIT_PILOT_SCREENS['Courier:analytics'] = []; w.api.KIT_PILOT_USERS.length = 0; w.log.intervals[0].fn();
     s.eq('nobody listed any more: the timer stops', w.log.cleared, 1); }
   { const w = world({ switchDoc: { off: true } }); w.api.KIT_PILOT_USERS.push('ammar'); const ok = await w.api.kitWarm(); await new Promise(r => setTimeout(r, 450));
     s.ok('switched off: the files are cached but NOTHING is added to the page, no timer, no dry run', ok === true && w.log.appended.length === 0 && w.log.intervals.length === 0 && w.log.warms === 0); }

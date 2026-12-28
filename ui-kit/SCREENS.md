@@ -12,7 +12,7 @@ The kit is ONE classic script, loaded on demand by `js/kit-mount.js`; registerin
 by group (`core`, `store`, `fabric`, `prodops`, `courier`, `support`); their files still sit in `src/screens/` (tests and docs name those paths): do not move them.
 
 ## Add a screen in 6 steps (new files only, except the one hook in step 5)
-1. **Group folder.** Use your group's folder `ui-kit/src/screens/<group>/` (create it with a `register.ts` if your group has none; pick a name no one else uses).
+1. **Group folder.** Use your group's folder `ui-kit/src/screens/<group>/` (create it with a `register.ts` if your group has none; pick a name no one else uses). An **empty** group is allowed: `const group: KitGroup = { screens: {} }` can land before your first screen (the registry test and `check-registry.mjs` accept it); it must still export `{ screens }` and default-export `group`.
 2. **View.** `ui-kit/src/screens/<group>/<Screen>.tsx`: view only, props `{ vm, actions }`. No Firestore, no `fetch`, no rules inside React.
 3. **Logic.** Rules, sums, filters, form checks in plain `ui-kit/src/logic/<screen>.js` (no imports from React) so node can test them.
 4. **Register.** Add `import <Screen> from '@/screens/<group>/<Screen>'` and the name inside `screens: { ... }` in YOUR `register.ts`. One name, one group.
