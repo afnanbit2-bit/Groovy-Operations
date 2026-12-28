@@ -1522,6 +1522,16 @@
 - js/print-engine.js (`_renderPoDraft`; names and arguments as before), tests/po-new.test.js, tests/e2e/po-new.e2e.js (`sheet-full`, `sheet-full-sample`).
 - Checked: full run 40,617 pass; New PO walk (form) and test copy walk (238) pass; pages looked at. Not tried on paper.
 
+## Fifty dummy POs, New PO faults (28 Dec 2026, branch claude/project-thread-gv9usw, sw v546)
+### Decisions
+- 0 or empty total/layers means no pieces; refused with "Put a quantity". A bigger total than the app sized gives every made size a share unless the ratio was typed; missing sizes are named with "Add".
+- A library value that would change: "Only this PO" by default, old and new shown with a two-way choice. A missing detail is still filled.
+- 1366x768: open-PO warning above the product; selling panel scrolls in its box.
+### Files touched
+- js/po-work-core.js (`ponTotal`, `_ponShare`, `ponNoSize`, `ponAdd`, `ponAsks`, `ponSayLib`), js/po-new.js (`_ponChgHtml`, `_ponNoSizeSay`, `_ponInput`), css/workbench.css, tests/po-new.test.js, tests/e2e/po-new.e2e.js (part `rest`: low screen).
+
+- Checked: full run 40,638 pass; layout 2,052; axe nothing past baseline; New PO walks and test copy walk (238) pass. Not on live data, a real phone or paper.
+
 ---
 
 # Joined round: vendor passes, one-page final PO, QC and vendor losses (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v554)
@@ -1591,7 +1601,7 @@
 - Owner: who may send a cut back to cutting.
 - A return has no sizes, so the next pass starts with all cut sizes. Pieces back late from one job and not sent to the next do not stop the close.
 
-# Final PO print: bundles as tickets (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v559)
+# Final PO print: bundles as tickets (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v560)
 - Decision (Afnan): sketch B "ticket", black and white, no black boxes, no grey; tickets change size so the PO is always one page.
 - js/print-engine.js: `PO_TICKET`, `_poTicketFit` (pure), `_poFlowCells`, `_poBundleRanges`, `_poTickets`, `_poTicketsDraw`, `_poFinalTop`, `_poFinalLow`, `_renderPoFinal`; `_pdsHead` takes `mono` (no filled URGENT band on the final sheet).
 - js/po-print.js `poPrintFinal`: gives `bundles`, `rolls`, `fabricLine`, `diff` (was text for each size and `fabricLines`).

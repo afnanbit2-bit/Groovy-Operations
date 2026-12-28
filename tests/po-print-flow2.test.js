@@ -193,5 +193,12 @@ module.exports=async function(){
   const said=op.t.map(x=>/^and (\d+) more bundles are in the app$/.exec(x.t)).find(Boolean);
   s.ok('200 bundles that can not be joined: one page, the rest is counted',op.pages===1&&said&&op.k.length+Number(said[1])===200,J([op.pages,op.k.length,said&&said[0]]));
   s.eq('thirty rolls: the ones left out are counted too',op.t.filter(x=>/^and \d+ more in the app$/.test(x.t)).length,1);
+  // "Print all in one PDF" (window.printPapers) draws the same page: twice the same PO is two pages, word for word and ticket for ticket
+  const n0=r.run('__rd.length');
+  r.ctx.__pp={type:'po',data:{id:'PO-366',documentNumber:'PO-366',final:Object.assign({},cases[1][1],{barcode:bars})}};
+  r.run("URL.createObjectURL=()=>'blob:x';document.createElement=()=>({click(){},remove(){}});document.body=document.body||{};document.body.appendChild=()=>{};");
+  const made=await r.run("window.printPapers({filename:'x.pdf',items:async()=>[__pp,{type:'po',data:Object.assign({},__pp.data)}]})"),pp=r.run('__rd['+n0+']'),alone=await draw(cases[1][1],''),half=pp.__k.length/2;
+  s.eq('Print all in one PDF: one page for each PO',J([made,pp.internal.getNumberOfPages()]),J([true,2]));
+  s.eq('Print all in one PDF: the same tickets as its own print',J([pp.__k.slice(0,half),pp.__k.slice(half)]),J([alone.k,alone.k]));
   return s;
 };

@@ -78,7 +78,7 @@ module.exports=async function(){
    eq(bad,'','400 invented orders: every wanted size at least 1, at most 8 in a layer, never above the cap; 60 of them against every ratio and every number of layers');}
   {const T=(x,n,f)=>{const S=form(x);call(a,'ponTotal',S,n,f||a.F());return S;},L4={sizes:{on:['S','M','L','XL'],other:[],known:true}};
    let x=T({ratio:{S:'1',M:'2',L:'2',XL:'1'},layers:'3'},100);eq([x.layers,x.total,x.sizes,call(a,'ponSaid',x)],['17','102',{S:'17',M:'34',L:'34',XL:'17'},'100 at 1:2:2:1 is 17 layers, 102 pieces.'],'a typed total sets the layers to the nearest, and says so');
-   x=T({ratio:{},layers:''},100,a.F(L4));eq([x.ratio,x.total],[{S:'1',M:'2',L:'2',XL:'1'},'102'],'no ratio yet: 1:2:2:1');x=T({ratio:{},layers:''},100,a.F(Object.assign({last:{id:'PO-1',sizes:{S:10,M:10}}},L4)));eq([x.ratio,x.total],[{S:'1',M:'1'},'100'],'or the sizes of the last PO');
+   x=T({ratio:{},layers:''},100,a.F(L4));eq([x.ratio,x.total],[{S:'1',M:'2',L:'2',XL:'1'},'102'],'no ratio yet: 1:2:2:1');x=T({ratio:{},layers:''},100,a.F(Object.assign({last:{id:'PO-1',sizes:{S:10,M:10}}},L4)));eq([x.ratio,x.total],[{S:'1',M:'1',L:'1',XL:'1'},'100'],'or the sizes of the last PO, and every other size it is made in gets its share');
    x=T({ratio:{S:'3',M:'3',L:'2'},layers:'1',reason:'new_drop'},150);eq([x.total,chk(x).length],['144',0],'a test run of 150 never goes above 150');
    x=T({ratio:{S:'1',M:'1'},layers:'5'},200,a.F({first:true}));ok(/stops at 150/.test(chk(x,a.F({first:true}))[0]),'a first PO of 200 is refused, not made smaller in silence');}
   {const old=z=>call(a,'ponFromPO',{id:'PO-9',code:'GP001',qty:47,sizes:z,ratio:'0:1:4:0:0:0',sheetVersion:1,colour:'Black',fabric:'Jersey 220',jobCopies:{},work:{},fabrics:[]}),S=old({S:10,M:37});
@@ -98,7 +98,7 @@ module.exports=async function(){
   eq(chk({},null),['prod: Pick a product from the list.'],'no product');
   eq([chk({},a.F({retired:true})),chk({},a.F({imgs:[]})),chk({},a.F({gaps:[{k:'sizes',imp:true}]})),chk({fin:''}),chk({type:'sample',over:''},a.F({gaps:[{k:'sizes',imp:true}]}))],[['prod: This product is retired. Pick it again to bring it back.'],['pic: Add a picture. The floor needs it on the sheet.'],['sizes: Choose the sizes this product is made in.'],['fin: Enter the colour after dyeing.'],[]],'retired, no picture, no sizes, no finished colour; a sample needs no sizes in the library');
   eq(chk({},a.F({gaps:[{k:'chart',imp:false},{k:'trims',imp:false},{k:'season',imp:false}],chart:null,trims:false})),[],'size chart, trims and season never stop a PO');
-  eq([chk({ratio:{},layers:''}),chk({ratio:{S:'1'},layers:''}),chk({ratio:{S:'4',M:'5'},layers:'10',total:'90'})],[['qty: Enter the total, or how many of each size are in one layer.'],['qty: Enter the layers or the total.'],['qty: 9 pieces in one layer. 8 is the most the cutting table takes: make a size smaller.']],'a ratio, layers, and at most 8 in one layer');
+  eq([chk({ratio:{},layers:''}),chk({ratio:{S:'1'},layers:''}),chk({ratio:{S:'4',M:'5'},layers:'10',total:'90'})],[['qty: Put a quantity: the total, or how many of each size are in one layer.'],['qty: Put a quantity: the layers or the total.'],['qty: 9 pieces in one layer. 8 is the most the cutting table takes: make a size smaller.']],'a ratio, layers, and at most 8 in one layer');
   eq([chk({typed:'12.5',ratio:{S:'1'},layers:'12',total:'12'}),chk({ratio:{S:'1.5'},layers:'3'}),chk({ratio:{S:'1'},layers:'-3'})].map(l=>l[0]),Array(3).fill('qty: Whole numbers only, no points or minus.'),'whole numbers in every box; 12.5 is refused, it does not become 125');
   eq(chk({sizes:{S:'10',M:'10',XL:'10'}}),['qty: Size XL is not made for this product.'],'a size the product does not have');
   eq(chk({},a.F({sizes:{on:[],other:['28','30'],known:true}}))[0],'qty: This product comes only in 28, 30. The cutting screen takes XS to 2XL, so it cannot be on a PO.','a product with no size the cutting screen takes');
@@ -322,17 +322,42 @@ module.exports=async function(){
    const next=boot({ls:b.ls});await next.mine();eq([next.run('_ponS.on'),next.run('_ponS.total')],[false,'30'],'the form of a closed tab waits above the list');}
   {const sh=fs.readFileSync(path.join(ROOT,'js/shared.js'),'utf8'),sw=fs.readFileSync(path.join(ROOT,'sw.js'),'utf8');ok(!/po-suggest|Suggested POs/.test(sh),'one entry in the menu, no page of its own for the suggestions');eq((sh.match(/pageId:'po-create'/g)||[]).length,2,'and one in each of the two phone menus');ok(/'\/js\/po-suggest\.js'/.test(sw),'its file is still kept for offline');}
 
+  s.section('fifty dummy POs: nothing typed is nothing saved, every size has a share, a library value is changed only on a yes');
+  {const b=boot();await b.mine();
+   const type=(data,value)=>{b.ctx.__t={dataset:data,value};try{b.run('_ponInput({target:__t})');}catch(e){}},S=()=>b.run('_ponS'),start=x=>{b.ctx.__s=form(x);b.run('_ponS=__s');},bad=()=>call(b,'ponCheck',S(),b.F(),'').filter(x=>x[0]==='qty').map(x=>x[1]);
+   for(const [d,v,n] of [[{q:'total'},'0','total 0'],[{q:'total'},'','total empty'],[{q:'layers'},'0','layers 0'],[{q:'layers'},'','layers empty']]){
+     start({ratio:{S:'1',M:'2',L:'1'},layers:'14',sizes:{S:'14',M:'28',L:'14'},total:'56'});type(d,v);
+     eq([S().total,S().sizes,bad().length,/^Put a quantity/.test(bad()[0])],['',{},1,true],n+' means nothing, and the save is refused');}
+   start({ratio:{S:'1',M:'2'},layers:'10',sizes:{S:'10',M:'20'},total:'30'});type({r:'S'},'0');eq([S().total,S().sizes],['20',{M:'20'}],'a 0 in a ratio box takes the size off');type({r:'M'},'');eq([S().total,/^Put a quantity/.test(bad()[0])],['',true],'no size in a layer: nothing');
+   start({loose:true,ratio:{},layers:'',sizes:{S:'10',M:'37'},total:'47'});type({q:'total'},'0');eq([S().total,S().loose,/^Put a quantity/.test(bad()[0])],['',false,true],'also on old pieces with no ratio');type({q:'total'},'60');ok(Number(S().total)>0&&Object.keys(S().sizes).length>0,'and a total typed after it is laid again',J(S().sizes));b.close();}
+  {const F4=a.F({sizes:{on:['S','M','L','XL'],other:[],known:true}}),sug=x=>form(Object.assign({ratio:{S:'2',M:'3',L:'3'},layers:'5',sizes:{S:'10',M:'15',L:'15'},total:'40'},x)),T=(S,n)=>{call(a,'ponTotal',S,n,F4);return S;},all=S=>Object.values(S.ratio).reduce((x,y)=>x+Number(y),0);
+   let x=T(sug(),240);ok(['S','M','L','XL'].every(z=>Number(x.sizes[z])>0)&&all(x)<=8&&Number(x.total)>=232,'a bigger total than the app sized: XL gets a share, 8 at most',J([x.ratio,x.total]));
+   x=sug();[2,24,240,24].forEach(n=>T(x,n));eq(Object.keys(x.ratio),['S','M','L'],'typed smaller again: the ratio of the app is back');
+   x=T(sug(),32);eq(Object.keys(x.ratio),['S','M','L'],'a total no bigger than the app sized keeps its ratio');
+   x=T(sug({hand:true}),240);eq([x.ratio,x.total],[{S:'2',M:'3',L:'3'},'240'],'a ratio that was typed is never changed');
+   eq(call(a,'ponNoSize',x,F4),['XL'],'and the missing size is named');
+   call(a,'ponAdd',x,'XL',F4);ok(x.ratio.XL==='1'&&all(x)<=8&&Number(x.sizes.XL)>0&&Math.abs(Number(x.total)-240)<=4&&x.hand,'one tap adds it, within 8, at the same total',J([x.ratio,x.total]));
+   eq(call(a,'ponNoSize',x,F4),[],'then nothing is missing');
+   x=T(sug({hand:true,ratio:{S:'',M:''},layers:'',sizes:{},total:''}),60);ok(Number(x.total)>0,'ratio boxes that were emptied: a total typed after it is still laid');
+   eq([call(a,'ponNoSize',sug(),a.F({sizes:{on:['XS','S','M','L','XL','2XL'],other:[],known:false}})),call(a,'ponNoSize',sug({type:'sample'}),F4)],[[],[]],'sizes that are not known, and samples: nothing is said');}
+  {const LIB=a.F({raw:Object.assign({},ART,{work:{printing:{vendor:'V1'}},seasons:null}),work:{printing:'V1'}}),P=x=>Object.assign(call(a,'ponPick',call(a,'ponBlank','t'),LIB),{over:'no'},x),want=S=>Object.keys(call(a,'ponLib',S,LIB)),asks=S=>call(a,'ponAsks',S,LIB).filter(q=>q.change).map(q=>[q.k,q.go]);
+   const x=P({fab:'Fleece 300',colour:'Red',work:{},none:true,seas:['winter'],mades:['S','M']});
+   eq([want(x),asks(x)],[['seasons'],[['fab',false],['col',false],['sizes',false],['work',false]]],'a value the library has stays unless it is said; a missing detail is filled');
+   call(a,'ponSayLib',x,'work',true,LIB);eq(want(x),['work','seasons'],'"Change in library" sends that one');
+   x.work={sublimation:true};x.none=false;eq(want(x),['seasons'],'the choice was for that value: another value is asked again');
+   call(a,'ponSayLib',x,'work',true,LIB);call(a,'ponSayLib',x,'work',false,LIB);eq(want(x),['seasons'],'and "Only this PO" takes it back');}
+
   s.section('what goes to the Product Library with a PO');
   {const BARE=Object.assign({},ART,{images:[],fabricTypes:[],work:null,colour:'',sizeChart:null,approved:null}),FB=x=>a.F(Object.assign({raw:BARE,imgs:[],fabs:[],fab:'',colour:'',work:null,workFrom:'',chart:null,bare:true},x)),P='https://res.cloudinary.com/x/p.jpg';
-   const lib=(S,F)=>{return call(a,'ponLib',S,F);},pk=(F,x)=>Object.assign(call(a,'ponPick',call(a,'ponBlank','t'),F),{over:'no'},x);
+   const lib=(S,F)=>{return call(a,'ponLib',S,F);},yes=(S,F)=>{call(a,'ponAsks',S,F).filter(q=>q.change).forEach(q=>call(a,'ponSayLib',S,q.k,true,F));return S;},pk=(F,x)=>Object.assign(call(a,'ponPick',call(a,'ponBlank','t'),F),{over:'no'},x);
    let S=pk(FB(),{fab:'Fleece 300',colour:'Red',work:{printing:true},pics:[P],chart:P,seas:['winter']});
    eq(lib(S,FB()),{images:[[],[P]],fabricTypes:[[],['Fleece 300']],colour:['','Red'],work:[null,{printing:{vendor:'Asghar Printing'}}],sizeChart:[null,{img:P,rows:[]}],seasons:[null,['winter']]},'what was missing is filled, with the usual vendor');
    eq(Object.keys(lib(Object.assign(clone(S),{only:{fab:true,col:true,work:true}}),FB())),['images','sizeChart','seasons'],'"Only for this PO" keeps fabric, colour and extra work off the library');
    eq([lib(Object.assign(clone(S),{type:'sample'}),FB()),lib(Object.assign(clone(S),{type:'sample'}),FB({bare:false}))],[{images:[[],[P]]},{}],'a sample gives a missing picture and nothing else');
    eq(lib(pk(a.F({work:{printing:'V1'}}),{colour:'black'}),a.F({raw:Object.assign({},ART,{work:{printing:{vendor:'V1'}}})})),{},'nothing is different: nothing is written, also when a capital differs');
    const TWO=a.F({raw:Object.assign({},ART,{fabricTypes:['Jersey 220','Rib'],work:{printing:{vendor:'V1'},dye:{vendor:'V2'}}})});
-   eq(lib(pk(TWO,{fab:'jersey-220 ',colour:'Raw',fin:'Black',work:{printing:true}}),TWO),{colour:['Black','Raw'],work:[{printing:{vendor:'V1'},dye:{vendor:'V2'}},{printing:{vendor:'V1'}}]},'a change has the old and the new; a vendor that is known stays');
-   eq(lib(pk(TWO,{fab:'Fleece 300',colour:'Raw',fin:'Black',work:{printing:true,dye:true}}),TWO),{fabricTypes:[['Jersey 220','Rib'],['Fleece 300','Rib']]},'garment dye: the colour of the product is the finished one, and a second fabric stays');
+   eq(lib(yes(pk(TWO,{fab:'jersey-220 ',colour:'Raw',fin:'Black',work:{printing:true}}),TWO),TWO),{colour:['Black','Raw'],work:[{printing:{vendor:'V1'},dye:{vendor:'V2'}},{printing:{vendor:'V1'}}]},'a change has the old and the new; a vendor that is known stays');
+   eq(lib(yes(pk(TWO,{fab:'Fleece 300',colour:'Raw',fin:'Black',work:{printing:true,dye:true}}),TWO),TWO),{fabricTypes:[['Jersey 220','Rib'],['Fleece 300','Rib']]},'garment dye: the colour of the product is the finished one, and a second fabric stays');
    eq(lib(pk(a.F({raw:null})),a.F({raw:null})),{},'a product that left the library: nothing');
    eq(lib(pk(FB(),{fab:'Fleece 300',colour:'Red',work:{sublimation:true}}),FB()).work,[null,{sublimation:{vendor:'Aqib Sublimation'}}],'sublimation is saved with its vendor');eq(call(a,'ponLibSay',{work:[{printing:{vendor:'V1'}},{sublimation:{vendor:'Aqib Sublimation'}}]}),['','extra work from Printing (V1) to Sublimation (Aqib Sublimation)'],'and said, also before the library page knows it');
    const w=call(a,'ponWith',S,FB());eq([w.imgs,w.chart,w.sizes.on],[[P],{img:P,rows:[]},['S','M','L']],'the PO has the new picture and size chart too');
@@ -364,7 +389,7 @@ module.exports=async function(){
     b.pick();turn(NEW);eq(want(),{},'a colleague corrected fabric, colour and extra work: what was only filled in here is not written back');
     b.run('ponSync(_ponS,_ponF())');eq([S1(b).fab,S1(b).colour,S1(b).work,S1(b).none,want()],['Fleece 300','Navy',{embroidery:true},false,{}],'and the boxes that nobody touched follow the library');
     eq(S1(b).news,['The Product Library changed after you picked this product: fabric type is Fleece 300 now, it was Jersey 220; colour is Navy now, it was Black; extra work is Embroidery now, it was Printing.'],'which is said');b.run('ponSync(_ponS,_ponF())');eq(S1(b).news.length,1,'once');
-    const c=await lib(BASE);c.pick();c.run("_ponS.fab='Rib 200'");c.run('_plibD.art.GP001='+J(NEW)+';_plibM=null;ponSync(_ponS,_ponF());ponSync(_ponS,_ponF())');eq([S1(c).fab,S1(c).colour,c.run('ponLib(_ponS,_ponF())')],['Rib 200','Navy',{fabricTypes:[['Jersey 220'],['Rib 200']]}],'what was typed stays, and is offered against the value from before: the save then finds the change');
+    const c=await lib(BASE);c.pick();c.run("_ponS.fab='Rib 200';ponSayLib(_ponS,'fab',true,_ponF())");c.run('_plibD.art.GP001='+J(NEW)+';_plibM=null;ponSync(_ponS,_ponF());ponSync(_ponS,_ponF())');eq([S1(c).fab,S1(c).colour,c.run('ponLib(_ponS,_ponF())')],['Rib 200','Navy',{fabricTypes:[['Jersey 220'],['Rib 200']]}],'what was typed stays, and is offered against the value from before: the save then finds the change');
     eq(S1(c).news.length===1&&/fabric type is Fleece 300 there now, and this PO keeps yours/.test(S1(c).news[0]),true,'and that is said too');
     c.f.put('articles/GP001',NEW);c.ctx.__o={id:'PO-1',code:'GP001',name:'x',want:c.run('ponLib(_ponS,_ponF())'),theirs:[],sample:true};eq([await c.run('_ponLibSave(__o)'),c.f.store.get('articles/GP001').fabricTypes,c.ctx.__o.theirs],['',['Fleece 300'],[['fabricTypes','Fleece 300']]],'the colleague is not written over');
     const d=await lib(BASE);d.pick();d.run('_plibD.art.GP001='+J(Object.assign({},BASE,{work:{printing:{vendor:'V1'},dye:{vendor:'V2'}}}))+';_plibM=null;ponSync(_ponS,_ponF())');eq([S1(d).work,S1(d).colour,S1(d).fin],[{printing:true,dye:true},'','Black'],'garment dye was added there: the colour is the finished one');[b,c,d].forEach(x=>x.close());}
