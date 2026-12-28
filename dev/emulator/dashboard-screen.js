@@ -197,7 +197,7 @@ async function step(name, fn) {
         await context.close();
       }
       // each non-success answer: its message, the Review link, and (360) no overflow
-      for (const [mode, msg, kind] of [['off', 'Not switched on yet', 'off'], ['conflict', 'Someone already decided this, refresh', 'decided'], ['decided', 'Someone already decided this, refresh', 'decided'], ['notallowed', "You can't approve this one", 'denied'], ['self', "You can't approve this one", 'denied'], ['invalid', 'Something went wrong, use Review', 'other'], ['network', 'No answer, try again', 'retry'], ['server', 'No answer, try again', 'retry']]) {
+      for (const [mode, msg, kind] of [['off', 'Not switched on yet', 'off'], ['conflict', 'Someone already decided this, refresh', 'decided'], ['decided', 'Someone already decided this, refresh', 'decided'], ['notallowed', 'Not switched on yet', 'off'], ['self', "You can't approve this one", 'denied'], ['invalid', 'Something went wrong, use Review', 'other'], ['network', 'No answer, try again', 'retry'], ['server', 'No answer, try again', 'retry']]) {
         if (!['off', 'conflict', 'notallowed', 'invalid', 'network'].includes(mode) && !(w === 1280 && theme === 'light')) continue;
         const { context, page } = await openOwner(w, h, theme, mode, true);
         await row(page).locator('[data-testid=approve-btn]').click();

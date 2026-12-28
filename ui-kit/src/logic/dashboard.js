@@ -305,9 +305,9 @@ export function approveOutcome(status, body) {
   if (status == null) return out('retry')
   const code = body && typeof body.outcome === 'string' ? body.outcome : ''
   if (status === 200 && body && body.ok === true && code === 'OK') return out('ok')
-  if (code === 'OFF' || status === 503) return out('off')
+  if (code === 'OFF' || code === 'NOT_ALLOWED' || status === 503) return out('off')
   if (code === 'CONFLICT' || code === 'ALREADY_DECIDED') return out('decided')
-  if (code === 'NOT_ALLOWED' || code === 'SELF_APPROVAL') return out('denied')
+  if (code === 'SELF_APPROVAL') return out('denied')
   if (status >= 500 && status !== 503) return out('retry')
   return out('other')
 }

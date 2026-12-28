@@ -1484,3 +1484,8 @@
 - Dedupe rule is a HYPOTHESIS: no code converts a request to a loan, no link field exists (hrm-portal stores/loans.ts, Loans.vue). Rule: status 'pending' and no loan naming it / same person+principal+months (dash-ext.loanRequestsLeft).
 - `approve` only if staff_roles/{uid} passes loanApproveCommand().authorize (dash-summary commandAllows); fail closed. DASHK_LOAN_APPROVE stays false.
 - Files: netlify/functions/dash-summary.js, netlify/lib/dash-ext.js, dash-scope.js, ui-kit (logic/dashboard.js, screens/dashboard/hr.tsx, types.ts, fixtures.ts, views.tsx), tests, dev/emulator/dash-summary.js + dashboard-screen.js, sw.js v553.
+
+## Loan Approve outcome mapping (Dec 2026, branch claude/project-thread-v26mw4)
+- Decision: client treats `NOT_ALLOWED` like `OFF` ("Not switched on yet" + Review link, not an error: staff_roles not seeded yet); `SELF_APPROVAL` stays "You can't approve this one" + Review.
+- Files: ui-kit/src/logic/dashboard.js (approveOutcome), tests/kit-dashboard.test.js, dev/emulator/dashboard-screen.js (notallowed row), docs/claude/dashboard-scope.md, sw.js v554.
+- From money thread (origin/claude/project-thread-t7uuio): took only 951f170 (netlify/lib/cmd-loan-approve.js: HRM handle renamed hdb). Left the rest of 49b79f9..951f170 (New PO, hrm-portal hierarchy, plans, netlify.toml, index.html, sw.js, NOTES, rules request); no export renamed.

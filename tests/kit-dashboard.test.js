@@ -224,8 +224,8 @@ module.exports = async function () {
     s.eq('503 with no body is OFF too', L.approveOutcome(503, null).kind, 'off');
     s.eq('CONFLICT 409', k(409, { outcome: 'CONFLICT' }), ['decided', 'Someone already decided this, refresh', true, true, true]);
     s.eq('ALREADY_DECIDED 409', L.approveOutcome(409, { outcome: 'ALREADY_DECIDED' }).kind, 'decided');
-    s.eq('NOT_ALLOWED 403', k(403, { outcome: 'NOT_ALLOWED' }), ['denied', "You can't approve this one", true, false, true]);
-    s.eq('SELF_APPROVAL 403', L.approveOutcome(403, { outcome: 'SELF_APPROVAL' }).kind, 'denied');
+    s.eq('NOT_ALLOWED 403 is the same as OFF: Not switched on yet, Review link, not an error', k(403, { outcome: 'NOT_ALLOWED' }), ['off', 'Not switched on yet', true, false, true]);
+    s.eq('SELF_APPROVAL 403: You can\'t approve this one, Review link', k(403, { outcome: 'SELF_APPROVAL' }), ['denied', "You can't approve this one", true, false, true]);
     s.eq('INVALID, NOT_FOUND, ID_REUSED, 401, junk: Something went wrong, use Review', ['INVALID', 'NOT_FOUND', 'ID_REUSED', 'whatever'].map((c, i) => L.approveOutcome([400, 404, 409, 418][i], { outcome: c }).text).concat([L.approveOutcome(401, null).text]), Array(5).fill('Something went wrong, use Review'));
     s.eq('no answer at all (offline): retry, same request id kept, no Review fallback yet', k(null, null), ['retry', 'No answer, try again', false, false, false]);
     s.eq('a server error (500, 502): the request may have arrived, retry with the same id', [L.approveOutcome(500, null).kind, L.approveOutcome(502, {}).kind, L.approveOutcome(500, null).final], ['retry', 'retry', false]);
