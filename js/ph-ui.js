@@ -202,6 +202,17 @@ function _phUiPaintBanner(){
   card.appendChild(_phUiBtn('ph-btn ph-btn-primary',phI18nD('shell.retry'),function(){phRetry();}));
   host.appendChild(card);
 }
+/* A PO opened from any tab is drawn in the panel, by the screen of the PO Registry (js/por-screens.js). Its Close, the browser's Back or another tab ends it. */
+let _phUiPo=false;
+function phOpenPO(fb){
+  if(!_phUiOn||!document.getElementById('ph-panel'))return false;
+  _phUiPo=true;viewingPO=fb;prsPick(fb);_prs.out=function(){_phUiPo=false;_phUiPaintPanel();};
+  if(!(history.state&&history.state.prs))history.pushState({prs:1},'');
+  _phUiPaintPanel();
+  try{const m=document.getElementById('main-content');if(m)m.scrollTop=0;}catch(e){}
+  return true;
+}
+function _phUiPoOff(){if(_phUiPo){_phUiPo=false;prsHome();}}
 function _phUiPaintPanel(){
   const host=document.getElementById('ph-panel');if(!host)return;
   phClear(host);
@@ -210,6 +221,7 @@ function _phUiPaintPanel(){
   const tab=phResolveTab(_phUiTab,u);
   if(!tab){host.appendChild(_phUiError(phI18nD('shell.no_tabs'),phI18nD('shell.no_tabs_msg')));return;}
   _phUiTab=tab.id;
+  if(_phUiPo){host.appendChild(phEl('div','ph-cl-body')).innerHTML=prsHTML();return;}   // our own renderer, it escapes what is stored
   if(phUiStatus().loading){host.appendChild(_phUiSkeleton());return;}
   try{
     if(typeof tab.render!=='function')throw new Error('this tab has no render function');
@@ -256,7 +268,7 @@ function phRenderPage(id){
 
 /* ── the takeover (copied from Inventory Intel's _siTk*, own names and classes) ── */
 let _phUiOn=false,_phUiMin=false,_phUiKeyWired=false,_phUiRailKey='';
-const PH_ESCAPE_GUARDS=[];
+const PH_ESCAPE_GUARDS=[function(){if(!document.getElementById('prs')||_prs.view==='floor')return false;_prsUp();return true;}];   // one screen up on the PO screens (js/por-screens.js)
 function phAddEscapeGuard(fn){if(typeof fn==='function'&&PH_ESCAPE_GUARDS.indexOf(fn)<0)PH_ESCAPE_GUARDS.push(fn);}
 
 function _phTkMount(){
@@ -396,7 +408,7 @@ function _phTkEnter(){
   }catch(e){_phUiOn=true;_phTkLeave();console.warn('[prod-ops] takeover failed, left:',e);}
 }
 function _phTkLeave(){
-  const was=_phUiOn;_phUiOn=false;
+  const was=_phUiOn;_phUiOn=false;_phUiPoOff();
   _phTkApplyClasses(false);
   if(was)_phTkSetHash('');
 }
@@ -412,6 +424,7 @@ function phGoTab(id){
   const u=_phUiUser();
   const l=phTabsFor(u).filter(function(t){return t.id===id;});
   if(!l.length)return false;
+  _phUiPoOff();
   _phUiTab=l[0].id;
   _phTkSync();
   try{const m=document.getElementById('main-content');if(m)m.scrollTop=0;}catch(e){}

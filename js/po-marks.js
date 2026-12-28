@@ -1,4 +1,4 @@
-/* js/po-marks.js: Urgent, High, Hold with a reason, and notes, on the PO itself (the PO page and the rows of the PO Registry). Prefix: pom. Loaded after js/po-registry.js.
+/* js/po-marks.js: Urgent, High, Hold with a reason, and notes, on the PO itself ("More" on the PO screen; the last note also on a row). Prefix: pom. Loaded after js/po-registry.js.
    Storage and writers are the ones of Production Ops: po_marks/{PO-nnn} and its notes, phMarksSave and phMarkComment (js/ph-write.js). Nothing here writes by itself.
    Who: afnan, ammar, mustafa (phCanManage; the rules hold the same). A save keeps every mark it does not change (an old colour or text mark stays).
    What is typed and not saved yet stays in this list until it is saved, also when the page is left. Look: css/workbench.css. docs/claude/po-flow.md. */
@@ -8,7 +8,6 @@ const _pomOf=id=>_pom[id]||(_pom[id]={hold:null,note:'',notes:null,msg:'',bad:fa
 const _pomPri=[['normal','Normal'],['high','High'],['urgent','Urgent']];
 const _pomWhen=n=>[n.byName||n.by,_porMsTime(n.at)].filter(Boolean).join(', ');
 function pomCan(f){return typeof phCanManage==='function'&&phCanManage()===true&&/^PO-\d{3,}$/.test(f.id);}
-const _pomMarks=f=>f.mark.row&&f.mark.row.marks||{};
 
 // The last note, one quiet line on a row of the list.
 function pomLastHTML(f){
@@ -29,7 +28,7 @@ function pomHTML(f){
   else h+=pomLastHTML(f);
   return h+(D.msg?'<p class="'+(D.bad?'wb-err':'wb-mute')+'" role="'+(D.bad?'alert':'status')+'">'+E(D.msg)+'</p>':'')+'</div>';
 }
-function _pomPaint(){_porDetailRepaint();}
+function _pomPaint(){prsDraw();}
 async function _pomRun(id,fn){
   if(_pomBusy)return;const D=_pomOf(id);
   _pomBusy=true;D.msg='';D.bad=false;_pomPaint();

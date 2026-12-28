@@ -686,6 +686,7 @@ function poeOpen(id,o){
   const po=list.find(function(p){return p&&(p.fbKey===sid||p.id===sid);});
   if(!po){if(typeof showToast==='function')showToast('That PO is not loaded. Reload the page.',true);return false;}
   if(po.flow!==2){if(typeof showToast==='function')showToast(po.id+' is not a data-entry PO.',true);return false;}
+  if(!o.host&&typeof _phUiOn!=='undefined'&&_phUiOn){if(_phUiTab!=='cutting'&&!phGoTab('cutting'))return false;phkOpen(po.id,o.view);return true;}   // from the PO screen inside Production Ops: its Cutting tab
   const key=po.fbKey||po.id,st=poeStageOf(po);
   Object.assign(_poe,{active:key,po:po,host:o.host||null,back:o.back||null,view:st==='live'?'done':o.view||(st==='in_progress'?'entry':'sheet'),msg:null,dirty:false,summary:0,busy:false,variance:false,newer:false,keep:null,passes:'',late:[],pick:{key:'',sel:{}},scan:''});
   _poe.w=_poeWorkingFrom(po);_poeKeepTake();

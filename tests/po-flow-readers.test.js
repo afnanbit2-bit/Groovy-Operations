@@ -95,9 +95,6 @@ function regChecks(src,tag){
   o['a draft over a week old waits long, and is NOT stuck and NOT in the attention view']=sd.flow.stale===true&&J(liveOf('PO-202'))===J(['PO-202','draft','waiting'])&&mod.att.indexOf('PO-202')<0;
   o['a fresh draft does not wait long']=J(liveOf('PO-201'))===J(['PO-201','draft','']);
   o['model: the new-style POs are Live; the cancelled one and the older ones without news are Old']=['PO-201','PO-202','PO-203','PO-204','PO-205'].every(id=>liveOf(id).length)&&['PO-206','PO-301','PO-302'].every(id=>mod.old.indexOf(id)>=0&&!liveOf(id).length);
-  /* groups */
-  const gk=id=>a.run('porGroupKey('+J(facts(a,id))+',"stage")');
-  o['group by stage: a LEGACY reserved PO is still "Reserved (legacy)"']=gk('PO-301').label==='Reserved (legacy)';
   /* row html */
   const row=id=>a.run('porRowHTML(porFull(allPOs.filter(function(p){return p.id==="'+id+'";})[0],porIndex({passes:[],marks:[],jobs:[]}),{now:'+NOW+'}))');
   const rd=row('PO-201'),rl=row('PO-204');
@@ -108,24 +105,6 @@ function regChecks(src,tag){
   au.run('_posLoadFailed=["gatepasses"]');
   const ru=au.run('(function(){return porRowHTML(porFull(allPOs.filter(function(p){return p.id==="PO-201";})[0],_porIdxNow(),{now:'+NOW+'}));})()');
   o['passes not read: the draft says it CANNOT BE TOLD, and never "no fabric" / "not issued"']=/could not be read, so it may have started/.test(ru)&&!/no fabric|not issued/i.test(ru);
-  /* actions */
-  const acts=(app,id)=>app.run('porActionsFor(porFacts(allPOs.filter(function(p){return p.id==="'+id+'";})[0],porIndex({passes:[],marks:[],jobs:[]}),{now:'+NOW+'}))').join();
-  o['actions: a flow:2 draft offers "entry" and NEVER "release"; a legacy reserved PO still offers release and no entry']=/\bentry\b/.test(acts(a,'PO-201'))&&acts(a,'PO-201').indexOf('release')<0&&/release/.test(acts(a,'PO-301'))&&acts(a,'PO-301').indexOf('entry')<0;
-  o['actions: an in-progress flow:2 PO offers entry; a LIVE flow:2 PO does not']=/entry/.test(acts(a,'PO-203'))&&acts(a,'PO-205').indexOf('entry')<0;
-  const ah=a.run('porActionsHTML(Object.assign('+J(facts(a,'PO-201'))+',{po:allPOs[0]}))');
-  o['actions html: without window.poeOpen the entry item is DISABLED and its reason is visible text']=/<button[^>]*disabled[^>]*data-act="entry"/.test(ah)&&/Data entry screen not available yet/.test(ah)&&/Open data entry \(PC\)/.test(ah);
-  const ap=regApp(src,{poe:true});
-  const ah2=ap.run('porActionsHTML(Object.assign('+J(facts(ap,'PO-201'))+',{po:allPOs[0]}))');
-  o['actions html: with window.poeOpen the entry item is enabled (no disabled button for it)']=!/disabled[^>]*data-act="entry"/.test(ah2)&&/data-act="entry"/.test(ah2);
-  ap.run('window.porDo("entry","PO-201")');
-  o['porDo entry calls window.poeOpen with the PO id']=ap.run('__calls').join()==='entry:PO-201';
-  a.run('window.porDo("entry","PO-201")');
-  o['porDo entry without window.poeOpen: a toast, nothing called']=a.run('__calls').length===0&&/not available yet/.test(a.run('__toasts').join());
-  a.run('__calls.length=0;__toasts.length=0;window.porDo("print","PO-201")');
-  o['porDo print on a flow:2 draft: the gate refuses in the registry (toast), generatePOPdf is never called']=a.run('__calls').length===0&&/Printing opens when the data is complete/.test(a.run('__toasts').join());
-  a.run('__calls.length=0;window.porDo("print","PO-205")');
-  o['porDo print on a LIVE flow:2 PO is allowed']=a.run('__calls').join()==='print:PO-205';
-  o['actions html: print of a not-live flow:2 PO is drawn disabled with the gate reason as text']=/disabled[^>]*data-act="print"/.test(a.run('porActionsHTML(Object.assign('+J(facts(a,'PO-201'))+',{po:allPOs[0]}))'));
   /* without po-flow.js: the fallback state, legacy untouched */
   const nf=regApp(src,{flow:false});
   const nfd=JSON.parse(nf.run('JSON.stringify((function(){const f=porFacts(allPOs[0],porIndex({passes:[],marks:[],jobs:[]}),{now:'+NOW+'});return{s:f.flow&&f.flow.state,l:f.stageLabel};})())'));
@@ -201,9 +180,9 @@ const REG_BREAKS=[
   ['no "fabric not issued" or "stuck" is judged on a flow:2 draft or in-progress PO (the fabric is typed on the PO)','js/por-core.js',"if(F.stage==='cutting'&&!flowPre&&F.fabric","if(F.stage==='cutting'&&F.fabric"],
   ['row: a draft row says Draft and "Waiting for cutting", and never "Reserved" or "not released"','js/po-registry.js',":f.flow?'Waiting for cutting':'Not released'",":'Not released'"],
   ['passes not read: the draft says it CANNOT BE TOLD, and never "no fabric" / "not issued"','js/po-registry.js',"f.flow&&f.flow.repair==='unread'?","false?"],
-  ['actions: a flow:2 draft offers "entry" and NEVER "release"; a legacy reserved PO still offers release and no entry','js/po-registry.js',"else if(f.stage==='reserved'&&(role==='owner'||role==='manager'))out.push('release');","if(f.stage==='reserved'&&(role==='owner'||role==='manager'))out.push('release');"],
-  ['actions html: without window.poeOpen the entry item is DISABLED and its reason is visible text','js/po-registry.js',"if(a==='entry'&&(typeof window==='undefined'||typeof window.poeOpen!=='function'))return'Data entry screen not available yet';","if(false)return'';"],
-  ['porDo print on a flow:2 draft: the gate refuses in the registry (toast), generatePOPdf is never called','js/po-registry.js',"if(po.flow===2&&typeof window.poPrintGate==='function'){const g=window.poPrintGate(po);","if(false){const g=null;"],
+
+
+
   ['phNextAction: a flow:2 draft -> enter_data (not release)','js/ph-core.js',"if(po.flow===2&&(st==='reserved'||st==='cutting')){","if(false){"],
   ['without js/po-flow.js a flow:2 draft still reads Draft (own fallback), no throw','js/por-core.js',"else if(st==='reserved'&&cs===''){out.state='draft';","else if(false){out.state='draft';"]
 ];
@@ -217,7 +196,7 @@ const ONORDER_BREAKS=[['on order: a flow:2 DRAFT (reserved, no stage) does NOT c
 module.exports=async function(){
   const s=suite('po-flow-readers');
   const sections=[
-    ['the PO Registry: facts, needs, views, groups, actions, labels (and legacy untouched)',()=>regChecks(null,'')],
+    ['the PO Registry: facts, needs, views, labels (and legacy untouched)',()=>regChecks(null,'')],
     ['Production Ops: the data health check',()=>phChecks(read('js/ph-mod-health.js'))],
     ['Inventory Intel on order',()=>onOrderChecks(read('js/shopify.js'))]
   ];

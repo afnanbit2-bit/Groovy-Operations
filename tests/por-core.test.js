@@ -144,12 +144,6 @@ module.exports=async function(){
     s.ok('unread passes give no "fabric not issued" (only stuck, from release)',J(byId(u,'PO-140').needs)===J(['stuck']),J(byId(u,'PO-140').needs));
     s.ok('a not-read delay plan says unread',run('porDelay({job:"unread"},{}).state')==='unread');
 
-    s.section('group by'+tag);
-    const g=run('porGroup(porModel('+J(POS)+',porIndex({}),{now:'+NOW+'}).rows,"stage").map(function(x){return x.key+":"+x.rows.length+(x.collapsed?"c":"");})');
-    s.eq('stage groups in the real order; reserved and cancelled collapsed',g.join(','),'cutting:3,stitching:1,reserved:1c,cancelled:1c');
-    const mo=run('porGroup(porModel('+J(POS)+',porIndex({}),{now:'+NOW+'}).rows,"month").map(function(x){return x.label+":"+x.ordered;})');
-    s.eq('month groups, newest first, pieces ordered (Oct 100+10, Sep 120+50, Aug 120+60)',mo.join(','),'Oct 2026:110,Sep 2026:170,Aug 2026:180');
-
     s.section('the size table'+tag);
     const t=run('porSizeTable('+J(Object.assign({},POS[2],{cutQty:Object.assign({},POS[2].cutQty,{XXL:1})}))+','+J([{size:'S',units:20,stitchingDone:true},{size:'M',units:39,stitchingDone:true},{size:'L',units:40}])+')');
     s.eq('the six sizes in order, plus a size the PO carries outside them',t.sizes.join(','),'XS,S,M,L,XL,2XL,XXL');

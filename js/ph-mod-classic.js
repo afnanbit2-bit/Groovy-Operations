@@ -10,8 +10,8 @@
    of renderRegistry() / renderFabricPage() (existing code that escapes its own data). No literal, ctx value or
    stored text is ever interpolated here; everything else is built with createElement/textContent through the shell's phEl.
 
-   Direct navigation: openPODetail() sets currentPage and paints the detail page without showPage(), so the takeover (which only
-   follows showPage) would stay up over it. One capture-phase click listener on the hosted wrapper asks the shell to re-check the
+   Direct navigation: a page that is painted without showPage() would have the takeover (which only follows showPage) stay up over it.
+   A PO stays inside (phOpenPO, js/ph-ui.js; the PO Registry draws into its own box). One capture-phase click listener on the hosted wrapper asks the shell to re-check the
    page after the click, so ANY direct navigation releases the takeover.
    ───────────────────────────────────────────────────────────────────────── */
 
@@ -76,7 +76,7 @@ function _phclPaintBody(body,page,ctx){
   paint();
 }
 
-// A direct navigation out of the hosted page (e.g. a PO row -> openPODetail, which skips showPage) must release the takeover.
+// A direct navigation out of the hosted page (one that skips showPage) must release the takeover.
 function _phclWire(wrap){
   wrap.addEventListener('click',function(){
     setTimeout(function(){

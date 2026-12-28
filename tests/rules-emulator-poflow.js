@@ -415,8 +415,8 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
     a.run('session='+JSON.stringify(SESSION(mgr)));
     f.put('pos/PO-120',Object.assign(draft('PO-120'),FIRST_SAVE(),{currentStage:'qc',stages:{cutting:{done:true}},cutAt:iso(5),cutQty:{S:50,M:50},liveAt:NOW,liveBy:'uzaib'}));f.put('pos/PO-020',legacy('PO-020'));
     const pre={};for(const [k,v] of f.store)pre[k]=clone(v);
-    for(const id of ['PO-120','PO-020']){const day=iso(1).slice(0,10);need(await a.run('potSave("'+id+'","printing","'+day+'",null)'),'first');const at=f.store.get('pos/'+id).moves[0].at;need(await a.run('potSave("'+id+'","stitching",porDay(Date.now()),{at:'+at+',qc:false})'),'second');const w=()=>f.store.get('pos/'+id).moves.slice(-1)[0].at;
-      need(await a.run('potSave("'+id+'","sublimation",porDay(Date.now()),{at:'+w()+',qc:false})'),'third');need(await a.run('potUndo("'+id+'",'+w()+')'),'undo');}
+    for(const id of ['PO-120','PO-020']){const day=iso(1).slice(0,10);need(await a.run('potSave("'+id+'","printing","'+day+'",null)'),'first');const at=f.store.get('pos/'+id).moves[0].at;need(await a.run('potSave("'+id+'","stitching",porDay(Date.now()),{at:'+at+',qc:null})'),'second');const w=()=>f.store.get('pos/'+id).moves.slice(-1)[0].at;
+      need(await a.run('potSave("'+id+'","sublimation",porDay(Date.now()),{at:'+w()+',qc:null})'),'third');need(await a.run('potUndo("'+id+'",'+w()+')'),'undo');}
     const cs=f.st.commitsFull;if(cs.length!==8||cs.some(c=>c.length!==2))throw new Error('expected eight commits of two writes');
     await assertSucceeds(replayCommits(pre,cs,me));
     for(const id of ['PO-120','PO-020']){const s=await read(id);if(s.moves.length!==4||!s.moves[3].undo||s.currentStage!==pre['pos/'+id].currentStage)throw new Error('stored wrong');}
@@ -424,7 +424,7 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
   console.log('Urgent, hold and notes on the PO (js/po-marks.js): the real commits, replayed against the rules');
   for(const [mgr,me] of [['afnan',AFNAN],['ammar',AMMAR],['mustafa',MUSTAFA]])await t('as '+mgr+': urgent, hold with a reason, a note, off hold, normal',async()=>{
     const f=makeFs(),a=loadApp({files:['js/shared.js','js/ph-core.js','js/ph-data.js','js/po-flow.js','js/ph-write.js','js/por-core.js','js/po-track.js','js/po-registry.js','js/po-marks.js'],session:SESSION(mgr),globals:Object.assign({},f.api,{allPOs:[],allPasses:[],loadData:async()=>{},logActivity:async()=>{},console:{log(){},error(){},warn(){},info(){}}})});
-    a.run('session='+JSON.stringify(SESSION(mgr)));f.put('pos/PO-120',draft('PO-120'));const pre={};for(const [k,v] of f.store)pre[k]=clone(v);
+    a.run('prsDraw=()=>{};');a.run('session='+JSON.stringify(SESSION(mgr)));f.put('pos/PO-120',draft('PO-120'));const pre={};for(const [k,v] of f.store)pre[k]=clone(v);
     await a.run('phLoadStage("marks")');
     for(const c of ['pomSave("PO-120",{priority:"urgent"})','pomSave("PO-120",{hold:{reason:"zips are late"}})','(_pomOf("PO-120").note="call the vendor",pomNote("PO-120"))','pomSave("PO-120",{hold:null})','pomSave("PO-120",{priority:"normal"})']){await a.run(c);if(a.run('_pomOf("PO-120").bad'))throw new Error(a.run('_pomOf("PO-120").msg'));}
     const cs=f.st.commitsFull;if(cs.length!==5)throw new Error('expected five commits, got '+cs.length);

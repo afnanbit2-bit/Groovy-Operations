@@ -305,8 +305,8 @@ module.exports=async function(){
 
   s.section('wiring');
   {
-    const reg=fs.readFileSync(path.join(ROOT,'js/po-registry.js'),'utf8');
-    s.ok('the registry\'s entry action calls window.poeOpen when it exists, gated with a reason when it does not',/typeof window\.poeOpen!=='function'/.test(reg)&&/window\.poeOpen\(po\.id\)/.test(reg));
+    const reg=fs.readFileSync(path.join(ROOT,'js/por-screens.js'),'utf8');
+    s.ok('the entry button of a PO calls window.poeOpen, and is there only when it exists',/typeof window\.poeOpen==='function'/.test(reg)&&/entry:v=>window\.poeOpen\(v\)/.test(reg));
     const d=await K.boot({});
     s.ok('window.poeOpen is a function once the file is loaded',d.a.run("typeof window.poeOpen")==='function');
     const banner=d.a.run("_poFlowBannerHTML(allPOs[0])");

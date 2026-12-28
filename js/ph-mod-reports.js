@@ -681,10 +681,9 @@ function phrRetrySources(){
   const p=_phrEnsure(true,bad);_phrRepaint();
   return p.then(function(){_phrRepaint();return true;});
 }
-// Click-through: leave the Production Ops takeover first (it never strands), then open the PO in the classic detail page.
+// Click-through: openPODetail (js/pos.js) opens it in this tab.
 function phrOpenPo(fb){
   if(typeof window==='undefined'||typeof window.openPODetail!=='function'){_phrToast('The PO page is not available here.',true);return false;}
-  try{if(typeof phExit==='function')phExit();}catch(e){}
   try{window.openPODetail(fb);return true;}catch(e){_phrToast('Could not open the PO.',true);return false;}
 }
 

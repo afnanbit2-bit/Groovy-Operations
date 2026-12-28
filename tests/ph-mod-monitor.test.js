@@ -345,7 +345,7 @@ async function checks(src,opts){
     o['open PO: a manager gets an Open button on every attention row (4 rows, 4 buttons), naming the PO']=rows.length===4&&rows.every(r=>opens(r).length===1)&&/^Open PO-103$/.test(M.text(opens(rows[0])[0]))&&/detail page of PO-103/.test(opens(rows[0])[0].getAttribute('aria-label'));
     o['open PO: showing the buttons opened nothing']=M.ctx.__log.length===0;
     M.dom.click(opens(rows[0])[0]);
-    o['open PO: pressing it leaves the Production Ops takeover FIRST, then calls openPODetail with that PO']=J(M.ctx.__log)===J(['leave','open:PO-103']);
+    o['open PO: pressing it stays inside Production Ops and calls openPODetail with that PO']=J(M.ctx.__log)===J(['open:PO-103']);
     // the drawer with every attention row
     const D=load(src,{session:USERS.afnan});
     setup(D);
@@ -354,7 +354,7 @@ async function checks(src,opts){
     const dBtns=D.dom.all(D.drawer(),n=>n.getAttribute&&n.getAttribute('data-act')==='open-po');
     o['open PO: the Needs attention drawer rows carry the button too (owner)']=D.drawerRows().length===4&&dBtns.length===4;
     D.dom.click(dBtns[1]);
-    o['open PO: from the drawer it closes the drawer, leaves the takeover, then opens the PO']=!D.drawer()&&J(D.ctx.__log)===J(['leave','open:'+dBtns[1].getAttribute('data-po')]);
+    o['open PO: from the drawer it closes the drawer, then opens the PO']=!D.drawer()&&J(D.ctx.__log)===J(['open:'+dBtns[1].getAttribute('data-po')]);
     const D2=load(src,{session:USERS.afnan});
     setup(D2);
     await D2.show('prod-ops');
@@ -595,7 +595,7 @@ module.exports=async function(){
   const K=prefix=>Object.keys(base).filter(k=>k.indexOf(prefix)===0);
   await brk('Open on the attention rows for everyone',"    if(typeof phmkApply==='function')phmkApply(li,r.fbKey||r.id);\n    if(phmCanOpenPO())li.appendChild(_phmOpenBtn(r));","    if(typeof phmkApply==='function')phmkApply(li,r.fbKey||r.id);\n    li.appendChild(_phmOpenBtn(r));",K('open PO: uzaib (Kashif) sees'));
   await brk('phmOpenPO does not check who',"  if(!phmCanOpenPO()||!/^[A-Za-z0-9_-]{1,60}$/.test(k))return false;","  if(!/^[A-Za-z0-9_-]{1,60}$/.test(k))return false;",K('open PO: phmOpenPO refuses him'));
-  await brk('the takeover stays up when a PO opens',"  try{if(typeof _phTkLeave==='function')_phTkLeave();}catch(e){}\n  window.openPODetail(k);","  window.openPODetail(k);",K('open PO: pressing it leaves'));
+  await brk('the takeover comes down when a PO opens',"  window.openPODetail(k);","  _phTkLeave();window.openPODetail(k);",K('open PO: pressing it stays'));
   await brk('every drawer gets Open buttons',"if(spec.openable&&phmCanOpenPO())","if(phmCanOpenPO())",K('open PO: the other tiles'));
   await brk('the attention rows lose the button',"    if(phmCanOpenPO())li.appendChild(_phmOpenBtn(r));\n    return li;","    return li;",K('open PO: a manager gets an Open button'));
   await brk('the PO key is not validated',"!/^[A-Za-z0-9_-]{1,60}$/.test(k)","false",K('open PO: an id that is not a plain PO key'));

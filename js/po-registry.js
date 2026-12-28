@@ -1,31 +1,22 @@
 /* ─────────────────────────────────────────────────────────────────────────
-   js/po-registry.js — the PO Registry page (classic page `po-registry`): the hub that says where every PO is.
+   js/po-registry.js — what the PO Registry shows: the data behind it, its words, the row, the "More" part of a PO, Excel, the scanner.
 
-   js/pos.js renderRegistry() draws the title and the tabs (Live | Old POs) and hands the body
-   to porRegistryHTML(tab) behind `typeof` (try/catch): if this file is missing or throws, a plain list is drawn instead.
-   Every decision (the mile, stuck, live or old, the order) comes from the pure core, js/por-core.js. This file only arranges it.
-
-   LIVE: how many POs are in the chain, a strip with one tile for each mile (press = show that mile), then the list, by mile, stuck first.
-   OLD POs: older ones nobody follows any more, with views, group and sort, 40 at a time (choices kept on this device).
-   ONE search box for both: it always looks in both tabs, so a PO is always found. A scanned number + Enter opens the PO.
-   PO page: the track of the PO first (porDetailBodyHTML). "Where is it now?" is js/po-track.js.
+   The three screens themselves are js/por-screens.js. Every decision (the mile, stuck, live or old, the order) comes from the pure core, js/por-core.js.
 
    Honest states: the pos read FAILED -> an error card naming pos, no rows, no counts. Gate passes or marks not read -> said, never "none".
    It writes NOTHING and never deletes.
 
-   XSS: the body is an HTML string (Kashif's Production Ops tab mounts the same string, js/ph-mod-classic.js). Every stored
+   XSS: everything here is an HTML string. Every stored
    value goes through _porEsc; a PO key in an attribute is read back with getAttribute, never spliced into script.
-   Look: css/workbench.css (.wb and .por-). Globals are por / _por / POR_ prefixed (classic scripts share one lexical scope).
+   Look: css/workbench.css (.wb and .por-), css/main.css. Globals are por / _por / POR_ prefixed (classic scripts share one lexical scope).
    ───────────────────────────────────────────────────────────────────────── */
 
 const POR_PAGE=40;
 const POR_STORE_KEY='groovy-por-view';
-let _porState={tab:'live',q:'',show:'',ticks:{},view:'all',sort:'newest',group:'none',need:'',shown:POR_PAGE,open:{}};   // show: a mile or a filter of the Live tab (porShows)
+let _porState={view:'all',sort:'newest',shown:POR_PAGE};   // the list of old POs
 let _porLoaded=false;          // the per-device choices were read once
 let _porSide={state:'idle'};   // marks + cut jobs (Production Ops audience only)
-let _porQTimer=null;
 let _porFresh={run:false,say:''};
-let _porBack=null;             // {top, fb}: where the list stood when a PO was opened from it
 
 function _porEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function _porNum(n){return typeof n==='number'&&isFinite(n)?n.toLocaleString('en-US'):'-';}
@@ -38,14 +29,12 @@ function _porRestore(){
     if(o&&typeof o==='object'){
       if(POR_VIEWS.some(function(v){return v.id===o.view;}))_porState.view=o.view;
       if(POR_SORTS.some(function(v){return v.id===o.sort;}))_porState.sort=o.sort;
-      if(POR_GROUPS.some(function(v){return v.id===o.group;}))_porState.group=o.group;
     }
   }catch(e){}
 }
 function _porSave(){
-  try{if(typeof localStorage!=='undefined'&&localStorage)localStorage.setItem(POR_STORE_KEY,JSON.stringify({view:_porState.view,sort:_porState.sort,group:_porState.group}));}catch(e){}
+  try{if(typeof localStorage!=='undefined'&&localStorage)localStorage.setItem(POR_STORE_KEY,JSON.stringify({view:_porState.view,sort:_porState.sort}));}catch(e){}
 }
-function _porUser(){return typeof session!=='undefined'&&session&&typeof session.u==='string'?session.u:'';}
 function _porRole(){return typeof session!=='undefined'&&session?session.role:'';}
 // Faizan (packing, QC Ops) reaches QC through the QC Department, not this registry (owner, Oct 2026: yes to the default).
 function porRestricted(){return _porRole()==='packing';}
@@ -68,7 +57,7 @@ function _porSideEnsure(){
   if(!_porCanSide()||typeof phLoadStage!=='function'){_porSide={state:'skipped'};return;}
   if(_porSide.state!=='idle')return;
   _porSide={state:'loading'};
-  Promise.all(['marks','jobs'].map(function(s){return phLoadStage(s);})).then(function(){_porSide={state:'done'};_porRepaint();_porDetailRepaint();},function(){_porSide={state:'done'};_porRepaint();_porDetailRepaint();});
+  Promise.all(['marks','jobs'].map(function(s){return phLoadStage(s);})).then(function(){_porSide={state:'done'};prsDraw();},function(){_porSide={state:'done'};prsDraw();});
 }
 function _porSettings(){
   let stuck=POR_DEFAULTS.stuckDays;
@@ -82,7 +71,7 @@ function _porFlowSettings(){
 }
 // The model for the current data (pure core). now: ms (default the clock).
 function porBuild(now){
-  return porModel(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[],_porIdxNow(),Object.assign({now:typeof now==='number'?now:Date.now(),flowSettings:_porFlowSettings(),lib:_porLib()},_porSettings()));
+  return porModel(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[],_porIdxNow(),Object.assign({now:typeof now==='number'?now:Date.now(),flowSettings:_porFlowSettings()},_porLibs(),_porSettings()));
 }
 
 /* ── the picture (same order as the QC screens' chain, never a copy) ───────────── */
@@ -93,12 +82,13 @@ function porImageHTML(po,size){
   if(typeof phqcImage==='function'){try{chain=(phqcImage(P).chain||[]).map(function(c){return c.src;});}catch(e){chain=[];}}
   else chain=[_porImgSafe(P.imgFront),_porImgSafe(P.imgBack)].filter(Boolean);
   chain=chain.map(_porImgSafe).filter(Boolean);
+  if(size==='head')chain=chain.map(u=>/^https:\/\/res\.cloudinary\.com\//.test(u)?u.replace('/f_auto,q_auto,w_400/','/f_auto,q_auto,w_1200/'):u);   // half a screen wide
   const code=String(P.code||'').trim(),name=String(P.name||'').trim(),id=String(P.id||P.fbKey||'');
   const alt=code&&name?code+', '+name:(code||name||id);
   const cls='wb-pic por-img-'+(size==='head'?'head':'tile');
-  const tile='<span class="por-tile"><b class="por-tile-code">'+_porEsc(code||id)+'</b><span class="por-tile-none">No photo</span></span>';
+  const tile='<span class="por-tile"><b class="por-tile-code">'+_porEsc(code||id)+'</b><span class="por-tile-none">'+(size==='head'?'No photo of '+_porEsc(code||id)+' yet':'No photo')+'</span></span>';
   if(!chain.length)return'<span class="'+cls+'" data-img-from="none">'+tile+'</span>';
-  return'<span class="'+cls+'"><img class="por-pic" src="'+_porEsc(chain[0])+'" alt="'+_porEsc(alt)+'" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-at="0" data-chain="'+_porEsc(JSON.stringify(chain))+'" data-code="'+_porEsc(code||id)+'" onerror="window.porImgNext&&window.porImgNext(this)"></span>';
+  return'<span class="'+cls+'"><img class="por-pic" src="'+_porEsc(chain[0])+'" alt="'+_porEsc(alt)+'" loading="'+(size==='head'?'eager':'lazy')+'" decoding="async" referrerpolicy="no-referrer" data-at="0" data-chain="'+_porEsc(JSON.stringify(chain))+'" data-code="'+_porEsc(code||id)+'" onerror="window.porImgNext&&window.porImgNext(this)"></span>';
 }
 // The next picture of the chain when one fails, then the code tile (built with textContent).
 function porImgNext(img){
@@ -124,6 +114,8 @@ function _porMsDay(ms){return ms==null?'':_porDayShort(porDay(ms));}
 function _porMsTime(ms){return typeof ms==='number'?_porMsDay(ms)+' '+new Date(ms+5*3600000).toISOString().slice(11,16):'';}   // the clock of Pakistan
 // QC's numbers, in words: what it counted, what is still open there, what never came.
 function _porQcText(f){const Q=f.qc;return Q.rec>0?'QC received '+_porNum(Q.rec)+(Q.cut!==null?' of '+_porNum(Q.cut):'')+(Q.sent>0?', sent '+_porNum(Q.sent):''):'';}
+// "QC has 5 of 146": said wherever the pieces are said, so the missing ones are never hidden.
+const _porQcOf=f=>'QC has '+_porNum(Math.max(0,f.qc.rec))+(f.qc.cut!==null?' of '+_porNum(f.qc.cut):'');
 function _porOpenText(f){const Q=f.qc;return Q.odd?"QC's numbers do not add up":[[Q.sort,'to sort'],[Q.repair,'in repair'],[Q.ready,'ready, not sent'],[Q.box,'B-stock not boxed']].filter(x=>x[0]>0).map(x=>_porNum(x[0])+' '+x[1]).join(', ');}
 function _porShortText(f){const Q=f.qc,n=Q.cut!==null?Q.cut-Math.max(0,Q.rec):0;return n>0&&(f.flow||Q.rec>0)?_porNum(n)+' not received':'';}
 // The gate pass to the vendor, in words: how much came back, what never will. Damage has no field on a pass, so it is said as not counted, never as 0.
@@ -133,7 +125,7 @@ function _porVendorText(f){
 }
 // What the PO waits for, or what is known, in one plain line.
 function _porSay(f){
-  const m=f.mile,d=_porMsDay(m.sinceMs),told=(m.how==='move'&&m.by?', told by '+m.by:'')+(m.seen&&porDay(m.seen.ms)!==porDay(m.sinceMs)?'. Still there '+_porMsDay(m.seen.ms)+', '+m.seen.by:''),tail=l=>l.filter(Boolean).map(x=>'. '+x).join('');
+  const m=f.mile,d=_porMsDay(m.sinceMs),told=m.how==='move'&&m.by?', told by '+m.by:'',tail=l=>l.filter(Boolean).map(x=>'. '+x).join('');
   if(m.id==='cancelled')return'Cancelled'+(d?' '+d:'')+(f.cancelled&&f.cancelled.reason?': '+f.cancelled.reason:'');
   if(m.id==='done')return'Finished'+(d?' '+d:'')+told+tail([_porShortText(f)]);
   if(m.id==='draft')return f.flow&&f.flow.repair==='unread'?'Waiting for cutting. The gate passes could not be read, so it may have started.':f.flow?'Waiting for cutting':'Not released';
@@ -149,7 +141,7 @@ function _porSay(f){
     return'At QC'+(d?' since '+d:'')+told+tail([_porQcText(f)||'Nothing counted yet',Q.closed?'QC closed it'+(Q.closedMs?' '+_porMsDay(Q.closedMs):''):'',open&&'Still open: '+open,Q.closed?_porShortText(f):'']);
   }
   if(m.id==='unknown')return'The record does not say where it is';
-  return'At '+(f.vendor&&f.vendor.dest||m.label)+(d?' since '+d:'')+told+(f.vendor?', '+_porVendorText(f):'')+tail([m.id==='dye'||f.qc.whole?(f.at.qc?_porNum(f.at.qc)+' more at QC':''):_porQcText(f)]);
+  return'At '+(f.vendor&&f.vendor.dest||m.label)+(d?' since '+d:'')+told+(f.vendor?', '+_porVendorText(f):'')+tail([_porQcText(f)]);
 }
 // "Next: Printing?" and why. A tick on the PO is a fact, everything else is only worked out.
 function _porNextHTML(f){const n=f.next;return n?'<small class="por-next">Next: <b>'+_porEsc(n.label)+(n.sure||!n.id?'':'?')+'</b> <span>('+_porEsc(n.why)+')</span></small>':'';}
@@ -169,52 +161,18 @@ function _porBadges(f){
 }
 function _porStuckTag(f){return f.stuck?'<span class="por-tag '+(f.stuck==='stuck'?'stuck':'amb')+'">'+(f.stuck==='stuck'?'Stuck':'Waiting long')+'</span>':'';}
 
-/* ── the row: ONE component ───────────────────────────────────────────── */
+/* ── the row: one component, for the old POs, the Dashboard and All Active Orders. It only opens the PO. ── */
 function _porDots(f){
   const s=porSteps(f,Date.now()),said={done:'done',now:'now',missed:'not told',todo:'to come'};
   return'<span class="por-dots" role="img" aria-label="'+_porEsc(s.map(x=>x.label+(x.sure?'':'?')+': '+said[x.state]).join(', '))+'">'+s.map(x=>'<i class="'+x.state+(x.id==='cut'?' ask':'')+'"></i>').join('')+'</span>';
 }
-// o.solo: a row on another page (Dashboard, All Active Orders): it only opens the PO.
-function porRowHTML(f,o){
-  const solo=o&&o.solo,k=_porEsc(f.fb),move=!solo&&typeof potCan==='function'&&potCan(f.po),acts=!solo&&porActionsFor(f).length>0,open=_porActOpen===f.fb&&!solo;
-  const by=[f.code,f.creator,f.createdDay?'made '+_porDayShort(f.createdDay):''].filter(Boolean).join(' · ');
-  return'<div class="por-row'+(solo?' solo':'')+'" data-mile="'+f.mile.id+'">'
-    +(solo||!f.live?'':move?'<label class="por-tick"><input type="checkbox" id="por-t-'+k+'" data-por="'+k+'"'+(_porState.ticks[f.fb]?' checked':'')+' aria-label="'+_porEsc('Pick '+f.id)+'" onchange="window.porTick(this.getAttribute(\'data-por\'),this.checked)"></label>':'<span class="por-tick"></span>')
-    +porImageHTML(f.po,'tile')
-    +'<div class="por-nm"><button type="button" class="por-open" id="por-o-'+k+'" data-por="'+k+'" onclick="window.porOpen(this.getAttribute(\'data-por\'))"><b class="por-num">'+_porEsc(f.id)+'</b> <span class="por-name">'+_porEsc(f.name||'No name')+'</span></button><small class="por-code">'+_porEsc(by)+'</small><span class="por-tags">'+_porBadges(f)+'</span>'+(typeof pomLastHTML==='function'?pomLastHTML(f):'')+'</div>'
+function porRowHTML(f){
+  const k=_porEsc(f.fb),by=[f.code,f.creator,f.createdDay?'made '+_porDayShort(f.createdDay):''].filter(Boolean).join(' · ');
+  return'<div class="por-row" data-mile="'+f.mile.id+'">'+porImageHTML(f.po,'tile')
+    +'<div class="por-nm"><button type="button" class="por-open" id="prs-o-'+k+'" data-por="'+k+'" onclick="window.porOpen(this.getAttribute(\'data-por\'))"><b class="por-num">'+_porEsc(f.id)+'</b> <span class="por-name">'+_porEsc(f.name||'No name')+'</span></button><small class="por-code">'+_porEsc(by)+'</small><span class="por-tags">'+_porBadges(f)+'</span>'+(typeof pomLastHTML==='function'?pomLastHTML(f):'')+'</div>'
     +'<div class="por-pl"><b>'+_porEsc(f.place)+'</b>'+_porDots(f)+'<small>'+_porEsc(_porSay(f))+'</small>'+_porNextHTML(f)+'</div>'
     +'<div class="por-pcs"><b>'+(f.cut!==null?_porNum(f.cut)+' cut':_porNum(f.ordered)+' ordered')+'</b>'+(f.cut!==null&&f.ordered!==null?'<small>of '+_porNum(f.ordered)+' ordered</small>':'')+(f.qc.rec>0?'<small>QC received '+_porNum(f.qc.rec)+'</small>':'')+'</div>'
-    +'<div class="por-days">'+(f.live&&f.days!==null?(f.days?'<b>'+_porCount(f.days,'day')+'</b><small>here</small>':'<b>Today</b>'):'')+(f.live?_porStuckTag(f):'')+'</div>'
-    +(solo?'':'<div class="por-do">'+(move?'<button type="button" class="wb-btn wb-press por-move" id="por-w-'+k+'" data-por="'+k+'" onclick="window.porMove(this.getAttribute(\'data-por\'))">'+(f.live?'Where is it now?':'Bring to Live')+'</button>':'')
-      +(acts?'<button type="button" class="wb-btn wb-press por-kebab" id="por-k-'+k+'" data-por="'+k+'" aria-expanded="'+open+'" aria-label="'+_porEsc('More for '+f.id)+'" onclick="window.porActs(this.getAttribute(\'data-por\'))">⋯</button>':'')+'</div>')
-    +(open?porActionsHTML(f):'')+'</div>';
-}
-/* ── RG7: quick actions. Only EXISTING functions, only under their EXISTING gates (the button is never the boundary: each
-   function checks its own gate again). Nothing here writes on its own. ── */
-let _porActOpen=null;
-function porActionsFor(f){
-  const role=_porRole(),out=[];
-  if(typeof window!=='undefined'&&typeof window.generatePOPdf==='function')out.push('print');
-  if(f.flow&&(f.flow.state==='draft'||f.flow.state==='in_progress'))out.push('entry');    // flow:2: data entry replaces Release (Phase 3 builds the screen)
-  else if(f.stage==='reserved'&&(role==='owner'||role==='manager'))out.push('release');
-  if(typeof _poCanCancel==='function'&&_poCanCancel()&&f.stage!=='cancelled'&&f.stage!=='completed'&&!_poCutDone(f.po))out.push('cancel');
-  let mgr=false;try{mgr=typeof phCanManage==='function'&&phCanManage()===true;}catch(e){}
-  if(mgr&&/^PO-\d{3,}$/.test(f.id||''))out.push('marks');
-  return out;
-}
-const POR_ACT_LABELS=Object.freeze({print:'Print PO',release:'Release to production',entry:'Open data entry (PC)',cancel:'Cancel PO…',marks:'Urgent, hold, notes'});
-// An action that cannot run yet is drawn disabled WITH its reason as text (never a tooltip only).
-function _porActGate(f,a){
-  if(a==='print'&&f&&f.po&&f.po.flow===2&&typeof window!=='undefined'&&typeof window.poPrintGate==='function'){const g=window.poPrintGate(f.po);if(g&&g.ok===false)return g.reason;}
-  if(a==='entry'&&(typeof window==='undefined'||typeof window.poeOpen!=='function'))return'Data entry screen not available yet';
-  return'';
-}
-function porActionsHTML(f){
-  return'<div class="por-acts" role="group" aria-label="'+_porEsc('Actions for '+f.id)+'">'+porActionsFor(f).map(function(a){
-    const why=_porActGate(f,a);
-    if(why)return'<span class="pofl-gated"><button type="button" class="wb-btn por-act" disabled aria-disabled="true" data-act="'+a+'">'+POR_ACT_LABELS[a]+'</button><span class="pofl-why">'+_porEsc(why)+'</span></span>';
-    return'<button type="button" class="wb-btn por-act'+(a==='cancel'?' por-act-danger':'')+'" data-por="'+_porEsc(f.fb)+'" data-act="'+a+'" onclick="window.porDo(this.getAttribute(\'data-act\'),this.getAttribute(\'data-por\'))">'+POR_ACT_LABELS[a]+'</button>';
-  }).join('')+'</div>';
+    +'<div class="por-days">'+(f.live&&f.days!==null?(f.days?'<b>'+_porCount(f.days,'day')+'</b><small>here</small>':'<b>Today</b>'):'')+(f.live?_porStuckTag(f):'')+'</div></div>';
 }
 
 // RG5: the same row for ONE PO document, for the lists outside the registry (Dashboard "Recent production orders", All Active
@@ -225,120 +183,26 @@ function _porIdxNow(){
   return porIndexCached({passes:passes,marks:_porSideRows('marks'),jobs:_porSideRows('jobs')});
 }
 // The products, only if the Product Library is in memory already: this page never reads them.
-function _porLib(){return typeof _plibD!=='undefined'&&_plibD&&_plibD.art||null;}
-function _porOf(po){return porFull(po,_porIdxNow(),Object.assign({now:Date.now(),flowSettings:_porFlowSettings(),lib:_porLib()},_porSettings()));}
-function porRowForPO(po){return'<div class="por-solo"><div class="wb">'+porRowHTML(_porOf(po),{solo:true})+'</div></div>';}
+function _porLibs(){const D=typeof _plibD!=='undefined'&&_plibD||{};return{lib:D.art||null,shop:D.shop||null};}
+function _porOf(po){return porFull(po,_porIdxNow(),Object.assign({now:Date.now(),flowSettings:_porFlowSettings()},_porLibs(),_porSettings()));}
+function porRowForPO(po){return'<div class="por-solo"><div class="wb">'+porRowHTML(_porOf(po))+'</div></div>';}
 
 /* ── the page ─────────────────────────────────────────────────────────── */
-// What is on the screen: {live, old}. A search looks in both tabs and drops the mile filter, so a PO is always found.
-function _porRows(model){
-  const S=_porState,q=S.q.trim(),onOld=S.tab==='old';
-  const old=onOld?porSelect(model,S).filter(f=>!S.need||f.needs.indexOf(S.need)>=0):q?porSelect(model,{view:'all',sort:'newest',q:q}):[];
-  return{live:q?model.live.filter(f=>porMatches(f,q)):onOld?[]:model.live.filter(f=>porShows(f,S.show)),old:old};
-}
 function _porNotesHTML(){
   const failed=typeof _posLoadFailed!=='undefined'&&Array.isArray(_posLoadFailed)?_posLoadFailed:[],out=[];
   if(_porFresh.say)out.push(['bad',_porFresh.say]);
-  if(failed.indexOf('gatepasses')>=0)out.push(['warn','The gate passes could not be read. An old PO that is being cut now may be missing under Live. Reload the app to try again.']);
+  if(failed.indexOf('gatepasses')>=0)out.push(['warn','The gate passes could not be read. An old PO that is being cut now may be missing here. Reload the app to try again.']);
   if(_porCanSide()&&_porSide.state==='done'){
     const bad=[['marks','the holds and priorities (po_marks)'],['jobs','the planned cut days (po_cut_jobs)']].filter(x=>typeof phGet==='function'&&!phGet(x[0]).ok).map(x=>x[1]);
     if(bad.length)out.push(['warn','Not read: '+bad.join(' and ')+'. They are not shown.']);
   }
   return out.map(n=>'<p class="wb-note '+n[0]+'">'+_porEsc(n[1])+'</p>').join('');
 }
-function _porTileHTML(m,on){
-  const ask=m.id==='cut'&&m.n,ms=m.id==='draft';
-  return'<li'+(m.n||m.pieces?'':' class="nil"')+'><button type="button" class="por-mile wb-press'+(ask?' ask':'')+'" id="por-m-'+m.id+'" data-show="'+m.id+'" aria-pressed="'+on+'" onclick="window.porShow(this.getAttribute(\'data-show\'))"><span class="t">'+_porEsc(m.label)+'</span><b>'+_porNum(m.n)+'</b>'
-    +(m.n||m.pieces?'<small>'+_porCount(m.pieces,'piece')+'</small>':'')+(m.stuck?'<em>'+_porNum(m.stuck)+' stuck</em>':ms&&m.waiting?'<small class="long">'+_porNum(m.waiting)+' waiting long</small>':'')
-    +(m.longest?'<small>longest '+_porCount(m.longest,'day')+'</small>':'')+(ask&&typeof poCanCreateNow==='function'&&poCanCreateNow()?'<small class="say">Say where</small>':'')+'</button></li>';
-}
-function _porChip(id,label,n,on,fn){return'<button type="button" id="por-c-'+id+'" class="por-chip" aria-pressed="'+on+'" data-v="'+_porEsc(id)+'" onclick="window.'+fn+'(this.getAttribute(\'data-v\'))">'+_porEsc(label)+' <b>'+_porNum(n)+'</b></button>';}
-// Above the list. Live: the numbers, the strip, the filters. Old: what it is, the views, group and sort, what needs a look.
-function _porTopHTML(model){
-  const S=_porState,L=model.live,n=show=>L.filter(f=>porShows(f,show)).length;
-  if(S.tab==='old'){
-    const sel=(id,list,val,fn,label)=>'<label class="por-sel"><span>'+label+'</span><select class="wb-in" id="'+id+'" onchange="window.'+fn+'(this.value)">'+list.map(o=>'<option value="'+o.id+'"'+(o.id===val?' selected':'')+'>'+_porEsc(o.label)+'</option>').join('')+'</select></label>';
-    const needs=POR_NEEDS.map(x=>[x.id,porSelect(model,Object.assign({},S,{q:''})).filter(f=>f.needs.indexOf(x.id)>=0).length]).filter(x=>x[1]);
-    return'<p class="por-big">'+_porCount(model.old.length,'old PO')+'</p><p class="wb-mute">Old POs, not followed any more. To follow one again, say where it is now: it comes back to Live.</p>'
-      +'<div class="por-chips" role="group" aria-label="Views">'+POR_VIEWS.map(v=>_porChip(v.id,v.label,model.counts[v.id],S.view===v.id,'porSetView')).join('')+'</div>'
-      +'<div class="por-old">'+sel('por-sort',POR_SORTS,S.sort,'porSetSort','Sort')+sel('por-group',POR_GROUPS,S.group,'porSetGroup','Group')+'</div>'
-      +(needs.length?'<details class="por-needs"'+(S.need?' open':'')+'><summary>What needs a look</summary><div class="por-chips" role="group" aria-label="Filter by what needs a look">'+needs.map(x=>_porChip(x[0],porNeedLabel(x[0]),x[1],S.need===x[0],'porNeed')).join('')+'</div></details>':'');
-  }
-  const stuck=n('stuck'),wait=n('waiting');
-  return'<p class="por-big">'+_porCount(L.length,'PO')+' in the chain, '+_porCount(L.reduce((t,f)=>t+porPieces(f),0),'piece')+(stuck?' <em>'+_porNum(stuck)+' stuck</em>':L.length?' <span class="ok">Nothing is stuck</span>':'')+'</p>'
-    +'<ol class="por-strip" aria-label="The chain">'+porStrip(L).map(m=>_porTileHTML(m,S.show===m.id)).join('')+'</ol>'
-    +'<div class="por-chips" role="group" aria-label="Show">'+[['','All',L.length],['stuck','Stuck',stuck],['waiting','Drafts waiting long',wait],['urgent','Urgent',n('urgent')],['hold','On hold',n('hold')]].filter(x=>!x[0]||x[0]==='stuck'||x[2]||S.show===x[0]).map(x=>_porChip(x[0],x[1],x[2],S.show===x[0],'porShow')).join('')+'</div>';
-}
-function _porHead(label,rows,extra){
-  const st=rows.filter(f=>f.live&&f.stuck==='stuck').length;
-  return'<div class="por-gh"><h2>'+_porEsc(label)+'</h2><span class="wb-mute">'+_porCount(rows.length,'PO')+', '+_porCount(rows.reduce((t,f)=>t+porPieces(f),0),'piece')+'</span>'+(st?'<em>'+st+' stuck</em>':'')+(extra||'')+'</div>';
-}
-// The Live list in groups. With no filter the stuck ones come first, whatever their mile; then the rest, mile by mile. No PO twice.
-function _porGroups(live){
-  const stuck=_porState.show?[]:live.filter(f=>f.stuck==='stuck'),rest=live.filter(f=>stuck.indexOf(f)<0);
-  return[{id:'stuck',label:'Stuck now',rows:stuck}].concat(POR_MILES.map(m=>m.id).concat('unknown').map(id=>({id:id,label:porMileLabel(id),rows:rest.filter(f=>f.mile.id===id),above:stuck.filter(f=>f.mile.id===id).length}))).filter(g=>g.rows.length);
-}
-function _porListHTML(model){
-  const S=_porState,R=_porRows(model),q=S.q.trim();let html='';
-  if(!R.live.length&&!R.old.length){
-    if(!model.total)return'<div class="por-empty">No POs yet.'+(typeof session!=='undefined'&&session&&session.canPO?' <button type="button" class="wb-btn" onclick="window.showPage(\'po-create\')">New PO</button>':'')+'</div>';
-    return'<div class="por-empty">'+(q?'No PO matches "'+_porEsc(q)+'".':S.tab==='live'&&!model.live.length?'No PO is in the chain now.':'No PO here.')+' <button type="button" class="wb-btn" onclick="window.porClear()">Show all</button></div>';
-  }
-  if(q&&R.live.length)html+=_porHead('Live POs',R.live)+R.live.map(f=>porRowHTML(f)).join('');
-  else _porGroups(R.live).forEach(g=>{
-    const can=g.id==='stuck'?[]:g.rows.filter(f=>typeof potCan==='function'&&potCan(f.po));   // stuck in different miles: no "Tick all" there
-    html+=_porHead(g.label,g.rows,(g.above?'<span class="wb-mute">and '+g.above+' stuck, above</span>':'')+(g.id==='cut'&&can.length?'<span class="say">Say where these are</span>':'')+(can.length>1?'<button type="button" class="wb-link" id="por-a-'+g.id+'" data-show="'+g.id+'" onclick="window.porTickAll(this.getAttribute(\'data-show\'))">'+(can.every(f=>S.ticks[f.fb])?'Untick all':'Tick all '+can.length)+'</button>':''))+g.rows.map(f=>porRowHTML(f)).join('');
-  });
-  if(R.old.length){
-    let left=S.shown;
-    if(q)html+=_porHead('Old POs',R.old);
-    porGroup(R.old,S.tab==='old'?S.group:'none').forEach(g=>{
-      const open=S.open[g.key]!==undefined?S.open[g.key]:!g.collapsed;
-      if(g.key||g.label)html+='<button type="button" class="por-ghead" id="por-g-'+_porEsc(g.key)+'" aria-expanded="'+open+'" data-g="'+_porEsc(g.key)+'" onclick="window.porGroupToggle(this.getAttribute(\'data-g\'))"><b>'+_porEsc(g.label)+'</b><span class="wb-mute">'+_porCount(g.rows.length,'PO')+', '+_porCount(g.ordered,'piece')+' ordered</span><span aria-hidden="true">'+(open?'▾':'▸')+'</span></button>';
-      if(open)g.rows.forEach(f=>{if(left>0){html+=porRowHTML(f);left--;}});
-    });
-    const more=R.old.length-S.shown;
-    if(more>0)html+='<div class="por-more"><button type="button" class="wb-btn wb-press" onclick="window.porMore()">Show '+Math.min(POR_PAGE,more)+' more</button> <span class="wb-mute">'+_porNum(more)+' not shown</span></div>';
-  }
-  const all=R.live.length+R.old.length;
-  return html+'<div class="por-export"><button type="button" class="wb-btn wb-press" onclick="window.porExportXlsx()">Excel ('+all+')</button><button type="button" class="wb-btn wb-press" onclick="window.porExportPdf()">PDF list</button></div>';
-}
-function _porPickedHTML(model){
-  const n=model.live.filter(f=>_porState.ticks[f.fb]).length;
-  return n?'<div class="por-pick"><b>'+_porCount(n,'PO')+' picked</b><button type="button" id="por-pick-go" class="wb-btn key wb-press" onclick="window.porMoveTicked()">Where are they now?</button><button type="button" class="wb-btn wb-press" onclick="window.porTickNone()">Untick</button></div>':'';
-}
 function _porErrorHTML(){
   return'<div class="por-error" role="alert"><b>The PO list could not be read</b><span>pos: the read failed. Check the firestore.rules block for pos and that the published rules match the repo.</span>'
     +'<button type="button" class="wb-btn" onclick="window.porRetry()">Try again</button></div>';
 }
-// The body of the Live and Old tabs (js/pos.js renderRegistry hands it over). Never deletes, never writes.
-function porRegistryHTML(tab){
-  if(porRestricted())return'<div class="por-empty" data-por-restricted="1">The PO Registry is not on your account. Your POs are in the <b>QC Department</b>.</div>';
-  _porRestore();
-  const S=_porState,st=_porPosState();if(tab&&tab!==S.tab){S.tab=tab==='old'?'old':'live';S.shown=POR_PAGE;S.ticks={};}
-  if(st==='error')return'<div id="por-body">'+_porErrorHTML()+'</div>';
-  if(st==='loading')return'<div id="por-body"><p class="por-empty">Loading the POs…</p>'+(typeof gvSkeleton==='function'?gvSkeleton():'')+'</div>';
-  setTimeout(_porSideEnsure,0);
-  if(_porBack)setTimeout(_porToBack,0);
-  const m=porBuild();
-  return'<div id="por-body"><div id="por-notes" class="wb-notes">'+_porNotesHTML()+'</div><div id="por-top">'+_porTopHTML(m)+'</div>'
-    +'<div class="por-find"><label class="por-search"><span class="por-sr">Search all POs</span><input id="por-q" class="wb-in" type="search" placeholder="Find any PO: number, code, name, colour, fabric or person" value="'+_porEsc(S.q)+'" oninput="window.porSearch(this.value)" onfocus="this.select()" onkeydown="window.porKeyIn(event)" autocomplete="off" enterkeyhint="search"></label><button type="button" id="por-scan-b" class="wb-btn wb-press" onclick="window.porScan()">Scan</button>'
-    +'<span class="wb-fresh"><span id="por-at" class="wb-mute">'+_porAtText()+'</span><button type="button" id="por-re" class="wb-btn wb-press wb-busy" aria-busy="false" onclick="window.porRefresh()"><span>Refresh</span></button></span></div>'
-    +'<div id="por-list" onkeydown="window.porKeyIn(event)">'+_porListHTML(m)+'</div><div id="por-pick">'+_porPickedHTML(m)+'</div></div>';
-}
 function _porAtText(){return typeof _posLoadAt==='number'?'Read at '+_porMsTime(Math.max(_porFresh.at||0,_posLoadAt)).slice(-5):'';}
-// Repaint in place (the classic page or Kashif's hosted tab); the search box is never rebuilt and the focus stays where it was.
-function _porRepaint(listOnly){
-  if(typeof document==='undefined')return;
-  const l=document.getElementById('por-list');if(!l)return;
-  const m=porBuild(),id=document.activeElement&&document.activeElement.id,put=(k,h)=>{const e=document.getElementById(k);if(e)e.innerHTML=h;};
-  if(!listOnly){put('por-notes',_porNotesHTML());put('por-top',_porTopHTML(m));}
-  put('por-list',_porListHTML(m));put('por-pick',_porPickedHTML(m));
-  const f=id&&id!=='por-q'&&document.getElementById(id);if(f&&f.focus)f.focus({preventScroll:true});
-}
-// js/po-track.js calls it after a save (or a refused one): the newer word is in memory.
-function porAfterMove(){_porState.ticks={};_porRepaint();_porDetailRepaint();}
-
 /* The Refresh button: only this part. Read again: the new-style POs, every PO somebody moved, and the few old ones that are Live by their dates; the marks; and the gate
    passes of the live POs (30 POs to a query, one or two passes to a PO), so a vendor's pass made or returned on another computer is seen. */
 async function _porReadAgain(){
@@ -354,130 +218,54 @@ async function _porReadAgain(){
   const got=new Set(G.map(g=>g.id));allPasses=G.concat(allPasses.filter(g=>g&&!asked.has(g.poId)&&!got.has(g.id))).sort((a,b)=>(b.ts||0)-(a.ts||0));
 }
 
-/* ── the scanner and the way back ─────────────────────────────────────────
-   The barcode of a PO (its number, printed on the draft) works from every place on the list and on the PO page: a scanner types the number and Enter faster than a hand.
-   Typing in any other field is left alone. After a scan the box is empty again, so the next one works. ── */
+/* ── the scanner ──────────────────────────────────────────────────────────
+   The barcode of a PO (its number, printed on the draft) works on every screen of the registry, wherever the cursor is: a scanner types the number and Enter faster than
+   a hand. Typing in any other field is left alone. The next scan works at once. ── */
 const POR_SCAN_MS=100;
 let _porKeys={s:'',t:0};
-function _porScroller(){for(let e=document.getElementById('por-list')||document.getElementById('por-detail');e;e=e.parentElement)if(/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight)return e;return document.scrollingElement;}
-function _porToBack(){
-  const b=_porBack,s=document.getElementById('por-list');_porBack=null;if(!b||!s)return;
-  _porScroller().scrollTop=b.top;const o=document.getElementById('por-o-'+b.fb);if(o)o.focus({preventScroll:true});
-}
+function _porScroller(){for(let e=document.getElementById('prs');e;e=e.parentElement)if(/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight)return e;return document.scrollingElement;}
 // A whole PO number, typed or scanned: opens that PO. False when it is no PO number or not on file (said in words when it is one).
 function porGo(v,quiet){
   const k=porKey(v),po=k&&allPOs.find(p=>p&&porKey(p.id)===k);
   if(!po){if(!quiet)showToast(k?k+' is not on file.':'That is not a PO number.',true);return false;}
-  clearTimeout(_porQTimer);_porQTimer=null;_porState.q='';const q=document.getElementById('por-q');if(q){q.value='';_porRepaint();}
-  window.porOpen(po.fbKey);return true;
+  prsGoTo(po.fbKey);return true;
 }
 function _porScanKey(e){
-  if(e.ctrlKey||e.altKey||e.metaKey||e.key==='Shift'||!(document.getElementById('por-body')||document.getElementById('por-detail')))return;
+  const r=e.ctrlKey||e.altKey||e.metaKey||e.key==='Shift'?null:document.getElementById('prs');if(!r||!r.getClientRects().length)return;
   const K=_porKeys,fast=e.timeStamp-K.t<=POR_SCAN_MS,t=e.target;K.t=e.timeStamp;
   if(String(e.key).length===1){K.s=fast?K.s+e.key:e.key;return;}
   const s=fast&&e.key==='Enter'?K.s.trim():'';K.s='';
   if(!/^(PO-?)?\d{3,}$/i.test(s))return;
   const field=t&&(t.isContentEditable||t.tagName==='TEXTAREA'||t.tagName==='INPUT'&&!/^(checkbox|radio|button)$/.test(t.type));
-  if(field&&t.id!=='por-q'&&t.id!=='por-scan')return;
+  if(field&&t.id!=='prs-q')return;
   e.preventDefault();e.stopPropagation();                               // or Enter would press the button the cursor stands on
-  if(document.querySelector('dialog[open]')){showToast('Save or close this first, then scan again.',true);return;}
-  if(t&&t.id==='por-scan')t.value='';
-  if(!porGo(s)&&t&&t.select)t.select();
+  if(document.querySelector('dialog[open],#po-dlg')){showToast('Close this first, then scan again.',true);return;}
+  if(!porGo(s)&&field)t.select();
 }
 
 /* ── handlers ─────────────────────────────────────────────────────────── */
 function _porKeyOk(fb){return typeof fb==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(fb);}
 if(typeof window!=='undefined'){
-  // porRegistryHTML, porRowHTML and porImgNext are top-level functions, so the browser already has them on window; they are
+  // porRowHTML and porImgNext are top-level functions, so the browser already has them on window; they are
   // deliberately NOT reassigned here (a window.X= handler named after a top-level function replaced it once: The Board's freeze).
-  window.porOpen=function(fb){if(!_porKeyOk(fb))return;if(typeof document!=='undefined'&&document.getElementById('por-list')){_porBack={top:_porScroller().scrollTop,fb:fb,hash:location.hash};if(!(history.state&&history.state.por))history.pushState({por:1},'');}if(typeof window.openPODetail==='function')window.openPODetail(fb);};
-  window.porShow=function(v){clearTimeout(_porQTimer);_porState.show=v===_porState.show?'':v;_porState.q='';_porState.ticks={};const i=document.getElementById('por-q');if(i)i.value='';_porRepaint();};
-  window.porMove=function(fb){if(_porKeyOk(fb)&&typeof potOpen==='function')potOpen(fb);};
-  window.porTick=function(fb,on){if(!_porKeyOk(fb))return;if(on)_porState.ticks[fb]=1;else delete _porState.ticks[fb];_porRepaint(true);};
-  window.porTickAll=function(mile){
-    const g=_porGroups(_porRows(porBuild()).live).find(x=>x.id===mile),r=g?g.rows.filter(f=>potCan(f.po)):[],all=r.every(f=>_porState.ticks[f.fb]);
-    r.forEach(f=>{if(all)delete _porState.ticks[f.fb];else _porState.ticks[f.fb]=1;});_porRepaint(true);
-  };
-  window.porTickNone=function(){_porState.ticks={};_porRepaint(true);};
-  window.porMoveTicked=function(){if(typeof potOpen==='function')potOpen(porBuild().live.filter(f=>_porState.ticks[f.fb]).map(f=>f.fb));};
-  window.porSetView=function(v){if(!POR_VIEWS.some(function(x){return x.id===v;}))return;_porState.view=v;_porState.need='';_porState.shown=POR_PAGE;_porSave();_porRepaint();};
-  window.porSetSort=function(v){if(!POR_SORTS.some(function(x){return x.id===v;}))return;_porState.sort=v;_porState.shown=POR_PAGE;_porSave();_porRepaint(true);};
-  window.porSetGroup=function(v){if(!POR_GROUPS.some(function(x){return x.id===v;}))return;_porState.group=v;_porState.shown=POR_PAGE;_porState.open={};_porSave();_porRepaint(true);};
-  window.porNeed=function(id){_porState.need=_porState.need===id?'':(POR_NEEDS.some(function(n){return n.id===id;})?id:'');_porState.shown=POR_PAGE;_porRepaint();};
-  window.porSearch=function(q){
-    _porState.q=String(q==null?'':q).slice(0,80);_porState.shown=POR_PAGE;
-    if(_porQTimer)clearTimeout(_porQTimer);
-    _porQTimer=setTimeout(function(){_porQTimer=null;if(_porState.q)_porState.show='';_porRepaint();},140);
-  };
-  // Enter in the search box: a whole PO number (typed or scanned) opens that PO; one result opens; else the first result gets the focus. Arrows walk the results.
-  window.porKeyIn=function(e){
-    const inQ=e.target.id==='por-q',rows=[...document.querySelectorAll('#por-list .por-open')],at=rows.indexOf(document.activeElement);
-    if(inQ&&e.key==='Enter'){
-      e.preventDefault();
-      if(porGo(e.target.value,true))return;
-      if(_porQTimer){clearTimeout(_porQTimer);_porQTimer=null;if(_porState.q)_porState.show='';_porRepaint();}
-      const now=document.querySelectorAll('#por-list .por-open');
-      if(now.length===1&&_porState.q.trim())now[0].click();else if(now.length)now[0].focus();
-    }else if((e.key==='ArrowDown'||e.key==='ArrowUp')&&(inQ||at>=0)){
-      const to=inQ?0:at+(e.key==='ArrowDown'?1:-1);
-      if(inQ&&e.key==='ArrowUp')return;
-      e.preventDefault();const t=to<0?document.getElementById('por-q'):rows[Math.min(to,rows.length-1)];if(t)t.focus();
-    }
-  };
-  // The Scan button: an empty box, ready for the scanner.
-  window.porScan=function(){const q=document.getElementById('por-q');if(!q)return;q.value='';q.placeholder='Scan the barcode now, or type the PO number';if(_porState.q){_porState.q='';_porRepaint();}q.focus();};
-  window.porScanIn=function(e){if(e.key!=='Enter')return;e.preventDefault();if(porGo(e.target.value))return;e.target.select();};
-  window.porMore=function(){_porState.shown+=POR_PAGE;_porRepaint(true);};
-  window.porGroupToggle=function(k){
-    const model=porBuild(),g=porGroup(_porRows(model).old,_porState.group).filter(function(x){return x.key===k;})[0];
-    const cur=_porState.open[k]!==undefined?_porState.open[k]:!(g&&g.collapsed);
-    _porState.open[k]=!cur;_porRepaint(true);
-  };
-  window.porActs=function(fb){if(!_porKeyOk(fb))return;_porActOpen=_porActOpen===fb?null:fb;_porRepaint(true);};
-  window.porDo=function(act,fb){
-    if(!_porKeyOk(fb))return false;
-    const po=(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).filter(function(p){return p&&(p.fbKey===fb||p.id===fb);})[0];
-    if(!po)return false;
-    if(porActionsFor(_porOf(po)).indexOf(act)<0)return false;          // the gate again: an action the row did not offer is refused
-    _porActOpen=null;
-    if(act==='print'){
-      if(po.flow===2&&typeof window.poPrintGate==='function'){const g=window.poPrintGate(po);if(g&&g.ok===false){if(typeof showToast==='function')showToast(g.reason,true);return false;}}   // the gate again, before the print function
-      return window.generatePOPdf(po.fbKey);
-    }
-    if(act==='entry'){
-      if(typeof window.poeOpen!=='function'){if(typeof showToast==='function')showToast('Data entry screen not available yet.',true);return false;}
-      return window.poeOpen(po.id);
-    }
-    if(act==='release')return window.releaseToProduction(po.fbKey);
-    if(act==='cancel')return window.cancelPO(po.fbKey,po.id);
-    if(act==='marks'){window.porOpen(po.fbKey);const e=document.getElementById('pom-normal');if(e)e.focus();return true;}
-    return false;
-  };
-  window.porClear=function(){_porState.need='';_porState.view='all';_porState.shown=POR_PAGE;_porState.show='x';window.porShow('');};
+  window.porOpen=function(fb){if(_porKeyOk(fb))prsGoTo(fb);};
   window.porRetry=function(){if(typeof loadData==='function')loadData();};
   window.porRefresh=async function(){
-    if(_porFresh.run)return;const b=on=>{const e=document.getElementById('por-re');if(e){e.setAttribute('aria-busy',String(on));e.disabled=on;}};
-    _porFresh.run=true;b(true);
+    if(_porFresh.run)return;
+    _porFresh.run=true;prsDraw();
     try{await _porReadAgain();_porFresh.say='';_porFresh.at=Date.now();}catch(e){console.warn('[po-registry] refresh failed:',e);_porFresh.say='Could not read the POs again. You see the last copy. Check the internet and press Refresh.';}
-    _porFresh.run=false;b(false);_porRepaint();const t=document.getElementById('por-at');if(t)t.textContent=_porAtText();
+    _porFresh.run=false;prsDraw();
   };
   if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('keydown',_porScanKey,true);
-  // The phone's own Back button on a PO opened from the list: back to the list, at the same place. An open panel is closed first.
-  if(typeof window.addEventListener==='function')window.addEventListener('popstate',function(){
-    if(currentPage!=='po-detail'||!_porBack||location.hash!==_porBack.hash)return;
-    if(document.querySelector('#pot dialog[open]')){history.pushState({por:1},'');_potClose();return;}
-    window.showPage('po-registry');
-  });
   if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('keyup',function(e){   // "/" goes to the search
-    const q=e.key==='/'&&document.getElementById('por-q');if(q&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName||'')&&!e.target.isContentEditable)q.focus();
+    const q=e.key==='/'&&document.getElementById('prs-q');if(q&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName||'')&&!e.target.isContentEditable)q.focus();
   });
 }
 
-/* ══ The PO page's BODY: the track (every mile, js/por-core.js porSteps), then sizes, then the rest ════════════════════
-   js/pos.js renderDetailPage() keeps its header, actions, banners and every slot other modules hang on it, and hands the BODY
-   below them to porDetailBodyHTML(po) behind `typeof` (try/catch: the old body is drawn if this throws). After the page is in
-   the document it calls porDetailAfter(po), which reads the PO's bundles once (one where('poId','==',id) query, bounded) and
-   repaints the body. An old-style PO also keeps its old stage list, in the real flow (cutting → bundling → stitching → printing →
+/* ══ "More" on the PO screen: the track (every mile, js/por-core.js porSteps), then sizes, then the rest ════════════════════
+   js/pos.js poMoreHTML() gives the buttons, banners and every slot other modules hang on a PO, then this body. Once it is in the
+   document porDetailAfter(po) reads the PO's bundles once (one where('poId','==',id) query, bounded) and
+   repaints the body: nothing is read before More is opened. An old-style PO also keeps its old stage list, in the real flow (cutting → bundling → stitching → printing →
    washing → qc), with its Go to stage and Force advance buttons. Photos are collapsed at the foot (owner, Oct 2026). */
 const POR_BUNDLES_LIMIT=500;
 const POR_READ_MS=20000;
@@ -511,7 +299,7 @@ function _porTrackHTML(f){
   const li=S.map(x=>{
     const L=[],now=x.state==='now';
     if(x.state==='missed')L.push('Nobody told');
-    else if(x.state==='todo')L.push(x.part?_porCount(x.part,'piece')+' there already':x===next&&!f.next?'Next':f.next&&f.next.id===x.id?'Next':'To come');
+    else if(x.state==='todo')L.push(x===next&&!f.next?'Next':f.next&&f.next.id===x.id?'Next':'To come');
     else{
       L.push(x.sinceMs===null?'Day not known':_porMsDay(x.sinceMs));
       if(x.how==='created'&&x.by)L.push('made by '+x.by);
@@ -525,9 +313,8 @@ function _porTrackHTML(f){
     return'<li class="'+x.state+(x.id==='cut'?' ask':'')+(now&&f.stuck==='stuck'?' late':'')+'"'+(now?' aria-current="step"':'')+'><b>'+_porEsc(x.label)+(x.sure?'':'?')+'</b>'+L.map(l=>'<small>'+_porEsc(l)+'</small>').join('')+(now?_porStuckTag(f):'')+'</li>';
   }).join('');
   let a='';
-  if(typeof potCan==='function'&&potCan(po))a+='<button type="button" class="wb-btn key wb-press" id="por-w-'+fb+'" data-por="'+fb+'" onclick="window.porMove(this.getAttribute(\'data-por\'))">Where is it now?</button>';
   const w=typeof potUndoable==='function'?potUndoable(po):null;
-  if(w)a+='<button type="button" class="wb-btn wb-press" id="por-u-'+fb+'" data-por="'+fb+'" onclick="window.potUndoLast(this.getAttribute(\'data-por\'))">Undo: '+_porEsc(porMileLabel(w.to)+', told by '+(w.byName||w.by))+'</button>';
+  if(w)a+='<button type="button" class="wb-btn wb-press" id="por-u-'+fb+'" data-por="'+fb+'" onclick="window.porUndoLast(this.getAttribute(\'data-por\'))">Undo: '+_porEsc(porMileLabel(w.to)+', told by '+(w.byName||w.by))+'</button>';
   if((fl==='draft'||fl==='in_progress')&&stages.indexOf('cutting')>=0&&typeof window.poeOpen==='function')a+='<button type="button" class="wb-btn key wb-press" data-por="'+fb+'" onclick="window.poeOpen(this.getAttribute(\'data-por\'))">Open data entry (PC)</button>';
   if(fl==='in_progress'&&typeof _poCutCanOverride==='function'&&_poCutCanOverride())a+='<button type="button" class="wb-btn wb-press" data-por="'+fb+'" onclick="window.poCutOverride(this.getAttribute(\'data-por\'))">'+(po.cutOverride&&po.cutOverride.by?'Cut variance approved ✓':'Approve cut variance')+'</button>';
   if(fl==='live'&&f.stage!=='completed'&&typeof qcdCanSee==='function'&&qcdCanSee()===true&&typeof qcdGoPO==='function')a+='<button type="button" class="wb-btn wb-press" data-por="'+fb+'" onclick="window.qcdGoPO(this.getAttribute(\'data-por\'))">Open in QC Department</button>';
@@ -616,14 +403,10 @@ function _porDetailInner(po){
   const fab=[po.fabric,po.fabricCode,po.totalRoll?po.totalRoll+(String(po.totalRoll)==='1'?' roll':' rolls'):'',f.fabric.weight!==null?f.fabric.weight+' kg issued':''].filter(Boolean).join(' · ');
   const meta=[live?'':f.age.words,f.delay.words,f.season.key?(f.season.guess?'~':'')+f.season.label:'',_poPattern(po)&&'pattern '+_poPattern(po)].filter(Boolean).join(' · ');
   const needs=f.needs.filter(n=>['stuck','hold','urgent','high','qty_mismatch','entry_overdue'].indexOf(n)<0);   // the tags say those already
-  return'<div class="wb por-hub"><div class="por-sum">'+porImageHTML(po,'head')+'<div class="por-sum-b">'
-    +'<h2>'+_porEsc(f.name||'No name')+'</h2>'
-    +'<p class="por-now"><b>'+_porEsc(f.place)+'</b>'+(f.live&&f.days!==null?' for '+_porCount(f.days,'day'):'')+' '+(f.live?_porStuckTag(f):'')+'</p>'
-    +'<p>'+_porEsc(_porSay(f))+'</p>'+_porNextHTML(f)
-    +'<p class="wb-mute">'+_porEsc([f.code,_porNum(f.ordered)+' ordered',f.cut!==null?_porNum(f.cut)+' cut':/^(draft|cutting)$/.test(f.mile.id)?'not cut yet':'cut pieces not entered',_porQcText(f)].filter(Boolean).join(' · '))+'</p>'
+  return'<div class="wb por-hub"><p>'+_porEsc(_porSay(f))+'</p>'+_porNextHTML(f)
     +(fab?'<p class="wb-mute">'+_porEsc(fab)+'</p>':'')+(meta?'<p class="wb-mute">'+_porEsc(meta)+'</p>':'')
     +'<div class="por-tags">'+_porBadges(f)+needs.map(n=>'<span class="por-tag amb">'+_porEsc(porNeedLabel(n))+'</span>').join('')+'</div>'
-    +'</div></div>'+_porTrackHTML(f)+'</div>'
+    +_porTrackHTML(f)+'</div>'
     +'<div class="card por-card"><div class="card-title">Sizes</div>'+_porSizesHTML(po)+'</div>'
     +(f.flow?'':f.visits.some(v=>v.how==='move'||v.how==='pass')?'<details class="card por-card"><summary class="card-title">Old records, from before somebody said where it is</summary>'+_porTimelineHTML(po,f)+'</details>':'<div class="card por-card"><div class="card-title">Old stage list</div>'+_porTimelineHTML(po,f)+'</div>')
     +'<div class="card por-card"><div class="card-title">More</div>'+_porMoreHTML(po,f)+_porPhotosHTML(po)+'</div>';
@@ -631,8 +414,7 @@ function _porDetailInner(po){
 function porDetailBodyHTML(po){
   if(!po||typeof po!=='object')return null;
   if(_porDet.id!==po.id)_porDet={id:po.id,bundles:{state:'idle',rows:null,text:''},hist:{state:'idle',rows:null,text:''}};
-  // .wb not as a direct child of #main-content: css/workbench.css takes the page's padding away there
-  return'<div><div class="wb por-scanbar"><label for="por-scan">Scan the next PO</label><input id="por-scan" class="wb-in" type="text" placeholder="Barcode or number, then Enter" onfocus="this.select()" onkeydown="window.porScanIn(event)" autocomplete="off" enterkeyhint="go"></div></div><div class="por-det" id="por-detail">'+_porDetailInner(po)+'</div>';
+  return'<div class="por-det" id="por-detail">'+_porDetailInner(po)+'</div>';
 }
 function _porDetailRepaint(){
   if(typeof document==='undefined')return;
@@ -655,7 +437,6 @@ async function _porReadBundles(id){
 }
 // After the detail is in the document: read this PO's bundles once (never rejects) and repaint the body.
 function porDetailAfter(po){
-  _porSideEnsure();   // the marks (a hold) are read here too: the registry may not have been opened
   if(!po||_porDet.id!==po.id||_porDet.bundles.state!=='idle')return Promise.resolve(false);
   _porDet.bundles={state:'loading',rows:null,text:''};
   _porDetailRepaint();
@@ -671,6 +452,7 @@ function porDetailAfter(po){
   });
 }
 if(typeof window!=='undefined'){
+  window.porUndoLast=function(fb){const w=potUndoable(_potPo(fb));if(w)_prsUndo({id:fb,at:w.at});};
   window.porHistory=function(){
     if(!_porCanSide()||typeof phHistoryOf!=='function'||!_porDet.id)return;
     if(_porDet.hist.state==='loading')return;
@@ -684,9 +466,8 @@ if(typeof window!=='undefined'){
   };
 }
 
-/* ══ RG6: export the FILTERED list (Excel through the vendored SheetJS, PDF through the print engine's generic variant — no
-   jsPDF call here), and a deep link #po=PO-nnn that opens a PO's detail. ══════════════════════════════════════════════ */
-const POR_EXPORT_HEAD=Object.freeze(['PO','Code','Name','Mile','Days in mile','Stuck','What we know','Priority','Due','On hold','Ordered','Cut','QC received','Fabric issued','Cutting master','Needs attention','Season','Created by','Created']);
+/* ══ RG6: the POs on the screen as Excel (the vendored SheetJS), and a deep link #po=PO-nnn that opens a PO's detail. ══════════════════════════════════════════════ */
+const POR_EXPORT_HEAD=Object.freeze(['PO','Code','Name','Place','Days in place','Stuck','What we know','Priority','Due','On hold','Ordered','Cut','QC received','Fabric issued','Cutting master','Needs attention','Season','Created by','Created']);
 // The rows, as plain values: "not recorded" stays empty, never 0.
 function porExportRows(rows){
   return(Array.isArray(rows)?rows:[]).map(function(f){
@@ -697,21 +478,12 @@ function porExportRows(rows){
       f.season&&f.season.key?(f.season.guess?'~':'')+f.season.label:'',f.creator,f.createdDay||''];
   });
 }
-// What the list shows, in words: for the file name and the PDF title.
-function _porShown(){
-  const S=_porState,q=S.q.trim();if(q)return'search '+q;
-  if(S.tab==='old')return'Old POs, '+POR_VIEWS.find(v=>v.id===S.view).label+(S.need?', '+porNeedLabel(S.need):'');
-  return S.show?({stuck:'Stuck',waiting:'Drafts waiting long',urgent:'Urgent',hold:'On hold'}[S.show]||porMileLabel(S.show)):'Live';
-}
-function _porExportName(){return'PO-registry-'+_porShown().toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+(porDay(Date.now())||'');}
-// The rows as the list shows them.
+// The POs of the screen that is open, and what they are, in words: the file name.
 function _porCurrentRows(){
-  const r=_porRows(porBuild());
-  return(_porState.q.trim()?r.live:_porGroups(r.live).flatMap(g=>g.rows)).concat(r.old);
+  const D=_prsLive();if(_prs.view==='old')return{rows:porSelect(D.m,_porState),name:'old '+_porState.view};
+  const l=_prs.view==='place'?_prsAt(D):D.L;return{rows:l,name:(_prs.view==='place'?porMileLabel(_prs.place):'live')+(_prs.range?' '+_prs.range.by+' '+_prs.range.from+' '+_prs.range.to:'')};
 }
-function _porPdfBody(rows){
-  return rows.map(f=>[f.id,f.code,f.name,f.place,f.live&&f.days!==null?_porCount(f.days,'day')+' here':'',f.live&&f.stuck==='stuck'?'STUCK':'',_porNum(f.ordered)+' ordered',f.cut!==null?_porNum(f.cut)+' cut':'',_porQcText(f),f.held?'on hold':''].filter(Boolean).join('  ·  ')).join('\n');
-}
+
 // #po=PO-nnn -> the PO id, or null.
 function porParseHash(h){const m=/^#po=([A-Za-z0-9_-]{1,40})$/.exec(String(h||''));return m?porKey(m[1]):null;}
 let _porLinkTries=0;
@@ -730,21 +502,13 @@ function _porConsumeLink(){
 }
 if(typeof window!=='undefined'){
   window.porExportXlsx=async function(){
-    const rows=_porCurrentRows();
+    const R=_porCurrentRows(),rows=R.rows;
     if(!rows.length){if(typeof showToast==='function')showToast('Nothing to export.',true);return false;}
-    const aoa=[POR_EXPORT_HEAD.slice()].concat(porExportRows(rows)),name=_porExportName()+'.xlsx';
+    const aoa=[POR_EXPORT_HEAD.slice()].concat(porExportRows(rows)),name=('PO registry '+R.name+' '+porDay(Date.now())).replace(/[^A-Za-z0-9]+/g,'-')+'.xlsx';
     if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){if(typeof showToast==='function')showToast('The spreadsheet library did not load. Refresh and try again.',true);return false;}
     const ws=XLSX.utils.aoa_to_sheet(aoa);
     const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'PO Registry');
     XLSX.writeFile(wb,name);
-    return true;
-  };
-  window.porExportPdf=function(){
-    const rows=_porCurrentRows();
-    if(!rows.length){if(typeof showToast==='function')showToast('Nothing to export.',true);return false;}
-    if(typeof window.printDocument!=='function'){if(typeof showToast==='function')showToast('The print engine did not load. Refresh and try again.',true);return false;}
-    window.printDocument({type:'generic',filename:_porExportName()+'.pdf',data:{documentNumber:'POR-'+(porDay(Date.now())||''),title:'PO Registry: '+_porShown(),
-      subtitle:rows.length+' POs',bodyHtml:_porPdfBody(rows),urduLevel:'none'}});
     return true;
   };
   window.porCopyLink=function(id){

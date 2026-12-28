@@ -6885,9 +6885,7 @@ div.si-na-sl{padding:12px 0;color:var(--muted)}
 /* si-restock END */
 /* po-registry START */
 /* The PO page below its track (js/po-registry.js). Tokens only (no literal colour), text >= 12px, every selector .por- prefixed.
-   The registry itself, its rows and the track are in css/workbench.css. */
-.por-badge{font-size:12px;font-weight:700;padding:2px 7px;border-radius:6px;white-space:nowrap}
-.por-b-hold,.por-b-urgent{background:var(--accent-urgent-soft);color:var(--accent-urgent)}
+   The screens, the rows and the track are in css/workbench.css. */
 .por-warn{color:var(--accent-warning);font-weight:600}
 .por-det{min-width:0}
 .por-card{min-width:0}

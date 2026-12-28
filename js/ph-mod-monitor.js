@@ -675,7 +675,7 @@ function phmLoadPos(force){
 }
 
 /* ── open a PO's detail page from a row (managers only) ────────────────── */
-// openPODetail (js/pos.js) bypasses page scoping and sets currentPage itself, so the takeover comes down first. Managers only.
+// Managers only. openPODetail (js/pos.js) opens it in this tab (phOpenPO, js/ph-ui.js).
 function phmCanOpenPO(u){
   const w=u!==undefined?(typeof u==='string'?u:''):((typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'');
   return typeof phCanManage==='function'&&phCanManage(w)===true&&typeof window!=='undefined'&&!!window&&typeof window.openPODetail==='function';
@@ -684,7 +684,6 @@ function phmOpenPO(fbKey){
   const k=phStr(fbKey).trim();
   if(!phmCanOpenPO()||!/^[A-Za-z0-9_-]{1,60}$/.test(k))return false;
   phmCloseDrawer(false);
-  try{if(typeof _phTkLeave==='function')_phTkLeave();}catch(e){}
   window.openPODetail(k);
   return true;
 }

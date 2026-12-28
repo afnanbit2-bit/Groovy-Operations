@@ -25,9 +25,8 @@ const mut=(t,a,b)=>{if(t.indexOf(a)<0)throw new Error('break target missing: '+a
 const FAKES=`
 var __calls={registry:0,fabric:0,loadData:0,switchFab:0,rel:0};
 var __html={registry:'<div id="fake-registry">REGISTRY</div>',fabric:'<div id="fake-fabric">FABRIC</div>'};
-var _poRegTab='orders';
 var _fabInvDrillKey='x';
-function renderRegistry(){__calls.registry++;return __html.registry+'['+_poRegTab+']';}
+function renderRegistry(){__calls.registry++;return __html.registry;}
 function renderFabricPage(){__calls.fabric++;return __html.fabric+'[drill:'+_fabInvDrillKey+']';}
 function loadData(){__calls.loadData++;return Promise.resolve();}
 window.switchFabTab=function(t){__calls.switchFab++;};
@@ -86,7 +85,7 @@ module.exports=async function(){
   {
     const T=mk('uzaib');
     const r=show(T,'registry');
-    s.ok('registry: renderRegistry() ran once and its string is the body',calls(T).registry===1&&r.body.innerHTML==='<div id="fake-registry">REGISTRY</div>[orders]');
+    s.ok('registry: renderRegistry() ran once and its string is the body',calls(T).registry===1&&r.body.innerHTML==='<div id="fake-registry">REGISTRY</div>');
     s.ok('registry: a Refresh button and the snapshot note are in the bar',T.dom.all(r.host,n=>n.tagName==='BUTTON'&&/Refresh/.test(n.textContent)).length===1&&/snapshot until you press Refresh/.test(r.host.textContent));
     T.dom.click(T.dom.all(r.host,n=>n.tagName==='BUTTON'&&/Refresh/.test(n.textContent))[0]);await settle();
     s.ok('registry: Refresh re-reads the POs (loadData) and repaints',calls(T).loadData===1);
@@ -165,7 +164,7 @@ module.exports=async function(){
     T.a.run('(function(){const tab=PH_TABS.filter(t=>t.id==="registry")[0];globalThis.__tab=tab;globalThis.__ctx=Object.assign(_phUiCtx(tab),{user:'+J(HOSTILE)+',status:'+J(HOSTILE)+'});})()');
     T.a.run('__tab.render(document.getElementById("ph-panel"),__ctx)');
     const body=T.dom.byClass(host,'ph-cl-body')[0];
-    s.ok('hostile ctx text never reaches innerHTML (the body holds only the renderer\'s string)',body.innerHTML==='<div id="fake-registry">REGISTRY</div>[orders]'&&T.dom.all(host,n=>typeof n.innerHTML==='string'&&n.innerHTML.indexOf(HOSTILE)>=0).length===0);
+    s.ok('hostile ctx text never reaches innerHTML (the body holds only the renderer\'s string)',body.innerHTML==='<div id="fake-registry">REGISTRY</div>'&&T.dom.all(host,n=>typeof n.innerHTML==='string'&&n.innerHTML.indexOf(HOSTILE)>=0).length===0);
     const rules=fs.readFileSync(path.join(ROOT,'firestore.rules'));
     // merge 15 Oct 2026 (a deliberate expectation change): WP-15 changed no rules (its file f90f0137…); the QC3 branch it was merged into
     // added the po_qc_recon / po_qc_lots blocks (f77b525c…). Either is "this module touched no rules"; any third file still fails.

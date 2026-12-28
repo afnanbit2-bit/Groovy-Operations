@@ -91,7 +91,7 @@ function _phkPaint(){
   if(ref){ref.disabled=_phk.busy;phI18nSet(ref,phI18nD(_phk.busy?'shell.refreshing':'cutting.refresh'));}
   if(_phk.msg){
     said.appendChild(phEl('p','wb-note warn',phI18nD(_phk.msg.key,_phk.msg.p)));
-    if(_phk.msg.old)said.lastChild.appendChild(_phkBtn('','cutting.open_page',()=>{_phTkLeave();window.openPODetail(_phk.msg.old);}));
+    if(_phk.msg.old)said.lastChild.appendChild(_phkBtn('','cutting.open_page',()=>window.openPODetail(_phk.msg.old)));
   }
   if(note)said.appendChild(note);
   if(!allPOs.length&&(_posLoadAt===null||(_posLoadFailed||[]).includes('pos'))){box.appendChild(phEl('p','wb-note'+(_posLoadAt===null?'':' bad'),phI18nD(_posLoadAt===null?'cutting.loading':'cutting.no_pos')));return;}
