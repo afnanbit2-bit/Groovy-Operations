@@ -21,7 +21,7 @@ Kept up to date by Ammar's Claude. Marks: **Decided** (by whom, when), **Positio
 - **Nightly stock report and small fixes (Built on branches, not merged).**
 
 ## Next
-- Release one view-only screen (Production Ops overview) to Ammar, Afnan and Mustafa for 48 hours. Needs Ammar's go for the release. The speed pass mark is Open.
+- Release one view-only screen (Courier Analytics, key `Courier:analytics`; the Production Ops overview is out, removed by Afnan's decision of 28 Dec) to Ammar, Afnan and Mustafa for 48 hours. Needs Ammar's go for the release. The speed pass mark is Open.
 - Review Afnan's four areas (Product Library, Suggested POs, New PO, PO Registry) together with Afnan. The screens and functionality are Ammar's; Afnan's logic is the base to review and improve.
 
 ## Decided
