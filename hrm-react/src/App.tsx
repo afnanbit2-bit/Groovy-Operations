@@ -30,8 +30,22 @@ import { Loans } from '~/screens/Loans'
 import { PieceRates } from '~/screens/PieceRates'
 import { Payroll } from '~/screens/Payroll'
 import { Payslips } from '~/screens/Payslips'
+import { PolicyLog } from '~/screens/PolicyLog'
+import { Openings } from '~/screens/Openings'
+import { Candidates } from '~/screens/Candidates'
+import { Interviews } from '~/screens/Interviews'
+import { Onboarding } from '~/screens/Onboarding'
+import { Employees } from '~/screens/Employees'
+import { Exits } from '~/screens/Exits'
+import { MyProfile } from '~/screens/MyProfile'
+import { MyTeam } from '~/screens/MyTeam'
+import { PublicProfile } from '~/screens/PublicProfile'
+import { SignupRequests } from '~/screens/SignupRequests'
+import { SignupRequestGuarded } from '~/screens/SignupRequest'
+import { KioskStation } from '~/screens/KioskStation'
+import { OrgSetup } from '~/screens/OrgSetup'
 
-const IMPLEMENTATIONS: Record<string, () => React.JSX.Element> = { Holidays, Departments, Checkins, Home, Attendance, Reports, Leave, LeaveSelf, AttRequests, ShiftRequests, Announcements, Overtime, Notifications, KioskRequests, ShiftTimings, Policy, Advances, Loans, PieceRates, Payroll, Payslips }
+const IMPLEMENTATIONS: Record<string, () => React.JSX.Element> = { Holidays, Departments, Checkins, Home, Attendance, Reports, Leave, LeaveSelf, AttRequests, ShiftRequests, Announcements, Overtime, Notifications, KioskRequests, ShiftTimings, Policy, Advances, Loans, PieceRates, Payroll, Payslips, PolicyLog, Openings, Candidates, Interviews, Onboarding, Employees, Exits, MyProfile, MyTeam, PublicProfile, SignupRequests, SignupRequestGuarded, KioskStation, OrgSetup: () => <OrgSetup /> }
 
 /** Same rule as the portal's router guard: a typed address for a screen the role may not see goes home. */
 function Guarded({ navId, children }: { navId?: string; children: React.ReactNode }) {

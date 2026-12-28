@@ -28,10 +28,10 @@ const GRADE_CLASS: Record<number, string> = {
   5: 'bg-primary text-primary-foreground border-primary',
 }
 /** A person with no readable stored grade gets NO badge (never a guessed one). The Vue shield art is a sprite in the old shell; here it is a small shield-shaped chip. */
-export function GradeBadge({ grade, size = 24 }: { grade: unknown; size?: number }) {
+export function GradeBadge({ grade, size = 24, focal = false, self = false }: { grade: unknown; size?: number; focal?: boolean; self?: boolean }) {
   const n = gradeNumber(grade)
   if (!n) return null
-  return <span role="img" tabIndex={0} data-testid="grade-badge" data-g={n} aria-label={`Grade P${n}: ${GRADE_TIPS[n][1]}`} title={`Grade P${n}: ${GRADE_TIPS[n][1]}`} className={cn('inline-flex shrink-0 items-center justify-center rounded-md border font-semibold', GRADE_CLASS[n])} style={{ minWidth: size, height: size, fontSize: Math.max(10, Math.round(size * 0.46)) }}>P{n}</span>
+  return <span role="img" tabIndex={0} data-testid="grade-badge" data-g={n} data-focal={focal ? '1' : '0'} data-self={self ? '1' : '0'} aria-label={`Grade P${n}: ${GRADE_TIPS[n][1]}`} title={`Grade P${n}: ${GRADE_TIPS[n][1]}`} className={cn('inline-flex shrink-0 items-center justify-center rounded-md border font-semibold', GRADE_CLASS[n])} style={{ minWidth: size, height: size, fontSize: Math.max(10, Math.round(size * 0.46)) }}>P{n}</span>
 }
 
 /** A name that opens the Reports attendance report for that person, for people who may open Reports; the plain bold name otherwise. */

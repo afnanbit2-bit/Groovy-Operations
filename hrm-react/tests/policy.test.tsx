@@ -7,12 +7,13 @@ import { Policy } from '~/screens/Policy'
 import { Attendance } from '~/screens/Attendance'
 import { mountScreen } from './helpers'
 
-describe('Policy (partial)', () => {
-  it('says plainly that only the Leave card is rebuilt, and shows that card', async () => {
+describe('Policy', () => {
+  it('shows every card, no longer a partial banner', async () => {
     mountScreen(<Policy />, { role: 'owner', adapter: devFixtureAdapter({ floor: true }), path: '/policy' })
     await waitFor(() => expect(screen.queryByTestId('loader-logo')).toBeNull(), { timeout: 6000 })
-    expect(screen.getByTestId('policy-partial')).toHaveTextContent('Only the Leave card of Policy Engine is rebuilt here')
-    expect(screen.getByTestId('policy-partial')).toHaveTextContent(/Leave/)
+    expect(screen.queryByTestId('policy-partial')).toBeNull()
+    expect(document.body.textContent ?? '').toMatch(/Leave/)
+    expect(document.body.textContent ?? '').toMatch(/Recent Policy Changes/i)
   })
   it('role gate follows the Vue nav entry', () => {
     const it0 = findItem('policy')!
