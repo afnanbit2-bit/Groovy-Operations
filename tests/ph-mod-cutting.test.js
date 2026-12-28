@@ -84,6 +84,7 @@ module.exports=async function(){
     s.ok('opened again: the typing is still there',d.dom.find('poe-cut-S').value==='7');
   }
 
+  s.ok("Kashif starts on his work after signing in, like a worker",/session\.role==='worker'\|\|\(typeof poeCanEnter==='function'&&poeCanEnter\(session\.u\)\)\?'my-work'/.test(require('fs').readFileSync(require('path').join(__dirname,'../js/auth.js'),'utf8')));
   s.section('the browser and the state of a cut');
   {
     const d=await screen([draft('PO-130',{qty:100,poStatus:'in_production',currentStage:'cutting',entryStartedAt:T,cutEntry:{rev:1,sizes:{S:30,M:20}}}),draft('PO-131')]),a=d.a;
