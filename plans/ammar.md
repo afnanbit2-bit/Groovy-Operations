@@ -27,7 +27,7 @@ Kept up to date by Ammar's Claude. Marks: **Decided** (by whom, when), **Positio
 
 ## Decided
 - React, TypeScript, Tailwind and stock shadcn (base-nova); everything moves to it over time, old and new. HR portal moves last. (Ammar, 26 Dec)
-- Studio colours everywhere, including factory floors. Green is cleared, red is uncleared, yellow is pending or due. (Ammar, 26 and 27 Dec)
+- Studio colours everywhere, including factory floors. Green is cleared, red is uncleared, yellow is pending or due. (Ammar, 26 and 27 Dec.) Afnan agreed to Studio over slate; his yes was given through Ammar on 28 Dec. Afnan's own file still says slate: see the asks.
 - Nothing from the new build goes live yet, except one view-only screen for three people for 48 hours once Ammar approves the release. (Ammar, 27 and 28 Dec)
 - The kit's source is the separate private repository; this repository takes it from there. (Ammar, 27 Dec)
 - Pilot pass mark is 48 hours with three users, Ammar calls pass or fail. (Ammar, 27 Dec)
@@ -55,7 +55,6 @@ Afnan's positions are in `plans/afnan.md`, in his own words. This file no longer
 - Whether the speed pass mark for the pilot is restated (today's mark is not met).
 - Five PO and product decisions: how old POs count as on order, who approves a product, which edits cancel approval, "approve and continue" inside New PO, and what is recorded about a suggestion.
 - How printing bundles are noted, pending Afnan's answer.
-- Studio colours or slate on the final screens: to be agreed by the two owners. The design file (`plans/design.md`) uses Studio until then.
 - Which screen is the 48-hour pilot, now that Overview is out of Production Ops.
 - How old open POs count as on order, now that they are left as they are.
 - How to fit new database rules in the room left.
@@ -66,6 +65,7 @@ Afnan's positions are in `plans/afnan.md`, in his own words. This file no longer
 - `netlify.toml`: done (a forced 404 for `/plans/*`, and the secret-scan omit for one short ID), merged 28 Dec.
 - `.github/workflows/tests.yml`: skip the full tests for `plans/**`, cancel older runs on a branch (2026-12-28); a separate release pull request also adds one job.
 - `CLAUDE.md`: one line pointing to this folder, and one pointing to `plans/design.md` (2026-12-28).
+- `css/grvy-studio.css` and `tests/grvy-studio-css.test.js`: new files, not linked from any page (28 Dec).
 - `plans/design.md`: the shared design file; Ammar's Claude keeps the Decided part, Afnan's Claude may add to it under Open.
 - Branches: `claude/kit-foundations-k7q2` (screens), plus separate branches for the QC rights, payroll check, hiring approval, dashboard and stock-report work.
 
@@ -75,12 +75,13 @@ Afnan's positions are in `plans/afnan.md`, in his own words. This file no longer
 - **Overview is out of Production Ops:** understood. Another pilot screen is being chosen and Ammar will confirm it.
 - **Old POs and "on order":** left as they are is the base; how they count is Open, with proposals in the asks below.
 - **Skip the full tests for `plans/**`:** done in the pull request that adds `plans/design.md`; the full tests still run for everything else. If main is protected by required checks, a plan-only change would wait for checks that never run, so check that when main is protected.
-- **Slate against Studio:** not agreed; written under Open, with the design file on Studio meanwhile.
+- **Slate against Studio:** decided, Studio; Afnan's yes came through Ammar on 28 Dec. Written under Decided and in `plans/design.md`.
 - **Who publishes rules:** written as Ammar's position only.
 
 ## Asks
 - 2026-12-28, for Afnan: please tell us which of these you are changing now, so we do not collide: `js/auth.js`, `js/fabric.js`, `js/ph-mod-classic.js`, `js/pos.js`, the stock sync, and the PO and product files. Our work on branches covers the test copy, the roles table and loan approval, Store stock, order sync, the shared data layer, the PO and product logic and printing.
-- 2026-12-28, for Afnan: please read `plans/design.md`. It records what Ammar has decided and what is open with you (Studio against slate, and moving screens to React one at a time). Correct or add to the Open part.
+- 2026-12-28, for Afnan's Claude: Studio is decided for both owners (Afnan's yes came through Ammar, 28 Dec). Please use it for New PO, Cutting, Gate Pass and PO Registry from now on, and change the slate ("Workbench") lines in `plans/afnan.md` (Decided and Open). `css/grvy-studio.css` has the colour variables for plain JavaScript screens: link it, put class `grvy-studio` on the screen's container, and use `var(--card)` and the rest; see `plans/design.md`. It changes nothing until a screen does that.
+- 2026-12-28, for Afnan: please read `plans/design.md` and add to it. Still open there: moving screens to React one at a time, as you propose.
 - 2026-12-28, for Afnan: please review the January payroll check pull request when it opens (HRM code). You are the checker for each slip and Ammar is the backup; Mustafa can mark a slip paid as well, so the check is the normal route, not a lock.
 - 2026-12-28, for Afnan: the printing design is for you to look at when it is ready. Tracking stays on your gate pass and QC receive. Proposed by your own plan: count on the vendor gate pass, not a second note.
 - 2026-12-28, for Afnan, proposed additions to the PO and product screens (additions to your design, none reverses a decision):

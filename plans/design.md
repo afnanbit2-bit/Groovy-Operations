@@ -2,8 +2,8 @@
 owner: Ammar (design); both builders follow it
 updated: 2026-12-28
 now: Colours, status colours, type and touch size are fixed; page and table patterns are being added from the kit
-next: Layout, spacing and table patterns; the CSS variables for plain JavaScript screens
-blocked: Studio colours against slate on the final screens is not agreed with Afnan
+next: Layout, spacing and table patterns
+blocked: nothing; layout and table patterns still to be added
 ---
 
 # Design: how every screen looks
@@ -12,13 +12,13 @@ One design for every screen, old and new, Ammar's and Afnan's. Marks: **Decided*
 
 ## Decided by Ammar
 - Stock shadcn/ui in its default style (base-nova), used as far as possible before anything custom. (Ammar, 26 Dec)
-- The Studio colours, light and dark, on every screen, factory floor included. (Ammar, 26 Dec)
+- The Studio colours, light and dark, on every screen, factory floor included. (Ammar, 26 Dec.) Afnan agreed to Studio over slate; his yes was given through Ammar on 28 Dec, so both owners have decided it. New PO, Cutting, Gate Pass and PO Registry use Studio from now on.
 - Status colours: green for cleared, red for uncleared (late, short, overdue, failed), yellow for pending or due. Always with an icon and a word, never colour alone. (Ammar, 26 Dec)
 - React for the new build; the HR portal moves from Vue to React later and keeps its layout and flows. (Ammar, 26 Dec)
 - Every new or redesigned screen gets a mockup that Ammar approves before it is built. (Ammar, standing)
 
 ## Open with Afnan
-- Afnan's plan calls for a slate look ("Workbench"). Studio against slate is not agreed between the two owners. Until it is, Afnan's screens in plain JavaScript use the Studio variables below so they carry over, and nothing is repainted twice. This is a request, not an agreement.
+- Afnan's own plan file still lists slate ("Workbench") as open. That line is out of date and Afnan's Claude is asked to change it in `plans/afnan.md`.
 - Whether his screens move to React one at a time, after the logic is finished, as he proposes. (Position: Afnan, 26 Dec)
 
 ## The values (Studio, from the kit's `tokens.css`)
@@ -44,8 +44,8 @@ Every colour is a CSS variable. Use the variable, never the value. Light and dar
 Other values, from the kit: corner radius `--radius: 0.625rem` (smaller sizes are fractions of it); text 15px with line height 1.5; the minimum height of a button, input and select is `--touch: 40px`; body font Geist, then the system font (Geist is not bundled yet); Urdu uses Noto Nastaliq Urdu; right-to-left is on (`rtl: true`), so use start and end, never left and right. Status words: Cleared, Pending, Uncleared, each with its icon (check, clock, warning triangle).
 
 ## How the plain JavaScript screens use it
-- Today the kit's variables exist only inside the kit's own container (`.grvy-kit`), so a plain screen cannot see them. Proposed: one small stylesheet in this repo that defines the same names under a `.grvy-studio` class, copied from the kit's `tokens.css` with only the selector changed; the plain screens then use `var(--card)` and the rest. Not built yet; the kit's thread or Afnan's Claude can build it, and it needs a `sw.js` version bump when it ships. (Proposed)
-- Until then, plain screens do not add new hard-coded colours. Use the existing page variables and keep status colours to the three above.
+- The kit's variables exist only inside the kit's own container (`.grvy-kit`), so a plain screen cannot see them. `css/grvy-studio.css` (Built, 28 Dec) defines the same names under a `.grvy-studio` class, copied from the kit's `tokens.css` with only the selectors changed. It is not linked from any page yet, so it changes nothing today. To use it, a screen links the file, puts class `grvy-studio` on its container, then uses `var(--card)` and the rest. The first screen that links it also adds it to the precache list in `sw.js` and bumps `CACHE_VERSION`. A test (`tests/grvy-studio-css.test.js`) checks that every selector stays under `.grvy-studio` and that light and dark define the same names. The kit's `tokens.css` stays the single source: change a value there first, then copy it.
+- Plain screens do not add new hard-coded colours; status colours stay to the three above.
 - Status uses the same three words and icons as the kit's `StatusChip`.
 
 ## Which part to use when
