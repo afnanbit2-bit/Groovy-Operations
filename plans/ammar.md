@@ -60,6 +60,6 @@ Kept up to date by Ammar's Claude. Marks: **Decided** (by whom, when), **Positio
 - Branches: `claude/kit-foundations-k7q2` (screens), plus separate branches for the QC rights, payroll check, hiring approval, dashboard and stock-report work.
 
 ## Asks
-- For Afnan: please add your plan in `plans/afnan.md` and keep it current.
-- For Afnan: review the payroll check pull request when it is open (HRM code).
-- For Afnan: are you happy for cutting and QC to note which bundles went out and came back, before or along with the Vendors tab?
+- 2026-12-28, for Afnan: please fill in `plans/afnan.md` from `plans/TEMPLATE.md` and keep it current. The four lines in the placeholder are what Ammar's Claude recorded as your position; correct anything that is wrong.
+- 2026-12-28, for Afnan: please review the January payroll check pull request when it opens (HRM code). You are the checker for each slip and Ammar is the backup; Mustafa can mark a slip paid as well, so the check is the normal route, not a lock.
+- 2026-12-28, for Afnan: please look at the printing design when it is ready. Tracking stays on your gate pass and QC receive: vendor work is counted by gate pass, size and pieces, never by bundle. Is a note of which bundles went out and came back fine along with the Vendors tab?
