@@ -63,7 +63,7 @@ const _ponSum=z=>PON_SZ.reduce((n,k)=>n+_ponNum(z&&z[k]),0);
 const _ponNew=()=>'pon-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 function ponBlank(id){   // one form. tryId is made when the form starts: it says which PO came from it, also when the answer was lost
   return{v:1,tryId:id||_ponNew(),tried:[],code:'',last:'',name:'',type:'production',reason:'restock',over:'',ratio:{},layers:'',total:'',typed:'',sizes:{},loose:false,moved:'',big:0,prio:'normal',was:'',fab:'',colour:'',fab2:'',colour2:'',roll:'',work:{},order:[],none:false,due:'',notes:'',
-    fin:'',pics:[],chart:'',mades:null,seas:null,only:{},base:null,news:[],keep:null,
+    fin:'',pics:[],chart:'',mades:null,seas:null,only:{},go:{},hand:false,app:null,base:null,news:[],keep:null,
     sug:null,from:null,edit:'',ver:0,dirty:false,on:false,
     before:null,made:false,clash:null,okay:[],owe:[]};
   // sizes and total: the pieces, always ratio x layers. typed: the total as it was typed. loose: pieces of a draft from before the ratio, kept as they are. moved: what they were before they were fitted. big: a large total that was said yes to
@@ -104,9 +104,31 @@ function ponLoose(S){
 function ponTotal(S,n,F){
   const cap=ponCapped(S,F)&&n<=PON_CAP?PON_CAP:0,t=_ponSum(S.sizes),r=_ponNums(S.ratio);
   if(S.loose)ponRefit(S,Object.fromEntries(Object.entries(_ponNums(S.sizes)).map(([z,x])=>[z,x*n/t])),cap);
-  else if(_powAll(r)){S.layers=String(powLayers(r,n,cap));ponCount(S);}
-  else ponLay(S,powSplit(n,F?F.sizes.on:PON_SZ,F&&F.last,cap));
+  else{
+    let q=r;
+    if(!S.hand||!_powAll(r)){
+      let A=S.app;if(!A||![A.out,A.ratio].some(x=>_ponStr(x)===_ponStr(_ponStrs(r))))A={ratio:_ponStrs(r),total:t};   // the ratio the app made, and the pieces it was made for
+      const base=_powAll(r)?_ponNums(A.ratio):{},on=F?F.sizes.on:PON_SZ;
+      q=_powAll(base)?base:(powSplit(n,on,F&&F.last,cap)||{}).ratio||{};
+      if(_ponKnown(S,F)&&n>A.total&&n>=STK.minPO)q=_ponShare(q,on);
+      S.app=Object.assign(A,{ratio:_powAll(base)?A.ratio:_ponStrs(q),out:_ponStrs(q)});
+    }
+    if(_powAll(q))ponCount(Object.assign(S,{ratio:_ponStrs(q),layers:String(powLayers(q,n,cap))}));
+  }
   S.typed=String(n);return S;
+}
+/* A bigger total than the app sized for: every size the product is made in gets at least 1 in a layer, taken from the biggest when the table is full. */
+function _ponShare(ratio,on,keep){
+  const q=Object.assign({},ratio);(keep?[keep]:on).forEach(z=>{if(!q[z])q[z]=1;});
+  while(_powAll(q)>POW_LAYER){const z=Object.keys(q).filter(k=>k!==keep&&q[k]>1).sort((a,b)=>q[b]-q[a])[0];if(!z)break;q[z]--;}
+  return q;
+}
+const _ponKnown=(S,F)=>!!F&&S.type!=='sample'&&(!!S.mades||F.sizes.known);
+/* The sizes the product is made in that this PO has none of. Said beside the pieces. */
+const ponNoSize=(S,F)=>_ponKnown(S,F)&&!S.loose&&_ponNum(S.total)?F.sizes.on.filter(z=>!_ponNum(S.sizes[z])):[];
+function ponAdd(S,z,F){   // one tap: 1 of it in a layer, at the same total. The ratio is then the person's
+  const q=_ponShare(_ponNums(S.ratio),[],z),n=_ponNum(S.typed)||_ponNum(S.total),cap=ponCapped(S,F)&&n<=PON_CAP?PON_CAP:0;
+  ponCount(Object.assign(S,{ratio:_ponStrs(q),layers:String(powLayers(q,n,cap)),hand:true,app:null,moved:''}));S.typed=_ponNum(S.total)===n?'':String(n);return S;
 }
 /* The sizes of the product are chosen here (mades). The wanted pieces are laid again over them, in the ratio they had; a size that is new gets its standard share. What was there before
    the first tick is kept, so a size taken off and put back changes nothing. A number that was typed since is the new wish. */
@@ -194,21 +216,31 @@ function ponDyed(S,was){   // garment dye was ticked or taken off: the colour th
   if(!was===!S.work.dye)return;
   if(S.work.dye){if(!S.fin.trim())S.fin=S.colour;if(S.colour===S.fin)S.colour='';}else if(!S.colour.trim())S.colour=S.fin;
 }
-/* What this PO gives to the Product Library: {field: [what was there when the product was picked, what it becomes]}, only what is new or different, and nothing that is ticked "Only for this PO".
+/* What this PO has for the Product Library: [{k, f: the field, old: what was there when the product was picked, nw, change, go}], only what is new or different. A detail that is missing
+   there is filled, unless "Only for this PO" is ticked (S.only). A value that would CHANGE stays in this PO unless "Change in library" was chosen for exactly that value (S.go).
    On a change of a draft only what was changed here counts. A sample gives a picture when there was none, and nothing else. */
-function ponLib(S,F){
-  const raw=F&&F.raw,out={},own=S.edit&&S.own&&S.code===S.editCode?S.own:null;if(!raw)return out;
-  const B=S.base&&S.base.code===F.code?S.base.raw:raw,put=(f,v)=>{if((_ponNil(raw[f])?'':_ponStr(raw[f]))!==_ponStr(v))out[f]=[(f==='images'?raw:B)[f]==null?null:(f==='images'?raw:B)[f],v];},is=t=>(t(B)||t(raw));
-  if(S.pics.length&&(S.type!=='sample'||F.bare))put('images',[...raw.images||[],...S.pics]);
+function ponAsks(S,F){
+  const raw=F&&F.raw,out=[],own=S.edit&&S.own&&S.code===S.editCode?S.own:null;if(!raw)return out;
+  const B=S.base&&S.base.code===F.code?S.base.raw:raw,is=t=>(t(B)||t(raw)),put=(k,f,v)=>{
+    if((_ponNil(raw[f])?'':_ponStr(raw[f]))===_ponStr(v))return;
+    const old=(f==='images'?raw:B)[f],had=f==='sizes'&&_ponNil(old)?F.made||[]:old,change=f!=='images'&&!_ponNil(had);
+    out.push({k,f,old:old==null?null:old,had,nw:v,change,go:change?(S.go||{})[k]===_ponStr(v):f==='images'||!S.only[k]});
+  };
+  if(S.pics.length&&(S.type!=='sample'||F.bare))put('pics','images',[...raw.images||[],...S.pics]);
   if(S.type==='sample')return out;
   const fab=S.fab.trim(),dye=!!S.work.dye,col=(dye?S.fin:S.colour).trim(),keys=PON_WORK.map(w=>w[0]).filter(k=>S.work[k]),w=B.work;
-  if(fab&&!S.only.fab&&!(own&&own.fabric===fab)&&!is(r=>(r.fabricTypes||[]).some(x=>_ponKey(x)===_ponKey(fab))))put('fabricTypes',[fab,...(B.fabricTypes||[]).slice(1)]);
-  if(col&&!S.only.col&&!(own&&(dye?own.finished:own.colour)===col)&&!is(r=>_ponKey(r.colour)===_ponKey(col)))put('colour',col);
-  if(S.mades&&S.mades.length&&S.mades.join()!==(F.made||[]).join())put('sizes',S.mades);
-  if((S.none||keys.length)&&!S.only.work&&!(own&&keys.join()===PON_WORK.map(x=>x[0]).filter(k=>own.work[k]).join())&&!is(r=>r.work&&Object.keys(r.work).sort().join()===[...keys].sort().join()&&keys.every(k=>r.work[k].vendor)))put('work',Object.fromEntries(keys.map(k=>[k,w&&w[k]&&w[k].vendor?w[k]:{vendor:PON_WORK.find(x=>x[0]===k)[2]}])));
-  if(S.chart)put('sizeChart',{img:S.chart,rows:B.sizeChart&&B.sizeChart.rows||[]});
-  if(S.seas&&S.seas.length)put('seasons',S.seas);
+  if(fab&&!(own&&own.fabric===fab)&&!is(r=>(r.fabricTypes||[]).some(x=>_ponKey(x)===_ponKey(fab))))put('fab','fabricTypes',[fab,...(B.fabricTypes||[]).slice(1)]);
+  if(col&&!(own&&(dye?own.finished:own.colour)===col)&&!is(r=>_ponKey(r.colour)===_ponKey(col)))put('col','colour',col);
+  if(S.mades&&S.mades.length&&S.mades.join()!==(F.made||[]).join())put('sizes','sizes',S.mades);
+  if((S.none||keys.length)&&!(own&&keys.join()===PON_WORK.map(x=>x[0]).filter(k=>own.work[k]).join())&&!is(r=>r.work&&Object.keys(r.work).sort().join()===[...keys].sort().join()&&keys.every(k=>r.work[k].vendor)))put('work','work',Object.fromEntries(keys.map(k=>[k,w&&w[k]&&w[k].vendor?w[k]:{vendor:PON_WORK.find(x=>x[0]===k)[2]}])));
+  if(S.chart)put('chart','sizeChart',{img:S.chart,rows:B.sizeChart&&B.sizeChart.rows||[]});
+  if(S.seas&&S.seas.length)put('seas','seasons',S.seas);
   return out;
+}
+/* What goes: {field: [old, new]}, the shape _plibWrite takes. */
+const ponLib=(S,F)=>Object.fromEntries(ponAsks(S,F).filter(q=>q.go).map(q=>[q.f,[q.old,q.nw]]));
+function ponSayLib(S,k,yes,F){   // the two-way choice of one value
+  const q=ponAsks(S,F).find(x=>x.k===k&&x.change),go=Object.assign({},S.go);if(yes&&q)go[k]=_ponStr(q.nw);else delete go[k];S.go=go;return S;
 }
 /* Where a filled detail comes from, in a few words. k: fab, col or work. */
 function ponFrom(S,F,k){
@@ -220,7 +252,7 @@ function ponFrom(S,F,k){
 }
 const ponTold=S=>!!(S.notes.trim()||S.due||S.over||S.pics.length||S.chart||S.seas);                         // typed for this product only: another product empties it
 function ponPick(S,F){   // a product was chosen: its details come in, what was typed for an earlier product goes out
-  if(S.last&&S.last!==F.code){Object.assign(S,{total:'',typed:'',sizes:{},ratio:{},layers:'',loose:false,moved:'',big:0,notes:'',due:'',fab2:'',colour2:'',pics:[],chart:'',mades:null,seas:null,only:{},keep:null});ponSet(S,'over','');}
+  if(S.last&&S.last!==F.code){Object.assign(S,{total:'',typed:'',sizes:{},ratio:{},layers:'',loose:false,moved:'',big:0,notes:'',due:'',fab2:'',colour2:'',pics:[],chart:'',mades:null,seas:null,only:{},go:{},hand:false,app:null,keep:null});ponSet(S,'over','');}
   Object.assign(S,{code:F.code,last:F.code,name:F.name,fab:F.fab,colour:F.colour,fin:F.colour,work:{},none:false,reason:F.first?'new_drop':'restock',sug:null,from:null,order:(F.last&&F.last.jobs||[]).map(j=>j.kind),base:ponBase(F),news:[]});
   if(F.work){PON_WORK.forEach(([k])=>{if(F.work[k])S.work[k]=true;});S.none=!Object.keys(S.work).length;}
   if(S.work.dye)S.colour='';                                                 // F.colour is the finished colour; the fabric had another one before it was dyed
@@ -252,8 +284,8 @@ function ponCheck(S,F,today){   // today: the day in Pakistan, YYYY-MM-DD
   else if(!_ponWhole(S.layers))add('qty',whole,'layers');
   else if(!_ponWhole(S.typed))add('qty',whole,'total');
   else if(lay>POW_LAYER)add('qty',`${lay} pieces in one layer. ${POW_LAYER} is the most the cutting table takes: make a size smaller.`,'ratio');
-  else if(!S.loose&&!lay)add('qty','Enter the total, or how many of each size are in one layer.','total');
-  else if(!t)add('qty','Enter the layers or the total.','layers');
+  else if(!S.loose&&!lay)add('qty','Put a quantity: the total, or how many of each size are in one layer.','total');
+  else if(!t)add('qty','Put a quantity: the layers or the total.','layers');
   else if(t!==_ponSum(S.sizes))add('qty','The pieces of the sizes do not add up to the total. Enter the total again.','total');
   else if(F&&PON_SZ.some(z=>_ponNum(S.sizes[z])&&!F.sizes.on.includes(z)))add('qty',`Size ${PON_SZ.filter(z=>_ponNum(S.sizes[z])&&!F.sizes.on.includes(z)).join(', ')} is not made for this product.`,'ratio');
   else if(ponCapped(S,F)&&t>PON_CAP)add('qty',F&&F.first===null&&S.reason!=='new_drop'?`The PO list is not loaded, so it is not known if this is the first PO of the product. Until it is, ${PON_CAP} is the most.`:S.reason==='new_drop'?`A new drop stops at ${PON_CAP}. Lower the total.`:`The first PO of a product stops at ${PON_CAP}. Lower the total.`,'total');
@@ -313,7 +345,7 @@ function ponFromPO(po){   // a draft PO back in the form
   const s=ponBlank(),f2=po.fabric2||{};
   Object.assign(s,{code:po.code,last:po.code,editCode:po.code,name:po.name,type:po.poType==='sample'?'sample':'production',reason:po.reason||'restock',over:po.poType==='sample'?'':po.oversell?'yes':'no',total:String(po.qty),
     sizes:Object.fromEntries(PON_SZ.filter(z=>po.sizes&&po.sizes[z]).map(z=>[z,String(po.sizes[z])])),prio:PON_PRIO[po.priority]?po.priority:'normal',was:po.oversell||po.poType==='sample'?'normal':'',fab:po.fabric||'',colour:po.colour||'',fin:po.finishedColour||'',fab2:f2.type||'',colour2:f2.colour||'',roll:po.sampleRoll||'',
-    work:Object.fromEntries(PON_WORK.filter(([k])=>po.work&&po.work[k]).map(([k])=>[k,true])),order:(po.jobs||[]).map(j=>j.kind),none:!PON_WORK.some(([k])=>po.work&&po.work[k]),due:po.dueDate||'',notes:po.notes||'',sug:po.suggestion||null,edit:po.fbKey||po.id,ver:po.sheetVersion,
+    work:Object.fromEntries(PON_WORK.filter(([k])=>po.work&&po.work[k]).map(([k])=>[k,true])),order:(po.jobs||[]).map(j=>j.kind),hand:true,none:!PON_WORK.some(([k])=>po.work&&po.work[k]),due:po.dueDate||'',notes:po.notes||'',sug:po.suggestion||null,edit:po.fbKey||po.id,ver:po.sheetVersion,
     own:{name:po.name,imgFront:po.imgFront||'',imgBack:po.imgBack||'',sizeChart:po.sizeChart||null,fabric:po.fabric||'',colour:po.colour||'',finished:po.finishedColour||'',ratio:po.ratio||'',notes:(po.notes||'').trim(),jobs:po.jobs||[],work:Object.fromEntries(PON_WORK.filter(([k])=>po.work&&po.work[k]).map(([k])=>[k,true])),sizes:PON_SZ.filter(z=>po.sizes&&po.sizes[z])}});
   const r=String(po.ratio||'').split(':').map(_ponNum),laid=po.layers>0&&r.length===PON_SZ.length&&PON_SZ.every((z,i)=>r[i]*po.layers===_ponNum(po.sizes&&po.sizes[z]));
   return laid?ponLay(s,{ratio:Object.fromEntries(PON_SZ.map((z,i)=>[z,r[i]])),layers:po.layers}):ponLoose(s);

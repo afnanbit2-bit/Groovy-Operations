@@ -148,6 +148,7 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 #pon-pic{height:84px;font-size:13px;text-align:center}
 #pon-what{align-self:center;font-size:14px}
 #pon-what b{display:block;font-size:16px;line-height:1.25}
+.wb .pon-col>#pon-warn{padding-block:6px;font-size:14px}#pon-warn .wb-note{margin:0!important;padding:4px 10px;font-size:14px}#pon-warn p+p{margin-top:4px!important}
 .pon-sell h2{display:flex;gap:9px;margin-bottom:4px!important;font-size:18px;line-height:1.2}
 .pon-sell h2 .wb-dot{margin-top:5px}
 .pon-sell .wb-dl{margin:9px 0 4px!important}
@@ -194,7 +195,15 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .pon-only input{width:17px;height:17px;accent-color:var(--wb-key)}
 .pon-ask{display:grid;grid-template-columns:minmax(150px,240px) minmax(0,1fr);gap:0 10px;align-items:start}
 .pon-ask[hidden]{display:none}
-.pon-ask>:is(.pon-l,.wb-err){grid-column:1/-1}
+.pon-ask>:is(.pon-l,.wb-err,[id^=pon-chg-]){grid-column:1/-1}
+.pon-chg{margin-top:8px;padding:8px 10px;border:2px solid var(--wb-key);border-radius:var(--wb-r);background:var(--wb-panel);font-size:14px}
+.pon-chg p{margin:0 0 6px}.pon-chg p b:first-child{display:block}
+.pon-chg>div{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.wb .pon-chg button{min-height:38px;padding:0 8px;font-size:14px;font-weight:600;border:1px solid var(--wb-edge);border-radius:var(--wb-r)}
+.wb .pon-chg [aria-pressed="true"]{background:var(--wb-key);border-color:var(--wb-key);color:var(--wb-onkey)}
+.pon-chgs{max-height:190px;overflow-y:auto;margin-bottom:8px}.pon-chgs .pon-chg{margin-top:0}.pon-chgs .pon-chg+.pon-chg{margin-top:6px}
+.pon-nosize{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin:8px 0 0;font-size:14px;color:var(--wb-bad)}
+.wb .pon-nosize .wb-link{min-height:28px;font-weight:700;color:var(--wb-bad)}
 .pon-chips{display:flex;flex-wrap:wrap;gap:6px}
 .wb .pon-chips button{display:flex;align-items:center;gap:7px;min-height:42px;max-width:100%;padding:3px 11px;text-align:left;font-size:14px;font-weight:600;line-height:1.2;border:1px solid var(--wb-edge);border-radius:var(--wb-r)}
 .wb .pon-chips [aria-pressed="true"]{border-color:var(--wb-key);background:var(--wb-soft)}
@@ -251,8 +260,11 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
   .pon-col:first-child{display:grid;grid-template-columns:minmax(200px,2fr) minmax(0,3fr);border-bottom:1px solid var(--wb-line)}
   .pon-col>div{padding-block:11px}
   .pon-col:first-child>.pon-sell{border-top:0;border-left:1px solid var(--wb-line)}
-  .pon-col:first-child{grid-template-rows:auto 1fr}
-  .pon-col:first-child>.pon-sell{grid-area:1/2/3/3}
+  .pon-col:first-child{grid-template-rows:auto auto 1fr}
+  .pon-col:first-child>#pon-warn{grid-area:1/1/2/3;border-bottom:1px solid var(--wb-line)}
+  .pon-col:first-child>.pon-prod{grid-area:2/1/3/2;border-top:0}
+  .pon-col:first-child>.pon-rec{grid-area:3/1/4/2}
+  .pon-col:first-child>.pon-sell{grid-area:2/2/4/3}
   .pon-col:last-child{grid-area:1/2/3/3;border-left:1px solid var(--wb-line)}
   .pon-act .key{min-height:46px;font-size:16px}
   .pon-col:last-child{position:sticky;top:calc(var(--wb-top) + var(--wb-head));align-self:start;display:flex;flex-direction:column;height:calc(100dvh - var(--wb-top) - var(--wb-head));overflow-y:auto}
@@ -286,13 +298,16 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
   #pon-pic{height:68px}#pon-w-prod{grid-template-columns:56px minmax(0,1fr)}
   .pon-sell .wb-dl{grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:1px 10px;margin:4px 0 2px!important;font-size:13px}
   .pon-sell .pon-zt{margin:4px 0}.pon-sell .pon-zt :is(th,td){padding-block:1px}
-  .pon-rec .z{display:none}   /* the sizes of the last PO are a row of the table below */
+  .pon-rec .z,.pon-rec .wb-mute{display:none}   /* the sizes of the last PO are a row of the table below */
+  .pon-col:first-child>.pon-sell{max-height:188px;overflow-y:auto}
+  .pon-nosize{margin-top:2px}.wb .pon-nosize .wb-link{min-height:22px}
+  .pon-sizes>.h1{min-height:24px}.wb .pon-sizes>input{min-height:34px}.pon-sizes>.pc{min-height:34px}.pon-sizes>*{padding-block:1px}
   .wb .pon-tabs button{min-height:38px}
   #pon-p-qty{padding-block:7px}
   #pon-w-qty{display:flex;flex-direction:column;margin-top:7px}
   #pon-w-qty .pon-tot{order:1;margin:7px 0 0}#pon-sizes{order:2;margin-top:6px}#pon-e-qty{order:3}#pon-zn{order:4}
 }}
-@media(max-height:700px){@container wb (min-width:740px){#pon-pic{height:52px}.pon-col:first-child>.pon-sell{max-height:148px;overflow-y:auto}.pon-rec{max-height:80px;overflow-y:auto}}}
+@media(max-height:700px){@container wb (min-width:740px){#pon-pic{height:52px}.pon-col:first-child>.pon-sell{max-height:120px}.pon-rec{max-height:56px;overflow-y:auto}}}
 @media(min-width:1700px){
   .wb{--wb-size:17px}
   .pon-page{--wb-h:44px;--wb-head:76px}
