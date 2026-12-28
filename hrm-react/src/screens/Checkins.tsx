@@ -46,7 +46,7 @@ export function Checkins() {
       if (staff) {
         const b: DayBundle = await att.loadDay(day)
         if (b.unread) throw new Error('unread')
-        setRows(b.punchLog.map((p) => ({ time: p.time || '', name: p.empName, type: String(p.type || '').toUpperCase(), id: p.key, k40: p.k40 })))
+        setRows(b.punchLog.map((p) => ({ time: p.time || '', name: p.empName, type: String(p.type || '').toUpperCase(), id: p.k40 + ":" + p.key, k40: p.k40 })))
       } else {
         const me = att.people[0]
         setRows((await att.ownDay(day)).map((p) => ({ time: p.time || '', name: me?.name || '', type: String(p.type || '').toUpperCase(), id: p.key, k40: String(me?.k40UserId || '') })))
