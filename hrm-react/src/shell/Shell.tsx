@@ -13,6 +13,7 @@ import { useStore, useStoreState, useVue } from '~/bridge'
 import { ROUTES, HOME_PATH } from '~/routes'
 import { NavIcon } from './NavIcon'
 import { session } from './session'
+import { Toaster } from '~/ui/toast'
 
 const navIdForPath = (path: string): string | undefined => {
   const hit = ROUTES.find((r) => r.path === path) ?? ROUTES.find((r) => r.path.includes(':') && path.startsWith(r.path.split(':')[0]))
@@ -92,6 +93,7 @@ export function Shell() {
         <span className="hidden text-muted-foreground md:inline">/</span>
         <h1 className="hidden truncate text-sm md:block">{title}</h1>
         <div className="ml-auto flex items-center gap-2">
+          <div id="page-actions" className="hidden items-center gap-2 md:flex empty:hidden" />
           {isDev ? <Badge variant="outline">Simulated</Badge> : null}
           <Button variant="ghost" size="icon" aria-label={theme === 'dark' ? 'Switch to light' : 'Switch to dark'} onClick={() => themeStore.toggle()}>
             {theme === 'dark' ? <Sun /> : <Moon />}
@@ -134,6 +136,7 @@ export function Shell() {
           <h1 className="mb-4 text-lg font-semibold md:hidden">{title}</h1>
           <Outlet />
         </main>
+        <Toaster />
       </div>
     </div>
   )
