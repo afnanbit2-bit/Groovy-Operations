@@ -310,11 +310,12 @@ module.exports=async function(){
     s.eq('QC cannot close while pieces are out',V.vgpQcWhy(po,[V1()],null),'GP-1: 120 pieces are still at Aqib Sublimation. Record their return, or close the gate pass short, first.');
     s.eq('QC receives only what is not at a vendor',J([V.vgpQcWhy(po,[V1()],1,0),V.vgpQcWhy(po,[V1({returnedQty:20})],20,0),V.vgpQcWhy(po,[V1({returnedQty:20})],5,16)]),J(['GP-1: 120 pieces are still at Aqib Sublimation. No more pieces can be received now.','','GP-1: 100 pieces are still at Aqib Sublimation. Only 4 more pieces can be received now.']));
     s.eq('all back, closed short, or an old-style PO: QC is free',J([V.vgpQcWhy(po,[V1({returnedQty:120,expectReturn:false})],null),V.vgpQcWhy(po,[short()],null),V.vgpQcWhy({id:'PO-120',cutQty:{S:120}},[V1()],null)]),'["","",""]');
-    const a=loadApp({files:['js/vendor-pass.js'],currentPage:'x'}),ask=async(po,how)=>{a.run("globalThis.__q=[];db={};collection=(d,c)=>c;where=(...w)=>w;limit=n=>['limit',n];query=(...x)=>x;getDocs=async q=>{__q.push(q);"+how+"}");return a.run('vgpQcBlock('+J(po)+',null)');};
-    const none=await ask(po,"return{docs:[],metadata:{fromCache:false}}");
-    s.eq('one bounded read on the PO number',J([none,a.run('__q')]),J(['',[['gatepasses',['poId','==','PO-120'],['limit',50]]]]));
-    s.ok('no answer, or only this device\'s copy: refused, and it says that it could not check',(await ask(po,"throw new Error('x')")).startsWith('Could not check the gate passes of PO-120')&&(await ask(po,"return{docs:[],metadata:{fromCache:true}}")).startsWith('Could not check'));
-    s.eq('an old-style PO is not even read',J([await ask({id:'PO-9'},"throw new Error('x')"),a.run('__q.length')]),'["",0]');
+    const a=loadApp({files:['js/vendor-pass.js'],currentPage:'x'}),ask=async(cache)=>{a.run("globalThis.__r=[];db={};collection=(d,c)=>c;where=(...w)=>w;query=(...x)=>x;doc=(d,c,i)=>c+'/'+i;getDocs=async q=>{__r.push(q);return{docs:[{id:'GP-1',data:()=>({old:1})}],metadata:{fromCache:"+cache+"}};}");
+      return a.run("vgpTxPasses({get:async r=>{__r.push(r);return{data:()=>({id:'GP-1',now:1})};}},'PO-120').catch(e=>e.message)");};
+    s.eq('inside the transaction: the counter first, then the passes of the PO, each as it is now',J([await ask(false),a.run('__r')]),J([[{id:'GP-1',now:1}],['counters/main',['gatepasses',['poId','==','PO-120']],'gatepasses/GP-1']]));
+    s.eq('only this device\'s copy: refused, and it says why',await ask(true),'No connection, so the gate passes of PO-120 could not be checked. Nothing was saved.');
+    a.run("allPasses=[{id:'GP-1',poId:'PO-120',gpType:'garments',gpReason:'process',closedShort:true,expectReturn:false,totalUnits:120,returnedQty:117}]");
+    s.eq('lost, by the passes in memory; an old-style PO has none',J([a.run("vgpLost({id:'PO-120',flow:2})"),a.run("vgpLost({id:'PO-120'})")]),'[3,0]');
   }
 
   s.section('the PO number as a barcode on the vendor pass');

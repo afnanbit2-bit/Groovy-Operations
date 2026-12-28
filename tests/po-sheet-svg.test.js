@@ -39,5 +39,14 @@ module.exports=async function(){
     s.ok('one file: the PO, then each pass',ok===true&&['PO-7','GP-1','GP-2'].map(x=>all.findIndex(t=>t.includes(x))).every((x,i,l)=>x>=0&&(!i||x>l[i-1])),J(all));
     s.ok('each paper counts its own pages',J(all.filter(t=>/^Page /.test(t)))===J(['Page 1 of 2','Page 2 of 2','Page 1 of 1','Page 1 of 1']),J(all.filter(t=>/^Page /.test(t))));
   }
+  s.section('"Print all" gives the one-page final PO');
+  {
+    const src=fs.readFileSync(path.join(ROOT,'js/po-sheet.js'),'utf8'),b=harness.loadApp({files:['js/po-sheet.js'],currentPage:'x'}),got=[];
+    b.ctx.window.printPapers=async o=>{got.push(...await o.items());return true;};
+    b.run("poPrintReadBundles=async()=>({ok:true,list:[]});_poPdfData=()=>({documentNumber:'PO-7'});poPrintFinalNow=(po,rb)=>({id:po.id,from:rb});gpxPdfExtras=()=>({barcodeText:'PO-7'});_gpPdfType=()=>'garments';poPrintRecord=async()=>'';showToast=()=>{};");
+    await b.run("povPrintAll({id:'PO-7',cutQty:{S:5}},[{pass:{id:'GP-1'}},{job:{kind:'printing'},pass:{id:'GP-2'}},{job:{kind:'embroidery'}}])");
+    s.eq('the final sheet, then the vendor pass, then the fabric pass',J(got.map(x=>[x.type,x.data.final&&x.data.final.id||'',x.data.id||'',x.data.barcodeText||''])),J([['po','PO-7','',''],['gate-pass','','GP-2','PO-7'],['gate-pass','','GP-1','PO-7']]));
+    s.ok('nothing of the old print is asked for',!/poPrintOutside|poPrintFlow2Extras/.test(src));
+  }
   return s;
 };

@@ -166,7 +166,9 @@ async function suiteBody(mut){
     K('the pieces that came back can be received',m.lots().length===1&&m.lots()[0].total===15);
     await m.press('Close PO short');m.setIn('qcd-dlg-reason','the vendor lost them');m.setIn('qcd-dlg-cause','other');
     m.click(m.byId('qcd-dlg-go'));await sleep(120);
-    K('closing is refused while the pass is open',/GP-1286: 55 pieces are still at Aqib Sublimation\. Record their return, or close the gate pass short, first/.test(m.txt())&&m.recon().phase!=='closed'); });
+    K('closing is refused while the pass is open',/GP-1286: 55 pieces are still at Aqib Sublimation\. Record their return, or close the gate pass short, first/.test(m.txt())&&m.recon().phase!=='closed');
+    P({returnedQty:67,expectReturn:false,closedShort:true});m.ctx.allPasses=[m.fk.store['gatepasses/GP-1286']];await m.open();
+    K('pieces lost at the vendor: cut, lost and expected each have a row, and the count is out of what is expected',/Cut\s*70 pcs\s*Lost at a vendor\s*3 pcs\s*Expected\s*67 pcs/.test(m.txt())&&/15 of 67 received/.test(m.txt())); });
   /* 3. receiving */
   await SEC('section 3 (line 161)',async()=>{ const m=boot({mut});
     await m.open();

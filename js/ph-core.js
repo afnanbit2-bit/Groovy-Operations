@@ -1558,8 +1558,11 @@ function phQcVerdict(cut,recv,opts){
     _phQcSet(out.sizes,k,row);out.order.push(k);
     if(row.state!=='exact'&&row.state!=='within')out.flagged.push({size:k,state:row.state});
   });
-  const tAllow=totalBasis?phQcTolerance(c.total,pct).pieces:phQcAllowance(c.total,pct);
-  out.total={cut:c.total,recv:r.total,diff:r.total-c.total,allow:tAllow,state:_phQcState(c.total,r.total,tAllow,overAllowed)};
+  // total basis only: pieces confirmed lost at an outside vendor (o.lost, a gate pass closed short) are not expected any more; the cut itself never changes
+  const lost=totalBasis&&Number.isInteger(o.lost)&&o.lost>0?Math.min(o.lost,c.total):0,want=c.total-lost;
+  const tAllow=totalBasis?phQcTolerance(want,pct).pieces:phQcAllowance(c.total,pct);
+  out.total={cut:want,recv:r.total,diff:r.total-want,allow:tAllow,state:_phQcState(want,r.total,tAllow,overAllowed)};
+  if(lost)out.total.lost=lost;
   // total basis: the PO is judged on its total alone; the sizes above stay in `sizes` and `flagged` (information, never the verdict)
   out.state=totalBasis?out.total.state:_phQcWorst(out.order.map(function(k){return out.sizes[k].state;}).concat([out.total.state]));
   if(totalBasis){out.tolBasis='total';out.tolPct=pct;}
@@ -1696,7 +1699,7 @@ function phQcReconcile(po,recon,lots,opts){
   // A flow:2 PO with NO recon yet is previewed on the total (that is what its first lot will create).
   const basis=o.tolBasis==='total'||o.tolBasis==='size'?o.tolBasis:(rc?(rc.tolBasis==='total'?'total':'size'):(po.flow===2?'total':'size'));
   const bpct=o.tolPct!==undefined?o.tolPct:(rc&&typeof rc.tolPct==='number'?rc.tolPct:undefined);
-  const verdict=phQcVerdict(exp.sizes,recv.sizes,{model:model,overAllowed:o.overAllowed,tolPct:bpct,tolBasis:basis});
+  const verdict=phQcVerdict(exp.sizes,recv.sizes,{model:model,overAllowed:o.overAllowed,tolPct:bpct,tolBasis:basis,lost:o.lost});
   if(!verdict.ok)return fail(verdict.why,Object.assign(base,{issues:verdict.issues,recv:recv,cut:exp}));
   let phase;
   if(status==='closed')phase='closed';

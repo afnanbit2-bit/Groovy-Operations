@@ -45,6 +45,7 @@ function mk(user,srcOf){
   vm.runInContext(srcOf('ph-ui'),ctx,{filename:'ph-ui.js'});
   const before=a.run('JSON.stringify(PH_TABS.map(t=>String(t.render).length))');
   const renders0=a.run('PH_TABS.map(t=>t.render)');
+  vm.runInContext(read('js/vendor-pass.js'),ctx,{filename:'vendor-pass.js'});
   vm.runInContext(read('js/qc-shared.js'),ctx,{filename:'qc-shared.js'});   // the QC code Afloat shares with the QC Department (before ph-mod-afloat.js, as in index.html)
   vm.runInContext(read('js/qc-confirms.js'),ctx,{filename:'qc-confirms.js'});
   for(const n of MODS)vm.runInContext(srcOf(n),ctx,{filename:n+'.js'});

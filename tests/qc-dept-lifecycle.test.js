@@ -20,7 +20,7 @@ const {suite}=harness;
 const ROOT=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=JSON.stringify;
-const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js'];
+const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/vendor-pass.js'];
 const T0=Date.UTC(2026,11,16,6,0,0);
 const P='PO-366';
 const PEOPLE={faizan:{u:'faizan',name:'Faizan'},afnan:{u:'afnan',name:'Afnan'},ammar:{u:'ammar',name:'Ammar'},mustafa:{u:'mustafa',name:'Mustafa'},
@@ -99,6 +99,16 @@ async function checks(mut){
   K('phQcTolerance: under 40 units no tolerance at all (0, 1, 25, 39 are exact)',T.filter(t=>t[0]<40).every(t=>tol(t[0]).pieces===0&&tol(t[0]).exact===true));
   K('phQcTolerance: 40 and up is 2 % of the total, nearest piece, half up (40->1, 49->1, 50->1, 70->1, 74->1, 75->2, 100->2, 124->2, 125->3, 200->4)',T.filter(t=>t[0]>=40).every(t=>tol(t[0]).pieces===t[1]&&tol(t[0]).exact===false));
   K('phQcTolerance: junk (text, a fraction, negative, nothing) is exact, never a throw',[null,undefined,'x',-5,1.5,NaN].every(v=>{const r=base.run('phQcTolerance('+J(v===undefined?null:v)+')');return r.pieces===0&&r.exact===true;}));
+  // ── pieces at an outside vendor (js/vendor-pass.js), judged on the server's passes ──
+  { const m=mk({mut}),gp=x=>{m.store['gatepasses/GP-7']=Object.assign({id:'GP-7',poId:P,gpType:'garments',gpReason:'process',purpose:'Sublimation',dest:'Aqib',expectReturn:true,totalUnits:100,returnedQty:90},x);};
+    seed(m);gp();
+    const over=await add(m,'faizan',{S:50,M:41},0),r=await add(m,'faizan',{S:50,M:40},0),held=await close(m,'faizan',1);
+    K('vendor: 91 of the 90 that are back is refused and nothing is saved; 90 is received; the close is refused while 10 are out',!over.ok&&over.code==='at_vendor'&&/Only 90 more pieces/.test(over.error)&&r.ok&&r.rev===1&&!held.ok&&held.code==='at_vendor'&&/GP-7: 10 pieces are still at Aqib/.test(held.error));
+    gp({expectReturn:false,closedShort:true});
+    const c=await close(m,'faizan',1),v=c.ok&&c.recon.closeVerdict;
+    K('vendor: 10 confirmed lost there, 90 received: an exact close by QC, expected 90, lost 10 kept in the verdict, the cut stays 100',c.ok&&c.action==='close'&&v.state==='exact'&&v.total.cut===90&&v.total.lost===10&&c.recon.cutLock.total===100);
+    const o=mk({mut});o.store['pos/'+P]=f2({flow:undefined});delete o.store['pos/'+P].flow;o.store['gatepasses/GP-7']=Object.assign({},m.store['gatepasses/GP-7'],{expectReturn:true,closedShort:false});
+    K('vendor: an old-style PO never looks at the passes',(await add(o,'faizan',{S:50,M:50},0)).ok&&!o.log.queries.includes('gatepasses')); }
   // ── pure: the stage self-heal ──
   const stg=po=>base.run('phStageOf('+J(po)+')');
   K('phStageOf: a LIVE flow:2 PO still at bundling reads as qc (PO-366\'s shape)',stg(f2({currentStage:'bundling'}))==='qc');

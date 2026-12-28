@@ -3375,7 +3375,7 @@ function _pdsHead(doc, d) {
   // number and barcode
   _setFont(doc, B, 'normal', 11, PRINT_COLORS.greyAccent); doc.text(_psClipLine(doc, 'Production order, printed ' + d.printed + (d.by ? ' by ' + _psLatin(d.by, 40) : ''), W - 250), L, y + 22);   // clear of the widest barcode (230)
   _setFont(doc, PRINT_FONTS.display, 'bold', 38, K); doc.text(String(d.id || ''), L, y + 58);
-  const vx = L + doc.getTextWidth(String(d.id || '')) + 12; _setFont(doc, B, 'bold', 16, K); doc.text('Version ' + d.version, vx, y + 58);
+  if (d.version) { const vx = L + doc.getTextWidth(String(d.id || '')) + 12; _setFont(doc, B, 'bold', 16, K); doc.text('Version ' + d.version, vx, y + 58); }   // the final sheet has none
   const bars = Array.isArray(d.barcode) ? d.barcode : null;
   if (bars) {
     const X = Math.min(1.7, 230 / bars.length), bx = R - bars.length * X;
@@ -3539,7 +3539,6 @@ function _renderPoFinal(doc, d, data) {
   }
   _setFont(doc, B, 'normal', 11, K);
   if (d.issuedBy) doc.text('Issued by ' + _psLatin(d.issuedBy, 40), L, end + 17);
-  doc.text('Printed ' + d.printed + (d.by ? ' by ' + _psLatin(d.by, 40) : ''), R, end + 17, { align: 'right' });
 }
 
 /* ── Custom page size ──────────────────────────────────────────────────────

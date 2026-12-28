@@ -185,5 +185,5 @@ Goal: the QC Department can do everything Production Ops > Afloat POs does, so `
 
 ## Pieces at an outside vendor (27 Dec 2026)
 
-- Receive and close ask `vgpQcBlock` (js/vendor-pass.js) first; see docs/claude/gate-pass.md, "Gate pass for an outside vendor". The check is in js/qc-dept.js, not inside the write transaction. New-style POs only.
-- The expected count is still the cut: pieces confirmed lost (`vgpOutside().lost`) do not lower it yet. That belongs in `phQcVerdict` / `phQcReconcile`; `cutLock` must stay the real cut.
+- Receive and close look at the passes on the server INSIDE their transaction (`vgpTxPasses`, js/vendor-pass.js, called from `phQcAddLot` / `phQcClose`): refused with code `at_vendor` while the pieces are out; see docs/claude/gate-pass.md, "Gate pass for an outside vendor". The number counter is read too, so a pass made meanwhile runs the transaction again. New-style POs only.
+- Pieces confirmed lost at a vendor (pass closed short, `vgpOutside().lost`) lower the expected count of a new-style PO: option `lost` of `phQcReconcile` / `phQcVerdict`, kept as `closeVerdict.total.lost`. `cutLock` stays the real cut.

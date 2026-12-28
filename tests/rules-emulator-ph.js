@@ -76,7 +76,7 @@ async function t(name,fn){
   // realm), so every payload is passed through a realm-neutral clone on its way to the SDK.
   const clone=x=>x===undefined?x:JSON.parse(JSON.stringify(x));
   const wrapTx=tx=>{const w={get:r=>tx.get(r),set:(r,d,o)=>{o===undefined?tx.set(r,clone(d)):tx.set(r,clone(d),o);return w;},update:(r,d)=>{tx.update(r,clone(d));return w;},delete:r=>{tx.delete(r);return w;}};return w;};
-  const app=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js'],globals:{
+  const app=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/vendor-pass.js'],globals:{
     doc,collection,query,orderBy,limit,where,getDoc,getDocs,deleteDoc,writeBatch,
     setDoc:(r,d,o)=>o===undefined?setDoc(r,clone(d)):setDoc(r,clone(d),o),
     updateDoc:(r,d)=>updateDoc(r,clone(d)),

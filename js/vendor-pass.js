@@ -68,14 +68,15 @@ function vgpQcWhy(po,passes,add,recv){
   const cut=Object.values(po.cutQty||{}).reduce((a,v)=>a+(Number(v)||0),0),free=Math.max(0,cut-o.out-o.lost-recv);
   return add<=free?'':`${vgpOutText(o)} ${free?'Only '+free+(free===1?' more piece':' more pieces')+' can be received now.':'No more pieces can be received now.'}`;
 }
-/* The same, judged on the server's passes. An answer in words when they cannot be read. */
-async function vgpQcBlock(po,add,recv){
-  if(po.flow!==2)return'';
-  try{
-    const s=await getDocs(query(collection(db,'gatepasses'),where('poId','==',po.id),limit(50)));
-    if(s.metadata&&s.metadata.fromCache)throw new Error('offline');
-    return vgpQcWhy(po,s.docs.map(d=>d.data()),add,recv);
-  }catch(e){return`Could not check the gate passes of ${po.id}, so it is not known if pieces are still at a vendor. Check the connection and try again.`;}
+// Pieces of a new-style PO confirmed lost at its vendors, by the passes in memory: QC does not expect them any more.
+const vgpLost=po=>po&&po.flow===2?vgpOutside(po,typeof allPasses==='undefined'?[]:allPasses).lost:0;
+/* Every gate pass of a PO as the server has it, read inside a transaction. The number counter is read first: every new pass moves it, so a pass made meanwhile runs the transaction again and is seen. */
+async function vgpTxPasses(tx,poId){
+  await tx.get(doc(db,'counters','main'));
+  const s=await getDocs(query(collection(db,'gatepasses'),where('poId','==',poId))),all=[];
+  if(s.metadata&&s.metadata.fromCache)throw Object.assign(new Error(`No connection, so the gate passes of ${poId} could not be checked. Nothing was saved.`),{vgp:true});
+  for(const d of s.docs){const x=(await tx.get(doc(db,'gatepasses',d.id))).data();if(x)all.push(x);}
+  return all;
 }
 const _vgpSent=l=>l.reduce((a,p)=>a+(Number(p.totalUnits)||0),0),_vgpBack=l=>l.reduce((a,p)=>a+Math.min(Number(p.returnedQty)||0,Number(p.totalUnits)||0),0);
 // {size:{units,bundles}} added up over the sizes of some passes.
@@ -214,9 +215,7 @@ async function vgpMake(poId,job,q,tries){
       const po=(await tx.get(doc(db,'pos',poId))).data();
       if(!po)stop('The PO of this pass was not found.');
       if(!vgpCanMake(po,job.kind))stop('Only Afnan, Ammar, Mustafa and QC can make this gate pass.');
-      const s=await getDocs(query(collection(db,'gatepasses'),where('poId','==',poId))),all=[];
-      if(s.metadata&&s.metadata.fromCache)stop('No connection.');
-      for(const d of s.docs){const x=(await tx.get(doc(db,'gatepasses',d.id))).data();if(x)all.push(x);}
+      const all=await vgpTxPasses(tx,poId);
       if(saved(all))stop('It is made already.');   // by an earlier press of this form: found again below
       const a=vgpDue(po,job.kind,all);
       if(!a||a.job.vendor!==job.vendor){const was=vgpPassesOf(po,job.kind,all).pop();stop(was&&!a?`${was.id} is already made for ${was.dest}.`:'This pass or its PO was changed a moment ago. Reload the page.');}

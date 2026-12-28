@@ -524,14 +524,24 @@ async function _poeAfterLive(poId,rev,pass,cut,who,vendorPass){
   }
   return notes;
 }
+/* May these be the same colour? No only when both name colours we know and none of them is close: "Jet Black" is Black, "Navy" is a Blue, "Raw White" is not "Caramel Brown". */
+const POE_TINT_NEAR=['NVY BLU','ROY BLU','SKY BLU','TEL BLU','TEL GRN','MOC BRN','MOC BEG','BEG WHT','RED MRN','YEL GLD'];
+function poeTintSame(a,b){
+  const of=function(t){
+    t=String(t||'').trim();const l=FABRIC_COLOR_MAP.filter(function(m){return m[0].test(t);}).map(function(m){return m[1];});
+    if(/black/i.test(t))l.push('BLK');if(/white|ecru/i.test(t))l.push('WHT');if(/charcoal/i.test(t))l.push('GRY','BLK');if(/caramel/i.test(t))l.push('BRN');
+    return l.filter(function(c){return c!=='BLU'||!l.some(function(x){return/NVY|ROY|SKY/.test(x);});});   // "Navy Blue" is navy, not any blue
+  },x=of(a),y=of(b);
+  return!x.length||!y.length||x.some(function(p){return y.some(function(q){return p===q||POE_TINT_NEAR.indexOf(p+' '+q)>=0||POE_TINT_NEAR.indexOf(q+' '+p)>=0;});});
+}
 /* The words on a roll that is not the fabric (or not the colour) the PO asks for: 'fabric', 'colour' or ''. A warning only. Rib is a trim of any PO, and what is not written is never a warning. */
 function poeRollOdd(po,b){
   const known=function(map,t){const m=map.find(function(x){return x[0].test(String(t||'').trim());});return m?m[1]:'';},gsm=function(t){const m=/(\d{2,3})\s*gsm/i.exec(t);return m?Number(m[1]):0;};
   if(!b||typeof FABRIC_TYPE_MAP==='undefined'||/rib/i.test(b.fabType))return'';
-  const want=[[po.fabric,po.colour],po.fabric2?[po.fabric2.type,po.fabric2.colour||po.colour]:null].filter(function(w){return w&&w[0];}),have=known(FABRIC_TYPE_MAP,b.fabType),tint=known(FABRIC_COLOR_MAP,b.color);
+  const want=[[po.fabric,po.colour],po.fabric2?[po.fabric2.type,po.fabric2.colour||po.colour]:null].filter(function(w){return w&&w[0];}),have=known(FABRIC_TYPE_MAP,b.fabType),dyed=po.work&&po.work.dye&&!po.finishedColour;
   const same=want.filter(function(w){const k=known(FABRIC_TYPE_MAP,w[0]),g=gsm(w[0]);return(!k||!have||k===have)&&(!g||!b.gsm||Math.abs(g-b.gsm)<=g*0.1);});
   if(want.length&&!same.length)return'fabric';
-  return same.length&&!same.some(function(w){const c=known(FABRIC_COLOR_MAP,w[1]);return!c||!tint||c===tint;})?'colour':'';
+  return same.length&&!dyed&&!same.some(function(w){return poeTintSame(w[1],b.color);})?'colour':'';
 }
 /** Kashif asks for a cut variance: a bell row to each manager (the manager approves on the PO page, the existing override). Never throws. */
 async function poeRequestVariance(poId,o){

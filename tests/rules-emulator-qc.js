@@ -78,7 +78,7 @@ async function main(){
   async function scenario(actor,fn,total){
     const fk=mkFake();seedPo(fk,total||70);
     [['329','M',15],['330','M',19],['331','L',18],['332','L',18]].forEach(b=>{fk.store['bundles/B'+b[0]]={bundleId:'B'+b[0],bundleNumber:+b[0],poId:PO,size:b[1],units:b[2]};});
-    const app=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js'],session:{uid:actor.uid,u:actor.u,name:actor.name,email:actor.email,role:'owner'},globals:Object.assign({},fk.api,{navigator:{onLine:true},auth:{currentUser:null},console:{warn(){},log(){},error(){}}})});
+    const app=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/vendor-pass.js'],session:{uid:actor.uid,u:actor.u,name:actor.name,email:actor.email,role:'owner'},globals:Object.assign({},fk.api,{navigator:{onLine:true},auth:{currentUser:null},console:{warn(){},log(){},error(){}}})});
     const call=async e=>{app.ctx.session={uid:actor.uid,u:actor.u,name:actor.name,email:actor.email,role:'owner'};return app.run('(async()=>{return await '+e+';})()');};
     const bad=await fn(call,fk);
     return{fk,commits:fk.commits,bad};

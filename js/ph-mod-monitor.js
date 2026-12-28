@@ -522,7 +522,7 @@ function phmQcBuild(inp){
       if(!key)return;
       const rc=rcBy[key]||null;
       if(st==='completed'&&!rc)return;                       // the classic flow completed it and QC never reconciled it: not this card's business
-      const rec=phQcReconcile(p,rc,lotsBy[key]||[],{reconRead:true});
+      const rec=phQcReconcile(p,rc,lotsBy[key]||[],{reconRead:true,lost:vgpLost(p)});
       if(!rec.ok){Q.notJudged.push(Object.assign(_phmRow(epOf(p,id),'Not judged: '+phStr(rec.why)),{key:key}));return;}
       const group=phQcGroup({stage:st,phase:rec.phase});
       if(group===null)return;

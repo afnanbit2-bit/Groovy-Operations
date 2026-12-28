@@ -100,6 +100,7 @@ function load(src,opts){
   ['core','data','write'].forEach(k=>{vm.runInContext(src[k],ctx,{filename:FILES[k]});});
   // test-only: these suites use legacy-shaped POs (see tests/ph-monitor-all.js); the rule itself is held by ph-monitor-new-only
   vm.runInContext("phIsMonitored=function(po){return true;};",ctx);
+  vm.runInContext(read('js/vendor-pass.js'),ctx,{filename:'vendor-pass.js'});
   ['ui','health','cutting','monitor','admin'].forEach(k=>{vm.runInContext(src[k],ctx,{filename:FILES[k]});});
   const T={a,ctx,dom,fk,R:c=>a.run(c),panel:()=>dom.find('ph-panel'),text:n=>n?n.textContent:'',
     card:id=>dom.all(dom.body,n=>n.getAttribute('data-po')===id)[0]||null,

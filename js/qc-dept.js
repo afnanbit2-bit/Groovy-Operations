@@ -591,7 +591,7 @@ function _qcdDetailData(id){
   const recon=typeof phQcReconOf==='function'?phQcReconOf(id):null;
   const lots=typeof phQcLotsOf==='function'?phQcLotsOf(id):null;
   if(!Array.isArray(lots))return{loading:true};
-  const rec=typeof phQcReconcile==='function'?phQcReconcile(po,recon,lots):{ok:false,why:'the QC core did not load'};
+  const rec=typeof phQcReconcile==='function'?phQcReconcile(po,recon,lots,{lost:vgpLost(po)}):{ok:false,why:'the QC core did not load'};
   return{po:po,recon:recon,lots:lots,rc:rec,bundles:_qcdBundlesState(id)};
 }
 
@@ -695,6 +695,11 @@ function _qcdBundleCard(d){
   if(t.unknown.length)card.appendChild(_qcdEl('div','qcd-note','Receipts name bundle'+(t.unknown.length===1?'':'s')+' not on this PO: '+t.unknown.map(function(x){return'#'+x;}).join(', ')+'.'));
   return card;
 }
+// What QC expects: the PO total, or the cut less the pieces lost at a vendor (js/vendor-pass.js).
+function _qcdTotalRows(rc,m){
+  const lost=rc.verdict&&rc.verdict.total.lost||0;
+  return lost?[['Cut',m.total+lost+' pcs'],['Lost at a vendor',lost+(lost===1?' pc':' pcs')],['Expected',m.total+' pcs']]:[['PO total',m.total+' pcs']];
+}
 function _qcdTotalCard(d){
   const card=_qcdEl('div','qcd-card qcd-tot');
   const rc=d.rc,a=qcdAccess(),u=_qcdUser();
@@ -705,7 +710,7 @@ function _qcdTotalCard(d){
   const bar=_qcdEl('div','qcd-bar');const fill=_qcdEl('i');fill.style.width=Math.min(100,m.total>0?Math.floor(m.recv*100/m.total):0)+'%';bar.appendChild(fill);card.appendChild(bar);
   const box=_qcdEl('div','qcd-mathbox');
   const row=function(l,v){const r=_qcdEl('div','qcd-mrow');r.appendChild(_qcdEl('span','',l));r.appendChild(_qcdEl('b','',v));box.appendChild(r);};
-  row('PO total',m.total+' pcs');
+  _qcdTotalRows(rc,m).forEach(function(r){row(r[0],r[1]);});
   row(m.tol.exact?'Tolerance (under 40 units: exact match)':'Tolerance ('+m.pct+'%)',m.tol.exact?'none':m.allow+(m.allow===1?' pc':' pcs'));
   row('Ready from',m.readyFrom+' pcs');
   card.appendChild(box);
@@ -902,10 +907,7 @@ async function qcdReceiveSave(btn){
   // QC M0: the lot id is fixed ONCE per open sheet (now + rand), so a double press or a retry after a dropped answer finds the same lot
   // ("already saved") instead of counting the pieces twice; the writer itself merges with a lot someone else saved meanwhile.
   if(!S.opNow){S.opNow=Date.now();S.opRand=Math.random().toString(36).slice(2,6).padEnd(4,'0');}
-  // pieces still at a vendor cannot be received; a retry of a lot that is already counted goes on to its "already saved" answer
-  const lid=phQcLotId(id,S.opNow,S.opRand),out=d.lots.some(function(l){return(l.id||l.fbKey)===lid;})?'':await vgpQcBlock(d.po,n,d.rc.ok&&d.rc.recv?d.rc.recv.total:0);
-  if(out)res={ok:false,code:'at_vendor',error:out};
-  else try{res=await phQcAddLot(id,input,{expectedRev:d.recon&&typeof d.recon.rev==='number'?d.recon.rev:0,now:S.opNow,rand:S.opRand});}catch(e){res={ok:false,error:String(e&&e.message||e)};}
+  try{res=await phQcAddLot(id,input,{expectedRev:d.recon&&typeof d.recon.rev==='number'?d.recon.rev:0,now:S.opNow,rand:S.opRand});}catch(e){res={ok:false,error:String(e&&e.message||e)};}
   delete _qcd.busy[key];
   if(res&&res.ok){
     _qcdUi.sheet=null;
@@ -952,7 +954,7 @@ function _qcdDlgEl(d){
     if(!m||plan.kind==='none'){dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id));dl.appendChild(_qcdEl('p','qcd-note',plan.why||'This PO cannot be closed now.'));acts.appendChild(cancel('Back'));dl.appendChild(acts);back.appendChild(dl);return back;}
     if(plan.kind==='ready'){
       dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id+' as Ready'));dl.appendChild(_qcdEl('div','qcd-d-sub',name));
-      const rows=[['PO total',m.total+' pcs']];
+      const rows=_qcdTotalRows(d.rc,m);
       if(m.tol.exact)rows.push(['Rule','under 40 units: exact match'],['Tolerance','0 pcs']);
       else rows.push([m.pct+'% of '+m.total,String(Math.round(m.total*m.pct)/100)],['Tolerance (rounded to nearest, half up)',m.allow+(m.allow===1?' pc':' pcs')]);
       rows.push(['Received',m.recv+' pcs'],[m.over>0?'Over':'Missing',(m.over>0?m.over:m.missing)+(Math.max(m.over,m.missing)===1?' pc':' pcs')]);
@@ -965,7 +967,7 @@ function _qcdDlgEl(d){
     }else if(plan.kind==='short'){
       const over=m.over>0;
       dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id+(over?' over':' short')));dl.appendChild(_qcdEl('div','qcd-d-sub',name));
-      const rows=[['PO total',m.total+' pcs']];
+      const rows=_qcdTotalRows(d.rc,m);
       rows.push(m.tol.exact?['Rule','under 40 units: exact match']:['Tolerance ('+m.pct+'%)',m.allow+(m.allow===1?' pc':' pcs')]);
       rows.push(['Received',m.recv+' pcs'],over?['Over by',m.over+' pcs'+(m.tol.exact?'':' (limit '+m.allow+')')]:['Short by',m.missing+' pcs'+(m.tol.exact?'':' (limit '+m.allow+')')]);
       dl.appendChild(math(rows));
@@ -981,7 +983,7 @@ function _qcdDlgEl(d){
       acts.appendChild(cancel());acts.appendChild(go(over?'Close over':'Close short',function(b){qcdCloseSave(b);}));dl.appendChild(acts);
     }else{
       dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id));dl.appendChild(_qcdEl('div','qcd-d-sub',name+' · '+m.total+' pcs'));
-      const rows=[['PO total',m.total+' pcs']];
+      const rows=_qcdTotalRows(d.rc,m);
       rows.push(m.tol.exact?['Rule','under 40 units: exact match']:['Tolerance ('+m.pct+'%)',m.allow+(m.allow===1?' pc':' pcs')]);
       const ov=m.over>0;
       rows.push(['Tolerance',(m.tol.exact?0:m.allow)+' pcs'],['Received',m.recv+' pcs'],ov?['Over by',m.over+(m.over===1?' pc':' pcs')]:['Missing',m.missing+(m.missing===1?' pc':' pcs')]);
@@ -1062,7 +1064,7 @@ async function qcdCloseSave(btn){
     o.reason=reason;o.cause=D.cause;
   }
   if(typeof phQcClose!=='function')return{ok:false,code:'missing',error:'The close writer did not load.'};
-  const res=await _qcdDlgRun(btn,async function(){const out=await vgpQcBlock(d.po,null);return out?{ok:false,code:'at_vendor',error:out}:phQcClose(id,o);});
+  const res=await _qcdDlgRun(btn,function(){return phQcClose(id,o);});
   if(res&&res.ok&&typeof showToast==='function')showToast(id+(res.action==='close'?' closed as Ready.':' closed short.'));
   return res;
 }

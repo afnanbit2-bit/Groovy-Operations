@@ -391,7 +391,7 @@ async function _phclFragment(o){
 async function _phDetailCardFragment(o){
   o=o||{};
   const vm=require('vm'),domkit=require('./ph-dom');
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'],currentPage:'dashboard',session:{uid:'u-umair',u:'umair',name:'Umair',role:'worker'},globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/vendor-pass.js'],currentPage:'dashboard',session:{uid:'u-umair',u:'umair',name:'Umair',role:'worker'},globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
   const dom=domkit.install(app.ctx);
   app.ctx.console={warn(){},log(){},error(){}};
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-ui.js'),'utf8'),app.ctx,{filename:'ph-ui.js'});
@@ -465,7 +465,7 @@ async function _phmFragment(o){
     DATA.po_qc_lots=[];
   }
   const rows=p=>(DATA[p]||[]).map(r=>({id:r.id,data:()=>Object.assign({},r)}));
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-i18n.js'],currentPage:'prod-ops',session:o.floor?{uid:'u-uzaib',u:'uzaib',name:'Uzaib',role:'viewer'}:{uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'},globals:{
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-i18n.js','js/vendor-pass.js'],currentPage:'prod-ops',session:o.floor?{uid:'u-uzaib',u:'uzaib',name:'Uzaib',role:'viewer'}:{uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'},globals:{
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
     collection:(db,...p)=>({path:p.join('/')}),doc:(db,...p)=>({path:p.join('/')}),query:c=>c,orderBy:()=>({}),limit:()=>({}),
     getDocs:async q=>{if(o.jobsFail&&q.path==='po_cut_jobs')throw bad();return{docs:rows(q.path),metadata:{fromCache:false}};},
@@ -508,7 +508,7 @@ async function _phAdminPanel(o){
   const S=Object.assign({},o.store||{});
   const keysUnder=pre=>Object.keys(S).filter(k=>k.indexOf(pre+'/')===0&&k.slice(pre.length+1).indexOf('/')===-1).sort();
   const U=o.user==='mustafa'?{uid:'u-mustafa',u:'mustafa',name:'Mustafa',role:'manager'}:{uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'};
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'],currentPage:'prod-ops',session:U,globals:Object.assign({
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/vendor-pass.js'],currentPage:'prod-ops',session:U,globals:Object.assign({
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
     navigator:{onLine:true},auth:{currentUser:{getIdToken:async()=>{}}},
     collection:(db,...p)=>({path:p.join('/')}),doc:(db,...p)=>({path:p.join('/')}),query:c=>c,orderBy:()=>({}),limit:()=>({}),
@@ -548,7 +548,7 @@ async function _phMarksFragment(o){
   S['po_marks/PO-111']={poId:'PO-111',rev:1,marks:{},noteCount:1,lastNote:'Only a comment',lastNoteBy:'Afnan',lastNoteAt:1};
   const U=o.floor?{uid:'u-uzaib',u:'uzaib',name:'Uzaib',role:'viewer'}:{uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'};
   const keysUnder=pre=>Object.keys(S).filter(k=>k.indexOf(pre+'/')===0&&k.slice(pre.length+1).indexOf('/')===-1).sort();
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'],currentPage:'prod-ops',session:U,globals:{
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/vendor-pass.js'],currentPage:'prod-ops',session:U,globals:{
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}},navigator:{onLine:true},auth:{currentUser:{getIdToken:async()=>{}}},
     collection:(db,...p)=>({path:p.join('/')}),doc:(db,...p)=>({path:p.join('/')}),query:c=>c,orderBy:()=>({}),limit:()=>({}),
     getDocs:async q=>({docs:keysUnder(q.path).map(k=>({id:k.split('/').pop(),data:()=>Object.assign({},S[k])})),metadata:{fromCache:false}}),
@@ -1302,7 +1302,7 @@ async function _qcdFragment(o){
   F.pos.find(p=>p.id==='PO-368').name='<img src=x onerror=alert(1)> Sand Linen Shirt';
   const st=fx.makeStore(F);
   const U={faizan:{uid:'u-f',u:'faizan',name:'Faizan',role:'packing'},haris:{uid:'u-h',u:'haris',name:'Haris',role:'worker'},afnan:{uid:'u-a',u:'afnan',name:'Afnan',role:'owner'}}[o.user||'faizan'];
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'],currentPage:'qc-dept',session:U,globals:Object.assign({},st.api,{
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/vendor-pass.js'],currentPage:'qc-dept',session:U,globals:Object.assign({},st.api,{
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}},history:{replaceState(){}},auth:{currentUser:{getIdToken:async()=>{}}},
     USER_DEFS:[{u:'faizan',name:'Faizan'},{u:'afnan',name:'Afnan'}],showToast(){}})});
   const dom=domkit.install(app.ctx);
@@ -1378,7 +1378,7 @@ async function _qcdRcvFragment(o){
   const api=Object.assign({},st.api);
   const g0=api.getDocs;
   api.getDocs=async q=>q.path==='bundles'?{docs:rows.map(r=>({id:r.fbKey,data:()=>JSON.parse(JSON.stringify(r))})),metadata:{fromCache:false}}:g0(q);
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/ph-i18n.js'],currentPage:'qc-dept',session:U,globals:Object.assign({},api,{
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/ph-i18n.js','js/vendor-pass.js'],currentPage:'qc-dept',session:U,globals:Object.assign({},api,{
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}},history:{replaceState(){}},location:{hash:'#qc/'+poId,pathname:'/',search:''},auth:{currentUser:{getIdToken:async()=>{}}},
     USER_DEFS:[{u:'faizan',name:'Faizan'},{u:'afnan',name:'Afnan'}],showToast(){}})});
   const dom=domkit.install(app.ctx);
@@ -1489,9 +1489,9 @@ function _gpnFragment(kind){
     const sizes=['XS','S','M','L','XL','2XL'].map(s=>({size:s,bundles:[20],bundleCount:1,units:20}));
     app.run('allPasses.push('+JSON.stringify(P('GP-120','Nisa Embroidery',9,{poId:'PO-130',purpose:'Embroidery',expectReturn:false,returnedQty:120,items:sizes}))+');allPOs=[{id:"PO-130",flow:2,jobs:[{kind:"embroidery",vendor:"Nisa Embroidery"},{kind:"sublimation",vendor:'+JSON.stringify(LONG)+'}]}]');
     const p='vgpNextHtml(allPasses.find(p=>p.id==="GP-120"))',offer=app.run(p);
-    app.run("_vgpF={id:'GP-120',job:null,q:{S:'25'},err:'Not saved: no connection.',busy:false}");
+    app.run("_vgpF={passId:'GP-120',job:null,q:{S:'25'},err:'Not saved: no connection.',busy:false}");
     html=[offer,app.run(p)].map(h=>'<div class="gpn-drawer" style="position:static;width:auto;max-height:none">'+h+'</div>').join('<div style="height:14px"></div>');
-    ['Make gate pass for','120 pieces came back','only 20 went out','vgp-q5'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the gate pass nav fragment ("vendor-next") lacks "'+x+'"');});
+    ['Make gate pass for','120 pieces came back','only 20 can go','vgp-q5'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the gate pass nav fragment ("vendor-next") lacks "'+x+'"');});
   }else if(kind==='form'){
     app.run("window.switchGPTab('outward')");
     const f=app.run('renderOutward()');

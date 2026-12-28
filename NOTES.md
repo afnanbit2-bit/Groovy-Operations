@@ -1521,3 +1521,23 @@
 ### Files touched
 - js/print-engine.js (`_renderPoDraft`; names and arguments as before), tests/po-new.test.js, tests/e2e/po-new.e2e.js (`sheet-full`, `sheet-full-sample`).
 - Checked: full run 40,617 pass; New PO walk (form) and test copy walk (238) pass; pages looked at. Not tried on paper.
+
+---
+
+# Joined round: vendor passes, one-page final PO, QC and vendor losses (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v554)
+
+## Decisions
+- `vendor-fixes-local` and gv9usw (6882ad5a) are merged. bx5iv3 and main were in already.
+- One final sheet for both ways to print: `poPrintFinalNow` (js/po-print.js) feeds `poPrintRun` and "Print all" (`povPrintAll`, js/po-sheet.js).
+- QC of a new-style PO expects the cut less the pieces lost at a vendor (a pass closed short). The cut itself never changes; `closeVerdict.total.lost` keeps the number.
+- "Pieces still at a vendor" is judged inside the QC transactions (`phQcAddLot`, `phQcClose`) on the server's passes. `vgpTxPasses` reads the number counter first, so a pass made meanwhile runs the transaction again. `vgpQcBlock` is gone.
+- Roll colour (`poeTintSame`, js/po-entry.js): warns only when both texts name a colour we know and none is close. Garment dye compares the colour before dyeing.
+
+## Gotchas
+- `_pdsHead` (js/print-engine.js) is shared by the draft and the final sheet; the final has no version.
+- Screens take the lost pieces from the passes in memory (`vgpLost`); the close takes them from the server.
+- Each `?v=` tag in index.html must be different from all others (tests/ph-integration.test.js).
+- tests/rules-emulator-ph.js has 3 failures from before this round (same on 371005ab).
+
+## Next
+- Owner: try it in the joined test copy, then decide on merging to main.

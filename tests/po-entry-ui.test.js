@@ -166,6 +166,10 @@ module.exports=async function(){
     s.eq('same fabric and colour: nothing',odd(P,{fabType:'Jersey',gsm:220,color:'Black'}),'');
     s.eq('another fabric',odd(P,{fabType:'Twill',gsm:300,color:'Black'}),'fabric');
     s.eq('another colour',odd(P,{fabType:'Jersey',gsm:220,color:'White'}),'colour');
+    const tint=(po,roll,more)=>odd(Object.assign({fabric:'Jersey 220gsm',colour:po},more),{fabType:'Jersey',gsm:220,color:roll});
+    s.eq('clearly another colour',[['Caramel Brown','Raw White'],['Black','Raw White'],['Washed Black','Navy'],['Navy Blue','Sky Blue'],['Black','Grey']].map(x=>tint(...x)).join(),'colour,colour,colour,colour,colour');
+    s.eq('the same colour in other words, or a word we do not know: nothing',[['Black','Jet Black'],['Jet Black','Washed Black'],['White','Raw White'],['Off White','Raw White'],['Navy','Navy Blue'],['Blue','Royal Blue'],['Caramel Brown','Mocha'],['Charcoal','Black'],['Charcoal','Dark Grey'],['Khaki','Black'],['','White']].map(x=>tint(...x)).join(''),'');
+    s.eq('garment dye: the colour before dyeing counts, and without one there is no warning',[tint('Raw White','Raw White',{finishedColour:'Caramel Brown',work:{dye:true}}),tint('Caramel Brown','Raw White',{work:{dye:true}}),tint('Raw White','Black',{finishedColour:'Black',work:{dye:true}})].join('|'),'||colour');
     s.eq('rib is a trim of any PO',odd(P,{fabType:'Rib 1x1',gsm:300,color:'White'}),'');
     s.eq('the second fabric counts',odd(Object.assign({fabric2:{type:'Twill 300gsm',colour:'Navy'}},P),{fabType:'Twill',gsm:300,color:'Navy'}),'');
     s.eq('a PO with no fabric written: no warning',odd({fabric:'',colour:''},{fabType:'Twill',gsm:300,color:'Navy'}),'');

@@ -110,6 +110,7 @@ module.exports=async function(){
   const d=await printPO(e,{id:'PO-366',final:Object.assign({},F,{barcode:bars})}),t=d.log.text.map(x=>x.t);
   s.ok('the old page is gone: no station forms, no pen dates',!t.some(x=>/START DATE|Signature|STITCHING|WASHING|Pattern/i.test(x)));
   s.ok('size, ordered, cut and bundles stand in one row',(r=>r&&['30','34','329:\u00a015,  330:\u00a019'].every(v=>d.log.text.some(x=>x.t===v&&Math.abs(x.y-r.y)<2)))(d.log.text.find(x=>x.t==='S')));
+  s.ok('no word without a value, and who printed it once',!t.some(x=>/undefined|null|NaN/.test(x))&&t.filter(x=>/printed /i.test(x)).length===1,J(t));
   s.eq('a bundle is printed once',t.filter(x=>/329:\u00a015/.test(x)).length,1);
   const code=d.log.rect.filter(r=>r.h===38&&r.st==='F');
   s.eq('every bar is drawn once, on page 1',J([code.length,code.every(r=>r.page===1)]),J([bars.join('').split(/0+/).filter(Boolean).length,true]));

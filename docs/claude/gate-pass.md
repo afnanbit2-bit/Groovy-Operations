@@ -205,5 +205,5 @@ Stage 9 (`gp-phase9`, built on main `a574fff`, v385) merged first; Stage 10's tw
 - "Expected back" is 7 days (`VGP_DAYS`) when the vendor has no days of its own. Garment dye, when it gets a pass, takes 10.
 - Returns of pieces are whole numbers (`_gpWhole`); kg, metres and item units may be a fraction.
 - The paper carries the PO number as its barcode (`gpxPdfExtras`), and scanning it in the Returns form finds the pass.
-- QC (js/qc-dept.js) cannot close a PO while one of its passes is open, nor receive more than what is not at a vendor: `vgpQcBlock` (one read of the passes by `poId`; no answer = refused, in words). `vgpOutside(po,passes)` gives `{open,out,lost}`.
+- QC (js/qc-dept.js) cannot close a PO while one of its passes is open, nor receive more than what is not at a vendor: judged inside the save transaction on the server's passes (`vgpTxPasses` + `vgpQcWhy`, called from js/ph-qc-write.js; no answer = refused). `vgpOutside(po,passes)` gives `{open,out,lost}`.
 - Store Accounts, vendor page: a read-only "Gate passes" list (`_acctVendorPasses`), matched by party key and other names, from the passes in memory. Parties rows show PO, job and pieces by size.

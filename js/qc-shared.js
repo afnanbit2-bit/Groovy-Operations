@@ -145,7 +145,7 @@ function phqcModel(pos,recon,lots,o){
     // a PO the classic flow completed is afloat only while its reconciliation is open (unknown when po_qc_recon was not read)
     if(st==='completed'&&(!reconOk||!rc))return;
     const plist=lotsOk?(lotsBy[key]||[]):null;
-    const rec=phQcReconcile(p,rc,plist,{reconRead:reconOk});
+    const rec=phQcReconcile(p,rc,plist,{reconRead:reconOk,lost:vgpLost(p)});
     const exp=phQcExpected(p,reconOk?rc:null);
     const group=phQcGroup({stage:st,phase:rec.ok?rec.phase:null});
     if(!group)return;
@@ -425,7 +425,7 @@ function phqcPoCard(po,r){
   const rc=r.recon,lots=Array.isArray(r.lots)?r.lots:[];
   if(!rc&&!lots.length)return null;
   card.setAttribute('data-state','ok');
-  const rec=phQcReconcile(po,rc,lots,{reconRead:true});
+  const rec=phQcReconcile(po,rc,lots,{reconRead:true,lost:vgpLost(po)});
   const t={id:key,po:po,rec:rec,recon:rc,reconOk:true,lotsOk:true,lots:lots};
   const v=phqcVerdictOf(t);
   const head=phEl('p','phaf-pc-v phaf-tone-'+v.tone);

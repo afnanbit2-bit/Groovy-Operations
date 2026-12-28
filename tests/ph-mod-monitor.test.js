@@ -92,6 +92,7 @@ function load(src,opts){
   ctx.window.startApp=async function(){};
   ctx.console={warn(){},log(){},error(){}};
   vm.runInContext(UI,ctx,{filename:'ph-ui.js'});
+  vm.runInContext(read('js/vendor-pass.js'),ctx,{filename:'vendor-pass.js'});
   vm.runInContext(src,ctx,{filename:'ph-mod-monitor.js'});
   let _first=false;   // a manager opens the page on the Monitor here, as with a saved #prodops/monitor link
   const T={a,ctx,dom,fk,store,calls,shown,qcdLog,

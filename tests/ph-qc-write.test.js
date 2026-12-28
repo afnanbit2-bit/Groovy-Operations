@@ -17,7 +17,7 @@ const {suite}=harness;
 const ROOT=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=JSON.stringify;
-const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js'];
+const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/vendor-pass.js'];
 const T0=Date.UTC(2026,9,15,6,0,0);            // 15 Oct 2026 11:00 PKT
 const CUT={S:20,M:40,L:40,XL:20};
 const P='PO-001';

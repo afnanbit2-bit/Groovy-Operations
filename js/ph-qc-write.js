@@ -57,6 +57,7 @@ function phQcVerdictSnap(rc){
   const sizes={};
   if(v&&Array.isArray(v.order))v.order.forEach(function(k){const s=v.sizes[k];sizes[k]={cut:s.cut,recv:s.recv,diff:s.diff,allow:s.allow,state:s.state};});
   const t=v&&v.total?{cut:v.total.cut,recv:v.total.recv,diff:v.total.diff,allow:v.total.allow,state:v.total.state}:null;
+  if(t&&v.total.lost)t.lost=v.total.lost;
   const snap={state:v?v.state:null,phase:rc?rc.phase:null,total:t,sizes:sizes};
   if(v&&v.tolBasis==='total'){snap.tolBasis='total';snap.tolPct=typeof v.tolPct==='number'?v.tolPct:PHQC_TOL_PCT;}   // QC Department Phase 1: the rules want it on a total-basis close
   return snap;
@@ -247,6 +248,7 @@ async function _phQcwAddLotOnce(poId,input,opts){
         const pr=phQcLotProblem(lock.sizes,recv.sizes,inp.sizes,tb==='total'?{model:model,tolBasis:'total',tolPct:r&&typeof r.tolPct==='number'?r.tolPct:undefined}:{model:model});
         if(pr)throw _phRefuse('refused',pr);
         const ls=phQcLotSizes(inp.sizes,model);if(ls.error)throw _phRefuse('refused',ls.error);
+        if(po.flow===2){const away=vgpQcWhy(Object.assign({},po,{id:poId}),await vgpTxPasses(tx,poId),ls.total,recv.total);if(away)throw _phRefuse('at_vendor',away);}   // pieces still at a vendor cannot be received
         const seq=(r?r.lotCount:0)+1;
         const lot=phQcBuildLot(poId,seq,ls.sizes,ls.total,ctx,{day:day,note:inp.note,src:'qc',bundles:bc.bundles});
         if(lot.error)throw _phRefuse('invalid',lot.error);
@@ -420,7 +422,10 @@ async function phQcClose(poId,opts){
         if(r.rev!==er)throw _phRefuse('stale','The QC reconciliation of '+poId+' was changed by someone else (revision '+r.rev+'). Reload it.',{rev:r.rev});
         const lc=_phQcwLotsCheck(lr.rows,r);if(lc)throw _phRefuse('stale',lc);
         if(!_phQcwStageOk(po))throw _phRefuse('refused','PO '+poId+' is at '+phStageOf(po)+'; a PO is closed at QC from stitching on.');
-        const rc=phQcReconcile(po,r,lr.rows);
+        // pieces still at a vendor stop the close, pieces lost there are not expected: judged on the passes as the server has them in this transaction
+        let lost=0;
+        if(po.flow===2){const l=await vgpTxPasses(tx,poId),away=vgpQcWhy(po,l,null);if(away)throw _phRefuse('at_vendor',away);lost=vgpOutside(po,l).lost;}
+        const rc=phQcReconcile(po,r,lr.rows,{lost:lost});
         if(!rc.ok)throw _phRefuse('refused','The reconciliation of '+poId+' cannot be judged: '+rc.why+'.');
         let action;
         if(rc.phase==='ready'){action='close';}

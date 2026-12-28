@@ -31,6 +31,7 @@ function load(o){
   ctx.console={warn(){},log(){},error(){}};
   try{vm.runInContext("phI18nSetLang('en')",ctx);}catch(e){}
   const src=Object.assign({ui:read('js/ph-ui.js'),marks:read('js/ph-mod-marks.js'),monitor:read('js/ph-mod-monitor.js'),issue:read('js/ph-issue.js')},o.src||{});
+  vm.runInContext(read('js/vendor-pass.js'),ctx,{filename:'vendor-pass.js'});
   ['ui','marks','monitor','issue'].forEach(k=>vm.runInContext(src[k],ctx,{filename:k+'.js'}));
   ctx.__marks=o.marks||{};ctx.__notes=o.notes||{};ctx.__noteCalls=0;ctx.__refresh=[];
   vm.runInContext("phMarkOf=function(id){return __marks[id]||null;};phMarkNotesOf=async function(id){__noteCalls++;return{ok:true,rows:__notes[id]||[]};};phPoInstructionsRefresh=async function(id,o){__refresh.push([id,o]);return{ok:false,code:'refused',error:'stub'};};",ctx);
