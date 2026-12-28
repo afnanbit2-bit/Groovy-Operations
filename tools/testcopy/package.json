@@ -1,0 +1,9 @@
+{
+  "name": "grvy-testcopy-tools",
+  "private": true,
+  "description": "Tools for the local test copy (tools/testcopy). Installed on demand by `node tools/testcopy/start.mjs`; never part of the Netlify build (the root package.json is the only one Netlify installs).",
+  "dependencies": {
+    "firebase-admin": "13.10.0",
+    "firebase-tools": "13.35.1"
+  }
+}
