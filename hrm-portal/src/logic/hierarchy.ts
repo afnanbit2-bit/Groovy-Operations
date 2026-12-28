@@ -2,7 +2,7 @@
 // vacant seats, undecided people and outside partners. Pure functions, no Firestore, no screens. Every new field is optional: an employee with none of them
 // is just a person with no line yet, and an old document keeps working. The parent links are resolved by logic/orgchart.ts (id, uid or username), so the chart,
 // the validation and the scope can never disagree. Nothing is stored for scope: it is derived from the tree every time.
-import { resolveParents, type Linkable } from './orgchart'
+import { resolveParents, MAX_DEPTH, type Linkable } from './orgchart'
 import { isActiveEmployee } from './active'
 import { normaliseDept } from './departments'
 
@@ -37,7 +37,8 @@ export type Leads = Record<string, string>
 
 export type IssueCode =
   | 'dangling-reports-to' // reportsTo points at nobody (or at the person themself)
-  | 'cycle' // reportsTo closed a loop; that one link is ignored
+  | 'cycle' // reportsTo closed a loop; the link of the lowest-id member is ignored
+  | 'too-deep' // deeper than 8 levels (top = 1): not followed, left off the tree
   | 'lead-unknown-person' // a department lead id matches nobody active
   | 'lead-outside-department' // allowed, flagged: the lead works in another department
   | 'partner-has-login' // a partner seat whose id is also an employee with a login
@@ -90,9 +91,11 @@ const activeOnly = (employees: readonly HierEmployee[]): HierEmployee[] => emplo
 export function buildHierarchy(employees: readonly HierEmployee[], leads: Leads = {}, seats: readonly Seat[] = []): Hierarchy {
   const issues: Issue[] = []
   const people = activeOnly(employees).map(personOf)
-  const { byId: pById, parentOf, dangling, looped, resolve } = resolveParents(people)
+  const { byId: pById, parentOf, dangling, looped, tooDeep, resolve } = resolveParents(people)
+  const deepSet = new Set(tooDeep)
   for (const id of dangling) issues.push({ code: 'dangling-reports-to', id, detail: `reportsTo "${pById.get(id)!.reportsTo}" matches nobody active` })
   for (const id of looped) issues.push({ code: 'cycle', id, detail: 'reportsTo closes a loop; this link is ignored' })
+  for (const id of tooDeep) issues.push({ code: 'too-deep', id, detail: `deeper than ${MAX_DEPTH} levels; not followed` })
 
   const nodes: HierNode[] = []
   const byId = new Map<string, HierNode>()
@@ -110,6 +113,7 @@ export function buildHierarchy(employees: readonly HierEmployee[], leads: Leads 
   }
 
   for (const p of pById.values()) {
+    if (deepSet.has(p.id)) continue
     const office = asOffice(p.e.office)
     if (str(p.e.office) !== '' && !office) issues.push({ code: 'bad-office', id: p.id, detail: `office "${str(p.e.office)}" is not 1, 2 or 3` })
     const node: HierNode = {
@@ -163,19 +167,24 @@ export function buildHierarchy(employees: readonly HierEmployee[], leads: Leads 
   return { nodes, byId, roots, parentOf, issues }
 }
 
-/** Every id below `id` through reportsTo, cycle-safe (the cleaned links have no loops, and a visited set guards anyway). Does not include `id`. */
+/** Every id below `id` through reportsTo, cycle-safe and at most MAX_DEPTH levels deep (`id` is level 1; deeper people are not followed). Does not include `id`. */
 export function descendantsOf(id: string, parentOf: ReadonlyMap<string, string>): string[] {
   const kids = new Map<string, string[]>()
   for (const [c, p] of parentOf) kids.set(p, [...(kids.get(p) ?? []), c])
   const out: string[] = []
   const seen = new Set<string>([id])
-  const stack = [...(kids.get(id) ?? [])]
-  while (stack.length) {
-    const cur = stack.pop()!
-    if (seen.has(cur)) continue
-    seen.add(cur)
-    out.push(cur)
-    stack.push(...(kids.get(cur) ?? []))
+  let level = [id]
+  for (let depth = 1; depth < MAX_DEPTH && level.length; depth++) {
+    const next: string[] = []
+    for (const cur of level) {
+      for (const k of kids.get(cur) ?? []) {
+        if (seen.has(k)) continue
+        seen.add(k)
+        out.push(k)
+        next.push(k)
+      }
+    }
+    level = next
   }
   return out
 }

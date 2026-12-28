@@ -123,3 +123,35 @@ describe('buildOrgCopy: the worker nodes', () => {
   })
   it('is small: well under 10 KB for the whole seed', () => expect(JSON.stringify(nodes).length).toBeLessThan(10_000))
 })
+
+describe('deterministic scope rules (same as the dashboard thread)', () => {
+  const loop: HierEmployee[] = [{ id: 'c', reportsTo: 'a' }, { id: 'a', reportsTo: 'b' }, { id: 'b', reportsTo: 'c' }, { id: 'z', reportsTo: 'b' }]
+  it('a loop drops only the lowest-id member link, whatever the list order', () => {
+    const one = buildHierarchy(loop)
+    const two = buildHierarchy([...loop].reverse())
+    for (const h of [one, two]) {
+      expect(h.issues.filter((i) => i.code === 'cycle').map((i) => i.id)).toEqual(['a'])
+      expect(h.byId.get('a')!.parentId).toBeNull()
+      expect(h.byId.get('b')!.parentId).toBe('c')
+      expect(h.byId.get('c')!.parentId).toBe('a')
+      expect(h.byId.get('z')!.parentId).toBe('b') // hanging below the loop: untouched
+    }
+    expect([...one.parentOf].sort()).toEqual([...two.parentOf].sort())
+    expect(descendantsOf('a', one.parentOf).sort()).toEqual(['b', 'c', 'z'])
+  })
+  it('depth is capped at 8 levels: deeper people are flagged too-deep, not thrown', () => {
+    const chain: HierEmployee[] = Array.from({ length: 10 }, (_, i) => ({ id: `n${i + 1}`, reportsTo: i ? `n${i}` : '' }))
+    const h = buildHierarchy(chain)
+    expect(h.issues.filter((i) => i.code === 'too-deep').map((i) => i.id)).toEqual(['n9', 'n10'])
+    expect(h.byId.has('n8')).toBe(true)
+    expect(h.byId.has('n9')).toBe(false)
+    expect(descendantsOf('n1', new Map(chain.slice(1).map((e) => [e.id, e.reportsTo!])))).toHaveLength(7)
+    expect(deriveScope({ role: 'worker', key: 'n1' }, chain).ids.size).toBe(8)
+  })
+  it('an employee id wins over a username or empId equal to it, wherever it sits in the list', () => {
+    const a: HierEmployee = { id: 'x', username: 'zed' }
+    const b: HierEmployee = { id: 'zed' }
+    const kid: HierEmployee = { id: 'k', reportsTo: 'zed' }
+    for (const list of [[a, b, kid], [kid, b, a]]) expect(buildHierarchy(list).byId.get('k')!.parentId).toBe('zed')
+  })
+})

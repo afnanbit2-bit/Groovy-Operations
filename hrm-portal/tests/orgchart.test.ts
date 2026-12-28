@@ -70,3 +70,27 @@ describe('public directory', () => {
     expect(d[0].grade).toBeNull()
   })
 })
+
+describe('resolveParents: deterministic rules', () => {
+  const loop = [P('c', 'a'), P('a', 'b'), P('b', 'c'), P('z', 'b')]
+  it('drops the lowest-id loop member link in either list order', async () => {
+    const { resolveParents } = await import('@/logic/orgchart')
+    for (const list of [loop, [...loop].reverse()]) {
+      const r = resolveParents(list)
+      expect(r.looped).toEqual(['a'])
+      expect(r.parentOf.has('a')).toBe(false)
+      expect(r.parentOf.get('z')).toBe('b')
+    }
+  })
+  it('caps depth at 8 and reports the rest', async () => {
+    const { resolveParents } = await import('@/logic/orgchart')
+    const r = resolveParents(Array.from({ length: 10 }, (_, i) => P(`n${i + 1}`, i ? `n${i}` : '')))
+    expect(r.tooDeep).toEqual(['n9', 'n10'])
+    expect(buildOrg(Array.from({ length: 10 }, (_, i) => P(`n${i + 1}`, i ? `n${i}` : ''))).nodes).toHaveLength(8)
+  })
+  it('an id beats a username that equals it', async () => {
+    const { resolveParents } = await import('@/logic/orgchart')
+    const r = resolveParents([P('x', '', { username: 'zed' }), P('zed'), P('k', 'zed')])
+    expect(r.resolve('zed')).toBe('zed')
+  })
+})
