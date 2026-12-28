@@ -92,6 +92,21 @@ the file is unchanged and the switch stays inert. Also in the served copy: `/sw.
 `/version.json` is a fixed answer, `tools/ tests/ docs/ plans/ .git/` are not served. `--hrm-db` also sets
 `localStorage gv_hrm_db=1` (the app's own HRM second-database flag) and starts the functions with `HRM_DB=1`.
 
+**Cloudinary stub (also injected into `index.html` by `web.mjs`, so a human's browser gets it).** A `fetch()` to
+`https://api.cloudinary.com/v1_1/<cloud>/<image|auto|raw|video>/upload` is answered in the page with a Cloudinary-shaped JSON
+(`secure_url` = `https://res.cloudinary.com/testcopy/...`, the host shape the app's own URL checks accept; `format` from the file).
+Nothing leaves the machine; every other outbound call still fails. An `<img>` that cannot load from `res.cloudinary.com/testcopy/`
+is swapped to a local 1x1 placeholder (`/__testcopy/placeholder.png`). The seeded `articles` carry such a URL in `images`
+(New PO needs an `https://` picture, js/po-work-core.js ponHold).
+
+**Fabric seed = what the app writes.** `fabric_inventory` doc id is `_fabInvKey(type, gsm, color)` = `french_terry__320gsm__coal_black`
+(no unit), rolls carry `status:'in_stock'`, `gsm`, `unit`, `sourceFabId`, the bucket carries `key/reservedWeight/reservedCount`.
+`fabricin` docs need `ts` (loadData orders by it).
+
+**Store login (raees) and the PO Registry:** not a seed gap. `js/auth.js` runs `loadStoreData()` for role `store` and no PO loader, so
+`allPOs` stays empty and a directly opened PO Registry reads "0 production orders" although the rules give the login all POs (smoke
+checks both). An app behaviour of the live build, left as is.
+
 ## The HRM portal (`portal.mjs`, served at /hrm/)
 
 The portal is a Vite build with the live Firebase config compiled in. `portal.mjs` copies `hrm-portal/` to
@@ -143,7 +158,7 @@ Node 22, Java and the one-time `npm install` of `firebase-tools` (to the registr
   where the LIVE rules (loaded by default) really say so. The owner's own "Payslips" page says "not linked to an employee" (the owner has no employee record).
 * Still thin: Overtime shows an empty approval queue (the dev feed computes none from the seeded punches), Store Dashboard has no store transactions,
   the home Courier Performance card has no PostEx days, Denim is empty (paused), `po_qc_entries` and `scoring_config` are not seeded.
-* Shopify, couriers, Instagram, Cloudinary pictures (the app shows broken images; the seed has no picture URLs), the K40
+* Shopify, couriers, Instagram, Cloudinary (uploads are stubbed and pictures are placeholders, see above), the K40
   device, push notifications and email are not there. The seed has no Shopify-synced customer data beyond a few invented orders.
 * Rules are loaded at start from `rules-live/` (a stored copy of live, md5 recorded). It is only as fresh as its last refresh:
   compare `MANIFEST.json` with the last row of the live ledger.

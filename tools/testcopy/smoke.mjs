@@ -53,6 +53,15 @@ async function main() {
     const got = [];
     for (const [db, c, n] of depth) { const r = await list(db, c, ownerHdr); if (r.n !== n) got.push(`${db}/${c}: ${r.n} (want ${n})`); }
     check(`seed depth: ${depth.length} collections for Master Accounts, QC, marketing, sign-ups and the HRM portal hold the expected counts`, got.length === 0, got);
+    // B-03: every article has a picture the New PO form accepts (https, as js/po-new.js reads it); B-02: the fabric bucket has the id and roll shape the app builds
+    const arts = (await (await fetch(fsRest('(default)', 'articles') + '?pageSize=100', { headers: ownerHdr })).json()).documents || [];
+    check('seed: every article has an https picture (New PO can be saved for any product)', arts.length > 0 && arts.every(d => ((d.fields.images.arrayValue.values) || []).some(v => /^https:\/\//.test(v.stringValue || ''))), arts.length);
+    const inv = (await (await fetch(fsRest('(default)', 'fabric_inventory') + '?pageSize=50', { headers: ownerHdr })).json()).documents || [];
+    const invOk = inv.length > 0 && inv.every(d => { const f = d.fields, id = d.name.split('/').pop(), k = x => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''); const rs = f.rolls.arrayValue.values || [];
+      return id === `${k(f.fabType.stringValue)}__${f.gsm.integerValue || f.gsm.doubleValue || 0}gsm__${k(f.color.stringValue)}` && rs.length > 0 && rs.every(r => r.mapValue.fields.status && r.mapValue.fields.status.stringValue === 'in_stock'); });
+    check("seed: fabric_inventory ids are the app's _fabInvKey (<type>__<gsm>gsm__<color>) and rolls are in_stock", invOk, inv.map(d => d.name.split('/').pop()));
+    const raeesPos = await (await fetch(fsRest('(default)', 'pos') + '?pageSize=50', { headers: { Authorization: 'Bearer ' + await idToken('raees@groovy.op') } })).json();
+    check('rules: the store login (raees) can read all 8 POs (B-11: the empty registry is the app not calling loadData for role store, not the data)', (raeesPos.documents || []).length === 8, raeesPos.error || (raeesPos.documents || []).length);
     const pol = await (await fetch(fsRest(HRM_DB, 'hrm_policies/main'), { headers: ownerHdr })).json();
     const on = ['leaveActive', 'exitActive', 'overtimeActive', 'shiftTemplatesActive'].filter(k => pol.fields && pol.fields[k] && pol.fields[k].booleanValue === true);
     check('HRM policy switches are ON in the seed (leave, exit, overtime, shift templates)', on.length === 4, on);
@@ -101,7 +110,7 @@ async function main() {
       if (!chromium) console.log('  skip browser sign-in: Playwright is not installed here');
       else {
         const b = await chromium.launch();
-        for (const [u, role] of [['afnan', 'owner'], ['abbas', 'worker']]) {
+        for (const [u, role] of [['afnan', 'owner'], ['abbas', 'worker'], ['raees', 'store']]) {
           const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } }), p = await ctx.newPage();
           await p.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, r => r.abort());
           await p.goto(`http://localhost:${PORTS.web}/`);
@@ -109,6 +118,27 @@ async function main() {
           await p.fill('#l-user', u); await p.fill('#l-pass', TEST_PASSWORD); await p.click('#login-btn');
           const ok = await p.waitForFunction(() => typeof session !== 'undefined' && session && session.u, null, { timeout: 30000 }).then(() => p.evaluate(() => session.u + '/' + session.role)).catch(() => null);
           check(`browser: ${u} signs in to the app (${role})`, ok === u + '/' + role, ok);
+          if (u === 'raees') {   // B-11: the rules give this login the POs; the app just does not load them for it
+            const n = await p.evaluate(async () => { await loadData(); return allPOs.length; }).catch(e => String(e));
+            check('browser: raees (store) gets all POs (8 seeded + the one New PO just saved) once loadData() runs (rules scope fine)', n === 9, n);
+          }
+          if (u === 'afnan') {
+            // B-04: the web layer answers the app's Cloudinary upload locally; anything else outbound still fails
+            const up = await p.evaluate(async () => { const fd = new FormData(); fd.append('file', new File([new Uint8Array([1])], 'bill.png', { type: 'image/png' })); const r = await fetch('https://api.cloudinary.com/v1_1/deww4lpym/auto/upload', { method: 'POST', body: fd }); const d = await r.json(); const out = await fetch('https://example.com/').then(() => 'reached', () => 'blocked'); return { s: r.status, ok: whsBillUrl(d.secure_url), out }; }).catch(e => String(e));
+            check('browser: the Cloudinary bill upload is stubbed locally (whsBillUrl accepts the reply) and other outbound calls stay blocked', up && up.s === 200 && up.ok === true && up.out === 'blocked', up);
+            const sale = await p.evaluate(async () => { showPage('fulfillment'); await new Promise(r => setTimeout(r, 2000)); window.whsNewSale(); const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array([1])], 'bill.png', { type: 'image/png' })); const i = document.getElementById('whs-bill-file'); i.files = dt.files; await window.whsBillPicked(i);
+              document.getElementById('whs-order').value = 'SO9001'; document.getElementById('whs-name').value = 'Test Customer'; document.getElementById('whs-phone').value = '03001234567'; window.whsAddManual(); window.whsLineSet(0, 'title', 'Test Item'); window.whsLineSet(0, 'price', '1000'); window.whsLineSet(0, 'qty', '2'); window.whsChip('terms', 'paid'); const c = document.querySelector('#whs-via-chips .acct-chipbtn'); if (c) c.click();
+              await window.whsSaveSale(); await new Promise(r => setTimeout(r, 2000)); const s = await getDoc(doc(db, 'wh_sales', 'SO9001')); return s.exists() ? { total: s.data().total, hasBill: JSON.stringify(s.data()).includes('res.cloudinary.com/testcopy/') } : null; }).catch(e => String(e));
+            check('browser: a warehouse sale with a bill saves (SO9001, Rs 2,000, bill on the stub URL)', sale && sale.total === 2000 && sale.hasBill === true, sale);
+            const fab = await p.evaluate(async () => { const o = []; try { await _fabInvUpsert({ fabType: 'French Terry', gsm: 320, color: 'Coal Black', unit: 'kg', reserveRollCodes: ['R-0001'], reservePO: 'PO-123', sourceCol: 'pos', sourceId: 'PO-123', note: 'smoke' }); o.push('reserved'); } catch (e) { o.push('reserve: ' + e.message); }
+              try { await _fabInvUpsert({ fabType: 'French Terry', gsm: 320, color: 'Coal Black', unit: 'kg', removeRollCodes: ['R-0002'], sourceCol: 'gatepasses', sourceId: 'GP-SMOKE', note: 'smoke' }); o.push('issued'); } catch (e) { o.push('issue: ' + e.message); } return o.join(' / '); }).catch(e => String(e));
+            check('browser: seeded roll R-0001 reserves for PO-123 and R-0002 issues (the app\'s own _fabInvUpsert)', fab === 'reserved / issued', fab);
+            const po = await p.evaluate(async () => { showPage('po-create'); await new Promise(r => setTimeout(r, 2500)); const q = document.getElementById('spo-q'); q.value = 'GJ920'; q.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 800)); document.getElementById('spo-r-GJ920').click(); await new Promise(r => setTimeout(r, 1200));
+              const btn = t => [...document.querySelectorAll('#pon button')].find(e => e.innerText.trim() === t); btn('Production').click(); ['S', 'M', 'L', 'XL'].forEach(z => { const i = document.getElementById('pon-r-' + z); i.value = '2'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+              const l = document.getElementById('pon-layers'); l.value = '5'; l.dispatchEvent(new Event('input', { bubbles: true })); btn('No').click(); const d = document.getElementById('pon-due'); d.value = '2027-02-01'; d.dispatchEvent(new Event('input', { bubbles: true })); d.dispatchEvent(new Event('change', { bubbles: true }));
+              await new Promise(r => setTimeout(r, 500)); document.getElementById('pon-save').click(); await new Promise(r => setTimeout(r, 4000)); return document.getElementById('pon').innerText.replace(/\s+/g, ' ').slice(0, 400); }).catch(e => String(e));
+            check('browser: New PO saves a draft for a seeded product (GJ920)', /PO-\d+ saved as draft/.test(po), po.slice(0, 200));
+          }
           if (args.has('--portal') && u === 'afnan') {
             await p.goto(`http://localhost:${PORTS.web}/hrm/`);
             const txt = await p.waitForFunction(() => /People\s*26\s*Employees on file/.test(document.body.innerText) ? document.body.innerText : null, null, { timeout: 40000 }).then(h => h.jsonValue()).catch(() => null);

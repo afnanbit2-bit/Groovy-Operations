@@ -108,7 +108,7 @@ function mainCollections() {
   const prods = [['GH901', 'Night Orbit Hoodie', 'Coal Black', 'Hoodies'], ['GH902', 'Meadow Zip Hoodie', 'Olive', 'Hoodies'], ['GT910', 'Kinder Tee', 'White', 'T-Shirts'], ['GJ920', 'Harbour Jogger', 'Navy', 'Joggers']];
   c.articles = {}; c.shopify_products = {}; c.shopify_articles = {};
   prods.forEach(([code, name, colour, group]) => {
-    c.articles[code] = { code, name, colour, active: true, images: [], fabricTypes: ['French Terry 320'], work: {}, sizes: ['S', 'M', 'L', 'XL'], seasons: ['winter'], group, approved: { by: 'afnan', at: iso(-30) }, tags: { design: ['Printed'] }, updatedAt: iso(-30) };
+    c.articles[code] = { code, name, colour, active: true, images: ['https://res.cloudinary.com/testcopy/image/upload/v1/testcopy/' + code + '.png'], fabricTypes: ['French Terry 320'], work: {}, sizes: ['S', 'M', 'L', 'XL'], seasons: ['winter'], group, approved: { by: 'afnan', at: iso(-30) }, tags: { design: ['Printed'] }, updatedAt: iso(-30) };
     ['S', 'M', 'L', 'XL'].forEach(z => { c.shopify_products[code + z] = { sku: code + '-' + z, product_title: name, product_type: group, size: z, color: colour, price: '3000', status: 'active', published_at: iso(-200) }; });
   });
   c.counters = { main: { pos: 124, gatepasses: 3, bundles: 0 } };
@@ -144,9 +144,14 @@ function mainCollections() {
     c.fulfillment_reports[date] = { date, dispatched: dRows, returns: rRows, dispatchedTotal: sum(dRows), returnsTotal: sum(rRows), returnsRecorded: true, enteredBy: 'Mustafa', enteredByU: 'mustafa', enteredAt: ms(-n), updatedAt: ms(-n) };
   }
   c.trim_templates = { T1: { productCode: 'GH901', productName: 'Night Orbit Hoodie', items: [{ itemCode: 'NL1', itemName: 'Test Neck Label Black', qtyPerPiece: 1, pricePerUnit: 5 }] } };
+  // Rolls and the inventory bucket exactly as the app writes them (js/gatepass.js _fabInvUpsert + _fabInvBucketPayload):
+  // doc id = _fabInvKey(fabType, gsm, color) = <type>__<gsm>gsm__<color> (lowercase, non-alphanumerics -> _, NO unit), rolls carry
+  // status 'in_stock' + gsm + unit + sourceFabId, the bucket carries key/reservedWeight/reservedCount/lastMovementAt.
   const roll = (code, w) => ({ rollCode: code, weight: w, unit: 'kg', receivedAt: ms(-20) });
-  c.fabricin = { 'FIN-001': { fabType: 'French Terry', gsm: 320, color: 'Coal Black', unit: 'kg', vendor: 'Test Mills', rolls: [roll('R-0001', 24), roll('R-0002', 26), roll('R-0003', 25)], totalWeight: 75, rollsCount: 3, createdAt: ms(-20), createdBy: 'raees' } };
-  c.fabric_inventory = { 'french-terry__320__coal-black__kg': { fabType: 'French Terry', gsm: 320, color: 'Coal Black', unit: 'kg', rolls: [roll('R-0001', 24), roll('R-0002', 26), roll('R-0003', 25)], rollsCount: 3, totalWeight: 75, updatedAt: ms(-20) } };
+  const bRoll = (code, w) => ({ rollCode: code, weight: w, gsm: 320, unit: 'kg', status: 'in_stock', sourceFabId: 'FIN-001', addedAt: ms(-20), addedBy: 'Raees' });
+  c.fabricin = { 'FIN-001': { fabType: 'French Terry', gsm: 320, color: 'Coal Black', unit: 'kg', vendor: 'Test Mills', supplier: 'Test Mills', rolls: [roll('R-0001', 24), roll('R-0002', 26), roll('R-0003', 25)], totalWeight: 75, rollsCount: 3, createdAt: ms(-20), ts: ms(-20), createdBy: 'raees' } };
+  const invKey = 'french_terry__320gsm__coal_black';
+  c.fabric_inventory = { [invKey]: { key: invKey, fabType: 'French Terry', gsm: 320, color: 'Coal Black', unit: 'kg', rolls: [bRoll('R-0001', 24), bRoll('R-0002', 26), bRoll('R-0003', 25)], totalWeight: 75, reservedWeight: 0, rollsCount: 3, reservedCount: 0, lastMovementAt: ms(-20) } };
   const gp = (n, x) => Object.assign({ id: 'GP-' + String(n).padStart(3, '0'), ts: ms(-n), name: 'Mustafa', issuer: 'Mustafa', article: 'Night Orbit Hoodie', spec: 'GH901 · Black', dest: 'Test Print House', date: dayStr(-n), time: '11:00', purpose: 'Printing', gpType: 'garments', boras: '0', totalUnits: 120, totalBundles: 4, totalWeight: 0, items: [{ size: 'M', bundles: [30, 30, 30, 30], bundleCount: 4, units: 120 }], expectReturn: true, qtyUnit: 'pcs' }, x);
   c.gatepasses = { 'GP-001': gp(1, {}), 'GP-002': gp(2, { dest: 'Test Wash House', purpose: 'Washing', expectReturn: false }), 'GP-003': gp(3, { gpType: 'item', article: 'Test Fabric Samples', dest: 'Test Customer', items: [], assetItems: [{ name: 'Sample box', qty: 2, returnable: false }], totalUnits: 2, expectReturn: false }) };
   c.returns = {};
