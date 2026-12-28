@@ -6,6 +6,7 @@ import { ArrowLeft, Info } from 'lucide-react'
 import { fmtDmy } from '@hrm/logic/format'
 import { useSignupStore } from '@hrm/stores/signup'
 import { MAX_WRONG_TRIES, SignupApiError, type ApprovalResult, type SignupRole } from '@hrm/api/signup'
+import type { ApproveRole } from './signup/roles'
 import { Button, buttonVariants } from '@kit/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@kit/components/ui/card'
 import { Input } from '@kit/components/ui/input'
@@ -55,7 +56,6 @@ export function SignupRequest() {
   const rec = r && pick >= 0 ? r.candidates[pick] : null
   const shown = r && !pend && r.pick >= 0 ? r.candidates[r.pick] : rec
   const amb = (r?.candidates.length || 0) > 1
-  const sugRole: SignupRole = !shown ? 'Worker' : shown.grade >= 4 ? 'Manager' : shown.grade === 3 ? 'Supervisor' : 'Worker'
   const hasLogin = !!shown?.hasLogin
   const reasonRec = shown ? (shown.hasLogin ? shown : null) : r?.candidates.find((c) => c.hasLogin) || null
   const login = reasonRec?.login || null
@@ -77,10 +77,10 @@ export function SignupRequest() {
   const deptCls = (i: number) => (i > 0 && r && r.candidates[i] && r.candidates[i].department !== r.candidates[0].department ? 'bg-warning-soft text-warning-soft-foreground' : '')
   const close = () => { setDlg(''); setErr('') }
   const message = (e: unknown) => (e instanceof SignupApiError ? e.message : 'Something went wrong. Try again.')
-  async function doApprove(v: { role: SignupRole; username: string }) {
+  async function doApprove(v: { role: ApproveRole; username: string }) {
     if (!r || !rec) return
     setBusy(true); setErr('')
-    try { setIssued(await s.approve({ id: r.id, employeeId: rec.employeeId, role: v.role, username: v.username })); setDlg('') } catch (e) { setErr(message(e)) } finally { setBusy(false) }
+    try { setIssued(await s.approve({ id: r.id, employeeId: rec.employeeId, role: v.role as unknown as SignupRole, username: v.username })); setDlg('') } catch (e) { setErr(message(e)) } finally { setBusy(false) }
   }
   async function doReject(reason: string) {
     if (!r) return
@@ -135,8 +135,7 @@ export function SignupRequest() {
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="flex flex-col gap-1 text-sm"><span className="text-xs font-medium">Matched employee</span>{shown ? <span data-testid="matched">{shown.employeeId} {shown.name}</span> : <span className="text-muted-foreground">{amb && pend ? 'Pick a record in Match detail' : 'No active record has this machine ID and CNIC'}</span>}</div>
                     <Field id="m-d" label="Department">{dis(shown?.department || '', 'None')}</Field><Field id="m-g" label="Grade">{dis(shown ? 'P' + shown.grade : '', 'None')}</Field>
-                    <Field id="m-s" label="Suggested role" hint="From department and grade.">{dis(shown ? sugRole : '', 'None')}</Field>
-                    <Field id="m-r" label="Role" hint={owner && pend ? 'The owner chooses the role and username in the Approve dialog.' : undefined}>{dis(r.role || sugRole)}</Field>
+                    <Field id="m-r" label="Role" hint={owner && pend ? 'The owner chooses the role and username in the Approve dialog.' : undefined}>{dis(r.role || (pend ? 'Worker' : 'Not shown'))}</Field>
                     <div className="flex flex-col gap-1 text-sm"><span className="text-xs font-medium">Status</span><span><Pill tone={SIGNUP_TONE[r.status]}>{r.status}</Pill></span></div>
                     <div className="flex flex-col gap-1 text-sm"><span className="text-xs font-medium">Login on file</span><span data-testid="login-on-file">{loginOnFile || 'None'}</span></div>
                   </div>
@@ -186,7 +185,7 @@ export function SignupRequest() {
                 </CardContent></Card>
               </div>
             </div>
-            {dlg === 'approve' ? <ApproveDialog name={r.name} requestId={r.id} suggested={sugRole} availability={s.usernameAvailable} busy={busy} error={err} onClose={close} onApprove={(v) => void doApprove(v)} /> : null}
+            {dlg === 'approve' ? <ApproveDialog name={r.name} requestId={r.id} availability={s.usernameAvailable} busy={busy} error={err} onClose={close} onApprove={(v) => void doApprove(v)} /> : null}
             {dlg === 'reject' ? <ConfirmReasonDialogs kind="reject" name={r.name} busy={busy} error={err} onClose={close} onReject={(v) => void doReject(v)} /> : null}
             {dlg === 'regen' ? <ConfirmReasonDialogs kind="regenerate" name={r.name} username={r.username} busy={busy} error={err} onClose={close} onRegenerate={() => void doRegen()} /> : null}
             {issued ? <CodeDialog name={issued.request.name} username={issued.username} code={issued.code} numberOnFile={issued.numberOnFile} typedMobile={issued.request.mobile} onClose={codeClosed} /> : null}

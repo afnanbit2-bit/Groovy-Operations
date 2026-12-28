@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { checkUsername } from '@hrm/logic/username'
 import { numbersDiffer, waLink, waText } from '@hrm/logic/whatsapp'
-import { CODE_VALID_HOURS, SIGNUP_ROLES, type AddRequestInput, type SignupRole } from '@hrm/api/signup'
+import { CODE_VALID_HOURS, type AddRequestInput } from '@hrm/api/signup'
+import { APPROVE_ROLES, DEFAULT_APPROVE_ROLE, type ApproveRole } from './roles'
 import { Button } from '@kit/components/ui/button'
 import { Input } from '@kit/components/ui/input'
 import { Textarea } from '@kit/components/ui/textarea'
@@ -13,8 +14,8 @@ import { NativeSelect } from '~/ui/NativeSelect'
 import { Pill } from '~/ui/Pill'
 
 type Avail = 'idle' | 'checking' | 'yes' | 'no' | 'err'
-export function ApproveDialog({ name, requestId, suggested, availability, busy, error, onClose, onApprove }: { name: string; requestId: string; suggested: SignupRole; availability: (u: string, id: string) => Promise<boolean>; busy?: boolean; error?: string; onClose: () => void; onApprove: (v: { role: SignupRole; username: string }) => void }) {
-  const [role, setRole] = useState<SignupRole>(suggested)
+export function ApproveDialog({ name, requestId, availability, busy, error, onClose, onApprove }: { name: string; requestId: string; availability: (u: string, id: string) => Promise<boolean>; busy?: boolean; error?: string; onClose: () => void; onApprove: (v: { role: ApproveRole; username: string }) => void }) {
+  const [role, setRole] = useState<ApproveRole>(DEFAULT_APPROVE_ROLE)
   const [username, setUsername] = useState('')
   const [avail, setAvail] = useState<Avail>('idle')
   const seq = useRef(0)
@@ -39,7 +40,7 @@ export function ApproveDialog({ name, requestId, suggested, availability, busy, 
   return (
     <Dialog title={`Approve ${name}`} onClose={onClose} footer={<><Button variant="outline" data-close onClick={onClose}>Cancel</Button><Button disabled={!good || busy} data-testid="approve-confirm" onClick={go}>Approve</Button></>}>
       <div className="flex flex-col gap-3">
-        <Field id="se-arole" label="Role" hint={`Suggested from department and grade: ${suggested}.`}><NativeSelect id="se-arole" className="h-9" value={role} onChange={(e) => setRole(e.target.value as SignupRole)}>{SIGNUP_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}</NativeSelect></Field>
+        <Field id="se-arole" label="Role" hint="Worker unless this person needs a narrower login."><NativeSelect id="se-arole" className="h-9" value={role} onChange={(e) => setRole(e.target.value as ApproveRole)}>{APPROVE_ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}</NativeSelect></Field>
         <Field id="se-un" label="Username"><Input id="se-un" type="text" placeholder="for example worker.a" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-invalid={msg ? true : false} aria-describedby="se-uerr se-uok" value={username} onChange={(e) => onName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); go() } }} /></Field>
         <div className="flex flex-col gap-1 text-sm">
           <div id="se-uerr" role="alert" aria-live="polite" data-testid="username-error" className="min-h-4 text-destructive">{msg}</div>
