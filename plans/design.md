@@ -1,9 +1,9 @@
 ---
 owner: Ammar (design); both builders follow it
 updated: 2026-12-28
-now: Colours, status colours, type and touch size are fixed; page and table patterns are being added from the kit
-next: Layout, spacing and table patterns
-blocked: nothing; layout and table patterns still to be added
+now: Colours, status colours, type and page, table and form patterns are written down from the kit; touch size 40 or 44px is open
+next: Ammar settles touch size; add Dialog, Sheet and Drawer to the kit
+blocked: nothing
 ---
 
 # Design: how every screen looks
@@ -16,6 +16,9 @@ One design for every screen, old and new, Ammar's and Afnan's. Marks: **Decided*
 - Status colours: green for cleared, red for uncleared (late, short, overdue, failed), yellow for pending or due. Always with an icon and a word, never colour alone. (Ammar, 26 Dec)
 - React for the new build; the HR portal moves from Vue to React later and keeps its layout and flows. (Ammar, 26 Dec)
 - Every new or redesigned screen gets a mockup that Ammar approves before it is built. (Ammar, standing)
+
+## Open with Ammar
+- Touch target: 40px in the kit's code, 44px in the kit's `SCREENS.md`. One value to be chosen.
 
 ## Open with Afnan
 - Afnan's own plan file still lists slate ("Workbench") as open. That line is out of date and Afnan's Claude is asked to change it in `plans/afnan.md`.
@@ -49,7 +52,22 @@ Other values, from the kit: corner radius `--radius: 0.625rem` (smaller sizes ar
 - Status uses the same three words and icons as the kit's `StatusChip`.
 
 ## Which part to use when
-To be added from the kit, not written from memory: page layout, spacing steps, table pattern, filter bar, form layout, dialog against sheet, empty and error states. The kit's source is the private repository `grvy-ui-kit`, with its gallery and the screens on branch `claude/kit-foundations-k7q2`. Verified from the kit so far: table rows that open something carry `data-clickable` and show a focus outline; status always goes through `StatusChip`.
+Read from the kit on 28 Dec; "target" marks what is not built yet.
+
+**Page.** Every screen is one column, centred (`mx-auto`), with a width chosen per screen: `max-w-3xl` for a single record (Profile), `max-w-4xl` for lists, `max-w-5xl` and `max-w-6xl` for wide data. Section gap is 3 or 4 spacing units (12 or 16px), inside a card 2 or 3 units. Page padding is 4px, with extra bottom space (128px on phones, 96px from 640px) so the floating Report Bug button never covers the last row. Spacing uses the default 4px scale only; there is no custom scale. Header: a title (`text-xl`, semibold) with a muted count on the same line; actions sit on that line or in the card header. There are no breadcrumbs; the old app's top bar supplies the title bar. Sections are cards (title, description, content).
+
+**Sizes.** Body text 15px (line 1.5); table and helper text 14px and 12px; corner radius 0.625rem. Buttons, inputs and selects are at least 40px tall (`--touch`). Open (Ammar): the kit's `SCREENS.md` says 44px for phones, while the code and this file use 40px; until Ammar chooses, build to 40px. Widths tested: 360 (touch) and 1280, light and dark. The layout switches at 640px (a few tables at 768px); there are no container queries.
+
+**Tables.** A table is for 640px and up; on a phone the same rows are a list of bordered cards (never a sideways-scrolling table). Header cell 40px, body cell 8px padding, numbers right-aligned, long text wraps. Long lists load in parts with "Showing X of Y" and a "Show N more" button (not page numbers); part sizes are set per screen (25, 30 or 50). Sorting is a Select above the list, not clickable column headers. Rows are not clickable today; a row's action is a button in its last cell. States: loading is a Skeleton inside a card, empty is a centred muted line with a button that clears the filter, an error is a message with a Retry button.
+
+**Status.** Always the StatusChip: icon, word, soft background (green Cleared, yellow Pending, red Uncleared). Metric scales (High, Watch, Healthy) and stock levels use their own chips and are not status.
+
+**Filters and forms.** A filter or tab choice is a ToggleButton: the chosen one is a solid fill with a tick and bold text, never a pale fill (a pale fill looked disabled), with `aria-pressed`. Search is an Input with a search icon, a live count below it, and an aria-label. A form has the label above the field, two columns from 640px, a Switch for on or off, and Save and Cancel buttons.
+
+**Which part when.** Alert (notices, inline errors), Avatar (a person), Badge (role, count), Button (every action), Card (every section), DropdownMenu (column picker), Input, Label, Select (one choice from many), Skeleton (loading), Switch, Table, Textarea, ToggleButton (filters, tabs, theme), StatusChip. The kit has no Dialog, AlertDialog, Sheet or Drawer yet: edits, resets and confirms still open today's old dialogs. Target (not built, to be added once in the shared kit): Dialog for a short form, AlertDialog for a destructive confirm, a side Sheet on the web and a Drawer on the phone for a record panel. Do not copy kit parts into a screen.
+
+**Plain JavaScript screens.** Follow the section above. The stylesheet defines colours only: the font, the 15px text size and the old heading styles are the screen's own job (old page rules style bare headings, so give headings an explicit colour). Not tested yet: how a plain screen looks next to the old rules; the first screen to opt in checks it at 360 and 1280.
+
 
 ## Before a screen is finished (check each)
 1. It matches the mockup Ammar approved.
