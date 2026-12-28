@@ -14,6 +14,8 @@ let _fabInvView='vendor';     // 'vendor' | 'fabric' — By Vendor is default
 let _fabInvCollapsed=new Set(); // vendor names currently collapsed
 let _fabInListPage=0;          // current page in Fabric In arrivals list (0-indexed)
 let _fabBusy=false;           // re-entrancy guard: blocks double-submit/dupes
+let _fabInAttempts={};         // submitFabricIn: what the entry on screen is (ssAttempt), until it is saved
+let _fabInPlanned={};          // attempt -> the fabric code (lot) that entry was given, so a retry reuses it
 
 // Animated busy overlay shown during any time-taking fabric write. The full-
 // screen overlay also blocks clicks, so a second tap can't fire the same save
@@ -786,11 +788,29 @@ window.submitFabricIn=async function(){
     // Checked FIRST: a list that cannot be trusted refuses before any lot or
     // number is touched.
     const floor=await _fabInFloorNow();
-    let lot=await _allocFabLot(baseCode);                // atomic + unique
-    let fabCode=`${baseCode}-${lot}`;
-    // Defensive: guarantee the code is unused even against loaded data.
-    let guard=0;
-    while(allFabricIn.some(f=>f.fabCode===fabCode)&&guard++<5){lot=await _allocFabLot(baseCode);fabCode=`${baseCode}-${lot}`;}
+    // The same entry pressed again (a lost answer, a slow save, a second press) is the SAME receipt: it keeps the lot it was given, so
+    // its roll codes are the same. If that receipt is already on file nothing is added again; if it is not, the inventory's own
+    // "this roll code is already used" check still refuses a second copy. A changed entry is a new receipt.
+    const intent={supplier,date,fabType,gsm,color,notes,rows};
+    const attempt=ssAttempt(_fabInAttempts,intent);
+    let fabCode=_fabInPlanned[attempt];
+    if(fabCode){
+      const hit=await getDocs(query(collection(db,'fabricin'),where('fabCode','==',fabCode)));
+      if(hit.docs.length){
+        const rec=hit.docs[0].data();
+        if(!allFabricIn.some(f=>f.id===rec.id))allFabricIn.unshift(rec);
+        delete _fabInPlanned[attempt];ssAttemptDone(_fabInAttempts,intent);
+        showToast(`${fabCode} was already saved ✓ Nothing was added again.`);
+        window.switchFabTab('fabricin');return;
+      }
+    }else{
+      let lot=await _allocFabLot(baseCode);              // atomic + unique
+      fabCode=`${baseCode}-${lot}`;
+      // Defensive: guarantee the code is unused even against loaded data.
+      let guard=0;
+      while(allFabricIn.some(f=>f.fabCode===fabCode)&&guard++<5){lot=await _allocFabLot(baseCode);fabCode=`${baseCode}-${lot}`;}
+      _fabInPlanned[attempt]=fabCode;
+    }
     const rolls=rows.map((r,i)=>{
       const rollCode=`${fabCode}-R${String(i+1).padStart(2,'0')}`;
       return{rollCode,rollNumber:rollCode,weight:r.weight,gsm:r.gsm,unit,qcPassed:r.qcPassed,qcBy:r.qcPassed?session.name:'',qcAt:r.qcPassed?Date.now():null};
@@ -809,6 +829,7 @@ window.submitFabricIn=async function(){
     const done=await _fabInvUpsert({fabType,gsm,color,unit,addRolls:rolls.map(r=>({rollCode:r.rollCode,weight:r.weight,gsm:r.gsm,unit:r.unit})),sourceCol:'fabricin',note:`Receipt from ${supplier}`,mintDoc:{field:'fabricin',collection:'fabricin',floor,idFor:_fabInIdFor,build:buildReceipt}});
     const payload=done.minted.record,fabId=done.minted.id;
     allFabricIn.unshift(payload);
+    delete _fabInPlanned[attempt];ssAttemptDone(_fabInAttempts,intent);
     await logActivity('Fabric In',`${fabId} (${fabCode}) — ${supplier} · ${fabType} ${gsm}gsm · ${color} · ${rolls.length} rolls · ${totalWeight} ${unit}`);
     showToast(`${fabCode} saved ✓ · added to inventory`);
     window.switchFabTab('fabricin');

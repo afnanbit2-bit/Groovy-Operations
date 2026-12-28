@@ -65,6 +65,7 @@ const PRECACHE_URLS = [
   '/js/piece-rates.js',
   '/js/loans-policy.js',
   '/js/trims.js',
+  '/js/store-stock-core.js',
   '/js/store.js',
   '/js/store-accounts.js',
   '/js/gatepass.js',

@@ -14,6 +14,8 @@ const { suite } = require('./harness');
 const ROOT = path.join(__dirname, '..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const src = read('js/kit-mount.js');
+const SHIPPED_LIST = "const KIT_PILOT_SCREENS = {'Courier:analytics': ['afnan', 'ammar', 'mustafa', 'claude']};";
+const srcOff = src.replace(SHIPPED_LIST, 'const KIT_PILOT_SCREENS = {};'); /* tests start from an empty list; the shipped list is checked on its own in 3b */
 
 /* kit-mount.js in a vm with a tiny page: a fetch the test controls, a head that records what is appended, a host element. */
 function world(opts) {
@@ -43,7 +45,7 @@ function world(opts) {
   const kit = { mount(host, screen, props, onError) { log.mounts.push({ host, screen, props, onError }); }, unmount(host) { log.unmounts.push(host); }, warm() { log.warms++; } };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
-  vm.runInContext((opts.patch ? opts.patch(src) : src) + '\n;this.api={kitWarm,KIT_PILOT_USERS,KIT_PILOT_SCREENS,kitStats,kitSwitchOff,kitEnabled,kitManifestOk,kitMount,kitUnmount,kitLoad,kitPrepare};', sandbox);
+  vm.runInContext((opts.patch ? opts.patch(srcOff) : srcOff) + '\n;this.api={kitWarm,KIT_PILOT_USERS,KIT_PILOT_SCREENS,kitStats,kitSwitchOff,kitEnabled,kitManifestOk,kitMount,kitUnmount,kitLoad,kitPrepare};', sandbox);
   return { api: sandbox.api, log, sandbox, opts, host: Object.assign(mkEl('div'), {}) };
 }
 
@@ -149,7 +151,7 @@ module.exports = async function () {
   s.ok('no em dash', src.indexOf('\u2014') < 0);
 
   s.section('3b one screen at a time, the off-switch, the counters');
-  s.eq('the shipped per-screen list is empty', J(world().api.KIT_PILOT_SCREENS), '{}');
+  s.ok('the shipped list is exactly Courier Analytics for afnan, ammar, mustafa and the look-only test login, and nothing else', src.includes(SHIPPED_LIST) && (src.match(/^const KIT_PILOT_SCREENS = /gm) || []).length === 1 && /^const KIT_PILOT_USERS = \[\];/m.test(src));
   { const w = world(); w.api.KIT_PILOT_SCREENS['Courier:analytics'] = ['ammar'];
     s.eq('a call site that passes no key never sees the per-screen list', w.api.kitEnabled(), false);
     s.eq('the listed screen and view: on', w.api.kitEnabled('Courier:analytics'), true);

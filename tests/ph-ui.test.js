@@ -384,7 +384,7 @@ function SRC_NOCOMMENT(s){return s.replace(/\/\*[\s\S]*?\*\//g,'').replace(/(^|[
 /* ── wiring in the other files ── */
 async function wiring(s){
   const LS={getItem:()=>null,setItem(){},removeItem(){}};
-  const NAV_FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/ph-core.js','js/ph-data.js','js/ph-i18n.js'];
+  const NAV_FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/ph-core.js','js/ph-data.js','js/ph-i18n.js'];
   const load2=u=>{
     const a=harness.loadApp({files:NAV_FILES,currentPage:'dashboard',globals:{localStorage:LS}});
     a.run('session='+J(Object.assign({},u)));
@@ -412,7 +412,7 @@ async function wiring(s){
   }
   {
     // fail closed: a data layer that did not parse hides every route
-    const b=harness.loadApp({files:['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js'],currentPage:'dashboard',globals:{localStorage:LS}});
+    const b=harness.loadApp({files:['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js'],currentPage:'dashboard',globals:{localStorage:LS}});
     b.run('session='+J(USERS.afnan));b.run('buildNav()');
     s.ok('without js/ph-data.js loaded, no route to Production Ops appears (typeof guard fails closed)',!/prod-ops/.test(b.el('sidebar').innerHTML||'')&&/Inventory Intel|Dashboard/.test(b.el('sidebar').innerHTML||''));
   }

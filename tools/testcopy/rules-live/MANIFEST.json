@@ -1,0 +1,17 @@
+{
+  "(default)": {
+    "file": "default.rules",
+    "md5": "86e04865d26b11e24a8a4e8e26fed361",
+    "bytes": 124494,
+    "releasedAt": "2026-12-28T08:53:37.948540Z",
+    "request": "20261228-0900utc-ammar-shortnames"
+  },
+  "hrm-db": {
+    "file": "hrm-db.rules",
+    "md5": "8ffd81cf5a0fdd3ccd0ee2ffcbe9cc7f",
+    "bytes": 50668,
+    "releasedAt": "2026-12-23T08:39:07.554971Z",
+    "request": "20261223-0730utc-ammar-hrmdb-first-publish"
+  },
+  "source": "branch origin/rules-live-log, live/LATEST.rules and live/hrm-db/LATEST.rules (written by the publish workflow after each release)"
+}

@@ -58,12 +58,12 @@ export class FakeSignupApi implements SignupApi {
       build('SR-002', T('Worker B', '0388', '245781', '0301 2000001'), 'Pending', '17-12-2026'),
       build('SR-003', T('Worker C', '0457', '318842', '0302 3000002'), 'Pending', '16-12-2026'),
       build('SR-004', T('Worker E', '0299', '517264', '0304 5000004'), 'Pending', '16-12-2026'),
-      build('SR-005', T('Worker D', '0301', '402913', '0303 4999999'), 'Approved', '15-12-2026', { ...O, decidedOn: '16-12-2026', username: 'worker.d', role: 'Supervisor' }),
+      build('SR-005', T('Worker D', '0301', '402913', '0303 4999999'), 'Approved', '15-12-2026', { ...O, decidedOn: '16-12-2026', username: 'worker.d', role: 'worker' }),
       build('SR-008', T('Worker H', '0420', '999999', '0307 8000007'), 'Rejected', '11-12-2026', { ...O, decidedOn: '11-12-2026', rejectReason: 'CNIC digits do not match the record.' }),
       build('SR-011', T('Worker K', '0451', '273820', '0310 2200010'), 'Pending', '14-12-2026'),
       build('SR-015', T('Worker P', '0500', '111222', '0314 5500013'), 'Pending', '18-12-2026'),
       build('SR-016', T('Worker Q', '0510', '333444', '0315 5500014'), 'Pending', '18-12-2026'),
-      build('SR-014', T('Worker N', '0366', '495042', '0313 4400012'), 'Approved', '16-12-2026', { ...O, decidedOn: '16-12-2026', username: 'worker.n', role: 'Supervisor', wrongTries: MAX_WRONG_TRIES }),
+      build('SR-014', T('Worker N', '0366', '495042', '0313 4400012'), 'Approved', '16-12-2026', { ...O, decidedOn: '16-12-2026', username: 'worker.n', role: 'worker', wrongTries: MAX_WRONG_TRIES }),
     ]
   }
 

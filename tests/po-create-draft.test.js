@@ -152,7 +152,7 @@ module.exports=async function(){
 
   s.section('who sees New PO: every USER_DEFS account through the real nav');
   {
-    const FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js','js/pos.js','js/ph-core.js','js/po-flow.js'];
+    const FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js','js/pos.js','js/ph-core.js','js/po-flow.js'];
     const LS={getItem:()=>null,setItem(){},removeItem(){}};
     const users=JSON.parse(loadApp({files:FILES,globals:{localStorage:LS}}).run('JSON.stringify(USER_DEFS)'));
     const CREATORS=['afnan','ammar','mustafa'];
