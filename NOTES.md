@@ -1364,11 +1364,13 @@
 ### Done
 - 28 Dec: can go live alone on main 62bf092f. No name, field or page of tx6ecx or gv9usw is needed; `moves`, undo, marks, notes and history pass the LIVE rules (md5 86e04865) for the three. Limits: vendor passes made by hand carry no `poId`, so printing, embroidery, sublimation and stitching show only when a person says so.
 - 28 Dec: packing (faizan) was locked in on the "not on your account" page: it now has the menu button.
+- 28 Dec: origin/main 20f3b7a9 (New PO live, v547) merged in, sw v570, tag `20261228reg1` on the files both sides changed. js/pos.js: one `_poCutDone` (ours, without `po.flow===2`), one guard in `cancelPO` (after "completed"), `ponLeave()` and the scroll to the top both in `openPODetail`.
+- 28 Dec: a note added on a PO page did not show under More until the next load, because the PO object is changed in place (js/po-new.js `held.addNotes`): `prsShow` now always draws More fresh. tests/e2e/po-new.e2e.js opens More first.
+- 28 Dec: checked in the browser on made-up data: a PO with `jobs` Sublimation then Printing shows "Next: Sublimation, Aqib Sublimation" after the cut, and Printing after that. `po_cut_jobs` may be read by all 13 logins tried, on the live rules text.
 - Rules checked in the Firestore emulator with the repo's firestore.rules: `potSave` commits accepted for the three, refused for Kashif, Arfat, QA and signed-out.
 ### Next
-- Merge with gv9usw (tried 28 Dec): conflicts in css/workbench.css, index.html, js/pos.js, sw.js. Git also keeps BOTH `const _poCutDone` lines with no conflict mark: delete the one with `po.flow===2`, or js/pos.js does not load. Keep both `ponLeave()` and the scroll to the top in `openPODetail`.
 - tests/rules-emulator-poflow.js reads the key lists by their old long names: against the live text (short names) its first check fails, the lists themselves are the same.
-- claude/project-thread-tx6ecx holds an older copy of this hub: merge this branch into it again. The PO Queue may only go when this is in.
+- claude/project-thread-tx6ecx holds an older copy of this hub: merge main into it again after the release. The PO Queue may only go when this is in.
 - After the release: Afnan, Ammar or Mustafa say where the 13 cut POs are (the main button walks through them).
 - Open: the next job from tags needs the Product Library in memory.
 - js/pos.js `_poFlowMainLabel` still builds "Live · Final QC"; it shows only when js/po-registry.js does not load.
