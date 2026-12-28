@@ -9,7 +9,7 @@ npm run typecheck && npm run lint
 ```
 
 - **Output** goes to `./kit/` at the repo root (git-ignored like `/hrm/`), served at `/kit/`. `sw.js` never caches `/kit/`.
-  `netlify.toml` is NOT changed in this PR, so the kit is not built at deploy yet (see "Follow-up" below).
+  `netlify.toml` builds it at deploy (last step of `[build] command`) and sets its headers; CI runs the `ui-kit` job (see "Follow-up" below, now applied).
 - **One classic script** exposes the global `GRVYKit` (`mount(host, screen, props, onError)`, `unmount(host)`, `screens`, `version`).
   Only `js/kit-mount.js` (in the main app) calls it, and only for users in `KIT_PILOT_USERS` (every screen) or in `KIT_PILOT_SCREENS` (one screen, or one view as
   `'ProdOps:overview'`; only a call site that passes its key to `kitEnabled(key)` reads it, today Production Ops). Both empty = nobody.
@@ -18,6 +18,11 @@ npm run typecheck && npm run lint
   next mount (an answer is reused for 20 s). An absent document, or `off` not true = on. If the document cannot be read within 4 s the old screen is drawn. One
   device can be switched off with `localStorage.grvy_kit_off = '1'`. Counters (`mounts`, `fallbacks` = load or render errors, `switchedOff`, `switchUnreadable`, `lastLoadMs`, `lastFallback`) are kept on the
   device in `localStorage.grvy_kit_stats` (read with `kitStats()` in the console) and are never sent anywhere.
+- **Early boot (speed).** For people on a pilot list only, a few seconds after sign-in `kitWarm()` (js/kit-mount.js) fetches the two hashed files into the browser cache,
+  reads the off-switch and, only if it says "on", adds the stylesheet and script to the page and calls `GRVYKit.warm()` once when the browser is idle: a made-up Overview
+  (`src/screens/prodops-warm.ts`, typed as `ProdVm`) is drawn into an element that is never attached, then removed, so the browser has already compiled the components the
+  real screen uses. The off-switch answer is re-read every 15 s while the page is visible (one small read each), so opening a screen never waits for the network.
+  Nothing is mounted by this. If it fails, nothing changes: the screen loads the kit as before. Numbers and what each step bought: project notes `speed-round-2.md`.
 - **CSS isolation.** The old app has global CSS. `scripts/scope-css.mjs` (a PostCSS step) prefixes every selector with `.grvy-kit`,
   flattens Tailwind's `@layer`s (an unlayered old rule beats any layered rule, so the kit wins on scoped specificity instead) and renames
   keyframes. `scripts/check-scope.mjs` fails the build if any selector escapes or a keyframe name clashes with `css/`.
@@ -37,7 +42,7 @@ npm run typecheck && npm run lint
   Urdu / right-to-left not tried; not tested on a real phone.
 - **Node:** 20.19 or newer (Vite 8). Netlify and CI use `20`, which resolves to the latest 20.x.
 
-## Follow-up: netlify.toml and CI (PR 220 is merged; apply as a separate change, not in this PR)
+## Follow-up: netlify.toml and CI (applied in the kit release PR)
 
 1. `netlify.toml`, `[build] command`: keep the current line (portal build, then the `minify-site` step) and append the kit build at the
    very end, after the final `rm -rf node_modules`. Against `origin/main` of 26 Dec 2026 (555923c2) the result is exactly:
@@ -68,5 +73,7 @@ command = "node scripts/write-version.mjs && cd hrm-portal && npm ci --no-audit 
 - **Speed on a slow phone (pilot rehearsal, 27 Dec 2026, Production Ops Overview; 360px touch, CPU 4x, Fast 3G or Slow 4G).** The single kit script is 610 KB (177 KB
   brotli). The off-switch read and the manifest are asked together; the script and stylesheet are added only after the switch says "on". For people on a pilot list,
   `kitWarm()` fetches the two hashed files at low priority a few seconds after sign-in, so the first open finds them in the browser cache (both lists empty = no timer).
-  Measured: today's screen 1.47 s (Fast 3G) and 0.66 s (Slow 4G); kit with files cached 1.65 s and 0.96 s; kit with nothing cached 4.2 s and 2.9 s. Next lever if more is
-  needed: split the screens into their own chunks (not done).
+  Measured (round 1): today's screen 1.47 s (Fast 3G) and 0.66 s (Slow 4G); kit with files cached 1.65 s and 0.96 s; kit with nothing cached 4.2 s and 2.9 s.
+  Round 2 (early boot + dry run, see "Early boot" above; interleaved n = 7 medians): a repeat visit about 10 s after load is 0.04 s (Fast 3G) and 0.05 s (Slow 4G) slower
+  than today's screen (was 0.14 s and 0.21 s); opened within seconds of load 0.18 s / 0.19 s; nothing cached 4.1 s and 2.9 s (unchanged). The per-screen split, a deferred
+  below-the-fold render and scoping Tailwind's `@property` rules were measured and bought nothing; the kit's own JavaScript is about 40 ms of the open at 4x CPU.

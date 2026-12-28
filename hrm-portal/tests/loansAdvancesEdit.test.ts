@@ -281,6 +281,58 @@ describe('loan edit', () => {
     for (const k of ['principal', 'totalAmount', 'paymentHistory', 'status']) expect(f.peek('loans', 'ln1')![k]).toEqual(before[k])
     expect(f.peek('employees', before.employeeId as string)).toMatchObject({ loanMonthlyDeduction: 5000 })
   })
+  it('28 Dec: Mustafa changes the money AND the text: two separate loan writes (money first, then text), never one write with both', async () => {
+    const f = p6()
+    await boot({ role: 'manager', path: '/home', adapter: f })
+    const s = useLoansStore()
+    await s.load()
+    const before = { ...f.peek('loans', 'ln1')! }
+    const n0 = writes(f, 'loans').length
+    const r = await s.edit('ln1', { installment: '5000', months: String(before.calcMonths), balance: String(Number(before.remainingBalance) - 4000), reason: 'Changed reason', note: 'Changed note' })
+    expect(r).toEqual({ ok: true, message: 'Loan updated.' })
+    const w = writes(f, 'loans').slice(n0)
+    expect(w).toHaveLength(2)
+    const keys = (x: unknown) => Object.keys((x as { data?: Record<string, unknown>; patch?: Record<string, unknown> }).patch ?? (x as { data: Record<string, unknown> }).data)
+    expect(keys(w[0]).some((k) => k === 'reason' || k === 'notes')).toBe(false)
+    expect(keys(w[0])).toContain('monthlyDeduction')
+    expect(keys(w[1]).sort()).toEqual(['editedAt', 'editedBy', 'editedByName', 'notes', 'reason'])
+    expect(f.peek('loans', 'ln1')).toMatchObject({ monthlyDeduction: 5000, remainingBalance: Number(before.remainingBalance) - 4000, reason: 'Changed reason', notes: 'Changed note' })
+    expect(f.peek('employees', before.employeeId as string)).toMatchObject({ loanMonthlyDeduction: 5000 })
+  })
+  it('28 Dec: if the text save is refused after the money was saved, the message says which part was saved, and a retry sends only the text', async () => {
+    const f = p6()
+    await boot({ role: 'manager', path: '/home', adapter: f })
+    const s = useLoansStore()
+    await s.load()
+    const before = { ...f.peek('loans', 'ln1')! }
+    const real = f.transact.bind(f)
+    let n = 0
+    ;(f as unknown as { transact: unknown }).transact = (body: never) => (++n === 2 ? Promise.reject(Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' })) : real(body))
+    const input = { installment: '5000', months: String(before.calcMonths), balance: String(Number(before.remainingBalance) - 4000), reason: 'Changed reason', note: 'Changed note' }
+    const r = await s.edit('ln1', input)
+    expect(r.ok).toBe(false)
+    expect(r.message).toMatch(/installment and what is still owed were saved/i)
+    expect(r.message).toMatch(/reason and notes were not/i)
+    expect(f.peek('loans', 'ln1')).toMatchObject({ monthlyDeduction: 5000, reason: before.reason })
+    expect(f.peek('loans', 'ln1')!.notes).toBe(before.notes)
+    const n0 = writes(f, 'loans').length
+    ;(f as unknown as { transact: unknown }).transact = real
+    const r2 = await s.edit('ln1', input)
+    expect(r2).toEqual({ ok: true, message: 'Loan updated.' })
+    expect(writes(f, 'loans').length - n0).toBe(1)
+    expect(f.peek('loans', 'ln1')).toMatchObject({ monthlyDeduction: 5000, reason: 'Changed reason', notes: 'Changed note' })
+  })
+  it('28 Dec: an owner changing the money and the text still saves in ONE write', async () => {
+    const f = p6()
+    await boot({ role: 'owner', path: '/home', adapter: f })
+    const s = useLoansStore()
+    await s.load()
+    const before = { ...f.peek('loans', 'ln1')! }
+    const n0 = writes(f, 'loans').length
+    const r = await s.edit('ln1', { installment: '5000', months: String(before.calcMonths), balance: String(Number(before.remainingBalance) - 4000), reason: 'Changed reason', note: 'Changed note' })
+    expect(r.ok, r.message).toBe(true)
+    expect(writes(f, 'loans').length - n0).toBe(1)
+  })
   it('Mustafa edits a PENDING request: amount and months are worked out again by the policy, it stays pending, no employee write', async () => {
     const f = p6()
     await boot({ role: 'manager', path: '/home', adapter: f })

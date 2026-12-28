@@ -18,7 +18,7 @@ const src = read('js/kit-mount.js');
 /* kit-mount.js in a vm with a tiny page: a fetch the test controls, a head that records what is appended, a host element. */
 function world(opts) {
   opts = opts || {};
-  const log = { appended: [], mounts: [], unmounts: [], fallbacks: 0, fetches: [] };
+  const log = { appended: [], mounts: [], unmounts: [], fallbacks: 0, fetches: [], warms: 0, intervals: [], cleared: 0 };
   const mkEl = tag => {
     const el = { tag, attrs: {}, isConnected: true, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] === undefined ? null : this.attrs[k]; }, remove() { this.removed = true; } };
     return el;
@@ -26,11 +26,12 @@ function world(opts) {
   const sandbox = {
     console: { warn() {}, error() {}, log() {} },
     setTimeout, clearTimeout, Promise,
+    setInterval: (fn, ms) => { log.intervals.push({ fn, ms }); return log.intervals.length; }, clearInterval: () => { log.cleared++; },
     session: opts.session === undefined ? { u: 'ammar' } : opts.session,
     document: {
       documentElement: mkEl('html'),
       createElement: mkEl,
-      head: { appendChild(el) { log.appended.push(el); if (el.tag === 'script') setTimeout(() => { if (opts.scriptFails) el.onerror && el.onerror(); else { if (!opts.noGlobal) sandbox.window.GRVYKit = kit; el.onload && el.onload(); } }, 0); } },
+      head: { appendChild(el) { log.appended.push(el); if (el.tag === 'script' && !opts.scriptHangs) setTimeout(() => { if (opts.scriptFails) el.onerror && el.onerror(); else { if (!opts.noGlobal) sandbox.window.GRVYKit = kit; el.onload && el.onload(); } }, opts.scriptDelay || 0); } },
     },
     fetch: url => { log.fetches.push(url); return opts.fetchFails ? Promise.reject(new Error('offline')) : Promise.resolve({ ok: opts.manifestStatus ? false : true, status: opts.manifestStatus || 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)), json: () => Promise.resolve(opts.manifest || { js: 'kit-AbC123.js', css: 'kit-XyZ789.css', global: 'GRVYKit' }) }); },
     MutationObserver: undefined,
@@ -38,11 +39,11 @@ function world(opts) {
     getDoc: ref => { log.switchReads = (log.switchReads || []).concat(ref.col + '/' + ref.id); if (opts.switchFails) return Promise.reject(new Error('permission-denied')); if (opts.switchHangs) return new Promise(() => {}); return Promise.resolve({ exists: () => !!opts.switchDoc, data: () => opts.switchDoc }); },
     localStorage: (() => { const m = Object.assign({}, opts.storage || {}); return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, _m: m }; })(),
   };
-  const kit = { mount(host, screen, props, onError) { log.mounts.push({ host, screen, props, onError }); }, unmount(host) { log.unmounts.push(host); } };
+  const kit = { mount(host, screen, props, onError) { log.mounts.push({ host, screen, props, onError }); }, unmount(host) { log.unmounts.push(host); }, warm() { log.warms++; } };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
-  vm.runInContext(src + '\n;this.api={kitWarm,KIT_PILOT_USERS,KIT_PILOT_SCREENS,kitStats,kitSwitchOff,kitEnabled,kitManifestOk,kitMount,kitUnmount};', sandbox);
-  return { api: sandbox.api, log, sandbox, host: Object.assign(mkEl('div'), {}) };
+  vm.runInContext(src + '\n;this.api={kitWarm,KIT_PILOT_USERS,KIT_PILOT_SCREENS,kitStats,kitSwitchOff,kitEnabled,kitManifestOk,kitMount,kitUnmount,kitLoad};', sandbox);
+  return { api: sandbox.api, log, sandbox, opts, host: Object.assign(mkEl('div'), {}) };
 }
 
 module.exports = async function () {
@@ -141,7 +142,7 @@ module.exports = async function () {
     s.ok('switch unreadable (denied/offline): old screen, counted on its own (not as a load or render error)', (await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++)) === false && fb === 1 && w.api.kitStats().switchUnreadable === 1 && !w.api.kitStats().fallbacks); }
   { const w = world({ switchHangs: true }); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0; const t = Date.now();
     const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
-    s.ok('switch read hangs: old screen after about 4 s, never a blank page', r === false && fb === 1 && Date.now() - t < 6000 && Date.now() - t >= 3500); }
+    s.ok('switch read hangs: old screen after about 2.5 s (inside the 3 s limit), counted on its own, never a blank page', r === false && fb === 1 && Date.now() - t < 3000 && Date.now() - t >= 2300 && w.api.kitStats().switchUnreadable === 1 && !w.api.kitStats().slowFallbacks); }
   { const w = world(); w.api.KIT_PILOT_USERS.push('ammar'); await w.api.kitMount(w.host, 'KitCheck', {}, () => {}); await w.api.kitMount(w.host, 'KitCheck', {}, () => {});
     s.eq('the answer is reused for a short time: one read for two mounts', w.log.switchReads.length, 1); }
   { const w = world({ scriptFails: true }); w.api.KIT_PILOT_USERS.push('ammar'); await w.api.kitMount(w.host, 'KitCheck', {}, () => {});
@@ -153,14 +154,69 @@ module.exports = async function () {
 
   s.section('3c warm-up (listed people only)');
   { const w = world(); s.ok('both lists empty: no warm-up (the unlisted never fetch anything)', (await w.api.kitWarm()) === false && w.log.fetches.length === 0); }
-  { const w = world(); w.api.KIT_PILOT_SCREENS['ProdOps:overview'] = ['ammar']; const ok = await w.api.kitWarm();
-    s.ok('a listed user: the manifest then the two hashed files, nothing added to the page', ok === true && w.log.fetches.join() === '/kit/manifest.json,/kit/kit-AbC123.js,/kit/kit-XyZ789.css' && w.log.appended.length === 0);
-    s.ok('only once per page', (await w.api.kitWarm()) === false && w.log.fetches.length === 3); }
+  { const w = world(); w.api.KIT_PILOT_SCREENS['ProdOps:overview'] = ['ammar']; w.api.KIT_PILOT_USERS.push('ammar'); const ok = await w.api.kitWarm();
+    s.ok('a listed user: the manifest then the two hashed files', ok === true && w.log.fetches.join() === '/kit/manifest.json,/kit/kit-AbC123.js,/kit/kit-XyZ789.css');
+    s.ok('the switch says "on": the stylesheet and script are added now (early boot), from the manifest already read (no second manifest fetch)', w.log.appended.length === 2 && w.log.appended[0].tag === 'link' && w.log.appended[1].tag === 'script' && w.log.fetches.filter(f => f === '/kit/manifest.json').length === 1 && w.log.switchReads.length === 1);
+    await new Promise(r => setTimeout(r, 450));
+    s.ok('nothing is mounted by the warm-up; the kit is asked once for its dry run (idle)', w.log.mounts.length === 0 && w.log.warms === 1);
+    s.eq('the answer is kept fresh: one timer of 15 s', w.log.intervals.map(i => i.ms).join(), '15000');
+    const reads = w.log.switchReads.length; const appended = w.log.appended.length; const fetches = w.log.fetches.length;
+    let fb = 0; const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    s.ok('the first screen then mounts at once: no second script, no manifest, no switch read (all already there)', r === true && fb === 0 && w.log.mounts.length === 1 && w.log.appended.length === appended && w.log.fetches.length === fetches && w.log.switchReads.length === reads);
+    s.ok('only once per page', (await w.api.kitWarm()) === false && w.log.fetches.length === 3);
+    // the timer: re-reads the switch; a failed re-read never replaces a good answer; stops when nobody is listed any more
+    w.log.intervals[0].fn(); await new Promise(r => setTimeout(r, 20));
+    s.eq('the timer re-reads the switch', w.log.switchReads.length, reads + 1);
+    w.opts.switchFails = true; w.log.intervals[0].fn(); await new Promise(r => setTimeout(r, 20));
+    const before = w.log.switchReads.length; const r2 = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    s.ok('a failed re-read keeps the last good answer: the screen still mounts without another read', r2 === true && fb === 0 && w.log.switchReads.length === before);
+    w.api.KIT_PILOT_SCREENS['ProdOps:overview'] = []; w.api.KIT_PILOT_USERS.length = 0; w.log.intervals[0].fn();
+    s.eq('nobody listed any more: the timer stops', w.log.cleared, 1); }
+  { const w = world({ switchDoc: { off: true } }); w.api.KIT_PILOT_USERS.push('ammar'); const ok = await w.api.kitWarm(); await new Promise(r => setTimeout(r, 450));
+    s.ok('switched off: the files are cached but NOTHING is added to the page, no timer, no dry run', ok === true && w.log.appended.length === 0 && w.log.intervals.length === 0 && w.log.warms === 0); }
+  { const w = world({ switchFails: true }); w.api.KIT_PILOT_USERS.push('ammar'); await w.api.kitWarm(); await new Promise(r => setTimeout(r, 450));
+    s.ok('switch unreadable: nothing added, no timer', w.log.appended.length === 0 && w.log.intervals.length === 0 && w.log.warms === 0); }
+  { const w = world({ scriptFails: true }); w.api.KIT_PILOT_USERS.push('ammar'); const ok = await w.api.kitWarm(); await new Promise(r => setTimeout(r, 450));
+    s.ok('the early script fails to load: never throws, nothing mounted, no dry run; the screen then loads it as before', ok === true && w.log.mounts.length === 0 && w.log.warms === 0); }
+  { const w = world(); w.api.KIT_PILOT_USERS.push('ammar'); await w.api.kitWarm(); await w.api.kitMount(w.host, 'KitCheck', {}, () => {}); w.sandbox.window.GRVYKit = undefined;
+    s.ok('the dry run is guarded: a kit without warm() or a throwing warm() is ignored', /try \{ if \(kit && typeof kit\.warm === 'function'\) kit\.warm\(\); \} catch/.test(src)); }
   { const w = world({ storage: { grvy_kit_off: '1' } }); w.api.KIT_PILOT_USERS.push('ammar'); s.ok('device switch off: no warm-up', (await w.api.kitWarm()) === false && w.log.fetches.length === 0); }
   { const w = world({ manifest: { js: 'x.js' } }); w.api.KIT_PILOT_USERS.push('ammar'); s.ok('a bad manifest: nothing else fetched, never throws', (await w.api.kitWarm()) === false && w.log.fetches.length === 1); }
   { const w = world({ fetchFails: true }); w.api.KIT_PILOT_USERS.push('ammar'); s.ok('network down: resolves false, never throws', (await w.api.kitWarm()) === false); }
   { const w = world(); w.api.KIT_PILOT_USERS.push('ammar'); await w.api.kitWarm();
     s.ok('the two files are fetched with low priority', /fetch\(u, \{ priority: 'low' \}\)/.test(src)); }
+
+
+  s.section('3d hung or slow kit script: today\'s screen after about 3 s, a late kit never replaces it');
+  s.ok('the limit is a named constant of 3000 ms; the 11 s load limit only bounds the background load', /const KIT_FALLBACK_MS = 3000;/.test(src) && /const KIT_LOAD_MS = 11000;/.test(src) && /setTimeout\(\(\) => \{[\s\S]{0,300}\}, KIT_FALLBACK_MS\)/.test(src));
+  { const w = world({ scriptHangs: true }); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0, at = 0; const t = Date.now();
+    const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => { fb++; at = Date.now() - t; });
+    s.ok('HUNG (requested, never answers): old screen drawn once at about 3 s (2.9-3.4 s), not 11 s', r === false && fb === 1 && at >= 2900 && at <= 3400 && w.log.mounts.length === 0);
+    s.ok('a hung script is counted as a slow fallback, not as a load error', w.api.kitStats().slowFallbacks === 1 && !w.api.kitStats().fallbacks && /KitCheck: kit slow/.test(w.api.kitStats().lastFallback));
+    s.eq('mount did not draw the kit at the same time', w.log.mounts.length, 0); }
+  { const w = world({ scriptDelay: 3600 }); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0, at = 0; const t = Date.now();
+    const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => { fb++; at = Date.now() - t; });
+    s.ok('SLOW (arrives at about 3.6 s): old screen at about 3 s, the promise ends false', r === false && fb === 1 && at >= 2900 && at <= 3400);
+    await new Promise(res => setTimeout(res, 900));   // the script arrives now
+    s.ok('the late kit does NOT mount, does not unmount the old screen and does not run the fallback again', w.log.mounts.length === 0 && w.log.unmounts.length === 0 && fb === 1);
+    s.ok('the late arrival is counted (late, with its time) and the slow fallback once', w.api.kitStats().late === 1 && w.api.kitStats().lastLateMs >= 3500 && w.api.kitStats().slowFallbacks === 1 && !w.api.kitStats().mounts && !w.api.kitStats().fallbacks);
+    const r2 = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    s.ok('the NEXT mount finds the kit already loaded and uses it at once (one mount, no extra fallback)', r2 === true && w.log.mounts.length === 1 && fb === 1); }
+  { const w = world({ scriptDelay: 150 }); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0; const t = Date.now();
+    const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    s.ok('FAST (150 ms): the kit mounts, no fallback, nothing counted slow or late', r === true && fb === 0 && w.log.mounts.length === 1 && Date.now() - t < 1000);
+    await new Promise(res => setTimeout(res, 3300));   // the 3 s timer must have been cleared: nothing happens at 3 s
+    s.ok('after 3 s a mounted screen is untouched: no fallback, no unmount, no counters', fb === 0 && w.log.unmounts.length === 0 && !w.api.kitStats().slowFallbacks && !w.api.kitStats().late && w.api.kitStats().mounts === 1); }
+  { const w = world({ scriptFails: true }); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0; const t = Date.now();
+    const r = await w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    s.ok('FAILS FAST (script error): old screen at once (not at 3 s), counted as a load failure', r === false && fb === 1 && Date.now() - t < 500 && w.api.kitStats().fallbacks === 1);
+    await new Promise(res => setTimeout(res, 3300));
+    s.ok('and the 3 s timer does nothing afterwards: still one fallback, no slow count', fb === 1 && !w.api.kitStats().slowFallbacks && w.api.kitStats().fallbacks === 1); }
+  { const w = world({ scriptHangs: true }); w.api.KIT_PILOT_USERS.push('ammar'); let fb = 0;
+    const p = w.api.kitMount(w.host, 'KitCheck', {}, () => fb++);
+    setTimeout(() => w.api.kitUnmount(w.host), 500);   // the person leaves the page while it waits
+    const r = await Promise.race([p, new Promise(res => setTimeout(() => res('pending'), 4000))]);
+    s.ok('left the page during the wait: no old screen is drawn into a page that is gone, nothing counted slow', fb === 0 && !w.api.kitStats().slowFallbacks); }
 
   s.section('4 tokens and scope (source guards; the built CSS is checked by ui-kit scripts/check-scope.mjs)');
   const tok = read('ui-kit/src/tokens.css');

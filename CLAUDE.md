@@ -49,6 +49,10 @@ Every factual claim must trace to a tool result, a file, or a command run in thi
 5. "I don't know" / "I can't check that from here" are correct answers.
 A silently skipped Netlify deploy looks exactly like a stale cache; the deploy list is the human's to read.
 
+## Where this file and the project rules disagree (Ammar, 28 Dec 2026)
+
+For the kit build the project rules win; this file is brought in line by a PR that Ammar and Afnan approve. Settled so far: frameworks (above). Still open, not decided: pull requests, delegating to sub agents, rules publishing, notes, contributors. Until each is decided and edited here, the text in this file stands for it.
+
 ## Hard constraints
 
 - No data loss: never rewrite, migrate or delete existing production data (old POs, passes, payslips, etc.). Legacy documents (e.g. POs without `flow`) keep their old behaviour; golden tests guard this.
@@ -58,7 +62,9 @@ A silently skipped Netlify deploy looks exactly like a stale cache; the deploy l
 
 Vanilla-JS multi-file SPA, no build step (repo and local run; at deploy only, `scripts/minify-site.mjs` shrinks whitespace in own js/css). `index.html` is the shell plus one Firebase ES-module bootstrap; everything in `/js/*.js` is a plain global classic script in ONE shared lexical scope (so every top-level name must be prefixed per module; load order is fixed in `index.html`). Firebase Auth + Firestore (+ RTDB for attendance only), Cloudinary images, jsPDF/SheetJS/JsBarcode vendored in `/assets/vendor`, Netlify hosting and functions, PWA via `manifest.json` + `sw.js`. Credentials never in client code. Tests are plain node suites: `node tests/run.js [name]`.
 
-**The one exception to "no framework": the HRM portal in `hrm-portal/`** (Vue 3, Vite, TypeScript, Pinia, Tailwind 3, frappe-ui 1.3.0 for visual components only), built into `/hrm/` on the same Netlify site. The main app stays plain JS with no build step; add no frameworks there. Any further framework or library in the portal needs Ammar's approval. `sw.js` ignores `/hrm/` and never precaches it; portal source never goes under `js/`. K40 sync (`attendance-sync/`) is never touched by portal work. Details: docs/claude/architecture.md, "HRM portal", and `hrm-portal/README.md`.
+**First exception to "no framework": the HRM portal in `hrm-portal/`** (Vue 3, Vite, TypeScript, Pinia, Tailwind 3, frappe-ui 1.3.0 for visual components only), built into `/hrm/` on the same Netlify site. The old main-app pages stay plain JS with no build step, and no framework goes into `js/`. Any further framework or library in the portal needs Ammar's approval. `sw.js` ignores `/hrm/` and never precaches it; portal source never goes under `js/`. K40 sync (`attendance-sync/`) is never touched by portal work. Details: docs/claude/architecture.md, "HRM portal", and `hrm-portal/README.md`.
+
+**Second exception (Ammar said yes, 28 Dec 2026; Afnan's confirmation is pending on the PR): React with the UI kit in `ui-kit/`** (React, Vite, Tailwind 4, shadcn base-nova), built at deploy into `/kit/` and loaded as one script by `js/kit-mount.js`. New screens, and old screens as they are moved, may be built with it, each behind a per-user flag: flag off shows the old screen, and the old screen is deleted after its retire date (no dead code). Rules and calculations stay in plain `.js` modules that `node tests/run.js` runs; React files are view only. Kit changes: `ui-kit/README.md`. Plan (project library, not in this repo): master plan I1 to I3 and K1 to K2.
 
 ## Operational musts
 
@@ -85,6 +91,10 @@ A slimmed code graph of this repo is committed at `code-map/graph.json` (code st
 - Refresh `code-map/graph.json` by hand a few times a month, not on every merge: `graphify update . && node scripts/code-map-slim.mjs`, then commit only that file.
 - Do not run `graphify claude install` or `graphify hook install` here: they write machine-specific absolute paths into shared files. Per-user hooks belong in your own `~/.claude/settings.json`. Never commit `graphify-out/` or anything from `~/.graphify`.
 
+## Builders' plans (read first, update your own)
+
+`plans/` holds one plan file per builder (`ammar.md`, `afnan.md`, and so on). At the start of a session, read every file in `plans/` (run `node plans/status.mjs` for a summary), then work. Update only your own file, and update it whenever a decision, a status or a claim on a shared file changes. Never edit another builder's plan; write an Ask in your own. Before editing `index.html`, `sw.js`, `netlify.toml`, `CLAUDE.md`, `.github/workflows/*` or `firestore.rules`, check the others' Claims. This repository is public: no security findings, credentials, staff pay or personal data, customer data or business numbers in plan files. Details: `plans/README.md`.
+
 ## Index: topic -> file (plain paths, read only when working on that area)
 
 | Topic | File | Read this when working on |
@@ -103,7 +113,7 @@ A slimmed code graph of this repo is committed at `code-map/graph.json` (code st
 | Production Ops | docs/claude/production-ops.md | js/ph-*.js modules, marks, instructions, Urdu-first |
 | PO flow redesign (flow:2), New PO, Suggested POs, PO print | docs/claude/po-flow.md | js/po-new.js, js/po-suggest.js, js/po-work-core.js, PO creation, data entry, make-live, PO printing |
 | QC Department | docs/claude/qc-department.md | QC phases/M0-M1 |
-| Product Library, the daily Shopify copy (`shopify_articles`) | docs/claude/product-library.md | js/product-library.js, js/product-library-edit.js, shopify-catalog-sync.js |
+| Product Library, the daily Shopify copy (`shopify_articles`) | docs/claude/product-library.md | js/product-library.js, js/product-library-edit.js, js/product-library-fill.js, shopify-catalog-sync.js |
 | Pattern Hub (removed): what data remains | docs/claude/pattern-hub.md | old patterns data, patternCode on old POs |
 | Profiles, type scale, dark mode | docs/claude/ui-profiles-theme.md | profile page, themes, font sizes |
 | Inventory Intelligence + restock | docs/claude/inventory-intel.md | js/shopify.js |

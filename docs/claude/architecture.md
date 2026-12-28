@@ -398,3 +398,6 @@ Plain role checks elsewhere:
 - `session.role === 'owner' | 'manager' | 'store' | 'worker' | 'viewer'`
 - Helpers: `isObserver()`, `isPrintWorker()`, `isStitchWorker()`,
   `isQCWorker()`, `isBundleWorker()`, `canManageRecipes()`, `canSeePrinting()`
+
+### Bug Tracker, new look
+`js/activity.js` (end of file) wraps `renderBugTrackerPage` / `loadBugReports` from shared.js: with the flag on, the Bugs tab mounts kit screen `BugTracker` (`ui-kit/src/logic/bugs.js`); Fix sessions stays today's. Every button calls today's `window.bug*` function. Test: `tests/kit-bugs.test.js`, `dev/emulator/bugs-screen.js`.

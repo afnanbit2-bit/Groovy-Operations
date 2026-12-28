@@ -51,3 +51,6 @@ graphify-out/
 /kit/
 
 /ui-kit/dev/.out/
+
+# ui-kit dependencies, incl. when node_modules is a symlink (the "node_modules/" line above only matches directories)
+node_modules

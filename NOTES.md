@@ -877,6 +877,17 @@
 - Device copy key is `plib2`: the copy of part 1 has other trim fields.
 - Default tag lists follow the tagging thread's vocab.json of 25 Dec 12:26 UTC (`washed` can be two). Tags are still NOT imported.
 
+## Easier product page (27 Dec 2026, sw v541)
+- Combined with the head of PR 238 (36ff31cc) on branch claude/project-thread-3ltzct: v541 (v540 is taken by another branch). Merge it after PR 238.
+- One list `_PLIB_CHECKS`: important = picture, code, fabric, colour, sizes, extra work (with vendor); less important = chart, trims, season, tags, barcodes. Read it with `plibGaps`; `_plibNeed` = the important ones in words.
+- One screen, one group of questions at a time (`_PLIB_GRP`, `_PLIB_PTS`), no page scroll (Afnan: no long page). Choices instead of typing in one place, `_plibPicks` (new file js/product-library-fill.js). Only approving asks for the important details; saving never does. One wrong field stays typed and marked (`left`), the rest is saved.
+- Making time: the library ignored the design tags while New PO and Inventory Intel counted them (10 against 13 days). `_plibLead` now reads the tags too when extra work has no answer.
+- "What is missing" on cards counts only saved values; the product page also counts what is typed.
+- "Fill one by one" (`#library/fill/WHAT`): one detail, product after product, saved in the background. A failed save stays a draft and is named.
+- Gotcha: `_plibPut` redraws only `data-p` parts; a state on the wrapper itself does not change, so use `:has()` in the css.
+- Gotcha: the style of a product sits with the tags; it belongs to the check "Tags".
+- Gotcha: a phone has no tab row for the library, it is one list to choose from (`#plib-go`).
+
 ## Last review (sw v520)
 - Caps: no trims, no size chart, "7 of 7", not for New PO (Afnan). New PO and "To approve" are not changed for caps.
 - Fixed: two products after a lost answer; Store trim copy older than 12 hours taken as today's list; unticking a saved "No extra work" stopped Save; approval stayed without extra work or vendor; old ticks approved half typed drafts; a late picture landed on the next new product; kept codes typed as GS16; no code when the POs failed; season and tag names not escaped; Back from Production Ops and Inventory skipped the product.
@@ -1381,7 +1392,7 @@
 - dev/emulator/firebase.json (array form) makes firebase-tools 13.35.1 ignore the rules file: emulator runs OPEN_RULES. Use a single-object `firestore` with a path inside the config dir.
 - Playwright `context.route` switches the HTTP cache off: no warm-cache timing through the isolation helper.
 - Speed on a throttled phone (CPU 4x, Fast 3G): today 1.47 s, kit cached 1.65 s, kit first open 4.2 s. Pass mark "no slower" NOT met; next lever = per-screen chunks.
-- A hung kit script leaves the content area empty up to KIT_LOAD_MS (11 s) before today's screen.
+- (fixed 27 Dec, see Update below) A hung kit script used to leave the content area empty up to KIT_LOAD_MS (11 s) before today's screen.
 
 ## Next
 - Ammar approves screen, names, pass mark; Afnan applies netlify.toml kit line + headers + CI job; merge branch; release commit = one line in KIT_PILOT_SCREENS + sw.js bump.
@@ -1392,3 +1403,39 @@
 - Speed: per-screen ES chunks + modulepreload + kept manifest + early entry run were built and measured: no gain beyond noise (about 0.1 s) in the cached / warm-up rows; cold bytes -25%. Not kept (patch in the project notes folder). "No slower than today" is not reachable; suggested pass mark +0.25 s (Fast 3G) / +0.3 s (Slow 4G) with files cached.
 - Gotcha: after the fourth big emulator suite in a row the emulator can wedge (fetch HeadersTimeout, 409 on seed writes); restart it and re-run. `qc-dept-cut-actions.test.js` takes about 286 s of the 300 s limit.
 
+## Update 27 Dec (hung kit script: today's screen after 3 s)
+- js/kit-mount.js: new `KIT_FALLBACK_MS = 3000`. kitMount starts a timer; if the kit has not mounted when it fires, today's screen is drawn (once, via the call site's fallback) and the mount is marked "gave up". `KIT_LOAD_MS` (11 s) now only bounds the background script load. `KIT_SWITCH_MS` 4000 -> 2500 so an unreadable off-switch still ends first and keeps its own counter.
+- Late-kit rule: a kit that arrives after the 3 s fallback is ignored for that mount (no mount, no unmount, no second render, no flicker); counted as `late` (+ `lastLateMs`). The slow fallback itself is counted as `slowFallbacks` (not as `fallbacks`, which stays "errors"). The script stays in memory/cache, so the next mount (or a reload) uses the kit. The Production Ops wrapper stays on today's tabs for the rest of the visit after any fallback (`_phkDown`).
+- Fast mounts: the timer is cleared on success and on any failure; verified nothing happens at the 3 s mark.
+- Tests: tests/kit-mount.test.js section 3d (hung, slow-arrives-after-3s, fast, fails fast, left the page); rehearsal func.js 3.4 (hung, <= 3.6 s), 3.7 (slow, 0 DOM mutations after the late kit), 3.8 (fast unchanged), perf5.js (time-to-fallback on Fast 3G / Slow 4G). sw v548, kit-mount ?v=...kit6.
+
+
+## Inventory Intel uses the maker's answer "For overselling?" (27 Dec 2026, branch local/oversell, sw v538; NOT pushed)
+- v539: the New PO heading was empty until the form had its lock, so `smoke-axe` failed at random (`empty-heading:po-create`, also on main). It now has its text from the start (`_ponTitle`, js/po-new.js).
+### Decisions
+- `oversell` missing = today's rules exactly. No = a jump counts only from day 5 (`_SI_PO.realDays`) or the received day. Yes = loads of days 0-7 (`_SI_PO.upDays`) add up to `up`, and only the rest is taken off. Both numbers are our suggestions: ask the owner.
+- Yes without any stock count of the product = taken as up, said as "Not checked". Yes and never seen = still counted, said as "not seen on Shopify yet".
+- Beyond the brief: a load needs the stock itself to rise (history holds stock below 0 as 0, so sales at 0 look like a rise); a new product's first count is a rise for "yes" only.
+### Files touched
+- js/shopify.js (`_SI_PO`, `_siPoRow`, `_siPoClean`, `_siPoCalc`, `_siPoList`, `_siPoChipTitle`), js/stock-plan-data.js (`up`), js/stock-plan.js (`_stkpPoSays`), tests/shopify-on-order.test.js, tests/shopify-po-live.test.js, docs/claude/inventory-intel.md.
+### Gotchas
+- A draft takes no jump, so the upload of a PO that is still a draft can close an older open PO (as before, not changed).
+
+## Update 27 Dec, speed round 2 (kit Production Ops Overview, branch claude/kit-foundations-k7q2)
+### Goal
+- Close the gap to today's Overview on a 360px phone (CPU 4x, Fast 3G / Slow 4G, n=7 interleaved medians). Pass mark not restated here (Ammar's call).
+### Decisions
+- KEPT: early boot (js/kit-mount.js `kitWarm` -> `kitBoot`): after the two hashed files are cached and ONLY if the off-switch says "on", the stylesheet + script are added while idle, then `GRVYKit.warm()` (ui-kit/src/entry.tsx + src/screens/prodops-warm.ts, typed ProdVm) draws a made-up Overview off the page once. The switch answer is re-read every 15 s while the page is visible (`kitKeepFresh`, `kitSwitchOff(force)`; a failed re-read never replaces a good answer), so a mount waits for nothing.
+- Guarantee change to tell Ammar: "off" => script never added (same); but for a listed person the script now RUNS (nothing mounted) a few seconds after sign-in while the switch says on, instead of only when a screen opens.
+- NOT kept (measured, no gain beyond noise): below-the-fold deferral (useDeferredValue) of the QC / Health / buttons cards; stripping Tailwind's 69 global `@property` rules into scoped declarations; unminified build (same time as minified: parse is lazy, so bundle bytes do not matter warm); Overview-only bundle (-24% bytes, cold only, not worth losing the all-screens build).
+- Not tried: service-worker cache of /kit/ (the warm-up already puts the files in the HTTP cache; sw.js is untouched); HTTP header changes (text proposal in the project notes, netlify.toml untouched).
+### Files touched
+- js/kit-mount.js (kitLoad(gate, manifest), kitSwitchOff(force), kitKeepFresh, kitBoot), tests/kit-mount.test.js (3c rewritten, 113 assertions), ui-kit/src/entry.tsx (`warm`), ui-kit/src/screens/prodops-warm.ts (new), ui-kit/README.md, index.html (kit-mount ?v=kit7), sw.js v549 (merge of origin/main 9e31818a, v541, with the branch v548).
+### Numbers (ms to the six tiles; today / before / after; Fast 3G | Slow 4G)
+- Files cached, no early boot (old method): 1435|627 / 1629|801 / 1619|818 (unchanged: this row switches the warm-up off).
+- Warm-up done (about 10 s after sign-in): 1444|614 / 1582|823 / 1484|659 = gap +0.14|+0.21 s before, +0.04|+0.05 s after.
+- Cold, nothing cached: 1429|633 / 4098|2895 / 4102|2900 (unchanged).
+### Done (tests on the merged head, sw v549)
+- kit-*.test.js all pass (mount 113); rehearsal 41/41 original + 6 new = 47/47 (4.1-4.3 pinned `_kitWarmed`, 3.8 `mounts >= 1`, premise changed, see project notes speed-round-2.md); seven browser suites 956/956 (one first-screens flake "B2 Board name after reload" under parallel load, 202/202 alone); whole node suite 339/339 exit 0, 42,610 assertions, qc-dept-cut-actions 285.6 s of 300.
+### Next
+- Not reached: "no slower than today" (about 40 ms left, one React render of the final data plus a larger stylesheet). Cold first open still needs the 177 KB download.
