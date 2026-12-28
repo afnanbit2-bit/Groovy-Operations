@@ -53,7 +53,7 @@ window.poPrintGate = function (po) {
 };
 
 /* The final sheet of a LIVE new-style (flow:2) PO: everything js/print-engine.js _renderPoFinal draws, in words. Pure: nothing is invented, a missing value says so.
-   bundles: [{no,size,units}] or null (not read). passes: the gate passes in memory; known: they did load. o: {now, by, bars} */
+   bundles: [{no,size,units}] or null (not read); they leave here in the order of the sizes, then of their numbers. passes: the gate passes in memory; known: they did load. o: {now, by, bars} */
 function poPrintFinal(po, bundles, passes, known, o) {
   const n = function (v) { return Number(v) || 0; }, pcs = function (v) { return v + (v === 1 ? ' piece' : ' pieces'); }, two = function (v) { return Math.round(v * 100) / 100; };
   const day = function (s) { return /^\d{4}-\d\d-\d\d$/.test(s || '') ? s.split('-').reverse().join('/') : ''; };
@@ -61,9 +61,12 @@ function poPrintFinal(po, bundles, passes, known, o) {
   // sizes: everything that was ordered or cut
   const names = PON_SZ.concat(Object.keys(ord), Object.keys(cut)).filter(function (z, i, a) { return a.indexOf(z) === i && (n(ord[z]) > 0 || n(cut[z]) > 0); });
   const sizes = names.map(function (z) {
-    return { k: z, ordered: n(ord[z]), cut: n(cut[z]), bundles: bundles ? bl.filter(function (b) { return b.size === z; }).map(function (b) { return (b.no != null ? b.no + ':\u00a0' : '') + n(b.units); }).join(',  ') || 'No bundles recorded' : 'Bundles unavailable' };
+    return { k: z, ordered: n(ord[z]), cut: n(cut[z]) };
   });
   const sum = function (k) { return sizes.reduce(function (a, s) { return a + s[k]; }, 0); }, ordered = n(po.qty) || sum('ordered'), total = sum('cut'), diff = total - ordered;
+  const at = function (z) { const i = names.indexOf(z); return i < 0 ? names.length : i; }, none = names.filter(function (z) { return n(cut[z]) > 0 && !bl.some(function (b) { return b.size === z; }); });
+  const list = bl.map(function (b, i) { return { no: b.no != null ? b.no : 'No number', size: b.size || 'No size', units: n(b.units), i: i }; })
+    .sort(function (a, b) { return at(a.size) - at(b.size) || (a.size < b.size ? -1 : a.size > b.size ? 1 : 0) || (Number(a.no) || 0) - (Number(b.no) || 0) || a.i - b.i; }).map(function (b) { return { no: b.no, size: b.size, units: b.units }; });
   // the fabric that was used
   const rolls = (Array.isArray(ce.rolls) ? ce.rolls : []).filter(function (r) { return r && r.rollCode; }), use = function (r) { return n(r.useWeight != null && r.useWeight !== '' ? r.useWeight : r.weight); };
   const units = rolls.map(function (r) { return r.unit; }).filter(function (u, i, a) { return u && a.indexOf(u) === i; }), unit = ce.unit || (units.length === 1 ? units[0] : '');
@@ -71,9 +74,8 @@ function poPrintFinal(po, bundles, passes, known, o) {
   const used = !fp ? [] : (Array.isArray(fp.fabrics) && fp.fabrics.length ? fp.fabrics : [{ fabType: fp.fabricType, gsm: fp.fabricGsm, color: fp.fabricColor }]).filter(function (f) { return f && f.fabType; });
   const words = function (f) { return [f.fabType, n(f.gsm) ? f.gsm + 'gsm' : '', f.color].filter(Boolean).join(' '); };
   const odd = used.map(function (f) { return [f, poeRollOdd(po, f)]; }).filter(function (x) { return x[1]; });
-  const fabricLines = ['Fabric used: ' + (qty > 0 ? two(qty) + (unit ? ' ' + unit : '') : 'not recorded') + (rolls.length ? ' from ' + rolls.length + (rolls.length === 1 ? ' roll' : ' rolls') : '')
-    + (po.avgPerUnit ? ', ' + po.avgPerUnit + ' for one piece' : '') + '. Gate pass: ' + (ce.passId || 'none') + '.' + (used.length ? ' ' + used.map(words).join(', ') + '.' : '')]
-    .concat(rolls.length ? ['Rolls: ' + rolls.slice(0, 8).map(function (r) { return r.rollCode + (use(r) ? '\u00a0(' + two(use(r)) + ')' : ''); }).join(', ') + (rolls.length > 8 ? ' and ' + (rolls.length - 8) + ' more' : '')] : []);
+  const fabricLine = (qty > 0 ? two(qty) + (unit ? ' ' + unit : '') + ' used' : 'Weight not recorded') + (rolls.length ? ' from ' + rolls.length + (rolls.length === 1 ? ' roll' : ' rolls') : '')
+    + (po.avgPerUnit ? ', ' + po.avgPerUnit + ' for one piece' : '') + '. Gate pass: ' + (ce.passId || 'none') + '.' + (used.length ? ' ' + used.map(words).join(', ') + '.' : '');
   // outside work: every gate pass of every job
   const wait = { qc: 'After stitching', dye: 'After garment dye' };
   const jobs = [].concat.apply([], vgpJobs(po).map(function (j) {
@@ -90,8 +92,10 @@ function poPrintFinal(po, bundles, passes, known, o) {
     id: po.id, documentNumber: po.id, barcode: o.bars || null, priority: po.priority || 'normal', sample: po.poType === 'sample', state: 'FINAL', name: po.name, code: po.code,
     facts: [['Code', po.code], ['Fabric', po.fabric], [dye ? 'Colour before dyeing' : 'Fabric colour', po.colour]].concat(po.finishedColour ? [['Finished colour', po.finishedColour]] : [], _ponTwo(po) ? [['Second fabric', _ponTwo(po)]] : [],
       [['Cut by', po.cutMaster || ce.master], ['Cut on', cutDay]], day(po.dueDate) ? [['Due', day(po.dueDate)]] : []),
-    sizes: sizes, ordered: ordered, cut: total, bundleNote: (bundles ? bl.length + (bl.length === 1 ? ' bundle' : ' bundles') : 'Bundles unavailable') + (diff ? '. ' + pcs(Math.abs(diff)) + (diff < 0 ? ' less' : ' more') + ' than ordered' : ''),
-    fabricLines: fabricLines,
+    sizes: sizes, ordered: ordered, cut: total, diff: diff ? pcs(Math.abs(diff)) + (diff < 0 ? ' less' : ' more') + ' than planned' : '',
+    bundles: bundles ? list : null,
+    bundleNote: !bundles ? 'Bundles unavailable. See them in the app' : !bl.length ? 'No bundles recorded' : bl.length + (bl.length === 1 ? ' bundle, ' : ' bundles, ') + pcs(list.reduce(function (a, b) { return a + b.units; }, 0)) + (none.length ? '. No bundles recorded for ' + none.join(', ') : ''),
+    fabricLine: fabricLine, rolls: rolls.map(function (r) { return [r.rollCode, use(r) ? two(use(r)) + (r.unit || unit ? ' ' + (r.unit || unit) : '') : '']; }),
     days: (ce.days || []).length > 1 ? 'Cut on ' + ce.days.map(function (x) { return day(_poPktDay(x.at)).slice(0, 5) + ': ' + Object.values(poeDaySum([x])).reduce(function (a, b) { return a + b; }, 0); }).join(', ') : '',
     odd: odd.length ? odd.map(function (x) { return 'Not the ' + (x[1] === 'fabric' ? 'fabric' : 'colour') + ' of this PO: used ' + words(x[0]) + ', ordered ' + [po.fabric, po.colour].filter(Boolean).join(' ') + '.'; }).join(' ')
       : ce.passId && !fp && !known ? 'The gate passes did not load, so the fabric used was not compared with the PO.' : '',

@@ -3366,14 +3366,14 @@ function _pdsHead(doc, d) {
   const L = PRINT_LAYOUT.marginLeft, W = PRINT_LAYOUT.contentWidth, R = L + W, B = PRINT_FONTS.bodyRegular, K = PRINT_COLORS.black;
   let y = PRINT_LAYOUT.marginTop - 6;
   // priority band
-  const urgent = d.priority === 'urgent', high = d.priority === 'high', c = urgent ? [200, 16, 46] : [0, 0, 0];
-  if (urgent) { doc.setFillColor(200, 16, 46); doc.rect(L, y, W, 34, 'F'); } else { doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(high ? 2.4 : 1.2); doc.rect(L, y, W, 34, 'S'); }
-  _setFont(doc, PRINT_FONTS.display, 'bold', 19, urgent ? PRINT_COLORS.white : K);
+  const urgent = d.priority === 'urgent', high = d.priority === 'high', c = [0, 0, 0], fill = urgent && !d.mono;   // mono: the final sheet, for a black and white printer, has no filled band
+  if (fill) { doc.setFillColor(200, 16, 46); doc.rect(L, y, W, 34, 'F'); } else { doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(urgent ? 4 : high ? 2.4 : 1.2); doc.rect(L, y, W, 34, 'S'); }
+  _setFont(doc, PRINT_FONTS.display, 'bold', 19, fill ? PRINT_COLORS.white : K);
   doc.text((urgent ? 'URGENT' : high ? 'HIGH PRIORITY' : 'NORMAL PRIORITY') + (d.sample ? ' SAMPLE' : ''), L + 12, y + 24);
   doc.text(String(d.state || 'DRAFT'), R - 12, y + 24, { align: 'right' });
   y += 34;
   // number and barcode
-  _setFont(doc, B, 'normal', 11, PRINT_COLORS.greyAccent); doc.text(_psClipLine(doc, 'Production order, printed ' + d.printed + (d.by ? ' by ' + _psLatin(d.by, 40) : ''), W - 250), L, y + 22);   // clear of the widest barcode (230)
+  _setFont(doc, B, 'normal', 11, d.mono ? K : PRINT_COLORS.greyAccent); doc.text(_psClipLine(doc, 'Production order, printed ' + d.printed + (d.by ? ' by ' + _psLatin(d.by, 40) : ''), W - 250), L, y + 22);   // clear of the widest barcode (230)
   _setFont(doc, PRINT_FONTS.display, 'bold', 38, K); doc.text(String(d.id || ''), L, y + 58);
   if (d.version) { const vx = L + doc.getTextWidth(String(d.id || '')) + 12; _setFont(doc, B, 'bold', 16, K); doc.text('Version ' + d.version, vx, y + 58); }   // the final sheet has none
   const bars = Array.isArray(d.barcode) ? d.barcode : null;
@@ -3456,89 +3456,206 @@ function _renderPoDraft(doc, d) {
 }
 
 /* ── The final PO sheet (type 'po' with data.final, js/po-print.js poPrintFinal) ──────
-   A live new-style PO: what was ordered and cut for each size, the bundles once, the
-   fabric that was used, and every gate pass of its outside work. English, black on
-   white, one page; a PO with very many bundles flows on to a second one. */
-function _renderPoFinal(doc, d, data) {
-  const L = PRINT_LAYOUT.marginLeft, W = PRINT_LAYOUT.contentWidth, R = L + W, B = PRINT_FONTS.bodyRegular, K = PRINT_COLORS.black, G = PRINT_COLORS.greyAccent;
-  const end = PRINT_LAYOUT.pageHeight - 72;
-  const line = function (yy) { doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.8); doc.line(L, yy, R, yy); };
-  let y = _pdsHead(doc, d); line(y);
-  const page = function () {
-    doc.addPage(); y = PRINT_LAYOUT.marginTop;
-    _setFont(doc, PRINT_FONTS.display, 'bold', 16, K); doc.text(d.id + ', continued', L, y + 14);
-    y += 24;
+   A live new-style PO, for the floor and a black and white printer: ALWAYS one A4 page, no filled areas, no line under 0.3 mm (0.9 pt).
+   Fabric rolls are a list with a roll sign; bundles are dashed tickets, so the two can not be taken for each other or for the sizes.
+   The page is laid out by measuring: everything but the tickets is measured first, the tickets get the room that is left (_poTicketFit). When their
+   numbers would go under PO_TICKET.min, the picture gives up room, then the note, then the spacing; after that, bundles in a row are written as "5019 to 5042".
+   min 12 pt bold: its digits are 2.8 mm high, 16 minutes of arc at 60 cm (arm's length), the usual lower limit for reading. */
+const PO_TICKET = { min: 12, big: 16, max: 30, cols: 3, label: 50, gap: 4, groupGap: 4 };
+/* Pure. groups: how many tickets each size has; num, sub, subAll: the widest number and the widest second line (without and with the size in it) at 1 pt; w, h: the room.
+   Gives the layout with the largest number: {cols, rows, tw, th, size, sub, pad, grouped, height}, or null when that number would be under the limit.
+   Each ticket says its size as long as the number is `big`; under that, tickets stand in groups with the size written once, if that makes the number larger. */
+function _poTicketFit(q) {
+  const T = PO_TICKET, all = q.groups.reduce(function (a, n) { return a + n; }, 0);
+  if (!all) return null;
+  const best = function (mode) {   // '' each ticket says its size; 'side' the size stands beside its tickets; 'flow' the size takes the place of one ticket, and no row is left half empty
+    const grouped = !!mode, side = mode === 'side', w = q.w - (side ? T.label : 0), least = grouped ? 9 : 11, gaps = side ? (q.groups.length - 1) * T.groupGap : 0;
+    let r = null;
+    for (let cols = T.cols; cols <= Math.max(T.cols, all); cols++) {
+      const tw = (w - (cols - 1) * T.gap) / cols;
+      const rows = side ? q.groups.reduce(function (a, n) { return a + Math.ceil(n / cols); }, 0) : mode ? _poFlowCells(q.groups, cols).rows : Math.ceil(all / cols);
+      for (let size = T.max; size >= T.min && (!r || size > r.size); size -= 0.5) {
+        const sub = Math.min(16, Math.max(least, size * 0.6)), pad = Math.min(8, Math.max(4, size * 0.3));
+        const th = pad * 2 + size * 0.72 + pad * 0.9 + sub * 0.72, height = rows * th + (rows - 1) * T.gap + gaps;
+        if (height <= q.h && Math.max(q.num * size, (grouped ? q.sub : q.subAll) * sub) + pad * 2 <= tw) { r = { cols: cols, rows: rows, tw: tw, th: th, size: size, sub: sub, pad: pad, grouped: mode, height: height }; break; }
+      }
+      if (tw < q.num * T.min) break;
+    }
+    return r;
   };
-  const room = function (h) { if (y + h > end) page(); };
-  // picture and details
-  const low = d.sizes.length + d.jobs.length > 6 ? 20 : 24, top = y + 10, ph = low === 24 ? 184 : 158, bw = 146, im = data.__productImg && data.__productImg.dataUrl ? data.__productImg : null;
+  const one = q.ranges ? null : best('');
+  if (one && one.size >= T.big) return one;
+  const many = best('side');
+  return (!one || (many && many.size > one.size) ? many : one) || (q.flow === false ? null : best('flow'));
+}
+/* Pure. Where the sizes and tickets of the 'flow' layout stand: {rows, at: for each group [cell of its size, cell of its first ticket]}. A size never stands alone at the end of a row. */
+function _poFlowCells(groups, cols) {
+  let c = 0;
+  const at = groups.map(function (n) { if (c % cols === cols - 1) c++; const z = c; c += n + 1; return [z, z + 1]; });
+  return { rows: Math.ceil(c / cols), at: at };
+}
+/* Pure. Bundles whose numbers follow each other, with the same size and count, as one: {no:'5019 to 5042', size, units, n:24}. */
+function _poBundleRanges(list) {
+  const out = [];
+  list.forEach(function (b) {
+    const l = out[out.length - 1], no = Number(b.no);
+    if (l && l.size === b.size && l.units === b.units && no === l.last + 1) { l.last = no; l.n++; l.no = l.first + ' to ' + no; }
+    else out.push({ no: b.no, size: b.size, units: b.units, n: 1, first: b.no, last: b.no === null || b.no === '' ? NaN : no });
+  });
+  return out;
+}
+/* The tickets of one page: fitted into h points. list: bundles or ranges, already in the order of the sizes. null: does not fit. */
+function _poTickets(doc, list, h, ranges, flow) {
+  const groups = [], F = PRINT_FONTS.bodyRegular;
+  list.forEach(function (b) { const g = groups[groups.length - 1]; if (g && g.k === b.size) g.list.push(b); else groups.push({ k: b.size, list: [b] }); });
+  const sub = function (b) { return b.n > 1 ? b.n + ' bundles, ' + b.units + ' each' : b.units + ' pcs'; };
+  const wide = function (f, style) { _setFont(doc, F, style, 10, PRINT_COLORS.black); return list.reduce(function (a, b) { return Math.max(a, doc.getTextWidth(f(b))); }, 0) / 10; };
+  const fit = _poTicketFit({ groups: groups.map(function (g) { return g.list.length; }), num: wide(function (b) { return String(b.no); }, 'bold'), sub: wide(sub, 'normal'), subAll: wide(function (b) { return b.size + '   ' + sub(b); }, 'bold'), w: PRINT_LAYOUT.contentWidth, h: h, ranges: ranges, flow: flow });
+  return fit && { fit: fit, groups: fit.grouped ? groups : [{ k: '', list: list }], sub: sub };
+}
+function _poTicketsDraw(doc, t, y) {
+  const L = PRINT_LAYOUT.marginLeft, F = PRINT_FONTS.bodyRegular, K = PRINT_COLORS.black, f = t.fit, T = PO_TICKET, side = f.grouped === 'side', x0 = L + (side ? T.label : 0);
+  const flow = f.grouped === 'flow' ? _poFlowCells(t.groups.map(function (g) { return g.list.length; }), f.cols) : null, cw = f.tw + T.gap, rh = f.th + T.gap;
+  t.groups.forEach(function (g, gi) {
+    const first = flow ? flow.at[gi][1] : 0;
+    if (f.grouped) {   // the size once, with its pieces
+      const zc = flow ? flow.at[gi][0] : 0, x = flow ? x0 + zc % f.cols * cw + f.tw / 2 : L, my = y + (flow ? Math.floor(zc / f.cols) * rh : 0) + f.th / 2, o = { align: flow ? 'center' : 'left' }, w = flow ? f.tw : T.label - 6;
+      _pdsFit(doc, g.k, w, 23, [18, 16, 14, 12, 10, 8], 'bold'); doc.text(_psClipLine(doc, g.k, w), x, my + 1, o);
+      const sum = g.list.reduce(function (a, b) { return a + b.units * (b.n || 1); }, 0) + ' pcs'; _pdsFit(doc, sum, w, 11.25, [9, 8, 7, 6], 'normal'); doc.text(sum, x, my + 11, o);
+    }
+    g.list.forEach(function (b, i) {
+      const c = first + i, x = x0 + c % f.cols * cw, ty = y + Math.floor(c / f.cols) * rh, cx = x + f.tw / 2, s = t.sub(b), by = ty + f.th - f.pad;
+      doc.setDrawColor(0, 0, 0); doc.setLineWidth(1); doc.setLineDashPattern([3, 2], 0); doc.roundedRect(x, ty, f.tw, f.th, 4, 4, 'S'); doc.setLineDashPattern([], 0);
+      _setFont(doc, F, 'bold', f.size, K); doc.text(String(b.no), cx, ty + f.pad + f.size * 0.72, { align: 'center' });
+      _setFont(doc, F, 'normal', f.sub, K);
+      if (f.grouped) { doc.text(s, cx, by, { align: 'center' }); return; }
+      const sw = doc.getTextWidth(s); _setFont(doc, F, 'bold', f.sub, K); const zw = doc.getTextWidth(b.size), gap = f.sub * 0.6, sx = cx - (zw + gap + sw) / 2;
+      doc.text(b.size, sx, by); _setFont(doc, F, 'normal', f.sub, K); doc.text(s, sx + zw + gap, by);
+    });
+    if (side) y += Math.ceil(g.list.length / f.cols) * rh + (gi < t.groups.length - 1 ? T.groupGap : 0);
+  });
+  return side ? y - T.gap : y + f.rows * rh - T.gap;
+}
+/* The parts above and below the tickets. Each draws at y and gives the y below it; o: {ph: picture height, note: most height of the note, tight}. */
+function _poFinalTop(doc, d, data, o, y) {
+  const L = PRINT_LAYOUT.marginLeft, W = PRINT_LAYOUT.contentWidth, R = L + W, B = PRINT_FONTS.bodyRegular, K = PRINT_COLORS.black, gap = o.tight ? 5 : 9;
+  const text = function (t, style, size, most) {   // wraps; most: no more lines than this
+    _setFont(doc, B, style, size, K); let ls = doc.splitTextToSize(t, W);
+    if (ls.length > most) { ls = ls.slice(0, most); ls[most - 1] = _psClipLine(doc, ls[most - 1] + ' …', W); }
+    ls.forEach(function (l) { doc.text(l, L, y + size); y += size + 3; });
+  };
+  // picture and details: under 140 pt the details stand in two columns
+  const top = y + 9, ph = o.ph, bw = Math.round(ph * 0.8), im = data.__productImg && data.__productImg.dataUrl ? data.__productImg : null;
   let drawn = false;
   if (im) try { const s = Math.min(bw / im.w, ph / im.h), w = im.w * s, h = im.h * s; doc.addImage(im.dataUrl, im.fmt || 'JPEG', L + (bw - w) / 2, top + (ph - h) / 2, w, h); drawn = true; } catch (e) { drawn = false; }
   if (!drawn) {
-    doc.setDrawColor(150, 150, 150); doc.setLineWidth(0.8); doc.rect(L, top, bw, ph, 'S');
-    _setFont(doc, B, 'normal', 10, G); doc.text(['The picture did not load.', 'See it in the app.'], L + bw / 2, top + ph / 2 - 4, { align: 'center' });
+    doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.9); doc.rect(L, top, bw, ph, 'S');
+    _setFont(doc, B, 'normal', 9, K); doc.text(['No picture here.', 'See the app.'], L + bw / 2, top + ph / 2 - 3, { align: 'center' });
   }
-  const X0 = L + bw + 18, W0 = R - X0, lw = 108;
-  let ty = _pdsDraw(doc, _pdsFit(doc, _pdsText(doc, d.name) || d.code, W0, 46, [18, 15, 13, 11], 'bold'), X0, top - 3) + 6;
-  const rh = Math.min(20, (top + ph - ty) / d.facts.length);
-  d.facts.forEach(function (f) {
-    _setFont(doc, B, 'normal', 10, G); doc.text(f[0], X0, ty + 11);
-    _pdsDraw(doc, _pdsFit(doc, _pdsText(doc, f[1]) || 'Not given', W0 - lw, rh, [12, 10.5, 9, 8], 'bold'), X0 + lw, ty);
-    ty += rh;
+  const X0 = L + bw + 14, W0 = R - X0, two = ph < 140, lw = two ? 86 : 108, cw = two ? (W0 - 12) / 2 : W0;
+  const ty = _pdsDraw(doc, _pdsFit(doc, _pdsText(doc, d.name) || d.code, W0, two ? 28 : 46, [18, 15, 13, 11], 'bold'), X0, top - 3) + 4;
+  const n = two ? Math.ceil(d.facts.length / 2) : d.facts.length, rh = Math.min(20, (top + ph - ty) / n);
+  d.facts.forEach(function (f, i) {
+    const x = X0 + Math.floor(i / n) * (cw + 12), yy = ty + (i % n) * rh;
+    const v = _pdsFit(doc, _pdsText(doc, f[1]) || 'Not given', cw - lw - 4, rh, [12, 10.5, 9, 8, 7], 'bold'); _pdsDraw(doc, v, x + lw, yy);
+    const lab = _pdsFit(doc, f[0], lw - 4, rh, [10, 9, 8, 7], 'normal'); _pdsDraw(doc, lab, x, yy + (lab.lines.length > 1 ? 0 : v.size - lab.size));
   });
-  y = top + ph + 10;
-  /* A table that may go over the page: cols [{t,w,bold,size}]; a cell is text, its lines wrap. The head is drawn again on the next page. */
-  const table = function (cols, rows) {
-    const head = function () {
-      doc.setFillColor(232, 232, 232); doc.rect(L, y, W, 19, 'F'); let x = L;
-      cols.forEach(function (c) { doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.8); doc.rect(x, y, c.w, 19, 'S'); _setFont(doc, B, 'bold', 10.5, K); doc.text(c.t, x + 6, y + 13); x += c.w; });
-      y += 19;
-    };
-    room(19 + 24); head();
-    rows.forEach(function (row) {
-      const cells = cols.map(function (c, i) { const size = c.size || 10.5; _setFont(doc, B, c.bold || row.bold ? 'bold' : 'normal', size, K); return { c: c, size: size, lines: doc.splitTextToSize(_pdsText(doc, String(row.t[i])), c.w - 12) }; });
-      let left = Math.max.apply(null, cells.map(function (c) { return c.lines.length; }));
-      while (left > 0) {
-        const lead = 13, can = Math.floor((end - y - 7) / lead);
-        if (can < Math.min(left, 6)) { page(); head(); continue; }   // only a long list of bundles is split over two pages
-        const n = Math.min(can, left), h = Math.max(low, n * lead + (low === 24 ? 9 : 7)); let x = L;
-        cells.forEach(function (c) {
-          doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.8); doc.rect(x, y, c.c.w, h, 'S');
-          const ls = c.lines.splice(0, n); _setFont(doc, B, c.c.bold || row.bold ? 'bold' : 'normal', c.size, K);
-          ls.forEach(function (t, i) { doc.text(t, x + 6, y + (n === 1 ? h / 2 + c.size * 0.36 : 14 + i * lead)); });
-          x += c.c.w;
-        });
-        y += h; left -= n;
-      }
+  y = top + ph + gap;
+  // sizes: planned and cut
+  const cols = d.sizes.concat([{ k: 'Total', ordered: d.ordered, cut: d.cut }]), h0 = 74, c = Math.min(100, (W - h0) / cols.length), x1 = L + h0 + c * cols.length, y0 = y;
+  [['Size', 'k', 13], ['Planned', 'ordered', 13], ['Cut', 'cut', 17]].forEach(function (r, i) {
+    const h = r[2] + (o.tight ? 4 : 8), mid = y + h / 2;
+    _setFont(doc, B, 'bold', 12, K); doc.text(r[0], L + 6, mid + 4.3);
+    cols.forEach(function (s, j) {
+      let size = r[2]; const t = String(s[r[1]]); _setFont(doc, B, i === 1 ? 'normal' : 'bold', size, K);
+      while (size > 7 && doc.getTextWidth(t) > c - 5) { size -= 1; doc.setFontSize(size); }
+      doc.text(t, L + h0 + c * (j + 0.5), mid + size * 0.36, { align: 'center' });
     });
-  };
-  const text = function (t, style, size) {   // a line below a table; it wraps
-    _setFont(doc, B, style, size || 11, K);
-    doc.splitTextToSize(t, W).forEach(function (l) { room(15); _setFont(doc, B, style, size || 11, K); doc.text(l, L, y + 12); y += 15; });
-  };
-  // ordered and cut, and the bundles
-  table([{ t: 'Size', w: 52, bold: true, size: 13 }, { t: 'Ordered', w: 60, size: 13 }, { t: 'Cut', w: 60, bold: true, size: 13 }, { t: 'Bundles (number: pieces)', w: W - 172 }],
-    d.sizes.map(function (s) { return { t: [s.k, s.ordered, s.cut, s.cut ? s.bundles : 'Not cut'] }; }).concat([{ bold: true, t: ['Total', d.ordered, d.cut, d.bundleNote] }]));
-  y += 5;
-  if (d.days) text(d.days, 'normal');
-  d.fabricLines.forEach(function (t, i) { text(t, 'normal', i ? 10 : 11); });
-  if (d.odd) { y += 2; text(d.odd, 'bold'); }
-  // outside work
+    y += h; doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.9); doc.line(L, y, x1, y);
+  });
+  doc.line(L, y0, x1, y0); doc.line(L, y0, L, y);
+  cols.concat([0]).forEach(function (s, j) { doc.setLineWidth(j === cols.length - 1 ? 1.8 : 0.9); doc.line(L + h0 + c * j, y0, L + h0 + c * j, y); });
+  y += 2;
+  const under = [d.diff, d.days].filter(Boolean).join('. '); if (under) text(under, 'normal', 11, 2);
+  // fabric rolls: a roll sign, the number, the weight
+  y += gap; _setFont(doc, B, 'bold', 14, K); doc.text('Fabric rolls', L, y + 11);
+  const fx = L + doc.getTextWidth('Fabric rolls') + 12, fl = _pdsFit(doc, d.fabricLine, R - fx, 26, [11, 10, 9], 'normal'); _pdsDraw(doc, fl, fx, y + 11 - fl.size); y += Math.max(15, 11 - fl.size + fl.lines.length * fl.lead + 1);
+  const size = o.tight ? 11 : 12, rp = size + (o.tight ? 3 : 6);
+  _setFont(doc, B, 'bold', size, K); const cwid = d.rolls.reduce(function (a, r) { return Math.max(a, doc.getTextWidth(r[0])); }, 0);
+  _setFont(doc, B, 'normal', size, K); const wwid = d.rolls.reduce(function (a, r) { return Math.max(a, doc.getTextWidth(r[1])); }, 0);
+  const rc = Math.max(1, Math.min(3, Math.floor((W + 10) / (15 + cwid + 7 + wwid + 10)))), rw = W / rc, most = rc * 7, over = d.rolls.length - most, rolls = over > 0 ? d.rolls.slice(0, most - 1) : d.rolls;
+  y += 2;
+  rolls.forEach(function (r, i) {
+    const x = L + (i % rc) * rw, yy = y + Math.floor(i / rc) * rp, cy = yy + size * 0.64, code = String(r[0]);
+    doc.setDrawColor(0, 0, 0); doc.setLineWidth(1); doc.circle(x + 5.5, cy, 4.8, 'S'); doc.circle(x + 5.5, cy, 1.6, 'S');
+    _setFont(doc, B, 'bold', size, K); doc.text(_psClipLine(doc, code, rw - 22 - wwid - 6), x + 15, yy + size);
+    _setFont(doc, B, 'normal', size, K); doc.text(r[1], x + 15 + Math.min(cwid, rw - 28 - wwid) + 7, yy + size);
+  });
+  if (over > 0) doc.text('and ' + (over + 1) + ' more in the app', L + ((most - 1) % rc) * rw, y + 6 * rp + size);
+  y += Math.ceil(Math.min(most, d.rolls.length) / rc) * rp;
+  if (d.odd) { y += 2; text(d.odd, 'bold', 11, 3); }
+  // the heading of the bundles
+  y += gap; _setFont(doc, B, 'bold', 14, K); doc.text('Bundles', L, y + 11);
+  const bx = L + doc.getTextWidth('Bundles') + 12; _setFont(doc, B, 'normal', 11, K); doc.text(_psClipLine(doc, d.bundleNote + (o.ranges ? '. Numbers in a row with the same count are written as one' : ''), R - bx), bx, y + 11);
+  return y + 17;
+}
+function _poFinalLow(doc, d, o, y) {
+  const L = PRINT_LAYOUT.marginLeft, W = PRINT_LAYOUT.contentWidth, B = PRINT_FONTS.bodyRegular, K = PRINT_COLORS.black, gap = o.tight ? 5 : 9;
   if (d.jobs.length) {
-    y += 7; room(60); _setFont(doc, B, 'bold', 13, K); doc.text('Outside work', L, y + 12); y += 18;
-    table([{ t: 'Job', w: 78, bold: true }, { t: 'Vendor', w: 110 }, { t: 'Gate pass', w: 82, bold: true }, { t: 'Sent', w: 122 }, { t: 'Back', w: W - 392 }], d.jobs.map(function (j) { return { t: j }; }));
+    y += gap; _setFont(doc, B, 'bold', 14, K); doc.text('Outside work', L, y + 11); y += 16;
+    const cw = [78, 110, 76, 126, W - 390], most = 8, over = d.jobs.length - most;
+    const rows = [['Job', 'Vendor', 'Gate pass', 'Sent', 'Back']].concat(over > 0 ? d.jobs.slice(0, most - 1) : d.jobs);
+    rows.forEach(function (r, i) {
+      const cells = r.map(function (t, j) { return _pdsFit(doc, _pdsText(doc, t), cw[j] - 10, o.tight ? 25 : 27, [10.5, 9.5, 9, 8], !i || j === 0 || j === 2 ? 'bold' : 'normal'); });
+      const h = Math.max.apply(null, cells.map(function (c) { return c.lines.length * c.lead; })) + (o.tight ? 3 : 7); let x = L;
+      cells.forEach(function (c, j) {
+        doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.9); doc.rect(x, y, cw[j], h, 'S');
+        _setFont(doc, B, !i || j === 0 || j === 2 ? 'bold' : 'normal', c.size, K); _pdsDraw(doc, c, x + 5, y + (h - c.lines.length * c.lead) / 2 - c.size * 0.02); x += cw[j];
+      });
+      y += h;
+    });
+    if (over > 0) { _setFont(doc, B, 'normal', 10.5, K); doc.text('and ' + (over + 1) + ' more gate passes in the app', L, y + 12); y += 15; }
   }
-  // the note takes the room that is left
   const note = _pdsText(doc, d.notes);
-  if (note) {
-    y += 8; room(56); _setFont(doc, B, 'normal', 12, K);
-    const h = Math.min(end - y, doc.splitTextToSize(note, W - 16).length * 15 + 28);
-    doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.8); doc.rect(L, y, W, h, 'S');
-    _setFont(doc, B, 'bold', 11, K); doc.text('Notes', L + 8, y + 15);
-    _pdsDraw(doc, _pdsFit(doc, note, W - 16, h - 24, [12, 10.5, 9, 8], 'normal', '… The rest of the note is on the PO in the app.'), L + 8, y + 18);
+  if (note) {   // one box; what does not fit is cut, and the last line says so
+    y += gap;
+    _setFont(doc, B, 'bold', 11, K); const nx = doc.getTextWidth('Notes') + 14, w = W - nx - 7, r = _pdsFit(doc, note, w, o.note, [12, 10.5, 9.5], 'normal'), more = ' … more in the app';
+    _setFont(doc, B, 'normal', r.size, K);
+    const full = doc.splitTextToSize(note, w), last = r.lines.length - 1;
+    if (full.length > r.lines.length) { let t = full[last]; while (t && doc.getTextWidth(t + more) > w) t = t.replace(/\s*\S+$/, ''); r.lines[last] = t + more; }
+    const h = r.lines.length * r.lead + 7;
+    doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.9); doc.rect(L, y, W, h, 'S');
+    _pdsDraw(doc, r, L + nx, y + 1.5); _setFont(doc, B, 'bold', 11, K); doc.text('Notes', L + 7, y + 1.5 + Math.max(11, r.size)); y += h;
   }
-  _setFont(doc, B, 'normal', 11, K);
-  if (d.issuedBy) doc.text('Issued by ' + _psLatin(d.issuedBy, 40), L, end + 17);
+  return y;
+}
+function _renderPoFinal(doc, d, data) {
+  const L = PRINT_LAYOUT.marginLeft, B = PRINT_FONTS.bodyRegular, K = PRINT_COLORS.black, end = PRINT_LAYOUT.pageHeight - 72;
+  const y0 = _pdsHead(doc, Object.assign({ mono: true }, d));
+  doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.9); doc.line(L, y0, L + PRINT_LAYOUT.contentWidth, y0);
+  const dry = Object.create(doc); ['text', 'line', 'rect', 'roundedRect', 'circle', 'addImage'].forEach(function (k) { dry[k] = function () { return dry; }; });   // measures, draws nothing
+  // what gives way, in order: the picture (as far as 124 also to keep the numbers `big`), the note, the spacing
+  const steps = [160, 142, 124, 104, 84].map(function (ph) { return { ph: ph, note: 160 }; }).concat([100, 60, 32].map(function (n) { return { ph: 84, note: n }; }), [{ ph: 84, note: 32, tight: true }]);
+  const list = d.bundles || [], short = _poBundleRanges(list);
+  let o = null, t = null, room = 0;
+  const attempt = function (l, ranges, least, flow) {
+    for (let i = 0; i < (least ? 3 : steps.length); i++) {
+      o = Object.assign({ ranges: ranges && short.length < list.length }, steps[i]); room = end - _poFinalTop(dry, d, data, o, y0) - _poFinalLow(dry, d, o, 0);
+      t = l.length ? _poTickets(dry, l, room, ranges, flow) : null;
+      if (t ? t.fit.size >= (least || 0) : !l.length && room >= 16) return true;
+    }
+    return false;
+  };
+  let left = 0;
+  if (!attempt(list, false, PO_TICKET.big) && !attempt(list, false) && !attempt(short, true, 0, false) && !attempt(short, true)) {   // so many different bundles that not even the ranges fit: as many as fit, and the rest is named
+    let n = short.length; while (n > 1 && !(t = _poTickets(dry, short.slice(0, n), room - 15, true))) n--;
+    left = short.slice(t ? n : 0).reduce(function (a, b) { return a + b.n; }, 0);
+  }
+  let y = _poFinalTop(doc, d, data, o, y0);
+  if (t) y = _poTicketsDraw(doc, t, y);
+  if (left) { _setFont(doc, B, 'bold', 11, K); doc.text((t ? 'and ' : '') + left + (left === 1 ? ' more bundle is' : ' more bundles are') + ' in the app', L, y + 12); y += 15; }
+  _poFinalLow(doc, d, o, y);
+  if (d.issuedBy) { _setFont(doc, B, 'normal', 11, K); doc.text('Issued by ' + _psLatin(d.issuedBy, 40), L, end + 17); }
 }
 
 /* ── Custom page size ──────────────────────────────────────────────────────

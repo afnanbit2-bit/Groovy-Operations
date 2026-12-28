@@ -1590,3 +1590,10 @@
 ## Next (open, not built)
 - Owner: who may send a cut back to cutting.
 - A return has no sizes, so the next pass starts with all cut sizes. Pieces back late from one job and not sent to the next do not stop the close.
+
+# Final PO print: bundles as tickets (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v559)
+- Decision (Afnan): sketch B "ticket", black and white, no black boxes, no grey; tickets change size so the PO is always one page.
+- js/print-engine.js: `PO_TICKET`, `_poTicketFit` (pure), `_poFlowCells`, `_poBundleRanges`, `_poTickets`, `_poTicketsDraw`, `_poFinalTop`, `_poFinalLow`, `_renderPoFinal`; `_pdsHead` takes `mono` (no filled URGENT band on the final sheet).
+- js/po-print.js `poPrintFinal`: gives `bundles`, `rolls`, `fabricLine`, `diff` (was text for each size and `fabricLines`).
+- Limits: 134 bundles usual page, 92 with 20 rolls; then "5019 to 5042". Largest real: 13 saved, about 22 cut, about 40 ordered (estimated).
+- Pictures: /mnt/project-files/final-po-tickets/. Next: rebuild the test copy (not done); a real floor printer not tried.
