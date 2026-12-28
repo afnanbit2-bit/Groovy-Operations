@@ -19,7 +19,7 @@ const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=JSON.stringify;
 const LS={getItem:()=>null,setItem(){},removeItem(){}};
 const ALLOWED=['afnan','ammar','mustafa','faizan','haris'];
-const NAVFILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js','js/qc-dept.js'];
+const NAVFILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js','js/qc-dept.js'];
 const GOLDEN=path.join(__dirname,'fixtures','qc-retire-nav-golden.json');
 const md5=s=>crypto.createHash('md5').update(String(s)).digest('hex');
 
