@@ -237,7 +237,7 @@ module.exports=async function(){
     d=await open({u:'abbas'});s.ok('others may not at all',/Only Afnan, Ammar, Mustafa and QC/.test((await d.open2()).error));
     d=await open();d.f.store.delete('gatepasses/GP-302');r=await d.open2();
     s.ok('a PO that went live before the vendor passes: its first job',r.ok&&d.last().includes('Nisa Embroidery')&&d.last().includes('100.'),d.last());
-    for(const [n,po,t] of [['cancelled',{poStatus:'cancelled'},/cancelled/],['no outside work',{jobs:[],work:{}},/no outside work/],['not live',{cutQty:{}},/not live yet/],['completed',{currentStage:'completed'},/Nothing can go out/]]){
+    for(const [n,po,t] of [['cancelled',{poStatus:'cancelled'},/cancelled/],['no outside work',{jobs:[],work:{}},/no outside work/],['not live',{cutQty:{}},/not live yet/],['completed',{currentStage:'completed'},/is closed. Afnan or Ammar can reopen/]]){
       d=await open(null,po);r=await d.open2();s.ok(n+': refused in words',!r.ok&&t.test(r.error),J(r));}
     d=await open();d.a.ctx.getDocs=async()=>({metadata:{fromCache:true},docs:[]});r=await d.open2();s.ok('offline: refused',!r.ok&&/Could not read PO-120/.test(r.error),J(r));
   }

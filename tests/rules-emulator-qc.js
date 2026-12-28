@@ -190,8 +190,18 @@ async function main(){
     await t(w+': 10 of 200 lost: the writer sends him to a manager, and the rules refuse the same close',async()=>{if(sc.bad.length!==1||sc.bad[0].code!=='forbidden'||!/10 lost at Asghar Printing, GP-1274/.test(sc.bad[0].error))throw new Error(JSON.stringify(sc.bad));await assertFails(run(L10.afnan.commits[1],PEOPLE[w],PEOPLE.afnan));});
   }
   for(const w of ['mustafa','afnan']){
-    const sc=await mkLost(w,0,{dye:true,x:',noDye:true,reason:"dyed at Febknit before the passes"'});
+    const sc=await mkLost(w,0,{dye:true,x:',drop:["dye"],reason:"dyed at Febknit before the passes"'});
     await t(w+': a garment dye PO closed without its pass, with a reason',async()=>{if(sc.bad.length)throw new Error(JSON.stringify(sc.bad));for(const c of sc.commits)await assertSucceeds(run(c,PEOPLE[w],PEOPLE[w]));});
+  }
+  console.log('QC asks the managers to close (po.qcAsk)');
+  for(const w of ['faizan','haris']){
+    const sc=await scenario(PEOPLE[w],async(call,fk)=>{
+      const l=await call('phQcAddLot("'+PO+'",{sizes:{M:30}},{expectedRev:0})'),q=await call('phQcAsk("'+PO+'",{recv:30,want:70})'),again=await call('phQcAsk("'+PO+'",{recv:30,want:70})');
+      return[l,q,again].filter(r=>!r||r.ok!==true).concat(again.already?[]:['asked twice']);
+    });
+    await t(w+': the question is one commit on the PO, accepted; the second press adds none',async()=>{if(sc.bad.length||sc.commits.filter(c=>c.writes.length).length!==2)throw new Error(JSON.stringify(sc.bad)+sc.commits.length);await assertSucceeds(run(sc.commits[1],PEOPLE[w],PEOPLE[w]));});
+    if(w==='faizan')await t('a manager dismisses it for himself',async()=>{const c=sc.commits[1],po=clone(c.pre['pos/'+PO]),q=c.writes[0].data.qcAsk;po.qcAsk=q;
+      await assertSucceeds(run({pre:Object.assign({},c.pre,{['pos/'+PO]:po}),writes:[{op:'update',path:'pos/'+PO,data:{qcAsk:Object.assign({},q,{readBy:['ammar']})}}]},PEOPLE.ammar,PEOPLE.ammar));});
   }
   await env.cleanup();
   console.log('\n'+pass+' passed, '+fail+' failed');

@@ -59,7 +59,7 @@ async function body(mut){
     K('total chip: "Over by 5 pcs, beyond the tolerance (limit 1)" and the owner is named',/Over by 5 pcs, beyond the tolerance \(limit 1\): an owner or Mustafa closes it with a reason/.test(m.txt()));
     K('bundle #329 row "Over by 5 pcs"; sheet history untouched',/Over by 5 pcs/.test(m.txt()));
     await m.press('Close PO');
-    K('Faizan: the dialog says it is over, the disabled button reads "Close over: ask an owner or Mustafa", no reason box',!!m.btn('Close over: ask an owner or Mustafa')&&m.btn('Close over: ask an owner or Mustafa').disabled===true&&!m.byId('qcd-dlg-reason')&&/Over by 5/.test(m.txt()));
+    K('Faizan: the dialog says it is over, the button asks the managers to close it over, no reason box',!!m.btn('Ask Afnan, Ammar and Mustafa to close it over')&&!m.byId('qcd-dlg-reason')&&/Over by 5/.test(m.txt()));
     const r=await m.R('phQcClose("'+PO+'",{expectedRev:'+m.recon().rev+'})');
     K('and the writer refuses Faizan (forbidden, nothing closed)',r.ok===false&&r.code==='forbidden'&&m.recon().status!=='closed');
     m.who('mustafa');await m.open();
@@ -80,7 +80,7 @@ async function body(mut){
     await m.open();await receive(m,'329',15);await receive(m,'330',16);
     K('31 of 30 is accepted, the chip says over by 1 pcs, exact match needed',/31 of 30 received/.test(m.txt())&&/Over by 1 pcs, beyond the tolerance \(exact match needed\)/.test(m.txt()));
     await m.press('Close PO');
-    K('Faizan: cannot close it as Ready; "Close over: ask an owner or Mustafa" disabled',!!m.btn('Close over: ask an owner or Mustafa')&&!m.btn('Close as Ready'));
+    K('Faizan: cannot close it as Ready; he can ask the managers to close it over',!!m.btn('Ask Afnan, Ammar and Mustafa to close it over')&&!m.btn('Close as Ready'));
   });
   /* 5. the Live POs list */
   await SEC('list',async()=>{const m=boot({mut,user:'mustafa'});await m.open();
@@ -103,12 +103,12 @@ async function body(mut){
 const MUTS=[
   ['the total refusal restored on the total basis','js/ph-core.js',[["  if(totalBasis)return null;\n  const tAllow=overAllowed?phQcAllowance(c.total,pct):0;","  const tAllow=overAllowed?(totalBasis?phQcTolerance(c.total,pct).pieces:phQcAllowance(c.total,pct)):0;"]],'core: total basis, 103 of 100'],
   ['the Receive sheet warning removed','js/qc-dept.js',[["function qcdOverWarn(rc,bundleRows,pick){\n  const out=[];","function qcdOverWarn(rc,bundleRows,pick){\n  const out=[];return out;"]],'sheet: 1 more piece'],
-  ['the blocked wording loses "over" (plan and dialog)','js/qc-dept.js',[["why:ov?'Close over: ask an owner or Mustafa':'Close short: ask an owner or Mustafa'","why:'Close short: ask an owner or Mustafa'"],["ov?'Close over: ask an owner or Mustafa':m.tol.exact?","m.tol.exact?"]],'Faizan'],
+  ['the blocked wording loses "over" (plan and dialog)','js/qc-dept.js',[["why:ov?'Close over: ask an owner or Mustafa':'Close short: ask an owner or Mustafa'","why:'Close short: ask an owner or Mustafa'"],["close it '+(ov?'over':'short')","close it '+('short')"]],'Faizan'],
   ['the close dialog treats over as short','js/qc-dept.js',[["const over=m.over>0;\n      dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id+(over?' over':' short'))","const over=false;\n      dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id+(over?' over':' short'))"]],'his dialog says "over"'],
   ['bundle over wording back to " over"','js/qc-dept.js',[["text:'Over by '+(recv-exp)+' pcs'}","text:(recv-exp)+' over'}"]],'core: the bundle row status words'],
   ['list chip for over dropped','js/qc-dept.js',[["if(ov>0)chip={tone:'warn',glyph:'▲',text:'Over by '+ov+' pcs (limit '","if(false)chip={tone:'warn',glyph:'▲',text:'Over by '+ov+' pcs (limit '"]],'Live POs: group'],
   ['legacy size basis given the total basis cap lifted','js/ph-core.js',[["    if(totalBasis)continue;                                // total basis: a size is flagged on the screen, never refused","    if(true)continue;"]],'an OLDER per-size recon'],
-  ['Faizan may close an over PO as Ready','js/qc-dept.js',[["return mgr?{kind:'short',why:'',noDye:noDye}:{kind:'blocked'","return true?{kind:'short',why:'',noDye:noDye}:{kind:'blocked'"]],'core: close plan for Faizan']
+  ['Faizan may close an over PO as Ready','js/qc-dept.js',[["return mgr?{kind:'short',why:'',drop:drop}:{kind:'blocked'","return true?{kind:'short',why:'',drop:drop}:{kind:'blocked'"]],'core: close plan for Faizan']
 ];
 module.exports=async function(){
   const s=suite('qc-dept-overreceive');

@@ -85,10 +85,14 @@ function vgpQcWhy(po,passes,add,recv){
   const cut=_vgpCutSum(po),free=Math.max(0,cut-o.open.reduce((n,x)=>n+x.left,0)-o.lost-recv);
   return add<=free?'':`${vgpOutText(o)} ${free?'Only '+free+(free===1?' more piece':' more pieces')+' can be received now.':'No more pieces can be received now.'}`;
 }
-/* The garment dye of a PO that has no gate pass yet: what QC does first, or ''. */
-function vgpDyeWhy(po,passes){
-  const j=vgpJobs(po).find(x=>x.kind==='dye');
-  return j&&!vgpPassOf(po,'dye',passes)?`The garment dye is not done. Make the gate pass for ${j.vendor} and record the return first.`:'';
+/* The outside jobs of a PO that have no gate pass (never made, removed or cancelled), in order. While there is one, only a manager closes the PO, with a reason. */
+const vgpUndone=(po,passes)=>vgpJobs(po).filter(j=>!vgpPassOf(po,j.kind,passes));
+const vgpNames=l=>l.map(j=>j.label).join(' and ');
+/* Which job is not done and what to do next, or ''. */
+function vgpUndoneWhy(po,passes){
+  const l=vgpUndone(po,passes),j=l[0],jobs=vgpJobs(po);if(!j)return'';
+  const prev=jobs[jobs.findIndex(x=>x.kind===j.kind)-1],can=vgpDue(po,j.kind,passes),wait=can?'':j.kind==='dye'?'QC receives the pieces first. Then ':prev?`${prev.label} has to come back first. Then `:'';
+  return`${l.length>1?vgpNames(l)+' are':(j.kind==='dye'?'The garment dye':j.label)+' is'} not done. ${wait?wait+'make':'Make'} the gate pass for ${j.vendor}${wait?', and record its return.':' and record the return first.'}`;
 }
 const _vgpCutSum=po=>Object.values(po.cutQty||{}).reduce((a,v)=>a+(Number(v)||0),0);
 // Pieces of a new-style PO confirmed lost at its vendors before QC counted, by the passes in memory: QC does not expect them any more.
@@ -276,6 +280,7 @@ if(typeof window!=='undefined'){
     const po=c.po,jobs=vgpJobs(po);
     if(!po)return no(poId+' was not found.');
     if(po.poStatus==='cancelled')return no(poId+' is cancelled.');
+    if(po.currentStage==='completed')return no(poId+' is closed. Afnan or Ammar can reopen it in the QC Department, then the gate pass can be made.');
     if(!jobs.length)return no(poId+' has no outside work.');
     if(!Object.keys(_vgpCut(po)).length)return no(poId+' is not live yet. The gate pass is made when it goes live.');
     const mine=jobs.map(j=>j.kind).filter(k=>vgpCanMake(po,k));if(!mine.length)return no('Only Afnan, Ammar, Mustafa and QC can make this gate pass.');
@@ -306,4 +311,4 @@ if(typeof window!=='undefined'){
   };
   if(typeof gplWrapWrites==='function')gplWrapWrites();
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={VGP_JOBS,vgpJobs,vgpKindOf,vgpPassesOf,vgpPassOf,vgpNext,vgpPassFields,vgpDue,vgpDueNow,vgpAfter,vgpRows,vgpReturnBlock,vgpEditBlock,vgpSplit,vgpShort,vgpShortText,vgpOutside,vgpQcWhy,vgpFirst,vgpDyeWhy,vgpLostText};
+if(typeof module!=='undefined'&&module.exports)module.exports={VGP_JOBS,vgpJobs,vgpKindOf,vgpPassesOf,vgpPassOf,vgpNext,vgpPassFields,vgpDue,vgpDueNow,vgpAfter,vgpRows,vgpReturnBlock,vgpEditBlock,vgpSplit,vgpShort,vgpShortText,vgpOutside,vgpQcWhy,vgpFirst,vgpUndone,vgpNames,vgpUndoneWhy,vgpLostText};

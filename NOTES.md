@@ -1570,3 +1570,23 @@
 
 ## Next
 - Rules, open: any signed-in login can still read `acct_entries` / `acct_vendors`.
+
+# Faults of the fifty dummy POs: QC close, cancel, list, weight (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v558)
+
+## Decisions
+- QC never closes a new-style PO with an outside job not sent or still out. Afnan, Ammar or Mustafa may, with a reason (`closeVerdict.dropped`, `dropReason`).
+- "Ask Afnan, Ammar and Mustafa" is a question on the PO (`po.qcAsk`), shown as a bell from the POs in memory.
+- Saved cut = no cancel, no delete. Kashif can empty the entry; then it can be cancelled.
+- Odd weight a piece is asked, never blocked.
+- Checked: all 330 suites; emulator qc, qc-m3, poflow, gatepass on both rules texts; layout 1,960; test copy walk 143; the tester's 50 POs again: 0 end wrong (4 closed without a job before).
+
+## Files touched
+- js/vendor-pass.js, ph-qc-write.js, qc-dept.js, hrm.js, shared.js, pos.js, po-entry.js, ph-i18n.js, gp-nav.js, gp-core.js, css/main.css; docs qc-department, po-flow, gate-pass.
+
+## Gotchas
+- Live rules: Faizan and Haris cannot write `hrm_notifications` (hnStaff); the repo file allows it. Never build a QC bell on that collection without a rules change.
+- New-style POs from before the vendor passes, with the work ticked, need the pass or a manager's reason to close.
+
+## Next (open, not built)
+- Owner: who may send a cut back to cutting.
+- A return has no sizes, so the next pass starts with all cut sizes. Pieces back late from one job and not sent to the next do not stop the close.

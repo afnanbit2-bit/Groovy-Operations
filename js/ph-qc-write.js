@@ -424,12 +424,13 @@ async function phQcClose(poId,opts){
         const lc=_phQcwLotsCheck(lr.rows,r);if(lc)throw _phRefuse('stale',lc);
         if(!_phQcwStageOk(po))throw _phRefuse('refused','PO '+poId+' is at '+phStageOf(po)+'; a PO is closed at QC from stitching on.');
         // pieces still at a vendor stop the close, pieces lost there are not expected: judged on the passes as the server has them in this transaction
-        let lost=0,lostWhy='',noDye=false;
+        let lost=0,lostWhy='',drop=[];
         if(po.flow===2){
-          const l=await vgpTxPasses(tx,poId),away=vgpQcWhy(po,l,null),dye=vgpDyeWhy(po,l);if(away)throw _phRefuse('at_vendor',away);
-          // a garment dye PO without its pass (an older one, or dyed outside the app): a manager can still close it, with a reason
-          if(dye&&!(o.noDye===true&&phCanManage(a.u)))throw _phRefuse('no_dye',dye+' If it was dyed without a gate pass, Afnan, Ammar or Mustafa can close it with a reason.');
-          noDye=!!dye;lost=vgpOutside(po,l).lost;lostWhy=vgpLostText(po,l);
+          const l=await vgpTxPasses(tx,poId),away=vgpQcWhy(po,l,null);if(away)throw _phRefuse('at_vendor',away);
+          // an outside job without a gate pass: only a manager closes the PO, and says why that job is dropped (o.drop = the jobs that person saw)
+          drop=vgpUndone(po,l);const seen=Array.isArray(o.drop)?o.drop:[];
+          if(drop.length&&!(phCanManage(a.u)&&drop.every(function(j){return seen.indexOf(j.kind)>-1;})))throw _phRefuse('job_undone',vgpUndoneWhy(po,l)+' If it is not needed, Afnan, Ammar or Mustafa can close the PO with a reason.');
+          lost=vgpOutside(po,l).lost;lostWhy=vgpLostText(po,l);
         }
         const rc=phQcReconcile(po,r,lr.rows,{lost:lost});
         if(!rc.ok)throw _phRefuse('refused','The reconciliation of '+poId+' cannot be judged: '+rc.why+'.');
@@ -444,7 +445,8 @@ async function phQcClose(poId,opts){
         }else if(rc.phase==='awaiting_qc')throw _phRefuse('refused','Nothing has been received at QC on '+poId+' yet, so it cannot be closed.');
         else throw _phRefuse('refused','PO '+poId+' cannot be closed now ('+rc.phase+').');
         const reason=_phStr(o.reason,500)||(rc.lossClose?lostWhy:''),cause=o.cause||(rc.lossClose?'other':'');
-        if(noDye&&reason.length<PHQC_REASON_MIN)throw _phRefuse('invalid','A reason of at least '+PHQC_REASON_MIN+' characters is needed to close a PO without its garment dye pass.');
+        const without=vgpNames(drop);
+        if(without&&reason.length<PHQC_REASON_MIN)throw _phRefuse('invalid','Write why '+without+' is not done, '+PHQC_REASON_MIN+' characters or more.');
         if(action==='close_short'){
           if(reason.length<PHQC_REASON_MIN)throw _phRefuse('invalid','A reason of at least '+PHQC_REASON_MIN+' characters is needed to close a PO outside the tolerance.');
           if(PHQC_CLOSE_CAUSES.indexOf(cause)<0)throw _phRefuse('invalid','Choose a cause: '+PHQC_CLOSE_CAUSES.join(', ')+'.');
@@ -461,16 +463,18 @@ async function phQcClose(poId,opts){
         }
         const snap=phQcVerdictSnap(rc);
         {const vp=phQcCloseVerdictProblem(rc,snap,action,lr.rows);if(vp)throw _phRefuse('refused',vp);}
+        if(without)Object.assign(snap,{dropped:drop.map(function(j){return{kind:j.kind,label:j.label,vendor:j.vendor};}),dropReason:reason});   // kept with the close
         const patch={status:'closed',closedAt:now,closedBy:a.u,closedByName:_phStr(a.name||a.u,60),closeVerdict:snap,rev:r.rev+1,updatedAt:now,updatedBy:a.u,updatedByName:_phStr(a.name||a.u,60)};
         if(action==='close_short')patch.overrides=(Array.isArray(r.overrides)?r.overrides:[]).concat([phQcBuildOverride('close_short',reason,ctx,{cause:cause})]);
         const pp=phQcClosePosPatch(po,rc,ctx,cls);
+        if(without&&pp['stages.qc.notes'])pp['stages.qc.notes']+='; closed without '+without+': '+reason;
         const classic={written:cls.write===true&&'currentStage' in pp,why:cls.why};
         const h=phBuildHistoryRow({type:action==='close'?'qc_closed':'qc_closed_short',from:r.status,to:'closed',reason:reason,
-          data:{state:snap.state,phase:snap.phase,cut:snap.total.cut,recv:snap.total.recv,diff:snap.total.diff,override:action==='close_short',cause:action==='close_short'?cause:'',
+          data:{state:snap.state,phase:snap.phase,cut:snap.total.cut,recv:snap.total.recv,diff:snap.total.diff,override:action==='close_short',cause:action==='close_short'?cause:'',dropped:without,
             classicWritten:classic.written,classicWhy:_phStr(classic.why,120)}},ctx);
         if(h.error)throw _phRefuse('invalid',h.error);
         const bells=action==='close_short'?phQcBellRows('close',poId,'Closed outside 2 %: '+poId,(a.name||a.u)+' closed '+poId+' at QC with '+snap.total.recv+' of '+snap.total.cut+' received ('+snap.phase+', '+cause+'). Reason: '+reason,ctx)
-          :noDye?phQcBellRows('close',poId,'Closed without a garment dye pass: '+poId,(a.name||a.u)+' closed '+poId+' at QC with '+snap.total.recv+' of '+snap.total.cut+' received. Reason: '+reason,ctx):[];
+          :without?phQcBellRows('close',poId,'Closed without '+without+': '+poId,(a.name||a.u)+' closed '+poId+' at QC with '+snap.total.recv+' of '+snap.total.cut+' received. Reason: '+reason,ctx):[];
         tx.update(rref,patch);
         tx.update(pref,pp);
         tx.set(doc(db,'pos',poId,'history',h.id),h.data);
@@ -484,6 +488,47 @@ async function phQcClose(poId,opts){
       return{ok:true,id:poId,rev:out.recon.rev,action:out.action,phase:out.phase,verdict:out.verdict,recon:out.recon,posPatch:out.posPatch,classic:out.classic,told:out.bells,historyId:out.historyId};
     });
   }catch(e){return _phFromError(e);}
+}
+
+/* QC cannot close a PO that is short or over, so it asks the three managers. The live rules refuse a bell row (hrm_notifications) from the QC logins, so the question is kept on the PO itself:
+   po.qcAsk {at,by,byName,recv,want,readBy}, and the managers' bell is drawn from it (phQcAskBells, used by js/hrm.js). It holds for the count it was asked about: after another receipt it is
+   gone, and it can be asked again. One transaction, so two people cannot ask twice. n: {recv,want} as on the screen. */
+const _phQcwAskRecv=function(po){return(Array.isArray(po.packingReceipts)?po.packingReceipts:[]).reduce(function(a,e){return a+(e&&Number(e.qty)||0);},0);};
+function phQcAsked(po){const q=po&&po.flow===2&&po.currentStage!=='completed'&&po.poStatus!=='cancelled'?po.qcAsk:null;return _phIsObj(q)&&q.recv===_phQcwAskRecv(po)&&!(po.qcReopenedAt>q.at)?q:null;}
+async function phQcAsk(poId,n,opts){
+  const o=opts||{},a=_phActor(o),no=_phQcwNeedOps(a.u);if(no)return no;
+  if(!PH_PO_ID_RE.test(String(poId)))return _phFail('invalid','Not a PO id: '+poId);
+  if(_phOffline())return _phFail('offline','No connection. Nobody was asked.');
+  try{
+    return await _phSilent(false,async function(){
+      const pref=doc(db,'pos',poId);let q=null,already=false;
+      await runTransaction(db,async function(tx){
+        const ps=await tx.get(pref),po=ps&&ps.exists()?ps.data():null;
+        if(!po||po.flow!==2)throw _phRefuse('missing','PO '+poId+' does not exist.');
+        if(po.currentStage==='completed')throw _phRefuse('refused','PO '+poId+' is closed already.');
+        const old=phQcAsked(po);already=!!old;if(old){q=old;return;}
+        if(_phQcwAskRecv(po)!==n.recv)throw _phRefuse('stale','Somebody received more pieces of '+poId+'. Look at the count again.');
+        q={at:_phNowOf(o),by:a.u,byName:_phStr(a.name||a.u,60),recv:n.recv,want:n.want,readBy:[]};
+        tx.update(pref,{qcAsk:q});
+      });
+      _phQcwPatchPo(poId,{qcAsk:q});
+      if(!already)_phLog('QC asked to close',poId+' - '+q.recv+' of '+q.want);
+      return{ok:true,already:already,ask:q};
+    });
+  }catch(e){return _phFromError(e);}
+}
+// The bell of a manager: one notice for every open question he did not dismiss. The shape is that of an hrm_notifications row.
+function phQcAskBells(pos,u){
+  return PHQC_BELL_MANAGERS.indexOf(u)<0?[]:(pos||[]).filter(function(p){const q=phQcAsked(p);return q&&(q.readBy||[]).indexOf(u)<0;}).map(function(p){
+    const q=p.qcAsk,id=p.id||p.fbKey,d=q.want-q.recv;
+    return{_id:'qcask:'+id,type:'po_qc_ask',title:id+': QC asks you to close it',message:q.byName+' received '+q.recv+' of '+q.want+' pieces of '+(p.name||p.code||id)+', '+Math.abs(d)+(d>0?' short':' over')+'. Close it with a reason, or tell QC what to do.',
+      forUser:u,createdAt:q.at,readBy:[],priority:'high',actionUrl:'qc-dept:'+id};
+  });
+}
+async function phQcAskRead(poId){
+  const u=_phActor({}).u,pref=doc(db,'pos',poId);let q=null;
+  await runTransaction(db,async function(tx){const s=await tx.get(pref);q=s&&s.exists()&&s.data().qcAsk||null;if(q&&(q.readBy||[]).indexOf(u)<0){q=Object.assign({},q,{readBy:(q.readBy||[]).concat(u)});tx.update(pref,{qcAsk:q});}});
+  if(q)_phQcwPatchPo(poId,{qcAsk:q});
 }
 
 /* An OWNER replaces the cut snapshot from the PO's recorded cut (a hand correction happened after the lock). Allowed ONLY when the

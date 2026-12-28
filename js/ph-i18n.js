@@ -624,7 +624,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
   A('poe.add','Add','شامل کریں');
   A('poe.add_selected','Add the ticked rolls','نشان زدہ رولز شامل کریں');
-  A('poe.approve_variance','Approve cut variance','کٹنگ کی کمی بیشی منظور کریں');
+  A('poe.approve_variance','Approve this cut quantity','کٹنگ کی کمی بیشی منظور کریں');
   A('poe.ask_variance','Ask a manager to approve this cut','منیجر سے اس کٹنگ کی منظوری مانگیں');
   A('poe.back','← PO page','← پی او پیج');
   A('poe.back_edit','Back to editing','واپس ترمیم پر');
@@ -637,6 +637,10 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.chk_none','—','—');
   A('poe.chk_ok','OK {a} = {b} ({n})','ٹھیک {a} = {b} ({n})');
   A('poe.confirm_make','Make it live','لائیو کریں');
+  A('poe.odd_weight','{g} g a piece. Is that right?','فی پیس {g} گرام۔ کیا یہ درست ہے؟');
+  A('poe.odd_avg','Earlier cuts of this article used about {g} g a piece. Check the weight used ({kg} kg) and the pieces ({n}).','اس آرٹیکل کی پہلی کٹنگ میں فی پیس تقریباً {g} گرام لگا۔ استعمال شدہ وزن ({kg} کلو) اور پیس ({n}) دیکھ لیں۔');
+  A('poe.odd_first','Check the weight used ({kg} kg) and the pieces ({n}).','استعمال شدہ وزن ({kg} کلو) اور پیس ({n}) دیکھ لیں۔');
+  A('poe.odd_yes','Yes, it is right. Make it live','جی ہاں، درست ہے۔ لائیو کریں');
   A('poe.confirm_text','Yes, make {po} live. This cannot be undone.','جی ہاں، {po} کو لائیو کریں۔ یہ واپس نہیں ہو سکتا۔');
   A('poe.cut_aria','Pieces cut, size {size}','کٹے ہوئے پیس، سائز {size}');
   A('poe.cut_head','ACTUAL CUT - RECORDED IN THE SYSTEM BY {by}','اصل کٹنگ - {by} نے سسٹم میں درج کی');
@@ -689,6 +693,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.m_going_live','Making it live...','لائیو ہو رہا ہے...');
   A('poe.m_live','Live. Gate pass {gp}. The bundles are made.','لائیو ہو گیا۔ گیٹ پاس {gp}۔ بنڈل بن گئے۔');
   A('poe.m_saved','Saved. The rolls are held for this PO.','محفوظ ہوا۔ رولز اس پی او کے لیے روکے گئے۔');
+  A('poe.m_saved_norolls','Saved. No roll is held for this PO.','محفوظ ہوا۔ اس پی او کے لیے کوئی رول نہیں روکا گیا۔');
   A('poe.m_saved_dropped','Saved, but not the bundles for {sizes}: they do not add up yet.','محفوظ ہوا، مگر {sizes} کے بنڈل نہیں: وہ ابھی برابر نہیں۔');
   A('poe.m_saving','Saving...','محفوظ ہو رہا ہے...');
   A('poe.m_scan_dup','Roll {code} is already on the list.','رول {code} پہلے سے فہرست میں ہے۔');

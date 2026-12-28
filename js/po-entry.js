@@ -128,6 +128,21 @@ function poeDaySum(days){
 }
 /** Pieces still to cut while the cut is below what may go live and no manager opened it; 0 otherwise. T: poeCheck().totals */
 function poePart(T){return T.gate&&!T.gate.open&&T.pieces>0&&T.pieces<T.gate.min?Math.max(0,T.ordered-T.pieces):0;}
+const POE_G=[80,1500];   // grams of fabric in one piece that are believable when the article was never cut here before
+/** The weight for one piece, when it is hard to believe: {g,avg} (avg: grams of this article's earlier cuts, 0 = none known), or null. Asked before going live, never a block.
+ *  An earlier cut counts when its weight is surely in kg and is itself believable. T: poeCheck().totals, pos: the POs in memory. */
+function poeOddWeight(po,T,pos){
+  if(T.avgG===null||!po)return null;
+  let kg=0,n=0;const code=String(po.code||'').toUpperCase();
+  (code?pos||[]:[]).forEach(function(p){
+    if(!p||p.id===po.id||String(p.code||'').toUpperCase()!==code||p.poStatus==='cancelled')return;
+    const w=Number(p.fabricConsumed&&p.fabricConsumed.qty)||parseFloat(p.totalWeight)||0,q=Object.values(p.cutQty||{}).reduce(function(a,v){return a+(Number(v)||0);},0),g=w*1000/q;
+    if(!(p.flow===2?p.cutEntry&&p.cutEntry.committedAt&&p.cutEntry.unit==='kg':/kg/i.test(p.totalWeight||''))||!(g>=POE_G[0]&&g<=POE_G[1]))return;
+    kg+=w;n+=q;
+  });
+  const avg=n?Math.round(kg*1000/n):0,lo=avg?avg/2:POE_G[0],hi=avg?avg*2:POE_G[1];
+  return T.avgG<lo||T.avgG>hi?{g:T.avgG,avg:avg}:null;
+}
 /** q pieces in bundles of n. A last bundle under a quarter of n joins the one before it. */
 function poeBundles(q,n){
   const out=[];for(let left=q;left>0;left-=n)out.push(Math.min(n,left));
@@ -258,7 +273,7 @@ function _poeErr(code,msg,extra){const e=new Error(msg);e.poe=code;if(extra)Obje
 // An error thrown out of the engine / a transaction -> {ok:false,...}
 function _poeFromError(e){
   if(e&&e.poe)return _poeFail(e.poe,e.message,e.rollCodes?{rollCodes:e.rollCodes}:e.po?{po:e.po}:null);
-  if(e&&e.code==='fabric/rolls-unavailable')return _poeFail('rolls',e.message,{rollCodes:e.rollCodes||[]});
+  if(e&&e.code==='fabric/rolls-unavailable'){const l=e.rollCodes||[];return _poeFail('rolls',(l.length>1?'Rolls ':'Roll ')+l.join(', ')+' cannot be used any more: somebody took or changed '+(l.length>1?'them':'it')+'. Take '+(l.length>1?'them':'it')+' off the list and pick another roll. Nothing was saved.',{rollCodes:l});}
   const m=String(e&&e.message||e);
   if(/permission|insufficient/i.test(m))return _poeFail('permission','The server refused this write ('+m+'). The rules for data entry may not be published yet. Nothing was saved.');
   if(/offline|network|unavailable/i.test(m))return _poeFail('offline','No connection. Nothing was saved. Try again when the connection is back.');
@@ -319,10 +334,10 @@ async function poeSaveEntry(poId,o){
     if(_poeOffline())return _poeFail('offline','No connection. Data entry needs a connection (the stock hold is a transaction), so nothing was saved.');
     const cl=poeEntryClean(o.input);
     if(cl.problems.length)return _poeFail('invalid',cl.problems[0]+(cl.problems.length>1?' (and '+(cl.problems.length-1)+' more)':'')+' Nothing was saved.',{problems:cl.problems});
-    if(poeEntryEmpty(cl.entry))return _poeFail('invalid','There is nothing to save yet.');
     const rd=await _poeReadPo(poId);
     if(rd.err)return rd.err;
     const live=rd.po;
+    if(poeEntryEmpty(cl.entry)&&poeEntryEmpty(live&&live.cutEntry))return _poeFail('invalid','There is nothing to save yet.');   // saved data can be cleared: the rolls go back and the PO can be cancelled
     const g=poeWritable(live,o.expectedRev);
     if(!g.ok)return _poeFail(g.code,g.error);
     // the first save starts cutting: only from the version of the PO that is on the screen
@@ -601,14 +616,16 @@ function _poeWorkingFrom(po){
   return w;
 }
 // The typed state -> the writer's input. A bundle list that does not add up is LEFT OUT of the save (and named), never stored.
+// Every roll and number of a saved cut is taken out (it was a mistake): its bundle texts go with it.
+function _poeTakenOut(w){return!!_poe.po&&!poeEntryEmpty(_poe.po.cutEntry)&&!w.rolls.length&&!POE_SIZES.some(function(s){return String(w.sizes[s]===undefined?'':w.sizes[s]).trim()!=='';});}
 function _poeInputFromWorking(){
-  const w=_poe.w,input={sizes:{},split:{},days:w.days,master:w.master,rolls:w.rolls.map(function(r){return{rollCode:r.rollCode,invKey:r.invKey,weight:r.weight,useWeight:r.useWeight,unit:r.unit};})};
+  const w=_poe.w,out=_poeTakenOut(w),input={sizes:{},split:{},days:w.days,master:w.master,rolls:w.rolls.map(function(r){return{rollCode:r.rollCode,invKey:r.invKey,weight:r.weight,useWeight:r.useWeight,unit:r.unit};})};
   const dropped=[],errors=[];
   POE_SIZES.forEach(function(s){
     const raw=w.sizes[s];
     if(raw!==undefined&&String(raw).trim()!=='')input.sizes[s]=raw;
     const t=w.splitText[s];
-    if(t!==undefined&&String(t).trim()!==''){
+    if(!out&&t!==undefined&&String(t).trim()!==''){
       const p=_poeSplit(t);
       if(p&&p.error){dropped.push(s);return;}
       const q=_poeNum(raw);
@@ -1202,7 +1219,9 @@ function _poePaintRail(){
     }else{
       a.appendChild(_poeSummaryNode(chk,wc));
       if(_poe.summary===1){
-        a.appendChild(_poeBtn('key poe-primary poe-confirm1','poe.confirm_make',function(){_poe.summary=2;_poePaintRail();_poeFocusSummary();},{disabled:busy}));
+        const odd=poeOddWeight(po,T,typeof allPOs!=='undefined'?allPOs:[]);
+        if(odd){const q=_poeE('div','poe-odd');q.setAttribute('role','alert');q.appendChild(_poeTE('b','','poe.odd_weight',{g:odd.g}));q.appendChild(_poeTE('span','',odd.avg?'poe.odd_avg':'poe.odd_first',{g:odd.avg,kg:T.used,n:T.pieces}));a.appendChild(q);}
+        a.appendChild(_poeBtn('key poe-primary poe-confirm1',odd?'poe.odd_yes':'poe.confirm_make',function(){_poe.summary=2;_poePaintRail();_poeFocusSummary();},{disabled:busy}));
         a.appendChild(_poeBtn('poe-back2','poe.back_edit',function(){_poe.summary=0;_poePaintRail();}));
       }else{
         const c=_poeTE('div','poe-confirm','poe.confirm_text',{po:po.id});c.setAttribute('role','group');a.appendChild(c);
@@ -1247,7 +1266,7 @@ function _poeSummaryNode(chk,wc){
 }
 async function _poeDoSave(){
   if(_poe.busy||!_poeEditable())return;
-  const r=_poeInputFromWorking(),key=_poe.active,typed=_poe.typed;
+  const r=_poeInputFromWorking(),key=_poe.active,typed=_poe.typed;if(_poeTakenOut(_poe.w))_poe.w.splitText={};
   _poe.busy=true;_poeMsg('info',null,'poe.m_saving');_poePaintRail();
   const res=await poeSaveEntry(key,{input:r.input,expectedRev:_poeRev(),sheetVersion:_poe.po.sheetVersion||0});
   _poe.busy=false;
@@ -1258,7 +1277,7 @@ async function _poeDoSave(){
     _poe.newer=false;
     if(_poe.typed!==typed){_poeKeepWrite();_poeMsg('warn',null,'poe.m_saved_more');}   // typed while it was saving: that part is not saved
     else if(r.dropped.length){_poeKeepWrite();_poeMsg('warn',null,'poe.m_saved_dropped',{sizes:r.dropped.join(', ')});}   // the bundles that do not add up stay typed, not saved
-    else{_poe.dirty=false;_poeKeepSettle();_poeMsg('ok',null,'poe.m_saved');}
+    else{_poe.dirty=false;_poeKeepSettle();_poeMsg('ok',null,_poe.w.rolls.length?'poe.m_saved':'poe.m_saved_norolls');}
     _poeRender();_poeFocusNext();
   }else if(res.code==='changed'){   // the new version on the screen; what was typed (_poe.w) stays
     const p=Object.assign({},res.po,{fbKey:key});_ponHold(p);
@@ -1301,5 +1320,5 @@ if(typeof window!=='undefined'){
   window.poeOpen=poeOpen;window.poeHost=poeHost;window.poeClose=poeClose;window.poeSaveEntry=poeSaveEntry;window.poeMakeLive=poeMakeLive;window.poeRequestVariance=poeRequestVariance;window.poeDetailOverride=poeDetailOverride;
 }
 if(typeof module!=='undefined'&&module.exports){
-  module.exports={POE_SIZES,POE_ENTRY_USERS,POE_MANAGERS,poeCanEnter,poeIsManager,poeEntryClean,poeEntryEmpty,poeCheck,poeBuildCommitPlan,poeStageOf,poeWritable,poeRollOdd,poeDaySum,poeBundles,poePart};
+  module.exports={POE_SIZES,POE_ENTRY_USERS,POE_MANAGERS,poeCanEnter,poeIsManager,poeEntryClean,poeEntryEmpty,poeCheck,poeBuildCommitPlan,poeStageOf,poeWritable,poeRollOdd,poeDaySum,poeOddWeight,poeBundles,poePart};
 }

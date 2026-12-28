@@ -537,14 +537,14 @@ function renderDetailPage(){
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       ${typeof window.poPrintButtonHTML==='function'?window.poPrintButtonHTML(po,_isCancelled):`<button class="btn-pdf" onclick="window.generatePOPdf('${po.fbKey}')">⬇ PDF</button>`}
       ${typeof ponOwns==='function'&&ponOwns(po)?ponButtons(po):_poCanEdit()?`<button class="btn-outline" style="font-size:13px" onclick="window.openPOEdit('${po.fbKey}')">Edit PO</button>`:''}
-      ${_poCanDelete()?`<button class="btn-outline" style="font-size:13px" onclick="window.deletePO('${po.fbKey}','${po.id}')">Delete PO</button>`:''}
+      ${_poCanDelete()&&!_poNoDelete(po)?`<button class="btn-outline" style="font-size:13px" onclick="window.deletePO('${po.fbKey}','${po.id}')">Delete PO</button>`:''}
       ${_poCanCancel()&&!_isCancelled&&po.currentStage!=='completed'&&!_poCutDone(po)?`<button class="btn-outline" style="font-size:13px" onclick="window.cancelPO('${po.fbKey}','${po.id}')">Cancel PO</button>`:''}
     </div>
   </div>
   ${typeof window.poPrintInfoHTML==='function'?window.poPrintInfoHTML(po):''}
   ${_poJobCopiesHTML(po)}
   ${_reservedBanner}
-  ${_flowBanner}
+  ${_flowBanner}${_poCutSaved(po)&&!_isCancelled&&_poCanCancel()?`<div class="poe-note po-cutsaved">The cut is saved, so this PO cannot be cancelled. If it was typed by mistake, Kashif takes the rolls and pieces out in Cutting and saves.</div>`:''}
   ${_cancelledBanner}
   ${typeof window.phPoDetailCardSlot==='function'?window.phPoDetailCardSlot(po):''}
   ${typeof window.phPoQcCardSlot==='function'?window.phPoQcCardSlot(po):''}
@@ -693,6 +693,7 @@ window.deletePO=async function(fbKey,poId){
   const po=(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).find(p=>p.fbKey===fbKey)||{id:poId,fbKey};
   // Look BEFORE anything is changed — not even the fabric restock below runs
   // for a PO that is about to be refused.
+  if(poIsV2(po)&&_poCutSaved(po)){showToast(_poCutWhy(po,poId).replace(/cancelled/g,'deleted'),true);return;}
   const res=await _poLinkedRecords(po);let trail=false;                      // trail: a draft of New PO with a store request nobody gave anything out for. It goes with the PO
   if(typeof ponTrail==='function')try{trail=await ponTrail(po);}catch(e){res.failed.push('po_issue_requests');}
   if(trail&&res.counts.trim===1){res.counts.trim=0;res.total--;}
@@ -817,7 +818,17 @@ function _poLinkSummary(res){
 }
 function _poCanCancel(){return !!(session&&(session.role==='owner'||session.u==='mustafa'));}
 // A PO that is cut cannot be cancelled, old-style or new (Afnan): the pieces exist, so it goes on or is finished.
-const _poCutDone=po=>!!po&&!!(po.cutAt||po.cutEntry&&po.cutEntry.committedAt||po.stages&&po.stages.cutting&&po.stages.cutting.done);
+const _poCutDone=po=>!!po&&!!(po.cutAt||po.cutEntry&&po.cutEntry.committedAt||po.stages&&po.stages.cutting&&po.stages.cutting.done||_poCutSaved(po));
+// Pieces or rolls that Kashif saved in data entry on a PO that is not live yet: the cutting has begun.
+function _poCutSaved(po){const e=po&&po.cutEntry;return!!e&&!e.committedAt&&((e.rolls||[]).length>0||Object.values(e.sizes||{}).some(n=>Number(n)>0));}
+// Why a cut PO is not cancelled, and what to do instead.
+function _poCutWhy(po,id){
+  if(!_poCutSaved(po))return`${id} is already cut, so it cannot be cancelled. Nothing was changed.`;
+  const n=Object.values(po.cutEntry.sizes||{}).reduce((a,v)=>a+(Number(v)||0),0),r=(po.cutEntry.rolls||[]).length;
+  return`${id} cannot be cancelled: its cut is saved (${n} pieces, ${r} roll${r===1?'':'s'}). Finish it, short if needed. If it was typed by mistake, Kashif takes the rolls and pieces out in Cutting and saves; then it can be cancelled. Nothing was changed.`;
+}
+// A new-style PO with records that always stop a delete (deletePO): no button for it.
+const _poNoDelete=po=>poIsV2(po)&&(_poCutDone(po)||_poOwnRecords(po)>0||_poLinkMemory('issue').some(p=>p&&p.poId===po.id));
 // Cancel a PO without removing anything. Only NEW fields are added, and the
 // two values it overwrites are kept beside them (cancelledFromStatus /
 // cancelledFromStage), so a cancel can always be read back and undone by
@@ -908,10 +919,10 @@ window.cancelPO=async function(fbKey,poId){
   const po=(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
   const id=po.id||poId;
-  const st=poStatusOf(po),isCut=`${id} is already cut, so it cannot be cancelled. Nothing was changed.`;
+  const st=poStatusOf(po);
   if(st===_PO_CANCELLED){showToast(`${id} is already cancelled.`,true);return;}
   if(st===PO_STATUS.COMPLETE||po.currentStage==='completed'){showToast(`${id} is completed and cannot be cancelled.`,true);return;}
-  if(_poCutDone(po)){showToast(isCut,true);return;}
+  if(_poCutDone(po)){showToast(_poCutWhy(po,id),true);return;}
   const ans=await poAsk(`Why is ${id} being cancelled? (Required — it is kept on the PO.)`,{field:'text',label:'Reason',required:true,ok:'Cancel the PO',no:'Keep it',danger:true});
   const reason=String(ans&&ans.value||'').trim();
   if(!reason){showToast(`${id} was NOT cancelled: a reason is required. Nothing was changed.`,true);return;}
@@ -932,7 +943,7 @@ window.cancelPO=async function(fbKey,poId){
       const lst=poStatusOf(lv);
       if(lst===_PO_CANCELLED)return{blocked:'already'};
       if(lst===PO_STATUS.COMPLETE||lv.currentStage==='completed')return{blocked:'complete'};
-      if(_poCutDone(lv))return{blocked:'cut'};   // cut on another computer while the reason was typed
+      if(_poCutDone(lv))return{blocked:'cut',why:_poCutWhy(lv,id)};   // cut on another computer while the reason was typed
       const patch={
         poStatus:_PO_CANCELLED,currentStage:null,
         cancelledAt:cancel.at,cancelledBy:cancel.by,cancelledReason:cancel.reason,
@@ -949,7 +960,7 @@ window.cancelPO=async function(fbKey,poId){
       return{jobs:jobs.map(j=>({id:j.id,patch:j.patch})),po:lv};
     });
     if(out.blocked){
-      showToast(out.blocked==='gone'?'PO not found.':out.blocked==='already'?`${id} is already cancelled.`:out.blocked==='cut'?isCut:`${id} is completed and cannot be cancelled.`,true);
+      showToast(out.blocked==='gone'?'PO not found.':out.blocked==='already'?`${id} is already cancelled.`:out.blocked==='cut'?out.why:`${id} is completed and cannot be cancelled.`,true);
       await loadData();
       return;
     }

@@ -78,7 +78,9 @@ module.exports=async function(){
     const st=await call(d,'poeSaveEntry','PO-120',{input:{master:'Alam'},expectedRev:1});
     s.ok('a stale revision is refused and nothing changes',!st.ok&&st.code==='stale'&&d.f.store.get('pos/PO-120').cutEntry.rev===2);
     const e=await save(d,{},2);
-    s.ok('an empty entry is refused (nothing to save)',!e.ok&&e.code==='invalid');
+    s.ok('saved data can be cleared: an empty entry is saved over it',e.ok&&e.rev===3&&!d.f.store.get('pos/PO-120').cutEntry.master);
+    const e2=await save(d,{},3);
+    s.ok('an empty entry is refused when nothing is saved either',!e2.ok&&e2.code==='invalid'&&/nothing to save/.test(e2.error));
   }
 
   s.section('save: rolls are held for the PO (strict), released when taken off');
@@ -98,6 +100,7 @@ module.exports=async function(){
     s.ok('the removed roll is free again, the added one is held',rollOf(d,K1,'A2').status==='in_stock'&&rollOf(d,K1,'A2').reservedPO===undefined&&rollOf(d,K1,'A3').status==='reserved'&&rollOf(d,K1,'A3').reservedPO==='PO-120');
     s.eq('the PO lists the new rolls',d.f.store.get('pos/PO-120').cutEntry.rolls.map(x=>x.rollCode).join(','),'A1,A3,B1');
     const r3=await save(d,{master:'Alam',sizes:{S:'50',M:'50'}},2);
+    s.ok('while pieces or rolls are saved the PO counts as cut; a row of zeros does not',d.a.run('_poCutDone')(d.f.store.get('pos/PO-120'))&&d.a.run('_poCutDone')({cutEntry:{sizes:{},rolls:[{rollCode:'A1'}]}})&&!d.a.run('_poCutDone')({flow:2,cutEntry:{sizes:{S:0},rolls:[],master:'Alam'}}));
     s.ok('taking every roll off releases them all, with the PO write',r3.ok&&['A1','B1','A3'].every(c=>rollOf(d,c==='B1'?K2:K1,c).status==='in_stock')&&d.f.store.get('pos/PO-120').cutEntry.rolls.length===0);
   }
 

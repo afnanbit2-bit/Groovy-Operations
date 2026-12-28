@@ -1001,6 +1001,9 @@ html[data-theme="dark"] .kpi-card.red{background:var(--accent-urgent-soft)}
 #bug-report-fab:hover{background:#2D2D4E}
 #bug-report-fab:active{transform:scale(0.96)}
 #bug-report-fab .bug-fab-icon{font-size:15px;line-height:1}
+/* pages with buttons at the right end of a row: the button is an icon, and the last row can be scrolled clear of it */
+body:has(.qcd-wrap,.gpn-wrap,.por-tag) #bug-report-fab .bug-fab-text{display:none}
+#main-content:has(.qcd-wrap,.gpn-wrap,.por-tag){padding-bottom:88px}
 @media (max-width:600px){
   #bug-report-fab{bottom:80px;padding:14px;border-radius:50%}
   #bug-report-fab .bug-fab-text{display:none}
@@ -8448,6 +8451,8 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 .poe-save-dirty{color:var(--accent-warning);font-weight:700}
 .poe-note{padding:10px 12px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:8px;margin-bottom:10px;font-size:14px}
 .poe-ro{border-color:var(--accent-warning)}
+.poe-odd{display:grid;gap:4px;padding:10px 12px;border:1px solid var(--accent-warning);background:var(--accent-warning-soft);color:var(--text);border-radius:8px;margin:10px 0;font-size:14px}
+.poe-odd b{font-size:18px;color:var(--accent-warning)}
 .poe-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
 .poe-rail{display:flex;flex-direction:column;gap:12px;position:sticky;top:calc(var(--wb-top) + 80px)}
 .poe-doc{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:18px;min-width:0}
@@ -8644,7 +8649,9 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 .qcd-mathbox{border:1px solid var(--border);background:var(--surface-2);border-radius:8px;padding:10px 12px;margin:12px 0}
 .qcd-mrow{display:flex;justify-content:space-between;gap:12px;padding:3px 0;color:var(--text);font-size:14px}
 .qcd-chips{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin:10px 0}
-.qcd-closebtn{width:100%;margin-top:6px}
+.qcd-closebtn,.qcd-makepass{width:100%;margin-top:6px}
+.qcd-sh-act .qcd-makepass{width:auto;margin-top:0}
+.qcd-asked{color:var(--accent-success);font-weight:600}
 .qcd-ghost{border-style:dashed;color:var(--muted)}
 .qcd-sheetwrap{margin:0}
 .qcd-sheet{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px}

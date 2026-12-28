@@ -117,9 +117,11 @@ function gpnChipHtml(st) { return '<span class="gpn-chip gpn-' + _gpnEsc(st.tone
 /* ── Out now: the passes waiting for a return (pure list; the SAME counting as the party page: gpcPassFacts) ──────────────── */
 function _gpnPartySaved(key) { try { const L = (typeof _gpp !== 'undefined' && _gpp.parties) || []; return L.find(x => x && x.key === key) || null; } catch (e) { return null; } }
 function gpnProcessOf(p) {
+  const kind = typeof vgpKindOf === 'function' ? vgpKindOf(p) : '';   // the pass of a PO says its job, whatever words are in the settings
+  if (kind) return kind === 'dye' ? 'dyeing' : kind;
   const hay = (String(p.processKind || '') + ' ' + String(p.purpose || '')).toLowerCase();
   if (!hay.trim()) return '';
-  let list = ['dyeing', 'embroidery', 'washing', 'stitching', 'finishing', 'knitting', 'printing', 'repair'];
+  let list = ['dyeing', 'embroidery', 'washing', 'stitching', 'finishing', 'knitting', 'printing', 'sublimation', 'repair'];
   try { if (typeof gppSettings === 'function') { const pl = gppSettings().purposes; if (Array.isArray(pl) && pl.length) list = pl.filter(x => x !== 'other'); } } catch (e) { }
   const pk = String(p.processKind || '').toLowerCase();
   if (pk && list.indexOf(pk) >= 0) return pk;

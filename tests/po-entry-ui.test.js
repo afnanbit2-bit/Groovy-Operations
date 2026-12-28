@@ -170,6 +170,17 @@ module.exports=async function(){
     s.eq('answered and saved: nothing stays on the device',Object.keys(store).filter(k=>/^groovy-poe-/.test(k)).length,0);
   }
 
+  s.section('a saved cut that was a mistake: everything taken out and saved');
+  {
+    const d=await K.boot({entry:K.GOOD});d.open();const tick=()=>new Promise(r=>setTimeout(r,20)),rail=()=>textOf(byId(d,'poe-rail'));
+    d.a.run("_poe.w.rolls=[];_poe.dirty=true");type(d,'poe-cut-S','');
+    s.ok('one size still has pieces: its bundles are judged as always',/Bundles for S were not saved/.test(rail()),rail().slice(0,200));
+    type(d,'poe-cut-M','');s.ok('nothing is left: no word about bundles',!/not saved: they do not add up/.test(rail()),rail().slice(0,200));
+    btnWith(d,/^Save$/).onclick();await tick();await tick();
+    const e=d.f.store.get('pos/PO-120').cutEntry;s.ok('saved empty, and no roll is held',!e.rolls.length&&!Object.keys(e.split||{}).length&&!Object.keys(e.sizes||{}).length,JSON.stringify(e));
+    s.ok('it says so, nothing is unsaved',/No roll is held for this PO/.test(rail())&&!/Unsaved changes/.test(textOf(byId(d,'poe-save-state'))),rail().slice(0,200));
+  }
+
   s.section('Enter goes to the next box');
   {
     const d=await K.boot({});d.open();const at=()=>d.a.ctx.document.activeElement.id,key=(id,k)=>{let p=0;byId(d,id).onkeydown({key:k||'Enter',preventDefault(){p++;}});return p;};

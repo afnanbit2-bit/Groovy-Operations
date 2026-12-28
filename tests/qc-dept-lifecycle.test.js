@@ -24,7 +24,7 @@ const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js
 const T0=Date.UTC(2026,11,16,6,0,0);
 const P='PO-366';
 const PEOPLE={faizan:{u:'faizan',name:'Faizan'},afnan:{u:'afnan',name:'Afnan'},ammar:{u:'ammar',name:'Ammar'},mustafa:{u:'mustafa',name:'Mustafa'},
-  uzaib:{u:'uzaib',name:'Kashif'},arfat:{u:'arfat',name:'Arfat'},raees:{u:'raees',name:'Raees'}};
+  uzaib:{u:'uzaib',name:'Kashif'},arfat:{u:'arfat',name:'Arfat'},raees:{u:'raees',name:'Raees'},haris:{u:'haris',name:'Haris'}};
 
 function makeFake(o){
   o=o||{};
@@ -114,8 +114,28 @@ async function checks(mut){
     const y=mk({mut}),dp=x=>{y.store['gatepasses/GP-8']=Object.assign({id:'GP-8',poId:P,gpType:'garments',gpReason:'process',purpose:'Garment dye',dest:'Febknit',expectReturn:true,totalUnits:100,returnedQty:0},x);};
     seed(y,{work:{dye:true}});await add(y,'faizan',{S:50,M:50},0);const y1=await close(y,'faizan',1),y1m=await close(y,'mustafa',1);dp();const y2=await close(y,'faizan',1);dp({expectReturn:false,returnedQty:100});const y3=await close(y,'faizan',1);
     K('garment dye: no close while its pass was never made (QC and manager alike), none while it is out; when it is back, QC closes with the count of the one receipt',!y1.ok&&/Make the gate pass for Febknit/.test(y1.error)&&!y1m.ok&&!y2.ok&&/GP-8: 100 pieces are still at Febknit/.test(y2.error)&&y3.ok&&y3.recon.closeVerdict.total.recv===100);
-    const z=mk({mut});seed(z,{work:{dye:true}});await add(z,'faizan',{S:50,M:50},0);const z1=await close(z,'faizan',1,{noDye:true,reason:'Dyed in October'}),z2=await close(z,'mustafa',1,{noDye:true,reason:'Dyed in October'});
+    const z=mk({mut});seed(z,{work:{dye:true}});await add(z,'faizan',{S:50,M:50},0);const z1=await close(z,'faizan',1,{drop:['dye'],reason:'Dyed in October'}),z2=await close(z,'mustafa',1,{drop:['dye'],reason:'Dyed in October'});
     K('garment dye: a manager may close without the pass, with a reason; QC may not',!z1.ok&&z2.ok&&/Dyed in October/.test(J(z.store)));
+    // an outside job that never got its gate pass (tester, 28 Dec: PO-413, PO-427)
+    const JB=[{kind:'printing',vendor:'Asghar Printing'},{kind:'embroidery',vendor:'Nisa Embroidery'}],back={expectReturn:false,returnedQty:100,purpose:'Printing',dest:'Asghar Printing'};
+    const e=mk({mut});seed(e,{jobs:JB});e.store['gatepasses/GP-9']=Object.assign({id:'GP-9',poId:P,gpType:'garments',gpReason:'process',totalUnits:100,items:[{size:'S',units:50},{size:'M',units:50}]},back);
+    await add(e,'faizan',{S:50,M:50},0);
+    const e1=await close(e,'faizan',1),e2=await close(e,'mustafa',1),e3=await close(e,'mustafa',1,{drop:['embroidery']}),e4=await close(e,'mustafa',1,{drop:['printing'],reason:'Customer took it plain'}),n0=J(e.store);
+    K('an outside job without a gate pass: QC and a manager are refused, the job and the next step are named, nothing is saved; a manager needs a reason and must have seen that job',[e1,e2,e4].every(x=>!x.ok&&x.code==='job_undone')&&/^Embroidery is not done\. Make the gate pass for Nisa Embroidery and record the return first\./.test(e1.error)&&!e3.ok&&/Write why Embroidery is not done/.test(e3.error)&&!/closed/.test(J(e.store['po_qc_recon/'+P].status))&&n0.indexOf('dropReason')<0);
+    const e5=await close(e,'mustafa',1,{drop:['embroidery'],reason:'Customer took it plain'}),rc=e.store['po_qc_recon/'+P];
+    K('a manager closes with the reason: it is on the close, on the PO, in the history, and the other two get a bell; no overrides row, so the live rules take it as a plain close',e5.ok&&rc.status==='closed'&&rc.closeVerdict.dropReason==='Customer took it plain'&&rc.closeVerdict.dropped[0].kind==='embroidery'&&!(rc.overrides||[]).length&&/closed without Embroidery: Customer took it plain/.test(J(pos(e)))&&hist(e).some(h=>h.type==='qc_closed'&&h.data.dropped==='Embroidery'&&h.reason==='Customer took it plain')&&Object.keys(e.store).filter(k=>k.startsWith('hrm_notifications/')).length===2);
+    const e6=await e.call('afnan','phQcReopen("'+P+'",'+A('afnan',{expectedRev:2,reason:'Embroidery is needed after all'})+')'),due=e.run('vgpDue('+J(pos(e))+',"embroidery",'+J([e.store['gatepasses/GP-9']])+')');
+    K('not a dead end: an owner reopens it, the PO is back at QC and the gate pass for the job can be made',e6.ok&&pos(e).currentStage==='qc'&&!!due&&due.max===100);
+    const h2=mk({mut});seed(h2,{jobs:JB});h2.store['gatepasses/GP-9']=Object.assign({},e.store['gatepasses/GP-9'],{expectReturn:true,returnedQty:0});
+    K('the next step is told while the job before is still out, and for both jobs when none was sent',/^Embroidery is not done\. Printing has to come back first\. Then make the gate pass for Nisa Embroidery/.test(h2.run('vgpUndoneWhy('+J(pos(h2))+','+J([h2.store['gatepasses/GP-9']])+')'))&&/^Printing and Embroidery are not done\. Make the gate pass for Asghar Printing/.test(h2.run('vgpUndoneWhy('+J(pos(h2))+',[])')));
+    // QC asks the managers: on the PO, once per count
+    const q=mk({mut});seed(q);await add(q,'faizan',{S:50,M:40},0);
+    const ask=(w,n)=>q.call(w,'phQcAsk("'+P+'",'+J(n)+','+A(w)+')'),q1=await ask('faizan',{recv:90,want:100}),q2=await ask('haris',{recv:90,want:100}),bells=()=>['afnan','ammar','mustafa','faizan'].map(u=>q.run('phQcAskBells('+J([pos(q)])+',"'+u+'")'));
+    const b1=bells();
+    K('QC asks once: the second press writes nothing; each manager gets one bell that opens the PO, QC none; no hrm_notifications row is written (the live rules refuse it from QC)',q1.ok&&!q1.already&&q2.ok&&q2.already&&pos(q).qcAsk.by==='faizan'&&b1.slice(0,3).every(l=>l.length===1&&l[0].actionUrl==='qc-dept:'+P&&/90 of 100/.test(l[0].message))&&b1[3].length===0&&!Object.keys(q.store).some(k=>k.startsWith('hrm_notifications/')));
+    q.run('session={u:"ammar",name:"Ammar",role:"owner"}');await q.run('phQcAskRead("'+P+'")');const b2=bells();const q0=await ask('arfat',{recv:90,want:100});
+    await add(q,'faizan',{M:5},1);const b3=bells(),q3=await ask('faizan',{recv:95,want:100});
+    K('one manager dismisses it for himself only; after another receipt the question is gone and can be asked again; a person outside QC cannot ask',b2.map(l=>l.length).join()==='1,0,1,0'&&!q0.ok&&b3.every(l=>!l.length)&&q3.ok&&!q3.already);
     const o=mk({mut});o.store['pos/'+P]=f2({flow:undefined});delete o.store['pos/'+P].flow;o.store['gatepasses/GP-7']=Object.assign({},m.store['gatepasses/GP-7'],{expectReturn:true,closedShort:false});
     K('vendor: an old-style PO never looks at the passes',(await add(o,'faizan',{S:50,M:50},0)).ok&&!o.log.queries.includes('gatepasses')); }
   // ── pure: the stage self-heal ──

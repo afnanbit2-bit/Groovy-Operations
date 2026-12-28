@@ -1697,6 +1697,7 @@ window._hrmNotifAction=function(url){
   if(colonIdx>-1){
     const page=url.slice(0,colonIdx);
     const id=url.slice(colonIdx+1);
+    if(page==='qc-dept'){qcdGoPO(id);return;}
     if(page==='po-entry'||/^PIR-PO-/.test(id)){ponBellOpen(page,id);return;}   // it looks first if the PO is still there (js/po-new.js)
     if(id)_issueViewingId=id;
     window.showPage(page);
