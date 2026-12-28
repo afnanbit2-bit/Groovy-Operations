@@ -6,8 +6,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO, PROJECT, HRM_DB, HOST, PORTS, TEST_PASSWORD, emulatorEnv, ensureDeps, depsRequire, ownerHdr, refuseIfLive } from './lib.mjs';
 
-// ── the fixed clock of the seed: Monday 28 Dec 2026, 12:00 in Pakistan. Every date below is relative to it. ──
-export const SEED_NOW = Date.UTC(2026, 11, 28, 7, 0, 0);
+// ── the clock of the seed: 12:00 in Pakistan on TESTCOPY_SEED_DATE (YYYY-MM-DD), else on today's date. Every date below is
+// relative to it, so the same day gives the same data and "recent" stays recent. ──
+const _d = /^\d{4}-\d{2}-\d{2}$/.test(process.env.TESTCOPY_SEED_DATE || '') ? process.env.TESTCOPY_SEED_DATE : new Date().toISOString().slice(0, 10);
+export const SEED_NOW = Date.parse(_d + 'T07:00:00Z');
 const DAY = 864e5;
 export const dayStr = n => new Date(SEED_NOW + n * DAY).toISOString().slice(0, 10);
 const iso = n => new Date(SEED_NOW + n * DAY).toISOString();

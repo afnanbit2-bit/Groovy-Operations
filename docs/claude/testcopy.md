@@ -45,7 +45,7 @@ logins (real addresses) are **not** created.
 
 ## The seed (`seed.mjs`)
 
-Deterministic and invented, anchored to **Mon 28 Dec 2026**: 10 employees (round pay figures, fake phone/CNIC) with
+Deterministic and invented, anchored to today (or `TESTCOPY_SEED_DATE=YYYY-MM-DD`): 10 employees (round pay figures, fake phone/CNIC) with
 `staff_directory`, one draft and one paid payslip each, a payroll run, a loan, advance/loan/leave requests, HRM policy; 5 POs
 (one complete, four in production, spread over stages), 4 articles with Shopify-like products/orders/line items/inventory
 snapshots, store items, a fabric receipt with rolls, 3 gate passes, counters, user profiles, a bell notice. The HRM
