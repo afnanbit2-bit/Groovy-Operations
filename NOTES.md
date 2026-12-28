@@ -1490,7 +1490,7 @@
 - Gotcha: the "Make gate pass" button shows only when `window.vgpOpenMake` exists (gate pass session).
 - Details: docs/claude/production-ops.md, first section.
 
-## Floor test of the Cutting screen fixed (27 Dec 2026, branch claude/project-thread-tx6ecx, sw v552)
+## Floor test of the Cutting screen fixed (27 Dec 2026, branch claude/project-thread-tx6ecx, sw v553)
 - Merged: vendor-fixes-local, bx5iv3, gv9usw.
 - Decision (Afnan): each day's cut is its own dated entry -> `cutEntry.days`; `sizes` stays the sum. Rules allow it, none changed.
 - Decision: a bundle under a quarter of the bundle size joins the one before; started POs come first in the list.

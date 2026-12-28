@@ -92,7 +92,7 @@ const job=(id,poNumber,extra)=>Object.assign({poId:id,poNumber,articleCode:'GD00
 function mkApp(seed,opts){
   opts=opts||{};
   const db=fakeFirestore(seed);
-  const a=loadApp({files:opts.files||FILES,currentPage:'dashboard',globals:Object.assign({},db.globals,{
+  const a=loadApp({files:opts.files||FILES,currentPage:'dashboard',globals:Object.assign({},db.globals,{povPapers:()=>[],
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
     confirm:()=>true,
     prompt:()=>opts.prompt===undefined?'Buyer pulled the order':opts.prompt

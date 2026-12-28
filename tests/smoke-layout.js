@@ -734,8 +734,9 @@ function _poflFragment(kind){
     return Promise.resolve(need(html,[/>Draft</,/>Cutting</,/>Entry late</,/On hold: waiting for the trims/,/Cut, place not told/,/Cancelled/,/pofl-gated/,/Data entry screen not available yet/,/Waiting long/,/Waiting for cutting/,/por-mile/],'rows'));
   }
   if(kind==='print'){
+    app.run("povPapers=()=>[{pass:{id:'GP-1'}},{job:{label:'Embroidery'},pass:{id:'GP-2',dest:'Nisa Embroidery'}}];if(typeof allPasses==='undefined')allPasses=[];");
     const out=['PO-201','PO-203','PO-205','PO-301'].map(function(id){app.run('viewingPO='+JSON.stringify(id)+';renderDetailPage();');return app.el('main-content').innerHTML;});
-    return Promise.resolve(need(out.join('<hr>'),[/pofl-banner/,/Draft — data entry not started/,/Data entry in progress/,/Printing opens when the data is complete and the PO is live\./,/pofl-jobcopies/,/<button[^>]*id="po-print-btn"[^>]*disabled/,/Print PO - after cut/,/Print PO \(before cut\)/,/Print all selected/],'print'));
+    return Promise.resolve(need(out.join('<hr>'),[/pofl-banner/,/Draft — data entry not started/,/Data entry in progress/,/Printing opens when the data is complete and the PO is live\./,/<button[^>]*id="po-print-btn"[^>]*disabled/,/Print PO - after cut/,/Print PO \(before cut\)/,/Print all selected/],'print'));
   }
   throw new Error('unknown po flow fragment');
 }

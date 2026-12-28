@@ -1,6 +1,6 @@
 # Production Ops (moved verbatim from CLAUDE.md)
 
-## How Production Ops works now (27 Dec 2026, cache v552). Read this first; the sections below are history and lose where they differ
+## How Production Ops works now (27 Dec 2026, cache v553). Read this first; the sections below are history and lose where they differ
 
 - **Tabs.** Everybody on the audience (afnan, ammar, mustafa, uzaib) lands on **Cutting** (`phDefaultTab` = the first tab). Managers also have Monitor, Reports, Masters, Standards, Settings, Instructions; Kashif (`uzaib`) also has the hosted PO Registry and Fabric Inventory. Overview, PO Queue, Today's Cutting and Calendar are deleted (modules, css, i18n keys, tests, tags); an old `#prodops/queue` link lands on Cutting. No Firestore data was touched: `po_cut_jobs` and `po_drafts` still exist, the Monitor and the PO Registry still read the old plans, and `phSaveCutJob` plus the draft builders in `js/ph-write.js` stay because they mirror live rules and the rules tests drive them. No screen calls them.
 - **Reads.** A tab names the lists it needs in `PH_TABS[].stages` (or in `phRegisterTab`); `phUiLoad` reads only those, once. A new use of `ctx.get('x')` needs `'x'` in that list. Cutting needs none: it lists `allPOs` and reads the marks and settings itself.
