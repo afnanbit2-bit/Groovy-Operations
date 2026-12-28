@@ -347,8 +347,9 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     fields: identity(['items', 'updatedAt', 'updatedBy']),
     staffSet: true,
   },
-  // hrm_public/org: the worker-readable copy of the company tree (logic/hierarchy.ts buildOrgCopy): name, title, department, lead, parent per person, plus the seats list. No pay, grade, CNIC or phone.
-  // PLANNED: needs the rules text in rules-for-org-tree (read signedIn, write isOwner); nothing writes it until then.
+  // hrm_public/org: leads {department: employeeId} and seats [{id,title,department,reportsTo,office,state}] are the edited source (ids and titles only); `nodes` is the derived worker copy (logic/hierarchy.ts buildOrgCopy:
+  // id, name, title, department, reportsTo, office, lead; no pay, grade, CNIC or phone). Written only by stores/org.ts (owner or manager session). Today the existing hrm_public rule applies (read signedIn, write owner or manager);
+  // owner-only write plus a shape check is a later, separate rules change (rules-for-org-tree.md).
   'Public Org': {
     doctype: 'Public Org',
     collection: 'hrm_public',
@@ -456,7 +457,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     collection: 'settings',
     scope: 'all',
     own: null,
-    fields: identity(['names', 'shifts', 'custom', 'leads', 'seats', 'updatedBy', 'updatedAt']),
+    fields: identity(['names', 'shifts', 'custom', 'updatedBy', 'updatedAt']),
     staffSet: true,
   },
   // ---- Phase 6: people records and money. Stored names (identity); staff screens only. Writes go through the Phase 6 stores behind their flags (config/flags.ts). ----

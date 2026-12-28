@@ -1,4 +1,4 @@
-// Company hierarchy as data: ONE reporting line per person (`reportsTo`), a lead per department (settings/hrm_departments.leads), and a seats list for
+// Company hierarchy as data: ONE reporting line per person (`reportsTo`), a lead per department (hrm_public/org.leads), and a seats list (hrm_public/org.seats) for
 // vacant seats, undecided people and outside partners. Pure functions, no Firestore, no screens. Every new field is optional: an employee with none of them
 // is just a person with no line yet, and an old document keeps working. The parent links are resolved by logic/orgchart.ts (id, uid or username), so the chart,
 // the validation and the scope can never disagree. Nothing is stored for scope: it is derived from the tree every time.
@@ -32,7 +32,7 @@ export interface Seat {
   office: string
   state: SeatState
 }
-/** settings/hrm_departments.leads: department name (plain string) to the lead's employee id. */
+/** hrm_public/org.leads: department name (plain string) to the lead's employee id. */
 export type Leads = Record<string, string>
 
 export type IssueCode =
@@ -218,27 +218,11 @@ export interface OrgCopyNode {
   office: string
   lead: boolean
 }
-export interface OrgCopy {
-  nodes: OrgCopyNode[]
-  leads: Leads
-  seats: Seat[]
-  updatedAt: number
-  updatedBy: string
-}
 
-/** The one small document planned at hrm_public/org (owner write only). Built only from whitelisted fields, so a new field on an employee can never leak into it. */
-export function buildOrgCopy(employees: readonly HierEmployee[], leads: Leads, seats: readonly Seat[], by: string, now: number): OrgCopy {
+/** The derived `nodes` of hrm_public/org. Built only from whitelisted fields, so a new field on an employee can never leak into it. Seats are not nodes: they stay in the doc's own `seats` list. */
+export function buildOrgCopy(employees: readonly HierEmployee[], leads: Leads, seats: readonly Seat[]): OrgCopyNode[] {
   const h = buildHierarchy(employees, leads, seats)
-  const drawnSeatIds = new Set(h.nodes.filter((n) => n.kind === 'seat').map((n) => n.id))
-  const idFor = new Map(h.nodes.map((n) => [n.id, n.id]))
-  const nodes: OrgCopyNode[] = h.nodes
+  return h.nodes
     .filter((n) => n.kind === 'person')
-    .map((n) => ({ id: n.id, name: n.name, title: n.title, department: n.department, reportsTo: n.parentId ? (idFor.get(n.parentId) ?? '') : '', office: n.office, lead: n.lead }))
-  const leadsOut: Leads = {}
-  const resolvable = new Set(nodes.map((n) => n.id))
-  for (const [dept, id] of Object.entries(leads || {})) if (typeof id === 'string' && resolvable.has(id)) leadsOut[dept] = id
-  const seatsOut: Seat[] = (seats || [])
-    .filter((s) => drawnSeatIds.has(s.id))
-    .map((s) => ({ id: s.id, title: str(s.title), department: normaliseDept(str(s.department)), reportsTo: str(s.reportsTo), office: str(s.office), state: s.state }))
-  return { nodes, leads: leadsOut, seats: seatsOut, updatedAt: now, updatedBy: by }
+    .map((n) => ({ id: n.id, name: n.name, title: n.title, department: n.department, reportsTo: n.parentId ?? '', office: n.office, lead: n.lead }))
 }

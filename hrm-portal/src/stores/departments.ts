@@ -52,7 +52,7 @@ export const useDepartmentsStore = defineStore('departments', () => {
   /** Write names + shifts + custom. The old names-only shape is kept while there are no shifts at all. */
   async function put(c: D.DeptConfig) {
     const extra = Object.keys(c.shifts).length || Object.keys(c.custom).length ? { shifts: c.shifts, custom: c.custom } : undefined
-    const doc = D.buildDeptDoc(c.names, session.username.value || '', Date.now(), extra, { leads: c.leads, seats: c.seats })
+    const doc = D.buildDeptDoc(c.names, session.username.value || '', Date.now(), extra)
     await store.value.setStaff('Department List', D.DEPT_DOC_ID, doc as unknown as Record<string, unknown>)
     apply(D.configOf(doc))
     loaded.value = true

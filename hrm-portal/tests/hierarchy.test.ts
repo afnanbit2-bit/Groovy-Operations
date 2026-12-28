@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
 import { buildHierarchy, buildOrgCopy, deriveScope, descendantsOf, type HierEmployee, type Seat } from '@/logic/hierarchy'
-import { configOf, buildDeptDoc } from '@/logic/departments'
 import { SEED_EMPLOYEES, SEED_LEADS, SEED_SEATS } from './hierarchySeed'
 
 const codes = (h: ReturnType<typeof buildHierarchy>) => h.issues.map((i) => i.code)
@@ -110,31 +109,17 @@ describe('deriveScope', () => {
   })
 })
 
-describe('buildOrgCopy: the worker copy', () => {
-  const copy = buildOrgCopy(SEED_EMPLOYEES, SEED_LEADS, SEED_SEATS, 'owner', 1)
+describe('buildOrgCopy: the worker nodes', () => {
+  const nodes = buildOrgCopy(SEED_EMPLOYEES, SEED_LEADS, SEED_SEATS)
   it('holds only the whitelisted keys and none of the pay or personal values', () => {
-    for (const n of copy.nodes) expect(Object.keys(n).sort()).toEqual(['department', 'id', 'lead', 'name', 'office', 'reportsTo', 'title'])
-    const text = JSON.stringify(copy)
+    for (const n of nodes) expect(Object.keys(n).sort()).toEqual(['department', 'id', 'lead', 'name', 'office', 'reportsTo', 'title'])
+    const text = JSON.stringify(nodes)
     for (const bad of ['99999', 'P3', '00000-0000000-0', '0000-0000000', 'XX00', 'basicSalary', 'paygrade', 'cnic', 'phone', 'bankAccount', 'username', 'status']) expect(text).not.toContain(bad)
   })
-  it('carries the tree, the leads and the seats list', () => {
-    expect(copy.nodes.find((n) => n.id === 'cut-2')).toMatchObject({ reportsTo: 'cut-lead', lead: false })
-    expect(copy.nodes.find((n) => n.id === 'cut-lead')!.lead).toBe(true)
-    expect(copy.leads).toEqual(SEED_LEADS)
-    expect(copy.seats).toHaveLength(7)
-    expect(copy.nodes.some((n) => n.id.startsWith('seat') || n.id.startsWith('partner'))).toBe(false)
+  it('carries the tree and the leads; seats are not nodes', () => {
+    expect(nodes.find((n) => n.id === 'cut-2')).toMatchObject({ reportsTo: 'cut-lead', lead: false })
+    expect(nodes.find((n) => n.id === 'cut-lead')!.lead).toBe(true)
+    expect(nodes.some((n) => n.id.startsWith('seat') || n.id.startsWith('partner'))).toBe(false)
   })
-  it('is small: well under 10 KB for the whole seed', () => expect(JSON.stringify(copy).length).toBeLessThan(10_000))
-})
-
-describe('settings/hrm_departments: leads and seats ride along', () => {
-  it('an old document reads as before; leads and seats survive a rebuild', () => {
-    expect(configOf({ names: ['A'] })).toEqual({ names: ['A'], shifts: {}, custom: {} })
-    const cfg = configOf({ names: ['A'], leads: SEED_LEADS, seats: SEED_SEATS })
-    expect(cfg.leads).toEqual(SEED_LEADS)
-    const doc = buildDeptDoc(cfg.names, 'o', 1, undefined, { leads: cfg.leads, seats: cfg.seats })
-    expect(doc.leads).toEqual(SEED_LEADS)
-    expect(doc.seats).toHaveLength(7)
-    expect(buildDeptDoc(['A'], 'o', 1)).toEqual({ names: ['A'], updatedBy: 'o', updatedAt: 1 })
-  })
+  it('is small: well under 10 KB for the whole seed', () => expect(JSON.stringify(nodes).length).toBeLessThan(10_000))
 })
