@@ -51,8 +51,38 @@ const PCARD={version:7,priceCap:125,addPlacement:10,garmentAdd:{hoodie:15},
   grid:{rubber:{1:30,2:120,3:130},puff:{default:{1:115,2:100}}},
   articles:{ZZ901:{rate:150},ZZ902:{rate:150},ZZ903:{rate:150},ZZ904:{rate:90}},capExceptions:{ZZ901:true,' zz902 ':true}};
 
+// Job pricing: all numbers MADE UP. Rubber grid tee {20,40,60,90}, hoodie {30,50,70,100}, default {22,42,62,92}; add 5 for
+// plastisol/puff/sublimation; extra placement 10; qty bands +10% (<50), 0 (50..299), -5% (300..999), -8% (1000+);
+// small-logo band 15..25; round to 5; cap 125.
+const TCARD={version:9,priceCap:125,addPlacement:10,roundTo:5,smallLogoMin:15,smallLogoMax:25,
+  techniqueAdd:{plastisol:5,puff:5,sublimation:5},provisional:{sublimation:true},
+  qtyBands:[{from:1000,pct:-8},{from:0,pct:10},{from:300,pct:-5},{from:50,pct:0}],
+  grid:{rubber:{tee:{1:20,2:40,3:60,4:90},hoodie:{1:30,2:50,3:70,4:100},default:{1:22,2:42,3:62,4:92}}},
+  articles:{ZZ001:{rate:48},ZZ901:{rate:150},ZZ903:{rate:150}},capExceptions:{ZZ901:true}};
+const LOWCARD=Object.assign({},TCARD,{grid:{rubber:{tee:{1:10,2:40,3:60,4:90},hoodie:{1:30,2:50,3:70,4:100}}}});
+const TQ={technique:'rubber',garment:'tee',printSize:'normal',colours:2,placements:1,pieces:150};
+const OWN={isOwner:true,name:'ammar'};
+function jobChecks(c){
+  const f=c.call,P=q=>f('pjcPriceJob',TCARD,Object.assign({},TQ,q),'2026-05-01');
+  const qty=n=>{const r=P({garment:'hoodie',colours:4,pieces:n});const st=r.steps.find(x=>/^Quantity/.test(x.label));return{rate:r.rate,amt:st?st.amount:0};};
+  const b49=qty(49),b50=qty(50),b299=qty(299),b300=qty(300),b999=qty(999),b1000=qty(1000);
+  const a=P({technique:'puff',placements:2}),ov=f('pjcOverrideRate',a,60,'customer contract',OWN,null);
+  const spec={technique:'puff',placements:[{where:'chest',widthIn:3.9,heightIn:3}],colours:1};
+  return{
+    'tier is the larger of size tier and colour tier':P({printSize:'small',colours:6}).tier===4&&P({printSize:'allover',colours:1}).tier===4&&P({printSize:'small',colours:1}).tier===1,
+    'quantity band edges 49/50/299/300/999/1000':b49.amt===7&&b50.amt===0&&b299.amt===0&&b300.amt===-3&&b999.amt===-3&&b1000.amt===-6,
+    'small logo is clamped up to 15 and down to 25':f('pjcPriceJob',LOWCARD,Object.assign({},TQ,{printSize:'small',colours:1}),'2026-05-01').rate===15&&P({printSize:'small',colours:1,garment:'hoodie',technique:'plastisol'}).rate===25,
+    'the price cap clamps a derived rate':(r=>r.rate===125&&r.capped===true)(P({printSize:'allover',colours:6,technique:'puff',placements:4,pieces:49})),
+    'technique add is applied':a.rate===55&&a.steps.some(x=>x.label==='puff add'&&x.amount===5),
+    'override needs an owner':ov.ok===true&&f('pjcOverrideRate',a,60,'customer contract',{isOwner:false,name:'x'}).ok===false&&f('pjcOverrideRate',a,60,'customer contract',OWN).ok===true,
+    'override reason needs 8 characters':f('pjcOverrideRate',a,60,'short',OWN).ok===false&&f('pjcOverrideRate',a,60,'  rushed!!  ',OWN).ok===true,
+    'spec width 4 inches is normal, 3.9 small':f('pjcSpecToPriceQuery',spec,10).printSize==='small'&&f('pjcSpecToPriceQuery',Object.assign({},spec,{placements:[{widthIn:4,heightIn:3}]}),10).printSize==='normal'
+  };
+}
+
 // Guarded assertions, rerun on a mutated source by the revert section.
-function checks(c){
+function checks(c){return Object.assign(checks0(c),jobChecks(c));}
+function checks0(c){
   const f=c.call;
   const L=f('pjcLedger',JOB);
   const led=f('pjcLedger',Object.assign({},JOB,{reworkPassed:{M:2,L:2}}));
@@ -534,6 +564,128 @@ module.exports=async function(){
     s.ok('no cap, no cap issues',!I({grid:{rubber:{1:900}},articles:{ZZ1:{rate:900}}}).some(x=>/Cap|cap/.test(x.rule)));
   }
 
+  s.section('15. pjcPriceJob (derived rate, working shown)');
+  {
+    const P=(q,card,day)=>f('pjcPriceJob',card||TCARD,Object.assign({},TQ,q),day||'2026-05-01');
+    const labels=r=>r.steps.map(x=>x.label).join('|');
+    // rubber tee normal 2 colours: tier max(2,2)=2, base 40, no adds, pieces 150 band 0% -> 40
+    const r0=P({});
+    s.ok('rubber: tier 2, base 40, one step, rate 40',r0.ok===true&&r0.source==='derived'&&r0.tier===2&&r0.rate===40&&r0.steps.length===1&&r0.steps[0].running===40&&r0.version===9&&r0.capped===false);
+    // puff: 40 + 5 = 45; plus 1 extra placement 10 = 55
+    const r1=P({technique:'puff',placements:2});
+    s.ok('puff 2 placements: 40, +5, +10 = 55, running totals tracked',r1.rate===55&&J(r1.steps.map(x=>x.running))==='[40,45,55]'&&J(r1.steps.map(x=>x.amount))==='[40,5,10]');
+    s.eq('steps sum to the rate',r1.steps.reduce((t,x,i)=>i===0?x.amount:t+x.amount,0),r1.rate);
+    s.eq('technique name is case-insensitive',P({technique:' PLASTISOL '}).rate,45);
+    s.eq('three placements = two extras (+20)',P({placements:3}).rate,60);
+    // rounding: unknown garment -> default row tier 2 = 42 -> 40 (-2); puff 47 -> 45 (-2)
+    const g=P({garment:'socks'});
+    s.ok('unknown garment uses the default row, rounded 42 -> 40 with a step',g.rate===40&&/default/.test(g.steps[0].label)&&g.steps[g.steps.length-1].amount===-2&&/Rounded/.test(g.steps[g.steps.length-1].label));
+    s.eq('47 rounds down to 45',P({garment:'socks',technique:'puff'}).rate,45);
+    s.eq('hoodie row picks 50 at tier 2',P({garment:'Hoodie'}).rate,50);
+    // tiers
+    s.ok('small 1 colour tier 1; small 2 and 3 colours tier 2; small 4 colours tier 3',P({printSize:'small',colours:1}).tier===1&&P({printSize:'small',colours:2}).tier===2&&P({printSize:'small',colours:3}).tier===2&&P({printSize:'small',colours:4}).tier===3);
+    s.ok('large tier 3 = 60; allover tier 4 = 90; 6 colours normal tier 4',P({printSize:'large',colours:1}).rate===60&&P({printSize:'allover',colours:1}).rate===90&&P({colours:6}).tier===4);
+    s.ok('colour tiers 5 colours = 3, 4 = 3',P({colours:5}).tier===3&&P({colours:4}).tier===3);
+    // quantity: hoodie 4 colours tier 3 base 70: 49 -> +10% = +7 = 77 -> 75; 300 -> -5% of 70 = -3.5 -> -3 = 67 -> 65; 1000 -> -8% = -5.6 -> -6 = 64 -> 65
+    const H=n=>P({garment:'hoodie',colours:4,pieces:n}),qs=r=>r.steps.find(x=>/^Quantity/.test(x.label));
+    s.ok('49 pieces: +10% = +7, rate 75',qs(H(49)).amount===7&&H(49).rate===75);
+    s.ok('50 pieces: no quantity step, rate 70',qs(H(50))===undefined&&H(50).rate===70);
+    s.ok('299 pieces: still no step',qs(H(299))===undefined&&H(299).rate===70);
+    s.ok('300 pieces: -5% = -3 (rounded), rate 65',qs(H(300)).amount===-3&&H(300).rate===65);
+    s.ok('999 pieces: same band as 300',qs(H(999)).amount===-3&&H(999).rate===65);
+    s.ok('1000 pieces: -8% = -6, rate 65',qs(H(1000)).amount===-6&&H(1000).rate===65);
+    s.ok('band order in the list does not matter (largest from <= pieces)',H(1).steps.some(x=>x.amount===7)&&qs(H(1000)).label.indexOf('-8%')>0);
+    // small-logo band: tee tier 1 base 10 -> 15 (+5); hoodie tier 1 30 + 5 = 35 -> 25 (-10)
+    const lo=P({printSize:'small',colours:1},LOWCARD),hi=P({printSize:'small',colours:1,garment:'hoodie',technique:'plastisol'});
+    s.ok('small logo below 15 is lifted to 15 with a labelled step',lo.rate===15&&lo.steps[lo.steps.length-1].amount===5&&/Small-logo/.test(lo.steps[lo.steps.length-1].label));
+    s.ok('small logo above 25 is cut to 25 with a labelled step',hi.rate===25&&hi.steps[hi.steps.length-1].amount===-10&&/Small-logo/.test(hi.steps[hi.steps.length-1].label));
+    s.ok('every technique keeps tier 1 in 15..25',['rubber','plastisol','puff','sublimation'].every(t=>['tee','hoodie'].every(gm=>[1,49,150,1000].every(n=>{const r=P({technique:t,garment:gm,printSize:'small',colours:1,pieces:n},LOWCARD);return r.rate>=15&&r.rate<=25;}))));
+    s.ok('tier 2 is not clamped into the small-logo band',P({printSize:'small',colours:2}).rate===40);
+    // cap: allover 6 colours tee = 90, puff +5, 4 placements +30 = 125, 49 pieces +10% = 12.5 -> 13 = 138 -> 140 -> cap 125 (-15)
+    const cp=P({printSize:'allover',colours:6,technique:'puff',placements:4,pieces:49});
+    s.ok('cap clamps 140 to 125 with a step, capped:true',cp.rate===125&&cp.capped===true&&/cap/i.test(cp.steps[cp.steps.length-1].label)&&cp.steps[cp.steps.length-1].amount===-15);
+    s.ok('exactly the cap is not flagged',P({printSize:'allover',colours:6,technique:'puff',placements:4}).rate===125&&P({printSize:'allover',colours:6,technique:'puff',placements:4}).capped===false);
+    // no cap: 90 + 4 extra placements x 10 = 130, +10% = 13 -> 143 -> rounds to 145
+    s.eq('no cap on the card = no clamp (145 stands)',f('pjcPriceJob',Object.assign({},TCARD,{priceCap:undefined}),Object.assign({},TQ,{printSize:'allover',colours:6,placements:5,pieces:49}),'2026-05-01').rate,145);
+    // article wins
+    const ar=P({article:'zz001',technique:'puff',printSize:'allover'});
+    s.ok('article rate wins: 48, one step, source article',ar.rate===48&&ar.source==='article'&&ar.steps.length===1&&ar.steps[0].amount===48&&ar.ok===true);
+    s.ok('article over the cap without exception is capped and flagged',(r=>r.rate===125&&r.capped===true&&r.overCapArticle===true&&r.source==='article')(P({article:'ZZ903'})));
+    s.ok('exception article keeps 150',(r=>r.rate===150&&r.capException===true&&r.capped===false)(P({article:'ZZ901'})));
+    s.ok('article not on the card falls to the derived price',P({article:'ZZ777'}).source==='derived');
+    s.ok('article dated out falls to the derived price',f('pjcPriceJob',Object.assign({},TCARD,{articles:{ZZ002:{rate:52,validTo:'2026-03-01'}}}),Object.assign({},TQ,{article:'ZZ002'}),'2026-05-01').source==='derived');
+    // refusals
+    const none=r=>r.ok===false&&r.source==='none'&&r.rate===null&&r.errors.length>0&&r.reason.length>5;
+    s.ok('unknown technique refused',none(P({technique:'foil'}))&&none(P({technique:''})));
+    s.ok('unknown print size refused',none(P({printSize:'huge'}))&&none(P({printSize:undefined})));
+    s.ok('colours must be positive whole',none(P({colours:0}))&&none(P({colours:1.5}))&&none(P({colours:'2'})));
+    s.ok('placements must be positive whole',none(P({placements:0}))&&none(P({placements:-1}))&&none(P({placements:1.2})));
+    s.ok('pieces must be positive whole',none(P({pieces:0}))&&none(P({pieces:-5}))&&none(P({pieces:10.5})));
+    const noCell=f('pjcPriceJob',{grid:{rubber:{tee:{1:20,2:40}}}},Object.assign({},TQ,{printSize:'allover'}),'2026-05-01');
+    s.ok('missing garment/tier cell: source none, rate null, tier reported',none(noCell)&&noCell.tier===4);
+    s.ok('garment row without the tier and no default: none',none(f('pjcPriceJob',{grid:{rubber:{tee:{1:20}}}},Object.assign({},TQ,{garment:'hoodie'}),'2026-05-01')));
+    s.ok('no grid, no card, no query: none',none(f('pjcPriceJob',{},TQ,'2026-05-01'))&&none(f('pjcPriceJob',null,TQ))&&none(f('pjcPriceJob',TCARD,null)));
+    s.ok('bad day refused',none(P({},TCARD,'05/01/2026'))&&none(P({},TCARD,'2025-12-31')===null?null:f('pjcPriceJob',Object.assign({},TCARD,{validFrom:'2026-06-01'}),TQ,'2026-05-01')));
+    s.ok('bad card numbers refused',none(P({},Object.assign({},TCARD,{roundTo:0})))&&none(P({},Object.assign({},TCARD,{smallLogoMin:30,smallLogoMax:20})))&&none(P({technique:'puff'},Object.assign({},TCARD,{techniqueAdd:{puff:'5'}}))));
+    s.ok('a derived rate is never 0',['rubber','puff','plastisol'].every(t=>[1,2,3,4,5,6].every(n=>P({technique:t,colours:n,printSize:'small'}).rate>0)));
+    // provisional
+    const pv=P({technique:'sublimation'});
+    s.ok('sublimation is provisional with a note; puff and rubber are not',pv.provisional===true&&/Provisional/.test(pv.note)&&pv.rate===45&&P({technique:'puff'}).provisional===undefined&&P({}).provisional===undefined);
+    s.ok('a derived result carries a reason naming the tier',/tier 2/.test(r0.reason));
+  }
+
+  s.section('16. pjcOverrideRate');
+  {
+    const base=f('pjcPriceJob',TCARD,Object.assign({},TQ,{technique:'puff',placements:2}),'2026-05-01');   // 55
+    const O=(n,why,who,card,res)=>f('pjcOverrideRate',res||base,n,why,who,card);
+    const ok=O(60,'Repeat customer contract',OWN,TCARD);
+    s.ok('owner override succeeds: rate 60, from 55, overridden',ok.ok===true&&ok.rate===60&&ok.from===55&&ok.overridden===true&&ok.by==='ammar'&&ok.reason==='Repeat customer contract'&&ok.errors.length===0);
+    s.ok('the override is an added step; earlier steps kept',ok.steps.length===base.steps.length+1&&ok.steps[ok.steps.length-1].label==='Owner override'&&ok.steps[ok.steps.length-1].amount===5&&J(ok.steps.slice(0,-1))===J(base.steps));
+    s.ok('override can lower the rate (-15)',O(40,'Matching quote from last month',OWN).steps.slice(-1)[0].amount===-15);
+    s.ok('non-owner refused',O(60,'Repeat customer contract',{isOwner:false,name:'fz'}).ok===false&&O(60,'Repeat customer contract',{name:'fz'}).ok===false&&O(60,'Repeat customer contract',{isOwner:'true'}).ok===false&&O(60,'Repeat customer contract',null).ok===false);
+    s.ok('refusal reports the old rate unchanged, overridden false',(r=>r.ok===false&&r.overridden===false&&r.rate===55&&r.errors.length===1)(O(60,'Repeat customer contract',{isOwner:false})));
+    s.ok('reason under 8 characters refused (7 refused, 8 ok)',O(60,'1234567',OWN).ok===false&&O(60,'12345678',OWN).ok===true);
+    s.ok('blank, spaces-only and non-string reasons refused',O(60,'',OWN).ok===false&&O(60,'          ',OWN).ok===false&&O(60,undefined,OWN).ok===false&&O(60,12345678,OWN).ok===false);
+    s.ok('new rate must be a positive whole number',O(0,'Repeat customer contract',OWN).ok===false&&O(-5,'Repeat customer contract',OWN).ok===false&&O(60.5,'Repeat customer contract',OWN).ok===false&&O('60','Repeat customer contract',OWN).ok===false&&O(null,'Repeat customer contract',OWN).ok===false);
+    s.ok('over the cap refused when a card with a cap is passed (125 ok, 126 refused)',O(125,'Repeat customer contract',OWN,TCARD).ok===true&&O(126,'Repeat customer contract',OWN,TCARD).ok===false&&/cap/i.test(O(126,'Repeat customer contract',OWN,TCARD).errors[0]));
+    s.ok('no card = no cap known',O(300,'Repeat customer contract',OWN).ok===true);
+    const exc=f('pjcPriceJob',TCARD,Object.assign({},TQ,{article:'ZZ901'}),'2026-05-01');
+    s.ok('exception article may be overridden above the cap',exc.rate===150&&O(160,'Special contract rate',OWN,TCARD,exc).ok===true&&O(160,'Special contract rate',OWN,TCARD,exc).rate===160);
+    const non=f('pjcPriceJob',TCARD,Object.assign({},TQ,{article:'ZZ903'}),'2026-05-01');
+    s.ok('non-exception article stays capped',non.rate===125&&O(150,'Special contract rate',OWN,TCARD,non).ok===false);
+    s.ok('a refused or empty result cannot be overridden',O(60,'Repeat customer contract',OWN,TCARD,{ok:false,rate:null,source:'none'}).ok===false&&O(60,'Repeat customer contract',OWN,TCARD,'nothing').ok===false);
+    const before=J(base);O(70,'Repeat customer contract',OWN,TCARD);
+    s.eq('the result passed in is not mutated',J(base),before);
+  }
+
+  s.section('17. pjcPrintSpecIssues and pjcSpecToPriceQuery');
+  {
+    const SPEC={technique:'puff',garment:'tee',placements:[{where:'chest',widthIn:3,heightIn:3}],colours:2,pantones:['185 C','Black 6 C']};
+    const I=x=>f('pjcPrintSpecIssues',Object.assign({},SPEC,x));
+    const rules=x=>I(x).map(i=>i.rule);
+    s.eq('a good spec has no issues',I({}).length,0);
+    s.ok('no spec',f('pjcPrintSpecIssues',null)[0].rule==='spec.missing');
+    s.ok('missing technique',rules({technique:''}).includes('spec.technique')&&rules({technique:undefined}).includes('spec.technique'));
+    s.ok('no placements',rules({placements:[]}).includes('spec.placements')&&rules({placements:undefined}).includes('spec.placements'));
+    s.ok('colours below 1 or not whole',rules({colours:0}).includes('spec.colours')&&rules({colours:1.5}).includes('spec.colours')&&rules({colours:undefined}).includes('spec.colours'));
+    s.ok('width and height must be positive numbers',rules({placements:[{widthIn:0,heightIn:3}]}).includes('spec.width')&&rules({placements:[{widthIn:3,heightIn:-1}]}).includes('spec.height')&&rules({placements:[{widthIn:'3',heightIn:3}]}).includes('spec.width')&&rules({placements:[{widthIn:3}]}).includes('spec.height')&&rules({placements:[null]}).length===2);
+    s.ok('issue names the placement path',I({placements:[{widthIn:3,heightIn:3},{widthIn:0,heightIn:3}]})[0].path==='placements.1.widthIn');
+    s.ok('more pantones than colours',rules({pantones:['a','b','c']}).includes('spec.pantones')&&!rules({pantones:['a','b']}).includes('spec.pantones')&&!rules({pantones:[]}).length);
+    s.ok('unknown size flagged, known sizes and blank pass',rules({printSize:'huge'}).includes('spec.size')&&I({printSize:'Large'}).length===0&&I({printSize:''}).length===0);
+    const W=w=>f('pjcSpecToPriceQuery',Object.assign({},SPEC,{placements:[{widthIn:w,heightIn:5}]}),150);
+    s.ok('width 3.9 small, 4 normal',W(3.9).printSize==='small'&&W(4).printSize==='normal');
+    s.ok('width 8.9 normal, 9 large',W(8.9).printSize==='normal'&&W(9).printSize==='large');
+    s.ok('width 13.9 large, 14 allover',W(13.9).printSize==='large'&&W(14).printSize==='allover');
+    s.ok('the largest placement decides; placements = count',(q=>q.printSize==='large'&&q.placements===2)(f('pjcSpecToPriceQuery',Object.assign({},SPEC,{placements:[{widthIn:3,heightIn:3},{widthIn:10,heightIn:4}]}),150)));
+    s.ok('explicit printSize wins over the widths',f('pjcSpecToPriceQuery',Object.assign({},SPEC,{printSize:'allover'}),150).printSize==='allover');
+    const q=f('pjcSpecToPriceQuery',SPEC,150);
+    s.ok('query carries technique, garment, colours, pieces',q.technique==='puff'&&q.garment==='tee'&&q.colours===2&&q.pieces===150&&q.placements===1);
+    s.ok('the query prices end to end (small, 2 colours, tier 2, puff 45)',f('pjcPriceJob',TCARD,q,'2026-05-01').rate===45);
+    s.eq('no spec gives no query',f('pjcSpecToPriceQuery',null,10),null);
+    const sc=J(SPEC);f('pjcSpecToPriceQuery',SPEC,5);f('pjcPrintSpecIssues',SPEC);
+    s.eq('the spec is not mutated',J(SPEC),sc);
+  }
+
   s.section('purity: inputs are never mutated');
   s.eq('card, job, terms and check unchanged after every call above',J([CARD,JOB,TERMS,CHECK]),frozen);
   {
@@ -549,12 +701,25 @@ module.exports=async function(){
     const pc=J(PCARD);f('pjcRateFor',PCARD,{article:'ZZ903'},'2026-05-01');f('pjcRateForGarment',PCARD,{technique:'puff',garment:'hoodie',tier:1},'2026-05-01');f('pjcRateCardIssues',PCARD);f('pjcSnapshotRate',{rate:5,source:'grid'},125);
     s.eq('the cap card is unchanged by cap calls',J(PCARD),pc);
   }
+  {
+    const tc=J(TCARD),lc=J(LOWCARD),tq=J(TQ);
+    f('pjcPriceJob',TCARD,TQ,'2026-05-01');f('pjcPriceJob',LOWCARD,Object.assign({},TQ,{printSize:'small',colours:1}),'2026-05-01');f('pjcOverrideRate',f('pjcPriceJob',TCARD,TQ),50,'Repeat customer',OWN,TCARD);
+    s.ok('job-price cards and query unchanged',J(TCARD)===tc&&J(LOWCARD)===lc&&J(TQ)===tq);
+  }
 
   s.section('deliberate reverts: each rule, broken once, fails by name');
   {
     const base=checks(c);
     for(const k of Object.keys(base))s.ok('baseline holds: '+k,base[k]===true);
     const REVERTS=[
+      ['tier uses the smaller of size and colour','tier is the larger of size tier and colour tier',"const tier=Math.max(PJC_SIZES[size]","const tier=Math.min(PJC_SIZES[size]"],
+      ['quantity band takes the smallest from','quantity band edges 49/50/299/300/999/1000',"(b===null||x.from>b.from)","(b===null||x.from<b.from)"],
+      ['small-logo clamp dropped','small logo is clamped up to 15 and down to 25',"if(tier!==1||!hasBand)return;","return;"],
+      ['cap dropped from derived rates','the price cap clamps a derived rate',"if(cap!==null&&run>cap){step(","if(false&&cap!==null&&run>cap){step("],
+      ['technique add dropped','technique add is applied',"if(addKey.length&&add[addKey[0]]>0)step(","if(false&&addKey.length&&add[addKey[0]]>0)step("],
+      ['override open to anyone','override needs an owner',"who.isOwner!==true)errors.push","false)errors.push"],
+      ['override reason length 1','override reason needs 8 characters',"reason.trim().length<8","reason.trim().length<1"],
+      ['spec width 4 is small','spec width 4 inches is normal, 3.9 small',"w<4?'small'","w<=4?'small'"],
       ['grid beats article','article rate wins over the grid',"if(code&&_pjcObj(card.articles)){","if(false&&code&&_pjcObj(card.articles)){"],
       ['placement charge dropped','grid adds a placement charge',"base+add*(place-1)","base"],
       ['no rate defaults to 0','no rate is never 0',"const none=function(reason){return{rate:null,","const none=function(reason){return{rate:0,"],

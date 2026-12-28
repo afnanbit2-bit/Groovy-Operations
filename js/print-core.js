@@ -444,5 +444,136 @@ function pjcMarginCheck(rate,cost,minMarginPct){
   return{ok:true,margin:_pjcR1(margin),marginPct:_pjcR1(pct),status:status,reason:reason};
 }
 
+/* ── 15. Price one JOB from the garment and the print (derived rate, with the working shown) ──────────────────────────
+   Article rate on the card wins (same rules as pjcRateFor, cap rules incl.): steps = [that rate]. Otherwise:
+   tier = max(size tier, colour tier); base = the RUBBER grid cell for the garment and tier (card.grid.rubber[garment][tier],
+   else card.grid.rubber.default); then in this order: technique add (card.techniqueAdd, rubber adds 0), extra placements
+   (card.addPlacement each), quantity band (card.qtyBands [{from,pct}], the band with the largest from <= pieces, applied
+   to the running total), small-logo band (tier 1 only: clamp into [card.smallLogoMin, card.smallLogoMax]), round to
+   card.roundTo (default 5), then the price cap. Every change is a step {label,amount,running}. Never 0; no cell = source 'none'.
+   card.provisional = {technique:true} marks a derived result provisional:true with a note. */
+const PJC_SIZES=Object.freeze({small:1,normal:2,large:3,allover:4});
+function _pjcColourTier(c){return c<=1?1:c<=3?2:c<=5?3:4;}
+function _pjcNone(card,errors,reason){
+  return{ok:false,rate:null,source:'none',tier:null,steps:[],capped:false,version:(_pjcObj(card)&&card.version!==undefined)?card.version:null,reason:reason,errors:errors};
+}
+function pjcPriceJob(card,q,day){
+  if(!_pjcObj(card))return _pjcNone(card,['No rate card.'],'No rate card for this printer.');
+  if(!_pjcObj(q))return _pjcNone(card,['Nothing to price.'],'Say which technique, garment, print size, colours, placements and pieces to price.');
+  const ver=card.version!==undefined?card.version:null,code=_pjcCode(q.article);
+  // 1. An article rate wins.
+  const noGrid=Object.assign({},card);delete noGrid.grid;
+  const art=_pjcApplyCap(card,q,_pjcRateForRaw(noGrid,Object.assign({},q,{tier:undefined}),day));
+  if(art.source==='article'){
+    const st=[{label:'Article rate '+code,amount:art.rate,running:art.rate}];
+    const r={ok:true,rate:art.rate,source:'article',tier:null,steps:st,capped:art.capped===true,version:ver,reason:art.reason,errors:[],article:code};
+    if(art.capException)r.capException=true;
+    if(art.overCapArticle)r.overCapArticle=true;
+    return r;
+  }
+  if(/^(The day must|The rate card starts)/.test(art.reason))return _pjcNone(card,[art.reason],art.reason);
+  const note=(/^(Article .*?\. )No /.exec(art.reason)||['',''])[1];
+  // 2. Validate the job.
+  const errors=[],tech=_pjcKey(q.technique),size=_pjcKey(q.printSize),add=_pjcObj(card.techniqueAdd)?card.techniqueAdd:{};
+  const addKey=Object.keys(add).filter(function(k){return _pjcKey(k)===tech;});
+  if(!tech||(tech!=='rubber'&&!addKey.length))errors.push('Unknown technique "'+(q.technique===undefined?'':q.technique)+'".');
+  else if(addKey.length&&!_pjcMoney(add[addKey[0]]))errors.push('The technique add on the card for '+tech+' is not whole rupees.');
+  if(!Object.prototype.hasOwnProperty.call(PJC_SIZES,size))errors.push('Unknown print size "'+(q.printSize===undefined?'':q.printSize)+'".');
+  ['colours','placements','pieces'].forEach(function(f){if(!_pjcInt(q[f])||q[f]<1)errors.push(f+' must be a whole number, 1 or more.');});
+  const roundTo=card.roundTo===undefined?5:card.roundTo;
+  if(!_pjcInt(roundTo)||roundTo<1)errors.push('roundTo on the card must be a whole number, 1 or more.');
+  if(card.addPlacement!==undefined&&!_pjcMoney(card.addPlacement))errors.push('addPlacement on the card is not whole rupees.');
+  if(card.qtyBands!==undefined&&!(Array.isArray(card.qtyBands)&&card.qtyBands.every(function(b){return _pjcObj(b)&&_pjcMoney(b.from)&&_pjcInt(b.pct);})))errors.push('qtyBands on the card must be a list of {from,pct} in whole numbers.');
+  const lo=card.smallLogoMin,hi=card.smallLogoMax,hasBand=lo!==undefined||hi!==undefined;
+  if(hasBand&&!(_pjcInt(lo)&&_pjcInt(hi)&&lo>0&&lo<=hi))errors.push('smallLogoMin and smallLogoMax on the card must be whole rupees, min no more than max.');
+  if(errors.length)return _pjcNone(card,errors,note+errors[0]);
+  // 3. Tier and base.
+  const tier=Math.max(PJC_SIZES[size],_pjcColourTier(q.colours));
+  const rub=_pjcObj(card.grid)&&_pjcObj(card.grid.rubber)?card.grid.rubber:null,gk=_pjcKey(q.garment);
+  let row=null,rowName='';
+  if(rub){
+    const k=Object.keys(rub).filter(function(x){return gk&&_pjcKey(x)===gk&&_pjcKey(x)!=='default';});
+    if(k.length&&_pjcObj(rub[k[0]])&&_pjcMoney(rub[k[0]][tier])&&rub[k[0]][tier]>0){row=rub[k[0]];rowName=gk;}
+    else if(_pjcObj(rub.default)){row=rub.default;rowName='default';}
+  }
+  const base=row?row[tier]:null;
+  if(!_pjcMoney(base)||base<=0){
+    const why=note+'No rubber grid rate for garment "'+(q.garment===undefined?'':q.garment)+'" at tier '+tier+'.';
+    const r=_pjcNone(card,['No grid cell for this garment and tier.'],why);r.tier=tier;return r;
+  }
+  const steps=[];let run=base;
+  const step=function(label,amount){run+=amount;steps.push({label:label,amount:amount,running:run});};
+  steps.push({label:'Rubber base, '+(rowName==='default'?'default garment':rowName)+', tier '+tier,amount:base,running:base});
+  if(addKey.length&&add[addKey[0]]>0)step(tech+' add',add[addKey[0]]);
+  if(q.placements>1&&card.addPlacement>0)step((q.placements-1)+' extra placement'+(q.placements>2?'s':''),card.addPlacement*(q.placements-1));
+  if(Array.isArray(card.qtyBands)){
+    let b=null;card.qtyBands.forEach(function(x){if(x.from<=q.pieces&&(b===null||x.from>b.from))b=x;});
+    if(b&&b.pct!==0){const a=Math.round(run*b.pct/100);if(a!==0)step('Quantity '+q.pieces+' pieces ('+(b.pct>0?'+':'')+b.pct+'%)',a);}
+  }
+  const clamp=function(label){
+    if(tier!==1||!hasBand)return;
+    if(run<lo)step(label+' (minimum '+lo+')',lo-run);else if(run>hi)step(label+' (maximum '+hi+')',hi-run);
+  };
+  clamp('Small-logo band');
+  const rd=Math.round(run/roundTo)*roundTo;
+  if(rd!==run)step('Rounded to the nearest '+roundTo,rd-run);
+  clamp('Small-logo band after rounding');
+  let capped=false;
+  const cap=_pjcCapOf(card);
+  if(cap!==null&&run>cap){step('Price cap '+cap,cap-run);capped=true;}
+  if(!(run>0))return _pjcNone(card,['The working came to zero or less.'],'The derived rate is not a positive amount.');
+  const r={ok:true,rate:run,source:'derived',tier:tier,steps:steps,capped:capped,version:ver,errors:[],
+    reason:note+'Derived: '+tech+', '+q.printSize+' print, '+q.colours+' colour'+(q.colours>1?'s':'')+' = tier '+tier+'; '+steps.length+' step'+(steps.length>1?'s':'')+'.'};
+  if(q.article)r.article=code;
+  if(_pjcObj(card.provisional)&&card.provisional[tech]===true){r.provisional=true;r.note='Provisional: the '+tech+' rates are estimates until confirmed.';}
+  return r;
+}
+
+/* ── 16. Owner override: a written reason, still under the cap unless the article is an exception ─────────────────── */
+function pjcOverrideRate(result,newRate,reason,who,card){
+  const errors=[];
+  if(!_pjcObj(result)||result.ok!==true||!_pjcInt(result.rate)||result.rate<=0)errors.push('There is no priced result to override.');
+  if(!_pjcObj(who)||who.isOwner!==true)errors.push('Only an owner can override a rate.');
+  if(typeof reason!=='string'||reason.trim().length<8)errors.push('Give a reason of at least 8 characters.');
+  if(!_pjcInt(newRate)||newRate<=0)errors.push('The new rate must be a whole number of rupees, 1 or more.');
+  if(!errors.length){
+    const cap=_pjcCapOf(card);
+    if(cap!==null&&newRate>cap&&!_pjcHasException(card,_pjcCode(result.article)))errors.push('Rs '+newRate+' is over the price cap of Rs '+cap+' and this article is not an exception.');
+  }
+  if(errors.length)return{ok:false,rate:_pjcObj(result)&&_pjcInt(result.rate)?result.rate:null,overridden:false,errors:errors};
+  const cap=_pjcCapOf(card);
+  const out={ok:true,rate:newRate,overridden:true,from:result.rate,reason:reason.trim(),by:String(who.name||who.id||''),
+    steps:(Array.isArray(result.steps)?result.steps.slice():[]).concat([{label:'Owner override',amount:newRate-result.rate,running:newRate}]),errors:[]};
+  if(cap!==null&&newRate>cap)out.capException=true;
+  return out;
+}
+
+/* ── 17. The print spec lives on the product (no prices); this checks it and turns it into a price query ─────────── */
+function pjcPrintSpecIssues(spec){
+  const out=[],add=function(rule,path,message){out.push({rule:rule,path:path,message:message});};
+  if(!_pjcObj(spec)){add('spec.missing','spec','There is no print spec.');return out;}
+  if(!_pjcKey(spec.technique))add('spec.technique','technique','Choose a technique.');
+  if(spec.printSize!==undefined&&spec.printSize!==null&&spec.printSize!==''&&!Object.prototype.hasOwnProperty.call(PJC_SIZES,_pjcKey(spec.printSize)))add('spec.size','printSize','Print size must be small, normal, large or allover.');
+  if(!Array.isArray(spec.placements)||!spec.placements.length)add('spec.placements','placements','Add at least one placement.');
+  else spec.placements.forEach(function(p,i){
+    const w=_pjcObj(p)?p.widthIn:undefined,h=_pjcObj(p)?p.heightIn:undefined;
+    if(!(typeof w==='number'&&isFinite(w)&&w>0))add('spec.width','placements.'+i+'.widthIn','Placement '+(i+1)+': width must be a number above 0.');
+    if(!(typeof h==='number'&&isFinite(h)&&h>0))add('spec.height','placements.'+i+'.heightIn','Placement '+(i+1)+': height must be a number above 0.');
+  });
+  if(!_pjcInt(spec.colours)||spec.colours<1)add('spec.colours','colours','Colours must be a whole number, 1 or more.');
+  else if(Array.isArray(spec.pantones)&&spec.pantones.length>spec.colours)add('spec.pantones','pantones','More Pantone references ('+spec.pantones.length+') than colours ('+spec.colours+').');
+  return out;
+}
+function pjcSpecToPriceQuery(spec,pieces){
+  if(!_pjcObj(spec))return null;
+  const pl=Array.isArray(spec.placements)?spec.placements:[];
+  let size=_pjcKey(spec.printSize);
+  if(!size||!Object.prototype.hasOwnProperty.call(PJC_SIZES,size)){
+    let w=0;pl.forEach(function(p){if(_pjcObj(p)&&typeof p.widthIn==='number'&&p.widthIn>w)w=p.widthIn;});
+    size=w<4?'small':w<9?'normal':w<14?'large':'allover';
+  }
+  return{technique:spec.technique,garment:spec.garment,printSize:size,colours:spec.colours,placements:pl.length,pieces:pieces};
+}
+
 if(typeof module!=='undefined'&&module.exports)module.exports={pjcRateFor,pjcRateForGarment,pjcSnapshotRate,pjcCostPerPiece,pjcMarginCheck,pjcMissingCostInputs,pjcExpected,pjcLedger,pjcJobStatus,pjcClaimsFromCheck,pjcMissingClaim,
-  pjcClaimWindowOpen,pjcBill,pjcRateCardIssues,PJC_TIERS,PJC_STATES,PJC_STATUSES,PJC_NETTED};
+  pjcClaimWindowOpen,pjcBill,pjcRateCardIssues,pjcPriceJob,pjcOverrideRate,pjcPrintSpecIssues,pjcSpecToPriceQuery,PJC_SIZES,PJC_TIERS,PJC_STATES,PJC_STATUSES,PJC_NETTED};
