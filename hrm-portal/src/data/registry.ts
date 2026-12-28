@@ -347,6 +347,17 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     fields: identity(['items', 'updatedAt', 'updatedBy']),
     staffSet: true,
   },
+  // hrm_public/org: leads {department: employeeId} and seats [{id,title,department,reportsTo,office,state}] are the edited source (ids and titles only); `nodes` is the derived worker copy (logic/hierarchy.ts buildOrgCopy:
+  // id, name, title, department, reportsTo, office, lead; no pay, grade, CNIC or phone). Written only by stores/org.ts (owner or manager session). Today the existing hrm_public rule applies (read signedIn, write owner or manager);
+  // owner-only write plus a shape check is a later, separate rules change (rules-for-org-tree.md).
+  'Public Org': {
+    doctype: 'Public Org',
+    collection: 'hrm_public',
+    scope: 'all',
+    own: null,
+    fields: identity(['nodes', 'leads', 'seats', 'updatedAt', 'updatedBy']),
+    staffSet: true,
+  },
   // Phase 3 (all four: owner/manager read only; the portal writes them exactly as the main app does, behind the write flags in config/flags.ts).
   // attendance_corrections/{empId}_{date}: js/hrm-corrections.js. Rules: read isOM, create/update afnan/ammar/mustafa, never delete.
   'Attendance Correction': {
@@ -456,9 +467,9 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     collection: 'employees',
     scope: 'own',
     own: { kind: 'docId', fallbackField: 'username' },
-    fields: identity(['id', 'name', 'username', 'designation', 'department', 'basicSalary', 'joinDate', 'k40UserId', 'shiftStart', 'shiftEnd', 'phone', 'cnic', 'bankAccount', 'status', 'address', 'notes', 'updatedAt', 'createdBy', 'createdAt', 'payCycle', 'payType', 'onPayroll', 'paygrade', 'paygradeBasis', 'paygradeFrom', 'paygradeSetAt', 'paygradeSetBy', 'loanMonthlyDeduction', 'purchasingDeduction', 'advanceBalance', 'loanBalance', 'advanceClears', 'reportsTo', 'deactivatedReason', 'deactivatedAt', 'exitDate', 'cutMasterAlias', 'dateOfBirth', 'referenceIncome', 'referenceIncomeBasis', 'referenceIncomeWeeks', 'referenceIncomeFromSlips', 'referenceIncomeSetAt', 'referenceIncomeSetBy', 'referenceIncomeNote']),
+    fields: identity(['id', 'name', 'username', 'designation', 'department', 'basicSalary', 'joinDate', 'k40UserId', 'shiftStart', 'shiftEnd', 'phone', 'cnic', 'bankAccount', 'status', 'address', 'notes', 'updatedAt', 'createdBy', 'createdAt', 'payCycle', 'payType', 'onPayroll', 'paygrade', 'paygradeBasis', 'paygradeFrom', 'paygradeSetAt', 'paygradeSetBy', 'loanMonthlyDeduction', 'purchasingDeduction', 'advanceBalance', 'loanBalance', 'advanceClears', 'reportsTo', 'office', 'deactivatedReason', 'deactivatedAt', 'exitDate', 'cutMasterAlias', 'dateOfBirth', 'referenceIncome', 'referenceIncomeBasis', 'referenceIncomeWeeks', 'referenceIncomeFromSlips', 'referenceIncomeSetAt', 'referenceIncomeSetBy', 'referenceIncomeNote']),
     staffAdd: true,
-    staffUpdate: ['name', 'username', 'designation', 'department', 'basicSalary', 'joinDate', 'k40UserId', 'shiftStart', 'shiftEnd', 'phone', 'cnic', 'bankAccount', 'status', 'address', 'notes', 'updatedAt', 'payCycle', 'payType', 'onPayroll', 'paygrade', 'paygradeBasis', 'paygradeFrom', 'paygradeSetAt', 'paygradeSetBy', 'loanMonthlyDeduction', 'advanceBalance', 'advanceClears', 'deactivatedReason', 'deactivatedAt', 'exitDate', 'cutMasterAlias', 'dateOfBirth'],
+    staffUpdate: ['name', 'username', 'designation', 'department', 'basicSalary', 'joinDate', 'k40UserId', 'shiftStart', 'shiftEnd', 'phone', 'cnic', 'bankAccount', 'status', 'address', 'notes', 'updatedAt', 'payCycle', 'payType', 'onPayroll', 'paygrade', 'paygradeBasis', 'paygradeFrom', 'paygradeSetAt', 'paygradeSetBy', 'loanMonthlyDeduction', 'advanceBalance', 'advanceClears', 'deactivatedReason', 'deactivatedAt', 'exitDate', 'cutMasterAlias', 'dateOfBirth', 'reportsTo', 'office'],
     staffTx: true,
   },
   // increment_logs: read only here (a salary increment is recorded in the main app; rules: read isOM, write owners).

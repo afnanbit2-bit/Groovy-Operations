@@ -98,6 +98,7 @@ window.poPrintFlow2Extras = function (po) {
 window.poPrintButtonHTML = function (po, cancelled) {
   const k = _poPrintEsc(po.fbKey);
   const gate = window.poPrintGate(po);
+  if (!gate.ok && typeof ponOwns === 'function' && ponOwns(po)) return '';   // a PO of New PO has its own sheet until it is live (ponButtons)
   if (!gate.ok) return '<span class="pofl-gated" data-print-gate="1"><button class="btn-pdf" id="po-print-btn" disabled aria-disabled="true">⬇ Print PO</button><span class="pofl-why">' + _poPrintEsc(gate.reason) + '</span></span>';
   if (cancelled) return '<button class="btn-pdf" onclick="window.generatePOPdf(\'' + k + '\')">⬇ PDF</button>';
   if (poPrintCutRecorded(po)) {

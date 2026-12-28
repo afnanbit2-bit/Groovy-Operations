@@ -77,23 +77,8 @@ function _phclPaintBody(body,page,ctx){
 }
 
 // A direct navigation out of the hosted page (e.g. a PO row -> openPODetail, which skips showPage) must release the takeover.
-function _phclWire(wrap,body,page,ctx){
-  wrap.addEventListener('click',function(ev){
-    // The registry's own Orders / Cutting tab buttons rewrite #main-content, which would wipe the Production Ops canvas:
-    // repaint inside this panel instead.
-    try{
-      const t=ev&&ev.target&&ev.target.closest?ev.target.closest('button[onclick*="switchPoRegTab"]'):null;
-      if(t&&page===PHCL_PAGES.registry){
-        const m=/switchPoRegTab\('([a-z]+)'\)/.exec(t.getAttribute('onclick')||'');
-        if(m&&typeof _poRegTab!=='undefined'){
-          _poRegTab=m[1];
-          if(ev.stopPropagation)ev.stopPropagation();
-          if(ev.preventDefault)ev.preventDefault();
-          _phclPaintBody(body,page,ctx);
-          return;
-        }
-      }
-    }catch(e){console.warn('[prod-ops] registry tab switch failed:',e);}
+function _phclWire(wrap){
+  wrap.addEventListener('click',function(){
     setTimeout(function(){
       try{if(typeof currentPage!=='undefined'&&currentPage!=='prod-ops'&&typeof _phTkOnPage==='function')_phTkOnPage();}catch(e){}
     },0);
@@ -117,7 +102,7 @@ function _phclRender(id){
       try{p=page.reload?page.reload():null;}catch(e){p=null;}
       Promise.resolve(p).then(function(){ctx.repaint();},function(){ctx.repaint();});
     });
-    _phclWire(wrap,body,page,ctx);
+    _phclWire(wrap);
     _phclPaintBody(body,page,ctx);
   };
 }
