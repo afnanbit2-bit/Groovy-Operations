@@ -169,7 +169,7 @@ module.exports=async function(){
     ['dashboard','po-registry','gatepass','users','library','fabric-inventory','attendance','hrm-employees','hrm-payroll','hrm-advances','hrm-loans','hrm-policy']
       .forEach(id=>s.eq('QA may now SEE '+id+' (17 Dec 2026)',go(b,id),id));
     ['ma-overview','ma-money','ma-in']
-      .forEach(id=>s.eq('QA is still sent to the Board from '+id+' (the rules refuse it)',go(b,id),'tb-dash'));
+      .forEach(id=>s.eq('QA is no longer sent to the Board from '+id+' (it opens to look, 28 Dec 2026)',go(b,id),id));
 
     const n=loadApp({files:NAV_FILES,currentPage:'tb-dash'});
     n.run('session='+J(QA));
