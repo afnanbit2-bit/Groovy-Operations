@@ -22,6 +22,16 @@ function loadCore(src){
 const CARD={version:3,validFrom:'2026-01-01',addPlacement:10,minJob:500,
   grid:{rubber:{1:30,2:40,3:55,4:70},puff:{1:45,2:60}},
   articles:{ZZ001:{rate:48},ZZ002:{rate:52,validFrom:'2026-03-01',validTo:'2026-06-30'}}};
+// Garment-aware card and in-house cost inputs: all MADE UP.
+const GCARD={version:5,addPlacement:10,garmentAdd:{hoodie:15},
+  grid:{rubber:{tee:{1:30,2:40,3:55,4:70},hoodie:{1:34,2:44,3:60,4:76},default:{1:32,2:42,3:57,4:72}},
+        puff:{tee:{1:45,2:60},default:{1:50,2:65}},foil:{tee:{1:20,2:25}}},
+  articles:{ZZ001:{rate:48}}};
+// Worked example: 2 colours x 1 placement, 100 sq in, ink Rs 1/g at 0.1 g/sq in/colour -> ink 2x1x100x0.1x1 = 20.0
+// screens 2 x 600 / 300 = 4.0; labour 300 / 60 = 5.0; base 29.0; overhead 10% = 2.9; subtotal 31.9;
+// spoilage 5%: 31.9 / 0.95 = 33.5789..., so spoilage part 1.7 and total rounds to 34.
+const CIN={colours:2,placements:1,areaSqIn:100,inkRsPerGram:1,gramsPerSqInPerColour:0.1,screenRs:600,screenLifePieces:300,
+  labourRsPerHour:300,piecesPerHour:60,overheadPct:10,spoilagePct:5};
 const JOB={sent:{S:20,M:40,L:40,XL:20},back:{S:20,M:38,L:40,XL:18},good:{S:20,M:34,L:36,XL:16},
   rework:{M:2,L:2},rejected:{M:2,L:2,XL:2}};
 const TERMS={rejectBasis:'garmentCost',graceDays:7,windowDays:7,reworkFree:true};
@@ -80,6 +90,16 @@ function checks(c){
     'disputed claims are shown but not netted':b.netNow===4240-1200&&b.netIfAllAccepted===2000&&b.claimsNet===1200,
     'a negative net is owed by the printer':f('pjcBill',{sent:{S:1},back:{S:1},good:{S:1}},SNAP,[{id:'x',amount:300,status:'accepted'}],0).owedByPrinter===true,
     'no rate blocks the bill':f('pjcBill',JOB,{rate:null,source:'none'},[],0).blockers.some(x=>x.code==='rate_missing'),
+    'cost worked example':(r=>r.ok===true&&r.ink===20&&r.screen===4&&r.labour===5&&r.overhead===2.9&&r.spoilage===1.7&&r.total===34)(f('pjcCostPerPiece',CIN)),
+    'cost refuses spoilage of 100 or more':f('pjcCostPerPiece',Object.assign({},CIN,{spoilagePct:100})).ok===false,
+    'screens needed is colours x placements':f('pjcCostPerPiece',Object.assign({},CIN,{placements:2})).screen===8,
+    'loss when rate is below cost':f('pjcMarginCheck',30,34).status==='loss',
+    'thin when under the minimum margin':f('pjcMarginCheck',36,34).status==='thin'&&f('pjcMarginCheck',40,34).status==='ok',
+    'garment row selects the rate':f('pjcRateForGarment',GCARD,{technique:'rubber',garment:'hoodie',tier:2},'2026-05-01').rate===44,
+    'garment falls back to default row':f('pjcRateForGarment',GCARD,{technique:'rubber',garment:'trouser',tier:2},'2026-05-01').rate===42,
+    'hoodie add-on on non-rubber only':f('pjcRateForGarment',GCARD,{technique:'puff',garment:'hoodie',tier:1},'2026-05-01').rate===65
+      &&f('pjcRateForGarment',GCARD,{technique:'rubber',garment:'hoodie',tier:1},'2026-05-01').rate===34,
+    'no garment row and no default is none':(r=>r.source==='none'&&r.rate===null)(f('pjcRateForGarment',GCARD,{technique:'foil',garment:'hoodie',tier:1},'2026-05-01')),
     'duplicate article codes are flagged':f('pjcRateCardIssues',{grid:{rubber:{1:5}},articles:{ZZ9:{rate:1},zz9:{rate:2}}}).some(x=>x.rule==='article.dup')
   };
 }
@@ -331,7 +351,110 @@ module.exports=async function(){
     s.ok('no card',iss(null).indexOf('card.missing')>=0);
   }
 
+  s.section('10. pjcRateForGarment (a new function; pjcRateFor is unchanged)');
+  {
+    const g=(q,d)=>f('pjcRateForGarment',GCARD,q,d||'2026-05-01');
+    s.eq('garment row hit: rubber hoodie tier 2',g({technique:'rubber',garment:'hoodie',tier:2}).rate,44);
+    s.eq('garment row hit: rubber tee tier 3',g({technique:'rubber',garment:'tee',tier:3}).rate,55);
+    s.eq('garment is case-insensitive',g({technique:'Rubber',garment:' TEE ',tier:1}).rate,30);
+    s.eq('unknown garment falls back to default row',g({technique:'rubber',garment:'trouser',tier:2}).rate,42);
+    s.ok('default row is named on screen',/default garment/.test(g({technique:'rubber',garment:'trouser',tier:2}).reason));
+    s.eq('no garment given uses the default row',g({technique:'puff',tier:1}).rate,50);
+    s.eq('hoodie add-on applies in a non-rubber technique',g({technique:'puff',garment:'hoodie',tier:1}).rate,65);
+    s.eq('no add-on for a hoodie in rubber',g({technique:'rubber',garment:'hoodie',tier:1}).rate,34);
+    s.eq('no add-on for a tee in puff',g({technique:'puff',garment:'tee',tier:2}).rate,60);
+    s.eq('placements and add-on stack: default 50 + 2 x 10 + 15',g({technique:'puff',garment:'hoodie',tier:1,placements:3}).rate,85);
+    s.eq('article rate still wins',g({article:'zz001',technique:'rubber',garment:'hoodie',tier:2}).source,'article');
+    s.eq('article rate value',g({article:'ZZ001',technique:'rubber',garment:'hoodie',tier:2}).rate,48);
+    s.eq('grid source version carried',g({technique:'rubber',garment:'tee',tier:1}).version,5);
+    for(const [label,q,d] of [
+      ['foil hoodie: no hoodie row, no default',{technique:'foil',garment:'hoodie',tier:1},'2026-05-01'],
+      ['foil tee tier 4 missing',{technique:'foil',garment:'tee',tier:4},'2026-05-01'],
+      ['unknown technique',{technique:'embroidery',garment:'tee',tier:1},'2026-05-01'],
+      ['tier outside 1-4',{technique:'rubber',garment:'tee',tier:5},'2026-05-01'],
+      ['placements 0',{technique:'rubber',garment:'tee',tier:1,placements:0},'2026-05-01'],
+      ['bad day',{technique:'rubber',garment:'tee',tier:1},'01-05-2026'],
+      ['no technique',{garment:'tee',tier:1},'2026-05-01']]){
+      const r=f('pjcRateForGarment',GCARD,q,d);
+      s.ok('none: '+label,r.source==='none'&&r.rate===null&&r.reason.length>5,J(r));
+    }
+    s.eq('no card',f('pjcRateForGarment',null,{technique:'rubber'},'2026-05-01').source,'none');
+    s.eq('a default key is not a garment called "default"',g({technique:'foil',garment:'default',tier:1}).source,'none');
+    s.eq('bad add-on on the card is refused',f('pjcRateForGarment',Object.assign({},GCARD,{garmentAdd:{hoodie:1.5}}),{technique:'puff',garment:'hoodie',tier:1},'2026-05-01').source,'none');
+    s.eq('existing pjcRateFor is unchanged by garment rows',f('pjcRateFor',CARD,{technique:'rubber',tier:2},'2026-05-01').rate,40);
+  }
+
+  s.section('11. pjcCostPerPiece');
+  {
+    const c1=f('pjcCostPerPiece',CIN);
+    s.ok('ok and no errors',c1.ok===true&&c1.errors.length===0,J(c1));
+    s.eq('ink',c1.ink,20);s.eq('screen',c1.screen,4);s.eq('labour',c1.labour,5);s.eq('overhead',c1.overhead,2.9);
+    s.eq('spoilage',c1.spoilage,1.7);s.eq('total rounds to whole rupees only at the end',c1.total,34);
+    const c2=f('pjcCostPerPiece',Object.assign({},CIN,{colours:3,placements:2}));
+    // ink 3x2x100x0.1 = 60; screens 6 x 600/300 = 12; labour 5; base 77; overhead 7.7; sub 84.7; /0.95 = 89.1578... -> 89
+    s.ok('3 colours, 2 placements: ink 60, screen 12, total 89',c2.ink===60&&c2.screen===12&&c2.total===89,J(c2));
+    const z=f('pjcCostPerPiece',Object.assign({},CIN,{inkRsPerGram:0,overheadPct:0,spoilagePct:0}));
+    // base = 0 + 4 + 5 = 9, nothing added on
+    s.ok('zero ink, overhead and spoilage are allowed (not "missing")',z.ok===true&&z.ink===0&&z.total===9,J(z));
+    const refuse=(label,patch,field)=>{
+      const r=f('pjcCostPerPiece',Object.assign({},CIN,patch));
+      s.ok('refused: '+label,r.ok===false&&r.errors.indexOf(field)>=0&&r.total===undefined,J(r));
+    };
+    refuse('0 colours',{colours:0},'colours');refuse('1.5 colours',{colours:1.5},'colours');
+    refuse('0 placements',{placements:0},'placements');refuse('area 0',{areaSqIn:0},'areaSqIn');
+    refuse('negative ink price',{inkRsPerGram:-1},'inkRsPerGram');refuse('negative grams',{gramsPerSqInPerColour:-0.1},'gramsPerSqInPerColour');
+    refuse('negative screen cost',{screenRs:-5},'screenRs');refuse('screen life 0',{screenLifePieces:0},'screenLifePieces');
+    refuse('fractional screen life',{screenLifePieces:10.5},'screenLifePieces');
+    refuse('negative labour',{labourRsPerHour:-1},'labourRsPerHour');refuse('pieces per hour 0',{piecesPerHour:0},'piecesPerHour');
+    refuse('negative overhead',{overheadPct:-1},'overheadPct');refuse('spoilage 100',{spoilagePct:100},'spoilagePct');
+    refuse('negative spoilage',{spoilagePct:-1},'spoilagePct');refuse('NaN ink price',{inkRsPerGram:NaN},'inkRsPerGram');
+    refuse('a string number',{screenRs:'600'},'screenRs');refuse('null labour',{labourRsPerHour:null},'labourRsPerHour');
+    const miss=Object.assign({},CIN);delete miss.screenRs;delete miss.overheadPct;
+    const rm=f('pjcCostPerPiece',miss);
+    s.ok('missing fields are named, never silently 0',rm.ok===false&&J(rm.errors)===J(['screenRs','overheadPct']),J(rm));
+    s.ok('not an object',f('pjcCostPerPiece',null).ok===false&&f('pjcCostPerPiece',[]).errors.length===11);
+  }
+
+  s.section('12. pjcMarginCheck');
+  {
+    s.ok('loss: rate 30 against cost 34',(r=>r.ok&&r.status==='loss'&&r.margin===-4&&/lose Rs 4/.test(r.reason))(f('pjcMarginCheck',30,34)));
+    s.ok('thin: rate 36 against cost 34 (5.6% < 15%)',(r=>r.status==='thin'&&r.margin===2&&r.marginPct===5.6)(f('pjcMarginCheck',36,34)));
+    s.ok('ok: rate 40 against cost 34 (15% exactly is ok)',(r=>r.status==='ok'&&r.margin===6&&r.marginPct===15)(f('pjcMarginCheck',40,34)));
+    s.eq('equal rate and cost is thin, not loss',f('pjcMarginCheck',34,34).status,'thin');
+    s.eq('custom minimum 5% makes 36 ok',f('pjcMarginCheck',36,34,5).status,'ok');
+    s.eq('custom minimum 30% makes 40 thin',f('pjcMarginCheck',40,34,30).status,'thin');
+    s.eq('zero cost is ok',f('pjcMarginCheck',40,0).status,'ok');
+    for(const [label,a] of [['rate 0',[0,34]],['negative rate',[-5,34]],['missing rate',[null,34]],['string rate',['40',34]],['negative cost',[40,-1]],
+      ['missing cost',[40,null]],['NaN cost',[40,NaN]],['minimum 100',[40,34,100]],['negative minimum',[40,34,-1]],['string minimum',[40,34,'15']]]){
+      const r=f('pjcMarginCheck',...a);
+      s.ok('invalid: '+label,r.ok===false&&r.status===undefined,J(r));
+    }
+  }
+
+  s.section('13. pjcMissingCostInputs');
+  {
+    const all=f('pjcMissingCostInputs',{});
+    s.eq('empty object lists all 11 fields',all.length,11);
+    s.ok('every entry has field, a plain label and a scope',all.every(x=>x.field&&x.label.length>5&&(x.scope==='shop'||x.scope==='design')),J(all));
+    s.eq('nothing is missing when complete',f('pjcMissingCostInputs',CIN).length,0);
+    s.eq('null input lists everything',f('pjcMissingCostInputs',null).length,11);
+    const some=f('pjcMissingCostInputs',Object.assign({},CIN,{screenLifePieces:0,inkRsPerGram:undefined,spoilagePct:100}));
+    s.eq('invalid values count as missing, in order',J(some.map(x=>x.field)),J(['inkRsPerGram','screenLifePieces','spoilagePct']));
+    const lab=Object.fromEntries(all.map(x=>[x.field,x.label]));
+    s.ok('plain-English labels for the shop settings',/ink price per gram/.test(lab.inkRsPerGram)&&/ink grams per sq inch per colour/.test(lab.gramsPerSqInPerColour)
+      &&/screen cost/.test(lab.screenRs)&&/screen life in pieces/.test(lab.screenLifePieces)&&/labour cost per hour/.test(lab.labourRsPerHour)
+      &&/pieces per hour/.test(lab.piecesPerHour)&&/overhead %/.test(lab.overheadPct)&&/spoilage %/.test(lab.spoilagePct),J(lab));
+    s.eq('shop scope lists 8 fields',all.filter(x=>x.scope==='shop').length,8);
+    s.eq('zero ink price is not missing',f('pjcMissingCostInputs',Object.assign({},CIN,{inkRsPerGram:0})).length,0);
+  }
+
   s.section('purity: inputs are never mutated');
+  s.eq('card, job, terms and check unchanged after every call above',J([CARD,JOB,TERMS,CHECK]),frozen);
+  {
+    const gc=J(GCARD),ci=J(CIN);
+    f('pjcRateForGarment',GCARD,{technique:'puff',garment:'hoodie',tier:1},'2026-05-01');f('pjcCostPerPiece',CIN);f('pjcMissingCostInputs',CIN);f('pjcMarginCheck',40,34);
+    s.ok('garment card and cost inputs unchanged',J(GCARD)===gc&&J(CIN)===ci);
+  }
   s.eq('card, job, terms and check unchanged after every call above',J([CARD,JOB,TERMS,CHECK]),frozen);
   {
     const jobCopy=J(JOB),cardCopy=J(CARD);
@@ -368,6 +491,12 @@ module.exports=async function(){
       ['failed rework left out of the rejected total','failed rework counts inside the rejected total',"rejectedTotal:rejected+rf","rejectedTotal:rejected","tot.rejectedTotal+=rejected+rf;","tot.rejectedTotal+=rejected;"],
       ['passed plus failed over rework allowed','passed plus failed over rework is refused',"if(rp+rf>rework)errors.push","if(false)errors.push"],
       ['fault override ignored','a fault override raises no claim',"if(l.result==='passed'||fault!=='printer')return;","if(l.result==='passed')return;"],
+      ['spoilage not divided out','cost worked example',"const total=sub/(1-i.spoilagePct/100);","const total=sub;"],
+      ['screens ignore placements','screens needed is colours x placements',"i.colours*i.placements*i.screenRs/i.screenLifePieces","i.colours*i.screenRs/i.screenLifePieces"],
+      ['loss not detected','loss when rate is below cost',"if(rate<cost){status='loss'","if(false){status='loss'"],
+      ['thin never reported','thin when under the minimum margin',"else if(pct<mm){status='thin'","else if(false){status='thin'"],
+      ['garment default row ignored','garment falls back to default row',"else if(_pjcObj(trow.default)){row=trow.default;viaDefault=true;}","else if(false){row=trow.default;viaDefault=true;}"],
+      ['hoodie add-on on rubber too','hoodie add-on on non-rubber only',"_pjcKey(q.technique)!=='rubber'&&_pjcObj(card.garmentAdd)","_pjcObj(card.garmentAdd)"],
       ['duplicate codes not flagged','duplicate article codes are flagged',"if(dup[c])add('article.dup'","if(false)add('article.dup'"]
     ];
     for(const r of REVERTS){

@@ -308,5 +308,91 @@ function pjcRateCardIssues(card){
   return out;
 }
 
-if(typeof module!=='undefined'&&module.exports)module.exports={pjcRateFor,pjcExpected,pjcLedger,pjcJobStatus,pjcClaimsFromCheck,pjcMissingClaim,
+/* ── 10. Garment-aware rate (new function; pjcRateFor is unchanged) ─────────
+   Grid shape here: card.grid[technique][garment] = {1:n,2:n,3:n,4:n}, optional card.grid[technique].default (same shape).
+   q.garment picks the row (case-insensitive). card.garmentAdd = {hoodie:15} adds once per piece for a non-rubber technique.
+   Article rate still wins (same rules as pjcRateFor). No garment row and no default: source 'none', never 0. */
+function pjcRateForGarment(card,q,day){
+  const none=function(reason){return{rate:null,source:'none',version:(_pjcObj(card)&&card.version!==undefined)?card.version:null,reason:reason};};
+  if(!_pjcObj(card))return none('No rate card for this printer.');
+  if(!_pjcObj(q))return none('Say which article, technique, garment and tier to price.');
+  const noGrid=Object.assign({},card);delete noGrid.grid;
+  const art=pjcRateFor(noGrid,q,day);
+  if(art.source==='article')return art;
+  if(/^(The day must|The rate card starts)/.test(art.reason))return art;
+  const note=(/^(Article .*?\. )No /.exec(art.reason)||['',''])[1];
+  const tier=q.tier,place=q.placements===undefined?1:q.placements;
+  if(!_pjcObj(card.grid)||!q.technique)return none(note+'No article rate'+(q.technique?' and no grid on the card.':' and no technique to use the grid.'));
+  if(PJC_TIERS.indexOf(tier)<0)return none(note+'Tier must be 1 to 4 to use the grid.');
+  if(!_pjcInt(place)||place<1)return none(note+'Placements must be a whole number, 1 or more.');
+  const tk=Object.keys(card.grid).filter(function(x){return _pjcKey(x)===_pjcKey(q.technique);});
+  if(!tk.length||!_pjcObj(card.grid[tk[0]]))return none(note+'No grid rate for technique "'+q.technique+'".');
+  const trow=card.grid[tk[0]],g=_pjcKey(q.garment);
+  const gk=g?Object.keys(trow).filter(function(x){return _pjcKey(x)===g&&g!=='default';}):[];
+  let row=null,viaDefault=false;
+  if(gk.length&&_pjcObj(trow[gk[0]]))row=trow[gk[0]];
+  else if(_pjcObj(trow.default)){row=trow.default;viaDefault=true;}
+  if(!row)return none(note+'No grid rate for '+q.technique+(g?' on a '+g:'')+' and no default row.');
+  const base=row[tier];
+  if(!_pjcMoney(base)||base<=0)return none(note+'No grid rate for '+q.technique+(viaDefault?' (default row)':g?' on a '+g:'')+' tier '+tier+'.');
+  const add=card.addPlacement===undefined?0:card.addPlacement;
+  if(!_pjcMoney(add))return none(note+'The extra-placement charge on the card is not a whole rupee amount.');
+  let gadd=0;
+  if(g&&_pjcKey(q.technique)!=='rubber'&&_pjcObj(card.garmentAdd)){
+    const ak=Object.keys(card.garmentAdd).filter(function(x){return _pjcKey(x)===g;});
+    if(ak.length){
+      gadd=card.garmentAdd[ak[0]];
+      if(!_pjcMoney(gadd))return none(note+'The '+g+' add-on on the card is not a whole rupee amount.');
+    }
+  }
+  return{rate:base+add*(place-1)+gadd,source:'grid',version:card.version!==undefined?card.version:null,
+    reason:note+'Grid rate: '+q.technique+' '+(viaDefault?'default garment':g)+' tier '+tier+(place>1?' plus '+(place-1)+' extra placement'+(place>2?'s':''):'')+(gadd?' plus '+g+' add-on':'')+'. No article rate yet.'};
+}
+
+/* ── 11. In-house cost per good piece, margin check, what is still needed ── */
+const _PJC_COST_FIELDS=[
+  {f:'colours',label:'number of colours',scope:'design',ok:function(v){return _pjcInt(v)&&v>=1;}},
+  {f:'placements',label:'number of placements',scope:'design',ok:function(v){return _pjcInt(v)&&v>=1;}},
+  {f:'areaSqIn',label:'print area per placement (square inches)',scope:'design',ok:function(v){return _pjcNum(v)&&v>0;}},
+  {f:'inkRsPerGram',label:'ink price per gram',scope:'shop',ok:function(v){return _pjcNum(v)&&v>=0;}},
+  {f:'gramsPerSqInPerColour',label:'ink grams per sq inch per colour',scope:'shop',ok:function(v){return _pjcNum(v)&&v>=0;}},
+  {f:'screenRs',label:'screen cost (one screen, with emulsion and frame wear)',scope:'shop',ok:function(v){return _pjcNum(v)&&v>=0;}},
+  {f:'screenLifePieces',label:'screen life in pieces',scope:'shop',ok:function(v){return _pjcInt(v)&&v>0;}},
+  {f:'labourRsPerHour',label:'labour cost per hour',scope:'shop',ok:function(v){return _pjcNum(v)&&v>=0;}},
+  {f:'piecesPerHour',label:'pieces per hour',scope:'shop',ok:function(v){return _pjcNum(v)&&v>0;}},
+  {f:'overheadPct',label:'overhead %',scope:'shop',ok:function(v){return _pjcNum(v)&&v>=0;}},
+  {f:'spoilagePct',label:'spoilage % (0 up to under 100)',scope:'shop',ok:function(v){return _pjcNum(v)&&v>=0&&v<100;}}
+];
+function _pjcNum(v){return typeof v==='number'&&isFinite(v);}
+function _pjcR1(x){return Math.round(x*10)/10;}
+
+function pjcMissingCostInputs(inputs){
+  const o=_pjcObj(inputs)?inputs:{};
+  return _PJC_COST_FIELDS.filter(function(d){return !d.ok(o[d.f]);}).map(function(d){return{field:d.f,label:d.label,scope:d.scope};});
+}
+
+function pjcCostPerPiece(inputs){
+  const miss=pjcMissingCostInputs(inputs);
+  if(miss.length)return{ok:false,errors:miss.map(function(m){return m.field;})};
+  const i=inputs;
+  const ink=i.colours*i.placements*i.areaSqIn*i.gramsPerSqInPerColour*i.inkRsPerGram;
+  const screen=i.colours*i.placements*i.screenRs/i.screenLifePieces;
+  const labour=i.labourRsPerHour/i.piecesPerHour;
+  const base=ink+screen+labour,overhead=base*i.overheadPct/100,sub=base+overhead;
+  const total=sub/(1-i.spoilagePct/100);
+  return{ok:true,ink:_pjcR1(ink),screen:_pjcR1(screen),labour:_pjcR1(labour),overhead:_pjcR1(overhead),spoilage:_pjcR1(total-sub),
+    total:Math.round(total),errors:[]};
+}
+
+function pjcMarginCheck(rate,cost,minMarginPct){
+  const mm=(minMarginPct===undefined||minMarginPct===null)?15:minMarginPct;
+  if(!_pjcNum(rate)||rate<=0||!_pjcNum(cost)||cost<0||!_pjcNum(mm)||mm<0||mm>=100)return{ok:false};
+  const margin=rate-cost,pct=margin/rate*100;
+  let status='ok',reason='Margin is '+_pjcR1(pct)+'%, at or above the '+mm+'% minimum.';
+  if(rate<cost){status='loss';reason='The rate is below our cost: we lose Rs '+_pjcR1(cost-rate)+' a piece.';}
+  else if(pct<mm){status='thin';reason='Margin is only '+_pjcR1(pct)+'%, under the '+mm+'% minimum.';}
+  return{ok:true,margin:_pjcR1(margin),marginPct:_pjcR1(pct),status:status,reason:reason};
+}
+
+if(typeof module!=='undefined'&&module.exports)module.exports={pjcRateFor,pjcRateForGarment,pjcCostPerPiece,pjcMarginCheck,pjcMissingCostInputs,pjcExpected,pjcLedger,pjcJobStatus,pjcClaimsFromCheck,pjcMissingClaim,
   pjcClaimWindowOpen,pjcBill,pjcRateCardIssues,PJC_TIERS,PJC_STATES,PJC_STATUSES,PJC_NETTED};
