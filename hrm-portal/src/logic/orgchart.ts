@@ -38,9 +38,22 @@ interface Item {
   kids: Item[]
 }
 
-export function buildOrg(people: PublicPerson[]): OrgLayout {
-  const empty: OrgLayout = { hasHierarchy: false, nodes: [], links: [], width: 0, height: 0, skipped: [] }
-  const byId = new Map<string, PublicPerson>()
+/** The fields a reporting link needs. Anything with these four can be linked: a PublicPerson, an Employee doc, a hierarchy person. */
+export type Linkable = Pick<PublicPerson, 'id' | 'empId' | 'username' | 'reportsTo'>
+export interface ResolvedLinks<T extends Linkable> {
+  byId: Map<string, T>
+  parentOf: Map<string, string>
+  /** `reportsTo` pointed nowhere (or at the person) and was dropped. */
+  dangling: string[]
+  /** Ids whose `reportsTo` closed a loop and was dropped. */
+  looped: string[]
+  /** Any alias (id, empId, username, case-insensitive) to the one person's id, or undefined. */
+  resolve: (r: string) => string | undefined
+}
+
+/** Resolve each person's single parent. Shared with logic/hierarchy.ts so the chart and the validation can never disagree. */
+export function resolveParents<T extends Linkable>(people: readonly T[]): ResolvedLinks<T> {
+  const byId = new Map<string, T>()
   for (const p of people) if (!byId.has(p.id)) byId.set(p.id, p)
   // A `reportsTo` may be an Employee doc id, a uid or a username; all resolve to the one person.
   const alias = new Map<string, string>()
@@ -48,7 +61,8 @@ export function buildOrg(people: PublicPerson[]): OrgLayout {
     for (const a of [p.id, p.empId, p.username.toLowerCase()]) if (a && !alias.has(a)) alias.set(a, p.id)
   }
   const resolve = (r: string) => alias.get(r) ?? alias.get(r.toLowerCase())
-  const skipped: string[] = []
+  const dangling: string[] = []
+  const looped: string[] = []
 
   // Resolve each parent once. A missing parent, a self-parent or a loop is dropped (and reported), never repaired.
   const parentOf = new Map<string, string>()
@@ -57,7 +71,7 @@ export function buildOrg(people: PublicPerson[]): OrgLayout {
     if (!r) continue
     const par = resolve(r)
     if (!par || par === p.id) {
-      skipped.push(p.id)
+      dangling.push(p.id)
       continue
     }
     parentOf.set(p.id, par)
@@ -68,13 +82,20 @@ export function buildOrg(people: PublicPerson[]): OrgLayout {
     while (cur) {
       if (seen.has(cur)) {
         parentOf.delete(id)
-        skipped.push(id)
+        looped.push(id)
         break
       }
       seen.add(cur)
       cur = parentOf.get(cur)
     }
   }
+  return { byId, parentOf, dangling, looped, resolve }
+}
+
+export function buildOrg(people: PublicPerson[]): OrgLayout {
+  const empty: OrgLayout = { hasHierarchy: false, nodes: [], links: [], width: 0, height: 0, skipped: [] }
+  const { byId, parentOf, dangling, looped } = resolveParents(people)
+  const skipped = [...dangling, ...looped]
   if (!parentOf.size) return { ...empty, skipped }
 
   const items = new Map<string, Item>()

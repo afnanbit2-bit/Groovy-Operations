@@ -18,11 +18,16 @@ export interface DeptConfig {
   names: string[]
   shifts: Record<string, ShiftChoice>
   custom: Record<string, CustomShift>
+  /** Additive (hierarchy): department name to its lead's employee id, and the seats list (logic/hierarchy.ts). Carried through every write so a shift edit never drops them. */
+  leads?: Record<string, string>
+  seats?: unknown[]
 }
 export interface DeptDoc {
   names: string[]
   shifts?: Record<string, ShiftChoice>
   custom?: Record<string, CustomShift>
+  leads?: Record<string, string>
+  seats?: unknown[]
   updatedBy: string
   updatedAt: number
 }
@@ -62,8 +67,14 @@ export function mergeDepts(...lists: string[][]): string[] {
 export const namesOf = (d: { names?: unknown } | null | undefined): string[] => (Array.isArray(d?.names) ? d!.names.filter((x): x is string => typeof x === 'string') : [])
 
 /** Without `extra` the document keeps its old shape (names only), so the hiring request form writes exactly what it always did. */
-export const buildDeptDoc = (names: string[], by: string, now: number, extra?: { shifts: Record<string, ShiftChoice>; custom: Record<string, CustomShift> }): DeptDoc =>
-  extra ? { names: mergeDepts(names), shifts: extra.shifts, custom: extra.custom, updatedBy: by, updatedAt: now } : { names: mergeDepts(names), updatedBy: by, updatedAt: now }
+export const buildDeptDoc = (names: string[], by: string, now: number, extra?: { shifts: Record<string, ShiftChoice>; custom: Record<string, CustomShift> }, org?: { leads?: Record<string, string>; seats?: unknown[] }): DeptDoc => ({
+  names: mergeDepts(names),
+  ...(extra ? { shifts: extra.shifts, custom: extra.custom } : {}),
+  ...(org?.leads && Object.keys(org.leads).length ? { leads: org.leads } : {}),
+  ...(org?.seats && org.seats.length ? { seats: org.seats } : {}),
+  updatedBy: by,
+  updatedAt: now,
+})
 
 const isTemplate = (v: unknown): v is TemplateKey => typeof v === 'string' && (TEMPLATE_ORDER as readonly string[]).includes(v)
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -85,7 +96,10 @@ export function configOf(d: unknown): DeptConfig {
   if (isObj(r.custom)) for (const [k, v] of Object.entries(r.custom)) if (isObj(v)) { const c = checkCustom(v as never); if (c.ok) custom[k] = c.custom }
   const shifts: Record<string, ShiftChoice> = {}
   if (isObj(r.shifts)) for (const [k, v] of Object.entries(r.shifts)) if (isTemplate(v) || (v === 'custom' && custom[k])) shifts[k] = v as ShiftChoice
-  return { names, shifts, custom }
+  const leads: Record<string, string> = {}
+  if (isObj(r.leads)) for (const [k, v] of Object.entries(r.leads)) if (typeof v === 'string' && v) leads[k] = v
+  const seats = Array.isArray(r.seats) ? r.seats.filter(isObj) : []
+  return { names, shifts, custom, ...(Object.keys(leads).length ? { leads } : {}), ...(seats.length ? { seats } : {}) }
 }
 
 /** Same name rules as checkNewDept, with the Departments page's wording for a duplicate. */

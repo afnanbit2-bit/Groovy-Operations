@@ -347,6 +347,16 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     fields: identity(['items', 'updatedAt', 'updatedBy']),
     staffSet: true,
   },
+  // hrm_public/org: the worker-readable copy of the company tree (logic/hierarchy.ts buildOrgCopy): name, title, department, lead, parent per person, plus the seats list. No pay, grade, CNIC or phone.
+  // PLANNED: needs the rules text in rules-for-org-tree (read signedIn, write isOwner); nothing writes it until then.
+  'Public Org': {
+    doctype: 'Public Org',
+    collection: 'hrm_public',
+    scope: 'all',
+    own: null,
+    fields: identity(['nodes', 'leads', 'seats', 'updatedAt', 'updatedBy']),
+    staffSet: true,
+  },
   // Phase 3 (all four: owner/manager read only; the portal writes them exactly as the main app does, behind the write flags in config/flags.ts).
   // attendance_corrections/{empId}_{date}: js/hrm-corrections.js. Rules: read isOM, create/update afnan/ammar/mustafa, never delete.
   'Attendance Correction': {
@@ -446,7 +456,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     collection: 'settings',
     scope: 'all',
     own: null,
-    fields: identity(['names', 'shifts', 'custom', 'updatedBy', 'updatedAt']),
+    fields: identity(['names', 'shifts', 'custom', 'leads', 'seats', 'updatedBy', 'updatedAt']),
     staffSet: true,
   },
   // ---- Phase 6: people records and money. Stored names (identity); staff screens only. Writes go through the Phase 6 stores behind their flags (config/flags.ts). ----
@@ -456,9 +466,9 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     collection: 'employees',
     scope: 'own',
     own: { kind: 'docId', fallbackField: 'username' },
-    fields: identity(['id', 'name', 'username', 'designation', 'department', 'basicSalary', 'joinDate', 'k40UserId', 'shiftStart', 'shiftEnd', 'phone', 'cnic', 'bankAccount', 'status', 'address', 'notes', 'updatedAt', 'createdBy', 'createdAt', 'payCycle', 'payType', 'onPayroll', 'paygrade', 'paygradeBasis', 'paygradeFrom', 'paygradeSetAt', 'paygradeSetBy', 'loanMonthlyDeduction', 'purchasingDeduction', 'advanceBalance', 'loanBalance', 'advanceClears', 'reportsTo', 'deactivatedReason', 'deactivatedAt', 'exitDate', 'cutMasterAlias', 'dateOfBirth', 'referenceIncome', 'referenceIncomeBasis', 'referenceIncomeWeeks', 'referenceIncomeFromSlips', 'referenceIncomeSetAt', 'referenceIncomeSetBy', 'referenceIncomeNote']),
+    fields: identity(['id', 'name', 'username', 'designation', 'department', 'basicSalary', 'joinDate', 'k40UserId', 'shiftStart', 'shiftEnd', 'phone', 'cnic', 'bankAccount', 'status', 'address', 'notes', 'updatedAt', 'createdBy', 'createdAt', 'payCycle', 'payType', 'onPayroll', 'paygrade', 'paygradeBasis', 'paygradeFrom', 'paygradeSetAt', 'paygradeSetBy', 'loanMonthlyDeduction', 'purchasingDeduction', 'advanceBalance', 'loanBalance', 'advanceClears', 'reportsTo', 'office', 'deactivatedReason', 'deactivatedAt', 'exitDate', 'cutMasterAlias', 'dateOfBirth', 'referenceIncome', 'referenceIncomeBasis', 'referenceIncomeWeeks', 'referenceIncomeFromSlips', 'referenceIncomeSetAt', 'referenceIncomeSetBy', 'referenceIncomeNote']),
     staffAdd: true,
-    staffUpdate: ['name', 'username', 'designation', 'department', 'basicSalary', 'joinDate', 'k40UserId', 'shiftStart', 'shiftEnd', 'phone', 'cnic', 'bankAccount', 'status', 'address', 'notes', 'updatedAt', 'payCycle', 'payType', 'onPayroll', 'paygrade', 'paygradeBasis', 'paygradeFrom', 'paygradeSetAt', 'paygradeSetBy', 'loanMonthlyDeduction', 'advanceBalance', 'advanceClears', 'deactivatedReason', 'deactivatedAt', 'exitDate', 'cutMasterAlias', 'dateOfBirth'],
+    staffUpdate: ['name', 'username', 'designation', 'department', 'basicSalary', 'joinDate', 'k40UserId', 'shiftStart', 'shiftEnd', 'phone', 'cnic', 'bankAccount', 'status', 'address', 'notes', 'updatedAt', 'payCycle', 'payType', 'onPayroll', 'paygrade', 'paygradeBasis', 'paygradeFrom', 'paygradeSetAt', 'paygradeSetBy', 'loanMonthlyDeduction', 'advanceBalance', 'advanceClears', 'deactivatedReason', 'deactivatedAt', 'exitDate', 'cutMasterAlias', 'dateOfBirth', 'reportsTo', 'office'],
     staffTx: true,
   },
   // increment_logs: read only here (a salary increment is recorded in the main app; rules: read isOM, write owners).
