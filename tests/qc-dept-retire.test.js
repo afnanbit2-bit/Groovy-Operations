@@ -181,6 +181,16 @@ module.exports=async function(){
     s.ok('My Work (a line worker with qc / bundling stages): the flow:2 live PO has NO card, the legacy PO keeps its stage card and button',!/PO-604|PO-605/.test(w)&&/PO-500/.test(w)&&/Mark Bundles/.test(w));
     const k=mw(['cutting'],[PO.prog,PO.draft]);
     s.ok('My Work (Kashif, cutting): the flow:2 in-progress PO is a data-entry card, not a stage-work card',/PO-602/.test(k)&&!/openStageWork/.test(k));
+    // Waqas (stitcher): embellishment jobs at stitching must not hide his PO stitching list
+    const ws=(jobs,pos,stg)=>{const c=mk(Object.assign({},owner,{role:'worker',u:'waqas',stages:stg||['stitching']}),{});c.run('allPOs='+J(pos)+';allPrintingJobs='+J(jobs)+';hrmDataLoaded=true;printingDataLoaded=true;');return c.run('_renderMyWorkInner()');};
+    const stPO=Object.assign({},PO.legacy,{id:'PO-777',fbKey:'PO-777',currentStage:'stitching'});
+    const ej={_id:'j1',poNumber:'PO-888',articleCode:'ART1',articleName:'Emb Tee',totalQty:5,currentStage:'stitching'};
+    const both=ws([ej],[stPO]);
+    s.ok('My Work (Waqas): embellishment stitching job AND PO stitching order both show',/PO-888/.test(both)&&/PO-777/.test(both)&&/Mark Stitched/.test(both),both.slice(0,200));
+    const onlyPO=ws([],[stPO]);
+    s.ok('My Work (Waqas): with no embellishment job at stitching the PO list is unchanged',/PO-777/.test(onlyPO)&&!/PO-888/.test(onlyPO)&&/My Work/.test(onlyPO)&&!/Orders in Stitching/.test(onlyPO));
+    const onlyEmb=ws([ej],[]);
+    s.ok('My Work (Waqas): embellishment job and no PO stitching order shows the job without an empty-queue message',/PO-888/.test(onlyEmb)&&!/No orders in your queue/.test(onlyEmb));
     s.ok('My Work source: the filter is by stage AND by flow:2 not-live',/stages\.includes\(p\.currentStage\)&&!\(p\.flow===2&&!\(typeof poFlow2NotLive==='function'&&poFlow2NotLive\(p\)\)\)/.test(read('js/embellishments.js')));
   }
 

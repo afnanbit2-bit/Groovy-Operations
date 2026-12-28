@@ -4522,13 +4522,15 @@ function _renderMyWorkInner(){
     }
   }
 
-  // Waqas: stitching tasks
+  // Waqas: stitching tasks (embellishment jobs first, then his PO stitching list below)
+  let stitchEmbHTML='';
   if(isStitchWorker()){
     if(!printingDataLoaded){loadPrintingData().then(()=>{const m=document.getElementById('main-content');if(m&&currentPage==='my-work')m.innerHTML=renderMyWork();});}
     const myJobs=allPrintingJobs.filter(j=>j.currentStage==='stitching');
     if(myJobs.length){
-      return`<div class="page-head"><div class="page-title">My Work</div><div class="page-sub">${myJobs.length} stitching task${myJobs.length!==1?'s':''}</div></div>
+      stitchEmbHTML=`<div class="page-head"><div class="page-title">My Work</div><div class="page-sub">${myJobs.length} stitching task${myJobs.length!==1?'s':''}</div></div>
       ${myJobs.map(j=>stitchingWorkerCardHTML(j)).join('')}`;
+      if(!stages.length)return stitchEmbHTML;
     }
   }
 
@@ -4560,7 +4562,8 @@ function _renderMyWorkInner(){
   if(stages.length){
     const myPOs=allPOs.filter(p=>stages.includes(p.currentStage)&&!(p.flow===2&&!(typeof poFlow2NotLive==='function'&&poFlow2NotLive(p))));   // QC Department phase 4: a LIVE new-style PO has no stage work (QC is the department); data entry cards stay
     const stageLabel={cutting:'Enter Cut Data',bundling:'Mark Bundles',stitching:'Mark Stitched',printing:'Mark Complete',washing:'Mark Complete',qc:'Perform QC'};
-    return`<div class="page-head"><div class="page-title">My Work</div><div class="page-sub">${myPOs.length} order${myPOs.length!==1?'s':''} in your queue</div></div>
+    if(stitchEmbHTML&&!myPOs.length)return stitchEmbHTML;
+    return stitchEmbHTML+`<div class="page-head"${stitchEmbHTML?' style="margin-top:16px"':''}><div class="page-title">${stitchEmbHTML?'Orders in Stitching':'My Work'}</div><div class="page-sub">${myPOs.length} order${myPOs.length!==1?'s':''} in your queue</div></div>
     ${myPOs.map(p=>`<div class="work-card">
       <div style="display:flex;gap:14px;align-items:flex-start">
         <div style="width:80px;height:104px;flex-shrink:0;background:var(--soft);border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:pointer" onclick="window.openPODetail('${p.fbKey}')">
