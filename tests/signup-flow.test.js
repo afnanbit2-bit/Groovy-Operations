@@ -124,6 +124,12 @@ async function body(s, restores) {
     s.ok('the list never carries a hash, salt or lookup', !/codeLookup|codeSalt|codeVerify|personKey|ipKey/.test(JSON.stringify(r.body)));
     s.eq('newest first', J(r.body.requests.map(x => x.createdAt).slice(0, 3).every((v, i, a) => i === 0 || a[i - 1] >= v)), 'true');
     s.eq('roles offered', r.body.roles.join(), 'worker,viewer,store,packing,fulfillment');
+    // The HRM portal's Approve dialog offers SIGNUP_ROLES (hrm-portal/src/api/signup.ts): every value must be one the server accepts.
+    const portalSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'hrm-portal', 'src', 'api', 'signup.ts'), 'utf8');
+    const portalRoles = (/export const SIGNUP_ROLES: SignupRole\[\] = \[([^\]]*)\]/.exec(portalSrc) || [, ''])[1].split(',').map(x => x.trim().replace(/'/g, '')).filter(Boolean);
+    s.ok('the portal Approve dialog offers roles', portalRoles.length > 0);
+    s.eq('every role the portal dialog offers is one the server accepts', J(portalRoles.filter(x => !r.body.roles.includes(x))), '[]');
+    s.eq('the portal dialog offers exactly the server roles', portalRoles.join(), r.body.roles.join());
   }
 
   s.section('signup-admin: username-available (advisory pre-check)');
@@ -478,6 +484,32 @@ async function body(s, restores) {
     r = await adm('afnan', { action: 'reject', requestId: rej.id });
     s.eq('admin can reject while OFF', r.code, 200);
     process.env.SIGNUP_ENABLED = '1';
+  }
+
+  s.section('signup-admin: add (HR enters a request for a worker; the portal\'s "Add Sign-up Request")');
+  {
+    const mine = { name: 'Sara Khan', machineId: '7', cnicLast6: '345678', mobile: '0300 1234567' };
+    const before = reqDocs().length;
+    r = await adm('uzaib', Object.assign({ action: 'add' }, mine));
+    s.eq('a worker may not add', J([r.code, reqDocs().length]), J([403, before]));
+    r = await adm('mustafa', Object.assign({ action: 'add' }, mine));
+    s.eq('a manager may not add (owner only, like every action)', r.code, 403);
+    for (const [label, o] of [['name', { name: 'S' }], ['machine id', { machineId: '12a' }], ['cnic', { cnicLast6: '123' }], ['mobile', { mobile: 'abc' }]]) {
+      r = await adm('afnan', Object.assign({ action: 'add' }, mine, o));
+      s.eq('add refused: bad ' + label + ' (400, nothing written)', J([r.code, r.body.ok, reqDocs().length]), J([400, false, before]));
+    }
+    r = await adm('afnan', Object.assign({ action: 'add' }, mine));
+    s.eq('an owner adds: 200 with the request', J([r.code, r.body.ok, r.body.request && r.body.request.status, r.body.request && r.body.request.name]), J([200, true, 'pending', 'Sara Khan']));
+    const added = env.cols.signup_requests[r.body.request.id];
+    s.eq('stored like a public request, mobile normalised, plus addedBy', J([added.status, added.mobile, added.addedBy, !!added.personKey]), J(['pending', '03001234567', 'afnan@groovy.op', true]));
+    s.eq('the match is computed on the server', J(added.flags.matchedEmployeeIds), J(['E1']));
+    s.ok('the reply carries no hash, salt, personKey or typed mobile', !/codeLookup|codeSalt|codeVerify|personKey|ipKey|0300/.test(r.raw));
+    r = await adm('afnan', { action: 'list' });
+    s.ok('the added request shows in the list with its matched employee', r.body.requests.some(x => x.id === added.id || (x.name === 'Sara Khan' && x.matchedEmployees.length > 0)));
+    const cnt = () => reqDocs().filter(d => d.personKey === added.personKey && d.status === 'pending').length;
+    while (cnt() < 3) await adm('afnan', Object.assign({ action: 'add' }, mine));
+    r = await adm('afnan', Object.assign({ action: 'add' }, mine));
+    s.eq('a person with 3 open requests cannot get a 4th (409)', J([r.code, cnt()]), J([409, 3]));
   }
 
 }

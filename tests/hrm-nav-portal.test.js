@@ -6,7 +6,7 @@ const fs=require('fs');
 const harness=require('./harness');
 const {suite}=harness;
 const LS={getItem:()=>null,setItem(){},removeItem(){}};
-const FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/hrm-leave.js','js/hrm-exit.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js'];
+const FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/hrm-leave.js','js/hrm-exit.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js'];
 
 function boot(sess){
   const b=harness.loadApp({files:FILES,globals:{localStorage:LS}});
