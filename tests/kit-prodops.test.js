@@ -261,7 +261,7 @@ module.exports = async function () {
     o['source: each tab asks the flag by its own key (ProdOps:<view>), so one view can be piloted alone'] = /kitEnabled\('ProdOps:'\+\(view\|\|''\)\)/.test(read('js/ph-mod-classic.js')) && /_phkOn\(ctx,view\)/.test(read('js/ph-mod-classic.js')) && /'ProdOps:'\+view\);/.test(read('js/ph-mod-classic.js'));
     o['source: nothing refers to the removed Afloat POs tab (no goTab(afloat), no "Afloat POs" label); the QC buttons go to the QC Department'] = !/goTab\('afloat'\)|Afloat POs/.test(read('ui-kit/src/screens/ProdOps.tsx') + read('js/ph-mod-classic.js'))
       && /openQcDept/.test(read('ui-kit/src/screens/ProdOps.tsx')) && /showPage\('qc-dept'\)/.test(read('js/ph-mod-classic.js')) && /in QC Department/.test(read('ui-kit/src/screens/ProdOps.tsx'));
-    o['source: the screen is registered in the kit entry'] = /ProdOps/.test(read('ui-kit/src/entry.tsx'));
+    o['source: the screen is registered in a kit group'] = /ProdOps/.test(require('fs').readdirSync(path.join(ROOT, 'ui-kit/src/screens')).map(d => { try { return fs.readFileSync(path.join(ROOT, 'ui-kit/src/screens', d, 'register.ts'), 'utf8'); } catch (e) { return ''; } }).join('\n'));
     o['source: the screen has no write call either (read-only view)'] = !/\b(setDoc|updateDoc|addDoc|deleteDoc|fetch)\s*\(/.test(read('ui-kit/src/screens/ProdOps.tsx'));
   }
 

@@ -306,9 +306,9 @@ module.exports = async function () {
     s.eq('...and a clean answer clears the recorded failures', w4.app.run('JSON.stringify([_posOptFailed,_posLoadFailed])'), '[[],[]]'); }
 
   s.section('8 wiring');
-  { const pos = read('js/pos.js'), fab = read('js/fabric.js'), ent = read('ui-kit/src/entry.tsx'), tsx = read('ui-kit/src/screens/FabricInventory.tsx');
+  { const pos = read('js/pos.js'), fab = read('js/fabric.js'), ent = require('fs').readdirSync(path.join(ROOT, 'ui-kit/src/screens')).map(d => { try { return fs.readFileSync(path.join(ROOT, 'ui-kit/src/screens', d, 'register.ts'), 'utf8'); } catch (e) { return ''; } }).join('\n'), tsx = read('ui-kit/src/screens/FabricInventory.tsx');
     s.ok('loadData records the optional reads that failed (and nothing else changed in pos.js)', /_posOptFailed=failed\.filter\(f=>f\.job\.optional\)/.test(pos) && /let _posOptFailed=null/.test(pos));
-    s.ok('the screen is registered in the kit entry', /FabricInventory/.test(ent));
+    s.ok('the screen is registered in a kit group', /FabricInventory/.test(ent));
     s.ok('the three old renderers are kept under new names (no dead code: each is called by its wrapper)', ['_fabStockOldHtml', '_fabReportsOldHtml', '_fabLogOldHtml'].every(n => new RegExp(n + '\\(\\)').test(fab.slice(fab.indexOf('New look')))));
     s.ok('the screen file writes nothing: no setDoc, updateDoc, addDoc, deleteDoc, fetch or firebase in it or in the logic file', !/setDoc|updateDoc|addDoc|deleteDoc|writeBatch|fetch\(|firebase/.test(tsx + read('ui-kit/src/logic/fabric.js')));
     s.ok('no status colour is used for a movement kind (the Log is neutral); status chips only appear for stock level', !/StatusChip/.test(tsx) && /bg-success-soft/.test(tsx) && !/Cleared|Uncleared/.test(tsx));

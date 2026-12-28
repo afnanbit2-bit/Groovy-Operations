@@ -35,7 +35,7 @@ npm run typecheck && npm run lint
   `tests/kit-activity.test.js`. A page that is replaced by the old app's `innerHTML` is unmounted by `kit-mount.js` on the next mount (sweep).
 - **Popups.** Select and menu popups are drawn inside the host (`src/lib/container.tsx`) and kept 64px clear of the old fixed top bar.
 - **Browser test.** `node dev/emulator/first-screens.js` (emulator, fake data, every outside request blocked; see `dev/emulator/README.md`).
-- **Adding a screen:** one file in `src/screens/`, one line in `SCREENS` in `src/entry.tsx`, its own flag. Rules and calculations stay in
+- **Adding a screen:** see `ui-kit/SCREENS.md` (a new file in `src/screens/<group>/` plus one name in that group's `register.ts`; `entry.tsx` is not edited). Rules and calculations stay in
   plain `.js` modules the node test runner can run; React files hold only the view.
 - **Known gaps (for the pilot):** no Geist font file yet (lib builds inline fonts as base64; system stack until it is a separate hashed
   file); no dialog or popover part exists yet: when one is added its Portal must take `container={useKitContainer()}` like select and menu (tests/kit-popups.test.js fails otherwise);

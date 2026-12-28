@@ -243,7 +243,7 @@ module.exports = async function () {
     s.ok('the new block writes nothing (no setDoc, updateDoc, runTransaction, deleteDoc, addDoc, fetch)', !/setDoc|updateDoc|runTransaction|deleteDoc|addDoc|fetch\(/.test(block));
     s.ok('the reports query is unchanged: orderBy date desc, limit 400', /collection\(db,'fulfillment_reports'\),orderBy\('date','desc'\),limit\(400\)/.test(a));
     s.ok('js/parcel-stage.js is not used by the new PostEx view (today\'s status mapping is kept)', !/parcelStage|parcel-stage/.test(block) && !/ParcelStage/.test(fs.readFileSync(path.join(ROOT, 'ui-kit/src/screens/Postex.tsx'), 'utf8')));
-    const e = fs.readFileSync(path.join(ROOT, 'ui-kit/src/entry.tsx'), 'utf8');
-    s.ok('both screens are registered in the kit entry', /CourierReports/.test(e) && /Postex/.test(e)); }
+    const e = require('fs').readdirSync(path.join(ROOT, 'ui-kit/src/screens')).map(d => { try { return fs.readFileSync(path.join(ROOT, 'ui-kit/src/screens', d, 'register.ts'), 'utf8'); } catch (e) { return ''; } }).join('\n');
+    s.ok('both screens are registered in a kit group (screens/*/register.ts)', /CourierReports/.test(e) && /Postex/.test(e)); }
   return s;
 };
