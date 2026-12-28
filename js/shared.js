@@ -1733,10 +1733,9 @@ window.showPage=async function(id){
   // Designer (Saim): the board and the chrome pages, nothing else. Same
   // rewrite-the-id shape as the scopes above.
   if(session&&session.role==='designer'&&!String(id).startsWith('tb-')&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0)id='tb-dash';
-  // QA harness (17 Dec 2026, Ammar approved; widened 28 Dec 2026): it may SEE every page (qaCanLook), so there is no allow-list; only
-  // Master Accounts (ma-*) is closed to it, owner-only by design (the rules refuse it ma_*). A refused page lands on the Board.
+  // QA harness (17 Dec 2026, Ammar approved; widened 28 Dec 2026): it may SEE every page (qaCanLook), so there is no allow-list.
+  // Master Accounts too (Ammar, 28 Dec 2026: the tester must see it), look only; its data needs the ma_* read rules for QA.
   // Bug Tracker and Notes were closed here until their rules took isQaRead(); both open now.
-  if(qaCanLook()&&String(id).startsWith('ma-'))id='tb-dash';
   // CSR Team Lead: CSR_LEAD_PAGES (js/auth.js, which loads after this file —
   // hence typeof; an unparsed auth.js fails CLOSED to the dashboard).
   if(session&&session.role==='csr_lead'&&_CHROME_PAGES.indexOf(id)<0
@@ -1748,6 +1747,7 @@ window.showPage=async function(id){
   // (saved links, bug-tracker rows and notification actions keep working). typeof: fails closed to the standalone page.
   if(typeof qcdAliasTab==='function'){const _qt=qcdAliasTab(id);if(_qt&&qcdAliasPrepare(_qt))id='qc-dept';}
   if(id==='creative-hub')id='boards';
+  if(id==='po-registry'&&typeof prsHome==='function')prsHome();   // the menu opens it at its first screen; a refresh does not
   currentPage=id;
   document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));
   document.getElementById('nav-'+id)?.classList.add('on');

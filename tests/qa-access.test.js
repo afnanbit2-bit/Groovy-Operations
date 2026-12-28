@@ -99,7 +99,7 @@ module.exports=async function(){
     s.ok('payroll is viewable',a.run('_canViewPayroll()')===true&&a.run('_canViewHRMOps()')===true);
     s.ok('but nothing that WRITES opens: processing payroll, approving, policy edit stay named people',a.run('_canProcessPayroll()')!==true&&a.run('_canApproveHRMOps()')!==true&&a.run('_canEditPolicy()')!==true&&a.run('_canApproveAdvances()')!==true&&a.run('_canManageLoans()')!==true&&a.run('_canManagePayslips()')!==true);
     s.ok('a real non-HRM manager still cannot view payroll',(()=>{const c=harness.loadApp({files:NAV});c.run('session={u:"arfat",role:"manager"}');return c.run('_canViewPayroll()')!==true;})());
-    s.ok('and Master Accounts refuses it',a.run('maCanSee()')!==true);
+    s.ok('and Master Accounts opens for it, to look (28 Dec 2026)',a.run('maCanSee()')===true);
   }
 
   s.section('the write guard (js/shared.js _gvInstallQaWriteGuard)');

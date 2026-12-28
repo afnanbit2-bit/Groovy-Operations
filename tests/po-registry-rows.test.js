@@ -28,10 +28,10 @@ function checks(o){
   const a=app(o);
   const dash=a.run('renderDashboard()'),mine=a.run('renderMyWork()');
   return{
-    'the dashboard recent list draws the shared row (3 buttons)':count(dash,/<button type="button" class="por-row"/g)===3&&count(dash,/class="po-row"/g)===0,
-    'All Active Orders draws the shared row (3 buttons)':count(mine,/<button type="button" class="por-row"/g)===3,
+    'the dashboard recent list draws the shared row (3 rows, each opens by a button)':count(dash,/<button type="button" class="por-open"/g)===3&&count(dash,/class="po-row"/g)===0,
+    'All Active Orders draws the shared row (3 rows, each opens by a button)':count(mine,/<button type="button" class="por-open"/g)===3,
     'every picture has alt text':count(dash,/<img /g)===count(dash,/<img [^>]*alt="[^"]+"/g)&&count(dash,/<img /g)===3,
-    'the article code is on the dashboard row':/<span class="por-code">GST001<\/span>/.test(dash)
+    'the article code is on the dashboard row':/<small class="por-code">GST001 · /.test(dash)
   };
 }
 module.exports=async function(){
@@ -45,7 +45,7 @@ module.exports=async function(){
   s.ok('js/embellishments.js is not edited for this (no por call in it)',!/\bpor[A-Z]\w*\(/.test(SRC.emb));
   s.section('a PO of the New PO form');
   {const a=app();a.run(SRC.flow);const row=x=>a.run('porRowForPO('+J(Object.assign({},POS[0],x))+')'),old=row({}),nw={flow:2,sheetVersion:1,jobCopies:{washing:true}};
-    s.ok('Urgent, High and Sample are on its row',/‼ Urgent/.test(row(Object.assign({priority:'urgent'},nw)))&&/▲ High/.test(row(Object.assign({priority:'high'},nw)))&&/>Sample</.test(row(Object.assign({poType:'sample'},nw))));
+    s.ok('Urgent, High and Sample are on its row',/>Urgent</.test(row(Object.assign({priority:'urgent'},nw)))&&/>High</.test(row(Object.assign({priority:'high'},nw)))&&/>Sample</.test(row(Object.assign({poType:'sample'},nw))));
     s.eq('the row of an older PO is the same to the letter, also when it says Urgent',row({priority:'urgent',poType:'sample'}),old);
     const btn=x=>a.run('_poJobCopiesHTML('+J(Object.assign({},POS[0],x))+')'),live={currentStage:'qc',cutAt:5,cutDone:true};
     s.ok('its job copy says Garment dye job; an older one says Washing job',/Garment dye job/.test(btn(nw))&&!/Washing/.test(btn(nw))&&/Washing job/.test(btn({jobCopies:{washing:true}})),btn(nw));
@@ -54,6 +54,6 @@ module.exports=async function(){
   const from="  if(typeof porRowForPO==='function'){try{return porRowForPO(p);}";
   s.ok('the hand-over line is in js/pos.js poRowHTML',SRC.pos.indexOf(from)>0);
   const c=checks({src:{pos:SRC.pos.split(from).join('  if(false){try{return porRowForPO(p);}')}});
-  s.ok('revert "the hand-over removed" fails "the dashboard recent list draws the shared row"',c['the dashboard recent list draws the shared row (3 buttons)']!==true);
+  s.ok('revert "the hand-over removed" fails "the dashboard recent list draws the shared row"',c['the dashboard recent list draws the shared row (3 rows, each opens by a button)']!==true);
   return s;
 };

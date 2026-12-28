@@ -20,11 +20,10 @@ const {loadApp,suite}=require('./harness');
 const ROOT=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 
-/* Pages (or whole families, by prefix) QA may NOT open, each with the reason. Master Accounts is the owner's decision: owner-only by
-   design, the rules refuse QA ma_* and showPage sends QA to the Board. Everything else belongs in qaCanLook(), not here.
+/* Pages (or whole families, by prefix) QA may NOT open, each with the reason. Empty on purpose: Master Accounts was closed until 28 Dec 2026
+   (Ammar: the tester must see it, look only). Everything belongs in qaCanLook(), not here.
    `library` is the Product Library: its own PR owns the gate (js/product-library*.js), so it is not asserted either way here. */
 const CLOSED_ON_PURPOSE={
-  'ma-':'Master Accounts is owner-only BY DESIGN (afnan + ammar; the rules refuse QA ma_*): owner decision, 29 Sept 2026',
   'library':'Product Library: its gate lives in js/product-library.js and is handled in its own PR (not asserted here)'
 };
 const closedReason=id=>{for(const k of Object.keys(CLOSED_ON_PURPOSE))if(id===k||(k.endsWith('-')&&id.startsWith(k)))return CLOSED_ON_PURPOSE[k];return null;};
@@ -50,7 +49,8 @@ const GATE_PROBES={
   'hrm-exits':'hexitCanManage()',
   'po-edit':'_poCanEdit()',
   'notes':'typeof renderNotesPage==="function"',            // no identity gate: it loads the visible notes (notes_pages rule has isQaRead)
-  'boards-all':'typeof renderBoardsGallery==="function"'     // no identity gate: lists the boards QA may read
+  'boards-all':'typeof renderBoardsGallery==="function"',    // no identity gate: lists the boards QA may read
+  'po-detail':'typeof renderDetailPage==="function"'         // no identity gate: it draws the PO opened from the registry (empty without one)
 };
 const CLOSED_TEXT=/not authori[sz]ed|access restricted|is restricted|are restricted|restricted to|owners only|not for your account|module did not load|is for (afnan|owners|the )|for now/i;
 
@@ -117,8 +117,6 @@ module.exports=async function(){
     await tick();
     const text=String(m.innerHTML||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
     if(why){
-      // Master Accounts must STAY closed (owner decision); the library entry is not asserted
-      if(id.startsWith('ma-'))s.ok(id+' stays closed (owner decision: '+why.slice(0,40)+'…)',CLOSED_TEXT.test(text)||text==='');
       continue;
     }
     if(Object.prototype.hasOwnProperty.call(GATE_PROBES,id)){
@@ -185,12 +183,11 @@ module.exports=async function(){
   t('Mustafa still creates a PO',"poCanCreateNow()",true);
 
   /* ── 4. showPage sends QA away from Master Accounts and nothing else ── */
-  s.section('showPage: the only page QA is sent away from is Master Accounts');
+  s.section('showPage: QA is sent away from no page');
   {
     const body=shared.slice(shared.indexOf('window.showPage=async function'),shared.indexOf('function renderPage(id)'));
     const lines=body.split('\n').filter(l=>/qaCanLook\(\)|isQaSession\(\)/.test(l)&&!/^\s*\/\//.test(l));
-    s.ok('exactly one executable QA redirect line',lines.length===1,lines.map(l=>l.trim().slice(0,80)).join(' ;; '));
-    s.ok('and it is the ma- one',lines.length===1&&/startsWith\('ma-'\)/.test(lines[0]));
+    s.ok('no executable QA redirect line',lines.length===0,lines.map(l=>l.trim().slice(0,80)).join(' ;; '));
   }
 
   return s;
