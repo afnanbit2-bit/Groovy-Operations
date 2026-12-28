@@ -91,6 +91,17 @@ account made fresh at each start** (valid shape, belongs to nobody, never writte
   custom-token sign-ins (no email, needs Google's account lookup) are not covered.
 * **Not scheduled:** Netlify's cron entries are not run; call a function by hand.
 
+## The smoke check (`smoke.mjs`)
+
+`npm run testcopy:smoke` (add `--browser` for a real-Chromium sign-in as owner and worker; needs Playwright). Boots everything,
+then checks: it refuses to start next to a live-looking credential or a non-`demo-` project; seed counts in both databases, Auth and
+RTDB; sign-in (and a wrong password refused); one rules deny per database plus the matching allow (an unauthenticated read of a PO
+and of an employee, a worker's write to an employee record in both databases, RTDB read without sign-in); the app page is served in
+emulator mode; functions `signup-status`, `act-as` (owner allowed, worker refused), `hrm-session`, `signup-request`, and a stubbed
+Shopify function. About 20 s, exit 0 / 1 (a check failed) / 2 (could not start), always stops what it started. It needs only
+Node 22, Java and the one-time `npm install` of `firebase-tools` (to the registry through the proxy), so a CI job can run it as
+`node tools/testcopy/smoke.mjs` once someone adds the step (`.github/workflows` is not touched by this work).
+
 ## Honest limits (read these)
 
 * The HRM portal (`/hrm/`, Vue) is a Vite build with the live Firebase config compiled in; this copy does not build it unless

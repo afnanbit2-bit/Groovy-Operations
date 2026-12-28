@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+// tools/testcopy/smoke.mjs: boots the whole test copy and checks it. Exit 0 = all good, 1 = a check failed, 2 = could not start.
+//   node tools/testcopy/smoke.mjs [--browser] [--keep]
+// Checks: refuses to start next to a live credential; seed counts in both databases + auth + rtdb; sign-in (owner, worker);
+// one rules DENY per database and for the realtime database (and an ALLOW, so a deny is not just "everything is closed");
+// functions: signup-status, act-as, hrm-session, and a stub answers "disabled in test copy"; the app page is served in emulator mode.
+// --browser adds a real-Chromium sign-in (needs Playwright; skipped, and said so, when it is not installed).
+// CI-ready: no secrets, no network beyond 127.0.0.1 (plus the one-time install of firebase-tools), nothing outside tools/testcopy/.run.
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { HERE, HOST, PORTS, PROJECT, HRM_DB, TEST_PASSWORD, ownerHdr, fsRest, refuseIfLive, waitForPort } from './lib.mjs';
+import { startTestCopy } from './start.mjs';
+
+const args = new Set(process.argv.slice(2));
+let failed = 0, passed = 0;
+const check = (name, ok, detail) => { if (ok) { passed++; console.log('  ok   ' + name); } else { failed++; console.log('  FAIL ' + name + (detail !== undefined ? '   -> ' + String(typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 240) : '')); } };
+
+const idToken = async email => { const r = await fetch(`http://${HOST}:${PORTS.auth}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=x`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: TEST_PASSWORD, returnSecureToken: true }) }); const j = await r.json(); return j.idToken || null; };
+const list = async (db, col, hdr) => { const r = await fetch(fsRest(db, col) + '?pageSize=500', { headers: hdr }); const j = await r.json(); return { status: r.status, n: (j.documents || []).length }; };
+const FN = n => `http://${HOST}:${PORTS.web}/.netlify/functions/${n}`;
+
+async function main() {
+  console.log('smoke: the guard');
+  const g = spawnSync(process.execPath, [path.join(HERE, 'start.mjs'), '--no-seed'], { env: { PATH: process.env.PATH, FIREBASE_TOKEN: 'not-a-real-token' }, encoding: 'utf8', timeout: 20000 });
+  check('start.mjs refuses to start when a live-looking credential is set (exit 2)', g.status === 2 && /refusing to start/.test(g.stderr || ''), { status: g.status, err: (g.stderr || '').slice(0, 120) });
+  const g2 = spawnSync(process.execPath, [path.join(HERE, 'start.mjs'), '--no-seed'], { env: { PATH: process.env.PATH, GCLOUD_PROJECT: 'groovy-gatepass' }, encoding: 'utf8', timeout: 20000 });
+  check('...and when a project id that is not demo-* is set', g2.status === 2, g2.status);
+  refuseIfLive();
+
+  let h;
+  try { h = await startTestCopy({ quiet: true }); } catch (e) { console.error('smoke: could not start the test copy:', e.message || e); return 2; }
+  try {
+    console.log('smoke: seed');
+    const nPos = await list('(default)', 'pos', ownerHdr), nGp = await list('(default)', 'gatepasses', ownerHdr), nStore = await list('(default)', 'store_items', ownerHdr);
+    const nEmpD = await list('(default)', 'employees', ownerHdr), nEmpH = await list(HRM_DB, 'employees', ownerHdr), nSlipH = await list(HRM_DB, 'payslips', ownerHdr);
+    check('(default): 5 POs, 3 gate passes, 6 store items', nPos.n === 5 && nGp.n === 3 && nStore.n === 6, [nPos, nGp, nStore]);
+    check('10 employees in (default) and in hrm-db, 20 payslips in hrm-db', nEmpD.n === 10 && nEmpH.n === 10 && nSlipH.n === 20, [nEmpD, nEmpH, nSlipH]);
+    const att = await (await fetch(`http://${HOST}:${PORTS.database}/attendance/live.json?ns=${PROJECT}`, { headers: ownerHdr })).json();
+    check('rtdb: 10 people on attendance/live', att && Object.keys(att).length === 10, att && Object.keys(att).length);
+    const owner = await idToken('afnan@groovy.op'), worker = await idToken('abbas@groovy.op');
+    check('auth: afnan (owner) and abbas (worker) sign in with the test password', !!owner && !!worker);
+    const wrong = await fetch(`http://${HOST}:${PORTS.auth}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=x`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'afnan@groovy.op', password: 'wrong-password-123!', returnSecureToken: true }) });
+    check('auth: a wrong password is refused', wrong.status === 400, wrong.status);
+
+    console.log('smoke: rules (one deny per database, and the matching allow)');
+    const bearer = t => ({ Authorization: 'Bearer ' + t });
+    const u1 = await fetch(fsRest('(default)', 'pos/PO-121')), u2 = await fetch(fsRest(HRM_DB, 'employees/emp001'));
+    check('(default): an unauthenticated read of pos/PO-121 is refused (403)', u1.status === 403, u1.status);
+    check('hrm-db: an unauthenticated read of employees/emp001 is refused (403)', u2.status === 403, u2.status);
+    const o1 = await fetch(fsRest('(default)', 'pos/PO-121'), { headers: bearer(owner) }), o2 = await fetch(fsRest(HRM_DB, 'employees/emp001'), { headers: bearer(owner) });
+    check('(default) and hrm-db: the owner reads the same documents (200)', o1.status === 200 && o2.status === 200, [o1.status, o2.status]);
+    const patch = (db, doc, field, tok) => fetch(fsRest(db, doc) + '?updateMask.fieldPaths=' + field, { method: 'PATCH', headers: Object.assign({ 'content-type': 'application/json' }, bearer(tok)), body: JSON.stringify({ fields: { [field]: { stringValue: 'smoke' } } }) });
+    const w1 = await patch('(default)', 'employees/emp001', 'department', worker), w2 = await patch(HRM_DB, 'employees/emp001', 'department', worker);
+    check('(default): a worker may not change an employee record (403)', w1.status === 403, w1.status);
+    check('hrm-db: a worker may not change an employee record (403)', w2.status === 403, w2.status);
+    const r1 = await fetch(`http://${HOST}:${PORTS.database}/attendance/live.json?ns=${PROJECT}`), r2 = await fetch(`http://${HOST}:${PORTS.database}/attendance/live.json?ns=${PROJECT}&auth=${owner}`);
+    check('rtdb: attendance is refused without sign-in and read with it', r1.status === 401 && r2.status === 200, [r1.status, r2.status]);
+
+    console.log('smoke: app and functions');
+    const page = await (await fetch(`http://${HOST}:${PORTS.web}/`)).text();
+    check('the app page is served with the emulator switch on, and the live config untouched in the file', /gv-env','emulator'/.test(page) && /js\/env\.js/.test(page));
+    const ss = await fetch(FN('signup-status')); const ssj = await ss.json();
+    check('function signup-status answers {open:true}', ss.status === 200 && ssj.open === true, ssj);
+    const ao = await fetch(FN('act-as'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'list', idToken: owner }) }); const aoj = await ao.json();
+    check('function act-as (owner, action list) returns the 10 employees', ao.status === 200 && aoj.ok === true && (aoj.employees || []).length === 10, { s: ao.status, n: (aoj.employees || []).length });
+    const aw = await fetch(FN('act-as'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'list', idToken: worker }) });
+    check('function act-as refuses a worker (403)', aw.status === 403, aw.status);
+    const hs = await fetch(FN('hrm-session'), { method: 'POST', headers: bearer(owner) }); const hsj = await hs.json();
+    check('function hrm-session gives the owner a cookie (200, role owner)', hs.status === 200 && hsj.role === 'owner' && /hrm_gate=/.test(hs.headers.get('set-cookie') || ''), { s: hs.status, hsj });
+    const st = await fetch(FN('shopify-catalog-sync')); const stj = await st.json();
+    check('a Shopify function is stubbed: 503 "disabled in test copy"', st.status === 503 && /disabled in test copy/.test(stj.error), stj);
+    const sr = await fetch(FN('signup-request'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Imran Test', machineId: '501', cnicLast6: '000000', mobile: '03000001000' }) });
+    const sreq = await list('(default)', 'signup_requests', ownerHdr);
+    check('function signup-request stores one pending request in the emulator', sr.status === 200 && sreq.n === 1, { s: sr.status, n: sreq.n });
+
+    if (args.has('--browser')) {
+      console.log('smoke: browser');
+      let chromium = null;
+      try { chromium = createRequire(import.meta.url)('playwright').chromium; } catch (_) { try { chromium = createRequire('/opt/node22/lib/node_modules/')('playwright').chromium; } catch (__) { /* none */ } }
+      if (!chromium) console.log('  skip browser sign-in: Playwright is not installed here');
+      else {
+        const b = await chromium.launch();
+        for (const [u, role] of [['afnan', 'owner'], ['abbas', 'worker']]) {
+          const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } }), p = await ctx.newPage();
+          await p.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, r => r.abort());
+          await p.goto(`http://localhost:${PORTS.web}/`);
+          await p.waitForSelector('#l-user', { timeout: 30000 });
+          await p.fill('#l-user', u); await p.fill('#l-pass', TEST_PASSWORD); await p.click('#login-btn');
+          const ok = await p.waitForFunction(() => typeof session !== 'undefined' && session && session.u, null, { timeout: 30000 }).then(() => p.evaluate(() => session.u + '/' + session.role)).catch(() => null);
+          check(`browser: ${u} signs in to the app (${role})`, ok === u + '/' + role, ok);
+          await ctx.close();
+        }
+        await b.close();
+      }
+    }
+  } finally { await h.stop(); }
+  console.log(`\nsmoke: ${passed} passed, ${failed} failed`);
+  return failed ? 1 : 0;
+}
+main().then(c => { setTimeout(() => process.exit(c), 500); }, e => { console.error('smoke crashed:', e); process.exit(2); });
