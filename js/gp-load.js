@@ -167,6 +167,7 @@ function gplPaintStrip(){
   try{el=document.getElementById('gp-fresh');}catch(e){}
   if(!el)return false;
   el.innerHTML=gplStripHtml();
+  try{if(typeof gpPaintUnposted==='function')gpPaintUnposted();}catch(e){}
   _gplTickArm();
   return true;
 }

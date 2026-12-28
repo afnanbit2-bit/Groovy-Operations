@@ -1,5 +1,6 @@
 const admin = require("firebase-admin");
 const status = require("../lib/shopify-order-status.js");
+const fulfil = require("../lib/shopify-fulfil.js");
 const denim = require("../lib/denim-ledger-core.js");
 
 const SHOPIFY_API_VERSION = "2026-04";
@@ -51,7 +52,7 @@ function parseNextUrl(linkHeader) {
 }
 
 // ── Handler ─────────────────────────────────────────────────────
-exports.handler = async function () {
+const handler = async function () {
   const start = Date.now();
   const elapsed = () => Date.now() - start;
 
@@ -139,6 +140,8 @@ exports.handler = async function () {
               currency: order.currency,
               total_price: parseFloat(order.total_price) || 0,
               ...status.orderStatusFields(order),
+              // Support order lookup (Dec 2026): name, tags, exchange_of, courier fulfilments. Additive; never customer details.
+              ...fulfil.orderFulfilFields(order),
               fulfillment_status: order.fulfillment_status || null,
               // Codes used on the order, upper-cased — read by the Marketing
               // redemption rollup (marketing-code-rollup.js) with an
@@ -231,3 +234,6 @@ exports.handler = async function () {
     };
   }
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

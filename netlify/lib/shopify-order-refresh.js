@@ -25,6 +25,7 @@
 "use strict";
 const admin = require("firebase-admin");
 const status = require("./shopify-order-status.js");
+const fulfil = require("./shopify-fulfil.js");
 
 const SHOPIFY_API_VERSION = "2026-04";
 const PAGE_SIZE = 100;
@@ -143,6 +144,14 @@ async function refreshOrders(opts) {
             writer.update(db.collection("shopify_orders").doc(String(o.id)), Object.assign(d, { status_synced_at: TS }));
             c.orders_changed++;
           }
+          // Support order lookup (Dec 2026): name, tags, exchange_of and the courier fulfilments, additive and diffed with the
+          // empty-is-missing rule so an order with nothing to say is never rewritten.
+          const prevData = oSnapById.get(String(o.id)).data();
+          const fd = fulfil.diffFulfil(prevData, fulfil.orderFulfilFields(o, prevData && prevData.fulfillments));
+          if (Object.keys(fd).length) {
+            writer.update(db.collection("shopify_orders").doc(String(o.id)), Object.assign(fd, { fulfil_synced_at: TS }));
+            c.fulfil_changed = (c.fulfil_changed || 0) + 1;
+          }
           const byLine = status.refundsByLine(o);
           for (const li of o.line_items || []) {
             const id = `${o.id}_${li.id}`;
@@ -166,6 +175,13 @@ async function refreshOrders(opts) {
     if (url) {
       await save(Object.assign({ status: "partial", resume_url: url, last_status: "partial", stopped_because: stoppedBecause, last_error: null }, c));
     } else {
+      // Open-order pass: the parcels of orders still on their way are re-read every run, whether or not Shopify bumped the
+      // order's updated_at (a courier event may not). Read-only against Shopify; a failure here never fails the status refresh.
+      if (mode === "scheduled" && opts.openPass !== false) {
+        try {
+          c.open_pass = await fulfil.refreshOpenFulfilments({ db, token, store, apiVersion: SHOPIFY_API_VERSION, fetchFn, ts: TS, leftMs: left });
+        } catch (e) { c.open_pass_error = String(e && e.message || e).slice(0, 200); }
+      }
       await save(Object.assign({
         status: "complete", last_status: "success", last_error: null, stopped_because: null,
         last_complete_at: runStarted, last_success_at: TS,

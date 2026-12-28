@@ -69,7 +69,7 @@ module.exports=async function(){
   s.section('QA sees every page; its writes are refused');
   {
     const J2=v=>JSON.stringify(v);
-    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/marketing.js','js/patterns.js','js/theboard.js','js/hrm-leave.js','js/hrm-exit.js','js/master-accounts.js'];
+    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/marketing.js','js/theboard.js','js/hrm-leave.js','js/hrm-exit.js','js/master-accounts.js'];
     const a=harness.loadApp({files:NAV,currentPage:'tb-dash'});
     const def=a.run("USER_DEFS.find(x=>x.u==='claude')");
     s.eq('USER_DEFS keeps role qa (the rules and the Board key off it)',def.role,'qa');

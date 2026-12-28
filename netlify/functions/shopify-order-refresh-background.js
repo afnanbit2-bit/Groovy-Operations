@@ -8,7 +8,7 @@
 "use strict";
 const lib = require("../lib/shopify-order-refresh.js");
 
-exports.handler = async function () {
+const handler = async function () {
   const missing = lib.REQUIRED_ENV.filter((k) => !process.env[k]);
   if (missing.length) return { statusCode: 500, body: JSON.stringify({ error: `Missing env vars: ${missing.join(", ")}` }) };
   try {
@@ -27,3 +27,6 @@ exports.handler = async function () {
     return { statusCode: 500, body: JSON.stringify({ error: err.message }) };
   }
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

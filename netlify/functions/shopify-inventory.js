@@ -1,6 +1,6 @@
 const SHOPIFY_API_VERSION = "2026-04";
 
-exports.handler = async function () {
+const handler = async function () {
   const clientId = process.env.SHOPIFY_CLIENT_ID;
   const clientSecret = process.env.SHOPIFY_CLIENT_SECRET;
   const store = process.env.SHOPIFY_STORE_DOMAIN;
@@ -78,3 +78,6 @@ exports.handler = async function () {
     };
   }
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

@@ -202,6 +202,12 @@ const docsIn=(a,col)=>a.fs.keys(col+'/');
 module.exports=async function(){
   const s=suite('number-burn');
 
+  s.section('Fabric In — a roll of 0 or less is refused');
+  for(const w of ['-15','0','']){
+    const a=fabApp(),q=a.ctx.document.querySelectorAll;a.ctx.document.querySelectorAll=sel=>{const r=q(sel);if(r[1]&&!r[1]._x)r[1]=Object.assign({_x:1},{querySelector:s2=>s2==='.fab-roll-weight'?{value:w}:s2==='.fab-roll-gsm'?{value:'220'}:{checked:false}});return r;};
+    const before=snap(a);await fabGo(a);s.ok('weight "'+w+'": nothing saved',snap(a)===before&&/above 0/.test(lastToast(a)),lastToast(a));
+  }
+
   /* ═══ 1 — GOLDEN: the documents a good run writes did not change ═══════ */
   s.section('1 — golden: a good run writes byte-for-byte what the old code wrote');
   {

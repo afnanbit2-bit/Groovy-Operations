@@ -307,7 +307,7 @@ async function preview(url, deps) {
   return meta;
 }
 
-exports.handler = async function (event) {
+const handler = async function (event) {
   if (event.httpMethod !== "POST") return json(405, { error: "POST only" });
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) return json(500, { error: "Missing env var: FIREBASE_SERVICE_ACCOUNT" });
   let body;
@@ -335,3 +335,6 @@ Object.assign(exports, {
   isBlockedIp, assertSafeUrl, decodeEntities, metaContent, safeImageUrl, extract, fetchHtml,
   MAX_BYTES, MAX_REDIRECTS, BLOCKED, oembedEndpoint, fromOembed, preview,
 });
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

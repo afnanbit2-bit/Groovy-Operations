@@ -484,7 +484,7 @@ function getDb() {
 
 // Scheduled entry. Netlify ignores a background function's return value; the
 // result is shopify_rollup_meta/status.
-exports.handler = async function (event) {
+const handler = async function (event) {
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) { console.error('[article-rollup] FIREBASE_SERVICE_ACCOUNT missing'); return { statusCode: 500, body: '{"error":"not configured"}' }; }
   const mode = event && event.mode === 'full' ? 'full' : 'nightly';
   const report = await runRollup({ db: getDb(), nowMs: Date.now(), mode, triggeredBy: (event && event.triggeredBy) || 'schedule' });
@@ -501,3 +501,6 @@ exports.sizeFor = sizeFor;
 exports.effectiveDay = effectiveDay;
 exports.ROLLUP_VERSION = ROLLUP_VERSION;
 exports.COL = COL;
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

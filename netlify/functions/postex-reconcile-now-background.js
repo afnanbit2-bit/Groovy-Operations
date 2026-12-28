@@ -17,7 +17,7 @@ const OWNER_EMAILS = ["afnan@groovy.op", "ammar@groovy.op"];
 const json = (statusCode, obj) => ({ statusCode, headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-exports.handler = async function (event) {
+const handler = async function (event) {
   if (event && event.httpMethod && event.httpMethod !== "POST") return json(405, { error: "POST only" });
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) return json(500, { error: "Missing FIREBASE_SERVICE_ACCOUNT" });
   let body;
@@ -48,3 +48,6 @@ exports.handler = async function (event) {
 };
 
 exports.OWNER_EMAILS = OWNER_EMAILS;
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

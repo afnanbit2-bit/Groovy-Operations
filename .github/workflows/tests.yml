@@ -113,3 +113,5 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # Needs the esbuild installed above; in the jobs without it the suite only checks the netlify.toml order.
+      - run: node ../tests/run.js site-minify

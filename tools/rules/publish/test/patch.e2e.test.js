@@ -38,7 +38,7 @@ const FUTURE = new Date(Date.now() + 3600e3).toISOString().replace(/\.\d+Z$/, 'Z
 /* One run of publish.js. `m` = a started mock, or null for a run that must work with no Google access at all. */
 async function tool(name, env, m) {
   const out = path.join(tmp, (++seq) + '-' + name.replace(/\W+/g, '_'));
-  const base = { PATH: process.env.PATH, OUT_DIR: out, MODE: 'publish', WHO: "Afnan's Claude", WHAT: 'v2 self test', MAX_NODES: '999999' };
+  const base = { PATH: process.env.PATH, OUT_DIR: out, MODE: 'publish', WHO: "Afnan's Claude", WHAT: 'v2 self test', MAX_NODES: '999999', MAX_COMPILED: '999999' };
   const net = m ? { FIREBASE_RULES_SA_KEY: KEY, RULES_API_BASE: m.base, GOOGLE_TOKEN_URL: m.base + '/token' } : { RULES_API_BASE: 'http://127.0.0.1:9', GOOGLE_TOKEN_URL: 'http://127.0.0.1:9/token' };
   const r = await new Promise(res => { const c = cp.spawn(process.execPath, [path.join(HERE, 'publish.js')], { env: Object.assign(base, net, env) }); let o = ''; c.stdout.on('data', d => { o += d; }); c.stderr.on('data', d => { o += d; }); c.on('close', code => res({ code, out: o })); });
   let result = null; try { result = JSON.parse(fs.readFileSync(path.join(out, 'result.json'), 'utf8')); } catch (x) { /* asserted by the case */ }
@@ -130,11 +130,11 @@ async function release(liveText, pv, patch, env, behaviour, check) {
 
   // ── transform: the diet, proven on the spot ──
   await scenario('TRANSFORM diet: preview with proof, live moves, release re-proves on the new live and publishes', async () => {
-    const pv = await preview(liveA, DIET, { MAX_NODES: '19500', WHAT: 'rules diet' });
+    const pv = await preview(liveA, DIET, { MAX_NODES: '19300', WHAT: 'rules diet' });
     const dA = P.apply(liveA, DIET).text, dB = P.apply(liveB, DIET).text;
     eq(pv.code, 0, pv.out); eq(pv.result.candidate.md5, L.md5(dA)); eq(pv.result.patch.equivalence.mismatches, 0); ok(pv.result.candidate.nodes < pv.result.live.nodes * 0.9, 'more than 10% of the nodes saved');
     ok(/equivalence proof \| \d+ match paths \/ \d+ allows identical after full inlining, 0 mismatches/.test(pv.summary)); ok(/more changed lines/.test(pv.summary), 'a long diff is cut in the summary');
-    await release(liveB, pv, DIET, { MAX_NODES: '19500', WHAT: 'rules diet' }, {}, x => {
+    await release(liveB, pv, DIET, { MAX_NODES: '19300', WHAT: 'rules diet' }, {}, x => {
       eq(x.code, 0, x.out); eq(x.liveNow, L.md5(dB)); eq(x.result.preview.liveMoved, true); eq(x.result.patch.equivalence.mismatches, 0); eq(x.result.blocks.missing.length, 0); eq(x.result.blocks.added.length, 0);
       ok(x.result.candidate.nodes < x.result.live.nodes * 0.9);
     });
@@ -156,6 +156,15 @@ async function release(liveText, pv, patch, env, behaviour, check) {
 
   // ── lock, expiry, preview binding ──
   const lockLine = (who, minAgo) => 'x\n- PUBLISHING: ' + who + ' since ' + new Date(Date.now() - minAgo * 60e3).toISOString().slice(0, 16).replace('T', ' ') + 'Z, base md5 ' + mdA + ': loans rule\n';
+  await scenario('COMPILED SIZE: over the cap is refused at the preview, near the cap warns, the preview shows the figure', async () => {
+    const z = P.compiledSize(edited(liveA)).bytes;
+    let x = await preview(liveA, EDIT, { MAX_COMPILED: String(z) });      // Google: "must be smaller than"
+    eq(x.code, 14); eq(x.result.stop, 'SIZE_CAP'); ok(/Refused before approval/.test(x.result.message)); ok(!fs.existsSync(x.previewFile), 'no preview file: the release job cannot start');
+    x = await preview(liveA, EDIT, { MAX_COMPILED: String(z + 10) }); eq(x.code, 0); eq(x.result.candidate.compiledBytes, z); ok(/NEAR THE CAP/.test(x.summary)); ok(/compiled size \(calculated\)/.test(x.summary));
+    x = await preview(liveA, EDIT, { MAX_COMPILED: String(z + 5000) }); eq(x.code, 0); ok(!/NEAR THE CAP/.test(x.summary));
+    if (P.compiledSize(liveA).bytes > 256000) { x = await preview(liveA, EDIT, { MAX_COMPILED: '' }); eq(x.code, 14); eq(x.result.maxCompiled, 256000, 'the default cap is Google\'s'); }
+    return L.num(z) + ' B compiled';
+  });
   await scenario('soft lock: a fresh PUBLISHING line of the other session stops preview and release; override_lock passes it', async () => {
     const foreign = file('NOTES.md', lockLine("Ammar's Claude", 20));
     let x = await preview(liveA, EDIT, { LOCK_FILE: foreign });

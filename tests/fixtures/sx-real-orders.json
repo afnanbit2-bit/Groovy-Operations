@@ -1,0 +1,4296 @@
+{
+ "marks_sha256": "a2893b6b873134e35d8f4080d3109c1dc511c3009d8dedcb73d27817916cdef0",
+ "what": "20 real orders of the shop, ids and numbers only, read look-only 26 Dec 2026 PKT. raw = one Order node as GraphQL gave it (agreements first 50, sales first 20). expect = written by hand from the stock history (reasons purchase and order_edited, state available) and from the sales report (paid = gross plus discount, per piece). pieces = all pieces ever on the order for that size, taken away ones too. added = [pieces, unix seconds, UTC] of pieces added by a later edit. The stock row is 0 to 2 s after agreements.happenedAt: compare times with 5 s slack. Lines without a variant (tip) are left out.",
+ "orders": [
+  {
+   "id": "19081498001644",
+   "why": "edited next day, then whole order cancelled",
+   "kind": "edited ",
+   "raw": {
+    "id": "gid://shopify/Order/19081498001644",
+    "createdAt": "2026-11-25T18:38:48Z",
+    "updatedAt": "2026-11-26T11:20:46Z",
+    "cancelledAt": "2026-11-26T11:20:45Z",
+    "edited": true,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51084127437036",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032389513452"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51084127469804",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032622788844"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3600.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3600.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51084127502572",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032633503980"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3600.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3600.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51084127535340",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47867971567852"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2792.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2792.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51086886699244",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47168844038380"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3299.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3299.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51086886732012",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68031807979756"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [
+     {
+      "id": "gid://shopify/Refund/1121994539244",
+      "createdAt": "2026-11-26T11:20:44Z",
+      "refundLineItems": {
+       "nodes": [
+        {
+         "quantity": 1,
+         "restockType": "CANCEL",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51086886732012"
+         }
+        },
+        {
+         "quantity": 1,
+         "restockType": "CANCEL",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51084127535340"
+         }
+        },
+        {
+         "quantity": 1,
+         "restockType": "CANCEL",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51086886699244"
+         }
+        },
+        {
+         "quantity": 1,
+         "restockType": "CANCEL",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51084127502572"
+         }
+        },
+        {
+         "quantity": 1,
+         "restockType": "CANCEL",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51084127469804"
+         }
+        },
+        {
+         "quantity": 1,
+         "restockType": "CANCEL",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51084127437036"
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19362743714028",
+       "happenedAt": "2026-11-25T18:38:46Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70060659015916",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51084127437036"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70060659048684",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51084127469804"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70060659081452",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51084127502572"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70060659114220",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51084127535340"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70060659146988",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "OrderEditAgreement",
+       "id": "gid://shopify/SalesAgreement/19364185342188",
+       "happenedAt": "2026-11-26T06:06:42Z",
+       "reason": "ORDER_EDIT",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70064710680812",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51086886699244"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70064710713580",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51086886732012"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "RefundAgreement",
+       "id": "gid://shopify/SalesAgreement/19364815241452",
+       "happenedAt": "2026-11-26T11:20:44Z",
+       "reason": "REFUND",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70066349080812",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51086886732012"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70066349113580",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51084127535340"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70066349146348",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51086886699244"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70066349179116",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51084127502572"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70066349211884",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51084127469804"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70066349244652",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51084127437036"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-11-25",
+    "made": 1795631928,
+    "edited": true,
+    "cancelled": true,
+    "sizes": {
+     "47867971567852": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2792
+     },
+     "68032633503980": {
+      "pieces": 1,
+      "added": [],
+      "paid": 3600
+     },
+     "68032622788844": {
+      "pieces": 1,
+      "added": [],
+      "paid": 3600
+     },
+     "68032389513452": {
+      "pieces": 1,
+      "added": [],
+      "paid": 3499
+     },
+     "68031807979756": {
+      "pieces": 1,
+      "added": [
+       [
+        1,
+        1795673202,
+        "2026-11-26T06:06:42Z"
+       ]
+      ],
+      "paid": 3499
+     },
+     "47168844038380": {
+      "pieces": 1,
+      "added": [
+       [
+        1,
+        1795673202,
+        "2026-11-26T06:06:42Z"
+       ]
+      ],
+      "paid": 3299
+     }
+    }
+   }
+  },
+  {
+   "id": "19106914074860",
+   "why": "3 sizes added, whole order returned later",
+   "kind": "edited ",
+   "raw": {
+    "id": "gid://shopify/Order/19106914074860",
+    "createdAt": "2026-12-03T08:10:52Z",
+    "updatedAt": "2026-12-14T07:11:02Z",
+    "cancelledAt": null,
+    "edited": true,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51136872775916",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/46783453954284"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2443.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2443.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51136872808684",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47571287408876"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2720.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2720.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51141208572140",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032069992684"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51141208604908",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032035979500"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2999.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2999.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51141208637676",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47168433520876"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3200.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3200.0"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [
+     {
+      "id": "gid://shopify/Refund/1124232134892",
+      "createdAt": "2026-12-14T07:11:01Z",
+      "refundLineItems": {
+       "nodes": [
+        {
+         "quantity": 1,
+         "restockType": "RETURN",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51141208604908"
+         }
+        },
+        {
+         "quantity": 1,
+         "restockType": "RETURN",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51136872808684"
+         }
+        },
+        {
+         "quantity": 1,
+         "restockType": "RETURN",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51141208572140"
+         }
+        },
+        {
+         "quantity": 1,
+         "restockType": "RETURN",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51136872775916"
+         }
+        },
+        {
+         "quantity": 1,
+         "restockType": "RETURN",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51141208637676"
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19389817749740",
+       "happenedAt": "2026-12-03T08:10:49Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70138313933036",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51136872775916"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70138313965804",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51136872808684"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70138313998572",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "OrderEditAgreement",
+       "id": "gid://shopify/SalesAgreement/19392290029804",
+       "happenedAt": "2026-12-04T05:55:54Z",
+       "reason": "ORDER_EDIT",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70144908787948",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51141208572140"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70144908820716",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51141208604908"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70144908853484",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51141208637676"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "RefundAgreement",
+       "id": "gid://shopify/SalesAgreement/19420181332204",
+       "happenedAt": "2026-12-14T07:11:01Z",
+       "reason": "REFUND",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70219017519340",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51141208604908"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70219017552108",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51136872808684"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70219017584876",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51141208572140"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70219017617644",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51136872775916"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70219017650412",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51141208637676"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70219017683180",
+          "quantity": null,
+          "actionType": "RETURN",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-12-03",
+    "made": 1796285452,
+    "edited": true,
+    "cancelled": false,
+    "sizes": {
+     "47571287408876": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2720
+     },
+     "46783453954284": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2443
+     },
+     "68032035979500": {
+      "pieces": 1,
+      "added": [
+       [
+        1,
+        1796363755,
+        "2026-12-04T05:55:55Z"
+       ]
+      ],
+      "paid": 2999
+     },
+     "68032069992684": {
+      "pieces": 1,
+      "added": [
+       [
+        1,
+        1796363755,
+        "2026-12-04T05:55:55Z"
+       ]
+      ],
+      "paid": 3499
+     },
+     "47168433520876": {
+      "pieces": 1,
+      "added": [
+       [
+        1,
+        1796363755,
+        "2026-12-04T05:55:55Z"
+       ]
+      ],
+      "paid": 3200
+     }
+    }
+   }
+  },
+  {
+   "id": "19117930381548",
+   "why": "same line raised by 1, lowered again same day (2 edits)",
+   "kind": "edited ",
+   "raw": {
+    "id": "gid://shopify/Order/19117930381548",
+    "createdAt": "2026-12-07T18:02:53Z",
+    "updatedAt": "2026-12-14T14:03:39Z",
+    "cancelledAt": null,
+    "edited": true,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51157580120300",
+       "quantity": 2,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47168260440300"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3299.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3299.0"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [
+     {
+      "id": "gid://shopify/Refund/1123471458540",
+      "createdAt": "2026-12-08T10:40:36Z",
+      "refundLineItems": {
+       "nodes": [
+        {
+         "quantity": 1,
+         "restockType": "CANCEL",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51157580120300"
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19401619669228",
+       "happenedAt": "2026-12-07T18:02:51Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70169461981420",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51157580120300"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70169462014188",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "OrderEditAgreement",
+       "id": "gid://shopify/SalesAgreement/19403022074092",
+       "happenedAt": "2026-12-08T06:03:33Z",
+       "reason": "ORDER_EDIT",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70173200613612",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51157580120300"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "OrderEditAgreement",
+       "id": "gid://shopify/SalesAgreement/19403494457580",
+       "happenedAt": "2026-12-08T10:40:36Z",
+       "reason": "ORDER_EDIT",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70174452646124",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51157580120300"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-12-07",
+    "made": 1796666573,
+    "edited": true,
+    "cancelled": false,
+    "sizes": {
+     "47168260440300": {
+      "pieces": 2,
+      "added": [
+       [
+        1,
+        1796709813,
+        "2026-12-08T06:03:33Z"
+       ]
+      ],
+      "paid": 3299
+     }
+    }
+   }
+  },
+  {
+   "id": "19117018185964",
+   "why": "same line raised and a new size added in one edit",
+   "kind": "edited ",
+   "raw": {
+    "id": "gid://shopify/Order/19117018185964",
+    "createdAt": "2026-12-07T08:52:21Z",
+    "updatedAt": "2026-12-15T10:15:13Z",
+    "cancelledAt": null,
+    "edited": true,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51155906396396",
+       "quantity": 2,
+       "currentQuantity": 2,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032046760172"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2999.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2999.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51160022352108",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/48318765465836"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2990.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2990.0"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19400609530092",
+       "happenedAt": "2026-12-07T08:52:20Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70166778314988",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51155906396396"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70166778347756",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "OrderEditAgreement",
+       "id": "gid://shopify/SalesAgreement/19403007459564",
+       "happenedAt": "2026-12-08T05:53:11Z",
+       "reason": "ORDER_EDIT",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70173161881836",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51160022352108"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70173161914604",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51155906396396"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-12-07",
+    "made": 1796633541,
+    "edited": true,
+    "cancelled": false,
+    "sizes": {
+     "68032046760172": {
+      "pieces": 2,
+      "added": [
+       [
+        1,
+        1796709191,
+        "2026-12-08T05:53:11Z"
+       ]
+      ],
+      "paid": 2999
+     },
+     "48318765465836": {
+      "pieces": 1,
+      "added": [
+       [
+        1,
+        1796709191,
+        "2026-12-08T05:53:11Z"
+       ]
+      ],
+      "paid": 2990
+     }
+    }
+   }
+  },
+  {
+   "id": "19120091234540",
+   "why": "size swapped, then swapped back: same size on 2 lines",
+   "kind": "edited ",
+   "raw": {
+    "id": "gid://shopify/Order/19120091234540",
+    "createdAt": "2026-12-08T15:10:52Z",
+    "updatedAt": "2026-12-16T09:12:16Z",
+    "cancelledAt": null,
+    "edited": true,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51161668354284",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47168634159340"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3399.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3399.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51166000578796",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47168634192108"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3399.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3399.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51166256857324",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47168634159340"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3399.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3399.0"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [
+     {
+      "id": "gid://shopify/Refund/1123610853612",
+      "createdAt": "2026-12-09T11:26:18Z",
+      "refundLineItems": {
+       "nodes": [
+        {
+         "quantity": 1,
+         "restockType": "CANCEL",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51161668354284"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": "gid://shopify/Refund/1123646767340",
+      "createdAt": "2026-12-09T13:01:43Z",
+      "refundLineItems": {
+       "nodes": [
+        {
+         "quantity": 1,
+         "restockType": "CANCEL",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51166000578796"
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19403959599340",
+       "happenedAt": "2026-12-08T15:10:50Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70175764644076",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51161668354284"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70175764676844",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "OrderEditAgreement",
+       "id": "gid://shopify/SalesAgreement/19406346649836",
+       "happenedAt": "2026-12-09T11:26:18Z",
+       "reason": "ORDER_EDIT",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70182299959532",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51161668354284"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70182299992300",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51166000578796"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "OrderEditAgreement",
+       "id": "gid://shopify/SalesAgreement/19406516027628",
+       "happenedAt": "2026-12-09T13:01:43Z",
+       "reason": "ORDER_EDIT",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70182758711532",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51166000578796"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70182758744300",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51166256857324"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-12-08",
+    "made": 1796742652,
+    "edited": true,
+    "cancelled": false,
+    "sizes": {
+     "47168634159340": {
+      "pieces": 2,
+      "added": [
+       [
+        1,
+        1796821304,
+        "2026-12-09T13:01:44Z"
+       ]
+      ],
+      "paid": 3399
+     },
+     "47168634192108": {
+      "pieces": 1,
+      "added": [
+       [
+        1,
+        1796815579,
+        "2026-12-09T11:26:19Z"
+       ]
+      ],
+      "paid": 3399
+     }
+    }
+   }
+  },
+  {
+   "id": "19127557193964",
+   "why": "2 pieces of one size added in one line",
+   "kind": "edited ",
+   "raw": {
+    "id": "gid://shopify/Order/19127557193964",
+    "createdAt": "2026-12-11T11:02:21Z",
+    "updatedAt": "2026-12-16T15:33:51Z",
+    "cancelledAt": null,
+    "edited": true,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51176189198572",
+       "quantity": 2,
+       "currentQuantity": 2,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47571289243884"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2720.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2720.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51176189231340",
+       "quantity": 2,
+       "currentQuantity": 2,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032422871276"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51180406079724",
+       "quantity": 2,
+       "currentQuantity": 2,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/45884889661676"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3200.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3200.0"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19412070039788",
+       "happenedAt": "2026-12-11T11:02:19Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70197798207724",
+          "quantity": 2,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51176189198572"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70197798240492",
+          "quantity": 2,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51176189231340"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70197798273260",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "OrderEditAgreement",
+       "id": "gid://shopify/SalesAgreement/19414452469996",
+       "happenedAt": "2026-12-12T06:24:17Z",
+       "reason": "ORDER_EDIT",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70204028453100",
+          "quantity": 2,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51180406079724"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-12-11",
+    "made": 1796986941,
+    "edited": true,
+    "cancelled": false,
+    "sizes": {
+     "47571289243884": {
+      "pieces": 2,
+      "added": [],
+      "paid": 2720
+     },
+     "68032422871276": {
+      "pieces": 2,
+      "added": [],
+      "paid": 3499
+     },
+     "45884889661676": {
+      "pieces": 2,
+      "added": [
+       [
+        2,
+        1797056658,
+        "2026-12-12T06:24:18Z"
+       ]
+      ],
+      "paid": 3200
+     }
+    }
+   }
+  },
+  {
+   "id": "19118058209516",
+   "why": "edited and 15% discount, line of 2, one swap",
+   "kind": "edited discounted",
+   "raw": {
+    "id": "gid://shopify/Order/19118058209516",
+    "createdAt": "2026-12-07T18:55:09Z",
+    "updatedAt": "2026-12-24T15:40:39Z",
+    "cancelledAt": null,
+    "edited": true,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51157817458924",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47571302252780"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2240.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "1904.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51157817491692",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/48332151619820"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2990.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2541.5"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51157817524460",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47168791347436"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2974.15"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51157817557228",
+       "quantity": 2,
+       "currentQuantity": 2,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032430801132"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2974.15"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51230363058412",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032389480684"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2974.15"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [
+     {
+      "id": "gid://shopify/Refund/1125170282732",
+      "createdAt": "2026-12-21T10:58:35Z",
+      "refundLineItems": {
+       "nodes": [
+        {
+         "quantity": 1,
+         "restockType": "CANCEL",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51157817524460"
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19401757688044",
+       "happenedAt": "2026-12-07T18:55:07Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70169826033900",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51157817458924"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70169826066668",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51157817491692"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70169826099436",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51157817524460"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70169826132204",
+          "quantity": 2,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51157817557228"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70169826164972",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "OrderEditAgreement",
+       "id": "gid://shopify/SalesAgreement/19440936812780",
+       "happenedAt": "2026-12-21T10:58:35Z",
+       "reason": "ORDER_EDIT",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70276799267052",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51157817524460"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70276799299820",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51230363058412"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-12-07",
+    "made": 1796669709,
+    "edited": true,
+    "cancelled": false,
+    "sizes": {
+     "47168791347436": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2974.15
+     },
+     "48332151619820": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2541.5
+     },
+     "68032430801132": {
+      "pieces": 2,
+      "added": [],
+      "paid": 2974.15
+     },
+     "47571302252780": {
+      "pieces": 1,
+      "added": [],
+      "paid": 1904
+     },
+     "68032389480684": {
+      "pieces": 1,
+      "added": [
+       [
+        1,
+        1797850716,
+        "2026-12-21T10:58:36Z"
+       ]
+      ],
+      "paid": 2974.15
+     }
+    }
+   }
+  },
+  {
+   "id": "19139316875500",
+   "why": "edited; also has a tip line without a size (leave out)",
+   "kind": "edited ",
+   "raw": {
+    "id": "gid://shopify/Order/19139316875500",
+    "createdAt": "2026-12-15T17:20:13Z",
+    "updatedAt": "2026-12-21T09:02:22Z",
+    "cancelledAt": null,
+    "edited": true,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51198711759084",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032060555500"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "1890.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "1890.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51198711791852",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": null,
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "37.8"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "37.8"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51202247000300",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032057409772"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "1890.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "1890.0"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19424657375468",
+       "happenedAt": "2026-12-15T17:20:10Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70231154721004",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51198711759084"
+          }
+         },
+         {
+          "__typename": "TipSale",
+          "id": "gid://shopify/Sale/70231154753772",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "TIP"
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70231154786540",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "OrderEditAgreement",
+       "id": "gid://shopify/SalesAgreement/19426598813932",
+       "happenedAt": "2026-12-16T06:08:01Z",
+       "reason": "ORDER_EDIT",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70236362899692",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51202247000300"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-12-15",
+    "made": 1797355213,
+    "edited": true,
+    "cancelled": false,
+    "sizes": {
+     "68032060555500": {
+      "pieces": 1,
+      "added": [],
+      "paid": 1890
+     },
+     "68032057409772": {
+      "pieces": 1,
+      "added": [
+       [
+        1,
+        1797401281,
+        "2026-12-16T06:08:01Z"
+       ]
+      ],
+      "paid": 1890
+     }
+    }
+   }
+  },
+  {
+   "id": "19154556420332",
+   "why": "edit only took a piece away: flag edited, nothing added",
+   "kind": "edited ",
+   "raw": {
+    "id": "gid://shopify/Order/19154556420332",
+    "createdAt": "2026-12-21T10:48:41Z",
+    "updatedAt": "2026-12-22T11:09:50Z",
+    "cancelledAt": null,
+    "edited": true,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51230330388716",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032203751660"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "7999.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "7999.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51230330421484",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032107806956"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "5999.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "5999.0"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [
+     {
+      "id": "gid://shopify/Refund/1127164051692",
+      "createdAt": "2026-12-22T11:09:32Z",
+      "refundLineItems": {
+       "nodes": [
+        {
+         "quantity": 1,
+         "restockType": "CANCEL",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51230330421484"
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19440924197100",
+       "happenedAt": "2026-12-21T10:48:40Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70276754112748",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51230330388716"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70276754145516",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51230330421484"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70276754178284",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "OrderEditAgreement",
+       "id": "gid://shopify/SalesAgreement/19445545337068",
+       "happenedAt": "2026-12-22T11:09:33Z",
+       "reason": "ORDER_EDIT",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70288418898156",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51230330421484"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-12-21",
+    "made": 1797850121,
+    "edited": true,
+    "cancelled": false,
+    "sizes": {
+     "68032107806956": {
+      "pieces": 1,
+      "added": [],
+      "paid": 5999
+     },
+     "68032203751660": {
+      "pieces": 1,
+      "added": [],
+      "paid": 7999
+     }
+    }
+   }
+  },
+  {
+   "id": "19136763396332",
+   "why": "11 sales in the first agreement (10 sizes + shipping); one size added",
+   "kind": "edited ",
+   "raw": {
+    "id": "gid://shopify/Order/19136763396332",
+    "createdAt": "2026-12-14T20:41:54Z",
+    "updatedAt": "2026-12-15T10:54:35Z",
+    "cancelledAt": null,
+    "edited": true,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51193591529708",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47168794034412"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51193591562476",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47168791412972"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51193591595244",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/46768618995948"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "1494.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "1494.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51193591628012",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/67983288271084"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51193591660780",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/67983181086956"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51193591693548",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68036390453484"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3999.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3999.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51193591726316",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68036390387948"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3999.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3999.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51193591759084",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68018645860588"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51193591791852",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/45884889727212"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3200.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3200.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51193591824620",
+       "quantity": 2,
+       "currentQuantity": 2,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68031824265452"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3999.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3999.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51195798978796",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68031874302188"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3999.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3999.0"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19421909352684",
+       "happenedAt": "2026-12-14T20:41:52Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70223625552108",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51193591529708"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70223625584876",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51193591562476"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70223625617644",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51193591595244"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70223625650412",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51193591628012"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70223625683180",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51193591660780"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70223625715948",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51193591693548"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70223625748716",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51193591726316"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70223625781484",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51193591759084"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70223625814252",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51193591791852"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70223625847020",
+          "quantity": 2,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51193591824620"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70223625879788",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "OrderEditAgreement",
+       "id": "gid://shopify/SalesAgreement/19423112528108",
+       "happenedAt": "2026-12-15T06:20:50Z",
+       "reason": "ORDER_EDIT",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70226892521708",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51195798978796"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-12-15",
+    "made": 1797280914,
+    "edited": true,
+    "cancelled": false,
+    "sizes": {
+     "67983181086956": {
+      "pieces": 1,
+      "added": [],
+      "paid": 3499
+     },
+     "46768618995948": {
+      "pieces": 1,
+      "added": [],
+      "paid": 1494
+     },
+     "68036390387948": {
+      "pieces": 1,
+      "added": [],
+      "paid": 3999
+     },
+     "47168791412972": {
+      "pieces": 1,
+      "added": [],
+      "paid": 3499
+     },
+     "45884889727212": {
+      "pieces": 1,
+      "added": [],
+      "paid": 3200
+     },
+     "68018645860588": {
+      "pieces": 1,
+      "added": [],
+      "paid": 3499
+     },
+     "67983288271084": {
+      "pieces": 1,
+      "added": [],
+      "paid": 3499
+     },
+     "68036390453484": {
+      "pieces": 1,
+      "added": [],
+      "paid": 3999
+     },
+     "68031824265452": {
+      "pieces": 2,
+      "added": [],
+      "paid": 3999
+     },
+     "47168794034412": {
+      "pieces": 1,
+      "added": [],
+      "paid": 3499
+     },
+     "68031874302188": {
+      "pieces": 1,
+      "added": [
+       [
+        1,
+        1797315650,
+        "2026-12-15T06:20:50Z"
+       ]
+      ],
+      "paid": 3999
+     }
+    }
+   }
+  },
+  {
+   "id": "19111905657068",
+   "why": "edited and 15% discount, swap",
+   "kind": "edited discounted",
+   "raw": {
+    "id": "gid://shopify/Order/19111905657068",
+    "createdAt": "2026-12-05T09:01:35Z",
+    "updatedAt": "2026-12-16T08:44:26Z",
+    "cancelledAt": null,
+    "edited": true,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51146423566572",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/45741590970604"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3200.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2720.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51146423599340",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47571301204204"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3200.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2720.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51146423632108",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47571287408876"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2720.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2312.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51181633437932",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47571290652908"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2240.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "1904.0"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [
+     {
+      "id": "gid://shopify/Refund/1124073341164",
+      "createdAt": "2026-12-12T13:56:10Z",
+      "refundLineItems": {
+       "nodes": [
+        {
+         "quantity": 1,
+         "restockType": "NO_RESTOCK",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51146423632108"
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19395235217644",
+       "happenedAt": "2026-12-05T09:01:34Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70152779661548",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51146423566572"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70152779694316",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51146423599340"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70152779727084",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51146423632108"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70152779759852",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "OrderEditAgreement",
+       "id": "gid://shopify/SalesAgreement/19415145808108",
+       "happenedAt": "2026-12-12T13:56:10Z",
+       "reason": "ORDER_EDIT",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70205915136236",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51146423632108"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70205915169004",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51181633437932"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-12-05",
+    "made": 1796461295,
+    "edited": true,
+    "cancelled": false,
+    "sizes": {
+     "47571287408876": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2312
+     },
+     "45741590970604": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2720
+     },
+     "47571301204204": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2720
+     },
+     "47571290652908": {
+      "pieces": 1,
+      "added": [
+       [
+        1,
+        1797083770,
+        "2026-12-12T13:56:10Z"
+       ]
+      ],
+      "paid": 1904
+     }
+    }
+   }
+  },
+  {
+   "id": "19086908588268",
+   "why": "discount, all returned",
+   "kind": "discounted",
+   "raw": {
+    "id": "gid://shopify/Order/19086908588268",
+    "createdAt": "2026-11-27T14:37:53Z",
+    "updatedAt": "2026-12-17T06:58:48Z",
+    "cancelledAt": null,
+    "edited": false,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51096452989164",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/48348223832300"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3600.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3060.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51096453021932",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68018655592684"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2974.15"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [
+     {
+      "id": "gid://shopify/Refund/1124742365420",
+      "createdAt": "2026-12-17T06:58:47Z",
+      "refundLineItems": {
+       "nodes": [
+        {
+         "quantity": 1,
+         "restockType": "RETURN",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51096452989164"
+         }
+        },
+        {
+         "quantity": 1,
+         "restockType": "RETURN",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51096453021932"
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19368554922220",
+       "happenedAt": "2026-11-27T14:37:52Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70078508204268",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51096452989164"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70078508237036",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51096453021932"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70078508269804",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "RefundAgreement",
+       "id": "gid://shopify/SalesAgreement/19429769314540",
+       "happenedAt": "2026-12-17T06:58:47Z",
+       "reason": "REFUND",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70244906238188",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51096452989164"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70244906270956",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51096453021932"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70244906303724",
+          "quantity": null,
+          "actionType": "RETURN",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-11-27",
+    "made": 1795790273,
+    "edited": false,
+    "cancelled": false,
+    "sizes": {
+     "48348223832300": {
+      "pieces": 1,
+      "added": [],
+      "paid": 3060
+     },
+     "68018655592684": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2974.15
+     }
+    }
+   }
+  },
+  {
+   "id": "19091494764780",
+   "why": "discount, all returned",
+   "kind": "discounted",
+   "raw": {
+    "id": "gid://shopify/Order/19091494764780",
+    "createdAt": "2026-11-28T15:36:26Z",
+    "updatedAt": "2026-12-11T06:56:09Z",
+    "cancelledAt": null,
+    "edited": false,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51106183413996",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/67588431741164"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "4200.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3570.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51106183446764",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032297042156"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "7999.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "6799.15"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [
+     {
+      "id": "gid://shopify/Refund/1123918446828",
+      "createdAt": "2026-12-11T06:42:32Z",
+      "refundLineItems": {
+       "nodes": [
+        {
+         "quantity": 1,
+         "restockType": "RETURN",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51106183413996"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": "gid://shopify/Refund/1123919921388",
+      "createdAt": "2026-12-11T06:56:08Z",
+      "refundLineItems": {
+       "nodes": [
+        {
+         "quantity": 1,
+         "restockType": "RETURN",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51106183446764"
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19373353304300",
+       "happenedAt": "2026-11-28T15:36:23Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70092518064364",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51106183413996"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70092518097132",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51106183446764"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70092518129900",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "RefundAgreement",
+       "id": "gid://shopify/SalesAgreement/19411633373420",
+       "happenedAt": "2026-12-11T06:42:32Z",
+       "reason": "REFUND",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70196601684204",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51106183413996"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "RefundAgreement",
+       "id": "gid://shopify/SalesAgreement/19411651002604",
+       "happenedAt": "2026-12-11T06:56:08Z",
+       "reason": "REFUND",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70196648411372",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51106183446764"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-11-28",
+    "made": 1795880186,
+    "edited": false,
+    "cancelled": false,
+    "sizes": {
+     "68032297042156": {
+      "pieces": 1,
+      "added": [],
+      "paid": 6799.15
+     },
+     "67588431741164": {
+      "pieces": 1,
+      "added": [],
+      "paid": 3570
+     }
+    }
+   }
+  },
+  {
+   "id": "19084498895084",
+   "why": "discount, one size",
+   "kind": "discounted",
+   "raw": {
+    "id": "gid://shopify/Order/19084498895084",
+    "createdAt": "2026-11-26T19:56:47Z",
+    "updatedAt": "2026-11-28T19:01:44Z",
+    "cancelledAt": null,
+    "edited": false,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51091403047148",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032070615276"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "5999.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "5099.15"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19365990957292",
+       "happenedAt": "2026-11-26T19:56:45Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70071020814572",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51091403047148"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70071020847340",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-11-27",
+    "made": 1795723007,
+    "edited": false,
+    "cancelled": false,
+    "sizes": {
+     "68032070615276": {
+      "pieces": 1,
+      "added": [],
+      "paid": 5099.15
+     }
+    }
+   }
+  },
+  {
+   "id": "19118052114668",
+   "why": "discount, two lines of 2 pieces",
+   "kind": "discounted",
+   "raw": {
+    "id": "gid://shopify/Order/19118052114668",
+    "createdAt": "2026-12-07T18:52:36Z",
+    "updatedAt": "2026-12-23T15:29:59Z",
+    "cancelledAt": null,
+    "edited": false,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51157805727980",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47051183030508"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3200.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2720.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51157805760748",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/45741590970604"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3200.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2720.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51157805793516",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/46418369118444"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2443.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2076.55"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51157805826284",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/48319311544556"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2990.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2541.5"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51157805859052",
+       "quantity": 2,
+       "currentQuantity": 2,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/46748496429292"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "1999.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "1699.15"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51157805891820",
+       "quantity": 2,
+       "currentQuantity": 2,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68031824199916"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3999.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3399.15"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19401751232748",
+       "happenedAt": "2026-12-07T18:52:34Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70169808273644",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51157805727980"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70169808306412",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51157805760748"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70169808339180",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51157805793516"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70169808371948",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51157805826284"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70169808404716",
+          "quantity": 2,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51157805859052"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70169808437484",
+          "quantity": 2,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51157805891820"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70169808470252",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-12-07",
+    "made": 1796669556,
+    "edited": false,
+    "cancelled": false,
+    "sizes": {
+     "68031824199916": {
+      "pieces": 2,
+      "added": [],
+      "paid": 3399.15
+     },
+     "47051183030508": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2720
+     },
+     "46748496429292": {
+      "pieces": 2,
+      "added": [],
+      "paid": 1699.15
+     },
+     "48319311544556": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2541.5
+     },
+     "45741590970604": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2720
+     },
+     "46418369118444": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2076.55
+     }
+    }
+   }
+  },
+  {
+   "id": "19136843743468",
+   "why": "discount, 5 sizes",
+   "kind": "discounted",
+   "raw": {
+    "id": "gid://shopify/Order/19136843743468",
+    "createdAt": "2026-12-14T21:15:36Z",
+    "updatedAt": "2026-12-25T15:06:34Z",
+    "cancelledAt": null,
+    "edited": false,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51193746555116",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032060555500"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "1890.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "1606.5"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51193746587884",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47051182997740"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3200.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2720.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51193746620652",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032279511276"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "7999.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "6799.15"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51193746653420",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/48342110568684"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2490.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2116.5"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51193746686188",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/67707899314412"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "4200.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3570.0"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19421994418412",
+       "happenedAt": "2026-12-14T21:15:35Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70223853977836",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51193746555116"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70223854010604",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51193746587884"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70223854043372",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51193746620652"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70223854076140",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51193746653420"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70223854108908",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51193746686188"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70223854141676",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-12-15",
+    "made": 1797282936,
+    "edited": false,
+    "cancelled": false,
+    "sizes": {
+     "68032060555500": {
+      "pieces": 1,
+      "added": [],
+      "paid": 1606.5
+     },
+     "48342110568684": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2116.5
+     },
+     "47051182997740": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2720
+     },
+     "68032279511276": {
+      "pieces": 1,
+      "added": [],
+      "paid": 6799.15
+     },
+     "67707899314412": {
+      "pieces": 1,
+      "added": [],
+      "paid": 3570
+     }
+    }
+   }
+  },
+  {
+   "id": "19138264203500",
+   "why": "discount 10%",
+   "kind": "discounted",
+   "raw": {
+    "id": "gid://shopify/Order/19138264203500",
+    "createdAt": "2026-12-15T09:30:17Z",
+    "updatedAt": "2026-12-19T08:54:09Z",
+    "cancelledAt": null,
+    "edited": false,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51196581675244",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/67706686472428"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "4200.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3780.0"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19423523930348",
+       "happenedAt": "2026-12-15T09:30:15Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70228041662700",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51196581675244"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70228041695468",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-12-15",
+    "made": 1797327017,
+    "edited": false,
+    "cancelled": false,
+    "sizes": {
+     "67706686472428": {
+      "pieces": 1,
+      "added": [],
+      "paid": 3780
+     }
+    }
+   }
+  },
+  {
+   "id": "19159787864300",
+   "why": "discount on one line only, cancelled in 10 minutes",
+   "kind": "discounted",
+   "raw": {
+    "id": "gid://shopify/Order/19159787864300",
+    "createdAt": "2026-12-23T13:32:09Z",
+    "updatedAt": "2026-12-23T13:42:12Z",
+    "cancelledAt": "2026-12-23T13:42:12Z",
+    "edited": false,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51241678373100",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032035979500"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2999.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2999.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51241678405868",
+       "quantity": 1,
+       "currentQuantity": 0,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/68032470384876"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "3149.1"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [
+     {
+      "id": "gid://shopify/Refund/1129655664876",
+      "createdAt": "2026-12-23T13:41:22Z",
+      "refundLineItems": {
+       "nodes": [
+        {
+         "quantity": 1,
+         "restockType": "CANCEL",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51241678373100"
+         }
+        },
+        {
+         "quantity": 1,
+         "restockType": "CANCEL",
+         "lineItem": {
+          "id": "gid://shopify/LineItem/51241678405868"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": "gid://shopify/Refund/1129656910060",
+      "createdAt": "2026-12-23T13:42:12Z",
+      "refundLineItems": {
+       "nodes": []
+      }
+     }
+    ],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19450746994924",
+       "happenedAt": "2026-12-23T13:32:08Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70301338009836",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51241678373100"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70301338042604",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51241678405868"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70301338075372",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "RefundAgreement",
+       "id": "gid://shopify/SalesAgreement/19450774421740",
+       "happenedAt": "2026-12-23T13:41:22Z",
+       "reason": "REFUND",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70301409181932",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51241678373100"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70301409214700",
+          "quantity": -1,
+          "actionType": "RETURN",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51241678405868"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "__typename": "RefundAgreement",
+       "id": "gid://shopify/SalesAgreement/19450776649964",
+       "happenedAt": "2026-12-23T13:42:12Z",
+       "reason": "REFUND",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70301414981868",
+          "quantity": null,
+          "actionType": "RETURN",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-12-23",
+    "made": 1798032729,
+    "edited": false,
+    "cancelled": true,
+    "sizes": {
+     "68032035979500": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2999
+     },
+     "68032470384876": {
+      "pieces": 1,
+      "added": [],
+      "paid": 3149.1
+     }
+    }
+   }
+  },
+  {
+   "id": "19121694769388",
+   "why": "discount",
+   "kind": "discounted",
+   "raw": {
+    "id": "gid://shopify/Order/19121694769388",
+    "createdAt": "2026-12-09T04:40:51Z",
+    "updatedAt": "2026-12-21T14:10:56Z",
+    "cancelledAt": null,
+    "edited": false,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51164837609708",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47168798064876"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2974.15"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51164837642476",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47867971305708"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2792.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2373.2"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19405683327212",
+       "happenedAt": "2026-12-09T04:40:49Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70180487561452",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51164837609708"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70180487594220",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51164837642476"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70180487626988",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-12-09",
+    "made": 1796791251,
+    "edited": false,
+    "cancelled": false,
+    "sizes": {
+     "47168798064876": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2974.15
+     },
+     "47867971305708": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2373.2
+     }
+    }
+   }
+  },
+  {
+   "id": "19149697876204",
+   "why": "discount, 4 sizes",
+   "kind": "discounted",
+   "raw": {
+    "id": "gid://shopify/Order/19149697876204",
+    "createdAt": "2026-12-19T13:10:02Z",
+    "updatedAt": "2026-12-21T09:08:32Z",
+    "cancelledAt": null,
+    "edited": false,
+    "lineItems": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "id": "gid://shopify/LineItem/51220085080300",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/46768915579116"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2800.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2380.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51220085113068",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/47167914574060"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3200.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2720.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51220085145836",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/46955580915948"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "2800.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2380.0"
+        }
+       }
+      },
+      {
+       "id": "gid://shopify/LineItem/51220085178604",
+       "quantity": 1,
+       "currentQuantity": 1,
+       "variant": {
+        "id": "gid://shopify/ProductVariant/67982854095084"
+       },
+       "originalUnitPriceSet": {
+        "shopMoney": {
+         "amount": "3499.0"
+        }
+       },
+       "discountedUnitPriceAfterAllDiscountsSet": {
+        "shopMoney": {
+         "amount": "2974.15"
+        }
+       }
+      }
+     ]
+    },
+    "refunds": [],
+    "agreements": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "__typename": "OrderAgreement",
+       "id": "gid://shopify/SalesAgreement/19435824349420",
+       "happenedAt": "2026-12-19T13:09:58Z",
+       "reason": "ORDER",
+       "sales": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70262388326636",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51220085080300"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70262388359404",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51220085113068"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70262388392172",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51220085145836"
+          }
+         },
+         {
+          "__typename": "ProductSale",
+          "id": "gid://shopify/Sale/70262388424940",
+          "quantity": 1,
+          "actionType": "ORDER",
+          "lineType": "PRODUCT",
+          "lineItem": {
+           "id": "gid://shopify/LineItem/51220085178604"
+          }
+         },
+         {
+          "__typename": "ShippingLineSale",
+          "id": "gid://shopify/Sale/70262388457708",
+          "quantity": null,
+          "actionType": "ORDER",
+          "lineType": "SHIPPING"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "expect": {
+    "day": "2026-12-19",
+    "made": 1797685802,
+    "edited": false,
+    "cancelled": false,
+    "sizes": {
+     "46955580915948": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2380
+     },
+     "46768915579116": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2380
+     },
+     "47167914574060": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2720
+     },
+     "67982854095084": {
+      "pieces": 1,
+      "added": [],
+      "paid": 2974.15
+     }
+    }
+   }
+  }
+ ]
+}

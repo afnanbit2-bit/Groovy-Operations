@@ -20,7 +20,7 @@ function pktDateStr(offsetDays) {
 }
 
 // ── Handler ─────────────────────────────────────────────────────
-exports.handler = async function () {
+const handler = async function () {
   const start = Date.now();
   const elapsed = () => Date.now() - start;
 
@@ -151,3 +151,6 @@ exports.handler = async function () {
     };
   }
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

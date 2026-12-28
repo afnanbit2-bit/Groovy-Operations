@@ -10,7 +10,7 @@
  * meta read per source plus the watchdog doc (3 reads) and writes nothing.
  * It writes ONLY shopify_sync_meta/watchdog, hrm_notifications rows, and
  * whatever the two sync handlers write. The handlers are called in-process
- * (never by HTTP), the way pattern-sync-now-background.js calls the catalog one.
+ * (never by HTTP), the way shopify-catalog-now-background.js calls the catalog one.
  *
  * firebase-admin and the handlers are required lazily, so a test can inject
  * a fake db and fake handlers into run() without installing anything.
@@ -227,7 +227,7 @@ async function run(db, handlers, now, opts) {
 }
 
 // ── Netlify entry point ─────────────────────────────────────────
-exports.handler = async function () {
+const handler = async function () {
   try {
     if (!process.env.FIREBASE_SERVICE_ACCOUNT) {
       return { statusCode: 500, body: JSON.stringify({ error: "Missing env var FIREBASE_SERVICE_ACCOUNT" }) };
@@ -251,3 +251,6 @@ exports.run = run;
 exports.isQuotaError = isQuotaError;
 exports.SOURCES = SOURCES;
 exports.constants = { STALE_FACTOR, MIN_GAP_AFTER_RUN_MS, BACKOFF_MS, QUOTA_START_MS, BACKOFF_CAP_MS, MAX_ATTEMPTS_PER_DAY, ALERT_AFTER_MS, ALERT_AFTER_FAILED_RETRIES, RUN_BUDGET_MS, ALERT_USERS };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

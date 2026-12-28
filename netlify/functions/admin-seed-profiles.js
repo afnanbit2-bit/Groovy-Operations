@@ -35,7 +35,7 @@ const json = (statusCode, obj) => ({
   body: JSON.stringify(obj),
 });
 
-exports.handler = async function (event) {
+const handler = async function (event) {
   if (event.httpMethod !== "POST") return json(405, { error: "POST only" });
 
   let body;
@@ -114,3 +114,6 @@ exports.handler = async function (event) {
 
   return json(200, { success: true, created, existing, missing, failed });
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

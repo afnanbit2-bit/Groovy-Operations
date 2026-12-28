@@ -57,7 +57,8 @@
    before this) still verifies exactly as before.
 
    WHAT THE FILE DOES NOT HOLD (say so, rather than imply): the CONTENT of
-   subcollections (PO history is fingerprinted only; po_marks/notes is not touched),
+   subcollections (PO history is fingerprinted only; po_marks/notes and
+   patterns/revisions are not touched),
    collections outside PB_COLLECTIONS, Realtime Database attendance, Firebase
    Auth accounts, and files stored in Cloudinary (documents keep their URLs).
 
@@ -88,7 +89,10 @@ const PB_COLLECTIONS=['pos','bundles','gatepasses','returns','fabricin','fabric_
   // QC reconciliation (QC2, 15 Oct 2026): the QC record of each PO and the append-only lots QC received.
   'po_qc_recon','po_qc_lots',
   // QC M3 (18 Dec 2026): the immutable audit log of QC saves (who / what / when), flow:2 POs only.
-  'po_qc_entries'];
+  'po_qc_entries',
+  // What is left of Pattern Hub (removed 26 Dec 2026), kept as an archive, and the code counters the Product Library uses.
+  // patterns/{id}/revisions is a SUBCOLLECTION and is NOT in the file.
+  'tac_categories','patterns','pattern_slots','pom_templates','pattern_notices'];
 // NOT here on purpose: store_items and store_transactions (the Store's own ledger).
 // By USERNAME, never by role — the same shape as _MA_USERS.
 const _PB_USERS=['afnan','ammar'];

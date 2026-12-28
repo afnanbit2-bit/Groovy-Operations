@@ -24,7 +24,7 @@ const PENDING_LIMIT = 3;       // open requests per machine id + CNIC
 const BAD = 'Please check your details and try again.';
 const RECEIVED = { ok: true, status: 'received' };
 
-exports.handler = async function (event) {
+const handler = async function (event) {
   if (event.httpMethod !== 'POST') return srv.json(405, { ok: false, error: 'POST only' });
   if (!srv.signupEnabled()) return srv.closed();   // the switch: off unless SIGNUP_ENABLED=1
   const body = srv.parseBody(event);
@@ -82,3 +82,6 @@ exports.handler = async function (event) {
     return srv.json(500, { ok: false, error: 'Something went wrong. Please try again later.' });
   }
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

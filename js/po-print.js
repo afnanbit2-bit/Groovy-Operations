@@ -14,7 +14,7 @@
      The ordered values are never printed as if they were the cut. Never blank.
    - no cut yet: still available, labelled "before cut"; the page is marked ORDERED QUANTITIES.
    - every print is recorded in an additive field on the pos document, po.printLog =
-     [{at,by,byName,stage:'before-cut'|'after-cut'}], appended inside a transaction. NO firestore.rules
+     [{at,by,byName,stage:'before-cut'|'after-cut'|'draft'}] (draft: the A4 sheet for cutting, js/po-new.js), appended inside a transaction. NO firestore.rules
      change: the pos document is `write: if signedIn()` and the pos/{id}/history rule is isProdOps()-gated
      (not every printing user is on the Production Ops team), so history could not be used. A failed log
      write never blocks the print; it is said on the PO page.
@@ -113,7 +113,7 @@ window.poPrintInfoHTML = function (po) {
   if (log.length) {
     const last = log[log.length - 1];
     parts.push('Printed ' + log.length + ' time' + (log.length === 1 ? '' : 's') + ', last by ' + _poPrintEsc(last.byName || last.by || '?') +
-      ' on ' + _poPrintEsc(new Date(Number(last.at)).toLocaleDateString('en-GB')) + (last.stage === 'after-cut' ? ' (after cut)' : ' (before cut)'));
+      ' on ' + _poPrintEsc(new Date(Number(last.at)).toLocaleDateString('en-GB')) + (last.stage === 'after-cut' ? ' (after cut)' : last.stage === 'draft' ? ' (draft sheet)' : ' (before cut)'));
   } else {
     parts.push('Not printed yet.');
   }
@@ -186,7 +186,7 @@ window.poPrintRun = async function (po, data) {
     if (!rb.ok) st.unread = rb.error;
   } else { d.qtyBasis = 'ordered'; }
   let r;
-  try { r = await window.printDocument({ type: 'po', filename: po.id + '.pdf', data: d }); }
+  try { r = await window.printDocument({ type: 'po', filename: po.id + '.pdf', data: d }); if (r === false) { _poPrintRefresh(po); return; } }   // no PDF was made: not a print
   catch (e) { if (typeof showToast === 'function') showToast('Print failed: ' + ((e && e.message) || e), true); _poPrintRefresh(po); return; }
   st.logFail = await poPrintRecord(po, stage);
   if (st.logFail && typeof showToast === 'function') showToast('PDF made, but the print was not recorded: ' + st.logFail, true);

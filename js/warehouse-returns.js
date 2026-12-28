@@ -738,10 +738,13 @@ function _wrtReadyCard(rs){
       const row=_wrtEl('div','wrt-rline');
       const t=_wrtEl('div','wrt-rline-t');t.appendChild(_wrtEl('span','wrt-rline-n',it.title+(it.size?' / '+it.size:'')));t.appendChild(_wrtEl('span','wrt-rline-m','Sent '+it.qty+' - '+(it.sku||'no SKU')));row.appendChild(t);
       const q=_wrtEl('input','wrt-in wrt-rline-q');q.id='wrt-q-'+i;q.setAttribute('type','number');q.setAttribute('min','0');q.setAttribute('max',String(it.qty));q.setAttribute('aria-label','Quantity back: '+it.title);q.value=String(l.qtyBack);
-      q.addEventListener('change',()=>{wrtFormSet(i,'qty',q.value);_wrtPaintResult();});row.appendChild(q);
+      row.appendChild(q);
       const c=_wrtEl('select','wrt-in wrt-rline-c');c.id='wrt-c-'+i;c.setAttribute('aria-label','Condition: '+it.title);
       [['good','Good'],['damaged','Damaged'],['missing','Missing']].forEach(o=>{const op=_wrtEl('option','',o[1]);op.setAttribute('value',o[0]);if(l.condition===o[0])op.setAttribute('selected','');c.appendChild(op);});
-      c.value=l.condition||'good';c.addEventListener('change',()=>{wrtFormSet(i,'lcond',c.value);_wrtPaintResult();});row.appendChild(c);
+      c.value=l.condition||'good';row.appendChild(c);
+      // Show the tidied values in the same two controls. Redrawing the card here would replace the Receive button under the finger, and that press would be lost.
+      const tidy=(k,v)=>{wrtFormSet(i,k,v);const n=rs.form.lines[i]||{};q.value=String(n.qtyBack);c.value=n.condition||'good';};
+      q.addEventListener('change',()=>tidy('qty',q.value));c.addEventListener('change',()=>tidy('lcond',c.value));
       box.appendChild(row);
     });
   }
@@ -922,7 +925,7 @@ function _wrtAfterReceive(cn){
   if(_wrt.tab==='recv'){_wrtPaintPane();return;}
   const list=typeof document!=='undefined'?document.getElementById('wrt-list'):null;
   if(!list){_wrtPaintPane();return;}
-  const gone=list.children.filter(c=>c.getAttribute&&c.getAttribute('data-cn')===cn);
+  const gone=Array.from(list.children).filter(c=>c.getAttribute&&c.getAttribute('data-cn')===cn);
   gone.forEach(c=>list.removeChild(c));
   if(!list.children.length)_wrtPaintPane();
 }

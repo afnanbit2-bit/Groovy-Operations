@@ -71,7 +71,7 @@ function bearerOrBody(event, body) {
   return m ? m[1] : body.idToken;
 }
 
-exports.handler = async function (event) {
+const handler = async function (event) {
   if (event.httpMethod !== 'POST') return fail(405, 'POST only');
   const body = srv.parseBody(event);
   if (!body) return fail(400, 'Invalid request.');
@@ -297,3 +297,6 @@ async function doRegenerate(db, hdb, body, owner, now, pep) {
   if (d.employeeId) { const e = await hdb.collection('employees').doc(d.employeeId).get(); sendTo = e.exists ? core.sendToHint(e.data()) : ''; }
   return srv.json(200, { ok: true, code: issued.code, username: d.username, expiresAt: issued.fields.expiresAt, requestId, sendTo });
 }
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

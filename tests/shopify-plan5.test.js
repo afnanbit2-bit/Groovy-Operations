@@ -99,7 +99,6 @@ function classChecks(src,store){
     snaps.push({date:ds(base+k),items:it});}
   R('_siHist=_siAxBuildHistory('+J(snaps)+');_siHistState="ok";_siSnapshot='+J(snaps[30])+';_siPrevSnapshot='+J(snaps[23])+';_siAxCache=null');
   const C=c=>R('(()=>{const r=_siAxClassify(_siAxIndex().map.get("'+c+'"));return{c:r.cls,rule:r.rule,near:r.near,rank:r.rank,n:r.n,p:r.p,abs:r.abs,u:r.unverified};})()');
-  const A=c=>R('(()=>{const r=_siAxActionOf(_siAxIndex().map.get("'+c+'"));return{k:r.key,label:r.label,text:r.text,lt:r.lead.days,custom:r.lead.custom};})()');
   const o={};
   const cnt={};codes.forEach(c=>{const k=C(c).c;cnt[k]=(cnt[k]||0)+1;});
   o['winners are exactly P38, P39, P40 (p >= 90%)']=['P37','P38','P39','P40'].map(c=>C(c).c).join()==='solid,winner,winner,winner';
@@ -112,51 +111,25 @@ function classChecks(src,store){
   o['Dd: no sale in 28 days with 20 on hand: Dead stock']=C('DD').c==='dead'&&/no sale in the last \d+ counted days with 20 on hand/.test(C('DD').rule);
   o['GF has no stock rows: Not rated']=C('GF').c==='unrated';
   // the floors: P20 (20 units) is top-decile-blocked only by percentile; give a low-unit top-demand article
-  // actions. Tees lead time 21 days = 3 weeks (default, unconfirmed).
-  //  P40: pace = 40*0.5^.5/23*7 = 8.61/wk (same windows as shopify-metrics), 20 on hand -> 2.3 weeks < 3 -> Reorder now
-  //  P30: 6.46/wk -> 3.1 weeks: not < 3, but < 5 (3 + 2) -> Stock-out risk | P12: 2.58/wk -> 7.7 weeks -> No action
-  o['P40 cover 2.3 weeks is under the 3-week default lead time: Reorder now']=(x=>x.k==='reorder'&&x.lt===21&&x.custom===false&&/default lead time, unconfirmed/.test(x.text))(A('P40'));
-  o['P30 cover 3.1 weeks: within 2 weeks of the lead time: Stock-out risk']=A('P30').k==='risk';
-  o['P12 cover 7.7 weeks: No action']=A('P12').k==='ok';
-  o['Q is Reorder now (constrained)']=A('Q').k==='reorder';
-  o['Dd: Stop / clear']=A('DD').k==='stuck'&&A('DD').label==='Stop / clear';
-  o['P1: 1 unit is Low confidence, never Stop or Mark down: Review: little data']=A('P1').label==='Review: little data';
-  // lead time groups and defaults
-  const g=c=>R('_siAxLtGroup("'+c+'")');
-  o['lead-time groups: tees/tops, hoodies/jackets/denim/bottoms, other']=g('Tees')==='tops'&&g('Tops')==='tops'&&g('Hoodies')==='heavy'&&g('Jackets')==='heavy'&&g('Denim')==='heavy'&&g('Jorts')==='heavy'&&g('Pants')==='heavy'&&g('Caps')==='other'&&g('')==='other';
-  o['defaults are 21 / 35 / 28 days']=R('JSON.stringify(_SI_LT_DEFAULT)')==='{"tops":21,"heavy":35,"other":28}';
-  o['lead time of a hoodie is 35 and a cap 28, labelled default']=R('(()=>{const t=_siAxLeadTime({category:"Hoodies"}),c=_siAxLeadTime({category:"Caps"});return[t.days,t.custom,c.days,c.custom].join();})()')==='35,false,28,false';
   // ── Overview, verdict-first page, phone compare cap (same 42-article fixture) ──
   o['the explorer opens on the Overview']=R('_siAxModeSel')==='overview';
-  const ovn=k=>R('_siAxOvRows().filter(r=>_siAxOvIn(r,"'+k+'")).length');
-  //  Reorder now: cover 92.9/k weeks under the 3-week tees lead time -> k >= 31 (P31..P40 = 10) + Q (constrained) = 11
-  //  Stock-out risk: cover in [3,5) weeks -> k 19..30 = 12 (Q is reorder, Dd is dead, both excluded)
-  //  Stuck / stop: Dd = 1 (P1..P7 are Low confidence: watch) | Winners: P38..P40 = 3
-  o['overview counts: reorder 11, risk 12, stuck 1, winners 3']=ovn('reorder')===11&&ovn('risk')===12&&ovn('stuck')===1&&ovn('winner')===3;
-  R('_siAxModeSel="overview";_siAxOvTile="reorder";_siAxOvAll=false;_siAxOvCat=""');
   const ov=R('_siAxOverviewBody()');
-  o['overview shows four tiles with their counts']=['Reorder now','Stock-out risk','Stuck / stop','Winners'].every(t=>ov.indexOf('<span class="l">'+t+'</span>')>0)&&/<span class="n">11<\/span>/.test(ov)&&/<span class="n">12<\/span>/.test(ov);
-  o['the list is capped at 10 rows with a Show all button']=(ov.match(/class="si-ov-row"/g)||[]).length===10&&/Show all 11/.test(ov);
-  o['the most urgent first: Q has none left (cover -1 sort key), then P40 (2.3 weeks)']=ov.indexOf('Art Q')>0&&ov.indexOf('Art Q')<ov.indexOf('Art P40')&&ov.indexOf('Art P40')<ov.indexOf('Art P39');
-  o['every row has Open and + Compare and an action sentence']=(ov.match(/onclick="window\._siAxOpen\(/g)||[]).length===10&&(ov.match(/_siAxOvCompare\(/g)||[]).length===10&&/against a 21-day lead time/.test(ov);
+  o['the Overview is the winners list, best seller first, each with Open and + Compare; no tiles of its own']=(ov.match(/class="si-ov-row"/g)||[]).length===3&&/Winners — 3 articles/.test(ov)&&ov.indexOf('Art P40')<ov.indexOf('Art P39')&&ov.indexOf('Art P39')<ov.indexOf('Art P38')&&(ov.match(/_siAxOpen\(/g)||[]).length===3&&(ov.match(/_siAxOvCompare\(/g)||[]).length===3&&!/Reorder now|Stock-out risk/.test(ov);
   R('window._siAxOpen("P40")');
   o['Open goes to that article in Search']=R('_siAxModeSel')==='search'&&R('_siAxSel')==='P40';
   const pg=R('_siAxSearchBody()');
   const ix=t=>pg.indexOf(t);
-  o['verdict first: badge, action, why; then six tiles, chart, sizes; detail collapsed']=ix('si-verdict act-reorder')>0&&ix('si-verdict')<ix('si-ax-head6')&&ix('si-ax-head6')<ix('Sales over time')&&ix('Sales over time')<ix('Size mix')&&ix('Size mix')<ix('Why this verdict')&&ix('Why this verdict')<ix('All measures for this article')&&!/<details[^>]*\bopen\b/.test(pg);
+  o['verdict first: badge, action, why; then six tiles, chart, sizes; detail collapsed']=ix('si-verdict act-')>0&&ix('si-verdict')<ix('si-ax-head6')&&ix('si-ax-head6')<ix('Sales over time')&&ix('Sales over time')<ix('Size mix')&&ix('Size mix')<ix('Why this verdict')&&ix('Why this verdict')<ix('All measures for this article')&&!/<details[^>]*\bopen\b/.test(pg);
   o['exactly six headline tiles before the chart']=(pg.slice(ix('si-ax-head6'),ix('Sales over time')).match(/class="si-ax-kpi"/g)||[]).length===6;
-  o['verdict says Reorder now with the lead time default labelled unconfirmed']=/si-vd-act">Reorder now</.test(pg)&&/default lead time, unconfirmed/.test(pg);
   R('window.matchMedia=function(){return{matches:true};};_siAxCmp=[]');
   const adds=['P1','P2','P3','P4'].map(c=>R('_siAxTryAdd("'+c+'")'));
   o['phone: Compare holds 3 articles and says why the 4th is refused']=adds[2].ok===true&&adds[3].ok===false&&/at most 3 articles on a phone/.test(adds[3].msg);
   R('window.matchMedia=function(){return{matches:false};};_siAxCmp=[]');
   o['desktop: Compare holds 5']=['P1','P2','P3','P4','P5','P6'].map(c=>R('_siAxTryAdd("'+c+'")').ok).join()==='true,true,true,true,true,false';
-  o._p30=A('P30').k;o._p40=A('P40').k;
-  // a dormant article: sold 20 on 08-02 (in stock to 08-11, 10 in-stock days, D = 2.0 above the median), nothing since 08-04, 0 on hand now. Not Stock-constrained, never Reorder now.
+  // a dormant article: sold 20 on 08-02 (in stock to 08-11, 10 in-stock days, D = 2.0 above the median), nothing since 08-04, 0 on hand now. Not Stock-constrained.
   R('_siProducts.push('+J(prod('ZO'))+');_siLineItems.push('+J(li('ZO-M',20,'2026-08-02'))+')');
   R('_siHist=_siAxBuildHistory('+J(snaps.map(x=>({date:x.date,items:Object.assign({},x.items,{z:{sku:'ZO-M',available:x.date<='2026-08-11'?20:0}})})))+');_siSnapshot={items:Object.assign({},'+J(snaps[30].items)+',{z:{sku:"ZO-M",available:0}})};_siAxCache=null');
   o['out of stock with no sale in 28 days is not Stock-constrained']=C('ZO').c!=='constrained';
-  o['and its action says so instead of Reorder now']=A('ZO').k==='watch'&&A('ZO').label==='Out of stock, no recent sales';
   return o;
 }
 module.exports=async function(){
@@ -192,36 +165,15 @@ module.exports=async function(){
     failing.forEach(f=>s.ok('break "'+label+'" fails "'+f+'"',r[f]!==true));
   };
   cbrk('explorer opens on search','_siAxModeSel=\'overview\',','_siAxModeSel=\'search\',',['the explorer opens on the Overview']);
-  cbrk('reorder tile counts risk too','if(k===\'reorder\')return r.act.key===\'reorder\';','if(k===\'reorder\')return r.act.key===\'reorder\'||r.act.key===\'risk\';',['overview counts: reorder 11, risk 12, stuck 1, winners 3']);
-  cbrk('list not capped','list.slice(0,10)','list',['the list is capped at 10 rows with a Show all button']);
-  cbrk('most urgent not first','cov(x)-cov(y)||(y.m.units-x.m.units)','(y.m.units-x.m.units)',['the most urgent first: Q has none left (cover -1 sort key), then P40 (2.3 weeks)']);
+  cbrk('winners not by pace','(y.m.paceHead||0)-(x.m.paceHead||0)','(x.m.paceHead||0)-(y.m.paceHead||0)',['the Overview is the winners list']);
   cbrk('verdict after the tiles','  ${verdictHtml}\n  <div class="si-ax-kpis si-ax-head6">','  <div class="si-ax-kpis si-ax-head6">',['verdict first: badge, action, why; then six tiles, chart, sizes; detail collapsed']);
   cbrk('phone cap removed','return 3;}','return _SI_AX_MAX;}',['phone: Compare holds 3 articles and says why the 4th is refused']);
   cbrk('constrained without recent sales','m.units28>0&&aboveP(T.constrainedPct','aboveP(T.constrainedPct',['out of stock with no sale in 28 days is not Stock-constrained']);
-  cbrk('dormant gets reorder','c.cls!==\'dead\'&&m.units28===0&&a.hasStock&&a.onHand===0','false',['and its action says so instead of Reorder now']);
   cbrk('winner percentile 0.5','winnerPct:0.90','winnerPct:0.50',['winners are exactly P38, P39, P40 (p >= 90%)']);
   cbrk('winner without unit floor is invisible here; floor raised to 39 units','winnerUnits:30','winnerUnits:39',['winners are exactly P38, P39, P40 (p >= 90%)']);
   cbrk('constrained ignores in-stock rate','m.inRate!=null&&m.inRate<T.constrainedInStock&&','m.inRate!=null&&',['winners are exactly P38, P39, P40 (p >= 90%)']);
   cbrk('dead needs a sale-free 56 days','m.pace28Days>=T.deadNoSaleDays&&m.units28===0','m.units28===0&&false',['Dd: no sale in 28 days with 20 on hand: Dead stock']);
   cbrk('solid cut at p60','solidPct:0.50','solidPct:0.60',['boundaries: P21 solid, P20 steady, P8 steady, P7 slow','solid P21..P37 (17), steady P8..P20 (13), slow P1..P7 (7)']);
   cbrk('mid-rank without the half','(below+0.5*eq)/n','(below+eq)/n',['P40: rank 2 of 42 (only Q is above), p96, pool is percentile not fixed bands']);
-  cbrk('reorder compares cover to 1 week','cov<ltw&&conf.lvl>0','cov<1&&conf.lvl>0',['P40 cover 2.3 weeks is under the 3-week default lead time: Reorder now']);
-  cbrk('lead time ignores the group','tops:21,heavy:35,other:28','tops:28,heavy:28,other:28',['defaults are 21 / 35 / 28 days','lead time of a hoodie is 35 and a cap 28, labelled default']);
-  cbrk('risk band removed','riskWeeks:2','riskWeeks:0',['P30 cover 3.1 weeks: within 2 weeks of the lead time: Stock-out risk']);
-  cbrk('low-confidence slow is marked down','if(conf.lvl===0)return R(\'watch\',\'Review: little data\'','if(false)return R(\'watch\',\'Review: little data\'',['P1: 1 unit is Low confidence, never Stop or Mark down: Review: little data']);
-  // editable lead time: a stored setting is used and labelled as the person's own
-  const store={};
-  const a2=load(SRC,store);a2.run('window._siAxSetLt("tops",7)');
-  s.section('editable lead times (per device)');
-  s.ok('a stored 7 days is kept and the function reads it',store['groovy-si-leadtimes']==='{"tops":7}'&&a2.run('(()=>{const l=_siAxLeadTime({category:"Tees"});return l.days+","+l.custom;})()')==='7,true');
-  a2.run('window._siAxSetLt("tops","")');
-  s.ok('an empty value goes back to the default',a2.run('_siAxLeadTime({category:"Tees"}).days')===21);
-  a2.run('window._siAxSetLt("tops",0);window._siAxSetLt("tops",999)');
-  s.ok('values outside 1..365 are not stored',a2.run('_siAxLeadTime({category:"Tees"}).custom')===false);
-  a2.run('window._siAxSetLt("tops",2)');
-  s.ok('a custom lead time is used and labelled "your setting"',a2.run('_siAxLtAnyCustom()')===true&&/your setting/.test(a2.run('_siAxLtHtml()')));
-  const cs=classChecks(SRC,{'groovy-si-leadtimes':'{"tops":7}'});
-  s.ok('default 21 days: P30 is Stock-out risk, P40 Reorder now',cbase._p30==='risk'&&cbase._p40==='reorder');
-  s.ok('7-day lead time (1 week): P30 (3.1 weeks of cover, above 1 + 2) needs no action; P40 (2.3 weeks) is only at risk',cs._p30==='ok'&&cs._p40==='risk');
   return s;
 };

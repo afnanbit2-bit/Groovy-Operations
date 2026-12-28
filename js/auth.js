@@ -121,7 +121,7 @@ async function _gvLoadAccountDef(fbUser){
 // other role scopes in this app — is an app-layer limit, not a rules one.
 const CSR_LEAD_ROLE='csr_lead';
 const CSR_LEAD_PAGES=['dashboard','qc-disposition','bstock','fabric-inventory','shopify-intel','gatepass',
-  'creative-hub','notes','note-detail','boards','boards-all','board-canvas'];
+  'creative-hub','notes','note-detail','boards','boards-all','board-canvas','order-lookup'];
 function isCsrLead(){ return !!(session && session.role===CSR_LEAD_ROLE); }
 
 // == Designer (Sept 2026) ==
@@ -235,7 +235,7 @@ window.doLogin=async function(){
     // the new session is written to the right store. A build whose
     // index.html predates the bridge simply keeps Firebase's default.
     if(typeof setPersistence==='function'&&typeof browserLocalPersistence!=='undefined'){
-      try{await setPersistence(auth,keep?browserLocalPersistence:browserSessionPersistence);}catch(_){}
+      try{await setPersistence(auth,keep?await _authKeepIn():browserSessionPersistence);}catch(_){}
     }
     const cred=await signInWithEmailAndPassword(auth,def?def.email:u+'@groovy.op',p);
     if(!def){
@@ -454,6 +454,7 @@ window.doLogout=function(){
       location.reload();return;
     }
   }
+  if(typeof window.stkmOffDevice==='function'){try{await window.stkmOffDevice();}catch(_){}}   // Money's unsent costs: sent if the database answers, then off this device
   _authSiStart();_authSiTell();await _authSiClear();   // Inventory Intel's saved copy (bounded, never blocks)
   await signOut(auth);session=null;sessionStorage.clear();
   try{sessionStorage.setItem('gv-no-auto-fp','1');}catch(_){}   // signing out on purpose: may be switching account
@@ -530,9 +531,11 @@ async function startApp(){
     showPage('project-denim');
   }else if(session.role==='store'){
     loadStoreData();
+    if(typeof loadHRMData==='function')loadHRMData();   // own staff record and notices (the bell); no PO loader runs for this login to start it
     showPage('store-dashboard');
   }else if(session.role==='fulfillment'){
     // Fulfilment account (Umair) — scoped to Daily Performance only.
+    if(typeof loadHRMSession4Data==='function')loadHRMSession4Data();   // the notices (the bell); the rules refuse this login any staff record
     showPage('fulfillment');
   }else if(session.role===MKT_LEAD_ROLE){
     // Creator & Content Operations Lead — The Sales Team ▸ Marketing and a
@@ -552,6 +555,7 @@ async function startApp(){
     loadData();
     showPage(boardHome||(session.role==='worker'?'my-work':'dashboard'));
   }
+  _oldPatternLink();
 }
 
 // What each role is called on screen. The raw keys (csr_lead,
@@ -841,6 +845,38 @@ window._checkCapsLock=function(e){
 function _authStore(k,v){try{if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(_){}}
 function _authRead(k){try{return localStorage.getItem(k);}catch(_){return null;}}
 function _authSessRead(k){try{return sessionStorage.getItem(k);}catch(_){return null;}}
+
+// Where a kept sign-in lives. It must be the store that getAuth() (index.html, and the HRM portal) looks in first, IndexedDB:
+// a sign-in kept in localStorage is MOVED to IndexedDB by the next tab that opens, and the tab that made it is signed out.
+// localStorage only where IndexedDB does not open (then getAuth() uses it too). Never rejects, waits 1.5 s at most.
+function _authKeepIn(){
+  return new Promise(done=>{
+    const no=()=>done(browserLocalPersistence);
+    if(typeof indexedDBLocalPersistence==='undefined'||typeof indexedDB==='undefined'||!indexedDB)return no();
+    try{
+      setTimeout(no,1500);
+      const r=indexedDB.open('groovy-auth-try',1);
+      r.onsuccess=()=>{try{r.result.close();indexedDB.deleteDatabase('groovy-auth-try');}catch(_){}done(indexedDBLocalPersistence);};
+      r.onerror=r.onblocked=no;
+    }catch(_){no();}
+  });
+}
+// The sign-in ended while the app is open (signed out in the portal or another tab, a password reset): say so. The page still looks
+// signed in, but nothing can be saved. Called by js/shared.js on every change of the signed-in user. The short wait lets an
+// ordinary sign-out, which reloads this page, pass without a message. The person decides when to reload: typed text stays.
+function _authGone(){
+  setTimeout(()=>{
+    const old=document.getElementById('auth-gone'),u=auth&&auth.currentUser;
+    const gone=!!session&&!loginInProgress&&!_authLeaving&&!window.__gvSignOutStarted&&(!u||u.uid!==session.uid);
+    if(!gone){if(old)old.remove();return;}
+    if(old)return;
+    const el=document.createElement('div'),t=document.createElement('span'),b=document.createElement('button');
+    el.id='auth-gone';el.setAttribute('role','alert');
+    t.textContent='You are not signed in any more, so nothing can be saved. Copy what you typed, then sign in again.';
+    b.type='button';b.textContent='Sign in again';b.onclick=()=>location.reload();
+    el.append(t,b);document.body.appendChild(el);
+  },1500);
+}
 
 // Which account a restored Firebase user is, and whether to let them in.
 // PURE — every input is an argument, so the whole rule is testable.
@@ -1586,7 +1622,7 @@ window.loginWithFingerprint=async function(pick,opts){
   try{
     const res=await _loginPasskeyAssert(rec,discoverable,label=>_loginSetBusy(true,label));
     if(typeof setPersistence==='function'&&typeof browserLocalPersistence!=='undefined'){
-      try{await setPersistence(auth,browserLocalPersistence);}catch(_){}
+      try{await setPersistence(auth,await _authKeepIn());}catch(_){}
     }
     const c=await signInWithCustomToken(auth,res.token);
     const email=String((c.user&&c.user.email)||res.email||'').toLowerCase();
@@ -1846,6 +1882,7 @@ window.lockUsePassword=function(){return _authLeave(async()=>{
   const msg=document.getElementById('lock-msg');if(msg)msg.textContent='Signing out…';
   const u=(session&&session.u)||'';
   if(typeof window.maBooksOffDevice==='function'){try{await window.maBooksOffDevice({leaving:true});}catch(_){}}
+  if(typeof window.stkmOffDevice==='function'){try{await window.stkmOffDevice();}catch(_){}}   // Money's unsent costs: sent if the database answers, then off this device
   _authSiStart();_authSiTell();await _authSiClear();   // Inventory Intel's saved copy (bounded, never blocks)
   try{await signOut(auth);}catch(_){}
   session=null;

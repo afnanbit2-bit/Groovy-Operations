@@ -48,6 +48,15 @@ module.exports=async function(){
     s.ok('a Split button exists per size',!!sb);
   }
 
+  s.section('the PO was changed after Kashif opened it');
+  {
+    const d=await K.boot({});const key=d.f.keys('pos/').find(k=>k.split('/').length===2);d.f.put(key,Object.assign(d.f.store.get(key),{sheetVersion:1}));d.a.ctx.allPOs[0].sheetVersion=1;d.open();type(d,'poe-cut-S','50');
+    d.f.put(key,Object.assign(d.f.store.get(key),{sheetVersion:2,qty:80,editedBy:'Ammar'}));btnWith(d,/^Save$/).onclick();for(let i=0;i<20;i++)await new Promise(r=>setTimeout(r,0));
+    s.ok('it is said on the screen, with who, the version and the pieces',/Ammar changed PO-120 after you opened it. It is version 2 now, 80 pieces/.test(textOf(d.host())),textOf(byId(d,'poe-rail')));
+    s.ok('what he typed is still there, the new version is on the page, nothing was saved',byId(d,'poe-cut-S').value==='50'&&/of 80 ordered|80/.test(textOf(d.host()))&&!d.f.store.get(key).cutEntry);
+    btnWith(d,/^Save$/).onclick();for(let i=0;i<20;i++)await new Promise(r=>setTimeout(r,0));s.ok('pressed again, now that he saw it: saved',!!d.f.store.get(key).cutEntry);
+  }
+
   s.section('Kashif: save, then the full path to live, through the screen');
   {
     const d=await K.boot({});d.open();
@@ -109,6 +118,9 @@ module.exports=async function(){
     s.ok('the hold is known to the data layer',d.a.run("phPoOnHold('PO-120')")===true);
     s.ok('a hold: Make live is OFF and the reason is said in words; Save and typing are still there',!!btnWith(d,/Data complete: make PO live/)&&btnWith(d,/Data complete: make PO live/).disabled===true&&/A manager has put this PO on hold/.test(textOf(byId(d,'poe-rail')))&&!!byId(d,'poe-cut-S'));
     s.ok('and the On hold chip is in the bar, with its glyph class and word',/On hold/.test(textOf(d.host())));
+    const h=await K.boot({entry:K.GOOD,marks:{marks:{hold:{reason:'waiting for trims'}}}});h.open();
+    await new Promise(r=>setTimeout(r,20));
+    s.ok('opened with the marks not read before: the screen reads them itself and shows the hold',/On hold/.test(textOf(h.host()))&&btnWith(h,/Data complete: make PO live/).disabled===true);
     const g=await K.boot({entry:{sizes:{S:'20',M:'20'},split:{S:[20],M:[20]},master:'Alam',rolls:[K.GOOD.rolls[0]]}});g.open();
     s.ok('outside the gate: the rail says so, Make live is off, and "Ask a manager" is offered',/outside 70-130/.test(textOf(byId(g,'poe-rail')))&&btnWith(g,/Data complete: make PO live/).disabled===true&&!!btnWith(g,/Ask a manager to approve this cut/));
     btnWith(g,/Ask a manager to approve this cut/).onclick();

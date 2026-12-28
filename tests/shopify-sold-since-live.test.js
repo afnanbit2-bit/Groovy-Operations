@@ -41,7 +41,7 @@ module.exports=async function(){
   s.ok('header exists',/Sold since live/i.test(html));
   const head=a.run('_siSkuHeadCells()');
   const order=[...head.matchAll(/_siSortSku\('(\w+)'\)/g)].map(m=>m[1]);
-  s.eq('sits right after Sold 30d, before Days Left',order.join(','),'title,color,productType,onHand,s7,s30,totalSold,daysLeft,sellThrough,reorderPoint,suggestedQty');
+  s.eq('sits right after Sold 30d, before Days Left',order.join(','),'title,color,productType,onHand,s7,s30,totalSold,daysLeft,make,sellThrough,refunds,firstSold,lastSold');
   s.ok('group total for Alpha is 9 with live 142d',/>9<\/span><div[^>]*>live 142d</.test(html));
   s.ok('Beta shows 6 and live — (no date)',/>6<\/span><div[^>]*>live —</.test(html));
   s.ok('Gamma shows live 10d',/>9<\/span><div[^>]*>live 10d</.test(html));

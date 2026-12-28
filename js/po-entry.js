@@ -151,6 +151,7 @@ function poeCheck(po,entry,opts){
   return{fields:f,complete:missing.length===0,missing:missing,
     totals:{pieces:pieces,used:used,unit:unit,bundles:bundles,ordered:qty,
       avgG:(unit==='kg'&&pieces>0&&used>0)?Math.round(used*1000/pieces):null,
+      avgM:(unit==='m'&&pieces>0&&used>0)?Math.round(used*100/pieces)/100:null,
       pct:qty>0&&pieces>0?Math.round(pieces/qty*100):null,gate:gate}};
 }
 /** The PO as the make-live transaction needs it: fabricIssueCommit groups, the cut and the bundles. Pure. */
@@ -229,7 +230,7 @@ function _poeOffline(){try{return typeof navigator!=='undefined'&&navigator&&nav
 function _poeErr(code,msg,extra){const e=new Error(msg);e.poe=code;if(extra)Object.assign(e,extra);return e;}
 // An error thrown out of the engine / a transaction -> {ok:false,...}
 function _poeFromError(e){
-  if(e&&e.poe)return _poeFail(e.poe,e.message,e.rollCodes?{rollCodes:e.rollCodes}:null);
+  if(e&&e.poe)return _poeFail(e.poe,e.message,e.rollCodes?{rollCodes:e.rollCodes}:e.po?{po:e.po}:null);
   if(e&&e.code==='fabric/rolls-unavailable')return _poeFail('rolls',e.message,{rollCodes:e.rollCodes||[]});
   const m=String(e&&e.message||e);
   if(/permission|insufficient/i.test(m))return _poeFail('permission','The server refused this write ('+m+'). The rules for data entry may not be published yet. Nothing was saved.');
@@ -297,6 +298,9 @@ async function poeSaveEntry(poId,o){
     const live=rd.po;
     const g=poeWritable(live,o.expectedRev);
     if(!g.ok)return _poeFail(g.code,g.error);
+    // the first save starts cutting: only from the version of the PO that is on the screen
+    const moved=function(p){return !p.entryStartedAt&&typeof o.sheetVersion==='number'&&(p.sheetVersion||0)!==o.sheetVersion;};
+    if(moved(live))return _poeFail('changed',poId+' was changed after you opened it. Nothing was saved.',{po:live});
     const buckets=_poeBuckets();
     const prevRolls=_poeObj(live.cutEntry)&&Array.isArray(live.cutEntry.rolls)?live.cutEntry.rolls:[];
     const newCodes={};cl.entry.rolls.forEach(function(r){newCodes[r.rollCode]=true;});
@@ -319,6 +323,7 @@ async function poeSaveEntry(poId,o){
       const l2=ps&&ps.exists()?ps.data():null;
       const w2=poeWritable(l2,o.expectedRev);
       if(!w2.ok)throw _poeErr(w2.code,w2.error);
+      if(moved(l2))throw Object.assign(_poeErr('changed',poId+' was changed after you opened it. Nothing was saved.'),{po:l2});
       return{live:l2};
     };
     const txWrites=function(tx){
@@ -430,7 +435,7 @@ async function poeMakeLive(poId,o){
         }
       }
       const cp=await poCutTxPlan(tx,{fbKey:poId,po:{id:l2.id||poId},actual:plan.actual,pend:plan.pend,cutWt:plan.fabQty,cutRolls:String(plan.rollCodes.length),reuse:null,entry:true,nextStage:'qc',
-        extraPo:null,history:null,consumedFromInv:plan.consumed,fabricFail:null,nowMs:nowMs});
+        extraPo:null,history:null,consumedFromInv:plan.consumed,fabricFail:null,nowMs:nowMs,fabUnit:cl.entry.unit});
       if(cp.blocked)throw _poeErr(cp.blocked.state==='range'?'gate':(cp.blocked.state==='done'?'live':'blocked'),_poeBlockedText(cp.blocked,l2));
       return{plan:cp,live:l2};
     };
@@ -556,6 +561,14 @@ function poeOpen(id){
   try{document.querySelectorAll('.nav-item,.mob-nav-item').forEach(function(n){n.classList.remove('on');});}catch(e){}
   _poeRender();
   _poeScanReset();_poeFocusScan();
+  // A manager's hold is read here too, not only when the PO Registry was opened before.
+  if(typeof phLoadStage==='function'&&typeof phCanSee==='function'&&phCanSee()){
+    const key=_poe.active;
+    phLoadStage('marks').then(function(){
+      if(_poe.active!==key||_poe.busy||document.querySelector('.poe-chip-hold')||typeof phPoOnHold!=='function'||!phPoOnHold(_poe.po.id))return;
+      _poeRender();_poeFocusScan();
+    });
+  }
   return true;
 }
 // pos.js renderDetailPage asks first: true = this screen owns the page for that PO (so a background refresh does not replace it).
@@ -638,20 +651,20 @@ function _poeInfoGrid(po,wc){
   const g=_poeE('div','poe-info');
   const cell=function(lk,val){const c=_poeE('div','poe-cell');c.appendChild(_poeTE('span','poe-k',lk));c.appendChild(_poeE('span','poe-v',val===undefined||val===null||val===''?'—':String(val)));g.appendChild(c);};
   cell('poe.k_po',po.id);cell('poe.k_issuedby',po.createdBy||'—');
-  cell('poe.k_pattern',po.pattern||'');cell('poe.k_article',po.name||'');cell('poe.k_code',po.code||'');cell('poe.k_fabric',po.fabric||'');
+  cell('poe.k_pattern',_poPattern(po));cell('poe.k_article',po.name||'');cell('poe.k_code',po.code||'');cell('poe.k_fabric',po.fabric||'');
   const sizes=POE_SIZES.filter(function(s){return(Number(po.sizes&&po.sizes[s])||0)>0;}).map(function(s){return s+' '+po.sizes[s];}).join('   ');
   cell('poe.k_sizes',sizes);
   cell('poe.k_qty',po.qty);
   cell('poe.k_ratio',po.ratio||'');
   const t=wc.chk.totals;
   cell('poe.k_weight',t.used>0?t.used+' '+t.unit:'');
-  cell('poe.k_avg',t.avgG!==null?t.avgG+' g':'');
+  cell('poe.k_avg',t.avgG!==null?t.avgG+' g':t.avgM!==null?t.avgM+' m':'');
   return g;
 }
 function _poeStations(){
   const d=_poeE('details','poe-stations');
   d.appendChild(_poeTE('summary','poe-sum','poe.stations'));
-  const names=typeof STAGES!=='undefined'&&Array.isArray(STAGES)?STAGES.filter(function(s){return s.key!=='cutting';}).map(function(s){return s.label||s.key;}):[];
+  const names=typeof STAGES!=='undefined'&&Array.isArray(STAGES)?STAGES.filter(function(s){return s.key!=='cutting';}).map(function(s){const l=s.label||s.key;return typeof porDye==='function'?porDye(_poe.po,l):l;}):[];
   const ul=_poeE('ul','poe-station-list');
   names.forEach(function(n){ul.appendChild(_poeE('li','',n));});
   d.appendChild(ul);
@@ -975,7 +988,7 @@ function _poePaintRail(){
   const t=_poeE('div','card poe-totals');
   const T=chk.totals;
   const tile=function(lk,v){const d=_poeE('div','poe-tile');d.appendChild(_poeTE('small','poe-k',lk));d.appendChild(_poeE('b','poe-v',v));t.appendChild(d);};
-  tile('poe.t_ordered',String(T.ordered));tile('poe.t_cut',String(T.pieces));tile('poe.t_used',T.used?T.used+' '+T.unit:'—');tile('poe.t_avg',T.avgG!==null?T.avgG+' g':'—');
+  tile('poe.t_ordered',String(T.ordered));tile('poe.t_cut',String(T.pieces));tile('poe.t_used',T.used?T.used+' '+T.unit:'—');tile('poe.t_avg',T.avgG!==null?T.avgG+' g':T.avgM!==null?T.avgM+' m':'—');
   if(T.gate&&T.pieces>0){
     const gl=T.gate.open?_poeTE('div','poe-gate poe-gate-ok','poe.gate_open'):(T.gate.inside?_poeTE('div','poe-gate poe-gate-ok','poe.gate_in',{min:T.gate.min,max:T.gate.max,pct:T.pct}):_poeTE('div','poe-gate poe-gate-bad','poe.gate_out',{min:T.gate.min,max:T.gate.max,pct:T.pct}));
     t.appendChild(gl);
@@ -1051,13 +1064,19 @@ async function _poeDoSave(){
   const r=_poeInputFromWorking();
   const rev=_poeNum(_poe.po.cutEntry&&_poe.po.cutEntry.rev)||0;
   _poe.busy=true;_poeMsg('info',null,'poe.m_saving');_poePaintRail();
-  const res=await poeSaveEntry(_poe.po.fbKey||_poe.po.id,{input:r.input,expectedRev:rev});
+  const res=await poeSaveEntry(_poe.po.fbKey||_poe.po.id,{input:r.input,expectedRev:rev,sheetVersion:_poe.po.sheetVersion||0});
   _poe.busy=false;
   if(res.ok){
     _poe.dirty=false;
     const fresh=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.find(function(p){return p&&(p.id===_poe.po.id);}):null;
     if(fresh)_poe.po=fresh;else _poe.po=Object.assign({},_poe.po,{cutEntry:res.entry});
     _poeMsg('ok',null,r.dropped.length?'poe.m_saved_dropped':'poe.m_saved',{sizes:r.dropped.join(', ')});
+    _poeRender();
+  }else if(res.code==='changed'){   // the new version on the screen; what was typed (_poe.w) stays
+    const p=Object.assign({},res.po,{fbKey:_poe.po.fbKey||_poe.po.id}),held=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.findIndex(function(x){return x&&x.id===p.id;}):-1;
+    if(held>=0)allPOs[held]=p;
+    _poe.po=p;
+    _poeMsg('bad',null,'poe.m_changed',{po:p.id,by:p.editedBy||'—',v:p.sheetVersion||1,n:p.qty});
     _poeRender();
   }else{
     _poeMsg('bad',res.error);

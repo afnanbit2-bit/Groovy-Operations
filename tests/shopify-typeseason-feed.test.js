@@ -1,5 +1,5 @@
-/* Inventory Intel ▸ the saved type and season now FEED the analysis (product-data sub-phase 3 of 3). Every expectation is HAND-COMPUTED on the fixture
-   below (clock FAKE, today 2026-08-31), the checks DRIVE the real handlers (_siAxFSet, _siAxSearch, _siAxPortfolioBody, _siNaDetect, _siNaPlaybook) and
+/* Inventory Intel ▸ the old type and season marks FEED the Explorer filter and the Portfolio (what to make reads the library's seasons, tests/stock-calc.test.js). Every expectation is HAND-COMPUTED on the fixture
+   below (clock FAKE, today 2026-08-31), the checks DRIVE the real handlers (_siAxFSet, _siAxSearch, _siAxPortfolioBody) and
    each "break" mutates the source and requires the named check to FAIL.
    FIXTURE: eight Tees at Rs 1000, sales 1 Jun..31 Aug (92 days), stock constant all August (always in stock), saved meta:
      code | sold a day | stock | type   | season  | units (92 days)
@@ -21,7 +21,7 @@ const J=v=>JSON.stringify(v);
 const SRC=fs.readFileSync(path.join(__dirname,'../js/shopify.js'),'utf8');
 function load(src){
   const store={};
-  const a=harness.loadApp({files:[],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+  const a=harness.loadApp({files:['js/stock-calc.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
     globals:{localStorage:{getItem:k=>store[k]==null?null:store[k],setItem(k,v){store[k]=String(v);},removeItem(k){delete store[k];}},getDocs:()=>Promise.resolve({forEach(){}}),getDoc:()=>Promise.resolve({exists:()=>false})}});
   vm.runInContext(src,a.ctx,{filename:'shopify.js'});
   return a;
@@ -122,57 +122,16 @@ async function checks(src){
   R('_siMetaState="loading";_siAxPfMemo=null;');
   o['loading: the bar says it is reading, the filter is off']=/Reading the saved types and seasons/.test(R('_siAxFilterBarHtml()'))&&live()===ALL;
   R('_siMetaState="ok";_siAxFSeason="";_siAxFType="";_siIgVer++;_siAxPfMemo=null;');
-  // ── Needs Attention: the saved season decides the wait ──
-  const inf=(cat,code,day)=>JSON.parse(R('J=JSON.stringify(_siNaSeasonInfo({code:"'+code+'",category:"'+cat+'",skus:new Set()},"'+day+'"))'));
-  const wait=(code,day)=>inf('Tees',code,day).wait;
-  o['season window, winter (A1): waits 30 Sep, judged 1 Oct, 31 Dec and 31 Jan, waits again 1 Feb (owner map: Oct-Jan, no grace)']=wait('A1','2026-09-30')===true&&wait('A1','2026-10-01')===false&&wait('A1','2026-12-31')===false&&wait('A1','2027-01-31')===false&&wait('A1','2027-02-01')===true;
-  o['season window, summer (A2): judged 1 Feb, 31 Aug and 30 Sep, waits 1 Oct and 31 Jan (owner map: Feb-Sep, September is summer)']=wait('A2','2027-02-01')===false&&wait('A2','2026-08-31')===false&&wait('A2','2026-09-30')===false&&wait('A2','2026-10-01')===true&&wait('A2','2027-01-31')===true;
-  o['season window, all-season (A4): never waits, on any date']=['2026-01-15','2026-04-15','2026-07-15','2026-10-15','2026-12-31'].every(d=>wait('A4',d)===false);
-  o['saved season is reported as state "saved" with the season']=inf('Tees','A1','2026-10-01').state==='saved'&&inf('Tees','A1','2026-10-01').season==='winter';
-  o['no saved season (A5): state "unknown", the LEGACY rule decides — a hoodie waits on 1 Oct, a tee does not, nobody waits on 1 Dec']=inf('Hoodies','A5','2026-10-01').state==='unknown'&&inf('Hoodies','A5','2026-10-01').wait===true&&inf('Tees','A5','2026-10-01').wait===false&&inf('Hoodies','A5','2026-12-01').wait===false;
-  R('_siMetaState="error"');
-  o['list unreadable: state "unavailable", the legacy rule decides (the saved season of A1 is not used)']=inf('Hoodies','A1','2026-10-01').state==='unavailable'&&inf('Hoodies','A1','2026-10-01').wait===true&&inf('Tees','A1','2026-09-30').wait===false;
-  R('_siMetaState="ok"');
-  // detection through the real detector, synthetic row
-  R(`var __row=function(o){o=o||{};const a=Object.assign({code:"X",name:"X",color:"",category:"Tees",hasStock:true,onHand:200,skus:new Set()},o.a||{});
-    const m={coverDays:30,cover:30/7,units28:0,perInDay:2,inRate:1,measured:30,outDays:0,momWord:null,momentum:null,momUnits:null,days:90,units:100,asp:1000,sizeRows:[],risk:[],voidRate:0,voided:0,pace28Days:28,coverRange:null,coverBasis:"x",paceHead:14,pace28:14};
-    return{a,m,c:{cls:"dead",label:"Dead stock"},act:{key:"ok",text:""},lt:{days:21,source:"default",text:"default lead time, unconfirmed"},conf:{lvl:2,level:"high",name:"High",why:["100 units over 90 counted days"],caps:[]}};};`);
-  const ctxS=day=>'{today:"'+day+'",returnsSynced:false,season:a=>_siNaSeasonInfo(a,"'+day+'"),winter:a=>_siNaWinter(a,"'+day+'")}';
-  const det=(code,day,cat)=>JSON.parse(R('J=JSON.stringify((()=>{const i=_siNaDetect(__row({a:{code:"'+code+'",category:"'+(cat||'Tees')+'"}}),'+ctxS(day)+')[0];return i?{b:i.band,s:i.seasonal,conf:i.conf,st:i.n.seasonState,why:i.n.confWhy}:null;})())'));
-  let d=det('A1','2026-10-01');
-  o['detect: a saved winter article that is dead on 1 Oct is JUDGED (act, not a seasonal wait) — it is inside its window']=d.b==='act'&&d.s===false&&d.st==='saved'&&d.conf==='high';
-  d=det('A1','2026-09-30');
-  o['detect: the same article on 30 Sep is a seasonal wait (watch)']=d.b==='watch'&&d.s===true;
-  d=det('A2','2026-10-01');
-  o['detect: a saved summer article dead on 1 Oct waits (out of season: watch, seasonal)']=d.b==='watch'&&d.s===true;
-  d=det('A4','2026-07-15');
-  o['detect: an all-season article is always judged (act on 15 Jul)']=d.b==='act'&&d.s===false;
-  d=det('A5','2026-10-01','Hoodies');
-  o['detect: unknown season, a hoodie in the legacy window waits AND the confidence drops one step (high to medium) with "season unknown"']=d.b==='watch'&&d.s===true&&d.st==='unknown'&&d.conf==='medium'&&d.why.indexOf('season unknown')>=0;
-  d=det('A5','2026-08-31','Hoodies');
-  o['detect: unknown season outside the legacy window changes nothing about the answer (act) and keeps its confidence']=d.b==='act'&&d.conf==='high';
-  R('_siMetaState="error"');d=det('A1','2026-10-01','Hoodies');R('_siMetaState="ok"');
-  o['detect: list unreadable falls back to the legacy answer and says "unavailable"']=d.b==='watch'&&d.st==='unavailable'&&d.why.indexOf('season unavailable')>=0;
-  // playbook text
-  const pbk=(code,day,cat)=>JSON.parse(R('J=JSON.stringify((()=>{return _siNaPlaybook(_siNaDetect(__row({a:{code:"'+code+'",category:"'+(cat||'Tees')+'"}}),'+ctxS(day)+')[0]);})())'));
-  let p=pbk('A1','2026-09-30');
-  o['playbook: a saved winter article off season says "outside its season" and when it opens (October), not "15 November"']=/outside its season/.test(p.situation+p.actions.map(x=>x.text).join(' '))&&p.actions.some(x=>/season opens \(October\)/.test(x.text))&&!p.actions.some(x=>/15 November/.test(x.text))&&/Season: saved as winter/.test(p.confidence);
-  p=pbk('A2','2026-10-01');
-  o['playbook: a saved summer article says its season opens in February']=p.actions.some(x=>/season opens \(February\)/.test(x.text));
-  p=pbk('A5','2026-10-01','Hoodies');
-  o['playbook: unknown season keeps the 15 November text and says "Season unknown"']=p.actions.some(x=>/15 November/.test(x.text))&&/Season unknown/.test(p.confidence);
-  R('_siMetaState="error"');p=pbk('A1','2026-10-01','Hoodies');R('_siMetaState="ok"');
-  o['playbook: list unreadable says "Type and season unavailable"']=/Type and season unavailable/.test(p.confidence);
   // _siNaState stays the single source: not moved by the Explorer filter
   R('window._siAxFSet("season","winter")');
-  R('_siNaMemo=null');const n1=R('J=JSON.stringify(_siNaState().counts)');R('window._siAxFClear()');R('_siNaMemo=null');const n2=R('J=JSON.stringify(_siNaState().counts)');
+  R('_siNaMemo=null');const n1=R('J=JSON.stringify([_siNaState().counts,_siNaState().rows])');R('window._siAxFClear()');R('_siNaMemo=null');const n2=R('J=JSON.stringify([_siNaState().counts,_siNaState().rows])');
   o['Needs Attention counts do not move with the Explorer filter (one source, _siNaState)']=n1===n2;
   return o;
 }
 module.exports=async function(){
   const s=suite('shopify-typeseason-feed');
   const base=await checks(SRC);
-  s.section('Type & season feed: the filter, the Portfolio rollups, the seasonal wait, the unreadable list (hand-computed)');
+  s.section('Type & season feed: the filter, the Portfolio rollups, the unreadable list (hand-computed)');
   Object.keys(base).forEach(k=>s.ok(k,base[k]===true));
   s.section('deliberate breaks — each must fail the named check');
   let broken=0;
@@ -200,20 +159,8 @@ module.exports=async function(){
   await brk('rollups present when unreadable',["opts.metaOf?(opts.metaOf(a.code).type||'none'):null","metaOf:_siFeedOk()?_siMetaOf:null"],["(opts.metaOf||_siMetaOf)(a.code).type||'none'","metaOf:_siMetaOf"],K('unavailable: the Portfolio'));
   await brk('rollups lose the Unclassified row',"{k:'none',l:'Unclassified'}],'mtype')","{k:'zz',l:'Zz'}],'mtype')",K('rollup by type: Unclassified').concat(K('rollups conserve')));
   await brk('old table still called Season','By selling window (order month)','Season',K('portfolio body: two cards'));
-  await brk('winter window starts in November','function _siAxIsWinterMonth(m){return _SI_AX_WINTER_MONTHS.indexOf(+m)>=0;}','function _siAxIsWinterMonth(m){return [11,12,1].indexOf(+m)>=0;}',K('season window, winter').concat(K('detect: a saved winter')));
-  await brk('summer window drops September','const _SI_NA_SUMMER_MONTHS=[2,3,4,5,6,7,8,9];','const _SI_NA_SUMMER_MONTHS=[2,3,4,5,6,7,8];',K('season window, summer'));
-  await brk('winter window keeps February','function _siAxIsWinterMonth(m){return _SI_AX_WINTER_MONTHS.indexOf(+m)>=0;}','function _siAxIsWinterMonth(m){return [10,11,12,1,2].indexOf(+m)>=0;}',K('season window, winter'));
-  await brk('summer window starts in March','const _SI_NA_SUMMER_MONTHS=[2,3,','const _SI_NA_SUMMER_MONTHS=[3,3,',K('season window, summer'));
-  await brk('all-season waits',"if(season==='all')return true;","if(season==='all')return false;",K('season window, all-season').concat(K('detect: an all-season')));
-  await brk('saved season ignored (legacy always)','wait:!_siNaInWindow(s,today),legacy:false','wait:_siNaWinter(a,today),legacy:false',K('season window, winter').concat(K('detect: the same article on 30 Sep')));
-  await brk('unreadable list still uses saved season',"if(_siMetaState!=='ok')return{state:'unavailable'","if(false)return{state:'unavailable'",K('list unreadable'));
-  await brk('no confidence drop on unknown',"x.conf=lv[i];x.n.confName=names[i];","",K('detect: unknown season, a hoodie'));
-  await brk('confidence note dropped',"(sinf.state==='unknown'?'unknown':'unavailable')","''",K('detect: unknown season, a hoodie').concat(K('detect: list unreadable')));
-  await brk('dead playbook ignores the saved season',"sSaved?'It is '+sLabel+' stock and outside its season: check the listing is live and priced right, then look again when its season opens ('+sOpens+').':","false?'':",K('playbook: a saved winter'));
-  await brk('season unknown note dropped',"n.seasonState==='unknown'?'Season unknown:","n.seasonState==='unknown'?'':",K('playbook: unknown season'));
-  await brk('unavailable note dropped','Type and season unavailable: the saved list','The saved list',K('playbook: list unreadable'));
-  await brk('Needs Attention reads the Explorer filter','const rows=_siAxLive().filter(a=>a.units>0||a.hasStock).map(_siNaRow);','const rows=_siAxFLive().filter(a=>a.units>0||a.hasStock).map(_siNaRow);',K('Needs Attention counts do not move'));
-  s.ok('breaks run: '+broken,broken>=30);
+  await brk('Needs Attention reads the Explorer filter','const rows=_siAxLive().filter(a=>a.units>0||a.hasStock).map(_siNaRow)','const rows=_siAxFLive().filter(a=>a.units>0||a.hasStock).map(_siNaRow)',K('Needs Attention counts do not move'));
+  s.ok('breaks run: '+broken,broken>=18);
   return s;
 };
 module.exports._checks=checks;

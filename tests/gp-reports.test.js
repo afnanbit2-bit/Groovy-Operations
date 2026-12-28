@@ -28,7 +28,7 @@ function fixture(hostile) {
     P('GP-1', A, '2026-11-01', { expectedBack: '2026-11-15' }),                                           // out 100, overdue, age 39
     P('GP-2', A, '2026-12-05', { totalUnits: 50, expectedBack: '2026-12-20' }),                           // out 30 after a return of 20
     P('GP-3', 'Dye B', '2026-09-01', { gpType: 'fabric', fabricQty: 40, fabricUnit: 'kg', totalUnits: 0, expectedBack: '2026-09-20' }),   // out 40 kg, overdue, age 100
-    P('GP-4', A, '2026-12-01', { totalUnits: 10, expectedBack: '2026-12-10' }),                           // fully back in 3 days
+    P('GP-4', A, '2026-12-01', { totalUnits: 10, expectedBack: '2026-12-10', expectReturn: false, returnStatus: 'Complete' }),                           // fully back in 3 days
     P('GP-5', A, '2026-12-02', { totalUnits: 99, voided: { at: ms('2026-12-03'), byName: 'Afnan', reason: 'wrong' } }),
     P('GP-6', A, '2026-12-09', { gpType: 'item', totalUnits: 2, assetItems: [{ name: 'Frame', qty: 2, returnable: true }] }),   // out 2 qty, no expectedBack
     P('GP-7', 'Dye B', '2026-12-02', { totalUnits: 80, expectReturn: false, closedShort: true, closedAt: ms('2026-12-08'), closeReason: 'lost', returnStatus: 'Closed short' }),
@@ -244,7 +244,7 @@ module.exports = async function () {
     s.ok('party statement: summary + passes + returns, named by party and day', /^gate-pass-party_mill_a_as-of_/.test(x.log.files[x.log.files.length - 1]) && J(ps.sheets.map(q => q.n)) === J(['Summary', 'Passes', 'Returns']) && ps.sheets[0].aoa.some(r => r[0] === 'Out now' && r[1] === '130 pcs, 2 qty'));
     const f0 = x.log.files.length; b.run("window.gprPickParty('');window.gprExportParty()");
     s.ok('no party chosen: nothing exported', x.log.files.length === f0);
-    const nolib = app(U('afnan')); nolib.run('window.gprExportRegistry()');
+    const nolib = app(U('afnan')); await nolib.run('window.gprExportRegistry()');
     s.ok('no Excel library: said in words, nothing thrown', /Excel library did not load/.test(nolib.state.toasts[nolib.state.toasts.length - 1]));
   }
 

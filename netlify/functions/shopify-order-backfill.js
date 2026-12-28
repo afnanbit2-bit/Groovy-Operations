@@ -1,5 +1,6 @@
 const admin = require("firebase-admin");
 const status = require("../lib/shopify-order-status.js");
+const fulfil = require("../lib/shopify-fulfil.js");
 
 const SHOPIFY_API_VERSION = "2026-04";
 const BACKFILL_DAYS = 90;
@@ -148,7 +149,7 @@ async function requireOwner(event, body) {
 //   POST /.netlify/functions/shopify-order-backfill
 //   Authorization: Bearer <owner ID token>   (or {"idToken": "..."} in the body)
 //   body {"since": "2025-01-01"}             (or ?since= / ?days=N, 1..3650)
-exports.handler = async function (rawEvent) {
+const handler = async function (rawEvent) {
   const start = Date.now();
   if (rawEvent && rawEvent.httpMethod && rawEvent.httpMethod !== "POST") {
     return json(405, { error: "POST only" });
@@ -338,6 +339,7 @@ exports.handler = async function (rawEvent) {
               currency: order.currency,
               total_price: parseFloat(order.total_price) || 0,
               ...status.orderStatusFields(order),
+              ...fulfil.orderFulfilFields(order),   // Support order lookup (Dec 2026): additive name, tags, exchange_of, courier fulfilments
               fulfillment_status: order.fulfillment_status || null,
               // Codes used on the order, upper-cased — read by the Marketing
               // redemption rollup (marketing-code-rollup.js) with an
@@ -459,3 +461,6 @@ exports.handler = async function (rawEvent) {
     };
   }
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

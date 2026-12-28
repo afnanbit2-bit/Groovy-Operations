@@ -47,11 +47,11 @@ function checks(a){
   out['dates are chronological']=order([{c:'b',v:'2026-09-28'},{c:'a',v:'2026-10-05'},{c:'c',v:'2026-09-07'}],{key:'v',type:'date'},-1)==='a,b,c';
   out['articles: units desc, name, code']=R(`${J([{code:'B2',name:'Tee',units:5},{code:'B10',name:'Tee',units:5},{code:'A1',name:'Zed',units:9}])}.sort(_siSortArticles).map(x=>x.code).join(",")`)==='A1,B2,B10';
   // SKU table audit fixes
-  const mk=(sku,title,o)=>Object.assign({sku,title,color:'Red',size:'S',productType:'T',onHand:0,s7:0,s30:0,totalSold:0,daysLeft:0,dailyRate:0,sellThrough:null,reorderPoint:0,suggestedQty:0},o);
-  R('window.__rows='+J([mk('A-S','Alpha',{onHand:50,s7:1,sellThrough:.02,daysLeft:999}),mk('B-S','Beta',{onHand:5,s7:5,sellThrough:.5,suggestedQty:40,daysLeft:10,dailyRate:.5}),mk('C-S','Gamma',{onHand:20,s7:2,sellThrough:.09,suggestedQty:10,daysLeft:30,dailyRate:.7})]));
+  const mk=(sku,title,o)=>Object.assign({sku,title,color:'Red',size:'S',productType:'T',onHand:0,s7:0,s30:0,totalSold:0,daysLeft:0,dailyRate:0,sellThrough:null,make:null},o);
+  R('window.__rows='+J([mk('A-S','Alpha',{onHand:50,s7:1,sellThrough:.02,daysLeft:999}),mk('B-S','Beta',{onHand:5,s7:5,sellThrough:.5,make:40,daysLeft:10,dailyRate:.5}),mk('C-S','Gamma',{onHand:20,s7:2,sellThrough:.09,make:10,daysLeft:30,dailyRate:.7})]));
   const skuOrder=(k,d)=>{R(`_siSkuSort='${k}';_siSkuDir=${d}`);return(R('_siGroupedBodyHtml(_siSkuFiltered(window.__rows))').match(/>(Alpha|Beta|Gamma)</g)||[]).map(x=>x.replace(/[<>]/g,'')).join(',');};
   out['SKU grouped: Sell-Thru column sorts by sell-through']=skuOrder('sellThrough',-1)==='Beta,Gamma,Alpha';
-  out['SKU grouped: Suggested column sorts by suggested']=skuOrder('suggestedQty',-1)==='Beta,Gamma,Alpha';
+  out['SKU grouped: Suggested column sorts by suggested']=skuOrder('make',-1)==='Beta,Gamma,Alpha';
   out['SKU grouped: Days Left descending keeps no-rate group last']=skuOrder('daysLeft',-1)==='Gamma,Beta,Alpha';
   out['SKU grouped: Days Left ascending unchanged']=skuOrder('daysLeft',1)==='Beta,Gamma,Alpha';
   out['SKU variants: XXXS before XS before S']=R(`(()=>{const g=_siGroupRows([{title:'t',color:'c',size:'XS',sku:'1'},{title:'t',color:'c',size:'XXXS',sku:'2'},{title:'t',color:'c',size:'S',sku:'3'}]);return Object.values(g)[0].variants.map(x=>x.size).join(",")})()`)==='XXXS,XS,S';
@@ -112,7 +112,7 @@ module.exports=async function(){
   brk('XXXS dropped from garment order',"['XXXS','XXS','XS'","['XXS','XS'",['sizes: garment, then waist, then rest','SKU variants: XXXS before XS before S']);
   brk('categories without name tie-break','||_siSortNat(a[0],b[0]);}\n// Articles','||0;}\n// Articles',['categories: units desc then name']);
   brk('no aria-sort on headers','aria-sort="${aria}"','',['headers carry aria-sort (one ascending, rest none)']);
-  brk('SKU grouped sell-through key removed','sellThrough:oh+s7>0?s7/(oh+s7):null,reorderPoint:tot(\'reorderPoint\'),suggestedQty:tot(\'suggestedQty\')}','reorderPoint:0}',['SKU grouped: Sell-Thru column sorts by sell-through','SKU grouped: Suggested column sorts by suggested']);
-  brk('SKU grouped no-rate group first on desc','daysLeft:minDays<9999?minDays:null','daysLeft:minDays',['SKU grouped: Days Left descending keeps no-rate group last']);
+  brk('SKU grouped sell-through key removed','sellThrough:oh+s7>0?s7/(oh+s7):null,','',['SKU grouped: Sell-Thru column sorts by sell-through']);
+  brk('SKU grouped no-rate group first on desc','(d=>d===999?null:d)(_siGroupDays(g.variants))','_siGroupDays(g.variants)',['SKU grouped: Days Left descending keeps no-rate group last']);
   return s;
 };

@@ -833,7 +833,28 @@ async function _hexitSlipsOf(empId){
   return hcorrFetchSlips(empId);
 }
 // the context a settlement is built with: the person's payslips (read from the SERVER) and the public holidays. {ok:false,...} when the payslips cannot be read (fail closed).
+// The employee record as it is on the server now: this page's copy may be hours old and the settlement is worked out from its salary and balances.
+async function _hexitFreshEmp(prev,ctx){
+  let s=null;
+  try{s=await getDoc(doc(db,'employees',prev.employeeId));}catch(e){}
+  if(!s||(s.metadata&&s.metadata.fromCache)||!s.exists())return _hexitNo('unread','Could not read the employee record from the server. Nothing was changed. Try again when the connection is back.');
+  ctx.emp=Object.assign({},ctx.emp||{},s.data(),{_id:prev.employeeId});
+  return null;
+}
+// Approving: the salary and the balances must still be the ones the settlement was worked out from (a payslip is approved under the same rule).
+async function _hexitApproveEnrich(prev,ctx){
+  const f=prev.settlement&&prev.settlement.state==='prepared'?prev.settlement.figures:null;
+  if(!f)return null;
+  const g=await _hexitFreshEmp(prev,ctx);
+  if(g)return g;
+  const n=v=>Math.max(0,Math.round(Number(v)||0)),e=ctx.emp;
+  if(n(e.basicSalary)!==n(f.basic)||n(e.advanceBalance)!==n(f.advance&&f.advance.balance)||n(e.loanBalance)!==n(f.loan&&f.loan.balance))
+    return _hexitNo('changed','The salary, loan or advance of this person changed since the settlement was prepared. Nothing was approved. Press "Re-prepare the settlement" first.');
+  return null;
+}
 async function _hexitSettleEnrich(prev,ctx){
+  const g=await _hexitFreshEmp(prev,ctx);
+  if(g)return g;
   const sl=await _hexitSlipsOf(prev.employeeId);
   if(sl.unread)return _hexitNo('unread',"Could not read this person's payslips, so it cannot be checked that no day is paid twice. Nothing was changed. Try again when the connection is back.");
   ctx.slips=sl.slips;
@@ -871,7 +892,7 @@ function hexitPrepare(id,input,opts){
 }
 function hexitApprove(id,note,opts){
   return _hexitMutate(id,(p,c)=>hexitApproveBuild(p,note,session.u,session.name,hrmServerNow(),c),
-    {title:'Exit settlement approved',words:(p,d)=>p.employeeName+', net '+d.settlement.net,priority:'normal',done:'Settlement approved.'},opts);
+    {title:'Exit settlement approved',words:(p,d)=>p.employeeName+', net '+d.settlement.net,priority:'normal',done:'Settlement approved.'},Object.assign({enrich:_hexitApproveEnrich},opts||{}));
 }
 
 /* the settlement panel on a case card, and the policy card (gratuity table) */
@@ -1080,7 +1101,7 @@ async function hexitPrintStatement(id){
     const data=hexitStatementData(cur.row,_hexitEmpById(cur.row.employeeId),session.name,new Date(Date.now()+5*3600000).toISOString().slice(0,10));
     if(!data)return _hexitNo('invalid','There is no settlement to print yet. Prepare it first.');
     if(typeof window==='undefined'||typeof window.printDocument!=='function')return _hexitNo('failed','The print engine is not loaded.');
-    await window.printDocument({type:'exit-settlement',filename:'exit-settlement-'+String(cur.row.employeeName||id).replace(/[^A-Za-z0-9]+/g,'-').slice(0,40)+'.pdf',data});
+    if(await window.printDocument({type:'exit-settlement',filename:'exit-settlement-'+String(cur.row.employeeName||id).replace(/[^A-Za-z0-9]+/g,'-').slice(0,40)+'.pdf',data})===false)return _hexitNo('failed','Could not print: the PDF was not made.');
     return{ok:true,code:'ok',message:'Settlement statement opened.'};
   }catch(e){return _hexitNo('failed','Could not print: '+String((e&&e.message)||e));}
 }

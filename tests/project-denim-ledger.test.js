@@ -87,6 +87,19 @@ async function checks(){
   const rt2=JSON.parse(J(R('pdv2lgRto(__r2,"'+T+'")')));
   s.ok('window date = booking day, else order day; no date at all counts all-time only',rt2.d90.dispatched===2&&rt2.all.dispatched===4);
 
+  s.section('unusual payments are asked about, never refused');
+  s.ok('more than owed is asked; owed or less, and owed unknown, are not',/Owed now is Rs 5,248/.test(call('pdv2lgAsk',9000000,'',5248,[]))&&call('pdv2lgAsk',5248,'',5248,[])===''&&call('pdv2lgAsk',9000000,'',null,[])==='');
+  s.ok('a reference already on a posted payment is asked, whatever its capitals; a void one is free again',/"TX1" is already on a payment of Rs 700/.test(call('pdv2lgAsk',10,' tx1 ',5000,[Object.assign(row(700),{reference:'TX1'})]))&&call('pdv2lgAsk',10,'TX1',5000,[Object.assign(row(700,'void'),{reference:'TX1'})])===''&&call('pdv2lgAsk',10,'',5000,[row(700)])==='');
+  {const sets=[];const E7=P._mkEnv({view:'ledger',globals:{setDoc:async(r,d)=>{sets.push(d);}}});E7.a.ctx.requestAnimationFrame=null;await E7.page();await E7.wait();
+    E7.R('pdv2lgAddSheet()');const form=E7.dom.byClass(E7.dom.body,'pdv2-form')[0];
+    const find=(n,name)=>{if(n.getAttribute&&n.getAttribute('name')===name)return n;for(const c of n.children||[]){const x=find(c,name);if(x)return x;}return null;};
+    const press=async()=>{await Promise.all(form._ls.submit.map(h=>h({preventDefault(){}})));await E7.wait();};
+    find(form,'amount').value='9000000';await press();
+    s.ok('the form asks in place and writes nothing yet',sets.length===0&&/Owed now is/.test(form.textContent)&&/Add anyway/.test(form.textContent),form.textContent);
+    find(form,'amount').value='8000000';await press();
+    s.ok('a changed amount asks again',sets.length===0&&/8,000,000/.test(form.textContent));
+    await press();s.ok('"Add anyway" writes it, once',sets.length===1&&sets[0].amount===8000000);}
+
   s.section('the Ledger tab');
   {const E1=P._mkEnv({view:'ledger',store:Object.assign(P._fixture(),{'project_denim_payments/1000000000001-aaaa':{amount:3000,paidOn:'2026-12-01',method:'bank',reference:'',note:'First',by:'afnan',byName:'Afnan',at:1,status:'posted'},
       'project_denim_payments/1000000000002-bbbb':{amount:700,paidOn:'2026-12-02',method:'cash',reference:'',note:'Wrong',by:'afnan',byName:'Afnan',at:2,status:'void',voidedAt:3,voidedBy:'afnan',voidedByName:'Afnan',voidReason:'typo'}})});

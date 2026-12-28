@@ -4,7 +4,7 @@
  * shopify-article-rollup-background is SCHEDULED (netlify.toml, 06:15 UTC) and
  * Netlify answers a direct HTTP request to a scheduled function with 403, so
  * this is the unscheduled wrapper (the ma-rollup-now-background.js /
- * pattern-sync-now-background.js precedent): POST with the owner's Firebase ID
+ * shopify-catalog-now-background.js precedent): POST with the owner's Firebase ID
  * token in `Authorization: Bearer …`, verified server-side by ma-server's
  * verifyOwner (afnan and ammar — MA_OWNER_EMAILS, the owners list). Body
  * {"mode":"full"} rebuilds every article from the first synced day (51k+ line
@@ -18,7 +18,7 @@
 const lib = require('../lib/ma-server.js');
 const rollup = require('./shopify-article-rollup-background.js');
 
-exports.handler = async function (event) {
+const handler = async function (event) {
   if (event && event.httpMethod && event.httpMethod !== 'POST') return lib.fail(405, 'method', 'POST only.');
   const started = lib.startAdmin('article-rollup-now');
   if (started.error) return started.error;
@@ -36,3 +36,6 @@ exports.handler = async function (event) {
     return lib.fail(500, 'failed', 'The rollup failed and could not record why — see the Netlify function log.');
   }
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

@@ -81,9 +81,9 @@ activity.js — same reason the HRM one is guarded too), populated
 asynchronously by `_monitorPopulateDashboard()`, hooked into the
 `id==='dashboard'` dispatch in `js/shared.js` via `setTimeout(...,0)`
 alongside `_hrmPopulateDashboard` / `_fulfillDashboardInject`. There are
-five such widgets now — HRM, Monitor, Marketing, Pattern Hub and Master
-Accounts (verified 29 Sept 2026; the dispatch line also carries
-`_fulfillDashboardInject`). Adding a sixth means a sixth `typeof` guard in
+four such widgets now — HRM, Monitor, Marketing and Master
+Accounts (Pattern Hub's went on 26 Dec 2026; the dispatch line also carries
+`_fulfillDashboardInject`). Adding a fifth means a fifth `typeof` guard in
 `renderDashboard()` and its own `setTimeout` in that same dispatch line —
 do not skip either half, or the placeholder renders and never populates
 (or worse, never renders and the populate function's `getElementById`

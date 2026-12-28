@@ -45,6 +45,7 @@ function rig(sess){
       const buf=[];
       const tx={
         get:async r=>{const arr=r.col==='advance_requests'?advances:employees;const d=arr.find(x=>x._id===r.id);return{exists:()=>!!d,data:()=>d?JSON.parse(JSON.stringify(d)):undefined};},
+        set(r,p){buf.push({op:'set',col:r.col,id:r.id,data:p});return tx;},
         update(r,p){buf.push({op:'update',col:r.col,id:r.id,data:p});return tx;}
       };
       const res=await fn(tx);buf.forEach(w=>rec.direct.push(w));return res;

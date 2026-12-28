@@ -2052,12 +2052,13 @@ function pdStmtSheets(st,audience){
   const att=[['Order','Note']].concat(st.attention.map(a=>['#'+a.orderNumber,a.text]));
   return[['Summary',sum],['Per article',art],['Units sold',rows],['Needs attention',att]];
 }
-function pdStExport(){
+async function pdStExport(){
   if(!pdCanSee()||!_pdPar.data||!_pdPar.data.parcels)return false;
-  if(typeof XLSX==='undefined'||!XLSX.utils||!XLSX.writeFile){_pdSt.msg={kind:'err',text:'The Excel library is not loaded on this page: nothing was exported.'};_pdPaint();return false;}
   const month=_pdStMonth(_pdPar.data.parcels),st=pdStmtBuild({parcels:_pdPar.data.parcels,month,raw:_pdStRaw()});
+  const sheets=pdStmtSheets(st,pdv2rlAudience());
+  if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){_pdSt.msg={kind:'err',text:'The Excel library is not loaded on this page: nothing was exported.'};_pdPaint();return false;}
   const wb=XLSX.utils.book_new();
-  pdStmtSheets(st,pdv2rlAudience()).forEach(s=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(s[1]),s[0]));
+  sheets.forEach(s=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(s[1]),s[0]));
   XLSX.writeFile(wb,'Babar-statement-'+month+'.xlsx');
   return true;
 }

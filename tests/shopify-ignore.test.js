@@ -1,6 +1,6 @@
 /* Inventory Intel ▸ Ignore (sub-phase 1 of the product-data work): ONE shared list, inventory_article_meta/{CODE}. Every expectation is
-   HAND-COMPUTED on the Needs Attention fixture (today 2026-08-31; 20 articles with sales or stock; critical 11, act 5, watch 2, action 16,
-   total 18; R10 sells 13 a day for 92 days = 1,196 units), the clock is a FAKE clock, and the checks DRIVE the real handlers
+   HAND-COMPUTED on the Needs Attention fixture (today 2026-08-31; 20 articles with sales or stock; signals: act 2, watch 1,
+   total 3; R10 sells 13 a day for 92 days = 1,196 units), the clock is a FAKE clock, and the checks DRIVE the real handlers
    (_siIgApply / _siIgRestore / _siMetaLoad / the tab switch), never only the helpers. Each "break" mutates the source (or the rules text)
    and requires the named check to FAIL. */
 'use strict';
@@ -13,58 +13,13 @@ const SRC=fs.readFileSync(path.join(ROOT,'js/shopify.js'),'utf8');
 const RULES=fs.readFileSync(path.join(ROOT,'firestore.rules'),'utf8').replace(/\r/g,'');
 function load(src,store){
   store=store||{};
-  const a=harness.loadApp({files:[],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
+  const a=harness.loadApp({files:['js/stock-calc.js'],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
     globals:{localStorage:{getItem:k=>store[k]==null?null:store[k],setItem(k,v){store[k]=String(v);},removeItem(k){delete store[k];}},getDocs:()=>Promise.resolve({forEach(){}}),getDoc:()=>Promise.resolve({exists:()=>false})}});
   vm.runInContext(src,a.ctx,{filename:'shopify.js'});
   return a;
 }
-/* FIXTURE (today 2026-08-31; first synced order 06-01 from filler GF; every article is a Tee, default lead time 21 days; price 1000;
-   stock history Aug 1..31 so 30 measured days; classes use the fixed bands because fewer than 30 articles are classed):
-   R1..R10 sell 3+k a day (d = 4..13) with 28 on hand, in stock every day -> cover = 28/d days (7 .. 2.15), all under half of 21 -> CRITICAL run-outs;
-        units lost in the gap = d*(21-28/d) = 21d-28 (56 .. 245), so Rs at stake = that x 1000 and R10 ranks first.
-   A1 sells 4 a day with 60 on hand -> cover 15 days: under 21 but not under 10.5 -> ACT THIS WEEK, lost 4*(21-15)=24.
-   O1 sells 4 a day to Aug 20, stock 0 from Aug 21 -> out 10 of 30 measured days, 76 units over 20 in-stock days = 3.8 a day, class constrained -> CRITICAL stock-out,
-        turned away so far round(3.8*10)=38, lost over one lead time 3.8*21=79.8, reorder guide 3.8*0.75*49=139.65 -> 144 .. 3.8*1.25*49=232.75 -> 240.
-   V1 sells 1 every other day, 400 on hand -> 400,000 at selling price, cover far above 26 weeks -> OVERSTOCK, act (value over 500k? no, 400k, but cover over 52 weeks).
-   D1 / D2 sold 10 units on 06-10 and nothing since, 40 / 200 on hand -> DEAD: 40,000 (watch, under 100k) and 200,000 (act).
-   F1 sells 6 a day Jul 7..Aug 3 then 2 a day: 168 then 56 units, z=(112-1)/sqrt(224)=7.4 -> FADING, -66.7%, in stock every day -> act (under -40%).
-   T1 sells 1 a day and has 12 voided units: 12/(92+12)=11.5% -> data check, watch.
-   H sells S 2/day, M 1/day, L 1/day (4 a day); S has 0 on hand, M and L 100 each -> cover 50 days: S carries 56 of 112 units in 28 days (50%) -> SIZE HOLE, act, lost 56.
-   N1 first sold 08-20 (3 units), 500 on hand, no publish date -> only 12 counted days: Too early, never dead or overstocked.
-   Counts: critical 11 (R1-R10, O1), act 5 (A1, V1, D2, F1, H), watch 2 (D1, T1); stock 13, cash 3, demand 1, data 1. */
-function fixture(a){
-  const R=c=>a.run(c);
-  R('_siPktDate=function(off){return _siAxDayStr(_siAxDayNum("2026-08-31")+(off||0));}');
-  const dn=R('_siAxDayNum("2026-06-01")'),last=R('_siAxDayNum("2026-08-31")'),ds=n=>R('_siAxDayStr('+n+')');
-  const days=[],D={};for(let n=dn;n<=last;n++){days.push(n);D[n]=ds(n);}
-  const items=[],prods=[],defs=[];
-  const li=(sku,q,day,st)=>({sku,quantity:q,price:1000,order_created_at:day+'T12:00:00+05:00',financial_status:st||'paid'});
-  const prod=(c,size,pub)=>({_id:c+'-'+size,sku:c+'-'+size,product_title:'Art '+c,color:'Blue',size,product_type:'Tees',status:'active',published_at:pub===''?'':'2025-01-01T10:00:00+05:00'});
-  const art=(c,o)=>{
-    const sizes=o.sizes||{M:1};
-    Object.keys(sizes).forEach(sz=>{prods.push(prod(c,sz));
-      days.forEach(n=>{const q=o.daily(n,sz);if(q>0)items.push(li(c+'-'+sz,q,D[n]));});
-      defs.push([c,sz,o.stock]);});
-  };
-  prods.push(prod('GF','M'));items.push(li('GF-M',10,'2026-06-01'));
-  for(let k=1;k<=10;k++)art('R'+k,{daily:()=>3+k,stock:()=>28});
-  art('A1',{daily:()=>4,stock:()=>60});
-  const aug20=R('_siAxDayNum("2026-08-20")'),aug21=R('_siAxDayNum("2026-08-21")');
-  art('O1',{daily:n=>n<=aug20?4:0,stock:n=>n<aug21?50:0});
-  art('V1',{daily:n=>n%2===0?1:0,stock:()=>400});
-  const jun10=R('_siAxDayNum("2026-06-10")');
-  art('D1',{daily:n=>n===jun10?10:0,stock:()=>40});
-  art('D2',{daily:n=>n===jun10?10:0,stock:()=>200});
-  const jul7=R('_siAxDayNum("2026-07-07")'),aug4=R('_siAxDayNum("2026-08-04")');
-  art('F1',{daily:n=>n<jul7?0:(n<aug4?6:2),stock:()=>300});
-  art('T1',{daily:()=>1,stock:()=>100});items.push(li('T1-M',12,'2026-07-01','voided'));
-  art('H',{sizes:{S:1,M:1,L:1},daily:(n,sz)=>sz==='S'?2:1,stock:(n,sz)=>sz==='S'?0:100});
-  prods.push(prod('N1','M',''));items.push(li('N1-M',3,'2026-08-20'));defs.push(['N1','M',()=>500]);
-  const base=R('_siAxDayNum("2026-08-01")'),snaps=[];
-  for(let k=0;k<31;k++){const n=base+k,it={};let i=0;defs.forEach(([c,sz,fn])=>{it['i'+(i++)]={sku:c+'-'+sz,available:fn(n,sz)};});snaps.push({date:ds(n),items:it});}
-  R('_siProducts='+J(prods)+';_siLineItems='+J(items)+';_siOrders=[];_siWeeklyCloses=[];_siHist=_siAxBuildHistory('+J(snaps)+');_siHistState="ok";_siSnapshot='+J(snaps[30])+';_siPrevSnapshot='+J(snaps[23])+';_siAxCache=null;_siNaMemo=null;_siLoaded=true');
-  return snaps;
-}
+const NA=fs.readFileSync(path.join(__dirname,'shopify-needs-attention.test.js'),'utf8');   // its FIXTURE comment says what each article is
+const fixture=eval('('+NA.slice(NA.indexOf('function fixture(a){'),NA.indexOf('async function checks')).replace(/^function fixture/,'function')+')');
 function ruleBlock(rules){
   const k=rules.indexOf('match /inventory_article_meta/{code}');
   if(k<0)return'';
@@ -89,7 +44,7 @@ async function checks(src,rules){
   const ST=()=>R('J=JSON.stringify(_siNaState().counts)');
   const C0=JSON.parse(ST());
   const live=()=>R('_siAxLive().length'),codes=()=>R('J=JSON.stringify(_siNaState().issues.map(i=>i.code))');
-  o['baseline: critical 11, act 5, watch 2, action 16, total 18; 20 articles with sales or stock']=C0.critical===11&&C0.act===5&&C0.watch===2&&C0.action===16&&C0.total===18&&live()===20;
+  o['baseline: act 2, watch 1, total 3; 20 articles with sales or stock']=C0.act===2&&C0.watch===1&&C0.total===3&&live()===20;
   const until=(t,k)=>R('_siIgUntil('+J(t)+','+J(k)+')');
   o['periods from 2026-08-31: 1 week 09-07, 2 weeks 09-14, 1 month 09-30 (clamped), 3 months 11-30, 6 months 2027-02-28']=until('2026-08-31','1w')==='2026-09-07'&&until('2026-08-31','2w')==='2026-09-14'&&until('2026-08-31','1m')==='2026-09-30'&&until('2026-08-31','3m')==='2026-11-30'&&until('2026-08-31','6m')==='2027-02-28';
   o['month-end: 31 Jan + 1 month = 28 Feb (2026); 31 Aug 2023 + 6 months = 29 Feb 2024 (leap); 15 Dec + 3 months = 15 Mar next year; 30 Nov + 1 week = 7 Dec']=until('2026-01-31','1m')==='2026-02-28'&&until('2023-08-31','6m')==='2024-02-29'&&until('2026-12-15','3m')==='2027-03-15'&&until('2026-11-30','1w')==='2026-12-07';
@@ -122,13 +77,13 @@ async function checks(src,rules){
   o['write: only allowed fields, code = id, updatedBy = the username, ignoredUntil 2026-09-07, not forever']=(()=>{const k=Object.keys(w.data||{}),f=JSON.parse(R('J=JSON.stringify(_SI_META_FIELDS)'));return k.every(x=>f.includes(x))&&w.data.code==='R10'&&w.data.updatedBy==='afnan'&&w.data.ignoredBy==='afnan'&&w.data.ignoredUntil==='2026-09-07'&&w.data.ignoreForever===false&&typeof w.data.ignoredAt==='number'&&typeof w.data.updatedAt==='number'&&!('type' in w.data)&&!('season' in w.data);})();
   o['audit: logActivity "Article ignored" with the code and date']=W.acts.length===1&&W.acts[0][0]==='Article ignored'&&/R10/.test(W.acts[0][1])&&/2026-09-07/.test(W.acts[0][1]);
   o['toast says when it comes back']=a.state.toasts.some(t=>/Ignored until/.test(t)&&/Sep/.test(t));
+  R('__m=_siMeta;_siMeta=new Map([..._siMeta,["F1",_siMetaClean("F1",{ignoreForever:true})]]);_siIgVer++;');
   const C1=JSON.parse(ST());
-  o['Needs Attention counts: R10 (critical) gone -> critical 10, action 15, total 17; the pill reads 15']=C1.critical===10&&C1.action===15&&C1.total===17&&R('_siNaBadge()')===15&&/Needs Attention<span class="si-na-pill"[^>]*>15</.test(R('_siTabBar()'));
-  o['Needs Attention list and chips: no R10 issue, the ranked list starts at R9, the reason counts follow']=(()=>{const c=JSON.parse(codes());return!c.includes('R10')&&c.includes('R9')&&R('_siNaState().counts.byGroup.stock')===12;})();
-  o['Needs Attention rows read the live set: the situation of R10 cannot be found from the list (_siNaFind)']=!R('_siNaFind("R10")');
-  o['Overview tiles read the same counts (16 -> 15 need action)']=/<div class="num">15<\/div>/.test(R('_siOverviewAttnTiles()'));
+  o['Needs Attention: F1 ignored: 1 to act, 2 in all, the pill and the tile read 1, O1 leads the list, its chip has none and it cannot be opened']=C1.act===1&&C1.total===2&&R('_siNaBadge()')===1&&/Needs Attention<span class="si-na-pill"[^>]*>1</.test(R('_siTabBar()'))&&/<div class="num">1<\/div>/.test(R('_siOverviewAttnTiles()'))&&codes()==='["O1","T1"]'&&R('_siNaState().reasons.demand.length')===0&&!R('_siNaFind("F1")');
+  R('_siMeta=__m;_siIgVer++;');
+  o['and back: 3 in all']=JSON.parse(ST()).total===3;
   o['Explorer Overview rows: 19 (R10 gone), the others untouched']=(()=>{const c=JSON.parse(R('J=JSON.stringify(_siAxOvRows().map(r=>r.a.code))'));return c.length===19&&!c.includes('R10')&&c.includes('R9');})();
-  o['Explorer Overview situation lists: R10 is in none of them']=['reorder','risk','stuck','winner'].every(k=>!R('_siAxOvRows().filter(r=>_siAxOvIn(r,'+J(k)+')).some(r=>r.a.code==="R10")'));
+  o['Explorer Overview: R10 is not in it']=!R('_siAxOvList(_siAxOvRows()).some(r=>r.a.code==="R10")');
   o['Portfolio: 19 articles and 1,196 fewer units (R10 sells 13 a day for 92 days)']=(()=>{
     const after=JSON.parse(R('J=JSON.stringify({a:_siAxPf().tot.articles,u:_siAxPf().tot.units})'));
     R('_siMeta=new Map();_siIgVer++;');const bef=JSON.parse(R('J=JSON.stringify({a:_siAxPf().tot.articles,u:_siAxPf().tot.units})'));
@@ -142,7 +97,7 @@ async function checks(src,rules){
   o['Search result chip for a dated ignore reads "Ignored until <date>"']=(()=>{R('_siMeta=new Map([["R10",_siMetaClean("R10",{ignoredUntil:"2026-09-07"})]]);_siIgVer++;');const h=R('(()=>{_siAxModeSel="search";_siAxQuery="R10";return _siAxResultsHtml();})()');R('_siMeta=new Map([["R10",_siMetaClean("R10",{ignoreForever:true})]]);_siIgVer++;');return/Ignored until [^<]*Sep/.test(h);})();
   o['Compare can still add an ignored article']=R('_siAxCmp=[];_siAxTryAdd("R10").ok')===true;
   o['the article page offers Restore (not Ignore) for an ignored article, and Ignore for the others']=(()=>{R('_siAxSel="R10";_siAxModeSel="search"');const h=R('_siAxSearchBody()');R('_siAxSel="R9"');const h2=R('_siAxSearchBody()');R('_siAxSel="";');return/_siIgRestore/.test(h)&&/Ignored for good/.test(h)&&/_siIgOpen/.test(h2)&&!/_siIgRestore/.test(h2);})();
-  o['tab bar: four sections; Today carries a sub-bar with "Ignored (1)" before Advanced']=(()=>{R('_siSection="today";_siSub=""');const b=R('_siTabBar()');return(b.match(/class="gp-tab[ "]/g)||[]).length===4&&/Ignored \(1\)/.test(b)&&b.indexOf('Ignored')<b.indexOf('Advanced');})();
+  o['tab bar: four sections; Today carries a sub-bar with "Ignored (1)"']=(()=>{R('_siSection="today";_siSub=""');const b=R('_siTabBar()');return(b.match(/class="gp-tab[ "]/g)||[]).length===4&&/Ignored \(1\)/.test(b);})();
   R('_siMetaState="ok";');
   o['Ignored tab: lists R10 with its picture tile, code, class chip, return date 8 Sep and "by afnan"; Restore button']=(()=>{
     R('_siMeta=new Map([["R10",_siMetaClean("R10",{ignoredUntil:"2026-09-07",ignoredAt:'+Date.parse('2026-08-31T12:00:00+05:00')+',ignoredBy:"afnan"})]]);_siIgVer++;');
@@ -158,7 +113,7 @@ async function checks(src,rules){
   const nW=W.calls.length;
   await R('window._siIgRestore("R10")');
   const rw=W.calls[nW]||{};
-  o['restore: a merge write that clears the four ignore fields (no delete), the article is back in the lists and counts']=!!rw.opts&&rw.opts.merge===true&&rw.data.ignoredUntil===null&&rw.data.ignoreForever===false&&rw.data.ignoredAt===null&&rw.data.ignoredBy===null&&!R('_siIgnored("R10")')&&live()===20&&JSON.parse(ST()).total===18;
+  o['restore: a merge write that clears the four ignore fields (no delete), the article is back in the lists and counts']=!!rw.opts&&rw.opts.merge===true&&rw.data.ignoredUntil===null&&rw.data.ignoreForever===false&&rw.data.ignoredAt===null&&rw.data.ignoredBy===null&&!R('_siIgnored("R10")')&&live()===20&&JSON.parse(ST()).total===3;
   o['restore is audited as "Article restored"']=W.acts[W.acts.length-1][0]==='Article restored';
   W.fail=Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});
   const tN=a.state.toasts.length;
@@ -200,7 +155,7 @@ async function checks(src,rules){
   FR('collection=function(d,n){return{n}};doc=function(d,c,id){return{c,id}};');
   let threw=false;try{await FR('_siMetaLoad()');}catch(_){threw=true;}
   const cf=JSON.parse(FR('J=JSON.stringify(_siNaState().counts)'));
-  o['failed read: never rejects, state "error", EVERY article still visible (counts equal the baseline), nothing hidden']=!threw&&FR('_siMetaState')==='error'&&FR('_siAxLive().length')===20&&cf.total===18&&cf.critical===11;
+  o['failed read: never rejects, state "error", EVERY article still visible (counts equal the baseline), nothing hidden']=!threw&&FR('_siMetaState')==='error'&&FR('_siAxLive().length')===20&&cf.total===3&&cf.act===2;
   o['failed read: a quiet note "Ignore list could not be read" with Retry on Overview, Needs Attention and the Explorer']=(()=>{const n=FR('_siMetaNote()');return/Ignore list could not be read/.test(n)&&/_siMetaRetry/.test(n)&&/Ignore list could not be read/.test(FR('_siOverviewAttnTiles()'))&&/Ignore list could not be read/.test(FR('_siNaListHtml()'))&&/Ignore list could not be read/.test(FR('_siArticleExplorerSection()'));})();
   o['no note when the read worked']=BR('_siMetaNote()')==='';
   o['escaping: a hostile ignoredBy / name never reaches the Ignored tab as markup']=(()=>{
@@ -213,7 +168,7 @@ async function checks(src,rules){
   const allowed=['idx._lv=idx.list.filter(a=>!_siIgnored(a.code))','const list=_siAxIndex().list;','idx.list.forEach(a=>{','${idx.list.length}articles'];
   o['every use of the FULL index list is accounted for: the live-set builder, Search, the demand pool, the header count (4 lines, no other)']=hits2.length===4&&allowed.every(x=>hits2.some(h=>h.includes(x.replace(/\s/g,''))));
   o['every list builder reads _siAxLive(): class counts, Explorer Overview rows and categories, Portfolio rows, Needs Attention rows']=['_siAxLive().forEach(a=>{if(a.units>0||a.hasStock)c[','const base=_siAxLive();','return _siAxFLive().filter(a=>(a.units>0||a.hasStock)&&(!_siAxOvCat','const cats=[...new Set(_siAxFLive().filter(','const rows=_siAxFLive().filter(a=>a.units>0||a.hasStock).map(a=>({a,m:_siAxStats(a)','const rows=_siAxLive().filter(a=>a.units>0||a.hasStock).map(_siNaRow)'].every(x=>src.includes(x));
-  o['the memos are keyed on the ignore state (Needs Attention and Portfolio recompute after an ignore or an expiry)']=(src.match(/const sig=[^\n]*_siIgKey\(\)/g)||[]).length===2;
+  o['the memos are keyed on the ignore state (Needs Attention and Portfolio recompute after an ignore or an expiry)']=(src.match(/\bsig=[^\n]*_siIgKey\(\)/g)||[]).length===2;
   const blk=ruleBlock(rules);
   const fieldsJs=JSON.parse(R('J=JSON.stringify(_SI_META_FIELDS)'));
   const hasOnly=(/keys\(\)\.hasOnly\(\[([^\]]*)\]\)/.exec(blk)||[])[1]||'';
@@ -245,7 +200,7 @@ module.exports=async function(){
   await brk('forever ignored not honoured','if(m.ignoreForever===true)return true;','',K('forever stays'));
   await brk('one-week is 6 days',"d+(k==='1w'?7:14)","d+(k==='1w'?6:14)",K('periods from'));
   await brk('months not clamped','Math.min(d,last)','d',K('month-end'));
-  await brk('Needs Attention uses the full list','const rows=_siAxLive().filter(a=>a.units>0||a.hasStock).map(_siNaRow);','const rows=_siAxIndex().list.filter(a=>a.units>0||a.hasStock).map(_siNaRow);',K('Needs Attention counts').concat(K('Overview tiles')));
+  await brk('Needs Attention uses the full list','const rows=_siAxLive().filter(a=>a.units>0||a.hasStock).map(_siNaRow)','const rows=_siAxIndex().list.filter(a=>a.units>0||a.hasStock).map(_siNaRow)',K('Needs Attention: F1'));
   await brk('Explorer Overview uses the full list','return _siAxFLive().filter(a=>(a.units>0||a.hasStock)&&(!_siAxOvCat','return _siAxIndex().list.filter(a=>(a.units>0||a.hasStock)&&(!_siAxOvCat',K('Explorer Overview rows'));
   await brk('Portfolio uses the full list','const rows=_siAxFLive().filter(a=>a.units>0||a.hasStock).map(a=>({a,m:_siAxStats(a)','const rows=_siAxIndex().list.filter(a=>a.units>0||a.hasStock).map(a=>({a,m:_siAxStats(a)',K('Portfolio'));
   await brk('class counts use the full list','_siAxLive().forEach(a=>{if(a.units>0||a.hasStock)c[','_siAxIndex().list.forEach(a=>{if(a.units>0||a.hasStock)c[',K('Class counts'));
@@ -265,7 +220,7 @@ module.exports=async function(){
   await brk('never tick ignored','const choice=nv&&nv.checked?\'never\':','const choice=',K('dialog: Ignore with the default'));
   await brk('a sixth period sneaks in',"{k:'6m',l:'6 months'}]","{k:'6m',l:'6 months'},{k:'1y',l:'1 year'}]",K('dialog: ONE question'));
   await brk('button code not escaped','data-code="${_siEsc(code)}" onclick="window.${on?','data-code="${code}" onclick="window.${on?',K('escaping: the code in the Ignore'));
-  await brk('memo not keyed on ignore (NA)',"+_siHistState+'|'+_siIgKey()+'|'+_siMetaState+'|'+_siPoSig();\n  if(_siNaMemo","+_siHistState+'|'+_siMetaState+'|'+_siPoSig();\n  if(_siNaMemo",K('the memos'));
+  await brk('memo not keyed on ignore (NA)','sig=[_siPktDate(0),_siHistState,_siIgKey(),','sig=[_siPktDate(0),_siHistState,',K('the memos'));
   await brk('rules: authed() instead of signedIn()','allow create, update: if signedIn()\n        && code.matches','allow create, update: if authed()\n        && code.matches',K('rules: writes need'),true);
   await brk('rules: read without isQaRead','allow read: if isQaRead() || signedIn();\n      allow create, update: if signedIn()\n        && code.matches','allow read: if signedIn();\n      allow create, update: if signedIn()\n        && code.matches',K('rules: read is'),true);
   await brk('rules: updatedBy not bound',"request.resource.data.updatedBy == userEmail().split('@')[0]",'request.resource.data.updatedBy is string',K('rules: updatedBy'),true);

@@ -100,6 +100,7 @@ async function loadNotesData(){
       console.warn('[notes] query failed ('+jobs[i].name+'):',msg);
     }
   });
+  if(ok)await _notesDraftRestore(map);
   _notesLoadError=ok?null:(firstErr||'Could not read notes');
   notesPages=Object.values(map).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
   notesLoaded=true;
@@ -717,25 +718,52 @@ function _notesSaveDebounced(){
   clearTimeout(_notesSaveTimer);
   _notesSaveTimer=setTimeout(_notesSaveNow,900);
 }
+/* Leaving within that last second (reload, closing the app, switching to another one) saves at once. The browser can still cut that write off while the page goes
+   away, so the text is also put in localStorage first (that is done before the page goes). The next load of the notes finishes the save (_notesDraftRestore); a save that
+   got through removes it. */
+const _NOTES_DRAFT='groovy-notes-draft';
+function _notesFlush(){
+  if(_notesSaveTimer===null||!_notesEditPage||!_notesCanEdit(_notesEditPage))return;
+  try{localStorage.setItem(_NOTES_DRAFT,JSON.stringify({uid:session.uid,id:_notesEditPage.id,base:_notesEditPage.updatedAt||0,title:_notesEditPage.title,blocks:_notesEditBlocks}));}catch(e){}
+  _notesSaveNow();
+}
+function _notesDraftDrop(){try{localStorage.removeItem(_NOTES_DRAFT);}catch(e){}}
+// `map` = the pages just read. Only over the page as it was when the text was typed: saved since (by that last write, or by somebody else) = the draft is dropped.
+async function _notesDraftRestore(map){
+  let d=null;try{d=JSON.parse(localStorage.getItem(_NOTES_DRAFT)||'null');}catch(e){}
+  if(!d||d.uid!==session.uid)return;
+  const p=map[d.id];
+  if(p&&(p.updatedAt||0)===d.base&&Array.isArray(d.blocks)&&_notesCanEdit(p)){
+    const patch={title:d.title,blocks:d.blocks,updatedAt:Date.now(),updatedByName:session.name};
+    try{await updateDoc(doc(db,'notes_pages',d.id),patch);Object.assign(p,patch);}
+    catch(e){console.warn('[notes] could not finish the last save:',e&&e.message);return;}   // kept for the next load
+  }
+  if(p)_notesDraftDrop();
+}
+window.addEventListener('pagehide',_notesFlush);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')_notesFlush();});
 
 // Autosave fires on nearly every keystroke — opts out of the shared
 // blocking "Saving…" overlay (js/shared.js) the same way js/boards.js does
 // (see its _boardsSaveNow comment), so typing doesn't get interrupted by a
 // full-screen block; #note-save-status carries the ambient feedback instead.
 async function _notesSaveNow(){
-  clearTimeout(_notesSaveTimer);
+  clearTimeout(_notesSaveTimer);_notesSaveTimer=null;
   if(!_notesEditPage||!_notesEditPage.id||!_notesCanEdit(_notesEditPage))return;
   _notesSetSaveStatus('Saving…');
   if(typeof window._gvSilentSaveStart==='function')window._gvSilentSaveStart();
   try{
-    await updateDoc(doc(db,'notes_pages',_notesEditPage.id),{
-      title:_notesEditPage.title,
-      blocks:_notesEditBlocks,
-      updatedAt:Date.now(),
+    const page=_notesEditPage,blocks=_notesEditBlocks,now=Date.now();
+    await updateDoc(doc(db,'notes_pages',page.id),{
+      title:page.title,
+      blocks,
+      updatedAt:now,
       updatedByName:session.name
     });
-    const idx=notesPages.findIndex(p=>p.id===_notesEditPage.id);
-    if(idx>-1){notesPages[idx].title=_notesEditPage.title;notesPages[idx].blocks=_notesEditBlocks;notesPages[idx].updatedAt=Date.now();}
+    const idx=notesPages.findIndex(p=>p.id===page.id);
+    if(idx>-1){notesPages[idx].title=page.title;notesPages[idx].blocks=blocks;notesPages[idx].updatedAt=now;}
+    page.updatedAt=now;
+    if(_notesSaveTimer===null)_notesDraftDrop();
     _notesSetSaveStatus('Saved');
   }catch(e){
     _notesSetSaveStatus('Save failed');

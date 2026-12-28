@@ -63,13 +63,16 @@ function app(extra){
 const ids=a=>a.run('_fabRegFiltered().map(g=>g.id).join(",")');
 const preset=(a,p)=>a.run(`(_fabRegDate={preset:'${p}',from:'',to:''},1)`);
 
-module.exports=function(){
+module.exports=async function(){
   const s=suite('fabric');
 
   s.section('the registry only ever holds fabric issues');
   {
     const a=app();
     s.eq('a garments gate pass is not an issue',a.run('_fabIssueRecords().some(g=>g.id==="GP-X")'),false);
+    a.run("allPasses.push({id:'GP-DYE',gpType:'fabric',gpReason:'process',fabricQty:23.8,fabricUnit:'kg',date:'2026-10-09',ts:9})");
+    s.eq('fabric sent out for dyeing is not a cutting issue',a.run('_fabIssueRecords().some(g=>g.id==="GP-DYE")'),false);
+    a.run('allPasses.pop()');
     s.eq('all seven fabric issues are',a.run('_fabIssueRecords().length'),7);
   }
 
@@ -188,7 +191,7 @@ module.exports=function(){
   {
     const a=app();
     preset(a,'today');
-    a.run('window.fabExportIssueRegistry()');
+    await a.run('window.fabExportIssueRegistry()');
     const x=a.sheets[0];
     s.eq('two rows plus header, blank and total',x.aoa.length,5);
     s.eq('only the filtered POs',x.aoa.slice(1,3).map(r=>r[2]).join(','),'PO-001,PO-002');

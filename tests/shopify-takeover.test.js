@@ -55,7 +55,7 @@ async function checks(src){
   o['the bar carries an Exit control']=/id="si-tk-exit"[^>]*onclick="window\._siTkExit\(\)"/.test(T.mounted[0])&&/Exit/.test(T.mounted[0]);
   const rail=T.reg['si-tk-rail'];
   const items=(rail.innerHTML.match(/class="si-tk-item/g)||[]).length;
-  o['the rail lists every entry of the one section list (4)']=items===4&&R('_siNavItems().length')===4&&R('JSON.stringify(_siNavItems().map(x=>x.id))')===R('JSON.stringify(_SI_SECTIONS.map(x=>x.id))');
+  o['the rail lists every entry of the one section list (4)']=items===4&&R('_siNavItems().length')===4&&R('JSON.stringify(_siNavItems().map(x=>x.id))')===R('JSON.stringify(_siSections().map(x=>x.id))');
   o['the active section is marked aria-current and .on (Today)']=/si-tk-item on" data-sec="today" aria-current="page"/.test(rail.innerHTML)&&(rail.innerHTML.match(/aria-current/g)||[]).length===1;
   o['the address bar names the section: #inventory/today via replaceState']=T.hash()==='#inventory/today'&&T.calls.length>=1;
   await ctx_show(T,'shopify-intel');await ctx_show(T,'shopify-intel');
@@ -132,7 +132,7 @@ async function checks(src){
   d=D('#inventory/not-a-section');
   o['an unknown section lands on Today, never a blank page']=d.r===true&&d.t.R('_siSection')==='today';
   d=D('#inventory/typeseason');
-  o['#inventory/typeseason opens Articles with the Type & season sub-view']=d.r===true&&d.t.R('_siSection')==='articles'&&d.t.R('_siSub')==='typeseason';
+  o['#inventory/typeseason, an old address, opens Articles']=d.r===true&&d.t.R('_siSection')==='articles'&&d.t.R('_siSub')==='';
   d=D('#inventory/../x');
   o['a malformed hash is ignored']=d.r===false&&d.t.shown.length===0;
   d=D('#board=abc');
@@ -178,7 +178,7 @@ module.exports=async function(){
   s.ok('height is 100dvh with a 100vh line before it',/height:calc\(100vh - [^;]*\);height:calc\(100dvh - /.test(tk));
   s.ok('html and body stop the page behind from scrolling',/body\.si-fullscreen\{[^}]*overflow:hidden/.test(CSS)&&/html\.si-fullscreen\{[^}]*overflow:hidden/.test(CSS)&&/body\.si-fullscreen\{[^}]*height:100dvh/.test(CSS));
   s.ok('bar and rail are hidden unless body.si-fullscreen is set',/\.si-tk-bar,\.si-tk-rail\{display:none\}/.test(CSS));
-  s.ok('the takeover hides only the tab ROW: the sub-bar (Weekly Close, Ignored, Advanced, Type & season) stays reachable',/body\.si-fullscreen #si-tab-bar>\.gp-tabs\{display:none\}/.test(CSS)&&!/body\.si-fullscreen #si-tab-bar\{display:none\}/.test(CSS));
+  s.ok('the takeover hides only the tab ROW: the sub-bar (Weekly Close, Ignored) stays reachable',/body\.si-fullscreen #si-tab-bar>\.gp-tabs\{display:none\}/.test(CSS)&&!/body\.si-fullscreen #si-tab-bar\{display:none\}/.test(CSS));
   s.ok('bar and rail sit at z-index 121, under 500',/body\.si-fullscreen \.si-tk-bar\{[^}]*z-index:121/.test(CSS)&&/body\.si-fullscreen \.si-tk-rail\{[^}]*z-index:121/.test(CSS));
   s.ok('the FAB is not hidden (it is on the Mood Boards canvas)',!/si-fullscreen #bug-report-fab\{[^}]*display:none/.test(CSS));
   s.ok('on a phone the FAB clears the dock',/@media \(max-width:600px\)\{[\s\S]*body\.si-fullscreen #bug-report-fab\{bottom:calc\(var\(--si-tk-dock\)/.test(CSS));
@@ -206,7 +206,7 @@ module.exports=async function(){
   await brk('audience gate opened to every role','session.role===\'owner\'||session.u===\'mustafa\'||session.role===\'csr_lead\'||session.role===\'creator_content_ops_lead\'','true',['a worker is not on the audience: nothing opens','Arfat (manager role) is not on the audience: the gate is a list, not a role']);
   await brk('manager role granted wholesale','session.u===\'mustafa\'','session.role===\'manager\'',['Arfat (manager role) is not on the audience: the gate is a list, not a role']);
   await brk('no session still opens','if(!link||typeof session===\'undefined\'||!session||!_siTkAllowed())return false;','if(!link)return false;',['no session: nothing opens (fail closed)']);
-  await brk('unknown section not defaulted','const r=_siSecResolve(m[1]||\'today\');return{section:r.sec,sub:r.sub};','return{section:m[1]||\'today\',sub:\'\'};',['an unknown section lands on Today, never a blank page']);
+  await brk('unknown section not defaulted','const r=_siSecResolve(m[1]||\'today\');return{section:r.sec,sub:r.sub,','return{section:m[1]||\'today\',sub:\'\',rest:\'\'};const r={};return{',['an unknown section lands on Today, never a blank page']);
   await brk('hash writes push history','history.replaceState(null,\'\',base+want)','history.pushState(null,\'\',base+want)',['the address bar names the section: #inventory/today via replaceState']);
   await brk('hash left behind on leave','if(was)_siTkSetHash(\'\');','',['exiting clears the #inventory hash']);
   await brk('rail has its own list','return _siNavItems().map(t=>{\n    const on=_siSection===t.id;','return [{id:"today",label:"Today"}].map(t=>{\n    const on=_siSection===t.id;',['the rail lists every entry of the one section list (4)']);

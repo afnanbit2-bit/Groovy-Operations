@@ -115,7 +115,7 @@ bypassed). A status from the origin means the proxy let the request through.
 | Host | Result |
 |---|---|
 | `groovyoperations.netlify.app` | `/` 200, `server: Netlify` |
-| `www.gstatic.com` | `/` 404 from the origin (`server: sffe`); the four Firebase SDK files `index.html` imports, `/firebasejs/10.12.2/firebase-{app,firestore,auth,database}.js`, each 200 (101,721 / 436,574 / 150,996 / 186,299 bytes) |
+| `www.gstatic.com` | `/` 404 from the origin (`server: sffe`); the four Firebase SDK files `index.html` imports, `/firebasejs/10.12.2/firebase-{app,firestore,auth,database}.js`, each 200 (101,721 / 436,574 / 150,996 / 186,299 bytes); vendored on our own site since 26 Dec 2026 |
 | `cdnjs.cloudflare.com` | `/` 200; `/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js` 200 (364,463 bytes) |
 | `cdn.jsdelivr.net`, `unpkg.com` | `/` 301, 200 |
 | `cloudinary.com` | `/` 200; `/documentation` 200; `support.cloudinary.com/` 302 |
@@ -237,7 +237,7 @@ agrees with the table above.
   re-checked; the remarks elsewhere that call them unreachable are unknown, not verified.
 - **Comments in other files still carry the superseded premise** (a `grep -rn` on 29 Sept found
   "cannot reach `*.netlify.app` / Cloudinary / gstatic" or "the sandbox cannot sign in" in
-  `BOARD.md`, `BOARD-LOG.md`, `PATTERN_HUB_PLAN.md`, `MASTER_ACCOUNTS_PLAN.md`, `tests/README.md`,
+  `BOARD.md`, `BOARD-LOG.md`, `MASTER_ACCOUNTS_PLAN.md`, `tests/README.md`,
   `tests/harness.js`, `tests/smoke-layout.js`, `tests/ma-attach.test.js`, `tests/ma-server.test.js`,
   `tests/e2e/board.e2e.js` (header), `js/boards.js`, `netlify/lib/ma-server.js` and
   `netlify/functions/image-search.js`) — this change edited only `CLAUDE.md`, `QA_ACCESS.md` and the

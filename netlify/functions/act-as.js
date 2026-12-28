@@ -126,7 +126,7 @@ async function doEnd(admin, db, t, nowMs, event) {
   return srv.json(200, { ok: true });
 }
 
-exports.handler = async function (event) {
+const handler = async function (event) {
   if (event.httpMethod !== 'POST') return ERR(405, 'POST only');
   const body = srv.parseBody(event);
   if (!body) return ERR(400, 'Invalid request.');
@@ -148,3 +148,6 @@ exports.handler = async function (event) {
     return ERR(500, 'Something went wrong. Try again.');
   }
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

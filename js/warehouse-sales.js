@@ -1273,8 +1273,7 @@ window.whsDelete=async function(id){
 };
 
 // ── Excel ────────────────────────────────────────────────────────────────
-window.whsExport=function(){
-  if(typeof XLSX==='undefined'){showToast('Excel export is not available — the spreadsheet library did not load.',true);return;}
+window.whsExport=async function(){
   const today=whsToday();
   const list=whsFilterSales(whSales,_whsFilter,_whsQuery,today);
   if(!list.length){showToast('Nothing to export for this filter.',true);return;}
@@ -1284,6 +1283,7 @@ window.whsExport=function(){
   const lines=[['Date','Order #','Customer','Article','Variant','Barcode','Article code','Qty','Price','Line total','Catalog price','Flag']];
   for(const s of list)for(const l of s.lines||[])
     lines.push([s.date,s.orderNo||s._id,s.customerName,l.title||'',l.variant||'',l.sku||'',l.code||'',Number(l.qty)||0,Number(l.price)||0,Number(l.total)||0,l.catalogPrice==null?'':l.catalogPrice,l.manual?'not in the catalog':l.priceEdited?'price changed':'']);
+  if(typeof XLSX==='undefined'&&!await gvLib('xlsx').catch(()=>null)){showToast('Excel export is not available — the spreadsheet library did not load.',true);return;}
   const wb=XLSX.utils.book_new();
   [['Sales',sales],['Articles',lines]].forEach(([name,aoa])=>{
     const ws=XLSX.utils.aoa_to_sheet(aoa);

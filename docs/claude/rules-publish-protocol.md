@@ -9,7 +9,7 @@ Only exception: GitHub Actions itself is down. Then the owner runs the same tool
 ## Patches, not snapshots
 A request does not carry a finished rules file. It carries an EDIT SET that the workflow applies to whatever is live at the moment of the release:
 - `edits`: a list of `{old_text, new_text}`. Each `old_text` must occur EXACTLY ONCE in the live text (crude-stripped: no indentation, no `//` lines). Missing or ambiguous anchor = the run stops with `CONFLICT`, names who published the live text, and changes nothing.
-- `transform`: a named, deterministic, behaviour-preserving rewrite. Today: `diet` (`tools/rules/tierA.js` + `tierB.js`: `sp()` string lists + the service-scope helpers). The workflow proves it on the spot: the inlining checker (`tools/rules/chk/check.js`) must find 0 mismatches between the text before and after, on every match path and every allow, and the scope lint 0 violations.
+- `transform`: a named, deterministic, behaviour-preserving rewrite. After one is live, a list in live may read `sp('...')`: take anchors from `live/LATEST.rules`, never from an older draft (an old anchor stops with `CONFLICT`). Today: `lists` (the long field-name lists only, 8 or more items, never a list of people: `['a','b',...]` becomes `sp('a,b,...')`, frees about 5 KB compiled; the first thing to use when a rule does not fit) and `diet` (about 12 KB: `tools/rules/tierA.js` + `tierB.js`: `sp()` string lists + the service-scope helpers). The workflow proves it on the spot: the inlining checker (`tools/rules/chk/check.js`) must find 0 mismatches between the text before and after, on every match path and every allow, and the scope lint 0 violations.
 So when the other session publishes while your request waits, your request is not dead: it is applied to their text.
 
 ## What the approval means (read this before approving)
@@ -30,10 +30,22 @@ a. Fetch the LIVE ruleset; its text is the base (never `main`'s or a branch's `f
 b. Anchors exactly once (edits); equivalence proof and scope lint (transform).
 c. Deploy text = its own crude strip (`grep -v '^\s*//' f | sed 's/^[ \t]*//' | grep -v '^$'`); `rules_version`, balanced braces, no open catch-all.
 d. Block check: every `match` block of live must be in the result. A removal on purpose is named in `allow_removed_blocks` and lands in the ledger row.
-e. Size: AST nodes (`tools/rules/ast.js`) against a ceiling (default 19,500, repository variable `RULES_MAX_NODES`; a request can only lower it). Refused at the PREVIEW, before anyone is asked to approve. The compiled cap is 256,000 B and tracks the node count only roughly: 18,916 and 19,046 nodes were accepted, 19,963 was refused at 272,411 B, and a +719 B edit on 18,916 was refused at 256,960 B. Google's own refusal at release is atomic and leaves live untouched.
+e. Size: the COMPILED size, calculated before anyone is asked to approve (`tools/rules/csize.js`, no key, no Google call). Over the cap = `SIZE_CAP` at the PREVIEW; less than 1,000 B left = a `NEAR THE CAP` warning on the run page. The calculated and the real limits:
+   - Cap: the compiled rules must be SMALLER than 256,000 B. Live 756be312 (26 Dec 2026, 12:52 UTC) is 252,075 B: 3,925 B are free (calculated). The transform `lists` is in it already; the next step for more room is `diet`.
+   - The calculation gives exactly Google's figure on all three refusals whose text we have: 272,411 B (19 Dec, 19,963 nodes), 256,960 B (21 Dec, 19,007 nodes), 257,904 B (26 Dec, 19,389 nodes, md5 d99c2a8a). Every text Google accepted calculates under the cap. Verified: `publish/test/size.unit.test.js`. It is still a model of Google's compiler: Google's own check at the release is the judge, it is atomic and leaves live untouched.
+   - AST nodes (`tools/rules/ast.js`) are only the second guard, default ceiling 19,300 (was 19,500, too generous: 19,389 was refused, and so was 19,007 with long names in it; 19,224 is live). Names, paths and list items count too, so nodes alone never prove that a text fits.
+   - Recalibrate after any refusal with a figure: add the text to `size.unit.test.js`; `tools/rules/CompiledSize.java` measures with Google's own compiler from the emulator jar.
 f. Compile test by Google, then release, then re-fetch: live md5 must equal the released md5 (`VERIFY_FAILED` = say so at once).
 g. Soft lock: a fresh `PUBLISHING:` line of the OTHER session in `NOTES.md` on `main` stops the run (`LOCKED`) unless the request sets `override_lock` to the reason.
 Still the session's job before asking: the emulator suites (`tests/rules-emulator-*.js`) on the text the preview shows, for any edit that changes behaviour.
+
+## Shortened live text (transform `shortnames`)
+`"transform": ["diet", "shortnames"]` (shortnames always last) gives every rule function a short name at the very end of a release: compiled size -16 KB on the live text of 27 Dec 2026 (246,624 to 230,295 B). The names carry no meaning, so the READABLE text stays the source of truth:
+- The release keeps the readable text on the log branch as `live/READABLE-<md5 of the text that went live>.rules`. Read that file, not `live/LATEST.rules`, when you write an `edits.json` against function names.
+- From then on every patch is applied to the readable copy found for the live md5 and the result is shortened again (sticky; no need to ask). The names are assigned by use count, so one patch can rename many functions: the preview diff of a patch on shortened live is larger than the patch.
+- Hard stops: `NAMES_MISMATCH` (the readable copy shortened is not exactly live: someone published outside the workflow, or the copy is stale); the shortening check (same tokens, only function names differ, names unique, none already used) fails; a patch that anchors on a long name when no readable copy exists is a `CONFLICT`.
+- Rollback: publish a saved ROLLBACK file as a snapshot. A shortened rollback target already has its READABLE file (named by its md5), so the next patch still works.
+- Code: `tools/rules/publish/shortnames.js`, test `test/shortnames.test.js` (runs in the self-test of every publish).
 
 ## Soft lock (only for multi-step work)
 A single patch needs no lock: the workflow re-applies it. Take the lock when you need live to hold still across several requests (additive now, tightening later): add `PUBLISHING: <who> since <UTC time>, base md5 <md5>` to the lock section of `NOTES.md`, push, remove it when done. `<who>` must contain Afnan or Ammar. Stale after 2 hours.

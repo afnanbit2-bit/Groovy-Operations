@@ -86,6 +86,23 @@ module.exports=async function(){
     s.eq('fsQueryOrdered returns []',(await a.run("fsQueryOrdered('store_transactions','ts',10)")).length,0);
   }
 
+  s.section('fsAdd: a lost answer is looked up, never saved twice');
+  {
+    const go=async(lose,read)=>{   // lose: how the first save ends; read: what the look-up says
+      const log=[];let n=0;const db={};
+      const a=app((u,o)=>{const m=o?'PATCH':'GET',id=u.split('/').pop();log.push(m);
+        if(m==='PATCH'){n++;if(n===1&&lose!=='ok'){if(lose==='after')db[id]=1;throw new TypeError('Failed to fetch');}db[id]=1;return res(200,{});}
+        if(read==='down')throw new TypeError('Failed to fetch');
+        return db[id]?res(200,{}):res(404,{});});
+      a.run('setTimeout=f=>{f();}');
+      let e=null;await a.run("fsAdd('acct_entries',{amount:5})").catch(x=>{e=x;});
+      return[Object.keys(db).length,log.join(' '),e&&e.message];
+    };
+    s.eq('saved, answer lost: one record, not sent again',JSON.stringify(await go('after')),JSON.stringify([1,'PATCH GET',null]));
+    s.eq('not saved: sent again under the same number',JSON.stringify(await go('before')),JSON.stringify([1,'PATCH GET PATCH',null]));
+    const d=await go('after','down');s.ok('no connection to look: it says it may be saved',/not known if this was saved/.test(d[2]||''),d[2]);
+  }
+
   s.section('fsList follows nextPageToken');
   {
     // It used to ignore the token, so anything past the first response page
@@ -344,7 +361,7 @@ module.exports=async function(){
     const a=app(u=>/runQuery/.test(u)?res(403,DENIED):res(200,{documents:[]}));
     await a.run('loadStoreData()');
     let threw=null;
-    await a.run("_renameStoreItemCode('NL01','NL02',{code:'NL02'})").catch(e=>{threw=e;});
+    await a.run("_renameStoreItemCode('NL01','NL02',x=>x)").catch(e=>{threw=e;});
     s.ok('it aborts',!!threw,'renamed against an unloaded history');
     s.ok('saying why',/movement history/.test(threw&&threw.message),threw&&threw.message);
   }

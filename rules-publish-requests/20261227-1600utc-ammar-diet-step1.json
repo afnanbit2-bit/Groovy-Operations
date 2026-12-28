@@ -1,0 +1,12 @@
+{
+ "mode": "publish",
+ "who": "Ammar's Claude",
+ "what_changed": "Rules diet step 1: string lists to sp() and 15 pure helpers, behaviour identical (live 8ff0cf2b, 253,141 B to 246,624 B compiled)",
+ "session": "ammar",
+ "patch": {
+  "transform": [
+   "diet"
+  ]
+ },
+ "pin_result_md5": "bd7678c4d46e3d624af84309ba3b7907"
+}

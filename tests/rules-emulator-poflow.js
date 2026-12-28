@@ -363,6 +363,18 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
       for(const [n,w] of [['arfat',ARFAT],['uzaib',UZAIB],['raees',RAEES],['umair',UMAIR],['qa',QA],['anon','anon']]){
         await refusedFor(pre,retarget(cs,'mustafa',n==='qa'||n==='anon'?'mustafa':n),w,n+' creating a flow:2 draft');}}});
 
+  for(const [mgr,me] of [['afnan',AFNAN],['ammar',AMMAR],['mustafa',MUSTAFA]])await t('New PO as '+mgr+': making a draft with every new field, changing it, and the store request are accepted',async()=>{
+    const f=makeFs();
+    const a=loadApp({files:['js/ph-core.js','js/por-core.js','js/po-flow.js','js/ph-write.js','js/pos.js','js/trims.js','js/store.js','js/product-library.js','js/po-flow-create.js','js/po-work-core.js','js/po-new.js'],session:SESSION(mgr),globals:Object.assign({},f.api,{Date:FixedDate,allPOs:[],allPasses:[],allItems:[{code:'L1',balance:5}],allPoIssueRequests:[],printingDataLoaded:true,allRecipes:[],_lookupRate:()=>null,localStorage:{getItem:()=>null,setItem(){},removeItem(){}},loadData:async()=>{},console:{log(){},error(){},warn(){},info(){}}})});
+    installMint(a);const sh=fs.readFileSync(path.join(REPO,'js/shared.js'),'utf8');a.run(/const STAGES=\[[\s\S]*?\n\];/.exec(sh)[0]+';const STAGE_KEYS=STAGES.map(s=>s.key);');
+    f.put('counters/main',{pos:120});f.put('articles/GHD012',{code:'GHD012',name:'Black Hoodie',active:true,approved:{by:'afnan',at:'x'}});const pre={};for(const [k,v] of f.store)pre[k]=clone(v);
+    const r=await a.run(`(async()=>{const F={code:'GHD012',name:'Black Hoodie',imgs:['https://res.cloudinary.com/x/f.jpg'],sizes:{on:['S','M'],other:[],known:true},chart:{img:'',rows:[{m:'Chest',v:{S:'20'}}]},trims:true,first:false};
+      const S=Object.assign(ponBlank('t1'),{code:'GHD012',total:'30',sizes:{S:'10',M:'20'},over:'yes',prio:'urgent',fab:'Fleece',colour:'Black',work:{printing:true,dye:true},due:'2027-01-05',notes:'x',from:{rank:1,date:'2026-12-26'}});
+      const c=await ponCreate(S,F);if(!c.ok)return c;const E=ponFromPO(Object.assign({fbKey:c.id},c.po));E.total='40';E.sizes={S:'20',M:'20'};const e=await ponSaveEdit(E,F);if(!e.ok)return e;await _createPoIssueRequest(e.po,{_id:'T1',items:[{itemCode:'L1',qtyPerPiece:1}]});return e;})()`);
+    need(r,'New PO');const cs=f.st.commitsFull;if(cs.length!==3)throw new Error('expected three commits, got '+cs.length);
+    await assertSucceeds(replayCommits(pre,cs,me));const s=await read('PO-121');if(s.sheetVersion!==2||s.qty!==40||s.oversell!==true||s.poStatus!=='reserved')throw new Error('stored wrong');
+    if(mgr==='afnan')await refusedFor(pre,retarget(cs.slice(0,1),'afnan','arfat'),ARFAT,'arfat making this draft');});
+
   console.log('\n'+pass+' passed, '+fail+' failed');
   await env.cleanup();
   process.exit(fail?1:0);

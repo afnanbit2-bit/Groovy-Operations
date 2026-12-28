@@ -15,6 +15,7 @@
    command line. Plain node, no npm dependencies. */
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const L = require('./lib');
+const SN = require('./shortnames');
 
 const SP_DEF = "function sp(s) { return s.split(','); }";
 const DIET_OFF = 'rsActive,lockedByMe,whOrdStr';   // the three helpers that did not pay for themselves (diet AB = 15 helpers)
@@ -27,6 +28,20 @@ function tool(toolsDir, rel, args, env) {
 }
 const must = (r, what) => { if (r.error || r.code !== 0) throw new L.PatchError('TRANSFORM_FAILED', what + ' failed: ' + String((r.error && r.error.message) || r.out).trim().split('\n').slice(-2).join(' / ').slice(0, 400)); return r; };
 
+/* lists = tierA on the LONG field-name lists only (8 or more items, never a list of people): ['a','b',...] becomes sp('a,b,...') with
+   ONE helper, sp = split(','). About 5 KB compiled on live dc0c49a2 in 93 places. One kind of change and nothing else, so it is the
+   first thing to reach for when a rule does not fit. */
+const LONG = '8';
+const lists = (text, toolsDir, tmp) => tierA(text, toolsDir, tmp, { LONG });
+function tierA(text, toolsDir, tmp, env) {
+  const f = n => path.join(tmp, n), hasSp = text.split('\n').indexOf(SP_DEF) >= 0;
+  if (!hasSp && /^function sp\(/m.test(text)) throw new L.PatchError('TRANSFORM_FAILED', 'live has a different function named sp: the transform cannot be applied');
+  fs.writeFileSync(f('in.rules'), text);
+  must(tool(toolsDir, 'tierA.js', [f('in.rules'), f('A.rules'), f('A.json')].concat(hasSp ? ['--no-helper'] : []), env), 'tierA');
+  const l = JSON.parse(fs.readFileSync(f('A.json'), 'utf8'));
+  return { text: L.crudeStrip(fs.readFileSync(f('A.rules'), 'utf8')), report: { lists: l.length, listItems: l.reduce((a, c) => a + c.items.length, 0), helpers: hasSp ? '' : 'sp:' + l.length } };
+}
+
 /* diet = tierA (all-string lists -> sp('a,b')) then tierB (15 service-scope helpers), the transforms that produced
    candidate AB. Made safe to run on a text that was ALREADY dieted (live after the first diet publish):
    - the sp helper is not added twice;
@@ -34,12 +49,7 @@ const must = (r, what) => { if (r.error || r.code !== 0) throw new L.PatchError(
      into a call of rqVoid) and a definition tierB adds again is dropped when it is identical to the existing one.
    A different function that already uses a helper's name is refused. */
 function diet(text, toolsDir, tmp) {
-  const f = n => path.join(tmp, n);
-  const hasSp = text.split('\n').indexOf(SP_DEF) >= 0;
-  if (!hasSp && /^function sp\(/m.test(text)) throw new L.PatchError('TRANSFORM_FAILED', 'live has a different function named sp: the diet cannot be applied');
-  fs.writeFileSync(f('in.rules'), text);
-  must(tool(toolsDir, 'tierA.js', [f('in.rules'), f('A.rules'), f('A.json')].concat(hasSp ? ['--no-helper'] : [])), 'tierA');
-  const lists = JSON.parse(fs.readFileSync(f('A.json'), 'utf8'));
+  const f = n => path.join(tmp, n), one = tierA(text, toolsDir, tmp);   // writes A.rules
   // pass 1 only to learn the helper names tierB owns
   must(tool(toolsDir, 'tierB.js', [f('A.rules'), f('B0.rules'), f('B0.json')], { OFF: DIET_OFF }), 'tierB');
   const names = JSON.parse(fs.readFileSync(f('B0.json'), 'utf8')).map(h => h.name);
@@ -64,9 +74,11 @@ function diet(text, toolsDir, tmp) {
     out.push(line);
   }
   const result = L.crudeStrip(out.join('\n'));
-  return { text: result, report: { lists: lists.length, listItems: lists.reduce((a, c) => a + c.items.length, 0), helpers: helpers.filter(h => h.count > 0).map(h => h.name + ':' + h.count).join(' ') } };
+  return { text: result, report: { lists: one.report.lists, listItems: one.report.listItems, helpers: helpers.filter(h => h.count > 0).map(h => h.name + ':' + h.count).join(' ') } };
 }
-const REGISTRY = { diet };
+const REGISTRY = { lists, diet };
+/* 'shortnames' is not in the registry: it is the LAST step (see apply) and is applied to every release while live is shortened. */
+const LAST = 'shortnames';
 
 /* Proof that `after` behaves as `before`. sp('a,b') is expanded back to a list on both sides first (unsp.js): the
    checker compares lists, and tierA only writes items without a comma, which is re-checked here. */
@@ -91,22 +103,44 @@ function proveEquivalent(before, after, toolsDir, tmp) {
 /* Apply a validated patch to a live text. The base is the crude strip of live (the published text already is one). */
 function apply(liveText, patch, opts) {
   const toolsDir = (opts && opts.toolsDir) || path.join(__dirname, '..');
-  const base = L.crudeStrip(liveText);
-  const res = { base, text: base, edits: [], transforms: [], equivalence: null };
+  let base = L.crudeStrip(liveText);
+  const res = { base, text: base, edits: [], transforms: [], equivalence: null, readable: null, names: null };
+  /* Shortened live: the patch is applied to the READABLE text kept next to it, and the result is shortened again at the end.
+     The readable text must give live back exactly (same text, same md5), or nothing is done. */
+  const names = patch.transform.indexOf(LAST) >= 0;
+  if (names && patch.transform[patch.transform.length - 1] !== LAST) throw new L.PatchError('BAD_PATCH', '"' + LAST + '" must be the last transform');
+  const steps = patch.transform.filter(n => n !== LAST);
+  const readable = opts && typeof opts.readable === 'string' ? L.crudeStrip(opts.readable) : null;
+  let sticky = false;
+  if (readable !== null) {
+    let m; try { m = SN.mangle(readable); } catch (e) { throw new L.PatchError('NAMES_MISMATCH', 'the readable copy of live cannot be shortened: ' + e.message); }
+    if (m.text !== base) throw new L.PatchError('NAMES_MISMATCH', 'the readable copy kept next to live (' + L.md5(readable) + ') does not give live ' + L.md5(base) + ' when shortened. Someone published outside the workflow, or the copy is stale. Nothing was changed');
+    base = readable; res.base = readable; res.text = readable; sticky = true;
+  }
   if (patch.edits.length) {
     const e = L.applyEdits(base, patch.edits);
     res.text = L.crudeStrip(e.text); res.edits = e.applied;
   }
-  if (patch.transform.length) {
+  if (steps.length) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rp-patch-'));
     try {
-      for (const name of patch.transform) {
+      for (const name of steps) {
+        if (!REGISTRY[name]) throw new L.PatchError('BAD_PATCH', 'unknown transform ' + name);
         const before = res.text, t = REGISTRY[name](before, toolsDir, tmp);
         res.equivalence = proveEquivalent(before, t.text, toolsDir, tmp);
         res.transforms.push(Object.assign({ name, bytesBefore: L.bytes(before), bytesAfter: L.bytes(t.text) }, t.report));
         res.text = t.text;
       }
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
+  if (names || sticky) {
+    const before = res.text; let m;
+    try { m = SN.mangle(before); if (SN.restore(m.text, m.map) !== before) throw new Error('the shortened text does not give the readable text back'); }
+    catch (e) { throw new L.PatchError('TRANSFORM_FAILED', 'shortnames failed: ' + e.message); }
+    res.readable = before; res.names = Object.keys(m.map).filter(k => m.map[k] !== k).length;
+    res.transforms.push({ name: LAST, bytesBefore: L.bytes(before), bytesAfter: L.bytes(m.text), functions: res.names, sticky });
+    res.text = L.crudeStrip(m.text);
+    if (res.text !== m.text) throw new L.PatchError('TRANSFORM_FAILED', 'shortnames: the shortened text is not its own crude strip');
   }
   return res;
 }
@@ -126,4 +160,12 @@ function nodeCount(text, toolsDir, astTool) {
   finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
-module.exports = { apply, diet, proveEquivalent, nodeCount, SP_DEF, DIET_OFF };
+/* Compiled size of a rules text (tools/rules/csize.js), or null with the reason when it cannot be counted. */
+function compiledSize(text, toolsDir) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rp-size-'));
+  try { fs.writeFileSync(path.join(tmp, 't.rules'), text); return { bytes: require(path.join(toolsDir || path.join(__dirname, '..'), 'csize.js')).sizeOf(path.join(tmp, 't.rules')) }; }
+  catch (e) { return { bytes: null, why: String(e.message).split('\n')[0].slice(0, 160) }; }
+  finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+module.exports = { apply, diet, lists, compiledSize, proveEquivalent, nodeCount, SP_DEF, DIET_OFF };

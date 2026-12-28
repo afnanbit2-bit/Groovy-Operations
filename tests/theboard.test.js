@@ -27,7 +27,7 @@ const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 const FILES=['js/shared.js','js/auth.js','js/theboard.js'];
 // The full owner sidebar reaches helpers in the HRM and store-cash modules,
 // so the nav section loads those too. Scoped roles return early and do not.
-const NAV_FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/marketing.js','js/patterns.js','js/theboard.js'];
+const NAV_FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/marketing.js','js/theboard.js'];
 const AMMAR  ={uid:'u-ammar', u:'ammar',  name:'Ammar',  role:'owner',   email:'ammar@groovy.op',  canPO:true,canFabric:true};
 const DANIYAL={uid:'u-dani',  u:'daniyal',name:'Daniyal',role:'creator_content_ops_lead',email:'daniyal@groovy.op'};
 const SAIM   ={uid:'u-saim',  u:'saim',   name:'Saim',   role:'designer',email:'saim@groovy.op'};
@@ -109,7 +109,7 @@ module.exports=async function(){
     const saim=app(SAIM);
     ['tb-dash','tb-calendar','tb-lists','tb-inbox','profile','bug-tracker']
       .forEach(id=>s.eq('saim reaches '+id,go(saim,id),id));
-    ['dashboard','po-registry','mkt-creators','boards','users','store-dashboard','pattern-hub','fabric-inventory']
+    ['dashboard','po-registry','mkt-creators','boards','users','store-dashboard','library','fabric-inventory']
       .forEach(id=>s.eq('saim is sent to the board from '+id,go(saim,id),'tb-dash'));
     s.eq('saim reaches gatepass (12 Dec 2026: every profile has Gate Pass, navigation only)',go(saim,'gatepass'),'gatepass');
 
@@ -118,7 +118,7 @@ module.exports=async function(){
       .forEach(id=>s.eq('daniyal reaches '+id,go(dani,id),id));
     ['mkt-creators','mkt-dispatches','shopify-intel','profile']
       .forEach(id=>s.eq('daniyal keeps '+id,go(dani,id),id));
-    ['dashboard','po-registry','users','pattern-hub']
+    ['dashboard','po-registry','users','library']
       .forEach(id=>s.eq('daniyal is still sent home from '+id,go(dani,id),'mkt-creators'));
     // 'boards' (Mood Boards) used to sit in that list. Daniyal was given
     // Creative Hub in Sept 2026, so it now opens for him through the hub
@@ -165,7 +165,7 @@ module.exports=async function(){
       .forEach(id=>s.eq('QA reaches '+id,go(b,id),id));
     ['creative-hub','notes','note-detail']
       .forEach(id=>s.eq('the Creative Hub\'s '+id+' lands QA on Mood Boards',go(b,id),'boards'));
-    ['dashboard','po-registry','gatepass','users','pattern-hub','fabric-inventory','attendance','hrm-employees','hrm-payroll','hrm-advances','hrm-loans','hrm-policy']
+    ['dashboard','po-registry','gatepass','users','library','fabric-inventory','attendance','hrm-employees','hrm-payroll','hrm-advances','hrm-loans','hrm-policy']
       .forEach(id=>s.eq('QA may now SEE '+id+' (17 Dec 2026)',go(b,id),id));
     ['bug-tracker','ma-overview','ma-money','ma-in']
       .forEach(id=>s.eq('QA is still sent to the Board from '+id+' (the rules refuse it)',go(b,id),'tb-dash'));

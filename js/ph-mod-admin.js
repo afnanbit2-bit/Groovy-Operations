@@ -39,7 +39,7 @@ let _phaBusy=false;            // one write at a time: a double press must not s
 let _phaM={mode:'month',month:'',week:'',master:'',showRetired:false,edit:null,newName:'',newKind:'unset'};
 let _phaS={q:'',filter:'all',limit:PHA_ROWS_SHOWN,edit:null,form:null};
 let _phaT={form:null,sig:null,rev:0};
-let _phaArtLoading=false;
+let _phaArtAsked=false;
 let _phaLogHost=null,_phaStdListHost=null,_phaStdEditHost=null;
 
 /* ── small builders (nothing here parses a string as HTML) ─────────────── */
@@ -534,18 +534,12 @@ function _phaRenderMasters(host,ctx){
 
 /* ═══ 2. STANDARDS ═════════════════════════════════════════════════════════ */
 
-// The article registry, as other modules use it (js/patterns.js: tacArticles). Never throws.
-function _phaArtState(){
-  if(typeof tacArticles==='undefined'||typeof patternsLoaded==='undefined')return{state:'missing',list:null};
-  if(typeof _ptnLoadFailed==='function'&&_ptnLoadFailed('articles'))return{state:'failed',list:null};
-  if(!patternsLoaded)return{state:'loading',list:null};
-  if(!Array.isArray(tacArticles)||!tacArticles.length)return{state:'empty',list:[]};
-  return{state:'ok',list:tacArticles.slice()};
-}
-function _phaArtEnsure(ctx){
-  if(_phaArtLoading||typeof loadPatternsData!=='function'||typeof patternsLoaded==='undefined'||patternsLoaded)return;
-  _phaArtLoading=true;
-  Promise.resolve().then(function(){return loadPatternsData();}).catch(function(){}).then(function(){_phaArtLoading=false;try{ctx.repaint();}catch(e){}});
+// The products, from the Product Library's own list (js/product-library.js). Never throws.
+function _phaArtState(){return typeof plibArticles==='function'?plibArticles():{state:'missing',list:null};}
+function _phaArtEnsure(ctx,again){   // read once after the app opens, and again on Retry
+  if(_phaArtAsked&&!again||typeof plibArticlesLoad!=='function')return;
+  _phaArtAsked=true;
+  plibArticlesLoad().then(function(){ctx.repaint();}).catch(function(e){console.warn('[prod-ops] products:',e);});
 }
 // active GROOVY article (the brand this module cuts); an article with no brand field counts as GROOVY
 function _phaIsActiveGroovy(a){return a&&a.active!==false&&(a.brand===undefined||a.brand===null||a.brand==='groovy');}
@@ -726,11 +720,15 @@ function _phaRenderStandards(host,ctx){
     const fill=phEl('i','pha-bar-fill');fill.style.width=pct+'%';bar.appendChild(fill);
     cov.appendChild(bar);
     cov.appendChild(phEl('p','ph-note','Counts the active GROOVY articles in the article registry.'+(v.orphans?' '+v.orphans+' saved standard(s) are for a code that is not in the registry.':'')));
+    if(art.old){
+      cov.appendChild(phEl('p','ph-note','The article registry could not be read again, so this is the last saved copy.'));
+      cov.appendChild(_phaBtn('','Retry the registry',function(){_phaArtEnsure(ctx,true);},{'data-act':'retry-articles'}));
+    }
   }else if(art.state==='loading')cov.appendChild(phEl('p','ph-note','Loading the article registry...'));
   else if(art.state==='failed'){
     cov.appendChild(phEl('p','ph-note','Coverage is unavailable: the article registry (articles) could not be read. Saved standards are listed below; new ones need the registry.'));
-    cov.appendChild(_phaBtn('','Retry the registry',function(){_phaArtLoading=false;if(typeof loadPatternsData==='function'){_phaArtLoading=true;Promise.resolve().then(function(){return loadPatternsData();}).catch(function(){}).then(function(){_phaArtLoading=false;ctx.repaint();});}},{'data-act':'retry-articles'}));
-  }else if(art.state==='empty')cov.appendChild(phEl('p','ph-note','The article registry is empty (not seeded yet), so coverage cannot be counted. Saved standards are listed below.'));
+    cov.appendChild(_phaBtn('','Retry the registry',function(){_phaArtEnsure(ctx,true);},{'data-act':'retry-articles'}));
+  }else if(art.state==='empty')cov.appendChild(phEl('p','ph-note','The article registry is empty, so coverage cannot be counted. Saved standards are listed below.'));
   else cov.appendChild(phEl('p','ph-note','The article registry is not available in this build, so coverage cannot be counted.'));
   host.appendChild(cov);
   // editor + list

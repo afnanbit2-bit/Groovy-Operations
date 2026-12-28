@@ -760,6 +760,11 @@
 - tests/qc-dept-receiving.test.js: 'void ownership' break target made unique (lot void only; the entry-void twin is not covered there).
 - docs/claude/qc-department.md: M2 + QA sections, phase-2 Haris text marked superseded.
 
+## Support order lookup (23 Dec 2026, branch claude/project-thread-yyfkm4)
+- Goal: read-only Support lookup + late list + holds, flag OFF (js/order-lookup.js, OLK_PILOT_USERS/OLK_ROLLOUT). Docs: docs/claude/support-lookup.md.
+- Files: js/order-lookup.js, netlify/lib/shopify-fulfil.js (+ sync, backfill, refresh wiring), js/shared.js nav/showPage, js/auth.js CSR_LEAD_PAGES, css/main.css (.olk-), sw.js v508, firestore.rules (order_holds block, NOT published), tests/order-lookup + shopify-fulfil + e2e.
+- Gotcha: QA session is normalised to role owner with qa:true; olkCanHold excludes it.
+- Next: publish order_holds patch (/mnt/project-files/hrm/order-holds-rules) BEFORE rollout; run owners' on-demand refresh once to backfill fulfillments.
 ## G wing loader (23 Dec 2026, branch claude/project-thread-a3b1w4)
 - Goal: animated G wing WebP (assets/groovy-loader.webp, 480x300, 51 frames, soft alpha; replaced the 240x150 GIF because GIF has only 1-bit alpha = stair-stepped edges on a large logo) replaces the app's loading indicators. Owner (Ammar) rules: logo BARE (no box/card/pill/backing), NO visible text near it (hidden label + role=status), inline button busy keeps its label with the logo beside it (22px). No dark-mode filter.
 - Helpers in js/shared.js: gvLoaderHtml(px,label,inline), gvLoaderSection(label,px), gvLoaderNode(label,px) (DOM version for modules that never use innerHTML: hrm-exit/leave/corrections). showLoader overlay (#gv-overlay) keeps dim backdrop + ref count + 25s safety; label only as hidden text. Fabric's own #fab-busy overlay uses the same bare logo.
@@ -789,3 +794,550 @@
 - Rules requests on main: 20261223-1300utc-ammar-worker-requests (default db), 20261223-1301utc-ammar-worker-requests-hrmdb. PORTAL PR MUST NOT MERGE BEFORE THE RULES ARE LIVE.
 - New: hrm-portal/src/logic/workerRequests.ts, styles/workerRequests.css, tests/rules-emulator-worker-requests.js. Removed: logic/loanOffer.ts, worker offer/cancel, adapter remove() (no portal delete exists any more).
 - loan_limits is still written by staff stores (employees/policy/loans) but no screen reads it now: removal is a separate follow-up.
+- 28 Dec merge of origin/main (loan terms edit PR 244, Mustafa's two-save, `loanMonths`): `loanMonths` kept in stores/loans.ts for Loans.vue; worker LoansSelf.vue stays the request-only screen (shows no total months). Live default rules are now 86e04865 (names shortened): edits-default.json old_text no longer matches, rules thread must re-patch.
+
+## Support lookup cap fix (23 Dec 2026)
+- Late list pages the whole 45-day window (olkPageAll, 1000/page, ceilings 20000 orders / 20000 postex), cached per session with Refresh; CACHE_VERSION v511.
+
+## Support order lookup live fixes (branch claude/olk-live-fixes, v513)
+- EX orders: PostEx ref is exactly `EX224278`; shopify_orders without `name` read as `#N`. Fix: refs ask `#N` and `EXN` always; nameless order with EX parcel shown as EX.
+- Unbooked/pending PostEx doc = leftover label, hidden, never a live parcel (247 orders left late list). in_transit statuses after pickup (Transferred, In Stock...) = In transit. No items chip on Delivered/Returned/Cancelled.
+- Load: REST runQuery + field mask + 3-day parallel slices, SDK fallback. 19.5-24.8 s -> about 3 s warm; reads unchanged (~16.8k). Option (c) summary doc needs a rules change, described in docs/claude/support-lookup.md, not built.
+- Files: js/order-lookup.js, tests/order-lookup.test.js, tests/e2e/order-lookup.e2e.js, docs/claude/support-lookup.md, sw.js, index.html (?v=olk4).
+- Next: owners run the courier backfill (1,338 late rows still "courier data not synced yet"); EX223673 and #222794 have no postex_orders doc under any ref form.
+
+## Order lookup REST loader (23 Dec)
+- js/order-lookup.js REST loader derives its base from `window.__GV_ENV.restBase` (set in js/env.js); no literal Firestore host in the module (qa-access test forbids it). No base = SDK paging fallback.
+- e2e stub fetch returns 501 for `runQuery`; the REST section sets its own base and fetch.
+- Gotcha: the test harness shares host Date into the sandbox; any test that assigns Date.now must restore it in `finally` (a frozen clock hung qc-dept-receiving in CI).
+
+# Pattern Hub removal review (reviewed 25 Dec, removed in code 26 Dec 2026, v525)
+## Decisions
+- Afnan: the whole Pattern Hub section goes, only after the Product Library is live.
+- Saved data and firestore.rules untouched. What remains and where each function went: docs/claude/pattern-hub.md.
+- PO pattern = typed text, else saved patternCode + patternHook (`_poPattern`, js/pos.js). New POs and edits stamp nothing.
+- New `articles` get no patternId / needsPattern: nothing reads them.
+- Old counters: `_PLIB_FLOOR` holds one after the highest of the 522 built-in codes, so no write to tac_categories is needed.
+## Gotchas
+- `pattern-*` page ids must keep their branch in renderPage (old bell messages): without it the old page stays on screen.
+- tests/ph-integration needs a different ?v= tag on every Production Ops script.
+- isPatternAdmin / isPatternCutting are used by non-pattern rules too: keep.
+## Next
+- Tests 26 Dec: full run 40,500 passed, 4 failed: 3 were a shared ?v= tag (fixed, rerun green), payroll-phasee needed commit 7957054 (shallow clone): with full history all 241 pass. Browser smokes and a real Chromium run as afnan and uzaib done.
+- After it is live: Afnan or Ammar presses "Back up production data" once (it now holds the archive; not patterns/revisions).
+- Later: rules that close patterns, pattern_slots, pom_templates, pattern_notices for writing, once old app versions are gone.
+## Files touched
+- Gone: js/patterns.js, tests/patterns.test.js, PATTERN_HUB_PLAN.md, print variant `pattern-label`.
+- js/product-library.js `plibArticles`, `plibArticlesLoad`, `_plibRead`, `_plibOpenCopy`; js/product-library-new.js `_plibExport`, `plibShopNow`; js/ph-mod-admin.js Standards reads them.
+- js/shared.js `_oldPatternLink` and the `pattern-*` message; js/prod-backup.js 41 collections.
+- netlify/functions/pattern-sync-now-background.js is now shopify-catalog-now-background.js.
+# Product Library (branch claude/project-thread-3ltzct)
+
+## Goal
+- One page that shows every product; New PO, Store and Shopify read from it in later parts. Built in 4 parts.
+
+## Decisions
+- Only afnan, ammar, mustafa. js/product-library.js never writes; js/product-library-edit.js writes only `articles/{code}`, `settings/product_seasons`, and `tac_categories.nextNumber` when a Shopify product gets its first record.
+- One save = one transaction, changed fields + `log` + `updatedAt` + `updatedBy`. Same field changed by someone else = nothing saved, both values shown, draft kept.
+- Four seasons in a chain (1 Feb, 1 May, 1 Sep, 1 Nov); products store ids without a year; all four = all year. Old marks stay in `inventory_article_meta`, only shown.
+- Approval is `articles.approved`; read it with `plibApproved(record)`. New PO does not check it yet.
+- Making time: typed, else last 3 finished flow:2 POs, else 10 + 3 + 3 + 4 days.
+- Not known is never shown as 0 or missing. Two names under one code are shown, never corrected.
+- Fabric type and extra work are taken from the last PO, marked "not approved yet", and count as missing.
+- Checked at most every 12 hours in full, plus Refresh; daily Shopify copy re-read only when its stamp moves.
+
+## Files touched
+- js/product-library.js, js/product-library-edit.js (new), js/shared.js (menu), css/main.css (product-library block), index.html, sw.js (v516).
+- netlify/functions/shopify-catalog-sync.js: saves `variants` per size, each colour's own picture, `variant_ids` for products with no code; writes with mergeFields so other fields survive.
+- tests: product-library, catalog-sync, smoke-layout, smoke-app-phone, smoke-axe. Docs: docs/claude/product-library.md.
+
+## Gotchas
+- Barcodes and prices are "Not known yet" until shopify-catalog-sync has run once after deploy.
+- `shopify_article_summary/all` is unverified live; without it there is no sold count or best seller order.
+- Every save of trim_templates now sets `updatedAt`; the library reads only what changed between two full reads.
+- Default season list is `_PLIB_SEASONS`; the saved one wins. Old washing copies read as garment dye.
+- A new code must move `tac_categories.nextNumber`: Pattern Hub throws when its next number is already a code.
+- Emulator: tests/rules-emulator-product-library.js runs the real save code against firestore.rules (all pass, 25 Dec).
+- Open POs leave out cancelled ones and show `phPoUnits` (cut pieces once cut), same as Inventory Intel.
+
+## Done
+- Part 1: catalogue job and library page.
+- Part 2 (sw v517): edit, approve, seasons, making time, changes. No rules change.
+
+- Part 3 (sw v518): new product, one code maker for the whole app, colours, change several, tags, filters. No rules change. Nothing goes live until part 4 is done.
+
+## Part 3 notes
+- New file js/product-library-new.js. js/pos.js and js/patterns.js now take codes from `plibNextCode` / `plibFreeCode`; New PO checks a typed code in the save.
+- Kept: GS016 to GS030 and the seven in `_PLIB_HELD`. Lowest free: `_PLIB_FLOOR`.
+- "Give it a code" waits for TU: `_PLIB_TU_OK=false`.
+- `_ptnCategory` also looks in `tacCategories`, so Pattern Hub can make GSW codes.
+- Tags from the tagging thread are NOT imported. Its cat, sub, colorName = our group, kind, colour; the tags go under `tags`.
+- New PO's product search still reads only its own list.
+
+## Part 4 notes (sw v519)
+- Trims by size: js/trims.js (need of a PO, saving a list; loads before js/store.js), js/product-library-trims.js (Trims box, Trims tab, page for Raees). No rules change: `trim_templates` is open to every signed-in user, `articles` and `settings` are not.
+- Raees (`_PLIB_TRIMMERS`) opens the library for trims only. `plibCanEdit` = the three, `plibCanSee` = the three and Raees.
+- Shape: `items[].bySize:{XL:{itemCode,itemName,qtyPerPiece,pricePerUnit}}`, only sizes that differ. New list id `TT-CODE`. Never deleted, never moved to another product without a yes.
+- By-size need comes from cutQty, else sizes. Pieces without a size use the usual item and the Store sees a note. Requests are fixed when the PO is made, as before.
+- Golden: tests/trims.test.js runs the old store functions (tests/fixtures/store-before-trim-sizes.js) beside the new ones, 400 random cases, same to the letter.
+- Fixed on the way: renaming a store item never reached the trim lists (it looked at `code`, the field is `itemCode`). "Replace" in the Store no longer deletes and makes a new record.
+- Device copy key is `plib2`: the copy of part 1 has other trim fields.
+- Default tag lists follow the tagging thread's vocab.json of 25 Dec 12:26 UTC (`washed` can be two). Tags are still NOT imported.
+
+## Easier product page (27 Dec 2026, sw v541)
+- Combined with the head of PR 238 (36ff31cc) on branch claude/project-thread-3ltzct: v541 (v540 is taken by another branch). Merge it after PR 238.
+- One list `_PLIB_CHECKS`: important = picture, code, fabric, colour, sizes, extra work (with vendor); less important = chart, trims, season, tags, barcodes. Read it with `plibGaps`; `_plibNeed` = the important ones in words.
+- One screen, one group of questions at a time (`_PLIB_GRP`, `_PLIB_PTS`), no page scroll (Afnan: no long page). Choices instead of typing in one place, `_plibPicks` (new file js/product-library-fill.js). Only approving asks for the important details; saving never does. One wrong field stays typed and marked (`left`), the rest is saved.
+- Making time: the library ignored the design tags while New PO and Inventory Intel counted them (10 against 13 days). `_plibLead` now reads the tags too when extra work has no answer.
+- "What is missing" on cards counts only saved values; the product page also counts what is typed.
+- "Fill one by one" (`#library/fill/WHAT`): one detail, product after product, saved in the background. A failed save stays a draft and is named.
+- Gotcha: `_plibPut` redraws only `data-p` parts; a state on the wrapper itself does not change, so use `:has()` in the css.
+- Gotcha: the style of a product sits with the tags; it belongs to the check "Tags".
+- Gotcha: a phone has no tab row for the library, it is one list to choose from (`#plib-go`).
+
+## Last review (sw v520)
+- Caps: no trims, no size chart, "7 of 7", not for New PO (Afnan). New PO and "To approve" are not changed for caps.
+- Fixed: two products after a lost answer; Store trim copy older than 12 hours taken as today's list; unticking a saved "No extra work" stopped Save; approval stayed without extra work or vendor; old ticks approved half typed drafts; a late picture landed on the next new product; kept codes typed as GS16; no code when the POs failed; season and tag names not escaped; Back from Production Ops and Inventory skipped the product.
+- Pattern Hub: the seed reads again before it writes; an edit writes only the changed fields; a typed code of another product is refused.
+- Emulator: catalogue job with 700 codes and 28,500 variants passes; mergeFields replaces `variants` whole and keeps other fields. `articles_rollup` holds at most 200 products with no code.
+- vocab.json changed at 12:37 UTC on 25 Dec ("Flared" is now "Bootcut"); code and fixture follow md5 96353711d2d5ba2ed5f51b21f7b8f14b.
+
+## Next
+- New PO reads the approval and the library list, and leaves caps out. Import the tags. TU answers on codes.
+
+## Three small repairs (25 Dec 2026, branch claude/project-thread-fh8y4g, sw v515)
+### Goal
+- Remove "Delete all" from the Fabric Issue Registry; fix Inventory Intel "on order"; free held rolls when a PO is cancelled.
+### Decisions
+- On order: a cancelled PO does not count; once the cut is recorded the cut pieces count, else the ordered qty. Uses `phPoUnits` (js/ph-core.js), not `poCutTotal` (that one falls back to planned sizes and ignores `cutAt`).
+- Held rolls are never freed silently: they go back at their SAVED weight, so a person is asked first if all are uncut. No / not sure = they stay held.
+- The release is ONE strict transaction on live stock (all or nothing). A failed release never undoes the cancel; it does stop a delete.
+### Files touched
+- js/fabric.js (`fabReleaseForPO(poId,codes,why)`), js/pos.js (`_poAskRollsUncut`, `_poReleaseHeld`, `window.poPutRollsBack`, cancelPO, deletePO, cancelled banner), js/shopify.js (`_siPoClean`).
+- Tests: po-cancel-jobs (held rolls), po-numbering, po-flow-readers, fabric-wave2, shopify-on-order, fabric-engine-strict.
+### Gotchas
+- Fabric Inventory has no button to free held rolls; a held roll's weight cannot be edited there either (Edit roll = in-stock rolls only, owners and Mustafa).
+- So a held roll that WAS partly cut on a cancelled PO has no direct fix: it must go back in stock first, then be corrected with Edit roll.
+- Full run on origin/main 4cee5ff8 (25 Dec): only ma-fix-money fails (2 checks, F16 Day by day strip); the old list of 15 failing suites is out of date.
+- Every changed file needs its OWN ?v= tag in index.html (two suites check that no other file shares it).
+- Cancelling a PO that is already cut: issued rolls stay issued, partly used rolls keep their lower weight, nothing comes back.
+- Portal tests that use src/data/devAttendance.ts must pin the date: its fake month skips Sundays, so on a Friday the "In, no Out" day (5 days back) vanished and missedOut + workerAttendance failed. Pinned to 2026-12-10 (Thursday).
+- ma-fix-money F16 (day rail) looked for the next 25th within 29 days: none on the 25th, nor on the 26th of a 31-day month. Its bills now fall due today + 7. Suite passes on all 801 days from 25 Dec 2026 (shifted clock).
+### Next
+- Later phase (owner decided): a PO cannot be cancelled after cutting. Not built.
+- Not checked on a real screen, a phone or real Firestore.
+
+## Shopify live sync, steps 1 to 4 (25 Dec 2026, branch claude/project-thread-9kyuj9)
+### Goal
+- Hidden 15-minute stock and order sync beside the old jobs. Switch `SX_RUN` (off by default). Docs: docs/claude/shopify-live-sync.md.
+### Decisions
+- Afnan approved: build it hidden, PR before anything goes live. No screen, js/, sw.js or rules change (so no CACHE_VERSION bump).
+- Night job = its own scheduled function (19:50 UTC); repair = owners only, moves the marker, the next run and night do the work.
+- No Firestore index exemption: long values are cut at 1,500 bytes, not refused; big lists are one gzip field.
+- Product of a size comes from its year record, else Shopify by id (the simulator had a ready-made list).
+### Files touched
+- netlify/lib/{shopify-gql,sx-count,sx-sync,sx-probe}.js, netlify/functions/shopify-sync-{,night-,repair-}background.js, netlify.toml, tests/shopify-live-sync.test.js, tests/sx-fake.js, tests/actas.test.js (list of owner-only functions).
+### Gotchas
+- None of the new records may have a top-level field `year` (old rollup queries it in shopify_article_daily).
+- Fault in the simulated job, fixed here: clearing a day also cleared the same day of the year in LAST year's record.
+- Shopify ignores a filter it does not understand with only a warning: the client treats that as an error.
+### Next
+- Owner: merge, `SX_RUN=probe` + redeploy, read shopify_sync_meta/sx_probe, then `SX_RUN=1`. Then plan steps 5 to 9.
+- Shopify live sync review (25 Dec 2026): repair now waits for the runs to catch up and is saved every 2 min (`redo_to`); `bad` keeps 500 (since 26 Dec: all), 20 retried a run; night job lists odd orders; same-second change is read again.
+- Not checked: real Shopify cost, Netlify, live Firestore.
+
+### Tags from a file (25 Dec 2026)
+- Afnan: put the seasons, categories and tags approved on the seasons page into the library. No session has a database key, so he presses the button: Tags > "Load tags from a file" (`#library/tags/load`, js/product-library-load.js, Afnan and Ammar).
+- Data and its script are in the project files, product-library/load/, never here (public repo). 255 approved, 246 ready, 9 without exactly one code of our shape.
+- Decided: design name on the page = `family`, turned into the library's text; not joined when the design is in two categories. `sure`, `why`, `missing` are not loaded. What a person saved wins unless its line is ticked. Two names under a code: skipped until saved once by hand.
+- `_plibNext` takes an approval away only when that save removed the fabric type, extra work or a vendor.
+- `D.shop` keeps `ids` (Shopify product ids of the code), for the match.
+- The old live app: ignores the new fields; new records show in Pattern Hub (counts, coverage %, queue) and in Production Ops standards. Its "Seed the missing" button, on a page opened before the load, would write over new records: reload Pattern Hub after a load.
+- Merged origin/main a89c462; sw.js v521.
+- Tests: product-library-load, the emulator test, a fragment in smoke-layout. The real file went through the real code with an in-memory store: every field right, second run no writes.
+- Not checked: live data, sign-in on the preview, a phone.
+
+## Shopify live sync, gaps closed (26 Dec 2026, branch claude/sync-gaps-core)
+### Goal
+- Close the gaps of the test plan before anything goes live. Still hidden, `SX_RUN` off; no screen, js/, sw.js or rules change, no writes to Shopify.
+### Decisions
+- Order text format 2: price paid and edit times. An added piece is sold on the order's day, leaves the stock on the edit's day (`A`).
+- Night job called hourly, reads 50 h of changes, counts late orders; names job retried alone.
+- Night balances every old closing whose window holds a changed day record, not "the last 3 days": right for any lag, day 8 and day 35 too.
+- Return rate stays 13.4% (misses the 3% mark); the stock page works out and shows the range; no code for it in the job, not saved in `pace`.
+- Orders that do not add up: `bad` keeps ALL ids (was 500, the rest lost); over 500 it is said in `sync_err`; stock never stops for them; 20 asked again a run.
+- An added piece of an edit = actionType ORDER only. Before changing an old OTHER row the night asks Shopify if the size still exists (it may be deleted since the last run).
+- Exchanges: parcel and original both count in the pace (up to 2.5% double), only the original in orders and money.
+### Files touched
+- netlify/lib/{shopify-gql,sx-count,sx-sync,sx-probe}.js; new sx-money.js (not switched in), sx-catalog.js (names); netlify/functions/shopify-sync-night-background.js; tests/shopify-live-sync, sx-money, sx-catalog, sx-fake.js, fixtures; docs/claude/shopify-live-sync.md.
+### Gotchas
+- `Exchange_order` parcels DO move stock: a TU correction 2 to 10 s later, without an order number. Looking the history up by order id finds nothing.
+- The probe must run on the NEW version (`order_v2` and `agree` = ok) before `SX_RUN=1`.
+- Never count edit pieces at the order's time: balancing a day again then makes false OTHER rows (the 66 of the first simulator).
+- A deleted size vanishes from its orders in Shopify: old OTHER rows of such a size are kept, not made again.
+- Full app speed (what would cut its opens): project files `sync-plan/gap-results/page/full-app-speed.md`, look only, nothing changed.
+### Next
+- Official test round on this commit, then owner: merge, `SX_RUN=probe` + redeploy, read sx_probe, then `SX_RUN=1`.
+
+## Netlify functions on the current runtime (branch claude/project-thread-9kyuj9, 25 Dec 2026)
+### Goal
+- Production deploys failed since 23 Dec: env vars over AWS Lambda's 4 KB limit (old "Lambda compatibility mode").
+### Decisions
+- All 48 functions moved, logic untouched: `const handler = ...` + `exports.default = modern(exports, handler)`.
+- Own adapter `netlify/lib/fn-modern.js`, not @netlify/aws-lambda-compat: that one throws on an undefined result (background job retried) and on 204 with '' body, and asks for Node 22.
+### Files touched
+- netlify/functions/*.js (48), netlify/lib/fn-modern.js (new), tests/netlify-modern.test.js (new), docs/claude/architecture.md, docs/claude/testing-and-ci.md, CLAUDE.md. No served file, so no sw.js bump.
+### Gotchas
+- `exports.default = require(...).modern(...)` in one line is NOT recognised as current by Netlify's bundler.
+- Found, not changed: shopify-sync-watchdog-background loads its sync modules with `require(SOURCES[k].module)`; no bundler can follow that, so those files are missing from its bundle (before AND after this change) and its retries cannot run. Hypothesis for live: unverified, no function log read.
+### Done
+- Real bundler: 48/48 runtimeAPIVersion 2 (main: 48/48 version 1), 19 schedules and 17 background flags kept; old and new answers equal on the same requests.
+- Review: 48 bundles run through Netlify's own bootstrap, 697 old/new answers equal; 18 more jobs only waited for the (cut) network in both, so their real work is not proven. Guard test had holes (exports.handler mid-line, `exports . handler`, `export { handler }` passed but bundle as old mode): closed in tests/netlify-modern.test.js.
+- Review, open: answers carry no Content-Length from us; whether Netlify then sends them chunked to the K40 clock is unknown. Compare /iclock/getrequest headers, preview against live, before merging.
+### Next
+- Push, open a deploy preview, check /iclock/, sign-in to /hrm/, one background job, then merge.
+
+## Test and repair round (26 Dec 2026, branch claude/project-thread-3ltzct, sw v522)
+### Goal
+- Every screen used as each login in a local lab (emulators, made-up data); faults repaired on four branches, brought together here with origin/main 33f2813e.
+### Decisions
+- Merge commits, nothing dropped. js/store.js "Issue against PO": the cancelled banner first, then the live request, then the product's trims.
+- No rules, no scheduled jobs, no attendance sync, no pay or price rule changed. No saved data rewritten.
+- A save sends only what the person changed, read again inside the transaction (store item, recipe, employee, loan, advance, QC report, job copies).
+### Files touched
+- 30 js/css files (own `?v=20261226qa...` tag each), sw.js, their tests, docs embellishments-fabric, gate-pass, product-library.
+- New here: js/pos.js `_npUpdateCode` waits for the counter; js/store.js `_storeItemWrite`, `_storeItemEdited`, `_renameStoreItemCode(old,new,change)`; js/gp-nav.js `gpnIssuedOpen`; js/store-accounts.js reads `_acctFreshItem` before a purchase.
+### Gotchas
+- After "issued", the gate pass form stays closed until "Add another article" or "Done".
+- `_plibCount` returns a promise; tests that need a counter set their own.
+- Extra reads, on purpose: leave year attendance (managers, automatic deduction on), one counter per code letters a minute, PO marks and jobs once per open PO.
+### Done
+- In the lab: PO to barcode (99 cut, 96 + 3 B-stock) with puff + embroidery, trims issued once, sale posted once, returns in a row, staff + advance + payslip paid, My Work, two tabs, library create/edit/approve/load. Errors when opening every page as 21 logins: 47 before, 3 after.
+### Next
+- Not checked: live data and live rules, a real phone or printer, the HRM portal.
+- Open: New PO does not read library products yet (type the same name and code). A few bulk stock tools still write from the page's copy.
+
+## Second look (26 Dec 2026, branch claude/project-thread-3ltzct, sw v523)
+### Goal
+- Independent review of the repair round above, and what it had not tested.
+### Decisions
+- Lost answers are handled in one place, `gvSafeTx` (js/shared.js), not in each save.
+- A withhold does not change a bill that is already approved.
+### Files touched
+- js/shared.js, js/store.js (`fsAdd`, `_checkShortfallsOnReceive`), js/store-accounts.js, js/gatepass.js, js/hrm-exit.js, js/embellishments.js, js/product-library-trims.js, index.html, tests/safe-tx.test.js (new).
+### Gotchas
+- In the lab the Store Accounts stock save needs its record names rewritten (emulator address); the live app is not affected.
+- Piece pay is switched off in code (`PIND_PIECE_ENGINE_ON`).
+### Next
+- Owner: a disputed bill has no way on; pieces that pass rework are never recorded or billed (no button).
+
+## Make next and Sell off in Inventory Intel, step 1: the calculator (26 Dec 2026, branch claude/project-thread-gftsm0, sw v524)
+### Goal
+- One calculator for the lists inside Inventory Intel. Next: the screens on `stkPlanNow()`.
+### Decisions
+- Decided by the owner: four seasons, 45 + making + 15 days, last 30 days in stock per size, less stock and open POs, XS to 2XL only, dead after 60 days in season.
+- Suggested defaults, one constant each in `STK` (js/stock-calc.js): emptyOnce, slow, late, minPO, retHigh. The owner has not said yes.
+- Not known is null and goes to `plan.missing`, never 0. The old winter/summer mark is a hint, never converted.
+### Files touched
+- New: js/stock-calc.js (`stkPlan` and the rules), js/stock-plan-data.js (`stkPlanNow`, `stkLibrary`), tests/stock-calc.test.js, tests/stock-plan-data.test.js.
+- js/shopify.js: `_siAxFoldDoc` adds `ins`, `_siAxHistoryFromFolds(folds,ins)`, `_siHistIn`, `_siPoClean` keeps `sizes`, `_siClean` excluded rows keep `sku`. index.html, sw.js.
+### Gotchas
+- Device copies of the stock history from before v524 have no sizes: up to 7 days no pace, until the weekly full read or Retry.
+- A PO has no field for pieces put up early on Shopify, so `up` is never filled yet.
+- Real sales data and costs never go into this repo (it is public); fixtures are invented.
+### Done
+- Same results as the preview for its 421 products, except pieces already sold but not delivered (13 products) and dead stock (60 days instead of "since 1 Nov").
+### Next
+- Screens (Make next, Sell off, Today), then retire the old restock rules in one change.
+
+## Make next and Sell off in Inventory Intel, step 2: the screens (26 Dec 2026, branch claude/project-thread-gftsm0, sw v524)
+### Goal
+- The two sections inside Inventory Intel on the shared calculator. Next: Today's four lines, then retire the old restock rules in one change.
+### Decisions
+- Owner: the lists live INSIDE Inventory Intel; the Product Library keeps product details and approval.
+- Seen by Afnan, Ammar, Mustafa only (`plibCanEdit`). Selling price only, no cost anywhere.
+- Rail count: Make next = This season; Sell off = Left at season end + Over 6 months.
+- Old Restock card and lists stay, with one line to Make next.
+### Files touched
+- New: js/stock-plan.js (`stkpSectionHtml`, `stkpPaint`, `stkpRoute`, `stkpKey`, `stkpNavCount`, `stkpCan`), tests/stock-plan-screens.test.js.
+- js/shopify.js: `_SI_SECTIONS` + make, sell; `_siPlanCan`, `_siPlanIs`, `_siSections`, `_siPlanLine`; `_SI_TK_HASH`; `_siTkConsumeHash`; `_SI_FULL_SECTIONS`; `_siIgRepaint`; `_siTkKey`.
+- css/main.css (`.stkp-*`, after the takeover block), index.html, sw.js (still v524), tests/smoke-layout.js, three shopify-* suites, docs/claude/inventory-intel.md.
+### Gotchas
+- Do not put a microtask-only loop in a test break (a read that restarts itself hangs the runner).
+- `#inventory/..` addresses with other characters do not match and are ignored.
+- The first open on a device without sizes in its stock history starts one full read (flag `groovy-stkp-fullread`).
+- Review page for the owner is built outside the repo: `node /tmp/review-src/build.js` writes /tmp/review (real data, never commit it).
+### Done
+- On the snapshot of 25 Dec: 62 products, 5,817 pieces, careful 3,852; Sell off 77 and 22.
+### Next
+- Not checked: live data, a real phone. Owner still has to say yes to the suggested defaults in `STK`.
+
+## Open POs live in Inventory Intel (26 Dec 2026, branch claude/project-thread-gftsm0, sw v525)
+### Goal
+- Owner: the open POs have to be live. Row, product page and quantity change by themselves.
+### Decisions
+- A received PO still counts until Shopify shows it, 7 days at most (`_SI_PO.gotDays`, a suggestion). POs of 45 days or older never count.
+- Figures already read stay when the listener is cut off; the page says "not live, last read".
+### Files touched
+- js/shopify.js (`_siPoRow`, `_siPoClean`, `_siPoSync/On/Off/Got/Apply/Lost/Fail`, `_siPoPaint`, `_siPoLive`, `_siPatch`, `_siPoList`), js/stock-plan.js, js/stock-plan-data.js, js/stock-calc.js (words), css/main.css.
+- New: tests/shopify-po-live.test.js, tests/fake-snapshot.js. Changed: shopify-on-order, -freshness, -progress, -offline, po-flow-readers, stock-plan-screens, smoke-layout.
+### Gotchas
+- Owner decided: the whole PO goes on Shopify the day it is issued, so a stock jump on the creation day is its arrival (`e.d>=p.day` in `_siPoCalc`); the "counted twice" warning is gone.
+- Age (45 days, late) of a flow 2 PO counts from its start (`start` = releasedAt, else entryStartedAt). Old style: from creation, and "Not started in the app" when never started.
+- Left: an upload between 10 pm and 10 am is counted twice until the next 10 pm snapshot; another restock on the PO's day of half its size or more hides the PO.
+- A test that opens the page needs an `onSnapshot`, not `getDocs`, for `pos`.
+### Next
+- Not checked: the real listener, live data, a phone.
+- sw.js went to v525 because origin/claude/project-thread-3ltzct already uses v524.
+
+## Old-style POs are not counted in Make next and Sell off (26 Dec 2026, branch claude/project-thread-gftsm0, sw v526)
+### Decisions
+- Owner: "Leave them for now". Only flow 2 POs count in the two new sections; the older screens still count old-style ones, so the two can differ.
+- A stock jump belongs to the PO raised last before it (any style), not the oldest: a PO goes on Shopify the day it is issued. Same day: best fit in pieces, then the new one. Older screens keep oldest first.
+### Files touched
+- js/shopify.js: `legacy` on a row (`_siPoRow`, `_siPoClean`), third argument `plan` of `_siPoCalc` / `_siPoOpenFor`, `_siPoList` always with it. js/stock-plan-data.js: `oldPos`. js/stock-plan.js: row chip, `_stkpPoSays`, `_stkpOld`, `_stkpHow`.
+- Tests: shopify-po-live, stock-plan-data, shopify-on-order, stock-plan-screens, smoke-layout.
+- stock-plan-screens (26 Dec): the planted break "the check has no limit of its own" was missed on a SLOW run (library read over 60 ms). The library checks now wait until it is idle and count its reads; no clock in the break.
+### Gotchas
+- The row chip leaves out old-style POs of 45 days or more and finished ones; the line under the lists leaves out finished ones only.
+### Next
+- Not checked: live data (how many rows get the chip), a phone. sw: origin/main v516, origin/claude/project-thread-3ltzct v524.
+- v527, after review: Make next and Sell off refresh the library themselves (`_stkpFresh`); the restock bell waits for the open POs (`_siRestockWait`, a failed read still raises it); `groovy-stkp-fullread` is saved only after a good read. In tests, wait with the page's own timer length: timers of different lengths can fire out of order on a busy machine.
+
+## One count everywhere (26 Dec 2026, branch local/alerts, sw v531)
+### Goal
+- One answer to "what to restock and how many": every place reads `stkPlanNow()`.
+### Decisions
+- Bell, Restock card, SKU Table, Needs Attention, article page and sizes card show the shared numbers. Needs Attention keeps signals only.
+- No Make next access: the same lists as plain text in Needs Attention, no card, no bell, no links. Fulfilment role: no rupees.
+- Count not ready: said with the reason, never an empty list. No season + empty + selling = alert without a quantity.
+- Lead times typed on devices and saved type/season marks are kept, not used for verdicts.
+### Files touched
+- js/shopify.js (`_siPlanBrief`, `_siPlanOf`, `_siPlanRepaint`; old rules, Advanced, Type & season deleted), js/stock-plan.js, js/stock-plan-data.js, js/stock-calc.js, js/product-library.js, js/ph-mod-monitor.js, js/ph-i18n.js, css/main.css.
+- Tests: new shopify-one-count; deleted shopify-typeseason, -season-inline, -leadtime-article, -na-reasons, -restock.
+- `_plibReadPart` is gone: `_plibRead(k,force,full)` is the one reader. `full` is given only by `stkLibrary()` (people without the library page: products once, then only changes; seasons each time), which opens the device copy with `_plibOpenCopy()`.
+### Gotchas
+- An ignored product still has a count inside the plan: a screen must check `it.ignored` before it shows `make`.
+- shopify-po-live waits a few ms per check: its breaks run six at a time.
+- Merged main 555923c2 (PR 220 faster loading, PR 222 /stock/): both sides were v530 with different bytes, so v531. The Restock card, bell and SKU Table use no Excel or PDF library: the SKU export is a plain CSV, so nothing there waits for `gvLib`.
+### Next
+- Not checked: live data, a phone. Compare and Portfolio keep the old "cover" measure.
+
+## Money in Inventory Intel (26 Dec 2026, branch local/next, sw v532)
+### Goal
+- Owners-only section Money (Costs, Margin, Return on money, Ads, Loose ends), ported from the preview /tmp/w. The rule is live; next: merge.
+### Decisions
+- Storage `ma_std_costs/<row>~<leg>` one cell a document, append-only history; `ma_std_base/shopify` for the loaded Shopify costs.
+- Writes in a transaction, one entry each; rule allows exactly +1 entry signed by the writer (no "correct the last entry").
+- Ad spend of another period counts at its daily rate; Shopify's own profit only on the file's days.
+- First request refused by Google on size (257,904 B). The second one (`20261226-1248utc-afnan-stdcosts2`, shorter rule + transform `lists`) was released 26 Dec 2026 12:52:51 UTC: live md5 756be312ff781392d56a98202db1b0c7, 142,537 B, 252,075 B compiled (calculated), 3,925 B free.
+### Files touched
+- `js/stock-money-calc.js`, `js/stock-money.js` (new); hooks in `js/shopify.js`; one line twice in `js/auth.js` (sign-out); `css/main.css` (.stkm block); `index.html`, `sw.js` (two entries).
+- `tests/stock-money.test.js`, `tests/rules-emulator-std-costs.js`, six fragments in `tests/smoke-layout.js`; break text in `tests/stock-plan-screens.test.js` follows `_siSections`.
+- `firestore.rules` (the same rule written out after `ma_feedback`; no `sp()` there), md5 in `tests/ph-mod-classic.test.js`; docs/claude/inventory-intel.md "Money".
+### Gotchas
+- Every `ma_*` block in `firestore.rules` must be in `MA_BACKUP_COLLECTIONS` (netlify/functions/ma-backup.js, tests/ma-backup.test.js): `ma_std_costs` and `ma_std_base` added, so the nightly backup takes them once deployed. The owners' own "Download the books" (`MA_BOOK_COLS`) does not hold them.
+- Rule published (both sessions, 26 Dec 2026): live now holds `sp('a,b')` lists, so take patch anchors from `live/LATEST.rules`. The message "rule isn't published" stays in the app for a refused read.
+- The review copy's after.js replaces the render of non-plan sections: see /tmp/money-review.js.
+### Done
+- Built; totals equal to the preview on /tmp/w data.
+- Merged local/alerts (v531: restock alerts, SKU Table, faster loading, rules tools): local/next = local/alerts + Money only. Own `?v=` tags `20261226mn*`.
+- Money uses no Excel, PDF or barcode library, so nothing in it waits for `gvLib`.
+### Next
+- Merge this. Not checked: live data, a phone.
+
+## Hidden stock page /stock/: taps and place in the list (26 Dec 2026, branch claude/sync-gaps-page)
+### Goal
+- Repair the failures of the official speed round (results: project files, sync-plan/gap-results/page/official and official-2).
+### Decisions
+- Each sort order is made once and kept (`orders`, stock/app.js); a tap looks it up. The orders not yet asked for are made one at a time while the page rests. New stock for the same sizes goes into the rows that are there (`sxRenew`).
+- `low` and `fast` sort rows that are already in name order (stable sort), so they compare numbers only.
+- 20 rows are drawn at a time (was 40). Another search or order starts at the top.
+- New stock while somebody reads (scrolled down, or a row is open): the sizes drawn stay in their places with new numbers (`sxHold`); the new order comes at the top of the page, with the next tap on an order, or with a search.
+- The search text of a row is made when first needed (`sxKey`).
+### Gotchas
+- The lost place came from the order "Low stock", not from opened rows: another size took each place, and titles of one or two lines moved the page by 21 px. The same loss with no movement (another row under the finger) was not seen by the old test.
+- Made ahead in the first bytes of the page, the connections to Google start no earlier in the bench: tried, taken out.
+### Files touched
+- stock/app.js, stock/index.html and stock/sw.js (only version numbers), tests/stock-page.test.js.
+
+## Merge for the release of PR 213 (26 Dec 2026, branch claude/project-thread-3ltzct, sw v524)
+### Decisions
+- origin/main b2c65a76 (PR 218, /stock/) merged with a merge commit; both sides kept whole. `CACHE_VERSION` v523 + v516 -> v524. No `?v=` tag moved: main changed no js/css file.
+
+## New PO (26 Dec 2026, branch claude/project-thread-gv9usw, sw v528)
+### Decisions
+- Products only from the Product Library; a not approved one can be picked, not saved. Approving is the library's own save.
+- The 150 stop is for a first PO and a new drop, not for a sample.
+- The selling panel does not check for newer numbers by itself (that can start a full re-read): it says the day of the stock.
+- Old POs and drafts of the old form keep Edit PO; only POs with `sheetVersion` open in the new form.
+### Files touched
+- js/po-new.js and css/workbench.css (new; `.wb` is general, `.pon-` is New PO), js/po-flow-create.js, js/print-engine.js (`po-draft`), js/store.js (`_createPoIssueRequest`), js/shopify.js (`siPoSeed`), js/pos.js, js/shared.js, js/embellishments.js, js/po-print.js, js/product-library*.js (words), css/main.css, tests.
+- Deleted: the old form, `poCreateSubmit`, the roll card, "Add new product" in New PO.
+### Gotchas
+- No scan box reads a PO number: data entry scans fabric rolls. The sheet's barcode is CODE128 of "PO-121".
+- The PO page still says "Washing job" for the job copy (js/pos.js, held by the golden test).
+- Headless Chromium has no PDF viewer: the Preview frame is white in the e2e pictures.
+### Next
+- No rules change needed.
+
+## Suggested POs (26 Dec 2026, branch claude/project-thread-gv9usw, sw v529)
+- Fixed (sw v530): `po-draft` stands before `bstock-carton` in the `known` list of js/print-engine.js; two older tests want the list to end pattern-label, consumable-log, generic.
+### Decisions
+- Rules of New PO and Suggested POs are in js/po-work-core.js (no page, node can require it), so they can move to another framework.
+- One rule for "late" (`powLate`) for the list and for New PO's selling panel.
+- Small top-ups (under 30) are on the list after the POs of their group, not on the train. Next season stands under "Enough".
+- Older sales (all lines) are read only when somebody presses the button; until then the page says what is missing.
+### Files touched
+- js/po-work-core.js, js/po-suggest.js (new); js/po-new.js (rules moved out, `ponRefresh`, `ponStockAt`, `ponFreshHtml`, `ponSellAgain`), js/shopify.js (`siRefresh({anywhere:true})`), js/shared.js (menu, page, title), css/workbench.css (`.spo-`, `.wb-fresh`), index.html, sw.js.
+- tests/po-suggest.test.js, tests/e2e/po-suggest.e2e.js, tests/e2e/po-app.js (set-up shared with po-new.e2e.js).
+### Gotchas
+- `ponSellLoad` works with 90 days of sales; "Make next" waits for all of them. Without the older sales "no sales last year" is not known (`powNoWhy`).
+- Changing the page ends the wait of `loadShopifyData`, not its reads: `ponSellLoad` follows them again.
+- A PO changed in place does not rebuild the library list by itself: `ponSellLoad` does it (`powPoSig`).
+### Next
+- Owner: should the page read the older sales by itself, as "Make next" does?
+
+## Speed work 26 Dec (branch claude/project-thread-3g1yqe, sw v530)
+### Goal
+- Faster first open and kept sign-in (study: project files, sync-plan/gap-results/page/full-app-speed.md, rows 1, 3, 6).
+### Decisions
+- Part 1: Firebase SDK 10.12.2 served from our own site (`assets/vendor/firebase-*-10.12.2.js`, from the npm package, integrity checked), in the worker's list.
+- Part 2: the worker's first fill asks for the page's own `?v=` addresses with `no-cache` (sw.js `pageAddresses`), keys stay plain paths.
+- Part 3: deploy-only shrink step, repo and local run unchanged: `scripts/minify-site.mjs` in the netlify.toml build command. Whitespace only; renaming local names would save 4 % more, left out for readable stack traces. The owner is still to be asked ("no build step" is a project rule).
+### Gotchas
+- Many suites grep source text, so they cannot run on a minified copy. For a proof, load only the harness's `loadApp` files from the `--out` copy (tests/harness.js) and keep the text reads on the originals.
+- `no-cache` alone would save nothing: `/js/hrm.js` and `/js/hrm.js?v=…` are two entries in the browser's HTTP cache (the study missed it).
+- Only one copy of the Firebase app module may load: the other three import it by a relative address; tests/invariants.test.js holds it. No gstatic fallback for that reason.
+- `gvLib('xlsx')` / `gvLib('jspdf')` (js/shared.js) load SheetJS / jsPDF on first use; their addresses are in `_GV_LIBS`, not in index.html.
+- `gvLib` gives each address 11 s (22 s for both): it must stay under the 25 s after which the loader cover clears itself.
+- New Excel code: capture the rows first, then `await gvLib('xlsx')` (the screen's data can change during the wait).
+- Export functions return promises: await them before a success toast.
+- `printDocument` resolves `false` when no PDF was made: record a print only when it is not `false`.
+- Bench of the study: its browser kept no gstatic files (its README). Likely cause, not tested on its own: `--ignore-certificate-errors` stops Chromium's HTTP cache, which would hide part 2 too. Kept files need `--ignore-certificate-errors-spki-list`.
+### Files touched
+- Part 1: index.html, sw.js, assets/vendor/ (4 modules, licence, README), tests (invariants, login, hrm-portal-wiring, stock-page).
+- Part 2: sw.js, tests/sw-first-fill.test.js (new).
+- Part 3: scripts/minify-site.mjs (new), netlify.toml, tests/site-minify.test.js (new), .github/workflows/tests.yml, CLAUDE.md, docs/claude.
+### Done
+- Measured in Chromium (gzip): first visit incl. worker 7.7 MB -> 4.1 MB (part 2) -> 3.3 MB (part 3).
+- Bench, medians, main / branch without shrink / branch with shrink (1.6 Mbit, 150 ms, 4x slower computer, gzip, made-up data, emulators; load under 1):
+  - first open to the sign-in form (6 opens): 19.78 / 17.42 / 13.09 s
+  - kept sign-in to home (6 opens): 1.55 / 1.33 / 1.33 s; when the browser no longer has the gstatic files: 2.96 / 1.33 / 1.32 s
+  - first visit incl. the worker's fill: 7.53 / 4.15 / 3.33 MB
+  - first sign-in to 20 rows of Inventory Intel, typing left out (5 opens, 4,000 of 27,450 sales lines): 44.47 / 40.43 / 36.74 s
+- Full suite on the branch: 41,021 passed, 1 failed (payroll-phasee needs commit 7957054, missing in a shallow clone; passes in a full clone).
+- Merged main e45a8b3a (Pattern Hub gone, app v525): js/patterns.js stays deleted; `_plibExport` (js/product-library-new.js) now loads SheetJS through gvLib and says a file was made only when one was.
+- Merged main 1524d134 (Make next and Sell off): both sides were v528 with different bytes, so v529.
+- Merged PR 222 (599f6cbb, /stock/ "Closed." fix) ahead of its release: both sides were v529 with different bytes, so v530. stock/ is 222's exactly. tests/stock-plan-screens.test.js: 222's redraw 4 minutes on and its planted break, plus ours: exactly one library check, and waits until the library is idle instead of a fixed time.
+### Next
+- After the first deploy: look for `minify-site: 106 of 106 files` in the Netlify log. Not seen on Netlify yet.
+
+## Merge of origin/main v525 (PR 221, Pattern Hub removed) into Make next and Sell off (26 Dec 2026, branch local/release, sw v528)
+- Conflicts only in index.html and sw.js: Pattern Hub's script tag and precache entry stay out, the three `stock-*` files load after js/product-library-load.js. `CACHE_VERSION` v525 + v527 -> v528.
+- New `?v=` tags: js/shopify.js (changed on both sides) and css/main.css (our change had kept main's tag).
+- Checked, no code change needed: `_plibLoad`, `_plibRun`, `_plibRan`, `_plibD`, `_plibModel` keep their meaning after the split into `_plibOpenCopy` / `_plibRead`; nothing in js/shopify.js or js/stock-*.js used Pattern Hub, `patternId` or `needsPattern`.
+
+## Afloat retirement, steps 1-2 (26 Dec 2026, branch claude/project-thread-6drxpq from origin/main c07984e6, sw v531; NOT pushed, NOT merged)
+- Goal: the QC Department keeps everything Production Ops > Afloat POs does, so js/ph-mod-afloat.js (the tab `afloat`) can be deleted in a later commit. Nothing is deleted here.
+- Commit 1: js/qc-shared.js (new) holds the shared QC code moved VERBATIM out of ph-mod-afloat.js (phqcLoadPos / phqcPosNow / phqcLiveApplyPos, phqcModel, phqcImage, phqcLoadBundles + `_phqcBundles`, phqcLotNode, phqcCloseBlock / phqcCloseSkippedWarn, phqcPackPointerHTML, phqcPoCard + `window.phPoQcCardSlot/Fill`, the PHAF_* constants they need). Only change: phqcLotNode(x) no longer draws Afloat's Void button (Afloat appends it itself).
+- Commit 2: js/qc-confirms.js (new) holds the confirm dialogs moved out of ph-mod-afloat.js (Lock cut now, Close PO, Void a lot, Close with a shortfall, Replace the cut snapshot, Reopen, Adopt old receipts) + `phqcCutActions(t,u)` (who sees Lock / Replace / Adopt, and why one is disabled; Afloat's `_phqcActions` and QC Dept both read it). Seam: `phqcSetHost({paint,find,opened})`; Afloat registers PHAF_HOST, QC Dept registers QCD_HOST (js/qc-dept.js, in `_qcdPaintDetail`).
+- QC Dept UI: `_qcdCutBar` (buttons `data-qcd-act="lock|relock|adopt"`, ids `qcd-act-*`, in `.qcd-d-actions` after Reopen), `_qcdCutNotes` (drift band, old-receipts note, flash line), `_qcdTile(id)` (phqcModel row from QC Dept's own reads). Writers unchanged: phQcLockCut / phQcRelock / phQcAdoptLegacy with the revision confirmed on step 2.
+- Gotcha: Production Ops monitors flow:2 POs ONLY (js/ph-core.js phIsMonitored, owner decision 16 Dec 2026) and phqcModel filters through it, so Afloat has NOT listed old-style POs since then. The old-style gate in qc-dept.js `_qcdDetailData` (`po.flow!==2`) therefore removes nothing that Afloat still offers. An old-style PO with an OPEN reconciliation is stuck: phqcCloseBlock refuses the classic Final QC while any recon is not closed, and no screen lists it.
+- Gotcha: classic scripts; ph-mod-afloat.js, qc-confirms.js, qc-shared.js are one lexical scope; tests that load Afloat load all three (the afloat suites concatenate them into one SRC so their break-mutations still land).
+- Next (step 3, not done): delete ph-mod-afloat.js + its tests + the `afloat` tab/precache/tag, prune the Afloat-only dialog kinds from qc-confirms.js (close, void, short, reopen: QC Dept has its own), move the phaf-* CSS the shared pieces use, ph-mod-monitor.js `phqcOpen` deep link (#prodops/afloat) and the `afloat.*` i18n keys.
+
+## Afloat retirement, step 3 (26 Dec 2026, same branch, sw v532; NOT pushed, NOT merged)
+- Goal: remove Production Ops > Afloat POs. Done: js/ph-mod-afloat.js + script tag + precache deleted; PH_TABS `afloat`, PH_ROLE_QC, QC chip removed (js/ph-ui.js: audience = phCanSee; the QC floor opening prod-ops is sent to qc-dept); Faizan's QC Ops nav entries removed (js/shared.js); Monitor buttons retargeted to qcdGoPO / showPage('qc-dept'); qc-confirms pruned to lock / relock / adopt; 238 afloat.* + shell.chip_qc* i18n keys and the dead phaf-* CSS removed (block now `qc-shared START/END`); texts in po-registry / ph-i18n / qc-shared say QC Department.
+- Tests: tests/qc-kit.js (the old suites' kit), tests/qc-shared.test.js (new, ported assertions), ph-qc-wave2 trimmed; three ph-mod-afloat*.test.js deleted; smoke-layout / smoke-app-phone edited (Chromium suites, not run here).
+- Gotcha: kept metric names (`afloat` in phPipeline, queue chips, reports, golden fixture) are units at cutting, not the page.
+- Leftover: phqcModel counters (counts, cancelled, reserved, closedOlder, junk, legacy) and focus ids phaf-flash / phaf-*-btn are unused by the app (see docs/claude/qc-department.md).
+
+## Merge of claude/project-thread-gftsm0 (with origin/main v525) into New PO and Suggested POs (26 Dec 2026, branch claude/project-thread-gv9usw, sw v531)
+- gftsm0 (f8f2c800) already holds origin/main e45a8b3a, so one merge brings both. `CACHE_VERSION` v525 + v528 + v530 -> v531; a file changed on both sides has its own new `?v=` tag (`20261226pom...`).
+- Gotcha: a clean merge had taken `extra` out of `poCreateClean` and `poCreateBuildDraft` (main dropped it with Pattern Hub); New PO writes all its new fields through it. Kept, tests/po-new.test.js holds it.
+- New PO no longer asks `ptnPoFieldsFor`; `patternId`, `patternCode`, `patternHook` are not written. The code floors are main's list; the counter is the read one only.
+- `_stkpState` now loads the library itself, so "no library copy" is said only when the read failed too.
+- Older sales: used from the device copy without asking (`_siFullFromCopy`, js/shopify.js); `lines-old` is not deleted any more at 00:00 and 12:00, only by a full read of the window. So after a Refresh that reads the whole window again, the button is back.
+- Accessibility: tests/smoke-axe.js has a PC job (1440) for the two screens; the two walks run axe-core, colours too, on the filled screens, light and dark (`axe` in tests/e2e/po-app.js).
+- Test copy to click (real files, products of 25 Dec, no network): project files, po-test-copy/src (build.js, walk.js) and po-test-copy/site.
+
+## Review findings of New PO and Suggested POs fixed (26 Dec 2026, branch claude/project-thread-gv9usw, sw v535, merged with origin/main 2edd2556)
+### Decisions
+- One form per browser tab: storage `groovy-pon:<user>:<place>`, the place is held by a Web Lock (no locks: a heartbeat `groovy-pon-tab:...`, free after 150 s). A closed tab's form comes back in the next free tab. No form of the old key is taken over (it never was on main).
+- Kept in the saved form now: `before` (the PO before a change that is on its way), `made`, `clash`, `okay`, `owe` (notices that did not go out).
+- A PO found again after a lost answer is only finished when nobody else touched it (`ponMoved`); else nothing is saved.
+- Before a new PO, or a change of product: `pos` where code and flow==2, from the server (1 read for each PO of the product). No answer = not saved. Two people in the same second can still both pass.
+- Refresh reads the open flow:2 POs too (1 read each), plus 1 for each PO this page held as open that is not any more.
+- Samples count nowhere: first PO, last PO, recipe book, on order, making time, fabric and vendor suggestions.
+- `high` got its own row in `SLA_HOURS` (halfway between urgent and normal); only new-form POs pass a priority on.
+- Suggested POs: top-ups under `STK.minPO` pieces are a group of their own after next season.
+### Files touched
+- js/po-work-core.js, po-new.js, po-suggest.js, po-entry.js, po-flow.js (`poFlowFloor`), por-core.js (`porDye`), po-registry.js, ph-mod-cutting.js, ph-i18n.js, pos.js (cancel bells), embellishments.js (`processSet`), product-library.js, product-library-edit.js, shopify.js, css/workbench.css, their tests, both walks.
+### Gotchas
+- Kashif's login is `uzaib`: bells for data entry go there.
+- js/embellishments.js may not call a `por...` function (tests/po-registry-rows.test.js).
+- The printed "Washing Job" PDF still says Washing.
+- `ponPrint` reads the PO before the print tab opens; when a browser blocks that late tab, the print engine saves the file instead (js/print-engine.js).
+- Merge with the speed branch: v530 + v533 -> v534; a file changed on both sides has a new tag `20261226porm...`; `printDocument` giving `false` is not noted as a print.
+- Merge with restock alerts on the one stock count (sw v531): `_stkpState` is called `stkpState` now; js/po-new.js follows it. New tags `20261226porn...`.
+
+## Rules size: compiled size calculated before the approval, `lists` transform (26 Dec 2026, branch local/rule)
+### Goal
+- Request 20261226-1013utc-afnan-stdcosts was refused by Google at 257,904 B compiled (cap 256,000 B). Make room without changing who can do what; never ask for an approval of a text that cannot fit.
+### Decisions
+- Compiled size is calculable: the compiler's tree without source positions except one per allow, + 8 B. Exact on all 3 refusals (272,411 / 256,960 / 257,904). Live dc0c49a2 = 255,762 B: 238 B free.
+- New transform `lists`: only field-name lists of 8+ items, never a list of people, become `sp('a,b')`; proven by the publisher on every run. 93 lists on live, -5,337 B. `diet` stays as the bigger step (-11,779 B).
+- Node ceiling 19,500 -> 19,300, only the second guard now.
+### Files touched
+- tools/rules/csize.js (calculation), tools/rules/CompiledSize.java (reference, Google's compiler), tools/rules/tierA.js (`LONG`), tools/rules/publish/{lib,patch,publish}.js (gate `SIZE_CAP` at the preview, warning under 1,000 B), publish/test/size.unit.test.js, workflow, protocol + README docs.
+### Gotchas
+- After `lists` is live, drafts whose anchors hold a long `['a','b',...]` list stop with CONFLICT: take anchors from `live/LATEST.rules`.
+- The repo's `firestore.rules` is NOT live and could not be published as it stands: 285,185 B compiled.
+- When the repo's `firestore.rules` takes the new live text: the checks that read key lists out of the TEXT (`rules-emulator-poflow.js` "exactly the test table", `rules-emulator-gatepass-b.js` "Z: every key", tests/gp-rules-lists.test.js) must expand `sp('a,b')` first (`tools/rules/unsp.js`).
+- The GitHub variable `RULES_MAX_NODES`, if set, overrides the new default.
+### Next
+- Done: `lists` is live since 26 Dec 2026 12:52 UTC (756be312, 252,075 B, 3,925 B free).
+
+## /stock/ said "Closed." to a signed-in owner (26 Dec 2026, sw v529)
+### Decisions
+- Cause: hide and show while the page still starts (`me` = null) ran `allowed()`, which took null for "signed out" and shut the page; the start then drew the saved rows over it and wiped the message.
+- `allowed()` shuts nothing while `me` is null; the start looks at the gate itself. `me` is now set before the first saved row is drawn, so a lock or sign-out flag from another tab shuts the page also in that moment.
+- `hideRows()` also resets `held`: with the page scrolled down, the emptied list jumped to the top, the scroll listener drew again and wiped the reason under "Closed.".
+### Files touched
+- stock/app.js (+ version numbers in stock/index.html, stock/sw.js), sw.js, tests/stock-page.test.js (start of the page on a stand-in screen).
+### Gotchas
+- Not from this page's gate, was there before: a sign-out in the app in the same moment as /stock/ opens (about 100 to 150 ms, bench only) can be undone: the kept user is on the device again and the app is signed in again. Probably Firebase writing back the user it had just read (hypothesis, unverified). Not repaired.
+
+## Merge of origin/main a635ade4 (PR 230, Money in Inventory Intel) into New PO and Suggested POs (26 Dec 2026, branch claude/project-thread-gv9usw, sw v536)
+- Conflicts only in index.html and sw.js: main's stock-money files load after js/stock-plan.js, then ours. `CACHE_VERSION` v532 + v535 -> v536; css/main.css and js/shopify.js (changed on both sides) have new tags (`20261226pos...`), js/auth.js and js/stock-plan.js keep main's.
+- Money counts no PO itself: it takes the plan of `stkPlanNow()`, so samples stay out through `_siPoClean`.
+- Checked on the 25 Dec snapshot (test copy): Suggested POs = the plan's now, small and next: 138 products, 8,310 pieces, no difference.
+- Open, wording only: a sample in "Every PO of this product" (js/stock-plan.js `_stkpPoSays`) reads "Not counted: it has no number of pieces"; it is rightly not counted.
+
+## HR collections in the nightly backup (26 Dec 2026, branch claude/hrm-backup-coverage)
+### Goal
+- The nightly export covers every HR collection, not only payroll_runs and payslips.
+### Decisions
+- `HRM_COLLECTIONS` (netlify/lib/hrm-firestore.js) = the same 33 as js/hrm-db.js and the portal's hrmDb.ts (it had 25: the 8 no function touches were missing).
+- `MA_BACKUP_COLLECTIONS` = 27 books and feeders + `HRM_COLLECTIONS` = 60 (was 29). Never type an HR name in ma-backup.js.
+### Files touched
+- netlify/lib/hrm-firestore.js, netlify/functions/ma-backup.js, tests/hrm-db-netlify.test.js, docs/claude/master-accounts.md, MASTER_ACCOUNTS_PLAN.md. No served file, so no CACHE_VERSION bump.
+### Gotchas
+- Firestore takes at most 100 collection ids per export (quotas page) and refuses a repeated one. A subcollection is exported only if its own id is listed.
+- With HRM_DB=1 the documents and size on the ma_backups row count the default export only (as before), so HR is not in those figures.
+- tools/migrations/hrm-second-db.js copies 22 collections and assumes the 8 start empty in hrm-db; the notes above list live rules for them, so check for live documents before the cutover (PR 202).
+### Next
+- Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
+- PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
+
+## Inventory Intel uses the maker's answer "For overselling?" (27 Dec 2026, branch local/oversell, sw v538; NOT pushed)
+- v539: the New PO heading was empty until the form had its lock, so `smoke-axe` failed at random (`empty-heading:po-create`, also on main). It now has its text from the start (`_ponTitle`, js/po-new.js).
+### Decisions
+- `oversell` missing = today's rules exactly. No = a jump counts only from day 5 (`_SI_PO.realDays`) or the received day. Yes = loads of days 0-7 (`_SI_PO.upDays`) add up to `up`, and only the rest is taken off. Both numbers are our suggestions: ask the owner.
+- Yes without any stock count of the product = taken as up, said as "Not checked". Yes and never seen = still counted, said as "not seen on Shopify yet".
+- Beyond the brief: a load needs the stock itself to rise (history holds stock below 0 as 0, so sales at 0 look like a rise); a new product's first count is a rise for "yes" only.
+### Files touched
+- js/shopify.js (`_SI_PO`, `_siPoRow`, `_siPoClean`, `_siPoCalc`, `_siPoList`, `_siPoChipTitle`), js/stock-plan-data.js (`up`), js/stock-plan.js (`_stkpPoSays`), tests/shopify-on-order.test.js, tests/shopify-po-live.test.js, docs/claude/inventory-intel.md.
+### Gotchas
+- A draft takes no jump, so the upload of a PO that is still a draft can close an older open PO (as before, not changed).

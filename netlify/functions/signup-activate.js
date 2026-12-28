@@ -35,7 +35,7 @@ const COLL = 'signup_requests';
 const GENERIC = 'That code did not work. Check it and try again, or ask HR for a new one.';
 const bad = () => srv.json(400, { ok: false, error: GENERIC });
 
-exports.handler = async function (event) {
+const handler = async function (event) {
   if (event.httpMethod !== 'POST') return srv.json(405, { ok: false, error: 'POST only' });
   if (!srv.signupEnabled()) return srv.closed();   // the switch: off unless SIGNUP_ENABLED=1
   const body = srv.parseBody(event);
@@ -167,3 +167,6 @@ async function bumpAttempts(db, reqRef) {
     tx.update(reqRef, { attempts: (d.attempts || 0) + 1 });
   });
 }
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

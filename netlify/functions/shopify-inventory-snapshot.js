@@ -92,7 +92,7 @@ function pktDateStr() {
 }
 
 // ── Handler ─────────────────────────────────────────────────────
-exports.handler = async function () {
+const handler = async function () {
   const start = Date.now();
   const elapsed = () => Date.now() - start;
 
@@ -262,3 +262,6 @@ exports._test = {
   canReplaceSnapshot,
   setSleep(fn) { _sleep = fn; },
 };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);

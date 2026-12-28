@@ -5,6 +5,64 @@
    Code is byte-identical to the original single-file index.html. */
 
 
+/* runTransaction for the whole app (index.html hands the SDK's own in: gvSafeTx(runTransaction,getDoc)).
+   The SDK runs a transaction again when the answer to a save is lost on a weak connection, though the server may have saved it: stock then left
+   twice for one issue. Here a lost answer is looked up first. Saved: done. Not saved: again. Not known: an error that says so.
+   Everything else (what is retried, how often, which errors reach the caller) is as in the SDK. */
+function gvSafeTx(run,get,wait){
+  wait=wait||(ms=>new Promise(r=>setTimeout(r,ms)));
+  const has=(want,got)=>{   // everything we wrote is in what is stored
+    if(want===undefined)return true;
+    if(want===null||typeof want!=='object')return want===got||want!==want&&got!==got;
+    if(!got||typeof got!=='object')return false;
+    if(want instanceof Date)return want.getTime()===(got.toMillis?got.toMillis():+got);
+    if(Array.isArray(want))return Array.isArray(got)&&want.length===got.length&&want.every((x,i)=>has(x,got[i]));
+    return Object.keys(want).every(k=>has(want[k],got[k]));
+  };
+  const at=(d,path)=>path.split('.').reduce((x,k)=>x==null?undefined:x[k],d);
+  async function saved(writes){   // true, false, or null when it cannot be known
+    for(const w of writes.slice().sort((a,b)=>(a.k==='set'?0:1)-(b.k==='set'?0:1))){   // a new record says it best
+      let s;try{s=await get(w.ref);}catch(e){continue;}   // not everyone may read every record: the next one
+      if(!s||s.metadata&&s.metadata.fromCache)continue;
+      if(w.k==='delete')return!s.exists();
+      if(!s.exists())return false;
+      const d=s.data()||{};
+      return w.k==='set'?has(w.data,d):Object.keys(w.data).every(k=>has(w.data[k],at(d,k)));
+    }
+    return null;
+  }
+  const again=/^(?:firestore\/)?(aborted|failed-precondition|already-exists|cancelled|unknown|deadline-exceeded|resource-exhausted|internal|unavailable|unauthenticated)$/,
+    lost=/^(?:firestore\/)?(cancelled|unknown|deadline-exceeded|internal|unavailable)$/;
+  return async function(d,fn,opts){
+    const max=opts&&opts.maxAttempts||5;let looked=false;
+    for(let n=1;;n++){
+      let writes=[],ready=false,out;
+      try{
+        return await run(d,async tx=>{
+          writes=[];ready=false;
+          const t={get:r=>tx.get(r),
+            set(ref,data,o){o===undefined?tx.set(ref,data):tx.set(ref,data,o);writes.push({k:'set',ref,data});return t;},
+            update(ref,data,...more){tx.update(ref,data,...more);writes.push({k:'update',ref,data:typeof data==='string'?{[data]:more[0]}:data});return t;},
+            delete(ref){tx.delete(ref);writes.push({k:'delete',ref});return t;}};
+          out=await fn(t);ready=true;return out;
+        },{maxAttempts:1});
+      }catch(e){
+        const code=e&&e.name==='FirebaseError'?String(e.code||''):'';
+        // Refused by the rules on saving: somebody may have been a moment earlier. Once more, so the app's own check can say so.
+        if(ready&&!looked&&/^(?:firestore\/)?permission-denied$/.test(code)){looked=true;continue;}
+        if(!again.test(code))throw e;
+        await wait(Math.min(200*2**n,4000)*(0.5+Math.random()));
+        if(ready&&writes.length&&lost.test(code)){
+          const was=await saved(writes);
+          if(was)return out;
+          if(was===null)throw Object.assign(new Error('The connection dropped while saving, so it is not known if it was saved. Look first, before you save it again.'),{code:'unavailable',unsure:true});
+        }
+        if(n>=max)throw e;
+      }
+    }
+  };
+}
+
 const STAGES=[
   {key:'cutting',  label:'Cutting',    owner:'Kashif', color:'#111111'},
   {key:'printing', label:'Embellishment QC',owner:'Asghar',color:'#111111'},
@@ -430,7 +488,7 @@ const PRODUCT_CATALOG=[
   {code:'AH007',name:"Camel Brown Hoodie"}
 ];
 
-let session=null,allPOs=[],allPasses=[],currentPage='',viewingPO=null,editingPO=null,poImages={front:null,back:null},gpRowIdx=0,loginInProgress=false,gpPage=1;
+let session=null,allPOs=[],allPasses=[],currentPage='',viewingPO=null,editingPO=null,gpRowIdx=0,loginInProgress=false,gpPage=1;
 // Custom products created at runtime (persisted in Firestore `products`),
 // merged with the static PRODUCT_CATALOG for search/select. See getProductCatalog().
 let allCustomProducts=[],_productsLoaded=false;
@@ -440,7 +498,7 @@ let allGPEditRequests=[],_gpEditRowIdx=0;
 let allFabricInventory=[],allFabricMovements=[];
 let _fabInvFilter='in_stock',_fabInvSearchQ='',_fabInvDrillKey=null;
 let _gpOutwardFabRolls=[];
-let bundleDamage={},bundlePartIdx=0;
+let bundleDamage={};
 // ── Store state ──
 let allItems=[],allTransactions=[],allTemplates=[],allRequests=[],allActivePOs=[];
 let allStoreCategories=[];
@@ -619,6 +677,30 @@ async function withLoader(fn,label){
   try{return await(typeof fn==='function'?fn():fn);}
   finally{hideLoader();}
 }
+// SheetJS (Excel) and jsPDF are big, so they are not loaded with the page: gvLib('xlsx') / gvLib('jspdf') loads one the first time it is
+// needed and gives it back. sw.js keeps both files, so this works offline. The CDN copy is the last resort. The loader covers the page
+// meanwhile, so a second tap cannot make a second file. The cover clears itself after 25 s, so each address gets 11 s. Not loaded by then:
+// it rejects, and the next call tries again (a file that still arrives later is simply there for it).
+const _GV_LIBS={
+  xlsx:['XLSX','/assets/vendor/xlsx-0.18.5.full.min.js','https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'],
+  jspdf:['jspdf','/assets/vendor/jspdf-2.5.1.umd.min.js','https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js']
+};
+const _gvLibLoading={};
+function gvLib(name){
+  const [key,...urls]=_GV_LIBS[name];
+  if(window[key])return Promise.resolve(window[key]);
+  return _gvLibLoading[name]=_gvLibLoading[name]||withLoader(async()=>{
+    const slow=setTimeout(()=>showToast('Preparing the file…'),400);
+    try{
+      for(const url of urls){
+        await new Promise(done=>{const s=document.createElement('script');s.src=url;s.onload=s.onerror=()=>{s.remove();done();};setTimeout(s.onload,11000);document.head.appendChild(s);});
+        if(window[key])return window[key];
+        console.error('[vendor] did not load:',url);
+      }
+      throw new Error('A part of the app did not load. Check the internet and try again.');
+    }finally{clearTimeout(slow);delete _gvLibLoading[name];}
+  },'Preparing the file…');
+}
 // Non-blocking top progress bar (ref-counted).
 function _gvProgStart(){
   _gvEnsureNodes();_gvOpCount++;
@@ -681,9 +763,14 @@ function _gvWriteStart(){
   _gvWr++;
   if(_gvWr===1){clearTimeout(_gvWrTimer);_gvWrTimer=setTimeout(()=>{
     const silent=(typeof _fabBusy!=='undefined'&&_fabBusy)||_gvSilentSaveCount>0||_gvWriteAmbient(Date.now());
-    if(_gvWr>0&&!silent){_gvWrShown=true;showLoader('Saving…');}
+    if(_gvWr>0&&!silent){_gvWrShown=true;showLoader('Saving…');_gvWriteOfflineNote();}
   },260);}
 }
+// The loader is a bare logo, so without a connection it says nothing about why it stays. Said once per save, also when the connection goes while it runs.
+function _gvWriteOfflineNote(){
+  if(_gvWrShown&&typeof navigator!=='undefined'&&navigator.onLine===false)showToast('No internet. Your change is not saved yet. Keep the app open and check it when the connection is back.',true);
+}
+try{window.addEventListener('offline',_gvWriteOfflineNote);}catch(_){}
 function _gvWriteStop(){
   _gvWr=Math.max(0,_gvWr-1);
   if(_gvWr<=0){_gvWr=0;clearTimeout(_gvWrTimer);if(_gvWrShown){_gvWrShown=false;hideLoader();}}
@@ -723,8 +810,7 @@ async function getNextId(field,opts){
 }
 
 // Mint the next number from counters/main AND create the document that
-// carries it, in ONE transaction (B12/B13, Oct 2026). The Pattern Hub's
-// PTN mint (js/patterns.js, _ptnSaveBlockData) is the model.
+// carries it, in ONE transaction (B12/B13, Oct 2026).
 //
 // getNextId() commits the counter on its own; the caller then writes its
 // document in a second, unrelated write. Two failures follow, and both were
@@ -1031,6 +1117,7 @@ function buildNav(){
     const item=(id,label)=>`<div class="nav-item${id==='dashboard'?' on':''}" id="nav-${id}" onclick="window.showPage('${id}')">${label}</div>`;
     if(sb)sb.innerHTML=item('dashboard','Dashboard')+item('qc-disposition','QC Disposition')+item('bstock','B-Stock')
       +item('fabric-inventory','Fabric Inventory')+item('shopify-intel','Inventory Intel')
+      +(typeof olkCanSee==='function'&&olkCanSee()?item('order-lookup','Order Lookup'):'')
       +(_canSeeGatePass()?item('gatepass','Gate Pass'):'')
       +(_canSeeCreativeHub()?item('creative-hub','Milanote'):'');
     _hrmNavAppend();
@@ -1072,6 +1159,7 @@ function buildNav(){
       +(pur?`<div class="nav-item" id="nav-fulfillment-purchases" onclick="window.showFulfillTab('purchases')">Purchases</div>`:'')
       +(ret?`<div class="nav-item" id="nav-fulfillment-returns" onclick="window.showFulfillTab('returns')">Returns</div>`:'')
       +`<div class="nav-item" id="nav-shopify-intel" onclick="window.showPage('shopify-intel')">Inventory</div>`
+      +(typeof olkCanSee==='function'&&olkCanSee()?`<div class="nav-item" id="nav-order-lookup" onclick="window.showPage('order-lookup')">Order Lookup</div>`:'')
       +(_canSeeGatePass()?_gpNavItemHTML():'');
     _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
@@ -1080,16 +1168,12 @@ function buildNav(){
   // Packing/dispatch account (Faizan) — Packing + B-stock cartons.
   if(session.role==='packing'){
     const sb=document.getElementById('sidebar');
-    // QC Ops (QC5, 15 Oct 2026): Faizan is the QC floor (phCanQc, js/ph-data.js, which loads AFTER this file: typeof, fails closed) --
-    // his entry opens the Production Ops takeover, where his only tab is Afloat POs. Nothing about the packing role itself changes.
-    let qcOps=false;try{qcOps=typeof phCanQc==='function'&&phCanQc()===true;}catch(e){qcOps=false;}
-    // Phase 4: with the QC Department, Packing / B-Stock / QC Ops are its tabs and no longer separate entries (the pages stay as aliases).
+    // Phase 4: with the QC Department, Packing / B-Stock are its tabs and no longer separate entries (the pages stay as aliases).
     const qcdHas=typeof qcdCanSee==='function'&&qcdCanSee()===true;
     if(sb)sb.innerHTML=(qcdHas?`<div class="nav-item on" id="nav-qc-dept" onclick="window.showPage('qc-dept')">QC Department</div>`
       :`<div class="nav-item on" id="nav-packing" onclick="window.showPage('packing')">Packing</div>
       <div class="nav-item" id="nav-bstock" onclick="window.showPage('bstock')">B-Stock</div>`)
-      +(_canSeeGatePass()?_gpNavItemHTML():'')
-      +(!qcdHas&&qcOps?`<div class="nav-item" id="nav-prod-ops" onclick="window.showPage('prod-ops')">QC Ops</div>`:'');
+      +(_canSeeGatePass()?_gpNavItemHTML():'');
     _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -1107,6 +1191,7 @@ function buildNav(){
   // mainItems entry because it carries the unread badge.
   if(_canSeeTheBoard())mainItems.push({id:_tbNavHome(),label:_tbNavLabel(),html:_tbNavItemHTML(currentPage===_tbNavHome())});
   if(!isWorker&&!isStore)mainItems.push({id:'dashboard',label:'Dashboard'});
+  if(typeof poCanCreateNow==='function'&&poCanCreateNow())mainItems.push({id:'po-suggest',label:'Suggested POs'});   // js/po-suggest.js: the three who make POs, by username
   if(canPO)mainItems.push({id:'po-create',label:'New PO'});
   if(!isWorker&&!isStore&&!phFloor)mainItems.push({id:'po-registry',label:'PO Registry'});
   if(isWorker||isViewer)mainItems.push({id:'my-work',label:'My Work'});
@@ -1121,10 +1206,7 @@ function buildNav(){
   if(_canSeeGatePass())mainItems.push({id:'gatepass',label:'Gate Pass'});   // every account but the QA harness (store role included, 12 Dec 2026)
   // No icon — deliberate, per Afnan's ask. Audience: _CREATIVE_HUB_USERS.
   if(_canSeeCreativeHub())mainItems.push({id:'creative-hub',label:'Milanote'});
-  // Pattern Hub (Sept 2026, test phase: afnan/ammar/mustafa by username). The
-  // gate lives in js/patterns.js, which loads AFTER this file — hence the
-  // typeof guard, which fails CLOSED. See PATTERN_HUB_PLAN.md.
-  if(!phFloor&&typeof _canSeePatternHub==='function'&&_canSeePatternHub())mainItems.push({id:'pattern-hub',label:'Pattern Hub'});
+  if(typeof plibCanSee==='function'&&plibCanSee())mainItems.push({id:'library',label:'Product Library'});   // js/product-library.js loads after this file: typeof, fails closed
   // Production Ops (Oct 2026): afnan, ammar, mustafa, uzaib by username (phCanSee, js/ph-data.js, which loads AFTER this
   // file -- hence typeof, which fails CLOSED). Uzaib is a viewer with no More sheet, so the sidebar and his Me page are his routes.
   if(typeof phCanSee==='function'&&phCanSee())mainItems.push({id:'prod-ops',label:'Production Ops'});
@@ -1132,6 +1214,7 @@ function buildNav(){
   if(typeof pdCanSee==='function'&&pdCanSee())mainItems.push({id:'project-denim',label:'Project Denim'});
   if(!phFloor&&(om||session.canFabric))mainItems.push({id:'fabric-inventory',label:'Fabric Inventory'});
   if(om)mainItems.push({id:'fulfillment',label:'Courier Performance'});
+  if(typeof olkCanSee==='function'&&olkCanSee())mainItems.push({id:'order-lookup',label:'Order Lookup'});   // Support order lookup (js/order-lookup.js, loads after this file: typeof, fails closed; flag OLK_PILOT_USERS)
   if(om&&!(typeof isQaSession==='function'&&isQaSession()))mainItems.push({id:'bug-tracker',label:'🐛 Bug Tracker'});   // the rules refuse the QA harness bug_reports
   // Inventory Intel: owners + Mustafa (Sept 2026 grant, by username — he's
   // Ecom Manager; mirrors the other isMustafa()-style per-person grants, not
@@ -1327,16 +1410,14 @@ function _renderMobNav(ctx){
   }
   if(session&&session.role==='packing'){
     // Packing (Faizan): Packing + B-stock (Ready-to-Barcode arrives later).
-    let qcOps=false;try{qcOps=typeof phCanQc==='function'&&phCanQc()===true;}catch(e){qcOps=false;}   // QC5: QC Ops (the takeover, one tab)
     const gpb=_canSeeGatePass();
     const qcd=typeof qcdCanSee==='function'&&qcdCanSee()===true;   // QC Department (phase 2)
-    const nb=qcd?1+(gpb?1:0):2+(qcOps?1:0)+(gpb?1:0);   // Phase 4: the department replaces Packing / B-Stock / QC Ops
+    const nb=qcd?1+(gpb?1:0):2+(gpb?1:0);   // Phase 4: the department replaces Packing / B-Stock
     mob.className=nb>=5?'':'cols-'+nb;
     mob.style.gridTemplateColumns='';
     mob.innerHTML=(qcd?_mobNavBtn('qc-dept','list','QC Dept',"window.showPage('qc-dept')")
                     :_mobNavBtn('packing','box','Packing',"window.showPage('packing')")+_mobNavBtn('bstock','tray','B-Stock',"window.showPage('bstock')"))
-                 +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'')
-                 +(!qcd&&qcOps?_mobNavBtn('prod-ops','list','QC Ops',"window.showPage('prod-ops')"):'');
+                 +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'');
     _hrmMobAppend(mob);
     _updateMobNavActive(currentPage);
     return;
@@ -1383,11 +1464,11 @@ function _updateMobNavActive(pageId){
   if(direct){direct.classList.add('active');return;}
   // Group mappings (page belongs to a sheet group)
   const groups={
-    'po-create':'po','po-registry':'po','po-detail':'po','po-edit':'po','stage-work':'po',
+    'po-suggest':'po','po-create':'po','po-registry':'po','po-detail':'po','po-edit':'po','stage-work':'po',
     'attendance':'hrm','hrm-employees':'hrm','hrm-payroll':'hrm','hrm-leave':'hrm','hrm-exits':'hrm','hrm-advances':'hrm','hrm-loans':'hrm','hrm-policy':'hrm',
     'recipe-directory':'more','recipe-create':'more','recipe-detail':'more','recipe-draft':'more','recipe-draft-review':'more','printing-jobs':'more','printing-job-detail':'more','observer-tower':'more','qc-report-page':'more','billing-detail':'more','color-library':'more',
     'store-dashboard':'more','store-inventory':'more','store-receive':'more','store-issue':'more','store-log':'more','store-analytics':'more','store-templates':'more','po-issue-list':'more','po-issue-detail':'more','po-edit-inbox':'more','acct-ledger':'more','acct-vendors':'more','acct-vendor':'more','acct-category':'more','acct-runner':'more','acct-consumables':'more','acct-review':'more',
-    'activity':'more','monitor':'more','users':'more','bug-tracker':'more','shopify-intel':'more','fulfillment':'more','pattern-hub':'more','pattern-reconcile':'more','pattern-blocks':'more','pattern-block':'more','pattern-unassigned':'more','pattern-poms':'more','pattern-notices':'more','prod-ops':'more','project-denim':'more','qc-dept':'more',
+    'activity':'more','monitor':'more','users':'more','bug-tracker':'more','shopify-intel':'more','fulfillment':'more','library':'more','prod-ops':'more','project-denim':'more','qc-dept':'more','order-lookup':'more',
     'mkt-creators':'more','mkt-dispatches':'more','mkt-paid-pr':'more','mkt-reports':'more','mkt-import':'more',
     'ma-overview':'more','ma-money':'more','ma-holder':'more','ma-in':'more','ma-out':'more','ma-parties':'more','ma-party':'more','ma-ledger':'more','ma-close':'more',
     'creative-hub':'more','notes':'more','note-detail':'more','boards':'more','boards-all':'more','board-canvas':'more',
@@ -1450,6 +1531,7 @@ window.openSalesSheet=function(){
 // ── Mobile bottom-sheet menu ──
 window.openCsrMoreSheet=function(){
   const items=[{iconName:'shop',label:'Inventory Intel',pageId:'shopify-intel'}];
+  if(typeof olkCanSee==='function'&&olkCanSee())items.push({iconName:'list',label:'Order Lookup',pageId:'order-lookup'});
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'});
   if(_canSeeHRM())items.push(_HRM_MORE_ITEM);
@@ -1462,6 +1544,7 @@ window.openFulfillMoreSheet=function(){
   if(typeof wrtCanSee==='function'&&wrtCanSee())items.push({iconName:'box',label:'Returns',onClick:"window.showFulfillTab('returns');window.closeMobSheet()"});
   items.push({iconName:'list',label:'Log',onClick:"window.showFulfillTab('log');window.closeMobSheet()"});
   items.push({iconName:'shop',label:'Inventory',pageId:'shopify-intel'});
+  if(typeof olkCanSee==='function'&&olkCanSee())items.push({iconName:'list',label:'Order Lookup',pageId:'order-lookup'});
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
   if(_canSeeHRM())items.push(_HRM_MORE_ITEM);
   window.openMobSheet('More',items);
@@ -1494,6 +1577,7 @@ window.closeMobSheet=function(){
 
 window.openPOSheet=function(){
   const items=[];
+  if(typeof poCanCreateNow==='function'&&poCanCreateNow())items.push({iconName:'list',label:'Suggested POs',pageId:'po-suggest'});
   if(session.canPO)items.push({iconName:'plus',label:'New PO',pageId:'po-create'});
   items.push({iconName:'po',label:'PO Registry',pageId:'po-registry'});
   window.openMobSheet('Production Orders',items);
@@ -1519,18 +1603,20 @@ window.openMoreSheet=function(){
   const om=isOwner||session.role==='manager';
   const items=[];
   // First in the sheet, as it is first in the sidebar. No icon -- same
-  // deliberate choice as Creative Hub and Pattern Hub.
+  // deliberate choice as Creative Hub.
   if(_canSeeTheBoard())items.push({label:_tbNavLabel(),pageId:_tbNavHome()});
+  if(typeof poCanCreateNow==='function'&&poCanCreateNow())items.push({iconName:'list',label:'Suggested POs',pageId:'po-suggest'});
   if(session.canPO)items.push({iconName:'plus',label:'New PO',pageId:'po-create'});
   items.push({iconName:'po',label:'PO Registry',pageId:'po-registry'});
   if(typeof qcdCanSee==='function'&&qcdCanSee()===true)items.push({iconName:'list',label:'QC Department',pageId:'qc-dept'});   // QC Department (phase 2): afnan/ammar/mustafa/faizan/haris by username
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});   // also a bottom-bar button; listed here too so the sheet is complete (12 Dec 2026)
   if(om||session.canFabric)items.push({iconName:'box',label:'Fabric Inventory',pageId:'fabric-inventory'});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'}); // staged rollout, no icon — see buildNav()
-  if(typeof _canSeePatternHub==='function'&&_canSeePatternHub())items.push({label:'Pattern Hub',pageId:'pattern-hub'}); // test phase — see buildNav()
+  if(typeof plibCanSee==='function'&&plibCanSee())items.push({iconName:'list',label:'Product Library',pageId:'library'});
   if(typeof phCanSee==='function'&&phCanSee())items.push({label:'Production Ops',pageId:'prod-ops'}); // no icon — see buildNav()
   if(typeof pdCanSee==='function'&&pdCanSee())items.push({label:'Project Denim',pageId:'project-denim'}); // no icon — see buildNav()
   if(om)items.push({iconName:'activity',label:'Courier Performance',pageId:'fulfillment'});
+  if(typeof olkCanSee==='function'&&olkCanSee())items.push({iconName:'list',label:'Order Lookup',pageId:'order-lookup'});   // Support order lookup (flagged)
   if(typeof maNavItems==='function'&&maNavItems().length)items.push({iconName:'money',label:'Master Accounts ›',onClick:'window.openMaSheet()'});
   if(_salesTeamGroups().length)items.push({iconName:'people',label:'The Sales Team ›',onClick:'window.openSalesSheet()'});
   // Embellishments dept items (visible to owners/managers + relevant workers)
@@ -1574,6 +1660,7 @@ window.openStoreMoreSheet=function(){
   const items=[];
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
   if(typeof _canViewCash==='function'&&_canViewCash())items.push({iconName:'activity',label:'Accounts',pageId:'acct-ledger'});
+  if(typeof plibCanSee==='function'&&plibCanSee())items.push({iconName:'list',label:'Product Library',pageId:'library'});   // Raees looks after the trims there
   items.push(
     {iconName:'activity',label:'Stock Log',pageId:'store-log'},
     {iconName:'activity',label:'Analytics',pageId:'store-analytics'},
@@ -1585,6 +1672,13 @@ window.openStoreMoreSheet=function(){
   if(_canSeeHRM())items.push(_HRM_MORE_ITEM);
   window.openMobSheet('More',items);
 };
+
+// The QR on an old Pattern Hub sticker opens #pattern=<id>: say that it was removed. Also called at the end of startApp (js/auth.js).
+function _oldPatternLink(){
+  if(!session||!/^#pattern=/.test(location.hash))return;
+  history.replaceState(null,'',location.pathname+location.search);window.showPage('pattern-removed');
+}
+window.addEventListener('hashchange',_oldPatternLink);
 
 window._hrmNotifAction=function(url){
   if(!url)return;
@@ -1627,7 +1721,7 @@ window.showPage=async function(id){
   // other pages (e.g. the topbar logo's dashboard link) EXCEPT the chrome
   // pages above, which are for everyone.
   // (Phase D: 'shopify-intel' is the one other page this role reaches — Inventory Intel in its units-only view, js/shopify.js.)
-  if(session&&session.role==='fulfillment'&&id!=='fulfillment'&&id!=='shopify-intel'&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0)id='fulfillment';
+  if(session&&session.role==='fulfillment'&&id!=='fulfillment'&&id!=='shopify-intel'&&id!=='gatepass'&&id!=='order-lookup'&&_CHROME_PAGES.indexOf(id)<0)id='fulfillment';
   // Creator & Content Operations Lead: the Sales Team pages and a
   // view-only Inventory Intel, plus the chrome pages. Inventory Intel is
   // allowed ONLY because that page never writes — if it ever gains a write
@@ -1701,19 +1795,24 @@ window.showPage=async function(id){
     if(id==='store-log'||id==='store-analytics')await loadStoreTransactions('full');
     else if(id==='store-dashboard')await loadStoreTransactions('recent');
   }
+  if(currentPage!==id)return;   // another page was opened while this one was loading (a link to the Product Library, for Raees)
   renderPage(id);
 };
 
 function renderPage(id){
+  if(id!=='po-suggest'&&typeof spoStop==='function')spoStop();   // its train and its clock stop with the page
   const m=document.getElementById('main-content');
-  if(id==='dashboard'){m.innerHTML=renderDashboard(); if(typeof _hrmPopulateDashboard==='function')setTimeout(_hrmPopulateDashboard,0); if(typeof _fulfillDashboardInject==='function')setTimeout(_fulfillDashboardInject,0); if(typeof _monitorPopulateDashboard==='function')setTimeout(_monitorPopulateDashboard,0); if(typeof _mktPopulateDashboard==='function')setTimeout(_mktPopulateDashboard,0); if(typeof _ptnPopulateDashboard==='function')setTimeout(_ptnPopulateDashboard,0); if(typeof _maPopulateDashboard==='function')setTimeout(_maPopulateDashboard,0);}
-  else if(id==='po-create'){m.innerHTML=renderPOCreate(); if(typeof loadProducts==='function'&&!_productsLoaded)loadProducts();}
+  if(id==='dashboard'){m.innerHTML=renderDashboard(); if(typeof _hrmPopulateDashboard==='function')setTimeout(_hrmPopulateDashboard,0); if(typeof _fulfillDashboardInject==='function')setTimeout(_fulfillDashboardInject,0); if(typeof _monitorPopulateDashboard==='function')setTimeout(_monitorPopulateDashboard,0); if(typeof _mktPopulateDashboard==='function')setTimeout(_mktPopulateDashboard,0); if(typeof _maPopulateDashboard==='function')setTimeout(_maPopulateDashboard,0);}
+  else if(id==='po-suggest'){if(typeof spoRenderPage==='function')spoRenderPage(m);else m.textContent='';}   // Suggested POs (js/po-suggest.js)
+  else if(id==='po-create'){m.innerHTML=renderPOCreate();ponStart();}
   else if(id==='po-registry')m.innerHTML=renderRegistry();
   else if(id==='my-work'){m.innerHTML=renderMyWork(); if(typeof _populateWorkerHRMWidget==='function')setTimeout(_populateWorkerHRMWidget,0);}
   else if(id==='me'){m.innerHTML=renderMePage(); if(typeof _populateWorkerHRMWidget==='function')setTimeout(_populateWorkerHRMWidget,0); if(typeof hleaveMeAfterRender==='function')setTimeout(hleaveMeAfterRender,0);}
   else if(id==='gatepass'){gpPage=1;m.innerHTML=renderGatePass();window.switchGPTab(gpActiveTab||'outward');}
   else if(id==='fabric-inventory'){_fabInvDrillKey=null;m.innerHTML=renderFabricPage();window.switchFabTab('stock');}
   else if(id==='packing')m.innerHTML=renderPacking();
+  else if(id==='order-lookup'){if(typeof olkRenderPage==='function')olkRenderPage(m);else m.textContent='';}   // Support order lookup (js/order-lookup.js: typeof, fails closed)
+  else if(id==='library'){if(typeof plibRenderPage==='function')plibRenderPage(m);else m.textContent='';}   // Product Library (js/product-library.js)
   else if(id==='qc-dept'){if(typeof qcdRenderPage==='function')qcdRenderPage(m);else m.textContent='';}   // QC Department (js/qc-dept.js, loads after this file: typeof, fails closed)
   else if(id==='qc-disposition')m.innerHTML=renderQCDisposition();
   else if(id==='bstock'){if(!_bstockLoaded){m.innerHTML='<div class="empty" style="padding:12px;text-align:center">Reading B-stock…</div>'+gvSkeleton(6);loadBstockData().then(()=>{if(currentPage===id)m.innerHTML=renderBstock();});}else m.innerHTML=renderBstock();}
@@ -1736,13 +1835,11 @@ function renderPage(id){
   else if(id==='creative-hub')m.innerHTML=renderCreativeHub();
   // Every tb-* page goes through tbRenderPage (js/theboard.js), so The Board
   // never needs another line in this file for a screen added later -- the
-  // rule js/marketing.js and js/patterns.js already follow. The module
+  // rule js/marketing.js already follows. The module
   // re-checks the audience itself; a deep link is not a way in.
   else if(id.startsWith('tb-')){if(typeof tbRenderPage==='function')tbRenderPage(id);else m.innerHTML='<div class="empty">The Board did not load — refresh the page.</div>';}
-  // Every pattern-* page goes through ptnRenderPage (js/patterns.js), so a
-  // new Pattern Hub page never needs a line here — the mkt-* rule. Its
-  // loaders cannot reject; a failed read renders its own error card.
-  else if(id.startsWith('pattern-')){if(typeof ptnRenderPage==='function')ptnRenderPage(id);else m.innerHTML='<div class="empty">The Pattern Hub module did not load — refresh the page.</div>';}
+  // Old bell messages and sticker links still name Pattern Hub pages (removed 26 Dec 2026).
+  else if(id.startsWith('pattern-'))m.innerHTML='<div class="empty">Pattern Hub was removed.'+(typeof plibCanSee==='function'&&plibCanSee()?' <a href="#library">Open the Product Library</a>':'')+'</div>';
   // Production Ops (js/ph-ui.js): ONE line; the module re-checks the audience itself and draws its own takeover.
   else if(id==='prod-ops'){if(typeof phRenderPage==='function')phRenderPage(id);else m.innerHTML='<div class="empty">The Production Ops module did not load — refresh the page.</div>';}
   // Project Denim (js/project-denim.js): ONE line; the module re-checks the audience itself.
@@ -1828,7 +1925,9 @@ function renderPage(id){
 
 const BUG_PAGE_NAMES={
   'qc-dept':'QC Department',
+  'order-lookup':'Order Lookup',
   'dashboard':'Dashboard',
+  'po-suggest':'Suggested POs',
   'po-create':'New PO',
   'po-registry':'PO Registry',
   'po-detail':'PO Detail',
@@ -1839,13 +1938,7 @@ const BUG_PAGE_NAMES={
   'gatepass':'Gate Pass',
   'fabric-inventory':'Fabric Inventory',
   'fulfillment':'Courier Performance',
-  'pattern-hub':'Pattern Hub',
-  'pattern-reconcile':'Pattern Hub · Reconcile',
-  'pattern-blocks':'Pattern Hub · Patterns',
-  'pattern-block':'Pattern Hub · Block',
-  'pattern-unassigned':'Pattern Hub · Unassigned',
-  'pattern-poms':'Pattern Hub · Points of measure',
-  'pattern-notices':'Pattern Hub · Pattern updates',
+  'library':'Product Library',
   'prod-ops':'Production Ops',
   'project-denim':'Project Denim',
   'attendance':'HRM Attendance',
@@ -2216,14 +2309,21 @@ window.bugToggleCard=function(id){
   if(card)card.classList.toggle('expanded',_bugExpanded[id]);
 };
 
+// Changes one list on a bug report (comments, upvotes) starting from the list as it is on the server, never this page's copy: that one can be old, and writing it back removed what others had added.
+async function _bugListChange(id,field,change){
+  return runTransaction(db,async tx=>{
+    const ref=doc(db,'bug_reports',id),snap=await tx.get(ref);
+    if(!snap.exists())throw new Error('this report no longer exists');
+    const cur=snap.data()[field],next=change(Array.isArray(cur)?cur.slice():[]);
+    tx.update(ref,{[field]:next});
+    return next;
+  });
+}
 window.bugUpvote=async function(id){
   const b=allBugs.find(x=>x._id===id);if(!b)return;
-  const ups=Array.isArray(b.upvotes)?b.upvotes.slice():[];
-  const me=session.u;
-  if(ups.includes(me))ups.splice(ups.indexOf(me),1); else ups.push(me);
+  const me=session.u,on=!(Array.isArray(b.upvotes)&&b.upvotes.includes(me));
   try{
-    await updateDoc(doc(db,'bug_reports',id),{upvotes:ups});
-    b.upvotes=ups;
+    b.upvotes=await _bugListChange(id,'upvotes',ups=>{const rest=ups.filter(x=>x!==me);return on?rest.concat(me):rest;});
     if(currentPage==='bug-tracker'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderBugTrackerPage();}
   }catch(e){showToast('Upvote failed: '+e.message,true);}
 };
@@ -2233,11 +2333,9 @@ window.bugAddComment=async function(id){
   const text=input?.value?.trim()||'';
   if(!text)return;
   const b=allBugs.find(x=>x._id===id);if(!b)return;
-  const comments=Array.isArray(b.comments)?b.comments.slice():[];
-  comments.push({by:session.name,at:Date.now(),text});
+  const mine={by:session.name,at:Date.now(),text};
   try{
-    await updateDoc(doc(db,'bug_reports',id),{comments});
-    b.comments=comments;
+    b.comments=await _bugListChange(id,'comments',list=>list.concat(mine));
     if(input)input.value='';
     // Notify the original reporter (unless they're the commenter)
     if(b.reportedBy&&b.reportedBy!==session.u&&typeof _hrmNotify==='function'){
@@ -2850,7 +2948,7 @@ onAuthStateChanged(auth,async user=>{
   }else if(!user&&!session){
     document.getElementById('scr-login').style.display='flex';if(typeof authSignupOnLoginShown==='function')authSignupOnLoginShown();
     if(typeof _loginAutoFinger==='function')_loginAutoFinger();
-  }
+  }else if(session&&typeof _authGone==='function')_authGone();   // the sign-in ended, or came back, under an open app
 });
 };
 

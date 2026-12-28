@@ -20,7 +20,7 @@
    Boards lives inside Creative Hub; The Board is a top-level tab.
 
    Plain global classic script — NO import/export. Loaded LAST, after
-   js/patterns.js. Firebase globals (db, collection, query, ...) are bridged
+   js/marketing.js. Firebase globals (db, collection, query, ...) are bridged
    onto window by the bootstrap in index.html before __bootApp() runs.
 
    PHASE 1 lands: the audience gate, routing, the empty screens, the
@@ -47,7 +47,7 @@ const TB_NAME='The Board';
 
 // ── Pages ─────────────────────────────────────────────────────────────
 // Every page is `tb-*` so ONE line in renderPage routes the whole module
-// (the rule js/marketing.js and js/patterns.js already follow) and
+// (the rule js/marketing.js already follows) and
 // js/shared.js never needs another edit for a page added later.
 const TB_PAGES=['tb-dash','tb-calendar','tb-lists','tb-inbox'];
 const TB_HOME='tb-dash';

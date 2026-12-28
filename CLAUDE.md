@@ -56,7 +56,7 @@ A silently skipped Netlify deploy looks exactly like a stale cache; the deploy l
 
 ## Architecture in brief
 
-Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Firebase ES-module bootstrap; everything in `/js/*.js` is a plain global classic script in ONE shared lexical scope (so every top-level name must be prefixed per module; load order is fixed in `index.html`). Firebase Auth + Firestore (+ RTDB for attendance only), Cloudinary images, jsPDF/SheetJS/JsBarcode vendored in `/assets/vendor`, Netlify hosting and functions, PWA via `manifest.json` + `sw.js`. Credentials never in client code. Tests are plain node suites: `node tests/run.js [name]`.
+Vanilla-JS multi-file SPA, no build step (repo and local run; at deploy only, `scripts/minify-site.mjs` shrinks whitespace in own js/css). `index.html` is the shell plus one Firebase ES-module bootstrap; everything in `/js/*.js` is a plain global classic script in ONE shared lexical scope (so every top-level name must be prefixed per module; load order is fixed in `index.html`). Firebase Auth + Firestore (+ RTDB for attendance only), Cloudinary images, jsPDF/SheetJS/JsBarcode vendored in `/assets/vendor`, Netlify hosting and functions, PWA via `manifest.json` + `sw.js`. Credentials never in client code. Tests are plain node suites: `node tests/run.js [name]`.
 
 **The one exception to "no framework": the HRM portal in `hrm-portal/`** (Vue 3, Vite, TypeScript, Pinia, Tailwind 3, frappe-ui 1.3.0 for visual components only), built into `/hrm/` on the same Netlify site. The main app stays plain JS with no build step; add no frameworks there. Any further framework or library in the portal needs Ammar's approval. `sw.js` ignores `/hrm/` and never precaches it; portal source never goes under `js/`. K40 sync (`attendance-sync/`) is never touched by portal work. Details: docs/claude/architecture.md, "HRM portal", and `hrm-portal/README.md`.
 
@@ -64,6 +64,7 @@ Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Fir
 
 - Bump `CACHE_VERSION` in `sw.js` on every change to a served file. On merge, read it on BOTH sides (a clean merge can hide identical numbers with different bytes), bump past both, and fetch `origin/main` again before pushing.
 - New `/js/*.js` file = a `<script src>` in `index.html` + an entry in `PRECACHE_URLS` in `sw.js` + a version bump.
+- New Netlify function: `const handler = async function (event) {...}` plus the two `../lib/fn-modern.js` lines at the end, never `exports.handler =` (one such file fails every deploy). See docs/claude/architecture.md, "Netlify functions".
 - Classic scripts share one lexical scope: prefix all globals per module; never name a `window.X=` handler after a top-level function.
 - Firestore rules: when asked for "the rules", paste the COMPLETE current `firestore.rules` (read the file fresh, never from memory). EVERY publish of `firestore.rules`, by either session, goes through the GitHub workflow `publish-firestore-rules` as a PATCH request (`node tools/rules/publish/propose.js ...`, then push the one request file); never `firebase deploy` from a computer, never the Console editor. Approving a run approves the patch: it is applied to whatever is live at release time. Protocol: docs/claude/rules-publish-protocol.md.
 - **Rules publishing (both sessions).** Afnan's and Ammar's sessions may both publish `firestore.rules` to `groovy-gatepass`; follow docs/claude/rules-publish-protocol.md every time:
@@ -75,6 +76,18 @@ Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Fir
 - Never create a pull request unless asked.
 - End commit messages with the attribution trailers given in the session system-reminder; do not add a model identifier elsewhere.
 - Never use a bare `git stash` (shared worktrees); commit or use a named branch instead.
+
+## Code map (graphify)
+
+A slimmed code graph of this repo is committed at `code-map/graph.json` (code structure only: names, files, line numbers, call and import edges; about 18 MB, never served, see `code-map/README.md`). Query it instead of reading whole files. It can lag `main`: it records its commit in `graph.built_from_commit`, and for code changed since, read the file.
+- Needs graphify 0.9.x (`pipx install graphifyy==0.9.133`; the command is `graphify`). Then, from the repo root: `graphify def NAME --graph code-map/graph.json`, also `callers NAME`, `callees NAME`, `outline FILE`, `explain "NAME()"`, `chain FROM TO`. Read raw files only for the lines these point to.
+- If graphify is not installed or the map is missing, fall back to grep. For a fresh map of your own checkout run `graphify update .` (AST only, no API cost, about 15 seconds); its output `graphify-out/` is gitignored.
+- Refresh `code-map/graph.json` by hand a few times a month, not on every merge: `graphify update . && node scripts/code-map-slim.mjs`, then commit only that file.
+- Do not run `graphify claude install` or `graphify hook install` here: they write machine-specific absolute paths into shared files. Per-user hooks belong in your own `~/.claude/settings.json`. Never commit `graphify-out/` or anything from `~/.graphify`.
+
+## Builders' plans (read first, update your own)
+
+`plans/` holds one plan file per builder (`ammar.md`, `afnan.md`, and so on). At the start of a session, read every file in `plans/` (run `node plans/status.mjs` for a summary), then work. Update only your own file, and update it whenever a decision, a status or a claim on a shared file changes. Never edit another builder's plan; write an Ask in your own. Before editing `index.html`, `sw.js`, `netlify.toml`, `CLAUDE.md`, `.github/workflows/*` or `firestore.rules`, check the others' Claims. This repository is public: no security findings, credentials, staff pay or personal data, customer data or business numbers in plan files. Details: `plans/README.md`.
 
 ## Index: topic -> file (plain paths, read only when working on that area)
 
@@ -92,13 +105,16 @@ Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Fir
 | The Board | docs/claude/the-board.md | js/theboard.js |
 | Embellishments, fabric engine, cutting | docs/claude/embellishments-fabric.md | fabric issue, cutting integrity, number burn, embroidery codes |
 | Production Ops | docs/claude/production-ops.md | js/ph-*.js modules, marks, instructions, Urdu-first |
-| PO flow redesign (flow:2), PO print | docs/claude/po-flow.md | PO creation, data entry, make-live, PO printing |
+| PO flow redesign (flow:2), New PO, Suggested POs, PO print | docs/claude/po-flow.md | js/po-new.js, js/po-suggest.js, js/po-work-core.js, PO creation, data entry, make-live, PO printing |
 | QC Department | docs/claude/qc-department.md | QC phases/M0-M1 |
-| Pattern Hub | docs/claude/pattern-hub.md | js/patterns.js |
+| Product Library, the daily Shopify copy (`shopify_articles`) | docs/claude/product-library.md | js/product-library.js, js/product-library-edit.js, js/product-library-fill.js, shopify-catalog-sync.js |
+| Pattern Hub (removed): what data remains | docs/claude/pattern-hub.md | old patterns data, patternCode on old POs |
 | Profiles, type scale, dark mode | docs/claude/ui-profiles-theme.md | profile page, themes, font sizes |
 | Inventory Intelligence + restock | docs/claude/inventory-intel.md | js/shopify.js |
+| Shopify live sync (hidden, switch `SX_RUN`) | docs/claude/shopify-live-sync.md | netlify/lib/sx-*.js, shopify-gql.js, shopify-sync-*-background |
 | Payroll (cycles, phases A-E), shift timings | docs/claude/payroll.md | js/hrm.js, payroll-*.js, piece pay, purchases |
 | Gate Pass (all phases) | docs/claude/gate-pass.md | js/gatepass.js, gp-*.js |
+| Support order lookup (late list, holds, PKT due dates) | docs/claude/support-lookup.md | js/order-lookup.js, shopify-fulfil.js, order_holds |
 | Warehouse returns, courier settings, WhatsApp share | docs/claude/warehouse-fulfilment.md | js/warehouse-returns.js, js/fulfillment.js |
 | Login, fingerprint lock, phone sweep | docs/claude/login-and-phone.md | js/auth.js login, passkeys, phone UI |
 | QA account / debug access | docs/claude/qa-access.md | claude@groovy.op, QA rules |

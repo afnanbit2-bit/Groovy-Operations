@@ -46,8 +46,14 @@ module.exports=async function(){
   s.ok('… and a look-alike path /hrmx/ (not the portal)',sw.fire(O+'/hrmx/')===true);
   s.ok('a cross-origin URL with /hrm/ in it is not skipped by the guard',sw.fire('https://other.test/hrm/x.js')===true);
 
+  s.section('W1b nor the stock page, which has its own worker');
+  for(const p of ['/stock','/stock/','/stock/?a=1','/stock/app.js?v=1','/stock/fb.js','/stock/sw.js'])
+    s.ok('GET '+p+' is not intercepted',sw.fire(O+p)===false);
+  s.ok('… a look-alike path /stocks/ still is',sw.fire(O+'/stocks/')===true);
+  s.ok('… and js/shopify.js too',sw.fire(O+'/js/shopify.js')===true);
+
   s.section('W2 no portal file is precached');
-  s.ok('PRECACHE_URLS has no /hrm entry',!sw.precache.some(u=>/^\/hrm(\/|$)/.test(u)));
+  s.ok('PRECACHE_URLS has no /hrm and no /stock entry',!sw.precache.some(u=>/^\/(hrm|stock)(\/|$)/.test(u)));
   s.ok('… and the list is not empty (the vm loaded the real file)',sw.precache.length>20);
 
   s.section('W3 netlify.toml');
@@ -77,14 +83,15 @@ module.exports=async function(){
     const m=new RegExp(k+":'([^']+)'").exec(live);
     s.ok('the gate bootstrap (public/enter.html) uses index.html\'s firebase '+k,!!m&&enter.indexOf("'"+m[1]+"'")>=0);
   }
-  s.ok('the gate bootstrap loads the same SDK version as index.html',/firebasejs\/10\.12\.2\/firebase-app\.js/.test(enter)&&/firebasejs\/10\.12\.2\/firebase-auth\.js/.test(enter));
+  const sdk=[...new Set([...idx.matchAll(/firebase-[a-z]+-(\d+\.\d+\.\d+)\.js'/g)].map(m=>m[1]))].join();
+  s.eq('index.html loads one Firebase SDK version',sdk,'10.12.2');
+  s.eq('the gate bootstrap loads the same SDK version as index.html',[...enter.matchAll(/firebasejs\/([\d.]+)\/firebase-(app|auth)\.js/g)].map(m=>m[2]+' '+m[1]).join(),'app '+sdk+',auth '+sdk);
   const pkg=JSON.parse(read('hrm-portal/package.json'));
   const d=Object.assign({},pkg.dependencies,pkg.devDependencies);
   s.eq('frappe-ui is pinned to 1.3.0',d['frappe-ui'],'1.3.0');
-  s.eq('firebase is 10.12.2, the main app\'s version',d.firebase,'10.12.2');
+  s.eq('firebase is the version index.html loads',d.firebase,sdk);
   s.ok('tailwindcss is 3.x (frappe-ui peer: <4)',/^3\./.test(d.tailwindcss||''),d.tailwindcss);
   s.ok('the Vite base is /hrm/',/base:\s*'\/hrm\/'/.test(read('hrm-portal/vite.config.ts')));
-  s.ok('index.html loads the Firebase SDK from the same version URL the portal pins',/firebasejs\/10\.12\.2\//.test(idx));
 
   s.section('W5 isolation');
   s.ok('the build output /hrm/ is gitignored',/^\/hrm\/\s*$/m.test(read('.gitignore')));

@@ -22,8 +22,8 @@
 
    What it does NOT do, by design: sign in or render a page. It serves a
    synthetic /__probe page that lists the classic scripts - not index.html -
-   so the Firebase modular SDK (which index.html imports from
-   www.gstatic.com) is never loaded and `__bootApp()` never runs; and it
+   so the Firebase modular SDK (an ES module import in index.html)
+   is never loaded and `__bootApp()` never runs; and it
    launches Chrome with --no-proxy-server, so Chrome reaches 127.0.0.1 only.
    (Corrected 29 Sept 2026: this used to say gstatic "cannot be reached from
    this sandbox". The four Firebase SDK files answered from a session, and a
@@ -69,7 +69,7 @@ function buildProbe(){
   const want=['showPage','renderPage','buildNav','showToast','_icon','logActivity',
     'uploadToCloudinary','printDocument','startApp','doLogin','renderProfilePage',
     'loadProfiles','renderBoardsGallery','boardsCreate','renderNotesPage',
-    'renderPatternHub','ptnRenderPage','qrcode','flatpickr','tbRenderPage'];
+    'plibRenderPage','qrcode','flatpickr','tbRenderPage'];
   return{srcs,html:`<!doctype html><meta charset="utf-8"><body><pre id="out">running</pre>
 <script>window.__errs=[];window.onerror=function(m,u,l){window.__errs.push(m+' @'+String(u||'').split('/').pop()+':'+l);};</script>
 ${srcs.map(s=>`<script src="${s}"></script>`).join('\n')}
@@ -78,15 +78,18 @@ var want=${JSON.stringify(want)};
 var missing=want.filter(function(n){return typeof window[n]!=='function';});
 var r=[];
 function t(name,fn){try{r.push('OK   '+name+': '+fn());}catch(e){r.push('FAIL '+name+': '+e.message);}}
+(async function(){
 r.push((window.__errs.length?'FAIL':'OK   ')+'no uncaught errors: '+(window.__errs.join(' | ')||'none'));
 r.push((missing.length?'FAIL':'OK   ')+'expected globals: '+(missing.length?'MISSING '+missing.join(', '):'all '+want.length+' present'));
 r.push((typeof USER_DEFS!=='undefined'&&USER_DEFS.length?'OK   ':'FAIL ')+'USER_DEFS loaded: '+(typeof USER_DEFS!=='undefined'?USER_DEFS.length+' accounts':'UNDEFINED'));
+await gvLib('jspdf').catch(function(){});   // no script tag: loaded the way an export loads it
 t('jsPDF writes a real PDF',function(){
   var d=new window.jspdf.jsPDF();d.text('GROOVY',20,20);
   var s=d.output('datauristring');
   if(s.indexOf('data:application/pdf')!==0)throw new Error('not a pdf data uri');
   return 'v'+window.jspdf.jsPDF.version+', '+s.length+' chars';
 });
+await gvLib('xlsx').catch(function(){});   // no script tag: loaded the way an export loads it
 t('SheetJS writes a workbook',function(){
   var ws=XLSX.utils.aoa_to_sheet([['a','b'],[1,2]]);
   var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'S');
@@ -95,7 +98,7 @@ t('SheetJS writes a workbook',function(){
   return 'v'+XLSX.version+', '+out.length+' chars';
 });
 t('qrcode-generator encodes a pattern deep link',function(){
-  var q=qrcode(0,'M');q.addData('https://groovyoperations.netlify.app/#pattern=ptn_0042');q.make();
+  var q=qrcode(0,'M');q.addData('https://groovyoperations.netlify.app/#library/p/GST073');q.make();
   var n=q.getModuleCount();if(!(n>=21&&q.isDark(0,0)&&q.isDark(0,6)&&!q.isDark(0,7)))throw new Error('bad symbol '+n);return n+'x'+n+' modules';
 });
 t('flatpickr formats and parses a Board day',function(){
@@ -110,6 +113,7 @@ t('JsBarcode draws a CODE128',function(){
   return c.width+'x'+c.height;
 });
 document.getElementById('out').textContent=r.join('\\n');
+})();
 </script></body>`};
 }
 

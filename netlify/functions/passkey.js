@@ -185,7 +185,7 @@ async function empIdFor(db, uid, email) {
   return "";
 }
 
-exports.handler = async function (event) {
+const handler = async function (event) {
   if (event.httpMethod !== "POST") return json(405, { error: "POST only" });
   let body;
   try { body = JSON.parse(event.body || "{}"); } catch { return json(400, { error: "Invalid JSON body" }); }
@@ -301,3 +301,6 @@ exports.handler = async function (event) {
 };
 
 exports._test = { originInfo, parseAuthData, checkCeremony, verifySignature, b64u, fromB64u, sha256, SITE_HOST, RELATED_ORIGIN_HOSTS };
+
+const { modern } = require("../lib/fn-modern.js");
+exports.default = modern(exports, handler);
