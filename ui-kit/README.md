@@ -9,7 +9,7 @@ npm run typecheck && npm run lint
 ```
 
 - **Output** goes to `./kit/` at the repo root (git-ignored like `/hrm/`), served at `/kit/`. `sw.js` never caches `/kit/`.
-  `netlify.toml` is NOT changed in this PR, so the kit is not built at deploy yet (see "Follow-up" below).
+  `netlify.toml` builds it at deploy (last step of `[build] command`) and sets its headers; CI runs the `ui-kit` job (see "Follow-up" below, now applied).
 - **One classic script** exposes the global `GRVYKit` (`mount(host, screen, props, onError)`, `unmount(host)`, `screens`, `version`).
   Only `js/kit-mount.js` (in the main app) calls it, and only for users in `KIT_PILOT_USERS` (every screen) or in `KIT_PILOT_SCREENS` (one screen, or one view as
   `'ProdOps:overview'`; only a call site that passes its key to `kitEnabled(key)` reads it, today Production Ops). Both empty = nobody.
@@ -42,7 +42,7 @@ npm run typecheck && npm run lint
   Urdu / right-to-left not tried; not tested on a real phone.
 - **Node:** 20.19 or newer (Vite 8). Netlify and CI use `20`, which resolves to the latest 20.x.
 
-## Follow-up: netlify.toml and CI (PR 220 is merged; apply as a separate change, not in this PR)
+## Follow-up: netlify.toml and CI (applied in the kit release PR)
 
 1. `netlify.toml`, `[build] command`: keep the current line (portal build, then the `minify-site` step) and append the kit build at the
    very end, after the final `rm -rf node_modules`. Against `origin/main` of 26 Dec 2026 (555923c2) the result is exactly:

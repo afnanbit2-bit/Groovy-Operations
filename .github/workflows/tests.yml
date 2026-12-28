@@ -115,3 +115,25 @@ jobs:
       - run: npm run build
       # Needs the esbuild installed above; in the jobs without it the suite only checks the netlify.toml order.
       - run: node ../tests/run.js site-minify
+
+  # The UI kit (ui-kit/, React + Vite, built into /kit/). A separate job, like the portal's. Node 20 resolves to the
+  # latest 20.x (Vite 8 needs 20.19 or newer; ui-kit/package.json engines). `npm run build` is the same build Netlify
+  # runs (tsc, vite, then the CSS scope check), so a kit build break is red on the PR before it can block a deploy.
+  ui-kit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui-kit
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: ui-kit/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
