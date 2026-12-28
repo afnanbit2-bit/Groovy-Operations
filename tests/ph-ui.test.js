@@ -402,7 +402,7 @@ async function wiring(s){
       try{b.ctx.window.openMoreSheet();more[d.u]=!!(items&&items.some(i=>i.pageId==='prod-ops'));}catch(e){more[d.u]='threw '+e.message;}
     }
   }
-  s.eq('the sidebar entry shows for exactly afnan, ammar, mustafa and uzaib (Faizan\'s "QC Ops" entry went with the Afloat POs tab, 26 Dec 2026)',J(Object.keys(see).filter(k=>see[k]===true).sort()),J(['afnan','ammar','mustafa','uzaib']));
+  s.eq('the sidebar entry shows for exactly afnan, ammar, mustafa and uzaib, plus claude the QA login that looks at everything (Faizan\'s "QC Ops" entry went with the Afloat POs tab, 26 Dec 2026)',J(Object.keys(see).filter(k=>see[k]===true).sort()),J(['afnan','ammar','claude','mustafa','uzaib']));   // claude = the QA login, which LOOKS at every page (qaCanLook, 28 Dec 2026)
   s.ok('buildNav() ran for every account without throwing',Object.keys(see).every(k=>typeof see[k]==='boolean'));
   s.eq('the owner/manager More sheet has it for afnan, ammar, mustafa and NOT arfat',J([more.afnan,more.ammar,more.mustafa,more.arfat]),J([true,true,true,false]));
   {

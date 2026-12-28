@@ -140,3 +140,9 @@ matrix and a regression differential over every path parsed from the rules).
     harness's live run stops at its creation step and produces no screenshots.
   * **Environment prerequisite:** the proxy CA in Chrome's NSS store — reported by that run, not
     re-run; see "Sandbox limits".
+
+## Look-only rule for pages (28 Dec 2026): `qaCanLook()`
+* Every new page, tab or panel must open for qa through `qaCanLook()` (js/shared.js: true only for the QA session). Never add `'claude'` to a username list.
+* Gate the VIEW with `qaCanLook()` and keep the WRITE check on the old list: the page opens, every save is refused by the write guard (`_gvInstallQaWriteGuard`) and by the rules.
+* The test fails otherwise: `tests/qa-look-everywhere.test.js` renders every page id as QA. A page closed on purpose goes on its `CLOSED_ON_PURPOSE` list with a reason (today: Master Accounts, owner decision).
+* A page that reads a collection QA cannot read needs `isQaRead() ||` on that rule first (`tests/qa-read-guard.test.js`); list it in the PR.
