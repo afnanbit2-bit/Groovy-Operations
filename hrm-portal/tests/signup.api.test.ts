@@ -31,6 +31,14 @@ describe('HttpSignupApi (the real client)', () => {
     expect((calls[0].init.headers as Record<string, string>).Authorization).toBe('Bearer TOK')
     expect(JSON.parse(String(calls[0].init.body))).toEqual({ action: 'reject', requestId: 'SR-1', id: 'SR-1', reason: 'no' })
   })
+  it('add POSTs action "add" with the four typed fields and maps the server reply {request}', async () => {
+    const calls: Array<{ init: RequestInit }> = []
+    const view = { id: 'abc', name: 'Sara Khan', machineId: '7', cnicLast6: '345678', status: 'pending', createdAt: Date.UTC(2026, 11, 28), flags: {}, matchedEmployees: [] }
+    const api = new HttpSignupApi(async () => 'TOK', (async (_u: string, init: RequestInit) => { calls.push({ init }); return resp(200, { ok: true, request: view }) }) as never)
+    const r = await api.add({ name: 'Sara Khan', machineId: '7', cnicLast6: '345678', mobile: '03001234567' })
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ action: 'add', name: 'Sara Khan', machineId: '7', cnicLast6: '345678', mobile: '03001234567' })
+    expect(r).toMatchObject({ id: 'abc', name: 'Sara Khan', status: 'Pending' })
+  })
   it('no token: nothing is sent', async () => {
     let sent = false
     const api = new HttpSignupApi(async () => null, (async () => { sent = true; return resp(200, {}) }) as never)

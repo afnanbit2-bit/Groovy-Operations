@@ -480,4 +480,30 @@ async function body(s, restores) {
     process.env.SIGNUP_ENABLED = '1';
   }
 
+  s.section('signup-admin: add (HR enters a request for a worker; the portal\'s "Add Sign-up Request")');
+  {
+    const mine = { name: 'Sara Khan', machineId: '7', cnicLast6: '345678', mobile: '0300 1234567' };
+    const before = reqDocs().length;
+    r = await adm('uzaib', Object.assign({ action: 'add' }, mine));
+    s.eq('a worker may not add', J([r.code, reqDocs().length]), J([403, before]));
+    r = await adm('mustafa', Object.assign({ action: 'add' }, mine));
+    s.eq('a manager may not add (owner only, like every action)', r.code, 403);
+    for (const [label, o] of [['name', { name: 'S' }], ['machine id', { machineId: '12a' }], ['cnic', { cnicLast6: '123' }], ['mobile', { mobile: 'abc' }]]) {
+      r = await adm('afnan', Object.assign({ action: 'add' }, mine, o));
+      s.eq('add refused: bad ' + label + ' (400, nothing written)', J([r.code, r.body.ok, reqDocs().length]), J([400, false, before]));
+    }
+    r = await adm('afnan', Object.assign({ action: 'add' }, mine));
+    s.eq('an owner adds: 200 with the request', J([r.code, r.body.ok, r.body.request && r.body.request.status, r.body.request && r.body.request.name]), J([200, true, 'pending', 'Sara Khan']));
+    const added = env.cols.signup_requests[r.body.request.id];
+    s.eq('stored like a public request, mobile normalised, plus addedBy', J([added.status, added.mobile, added.addedBy, !!added.personKey]), J(['pending', '03001234567', 'afnan@groovy.op', true]));
+    s.eq('the match is computed on the server', J(added.flags.matchedEmployeeIds), J(['E1']));
+    s.ok('the reply carries no hash, salt, personKey or typed mobile', !/codeLookup|codeSalt|codeVerify|personKey|ipKey|0300/.test(r.raw));
+    r = await adm('afnan', { action: 'list' });
+    s.ok('the added request shows in the list with its matched employee', r.body.requests.some(x => x.id === added.id || (x.name === 'Sara Khan' && x.matchedEmployees.length > 0)));
+    const cnt = () => reqDocs().filter(d => d.personKey === added.personKey && d.status === 'pending').length;
+    while (cnt() < 3) await adm('afnan', Object.assign({ action: 'add' }, mine));
+    r = await adm('afnan', Object.assign({ action: 'add' }, mine));
+    s.eq('a person with 3 open requests cannot get a 4th (409)', J([r.code, cnt()]), J([409, 3]));
+  }
+
 }
