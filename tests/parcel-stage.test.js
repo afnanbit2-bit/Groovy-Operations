@@ -154,7 +154,7 @@ module.exports=async function(){
   // order-lookup labels for every live pair, as the screen showed them before the swap
   [['Delivered','delivered','Delivered'],['Transferred','in_transit','In transit'],['In Stock','in_transit','In transit'],['Delivery En-Route','in_transit','Out for delivery'],
    ['Attempted','in_transit','In transit'],['Picked','in_transit','Picked up'],['Unbooked','pending','Not booked'],['Cancelled','cancelled','Cancelled'],
-   ['Return In-Transit','returned','Returned'],['Return','returned','Returned']].forEach(r=>
+   ['Return In-Transit','returned','On the way back'],['Return','returned','Returned']].forEach(r=>
     s.eq('order-lookup label (live) '+r[0]+' / '+r[1],olk.olkStageOfPostex({status:r[0],statusCategory:r[1],orderPickupDate:PICK}),r[2]));
   s.eq('order-lookup: a delivered parcel with a stale in_transit category is Delivered, not Booked',olk.olkStageOfPostex({status:'Delivered',statusCategory:'in_transit',transactionDate:BOOK}),'Delivered');
   s.eq('order-lookup: Undelivered is not Delivered',olk.olkStageOfPostex({status:'Undelivered',statusCategory:'in_transit',orderPickupDate:PICK}),'In transit');

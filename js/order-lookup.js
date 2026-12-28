@@ -30,8 +30,8 @@ const OLK_MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
    (Policy Engine) is the place for them, and this screen reads it. */
 const OLK_FIXED_HOLIDAYS = ['2026-12-25', '2027-02-05', '2027-03-23', '2027-05-01', '2027-08-14', '2027-12-25'];
 
-const OLK_STAGES = ['Not booked', 'Booked', 'Picked up', 'In transit', 'Out for delivery', 'Delivered', 'Returned', 'Cancelled'];
-const OLK_RANK = { 'Not booked': 0, 'Booked': 1, 'Picked up': 2, 'In transit': 3, 'Out for delivery': 4, 'Delivered': 5, 'Returned': 5 };
+const OLK_STAGES = ['Not booked', 'Booked', 'Picked up', 'In transit', 'Out for delivery', 'Delivered', 'Returned', 'On the way back', 'Cancelled'];
+const OLK_RANK = { 'Not booked': 0, 'Booked': 1, 'Picked up': 2, 'In transit': 3, 'Out for delivery': 4, 'Delivered': 5, 'Returned': 5, 'On the way back': 5 };
 const OLK_REASONS = ['Waiting stock', 'In production', 'Address or confirmation', 'Other'];
 
 const olkPad = n => (n < 10 ? '0' : '') + n;
@@ -142,11 +142,11 @@ const olkHoldKey = name => String(name == null ? '' : name).trim().replace(/^#/,
 /* ---- stages ---- */
 /* parcel-stage.js (the one PostEx stage truth): the page's global, or (node) required. */
 const _olkPs = typeof psStage === 'function' ? { psStage: psStage } : require('./parcel-stage.js');
-/* A postex_orders document -> the label this screen shows. The stage is psStage; this only names it in the screen's eight labels
-   (a warehouse scan or an attempt is "In transit"; a parcel on its way back is "Returned"). Two screen rules sit on top: a booking
+/* A postex_orders document -> the label this screen shows. The stage is psStage; this only names it in the screen's nine labels
+   (a warehouse scan or an attempt is "In transit"; a parcel on its way back (Return In-Transit) is "On the way back", only status Return is "Returned"). Two screen rules sit on top: a booking
    with a pickup date is "Picked up", and a document PostEx gave no readable status shows what its dates say. */
 const OLK_FROM_PS = { unbooked: 'Not booked', booked: 'Booked', picked_up: 'Picked up', at_warehouse: 'In transit', in_transit: 'In transit',
-  out_for_delivery: 'Out for delivery', attempted: 'In transit', delivered: 'Delivered', out_for_return: 'Returned', returned: 'Returned', cancelled: 'Cancelled' };
+  out_for_delivery: 'Out for delivery', attempted: 'In transit', delivered: 'Delivered', out_for_return: 'On the way back', returned: 'Returned', cancelled: 'Cancelled' };
 function olkStageOfPostex(x) {
   x = x || {};
   const k = _olkPs.psStage(x);
@@ -221,17 +221,18 @@ function olkShopifyParcel(f, orderName) {
     source: 'shopify', id: String(f.id || ''), no: orderName || '', courier, tracking: olkTrackShown(f), stage: best, cancelled: false,
     items: '', steps: olkSteps(best, times, noPickup), noPickupNote: noPickup,
     // a courier that never sends a delivered event reads as "unknown", never as a late delivery
-    unknownDelivery: best !== 'Booked' && best !== 'Delivered' && best !== 'Returned'
+    unknownDelivery: best !== 'Booked' && best !== 'Delivered' && best !== 'Returned' && best !== 'On the way back'
   };
 }
 
 /* The progress list shown under a parcel: [{label, done, text}]. `times` maps a stage to ms. */
 function olkSteps(stage, times, noPickup) {
-  const labels = stage === 'Returned' ? OLK_STEPS.concat(['Returned']) : OLK_STEPS;
-  const rank = stage === 'Returned' ? 3 : (OLK_RANK[stage] == null ? 0 : OLK_RANK[stage]);
+  const back = stage === 'Returned' || stage === 'On the way back';
+  const labels = back ? OLK_STEPS.concat([stage]) : OLK_STEPS;
+  const rank = back ? 3 : (OLK_RANK[stage] == null ? 0 : OLK_RANK[stage]);
   return labels.map(l => {
     const t = times[l] != null ? times[l] : null;
-    const reached = t != null || (l === 'Returned' ? stage === 'Returned' : (OLK_RANK[l] <= rank && stage !== 'Not booked'));
+    const reached = t != null || ((l === 'Returned' || l === 'On the way back') ? stage === l : (OLK_RANK[l] <= rank && stage !== 'Not booked'));
     if (reached) return { label: l, done: true, text: t != null ? olkFmtTime(t) : 'Time not reported' };
     if (noPickup && l === 'Picked up') return { label: l, done: false, text: 'No pickup update yet' };
     return { label: l, done: false, text: 'Not yet' };
@@ -343,18 +344,20 @@ function olkItemCheck(lines, parcels) {
 function olkApplyItems(a, lines) { a.items = olkItemCheck(lines, a.parcels); a.diff = a.items.state === 'mismatch' && olkIsOpenStage(a.stage); return a; }
 
 /* The order's own stage from its live parcels. A multi-parcel order shows its LEAST advanced open parcel, and it is open
-   until every live parcel is delivered or returned. */
+   until every live parcel is delivered, returned or on its way back (all three are closed for lateness). When nothing is open the
+   order shows the parcel state that is not yet settled: any 'On the way back' parcel wins (the box is not here, so the order must
+   not read Delivered or Returned), else any Returned, else Delivered. */
 function olkOrderStage(order, parcels) {
   if (order && order.cancelledMs != null) return 'Cancelled';
   const live = parcels || [];
   if (!live.length) return 'Not booked';
-  const open = live.filter(p => p.stage !== 'Delivered' && p.stage !== 'Returned');
-  if (!open.length) return live.some(p => p.stage === 'Returned') ? 'Returned' : 'Delivered';
+  const open = live.filter(p => olkIsOpenStage(p.stage));
+  if (!open.length) return live.some(p => p.stage === 'On the way back') ? 'On the way back' : live.some(p => p.stage === 'Returned') ? 'Returned' : 'Delivered';
   let low = open[0].stage;
   open.forEach(p => { if (OLK_RANK[p.stage] < OLK_RANK[low]) low = p.stage; });
   return low;
 }
-const olkIsOpenStage = s => s !== 'Delivered' && s !== 'Returned' && s !== 'Cancelled';
+const olkIsOpenStage = s => s !== 'Delivered' && s !== 'Returned' && s !== 'On the way back' && s !== 'Cancelled';
 
 /* A shopify_orders document -> the small model this file works with. */
 function olkOrderModel(id, d) {

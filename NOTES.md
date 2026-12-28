@@ -50,6 +50,7 @@
 
 ## Done
 - 28 Dec 2026 branch claude/parcelstage-step1 (1b): fulfillment.js Overview/Pipeline/cohort/daily/COD/CPR all count by psStage (no statusCategory left); Returned = stage returned only, new 'On the way back' (out_for_return); olkIsUnbooked = psStage unbooked; sw v549 (claude/gvd-store-step2 also says v549: bump to 550 when rebasing).
+- 28 Dec 2026 (same branch): order-lookup has a ninth label 'On the way back' (psStage out_for_return); Return In-Transit no longer reads Returned; closed for the late list like Returned; order with Delivered/Returned + On the way back parcels shows On the way back. Docs: support-lookup.md, parcel-stage.md.
 - 28 Dec 2026 branch claude/parcelstage-step1: PostEx tab (js/fulfillment.js) + js/order-lookup.js moved onto psStage; olkPostexStage, _POSTEX_PIPELINE, _postexStageFor, psToOlkLabel, psToPipelineKey deleted; parcel-stage.js now loads before fulfillment.js; sw v548. Real PostEx read in docs/claude/parcel-stage.md. Project Denim untouched (pdPxBucket copy stays).
 - QC Department phases 0-1: 756c65a; phase 2: 8a73790 (merge 7ebdcf9); phase 3: 8dba28e (merge 9af1fb9); phase 4: 5ee739c (merge 8235d43); phase 5: 207b9cb (merge 16a17ab).
 - Over-receiving for flow:2: 444160b.

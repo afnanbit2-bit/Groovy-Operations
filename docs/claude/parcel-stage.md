@@ -8,7 +8,7 @@ Source of the status strings: the regexes of the old functions, `docs/claude/pro
 - `psStage(parcel)`: the truth. One key of `PS_STAGES`: `unbooked, booked, picked_up, at_warehouse, in_transit, out_for_delivery, attempted, delivered, out_for_return, returned, cancelled, unknown` (each with a `label` and a `kind`: `pre | transit | delivered | rto | cancelled | unknown`).
 - Rules, in order: (1) a terminal STATUS (delivered, return, out for return, cancelled, expired) wins; (2) else a terminal `statusCategory` (delivered, returned, cancelled) wins over a still-moving status; (3) else the in-flight status; (4) else the category (`pending` = unbooked, `in_transit`); (5) else `unknown`. **A delivered parcel never shows late.**
 - `psToPdBucket(rawStatusText)` = `pdPxBucket` (js/project-denim.js). Delete with its test when Project Denim calls `psStage`.
-- Callers keep their own look: the PostEx tab keeps its bar colours and the label "Unbooked" (`_POSTEX_COLORS`, `_postexLabel`); order-lookup names the stage in its eight labels through `OLK_FROM_PS` / `olkStageOfPostex` (warehouse scan and attempt = In transit, on its way back = Returned, a booking with a pickup date = Picked up).
+- Callers keep their own look: the PostEx tab keeps its bar colours and the label "Unbooked" (`_POSTEX_COLORS`, `_postexLabel`); order-lookup names the stage in its nine labels through `OLK_FROM_PS` / `olkStageOfPostex` (warehouse scan and attempt = In transit, on its way back = On the way back, a booking with a pickup date = Picked up).
 
 ## Real data read, 28 Dec 2026 (verified: read-only REST read of `postex_orders` as the QA account, fields status / statusCategory / pickup / transaction / delivery dates only, one week of parcels in late Dec 2026; counts are left out on purpose, this repo is public)
 Distinct (status, statusCategory) pairs seen:
@@ -22,7 +22,7 @@ Distinct (status, statusCategory) pairs seen:
 | In Stock | in_transit | transit | In transit | in_transit |
 | Attempted | in_transit | attempted | In transit | attempted |
 | Cancelled | cancelled | cancelled | Cancelled | cancelled |
-| Return In-Transit | returned | **transit** | Returned | out_for_return |
+| Return In-Transit | returned | **transit** | On the way back | out_for_return |
 | Picked | in_transit | warehouse | Picked up | picked_up |
 | Return | returned | returned | Returned | returned |
 
@@ -72,7 +72,7 @@ Other differences, not in the table: pd matches the whole lower-cased text exact
 - **Return-rate cohorts:** Returned = stage `returned`; a parcel on its way back is unresolved (counts in the "In transit / Unresolved" column), so a recent cohort's rate is a little lower until the box arrives.
 - **COD tab** (`_postexCOD`) and **CPR tab** (`_postexCPRs`) keep their money exactly: "returned" there is kind `rto` (Return + Return In-Transit, same as the category before), the sentence under "Return cost" says "returned or on their way back". Delivered = kind delivered, still to collect = kind pre + transit. They differ from the old category logic only on a contradictory document (e.g. status Delivered with a stale `in_transit` category: now collected, was "still to collect").
 - **Order lookup** `olkIsUnbooked` = `psStage === 'unbooked'` (was: category `pending` or status Unbooked). A parcel with status Delivered / Booked / Picked and a lagging `pending` category is now a live parcel with its stage, not a hidden label.
-- Not changed here: order lookup still labels a parcel on its way back "Returned" (its eight labels; it is closed for lateness either way), `js/ma-core.js` / `js/master-accounts.js` (Master Accounts) and `js/warehouse-returns.js` (awaiting list = category `returned`, which is exactly what it wants: boxes not yet received) still read `statusCategory`.
+- Not changed here: order lookup now labels a parcel on its way back "On the way back" (its ninth label; still closed for lateness, so the late list is unchanged), `js/ma-core.js` / `js/master-accounts.js` (Master Accounts) and `js/warehouse-returns.js` (awaiting list = category `returned`, which is exactly what it wants: boxes not yet received) still read `statusCategory`.
 - On one real week of parcels (read 28 Dec 2026): Returned fell and On the way back is new; every other figure and every COD / CPR total identical (no parcel changed class: delivered / return / in flight).
 
 ## Not verified
