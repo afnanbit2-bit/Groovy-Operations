@@ -1,0 +1,30 @@
+{
+  "tool": "rules-publish",
+  "requestDigest": "50b3117442bd0a583380ba7600342528a2e728678512ebb08fbb4f8599dd8ad5",
+  "requestId": "20261228-0900utc-ammar-shortnames",
+  "kind": "patch",
+  "liveMd5": "bd7678c4d46e3d624af84309ba3b7907",
+  "liveSource": "log-branch",
+  "liveNote": "NOT fetched now: the copy on branch rules-live-log, last seen live at 2026-12-27T14:20:07.702Z",
+  "resultMd5": "86e04865d26b11e24a8a4e8e26fed361",
+  "resultBytes": 124494,
+  "nodes": {
+    "live": 17134,
+    "result": 17134
+  },
+  "compiledBytes": {
+    "live": 246624,
+    "result": 230295
+  },
+  "diff": {
+    "added": 2170,
+    "removed": 2170
+  },
+  "blocks": {
+    "added": [],
+    "waived": []
+  },
+  "pin": "86e04865d26b11e24a8a4e8e26fed361",
+  "computedAt": "2026-12-28T08:38:10.110Z",
+  "expiresAt": "2026-12-28T10:38:09Z"
+}

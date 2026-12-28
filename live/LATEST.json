@@ -1,8 +1,8 @@
 {
-  "md5": "bd7678c4d46e3d624af84309ba3b7907",
-  "bytes": 140596,
-  "rulesetName": "projects/groovy-gatepass/rulesets/9cbb8df9-d3a8-49da-b26c-3f540f4e55ba",
-  "releasedAt": "2026-12-27T14:20:07.303127Z",
-  "seenAt": "2026-12-27T14:20:07.702Z",
-  "request": "20261227-1600utc-ammar-diet-step1"
+  "md5": "86e04865d26b11e24a8a4e8e26fed361",
+  "bytes": 124494,
+  "rulesetName": "projects/groovy-gatepass/rulesets/df5ab52b-2acd-4403-a920-b56aa296b657",
+  "releasedAt": "2026-12-28T08:53:37.948540Z",
+  "seenAt": "2026-12-28T08:53:38.534Z",
+  "request": "20261228-0900utc-ammar-shortnames"
 }
