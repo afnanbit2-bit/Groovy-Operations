@@ -173,12 +173,24 @@ function _acctOutEntry(e){
 }
 let _acctOutside=[];              // the vendors taken out: {_id,name,contact,active}, never money
 let _acctOutFloats=new Set();     // floats that carry an outside work bill this login does not see
+// What their payments did to Cash, a bank or a float, and nothing else: no vendor, no id, no note. Only the balances read it, so
+// Raees's Cash in hand is the drawer he counts. Everything that lists or adds up entries reads acctEntries and does not know it.
+let _acctOutMoney=[];
 function _acctHideOutside(){
   if(_acctSeesOutside())return;
   for(const v of acctVendors)if(_acctOutVendor(v))_acctOutside.push({_id:v._id,name:v.name,contact:v.contact||{},active:v.active});
   acctVendors=acctVendors.filter(v=>!_acctOutside.some(o=>o._id===v._id));
-  acctEntries=acctEntries.filter(e=>{if(!_acctOutEntry(e))return true;if(e.floatId&&e.status!=='void')_acctOutFloats.add(e.floatId);return false;});
+  acctEntries=acctEntries.filter(e=>{if(!_acctOutEntry(e))return true;if(e.floatId&&e.status!=='void')_acctOutFloats.add(e.floatId);
+    const fx=_acctEffect(e);if(fx.floatUsed||fx.floatBack||ACCT_ACCOUNTS.some(a=>fx[a.key]))_acctOutMoney.push({type:e.type,status:e.status,date:e.date,month:e.month,ts:e.ts,account:e.account,toAccount:e.toAccount,source:e.source,floatId:e.floatId,person:e.person,amount:e.amount});
+    return false;});
   acctCloses=acctCloses.map(c=>c.payables?Object.assign({},c,{payables:Object.fromEntries(Object.entries(c.payables).filter(([id])=>acctVendors.some(v=>v._id===id)))}):c);
+}
+const ACCT_OUT_BAL_LINE='The balance also includes payments that are not listed here.';
+function _acctOutLive(){const cl=_acctLastClose();return _acctOutMoney.filter(e=>!cl||e.month>cl.month);}
+// The rows of one book, oldest first, with the unlisted payments put where they belong, so the running balance is the real one. `.type` with no `_id` = not listed.
+function _acctOutMerge(list,view,from,to){
+  const l=_acctIsMoney(view)?_acctOutLive().filter(e=>e.date>=from&&e.date<=to&&_acctEffect(e)[view]):[];
+  return l.length?list.concat(l).sort((a,b)=>String(a.date).localeCompare(String(b.date))||(a.ts||0)-(b.ts||0)):list;
 }
 // The store login reads no gate passes at sign-in, so they are read here, beside the ledger. Never rejects.
 function _acctOutReady(){
@@ -191,13 +203,13 @@ function _acctOutReady(){
   all.then(()=>{clearTimeout(to);if(late){_acctHideOutside();_acctRerender();}});
   return Promise.race([all,new Promise(ok=>{to=setTimeout(()=>{late=true;ok();},_ACCT_OUT_WAIT_MS);})]);
 }
-const _ACCT_OUT_FLOAT='An outside work bill was paid from this float, so less is left than shown here. Ask Afnan or Ammar.';
+const _ACCT_OUT_FLOAT='An outside work bill was paid from this float, so only Afnan or Ammar can change or void it.';
 const ACCT_OUT_LINE='Outside work vendors are not included.';
 const _ACCT_OUT_NO='Afnan or Ammar records the bills and payments of outside work vendors (printing, embroidery, sublimation, garment dye).';
 // True, and says why, when this login asked for the money of an outside work vendor.
 function _acctOutRefuse(id){if(!id||!_acctOutside.some(v=>v._id===id))return false;showToast('This is an outside work vendor. Only Afnan, Ammar and Mustafa see the bills and the balance.',true);return true;}
 function _acctOutFormHint(){return _acctOutside.length?`<div style="font-size:13px;color:var(--muted);margin-top:4px">Outside work vendors are not listed. ${_ACCT_OUT_NO}</div>`:'';}
-function _acctOutNote(){return _acctSeesOutside()||!_acctLoaded?'':`<div class="acct-outnote">${ACCT_OUT_LINE} Cash and bank here can differ from the real amount when one of them was paid.</div>`;}
+function _acctOutNote(){return _acctSeesOutside()||!_acctLoaded?'':`<div class="acct-outnote">${ACCT_OUT_LINE}${_acctOutLive().length?' '+ACCT_OUT_BAL_LINE:''}</div>`;}
 
 // ── Helpers ──
 function _acctEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
@@ -293,7 +305,7 @@ async function loadAccountsData(force){
     const last=closes.length?closes[closes.length-1].month:null;
     const e=await _acctSafe('acct_entries',()=>last?_acctQueryRange('acct_entries','month',_acctMonthAdd(last,1)):fsList('acct_entries',500),[]);
     if(ready)await ready;
-    acctVendors=vendors;acctCloses=closes;acctEntries=(e.val||[]);_acctOutside=[];_acctOutFloats=new Set();
+    acctVendors=vendors;acctCloses=closes;acctEntries=(e.val||[]);_acctOutside=[];_acctOutFloats=new Set();_acctOutMoney=[];
     _acctHideOutside();
     _acctSort(acctEntries);
     const failed=[v,s,c,e].filter(r=>!r.ok);
@@ -363,7 +375,7 @@ function _acctBalances(upToDate){
   const cl=_acctLastClose();
   const b={payables:Object.assign({},cl&&cl.payables||{}),floats:{}};
   for(const a of ACCT_ACCOUNTS)b[a.key]=_acctCloseBook(cl,a.key);
-  for(const e of _acctLive()){
+  for(const e of _acctLive().concat(_acctOutLive())){
     if(upToDate&&e.date>upToDate)continue;
     const fx=_acctEffect(e);
     for(const a of ACCT_ACCOUNTS)b[a.key]+=fx[a.key];
@@ -550,13 +562,15 @@ function _acctRows(){
     bal=_acctFilter.vendor?Math.round(_acctBalances(_acctAddDays(from<'1900-01-01'?'1900-01-01':from,-1)).payables[_acctFilter.vendor]||0):null;
   }
   const opening=bal;
-  const out=rows.map(e=>{
+  // a filtered book adds up only what it lists, for everyone
+  const filtered=_acctFilter.type||_acctFilter.vendor||_acctFilter.q;
+  const out=(filtered?rows:_acctOutMerge(rows,view,from,to)).map(e=>{
     const fx=_acctEffect(e);
     let inn=0,outv=0;
     if(_acctIsMoney(view)){inn=Math.max(0,fx[view]);outv=Math.max(0,-fx[view]);if(bal!=null)bal+=fx[view];}
     else if(view==='payables'){inn=Math.max(0,fx.payable);outv=Math.max(0,-fx.payable);if(bal!=null)bal+=fx.payable;}
     return {e,fx,inn,out:outv,bal:bal==null?null:Math.round(bal)};
-  });
+  }).filter(x=>x.e._id);
   return {rows:out,opening,closing:bal==null?null:Math.round(bal)};
 }
 
@@ -579,14 +593,17 @@ function _acctBookRows(view,from,to){
   const head=['Date','Type','Particulars','Vendor / Person','Ref','Source','In (PKR)','Out (PKR)','Balance (PKR)','Entered by','Note','Status'];
   const rows=[head,[from,'','Opening balance','','','','','',bal,'','','']];
   let tin=0,tout=0;
-  for(const e of list){
+  const all=_acctOutMerge(list,view,from,to);
+  for(const e of all){
     const fx=_acctEffect(e);
+    if(!e._id){bal+=fx[view];continue;}
     const d=(view==='payables')?fx.payable:fx[view];
     const inn=Math.max(0,d),out=Math.max(0,-d);
     if(e.status!=='void'){bal+=d;tin+=inn;tout+=out;}
     rows.push([e.date,ACCT_TYPES[e.type]?ACCT_TYPES[e.type].label:e.type,_acctParticulars(e),_acctVendorName(e)||e.person||'',e.ref||'',_acctSourceLabel(e),e.status==='void'?'':inn||'',e.status==='void'?'':out||'',e.status==='void'?'':Math.round(bal),e.byName||e.by||'',e.note||'',e.status==='void'?'VOID — '+(e.voidReason||''):'']);
   }
   rows.push([to,'','Closing balance','','','',tin,tout,Math.round(bal),'','','']);
+  if(all.length>list.length)rows.push([ACCT_OUT_BAL_LINE]);
   return rows;
 }
 function _acctAllRows(from,to){
@@ -605,7 +622,7 @@ window.acctExportStatement=async function(from,to){
   const b0=_acctBalances(_acctAddDays(from,-1)),b1=_acctBalances(to);
   const summary=[['GRVY Operations — Store Accounts statement'],['Period',from+' to '+to],['Generated',new Date().toLocaleString('en-PK')],['By',(session&&session.name)||''],[],
     ['Account','Opening','Closing']].concat(ACCT_ACCOUNTS.map(a=>[a.label,b0[a.key],b1[a.key]]),[['Vendor payables',Object.values(b0.payables).reduce((s,v)=>s+Math.max(0,v),0),Object.values(b1.payables).reduce((s,v)=>s+Math.max(0,v),0)],['Owed to runners',Object.values(_acctRunnerOwed(_acctAddDays(from,-1))).reduce((s,r)=>s+r.owed,0),Object.values(_acctRunnerOwed(to)).reduce((s,r)=>s+r.owed,0)],[],
-    ['Payables by vendor as of '+to,'Balance']]).concat(acctVendors.filter(v=>(b1.payables[v._id]||0)!==0).map(v=>[v.name,Math.round(b1.payables[v._id]||0)]),_acctSeesOutside()?[]:[[],[ACCT_OUT_LINE]]);
+    ['Payables by vendor as of '+to,'Balance']]).concat(acctVendors.filter(v=>(b1.payables[v._id]||0)!==0).map(v=>[v.name,Math.round(b1.payables[v._id]||0)]),_acctSeesOutside()?[]:[[],[ACCT_OUT_LINE]].concat(_acctOutLive().length?[[ACCT_OUT_BAL_LINE]]:[]));
   const ok=await _acctXlsx([['Summary',summary]].concat(ACCT_ACCOUNTS.map(a=>[a.short+' book',_acctBookRows(a.key,from,to)]),[['All entries',_acctAllRows(from,to)]]),'Groovy-Cash-Statement-'+from+'_'+to);
   if(ok){showToast('Statement exported ✓');_acctLog('Cash statement exported',from+' → '+to);}
 };
@@ -2905,7 +2922,7 @@ window.acctOpenEntry=function(id){
     lines=`<table class="acct-table" style="margin-top:10px"><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Total</th></tr></thead><tbody>${e.lines.map(l=>`<tr><td class="part">${_acctEsc(l.desc||l.itemCode)}${l.itemCode?` <span class="ref">${_acctEsc(l.itemCode)}</span>`:''}${l.sizes?`<div style="font-size:12px;color:var(--muted)">${Object.entries(l.sizes).map(([k,v])=>k+': '+v).join(' · ')}</div>`:''}</td><td class="num">${l.qty} ${_acctEsc(l.unit||'')}</td><td class="num">${_acctRatePKR(l.rate)}</td><td class="num bal">${_acctPKR(l.total)}</td></tr>`).join('')}</tbody></table>`;
   }
   let float='';
-  if(e.type==='float_out'){const f=_acctBalances().floats[e._id];if(f){const left=f.out-f.used-f.back;float=`<div class="acct-kv-grid" style="margin-top:8px">${kv('Spent on bills',_acctPKR(f.used))}${kv('Change returned',_acctPKR(f.back))}${kv('Still to account for',left>0?`<span style="color:var(--accent-urgent)">${_acctPKR(left)}</span>`:(left<0?`<span style="color:var(--accent-urgent)">over by ${_acctPKR(-left)} — owed to ${_acctEsc(f.person)}</span>`:'<span style="color:var(--accent-success)">closed ✓</span>'))}</div>${left>0&&_acctCanEntry()&&e.status!=='void'?`<div style="display:flex;gap:8px;margin-top:8px"><button class="btn-outline" onclick="window.acctModalClose();window.acctForm('purchase',{source:'float:${e._id}',category:_acctById('${e._id}')?.category||''})">Record a bill from it</button><button class="btn-outline" onclick="window.acctModalClose();window.acctForm('float_in',{floatId:'${e._id}'})">Change back</button></div>`:''}`;}}
+  if(e.type==='float_out'){const f=_acctBalances().floats[e._id];if(f){const left=f.out-f.used-f.back;float=`<div class="acct-kv-grid" style="margin-top:8px">${_acctOutFloats.has(e._id)?'':kv('Spent on bills',_acctPKR(f.used))}${kv('Change returned',_acctPKR(f.back))}${kv('Still to account for',left>0?`<span style="color:var(--accent-urgent)">${_acctPKR(left)}</span>`:(left<0?`<span style="color:var(--accent-urgent)">over by ${_acctPKR(-left)} — owed to ${_acctEsc(f.person)}</span>`:'<span style="color:var(--accent-success)">closed ✓</span>'))}</div>${left>0&&_acctCanEntry()&&e.status!=='void'?`<div style="display:flex;gap:8px;margin-top:8px"><button class="btn-outline" onclick="window.acctModalClose();window.acctForm('purchase',{source:'float:${e._id}',category:_acctById('${e._id}')?.category||''})">Record a bill from it</button><button class="btn-outline" onclick="window.acctModalClose();window.acctForm('float_in',{floatId:'${e._id}'})">Change back</button></div>`:''}`;}}
   const body=`
     <div class="acct-kv-grid">
       ${kv('Type',ACCT_TYPES[e.type]?ACCT_TYPES[e.type].label:e.type)}${kv('Date',_acctDateLabel(e.date))}${kv('Amount',_acctPKR(e.amount))}
@@ -2922,7 +2939,7 @@ window.acctOpenEntry=function(id){
       ${e.needsReview?kv('Review',e.reviewedAt?`cleared by ${_acctEsc(e.reviewedBy)}`:`<span class="acct-chip urgent">${(e.reviewFlags||[]).join(', ')}</span>`):''}
       ${e.legacyId?kv('Imported','from the old cash ledger'):''}
     </div>
-    ${lines}${float}
+    ${lines}${float}${_acctOutFloats.has(e._id)?`<div class="acct-outnote" style="margin:8px 0 0">${ACCT_OUT_BAL_LINE}</div>`:''}
     ${e.photo?`<a href="${_acctEsc(e.photo)}" target="_blank" rel="noopener" class="acct-photo-link">📎 View attached receipt</a>`:''}
     ${editWhy?`<div class="acct-edit-lock">Can't be edited here: ${_acctEsc(editWhy)}</div>`:''}
     ${_acctEditHistoryHTML(e)}`;

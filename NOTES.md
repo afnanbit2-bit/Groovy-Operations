@@ -1558,16 +1558,15 @@
 - Pieces lost at Febknit stay "to sort" in Disposition.
 - Left alone: damaged per size on returns, Monitor against Registry numbers.
 
-# Outside work vendors' money hidden in Store Accounts (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v556)
+# Outside work vendors' money hidden in Store Accounts (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v557)
 
 ## Decisions
 - Afnan: hide balances and bills of printing, embroidery, sublimation and garment dye vendors from Raees. Same for every login but afnan, ammar, mustafa (today also Arfat).
 - `_acctHideOutside` (js/store-accounts.js) takes them out of the lists in memory; every reader follows. Marker `outside` on the vendor: Afnan or Ammar set it (live rules accept the field; Mustafa cannot write vendors).
-- Totals leave them out, Cash and bank too, with one line on the page.
+- Lists and spending or vendor totals leave them out. Cash, bank and float balances include all entries (Raees counts the drawer); one line says so (`_acctOutMoney`, `_acctOutMerge`).
 
 ## Files touched
 - js/store-accounts.js, css/main.css, tests/acct-outside.test.js (new), tests/smoke-layout.js, docs/claude/store-accounts.md.
 
 ## Next
-- Owner: Raees's Cash in hand differs from the drawer when an outside vendor was paid in cash. Keep, or show the real drawer figure?
 - Rules, open: any signed-in login can still read `acct_entries` / `acct_vendors`.
