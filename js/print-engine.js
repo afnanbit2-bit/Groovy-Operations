@@ -3369,7 +3369,7 @@ function _pdsHead(doc, d) {
   const urgent = d.priority === 'urgent', high = d.priority === 'high', c = [0, 0, 0], fill = urgent && !d.mono;   // mono: the final sheet, for a black and white printer, has no filled band
   if (fill) { doc.setFillColor(200, 16, 46); doc.rect(L, y, W, 34, 'F'); } else { doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(urgent ? 4 : high ? 2.4 : 1.2); doc.rect(L, y, W, 34, 'S'); }
   _setFont(doc, PRINT_FONTS.display, 'bold', 19, fill ? PRINT_COLORS.white : K);
-  doc.text((urgent ? 'URGENT' : high ? 'HIGH PRIORITY' : 'NORMAL PRIORITY') + (d.sample ? ' SAMPLE' : ''), L + 12, y + 24);
+  doc.text((urgent ? 'URGENT' : high ? 'HIGH PRIORITY' : 'NORMAL PRIORITY') + (d.sample ? ' SAMPLE' : '') + (d.hold ? ', ON HOLD' : ''), L + 12, y + 24);
   doc.text(String(d.state || 'DRAFT'), R - 12, y + 24, { align: 'right' });
   y += 34;
   // number and barcode
@@ -3459,7 +3459,7 @@ function _renderPoDraft(doc, d) {
    A live new-style PO, for the floor and a black and white printer: ALWAYS one A4 page, no filled areas, no line under 0.3 mm (0.9 pt).
    Fabric rolls are a list with a roll sign; bundles are dashed tickets, so the two can not be taken for each other or for the sizes.
    The page is laid out by measuring: everything but the tickets is measured first, the tickets get the room that is left (_poTicketFit). When their
-   numbers would go under PO_TICKET.min, the picture gives up room, then the note, then the spacing; after that, bundles in a row are written as "5019 to 5042".
+   numbers would go under PO_TICKET.min, the picture gives up room, then the note, then the spacing; after that, bundles in a row are written as "5019 to 5042": first only those with the same pieces ("12 each"), then all in a row with their pieces together ("431 pieces").
    min 12 pt bold: its digits are 2.8 mm high, 16 minutes of arc at 60 cm (arm's length), the usual lower limit for reading. */
 const PO_TICKET = { min: 12, big: 16, max: 30, cols: 3, label: 50, gap: 4, groupGap: 4 };
 /* Pure. groups: how many tickets each size has; num, sub, subAll: the widest number and the widest second line (without and with the size in it) at 1 pt; w, h: the room.
@@ -3494,13 +3494,14 @@ function _poFlowCells(groups, cols) {
   const at = groups.map(function (n) { if (c % cols === cols - 1) c++; const z = c; c += n + 1; return [z, z + 1]; });
   return { rows: Math.ceil(c / cols), at: at };
 }
-/* Pure. Bundles whose numbers follow each other, with the same size and count, as one: {no:'5019 to 5042', size, units, n:24}. */
-function _poBundleRanges(list) {
+/* Pure. Bundles of one size whose numbers follow each other as one: {no:'5019 to 5042', size, units, n:24, pcs, same}. Only those with the same pieces, or with `any` all of them;
+   units is the pieces of each and holds only while `same`, pcs is all of them together (null: the pieces of one are not recorded). */
+function _poBundleRanges(list, any) {
   const out = [];
   list.forEach(function (b) {
     const l = out[out.length - 1], no = Number(b.no);
-    if (l && l.size === b.size && l.units === b.units && no === l.last + 1) { l.last = no; l.n++; l.no = l.first + ' to ' + no; }
-    else out.push({ no: b.no, size: b.size, units: b.units, n: 1, first: b.no, last: b.no === null || b.no === '' ? NaN : no });
+    if (l && l.size === b.size && (any || l.units === b.units) && no === l.last + 1) { l.same = l.same && l.units === b.units; l.pcs = l.pcs === null || b.units === null ? null : l.pcs + b.units; l.last = no; l.n++; l.no = l.first + ' to ' + no; }
+    else out.push({ no: b.no, size: b.size, units: b.units, n: 1, pcs: b.units, same: true, first: b.no, last: b.no === null || b.no === '' ? NaN : no });
   });
   return out;
 }
@@ -3508,7 +3509,10 @@ function _poBundleRanges(list) {
 function _poTickets(doc, list, h, ranges, flow) {
   const groups = [], F = PRINT_FONTS.bodyRegular;
   list.forEach(function (b) { const g = groups[groups.length - 1]; if (g && g.k === b.size) g.list.push(b); else groups.push({ k: b.size, list: [b] }); });
-  const sub = function (b) { return b.n > 1 ? b.n + ' bundles, ' + b.units + ' each' : b.units + ' pcs'; };
+  const sub = function (b) {   // pieces that are not recorded are left out, never made up
+    if (b.n > 1) return b.n + ' bundles' + (b.pcs === null ? '' : b.same ? ', ' + b.units + ' each' : ', ' + b.pcs + ' pieces');
+    return b.units === null ? '' : b.units + ' pcs';
+  };
   const wide = function (f, style) { _setFont(doc, F, style, 10, PRINT_COLORS.black); return list.reduce(function (a, b) { return Math.max(a, doc.getTextWidth(f(b))); }, 0) / 10; };
   const fit = _poTicketFit({ groups: groups.map(function (g) { return g.list.length; }), num: wide(function (b) { return String(b.no); }, 'bold'), sub: wide(sub, 'normal'), subAll: wide(function (b) { return b.size + '   ' + sub(b); }, 'bold'), w: PRINT_LAYOUT.contentWidth, h: h, ranges: ranges, flow: flow });
   return fit && { fit: fit, groups: fit.grouped ? groups : [{ k: '', list: list }], sub: sub };
@@ -3521,7 +3525,7 @@ function _poTicketsDraw(doc, t, y) {
     if (f.grouped) {   // the size once, with its pieces
       const zc = flow ? flow.at[gi][0] : 0, x = flow ? x0 + zc % f.cols * cw + f.tw / 2 : L, my = y + (flow ? Math.floor(zc / f.cols) * rh : 0) + f.th / 2, o = { align: flow ? 'center' : 'left' }, w = flow ? f.tw : T.label - 6;
       _pdsFit(doc, g.k, w, 23, [18, 16, 14, 12, 10, 8], 'bold'); doc.text(_psClipLine(doc, g.k, w), x, my + 1, o);
-      const sum = g.list.reduce(function (a, b) { return a + b.units * (b.n || 1); }, 0) + ' pcs'; _pdsFit(doc, sum, w, 11.25, [9, 8, 7, 6], 'normal'); doc.text(sum, x, my + 11, o);
+      const all = g.list.map(function (b) { return b.n ? b.pcs : b.units; }), sum = all.indexOf(null) >= 0 ? '' : all.reduce(function (a, v) { return a + v; }, 0) + ' pcs'; _pdsFit(doc, sum, w, 11.25, [9, 8, 7, 6], 'normal'); doc.text(sum, x, my + 11, o);
     }
     g.list.forEach(function (b, i) {
       const c = first + i, x = x0 + c % f.cols * cw, ty = y + Math.floor(c / f.cols) * rh, cx = x + f.tw / 2, s = t.sub(b), by = ty + f.th - f.pad;
@@ -3529,7 +3533,7 @@ function _poTicketsDraw(doc, t, y) {
       _setFont(doc, F, 'bold', f.size, K); doc.text(String(b.no), cx, ty + f.pad + f.size * 0.72, { align: 'center' });
       _setFont(doc, F, 'normal', f.sub, K);
       if (f.grouped) { doc.text(s, cx, by, { align: 'center' }); return; }
-      const sw = doc.getTextWidth(s); _setFont(doc, F, 'bold', f.sub, K); const zw = doc.getTextWidth(b.size), gap = f.sub * 0.6, sx = cx - (zw + gap + sw) / 2;
+      const sw = doc.getTextWidth(s); _setFont(doc, F, 'bold', f.sub, K); const zw = doc.getTextWidth(b.size), gap = s ? f.sub * 0.6 : 0, sx = cx - (zw + gap + sw) / 2;
       doc.text(b.size, sx, by); _setFont(doc, F, 'normal', f.sub, K); doc.text(s, sx + zw + gap, by);
     });
     if (side) y += Math.ceil(g.list.length / f.cols) * rh + (gi < t.groups.length - 1 ? T.groupGap : 0);
@@ -3596,7 +3600,7 @@ function _poFinalTop(doc, d, data, o, y) {
   if (d.odd) { y += 2; text(d.odd, 'bold', 11, 3); }
   // the heading of the bundles
   y += gap; _setFont(doc, B, 'bold', 14, K); doc.text('Bundles', L, y + 11);
-  const bx = L + doc.getTextWidth('Bundles') + 12; _setFont(doc, B, 'normal', 11, K); doc.text(_psClipLine(doc, d.bundleNote + (o.ranges ? '. Numbers in a row with the same count are written as one' : ''), R - bx), bx, y + 11);
+  const bx = L + doc.getTextWidth('Bundles') + 12; _setFont(doc, B, 'normal', 11, K); doc.text(_psClipLine(doc, d.bundleNote + (o.ranges ? '. Numbers in a row' + (o.ranges === 'same' ? ' with the same count' : '') + ' are written as one' : ''), R - bx), bx, y + 11);
   return y + 17;
 }
 function _poFinalLow(doc, d, o, y) {
@@ -3636,20 +3640,20 @@ function _renderPoFinal(doc, d, data) {
   const dry = Object.create(doc); ['text', 'line', 'rect', 'roundedRect', 'circle', 'addImage'].forEach(function (k) { dry[k] = function () { return dry; }; });   // measures, draws nothing
   // what gives way, in order: the picture (as far as 124 also to keep the numbers `big`), the note, the spacing
   const steps = [160, 142, 124, 104, 84].map(function (ph) { return { ph: ph, note: 160 }; }).concat([100, 60, 32].map(function (n) { return { ph: 84, note: n }; }), [{ ph: 84, note: 32, tight: true }]);
-  const list = d.bundles || [], short = _poBundleRanges(list);
+  const list = d.bundles || [], same = _poBundleRanges(list), row = _poBundleRanges(list, true);
   let o = null, t = null, room = 0;
   const attempt = function (l, ranges, least, flow) {
     for (let i = 0; i < (least ? 3 : steps.length); i++) {
-      o = Object.assign({ ranges: ranges && short.length < list.length }, steps[i]); room = end - _poFinalTop(dry, d, data, o, y0) - _poFinalLow(dry, d, o, 0);
+      o = Object.assign({ ranges: l.length < list.length && ranges }, steps[i]); room = end - _poFinalTop(dry, d, data, o, y0) - _poFinalLow(dry, d, o, 0);
       t = l.length ? _poTickets(dry, l, room, ranges, flow) : null;
       if (t ? t.fit.size >= (least || 0) : !l.length && room >= 16) return true;
     }
     return false;
   };
   let left = 0;
-  if (!attempt(list, false, PO_TICKET.big) && !attempt(list, false) && !attempt(short, true, 0, false) && !attempt(short, true)) {   // so many different bundles that not even the ranges fit: as many as fit, and the rest is named
-    let n = short.length; while (n > 1 && !(t = _poTickets(dry, short.slice(0, n), room - 15, true))) n--;
-    left = short.slice(t ? n : 0).reduce(function (a, b) { return a + b.n; }, 0);
+  if (!attempt(list, '', PO_TICKET.big) && !attempt(list, '') && !attempt(same, 'same', 0, false) && !attempt(same, 'same') && !attempt(row, 'row', 0, false) && !attempt(row, 'row')) {   // so many numbers that do not follow each other that not even the ranges fit: as many as fit, and the rest is named
+    let n = row.length; while (n > 1 && !(t = _poTickets(dry, row.slice(0, n), room - 15, true))) n--;
+    left = row.slice(t ? n : 0).reduce(function (a, b) { return a + b.n; }, 0);
   }
   let y = _poFinalTop(doc, d, data, o, y0);
   if (t) y = _poTicketsDraw(doc, t, y);

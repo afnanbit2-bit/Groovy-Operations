@@ -631,11 +631,12 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.c_hold','On hold','ہولڈ پر');
   A('poe.c_overdue','Overdue','تاخیر');
   A('poe.chk_bad','Not a bundle list','بنڈل فہرست درست نہیں');
-  A('poe.chk_mismatch','Does not match: {a} ≠ {b}','نہیں ملتا: {a} ≠ {b}');
   A('poe.chk_need_pieces','Type the pieces first','پہلے پیس لکھیں');
   A('poe.chk_need_split','Bundles needed','بنڈل درکار');
   A('poe.chk_none','—','—');
-  A('poe.chk_ok','OK {a} = {b} ({n})','ٹھیک {a} = {b} ({n})');
+  A('poe.chk_left','{a} of {b} in bundles, {d} left','{b} میں سے {a} بنڈلوں میں، {d} باقی');
+  A('poe.chk_ok','{a} of {b} in bundles ({n})','{b} میں سے {a} بنڈلوں میں ({n})');
+  A('poe.chk_over','{a} in bundles, {d} more than were cut','{a} بنڈلوں میں، کٹے ہوئے سے {d} زیادہ');
   A('poe.confirm_make','Make it live','لائیو کریں');
   A('poe.odd_weight','{g} g a piece. Is that right?','فی پیس {g} گرام۔ کیا یہ درست ہے؟');
   A('poe.odd_avg','Earlier cuts of this article used about {g} g a piece. Check the weight used ({kg} kg) and the pieces ({n}).','اس آرٹیکل کی پہلی کٹنگ میں فی پیس تقریباً {g} گرام لگا۔ استعمال شدہ وزن ({kg} کلو) اور پیس ({n}) دیکھ لیں۔');
@@ -647,7 +648,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.done','done','مکمل');
   A('poe.due','Due {when}','آخری وقت {when}');
   A('poe.fabric_used','FABRIC USED','استعمال شدہ کپڑا');
-  A('poe.g_bundles','Bundles split','بنڈل تقسیم');
+  A('poe.g_bundles','Bundles','بنڈل');
   A('poe.g_fabric','Fabric','کپڑا');
   A('poe.g_master','Cutting master','کٹنگ ماسٹر');
   A('poe.g_pieces','Pieces','پیس');
@@ -689,7 +690,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.job_next','{vendor} ({job}): next, after these come back.','{vendor} ({job}): اگلا، جب یہ مال واپس آ جائے۔');
   A('poe.m_scan_po','{po} is a PO sheet, not a roll. Scan the label on the roll.','{po} پی او کا کاغذ ہے، رول نہیں۔ رول کا لیبل اسکین کریں۔');
   A('poe.m_changed','{by} changed {po} after you opened it. It is version {v} now, {n} pieces. Nothing was saved, and what you typed is still here. Print the new sheet, check the sizes, then press Save again.','آپ کے کھولنے کے بعد {by} نے {po} بدل دیا۔ اب یہ ورژن {v} ہے، {n} پیس۔ کچھ محفوظ نہیں ہوا، اور جو آپ نے لکھا وہ یہیں ہے۔ نئی شیٹ پرنٹ کریں، سائز دیکھیں، پھر دوبارہ محفوظ کریں۔');
-  A('poe.m_dropped','Bundles for {sizes} were not saved: they do not add up to the pieces cut.','{sizes} کے بنڈل محفوظ نہیں ہوئے: وہ کٹے ہوئے پیس کے برابر نہیں۔');
+  A('poe.m_dropped','The bundles for {sizes} do not add up to the pieces cut yet. Save leaves them out until they do.','{sizes} کے بنڈل ابھی کٹے ہوئے پیس کے برابر نہیں۔ برابر ہونے تک وہ محفوظ نہیں ہوتے۔');
   A('poe.m_going_live','Making it live...','لائیو ہو رہا ہے...');
   A('poe.m_live','Live. Gate pass {gp}. The bundles are made.','لائیو ہو گیا۔ گیٹ پاس {gp}۔ بنڈل بن گئے۔');
   A('poe.m_saved','Saved. The rolls are held for this PO.','محفوظ ہوا۔ رولز اس پی او کے لیے روکے گئے۔');
@@ -701,7 +702,6 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.m_scan_none','No roll {code} in stock.','اسٹاک میں رول {code} نہیں۔');
   A('poe.m_scan_ok','Roll {code} added.','رول {code} شامل ہوا۔');
   A('poe.m_scan_unavail','Roll {code} is not available (issued or held for another PO).','رول {code} دستیاب نہیں (جاری ہو چکا یا دوسرے پی او کے لیے روکا ہوا)۔');
-  A('poe.m_split_need','Type the pieces cut for that size and a bundle size above 0 first.','پہلے اس سائز کے کٹے پیس اور 0 سے زیادہ بنڈل سائز لکھیں۔');
   A('poe.m_variance_sent','The managers were told.','منیجرز کو بتا دیا گیا۔');
   A('poe.make_live','Data complete: make PO live','ڈیٹا مکمل: پی او لائیو کریں');
   A('poe.master','CUTTING MASTER','کٹنگ ماسٹر');
@@ -737,8 +737,9 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.scan_label','Scan a roll code, then press Enter','رول کوڈ اسکین کریں، پھر Enter دبائیں');
   A('poe.scan_ph','Roll code','رول کوڈ');
   A('poe.split_aria','Bundles, size {size}','بنڈل، سائز {size}');
-  A('poe.split_by','Split','تقسیم');
-  A('poe.split_by_label','Bundle size for "Split"','"تقسیم" کے لیے بنڈل سائز');
+  A('poe.last_off','Remove last','آخری ہٹائیں');
+  A('poe.last_off_aria','Remove the last bundle of size {size}','سائز {size} کا آخری بنڈل ہٹائیں');
+  A('poe.split_hint','Bundles: type the pieces in each one. Enter starts the next bundle.','بنڈل: ہر بنڈل کے پیس لکھیں۔ Enter سے اگلا بنڈل شروع ہوتا ہے۔');
   A('poe.sum_bundles','Bundles','بنڈل');
   A('poe.sum_master','Cutting master','کٹنگ ماسٹر');
   A('poe.sum_pieces','Total pieces','کل پیس');
@@ -748,7 +749,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.t_cut','Cut','کٹے');
   A('poe.t_ordered','Ordered','آرڈر');
   A('poe.t_used','Fabric used','استعمال شدہ کپڑا');
-  A('poe.th_bundles','Bundles (e.g. 9-8-6)','بنڈل (مثلاً 9-8-6)');
+  A('poe.th_bundles','Pieces in each bundle','ہر بنڈل کے پیس');
   A('poe.th_check','Sum check','جمع کی جانچ');
   A('poe.th_code','Roll code','رول کوڈ');
   A('poe.th_cut','Pieces cut','کٹے پیس');
@@ -861,7 +862,6 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.day_by','By','از');
   A('poe.day_add',"Add today's cut",'آج کی کٹنگ شامل کریں');
   A('poe.day_remove','Remove the cut of {day}','{day} کی کٹنگ ہٹائیں');
-  A('poe.split_all','Split all','سب تقسیم کریں');
   A('poe.roll_1','1 roll','1 رول');
   A('poe.roll_n','{n} rolls','{n} رولز');
   A('poe.pct','{pct}% of the order','آرڈر کا {pct}%');

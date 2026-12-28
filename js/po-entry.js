@@ -143,12 +143,6 @@ function poeOddWeight(po,T,pos){
   const avg=n?Math.round(kg*1000/n):0,lo=avg?avg/2:POE_G[0],hi=avg?avg*2:POE_G[1];
   return T.avgG<lo||T.avgG>hi?{g:T.avgG,avg:avg}:null;
 }
-/** q pieces in bundles of n. A last bundle under a quarter of n joins the one before it. */
-function poeBundles(q,n){
-  const out=[];for(let left=q;left>0;left-=n)out.push(Math.min(n,left));
-  if(out.length>1&&out[out.length-1]<n/4)out.push(out.pop()+out.pop());
-  return out;
-}
 /** True when a cleaned entry holds nothing at all (nothing to save yet). */
 function poeEntryEmpty(e){
   return!e||(!Object.keys(e.sizes||{}).length&&!Object.keys(e.split||{}).length&&!(e.master||'')&&!(e.rolls||[]).length);
@@ -610,8 +604,8 @@ function _poeFmtDue(ms){
 const _poeDayTyped=function(d){const o={};Object.keys(d.sizes).forEach(function(k){o[k]=String(d.sizes[k]);});return{at:d.at,by:d.by,sizes:o};};
 function _poeWorkingFrom(po){
   const ce=_poeObj(po.cutEntry)?po.cutEntry:{};
-  const w={sizes:{},splitText:{},days:(ce.days||[]).map(_poeDayTyped),master:ce.master||'',rolls:[],bundleSize:_poe.w&&_poe.w.bundleSize||12};
-  POE_SIZES.forEach(function(s){if(ce.sizes&&ce.sizes[s]!==undefined)w.sizes[s]=String(ce.sizes[s]);if(ce.split&&Array.isArray(ce.split[s]))w.splitText[s]=ce.split[s].join('-');});
+  const w={sizes:{},splitText:{},days:(ce.days||[]).map(_poeDayTyped),master:ce.master||'',rolls:[]};
+  POE_SIZES.forEach(function(s){if(ce.sizes&&ce.sizes[s]!==undefined)w.sizes[s]=String(ce.sizes[s]);if(ce.split&&Array.isArray(ce.split[s]))w.splitText[s]=ce.split[s].join(' ');});
   w.rolls=(Array.isArray(ce.rolls)?ce.rolls:[]).map(function(r){return{rollCode:r.rollCode,invKey:r.invKey,weight:r.weight,useWeight:String(r.useWeight),unit:r.unit||'kg'};});
   return w;
 }
@@ -990,7 +984,7 @@ function _poeFocusScan(){
 /* The next thing to fill in, after a button did its part, so a scan or a key never lands on that button again. */
 function _poeFocusNext(){
   const w=_poe.w,f=_poeWorkingCheck().chk.fields,need=function(id){return POE_SIZES.find(function(s){const n=document.getElementById(id+s);return n&&(Number(_poe.po.sizes&&_poe.po.sizes[s])||0)>0&&!n.value.trim();});};
-  const bad=w.rolls.findIndex(_poeRollBad),cut=w.days.length?'':need('poe-cut-'),split=POE_SIZES.find(function(s){const p=_poeSplit(w.splitText[s]),q=_poeNum(w.sizes[s]);return q>0&&(p.error||p.reduce(function(a,b){return a+b;},0)!==q);});
+  const bad=w.rolls.findIndex(_poeRollBad),cut=w.days.length?'':need('poe-cut-'),split=POE_SIZES.find(_poeSplitOpen);
   const id=!w.rolls.length?'poe-scan':bad>=0?'poe-use-'+bad:cut?'poe-cut-'+cut:split?'poe-split-'+split:!f.master.ok?'poe-master':_poe.dirty?'poe-save-btn':'poe-live-btn',n=document.getElementById(id);
   if(n&&n.focus)n.focus();
 }
@@ -1073,37 +1067,57 @@ function _poeDaysTable(edit){
   h.appendChild(hr);t.appendChild(h);t.appendChild(tb);wrap.appendChild(t);
   return wrap;
 }
-/* The bundles of a size, by the bundle size typed above the table. With several days the bundles already there stay, and only the new pieces are split. false: not possible yet. */
-function _poeSplitSize(s){
-  const w=_poe.w,q=_poeNum(w.sizes[s]),n=Number(w.bundleSize)||0;
-  if(!_poeWhole(q)||q<1||!_poeWhole(n)||n<1)return false;
-  const have=w.days.length>1?_poeSplit(w.splitText[s]):[],sum=have.error?q:have.reduce(function(a,b){return a+b;},0);
-  w.splitText[s]=(sum<q?have.concat(poeBundles(q-sum,n)):poeBundles(q,n)).join('-');
-  return true;
+/* The bundles of a size, as typed: {p: the pieces of each, or {error}, sum, q: the pieces cut (null: not typed)}. How many pieces go in a bundle is decided at the cutting table, never here. */
+function _poeSplitNow(s){
+  const p=_poeSplit(_poe.w.splitText[s]),q=_poeNum(_poe.w.sizes[s]);
+  return{p:p,sum:p.error?0:p.reduce(function(a,b){return a+b;},0),q:q};
 }
-function _poeDoSplit(sizes){
-  if(!sizes.filter(_poeSplitSize).length){_poeMsg('bad',null,'poe.m_split_need');_poeRender();return;}
-  _poeTouched();_poeRender();_poeFocusNext();
+function _poeSplitOpen(s){const n=_poeSplitNow(s);return n.q>0&&(!!n.p.error||n.sum!==n.q);}
+function _poeSplitSet(i,s,text){i.value=text;_poe.w.splitText[s]=text;_poeTouched();_poeLive();}
+/* The box of one size: "20 20 15". Going into it, by Tab or by Enter, puts the caret behind what is there, so the cut of the next day is typed after the bundles of the day before. */
+function _poeSplitBox(s){
+  const i=_poeE('input','poe-in poe-split');i.type='text';i.inputMode='numeric';i.id='poe-split-'+s;i.value=_poe.w.splitText[s]===undefined?'':_poe.w.splitText[s];i.setAttribute('aria-label',_poeAttr('poe.split_aria',{size:s}));i.setAttribute('autocomplete','off');
+  i.oninput=function(){_poeSplitSet(i,s,i.value);};
+  i.onkeydown=function(ev){_poeEnter(ev,'poe-split-',s);};
+  i.onfocus=function(){
+    const n=_poeSplitNow(s);if(n.sum<n.q&&/\d$/.test(i.value))i.value+=' ';
+    setTimeout(function(){const e=i.value.length;if(e&&i.selectionStart===0&&i.selectionEnd===e)i.setSelectionRange(e,e);},0);   // Tab marks the whole text: the next key would replace it
+  };
+  i.onpaste=function(ev){   // a column copied from a list: a text box would join its lines into one number
+    const t=ev.clipboardData?ev.clipboardData.getData('text'):'',v=i.value,a=i.selectionStart,b=i.selectionEnd;
+    if(!/[\r\n]/.test(t))return;
+    ev.preventDefault();_poeSplitSet(i,s,(v.slice(0,a)+' '+t+' '+v.slice(b)).replace(/\s+/g,' ').trim());
+  };
+  return i;
 }
-/* Enter in a pieces or bundles box: the same box of the next size that is ordered or typed, then "Split all" after the pieces, or what is still missing after the bundles.
-   The Enter of a scanner never comes here: scbCatch and the roll box take it first. */
+/* Enter in a pieces box: the same box of the next size that is ordered or typed, then the bundles. Enter in a bundles box: room for the next bundle while pieces are left; when all are in bundles, or on
+   an empty place, the next size. More pieces than were cut: it stays, the words are beside it. The Enter of a scanner never comes here: scbCatch and the roll box take it first. */
 function _poeEnter(ev,pre,s){
   if(ev.key!=='Enter'||ev.ctrlKey||ev.metaKey||ev.altKey)return;
   ev.preventDefault();
-  const next=POE_SIZES.slice(POE_SIZES.indexOf(s)+1).map(function(z){const n=document.getElementById(pre+z);return n&&((Number(_poe.po.sizes&&_poe.po.sizes[z])||0)>0||n.value.trim())?n:null;}).find(Boolean);
-  if(next){next.focus();if(next.select)next.select();return;}
-  const all=pre==='poe-split-'?null:document.getElementById('poe-split-all');
-  if(all)all.focus();else _poeFocusNext();
+  const after=POE_SIZES.slice(POE_SIZES.indexOf(s)+1),box=function(z){return document.getElementById(pre+z);};
+  let next=null;
+  if(pre==='poe-split-'){
+    const i=box(s),n=_poeSplitNow(s);
+    if(i.value.trim()){
+      if(n.p.error||n.q!==null&&n.sum>n.q)return;
+      if(n.sum!==n.q&&/\d$/.test(i.value)){_poeSplitSet(i,s,i.value+' ');return;}
+    }
+    next=box(after.find(_poeSplitOpen));
+  }else{
+    next=after.map(box).find(function(n,k){return n&&((Number(_poe.po.sizes&&_poe.po.sizes[after[k]])||0)>0||n.value.trim());});
+    if(next){next.focus();if(next.select)next.select();return;}
+    next=document.getElementById('poe-split-'+POE_SIZES.find(_poeSplitOpen));
+  }
+  if(next)next.focus();else _poeFocusNext();
 }
 function _poeSizesTable(po,edit,wc){
   const wrap=_poeE('div','poe-tablewrap'),byDay=_poe.w.days.length>0;
   if(byDay)wrap.appendChild(_poeDaysTable(edit));
   if(edit){
-    const bs=_poeE('div','poe-bsize'),l=_poeE('label','poe-k'),i=_poeE('input','poe-in poe-bs-in');
+    const bs=_poeE('div','poe-cutbar');
     const add=_poeBtn('poe-day-add','poe.day_add',_poeDayAdd);add.id='poe-day-add';bs.appendChild(add);
-    l.setAttribute('for','poe-bsize');_poeT(l,'poe.split_by_label');bs.appendChild(l);
-    i.id='poe-bsize';i.type='text';i.inputMode='numeric';i.value=String(_poe.w.bundleSize||12);i.oninput=function(){_poe.w.bundleSize=Number(i.value)||0;};bs.appendChild(i);
-    const all=_poeBtn('poe-splitall','poe.split_all',function(){_poeDoSplit(POE_SIZES.filter(function(s){return _poeNum(_poe.w.sizes[s])>0;}));});all.id='poe-split-all';bs.appendChild(all);
+    bs.appendChild(_poeTE('span','poe-k','poe.split_hint'));
     wrap.appendChild(bs);
   }
   const t=_poeE('table','poe-table poe-sizes');
@@ -1121,13 +1135,13 @@ function _poeSizesTable(po,edit,wc){
     else tc.textContent=_poe.w.sizes[s]===undefined?'—':_poe.w.sizes[s];
     tr.appendChild(tc);
     const tbn=_poeE('td');
-    if(edit){const i=_poeE('input','poe-in poe-split');i.type='text';i.id='poe-split-'+s;i.placeholder='12-12-6';i.value=_poe.w.splitText[s]===undefined?'':_poe.w.splitText[s];i.setAttribute('aria-label',_poeAttr('poe.split_aria',{size:s}));
-      i.oninput=function(){_poe.w.splitText[s]=i.value;_poeTouched();_poeLive();};i.onkeydown=function(ev){_poeEnter(ev,'poe-split-',s);};tbn.appendChild(i);}
+    if(edit)tbn.appendChild(_poeSplitBox(s));
     else tbn.textContent=_poe.w.splitText[s]===undefined?'—':_poe.w.splitText[s];
     tr.appendChild(tbn);
     const ck=_poeE('td');ck.id='poe-check-'+s;tr.appendChild(ck);
     const ac=_poeE('td');
-    if(edit){const b=_poeE('button','wb-btn poe-splitby');b.type='button';_poeT(b,'poe.split_by');b.onclick=function(){_poeDoSplit([s]);};ac.appendChild(b);}
+    if(edit){const b=_poeE('button','wb-btn poe-lastoff');b.type='button';b.id='poe-last-'+s;_poeT(b,'poe.last_off');b.setAttribute('aria-label',_poeAttr('poe.last_off_aria',{size:s}));
+      b.onclick=function(){const i=document.getElementById('poe-split-'+s);_poeSplitSet(i,s,i.value.replace(/\d+\D*$/,''));i.focus();};ac.appendChild(b);}
     tr.appendChild(ac);
     tb.appendChild(tr);
   });
@@ -1158,14 +1172,13 @@ function _poeLive(){
   POE_SIZES.forEach(function(s){
     const n=document.getElementById('poe-check-'+s);if(!n)return;
     while(n.firstChild)n.removeChild(n.firstChild);
-    const q=_poeNum(_poe.w.sizes[s]);const t=_poe.w.splitText[s];
-    if(t===undefined||String(t).trim()===''){n.appendChild(_poeTE('span','poe-pill poe-pill-warn',q>0?'poe.chk_need_split':'poe.chk_none'));return;}
-    const p=_poeSplit(t);
-    if(p&&p.error){const sp=_poeTE('span','poe-pill poe-pill-bad','poe.chk_bad');n.appendChild(sp);return;}
-    const sum=p.reduce(function(a,b){return a+b;},0);
-    if(q===null)n.appendChild(_poeTE('span','poe-pill poe-pill-warn','poe.chk_need_pieces'));
-    else if(sum===q)n.appendChild(_poeTE('span','poe-pill poe-pill-ok','poe.chk_ok',{a:sum,b:q,n:p.length}));
-    else n.appendChild(_poeTE('span','poe-pill poe-pill-bad','poe.chk_mismatch',{a:sum,b:q}));
+    const t=String(_poe.w.splitText[s]||'').trim(),v=_poeSplitNow(s),a=v.sum,b=v.q,pill=function(cls,key,p){n.appendChild(_poeTE('span','poe-pill poe-pill-'+cls,key,p));};
+    const off=document.getElementById('poe-last-'+s);if(off)off.disabled=!t;
+    if(!t)pill('warn',b>0?'poe.chk_need_split':'poe.chk_none');
+    else if(v.p.error)pill('bad','poe.chk_bad');
+    else if(b===null)pill('warn','poe.chk_need_pieces');
+    else if(a===b)pill('ok','poe.chk_ok',{a:a,b:b,n:v.p.length});
+    else pill(a<b?'warn':'bad',a<b?'poe.chk_left':'poe.chk_over',{a:a,b:b,d:Math.abs(b-a)});
   });
   const st=document.getElementById('poe-save-state');
   if(st){_poeT(st,_poe.dirty?'poe.unsaved':'poe.saved');st.className='poe-save'+(_poe.dirty?' poe-save-dirty':'');}
@@ -1321,5 +1334,5 @@ if(typeof window!=='undefined'){
   window.poeOpen=poeOpen;window.poeHost=poeHost;window.poeClose=poeClose;window.poeSaveEntry=poeSaveEntry;window.poeMakeLive=poeMakeLive;window.poeRequestVariance=poeRequestVariance;window.poeDetailOverride=poeDetailOverride;
 }
 if(typeof module!=='undefined'&&module.exports){
-  module.exports={POE_SIZES,POE_ENTRY_USERS,POE_MANAGERS,poeCanEnter,poeIsManager,poeEntryClean,poeEntryEmpty,poeCheck,poeBuildCommitPlan,poeStageOf,poeWritable,poeRollOdd,poeDaySum,poeOddWeight,poeBundles,poePart};
+  module.exports={POE_SIZES,POE_ENTRY_USERS,POE_MANAGERS,poeCanEnter,poeIsManager,poeEntryClean,poeEntryEmpty,poeCheck,poeBuildCommitPlan,poeStageOf,poeWritable,poeRollOdd,poeDaySum,poeOddWeight,poePart};
 }

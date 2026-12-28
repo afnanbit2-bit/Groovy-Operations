@@ -8478,15 +8478,12 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 .poe-empty{text-align:center;color:var(--muted);padding:14px}
 .poe-in{min-height:38px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:15px;width:100%;box-sizing:border-box}
 .poe-use,.poe-cutq{max-width:96px;text-align:right}
-.poe-split{min-width:140px}
-.poe-bs-in{max-width:80px}
-.poe-bsize{display:flex;align-items:center;gap:8px;margin-bottom:8px}
-.poe-bsize .poe-in{width:80px}
+.poe-split{min-width:200px}
+.poe-cutbar{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .poe-x{min-width:38px;min-height:38px;padding:0 8px}
 .poe-use-err{color:var(--accent-urgent);font-size:13px;font-weight:700}
 .poe-days{margin-bottom:12px}
-.poe-bsize .poe-day-add{margin-right:auto}
-.poe-splitby{min-height:38px;padding:4px 10px;font-size:13px}
+.poe-lastoff{white-space:nowrap;min-height:38px;padding:4px 10px;font-size:13px}
 .poe-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:13px;font-weight:700;border:1px solid var(--border)}
 .poe-pill-ok{background:var(--accent-success-soft);color:var(--accent-success);border-color:var(--accent-success)}
 .poe-pill-ok::before{content:"✓"}

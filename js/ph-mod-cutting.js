@@ -133,7 +133,7 @@ if(typeof phRegisterTab==='function'){
   });
   /* The same with a PO open. In the entry a roll goes on its list (also when it was scanned into a box); on the sheet and the finished PO the next PO opens. */
   _phkCatch={
-    takes:(code,el)=>!!document.querySelector('.phk-open')&&(!/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)||_poeEditable()&&/^poe-(cut|day|split|use|bsize|master|fabsel)/.test(el.id)&&(!/^[\d.-]+$/.test(code)||!!_poeScanFind(code).hit)),
+    takes:(code,el)=>!!document.querySelector('.phk-open')&&(!/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)||_poeEditable()&&/^poe-(cut|day|split|use|master|fabsel)/.test(el.id)&&(!/^[\d\s.-]+$/.test(code)||!!_poeScanFind(code).hit)),
     go:code=>{if(_poe.view==='entry'&&_poeEditable()){_poe.scan=code;_poeAddScanned();}else if(phPoKey(code)){_phk.q=code;phkGo().then(()=>{if(_phk.msg)_phkBack();});}}
   };
   if(_phkScan)scbCatch(_phkCatch);

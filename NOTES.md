@@ -1501,7 +1501,7 @@
 ## Floor test of the Cutting screen fixed (27 Dec 2026, branch claude/project-thread-tx6ecx, sw v553)
 - Merged: vendor-fixes-local, bx5iv3, gv9usw.
 - Decision (Afnan): each day's cut is its own dated entry -> `cutEntry.days`; `sizes` stays the sum. Rules allow it, none changed.
-- Decision: a bundle under a quarter of the bundle size joins the one before; started POs come first in the list.
+- Decision: started POs come first in the list. (The rule that split a cut into bundles is gone, 28 Dec 2026, see the end.)
 - Files: js/po-entry.js (days, typing guard, focus, split all), js/scan-box.js (`scbCatch`), js/ph-mod-cutting.js, js/po-sheet.js (old paper, papers, print all), js/po-new.js (`sheetWas`), js/pos.js (prints of a live PO, variance text and bell), js/shared.js (`typing`, My Work of Kashif), js/print-engine.js (`window.printPapers`, last function), js/ph-mod-marks.js (old panel removed, js/po-marks.js replaced it).
 - Gotcha: `scbCatch` listens on the whole document, but acts only while a PO is open in Cutting.
 - Gotcha: the joined test copy packs the app's scripts into 4 files; each still runs as a script of its own (`JTC_RUN`).
@@ -1613,7 +1613,7 @@
 - Decision (Afnan): sketch B "ticket", black and white, no black boxes, no grey; tickets change size so the PO is always one page.
 - js/print-engine.js: `PO_TICKET`, `_poTicketFit` (pure), `_poFlowCells`, `_poBundleRanges`, `_poTickets`, `_poTicketsDraw`, `_poFinalTop`, `_poFinalLow`, `_renderPoFinal`; `_pdsHead` takes `mono` (no filled URGENT band on the final sheet).
 - js/po-print.js `poPrintFinal`: gives `bundles`, `rolls`, `fabricLine`, `diff` (was text for each size and `fabricLines`).
-- Limits: 134 bundles usual page, 92 with 20 rolls; then "5019 to 5042". Largest real: 13 saved, about 22 cut, about 40 ordered (estimated).
+- Limits: 134 bundles usual page, 92 with 20 rolls; then "5019 to 5042". Largest saved on a real PO: 13.
 - Pictures: /mnt/project-files/final-po-tickets/. Next: rebuild the test copy (not done); a real floor printer not tried.
 
 # Join of 28 Dec 2026 (branch claude/project-thread-tx6ecx, sw v561)
@@ -1625,5 +1625,13 @@
 ## Gotchas
 - Mustafa's bills need the rules patch (`acctOutNew`, `acctOutOwn`): the live text of 28 Dec (md5 86e04865) has none of it, so on the real database his save is refused with a plain message. The test copy does not enforce rules.
 - Emulator poflow on the live text: 158 pass, 1 "fails" (it looks for `pofEntryKeys` by name; the live text has short names since 28 Dec). `rules-emulator-acct-outside.js` needs the patched text and was not run in this join.
+
+# Bundles are decided at the cutting table (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v565)
+- Decision (Afnan): the app never decides or suggests how many pieces go in a bundle. No bundle size, no Split button, no example number. Do not bring one back.
+- js/po-entry.js: one box for each size (`_poeSplitBox`), "20 20 15"; Enter = next bundle, then next size (`_poeEnter`); "Remove last"; running total beside it. `poeBundles`, `_poeSplitSize`, `_poeDoSplit` deleted.
+- Saved as before: `cutEntry.split` {size:[pieces]}, `bundles/*.units`. No new field, no rules change.
+- js/print-engine.js `_poBundleRanges(list, any)`: "14 each" only when really equal, else "34 bundles, 528 pieces". Pieces that are not recorded (`units` null) are left out, never made up.
+- js/po-print.js `poPrintReadMark`: one read of `po_marks/<PO>` at print time; the final sheet shows the more urgent of PO and mark, and "ON HOLD" with the reason in Notes.
+- Limits with uneven bundles: 134 usual page, 92 with 20 rolls (same as before).
 ## Open
-- A mark High or Urgent set after the PO was made is on Kashif's list and beside the sheet, but the printed sheet still says the priority of the PO ("NORMAL PRIORITY").
+- The draft sheet (js/po-new.js `ponSheet`) still prints the priority of the PO, not a mark set later.

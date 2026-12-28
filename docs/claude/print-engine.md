@@ -93,7 +93,7 @@ do not call jsPDF directly for new print features.**
   interim page (never a stark `about:blank`) during the font fetch/subset,
   and `_previewError` renders a readable failure page instead of a
   blank/closed tab. Remaining variant builders reuse the components below.
-- **Final PO of a new-style PO** (`data.final`, `_renderPoFinal`; tickets v559, 28 Dec 2026): always one A4 page, black and white, bundles as dashed tickets fitted by `_poTicketFit`. A part is measured by drawing it on `Object.create(doc)` whose drawing calls do nothing. Rules and limits: docs/claude/po-flow.md, "The final PO sheet".
+- **Final PO of a new-style PO** (`data.final`, `_renderPoFinal`; tickets v559, 28 Dec 2026): always one A4 page, black and white, bundles as dashed tickets fitted by `_poTicketFit`; ranges past the limit say "each" only when the bundles are really equal. A part is measured by drawing it on `Object.create(doc)` whose drawing calls do nothing. Rules and limits: docs/claude/po-flow.md, "The final PO sheet".
 - **`embroidery-job` (2 Oct 2026, step 1 of 3 job copies; printing and washing
   are NOT built).** `_renderEmbroideryJob`: its own single A4 page, OUTSIDE the
   PO's two-page limit, `minimal` Urdu, English only. Typed: big PO number top

@@ -16,6 +16,7 @@ const editable=d=>K.inputs(d.dom,d.host()).filter(n=>!/^poe-(scan|fabsel|var-rea
 const btnWith=(d,rx)=>d.dom.all(d.host(),n=>n.tagName==='BUTTON'&&rx.test(n.textContent))[0];
 const type=(d,id,v)=>{const n=byId(d,id);n.value=v;n.oninput();};
 
+const J=JSON.stringify;
 module.exports=async function(){
   const s=suite('po-entry-ui');
 
@@ -36,16 +37,14 @@ module.exports=async function(){
     s.ok('the input is the same element after typing (the caret survives)',byId(d,'poe-cut-S')===cut);
     s.ok('totals: cut 50 of 100 ordered, below what may go live: how many to go, in words',/50 of 100 cut, 50 to go/.test(textOf(byId(d,'poe-rail'))));
     s.ok('Save is on now ("Unsaved changes" shown)',!btnWith(d,/^Save$/).disabled&&/Unsaved changes/.test(textOf(byId(d,'poe-save-state'))));
-    type(d,'poe-split-S','25-25');
-    s.ok('a bundle list that adds up shows OK 50 = 50 with its count',/OK 50 = 50 \(2\)/.test(textOf(byId(d,'poe-check-S'))));
-    type(d,'poe-split-S','25-24');
-    s.ok('one that does not shows the mismatch',/Does not match: 49 ≠ 50/.test(textOf(byId(d,'poe-check-S'))));
-    type(d,'poe-split-S','25-x-');
-    s.ok('and a split "25-x-" is read as 25 (any non-digit separates): sum 25',/Does not match: 25 ≠ 50/.test(textOf(byId(d,'poe-check-S'))));
-    // Split by button
-    byId(d,'poe-bsize').value='12';byId(d,'poe-bsize').oninput();
-    const sb=d.dom.all(d.host(),n=>n.tagName==='BUTTON'&&/^Split$/.test(n.textContent))[1];
-    s.ok('a Split button exists per size',!!sb);
+    const chk=()=>textOf(byId(d,'poe-check-S'));
+    type(d,'poe-split-S','20 17 13');
+    s.eq('bundles that add up: how many pieces, in how many bundles',chk(),'50 of 50 in bundles (3)');
+    type(d,'poe-split-S','20 17');
+    s.eq('too few: how many are left',chk(),'37 of 50 in bundles, 13 left');
+    type(d,'poe-split-S','20-17,15');
+    s.eq('too many: by how many (anything between the numbers separates them)',chk(),'52 in bundles, 2 more than were cut');
+    type(d,'poe-split-S','20 0');s.eq('a bundle of 0 is no bundle',chk(),'Not a bundle list');
   }
 
   s.section('the PO was changed after Kashif opened it');
@@ -174,8 +173,8 @@ module.exports=async function(){
   {
     const d=await K.boot({entry:K.GOOD});d.open();const tick=()=>new Promise(r=>setTimeout(r,20)),rail=()=>textOf(byId(d,'poe-rail'));
     d.a.run("_poe.w.rolls=[];_poe.dirty=true");type(d,'poe-cut-S','');
-    s.ok('one size still has pieces: its bundles are judged as always',/Bundles for S were not saved/.test(rail()),rail().slice(0,200));
-    type(d,'poe-cut-M','');s.ok('nothing is left: no word about bundles',!/not saved: they do not add up/.test(rail()),rail().slice(0,200));
+    s.ok('one size still has pieces: its bundles are judged as always',/bundles for S do not add up/.test(rail()),rail().slice(0,200));
+    type(d,'poe-cut-M','');s.ok('nothing is left: no word about bundles',!/do not add up/.test(rail()),rail().slice(0,200));
     btnWith(d,/^Save$/).onclick();await tick();await tick();
     const e=d.f.store.get('pos/PO-120').cutEntry;s.ok('saved empty, and no roll is held',!e.rolls.length&&!Object.keys(e.split||{}).length&&!Object.keys(e.sizes||{}).length,JSON.stringify(e));
     s.ok('it says so, nothing is unsaved',/No roll is held for this PO/.test(rail())&&!/Unsaved changes/.test(textOf(byId(d,'poe-save-state'))),rail().slice(0,200));
@@ -186,9 +185,24 @@ module.exports=async function(){
     const d=await K.boot({});d.open();const at=()=>d.a.ctx.document.activeElement.id,key=(id,k)=>{let p=0;byId(d,id).onkeydown({key:k||'Enter',preventDefault(){p++;}});return p;};
     byId(d,'poe-cut-S').focus();
     s.ok('from S to M, not to a size that was not ordered',key('poe-cut-S')===1&&at()==='poe-cut-M');
-    key('poe-cut-M');s.eq('after the last size: Split all',at(),'poe-split-all');
-    key('poe-split-S');s.eq('bundles: S to M',at(),'poe-split-M');
-    s.ok('another key is left alone',key('poe-cut-S','5')===0&&at()==='poe-split-M');
+    key('poe-cut-M');s.eq('after the last size, nothing cut and no roll: the roll box',at(),'poe-scan');
+    s.ok('another key is left alone',key('poe-cut-S','5')===0&&at()==='poe-scan');
+    type(d,'poe-cut-S','55');type(d,'poe-cut-M','31');key('poe-cut-M');s.eq('the pieces are typed: the bundles of the first size',at(),'poe-split-S');
+    const box=byId(d,'poe-split-S'),add=t=>type(d,'poe-split-S',box.value+t);
+    s.eq('nothing is filled in for him',box.value+byId(d,'poe-split-M').value+(box.placeholder||''),'');
+    add('20');key('poe-split-S');s.eq('Enter makes room for the next bundle and stays',J([box.value,at()]),J(['20 ','poe-split-S']));
+    add('20');key('poe-split-S');add('15');key('poe-split-S');s.eq('all pieces are in bundles: Enter goes to the next size',J([box.value,at()]),J(['20 20 15','poe-split-M']));
+    type(d,'poe-split-M','18 15');key('poe-split-M');s.eq('too many pieces: it stays, and says it beside the box',J([at(),textOf(byId(d,'poe-check-M'))]),J(['poe-split-M','33 in bundles, 2 more than were cut']));
+    byId(d,'poe-last-M').onclick();s.eq('the last bundle is taken off, the box is ready for another',J([byId(d,'poe-split-M').value.trim(),at()]),J(['18','poe-split-M']));
+    byId(d,'poe-last-M').onclick();s.ok('and the one before, until there is none',byId(d,'poe-split-M').value.trim()===''&&byId(d,'poe-last-M').disabled===true);
+    key('poe-split-M');s.eq('Enter on an empty box goes on',at(),'poe-scan');
+    const m=byId(d,'poe-split-M');let stop=0;const paste=t=>m.onpaste({clipboardData:{getData:()=>t},preventDefault(){stop++;}});
+    m.selectionStart=m.selectionEnd=0;paste('18 13');s.eq('a pasted line is left to the browser',stop,0);
+    paste('18\n9\r\n4');s.eq('a pasted column keeps its numbers apart',J([m.value,stop,textOf(byId(d,'poe-check-M'))]),J(['18 9 4',1,'31 of 31 in bundles (3)']));
+    type(d,'poe-split-S','20 20 14');btnWith(d,/^Save$/).onclick();await new Promise(r=>setTimeout(r,20));
+    const e=d.f.store.get('pos/PO-120').cutEntry;s.eq('saved as before: a list for each size; the one that does not add up is named and stays typed',J([e.split,byId(d,'poe-split-S').value]),J([{M:[18,9,4]},'20 20 14']));
+    s.ok('and it can not go live like that',btnWith(d,/Data complete: make PO live/).disabled===true&&/not the bundles for S/.test(textOf(byId(d,'poe-rail'))));
+    const again=await K.boot({store:d.store,po:Object.assign(K.po2(),d.f.store.get('pos/PO-120'))});again.open();s.eq('opened again: the typed bundles are still there',byId(again,'poe-split-S').value,'20 20 14');
   }
 
   s.section('going live is asked in sight');
@@ -233,7 +247,7 @@ module.exports=async function(){
 
   s.section('before and after: the sheet and the finished PO');
   {
-    const d=await K.boot({}),J=JSON.stringify,run=(fn,...a)=>{d.a.ctx.__x=a;return JSON.parse(d.a.run('JSON.stringify('+fn+'(...__x))'));},T=K.NOW;
+    const d=await K.boot({}),run=(fn,...a)=>{d.a.ctx.__x=a;return JSON.parse(d.a.run('JSON.stringify('+fn+'(...__x))'));},T=K.NOW;
     d.open('sheet');
     s.ok('a draft made before sheets had versions: its facts in words, no drawing',/Black Hoodie/.test(textOf(d.host()))&&!byId(d,'pov-paper')&&!!btnWith(d,/Start entering the cut/));
     s.eq('never printed',run('povPrinted',{}).state,'never');
@@ -254,13 +268,10 @@ module.exports=async function(){
   s.section('the floor test: days, bundles, weight, old paper');
   {
     const d=await K.boot({}),val=(id,v)=>{const n=byId(d,id);n.value=v;n.oninput();},run=c=>d.a.run(c);
-    s.eq('split: equal bundles, the rest last',JSON.parse(run('JSON.stringify([poeBundles(100,12),poeBundles(26,12),poeBundles(27,12),poeBundles(5,12)])')).map(x=>x.join('-')).join(' '),'12-12-12-12-12-12-12-12-4 12-14 12-12-3 5');
     s.ok('nothing is typed: the app may reload itself',run('poeTyping()')===false);
     d.open();val('poe-cut-S','30');val('poe-cut-M','20');
     s.ok('typed: it may not',run('poeTyping()')===true&&run('poeKept(allPOs[0])')===true);
-    btnWith(d,/^Split all$/).onclick();
-    s.eq('Split all does every size',[byId(d,'poe-split-S').value,byId(d,'poe-split-M').value].join(' '),'12-12-6 12-8');
-    s.eq('then the next empty box has the focus',d.a.ctx.document.activeElement.id,'poe-scan');
+    val('poe-split-S','17 13');val('poe-split-M','20');
     run("_poe.scan='A1';_poeAddScanned();_poe.w.master='Alam';0");
     val('poe-use-0','21');
     const rail=()=>textOf(byId(d,'poe-rail'));
@@ -274,13 +285,16 @@ module.exports=async function(){
     s.ok("Add today's cut: the saved totals are yesterday's row, today is an empty one with the focus",byId(d,'poe-day-0-S').value==='30'&&byId(d,'poe-day-1-S').value===''&&d.a.ctx.document.activeElement.id==='poe-day-1-S'&&!byId(d,'poe-cut-S')&&/Sun 13 Dec/.test(textOf(d.host()))&&/Mon 14 Dec/.test(textOf(d.host())));
     val('poe-day-1-S','20');val('poe-day-1-M','30');
     s.eq('the totals are the sum',textOf(byId(d,'poe-cut-cell-S'))+' '+textOf(byId(d,'poe-cut-cell-M'))+' '+textOf(byId(d,'poe-total-pieces')),'50 50 100');
-    btnWith(d,/^Split all$/).onclick();
-    s.eq('the bundles of the first day stay, the new pieces are split after them',byId(d,'poe-split-S').value+' '+byId(d,'poe-split-M').value,'12-12-6-12-8 12-8-12-12-6');
+    s.eq('the bundles of the first day stay, and it says how many pieces are left',byId(d,'poe-split-S').value+'|'+textOf(byId(d,'poe-check-S')),'17 13|30 of 50 in bundles, 20 left');
+    byId(d,'poe-day-1-M').onkeydown({key:'Enter',preventDefault(){}});byId(d,'poe-split-S').onfocus();
+    s.eq('Enter after the pieces of the day: behind the bundles of the day before',d.a.ctx.document.activeElement.id+'|'+byId(d,'poe-split-S').value,'poe-split-S|17 13 ');
+    val('poe-split-S','17 13 11 9');val('poe-split-M','20 16 14');
     byId(d,'poe-day-add').onclick();s.ok('one row a day',!byId(d,'poe-day-2-S'));
     await run('_poeDoSave()');
     s.eq('stored: the dated rows and their sum',run("JSON.stringify([allPOs[0].cutEntry.days.map(x=>[x.by,x.sizes]),allPOs[0].cutEntry.sizes])"),'[[["uzaib",{"S":30,"M":20}],["uzaib",{"S":20,"M":30}]],{"S":50,"M":50}]');
     s.ok('a day that does not add up to the totals is refused',/do not add up/.test(run("poeEntryClean({sizes:{S:5},days:[{at:1,by:'uzaib',sizes:{S:4}}]}).problems.join()")));
     const live=JSON.parse(await run("poeMakeLive('PO-120',{expectedRev:2}).then(r=>JSON.stringify(r))"));
+    s.eq('the numbers of the bundles come from the app, in the order they were typed',JSON.stringify(d.f.keys('bundles/').map(k=>d.f.store.get(k)).sort((a,b)=>a.bundleNumber-b.bundleNumber).map(b=>[b.bundleNumber,b.size,b.units])),'[[41,"S",17],[42,"S",13],[43,"S",11],[44,"S",9],[45,"M",20],[46,"M",16],[47,"M",14]]');
     s.ok('going live takes the days along',live.ok&&run("allPOs[0].cutEntry.days.length")===2,JSON.stringify(live));
     run("_poeTakeMem();_poe.dirty=false;_poeGo('done')");
     s.ok('the finished PO shows the cut of each day and one button for all papers',/CUT DAY BY DAY/.test(textOf(d.host()))&&!!byId(d,'poe-print-all'));

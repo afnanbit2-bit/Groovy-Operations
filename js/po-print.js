@@ -53,7 +53,8 @@ window.poPrintGate = function (po) {
 };
 
 /* The final sheet of a LIVE new-style (flow:2) PO: everything js/print-engine.js _renderPoFinal draws, in words. Pure: nothing is invented, a missing value says so.
-   bundles: [{no,size,units}] or null (not read); they leave here in the order of the sizes, then of their numbers. passes: the gate passes in memory; known: they did load. o: {now, by, bars} */
+   bundles: [{no,size,units}] or null (not read); they leave here in the order of the sizes, then of their numbers. units null: not recorded. passes: the gate passes in memory; known: they did load.
+   o: {now, by, bars, mark, markOk}; mark: the managers' marks of the PO (po_marks: priority, hold), markOk: they were read. */
 function poPrintFinal(po, bundles, passes, known, o) {
   const n = function (v) { return Number(v) || 0; }, pcs = function (v) { return v + (v === 1 ? ' piece' : ' pieces'); }, two = function (v) { return Math.round(v * 100) / 100; };
   const day = function (s) { return /^\d{4}-\d\d-\d\d$/.test(s || '') ? s.split('-').reverse().join('/') : ''; };
@@ -65,8 +66,12 @@ function poPrintFinal(po, bundles, passes, known, o) {
   });
   const sum = function (k) { return sizes.reduce(function (a, s) { return a + s[k]; }, 0); }, ordered = n(po.qty) || sum('ordered'), total = sum('cut'), diff = total - ordered;
   const at = function (z) { const i = names.indexOf(z); return i < 0 ? names.length : i; }, none = names.filter(function (z) { return n(cut[z]) > 0 && !bl.some(function (b) { return b.size === z; }); });
-  const list = bl.map(function (b, i) { return { no: b.no != null ? b.no : 'No number', size: b.size || 'No size', units: n(b.units), i: i }; })
+  const list = bl.map(function (b, i) { return { no: b.no != null ? b.no : 'No number', size: b.size || 'No size', units: b.units == null || b.units === '' ? null : n(b.units), i: i }; })
     .sort(function (a, b) { return at(a.size) - at(b.size) || (a.size < b.size ? -1 : a.size > b.size ? 1 : 0) || (Number(a.no) || 0) - (Number(b.no) || 0) || a.i - b.i; }).map(function (b) { return { no: b.no, size: b.size, units: b.units }; });
+  const uncounted = list.filter(function (b) { return b.units === null; }).length;
+  // the priority now: the one of the PO or the mark set on it later, whichever is more urgent (the same rule as the Cutting list, phkLists)
+  const mark = o.mark || {}, prio = ['urgent', 'high'].find(function (p) { return po.priority === p || mark.priority === p; }) || 'normal';
+  const said = mark.hold ? 'On hold: ' + (mark.hold.reason || 'no reason written') : o.markOk ? '' : 'The marks of the managers did not load: see in the app if the priority changed or the PO is on hold.';
   // the fabric that was used
   const rolls = (Array.isArray(ce.rolls) ? ce.rolls : []).filter(function (r) { return r && r.rollCode; }), use = function (r) { return n(r.useWeight != null && r.useWeight !== '' ? r.useWeight : r.weight); };
   const units = rolls.map(function (r) { return r.unit; }).filter(function (u, i, a) { return u && a.indexOf(u) === i; }), unit = ce.unit || (units.length === 1 ? units[0] : '');
@@ -89,18 +94,18 @@ function poPrintFinal(po, bundles, passes, known, o) {
   }));
   const dye = !!(po.work && po.work.dye), pkt = function (ms) { return day(_poPktDay(ms)); }, cutDay = day(po.cutDate) || (Date.parse(po.cutAt) ? pkt(Date.parse(po.cutAt)) : '');
   return {
-    id: po.id, documentNumber: po.id, barcode: o.bars || null, priority: po.priority || 'normal', sample: po.poType === 'sample', state: 'FINAL', name: po.name, code: po.code,
+    id: po.id, documentNumber: po.id, barcode: o.bars || null, priority: prio, hold: !!mark.hold, sample: po.poType === 'sample', state: 'FINAL', name: po.name, code: po.code,
     facts: [['Code', po.code], ['Fabric', po.fabric], [dye ? 'Colour before dyeing' : 'Fabric colour', po.colour]].concat(po.finishedColour ? [['Finished colour', po.finishedColour]] : [], _ponTwo(po) ? [['Second fabric', _ponTwo(po)]] : [],
       [['Cut by', po.cutMaster || ce.master], ['Cut on', cutDay]], day(po.dueDate) ? [['Due', day(po.dueDate)]] : []),
     sizes: sizes, ordered: ordered, cut: total, diff: diff ? pcs(Math.abs(diff)) + (diff < 0 ? ' less' : ' more') + ' than planned' : '',
     bundles: bundles ? list : null,
-    bundleNote: !bundles ? 'Bundles unavailable. See them in the app' : !bl.length ? 'No bundles recorded' : bl.length + (bl.length === 1 ? ' bundle, ' : ' bundles, ') + pcs(list.reduce(function (a, b) { return a + b.units; }, 0)) + (none.length ? '. No bundles recorded for ' + none.join(', ') : ''),
+    bundleNote: !bundles ? 'Bundles unavailable. See them in the app' : !bl.length ? 'No bundles recorded' : bl.length + (bl.length === 1 ? ' bundle, ' : ' bundles, ') + (uncounted ? 'pieces not recorded for ' + uncounted : pcs(list.reduce(function (a, b) { return a + b.units; }, 0))) + (none.length ? '. No bundles recorded for ' + none.join(', ') : ''),
     fabricLine: fabricLine, rolls: rolls.map(function (r) { return [r.rollCode, use(r) ? two(use(r)) + (r.unit || unit ? ' ' + (r.unit || unit) : '') : '']; }),
     days: (ce.days || []).length > 1 ? 'Cut on ' + ce.days.map(function (x) { return day(_poPktDay(x.at)).slice(0, 5) + ': ' + Object.values(poeDaySum([x])).reduce(function (a, b) { return a + b; }, 0); }).join(', ') : '',
     odd: odd.length ? odd.map(function (x) { return 'Not the ' + (x[1] === 'fabric' ? 'fabric' : 'colour') + ' of this PO: used ' + words(x[0]) + ', ordered ' + [po.fabric, po.colour].filter(Boolean).join(' ') + '.'; }).join(' ')
       : ce.passId && !fp && !known ? 'The gate passes did not load, so the fabric used was not compared with the PO.' : '',
     jobs: jobs,
-    notes: [po.notes || ''].concat((po.addNotes || []).map(function (x) { return 'Added by ' + x.byName + ': ' + x.text; })).filter(Boolean).join('\n'), issuedBy: po.createdBy || '', printed: pkt(o.now), by: o.by || ''
+    notes: [said, po.notes || ''].concat((po.addNotes || []).map(function (x) { return 'Added by ' + x.byName + ': ' + x.text; })).filter(Boolean).join('\n'), issuedBy: po.createdBy || '', printed: pkt(o.now), by: o.by || ''
   };
 }
 
@@ -173,9 +178,19 @@ async function poPrintRecord(po, stage) {
   finally { if (typeof window._gvSilentSaveStop === 'function') window._gvSilentSaveStop(); }
 }
 
-/* poPrintFinal with what is in memory now, for both ways to print: this file, and "Print all" (js/po-sheet.js). rb: the answer of poPrintReadBundles. */
-function poPrintFinalNow(po, rb) {
-  return poPrintFinal(po, rb.ok ? rb.list : null, allPasses, _gppPassState().ok, { now: Date.now(), by: session.name, bars: _bscBars(po.id) });
+/* The managers' marks of the PO as they are now: one read; without an answer what this page read before. {ok, mark}. Never rejects. */
+async function poPrintReadMark(po) {
+  try {
+    const s = await getDoc(doc(db, 'po_marks', po.id));
+    if (!(s.metadata && s.metadata.fromCache)) return { ok: true, mark: s.exists() && s.data().marks || null };
+  } catch (e) { /* below */ }
+  const m = phMarkOf(po.id);
+  return { ok: phMarksState().ok, mark: m && m.marks || null };
+}
+/* poPrintFinal with what is known now, for both ways to print: this file, and "Print all" (js/po-sheet.js). rb: the answer of poPrintReadBundles. */
+async function poPrintFinalNow(po, rb) {
+  const mk = await poPrintReadMark(po);
+  return poPrintFinal(po, rb.ok ? rb.list : null, allPasses, _gppPassState().ok, { now: Date.now(), by: session.name, bars: _bscBars(po.id), mark: mk.mark, markOk: mk.ok });
 }
 
 window.poPrintRun = async function (po, data) {
@@ -192,7 +207,7 @@ window.poPrintRun = async function (po, data) {
       sizes: Object.assign({}, po.cutQty), bundles: rb.ok ? rb.list : null, bundlesUnavailable: !rb.ok, by: po.cutBy || '',
       fabricUsed: fc && Number(fc.qty) > 0 ? String(Math.round(Number(fc.qty) * 100) / 100) + (Array.isArray(fc.rollCodes) && fc.rollCodes.length ? ' (' + fc.rollCodes.length + ' rolls)' : '') : ''
     };
-    if (po.flow === 2) d.final = poPrintFinalNow(po, rb);
+    if (po.flow === 2) d.final = await poPrintFinalNow(po, rb);
     stage = 'after-cut';
     if (!rb.ok) st.unread = rb.error;
   } else { d.qtyBasis = 'ordered'; }

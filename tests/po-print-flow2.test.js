@@ -59,6 +59,7 @@ const BUNDLES366=[{poId:'PO-366',bundleNumber:329,size:'S',units:15},{poId:'PO-3
 async function capture(po,bundles,opts){
   opts=opts||{};
   const globals={db:{},doc:(db,c,i)=>({path:c+'/'+i}),collection:(db,c)=>({col:c}),where:()=>({}),orderBy:()=>({}),limit:()=>({}),query:c=>c,
+    phMarkOf:()=>opts.seen?{marks:opts.seen}:null,phMarksState:()=>({ok:!!opts.seen}),getDoc:async r=>{if(opts.failMarks)throw new Error('read failed');const m=r.path==='po_marks/'+po.id&&opts.mark;return{exists:()=>!!m,data:()=>({marks:m}),metadata:{fromCache:false}};},
     getDocs:async()=>{if(opts.failBundles)throw new Error('read failed');return{docs:bundles.map(b=>({data:()=>b})),metadata:{fromCache:false}};},
     runTransaction:async(db,fn)=>{await fn({get:async()=>({exists:()=>true,data:()=>({printLog:[]})}),update(){}});},
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}}};
@@ -108,6 +109,14 @@ module.exports=async function(){
   s.eq('bundles that could not be read: said, the cut stays',J([N.data.final.sizes[0],N.data.final.bundles,N.data.final.bundleNote]),J([{k:'S',ordered:30,cut:34},null,'Bundles unavailable. See them in the app']));
   const M=await fin({cutMaster:'',cutDate:'',cutAt:'not a date',cutEntry:{rolls:[]},fabricConsumed:null,totalWeight:'',avgPerUnit:''});
   s.eq('missing values are said, never invented',J([M.fabricLine,M.rolls,M.facts.slice(3)]),J(['Weight not recorded. Gate pass: none.',[],[['Cut by',null],['Cut on','']]]));
+  const raw=BUNDLES366.map((b,i)=>i===1?{poId:b.poId,bundleNumber:b.bundleNumber,size:b.size}:b),NU=await fin({},raw);
+  s.eq('bundles saved without their pieces: the number, and that the pieces are not recorded; never a made up count',J([NU.bundles[1],NU.bundleNote]),J([{no:330,size:'S',units:null},'4 bundles, pieces not recorded for 1']));
+  const pr=async(x,o)=>{const f=await fin(x,null,o);return[f.priority,f.hold,f.notes];};
+  s.eq('no mark: the priority of the PO',J([await pr({priority:'high'}),await pr()]),J([['high',false,''],['normal',false,'']]));
+  s.eq('a priority set after the PO was made is the one that prints; the more urgent one counts',J([await pr({},{mark:{priority:'urgent'}}),await pr({priority:'normal'},{mark:{priority:'high'}}),await pr({priority:'urgent'},{mark:{priority:'high'}})].map(x=>x[0])),J(['urgent','high','urgent']));
+  s.eq('a hold is on the sheet with its reason, before the notes',J(await pr({notes:'Wide label.'},{mark:{hold:{reason:'waiting for trims'}}})),J(['normal',true,'On hold: waiting for trims\nWide label.']));
+  s.eq('the marks did not load: what the page read before',J(await pr({},{failMarks:true,seen:{priority:'urgent'}})),J(['urgent',false,'']));
+  s.ok('and when nothing was read, the sheet says so',/^The marks of the managers did not load/.test((await pr({},{failMarks:true}))[2]));
   s.eq('an old-style PO has no final sheet',(await capture(PO366({flow:undefined}),BUNDLES366)).data.final,undefined);
 
   s.section('drawn');
@@ -137,8 +146,11 @@ module.exports=async function(){
     if(f.size<12||f.height>h||f.cols<3||f.cols*(f.tw+4)-4+(f.grouped==='side'?50:0)>523.01||f.tw<2.2*f.size+2*f.pad-0.01||(f.grouped!=='flow'&&f.rows!==(f.grouped?sum(g.map(x=>Math.ceil(x/f.cols))):Math.ceil(sum(g)/f.cols))))bad.push([n,h,f]);
     if(h===330){if(f.grouped===last&&f.size>prev)bad.push(['grows',n]);prev=f.size;last=f.grouped;}}
   s.eq('1 to 300 bundles: always inside the room, never under 12 pt, never larger with more bundles in one layout',J(bad),'[]');
-  const rng=l=>{e.ctx.__l=l.map(b=>({no:b[0],size:b[1],units:b[2]}));return e.run('_poBundleRanges(__l)').map(x=>[x.no,x.size,x.units,x.n]);};
+  const rng=(l,any)=>{e.ctx.__l=l.map(b=>({no:b[0],size:b[1],units:b[2]}));return e.run('_poBundleRanges(__l,'+!!any+')').map(x=>[x.no,x.size,x.units,x.n]);};
   s.eq('numbers in a row with one size and count become one',J(rng([[5019,'M',12],[5020,'M',12],[5021,'M',12],[5022,'M',7],[5023,'L',7],[5025,'L',7],[5026,'L',7]])),J([['5019 to 5021','M',12,3],[5022,'M',7,1],[5023,'L',7,1],['5025 to 5026','L',7,2]]));
+  const mix=(l)=>{rng(l);return e.run('_poBundleRanges(__l,true)').map(x=>[x.no,x.size,x.n,x.same?x.units:null,x.pcs]);};
+  s.eq('all in a row as one: "each" only when they are really equal, else the pieces together',J(mix([[5019,'M',20],[5020,'M',17],[5021,'M',11],[5022,'L',15],[5023,'L',15],[5025,'L',9]])),J([['5019 to 5021','M',3,null,48],['5022 to 5023','L',2,15,30],[5025,'L',1,9,9]]));
+  s.eq('and no sum when the pieces of one are not recorded',J(mix([[1,'M',20],[2,'M',null]])),J([['1 to 2','M',2,null,null]]));
   s.eq('bundles without a number stay apart',rng([['No number','M',12],['No number','M',12]]).length,2);
 
   s.section('the real jsPDF with the real fonts: one page, margins, nothing on top of anything');
@@ -151,11 +163,12 @@ module.exports=async function(){
     window.open=u=>{if(u)return null;return {closed:false,location:null,document:{open(){},write(){},close(){}},close(){}};};})();`);
   const out=process.env.PO_F2_OUT||'',PHOTO=process.env.PO_F2_PHOTO?'data:image/jpeg;base64,'+fs.readFileSync(process.env.PO_F2_PHOTO).toString('base64'):'';
   const Z=['XS','S','M','L','XL','2XL'],SHARE=[1,2,3,3,2,1],two=[{kind:'printing',vendor:'Asghar Printing'},{kind:'embroidery',vendor:'Nisa Embroidery'}];
-  /* n bundles of 12 over the six sizes, the last one of each size with 7 */
-  const spread=(n,sizes)=>{const z=sizes||Z,sh=z.map((_,i)=>z.length===6?SHARE[i]:1),tot=sum(sh),c=sh.map(x=>Math.floor(n*x/tot));for(let i=0,j=n-sum(c);j>0;j--,i++)c[(i+2)%c.length]++;let no=5019;return z.flatMap((k,i)=>Array.from({length:c[i]},(_,j)=>({bundleNumber:no++,size:k,units:j===c[i]-1?7:12})));};
+  /* n bundles over the six sizes, each with the pieces somebody counted: 9 to 20, never by a rule. even: one count for all */
+  const HAND=[20,17,15,19,11,20,14,18,9,16,13,20,18,10,17,15,12,19];
+  const spread=(n,sizes,even)=>{const z=sizes||Z,sh=z.map((_,i)=>z.length===6?SHARE[i]:1),tot=sum(sh),c=sh.map(x=>Math.floor(n*x/tot));for(let i=0,j=n-sum(c);j>0;j--,i++)c[(i+2)%c.length]++;let no=5019;return z.flatMap((k,i)=>Array.from({length:c[i]},()=>({bundleNumber:no++,size:k,units:even||HAND[no*7%HAND.length]})));};
   const rolls=n=>Array.from({length:n},(_,i)=>({rollCode:'DBFLC240-01-R'+String(i+1).padStart(2,'0'),useWeight:Math.round((18+i*37%9*1.3)*10)/10,unit:'kg'}));
   const page=async(n,x,o)=>{
-    o=o||{};const b=spread(n,o.sizes),q={};b.forEach(v=>{q[v.size]=(q[v.size]||0)+v.units;});const t=sum(Object.values(q)),R=rolls(o.rolls||6),dye=!!(x&&x.work&&x.work.dye);
+    o=o||{};const b=spread(n,o.sizes,o.even),q={};b.forEach(v=>{q[v.size]=(q[v.size]||0)+v.units;});const t=sum(Object.values(q)),R=rolls(o.rolls||6),dye=!!(x&&x.work&&x.work.dye);
     const p=[FAB({fabricColor:x&&x.colour||'Deep Blue'}),gp('GP-411','Printing','Asghar Printing',t,{returnedQty:t}),gp('GP-412','Embroidery','Nisa Embroidery',t,{returnedQty:Math.floor(t/2)})].concat(dye?[gp('GP-413','Garment dye','Febknit',t)]:[]);
     return fin(Object.assign({jobs:two,fabric:'Fleece 240gsm',colour:'Deep Blue',sizes:q,qty:t,cutQty:q,avgPerUnit:'420g',totalWeight:Math.round(sum(R.map(y=>y.useWeight))*10)/10,fabricConsumed:null,notes:'Use the wide neck label.',cutEntry:Object.assign(PO366().cutEntry,{rolls:R})},x||{}),b,{passes:o.passes||p});};
   const draw=async(final,name)=>{
@@ -182,16 +195,26 @@ module.exports=async function(){
   const USUAL=await limit(),ROLLS20=await limit(null,{rolls:20}),WORST=await limit(Object.assign({},DYE,{jobs:two,notes:long,fabric2:{type:'Rib 1x1 240gsm',colour:'Navy'}}),{rolls:20});
   if(out)console.log('LIMITS',{USUAL,ROLLS20,WORST});
   s.eq('how many bundles get a ticket each: usual page, 20 rolls, 20 rolls with garment dye and a long note',J([USUAL,ROLLS20,WORST]),J([134,92,92]));
-  const cases=[['few-4',await page(4,{},{rolls:2,sizes:['S','M','L']})],['normal-25',await page(25)],['40-largest-order',await page(40)],['very-many-80',await page(80)],['limit-'+USUAL,await page(USUAL)],['past-limit-'+(USUAL+1),await page(USUAL+1),1],['300-bundles',await page(300),1],
+  const cases=[['few-4',await page(4,{},{rolls:2,sizes:['S','M','L']})],['normal-25',await page(25)],['40-largest-order',await page(40)],['very-many-80',await page(80)],['limit-'+USUAL,await page(USUAL)],['past-limit-'+(USUAL+1),await page(USUAL+1),1],['past-limit-even',await page(USUAL+1,null,{even:14}),1],
+    ['on-hold-urgent-sample',Object.assign(await page(25,{poType:'sample',priority:'urgent'}),{hold:true,notes:'On hold: waiting for trims'})],['pieces-not-recorded',await fin({colour:'Deep Blue'},BUNDLES366.map(b=>({poId:b.poId,bundleNumber:b.bundleNumber,size:b.size})),{passes:[FAB()]})],['300-bundles',await page(300),1],
     ['20-rolls-60',await page(60,null,{rolls:20})],['garment-dye-2-jobs',await page(25,Object.assign({},DYE,{jobs:two}))],['long-note-60',await page(60,{notes:long})],['one-size-130',await page(130,null,{sizes:['M'],rolls:3})],['one-size-20',await page(20,null,{sizes:['M'],rolls:3})],
     ['wrong-fabric-size-not-cut',await fin(Object.assign({},DYE,{priority:'urgent',poType:'sample',sizes:{S:30,M:20,L:45},qty:95,cutQty:{S:34,M:15}}),BUNDLES366.slice(0,3),{passes:[FAB({fabricType:'French Terry',fabricGsm:320})]})],
     ['no-outside-work',await fin({colour:'Deep Blue'},null,{passes:[FAB()]})],
     ['worst-'+WORST,await page(WORST,Object.assign({},DYE,{jobs:two,notes:long,priority:'urgent',fabric2:{type:'Rib 1x1 240gsm',colour:'Navy'},name:'OVERSIZED ACID WASH HEAVYWEIGHT GRAPHIC TEE | VINTAGE FADED BLACK | LIMITED WINTER DROP'}),{rolls:20})]];
-  for(const [name,final,ranges] of cases){const p=await draw(final,name);check(name,p,final);s.eq(name+(ranges?': bundles in a row are written as one':': a ticket for each bundle'),J([p.ranges,!!ranges||p.k.length===final.bundles.length]),J([!!ranges,true]));if(out)console.log(name,[...new Set(p.t.filter(x=>x.align==='center'&&final.bundles.some(z=>String(z.no)===x.t)).map(x=>x.size))].join(),p.k.length);}
+  /* what a range says is counted again from the bundles in it */
+  const truth=(p,final)=>p.t.map((x,i)=>{const m=/^(\d+) to (\d+)$/.exec(x.t);if(!m)return'';
+    const l=final.bundles.filter(b=>b.no>=+m[1]&&b.no<=+m[2]),even=l.every(b=>b.units===l[0].units),want=l.length+' bundles, '+(even?l[0].units+' each':sum(l.map(b=>b.units))+' pieces');
+    return new Set(l.map(b=>b.size)).size===1&&p.t.slice(i+1,i+4).some(y=>y.t.endsWith(want))?'':x.t+' is not '+want;}).filter(Boolean);
+  for(const [name,final,ranges] of cases){const p=await draw(final,name);check(name,p,final);if(ranges)s.eq(name+': every range says how many bundles and pieces are really in it',J(truth(p,final)),'[]');s.eq(name+(ranges?': bundles in a row are written as one':': a ticket for each bundle'),J([p.ranges,!!ranges||p.k.length===final.bundles.length]),J([!!ranges,true]));if(out)console.log(name,[...new Set(p.t.filter(x=>x.align==='center'&&final.bundles.some(z=>String(z.no)===x.t)).map(x=>x.size))].join(),p.k.length);}
+  const said=async n=>(await draw(cases.find(c=>c[0]===n)[1],'')).t.map(x=>x.t);
+  const EV=await said('past-limit-even'),UN=await said('past-limit-'+(USUAL+1)),HO=await said('on-hold-urgent-sample'),NR=await said('pieces-not-recorded');
+  s.ok('equal bundles in a row: "14 each"; uneven ones: their pieces together, never "each"',EV.some(x=>/bundles, 14 each$/.test(x))&&!UN.some(x=>/each$/.test(x))&&UN.some(x=>/\d+ bundles, \d+ pieces$/.test(x)),J(UN.slice(-40)));
+  s.ok('the band says the hold, the notes why',HO.includes('URGENT SAMPLE, ON HOLD')&&HO.some(x=>/On hold: waiting for trims/.test(x)),J(HO.slice(0,4)));
+  s.ok('pieces that are not recorded: the numbers alone',NR.includes('329')&&!NR.some(x=>/\bpcs\b|null|NaN/.test(x)),J(NR));
   // 200 bundles that can not be joined: still one page, and what is left out is counted
-  const odd=await page(200,null,{rolls:30});odd.bundles.forEach((b,i)=>{b.units=1+i%12;});const op=await draw(odd,'nothing-to-join');
-  const said=op.t.map(x=>/^and (\d+) more bundles are in the app$/.exec(x.t)).find(Boolean);
-  s.ok('200 bundles that can not be joined: one page, the rest is counted',op.pages===1&&said&&op.k.length+Number(said[1])===200,J([op.pages,op.k.length,said&&said[0]]));
+  const odd=await page(200,null,{rolls:30});odd.bundles.forEach(b=>{b.no=b.no*2-5000;});const op=await draw(odd,'nothing-to-join');
+  const rest=op.t.map(x=>/^and (\d+) more bundles are in the app$/.exec(x.t)).find(Boolean);
+  s.ok('200 bundles that can not be joined: one page, the rest is counted',op.pages===1&&rest&&op.k.length+Number(rest[1])===200,J([op.pages,op.k.length,rest&&rest[0]]));
   s.eq('thirty rolls: the ones left out are counted too',op.t.filter(x=>/^and \d+ more in the app$/.test(x.t)).length,1);
   // "Print all in one PDF" (window.printPapers) draws the same page: twice the same PO is two pages, word for word and ticket for ticket
   const n0=r.run('__rd.length');

@@ -124,7 +124,7 @@ async function povPrintAll(po,papers){
   const pass=p=>({type:'gate-pass',data:Object.assign({},p,{documentType:'Gate Pass',documentNumber:p.id,issuedBy:p.issuer||p.name||'',person:p.name,destination:p.dest,gpType:_gpPdfType(p),saleAccountLabel:'',urduLevel:'none'},gpxPdfExtras(p))});
   const made=await window.printPapers({filename:po.id+'-papers.pdf',items:async()=>{
     const rb=await poPrintReadBundles(po),l=papers.filter(y=>y.pass);unread=rb.ok?'':rb.error;
-    return[{type:'po',data:Object.assign(_poPdfData(po),{final:poPrintFinalNow(po,rb)})},...l.filter(y=>y.job).concat(l.filter(y=>!y.job)).map(y=>pass(y.pass))];
+    return[{type:'po',data:Object.assign(_poPdfData(po),{final:await poPrintFinalNow(po,rb)})},...l.filter(y=>y.job).concat(l.filter(y=>!y.job)).map(y=>pass(y.pass))];
   }});
   if(!made)return;
   if(unread)showToast('The bundles could not be read ('+unread+'), so the PO in this file has no bundle list.',true);
