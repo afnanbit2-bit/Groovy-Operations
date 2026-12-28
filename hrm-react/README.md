@@ -1,5 +1,8 @@
 # hrm-react: the HR portal rebuilt in React (foundation)
 
+> **Status (28 Dec 2026): all 37 portal views are rebuilt here, but the look still waits for Ammar's approval of the mockup sets, and nothing goes live before the January payroll gates.** This app is not deployed, has no deploy wiring, runs only on made-up fixtures and never talks to live Firebase. It reads and writes through the live portal's own Pinia stores (imported from `hrm-portal/`, never copied). Upstream branches that change the money screens are listed in `/mnt/project-files/hrm-react/BUILD-STATUS.md`. HRM code: Afnan to review.
+
+
 Sibling of `hrm-portal/` (live Vue portal, **not modified**) and `ui-kit/` (React kit, **not modified**). This folder is the base the screens will move onto,
 one at a time: shell, bridge, routes, one working demo screen (Holidays, read-only). Nothing is deployed from here; no deploy wiring exists.
 
