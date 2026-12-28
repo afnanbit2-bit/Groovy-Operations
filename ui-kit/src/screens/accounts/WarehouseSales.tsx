@@ -122,7 +122,7 @@ export default function WarehouseSales({ vm, actions }: { vm: WarehouseSalesVm; 
           <div className="flex flex-wrap items-center gap-2">
             {vm.canEntry ? <Button onClick={actions.newSale}><Plus /> Record a sale</Button> : null}
             <Select value={filter} onValueChange={v => { setFilter(v ?? 'all'); setShown(vm.pageSize) }}>
-              <SelectTrigger aria-label="Show" className="w-56"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Show" className="w-56"><SelectValue>{WHS_FILTERS.find(f => f[0] === filter)?.[1]}</SelectValue></SelectTrigger>
               <SelectContent>{WHS_FILTERS.map(f => <SelectItem key={f[0]} value={f[0]}>{f[1]}</SelectItem>)}</SelectContent>
             </Select>
             <div className="relative min-w-52 flex-1">
