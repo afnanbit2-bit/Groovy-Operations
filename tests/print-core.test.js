@@ -1,0 +1,334 @@
+/* The printing core (js/print-core.js). Sample rates are MADE UP (grid rubber tier 2 = 40, article ZZ001 = 48);
+   no real rate appears here. Hand-worked example from the design: sent S20 M40 L40 XL20, back S20 M38 L40 XL18,
+   good S20 M34 L36 XL16, rework M2 L2, rejected M2 L2 XL2, missing M2 XL2, rate 40 ->
+   expected 4800, billable 4240 (106 x 40), claims 4 rejects x 300 = 1200 and 4 missing x 300 = 1200 after the grace,
+   netIfAllAccepted (106+4) x 40 - 2400 = 2000. Then each rule is broken once in a copy of the source and a named
+   assertion must fail. Logic only: no Firestore, no screen. */
+'use strict';
+const fs=require('fs');
+const path=require('path');
+const vm=require('vm');
+const {loadApp,suite,ROOT}=require('./harness');
+const SRC=fs.readFileSync(path.join(ROOT,'js/print-core.js'),'utf8');
+const J=v=>JSON.stringify(v);
+
+function loadCore(src){
+  const ctx={console,Date,Math,JSON,Object,Array,String,Number,isFinite};
+  vm.createContext(ctx);
+  vm.runInContext(src.replace(/if\(typeof module[\s\S]*$/,''),ctx,{filename:'print-core.js'});
+  return {run:code=>vm.runInContext(code,ctx),call(fn,...a){ctx.__a=JSON.parse(J(a));const r=vm.runInContext(fn+'.apply(null,__a)',ctx);return r===undefined?null:JSON.parse(J(r));}};
+}
+
+const CARD={version:3,validFrom:'2026-01-01',addPlacement:10,minJob:500,
+  grid:{rubber:{1:30,2:40,3:55,4:70},puff:{1:45,2:60}},
+  articles:{ZZ001:{rate:48},ZZ002:{rate:52,validFrom:'2026-03-01',validTo:'2026-06-30'}}};
+const JOB={sent:{S:20,M:40,L:40,XL:20},back:{S:20,M:38,L:40,XL:18},good:{S:20,M:34,L:36,XL:16},
+  rework:{M:2,L:2},rejected:{M:2,L:2,XL:2}};
+const TERMS={rejectBasis:'garmentCost',graceDays:7,windowDays:7,reworkFree:true};
+const COSTS={garmentCostPerPiece:300};
+const SNAP={rate:40,source:'grid',version:3};
+const CHECK={lines:[
+  {size:'M',qty:2,result:'rejected',fault:'printer',reason:'Cracked print',photos:2},
+  {size:'L',qty:2,result:'rejected',fault:'printer',reason:'Cracked print',photos:2},
+  {size:'XL',qty:2,result:'rejected',fault:'us',reason:'Cutting flaw',photos:2},
+  {size:'M',qty:2,result:'rework',fault:'printer',reason:'Misaligned',photos:0},
+  {size:'L',qty:2,result:'rework',fault:'garment',reason:'Fabric',photos:0}]};
+
+// Guarded assertions, rerun on a mutated source by the revert section.
+function checks(c){
+  const f=c.call;
+  const L=f('pjcLedger',JOB);
+  const led=f('pjcLedger',Object.assign({},JOB,{reworkPassed:{M:2,L:2}}));
+  const rejCheck=f('pjcClaimsFromCheck',CHECK,TERMS,COSTS);
+  const miss=day=>f('pjcMissingClaim',L,TERMS,'2026-12-01',day,COSTS);
+  const bill=(claims,w)=>f('pjcBill',JOB,SNAP,claims,w);
+  const acc=[{id:'c1',kind:'reject',qty:4,amount:1200,status:'accepted'},{id:'c2',kind:'missing',qty:4,amount:1200,status:'disputed'}];
+  const b=bill(acc,0);
+  return{
+    'article rate wins over the grid':f('pjcRateFor',CARD,{article:'zz001',technique:'rubber',tier:2,placements:1},'2026-05-01').source==='article'
+      &&f('pjcRateFor',CARD,{article:'ZZ001',technique:'rubber',tier:2},'2026-05-01').rate===48,
+    'grid adds a placement charge':f('pjcRateFor',CARD,{technique:'rubber',tier:2,placements:3},'2026-05-01').rate===60,
+    'no rate is never 0':(r=>r.source==='none'&&r.rate===null&&r.reason.length>10)(f('pjcRateFor',CARD,{technique:'foil',tier:2},'2026-05-01')),
+    'article dated out falls back to the grid':f('pjcRateFor',CARD,{article:'ZZ002',technique:'rubber',tier:2},'2026-07-01').source==='grid',
+    'minimum job charge applies':f('pjcExpected',40,5,500)===500&&f('pjcExpected',40,120,500)===4800,
+    'balance and totals add up':L.totals.missing===4&&L.totals.balance===0&&L.sizes.M.missing===2,
+    'back over sent is refused':f('pjcLedger',{sent:{S:10},back:{S:11}}).ok===false,
+    'checked over back is refused':f('pjcLedger',{sent:{S:10},back:{S:5},good:{S:6}}).ok===false,
+    'open rework blocks closing':led.canCloseFinal===false&&L.sizes.M.state==='rework',
+    'missing blocks closing until closed short with a reason':
+      f('pjcLedger',{sent:{S:10},back:{S:8},good:{S:8}}).canCloseFinal===false
+      &&f('pjcLedger',{sent:{S:10},back:{S:8},good:{S:8},closedShort:{S:'lost in transit, accepted'}}).canCloseFinal===true
+      &&f('pjcLedger',{sent:{S:10},back:{S:8},good:{S:8},closedShort:{S:'  '}}).canCloseFinal===false,
+    'late only with nothing back and a date':f('pjcJobStatus',{sent:{S:5},expectedBack:'2026-12-01'},'2026-12-02')==='late'
+      &&f('pjcJobStatus',{sent:{S:5}},'2030-01-01')==='sent'
+      &&f('pjcJobStatus',{sent:{S:5},back:{S:2},expectedBack:'2026-12-01'},'2026-12-09')==='received',
+    'our faults and rework raise no claim':rejCheck.claims.length===1&&rejCheck.claims[0].qty===4&&rejCheck.claims[0].amount===1200,
+    'unknown cost leaves the amount pending':(r=>r.claims[0].amount===null&&r.claims[0].amountPending===true)(f('pjcClaimsFromCheck',CHECK,TERMS,null)),
+    'grace boundary day is still pending':miss('2026-12-08').pending===true&&miss('2026-12-08').graceEnds==='2026-12-08',
+    'the day after the grace raises the claim':miss('2026-12-03').pending===true&&miss('2026-12-09').pending===false&&miss('2026-12-09').claim.amount===1200,
+    'claim window is inclusive':f('pjcClaimWindowOpen','2026-12-01',TERMS,'2026-12-08')===true&&f('pjcClaimWindowOpen','2026-12-01',TERMS,'2026-12-09')===false,
+    'disputed claims are shown but not netted':b.netNow===4240-1200&&b.netIfAllAccepted===2000&&b.claimsNet===1200,
+    'a negative net is owed by the printer':f('pjcBill',{sent:{S:1},back:{S:1},good:{S:1}},SNAP,[{id:'x',amount:300,status:'accepted'}],0).owedByPrinter===true,
+    'no rate blocks the bill':f('pjcBill',JOB,{rate:null,source:'none'},[],0).blockers.some(x=>x.code==='rate_missing'),
+    'duplicate article codes are flagged':f('pjcRateCardIssues',{grid:{rubber:{1:5}},articles:{ZZ9:{rate:1},zz9:{rate:2}}}).some(x=>x.rule==='article.dup')
+  };
+}
+
+module.exports=async function(){
+  const s=suite('print-core');
+  const c=loadCore(SRC),f=c.call;
+  const frozen=J([CARD,JOB,TERMS,CHECK]);
+
+  s.section('1. pjcRateFor');
+  {
+    const r=f('pjcRateFor',CARD,{article:'ZZ001',technique:'rubber',tier:2,placements:2},'2026-05-01');
+    s.eq('article rate wins over the grid',r.rate,48);s.eq('source is article',r.source,'article');s.eq('version carried',r.version,3);
+    s.eq('article code is trimmed and case-folded',f('pjcRateFor',CARD,{article:' zz001 '},'2026-05-01').rate,48);
+    s.eq('grid fallback tier 2',f('pjcRateFor',CARD,{technique:'rubber',tier:2},'2026-05-01').rate,40);
+    s.eq('grid with 3 placements = 40 + 2 x 10',f('pjcRateFor',CARD,{technique:'rubber',tier:2,placements:3},'2026-05-01').rate,60);
+    s.ok('grid source says so on screen',/No article rate yet/.test(f('pjcRateFor',CARD,{technique:'rubber',tier:2},'2026-05-01').reason));
+    s.eq('technique is case-insensitive',f('pjcRateFor',CARD,{technique:'RUBBER',tier:1},'2026-05-01').rate,30);
+    s.eq('article not yet started falls back to grid',f('pjcRateFor',CARD,{article:'ZZ002',technique:'rubber',tier:2},'2026-02-01').source,'grid');
+    s.eq('article inside its dates',f('pjcRateFor',CARD,{article:'ZZ002'},'2026-06-30').rate,52);
+    s.eq('article validTo boundary day is out the day after',f('pjcRateFor',CARD,{article:'ZZ002'},'2026-07-01').source,'none');
+    s.eq('before the card starts: none',f('pjcRateFor',CARD,{article:'ZZ001'},'2025-12-31').source,'none');
+    for(const [label,q,d] of [
+      ['unknown article, no technique',{article:'QQ999'},'2026-05-01'],
+      ['unknown technique',{technique:'foil',tier:2},'2026-05-01'],
+      ['tier missing from that technique',{technique:'puff',tier:4},'2026-05-01'],
+      ['tier outside 1-4',{technique:'rubber',tier:5},'2026-05-01'],
+      ['placements 0',{technique:'rubber',tier:2,placements:0},'2026-05-01'],
+      ['placements 1.5',{technique:'rubber',tier:2,placements:1.5},'2026-05-01'],
+      ['bad day string',{article:'ZZ001'},'01-05-2026']]){
+      const r=f('pjcRateFor',CARD,q,d);
+      s.ok('no rate: '+label+' => source none, rate null (never 0)',r.source==='none'&&r.rate===null&&r.reason.length>5,J(r));
+    }
+    s.eq('no card at all',f('pjcRateFor',null,{article:'ZZ001'},'2026-05-01').source,'none');
+    s.eq('a zero article rate is not a rate',f('pjcRateFor',{articles:{A:{rate:0}}},{article:'A'},'2026-05-01').source,'none');
+    s.eq('a fractional article rate is not a rate',f('pjcRateFor',{articles:{A:{rate:4.5}}},{article:'A'},'2026-05-01').source,'none');
+    s.eq('no day given: dates are not applied',f('pjcRateFor',CARD,{article:'ZZ002'}).rate,52);
+  }
+
+  s.section('2. pjcExpected');
+  s.eq('rate x pieces',f('pjcExpected',40,120,500),4800);
+  s.eq('minimum job charge lifts a small job',f('pjcExpected',40,5,500),500);
+  s.eq('no minimum',f('pjcExpected',40,5),200);
+  s.eq('zero pieces cost nothing',f('pjcExpected',40,0,500),0);
+  s.eq('a missing rate gives null, not 0',f('pjcExpected',null,5,500),null);
+  s.eq('fractional pieces refused',f('pjcExpected',40,2.5,0),null);
+
+  s.section('3. pjcLedger (the design\'s worked example)');
+  {
+    const L=f('pjcLedger',JOB);
+    s.ok('ok',L.ok===true,J(L.errors));
+    s.eq('sent total',L.totals.sent,120);s.eq('back total',L.totals.back,116);s.eq('good total',L.totals.good,106);
+    s.eq('rework total',L.totals.rework,4);s.eq('rejected total',L.totals.rejected,6);s.eq('missing total',L.totals.missing,4);
+    s.eq('every size balance is 0 (nothing unaccounted)',L.totals.balance,0);
+    s.eq('S closed',L.sizes.S.state,'closed');
+    s.eq('M has rework open',L.sizes.M.state,'rework');
+    s.eq('XL has pieces missing',L.sizes.XL.state,'missing');
+    s.eq('XL missing = sent - back',L.sizes.XL.missing,2);
+    s.eq('cannot close final yet',L.canCloseFinal,false);
+    const done=f('pjcLedger',Object.assign({},JOB,{reworkPassed:{M:2,L:2},closedShort:{M:'printer admitted the loss',XL:'printer admitted the loss'}}));
+    s.eq('rework passed + shorts closed with reasons => can close',done.canCloseFinal,true);
+    s.eq('rework still open until passed',f('pjcLedger',Object.assign({},JOB,{closedShort:{M:'r',XL:'r'}})).canCloseFinal,false);
+    s.eq('unchecked pieces keep the size open',f('pjcLedger',{sent:{S:10},back:{S:10},good:{S:6}}).sizes.S.state,'unchecked');
+    s.eq('unchecked balance is shown',f('pjcLedger',{sent:{S:10},back:{S:10},good:{S:6}}).sizes.S.balance,4);
+    s.eq('nothing sent is not closable',f('pjcLedger',{}).canCloseFinal,false);
+    const refuse=(label,job)=>{const r=f('pjcLedger',job);s.ok('refused: '+label,r.ok===false&&r.errors.length>0&&r.sizes===undefined,J(r.errors));};
+    refuse('negative count',{sent:{S:10},good:{S:-1}});
+    refuse('fractional count',{sent:{S:10},back:{S:2.5}});
+    refuse('text count',{sent:{S:'10'}});
+    refuse('back more than sent',{sent:{S:10},back:{S:11}});
+    refuse('back with a size never sent',{sent:{S:10},back:{M:1}});
+    refuse('checked more than back',{sent:{S:10},back:{S:5},good:{S:4},rejected:{S:2}});
+    refuse('rework passed more than rework',{sent:{S:10},back:{S:10},good:{S:8},rework:{S:2},reworkPassed:{S:3}});
+    refuse('a map that is not a map',{sent:5});
+    s.eq('no job',f('pjcLedger',null).ok,false);
+  }
+
+  s.section('4. pjcJobStatus');
+  {
+    const st=(j,d)=>f('pjcJobStatus',j,d);
+    s.eq('sent',st({sent:{S:5},expectedBack:'2026-12-10'},'2026-12-05'),'sent');
+    s.eq('expected day itself is not late',st({sent:{S:5},expectedBack:'2026-12-10'},'2026-12-10'),'sent');
+    s.eq('late the day after',st({sent:{S:5},expectedBack:'2026-12-10'},'2026-12-11'),'late');
+    s.eq('no date: never late',st({sent:{S:5}},'2099-01-01'),'sent');
+    s.eq('some back, past date: received, not late',st({sent:{S:5},back:{S:2},expectedBack:'2026-12-10'},'2026-12-20'),'received');
+    s.eq('checked, nothing else to do, but a rejected piece closes it',st({sent:{S:5},back:{S:5},good:{S:3},rejected:{S:2}},'2026-12-20'),'closed');
+    s.eq('checked but a piece is missing (open) is checked',st({sent:{S:5},back:{S:4},good:{S:4}},'2026-12-20'),'checked');
+    s.eq('rework',st(JOB,'2026-12-20'),'rework');
+    s.eq('closed',st({sent:{S:5},back:{S:5},good:{S:5}},'2026-12-20'),'closed');
+    s.eq('partly checked is still received',st({sent:{S:5},back:{S:5},good:{S:2}},'2026-12-20'),'received');
+    s.eq('an unreadable ledger has no status',st({sent:{S:5},back:{S:9}},'2026-12-20'),null);
+  }
+
+  s.section('5. pjcClaimsFromCheck');
+  {
+    const r=f('pjcClaimsFromCheck',CHECK,TERMS,COSTS);
+    s.eq('one claim for the one printer reason',r.claims.length,1);
+    s.eq('4 rejects',r.claims[0].qty,4);s.eq('at garment cost 300 = 1200',r.claims[0].amount,1200);
+    s.eq('by size',J(r.claims[0].sizes),J({M:2,L:2}));
+    s.eq('photos present: no needsPhotos',r.claims[0].needsPhotos,false);
+    s.eq('amount known: not pending',r.claims[0].amountPending,false);
+    const np=f('pjcClaimsFromCheck',CHECK,TERMS,null);
+    s.ok('non-owner (cost null): amount null and pending',np.claims[0].amount===null&&np.claims[0].amountPending===true);
+    s.eq('non-owner still sees qty',np.claims[0].qty,4);
+    s.eq('cost unknown {} also pending',f('pjcClaimsFromCheck',CHECK,TERMS,{}).claims[0].amountPending,true);
+    const ph=f('pjcClaimsFromCheck',{lines:[{size:'M',qty:3,result:'rejected',fault:'printer',reason:'Smudge',photos:1}]},TERMS,COSTS);
+    s.eq('3 rejects with 1 photo need photos',ph.claims[0].needsPhotos,true);
+    const two=f('pjcClaimsFromCheck',{lines:[
+      {size:'M',qty:1,result:'rejected',fault:'printer',reason:'Smudge',photos:1},
+      {size:'L',qty:2,result:'rejected',fault:'printer',reason:'Peeling',photos:2},
+      {size:'S',qty:1,result:'rejected',fault:'printer',reason:'Smudge',photos:1}]},TERMS,COSTS);
+    s.eq('grouped by reason',two.claims.length,2);s.eq('Smudge group qty',two.claims[0].qty,2);
+    s.eq('only us / garment / rework: no claims',f('pjcClaimsFromCheck',{lines:[
+      {size:'M',qty:2,result:'rejected',fault:'us',reason:'x',photos:2},
+      {size:'M',qty:2,result:'rejected',fault:'garment',reason:'x',photos:2},
+      {size:'M',qty:2,result:'rework',fault:'printer',reason:'x',photos:0}]},TERMS,COSTS).claims.length,0);
+    s.ok('other basis than garment cost: pending, not guessed',f('pjcClaimsFromCheck',CHECK,{rejectBasis:'rate'},COSTS).claims[0].amountPending===true);
+    const bad=f('pjcClaimsFromCheck',{lines:[{size:'M',qty:0,result:'rejected',fault:'printer',reason:'x'},
+      {size:'M',qty:1,result:'rejected',fault:'printer',reason:''},{size:'M',qty:1,result:'maybe',fault:'printer',reason:'x'},
+      {size:'M',qty:1,result:'rejected',fault:'nobody',reason:'x'}]},TERMS,COSTS);
+    s.ok('bad lines are reported, none become claims',bad.errors.length===4&&bad.claims.length===0,J(bad.errors));
+    s.ok('no lines',f('pjcClaimsFromCheck',{},TERMS,COSTS).errors.length===1);
+  }
+
+  s.section('6. pjcMissingClaim and 7. pjcClaimWindowOpen');
+  {
+    const L=f('pjcLedger',JOB),L0=f('pjcLedger',{sent:{S:5},back:{S:5},good:{S:5}});
+    const m=d=>f('pjcMissingClaim',L,TERMS,'2026-12-01',d,COSTS);
+    const early=m('2026-12-03');
+    s.ok('during the grace: pending, with the date',early.pending===true&&early.graceEnds==='2026-12-08'&&early.qty===4&&early.claim===null,J(early));
+    s.eq('the grace end day itself: still pending',m('2026-12-08').pending,true);
+    const late=m('2026-12-09');
+    s.ok('the day after: claim of 4 x 300',late.pending===false&&late.claim.qty===4&&late.claim.amount===1200,J(late));
+    s.eq('by size',J(late.claim.sizes),J({M:2,XL:2}));
+    s.ok('non-owner: claim without an amount',(r=>r.claim.amount===null&&r.claim.amountPending===true&&r.claim.qty===4)(f('pjcMissingClaim',L,TERMS,'2026-12-01','2026-12-20',null)));
+    s.ok('nothing missing: no claim',(r=>r.pending===false&&r.claim===null)(f('pjcMissingClaim',L0,TERMS,'2026-12-01','2026-12-20',COSTS)));
+    s.ok('grace 0: claim the next day',f('pjcMissingClaim',L,{graceDays:0,rejectBasis:'garmentCost'},'2026-12-01','2026-12-02',COSTS).pending===false);
+    s.ok('grace crosses a month end',f('pjcMissingClaim',L,TERMS,'2026-12-28','2026-12-30',COSTS).graceEnds==='2027-01-04');
+    s.ok('bad inputs report errors',f('pjcMissingClaim',L,TERMS,'soon','2026-12-02',COSTS).errors.length===1&&f('pjcMissingClaim',{ok:false},TERMS,'2026-12-01','2026-12-02',COSTS).errors.length===1);
+    s.ok('no grace in the terms is an error, not a free claim',f('pjcMissingClaim',L,{},'2026-12-01','2026-12-30',COSTS).claim===null);
+    const w=d=>f('pjcClaimWindowOpen','2026-12-01',TERMS,d);
+    s.ok('window open on the received day',w('2026-12-01')===true);
+    s.ok('window open on day 7',w('2026-12-08')===true);
+    s.ok('window shut on day 8',w('2026-12-09')===false);
+    s.ok('window never open on bad input',f('pjcClaimWindowOpen',null,TERMS,'2026-12-02')===false&&f('pjcClaimWindowOpen','2026-12-01',{},'2026-12-02')===false);
+  }
+
+  s.section('8. pjcBill (worked example)');
+  {
+    const exp=f('pjcExpected',40,120,500);
+    s.eq('expected 4800',exp,4800);
+    const none=f('pjcBill',JOB,SNAP,[],0);
+    s.eq('billable now = 106 good x 40',none.netNow,4240);s.eq('gross',none.gross,4240);
+    s.ok('rework shown as pending until passed',none.lines.some(l=>l.kind==='rework_pending'&&l.qty===4&&l.pending===true&&l.amount===160));
+    s.eq('with no claims: 110 x 40 if rework passes',none.netIfAllAccepted,4400);
+    const claims=[{id:'c1',kind:'reject',reason:'Cracked print',qty:4,amount:1200,status:'raised'},{id:'c2',kind:'missing',reason:'Missing pieces',qty:4,amount:1200,status:'sent'}];
+    const b=f('pjcBill',JOB,SNAP,claims,0);
+    s.eq('open claims are not netted now',b.netNow,4240);s.eq('netIfAllAccepted = 4400 - 2400',b.netIfAllAccepted,2000);
+    s.ok('claims appear as negatives, pending',b.lines.filter(l=>l.kind==='claim').every(l=>l.amount===-1200&&l.pending===true));
+    const mix=f('pjcBill',JOB,SNAP,[{id:'c1',amount:1200,status:'accepted'},{id:'c2',amount:1200,status:'disputed'}],0);
+    s.eq('accepted netted, disputed shown not netted',mix.netNow,3040);s.eq('claimsNet',mix.claimsNet,1200);s.eq('if all accepted',mix.netIfAllAccepted,2000);
+    s.eq('settled counts as netted',f('pjcBill',JOB,SNAP,[{amount:1200,status:'settled'}],0).netNow,3040);
+    s.eq('withdrawn claims disappear',f('pjcBill',JOB,SNAP,[{amount:1200,status:'withdrawn'}],0).netIfAllAccepted,4400);
+    s.eq('SLA withhold is deducted',f('pjcBill',JOB,SNAP,[],100).netNow,4140);
+    s.eq('withhold in the all-accepted figure too',f('pjcBill',JOB,SNAP,[],100).netIfAllAccepted,4300);
+    const codes=b.blockers.map(x=>x.code).sort();
+    s.eq('blockers: sizes open, rework open, claims unanswered',J(codes),J(['claims_unanswered','rework_open','sizes_open']));
+    s.ok('blocker names the open sizes',b.blockers.find(x=>x.code==='sizes_open').sizes.join()==='M,L,XL');
+    const clean=f('pjcBill',{sent:{S:10},back:{S:10},good:{S:10}},SNAP,[],0);
+    s.ok('clean closed job has no blockers and bills 400',clean.blockers.length===0&&clean.netNow===400);
+    const owed=f('pjcBill',{sent:{S:1},back:{S:1},good:{S:1}},SNAP,[{id:'x',amount:300,status:'accepted'}],0);
+    s.ok('negative net allowed and flagged owed by printer',owed.netNow===-260&&owed.owedByPrinter===true);
+    s.ok('positive net not flagged',none.owedByPrinter===false);
+    const nr=f('pjcBill',JOB,{rate:null,source:'none'},[],0);
+    s.ok('rate not on card blocks, nothing priced as 0',nr.blockers.some(x=>x.code==='rate_missing')&&nr.netNow===null&&nr.gross===null);
+    s.ok('a claim with no amount blocks',f('pjcBill',JOB,SNAP,[{id:'c',amount:null,status:'accepted'}],0).blockers.some(x=>x.code==='claim_amount_pending'));
+    s.ok('bad withhold refused',f('pjcBill',JOB,SNAP,[],-5).errors.length===1&&f('pjcBill',JOB,SNAP,[],2.5).errors.length===1);
+    s.ok('fractional claim amount refused',f('pjcBill',JOB,SNAP,[{amount:1.5,status:'accepted'}],0).errors.length===1);
+    s.ok('unreadable ledger refused',f('pjcBill',{sent:{S:1},back:{S:2}},SNAP,[],0).errors.length>0);
+  }
+
+  s.section('9. pjcRateCardIssues');
+  {
+    const iss=card=>f('pjcRateCardIssues',card).map(x=>x.rule);
+    s.eq('the sample card is clean',J(iss(CARD)),'[]');
+    s.ok('negative rate',iss({grid:{rubber:{2:-1}}}).indexOf('grid.rate')>=0);
+    s.ok('fractional rate',iss({grid:{rubber:{2:4.5}}}).indexOf('grid.rate')>=0);
+    s.ok('tier 5',iss({grid:{rubber:{5:10}}}).indexOf('grid.tier')>=0);
+    s.ok('tier 0',iss({grid:{rubber:{0:10}}}).indexOf('grid.tier')>=0);
+    s.ok('technique without tiers',iss({grid:{rubber:{}}}).indexOf('grid.technique')>=0);
+    s.ok('unnamed technique',iss({grid:{' ':{1:5}}}).indexOf('grid.technique')>=0);
+    s.ok('article negative rate',iss({articles:{A:{rate:-3}}}).indexOf('article.rate')>=0);
+    s.ok('duplicate article codes (case and spaces)',iss({articles:{'ab1':{rate:1},' AB1':{rate:2}}}).indexOf('article.dup')>=0);
+    s.ok('validTo before validFrom',iss({articles:{A:{rate:1,validFrom:'2026-05-02',validTo:'2026-05-01'}}}).indexOf('article.range')>=0);
+    s.ok('validTo equal to validFrom is fine',iss({articles:{A:{rate:1,validFrom:'2026-05-01',validTo:'2026-05-01'}}}).length===0);
+    s.ok('impossible date',iss({articles:{A:{rate:1,validFrom:'2026-02-30'}}}).indexOf('article.from')>=0);
+    s.ok('bad addPlacement and minJob',iss({addPlacement:-1,minJob:2.5}).length===2);
+    s.ok('no card',iss(null).indexOf('card.missing')>=0);
+  }
+
+  s.section('purity: inputs are never mutated');
+  s.eq('card, job, terms and check unchanged after every call above',J([CARD,JOB,TERMS,CHECK]),frozen);
+  {
+    const jobCopy=J(JOB),cardCopy=J(CARD);
+    f('pjcLedger',JOB);f('pjcBill',JOB,SNAP,[{amount:1,status:'accepted'}],0);f('pjcRateFor',CARD,{article:'ZZ001'},'2026-05-01');f('pjcRateCardIssues',CARD);
+    s.ok('still equal',J(JOB)===jobCopy&&J(CARD)===cardCopy);
+  }
+
+  s.section('deliberate reverts: each rule, broken once, fails by name');
+  {
+    const base=checks(c);
+    for(const k of Object.keys(base))s.ok('baseline holds: '+k,base[k]===true);
+    const REVERTS=[
+      ['grid beats article','article rate wins over the grid',"if(code&&_pjcObj(card.articles)){","if(false&&code&&_pjcObj(card.articles)){"],
+      ['placement charge dropped','grid adds a placement charge',"base+add*(place-1)","base"],
+      ['no rate defaults to 0','no rate is never 0',"const none=function(reason){return{rate:null,","const none=function(reason){return{rate:0,"],
+      ['article dates ignored','article dated out falls back to the grid',"if(early||late)articleNote=","if(false)articleNote="],
+      ['minimum job charge dropped','minimum job charge applies',"return Math.max(rate*pieces,m);","return rate*pieces;"],
+      ['missing not derived from sent - back','balance and totals add up',"const missing=Math.max(sent-back,0);","const missing=0;"],
+      ['back over sent allowed','back over sent is refused',"if(back>sent)errors.push","if(false)errors.push"],
+      ['checked over back allowed','checked over back is refused',"if(checked>back)errors.push","if(false)errors.push"],
+      ['open rework does not block','open rework blocks closing',"else if(reworkOpen>0)state='rework';","else if(false)state='rework';"],
+      ['short closes without a reason','missing blocks closing until closed short with a reason',"typeof reason==='string'&&reason.trim().length>0","!!reason"],
+      ['late without a date','late only with nothing back and a date',"if(_pjcDayOk(job.expectedBack)&&_pjcDayOk(today)&&today>job.expectedBack)return'late';","if(today>job.expectedBack)return'late';",
+        "if(t.back>0)return'received';","if(false)return'received';"],
+      ['our fault raises a claim','our faults and rework raise no claim',"l.result==='rework'||l.fault!=='printer'","l.result==='rework'"],
+      ['unknown cost priced as 0','unknown cost leaves the amount pending',"amount:known?g.qty*cost:null","amount:g.qty*(cost||0)"],
+      ['grace off by one (claim on the boundary)','grace boundary day is still pending',"if(today<=graceEnds)return{pending:true","if(today<graceEnds)return{pending:true"],
+      ['grace skipped','the day after the grace raises the claim',"if(today<=graceEnds)return{pending:true","if(false)return{pending:true"],
+      ['claim window exclusive','claim window is inclusive',"return today<=_pjcDayAdd(receivedAt,terms.windowDays);","return today<_pjcDayAdd(receivedAt,terms.windowDays);"],
+      ['disputed claims netted','disputed claims are shown but not netted',"const counts=PJC_NETTED.indexOf(c.status)>=0;","const counts=true;"],
+      ['negative net not flagged','a negative net is owed by the printer',"owedByPrinter:netNow!==null&&netNow<0","owedByPrinter:false"],
+      ['missing rate priced as 0','no rate blocks the bill',"if(rate===null)blockers.push","if(false)blockers.push"],
+      ['duplicate codes not flagged','duplicate article codes are flagged',"if(dup[c])add('article.dup'","if(false)add('article.dup'"]
+    ];
+    for(const r of REVERTS){
+      let src=SRC,landed=true;
+      for(let i=2;i<r.length;i+=2){if(src.indexOf(r[i])<0)landed=false;src=src.split(r[i]).join(r[i+1]);}
+      if(!landed){s.ok('revert "'+r[0]+'" landed in the source',false);continue;}
+      let ck;try{ck=checks(loadCore(src));}catch(e){ck={};}
+      s.ok('revert "'+r[0]+'" fails "'+r[1]+'"',ck[r[1]]!==true);
+    }
+  }
+
+  s.section('wiring');
+  {
+    const IX=fs.readFileSync(path.join(ROOT,'index.html'),'utf8'),SW=fs.readFileSync(path.join(ROOT,'sw.js'),'utf8');
+    s.ok('index.html loads js/print-core.js once',IX.split('/js/print-core.js?v=').length===2);
+    s.ok('it loads after the other core files (ma-core, por-core)',IX.indexOf('/js/print-core.js?v=')>IX.indexOf('/js/ma-core.js?v=')&&IX.indexOf('/js/print-core.js?v=')>IX.indexOf('/js/por-core.js?v='));
+    s.ok('sw.js precaches js/print-core.js once',SW.split("'/js/print-core.js'").length===2);
+    const names=[];SRC.replace(/^(?:const|let|var|function)\s+([A-Za-z_$][\w$]*)/gm,(x,n)=>names.push(n));
+    s.ok('every top-level name is pjc/_pjc/PJC_ prefixed ('+names.length+')',names.length>10&&names.every(n=>/^(pjc|_pjc|PJC_|_PJC_)/.test(n)),J(names.filter(n=>!/^(pjc|_pjc|PJC_|_PJC_)/.test(n))));
+    const others=fs.readdirSync(path.join(ROOT,'js')).filter(f=>f.endsWith('.js')&&f!=='print-core.js').map(f=>fs.readFileSync(path.join(ROOT,'js',f),'utf8')).join('\n');
+    const clash=names.filter(n=>new RegExp('^(?:const|let|var|function)\\s+'+n.replace(/\$/g,'\\$')+'\\b','m').test(others));
+    s.ok('no other js file declares the same top-level names',clash.length===0,J(clash));
+    s.ok('pure: no document, window, db, Date.now, new Date() or session',!/\bdocument\.|\bwindow\.|\bdb\b|Date\.now\(|new Date\(\)|\bsession\b/.test(SRC.replace(/\/\*[\s\S]*?\*\//g,'').replace(/\/\/[^\n]*/g,'')));
+    s.ok('no real rate list is referenced',SRC.indexOf('PRINTING_'+'RATE_MASTER')<0);
+    const L=loadApp({files:['js/print-core.js']});
+    s.ok('loads in the app sandbox',L.run('typeof pjcBill')==='function');
+  }
+  return s;
+};
