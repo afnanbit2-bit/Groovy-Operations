@@ -239,8 +239,8 @@ function prsDraw(){
   if(m2){if(more&&_prsMore===po){m2.replaceWith(more);_porDetailRepaint();}else{_prsMore=po;poMoreAfter(po);}}   // what other modules put there stays, until the PO itself changes
   const n=id&&document.getElementById(id);if(n){n.focus({preventScroll:true});if(at&&n.setSelectionRange)n.setSelectionRange(at[0],at[1]);}
 }
-// js/pos.js renderDetailPage: the PO screen, where it is already (also inside Production Ops), else in the page.
-function prsShow(fb){prsPick(fb);if(_prsRoot())prsDraw();else document.getElementById('main-content').innerHTML=prsHTML();}
+// js/pos.js renderDetailPage: the PO screen, where it is already (also inside Production Ops), else in the page. Whoever calls it changed the PO, perhaps in place (a note added), so More is drawn fresh.
+function prsShow(fb){prsPick(fb);_prsMore=null;if(_prsRoot())prsDraw();else document.getElementById('main-content').innerHTML=prsHTML();}
 
 /* ── going from screen to screen ── */
 const _prsDepth=()=>{const d=v=>v==='floor'?0:1;return _prs.view==='po'?1+d(_prs.from):d(_prs.view);};

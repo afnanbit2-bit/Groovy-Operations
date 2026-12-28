@@ -104,6 +104,10 @@ module.exports=async function(){
     s.ok('an old PO that was moved: its old stages are closed away and mark no "now"',!!det&&!/ cur"|>now</i.test(det)&&!/Old stage list/.test(h)&&/Old stage list/.test(h0));
     s.ok('the last word can be taken back later too, only by those who say it',/id="por-u-PO-075"[^>]*>Undo: Stitching, told by Ammar</.test(h)&&!/id="por-u-/.test(h0)&&!/id="por-u-/.test(H(moved,{uid:'u2',name:'U',u:'uzaib',role:'manager',canPO:true})));
   }
+  {
+    const b=boot({pos:[legacy(75)]});b.run('prsDraw=()=>{globalThis.__kept=_prsMore;};_prsMore=allPOs[0];_prs.view="po";prsShow("PO-075")');
+    s.ok('a PO changed in place by another screen (a note, a print): More is drawn fresh, not kept',b.run('__kept===null'));
+  }
   s.section('who sees what');
   {
     const A=(u,r)=>boot({pos:LIVE,session:{u:u,role:r,name:u}});

@@ -1626,12 +1626,13 @@
 - Mustafa's bills need the rules patch (`acctOutNew`, `acctOutOwn`): the live text of 28 Dec (md5 86e04865) has none of it, so on the real database his save is refused with a plain message. The test copy does not enforce rules.
 - Emulator poflow on the live text: 158 pass, 1 "fails" (it looks for `pofEntryKeys` by name; the live text has short names since 28 Dec). `rules-emulator-acct-outside.js` needs the patched text and was not run in this join.
 
-# Bundles are decided at the cutting table (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v565)
+# Bundles are decided at the cutting table (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v571)
 - Decision (Afnan): the app never decides or suggests how many pieces go in a bundle. No bundle size, no Split button, no example number. Do not bring one back.
 - js/po-entry.js: one box for each size (`_poeSplitBox`), "20 20 15"; Enter = next bundle, then next size (`_poeEnter`); "Remove last"; running total beside it. `poeBundles`, `_poeSplitSize`, `_poeDoSplit` deleted.
 - Saved as before: `cutEntry.split` {size:[pieces]}, `bundles/*.units`. No new field, no rules change.
 - js/print-engine.js `_poBundleRanges(list, any)`: "14 each" only when really equal, else "34 bundles, 528 pieces". Pieces that are not recorded (`units` null) are left out, never made up.
 - js/po-print.js `poPrintReadMark`: one read of `po_marks/<PO>` at print time; the final sheet shows the more urgent of PO and mark, and "ON HOLD" with the reason in Notes.
+- Joined: main 0fe778c3 and bx5iv3 5ee804d5 (More of a PO is drawn fresh, `prsShow`; tests/e2e/po-new.e2e.js opens More first).
 - Limits with uneven bundles: 134 usual page, 92 with 20 rolls (same as before).
 ## Open
 - The draft sheet (js/po-new.js `ponSheet`) still prints the priority of the PO, not a mark set later.
