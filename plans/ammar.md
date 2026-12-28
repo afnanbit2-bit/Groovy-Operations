@@ -14,7 +14,7 @@ Kept up to date by Ammar's Claude. Marks: **Decided** (by whom, when), **Positio
 - **New-look screens (Built, not live).** React, TypeScript, Tailwind and stock shadcn on a Studio colour set, built on a separate branch with made-up data. Built so far: Profile, Activity, Users, Monitor, Order Lookup, Store room reads, Fabric reads, Production Ops reads. Flags are off. The kit source lives in a separate private repository.
 - **Rules diet (Built, live).** The database rules were made smaller with identical behaviour. A second step is a draft pull request.
 - **QC rights (Built on a branch, not live).** The new QC head gets the same rights as the existing QC floor. Nothing in Afnan's QC design changes.
-- **January payroll second check (Built on a branch, not live).** A slip needs a check by Afnan or Ammar, not the person who approved it, before it can be marked paid.
+- **January payroll second check (Built on a branch, not live).** Afnan checks a slip (Ammar is the backup); this is the normal route, not a lock, because Mustafa can mark a slip paid as well (Ammar, 28 Dec). The branch as built still blocks Mark paid until checked; it changes before the pull request opens (Proposed).
 - **Both-owner approval for hiring (Built on a branch, not live).**
 - **Hub (Built on a branch, not live).** Office team chat and a Today page, on made-up data.
 - **Role dashboard (Built on a branch, not live).** Each role sees its own view; built, waiting for Afnan's review because it touches HRM code.
