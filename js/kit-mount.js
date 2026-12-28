@@ -14,6 +14,9 @@
    cache /kit/ (like /hrm/): offline, the kit does not load and the old screen shows. Roll back, no deploy: set settings/kit_pilot {off:true} (owners, Firebase Console) = every
    kit screen draws the old screen on its next mount; or localStorage grvy_kit_off='1' on one device. Roll back with a deploy: empty the lists.
 
+   Before a screen opens (listed people only): at sign-in (the page looks every 500 ms) the one-document off-switch is read, so a screen opened in the first seconds finds the answer;
+   and a page that is about to read the data of a kit screen calls kitPrepare(), so the manifest and the script load and run while the data is on its way.
+
    Early boot (listed people only, a few seconds after sign-in; kitWarm / kitBoot below): the two hashed files are fetched into the browser cache, then the
    off-switch is read, and ONLY if it says "on" the stylesheet and script are added to the page (nothing is mounted or drawn) and the kit draws one made-up
    screen off the page (GRVYKit.warm) so the real first draw is not the first run of that code. The switch answer is re-read every 15 s while the page is
@@ -24,7 +27,7 @@
    <html data-theme> and follows it while mounted. One React root per host; no state is shared between screens. */
 
 const KIT_PILOT_USERS = [];   // sign-in names for EVERY kit screen. Empty = off for everyone. Keep it empty for a one-screen pilot: use KIT_PILOT_SCREENS.
-/* One screen at a time: key = a screen name or 'Screen:view' (e.g. 'ProdOps:overview'), value = the sign-in names it is on for. Empty = off for everyone.
+/* One screen at a time: key = a screen name or 'Screen:view' (e.g. 'Courier:analytics'), value = the sign-in names it is on for. Empty = off for everyone.
    Only a call site that passes its key to kitEnabled(key) consults this map; a call site that passes nothing sees KIT_PILOT_USERS only. */
 const KIT_PILOT_SCREENS = {};
 const KIT_LOAD_MS = 11000;      // how long the script may keep loading in the background (a retry is allowed after that)
@@ -38,9 +41,14 @@ const KIT_STATS_KEY = 'grvy_kit_stats';   // localStorage: counters kept on THIS
 
 const kitSess = () => { try { return typeof session !== 'undefined' && session ? session : null; } catch (e) { return null; } };
 function kitDeviceOff() { try { return typeof localStorage !== 'undefined' && localStorage.getItem(KIT_OFF_KEY) === '1'; } catch (e) { return false; } }
+/* The QA look-only login (claude@groovy.op, qaCanLook() in js/shared.js, the branch claude/qa-look-everywhere) sees every kit screen, for ITSELF only. Absent function = false,
+   so until qaCanLook exists this changes nothing. It is only a "who": the device switch and settings/kit_pilot {off:true} still win (kitDeviceOff here, the remote read in kitMount),
+   the fallback to today's screen is unchanged, and every kit button calls today's own function, whose guards (and the QA write guard + the rules) refuse a save. */
+function kitQa() { try { return typeof qaCanLook === 'function' && qaCanLook() === true; } catch (e) { return false; } }
 function kitEnabled(key) {
   const s = kitSess();
   if (!(s && s.u) || kitDeviceOff()) return false;
+  if (kitQa()) return true;
   if (KIT_PILOT_USERS.indexOf(s.u) > -1) return true;
   if (!key) return false;
   const base = String(key).split(':')[0];
@@ -70,8 +78,17 @@ function kitStats() { try { return JSON.parse(localStorage.getItem(KIT_STATS_KEY
    next mount. Only a signed-in user already on a pilot list reaches this read (kitMount asks only when kitEnabled() was true). If the answer cannot be read
    in KIT_SWITCH_MS (offline, denied, slow) the old screen is drawn: unknown means off. Answers: false = on, true = switched off, 'unknown'. */
 let _kitSwitch = null;   // { at, off } the last answer
+let _kitSwitchFlight = null;   // the read in flight, so kitPrepare and the mount that follows it share ONE read
 function kitSwitchOff(force) {
   if (!force && _kitSwitch && Date.now() - _kitSwitch.at < KIT_SWITCH_TTL) return Promise.resolve(_kitSwitch.off);
+  if (!force && _kitSwitchFlight) return _kitSwitchFlight;
+  const p = _kitSwitchRead(force);
+  _kitSwitchFlight = p;
+  const done = () => { if (_kitSwitchFlight === p) _kitSwitchFlight = null; };
+  p.then(done, done);
+  return p;
+}
+function _kitSwitchRead(force) {
   if (typeof getDoc !== 'function' || typeof doc !== 'function' || typeof db === 'undefined') return Promise.resolve('unknown');
   const read = Promise.resolve().then(() => getDoc(doc(db, 'settings', 'kit_pilot'))).then(snap => {
     const d = snap && snap.exists && snap.exists() ? snap.data() : null;
@@ -141,6 +158,25 @@ function kitLoad(gate, manifest) {   // gate (optional): a promise the script an
   return p;
 }
 
+function _kitGate() {
+  return kitSwitchOff().then(off => {
+    if (off === true) throw new Error('switched off');
+    if (off) throw new Error('off-switch unreadable');
+  });
+}
+/* kitPrepare(screenKey): a page calls this the moment it starts reading the data a kit screen will show, so the off-switch read, the manifest and the script
+   (cached or not) travel and run WHILE the data is on its way, instead of after it. Same gate as a mount (a switched-off kit is never added to the page);
+   nothing is mounted or drawn, nothing is written, and a person the flag is not on costs one kitEnabled() check. It never throws and never rejects; if it
+   fails, the mount that follows does everything again exactly as before. */
+function kitPrepare(screenKey) {
+  try {
+    if (!kitEnabled(screenKey) || _kitLoading) return;
+    const gate = _kitGate();
+    gate.catch(() => {});
+    kitLoad(gate).catch(() => {});
+  } catch (e) { /* preparing never breaks a screen */ }
+}
+
 function kitMount(hostEl, screenName, props, fallback, screenKey) {
   let used = false;
   const fall = why => {
@@ -164,10 +200,7 @@ function kitMount(hostEl, screenName, props, fallback, screenKey) {
   }, KIT_FALLBACK_MS);
   // The off-switch and the manifest are asked at the same time (one round trip, not two); the script and stylesheet are added only once the
   // switch has answered "on", so a switched-off kit is never downloaded and never runs.
-  const gate = kitSwitchOff().then(off => {
-    if (off === true) throw new Error('switched off');
-    if (off) throw new Error('off-switch unreadable');
-  });
+  const gate = _kitGate();
   return Promise.all([gate, kitLoad(gate)]).then(r => r[1]).then(kit => {
     clearTimeout(slowTimer);
     if (gaveUp) { kitCount('late', { lastLateMs: Date.now() - t0 }); return false; }   // too late: today's screen stays, nothing is replaced
@@ -206,7 +239,7 @@ let _kitWarmed = false;
 function kitListed() {
   const s = kitSess();
   if (!(s && s.u) || kitDeviceOff()) return false;
-  return KIT_PILOT_USERS.indexOf(s.u) > -1 || Object.keys(KIT_PILOT_SCREENS).some(k => Array.isArray(KIT_PILOT_SCREENS[k]) && KIT_PILOT_SCREENS[k].indexOf(s.u) > -1);
+  return kitQa() || KIT_PILOT_USERS.indexOf(s.u) > -1 || Object.keys(KIT_PILOT_SCREENS).some(k => Array.isArray(KIT_PILOT_SCREENS[k]) && KIT_PILOT_SCREENS[k].indexOf(s.u) > -1);
 }
 function kitWarm() {
   if (_kitWarmed || !kitListed()) return Promise.resolve(false);
@@ -221,6 +254,8 @@ function kitWarm() {
    re-read every KIT_REFRESH_MS while the page is visible, so it is never older than KIT_SWITCH_TTL when a screen asks and a mount does not wait for the network;
    switching off still reaches a screen within about 20 s plus the next navigation. If anything fails, nothing changes: the screen loads the kit as before. */
 const KIT_REFRESH_MS = 15000;
+const KIT_SESSION_POLL_MS = 500;   // how often the page looks for a sign-in (a clock check, nothing is fetched)
+const KIT_SESSION_POLLS = 160;     // x 500 ms = 80 s, as before
 let _kitRefresh = null;
 function kitKeepFresh() {
   if (_kitRefresh || typeof setInterval !== 'function') return;
@@ -246,8 +281,14 @@ function kitBoot(m) {
 if ((KIT_PILOT_USERS.length || Object.keys(KIT_PILOT_SCREENS).length) && typeof setInterval === 'function') {
   let _kitWarmTries = 0;
   const _kitWarmTimer = setInterval(() => {
-    if (kitSess() || ++_kitWarmTries > 40) { clearInterval(_kitWarmTimer); if (kitSess()) setTimeout(kitWarm, 3000); }
-  }, 2000);
+    if (kitSess() || ++_kitWarmTries > KIT_SESSION_POLLS) {
+      clearInterval(_kitWarmTimer);
+      if (kitSess()) {
+        if (kitListed()) kitSwitchOff().catch(() => {});   // listed people only: the one-document switch read starts at sign-in, so a screen opened in the first seconds finds the answer
+        setTimeout(kitWarm, 3000);
+      }
+    }
+  }, KIT_SESSION_POLL_MS);
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { kitWarm, KIT_PILOT_USERS, KIT_PILOT_SCREENS, kitStats, kitSwitchOff, kitEnabled, kitManifestOk, kitMount, kitUnmount, kitLoad };
+if (typeof module !== 'undefined' && module.exports) module.exports = { kitPrepare, kitWarm, KIT_PILOT_USERS, KIT_PILOT_SCREENS, kitStats, kitSwitchOff, kitEnabled, kitManifestOk, kitMount, kitUnmount, kitLoad };

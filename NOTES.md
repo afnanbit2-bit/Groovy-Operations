@@ -1327,7 +1327,7 @@
 # UI kit pilot rehearsal (27 Dec 2026, branch claude/kit-foundations-k7q2)
 
 ## Goal
-- One view-only kit screen live for afnan, ammar, mustafa for 48 h. Recommended: Production Ops Overview (`ProdOps:overview`). Plan: project library notes/pilot-release-plan.md.
+- One view-only kit screen live for afnan, ammar, mustafa for 48 h. Now: Courier Analytics (`Courier:analytics`); Production Ops Overview (`ProdOps:overview`) is gone, Afnan removed it from Production Ops on 28 Dec. Plan: project library notes/pilot-release-plan.md.
 
 ## Decisions
 - Flag is per screen: `KIT_PILOT_SCREENS` in js/kit-mount.js, key `Screen` or `Screen:view`, only read when a call site passes its key (today only ph-mod-classic.js). `KIT_PILOT_USERS` (all screens) stays empty.
@@ -1358,6 +1358,14 @@
 - Fast mounts: the timer is cleared on success and on any failure; verified nothing happens at the 3 s mark.
 - Tests: tests/kit-mount.test.js section 3d (hung, slow-arrives-after-3s, fast, fails fast, left the page); rehearsal func.js 3.4 (hung, <= 3.6 s), 3.7 (slow, 0 DOM mutations after the late kit), 3.8 (fast unchanged), perf5.js (time-to-fallback on Fast 3G / Slow 4G). sw v548, kit-mount ?v=...kit6.
 
+
+## Update 28 Dec (pilot screen is now Courier Analytics, branch claude/kit-foundations-k7q2)
+- Decision (Afnan): Production Ops Overview, PO Queue, Today's Cutting, Calendar leave Production Ops, so `ProdOps:overview` is dropped. Replacement `Courier:analytics` (call site js/fulfillment.js passes 'Courier:'+tab). Runner-up `Courier:log`. Ammar approved a 48 h view-only pilot for ammar, afnan, mustafa; the code list stays `{}`, `KIT_PILOT_USERS` stays `[]`.
+- Release line (text only, not in the code): `const KIT_PILOT_SCREENS = {'Courier:analytics': ['afnan', 'ammar', 'mustafa']};`
+- Files: ui-kit/src/screens/courier-warm.ts (new, warm-up draws a made-up Analytics tab), courier/register.ts (warm entry), prodops-warm.ts and its registry entry deleted (no dead code), tests/kit-mount.test.js (keys), ui-kit/README.md, plans/ammar.md. sw.js v553 (past main v548 and branch v551; the rehearsal ran on the v552 build, merged main only changed other files).
+- Rehearsal and speed: project notes pilot-rehearsal-results.md, speed-round-4-courier.md. Hand-off links verified: Export Excel = fulfillExport, Record Day = _fulfillKitHandOff('entry'), Log Edit = fulfillEditDate.
+- Gotcha: tests/kit-bugs.test.js pins js/shared.js to commit cc9c459e; main's PO changes to shared.js make that one assertion fail (before this change too).
+- The kit ProdOps screen and its tests (tests/kit-prodops.test.js, dev/emulator/prodops-screen.js) are still in the kit; whether to remove them with the Overview is Ammar's call.
 ## PO Registry as a tracking hub (27 Dec 2026, branch claude/project-thread-bx5iv3, sw v562; the three screens of 28 Dec are NOT pushed, PR 239 not merged. CI compares with the last push: bump on every push that changes a served file)
 ### Goal
 - See in 5 seconds: how many POs are in the chain, in which mile, how many are stuck; find any PO by a part of its name.

@@ -430,6 +430,8 @@ function _fulfillMarkNav(){
 
 // ── Data loading ──
 async function loadFulfillmentData(){
+  // New look: while the reports are being read, the kit's off-switch, manifest and script are fetched and run too (kitPrepare), so the screen does not wait for them after the data
+  try{if(typeof kitPrepare==='function'&&typeof currentPage!=='undefined'&&currentPage==='fulfillment'&&_fulfillSection==='reporting'&&['analytics','entry','log'].includes(_fulfillTab)&&_fulfillKitOn(_fulfillTab))kitPrepare('Courier:'+_fulfillTab);}catch(e){}
   const settingsP=_fulfillLoadSettings(); // never rejects
   try{
     const q=query(collection(db,'fulfillment_reports'),orderBy('date','desc'),limit(400));

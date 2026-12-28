@@ -7,7 +7,6 @@
 'use strict';
 const path = require('path');
 const fs = require('fs');
-const cp = require('child_process');
 const { pathToFileURL } = require('url');
 const { loadApp, suite } = require('./harness');
 const ROOT = path.join(__dirname, '..');
@@ -97,7 +96,31 @@ module.exports = async function () {
   { const w = world({});
     const same = () => w.app.run('renderBugTrackerPage()') === w.app.run('_bugOldRenderPage()');
     s.ok('no kitEnabled at all: the wrapper returns today\'s html', same());
-    s.ok('the original function is unchanged in js/shared.js (git diff vs the kit branch base is empty)', cp.execSync('git diff --stat cc9c459e -- js/shared.js', { cwd: ROOT }).toString().trim() === '');
+    { // the kit relies on today's renderBugTrackerPage staying as it is (the wrapper in js/activity.js falls back to it and section 2 compares against it): test what it DOES, loading js/shared.js alone
+      const sh = (sess, rows) => { const a = loadApp({ files: ['js/shared.js'], currentPage: 'bug-tracker', session: sess, globals: { localStorage: LS, showToast() {}, _hrmTimeAgo: () => '' } }); a.run('session=' + J(sess)); a.run('allBugs=' + J(rows || bugs()) + ';bugsLoaded=true;_bugTab="bugs"'); return a; };
+      const page = (a, f, so, tab) => { a.run('_bugFilter=' + J(f || 'all') + ';_bugSort=' + J(so || 'severity') + ';_bugTab=' + J(tab || 'bugs')); return a.run('renderBugTrackerPage()'); };
+      const ids = h => rx(/id="bug-card-([^"]*)"/g, h);
+      const tiles = h => rx(/font-size:25px;font-weight:700[^>]*>(\d+)<\/div>/g, h).join();
+      const row = (id, status, severity, reportedAt, extra) => Object.assign({ _id: id, title: id, status, severity, reportedAt, reportedBy: 'abbas', upvotes: [], comments: [] }, extra || {});
+      const mini2 = [row('o1', 'open', 'critical', 3), row('i1', 'investigating', 'high', 2, { upvotes: ['a', 'b', 'c'] }), row('f1', 'fixed', 'critical', 5, { resolvedAt: NOW - D }), row('f2', 'fixed', 'low', 4, { resolvedAt: NOW - 9 * D }), row('w1', 'wont-fix', 'high', 1), row('d1', 'duplicate', 'medium', 6, { upvotes: ['a'] }), row('m1', 'open', 'medium', 7, { reportedBy: 'other' })];
+      const own = sh(OWNER, mini2);
+      s.eq('shared.js alone: five tiles = critical, high (open + investigating only), open, fixed in the last 7 days, total', tiles(page(own)), '1,1,3,1,7');
+      s.eq('shared.js alone: severity sort = critical, high, medium, low, newest first inside a rank', ids(page(own, 'all', 'severity')).join(), 'f1,o1,i1,w1,m1,d1,f2');
+      s.eq('shared.js alone: newest / oldest / most reported', [ids(page(own, 'all', 'newest')).join(), ids(page(own, 'all', 'oldest')).join(), ids(page(own, 'all', 'upvotes'))[0] + ids(page(own, 'all', 'upvotes'))[1]].join('|'), 'm1,d1,f1,f2,o1,i1,w1|w1,i1,o1,f2,f1,d1,m1|i1d1');
+      s.eq('shared.js alone: filters open / critical / high / investigating / fixed', ['open', 'critical', 'high', 'investigating', 'fixed'].map(f => ids(page(own, f, 'newest')).join('+')).join('|'), 'm1+o1+i1|f1+o1|i1+w1|i1|f1+f2');
+      s.ok('shared.js alone: a filter with no match says so', /No bugs match this filter/.test(page(sh(OWNER, [row('x', 'open', 'low', 1)]), 'critical')));
+      s.ok('shared.js alone: an empty list says so, with all five tiles at 0', tiles(page(sh(OWNER, []))) === '0,0,0,0,0' && /No bugs match this filter/.test(page(sh(OWNER, []))));
+      s.eq('shared.js alone: export count = filtered bugs minus fixed / wont-fix / duplicate; the export button only for an owner', [rx(/id="export-count-badge"[^>]*>(\d+)</g, page(own, 'all')).join(), rx(/id="export-count-badge"[^>]*>(\d+)</g, page(own, 'critical')).join(), rx(/id="export-count-badge"[^>]*>(\d+)</g, page(own, 'fixed')).join()].join('|'), '3|1|0');
+      const wk = sh({ uid: 'u2', u: 'abbas', name: 'Abbas', role: 'worker' }, mini2);
+      const wh = page(wk);
+      s.eq('shared.js alone: a worker sees only their own bugs, in the tiles and the list, with no export button and no tabs', tiles(wh) + '|' + ids(wh).length + '|' + /export-count-badge/.test(wh) + '|' + /bugSetTab/.test(wh), '1,1,2,1,6|6|false|false');
+      s.eq('shared.js alone: other roles are refused', ['store', 'qc', undefined].map(r => /Restricted/.test(page(sh({ uid: 'u3', u: 'x', name: 'X', role: r }, mini2)))).join(), 'true,true,true');
+      s.ok('shared.js alone: a manager is treated like an owner (all bugs, export button)', ids(page(sh({ uid: 'u4', u: 'mgr', name: 'M', role: 'manager' }, mini2))).length === 7 && /export-count-badge/.test(page(sh({ uid: 'u4', u: 'mgr', name: 'M', role: 'manager' }, mini2))));
+      const sessH = page(own, 'all', 'severity', 'sessions');
+      s.ok('shared.js alone: the Fix sessions tab keeps the header and tiles but no bug list or filter bar', tiles(sessH) === '1,1,3,1,7' && !/bug-card-/.test(sessH) && !/bug-sort/.test(sessH) && /Bug Tracker/.test(sessH));
+      s.ok('shared.js alone: the page keeps the five filter chips, the sort select and the window.bug* handlers the kit calls', ['all', 'open', 'critical', 'high', 'investigating', 'fixed'].every(f => page(own).includes("window.bugSetFilter('" + f + "')")) && /id="bug-sort"/.test(page(own)) && /window\.bugSetSort/.test(page(own)) && /window\.exportBugsForFix/.test(page(own)) && /window\.openBugReportModal/.test(page(own)));
+      s.ok('shared.js alone: text from a bug is escaped in the card', !/<b>x<\/b>/.test(page(sh(OWNER, bugs()), 'all', 'newest')));
+    }
     const k = world({ kit: true, kitKey: 'Other' });
     s.ok('kit on for another screen only: today\'s page', k.app.run('renderBugTrackerPage()') === k.app.run('_bugOldRenderPage()'));
     const t = world({ kit: true }); t.app.run('_bugTab="sessions"');
@@ -147,7 +170,7 @@ module.exports = async function () {
     const a = fs.readFileSync(path.join(ROOT, 'js/activity.js'), 'utf8');
     s.ok('the loader\'s query is today\'s: orderBy reportedAt desc on bug_reports', (a.match(/collection\(db,'bug_reports'\),orderBy\('reportedAt','desc'\)/g) || []).length === 1);
     s.ok('the kit file writes nothing (no setDoc / updateDoc in the new block)', !/setDoc|addDoc|updateDoc|deleteDoc/.test(a.slice(a.indexOf('Bug Tracker, new look'))));
-    const e = fs.readFileSync(path.join(ROOT, 'ui-kit/src/entry.tsx'), 'utf8');
-    s.ok('BugTracker is registered in the kit entry', /BugTracker/.test(e)); }
+    const e = require('fs').readdirSync(path.join(ROOT, 'ui-kit/src/screens')).map(d => { try { return fs.readFileSync(path.join(ROOT, 'ui-kit/src/screens', d, 'register.ts'), 'utf8'); } catch (e) { return ''; } }).join('\n');
+    s.ok('BugTracker is registered in a kit group (screens/*/register.ts)', /BugTracker/.test(e)); }
   return s;
 };

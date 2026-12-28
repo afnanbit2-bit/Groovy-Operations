@@ -183,7 +183,7 @@ module.exports = async function () {
     s.ok('the logic touches no DOM, no Firebase', !/document\.|window\.|firebase|setDoc|addDoc|updateDoc|deleteDoc/.test(lg));
     const a = fs.readFileSync(path.join(ROOT, 'js/activity.js'), 'utf8');
     s.ok('the query is unchanged: orderBy ts desc, limit _MONITOR_FETCH_LIMIT', /collection\(db,'activity'\),orderBy\('ts','desc'\),limit\(_MONITOR_FETCH_LIMIT\)/.test(a));
-    const e = fs.readFileSync(path.join(ROOT, 'ui-kit/src/entry.tsx'), 'utf8');
-    s.ok('Monitor is registered in the kit entry', /Monitor/.test(e)); }
+    const e = require('fs').readdirSync(path.join(ROOT, 'ui-kit/src/screens')).map(d => { try { return fs.readFileSync(path.join(ROOT, 'ui-kit/src/screens', d, 'register.ts'), 'utf8'); } catch (e) { return ''; } }).join('\n');
+    s.ok('Monitor is registered in a kit group (screens/*/register.ts)', /Monitor/.test(e)); }
   return s;
 };
