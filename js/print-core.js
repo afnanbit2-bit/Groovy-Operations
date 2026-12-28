@@ -34,7 +34,7 @@ function _pjcDayAdd(s,n){
 }
 
 /* ── 1. The rate for one print on one day ───────────────────────────────── */
-function pjcRateFor(card,q,day){
+function _pjcRateForRaw(card,q,day){
   const none=function(reason){return{rate:null,source:'none',version:(card&&card.version!==undefined)?card.version:null,reason:reason};};
   if(!_pjcObj(card))return none('No rate card for this printer.');
   if(!_pjcObj(q))return none('Say which article, technique and tier to price.');
@@ -69,6 +69,39 @@ function pjcRateFor(card,q,day){
   if(!_pjcMoney(add))return none(articleNote+'The extra-placement charge on the card is not a whole rupee amount.');
   return{rate:base+add*(place-1),source:'grid',version:ver,
     reason:articleNote+'Grid rate: '+q.technique+' tier '+tier+(place>1?' plus '+(place-1)+' extra placement'+(place>2?'s':''):'')+'. No article rate yet.'};
+}
+
+/* ── 1b. The price cap (card.priceCap, card.capExceptions) ───────────────────
+   A cap is a whole-rupee ceiling per piece. Grid and add-on rates above it are clamped (capped:true). An article's own
+   rate above it is clamped too and flagged overCapArticle:true, unless the code is in card.capExceptions and the rate
+   came from that article's entry (source 'article'): then it stands and carries capException:true. A per-job minimum
+   (minJob) is not a rate and is never capped. No cap on the card = results unchanged. */
+function _pjcCapOf(card){return _pjcObj(card)&&_pjcInt(card.priceCap)&&card.priceCap>0?card.priceCap:null;}
+function _pjcHasException(card,code){
+  if(!code||!_pjcObj(card)||!_pjcObj(card.capExceptions))return false;
+  return Object.keys(card.capExceptions).some(function(k){return _pjcCode(k)===code&&card.capExceptions[k]===true;});
+}
+function _pjcApplyCap(card,q,res){
+  const cap=_pjcCapOf(card);
+  if(cap===null||!res||!_pjcInt(res.rate)||res.rate<=cap)return res;
+  const out=Object.assign({},res);
+  if(res.source==='article'&&_pjcHasException(card,_pjcCode(_pjcObj(q)?q.article:''))){out.capException=true;return out;}
+  out.rate=cap;out.capped=true;
+  if(res.source==='article'){
+    out.overCapArticle=true;
+    out.reason=res.reason+' Over the price cap of Rs '+cap+' with no exception, so the rate is capped at Rs '+cap+'.';
+  }else out.reason=res.reason+' Capped at the price cap of Rs '+cap+'.';
+  return out;
+}
+function pjcRateFor(card,q,day){return _pjcApplyCap(card,q,_pjcRateForRaw(card,q,day));}
+function pjcRateForGarment(card,q,day){return _pjcApplyCap(card,q,_pjcRateForGarmentRaw(card,q,day));}
+
+/* The whole rupees to store on a job as its rate snapshot. Refuses (null) a missing rate or source 'none'.
+   Pass the card's cap as the second argument to also refuse a rate over it that carries no exception. */
+function pjcSnapshotRate(rateResult,priceCap){
+  if(!_pjcObj(rateResult)||rateResult.source==='none'||!_pjcInt(rateResult.rate)||rateResult.rate<=0)return null;
+  if(_pjcInt(priceCap)&&priceCap>0&&rateResult.rate>priceCap&&rateResult.capException!==true)return null;
+  return rateResult.rate;
 }
 
 /* ── 2. What we expect to pay ───────────────────────────────────────────── */
@@ -292,6 +325,13 @@ function pjcRateCardIssues(card){
       if(!_pjcMoney(row[k]))add('grid.rate','grid.'+t+'.'+k,'Rate for '+t+' tier '+k+' must be whole rupees, 0 or more.');
     });
   });
+  if(card.priceCap!==undefined&&card.priceCap!==null&&!(_pjcInt(card.priceCap)&&card.priceCap>0))add('card.priceCap','priceCap','priceCap must be a whole rupee amount above 0.');
+  const cap=_pjcCapOf(card);
+  const capWalk=function(node,p){
+    if(_pjcInt(node)){if(node>cap)add('grid.overCap',p,'Grid rate '+node+' at '+p+' is over the price cap of Rs '+cap+'.');return;}
+    if(_pjcObj(node))Object.keys(node).forEach(function(k){capWalk(node[k],p+'.'+k);});
+  };
+  if(cap!==null&&_pjcObj(card.grid))capWalk(card.grid,'grid');
   const dup={};
   if(card.articles!==undefined&&card.articles!==null&&!_pjcObj(card.articles))add('articles.shape','articles','Articles are a code with a rate.');
   if(_pjcObj(card.articles))Object.keys(card.articles).forEach(function(k){
@@ -301,9 +341,19 @@ function pjcRateCardIssues(card){
     else dup[c]=k;
     if(!_pjcObj(a)){add('article.shape','articles.'+k,'Article '+c+' has no rate entry.');return;}
     if(!_pjcMoney(a.rate))add('article.rate','articles.'+k,'Rate for '+c+' must be whole rupees, 0 or more.');
+    if(cap!==null&&_pjcMoney(a.rate)&&a.rate>cap&&!_pjcHasException(card,c))add('article.overCap','articles.'+k,'Article '+c+' rate '+a.rate+' is over the price cap of Rs '+cap+' and has no exception.');
     if(a.validFrom!==undefined&&a.validFrom!==null&&!_pjcDayOk(a.validFrom))add('article.from','articles.'+k,'Article '+c+' starts on a real day.');
     if(a.validTo!==undefined&&a.validTo!==null&&!_pjcDayOk(a.validTo))add('article.to','articles.'+k,'Article '+c+' ends on a real day.');
     if(_pjcDayOk(a.validFrom)&&_pjcDayOk(a.validTo)&&a.validTo<a.validFrom)add('article.range','articles.'+k,'Article '+c+' ends before it starts.');
+  });
+  if(card.capExceptions!==undefined&&card.capExceptions!==null&&!_pjcObj(card.capExceptions))add('capExceptions.shape','capExceptions','capExceptions is a code set to true.');
+  if(_pjcObj(card.capExceptions))Object.keys(card.capExceptions).forEach(function(k){
+    if(card.capExceptions[k]!==true)return;
+    const c=_pjcCode(k);
+    const ak=_pjcObj(card.articles)?Object.keys(card.articles).filter(function(x){return _pjcCode(x)===c;}):[];
+    const a=ak.length?card.articles[ak[0]]:null;
+    if(!_pjcObj(a)||!_pjcMoney(a.rate)||a.rate<=0)add('capException.stale','capExceptions.'+k,'Exception for '+c+' has no article rate, so it does nothing.');
+    else if(cap===null||a.rate<=cap)add('capException.stale','capExceptions.'+k,'Exception for '+c+' is not needed: its rate is within the cap.');
   });
   return out;
 }
@@ -312,12 +362,12 @@ function pjcRateCardIssues(card){
    Grid shape here: card.grid[technique][garment] = {1:n,2:n,3:n,4:n}, optional card.grid[technique].default (same shape).
    q.garment picks the row (case-insensitive). card.garmentAdd = {hoodie:15} adds once per piece for a non-rubber technique.
    Article rate still wins (same rules as pjcRateFor). No garment row and no default: source 'none', never 0. */
-function pjcRateForGarment(card,q,day){
+function _pjcRateForGarmentRaw(card,q,day){
   const none=function(reason){return{rate:null,source:'none',version:(_pjcObj(card)&&card.version!==undefined)?card.version:null,reason:reason};};
   if(!_pjcObj(card))return none('No rate card for this printer.');
   if(!_pjcObj(q))return none('Say which article, technique, garment and tier to price.');
   const noGrid=Object.assign({},card);delete noGrid.grid;
-  const art=pjcRateFor(noGrid,q,day);
+  const art=_pjcRateForRaw(noGrid,q,day);
   if(art.source==='article')return art;
   if(/^(The day must|The rate card starts)/.test(art.reason))return art;
   const note=(/^(Article .*?\. )No /.exec(art.reason)||['',''])[1];
@@ -394,5 +444,5 @@ function pjcMarginCheck(rate,cost,minMarginPct){
   return{ok:true,margin:_pjcR1(margin),marginPct:_pjcR1(pct),status:status,reason:reason};
 }
 
-if(typeof module!=='undefined'&&module.exports)module.exports={pjcRateFor,pjcRateForGarment,pjcCostPerPiece,pjcMarginCheck,pjcMissingCostInputs,pjcExpected,pjcLedger,pjcJobStatus,pjcClaimsFromCheck,pjcMissingClaim,
+if(typeof module!=='undefined'&&module.exports)module.exports={pjcRateFor,pjcRateForGarment,pjcSnapshotRate,pjcCostPerPiece,pjcMarginCheck,pjcMissingCostInputs,pjcExpected,pjcLedger,pjcJobStatus,pjcClaimsFromCheck,pjcMissingClaim,
   pjcClaimWindowOpen,pjcBill,pjcRateCardIssues,PJC_TIERS,PJC_STATES,PJC_STATUSES,PJC_NETTED};

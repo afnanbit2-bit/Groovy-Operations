@@ -46,6 +46,10 @@ const CHECK={lines:[
   {size:'XL',qty:2,result:'rejected',fault:'us',reason:'Cutting flaw',photos:2},
   {size:'M',qty:2,result:'rework',fault:'printer',reason:'Misaligned',photos:0},
   {size:'L',qty:2,result:'rework',fault:'garment',reason:'Fabric',photos:0}]};
+// Price cap: all MADE UP (cap 125; two exception codes at 150, one article at 150 without an exception).
+const PCARD={version:7,priceCap:125,addPlacement:10,garmentAdd:{hoodie:15},
+  grid:{rubber:{1:30,2:120,3:130},puff:{default:{1:115,2:100}}},
+  articles:{ZZ901:{rate:150},ZZ902:{rate:150},ZZ903:{rate:150},ZZ904:{rate:90}},capExceptions:{ZZ901:true,' zz902 ':true}};
 
 // Guarded assertions, rerun on a mutated source by the revert section.
 function checks(c){
@@ -100,6 +104,17 @@ function checks(c){
     'hoodie add-on on non-rubber only':f('pjcRateForGarment',GCARD,{technique:'puff',garment:'hoodie',tier:1},'2026-05-01').rate===65
       &&f('pjcRateForGarment',GCARD,{technique:'rubber',garment:'hoodie',tier:1},'2026-05-01').rate===34,
     'no garment row and no default is none':(r=>r.source==='none'&&r.rate===null)(f('pjcRateForGarment',GCARD,{technique:'foil',garment:'hoodie',tier:1},'2026-05-01')),
+    'grid above the cap is clamped':(r=>r.rate===125&&r.capped===true&&r.source==='grid'&&/cap/i.test(r.reason))(f('pjcRateFor',PCARD,{technique:'rubber',tier:3},'2026-05-01')),
+    'add-on pushing over the cap is clamped':(r=>r.rate===125&&r.capped===true)(f('pjcRateForGarment',PCARD,{technique:'puff',garment:'hoodie',tier:1},'2026-05-01')),
+    'exception honoured for the exact article':(r=>r.rate===150&&r.source==='article'&&!r.capped)(f('pjcRateFor',PCARD,{article:' zz901 '},'2026-05-01'))
+      &&f('pjcRateForGarment',PCARD,{article:'ZZ902'},'2026-05-01').rate===150&&f('pjcRateFor',PCARD,{article:'ZZ903'},'2026-05-01').rate===125,
+    'exception ignored for a grid result':f('pjcRateFor',PCARD,{article:'ZZ901',technique:'rubber',tier:3,placements:1},'2026-05-01').rate===150
+      &&f('pjcRateFor',{priceCap:125,grid:{rubber:{3:130}},articles:{ZZ901:{rate:90}},capExceptions:{ZZ901:true}},{article:'ZZ901',technique:'rubber',tier:3},'2026-05-01').rate===90
+      &&f('pjcRateFor',{priceCap:125,grid:{rubber:{3:130}},capExceptions:{ZZ901:true}},{article:'ZZ901',technique:'rubber',tier:3},'2026-05-01').rate===125,
+    'article over the cap without exception is clamped and flagged':(r=>r.rate===125&&r.capped===true&&r.overCapArticle===true&&r.source==='article')(f('pjcRateFor',PCARD,{article:'ZZ903'},'2026-05-01')),
+    'snapshot refuses no rate':f('pjcSnapshotRate',{rate:null,source:'none'})===null&&f('pjcSnapshotRate',{rate:40,source:'none'})===null&&f('pjcSnapshotRate',null)===null,
+    'snapshot never exceeds the cap':f('pjcSnapshotRate',f('pjcRateFor',PCARD,{article:'ZZ903'},'2026-05-01'),125)===125&&f('pjcSnapshotRate',{rate:150,source:'article'},125)===null,
+    'a stale cap exception is flagged':(i=>i.filter(x=>x.rule==='capException.stale').length===2)(f('pjcRateCardIssues',{priceCap:125,articles:{ZZ904:{rate:90},ZZ901:{rate:150}},capExceptions:{ZZ904:true,ZZ901:true,ZZ999:true}})),
     'duplicate article codes are flagged':f('pjcRateCardIssues',{grid:{rubber:{1:5}},articles:{ZZ9:{rate:1},zz9:{rate:2}}}).some(x=>x.rule==='article.dup')
   };
 }
@@ -448,6 +463,77 @@ module.exports=async function(){
     s.eq('zero ink price is not missing',f('pjcMissingCostInputs',Object.assign({},CIN,{inkRsPerGram:0})).length,0);
   }
 
+  s.section('14. price cap');
+  {
+    const R=(q,d)=>f('pjcRateFor',PCARD,q,d||'2026-05-01'),G=(q)=>f('pjcRateForGarment',PCARD,q,'2026-05-01');
+    const g=R({technique:'rubber',tier:3});
+    s.eq('grid 130 over cap 125 is clamped to 125',g.rate,125);
+    s.ok('clamped grid result carries capped:true, a reason, no overCapArticle',g.capped===true&&/125/.test(g.reason)&&g.overCapArticle===undefined&&g.source==='grid');
+    s.eq('grid within the cap is untouched',R({technique:'rubber',tier:2}).rate,120);
+    s.ok('within-cap result has no capped flag',R({technique:'rubber',tier:2}).capped===undefined);
+    s.eq('placement charge pushing 120+10 over the cap is clamped',R({technique:'rubber',tier:2,placements:2}).rate,125);
+    s.eq('garment add-on 115+15 over the cap is clamped',G({technique:'puff',garment:'hoodie',tier:1}).rate,125);
+    s.ok('garment clamp carries capped:true',G({technique:'puff',garment:'hoodie',tier:1}).capped===true);
+    s.eq('garment add-on within the cap stands (100+15)',G({technique:'puff',garment:'hoodie',tier:2}).rate,115);
+    s.eq('exception article ZZ901 stays at 150 (trimmed, any case)',R({article:' zz901 '}).rate,150);
+    s.eq('exception ZZ902 (key with spaces/lower case) stays at 150',R({article:'ZZ902'}).rate,150);
+    s.ok('exception result is not flagged capped',R({article:'ZZ901'}).capped===undefined&&R({article:'ZZ901'}).capException===true);
+    s.eq('garment function honours the exception too',G({article:'ZZ901',technique:'puff',garment:'hoodie',tier:1}).rate,150);
+    const o=R({article:'ZZ903'});
+    s.ok('article 150 without exception: clamped to 125, capped and overCapArticle',o.rate===125&&o.capped===true&&o.overCapArticle===true&&o.source==='article');
+    s.ok('garment function flags the same',(r=>r.rate===125&&r.overCapArticle===true)(G({article:'ZZ903'})));
+    s.eq('article within the cap is untouched',R({article:'ZZ904'}).rate,90);
+    s.eq('exception does not carry to another article code',R({article:'ZZ90'}).source,'none');
+    s.eq('exception ignored for a grid result (article ZZ901 dated out, grid 130)',
+      f('pjcRateFor',Object.assign({},PCARD,{articles:{ZZ901:{rate:150,validTo:'2026-01-31'}}}),{article:'ZZ901',technique:'rubber',tier:3},'2026-05-01').rate,125);
+    s.eq('exception is true-only: a false entry does not excuse',
+      f('pjcRateFor',Object.assign({},PCARD,{capExceptions:{ZZ901:false}}),{article:'ZZ901'},'2026-05-01').rate,125);
+    s.eq('no cap: article 150 unchanged',f('pjcRateFor',{articles:{ZZ903:{rate:150}}},{article:'ZZ903'},'2026-05-01').rate,150);
+    s.eq('no cap: grid 130 unchanged',f('pjcRateFor',{grid:{rubber:{3:130}}},{technique:'rubber',tier:3},'2026-05-01').rate,130);
+    s.eq('an invalid cap (0) is ignored by the rate',f('pjcRateFor',{priceCap:0,grid:{rubber:{3:130}}},{technique:'rubber',tier:3},'2026-05-01').rate,130);
+    s.eq('no rate stays null under a cap',R({technique:'foil',tier:1}).rate,null);
+    s.eq('minJob is not capped: minimum 500 still applies',f('pjcExpected',125,2,500),500);
+    s.eq('pjcExpected is unchanged by the cap: a 150 rate is 300 for 2 pieces',f('pjcExpected',150,2,0),300);
+    s.eq('minJob on a capped card is untouched in the card issues',f('pjcRateCardIssues',{priceCap:125,minJob:500}).length,0);
+    // snapshot and bill
+    const snapRes=R({article:'ZZ903'});
+    const sr=f('pjcSnapshotRate',snapRes,125);
+    s.eq('snapshot of a capped result is 125',sr,125);
+    s.eq('snapshot refuses a null rate',f('pjcSnapshotRate',{rate:null,source:'none',version:7}),null);
+    s.eq('snapshot refuses source none even with a number',f('pjcSnapshotRate',{rate:40,source:'none'}),null);
+    s.eq('snapshot refuses a non-result',f('pjcSnapshotRate',undefined),null);
+    s.eq('snapshot refuses 0 and fractions',f('pjcSnapshotRate',{rate:0,source:'grid'})===null&&f('pjcSnapshotRate',{rate:12.5,source:'grid'})===null,true);
+    s.eq('snapshot refuses an uncapped 150 under cap 125',f('pjcSnapshotRate',{rate:150,source:'article'},125),null);
+    s.eq('snapshot allows an exception rate of 150',f('pjcSnapshotRate',R({article:'ZZ901'}),125),150);
+    s.eq('snapshot without a cap passes the rate',f('pjcSnapshotRate',{rate:150,source:'article'}),150);
+    const bill=f('pjcBill',JOB,{rate:sr,source:'article',version:7},[],0);
+    s.eq('the bill uses the capped snapshot: 106 x 125',bill.gross,106*125);
+    // card issues
+    const I=card=>f('pjcRateCardIssues',card),has=(i,r)=>i.some(x=>x.rule===r);
+    s.eq('a clean capped card has no issues',I({priceCap:125,grid:{rubber:{1:30,2:125}},articles:{ZZ904:{rate:90},ZZ901:{rate:150}},capExceptions:{ZZ901:true}}).length,0);
+    s.ok('the made-up cap card flags its over-cap grid cell and over-cap article',has(I(PCARD),'grid.overCap')&&has(I(PCARD),'article.overCap'));
+    s.ok('priceCap 0 is flagged',has(I({priceCap:0}),'card.priceCap'));
+    s.ok('priceCap negative is flagged',has(I({priceCap:-5}),'card.priceCap'));
+    s.ok('priceCap fractional is flagged',has(I({priceCap:12.5}),'card.priceCap'));
+    s.ok('priceCap text is flagged',has(I({priceCap:'125'}),'card.priceCap'));
+    s.ok('priceCap absent or null is not flagged',!has(I({}),'card.priceCap')&&!has(I({priceCap:null}),'card.priceCap'));
+    const go=I({priceCap:125,grid:{rubber:{1:30,3:130}}}).filter(x=>x.rule==='grid.overCap');
+    s.ok('grid cell above the cap is flagged with its path',go.length===1&&go[0].path==='grid.rubber.3');
+    s.ok('a nested garment grid cell above the cap is flagged',I({priceCap:125,grid:{puff:{tee:{1:130},default:{1:60}}}}).some(x=>x.rule==='grid.overCap'&&x.path==='grid.puff.tee.1'));
+    s.ok('grid at exactly the cap is fine',!has(I({priceCap:125,grid:{rubber:{1:125}}}),'grid.overCap'));
+    s.ok('article above the cap with no exception is flagged',has(I({priceCap:125,articles:{ZZ903:{rate:150}}}),'article.overCap'));
+    s.ok('article above the cap WITH an exception is not flagged',!has(I({priceCap:125,articles:{ZZ901:{rate:150}},capExceptions:{ZZ901:true}}),'article.overCap'));
+    s.ok('exception for a code with no article is stale',has(I({priceCap:125,articles:{},capExceptions:{ZZ999:true}}),'capException.stale'));
+    s.ok('exception with no articles at all is stale',has(I({priceCap:125,capExceptions:{ZZ999:true}}),'capException.stale'));
+    s.ok('exception whose rate is within the cap is stale',has(I({priceCap:125,articles:{ZZ904:{rate:90}},capExceptions:{ZZ904:true}}),'capException.stale'));
+    s.ok('exception for a code with a rate of 0 is stale',has(I({priceCap:125,articles:{ZZ904:{rate:0}},capExceptions:{ZZ904:true}}),'capException.stale'));
+    s.ok('exception with no cap on the card is stale',has(I({articles:{ZZ904:{rate:150}},capExceptions:{ZZ904:true}}),'capException.stale'));
+    s.ok('a false exception is ignored',!has(I({priceCap:125,capExceptions:{ZZ999:false}}),'capException.stale'));
+    s.ok('capExceptions must be an object',has(I({priceCap:125,capExceptions:['ZZ1']}),'capExceptions.shape'));
+    s.ok('the old checks still run under a cap (bad article rate)',has(I({priceCap:125,articles:{ZZ1:{rate:-4}}}),'article.rate'));
+    s.ok('no cap, no cap issues',!I({grid:{rubber:{1:900}},articles:{ZZ1:{rate:900}}}).some(x=>/Cap|cap/.test(x.rule)));
+  }
+
   s.section('purity: inputs are never mutated');
   s.eq('card, job, terms and check unchanged after every call above',J([CARD,JOB,TERMS,CHECK]),frozen);
   {
@@ -460,6 +546,8 @@ module.exports=async function(){
     const jobCopy=J(JOB),cardCopy=J(CARD);
     f('pjcLedger',JOB);f('pjcBill',JOB,SNAP,[{amount:1,status:'accepted'}],0);f('pjcRateFor',CARD,{article:'ZZ001'},'2026-05-01');f('pjcRateCardIssues',CARD);
     s.ok('still equal',J(JOB)===jobCopy&&J(CARD)===cardCopy);
+    const pc=J(PCARD);f('pjcRateFor',PCARD,{article:'ZZ903'},'2026-05-01');f('pjcRateForGarment',PCARD,{technique:'puff',garment:'hoodie',tier:1},'2026-05-01');f('pjcRateCardIssues',PCARD);f('pjcSnapshotRate',{rate:5,source:'grid'},125);
+    s.eq('the cap card is unchanged by cap calls',J(PCARD),pc);
   }
 
   s.section('deliberate reverts: each rule, broken once, fails by name');
@@ -497,6 +585,10 @@ module.exports=async function(){
       ['thin never reported','thin when under the minimum margin',"else if(pct<mm){status='thin'","else if(false){status='thin'"],
       ['garment default row ignored','garment falls back to default row',"else if(_pjcObj(trow.default)){row=trow.default;viaDefault=true;}","else if(false){row=trow.default;viaDefault=true;}"],
       ['hoodie add-on on rubber too','hoodie add-on on non-rubber only',"_pjcKey(q.technique)!=='rubber'&&_pjcObj(card.garmentAdd)","_pjcObj(card.garmentAdd)"],
+      ['clamp removed','grid above the cap is clamped',"out.rate=cap;out.capped=true;","out.capped=true;"],
+      ['exception applied to grid results','exception ignored for a grid result',"if(res.source==='article'&&_pjcHasException","if(_pjcHasException"],
+      ['exception matches any article','exception honoured for the exact article',"return _pjcCode(k)===code&&card.capExceptions[k]===true;","return card.capExceptions[k]===true;"],
+      ['snapshot accepts source none','snapshot refuses no rate',"rateResult.source==='none'||!_pjcInt(rateResult.rate)","!_pjcInt(rateResult.rate)"],
       ['duplicate codes not flagged','duplicate article codes are flagged',"if(dup[c])add('article.dup'","if(false)add('article.dup'"]
     ];
     for(const r of REVERTS){
