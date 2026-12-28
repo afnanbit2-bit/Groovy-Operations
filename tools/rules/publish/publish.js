@@ -253,7 +253,11 @@ async function main() {
     if (patch) {
       if (expLive && l.md5 !== expLive) finish('stopped', 10, 'LIVE_MD5_MISMATCH', 'Live is ' + l.md5 + ', this request demands ' + expLive + ' (expected_live_md5 on a patch is a pin on the base). Nothing was changed.');
       let r;
-      try { r = P.apply(l.content, patch, { toolsDir: TOOLS }); }
+      /* shortened live: the readable text kept for exactly this live md5 (live/READABLE-<md5>.rules on the log branch) */
+      let readable = null; const rdir = (env.READABLE_DIR || '').trim();
+      if (rdir) { const rf = path.join(rdir, 'READABLE-' + l.md5 + '.rules'); try { if (fs.existsSync(rf)) readable = fs.readFileSync(rf, 'utf8'); } catch (e) { /* none */ } }
+      if (readable !== null) log('live is the shortened text of the readable copy READABLE-' + l.md5 + '.rules: the patch is applied to the readable text and the result shortened again');
+      try { r = P.apply(l.content, patch, { toolsDir: TOOLS, readable }); }
       catch (e) {
         if (!(e instanceof L.PatchError)) throw e;
         if (e.code === 'CONFLICT') {
@@ -263,9 +267,10 @@ async function main() {
         finish('stopped', e.code === 'BAD_PATCH' ? 11 : 19, e.code, e.message + '. Nothing was changed.');
       }
       deploy = r.text;
+      if (r.readable !== null) { fs.writeFileSync(path.join(OUT, 'readable.rules'), r.readable); result.readableMd5 = L.md5(r.readable); }
       result.patch = { edits: r.edits, transforms: r.transforms, equivalence: r.equivalence };
       if (r.edits.length) log('edits applied: ' + r.edits.map(e => '#' + e.index + ' at line ' + e.line).join(', '));
-      for (const t of r.transforms) log('transform ' + t.name + ': ' + L.num(t.bytesBefore) + ' B -> ' + L.num(t.bytesAfter) + ' B, ' + t.lists + ' lists, helpers ' + (t.helpers || 'none'));
+      for (const t of r.transforms) log('transform ' + t.name + ': ' + L.num(t.bytesBefore) + ' B -> ' + L.num(t.bytesAfter) + ' B, ' + (t.name === 'shortnames' ? t.functions + ' function names' + (t.sticky ? ' (live is shortened: kept so)' : '') : t.lists + ' lists, helpers ' + (t.helpers || 'none')));
       if (r.equivalence) log('equivalence proof: ' + r.equivalence.paths + ' match paths / ' + r.equivalence.allows + ' allows identical, 0 mismatches; ' + r.equivalence.scopeLint);
       if (L.crudeStrip(deploy) !== deploy) finish('error', 11, 'STRIP_MISMATCH', 'The patched text is not its own crude strip. Tool bug: nothing was changed.');
     } else {

@@ -1,0 +1,12 @@
+{
+ "mode": "publish",
+ "who": "Ammar's Claude",
+ "what_changed": "Rules diet step 2: long names shortened (behaviour identical, 246,624 B to about 230,295 B compiled)",
+ "session": "ammar",
+ "patch": {
+  "transform": [
+   "shortnames"
+  ]
+ },
+ "pin_result_md5": "86e04865d26b11e24a8a4e8e26fed361"
+}

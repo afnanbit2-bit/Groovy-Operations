@@ -18,6 +18,7 @@ import { fail, ok, refused, useActor, logActivity, notify } from './p6'
 import { useEmployeesStore, type Emp } from './employees'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
+import { useOrgStore } from './org'
 import { ensureServerClock, serverNow } from '@/lib/serverClock'
 
 export interface ExitRow { _id: string; employeeId: string; employeeName: string; type: string; status: string; noticeGivenDate: string; lastWorkingDay: string; reason: string; noticeNote?: string
@@ -126,6 +127,7 @@ export const useExitsStore = defineStore('exits', () => {
       const bt = built as unknown as { data: Record<string, any>; empPatch?: Record<string, unknown> }
       setRow({ ...(bt.data as ExitRow), _id: id })
       if (bt.empPatch) emps.rows = emps.rows.map((e) => (e._id === prev.employeeId ? { ...e, ...(bt.empPatch as Partial<Emp>) } : e))
+      if (bt.empPatch && 'status' in bt.empPatch) void useOrgStore().sync() // a person who leaves drops out of the tree workers see
       void after(what.title, what.words(prev, bt.data), what.notifyTitle || what.title, id, what.priority)
       return ok(what.done)
     } catch (e) {

@@ -85,6 +85,10 @@ A slimmed code graph of this repo is committed at `code-map/graph.json` (code st
 - Refresh `code-map/graph.json` by hand a few times a month, not on every merge: `graphify update . && node scripts/code-map-slim.mjs`, then commit only that file.
 - Do not run `graphify claude install` or `graphify hook install` here: they write machine-specific absolute paths into shared files. Per-user hooks belong in your own `~/.claude/settings.json`. Never commit `graphify-out/` or anything from `~/.graphify`.
 
+## Builders' plans (read first, update your own)
+
+`plans/` holds one plan file per builder (`ammar.md`, `afnan.md`, and so on). At the start of a session, read every file in `plans/` (run `node plans/status.mjs` for a summary), then work. Update only your own file, and update it whenever a decision, a status or a claim on a shared file changes. Never edit another builder's plan; write an Ask in your own. Read the Asks addressed to you in the other plans and answer them in your own file. If your own plan is still a placeholder (its status card says "not yet written"), fill it in from `plans/TEMPLATE.md` in your first session, marking every line Decided, Position, Proposed, Open or Built; never record a proposal as decided. Before editing `index.html`, `sw.js`, `netlify.toml`, `CLAUDE.md`, `.github/workflows/*` or `firestore.rules`, check the others' Claims. This repository is public: no security findings, credentials, staff pay or personal data, customer data or business numbers in plan files. Details: `plans/README.md`. Screen design (colours, type, components, finish check): `plans/design.md`, which both builders follow.
+
 ## Index: topic -> file (plain paths, read only when working on that area)
 
 | Topic | File | Read this when working on |
