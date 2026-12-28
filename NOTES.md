@@ -1457,3 +1457,9 @@
 - js/po-work-core.js (`ponTotal`, `_ponShare`, `ponNoSize`, `ponAdd`, `ponAsks`, `ponSayLib`), js/po-new.js (`_ponChgHtml`, `_ponNoSizeSay`, `_ponInput`), css/workbench.css, tests/po-new.test.js, tests/e2e/po-new.e2e.js (part `rest`: low screen).
 
 - Checked: full run 40,638 pass; layout 2,052; axe nothing past baseline; New PO walks and test copy walk (238) pass. Not on live data, a real phone or paper.
+
+### Server checks, test-copy run (28 Dec)
+- End to end in the test copy (made-up staff_roles, emulators): 14 of 14. Worker, manager (Arfat) and bad token refused; Mustafa approves; retry with the same body replays; stored loan equals what the portal's own plnJudge/plnApprovalPatch write (every field but time stamps); employee balance +total once; one OK audit row plus audit-only refusal rows; double click ALREADY_DECIDED; Mustafa and Afnan at once over HTTP: one wins.
+- Gotcha: raw `node` cannot load `hrm-portal/src/logic/loans.ts` (extensionless `./ppol` import fails, 500 "failed closed"). It works when the function is bundled with esbuild (what netlify.toml node_bundler=esbuild does). Only the PR's Netlify preview proves Netlify itself bundles it.
+- Gotcha: a replay must resend the ORIGINAL body (its expectedVersion); a new body with the same request id is ID_REUSED.
+- Proposed live staff_roles list: /mnt/project-files/server-checks/staff-roles-proposal.md (not seeded).
