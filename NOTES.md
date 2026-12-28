@@ -1443,3 +1443,24 @@
 ## Merge: kit-foundations-k7q2 + main into project-thread (28 Dec)
 - Conflicts kept both sides: .gitignore, index.html (kit-mount kit7 + dash-kit), ui-kit/src/entry.tsx SCREENS (BugTracker, CourierReports, Postex, Dashboard), sw.js CACHE_VERSION v551 (kit side v550, branch v548, main v541).
 - tests/kit-bugs.test.js: the "js/shared.js unchanged" guard now ignores lines that are not bug code (the dashboard wiring edits renderPage in the same file).
+
+## Server checks for money, R2 + R3 (28 Dec 2026, branch claude/project-thread-t7uuio; NOT pushed, no rules, no sw.js)
+### Goal
+- R2: roles from a table, not typed emails (`design/policy/policy.js`). R3: first server command `loan.approve`, OFF by default, tested on the real Firestore emulator.
+### Decisions
+- Roles come from the LIVE user doc (`staff_roles/{uid}`: `status`, `role`, `roles[]`, `username`, `displayName`). That collection does NOT exist yet: owners and Mustafa have no such doc (they are USER_DEFS logins), so the command refuses everyone (NOT_ALLOWED) until the owner seeds it. Nothing was written to live data.
+- Today's rights kept: owner or `hr_approver`; own-loan block and "edited it myself" block for hr_approver only (owners were never blocked by the rules); not-eligible / override = owner only.
+- Request record keyed by request id alone (doc id), holds actor + command + input hash; checked AFTER authorize. Only OK results are stored; refusals write an audit-only row.
+- expectedVersion = `loanVersion(loan)` (status|principal|calcMonths|calcInstallment|totalAmount|editedAt|requestedAt): loans have no version field and none is added; the web SDK cannot read updateTime.
+- Judgement + patch = the portal's own `plnJudge` / `plnApprovalPatch` (hrm-portal/src/logic/loans.ts), passed in as `rules`; the function requires the .ts file and relies on Netlify's esbuild to bundle it (NOT yet proven on a deploy).
+- Audit/request collections: `audit` + `cmd_requests`, or `hr_audit` + `hr_cmd_requests` when HRM_DB=1 (same database as the loan).
+### Files touched
+- design/policy/policy.js, netlify/lib/cmd-core.js, netlify/lib/cmd-loan-approve.js, netlify/functions/cmd-loan-approve.js (env CMD_LOAN_APPROVE=live to switch on), tests/policy-roles.test.js, tests/cmd-loan-approve.test.js, tests/cmd-loan-approve-emulator.js (by hand), tests/actas.test.js (function listed in GUARDED).
+### Gotchas
+- Emulator: `npm install --prefix /tmp/emu firebase-tools@13`, then `/tmp/emu/node_modules/.bin/firebase emulators:exec --only firestore --project demo-groovy-ops "node tests/cmd-loan-approve-emulator.js"` (EMU_DEPS=<dir>/node_modules with esbuild adds the portal-rules block). Jar downloaded fine through the proxy.
+- Real finding: throwing a refusal inside an Admin-SDK transaction callback that Firestore had already aborted surfaced as `3 INVALID_ARGUMENT: Transaction is invalid or closed` under concurrent submits (2 of ~9 runs). Fix: refusals are returned, not thrown, inside the transaction, plus a bounded re-run on contention errors.
+- Rules (firestore.rules / firestore.hrm.rules) need NO change for this: the Admin SDK bypasses them. Closing client writes to `loans` (write: if false) is a later, separate step.
+### Done
+- R2 and R3 built and tested; see the test commands in the report.
+### Next
+- Owner: seed `staff_roles` (needs a decision), set CMD_LOAN_APPROVE only in a staging site, compare with the portal's approval on the same dummy month (gate A6) before any UI calls it.
