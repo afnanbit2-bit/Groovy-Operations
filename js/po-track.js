@@ -108,7 +108,7 @@ async function potTell(id,to,day,seen){
   const old=potWaitOf(id),r=await potSave(id,to,day,seen);
   if(r.ok){if(old)potDrop(old.n);return r;}
   if(r.code!=='offline')return r;
-  const n=Date.now()+'-'+_phRand(4,'abcdefghjkmnp');
+  const n=id+'-'+Date.now()+'-'+_phRand(4,'abcdefghjkmnp');                          // the PO is in it, one word for each PO: two words never share a key
   if(!_potWaitSet(l=>l.filter(x=>x.id!==id).concat({n:n,id:id,to:to,day:day,seen:seen,t:Date.now()})))return _phFail('offline','No internet, and this device could not keep it. Press Save again when the internet is back.');
   _potLater();return{ok:true,kept:n,text:id+': kept on this device, not sent yet'};
 }

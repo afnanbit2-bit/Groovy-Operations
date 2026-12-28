@@ -116,6 +116,10 @@ async function checks(src){
     const p=d.doc('PO-801');p.moves=[{to:'dye',day:T,at:Date.now()-5,by:'ammar',byName:'Ammar'}];d.f.put('pos/PO-801',p);n.onLine=true;await d.send();const w=d.wait();
     R('somebody said something newer meanwhile: his stays, mine is asked, the rest goes',J(d.doc('PO-801').moves.map(m=>m.to))===J(['dye'])&&w.length===1&&/Ammar already said Garment dye/.test(w[0].bad)&&d.doc('PO-802').moves.length===1);
     await d.send();R('what was asked is not sent again by itself',d.doc('PO-801').moves.length===1&&d.wait().length===1);
+  {const n={onLine:false},d=boot({src,nav:n}),now=Date.now(),wasNow=Date.now;d.a.run('_phRand=()=>"aaaa"');Date.now=()=>now;   // the same millisecond, the same tail
+    try{await d.tell('PO-801','stitching',T);await d.tell('PO-802','stitching',T);}finally{Date.now=wasNow;}
+    const p=d.doc('PO-801');p.moves=[{to:'dye',day:T,at:now-5,by:'ammar',byName:'Ammar'}];d.f.put('pos/PO-801',p);n.onLine=true;await d.send();const w=d.wait();
+    R('two words kept in the same millisecond never share a key: the refused one stays when the other is sent',w.length===1&&w[0].id==='PO-801'&&!!w[0].bad&&d.doc('PO-802').moves.length===1);}
     const r=await d.tell('PO-801','stitching',T);R('said again after looking: saved, and the old one leaves the list',r.ok===true&&d.wait().length===0&&d.doc('PO-801').moves.length===2);}
   {const n={onLine:false},d=boot({src,nav:n});await d.tell('PO-801','stitching',T);const p=d.doc('PO-801');p.packingReceipts=[{receiptId:'n',size:'M',qty:5,ts:new Date().toISOString(),by:'QC'}];d.f.put('pos/PO-801',p);n.onLine=true;await d.send();
     R('QC counted meanwhile: asked, not written over',/QC counted pieces/.test((d.wait()[0]||{}).bad)&&!d.doc('PO-801').moves);}
@@ -156,6 +160,7 @@ module.exports=async function(){
     ['undo of a word somebody spoke after, or by another person\'s login: refused',"if(!last||last.at!==at||last.undo)","if(!last)"],
     ['QC counted since the screen was drawn: refused, with the numbers',"if(Q.lastMs!==was.qc)","if(false)"],
     ['at QC since the 25th: a day before that is refused, a later one is fine',"if(min&&day<min)","if(false)"],
+    ['two words kept in the same millisecond never share a key: the refused one stays when the other is sent',"const n=id+'-'+Date.now()","const n=Date.now()"],
     ['somebody said something newer meanwhile: his stays, mine is asked, the rest goes',"else _potWaitSet(l=>l.map(y=>y.n===x.n?Object.assign({},y,{bad:r.error}):y))",""],
     ['QC counted meanwhile: asked, not written over',"if(Q.lastMs!==was.qc)","if(false)"],
     ['back after a reload: sent once, and it leaves the list',"sent++;potDrop(x.n);","sent++;"],
