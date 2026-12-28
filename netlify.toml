@@ -16,6 +16,8 @@
 [build.environment]
   NODE_VERSION = "20"
   SECRETS_SCAN_SMART_DETECTION_ENABLED = "false"
+  # BRIDGE_CLIENT_ID is a public client id, not a secret. Never add BRIDGE_API_TOKEN here.
+  SECRETS_SCAN_OMIT_KEYS = "BRIDGE_CLIENT_ID"
 
 [functions]
   directory = "netlify/functions"
