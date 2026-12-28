@@ -14,6 +14,9 @@
    cache /kit/ (like /hrm/): offline, the kit does not load and the old screen shows. Roll back, no deploy: set settings/kit_pilot {off:true} (owners, Firebase Console) = every
    kit screen draws the old screen on its next mount; or localStorage grvy_kit_off='1' on one device. Roll back with a deploy: empty the lists.
 
+   Before a screen opens (listed people only): at sign-in (the page looks every 500 ms) the one-document off-switch is read, so a screen opened in the first seconds finds the answer;
+   and a page that is about to read the data of a kit screen calls kitPrepare(), so the manifest and the script load and run while the data is on its way.
+
    Early boot (listed people only, a few seconds after sign-in; kitWarm / kitBoot below): the two hashed files are fetched into the browser cache, then the
    off-switch is read, and ONLY if it says "on" the stylesheet and script are added to the page (nothing is mounted or drawn) and the kit draws one made-up
    screen off the page (GRVYKit.warm) so the real first draw is not the first run of that code. The switch answer is re-read every 15 s while the page is
@@ -246,6 +249,8 @@ function kitWarm() {
    re-read every KIT_REFRESH_MS while the page is visible, so it is never older than KIT_SWITCH_TTL when a screen asks and a mount does not wait for the network;
    switching off still reaches a screen within about 20 s plus the next navigation. If anything fails, nothing changes: the screen loads the kit as before. */
 const KIT_REFRESH_MS = 15000;
+const KIT_SESSION_POLL_MS = 500;   // how often the page looks for a sign-in (a clock check, nothing is fetched)
+const KIT_SESSION_POLLS = 160;     // x 500 ms = 80 s, as before
 let _kitRefresh = null;
 function kitKeepFresh() {
   if (_kitRefresh || typeof setInterval !== 'function') return;
@@ -271,8 +276,14 @@ function kitBoot(m) {
 if ((KIT_PILOT_USERS.length || Object.keys(KIT_PILOT_SCREENS).length) && typeof setInterval === 'function') {
   let _kitWarmTries = 0;
   const _kitWarmTimer = setInterval(() => {
-    if (kitSess() || ++_kitWarmTries > 40) { clearInterval(_kitWarmTimer); if (kitSess()) setTimeout(kitWarm, 3000); }
-  }, 2000);
+    if (kitSess() || ++_kitWarmTries > KIT_SESSION_POLLS) {
+      clearInterval(_kitWarmTimer);
+      if (kitSess()) {
+        if (kitListed()) kitSwitchOff().catch(() => {});   // listed people only: the one-document switch read starts at sign-in, so a screen opened in the first seconds finds the answer
+        setTimeout(kitWarm, 3000);
+      }
+    }
+  }, KIT_SESSION_POLL_MS);
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { kitPrepare, kitWarm, KIT_PILOT_USERS, KIT_PILOT_SCREENS, kitStats, kitSwitchOff, kitEnabled, kitManifestOk, kitMount, kitUnmount, kitLoad };

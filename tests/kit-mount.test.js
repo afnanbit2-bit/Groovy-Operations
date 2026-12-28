@@ -25,7 +25,7 @@ function world(opts) {
   };
   const sandbox = {
     console: { warn() {}, error() {}, log() {} },
-    setTimeout, clearTimeout, Promise,
+    setTimeout: opts.warmDelays ? (fn, ms) => { if (ms === 3000) { opts.warmDelays.push(ms); return 0; } return setTimeout(fn, ms); } : setTimeout, clearTimeout, Promise,
     setInterval: (fn, ms) => { log.intervals.push({ fn, ms }); return log.intervals.length; }, clearInterval: () => { log.cleared++; },
     session: opts.session === undefined ? { u: 'ammar' } : opts.session,
     document: {
@@ -42,7 +42,7 @@ function world(opts) {
   const kit = { mount(host, screen, props, onError) { log.mounts.push({ host, screen, props, onError }); }, unmount(host) { log.unmounts.push(host); }, warm() { log.warms++; } };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
-  vm.runInContext(src + '\n;this.api={kitWarm,KIT_PILOT_USERS,KIT_PILOT_SCREENS,kitStats,kitSwitchOff,kitEnabled,kitManifestOk,kitMount,kitUnmount,kitLoad,kitPrepare};', sandbox);
+  vm.runInContext((opts.patch ? opts.patch(src) : src) + '\n;this.api={kitWarm,KIT_PILOT_USERS,KIT_PILOT_SCREENS,kitStats,kitSwitchOff,kitEnabled,kitManifestOk,kitMount,kitUnmount,kitLoad,kitPrepare};', sandbox);
   return { api: sandbox.api, log, sandbox, opts, host: Object.assign(mkEl('div'), {}) };
 }
 
@@ -209,6 +209,26 @@ module.exports = async function () {
     s.ok('unreadable switch: kitPrepare never throws and leaves no unhandled rejection; nothing added', !threw && !unhandled && w.log.appended.length === 0); }
   { const w = world({ storage: { grvy_kit_off: '1' } }); w.api.KIT_PILOT_SCREENS['Courier:analytics'] = ['ammar']; w.api.kitPrepare('Courier:analytics'); await new Promise(r => setTimeout(r, 60));
     s.ok('device switch off: nothing is read, fetched or added', w.log.fetches.length === 0 && w.log.appended.length === 0); }
+
+  s.section('3c3 the off-switch is read at sign-in (listed people only), so a screen opened in the first seconds finds the answer');
+  const listed = (who, sess) => world({ session: sess === undefined ? { u: who } : sess, warmDelays: [], patch: t => t.replace('const KIT_PILOT_SCREENS = {};', "const KIT_PILOT_SCREENS = {'Courier:analytics': ['ammar']};") });
+  s.ok('the sign-in poll is 500 ms for at most 160 looks (80 s, as before), and is only started when a list is not empty', /const KIT_SESSION_POLL_MS = 500;/.test(src) && /const KIT_SESSION_POLLS = 160;/.test(src) && /\}, KIT_SESSION_POLL_MS\);/.test(src) && /if \(\(KIT_PILOT_USERS\.length \|\| Object\.keys\(KIT_PILOT_SCREENS\)\.length\) && typeof setInterval === 'function'\)/.test(src));
+  { const w = listed('ammar'); const iv = w.log.intervals;
+    s.ok('a list is not empty: the poll timer is started with 500 ms', iv.length === 1 && iv[0].ms === 500);
+    iv[0].fn(); await new Promise(r => setTimeout(r, 60));
+    s.ok('listed person, signed in: the switch document is read at once (one read), nothing else is fetched or added', (w.log.switchReads || []).length === 1 && w.log.switchReads[0] === 'settings/kit_pilot' && w.log.fetches.length === 0 && w.log.appended.length === 0);
+    s.ok('the poll stops, and the warm-up is still scheduled 3 s later', w.log.cleared === 1 && w.opts.warmDelays.length === 1);
+    const ok = await w.api.kitMount(w.host, 'CourierReports', {}, () => {}, 'Courier:analytics');
+    s.ok('a screen opened after that reuses the answer: no second read', ok === true && w.log.switchReads.length === 1); }
+  { const w = listed('someone'); w.log.intervals[0].fn(); await new Promise(r => setTimeout(r, 60));
+    s.ok('a person not on any list: no switch read, no fetch (the warm-up is scheduled and then stops by itself)', !(w.log.switchReads || []).length && w.log.fetches.length === 0); }
+  { const w = listed('ammar', null); w.log.intervals[0].fn(); await new Promise(r => setTimeout(r, 30));
+    s.ok('nobody signed in yet: nothing read, the poll keeps going', !(w.log.switchReads || []).length && w.log.cleared === 0); }
+  { const w = listed('ammar', { u: 'ammar' }); w.sandbox.localStorage.setItem('grvy_kit_off', '1'); w.log.intervals[0].fn(); await new Promise(r => setTimeout(r, 30));
+    s.ok('device switch off: no read', !(w.log.switchReads || []).length); }
+  { const w = world({ switchFails: true, warmDelays: [], patch: t => t.replace('const KIT_PILOT_SCREENS = {};', "const KIT_PILOT_SCREENS = {'Courier:analytics': ['ammar']};") }); let unhandled = false; const h = () => { unhandled = true; }; process.on('unhandledRejection', h);
+    w.log.intervals[0].fn(); await new Promise(r => setTimeout(r, 80)); process.removeListener('unhandledRejection', h);
+    s.ok('an unreadable switch at sign-in: no unhandled rejection, nothing added', !unhandled && w.log.appended.length === 0); }
 
   s.section('3d hung or slow kit script: today\'s screen after about 3 s, a late kit never replaces it');
   s.ok('the limit is a named constant of 3000 ms; the 11 s load limit only bounds the background load', /const KIT_FALLBACK_MS = 3000;/.test(src) && /const KIT_LOAD_MS = 11000;/.test(src) && /setTimeout\(\(\) => \{[\s\S]{0,300}\}, KIT_FALLBACK_MS\)/.test(src));
