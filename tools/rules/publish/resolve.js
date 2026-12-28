@@ -103,6 +103,13 @@ if (!live && haveLog) {
     live = { text, meta: { source: 'log-branch', note: 'NOT fetched now: the copy on branch ' + logBranch + ', last seen live at ' + (m.seenAt || 'an unknown time'), rulesetName: m.rulesetName || null, updateTime: m.releasedAt || null, seenAt: m.seenAt || null } };
   }
 }
+// the readable texts kept for shortened releases (live/READABLE-<md5>.rules): publish.js picks the one named by the live md5
+if (haveLog) {
+  const rd = path.join(W, 'readable'); fs.mkdirSync(rd, { recursive: true });
+  const names = (tryGit(['ls-tree', '--name-only', 'FETCH_HEAD', 'live/']) || '').split('\n').filter(n => /^live\/READABLE-[0-9a-f]{32}\.rules$/.test(n));
+  for (const n of names) { const t = tryGit(['show', 'FETCH_HEAD:' + n]); if (t !== null) fs.writeFileSync(path.join(rd, path.basename(n)), t); }
+  if (names.length) console.log('readable copies of shortened releases: ' + names.length);
+}
 if (live) { fs.writeFileSync(path.join(W, 'live.rules'), live.text); fs.writeFileSync(path.join(W, 'live.json'), JSON.stringify(live.meta, null, 2) + '\n'); console.log('live text for the preview: ' + L.md5(live.text) + ' (' + live.meta.source + ')'); }
 else console.log('no live text available for a preview');
 
