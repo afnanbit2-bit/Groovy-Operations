@@ -1651,3 +1651,8 @@
 - Bundles saved under the old "12" split stay as they are and can go live as they are; correct them by hand where the table differs.
 - POs without ticked jobs (all but PO-392 on that list) get no vendor pass by themselves and QC closes them as before. A live PO with a ticked job and no pass: the pass is offered (first job: the cut pieces), QC cannot close it until the pass is made and back, or a manager closes it with a reason. A pass typed by hand has no PO in it and does not count.
 - PO Queue, Today's Cutting, Calendar and Overview leave Production Ops with this release.
+- Mustafa's bills of outside vendors are refused on the live rules (md5 86e04865) until run 52308118871 is released; with its patch on the readable live text the emulator suite passes (49). Each vendor also needs "outside work" set in Store Accounts. Raees no longer sees those vendors' money.
+## Tests on e5e2dff0 (sw v576)
+- 330 suites, 47,150 checks, 0 failures. Layout: registry 72, production ops 190, po entry 46, cutting 44, print 24, qc 114, gate pass 138, store accounts 44, po flow 12.
+- Emulator on the live text: qc 185, qc-m3 64, gatepass 191, poflow 158 and 1 known failure (it looks for three key lists by their old shape).
+- Walk of the test copy: passes; run it alone (with other tests beside it three steps timed out once), and from a folder outside /mnt/project-files.
