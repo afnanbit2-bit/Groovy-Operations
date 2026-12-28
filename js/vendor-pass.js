@@ -38,6 +38,45 @@ function vgpPassFields(po,job,rows,o){
     dest:job.vendor,date:pkt(o.now).slice(0,10),time:pkt(o.now).slice(11,16),purpose:job.label,gpReason:'process',willComeBack:true,expectedBack:pkt(o.now+o.days*864e5).slice(0,10),expectReturn:true,
     gpType:'garments',boras:'0',items,totalUnits:sum('units'),totalBundles:sum('bundleCount'),totalWeight:0,qtyUnit:'pcs',poId:po.id},o.partyId?{partyId:o.partyId}:{});
 }
+/* Pieces that did not come back, when a pass is closed short: {damaged,missing} (typed) must add up to left. {damaged,missing} or {error}. */
+function vgpSplit(left,x){
+  const n=v=>{const t=String(v==null?'':v).trim();return t===''?null:/^\d+$/.test(t)?Number(t):NaN;},d=n(x&&x.damaged),m=n(x&&x.missing);
+  if(d===null&&m===null)return{error:`Write how many of the ${left} pieces are damaged and how many are missing.`};
+  if(Number.isNaN(d)||Number.isNaN(m))return{error:'Damaged and missing: use whole numbers only.'};
+  return(d||0)+(m||0)===left?{damaged:d||0,missing:m||0}:{error:`Damaged and missing must add up to ${left}. Now they add up to ${(d||0)+(m||0)}.`};
+}
+/* What was said when pass p was closed short: {damaged,missing} from its log, or null (not closed short, an older record, or pieces came back after it). */
+function vgpShort(p){
+  const e=p&&p.closedShort&&Array.isArray(p.log)?p.log.filter(l=>l&&l.action==='close-short').pop():null;
+  return e&&Number.isInteger(e.damaged)&&Number.isInteger(e.missing)&&e.damaged+e.missing===_vgpLeft(p)?{damaged:e.damaged,missing:e.missing}:null;
+}
+/* "1 damaged, 2 missing" between two texts, or ''. */
+function vgpShortText(p,before,after){const s=vgpShort(p);return s?(before||'')+[s.damaged?s.damaged+' damaged':'',s.missing?s.missing+' missing':''].filter(Boolean).join(', ')+(after||''):'';}
+const _vgpLeft=p=>Math.max(0,(Number(p.totalUnits)||0)-(Number(p.returnedQty)||0));
+/* Pieces of a PO outside the factory: {open:[{id,dest,left}], out, lost}. open: still waited for. lost: never came back from a pass that was closed short. */
+function vgpOutside(po,passes){
+  const l=(passes||[]).filter(p=>p&&p.poId===po.id&&!p.voided&&!p.cancelled&&p.gpType==='garments'&&p.gpReason==='process'),sum=(a,f)=>a.reduce((n,x)=>n+f(x),0);
+  const open=l.filter(p=>p.expectReturn&&_vgpLeft(p)>0).map(p=>({id:p.id,dest:p.dest||'the vendor',left:_vgpLeft(p)}));
+  return{open,out:sum(open,x=>x.left),lost:sum(l.filter(p=>p.closedShort&&!p.expectReturn),_vgpLeft)};
+}
+/* "GP-1286: 120 pieces are still at Aqib Sublimation." for every open pass. */
+const vgpOutText=o=>o.open.map(x=>`${x.id}: ${x.left} ${x.left===1?'piece is':'pieces are'} still at ${x.dest}.`).join(' ');
+/* Why QC cannot close a new-style PO (add null), or cannot receive add more pieces on top of recv: '' = it can. */
+function vgpQcWhy(po,passes,add,recv){
+  const o=vgpOutside(po,passes);if(po.flow!==2||!o.open.length)return'';
+  if(add==null)return vgpOutText(o)+' Record their return, or close the gate pass short, first.';
+  const cut=Object.values(po.cutQty||{}).reduce((a,v)=>a+(Number(v)||0),0),free=Math.max(0,cut-o.out-o.lost-recv);
+  return add<=free?'':`${vgpOutText(o)} ${free?'Only '+free+(free===1?' more piece':' more pieces')+' can be received now.':'No more pieces can be received now.'}`;
+}
+/* The same, judged on the server's passes. An answer in words when they cannot be read. */
+async function vgpQcBlock(po,add,recv){
+  if(po.flow!==2)return'';
+  try{
+    const s=await getDocs(query(collection(db,'gatepasses'),where('poId','==',po.id),limit(50)));
+    if(s.metadata&&s.metadata.fromCache)throw new Error('offline');
+    return vgpQcWhy(po,s.docs.map(d=>d.data()),add,recv);
+  }catch(e){return`Could not check the gate passes of ${po.id}, so it is not known if pieces are still at a vendor. Check the connection and try again.`;}
+}
 const _vgpSent=l=>l.reduce((a,p)=>a+(Number(p.totalUnits)||0),0),_vgpBack=l=>l.reduce((a,p)=>a+Math.min(Number(p.returnedQty)||0,Number(p.totalUnits)||0),0);
 // {size:{units,bundles}} added up over the sizes of some passes.
 function _vgpSizes(l){
@@ -122,11 +161,11 @@ async function vgpReady(){
   try{await gppLoad(false);}catch(e){}
   return _gpp.parties?{ok:true,error:''}:{ok:false,error:_gpp.partiesErr||'The vendor list did not load.'};
 }
+const VGP_DAYS=7;   // "expected back" when the vendor has no days of its own
 // The pass document for a job, with the vendor's own days when the parties are in memory (vgpReady).
 function vgpBuild(po,job,rows,now){
   const partyId=typeof gpnPartyIdFor==='function'?gpnPartyIdFor(job.vendor):'',rec=typeof _gpnPartySaved==='function'?_gpnPartySaved(partyId):null;
-  const days=rec&&rec.expectedBackDays||(typeof gppSettings==='function'?gppSettings().expectedBackDays:21);
-  return vgpPassFields(po,job,rows,{now:now||Date.now(),name:session.name,partyId,days});
+  return vgpPassFields(po,job,rows,{now:now||Date.now(),name:session.name,partyId,days:rec&&rec.expectedBackDays||VGP_DAYS});
 }
 /* Who may make the pass of this job: the three managers and QC; Kashif (uzaib) the first job only. */
 function vgpCanMake(po,kind){
@@ -232,4 +271,4 @@ if(typeof window!=='undefined'){
   };
   if(typeof gplWrapWrites==='function')gplWrapWrites();
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={VGP_JOBS,vgpJobs,vgpKindOf,vgpPassesOf,vgpPassOf,vgpNext,vgpPassFields,vgpDue,vgpDueNow,vgpAfter,vgpRows,vgpReturnBlock,vgpEditBlock};
+if(typeof module!=='undefined'&&module.exports)module.exports={VGP_JOBS,vgpJobs,vgpKindOf,vgpPassesOf,vgpPassOf,vgpNext,vgpPassFields,vgpDue,vgpDueNow,vgpAfter,vgpRows,vgpReturnBlock,vgpEditBlock,vgpSplit,vgpShort,vgpShortText,vgpOutside,vgpQcWhy};

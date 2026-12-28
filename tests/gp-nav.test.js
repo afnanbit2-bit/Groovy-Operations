@@ -390,7 +390,7 @@ module.exports=async function(){
     a.run('_gpRenderOutstandingList=function(){};window.gpPickReturn("GP-102")');
     const h=a.el('gp-ret-form-card').innerHTML;
     s.ok('All back button with the outstanding amount',/All back \(75 pcs\)/.test(h)&&/q\.value=75/.test(h));
-    s.ok('the quantity input has a real label and a decimal keypad',/<label for="ret2-qty">/.test(h)&&/inputmode="decimal"/.test(h));
+    s.ok('the quantity input has a real label, and takes whole pieces only',/<label for="ret2-qty">/.test(h)&&/step="1" inputmode="numeric"/.test(h));
   }
 
   s.section('hooks and the files: plumbing, no Urdu, no emoji, no dialogs, no literal colour, labelled controls');

@@ -289,7 +289,7 @@ function _gppPartyHtml() {
   h += '<div class="gpp-h">All passes (' + e.rows.length + ')</div><div class="gpp-list">' + e.rows.slice(0, 200).map(f => _gppPassRow(f, byId[f.id])).join('') + '</div>' + (e.rows.length > 200 ? '<div class="gpp-note">The newest 200 are shown.</div>' : '');
   const ids = Object.create(null); e.passes.forEach(p => { ids[p.id] = 1; });
   const rets = ((typeof allReturns !== 'undefined' && Array.isArray(allReturns)) ? allReturns : []).filter(x => x && ids[x.gpNum]).sort((a, b) => (b.ts || 0) - (a.ts || 0));
-  h += '<div class="gpp-h">Returns (' + rets.length + ')</div>' + (rets.length ? '<div class="gpp-list">' + rets.slice(0, 100).map(x => '<div class="gpp-line"><span class="gpp-id">' + _gppEsc(x.gpNum) + '</span><span>' + _gppEsc(x.date || '') + ' · ' + _gppEsc(String(x.returnedQty == null ? '' : x.returnedQty)) + ' ' + _gppEsc(x.unit ? _gpRetUnitLabel(x) : '') + (x.status ? ' · ' + _gppEsc(x.status) : '') + '</span></div>').join('') + '</div>' : '<div class="gpp-empty">No return has been recorded for this party.</div>');
+  h += '<div class="gpp-h">Returns (' + rets.length + ')</div>' + (rets.length ? '<div class="gpp-list">' + rets.slice(0, 100).map(x => '<div class="gpp-line"' + (_gpRetIsVoid(x) ? ' style="text-decoration:line-through;opacity:.7"' : '') + '><span class="gpp-id">' + _gppEsc(x.gpNum) + '</span><span>' + _gppEsc(x.date || '') + ' · ' + _gppEsc(String(x.returnedQty == null ? '' : x.returnedQty)) + ' ' + _gppEsc(x.unit ? _gpRetUnitLabel(x) : '') + (_gpRetIsVoid(x) ? ' · Voided' : x.status ? ' · ' + _gppEsc(x.status) : '') + '</span></div>').join('') + '</div>' : '<div class="gpp-empty">No return has been recorded for this party.</div>');
   return '<div class="card">' + h + '</div>';
 }
 function _gppDt(label, value, raw) { if (value == null || value === '') return ''; return '<div class="gpp-dt"><div class="gpp-dl">' + _gppEsc(label) + '</div><div class="gpp-dv">' + (raw ? value : _gppEsc(value)) + '</div></div>'; }
@@ -302,7 +302,9 @@ function _gppOutRow(f, e) {
 // The pieces of a pass by size, short: " · S 40, M 60". '' for a pass without sizes.
 function _gppSizes(p) { const l = ((p && p.items) || []).filter(i => i && i.size).map(i => i.size + ' ' + i.units); return l.length ? ' · ' + _gppEsc(l.join(', ')) : ''; }
 function _gppPassRow(f, p) {
-  const st = !f.live ? 'Void' : (f.outstanding ? (f.overdue ? 'Overdue' : 'Out') : (f.expectReturn ? 'Back' : 'One way'));
+  const short = p && p.closedShort, of = f.back + ' of ' + f.sent;
+  const st = !f.live ? 'Void' : f.outstanding ? (f.overdue ? 'Overdue' : 'Out') : short ? 'Closed short, ' + of + (typeof vgpShortText === 'function' ? vgpShortText(p, ' (', ')') : '')
+    : f.sent > 0 && f.back >= f.sent || f.expectReturn || p && p.returnStatus === 'Complete' ? 'Returned' : f.back > 0 ? 'Not waiting, ' + of + ' back' : 'One way';
   return '<div class="gpp-line"><span class="gpp-id">' + _gppEsc(f.id) + '</span><span>' + _gppEsc(f.date) + ' · ' + _gppEsc((p && p.article) || '') + ' · ' + f.sent + ' ' + _gppEsc(f.unit) + (p && p.poId ? ' · ' + _gppEsc(p.poId + (p.purpose ? ' · ' + p.purpose : '')) : '') + _gppSizes(p) + '</span><span class="gpp-pill' + (st === 'Overdue' ? ' bad' : '') + '">' + st + '</span></div>';
 }
 

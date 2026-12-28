@@ -1081,7 +1081,7 @@ function _acctVendorPasses(v){
   const all=st.ok&&key?allPasses.filter(p=>gpcPartyOf(p,_gpp.parties||[])===key).sort((a,b)=>(b.ts||0)-(a.ts||0)):[];
   const row=p=>{
     const s=_gpBackState(p,_gpReturnedSoFar(p.id)),u=_acctEsc(_gpUnitLabel(p)),dead=p.voided||p.cancelled,out=dead||!p.expectReturn?0:Math.max(0,s.outstanding);
-    return `<tr${dead?' style="opacity:.6"':''}><td><b>${_acctEsc(p.id)}</b>${dead?' <span class="acct-chip">removed</span>':''}</td><td>${_acctEsc(p.date||'')}</td><td>${_acctEsc(p.poId||'-')}</td><td>${_acctEsc(p.purpose||'-')}</td><td class="num">${s.sent} ${u}</td><td class="num">${s.back}</td><td class="num"><b>${out}</b></td><td>${_gppSizes(p).replace(/^ · /,'')||'-'}</td></tr>`;
+    return `<tr${dead?' style="opacity:.6"':''}><td><b>${_acctEsc(p.id)}</b>${dead?' <span class="acct-chip">removed</span>':''}</td><td>${_acctEsc(p.date||'')}</td><td>${_acctEsc(p.poId||'-')}</td><td>${_acctEsc(p.purpose||'-')}</td><td class="num">${s.sent} ${u}</td><td class="num">${s.back}</td><td class="num"><b>${out}</b>${p.closedShort&&!dead?`<div style="font-size:12px">Closed short${vgpShortText(p,': ')}</div>`:''}</td><td>${_gppSizes(p).replace(/^ · /,'')||'-'}</td></tr>`;
   };
   return `<div class="card" style="padding:0;overflow:hidden"><div style="padding:14px 16px;font-weight:700">Gate passes${all.length?` (${all.length})`:''}</div>${!st.ok?`<div class="empty" role="${wait?'status':'alert'}">${wait?'Loading gate passes…':_acctEsc(st.why)}</div>`
     :!all.length?`<div class="empty">No gate passes for ${_acctEsc(v.name)} yet.</div>`

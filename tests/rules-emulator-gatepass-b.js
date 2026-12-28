@@ -180,6 +180,10 @@ module.exports=async function(H){
   const mgr=async(label,passFix,code,expect)=>t('C: '+label+' - accepted for the four who manage passes, refused for everyone else',async()=>{
     const a=mkApp('abbas',{passes:[passFix]});const {pre,ch,r}=await drive(a,code);must(r,label);await same(pre,ch,expect||MGR,label);});
   await mgr('gpCloseShort',GARM(),"window.gpCloseShort('GP-004','supplier kept the rest')");
+  await t('C: closing a vendor pass short with the damaged and missing pieces in its log (js/vendor-pass.js) - accepted for the four, refused for everyone else',async()=>{
+    const a=mkApp('abbas',{passes:[GARM({poId:'PO-404',gpReason:'process',purpose:'Printing'})]});a.run(fs.readFileSync(path.join(REPO,'js/vendor-pass.js'),'utf8'));
+    const {pre,ch,r}=await drive(a,"window.gpCloseShort('GP-004','torn at the vendor',{damaged:'1',missing:String(_gpSentQtyForPass(allPasses[0])-_gpReturnedSoFar('GP-004')-1)})");must(r,'close short');
+    if(!/"damaged":1,"missing":\d/.test(JSON.stringify(ch)))throw new Error('the numbers are not in what was written: '+JSON.stringify(ch));await same(pre,ch,MGR,'close short');});
   await mgr('gpTrackReturn',GARM({expectReturn:false,rev:2}),"window.gpTrackReturn('GP-004')");
   await mgr('gpReopen',GARM({expectReturn:false,closedShort:true,closedAt:5,returnStatus:'Closed short',rev:4}),"window.gpReopen('GP-004','more is coming')");
   await t('C: gpeEdit (a direct edit) - accepted for the four, refused for everyone else',async()=>{

@@ -201,4 +201,9 @@ Stage 9 (`gp-phase9`, built on main `a574fff`, v385) merged first; Stage 10's tw
 - Printing jobs (js/embellishments.js): one for each outside job, id `<PO>-<kind>`, with the vendor. The one rate of the recipe goes to the print (else the first job); the others get theirs by hand (`rateByHand`, "Set rate").
 - A removed (void) pass does not count: its own page offers to make it again.
 - `_gpTolFor` is 0 for these passes (`poId` + process + garments): 479 of 480 stays Partial until the last piece comes or a manager closes it short. Every other pass keeps its allowance.
+- Closing short asks how many pieces are damaged and how many missing (`vgpSplit`, they must add up). Stored on the `close-short` entry of the pass's `log` as `damaged` and `missing`; read with `vgpShort(p)` / `vgpShortText(p)`. What is typed in the panel lives in `_gpAct`, never read back by id: the panel can be on the page twice.
+- "Expected back" is 7 days (`VGP_DAYS`) when the vendor has no days of its own. Garment dye, when it gets a pass, takes 10.
+- Returns of pieces are whole numbers (`_gpWhole`); kg, metres and item units may be a fraction.
+- The paper carries the PO number as its barcode (`gpxPdfExtras`), and scanning it in the Returns form finds the pass.
+- QC (js/qc-dept.js) cannot close a PO while one of its passes is open, nor receive more than what is not at a vendor: `vgpQcBlock` (one read of the passes by `poId`; no answer = refused, in words). `vgpOutside(po,passes)` gives `{open,out,lost}`.
 - Store Accounts, vendor page: a read-only "Gate passes" list (`_acctVendorPasses`), matched by party key and other names, from the passes in memory. Parties rows show PO, job and pieces by size.

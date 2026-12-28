@@ -115,6 +115,9 @@ function _gpRetUnitLabel(r){
   const p=(typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[]).find(x=>x&&x.id===r.gpNum);
   return _gpUnitLabel(p||(r.unit==='qty'?{gpType:'item'}:{qtyUnit:r.unit}));
 }
+// Pieces come back whole; kg, metres and the units of item passes may be a fraction.
+const _gpWhole=p=>_gpUnitLabel(p)==='pcs';
+const GP_WHOLE_MSG='Pieces must be a whole number, like 12. Nothing was saved.';
 function _gpRetUnitKey(p){return p.gpType==='fabric'?'kg':(p.gpType==='item'?'qty':'pcs');}
 function _gpSentQtyForPass(p){
   if(p.gpType==='fabric')return parseFloat(p.fabricQty)||0;
@@ -233,7 +236,7 @@ function gpWhyNotOutstanding(p,backIn){
   if(p.closedShort){
     const when=p.closedAt?_gpDayStr(p.closedAt):'';
     const who=p.closedByName||p.closedBy||'';
-    return out('closed-short','Closed short'+(when?' on '+when:'')+(who?' by '+who:'')+(p.closeReason?': '+p.closeReason:'')+'. Back '+of+'.',{canReopen:!bs.full});
+    return out('closed-short','Closed short'+(when?' on '+when:'')+(who?' by '+who:'')+(p.closeReason?': '+p.closeReason:'')+'. Back '+of+'.'+(_gpSplits(p)?vgpShortText(p,' ','.'):''),{canReopen:!bs.full});
   }
   if(back>0&&bs.full)return out('returned','Fully returned: back '+of+'.');
   if(back>0)return out('stopped-partial','Return tracking is off after a partial return: back '+of+'.',{canTrack:true});
@@ -267,14 +270,14 @@ function gpNotTrackedList(passes){
 const GP_LOG_KEEP=50;
 function _gpManageErr(code,msg){const e=new Error(msg);e.gpCode=code;return e;}
 // Judges one action against the LIVE pass. Returns {patch} or throws a gpCode error.
-function _gpJudgeManage(kind,live,back,now,who,reason){
+function _gpJudgeManage(kind,live,back,now,who,reason,short){
   if(live.cancelled)throw _gpManageErr('cancelled',(live.id||'The pass')+' is cancelled.');
   if(live.voided)throw _gpManageErr('void',(live.id||'The pass')+' was removed (void).');
   if(live.sale)throw _gpManageErr('sale','A sale is not expected back.');
   if(_gpIsFabricIssue(live))throw _gpManageErr('fabric-issue','A fabric issue to a PO is not tracked for return.');
   const sent=_gpSentQtyForPass(live);
   const full=sent>0&&_gpBackState(live,back).full;
-  let patch;
+  let patch,split=null;
   if(kind==='track'){
     if(live.expectReturn)throw _gpManageErr('already','Return tracking is already on for this pass.');
     if(live.closedShort)throw _gpManageErr('closed-short','This pass was closed short. Use Reopen instead.');
@@ -284,6 +287,7 @@ function _gpJudgeManage(kind,live,back,now,who,reason){
   }else if(kind==='close'){
     if(!live.expectReturn)throw _gpManageErr('not-outstanding','This pass is not waiting for a return, so there is nothing to close.');
     if(full)throw _gpManageErr('full','Fully returned ('+_gpFmtQ(back)+' of '+_gpFmtQ(sent)+'): nothing to close short.');
+    if(_gpSplits(live)){const x=vgpSplit(_gpRound2(sent-back),short);if(x.error)throw _gpManageErr('split',x.error);split=x;}
     patch={expectReturn:false,closedAt:now,closedBy:who.u,closedByName:who.name,closeReason:reason,closedShort:true,returnStatus:'Closed short'};
   }else if(kind==='reopen'){
     if(live.expectReturn)throw _gpManageErr('already','This pass is already open for return.');
@@ -293,6 +297,7 @@ function _gpJudgeManage(kind,live,back,now,who,reason){
     patch={expectReturn:true,closedAt:null,closedShort:false,reopenedAt:now,reopenedBy:who.u,reopenedByName:who.name,reopenReason:reason,returnStatus:back>0?'Partial':'Open'};
   }else throw _gpManageErr('kind','Unknown action.');
   const entry={at:now,by:who.u,byName:who.name,action:kind==='track'?'track-return':(kind==='close'?'close-short':'reopen'),back:+(+back).toFixed(2),sent:+(+sent).toFixed(2)};
+  if(split){entry.damaged=split.damaged;entry.missing=split.missing;}
   if(reason)entry.reason=reason;
   const log=(Array.isArray(live.log)?live.log:[]).concat([entry]).slice(-GP_LOG_KEEP);
   patch.log=log;patch.rev=(parseInt(live.rev,10)||0)+1;
@@ -300,7 +305,9 @@ function _gpJudgeManage(kind,live,back,now,who,reason){
 }
 const _gpManageBusy={};
 const GP_MANAGE_VERB={track:'Gate pass return tracked',close:'Gate pass closed short',reopen:'Gate pass reopened'};
-async function _gpManage(kind,gpId,reasonIn){
+// Pieces of a PO at an outside vendor: closing short also says how many are damaged and how many are missing (js/vendor-pass.js).
+const _gpSplits=p=>typeof vgpKindOf==='function'&&!!vgpKindOf(p);
+async function _gpManage(kind,gpId,reasonIn,short){
   const res=(ok,o)=>Object.assign({ok},o||{});
   if(!_gpCanManage())return res(false,{code:'forbidden',error:'Only Abbas, Mustafa and the owners can do this.'});
   const page=allPasses.find(x=>x&&x.id===gpId);
@@ -320,7 +327,7 @@ async function _gpManage(kind,gpId,reasonIn){
       const live=snap.data()||{};
       if((parseInt(live.rev,10)||0)!==pageRev)throw _gpManageErr('stale',gpId+' was changed by someone else since this page loaded. Reload and look again. Nothing was saved.');
       const back=(typeof live.returnedQty==='number')?live.returnedQty:_gpReturnedSoFar(gpId);
-      patch=_gpJudgeManage(kind,Object.assign({id:gpId},live),back,now,who,reason).patch;
+      patch=_gpJudgeManage(kind,Object.assign({id:gpId},live),back,now,who,reason,short).patch;
       tx.update(ref,patch);
     });
     Object.assign(page,patch);   // the page's copy follows what was written
@@ -331,11 +338,11 @@ async function _gpManage(kind,gpId,reasonIn){
   }finally{delete _gpManageBusy[gpId];}
 }
 window.gpTrackReturn=function(id){return _gpManage('track',id,'');};
-window.gpCloseShort=function(id,reason){return _gpManage('close',id,reason);};
+window.gpCloseShort=function(id,reason,short){return _gpManage('close',id,reason,short);};
 window.gpReopen=function(id,reason){return _gpManage('reopen',id,reason);};
 
 // ── Buttons and the inline confirm panel (one open at a time, no native dialogs) ──
-let _gpAct=null;     // {id,kind,err}
+let _gpAct=null,_gpActN=0;     // {id,kind,err,reason,damaged,missing}. The panel can be on the page twice (the list and the open pass), so what is typed is kept here, never read back by id.
 let _gpNtOpen=false,_gpNtMax=25;
 const GP_ACT_LABEL={track:'Track return',close:'Close short',reopen:'Reopen'};
 function _gpBtnStyle(danger){return `padding:6px 12px;min-height:34px;border:1px solid ${danger?'var(--accent-urgent)':'var(--border)'};border-radius:6px;background:var(--surface);color:${danger?'var(--accent-urgent)':'var(--text)'};font-size:13px;cursor:pointer;font-family:inherit`;}
@@ -351,13 +358,15 @@ function _gpActionsHtml(p){
   let h='<div class="gp-acts" onclick="event.stopPropagation()" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px">'+
     kinds.map(k=>`<button type="button" class="gp-act-btn" onclick="window.gpActStart('${sid}','${k}')" style="${_gpBtnStyle(false)}">${GP_ACT_LABEL[k]}</button>`).join('')+'</div>';
   if(open){
-    const k=open.kind;
+    const k=open.kind,n=++_gpActN,left=_gpRound2(_gpSentQtyForPass(p)-_gpReturnedSoFar(p.id));
+    const num=(f,l)=>`<div class="field" style="margin:8px 0 0;flex:1 1 90px"><label for="gp-act-${f}-${n}">${l} *</label><input id="gp-act-${f}-${n}" type="text" inputmode="numeric" value="${_gpEsc(open[f])}" oninput="window.gpActType('${f}',this.value)" style="width:100%"></div>`;
+    const split=k==='close'&&_gpSplits(p)?`<div style="font-size:13px;margin-top:8px;color:var(--text)">${_gpFmtQ(left)} pieces did not come back. How many are damaged, and how many are missing?</div><div style="display:flex;gap:8px">${num('damaged','Damaged')}${num('missing','Missing')}</div>`:'';
     const intro=k==='track'?`Turn return tracking on for <b>${_gpEsc(p.id)}</b>? It will appear in Outstanding until it is back. Nothing else changes.`
       :k==='close'?`Close <b>${_gpEsc(p.id)}</b> short: it stops waiting for a return. The reason is kept. Stock is not changed.`
       :`Reopen <b>${_gpEsc(p.id)}</b>: it goes back to waiting for a return. Stock is not changed.`;
     h+=`<div class="gp-act-panel" onclick="event.stopPropagation()" style="margin-top:8px;padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--soft)">
       <div style="font-size:13px;line-height:1.45;color:var(--text)">${intro}</div>
-      ${k==='track'?'':`<div class="field" style="margin:8px 0 0"><label for="gp-act-reason">Reason *</label><input id="gp-act-reason" maxlength="300" placeholder="Why?" style="width:100%"></div>`}
+      ${k==='track'?'':`${split}<div class="field" style="margin:8px 0 0"><label for="gp-act-reason-${n}">Reason *</label><input id="gp-act-reason-${n}" class="gp-act-reason" maxlength="300" placeholder="Why?" value="${_gpEsc(open.reason)}" oninput="window.gpActType('reason',this.value)" style="width:100%"></div>`}
       ${open.err?`<div class="gp-act-err" style="margin-top:8px;font-size:13px;color:var(--accent-urgent)">${_gpEsc(open.err)}</div>`:''}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
         <button type="button" class="gp-act-go" onclick="window.gpActConfirm()" style="${_gpBtnStyle(k==='close')}">Confirm: ${GP_ACT_LABEL[k].toLowerCase()}</button>
@@ -375,23 +384,27 @@ function _gpRepaintManage(){
 window.gpActStart=function(id,kind){
   if(!_gpCanManage())return;
   if(!GP_ACT_LABEL[kind])return;
-  _gpAct={id,kind,err:''};_gpRepaintManage();
-  const i=document.getElementById('gp-act-reason');if(i&&typeof i.focus==='function')i.focus();
+  _gpAct={id,kind,err:'',reason:'',damaged:'',missing:''};_gpRepaintManage();_gpActFocus();
 };
+// The last one on the page that is really shown: the open pass lies over the list.
+function _gpActFocus(){
+  const l=typeof document.querySelectorAll==='function'?[...document.querySelectorAll('.gp-act-reason')].filter(i=>i.offsetParent!==null):[],i=l[l.length-1];
+  if(i&&typeof i.focus==='function')i.focus();
+}
+window.gpActType=function(f,v){if(_gpAct&&['reason','damaged','missing'].includes(f))_gpAct[f]=String(v==null?'':v);};
 window.gpActCancel=function(){_gpAct=null;_gpRepaintManage();};
 window.gpActConfirm=async function(){
   const a=_gpAct;if(!a)return;
-  const reason=(document.getElementById('gp-act-reason')?.value||'');
-  const r=await _gpManage(a.kind,a.id,reason);
+  const r=await _gpManage(a.kind,a.id,a.reason,{damaged:a.damaged,missing:a.missing});
   if(r.ok){
     _gpAct=null;
     showToast(a.id+': '+(a.kind==='track'?'return tracking is on':(a.kind==='close'?'closed short':'reopened')));
   }else{
-    _gpAct={id:a.id,kind:a.kind,err:r.error||'Not saved.'};
+    _gpAct=Object.assign({},a,{err:r.error||'Not saved.'});
     showToast(r.error||'Not saved.',true);
   }
   _gpRepaintManage();
-  if(!r.ok){const i=document.getElementById('gp-act-reason');if(i&&typeof i.focus==='function')i.focus();}
+  if(!r.ok)_gpActFocus();
 };
 
 // ── Returns tab: "Not outstanding" under the find box, and the "Not tracked" list ──
@@ -620,6 +633,7 @@ function _gpRetMatches(p,q){
   if(id.indexOf(n)>=0)return true;
   const bare=n.replace(/^gp/,'');                       // "gp13" -> "13": digits of the number
   if(bare&&id.replace(/^gp/,'').indexOf(bare)>=0)return true;
+  if(n.indexOf('po')===0&&_gpRetNorm(p.poId).indexOf(n)===0)return true;   // the PO barcode of a vendor pass
   return _gpRetNorm((p.article||'')+' '+(p.dest||'')).indexOf(n)>=0;
 }
 window.gpFindReturn=function(v){_gpRetFind=String(v==null?'':v);_gpRenderOutstanding();};
@@ -637,7 +651,7 @@ window.gpPickReturn=function(gpId){
     <div style="background:var(--soft);border-radius:9px;padding:11px 13px;font-size:13.5px;margin-bottom:12px">Sent <b>${sent} ${uL}</b> · already back <b>${back} ${uL}</b> · <b style="color:var(--accent-urgent)">${bal} ${uL}</b> still out. Tolerance ±${tol} ${uL}.</div>
     <div class="form-grid">
       <div class="field"><label for="ret2-date">Return date</label><input id="ret2-date" type="date" value="${_gpDayStr()}"></div>
-      <div class="field"><label for="ret2-qty">This load (${uL}) *</label><input id="ret2-qty" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0" oninput="window.gpRetPreview()">${bal>0?`<button type="button" class="gpn-btn gpn-allback" onclick="var q=document.getElementById('ret2-qty');q.value=${bal};window.gpRetPreview()">All back (${bal} ${uL})</button>`:''}</div>
+      <div class="field"><label for="ret2-qty">This load (${uL}) *</label><input id="ret2-qty" type="number" min="0" ${_gpWhole(p)?'step="1" inputmode="numeric"':'step="0.01" inputmode="decimal"'} placeholder="0" oninput="window.gpRetPreview()">${bal>0?`<button type="button" class="gpn-btn gpn-allback" onclick="var q=document.getElementById('ret2-qty');q.value=${bal};window.gpRetPreview()">All back (${bal} ${uL})</button>`:''}</div>
     </div>
     <div id="ret2-preview" style="margin:8px 0"></div>
     <div class="field"><label for="ret2-notes">Notes</label><input id="ret2-notes" placeholder="Optional — e.g. first wash lot"></div>
@@ -1387,6 +1401,7 @@ function _gpPlanReturn(kind,fresh,input,now,who){
       throw E('not-outstanding',gpId+' is no longer waiting for a return (it was closed, or return tracking is off). Nothing was saved. Reload the page.');
     const qty=Number(input.qty);
     if(!(qty>0)||!isFinite(qty))throw E('qty','Enter the returned quantity.');
+    if(_gpWhole(pass)&&!Number.isInteger(qty))throw E('whole',GP_WHOLE_MSG);
     const back0=_gpBackSum(fresh.returns),st=_gpBackState(pass,back0);
     const newBack=_gpRound2(back0+qty),ns=_gpBackState(pass,newBack);
     const uL=_gpUnitLabel(pass);
@@ -1432,7 +1447,7 @@ function _gpPlanReturn(kind,fresh,input,now,who){
   const date=String(input.date==null?'':input.date).trim(),notes=String(input.notes==null?'':input.notes).trim();
   const oldQty=parseFloat(r.returnedQty)||0;
   const changes=[];
-  if(_gpRound2(qty)!==_gpRound2(oldQty))changes.push({f:'returnedQty',from:oldQty,to:qty});
+  if(_gpRound2(qty)!==_gpRound2(oldQty)){if(_gpWhole(pass)&&!Number.isInteger(qty))throw E('whole',GP_WHOLE_MSG);changes.push({f:'returnedQty',from:oldQty,to:qty});}
   if(date!==String(r.date||''))changes.push({f:'date',from:r.date||'',to:date});
   if(notes!==String(r.notes||''))changes.push({f:'notes',from:r.notes||'',to:notes});
   if(!changes.length)throw E('nochange','Nothing was changed on '+r.id+'.');
@@ -2453,7 +2468,7 @@ window.gpRetEdit=function(retId){
   _gpRetModalShell('Edit return',`${_gpEsc(r.id)} · ${_gpEsc(r.gpNum||'')} · ${_gpEsc(r.vendor||'')} · ${_gpEsc(r.article||'')}`,`
     <div style="background:var(--soft);border-radius:9px;padding:10px 12px;font-size:13px;margin:10px 0">${ms.text}</div>
     <div class="form-grid">
-      <div class="field"><label for="rete-qty">This load${ms.uL?' ('+ms.uL+')':''} *</label><input id="rete-qty" type="number" min="0" step="0.01" value="${_gpEsc(r.returnedQty==null?'':r.returnedQty)}"></div>
+      <div class="field"><label for="rete-qty">This load${ms.uL?' ('+ms.uL+')':''} *</label><input id="rete-qty" type="number" min="0" step="${ms.p&&_gpWhole(ms.p)?1:0.01}" value="${_gpEsc(r.returnedQty==null?'':r.returnedQty)}"></div>
       <div class="field"><label for="rete-date">Return date</label><input id="rete-date" type="date" value="${_gpEsc(r.date||'')}"></div>
     </div>
     <div class="field"><label for="rete-notes">Notes</label><input id="rete-notes" value="${_gpEsc(r.notes||'')}"></div>
