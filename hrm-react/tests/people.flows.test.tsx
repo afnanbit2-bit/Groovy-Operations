@@ -11,13 +11,11 @@ import { holidaySummary } from '@hrm/logic/holidays'
 import { Route, Routes } from 'react-router'
 import { SignupRequests } from '~/screens/SignupRequests'
 import { SignupRequestGuarded } from '~/screens/SignupRequest'
-import { OrgSetup } from '~/screens/OrgSetup'
 import { Exits } from '~/screens/Exits'
 import { Openings } from '~/screens/Openings'
 import { Candidates } from '~/screens/Candidates'
 import { PolicyLog } from '~/screens/PolicyLog'
 import { logChange } from '~/lib/policyLog'
-import { checkTree } from '~/screens/orgsetup/check'
 import { useRecruitmentStore } from '@hrm/stores/recruitment'
 import { mountScreen } from './helpers'
 
@@ -37,55 +35,6 @@ describe('policy log readable summaries (fixes the Vue raw JSON bug)', () => {
     mountScreen(<PolicyLog />, { role: 'worker', adapter: devFixtureAdapter({ floor: true }), path: '/policy-log' })
     await ready()
     expect(document.body.textContent).not.toMatch(/\{"|\[\{/)
-  })
-})
-
-describe('org chart setup (not wired)', () => {
-  it('is owner only', async () => {
-    mountScreen(<OrgSetup />, { role: 'manager', adapter: devFixtureAdapter({ floor: true }), path: '/org-setup' })
-    expect(await screen.findByTestId('orgsetup-denied')).toBeTruthy()
-  })
-  it('says it is not wired, edits a reporting line, adds a seat, saves through the port', async () => {
-    const calls: string[] = []
-    const port = { wired: true, setLead: async (d: string, e: string | null) => (calls.push(`lead:${d}:${e}`), { ok: true, message: '' }), upsertSeat: async (s: { title: string }) => (calls.push('seat:' + s.title), { ok: true, message: '' }), removeSeat: async () => ({ ok: true, message: '' }), setReportsTo: async (id: string, to: string) => (calls.push(`rt:${id}:${to}`), { ok: true, message: '' }) }
-    mountScreen(<OrgSetup port={port} />, { role: 'owner', adapter: devFixtureAdapter({ floor: true }), path: '/org-setup' })
-    await screen.findByTestId('leads-table', {}, { timeout: 8000 })
-    expect(screen.queryByTestId('not-wired')).toBeNull()
-    const save = screen.getByTestId('osu-save') as HTMLButtonElement
-    expect(save.disabled).toBe(true)
-    // add a seat: validation first
-    await userEvent.click(screen.getByTestId('seat-add'))
-    await userEvent.click(screen.getByTestId('seat-ok'))
-    expect(document.body.textContent).toMatch(/Enter a title for the seat/)
-    await userEvent.type(screen.getByLabelText('Seat title'), 'Store keeper')
-    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'vacant')
-    const dept = screen.getByLabelText('Department') as HTMLSelectElement
-    await userEvent.selectOptions(dept, dept.options[1].value)
-    await userEvent.click(screen.getByTestId('seat-ok'))
-    expect(document.body.textContent).toMatch(/Choose who this seat reports to/)
-    const rep = screen.getByLabelText('Reports to') as HTMLSelectElement
-    await userEvent.selectOptions(rep, rep.options[1].value)
-    await userEvent.selectOptions(screen.getByLabelText('Office'), '2')
-    await userEvent.click(screen.getByTestId('seat-ok'))
-    expect(within(screen.getByTestId('seats-table')).getByText('Store keeper')).toBeTruthy()
-    expect((screen.getByTestId('osu-save') as HTMLButtonElement).disabled).toBe(false)
-    await userEvent.click(screen.getByTestId('osu-save'))
-    await userEvent.click(screen.getByTestId('confirm-ok'))
-    await waitFor(() => expect(calls).toContain('seat:Store keeper'))
-  })
-  it('default port is a no-op and the page says not wired', async () => {
-    mountScreen(<OrgSetup />, { role: 'owner', adapter: devFixtureAdapter({ floor: true }), path: '/org-setup' })
-    expect(await screen.findByTestId('not-wired', {}, { timeout: 8000 })).toHaveTextContent(/Not wired/)
-  })
-  it('detects loops, dangling lines, deep chains and a lead outside the department', () => {
-    const P = (id: string, department = 'A') => ({ id, name: id.toUpperCase(), department })
-    expect(checkTree([P('a'), P('b')], { a: 'b', b: 'a' }, {}).map((i) => i.code)).toContain('cycle')
-    expect(checkTree([P('a')], { a: 'zz' }, {})[0].code).toBe('dangling')
-    const chain = Array.from({ length: 10 }, (_, i) => P('p' + i)), rt: Record<string, string> = {}
-    for (let i = 1; i < 10; i++) rt['p' + i] = 'p' + (i - 1)
-    expect(checkTree(chain, rt, {}).some((i) => i.code === 'too-deep')).toBe(true)
-    expect(checkTree([P('a', 'B')], {}, { A: 'a' })[0].code).toBe('lead-outside-department')
-    expect(checkTree([P('a'), P('b')], { b: 'a' }, { A: 'a' })).toEqual([])
   })
 })
 

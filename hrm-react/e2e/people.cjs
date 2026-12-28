@@ -3,7 +3,7 @@
 // node e2e/people.cjs [flows|sweep|all] ; ONLY=<regex> limits areas ; shots go to /mnt/project-files/hrm-react/shots/ ; JSON lines + a summary; exit 1 on any failure.
 const { chromium } = require('playwright')
 const BASE = process.env.BASE || 'http://localhost:5173'
-const SHOTS = '/mnt/project-files/hrm-react/shots/'
+const SHOTS = process.env.SHOTS || '/mnt/project-files/hrm-react/shots/'
 const VPS = { 360: { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, 1280: { viewport: { width: 1280, height: 800 } } }
 const results = []
 const rec = (area, name, ok, info) => { results.push({ area, name, ok, info }); console.log(JSON.stringify({ area, name, ok, info })) }
@@ -60,7 +60,7 @@ async function block(area, tag, browser, role, vp, theme, fn) {
   catch (e) { rec(area, 'FLOW ' + tag, false, String(e).split('\n')[0].slice(0, 220)); if (c) await c.page.screenshot({ path: SHOTS + 'fail-' + area + '-' + tag + '.png' }).catch(() => {}) }
   finally { if (c) await c.ctx.close().catch(() => {}) }
 }
-const VIEWS = [[1280, 'light'], [360, 'dark']]
+const VIEWS = process.env.ALLVIEWS ? [[1280, 'light'], [1280, 'dark'], [360, 'light'], [360, 'dark']] : [[1280, 'light'], [360, 'dark']]
 
 // ---------------------------------------------------------------- flows (end to end, owner at both sizes, then the role checks)
 async function flows(browser) {
@@ -84,7 +84,7 @@ async function flows(browser) {
     })
     await block('org-setup', tag, browser, 'owner', vp, theme, async (page, bad) => {
       await go(page, '/org-setup'); await settle(page); await wait(page, '[data-testid=org-setup]')
-      rec('org-setup', `says not wired ${tag}`, !!(await page.$('[data-testid=not-wired]')), '')
+      rec('org-setup', `no "not wired" banner ${tag}`, !(await page.$('[data-testid=not-wired]')), '')
       await check(page, bad, 'org-setup', `owner open ${tag}`); await shot(page, `org-setup-owner-${tag}`)
       rec('org-setup', `save disabled until a change ${tag}`, await page.isDisabled('[data-testid=osu-save]'), '')
       const sel = await page.$('#lead-' + (await page.$$eval('[data-testid=leads-table] tbody tr td:first-child b', (e) => e[0].textContent.replace(/\W/g, ''))))
@@ -98,8 +98,21 @@ async function flows(browser) {
       rec('org-setup', `seat added ${tag}`, /Walk seat/.test(await text(page, '[data-testid=seats-table]')), '')
       await page.click('[data-act=seat-del]'); await page.click('[data-testid=confirm-ok]'); await page.waitForTimeout(200)
       rec('org-setup', `seat removed ${tag}`, !/Walk seat/.test(await text(page, 'main')), '')
-      await page.click('[data-testid=osu-save]'); await page.click('[data-testid=confirm-ok]'); await page.waitForTimeout(400)
-      rec('org-setup', `save says in this page only ${tag}`, /not wired/i.test(await text(page, '[data-testid=toast]').catch(() => '')) || /not wired/i.test(await text(page)), '')
+      // a loop is flagged and blocks Save (mockup: loops and too-deep chains block, the rest warn)
+      const rts = await page.$$('[data-testid=reports-table] select')
+      const v0 = await rts[0].getAttribute('id'), v1 = await rts[1].getAttribute('id')
+      const idOf = (id) => id.replace(/^rt-/, '')
+      await page.selectOption('#' + v0, idOf(v1)); await page.selectOption('#' + v1, idOf(v0))
+      rec('org-setup', `loop flagged ${tag}`, /Loop/.test(await text(page, '[data-testid=issues]').catch(() => '')), '')
+      await shot(page, `org-setup-loop-owner-${tag}`)
+      await page.click('[data-testid=osu-save]'); await page.click('[data-testid=confirm-ok]'); await page.waitForTimeout(300)
+      rec('org-setup', `loop blocks save ${tag}`, /Fix the loop/.test(await text(page, '[data-testid=osu-save-error]').catch(() => '')), '')
+      await page.selectOption('#' + v0, ''); await page.selectOption('#' + v1, '')
+      await page.click('[data-testid=osu-discard]'); await page.click('[data-testid=confirm-ok]'); await page.waitForTimeout(200)
+      rec('org-setup', `discard clears the change ${tag}`, await page.isDisabled('[data-testid=osu-save]'), '')
+      if (sel) await sel.selectOption({ index: 1 })
+      await page.click('[data-testid=osu-save]'); await page.click('[data-testid=confirm-ok]'); await page.waitForTimeout(600)
+      rec('org-setup', `save writes (fake adapter) ${tag}`, /Org chart saved/.test(await text(page, '[data-testid=toast]').catch(() => '') + await text(page)) && await page.isDisabled('[data-testid=osu-save]'), '')
       await check(page, bad, 'org-setup', `owner after save ${tag}`)
     })
     await block('candidates', tag, browser, 'owner', vp, theme, async (page, bad) => {

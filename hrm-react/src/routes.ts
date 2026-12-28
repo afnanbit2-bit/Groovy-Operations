@@ -25,15 +25,12 @@ const LINK_ROUTES: AppRoute[] = [
   { path: '/public-profile/:pid', view: 'PublicProfile', navId: 'my-team', title: 'Public profile' },
   { path: '/signup-request/:rid', view: 'SignupRequestGuarded', navId: 'signup-requests', title: 'Sign-up Request' },
   { path: '/kiosk-station', view: 'KioskStation', navId: 'kiosk-requests', title: 'Kiosk' },
-  // New owner screen with no Vue view. NOT WIRED: see NOT_WIRED below.
+  // New owner screen with no Vue view; wired to the portal's org and employees stores.
   { path: '/org-setup', view: 'OrgSetup', navId: 'my-team', title: 'Set up the org chart' },
 ]
 
 export const HOME_PATH = '/home'
 export const IMPLEMENTED = new Set<string>(['Holidays', 'Departments', 'Checkins', 'Home', 'Attendance', 'Reports', 'Leave', 'LeaveSelf', 'AttRequests', 'ShiftRequests', 'Announcements', 'Overtime', 'Notifications', 'KioskRequests', 'ShiftTimings', 'Advances', 'Loans', 'PieceRates', 'Payroll', 'Payslips', 'Policy', 'PolicyLog', 'Openings', 'Candidates', 'Interviews', 'Onboarding', 'Employees', 'Exits', 'MyProfile', 'MyTeam', 'PublicProfile', 'SignupRequests', 'SignupRequestGuarded', 'KioskStation', 'OrgSetup'])
-
-/** Screens built against a local port because the store they need is not on this branch. Saving does not write the company tree. */
-export const NOT_WIRED = new Set<string>(['OrgSetup'])
 
 export const ROUTES: AppRoute[] = [
   ...NAV_ITEMS.map((i) => ({ path: '/' + i.id, view: NAV_VIEWS[i.id] ?? '', navId: i.id, title: i.title })),
