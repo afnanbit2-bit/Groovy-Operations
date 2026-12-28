@@ -48,8 +48,7 @@ function banner(o) {
   const owners = userDefs().filter(d => ['owner', 'manager', 'worker', 'csr_lead', 'store'].includes(d.role));
   console.log(`
 ==========  GRVY Ops TEST COPY is running  (project ${PROJECT}, nothing here touches live)  ==========
- App:          http://localhost:${PORTS.web}/?env=emulator          (a red bar shows on every page)
- Functions:    http://localhost:${PORTS.functions}/.netlify/functions/<name>  (also proxied by the app server)
+${o.has('--no-web') ? '' : ` App:          http://localhost:${PORTS.web}/?env=emulator          (a red bar shows on every page)\n`}${o.has('--no-functions') ? '' : ` Functions:    http://localhost:${PORTS.functions}/.netlify/functions/<name>  (also proxied by the app server)\n`}
  Emulators:    auth ${HOST}:${PORTS.auth} | firestore ${HOST}:${PORTS.firestore} (databases (default) and hrm-db) | rtdb ${HOST}:${PORTS.database}
  Sign in:      username + password ${TEST_PASSWORD}   (test copy only)
                ${owners.map(d => d.u + ' (' + d.role + ')').join(', ')}

@@ -26,8 +26,8 @@ is not `demo-*`. Child processes get a scrubbed environment (`childEnv` in `lib.
 | Auth emulator | 127.0.0.1:9099 | one user per `@groovy.op` entry of `USER_DEFS` (read from `js/auth.js`), plus one signed-up-style employee |
 | Firestore emulator | 127.0.0.1:8080 | databases `(default)` and `hrm-db`, **each under its own current rules**: `firestore.rules` and `firestore.hrm.rules` |
 | Realtime Database emulator | 127.0.0.1:9000 | `database.rules.json`; seeded `attendance/<date>/<k40>`, `attendance/live`, `attendance/_meta` |
-| App server | http://localhost:8000/?env=emulator | Phase 2 (see below) |
-| Functions | http://localhost:8888/.netlify/functions/NAME | Phase 3 (see below) |
+| App server `web.mjs` | http://localhost:8000/ | the repo root served as is; opens straight in emulator mode (red bar) |
+| Functions `functions.mjs` | http://localhost:8888/.netlify/functions/NAME (also proxied through :8000) | the repo's own `netlify/functions/*.js`, run through their `exports.default` wrapper |
 
 The emulator keeps **one ruleset per database**: the default one is loaded at `/emulator/v1/projects/<p>:securityRules`, a
 named one at `/emulator/v1/projects/<p>/databases/hrm-db:securityRules`. `firebase.json` is not used (the emulator cannot take
@@ -60,6 +60,45 @@ their own: they use `@firebase/rules-unit-testing` against `127.0.0.1:8080`, e.g
 rules, so run them against a **separate** emulator launch if you do not want them to touch the test copy's data). To judge a
 CANDIDATE ruleset against the test copy, PUT it with `loadRules` from `tools/testcopy/lib.mjs`.
 
-## Honest limits
+## How the app is pointed at the emulators (no repo file changed)
 
-See "Stubbed and not covered" in the sections added per phase below.
+`js/env.js` already has an opt-in emulator mode (`?env=emulator`, local hostnames only, remembered in `sessionStorage`
+`gv-env`). `web.mjs` injects the one line that sets that key at the top of `index.html` **in the response only**; on Netlify
+the file is unchanged and the switch stays inert. Also in the served copy: `/sw.js` is a stub that removes service workers,
+`/version.json` is a fixed answer, `tools/ tests/ docs/ plans/ .git/` are not served. `--hrm-db` also sets
+`localStorage gv_hrm_db=1` (the app's own HRM second-database flag) and starts the functions with `HRM_DB=1`.
+
+## Functions (`functions.mjs`, `functions-server.cjs`)
+
+The function files run unmodified. Their environment is built from nothing: emulator hosts, a **throwaway fake service
+account made fresh at each start** (valid shape, belongs to nobody, never written to disk), a random `HRM_COOKIE_SECRET`,
+`HRM_ACCESS=all` (live default: owner), `SIGNUP_ENABLED=1`. Three layers keep them off live: stubbed names answer
+`503 {"error":"disabled in test copy"}` without loading; every outbound `fetch`/`http(s)` request to a non-local host throws
+`disabled in test copy`; no live credential exists in the process.
+
+* **Runs (verified by calling it):** `signup-status`, `signup-request`, `signup-activate`, `signup-admin`, `act-as`, `hrm-session`,
+  `admin-reset-password`/`admin-rename-display`/`admin-seed-profiles`/`board-seed`/`denim-ledger-redact`/`ma-attach`/`ma-share`/`passkey`
+  (they answer 400/401/403 without a token, as live does), `board-reminder`, `marketing-code-rollup`, `shopify-weekly-close`,
+  `shopify-article-rollup-*`, `ma-rollup-*`, `denim-ledger-sync-*` (read the emulator; ledger writes need `DENIM_LEDGER_WRITE`, unset).
+  Background functions answer 202 at once and run on.
+* **Stubbed:** `shopify-catalog-*`, `shopify-inventory*`, `shopify-order-*`, `shopify-sync-*` (Shopify); `postex-*` (courier);
+  `instagram-*`; `image-search` (Pexels); `link-preview` (fetches URLs); `marketing-discounts` (Shopify); `iclock` (the attendance
+  device's push endpoint); `rtdb-attendance-backup` and `ma-backup` (Google storage / live REST). Pattern in `functions-server.cjs` `STUB`.
+* **hrm-session needs an adapter, and says so:** the live function accepts only an RS256 token of project `groovy-gatepass`
+  checked against Google's published keys (`netlify/lib/hrm-gate.mjs`, by design). The emulator issues unsigned `demo-groovy-ops`
+  tokens, so the shim verifies the emulator token with the Admin SDK, re-signs the same claims with a throwaway key and serves that
+  key at the Google certs URL. The function's role decision, rate limits and cookie signing run unchanged on top. Passkey /
+  custom-token sign-ins (no email, needs Google's account lookup) are not covered.
+* **Not scheduled:** Netlify's cron entries are not run; call a function by hand.
+
+## Honest limits (read these)
+
+* The HRM portal (`/hrm/`, Vue) is a Vite build with the live Firebase config compiled in; this copy does not build it unless
+  `portal.mjs` has been run (see the portal section if present). Without it `/hrm/` answers 503 with that hint.
+* Shopify, couriers, Instagram, Cloudinary pictures (the app shows broken images; the seed has no picture URLs), the K40
+  device, push notifications and email are not there. The seed has no Shopify-synced customer data beyond a few invented orders.
+* The seed is wide, not deep: the main screens render, many rarely used collections (Master Accounts, QC lots, marketing, Denim)
+  are empty. Add to `seed.mjs` as screens need it.
+* Rules are loaded at start from the files on disk, not from what is published. Whether live equals the repo is a question only
+  the live ledger answers (`docs/claude/rules-publish-protocol.md`).
+* One start at a time: ports are fixed (9099, 8080, 9000, 8000, 8888).
