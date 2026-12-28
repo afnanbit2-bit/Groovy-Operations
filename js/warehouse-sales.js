@@ -643,7 +643,7 @@ function _whsRowHTML(s,today){
     <div class="whs-side"><div class="whs-amt">${_whsRs(s.total)}</div><div class="whs-badges">${_whsBadges(s,today)}</div></div>
   </div>`;
 }
-function whsSectionHTML(){
+function _whsSectionOldHtml(){
   if(!whsCanView())return '<div class="empty">Accounts is for the warehouse manager and the owners.</div>';
   if(!whsConfLoaded)whsLoadConfirmations().then(_whsRepaint);
   else{const r=whsRefreshIfStale();if(r)r.then(_whsRepaint);}
@@ -685,6 +685,38 @@ function whsSectionHTML(){
     </div>
     <div class="whs-foot-note">Paid sales, and pay-later bills once you mark them collected, go to Raees's Store Accounts. They count in his books only after he confirms he received the money: cash into the drawer, a bank transfer into MCB.</div>
   </div>`;
+}
+// ── New look (ui-kit/src/screens/accounts/WarehouseSales.tsx): the sales list, tiles, filter and search ─────────────────────────
+// Behind the per-user flag in js/kit-mount.js (kitEnabled('WarehouseSales'), off for everyone). Flag off, or the kit fails to load or throws:
+// _whsSectionOldHtml() draws today's list, byte for byte. READ-ONLY view: the model is the data this file already loaded; every button calls
+// the function today's button calls (whsNewSale, whsOpen, whsExport, the two retries). Record, collect, void, review and delete stay old.
+function _whsKitOn(){return typeof kitEnabled==='function'&&kitEnabled('WarehouseSales');}
+function _whsKitModel(){
+  return{denied:!whsCanView(),isOwner:_whsIsOwner(),canEntry:whsCanEntry(),today:whsToday(),sales:whSales,
+    conf:{loaded:whsConfLoaded,err:_whsConfErr?{code:_whsConfErr.code||'',message:_whsConfErr.message||''}:null,confs:whsConfirmations},
+    loadErr:_whsLoadErr,truncated:_whsTruncated,cap:_WHS_LOAD_CAP,pageSize:_WHS_PAGE};
+}
+function _whsKitActions(){
+  return{
+    newSale:()=>window.whsNewSale(),
+    open:id=>window.whsOpen(id),
+    exportXlsx:()=>window.whsExport(),
+    retry:()=>window.whsRetry(),
+    confRetry:()=>window.whsConfRetry(),
+    openOld:()=>{const h=document.getElementById('whs-kit-host');if(h&&typeof kitUnmount==='function')kitUnmount(h);const b=document.getElementById('fulfill-body');if(b)b.innerHTML=_whsSectionOldHtml();},
+  };
+}
+function _whsKitMount(){
+  const host=document.getElementById('whs-kit-host');
+  if(!host||!_whsSectionShown())return;
+  kitMount(host,'WarehouseSales',{vm:_whsKitModel(),actions:_whsKitActions()},()=>{const b=document.getElementById('fulfill-body');if(host.isConnected!==false&&b&&_whsSectionShown())b.innerHTML=_whsSectionOldHtml();},'WarehouseSales');
+}
+function whsSectionHTML(){
+  if(!_whsKitOn()||!whsCanView()||!whSalesLoaded)return _whsSectionOldHtml();   // not loaded yet: today's skeleton and its loads
+  if(!whsConfLoaded)whsLoadConfirmations().then(_whsRepaint);
+  else{const r=whsRefreshIfStale();if(r)r.then(_whsRepaint);}
+  setTimeout(_whsKitMount,0);
+  return'<div id="whs-kit-host"></div>';
 }
 window.whsSetFilter=function(f){_whsFilter=WHS_FILTERS.some(x=>x[0]===f)?f:'all';_whsShown=_WHS_PAGE;_whsRepaint();};
 window.whsMore=function(){_whsShown+=_WHS_PAGE;_whsRepaint();};
