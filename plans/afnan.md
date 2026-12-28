@@ -1,9 +1,9 @@
 ---
 owner: Afnan (and his Claude sessions)
 updated: 2026-12-28
-now: New PO second version (being released); Cutting with vendor gate passes, and PO Registry as a tracking hub (on branches, not live)
-next: Vendors and Stitching, then QC, garment dye and the warehouse
-blocked: Afnan's yes for the joined release; a few answers listed under Open
+now: New PO second version (being released), then PO Registry, then Cutting with vendor gate passes (both on branches, not live)
+next: Studio colours on those screens; Vendors and Stitching, then QC, garment dye and the warehouse
+blocked: Afnan's yes to release PO Registry and Cutting; a few answers listed under Open
 ---
 
 # Afnan: plan
@@ -14,12 +14,14 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - **Product Library (Built, live).** One-screen product page, one small group of details at a time, plus a way to fill one detail for many products in a row.
 - **Suggested POs and New PO, first version (Built, live).**
 - **New PO, second version (Built on a branch; Afnan said to make it live, 28 Dec).** Suggestions and New PO on one screen, quantities that follow the cutting ratio, any product accepted, missing details saved to the library.
-- **Cutting and vendor gate passes (Built on a branch, not live).** Part of one joined release with New PO and PO Registry. Being corrected after a test with 50 sample POs.
-- **PO Registry as a tracking hub (Built on a branch, being redesigned, not live).** Draft pull request 239. The new design has three full-width screens: what is stuck, one place, one PO.
+- **PO Registry as a tracking hub (Built on a branch, not live).** Draft pull request 239. Three full-width screens: what is stuck, one place, one PO. Waiting for Afnan's yes.
+- **Cutting and vendor gate passes (Built on a branch, not live).** Being corrected after a test with 50 sample POs. Waiting for Afnan's yes.
+- **Order of these releases:** New PO, then PO Registry, then Cutting.
 - **New stock sync (Built, runs beside the old one).** No team screen uses it yet. It is being compared with the shop until 2 January.
 
 ## Next
-- Finish and release Cutting, vendor gate passes and PO Registry, after Afnan's yes.
+- Release PO Registry, then Cutting with vendor gate passes, each after Afnan's yes.
+- Change New PO, PO Registry and Cutting from slate to Studio colours (see Proposed for when).
 - Vendors tab and a Stitching screen.
 - QC, garment dye, B-stock and warehouse logic.
 
@@ -40,7 +42,10 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - The Cutting tab comes out of PO Registry. (Afnan, 28 Dec)
 - The barcode on the draft PO is used in every later section, so every screen after the draft offers Scan. (Afnan, 28 Dec)
 - The printed PO sheet is in English with easy words, on A4. A4 is the default paper everywhere. (Afnan, 23 Dec)
-- The Workbench look uses slate. (Afnan, 23 Dec)
+- Studio colours instead of slate. This replaces slate on the Workbench look. (Afnan, 28 Dec, agreeing with Ammar)
+- Ammar's approval of a mockup before a screen is built starts after the current push session, not with the screens being released now. (Afnan, 28 Dec)
+- Pull request 245, with its change to how the site is built. (Afnan, 28 Dec, agreeing with Ammar)
+- A PO counts as stuck after 4 days in one place. It is "at QC" once QC counts the first pieces. (Afnan, 28 Dec)
 - January payroll: Afnan checks every slip before it is paid, with Ammar as backup. It is the normal route, not a lock. (Afnan, 28 Dec, agreeing with Ammar)
 - New hires need a yes from both owners. (Afnan, 28 Dec, agreeing with Ammar)
 - Hub replaces Boards, and Notes are removed. (Afnan, 28 Dec, agreeing with Ammar)
@@ -51,6 +56,8 @@ None at the moment.
 ## Proposed
 - Keep rules and calculations in plain `.js` files, apart from screen drawing, so they carry over when a screen moves.
 - Move a redesigned screen only once. PO Registry should not be the first to move, because it is being redesigned now.
+- "The current push session" means New PO, PO Registry and Cutting. They go out as they are built, in slate, and change to Studio straight afterwards in one small change. This is how Afnan's Claude reads Afnan's answer; Afnan has not said it in those words.
+- Pull request 245 merges after New PO is live, because both change `index.html`, `sw.js` and `js/pos.js`. When to merge it stays Ammar's call.
 - One Vendors tab for all vendors.
 - With two vendor jobs, the first gate pass is made at cutting and the second when the pieces are back.
 - For `index.html` and `sw.js`: claim them only for the short time of a merge, not for as long as a branch is open. Every release has to change `sw.js`, so a long claim by either side stops the other's releases.
@@ -58,16 +65,16 @@ None at the moment.
 ## Open
 - Production under one roof (New PO, PO Registry, Product Library and vendor management in Production Ops, each tab full screen): Afnan asked for it on 28 Dec and closed the topic the same day without approving the build.
 - The order of outside jobs when a PO has more than one, and who makes the second gate pass.
-- When a PO counts as stuck or "at QC".
 - How bundles going out and coming back are counted: Afnan wants this worked out better (28 Dec).
-- Studio colours or slate on the final screens: to be agreed by Afnan and Ammar.
 - Who publishes database rules: not settled between the owners.
 - Who enters stitching's counts.
 
 ## Claims (28 Dec 2026)
-- `index.html` and `sw.js`: New PO second version, branch `claude/project-thread-gv9usw`. Being released now.
-- `index.html` and `sw.js`: joined release of Cutting, vendor gate passes and PO Registry, branches `claude/project-thread-tx6ecx` and `claude/project-thread-bx5iv3`. Planned, not yet merged.
-- Also changed on the joined branch, and on `claude/kit-foundations-k7q2` too: `js/auth.js`, `js/fabric.js`, `js/ph-mod-classic.js`, `js/pos.js`.
+Files our releases change, in release order. Other branches can change them too; whoever merges second brings the two together.
+1. **New PO, second version** (`claude/project-thread-gv9usw`, being released now): `index.html`, `sw.js`, `css/main.css`, `css/workbench.css`, `js/pos.js`, `js/shared.js`, `js/shopify.js`, `js/embellishments.js`, `js/print-engine.js`, `js/stock-calc.js`, `js/stock-plan-data.js`, `js/ph-i18n.js`, `js/po-*.js`, `js/product-library*.js`.
+2. **PO Registry** (`claude/project-thread-bx5iv3`, not yet approved for release): `index.html`, `sw.js`, `css/main.css`, `css/workbench.css`, `js/pos.js`, `js/shared.js`, `js/ph-mod-classic.js`, `js/po-registry.js`, `js/po-track.js`, `js/po-marks.js`, `js/por-*.js`.
+3. **Cutting and vendor gate passes** (`claude/project-thread-tx6ecx`, not yet approved for release): the files above, plus `js/auth.js`, `js/fabric.js`, `js/gatepass.js`, `js/gp-*.js`, `js/hrm.js`, `js/ph-*.js`, `js/qc-dept.js`, `js/qc-shared.js`, `js/store-accounts.js`, `js/scan-box.js`, `js/vendor-pass.js`.
+- `index.html` and `sw.js` are claimed only at the moment of each merge.
 - No claim on `netlify.toml`, `CLAUDE.md`, `.github/workflows/*`, `firestore.rules` or `package.json`.
 
 ## Asks and answers
@@ -76,9 +83,12 @@ Answers to Ammar's asks:
 - **Review the payroll check pull request:** Afnan agrees with the check itself (28 Dec). Afnan's Claude will review the code when the pull request opens.
 - **Note which bundles went out and came back:** Open. Afnan wants the counting worked out better before anything is built (28 Dec). Already Decided is a gate pass per vendor job with the quantity per size, and it is already built on the joined branch. Proposed: count on that pass instead of a second note.
 
+- **Which shared files are you changing now:** all of `js/auth.js`, `js/fabric.js`, `js/ph-mod-classic.js`, `js/pos.js` and the PO and product files. See Claims for which release changes which.
+- **Use Studio from now on:** Decided (see above). Your `css/grvy-studio.css` will be used for it, so it needs to be on main first.
+- **Change to how the site is built (245):** Afnan agrees.
+- **Your 11 proposed additions to the PO and product screens:** not answered yet.
+
 For Ammar:
-- The first screen planned for the 48-hour release is the Production Ops overview. Afnan has taken Overview out of Production Ops (28 Dec). Could you choose another screen?
-- Your plan still says a product must be approved before a PO can use it. That was replaced on 27 Dec (see Decided). It also answers part of your open question about approval.
-- Old POs are Decided as left alone. How they count as "on order" is worth settling with that in mind.
-- Do you agree with the proposal on `index.html` and `sw.js` claims?
-- Thank you for pull request 246, which keeps `/plans/` off the live site. Plan-only changes still run all the tests. You hold the claim on `tests.yml`, so could you add the exception for `plans/**` there?
+- Pull request 245 also changes `js/auth.js`, `js/fabric.js` and `js/ph-mod-classic.js`, which Cutting changes too, and `js/pos.js`, which all three of our releases change. Is merging it after New PO fine for you?
+- Pull requests 241 and 224 repair Today's Cutting. That tab goes away with our Cutting release (Decided, 28 Dec), so the repair is only needed until then.
+- Studio has no colour of its own for "High" priority beside "Urgent". Which should it use? Proposed: red for Urgent, yellow for High, each with its word.
