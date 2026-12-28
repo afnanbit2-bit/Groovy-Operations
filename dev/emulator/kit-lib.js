@@ -104,10 +104,10 @@ function create(cfg) {
     const lv = out.filter(o => o.level);
     return { min: out[0], minLevel: lv[0], n: out.length, nLevel: lv.length };
   }, kitSel);
-  /* Standard Part 2 steps for one set of pages: pages = [[showPage id, readySelector, label]], kitSel / hostSel as above. */
-  async function sweep(w, vp, theme, pages, kitSel, hostSel, prep) {
+  /* Standard Part 2 steps for one set of pages: pages = [[showPage id, readySelector, label]], kitSel / hostSel as above. `open(page,id,ready)` replaces showPage when a page is a tab inside one page. */
+  async function sweep(w, vp, theme, pages, kitSel, hostSel, prep, open) {
     const { page } = w;
-    const visit = async (id, ready) => { await go(page, id, ready); if (prep) await prep(page, id); };
+    const visit = async (id, ready) => { await (open ? open(page, id, ready) : go(page, id, ready)); if (prep) await prep(page, id); };
     await step('S2 no horizontal overflow on any page', async () => {
       const out = [];
       for (const [id, ready, label] of pages) { await visit(id, ready); const o = await overflow(page, hostSel); if (o.doc > 1 || o.host > 1) out.push(label + ' ' + JSON.stringify(o)); }
@@ -162,4 +162,5 @@ function create(cfg) {
   }
   return { step, expect, world, login, flagOn, flagOff, go, shot, themeOf, sweep, main, L, rows, SLOW, FS, put, putAll, authUser, fv };
 }
-module.exports = { create, put, putAll, authUser, PASSWORD, FS, expect, arg };
+const fingerprint = async cols => { const out = []; for (const c of cols) { let tok = '', docs = []; do { const r = await fetch(FS + '/' + c + '?pageSize=500' + (tok ? '&pageToken=' + tok : ''), { headers: { Authorization: 'Bearer owner' } }).then(x => x.json()); docs = docs.concat(r.documents || []); tok = r.nextPageToken || ''; } while (tok); out.push(c + ':' + docs.length + ':' + require('crypto').createHash('md5').update(docs.map(d => d.name + d.updateTime).sort().join()).digest('hex').slice(0, 10)); } return out.join('|'); };
+module.exports = { fingerprint, create, put, putAll, authUser, PASSWORD, FS, expect, arg };
