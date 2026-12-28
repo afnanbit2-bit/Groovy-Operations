@@ -60,6 +60,14 @@ const REBOOKABLE = ["cancelled", "failed"];                      // a new bookin
 // The ONE allow-list: may book, cancel, print a label and read cities. Adding a person = one line here + the same email in the bridge_parcels read rule.
 const BRIDGE_USERS = ["afnan@groovy.op", "ammar@groovy.op", "mustafa@groovy.op", "umair@groovy.op", "sami@groovy.op"];
 const AUDIT_CAP = 200, RAW_CAP = 8000, FETCH_MS = 25000, BULK_CHUNK = 50, SYNC_LIMIT = 500;
+// The QA account (claude@groovy.op) may call ONLY `ping`. Same email + uid pin as netlify/lib/hrm-gate.mjs (QA_EMAIL, QA_UID); a test keeps them equal.
+const QA_EMAIL = "claude@groovy.op", QA_UID = "8TKOO3GKhBb0NSEEK15LFTIAshI2";
+// Parcels the poller and the webhook may move (anything else is booking/cancelling/failed/final).
+const SYNCABLE_STAGES = ["booked", "unbooked", "warehouse", "transit", "ofd", "attempted", "ofr", "returned", "unknown"];
+const ADVISABLE_STAGES = ["warehouse", "transit", "ofd", "attempted", "ofr"];          // + "booked" in stand-in mode so the team can practise
+const ADVICE_CAP = 20, ADVICE_DUP_MS = 10 * 60 * 1000, ADVICE_TEXT = 200;
+// Webhook limits.
+const WEBHOOK_MAX_BYTES = 64 * 1024, WEBHOOK_MAX_CANDIDATES = 20, WEBHOOK_PER_MINUTE = 30, WEBHOOK_MIN_SECRET = 24;
 
 const STAND_IN_CITIES = [{ id: "1", name: "Karachi" }, { id: "2", name: "Lahore" }, { id: "3", name: "Islamabad" }, { id: "4", name: "Rawalpindi" }, { id: "5", name: "Peshawar" }];
 const STAND_IN_PDF = "%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
@@ -201,6 +209,7 @@ function makeBridge(deps) {
     orderNumber: id, stage: p.stage, rawStatus: p.rawStatus || "", trackingNumber: p.trackingNumber || "", mode: p.mode, cod: p.cod,
     cityId: p.cityId || "", cityName: p.cityName || "", bookedBy: p.bookedBy || "", bookedAt: p.bookedAt || 0,
     cancel: p.cancel || null, lastSyncAt: p.lastSyncAt || 0, open: !!p.open, message: p.message || "",
+    returnState: p.returnState || "", charges: p.charges || null,
   });
   const refuse = (code, message, extra) => Object.assign({ ok: false, refused: true, code, message }, extra || {});
 
@@ -250,7 +259,7 @@ function makeBridge(deps) {
     if (real.length && !cfg.hasCreds) return { ok: false, byTn, error: "No Bridge credentials: live parcels cannot be read." };
     for (let i = 0; i < real.length; i += BULK_CHUNK) {
       const chunk = real.slice(i, i + BULK_CHUNK);
-      const r = await api("bulk", { tracking_numbers: chunk });
+      const r = await api("bulk", { shipped_ref: chunk });                 // Postman: bulktrackingapi { shipped_ref: [tracking numbers] }
       if (!r.ok) return { ok: false, byTn, error: r.error || "HTTP " + r.httpStatus };
       findParcels(r.data).forEach((x) => { if (chunk.indexOf(x.tn) >= 0 && x.status) byTn[x.tn] = x.status; });
     }
@@ -259,7 +268,7 @@ function makeBridge(deps) {
   async function trackOne(p) {
     if (p.mode === "test" || /^TEST-/.test(p.tn)) return { ok: true, status: standInStatus(p.bookedAt) };
     if (!cfg.hasCreds) return { ok: false, error: "No Bridge credentials." };
-    const r = await api("track", { tracking_number: p.tn });
+    const r = await api("track", { shipped_ref: p.tn });                 // Postman: trackingapi { shipped_ref (mandatory), id (optional order id) }
     if (!r.ok) return { ok: false, error: r.error || "HTTP " + r.httpStatus };
     const s = findFirst(r.data, BRG_KEYS.status);
     return s ? { ok: true, status: s } : { ok: false, error: "No status found in Bridge's answer." };
@@ -470,7 +479,7 @@ function makeBridge(deps) {
       return { ok: true, mode: "test", contentType: "application/pdf", pdfBase64: Buffer.from(STAND_IN_PDF + "% TEST label " + p.trackingNumber + "\n").toString("base64") };
     }
     if (!cfg.hasCreds) return refuse("not_configured", "Bridge credentials are not set, so a real label cannot be fetched.");
-    const r = await api("label", { tracking_number: p.trackingNumber }, true);
+    const r = await api("label", { trackingnos: p.trackingNumber }, true); // Postman: pdfapi { trackingnos: comma separated }
     if (!r.ok) { await audit(by, "label", key, "error", r.error || "HTTP " + r.httpStatus); return refuse("bridge_error", "Bridge did not return a label."); }
     let b64 = r.base64 || "", url = "";
     if (!b64 && r.data) {
@@ -483,18 +492,147 @@ function makeBridge(deps) {
     return { ok: true, mode: "live", contentType: "application/pdf", pdfBase64: b64 || undefined, url: url || undefined };
   }
 
-  // ── charges, shipper advice (thin pass-through) ───────────────────────────────────────────
-  async function charges(by, fields) {
-    if (!cfg.hasCreds) return { ok: true, mode: "test", charges: { standIn: true } };
-    const r = await api("charges", isObj(fields) ? fields : {});
-    await audit(by, "charges", "", r.ok ? "ok" : "error", r.error || "");
-    return r.ok ? { ok: true, mode: "live-read", charges: r.raw } : { ok: false, error: "Bridge did not answer." };
+  // ── ping (read-only connection proof) ─────────────────────────────────────────────────────
+  // ONE citiesapi call. Returns only counts and KEY NAMES, never a value, the token or the client id. See brgPing below.
+  async function ping(by) {
+    const out = await brgPing(cfg, fetchFn, now);
+    await audit(by, "ping", "", out.ok ? "ok" : (out.credsConfigured ? "error" : "no_creds"), "http " + out.httpStatus);
+    return out;
   }
-  async function advise(by, fields) {            // a WRITE (advice to the courier): stand-in unless live
-    if (!cfg.live) { await audit(by, "advise", "", "ok", "stand-in"); return { ok: true, mode: "test", standIn: true }; }
-    const r = await api("advise", isObj(fields) ? fields : {});
-    await audit(by, "advise", "", r.ok ? "ok" : "error", r.error || "");
-    return r.ok && !looksFailed(r.data) ? { ok: true, mode: "live", raw: r.raw } : refuse("bridge_error", "Bridge did not accept the advice.");
+
+  // ── charges per parcel (read-only) ────────────────────────────────────────────────────────
+  // Postman: POST /charges { clients, token, shipped_ref }. The answer's shape is UNVERIFIED: the scrubbed answer is kept as-is on the
+  // parcel (`charges.raw`) and `charges.amount` is a best-effort first number found under a few likely key names (hypothesis, unverified).
+  const CHARGE_KEYS = ["total_charges", "totalCharges", "shipping_charges", "delivery_charges", "charges", "total", "amount", "charge"];
+  async function charges(by, input) {
+    const key = orderKey(isObj(input) ? input.orderNumber : "");
+    if (!key) return refuse("bad_request", "orderNumber is required.");
+    const ref = db().collection("bridge_parcels").doc(key);
+    const snap = await ref.get();
+    if (!snap.exists) return refuse("not_found", "There is no Bridge parcel for this order.");
+    const p = snap.data();
+    if (!p.trackingNumber) return refuse("no_tracking", "This parcel has no tracking number yet.");
+    if (p.mode === "test" || /^TEST-/.test(p.trackingNumber)) {
+      const c = { at: now(), mode: "test", standIn: true, amount: null, raw: { standIn: true } };
+      await ref.update({ charges: c });
+      await audit(by, "charges", key, "ok", "stand-in");
+      return { ok: true, mode: "test", charges: c };
+    }
+    if (!cfg.hasCreds) return refuse("not_configured", "Bridge credentials are not set, so charges cannot be read.");
+    const r = await api("charges", { shipped_ref: p.trackingNumber });
+    if (!r.ok || looksFailed(r.data) || (isObj(r.data) && r.data._nonJson)) { await audit(by, "charges", key, "error", r.error || "HTTP " + r.httpStatus); return refuse("bridge_error", "Bridge did not return the charges."); }
+    const found = findFirst(r.data, CHARGE_KEYS), n = Number(String(found).replace(/,/g, ""));
+    const c = { at: now(), mode: "live", amount: found && isFinite(n) ? n : null, raw: r.raw };
+    await ref.update({ charges: c });
+    await audit(by, "charges", key, "ok", c.amount === null ? "no amount found" : "amount found");
+    return { ok: true, mode: "live-read", charges: c };
+  }
+
+  // ── shipper advice: re-attempt (1) or return (2) for ONE parcel ───────────────────────────
+  // Postman: POST /shipperadvise { clients, token, shipped_ref, request_type "1"|"2", request_description } -> { success, "Complaint Id", tracking }.
+  // A WRITE to the courier. Never real unless BRIDGE_BOOKING_LIVE === "live": otherwise a stand-in OK and no network call. Audited every time.
+  async function advise(by, input) {
+    const i = isObj(input) ? input : {};
+    const key = orderKey(i.orderNumber);
+    const type = String(i.requestType === undefined ? "" : i.requestType).trim();
+    const text = str(i.description, ADVICE_TEXT).trim();
+    if (!key) return refuse("bad_request", "orderNumber is required.");
+    if (type !== "1" && type !== "2") return refuse("bad_request", "requestType must be 1 (re-attempt) or 2 (return).");
+    if (!text) return refuse("bad_request", "A short description is required.");
+    const ref = db().collection("bridge_parcels").doc(key);
+    const snap = await ref.get();
+    if (!snap.exists) { await audit(by, "advise", key, "refused", "no parcel"); return refuse("not_found", "There is no Bridge parcel for this order."); }
+    const p0 = snap.data();
+    if (!p0.trackingNumber) { await audit(by, "advise", key, "refused", "no tracking number"); return refuse("no_tracking", "This parcel has no tracking number yet."); }
+    const okStages = cfg.live ? ADVISABLE_STAGES : ADVISABLE_STAGES.concat(["booked"]);
+    if (okStages.indexOf(p0.stage) < 0) { await audit(by, "advise", key, "refused", "stage " + p0.stage); return refuse("not_adviseable", "Advice can only be sent for a parcel that is on its way (this one is \"" + (p0.rawStatus || p0.stage) + "\")."); }
+    const standIn = !cfg.live || p0.mode === "test";                        // a TEST- number never goes to the real API
+    if (!standIn && !cfg.hasCreds) { await audit(by, "advise", key, "refused", "no credentials"); return refuse("not_configured", "Bridge credentials are not set."); }
+
+    // Reserve inside a transaction: the same advice twice within ten minutes is refused (a double click must not file two complaints).
+    const at = now();
+    const res = await db().runTransaction(async (tx) => {
+      const s2 = await tx.get(ref), cur = s2.exists ? s2.data() : null;
+      if (!cur) return { refused: "not_found" };
+      const list = Array.isArray(cur.advice) ? cur.advice : [];
+      if (list.some((a) => a && a.type === type && a.result !== "failed" && at - Number(a.at || 0) < ADVICE_DUP_MS && !!a.standIn === standIn)) return { refused: "duplicate_advice" };
+      const entry = { at, by: str(by, 80), type, description: text, mode: standIn ? "test" : "live", standIn, result: "started", complaintId: "" };
+      tx.update(ref, { advice: list.concat([entry]).slice(-ADVICE_CAP) });
+      return { entry };
+    });
+    if (res.refused) { await audit(by, "advise", key, "refused", res.refused); return refuse(res.refused, res.refused === "duplicate_advice" ? "The same advice was already sent for this parcel in the last 10 minutes." : "There is no Bridge parcel for this order."); }
+
+    const finish = async (result, complaintId, extra) => {
+      const fresh = (await ref.get()).data() || {};
+      const list = (Array.isArray(fresh.advice) ? fresh.advice : []).map((a) => (a && a.at === at && a.by === str(by, 80) && a.type === type ? Object.assign({}, a, { result, complaintId: str(complaintId, 80) }) : a));
+      const patch = { advice: list, audit: appendAudit(fresh.audit, line(by, "advise", result, "type " + type + (standIn ? " (stand-in)" : ""))) };
+      if (type === "2" && result === "ok" && !/^(returned|confirmed)$/.test(String(fresh.returnState || ""))) patch.returnState = "requested";
+      await ref.update(patch);
+      await audit(by, "advise", key, result, "type " + type + (standIn ? " stand-in" : "") + (complaintId ? " complaint " + str(complaintId, 40) : ""));
+      return Object.assign({ ok: result === "ok", mode: standIn ? "test" : "live", standIn, requestType: Number(type), complaintId: str(complaintId, 80) }, extra || {});
+    };
+    if (standIn) return finish("ok", "TEST-ADV-" + at.toString(36), {});
+    const r = await api("advise", { shipped_ref: p0.trackingNumber, request_type: type, request_description: text });
+    const sf = isObj(r.data) ? String(r.data.success === undefined ? "" : r.data.success).toLowerCase() : "";
+    const failed = looksFailed(r.data) || sf === "false" || sf === "0" || sf === "failed" || sf === "error";
+    if (r.ok && !failed && !(isObj(r.data) && r.data._nonJson)) {
+      const cid = findFirst(r.data, ["Complaint Id", "complaint_id", "complaintId", "complaint"]);
+      return finish("ok", cid, cid ? {} : { warning: "Bridge answered OK but gave no complaint id: check the Bridge portal." });
+    }
+    const definite = !r.networkError && r.httpStatus >= 400 && r.httpStatus < 500 || (r.ok && failed);
+    const out = await finish(definite ? "failed" : "unconfirmed", "", {});
+    return Object.assign(refuse(definite ? "bridge_refused" : "advice_unconfirmed", definite ? "Bridge refused the advice." : "Bridge's answer could not be read: check the Bridge portal before sending it again."), { mode: out.mode });
+  }
+
+  // ── applying a status (shared by the poller and the webhook) ──────────────────────────────
+  // MERGE-ONLY and no downgrade from a final state: a parcel that is delivered, cancelled, failed or Returned Confirmed is never touched.
+  // An unmapped status never moves the stage (the raw text is kept). Idempotent: the same status twice is "unchanged".
+  const isFinalParcel = (p) => !!p && (["delivered", "cancelled", "failed"].indexOf(p.stage) >= 0 || (p.stage === "returned" && normStatus(p.rawStatus) === "returned confirmed"));
+  const returnStateFor = (stage, rawNorm, prev) => (stage === "returned" ? (rawNorm === "returned confirmed" ? "confirmed" : "returned") : prev === "requested" ? "requested" : "");
+  function planStatus(p, rawStatus, who) {
+    if (isFinalParcel(p)) return { kind: "final" };
+    const m = mapStatus(rawStatus);
+    const stage = m.mapped ? m.stage : p.stage;                       // an unmapped status never moves the stage
+    const rs = m.mapped ? returnStateFor(stage, normStatus(m.raw), p.returnState) : (p.returnState || "");
+    if (stage === p.stage && m.raw === p.rawStatus && rs === (p.returnState || "")) return { kind: "unchanged", m, stage, rs };
+    return {
+      kind: "changed", m, stage, rs, from: p.stage,
+      patch: {
+        stage, rawStatus: m.raw, lastSyncAt: now(), open: !(m.mapped && m.final), statusMapped: m.mapped, returnState: rs,
+        audit: appendAudit(p.audit, line(who, who, "ok", p.stage + " -> " + stage + " (" + m.raw + ")")),
+      },
+    };
+  }
+
+  // ── webhook: candidate tracking numbers in, re-read from Bridge, apply what Bridge itself says ──
+  // The payload is NEVER trusted: only the tracking numbers are taken from it (already shape-checked by the caller); every status
+  // comes from a fresh bulk tracking read. Writes only when BRIDGE_SYNC_WRITE === "live"; otherwise counts only.
+  async function applyTracking(who, tns) {
+    const out = { candidates: tns.length, matched: 0, changed: 0, unchanged: 0, final: 0, skipped: 0, errors: 0, newReturns: 0, write: cfg.syncWrite };
+    if (!tns.length) return out;
+    const snap = await db().collection("bridge_parcels").where("trackingNumber", "in", tns).get();
+    const parcels = [];
+    snap.docs.forEach((d) => {
+      const p = d.data() || {};
+      if (p.mode !== "live" || /^TEST-/.test(String(p.trackingNumber || ""))) { out.skipped++; return; }   // Bridge does not know stand-in parcels
+      out.matched++;
+      if (isFinalParcel(p)) { out.final++; return; }
+      if (SYNCABLE_STAGES.indexOf(p.stage) < 0) { out.skipped++; return; }
+      parcels.push({ id: d.id, p });
+    });
+    if (!parcels.length) return out;
+    const t = await trackMany(parcels.map((x) => ({ tn: x.p.trackingNumber, mode: x.p.mode, bookedAt: x.p.bookedAt })));
+    if (!t.ok) out.errors++;
+    for (const x of parcels) {
+      const rawStatus = t.byTn[x.p.trackingNumber];
+      if (!rawStatus) { out.skipped++; continue; }
+      const plan = planStatus(x.p, rawStatus, who);
+      if (plan.kind === "unchanged") { out.unchanged++; continue; }
+      if (plan.kind !== "changed") { out.final++; continue; }
+      out.changed++; if (plan.stage === "returned" && x.p.stage !== "returned") out.newReturns++;
+      if (cfg.syncWrite) await db().collection("bridge_parcels").doc(x.id).update(plan.patch);
+    }
+    return out;
   }
 
   // ── status sync (poller) ──────────────────────────────────────────────────────────────────
@@ -504,36 +642,149 @@ function makeBridge(deps) {
     const sum = { write, considered: 0, changed: 0, unchanged: 0, skipped: 0, unmapped: [], errors: [], at: now() };
     const snap = await db().collection("bridge_parcels").where("open", "==", true).get();
     const parcels = [];
-    snap.docs.slice(0, SYNC_LIMIT).forEach((d) => { const p = d.data(); if (p.trackingNumber && ["booked", "unbooked", "warehouse", "transit", "ofd", "attempted", "ofr", "returned", "unknown"].indexOf(p.stage) >= 0) parcels.push({ id: d.id, p }); else sum.skipped++; });
+    snap.docs.slice(0, SYNC_LIMIT).forEach((d) => { const p = d.data(); if (p.trackingNumber && SYNCABLE_STAGES.indexOf(p.stage) >= 0) parcels.push({ id: d.id, p }); else sum.skipped++; });
     sum.considered = parcels.length;
     const t = await trackMany(parcels.map((x) => ({ tn: x.p.trackingNumber, mode: x.p.mode, bookedAt: x.p.bookedAt })));
     if (!t.ok) sum.errors.push(t.error);
     const seen = {};
+    sum.returns = { returned: 0, confirmed: 0, requested: 0 }; sum.newReturns = 0;
     for (const x of parcels) {
       const rawStatus = t.byTn[x.p.trackingNumber];
-      if (!rawStatus) { sum.skipped++; continue; }
-      const m = mapStatus(rawStatus);
-      if (!m.mapped && sum.unmapped.indexOf(m.raw) < 0) sum.unmapped.push(m.raw);
-      const stage = m.mapped ? m.stage : x.p.stage;                 // an unmapped status never moves the stage
-      if (stage === x.p.stage && m.raw === x.p.rawStatus) { sum.unchanged++; continue; }
-      sum.changed++; seen[x.id] = { from: x.p.stage, to: stage };
-      if (write) {
-        await db().collection("bridge_parcels").doc(x.id).update({
-          stage, rawStatus: m.raw, lastSyncAt: now(), open: !(m.mapped && m.final), statusMapped: m.mapped,
-          audit: appendAudit(x.p.audit, line("sync", "sync", "ok", x.p.stage + " -> " + stage + " (" + m.raw + ")")),
-        });
-      }
+      if (!rawStatus) { sum.skipped++; if (x.p.returnState === "requested") sum.returns.requested++; continue; }
+      const plan = planStatus(x.p, rawStatus, "sync");
+      if (plan.kind === "final") { sum.skipped++; continue; }
+      if (!plan.m.mapped && sum.unmapped.indexOf(plan.m.raw) < 0) sum.unmapped.push(plan.m.raw);
+      if (plan.stage === "returned") sum.returns[plan.rs === "confirmed" ? "confirmed" : "returned"]++; else if (plan.rs === "requested") sum.returns.requested++;
+      if (plan.kind === "unchanged") { sum.unchanged++; continue; }
+      sum.changed++; seen[x.id] = { from: x.p.stage, to: plan.stage };
+      if (plan.stage === "returned" && x.p.stage !== "returned") sum.newReturns++;
+      if (write) await db().collection("bridge_parcels").doc(x.id).update(plan.patch);
     }
-    if (write) { try { await db().collection("bridge_sync_meta").doc("last_run").set({ at: sum.at, considered: sum.considered, changed: sum.changed, unmapped: sum.unmapped.slice(0, 50), errors: sum.errors.slice(0, 5) }); } catch (e) { /* meta is best effort */ } }
+    if (write) { try { await db().collection("bridge_sync_meta").doc("last_run").set({ at: sum.at, considered: sum.considered, changed: sum.changed, unmapped: sum.unmapped.slice(0, 50), errors: sum.errors.slice(0, 5), returns: sum.returns, newReturns: sum.newReturns }); } catch (e) { /* meta is best effort */ } }
     sum.changes = seen;
     return sum;
   }
 
-  return { cfg, mode, cities, trackOne, trackMany, book, cancel, label, charges, advise, sync, audit };
+  return { cfg, mode, cities, ping, trackOne, trackMany, book, cancel, label, charges, advise, applyTracking, sync, audit };
+}
+
+// ── brgPing: read-only connection proof ────────────────────────────────────────────────────
+// ONE citiesapi call (never booking, cancel or label). Returns ONLY: ok, HTTP status, latency, number of cities, the TOP-LEVEL KEY NAMES of the
+// answer and of its first city item, and whether credentials / live booking are configured. Never a value, never the token or client id.
+// Key names are cut to a safe alphabet and length, so a key that is really data (an id used as a key) cannot leak whole: it shows as "(odd key)".
+function brgKeyNames(o, secrets) {
+  if (!isObj(o)) return [];
+  return Object.keys(o).slice(0, 40).map((k) => {
+    // A field-name shape only: letters first, at most two words, no run of 5+ digits (ids, phones and tracking numbers are not field names).
+    if (k.length > 40 || !/^[A-Za-z][A-Za-z0-9_.-]*( [A-Za-z][A-Za-z0-9_.-]*)?$/.test(k) || /\d{5,}/.test(k) || (secrets || []).some((x) => x && k.indexOf(x) >= 0)) return "(odd key)";
+    return k;
+  });
+}
+async function brgPing(cfg, fetchFn, nowFn) {
+  const now = nowFn || (() => Date.now());
+  const out = { ok: false, credsConfigured: !!cfg.hasCreds, bookingLive: !!cfg.live, httpStatus: 0, latencyMs: 0, cityCount: 0, responseType: "none", responseKeys: [], cityListAt: "", firstCityKeys: [] };
+  if (!cfg.hasCreds) return out;                                  // nothing configured: nothing is called
+  if (!fetchFn) return out;
+  const t0 = now();
+  const r = await callApi(cfg, fetchFn, "cities", {});
+  out.latencyMs = Math.max(0, now() - t0);
+  out.httpStatus = r.httpStatus || 0;
+  if (r.networkError || r.data === null || r.data === undefined) { out.responseType = "none"; return out; }
+  const d = r.data, secrets = [cfg.token, cfg.clientId];
+  if (isObj(d) && d._nonJson) { out.responseType = "non-json"; return out; }     // the text of such an answer is never returned
+  let list = null;
+  if (Array.isArray(d)) { out.responseType = "array"; list = d; out.cityListAt = "(top level)"; }
+  else if (isObj(d)) {
+    out.responseType = "object"; out.responseKeys = brgKeyNames(d, secrets);
+    const k = Object.keys(d).find((x) => Array.isArray(d[x]));
+    if (k !== undefined) { list = d[k]; out.cityListAt = brgKeyNames({ [k]: 1 }, secrets)[0]; }
+  } else out.responseType = typeof d;
+  if (list) { out.cityCount = list.length; if (isObj(list[0])) out.firstCityKeys = brgKeyNames(list[0], secrets); }
+  out.ok = !!r.ok && !looksFailed(d);
+  return out;
+}
+
+// ── webhook (Bridge Profile > Webhook URL) ──────────────────────────────────────────────────
+// The Postman docs describe NO payload and NO signature, so this is built for the unknown: a secret path segment, a size cap, and a payload that
+// is never believed. URL: https://<site>/.netlify/functions/bridge-webhook/<BRIDGE_WEBHOOK_SECRET>. Wrong/missing secret, or the env var unset
+// (or shorter than 24 characters) = a bare 404. Only POST. Only tracking numbers are taken from the body; each status comes from a fresh read of
+// Bridge's tracking API. Repeats (same body hash) are ignored; Firestore is written only when BRIDGE_SYNC_WRITE === "live".
+const _whRate = { minute: 0, n: 0 };
+const brgWebhookResetRate = () => { _whRate.minute = 0; _whRate.n = 0; };
+function safeEqual(a, b) {
+  const c = require("crypto"), x = c.createHash("sha256").update(String(a)).digest(), y = c.createHash("sha256").update(String(b)).digest();
+  return c.timingSafeEqual(x, y);                                 // equal-length digests: constant time whatever the lengths
+}
+// SIGNATURE CHECK GOES HERE if a real delivery turns out to be signed (header name and algorithm unknown today): verify event.headers against
+// the raw body and BRIDGE_WEBHOOK_SECRET (or a separate BRIDGE_WEBHOOK_SIGNING_KEY) and return false to answer the same bare 404.
+function brgWebhookSignatureOk(event, rawBody, env) { void event; void rawBody; void env; return true; }
+// Shape-checked candidate tracking numbers from ANY body (JSON values at any depth, else whitespace/punctuation-split text), at most 20.
+function brgCandidates(text) {
+  const out = [];
+  const add = (v) => {
+    const t = String(v === undefined || v === null ? "" : v).trim();
+    if (t.length > 40 || out.length >= WEBHOOK_MAX_CANDIDATES || out.indexOf(t) >= 0) return;
+    if (BRG_TRACKING_SHAPES.some((re) => re.test(t))) out.push(t);
+  };
+  let json, parsed = true;
+  try { json = JSON.parse(text); } catch (e) { parsed = false; }
+  if (!parsed) { String(text).split(/[^A-Za-z0-9]+/).slice(0, 2000).forEach(add); return out; }
+  let nodes = 0;
+  const walk = (o, d) => {
+    if (d > 6 || nodes++ > 3000) return;
+    if (typeof o === "string" || typeof o === "number") return add(o);
+    if (Array.isArray(o)) return o.forEach((x) => walk(x, d + 1));
+    if (isObj(o)) Object.keys(o).forEach((k) => walk(o[k], d + 1));
+  };
+  walk(json, 0);
+  return out;
+}
+async function webhookHttp(event, deps) {
+  const d = deps || {}, env = d.env || process.env, nowFn = d.now || (() => Date.now()), log = d.log || ((m) => console.log(m));
+  const notFound = { statusCode: 404, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" }, body: "Not found" };   // the ONLY answer to a wrong secret: no detail
+  const json = (statusCode, obj) => ({ statusCode, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }, body: JSON.stringify(obj) });
+  const secret = String(env.BRIDGE_WEBHOOK_SECRET || "");
+  if (secret.length < WEBHOOK_MIN_SECRET) return notFound;        // unset or weak = the endpoint does not exist
+  const m = /\/bridge-webhook\/([^/?#]+)\/?$/.exec(String(event.path || ""));
+  let seg = ""; try { seg = m ? decodeURIComponent(m[1]) : ""; } catch (e) { seg = ""; }
+  if (!seg || !safeEqual(seg, secret)) return notFound;
+  if (event.httpMethod !== "POST") return json(405, { ok: false });
+  const raw = event.body ? (event.isBase64Encoded ? Buffer.from(event.body, "base64") : Buffer.from(String(event.body), "utf8")) : Buffer.alloc(0);
+  const declared = Number((event.headers || {})["content-length"]);
+  if (raw.length > WEBHOOK_MAX_BYTES || (isFinite(declared) && declared > WEBHOOK_MAX_BYTES)) return json(413, { ok: false });
+  if (!brgWebhookSignatureOk(event, raw, env)) return notFound;
+  const cfg = readConfig(env), at = nowFn();
+  const hash = require("crypto").createHash("sha256").update(raw).digest("hex");
+  try {
+    const admin = d.admin || getAdmin(), db = admin.firestore();
+    // Per-minute cap (all valid-secret deliveries): memory per instance, plus a shared counter doc when writes are live. Over the cap = 200, no work;
+    // the 30-minute poller is the backup.
+    const minute = Math.floor(at / 60000);
+    if (_whRate.minute !== minute) { _whRate.minute = minute; _whRate.n = 0; }
+    let over = ++_whRate.n > WEBHOOK_PER_MINUTE;
+    if (!over && cfg.syncWrite) {
+      try {
+        const rref = db.collection("bridge_webhook_events").doc("rate_" + minute);
+        over = await db.runTransaction(async (tx) => { const s = await tx.get(rref), n = (s.exists ? Number(s.data().n) || 0 : 0) + 1; tx.set(rref, { n, at }); return n > WEBHOOK_PER_MINUTE; });
+      } catch (e) { /* the memory cap still holds */ }
+    }
+    if (over) { log("[bridge-webhook] throttled"); return json(200, { ok: true, throttled: true }); }
+    const evRef = db.collection("bridge_webhook_events").doc(hash);
+    if ((await evRef.get()).exists) { log("[bridge-webhook] repeat ignored"); return json(200, { ok: true, repeat: true }); }
+    const cands = brgCandidates(raw.toString("utf8"));
+    const bridge = makeBridge({ env, fetchFn: d.fetchFn, db, now: nowFn });
+    const out = await bridge.applyTracking("webhook", cands);
+    if (cfg.syncWrite) { try { await evRef.create({ at }); } catch (e) { /* a concurrent twin already recorded it: application is idempotent */ } }
+    log("[bridge-webhook] " + (out.write ? "applied " : "dry run ") + JSON.stringify({ candidates: out.candidates, matched: out.matched, changed: out.changed, unchanged: out.unchanged, final: out.final, skipped: out.skipped, errors: out.errors, newReturns: out.newReturns }));
+    return json(200, { ok: true, write: out.write, candidates: out.candidates, matched: out.matched, changed: out.changed });
+  } catch (e) {
+    console.error("[bridge-webhook] failed: " + scrubText((e && e.message) || e, cfg.token));
+    return json(500, { ok: false });                                // a 5xx makes Bridge retry, which is what we want here
+  }
 }
 
 // ── who may do what ────────────────────────────────────────────────────────────────────────
-const BRIDGE_ACTIONS = ["book", "cancel", "label", "cities", "advise", "charges"];
+const BRIDGE_ACTIONS = ["book", "cancel", "label", "cities", "advise", "charges", "ping"];
 
 // The one HTTP shell for the four synchronous functions. deps: {admin, env, fetchFn, now} (all optional; tests inject).
 async function http(action, event, deps) {
@@ -552,7 +803,9 @@ async function http(action, event, deps) {
   const blocked = require("./actas-core.js").actAsRefusal(caller);      // never from an owner's act-as session
   if (blocked) return json(blocked.status, { error: blocked.error });
   const email = String(caller.email || "").toLowerCase();
-  if (BRIDGE_USERS.indexOf(email) < 0) return json(403, { error: "You are not allowed to use Bridge." });
+  // The QA account (email AND pinned uid) may call ping and nothing else; everyone else needs the allow-list.
+  const qaPing = action === "ping" && email === QA_EMAIL && caller.uid === QA_UID;
+  if (BRIDGE_USERS.indexOf(email) < 0 && !qaPing) return json(403, { error: "You are not allowed to use Bridge." });
 
   let out;
   const secret = readConfig(d.env || process.env).token;
@@ -564,6 +817,7 @@ async function http(action, event, deps) {
     console.error("[bridge] " + action + " failed: " + scrubText((e && e.message) || e, secret));
     return json(500, { error: "Bridge " + action + " failed unexpectedly. Check the parcel before trying again." });
   }
+  if (action === "ping") return json(200, out);                  // a failed connection is a normal answer, not a gateway error
   if (out && out.refused) return json({ bad_request: 400, not_found: 404, order_not_found: 404, not_configured: 503 }[out.code] || 409, out);
   if (out && out.ok === false) return json(502, out);
   return json(200, out);
@@ -582,4 +836,5 @@ function getAdmin() {
 module.exports = {
   BRG_PATHS, BRG_STAGES, BRG_STATUS_MAP, BRG_KEYS, CANCELABLE, BRIDGE_USERS, STAND_IN_CITIES,
   mapStatus, normStatus, trackingShapeOk, findFirst, findParcels, looksFailed, scrub, orderKey, readConfig, callApi, makeBridge, http, getAdmin,
+  brgPing, brgKeyNames, brgCandidates, webhookHttp, brgWebhookResetRate, QA_EMAIL, QA_UID, WEBHOOK_MAX_BYTES, WEBHOOK_PER_MINUTE, WEBHOOK_MIN_SECRET,
 };

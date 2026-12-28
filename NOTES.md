@@ -1339,3 +1339,4 @@
 - Statuses in `BRG_STATUS_MAP` are portal-UI words, NOT verified from API responses; API fields/shapes still unverified.
 - Booking guards in `bridge-book` (other-courier check both modes; Bridge lookup by client_order_id live only, fail closed, unverified API support). They cannot stop Trade Unleashed booking Bridge afterwards.
 - Details: docs/claude/bridge-courier.md.
+- Added (Dec 2026): `bridge-ping`, `bridge-webhook`, `bridge-advise`, `bridge-charges`; `brgPing`, `webhookHttp`, `planStatus` (shared by poller and webhook), `returnState`. Public Postman collection read: tracking/bulk/label/charges/advise request fields fixed to match; **book and cancel request fields are still the old guesses and wrong vs Postman (see docs/claude/bridge-courier.md "Calls")**. New env: `BRIDGE_WEBHOOK_SECRET`. Coverage table in the doc.

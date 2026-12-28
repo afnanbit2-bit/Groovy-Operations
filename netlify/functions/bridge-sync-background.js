@@ -8,7 +8,7 @@ const handler = async function () {
   try {
     const bridge = core.makeBridge({ env: process.env, db: core.getAdmin().firestore() });
     const s = await bridge.sync();
-    console.log("[bridge-sync] " + (s.write ? "wrote" : "dry run") + " " + JSON.stringify({ considered: s.considered, changed: s.changed, unchanged: s.unchanged, skipped: s.skipped, unmapped: s.unmapped, errors: s.errors }));
+    console.log("[bridge-sync] " + (s.write ? "wrote" : "dry run") + " " + JSON.stringify({ considered: s.considered, changed: s.changed, unchanged: s.unchanged, skipped: s.skipped, unmapped: s.unmapped, errors: s.errors, returns: s.returns, newReturns: s.newReturns }));
   } catch (e) {
     console.error("[bridge-sync] failed", String((e && e.message) || e).slice(0, 300));
   }
