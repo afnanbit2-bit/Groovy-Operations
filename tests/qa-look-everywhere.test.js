@@ -20,12 +20,8 @@ const {loadApp,suite}=require('./harness');
 const ROOT=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 
-/* Pages (or whole families, by prefix) QA may NOT open, each with the reason. Empty on purpose: Master Accounts was closed until 28 Dec 2026
-   (Ammar: the tester must see it, look only). Everything belongs in qaCanLook(), not here.
-   `library` is the Product Library: its own PR owns the gate (js/product-library*.js), so it is not asserted either way here. */
-const CLOSED_ON_PURPOSE={
-  'library':'Product Library: its gate lives in js/product-library.js and is handled in its own PR (not asserted here)'
-};
+/* Pages (or whole families, by prefix) QA may NOT open, each with the reason. Empty on purpose: everything opens for QA, look only (Ammar, 28 Dec 2026). */
+const CLOSED_ON_PURPOSE={};
 const closedReason=id=>{for(const k of Object.keys(CLOSED_ON_PURPOSE))if(id===k||(k.endsWith('-')&&id.startsWith(k)))return CLOSED_ON_PURPOSE[k];return null;};
 
 /* Nav entries a real user has that the QA sidebar does not need, because the page opens and is reached another way. */
