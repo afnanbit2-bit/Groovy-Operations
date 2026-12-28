@@ -9,12 +9,13 @@ import { HOME_PATH, IMPLEMENTED, ROUTES, routeTitle } from '~/routes'
 import { Shell } from '~/shell/Shell'
 import { session } from '~/shell/session'
 import { Placeholder } from '~/screens/Placeholder'
-import { Holidays, Departments, Checkins, Home } from '~/screens/Holidays'
+import { Holidays } from '~/screens/Holidays'
 import { Departments } from '~/screens/Departments'
 import { Checkins } from '~/screens/Checkins'
 import { Home } from '~/screens/Home'
+import { Attendance } from '~/screens/Attendance'
 
-const IMPLEMENTATIONS: Record<string, () => React.JSX.Element> = { Holidays, Departments, Checkins, Home }
+const IMPLEMENTATIONS: Record<string, () => React.JSX.Element> = { Holidays, Departments, Checkins, Home, Attendance }
 
 /** Same rule as the portal's router guard: a typed address for a screen the role may not see goes home. */
 function Guarded({ navId, children }: { navId?: string; children: React.ReactNode }) {
