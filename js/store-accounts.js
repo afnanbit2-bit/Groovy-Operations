@@ -205,10 +205,19 @@ function _acctOutReady(){
 }
 const _ACCT_OUT_FLOAT='An outside work bill was paid from this float, so only Afnan or Ammar can change or void it.';
 const ACCT_OUT_LINE='Outside work vendors are not included.';
-const _ACCT_OUT_NO='Afnan or Ammar records the bills and payments of outside work vendors (printing, embroidery, sublimation, garment dye).';
+const _ACCT_OUT_NO='Afnan, Ammar or Mustafa records the bills and payments of outside work vendors (printing, embroidery, sublimation, garment dye).';
 // True, and says why, when this login asked for the money of an outside work vendor.
 function _acctOutRefuse(id){if(!id||!_acctOutside.some(v=>v._id===id))return false;showToast('This is an outside work vendor. Only Afnan, Ammar and Mustafa see the bills and the balance.',true);return true;}
-function _acctOutFormHint(){return _acctOutside.length?`<div style="font-size:13px;color:var(--muted);margin-top:4px">Outside work vendors are not listed. ${_ACCT_OUT_NO}</div>`:'';}
+function _acctOutFormHint(){const t=_acctOutOnly()?'Only outside work vendors are listed. '+_ACCT_OUT_MARK:_acctOutside.length?'Outside work vendors are not listed. '+_ACCT_OUT_NO:'';return t?`<div style="font-size:13px;color:var(--muted);margin-top:4px">${t}</div>`:'';}
+// Mustafa: view only, but he records bills and payments of outside work vendors, and changes or voids his own. Only of vendors
+// MARKED `outside`: the mark is all the database can check (firestore.rules acctOutOwn), it knows no names and no gate passes.
+const _ACCT_OUT_TYPES=['purchase','payment'];
+const _ACCT_OUT_MARK='A vendor is missing? Afnan or Ammar sets "Outside work" to Yes in its profile.';
+function _acctOutOnly(){return _acctSeesOutside()&&!_acctCanEntry();}
+function _acctOutMarked(id){return (_acctVendor(id)||{}).outside===true;}
+function _acctMayWrite(e){return _acctCanEntry()||(_acctOutOnly()&&!!e&&_ACCT_OUT_TYPES.includes(e.type)&&e.by===_acctUser().by&&_acctOutMarked(e.vendorId));}
+// What a refused save says. The form stays open, so nothing typed is lost.
+function _acctSaveErr(what,e){const m=String(e&&e.message||e);return _acctOutOnly()&&/permission/i.test(m)?'Not saved: the database does not let your login do this yet. Ask Afnan or Ammar. What you typed is still here.':what+m;}
 function _acctOutNote(){return _acctSeesOutside()||!_acctLoaded?'':`<div class="acct-outnote">${ACCT_OUT_LINE}${_acctOutLive().length?' '+ACCT_OUT_BAL_LINE:''}</div>`;}
 
 // ── Helpers ──
@@ -717,7 +726,7 @@ function _acctPageHead(id){
   return `<div class="page-head" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px">
     <div><div class="page-title">Store Accounts</div>
       <div style="font-size:13px;color:var(--muted);margin-top:2px">${ACCT_ACCOUNTS.map(a=>_acctEsc(a.short)+' '+_acctPKR(b[a.key])).join(' · ')} · Payables ${_acctPKR(_acctTotalPayables())}${review?` · <span style="color:var(--accent-urgent);font-weight:700">${review} to review</span>`:''}</div></div>
-    ${_acctCanEntry()?`<div style="display:flex;gap:8px;flex-wrap:wrap">
+    ${_acctCanEntry()||_acctOutOnly()?`<div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn-primary" style="width:auto;margin:0;padding:10px 16px" onclick="window.acctNewMenu()">+ New entry</button>
     </div>`:''}
   </div>
@@ -1145,14 +1154,14 @@ function _acctVendorPage(){
       </div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
-      ${_acctCanEntry()?`<button class="btn-primary" style="width:auto;margin:0;padding:9px 14px" onclick="window.acctForm('purchase',{vendorId:'${v._id}'})">Record purchase</button>
+      ${_acctCanEntry()||(_acctOutOnly()&&_acctOutMarked(v._id))?`<button class="btn-primary" style="width:auto;margin:0;padding:9px 14px" onclick="window.acctForm('purchase',{vendorId:'${v._id}'})">Record purchase</button>
       ${bal>0?`<button class="btn-outline" onclick="window.acctForm('payment',{vendorId:'${v._id}'})">Pay ${_acctPKR(bal)}</button>`:`<button class="btn-outline" onclick="window.acctForm('payment',{vendorId:'${v._id}'})">Pay vendor</button>`}
-      <button class="btn-outline" onclick="window.acctVendorWizard('${v._id}')">Edit profile</button>`:''}
+      ${_acctCanEntry()?`<button class="btn-outline" onclick="window.acctVendorWizard('${v._id}')">Edit profile</button>`:''}`:''}
       ${v.kind==='consumable'?`<button class="btn-outline" onclick="window.acctOpenConsumable('${v._id}')">Daily log</button>`:''}
       <button class="btn-outline" onclick="window.acctExportVendor('${v._id}',_acctVendorRange.from,_acctVendorRange.to)">⬇ Excel</button>
       ${_acctCanAdmin()?`<button class="btn-outline" onclick="window.acctVendorToggleActive('${v._id}')">${v.active===false?'Reactivate':'Deactivate'}</button>`:''}
       ${_acctIsSuper()?`<button class="btn-outline acct-super" style="color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.acctVendorDelete('${v._id}')">Delete vendor…</button>`:''}
-    </div>
+    </div>${_acctOutOnly()&&_acctOutVendor(v)&&!_acctOutMarked(v._id)?`<div class="acct-outnote" style="margin:10px 0 0">You can record bills and payments here once Afnan or Ammar sets "Outside work" to Yes in this profile.</div>`:''}
   </div>`;
   const tabs=[['statement','Statement'],['rates','Rate card'],['aging','Unpaid bills']];
   h+=`<div class="card" style="padding:0;overflow:hidden">
@@ -1828,7 +1837,7 @@ function _acctReviewFlags(e){
 // The one write path for a ledger entry. Returns the stored row or null.
 async function _acctWrite(entry,quiet){
   if(_acctBusy&&!quiet){showToast('Please wait…',true);return null;}
-  if(!_acctCanEntry()){showToast('You cannot record entries.',true);return null;}
+  if(!_acctMayWrite(entry)){showToast(_acctOutOnly()?'You can record only bills and payments of outside work vendors.':'You cannot record entries.',true);return null;}
   if(!entry.date||!/^\d{4}-\d{2}-\d{2}$/.test(entry.date)){showToast('Enter a valid date.',true);return null;}
   if(!_acctSeesOutside()&&_acctOutEntry(entry)){showToast(_ACCT_OUT_NO,true);return null;}
   entry.month=_acctMonthOf(entry.date);
@@ -1847,7 +1856,7 @@ async function _acctWrite(entry,quiet){
     return row;
   }catch(e){
     if(!wasBusy)_acctBusy=false;
-    showToast('Save failed: '+(e.message||e),true);
+    showToast(_acctSaveErr('Save failed: ',e),true);
     return null;
   }
 }
@@ -1868,20 +1877,22 @@ async function _acctFsMask(col,id,data,fields,pre){
 async function _acctPatch(id,patch){
   const e=_acctById(id);if(!e){showToast('Entry not found.',true);return false;}
   try{await _acctFsMask('acct_entries',id,patch,Object.keys(patch));Object.assign(e,patch);return true;}
-  catch(err){showToast('Update failed: '+(err.message||err),true);return false;}
+  catch(err){showToast(_acctSaveErr('Update failed: ',err),true);return false;}
 }
+let _acctVoidWhy={};   // a reason typed for a void that was not saved: {id:reason}, offered again
 window.acctVoid=async function(id){
   const e=_acctById(id);if(!e)return;
   if(e.status==='void'){showToast('Already void.',true);return;}
-  if(!_acctCanEntry())return;
+  if(!_acctMayWrite(e))return;
   if(_acctMonthClosed(e.month)){showToast(_acctMonthLabel(e.month)+' is closed — this entry can no longer be voided.',true);return;}
   if(e.reviewedAt&&!_acctCanAdmin()){showToast('An owner has reviewed this entry — ask an owner to void it.',true);return;}
   if(_acctOutFloats.has(e._id)){showToast(_ACCT_OUT_FLOAT,true);return;}
   if(e.type==='float_out'){const b=_acctBalances();const f=b.floats[e._id];if(f&&(f.used||f.back)){showToast('Purchases or change were recorded against this float — void those first.',true);return;}}
   if(e.type==='purchase'&&e.stockPosted===true){if(!confirm('This purchase posted stock into inventory. Voiding it will NOT reverse the stock — do that on the Store side if the goods were not really received.\n\nVoid the money entry anyway?'))return;}
-  const reason=prompt('Why is this entry being voided? (kept on the record)');
+  const reason=prompt('Why is this entry being voided? (kept on the record)',_acctVoidWhy[id]||'');
   if(reason==null)return;
   if(!reason.trim()){showToast('A reason is required.',true);return;}
+  _acctVoidWhy[id]=reason;
   const ok=await _acctPatch(id,{status:'void',voidedAt:Date.now(),voidedBy:_acctUser().by,voidReason:reason.trim()});
   if(ok){_acctLog('Accounts entry voided',`${_acctParticulars(e)} ${_acctPKR(e.amount)} — ${reason.trim()}`);showToast('Entry voided — it stays on the record, struck through.'+(e.src==='wh'?' The sale goes back to From the warehouse.':''));window.acctModalClose();_acctRerender();_acctWhTouched(e);}
 };
@@ -2095,8 +2106,8 @@ window.acctClearPhoto=function(id){delete window._acctPhoto[id];const i=document
 
 /* ════════════════════════ NEW ENTRY MENU ════════════════════════ */
 window.acctNewMenu=function(){
-  if(!_acctCanEntry())return;
-  const items=[['purchase','Purchase','Goods or a bill from a vendor — paid now, on credit, or from a runner\'s float'],['payment','Payment to vendor','Settle what a vendor is owed — from Cash, from a bank ('+ACCT_BANKS.map(a=>a.short).join(', ')+'), or settled some other way'],['cash_in','Cash in','Money arriving — physical cash or a bank transfer'],['transfer','Transfer','Move between Cash and the banks, or bank to bank'],['float_out','Float to a runner','Hand cash to Noman (or anyone) to buy with'],['float_in','Change back','A runner returns what was left of a float'],['runner_pay','Settle with a runner','A runner paid bills over the float — pay them back from Cash, a bank, or settle it some other way']];
+  if(!_acctCanEntry()&&!_acctOutOnly())return;
+  const items=[['purchase','Purchase','Goods or a bill from a vendor — paid now, on credit, or from a runner\'s float'],['payment','Payment to vendor','Settle what a vendor is owed — from Cash, from a bank ('+ACCT_BANKS.map(a=>a.short).join(', ')+'), or settled some other way'],['cash_in','Cash in','Money arriving — physical cash or a bank transfer'],['transfer','Transfer','Move between Cash and the banks, or bank to bank'],['float_out','Float to a runner','Hand cash to Noman (or anyone) to buy with'],['float_in','Change back','A runner returns what was left of a float'],['runner_pay','Settle with a runner','A runner paid bills over the float — pay them back from Cash, a bank, or settle it some other way']].filter(i=>!_acctOutOnly()||_ACCT_OUT_TYPES.includes(i[0]));
   if(_acctCanAdmin())items.push(['adjust','Adjustment','Owner-only correction of a cash or bank balance, with a reason']);
   _acctModal('New entry',`<div class="acct-menu">${items.map(i=>`<button class="acct-menu-item" onclick="window.acctForm('${i[0]}')"><b>${i[1]}</b><span>${i[2]}</span></button>`).join('')}</div>`,'',{width:460});
 };
@@ -2106,8 +2117,8 @@ window.acctNewMenu=function(){
 // deactivated (or the form would open on "pick a vendor" and refuse to save),
 // and "+ New vendor…" is left off — it opens a fresh form and loses the edit.
 function _acctVendorOptions(sel,filter){
-  const list=acctVendors.filter(v=>(v.active!==false||(sel&&v._id===sel))&&(!filter||filter(v))).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
-  return `<option value="">— pick a vendor —</option>`+list.map(v=>`<option value="${v._id}"${sel===v._id?' selected':''}>${_acctEsc(v.name)}${v.terms&&v.terms.mode==='credit'?' · credit':''}</option>`).join('')+(_acctEditId?'':`<option value="__new__">+ New vendor…</option>`);
+  const list=acctVendors.filter(v=>(v.active!==false||(sel&&v._id===sel))&&(!filter||filter(v))&&(!_acctOutOnly()||_acctOutMarked(v._id))).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+  return `<option value="">— pick a vendor —</option>`+list.map(v=>`<option value="${v._id}"${sel===v._id?' selected':''}>${_acctEsc(v.name)}${v.terms&&v.terms.mode==='credit'?' · credit':''}</option>`).join('')+(_acctEditId||_acctOutOnly()?'':`<option value="__new__">+ New vendor…</option>`);
 }
 function _acctAccountChips(name,sel,extra){
   const opts=ACCT_ACCOUNTS.map(a=>({key:a.key,label:a.label})).concat(extra||[]);
@@ -2143,7 +2154,7 @@ function _acctCatOptions(sel,blank){
   if(sel&&sel!==_ACCT_NEW_CAT&&!cats.includes(sel))cats.unshift(sel);
   return (blank?`<option value=""${!sel?' selected':''}>${_acctEsc(blank)}</option>`:'')
     +cats.map(c=>`<option${sel===c?' selected':''}>${_acctEsc(c)}</option>`).join('')
-    +`<option value="${_ACCT_NEW_CAT}">+ New category…</option>`;
+    +(_acctOutOnly()?'':`<option value="${_ACCT_NEW_CAT}">+ New category…</option>`);
 }
 // "+ New category…" on the purchase form's Category select. Asks for a
 // name, adds it to the list and selects it; an empty answer puts the
@@ -2185,7 +2196,7 @@ function _acctDateField(id,val){return `<div class="field"><label>Date</label><i
 
 window.acctForm=function(type,pre){
   pre=pre||{};
-  if(!_acctCanEntry())return;
+  if(!_acctCanEntry()&&!(_acctOutOnly()&&_ACCT_OUT_TYPES.includes(type)&&(!pre.vendorId||_acctOutMarked(pre.vendorId))))return;
   if(type==='adjust'&&!_acctCanAdmin())return;
   if(_acctOutRefuse(pre.vendorId))return;
   // EDIT: the same form, filled from the entry (window.acctEditEntry).
@@ -2432,10 +2443,10 @@ function _acctPurchaseForm(pre){
   // Does it have a vendor? A vendor picked (or the form opened from a
   // vendor's page) says yes; otherwise the category's own default decides
   // (ACCT_VENDOR_CATS), and the chips let either answer be changed.
-  const hasV=pre.hasVendor!=null?!!pre.hasVendor:(v?true:_acctCatHasVendor(cat));
+  const hasV=_acctOutOnly()||(pre.hasVendor!=null?!!pre.hasVendor:(v?true:_acctCatHasVendor(cat)));
   const payees=_acctPayees();
   const body=`<div class="form-grid">
-    <div class="field" style="grid-column:1/-1"><label>Does it have a vendor? *</label><div class="acct-chips" id="f-hasv-chips"><button type="button" class="acct-chipbtn${hasV?' on':''}" data-v="yes" onclick="window.acctPurchaseHasVendor(true)">Yes — a vendor account<small>store purchase, a regular supplier</small></button><button type="button" class="acct-chipbtn${hasV?'':' on'}" data-v="no" onclick="window.acctPurchaseHasVendor(false)">No — just a bill<small>repairs, wages, fuel, stationery…</small></button><input type="hidden" id="f-hasv" value="${hasV?'yes':'no'}"></div></div>
+    <div class="field" style="grid-column:1/-1${_acctOutOnly()?';display:none':''}"><label>Does it have a vendor? *</label><div class="acct-chips" id="f-hasv-chips"><button type="button" class="acct-chipbtn${hasV?' on':''}" data-v="yes" onclick="window.acctPurchaseHasVendor(true)">Yes — a vendor account<small>store purchase, a regular supplier</small></button><button type="button" class="acct-chipbtn${hasV?'':' on'}" data-v="no" onclick="window.acctPurchaseHasVendor(false)">No — just a bill<small>repairs, wages, fuel, stationery…</small></button><input type="hidden" id="f-hasv" value="${hasV?'yes':'no'}"></div></div>
     <div class="field" style="grid-column:1/-1${hasV?'':';display:none'}" id="f-vendor-wrap"><label>Vendor *</label><select id="f-vendor" onchange="window.acctPurchaseVendorChanged(this.value)">${_acctVendorOptions(pre.vendorId)}</select><div id="f-vendor-hint" style="font-size:13px;color:var(--muted);margin-top:4px">${v?_acctEsc(_acctTermsLabel(v))+(_acctVendorBalance(v._id)?' · owed '+_acctPKR(_acctVendorBalance(v._id)):''):''}</div>${_acctOutFormHint()}</div>
     <div class="field" style="grid-column:1/-1${hasV?';display:none':''}" id="f-payee-wrap"><label>Paid to *</label><input id="f-payee" list="acct-payees" placeholder="Who was paid — e.g. Ali electrician, PSO pump" value="${_acctEsc(pre.payee||'')}"><datalist id="acct-payees">${payees.map(n=>`<option value="${_acctEsc(n)}">`).join('')}</datalist><div style="font-size:13px;color:var(--muted);margin-top:4px">No vendor account — nothing goes on credit, and the bill photo is <b>required above ${_acctPKR(ACCT_NOVENDOR_PHOTO_ABOVE)}</b>.</div></div>
     ${_acctDateField('f-date')}
@@ -2477,7 +2488,7 @@ function _acctPayees(){
 // vendor select hides and "Paid to" shows; "On credit" disappears from
 // Paid via (nobody to owe) and a credit pick falls back to Cash.
 window.acctPurchaseHasVendor=function(yes){
-  yes=!!yes;
+  yes=!!yes||_acctOutOnly();
   const h=document.getElementById('f-hasv');if(h)h.value=yes?'yes':'no';
   document.querySelectorAll('#f-hasv-chips .acct-chipbtn').forEach(b=>b.classList.toggle('on',(b.dataset.v==='yes')===yes));
   const vw=document.getElementById('f-vendor-wrap'),pw=document.getElementById('f-payee-wrap');
@@ -2699,7 +2710,7 @@ const _ACCT_EDIT_TYPES=['purchase','payment','cash_in','transfer','float_out','f
 // Why this person may not edit this entry through the form — or null.
 function _acctEditBlock(e){
   if(!e)return 'Entry not found.';
-  if(!_acctCanEntry())return 'You cannot change entries.';
+  if(!_acctMayWrite(e))return 'You cannot change entries.';
   if(_acctOutFloats.has(e._id))return _ACCT_OUT_FLOAT;
   if(e.status==='void')return 'This entry is void — it stays on the record as it was.';
   if(!_ACCT_EDIT_TYPES.includes(e.type))return 'An opening balance is corrected by Afnan or Ammar.';
@@ -2831,6 +2842,7 @@ function _acctEditOverpaysRunner(old,next){
 async function _acctSaveEdit(old,next){
   const why=_acctEditBlock(old);if(why){showToast(why,true);return null;}
   if(!_acctSeesOutside()&&_acctOutEntry(next)){showToast(_ACCT_OUT_NO,true);return null;}
+  if(!_acctMayWrite(next)){showToast('Pick an outside work vendor.',true);return null;}
   _acctKeepUnshown(old,next);
   const over=_acctEditOverpaysRunner(old,next);if(over){showToast(over,true);return null;}
   if(_acctBusy){showToast('Please wait…',true);return null;}
@@ -2854,7 +2866,7 @@ async function _acctSaveEdit(old,next){
   const fields=Object.keys(data);
   _acctBusy=true;
   try{await _acctFsMask('acct_entries',old._id,data,fields);}
-  catch(err){_acctBusy=false;showToast('Edit refused: '+(err.message||err),true);return null;}
+  catch(err){_acctBusy=false;showToast(_acctSaveErr('Edit refused: ',err),true);return null;}
   _acctBusy=false;
   for(const k of fields){if(data[k]===undefined)delete old[k];else old[k]=data[k];}
   _acctSort(acctEntries);_acctWhTouched(old);
@@ -2912,7 +2924,7 @@ window.acctOpenEntry=function(id){
   const e=_acctById(id);if(!e){showToast('Entry not found.',true);return;}
   // Why an entry-user cannot edit this one (said once, plainly) — nothing
   // for someone who cannot record entries at all, or for a void.
-  const editWhy=_acctCanEntry()&&e.status!=='void'?_acctEditBlock(e):null;
+  const may=_acctMayWrite(e)&&e.status!=='void',editWhy=may?_acctEditBlock(e):null;
   const fx=_acctEffect(Object.assign({},e,{status:'posted'}));
   const kv=(k,v)=>v?`<div class="acct-kv"><span>${k}</span><b>${v}</b></div>`:'';
   let lines='';
@@ -2933,7 +2945,7 @@ window.acctOpenEntry=function(id){
       ${kv('Entered by',_acctEsc(e.byName||e.by)+' · '+new Date(e.ts||0).toLocaleString('en-PK'))}
       ${kv('Effect',ACCT_ACCOUNTS.map(a=>fx[a.key]?_acctEsc(a.short)+' '+_acctSigned(fx[a.key]):'').concat([fx.payable?'Owed to vendor '+_acctSigned(fx.payable):'',fx.floatUsed?'Float used '+_acctPKR(fx.floatUsed):'',fx.floatBack?'Float returned '+_acctPKR(fx.floatBack):'',fx.runnerPaid?'Owed to runner '+_acctSigned(-fx.runnerPaid):'']).filter(Boolean).join(' · '))}
       ${e.vendorBillAmount!=null?kv("Vendor's bill",_acctPKR(e.vendorBillAmount)+(Math.round(e.vendorBillAmount)===Math.round(e.amount)?' <span class="acct-chip ok">matches</span>':` <span class="acct-chip urgent">${_acctSigned(Math.round(e.vendorBillAmount)-Math.round(e.amount))} vs ours</span>`)):''}
-      ${e.stockPosted===true?kv('Inventory','<span class="acct-chip ok">stock posted ✓</span>'):(e.stockPosted===false?kv('Inventory',`<span class="acct-chip urgent">not posted</span> ${_acctEsc(e.stockError||'')} ${_acctCanEntry()&&e.status!=='void'?`<button class="btn-outline" style="padding:3px 8px;font-size:12px" onclick="window.acctRetryStock('${e._id}')">Retry</button>`:''}`):'')}
+      ${e.stockPosted===true?kv('Inventory','<span class="acct-chip ok">stock posted ✓</span>'):(e.stockPosted===false?kv('Inventory',`<span class="acct-chip urgent">not posted</span> ${_acctEsc(e.stockError||'')} ${may?`<button class="btn-outline" style="padding:3px 8px;font-size:12px" onclick="window.acctRetryStock('${e._id}')">Retry</button>`:''}`):'')}
       ${e.status==='pending'?kv('Status','<span class="acct-chip warn">pending confirmation</span>'):''}
       ${e.status==='void'?kv('Status',`<span class="acct-chip">VOID</span> by ${_acctEsc(e.voidedBy)} · ${new Date(e.voidedAt||0).toLocaleString('en-PK')}<br>${_acctEsc(e.voidReason)}`):''}
       ${e.needsReview?kv('Review',e.reviewedAt?`cleared by ${_acctEsc(e.reviewedBy)}`:`<span class="acct-chip urgent">${(e.reviewFlags||[]).join(', ')}</span>`):''}
@@ -2946,8 +2958,8 @@ window.acctOpenEntry=function(id){
   const foot=[
     e.status==='pending'&&_acctCanEntry()?`<button class="btn-primary" style="width:auto;margin:0;padding:9px 14px" onclick="window.acctConfirmCashIn('${e._id}')">Confirm received</button>`:'',
     e.needsReview&&!e.reviewedAt&&e.status!=='void'&&_acctCanAdmin()?`<button class="btn-outline" onclick="window.acctReview('${e._id}');window.acctModalClose()">Clear review</button>`:'',
-    !editWhy&&e.status!=='void'&&_acctCanEntry()?`<button class="btn-outline" onclick="window.acctEditEntry('${e._id}')">Edit…</button>`:'',
-    e.status!=='void'&&_acctCanEntry()?`<button class="btn-outline" style="color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.acctVoid('${e._id}')">Void…</button>`:'',
+    !editWhy&&may?`<button class="btn-outline" onclick="window.acctEditEntry('${e._id}')">Edit…</button>`:'',
+    may?`<button class="btn-outline" style="color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.acctVoid('${e._id}')">Void…</button>`:'',
     // A bill generated from a daily log carries its month in meterKey; the
     // PDF is the same one the consumables page prints, reachable from the
     // vendor page's statement through this detail.
