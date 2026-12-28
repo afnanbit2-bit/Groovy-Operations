@@ -1197,7 +1197,7 @@ function _poePaintRail(){
     const ready=chk.complete&&!_poe.dirty&&!held&&!busy&&!(T.gate&&!T.gate.inside&&!T.gate.open);
     if(_poe.summary===0){
       const lb=_poeBtn('key poe-primary poe-live-btn','poe.make_live',function(){_poe.summary=1;_poePaintRail();_poeFocusSummary();},{disabled:!ready});lb.id='poe-live-btn';a.appendChild(lb);
-      a.appendChild(_poeTE('p','poe-muted poe-help',held?'poe.why_hold':(_poe.dirty?'poe.why_unsaved':(!chk.complete?'poe.why_incomplete':(part?'poe.why_part':T.gate&&!T.gate.inside&&!T.gate.open?'poe.why_gate':'poe.live_help')))));
+      a.appendChild(_poeTE('p','poe-muted poe-help',held?'poe.why_hold':(_poe.dirty?'poe.why_unsaved':(!chk.complete?'poe.why_incomplete':(part?'poe.part':T.gate&&!T.gate.inside&&!T.gate.open?'poe.why_gate':'poe.live_help'))),{a:T.pieces,b:T.ordered,n:part}));
       if(T.gate&&!T.gate.inside&&!T.gate.open&&chk.complete)a.appendChild(_poeBtn('poe-req',part?'poe.ask_short':'poe.ask_variance',function(){_poeDoVariance();},{disabled:_poe.variance}));
     }else{
       a.appendChild(_poeSummaryNode(chk,wc));

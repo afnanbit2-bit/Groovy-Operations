@@ -166,7 +166,7 @@ Plain-node suites and the real Firestore emulator (Production Ops rules only): n
 - One A4 page in the look of the cutting sheet (`_pdsHead` is shared): band with priority and FINAL, PO number, the CODE128 PO barcode, picture, code, fabric, fabric colour ("Colour before dyeing" and "Finished colour" with garment dye), who cut and when. The old station forms (printing, stitching, washing) are not printed.
 - One row for each size that was ordered OR cut: ordered, cut, bundles as `329: 15`, once. A size cut 0 stays, "Not cut".
 - Fabric used (weight, rolls, for one piece, gate pass, and what the fabric pass says it was). When `poeRollOdd` finds that it is not the PO's fabric or colour, a bold line says so; passes that did not load are said, never guessed.
-- Outside work: every gate pass of every job (`vgpPassesOf`), sent, back, "Closed short, 49 of 50 (1 damaged)"; then "Garment dye: Febknit, after stitching".
+- Outside work: every gate pass of every job (`vgpPassesOf`), sent, back, "Closed short, 49 of 50 (1 damaged)"; garment dye is a row like the others. A cut of more than one day has one line "Cut on 27/12: 60, 28/12: 64".
 - Rows shrink when there are many; only a long list of bundles goes on to a second page. A long note is cut with a pointer to the app.
 - tests/po-print-flow2.test.js draws it with the real jsPDF and the real fonts; `PO_F2_OUT=<dir>` writes the PDFs. Not verified: a printer.
 
@@ -245,8 +245,17 @@ The form: `js/po-new.js` (prefix `pon`, look in `css/workbench.css`; its rules w
 
 ## Outside vendor gate pass, PO scan, PO barcode (27 Dec 2026, cache v542)
 - `poeMakeLive` writes the FIRST outside vendor's gate pass in its own transaction: the fabric pass gets number n, the vendor pass n+1, one move of `counters/main.gatepasses` (`mintNextIdInTx` `count`, passed as `mintCount` to `fabIssueCommit`). No outside work = exactly the old writes. The outside work is read again inside the transaction; if it changed, the answer is `stale` and nothing is written.
-- The jobs come from `vgpJobs(po)` (js/vendor-pass.js): `po.jobs` when it has rows, else `po.work` in the order printing, embroidery, sublimation. Garment dye is not one. Nothing is written on the PO: a vendor pass is found by its `poId`. Later vendors: docs/claude/gate-pass.md, "Gate pass for an outside vendor".
+- The jobs come from `vgpJobs(po)` (js/vendor-pass.js): `po.jobs` when it has rows, else `po.work` in the order printing, embroidery, sublimation. Each has `at`: 'cut', 'qc' (garment dye) or 'dye' (see "Garment dye" below); going live makes the pass of `vgpFirst(po)` only. Nothing is written on the PO: a vendor pass is found by its `poId`. Later vendors: docs/claude/gate-pass.md, "Gate pass for an outside vendor".
 - js/scan-box.js (`scbBox`) is the one scanner box: used by the roll box of data entry and by the box of the Cutting tab (`phkGo`). The next sections (stitching, QC) should use it too; its header shows how.
+
+## Garment dye, a cut of several days, data entry (28 Dec 2026, cache v555)
+- **The flow of a garment dye PO** (Afnan, 25 Dec; `work.dye`): stitching, QC receives the count (or marks the shortfall), QC makes ONE gate pass for the whole PO, Febknit, back at QC, then printing or labels in any order, counted, barcoding. Always say "garment dye".
+- A job on such a PO may carry `after:'cut'` or `after:'dye'` in `po.jobs`; no mark = after the dye. New PO has no control for the mark yet. `vgpJobs` (js/vendor-pass.js) is the one place that reads it, `_porLate` (js/por-core.js) reads it the same way for the Registry. Only an `at:'cut'` job gets the pass at going live, counts as due for Kashif or shows as "will be made".
+- **Cut of several days**: below what may go live (`poePart`) the rail says "160 of 296 cut, 136 to go ...", the guide does not tick Pieces, the list row says "Started, 160 of 296". Too many pieces is still the variance text. "Add today's cut" gives typed totals to the day of the last save only when they equal what was saved.
+- **An older unsaved copy** that was offered and not answered stays inside the kept copy as `old` until "Use the typed numbers" or "Drop" is pressed (`_poeKeepSettle`).
+- Enter in a pieces or bundles box goes to the next size (`_poeEnter`); a scanner's Enter is taken before it by `scbCatch`. Scanner timing uses the key's own `ev.timeStamp`, never the clock at handling time.
+- The question before going live has the focus itself (`#poe-summary`), not its button, so a held key cannot answer it.
+- The browser's Back from an opened PO comes to the Cutting lists (`history.state.phk`). Leaving Production Ops closes the entry screen (`_phTkOnPage` calls `poeClose`); the typing stays on the device.
 
 ## PO Registry as a tracking hub (27 Dec 2026, cache v550)
 

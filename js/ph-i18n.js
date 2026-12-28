@@ -654,7 +654,6 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.part',"{a} of {b} cut, {n} to go. Add the next day's cut, or ask for approval to finish short.",'{b} میں سے {a} کٹ گئے، {n} باقی۔ اگلے دن کی کٹنگ شامل کریں، یا کم پر ختم کرنے کی منظوری مانگیں۔');
   A('poe.togo','{n} to go','{n} باقی');
   A('poe.ask_short','Ask for approval to finish short','کم پر ختم کرنے کی منظوری مانگیں');
-  A('poe.why_part','It can go live when the rest is cut.','باقی کٹنے پر لائیو ہو سکتا ہے۔');
   A('poe.gate_out','{pct}% of the order: outside {min}-{max}. A manager must approve a variance.','آرڈر کا {pct}%: حد {min}-{max} سے باہر۔ منیجر کی منظوری ضروری ہے۔');
   A('poe.guide','Guide','رہنما');
   A('poe.k_article','Article name','آرٹیکل کا نام');

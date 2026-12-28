@@ -750,10 +750,11 @@ function _qcdTotalCard(d){
   card.appendChild(box);
   const chips=_qcdEl('div','qcd-chips');
   const ch=function(tone,glyph,text){const c=_qcdEl('span','qcd-chip qcd-t-'+tone);c.appendChild(_qcdEl('span','qcd-g',glyph));c.appendChild(document.createTextNode(' '+text));chips.appendChild(c);};
+  const can=d.gate&&(d.gate.away||d.gate.dye)?'':': can close as Ready';   // the count is right, but pieces are out or the garment dye is not done
   if(rc.phase==='closed')ch('ok','✓','Closed');
   else if(rc.phase==='awaiting_qc')ch('wait','○','Nothing received yet');
   else if(rc.lossClose)ch('ok','✓',m.recv===m.total?'Everything that came back is in':'Within tolerance of what came back');
-  else if(rc.phase==='ready')ch(m.state==='over'?'warn':'ok',m.state==='over'?'▲':'✓',m.state==='exact'?'Exact match: can close as Ready':m.state==='over'?'Over by '+m.over+' pcs (inside the tolerance): can close as Ready':'Within tolerance: can close as Ready');
+  else if(rc.phase==='ready')ch(m.state==='over'?'warn':'ok',m.state==='over'?'▲':'✓',m.state==='exact'?'Exact match'+can:m.state==='over'?'Over by '+m.over+' pcs (inside the tolerance)'+can:'Within tolerance'+can);
   else if(m.over>0)ch('warn','▲','Over by '+m.over+' pcs, beyond the tolerance'+(m.tol.exact?' (exact match needed)':' (limit '+m.allow+')')+': an owner or Mustafa closes it with a reason');
   else ch('short','✕',m.tol.exact?'Exact match needed: '+m.missing+(m.missing===1?' piece':' pieces')+' missing':'Below tolerance: short by '+m.missing+' (limit '+m.allow+')');
   const v=rc.verdict;

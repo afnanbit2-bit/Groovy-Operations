@@ -1541,3 +1541,19 @@
 
 ## Next
 - Owner: try it in the joined test copy, then decide on merging to main.
+
+# QC close after a vendor loss, garment dye at QC, data entry fixes (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v555)
+
+## Decisions
+- Verdict keeps the true cut, loss beside it: the live rules need `total.cut == cutLock.total`. Loss over 2 %: manager closes, reason filled in.
+- Garment dye = a vendor job made by QC, one pass per PO, from what QC received. Its return is never a QC receipt.
+- Job marks `after:'cut'|'dye'` in `po.jobs`; none on a dye PO = after the dye. New PO has no control for it yet (gv9usw).
+
+## Gotchas
+- Test copy: assets/vendor/xlsx stays out of site/ (the publisher refuses its control characters).
+- Report Bug in Production Ops sits as an icon at the foot of the rail; other pages keep it bottom right.
+
+## Next
+- Rules, optional: `total.lost` in `phqcTotOk`, so QC closes a bigger loss itself.
+- Pieces lost at Febknit stay "to sort" in Disposition.
+- Left alone: damaged per size on returns, Raees seeing vendor balances, Monitor against Registry numbers.
