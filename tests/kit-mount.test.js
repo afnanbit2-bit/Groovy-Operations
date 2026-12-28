@@ -42,7 +42,7 @@ function world(opts) {
   const kit = { mount(host, screen, props, onError) { log.mounts.push({ host, screen, props, onError }); }, unmount(host) { log.unmounts.push(host); }, warm() { log.warms++; } };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
-  vm.runInContext(src + '\n;this.api={kitWarm,KIT_PILOT_USERS,KIT_PILOT_SCREENS,kitStats,kitSwitchOff,kitEnabled,kitManifestOk,kitMount,kitUnmount,kitLoad};', sandbox);
+  vm.runInContext(src + '\n;this.api={kitWarm,KIT_PILOT_USERS,KIT_PILOT_SCREENS,kitStats,kitSwitchOff,kitEnabled,kitManifestOk,kitMount,kitUnmount,kitLoad,kitPrepare};', sandbox);
   return { api: sandbox.api, log, sandbox, opts, host: Object.assign(mkEl('div'), {}) };
 }
 
@@ -186,6 +186,29 @@ module.exports = async function () {
   { const w = world(); w.api.KIT_PILOT_USERS.push('ammar'); await w.api.kitWarm();
     s.ok('the two files are fetched with low priority', /fetch\(u, \{ priority: 'low' \}\)/.test(src)); }
 
+
+  s.section('3c2 kitPrepare: the load starts while the page reads its data, the mount that follows reuses it');
+  { const w = world(); w.api.KIT_PILOT_SCREENS['Courier:analytics'] = ['ammar']; w.api.kitPrepare('Courier:analytics');
+    await new Promise(r => setTimeout(r, 120));
+    s.ok('listed screen: the switch is read once, the manifest fetched once and the script and stylesheet added, before any mount was asked for', (w.log.switchReads || []).length === 1 && w.log.fetches.length === 1 && w.log.appended.length === 2 && w.log.mounts.length === 0);
+    const f0 = w.log.fetches.length, r0 = (w.log.switchReads || []).length, a0 = w.log.appended.length;
+    const ok = await w.api.kitMount(w.host, 'CourierReports', {}, () => {}, 'Courier:analytics');
+    s.ok('the mount after it mounts, with no second manifest fetch, no second switch read, nothing added twice', ok === true && w.log.mounts.length === 1 && w.log.fetches.length === f0 && (w.log.switchReads || []).length === r0 && w.log.appended.length === a0); }
+  { const w = world(); w.api.KIT_PILOT_SCREENS['Courier:analytics'] = ['ammar']; w.api.kitPrepare('Courier:analytics'); const ok = await w.api.kitMount(w.host, 'CourierReports', {}, () => {}, 'Courier:analytics');
+    s.ok('a mount asked for WHILE the prepare is still loading joins it: one switch read, one manifest fetch, one script', ok === true && (w.log.switchReads || []).length === 1 && w.log.fetches.length === 1 && w.log.appended.filter(e => e.tag === 'script').length === 1); }
+  { const w = world(); w.api.kitPrepare('Courier:analytics'); w.api.kitPrepare(); await new Promise(r => setTimeout(r, 60));
+    s.ok('empty lists (everyone today): nothing is read, fetched or added', w.log.fetches.length === 0 && !(w.log.switchReads || []).length && w.log.appended.length === 0); }
+  { const w = world(); w.api.KIT_PILOT_SCREENS['Courier:analytics'] = ['someone-else']; w.api.kitPrepare('Courier:analytics'); await new Promise(r => setTimeout(r, 60));
+    s.ok('a person not on the list for that screen: nothing is read, fetched or added', w.log.fetches.length === 0 && !(w.log.switchReads || []).length && w.log.appended.length === 0); }
+  { const w = world({ switchDoc: { off: true } }); w.api.KIT_PILOT_SCREENS['Courier:analytics'] = ['ammar']; w.api.kitPrepare('Courier:analytics'); await new Promise(r => setTimeout(r, 120));
+    s.ok('switched off: the manifest may be read but the script and stylesheet are NEVER added', w.log.appended.length === 0);
+    let fb = 0; const ok = await w.api.kitMount(w.host, 'CourierReports', {}, () => { fb++; }, 'Courier:analytics');
+    s.ok('and the mount that follows draws today\'s screen once', ok === false && fb === 1 && w.log.mounts.length === 0); }
+  { const w = world({ switchFails: true }); w.api.KIT_PILOT_SCREENS['Courier:analytics'] = ['ammar']; let threw = false, unhandled = false; const h = () => { unhandled = true; }; process.on('unhandledRejection', h);
+    try { w.api.kitPrepare('Courier:analytics'); } catch (e) { threw = true; } await new Promise(r => setTimeout(r, 150)); process.removeListener('unhandledRejection', h);
+    s.ok('unreadable switch: kitPrepare never throws and leaves no unhandled rejection; nothing added', !threw && !unhandled && w.log.appended.length === 0); }
+  { const w = world({ storage: { grvy_kit_off: '1' } }); w.api.KIT_PILOT_SCREENS['Courier:analytics'] = ['ammar']; w.api.kitPrepare('Courier:analytics'); await new Promise(r => setTimeout(r, 60));
+    s.ok('device switch off: nothing is read, fetched or added', w.log.fetches.length === 0 && w.log.appended.length === 0); }
 
   s.section('3d hung or slow kit script: today\'s screen after about 3 s, a late kit never replaces it');
   s.ok('the limit is a named constant of 3000 ms; the 11 s load limit only bounds the background load', /const KIT_FALLBACK_MS = 3000;/.test(src) && /const KIT_LOAD_MS = 11000;/.test(src) && /setTimeout\(\(\) => \{[\s\S]{0,300}\}, KIT_FALLBACK_MS\)/.test(src));

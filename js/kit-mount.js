@@ -70,8 +70,17 @@ function kitStats() { try { return JSON.parse(localStorage.getItem(KIT_STATS_KEY
    next mount. Only a signed-in user already on a pilot list reaches this read (kitMount asks only when kitEnabled() was true). If the answer cannot be read
    in KIT_SWITCH_MS (offline, denied, slow) the old screen is drawn: unknown means off. Answers: false = on, true = switched off, 'unknown'. */
 let _kitSwitch = null;   // { at, off } the last answer
+let _kitSwitchFlight = null;   // the read in flight, so kitPrepare and the mount that follows it share ONE read
 function kitSwitchOff(force) {
   if (!force && _kitSwitch && Date.now() - _kitSwitch.at < KIT_SWITCH_TTL) return Promise.resolve(_kitSwitch.off);
+  if (!force && _kitSwitchFlight) return _kitSwitchFlight;
+  const p = _kitSwitchRead(force);
+  _kitSwitchFlight = p;
+  const done = () => { if (_kitSwitchFlight === p) _kitSwitchFlight = null; };
+  p.then(done, done);
+  return p;
+}
+function _kitSwitchRead(force) {
   if (typeof getDoc !== 'function' || typeof doc !== 'function' || typeof db === 'undefined') return Promise.resolve('unknown');
   const read = Promise.resolve().then(() => getDoc(doc(db, 'settings', 'kit_pilot'))).then(snap => {
     const d = snap && snap.exists && snap.exists() ? snap.data() : null;
@@ -141,6 +150,25 @@ function kitLoad(gate, manifest) {   // gate (optional): a promise the script an
   return p;
 }
 
+function _kitGate() {
+  return kitSwitchOff().then(off => {
+    if (off === true) throw new Error('switched off');
+    if (off) throw new Error('off-switch unreadable');
+  });
+}
+/* kitPrepare(screenKey): a page calls this the moment it starts reading the data a kit screen will show, so the off-switch read, the manifest and the script
+   (cached or not) travel and run WHILE the data is on its way, instead of after it. Same gate as a mount (a switched-off kit is never added to the page);
+   nothing is mounted or drawn, nothing is written, and a person the flag is not on costs one kitEnabled() check. It never throws and never rejects; if it
+   fails, the mount that follows does everything again exactly as before. */
+function kitPrepare(screenKey) {
+  try {
+    if (!kitEnabled(screenKey) || _kitLoading) return;
+    const gate = _kitGate();
+    gate.catch(() => {});
+    kitLoad(gate).catch(() => {});
+  } catch (e) { /* preparing never breaks a screen */ }
+}
+
 function kitMount(hostEl, screenName, props, fallback, screenKey) {
   let used = false;
   const fall = why => {
@@ -164,10 +192,7 @@ function kitMount(hostEl, screenName, props, fallback, screenKey) {
   }, KIT_FALLBACK_MS);
   // The off-switch and the manifest are asked at the same time (one round trip, not two); the script and stylesheet are added only once the
   // switch has answered "on", so a switched-off kit is never downloaded and never runs.
-  const gate = kitSwitchOff().then(off => {
-    if (off === true) throw new Error('switched off');
-    if (off) throw new Error('off-switch unreadable');
-  });
+  const gate = _kitGate();
   return Promise.all([gate, kitLoad(gate)]).then(r => r[1]).then(kit => {
     clearTimeout(slowTimer);
     if (gaveUp) { kitCount('late', { lastLateMs: Date.now() - t0 }); return false; }   // too late: today's screen stays, nothing is replaced
@@ -250,4 +275,4 @@ if ((KIT_PILOT_USERS.length || Object.keys(KIT_PILOT_SCREENS).length) && typeof 
   }, 2000);
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { kitWarm, KIT_PILOT_USERS, KIT_PILOT_SCREENS, kitStats, kitSwitchOff, kitEnabled, kitManifestOk, kitMount, kitUnmount, kitLoad };
+if (typeof module !== 'undefined' && module.exports) module.exports = { kitPrepare, kitWarm, KIT_PILOT_USERS, KIT_PILOT_SCREENS, kitStats, kitSwitchOff, kitEnabled, kitManifestOk, kitMount, kitUnmount, kitLoad };

@@ -56,12 +56,13 @@ function boot(o) {
     setDoc: async () => { writes.push('set'); }, addDoc: async () => { writes.push('add'); }, updateDoc: async () => { writes.push('update'); }, deleteDoc: async () => { writes.push('delete'); },
     runTransaction: async () => { writes.push('tx'); }, fetch: async u => { writes.push('fetch ' + u); return { ok: true }; }, currentPage: 'fulfillment',
   };
+  const prepared = []; if (o.kit) { globals.kitPrepare = k => prepared.push(k); }
   if (o.kit) { globals.kitEnabled = k => (o.kitKey === undefined ? true : k === o.kitKey); globals.kitMount = (host, n, p, fb, key) => { calls.push({ host, n, p, fb, key }); return Promise.resolve(true); }; }
   const app = loadApp({ files: [o.file || 'js/fulfillment.js'], currentPage: 'fulfillment', session: o.session || OWNER, globals });
   app.run('session=' + J(o.session || OWNER));
   app.run('fulfillReports=' + J(o.reports || reports()) + ';fulfillReportsLoaded=true');
   app.run('postexOrders=' + J(o.parcels || parcels()) + ';postexOrdersLoaded=true;postexMeta={lastRun:' + (Date.now() - 4 * 3600e3) + ',written:400}');
-  return { app, calls, writes };
+  return { app, calls, writes, prepared };
 }
 const tick = () => new Promise(r => setTimeout(r, 15));
 const text = h => String(h).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
@@ -192,6 +193,18 @@ module.exports = async function () {
     s.eq('the model carries it as an error (no rows), for every tab', ['analytics', 'log', 'entry'].map(t => r.app.run('_fulfillKitModel(' + J(t) + ')').error).join(), 'permission-denied,permission-denied,permission-denied');
     const g = boot({ kit: true }); await g.app.run('loadFulfillmentData()'); s.eq('a good read clears the error', g.app.run('_fulfillReadErr'), '');
     s.eq('Retry reloads and draws the tab again', typeof r.app.run('_fulfillKitActions.retry'), 'function'); }
+
+  s.section('4b the kit is prepared while the reports are being read (kitPrepare), for the screens that will mount it');
+  { const t = async (o, tab, section) => { const h = boot(Object.assign({ kit: true }, o)); h.app.run('_fulfillTab=' + J(tab) + ';_fulfillSection=' + J(section || 'reporting')); await h.app.run('loadFulfillmentData()'); return h.prepared; };
+    s.eq('Analytics, flag on: kitPrepare("Courier:analytics") once, at the start of the read', J(await t({}, 'analytics')), J(['Courier:analytics']));
+    s.eq('Log, flag on: its own key', J(await t({}, 'log')), J(['Courier:log']));
+    s.eq('Settings tab (today\'s screen): nothing prepared', J(await t({}, 'settings')), '[]');
+    s.eq('PostEx section: nothing prepared', J(await t({}, 'analytics', 'postex')), '[]');
+    s.eq('flag on for another screen only: nothing prepared', J(await t({ kitKey: 'Courier:postex' }, 'analytics')), '[]');
+    { const h = boot({ kit: true }); h.app.run('_fulfillTab="analytics"; currentPage="dashboard"'); await h.app.run('loadFulfillmentData()'); s.eq('read for the dashboard card (not on the Courier page): nothing prepared', J(h.prepared), '[]'); }
+    { const h = boot({ kit: true }); h.app.run('_fulfillTab="analytics"'); let at = ''; h.app.run('window.__order=[]'); await h.app.run('loadFulfillmentData()'); s.ok('the data is still read and the loaded flag set', h.app.run('fulfillReportsLoaded') === true && h.app.run('fulfillReports.length') > 0); }
+    { const h = boot({}); h.app.run('_fulfillTab="analytics"'); await h.app.run('loadFulfillmentData()'); s.ok('flag off (no kitPrepare in the page at all): the read works, nothing throws', h.app.run('fulfillReportsLoaded') === true); }
+    { const h = boot({ kit: true }); h.app.run('_fulfillTab="analytics"'); h.app.run('kitPrepare=function(){throw new Error("x")}'); await h.app.run('loadFulfillmentData()'); s.ok('a throwing kitPrepare never stops the read', h.app.run('fulfillReportsLoaded') === true); } }
 
   s.section('5 PostEx: Overview and Return rate equal today\'s tabs');
   { const w = boot({});
