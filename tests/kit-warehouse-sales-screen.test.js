@@ -66,6 +66,34 @@ module.exports = async function () {
     const a = m.p.actions;
     a.newSale(); a.open('P1'); a.exportXlsx(); a.retry(); a.confRetry();
     s.eq('each action calls today\'s function', JSON.stringify(on.app.run('__called')), JSON.stringify(['new', ['open', 'P1'], 'export', 'retry', 'confRetry']));
+
+    s.section('4b windows: every save goes through the old function');
+    on.app.run(`globalThis.__w=[];
+      window.whsSaveSale=async function(){__w.push(['save',document.getElementById('whs-order').value,document.getElementById('whs-name').value,document.getElementById('whs-disc').value,_whsDraft.terms,_whsDraft.lines.length,_whsDraft.fromVoid]);_whsDraft=null;};
+      window.whsCollectSave=async function(id){__w.push(['collect',id,_whsCollectVia,document.getElementById('whs-cdate').value]);};
+      window.whsVoid=async function(id){__w.push(['void',id,window.prompt('why')]);};
+      window.whsUncollect=async function(id){__w.push(['uncollect',id,window.confirm('sure')]);};
+      window.whsDelete=async function(id){__w.push(['delete',id,window.confirm('sure')]);};
+      window.whsMarkReviewed=async function(id){__w.push(['reviewed',id]);};1`);
+    const P0 = on.app.run('window.prompt'), C0 = on.app.run('window.confirm');
+    const open = r => on.app.run('_whsKitSheetOpen=' + r + ';1');
+    a.setSheetOpen(true);
+    s.eq('an open window stops the page repainting under it', on.app.run('_whsKitSheetOpen'), true);
+    const r1 = await a.saveSale({ orderNo: 'SO0001', date: '2026-12-01', customerName: 'Test', customerPhone: '03001234567', discVal: '5', discMode: 'pct', terms: 'paid', paidVia: 'cash', dueDate: '', note: '', bill: { url: 'https://res.cloudinary.com/x/y.jpg', kind: 'image', name: 'b' }, lines: [{ manual: true, title: 'A', qty: 1, price: 10 }], fromVoid: 'SO0001' });
+    s.eq('save: the old save sees the typed fields and the draft', JSON.stringify(on.app.run('__w.shift()')), JSON.stringify(['save', 'SO0001', 'Test', '5', 'paid', 1, 'SO0001']));
+    s.eq('save: success means done, window may close', r1.ok, true);
+    s.eq('save: the hidden fields are removed afterwards', on.app.run("!!(document.getElementById(\"whs-order\")&&document.getElementById(\"whs-order\").value)"), false);
+    await a.collect('P1', 'bank', '2026-12-02');
+    s.eq('collect: via and date reach the old function', JSON.stringify(on.app.run('__w.shift()')), JSON.stringify(['collect', 'P1', 'bank', '2026-12-02']));
+    await a.voidSale('P1', 'wrong bill');
+    s.eq('void: the reason answers the old prompt', JSON.stringify(on.app.run('__w.shift()')), JSON.stringify(['void', 'P1', 'wrong bill']));
+    await a.uncollect('L1'); await a.deleteSale('L1'); await a.markReviewed('L1');
+    s.eq('uncollect and delete: the old confirm is answered, review is plain', JSON.stringify(on.app.run('__w.splice(0)')), JSON.stringify([['uncollect', 'L1', true], ['delete', 'L1', true], ['reviewed', 'L1']]));
+    s.eq('the native prompt and confirm are put back', on.app.run('window.prompt===undefined?"u":"f"') + (on.app.run('window.confirm')===C0), on.app.run('window.prompt===undefined?"u":"f"') + true);
+    s.eq('a failed save keeps the window open (flag set again)', (await a.voidSale('P1', 'x'), on.app.run('_whsKitSheetOpen')), true);
+    open(false);
+    await a.exportXlsx('overdue', 'ali');
+    s.eq('export uses the kit filter and search', on.app.run('_whsFilter+"|"+_whsQuery'), 'overdue|ali');
   }
 
   s.section('5 the kit block writes nothing');

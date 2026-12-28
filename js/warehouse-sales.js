@@ -592,8 +592,9 @@ window.whsRetry=function(){
 
 // ── Rendering: the section ───────────────────────────────────────────────
 function _whsSectionShown(){return typeof _fulfillSection!=='undefined'&&_fulfillSection==='accounts';}
+let _whsKitSheetOpen=false;   // the new-look screen has a window open: a background repaint would close it (set only by the kit actions below)
 function _whsRepaint(){
-  if(!_whsSectionShown())return;
+  if(!_whsSectionShown()||_whsKitSheetOpen)return;
   const b=document.getElementById('fulfill-body');
   if(b)b.innerHTML=whsSectionHTML();
 }
@@ -692,18 +693,68 @@ function _whsSectionOldHtml(){
 // the function today's button calls (whsNewSale, whsOpen, whsExport, the two retries). Record, collect, void, review and delete stay old.
 function _whsKitOn(){return typeof kitEnabled==='function'&&kitEnabled('WarehouseSales');}
 function _whsKitModel(){
-  return{denied:!whsCanView(),isOwner:_whsIsOwner(),canEntry:whsCanEntry(),today:whsToday(),sales:whSales,
+  const me=_whsSession()||{};
+  return{denied:!whsCanView(),isOwner:_whsIsOwner(),isSuper:_whsIsSuper(),canEntry:whsCanEntry(),today:whsToday(),sales:whSales,
     conf:{loaded:whsConfLoaded,err:_whsConfErr?{code:_whsConfErr.code||'',message:_whsConfErr.message||''}:null,confs:whsConfirmations},
-    loadErr:_whsLoadErr,truncated:_whsTruncated,cap:_WHS_LOAD_CAP,pageSize:_WHS_PAGE};
+    loadErr:_whsLoadErr,truncated:_whsTruncated,cap:_WHS_LOAD_CAP,pageSize:_WHS_PAGE,
+    me:{uid:_whsUid(),name:String(me.name||''),u:String(me.u||'')},maxUploadMb:WHS_MAX_UPLOAD_MB};
+}
+// Every write below goes through the function today's button calls. Those read the old window's fields, so a hidden copy of the fields
+// is filled for the call (_whsKitFields) and the native prompt / confirm they use is answered from the new window (_whsKitAsk).
+function _whsKitFields(vals){
+  const made=[];
+  Object.keys(vals).forEach(k=>{
+    const old=document.getElementById(k);if(old&&old.remove)old.remove();
+    const i=document.createElement('input');i.id=k;i.hidden=true;i.value=vals[k]==null?'':String(vals[k]);
+    document.body.appendChild(i);made.push(i);
+  });
+  return{remove:()=>made.forEach(i=>{if(i.remove)i.remove();})};
+}
+function _whsKitAsk(promptAnswer,fn){
+  const p0=window.prompt,c0=window.confirm;
+  window.prompt=()=>promptAnswer;window.confirm=()=>true;
+  let r;try{r=fn();}finally{window.prompt=p0;window.confirm=c0;}
+  return r;
+}
+async function _whsKitDo(run,done){
+  _whsKitSheetOpen=false;
+  try{await run();}catch(e){console.warn('[warehouse-sales kit]',e);}
+  const ok=!!done();
+  if(!ok)_whsKitSheetOpen=true;
+  return{ok};
 }
 function _whsKitActions(){
   return{
     newSale:()=>window.whsNewSale(),
     open:id=>window.whsOpen(id),
-    exportXlsx:()=>window.whsExport(),
+    exportXlsx:(filter,q)=>{_whsFilter=filter||'all';_whsQuery=String(q||'');return window.whsExport();},
     retry:()=>window.whsRetry(),
     confRetry:()=>window.whsConfRetry(),
-    openOld:()=>{const h=document.getElementById('whs-kit-host');if(h&&typeof kitUnmount==='function')kitUnmount(h);const b=document.getElementById('fulfill-body');if(b)b.innerHTML=_whsSectionOldHtml();},
+    openOld:()=>{_whsKitSheetOpen=false;const h=document.getElementById('whs-kit-host');if(h&&typeof kitUnmount==='function')kitUnmount(h);const b=document.getElementById('fulfill-body');if(b)b.innerHTML=_whsSectionOldHtml();},
+    setSheetOpen:b=>{_whsKitSheetOpen=!!b;},
+    loadCatalog:async()=>{await _whsLoadCatalog();return{count:(_whsCatalog||[]).length,err:_whsCatalogErr||'',at:_whsCatalogAt||0};},
+    searchCatalog:q=>_whsCatalog?whsSearchCatalog(_whsCatalog,q,8).map(whsLineFromVariant):[],
+    manualLine:()=>whsManualLine(),
+    uploadBill:async file=>{
+      const isPdf=/pdf/i.test(file.type||'')||/\.pdf$/i.test(file.name||''),isImg=/^image\//i.test(file.type||'');
+      if(!isPdf&&!isImg)return{ok:false,error:'That file is neither a photo nor a PDF.'};
+      if(file.size>WHS_MAX_UPLOAD_MB*1024*1024)return{ok:false,error:`That file is ${(file.size/1048576).toFixed(1)} MB. ${WHS_MAX_UPLOAD_MB} MB at most.`};
+      try{const res=await _whsUpload(file);return{ok:true,bill:{url:res.url,kind:isPdf||/^pdf$/i.test(res.format)?'pdf':'image',name:String(file.name||'')}};}
+      catch(e){return{ok:false,error:'The bill did not upload: '+((e&&e.message)||e)+'. Try again.'};}
+    },
+    saveSale:f=>_whsKitDo(async()=>{
+      const box=_whsKitFields({'whs-order':f.orderNo,'whs-date':f.date,'whs-name':f.customerName,'whs-phone':f.customerPhone,'whs-disc':f.discVal,'whs-due':f.dueDate,'whs-note':f.note});
+      _whsDraft={lines:(f.lines||[]).map(l=>Object.assign({},l)),discMode:f.discMode,terms:f.terms,paidVia:f.paidVia,bill:f.bill||null,uploading:false,billSeq:0,autoPhone:'',fromVoid:f.fromVoid||''};
+      try{await _whsKitAsk(undefined,()=>window.whsSaveSale());}finally{box.remove();}
+    },()=>{const done=_whsDraft===null;if(!done)_whsDraft=null;return done;}),
+    collect:(id,via,date)=>_whsKitDo(async()=>{
+      const box=_whsKitFields({'whs-cdate':date});_whsCollectVia=WHS_ACCT_OF[via]?via:'';
+      try{await window.whsCollectSave(id);}finally{box.remove();}
+    },()=>{const s=_whsById(id);return s&&whsCollected(s);}),
+    uncollect:id=>_whsKitDo(()=>_whsKitAsk(undefined,()=>window.whsUncollect(id)),()=>{const s=_whsById(id);return s&&!whsCollected(s);}),
+    voidSale:(id,reason)=>_whsKitDo(()=>_whsKitAsk(reason,()=>window.whsVoid(id)),()=>{const s=_whsById(id);return s&&s.status==='void';}),
+    markReviewed:id=>_whsKitDo(()=>window.whsMarkReviewed(id),()=>{const s=_whsById(id);return s&&!s.needsReview;}),
+    deleteSale:id=>_whsKitDo(()=>_whsKitAsk(undefined,()=>window.whsDelete(id)),()=>!_whsById(id)),
   };
 }
 function _whsKitMount(){
