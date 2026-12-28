@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { itemAllowed, findItem } from '@hrm/nav'
 import { useThemeStore } from '@hrm/stores/theme'
@@ -60,9 +60,10 @@ function Guarded({ navId, children }: { navId?: string; children: React.ReactNod
 export function App() {
   const status = useVue(session.status)
   const theme = useStoreState(useThemeStore, (s) => s.theme)
-  const host = useMemo(() => document.getElementById('root'), [])
+  // the portal host is the kit scope itself (it carries the Studio tokens); #root is outside it, so a dialog drawn there had no colours
+  const [host, setHost] = useState<HTMLElement | null>(null)
   return (
-    <div className="grvy-kit min-h-dvh" data-pal="studio" data-theme={theme} ref={(el) => { if (el) el.style.position = 'relative' }}>
+    <div className="grvy-kit min-h-dvh" data-pal="studio" data-theme={theme} ref={(el) => { if (el) { el.style.position = 'relative'; setHost((h) => h ?? el) } }}>
       <KitContainer.Provider value={host}>
         {status !== 'signedIn' ? (
           <div className="p-6" role="status" aria-label="Signing in"><Skeleton className="h-8 w-64" /></div>
