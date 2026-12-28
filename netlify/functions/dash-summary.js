@@ -58,7 +58,8 @@ async function emailOf(admin, t) {
 function empRow(id, e) {
   return {
     id, name: str(e.name, 80), department: str(e.department, 60), designation: str(e.designation, 60),
-    status: lc(e.status || 'active'), username: lc(e.username), k40UserId: e.k40UserId == null ? '' : str(e.k40UserId, 32),
+    // the HRM portal's rule (hrm-portal/src/logic/active.ts isActiveEmployee): inactive when status is 'inactive' OR active === false; blank status is active
+    status: (lc(e.status) === 'inactive' || e.active === false) ? 'inactive' : lc(e.status || 'active'), username: lc(e.username), k40UserId: e.k40UserId == null ? '' : str(e.k40UserId, 32),
     shiftStart: str(e.shiftStart, 8), shiftEnd: str(e.shiftEnd, 8),
     reportsTo: typeof e.reportsTo === 'string' ? e.reportsTo : '',
     joinDate: typeof e.joinDate === 'string' ? e.joinDate.slice(0, 10) : ''
@@ -79,7 +80,7 @@ async function loadOwnRecord(hdb, t, email) {
 }
 async function loadAllEmployees(hdb) {
   let q = hdb.collection('employees');
-  if (typeof q.select === 'function') q = q.select('name', 'department', 'designation', 'status', 'username', 'k40UserId', 'shiftStart', 'shiftEnd', 'reportsTo', 'joinDate');
+  if (typeof q.select === 'function') q = q.select('name', 'department', 'designation', 'status', 'active', 'username', 'k40UserId', 'shiftStart', 'shiftEnd', 'reportsTo', 'joinDate');
   const snap = await q.limit(EMP_LIMIT).get();
   const out = {};
   snap.docs.forEach((d) => { const r = empRow(d.id, d.data() || {}); if (r.status !== 'inactive') out[d.id] = r; });

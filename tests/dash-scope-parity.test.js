@@ -68,7 +68,7 @@ function theirsScope(key, list) {
 // ── MINE, fed the way netlify/functions/dash-summary.js loadAllEmployees feeds it: a map without status:'inactive' rows ──
 function mineScope(key, list) {
   const map = {};
-  list.forEach((e) => { if (String(e.status == null ? 'active' : e.status).toLowerCase() !== 'inactive') map[e.id] = { username: e.username, reportsTo: e.reportsTo }; });
+  list.forEach((e) => { if (String(e.status == null ? 'active' : e.status).trim().toLowerCase() !== 'inactive' && e.active !== false) map[e.id] = { username: e.username, reportsTo: e.reportsTo }; });
   return D.branchOf(key, map);
 }
 const srt = (a) => JSON.stringify(a.slice().sort());
@@ -97,6 +97,9 @@ module.exports = async function () {
   same('two usernames equal apart from case: first wins on both', 'h1', [P('h1'), P('u1', '', { username: 'Dup' }), P('u2', '', { username: 'dup' }), P('w', 'DUP')]);
   same('the same person listed under a username that is also another id: id match', 'h1', [P('h1'), P('w1', 'h1')]);
 
+  same('active:false (the staff_directory mirror field) drops the person, like status inactive', 'h1', [P('h1'), P('m', 'h1', { active: false }), P('w', 'm'), P('z', 'h1')]);
+  same('active:true or a missing active field stays', 'h1', [P('h1'), P('a', 'h1', { active: true }), P('b', 'h1')]);
+
   s.section('known differences: pinned so a change on either side is noticed');
   // 1. cycle (two people report to each other). MINE: both see both. THEIRS: one link is dropped, which one depends on list order.
   const cyc = [P('x', 'y'), P('y', 'x')];
@@ -111,9 +114,6 @@ module.exports = async function () {
   const chain = []; for (let i = 0; i < 30; i++) chain.push(P('n' + i, i ? 'n' + (i - 1) : ''));
   s.eq('depth, mine: stops MAX_DEPTH levels below the viewer', mineScope('n0', chain).length, D.MAX_DEPTH + 1);
   s.eq('depth, theirs: no cap', theirsScope('n0', chain).length, 30);
-  // 4. `active:false` (the staff_directory mirror field): theirs drops the person, mine only looks at status
-  s.eq('active:false, mine keeps the person', srt(mineScope('h1', [P('h1'), P('w', 'h1', { active: false })])), '["h1","w"]');
-  s.eq('active:false, theirs drops the person', srt(theirsScope('h1', [P('h1'), P('w', 'h1', { active: false })])), '["h1"]');
   // 5. an id and a username that spell the same: MINE prefers the id; THEIRS prefers the earlier person's alias
   const clash = [P('boss', ''), P('first', '', { username: 'dual' }), P('dual', ''), P('w', 'dual')];
   s.eq('id beats username, mine: w sits under the person whose id is "dual"', [srt(mineScope('dual', clash)), srt(mineScope('first', clash))].join(' | '), '["dual","w"] | ["first"]');

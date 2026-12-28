@@ -59,6 +59,7 @@ async function body(env, logs) {
   env.seed('employees', 'E-KA', E('Kashif', 'Cutting', 'Cutting Incharge', 'kashif', { k40UserId: 'K3' }));
   env.seed('employees', 'E-LO', E('Abdul Hameed', 'Cutting', 'Loader', 'hameed', { k40UserId: 'K4' }));
   env.seed('employees', 'E-UM', E('Umair', 'Fulfilment', 'Fulfillment Manager', 'umair', { k40UserId: 'K5' }));
+  env.seed('employees', 'E-MIRR', E('Mirror Off', 'Cutting', 'Cutting', 'mirror', { active: false }));   // status still 'active', the staff_directory mirror field says off
   env.seed('employees', 'E-GONE', E('Left Company', 'Cutting', 'Cutting', 'gone', { status: 'inactive' }));
   user('U-AM', 'ammar@groovy.op'); user('U-AF', 'afnan@groovy.op'); user('U-MU', 'mustafa@groovy.op'); user('U-SH', 'shahmeer@groovy.op');
   user('U-HA', 'haris@groovy.op'); user('U-KA', 'kashif@groovy.op'); user('U-LO', 'hameed@groovy.op'); user('U-GONE', 'gone@groovy.op');
@@ -74,6 +75,7 @@ async function body(env, logs) {
   T.helper = { uid: 'U-LO', email: 'hameed@groovy.op', empId: 'E-LO' };
   T.fulfil = { uid: 'U-UM', email: 'umair@groovy.op' };
   T.inactive = { uid: 'U-GONE', email: 'gone@groovy.op' };
+  T.mirror = { uid: 'U-MIRR', email: 'mirror@groovy.op' };
   T.norecord = { uid: 'U-NONE', email: 'stranger@groovy.op' };
   T.passkeyStaff = { uid: 'U-HA', empId: 'E-HA' };                          // custom-token session: no email in the token
   T.actingStaff = { uid: 'U-HA', empId: 'E-HA', actAs: 'U-AM', actAsExp: Date.now() + 600000, actId: 'LOG' };
@@ -126,13 +128,15 @@ async function body(env, logs) {
   s.ok('… and the 403 holds no data', !/Mustafa|Shahmeer|attendance/.test(r.raw));
   r = await call('inactive');
   s.eq('an inactive employee is 403', r.code, 403);
+  r = await call('mirror');
+  s.eq('active:false with status active is 403 too (same rule as the HRM portal)', r.code, 403);
   r = await call('staff', {}, 'POST');
   s.eq('POST works like GET', r.code, 200);
 
   s.section('owner');
   r = await call('ammar');
   s.ok('an owner with no employee record still gets the all scope', r.code === 200 && r.body.scope.kind === 'all' && r.body.scope.template === 'owner');
-  s.ok('owner sees the whole active floor', names(r).length === 7 && names(r).includes('Mustafa') && !names(r).includes('Left Company'), names(r).join());
+  s.ok('owner sees the whole active floor', names(r).length === 7 && names(r).includes('Mustafa') && !names(r).includes('Left Company') && !names(r).includes('Mirror Off'), names(r).join());
   s.ok('owner attendance counts: 3 in, 1 out', r.body.attendance.in === 3 && r.body.attendance.out === 1 && r.body.attendance.notIn === 3, J([r.body.attendance.in, r.body.attendance.out, r.body.attendance.notIn]));
   s.ok('owner request counts', r.body.requests.attendance.count === 4 && r.body.requests.leave.count === 3 && r.body.requests.shift.count === 2, J(r.body.requests));
   s.ok('owner has advances and loans queue, payroll marked unavailable', r.body.loans.advances.count === 2 && r.body.loans.loans.count === 1 && r.body.payroll.unavailable === true);

@@ -71,6 +71,7 @@ async function callKeep(token, query, method) {
     ['E-HELP', 'U-HELP', 'cut.helper@groovy.op', E('Cutting Helper', 'Cutting', 'Loader', 'cut.helper', { k40UserId: 'K4' }), { empId: 'E-HELP' }],
     ['E-FUL', 'U-FUL', 'ful.late@groovy.op', E('Fulfilment Late', 'Fulfilment', 'Fulfillment Ops', 'ful.late', { k40UserId: 'K5' }), { empId: 'E-FUL' }],
     ['E-GONE', 'U-GONE', 'left.co@groovy.op', E('Left Company', 'Cutting', 'Cutting', 'left.co', { status: 'inactive' }), { empId: 'E-GONE' }],
+    ['E-MIRR', 'U-MIRR', 'mirror.off@groovy.op', E('Mirror Off', 'Cutting', 'Cutting', 'mirror.off', { active: false }), { empId: 'E-MIRR' }],
     ['E-NONE', 'U-NONE', 'stranger@groovy.op', null, {}]
   ];
   const pw = 'Emulator-only-1';
@@ -119,6 +120,8 @@ async function callKeep(token, query, method) {
   ok('signed in, no employee record: 403, no data', r.code === 403 && !/Quality|attendance/.test(r.raw), r.raw);
   r = await call(tok['E-GONE']);
   ok('inactive employee: 403', r.code === 403);
+  r = await call(tok['E-MIRR']);
+  ok('active:false (status still "active"): 403', r.code === 403);
 
   section('owner');
   r = await call(tok['E-OWN']);
