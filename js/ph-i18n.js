@@ -1058,6 +1058,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.w_embroidery','Embroidery','کڑھائی');
   A('poe.w_none','None','کوئی نہیں');
   A('poe.w_printing','Printing','پرنٹنگ');
+  A('poe.w_sublimation','Sublimation','سبلیمیشن');
   A('poe.pick_fabric','...or pick from stock','...یا اسٹاک سے چنیں');
   A('poe.pick_none','Choose a fabric','کپڑا چنیں');
   A('poe.pieces_by_size','PIECES CUT BY SIZE','سائز کے مطابق کٹے پیس');

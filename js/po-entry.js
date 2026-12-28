@@ -666,7 +666,7 @@ function _poeInfoGrid(po,wc){
     if(po.finishedColour)cell('poe.k_finished',po.finishedColour);
     if(_ponTwo(po))cell('poe.k_fabric2',_ponTwo(po));
     const tr=function(k){const v=_poeE('span','poe-v');_poeT(v,k);return v;},put=function(lk,ks){const c=_poeE('div','poe-cell');c.appendChild(_poeTE('span','poe-k',lk));ks.forEach(function(k){c.appendChild(tr(k));});g.appendChild(c);};
-    const w=['printing','embroidery','dye'].filter(function(k){return po.work&&po.work[k];});
+    const w=['printing','embroidery','sublimation','dye'].filter(function(k){return po.work&&po.work[k];});
     put('poe.k_work',w.length?w.map(function(k){return'poe.w_'+k;}):['poe.w_none']);
     put('poe.k_prio',['poe.p_'+(PON_PRIO[po.priority]?po.priority:'normal')]);
   }
