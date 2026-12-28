@@ -15,6 +15,7 @@ if (typeof global.hshiftPolicy !== 'function') global.hshiftPolicy = HS.hshiftPo
 if (typeof global.hshiftHolidayOf !== 'function') global.hshiftHolidayOf = HS.hshiftHolidayOf;
 const HL = require('../../js/hrm-leave.js');
 const { punchesByUser } = require('./dash-tiles.js');
+const { loanVersion } = require('./cmd-loan-approve.js');   // the version token the command `loan.approve` compares; one function, never a copy
 
 const lc = (v) => String(v == null ? '' : v).trim().toLowerCase();
 const str = (v, n) => String(v == null ? '' : v).slice(0, n);
@@ -232,7 +233,7 @@ const SHIFT_NAME = { office: 'Office', stitching: 'Stitching', cutting: 'Cutting
 
 // One stored request -> one display item, or null when it is not of that kind. Only these fields leave: no employee id, no free-text reason, no note.
 // A pay amount (advance, loan) is part of the text only when `canSeeLoans`, and those two kinds are never built otherwise.
-function requestItem(type, id, r, who, dept, approver, nowMs, canSeeLoans) {
+function requestItem(type, id, r, who, dept, approver, nowMs, canSeeLoans, approveDocId) {
   if (!r || typeof r !== 'object') return null;
   let text = '', at = r.createdAt;
   if (type === 'leave') {
@@ -249,10 +250,24 @@ function requestItem(type, id, r, who, dept, approver, nowMs, canSeeLoans) {
     at = r.requestedAt;
   } else if (type === 'loan') {
     if (!canSeeLoans) return null;
-    text = 'Loan request' + (Number(r.principal) > 0 ? ' of ' + pkr(r.principal) : '') + (Number(r.totalMonths) > 0 ? ', ' + Number(r.totalMonths) + ' months' : '');
+    const months = Number(r.totalMonths) > 0 ? Number(r.totalMonths) : Number(r.calcMonths);
+    text = 'Loan request' + (Number(r.principal) > 0 ? ' of ' + pkr(r.principal) : '') + (months > 0 ? ', ' + months + ' months' : '');
     at = r.requestedAt;
   } else return null;
-  return { id, type, who: str(who, 80), dept: str(dept, 60), text: str(text, 120), when: ageText(at, nowMs), approver: str(approver, 80), at: Number(at) || 0 };
+  const item = { id, type, who: str(who, 80), dept: str(dept, 60), text: str(text, 120), when: ageText(at, nowMs), approver: str(approver, 80), at: Number(at) || 0 };
+  // The one-tap Approve of a loan: only when the caller passed the raw `loans` document id (the caller decides who may; see approveDocId in dash-summary.js).
+  if (type === 'loan' && approveDocId) { const a = loanApprove(approveDocId, r); if (a) item.approve = a; }
+  return item;
+}
+// What the command `loan.approve` (netlify/lib/cmd-loan-approve.js) needs to be asked: the raw loan id, the requested figure exactly as the command
+// compares it (a whole number of rupees), and the version token of the loan as it stands now. Null when the command could not accept it anyway
+// (not pending, an id it refuses, a request with no calculated figures, a figure that is not a whole number): such a row keeps the Review link.
+function loanApprove(docId, r) {
+  const id = String(docId == null ? '' : docId);
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || !r || typeof r !== 'object') return null;
+  if (r.status !== 'pending' || !Number.isSafeInteger(r.principal) || r.principal < 1 || typeof r.calcMonths !== 'number') return null;
+  if (['calcInstallment', 'calcMonths', 'gradeAtApproval'].every((f) => r[f] === undefined || r[f] === null || r[f] === '')) return null;
+  return { loanId: id, amount: r.principal, version: loanVersion(r) };
 }
 // Newest first, at most `limit` per kind; the sort key `at` is dropped (the caller sees the order, not the stamp).
 function requestList(items, limit) {
@@ -280,5 +295,5 @@ function approverLines(leaveApproversRaw, ownerUsers, payUsers) {
 module.exports = {
   dayNum, addDays, dayLabel, leaveActiveOn, joinFromMap, prepare, dayTally, workingDays, trend,
   fabAlertLevel, dsAlertLevel, storeBalance, storeThreshold, storeStatus, stockAlerts, STOCK_CAP,
-  requestItem, requestList, ageText, safeId, approverLines, TYPE_ORDER
+  requestItem, loanApprove, requestList, ageText, safeId, approverLines, TYPE_ORDER
 };

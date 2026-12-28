@@ -167,6 +167,14 @@ async function waiting(hdb, coll, status, scope, employees, ownId, ownEmp) {
     return { res: snap.docs.length >= lim ? { count: n, truncated: true } : { count: n }, rows };
   } catch (_) { return { res: { unavailable: true }, rows: [] }; }
 }
+// The loans count of two sources: one source that cannot be read leaves the other's number (never a made-up zero); both unreadable stays unavailable.
+function addCounts(a, b) {
+  if (a.unavailable) return b.unavailable ? { unavailable: true } : b;
+  if (b.unavailable) return a;
+  const out = { count: a.count + b.count };
+  if (a.truncated || b.truncated) out.truncated = true;
+  return out;
+}
 async function plainCount(hdb, coll, status) {
   try {
     const snap = await hdb.collection(coll).where('status', '==', status).limit(REQ_LIMIT).get();
@@ -298,12 +306,14 @@ async function stockBlock(db) {
 }
 
 // The request list: every in-scope waiting request of the four HR kinds (and, for callers who may see them, advances and loans), newest first, 25 per kind.
-function requestItemsOf(sources, scope, employees, approvers, nowMs) {
+function requestItemsOf(sources, scope, employees, approvers, nowMs, approveOk) {
   const items = [];
   const add = (type, list) => list.forEach((x) => {
     const e = x.emp || {};
     const who = e.name || x.r.employeeName || '';
-    items.push(ext.requestItem(type, ext.safeId(type, x.id, x.r.employeeId), x.r, who, e.department || x.r.department || '', type === 'leave' ? approvers.leave : approvers.other, nowMs, scope.canSeeLoans === true));
+    // `approve` (loan only): the caller may see loans, is not previewing or acting as someone, and the row is a real `loans` document (the one the command reads).
+    const approveId = type === 'loan' && approveOk === true && scope.canSeeLoans === true && x.src === 'loans' ? x.id : '';
+    items.push(ext.requestItem(type, ext.safeId(type, x.id, x.r.employeeId), x.r, who, e.department || x.r.department || '', type === 'leave' ? approvers.leave : approvers.other, nowMs, scope.canSeeLoans === true, approveId));
   });
   add('attendance', sources.attendance); add('shift', sources.shift); add('leave', sources.leave);
   if (scope.canSeeLoans) {
@@ -312,7 +322,7 @@ function requestItemsOf(sources, scope, employees, approvers, nowMs) {
       if (e) return scopeLib.inScope(scope, e) ? e : null;
       return scope.kind === 'all' ? { name: x.r.employeeName, department: '' } : null;   // a person nobody can place goes to the owner only
     };
-    const place = (list) => list.map((x) => { const e = known(x); return e ? { id: x.id, r: x.r, emp: e } : null; }).filter(Boolean);
+    const place = (list) => list.map((x) => { const e = known(x); return e ? { id: x.id, r: x.r, emp: e, src: x.src } : null; }).filter(Boolean);
     add('advance', place(sources.advance)); add('loan', place(sources.loan));
   }
   return ext.requestList(items, REQ_ITEM_LIMIT);
@@ -354,9 +364,10 @@ async function build(admin, ctx) {
     if (tr.attendance14) { extra.attendance14 = tr.attendance14; extra.late14 = tr.late14; }
     else extra.unavailable = Object.assign({}, extra.unavailable, { attendance14: tr.why, late14: tr.why });
     if (scope.canSeeLoans) {
-      const [adv, loans] = await Promise.all([plainCount(hdb, 'advance_requests', 'pending'), plainCount(hdb, 'loan_requests', 'pending')]);
-      raw.loans = { advances: adv.res, loans: loans.res };
-      sources.advance = adv.rows; sources.loan = loans.rows;
+      // Loans waiting = a worker's request (`loan_requests`) plus a pending loan of the HR pages (`loans`, the collection the command `loan.approve` decides).
+      const [adv, loans, plain] = await Promise.all([plainCount(hdb, 'advance_requests', 'pending'), plainCount(hdb, 'loan_requests', 'pending'), plainCount(hdb, 'loans', 'pending')]);
+      raw.loans = { advances: adv.res, loans: addCounts(loans.res, plain.res) };
+      sources.advance = adv.rows; sources.loan = loans.rows.concat(plain.rows.map((x) => Object.assign({ src: 'loans' }, x)));
     }
     if (scope.canSeePayroll) raw.payroll = { unavailable: true };   // amounts are not read in phase 1
   }
@@ -367,9 +378,9 @@ async function build(admin, ctx) {
   const leavePol = memo.lateIn ? memo.lateIn.policies : null;
   const own = (u) => String(u).split('@')[0];
   const approvers = ext.approverLines(leavePol ? leavePol.leaveApprovers : undefined, scopeLib.OWNER_EMAILS.map(own), scopeLib.PAY_EMAILS.map(own));
-  extra.requestItems = requestItemsOf(sources, scope, employees, approvers, ctx.nowMs);
+  extra.requestItems = requestItemsOf(sources, scope, employees, approvers, ctx.nowMs, ctx.approveOk === true);
   raw.ext = extra;
-  return scopeLib.shape(scope.template, raw, Object.assign({}, scope, { department: dept }));
+  return scopeLib.shape(scope.template, raw, Object.assign({}, scope, { department: dept, canApproveLoans: ctx.approveOk === true && scope.canSeeLoans === true }));
 }
 
 // ── handler ──────────────────────────────────────────────────────────────
@@ -438,7 +449,7 @@ const handler = async function (event) {
       scope = scopeLib.decideScope({ email, tier, department: dept, empId: emp ? emp.id : '', employees, isOwner: owner, isOm: scopeLib.isOmEmail(email) });
       if (scope.kind !== 'all' && scope.kind !== 'ops' && scope.kind !== 'dept') employees = {};
     }
-    const body = await build(admin, { scope, emp, employees, day, dept, nowMs });
+    const body = await build(admin, { scope, emp, employees, day, dept, nowMs, approveOk: !preview && !acting });
     if (cache.size >= CACHE_MAX) {
       for (const [k, v] of cache) if (nowMs - v.at >= TTL_MS) cache.delete(k);
       if (cache.size >= CACHE_MAX) cache.clear();

@@ -24,10 +24,10 @@ function boot(o) {
     auth: { currentUser: o.noUser ? null : { getIdToken: async () => 'TOKEN' } },
     kitEnabled: () => o.kit !== false,
     kitMount: (h, n, p, fb) => { calls.mount.push({ n, p, fb }); return Promise.resolve(true); },
-    fetch: async (u, init) => { calls.fetch.push({ u, init }); if (o.fetchFail) throw new Error('net'); return { ok: o.status ? o.status === 200 : true, status: o.status || 200, json: async () => o.body || { scope: { template: 'owner' } } }; },
+    fetch: o.fetchImpl ? async (u, init) => { calls.fetch.push({ u, init }); return o.fetchImpl(u, init); } : async (u, init) => { calls.fetch.push({ u, init }); if (o.fetchFail) throw new Error('net'); return { ok: o.status ? o.status === 200 : true, status: o.status || 200, json: async () => o.body || { scope: { template: 'owner' } } }; },
   };
   vm.createContext(ctx);
-  vm.runInContext(read('js/dash-kit.js').replace(/^const DASHK_PILOT_USERS = \[\];/m, 'var DASHK_PILOT_USERS = ' + JSON.stringify(o.pilot || []) + ';'), ctx);
+  vm.runInContext(read('js/dash-kit.js').replace(/^const DASHK_PILOT_USERS = \[\];/m, 'var DASHK_PILOT_USERS = ' + JSON.stringify(o.pilot || []) + ';').replace(/^const DASHK_LOAN_APPROVE = false;/m, 'var DASHK_LOAN_APPROVE = ' + (o.approve === true) + ';'), ctx);
   return { ctx, calls, m, host, drawOld: () => { calls.draw++; } };
 }
 const tick = () => new Promise(r => setTimeout(r, 5));
@@ -155,7 +155,7 @@ module.exports = async function () {
     const entry = read('ui-kit/src/entry.tsx');
     s.ok('one SCREENS entry for Dashboard', /import Dashboard from '@\/screens\/Dashboard'/.test(entry) && /SCREENS[^\n]*\bDashboard\b[^\n]*\}/.test(entry) && (entry.match(/\bDashboard\b(?=[ ,}])/g) || []).length >= 2);
     s.ok('the shipped entry and screen never import the fixtures', !/fixtures/.test(entry) && !/fixtures/.test(read('ui-kit/src/screens/Dashboard.tsx')) && !fs.readdirSync(path.join(ROOT, 'ui-kit/src')).some(f => false));
-    const files = ['ui-kit/src/screens/Dashboard.tsx', 'ui-kit/src/screens/dashboard/parts.tsx', 'ui-kit/src/screens/dashboard/charts.tsx', 'ui-kit/src/screens/dashboard/hr.tsx', 'ui-kit/src/screens/dashboard/views.tsx', 'ui-kit/src/logic/dashboard.js', 'js/dash-kit.js'];
+    const files = ['ui-kit/src/screens/Dashboard.tsx', 'ui-kit/src/screens/dashboard/parts.tsx', 'ui-kit/src/screens/dashboard/charts.tsx', 'ui-kit/src/screens/dashboard/hr.tsx', 'ui-kit/src/screens/dashboard/views.tsx', 'ui-kit/src/logic/dashboard.js'];
     s.ok('no write call, no Firestore in the screen, logic or mount file', files.every(f => !/setDoc|addDoc|updateDoc|deleteDoc|fsSet|fsAdd|fsDelete|firebase|method:\s*'(POST|PUT|PATCH|DELETE)'/.test(read(f))));
     const shipped = []; (function walk(d) { fs.readdirSync(path.join(ROOT, d), { withFileTypes: true }).forEach(e => { const p = d + '/' + e.name; if (e.isDirectory()) walk(p); else if (/\.(tsx?|js)$/.test(e.name)) shipped.push(p); }); })('ui-kit/src');
     s.eq('only fixtures.ts in ui-kit/src names the dev fixtures bundle', shipped.filter(f => /GRVYDashFixtures|FIXTURES/.test(read(f))), ['ui-kit/src/screens/dashboard/fixtures.ts']);
@@ -180,5 +180,51 @@ module.exports = async function () {
     s.ok('js/kit-mount.js is untouched by the split (it still loads one script and one stylesheet)', /kitManifestOk/.test(read('js/kit-mount.js')) && !/kitcharts/.test(read('js/kit-mount.js')));
     s.ok('every chart a card can draw has a component in charts-inner.tsx', ['FactoryNow', 'PoStages', 'OrdersDue', 'AttendanceArea', 'LateTrend', 'QcRate', 'Defects', 'CutVsPlan', 'Dispatch', 'LateByDue', 'HoldsByReason', 'Flow', 'AdSpend', 'Creators'].every(n => new RegExp('name="' + n + '"').test(read('ui-kit/src/screens/dashboard/charts.tsx')) && new RegExp('\\b' + n + '\\b').test(read('ui-kit/src/screens/dashboard/charts-inner.tsx').split('export const inner')[1])));
   }
+  s.section('9 loan Approve: the switch, the request, the answers');
+  { const dk = read('js/dash-kit.js');
+    s.ok('the switch is a single constant and it is false in the file', (dk.match(/^const DASHK_LOAN_APPROVE = false;/gm) || []).length === 1);
+    s.ok('the one write in js/dash-kit.js is a POST to the loan command, with the signed-in person\'s ID token', (dk.match(/method: 'POST'/g) || []).length === 1 && /const DASHK_APPROVE_URL = '\/\.netlify\/functions\/cmd-loan-approve';/.test(dk) && /getIdToken\(false\)/.test(dk.slice(dk.indexOf('async function dashKitSendApprove'))));
+    s.ok('no other kit file posts anything', ['ui-kit/src/screens/Dashboard.tsx', 'ui-kit/src/screens/dashboard/parts.tsx', 'ui-kit/src/screens/dashboard/hr.tsx', 'ui-kit/src/screens/dashboard/loan-approve.tsx', 'ui-kit/src/logic/dashboard.js'].every(f => !/\bfetch\(|XMLHttpRequest|method:\s*'/.test(read(f))));
+    s.ok('the screen never sends an override and never builds its own id or amount', !/override/.test(read('ui-kit/src/screens/dashboard/loan-approve.tsx')) && /approveBody\(item\.approve, ids\.current\.get\(key\)\)/.test(read('ui-kit/src/screens/dashboard/loan-approve.tsx')));
+    // switch OFF: the screen is handed nothing about it
+    const off = boot({ pilot: ['afnan'], body: { scope: { template: 'owner' }, generatedAt: 'x' } }); off.ctx.dashKitShow(off.m, off.drawOld); await tick();
+    s.eq('off: mount props are only model and onAction', Object.keys(off.calls.mount[0].p).sort(), ['model', 'onAction']);
+    const on = boot({ pilot: ['afnan'], approve: true, body: { scope: { template: 'owner' }, generatedAt: 'x' } }); on.ctx.dashKitShow(on.m, on.drawOld); await tick();
+    s.eq('on: loanApprove, sendApprove and onRefresh are handed over', [on.calls.mount[0].p.loanApprove, typeof on.calls.mount[0].p.sendApprove, typeof on.calls.mount[0].p.onRefresh], [true, 'function', 'function']);
+    // the refresh draws the list again
+    await on.calls.mount[0].p.onRefresh(); await tick();
+    s.eq('refresh = one more GET of dash-summary and one more mount', [on.calls.fetch.length, on.calls.mount.length], [2, 2]);
+    // the POST
+    const post = boot({ pilot: ['afnan'], approve: true, fetchImpl: async () => ({ ok: false, status: 409, json: async () => ({ ok: false, outcome: 'CONFLICT' }) }) });
+    const body = L.approveBody({ loanId: 'ln_1', amount: 90000, version: 'pending|90000|6|15000|90000|0|5' }, 'rid-1');
+    const ans = await post.ctx.dashKitSendApprove(body);
+    const c0 = post.calls.fetch[0];
+    s.eq('POSTs the body as JSON to the command with Bearer token', [c0.u, c0.init.method, c0.init.headers.Authorization, c0.init.headers['Content-Type'], JSON.parse(c0.init.body)], ['/.netlify/functions/cmd-loan-approve', 'POST', 'Bearer TOKEN', 'application/json', body]);
+    s.eq('returns status and body', [ans.status, ans.body.outcome], [409, 'CONFLICT']);
+    s.eq('a network failure is status null (retry with the same id)', (await boot({ pilot: ['afnan'], approve: true, fetchImpl: async () => { throw new Error('net'); } }).ctx.dashKitSendApprove(body)).status, null);
+    s.eq('no signed-in user: nothing sent, status null', [(await (() => { const w = boot({ pilot: ['afnan'], approve: true, noUser: true }); return w.ctx.dashKitSendApprove(body).then(r => [r.status, w.calls.fetch.length]); })())], [[null, 0]]);
+    s.eq('an answer that is not JSON still gives the status', (await boot({ pilot: ['afnan'], approve: true, fetchImpl: async () => ({ status: 503, json: async () => { throw new Error('x'); } }) }).ctx.dashKitSendApprove(body)).status, 503); }
+  { const ap = { loanId: 'ln_1', amount: 90000, version: 'pending|90000|6|15000|90000|0|5' };
+    s.eq('request body: command, request id, version and amount exactly as sent by the server, and nothing else', L.approveBody(ap, 'r1'), { command: 'loan.approve', requestId: 'r1', expectedVersion: ap.version, input: { loanId: 'ln_1', amount: 90000 } });
+    s.ok('canApprove: only a loan row with loanId, whole positive amount and version', L.canApprove({ type: 'loan', approve: ap }) && !L.canApprove({ type: 'advance', approve: ap }) && !L.canApprove({ type: 'loan' }) && !L.canApprove({ type: 'loan', approve: { loanId: '', amount: 5, version: 'v' } }) && !L.canApprove({ type: 'loan', approve: { loanId: 'a', amount: 5.5, version: 'v' } }) && !L.canApprove({ type: 'loan', approve: { loanId: 'a', amount: 0, version: 'v' } }) && !L.canApprove({ type: 'loan', approve: { loanId: 'a', amount: 5 } }) && !L.canApprove(null));
+    let n = 0; const ids = L.attemptIds(() => 'id' + (++n));
+    s.eq('one id per attempt: the same on every retry', [ids.get('a'), ids.get('a'), ids.get('a')], ['id1', 'id1', 'id1']);
+    s.eq('another row has its own id', ids.get('b'), 'id2');
+    ids.done('a'); s.eq('after a final answer the next press is a new attempt', [ids.has('a'), ids.get('a')], [false, 'id3']);
+    s.ok('newRequestId is a v4-shaped uuid, and two differ', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(L.newRequestId()) && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(L.newRequestId(() => 0.37)) && L.newRequestId() !== L.newRequestId());
+    const k = (st, bd) => { const o = L.approveOutcome(st, bd); return [o.kind, o.text, o.review, o.refresh, o.final]; };
+    s.eq('OK 200: Approved, list refreshes, no Review link', k(200, { ok: true, outcome: 'OK' }), ['ok', 'Approved', false, true, true]);
+    s.eq('OFF 503: Not switched on yet, Review link', k(503, { ok: false, outcome: 'OFF' }), ['off', 'Not switched on yet', true, false, true]);
+    s.eq('503 with no body is OFF too', L.approveOutcome(503, null).kind, 'off');
+    s.eq('CONFLICT 409', k(409, { outcome: 'CONFLICT' }), ['decided', 'Someone already decided this, refresh', true, true, true]);
+    s.eq('ALREADY_DECIDED 409', L.approveOutcome(409, { outcome: 'ALREADY_DECIDED' }).kind, 'decided');
+    s.eq('NOT_ALLOWED 403', k(403, { outcome: 'NOT_ALLOWED' }), ['denied', "You can't approve this one", true, false, true]);
+    s.eq('SELF_APPROVAL 403', L.approveOutcome(403, { outcome: 'SELF_APPROVAL' }).kind, 'denied');
+    s.eq('INVALID, NOT_FOUND, ID_REUSED, 401, junk: Something went wrong, use Review', ['INVALID', 'NOT_FOUND', 'ID_REUSED', 'whatever'].map((c, i) => L.approveOutcome([400, 404, 409, 418][i], { outcome: c }).text).concat([L.approveOutcome(401, null).text]), Array(5).fill('Something went wrong, use Review'));
+    s.eq('no answer at all (offline): retry, same request id kept, no Review fallback yet', k(null, null), ['retry', 'No answer, try again', false, false, false]);
+    s.eq('a server error (500, 502): the request may have arrived, retry with the same id', [L.approveOutcome(500, null).kind, L.approveOutcome(502, {}).kind, L.approveOutcome(500, null).final], ['retry', 'retry', false]);
+    s.eq('a 200 that is not a clear OK is not a success', [L.approveOutcome(200, { ok: true }).kind, L.approveOutcome(200, null).kind, L.approveOutcome(200, { ok: false, outcome: 'OK' }).kind], ['other', 'other', 'other']);
+    s.ok('no message holds an em dash', Object.values(L.APPROVE_TEXT).every(t => !/\u2014|\u2013/.test(t)));
+    s.eq('the confirm line', L.approveConfirmText({ who: 'Rahim Demo', approve: { amount: 60000 } }), 'Approve PKR 60,000 for Rahim Demo?'); }
   return s;
 };

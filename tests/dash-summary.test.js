@@ -139,7 +139,7 @@ async function body(env, logs) {
   s.ok('owner sees the whole active floor', names(r).length === 7 && names(r).includes('Mustafa') && !names(r).includes('Left Company') && !names(r).includes('Mirror Off'), names(r).join());
   s.ok('owner attendance counts: 3 in, 1 out', r.body.attendance.in === 3 && r.body.attendance.out === 1 && r.body.attendance.notIn === 3, J([r.body.attendance.in, r.body.attendance.out, r.body.attendance.notIn]));
   s.ok('owner request counts', r.body.requests.attendance.count === 4 && r.body.requests.leave.count === 3 && r.body.requests.shift.count === 2, J(r.body.requests));
-  s.ok('owner has advances and loans queue, payroll marked unavailable', r.body.loans.advances.count === 2 && r.body.loans.loans.count === 1 && r.body.payroll.unavailable === true);
+  s.ok('owner has advances and loans queue, payroll marked unavailable', r.body.loans.advances.count === 2 && r.body.loans.loans.count === 2 && r.body.payroll.unavailable === true);
   s.ok('owner has hiring and holds', r.body.hiring.open === 1 && r.body.tiles.orderHolds.count === 1);
   s.ok('owner PO stages come from the app\'s stage counts', Object.entries({ cutting: 1, bundling: 0, stitching: 0, washing: 0, finalQc: 2, embellishments: 1, embellishmentQc: 1 }).every(([k, v]) => r.body.tiles.poStages[k] === v), J(r.body.tiles.poStages));
   s.ok('owner courier tile: latest day, dispatched, return rate, yesterday recorded', r.body.tiles.courier.dispatched === 200 && r.body.tiles.courier.returnRatePct === 5 && r.body.tiles.courier.date === yday, J(r.body.tiles.courier));
@@ -283,6 +283,31 @@ async function body(env, logs) {
   s.ok('stock rows carry only name, left, threshold, unit, tone', st.every((x) => Object.keys(x).sort().join() === 'left,n,of,tone,u'));
   r = await call('lead');
   s.ok('a Cutting lead gets no stock', !('stock' in r.body.ext));
+
+  s.section('loan Approve data: the `approve` object (the pair the command loan.approve checks)');
+  const { loanVersion } = require('../netlify/lib/cmd-loan-approve.js');
+  const LN = { employeeId: 'E-KA', employeeName: 'Kashif', status: 'pending', principal: 90000, calcMonths: 6, calcInstallment: 15000, totalAmount: 90000, gradeAtApproval: 'G1', requestedAt: minAgo(60 * 20), reason: 'PRIVATE-REASON-7' };
+  env.seed('loans', 'ln-ok_1', LN);
+  env.seed('loans', 'ln-old', { employeeId: 'E-KA', employeeName: 'Kashif', status: 'pending', principal: 5000, requestedAt: minAgo(60 * 25) });   // no calculated figures: the command would refuse it
+  env.seed('loans', 'ln-done', Object.assign({}, LN, { status: 'active' }));
+  const approveOf = (r) => items(r).filter((x) => x.type === 'loan' && x.approve);
+  T.actingMustafa = { uid: 'U-MU', email: 'mustafa@groovy.op', actAs: 'U-AM', actAsExp: Date.now() + 600000, actId: 'LOG' };
+  r = await call('ammar');
+  const ap = approveOf(r);
+  s.ok('owner: exactly the one approvable loan carries approve = raw id, requested figure, version computed from the stored loan', ap.length === 1 && J(ap[0].approve) === J({ loanId: 'ln-ok_1', amount: 90000, version: loanVersion(LN) }), J(ap));
+  s.ok('the version is the command\'s own token (status|principal|months|installment|total|editedAt|requestedAt)', ap[0].approve.version === ['pending', 90000, 6, 15000, 90000, 0, LN.requestedAt].join('|'));
+  s.ok('the row id stays hashed even with approve; a legacy loan and a decided loan carry no approve', /^loan:h[0-9a-f]{12}$/.test(ap[0].id) && items(r).filter((x) => x.type === 'loan').length === 5 && !items(r).some((x) => x.approve && x.type !== 'loan'), J(items(r).filter((x) => x.type === 'loan').map((x) => Object.keys(x).sort().join())));
+  s.ok('an active loan is not listed at all (only pending ones wait)', items(r).filter((x) => x.type === 'loan').length === 5);
+  s.ok('no reason or employee id leaves with approve', !/PRIVATE-|E-KA/.test(J(r.body.ext.requestItems)));
+  r = await call('mustafa');
+  s.ok('Mustafa (ops, the other loan-permitted caller): approve present', approveOf(r).length === 1 && approveOf(r)[0].approve.loanId === 'ln-ok_1');
+  r = await call('ammar', { previewRole: 'owner' });
+  s.ok('owner previewing the owner view: NO approve object (Viewing as)', items(r).some((x) => x.type === 'loan') && approveOf(r).length === 0);
+  r = await call('ammar', { previewRole: 'ops' });
+  s.ok('owner previewing ops: NO approve object', items(r).some((x) => x.type === 'loan') && approveOf(r).length === 0);
+  r = await call('actingMustafa');
+  s.ok('an act-as session as a loan-permitted person: NO approve object and no raw loan id anywhere', r.code === 200 && approveOf(r).length === 0 && !/ln-ok_1/.test(r.raw), String(r.code));
+  for (const who of ['head', 'lead', 'staff', 'helper']) { r = await call(who); s.ok(who + ': no loan row, no approve, no raw loan id', !items(r).some((x) => x.type === 'loan') && !/"approve":|ln-ok_1/.test(r.raw)); }
 
   s.section('cache and failures');
   mod.cache.clear();

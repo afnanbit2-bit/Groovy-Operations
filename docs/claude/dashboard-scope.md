@@ -102,6 +102,13 @@ A kit screen, `Dashboard`, in `ui-kit/` (view only; the legacy page keeps every 
 - Orders late, not built. Source idea: one small summary document per day, written by a scheduled function, holding late count, on-hold count and due-date buckets. The dashboard reads that one document instead of the 45-day window.
   It needs one read rule and a rules publish, so it waits for that.
 
+## Loan Approve (switch off, Dec 2026)
+- Server: for loan rows built from a pending `loans` document (the collection the command `loan.approve` in `netlify/functions/cmd-loan-approve.js` decides), `dash-ext.loanApprove` adds `approve: {loanId, amount, version}`: raw id, the requested principal (a whole number, as the command compares it) and `loanVersion(loan)` imported from `netlify/lib/cmd-loan-approve.js` (one function, no copy). Only when the caller has `canSeeLoans`, is not previewing ("Viewing as") and not acting as someone. `dash-scope.shape` passes `approve` only for owner/ops templates with `caps.canApproveLoans === true` (fail closed). Rows with no calculated figures, or already decided, get none.
+- `loans` pending documents are now read next to `loan_requests` and both count in `loans.loans`. Before, only `loan_requests` (a worker's own request, which the command cannot approve) was read.
+- Who may press: the dashboard set is the email list (owners, Mustafa); the command's set is `staff_roles` docs with owner or hr_approver, with its own-loan block for hr_approver. Neither contains the other; the emulator shows Mustafa without a `staff_roles` doc gets `approve` and the command answers NOT_ALLOWED. Nothing was widened; the server re-checks everything.
+- Kit: `js/dash-kit.js` `DASHK_LOAN_APPROVE = false`; off means the screen is handed no approve props and every row shows Review (the old no-op Approve and Decline buttons on rows are gone). On: Approve, one confirm step, POST with the user's own ID token, one request id per attempt reused on retry, short messages per outcome (`src/logic/dashboard.js`, `loan-approve.tsx`). Decline is the Review button.
+- Tests: `tests/dash-ext`, `dash-scope`, `dash-summary`, `kit-dashboard`; `dev/emulator/dash-summary.js` (real command, emulators) and `dev/emulator/dashboard-screen.js`.
+
 ## What waits
 - `reportsTo` on employee records (hierarchy thread). Until it is filled, heads and leads get their own department.
 - Per-department templates on the server (QC, Fulfilment, Support, Cutting, Store, Sales and Marketing, Design) and the `ext` tiles still marked unavailable.

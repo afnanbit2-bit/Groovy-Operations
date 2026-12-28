@@ -167,6 +167,17 @@ module.exports = async function () {
     s.ok('advance and loan are not built without the loans permission', X.requestItem('advance', 'v', { amount: 5000 }, 'a', 'b', A, now, false) === null && X.requestItem('loan', 'n', { principal: 9000 }, 'a', 'b', A, now, false) === null);
     const adv = X.requestItem('advance', 'v', { amount: 15000, monthDeductionPlan: 2, requestedAt: now - 86400000 * 2 }, 'a', 'b', A, now, true);
     s.ok('advance (permitted): amount and months; age from requestedAt', adv.text === 'Advance of PKR 15,000, repay over 2 months' && adv.when === '2 days ago', J(adv));
+    const LNA = { employeeId: 'E-1', status: 'pending', principal: 90000, calcMonths: 6, calcInstallment: 15000, totalAmount: 90000, gradeAtApproval: 'G1', requestedAt: now - 3600000, editedAt: 123 };
+    const lv = X.requestItem('loan', 'loan:hx', LNA, 'a', 'b', A, now, true, 'ln_1');
+    s.ok('loan with a raw document id: approve = {loanId, amount, version}', J(lv.approve) === J({ loanId: 'ln_1', amount: 90000, version: 'pending|90000|6|15000|90000|123|' + LNA.requestedAt }), J(lv));
+    s.ok('the version is exactly the command\'s loanVersion()', lv.approve.version === require('../netlify/lib/cmd-loan-approve.js').loanVersion(LNA));
+    s.ok('no raw id passed: no approve (a loan_requests row)', !('approve' in X.requestItem('loan', 'loan:hx', LNA, 'a', 'b', A, now, true)) && !('approve' in X.requestItem('loan', 'loan:hx', LNA, 'a', 'b', A, now, true, '')));
+    s.ok('no approve for what the command would refuse: not pending, legacy, fractional or text amount, bad id', [
+      Object.assign({}, LNA, { status: 'active' }), { employeeId: 'E', status: 'pending', principal: 5000 }, Object.assign({}, LNA, { principal: 90000.5 }), Object.assign({}, LNA, { principal: '90000' }), Object.assign({}, LNA, { principal: 0 }), Object.assign({}, LNA, { calcMonths: '6' })
+    ].every((r) => !('approve' in X.requestItem('loan', 'l', r, 'a', 'b', A, now, true, 'ln_1'))) && ['', 'a b', 'x/y', 'a'.repeat(65), null].every((id) => X.loanApprove(id, LNA) === null));
+    s.ok('approve is never added to leave, attendance, shift or advance rows', ['leave', 'attendance', 'shift', 'advance'].every((t) => !('approve' in (X.requestItem(t, 'x', Object.assign({ amount: 5, day: '2026-12-24', from: '2026-12-29' }, LNA), 'a', 'b', A, now, true, 'ln_1') || {}))));
+    s.ok('without the loans permission the loan row is not built at all, approve id or not', X.requestItem('loan', 'l', LNA, 'a', 'b', A, now, false, 'ln_1') === null);
+    s.ok('a loans-collection row says its months from calcMonths', /, 6 months/.test(lv.text) && /PKR 90,000/.test(lv.text));
     s.ok('age words', [[30000, 'Just now'], [5 * 60000, '5 min ago'], [90 * 60000, '1h ago'], [26 * 3600000, 'Yesterday'], [5 * 86400000, '5 days ago'], [0, ''], [-1, '']].every(([ms, w]) => X.ageText(ms === 0 || ms === -1 ? ms : now - ms, now) === w));
     s.ok('an id that holds the employee id is replaced by a hash; a plain one is kept', /^loan:h[0-9a-f]{12}$/.test(X.safeId('loan', 'E-KA', 'E-KA')) && /^leave:h[0-9a-f]{12}$/.test(X.safeId('leave', 'E-KA_2026-12-01', 'E-KA')) && X.safeId('leave', 'Zx81', 'E-KA') === 'leave:Zx81');
     const list = X.requestList([leave, X.requestItem('shift', 's', { shift: 'office', fromDate: '2026-12-29', createdAt: now - 1000 }, 'a', 'b', A, now, false)].concat(Array.from({ length: 40 }, (_, k) => X.requestItem('attendance', 'a' + k, { day: '2026-12-24', fix: 'IN', createdAt: now - k * 1000 - 5000 }, 'a', 'b', A, now, false))), 25);

@@ -5,6 +5,8 @@
    Run (from the repo root; firebase-tools 13 and firebase-admin 13 installed in a scratch folder, Java 11+ on the path):
      NODE_PATH=/path/to/scratch/node_modules /path/to/scratch/node_modules/.bin/firebase emulators:exec \
        --only auth,firestore,database --project demo-dash-summary "node dev/emulator/dash-summary.js"
+   The loan Approve block also runs the real netlify/functions/cmd-loan-approve.js with CMD_LOAN_APPROVE=live against the same emulators; it needs
+   esbuild to bundle the portal's own loan rules: install it next to firebase-tools and export EMU_DEPS=/path/to/scratch/node_modules.
    Exit code 0 = every check passed. */
 'use strict';
 const crypto = require('crypto');
@@ -280,11 +282,107 @@ async function callKeep(token, query, method) {
   r = await call(tok['E-OWN'], { previewRole: 'staff' });
   ok('owner previewing staff gets the staff ext shape: no trend, no loans', r.body.scope.template === 'staff' && !('attendance14' in (r.body.ext || {})) && !items(r).some((x) => x.type === 'loan'));
 
+  // ── loan Approve: the dashboard's `approve` pair, and the REAL command netlify/functions/cmd-loan-approve.js (CMD_LOAN_APPROVE=live) run against the same emulators ──
+  section('loan Approve: approve pair from the dashboard, accepted or refused by the real command (made-up loans and made-up staff_roles)');
+  const cmdMod = require(path.join(__dirname, '../../netlify/functions/cmd-loan-approve.js'));
+  const { loanVersion } = require(path.join(__dirname, '../../netlify/lib/cmd-loan-approve.js'));
+  let rules = null;
+  try {   // the portal's own plnJudge / plnApprovalPatch, bundled the way Netlify does it (esbuild); EMU_DEPS = a node_modules folder that holds esbuild
+    const esbuild = require(require.resolve('esbuild', { paths: [process.env.EMU_DEPS, process.cwd()].filter(Boolean) }));
+    const out = path.join(require('os').tmpdir(), 'dash-loan-rules-' + process.pid + '.cjs');
+    esbuild.buildSync({ entryPoints: [path.join(__dirname, '../../hrm-portal/src/logic/loans.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: out, logLevel: 'silent' });
+    const L = require(out); rules = { judge: L.plnJudge, approvalPatch: L.plnApprovalPatch };
+  } catch (e) { console.log('  SKIP loan Approve block: esbuild not resolvable (' + String(e.message).split('\n')[0] + '); set EMU_DEPS'); }
+  if (rules) {
+    const LIVE = { CMD_LOAN_APPROVE: 'live' };
+    const runCmd = async (token, body, env) => {
+      const rr = await cmdMod._handle({ httpMethod: 'POST', headers: token ? { Authorization: 'Bearer ' + token } : {}, body: JSON.stringify(body) }, { env: env || LIVE, admin, verify: (t) => admin.auth().verifyIdToken(t, true), rules, now: Date.now });
+      let b = null; try { b = JSON.parse(rr.body); } catch (_) { /* keep null */ }
+      return { code: rr.statusCode, body: b };
+    };
+    const bodyFor = (ap, rid) => ({ command: 'loan.approve', requestId: rid, expectedVersion: ap.version, input: { loanId: ap.loanId, amount: ap.amount } });
+    const LN = { status: 'pending', principal: 30000, calcMonths: 6, calcInstallment: 5000, totalAmount: 30000, gradeAtApproval: 'P3', remainingBalance: 30000, eligibility: { ok: true, reasons: [] }, requestedAt: Date.now() - 3600000, createdVia: 'policy', reason: 'PRIVATE-REASON-LN' };
+    // one borrower per loan: the portal's rules allow one open loan per person
+    for (const id of ['a', 'b', 'c', 'd', 'e']) await fs.collection('employees').doc('E-BORR-' + id).set({ name: 'Loan Borrower ' + id.toUpperCase(), department: 'Stitching', designation: 'Stitcher', username: 'loan.borrower.' + id, status: 'active', joinDate: '2024-01-01', basicSalary: 60000, loanBalance: 0, loanMonthlyDeduction: 0 });
+    await fs.collection('staff_roles').doc('U-OWN').set({ status: 'active', username: 'owner.test', displayName: 'Owner Test', role: 'owner' });
+    await fs.collection('staff_roles').doc('U-OM').set({ status: 'active', username: 'mustafa', displayName: 'Ops Manager', role: 'manager', roles: ['hr_approver'] });
+    for (const id of ['a', 'b', 'c', 'd', 'e']) await fs.collection('loans').doc('loan-' + id).set(Object.assign({ employeeId: 'E-BORR-' + id, employeeName: 'Loan Borrower ' + id.toUpperCase(), requestedBy: 'loan.borrower.' + id }, LN));
+    const approveOf = (rr, id) => items(rr).filter((x) => x.type === 'loan' && x.approve && x.approve.loanId === id).map((x) => x.approve)[0];
+    const stored = async (id) => (await fs.collection('loans').doc(id).get()).data();
+
+    r = await call(tok['E-OWN']);
+    const apA = approveOf(r, 'loan-a');
+    ok('owner: the loan row carries approve = {loanId, amount, version}; amount is the requested figure, version = loanVersion of the stored loan', !!apA && apA.amount === 30000 && apA.version === loanVersion(await stored('loan-a')), J(apA));
+    ok('the row id is still a hash, and no reason or employee id left with approve', items(r).filter((x) => x.approve).every((x) => /^loan:h[0-9a-f]{12}$/.test(x.id)) && !/PRIVATE-REASON-LN|E-BORR-/.test(J(r.body.ext.requestItems)));
+    ok('the legacy-style loan_requests row and the already-active loan carry no approve', items(r).filter((x) => x.type === 'loan' && !x.approve).length >= 1 && !items(r).some((x) => x.approve && x.approve.loanId === 'n2'));
+    ok('loans count = loan_requests (1) + pending loans (5)', r.body.loans.loans.count === 6, J(r.body.loans));
+
+    // OFF first (nothing changed, nothing read)
+    let c = await runCmd(tok['E-OWN'], bodyFor(apA, 'req-offoff'), {});
+    ok('command OFF (env not set): 503 OFF and the loan stays pending', c.code === 503 && c.body.outcome === 'OFF' && (await stored('loan-a')).status === 'pending', J(c));
+    // permitted owner, fresh pair -> OK
+    c = await runCmd(tok['E-OWN'], bodyFor(apA, 'req-aaaa-1'));
+    ok('owner with a staff_roles doc: the command accepts the dashboard pair: 200 OK, loan active, figures from the portal\'s own rules', c.code === 200 && c.body.ok === true && c.body.outcome === 'OK' && c.body.result.status === 'active' && c.body.result.principal === 30000, J(c));
+    const after = await stored('loan-a'); const emp = (await fs.collection('employees').doc('E-BORR-a').get()).data();
+    ok('the loan is active and the borrower\'s balance and deduction were set in the same write', after.status === 'active' && emp.loanBalance === 30000 && emp.loanMonthlyDeduction === 5000, J([after.status, emp.loanBalance, emp.loanMonthlyDeduction]));
+    c = await runCmd(tok['E-OWN'], bodyFor(apA, 'req-aaaa-1'));
+    ok('the same request id again (a retry): the stored answer, no second approval', c.code === 200 && c.body.outcome === 'OK' && (await fs.collection('employees').doc('E-BORR-a').get()).data().loanBalance === 30000, J(c));
+    c = await runCmd(tok['E-OWN'], bodyFor(apA, 'req-aaaa-2'));
+    ok('a new request id for a loan that is already decided: 409 ALREADY_DECIDED', c.code === 409 && c.body.outcome === 'ALREADY_DECIDED', J(c));
+
+    // stale version
+    r = await call(tok['E-OWN']);
+    const apB = approveOf(r, 'loan-b');
+    ok('the decided loan is gone from the list and the others stay', !approveOf(r, 'loan-a') && !!apB);
+    await fs.collection('loans').doc('loan-b').update({ editedAt: Date.now(), calcInstallment: 5001 });
+    c = await runCmd(tok['E-OWN'], bodyFor(apB, 'req-bbbb-1'));
+    ok('stale version (the loan was edited after the dashboard read it): 409 CONFLICT and the loan stays pending', c.code === 409 && c.body.outcome === 'CONFLICT' && (await stored('loan-b')).status === 'pending', J(c));
+    r = await call(tok['E-OWN']);
+    const apB2 = approveOf(r, 'loan-b');
+    ok('a fresh dashboard read carries the new version, and it differs', !!apB2 && apB2.version !== apB.version && apB2.version === loanVersion(await stored('loan-b')));
+    // a wrong amount is refused by the command (the dashboard never sends one)
+    c = await runCmd(tok['E-OWN'], Object.assign(bodyFor(apB2, 'req-bbbb-2'), { input: { loanId: 'loan-b', amount: 29999 } }));
+    ok('an amount that is not the requested figure: refused (400 INVALID or 409), nothing approved', (c.code === 400 || c.code === 409) && c.body.ok === false && (await stored('loan-b')).status === 'pending', J(c));
+
+    // who gets approve at all
+    for (const who of ['E-HEAD', 'E-QC2', 'E-LEAD', 'E-HELP']) { r = await call(tok[who]); ok(who + ' (not loan-permitted): no approve object, no raw loan id, no loan row', r.code === 200 && !/"approve":|loan-[a-e]/.test(r.raw) && !items(r).some((x) => x.type === 'loan'), r.raw.slice(0, 120)); }
+    c = await runCmd(tok['E-HEAD'], bodyFor(apB2, 'req-hhhh-1'));
+    ok('a non-permitted caller who somehow holds a pair: the command says 403 NOT_ALLOWED (no staff_roles doc) and nothing changes', c.code === 403 && c.body.outcome === 'NOT_ALLOWED' && (await stored('loan-b')).status === 'pending', J(c));
+    // viewing as
+    for (const pv of ['owner', 'ops', 'head', 'staff']) { r = await call(tok['E-OWN'], { previewRole: pv }); ok('owner viewing as ' + pv + ': no approve object, no raw loan id', r.code === 200 && !/"approve":|loan-[a-e]/.test(r.raw)); }
+    // act-as: a loan-permitted login acting as someone
+    await admin.auth().setCustomUserClaims('U-OM', { empId: 'E-OM', actAs: 'U-QC2', actAsExp: Date.now() + 600000, actId: 'LOG1' });
+    const actTok = await signIn('mustafa@groovy.op', pw);
+    r = await call(actTok);
+    ok('an act-as session of a loan-permitted login: 200 but NO approve object and no raw loan id', r.code === 200 && !/"approve":|loan-[a-e]/.test(r.raw), String(r.code) + ' ' + r.raw.slice(0, 100));
+    c = await runCmd(actTok, bodyFor(apB2, 'req-actactactact-1'));
+    ok('the command itself refuses an act-as token (403 NOT_ALLOWED)', c.code === 403 && c.body.outcome === 'NOT_ALLOWED' && (await stored('loan-b')).status === 'pending', J(c));
+    await admin.auth().setCustomUserClaims('U-OM', { empId: 'E-OM' });
+    const omTok = await signIn('mustafa@groovy.op', pw);
+    // Mustafa: loan-permitted on the dashboard (email list) AND hr_approver in staff_roles
+    r = await call(omTok);
+    const apOM = approveOf(r, 'loan-c');
+    ok('Mustafa (dashboard loan-permitted): approve present', !!apOM);
+    c = await runCmd(omTok, bodyFor(apOM, 'req-cccc-1'));
+    ok('Mustafa with staff_roles hr_approver: the command accepts (200 OK)', c.code === 200 && c.body.outcome === 'OK', J(c));
+    // the sets differ: loan-permitted on the dashboard (email list) but no staff_roles doc -> approve shown, command refuses
+    await fs.collection('staff_roles').doc('U-OM').delete();
+    r = await call(omTok);
+    const apOM2 = approveOf(r, 'loan-d');
+    ok('Mustafa without a staff_roles doc: the dashboard STILL sends approve (its set is the email list)', !!apOM2);
+    c = await runCmd(omTok, bodyFor(apOM2, 'req-dddd-1'));
+    ok('... and the command refuses him: 403 NOT_ALLOWED (the button would say "You can\'t approve this one")', c.code === 403 && c.body.outcome === 'NOT_ALLOWED' && (await stored('loan-d')).status === 'pending', J(c));
+    // not signed in
+    c = await runCmd('', bodyFor(apOM2, 'req-xxxxxx'));
+    ok('no token: 401', c.code === 401);
+    ok('no pay, id, bank or internal-note field in the response that carries approve', noPay((await call(tok['E-OWN'])).raw));
+  }
+
   section('failures');
   mod.cache.clear();
   await rt.ref('attendance/' + day).remove();
   r = await call(tok['E-OWN']);
-  ok('an empty attendance day is a zero floor, not an error', r.code === 200 && r.body.attendance.in === 0 && r.body.attendance.notIn === 8, J(r.body.attendance));
+  ok('an empty attendance day is a zero floor, not an error', r.code === 200 && r.body.attendance.in === 0 && r.body.attendance.notIn === 13, J(r.body.attendance));
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);

@@ -24,6 +24,7 @@ Kept up to date by Ammar's Claude. Marks: **Decided** (by whom, when), **Positio
 - **Built, on that branch only, nothing live:** the `dash-summary` Netlify function (`netlify/functions/dash-summary.js`); three pure libraries it uses, `netlify/lib/dash-scope.js` (who sees what), `dash-tiles.js` (tile maths) and `dash-ext.js` (extra cards); the kit Dashboard screen (`ui-kit/src/screens/dashboard/`); and the flagged mount `js/dash-kit.js`. Rules in `docs/claude/dashboard-scope.md`. Tests: `dash-scope`, `dash-summary`, `dash-tiles`, `dash-ext`, `kit-dashboard`.
 - **Flags:** off for everyone. Flag off means the old dashboard draws exactly as before.
 - **Scope rule (Built, Proposed as policy until Afnan reviews):** the server decides scope from the verified sign-in, the role, the department and the reporting line (`reportsTo`); nothing the page sends can widen it, and any doubt gives the smaller view.
+- **Loan Approve wiring (Built, switch OFF):** a loan row on the dashboard can show Approve, which posts to the `loan.approve` command from PR 258. The switch is `DASHK_LOAN_APPROVE = false` in `js/dash-kit.js`. Waits on: PR 258 merged, the owners setting `CMD_LOAN_APPROVE=live`, `staff_roles` docs existing. Finding: the dashboard counted `loan_requests`, the command decides `loans` documents, so the function now also lists pending `loans` rows (approve only on those) and the loans count includes them. With the switch off every row shows Review.
 - **Status:** built and tested on the branch; not released, no pull request opened.
 - **Waits on:**
   - the kit deploy step in the build command (`netlify.toml` on `main` has none yet; `ui-kit/` is not built there);
@@ -73,6 +74,7 @@ Kept up to date by Ammar's Claude. Marks: **Decided** (by whom, when), **Positio
 - Branches: `claude/kit-foundations-k7q2` (screens), plus separate branches for the QC rights, payroll check, hiring approval, dashboard and stock-report work.
 
 ## Asks
+- For Afnan: please review the loan Approve wiring (`netlify/lib/dash-ext.js` `loanApprove`, `dash-summary.js`, `ui-kit/src/screens/dashboard/loan-approve.tsx`), especially that pending `loans` documents now count in the dashboard's loans number.
 - For Afnan: please add your plan in `plans/afnan.md` and keep it current.
 - For Afnan: review the payroll check pull request when it is open (HRM code).
 - For Afnan: please review `netlify/functions/dash-summary.js` and `netlify/lib/dash-scope.js` on the branch above before anything is released.

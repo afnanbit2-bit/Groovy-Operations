@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { Check, Megaphone, X } from 'lucide-react'
+import { Megaphone } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { agoText, announcementRows, lateRows, requestRows, waitingTotal } from '@/logic/dashboard.js'
+import { agoText, announcementRows, canApprove, lateRows, requestRows, waitingTotal } from '@/logic/dashboard.js'
 import { Block, Empty, NotAvailable, Pill, Tile, useDash } from './parts'
+import { LoanApprove } from './loan-approve'
 import type { DashModel, Ext, Tone } from './types'
 
 const TYPE_LABEL: Record<string, string> = { leave: 'Leave', attendance: 'Attendance', shift: 'Shift', advance: 'Advance', hiring: 'Hiring', loan: 'Loan' }
@@ -26,9 +27,9 @@ export function Notices({ model }: { model: DashModel }) {
 }
 export const NoticesBlock = ({ model, className }: { model: DashModel; className?: string }) => <Block title="Announcements" prov="readable by everyone signed in" className={className}><Notices model={model} /></Block>
 
-/** Waiting counts by type, each with a Review button. When the (future) item list is present, each item has Approve and Decline. View only here. */
+/** Waiting counts by type, each with a Review button. Each waiting item has a Review button (decline lives there); a loan that carries `approve` gets Approve when the switch is on. */
 export function Requests({ model, ext, types, limit = 6 }: { model: DashModel; ext?: Ext; types?: string[]; limit?: number }) {
-  const { onAction } = useDash()
+  const { onAction, loan } = useDash()
   const [more, setMore] = useState(false)
   const rows = requestRows(model).filter((r) => !types || types.includes(r.key))
   const items = (ext?.requestItems || []).filter((i) => !types || types.includes(KEY_OF[i.type] || i.type))
@@ -55,7 +56,7 @@ export function Requests({ model, ext, types, limit = 6 }: { model: DashModel; e
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-sm font-medium">{r.who}</span><span className="text-xs text-muted-foreground">{r.dept}</span><Badge variant="outline">{TYPE_LABEL[r.type] || r.type}</Badge></div>
                   <div className="text-sm text-muted-foreground">{r.text}</div><div className="text-xs text-muted-foreground">{[r.when, r.approver].filter(Boolean).join(', ')}</div>
                 </div>
-                <div className="flex gap-2"><Button size="sm" onClick={() => onAction({ kind: 'approve', id: r.id, type: r.type })}><Check aria-hidden />Approve</Button><Button size="sm" variant="outline" onClick={() => onAction({ kind: 'decline', id: r.id, type: r.type })}><X aria-hidden />Decline</Button></div>
+                {r.type === 'loan' && canApprove(r) && loan.enabled ? <LoanApprove item={r} /> : <div className="flex gap-2"><Button size="sm" variant="outline" data-testid="item-review" onClick={() => onAction({ kind: 'review', what: KEY_OF[r.type] || r.type })}>Review</Button></div>}
               </li>
             ))}
           </ul>

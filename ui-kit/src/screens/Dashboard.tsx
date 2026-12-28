@@ -11,9 +11,12 @@ import type { DashAction, DashModel } from './dashboard/types'
 // scope picks (src/logic/dashboard.js), never decides who sees what, and writes nothing. Buttons ask the page through `onAction`.
 const VIEW = { owner: OwnerView, ops: OpsView, qc: QcView, cutting: CuttingView, fulfil: FulfilView, support: SupportView, store: StoreView, sales: SalesView, design: DesignView, staff: StaffView, helper: HelperView, team: TeamView }
 
-export default function Dashboard({ model, onAction, defaultNotes = false }: { model: DashModel; onAction?: (a: DashAction) => void; defaultNotes?: boolean }) {
+type SendApprove = (body: unknown) => Promise<{ status: number | null; body: unknown }>
+
+// loanApprove (default off) switches the loan Approve button on, for rows whose response carries `approve`; sendApprove posts to the command, onRefresh reads the list again.
+export default function Dashboard({ model, onAction, defaultNotes = false, loanApprove = false, sendApprove, onRefresh }: { model: DashModel; onAction?: (a: DashAction) => void; defaultNotes?: boolean; loanApprove?: boolean; sendApprove?: SendApprove; onRefresh?: () => void }) {
   const [notes, setNotes] = useState(defaultNotes)
-  const ctx = useMemo(() => ({ notes, onAction: onAction || (() => {}) }), [notes, onAction])
+  const ctx = useMemo(() => ({ notes, onAction: onAction || (() => {}), loan: { enabled: loanApprove === true && typeof sendApprove === 'function', send: sendApprove, refresh: onRefresh } }), [notes, onAction, loanApprove, sendApprove, onRefresh])
   if (!model || !model.scope) {
     return <div data-testid="kit-dashboard" className="@container mx-auto max-w-3xl p-1 text-foreground"><NotAvailable why="The dashboard could not be loaded." /></div>
   }

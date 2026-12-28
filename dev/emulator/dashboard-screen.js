@@ -6,7 +6,7 @@
      node dev/emulator/dashboard-screen.js [--shots DIR] [--results FILE] [--only owner]
    For each of the 12 views (the 11 role templates plus the plain team view), at 1280x800 and 360x740, light and dark:
    the view mounts, no console error or page error, nothing wider than the screen at 360 (scrollWidth <= clientWidth), a screenshot is taken.
-   Plus: Review notes on (scope strip + "Hidden from you"), every "Not available yet" card has no digit-only value next to it, the buttons call the
+   Plus the loan Approve button (switch off = Review only; switch on = Approve, confirm step, each answer's message, double-tap guard, request id reused on retry; 360 and 1280, light and dark), Plus: Review notes on (scope strip + "Hidden from you"), every "Not available yet" card has no digit-only value next to it, the buttons call the
    page's onAction and nothing else (view only), a response with no `ext` draws only honest empty cards, and the production kit files do not
    contain a made-up name from the fixtures. */
 const fs = require('fs');
@@ -39,14 +39,14 @@ async function step(name, fn) {
   const base = 'http://127.0.0.1:' + PORT;
   const L = await launch();
   const errors = [];
-  const ctxFor = async (w, h, theme, role, notes) => {
+  const ctxFor = async (w, h, theme, role, notes, extra) => {
     const context = await L.browser.newContext({ viewport: { width: w, height: h }, serviceWorkers: 'block', hasTouch: w < 500 });
     const page = await context.newPage();
     const reqs = [];
     page.on('request', r => reqs.push(r.url()));
     page.on('console', m => { if (m.type() === 'error') errors.push(cur + ' console: ' + m.text().slice(0, 200)); });
     page.on('pageerror', e => errors.push(cur + ' pageerror: ' + String(e.message).slice(0, 200)));
-    await page.goto(base + '/dev/preview.html?role=' + role + '&theme=' + theme + (notes ? '&notes=1' : ''));
+    await page.goto(base + '/dev/preview.html?role=' + role + '&theme=' + theme + (notes ? '&notes=1' : '') + (extra || ''));
     await page.waitForSelector('[data-testid=kit-dashboard]', { timeout: 15000 });
     await page.waitForTimeout(1500);
     return { context, page, reqs };
@@ -115,18 +115,136 @@ async function step(name, fn) {
     });
     await page.evaluate(() => { GRVYKit.mount(document.getElementById('host'), 'Dashboard', { model: GRVYDashFixtures.FIXTURES.owner.model, onAction: a => { document.querySelector('[data-testid=last-action]').textContent = 'action (not wired): ' + JSON.stringify(a) } }) });
     await page.waitForTimeout(500);
-    await step('Approve, Decline and Review call onAction and change nothing else', async () => {
+    await step('Review (counts and each waiting item) calls onAction and changes nothing else; there is no Approve or Decline on a row while the loan switch is off', async () => {
       const before = await page.$$eval('[data-request]', e => e.length);
-      await page.click('[data-testid=request-items] button:has-text("Approve")');
-      expect(/"kind":"approve"/.test(await page.textContent('[data-testid=last-action]')), 'no approve action');
-      await page.click('[data-testid=request-items] button:has-text("Decline")');
-      expect(/"kind":"decline"/.test(await page.textContent('[data-testid=last-action]')), 'no decline action');
+      expect(await page.$$eval('[data-testid=request-items] li button', b => b.every(x => /Review/.test(x.textContent || ''))), 'a row button is not Review');
+      await page.click('[data-testid=request-items] [data-testid=item-review] >> nth=0');
+      expect(/"kind":"review"/.test(await page.textContent('[data-testid=last-action]')), 'no review action from an item');
       await page.click('[data-testid=request-counts] button:has-text("Review") >> nth=0');
       expect(/"kind":"review"/.test(await page.textContent('[data-testid=last-action]')), 'no review action');
       expect(before === await page.$$eval('[data-request]', e => e.length), 'rows changed');
     });
     await step('Review notes switch toggles the scope strip', async () => { await page.click('[data-testid=notes-switch]'); await page.waitForSelector('[data-testid=scope]'); await page.click('[data-testid=notes-switch]'); await page.waitForSelector('[data-testid=scope]', { state: 'detached' }); });
     await context.close();
+  }
+
+  // ── loan Approve: the button, the confirm step and every answer (made-up answers from dev/preview.html, nothing is sent) ──
+  if (!ONLY || ONLY === 'owner') {
+    const loanRows = (page) => page.$$eval('[data-testid=request-items] li', els => els.map(li => ({ t: li.textContent || '', approve: !!li.querySelector('[data-testid=approve-btn]'), review: !!li.querySelector('[data-testid=item-review]'), loan: /Loan/.test(li.textContent || '') && /Loan request/.test(li.textContent || '') })));
+    const openOwner = async (w, h, theme, send, loan) => {
+      const c = await ctxFor(w, h, theme, 'owner', false, (loan ? '&loan=1' : '') + (send ? '&send=' + send : ''));
+      await c.page.click('[data-testid=request-items] >> text=/Show all/');
+      return c;
+    };
+    const noOverflow = async (page) => { const m = await page.evaluate(() => ({ s: document.documentElement.scrollWidth, c: document.documentElement.clientWidth })); expect(m.s <= m.c, 'scrollWidth ' + m.s + ' > ' + m.c); };
+    const row = (page) => page.locator('[data-testid=request-items] li', { hasText: 'Rahim Demo' });
+    for (const [w, h] of [[1280, 800], [360, 740]]) for (const theme of ['light', 'dark']) {
+      cur = 'loan approve ' + w + ' ' + theme;
+      const tag = w + '-' + theme;
+      {   // switch OFF: no Approve anywhere, every item row has the Review button
+        const { context, page } = await openOwner(w, h, theme, '', false);
+        await step('switch off: no Approve button on any row, every row has Review (loan rows too)', async () => { const r = await loanRows(page); expect(r.length >= 10, 'rows ' + r.length); expect(r.every(x => !x.approve && x.review), JSON.stringify(r.filter(x => x.approve || !x.review).map(x => x.t.slice(0, 30)))); });
+        await context.close();
+      }
+      {   // switch ON, idle
+        const { context, page } = await openOwner(w, h, theme, 'ok', true);
+        await step('switch on: Approve only on the loan row that carries approve; other loan row and all other types show Review only', async () => {
+          const r = await loanRows(page);
+          const ap = r.filter(x => x.approve);
+          expect(ap.length === 1 && /Rahim Demo/.test(ap[0].t), 'approve rows: ' + ap.map(x => x.t.slice(0, 30)).join('|'));
+          expect(ap[0].review, 'the approving loan row has no Review link');
+          expect(r.filter(x => !x.approve).every(x => x.review), 'a row has neither');
+          expect(!r.some(x => /Decline/.test(x.t)), 'a Decline button is drawn');
+        });
+        if (w === 360) await step('360: nothing wider than the screen (idle)', () => noOverflow(page));
+        await page.screenshot({ path: path.join(SHOTS, 'loan-approve-idle-' + tag + '.png'), fullPage: true });
+        await row(page).locator('[data-testid=approve-btn]').click();
+        await step('one tap on Approve asks first, in plain words, and sends nothing yet', async () => {
+          const t = await row(page).textContent(); expect(/Approve PKR 60,000 for Rahim Demo\?/.test(t), t.slice(0, 120));
+          expect((await page.evaluate(() => window.__sends.length)) === 0, 'sent before confirm');
+          expect(await row(page).locator('[data-testid=approve-confirm-btn]').count() === 1, 'no Confirm button');
+        });
+        if (w === 360) await step('360: nothing wider than the screen (confirm step)', () => noOverflow(page));
+        await page.screenshot({ path: path.join(SHOTS, 'loan-approve-confirm-' + tag + '.png'), fullPage: true });
+        await row(page).locator('button:has-text("Cancel")').click();
+        await step('Cancel goes back to Approve and sends nothing', async () => { expect(await row(page).locator('[data-testid=approve-btn]').count() === 1 && (await page.evaluate(() => window.__sends.length)) === 0, 'not back'); });
+        await row(page).locator('[data-testid=approve-btn]').click();
+        await row(page).locator('[data-testid=approve-confirm-btn]').click();
+        await step('Confirm sends exactly the server pair: command, a request id, version and amount as given, no override', async () => {
+          await page.waitForSelector('[data-testid=approve-result][data-kind=ok]');
+          const sends = await page.evaluate(() => window.__sends);
+          expect(sends.length === 1, 'sends ' + sends.length);
+          const b = sends[0];
+          expect(b.command === 'loan.approve' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(b.requestId), JSON.stringify(b));
+          expect(b.expectedVersion === 'pending|60000|6|10000|60000|0|1' && b.input.loanId === 'demo-loan-1' && b.input.amount === 60000 && Object.keys(b.input).join() === 'loanId,amount' && Object.keys(b).sort().join() === 'command,expectedVersion,input,requestId', JSON.stringify(b));
+        });
+        await step('OK: the row says Approved, has no Review link, and the list is asked to refresh', async () => {
+          expect(/Approved/.test(await row(page).textContent()) && await row(page).locator('[data-testid=item-review]').count() === 0, 'row: ' + (await row(page).textContent()).slice(0, 80));
+          await page.waitForFunction(() => window.__refreshes === 1, null, { timeout: 4000 });
+        });
+        if (w === 360) await step('360: nothing wider than the screen (approved)', () => noOverflow(page));
+        await page.screenshot({ path: path.join(SHOTS, 'loan-approve-ok-' + tag + '.png'), fullPage: true });
+        await context.close();
+      }
+      // each non-success answer: its message, the Review link, and (360) no overflow
+      for (const [mode, msg, kind] of [['off', 'Not switched on yet', 'off'], ['conflict', 'Someone already decided this, refresh', 'decided'], ['decided', 'Someone already decided this, refresh', 'decided'], ['notallowed', "You can't approve this one", 'denied'], ['self', "You can't approve this one", 'denied'], ['invalid', 'Something went wrong, use Review', 'other'], ['network', 'No answer, try again', 'retry'], ['server', 'No answer, try again', 'retry']]) {
+        if (!['off', 'conflict', 'notallowed', 'invalid', 'network'].includes(mode) && !(w === 1280 && theme === 'light')) continue;
+        const { context, page } = await openOwner(w, h, theme, mode, true);
+        await row(page).locator('[data-testid=approve-btn]').click();
+        await row(page).locator('[data-testid=approve-confirm-btn]').click();
+        await step('answer ' + mode + ': "' + msg + '"' + (kind === 'retry' ? ', Try again button, same wording' : ', and the Review link'), async () => {
+          await page.waitForFunction((m) => { const li = [...document.querySelectorAll('[data-testid=request-items] li')].find(x => /Rahim Demo/.test(x.textContent || '')); return li && (li.textContent || '').includes(m); }, msg, { timeout: 4000 });
+          const t = await row(page).textContent();
+          expect(!/\u2014/.test(t), 'em dash');
+          if (kind === 'retry') expect(await row(page).locator('[data-testid=approve-confirm-btn]:has-text("Try again")').count() === 1, 'no Try again');
+          else expect(await row(page).locator('[data-testid=item-review]').count() === 1 && await row(page).locator('[data-testid=approve-btn]').count() === 0, 'Review link missing or Approve still there');
+          if (kind === 'decided') expect(await row(page).locator('button:has-text("Refresh")').count() === 1, 'no Refresh button');
+          if (kind !== 'ok') expect((await page.evaluate(() => window.__refreshes)) === 0, 'refreshed on a failure');
+        });
+        if (w === 360) await step('360: nothing wider than the screen (' + mode + ')', () => noOverflow(page));
+        await page.screenshot({ path: path.join(SHOTS, 'loan-approve-' + mode + '-' + tag + '.png'), fullPage: true });
+        await context.close();
+      }
+    }
+    cur = 'loan approve 1280 light, behaviour';
+    {   // double tap and retry
+      const { context, page } = await openOwner(1280, 800, 'light', 'slow', true);
+      await row(page).locator('[data-testid=approve-btn]').click();
+      const btn = row(page).locator('[data-testid=approve-confirm-btn]');
+      await btn.click(); await btn.click({ force: true, noWaitAfter: true }).catch(() => {}); await page.evaluate(() => { const b = document.querySelector('[data-testid=approve-confirm-btn]'); if (b) { b.click(); b.click(); } });
+      await step('double tap: the button is disabled while sending and only one request goes out', async () => {
+        await page.waitForSelector('[data-testid=approve-result][data-kind=ok]', { timeout: 6000 });
+        const n = await page.evaluate(() => window.__sends.length); expect(n === 1, 'sent ' + n + ' times');
+      });
+      await context.close();
+    }
+    {
+      const { context, page } = await openOwner(1280, 800, 'light', 'network', true);
+      await row(page).locator('[data-testid=approve-btn]').click();
+      await row(page).locator('[data-testid=approve-confirm-btn]').click();
+      await row(page).locator('[data-testid=approve-confirm-btn]:has-text("Try again")').waitFor({ timeout: 4000 });
+      await page.evaluate(() => { window.__mode = 'ok'; });
+      await row(page).locator('[data-testid=approve-confirm-btn]').click();
+      await step('retry after "no answer" sends the SAME request id; the next attempt after an answer gets a new one', async () => {
+        await page.waitForSelector('[data-testid=approve-result][data-kind=ok]', { timeout: 4000 });
+        const sends = await page.evaluate(() => window.__sends);
+        expect(sends.length === 2 && sends[0].requestId === sends[1].requestId, JSON.stringify(sends.map(x => x.requestId)));
+      });
+      await context.close();
+    }
+    {
+      const { context, page } = await openOwner(1280, 800, 'light', 'off', true);
+      await row(page).locator('[data-testid=approve-btn]').click();
+      await row(page).locator('[data-testid=approve-confirm-btn]').click();
+      await row(page).locator('[data-testid=approve-result][data-kind=off]').waitFor({ timeout: 4000 });
+      await step('after OFF the row shows only the message and Review: no Approve to press again', async () => { expect(await row(page).locator('[data-testid=approve-btn]').count() === 0, 'Approve is still there'); });
+      await step('Review on a loan row reports a review action and sends nothing', async () => {
+        await page.evaluate(() => { window.__sends.length = 0; });
+        await row(page).locator('[data-testid=item-review]').click();
+        expect(/"kind":"review"/.test(await page.textContent('[data-testid=last-action]')) && (await page.evaluate(() => window.__sends.length)) === 0, 'review did something else');
+      });
+      await context.close();
+    }
   }
 
   // a response with no ext (what the real function sends today): same screen, only honest empty cards for the extra tiles

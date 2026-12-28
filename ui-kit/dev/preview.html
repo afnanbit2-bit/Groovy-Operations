@@ -34,9 +34,14 @@
   Object.keys(F).forEach(k => { const o = document.createElement('option'); o.value = k; o.textContent = F[k].label; sel.appendChild(o) })
   let theme = q.get('theme') === 'dark' ? 'dark' : 'light'
   sel.value = F[q.get('role')] ? q.get('role') : 'owner'
+  // Loan Approve preview (dev only): ?loan=1 turns the button on; the made-up answer comes from window.__mode (or ?send=). Nothing is sent anywhere.
+  window.__sends = []; window.__mode = q.get('send') || 'ok'; window.__refreshes = 0
+  const ANS = { ok: [200, { ok: true, outcome: 'OK', result: { status: 'active' } }], off: [503, { ok: false, outcome: 'OFF' }], conflict: [409, { ok: false, outcome: 'CONFLICT' }], decided: [409, { ok: false, outcome: 'ALREADY_DECIDED' }],
+    notallowed: [403, { ok: false, outcome: 'NOT_ALLOWED' }], self: [403, { ok: false, outcome: 'SELF_APPROVAL' }], invalid: [400, { ok: false, outcome: 'INVALID' }], network: [null, null], server: [500, null] }
+  const sendApprove = async (body) => { window.__sends.push(body); await new Promise(r => setTimeout(r, window.__mode === 'slow' ? 1500 : 60)); const a = ANS[window.__mode] || ANS.ok; return { status: a[0], body: a[1] } }
   const paint = () => {
     host.setAttribute('data-theme', theme); document.body.classList.toggle('dark', theme === 'dark')
-    GRVYKit.mount(host, 'Dashboard', { model: F[sel.value].model, defaultNotes: q.get('notes') === '1', onAction: a => { log.textContent = 'action (not wired): ' + JSON.stringify(a) } }, e => { log.textContent = 'RENDER ERROR ' + e })
+    GRVYKit.mount(host, 'Dashboard', { model: F[sel.value].model, defaultNotes: q.get('notes') === '1', loanApprove: q.get('loan') === '1', sendApprove: q.get('loan') === '1' ? sendApprove : undefined, onRefresh: () => { window.__refreshes++ }, onAction: a => { log.textContent = 'action (not wired): ' + JSON.stringify(a) } }, e => { log.textContent = 'RENDER ERROR ' + e })
   }
   sel.onchange = () => { history.replaceState(null, '', '?role=' + sel.value + '&theme=' + theme); paint() }
   document.getElementById('theme').onclick = () => { theme = theme === 'dark' ? 'light' : 'dark'; paint() }

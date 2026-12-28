@@ -145,5 +145,13 @@ module.exports = async function () {
   });
   ['owner', 'ops', 'staff', 'helper', 'self'].forEach((tpl) => s.ok(tpl + ': stock is never allowed, whatever department the caller names', !Object.keys(D.shape(tpl, extRaw, { department: 'Store' }).ext).includes('stock')));
   s.ok('a caller flag cannot add ext keys (only the template and department decide)', !('attendance14' in D.shape('staff', extRaw, { canSeePayroll: true, canSeeLoans: true, template: 'owner', kind: 'all' }).ext));
+  // loan Approve: the `approve` key of a request item passes only for a caller who may see loans AND is not previewing or acting (caps.canApproveLoans)
+  const apRaw = { ext: { requestItems: [{ id: 'loan:h1', type: 'loan', who: 'A', dept: 'B', text: 'C', when: 'D', approver: 'E', approve: { loanId: 'ln_1', amount: 90000, version: 'v', secret: 'x' }, email: 'x@y' }] } };
+  const apOf = (tpl, caps) => { const it = ((D.shape(tpl, apRaw, caps).ext || {}).requestItems || [])[0] || {}; return it.approve; };
+  s.ok('approve passes for owner and ops callers who may see loans and may approve, with only loanId, amount, version', ['owner', 'ops'].every((t) => JSON.stringify(apOf(t, { canSeeLoans: true, canApproveLoans: true })) === JSON.stringify({ loanId: 'ln_1', amount: 90000, version: 'v' })));
+  s.ok('approve is dropped when canApproveLoans is missing or not exactly true (preview, act-as, no flag)', [undefined, false, 'true', 1, null].every((f) => apOf('owner', { canSeeLoans: true, canApproveLoans: f }) === undefined) && apOf('owner', { canSeeLoans: true }) === undefined && apOf('owner', undefined) === undefined);
+  s.ok('approve is dropped without canSeeLoans even if canApproveLoans is set', apOf('owner', { canApproveLoans: true }) === undefined && apOf('ops', { canSeeLoans: false, canApproveLoans: true }) === undefined);
+  s.ok('approve is dropped for every template below the wide ones, flags or not', ['head', 'lead', 'staff', 'helper', 'self', 'nonsense'].every((t) => apOf(t, { canSeeLoans: true, canApproveLoans: true }) === undefined));
+  s.ok('the other item fields are kept and unknown ones dropped', (() => { const it = D.shape('owner', apRaw, { canSeeLoans: true, canApproveLoans: true }).ext.requestItems[0]; return Object.keys(it).sort().join() === 'approve,approver,dept,id,text,type,when,who'; })());
   return s;
 };

@@ -1464,3 +1464,17 @@
 - R2 and R3 built and tested; see the test commands in the report.
 ### Next
 - Owner: seed `staff_roles` (needs a decision), set CMD_LOAN_APPROVE only in a staging site, compare with the portal's approval on the same dummy month (gate A6) before any UI calls it.
+
+## Loan Approve wiring on the dashboard (28 Dec 2026, branch claude/project-thread-v26mw4; NOT pushed to main, no PR)
+### Goal
+- Connect the dashboard loan Approve to the `loan.approve` command (PR 258 head 49b79f9, merged into this branch only). Switch OFF.
+### Decisions
+- Command reads `loans/{id}`; dashboard read `loan_requests` (worker request, command cannot decide it). So pending `loans` docs are now listed and counted; `approve` only on those.
+- `approve` only for canSeeLoans, not preview, not acting; shape passes it only owner/ops + caps.canApproveLoans.
+- Row buttons: Review everywhere; Approve only with switch + approve object. Old no-op Approve/Decline removed.
+### Files touched
+- netlify/lib/dash-ext.js (loanApprove), netlify/lib/dash-scope.js, netlify/functions/dash-summary.js, js/dash-kit.js (DASHK_LOAN_APPROVE=false), ui-kit logic/dashboard.js, screens/Dashboard.tsx, dashboard/{hr,parts,types,fixtures,loan-approve}.tsx, ui-kit/dev/preview.html, dev/emulator/{dash-summary,dashboard-screen}.js, tests, sw.js v552.
+### Gotchas
+- Portal rules allow one open loan per borrower; requestId must be 8-64 chars.
+### Next
+- Afnan review; owners: CMD_LOAN_APPROVE=live + staff_roles; then flip the constant.

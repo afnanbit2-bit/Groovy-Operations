@@ -8,7 +8,8 @@ import { rollRows } from '@/logic/dashboard.js'
 import type { DashAction, Person, Tone } from './types'
 
 // Shared across the screen: whether Review notes is on, and where a button's request goes (view-only in this phase).
-export const DashCtx = createContext<{ notes: boolean; onAction: (a: DashAction) => void }>({ notes: false, onAction: () => {} })
+export type LoanApproveCtx = { enabled: boolean; send?: (body: unknown) => Promise<{ status: number | null; body: unknown }>; refresh?: () => void }
+export const DashCtx = createContext<{ notes: boolean; onAction: (a: DashAction) => void; loan: LoanApproveCtx }>({ notes: false, onAction: () => {}, loan: { enabled: false } })
 export const useDash = () => useContext(DashCtx)
 
 const TONE: Record<Tone, string> = {

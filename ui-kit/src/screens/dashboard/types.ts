@@ -34,7 +34,7 @@ export type Ext = {
   leave?: { l: string; left: number; of: number }[]
   tasks?: { k: string; l: string; done: boolean }[]
   onLeave?: { name: string; dept: string; back: string }[]
-  requestItems?: { id: string; type: 'leave' | 'attendance' | 'shift' | 'advance' | 'loan' | 'hiring'; who: string; dept: string; text: string; when: string; approver?: string }[]
+  requestItems?: { id: string; type: 'leave' | 'attendance' | 'shift' | 'advance' | 'loan' | 'hiring'; who: string; dept: string; text: string; when: string; approver?: string; approve?: { loanId: string; amount: number; version: string } }[]
   /** Cards the response says it cannot fill, by ext key, with the reason (docs/claude/dashboard-scope.md): they draw "Not available yet" and the reason. */
   unavailable?: Record<string, string>
   myRequests?: { title: string; state: 'waiting' | 'approved' | 'declined'; steps: { l: string; s: 'done' | 'now' | 'todo'; who?: string }[] }[]

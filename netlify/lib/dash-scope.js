@@ -215,6 +215,9 @@ const PAYROLL = UNAVAIL;
 // `ext`: the extra cards of the screen (docs/claude/dashboard-scope.md, "Phase 2b"). EXT_SPEC says what each key looks like; EXT_KEYS says which
 // keys a template may carry at all. A key '*' in a spec is a map with any (short) text keys and plain values. A department decides one more key.
 const REQ_ITEM = { id: P, type: P, who: P, dept: P, text: P, when: P, approver: P };
+// `approve` (loan rows only): what the command `loan.approve` needs. It passes ONLY for a caller who may see loans AND is not previewing or acting as
+// someone (caps.canApproveLoans); every other caller gets REQ_ITEM, so the key is dropped (fail closed).
+const REQ_ITEM_APPROVE = Object.assign({}, REQ_ITEM, { approve: { loanId: P, amount: P, version: P } });
 const EXT_SPEC = {
   attendance14: [{ d: P, in: P, exp: P }],
   late14: [{ d: P, total: P, split: { '*': P } }],
@@ -282,6 +285,7 @@ function shape(template, raw, caps) {
   for (const k of Object.keys(GATED)) if (c[GATED[k]] !== true) delete spec[k];
   const ext = {};
   extKeys(ALLOW[template] ? template : 'self', c.department).forEach((k) => { ext[k] = EXT_SPEC[k]; });
+  if (ext.requestItems && (template === 'owner' || template === 'ops') && c.canApproveLoans === true && c.canSeeLoans === true) ext.requestItems = [REQ_ITEM_APPROVE];
   spec.ext = ext;
   return pick(spec, raw) || {};
 }

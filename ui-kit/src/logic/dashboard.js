@@ -248,3 +248,69 @@ export function agoText(createdAt, iso) {
 
 /** A 0..1 share, clamped. */
 export const share = (a, b) => (b > 0 ? Math.min(1, Math.max(0, a / b)) : 0)
+
+// ── loan Approve (the one button that writes) ────────────────────────────
+// The server command `loan.approve` (netlify/functions/cmd-loan-approve.js) decides everything; this file only builds the request, keeps one
+// request id per attempt, and turns the answer into a short plain message. The server re-checks who may approve, the version and the amount.
+export const LOAN_APPROVE_URL = '/.netlify/functions/cmd-loan-approve'
+
+/** A new request id (a uuid). `rnd` is only for tests. */
+export function newRequestId(rnd) {
+  const c = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined
+  if (!rnd && c && typeof c.randomUUID === 'function') return c.randomUUID()
+  const r = rnd || Math.random
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => { const n = Math.floor(r() * 16); return (ch === 'x' ? n : (n & 3) | 8).toString(16) })
+}
+
+/** Does this item carry what the command needs? (the server sends `approve` only to a permitted caller who is not previewing or acting) */
+export const canApprove = (item) => !!(item && item.type === 'loan' && item.approve && typeof item.approve.loanId === 'string' && item.approve.loanId
+  && Number.isSafeInteger(item.approve.amount) && item.approve.amount > 0 && typeof item.approve.version === 'string')
+
+/** The request body: the command name, the request id, the version and the amount exactly as the server sent them. Never an override. */
+export function approveBody(approve, requestId) {
+  return { command: 'loan.approve', requestId, expectedVersion: approve.version, input: { loanId: approve.loanId, amount: approve.amount } }
+}
+
+/** One request id per attempt, reused on a retry, forgotten once the answer is final. key = the item id. */
+export function attemptIds(make) {
+  const mk = make || (() => newRequestId())
+  const ids = new Map()
+  return {
+    /** the id to send for this key: the same one while an attempt is unfinished */
+    get(key) { if (!ids.has(key)) ids.set(key, mk()); return ids.get(key) },
+    /** the attempt ended with a final answer: the next press is a new attempt */
+    done(key) { ids.delete(key) },
+    has: (key) => ids.has(key),
+  }
+}
+
+export const APPROVE_TEXT = {
+  ok: 'Approved',
+  off: 'Not switched on yet',
+  decided: 'Someone already decided this, refresh',
+  denied: "You can't approve this one",
+  other: 'Something went wrong, use Review',
+  retry: 'No answer, try again',
+}
+
+/**
+ * The answer of the command as one of: ok, off, decided, denied, other, retry.
+ * `retry` (the request may or may not have arrived: no answer, or a server error) keeps the same request id; every other kind ends the attempt.
+ * review = the row falls back to the Review link; refresh = the list should be read again.
+ * @param {number|null} status HTTP status, null when the request never got an answer
+ * @param {any} body the parsed JSON, or null
+ */
+export function approveOutcome(status, body) {
+  const out = (kind, extra) => Object.assign({ kind, text: APPROVE_TEXT[kind], review: kind !== 'ok' && kind !== 'retry', refresh: kind === 'ok' || kind === 'decided', final: kind !== 'retry' }, extra)
+  if (status == null) return out('retry')
+  const code = body && typeof body.outcome === 'string' ? body.outcome : ''
+  if (status === 200 && body && body.ok === true && code === 'OK') return out('ok')
+  if (code === 'OFF' || status === 503) return out('off')
+  if (code === 'CONFLICT' || code === 'ALREADY_DECIDED') return out('decided')
+  if (code === 'NOT_ALLOWED' || code === 'SELF_APPROVAL') return out('denied')
+  if (status >= 500 && status !== 503) return out('retry')
+  return out('other')
+}
+
+/** The line of the confirm step. */
+export const approveConfirmText = (item) => 'Approve PKR ' + Math.round(Number(item.approve.amount) || 0).toLocaleString('en-US') + ' for ' + (item.who || 'this person') + '?'
