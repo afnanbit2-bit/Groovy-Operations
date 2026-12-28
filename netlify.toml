@@ -16,6 +16,8 @@
 [build.environment]
   NODE_VERSION = "20"
   SECRETS_SCAN_SMART_DETECTION_ENABLED = "false"
+  # BRIDGE_CLIENT_ID is a public client id, not a secret. Never add BRIDGE_API_TOKEN here.
+  SECRETS_SCAN_OMIT_KEYS = "BRIDGE_CLIENT_ID"
 
 [functions]
   directory = "netlify/functions"
@@ -248,6 +250,13 @@
 # The code map (code-map/graph.json, ~18 MB, for Claude sessions) is committed but must never be served.
 [[redirects]]
   from = "/code-map/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+# The builders' plans (plans/*.md) are committed to the public repo for the builders, not for the site.
+[[redirects]]
+  from = "/plans/*"
   to = "/404.html"
   status = 404
   force = true

@@ -185,6 +185,7 @@ jobs:
           node tools/rules/publish/test/e2e.test.js
           node tools/rules/publish/test/patch.e2e.test.js
           node tools/rules/publish/test/database.e2e.test.js
+          node tools/rules/publish/test/shortnames.test.js
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
@@ -218,6 +219,7 @@ jobs:
           CANDIDATE_META_FILE: ${{ runner.temp }}/work/candidate.json
           LIVE_FILE: ${{ runner.temp }}/work/live.rules
           LIVE_META_FILE: ${{ runner.temp }}/work/live.json
+          READABLE_DIR: ${{ runner.temp }}/work/readable
           LEDGER_FILE: ${{ runner.temp }}/work/LEDGER.md
           LOCK_FILE: ${{ runner.temp }}/work/NOTES.md
         run: |
@@ -319,6 +321,7 @@ jobs:
           CANDIDATE_FILE: ${{ runner.temp }}/work/candidate.rules
           CANDIDATE_META_FILE: ${{ runner.temp }}/work/candidate.json
           LEDGER_FILE: ${{ runner.temp }}/work/LEDGER.md
+          READABLE_DIR: ${{ runner.temp }}/work/readable
           LOCK_FILE: ${{ runner.temp }}/work/NOTES.md
         run: |
           [ -f "$CANDIDATE_FILE" ] || unset CANDIDATE_FILE
