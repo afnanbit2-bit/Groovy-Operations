@@ -3,7 +3,7 @@
    Prefix: stk. Rules and result shape: docs/claude/inventory-intel.md, "Stock calculator". Something that is not known is null, never 0. */
 const STK={
   // decided by the owner
-  sell:45,safety:15,baseDays:10,printDays:3,embDays:3,dyeDays:4,   // days: selling, safety, making (plus printing, embroidery or patches, garment dye)
+  sell:45,safety:15,baseDays:10,printDays:3,embDays:3,subDays:3,dyeDays:4,   // days: selling, safety, making (plus printing, embroidery or patches, garment dye)
   inStock:30,                                                     // the pace of a size is counted over its last 30 days in stock
   dead:60,                                                        // days in season without a sale
   sizes:['XS','S','M','L','XL','2XL'],                            // the only sizes made here
@@ -48,13 +48,13 @@ function stkDays(se,cal,making){
   if(r.ends)for(let i=r.run+1;i<r.run+366;i++)if(on(i)){r.again=i;break;}
   return r;
 }
-/* Days to make it. typed (on the product) wins, then avg (its last 3 finished POs), then the rule. work = {print,emb,dye}, or null when it is not known. */
+/* Days to make it. typed (on the product) wins, then avg (its last 3 finished POs), then the rule. work = {print,emb,sub,dye}, or null when it is not known. */
 function stkMaking(p){
   const w=p.work||{},buy=p.cat===STK.buy;
   if(p.typedDays>0)return{days:p.typedDays,from:'Typed on the product',sure:true};
   if(buy)return{days:STK.baseDays,from:"The supplier's time is not known",sure:false};   // whatever its tags say: the supplier does the print and the dye
   if(p.avgDays>0)return{days:p.avgDays,from:'Last 3 finished POs',sure:true};
-  return{days:STK.baseDays+(w.print?STK.printDays:0)+(w.emb?STK.embDays:0)+(w.dye?STK.dyeDays:0),from:p.work?'The rule':'The rule, print and dye not known',sure:!!p.work&&!p.workSug};
+  return{days:STK.baseDays+(w.print?STK.printDays:0)+(w.emb?STK.embDays:0)+(w.sub?STK.subDays:0)+(w.dye?STK.dyeDays:0),from:p.work?'The rule':'The rule, print and dye not known',sure:!!p.work&&!p.workSug};
 }
 /* The first month whose records are whole: la = the month it was launched (counted from then), sf = the first full month of the order records. */
 function _stkFrom(p){
