@@ -16,7 +16,7 @@
 'use strict';
 const {loadApp,suite}=require('./harness');
 
-const FILES=['js/store.js'];
+const FILES=['js/store-stock-core.js','js/store.js'];
 const BASE={
   allItems:[],allTransactions:[],allTemplates:[],allRequests:[],allActivePOs:[],
   allStoreCategories:[],allPoIssueRequests:[],allPoEditRequests:[],allPoShortfalls:[],

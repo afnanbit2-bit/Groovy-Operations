@@ -95,7 +95,7 @@ module.exports=async function(){
   {
     // The real buildNav(), per account (the store-access pattern).
     const LS={getItem:()=>null,setItem(){},removeItem(){}};
-    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/ma-core.js','js/master-accounts.js'];
+    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/ma-core.js','js/master-accounts.js'];
     const nav=u=>{
       const b=harness.loadApp({files:NAV,currentPage:'dashboard',globals:{localStorage:LS}});
       const def=JSON.parse(b.run('JSON.stringify(USER_DEFS.find(x=>x.u==='+J(u)+'))'));

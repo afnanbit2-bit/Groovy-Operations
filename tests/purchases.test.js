@@ -674,7 +674,7 @@ module.exports=async function(){
   // ══ the fulfilment page and the nav ════════════════════════════════════════════════════════════════════════════════════
   s.section('the fulfilment page: the Purchases section, its gate, the pill, Umair\'s nav and scope');
   {
-    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/fulfillment.js','js/warehouse-sales.js','js/purchases-core.js','js/purchases.js'];
+    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/fulfillment.js','js/warehouse-sales.js','js/purchases-core.js','js/purchases.js'];
     const app=(sess)=>{const a=loadApp({files:NAV,currentPage:'fulfillment',globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}},auth:{currentUser:null},...makeDb({}).api}});
       a.run('session='+J(sess));return a;};
     const bar=sess=>app(sess).run('_fulfillSectionBar()');

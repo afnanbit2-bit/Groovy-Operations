@@ -23,7 +23,7 @@ const loadApp=o=>harness.loadApp(Object.assign({},o,{globals:Object.assign({loca
 const J=v=>JSON.stringify(v);
 // buildNav() reads helpers from each of these (payroll gates, recipe gates,
 // the edit inbox, the Accounts gate), so the real nav needs all of them.
-const NAV_FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js'];
+const NAV_FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js'];
 
 module.exports=async function(){
   const s=suite('store-access');
@@ -50,7 +50,7 @@ module.exports=async function(){
 
   s.section('the Store danger zone — Afnan and Ammar by username');
   {
-    const a=loadApp({files:['js/store.js']});
+    const a=loadApp({files:['js/store-stock-core.js','js/store.js']});
     const as=u=>{a.run('session='+J(u));return a.run('_storeIsSuper()');};
     s.eq('afnan holds it',as({u:'afnan',role:'owner'}),true);
     s.eq('ammar holds it',as({u:'ammar',role:'owner'}),true);
