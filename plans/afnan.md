@@ -3,7 +3,7 @@ owner: Afnan (and his Claude sessions)
 updated: 2026-12-28
 now: New PO second version (being released), then PO Registry, then Cutting with vendor gate passes (both on branches, not live)
 next: Studio colours on those screens; Vendors and Stitching, then QC, garment dye and the warehouse
-blocked: Afnan's yes to release PO Registry and Cutting; a few answers listed under Open
+blocked: Afnan's yes to release Cutting; a few answers listed under Open
 ---
 
 # Afnan: plan
@@ -14,13 +14,13 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - **Product Library (Built, live).** One-screen product page, one small group of details at a time, plus a way to fill one detail for many products in a row.
 - **Suggested POs and New PO, first version (Built, live).**
 - **New PO, second version (Built on a branch; Afnan said to make it live, 28 Dec).** Suggestions and New PO on one screen, quantities that follow the cutting ratio, any product accepted, missing details saved to the library.
-- **PO Registry as a tracking hub (Built on a branch, not live).** Draft pull request 239. Three full-width screens: what is stuck, one place, one PO. Waiting for Afnan's yes.
+- **PO Registry as a tracking hub (Built on a branch, not live).** Draft pull request 239. Three full-width screens: what is stuck, one place, one PO. Afnan said it can go live right after New PO (28 Dec).
 - **Cutting and vendor gate passes (Built on a branch, not live).** Being corrected after a test with 50 sample POs. Waiting for Afnan's yes.
 - **Order of these releases:** New PO, then PO Registry, then Cutting.
 - **New stock sync (Built, runs beside the old one).** No team screen uses it yet. It is being compared with the shop until 2 January.
 
 ## Next
-- Release PO Registry, then Cutting with vendor gate passes, each after Afnan's yes.
+- Release PO Registry right after New PO, then Cutting with vendor gate passes after Afnan's yes.
 - Change New PO, PO Registry and Cutting from slate to Studio colours (see Proposed for when).
 - Vendors tab and a Stitching screen.
 - QC, garment dye, B-stock and warehouse logic.
@@ -42,6 +42,7 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - The Cutting tab comes out of PO Registry. (Afnan, 28 Dec)
 - The barcode on the draft PO is used in every later section, so every screen after the draft offers Scan. (Afnan, 28 Dec)
 - The printed PO sheet is in English with easy words, on A4. A4 is the default paper everywhere. (Afnan, 23 Dec)
+- PO Registry goes live right after New PO. (Afnan, 28 Dec)
 - Studio colours instead of slate. This replaces slate on the Workbench look. (Afnan, 28 Dec, agreeing with Ammar)
 - Ammar's approval of a mockup before a screen is built starts after the current push session, not with the screens being released now. (Afnan, 28 Dec)
 - Pull request 245, with its change to how the site is built. (Afnan, 28 Dec, agreeing with Ammar)
@@ -72,7 +73,7 @@ None at the moment.
 ## Claims (28 Dec 2026)
 Files our releases change, in release order. Other branches can change them too; whoever merges second brings the two together.
 1. **New PO, second version** (`claude/project-thread-gv9usw`, being released now): `index.html`, `sw.js`, `css/main.css`, `css/workbench.css`, `js/pos.js`, `js/shared.js`, `js/shopify.js`, `js/embellishments.js`, `js/print-engine.js`, `js/stock-calc.js`, `js/stock-plan-data.js`, `js/ph-i18n.js`, `js/po-*.js`, `js/product-library*.js`.
-2. **PO Registry** (`claude/project-thread-bx5iv3`, not yet approved for release): `index.html`, `sw.js`, `css/main.css`, `css/workbench.css`, `js/pos.js`, `js/shared.js`, `js/ph-mod-classic.js`, `js/po-registry.js`, `js/po-track.js`, `js/po-marks.js`, `js/por-*.js`.
+2. **PO Registry** (`claude/project-thread-bx5iv3`, approved, goes out right after New PO): `index.html`, `sw.js`, `css/main.css`, `css/workbench.css`, `js/pos.js`, `js/shared.js`, `js/ph-mod-classic.js`, `js/po-registry.js`, `js/po-track.js`, `js/po-marks.js`, `js/por-*.js`.
 3. **Cutting and vendor gate passes** (`claude/project-thread-tx6ecx`, not yet approved for release): the files above, plus `js/auth.js`, `js/fabric.js`, `js/gatepass.js`, `js/gp-*.js`, `js/hrm.js`, `js/ph-*.js`, `js/qc-dept.js`, `js/qc-shared.js`, `js/store-accounts.js`, `js/scan-box.js`, `js/vendor-pass.js`.
 - `index.html` and `sw.js` are claimed only at the moment of each merge.
 - No claim on `netlify.toml`, `CLAUDE.md`, `.github/workflows/*`, `firestore.rules` or `package.json`.
