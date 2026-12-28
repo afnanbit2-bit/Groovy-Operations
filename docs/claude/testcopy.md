@@ -145,8 +145,6 @@ Node 22, Java and the one-time `npm install` of `firebase-tools` (to the registr
   the home Courier Performance card has no PostEx days, Denim is empty (paused), `po_qc_entries` and `scoring_config` are not seeded.
 * Shopify, couriers, Instagram, Cloudinary pictures (the app shows broken images; the seed has no picture URLs), the K40
   device, push notifications and email are not there. The seed has no Shopify-synced customer data beyond a few invented orders.
-* The seed is wide, not deep: the main screens render, many rarely used collections (Master Accounts, QC lots, marketing, Denim)
-  are empty. Add to `seed.mjs` as screens need it.
 * Rules are loaded at start from `rules-live/` (a stored copy of live, md5 recorded). It is only as fresh as its last refresh:
   compare `MANIFEST.json` with the last row of the live ledger.
 * One start at a time: ports are fixed (9099, 8080, 9000, 8000, 8888).
