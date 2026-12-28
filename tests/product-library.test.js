@@ -91,6 +91,19 @@ module.exports=async function(){
   ok(!it('GP001').miss.includes('trims')&&it('GS010').miss.includes('trims'),'trims saved for the other product do not count');
   eq(it('GB009').miss,[],'a retired product is not on the missing list');
 
+  {  // two names under one code: the library says one colour, Shopify another
+    const shopIs=n=>({status:'active',size_axis:'alpha',image_url:'',product_titles:[n],sizes_seen:['S'],variants:{}}),po=(id,name,more)=>Object.assign({id,ts:Number(id.slice(3)),code:'GST062',name,fabric:'F'+id,qty:9},more);
+    const two=async(lib,shop,pos,log)=>{const st=store();if(lib)st.articles.GST062=Object.assign({code:'GST062',name:lib,active:true,updatedAt:'2026-01-01T00:00:00.000Z'},log?{log:[{f:'name',from:log,to:lib,by:'afnan',at:'2026-02-01T00:00:00.000Z'}]}:{});if(shop)Object.values(st).forEach(t=>{if(t.GP001&&t.GP001.product_titles)t.GST062=shopIs(shop);});
+      const X=app({store:st,pos:[...POS,...pos]});await X.load();const i=X.M().by.get('GST062');return[i.mine.map(p=>p.id),i.others.map(p=>p.id),i.po.id||null];};
+    const L='Live in Pants | Heather Grey',W='Live in Pants | Arctyc White',l=[po('PO-11',W),po('PO-12',L),po('PO-13','Something Else',{flow:2,sheetVersion:1})];
+    eq(await two(L,W,l),[['PO-13','PO-11'],['PO-12'],'PO-13'],'the name in Shopify decides, and a PO of New PO always belongs');
+    eq(await two(L,'',l),[['PO-13','PO-12'],['PO-11'],'PO-13'],'without a name in Shopify the library name decides');
+    eq(await two(W,W,l),[['PO-13','PO-11'],['PO-12'],'PO-13'],'one name: as before');
+    eq(await two(W,W,l,L),[['PO-13','PO-12','PO-11'],[],'PO-13'],'renamed in the library to the name in Shopify: the POs with the old name still belong');
+    eq(await two(L,W,l,'Meadow Jacket'),[['PO-13','PO-11'],['PO-12'],'PO-13'],'a rename that has nothing to do with the name in Shopify changes nothing');
+    eq(await two(L,W,[po('PO-12',L)]),[[],['PO-12'],null],'nothing is learnt from a PO with another name');
+  }
+
   const cutPos=[...POS,{id:'PO-6',ts:6,code:'GP001',name:'Orbit Lantern Tee',qty:50,currentStage:'printing',cutAt:'2026-12-01',cutQty:{S:20,M:24}}];
   const C=app({pos:cutPos});await C.load();const open=C.run("__all('GP001')");
   ok(/#po=PO-2"/.test(open)&&!/PO-3/.test(open),'a cancelled PO is not an open PO');
@@ -601,6 +614,10 @@ module.exports=async function(){
   A=await fam();A.el('plib-body').contains=()=>false;for(const c of ['GP001','GP002']){A.S.articles[c].family='GP001.x';delete A.S.articles[c].fabricTypes;}await A.load('all');A.run("_plib.r=_plibParse('#library/fill/fab');_plibPaint();_plibFillTo(_plib.q.L.findIndex(o=>o.ids.length>1))");const c1=A.run('_plibFillIt().id');await A.run("_plibDo('one')");A.run("_plib.fq='Only 1'");pick(A,'Only 1');await wait(A);const c2=A.run('_plibFillIt().id');eq([A.S.articles[c1].fabricTypes,A.S.articles[c2].fabricTypes,[c1,c2].sort()],[['Only 1'],undefined,['GP001','GP002']],'only this colour: the other one is asked next');
   h=A.run("_plibMissing(_plibModel(),'vendor')");ok(/without extra work/.test(h)&&h.indexOf('>Picture<')<h.indexOf('>Size chart<')&&/Less important/.test(h),'Missing details: the same list, and an older link still opens');
   A=await make();A.S.articles.GO001.tags={design:['Embroidered'],washed:['Garment dye']};await A.load('all');eq([A.run("_plibLead(_plibGet('GO001'),_plibView(_plibGet('GO001'))).days"),/as its tags say/.test(page(A,'GO001','season'))],[17,true],'no answer on extra work: the making time follows its tags, as in New PO');
+  A.S.articles.GO001.tags={design:['Printed'],method:['Sublimation']};await A.load('all');eq(A.run("_plibLead(_plibGet('GO001'),_plibView(_plibGet('GO001'))).days"),13,'printed by sublimation only: 3 days, not 6');
+  eq([A.run("_plibFromPO([{id:'PO-9',jobCopies:{},work:{sublimation:true},embellishment:{required:true}}],[])"),A.run("_plibFromPO([{id:'PO-9',jobCopies:{},embellishment:{required:true}}],[]).unsure")],[{id:'PO-9',fab:'',unsure:false,work:{sublimation:{vendor:'Aqib Sublimation'}}},true],'sublimation from the last PO, with its usual vendor');
+  {const P=w=>A.run("_plibPicks('work',_plibGet('GO001'),{work:"+JSON.stringify(w)+"})").map(o=>o.t),l=P(null);eq([l.length,l[7],l[8],P({printing:{vendor:'x'},embroidery:{vendor:'y'},sublimation:{vendor:'z'}}).pop()],[12,'Printing, Embroidery, Garment dye','Sublimation','Printing, Embroidery, Sublimation'],'sublimation among the choices, after the old ones; a rarer mix that is saved is there too');
+    set(A,'GO001','work',{sublimation:{vendor:''}});eq(A.run("plibGaps(_plibGet('GO001'),_plibView(_plibGet('GO001'))).some(g=>g.k==='work')"),true,'sublimation without a vendor still counts as missing');}
   set(A,'GO001','work',{});eq(A.run("_plibLead(_plibGet('GO001'),_plibView(_plibGet('GO001'))).days"),10,'an answer wins over the tags');
   return s;
 };
