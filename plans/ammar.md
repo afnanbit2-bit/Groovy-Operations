@@ -20,6 +20,18 @@ Kept up to date by Ammar's Claude. Marks: **Decided** (by whom, when), **Positio
 - **Role dashboard (Built on a branch, not live).** Each role sees its own view; built, waiting for Afnan's review because it touches HRM code.
 - **Nightly stock report and small fixes (Built on branches, not merged).**
 
+## Role dashboard: what exists (branch `claude/project-thread-v26mw4`, no pull request)
+- **Built, on that branch only, nothing live:** the `dash-summary` Netlify function (`netlify/functions/dash-summary.js`); three pure libraries it uses, `netlify/lib/dash-scope.js` (who sees what), `dash-tiles.js` (tile maths) and `dash-ext.js` (extra cards); the kit Dashboard screen (`ui-kit/src/screens/dashboard/`); and the flagged mount `js/dash-kit.js`. Rules in `docs/claude/dashboard-scope.md`. Tests: `dash-scope`, `dash-summary`, `dash-tiles`, `dash-ext`, `kit-dashboard`.
+- **Flags:** off for everyone. Flag off means the old dashboard draws exactly as before.
+- **Scope rule (Built, Proposed as policy until Afnan reviews):** the server decides scope from the verified sign-in, the role, the department and the reporting line (`reportsTo`); nothing the page sends can widen it, and any doubt gives the smaller view.
+- **Status:** built and tested on the branch; not released, no pull request opened.
+- **Waits on:**
+  - the kit deploy step in the build command (`netlify.toml` on `main` has none yet; `ui-kit/` is not built there);
+  - `reportsTo` data on employee records (branch views fall back to the department until it is filled in);
+  - the approve command for advance and loan requests, which comes from the money thread (the dashboard only counts them);
+  - Afnan's review, because the function reads HRM data.
+- **Parity with the HR portal's hierarchy code (Built):** `tests/dash-scope-parity.test.js` compares my branch rule with the other thread's `hierarchy.ts` logic, on a hand copy of that logic (marked in the test). Differences are listed there and are Open: cycles, a depth cap, `active:false`, one alias spelling.
+
 ## Next
 - Release one view-only screen (Production Ops overview) to Ammar, Afnan and Mustafa for 48 hours. Needs Ammar's go for the release. The speed pass mark is Open.
 - Review Afnan's four areas (Product Library, Suggested POs, New PO, PO Registry) together with Afnan. The screens and functionality are Ammar's; Afnan's logic is the base to review and improve.
@@ -57,9 +69,12 @@ Kept up to date by Ammar's Claude. Marks: **Decided** (by whom, when), **Positio
 ## Claims (shared files I am changing or plan to change)
 - `index.html`, `sw.js`, `netlify.toml`, `.github/workflows/tests.yml`: for the release of the first new-look screen (2026-12-28). Not yet edited.
 - `CLAUDE.md`: one line pointing to this folder (2026-12-28).
+- Role dashboard (2026-12-28), branch `claude/project-thread-v26mw4` only, none on `main`: `index.html` (one script tag for `js/dash-kit.js`), `sw.js` (one precache entry and the version bump), `js/shared.js` (the `renderPage` dashboard branch only), `js/dash-kit.js`, `netlify/functions/dash-summary.js`.
 - Branches: `claude/kit-foundations-k7q2` (screens), plus separate branches for the QC rights, payroll check, hiring approval, dashboard and stock-report work.
 
 ## Asks
 - For Afnan: please add your plan in `plans/afnan.md` and keep it current.
 - For Afnan: review the payroll check pull request when it is open (HRM code).
+- For Afnan: please review `netlify/functions/dash-summary.js` and `netlify/lib/dash-scope.js` on the branch above before anything is released.
+- For Afnan: please confirm the function may read `employees` and the request collections (attendance, shift, leave, advance, loan) through `hrmFirestore`, read only, with limits and counts.
 - For Afnan: are you happy for cutting and QC to note which bundles went out and came back, before or along with the Vendors tab?
