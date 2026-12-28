@@ -154,6 +154,10 @@ async function checks(src,only){
     o['days: today = the jobs planned for the PKT day (complete ones stay visible); overdue = OPEN and earlier; future, finished-yesterday and undated are neither; the undated one is counted']=sp===J({t:['PO-001','PO-002'],o:['PO-003'],u:1});
     o['days: "today" is the PKT day, not the UTC one (20:00 UTC on 12 Oct is 13 Oct in Pakistan)']=T.R('phkToday()')===TODAY&&T.R('phkToday()')!==new Date(FIXED).toISOString().slice(0,10);
     o['days: overdue is oldest first']=J(T.R('phkSplitJobs([{fbKey:"PO-9",status:"open",plannedCutDate:"2026-10-11"},{fbKey:"PO-8",status:"open",plannedCutDate:"2026-10-02"},{fbKey:"PO-7",status:"open",plannedCutDate:"2026-10-02"}],"'+TODAY+'").overdue.map(x=>x.fbKey)'))===J(['PO-7','PO-8','PO-9']);
+    const _poOf='function(id){return {L:{flow:2,cutEntry:{committedAt:1760000000000}},P:{flow:2,cutEntry:{}},G:{name:"legacy"}}[id]||null;}';
+    const _lj='[{fbKey:"L",status:"open",plannedCutDate:"2026-10-02"},{fbKey:"P",status:"open",plannedCutDate:"2026-10-02"},{fbKey:"G",status:"open",plannedCutDate:"2026-10-02"},{fbKey:"U",status:"open",plannedCutDate:"2026-10-02"}]';
+    o['days: an open job past its date whose flow:2 PO is live is not overdue; a not-yet-live flow:2, a legacy and an unloaded PO still are']=J(T.R('phkSplitJobs('+_lj+',"'+TODAY+'",'+_poOf+').overdue.map(x=>x.fbKey)'))===J(['G','P','U']);
+    o['days: without a PO lookup every open past job is overdue (old behaviour)']=J(T.R('phkSplitJobs('+_lj+',"'+TODAY+'").overdue.map(x=>x.fbKey)'))===J(['G','L','P','U']);
     o['days: junk rows and a non-day planned date are ignored, never thrown on']=(()=>{try{return T.R('phkSplitJobs([null,3,{fbKey:"PO-1",status:"open",plannedCutDate:"13/10/2026"}],"'+TODAY+'").undated')===1&&T.R('phkSplitJobs(null,"'+TODAY+'").today.length')===0;}catch(e){return false;}})();
   }
   /* ── pure: the fabric issue ── */
@@ -641,7 +645,7 @@ module.exports=async function(){
     });
   };
   await brk('today by the UTC day',"function phkToday(now){return phDay(typeof now==='number'?now:Date.now());}","function phkToday(now){return new Date(typeof now==='number'?now:Date.now()).toISOString().slice(0,10);}",['days: "today" is the PKT day, not the UTC one (20:00 UTC on 12 Oct is 13 Oct in Pakistan)']);
-  await brk('overdue includes finished jobs',"else if(pd<today&&r.status==='open')out.overdue.push(r);","else if(pd<today)out.overdue.push(r);",['days: today = the jobs planned for the PKT day (complete ones stay visible); overdue = OPEN and earlier; future, finished-yesterday and undated are neither; the undated one is counted']);
+  await brk('overdue includes finished jobs',"else if(pd<today&&r.status==='open'){","else if(pd<today){",['days: today = the jobs planned for the PKT day (complete ones stay visible); overdue = OPEN and earlier; future, finished-yesterday and undated are neither; the undated one is counted']);
   await brk('outward process passes counted as the issue',"return(Array.isArray(p.fabrics)&&p.fabrics.length>0)||!p.gpReason;","return true;",['issue: 6 rolls = 3 + 2 fabric rolls + 1 rib roll, from the fabric issue only (the outward process pass and a garments pass are ignored)']);
   await brk('rib rolls dropped',"if(Array.isArray(p.ribRollCodes)&&p.ribRollCodes.length){","if(false){",['issue: 6 rolls = 3 + 2 fabric rolls + 1 rib roll, from the fabric issue only (the outward process pass and a garments pass are ignored)','verdict: every roll present = 6 of 6, no mismatch']);
   await brk('a roll on two passes counted twice',"const fresh=codes.filter(function(c){return!seen[c];});","const fresh=codes;",['issue: a roll on two passes is one roll']);
