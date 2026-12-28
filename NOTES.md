@@ -1824,3 +1824,10 @@ Rollback: empty `HUB_PILOT_USERS` (one line) hides Hub for everyone; data stays 
 - js/po-work-core.js (`ponTotal`, `_ponShare`, `ponNoSize`, `ponAdd`, `ponAsks`, `ponSayLib`), js/po-new.js (`_ponChgHtml`, `_ponNoSizeSay`, `_ponInput`), css/workbench.css, tests/po-new.test.js, tests/e2e/po-new.e2e.js (part `rest`: low screen).
 
 - Checked: full run 40,638 pass; layout 2,052; axe nothing past baseline; New PO walks and test copy walk (238) pass. Not on live data, a real phone or paper.
+
+## Merge of kit-foundations into Hub branch (28 Dec 2026, branch claude/project-thread-2p5jc8, sw v578)
+- Merged origin/claude/kit-foundations-k7q2 (f7d88c3) into Hub (995c2d7), merge commit, no rebase, no force.
+- Conflicts: NOTES.md, css/main.css, dev/emulator/README.md, index.html, js/shared.js, sw.js, ui-kit/README.md, ui-kit/src/entry.tsx. None in rules, workflows, netlify.toml, attendance-sync.
+- Resolved: NOTES.md/README keep both; css/main.css takes the kit (it deleted the ph-mod-afloat block with js/ph-mod-afloat.js); shared.js takes the kit's nav (QC Ops gone) plus `_hubNavAppend()` / `_hubMobAppend(mob)`; sw.js CACHE_VERSION v578 (kit v577, Hub v547), one push handler, Hub precache kept; index.html takes the kit's tags with Hub-unique ?v= (main.css ...maincsshub1, shared.js ...sharedhub4, auth.js ...mnauthhub12).
+- Registry: the kit now builds screens from `screens/<group>/register.ts` and every folder under screens/ must hold only a register.ts. Hub gets `screens/hub/register.ts`; its parts moved `screens/hub/*` -> `ui-kit/src/hubui/*` (imports `@/hubui/...`; tests/kit-hub-chat, kit-hub-today and README paths updated). entry.tsx is the kit's.
+- ui-kit/package.json: auto-merged, `@shadcn/react` stays exactly 0.3.1; lockfile unchanged, `npm ci` resolves.
