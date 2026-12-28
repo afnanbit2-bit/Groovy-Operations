@@ -6,10 +6,15 @@ import type { OrdersData, OrdersSource, Hold } from './orders-types'
 export const SAMPLE_NOW = Date.UTC(2026, 11, 28, 10, 41)   // Mon 28 Dec 2026, 15:41 Karachi
 const at = (d: number, h: number, m: number) => new Date(Date.UTC(2026, 11, d, h - 5, m)).toISOString()
 type L = string[]
-const base = (n: number, created: string, lines: L, o: Record<string, unknown> = {}) => ({
-  id: String(700000 + n),
-  d: { order_number: n, name: '#' + n, created_at: created, financial_status: 'pending', cancelled_at: null, tags: [], exchange_of: '', fulfillments: [], payment_gateway_names: ['Cash on Delivery'], lines: lines.map((title) => ({ title })), ...o },
-})
+// Like the real synced document: main_item (first line: title, product_type, qty) + line_item_count, NOT the lines (the sheet reads those when it opens: LINES below).
+const TYPES: [RegExp, string][] = [[/hoodie/i, 'Hoodies'], [/cargo/i, 'Pants'], [/tee/i, 'T-Shirts'], [/jacket/i, 'Outerwear']]
+const typeOf = (t: string) => (TYPES.find(([re]) => re.test(t)) ?? [null, ''])[1]
+const LINES: Record<string, { title: string; sku: string; qty: number }[]> = {}
+const base = (n: number, created: string, lines: L, o: Record<string, unknown> = {}) => {
+  const id = String(700000 + n)
+  LINES[id] = lines.map((title, i) => ({ title, sku: 'DEMO-' + n + '-' + (i + 1), qty: 1 }))
+  return { id, d: { order_number: n, name: '#' + n, created_at: created, financial_status: 'pending', cancelled_at: null, tags: [], exchange_of: '', fulfillments: [], payment_gateway_names: ['Cash on Delivery'], main_item: { title: lines[0], product_type: typeOf(lines[0]), qty: 1 }, line_item_count: lines.length, ...o } }
+}
 const paid = { financial_status: 'paid', payment_gateway_names: ['Shopify Payments'] }
 const bank = { payment_gateway_names: ['Bank Deposit'] }
 const ship = (company: string, status: string) => ({ fulfillments: [{ id: 'f' + company, status: 'success', tracking_company: company, tracking_number: 'T' + company, shipment_status: status, created_at: at(26, 14, 30), events: [] }] })
@@ -26,7 +31,7 @@ const ORDERS = [
   base(48088, at(22, 9, 0), ['Navy hoodie'], paid),
   base(48072, at(22, 9, 0), ['Olive cargo']),
   base(47955, at(24, 10, 0), ['Black hoodie'], ship('Leopards', 'in_transit')),
-  base(48045, at(24, 10, 0), ['Grey cargo']),
+  base(48045, at(24, 10, 0), ['Gift card sleeve']),
   base(48030, at(24, 10, 0), ['Navy hoodie', 'Grey tee'], { ...paid, ...ship('Leopards', 'in_transit') }),
   base(48012, at(24, 9, 0), ['Olive jacket'], ship('TCS', 'in_transit')),
   base(48410, at(27, 12, 0), ['Black hoodie'], bank),
@@ -49,7 +54,7 @@ export function sampleOrders(me: string): OrdersSource {
   return {
     load: () => Promise.resolve(data()),
     saveHold: (b) => { holds = { ...holds, [b.id]: b.doc }; return Promise.resolve(true) },
-    loadLines: () => Promise.resolve([]),
+    loadLines: (id) => Promise.resolve(LINES[id] ?? []),
     thread: (key) => {
       let h = hubs.get(key)
       if (!h) {

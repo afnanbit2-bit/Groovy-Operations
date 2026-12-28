@@ -180,6 +180,8 @@ export function hubOrderModel(id, d) {
     financial: String(d.financial_status || '').toLowerCase(),
     gateways: gw,                       // null = the document was written before the field existed
     items: Array.isArray(d.lines) ? d.lines.slice(0, 6).map((l) => ({ title: String((l && l.title) || '').slice(0, 80) })) : [],   // only when the synced document carries lines (the real one does not: the sheet reads them)
+    main: hubMainItem(d.main_item),     // Hub Today: the first line item (kind, tone, title), null for a document written before the field existed
+    lineCount: Math.max(0, Number(d.line_item_count) || 0) || (d.main_item ? 1 : 0),
     confirmed: d.confirmed === false ? false : true,   // HOOK: the sync stores no confirmation field today (verified), so this is true for every real order
   }
 }
@@ -241,7 +243,7 @@ export function hubBoard(input) {
     const pay = hubPayment(o)
     if (o.gateways == null) diag.gatewayMissing++
     const r = {
-      key, id: o.id, name: o.name, items: o.items, number: o.number, createdMs: o.createdMs, pay, payText: HUB_PAY_LABEL[pay], confirmed: o.confirmed,
+      key, id: o.id, name: o.name, items: o.items, main: o.main, lineCount: o.lineCount, number: o.number, createdMs: o.createdMs, pay, payText: HUB_PAY_LABEL[pay], confirmed: o.confirmed,
       due: due.ymd === t0.ymd ? 'today' : due.ymd < t0.ymd ? 'past' : 'none', dueYmd: due.ymd, dueLabel: due.label,
       reason: null, expected: '', note: '', by: '', holdMs: null, col: 'wait', courier: '', ship: '', bookedMs: null, stage,
     }
@@ -371,13 +373,32 @@ export function hubHoldBuild(orderName, reason, expected, note, by, now) {
   return { ok: true, id, doc: { order: id, reason, expectedDate: ex, note: nt, setBy: String(by || '').slice(0, 60), setAt: now } }
 }
 
-/** The garment of a line item for its tile: from the product title, else generic. */
-export function hubGarment(title) {
+/** The garment KIND of a product, for the tile: the product type is looked at first, then the title; case-insensitive; anything unknown is 'generic' (the folded-garment tile). */
+const HUB_KIND_RULES = [['hoodie', /hood|sweatshirt/], ['cargo', /cargo|trouser|pant|jean|denim|jogger/], ['jacket', /jacket|coat|puffer|bomber|outerwear/], ['tee', /\btees?\b|t-shirt|tshirt|shirt|polo/]]
+const hubKindOfText = (text) => { const t = String(text || '').toLowerCase(); for (const [k, re] of HUB_KIND_RULES) if (re.test(t)) return k; return null }
+export function hubGarmentKind(productType, title) { return hubKindOfText(productType) || hubKindOfText(title) || 'generic' }
+/** One byte per kind for the summary record. */
+export const HUB_KIND_CODE = { hoodie: 'h', cargo: 'c', jacket: 'j', tee: 't', generic: 'g' }
+export const hubKindFromCode = (c) => { for (const k in HUB_KIND_CODE) if (HUB_KIND_CODE[k] === c) return k; return 'generic' }
+
+/** The garment of a line item for its tile: from the product type, then the product title, else generic. */
+export function hubGarment(title, productType) {
   const t = String(title || '').toLowerCase()
-  const kind = /hood/.test(t) ? 'hoodie' : /cargo|trouser|pant|jean|denim/.test(t) ? 'cargo' : /jacket|coat|puffer|bomber/.test(t) ? 'jacket' : /tee|t-shirt|tshirt|shirt|polo/.test(t) ? 'tee' : 'generic'
+  const kind = hubGarmentKind(productType, title)
   const tone = /navy|blue/.test(t) ? 'navy' : /olive|green/.test(t) ? 'olive' : /grey|gray/.test(t) ? 'grey' : /white|cream|ivory/.test(t) ? 'white' : 'black'
   return { kind, tone }
 }
+
+/** The main item of a synced order document -> { kind, tone, title } for the card tile, or null when the document has none (it shows the generic tile).
+ *  Reads the full form {title, product_type, qty} (shopify_orders) and the compact form {k, t} (the summary record). */
+export function hubMainItem(m) {
+  if (!m || typeof m !== 'object') return null
+  const title = String(m.title != null ? m.title : m.t || '').slice(0, 80)
+  const g = m.k ? { kind: hubKindFromCode(m.k), tone: hubGarment(title).tone } : hubGarment(title, m.product_type)
+  return { kind: g.kind, tone: g.tone, title }
+}
+/** The compact form kept in the summary record: one-byte kind code + the title cut to 40 characters. */
+export const hubMainItemCompact = (m) => { const mi = hubMainItem(m); return mi ? { k: HUB_KIND_CODE[mi.kind], t: mi.title.slice(0, 40) } : null }
 
 // ---- the summary record: order_lookup_summary/today (written by the sync, read by Today with ONE read) ----
 // The sync (netlify/lib/hub-summary.js) and the screen share THIS file: netlify/lib/hub-orders-core.js is generated from it (scripts/gen-hub-orders-core.mjs, a test fails when
@@ -456,6 +477,8 @@ export function hubSummaryBuild(input, opts) {
       const od = { order_number: Number(r.number) || r.number, name: r.name, created_at: r.createdMs, financial_status: String(d.financial_status || '') }
       if (Array.isArray(d.payment_gateway_names)) od.payment_gateway_names = d.payment_gateway_names.map((g) => String(g || '').trim()).filter(Boolean).slice(0, 5)
       if (Array.isArray(d.fulfillments)) od.fulfillments = d.fulfillments.map(slimFulfilment)
+      const mc = hubMainItemCompact(d.main_item); if (mc) od.main_item = mc   // compact: kind code + title cut to 40
+      if (Number(d.line_item_count) > 1) od.line_item_count = Math.min(99, Number(d.line_item_count))
       if (d.confirmed === false) od.confirmed = false
       orders.push({ id: String(r.id), d: od })
       ;[r.name, r.number ? '#' + r.number : '', r.number ? 'EX' + r.number : ''].forEach((k) => { if (!k) return; (pxByRef.get(k) || []).forEach((it) => { if (!seenPx.has(it.id)) { seenPx.add(it.id); postex.push({ id: String(it.id), x: slimPostex(it.x) }) } }) })

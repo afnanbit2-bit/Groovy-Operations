@@ -231,6 +231,32 @@ module.exports = async function () {
     s.eq('the no-reason text', O.HUB_NO_REASON, 'No reason added yet. Umair or Mustafa can add one.');
     s.eq('garment from a product title', J([O.hubGarment('Classic Hoodie | Navy / XL'), O.hubGarment('Mystery thing')]), J([{ kind: 'hoodie', tone: 'navy' }, { kind: 'generic', tone: 'black' }])); }
 
+  s.section('13b garment kind of the main item (product type first, then the title; case-insensitive; unknown = generic)');
+  { const k = (t, ty) => O.hubGarmentKind(ty, t);
+    s.eq('product type wins when it is known', J([k('Mystery', 'Hoodies'), k('Mystery', 'Pants'), k('Mystery', 'T-Shirts'), k('Mystery', 'Outerwear')]), J(['hoodie', 'cargo', 'tee', 'jacket']));
+    s.eq('title keywords when there is no product type', J([k('Black Hoodie | L'), k('Olive CARGO Pants'), k('Boxy Graphic Tee'), k('Puffer Coat'), k('Denim Jeans'), k('Polo Shirt')]), J(['hoodie', 'cargo', 'tee', 'jacket', 'cargo', 'tee']));
+    s.eq('case-insensitive', J([k('BLACK HOODIE'), k('black hoodie', 'HOODIES'), k('x', 'pants')]), J(['hoodie', 'hoodie', 'cargo']));
+    s.eq('a product type that says nothing falls through to the title', k('Navy Bomber Jacket', 'Accessories'), 'jacket');
+    s.eq('unknown, empty, null and undefined all give the generic tile', J([k('Gift Card Sleeve'), k(''), k(null, null), k(undefined), k('Steel bottle')]), J(['generic', 'generic', 'generic', 'generic', 'generic']));
+    s.eq('"tee" is a word: steel and teen are not tees', J([k('Steel Mug'), k('Teen Pack')]), J(['generic', 'generic']));
+    s.eq('hubGarment keeps its tone and now takes the product type', J([O.hubGarment('Classic Hoodie | Navy / XL'), O.hubGarment('Mystery', 'Pants'), O.hubGarment('Mystery thing')]), J([{ kind: 'hoodie', tone: 'navy' }, { kind: 'cargo', tone: 'black' }, { kind: 'generic', tone: 'black' }]));
+    const m = (x) => O.hubMainItem(x);
+    s.eq('main item, full form', J(m({ title: 'Olive Cargo Pants | 32', product_type: 'Pants', qty: 2 })), J({ kind: 'cargo', tone: 'olive', title: 'Olive Cargo Pants | 32' }));
+    s.eq('main item, compact form from the summary', J(m({ k: 'j', t: 'Navy Bomber' })), J({ kind: 'jacket', tone: 'navy', title: 'Navy Bomber' }));
+    s.eq('a bad compact code is generic', m({ k: 'z', t: 'x' }).kind, 'generic');
+    s.eq('missing / null / not an object: null (the card shows the generic tile)', J([m(undefined), m(null), m('hoodie'), m(5)]), J([null, null, null, null]));
+    s.eq('a very long title is cut to 80 in the full form and to 40 in the compact form', m({ title: 'x'.repeat(300) }).title.length + ':' + O.hubMainItemCompact({ title: 'x'.repeat(300) }).t.length, '80:40');
+    s.eq('compact form is a one-byte code and a title', J(O.hubMainItemCompact({ title: 'Black Hoodie', product_type: 'Hoodies', qty: 3 })), J({ k: 'h', t: 'Black Hoodie' }));
+    s.eq('compact of nothing is null', O.hubMainItemCompact(null), null);
+    const mod = O.hubOrderModel('1', { order_number: 5, main_item: { title: 'Black Hoodie', product_type: 'Hoodies', qty: 1 }, line_item_count: 3 });
+    s.eq('the order model: main, line count', J([mod.main.kind, mod.lineCount]), J(['hoodie', 3]));
+    const old = O.hubOrderModel('2', { order_number: 6 });
+    s.eq('a document written before the field: no main, 0 lines (generic tile, no badge)', J([old.main, old.lineCount]), J([null, 0]));
+    s.eq('a main item with no count is 1 line', O.hubOrderModel('3', { main_item: { title: 'Tee' } }).lineCount, 1);
+    const t0 = Date.UTC(2026, 11, 28, 10, 41);
+    const b = O.hubBoard({ orders: [{ id: '1', d: { order_number: 7, name: '#7', created_at: new Date(t0 - 3600000).toISOString(), financial_status: 'pending', main_item: { title: 'Black Hoodie', product_type: 'Hoodies', qty: 1 }, line_item_count: 2 } }], postex: [], holds: {}, holidays: [], stamps: {}, now: t0 });
+    s.eq('the board row carries main and the line count', J([b.rows[0].main.kind, b.rows[0].lineCount]), J(['hoodie', 2])); }
+
   s.section('14 no blaming word, no red, no personal data, no globals');
   { const src = fs.readFileSync(path.join(ROOT, 'ui-kit/src/logic/hub-orders.js'), 'utf8');
     const strings = []; src.replace(/'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\]|\\.)*)`/g, (m, a, b) => { strings.push(a || b || ''); return m; });

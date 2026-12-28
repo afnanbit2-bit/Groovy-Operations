@@ -8,7 +8,7 @@ import {
 } from '@/logic/hub-orders.js'
 import { gv } from './art'
 import { HubPill } from './parts'
-import OrderSheet, { garmentsOf, Tiles } from './OrderSheet'
+import OrderSheet, { cardGarmentsOf, Tiles } from './OrderSheet'
 import type { OrdersData, OrdersLoad, OrdersSource } from './orders-types'
 
 // Hub Today, the orders: the headline, the "Viewing as" preview (owners only), the three columns (a segmented control on a phone), the quiet bank-payment line and the order sheet.
@@ -38,7 +38,10 @@ function Card({ r, can, onOpen }: { r: Row; can: boolean; onOpen: () => void }) 
   return (
     <div data-order={r.key} data-col={r.col} className="rounded-xl bg-card p-2.5 ring-1 ring-foreground/10 transition hover:ring-foreground/30 focus-within:ring-foreground/30">
       <button type="button" onClick={onOpen} aria-label={`Open order ${r.name}`} className="flex w-full items-center gap-2.5 rounded-lg text-start focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-        <Tiles items={garmentsOf(r)} />
+        <span data-garment={cardGarmentsOf(r)[0].kind} className="relative flex shrink-0">
+          <Tiles items={cardGarmentsOf(r)} />
+          {!r.items.length && r.lineCount > 1 ? <span data-more={r.lineCount - 1} aria-label={`${r.lineCount - 1} more item${r.lineCount - 1 === 1 ? '' : 's'}`} className="absolute -bottom-1 -end-1 grid h-4 min-w-4 place-items-center rounded-full bg-foreground px-1 text-[10px] font-semibold leading-none text-background ring-2 ring-card">+{r.lineCount - 1}</span> : null}
+        </span>
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-sm font-medium">{r.name}</span><DueChip r={r} /></span>
           <span className="mt-0.5 block truncate text-xs text-muted-foreground">{sub}</span>

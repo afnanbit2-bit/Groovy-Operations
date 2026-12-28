@@ -58,7 +58,7 @@ function seed(){
   d['shopify_orders/1002']=o('paid');d['shopify_line_items/1002_21']=l(1002,21,2,'paid');
   d['shopify_orders/1003']=o('paid');d['shopify_line_items/1003_31']=l(1003,31,1,'paid');
   // 1004 is ALREADY what Shopify will say → must not be written
-  d['shopify_orders/1004']=Object.assign(o('voided','2026-09-10T00:00:00Z'),{refunded_at:null});
+  d['shopify_orders/1004']=Object.assign(o('voided','2026-09-10T00:00:00Z'),{refunded_at:null,main_item:{title:'T',product_type:'',qty:1}});
   d['shopify_line_items/1004_41']=Object.assign(l(1004,41,1,'voided'),{cancelled_at:'2026-09-10T00:00:00Z',refunded_quantity:0,refunded_at:null});
   return d;
 }
@@ -234,6 +234,31 @@ module.exports=async function(){
     s.eq('the stored value is unchanged for an order that already had it',J(st.docs['shopify_orders/7002'].payment_gateway_names),J(['Cash on Delivery']));
     st.writes.length=0;st.pageNo=0;
     r=await st.fresh.lib.refreshOrders(base(st));
+    s.eq('second run over the same data: no write',st.writes.length,0);
+  }
+  s.section('Hub Today: main_item (first line item), backfilled by the refresh, idempotent, never wiped');
+  {
+    const st={docs:{},writes:[],urls:[],pageNo:0,T:0,sleeps:[],tokens:{}};
+    const mkDoc=(extra)=>Object.assign({order_number:8,created_at:'2026-09-28T00:00:00Z',total_price:300,financial_status:'pending',cancelled_at:null,refunded_at:null,synced_at:'OLD',name:'#8',tags:[],fulfillments:[],fulfil_open:false,exchange_of:'',payment_gateway_names:['Cash on Delivery']},extra||{});
+    const line=(oid,id,title,type,qty)=>({order_id:oid,line_item_id:id,product_title:title,product_type:type,quantity:qty,sku:'S',financial_status:'pending',synced_at:'OLD'});
+    st.docs={'shopify_orders/8001':mkDoc(),'shopify_orders/8002':mkDoc({main_item:{qty:2,title:'Black Hoodie',product_type:'Hoodies'}}),'shopify_orders/8003':mkDoc({main_item:{title:'Olive Cargo',product_type:'Pants',qty:1}}),'shopify_orders/8004':mkDoc(),
+      'shopify_line_items/8001_1':line(8001,1,'Navy Puffer Jacket','Outerwear',1),'shopify_line_items/8001_2':line(8001,2,'White Tee','T-Shirts',2),
+      'shopify_line_items/8002_1':line(8002,1,'Black Hoodie','Hoodies',2)};
+    st.fresh=loadFresh(st,[]);
+    const LI=(id,qty,title)=>({id,quantity:qty,price:'1.00',title,variant_id:1,sku:'S'});
+    const feed=[{name:'#8',tags:'',fulfillments:[],payment_gateway_names:['Cash on Delivery'],id:8001,financial_status:'pending',cancelled_at:null,line_items:[LI(1,1,'Navy Puffer Jacket'),LI(2,2,'White Tee')],refunds:[]},
+      {name:'#8',tags:'',fulfillments:[],payment_gateway_names:['Cash on Delivery'],id:8002,financial_status:'pending',cancelled_at:null,line_items:[LI(1,2,'Black Hoodie')],refunds:[]},                 // same as stored, stored keys in another order: no write
+      {name:'#8',tags:'',fulfillments:[],payment_gateway_names:['Cash on Delivery'],id:8003,financial_status:'pending',cancelled_at:null,line_items:[],refunds:[]},                                          // no lines in the payload: must not wipe
+      {name:'#8',tags:'',fulfillments:[],payment_gateway_names:['Cash on Delivery'],id:8004,financial_status:'pending',cancelled_at:null,refunds:[]}];                                                       // no line_items key at all: nothing added
+    global.fetch=scripted(st,[feed]);
+    await st.fresh.lib.refreshOrders(base(st));
+    s.eq('an order missing it gets the first line by position, type from the stored line doc',J(st.docs['shopify_orders/8001'].main_item),J({title:'Navy Puffer Jacket',product_type:'Outerwear',qty:1}));
+    s.eq('no payload lines: the stored main_item is not wiped',J(st.docs['shopify_orders/8003'].main_item),J({title:'Olive Cargo',product_type:'Pants',qty:1}));
+    s.ok('no line_items key: no main_item is invented',!('main_item' in st.docs['shopify_orders/8004']));
+    s.ok('an order that already had the same main_item (keys in another order) is not rewritten',!st.writes.some(p=>/shopify_orders\/8002/.test(p)));
+    s.ok('the field holds product fields only',Object.keys(st.docs['shopify_orders/8001'].main_item).sort().join()==='product_type,qty,title');
+    st.writes.length=0;st.pageNo=0;
+    await st.fresh.lib.refreshOrders(base(st));
     s.eq('second run over the same data: no write',st.writes.length,0);
   }
   console.error=ce;

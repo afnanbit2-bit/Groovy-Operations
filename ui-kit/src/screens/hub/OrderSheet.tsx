@@ -24,6 +24,10 @@ type G = { kind: Kind; tone: string; title?: string }
 
 export const garmentsOf = (r: { items: { title: string }[] }): G[] => (r.items.length ? r.items.map((i) => ({ ...(hubGarment(i.title) as { kind: Kind; tone: string }), title: i.title })) : [{ kind: 'generic', tone: 'grey' }])
 
+type Main = { kind: Kind; tone: string; title: string } | null
+/** The tile(s) on a card: lines when the document carries them (the sample), else the main item (the synced order), else the generic folded garment. */
+export const cardGarmentsOf = (r: { items: { title: string }[]; main?: Main }): G[] => (r.items.length ? garmentsOf(r) : r.main ? [r.main] : [{ kind: 'generic', tone: 'grey' }])
+
 export function Tiles({ items, size = 36, max = 3 }: { items: G[]; size?: number; max?: number }) {
   return <span className="flex shrink-0 -space-x-2">{items.slice(0, max).map((g, i) => <Garment key={i} kind={g.kind} tone={g.tone} size={size} className="ring-2 ring-card" />)}</span>
 }

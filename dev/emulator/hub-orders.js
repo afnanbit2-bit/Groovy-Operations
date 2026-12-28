@@ -42,9 +42,13 @@ async function del(col, id) { await fetch('http://' + FS_HOST + '/v1/projects/' 
 
 const HOUR = 3600000;
 /* The made-up orders. ids are the document ids; every number is made up. */
+/* main_item as the sync stores it (first line item: title, product_type, qty) + line_item_count. Mixed kinds; 48206 is an unknown product (generic tile); 48201 has 2 lines (+1 badge). */
+const MAINS = { 48201: ['Black Hoodie', 'Hoodies', 2], 48202: ['Olive Cargo Pants', 'Pants', 1], 48203: ['White Tee', 'T-Shirts', 3], 48204: ['Navy Puffer Jacket', 'Outerwear', 1], 48205: ['Grey Hoodie', 'Hoodies', 1], 48206: ['Gift Card Sleeve', '', 1],
+  48207: ['Black Cargo', 'Pants', 1], 48208: ['Grey Tee', 'T-Shirts', 1], 48209: ['Black Hoodie', 'Hoodies', 1], 48210: ['Navy Tee', 'T-Shirts', 1], 48211: ['Olive Jacket', 'Outerwear', 1], 48212: ['Navy Hoodie', 'Hoodies', 1], 48213: ['Grey Cargo', 'Pants', 1], 48214: ['White Tee', 'T-Shirts', 1], 48215: ['Black Jacket', 'Outerwear', 1] };
+const KIND_OF = { 'Hoodies': 'hoodie', 'Pants': 'cargo', 'T-Shirts': 'tee', 'Outerwear': 'jacket', '': 'generic' };
 function worldOrders(now) {
   const at = (h) => new Date(now - h * HOUR).toISOString();
-  const o = (no, h, extra) => [String(900000 + no), Object.assign({ order_number: no, name: '#' + no, created_at: at(h), cancelled_at: null, financial_status: 'pending', fulfillments: [], tags: '', payment_gateway_names: ['Cash on Delivery (COD)'] }, extra || {})];
+  const o = (no, h, extra) => [String(900000 + no), Object.assign({ main_item: { title: MAINS[no][0], product_type: MAINS[no][1], qty: 1 }, line_item_count: MAINS[no][2], order_number: no, name: '#' + no, created_at: at(h), cancelled_at: null, financial_status: 'pending', fulfillments: [], tags: '', payment_gateway_names: ['Cash on Delivery (COD)'] }, extra || {})];
   return [
     o(48201, 3), o(48202, 30), o(48203, 6, { financial_status: 'paid', payment_gateway_names: ['Shopify Payments'] }), o(48204, 8),
     o(48205, 4, { payment_gateway_names: ['Bank Alfalah'] }),                                                       // bank payment pending: the quiet line
@@ -149,6 +153,26 @@ async function run(base, vp, h, theme) {
       expect(hold.join() === expHold.join(), 'on hold ' + hold + ' expected ' + expHold);
       await showCol(A, 'courier'); expect((await colIds(A, 'courier')).join() === expCourier.join(), 'courier');
       return 'counts ' + c.join('/');
+    });
+
+    await step('every card draws the garment of its main item (hoodie, cargo, tee, jacket), the generic tile for an unknown one, and "+N" when the order has more lines', async () => {
+      const want = (k) => KIND_OF[MAINS[Number(k.replace(/\D/g, ''))][1]];
+      let seen = 0;
+      for (const col of ['wait', 'hold', 'courier']) {
+        await showCol(A, col);
+        const got = await A.page.evaluate((c) => Array.from(document.querySelectorAll('[data-testid=hub-col-' + c + '] [data-order]')).map((e) => ({ k: e.getAttribute('data-order'), g: (e.querySelector('[data-garment]') || {}).dataset ? e.querySelector('[data-garment]').dataset.garment : null, more: (e.querySelector('[data-more]') || {}).dataset ? e.querySelector('[data-more]').dataset.more : null, svgs: e.querySelectorAll('button svg').length })), col);
+        for (const r of got) { expect(r.g === want(r.k), 'card ' + r.k + ' draws ' + r.g + ' expected ' + want(r.k)); expect(r.svgs >= 2, 'card ' + r.k + ' has no tile art'); seen++; }
+        const mc = got.filter((r) => r.more); for (const r of mc) expect(MAINS[Number(r.k.replace(/\D/g, ''))][2] - 1 === Number(r.more), 'badge on ' + r.k + ': ' + r.more);
+      }
+      await showCol(A, 'wait');
+      const kinds = await A.page.evaluate(() => Array.from(new Set(Array.from(document.querySelectorAll('[data-order] [data-garment]')).map((e) => e.dataset.garment))).sort().join());
+      expect(['cargo', 'generic', 'hoodie', 'jacket', 'tee'].every((k) => kinds.indexOf(k) > -1), 'kinds on screen: ' + kinds);
+      const b = await A.page.evaluate(() => { const e = document.querySelector('[data-order="48201"] [data-more]'); return e ? e.textContent : null; });
+      expect(b === '+1', 'the two-line order shows +1: ' + b);
+      const bad = await A.page.evaluate(() => /\u2014/.test(document.querySelector('[data-hub-shell]').innerText));
+      expect(!bad, 'em dash on the board');
+      if (lightOnly && big === '1280') await shot(A, 'cards-garments-1280');
+      return seen + ' cards, kinds ' + kinds;
     });
 
     await step('headline, one refresh note, freshness stamps, no old-tool line, no blame words, calm', async () => {

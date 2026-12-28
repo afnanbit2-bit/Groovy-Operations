@@ -339,7 +339,7 @@ const handler = async function (rawEvent) {
               currency: order.currency,
               total_price: parseFloat(order.total_price) || 0,
               ...status.orderStatusFields(order),
-              ...fulfil.orderFulfilFields(order),   // Support order lookup (Dec 2026): additive name, tags, exchange_of, courier fulfilments
+              ...fulfil.orderFulfilFields(order, undefined, { itemOf: (li) => { const pr = productMap.get(String(li.variant_id)); return pr ? { title: pr.product_title, product_type: pr.product_type } : null; } }),   // Support order lookup (Dec 2026): additive name, tags, exchange_of, courier fulfilments
               fulfillment_status: order.fulfillment_status || null,
               // Codes used on the order, upper-cased — read by the Marketing
               // redemption rollup (marketing-code-rollup.js) with an

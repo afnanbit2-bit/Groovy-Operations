@@ -60,7 +60,9 @@ module.exports = async function () {
   // ---- the world: 800 open orders among about 5,000 ----
   const world = { shop: new Map(), px: new Map(), holds: new Map() };
   let seq = 0;
-  const addOrder = (created, extra) => { const n = 40000 + (++seq); const id = String(900000 + n); world.shop.set(id, Object.assign({ order_number: n, name: '#' + n, created_at: iso(created), financial_status: 'pending', cancelled_at: null, tags: [], exchange_of: '', fulfillments: [], fulfil_open: false, payment_gateway_names: ['Cash on Delivery (COD)'] }, extra || {})); return { id, n }; };
+  // main_item as the sync stores it (made-up products; some titles longer than 40 characters on purpose; line_item_count is the sync's own field)
+  const MAINS = [['Oversized Heavyweight Hoodie | Washed Black / L', 'Hoodies'], ['Relaxed Utility Cargo Pants | Olive / 32', 'Pants'], ['Boxy Graphic Tee | White / M', 'T-Shirts'], ['Quilted Bomber Jacket | Navy / XL', 'Outerwear'], ['Gift Card Sleeve', '']];
+  const addOrder = (created, extra) => { const n = 40000 + (++seq); const id = String(900000 + n); const mm = MAINS[seq % MAINS.length]; world.shop.set(id, Object.assign({ main_item: { title: mm[0], product_type: mm[1], qty: 1 + (seq % 3 === 0 ? 1 : 0) }, line_item_count: 1 + (seq % 4 === 0 ? 1 : 0) + (seq % 10 === 0 ? 1 : 0), order_number: n, name: '#' + n, created_at: iso(created), financial_status: 'pending', cancelled_at: null, tags: [], exchange_of: '', fulfillments: [], fulfil_open: false, payment_gateway_names: ['Cash on Delivery (COD)'] }, extra || {})); return { id, n }; };
   const addPx = (n, status, cat, extra) => { const id = 'TRK' + n + (extra && extra.suffix || ''); world.px.set(id, Object.assign({ orderRefNumber: '#' + n, status, statusCategory: cat, transactionDate: iso(NOW - 2 * DAY).slice(0, 19), trackingNumber: id }, extra || {})); };
   const rnd = (() => { let x = 7; return () => { x = (x * 1103515245 + 12345) & 0x7fffffff; return x / 0x7fffffff; }; })();
   const recent = () => NOW - Math.floor(rnd() * 10 * DAY) - HOUR;
@@ -97,23 +99,42 @@ module.exports = async function () {
   s.eq('no trimming at this size', r1.trimmed, 0);
   console.log('    [numbers] first build reads=' + r1.reads + ' bytes=' + bytes + ' perOrder=' + Math.round(bytes / 800) + ' parcels=' + doc1.postex.length + ' holds=' + Object.keys(doc1.holds).length);
 
+  s.section('2b main_item in the summary: compact, kind code + trimmed title, the garment survives the round trip');
+  { const rows = doc1.orders.slice(0, 5);
+    s.ok('every order row carries main_item {k,t} only (one-byte kind code, title at most 40)', doc1.orders.every((o) => o.d.main_item && Object.keys(o.d.main_item).sort().join() === 'k,t' && /^[hcjtg]$/.test(o.d.main_item.k) && o.d.main_item.t.length <= 40));
+    s.ok('line_item_count is kept only when more than 1', doc1.orders.every((o) => o.d.line_item_count === undefined || (o.d.line_item_count > 1 && o.d.line_item_count < 100)) && doc1.orders.some((o) => o.d.line_item_count > 1));
+    s.eq('the long hoodie title is cut to 40 and keeps its kind code', J(doc1.orders.filter((o) => o.d.main_item.k === 'h').slice(0, 1).map((o) => [o.d.main_item.k, o.d.main_item.t])), J([['h', 'Oversized Heavyweight Hoodie | Washed Bl']]));
+    const back = O.hubBoard(O.hubSummaryToData(doc1, {}, NOW));
+    const kinds = {}; back.rows.forEach((r) => { const k = r.main ? r.main.kind : 'none'; kinds[k] = (kinds[k] || 0) + 1; });
+    s.ok('read back through hubBoard every row has a garment kind and all five kinds appear: ' + J(kinds), !kinds.none && ['hoodie', 'cargo', 'tee', 'jacket', 'generic'].every((k) => kinds[k] > 0));
+    const full = O.hubBoard({ orders: Array.from(world.shop, ([id, d]) => ({ id, d })), postex: Array.from(world.px, ([id, x]) => ({ id, x })), holds: Object.fromEntries(world.holds), holidays: ['2026-12-31'], stamps: {}, now: NOW });
+    const kf = new Map(full.rows.map((r) => [r.key, r.main && r.main.kind + '|' + r.lineCount])); const bad = back.rows.filter((r) => kf.get(r.key) !== r.main.kind + '|' + r.lineCount);
+    s.eq('the kind and the line count read from the summary equal the ones read from the full documents', bad.length, 0);
+    const per = (b) => Math.round(b / 800);
+    const stripped = JSON.parse(J(doc1)); stripped.orders.forEach((o) => { delete o.d.main_item; delete o.d.line_item_count; });
+    const delta = O.hubBytes(doc1) - O.hubBytes(stripped);
+    s.ok('main_item adds about ' + Math.round(delta / 800) + ' B per order (' + delta + ' B at 800 orders), total ' + O.hubBytes(doc1) + ' B', delta / 800 < 90);
+    console.log('    [numbers] main_item adds ' + delta + ' B at 800 orders (' + (delta / 800).toFixed(1) + ' B per order); total ' + O.hubBytes(doc1) + ' B = ' + (O.hubBytes(doc1) / 800).toFixed(1) + ' B per order; without main_item ' + O.hubBytes(stripped)); }
+
   s.section('3 the summary read back through hubBoard = the full windows through hubBoard');
   { const full = { orders: Array.from(world.shop, ([id, d]) => ({ id, d })), postex: Array.from(world.px, ([id, x]) => ({ id, x })), holds: Object.fromEntries(world.holds), holidays: ['2026-12-31'], now: NOW, stamps: { orderSyncMs: NOW - 2 * HOUR, postexMs: NOW - 3 * HOUR } };
     const a = O.hubBoard(full);
     const data = O.hubSummaryToData(doc1, {}, NOW);
     const b = O.hubBoard(data);
+    a.rows.forEach((r) => { if (r.main) r.main.title = r.main.title.slice(0, 40); });   // the one intended difference: the summary keeps the title cut to 40 (kind, tone and line count are equal)
     s.eq('the same rows, field for field (' + a.rows.length + ' rows)', J(b.rows), J(a.rows));
     for (const v of ['all', 'sami', 'umair']) { const x = O.hubToday(a, v), y = O.hubToday(b, v); s.eq('view ' + v + ': headline and column counts agree', J([x.h1, x.h2, x.cols.map((c) => c.count), x.bank.n]), J([y.h1, y.h2, y.cols.map((c) => c.count), y.bank.n])); }
     s.ok('Bridge parcels keep their courier name and stage', b.rows.filter((r) => r.courier === 'Bridge' && r.ship === 'In transit').length === 150);
     s.eq('the summary says the holds it knows', Object.keys(doc1.holds).length, 60);
     // later time: the due day moves with the READER's clock, not the writer's
     const later = O.hubBoard(O.hubSummaryToData(doc1, {}, NOW + 2 * DAY)), laterFull = O.hubBoard(Object.assign({}, full, { now: NOW + 2 * DAY }));
+    laterFull.rows.forEach((r) => { if (r.main) r.main.title = r.main.title.slice(0, 40); });
     s.eq('two days later the reader computes the same rows as the full windows would', J(later.rows), J(laterFull.rows)); }
 
   s.section('4 no customer data in the document');
   { const keys = new Set(); const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') Object.keys(v).forEach((k) => { if (!/^\d+$/.test(k)) keys.add(k); walk(v[k]); }); };
     const top = Object.assign({}, doc1, { orders: doc1.orders, postex: doc1.postex, holds: {} }); walk(top);
-    const allowed = new Set('version generatedAt orders postex holds holidays stamps counts id d x order_number name created_at financial_status payment_gateway_names fulfillments confirmed status shipment_status tracking_company tracking_number tracking_url events orderRefNumber statusCategory trackingNumber transactionDate orderPickupDate orderSyncMs postexMs open trimmed'.split(' '));
+    const allowed = new Set('version generatedAt orders postex holds holidays stamps counts id d x order_number name created_at financial_status payment_gateway_names main_item k t line_item_count fulfillments confirmed status shipment_status tracking_company tracking_number tracking_url events orderRefNumber statusCategory trackingNumber transactionDate orderPickupDate orderSyncMs postexMs open trimmed'.split(' '));
     const extra = Array.from(keys).filter((k) => !allowed.has(k));
     s.eq('every field name is on the allowed list (no name, phone, address, email, note, tags, urls)', J(extra), '[]');
     s.ok('no tracking URL address is stored, only a marker', !/https?:/.test(J(doc1))); }

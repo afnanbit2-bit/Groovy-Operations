@@ -141,7 +141,7 @@ const handler = async function () {
               total_price: parseFloat(order.total_price) || 0,
               ...status.orderStatusFields(order),
               // Support order lookup (Dec 2026): name, tags, exchange_of, courier fulfilments. Additive; never customer details.
-              ...fulfil.orderFulfilFields(order),
+              ...fulfil.orderFulfilFields(order, undefined, { itemOf: (li) => { const pr = productMap.get(String(li.variant_id)); return pr ? { title: pr.product_title, product_type: pr.product_type } : null; } }),   // Hub Today: main_item from the product map
               fulfillment_status: order.fulfillment_status || null,
               // Codes used on the order, upper-cased — read by the Marketing
               // redemption rollup (marketing-code-rollup.js) with an

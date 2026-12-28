@@ -148,7 +148,7 @@ async function refreshOrders(opts) {
           // Support order lookup (Dec 2026): name, tags, exchange_of and the courier fulfilments, additive and diffed with the
           // empty-is-missing rule so an order with nothing to say is never rewritten.
           const prevData = oSnapById.get(String(o.id)).data();
-          const fd = fulfil.diffFulfil(prevData, fulfil.orderFulfilFields(o, prevData && prevData.fulfillments));
+          const fd = fulfil.diffFulfil(prevData, fulfil.orderFulfilFields(o, prevData && prevData.fulfillments, { itemOf: (li) => { const ls = lSnapById.get(`${o.id}_${li.id}`); const ld = ls && ls.exists ? ls.data() : null; return ld ? { title: ld.product_title, product_type: ld.product_type } : null; } }));   // main_item: from the stored line doc when there is one
           if (Object.keys(fd).length) {
             writer.update(db.collection("shopify_orders").doc(String(o.id)), Object.assign(fd, { fulfil_synced_at: TS }));
             c.fulfil_changed = (c.fulfil_changed || 0) + 1;
