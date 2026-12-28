@@ -1,9 +1,9 @@
 ---
 owner: Afnan (and his Claude sessions)
 updated: 2026-12-28
-now: New PO second version (released 28 Dec); Cutting with vendor gate passes, and PO Registry as a tracking hub (on branches, not live)
+now: New PO second version and PO Registry (released 28 Dec); Cutting with vendor gate passes (on a branch, ready for release, not live)
 next: Vendors and Stitching, then QC, garment dye and the warehouse
-blocked: Afnan's yes for the joined release; a few answers listed under Open
+blocked: Afnan's yes for the Cutting release; a few answers listed under Open
 ---
 
 # Afnan: plan
@@ -14,12 +14,12 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - **Product Library (Built, live).** One-screen product page, one small group of details at a time, plus a way to fill one detail for many products in a row.
 - **Suggested POs and New PO, first version (Built, live).**
 - **New PO, second version (Built, live; released 28 Dec on Afnan's yes).** Suggestions and New PO on one screen, quantities that follow the cutting ratio, any product accepted, missing details saved to the library.
-- **Cutting and vendor gate passes (Built on a branch, not live).** Part of one joined release with New PO and PO Registry. Being corrected after a test with 50 sample POs.
-- **PO Registry as a tracking hub (Built on a branch, being redesigned, not live).** Draft pull request 239. The new design has three full-width screens: what is stuck, one place, one PO.
+- **Cutting and vendor gate passes (Built on a branch, not live).** Its own release, after New PO and PO Registry. Corrected after a test with 50 sample POs; main of 28 Dec is merged in.
+- **PO Registry as a tracking hub (Built, live; released 28 Dec, pull request 239).** Three full-width screens: what is stuck, one place, one PO.
 - **New stock sync (Built, runs beside the old one).** No team screen uses it yet. It is being compared with the shop until 2 January.
 
 ## Next
-- Finish and release Cutting, vendor gate passes and PO Registry, after Afnan's yes.
+- Release Cutting and vendor gate passes, after Afnan's yes.
 - Vendors tab and a Stitching screen.
 - QC, garment dye, B-stock and warehouse logic.
 
@@ -60,14 +60,14 @@ None at the moment.
 - The order of outside jobs when a PO has more than one, and who makes the second gate pass.
 - When a PO counts as stuck or "at QC".
 - How bundles going out and coming back are counted: Afnan wants this worked out better (28 Dec).
-- Studio colours or slate on the final screens: to be agreed by Afnan and Ammar.
+- Studio colours or slate on the final screens: Ammar's plan and `plans/design.md` say Studio is decided by both owners from now on. Cutting on the branch is still in slate; changing it is not planned in this release.
 - Who publishes database rules: not settled between the owners.
 - Who enters stitching's counts.
 
 ## Claims (28 Dec 2026)
 - `index.html` and `sw.js`: New PO second version, branch `claude/project-thread-gv9usw`. Released 28 Dec; this claim is finished.
-- `index.html` and `sw.js`: joined release of Cutting, vendor gate passes and PO Registry, branches `claude/project-thread-tx6ecx` and `claude/project-thread-bx5iv3`. Planned, not yet merged.
-- Also changed on the joined branch, and on `claude/kit-foundations-k7q2` too: `js/auth.js`, `js/fabric.js`, `js/ph-mod-classic.js`, `js/pos.js`.
+- `index.html` and `sw.js`: release of Cutting and vendor gate passes, branch `claude/project-thread-tx6ecx`, only at the moment of its merge. Not yet merged.
+- Also changed on that branch, and on `claude/kit-foundations-k7q2` too: `js/auth.js`, `js/fabric.js`, `js/ph-mod-classic.js`, `js/pos.js`.
 - No claim on `netlify.toml`, `CLAUDE.md`, `.github/workflows/*`, `firestore.rules` or `package.json`.
 
 ## Asks and answers

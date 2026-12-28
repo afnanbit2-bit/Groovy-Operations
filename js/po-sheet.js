@@ -32,14 +32,15 @@ function povPapers(po,passes,kinds){
 
 /* ── on the page ── */
 let _pov={key:'',svg:''};   // the drawing of the open sheet: first without its pictures, then with them
-function _povKey(po){return[po.id,po.sheetVersion,po.editedAt,(po.addNotes||[]).length,poeStageOf(po)].join('|');}
+const _povMark=po=>{const m=phMarkOf(po.id);return{mark:m&&m.marks||null,markOk:phMarksState().ok};};   // as Production Ops read them
+function _povKey(po){const k=_povMark(po),n=poPrintMarkNow(po,k.mark,k.markOk);return[po.id,po.sheetVersion,po.editedAt,(po.addNotes||[]).length,poeStageOf(po),n.priority,n.said].join('|');}
 async function _povDraw(po){
   const key=_povKey(po),put=()=>{const b=document.getElementById('pov-paper');if(b&&b.getAttribute('data-key')===key)b.innerHTML=_pov.svg;};   // the engine's own markup, every stored text escaped in it
   if(_pov.key===key){put();return;}
   _pov={key,svg:''};
   for(const photos of[false,true]){
     try{
-      const r=await window.printDocument({type:'po-draft',deliver:'svg',photos,data:ponSheet(po,{now:Date.now(),by:session.name,bars:_bscBars(po.id),state:ponDraft(po)?'DRAFT':'CUTTING'})});
+      const r=await window.printDocument({type:'po-draft',deliver:'svg',photos,data:ponSheet(po,{now:Date.now(),by:session.name,bars:_bscBars(po.id),state:ponDraft(po)?'DRAFT':'CUTTING',..._povMark(po)})});
       if(_pov.key!==key)return;
       _pov.svg=r.svg;put();
     }catch(e){

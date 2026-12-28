@@ -39,6 +39,13 @@ module.exports=async function(){
     s.ok('one file: the PO, then each pass',ok===true&&['PO-7','GP-1','GP-2'].map(x=>all.findIndex(t=>t.includes(x))).every((x,i,l)=>x>=0&&(!i||x>l[i-1])),J(all));
     s.ok('each paper counts its own pages',J(all.filter(t=>/^Page /.test(t)))===J(['Page 1 of 2','Page 2 of 2','Page 1 of 1','Page 1 of 1']),J(all.filter(t=>/^Page /.test(t))));
   }
+  s.section('the sheet on the screen follows the marks');
+  {
+    const b=harness.loadApp({files:['js/po-print.js','js/po-sheet.js'],currentPage:'x'});b.run("poeStageOf=()=>'draft';__m=null;phMarkOf=()=>__m&&{marks:__m};phMarksState=()=>({ok:true});");
+    const key=m=>{b.run('__m='+J(m));return b.run("_povKey({id:'PO-7',priority:'high'})");},k=key(null);
+    s.ok('a mark or a hold set later draws it again, the same marks do not',key({})===k&&key({priority:'high'})===k&&key({priority:'urgent'})!==k&&key({hold:{reason:'x'}})!==k,k);
+    s.eq('it gives the marks to the sheet',J(b.run("(__m={priority:'urgent'},_povMark({id:'PO-7'}))")),J({mark:{priority:'urgent'},markOk:true}));
+  }
   s.section('"Print all" gives the one-page final PO');
   {
     const src=fs.readFileSync(path.join(ROOT,'js/po-sheet.js'),'utf8'),b=harness.loadApp({files:['js/po-sheet.js'],currentPage:'x'}),got=[];

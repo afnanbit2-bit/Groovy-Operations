@@ -111,8 +111,6 @@ function _porStageOwn(po){
 function porStageOf(po){return typeof phStageOf==='function'?phStageOf(po):_porStageOwn(po);}
 /* A PO of the New PO form says "Garment dye" where older POs say "Washing". Words only: the stage key stays 'washing'. */
 function porDye(po,t){return po&&po.flow===2&&po.sheetVersion>0?String(t).replace('Washing','Garment dye'):t;}
-/* The word for the washing stage of a group of POs: "Garment dye" when all of them are of the New PO form, both when mixed. */
-function porWashWord(pos){const n=(pos||[]).filter(p=>porDye(p,'Washing')!=='Washing').length;return !n?'Washing':n===pos.length?'Garment dye':'Washing, garment dye';}
 function porStageLabel(st,po){return porDye(po,POR_STAGE_LABELS[st]||POR_STAGE_LABELS.unknown);}
 function _porSum(map){
   if(!_porObj(map))return null;

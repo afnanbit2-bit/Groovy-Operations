@@ -4680,7 +4680,7 @@ function renderDashboard(){
     ]:[stageCard('Embellishment QC', poByStage('printing').length, '#854F0B', 0, false)]),
     stageCard('Bundling',     poByStage('bundling').length,  '#534AB7', 0, false),
     stageCard('Stitching',    poByStage('stitching').length, '#0F6E56', 0, false),
-    stageCard(porWashWord(poByStage('washing')),poByStage('washing').length,   '#72243E', 0, false),
+    stageCard('Washing',      poByStage('washing').length,   '#72243E', 0, false),
     stageCard('Final QC',     poByStage('qc').length,        '#3B6D11', 0, false),
   ].join('');
 

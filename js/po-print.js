@@ -69,9 +69,7 @@ function poPrintFinal(po, bundles, passes, known, o) {
   const list = bl.map(function (b, i) { return { no: b.no != null ? b.no : 'No number', size: b.size || 'No size', units: b.units == null || b.units === '' ? null : n(b.units), i: i }; })
     .sort(function (a, b) { return at(a.size) - at(b.size) || (a.size < b.size ? -1 : a.size > b.size ? 1 : 0) || (Number(a.no) || 0) - (Number(b.no) || 0) || a.i - b.i; }).map(function (b) { return { no: b.no, size: b.size, units: b.units }; });
   const uncounted = list.filter(function (b) { return b.units === null; }).length;
-  // the priority now: the one of the PO or the mark set on it later, whichever is more urgent (the same rule as the Cutting list, phkLists)
-  const mark = o.mark || {}, prio = ['urgent', 'high'].find(function (p) { return po.priority === p || mark.priority === p; }) || 'normal';
-  const said = mark.hold ? 'On hold: ' + (mark.hold.reason || 'no reason written') : o.markOk ? '' : 'The marks of the managers did not load: see in the app if the priority changed or the PO is on hold.';
+  const now = poPrintMarkNow(po, o.mark, !!o.markOk), said = now.said;
   // the fabric that was used
   const rolls = (Array.isArray(ce.rolls) ? ce.rolls : []).filter(function (r) { return r && r.rollCode; }), use = function (r) { return n(r.useWeight != null && r.useWeight !== '' ? r.useWeight : r.weight); };
   const units = rolls.map(function (r) { return r.unit; }).filter(function (u, i, a) { return u && a.indexOf(u) === i; }), unit = ce.unit || (units.length === 1 ? units[0] : '');
@@ -94,7 +92,7 @@ function poPrintFinal(po, bundles, passes, known, o) {
   }));
   const dye = !!(po.work && po.work.dye), pkt = function (ms) { return day(_poPktDay(ms)); }, cutDay = day(po.cutDate) || (Date.parse(po.cutAt) ? pkt(Date.parse(po.cutAt)) : '');
   return {
-    id: po.id, documentNumber: po.id, barcode: o.bars || null, priority: prio, hold: !!mark.hold, sample: po.poType === 'sample', state: 'FINAL', name: po.name, code: po.code,
+    id: po.id, documentNumber: po.id, barcode: o.bars || null, priority: now.priority, hold: now.hold, sample: po.poType === 'sample', state: 'FINAL', name: po.name, code: po.code,
     facts: [['Code', po.code], ['Fabric', po.fabric], [dye ? 'Colour before dyeing' : 'Fabric colour', po.colour]].concat(po.finishedColour ? [['Finished colour', po.finishedColour]] : [], _ponTwo(po) ? [['Second fabric', _ponTwo(po)]] : [],
       [['Cut by', po.cutMaster || ce.master], ['Cut on', cutDay]], day(po.dueDate) ? [['Due', day(po.dueDate)]] : []),
     sizes: sizes, ordered: ordered, cut: total, diff: diff ? pcs(Math.abs(diff)) + (diff < 0 ? ' less' : ' more') + ' than planned' : '',
@@ -178,6 +176,15 @@ async function poPrintRecord(po, stage) {
   finally { if (typeof window._gvSilentSaveStop === 'function') window._gvSilentSaveStop(); }
 }
 
+/* What a paper says of the managers' marks, on the cutting sheet and the final one: {priority, hold, said}. The priority is the one of the PO or the mark set on it later,
+   whichever is more urgent (the same rule as the Cutting list, phkLists). ok: the marks were read; false says so on the paper. */
+function poPrintMarkNow(po, mark, ok) {
+  const m = mark || {};
+  return {
+    priority: ['urgent', 'high'].find(function (p) { return po.priority === p || m.priority === p; }) || 'normal', hold: !!m.hold,
+    said: m.hold ? 'On hold: ' + (m.hold.reason || 'no reason written') : ok ? '' : 'The marks of the managers did not load: see in the app if the priority changed or the PO is on hold.'
+  };
+}
 /* The managers' marks of the PO as they are now: one read; without an answer what this page read before. {ok, mark}. Never rejects. */
 async function poPrintReadMark(po) {
   try {

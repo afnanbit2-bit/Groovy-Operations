@@ -9,13 +9,13 @@ function ponSheetWork(po,jobs){
   if(!jobs.length)return[['Extra work',_ponWorkText([],po.work).join(', ')||'None']];
   return[...l.map((t,i)=>[i?'Then':'Extra work',t]),...dye?[['After stitching','Garment dye']]:[],...late.map(j=>['After the dye',say(j)])];
 }
-/* What one PO sheet prints. Pure: every value comes from the PO. o: {now, by, bars, state} */
+/* What one PO sheet prints. Pure: every value comes from the PO. o: {now, by, bars, state, mark, markOk}; mark: the managers' marks, markOk false: they were not read (poPrintMarkNow, js/po-print.js) */
 function ponSheet(po,o){
-  const on=PON_SZ.filter(z=>_ponNum(po.sizes&&po.sizes[z])),jobs=po.jobs||[],day=s=>/^\d{4}-\d\d-\d\d$/.test(s||'')?s.split('-').reverse().join('/'):'',c=po.sizeChart,dye=!!(po.work&&po.work.dye),r=String(po.ratio||'').split(':'),short=ms=>_poPktDay(ms).split('-').reverse().slice(0,2).join('/');
+  const on=PON_SZ.filter(z=>_ponNum(po.sizes&&po.sizes[z])),jobs=po.jobs||[],day=s=>/^\d{4}-\d\d-\d\d$/.test(s||'')?s.split('-').reverse().join('/'):'',c=po.sizeChart,dye=!!(po.work&&po.work.dye),r=String(po.ratio||'').split(':'),short=ms=>_poPktDay(ms).split('-').reverse().slice(0,2).join('/'),mk=poPrintMarkNow(po,o.mark,o.markOk!==false);
   const more=(po.addNotes||[]).map(n=>`Added ${short(n.at)} by ${n.byName}: ${n.text}`);
-  return{id:po.id,documentNumber:po.id,barcode:o.bars||null,priority:po.priority||'normal',sample:po.poType==='sample',state:o.state,name:po.name,code:po.code,fabric:po.fabric,colour:po.colour,colourName:dye&&po.finishedColour?'Colour before dyeing':'Colour',finished:dye?po.finishedColour||'':'',second:_ponTwo(po),roll:po.poType==='sample'?po.sampleRoll||'':'',
+  return{id:po.id,documentNumber:po.id,barcode:o.bars||null,priority:mk.priority,hold:mk.hold,sample:po.poType==='sample',state:o.state,name:po.name,code:po.code,fabric:po.fabric,colour:po.colour,colourName:dye&&po.finishedColour?'Colour before dyeing':'Colour',finished:dye?po.finishedColour||'':'',second:_ponTwo(po),roll:po.poType==='sample'?po.sampleRoll||'':'',
     work:ponSheetWork(po,jobs),due:day(po.dueDate),sizes:on.map(z=>[z,_ponNum(po.sizes[z])]),ratio:po.layers>0&&r.length===PON_SZ.length?on.map(z=>r[PON_SZ.indexOf(z)]):null,layers:po.layers||0,total:_ponNum(po.qty),chart:c?(c.rows||[]).map(r=>[r.m,on.map(z=>r.v&&r.v[z]||'')]):[],chartImg:c&&!(c.rows||[]).length?_plibImg(c.img,1000):'',
-    notes:[po.notes||'',...more].filter(Boolean).join('\n'),version:po.sheetVersion||1,changed:po.sheetVersion>1?po.sheetChange||'':'',printed:day(_poPktDay(o.now)),by:o.by||'',productImage:_plibImg(po.imgFront,700),backImage:_plibImg(po.imgBack,700)};
+    notes:[mk.said,po.notes||'',...more].filter(Boolean).join('\n'),version:po.sheetVersion||1,changed:po.sheetVersion>1?po.sheetChange||'':'',printed:day(_poPktDay(o.now)),by:o.by||'',productImage:_plibImg(po.imgFront,700),backImage:_plibImg(po.imgBack,700)};
 }
 
 /* ── writing ── */
@@ -947,7 +947,8 @@ async function ponPrint(key){
   if(at==='live')return no(`${po.id} is live already, so this sheet is not used any more. Print the PO from its own page.`);
   if(at==='cancelled')return no(`${po.id} is cancelled.`);
   if(!ponOwns(po)||!['draft','in_progress'].includes(at))return no('This sheet is only for a PO that is not cut yet.');
-  try{if(await window.printDocument({type:'po-draft',filename:po.id+'-v'+po.sheetVersion+'.pdf',data:ponSheet(po,{now:Date.now(),by:session.name,bars:_bscBars(po.id),state:ponDraft(po)?'DRAFT':'CUTTING'})})===false)return false;}   // no PDF was made, and the print engine said why: not a print
+  const mk=await poPrintReadMark(po);
+  try{if(await window.printDocument({type:'po-draft',filename:po.id+'-v'+po.sheetVersion+'.pdf',data:ponSheet(po,{now:Date.now(),by:session.name,bars:_bscBars(po.id),state:ponDraft(po)?'DRAFT':'CUTTING',mark:mk.mark,markOk:mk.ok})})===false)return false;}   // no PDF was made, and the print engine said why: not a print
   catch(e){showToast('The sheet could not be made. '+(e&&e.message||''),true);return false;}
   const bad=await poPrintRecord(Object.assign(po,{fbKey:po.fbKey||po.id}),'draft');
   if(bad)showToast('The sheet was made, but the print could not be noted: '+bad,true);

@@ -21,7 +21,7 @@ function boot(o){
   const api=Object.assign({},f.api,{
     runTransaction:async(d,fn)=>{let r;await f.api.runTransaction(d,async tx=>{r=await fn(tx);});if(box.lose){box.lose--;throw Object.assign(new Error('the client is offline'),{code:'unavailable'});}return r;},
     setDoc:async(r,d,x)=>{if(box.badSet&&box.badSet.test(r.path))throw new Error('refused');return f.api.setDoc(r,d,x);}});
-  const a=loadApp({files:['js/ph-core.js','js/por-core.js','js/po-flow.js','js/ph-write.js','js/pos.js','js/trims.js','js/store.js','js/product-library.js','js/product-library-edit.js','js/product-library-new.js','js/product-library-fill.js','js/po-flow-create.js','js/stock-calc.js','js/stock-plan-data.js','js/po-work-core.js','js/po-new.js','js/po-suggest.js'],session:o.session||AFNAN,currentPage:'x',
+  const a=loadApp({files:['js/ph-core.js','js/por-core.js','js/po-flow.js','js/ph-write.js','js/pos.js','js/trims.js','js/store.js','js/product-library.js','js/product-library-edit.js','js/product-library-new.js','js/product-library-fill.js','js/po-print.js','js/po-flow-create.js','js/stock-calc.js','js/stock-plan-data.js','js/po-work-core.js','js/po-new.js','js/po-suggest.js'],session:o.session||AFNAN,currentPage:'x',
     globals:Object.assign(api,{allPOs:[],allPasses:[],allItems:[{code:'L1',name:'Main label',balance:1000}],allPoIssueRequests:[],console:{log(){},error(){},warn(){},info(){}},printingDataLoaded:true,allRecipes:[],_lookupRate:()=>null,showToast:t=>toasts.push(t),navigator:o.nolocks?{onLine:true}:{onLine:true,locks:locksOf(ls,toasts)},sessionStorage:{getItem:k=>k in ss?ss[k]:null,setItem(k,v){ss[k]=String(v);},removeItem(k){delete ss[k];}},
      
       localStorage:{get length(){return Object.keys(ls).length;},key:i=>Object.keys(ls)[i],getItem:k=>k in ls?ls[k]:null,setItem(k,v){if(box.full)throw new Error('full');ls[k]=String(v);},removeItem(k){delete ls[k];}}})});
@@ -307,6 +307,10 @@ module.exports=async function(){
    b.f.st.cacheOnly=true;let bad='';try{await b.run('_ponPosNow()');}catch(e){bad=e.message;}ok(bad,'only the copy of this device answered: that is a failure');}
   {const b=await saved();b.run('_posLoadAt=1;_posLoadFailed=[]');const say=async()=>{b.toasts.length=0;return[await b.run('ponPrint("PO-121")'),b.toasts.join()];};
    b.run('_bscBars=()=>null;__prints=[];poPrintRecord=async p=>{__prints.push(p.sheetVersion);};window.printDocument=async o=>{__prints.push(o.data.version);return true;};allPOs[0]&&(allPOs[0].sheetVersion=1)');Object.assign(b.po(),{sheetVersion:7});let r=await say();eq([r[0],b.run('__prints')],[true,[7,7]],'the version on the server is printed, not the one in memory');
+   {b.run('window.printDocument=async o=>{__d=o.data;return true;};phMarkOf=()=>null;phMarksState=()=>({ok:false});');const pr=async()=>{await say();return b.run('[__d.priority,__d.hold,__d.notes.split("\\n")[0]]');};
+    b.f.put('po_marks/PO-121',{marks:{priority:'urgent',hold:{reason:'waiting for trims'}}});eq(await pr(),['urgent',true,'On hold: waiting for trims'],'marked Urgent and on hold after it was made: the sheet says both');
+    b.f.put('po_marks/PO-121',{marks:{}});eq((await pr()).slice(0,2),['normal',false],'taken off again: as it was made');
+    b.run('poPrintReadMark=async()=>({ok:false,mark:null})');ok(/^The marks of the managers did not load/.test((await pr())[2]),'marks that were not read are said');}
    b.run('__prints=[];window.printDocument=async()=>false');r=await say();eq([r[0],b.run('__prints')],[false,[]],'no PDF was made: not noted as a print');
    b.f.st.offline=true;r=await say();ok(r[0]===false&&/No connection.*nothing was printed/.test(r[1]),'no connection: not printed from memory',J(r));b.f.st.offline=false;
    Object.assign(b.po(),{currentStage:'stitching',poStatus:'in_production',cutAt:5,releasedAt:5});r=await say();ok(r[0]===false&&/live already/.test(r[1]),'it went live meanwhile: said',J(r));

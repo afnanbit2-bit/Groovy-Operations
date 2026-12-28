@@ -1419,7 +1419,7 @@
 - 27 Dec: full run 40566 pass. PR 238 (oversell) is in main and merged here.
 - Not checked: live data, a real upload to Cloudinary, a real phone, a paper print.
 
-## PO Registry as a tracking hub (27 Dec 2026, branch claude/project-thread-bx5iv3, joined into tx6ecx at v561, again at v563 (d040223d); main 20f3b7a9 (New PO, live) is in from v564; PR 239 not merged. CI compares with the last push: bump on every push that changes a served file)
+## PO Registry as a tracking hub (27 Dec 2026, branch claude/project-thread-bx5iv3, sw v562; the three screens of 28 Dec are NOT pushed, PR 239 not merged. CI compares with the last push: bump on every push that changes a served file)
 ### Goal
 - See in 5 seconds: how many POs are in the chain, in which mile, how many are stuck; find any PO by a part of its name.
 ### Decisions
@@ -1459,11 +1459,15 @@
 ### Done
 - 28 Dec: can go live alone on main 62bf092f. No name, field or page of tx6ecx or gv9usw is needed; `moves`, undo, marks, notes and history pass the LIVE rules (md5 86e04865) for the three. Limits: vendor passes made by hand carry no `poId`, so printing, embroidery, sublimation and stitching show only when a person says so.
 - 28 Dec: packing (faizan) was locked in on the "not on your account" page: it now has the menu button.
+- 28 Dec: origin/main 20f3b7a9 (New PO live, v547) merged in, sw v570, one own `?v=20261228reg1...` tag on each file the merge changed (three suites want a distinct tag per file). js/pos.js: one `_poCutDone` (ours, without `po.flow===2`), one guard in `cancelPO` (after "completed"), `ponLeave()` and the scroll to the top both in `openPODetail`.
+- 28 Dec (v575): js/po-track.js `potTell`: the key of a waiting word begins with the PO id. Before, two words kept in the same millisecond with the same 4 random letters (1 in 28,561) shared a key, and dropping one dropped both. No test leaks a stubbed clock or random: `Date.now` is set by five suites and put back by each; the hit was chance.
+- 28 Dec, tests on the merge: every suite passed (counts: see the commit report; run in shards, a name that ends another name, as monitor and profile, runs both); layout 2,082; phone sweep clean; walk of New PO 886; walk of the test copy 1,460. In the emulator on the live rules text tests/rules-emulator-poflow.js is 155 of 156 (only its list names).
+- 28 Dec: a note added on a PO page did not show under More until the next load, because the PO object is changed in place (js/po-new.js `held.addNotes`): `prsShow` now always draws More fresh. tests/e2e/po-new.e2e.js opens More first.
+- 28 Dec: checked in the browser on made-up data: a PO with `jobs` Sublimation then Printing shows "Next: Sublimation, Aqib Sublimation" after the cut, and Printing after that. `po_cut_jobs` may be read by all 13 logins tried, on the live rules text.
 - Rules checked in the Firestore emulator with the repo's firestore.rules: `potSave` commits accepted for the three, refused for Kashif, Arfat, QA and signed-out.
 ### Next
-- Merge with gv9usw (tried 28 Dec): conflicts in css/workbench.css, index.html, js/pos.js, sw.js. Git also keeps BOTH `const _poCutDone` lines with no conflict mark: delete the one with `po.flow===2`, or js/pos.js does not load. Keep both `ponLeave()` and the scroll to the top in `openPODetail`.
 - tests/rules-emulator-poflow.js reads the key lists by their old long names: against the live text (short names) its first check fails, the lists themselves are the same.
-- claude/project-thread-tx6ecx holds an older copy of this hub: merge this branch into it again. The PO Queue may only go when this is in.
+- claude/project-thread-tx6ecx holds an older copy of this hub: merge main into it again after the release. The PO Queue may only go when this is in.
 - After the release: Afnan, Ammar or Mustafa say where the 13 cut POs are (the main button walks through them).
 - Open: the next job from tags needs the Product Library in memory.
 - js/pos.js `_poFlowMainLabel` still builds "Live · Final QC"; it shows only when js/po-registry.js does not load.
@@ -1634,5 +1638,16 @@
 - js/po-print.js `poPrintReadMark`: one read of `po_marks/<PO>` at print time; the final sheet shows the more urgent of PO and mark, and "ON HOLD" with the reason in Notes.
 - Joined: main 0fe778c3 and bx5iv3 5ee804d5 (More of a PO is drawn fresh, `prsShow`; tests/e2e/po-new.e2e.js opens More first).
 - Limits with uneven bundles: 134 usual page, 92 with 20 rolls (same as before).
-## Open
-- The draft sheet (js/po-new.js `ponSheet`) still prints the priority of the PO, not a mark set later.
+
+# Release of Cutting: main 405c9740 (PO Registry live, v575) merged in (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v576)
+## Decisions
+- This release is Cutting only: data entry, vendor passes, QC and gate pass, prints, Store Accounts. PO Registry files are main's; js/po-track.js and js/po-marks.js are main's to the byte.
+- Join points put back on main's files: js/por-screens.js (`out`, `_prsRoot`, Escape, "at QC, back from X": a PO inside Production Ops), js/por-core.js and one text in js/po-registry.js (garment dye pass, the jobs after it). `porWashWord` is gone, js/embellishments.js says "Washing" as on main.
+- js/pos.js: `_poCutDone` is main's line. `_poCutBegun` = that or a cut saved with rolls only; cancel and delete ask this one.
+- The cutting sheet, on paper and on screen, prints the priority and hold as they are now: `poPrintMarkNow` (js/po-print.js), used by `ponSheet` and `poPrintFinal`; `_povKey` draws the screen again when a mark changes.
+- css/workbench.css: an old phone block of the Registry that main had removed came back in the merge; taken out.
+## Go-live (from the code and the list of 27 Dec on disk: 28 new-style POs, 14 drafts, 14 cut; only PO-392 has a ticked job)
+- Unsaved typing in Data entry of v575 and before is not kept anywhere: a reload or a page switch loses it. Kashif saves before the release, then reloads.
+- Bundles saved under the old "12" split stay as they are and can go live as they are; correct them by hand where the table differs.
+- POs without ticked jobs (all but PO-392 on that list) get no vendor pass by themselves and QC closes them as before. A live PO with a ticked job and no pass: the pass is offered (first job: the cut pieces), QC cannot close it until the pass is made and back, or a manager closes it with a reason. A pass typed by hand has no PO in it and does not count.
+- PO Queue, Today's Cutting, Calendar and Overview leave Production Ops with this release.

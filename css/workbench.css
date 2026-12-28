@@ -659,21 +659,6 @@ html[data-theme="dark"] .prs{--prs-bg:#1c1f22;--prs-panel:#24282c;--prs-soft:#30
   .por-row{grid-template-columns:46px minmax(0,1.4fr) minmax(0,1fr);gap:8px 12px;padding:10px 12px}
   .por-row .wb-pic{grid-row:1/3;align-self:start}.por-nm{grid-column:2/-1;grid-row:1}.por-pl{grid-column:2/-1}.por-pcs{grid-column:1/3}.por-days{justify-content:flex-end}
 }
-@container wb (max-width:600px){
-  .por-find{margin-inline:-14px;padding-inline:14px}
-  .wb .por-big{font-size:21px}.por-big em{font-size:16px}
-  .por-strip li{flex:0 0 132px}.por-strip li:has(.ask){flex-basis:158px}.por-strip .nil{flex-basis:108px;min-width:0}
-  .por-find{top:48px;flex-wrap:nowrap;align-items:end;gap:8px}.por-search{flex:1;min-width:0}.por-find .wb-fresh{flex-direction:column;font-size:12px}
-  .por-head{gap:2px}.por-tabs{flex-basis:100%}
-  .wb .pom .wb-btn{min-height:44px}.wb .por-chip{min-height:44px}.por-sel{flex:1 1 150px}.wb .por-sel select{flex:1}
-}
-@media(max-width:600px){#pot-said{bottom:calc(84px + env(safe-area-inset-bottom,0px))}.wb #por-pick{bottom:calc(84px + env(safe-area-inset-bottom,0px))}.por-pick{margin-inline:0 60px;padding:8px 10px;gap:6px}.por-pick b{flex-basis:100%;text-align:center}.wb .por-pick .wb-btn{padding:0 12px;font-size:14px}.pot-day input{grid-column:1/-1}.pot-day{grid-template-columns:1fr 1fr}.por-reg .wb-page{padding-inline:14px}.wb .pot{padding:16px}.wb .pot-to .wb-btn{font-size:15px}}
-@media(min-width:1700px){
-  .por-row{font-size:16px;min-height:76px}.wb .por-open,.por-pl>b,.por-pcs b,.por-days b{font-size:17px}.por-row small,.por-tag{font-size:15px}
-  .por-mile b{font-size:32px}.por-mile .t,.por-mile em{font-size:16px}.por-mile small{font-size:15px}.wb .por-big{font-size:30px}
-}
-@media(prefers-reduced-motion:reduce){.pot[open]{animation:none}}
-
 /* ── Cutting (js/ph-mod-cutting.js): the scan box, what has to be cut, what was cut ── */
 .phk{min-height:100%;padding-bottom:90px}
 .phk-top{position:sticky;top:var(--wb-top);z-index:20;display:flex;gap:10px;padding:14px 20px 12px;background:var(--wb-bg);border-bottom:1px solid var(--wb-line)}

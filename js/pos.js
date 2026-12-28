@@ -462,7 +462,7 @@ function poMoreHTML(po){
       ${typeof window.poPrintButtonHTML==='function'?window.poPrintButtonHTML(po,_isCancelled):`<button class="btn-pdf" onclick="window.generatePOPdf('${po.fbKey}')">⬇ PDF</button>`}
       ${typeof ponOwns==='function'&&ponOwns(po)?ponButtons(po):_poCanEdit()?`<button class="btn-outline" style="font-size:13px" onclick="window.openPOEdit('${po.fbKey}')">Edit PO</button>`:''}
       ${_poCanDelete()&&!_poNoDelete(po)?`<button class="btn-outline" style="font-size:13px" onclick="window.deletePO('${po.fbKey}','${po.id}')">Delete PO</button>`:''}
-      ${_poCanCancel()&&!_isCancelled&&po.currentStage!=='completed'&&!_poCutDone(po)?`<button class="btn-outline" style="font-size:13px" onclick="window.cancelPO('${po.fbKey}','${po.id}')">Cancel PO</button>`:''}
+      ${_poCanCancel()&&!_isCancelled&&po.currentStage!=='completed'&&!_poCutBegun(po)?`<button class="btn-outline" style="font-size:13px" onclick="window.cancelPO('${po.fbKey}','${po.id}')">Cancel PO</button>`:''}
     </div>
   ${typeof window.poPrintInfoHTML==='function'?window.poPrintInfoHTML(po):''}
   ${_poJobCopiesHTML(po)}
@@ -589,7 +589,7 @@ window.deletePO=async function(fbKey,poId){
   if(res.total>0){
     const msg=`PO ${poId} cannot be deleted: it has ${_poLinkSummary(res)}. Deleting it would leave those records pointing at a PO that no longer exists. Nothing was changed.`;
     showToast(msg,true);
-    if(_poCanCancel()&&poStatusOf(po)!==_PO_CANCELLED&&!_poCutDone(po)&&await poAsk(`${msg}\n\nCancel PO ${poId} instead? It stays in the registry marked Cancelled and leaves the pipeline. Nothing is removed.`,{ok:'Cancel the PO',no:'Keep it'})){
+    if(_poCanCancel()&&poStatusOf(po)!==_PO_CANCELLED&&!_poCutBegun(po)&&await poAsk(`${msg}\n\nCancel PO ${poId} instead? It stays in the registry marked Cancelled and leaves the pipeline. Nothing is removed.`,{ok:'Cancel the PO',no:'Keep it'})){
       return window.cancelPO(fbKey,poId);
     }
     return;
@@ -702,10 +702,12 @@ function _poLinkSummary(res){
 }
 function _poCanCancel(){return !!(session&&(session.role==='owner'||session.u==='mustafa'));}
 // A PO that is cut, or cut in part, cannot be cancelled, old-style or new (Afnan): the pieces exist, so it goes on or is finished.
+// Cut pieces typed in data entry count at once (cutEntry.sizes), before the PO is made live.
 const _poHasPieces=o=>!!o&&typeof o==='object'&&Object.keys(o).some(k=>Number(o[k])>0);
-const _poCutDone=po=>!!po&&!!(po.cutAt||po.cutEntry&&po.cutEntry.committedAt||po.stages&&po.stages.cutting&&po.stages.cutting.done||_poHasPieces(po.cutQty)||_poHasPieces(po.cutBySize)||_poCutSaved(po));
-// Pieces or rolls that Kashif saved in data entry on a PO that is not live yet: the cutting has begun. When he takes them out and saves, it can be cancelled again.
+const _poCutDone=po=>!!po&&!!(po.cutAt||po.cutEntry&&(po.cutEntry.committedAt||_poHasPieces(po.cutEntry.sizes))||po.stages&&po.stages.cutting&&po.stages.cutting.done||_poHasPieces(po.cutQty)||_poHasPieces(po.cutBySize));
+// Pieces or rolls that Kashif saved in data entry on a PO that is not live yet: the cutting has begun, also with rolls only. When he takes them out and saves, it can be cancelled again.
 function _poCutSaved(po){const e=po&&po.cutEntry;return!!e&&!e.committedAt&&((e.rolls||[]).length>0||_poHasPieces(e.sizes));}
+const _poCutBegun=po=>_poCutDone(po)||_poCutSaved(po);
 // Why a cut PO is not cancelled, and what to do instead.
 function _poCutWhy(po,id){
   if(!_poCutSaved(po))return`${id} is already cut, so it cannot be cancelled. Nothing was changed.`;
@@ -713,7 +715,7 @@ function _poCutWhy(po,id){
   return`${id} cannot be cancelled: its cut is saved (${n} pieces, ${r} roll${r===1?'':'s'}). Finish it, short if needed. If it was typed by mistake, Kashif takes the rolls and pieces out in Cutting and saves; then it can be cancelled. Nothing was changed.`;
 }
 // A new-style PO with records that always stop a delete (deletePO): no button for it.
-const _poNoDelete=po=>poIsV2(po)&&(_poCutDone(po)||_poOwnRecords(po)>0||_poLinkMemory('issue').some(p=>p&&p.poId===po.id));
+const _poNoDelete=po=>poIsV2(po)&&(_poCutBegun(po)||_poOwnRecords(po)>0||_poLinkMemory('issue').some(p=>p&&p.poId===po.id));
 // Cancel a PO without removing anything. Only NEW fields are added, and the
 // two values it overwrites are kept beside them (cancelledFromStatus /
 // cancelledFromStage), so a cancel can always be read back and undone by
@@ -807,7 +809,7 @@ window.cancelPO=async function(fbKey,poId){
   const st=poStatusOf(po);
   if(st===_PO_CANCELLED){showToast(`${id} is already cancelled.`,true);return;}
   if(st===PO_STATUS.COMPLETE||po.currentStage==='completed'){showToast(`${id} is completed and cannot be cancelled.`,true);return;}
-  if(_poCutDone(po)){showToast(_poCutWhy(po,id),true);return;}
+  if(_poCutBegun(po)){showToast(_poCutWhy(po,id),true);return;}
   const ans=await poAsk(`Why is ${id} being cancelled? (Required — it is kept on the PO.)`,{field:'text',label:'Reason',required:true,ok:'Cancel the PO',no:'Keep it',danger:true});
   const reason=String(ans&&ans.value||'').trim();
   if(!reason){showToast(`${id} was NOT cancelled: a reason is required. Nothing was changed.`,true);return;}
@@ -828,7 +830,7 @@ window.cancelPO=async function(fbKey,poId){
       const lst=poStatusOf(lv);
       if(lst===_PO_CANCELLED)return{blocked:'already'};
       if(lst===PO_STATUS.COMPLETE||lv.currentStage==='completed')return{blocked:'complete'};
-      if(_poCutDone(lv))return{blocked:'cut',why:_poCutWhy(lv,id)};   // cut on another computer while the reason was typed
+      if(_poCutBegun(lv))return{blocked:'cut',why:_poCutWhy(lv,id)};   // cut on another computer while the reason was typed
       const patch={
         poStatus:_PO_CANCELLED,currentStage:null,
         cancelledAt:cancel.at,cancelledBy:cancel.by,cancelledReason:cancel.reason,
