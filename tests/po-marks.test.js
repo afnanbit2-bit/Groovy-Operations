@@ -12,7 +12,7 @@ const POS=[cut('PO-801'),cut('PO-802'),cut('PO-803',{sheetVersion:1,priority:'ur
 const MARK={poId:'PO-802',rev:3,marks:{priority:'high',highlight:'blue',label:'photo first'},noteCount:0,lastNote:'',lastNoteBy:'',lastNoteAt:0,createdAt:1,createdBy:'ammar',updatedAt:1,updatedBy:'ammar',updatedByName:'Ammar'};
 async function boot(o){
   const opt=o||{},f=makeFs(),a=loadApp({files:[],currentPage:'po-detail',globals:Object.assign({},f.api,{logActivity:async()=>{},navigator:opt.nav||{onLine:true},_gpEsc:s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')})});
-  FILES.forEach(x=>a.run(opt.src&&opt.src[x]||read(x)));
+  FILES.forEach(x=>a.run(opt.src&&opt.src[x]||read(x)));a.run('prsDraw=()=>{};');
   a.run('session='+J(opt.session||{u:'mustafa',name:'Mustafa',role:'manager',canPO:true})+';allPOs='+J(POS)+';allPasses=[];_posLoadFailed=[];_posLoadAt=1;');
   POS.forEach(p=>f.put('pos/'+p.id,p));f.put('po_marks/PO-802',MARK);
   await a.run('phLoadStage("marks")');a.run('_porSide={state:"done"}');

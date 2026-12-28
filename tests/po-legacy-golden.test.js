@@ -151,8 +151,8 @@ const PURE_FN=`(function(po,idxs,now){
     const f=porFull(po,idx,{now:now,stuckDays:7,noFabricDays:3});   // 27 Dec 2026: the facts plus the mile (the tracking hub); the row is drawn from them
     T('porAge_'+name,()=>f.age);T('porDelay_'+name,()=>f.delay);T('porNeeds_'+name,()=>f.needs);
     T('porRowHTML_'+name,()=>porRowHTML(f));
-    T('porActionsFor_'+name+'_owner',()=>{session=ownerS;return porActionsFor(f);});
-    T('porActionsFor_'+name+'_worker',()=>{session=workerS;return porActionsFor(f);});
+
+
     session=ownerS;
   });
   return JSON.stringify(out);

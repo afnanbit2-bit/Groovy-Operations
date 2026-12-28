@@ -77,8 +77,8 @@ function _prsTile(f,key,small){
     +(small?'':`<span class="nm">${_porEsc(f.name)}</span><span class="pc">${_porEsc(_prsCap(f))}</span>${f.priority==='urgent'?'<span class="u">Urgent</span>':''}`),
     ` id="prs-o-${_porEsc(f.fb)}" data-list="${key}" aria-label="${_porEsc(`Open ${f.id}, ${f.name}, ${_prsDays(f.days)}`)}"`);
 }
-const _prsScanBox=()=>`<form class="prs-scan" data-form="scan"><svg aria-hidden="true" width="26" height="20" viewBox="0 0 30 22"><path d="M2 2v18M6 2v18M9 2v18M14 2v18M17 2v18M21 2v18M24 2v18M28 2v18" stroke="currentColor" stroke-width="2"/></svg>
-  <input id="prs-q" type="text" aria-label="Scan or type a PO number or name" placeholder="${_prs.view==='po'?'Scan or type a PO':'Scan or type a PO number or name'}" autocomplete="off" enterkeyhint="go" value="${_porEsc(_prs.q)}"><div id="prs-found">${_prsFoundHTML()}</div></form>`;
+const _prsScanBox=()=>`<div class="prs-scan"><svg aria-hidden="true" width="26" height="20" viewBox="0 0 30 22"><path d="M2 2v18M6 2v18M9 2v18M14 2v18M17 2v18M21 2v18M24 2v18M28 2v18" stroke="currentColor" stroke-width="2"/></svg>
+  <input id="prs-q" type="text" aria-label="Scan or type a PO number or name" placeholder="${_prs.view==='po'?'Scan or type a PO':'Scan or type a PO number or name'}" autocomplete="off" enterkeyhint="go" value="${_porEsc(_prs.q)}"><div id="prs-found">${_prsFoundHTML()}</div></div>`;
 function _prsFoundHTML(){
   const q=_prs.q.trim();if(!q)return'';
   const r=prsFind(porBuild(),q),live=r.live.slice(0,6),old=r.old.slice(0,Math.max(3,6-live.length)),left=r.live.length+r.old.length-live.length-old.length;
@@ -186,6 +186,8 @@ function _prsMovesHTML(f){
       <label>or <input type="date" id="prs-day" aria-label="Another day" min="${min}" max="${t}" value="${S.day}"></label>${_prsBtn('save',null,'prs-key',`<span id="prs-save">${E(_prsSaveText())}</span>`,_prsBusy?' disabled':'')}</div>`:''}${S.err?`<p class="bad" role="alert">${E(S.err)}</p>`:''}</div>`;
 }
 const _prsSaveText=()=>_prsBusy?'Saving':_prs.ask?'Yes, finished':`Save: ${porMileLabel(_prs.pick)}, ${_prsDayOf(_prs.day)}`;
+// Many modules hang something there: when one of them fails, the place and its buttons above stay.
+function _prsMoreHTML(po){try{return poMoreHTML(po);}catch(e){console.warn('[por-screens] More could not be drawn:',e);return'<p class="bad">This part could not be drawn. Reload the app. Nothing is lost.</p>';}}
 function _prsPoHTML(){
   const S=_prs,E=_porEsc,po=_prsPo();
   if(!po)return`<main><h1>This PO is not on file</h1><div>${_prsBtn('up',null,'prs-btn','Close')}</div></main>`;
@@ -202,7 +204,7 @@ function _prsPoHTML(){
     <dl>${fact('Ask',f.held?'Nobody, it is on hold':f.stuck&&A?`${A.ask}: ${_prsQ(A,'it')}`:'Nothing to ask yet')}${fact('Next',_prsNextText(f))}${fact('Pieces',f.cut!==null?`${_porNum(f.cut)} cut of ${_porNum(f.ordered)}${Q.rec>0?'. '+_porQcOf(f):''}`:_porNum(f.ordered)+' ordered, no cut entered')}</dl>
     ${_prsMovesHTML(f)}${enter?`<div>${_prsBtn('entry',po.fbKey,'prs-key','Open data entry (PC)')}</div>`:''}
     <div class="end"><p class="mute">${trail?'Before this: '+E(trail):''}</p>${_prsBtn('more',null,'prs-a','More',` aria-expanded="${S.more}"`)}</div>
-    ${S.more?`<div class="moreb">${poMoreHTML(po)}</div>`:''}</div></main>`;
+    ${S.more?`<div class="moreb">${_prsMoreHTML(po)}</div>`:''}</div></main>`;
 }
 
 /* ── drawing ── */
@@ -332,11 +334,6 @@ if(typeof document!=='undefined'&&document.addEventListener){
     if(_prs.dates&&!e.target.closest('.prs-date')){_prs.dates=false;return prsDraw();}
     if(_prs.q&&!e.target.closest('.prs-scan')){_prs.q='';prsDraw();}
   });
-  document.addEventListener('submit',e=>{
-    if(!e.target.closest('#prs')||!e.target.matches('.prs-scan'))return;e.preventDefault();
-    if(porGo(_prs.q,true))return;
-    const r=prsFind(porBuild(),_prs.q.trim()||'-'),one=r.live.length===1?r.live[0]:!r.live.length&&r.old.length===1?r.old[0]:null;if(one)prsGoTo(one.fb);
-  });
   document.addEventListener('input',e=>{if(e.target.id==='prs-q'){_prs.q=e.target.value.slice(0,80);document.getElementById('prs-found').innerHTML=_prsFoundHTML();}});
   document.addEventListener('change',e=>{
     const id=e.target.id,v=e.target.value,t=typeof porDay==='function'?_prsToday():'';
@@ -347,6 +344,10 @@ if(typeof document!=='undefined'&&document.addEventListener){
     _prsRange(id==='prs-from'?{from:v,to:R&&R.to>=v?R.to:t}:{to:v,from:R&&R.from<=v?R.from:v});_prsRangePaint();
   });
   document.addEventListener('keydown',e=>{
+    if(e.key==='Enter'&&e.target.id==='prs-q'&&!e.isComposing){                          // a whole number, or the only match
+      if(porGo(_prs.q,true))return;
+      const r=prsFind(porBuild(),_prs.q.trim()||'-'),one=r.live.length===1?r.live[0]:!r.live.length&&r.old.length===1?r.old[0]:null;if(one)prsGoTo(one.fb);return;
+    }
     if(e.key!=='Escape'||!_prsRoot()||!(document.body.classList.contains('prs-menu')||_prs.dates||_prs.q))return;
     _prsMenu(false);if(_prs.dates||_prs.q){_prs.dates=false;_prs.q='';prsDraw();}
   });
