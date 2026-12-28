@@ -74,17 +74,17 @@ module.exports = async function () {
   s.ok('no em dashes in any user text', !/\u2014/.test(Object.values(brg.BRG_MSG).join('') + read('js/bridge.js')));
 
   s.section('4 ping view');
-  const v = (d, ok) => brg.brgPingView({ ok: ok !== false, status: 200, data: d }, 0);
-  s.eq('live + creds = connected', v({ mode: 'live', hasCreds: true }).status, 'connected');
-  s.eq('test + creds = stand-in', v({ mode: 'test', hasCreds: true }).status, 'standin');
-  s.eq('no creds = not configured (even in stand-in)', v({ mode: 'test', hasCreds: false }).status, 'none');
-  s.eq('live without creds = not configured', v({ live: true, hasCreds: false }).status, 'none');
+  const v = d => brg.brgPingView({ ok: true, status: 200, data: d }, 0);
+  s.eq('live + creds = connected', v({ bookingLive: true, credsConfigured: true }).status, 'connected');
+  s.eq('test + creds = stand-in', v({ bookingLive: false, credsConfigured: true }).status, 'standin');
+  s.eq('no creds = not configured (even in stand-in)', v({ bookingLive: false, credsConfigured: false, ok: false }).status, 'none');
+  s.eq('live without creds = not configured', v({ bookingLive: true, credsConfigured: false }).status, 'none');
   s.eq('unreadable answer = unknown', brg.brgPingView({ ok: false, status: 502, data: { error: 'x' } }, 0).status, 'unknown');
   s.eq('a 404 (function not deployed) = unknown', brg.brgPingView({ ok: false, status: 404, data: {} }, 0).mode, 'unknown');
-  s.eq('last sync from an object', v({ mode: 'test', hasCreds: true, lastSync: { at: 1700000000000 } }).lastSync, 1700000000000);
-  s.eq('last sync falls back to the parcels', brg.brgPingView({ ok: true, status: 200, data: { mode: 'test' } }, 55).lastSync, 55);
-  s.eq('booking switch read from live flag', v({ mode: 'test', live: false }).bookingLive, false);
-  s.eq('missing switch is null, never guessed', v({ hasCreds: true }).bookingLive, null);
+  s.eq('last sync from an object', v({ bookingLive: false, credsConfigured: true, lastSync: { at: 1700000000000 } }).lastSync, 1700000000000);
+  s.eq('last sync falls back to the parcels', brg.brgPingView({ ok: true, status: 200, data: { bookingLive: false } }, 55).lastSync, 55);
+  s.eq('booking switch read from live flag', v({ bookingLive: false }).bookingLive, false);
+  s.eq('missing switch is null, never guessed', v({ credsConfigured: true }).bookingLive, null);
   s.eq('banner: stand-in is the yellow one', brg.brgModeBanner('standin').cls, 'standin');
   s.ok('banner: live says a real parcel', /real parcel/.test(brg.brgModeBanner('live').title));
   s.ok('banner: unknown warns', /could not be checked/.test(brg.brgModeBanner('unknown').title));

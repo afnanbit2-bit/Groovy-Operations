@@ -43,7 +43,7 @@ const BRG_STAGES = [
 ];
 const BRG_RETURN_KEYS = ['ofr', 'returned'];
 const BRG_CANCELABLE = ['unbooked', 'booked'];                           // same rule as CANCELABLE on the server
-const BRG_ADVICE_STAGES = ['transit', 'ofd', 'attempted'];               // shipper advice only makes sense once the courier has the parcel
+const BRG_ADVICE_STAGES = ['warehouse', 'transit', 'ofd', 'attempted', 'ofr'];   // same as ADVISABLE_STAGES on the server (it also allows 'booked' in stand-in)
 
 /* Plain-language text for every refusal the server can send (code), with a fallback by HTTP status. */
 const BRG_MSG = {
@@ -66,6 +66,7 @@ const BRG_MSG = {
   too_late: 'The courier has already picked this parcel up, so it can no longer be cancelled here.',
   status_unconfirmed: 'Bridge\'s current status could not be confirmed, so the parcel was not cancelled. Try again.',
   not_found: 'There is no Bridge parcel for this order.',
+  not_adviseable: 'Advice can only be sent for a parcel that is on its way.',
   no_tracking: 'This parcel has no tracking number yet.',
   label_unreadable: 'Bridge answered, but no label could be read from it. Print it from the Bridge portal.',
 };
@@ -136,12 +137,12 @@ function brgBuildBook(form, facts) {
 /* A bridge-ping answer -> what the cards show. Reads several likely key names; anything missing stays "unknown" rather than guessed. */
 function brgPingView(res, fallbackSyncMs) {
   const d = res && res.data && typeof res.data === 'object' ? res.data : null;
-  if (!res || !res.ok || !d) return { known: false, status: 'unknown', mode: 'unknown', hasCreds: null, bookingLive: null, syncWrite: null, lastSync: fallbackSyncMs || 0, detail: res && res.data && (res.data.error || res.data.message) || '' };
+  if (!res || res.status !== 200 || !d) return { known: false, status: 'unknown', mode: 'unknown', hasCreds: null, bookingLive: null, syncWrite: null, lastSync: fallbackSyncMs || 0, detail: res && res.data && (res.data.error || res.data.message) || '' };
   const pick = (...ks) => { for (const k of ks) { if (d[k] !== undefined && d[k] !== null) return d[k]; } return undefined; };
   const modeRaw = String(pick('mode') || '').toLowerCase();
-  const liveFlag = pick('live', 'bookingLive', 'booking_live');
+  const liveFlag = pick('bookingLive', 'live');
   const bookingLive = liveFlag !== undefined ? !!liveFlag : (modeRaw ? modeRaw === 'live' : null);
-  const cr = pick('hasCreds', 'configured', 'credentials', 'hasCredentials');
+  const cr = pick('credsConfigured', 'hasCreds');
   const hasCreds = cr === undefined ? null : !!cr;
   const sw = pick('syncWrite', 'sync_write');
   let ls = pick('lastSync', 'lastSyncAt', 'last_sync');
@@ -152,7 +153,7 @@ function brgPingView(res, fallbackSyncMs) {
   if (hasCreds === false) status = 'none';
   else if (mode === 'live') status = 'connected';
   else if (mode === 'standin') status = 'standin';
-  return { known: true, status, mode, hasCreds, bookingLive, syncWrite: sw === undefined ? null : !!sw, lastSync: ls, cityCount: Number(pick('cityCount', 'cities', 'citiesCount')) || 0, detail: '' };
+  return { known: true, status, mode, hasCreds, bookingLive, syncWrite: sw === undefined ? null : !!sw, lastSync: ls, cityCount: Number(pick('cityCount')) || 0, reachedBridge: d.ok === true, detail: '' };
 }
 
 /* The refusal / failure text for any bridge-* answer: {ok, status, data}. */
@@ -443,7 +444,7 @@ function _brgBookedHtml(p) {
   const test = p.mode === 'test', canCancel = BRG_CANCELABLE.indexOf(p.stage) >= 0;
   let h = '<div class="brg-sum"><div class="brg-sub">Tracking number</div><div class="brg-mono" id="brg-trk" style="font-size:20px;font-weight:700">' + _brgEsc(p.trackingNumber || 'None yet') + '</div>'
     + '<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">' + _brgChip(p.stage) + '<span class="brg-sub">COD ' + _brgEsc(brgFmtRs(p.cod)) + '</span><span class="brg-chip n">' + (test ? 'Test parcel' : 'Real parcel') + '</span></div>'
-    + '<div class="brg-sub" style="margin-top:8px">' + (p.charges != null && isFinite(Number(p.charges)) ? 'Delivery charges ' + _brgEsc(brgFmtRs(p.charges)) : 'Charges and invoices are in the Bridge portal.') + '</div></div>';
+    + '<div class="brg-sub" style="margin-top:8px">' + (p.charges && isFinite(Number(p.charges.amount)) && p.charges.amount !== null ? 'Delivery charges ' + _brgEsc(brgFmtRs(p.charges.amount)) : 'Charges and invoices are in the Bridge portal.') + '</div></div>';
   if (_brgP.msg) h += _brgMsgHtml();
   h += '<div class="brg-btns"><button class="brg-btn" data-brg="label"' + (_brgP.busy ? ' disabled' : '') + '>' + (_brgP.busy === 'label' ? 'Opening...' : 'Print label') + '</button>'
     + (canCancel ? '<button class="brg-btn danger" data-brg="askCancel"' + (_brgP.busy ? ' disabled' : '') + '>Cancel parcel</button>' : '') + '</div>';
@@ -542,7 +543,7 @@ async function _brgDoAdvice() {
   const advice = _brgP.adviceAsk, p = _brgP.parcel;
   if (!advice || !p) return;
   _brgP.busy = 'advise'; _brgP.msg = null; _brgPaintPanel();
-  const r = await _brgCall('bridge-advise', { orderNumber: _brgP.key, trackingNumber: p.trackingNumber, advice });
+  const r = await _brgCall('bridge-advise', { orderNumber: _brgP.key, requestType: advice === 'return' ? '2' : '1', description: advice === 'return' ? 'Please return this parcel to the shipper.' : 'Please try delivering this parcel again.' });
   _brgP.busy = ''; _brgP.adviceAsk = '';
   if (r.ok) _brgP.msg = { kind: 'ok', text: (r.data.mode === 'live' ? 'Sent to Bridge: ' : 'Stand-in: nothing was sent to Bridge. ') + (advice === 'return' ? 'return the parcel.' : 'try delivery again.') };
   else { const e = brgErrorText(r); _brgP.msg = { kind: 'err', text: e.text, detail: e.detail }; }
@@ -636,16 +637,19 @@ async function brgRenderConnectionCard(containerEl) {
   containerEl.classList.add('brg', 'brg-wrap');
   _brg.cardEl = containerEl;
   _brgPaintConn();
+  const sync = !_brg.parcels && !_brg.parcelsBusy ? _brgLoadParcels() : null;   // the last sync time comes from the parcels
   await _brgLoadInfo(false);
   if (_brg.cardEl === containerEl) _brgPaintConn();
+  if (sync) { await sync; if (_brg.cardEl === containerEl) _brgPaintConn(); }
 }
 async function _brgTestConn() {
   _brg.testBusy = true; _brg.testOut = ''; _brgPaintConn();
   const r = await _brgLoadInfo(true), v = brgPingView(r, 0);
   _brg.testBusy = false; _brg.testAt = Date.now();
   if (!v.known) _brg.testOut = 'The server did not answer the connection test.' + (v.detail ? ' ' + v.detail : '');
-  else if (v.bookingLive || (v.hasCreds && v.mode !== 'standin')) _brg.testOut = 'Bridge answered.' + (v.cityCount ? ' ' + v.cityCount + ' cities loaded.' : '');
-  else _brg.testOut = 'Stand-in answered. No call to Bridge was made.';
+  else if (v.hasCreds === false) _brg.testOut = 'No client ID or token is set, so Bridge was not called.';
+  else if (v.hasCreds && !v.reachedBridge) _brg.testOut = 'Bridge did not answer the test. Check the client ID and token in Netlify.';
+  else _brg.testOut = 'Bridge answered.' + (v.cityCount ? ' ' + v.cityCount + ' cities loaded.' : '') + (v.bookingLive ? '' : ' Booking is still in stand-in mode.');
   _brgPaintConn();
 }
 

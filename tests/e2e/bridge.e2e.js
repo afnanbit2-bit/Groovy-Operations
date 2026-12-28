@@ -57,7 +57,7 @@ function BRGFAKE() {
     B.calls.push({ fn: fn, body: body });
     if (!body.idToken) return res(400, { error: 'idToken is required' });
     var delay = function (v) { return new Promise(function (r) { setTimeout(function () { r(v); }, 120); }); };
-    if (fn === 'bridge-ping') return delay(B.pingOk ? res(200, { ok: true, mode: B.mode, live: B.mode === 'live', hasCreds: B.creds, syncWrite: B.mode === 'live', lastSync: { at: Date.now() - 1800000 } }) : res(502, { ok: false, error: 'ping failed' }));
+    if (fn === 'bridge-ping') return delay(B.pingOk ? res(200, { ok: B.creds, credsConfigured: B.creds, bookingLive: B.mode === 'live', httpStatus: 200, cityCount: B.creds ? 214 : 0 }) : res(502, { ok: false, error: 'ping failed' }));
     if (fn === 'bridge-cities') return delay(B.citiesFail ? res(502, { ok: false, error: 'x' }) : res(200, { ok: true, mode: 'test', cities: CITIES }));
     if (fn === 'bridge-book') {
       var ord = FS.shopify_orders[body.orderId], n = ord && ord.order_number, refuse = function (code, message, st) { return res(st || 409, { ok: false, refused: true, code: code, message: message }); };
@@ -265,7 +265,7 @@ async function walk(browser, w, theme) {
   await shot(page, 'a-advice-confirm');
   await timed('send advice', async () => { await page.click('[data-brg=yesAdvice]'); await page.waitForFunction(() => document.querySelector('#brg-panel').innerText.indexOf('Stand-in: nothing was sent') > -1, null, { timeout: 4000 }); });
   const ad = (await calls(page, 'bridge-advise'))[0];
-  check(L('advice call: order, tracking, advice'), ad && ad.body.orderNumber === '6489' && ad.body.advice === 'return' && /^KHI/.test(ad.body.trackingNumber), JSON.stringify(ad && ad.body));
+  check(L('advice call: order, request type 2 (return), description'), ad && ad.body.orderNumber === '6489' && ad.body.requestType === '2' && /return/i.test(ad.body.description), JSON.stringify(ad && ad.body));
   await lookup(page, '6490', 'Not booked'); await page.waitForFunction(() => document.querySelector('#brg-panel').innerText.indexOf('Cancelled by') > -1);
   check(L('stored cancelled parcel: Cancelled state with Book again'), /Book again/.test(await panelText(page)));
   await lookup(page, '6491', 'Not booked'); await page.waitForFunction(() => document.querySelector('#brg-panel').innerText.indexOf('Check the Bridge portal') > -1);
@@ -329,7 +329,7 @@ async function walk(browser, w, theme) {
   await shot(page, 'c-settings-standin'); await geometry(page, L('settings card'));
   const before = (await calls(page, 'bridge-ping')).length;
   await timed('test connection', async () => { await page.click('[data-brg=testConn]'); await page.waitForFunction(() => document.querySelector('#brg-testout').innerText.length > 5, null, { timeout: 4000 }); });
-  check(L('test connection: calls bridge-ping, says no call to Bridge in stand-in, records the time'), (await calls(page, 'bridge-ping')).length === before + 1 && /Stand-in answered\. No call to Bridge was made/.test(await page.innerText('#brg-testout')) && /Today/.test(await page.innerText('#brg-conn')));
+  check(L('test connection: calls bridge-ping, says Bridge answered, records the time'), (await calls(page, 'bridge-ping')).length === before + 1 && /Bridge answered\. 214 cities loaded\. Booking is still in stand-in mode/.test(await page.innerText('#brg-testout')) && /Today/.test(await page.innerText('#brg-conn')));
   await shot(page, 'c-settings-tested');
   check(L('settings: the existing Record Day rows editor is still there and unchanged'), /DISPATCHED ROWS/i.test(await page.innerText('#fulfill-body')) && /Save changes/.test(await page.innerText('#fulfill-body')));
   // live, connected
