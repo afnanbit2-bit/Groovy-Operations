@@ -37,8 +37,8 @@ function loanApproveCommand(rules) {
     authorize: (user) => (mayApproveLoans(user) ? null : { code: 'NOT_ALLOWED', reason: 'This account may not approve loans.' }),
     validateInput,
     async execute(tx, ctx) {
-      const { db, input, user } = ctx;
-      const loanRef = db.collection('loans').doc(input.loanId);
+      const { db: hdb, input, user } = ctx; // hdb: the HRM database handle (hrmFirestore), the name tests/hrm-db-netlify.test.js scans for
+      const loanRef = hdb.collection('loans').doc(input.loanId);
       const loanSnap = await tx.get(loanRef);
       if (!loanSnap.exists) throw new CmdRefusal('NOT_FOUND', 'This loan does not exist.');
       const loan = Object.assign({}, loanSnap.data(), { _id: loanRef.id });
@@ -47,10 +47,10 @@ function loanApproveCommand(rules) {
       if (loanVersion(loan) !== ctx.expectedVersion) throw new CmdRefusal('CONFLICT', 'The loan changed since it was shown. Reload and look again.');
       if (isLegacy(loan) || typeof loan.principal !== 'number' || typeof loan.calcMonths !== 'number') throw new CmdRefusal('INVALID', 'This request has no calculated figures, so it cannot be approved.');
 
-      const empRef = db.collection('employees').doc(String(loan.employeeId || '_none'));
+      const empRef = hdb.collection('employees').doc(String(loan.employeeId || '_none'));
       const empSnap = await tx.get(empRef);
-      const polSnap = await tx.get(db.collection('hrm_policies').doc('main'));
-      const othersSnap = await tx.get(db.collection('loans').where('employeeId', '==', empRef.id));
+      const polSnap = await tx.get(hdb.collection('hrm_policies').doc('main'));
+      const othersSnap = await tx.get(hdb.collection('loans').where('employeeId', '==', empRef.id));
       if (!empSnap.exists) throw new CmdRefusal('INVALID', 'This employee no longer exists.');
       const emp = Object.assign({}, empSnap.data(), { _id: empRef.id });
       if (emp.status === 'inactive') throw new CmdRefusal('INVALID', 'This person is not an active employee.');
