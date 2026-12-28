@@ -350,6 +350,9 @@ _pending.push((async()=>{
     const p=x.a.run('_embRecipePatch(allPrintingJobs[0],'+J(rec)+')');s.eq('a print recipe approved later does not turn it into a print, and gives it no rate',J([p.processType,p.ratePerPiece,p.recipeId]),J([undefined,undefined,'R1']));
     const q=x.a.run('_embRecipePatch(allPrintingJobs[0],'+J(Object.assign({},rec,{printing:{processTypes:['embroidery'],complexityTier:2,ratePerPiece:90}}))+')');s.eq('a recipe with embroidery gives its rate',q.ratePerPiece,90);
     x=await mk({flow:2,sheetVersion:1,priority:'urgent',embellishment:Object.assign({processType:'embroidery'},emb)},rec);s.eq('with a print recipe there already: still embroidery, without the rate of the print',J([x.j.processType,x.j.ratePerPiece,x.j.priority]),J(['embroidery',0,'urgent']));
+    const sub={flow:2,sheetVersion:1,jobs:[{kind:'sublimation',vendor:'Aqib Sublimation'},{kind:'embroidery',vendor:'Nisa Embroidery'}],embellishment:Object.assign({processType:'sublimation'},emb)};
+    x=await mk(sub);s.eq('sublimation: a job for its vendor, without a PP step, as a job made by hand',J([x.j.processType,x.j.departmentType,x.j.vendorName,x.j.processSet,x.j.currentStage,x.j.ppRequired,x.j.ppApprovalStatus,x.a.run('inferJobType(allPrintingJobs[0])')]),J(['sublimation','external_sublimation','Aqib Sublimation',true,'bulk_printing',false,'approved','sublimation']));
+    x.a.run('allPOs=[window.__po]');s.ok('the other job of the PO is not dropped silently',/This PO also needs: Embroidery\. No job for it yet/.test(x.a.run('_embMissingKindsHTML(allPrintingJobs[0])')),x.a.run('_embMissingKindsHTML(allPrintingJobs[0])'));
     x=await mk({priority:'urgent',embellishment:emb});s.eq('an older PO: as it always was',J([x.j.processType,x.j.priority,'processSet' in x.j]),J(['rubber','normal',false]));
   }catch(e){s.ok('the New PO block ran',false,e&&e.stack);}
 

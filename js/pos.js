@@ -304,7 +304,7 @@ window.openStageWork=async function(fbKey,stage){
 };
 
 // ── PO Detail ──
-window.openPODetail=function(fbKey){viewingPO=fbKey;currentPage='po-detail';document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));renderDetailPage();window.scrollTo?.(0,0);};   // a PO opens at its top
+window.openPODetail=function(fbKey){if(typeof ponLeave==='function')ponLeave();viewingPO=fbKey;currentPage='po-detail';document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));renderDetailPage();window.scrollTo?.(0,0);};   // a PO opens at its top
 
 // Fabric currently RESERVED for a PO (rolls + weight), read from the live
 // fabric inventory. Used for the reserve-order coverage hint, and by Cancel / Delete PO.
@@ -583,7 +583,9 @@ window.deletePO=async function(fbKey,poId){
   const po=(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).find(p=>p.fbKey===fbKey)||{id:poId,fbKey};
   // Look BEFORE anything is changed — not even the fabric restock below runs
   // for a PO that is about to be refused.
-  const res=await _poLinkedRecords(po);
+  const res=await _poLinkedRecords(po);let trail=false;                      // trail: a draft of New PO with a store request nobody gave anything out for. It goes with the PO
+  if(typeof ponTrail==='function')try{trail=await ponTrail(po);}catch(e){res.failed.push('po_issue_requests');}
+  if(trail&&res.counts.trim===1){res.counts.trim=0;res.total--;}
   if(res.failed.length){
     showToast(`PO ${poId} was NOT deleted: could not read ${res.failed.join(', ')} from the server (offline or refused), so it cannot be shown to have no linked records. Nothing was changed.`,true);
     return;
@@ -602,7 +604,8 @@ window.deletePO=async function(fbKey,poId){
     // Before the PO is gone. If the rolls cannot go back it throws, and the PO is not deleted.
     let restockNote='';
     if(held.rolls)restockNote=` · ${await fabReleaseForPO(poId,held.codes,'deleted')} fabric roll(s) put back in stock`;
-    await deleteDoc(doc(db,'pos',fbKey));await logActivity('PO deleted',`PO ${poId} deleted`);showToast(`PO ${poId} deleted${restockNote}`);await loadData();window.showPage('po-registry');
+    if(typeof ponDraft==='function'&&ponDraft(po))await ponDelete(po);else await deleteDoc(doc(db,'pos',fbKey));
+    await logActivity('PO deleted',`PO ${poId} deleted`);showToast(`PO ${poId} deleted${restockNote}`);await loadData();window.showPage('po-registry');
   }
   catch(e){showToast('Error: '+e.message,true);}
 };

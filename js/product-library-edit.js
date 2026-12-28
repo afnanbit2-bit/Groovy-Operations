@@ -551,9 +551,11 @@ const _plibLog=(l,it)=>`<li class="plib-log">${it?`<a href="${_plibHref('p',it.i
 
 /* ── making time: days typed on the product, else its last 3 finished POs, else the rule. Only POs of this product by name (it.mine) ── */
 // A PO of the new flow (flow:2) saves releasedAt when it starts and stages.qc.doneAt in the same write that completes it.
+// What its tags say about the decoration. "Printed", and decorated by sublimation only: that is the sublimation job, not a second one.
+const plibPrintTags=(design,method)=>{const m=[].concat(method||[]),sub=m.includes('Sublimation');return{printing:design.includes('Printed')&&!(sub&&m.length===1),sublimation:sub};};
 function _plibLead(it,v){
   const des=[].concat(v['tags.design']||[]),dyed=[].concat(v['tags.washed']||[]).includes('Garment dye');   // no answer on extra work: its tags say what it needs, as in the counts of New PO and Inventory Intel (js/stock-plan-data.js)
-  const tag=!v.work&&!_plibCap(it),w=v.work||(tag?{printing:des.includes('Printed'),embroidery:des.includes('Embroidered')||des.includes('Patches'),dye:dyed}:{}),add=_PLIB_WORK.filter(k=>w[k[0]]),rule=_PLIB_DAYS+add.reduce((n,k)=>n+k[3],0);
+  const tag=!v.work&&!_plibCap(it),w=v.work||(tag?{...plibPrintTags(des,v['tags.method']),embroidery:des.includes('Embroidered')||des.includes('Patches'),dye:dyed}:{}),add=_PLIB_WORK.filter(k=>w[k[0]]),rule=_PLIB_DAYS+add.reduce((n,k)=>n+k[3],0);
   const done=it.mine.filter(p=>p.flow===2&&p.poType!=='sample'&&porStageOf(p)==='completed').map(p=>[porMs(p.releasedAt),porMs(p.stages&&p.stages.qc&&p.stages.qc.doneAt),p.id||p.fbKey]).filter(x=>x[0]&&x[1]>=x[0]).sort((x,y)=>y[1]-x[1]).slice(0,3);
   const avg=done.length===3?Math.max(1,Math.round(done.reduce((n,x)=>n+(x[1]-x[0])/86400000,0)/3)):0;
   const auto=avg||rule,why=avg?'the average of '+done.map(x=>x[2]).join(', '):`the usual ${_PLIB_DAYS} days${add.map(k=>`, ${k[3]} more for ${k[1].toLowerCase()}`).join('')}${tag&&add.length?', as its tags say':''}`;
