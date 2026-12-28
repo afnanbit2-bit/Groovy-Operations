@@ -210,10 +210,10 @@ function _prsPoHTML(){
 
 /* ── drawing ── */
 function _prsInner(){
-  if(porRestricted())return'<main><p data-por-restricted="1">The PO Registry is not on your account. Your POs are in the <b>QC Department</b>.</p></main>';
   const st=_porPosState(),S=_prs;
-  if(st==='ok'&&S.view==='po')return _prsPoHTML();
+  if(st==='ok'&&S.view==='po'&&!porRestricted())return _prsPoHTML();
   const head=`<header>${_prsBtn('menu',null,'prs-sq prs-mb',_prsIcon('M2 4.5h14M2 9h14M2 13.5h14',22),' aria-label="Open the app menu"')}<div class="ttl">PO Registry</div>`;
+  if(porRestricted())return head+'</header><main><p data-por-restricted="1">The PO Registry is not on your account. Your POs are in the <b>QC Department</b>.</p></main>';   // with the menu button: the page covers the app's own menu
   if(st!=='ok')return head+`</header><main>${st==='error'?_porErrorHTML():'<p>Loading the POs</p>'}</main>`;
   const D=_prsLive();
   return head+(S.view==='old'?'':`<div class="prs-date">${_prsBtn('dates',null,'prs-btn',`<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 5h14v12H3zM3 9h14M7 3v4M13 3v4"/></svg><span id="prs-dl">${_porEsc(_prsDateLabel())}</span>`,` aria-expanded="${S.dates}" aria-pressed="${!!S.range}"`)}${S.dates?_prsDatesHTML(D.L.length):''}</div>`)

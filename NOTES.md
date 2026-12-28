@@ -1419,7 +1419,7 @@
 - 27 Dec: full run 40566 pass. PR 238 (oversell) is in main and merged here.
 - Not checked: live data, a real upload to Cloudinary, a real phone, a paper print.
 
-## PO Registry as a tracking hub (27 Dec 2026, branch claude/project-thread-bx5iv3, joined into tx6ecx at v561, PR 239 not merged. CI compares with the last push: bump on every push that changes a served file)
+## PO Registry as a tracking hub (27 Dec 2026, branch claude/project-thread-bx5iv3, joined into tx6ecx at v561, again at v563 (d040223d), PR 239 not merged. CI compares with the last push: bump on every push that changes a served file)
 ### Goal
 - See in 5 seconds: how many POs are in the chain, in which mile, how many are stuck; find any PO by a part of its name.
 ### Decisions
@@ -1457,8 +1457,12 @@
 - Refresh reads new-style POs, POs with `moves`, the old ones on Live, the marks and the gate passes of the live POs (30 POs to a query). An old-style PO that is not on Live and just got fabric shows after a reload.
 - tests/smoke-layout.js now links css/workbench.css too and skips what is inside a closed `<details>`.
 ### Done
+- 28 Dec: can go live alone on main 62bf092f. No name, field or page of tx6ecx or gv9usw is needed; `moves`, undo, marks, notes and history pass the LIVE rules (md5 86e04865) for the three. Limits: vendor passes made by hand carry no `poId`, so printing, embroidery, sublimation and stitching show only when a person says so.
+- 28 Dec: packing (faizan) was locked in on the "not on your account" page: it now has the menu button.
 - Rules checked in the Firestore emulator with the repo's firestore.rules: `potSave` commits accepted for the three, refused for Kashif, Arfat, QA and signed-out.
 ### Next
+- Merge with gv9usw (tried 28 Dec): conflicts in css/workbench.css, index.html, js/pos.js, sw.js. Git also keeps BOTH `const _poCutDone` lines with no conflict mark: delete the one with `po.flow===2`, or js/pos.js does not load. Keep both `ponLeave()` and the scroll to the top in `openPODetail`.
+- tests/rules-emulator-poflow.js reads the key lists by their old long names: against the live text (short names) its first check fails, the lists themselves are the same.
 - claude/project-thread-tx6ecx holds an older copy of this hub: merge this branch into it again. The PO Queue may only go when this is in.
 - After the release: Afnan, Ammar or Mustafa say where the 13 cut POs are (the main button walks through them).
 - Open: the next job from tags needs the Product Library in memory.

@@ -390,7 +390,7 @@ const _POR_MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','
 /* ── the miles: where a PO is ────────────────────────────────────────────
    Printing, embroidery, sublimation, stitching and garment dye write nothing on a PO by themselves, and making a PO live puts its currentStage
    straight to 'qc'. So currentStage says nothing about the place after the cut. The place is what a PERSON said last (po.moves, js/po-track.js).
-   A gate pass to a vendor (printing, embroidery, sublimation; js/vendor-pass.js) is a record of the same weight: at that vendor since the pass day, until a
+   A gate pass to a vendor (printing, embroidery, sublimation; js/vendor-pass.js) that names its PO (poId; one typed by hand on the Gate Pass page does not) is a record of the same weight: at that vendor since the pass day, until a
    later word or QC. Fully back = "Back from X", never the next place. QC's own counts are the third: the first pieces COUNTED move the PO to QC (28 Dec 2026), and
    "QC has 5 of 146" is said with it. Pressing "Start receiving" moves nothing. A later word wins, until QC counts pieces after it. Nobody said and QC counted nothing = "After the cut".
    Garment dye with a gate pass is ended by that pass coming back: then the pieces are at QC, and so they are after every job behind it. Late pieces QC counts meanwhile do not end it.
