@@ -176,7 +176,7 @@ Two sections of Inventory Intel, drawn by `js/stock-plan.js` (prefix `stkp`) fro
 - Tests: `tests/stock-plan-screens.test.js` (10 rules broken once), six `smoke-layout` fragments ("inventory intel — make next", "inventory intel — sell off"). Review page builder (outside the repo): `/tmp/review-src/build.js`.
 - **Not verified:** live data, a real phone, the real library copy on a device, how long the first plan takes on a phone.
 
-### The pieces to make are laid in a cutting ratio (28 Dec 2026, v548)
+### The pieces to make are laid in a cutting ratio (28 Dec 2026, v576)
 
 Owner: pieces are cut by ratio, 8 at most in one layer, quantity = ratio x layers, and every suggestion in the app follows it. The rule stands once, in New PO (`powFitOf` over `powFit`, js/po-work-core.js; po-flow.md, "Cutting ratio").
 
