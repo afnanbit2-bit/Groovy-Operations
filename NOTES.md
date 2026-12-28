@@ -1349,3 +1349,4 @@
 ## Second check: toast contrast + merge (28 Dec 2026, sw v543)
 - Merged origin/main (sw v541 + ours v539 -> v542; main.css ?v= -> 20261228paycheck4). Main has NO change to firestore.rules/firestore.hrm.rules since our base; rules-diet is only a publish request file (87e10f5a). PATCHED-DRAFTs still apply cleanly (patch --dry-run, output identical to drafts).
 - Fix: `.toast.warn` text was white on amber (3.8:1 light, 2:1 dark); now #1A1205; test checks >=4.5:1 in both themes (tests/payroll-check.test.js).
+- hrm-db emulator (28 Dec): tests/rules-emulator-hrm-db.js, unpatched firestore.hrm.rules: hrm.js 943 pass/21 fail, employees 59/2, other 8 suites 0 fail. Patched draft (CHECK_RULE=on): hrm.js 951/21 (same 21). All 23 failures pre-exist (loan-policy/purchase/umair cases whose collections are not in hrm rules, plus the 107-cell differentials). Original test on unpatched hrm rules: 929/26; our test fixes 5, adds none.
