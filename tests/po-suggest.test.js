@@ -1,5 +1,5 @@
-/* Suggested POs without a page: the rules (js/po-work-core.js, required in node as it is), then the real screen over the real Inventory Intel, calculator and "Make next" with the invented
-   shop of tests/stock-plan-screens.test.js: the same products and quantities as "Make next", drafts, old numbers, a phone, who gets in. The page itself: tests/e2e/po-suggest.e2e.js. */
+/* The suggestions of New PO without a page: the rules (js/po-work-core.js, required in node as it is), then the real screen over the real Inventory Intel, calculator and "Make next" with the invented
+   shop of tests/stock-plan-screens.test.js: the same products and quantities as "Make next", drafts, old numbers, a phone, who gets in. The page itself: tests/e2e/po-new.e2e.js. */
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const {suite,ROOT}=require('./harness'),{app}=require('./stock-plan-screens.test'),J=JSON.stringify;
@@ -8,7 +8,7 @@ const core=src=>{const m={exports:{}};new Function('module','require',src)(m,f=>
 const C0={console};vm.createContext(C0);vm.runInContext(SRC('stock-calc.js')+';this.stkPlan=stkPlan;',C0);
 const T='2026-12-26',P=o=>Object.assign({id:o.code,name:o.code,cat:'Winter tops',sub:'Hoodies',seasons:['winter','spring'],seasonOk:true,price:1000,launched:'2024-01-01',salesFrom:'2024-01-01',months:{},ord:0,rtd:0,lastSale:'2026-12-25',work:{},pos:[],sizes:[]},o);
 const Z=(z,q,sold)=>({z,q,on:sold==null?0:30,sold:sold||0,all:sold||0});   // sold in 30 days in stock
-const F=(code,x)=>Object.assign({code,name:code,approved:true,open:[],oldies:[]},x),draft=n=>({id:'PO-'+n,flow:2,poStatus:'reserved',qty:50});
+const F=(code,x)=>Object.assign({code,name:code,miss:[],open:[],oldies:[]},x),draft=n=>({id:'PO-'+n,flow:2,poStatus:'reserved',qty:50});
 function checks(X){
   const o={},one=p=>C0.stkPlan([P(Object.assign({code:'A1'},p))],T).items[0],lv=p=>X.powLate(one(p)),G=(l,f,skip)=>X.powSuggest(C0.stkPlan(l.map(P),T),f||(c=>F(c)),skip||(()=>false));
   // ── late: making takes 10 days ──   60 sold in 30 days = 2 a day
@@ -30,16 +30,22 @@ function checks(X){
   o['train: late ones, without a top-up that is too small for a PO']=codes(g.train)==='E,D';
   o['train: 12 at most']=G(Array.from({length:20},(x,i)=>({code:'K'+(10+i),sizes:[Z('M',0,60)]}))).train.length===12;
   // ── what New PO opens with ──
-  o['prefill: the pieces of the plan, by size, and the priority']=g.rows.every(r=>{const p=X.powPrefill(r,T),it=plan.by.get(r.code);return p.qty===it.make&&Object.values(p.sizes).reduce((a,b)=>a+b,0)===(it.sizes.some(z=>z.make)?it.make:0)&&p.from.rank===r.rank&&p.from.date===T;})&&g.rows.map(r=>X.powPrefill(r,T).priority).join()==='urgent,urgent,high,normal,normal,normal';
+  o['prefill: the pieces of the plan, by size, and the priority']=g.rows.every(r=>{const p=X.powPrefill(r,T),f=X.powFit(plan.by.get(r.code),r.F,0);return p.qty===f.total&&J(p.sizes)===J(f.sizes)&&Object.values(p.sizes).reduce((a,b)=>a+b,0)===p.qty&&X.powLay(p.sizes,{near:0}).off===0&&p.from.rank===r.rank&&p.from.date===T;})&&g.rows.map(r=>X.powPrefill(r,T).priority).join()==='high,high,normal,normal,normal,normal';
+  // ── every product has a row, also when nothing is suggested ──
+  {const q=G([...L,{code:'FULL',sizes:[Z('M',900,60)]},{code:'NOS',seasons:null,sizes:[Z('M',5,60)]}]),p=C0.stkPlan([...L,{code:'FULL',sizes:[Z('M',900,60)]},{code:'NOS',seasons:null,sizes:[Z('M',5,60)]}].map(P),T),w=(c,x)=>X.powRowOf(q,p,F(c,x)),D={open:[draft(7)]};
+   o['a searched product: the row of the list when it is on it']=w('E')===q.rows[0]&&w('NOS')===q.none.find(r=>r.code==='NOS');
+   o['enough stock: its numbers, no rank, and nothing filled in']=(r=>r.it.make===0&&r.late.level==='ok'&&!r.rank&&J(X.powPrefill(r,T))===J({code:'FULL'}))(w('FULL'));
+   o['a product Shopify does not have: said']=(r=>!r.it&&/not in the stock list/.test(X.powWhy(r)[0]))(w('ZZ'));o['a new code (-T) finds the numbers of the old one']=w('FULL-T').it===p.by.get('FULL')&&w('FULL-T').code==='FULL-T';
+   o['no numbers at all: a row that can still be picked, with its draft']=(r=>r.code==='E'&&!r.it&&X.powWhy(r)[0]===''&&r.d.length===1&&J(X.powPrefill(r,T))===J({code:'E'}))(X.powRowOf(null,null,F('E',D)));}
   // ── left out ──
   g=G([...L,{code:'CAP',cat:'Accessories',sizes:[Z('M',0,60)]},{code:'JEAN',cat:'Not made here',sizes:[Z('30',0,60)]},{code:'RET',retired:true,sizes:[Z('M',0,60)]},{code:'IGN',ignored:true,sizes:[Z('M',0,60)]},{code:'FULL',sizes:[Z('M',900,60)]}]);
   o['left out: caps, jeans, retired, ignored, and nothing to make']=codes(g.rows)==='E,D,C,B,N,S';
   // ── drafts ──
-  const f=c=>F(c,{D:{open:[draft(7)]},E:{open:[{id:'PO-8',flow:2,poStatus:'in_production',currentStage:'cutting',qty:5}]},C:{approved:false,oldies:[{id:'PO-3'}]},Q:{open:[draft(9)]}}[c]);
+  const f=c=>F(c,{D:{open:[draft(7)]},E:{open:[{id:'PO-8',flow:2,poStatus:'in_production',currentStage:'cutting',qty:5}]},C:{miss:['fab','chart'],oldies:[{id:'PO-3'}]},Q:{open:[draft(9)]}}[c]);
   g=G([...L,{code:'Q',seasons:null,sizes:[Z('M',5,60)]},{code:'R',seasons:[],sizes:[Z('M',5,60)]},{code:'CAP2',seasons:null,sizes:[]}],f,c=>c==='CAP2');
   o['a draft takes its product off the list and the train; a PO that is being cut does not']=codes(g.rows)==='E,C,B,N,S'&&codes(g.train)==='E'&&codes(g.drafts)==='D,Q'&&g.drafts[0].d[0].id==='PO-7'&&g.rows.map(r=>r.rank).join()==='1,2,3,4,5';
   o['no season: counted apart, a cap is not among them']=codes(g.none)==='R'&&g.noSeason===1&&X.powWhy(g.none[0])[0]==='No season yet';
-  o['a product that is not approved, and one with an old PO, stay on the list']=g.rows.some(r=>r.code==='C'&&!r.F.approved&&r.F.oldies.length===1);
+  o['a product with missing details, and one with an old PO, stay on the list']=g.rows.some(r=>r.code==='C'&&r.F.oldies.length===1);
   o['nothing to make: an empty list, no train']=(e=>!e.rows.length&&!e.train.length&&e.n.all===0)(G([{code:'FULL',sizes:[Z('M',900,60)]}]));
   // ── words, changes, age ──
   o['only 90 days of sales are read: "no sales last year" is not said']=X.powNoWhy('No sales in its season last year to go on',true)==='Its older sales are not read yet'&&X.powNoWhy('No season yet',true)==='No season yet'&&/last year/.test(X.powNoWhy('No sales in its season last year to go on',false));
@@ -79,7 +85,7 @@ module.exports=async function(){
   brk('late counts the soon days',"low[1]<mk?'late'","low[1]<mk+POW_SOON?'late'",'soon:');
   brk('drafts stay on the list',"if(d.length)drafts.push(Object.assign(r,{d}));else rows.push(r);","rows.push(r);",'a draft takes');
   brk('late ones are not first',"at(a[0])-at(b[0])||","",'order:');
-  brk('the small top-ups ride',"&&r.list==='now').slice",").slice",'train: late ones');
+  brk('the small top-ups ride',"&&r.list!=='next'&&!powSmall(r)).slice",").slice",'train: late ones');
   brk('small top-ups count as late',"G.rows.filter(r=>!powSmall(r)&&(","G.rows.filter(r=>(",'a small top-up');
   brk('a cap is asked for its season',"if(skip(m.code))return;","",'no season:');
 
@@ -92,7 +98,7 @@ module.exports=async function(){
   s.ok('a name is never markup',!/<img src=x/.test(b.rowsHtml())&&/&#60;img src=x/.test(b.rowsHtml()));
   s.ok('no season: with a way to the library',b.g().noSeason>=1&&/No season yet/.test(b.rowsHtml()));
   s.ok('money is the selling price only, as "Make next" shows it',!/cost|margin|profit/i.test(b.rowsHtml()));
-  s.ok('an unapproved product is on the list with a tag',b.g().rows.filter(r=>!r.F.approved).length===(b.rowsHtml().match(/To approve/g)||[]).length-b.g().none.filter(r=>r.F&&!r.F.approved).length);
+  {const g=b.g(),all=[...g.rows,...g.drafts,...g.none].filter(r=>r.F&&r.F.code&&!r.F.retired&&r.F.miss.length);s.ok('a product with missing details says how many',all.length>0&&all.length===(b.rowsHtml().match(/\d+ details? missing</g)||[]).length,all.length+' '+(b.rowsHtml().match(/\d+ details? missing/g)||[]).length);s.ok('no word of approving is left',!/approve/i.test(b.rowsHtml()));}
 
   s.section('a PO is made');
   {const c=b.g().rows[0],reads=b.reads(),pre=b.R('_spoKey()');b.R('allPOs.unshift('+J({id:'PO-50',fbKey:'PO-50',code:c.code,name:c.F.name,qty:40,flow:2,poStatus:'reserved',stages:{},ts:Date.parse('2026-12-25'),createdAt:'2026-12-25'})+')');
@@ -109,15 +115,23 @@ module.exports=async function(){
   b.R('_siLinesScope="window"');const w=await b.R('ponSellLoad()');s.ok('only the last 90 days are read: said',w.part===true);b.R('_siFullFromCopy=async()=>{_siLinesScope="full";return true;}');s.ok('the older sales are on this device: used without asking',(await b.R('ponSellLoad()')).part===false);
 
   s.section('Refresh');
-  {b=await screen();const calls=[];b.A.ctx.__calls=calls;b.R('currentPage="po-suggest";siRefresh=async o=>{__calls.push(o);return{read:[]};}');await Promise.all([b.R('ponRefresh()'),b.R('ponRefresh()')]);
+  {b=await screen();const calls=[];b.A.ctx.__calls=calls;b.R('currentPage="po-create";_ponDraw=_ponSell=()=>{};siRefresh=async o=>{__calls.push(o);return{read:[]};}');await Promise.all([b.R('ponRefresh()'),b.R('ponRefresh()')]);
    s.eq('one refresh of Inventory Intel for two presses, allowed on this page',J(calls),J([{anywhere:true}]));s.ok('nothing newer is said',/nothing newer/.test(b.R('_ponFresh.say')));
    b.R('siRefresh=async()=>({error:"meta"})');await b.R('ponRefresh()');s.ok('a refresh that fails is said, and the plan stays',b.R('_ponFresh.bad')&&b.R('_ponSellR.st')==='ok');}
-  {const c=app({hist:'ok'});await c.ready();c.R('currentPage="po-suggest"');s.eq('without that, the refresh stays Inventory Intel\'s own',J(await c.R('siRefresh()')),J({skipped:'not-ready'}));}
+  {const c=app({hist:'ok'});await c.ready();c.R('currentPage="po-create"');s.eq('without that, the refresh stays Inventory Intel\'s own',J(await c.R('siRefresh()')),J({skipped:'not-ready'}));}
+
+  s.section('the search, and the list beside the form');
+  {b=await screen();b.R('poFlowIsPc=()=>true');const by=q=>b.R('_spoHits('+J(q)+').map(i=>i.code)'),all=b.R('_ponPool().map(i=>i.code)'),c=all[0];
+   s.eq('the exact code comes first',by(c.toLowerCase())[0],c);s.ok('every word must be there',by(c.toLowerCase()+' zzzz').length===0);s.ok('it looks through the whole library, not only what is suggested',by('').length===all.length&&all.length>b.g().rows.filter(r=>r.F).length);
+   s.ok('a searched product opens the form, also one with a draft; on the list its PO opens',b.R('_spo.q="x";_spoTo({code:"A",d:[{id:"PO-1"}]})')==='data-go="A"'&&b.R('_spo.q="";_spoTo({code:"A",d:[{id:"PO-1"}]})')==='data-po="PO-1"'&&b.R('_spo.mode="sample";_spoTo({code:"A",d:[{id:"PO-1"}]})')==='data-go="A"');b.R('_spo.mode=""');
+   const r=b.g().rows[0],slim=b.R('_ponS={code:'+J(r.F.code)+'};(()=>{const G=powSuggest(_ponSellR.plan,_spoFact,_spoSkip);return G.rows.map(x=>_spoSlim(_ponSellR.plan,x)).join("");})()');
+   s.ok('the narrow row: pieces, and the open one is marked once',slim.includes('<span class="q">'+r.fit.total.toLocaleString('en-US')+'<')&&(slim.match(/aria-current/g)||[]).length===1);
+   const h=b.rowsHtml();s.ok('the wide row: stock and pieces by size, and the total of the plan',(h.match(/<table class="spo-z"/g)||[]).length===b.g().rows.length&&h.includes('<td>'+r.fit.total.toLocaleString('en-US')+'</td></tr></tbody><caption>'));s.ok('and sells a day, lasts, making time, on order',['Sells a day','Lasts','Making','On order'].every(t=>h.includes('<small>'+t+'</small>')));}
 
   s.section('phone, and who');
-  b=await screen({phone:true});{const h=b.rowsHtml(),G=b.g();s.ok('phone: it says to make it on a PC, and nothing opens New PO',(h.match(/Make it on a PC/g)||[]).length===G.rows.length+G.none.length&&!/data-go/.test(h));}
+  b=await screen({phone:true});{const h=b.rowsHtml(),G=b.g();s.ok('phone: it says to make it on a PC, and nothing opens the form',(h.match(/Make it on a PC/g)||[]).length===G.rows.length+G.none.length&&!/data-go/.test(h));}
   {const src=SRC('po-suggest.js');s.ok('no browser dialogs, no listener on the database, no writing',!/\b(alert|confirm|prompt)\(|onSnapshot|setDoc|updateDoc|runTransaction|getDocs/.test(src));
    s.ok('it never works out a quantity',!/stkMake|\bmake\s*[*+-]/.test(src));s.ok('"Garment dye" is the only word for it',!/wash/i.test(src));}
-  const m={innerHTML:''};b.A.ctx.__m=m;b.R('session.u="arfat";spoRenderPage(__m)');s.ok('for nobody else',/Only Afnan, Ammar and Mustafa/.test(m.innerHTML));
+  b.R('session.u="arfat"');s.ok('for nobody else',/Not authorized/.test(b.R('renderPOCreate()')));
   return s;
 };
