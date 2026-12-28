@@ -314,15 +314,16 @@ function _embRecipeWarning(j){
   const r=_embJobRecipe(j);
   return !r?'Recipe missing — PP blocked':r.status!=='locked'?'Recipe not locked yet':'';
 }
-// Kinds of work (printing / embroidery / sublimation) the recipe asks for that no job of this PO covers.
+// Kinds of work (printing / embroidery / sublimation) the recipe or the PO itself (po.jobs, New PO) asks for that no job of this PO covers.
+const _embPoKinds=j=>{const p=allPOs.find(x=>x.id===j.poNumber);return(p&&Array.isArray(p.jobs)?p.jobs:[]).map(x=>x.kind);};
 function _embMissingKinds(j){
-  const r=_embJobRecipe(j); if(!r)return[];
+  const r=_embJobRecipe(j);
   const have=allPrintingJobs.filter(x=>x.poNumber===j.poNumber).map(inferJobType);
-  return[...new Set((r.printing?.processTypes||[]).map(p=>inferJobType({processType:p})))].filter(k=>!have.includes(k));
+  return[...new Set([..._embPoKinds(j),...(r?.printing?.processTypes||[]).map(p=>inferJobType({processType:p}))])].filter(k=>!have.includes(k));
 }
 function _embMissingKindsHTML(j){
   const k=_embMissingKinds(j); if(!k.length||j.currentStage==='closed')return'';
-  return`<div style="font-size:11px;color:var(--amber);margin-top:4px;font-weight:600">⚠ This recipe also needs: ${k.map(x=>JOB_TYPES[x].label).join(', ')}. No job for it yet.</div>`;
+  return`<div style="font-size:11px;color:var(--amber);margin-top:4px;font-weight:600">⚠ ${k.some(x=>_embPoKinds(j).includes(x))?'This PO':'This recipe'} also needs: ${k.map(x=>JOB_TYPES[x].label).join(', ')}. No job for it yet.</div>`;
 }
 function prntId(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
 function nowIso(){ return new Date().toISOString(); }
@@ -2744,10 +2745,11 @@ async function _embCreateJob(po,patch){
   const recipe=_embJobRecipe({recipeId:emb.recipeId,articleCode:emb.articleCode||po.code});
   const processType=emb.processType||(recipe?.printing?.processTypes||[])[0]||'rubber';
   const dept=PROCESS_TYPES[processType]?.dept==='external'?('external_'+processType):'inhouse_printing';
-  // A PO of the New PO form (sheetVersion) passes its priority on; an older PO always gave a normal job. Embroidery ticked alone (emb.processType) with a
+  // A PO of the New PO form (sheetVersion) passes its priority on; an older PO always gave a normal job. Embroidery or sublimation ticked alone (emb.processType) with a
   // recipe that only prints: that print's rate and tier are not this job's, and approving the recipe does not turn it into a print (processSet).
   const own=po.sheetVersion>0,priority=own&&SLA_HOURS[po.priority]?po.priority:'normal';
-  const types=recipe?.printing?.processTypes||[],only=own&&emb.processType==='embroidery',rate=only&&!types.includes('embroidery')?null:recipe?.printing;
+  const types=recipe?.printing?.processTypes||[],outside=processType==='embroidery'||processType==='sublimation',only=own&&outside&&emb.processType===processType,rate=only&&!types.includes(processType)?null:recipe?.printing;
+  const asked=own&&(po.jobs||[]).find(x=>x.kind===processType),skipPP=only&&processType==='sublimation',first=skipPP?'bulk_printing':'po_received';   // sublimation has no PP step, as in a job made by hand
   const now=nowIso();
   const id=prntId();
   const plannedSizes=patch.plannedSizes||{};
@@ -2761,7 +2763,7 @@ async function _embCreateJob(po,patch){
     articleCode:emb.articleCode||po.code,
     articleName:emb.articleName||po.name,
     recipeId:recipe?._id||emb.recipeId||null,
-    processType,departmentType:dept,...(only?{processSet:true}:{}),vendorName:null,
+    processType,departmentType:dept,...(only?{processSet:true}:{}),vendorName:outside&&asked?asked.vendor:null,
     totalQty:disp.totalQty,sizeBreakdown:disp.sizeBreakdown,bundleDetails:'',
     plannedSizes,plannedTotal:_embSizesTotal(plannedSizes),
     actualSizes:actualSizes||null,actualTotal:actualSizes?_embSizesTotal(actualSizes):0,
@@ -2769,16 +2771,16 @@ async function _embCreateJob(po,patch){
     cutMaster:(patch.issue&&patch.issue.cutMaster)||'',
     complexityTier:rate?.complexityTier||emb.complexityTier||1,
     ratePerPiece:rate?.ratePerPiece||emb.ratePerPiece||0,
-    priority,currentStage:'po_received',status:'active',
+    priority,currentStage:first,status:'active',
     assignedTo:'asghar',qcIncharge:'haris',
     createdBy:'System (auto-PO)',createdAt:now,updatedAt:now,
-    ppRequired:true,ppMode:recipe?.status==='locked'?'repeat_article':'new_article',
-    ppAttempts:[],ppApprovalStatus:'pending',
-    ppApprovedBy:null,ppApprovedAt:null,
-    bulkStartedAt:null,bulkCompletedAt:null,finalQcStatus:null,
+    ppRequired:!skipPP,ppMode:recipe?.status==='locked'?'repeat_article':'new_article',
+    ppAttempts:[],ppApprovalStatus:skipPP?'approved':'pending',
+    ppApprovedBy:skipPP?'System':null,ppApprovedAt:skipPP?now:null,
+    bulkStartedAt:skipPP?now:null,bulkCompletedAt:null,finalQcStatus:null,
     recipeWarning:!recipe?'Recipe missing — PP blocked':recipe.status!=='locked'?'Recipe not locked yet':'',
     handoff:{forwardedToBundlingBy:null,forwardedToBundlingAt:null,acceptedByZohaibAt:null,forwardedToStitchingBy:null,forwardedToStitchingAt:null,acceptedByWaqasAt:null,stitchingForwardedToQcAt:null},
-    stageHistory:[{stage:'po_received',by:'System',at:now,
+    stageHistory:[{stage:first,by:'System',at:now,
       note:patch.issue?`Auto-created when fabric was issued for PO ${po.id}${patch.issue.gpId?` (${patch.issue.gpId})`:''}`
                       :`Auto-created when PO ${po.id} cutting completed`}]
   };

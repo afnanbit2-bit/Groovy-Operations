@@ -369,7 +369,7 @@ window.openStageWork=async function(fbKey,stage){
 };
 
 // ── PO Detail ──
-window.openPODetail=function(fbKey){viewingPO=fbKey;currentPage='po-detail';document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));renderDetailPage();};
+window.openPODetail=function(fbKey){if(typeof ponLeave==='function')ponLeave();viewingPO=fbKey;currentPage='po-detail';document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));renderDetailPage();};
 
 // Fabric currently RESERVED for a PO (rolls + weight), read from the live
 // fabric inventory. Used for the reserve-order coverage hint, and by Cancel / Delete PO.
@@ -561,7 +561,7 @@ function renderDetailPage(){
       ${typeof window.poPrintButtonHTML==='function'?window.poPrintButtonHTML(po,_isCancelled):`<button class="btn-pdf" onclick="window.generatePOPdf('${po.fbKey}')">⬇ PDF</button>`}
       ${typeof ponOwns==='function'&&ponOwns(po)?ponButtons(po):_poCanEdit()?`<button class="btn-outline" style="font-size:13px" onclick="window.openPOEdit('${po.fbKey}')">Edit PO</button>`:''}
       ${_poCanDelete()?`<button class="btn-outline" style="font-size:13px" onclick="window.deletePO('${po.fbKey}','${po.id}')">Delete PO</button>`:''}
-      ${_poCanCancel()&&!_isCancelled&&po.currentStage!=='completed'?`<button class="btn-outline" style="font-size:13px" onclick="window.cancelPO('${po.fbKey}','${po.id}')">Cancel PO</button>`:''}
+      ${_poCanCancel()&&!_isCancelled&&po.currentStage!=='completed'&&!_poCutDone(po)?`<button class="btn-outline" style="font-size:13px" onclick="window.cancelPO('${po.fbKey}','${po.id}')">Cancel PO</button>`:''}
     </div>
   </div>
   ${typeof window.poPrintInfoHTML==='function'?window.poPrintInfoHTML(po):''}
@@ -717,7 +717,9 @@ window.deletePO=async function(fbKey,poId){
   const po=(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).find(p=>p.fbKey===fbKey)||{id:poId,fbKey};
   // Look BEFORE anything is changed — not even the fabric restock below runs
   // for a PO that is about to be refused.
-  const res=await _poLinkedRecords(po);
+  const res=await _poLinkedRecords(po);let trail=false;                      // trail: a draft of New PO with a store request nobody gave anything out for. It goes with the PO
+  if(typeof ponTrail==='function')try{trail=await ponTrail(po);}catch(e){res.failed.push('po_issue_requests');}
+  if(trail&&res.counts.trim===1){res.counts.trim=0;res.total--;}
   if(res.failed.length){
     showToast(`PO ${poId} was NOT deleted: could not read ${res.failed.join(', ')} from the server (offline or refused), so it cannot be shown to have no linked records. Nothing was changed.`,true);
     return;
@@ -725,7 +727,7 @@ window.deletePO=async function(fbKey,poId){
   if(res.total>0){
     const msg=`PO ${poId} cannot be deleted: it has ${_poLinkSummary(res)}. Deleting it would leave those records pointing at a PO that no longer exists. Nothing was changed.`;
     showToast(msg,true);
-    if(_poCanCancel()&&poStatusOf(po)!==_PO_CANCELLED&&await poAsk(`${msg}\n\nCancel PO ${poId} instead? It stays in the registry marked Cancelled and leaves the pipeline. Nothing is removed.`,{ok:'Cancel the PO',no:'Keep it'})){
+    if(_poCanCancel()&&poStatusOf(po)!==_PO_CANCELLED&&!_poCutDone(po)&&await poAsk(`${msg}\n\nCancel PO ${poId} instead? It stays in the registry marked Cancelled and leaves the pipeline. Nothing is removed.`,{ok:'Cancel the PO',no:'Keep it'})){
       return window.cancelPO(fbKey,poId);
     }
     return;
@@ -736,7 +738,8 @@ window.deletePO=async function(fbKey,poId){
     // Before the PO is gone. If the rolls cannot go back it throws, and the PO is not deleted.
     let restockNote='';
     if(held.rolls)restockNote=` · ${await fabReleaseForPO(poId,held.codes,'deleted')} fabric roll(s) put back in stock`;
-    await deleteDoc(doc(db,'pos',fbKey));await logActivity('PO deleted',`PO ${poId} deleted`);showToast(`PO ${poId} deleted${restockNote}`);await loadData();window.showPage('po-registry');
+    if(typeof ponDraft==='function'&&ponDraft(po))await ponDelete(po);else await deleteDoc(doc(db,'pos',fbKey));
+    await logActivity('PO deleted',`PO ${poId} deleted`);showToast(`PO ${poId} deleted${restockNote}`);await loadData();window.showPage('po-registry');
   }
   catch(e){showToast('Error: '+e.message,true);}
 };
@@ -836,6 +839,8 @@ function _poLinkSummary(res){
   if(res.own>0)parts.push('production already recorded on the PO itself ('+res.own+' item'+(res.own===1?'':'s')+')');
   return parts.join(', ');
 }
+/* A flow:2 PO whose cut is recorded: the cloth is cut, so it cannot be cancelled any more. */
+const _poCutDone=po=>!!po&&po.flow===2&&!!(po.cutAt||po.cutEntry&&po.cutEntry.committedAt||po.stages&&po.stages.cutting&&po.stages.cutting.done);
 function _poCanCancel(){return !!(session&&(session.role==='owner'||session.u==='mustafa'));}
 // Cancel a PO without removing anything. Only NEW fields are added, and the
 // two values it overwrites are kept beside them (cancelledFromStatus /
@@ -927,8 +932,9 @@ window.cancelPO=async function(fbKey,poId){
   const po=(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
   const id=po.id||poId;
-  const st=poStatusOf(po);
+  const st=poStatusOf(po),isCut=`${id} is already cut, so it cannot be cancelled. Nothing was changed.`;
   if(st===_PO_CANCELLED){showToast(`${id} is already cancelled.`,true);return;}
+  if(_poCutDone(po)){showToast(isCut,true);return;}
   if(st===PO_STATUS.COMPLETE||po.currentStage==='completed'){showToast(`${id} is completed and cannot be cancelled.`,true);return;}
   const ans=await poAsk(`Why is ${id} being cancelled? (Required — it is kept on the PO.)`,{field:'text',label:'Reason',required:true,ok:'Cancel the PO',no:'Keep it',danger:true});
   const reason=String(ans&&ans.value||'').trim();
@@ -950,6 +956,7 @@ window.cancelPO=async function(fbKey,poId){
       const lst=poStatusOf(lv);
       if(lst===_PO_CANCELLED)return{blocked:'already'};
       if(lst===PO_STATUS.COMPLETE||lv.currentStage==='completed')return{blocked:'complete'};
+      if(_poCutDone(lv))return{blocked:'cut'};
       const patch={
         poStatus:_PO_CANCELLED,currentStage:null,
         cancelledAt:cancel.at,cancelledBy:cancel.by,cancelledReason:cancel.reason,
@@ -966,7 +973,7 @@ window.cancelPO=async function(fbKey,poId){
       return{jobs:jobs.map(j=>({id:j.id,patch:j.patch})),po:lv};
     });
     if(out.blocked){
-      showToast(out.blocked==='gone'?'PO not found.':out.blocked==='already'?`${id} is already cancelled.`:`${id} is completed and cannot be cancelled.`,true);
+      showToast(out.blocked==='gone'?'PO not found.':out.blocked==='already'?`${id} is already cancelled.`:out.blocked==='cut'?isCut:`${id} is completed and cannot be cancelled.`,true);
       await loadData();
       return;
     }
