@@ -10,7 +10,7 @@ never contact Google). Built Dec 2026 on branch `claude/project-thread-u3oyus`.
 npm run testcopy          # same as: node tools/testcopy/start.mjs
 ```
 
-Flags: `--no-seed` (empty emulators), `--no-web`, `--no-functions`, `--hrm-db` (turn the HRM second database ON in the app
+Flags: `--no-seed` (empty emulators), `--no-web`, `--no-functions`, `--no-portal`, `--hrm-db` (turn the HRM second database ON in the app
 and the functions, see below). First run installs `firebase-tools` and `firebase-admin` into `tools/testcopy/node_modules`
 (gitignored, never part of the Netlify build) and downloads the emulator jars; needs Java and Node 22. Start takes about 20 s
 once installed. Ctrl-C stops everything it started. Logs: `tools/testcopy/.run/emulators.log`.
@@ -68,6 +68,17 @@ the file is unchanged and the switch stays inert. Also in the served copy: `/sw.
 `/version.json` is a fixed answer, `tools/ tests/ docs/ plans/ .git/` are not served. `--hrm-db` also sets
 `localStorage gv_hrm_db=1` (the app's own HRM second-database flag) and starts the functions with `HRM_DB=1`.
 
+## The HRM portal (`portal.mjs`, served at /hrm/)
+
+The portal is a Vite build with the live Firebase config compiled in. `portal.mjs` copies `hrm-portal/` to
+`tools/testcopy/.run/portal-src` (the real folder is untouched), applies three text patches to the COPY (demo config + Auth
+emulator, Firestore emulator for both databases, RTDB emulator; also the cookie-less `public/enter.html`, which loads the SDK from
+`/assets/vendor` instead of gstatic), runs `npm ci` there once and builds into `.run/portal-dist`. `start.mjs` does this on the
+first run (about 30 s after the first install; `--no-portal` skips it). `web.mjs` puts Netlify's edge gate in front of `/hrm/*`
+by calling the edge function's own `gateDecision` (`netlify/lib/hrm-gate.mjs`) with the same cookie that `hrm-session` signs.
+Verified path: sign in at `/`, open `/hrm/` -> `enter.html` trades the token for the cookie -> `/hrm/home` shows 10 employees.
+If a patch anchor moves (someone refactors `firebase.ts`), `portal.mjs` fails loudly with the anchor it could not find.
+
 ## Functions (`functions.mjs`, `functions-server.cjs`)
 
 The function files run unmodified. Their environment is built from nothing: emulator hosts, a **throwaway fake service
@@ -104,8 +115,9 @@ Node 22, Java and the one-time `npm install` of `firebase-tools` (to the registr
 
 ## Honest limits (read these)
 
-* The HRM portal (`/hrm/`, Vue) is a Vite build with the live Firebase config compiled in; this copy does not build it unless
-  `portal.mjs` has been run (see the portal section if present). Without it `/hrm/` answers 503 with that hint.
+* HRM portal features that the portal itself hides behind policy flags ("Leave is not switched on", "Announcements are not
+  switched on on the server yet") stay hidden: the seed's `hrm_policies/main` does not switch them on. A worker session shows
+  "Your login cannot read loans yet. Rules need publishing" because the CURRENT repo rules say so.
 * Shopify, couriers, Instagram, Cloudinary pictures (the app shows broken images; the seed has no picture URLs), the K40
   device, push notifications and email are not there. The seed has no Shopify-synced customer data beyond a few invented orders.
 * The seed is wide, not deep: the main screens render, many rarely used collections (Master Accounts, QC lots, marketing, Denim)

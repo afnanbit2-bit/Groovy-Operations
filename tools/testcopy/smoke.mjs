@@ -4,7 +4,8 @@
 // Checks: refuses to start next to a live credential; seed counts in both databases + auth + rtdb; sign-in (owner, worker);
 // one rules DENY per database and for the realtime database (and an ALLOW, so a deny is not just "everything is closed");
 // functions: signup-status, act-as, hrm-session, and a stub answers "disabled in test copy"; the app page is served in emulator mode.
-// --browser adds a real-Chromium sign-in (needs Playwright; skipped, and said so, when it is not installed).
+// --browser adds a real-Chromium sign-in (needs Playwright; skipped, and said so, when it is not installed); with --portal the HRM
+// portal is built too (tools/testcopy/portal.mjs, needs `npm ci` of hrm-portal once) and opened as the owner.
 // CI-ready: no secrets, no network beyond 127.0.0.1 (plus the one-time install of firebase-tools), nothing outside tools/testcopy/.run.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -29,7 +30,7 @@ async function main() {
   refuseIfLive();
 
   let h;
-  try { h = await startTestCopy({ quiet: true }); } catch (e) { console.error('smoke: could not start the test copy:', e.message || e); return 2; }
+  try { h = await startTestCopy({ quiet: true, portal: args.has('--portal') }); } catch (e) { console.error('smoke: could not start the test copy:', e.message || e); return 2; }
   try {
     console.log('smoke: seed');
     const nPos = await list('(default)', 'pos', ownerHdr), nGp = await list('(default)', 'gatepasses', ownerHdr), nStore = await list('(default)', 'store_items', ownerHdr);
@@ -89,6 +90,11 @@ async function main() {
           await p.fill('#l-user', u); await p.fill('#l-pass', TEST_PASSWORD); await p.click('#login-btn');
           const ok = await p.waitForFunction(() => typeof session !== 'undefined' && session && session.u, null, { timeout: 30000 }).then(() => p.evaluate(() => session.u + '/' + session.role)).catch(() => null);
           check(`browser: ${u} signs in to the app (${role})`, ok === u + '/' + role, ok);
+          if (args.has('--portal') && u === 'afnan') {
+            await p.goto(`http://localhost:${PORTS.web}/hrm/`);
+            const txt = await p.waitForFunction(() => /People\s*10\s*Employees on file/.test(document.body.innerText) ? document.body.innerText : null, null, { timeout: 40000 }).then(h => h.jsonValue()).catch(() => null);
+            check('browser: the HRM portal opens for the owner (cookie via hrm-session) and counts 10 employees', !!txt && /People\s*10\s*Employees on file/.test(txt), (txt || '').slice(0, 120));
+          }
           await ctx.close();
         }
         await b.close();

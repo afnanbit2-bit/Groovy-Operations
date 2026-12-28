@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // tools/testcopy/start.mjs: ONE command that starts the whole local test copy of GRVY Ops. Nothing in it can reach live.
-//   node tools/testcopy/start.mjs [--no-seed] [--no-web] [--no-functions] [--hrm-db] [--keep-open]
+//   node tools/testcopy/start.mjs [--no-seed] [--no-web] [--no-functions] [--no-portal] [--hrm-db] [--keep-open]
 //   npm run testcopy
 // Starts: Firebase emulators (auth, firestore with BOTH databases `(default)` and `hrm-db` under the repo's CURRENT rules,
 // realtime database with database.rules.json), the seed, the web server (the app against the emulators) and the functions shim.
@@ -13,7 +13,7 @@ import { HERE, REPO, PROJECT, HOST, PORTS, TEST_PASSWORD, FIREBASE_BIN, RUN_DIR,
 import { runSeed, userDefs } from './seed.mjs';
 
 export async function startTestCopy(opts = {}) {
-  const o = Object.assign({ seed: true, web: true, functions: true, hrmDb: false, quiet: false }, opts);
+  const o = Object.assign({ seed: true, web: true, functions: true, hrmDb: false, portal: true, quiet: false }, opts);
   const log = (...a) => { if (!o.quiet) console.log(...a); };
   refuseIfLive();
   ensureDeps();
@@ -38,8 +38,10 @@ export async function startTestCopy(opts = {}) {
     if (o.seed) await runSeed({ quiet: o.quiet });
     // 4. the web server and the functions
     let web = null, fns = null;
-    if (o.functions && fs.existsSync(path.join(HERE, 'functions.mjs'))) { const m = await import('./functions.mjs'); fns = await m.startFunctions({ hrmDb: o.hrmDb, quiet: o.quiet }); kids.push({ stop: fns.stop }); }
-    if (o.web && fs.existsSync(path.join(HERE, 'web.mjs'))) { const m = await import('./web.mjs'); web = await m.startWeb({ hrmDb: o.hrmDb, functionsPort: fns ? fns.port : null, quiet: o.quiet }); kids.push({ stop: web.stop }); }
+    if (o.functions) { const m = await import('./functions.mjs'); fns = await m.startFunctions({ hrmDb: o.hrmDb, quiet: o.quiet }); kids.push({ stop: fns.stop }); }
+    if (o.web) { const m = await import('./web.mjs'); let portalDir = null;
+      if (o.portal) { const pm = await import('./portal.mjs'); log('testcopy: HRM portal build (first run installs its dependencies, a few minutes)...'); portalDir = pm.buildPortal(); }
+      web = await m.startWeb({ hrmDb: o.hrmDb, functionsPort: fns ? fns.port : null, quiet: o.quiet, portalDir, hrmSecret: fns ? fns.hrmSecret : null, hrmAccess: fns ? fns.hrmAccess : 'all' }); kids.push({ stop: web.stop }); }
     return { stop, web, fns, emulators: fb };
   } catch (e) { await stop(); throw e; }
 }
@@ -57,7 +59,7 @@ ${o.has('--no-web') ? '' : ` App:          http://localhost:${PORTS.web}/?env=em
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const f = new Set(process.argv.slice(2));
-  startTestCopy({ seed: !f.has('--no-seed'), web: !f.has('--no-web'), functions: !f.has('--no-functions'), hrmDb: f.has('--hrm-db') })
+  startTestCopy({ seed: !f.has('--no-seed'), web: !f.has('--no-web'), functions: !f.has('--no-functions'), hrmDb: f.has('--hrm-db'), portal: !f.has('--no-portal') })
     .then(h => {
       banner(f);
       const bye = async () => { console.log('\ntestcopy: stopping...'); await h.stop(); process.exit(0); };

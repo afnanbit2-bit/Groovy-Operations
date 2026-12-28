@@ -19,11 +19,12 @@ function fakeServiceAccount() {
 
 export async function startFunctions({ hrmDb = false, quiet = false, port = PORTS.functions } = {}) {
   fs.mkdirSync(RUN_DIR, { recursive: true });
+  const secret = crypto.randomBytes(32).toString('hex');
   const env = childEnv({
     TESTCOPY_FN_PORT: String(port),
     NODE_PATH: path.join(HERE, 'node_modules'),
     FIREBASE_SERVICE_ACCOUNT: fakeServiceAccount(),
-    HRM_COOKIE_SECRET: crypto.randomBytes(32).toString('hex'),
+    HRM_COOKIE_SECRET: secret,
     HRM_ACCESS: 'all',                    // the portal is open to every role in the test copy (live default: owner)
     SIGNUP_ENABLED: '1',                  // sign-up open, so the login's sign-up links show
     SIGNUP_CODE_PEPPER: 'testcopy-pepper-not-a-secret',
@@ -32,6 +33,6 @@ export async function startFunctions({ hrmDb = false, quiet = false, port = PORT
   const child = spawn(process.execPath, [path.join(HERE, 'functions-server.cjs')], { cwd: REPO_CWD(), env, stdio: ['ignore', fs.openSync(path.join(RUN_DIR, 'functions.log'), 'w'), fs.openSync(path.join(RUN_DIR, 'functions.log'), 'a')] });
   await waitForPort(port, 30000);
   if (!quiet) console.log(`testcopy: functions at http://${HOST}:${port}/.netlify/functions/<name> (shopify, couriers, instagram, device, backups are stubbed)`);
-  return { port, stop: async () => { child.kill('SIGINT'); } };
+  return { port, hrmSecret: secret, hrmAccess: 'all', stop: async () => { child.kill('SIGINT'); } };
 }
 function REPO_CWD() { return path.resolve(HERE, '..', '..'); }

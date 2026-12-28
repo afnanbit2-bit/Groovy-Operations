@@ -115,6 +115,8 @@ function mainCollections() {
   // user_profiles: one per sign-in person
   c.user_profiles = {};
   for (const d of userDefs()) c.user_profiles[uidOf(d.u)] = { uid: uidOf(d.u), username: d.u, name: d.name, updatedAt: ms(0) };
+  // the signed-up employee (what signup-activate.js writes): the app builds the session from this document
+  c.user_accounts = { ['tc-' + EMP[0][1]]: { status: 'active', role: 'worker', username: EMP[0][1], displayName: EMP[0][0], employeeId: empId(0), k40Id: EMP[0][5], createdAt: ms(-100) } };
   return c;
 }
 
