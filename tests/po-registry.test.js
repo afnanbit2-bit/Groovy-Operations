@@ -108,6 +108,7 @@ module.exports=async function(){
   {
     const A=(u,r)=>boot({pos:LIVE,session:{u:u,role:r,name:u}});
     const f=A('faizan','packing').home();s.ok('packing is pointed at the QC Department, no POs',/data-por-restricted="1"/.test(f)&&/QC Department/.test(f)&&!/prs-pl/.test(f));
+    for(const h of [f,A('faizan','packing').open('PO-070')])s.ok('and packing is not locked in: the menu button is there, no PO is shown',/data-do="menu"/.test(h)&&!/PO-070/.test(h));
     const h=A('arfat','manager').open('PO-070');s.ok('Arfat sees the PO, not the buttons',/PO-070/.test(h)&&!/data-do="to"/.test(h));
     for(const u of ['afnan','ammar','mustafa'])s.ok(u+' may say it',/data-do="to"/.test(A(u,'manager').open('PO-070')));
   }

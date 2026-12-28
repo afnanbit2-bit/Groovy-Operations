@@ -388,7 +388,7 @@ const _POR_MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','
 /* ── the miles: where a PO is ────────────────────────────────────────────
    Printing, embroidery, sublimation, stitching and garment dye write nothing on a PO by themselves, and making a PO live puts its currentStage
    straight to 'qc'. So currentStage says nothing about the place after the cut. The place is what a PERSON said last (po.moves, js/po-track.js).
-   A gate pass to a vendor (printing, embroidery, sublimation; js/vendor-pass.js) is a record of the same weight: at that vendor since the pass day, until a
+   A gate pass to a vendor (printing, embroidery, sublimation) that names its PO (poId; the form on the Gate Pass page does not, only the automatic passes of js/vendor-pass.js will) is a record of the same weight: at that vendor since the pass day, until a
    later word or QC. Fully back = "Back from X, place not told", never the next place. QC's own counts are the third: the first pieces COUNTED move the PO to QC (28 Dec 2026), and
    "QC has 5 of 146" is said with it. Pressing "Start receiving" moves nothing. A later word wins, until QC counts pieces after it. Nobody said and QC counted nothing = "After the cut".
    docs/claude/po-flow.md. */
@@ -424,7 +424,7 @@ function porQc(po){
   Q.lastMs=Q.counts.length?Q.counts[Q.counts.length-1].ms:null;
   return Q;
 }
-// The job of a gate pass that took a PO's pieces to a vendor, or ''. The words are read as js/vendor-pass.js vgpKindOf reads them ("Sublimation print" is sublimation).
+// The job of a gate pass that took a PO's pieces to a vendor, or ''. "Sublimation print" is sublimation.
 const _POR_PASS_JOB=[['sublimation',/subl/i],['printing',/print/i],['embroidery',/emb/i]];
 function porJobOfPass(g){
   if(!_porObj(g)||!g.poId||g.gpType!=='garments'||g.gpReason!=='process')return'';

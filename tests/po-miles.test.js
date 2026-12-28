@@ -81,6 +81,7 @@ function run(C){
     'a later word wins, and a return after it says nothing':[(()=>{const f=pf([gp(20,OVER)],{moves:[move('stitching',22,at(22))]});return f.mile.id;})(),'stitching'],
     'a word before the pass: the pass wins':[pf([gp(24)],{moves:[move('stitching',22,at(22))]}).mile.id,'printing'],
     'QC counts pieces after the pass: at QC':[pf([gp(20)],{packingReceipts:[got(25,6)]}).mile.id,'qc'],
+    'a pass made by hand on the Gate Pass page names no PO: it tells no place':[(()=>{const f=C.porFull(cut(),C.porIndex({passes:[gp(24,{poId:undefined,spec:'PO-900'})]}),{now:NOW});return[f.mile.id,!!f.vendor].join();})(),'cut,false'],
     'a pass does not end garment dye':[pf([gp(24)],{moves:[move('dye',22,at(22))]}).mile.id,'dye'],
     '"Sublimation print" is sublimation':[pf([gp(24,{purpose:'Sublimation print'})]).mile.id,'sublimation'],
     'an old-style PO with a vendor pass is live':[C.porFull(old({currentStage:'cutting',releasedAt:null}),C.porIndex({passes:[gp(24,{poId:old({}).id})]}),{now:NOW}).live,true],
