@@ -61,7 +61,7 @@ function BRGFAKE() {
     if (fn === 'bridge-cities') return delay(B.citiesFail ? res(502, { ok: false, error: 'x' }) : res(200, { ok: true, mode: 'test', cities: CITIES }));
     if (fn === 'bridge-book') {
       var ord = FS.shopify_orders[body.orderId], n = ord && ord.order_number, refuse = function (code, message, st) { return res(st || 409, { ok: false, refused: true, code: code, message: message }); };
-      var map = { 6483: ['other_courier', 'This order already has a parcel with a courier (PostEx parcel PX7730412251). It was not booked with Bridge.'], 6484: ['bridge_has_parcel', 'Bridge already has a parcel for this order (Bridge already has KHI10535824). Check the Bridge portal.'], 6485: ['cod_mismatch', 'The cash to collect (4850) does not match the stored order (4900). Reload the order.'], 6487: ['bridge_lookup_unreadable', 'x'] };
+      var map = { 6483: ['other_courier', 'This order already has a parcel with a courier (PostEx parcel PX7730412251). It was not booked with Bridge.'], 6484: ['tu_still_booking', 'x'], 6485: ['cod_mismatch', 'The cash to collect (4850) does not match the stored order (4900). Reload the order.'], 6487: ['courier_check_failed', 'x'] };
       if (n === 6488) return delay(res(403, { error: 'You are not allowed to use Bridge.' }));
       if (map[n]) return delay(refuse(map[n][0], map[n][1]));
       var key = String(n), now = Date.now();
@@ -204,7 +204,7 @@ async function walk(browser, w, theme) {
   txt = await panelText(page);
   check(L('booked: tracking number, Booked chip, COD, Test parcel tag'), /TEST-6482-/.test(txt) && /Booked/.test(txt) && /COD Rs 4,850/.test(txt) && /Test parcel/.test(txt), txt);
   const bk = (await calls(page, 'bridge-book'))[0];
-  check(L('book call: token in body, no secret, fields as typed'), bk && bk.body.idToken === 't' && bk.body.orderId === oid(6482) && bk.body.cod === 4850 && bk.body.cityName === 'Lahore' && /OPEN PARCEL ALLOWED/.test(bk.body.remarks) && bk.body.consignee.phone === '0300 1234567', JSON.stringify(bk && bk.body));
+  check(L('book call: token in body, no secret, fields as typed'), bk && bk.body.idToken === 't' && bk.body.orderId === oid(6482) && bk.body.cod === 4850 && bk.body.cityName === 'Lahore' && bk.body.openParcel === true && !/OPEN PARCEL/i.test(bk.body.remarks) && bk.body.consignee.phone === '0300 1234567', JSON.stringify(bk && bk.body));
   check(L('booked: Print label, Cancel parcel, history, portal link; no advice yet'), /Print label/.test(txt) && /Cancel parcel/.test(txt) && /Booked by Afnan/.test(txt) && /Waiting for pickup/.test(txt) && !!(await page.$('#brg-panel a[href="https://beta.bridgecourier.com/dashboard"]')) && !(await page.$('[data-brg=askAdvice]')));
   await shot(page, 'a-booked-standin'); await geometry(page, L('booked'));
   // label
@@ -225,7 +225,7 @@ async function walk(browser, w, theme) {
   await shot(page, 'a-rebook');
 
   // ---- refusals ----
-  const refusals = [[6483, /Another courier already has a parcel/, 'other_courier', /PostEx parcel PX7730412251/], [6484, /Bridge already has a parcel for this order/, 'bridge_has_parcel'], [6485, /does not match the order total/, 'cod_mismatch'], [6487, /could not be read, so nothing was booked/, 'bridge_lookup_unreadable'], [6488, /not allowed to use Bridge/, 'not_allowed']];
+  const refusals = [[6483, /Another courier already has a parcel/, 'other_courier', /PostEx parcel PX7730412251/], [6484, /Trade Unleashed may still book Bridge parcels/, 'tu_still_booking'], [6485, /does not match the order total/, 'cod_mismatch'], [6487, /Could not check whether another courier holds this order/, 'courier_check_failed'], [6488, /not allowed to use Bridge/, 'not_allowed']];
   for (const [n, re, nm, detail] of refusals) {
     await lookup(page, String(n), 'Not booked'); await fillForm(page, { city: '3' }); await review(page); await bookIt(page, 'Not done');
     txt = await panelText(page);

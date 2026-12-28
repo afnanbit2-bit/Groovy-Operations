@@ -49,8 +49,8 @@ const BRG_ADVICE_STAGES = ['warehouse', 'transit', 'ofd', 'attempted', 'ofr'];  
 const BRG_MSG = {
   other_courier: 'Another courier already has a parcel for this order, so it was not booked with Bridge.',
   courier_check_failed: 'Could not check whether another courier holds this order, so nothing was booked. Try again in a moment.',
-  bridge_has_parcel: 'Bridge already has a parcel for this order, so nothing was booked. Check the Bridge portal.',
-  bridge_lookup_unreadable: 'Bridge\'s answer about this order could not be read, so nothing was booked. Try again, or check the Bridge portal.',
+  tu_still_booking: 'Live booking is not switched on yet: Trade Unleashed may still book Bridge parcels, and a second booking would collect the cash twice. The owner switches this on in Netlify once Trade Unleashed has stopped booking Bridge.',
+  no_bridge_id: 'This parcel has no Bridge order id on record, so it cannot be cancelled from here. Cancel it in the Bridge portal: https://beta.bridgecourier.com/dashboard',
   cod_mismatch: 'The cash to collect on screen does not match the order total on file. Reload the order and try again.',
   cod_unknown: 'The cash to collect cannot be worked out for this order (part paid, or the total could not be read). Book it in the Bridge portal.',
   check_needed: 'Bridge\'s answer could not be read, so the parcel may exist. Do not book again. Check the Bridge portal first.',
@@ -70,7 +70,7 @@ const BRG_MSG = {
   no_tracking: 'This parcel has no tracking number yet.',
   label_unreadable: 'Bridge answered, but no label could be read from it. Print it from the Bridge portal.',
 };
-const BRG_DETAIL_CODES = ['other_courier', 'bridge_has_parcel', 'already_booked', 'check_needed', 'too_late'];   // the server message names the courier or tracking number
+const BRG_DETAIL_CODES = ['other_courier', 'already_booked', 'check_needed', 'too_late'];   // the server message names the courier or tracking number
 
 /* ================== pure helpers (tested in tests/bridge-ui.test.js) ================== */
 const _brgEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -110,8 +110,9 @@ function brgOrderFacts(model, doc, lines) {
   let cod = null;
   if (!partPaid && isFinite(total) && d.total_price != null) cod = fin === 'paid' ? 0 : total;
   let pieces = 0;
-  (Array.isArray(lines) ? lines : []).forEach(l => { pieces += Math.max(0, (Number(l.quantity) || 0) - (Number(l.refunded_quantity) || 0)); });
-  return { orderId: String(m.id || ''), key: brgOrderKey(m.name || m.number), name: String(m.name || ''), cod, total: isFinite(total) ? total : null, financialStatus: fin, partPaid, pieces: pieces || 0, cancelled: !!(m.cancelledMs || d.cancelled_at) };
+  const parts = [];
+  (Array.isArray(lines) ? lines : []).forEach(l => { const q = Math.max(0, (Number(l.quantity) || 0) - (Number(l.refunded_quantity) || 0)); pieces += q; if (q && l.sku) parts.push(String(l.sku) + ' x' + q); });
+  return { orderId: String(m.id || ''), key: brgOrderKey(m.name || m.number), name: String(m.name || ''), cod, total: isFinite(total) ? total : null, financialStatus: fin, partPaid, pieces: pieces || 0, details: parts.join(', '), cancelled: !!(m.cancelledMs || d.cancelled_at) };
 }
 
 /* Form values -> {errors:[...]} or {body}. body is what bridge-book takes. */
@@ -130,8 +131,8 @@ function brgBuildBook(form, facts) {
   if (!facts || !facts.orderId) errs.push('This order has no Shopify id, so it cannot be booked from here.');
   if (errs.length) return { errors: errs };
   const rider = String(f.note || '').trim();
-  const remarks = ((f.open ? 'OPEN PARCEL ALLOWED. ' : '') + rider).trim().slice(0, 200);
-  return { body: { orderId: facts.orderId, cod, cityId, cityName, weight, pieces, openParcel: !!f.open, remarks, consignee: { name, phone, address } } };
+  const remarks = rider.slice(0, 200);
+  return { body: { orderId: facts.orderId, cod, cityId, cityName, weight, pieces, openParcel: !!f.open, remarks, details: String((facts && facts.details) || '').slice(0, 200), consignee: { name, phone, address } } };
 }
 
 /* A bridge-ping answer -> what the cards show. Reads several likely key names; anything missing stays "unknown" rather than guessed. */

@@ -9,10 +9,11 @@
  *
  * Env (Netlify only, never in code): BRIDGE_CLIENT_ID, BRIDGE_API_TOKEN, BRIDGE_API_BASE (default https://oyeah.pk),
  * BRIDGE_BOOKING_LIVE, BRIDGE_SYNC_WRITE ('live' lets the poller write), BRIDGE_SHIPMENT_SERVICE (the `shipment_services`
- * value for Bridge itself; UNKNOWN, a live booking is refused without it so it cannot route through another courier).
+ * value for Bridge itself; UNKNOWN, a live booking is refused without it so it cannot route through another courier),
+ * BRIDGE_TU_BOOKING_OFF ('yes' = the owner confirms Trade Unleashed no longer books Bridge; a live booking is refused without it).
  *
- * UNVERIFIED: the real request field names beyond clients/token/client_order_id/shipment_services, the URL paths
- * (BRG_PATHS) and every response shape. Responses are parsed defensively (first matching key, any depth), the raw
+ * Request field names come from the public Postman collection (bookingapi, cancelapi, trackingapi, ...). UNVERIFIED: every
+ * response shape (the collection has none except shipperadvise) and the `shipment_services` value for Bridge itself. Responses are parsed defensively (first matching key, any depth), the raw
  * response is kept (secret and consignee keys removed) and anything unrecognised fails CLOSED. Edit the tables below once
  * a real response has been seen: BRG_PATHS, BRG_KEYS. BRG_STATUS_MAP holds the words seen in the portal UI (not API-verified).
  *
@@ -50,6 +51,7 @@ const BRG_FINAL_STATUS = ["delivered", "returned confirmed", "cancelled", "cance
 const BRG_TRACKING_SHAPES = [/^[A-Za-z]{2,5}\d{6,}$/, /^\d{12}$/];
 // Key names tried (any depth) when reading a response.
 const BRG_KEYS = {
+  orderId: ["order_id", "orderid", "orderId", "id"],   // Bridge's own order id in a booking answer (UNVERIFIED which key it uses)
   tracking: ["tracking_number", "trackingNumber", "tracking_no", "tracking", "cn_number", "cn", "consignment_number", "consignment_no"],
   status: ["status", "current_status", "currentStatus", "shipment_status", "order_status", "tracking_status"],
   city: ["id", "city_id", "cityId"], cityName: ["name", "city_name", "cityName", "city"],
@@ -165,6 +167,7 @@ function readConfig(env) {
     live: e.BRIDGE_BOOKING_LIVE === "live",
     syncWrite: e.BRIDGE_SYNC_WRITE === "live",
     service: String(e.BRIDGE_SHIPMENT_SERVICE || "").trim(),
+    tuOff: e.BRIDGE_TU_BOOKING_OFF === "yes",
     hasCreds: !!(String(e.BRIDGE_CLIENT_ID || "").trim() && String(e.BRIDGE_API_TOKEN || "").trim()),
   };
 }
@@ -268,14 +271,15 @@ function makeBridge(deps) {
   async function trackOne(p) {
     if (p.mode === "test" || /^TEST-/.test(p.tn)) return { ok: true, status: standInStatus(p.bookedAt) };
     if (!cfg.hasCreds) return { ok: false, error: "No Bridge credentials." };
-    const r = await api("track", { shipped_ref: p.tn });                 // Postman: trackingapi { shipped_ref (mandatory), id (optional order id) }
+    const r = await api("track", p.id ? { shipped_ref: p.tn, id: String(p.id) } : { shipped_ref: p.tn });   // Postman: trackingapi { shipped_ref (mandatory), id (optional order id) }
     if (!r.ok) return { ok: false, error: r.error || "HTTP " + r.httpStatus };
     const s = findFirst(r.data, BRG_KEYS.status);
-    return s ? { ok: true, status: s } : { ok: false, error: "No status found in Bridge's answer." };
+    // The order id is taken from the answer only under an explicit order-id key (never a bare `id`, which could be anything).
+    return s ? { ok: true, status: s, orderId: findFirst(r.data, ["order_id", "orderid", "orderId"]) } : { ok: false, error: "No status found in Bridge's answer." };
   }
 
   // ── booking guards ────────────────────────────────────────────────────────────────────────
-  // (a) Does ANOTHER courier already hold this order? Mirrors js/order-lookup.js (olkParcels, olkPostexRefs, olkIsUnbooked) with Admin reads:
+  // Does ANOTHER courier already hold this order? Mirrors js/order-lookup.js (olkParcels, olkPostexRefs, olkIsUnbooked) with Admin reads:
   // a Shopify fulfilment that is not cancelled and has a tracking number, tracking URL or courier name is a live parcel; a postex_orders
   // document whose orderRefNumber is #N / EXN (or _1, _2) is live unless PostEx cancelled it or it is only an "Unbooked" label.
   // An order doc without a `fulfillments` array (courier info not synced) cannot be judged and is let through. A failed PostEx read refuses.
@@ -299,17 +303,6 @@ function makeBridge(deps) {
     });
     return hit ? { held: true, why: hit } : { held: false };
   }
-  // (b) Live only, just before the booking call: ask Bridge whether it already holds a parcel for this client_order_id, through the
-  // bulk tracking path. UNVERIFIED that Bridge supports this lookup at all; if it does not, every live booking is refused (fail closed)
-  // until a person learns the real way. Anything unreadable refuses.
-  async function bridgeHolds(key) {
-    const r = await api("bulk", { client_order_id: key });
-    if (!r.ok || r.networkError || r.data === null || (isObj(r.data) && r.data._nonJson) || looksFailed(r.data)) return { held: false, unreadable: true, why: r.error || "HTTP " + r.httpStatus };
-    if (!isObj(r.data) && !Array.isArray(r.data)) return { held: false, unreadable: true, why: "answer is not a list or object" };
-    const found = findParcels(r.data);
-    return found.length ? { held: true, why: "Bridge already has " + found[0].tn } : { held: false };
-  }
-
   // ── book ──────────────────────────────────────────────────────────────────────────────────
   async function book(by, input) {
     const i = isObj(input) ? input : {};
@@ -326,6 +319,12 @@ function makeBridge(deps) {
     if (cfg.live && (!cfg.hasCreds || !cfg.service)) {
       await audit(by, "book", orderId, "refused", "live mode without credentials or shipment service");
       return refuse("not_configured", "Live booking is on but the Bridge credentials or BRIDGE_SHIPMENT_SERVICE are not set.");
+    }
+    // Owner acknowledgement: nothing here can see or stop a booking Trade Unleashed makes, so a live booking needs the owner to have
+    // switched Trade Unleashed's Bridge booking off and said so in Netlify (BRIDGE_TU_BOOKING_OFF=yes).
+    if (cfg.live && !cfg.tuOff) {
+      await audit(by, "book", orderId, "refused", "BRIDGE_TU_BOOKING_OFF is not yes");
+      return refuse("tu_still_booking", "Live booking is not allowed yet: Trade Unleashed may still book Bridge parcels, and a second booking would collect the cash twice. Once Trade Unleashed no longer books Bridge, the owner sets BRIDGE_TU_BOOKING_OFF to yes in Netlify.");
     }
 
     // COD is re-read from the stored Shopify order; what the screen sent must match it.
@@ -344,18 +343,11 @@ function makeBridge(deps) {
       return refuse("cod_mismatch", "The cash to collect (" + cod + ") does not match the stored order (" + expected + "). Reload the order.", { expected });
     }
 
-    // Guards against a second courier or a second Bridge parcel. They cannot stop Trade Unleashed from booking Bridge AFTER us.
+    // Guard against a second courier (and our own record, below). Nothing can stop Trade Unleashed from booking Bridge AFTER us.
     const oc = await otherCourierHolds(o, key);
     if (oc.held) {
       await audit(by, "book", key, "refused", "other courier: " + oc.why);
       return refuse(oc.unreadable ? "courier_check_failed" : "other_courier", oc.unreadable ? "Could not check whether another courier already holds this order, so it was not booked." : "This order already has a parcel with a courier (" + oc.why + "). It was not booked with Bridge.");
-    }
-    if (cfg.live) {
-      const bh = await bridgeHolds(key);
-      if (bh.held || bh.unreadable) {
-        await audit(by, "book", key, "refused", "bridge lookup: " + (bh.why || ""));
-        return refuse(bh.held ? "bridge_has_parcel" : "bridge_lookup_unreadable", bh.held ? "Bridge already has a parcel for this order (" + bh.why + "). Check the Bridge portal." : "Bridge's answer about this order could not be read, so it was not booked.");
-      }
     }
 
     // One parcel per order: reserve inside a transaction.
@@ -381,24 +373,27 @@ function makeBridge(deps) {
     }
 
     // The booking itself.
-    let tracking = "", rawStatus = "", raw = null, stage = "booked", message = "", failedFor = "";
+    let tracking = "", rawStatus = "", raw = null, stage = "booked", message = "", failedFor = "", bridgeOrderId = "";
     if (!cfg.live) {
       tracking = "TEST-" + key + "-" + t0.toString(36);
       rawStatus = "Booked"; raw = { standIn: true };
     } else {
+      // Field names exactly as in the Postman collection (bookingapi). `clients` and `token` are added by callApi.
       const r = await api("book", {
-        client_order_id: key, consignee_name: cn, consignee_phone: cp, consignee_address: ca, city_id: cityId,
-        cod_amount: expected, pieces, weight, shipment_services: cfg.service, remarks: str(i.remarks, 200),
+        name: cn, email: "", mobile: cp, city: cityId, address: ca, instructions: str(i.remarks, 200),
+        details: str(i.details, 200).trim() || "Order " + key, qty: String(pieces), weight: String(weight), total: String(expected),
+        source: "GRVY Ops", open_allow: i.openParcel ? "1" : "0", shipment_services: cfg.service,
+        client_order_id: key, shopify_order_id: "gid://shopify/Order/" + orderId,
       });
       raw = r.raw;
       tracking = r.ok && !looksFailed(r.data) ? findFirst(r.data, BRG_KEYS.tracking) : "";
-      if (tracking) { rawStatus = findFirst(r.data, BRG_KEYS.status); trackingShapeOk(tracking); }
+      if (tracking) { rawStatus = findFirst(r.data, BRG_KEYS.status); trackingShapeOk(tracking); bridgeOrderId = findFirst(r.data, BRG_KEYS.orderId); }
       else if (!r.networkError && r.httpStatus >= 400 && r.httpStatus < 500) { stage = "failed"; failedFor = "Bridge refused the booking (HTTP " + r.httpStatus + ")."; }
       else if (!r.networkError && r.ok && looksFailed(r.data)) { stage = "failed"; failedFor = "Bridge refused the booking."; }
       else { stage = "check_needed"; message = "Bridge's answer could not be read (" + (r.error || "HTTP " + r.httpStatus) + "). Check the Bridge portal before booking again."; }
     }
     const patch = {
-      stage, trackingNumber: tracking, rawStatus, raw, open: TERMINAL.indexOf(stage) < 0, message: failedFor || message,
+      stage, trackingNumber: tracking, bridgeOrderId, rawStatus, raw, open: TERMINAL.indexOf(stage) < 0, message: failedFor || message,
       audit: appendAudit(reserved.doc.audit, line(by, "book", stage === "booked" ? "ok" : stage, tracking || failedFor || message)),
     };
     await ref.update(patch);
@@ -425,14 +420,21 @@ function makeBridge(deps) {
     if (p.mode === "live" && !cfg.hasCreds) return refuse("not_configured", "Bridge credentials are not set.");
 
     // Live: ask Bridge again right now, the stored status can be hours old. Unreadable = refuse.
+    let bridgeId = p.bridgeOrderId ? String(p.bridgeOrderId) : "";
     if (p.mode === "live") {
-      const t = await trackOne({ tn: p.trackingNumber, mode: "live" });
+      const t = await trackOne({ tn: p.trackingNumber, mode: "live", id: p.bridgeOrderId });
       if (!t.ok) { await audit(by, "cancel", key, "refused", "could not confirm status: " + t.error); return refuse("status_unconfirmed", "Bridge's current status could not be confirmed, so the parcel was not cancelled."); }
       const m = mapStatus(t.status);
       if (CANCELABLE.indexOf(m.stage) < 0) {
         await ref.update({ stage: m.stage === "unknown" ? p.stage : m.stage, rawStatus: m.raw, lastSyncAt: now(), audit: appendAudit(p.audit, line(by, "cancel", "refused", "Bridge says " + m.raw)) });
         await audit(by, "cancel", key, "refused", "Bridge says " + m.raw);
         return refuse("too_late", "Bridge says this parcel is now \"" + m.raw + "\": it can no longer be cancelled.");
+      }
+      // Bridge cancels by ITS OWN order id (`id`). Use the stored one, else what the tracking answer says; never a guess.
+      if (!bridgeId) bridgeId = t.orderId || "";
+      if (!bridgeId) {
+        await audit(by, "cancel", key, "refused", "no Bridge order id on record or in the tracking answer");
+        return refuse("no_bridge_id", "This parcel has no Bridge order id on record, so it cannot be cancelled from here. Cancel it in the Bridge portal: https://beta.bridgecourier.com/dashboard", { parcel: publicParcel(key, p) });
       }
     }
 
@@ -448,7 +450,7 @@ function makeBridge(deps) {
 
     let ok = true, errText = "";
     if (p.mode === "live") {
-      const r = await api("cancel", { tracking_number: p.trackingNumber });
+      const r = await api("cancel", { id: bridgeId });                  // Postman: cancelapi { id = Bridge order id (mandatory) }
       if (!r.ok || looksFailed(r.data)) {
         ok = false; errText = r.error || "HTTP " + r.httpStatus;
         const definite = !r.networkError && r.httpStatus >= 400 && r.httpStatus < 500;
@@ -458,7 +460,7 @@ function makeBridge(deps) {
       }
     }
     const patch = {
-      stage: "cancelled", open: false, message: "Cancelled", cancel: { by: str(by, 80), at: now(), mode: p.mode, confirmed: p.mode === "test" },
+      stage: "cancelled", open: false, message: "Cancelled", bridgeOrderId: bridgeId || p.bridgeOrderId || "", cancel: { by: str(by, 80), at: now(), mode: p.mode, confirmed: p.mode === "test" },
       audit: appendAudit(appendAudit(mark.cur.audit, line(by, "cancel", "started", "from " + mark.cur.stage)), line(by, "cancel", "ok", p.mode)),
     };
     await ref.update(patch);

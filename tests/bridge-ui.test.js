@@ -47,8 +47,10 @@ module.exports = async function () {
   s.eq('body: city id and name', b.body.cityId + '/' + b.body.cityName, '2/Lahore');
   s.eq('body: pieces and weight', b.body.pieces + '/' + b.body.weight, '2/0.5');
   s.eq('body: consignee', JSON.stringify(b.body.consignee), JSON.stringify({ name: 'A Customer', phone: '0300 1234567', address: 'House 1' }));
-  s.ok('body: open parcel goes into remarks and as a flag', /^OPEN PARCEL ALLOWED\. Call first$/.test(b.body.remarks) && b.body.openParcel === true);
-  s.eq('body: no open parcel, no text', brg.brgBuildBook(Object.assign({}, good, { open: false, note: '' }), f1).body.remarks, '');
+  s.ok('body: open parcel goes through as the openParcel flag only; remarks are just the rider note', b.body.remarks === 'Call first' && b.body.openParcel === true && !/OPEN PARCEL/i.test(JSON.stringify(b.body)));
+  s.ok('body: toggle off sends openParcel false and an empty note stays empty', (() => { const x = brg.brgBuildBook(Object.assign({}, good, { open: false, note: '' }), f1).body; return x.remarks === '' && x.openParcel === false; })());
+  s.eq('facts: details list SKU x net quantity', brg.brgOrderFacts(model, { total_price: 1 }, [{ sku: 'KT-1', quantity: 2 }, { sku: 'KT-2', quantity: 1, refunded_quantity: 1 }, { quantity: 1 }]).details, 'KT-1 x2');
+  s.eq('body: details passed from the facts', brg.brgBuildBook(good, Object.assign({}, f1, { details: 'KT-1 x2' })).body.details, 'KT-1 x2');
   s.ok('body never carries the token or a mode', !('idToken' in b.body) && !('mode' in b.body) && !('expectMode' in b.body));
   const bad = brg.brgBuildBook({ weight: '0', cod: '', pieces: '0', name: '', phone: '123', address: '' }, f1);
   s.ok('bad form: no body, 6+ plain errors', !bad.body && bad.errors.length >= 6, JSON.stringify(bad.errors));
@@ -60,7 +62,7 @@ module.exports = async function () {
   s.eq('rupees format million', brg.brgFmtRs(1234567), 'Rs 1,234,567');
 
   s.section('3 refusals in plain words');
-  const codes = ['other_courier', 'bridge_has_parcel', 'cod_mismatch', 'check_needed', 'bridge_lookup_unreadable', 'courier_check_failed', 'already_booked', 'order_cancelled', 'cod_unknown', 'not_configured', 'too_late', 'status_unconfirmed', 'bridge_refused', 'label_unreadable'];
+  const codes = ['other_courier', 'tu_still_booking', 'no_bridge_id', 'cod_mismatch', 'check_needed', 'courier_check_failed', 'already_booked', 'order_cancelled', 'cod_unknown', 'not_configured', 'too_late', 'status_unconfirmed', 'bridge_refused', 'label_unreadable'];
   codes.forEach(c => s.ok(c + ' has text', typeof brg.BRG_MSG[c] === 'string' && brg.BRG_MSG[c].length > 20));
   const e403 = brg.brgErrorText({ ok: false, status: 403, data: { error: 'You are not allowed to use Bridge.' } });
   s.ok('403: not allowed', /not allowed to use Bridge/.test(e403.text));

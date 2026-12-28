@@ -15,7 +15,7 @@ const core=require('../netlify/lib/bridge-core.js');
 const SECRET='sk_live_SECRET_TOKEN_12345';
 const T0=Date.UTC(2026,11,28,6,0,0);
 const baseEnv=o=>Object.assign({},o||{});
-const liveEnv=()=>({BRIDGE_CLIENT_ID:'client-77',BRIDGE_API_TOKEN:SECRET,BRIDGE_BOOKING_LIVE:'live',BRIDGE_SHIPMENT_SERVICE:'55'});
+const liveEnv=()=>({BRIDGE_CLIENT_ID:'client-77',BRIDGE_API_TOKEN:SECRET,BRIDGE_BOOKING_LIVE:'live',BRIDGE_SHIPMENT_SERVICE:'55',BRIDGE_TU_BOOKING_OFF:'yes'});
 const credEnv=()=>({BRIDGE_CLIENT_ID:'client-77',BRIDGE_API_TOKEN:SECRET});
 
 // A mock fetch: records calls, answers from `script[urlPath]` (object, or function of the parsed body).
@@ -168,27 +168,26 @@ module.exports=async function(){
   r=await core.makeBridge({env:{},fetchFn:noFetch(),db:brokenAdmin,now:()=>T0}).book('afnan@groovy.op',GB());
   s.ok('an unreadable PostEx lookup fails closed',r.refused&&r.code==='courier_check_failed'&&parcels(w).length===0,JSON.stringify(r));
 
-  s.section('booking guards: Bridge lookup by order id just before a live booking (UNVERIFIED that Bridge supports it)');
+  s.section('Trade Unleashed acknowledgement: no live booking until BRIDGE_TU_BOOKING_OFF is yes');
   const bookCalls=m=>m.calls.filter(x=>/bookingapi/.test(x.url)).length;
-  let lf=await refusedWith(world(),liveEnv(),'bridge_has_parcel','Bridge already has a parcel for this order id',mockFetch({'/bulktrackingapi':{json:{data:[{tracking_number:'KHI10535824',status:'Booked'}]}},'/bookingapi':{json:{tracking_number:'KHI1'}}}));
-  s.eq('and the booking call was never made',bookCalls(lf),0);
-  lf=await refusedWith(world(),liveEnv(),'bridge_lookup_unreadable','lookup answers 500',mockFetch({'/bulktrackingapi':{status:500,json:{}},'/bookingapi':{json:{tracking_number:'KHI1'}}}));
-  s.eq('500: booking call never made',bookCalls(lf),0);
-  lf=await refusedWith(world(),liveEnv(),'bridge_lookup_unreadable','lookup answers 404 (path or field not supported)',mockFetch({'/bookingapi':{json:{tracking_number:'KHI1'}}}));
-  s.eq('404: booking call never made',bookCalls(lf),0);
-  lf=await refusedWith(world(),liveEnv(),'bridge_lookup_unreadable','lookup network error',mockFetch({'/bulktrackingapi':new Error('socket hang up'),'/bookingapi':{json:{tracking_number:'KHI1'}}}));
-  s.eq('network error: booking call never made',bookCalls(lf),0);
-  lf=await refusedWith(world(),liveEnv(),'bridge_lookup_unreadable','lookup answers an explicit failure',mockFetch({'/bulktrackingapi':{json:{success:false,error:'bad request'}},'/bookingapi':{json:{tracking_number:'KHI1'}}}));
-  s.eq('explicit failure: booking call never made',bookCalls(lf),0);
-  lf=await refusedWith(world(),liveEnv(),'bridge_lookup_unreadable','lookup answers a bare string',mockFetch({'/bulktrackingapi':{json:'ok'},'/bookingapi':{json:{tracking_number:'KHI1'}}}));
-  s.eq('bare string: booking call never made',bookCalls(lf),0);
-  lf=await refusedWith(guardWorld({fulfillments:[{status:'success',tracking_company:'TCS',tracking_number:'T1'}]}),liveEnv(),'other_courier','other-courier guard runs before any Bridge call',mockFetch({'/bulktrackingapi':{json:{data:[]}},'/bookingapi':{json:{tracking_number:'KHI1'}}}));
+  const noTu=()=>{const e=liveEnv();delete e.BRIDGE_TU_BOOKING_OFF;return e;};
+  let lf=await refusedWith(world(),noTu(),'tu_still_booking','live booking without the acknowledgement',mockFetch({'/bookingapi':{json:{tracking_number:'KHI1'}}}));
+  s.eq('and Bridge was not contacted at all',lf.calls.length,0);
+  for(const v of ['YES','true','1','no','yes ','']){
+    const e=Object.assign(liveEnv(),{BRIDGE_TU_BOOKING_OFF:v});
+    lf=await refusedWith(world(),e,'tu_still_booking','BRIDGE_TU_BOOKING_OFF='+JSON.stringify(v)+' is not the exact word yes',mockFetch({'/bookingapi':{json:{tracking_number:'KHI1'}}}));
+    s.eq('no booking call for '+JSON.stringify(v),bookCalls(lf),0);
+  }
+  w=world();let tuR=await mk(w,noTu(),noFetch()).book('afnan@groovy.op',GB());
+  s.ok('the refusal says what the owner must do and leaves no parcel',/BRIDGE_TU_BOOKING_OFF/.test(tuR.message)&&parcels(w).length===0);
+  s.ok('and it is audited',Object.keys(w.state.docs).some(k=>/^bridge_audit\//.test(k)&&w.state.docs[k].result==='refused'&&/BRIDGE_TU_BOOKING_OFF/.test(w.state.docs[k].detail)));
+  w=world();const fT=noFetch();tuR=await mk(w,{},fT).book('afnan@groovy.op',GB());
+  s.ok('stand-in mode needs no acknowledgement and makes no call',tuR.ok&&fT.calls.length===0);
+  lf=await refusedWith(guardWorld({fulfillments:[{status:'success',tracking_company:'TCS',tracking_number:'T1'}]}),liveEnv(),'other_courier','other-courier guard still refuses a live booking',mockFetch({'/bookingapi':{json:{tracking_number:'KHI1'}}}));
   s.eq('so Bridge was not contacted at all',lf.calls.length,0);
-  w=world();const mf2=mockFetch({'/bulktrackingapi':{json:{data:[]}},'/bookingapi':{json:{tracking_number:'KHI10535824',status:'Booked'}}});
+  w=world();const mf2=mockFetch({'/bookingapi':{json:{tracking_number:'KHI10535824',status:'Booked'}}});
   r=await mk(w,liveEnv(),mf2).book('afnan@groovy.op',GB());
-  s.ok('a clear lookup lets the live booking through',r.ok&&r.parcel.trackingNumber==='KHI10535824',JSON.stringify(r));
-  w=world();const f2=noFetch();await mk(w,{},f2).book('afnan@groovy.op',GB());
-  s.eq('stand-in mode makes no lookup call',f2.calls.length,0);
+  s.ok('with the acknowledgement a live booking goes through, with no lookup call',r.ok&&r.parcel.trackingNumber==='KHI10535824'&&mf2.calls.length===1&&/bookingapi/.test(mf2.calls[0].url),JSON.stringify(r));
 
   s.section('COD is re-read from the stored order');
   w=world();b=mk(w,{},noFetch());
@@ -237,7 +236,7 @@ module.exports=async function(){
 
   s.section('live mode: right body, right URL');
   w=world();
-  let mf=mockFetch({'/bulktrackingapi':{json:{data:[]}},'/bookingapi':{json:{status:'success',data:{tracking_number:'BR-1001',status:'Booked'}}},'/trackingapi':{json:{data:{status:'Booked'}}},'/cancelapi':{json:{status:'success'}}});
+  let mf=mockFetch({'/bookingapi':{json:{status:'success',data:{id:4412,tracking_number:'BR-1001',status:'Booked'}}},'/trackingapi':{json:{data:{status:'Booked'}}},'/cancelapi':{json:{status:'success'}}});
   b=mk(w,liveEnv(),mf);
   r=await b.book('afnan@groovy.op',BODY());
   s.ok('books live',r.ok&&r.parcel.trackingNumber==='BR-1001'&&r.parcel.mode==='live',JSON.stringify(r));
@@ -245,24 +244,30 @@ module.exports=async function(){
   s.eq('POST to base + /bookingapi',c.init.method+' '+c.url,'POST https://oyeah.pk/bookingapi');
   s.eq('JSON content type',c.init.headers['Content-Type'],'application/json');
   s.ok('body carries clients and token',c.body.clients==='client-77'&&c.body.token===SECRET);
-  s.ok('body carries order, COD, city and service',c.body.client_order_id==='224001'&&c.body.cod_amount===2500&&c.body.city_id==='2'&&c.body.shipment_services==='55'&&c.body.consignee_phone==='03001234567');
-  s.eq('one booking call, preceded by the lookup of this order id',mf.calls.length===2&&/bulktrackingapi/.test(mf.calls[0].url)&&mf.calls[0].body.client_order_id==='224001'&&/bookingapi/.test(mf.calls[1].url),true);
+  const expectBody={clients:'client-77',token:SECRET,name:'Test Person',email:'',mobile:'03001234567',city:'2',address:'House 1, Street 2',instructions:'',details:'Order 224001',qty:'1',weight:'0.5',total:'2500',source:'GRVY Ops',open_allow:'0',shipment_services:'55',client_order_id:'224001',shopify_order_id:'gid://shopify/Order/9001'};
+  s.eq('booking body is exactly the Postman bookingapi fields',JSON.stringify(Object.keys(c.body).sort()),JSON.stringify(Object.keys(expectBody).sort()));
+  s.eq('booking body values: consignee, city id, COD as total, service, gid, source',JSON.stringify(c.body),JSON.stringify(Object.assign({},expectBody)));
+  s.ok('none of the old guessed field names are sent',['consignee_name','consignee_phone','consignee_address','city_id','cod_amount','pieces','remarks','tracking_number'].every(k=>!(k in c.body)));
+  s.eq('exactly one call so far: the booking (no lookup by order id)',mf.calls.length===1&&/bookingapi/.test(mf.calls[0].url),true);
   r=await b.cancel('afnan@groovy.op',{orderNumber:'224001'});
   s.ok('live cancel ok',r.ok&&r.parcel.stage==='cancelled'&&r.parcel.cancel.confirmed===false,JSON.stringify(r));
-  s.eq('cancel asked for the status first, then cancelled',mf.calls.slice(2).map(x=>x.url.replace('https://oyeah.pk','')).join(),'/trackingapi,/cancelapi');
-  s.eq('track-before-cancel body uses the Postman field shipped_ref',JSON.stringify(mf.calls[2].body),JSON.stringify({clients:'client-77',token:SECRET,shipped_ref:'BR-1001'}));
+  s.eq('cancel asked for the status first, then cancelled',mf.calls.slice(1).map(x=>x.url.replace('https://oyeah.pk','')).join(),'/trackingapi,/cancelapi');
+  s.eq('track-before-cancel body: shipped_ref plus the stored Bridge order id',JSON.stringify(mf.calls[1].body),JSON.stringify({clients:'client-77',token:SECRET,shipped_ref:'BR-1001',id:'4412'}));
+  s.eq('cancel body is the Postman cancelapi field id = Bridge order id (not the tracking number)',JSON.stringify(mf.calls[2].body),JSON.stringify({clients:'client-77',token:SECRET,id:'4412'}));
+  s.eq('the Bridge order id was stored on the parcel',w.state.docs['bridge_parcels/224001'].bridgeOrderId,'4412');
+  s.ok('the scrubbed booking answer is kept',w.state.docs['bridge_parcels/224001'].raw&&w.state.docs['bridge_parcels/224001'].raw.data.id===4412);
   // custom base
-  w=world();mf=mockFetch({'/bulktrackingapi':{json:{data:[]}},'/bookingapi':{json:{tracking_number:'Z9'}}});
+  w=world();mf=mockFetch({'/bookingapi':{json:{tracking_number:'Z9'}}});
   b=mk(w,Object.assign(liveEnv(),{BRIDGE_API_BASE:'https://bridge.example.test'}),mf);
   await b.book('afnan@groovy.op',BODY());
-  s.ok('BRIDGE_API_BASE is used',mf.calls.length===2&&mf.calls.every(x=>x.url.indexOf('https://bridge.example.test/')===0)&&mf.calls[1].url==='https://bridge.example.test/bookingapi');
+  s.ok('BRIDGE_API_BASE is used',mf.calls.length===1&&mf.calls.every(x=>x.url.indexOf('https://bridge.example.test/')===0)&&mf.calls[0].url==='https://bridge.example.test/bookingapi');
   // reads use the real API whenever credentials exist, even in stand-in booking mode
   w=world();mf=mockFetch({'/citiesapi':{json:{data:[{id:7,name:'Multan'},{id:8,name:'Quetta'}]}}});
   b=mk(w,credEnv(),mf);
   r=await b.cities('afnan@groovy.op');
   s.ok('cities read live with credentials',r.ok&&r.mode==='live-read'&&r.cities.length===2&&r.cities[0].id==='7'&&mf.calls[0].url==='https://oyeah.pk/citiesapi');
   // live pieces
-  w=world();mf=mockFetch({'/bulktrackingapi':{json:{data:[]}},'/bookingapi':{json:{tracking_number:'L1'}},'/pdfapi':{pdf:'%PDF-real'},'/trackingapi':{json:{status:'Dispatched'}}});
+  w=world();mf=mockFetch({'/bookingapi':{json:{tracking_number:'L1'}},'/pdfapi':{pdf:'%PDF-real'},'/trackingapi':{json:{status:'Dispatched'}}});
   b=mk(w,liveEnv(),mf);
   await b.book('afnan@groovy.op',BODY());
   r=await b.label('afnan@groovy.op',{orderNumber:'224001'});
@@ -271,6 +276,37 @@ module.exports=async function(){
   s.ok('live cancel refused when Bridge says Dispatched',r.refused&&r.code==='too_late');
   s.eq('and the cancel endpoint was never called',mf.calls.filter(x=>/cancelapi/.test(x.url)).length,0);
   s.eq('and the stage is updated from Bridge',w.state.docs['bridge_parcels/224001'].stage,'transit');
+
+  s.section('Bridge order id: where it is read from, and cancel without one');
+  const idFrom=async(ans)=>{const ww=world();const m=mockFetch({'/bookingapi':{json:ans}});await mk(ww,liveEnv(),m).book('afnan@groovy.op',BODY());return ww.state.docs['bridge_parcels/224001'].bridgeOrderId;};
+  s.eq('id at top level',await idFrom({tracking_number:'KHI1',id:11}),'11');
+  s.eq('order_id',await idFrom({tracking_number:'KHI1',order_id:'12'}),'12');
+  s.eq('orderid',await idFrom({tracking_number:'KHI1',orderid:13}),'13');
+  s.eq('data.id',await idFrom({status:'success',data:{tracking_number:'KHI1',id:14}}),'14');
+  s.eq('order_id wins over a bare id',await idFrom({tracking_number:'KHI1',id:1,order_id:15}),'15');
+  s.eq('no id in the answer: stored empty, never invented',await idFrom({tracking_number:'KHI1'}),'');
+  // open_allow follows the screen's flag
+  w=world();mf=mockFetch({'/bookingapi':{json:{tracking_number:'KHI1'}}});
+  await mk(w,liveEnv(),mf).book('afnan@groovy.op',BODY({openParcel:true,remarks:'Call first',details:'KT-1 x2'}));
+  c=mf.calls[0];
+  s.ok('open_allow 1, instructions and details pass through',c.body.open_allow==='1'&&c.body.instructions==='Call first'&&c.body.details==='KT-1 x2'&&!/OPEN PARCEL/i.test(JSON.stringify(c.body)));
+  // cancel with no id anywhere
+  w=world();mf=mockFetch({'/bookingapi':{json:{tracking_number:'KHI10535824'}},'/trackingapi':{json:{data:{status:'Booked',id:'999'}}},'/cancelapi':{json:{status:'success'}}});
+  b=mk(w,liveEnv(),mf);await b.book('afnan@groovy.op',BODY());
+  r=await b.cancel('afnan@groovy.op',{orderNumber:'224001'});
+  s.ok('no stored id and the tracking answer has only a bare id: refused no_bridge_id',r.refused&&r.code==='no_bridge_id'&&/beta\.bridgecourier\.com\/dashboard/.test(r.message),JSON.stringify(r));
+  s.eq('cancel endpoint never called, nothing guessed',mf.calls.filter(x=>/cancelapi/.test(x.url)).length,0);
+  s.eq('parcel stays booked and is not stuck cancelling',w.state.docs['bridge_parcels/224001'].stage,'booked');
+  s.ok('refusal is audited',Object.keys(w.state.docs).some(k=>/^bridge_audit\//.test(k)&&w.state.docs[k].action==='cancel'&&/no Bridge order id/.test(w.state.docs[k].detail)));
+  // fallback: the tracking answer carries the order id
+  w=world();mf=mockFetch({'/bookingapi':{json:{tracking_number:'KHI10535824'}},'/trackingapi':{json:{data:{status:'Booked',order_id:'7001'}}},'/cancelapi':{json:{status:'success'}}});
+  b=mk(w,liveEnv(),mf);await b.book('afnan@groovy.op',BODY());
+  r=await b.cancel('afnan@groovy.op',{orderNumber:'224001'});
+  s.ok('id found by tracking: cancel goes ahead with it',r.ok&&mf.calls.find(x=>/cancelapi/.test(x.url)).body.id==='7001'&&w.state.docs['bridge_parcels/224001'].bridgeOrderId==='7001',JSON.stringify(r));
+  // stand-in cancel needs no id
+  w=world();f=noFetch();b=mk(w,{},f);await b.book('afnan@groovy.op',BODY());
+  r=await b.cancel('afnan@groovy.op',{orderNumber:'224001'});
+  s.ok('stand-in cancel needs no Bridge id and makes no call',r.ok&&f.calls.length===0);
   // live safeguards
   w=world();f=noFetch();b=mk(w,{BRIDGE_CLIENT_ID:'c',BRIDGE_API_TOKEN:SECRET,BRIDGE_BOOKING_LIVE:'live'},f);
   r=await b.book('afnan@groovy.op',BODY());
@@ -279,7 +315,7 @@ module.exports=async function(){
   r=await b.book('afnan@groovy.op',BODY());
   s.ok('live without credentials is refused',r.refused&&r.code==='not_configured'&&f.calls.length===0);
   // a live parcel while the switch is off is never faked
-  w=world();mf=mockFetch({'/bulktrackingapi':{json:{data:[]}},'/bookingapi':{json:{tracking_number:'L2'}}});
+  w=world();mf=mockFetch({'/bookingapi':{json:{tracking_number:'L2'}}});
   await mk(w,liveEnv(),mf).book('afnan@groovy.op',BODY());
   f=noFetch();b=mk(w,credEnv(),f);
   r=await b.cancel('afnan@groovy.op',{orderNumber:'224001'});
@@ -288,41 +324,41 @@ module.exports=async function(){
   s.ok('and no fake label is made for it',r.refused&&r.code==='not_configured');
 
   s.section('Bridge answers that cannot be read');
-  w=world();mf=mockFetch({'/bulktrackingapi':{json:{data:[]}},'/bookingapi':{json:{message:'something new'}}});
+  w=world();mf=mockFetch({'/bookingapi':{json:{message:'something new'}}});
   b=mk(w,liveEnv(),mf);
   r=await b.book('afnan@groovy.op',BODY());
   s.ok('200 with no tracking number is NOT a booking',r.refused&&r.code==='check_needed'&&w.state.docs['bridge_parcels/224001'].stage==='check_needed');
   r=await b.book('afnan@groovy.op',BODY());
   s.ok('and it blocks another booking until checked',r.refused&&r.code==='already_booked');
-  w=world();mf=mockFetch({'/bulktrackingapi':{json:{data:[]}},'/bookingapi':{status:500,json:{}}});
+  w=world();mf=mockFetch({'/bookingapi':{status:500,json:{}}});
   r=await mk(w,liveEnv(),mf).book('afnan@groovy.op',BODY());
-  s.ok('a 500 may have created a parcel: blocked, not retried',r.refused&&r.code==='check_needed'&&mf.calls.length===2);
-  w=world();mf=mockFetch({'/bulktrackingapi':{json:{data:[]}},'/bookingapi':new Error('socket hang up '+SECRET)});
+  s.ok('a 500 may have created a parcel: blocked, not retried',r.refused&&r.code==='check_needed'&&mf.calls.length===1);
+  w=world();mf=mockFetch({'/bookingapi':new Error('socket hang up '+SECRET)});
   r=await mk(w,liveEnv(),mf).book('afnan@groovy.op',BODY());
   s.ok('a network error is blocked, the token is not in the message',r.refused&&r.code==='check_needed'&&JSON.stringify(r).indexOf(SECRET)<0&&stored(w).indexOf(SECRET)<0);
-  w=world();mf=mockFetch({'/bulktrackingapi':{json:{data:[]}},'/bookingapi':{status:422,json:{error:'bad city'}}});
+  w=world();mf=mockFetch({'/bookingapi':{status:422,json:{error:'bad city'}}});
   b=mk(w,liveEnv(),mf);
   r=await b.book('afnan@groovy.op',BODY());
   s.ok('a 4xx is a clean failure',r.refused&&r.code==='bridge_refused'&&w.state.docs['bridge_parcels/224001'].stage==='failed');
-  mf=mockFetch({'/bulktrackingapi':{json:{data:[]}},'/bookingapi':{json:{tracking_number:'R5'}}});
+  mf=mockFetch({'/bookingapi':{json:{tracking_number:'R5'}}});
   r=await mk(w,liveEnv(),mf).book('afnan@groovy.op',BODY());
   s.ok('and may be tried again',r.ok===true);
-  w=world();mf=mockFetch({'/bulktrackingapi':{json:{data:[]}},'/bookingapi':{json:{tracking_number:'C1'}},'/trackingapi':{json:{status:'Booked'}},'/cancelapi':{status:500,json:{}}});
+  w=world();mf=mockFetch({'/bookingapi':{json:{tracking_number:'C1',id:51}},'/trackingapi':{json:{status:'Booked'}},'/cancelapi':{status:500,json:{}}});
   b=mk(w,liveEnv(),mf);await b.book('afnan@groovy.op',BODY());
   r=await b.cancel('afnan@groovy.op',{orderNumber:'224001'});
   s.ok('a cancel answer that cannot be read is not shown as cancelled',r.refused&&r.code==='check_needed'&&w.state.docs['bridge_parcels/224001'].stage==='check_needed');
-  w=world();mf=mockFetch({'/bulktrackingapi':{json:{data:[]}},'/bookingapi':{json:{tracking_number:'C2'}},'/trackingapi':{json:{message:'?'}}});
+  w=world();mf=mockFetch({'/bookingapi':{json:{tracking_number:'C2'}},'/trackingapi':{json:{message:'?'}}});
   b=mk(w,liveEnv(),mf);await b.book('afnan@groovy.op',BODY());
   r=await b.cancel('afnan@groovy.op',{orderNumber:'224001'});
   s.ok('an unreadable status refuses the cancel (fail closed)',r.refused&&r.code==='status_unconfirmed'&&mf.calls.filter(x=>/cancelapi/.test(x.url)).length===0);
-  w=world();mf=mockFetch({'/bulktrackingapi':{json:{data:[]}},'/bookingapi':{json:{tracking_number:'C3'}},'/pdfapi':{json:{note:'?'}}});
+  w=world();mf=mockFetch({'/bookingapi':{json:{tracking_number:'C3'}},'/pdfapi':{json:{note:'?'}}});
   b=mk(w,liveEnv(),mf);await b.book('afnan@groovy.op',BODY());
   r=await b.label('afnan@groovy.op',{orderNumber:'224001'});
   s.ok('an unreadable label answer is said, not faked',r.refused&&r.code==='label_unreadable');
 
   s.section('the token never appears');
   w=world();
-  mf=mockFetch({'/bulktrackingapi':{json:{data:[]}},'/bookingapi':{json:{tracking_number:'S1',status:'Booked',echo:{token:SECRET,api_token:SECRET,note:'token was '+SECRET,consignee_name:'Test Person',consignee_phone:'0300'}}},'/trackingapi':{json:{status:'Booked',token:SECRET}}});
+  mf=mockFetch({'/bookingapi':{json:{tracking_number:'S1',id:52,status:'Booked',echo:{token:SECRET,api_token:SECRET,note:'token was '+SECRET,consignee_name:'Test Person',consignee_phone:'0300'}}},'/trackingapi':{json:{status:'Booked',token:SECRET}},'/cancelapi':{json:{status:'success'}}});
   b=mk(w,liveEnv(),mf);
   const out=[];
   out.push(await b.book('afnan@groovy.op',BODY()));
