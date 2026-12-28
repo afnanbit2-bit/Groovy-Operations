@@ -28,7 +28,7 @@ const LINK_ROUTES: AppRoute[] = [
 ]
 
 export const HOME_PATH = '/home'
-export const IMPLEMENTED = new Set<string>(['Holidays', 'Departments', 'Checkins', 'Home', 'Attendance', 'Reports'])
+export const IMPLEMENTED = new Set<string>(['Holidays', 'Departments', 'Checkins', 'Home', 'Attendance', 'Reports', 'Leave', 'LeaveSelf', 'AttRequests', 'ShiftRequests', 'Announcements', 'Overtime', 'Notifications', 'KioskRequests', 'ShiftTimings'])
 
 export const ROUTES: AppRoute[] = [
   ...NAV_ITEMS.map((i) => ({ path: '/' + i.id, view: NAV_VIEWS[i.id] ?? '', navId: i.id, title: i.title })),
