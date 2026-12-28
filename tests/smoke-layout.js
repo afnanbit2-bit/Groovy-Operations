@@ -455,56 +455,6 @@ async function _phqFragment(o){
   }
   return{html:'<button class="btn-sm" onclick="void 0">First control in the content</button>'+domkit.toHtml(canvas)+extra};
 }
-// Production Ops ▸ Afloat POs (QC5, 15 Oct 2026): the REAL js/ph-mod-afloat.js inside the REAL shell, over tests/ph-mod-afloat.test.js's scenario
-// (the 120-piece 20/40/40/20 PO at every state), serialised to markup. Each variant keeps to a handful of tiles so it fits the window it is
-// measured in (the probe does not hit-test below the window). Pictures: a Cloudinary photo is swapped for a solid stand-in picture (the probe
-// has no network; Shopify CDN URLs are swapped by the runner below), a BROKEN one is the tile the module draws after the <img> errors, and
-// "no photo" is the code / name tile. A long article name and a hostile one are in the list. The lightbox is laid in the flow (static) so it
-// does not cover the rest of the fragment.
-const LONG_QC7='The carton with the last two pieces of size M was opened at the line and the pieces were damaged beyond repair; the line supervisor confirmed it in writing on the floor.';
-async function _phafFragment(o){
-  o=o||{};
-  const domkit=require('./ph-dom');
-  const K=require('./ph-mod-afloat.test.js').kit;
-  const all=K.fixture();
-  const LONG='A Very Long Article Name That Must Wrap Onto Two Lines Inside The Tile Instead Of Pushing It Sideways';
-  all['pos/PO-107'].name=LONG;
-  if(o.broken)all['pos/PO-105'].imgFront=K.CLD+'broken105.jpg';
-  if(o.mutate)o.mutate(all,K);
-  const pick=ids=>{const out={};Object.keys(all).forEach(k=>{const m=/^(?:pos|po_qc_recon|po_cut_jobs)\/(PO-\d+)$|^po_qc_lots\/(PO-\d+)-/.exec(k);const id=m&&(m[1]||m[2]);if(!m||ids.indexOf(id)>-1)out[k]=all[k];});return out;};
-  const seed=o.ids?pick(o.ids):all;
-  const fail={};(o.fail||[]).forEach(c=>{fail[c]={err:()=>Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'})};});
-  if(o.longBy)Object.keys(seed).forEach(k=>{if(k.indexOf('po_qc_lots/')===0)seed[k].byName=o.longBy;});
-  const T=K.load({session:K.USERS[o.user||'afnan'],seed:seed,fail:fail});
-  await T.show();
-  if(o.closedOpen){const t=T.cls('phaf-gtog')[0];if(t)T.dom.click(t);}
-  if(o.open){T.dom.click(T.card(o.open));await K.settle(80);}
-  // QC6: the receive sheet (typed numbers, optionally the Review step) and the confirms, through the module's own handlers
-  if(o.sheet){const b=T.dom.find('phaf-recv-btn');if(b){T.dom.click(b);await K.settle(40);}
-    Object.keys(o.sheet.vals||{}).forEach(k=>{const n=T.dom.find('phaf-rx-in-'+k);if(n){n.value=String(o.sheet.vals[k]);T.dom.dispatch(n,'input');}});
-    if(o.sheet.review){const r=T.dom.find('phaf-rx-review');if(r){T.dom.click(r);await K.settle(40);}}}
-  let dl='';
-  if(o.dlg){const btn={void:(T.cls('phaf-void')[0]||{}).id,close:'phaf-close-btn',short:'phaf-close-btn',relock:'phaf-relock-btn',reopen:'phaf-reopen-btn',adopt:'phaf-adopt-btn'}[o.dlg];const b=T.dom.find(btn);if(b){T.dom.click(b);await K.settle(40);}
-    // QC7: fill the override dialog through its own boxes, optionally press Continue (step 2)
-    if(o.fill){const c=T.dom.find('phaf-dlg-cause');if(c&&o.fill.cause!==undefined){c.value=o.fill.cause;T.dom.dispatch(c,'change');}
-      const r=T.dom.find('phaf-dlg-reason');if(r&&o.fill.reason!==undefined){r.value=o.fill.reason;T.dom.dispatch(r,'input');}}
-    if(o.step2){await T.R('phqcDlgGo()');await K.settle(40);}
-    const node=T.dom.find('phaf-dlg-back');if(node){dl='<div style="position:relative;height:'+(o.dlgH||420)+'px;margin-top:12px">'+domkit.toHtml(node)+'</div>';node.parentNode.removeChild(node);}}
-  if(o.broken){const c=T.card('PO-105');const im=c&&T.dom.all(c,n=>n.tagName==='IMG')[0];if(im)T.dom.dispatch(im,'error');}
-  let lb='';
-  if(o.lightbox){const pb=T.cls('phaf-picbtn')[0];if(pb)T.dom.click(pb);const node=T.dom.find('phaf-lightbox');if(node){lb='<div style="position:relative;height:460px;margin-top:12px">'+domkit.toHtml(node)+'</div>';node.parentNode.removeChild(node);}}
-  // the src of every <img> is a DOM property (never an attribute); give the static markup a picture the probe can load
-  const STAND='data:image/svg+xml;utf8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2780%27 height=%27100%27%3E%3Crect width=%2780%27 height=%27100%27 fill=%27%23999%27/%3E%3C/svg%3E';
-  T.dom.all(T.dom.body,n=>n.tagName==='IMG').forEach(n=>n.setAttribute('src',/^https:\/\/cdn\.shopify\.com\//.test(n.src||'')?n.src:STAND));
-  const canvas=T.dom.byClass(T.dom.main,'ph-canvas')[0];
-  let html='<button class="btn-sm" onclick="void 0">First control in the content</button>'+domkit.toHtml(canvas)+lb+dl;
-  if(o.dlg)html='<style>.phaf-dlg-back{position:absolute}</style>'+html;
-  if(o.lightbox)html='<style>.phaf-lightbox{position:absolute;inset:0;height:100%}</style>'+html;
-  const out={html:html};
-  if(o.heights)out.heights=o.heights;
-  if(o.widths)out.widths=o.widths;
-  return out;
-}
 // Production Ops ▸ Calendar (12 Oct 2026): the REAL js/ph-mod-calendar.js over tests/ph-mod-calendar.test.js's scenario (Monday 12 Oct, capacity 400,
 // Sundays off, 16 Oct a skip day: an over-full day, a spilling chip, a done / overridden / already-cut locked chip, a hostile article name, a
 // reserved PO that must NOT be in the tray), serialised to markup. Variants: month, week, a day with SIX chips, the phone week list, the Move menu
@@ -620,13 +570,13 @@ async function _phDetailCardFragment(o){
   vm.runInContext('window.phPoDetailCardFill(__po)',app.ctx);
   return{html:'<div style="max-width:720px;padding:12px"><div class="card-title">Product</div>'+domkit.toHtml(host)+'</div>'};
 }
-// QC wave 2 (QC9): the READ-ONLY QC reconciliation card on the classic PO DETAIL page (js/ph-mod-afloat.js phPoQcCardSlot/Fill), the real
-// builder over tests/ph-mod-afloat-write.test.js's fake Firestore: a receiving PO with two live lots and a void one (a long byName), and the
+// QC wave 2 (QC9): the READ-ONLY QC reconciliation card on the classic PO DETAIL page (js/qc-shared.js phPoQcCardSlot/Fill), the real
+// builder over tests/qc-kit.js's fake Firestore: a receiving PO with two live lots and a void one (a long byName), and the
 // failed-read card. Sits in a plain page column, as in renderDetailPage.
 async function _phPoQcCardFragment(o){
   o=o||{};
   const domkit=require('./ph-dom');
-  const W=require('./ph-mod-afloat-write.test.js').kit;
+  const W=require('./qc-kit').W;
   W.CLK.now=W.THU_NOON;
   const LONG='Faizan Ahmed Khan Siddiqui (QC Ops, Warehouse Receiving Desk)';
   const seed={'pos/PO-501':W.cutPo('PO-501','qc'),'po_qc_recon/PO-501':W.recon('PO-501',{lotCount:3,voidCount:1,rev:5}),
@@ -1545,7 +1495,8 @@ async function _qcdFragment(o){
   app.ctx.Date=class extends RealDate{constructor(...x){if(x.length===0)super(fx.NOW);else super(...x);}static now(){return fx.NOW;}};
   app.ctx.console={warn(){},log(){},error(){}};
   if(typeof app.ctx.phI18nSetLang==='function')app.ctx.phI18nSetLang('en');
-  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-mod-afloat.js'),'utf8'),app.ctx,{filename:'ph-mod-afloat.js'});
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-shared.js'),'utf8'),app.ctx,{filename:'qc-shared.js'});
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-confirms.js'),'utf8'),app.ctx,{filename:'qc-confirms.js'});
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-dept.js'),'utf8'),app.ctx,{filename:'qc-dept.js'});
   if(o.live)vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-live.js'),'utf8'),app.ctx,{filename:'qc-live.js'});
   if(o.failLots){const g=app.ctx.getDocs;app.ctx.getDocs=async q=>{if(q.path==='po_qc_lots')throw Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});return g(q);};}
@@ -1620,7 +1571,8 @@ async function _qcdRcvFragment(o){
   app.ctx.Date=class extends RealDate{constructor(...x){if(x.length===0)super(fx.NOW);else super(...x);}static now(){return fx.NOW;}};
   app.ctx.console={warn(){},log(){},error(){}};
   if(typeof app.ctx.phI18nSetLang==='function')app.ctx.phI18nSetLang('en');
-  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-mod-afloat.js'),'utf8'),app.ctx,{filename:'ph-mod-afloat.js'});
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-shared.js'),'utf8'),app.ctx,{filename:'qc-shared.js'});
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-confirms.js'),'utf8'),app.ctx,{filename:'qc-confirms.js'});
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-dept.js'),'utf8'),app.ctx,{filename:'qc-dept.js'});
   app.run('session='+JSON.stringify(U));
   app.ctx.qcdRenderPage(app.ctx.document.getElementById('main-content'));
@@ -3766,8 +3718,8 @@ const FRAGMENTS={
     return Promise.resolve({widths:[1900,420],html:a+b+empty});
   },
   // Product Library (js/product-library.js): the cards and filters, one product (two names, a barcode used twice, an open PO), the web of products, missing details, and the tabs of js/product-library-edit.js.
-  ...Object.fromEntries([['the products','products',[],'_plib.fo=false'],['one product','p',['GP001','M']],['the web of products','web',[]],['missing details','missing',['fab']],['to approve','approve',[]],['the seasons','seasons',[]],['making time','time',[]],['the changes','changes',[]],['a new product','new',[]],['the tag lists','tags',['fabric']],['the web by tag','web',['Tops'],"_plib.r.by='design'"],['the filters','products',[],"_plib.fo=1;_plib.f.color=['Navy']"],['changing several','products',[],"_plib.fo=false;_PLIB_DO.bulk();_plib.bk.ids.add('GP001')"],['tags from a file','tags',['load'],"_plibD.sea={list:null};_plibD.tg={lists:{}};_plibD.P={};_plibD.art.GH002.seasons=['winter'];_plib.ld={name:'sample-tags-with-a-long-file-name-2026-12-25.json',use:new Set(),end:{ok:12,left:3,bad:['Sample Averyveryverylongunbrokenproductname (GH002): someone changed season meanwhile. Nothing was saved.']},list:['GP001','GH002','GSW003','GP005','GP404'].map((c,i)=>({id:'1000'+i,code:c,title:i===1?'Sample Averyveryverylongunbrokenproductname Hoodie | Heather Grey':'Sample Orbit Lantern Graphic Tee',set:{seasons:['spring','summer','autumn'],colour:'Slate','tags.fabric':'Cotton'}}))}"],['the trims','trims',['LBL']],['trims by size','p',['GH002','trims'],"_plibSet(_plibModel().by.get('GH002'),'trims',_plibD.trims.GH002.items.concat({itemCode:'',itemName:'',qtyPerPiece:1,pricePerUnit:null}))"],['a product for Raees','p',['GH002'],"session={u:'raees',name:'Raees',role:'store'}"],['the trims for Raees','trims',[],"session={u:'raees',name:'Raees',role:'store'}"]].map(([n,tab,a,more])=>['product library — '+n,()=>{
-    const app=loadApp({files:['js/shared.js','js/ph-core.js','js/por-core.js','js/trims.js','js/product-library.js','js/product-library-edit.js','js/product-library-new.js','js/product-library-trims.js','js/product-library-load.js']});
+  ...Object.fromEntries([['the products','products',[],'_plib.fo=false'],['one wrong field','p',['GP001','season'],"_plibSet(_plibModel().by.get('GP001'),'leadDays','900');_plib.msg={code:'GP001',left:{leadDays:'x'}}",'1280x720'],...['pic','name','fab','sizes','work','chart','season','tags','bars','past','fam'].map(k=>['one product, '+k,'p',['GP001',k],'','1280x720']),...['1366x768','1440x900','390x844'].flatMap(z=>['name','tags','fab'].map(k=>['one product, '+k+' '+z,'p',['GP001',k],'',z])),['the list of groups on a phone','p',['GP001','fab'],'_plib.gl=true','390x844'],...['fab','work','season','tags'].flatMap(k=>['1280x720','390x844'].map(z=>['fill one by one, '+k+' '+z,'fill',[k],'',z])),['a failed answer','fill',['fab'],"_plibFS.bad.set('GH002',{k:'fab',name:'Sample Averyveryverylongunbrokenproductname Hoodie',say:'No connection. Nothing was saved.'});_plibDrafts().GH002={fabricTypes:{b:null,v:['x']}}",'1280x720'],['the web of products','web',[]],['missing details','missing',['fab']],['to approve','approve',[]],['the seasons','seasons',[]],['making time','time',[]],['the changes','changes',[]],['a new product','new',[],'','1280x720'],['the tag lists','tags',['fabric']],['the web by tag','web',['Tops'],"_plib.r.by='design'"],['the filters','products',[],"_plib.fo=1;_plib.f.color=['Navy']"],['changing several','products',[],"_plib.fo=false;_PLIB_DO.bulk();_plib.bk.ids.add('GP001')"],['tags from a file','tags',['load'],"_plibD.sea={list:null};_plibD.tg={lists:{}};_plibD.P={};_plibD.art.GH002.seasons=['winter'];_plib.ld={name:'sample-tags-with-a-long-file-name-2026-12-25.json',use:new Set(),end:{ok:12,left:3,bad:['Sample Averyveryverylongunbrokenproductname (GH002): someone changed season meanwhile. Nothing was saved.']},list:['GP001','GH002','GSW003','GP005','GP404'].map((c,i)=>({id:'1000'+i,code:c,title:i===1?'Sample Averyveryverylongunbrokenproductname Hoodie | Heather Grey':'Sample Orbit Lantern Graphic Tee',set:{seasons:['spring','summer','autumn'],colour:'Slate','tags.fabric':'Cotton'}}))}"],['the trims','trims',['LBL']],['trims by size','p',['GH002','trims'],"_plibSet(_plibModel().by.get('GH002'),'trims',_plibD.trims.GH002.items.concat({itemCode:'',itemName:'',qtyPerPiece:1,pricePerUnit:null}))"],['a product for Raees','p',['GH002'],"session={u:'raees',name:'Raees',role:'store'}"],['the trims for Raees','trims',[],"session={u:'raees',name:'Raees',role:'store'}"]].map(([n,tab,a,more,size])=>['product library — '+n,()=>{
+    const app=loadApp({files:['js/shared.js','js/ph-core.js','js/por-core.js','js/trims.js','js/product-library.js','js/product-library-edit.js','js/product-library-new.js','js/product-library-trims.js','js/product-library-load.js','js/product-library-fill.js']});
     app.ctx.__a=a;app.ctx.__tab=tab;
     app.run(`session={uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'};currentPage='library';_posLoadAt=1;_posLoadFailed=[];allCustomProducts=[];
       allPOs=[{id:'PO-901',ts:2,code:'GP001',name:'Sample Orbit Lantern Graphic Tee',qty:1240,fabric:'Sample Jersey 220 combed, two sided',currentStage:'cutting',jobCopies:{printing:true,washing:true}}];
@@ -3779,9 +3731,15 @@ const FRAGMENTS={
       Object.assign(_plibD,{items:{at:Date.now(),list:[{code:'LBL',name:'Sample main label with a long name',unit:'pcs',balance:12400}]}});Object.assign(_plibD.trims.GP001.items[0],{itemCode:'LBL',pricePerUnit:4});
       Object.assign(_plibD.trims.GP001,{id:'s',up:1,log:[]});_plibD.trims.GH002={name:_plibD.art.GH002.name,id:'t',up:1,log:[{at:'2026-12-20T09:00:00.000Z',by:'raees',f:'trims',from:'empty',to:'1 Sample main label'}],items:[{itemCode:'LBL',itemName:'Sample main label with a long name',qtyPerPiece:1,pricePerUnit:4,bySize:{M:{itemCode:'LBL-LARGE-EXTRA',itemName:'Sampleaveryverylongunbrokenlabelname',qtyPerPiece:2,pricePerUnit:6.5}}},{itemCode:'ZIP-60',itemName:'Sample metal zip 60 cm',qtyPerPiece:1,pricePerUnit:85}]};
       _plib.r={tab:__tab,a:__a};${more||''}`);
+    if(size)app.run('_plibD.P={}');
     app.run('_plibPaint()');   // the harness document hands out each part by id; the frame is the one plibRenderPage writes
     let h=`<div id="plib"><header class="plib-head"><h1>Product Library</h1><input type="search" id="plib-q" aria-label="Search products"><div id="plib-st"></div><nav id="plib-tabs"></nav></header><div id="plib-err"></div><div id="plib-body"></div>${app.run('_PLIB_BAR').replace(' hidden','')}</div>`;
     ['plib-st','plib-tabs','plib-err','plib-body','plib-save-t'].forEach(id=>{h=h.replace(new RegExp('(id="'+id+'"[^>]*>)'),(x)=>x+app.el(id).innerHTML);});
+    if(size){   // these fill the window: the whole shell at one size, and nothing but a long table may scroll (data-fit, see the probe)
+      const [w,z]=size.split('x').map(Number),nav=Array.from({length:32},(x,i)=>`<div class="nav-item">Sample page ${i+1}</div>`).join('');
+      h=h.replace('<div id="plib">',`<div id="plib" data-v="${tab==='fill'?'fill':'one'}">`).replace('id="plib-body"','id="plib-body" data-fit');if(w>500&&a[1]!=='chart'&&a[1]!=='past'&&a[1]!=='fam')h=h.replace('id="plib-pan"','id="plib-pan" data-fit');
+      return Promise.resolve({widths:[w],heights:[z],html:`<style>#plib-save{animation:none!important}</style><div id="scr-app" data-fit style="display:flex;position:fixed;inset:0"><header style="flex:none;height:52px">Sample</header><div class="app-body"><nav id="sidebar">${nav}</nav><div id="main-content">${h}</div></div></div>`});
+    }
     return Promise.resolve({widths:n==='the filters'?[1900,1280]:[1900,1280,420],html:'<div id="main-content">'+h+'</div>'});   // on a phone the open filter panel covers the page on purpose
   }])),
   // The Store: a PO whose trims differ by size, on the Issue Stock screen and on the request (js/store.js with js/trims.js).
@@ -4421,30 +4379,6 @@ const FRAGMENTS={
   'production ops — marks and comments (the cutting floor, read-only)':()=>_phMarksFragment({floor:true}),
   'production ops — hosted PO Registry (the cutting floor)':()=>_phclFragment({tab:'registry'}),
   'production ops — hosted Fabric Inventory (the cutting floor)':()=>_phclFragment({tab:'fabric'}),
-  'production ops — afloat: the board (manager: Cutting, Finishing, Ready with within / over / short, Closed open)':()=>_phafFragment({ids:['PO-101','PO-103','PO-104','PO-106','PO-107','PO-108'],closedOpen:true,heights:[2200]}),
-  'production ops — afloat for QC receiving (Faizan: In the line, the hostile name, a reopened PO)':()=>_phafFragment({user:'faizan',ids:['PO-102','PO-113','PO-116','PO-117'],heights:[1700]}),
-  'production ops — afloat: detail of a short PO (manager, the long name, disabled close-short)':()=>_phafFragment({ids:['PO-107'],open:'PO-107',heights:[1700]}),
-  'production ops — afloat: detail with a void lot, legacy receipts and the drift band':()=>_phafFragment({ids:['PO-115','PO-114'],open:'PO-115',heights:[1900]}),
-  'production ops — afloat: failed reads (pos)':()=>_phafFragment({fail:['pos']}),
-  'production ops — afloat: failed reads (lots and recon)':()=>_phafFragment({ids:['PO-101','PO-103','PO-104'],fail:['po_qc_lots','po_qc_recon'],heights:[1700]}),
-  'production ops — afloat: images (photo, Shopify photo, no photo, a broken photo swapped to the tile)':()=>_phafFragment({ids:['PO-101','PO-103','PO-104','PO-105'],broken:true,heights:[1700]}),
-  'production ops — afloat QC6: the receive sheet (Faizan, a size over its allowance, the red hint and the inline refusal)':()=>_phafFragment({user:'faizan',ids:['PO-103'],open:'PO-103',sheet:{vals:{S:1,M:5,XL:5}},longBy:'Faizan Ahmed Khan Siddiqui (QC Ops, Warehouse Receiving Desk)',heights:[1700]}),
-  'production ops — afloat QC6: Review and save (the per-size numbers once more)':()=>_phafFragment({user:'faizan',ids:['PO-103'],open:'PO-103',sheet:{vals:{XL:20},review:true},heights:[1700]}),
-  'production ops — afloat QC6: the Close PO confirm (exact, Faizan)':()=>_phafFragment({user:'faizan',ids:['PO-105'],open:'PO-105',dlg:'close',heights:[1700]}),
-  'production ops — afloat QC6: the lots list with long 12-hour stamps and a long name, Void and the no-edit line':()=>_phafFragment({user:'mustafa',ids:['PO-103','PO-115'],open:'PO-103',longBy:'Faizan Ahmed Khan Siddiqui (QC Ops, Warehouse Receiving Desk)',heights:[1700]}),
-  'production ops — afloat QC6: the Void confirm (a manager, reason box)':()=>_phafFragment({user:'mustafa',ids:['PO-103'],open:'PO-103',dlg:'void',heights:[1700]}),
-  // QC7: the manager overrides (two-step dialogs) and the read-only overrides list
-  'production ops — afloat QC7: Close with a shortfall (a manager, step 1: the per-size words, cause and reason)':()=>_phafFragment({ids:['PO-107'],open:'PO-107',dlg:'short',dlgH:900,fill:{cause:'lost_in_line',reason:LONG_QC7},heights:[2200]}),
-  'production ops — afloat QC7: Close with a shortfall, step 2 (the final confirm, the long reason read back)':()=>_phafFragment({ids:['PO-107'],open:'PO-107',dlg:'short',dlgH:900,fill:{cause:'damaged_before_qc',reason:LONG_QC7},step2:true,heights:[2200]}),
-  'production ops — afloat QC7: Replace the cut snapshot (an owner; the before / after table and the verdict effect)':()=>_phafFragment({ids:['PO-114'],open:'PO-114',dlg:'relock',dlgH:1100,fill:{cause:'cutting_miscount',reason:'M recounted at the cutting table'},heights:[2600]}),
-  'production ops — afloat QC7: Reopen (an owner; what it writes, the PO document untouched)':()=>_phafFragment({ids:['PO-108'],closedOpen:true,open:'PO-108',dlg:'reopen',dlgH:900,fill:{reason:'one carton found in the store'},heights:[2400]}),
-  'production ops — afloat QC7: Adopt old receipts (a manager; the units, the permanence)':()=>_phafFragment({user:'mustafa',ids:['PO-115'],open:'PO-115',dlg:'adopt',dlgH:1000,fill:{reason:'received before QC Ops existed'},
-    mutate:all=>{all['pos/PO-115'].packingReceipts=[{id:'RCV-1-L',size:'L',qty:5,by:'Faizan'},{id:'RCV-2-L',size:'L',qty:7,by:'Faizan'}];},heights:[2600]}),
-  'production ops — afloat QC7: the overrides list (Faizan, read-only: close short, relock, reopen; long reasons, a long name)':()=>_phafFragment({user:'faizan',ids:['PO-108'],closedOpen:true,open:'PO-108',
-    mutate:(all)=>{const r=all['po_qc_recon/PO-108'],at=r.closedAt;r.overrides=[
-      {kind:'relock',at:at-7200000,by:'afnan',byName:'Afnan',reason:'Cause: Cutting miscount. M recounted at the cutting table',before:{S:20,M:40,L:40,XL:20},after:{S:20,M:38,L:40,XL:20}},
-      {kind:'close_short',at:at,by:'mustafa',byName:'Mustafa Ahmed Khan Siddiqui (Production Manager, Main Floor)',reason:LONG_QC7,cause:'damaged_before_qc'}];},heights:[1900]}),
-  'production ops — afloat: detail picture and the lightbox open':()=>_phafFragment({ids:['PO-101'],open:'PO-101',lightbox:true,heights:[1700]}),
   'production ops — po queue':()=>_phqFragment({}),
   'production ops — po queue for the cutting floor (read-only board)':()=>_phqFragment({floor:true}),
   'production ops — po queue plan dialog':()=>_phqFragment({dialog:true}),
@@ -6117,6 +6051,8 @@ document.querySelectorAll('#main-content .board-card-el').forEach(card=>{
       saysGrab:worst});
   }
 });
+// A page that fills the window: nothing in it may be cut off or need the page to scroll.
+document.querySelectorAll('[data-fit]').forEach(e=>{const y=e.scrollHeight-e.clientHeight,x=e.scrollWidth-e.clientWidth;if(y>1||x>1)bad.push({why:'it does not fit on one screen',el:e.id,by:y+' down, '+x+' across'});});
 (window.parent!==window?window.parent.document:document).getElementById('__out').textContent=JSON.stringify(bad);
 `;
 

@@ -877,6 +877,17 @@
 - Device copy key is `plib2`: the copy of part 1 has other trim fields.
 - Default tag lists follow the tagging thread's vocab.json of 25 Dec 12:26 UTC (`washed` can be two). Tags are still NOT imported.
 
+## Easier product page (27 Dec 2026, sw v541)
+- Combined with the head of PR 238 (36ff31cc) on branch claude/project-thread-3ltzct: v541 (v540 is taken by another branch). Merge it after PR 238.
+- One list `_PLIB_CHECKS`: important = picture, code, fabric, colour, sizes, extra work (with vendor); less important = chart, trims, season, tags, barcodes. Read it with `plibGaps`; `_plibNeed` = the important ones in words.
+- One screen, one group of questions at a time (`_PLIB_GRP`, `_PLIB_PTS`), no page scroll (Afnan: no long page). Choices instead of typing in one place, `_plibPicks` (new file js/product-library-fill.js). Only approving asks for the important details; saving never does. One wrong field stays typed and marked (`left`), the rest is saved.
+- Making time: the library ignored the design tags while New PO and Inventory Intel counted them (10 against 13 days). `_plibLead` now reads the tags too when extra work has no answer.
+- "What is missing" on cards counts only saved values; the product page also counts what is typed.
+- "Fill one by one" (`#library/fill/WHAT`): one detail, product after product, saved in the background. A failed save stays a draft and is named.
+- Gotcha: `_plibPut` redraws only `data-p` parts; a state on the wrapper itself does not change, so use `:has()` in the css.
+- Gotcha: the style of a product sits with the tags; it belongs to the check "Tags".
+- Gotcha: a phone has no tab row for the library, it is one list to choose from (`#plib-go`).
+
 ## Last review (sw v520)
 - Caps: no trims, no size chart, "7 of 7", not for New PO (Afnan). New PO and "To approve" are not changed for caps.
 - Fixed: two products after a lost answer; Store trim copy older than 12 hours taken as today's list; unticking a saved "No extra work" stopped Save; approval stayed without extra work or vendor; old ticks approved half typed drafts; a late picture landed on the next new product; kept codes typed as GS16; no code when the POs failed; season and tag names not escaped; Back from Production Ops and Inventory skipped the product.
@@ -1220,6 +1231,21 @@
 - New `?v=` tags: js/shopify.js (changed on both sides) and css/main.css (our change had kept main's tag).
 - Checked, no code change needed: `_plibLoad`, `_plibRun`, `_plibRan`, `_plibD`, `_plibModel` keep their meaning after the split into `_plibOpenCopy` / `_plibRead`; nothing in js/shopify.js or js/stock-*.js used Pattern Hub, `patternId` or `needsPattern`.
 
+## Afloat retirement, steps 1-2 (26 Dec 2026, branch claude/project-thread-6drxpq from origin/main c07984e6, sw v531; NOT pushed, NOT merged)
+- Goal: the QC Department keeps everything Production Ops > Afloat POs does, so js/ph-mod-afloat.js (the tab `afloat`) can be deleted in a later commit. Nothing is deleted here.
+- Commit 1: js/qc-shared.js (new) holds the shared QC code moved VERBATIM out of ph-mod-afloat.js (phqcLoadPos / phqcPosNow / phqcLiveApplyPos, phqcModel, phqcImage, phqcLoadBundles + `_phqcBundles`, phqcLotNode, phqcCloseBlock / phqcCloseSkippedWarn, phqcPackPointerHTML, phqcPoCard + `window.phPoQcCardSlot/Fill`, the PHAF_* constants they need). Only change: phqcLotNode(x) no longer draws Afloat's Void button (Afloat appends it itself).
+- Commit 2: js/qc-confirms.js (new) holds the confirm dialogs moved out of ph-mod-afloat.js (Lock cut now, Close PO, Void a lot, Close with a shortfall, Replace the cut snapshot, Reopen, Adopt old receipts) + `phqcCutActions(t,u)` (who sees Lock / Replace / Adopt, and why one is disabled; Afloat's `_phqcActions` and QC Dept both read it). Seam: `phqcSetHost({paint,find,opened})`; Afloat registers PHAF_HOST, QC Dept registers QCD_HOST (js/qc-dept.js, in `_qcdPaintDetail`).
+- QC Dept UI: `_qcdCutBar` (buttons `data-qcd-act="lock|relock|adopt"`, ids `qcd-act-*`, in `.qcd-d-actions` after Reopen), `_qcdCutNotes` (drift band, old-receipts note, flash line), `_qcdTile(id)` (phqcModel row from QC Dept's own reads). Writers unchanged: phQcLockCut / phQcRelock / phQcAdoptLegacy with the revision confirmed on step 2.
+- Gotcha: Production Ops monitors flow:2 POs ONLY (js/ph-core.js phIsMonitored, owner decision 16 Dec 2026) and phqcModel filters through it, so Afloat has NOT listed old-style POs since then. The old-style gate in qc-dept.js `_qcdDetailData` (`po.flow!==2`) therefore removes nothing that Afloat still offers. An old-style PO with an OPEN reconciliation is stuck: phqcCloseBlock refuses the classic Final QC while any recon is not closed, and no screen lists it.
+- Gotcha: classic scripts; ph-mod-afloat.js, qc-confirms.js, qc-shared.js are one lexical scope; tests that load Afloat load all three (the afloat suites concatenate them into one SRC so their break-mutations still land).
+- Next (step 3, not done): delete ph-mod-afloat.js + its tests + the `afloat` tab/precache/tag, prune the Afloat-only dialog kinds from qc-confirms.js (close, void, short, reopen: QC Dept has its own), move the phaf-* CSS the shared pieces use, ph-mod-monitor.js `phqcOpen` deep link (#prodops/afloat) and the `afloat.*` i18n keys.
+
+## Afloat retirement, step 3 (26 Dec 2026, same branch, sw v532; NOT pushed, NOT merged)
+- Goal: remove Production Ops > Afloat POs. Done: js/ph-mod-afloat.js + script tag + precache deleted; PH_TABS `afloat`, PH_ROLE_QC, QC chip removed (js/ph-ui.js: audience = phCanSee; the QC floor opening prod-ops is sent to qc-dept); Faizan's QC Ops nav entries removed (js/shared.js); Monitor buttons retargeted to qcdGoPO / showPage('qc-dept'); qc-confirms pruned to lock / relock / adopt; 238 afloat.* + shell.chip_qc* i18n keys and the dead phaf-* CSS removed (block now `qc-shared START/END`); texts in po-registry / ph-i18n / qc-shared say QC Department.
+- Tests: tests/qc-kit.js (the old suites' kit), tests/qc-shared.test.js (new, ported assertions), ph-qc-wave2 trimmed; three ph-mod-afloat*.test.js deleted; smoke-layout / smoke-app-phone edited (Chromium suites, not run here).
+- Gotcha: kept metric names (`afloat` in phPipeline, queue chips, reports, golden fixture) are units at cutting, not the page.
+- Leftover: phqcModel counters (counts, cancelled, reserved, closedOlder, junk, legacy) and focus ids phaf-flash / phaf-*-btn are unused by the app (see docs/claude/qc-department.md).
+
 ## Merge of claude/project-thread-gftsm0 (with origin/main v525) into New PO and Suggested POs (26 Dec 2026, branch claude/project-thread-gv9usw, sw v531)
 - gftsm0 (f8f2c800) already holds origin/main e45a8b3a, so one merge brings both. `CACHE_VERSION` v525 + v528 + v530 -> v531; a file changed on both sides has its own new `?v=` tag (`20261226pom...`).
 - Gotcha: a clean merge had taken `extra` out of `poCreateClean` and `poCreateBuildDraft` (main dropped it with Pattern Hub); New PO writes all its new fields through it. Kept, tests/po-new.test.js holds it.
@@ -1297,3 +1323,14 @@
 ### Next
 - Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
+
+## Inventory Intel uses the maker's answer "For overselling?" (27 Dec 2026, branch local/oversell, sw v538; NOT pushed)
+- v539: the New PO heading was empty until the form had its lock, so `smoke-axe` failed at random (`empty-heading:po-create`, also on main). It now has its text from the start (`_ponTitle`, js/po-new.js).
+### Decisions
+- `oversell` missing = today's rules exactly. No = a jump counts only from day 5 (`_SI_PO.realDays`) or the received day. Yes = loads of days 0-7 (`_SI_PO.upDays`) add up to `up`, and only the rest is taken off. Both numbers are our suggestions: ask the owner.
+- Yes without any stock count of the product = taken as up, said as "Not checked". Yes and never seen = still counted, said as "not seen on Shopify yet".
+- Beyond the brief: a load needs the stock itself to rise (history holds stock below 0 as 0, so sales at 0 look like a rise); a new product's first count is a rise for "yes" only.
+### Files touched
+- js/shopify.js (`_SI_PO`, `_siPoRow`, `_siPoClean`, `_siPoCalc`, `_siPoList`, `_siPoChipTitle`), js/stock-plan-data.js (`up`), js/stock-plan.js (`_stkpPoSays`), tests/shopify-on-order.test.js, tests/shopify-po-live.test.js, docs/claude/inventory-intel.md.
+### Gotchas
+- A draft takes no jump, so the upload of a PO that is still a draft can close an older open PO (as before, not changed).
