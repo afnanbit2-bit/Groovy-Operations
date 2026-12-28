@@ -1334,3 +1334,8 @@
 - js/shopify.js (`_SI_PO`, `_siPoRow`, `_siPoClean`, `_siPoCalc`, `_siPoList`, `_siPoChipTitle`), js/stock-plan-data.js (`up`), js/stock-plan.js (`_stkpPoSays`), tests/shopify-on-order.test.js, tests/shopify-po-live.test.js, docs/claude/inventory-intel.md.
 ### Gotchas
 - A draft takes no jump, so the upload of a PO that is still a draft can close an older open PO (as before, not changed).
+
+## Bridge courier (server side, Dec 2026)
+- Statuses in `BRG_STATUS_MAP` are portal-UI words, NOT verified from API responses; API fields/shapes still unverified.
+- Booking guards in `bridge-book` (other-courier check both modes; Bridge lookup by client_order_id live only, fail closed, unverified API support). They cannot stop Trade Unleashed booking Bridge afterwards.
+- Details: docs/claude/bridge-courier.md.

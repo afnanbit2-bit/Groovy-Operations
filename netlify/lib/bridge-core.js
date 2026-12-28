@@ -14,7 +14,7 @@
  * UNVERIFIED: the real request field names beyond clients/token/client_order_id/shipment_services, the URL paths
  * (BRG_PATHS) and every response shape. Responses are parsed defensively (first matching key, any depth), the raw
  * response is kept (secret and consignee keys removed) and anything unrecognised fails CLOSED. Edit the tables below once
- * a real response has been seen: BRG_PATHS, BRG_STATUS_MAP, BRG_KEYS.
+ * a real response has been seen: BRG_PATHS, BRG_KEYS. BRG_STATUS_MAP holds the words seen in the portal UI (not API-verified).
  *
  * Firestore (Admin SDK only, no client rule can write): bridge_parcels/{orderNumber}, bridge_audit/{id} (every action,
  * also refusals), bridge_sync_meta/last_run. The token is never logged, stored or returned (scrub()).
@@ -28,19 +28,26 @@ const BRG_PATHS = {
 };
 // Same stage keys as _POSTEX_PIPELINE in js/fulfillment.js, plus 'unknown' (a status nobody mapped yet).
 const BRG_STAGES = ["unbooked", "booked", "warehouse", "transit", "ofd", "attempted", "delivered", "ofr", "returned", "cancelled", "unknown"];
-// Bridge status text (lower case, trimmed) -> stage. FIRST ROWS ARE GUESSES from common courier words.
+// Bridge status text -> stage. WORDS VERIFIED FROM THE PORTAL UI (read-only look, Dec 2026), NOT from API responses: whether the
+// API sends these same words is UNVERIFIED. Portal order statuses: Pending, Booked, Dispatched, Shipped, Out for delivery,
+// Attempted, Re-Attempted, Delivered, Returned Confirmed; the dashboard also shows Returned and Cancelled. Keys are in
+// normalised form (see normStatus: lower case, underscores/dashes/spaces collapsed to one space, "Dated: ..." tail cut off).
+// Choices (ours, not Bridge's): Pending -> unbooked (an order not yet booked, like PostEx "pending"); Dispatched and Shipped ->
+// transit (_POSTEX_PIPELINE also puts "dispatch" in transit; 'warehouse' means picked up / at warehouse, which Bridge never says).
 const BRG_STATUS_MAP = {
-  "unbooked": "unbooked",
-  "booked": "booked", "pending": "booked", "order placed": "booked", "shipment booked": "booked", "confirmed": "booked",
-  "picked": "warehouse", "picked up": "warehouse", "pickup completed": "warehouse", "at warehouse": "warehouse", "received at warehouse": "warehouse",
-  "in transit": "transit", "dispatched": "transit", "in-transit": "transit", "arrived at destination": "transit",
+  "pending": "unbooked",
+  "booked": "booked", "consignment booked no tracking": "booked",
+  "dispatched": "transit", "shipped": "transit",
   "out for delivery": "ofd",
-  "attempted": "attempted", "delivery attempted": "attempted", "delivery failed": "attempted", "undelivered": "attempted",
+  "attempted": "attempted", "re attempted": "attempted", "reattempted": "attempted",
   "delivered": "delivered",
-  "out for return": "ofr", "return in process": "ofr",
-  "returned": "returned", "return delivered": "returned",
+  "returned": "returned", "returned confirmed": "returned",
   "cancelled": "cancelled", "canceled": "cancelled",
 };
+// Statuses after which nothing more happens. "Returned" alone is NOT final: only "Returned Confirmed" is.
+const BRG_FINAL_STATUS = ["delivered", "returned confirmed", "cancelled", "canceled"];
+// Tracking number shapes seen in the portal: city prefix + digits (KHI10535824) or 12 digits. SOFT check only: logs, never rejects.
+const BRG_TRACKING_SHAPES = [/^[A-Za-z]{2,5}\d{6,}$/, /^\d{12}$/];
 // Key names tried (any depth) when reading a response.
 const BRG_KEYS = {
   tracking: ["tracking_number", "trackingNumber", "tracking_no", "tracking", "cn_number", "cn", "consignment_number", "consignment_no"],
@@ -61,10 +68,23 @@ const STAND_IN_PDF = "%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 
 const str = (v, n) => String(v === undefined || v === null ? "" : v).slice(0, n || 200);
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
+// "BOOKED Dated: 27-Dec-2026" -> "booked"; "Re-Attempted" -> "re attempted"; "OUT_FOR_DELIVERY" -> "out for delivery".
+function normStatus(raw) {
+  let t = String(raw === undefined || raw === null ? "" : raw).toLowerCase();
+  t = t.replace(/\bdated\b.*$/, "").replace(/[_\-\s]+/g, " ").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+  return t;
+}
 function mapStatus(raw) {
-  const k = String(raw === undefined || raw === null ? "" : raw).trim().toLowerCase();
+  const k = normStatus(raw), text = String(raw === undefined || raw === null ? "" : raw).trim();
   const stage = Object.prototype.hasOwnProperty.call(BRG_STATUS_MAP, k) ? BRG_STATUS_MAP[k] : null;
-  return stage ? { stage, mapped: true, raw: String(raw).trim() } : { stage: "unknown", mapped: false, raw: String(raw === undefined || raw === null ? "" : raw).trim() };
+  return stage ? { stage, mapped: true, raw: text, final: BRG_FINAL_STATUS.indexOf(k) >= 0 } : { stage: "unknown", mapped: false, raw: text, final: false };
+}
+// Soft validator: true when the number has a shape seen in the portal or is a stand-in TEST- number. Logs a warning otherwise; never rejects.
+function trackingShapeOk(tn, log) {
+  const t = String(tn === undefined || tn === null ? "" : tn).trim();
+  const ok = /^TEST-/.test(t) || BRG_TRACKING_SHAPES.some((re) => re.test(t));
+  if (!ok && t) (log || console.warn)("[bridge] tracking number with an unfamiliar shape (kept as is): " + t.slice(0, 40));
+  return ok;
 }
 
 // First value (string or number) under any of `names`, breadth first, at most 4 levels deep. Never throws.
@@ -214,10 +234,10 @@ function makeBridge(deps) {
   }
 
   // ── tracking (read) ───────────────────────────────────────────────────────────────────────
-  // Stand-in history, by age: booked, picked up, in transit, out for delivery, delivered.
+  // Stand-in history, by age: Booked, Dispatched, Shipped, Out for delivery, Delivered (portal words).
   const standInStatus = (bookedAt) => {
     const h = (now() - Number(bookedAt || 0)) / 3600000;
-    return h < 1 ? "Booked" : h < 6 ? "Picked Up" : h < 24 ? "In Transit" : h < 48 ? "Out For Delivery" : "Delivered";
+    return h < 1 ? "Booked" : h < 6 ? "Dispatched" : h < 24 ? "Shipped" : h < 48 ? "Out for delivery" : "Delivered";
   };
   // parcels: [{tn, mode, bookedAt}] -> {ok, byTn: {tn: rawStatus}, error}
   async function trackMany(parcels) {
@@ -243,6 +263,42 @@ function makeBridge(deps) {
     if (!r.ok) return { ok: false, error: r.error || "HTTP " + r.httpStatus };
     const s = findFirst(r.data, BRG_KEYS.status);
     return s ? { ok: true, status: s } : { ok: false, error: "No status found in Bridge's answer." };
+  }
+
+  // ── booking guards ────────────────────────────────────────────────────────────────────────
+  // (a) Does ANOTHER courier already hold this order? Mirrors js/order-lookup.js (olkParcels, olkPostexRefs, olkIsUnbooked) with Admin reads:
+  // a Shopify fulfilment that is not cancelled and has a tracking number, tracking URL or courier name is a live parcel; a postex_orders
+  // document whose orderRefNumber is #N / EXN (or _1, _2) is live unless PostEx cancelled it or it is only an "Unbooked" label.
+  // An order doc without a `fulfillments` array (courier info not synced) cannot be judged and is let through. A failed PostEx read refuses.
+  async function otherCourierHolds(o, key) {
+    const live = [];
+    (Array.isArray(o.fulfillments) ? o.fulfillments : []).forEach((f) => {
+      if (!isObj(f) || String(f.status || "").toLowerCase() === "cancelled") return;
+      if (f.tracking_number || f.tracking_url || String(f.tracking_company || "").trim()) live.push("Shopify fulfilment " + str(f.tracking_company || f.tracking_number || f.tracking_url, 60));
+    });
+    if (live.length) return { held: true, why: live[0] };
+    const n = String(o.order_number || "").replace(/\D/g, "") || key.replace(/\D/g, "");
+    if (!n) return { held: false };
+    const refs = []; ["#" + n, "EX" + n].forEach((b) => refs.push(b, b + "_1", b + "_2"));
+    let snap;
+    try { snap = await db().collection("postex_orders").where("orderRefNumber", "in", refs).get(); } catch (e) { return { held: true, unreadable: true, why: "PostEx parcels could not be read" }; }
+    let hit = "";
+    snap.forEach((d) => {
+      const x = d.data() || {}, cat = String(x.statusCategory || "").toLowerCase();
+      if (cat === "cancelled" || cat === "pending" || /unbooked/i.test(String(x.status || ""))) return;
+      if (!hit) hit = "PostEx parcel " + str(x.trackingNumber || d.id, 40);
+    });
+    return hit ? { held: true, why: hit } : { held: false };
+  }
+  // (b) Live only, just before the booking call: ask Bridge whether it already holds a parcel for this client_order_id, through the
+  // bulk tracking path. UNVERIFIED that Bridge supports this lookup at all; if it does not, every live booking is refused (fail closed)
+  // until a person learns the real way. Anything unreadable refuses.
+  async function bridgeHolds(key) {
+    const r = await api("bulk", { client_order_id: key });
+    if (!r.ok || r.networkError || r.data === null || (isObj(r.data) && r.data._nonJson) || looksFailed(r.data)) return { held: false, unreadable: true, why: r.error || "HTTP " + r.httpStatus };
+    if (!isObj(r.data) && !Array.isArray(r.data)) return { held: false, unreadable: true, why: "answer is not a list or object" };
+    const found = findParcels(r.data);
+    return found.length ? { held: true, why: "Bridge already has " + found[0].tn } : { held: false };
   }
 
   // ── book ──────────────────────────────────────────────────────────────────────────────────
@@ -279,6 +335,20 @@ function makeBridge(deps) {
       return refuse("cod_mismatch", "The cash to collect (" + cod + ") does not match the stored order (" + expected + "). Reload the order.", { expected });
     }
 
+    // Guards against a second courier or a second Bridge parcel. They cannot stop Trade Unleashed from booking Bridge AFTER us.
+    const oc = await otherCourierHolds(o, key);
+    if (oc.held) {
+      await audit(by, "book", key, "refused", "other courier: " + oc.why);
+      return refuse(oc.unreadable ? "courier_check_failed" : "other_courier", oc.unreadable ? "Could not check whether another courier already holds this order, so it was not booked." : "This order already has a parcel with a courier (" + oc.why + "). It was not booked with Bridge.");
+    }
+    if (cfg.live) {
+      const bh = await bridgeHolds(key);
+      if (bh.held || bh.unreadable) {
+        await audit(by, "book", key, "refused", "bridge lookup: " + (bh.why || ""));
+        return refuse(bh.held ? "bridge_has_parcel" : "bridge_lookup_unreadable", bh.held ? "Bridge already has a parcel for this order (" + bh.why + "). Check the Bridge portal." : "Bridge's answer about this order could not be read, so it was not booked.");
+      }
+    }
+
     // One parcel per order: reserve inside a transaction.
     const ref = db().collection("bridge_parcels").doc(key);
     const t0 = now();
@@ -313,7 +383,7 @@ function makeBridge(deps) {
       });
       raw = r.raw;
       tracking = r.ok && !looksFailed(r.data) ? findFirst(r.data, BRG_KEYS.tracking) : "";
-      if (tracking) { rawStatus = findFirst(r.data, BRG_KEYS.status); }
+      if (tracking) { rawStatus = findFirst(r.data, BRG_KEYS.status); trackingShapeOk(tracking); }
       else if (!r.networkError && r.httpStatus >= 400 && r.httpStatus < 500) { stage = "failed"; failedFor = "Bridge refused the booking (HTTP " + r.httpStatus + ")."; }
       else if (!r.networkError && r.ok && looksFailed(r.data)) { stage = "failed"; failedFor = "Bridge refused the booking."; }
       else { stage = "check_needed"; message = "Bridge's answer could not be read (" + (r.error || "HTTP " + r.httpStatus) + "). Check the Bridge portal before booking again."; }
@@ -434,7 +504,7 @@ function makeBridge(deps) {
     const sum = { write, considered: 0, changed: 0, unchanged: 0, skipped: 0, unmapped: [], errors: [], at: now() };
     const snap = await db().collection("bridge_parcels").where("open", "==", true).get();
     const parcels = [];
-    snap.docs.slice(0, SYNC_LIMIT).forEach((d) => { const p = d.data(); if (p.trackingNumber && ["booked", "unbooked", "warehouse", "transit", "ofd", "attempted", "ofr", "unknown"].indexOf(p.stage) >= 0) parcels.push({ id: d.id, p }); else sum.skipped++; });
+    snap.docs.slice(0, SYNC_LIMIT).forEach((d) => { const p = d.data(); if (p.trackingNumber && ["booked", "unbooked", "warehouse", "transit", "ofd", "attempted", "ofr", "returned", "unknown"].indexOf(p.stage) >= 0) parcels.push({ id: d.id, p }); else sum.skipped++; });
     sum.considered = parcels.length;
     const t = await trackMany(parcels.map((x) => ({ tn: x.p.trackingNumber, mode: x.p.mode, bookedAt: x.p.bookedAt })));
     if (!t.ok) sum.errors.push(t.error);
@@ -449,7 +519,7 @@ function makeBridge(deps) {
       sum.changed++; seen[x.id] = { from: x.p.stage, to: stage };
       if (write) {
         await db().collection("bridge_parcels").doc(x.id).update({
-          stage, rawStatus: m.raw, lastSyncAt: now(), open: TERMINAL.indexOf(stage) < 0, statusMapped: m.mapped,
+          stage, rawStatus: m.raw, lastSyncAt: now(), open: !(m.mapped && m.final), statusMapped: m.mapped,
           audit: appendAudit(x.p.audit, line("sync", "sync", "ok", x.p.stage + " -> " + stage + " (" + m.raw + ")")),
         });
       }
@@ -511,5 +581,5 @@ function getAdmin() {
 
 module.exports = {
   BRG_PATHS, BRG_STAGES, BRG_STATUS_MAP, BRG_KEYS, CANCELABLE, BRIDGE_USERS, STAND_IN_CITIES,
-  mapStatus, findFirst, findParcels, looksFailed, scrub, orderKey, readConfig, callApi, makeBridge, http, getAdmin,
+  mapStatus, normStatus, trackingShapeOk, findFirst, findParcels, looksFailed, scrub, orderKey, readConfig, callApi, makeBridge, http, getAdmin,
 };
