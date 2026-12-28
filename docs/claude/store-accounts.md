@@ -939,3 +939,12 @@ real screen** — the sandbox cannot sign in [29 Sept: a headless QA session can
 - `_acctWrite` reads `acct_closes` for an entry dated in an earlier month and refuses when that month was closed meanwhile.
 - Purchase stock (`_acctStockCommit`) is saved only when the store item has not changed since it was read (`currentDocument.updateTime`), else it is read again, up to four times.
 - Bottles cannot be a minus in the consumables grid.
+
+### Store stock core (`js/store-stock-core.js`, prefix `ss`, 28 Dec 2026)
+
+The decisions behind every change of Store stock, pure (no page, no database); `js/store.js` and `js/store-accounts.js` do the reads and writes.
+- **A change is a delta on the item as it is now.** `_storeStockTx` (store.js) reads the live item in a transaction; `ssApplyDelta` adds or takes the delta (a negative result is refused, or clamped to 0 for an Accounts take-back); `ssStaleItem` refuses a screen whose item is gone, became sized or flat, or changed unit.
+- **A retry lands once.** An action's key (`ssOpKey` over an attempt id kept by `ssAttempt` until the action lands) gives its movements the ids `key-0`, `key-1`... If `key-0` is already in `store_transactions` the transaction writes nothing and returns `dup:true`. "Issue against PO" uses `ssPoIssueKey(po)` with no attempt id: a PO's trims go out once, and a PO whose need changed since the screen (`ssStaleNeed`) issues nothing.
+- **Store Accounts purchase:** saved with `stockPosted:false, stockV:2` and turned true when the stock is in, so a crash between the money and the stock leaves an entry that says so (alert after 2 minutes, or at once with a reason; Retry posts it). Its log rows have the ids `acct-<entry>-<item>-<n>` (n = rows already in the log), the item write keeps its `updateTime` check, and a refused write reads the log again before it posts what is still missing. A Retry of a `stockV:2` entry does not ask "the log shows nothing yet": it cannot post twice. Entries without `stockV` keep the old question.
+- **Not done: the two doors.** Receive (no money) and an Accounts purchase (money and stock) still both add stock. `ssLikelyTwin` finds a same-item, same-quantity row from the other door within 3 days; nothing calls it yet (it needs a warning on a screen, the owner's decision: which door is the one).
+- Tests: `tests/store-stock-core.test.js`, and the Accounts cases in `tests/store-accounts.test.js`.
