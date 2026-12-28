@@ -103,6 +103,9 @@ function gpxPdfExtras(gp, flags) {
   const f = flags || gpxFlags();
   if (f.qr) { const m = gpxQrMatrix(gpxPassUrl(gp.id)); if (m) out.qr = m; }
   if (f.barcode) { const b = gpxBarcodeBars(gp.id); if (b) { out.barcode = b; out.barcodeText = String(gp.id); } }
+  // pieces of a new-style PO to a vendor: always the PO number, as on the PO sheet, so it can be scanned when they come back
+  const po = typeof vgpKindOf === 'function' && vgpKindOf(gp) && typeof allPOs !== 'undefined' && Array.isArray(allPOs) ? allPOs.find(p => p && p.id === gp.poId) : null;
+  if (po && po.flow === 2) { const b = gpxBarcodeBars(po.id); if (b) { out.barcode = b; out.barcodeText = po.id; } }
   if (f.gateOut && gpxGateOutValid(gp.gateOut)) {
     out.gateOutText = 'Left the gate ' + gpxAtText(gp.gateOut.at);
     out.gateOutBy = String(gp.gateOut.byName || gp.gateOut.by).slice(0, 40);

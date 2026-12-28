@@ -16,7 +16,7 @@ const ROOT=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=JSON.stringify;
 const NOW=Date.UTC(2026,11,16,7,0,0);
-const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/ph-i18n.js','js/qc-shared.js','js/qc-confirms.js','js/qc-dept.js'];
+const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/ph-i18n.js','js/qc-shared.js','js/qc-confirms.js','js/vendor-pass.js','js/qc-dept.js'];
 const U={
   afnan:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'},
   ammar:{uid:'u7',u:'ammar',name:'Ammar',role:'owner',email:'ammar@groovy.op'},
@@ -157,6 +157,16 @@ async function suiteBody(mut){
     K('Start receiving stamps qcStartedAt/By once (two quick presses = one write) and the screen shows the stamp',stamps.length===1&&typeof m.pos().qcStartedAt==='number'&&m.pos().qcStartedBy==='faizan'&&/Start receiving \(done/.test(m.txt()));
     const r2=await m.R('phQcStartReceiving("'+PO+'")');
     K('a second start is a no-op answered already:true',r2.ok===true&&r2.already===true&&m.fk.log.writes.filter(w=>w.path==='pos/'+PO&&w.data&&w.data.qcStartedAt).length===1); });
+  /* 2b. pieces at an outside vendor (js/vendor-pass.js) */
+  await SEC('section 2b',async()=>{ const m=boot({mut,user:'mustafa'}),P=x=>{m.fk.store['gatepasses/GP-1286']=Object.assign({id:'GP-1286',poId:PO,gpType:'garments',gpReason:'process',purpose:'Sublimation',dest:'Aqib Sublimation',expectReturn:true,totalUnits:70},x||{});};
+    P();await m.open();
+    await receive(m,'329',15);
+    K('receiving pieces that are all at the vendor is refused with the pass, the count and the vendor; nothing is saved',m.lots().length===0&&/GP-1286: 70 pieces are still at Aqib Sublimation\. No more pieces can be received now/.test(m.txt()));
+    P({returnedQty:15});await m.press('Save receipt');await sleep(60);
+    K('the pieces that came back can be received',m.lots().length===1&&m.lots()[0].total===15);
+    await m.press('Close PO short');m.setIn('qcd-dlg-reason','the vendor lost them');m.setIn('qcd-dlg-cause','other');
+    m.click(m.byId('qcd-dlg-go'));await sleep(120);
+    K('closing is refused while the pass is open',/GP-1286: 55 pieces are still at Aqib Sublimation\. Record their return, or close the gate pass short, first/.test(m.txt())&&m.recon().phase!=='closed'); });
   /* 3. receiving */
   await SEC('section 3 (line 161)',async()=>{ const m=boot({mut});
     await m.open();

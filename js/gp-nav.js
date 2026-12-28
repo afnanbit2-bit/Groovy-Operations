@@ -109,6 +109,7 @@ function gpnStatus(p, o) {
   }
   const old = (typeof _gpLegacyBack === 'function') ? _gpLegacyBack(p.id) : 0;
   if (old > 0 && typeof _gpBackState === 'function' && _gpBackState(p, old).full) return out('returned-old', 'Returned (old record)', 'good', 'check');
+  if (back > 0 && bs.full) return out('returned', 'Returned', 'good', 'check');   // every piece is back, so it stopped waiting
   return out('one-way', 'One way', 'muted', 'truck');
 }
 function gpnChipHtml(st) { return '<span class="gpn-chip gpn-' + _gpnEsc(st.tone) + '">' + gpnIcon(st.icon, 14) + '<span>' + _gpnEsc(st.label) + '</span></span>'; }
@@ -503,7 +504,7 @@ function gpnTimeline(p) {
   const ev = [];
   if (p.ts) ev.push({ at: p.ts, who: p.issuer || p.name || '', act: 'Issued', note: '' });
   _gpnReturns().filter(r => r && r.gpNum === p.id).forEach(r => ev.push({ at: r.ts || 0, who: r.receivedBy || '', act: (r.voided ? 'Return voided ' : 'Return ') + (r.id || ''), note: '+' + r.returnedQty + ' ' + (r.unit ? _gpRetUnitLabel(r) : '') + (r.notes ? ' · ' + r.notes : '') }));
-  (Array.isArray(p.log) ? p.log : []).forEach(l => { if (!l) return; ev.push({ at: l.at || 0, who: l.byName || l.by || '', act: l.act || l.action || 'Change', note: (l.note || l.reason || '') + (Array.isArray(l.changes) && l.changes.length ? ' [' + l.changes.map(c => (c.f || c.field) + ': ' + gpnValText(c.from, '') + ' to ' + gpnValText(c.to, '')).join('; ') + ']' : '') }); });
+  (Array.isArray(p.log) ? p.log : []).forEach(l => { if (!l) return; ev.push({ at: l.at || 0, who: l.byName || l.by || '', act: l.act || l.action || 'Change', note: (l.note || l.reason || '') + (l.damaged != null && l.missing != null ? ' (damaged ' + l.damaged + ', missing ' + l.missing + ')' : '') + (Array.isArray(l.changes) && l.changes.length ? ' [' + l.changes.map(c => (c.f || c.field) + ': ' + gpnValText(c.from, '') + ' to ' + gpnValText(c.to, '')).join('; ') + ']' : '') }); });
   return ev.sort((a, b) => (a.at || 0) - (b.at || 0));
 }
 function _gpnTimelineHtml(p) {

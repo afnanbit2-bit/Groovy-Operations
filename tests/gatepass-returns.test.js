@@ -69,6 +69,15 @@ const rollsOf=(a,key)=>((a.fs.store.get('fabric_inventory/'+(key||KEY))||{}).rol
 module.exports=async function(){
   const s=suite('gatepass-returns');
 
+  s.section('pieces come back whole; kg may be a fraction');
+  {
+    const a=app(OWNER(),{passes:[GARM(),FAB()]}),half=await rec(a,'GP-004',1.5),kg=await rec(a,'GP-010',1.5);
+    s.ok('1.5 pieces is refused in words and nothing is saved',!half.ok&&half.code==='whole'&&/whole number/.test(half.error)&&!store(a,'gatepasses/GP-004').returnedQty,J(half));
+    s.ok('1.5 kg is saved as before',kg.ok===true,J(kg));
+    const one=await rec(a,'GP-004',2),ed=await op(a,'edit','GP-004',{retId:a.ctx.allReturns.find(r=>r.gpNum==='GP-004').id,qty:2.5,date:'2026-10-11',notes:'',reason:'typing mistake'});
+    s.ok('changing a return to 2.5 pieces is refused too',!ed.ok&&ed.code==='whole',J(ed));
+  }
+
   /* ═══ 1 — GOLDEN ═══════════════════════════════════════════════════════════ */
   s.section('1 — golden: a normal return writes what the old code wrote');
   for(const kind of ['garments','fabric']){

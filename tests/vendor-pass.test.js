@@ -45,7 +45,7 @@ module.exports=async function(){
     s.ok('live, and it says which vendor pass was made',r.ok&&r.gpId==='GP-301'&&r.vendorPass.id==='GP-302',J(r));
     s.ok('ONE commit holds both passes, the PO and one counter write',c.filter(x=>x.some(y=>y.startsWith('set:gatepasses/'))).length===1&&c[0].filter(y=>/gatepasses\/GP-30[12]$/.test(y)).length===2&&c[0].includes('update:pos/PO-120')&&d.f.st.commitsFull[n].filter(w=>w.path==='counters/main'&&'gatepasses'in w.data).length===1,J(c));
     s.eq('the counter moved by two',d.f.store.get('counters/main').gatepasses,302);
-    s.eq('the pass: every field',J(p),J({id:'GP-302',ts:p.ts,name:'Kashif',issuer:'Kashif',article:'Black Hoodie',articleName:'Black Hoodie',articleCode:'GHD012',spec:'PO-120 · GHD012 · Embroidery',dest:'Nisa Embroidery',date:'2026-12-14',time:'14:00',purpose:'Embroidery',gpReason:'process',willComeBack:true,expectedBack:'2027-01-04',expectReturn:true,gpType:'garments',boras:'0',
+    s.eq('the pass: every field',J(p),J({id:'GP-302',ts:p.ts,name:'Kashif',issuer:'Kashif',article:'Black Hoodie',articleName:'Black Hoodie',articleCode:'GHD012',spec:'PO-120 · GHD012 · Embroidery',dest:'Nisa Embroidery',date:'2026-12-14',time:'14:00',purpose:'Embroidery',gpReason:'process',willComeBack:true,expectedBack:'2026-12-21',expectReturn:true,gpType:'garments',boras:'0',
       items:[{size:'S',bundles:[25,25],bundleCount:2,units:50},{size:'M',bundles:[30,20],bundleCount:2,units:50}],totalUnits:100,totalBundles:4,totalWeight:0,qtyUnit:'pcs',poId:'PO-120'}));
     const allowed=/function gpPassCreateKeys\(\)[\s\S]*?\}/.exec(read('firestore.rules'))[0];
     s.ok('every field is one the live rules let a pass carry',Object.keys(p).every(k=>allowed.includes("'"+k+"'")),Object.keys(p).filter(k=>!allowed.includes("'"+k+"'")).join());
@@ -297,6 +297,38 @@ module.exports=async function(){
     s.ok('a failed read is said, and not tried again at once',/Could not read gatepasses/.test(see())&&b.run('gplEnsureLoaded()')===null,see());
     const row=a.run("_gppPassRow({id:'GP-301',live:true,date:'2026-12-14',sent:100,unit:'pcs',outstanding:true,expectReturn:true},allPasses[0])");
     s.ok('Parties: a pass row says PO, job and pieces by size',row.includes('PO-120 · Embroidery · S 50, M 50'),row);
+  }
+
+  s.section('pieces that did not come back, and QC');
+  {
+    const po={id:'PO-120',flow:2,cutQty:{S:60,M:60}},V1=x=>gp('GP-1','PO-120','Sublimation',Object.assign({dest:'Aqib Sublimation',totalUnits:120},x)),short=x=>V1(Object.assign({returnedQty:117,expectReturn:false,closedShort:true,log:[{action:'close-short',damaged:1,missing:2}]},x));
+    s.eq('damaged and missing must add up, and be whole',J([['1','2'],['',''],['3',''],['1','1'],['1.5','1.5']].map(x=>{const r=V.vgpSplit(3,{damaged:x[0],missing:x[1]});return r.error||r;})),
+      J([{damaged:1,missing:2},'Write how many of the 3 pieces are damaged and how many are missing.',{damaged:3,missing:0},'Damaged and missing must add up to 3. Now they add up to 2.','Damaged and missing: use whole numbers only.']));
+    s.eq('in words, from the log of the pass',V.vgpShortText(short(),' (',')'),' (1 damaged, 2 missing)');
+    s.eq('an older record, a reopened pass, or pieces that came after it: nothing is claimed',J([short({log:[{action:'close-short'}]}),short({closedShort:false}),short({returnedQty:118})].map(p=>V.vgpShort(p))),'[null,null,null]');
+    s.eq('outside: still waited for, and lost',J(V.vgpOutside(po,[V1({returnedQty:20}),V1({id:'GP-2',voided:true}),gp('GP-3','PO-121','Printing')]))+J(V.vgpOutside(po,[short()])),J({open:[{id:'GP-1',dest:'Aqib Sublimation',left:100}],out:100,lost:0})+J({open:[],out:0,lost:3}));
+    s.eq('QC cannot close while pieces are out',V.vgpQcWhy(po,[V1()],null),'GP-1: 120 pieces are still at Aqib Sublimation. Record their return, or close the gate pass short, first.');
+    s.eq('QC receives only what is not at a vendor',J([V.vgpQcWhy(po,[V1()],1,0),V.vgpQcWhy(po,[V1({returnedQty:20})],20,0),V.vgpQcWhy(po,[V1({returnedQty:20})],5,16)]),J(['GP-1: 120 pieces are still at Aqib Sublimation. No more pieces can be received now.','','GP-1: 100 pieces are still at Aqib Sublimation. Only 4 more pieces can be received now.']));
+    s.eq('all back, closed short, or an old-style PO: QC is free',J([V.vgpQcWhy(po,[V1({returnedQty:120,expectReturn:false})],null),V.vgpQcWhy(po,[short()],null),V.vgpQcWhy({id:'PO-120',cutQty:{S:120}},[V1()],null)]),'["","",""]');
+    const a=loadApp({files:['js/vendor-pass.js'],currentPage:'x'}),ask=async(po,how)=>{a.run("globalThis.__q=[];db={};collection=(d,c)=>c;where=(...w)=>w;limit=n=>['limit',n];query=(...x)=>x;getDocs=async q=>{__q.push(q);"+how+"}");return a.run('vgpQcBlock('+J(po)+',null)');};
+    const none=await ask(po,"return{docs:[],metadata:{fromCache:false}}");
+    s.eq('one bounded read on the PO number',J([none,a.run('__q')]),J(['',[['gatepasses',['poId','==','PO-120'],['limit',50]]]]));
+    s.ok('no answer, or only this device\'s copy: refused, and it says that it could not check',(await ask(po,"throw new Error('x')")).startsWith('Could not check the gate passes of PO-120')&&(await ask(po,"return{docs:[],metadata:{fromCache:true}}")).startsWith('Could not check'));
+    s.eq('an old-style PO is not even read',J([await ask({id:'PO-9'},"throw new Error('x')"),a.run('__q.length')]),'["",0]');
+  }
+
+  s.section('the PO number as a barcode on the vendor pass');
+  {
+    const a=loadApp({files:['js/shared.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/gp-extras.js','js/vendor-pass.js'],currentPage:'x'});
+    a.run("gpxBarcodeBars=t=>['bars of',t];allPOs=[{id:'PO-120',flow:2},{id:'PO-9'}]");
+    const x=p=>a.run('(function(){const o=gpxPdfExtras('+J(p)+')||{};return [o.barcode,o.barcodeText]})()');
+    s.eq('a vendor pass of a new-style PO carries the PO number',J(x(gp('GP-1','PO-120','Printing'))),J([['bars of','PO-120'],'PO-120']));
+    s.ok('the pass of an old-style PO, and a fabric pass, do not',x(gp('GP-1','PO-9','Printing'))[1]!=='PO-9'&&x({id:'GP-2',poId:'PO-120',gpType:'fabric'})[1]!=='PO-120');
+    s.ok('scanning it finds the pass in the Returns form',a.run('_gpRetMatches('+J(gp('GP-1','PO-120','Printing'))+",'po120')")===true);
+    const st=p=>a.run('_gppPassRow('+J({id:p.id,live:true,date:'',sent:100,back:p.returnedQty||0,unit:'pcs',outstanding:!!p.expectReturn,expectReturn:!!p.expectReturn})+','+J(p)+')');
+    s.ok('Parties: fully back says Returned',st(gp('GP-1','PO-120','Printing',{returnedQty:100,expectReturn:false})).includes('Returned'));
+    s.ok('Parties: closed short says how much, and why',st(gp('GP-1','PO-120','Printing',{returnedQty:99,expectReturn:false,closedShort:true,log:[{action:'close-short',damaged:1,missing:0}]})).includes('Closed short, 99 of 100 (1 damaged)'));
+    s.ok('Parties: a pass that never waited is still One way',st({id:'GP-5',gpType:'garments',totalUnits:100}).includes('One way'));
   }
 
   s.section('files');
