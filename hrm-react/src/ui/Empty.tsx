@@ -8,8 +8,8 @@ export function Empty({ title, children, className }: { title: string; children?
 }
 
 /** NeedsRules.vue: the honest state when the server side is not switched on. */
-export function NeedsRules({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
+export function NeedsRules({ title, text, flag, children }: { title: string; text: string; flag?: string; children?: ReactNode }) {
   return (
-    <Card data-testid="needs-rules"><CardContent><div className="flex flex-col items-center gap-1 px-4 py-6 text-center"><Lock className="size-5 text-muted-foreground" aria-hidden /><b className="text-sm">{title}</b><p className="max-w-prose text-sm text-muted-foreground">{text}</p>{children}</div></CardContent></Card>
+    <Card data-testid="needs-rules"><CardContent><div className="flex flex-col items-center gap-1 px-4 py-6 text-center"><Lock className="size-5 text-muted-foreground" aria-hidden /><b className="text-sm">{title}</b><p className="max-w-prose text-sm text-muted-foreground">{text}</p>{flag ? <p className="max-w-prose text-xs text-muted-foreground">Switch: <span className="font-mono">{flag}</span> is on by default; it needs the rules published on the server. Set it to <span className="font-mono">off</span> at build time to hide this.</p> : null}{children}</div></CardContent></Card>
   )
 }

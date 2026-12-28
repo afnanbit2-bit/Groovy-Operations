@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { featureOn, type FeatureKey } from '@hrm/config/flags'
-import { useVue } from '~/bridge'
+import { useStore, useStoreState, useVue } from '~/bridge'
 import { session } from '~/shell/session'
 
 export const PHONE_QUERY = '(max-width: 760px)'
@@ -24,4 +24,13 @@ export function useFeature(key: FeatureKey): boolean {
   const dev = useVue(session.isDev)
   const qa = useVue(session.isQa)
   return featureOn(key, { dev, readOnly: qa })
+}
+
+/**
+ * The store, with the screen subscribed to whatever `pick` reads (deeply). Store functions called during render (balanceFor, nameOf, autoEvents ...) read reactive
+ * state; React only re-renders when something it subscribed to changes, so `pick` lists what those functions depend on.
+ */
+export function useLive<S>(hook: () => S, pick: (s: S) => unknown): S {
+  useStoreState(hook, pick, { deep: true })
+  return useStore(hook)
 }
