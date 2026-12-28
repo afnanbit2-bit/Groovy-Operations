@@ -1,6 +1,6 @@
 /* Hub Today, the orders (ui-kit/src/logic/hub-orders.js): the three columns, the bank-payment line, due days, per-person views, the headline wording, the hold document,
    and that the kit's copy of the old app's rules AGREES with js/order-lookup.js on a table. Plain node, made-up orders only (#48190 ...), no customer data.
-   What it does NOT prove: real Shopify / PostEx documents, real Firestore (tests/hub-orders-data.test.js and the emulator suites do the adapter), how it looks. */
+   What it does NOT prove: real Shopify / PostEx documents, real Firestore (the emulator suites do the adapter; section 15 here checks its write gate), how it looks. */
 'use strict';
 const path = require('path');
 const fs = require('fs');
@@ -239,6 +239,16 @@ module.exports = async function () {
     s.eq('nothing it says has a blaming word', J(outs.filter((x) => T.hasBlameWord(x))), '[]');
     s.ok('the file reads no global (window, document, localStorage, firebase, session)', !/\b(window|document|localStorage|firebase|session)\b/.test(src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')));
     s.ok('no phone-like number or e-mail in the file', !/\b0?3\d{2}[- ]?\d{7}\b/.test(src) && !/[\w.]+@[\w.]+\.\w+/.test(src)); }
+
+  s.section('15 the adapter refuses a hold from anyone who may not write one');
+  { const A = require(path.join(ROOT, 'js/hub-orders-data.js'));
+    s.eq('adapter list = owners + HUB_HOLD_USERS (the two lists cannot drift)', J(A.HUBORD_HOLD_USERS.slice().sort()), J(O.HUB_OWNERS.concat(O.HUB_HOLD_USERS).sort()));
+    const wrote = []; const fsx = { doc: (d, c, id) => c + '/' + id, setDoc: (r) => { wrote.push(r); return Promise.resolve(); }, getDocs: () => Promise.resolve({ forEach() {} }), collection: () => ({}), query: () => ({}), orderBy: () => ({}), where: () => ({}), limit: () => ({}), getDoc: () => Promise.resolve({ exists: () => false, data: () => null }) };
+    const b = O.hubHoldBuild('#48190', 'Waiting stock', '', '', 'x', 1);
+    const tryAs = async (me, ro) => { try { await A.hubordersMake({ readOnly: ro, db: {}, fs: fsx, now: () => NOW }, me).saveHold({ id: b.id, doc: b.doc }); return 'wrote'; } catch (e) { return 'refused'; } };
+    s.eq('Umair, Mustafa and an owner write', J([await tryAs('umair'), await tryAs('mustafa'), await tryAs('afnan')]), J(['wrote', 'wrote', 'wrote']));
+    s.eq('Sami, a stranger and a read-only login are refused', J([await tryAs('sami'), await tryAs('zed'), await tryAs('afnan', true)]), J(['refused', 'refused', 'refused']));
+    s.eq('exactly three documents were written', wrote.length, 3); }
 
   return s;
 };

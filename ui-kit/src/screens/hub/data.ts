@@ -86,7 +86,7 @@ export const CONV: Record<string, CM[]> = {
     { id: 'o4', a: 'umair', t: '09:30', x: 'Courier pickup 4 baje hai' },
     { id: 'o5', a: 'haris', t: '10:10', voice: { len: '0:19', secs: 19, tr: 'Zip wale lot ke 7 piece alag rakhe hain, QC ka card khol diya hai.' }, card: 'c2' },
     { id: 'o6', a: 'arfat', t: '13:15', x: 'Mujhe bhi dekhna hai, main aa raha hun' },
-    { id: 'o7', a: 'ag1', agent: 'Ops agent, asked by Afnan', t: '14:00', x: 'Trade Unleashed aur Shopify mein #48190 ka status alag hai. Card bana diya.', card: 'c3' },
+    { id: 'o7', a: 'ag1', agent: 'Ops agent, asked by Afnan', t: '14:00', x: 'Courier aur Shopify mein #48190 ka status alag hai. Card bana diya.', card: 'c3' },
   ],
   own: [
     { id: 'd5', a: '', t: '', day: 'Today' },
@@ -114,7 +114,7 @@ export const ORDERS: Record<string, { id: string; kind: string; items: string; w
 export const CARDS: Record<string, { id: string; src: string; t: string; who: string; ref: string; word: string; tone: Tone }> = {
   c1: { id: 'c1', src: 'CSR', t: 'Call back #48177', who: 'sami', ref: '#48177', word: 'Pending', tone: 'pending' },
   c2: { id: 'c2', src: 'QC', t: 'Zip failures on lot HD-0398', who: 'haris', ref: 'PO-2446', word: 'Pending', tone: 'pending' },
-  c3: { id: 'c3', src: 'Ops agent', t: 'Status differs between Trade Unleashed and Shopify', who: 'umair', ref: '#48190', word: 'Not started', tone: 'idle' },
+  c3: { id: 'c3', src: 'Ops agent', t: 'Status differs between the courier and Shopify', who: 'umair', ref: '#48190', word: 'Not started', tone: 'idle' },
   c10: { id: 'c10', src: 'CSR', t: 'Six confirmation calls for today', who: 'sami', ref: 'Today', word: 'Cleared', tone: 'cleared' },
 }
 

@@ -25,6 +25,8 @@ const HUBORD_HOLDS = 500;
 const HUBORD_ORDER_FIELDS = ['created_at', 'cancelled_at', 'order_number', 'name', 'exchange_of', 'tags', 'fulfillments', 'financial_status', 'payment_gateway_names'];
 const HUBORD_PX_FIELDS = ['orderRefNumber', 'statusCategory', 'status', 'transactionDate', 'orderPickupDate', 'trackingNumber'];
 const HUBORD_PKT_MS = 5 * 3600000;
+/* Who may write a hold (same list as ui-kit/src/logic/hub-orders.js hubCanHold, which this classic script cannot import; the rule at firestore.rules order_holds is the real gate). */
+const HUBORD_HOLD_USERS = ['afnan', 'ammar', 'mustafa', 'umair'];
 
 const hubordPad = (n) => (n < 10 ? '0' : '') + n;
 function hubordCutoff(nowMs) {
@@ -102,6 +104,7 @@ function hubordersMake(deps, me) {
     },
     /** b = { id, doc } built by the screen's logic (same shape as olkHoldBuild). Writes order_holds/{id}; the cache learns it so the order moves at once. */
     async saveHold(b) {
+      if (deps.readOnly || HUBORD_HOLD_USERS.indexOf(String(me || '').toLowerCase()) < 0) throw new Error('Only owners, Mustafa and Umair can add a reason.');
       await fs.setDoc(fs.doc(mdb, 'order_holds', b.id), b.doc);
       if (cache) cache = Object.assign({}, cache, { holds: Object.assign({}, cache.holds, { [b.id]: b.doc }) });
       return true;
@@ -121,14 +124,14 @@ function hubordersMake(deps, me) {
 
 /* What the page asks for: a source for the signed-in person, or null (Today then shows its labelled sample data). The same gate as the chat: only where hub-db may be
    used (the emulator, js/hub-data.js hubdbForPage), so there is no path to live order data in this phase. The old app's globals are only touched here. */
-function hubordersForPage(me) {
+function hubordersForPage(me, readOnly) {
   try {
     if (!me || typeof hubdbAvailable !== 'function' || !hubdbAvailable()) return null;
     if (typeof db === 'undefined' || !db) return null;
     const need = { collection, doc, getDoc, getDocs, setDoc, query, orderBy, where, limit };
     if (Object.keys(need).some((k) => typeof need[k] !== 'function')) return null;
-    return hubordersMake({ db, fs: need, now: Date.now, loadWindow: typeof olkLoadWindow === 'function' ? olkLoadWindow : null, thread: typeof hubdbOrderThread === 'function' ? hubdbOrderThread : null }, me);
+    return hubordersMake({ readOnly: !!readOnly, db, fs: need, now: Date.now, loadWindow: typeof olkLoadWindow === 'function' ? olkLoadWindow : null, thread: typeof hubdbOrderThread === 'function' ? hubdbOrderThread : null }, me);
   } catch (e) { return null; }
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { hubordersMake, hubordersForPage, hubordersSetSummary, hubordCutoff, HUBORD_ORDER_FIELDS, HUBORD_PX_FIELDS };
+if (typeof module !== 'undefined' && module.exports) module.exports = { HUBORD_HOLD_USERS, hubordersMake, hubordersForPage, hubordersSetSummary, hubordCutoff, HUBORD_ORDER_FIELDS, HUBORD_PX_FIELDS };

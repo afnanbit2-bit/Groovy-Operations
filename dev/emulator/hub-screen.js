@@ -108,8 +108,8 @@ async function run(w, vp, h, theme) {
     const r = await page.evaluate(() => { const e = document.querySelector('[data-testid=hub-headline]'); return { h1: e.querySelector('[data-testid=hub-h1]').textContent, h2: e.querySelector('[data-testid=hub-h2]').textContent, date: e.querySelector('p').textContent, accent: getComputedStyle(e.querySelector('.hub-a-on-dark')).color, bg: getComputedStyle(e).backgroundColor, all: document.querySelector('[data-testid=hub-today]').textContent }; });
     expect(r.h1 === '3 orders due today, not yet out.' && r.h2 === '2 are waiting on a customer.' && r.date === 'Mon 28 Dec, 15:41 Karachi' && !/uggest|Remove/i.test(r.all), JSON.stringify(r)); return r.h1 + ' ' + r.h2 + ' | ' + r.accent + ' on ' + r.bg;
   });
-  await step('Today: the sample is labelled, the refresh note is said once, no Trade Unleashed line, one quiet packing note', async () => {
-    const r = await page.evaluate(() => { const t = document.querySelector('[data-testid=hub-today]').textContent; return { tag: (document.querySelector('[data-testid=hub-sample-tag]') || {}).textContent, refresh: (t.match(/Refreshes about every 4 hours/g) || []).length, tu: /Trade Unleashed/.test(t.replace('Status differs between Trade Unleashed and Shopify', '')), pack: /Packing steps arrive when a live packing feed exists\./.test(t) }; });
+  await step('Today: the sample is labelled, the refresh note is said once, no old-tool line, one quiet packing note', async () => {
+    const r = await page.evaluate(() => { const t = document.querySelector('[data-testid=hub-today]').textContent; return { tag: (document.querySelector('[data-testid=hub-sample-tag]') || {}).textContent, refresh: (t.match(/Refreshes about every 4 hours/g) || []).length, tu: /Trade Unleashed/.test(t), pack: /Packing steps arrive when a live packing feed exists\./.test(t) }; });
     expect(r.tag === 'Sample orders' && r.refresh === 1 && !r.tu && r.pack, JSON.stringify(r));
   });
   await step('Today: the order is greeting, headline, three columns, good things, needs your yes, cards for you', async () => {

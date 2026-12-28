@@ -145,7 +145,7 @@ async function run(base, vp, h, theme) {
       return 'counts ' + c.join('/');
     });
 
-    await step('headline, one refresh note, freshness stamps, no Trade Unleashed line, no blame words, calm', async () => {
+    await step('headline, one refresh note, freshness stamps, no old-tool line, no blame words, calm', async () => {
       const r = await A.page.evaluate(() => ({ board: Array.from(document.querySelectorAll('[data-testid=hub-headline], [data-testid=hub-cols], [data-testid=hub-rest], [data-testid=hub-bank]')).map((e) => e.innerText).join(' \n '), h1: document.querySelector('[data-testid=hub-h1]').textContent, h2: document.querySelector('[data-testid=hub-h2]').textContent, body: document.querySelector('[data-hub-shell]').innerText,
         stamps: Array.from(document.querySelectorAll('[data-testid=hub-col-updated]')).map((e) => e.textContent.trim()) }));
       expect(r.h1 === today.h1 && r.h2 === today.h2, 'headline ' + r.h1 + ' / ' + r.h2 + ' expected ' + today.h1 + ' / ' + today.h2);

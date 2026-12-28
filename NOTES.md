@@ -1513,5 +1513,9 @@ Order: 1, 2, 3, 4, 7, 6, 5, then 8-10 if alerts are wanted. Rollback: empty `HUB
 ### Done
 - Tests (28 Dec): kit-hub-orders 125, kit-hub-today 85, kit-hub-chat 61, kit-hub-data 142, hub-roles 104, hub-media 105, hub-push 108, shopify-fulfil 141 + order-refresh 51; hub-suites rules 220 + data 46; browser suites hub-live 100, hub-screen 278, hub-orders 64 (1280x800 + 360x740 touch, light + dark, hub rules enforced). The 360 sheet fills the Hub area (the app's top bar stays), not the whole window.
 - Everything above, in the emulator and in sample mode. Not done: real data, real Firestore main DB, the real read cost, a real phone, publishing the rules candidate, deploying the sync change.
+### Verify pass (28 Dec, second agent)
+- Fixed: the data adapter now refuses saveHold for anyone but owners, Mustafa, Umair and for the read-only login (js/hub-orders-data.js HUBORD_HOLD_USERS, hubordersForPage(me, readOnly), js/hub.js passes hubReadOnly); kit-hub-orders section 15 tests it (129 assertions) and checks the adapter list equals the kit list.
+- Fixed: 'Trade Unleashed' removed from the Hub sample data (ui-kit/src/screens/hub/data.ts) and the two browser-suite checks that named it.
+- Flaky, not fixed: hub-suites data run once showed 44 passed 2 failed, then 46/46 in 3 reruns (cause not found).
 ### Next
 - Lead: approve the hub_members step, decide on order_lookup_summary, merge + deploy the sync change (then the bank-payment line becomes real after the refresh backfill), publish the rules candidate through the protocol.
