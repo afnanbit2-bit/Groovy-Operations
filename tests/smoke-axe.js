@@ -88,7 +88,7 @@ function seed(){
   return cols;
 }
 
-const OWNER_PAGES=['dashboard','po-suggest','po-create','po-registry','gatepass','fabric-inventory','qc-disposition','bstock',
+const OWNER_PAGES=['dashboard','po-create','po-registry','gatepass','fabric-inventory','qc-disposition','bstock',
   'fulfillment','activity','monitor','users','bug-tracker','profile','creative-hub','notes','boards-all',
   'store-dashboard','store-inventory','store-receive','store-issue','store-templates','store-log',
   'store-analytics','acct-ledger','po-issue-list','recipe-directory','printing-jobs','observer-tower',
@@ -101,7 +101,7 @@ const JOBS=[
   {id:'owner-dark',user:'afnan',theme:'dark',pages:['','dashboard','po-registry','notes','boards-all']},
   {id:'worker',user:'abbas',theme:'light',pages:['','gatepass','me']},
   {id:'store',user:'raees',theme:'light',pages:['','store-inventory','acct-ledger','store-receive']},
-  {id:'owner-pc',user:'mustafa',theme:'light',w:1440,pages:['po-suggest','po-create']}   // a PO is made on a PC: a phone only says so. The filled screens: tests/e2e/po-*.e2e.js
+  {id:'owner-pc',user:'mustafa',theme:'light',w:1440,pages:['po-create']}   // the form needs a PC. The filled screens: tests/e2e/po-new.e2e.js
 ];
 
 

@@ -58,15 +58,16 @@ function _stkdInput(today){
     if(cat==='Not a garment')return;
     const months={};let last='',ord=0,rtd=0;
     s.days.forEach((n,d)=>{months[d.slice(0,7)]=(months[d.slice(0,7)]||0)+n;if(d>last)last=d;if(d>=retFrom&&d<today)ord+=n;});s.back.forEach((n,d)=>{if(d>=retFrom&&d<today)rtd+=n;});
-    const tag=k=>it&&Array.isArray(it.tags[k])?it.tags[k]:[],des=tag('design'),w=it&&(it.work||it.po.work),lead=it?_plibLead(it,{}):null,po=_siPoOpenFor(a.code,today),old=_siMetaOf(a.code).season||it&&it.old;
+    const tag=k=>it&&Array.isArray(it.tags[k])?it.tags[k]:[],des=tag('design'),prn=plibPrintTags(des,tag('method')),w=it&&(it.work||it.po.work),lead=it?_plibLead(it,{}):null,po=_siPoOpenFor(a.code,today),old=_siMetaOf(a.code).season||it&&it.old;
+    const other=new Set((it&&it.others||[]).map(p=>p.fbKey||p.id)),mine=o=>!other.has(o.id);   // POs under this code with another product's name (js/product-library.js): not counted, as New PO says
     const raised=new Map((_siPoByCode.get(a.code)||[]).map(x=>[x.id,x]));
     products.push({id:a.code,code:a.code,name:it?it.name:a.name,img:it&&it.img||a.img||'',cat,sub,retired:!!(it&&it.ret),ignored:_siIgnored(a.code),
       seasons:it&&it.seasons||null,seasonOk:!!it&&plibApproved(it.a),oldSeason:old?_PLIB_OLDMARK[old]||'':'',price:pr.price==null?null:pr.price,
       launched:_siAxLiveDay(a)||a.firstDay||'',salesFrom:idx.cov||'',months,lastSale:last||null,ord:synced?ord:null,rtd:synced?rtd:null,
       typedDays:A.leadDays||null,avgDays:lead&&lead.from==='Last 3 finished POs'?lead.auto:null,
-      work:w?{print:!!w.printing,emb:!!w.embroidery,dye:!!w.dye}:des.length?{print:des.includes('Printed'),emb:des.includes('Embroidered')||des.includes('Patches'),dye:tag('washed').includes('Garment dye')}:null,workSug:!(it&&it.work),
-      pos:po.state==='ok'?po.open.map(o=>({id:o.id,q:o.qty,up:o.up||0,age:o.ageDays,got:o.got!=null,sizes:(raised.get(o.id)||{}).sizes||null})):null,
-      oldPos:po.state==='ok'?po.legacy.filter(o=>o.got==null).map(o=>({id:o.id,q:o.qty})):[],   // old style, under 45 days, not seen arriving or finished: only said on the row, in no quantity
+      work:w?{print:!!w.printing,emb:!!w.embroidery,sub:!!w.sublimation,dye:!!w.dye}:des.length?{print:prn.printing,sub:prn.sublimation,emb:des.includes('Embroidered')||des.includes('Patches'),dye:tag('washed').includes('Garment dye')}:null,workSug:!(it&&it.work),
+      pos:po.state==='ok'?po.open.filter(mine).map(o=>({id:o.id,q:o.qty,up:o.up||0,age:o.ageDays,got:o.got!=null,sizes:(raised.get(o.id)||{}).sizes||null})):null,
+      oldPos:po.state==='ok'?po.legacy.filter(o=>o.got==null).filter(mine).map(o=>({id:o.id,q:o.qty})):[],   // old style, under 45 days, not seen arriving or finished: only said on the row, in no quantity
       outDays:_siHist&&_siHist.byCode.get(a.code)?[..._siHist.byCode.get(a.code)].filter(x=>x[1]===0).map(x=>x[0]):[],
       sizes:names.map(z=>{const m=s.sizes[z],d=known<STKD_KNOWN?{on:null,sold:null}:_stkdDays(z,stock.get(a.code),m,ins,today);let all=0;if(m)m.forEach(n=>{all+=n;});return{z,q:have?have[z]:null,on:d.on,sold:d.sold,all};})});
   });
