@@ -1419,3 +1419,10 @@
 - tests/shopify-po-live.test.js swaps the exact text `filter(o=>o.got==null)` in js/stock-plan-data.js: keep it whole, chain further filters after it.
 ### Checked
 - Full run before the last one-line fix: 40,612 passed, 1 failed (that text, fixed; shopify-po-live 83 pass; the full run was not repeated). Layout 2,052 pass. New PO walks and the test copy walk (238) pass. Rules emulator 26 pass on the repo rules.
+
+## Draft sheet: room for the pen (28 Dec 2026, branch claude/project-thread-gv9usw, sw v545)
+### Decisions
+- Asked by the Cutting thread after a floor test: an empty row "Cut" and an empty line "Rolls used" (last row of the table, so the measures keep their size columns), "Version n" beside the PO number on every sheet. "Printed ... by" moved above the PO number to win room. The barcode did not change.
+### Files touched
+- js/print-engine.js (`_renderPoDraft`; names and arguments as before), tests/po-new.test.js, tests/e2e/po-new.e2e.js (`sheet-full`, `sheet-full-sample`).
+- Checked: full run 40,617 pass; New PO walk (form) and test copy walk (238) pass; pages looked at. Not tried on paper.

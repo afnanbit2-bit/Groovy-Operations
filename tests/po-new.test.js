@@ -143,6 +143,11 @@ module.exports=async function(){
    /* 1 0 1 1 0 0 ...: 101 modules, the length of "PO-121" in Code 128; and 145, a number twice as long */
    for(const n of [101,145]){rects.length=0;p.ctx.__x=[doc,{id:'PO-121',barcode:Array.from({length:n},(x,i)=>i%2?0:1),sizes:[['M',10]],chart:[],work:[['Extra work','None']],total:10,version:1}];p.run('_renderPoDraft(...__x)');const l=rects.filter(r=>r[3]===38&&r[4]==='F'),mm=25.4/72,X=l[0][2],r=l[l.length-1];
     ok(l.length===(n+1)/2&&X*mm>=.33&&38*mm>=12&&595.28-r[0]-r[2]>=10*X&&l[0][0]-10*X>200,n+' modules: narrow bar at least 0.33 mm, 12 mm high, 10 narrow bars free on both sides',[X*mm,l[0][0],r[0]+r[2]]);}}
+  {const p=loadApp({files:['js/print-engine.js']}),T=[],H=[],V=[],doc=new Proxy({},{get:(t,k)=>k==='text'?(x,X,Y)=>T.push([[].concat(x)[0],X,Y]):k==='line'?(x,y,X,Y)=>(y===Y?H:V).push([x,y,X,Y]):k==='splitTextToSize'?x=>[].concat(x):k==='getTextWidth'?()=>10:k==='internal'?{pageSize:{getWidth:()=>595.28,getHeight:()=>841.89}}:()=>doc}),at=t=>T.find(x=>x[0]===t);
+   for(const n of [1,2]){T.length=H.length=V.length=0;p.ctx.__x=[doc,{id:'PO-121',sizes:[['M',10],['L',10]],chart:[['Chest',['20','21']]],work:[['Extra work','None']],total:20,version:n}];p.run('_renderPoDraft(...__x)');const v=T.filter(x=>x[0]==='Version '+n);ok(v.length===1&&v[0][2]===at('PO-121')[2],'"Version '+n+'" stands beside the PO number, once',v);}
+   const ys=[...new Set(H.map(l=>l[1]))].sort((a,b)=>a-b),box=t=>{const y=at(t)[2],i=ys.findIndex(v=>v>y);return[ys[i-1],ys[i]];},c=box('Cut'),r=box('Rolls used'),mm=25.4/72;
+   ok((c[1]-c[0])*mm>=9&&(r[1]-r[0])*mm>=9&&c[0]===box('To cut')[1]&&!T.some(x=>x[1]>160&&[c,r].some(b=>x[2]>b[0]&&x[2]<=b[1])),'under "To cut": "Cut", and "Rolls used", both empty and at least 9 mm high',[c,r]);
+   eq([c,r].map(b=>V.filter(l=>l[1]<=b[0]&&l[3]>=b[1]).length),[4,3],'one box per size to write in, one line for the rolls');}
 
   s.section('the vendor jobs, in the order the pieces travel');
   {const LIB=a.F({raw:Object.assign({},ART,{work:{embroidery:{vendor:'V1'},sublimation:{}}})}),j=(x,F)=>call(a,'ponJobs',form(x),F||LIB);

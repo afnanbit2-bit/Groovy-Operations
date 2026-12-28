@@ -3506,7 +3506,7 @@ function _renderWashingJob(doc, data) {
 
 /* ── The A4 sheet for cutting (type 'po-draft', js/po-new.js ponSheet) ──────
    ONE page, English, black on white, printed while a PO is not cut yet. It
-   never names a fabric roll, except the free text on a sample. What does not
+   never names a fabric roll, except the free text on a sample: "Rolls used" and the row "Cut" stay empty for the pen. What does not
    fit is made smaller first and then cut with a line that says so, so one long
    note, a long name, a missing chart or a picture that did not load still
    gives one page that can be read. The traveler ('po') is another document. */
@@ -3542,8 +3542,9 @@ function _renderPoDraft(doc, d) {
   doc.text(String(d.state || 'DRAFT'), R - 12, y + 24, { align: 'right' });
   y += 34;
   // number and barcode
-  _setFont(doc, B, 'normal', 11, PRINT_COLORS.greyAccent); doc.text('Production order', L, y + 22);
+  _setFont(doc, B, 'normal', 11, PRINT_COLORS.greyAccent); doc.text(_psClipLine(doc, 'Production order, printed ' + d.printed + (d.by ? ' by ' + _psLatin(d.by, 40) : ''), W - 250), L, y + 22);   // clear of the widest barcode (230)
   _setFont(doc, PRINT_FONTS.display, 'bold', 38, K); doc.text(String(d.id || ''), L, y + 58);
+  const vx = L + doc.getTextWidth(String(d.id || '')) + 12; _setFont(doc, B, 'bold', 16, K); doc.text('Version ' + d.version, vx, y + 58);
   const bars = Array.isArray(d.barcode) ? d.barcode : null;
   if (bars) {
     const X = Math.min(1.7, 230 / bars.length), bx = R - bars.length * X;
@@ -3556,8 +3557,15 @@ function _renderPoDraft(doc, d) {
   // what changed since the version before, on one line: the person who holds the older sheet looks for this
   if (d.changed) { y += 17; _setFont(doc, B, 'bold', 11.5, K); doc.text(_psClipLine(doc, 'Version ' + d.version + ' changed: ' + _pdsText(doc, d.changed).replace(/\n/g, ' '), W), L, y - 1); y += 5; line(y); }
   // the front picture, and beside it the back when the PO has one
-  const top = y + 12, ph = 220, two = !!d.backImage, bw1 = two ? 128 : 176, pw = two ? bw1 * 2 + 8 : bw1;
-  const pic = function (pi, x, name) {
+  const top = y + 12, two = !!d.backImage, bw1 = two ? 128 : 176, pw = two ? bw1 * 2 + 8 : bw1, X0 = L + pw + 18, W0 = R - X0;
+  const rows = [['Code', d.code], ['Fabric type', d.fabric], [d.colourName || 'Colour', d.colour]].concat(d.finished ? [['Finished colour', d.finished]] : [], d.second ? [['Second fabric', d.second]] : [], d.roll ? [['Fabric or roll', d.roll]] : [], d.work, d.due ? [['Due date', d.due]] : []);
+  const name = _pdsFit(doc, _pdsText(doc, d.name) || String(d.code || ''), W0, 66, [21, 18, 15, 13, 11], 'bold'), rowsAt = top + 9 + name.lines.length * name.lead;
+  // The note goes before the measures: rows that would push it under a size the floor can read (10.5 pt for PON_NOTE characters, js/po-work-core.js) are left out and counted below the table.
+  // Before a measure is left out, the picture gives up height, as far as the lines beside it can still be read.
+  const CUT = 28, ROLLS = 27, end = PRINT_LAYOUT.pageHeight - 54, note = _pdsText(doc, d.notes), all = Math.min(12, (d.chart || []).length); _setFont(doc, B, 'normal', 10.5, K);
+  const free = end - top - 24 - 22 - (d.ratio ? 24 : 0) - 36 - CUT - ROLLS - 29 - (note ? Math.min(190, doc.splitTextToSize(note, W - 16).length * 13.125 + 30) : 60);
+  const ph = Math.min(220, Math.max(free - all * 16, Math.min(220, rowsAt - top + rows.length * 15.5))), room = free - ph;
+  const pic = function (pi, x, side) {
     const im = pi && pi.dataUrl ? pi : null, bh = two ? ph - 14 : ph;
     let drawn = false, low = top + bh;
     if (im) try {
@@ -3568,23 +3576,19 @@ function _renderPoDraft(doc, d) {
       doc.setDrawColor(150, 150, 150); doc.setLineWidth(0.8); doc.rect(x, top, bw1, bh, 'S');
       _setFont(doc, B, 'normal', 10, PRINT_COLORS.greyAccent); doc.text(['The picture did not load.', 'See it in the app.'], x + bw1 / 2, top + bh / 2 - 4, { align: 'center' });
     }
-    if (two) { _setFont(doc, B, 'normal', 10, K); doc.text(name, x + bw1 / 2, low + 12, { align: 'center' }); }
+    if (two) { _setFont(doc, B, 'normal', 10, K); doc.text(side, x + bw1 / 2, low + 12, { align: 'center' }); }
   };
   pic(d.__productImg, L, 'Front'); if (two) pic(d.__backImg, L + bw1 + 8, 'Back');
-  const X0 = L + pw + 18, W0 = R - X0;
-  let ty = _pdsDraw(doc, _pdsFit(doc, _pdsText(doc, d.name) || String(d.code || ''), W0, 66, [21, 18, 15, 13, 11], 'bold'), X0, top - 3) + 12;
-  const rows = [['Code', d.code], ['Fabric type', d.fabric], [d.colourName || 'Colour', d.colour]].concat(d.finished ? [['Finished colour', d.finished]] : [], d.second ? [['Second fabric', d.second]] : [], d.roll ? [['Fabric or roll', d.roll]] : [], d.work, d.due ? [['Due date', d.due]] : []);
+  _setFont(doc, B, 'bold', name.size, K); _pdsDraw(doc, name, X0, top - 3); let ty = rowsAt;
   const rh = Math.min(30, (top + ph - ty) / rows.length);
   rows.forEach(function (r) {
-    const lab = _pdsFit(doc, r[0], 80, rh - 1, [11, 9.5, 8.5, 8], 'normal'); _setFont(doc, B, 'normal', lab.size, PRINT_COLORS.greyAccent); _pdsDraw(doc, lab, X0, ty + (lab.lines.length > 1 ? 0 : 1.5));
-    _pdsDraw(doc, _pdsFit(doc, _pdsText(doc, r[1]) || 'Not given', W0 - 84, rh - 1, [14, 12, 10, 8.5], 'bold'), X0 + 84, ty);
+    const v = _pdsFit(doc, _pdsText(doc, r[1]) || 'Not given', W0 - 84, rh - 1, [14, 12, 10, 8.5], 'bold'); _pdsDraw(doc, v, X0 + 84, ty);
+    const lab = _pdsFit(doc, r[0], 80, rh - 1, [11, 9.5, 8.5, 8], 'normal'); _setFont(doc, B, 'normal', lab.size, PRINT_COLORS.greyAccent); _pdsDraw(doc, lab, X0, ty + (lab.lines.length > 1 ? 0 : v.size - lab.size));   // on the same line as the value
     ty += rh;
   });
   y = top + ph + 12; line(y); y += 12;
   // sizes, pieces, website size chart
-  // The note goes before the measures: rows that would push it under a size the floor can read (10.5 pt for PON_NOTE characters, js/po-work-core.js) are left out and counted below the table.
-  const end = PRINT_LAYOUT.pageHeight - 72, note = _pdsText(doc, d.notes); _setFont(doc, B, 'normal', 10.5, K);
-  const room = end - y - 22 - (d.ratio ? 24 : 0) - 36 - 29 - (note ? Math.min(190, doc.splitTextToSize(note, W - 16).length * 13.125 + 30) : 60), all = Math.min(12, (d.chart || []).length), ch = all > 8 || all * 21 > room ? 17 : 21;
+  const ch = all > 8 || all * 21 > room ? 16 : 21;
   const n = Math.max(1, d.sizes.length), h0 = 118, cw = (W - h0) / n, chart = (d.chart || []).slice(0, Math.max(0, Math.min(all, Math.floor(room / ch)))), y0 = y;
   const cell = function (t, i, yy, h, size, style) { _setFont(doc, B, style, size, K); while (size > 6 && doc.getTextWidth(String(t)) > cw - 4) { size -= 1; doc.setFontSize(size); } doc.text(String(t), L + h0 + cw * (i + 0.5), yy + h / 2 + size * 0.36, { align: 'center' }); };
   const head = function (t, yy, h, style) { _setFont(doc, B, style, 11, K); doc.text(_psClipLine(doc, _psLatin(t, 60) || '-', h0 - 10), L + 6, yy + h / 2 + 4); };
@@ -3593,10 +3597,12 @@ function _renderPoDraft(doc, d) {
   const ys = [y0, y];
   if (d.ratio) { head('In one layer', y, 24, 'normal'); d.ratio.forEach(function (v, i) { cell(v, i, y, 24, 15, 'normal'); }); y += 24; ys.push(y); }
   head('To cut', y, 36, 'bold'); d.sizes.forEach(function (s, i) { cell(s[1], i, y, 36, 24, 'bold'); }); y += 36; ys.push(y);
+  head('Cut', y, CUT, 'bold'); y += CUT; ys.push(y);   // empty: written in by hand, like the rolls
   chart.forEach(function (r) { head(r[0], y, ch, 'normal'); r[1].forEach(function (v, i) { cell(_psLatin(v, 12) || '-', i, y, ch, 11, 'normal'); }); y += ch; ys.push(y); });
+  const y1 = y; head('Rolls used', y, ROLLS, 'bold'); y += ROLLS; ys.push(y);
   doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.8);
   ys.forEach(function (v) { doc.line(L, v, R, v); });
-  [L].concat(d.sizes.map(function (s, i) { return L + h0 + cw * i; }), [R]).forEach(function (x) { doc.line(x, y0, x, y); });
+  [L].concat(d.sizes.map(function (s, i) { return L + h0 + cw * i; }), [R]).forEach(function (x, i) { doc.line(x, y0, x, i > 1 && i <= d.sizes.length ? y1 : y); });
   y += 17; _setFont(doc, B, 'bold', 15, K); doc.text((d.layers ? d.layers + (d.layers === 1 ? ' layer x ' : ' layers x ') + d.ratio.reduce(function (a, b) { return a + Number(b); }, 0) + ' = ' : 'Total ') + d.total + ' pieces', R, y, { align: 'right' });
   _setFont(doc, B, 'normal', 10, PRINT_COLORS.greyAccent);
   const cut = (d.chart || []).length - chart.length, ci = d.__chartImg && d.__chartImg.dataUrl ? d.__chartImg : null;
@@ -3611,8 +3617,6 @@ function _renderPoDraft(doc, d) {
   doc.setLineWidth(0.8); doc.rect(L, y, nw, end - y, 'S');
   _setFont(doc, B, 'bold', 11, K); doc.text('Notes', L + 8, y + 15);
   if (note) _pdsDraw(doc, _pdsFit(doc, note, nw - 16, end - y - 26, [14, 12, 10.5, 9, 8], 'normal', '… The rest of the note is on the PO in the app.'), L + 8, y + 19);
-  _setFont(doc, B, 'bold', 12, K); doc.text('Version ' + d.version, L, end + 17);
-  _setFont(doc, B, 'normal', 11, K); doc.text('Printed ' + d.printed + (d.by ? ' by ' + _psLatin(d.by, 40) : ''), R, end + 17, { align: 'right' });
 }
 
 /* ── Custom page size ──────────────────────────────────────────────────────
