@@ -167,6 +167,11 @@ async function poPrintRecord(po, stage) {
   finally { if (typeof window._gvSilentSaveStop === 'function') window._gvSilentSaveStop(); }
 }
 
+/* poPrintFinal with what is in memory now, for both ways to print: this file, and "Print all" (js/po-sheet.js). rb: the answer of poPrintReadBundles. */
+function poPrintFinalNow(po, rb) {
+  return poPrintFinal(po, rb.ok ? rb.list : null, allPasses, _gppPassState().ok, { now: Date.now(), by: session.name, bars: _bscBars(po.id) });
+}
+
 window.poPrintRun = async function (po, data) {
   const gate = window.poPrintGate(po);   // the gate FIRST: before any read, any print, any print-log write
   if (!gate.ok) { if (typeof showToast === 'function') showToast(gate.reason, true); return; }
@@ -181,7 +186,7 @@ window.poPrintRun = async function (po, data) {
       sizes: Object.assign({}, po.cutQty), bundles: rb.ok ? rb.list : null, bundlesUnavailable: !rb.ok, by: po.cutBy || '',
       fabricUsed: fc && Number(fc.qty) > 0 ? String(Math.round(Number(fc.qty) * 100) / 100) + (Array.isArray(fc.rollCodes) && fc.rollCodes.length ? ' (' + fc.rollCodes.length + ' rolls)' : '') : ''
     };
-    if (po.flow === 2) d.final = poPrintFinal(po, rb.ok ? rb.list : null, allPasses, _gppPassState().ok, { now: Date.now(), by: session.name, bars: _bscBars(po.id) });
+    if (po.flow === 2) d.final = poPrintFinalNow(po, rb);
     stage = 'after-cut';
     if (!rb.ok) st.unread = rb.error;
   } else { d.qtyBasis = 'ordered'; }
