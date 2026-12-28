@@ -147,7 +147,7 @@ module.exports = async function () {
     const a = fs.readFileSync(path.join(ROOT, 'js/activity.js'), 'utf8');
     s.ok('the loader\'s query is today\'s: orderBy reportedAt desc on bug_reports', (a.match(/collection\(db,'bug_reports'\),orderBy\('reportedAt','desc'\)/g) || []).length === 1);
     s.ok('the kit file writes nothing (no setDoc / updateDoc in the new block)', !/setDoc|addDoc|updateDoc|deleteDoc/.test(a.slice(a.indexOf('Bug Tracker, new look'))));
-    const e = fs.readFileSync(path.join(ROOT, 'ui-kit/src/entry.tsx'), 'utf8');
-    s.ok('BugTracker is registered in the kit entry', /BugTracker/.test(e)); }
+    const e = require('fs').readdirSync(path.join(ROOT, 'ui-kit/src/screens')).map(d => { try { return fs.readFileSync(path.join(ROOT, 'ui-kit/src/screens', d, 'register.ts'), 'utf8'); } catch (e) { return ''; } }).join('\n');
+    s.ok('BugTracker is registered in a kit group (screens/*/register.ts)', /BugTracker/.test(e)); }
   return s;
 };
