@@ -425,7 +425,7 @@ window.poJobCopyPrintAll=async function(fbKey){
 };
 
 // After a save: the PO or the registry again, in the page or inside Production Ops.
-function _poRedraw(){if(currentPage==='po-detail')renderDetailPage();else if(document.getElementById('prs'))prsDraw();}
+function _poRedraw(){if(currentPage==='po-detail')renderDetailPage();else if(typeof prsDraw==='function')prsDraw();}
 function renderDetailPage(){
   const po=allPOs.find(p=>p.fbKey===viewingPO);
   if(!po){window.showPage('po-registry');return;}

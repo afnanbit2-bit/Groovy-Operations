@@ -221,7 +221,7 @@ function _phUiPaintPanel(){
   const tab=phResolveTab(_phUiTab,u);
   if(!tab){host.appendChild(_phUiError(phI18nD('shell.no_tabs'),phI18nD('shell.no_tabs_msg')));return;}
   _phUiTab=tab.id;
-  if(_phUiPo){host.appendChild(phEl('div','ph-cl-body')).innerHTML=prsHTML();return;}   // our own renderer, it escapes what is stored
+  if(_phUiPo){_phclMount(host.appendChild(phEl('div','ph-cl-body')),prsHTML());return;}
   if(phUiStatus().loading){host.appendChild(_phUiSkeleton());return;}
   try{
     if(typeof tab.render!=='function')throw new Error('this tab has no render function');
