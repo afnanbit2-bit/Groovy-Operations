@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createHubStore } from '@/logic/hub-data.js'
-import Groups from './hub/Groups'
-import { makeDemo } from './hub/demo'
-import { REPLIES } from './hub/data'
-import Today from './hub/Today'
-import AlertsBar, { type Alerts } from './hub/Alerts'
-import type { OrdersSource } from './hub/orders-types'
-import type { Resolve } from './hub/Media'
-import './hub/hub.css'
+import Groups from '@/hubui/Groups'
+import { makeDemo } from '@/hubui/demo'
+import { REPLIES } from '@/hubui/data'
+import Today from '@/hubui/Today'
+import AlertsBar, { type Alerts } from '@/hubui/Alerts'
+import type { OrdersSource } from '@/hubui/orders-types'
+import type { Resolve } from '@/hubui/Media'
+import '@/hubui/hub.css'
 
 // Hub (phase 1): the office team's home. It opens on Today; Groups is the team chat. Cards and Objectives come in later phases.
 // This file is only the frame: a quiet switch at the top, the toast line and the confetti. The frame is exactly as tall as the host (h-full); only the

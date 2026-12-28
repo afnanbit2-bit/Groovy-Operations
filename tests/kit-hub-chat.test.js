@@ -76,7 +76,7 @@ module.exports = async function () {
   s.ok('HUB_PILOT_USERS is an empty list by default', /const HUB_PILOT_USERS = \[\];/.test(src));
   s.ok('the page is gated by the flag AND the kit flag', /hubEnabled\(\)/.test(src) && /kitEnabled\(\)/.test(src));
   const code = f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');   // comments may say "seen"; code may not
-  s.ok('no seen state anywhere in the screen, its data or the logic', ['ui-kit/src/screens/Hub.tsx', 'ui-kit/src/screens/hub/data.ts', 'ui-kit/src/screens/hub/parts.tsx', 'ui-kit/src/logic/hub-chat.js'].every(f => !/\bseen\b/i.test(code(f))));
-  s.ok('no red in the Hub files (no destructive colour, no red utility)', ['ui-kit/src/screens/Hub.tsx', 'ui-kit/src/screens/hub/parts.tsx', 'ui-kit/src/screens/hub/art.tsx', 'ui-kit/src/screens/hub/hub.css'].every(f => !/destructive|\bred\b-?|(text|bg|border|ring)-red/.test(code(f))));
+  s.ok('no seen state anywhere in the screen, its data or the logic', ['ui-kit/src/screens/Hub.tsx', 'ui-kit/src/hubui/data.ts', 'ui-kit/src/hubui/parts.tsx', 'ui-kit/src/logic/hub-chat.js'].every(f => !/\bseen\b/i.test(code(f))));
+  s.ok('no red in the Hub files (no destructive colour, no red utility)', ['ui-kit/src/screens/Hub.tsx', 'ui-kit/src/hubui/parts.tsx', 'ui-kit/src/hubui/art.tsx', 'ui-kit/src/hubui/hub.css'].every(f => !/destructive|\bred\b-?|(text|bg|border|ring)-red/.test(code(f))));
   return s;
 };
