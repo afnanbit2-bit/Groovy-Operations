@@ -81,14 +81,14 @@ export function Exits() {
   }
   const setF = (p: Partial<typeof BLANK>) => setForm((x) => ({ ...x, ...p }))
 
-  if (!xs.canManage) return <div className="mx-auto max-w-5xl" data-testid="exits-denied"><NeedsRules title="Afnan, Ammar and Mustafa only." text="Exits are handled by Afnan, Ammar and Mustafa. Ask one of them if you need something here." /></div>
+  if (!xs.canManage) return <div className="mx-auto max-w-5xl" data-testid="exits-denied"><NeedsRules title="HR only." text="Exits are handled by HR. Ask HR if you need something here." /></div>
   const tabs = ([['open', 'In progress', xs.groups.open.length], ['closed', 'Closed', xs.groups.closed.length], ['void', 'Void', xs.groups.void.length], ['start', 'Start an exit', -1], ['policy', 'Settlement policy', -1]] as const).filter((x) => x[0] !== 'start' || !isQa)
   const KV = ({ k, v }: { k: string; v: React.ReactNode }) => <div className="flex justify-between gap-3 py-1 text-sm"><span className="text-muted-foreground">{k}</span><b>{v}</b></div>
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-3" data-testid="exits">
       <PageActions>{xs.status === 'ready' && xs.pol.active && !isQa ? <Button size="sm" data-testid="start-exit" title={whyOff({ off: !xs.writeOn })} onClick={() => show('start')}>Start an exit</Button> : null}</PageActions>
       {xs.status === 'idle' || xs.status === 'loading' ? <Loading label="Loading exits" />
-        : xs.status === 'denied' ? <NeedsRules title="This login cannot read exits" text="The rules let Afnan, Ammar and Mustafa read exits. Nothing was loaded." />
+        : xs.status === 'denied' ? <NeedsRules title="This login cannot read exits" text="The rules let HR read exits. Nothing was loaded." />
         : xs.status === 'error' ? <Banner tone="red">Could not load the exits. Check your connection and try again.</Banner>
         : (
           <>
