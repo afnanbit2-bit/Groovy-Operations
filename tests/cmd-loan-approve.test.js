@@ -3,7 +3,12 @@
    (needs the Firestore emulator, run by hand). Invented data only. */
 'use strict';
 const { suite } = require('./harness');
+// CI installs no firebase-admin for this suite (ma-server.js requires it at load): stub it while the function loads; nothing here calls it.
+const Module = require('module');
+const origLoad = Module._load;
+Module._load = function (req) { return req === 'firebase-admin' ? {} : origLoad.apply(this, arguments); };
 const fn = require('../netlify/functions/cmd-loan-approve.js');
+Module._load = origLoad;
 const { hashOf, canon, REQUEST_ID_RE } = require('../netlify/lib/cmd-core.js');
 const { validateInput, loanVersion } = require('../netlify/lib/cmd-loan-approve.js');
 
