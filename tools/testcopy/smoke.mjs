@@ -10,7 +10,8 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { HERE, HOST, PORTS, PROJECT, HRM_DB, TEST_PASSWORD, ownerHdr, fsRest, refuseIfLive, waitForPort } from './lib.mjs';
+import fs from 'node:fs';
+import { md5, HERE, HOST, PORTS, PROJECT, HRM_DB, TEST_PASSWORD, ownerHdr, fsRest, refuseIfLive, waitForPort } from './lib.mjs';
 import { startTestCopy } from './start.mjs';
 
 const args = new Set(process.argv.slice(2));
@@ -32,6 +33,12 @@ async function main() {
   let h;
   try { h = await startTestCopy({ quiet: true, portal: args.has('--portal') }); } catch (e) { console.error('smoke: could not start the test copy:', e.message || e); return 2; }
   try {
+    console.log('smoke: rules');
+    const man = JSON.parse(fs.readFileSync(path.join(HERE, 'rules-live', 'MANIFEST.json'), 'utf8')), rl = h.rulesLoaded || {};
+    for (const db of ['(default)', 'hrm-db']) {
+      const onDisk = md5(fs.readFileSync(path.join(HERE, 'rules-live', man[db].file), 'utf8'));
+      check(`${db}: the loaded ruleset is the LIVE text (md5 ${man[db].md5}, from the live ledger) and it is what was sent to the emulator`, rl.mode === 'live' && rl[db] && rl[db].md5 === man[db].md5 && onDisk === man[db].md5, { mode: rl.mode, loaded: rl[db] && rl[db].md5, manifest: man[db].md5, onDisk });
+    }
     console.log('smoke: seed');
     const nPos = await list('(default)', 'pos', ownerHdr), nGp = await list('(default)', 'gatepasses', ownerHdr), nStore = await list('(default)', 'store_items', ownerHdr);
     const nEmpD = await list('(default)', 'employees', ownerHdr), nEmpH = await list(HRM_DB, 'employees', ownerHdr), nSlipH = await list(HRM_DB, 'payslips', ownerHdr);

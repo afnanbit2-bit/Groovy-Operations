@@ -1,24 +1,25 @@
 #!/usr/bin/env node
 // tools/testcopy/start.mjs: ONE command that starts the whole local test copy of GRVY Ops. Nothing in it can reach live.
-//   node tools/testcopy/start.mjs [--no-seed] [--no-web] [--no-functions] [--no-portal] [--hrm-db] [--keep-open]
+//   node tools/testcopy/start.mjs [--no-seed] [--no-web] [--no-functions] [--no-portal] [--hrm-db] [--rules=repo]
 //   npm run testcopy
-// Starts: Firebase emulators (auth, firestore with BOTH databases `(default)` and `hrm-db` under the repo's CURRENT rules,
+// Starts: Firebase emulators (auth, firestore with BOTH databases `(default)` and `hrm-db` under the repo's rules (default: the LIVE text in tools/testcopy/rules-live/; --rules=repo = the repo's files),
 // realtime database with database.rules.json), the seed, the web server (the app against the emulators) and the functions shim.
 // Guide: docs/claude/testcopy.md
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { HERE, REPO, PROJECT, HOST, PORTS, TEST_PASSWORD, FIREBASE_BIN, RUN_DIR, refuseIfLive, childEnv, ensureDeps, waitForPort, loadRules, loadRtdbRules, fsRest, ownerHdr } from './lib.mjs';
+import { HERE, REPO, PROJECT, HOST, PORTS, TEST_PASSWORD, FIREBASE_BIN, RUN_DIR, refuseIfLive, childEnv, ensureDeps, waitForPort, loadRules, rulesSource, loadRtdbRules, fsRest, ownerHdr } from './lib.mjs';
 import { runSeed, userDefs } from './seed.mjs';
 
 export async function startTestCopy(opts = {}) {
-  const o = Object.assign({ seed: true, web: true, functions: true, hrmDb: false, portal: true, quiet: false }, opts);
+  const o = Object.assign({ seed: true, web: true, functions: true, hrmDb: false, portal: true, quiet: false, rules: 'live' }, opts);
   const log = (...a) => { if (!o.quiet) console.log(...a); };
   refuseIfLive();
   ensureDeps();
   fs.mkdirSync(RUN_DIR, { recursive: true });
   const kids = [];
+  let rulesLoaded = null;
   const stop = async () => { for (const k of kids.reverse()) { try { k.stop ? await k.stop() : k.kill('SIGINT'); } catch (_) { /* gone */ } } };
 
   // 1. the emulators. cwd is tools/testcopy so the debug logs land in .run (gitignored), not in the repo root.
@@ -29,11 +30,12 @@ export async function startTestCopy(opts = {}) {
   log('testcopy: starting the Firebase emulators (first run downloads their jars)...');
   try {
     await Promise.all([PORTS.auth, PORTS.firestore, PORTS.database].map(p => waitForPort(p, 240000)));
-    // 2. the CURRENT rules, one ruleset per database
-    const a = await loadRules('(default)', 'firestore.rules');
-    const b = await loadRules('hrm-db', 'firestore.hrm.rules');
+    // 2. the rules (default: the LIVE text in tools/testcopy/rules-live/; --rules=repo = the repo's files), one ruleset per database
+    const a = await loadRules('(default)', rulesSource('(default)', o.rules));
+    const b = await loadRules('hrm-db', rulesSource('hrm-db', o.rules));
     await loadRtdbRules('database.rules.json');
-    log(`testcopy: rules loaded: (default) from firestore.rules (${a} chars), hrm-db from firestore.hrm.rules (${b} chars), RTDB from database.rules.json`);
+    rulesLoaded = { mode: o.rules, '(default)': a, 'hrm-db': b };
+    log(`testcopy: rules loaded (${o.rules === 'repo' ? 'REPO files, not what is live' : 'LIVE text, see rules-live/MANIFEST.json'}): (default) ${a.file} md5 ${a.md5}, hrm-db ${b.file} md5 ${b.md5}, RTDB from database.rules.json`);
     // 3. the seed
     if (o.seed) await runSeed({ quiet: o.quiet });
     // 4. the web server and the functions
@@ -42,7 +44,7 @@ export async function startTestCopy(opts = {}) {
     if (o.web) { const m = await import('./web.mjs'); let portalDir = null;
       if (o.portal) { const pm = await import('./portal.mjs'); log('testcopy: HRM portal build (first run installs its dependencies, a few minutes)...'); portalDir = pm.buildPortal(); }
       web = await m.startWeb({ hrmDb: o.hrmDb, functionsPort: fns ? fns.port : null, quiet: o.quiet, portalDir, hrmSecret: fns ? fns.hrmSecret : null, hrmAccess: fns ? fns.hrmAccess : 'all' }); kids.push({ stop: web.stop }); }
-    return { stop, web, fns, emulators: fb };
+    return { stop, web, fns, emulators: fb, rulesLoaded };
   } catch (e) { await stop(); throw e; }
 }
 
@@ -59,7 +61,7 @@ ${o.has('--no-web') ? '' : ` App:          http://localhost:${PORTS.web}/?env=em
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const f = new Set(process.argv.slice(2));
-  startTestCopy({ seed: !f.has('--no-seed'), web: !f.has('--no-web'), functions: !f.has('--no-functions'), hrmDb: f.has('--hrm-db'), portal: !f.has('--no-portal') })
+  startTestCopy({ seed: !f.has('--no-seed'), web: !f.has('--no-web'), functions: !f.has('--no-functions'), hrmDb: f.has('--hrm-db'), rules: f.has('--rules=repo') ? 'repo' : 'live', portal: !f.has('--no-portal') })
     .then(h => {
       banner(f);
       const bye = async () => { console.log('\ntestcopy: stopping...'); await h.stop(); process.exit(0); };

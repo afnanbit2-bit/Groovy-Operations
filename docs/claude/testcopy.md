@@ -29,6 +29,15 @@ is not `demo-*`. Child processes get a scrubbed environment (`childEnv` in `lib.
 | App server `web.mjs` | http://localhost:8000/ | the repo root served as is; opens straight in emulator mode (red bar) |
 | Functions `functions.mjs` | http://localhost:8888/.netlify/functions/NAME (also proxied through :8000) | the repo's own `netlify/functions/*.js`, run through their `exports.default` wrapper |
 
+**Which rules (default = what is LIVE).** `start.mjs` loads the live rules text kept in `tools/testcopy/rules-live/`
+(`default.rules`, `hrm-db.rules`, `MANIFEST.json` with the md5 of each, taken from the publish workflow's log branch
+`rules-live-log`: `live/LATEST.rules` and `live/hrm-db/LATEST.rules`, md5-checked against `LATEST.json` and the ledger rows).
+Loaded at the time of writing: `(default)` md5 `86e04865d26b11e24a8a4e8e26fed361` (released 2026-12-28 08:53 UTC, diet step 2),
+`hrm-db` md5 `8ffd81cf5a0fdd3ccd0ee2ffcbe9cc7f` (2026-12-23). `--rules=repo` loads the repo files (`firestore.rules`, `firestore.hrm.rules`)
+instead, to judge a branch. `smoke.mjs` asserts the md5 of what was loaded. **Refresh after every rules release:**
+`node tools/testcopy/refresh-rules.mjs` (fetches `origin/rules-live-log`, re-checks the md5s, rewrites `rules-live/`), then commit it.
+The files are public rules text, already public in the repo; no secret is in them.
+
 The emulator keeps **one ruleset per database**: the default one is loaded at `/emulator/v1/projects/<p>:securityRules`, a
 named one at `/emulator/v1/projects/<p>/databases/hrm-db:securityRules`. `firebase.json` is not used (the emulator cannot take
 two rulesets from it); `tools/testcopy/firebase.testcopy.json` only sets ports and `start.mjs` loads the rules over HTTP
@@ -122,6 +131,6 @@ Node 22, Java and the one-time `npm install` of `firebase-tools` (to the registr
   device, push notifications and email are not there. The seed has no Shopify-synced customer data beyond a few invented orders.
 * The seed is wide, not deep: the main screens render, many rarely used collections (Master Accounts, QC lots, marketing, Denim)
   are empty. Add to `seed.mjs` as screens need it.
-* Rules are loaded at start from the files on disk, not from what is published. Whether live equals the repo is a question only
-  the live ledger answers (`docs/claude/rules-publish-protocol.md`).
+* Rules are loaded at start from `rules-live/` (a stored copy of live, md5 recorded). It is only as fresh as its last refresh:
+  compare `MANIFEST.json` with the last row of the live ledger.
 * One start at a time: ports are fixed (9099, 8080, 9000, 8000, 8888).

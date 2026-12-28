@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -83,15 +84,28 @@ export async function waitForPort(port, ms = 120000, host = HOST) {
 }
 // One security ruleset per DATABASE. The Firestore emulator takes the rules of the default database at
 // /emulator/v1/projects/<p>:securityRules and those of a named database at .../databases/<db>:securityRules.
-export async function loadRules(database, file) {
+export const md5 = text => crypto.createHash('md5').update(text).digest('hex');
+// Which rules text a database gets. 'live' (default) = the reconstructed LIVE text kept in tools/testcopy/rules-live/ (verified
+// against its MANIFEST.json md5, which is the md5 the publish workflow wrote to the live ledger); 'repo' = the files in the repo.
+export function rulesSource(database, mode = 'live') {
+  const repoFile = database === '(default)' ? 'firestore.rules' : 'firestore.hrm.rules';
+  if (mode === 'repo') return { file: repoFile, abs: path.join(REPO, repoFile), mode: 'repo' };
+  const man = JSON.parse(fs.readFileSync(path.join(HERE, 'rules-live', 'MANIFEST.json'), 'utf8'))[database];
+  const abs = path.join(HERE, 'rules-live', man.file);
+  const got = md5(fs.readFileSync(abs, 'utf8'));
+  if (got !== man.md5) throw new Error(`rules-live/${man.file} has md5 ${got}, MANIFEST.json says ${man.md5}: refresh it (node tools/testcopy/refresh-rules.mjs)`);
+  return { file: 'tools/testcopy/rules-live/' + man.file, abs, mode: 'live', md5: man.md5, request: man.request };
+}
+export async function loadRules(database, src) {
+  const file = typeof src === 'string' ? { abs: path.join(REPO, src), file: src } : src;
   const url = `http://${HOST}:${PORTS.firestore}/emulator/v1/projects/${PROJECT}` + (database === '(default)' ? '' : `/databases/${database}`) + ':securityRules';
-  const content = fs.readFileSync(path.join(REPO, file), 'utf8');
+  const content = fs.readFileSync(file.abs, 'utf8');
   const r = await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json', Authorization: 'Bearer owner' }, body: JSON.stringify({ rules: { files: [{ name: 'security.rules', content }] } }) });
   const body = await r.text();
   let issues = [];
   try { issues = (JSON.parse(body).issues || []).filter(i => i.severity === 'ERROR'); } catch (_) { /* empty body = no issues */ }
-  if (!r.ok || issues.length) throw new Error(`rules for ${database} (${file}) were refused: ${r.status} ${body.slice(0, 400)}`);
-  return content.length;
+  if (!r.ok || issues.length) throw new Error(`rules for ${database} (${file.file}) were refused: ${r.status} ${body.slice(0, 400)}`);
+  return { chars: content.length, md5: md5(content), file: file.file };
 }
 // The Realtime Database emulator takes its rules over HTTP too: PUT /.settings/rules.json?ns=<project> with the admin bypass.
 export async function loadRtdbRules(file) {
