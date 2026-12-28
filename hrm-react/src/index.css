@@ -1,0 +1,7 @@
+/* The kit's stylesheet (Tailwind v4 + the shadcn base-nova mapping + Studio tokens, scoped to .grvy-kit) is imported as is; this app's root
+   element carries .grvy-kit, data-pal="studio" and data-theme (see src/App.tsx). Tailwind scans the kit's components and this app's files. */
+@import "../../ui-kit/src/index.css";
+@source "../../ui-kit/src";
+@source ".";
+
+html, body, #root { margin: 0; min-height: 100%; }

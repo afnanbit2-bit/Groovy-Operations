@@ -1,0 +1,58 @@
+import { useMemo } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { itemAllowed, findItem } from '@hrm/nav'
+import { useThemeStore } from '@hrm/stores/theme'
+import { KitContainer } from '@kit/lib/container'
+import { Skeleton } from '@kit/components/ui/skeleton'
+import { useStoreState, useVue } from '~/bridge'
+import { HOME_PATH, IMPLEMENTED, ROUTES, routeTitle } from '~/routes'
+import { Shell } from '~/shell/Shell'
+import { session } from '~/shell/session'
+import { Placeholder } from '~/screens/Placeholder'
+import { Holidays } from '~/screens/Holidays'
+
+const IMPLEMENTATIONS: Record<string, () => React.JSX.Element> = { Holidays }
+
+/** Same rule as the portal's router guard: a typed address for a screen the role may not see goes home. */
+function Guarded({ navId, children }: { navId?: string; children: React.ReactNode }) {
+  const role = useVue(session.role)
+  const isDev = useVue(session.isDev)
+  const item = navId ? findItem(navId) : undefined
+  if (item && !itemAllowed(item, role, item.managerMinGrade ? 99 : null)) return <Navigate to={HOME_PATH} replace />
+  void isDev
+  return <>{children}</>
+}
+
+export function App() {
+  const status = useVue(session.status)
+  const theme = useStoreState(useThemeStore, (s) => s.theme)
+  const host = useMemo(() => document.getElementById('root'), [])
+  return (
+    <div className="grvy-kit min-h-dvh" data-pal="studio" data-theme={theme} ref={(el) => { if (el) el.style.position = 'relative' }}>
+      <KitContainer.Provider value={host}>
+        {status !== 'signedIn' ? (
+          <div className="p-6" role="status" aria-label="Signing in"><Skeleton className="h-8 w-64" /></div>
+        ) : (
+          <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+            <Routes>
+              <Route element={<Shell />}>
+                <Route index element={<Navigate to={HOME_PATH} replace />} />
+                {ROUTES.map((r) => {
+                  const Impl = IMPLEMENTATIONS[r.view]
+                  return (
+                    <Route
+                      key={r.path}
+                      path={r.path}
+                      element={<Guarded navId={r.navId}>{Impl ? <Impl /> : <Placeholder title={routeTitle(r.navId, r.title)} view={r.view} />}</Guarded>}
+                    />
+                  )
+                })}
+                <Route path="*" element={<Placeholder title="Page not found" view="Stub" />} />
+              </Route>
+            </Routes>
+          </BrowserRouter>
+        )}
+      </KitContainer.Provider>
+    </div>
+  )
+}
