@@ -55,8 +55,8 @@ Exit code 0 means every check passed. It uses the same Realtime Database URL as 
   phrase table, `TIER_PHRASES` at the top of `dash-scope.js` (edit titles there). Unknown text and any unlisted "manager" is Staff. The CSR,
   CSR Lead, Support Lead and Account Manager titles are not in the table, so they are Staff (self scope).
 - Owner email: all. Operations Manager tier AND Mustafa's email: all departments except Management. Head or lead: the `reportsTo`
-  branch (self plus everyone below, by employee id or username, cycle-safe, depth 8) when anyone reports to them, else their own
-  department. Senior, staff, helper, and any missing or inconsistent input: self only.
+  branch (self plus everyone below; same rules as the HRM portal's hierarchy: an employee id beats a username, per loop the lowest-id member's link is dropped, 8 levels with the top = 1, inactive people dropped) when anyone reports to them, else their own
+  department. A caller whose own chain is broken (in or below a loop, or deeper than 8) gets no branch: department/self, never wider. Senior, staff, helper, and any missing or inconsistent input: self only.
 - A designation that claims more than the email allows (an Operations Manager title on another email, Co-founder on a non-owner) is lowered to
   department head, never raised.
 - Payroll and loan blocks need the email check (owners plus Mustafa, the same list as `isHrmExcuser()` in `firestore.rules`, held equal

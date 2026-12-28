@@ -45,51 +45,94 @@ function tierFromDesignation(text) {
 }
 
 // ── reportsTo branch ─────────────────────────────────────────────────────
-// employees: {id: {department, reportsTo, username, ...}}. A reportsTo value may be an employee id or a username (the portal
-// resolves both); an id that resolves to nobody is ignored, a cycle is cut, depth is capped.
+// employees: {id: {department, reportsTo, username, status?, active?, ...}}. A faithful port of the HRM portal's rules
+// (hrm-portal/src/logic/orgchart.ts resolveParents + hierarchy.ts descendantsOf, commit b4b895f; tests/dash-scope-parity.test.js holds a
+// copy and compares the two on shared fixtures):
+//  - active people only (status 'inactive' or active:false drops a person, a blank status is active);
+//  - a reportsTo is an employee id (exact), else a username, compared case-insensitively. On a clash an employee id always wins; two non-id
+//    aliases that clash go to the lowest person id, so the list order never decides. (Employee docs carry no separate empId: ids are doc ids.)
+//  - a missing parent or a self-parent is dropped; per loop exactly ONE link is dropped, the loop member with the lowest id; people below
+//    a loop are never cut;
+//  - depth: the top of a chain is level 1; anyone deeper than MAX_DEPTH (8) has their link dropped and is left off the tree; a person sees
+//    at most MAX_DEPTH levels counted from the top, so a viewer's branch never reaches level 9.
+// ONE intentional difference (documented in the parity test): decideScope will not use the branch of a caller whose own chain is broken
+// (see branchInfo), it falls to their department/self. The portal has no such caller concept: it just draws what is left.
 const MAX_DEPTH = 8;
-const MAX_NODES = 5000;
 
-function buildIndex(employees) {
-  const byId = Object.create(null), byUser = Object.create(null);
-  if (!employees || typeof employees !== 'object') return { byId, byUser };
-  for (const id of Object.keys(employees)) {
-    byId[id] = employees[id];
-    const u = lc(employees[id] && employees[id].username);
-    if (u && !byUser[u]) byUser[u] = id;
+function linkIndex(employees) {
+  const byId = new Map();
+  if (employees && typeof employees === 'object') {
+    for (const id of Object.keys(employees)) {
+      const e = employees[id];
+      if (!id || !e || typeof e !== 'object' || Array.isArray(e)) continue;
+      if (lc(e.status) === 'inactive' || e.active === false) continue;
+      byId.set(id, e);
+    }
   }
-  return { byId, byUser };
-}
-function resolveRef(idx, ref) {
-  if (typeof ref !== 'string' || !ref) return null;
-  if (idx.byId[ref]) return ref;
-  return idx.byUser[lc(ref)] || null;
+  const alias = new Map();
+  for (const id of byId.keys()) alias.set(id, id);
+  for (const id of Array.from(byId.keys()).sort()) {
+    const u = lc(byId.get(id).username);
+    if (u && !alias.has(u)) alias.set(u, id);
+  }
+  const resolve = (r) => (typeof r === 'string' && r ? (alias.has(r) ? alias.get(r) : alias.get(r.toLowerCase())) : undefined);
+  const raw = new Map();   // parent links before any loop or depth cut
+  for (const [id, e] of byId) {
+    const par = resolve(e.reportsTo);
+    if (par && par !== id) raw.set(id, par);
+  }
+  const parentOf = new Map(raw);
+  // Loops: each person has one parent, so every loop is found once. Drop the link of its lowest-id member.
+  const state = new Map();   // 1 = on the current walk, 2 = finished
+  const looped = [];
+  for (const start of byId.keys()) {
+    if (state.has(start)) continue;
+    const walk = [];
+    let cur = start;
+    while (cur !== undefined && !state.has(cur)) { state.set(cur, 1); walk.push(cur); cur = parentOf.get(cur); }
+    if (cur !== undefined && state.get(cur) === 1) {
+      const loop = walk.slice(walk.indexOf(cur));
+      looped.push(loop.reduce((m, id) => (id < m ? id : m)));
+    }
+    for (const id of walk) state.set(id, 2);
+  }
+  for (const id of looped) parentOf.delete(id);
+  // Depth: top of a chain is level 1; deeper than MAX_DEPTH is not followed.
+  const depthOf = (id) => { let d = 1; for (let c = parentOf.get(id); c !== undefined; c = parentOf.get(c)) d++; return d; };
+  const tooDeep = new Set();
+  for (const id of Array.from(parentOf.keys())) if (depthOf(id) > MAX_DEPTH) tooDeep.add(id);
+  for (const id of tooDeep) parentOf.delete(id);
+  return { byId, parentOf, raw, tooDeep, resolve };
 }
 
-// The person plus everyone below them. [] when empId is unknown. Order: breadth first, the person first.
-function branchOf(empId, employees) {
-  const idx = buildIndex(employees);
-  const root = resolveRef(idx, empId);
-  if (!root) return [];
-  const kids = Object.create(null);
-  for (const id of Object.keys(idx.byId)) {
-    const e = idx.byId[id];
-    const parent = e && resolveRef(idx, e.reportsTo);
-    if (parent && parent !== id) (kids[parent] = kids[parent] || []).push(id);
-  }
+// The person plus everyone below them (at most MAX_DEPTH levels from the top). [] when empId is unknown. Order: breadth first, the person first.
+function branchInfo(empId, employees) {
+  const ix = linkIndex(employees);
+  const root = ix.resolve(empId);
+  if (!root) return { ids: [], chain: 'unknown' };
+  const kids = new Map();
+  for (const [c, p] of ix.parentOf) { if (!kids.has(p)) kids.set(p, []); kids.get(p).push(c); }
   const seen = new Set([root]);
-  const out = [root];
+  const ids = [root];
   let level = [root];
-  for (let depth = 0; depth < MAX_DEPTH && level.length && out.length < MAX_NODES; depth++) {
+  for (let depth = 1; depth < MAX_DEPTH && level.length; depth++) {
     const next = [];
-    for (const p of level) for (const c of (kids[p] || [])) {
-      if (seen.has(c)) continue;      // a cycle, or a person listed twice
-      seen.add(c); out.push(c); next.push(c);
+    for (const p of level) for (const c of (kids.get(p) || [])) {
+      if (seen.has(c)) continue;
+      seen.add(c); ids.push(c); next.push(c);
     }
     level = next;
   }
-  return out;
+  // The caller's own chain: walking UP over the raw links must end at a top person without meeting a loop, and the caller must not be too deep.
+  let chain = ix.tooDeep.has(root) ? 'too-deep' : 'ok';
+  const up = new Set([root]);
+  for (let c = ix.raw.get(root); c !== undefined; c = ix.raw.get(c)) {
+    if (up.has(c)) { chain = 'loop'; break; }
+    up.add(c);
+  }
+  return { ids, chain };
 }
+const branchOf = (empId, employees) => branchInfo(empId, employees).ids;
 
 // ── scope ────────────────────────────────────────────────────────────────
 const SELF = (empId, why) => ({
@@ -120,7 +163,9 @@ function decideScope(input) {
     }
     if (tier === 'head' || tier === 'lead') {
       const template = tier === 'head' ? 'head' : 'lead';
-      const branch = branchOf(empId, i.employees);
+      const info = branchInfo(empId, i.employees);
+      // Fail closed: a caller whose own chain is broken (in or below a reportsTo loop, or deeper than MAX_DEPTH) gets no branch, only the department/self below.
+      const branch = info.chain === 'ok' ? info.ids : [];
       if (branch.length > 1) {   // someone reports to them: the branch, nothing wider
         return { kind: 'dept', departments: [], excludeDepartments: [], empIds: branch, canSeePayroll: false, canSeeLoans: false, template, tier, basis: 'branch' };
       }
@@ -246,5 +291,5 @@ const PREVIEW_ROLES = ['owner', 'ops', 'head', 'lead', 'staff', 'helper'];
 
 module.exports = {
   OWNER_EMAILS, OM_EMAILS, PAY_EMAILS, TIERS, PREVIEW_ROLES, MAX_DEPTH,
-  isOwnerEmail, isOmEmail, isPayEmail, tierFromDesignation, branchOf, decideScope, inScope, deptKey, shape, extKeys, EXT_SPEC
+  isOwnerEmail, isOmEmail, isPayEmail, tierFromDesignation, branchOf, branchInfo, decideScope, inScope, deptKey, shape, extKeys, EXT_SPEC
 };

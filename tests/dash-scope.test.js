@@ -35,6 +35,7 @@ module.exports = async function () {
   s.eq('PAY_EMAILS equals isHrmExcuser() in firestore.rules', JSON.stringify(D.PAY_EMAILS.slice().sort()), JSON.stringify(ruleList));
   s.ok('owner check is case-insensitive and exact', D.isOwnerEmail('Ammar@groovy.op') && !D.isOwnerEmail('mustafa@groovy.op') && !D.isOwnerEmail('ammar@groovy.op.evil') && !D.isOwnerEmail(null));
 
+  let sc0;
   s.section('branch from reportsTo');
   const E = {
     A: { department: 'Cutting', username: 'kashif' }, B: { reportsTo: 'A' }, C: { reportsTo: 'B' }, D: { reportsTo: 'kashif' },
@@ -48,7 +49,14 @@ module.exports = async function () {
   s.eq('missing map: empty', D.branchOf('A', null).length, 0);
   s.ok('an unknown reportsTo id is ignored', !D.branchOf('A', E).includes('Z'));
   const chain = {}; for (let i = 0; i < 30; i++) chain['n' + i] = { reportsTo: i ? 'n' + (i - 1) : '' };
-  s.eq('depth is capped', D.branchOf('n0', chain).length, D.MAX_DEPTH + 1);
+  s.eq('depth is capped: 8 levels, the top is level 1', D.branchOf('n0', chain).length, D.MAX_DEPTH);
+  s.eq('a person deeper than 8 levels is off the tree: self only', JSON.stringify(D.branchOf('n9', chain)), JSON.stringify(['n9']));
+  s.eq('a loop drops the lowest-id member\'s link: X tops it, Y sees only itself', JSON.stringify(D.branchOf('Y', E)), JSON.stringify(['Y']));
+  s.eq('an employee id beats a username that spells the same', JSON.stringify(D.branchOf('dual', { boss: {}, first: { username: 'dual' }, dual: {}, w: { reportsTo: 'dual' } }).sort()), JSON.stringify(['dual', 'w']));
+  s.eq('inactive and active:false people are dropped', JSON.stringify(D.branchOf('A', { A: {}, B: { reportsTo: 'A', status: 'inactive' }, C: { reportsTo: 'B' }, D2: { reportsTo: 'A', active: false } })), JSON.stringify(['A']));
+  s.ok('branchInfo: a loop member is flagged, a healthy caller is ok', D.branchInfo('X', E).chain === 'loop' && D.branchInfo('A', E).chain === 'ok');
+  sc0 = D.decideScope({ email: 'x@groovy.op', tier: 'head', department: 'Cutting', empId: 'X', employees: E });
+  s.ok('decideScope fails closed for a loop member: department, not branch', sc0.basis === 'department' && sc0.empIds.join() === 'X');
 
   s.section('decideScope');
   const emps = { H: { department: 'Quality Check' }, Q: { department: 'Quality Check', reportsTo: 'H' }, F: { department: 'Fulfilment' } };
