@@ -1611,3 +1611,15 @@
 - js/po-print.js `poPrintFinal`: gives `bundles`, `rolls`, `fabricLine`, `diff` (was text for each size and `fabricLines`).
 - Limits: 134 bundles usual page, 92 with 20 rolls; then "5019 to 5042". Largest real: 13 saved, about 22 cut, about 40 ordered (estimated).
 - Pictures: /mnt/project-files/final-po-tickets/. Next: rebuild the test copy (not done); a real floor printer not tried.
+
+# Join of 28 Dec 2026 (branch claude/project-thread-tx6ecx, sw v561)
+- Joined: main, mustafa-bills-local, bx5iv3 (three screens of the PO Registry, js/por-screens.js), gv9usw.
+## Decisions
+- One cancel check: `_poCutDone` + `_poCutSaved` (js/pos.js), any saved roll or piece; Kashif may empty the entry, then it can be cancelled.
+- A PO opened from Production Ops stays inside: `phOpenPO` (js/ph-ui.js), called by `openPODetail`; `_prs.out` is its Close. `poeOpen` without a box opens the Cutting tab there. `_poRedraw` (js/pos.js) after a save.
+- Garment dye with a gate pass: pieces QC counts while Febknit has the lot do not end it (`dyeOut`, js/por-core.js); the pass coming back does. With a word only, the next count ends it.
+## Gotchas
+- Mustafa's bills need the rules patch (`acctOutNew`, `acctOutOwn`): the live text of 28 Dec (md5 86e04865) has none of it, so on the real database his save is refused with a plain message. The test copy does not enforce rules.
+- Emulator poflow on the live text: 158 pass, 1 "fails" (it looks for `pofEntryKeys` by name; the live text has short names since 28 Dec). `rules-emulator-acct-outside.js` needs the patched text and was not run in this join.
+## Open
+- A mark High or Urgent set after the PO was made is on Kashif's list and beside the sheet, but the printed sheet still says the priority of the PO ("NORMAL PRIORITY").
