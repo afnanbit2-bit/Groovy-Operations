@@ -218,6 +218,16 @@ module.exports=async function(){
     const sh=fs.readFileSync(path.join(__dirname,'..','js','shared.js'),'utf8');
     s.ok('showToast knows the "warn" kind and the stylesheet has an amber .toast.warn',/isErr==='warn'\?' warn'/.test(sh)&&/\.toast\.warn\{[^}]*--accent-warning/.test(css));
 
+    // the text on the amber toast must be readable in BOTH themes (white was 3.8:1 in light, 2:1 in dark)
+    {
+      const lum=h=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4));return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2];};
+      const ratio=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05);};
+      const ink=(/\.toast\.warn\{[^}]*color:(#[0-9A-Fa-f]{6})/.exec(css)||[])[1];
+      const amber=[...css.matchAll(/--accent-warning:(#[0-9A-Fa-f]{6})/g)].map(m=>m[1]);
+      s.ok('toast.warn text colour is a 6-digit hex and both themes have an amber',!!ink&&amber.length>=2,String(ink)+' '+amber.join(','));
+      amber.forEach(a=>s.ok('toast.warn text on '+a+' is at least 4.5:1',ratio(ink,a)>=4.5,ratio(ink,a).toFixed(2)));
+    }
+
     // the ticks on the Due tab
     const u=app(Object.assign(W3(),{slips:[AP('e1'),AP('e2',{approvedBy:'afnan'}),AP('e3')],dom:true,session:OWNER}));
     const host=u.kit.mk('div');u.kit.body.appendChild(host);
@@ -239,7 +249,7 @@ module.exports=async function(){
     const ind=fs.readFileSync(path.join(__dirname,'..','js','payroll-individual.js'),'utf8');
     s.ok('no top-level name in payroll-individual.js broke the prefix rule (pindCheck, pindCheckSelected, _pindCanCheck, _pindClearCheck)',/function pindCheck\(|async function pindCheck\(/.test(ind)&&/function pindCheckSelected|async function pindCheckSelected/.test(ind));
     const idx=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
-    s.ok('index.html loads the changed files with a new ?v=',/hrm\.js\?v=20261227paycheck/.test(idx)&&/payroll-individual\.js\?v=20261227paycheck2/.test(idx)&&/payslip-screen\.js\?v=20261227paycheck/.test(idx)&&/main\.css\?v=20261227paycheck/.test(idx));
+    s.ok('index.html loads the changed files with a new ?v=',/hrm\.js\?v=20261227paycheck/.test(idx)&&/payroll-individual\.js\?v=20261227paycheck2/.test(idx)&&/payslip-screen\.js\?v=20261227paycheck/.test(idx)&&/main\.css\?v=2026122[78]paycheck/.test(idx));
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   return s;
