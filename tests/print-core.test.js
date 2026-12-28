@@ -27,6 +27,9 @@ const JOB={sent:{S:20,M:40,L:40,XL:20},back:{S:20,M:38,L:40,XL:18},good:{S:20,M:
 const TERMS={rejectBasis:'garmentCost',graceDays:7,windowDays:7,reworkFree:true};
 const COSTS={garmentCostPerPiece:300};
 const SNAP={rate:40,source:'grid',version:3};
+// Rework M2 L2 comes back: M 1 passed + 1 failed, L 2 passed. Made-up numbers like the rest.
+const RET=[{size:'M',qty:1,result:'passed'},{size:'M',qty:1,result:'failed',photos:1},{size:'L',qty:2,result:'passed'}];
+const JOBRF=Object.assign({},JOB,{reworkPassed:{M:1,L:2},reworkFailed:{M:1},closedShort:{M:'printer admitted the loss',XL:'printer admitted the loss'}});
 const CHECK={lines:[
   {size:'M',qty:2,result:'rejected',fault:'printer',reason:'Cracked print',photos:2},
   {size:'L',qty:2,result:'rejected',fault:'printer',reason:'Cracked print',photos:2},
@@ -44,7 +47,14 @@ function checks(c){
   const bill=(claims,w)=>f('pjcBill',JOB,SNAP,claims,w);
   const acc=[{id:'c1',kind:'reject',qty:4,amount:1200,status:'accepted'},{id:'c2',kind:'missing',qty:4,amount:1200,status:'disputed'}];
   const b=bill(acc,0);
+  const lrf=f('pjcLedger',JOBRF);
+  const rrc=f('pjcReworkReturnClaims',RET,TERMS,COSTS);
+  const rrcUs=f('pjcReworkReturnClaims',[{size:'M',qty:1,result:'failed',fault:'us'},{size:'L',qty:1,result:'failed',fault:'garment'}],TERMS,COSTS);
   return{
+    'a failed rework piece is answered, not open':lrf.ok===true&&lrf.sizes.M.reworkOpen===0&&lrf.sizes.M.rejectedAfterRework===1&&lrf.canCloseFinal===true,
+    'failed rework counts inside the rejected total':lrf.totals.rejectedTotal===7&&lrf.totals.rejected===6&&lrf.totals.balance===0,
+    'passed plus failed over rework is refused':f('pjcLedger',Object.assign({},JOB,{reworkPassed:{M:1},reworkFailed:{M:2}})).ok===false,
+    'a fault override raises no claim':rrcUs.claims.length===0&&rrcUs.errors.length===0&&rrc.claims.length===1&&rrc.claims[0].amount===300,
     'article rate wins over the grid':f('pjcRateFor',CARD,{article:'zz001',technique:'rubber',tier:2,placements:1},'2026-05-01').source==='article'
       &&f('pjcRateFor',CARD,{article:'ZZ001',technique:'rubber',tier:2},'2026-05-01').rate===48,
     'grid adds a placement charge':f('pjcRateFor',CARD,{technique:'rubber',tier:2,placements:3},'2026-05-01').rate===60,
@@ -194,6 +204,57 @@ module.exports=async function(){
     s.ok('no lines',f('pjcClaimsFromCheck',{},TERMS,COSTS).errors.length===1);
   }
 
+  s.section('5b. rework that fails a second time');
+  {
+    const L=f('pjcLedger',JOBRF);
+    s.ok('ledger ok',L.ok===true,J(L.errors));
+    s.eq('M: 1 failed',L.sizes.M.reworkFailed,1);s.eq('M: nothing open',L.sizes.M.reworkOpen,0);
+    s.eq('L: nothing failed',L.sizes.L.reworkFailed,0);
+    s.eq('M rejected after rework',L.sizes.M.rejectedAfterRework,1);
+    s.eq('M rejectedTotal = 2 + 1',L.sizes.M.rejectedTotal,3);
+    s.eq('totals reworkFailed',L.totals.reworkFailed,1);s.eq('totals rejectedTotal',L.totals.rejectedTotal,7);
+    s.eq('totals rejected stays the input 6',L.totals.rejected,6);s.eq('still balanced',L.totals.balance,0);
+    s.eq('open rework 0 so it can close (shorts closed with reasons)',L.canCloseFinal,true);
+    s.eq('status closed',f('pjcJobStatus',JOBRF,'2026-12-20'),'closed');
+    s.eq('failed with nothing open and a short still open is checked',f('pjcJobStatus',Object.assign({},JOBRF,{closedShort:{}}),'2026-12-20'),'checked');
+    s.eq('one piece still out: M stays in rework',f('pjcLedger',Object.assign({},JOB,{reworkPassed:{M:1},reworkFailed:{}})).sizes.M.reworkOpen,1);
+    s.eq('baseline job has reworkFailed 0 and rejectedTotal = rejected',J([f('pjcLedger',JOB).totals.reworkFailed,f('pjcLedger',JOB).totals.rejectedTotal]),J([0,6]));
+    const refuse=(label,job)=>{const r=f('pjcLedger',job);s.ok('refused: '+label,r.ok===false&&r.errors.length>0,J(r.errors));};
+    refuse('passed + failed over rework',Object.assign({},JOB,{reworkPassed:{M:1},reworkFailed:{M:2}}));
+    refuse('failed over rework',Object.assign({},JOB,{reworkFailed:{M:3}}));
+    refuse('negative failed',Object.assign({},JOB,{reworkFailed:{M:-1}}));
+    refuse('fractional failed',Object.assign({},JOB,{reworkFailed:{M:0.5}}));
+    s.eq('passed + failed exactly equal to rework is fine',f('pjcLedger',Object.assign({},JOB,{reworkPassed:{M:1},reworkFailed:{M:1}})).ok,true);
+    const r=f('pjcReworkReturnClaims',RET,TERMS,COSTS);
+    s.eq('1 failed piece raises one claim',r.claims.length,1);
+    s.eq('of 1 piece',r.claims[0].qty,1);s.eq('1 x 300',r.claims[0].amount,300);
+    s.eq('reason text',r.claims[0].reason,'Failed after rework');s.eq('kind reject',r.claims[0].kind,'reject');
+    s.eq('by size',J(r.claims[0].sizes),J({M:1}));
+    s.eq('1 photo for 1 piece: no needsPhotos',r.claims[0].needsPhotos,false);
+    s.eq('no photo: needsPhotos',f('pjcReworkReturnClaims',[{size:'M',qty:2,result:'failed'}],TERMS,COSTS).claims[0].needsPhotos,true);
+    s.eq('fault us: no claim',f('pjcReworkReturnClaims',[{size:'M',qty:1,result:'failed',fault:'us'}],TERMS,COSTS).claims.length,0);
+    s.eq('fault garment: no claim',f('pjcReworkReturnClaims',[{size:'M',qty:1,result:'failed',fault:'garment'}],TERMS,COSTS).claims.length,0);
+    s.eq('explicit printer fault: claim',f('pjcReworkReturnClaims',[{size:'M',qty:1,result:'failed',fault:'printer'}],TERMS,COSTS).claims.length,1);
+    s.eq('passed only: no claim',f('pjcReworkReturnClaims',[{size:'M',qty:2,result:'passed'}],TERMS,COSTS).claims.length,0);
+    s.eq('two failed lines group into one claim',J((x=>[x.claims.length,x.claims[0].qty,x.claims[0].amount])(f('pjcReworkReturnClaims',[{size:'M',qty:1,result:'failed',photos:1},{size:'L',qty:2,result:'failed',photos:2}],TERMS,COSTS))),J([1,3,900]));
+    const np=f('pjcReworkReturnClaims',RET,TERMS,null);
+    s.ok('non-owner: qty seen, amount pending',np.claims[0].qty===1&&np.claims[0].amount===null&&np.claims[0].amountPending===true);
+    s.ok('other basis than garment cost: pending',f('pjcReworkReturnClaims',RET,{rejectBasis:'rate'},COSTS).claims[0].amountPending===true);
+    s.eq('same reason merges with another reject check',f('pjcClaimsFromCheck',{lines:[{size:'M',qty:1,result:'rejected',fault:'printer',reason:'Failed after rework',photos:1}]},TERMS,COSTS).claims[0].qty,1);
+    const bad=f('pjcReworkReturnClaims',[{size:'M',qty:0,result:'failed'},{size:'M',qty:1,result:'maybe'},{size:'M',qty:1,result:'failed',fault:'nobody'}],TERMS,COSTS);
+    s.ok('bad lines are reported, no claims',bad.errors.length===3&&bad.claims.length===0,J(bad.errors));
+    s.ok('not an array',f('pjcReworkReturnClaims',null,TERMS,COSTS).errors.length===1);
+    const bl=f('pjcBill',JOBRF,SNAP,r.claims.map(c=>Object.assign({id:'rf',amount:c.amount,status:'accepted'},{reason:c.reason,qty:c.qty})),0);
+    s.eq('billable: (106 good + 3 reworkPassed) x 40, failed piece earns nothing, less accepted 300',bl.netNow,4360-300);
+    s.eq('gross excludes the failed piece',bl.gross,4360);
+    s.ok('failed piece shown at 0, not pending',bl.lines.some(l=>l.kind==='rework_failed'&&l.qty===1&&l.amount===0&&l.pending===false));
+    s.ok('no rework_open blocker once everything is answered',!bl.blockers.some(x=>x.code==='rework_open'),J(bl.blockers));
+    s.eq('no blockers at all',bl.blockers.length,0);
+    const still=f('pjcBill',Object.assign({},JOBRF,{reworkPassed:{M:0,L:2}}),SNAP,[],0);
+    s.ok('one piece still out: rework_open for 1',still.blockers.some(x=>x.code==='rework_open'&&/^1 piece /.test(x.message)),J(still.blockers));
+    s.eq('baseline bill has no rework_failed line',f('pjcBill',JOB,SNAP,[],0).lines.some(l=>l.kind==='rework_failed'),false);
+  }
+
   s.section('6. pjcMissingClaim and 7. pjcClaimWindowOpen');
   {
     const L=f('pjcLedger',JOB),L0=f('pjcLedger',{sent:{S:5},back:{S:5},good:{S:5}});
@@ -303,6 +364,10 @@ module.exports=async function(){
       ['disputed claims netted','disputed claims are shown but not netted',"const counts=PJC_NETTED.indexOf(c.status)>=0;","const counts=true;"],
       ['negative net not flagged','a negative net is owed by the printer',"owedByPrinter:netNow!==null&&netNow<0","owedByPrinter:false"],
       ['missing rate priced as 0','no rate blocks the bill',"if(rate===null)blockers.push","if(false)blockers.push"],
+      ['failed rework still counted as open','a failed rework piece is answered, not open',"const reworkOpen=rework-rp-rf;","const reworkOpen=rework-rp;"],
+      ['failed rework left out of the rejected total','failed rework counts inside the rejected total',"rejectedTotal:rejected+rf","rejectedTotal:rejected","tot.rejectedTotal+=rejected+rf;","tot.rejectedTotal+=rejected;"],
+      ['passed plus failed over rework allowed','passed plus failed over rework is refused',"if(rp+rf>rework)errors.push","if(false)errors.push"],
+      ['fault override ignored','a fault override raises no claim',"if(l.result==='passed'||fault!=='printer')return;","if(l.result==='passed')return;"],
       ['duplicate codes not flagged','duplicate article codes are flagged',"if(dup[c])add('article.dup'","if(false)add('article.dup'"]
     ];
     for(const r of REVERTS){

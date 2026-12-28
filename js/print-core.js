@@ -81,11 +81,12 @@ function pjcExpected(rate,pieces,minJob){
 
 /* ── 3. The size ledger ─────────────────────────────────────────────────── */
 const _PJC_FIELDS=['sent','back','good','rework','rejected'];
+const _PJC_REWORK=['reworkPassed','reworkFailed'];   // both are subsets of rework, disjoint: passed + failed <= rework
 function pjcLedger(job){
   const errors=[];
   if(!_pjcObj(job))return{ok:false,errors:['No job to read.']};
   const maps={};
-  _PJC_FIELDS.concat(['reworkPassed']).forEach(function(f){
+  _PJC_FIELDS.concat(_PJC_REWORK).forEach(function(f){
     const m=job[f];
     if(m===undefined||m===null){maps[f]={};return;}
     if(!_pjcObj(m)){errors.push(f+' must be a count per size.');maps[f]={};return;}
@@ -97,32 +98,33 @@ function pjcLedger(job){
   });
   if(errors.length)return{ok:false,errors:errors};
   const seen={};
-  _PJC_FIELDS.concat(['reworkPassed']).forEach(function(f){Object.keys(maps[f]).forEach(function(s){seen[s]=1;});});
+  _PJC_FIELDS.concat(_PJC_REWORK).forEach(function(f){Object.keys(maps[f]).forEach(function(s){seen[s]=1;});});
   const sizes=Object.keys(seen);
   const closedShort=_pjcObj(job.closedShort)?job.closedShort:{};
   const rows={};
-  const tot={sent:0,back:0,good:0,rework:0,rejected:0,missing:0,balance:0,reworkPassed:0,reworkOpen:0};
+  const tot={sent:0,back:0,good:0,rework:0,rejected:0,missing:0,balance:0,reworkPassed:0,reworkFailed:0,reworkOpen:0,rejectedTotal:0,rejectedAfterRework:0};
   sizes.forEach(function(s){
     const g=function(f){return maps[f][s]||0;};
-    const sent=g('sent'),back=g('back'),good=g('good'),rework=g('rework'),rejected=g('rejected'),rp=g('reworkPassed');
+    const sent=g('sent'),back=g('back'),good=g('good'),rework=g('rework'),rejected=g('rejected'),rp=g('reworkPassed'),rf=g('reworkFailed');
     const checked=good+rework+rejected;
     if(back>sent)errors.push(s+': '+back+' back is more than the '+sent+' sent.');
     if(checked>back)errors.push(s+': '+checked+' checked is more than the '+back+' back.');
     if(rp>rework)errors.push(s+': '+rp+' rework passed is more than the '+rework+' sent for rework.');
+    if(rp+rf>rework)errors.push(s+': '+rp+' passed + '+rf+' failed is more than the '+rework+' sent for rework.');
     const missing=Math.max(sent-back,0);
     const balance=sent-(good+rework+rejected+missing);
     const reason=closedShort[s];
     const shortClosed=typeof reason==='string'&&reason.trim().length>0;
-    const reworkOpen=rework-rp;
+    const reworkOpen=rework-rp-rf;   // failed pieces are answered: rejected, never re-sent
     let state;
     if(balance>0)state='unchecked';
     else if(reworkOpen>0)state='rework';
     else if(missing>0&&!shortClosed)state='missing';
     else state='closed';
     rows[s]={sent:sent,back:back,good:good,rework:rework,rejected:rejected,missing:missing,balance:balance,
-      reworkPassed:rp,reworkOpen:reworkOpen,closedShort:missing>0&&shortClosed,state:state};
+      reworkPassed:rp,reworkFailed:rf,reworkOpen:reworkOpen,rejectedAfterRework:rf,rejectedTotal:rejected+rf,closedShort:missing>0&&shortClosed,state:state};
     tot.sent+=sent;tot.back+=back;tot.good+=good;tot.rework+=rework;tot.rejected+=rejected;tot.missing+=missing;
-    tot.balance+=balance;tot.reworkPassed+=rp;tot.reworkOpen+=reworkOpen;
+    tot.balance+=balance;tot.reworkPassed+=rp;tot.reworkFailed+=rf;tot.reworkOpen+=reworkOpen;tot.rejectedAfterRework+=rf;tot.rejectedTotal+=rejected+rf;
   });
   if(errors.length)return{ok:false,errors:errors};
   return{ok:true,errors:[],sizes:rows,totals:tot,
@@ -172,6 +174,29 @@ function pjcClaimsFromCheck(check,terms,costs){
   return{claims:claims,errors:errors};
 }
 
+// Rework is allowed once and is free. A piece that fails its rework is a printer reject (the printer already had a free
+// second chance), is never re-sent, and is claimed at garment cost like any printer reject. returnLines:
+// [{size,qty,result:'passed'|'failed',fault?:'printer'|'us'|'garment',photos?}]. fault defaults to 'printer'; 'us' or 'garment'
+// (e.g. we tore the garment in rework) raises no claim. Same reason text on every line, so they group into one claim.
+const PJC_REWORK_FAIL_REASON='Failed after rework';
+function pjcReworkReturnClaims(returnLines,terms,costs){
+  if(!Array.isArray(returnLines))return{claims:[],errors:['There are no returned lines.']};
+  const errors=[],lines=[];
+  returnLines.forEach(function(l,i){
+    const at='line '+(i+1);
+    if(!_pjcObj(l)){errors.push(at+': not a line.');return;}
+    if(!_pjcInt(l.qty)||l.qty<=0){errors.push(at+': pieces must be a whole number above 0.');return;}
+    if(l.result!=='passed'&&l.result!=='failed'){errors.push(at+': result must be passed or failed.');return;}
+    const fault=l.fault===undefined||l.fault===null?'printer':l.fault;
+    if(['printer','us','garment'].indexOf(fault)<0){errors.push(at+': fault must be printer, us or garment.');return;}
+    if(l.result==='passed'||fault!=='printer')return;
+    lines.push({size:l.size,qty:l.qty,result:'rejected',fault:'printer',reason:PJC_REWORK_FAIL_REASON,photos:l.photos});
+  });
+  if(errors.length)return{claims:[],errors:errors};
+  if(!lines.length)return{claims:[],errors:[]};
+  return pjcClaimsFromCheck({lines:lines},terms,costs);
+}
+
 /* ── 6. Missing pieces: a claim only once the grace has passed ──────────── */
 // The grace runs from the day the short receipt was booked; the last day pieces may still arrive is graceEnds,
 // and the claim is ready the day after.
@@ -219,6 +244,7 @@ function pjcBill(job,snapshot,claims,withhold){
     {kind:'good',label:'Good first pass',qty:t.good,rate:rate,amount:money(t.good),pending:false},
     {kind:'rework',label:'Rework passed',qty:t.reworkPassed,rate:rate,amount:money(t.reworkPassed),pending:false}
   ];
+  if(t.reworkFailed>0)lines.push({kind:'rework_failed',label:'Failed after rework (not billed)',qty:t.reworkFailed,rate:rate,amount:0,pending:false});
   if(t.reworkOpen>0)lines.push({kind:'rework_pending',label:'Rework, not yet passed',qty:t.reworkOpen,rate:rate,amount:money(t.reworkOpen),pending:true});
   const live=cl.filter(function(c){return PJC_VOID.indexOf(c.status)<0;});
   let netted=0,all=0,pendingAmt=false;
