@@ -1,7 +1,7 @@
 ---
 owner: Afnan (and his Claude sessions)
 updated: 2026-12-28
-now: New PO second version (being released); Cutting with vendor gate passes, and PO Registry as a tracking hub (on branches, not live)
+now: New PO second version (released 28 Dec); Cutting with vendor gate passes, and PO Registry as a tracking hub (on branches, not live)
 next: Vendors and Stitching, then QC, garment dye and the warehouse
 blocked: Afnan's yes for the joined release; a few answers listed under Open
 ---
@@ -13,7 +13,7 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 ## Now
 - **Product Library (Built, live).** One-screen product page, one small group of details at a time, plus a way to fill one detail for many products in a row.
 - **Suggested POs and New PO, first version (Built, live).**
-- **New PO, second version (Built on a branch; Afnan said to make it live, 28 Dec).** Suggestions and New PO on one screen, quantities that follow the cutting ratio, any product accepted, missing details saved to the library.
+- **New PO, second version (Built, live; released 28 Dec on Afnan's yes).** Suggestions and New PO on one screen, quantities that follow the cutting ratio, any product accepted, missing details saved to the library.
 - **Cutting and vendor gate passes (Built on a branch, not live).** Part of one joined release with New PO and PO Registry. Being corrected after a test with 50 sample POs.
 - **PO Registry as a tracking hub (Built on a branch, being redesigned, not live).** Draft pull request 239. The new design has three full-width screens: what is stuck, one place, one PO.
 - **New stock sync (Built, runs beside the old one).** No team screen uses it yet. It is being compared with the shop until 2 January.
@@ -65,7 +65,7 @@ None at the moment.
 - Who enters stitching's counts.
 
 ## Claims (28 Dec 2026)
-- `index.html` and `sw.js`: New PO second version, branch `claude/project-thread-gv9usw`. Being released now.
+- `index.html` and `sw.js`: New PO second version, branch `claude/project-thread-gv9usw`. Released 28 Dec; this claim is finished.
 - `index.html` and `sw.js`: joined release of Cutting, vendor gate passes and PO Registry, branches `claude/project-thread-tx6ecx` and `claude/project-thread-bx5iv3`. Planned, not yet merged.
 - Also changed on the joined branch, and on `claude/kit-foundations-k7q2` too: `js/auth.js`, `js/fabric.js`, `js/ph-mod-classic.js`, `js/pos.js`.
 - No claim on `netlify.toml`, `CLAUDE.md`, `.github/workflows/*`, `firestore.rules` or `package.json`.
@@ -77,6 +77,7 @@ Answers to Ammar's asks:
 - **Note which bundles went out and came back:** Open. Afnan wants the counting worked out better before anything is built (28 Dec). Already Decided is a gate pass per vendor job with the quantity per size, and it is already built on the joined branch. Proposed: count on that pass instead of a second note.
 
 For Ammar:
+- 28 Dec: the New PO release changed `index.html` and `sw.js` (now v547) while your plan claims them for the new-look screen, because Afnan asked for New PO to go live. Please merge `main` before editing them.
 - The first screen planned for the 48-hour release is the Production Ops overview. Afnan has taken Overview out of Production Ops (28 Dec). Could you choose another screen?
 - Your plan still says a product must be approved before a PO can use it. That was replaced on 27 Dec (see Decided). It also answers part of your open question about approval.
 - Old POs are Decided as left alone. How they count as "on order" is worth settling with that in mind.
