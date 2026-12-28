@@ -14,6 +14,7 @@
 const fs=require('fs');
 const path=require('path');
 const {loadApp,suite,ROOT}=require('./harness');
+const {moreOnly}=require('./prs-app');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=v=>JSON.stringify(v);
 const at=(a,p)=>a.db.get(p)||{};
@@ -128,8 +129,8 @@ module.exports=async function(){
 
   s.section('the Release button is offered only on a legacy reserved PO');
   {
-    const a=mkApp({});
-    const html=(po)=>{a.run('allPOs=['+J(po)+'];viewingPO='+J(po.fbKey)+';document.getElementById("main-content")&&0;');try{a.run('renderDetailPage()');}catch(e){}return a.el('main-content').innerHTML||'';};
+    const a=moreOnly(mkApp({}));
+    const html=(po)=>{a.run('allPOs=['+J(po)+'];viewingPO='+J(po.fbKey)+';document.getElementById("main-content")&&0;');a.run('renderDetailPage()');return a.el('main-content').innerHTML||'';};
     const hl=html(LEGACY(10)),hn=html(NEWPO(11));
     s.ok('legacy reserved: banner and Release button',/Release to production/.test(hl)&&/releaseToProduction\('PO-010'\)/.test(hl),hl.slice(0,200));
     s.ok('new PO: no Release button and no reserve banner',!/Release to production/.test(hn)&&!/releaseToProduction/.test(hn)&&!/Reserve order/.test(hn));

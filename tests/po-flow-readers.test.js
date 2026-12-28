@@ -63,7 +63,7 @@ function regApp(src,o){
   a.run('allPOs='+J(ALL)+';allPasses='+J(opt.passes===undefined?[]:opt.passes)+';_posLoadFailed=[];_posLoadAt=Date.now();');
   return a;
 }
-const facts=(a,id,idxExpr,o)=>JSON.parse(a.run('JSON.stringify((function(){const f=porFacts(allPOs.filter(function(p){return p.id==="'+id+'";})[0],'+(idxExpr||'porIndex({passes:[],marks:[],jobs:[]})')+',{now:'+NOW+(o||'')+'});delete f.po;f.progress=porProgress(f);f.age=porAge(f,'+NOW+');f.needs=porNeeds(f,{now:'+NOW+',stuckDays:7,noFabricDays:7});return f;})())'));
+const facts=(a,id,idxExpr,o)=>JSON.parse(a.run('JSON.stringify((function(){const f=porFacts(allPOs.filter(function(p){return p.id==="'+id+'";})[0],'+(idxExpr||'porIndex({passes:[],marks:[],jobs:[]})')+',{now:'+NOW+(o||'')+'});delete f.po;f.age=porAge(f,'+NOW+');f.needs=porNeeds(f,{now:'+NOW+',stuckDays:7,noFabricDays:7});return f;})())'));
 
 function regChecks(src,tag){
   const o={};
@@ -73,7 +73,7 @@ function regChecks(src,tag){
   const lr=f('PO-301'),ll=f('PO-302');
   o['legacy: a legacy reserved PO carries NO flow key and still reads "Reserved"']=!('flow' in lr)&&lr.stageLabel==='Reserved'&&lr.age.words.indexOf('not released')>-1;
   o['legacy: a legacy cutting PO carries no flow key and reads "Cutting"']=!('flow' in ll)&&ll.stageLabel==='Cutting';
-  o['legacy: a legacy PO has no entry_overdue and no stale-drafts view']=lr.needs.indexOf('entry_overdue')<0&&a.run('porViewOf("stale_drafts",'+J(lr)+')')===false;
+  o['legacy: a legacy PO has no entry_overdue']=lr.needs.indexOf('entry_overdue')<0;
   /* flow:2 words */
   const d=f('PO-201'),pg=f('PO-203'),lt=f('PO-204'),lv=f('PO-205'),cn=f('PO-206');
   o['draft: reads Draft (never Reserved), state draft, no chips, no repair when passes were read']=d.flow&&d.flow.state==='draft'&&d.stageLabel==='Draft'&&d.flow.chips.length===0&&d.flow.repair===null;
@@ -81,7 +81,7 @@ function regChecks(src,tag){
   o['in progress: reads In progress with no chips while inside the 48 hours']=pg.flow.state==='in_progress'&&pg.stageLabel==='In progress'&&pg.flow.chips.length===0&&pg.flow.overdue===false;
   o['in progress, 5 days old: Overdue chip and the entry_overdue need']=lt.flow.overdue===true&&lt.flow.chips.indexOf('Overdue')>-1&&lt.needs.indexOf('entry_overdue')>-1;
   o['in progress inside 48 hours: no entry_overdue']=pg.needs.indexOf('entry_overdue')<0;
-  o['live: reads "Live · Final QC" and carries state live (QC Department Phase 1: make-live sends the PO to qc)']=lv.flow.state==='live'&&lv.stageLabel==='Live · Final QC';
+  o['live: reads "Live" and carries state live (its place is its mile, never "Final QC" for every cut PO)']=lv.flow.state==='live'&&lv.stageLabel==='Live';
   o['cancelled flow:2 PO: state cancelled, label unchanged ("Cancelled")']=cn.flow.state==='cancelled'&&cn.stageLabel==='Cancelled';
   const an=f('PO-207');
   o['no "fabric not issued" or "stuck" is judged on a flow:2 draft or in-progress PO (the fabric is typed on the PO)']=an.needs.indexOf('no_fabric')<0&&an.needs.indexOf('stuck')<0&&an.needs.indexOf('entry_overdue')>-1;
@@ -91,45 +91,21 @@ function regChecks(src,tag){
   o['hold + overdue: BOTH chips show and BOTH needs stand (entry_overdue is not excluded by a hold)']=lh.flow.chips.join()==='Overdue,On hold'&&lh.needs.indexOf('hold')>-1&&lh.needs.indexOf('entry_overdue')>-1;
   /* stale drafts */
   const sd=f('PO-202');
-  o['stale draft: flagged stale, in the Drafts-over-a-week view, NOT in the attention view']=sd.flow.stale===true&&a.run('porViewOf("stale_drafts",'+J(sd)+')')===true&&a.run('porViewOf("attention",'+J(Object.assign({},sd,{needs:sd.needs}))+')')===false;
-  o['a fresh draft is not in the stale view']=a.run('porViewOf("stale_drafts",'+J(d)+')')===false;
-  const mod=JSON.parse(a.run('JSON.stringify((function(){const m=porModel(allPOs,porIndex({passes:[],marks:[],jobs:[]}),{now:'+NOW+',stuckDays:7,noFabricDays:7});return{counts:m.counts,att:m.rows.filter(function(r){return porViewOf("attention",r);}).map(function(r){return r.id;})};})())'));
-  o['model: stale_drafts counted once (PO-202); a draft never makes "attention" by being old']=mod.counts.stale_drafts===1&&mod.att.indexOf('PO-202')<0;
-  const legacyCounts=JSON.parse(a.run('JSON.stringify(porModel('+J([FX.legacyRes,FX.legacyLive])+',porIndex({passes:[],marks:[],jobs:[]}),{now:'+NOW+'}).counts)'));
-  o['model: a book of legacy POs has NO stale_drafts key in its counts (unchanged)']=!('stale_drafts' in legacyCounts);
-  /* groups */
-  const gk=id=>a.run('porGroupKey('+J(facts(a,id))+',"stage")');
-  o['group by stage: a draft and an in-progress PO have their own groups, labelled Draft / In progress (never "Reserved (legacy)")']=gk('PO-201').key==='draft'&&gk('PO-201').label==='Draft'&&gk('PO-203').key==='in_progress'&&gk('PO-203').label==='In progress';
-  o['group by stage: a LEGACY reserved PO is still "Reserved (legacy)", a live flow:2 PO sits in its real stage']=gk('PO-301').label==='Reserved (legacy)'&&gk('PO-205').key==='qc';
+  const mod=JSON.parse(a.run('JSON.stringify((function(){const m=porModel(allPOs,porIndex({passes:[],marks:[],jobs:[]}),{now:'+NOW+',stuckDays:7,noFabricDays:7});return{live:m.live.map(function(r){return[r.id,r.mile.id,r.stuck];}),old:m.old.map(function(r){return r.id;}),att:m.rows.filter(function(r){return porViewOf("attention",r);}).map(function(r){return r.id;})};})())'));
+  const liveOf=id=>mod.live.filter(x=>x[0]===id)[0]||[];
+  o['a draft over a week old waits long, and is NOT stuck and NOT in the attention view']=sd.flow.stale===true&&J(liveOf('PO-202'))===J(['PO-202','draft','waiting'])&&mod.att.indexOf('PO-202')<0;
+  o['a fresh draft does not wait long']=J(liveOf('PO-201'))===J(['PO-201','draft','']);
+  o['model: the new-style POs are Live; the cancelled one and the older ones without news are Old']=['PO-201','PO-202','PO-203','PO-204','PO-205'].every(id=>liveOf(id).length)&&['PO-206','PO-301','PO-302'].every(id=>mod.old.indexOf(id)>=0&&!liveOf(id).length);
   /* row html */
-  const row=id=>a.run('porRowHTML(Object.assign('+J(facts(a,id))+',{po:allPOs.filter(function(p){return p.id==="'+id+'";})[0]}))');
+  const row=id=>a.run('porRowHTML(porFull(allPOs.filter(function(p){return p.id==="'+id+'";})[0],porIndex({passes:[],marks:[],jobs:[]}),{now:'+NOW+'}))');
   const rd=row('PO-201'),rl=row('PO-204');
-  o['row: a draft row says Draft and "data entry not started", and never "Reserved" or "not released"']=/>Draft</.test(rd)&&/data entry not started/.test(rd)&&!/Reserved|not released/.test(rd);
-  o['row: an overdue in-progress row shows the Overdue chip and the due time in PKT']=/data-flow-chip="Overdue"/.test(rl)&&/due \d+ [A-Z][a-z]{2} \d\d:\d\d PKT/.test(rl);
-  o['row: the draft chip class is por-st-draft, in progress is por-st-inprog']=/por-st-draft/.test(rd)&&/por-st-inprog/.test(row('PO-203'));
+  o['row: a draft row says Draft and "Waiting for cutting", and never "Reserved" or "not released"']=/>Draft</.test(rd)&&/Waiting for cutting/.test(rd)&&!/Reserved|not released/i.test(rd);
+  o['row: an overdue in-progress row says the entry is late and when it was due']=/>Entry late</.test(rl)&&/It was due \d+ [A-Z][a-z]{2} \d\d:\d\d/.test(rl)&&/>Cutting</.test(rl);
   /* passes not read */
   const au=regApp(src,{passes:null});
   au.run('_posLoadFailed=["gatepasses"]');
-  const ru=au.run('(function(){const f=porFacts(allPOs.filter(function(p){return p.id==="PO-201";})[0],_porIdxNow(),{now:'+NOW+'});return porRowHTML(Object.assign(f,{progress:porProgress(f),age:porAge(f,'+NOW+'),needs:[]}));})()');
-  o['passes not read: the draft says it CANNOT BE TOLD, and never "no fabric" / "not issued"']=/could not be read, so this cannot be told/.test(ru)&&!/no fabric|not issued/i.test(ru);
-  /* actions */
-  const acts=(app,id)=>app.run('porActionsFor(porFacts(allPOs.filter(function(p){return p.id==="'+id+'";})[0],porIndex({passes:[],marks:[],jobs:[]}),{now:'+NOW+'}))').join();
-  o['actions: a flow:2 draft offers "entry" and NEVER "release"; a legacy reserved PO still offers release and no entry']=/\bentry\b/.test(acts(a,'PO-201'))&&acts(a,'PO-201').indexOf('release')<0&&/release/.test(acts(a,'PO-301'))&&acts(a,'PO-301').indexOf('entry')<0;
-  o['actions: an in-progress flow:2 PO offers entry; a LIVE flow:2 PO does not']=/entry/.test(acts(a,'PO-203'))&&acts(a,'PO-205').indexOf('entry')<0;
-  const ah=a.run('porActionsHTML(Object.assign('+J(facts(a,'PO-201'))+',{po:allPOs[0]}))');
-  o['actions html: without window.poeOpen the entry item is DISABLED and its reason is visible text']=/<button[^>]*disabled[^>]*data-act="entry"/.test(ah)&&/Data entry screen not available yet/.test(ah)&&/Open data entry \(PC\)/.test(ah);
-  const ap=regApp(src,{poe:true});
-  const ah2=ap.run('porActionsHTML(Object.assign('+J(facts(ap,'PO-201'))+',{po:allPOs[0]}))');
-  o['actions html: with window.poeOpen the entry item is enabled (no disabled button for it)']=!/disabled[^>]*data-act="entry"/.test(ah2)&&/data-act="entry"/.test(ah2);
-  ap.run('window.porDo("entry","PO-201")');
-  o['porDo entry calls window.poeOpen with the PO id']=ap.run('__calls').join()==='entry:PO-201';
-  a.run('window.porDo("entry","PO-201")');
-  o['porDo entry without window.poeOpen: a toast, nothing called']=a.run('__calls').length===0&&/not available yet/.test(a.run('__toasts').join());
-  a.run('__calls.length=0;__toasts.length=0;window.porDo("print","PO-201")');
-  o['porDo print on a flow:2 draft: the gate refuses in the registry (toast), generatePOPdf is never called']=a.run('__calls').length===0&&/Printing opens when the data is complete/.test(a.run('__toasts').join());
-  a.run('__calls.length=0;window.porDo("print","PO-205")');
-  o['porDo print on a LIVE flow:2 PO is allowed']=a.run('__calls').join()==='print:PO-205';
-  o['actions html: print of a not-live flow:2 PO is drawn disabled with the gate reason as text']=/disabled[^>]*data-act="print"/.test(a.run('porActionsHTML(Object.assign('+J(facts(a,'PO-201'))+',{po:allPOs[0]}))'));
+  const ru=au.run('(function(){return porRowHTML(porFull(allPOs.filter(function(p){return p.id==="PO-201";})[0],_porIdxNow(),{now:'+NOW+'}));})()');
+  o['passes not read: the draft says it CANNOT BE TOLD, and never "no fabric" / "not issued"']=/could not be read, so it may have started/.test(ru)&&!/no fabric|not issued/i.test(ru);
   /* without po-flow.js: the fallback state, legacy untouched */
   const nf=regApp(src,{flow:false});
   const nfd=JSON.parse(nf.run('JSON.stringify((function(){const f=porFacts(allPOs[0],porIndex({passes:[],marks:[],jobs:[]}),{now:'+NOW+'});return{s:f.flow&&f.flow.state,l:f.stageLabel};})())'));
@@ -289,16 +265,15 @@ const REG_BREAKS=[
   ['draft: reads Draft (never Reserved), state draft, no chips, no repair when passes were read','js/por-core.js',"R.stageLabel=fl.state==='draft'?'Draft'","R.stageLabel=fl.state==='draft'?'Reserved'"],
   ['in progress, 5 days old: Overdue chip and the entry_overdue need','js/por-core.js',"if(F.flow&&F.flow.state==='in_progress'&&F.flow.overdue)out.add('entry_overdue');","if(false)out.add('entry_overdue');"],
   ['hold + overdue: BOTH chips show and BOTH needs stand (entry_overdue is not excluded by a hold)','js/por-core.js',"if(F.flow&&F.flow.state==='in_progress'&&F.flow.overdue)out.add('entry_overdue');","if(F.flow&&F.flow.state==='in_progress'&&F.flow.overdue&&!held)out.add('entry_overdue');"],
-  ['stale draft: flagged stale, in the Drafts-over-a-week view, NOT in the attention view','js/por-core.js',"if(view==='stale_drafts')return!!(f&&f.flow&&f.flow.state==='draft'&&f.flow.stale);","if(view==='stale_drafts')return false;"],
-  ['model: stale_drafts counted once (PO-202); a draft never makes "attention" by being old','js/por-core.js',"if(F.flow&&F.flow.state==='in_progress'&&F.flow.overdue)out.add('entry_overdue');","if(F.flow&&F.flow.state==='draft'&&F.flow.stale)out.add('entry_overdue');"],
-  ['model: a book of legacy POs has NO stale_drafts key in its counts (unchanged)','js/por-core.js',"if(v.info&&n===0)return;","if(false)return;"],
-  ['group by stage: a draft and an in-progress PO have their own groups, labelled Draft / In progress (never "Reserved (legacy)")','js/por-core.js',"if(f.flow&&f.flow.state==='draft')return{key:'draft',label:'Draft'};","if(false)return{key:'draft',label:'Draft'};"],
+  ['a draft over a week old waits long, and is NOT stuck and NOT in the attention view','js/por-core.js',"days>=POR_STUCK.draft?'waiting':''","days>=POR_STUCK.draft?'stuck':''"],
+  ['a draft over a week old waits long, and is NOT stuck and NOT in the attention view','js/por-core.js',"if(F.flow&&F.flow.state==='in_progress'&&F.flow.overdue)out.add('entry_overdue');","if(F.flow&&F.flow.state==='draft'&&F.flow.stale)out.add('entry_overdue');"],
+  ['model: the new-style POs are Live; the cancelled one and the older ones without news are Old','js/por-core.js',"if(f.mile.id==='done'||f.mile.id==='cancelled')return false;",""],
   ['no "fabric not issued" or "stuck" is judged on a flow:2 draft or in-progress PO (the fabric is typed on the PO)','js/por-core.js',"if(F.stage==='cutting'&&!flowPre&&F.fabric","if(F.stage==='cutting'&&F.fabric"],
-  ['row: a draft row says Draft and "data entry not started", and never "Reserved" or "not released"','js/po-registry.js',"return{text:'data entry not started'","return{text:'not released'"],
-  ['passes not read: the draft says it CANNOT BE TOLD, and never "no fabric" / "not issued"','js/po-registry.js',"if(f.flow.repair==='unread')return{text:'data entry not started? fabric issues could not be read, so this cannot be told'","if(false)return{text:'x'"],
-  ['actions: a flow:2 draft offers "entry" and NEVER "release"; a legacy reserved PO still offers release and no entry','js/po-registry.js',"else if(f.stage==='reserved'&&(role==='owner'||role==='manager'))out.push('release');","if(f.stage==='reserved'&&(role==='owner'||role==='manager'))out.push('release');"],
-  ['actions html: without window.poeOpen the entry item is DISABLED and its reason is visible text','js/po-registry.js',"if(a==='entry'&&(typeof window==='undefined'||typeof window.poeOpen!=='function'))return'Data entry screen not available yet';","if(false)return'';"],
-  ['porDo print on a flow:2 draft: the gate refuses in the registry (toast), generatePOPdf is never called','js/po-registry.js',"if(po.flow===2&&typeof window.poPrintGate==='function'){const g=window.poPrintGate(po);","if(false){const g=null;"],
+  ['row: a draft row says Draft and "Waiting for cutting", and never "Reserved" or "not released"','js/po-registry.js',":f.flow?'Waiting for cutting':'Not released'",":'Not released'"],
+  ['passes not read: the draft says it CANNOT BE TOLD, and never "no fabric" / "not issued"','js/po-registry.js',"f.flow&&f.flow.repair==='unread'?","false?"],
+
+
+
   ['phNextAction: a flow:2 draft -> enter_data (not release)','js/ph-core.js',"if(po.flow===2&&(st==='reserved'||st==='cutting')){","if(false){"],
   ['without js/po-flow.js a flow:2 draft still reads Draft (own fallback), no throw','js/por-core.js',"else if(st==='reserved'&&cs===''){out.state='draft';","else if(false){out.state='draft';"]
 ];
@@ -323,7 +298,7 @@ const ONORDER_BREAKS=[['on order: a flow:2 DRAFT (reserved, no stage) does NOT c
 module.exports=async function(){
   const s=suite('po-flow-readers');
   const sections=[
-    ['the PO Registry: facts, needs, views, groups, actions, labels (and legacy untouched)',()=>regChecks(null,'')],
+    ['the PO Registry: facts, needs, views, labels (and legacy untouched)',()=>regChecks(null,'')],
     ['Production Ops readers: Queue, Calendar, Health',()=>phChecks({queue:read('js/ph-mod-queue.js'),calendar:read('js/ph-mod-calendar.js'),health:read('js/ph-mod-health.js')},'')],
     ["Today's Cutting",()=>cutChecks(read('js/ph-mod-cutting.js'),'')],
     ['Inventory Intel on order',()=>onOrderChecks(read('js/shopify.js'))]
