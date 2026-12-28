@@ -68,3 +68,6 @@ Owner (via Afnan): the Returns scan was slow ("after one scan it waits"), should
 - Refused: minus or part parcels, text, a future day (`_fulfillEntryProblem`).
 - Returns left empty print "not recorded" (PDF, WhatsApp, log, Excel), not 0 (`returnsRecorded`).
 - Returns scan: changing quantity or condition no longer redraws the card, so the next Receive press lands.
+
+## New look (kit, per-user flag, read-only)
+`js/fulfillment.js` (block "NEW LOOK" at the end) mounts kit screens `CourierReports` (Analytics, Record Day view, Log; `ui-kit/src/screens/CourierReports.tsx`) and `Postex` (Overview, Return rate; `Postex.tsx`) through `kitMount`. Logic is in `ui-kit/src/logic/courier.js`. The kit never saves: Record Day is a view with an "Edit this day" hand-off to today's form (`_fulfillKitHand`, with a Back link); the extra Analytics charts, Settings, and the PostEx Pipeline, COD and CPR tabs stay today's (no mockup). `_fulfillReadErr` makes a refused read an error with Retry, not "no days". Flag off: today's HTML, byte for byte (`tests/kit-courier.test.js`). Return-rate colours use `RateChip` (High >= 15, Watch >= 8), a metric scale separate from status colours. Tests: `dev/emulator/courier-screen.js`, `postex-screen.js`.
