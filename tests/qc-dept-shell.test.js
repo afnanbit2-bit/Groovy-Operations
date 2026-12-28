@@ -79,6 +79,7 @@ const U={
   arfat:{uid:'u3',u:'arfat',name:'Arfat',role:'manager',email:'arfat@groovy.op'},
   faizan:{uid:'u4',u:'faizan',name:'Faizan',role:'packing',email:'faizan@groovy.op'},
   haris:{uid:'u5',u:'haris',name:'Haris',role:'worker',email:'haris@groovy.op'},
+  shahmeer:{uid:'u9',u:'shahmeer',name:'Shahmeer',role:'worker',email:'shahmeer@groovy.op'},
   raees:{uid:'u6',u:'raees',name:'Raees',role:'store',email:'raees@groovy.op'}
 };
 
@@ -92,7 +93,7 @@ module.exports=async function(){
     const acc=u=>J(b.run('qcdAccess('+J(u)+')'));
     s.eq('afnan: all five tabs, receives, records disposition',b.run('JSON.stringify(qcdAccess("afnan"))'),J({tabs:['live','barcode','bstock','disposition','older'],receive:true,dispRecord:true}));
     s.ok('ammar and mustafa are the same as afnan',['ammar','mustafa'].every(u=>b.run('JSON.stringify(qcdAccess("'+u+'"))')===b.run('JSON.stringify(qcdAccess("afnan"))')));
-    s.ok('M2: faizan and haris have EQUAL rights: five tabs, receive, record disposition',['faizan','haris'].every(u=>b.run('qcdCan("receive","'+u+'")')===true&&b.run('qcdCan("disposition-record","'+u+'")')===true&&b.run('JSON.stringify(qcdAccess("'+u+'"))')===b.run('JSON.stringify(qcdAccess("afnan"))')));
+    s.ok('M2: faizan, haris and shahmeer have EQUAL rights: five tabs, receive, record disposition',['faizan','haris','shahmeer'].every(u=>b.run('qcdCan("receive","'+u+'")')===true&&b.run('qcdCan("disposition-record","'+u+'")')===true&&b.run('JSON.stringify(qcdAccess("'+u+'"))')===b.run('JSON.stringify(qcdAccess("afnan"))')));
     const none=['arfat','raees','umair','uzaib','sami','daniyal','abbas','','constructor','__proto__','toString','AFNAN '];
     s.ok('nobody else: '+none.join(', '),none.every(u=>b.run('qcdAccess('+J(u)+')')===null&&b.run('qcdCan("receive",'+J(u)+')')===false&&b.run('qcdCanSee('+J(u)+')')===false));
     s.ok('a username is matched case-insensitively and trimmed only through the session (not a role): role owner without the name is refused',
@@ -220,9 +221,7 @@ module.exports=async function(){
     s.eq('a PO not started offers Start receiving',btnText(p,'PO-368'),'Start receiving');
     s.eq('a PO receiving offers Open',btnText(p,'PO-367'),'Open');
     s.eq('a closed PO offers View',btnText(p,'PO-360'),'View');
-    s.ok('a ready PO offers Faizan Open, never Close PO (only a manager closes)',btnText(p,'PO-366')==='Open'&&p.button('Close PO').length===0);
-    {const mg=loadPage(U.afnan,{start:async id=>({ok:true,id:id,already:false})});await mg.render();await settle(()=>mg.byClass('qcd-row').length>0);
-     s.ok('a ready PO offers a manager Close PO (phase 3: it opens the close dialog)',btnText(mg,'PO-366')==='Close PO'&&mg.button('Close PO').length>=1);}
+    s.ok('a ready PO offers Close PO to Faizan (phase 3: it opens the close dialog); Open stays for receiving rows',btnText(p,'PO-366')==='Close PO'&&p.button('Close PO').length>=1);
     s.ok('the tab badge counts the open ones (6)',/Live POs6/.test(p.text(p.ctx.document.getElementById('qcd-tabs'))));
     s.ok('the PO-366 chip text is on the row, with a glyph',/✓ Within tolerance: 69 of 70/.test(p.text(p.dom.all(p.dom.body,n=>n.getAttribute('data-po')==='PO-366')[0])));
     // search through the real input
@@ -256,6 +255,11 @@ module.exports=async function(){
     await settle(()=>h.byClass('qcd-row').length>0);
     const labels=h.dom.all(h.dom.body,n=>n.tagName==='BUTTON').map(n=>n.textContent);
     s.ok('haris: seven rows and Start receiving buttons, no view-only note',h.byClass('qcd-row').length===7&&labels.some(t=>/Start receiving/.test(t))&&!/View only/.test(h.text(h.ctx.document.getElementById('qcd-host'))));
+    const sm=loadPage(U.shahmeer,{start:async()=>({ok:true})});
+    await sm.render();sm.R('qcdSetTab("live")');
+    await settle(()=>sm.byClass('qcd-row').length>0);
+    const slabels=sm.dom.all(sm.dom.body,n=>n.tagName==='BUTTON').map(n=>n.textContent);
+    s.ok('shahmeer: seven rows, Start receiving buttons and Close PO on a ready PO, no view-only note',sm.byClass('qcd-row').length===7&&slabels.some(t=>/Start receiving/.test(t))&&btnText(sm,'PO-366')==='Close PO'&&!/View only/.test(sm.text(sm.ctx.document.getElementById('qcd-host'))));
     const ap=loadPage(U.arfat,{start:async()=>({ok:true})});
     const r=await ap.R('qcdStart("PO-368")');
     s.ok('and the start function itself refuses Arfat: forbidden, writer never called',r&&r.code==='forbidden'&&ap.calls.start.length===0);

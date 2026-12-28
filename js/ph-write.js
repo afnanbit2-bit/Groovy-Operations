@@ -835,15 +835,15 @@ const PHQC_LOTS_READ_MAX=500;                    // one PO's lots, read before a
 // The transition table: [from, to, action, who]. from '' = no document yet. who: ops (isQcOps: Faizan + the managers),
 // manager (isProdOpsManager), owner (isOwner). 'closed' leaves only to 'reopened', by an owner.
 // CHANGE FROM THE PLAN (owner decision, 15 Oct 2026): 'close_short' is a manager's close in ANY phase that is not 'ready'
-// (still receiving, short, or over beyond the allowance), with a reason and an overrides row; a plain 'close' is a manager's too
-// (Ammar, 27 Dec 2026: the QC floor receives, only a manager closes) when the verdict is within tolerance. The rules print the same table above isQcFloor().
+// (still receiving, short, or over beyond the allowance), with a reason and an overrides row; a plain 'close' is the floor's
+// or a manager's when the verdict is within tolerance. The rules print the same table above isQcFloor().
 const PHQC_TRANSITIONS=Object.freeze([
   Object.freeze(['','locked','lock','ops']),Object.freeze(['','locked','adopt','manager']),
   Object.freeze(['locked','locked','lot','ops']),Object.freeze(['locked','locked','adopt','manager']),Object.freeze(['locked','locked','void','ops']),
-  Object.freeze(['locked','locked','relock','owner']),Object.freeze(['locked','closed','close','manager']),Object.freeze(['locked','closed','close_short','manager']),
+  Object.freeze(['locked','locked','relock','owner']),Object.freeze(['locked','closed','close','ops']),Object.freeze(['locked','closed','close_short','manager']),
   Object.freeze(['closed','reopened','reopen','owner']),
   Object.freeze(['reopened','reopened','lot','ops']),Object.freeze(['reopened','reopened','adopt','manager']),Object.freeze(['reopened','reopened','void','ops']),
-  Object.freeze(['reopened','reopened','relock','owner']),Object.freeze(['reopened','closed','close','manager']),Object.freeze(['reopened','closed','close_short','manager'])
+  Object.freeze(['reopened','reopened','relock','owner']),Object.freeze(['reopened','closed','close','ops']),Object.freeze(['reopened','closed','close_short','manager'])
 ]);
 // Who a step needs ('ops' | 'manager' | 'owner'), or null when the step does not exist.
 function phQcMoveWho(from,to,action){

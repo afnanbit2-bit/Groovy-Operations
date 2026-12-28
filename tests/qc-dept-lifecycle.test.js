@@ -24,7 +24,7 @@ const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js
 const T0=Date.UTC(2026,11,16,6,0,0);
 const P='PO-366';
 const PEOPLE={faizan:{u:'faizan',name:'Faizan'},afnan:{u:'afnan',name:'Afnan'},ammar:{u:'ammar',name:'Ammar'},mustafa:{u:'mustafa',name:'Mustafa'},
-  uzaib:{u:'uzaib',name:'Kashif'},arfat:{u:'arfat',name:'Arfat'},raees:{u:'raees',name:'Raees'}};
+  uzaib:{u:'uzaib',name:'Kashif'},arfat:{u:'arfat',name:'Arfat'},raees:{u:'raees',name:'Raees'},haris:{u:'haris',name:'Haris'},shahmeer:{u:'shahmeer',name:'Shahmeer'}};
 
 function makeFake(o){
   o=o||{};
@@ -181,12 +181,10 @@ async function checks(mut){
   { // close
     const m=mk({mut});seed(m);m.store['bundles/B1']={bundleId:'B1',poId:P,size:'S',units:50,qcStatus:null};m.store['bundles/B2']={bundleId:'B2',poId:P,size:'M',units:50,qcStatus:null};
     await add(m,'faizan',{S:49,M:49},0);
-    const fz1=await close(m,'faizan',1);
-    K('the QC floor (Faizan) is refused a plain close of a PO within tolerance: forbidden, nothing changes',fz1.ok===false&&fz1.code==='forbidden'&&m.store['po_qc_recon/'+P].status==='locked'&&pos(m).currentStage==='qc');
-    const c1=await close(m,'mustafa',1);
+    const c1=await close(m,'faizan',1);
     const p=pos(m),rc=m.store['po_qc_recon/'+P];
-    K('close of a flow:2 PO within the total tolerance (98 of 100) by a manager: ok, closed',c1.ok&&c1.action==='close'&&rc.status==='closed');
-    K('the close completes the PO WITHOUT bundle pass/fail: stage completed, stages.qc.done, qcReconClosedAt/By (bundles were not dispositioned)',p.currentStage==='completed'&&p.stages.qc.done===true&&p.qcReconClosedBy==='mustafa'&&p.qcReconClosedAt>0&&c1.classic&&c1.classic.written===true);
+    K('close of a flow:2 PO within the total tolerance (98 of 100) by the QC floor: ok, closed',c1.ok&&c1.action==='close'&&rc.status==='closed');
+    K('the close completes the PO WITHOUT bundle pass/fail: stage completed, stages.qc.done, qcReconClosedAt/By (bundles were not dispositioned)',p.currentStage==='completed'&&p.stages.qc.done===true&&p.qcReconClosedBy==='faizan'&&p.qcReconClosedAt>0&&c1.classic&&c1.classic.written===true);
     K('the close leaves poStatus in_production (QC Disposition and Barcode key on it)',p.poStatus==='in_production');
     K('the stored closeVerdict carries tolBasis total',rc.closeVerdict.tolBasis==='total'&&rc.closeVerdict.tolPct===2);
     K('the close wrote a qc_closed history row',hist(m).some(h=>h.type==='qc_closed')); }
@@ -200,22 +198,33 @@ async function checks(mut){
     const mc=await close(m,'mustafa',1,{reason:'one piece lost in the line',cause:'lost_in_line'});
     K('a manager closes it short with a reason and a cause: closed, completed, an overrides row, qc_closed_short history',mc.ok&&mc.action==='close_short'&&pos(m).currentStage==='completed'&&m.store['po_qc_recon/'+P].overrides.length===1&&hist(m).some(h=>h.type==='qc_closed_short'));
     const m2=mk({mut});seed(m2,{qty:30},30);await add(m2,'faizan',{S:15,M:15},0);
-    const ex=await close(m2,'mustafa',1);
-    K('under 40 units, exactly matching: a manager closes it',ex.ok&&pos(m2).currentStage==='completed'); }
+    const ex=await close(m2,'faizan',1);
+    K('under 40 units, exactly matching: the floor closes it',ex.ok&&pos(m2).currentStage==='completed'); }
+  { // Shahmeer and Haris (the QC floor) close inside the tolerance like Faizan; close short and reopen stay with a manager / owner
+    for(const w of ['shahmeer','haris']){
+      const m=mk({mut});seed(m);m.store['bundles/B1']={bundleId:'B1',poId:P,size:'S',units:50,qcStatus:null};m.store['bundles/B2']={bundleId:'B2',poId:P,size:'M',units:50,qcStatus:null};
+      await add(m,'faizan',{S:49,M:49},0);
+      const c=await close(m,w,1);
+      K(w+' (QC floor) closes a flow:2 PO within the total tolerance: ok, closed by '+w,c.ok&&c.action==='close'&&m.store['po_qc_recon/'+P].status==='closed'&&m.store['po_qc_recon/'+P].closedBy===w);
+      const m2=mk({mut});seed(m2);await add(m2,'faizan',{S:30,M:30},0);
+      const f=await close(m2,w,1,{reason:'two pieces lost in the line',cause:'lost_in_line'});
+      K(w+' cannot close short: forbidden, nothing changes',f.ok===false&&f.code==='forbidden'&&m2.store['po_qc_recon/'+P].status==='locked');
+    }
+  }
   { const m=mk({mut});seed(m,{qty:50},50);await add(m,'faizan',{S:24,M:25},0);
-    const c1=await close(m,'mustafa',1);
-    K('50 units, 49 received: within the one-piece tolerance, a manager closes it',c1.ok&&c1.action==='close');
+    const c1=await close(m,'faizan',1);
+    K('50 units, 49 received: within the one-piece tolerance, the floor closes it',c1.ok&&c1.action==='close');
     const m2=mk({mut});seed(m2,{qty:50},50);await add(m2,'faizan',{S:24,M:24},0);
     const c2=await close(m2,'faizan',1);
     K('50 units, 48 received: short, the floor is refused',c2.ok===false&&c2.code==='forbidden'); }
   { // reopen
-    const m=mk({mut});seed(m);await add(m,'faizan',{S:50,M:50},0);await close(m,'mustafa',1);
+    const m=mk({mut});seed(m);await add(m,'faizan',{S:50,M:50},0);await close(m,'faizan',1);
     const bad=await m.call('mustafa','phQcReopen("'+P+'",'+A('mustafa',{expectedRev:2,reason:'recount needed'})+')');
     K('reopen is an OWNER\'s: Mustafa and Faizan are refused, the PO stays completed',bad.ok===false&&bad.code==='forbidden'&&pos(m).currentStage==='completed');
     const fz=await m.call('faizan','phQcReopen("'+P+'",'+A('faizan',{expectedRev:2,reason:'recount needed'})+')');
     const ok=await m.call('afnan','phQcReopen("'+P+'",'+A('afnan',{expectedRev:2,reason:'recount needed'})+')');
     K('an owner reopens: the recon is reopened and the flow:2 PO returns from Done to QC (stage qc, stages.qc.done false, qcReopenedAt/By)',fz.ok===false&&ok.ok&&m.store['po_qc_recon/'+P].status==='reopened'&&pos(m).currentStage==='qc'&&pos(m).stages.qc.done===false&&pos(m).qcReopenedBy==='afnan'&&pos(m).qcReopenedAt>0);
-    const again=await close(m,'mustafa',3);
+    const again=await close(m,'faizan',3);
     K('after a reopen the PO can be closed again (completed once more)',again.ok&&pos(m).currentStage==='completed');
     const ml=mk({mut});ml.store['pos/'+P]={id:P,qty:100,code:'GAT012',poStatus:'in_production',currentStage:'completed',stages:{cutting:{done:true},qc:{done:true}},cutQty:{S:50,M:50},cutDate:'2026-12-14',cutAt:'2026-12-14T10:00:00.000Z',packingReceipts:[]};
     ml.store['po_qc_recon/'+P]={poId:P,status:'closed',rev:2,cutLock:{sizes:{S:50,M:50},total:100,cutAt:'x',cutBy:'x',lockedAt:1,lockedBy:'faizan',source:'first_lot'},lotCount:0,voidCount:0,lastLotAt:0,overrides:[],legacyIds:[],closedAt:1,closedBy:'faizan',closedByName:'Faizan',closeVerdict:{state:'exact',phase:'ready'},createdAt:1,createdBy:'faizan',updatedAt:1,updatedBy:'faizan',updatedByName:'Faizan'};
@@ -320,7 +329,7 @@ module.exports=async function(){
   await brk('the first lot no longer heals the stage',{[Q]:[["          if(po.currentStage==='bundling')ppatch.currentStage='qc';\n",""]]},[N('PO-366 shape (live, still at bundling)')]);
   await brk('the bundle pass/fail is asked of a flow:2 PO again',{[Q]:[["  if(po&&po.flow===2)return{write:true,flow2:true,","  if(false)return{write:true,flow2:true,"]]},[N('the close completes the PO WITHOUT bundle pass/fail')]);
   await brk('the close does not carry the basis on the verdict',{[Q]:[["  if(v&&v.tolBasis==='total'){snap.tolBasis='total';snap.tolPct=typeof v.tolPct==='number'?v.tolPct:PHQC_TOL_PCT;}","  if(false){}"]]},[N('the stored closeVerdict carries tolBasis total')]);
-  await brk('every phase closes as a plain close (a short PO closes as a plain close)',{[Q]:[["if(rc.phase==='ready'){action='close';}","if(true){action='close';}"]]},[N('a manager closes it short with a reason')]);
+  await brk('every phase closes as a plain close (the floor may close a short PO)',{[Q]:[["if(rc.phase==='ready'){action='close';}","if(true){action='close';}"]]},[N('under 40 units a short PO (29 of 30)')]);
   await brk('reopen leaves the flow:2 PO completed',{[Q]:[["if(po.flow===2&&po.currentStage==='completed'){pp=","if(false){pp="]]},[N('an owner reopens')]);
   await brk('reopen also rewrites a legacy PO',{[Q]:[["if(po.flow===2&&po.currentStage==='completed'){pp=","if(po.currentStage==='completed'){pp="]]},[N('reopening a LEGACY PO')]);
   await brk('start receiving is not idempotent',{[Q]:[["if(typeof po.qcStartedAt==='number'){out={already:true,","if(false){out={already:true,"]]},[N('a second press (by anyone) is idempotent')]);

@@ -84,7 +84,7 @@ async function main(){
     return{fk,commits:fk.commits,bad};
   }
   const lot=(call,id,b,s,n,rev)=>call('phQcAddLot("'+PO+'",{sizes:{'+s+':'+n+'},bundles:[{id:"'+b+'",size:"'+s+'",qty:'+n+'}]},{expectedRev:'+rev+'})');
-  const flow=async(call,fk,noClose)=>{
+  const flow=async(call,fk)=>{
     const out=[];
     out.push(await call('phQcStartReceiving("'+PO+'")'));
     out.push(await lot(call,0,'329','M',15,0));
@@ -94,33 +94,24 @@ async function main(){
     out.push(await lot(call,0,'330','M',19,3));
     out.push(await lot(call,0,'331','L',17,4));
     out.push(await lot(call,0,'332','L',18,5));
-    if(!noClose)out.push(await call('phQcClose("'+PO+'",{expectedRev:6})'));   // the plain close is a manager's step (27 Dec 2026)
+    out.push(await call('phQcClose("'+PO+'",{expectedRev:6})'));
     return out.filter(r=>!r||r.ok!==true);
   };
   console.log('the real writers, each allowed person: every commit accepted by the rules as that person');
   const byActor={};
-  const FLOOR=['faizan','haris','shahmeer'];   // the QC floor: receives, never closes
   for(const w of ['faizan','haris','shahmeer','afnan','ammar','mustafa']){   // haris = faizan since M2, shahmeer since 27 Dec 2026
-    const sc=await scenario(PEOPLE[w],FLOOR.includes(w)?(c,k)=>flow(c,k,true):flow);byActor[w]=sc;
-    await t(w+': the scenario ran clean through the writers (start, 4 receipts with bundles, a void'+(FLOOR.includes(w)?', no close: the floor does not close':', close ready')+') with '+sc.commits.length+' commits',async()=>{if(sc.bad.length)throw new Error(JSON.stringify(sc.bad.map(b=>b&&(b.error||b.code))));if(sc.commits.length<(FLOOR.includes(w)?7:8))throw new Error('only '+sc.commits.length+' commits');});
+    const sc=await scenario(PEOPLE[w],flow);byActor[w]=sc;
+    await t(w+': the scenario ran clean through the writers (start, 4 receipts with bundles, a void, close ready) with '+sc.commits.length+' commits',async()=>{if(sc.bad.length)throw new Error(JSON.stringify(sc.bad.map(b=>b&&(b.error||b.code))));if(sc.commits.length<8)throw new Error('only '+sc.commits.length+' commits');});
     for(let i=0;i<sc.commits.length;i++){
       const kind=sc.commits[i].writes.map(x=>x.path.split('/')[0]).filter((v,j,a)=>a.indexOf(v)===j).join('+');
       await t(w+': commit '+(i+1)+' ('+kind+') accepted',async()=>{await assertSucceeds(run(sc.commits[i],PEOPLE[w],PEOPLE[w]));});
     }
   }
   console.log('the same commits as everyone else: refused (the identity in the commit is rewritten to the replaying person)');
-  const base=byActor.afnan;
+  const base=byActor.faizan;
   for(const w of ['arfat','uzaib','raees','umair','qa','anon']){
     const who=w==='anon'?'anon':PEOPLE[w];
-    for(let i=0;i<base.commits.length;i++)await t((who.u||'signed-out')+': commit '+(i+1)+' refused',async()=>{await assertFails(run(base.commits[i],who,PEOPLE.afnan));});
-  }
-  console.log('the plain close (27 Dec 2026: a manager closes): the same close commit as each person');
-  {
-    const ci=byActor.afnan.commits.length-1;
-    await t('the close commit is a plain close (status closed, no overrides row)',async()=>{const w=byActor.afnan.commits[ci].writes.find(x=>x.path==='po_qc_recon/'+PO);if(!w||w.data.status!=='closed'||('overrides' in w.data))throw new Error('not a plain close');});
-    for(const w of ['afnan','ammar','mustafa'])await t(w+' CAN do the plain close step',async()=>{await assertSucceeds(run(byActor.afnan.commits[ci],PEOPLE[w],PEOPLE.afnan));});
-    for(const w of ['faizan','haris','shahmeer','arfat','uzaib','qa'])await t((PEOPLE[w].u)+' CANNOT do the plain close step (identity rewritten)',async()=>{await assertFails(run(byActor.afnan.commits[ci],PEOPLE[w],PEOPLE.afnan));});
-    await t('shahmeer CAN still write the receiving commits a floor user writes (lots, entries)',async()=>{await assertSucceeds(run(byActor.shahmeer.commits[1],PEOPLE.shahmeer,PEOPLE.shahmeer));});
+    for(let i=0;i<base.commits.length;i++)await t((who.u||'signed-out')+': commit '+(i+1)+' refused',async()=>{await assertFails(run(base.commits[i],who,PEOPLE.faizan));});
   }
   console.log('close short (a manager), reopen (an owner), and the steps the floor may not take');
   // a manager closing short: 100 pcs, 94 received
@@ -152,18 +143,18 @@ async function main(){
     await assertFails(run(sc.commits[vi],PEOPLE.faizan,PEOPLE.afnan));});
   console.log('OVER-receiving (16 Dec 2026): a lot above the cut is not refused by the rules; the close is judged as before');
   // 70 cut; 71 received (inside the 1 pc tolerance): a plain close; 75 received (beyond): only a manager, with a reason
-  const mkOver=async(w,extra,close,noClose)=>scenario(PEOPLE[w],async(call,fk)=>{
+  const mkOver=async(w,extra,close)=>scenario(PEOPLE[w],async(call,fk)=>{
     const out=[];
     out.push(await lot(call,0,'329','M',15,0));out.push(await lot(call,0,'330','M',19,1));out.push(await lot(call,0,'331','L',18,2));out.push(await lot(call,0,'332','L',18,3));
     out.push(await lot(call,0,'329','M',extra,4));
-    if(!noClose)out.push(await call('phQcClose("'+PO+'",{expectedRev:5'+close+'})'));
+    out.push(await call('phQcClose("'+PO+'",{expectedRev:5'+close+'})'));
     return out.filter(r=>!r||r.ok!==true);
   });
   const ov1={};
   for(const w of ['faizan','haris','shahmeer','mustafa','afnan']){
-    const sc=await mkOver(w,1,'',FLOOR.includes(w));ov1[w]=sc;
+    const sc=await mkOver(w,1,'');ov1[w]=sc;
     await t(w+': 71 of 70 ran clean through the writers',async()=>{if(sc.bad.length)throw new Error(JSON.stringify(sc.bad.map(b=>b&&(b.error||b.code))));});
-    for(let i=0;i<sc.commits.length;i++)await t(w+': over-by-1 commit '+(i+1)+' accepted (the over lot is commit 5, the ready close commit 6 for a manager)',async()=>{await assertSucceeds(run(sc.commits[i],PEOPLE[w],PEOPLE[w]));});
+    for(let i=0;i<sc.commits.length;i++)await t(w+': over-by-1 commit '+(i+1)+' accepted (the over lot is commit 5, the ready close commit 6)',async()=>{await assertSucceeds(run(sc.commits[i],PEOPLE[w],PEOPLE[w]));});
   }
   for(const w of ['arfat','uzaib','qa'])
     await t(w+': the over-lot commit refused (identity rewritten)',async()=>{await assertFails(run(ov1.faizan.commits[4],PEOPLE[w],PEOPLE.faizan));});

@@ -2507,7 +2507,7 @@ service cloud.firestore {
     // po_qc_recon/{PO-nnn} transitions (mirror js/ph-write.js PHQC_TRANSITIONS; tests/ph-data.test.js compares this table,
     // tests/rules-emulator-ph.js runs it). ops = isQcOps(), manager = isProdOpsManager(), owner = isOwner().
     // CHANGE FROM THE PLAN (owner decision, 15 Oct 2026): close_short is a MANAGER's close in any phase that is not 'ready'
-    // (receiving, short, over beyond the allowance), with an overrides row; a plain close is a manager's and needs the verdict phase 'ready'.
+    // (receiving, short, over beyond the allowance), with an overrides row; a plain close needs the verdict phase 'ready'.
     // QC transitions
     //   (none) -> locked : ops (lock)
     //   (none) -> locked : manager (adopt)
@@ -2515,14 +2515,14 @@ service cloud.firestore {
     //   locked -> locked : manager (adopt)
     //   locked -> locked : ops (void)
     //   locked -> locked : owner (relock)
-    //   locked -> closed : manager (close)
+    //   locked -> closed : ops (close)
     //   locked -> closed : manager (close_short)
     //   closed -> reopened : owner (reopen)
     //   reopened -> reopened : ops (lot)
     //   reopened -> reopened : manager (adopt)
     //   reopened -> reopened : ops (void)
     //   reopened -> reopened : owner (relock)
-    //   reopened -> closed : manager (close)
+    //   reopened -> closed : ops (close)
     //   reopened -> closed : manager (close_short)
     function isQcFloor() { return signedIn() && userEmail() in ['faizan@groovy.op', 'haris@groovy.op', 'shahmeer@groovy.op']; }
     function isQcOps() { return isQcFloor() || isProdOpsManager(); }
@@ -2612,14 +2612,14 @@ service cloud.firestore {
         && phqcLockOk(d.cutLock, id) && d.cutLock.source == 'relock' && d.cutLock.sizes != r.cutLock.sizes
         && phqcOneMore(d, r, 'relock');
     }
-    // close (manager, verdict phase 'ready') / close_short (manager, phase receiving or short, with an overrides row).
+    // close (ops, verdict phase 'ready') / close_short (manager, phase receiving or short, with an overrides row).
     function phqcCloseStepOk(d, r, k) {
       return k.hasOnly(['status','closedAt','closedBy','closedByName','closeVerdict','overrides','rev','updatedAt','updatedBy','updatedByName'])
         && phBy(d.closedBy) && phqcAtOk(d.closedAt) && d.closedByName is string && d.closedByName.size() <= 60
         && d.closeVerdict is map
         && (r.get('tolBasis', 'size') != 'total' || d.closeVerdict.get('tolBasis', '') == 'total')
         && (!k.hasAny(['overrides'])
-            ? (isProdOpsManager() && d.closeVerdict.get('phase', '') == 'ready' && d.closeVerdict.get('state', '') in ['exact','within','over'])
+            ? (d.closeVerdict.get('phase', '') == 'ready' && d.closeVerdict.get('state', '') in ['exact','within','over'])
             : (isProdOpsManager() && phqcOneMore(d, r, 'close_short')
                && d.closeVerdict.get('phase', '') in ['receiving','short']));
     }

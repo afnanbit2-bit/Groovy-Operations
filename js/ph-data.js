@@ -63,7 +63,8 @@ function phCanSetPcOnly(u){return phIsOwner(u);}
 
 /* QC reconciliation (QC2, 15 Oct 2026). Faizan (login faizan) and, since M2, Haris and Shahmeer are QC Ops: he keeps his `packing` ROLE and is granted this BY
    USERNAME (the Sept 2026 grants shape), mirrored by firestore.rules isQcFloor() by email; tests/ph-data.test.js holds them equal.
-     QC FLOOR  faizan   receives finished units at QC (lots), locks the cut, voids his OWN lot within 24 h. He is NOT in _PH_USERS: phCanSee is unchanged (Kashif and the managers),
+     QC FLOOR  faizan   receives finished units at QC (lots), locks the cut, closes a PO that matches its cut within tolerance,
+                        voids his OWN lot within 24 h. He is NOT in _PH_USERS: phCanSee is unchanged (Kashif and the managers),
                         so nothing here opens a Production Ops tab to him (the tab is a later work package).
      QC OPS    = QC FLOOR + the managers (rules isQcOps()): who may receive. Only a manager closes a PO OUTSIDE tolerance, and
                         only an owner replaces a cut snapshot or reopens a closed reconciliation (js/ph-qc-write.js). */
