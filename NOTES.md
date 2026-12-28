@@ -877,6 +877,17 @@
 - Device copy key is `plib2`: the copy of part 1 has other trim fields.
 - Default tag lists follow the tagging thread's vocab.json of 25 Dec 12:26 UTC (`washed` can be two). Tags are still NOT imported.
 
+## Easier product page (27 Dec 2026, sw v541)
+- Combined with the head of PR 238 (36ff31cc) on branch claude/project-thread-3ltzct: v541 (v540 is taken by another branch). Merge it after PR 238.
+- One list `_PLIB_CHECKS`: important = picture, code, fabric, colour, sizes, extra work (with vendor); less important = chart, trims, season, tags, barcodes. Read it with `plibGaps`; `_plibNeed` = the important ones in words.
+- One screen, one group of questions at a time (`_PLIB_GRP`, `_PLIB_PTS`), no page scroll (Afnan: no long page). Choices instead of typing in one place, `_plibPicks` (new file js/product-library-fill.js). Only approving asks for the important details; saving never does. One wrong field stays typed and marked (`left`), the rest is saved.
+- Making time: the library ignored the design tags while New PO and Inventory Intel counted them (10 against 13 days). `_plibLead` now reads the tags too when extra work has no answer.
+- "What is missing" on cards counts only saved values; the product page also counts what is typed.
+- "Fill one by one" (`#library/fill/WHAT`): one detail, product after product, saved in the background. A failed save stays a draft and is named.
+- Gotcha: `_plibPut` redraws only `data-p` parts; a state on the wrapper itself does not change, so use `:has()` in the css.
+- Gotcha: the style of a product sits with the tags; it belongs to the check "Tags".
+- Gotcha: a phone has no tab row for the library, it is one list to choose from (`#plib-go`).
+
 ## Last review (sw v520)
 - Caps: no trims, no size chart, "7 of 7", not for New PO (Afnan). New PO and "To approve" are not changed for caps.
 - Fixed: two products after a lost answer; Store trim copy older than 12 hours taken as today's list; unticking a saved "No extra work" stopped Save; approval stayed without extra work or vendor; old ticks approved half typed drafts; a late picture landed on the next new product; kept codes typed as GS16; no code when the POs failed; season and tag names not escaped; Back from Production Ops and Inventory skipped the product.
@@ -1323,3 +1334,14 @@
 - Legacy bulk Check/Pay selected: toast kind follows the outcome (all ok plain, partial amber `warn`, none done red); showToast(msg,'warn') + `.toast.warn` (js/shared.js, css/main.css).
 - Bulk ticks (legacy + portal Due tab): processed rows unticked, skipped rows stay ticked. Portal: `untickDone` in views/Payroll.vue.
 - Portal PayslipDialog footer: two groups (`.pf-grp`), one row at 1280, two rows at 360.
+
+## Inventory Intel uses the maker's answer "For overselling?" (27 Dec 2026, branch local/oversell, sw v538; NOT pushed)
+- v539: the New PO heading was empty until the form had its lock, so `smoke-axe` failed at random (`empty-heading:po-create`, also on main). It now has its text from the start (`_ponTitle`, js/po-new.js).
+### Decisions
+- `oversell` missing = today's rules exactly. No = a jump counts only from day 5 (`_SI_PO.realDays`) or the received day. Yes = loads of days 0-7 (`_SI_PO.upDays`) add up to `up`, and only the rest is taken off. Both numbers are our suggestions: ask the owner.
+- Yes without any stock count of the product = taken as up, said as "Not checked". Yes and never seen = still counted, said as "not seen on Shopify yet".
+- Beyond the brief: a load needs the stock itself to rise (history holds stock below 0 as 0, so sales at 0 look like a rise); a new product's first count is a rise for "yes" only.
+### Files touched
+- js/shopify.js (`_SI_PO`, `_siPoRow`, `_siPoClean`, `_siPoCalc`, `_siPoList`, `_siPoChipTitle`), js/stock-plan-data.js (`up`), js/stock-plan.js (`_stkpPoSays`), tests/shopify-on-order.test.js, tests/shopify-po-live.test.js, docs/claude/inventory-intel.md.
+### Gotchas
+- A draft takes no jump, so the upload of a PO that is still a draft can close an older open PO (as before, not changed).
