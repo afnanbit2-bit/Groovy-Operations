@@ -5414,6 +5414,8 @@ const _SI_PO={
   jumpMin:5,           // ASSUMPTION: an arrival is an unexplained stock rise (stock change + units sold) of at least max(5, half the PO's pieces: cut, or ordered until it is cut)
   jumpShare:0.5,
   gotDays:7,           // SUGGESTION: received pieces still count as coming for this many days, because receiving them does not change the stock in Shopify
+  realDays:5,          // OUR SUGGESTION, not an owner decision: a PO that is not for overselling cannot be on Shopify in its first days, so a jump counts for it only from here (or from the day it was received)
+  upDays:7,            // OUR SUGGESTION, not an owner decision: a PO for overselling may go up in several loads during these days
   waitMs:12000,        // no answer from the server in this time: said on the page (the listener goes on)
   burstMs:300,         // changes that come together are drawn together
   againMs:[4000,8000,16000,32000,60000]   // after a failure the listener starts again by itself; after a refusal it does not
@@ -5434,6 +5436,7 @@ function _siPoRow(id,d){
   const u=phPoUnits(d),n=u.basis==='cut'?u.units:Number(d.qty),qty=n>0&&isFinite(n)?Math.round(n):null,stage=phStageOf(d),sizes=u.basis==='cut'?d.cutQty:d.sizes;
   const r={id:String(d.id||id),code,qty,day,stage,st:u.basis==='cut'?'cut':stage==='reserved'?'reserved':'started'};
   if(d.flow!==2)r.legacy=true;   // old style: never counted anywhere (owner, 26 Dec 2026)
+  else if(typeof d.oversell==='boolean')r.oversell=d.oversell;   // the maker's answer to "For overselling?"; not there = not known
   if(sizes&&typeof sizes==='object')r.sizes=sizes;   // pieces of each size, for the stock calculator
   // PO flow redesign: a draft may wait for weeks, so its age counts from the day it was started (js/po-entry.js stamps both fields on the first save). Kept only when it is a later day
   if(d.flow===2&&r.st!=='draft'){const start=phDay(phMs(d.releasedAt)||phMs(d.entryStartedAt));if(start&&start>day)r.start=start;}
@@ -5449,7 +5452,7 @@ function _siPoRow(id,d){
 function _siPoClean(id,d){   // the PO as the count takes it, or null when it never counts
   if(d&&d.poType==='sample')return null;                                       // a sample is not stock that is coming
   const r=_siPoRow(id,d);if(!r||r.st==='draft'||r.st==='cancelled'||!r.qty)return null;
-  return Object.assign({id:r.id,code:r.code,qty:r.qty,day:r.day},r.start?{start:r.start}:{},r.sizes?{sizes:r.sizes}:{},r.st==='received'?{got:r.got}:{},r.legacy?{legacy:true}:{});
+  return Object.assign({id:r.id,code:r.code,qty:r.qty,day:r.day},r.start?{start:r.start}:{},r.sizes?{sizes:r.sizes}:{},r.st==='received'?{got:r.got}:{},r.legacy?{legacy:true}:{},'oversell' in r?{oversell:r.oversell}:{});
 }
 // ── The live read. One listener on one bounded query, only while Inventory Intel is open and its tab is visible. ──
 function _siPoSync(){   // called on every move that can change the answer: page opened or left, tab shown or hidden, connection back. Safe to call twice
@@ -5559,21 +5562,36 @@ function _siPatchKids(a,b){
   });
   while(at){const n=at.nextSibling;at.remove();at=n;}
 }
-// The pure core. pos: [{id,qty,day,start,got,legacy}] for ONE article (start: the day a flow 2 PO was started, when later than day; got: the day it was received, js above); days: the article's per-day series [{d,stock,prev,sold}] or null (no stock history:
+// The pure core. pos: [{id,qty,day,start,got,legacy,oversell}] for ONE article (start: the day a flow 2 PO was started, when later than day; got: the day it was received, js above); days: the article's per-day series [{d,stock,prev,sold}] or null (no stock history:
 // arrival cannot be inferred, so only the expiry applies); today: YYYY-MM-DD. Oldest PO first; one stock jump can explain several POs
 // (its size is used up as it is matched). Age and expiry count from start, jumps from day.
 // A jump ON the creation day counts: the pieces go on Shopify as soon as the PO is issued (owner, 26 Dec 2026). The close of day d is the 10 pm snapshot, so its jump
 // holds what was put up from 10 pm the evening before until 10 pm on d. Pieces put up after 10 pm show on d+1, which is later than day and counts too.
 // Old-style POs go to `legacy`, never to `open`: they are in no quantity (owner's decision). A jump belongs to the PO raised last before it (its own upload), not to the oldest,
 // so an old-style PO never takes a new PO's upload and the reverse. Raised on the same day: the one whose pieces fit the jump best, then the new one.
+// The maker's answer (oversell), where there is one. No: no jump of its first realDays days is its own. Yes: on its first upDays days it goes before the others of the same day; loads too small
+// to be its jump add up to `up`, the pieces already on Shopify, which `qty` leaves out; with no stock history it is taken as up, not checked (sure:false).
 function _siPoCalc(pos,days,today){
   const C=_SI_PO,tn=_siAxDayNum(today),out={open:[],legacy:[],arrived:[],expired:[],gone:[],qty:0,until:null,latest:null,checked:!!days};
-  const ev=[];
-  if(days)days.forEach(x=>{if(x.stock==null||x.prev==null)return;const r=x.stock-x.prev+(x.sold||0);if(r>0)ev.push({d:x.d,rem:r});});
-  const need=p=>Math.max(C.jumpMin,C.jumpShare*p.qty),own=new Map();
+  const ev=[];let seen=false;
+  if(days)days.forEach((x,i)=>{
+    if(x.stock==null)return;
+    const first=!seen&&i>0&&x.prev==null;seen=true;                                    // a new product: its first count is a rise from nothing, but only a PO for overselling may have it
+    if(x.prev==null&&!first)return;
+    const r=x.stock-(x.prev||0)+(x.sold||0);if(r>0)ev.push({d:x.d,rem:r,first,load:x.stock>(x.prev||0)});
+  });
+  const need=p=>Math.max(C.jumpMin,C.jumpShare*p.qty),own=new Map(),ups=new Map(),add=(day,n)=>_siAxDayStr(_siAxDayNum(day)+n);
+  const early=(p,e)=>p.oversell===true&&e.d>=p.day&&e.d<=add(p.day,C.upDays);
+  const may=(p,e)=>p.oversell===true||!e.first&&(p.oversell!==false||e.d>=add(p.start||p.day,C.realDays)||!!p.got&&e.d>=p.got);
   ev.forEach(e=>{
-    const fit=p=>Math.abs(e.rem-p.qty),next=()=>(pos||[]).filter(p=>!own.has(p)&&e.d>=p.day&&e.rem>=need(p)).sort((x,y)=>x.day<y.day?1:x.day>y.day?-1:fit(x)-fit(y)||!!x.legacy-!!y.legacy||(x.id<y.id?-1:1))[0];
+    const fit=p=>Math.abs(e.rem-p.qty)-(early(p,e)?1e6:0),next=()=>(pos||[]).filter(p=>!own.has(p)&&e.d>=p.day&&e.rem>=need(p)&&may(p,e)).sort((x,y)=>x.day<y.day?1:x.day>y.day?-1:fit(x)-fit(y)||!!x.legacy-!!y.legacy||(x.id<y.id?-1:1))[0];
     for(let p;(p=next());){own.set(p,e);e.rem-=Math.min(e.rem,p.qty);}
+  });
+  // Put up in several loads. A load = the stock itself went up: a day that only sold (at 0, or after the 10 pm count) is none
+  (pos||[]).filter(p=>p.oversell===true&&!own.has(p)).sort((x,y)=>y.day.localeCompare(x.day)||(x.id<y.id?-1:1)).forEach(p=>{
+    let up=0,last=null;
+    ev.forEach(e=>{if(up<p.qty&&e.load&&e.rem>=C.jumpMin&&early(p,e)){const n=Math.min(e.rem,p.qty-up);up+=n;e.rem-=n;last=e;}});
+    if(up>=Math.min(p.qty,need(p)))own.set(p,last);else ups.set(p,up);
   });
   (pos||[]).slice().sort((x,y)=>(x.day<y.day?-1:x.day>y.day?1:(x.id<y.id?-1:1))).forEach(p=>{
     const from=_siAxDayNum(p.start||p.day),st=p.start?{start:p.start}:{},age=tn==null?null:tn-from;
@@ -5582,9 +5600,10 @@ function _siPoCalc(pos,days,today){
     const exp=_siAxDayStr(from+C.expiryDays);
     if(age!=null&&age>=C.expiryDays){out.expired.push(Object.assign({id:p.id,qty:p.qty,day:p.day,expired:exp},st));return;}
     if(p.got&&tn!=null&&tn-_siAxDayNum(p.got)>=C.gotDays){out.gone.push({id:p.id,qty:p.qty,day:p.day,got:p.got});return;}
-    (p.legacy?out.legacy:out.open).push(Object.assign({id:p.id,qty:p.qty,day:p.day,ageDays:age,expires:exp},st,p.got!=null?{got:p.got}:{}));
+    if(p.oversell===true&&!seen){out.arrived.push({id:p.id,qty:p.qty,day:p.day,sure:false});return;}
+    (p.legacy?out.legacy:out.open).push(Object.assign({id:p.id,qty:p.qty,day:p.day,ageDays:age,expires:exp},st,p.got!=null?{got:p.got}:{},ups.has(p)?{up:ups.get(p)}:{}));
   });
-  out.open.forEach(p=>{out.qty+=p.qty;if(out.until==null||p.expires<out.until)out.until=p.expires;if(out.latest==null||p.day>out.latest)out.latest=p.day;});
+  out.open.forEach(p=>{out.qty+=p.qty-(p.up||0);if(out.until==null||p.expires<out.until)out.until=p.expires;if(out.latest==null||p.day>out.latest)out.latest=p.day;});
   return out;
 }
 // What is still on order for one article. now = YYYY-MM-DD (PKT today). state: 'ok' | 'loading' | 'unavailable' (the read failed: no downgrade,
@@ -5611,7 +5630,7 @@ function _siPoOpenFor(code,now){
 function _siPoList(code,now){
   const c=_siCleanCode(_siCleanSku(code)),oo=_siPoOpenFor(c,now);if(oo.state!=='ok')return null;
   const by=new Map();[['open',oo.open],['legacy',oo.legacy],['arrived',oo.arrived],['old',oo.expired],['gone',oo.gone]].forEach(([v,l])=>l.forEach(x=>by.set(x.id,Object.assign({v},x))));
-  return(_siPoAll.get(c)||[]).map(r=>{const x=by.get(r.id);return Object.assign({},r,r.st==='draft'||r.st==='cancelled'?{v:r.st}:x?{v:x.v,on:x.arrivedOn}:{v:'none'});})
+  return(_siPoAll.get(c)||[]).map(r=>{const x=by.get(r.id);return Object.assign({},r,r.st==='draft'||r.st==='cancelled'?{v:r.st}:x?{v:x.v,on:x.arrivedOn,up:x.up,sure:x.sure}:{v:'none'});})
     .sort((x,y)=>x.day<y.day?1:x.day>y.day?-1:x.id<y.id?1:-1);
 }
 function _siPoDateText(day){const n=_siAxDayNum(day);if(n==null)return String(day||'');const d=new Date(n*86400000);return d.getUTCDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()];}
@@ -5621,7 +5640,7 @@ function _siPoChipText(oo){
 }
 function _siPoChipTitle(oo){
   if(!oo||oo.state!=='ok'||!(oo.qty>0))return'';
-  return oo.open.map(p=>p.id+': '+p.qty+' pcs, raised '+_siPoDateText(p.day)+(p.start?', started '+_siPoDateText(p.start):'')).join('; ')+'. Treated as on order until a stock jump on that day or later covers about half of it, or for '+_SI_PO.expiryDays+' days, counted from the start when it waited as a draft (an assumption). Arrival is inferred, not recorded.'+(oo.checked?'':' Stock history is not available for this article, so only the '+_SI_PO.expiryDays+'-day limit applies.');
+  return oo.open.map(p=>p.id+': '+p.qty+' pcs, raised '+_siPoDateText(p.day)+(p.start?', started '+_siPoDateText(p.start):'')+(p.up>0?', '+p.up+' already on Shopify and not counted':p.up===0?', for overselling, not seen on Shopify yet':'')).join('; ')+'. Treated as on order until a stock jump on that day or later covers about half of it, or for '+_SI_PO.expiryDays+' days, counted from the start when it waited as a draft (an assumption). Arrival is inferred, not recorded.'+(oo.checked?'':' Stock history is not available for this article, so only the '+_SI_PO.expiryDays+'-day limit applies.');
 }
 // The old-style POs of an article, said beside the open ones because they are in no number.
 function _siPoOldText(oo){const l=oo&&oo.state==='ok'?oo.legacy.filter(p=>p.got==null):[];return l.length?(l.length===1?'1 old PO, ':l.length+' old POs, ')+l.reduce((s,p)=>s+p.qty,0)+' pcs, not counted':'';}
