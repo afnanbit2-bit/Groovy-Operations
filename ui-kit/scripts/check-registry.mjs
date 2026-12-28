@@ -14,6 +14,7 @@ for (const d of fs.readdirSync(screensDir, { withFileTypes: true }).filter((e) =
   if (!fs.existsSync(f)) { console.error('kit registry: screens/' + d.name + ' has no register.ts'); process.exit(1) }
   const m = fs.readFileSync(f, 'utf8').match(/screens:\s*\{([^}]*)\}/)
   if (!m) { console.error('kit registry: no screens: { ... } in ' + f); process.exit(1) }
+  // an EMPTY screens object is fine (a group may land its register.ts before its first screen); a missing one is not
   m[1].split(',').map((x) => x.trim().split(':')[0].trim()).filter(Boolean).forEach((n) => want.push(n))
 }
 const sb = { console, setTimeout, clearTimeout, queueMicrotask, MessageChannel, navigator: { userAgent: 'node' }, document: { createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }), documentElement: { style: {} }, head: { appendChild() {} }, addEventListener() {} }, addEventListener() {} }
