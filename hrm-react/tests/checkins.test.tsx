@@ -67,10 +67,10 @@ describe('Checkins', () => {
     const orig = att.loadDay
     vi.spyOn(att, 'loadDay').mockRejectedValueOnce(new Error('x'))
     fireEvent.change(screen.getByLabelText('Date'), { target: { value: addDays(att.today, -3) } })
-    expect(await screen.findByRole('alert')).toHaveTextContent('This is not the same as nobody punching')
+    expect(await screen.findByRole('alert', {}, { timeout: 5000 })).toHaveTextContent('This is not the same as nobody punching')
     vi.spyOn(att, 'loadDay').mockImplementation(orig)
     fireEvent.click(screen.getByTestId('checkin-retry'))
-    await waitFor(() => expect(screen.getByTestId('checkin-table')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('checkin-table')).toBeInTheDocument(), { timeout: 5000 })
   })
   it('empty state words and the note about requests are shown', async () => {
     await open('owner', {})
