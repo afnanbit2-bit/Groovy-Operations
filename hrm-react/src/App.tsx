@@ -14,8 +14,9 @@ import { Departments } from '~/screens/Departments'
 import { Checkins } from '~/screens/Checkins'
 import { Home } from '~/screens/Home'
 import { Attendance } from '~/screens/Attendance'
+import { Reports } from '~/screens/Reports'
 
-const IMPLEMENTATIONS: Record<string, () => React.JSX.Element> = { Holidays, Departments, Checkins, Home, Attendance }
+const IMPLEMENTATIONS: Record<string, () => React.JSX.Element> = { Holidays, Departments, Checkins, Home, Attendance, Reports }
 
 /** Same rule as the portal's router guard: a typed address for a screen the role may not see goes home. */
 function Guarded({ navId, children }: { navId?: string; children: React.ReactNode }) {
