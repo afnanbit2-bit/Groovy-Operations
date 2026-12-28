@@ -1324,6 +1324,59 @@
 - Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
 
+## PO Registry as a tracking hub (27 Dec 2026, branch claude/project-thread-bx5iv3, sw v562; the three screens of 28 Dec are NOT pushed, PR 239 not merged. CI compares with the last push: bump on every push that changes a served file)
+### Goal
+- See in 5 seconds: how many POs are in the chain, in which mile, how many are stuck; find any PO by a part of its name.
+### Decisions
+- 28 Dec 2026, Afnan's own design (three screens: how many are stuck, one place, one PO) replaces the Live tab, its strip, groups and rows, and the top of the PO page. js/por-screens.js. Details: docs/claude/po-flow.md.
+- 28 Dec, Afnan: stuck = 4 days everywhere (dye 10); a PO is at QC when QC counts the FIRST pieces. This replaces "the whole cut within 2 %" below.
+- 28 Dec: without internet a word waits on the device (per user) and is sent later; overtaken = the person is asked.
+- 28 Dec, Afnan: the codes are Shopify's, so the code decides the article: `porArticle` (js/por-core.js) replaces "Check the article". PO data is not changed.
+- 28 Dec: a PO cut in part (any piece in `cutEntry.sizes`) can neither be cancelled nor deleted (`_poCutDone`, `_poOwnRecords`).
+- 28 Dec: the Report Bug button is hidden wherever these screens show, also inside Production Ops; it is there while the app menu is open.
+- Gone with the design: ticks and "say where" for several POs, the PDF list, grouping, "What needs a look", the row's action menu (all of it is under More on the PO), the mile strip with pieces per place, "still there". Excel, Refresh, views and sort of the old POs stay.
+- Owner: the registry holds the live POs; older ones are "old news" in their own tab. Tabs: Live, Old POs. "Remove cut": the Cutting / Issue Registry tab is gone; it was a second copy of Fabric Inventory, "Issue Registry" (`renderFabricIssueRegistry` stays there). People with the PO Registry but no Fabric Inventory no longer see that list.
+- Miles: draft, cutting, cut (place not told), printing, embroidery, stitching, garment dye, QC, finished. `currentStage` is not the place: make-live puts every cut PO on `qc`.
+- Place after the cut = the last thing RECORDED (`at`): a person's word in `po.moves`, a vendor pass, or a count of QC. "Start receiving" moves nothing.
+- Days count from when it CAME: the same place again keeps its first day. Undo = one more entry `{undo:at}`, only the last word.
+- Closed by QC with pieces open = still Live. "Finished" by hand asks when pieces are not counted.
+- Next job (`porDue`): tick > approved extra work > approved tags > 2+ other colours > not known. Only a tick has no "?". Never `embellishment.required`, never a new read.
+- Afnan: after the cut comes printing, embroidery, sublimation (Aqib Sublimation), then stitching. The barcode of the draft is used in every later section: Scan is a visible button.
+- Stuck: 4 days in one mile, garment dye 10. A draft of 7 days is "waiting long", counted apart. On hold is never stuck.
+- Vendor passes (js/vendor-pass.js, other branch) are a record of the place, see docs/claude/po-flow.md; newest record wins (pass, word, QC whole). Not counted is never shown as 0.
+- Next job reads `po.jobs` (New PO, travel order) first, then `work`.
+- Urgent, High, Hold, notes are set on the PO page (js/po-marks.js) because the PO Queue goes away. No new storage, no rules change. Highlight colour, text mark and planned cut day still have their setter only in the PO Queue and calendar.
+- Afnan: a PO that is cut cannot be cancelled, old-style or new (`_poCutDone`, js/pos.js, same name as on gv9usw, which has it for new POs only: on a merge keep the version without `po.flow===2`).
+- Live = every new-style PO not finished or cancelled + an old-style PO with a word, fabric, a cut or QC since 13 Dec 2026 (`POR_OLD_FROM`).
+- "Where is it now?" may be said by afnan, ammar, mustafa (`poCanCreate`). No rules change was needed.
+- A word only ever adds to `moves` (cap 200, then refused). It never touches `currentStage`, `stages` or `poStatus`.
+### Files touched
+- js/por-screens.js (new, 28 Dec), js/por-core.js (miles, track, Live or Old), js/po-track.js (new: `potSave`, the words that wait), js/po-marks.js (new: priority, hold, notes), js/ph-mod-classic.js (tab hook out), js/po-registry.js (rebuilt), js/pos.js (`renderRegistry`, `prsShow`, `poMoreHTML`), css/workbench.css, css/main.css, index.html, sw.js.
+- Tests: tests/po-miles.test.js, tests/po-track.test.js, tests/po-marks.test.js (new), po-registry*, por-core, po-flow-*, qc-dept-retire, smoke-layout, smoke-app-phone, rules-emulator-poflow.js.
+### Gotchas
+- A frame with sandbox="allow-scripts" fires no submit event: Enter is read by keydown.
+- `body.prs-menu` styles are scoped to `:has(#main-content>#prs)`, else the dark cover stays over the next page.
+- Written again 28 Dec: tests/fixtures/po-legacy-golden.json: `porActionsFor_*` gone, `porRowHTML_*` without its action button, QC from the first count; nothing else differs.
+- `#main-content:has(>.wb)` loses its padding: the scan bar of the PO page is wrapped so that no `.wb` is a direct child.
+- Removed: the 7 step progress (`porProgress`, `POR_STEPS`), the view `stale_drafts`, `_porLifecycleHTML`. tests/fixtures/po-legacy-golden.json was written again: only `porProgress_*` (gone) and `porRowHTML_*` (the new row) differ, checked key by key. Written again for the QC and next-job rules (v540): only `porRowHTML_*` differ (a part receipt no longer means QC, no guessed embroidery or dye steps, one full stop).
+- Refresh reads new-style POs, POs with `moves`, the old ones on Live, the marks and the gate passes of the live POs (30 POs to a query). An old-style PO that is not on Live and just got fabric shows after a reload.
+- tests/smoke-layout.js now links css/workbench.css too and skips what is inside a closed `<details>`.
+### Done
+- 28 Dec: can go live alone on main 62bf092f. No name, field or page of tx6ecx or gv9usw is needed; `moves`, undo, marks, notes and history pass the LIVE rules (md5 86e04865) for the three. Limits: vendor passes made by hand carry no `poId`, so printing, embroidery, sublimation and stitching show only when a person says so.
+- 28 Dec: packing (faizan) was locked in on the "not on your account" page: it now has the menu button.
+- 28 Dec: origin/main 20f3b7a9 (New PO live, v547) merged in, sw v570, one own `?v=20261228reg1...` tag on each file the merge changed (three suites want a distinct tag per file). js/pos.js: one `_poCutDone` (ours, without `po.flow===2`), one guard in `cancelPO` (after "completed"), `ponLeave()` and the scroll to the top both in `openPODetail`.
+- 28 Dec (v575): js/po-track.js `potTell`: the key of a waiting word begins with the PO id. Before, two words kept in the same millisecond with the same 4 random letters (1 in 28,561) shared a key, and dropping one dropped both. No test leaks a stubbed clock or random: `Date.now` is set by five suites and put back by each; the hit was chance.
+- 28 Dec, tests on the merge: every suite passed (counts: see the commit report; run in shards, a name that ends another name, as monitor and profile, runs both); layout 2,082; phone sweep clean; walk of New PO 886; walk of the test copy 1,460. In the emulator on the live rules text tests/rules-emulator-poflow.js is 155 of 156 (only its list names).
+- 28 Dec: a note added on a PO page did not show under More until the next load, because the PO object is changed in place (js/po-new.js `held.addNotes`): `prsShow` now always draws More fresh. tests/e2e/po-new.e2e.js opens More first.
+- 28 Dec: checked in the browser on made-up data: a PO with `jobs` Sublimation then Printing shows "Next: Sublimation, Aqib Sublimation" after the cut, and Printing after that. `po_cut_jobs` may be read by all 13 logins tried, on the live rules text.
+- Rules checked in the Firestore emulator with the repo's firestore.rules: `potSave` commits accepted for the three, refused for Kashif, Arfat, QA and signed-out.
+### Next
+- tests/rules-emulator-poflow.js reads the key lists by their old long names: against the live text (short names) its first check fails, the lists themselves are the same.
+- claude/project-thread-tx6ecx holds an older copy of this hub: merge main into it again after the release. The PO Queue may only go when this is in.
+- After the release: Afnan, Ammar or Mustafa say where the 13 cut POs are (the main button walks through them).
+- Open: the next job from tags needs the Product Library in memory.
+- js/pos.js `_poFlowMainLabel` still builds "Live · Final QC"; it shows only when js/po-registry.js does not load.
+
 ## Inventory Intel uses the maker's answer "For overselling?" (27 Dec 2026, branch local/oversell, sw v538; NOT pushed)
 - v539: the New PO heading was empty until the form had its lock, so `smoke-axe` failed at random (`empty-heading:po-create`, also on main). It now has its text from the start (`_ponTitle`, js/po-new.js).
 ### Decisions
@@ -1334,3 +1387,105 @@
 - js/shopify.js (`_SI_PO`, `_siPoRow`, `_siPoClean`, `_siPoCalc`, `_siPoList`, `_siPoChipTitle`), js/stock-plan-data.js (`up`), js/stock-plan.js (`_stkpPoSays`), tests/shopify-on-order.test.js, tests/shopify-po-live.test.js, docs/claude/inventory-intel.md.
 ### Gotchas
 - A draft takes no jump, so the upload of a PO that is still a draft can close an older open PO (as before, not changed).
+
+## New PO and the suggestions are one screen (27 Dec 2026, branch claude/project-thread-gv9usw, sw v538)
+### Goal
+- Afnan: two tabs "kills the whole purpose". New PO lands on the suggestions; a pick opens the form on the same screen with the list beside it.
+### Decisions
+- One menu entry, one page (`po-create`); `po-suggest` (menu, title, route, More sheet on phones) is removed. `S.on` says list or form, `data-view` on `#pon` shows it.
+- js/po-suggest.js draws the list, the rail and the search; js/po-new.js the form and the page. The product box of the form is gone: the one search does it, also for a sample and "Change the product" (`_spo.mode`).
+- Back or Escape: typed work waits as "Unfinished PO, Continue / Clear"; an untouched form is dropped. After Create draft the list stands behind the dialog.
+- The rail needs 1120 px beside the menu; under that a "Suggestions" button slides it over the form.
+### Files touched
+- js/po-new.js, js/po-suggest.js, js/po-work-core.js (`ponRest`, `powRowOf`), js/shared.js and js/pos.js (`ponLeave`), css/workbench.css, index.html, sw.js, docs/claude/po-flow.md.
+- Tests: po-new, po-suggest, smoke-layout, smoke-axe, smoke-app-phone; tests/e2e/po-new.e2e.js walks everything in four parts, po-suggest.e2e.js is deleted.
+### Gotchas
+- `.wb-page` is the size container, so a container query cannot style it, only what is inside.
+- A press in the list redraws it before the click ends; use `e.composedPath()`, not `closest()`.
+- `openPODetail` does not go through `renderPage`; it calls `ponLeave` itself.
+### Next
+- Not checked: a real sign-in with live data, a real phone. No PR yet.
+
+## POs lost when a code has two names (27 Dec 2026, branch claude/project-thread-gv9usw, sw v539)
+- Root cause: `it.mine` (js/product-library.js) wanted the PO name to match the library name AND the Shopify name; with two names every PO of the code was lost (first PO, last PO, making time, recipe).
+- Rule now: the name in Shopify decides; without one the library name; a PO with `sheetVersion` belongs to its code always; logged renames still count when the product still has the Shopify name among its own.
+- `it.others` = the POs of the code with another name: never counted, never learnt from.
+- Readers: `ponFacts`, `it.po` (fabric, work, approve tab), `_plibLead` (average of 3 finished POs) and through it stock-plan-data `avgDays` and `work`. On order (`_siPoClean`, `_siPoOpenFor`) goes by code only: not touched, never missed these POs.
+
+## Cutting ratio and the flaws of the live test (27 Dec 2026, branch claude/project-thread-gv9usw, sw v540)
+### Decisions
+- Owner: ratio = pieces of each size in one layer, at most 8 together; pieces = ratio x layers; every suggestion follows it.
+- `powLay`, `powFit` in js/po-work-core.js; the form types ratio and layers, never pieces. Estimates of sold-out sizes are counted in and marked.
+- New PO fields: `layers`, `finishedColour`, `fabric2`, `addNotes`, `sheetChange`. No rules change.
+- Late opens as High; Urgent only for overselling or a sample.
+- Form middle is two tabs (Quantity; Fabric and work) with "Still needed" beside the save button.
+### Files touched
+- js/po-work-core.js, po-new.js, po-suggest.js, pos.js (cancel, delete), po-print.js, po-entry.js, print-engine.js (`po-draft`), shared.js (bell), ph-i18n.js, css/main.css, css/workbench.css, index.html, sw.js; tests po-new, po-suggest, e2e/po-new.
+### Gotchas
+- An old draft has no `layers`: its pieces stay until a number is changed, then the form says they moved.
+- Long notes need room on the sheet: size chart rows give way first (`_renderPoDraft`).
+- GST062 shows 13 making days in New PO and 10 in the library: the plan adds embroidery from the design tags, `_plibLead` reads only saved or PO work. Not changed.
+### Next
+- 27 Dec: full run 40438 pass. Collect missing product details inside New PO (next step). Not now: 12, 17, 20, 21, 30 of the live test. Not checked: live data, a real phone, a paper print.
+
+## Any product can go on a PO, details collected in New PO (27 Dec 2026, branch claude/project-thread-gv9usw, sw v542)
+### Decisions
+- Owner: nothing restricts a PO; what is missing is asked in New PO and goes to the Product Library with it. Approve step removed; creating the PO approves the product when every important detail is there.
+- Needed: product, picture, fabric, colour, sizes, extra work or none, ratio, layers, overselling. Good to add: size chart, trims, season, due date, notes.
+- PO first, library second; an owed library write waits in the form's `owe`. A colleague's change stays.
+- Only this colour is written, never the other colours of the product.
+### Files touched
+- js/po-work-core.js (`ponWith`, `ponLib`, `ponFrom`, `powFitOff`), js/po-new.js (third tab, uploads, `_ponLibSave`, `_ponRevive`, `_ponMake`), js/po-suggest.js (`_spoNote`), css/workbench.css, index.html, sw.js; tests po-new, po-suggest, e2e/po-new (part `details`), e2e/po-app. js/product-library*.js not touched.
+### Gotchas
+- `_PLIB_TU_OK=false`: a product without a code cannot get one yet, so it can be found but not ordered.
+- `plibGaps` breaks when a saved `sizeChart` has no `rows`; every writer of the app saves `rows`.
+- `_ponClick` ignores presses inside `#spo` except `#pon-rest` and `#pon-owed`.
+### Next
+- 27 Dec: full run 40566 pass. PR 238 (oversell) is in main and merged here.
+- Not checked: live data, a real upload to Cloudinary, a real phone, a paper print.
+
+## Vendor jobs in travel order, sublimation (28 Dec 2026, branch claude/project-thread-gv9usw, sw v543)
+### Decisions
+- Owner: after cutting a PO goes to its next job, printing, embroidery, sublimation; Aqib Sublimation does the sublimation; the draft sheet's barcode is for every later stage.
+- `pos.jobs` = `[{kind, vendor}]` in travel order, `[]` when none; garment dye only in `work.dye`. A changed order is a new sheet version. Old POs are not rewritten.
+- Barcode = the plain PO number, the same on every version.
+### Files touched
+- js/po-work-core.js (`PON_WORK` with vendors, `PON_JOBS`, `ponJobs`, `ponWorkOf`), js/po-new.js (`ponSheetWork`, `#pon-order`), js/print-engine.js (`po-draft` rows), js/embellishments.js (`_embCreateJob`, `_embMissingKinds`), css/workbench.css, index.html, sw.js; tests po-new, embellishment-jobs, e2e/po-new.
+### Gotchas
+- `jobCopies` has three keys only; sublimation is in `work` and `jobs`. One printing job for each PO; the others are said on it.
+### Next
+- 28 Dec: full run 40588 pass; barcode decoded from a 300 dpi render of the sheet, versions 1 and 3. Not checked: a paper print with a scanner, live data.
+- js/po-entry.js (another thread) lists printing, embroidery and dye only: a sublimation PO reads "none" there; needs `poe.w_sublimation` in js/ph-i18n.js, better the list of `po.jobs`.
+
+## Review of 04f781ea fixed, sublimation in the library (28 Dec 2026, branch claude/project-thread-gv9usw, sw v544)
+### Decisions
+- What is saved is a copy from the press, and the form is locked meanwhile. Pieces that do not add up to the total stop the save.
+- New PO remembers the library values from the pick (`S.base`): untouched boxes follow the library, typed ones stay, a colleague's later value is never written over.
+- A PO under the same code with another product's name is not "on order" in the plan either.
+- Sublimation is extra work in the library: Aqib Sublimation, 3 days. No product was marked. Tags "Printed" + only "Sublimation" = one job.
+### Files touched
+- js/po-work-core.js (`ponBase`, `ponSync`, `ponMades`, `ponFrozen`, `ponDyed`, `ponLib`), js/po-new.js (`_ponLockForm`, `_ponFollow`, `_ponLibGo`, `ponTheirs`), css/workbench.css (low screens), js/product-library.js, -edit.js (`plibPrintTags`), -fill.js, js/stock-calc.js, js/stock-plan-data.js; tests po-new, product-library, stock-plan-data, rules-emulator-product-library, e2e/po-new (part `save`).
+### Gotchas
+- Inventory Intel's own "On order" chip and PO list go by code only (`_siPoOpenFor`), so there they still show a PO of another name.
+- js/stock-plan.js line 274 (text of the rule) does not name sublimation yet.
+- Rules emulator: /tmp/emu with firebase-tools 13; its GP001 needs a colour and sizes.
+- tests/shopify-po-live.test.js swaps the exact text `filter(o=>o.got==null)` in js/stock-plan-data.js: keep it whole, chain further filters after it.
+### Checked
+- Full run before the last one-line fix: 40,612 passed, 1 failed (that text, fixed; shopify-po-live 83 pass; the full run was not repeated). Layout 2,052 pass. New PO walks and the test copy walk (238) pass. Rules emulator 26 pass on the repo rules.
+
+## Draft sheet: room for the pen (28 Dec 2026, branch claude/project-thread-gv9usw, sw v545)
+### Decisions
+- Asked by the Cutting thread after a floor test: an empty row "Cut" and an empty line "Rolls used" (last row of the table, so the measures keep their size columns), "Version n" beside the PO number on every sheet. "Printed ... by" moved above the PO number to win room. The barcode did not change.
+### Files touched
+- js/print-engine.js (`_renderPoDraft`; names and arguments as before), tests/po-new.test.js, tests/e2e/po-new.e2e.js (`sheet-full`, `sheet-full-sample`).
+- Checked: full run 40,617 pass; New PO walk (form) and test copy walk (238) pass; pages looked at. Not tried on paper.
+
+## Fifty dummy POs, New PO faults (28 Dec 2026, branch claude/project-thread-gv9usw, sw v546)
+### Decisions
+- 0 or empty total/layers means no pieces; refused with "Put a quantity". A bigger total than the app sized gives every made size a share unless the ratio was typed; missing sizes are named with "Add".
+- A library value that would change: "Only this PO" by default, old and new shown with a two-way choice. A missing detail is still filled.
+- 1366x768: open-PO warning above the product; selling panel scrolls in its box.
+### Files touched
+- js/po-work-core.js (`ponTotal`, `_ponShare`, `ponNoSize`, `ponAdd`, `ponAsks`, `ponSayLib`), js/po-new.js (`_ponChgHtml`, `_ponNoSizeSay`, `_ponInput`), css/workbench.css, tests/po-new.test.js, tests/e2e/po-new.e2e.js (part `rest`: low screen).
+
+- Checked: full run 40,638 pass; layout 2,052; axe nothing past baseline; New PO walks and test copy walk (238) pass. Not on live data, a real phone or paper.

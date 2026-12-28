@@ -173,30 +173,6 @@ function poStatusOf(po){
 function poIsV2(po){return !!po&&po.flow===2;}
 // PURE. A flow:2 PO that is not live yet (no recorded cut, no committed entry): its cut is recorded ONLY through data entry
 // (js/po-entry.js poeMakeLive). Every classic cutting entry point refuses such a PO. A legacy PO (no flow key) is never one.
-// The lifecycle list on the PO page of a flow:2 PO (QC Department phase 4). Buttons: data entry while it is a draft / in progress, the
-// manager's cut-variance approval while in progress, and the QC Department once it is live. No legacy "Go to stage" / "Force advance".
-function _poLifecycleHTML(po,lc,isOwner){
-  const fb=String(po.fbKey||'').replace(/[^A-Za-z0-9_-]/g,'');
-  const cutStaff=!!(session&&Array.isArray(session.stages)&&session.stages.includes('cutting'));
-  const hasQcd=typeof qcdCanSee==='function'&&qcdCanSee()===true;
-  const btn=(label,call)=>`<button class="mark-done-btn" style="width:auto;padding:8px 14px;font-size:13px" onclick="${call}">${label}</button>`;
-  const note={draft:'Created, waiting for data entry',inprogress:'Data entry under way',live:'Made live, QC not started',qc:'QC receiving started',done:'All units received and closed'};
-  if(lc.step==='cancelled')return'<div class="stage-item"><div class="stage-dot dot-pending"></div><div class="stage-content"><div class="stage-label" style="color:var(--text)">Cancelled</div></div></div>';
-  return lc.steps.map(function(x,i){
-    const cur=x.state==='cur',done=x.state==='done';
-    let act='';
-    if(cur&&(x.id==='draft'||x.id==='inprogress')&&cutStaff&&typeof window.poeOpen==='function')act+=btn('Open data entry (PC)',`window.poeOpen('${fb}')`);
-    if(cur&&x.id==='inprogress'&&typeof _poCutCanOverride==='function'&&_poCutCanOverride())act+=`<button class="btn-sm" onclick="window.poCutOverride('${fb}')">${po.cutOverride&&po.cutOverride.by?'Cut variance approved ✓':'Approve cut variance'}</button>`;
-    if(cur&&(x.id==='live'||x.id==='qc')&&hasQcd&&typeof qcdGoPO==='function')act+=btn('Open in QC Department',`window.qcdGoPO('${fb}')`);
-    return`<div class="stage-item" data-life="${x.id}">
-      <div class="stage-dot ${done?'dot-done':cur?'dot-active':'dot-pending'}"></div>
-      <div class="stage-content" style="flex:1"><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
-        <div><div class="stage-label" style="color:${done?'var(--green)':cur?'var(--red)':'var(--text)'}">${x.label}</div>
-          <div class="stage-meta">${done?'✓ Done':cur?'Now · '+note[x.id]:'Waiting'}</div></div>
-        <div style="flex-shrink:0;display:flex;gap:6px">${act}</div></div></div>
-    </div>${i<lc.steps.length-1?'<div class="stage-connector"></div>':''}`;
-  }).join('');
-}
 function poFlow2NotLive(po){
   return !!po&&po.flow===2&&!(po.stages&&po.stages.cutting&&po.stages.cutting.done)&&!po.cutAt&&!(po.cutEntry&&po.cutEntry.committedAt);
 }
@@ -307,43 +283,8 @@ function poFullyReceived(po){
 }
 
 // ── Registry ──
-let _poRegTab='orders';
-function renderRegistry(){
-  const reservedCount=allPOs.filter(p=>poStatusOf(p)===PO_STATUS.RESERVED).length;
-  // A cancelled PO stays in the list (with its chip) but is not a live order,
-  // so it is counted apart from the pipeline figure.
-  const cancelledCount=allPOs.filter(p=>poStatusOf(p)===_PO_CANCELLED).length;
-  const liveCount=allPOs.length-cancelledCount;
-  const sub=`${liveCount} production order${liveCount!==1?'s':''}${reservedCount?` · <span style="color:var(--accent-warning);font-weight:600">${reservedCount} reserved</span>`:''}${cancelledCount?` · <span style="color:var(--accent-urgent);font-weight:600">${cancelledCount} cancelled</span>`:''}`;
-  return`<div class="page-head"><div class="page-title">PO Registry</div><div class="page-sub">${sub}</div></div>
-  <div class="gp-tabs">
-    <button class="gp-tab${_poRegTab==='orders'?' active':''}" onclick="window.switchPoRegTab('orders')">Orders</button>
-    <button class="gp-tab${_poRegTab==='cutting'?' active':''}" onclick="window.switchPoRegTab('cutting')">Cutting / Issue Registry</button>
-  </div>
-  <div id="po-reg-tab-content">${_poRegTabContent()}</div>`;
-}
-// Tab body: the Orders list, or a live mirror of the Fabric Issue Registry
-// (issue-to-production records, with the same overview + tags). See
-// PO_PRODUCTION_FLOW_PLAN.md §4.3.
-function _poRegTabContent(){
-  if(_poRegTab==='cutting')return typeof renderFabricIssueRegistry==='function'?renderFabricIssueRegistry():'<div class="empty" style="padding:24px">Fabric Issue Registry unavailable.</div>';
-  if(typeof porRegistryHTML==='function'){try{return porRegistryHTML();}catch(e){console.warn('[pos] the PO Registry body failed, drawing the old list:',e);}}
-  return _poRegOrdersHTML();
-}
-function _poRegOrdersHTML(){
-  const reservedCount=allPOs.filter(p=>poStatusOf(p)===PO_STATUS.RESERVED).length;
-  const cancelledCount=allPOs.filter(p=>poStatusOf(p)===_PO_CANCELLED).length;
-  return`<div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
-    <input placeholder="Search name, code, fabric…" oninput="window.filterPOs(this.value)" style="flex:1;min-width:160px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--surface);outline:none">
-    <select onchange="window.filterStage(this.value)" style="padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--surface);outline:none">
-      <option value="">All stages</option><option value="reserved">🟡 Reserved${reservedCount?` (${reservedCount})`:''}</option>${STAGES.map(s=>`<option value="${s.key}">${s.label}</option>`).join('')}<option value="completed">Completed</option>${cancelledCount?`<option value="cancelled">Cancelled (${cancelledCount})</option>`:''}
-    </select>
-  </div>
-  <div id="po-list-wrap">${allPOs.length?allPOs.map(p=>poRowHTML(p)).join(''):'<div class="empty">No POs yet.</div>'}</div>`;
-}
-window.switchPoRegTab=function(tab){_poRegTab=tab;const m=document.getElementById('main-content');if(m)m.innerHTML=renderRegistry();};
-window.filterPOs=function(q){const f=allPOs.filter(p=>!q||[p.name,p.id,p.code,p.fabric].some(v=>(v||'').toLowerCase().includes(q.toLowerCase())));document.getElementById('po-list-wrap').innerHTML=f.length?f.map(p=>poRowHTML(p)).join(''):'<div class="empty">No results.</div>';};
-window.filterStage=function(s){const f=!s?allPOs:(s==='reserved'?allPOs.filter(p=>poStatusOf(p)===PO_STATUS.RESERVED):s==='cancelled'?allPOs.filter(p=>poStatusOf(p)===_PO_CANCELLED):allPOs.filter(p=>p.currentStage===s));document.getElementById('po-list-wrap').innerHTML=f.length?f.map(p=>poRowHTML(p)).join(''):'<div class="empty">No results.</div>';};
+// The three screens, the PO screen among them, are js/por-screens.js.
+function renderRegistry(){return prsHTML();}
 
 // ── My Work — defined in Chunk 5 (printing module) to support all roles ──
 
@@ -363,7 +304,7 @@ window.openStageWork=async function(fbKey,stage){
 };
 
 // ── PO Detail ──
-window.openPODetail=function(fbKey){viewingPO=fbKey;currentPage='po-detail';document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));renderDetailPage();};
+window.openPODetail=function(fbKey){if(typeof ponLeave==='function')ponLeave();viewingPO=fbKey;currentPage='po-detail';document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));renderDetailPage();window.scrollTo?.(0,0);};   // a PO opens at its top
 
 // Fabric currently RESERVED for a PO (rolls + weight), read from the live
 // fabric inventory. Used for the reserve-order coverage hint, and by Cancel / Delete PO.
@@ -494,7 +435,10 @@ function renderDetailPage(){
   if(!po){window.showPage('po-registry');return;}
   // PO flow Phase 3: while the data-entry screen (js/po-entry.js) owns this flow:2 PO, a background refresh must not replace it.
   if(po.flow===2&&typeof window.poeDetailOverride==='function'&&window.poeDetailOverride(po))return;
-  const m=document.getElementById('main-content');
+  prsShow(po.fbKey);
+}
+// "More" on the PO screen (js/por-screens.js): the buttons, the banners and the slots of other modules, then the body of js/po-registry.js.
+function poMoreHTML(po){
   const isOwner=['owner','manager'].includes(session.role);
   const _isReserved=poStatusOf(po)===PO_STATUS.RESERVED&&!poIsV2(po);   // flow:2: its own Draft / In progress banner below, never "Reserve order"
   const _flowBanner=_poFlowBannerHTML(po);
@@ -517,47 +461,13 @@ function renderDetailPage(){
     ${_heldRolls.rolls?`<div style="font-size:13px;margin:8px 0">${_heldRolls.rolls} fabric roll(s) are still held for this PO: ${_gpEsc(_heldRolls.codes.join(', '))}</div>
     <button class="btn-outline" style="font-size:13px" onclick="window.poPutRollsBack('${po.fbKey}')">Put held rolls back in stock</button>`:''}
   </div>`:'';
-  // QC Department phase 4: a new-style (flow:2) PO shows its five-step lifecycle, never the six legacy stages or their stage-work buttons.
-  const _lc=typeof poFlowLifecycle==='function'?poFlowLifecycle(po):null;
-  const stagesHTML=_lc?_poLifecycleHTML(po,_lc,isOwner):STAGES.map(s=>{
-    const sd=po.stages?.[s.key]||{};const isDone=!!sd.done;const isCurrent=po.currentStage===s.key;
-    const canUpdate=session.stages?.includes(s.key)&&isCurrent;
-    return`<div class="stage-item">
-      <div class="stage-dot ${isDone?'dot-done':isCurrent?'dot-active':'dot-pending'}"></div>
-      <div class="stage-content" style="flex:1">
-        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
-          <div>
-            <div class="stage-label" style="color:${isDone?'var(--green)':isCurrent?'var(--red)':'var(--text)'}">${s.label}</div>
-            ${isDone?`<div class="stage-meta">✓ Done by ${sd.doneBy||'?'} · ${sd.doneAt?new Date(sd.doneAt).toLocaleDateString('en-GB'):''}</div>`:''}
-            ${isCurrent&&!isDone?`<div class="stage-meta" style="color:var(--red)">In progress — ${s.owner}'s turn</div>`:''}
-            ${!isDone&&!isCurrent?`<div class="stage-meta">Waiting · ${s.owner}</div>`:''}
-            ${sd.notes?`<div class="stage-meta" style="font-style:italic">"${sd.notes}"</div>`:''}
-            ${sd.dueDate?`<div class="stage-meta">Due: ${sd.dueDate}</div>`:''}
-          </div>
-          <div style="flex-shrink:0;display:flex;gap:6px">
-            ${canUpdate&&!poFlow2NotLive(po)?`<button class="mark-done-btn" style="width:auto;padding:8px 14px;font-size:13px" onclick="window.openStageWork('${po.fbKey}','${s.key}')">Go to stage</button>`:''}
-            ${canUpdate&&poFlow2NotLive(po)&&typeof window.poeOpen==='function'?`<button class="mark-done-btn" style="width:auto;padding:8px 14px;font-size:13px" onclick="window.poeOpen('${po.fbKey}')">Open data entry (PC)</button>`:''}
-            ${isOwner&&isCurrent&&!canUpdate?`<button class="btn-sm" onclick="window.ownerAdvance('${po.fbKey}','${s.key}')">Force advance</button>`:''}
-            ${s.key==='cutting'&&isCurrent&&!isDone&&_poCutCanOverride()?`<button class="btn-sm" onclick="window.poCutOverride('${po.fbKey}')">${po.cutOverride&&po.cutOverride.by?'Cut variance approved ✓':'Approve cut variance'}</button>`:''}
-          </div>
-        </div>
-      </div>
-    </div><div class="stage-connector"></div>`;
-  }).join('');
-
-  // The body below the header: the PO Registry's timeline (js/po-registry.js, RG4) when it is loaded; the old cards if not, or if it throws.
-  let _porBody=null;
-  if(typeof porDetailBodyHTML==='function'){try{_porBody=porDetailBodyHTML(po);}catch(e){_porBody=null;console.warn('[pos] the PO detail body failed, drawing the old one:',e);}}
-  m.innerHTML=`<button class="back-btn" onclick="window.showPage('po-registry')">← Back to registry</button>
-  <div class="page-head" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
-    <div><div class="page-title">${/^PO-/.test(String(po.id||''))?'':'PO '}${po.id}</div><div class="page-sub">By ${po.createdBy||'—'} · ${po.createdAt||''}</div></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
+  return`<div class="page-sub">By ${_poCutEsc(po.createdBy||'-')}, ${_poCutEsc(po.createdAt||'')}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 12px">
       ${typeof window.poPrintButtonHTML==='function'?window.poPrintButtonHTML(po,_isCancelled):`<button class="btn-pdf" onclick="window.generatePOPdf('${po.fbKey}')">⬇ PDF</button>`}
       ${typeof ponOwns==='function'&&ponOwns(po)?ponButtons(po):_poCanEdit()?`<button class="btn-outline" style="font-size:13px" onclick="window.openPOEdit('${po.fbKey}')">Edit PO</button>`:''}
       ${_poCanDelete()?`<button class="btn-outline" style="font-size:13px" onclick="window.deletePO('${po.fbKey}','${po.id}')">Delete PO</button>`:''}
-      ${_poCanCancel()&&!_isCancelled&&po.currentStage!=='completed'?`<button class="btn-outline" style="font-size:13px" onclick="window.cancelPO('${po.fbKey}','${po.id}')">Cancel PO</button>`:''}
+      ${_poCanCancel()&&!_isCancelled&&po.currentStage!=='completed'&&!_poCutDone(po)?`<button class="btn-outline" style="font-size:13px" onclick="window.cancelPO('${po.fbKey}','${po.id}')">Cancel PO</button>`:''}
     </div>
-  </div>
   ${typeof window.poPrintInfoHTML==='function'?window.poPrintInfoHTML(po):''}
   ${_poJobCopiesHTML(po)}
   ${_reservedBanner}
@@ -566,52 +476,14 @@ function renderDetailPage(){
   ${typeof window.phPoInstructionsSlot==='function'?window.phPoInstructionsSlot(po):''}
   ${typeof window.phPoDetailCardSlot==='function'?window.phPoDetailCardSlot(po):''}
   ${typeof window.phPoQcCardSlot==='function'?window.phPoQcCardSlot(po):''}
-  ${typeof ponOwns==='function'?ponLine(po):''}${_porBody!==null?_porBody+'<div style="height:80px"></div>':`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
-    <div class="card" style="margin-bottom:0"><div class="card-title">Product</div>
-      <div class="info-row"><span class="info-label">Name</span><span style="font-weight:500">${po.name||'—'}</span></div>
-      <div class="info-row"><span class="info-label">Code</span><span>${po.code||'—'}</span></div>
-      <div class="info-row"><span class="info-label">Pattern</span><span>${_poPattern(po)||'—'}</span></div>
-      <div class="info-row"><span class="info-label">Total qty</span><span>${po.qty||'—'} pcs</span></div>
-      <div class="info-row"><span class="info-label">Ratio</span><span>${po.ratio||'—'}</span></div>
-    </div>
-    <div class="card" style="margin-bottom:0"><div class="card-title">Fabric & supply</div>
-      <div class="info-row"><span class="info-label">Fabric</span><span>${po.fabric||'—'}</span></div>
-      <div class="info-row"><span class="info-label">Code</span><span>${po.fabricCode||'—'}</span></div>
-      <div class="info-row"><span class="info-label">Store</span><span>${po.store||'—'}</span></div>
-      <div class="info-row"><span class="info-label">Rolls</span><span>${po.totalRoll||'—'}</span></div>
-      <div class="info-row"><span class="info-label">Weight</span><span>${po.totalWeight||'—'}</span></div>
-    </div>
-  </div>
-  <div class="card"><div class="card-title">Size breakdown</div>
-    <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px">
-      ${['XS','S','M','L','XL','2XL'].map(sz=>`<div style="text-align:center;padding:8px 4px;background:var(--surface-2);border-radius:6px"><div style="font-size:11px;color:var(--muted)">${sz}</div><div style="font-size:19px;font-weight:700">${po.sizes?.[sz]||0}</div>${po.cutQty?.[sz]!=null?`<div style="font-size:11px;color:var(--green)">Cut:${po.cutQty[sz]}</div>`:''}</div>`).join('')}
-    </div>
-  </div>
-  ${po.notes?`<div class="card"><div class="card-title">Notes</div>
-    <div style="color:var(--accent-urgent);font-weight:600;font-size:14px;white-space:pre-wrap">${_gpEsc(po.notes)}</div>
-  </div>`:''}
-  ${po.damageFlagged||po.damageSummary?`<div class="card" style="border:1px solid var(--accent-urgent)"><div class="card-title" style="color:var(--accent-urgent)">⚠ Damage report</div>
-    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px">
-      <div style="text-align:center;padding:8px 4px;background:var(--accent-urgent-soft);border-radius:6px"><div style="font-size:11px;color:var(--muted)">Cut</div><div style="font-size:17px;font-weight:700">${po.damageSummary?.cutTotal||0}</div></div>
-      <div style="text-align:center;padding:8px 4px;background:var(--accent-urgent-soft);border-radius:6px"><div style="font-size:11px;color:var(--accent-urgent)">Damaged</div><div style="font-size:17px;font-weight:700;color:var(--accent-urgent)">${po.damageSummary?.total||0}</div></div>
-      <div style="text-align:center;padding:8px 4px;background:var(--soft);border-radius:6px"><div style="font-size:11px;color:var(--muted)">Usable</div><div style="font-size:17px;font-weight:700;color:var(--text)">${po.damageSummary?.usable||0}</div></div>
-      <div style="text-align:center;padding:8px 4px;background:${(po.damagePercent||0)>1.5?'#fee2e2':'#fef9e7'};border-radius:6px"><div style="font-size:11px;color:var(--muted)">Rate</div><div style="font-size:17px;font-weight:700;color:${(po.damagePercent||0)>1.5?'#dc2626':'var(--amber)'}">${(po.damagePercent||0).toFixed(2)}%</div></div>
-    </div>
-    ${po.damageSummary?.bySize?`<div style="font-size:12px;color:var(--muted)">By size: ${Object.entries(po.damageSummary.bySize).filter(([,v])=>v>0).map(([k,v])=>`${k}: ${v}`).join(' · ')||'None'}</div>`:''}
-  </div>`:''}
-  ${po.imgFront||po.imgBack?`<div class="card"><div class="card-title">Product images</div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-      ${po.imgFront?`<div><div style="font-size:12px;color:var(--muted);margin-bottom:6px;font-weight:500">FRONT</div><img src="${po.imgFront}" style="width:100%;border-radius:8px;max-height:320px;object-fit:cover"></div>`:''}
-      ${po.imgBack?`<div><div style="font-size:12px;color:var(--muted);margin-bottom:6px;font-weight:500">BACK</div><img src="${po.imgBack}" style="width:100%;border-radius:8px;max-height:320px;object-fit:cover"></div>`:''}
-    </div></div>`:''}
-  <div class="card"><div class="card-title">Production timeline</div>
-    ${stagesHTML}
-    ${po.currentStage==='completed'?`<div class="stage-item"><div class="stage-dot dot-done"></div><div class="stage-content"><div class="stage-label" style="color:var(--green)">Completed ✓</div><div class="stage-meta">All stages done</div></div></div>`:''}
-  </div><div style="height:80px"></div>`}`;
+  ${typeof ponOwns==='function'?ponLine(po):''}${porDetailBodyHTML(po)}`;
+}
+// Once it is in the document: what the slots read for themselves.
+function poMoreAfter(po){
   _poFlowBannerFill(po);
   if(typeof window.phPoDetailCardFill==='function')window.phPoDetailCardFill(po);
   if(typeof window.phPoQcCardFill==='function')window.phPoQcCardFill(po);   // QC9: read-only QC reconciliation card (js/qc-shared.js)
-  if(_porBody!==null&&typeof porDetailAfter==='function')porDetailAfter(po);  // RG4: reads this PO's bundles once, then repaints the timeline
+  porDetailAfter(po);
 }
 
 // PO edit/delete (Sept 2026 grant) — owners, + Mustafa by username. Same
@@ -711,7 +583,9 @@ window.deletePO=async function(fbKey,poId){
   const po=(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).find(p=>p.fbKey===fbKey)||{id:poId,fbKey};
   // Look BEFORE anything is changed — not even the fabric restock below runs
   // for a PO that is about to be refused.
-  const res=await _poLinkedRecords(po);
+  const res=await _poLinkedRecords(po);let trail=false;                      // trail: a draft of New PO with a store request nobody gave anything out for. It goes with the PO
+  if(typeof ponTrail==='function')try{trail=await ponTrail(po);}catch(e){res.failed.push('po_issue_requests');}
+  if(trail&&res.counts.trim===1){res.counts.trim=0;res.total--;}
   if(res.failed.length){
     showToast(`PO ${poId} was NOT deleted: could not read ${res.failed.join(', ')} from the server (offline or refused), so it cannot be shown to have no linked records. Nothing was changed.`,true);
     return;
@@ -719,7 +593,7 @@ window.deletePO=async function(fbKey,poId){
   if(res.total>0){
     const msg=`PO ${poId} cannot be deleted: it has ${_poLinkSummary(res)}. Deleting it would leave those records pointing at a PO that no longer exists. Nothing was changed.`;
     showToast(msg,true);
-    if(_poCanCancel()&&poStatusOf(po)!==_PO_CANCELLED&&await poAsk(`${msg}\n\nCancel PO ${poId} instead? It stays in the registry marked Cancelled and leaves the pipeline. Nothing is removed.`,{ok:'Cancel the PO',no:'Keep it'})){
+    if(_poCanCancel()&&poStatusOf(po)!==_PO_CANCELLED&&!_poCutDone(po)&&await poAsk(`${msg}\n\nCancel PO ${poId} instead? It stays in the registry marked Cancelled and leaves the pipeline. Nothing is removed.`,{ok:'Cancel the PO',no:'Keep it'})){
       return window.cancelPO(fbKey,poId);
     }
     return;
@@ -730,7 +604,8 @@ window.deletePO=async function(fbKey,poId){
     // Before the PO is gone. If the rolls cannot go back it throws, and the PO is not deleted.
     let restockNote='';
     if(held.rolls)restockNote=` · ${await fabReleaseForPO(poId,held.codes,'deleted')} fabric roll(s) put back in stock`;
-    await deleteDoc(doc(db,'pos',fbKey));await logActivity('PO deleted',`PO ${poId} deleted`);showToast(`PO ${poId} deleted${restockNote}`);await loadData();window.showPage('po-registry');
+    if(typeof ponDraft==='function'&&ponDraft(po))await ponDelete(po);else await deleteDoc(doc(db,'pos',fbKey));
+    await logActivity('PO deleted',`PO ${poId} deleted`);showToast(`PO ${poId} deleted${restockNote}`);await loadData();window.showPage('po-registry');
   }
   catch(e){showToast('Error: '+e.message,true);}
 };
@@ -793,8 +668,7 @@ function _poOwnRecords(po){
   if(!po)return 0;
   let n=0;
   Object.keys(po.stages||{}).forEach(k=>{if(po.stages[k]&&po.stages[k].done)n++;});
-  const nonEmpty=o=>!!o&&typeof o==='object'&&Object.keys(o).some(k=>Number(o[k])>0);
-  if(nonEmpty(po.cutQty)||nonEmpty(po.cutBySize))n++;
+  if(_poHasPieces(po.cutQty)||_poHasPieces(po.cutBySize)||_poHasPieces(po.cutEntry&&po.cutEntry.sizes))n++;
   ['bundleIds','packingReceipts','stockTransfers'].forEach(k=>{if(Array.isArray(po[k])&&po[k].length)n+=po[k].length;});
   return n;
 }
@@ -831,6 +705,10 @@ function _poLinkSummary(res){
   return parts.join(', ');
 }
 function _poCanCancel(){return !!(session&&(session.role==='owner'||session.u==='mustafa'));}
+// A PO that is cut, or cut in part, cannot be cancelled, old-style or new (Afnan): the pieces exist, so it goes on or is finished.
+// Cut pieces typed in data entry count at once (cutEntry.sizes), before the PO is made live.
+const _poHasPieces=o=>!!o&&typeof o==='object'&&Object.keys(o).some(k=>Number(o[k])>0);
+const _poCutDone=po=>!!po&&!!(po.cutAt||po.cutEntry&&(po.cutEntry.committedAt||_poHasPieces(po.cutEntry.sizes))||po.stages&&po.stages.cutting&&po.stages.cutting.done||_poHasPieces(po.cutQty)||_poHasPieces(po.cutBySize));
 // Cancel a PO without removing anything. Only NEW fields are added, and the
 // two values it overwrites are kept beside them (cancelledFromStatus /
 // cancelledFromStage), so a cancel can always be read back and undone by
@@ -921,9 +799,10 @@ window.cancelPO=async function(fbKey,poId){
   const po=(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
   const id=po.id||poId;
-  const st=poStatusOf(po);
+  const st=poStatusOf(po),isCut=`${id} already has cut pieces, so it cannot be cancelled. Nothing was changed.`;
   if(st===_PO_CANCELLED){showToast(`${id} is already cancelled.`,true);return;}
   if(st===PO_STATUS.COMPLETE||po.currentStage==='completed'){showToast(`${id} is completed and cannot be cancelled.`,true);return;}
+  if(_poCutDone(po)){showToast(isCut,true);return;}
   const ans=await poAsk(`Why is ${id} being cancelled? (Required — it is kept on the PO.)`,{field:'text',label:'Reason',required:true,ok:'Cancel the PO',no:'Keep it',danger:true});
   const reason=String(ans&&ans.value||'').trim();
   if(!reason){showToast(`${id} was NOT cancelled: a reason is required. Nothing was changed.`,true);return;}
@@ -944,6 +823,7 @@ window.cancelPO=async function(fbKey,poId){
       const lst=poStatusOf(lv);
       if(lst===_PO_CANCELLED)return{blocked:'already'};
       if(lst===PO_STATUS.COMPLETE||lv.currentStage==='completed')return{blocked:'complete'};
+      if(_poCutDone(lv))return{blocked:'cut'};   // cut on another computer while the reason was typed
       const patch={
         poStatus:_PO_CANCELLED,currentStage:null,
         cancelledAt:cancel.at,cancelledBy:cancel.by,cancelledReason:cancel.reason,
@@ -960,7 +840,7 @@ window.cancelPO=async function(fbKey,poId){
       return{jobs:jobs.map(j=>({id:j.id,patch:j.patch})),po:lv};
     });
     if(out.blocked){
-      showToast(out.blocked==='gone'?'PO not found.':out.blocked==='already'?`${id} is already cancelled.`:`${id} is completed and cannot be cancelled.`,true);
+      showToast(out.blocked==='gone'?'PO not found.':out.blocked==='already'?`${id} is already cancelled.`:out.blocked==='cut'?isCut:`${id} is completed and cannot be cancelled.`,true);
       await loadData();
       return;
     }
