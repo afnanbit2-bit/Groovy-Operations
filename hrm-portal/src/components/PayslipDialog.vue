@@ -278,7 +278,7 @@ function startPay() {
         <p v-if="loanDirty && !loanMsg" class="muted" style="margin: 0; font-size: 12.5px" data-testid="loan-unsaved">Not saved yet: Save draft, Recalculate or Approve keeps {{ loanStr.trim() === '' ? 'none entered' : fmtPKR(loanTaken) }}.</p>
         <div v-if="loanMsg" class="bn red" role="alert" data-testid="loan-error"><span>{{ loanMsg }}</span></div>
       </section>
-      <div v-if="isStaff && ps.canView && state === 'approved'" class="bn blue" role="status" data-testid="check-note"><span v-if="checked">Checked against net pay {{ pkr(Number(s.checkedNet)) }}. If any figure changes, the check is cleared.</span><span v-else><b>Waiting for a check.</b> Afnan or Ammar should check these figures before this slip is paid.<template v-if="s.approvedByName"> Prepared by {{ staffLabel(s.approvedByName, isStaff) }}.</template></span></div>
+      <p v-if="isStaff && ps.canView && state === 'approved'" class="muted" style="margin: 0; font-size: 12.5px" role="status" data-testid="check-note"><span v-if="checked">Checked against net pay {{ pkr(Number(s.checkedNet)) }}. If any figure changes, the check is cleared.</span><span v-else>Waiting for a check. Afnan or Ammar should check these figures before this slip is paid.<template v-if="s.approvedByName"> Prepared by {{ staffLabel(s.approvedByName, isStaff) }}.</template></span></p>
       <div v-if="attWarn" class="bn amber" role="status" data-testid="att-warning"><span>{{ attWarn }}</span></div>
       <div v-if="notes.length" class="bn amber" role="status" data-testid="pay-notes"><span>{{ notes.join(' ') }}</span></div>
       <div v-if="err" class="bn red" role="alert" data-testid="slip-error"><span>{{ err }}</span></div>

@@ -1459,3 +1459,9 @@
 - js/po-work-core.js (`ponTotal`, `_ponShare`, `ponNoSize`, `ponAdd`, `ponAsks`, `ponSayLib`), js/po-new.js (`_ponChgHtml`, `_ponNoSizeSay`, `_ponInput`), css/workbench.css, tests/po-new.test.js, tests/e2e/po-new.e2e.js (part `rest`: low screen).
 
 - Checked: full run 40,638 pass; layout 2,052; axe nothing past baseline; New PO walks and test copy walk (238) pass. Not on live data, a real phone or paper.
+
+## Payslip second check: no info banner (28 Dec 2026, Ammar's rule: no blue/green info banners in HRM)
+- PayslipDialog.vue: the blue `bn blue` check-note is now a plain muted `<p data-testid=check-note>`; wording unchanged; amber pay-form warning kept. Legacy js/payslip-screen.js already used plain text, unchanged.
+- Test: hrm-portal/tests/payroll.screens.test.ts asserts no `bn`/`blue` class, "Prepared by" present, dashed tag text. No sw.js bump: no served file changed (portal is not precached).
+- Rules emulator (hrm-db suite, patched hrm draft CHECK_RULE=on vs repo CHECK_RULE=off): hrm.js 958/21 vs 943/21 (same 21 fails, +15 new passes); excuse suite has a random-date flake.
+- "zero unintended differences" D and E (107 cells): fail on clean origin/main too; laterExpected in tests/rules-emulator-hrm.js lacks collections added after Phase C (order_holds etc.).

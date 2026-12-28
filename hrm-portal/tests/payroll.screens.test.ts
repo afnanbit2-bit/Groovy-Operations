@@ -137,6 +137,10 @@ describe('payslip dialog: approve, unapprove and mark paid', () => {
     expect(q('[data-act=check]')!.getAttribute('title')).toBe('Someone else must check this.')
     expect((q('[data-act=markpaid]') as HTMLButtonElement).disabled).toBe(false)   // CHANGED: was disabled with 'Needs a check by Afnan or Ammar first'
     expect(q('[data-testid=check-note]')!.textContent).toMatch(/Waiting for a check/)
+    expect(q('[data-testid=check-note]')!.textContent).toMatch(/Prepared by/)   // CHANGED: plain muted text now; Ammar's rule is no blue/green info banner
+    expect(q('[data-testid=check-note]')!.classList.contains('bn')).toBe(false)
+    expect(q('[data-testid=check-note]')!.classList.contains('blue')).toBe(false)
+    expect(q('[data-testid=check-tag]')!.textContent).toBe('Waiting for check')
     expect(W(f).filter((c) => c.collection === 'payslips')).toEqual([])
     await click('[data-act=markpaid]')
     expect(q('[data-testid=nocheck-note]')!.textContent).toBe('This slip has not been checked by Afnan or Ammar.')
