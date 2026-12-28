@@ -363,9 +363,10 @@ async function _phclFragment(o){
   app.ctx.console={warn(){},log(){},error(){}};
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-ui.js'),'utf8'),app.ctx,{filename:'ph-ui.js'});
   const LONG='A Very Long Article Name That Must Wrap Onto Several Lines Instead Of Clipping Or Pushing The Row Sideways';
+  app.ctx.__registry=await _porFragment({});
   vm.runInContext(`
-    var _poRegTab='orders',_fabInvDrillKey=null;
-    function renderRegistry(){return '<div class="page-head"><div class="page-title">PO Registry</div><div class="page-sub">12 production orders</div></div><div class="gp-tabs"><button class="gp-tab active" onclick="void 0">Orders</button><button class="gp-tab" onclick="void 0">Cutting / Issue Registry</button></div><div><input placeholder="Search name, code, fabric" style="width:100%"><div class="empty">${LONG}</div></div>';}
+    var _fabInvDrillKey=null;
+    function renderRegistry(){return __registry;}
     function renderFabricPage(){return '<div class="page-head"><div class="page-title">Fabric Inventory</div></div><div class="gp-tabs"><button class="gp-tab active" onclick="void 0">Stock</button><button class="gp-tab" onclick="void 0">Fabric In</button><button class="gp-tab" onclick="void 0">Issue</button><button class="gp-tab" onclick="void 0">Issue Registry</button></div><div id="fab-tab-content"><div class="empty">${LONG}</div></div>';}
     window.switchFabTab=function(){};`,app.ctx,{filename:'fakes.js'});
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-mod-classic.js'),'utf8'),app.ctx,{filename:'ph-mod-classic.js'});
@@ -846,7 +847,7 @@ async function _phrFragment(o){
 }
 
 
-// PO Registry fragments: the REAL js/shared.js + js/pos.js + ph-core + po-flow + por-core + po-registry + po-track, a hand fixture. Drawn on the Old tab (o.live: the hub).
+// The three PO Registry screens with the real modules (tests/prs-app.js) over a hand fixture. o.go(app) brings the screen; o.many: a full place.
 function _porFragment(o){
   const DAY=86400000,NOW=Date.parse('2026-10-15T12:00:00+05:00');
   const mk=(n,over)=>Object.assign({fbKey:'PO-'+n,id:'PO-'+n,name:'Tee '+n,code:'GST'+n,fabric:'Single Jersey 180',createdBy:'Mustafa',ts:NOW-(n-100)*DAY,
@@ -863,30 +864,19 @@ function _porFragment(o){
     mk(170,{currentStage:'completed',stages:{qc:{done:true,doneAt:'2026-10-10T06:00:00.000Z'}}})
   ];
   const passes=[{id:'GP-312',gpType:'fabric',poId:'125',date:'2026-09-07',cutMaster:'Alam',totalWeight:40.1},{id:'GP-315',gpType:'fabric',poId:'152',date:'2026-10-13',cutMaster:'Hassan Ahmed Khan'}];
-  if(o.live)pos.push(
+  pos.push(
     mk(181,{flow:2,poStatus:'reserved',currentStage:null,releasedAt:null,ts:Date.now()-9*DAY,createdAt:null,name:'Draft Tee With A Rather Long Article Name That Has To Wrap',priority:'urgent',sheetVersion:1,oversell:true,dueDate:'2026-10-01'}),
     mk(182,{flow:2,currentStage:'qc',cutAt:new Date(Date.now()-6*DAY).toISOString(),cutQty:{S:20,M:41},stages:{cutting:{done:true}}}),
     mk(183,{flow:2,currentStage:'qc',cutAt:new Date(Date.now()-9*DAY).toISOString(),cutQty:{S:20,M:41},stages:{cutting:{done:true}},moves:[{to:'dye',day:new Date(Date.now()-2*DAY).toISOString().slice(0,10),at:Date.now()-2*DAY,by:'ammar',byName:'Ammar'}]}),
     mk(184,{flow:2,currentStage:'qc',cutAt:new Date(Date.now()-6*DAY).toISOString(),cutQty:{S:20,M:41},stages:{cutting:{done:true}},sheetVersion:1,jobs:[{kind:'printing',vendor:'Asghar Printing'}]}));
-  if(o.live)passes.push({id:'GP-401',gpType:'garments',gpReason:'process',poId:'184',purpose:'Printing',dest:'Asghar Printing',date:new Date(Date.now()-5*DAY).toISOString().slice(0,10),ts:Date.now()-5*DAY,items:[{size:'S',units:20},{size:'M',units:41}],totalUnits:61,returnedQty:20,expectReturn:true,returnStatus:'Partial'});
-  const app=loadApp({files:['js/shared.js','js/pos.js','js/ph-core.js','js/po-flow.js','js/por-core.js','js/po-registry.js','js/ph-write.js','js/po-track.js','js/po-marks.js'],currentPage:'po-registry',
-    session:{u:'afnan',name:'Afnan',role:'owner',canPO:true}});
-  app.run('session='+JSON.stringify({u:'afnan',name:'Afnan',role:'owner',canPO:true})+';_poRegTab='+JSON.stringify(o.live?'live':'old')+';');
-  app.run('loadData=async function(){};');
-  app.run(fs.readFileSync(path.join(ROOT,'js/gatepass.js'),'utf8').match(/function _gpEsc\(s\)\{[^\n]*\}/)[0]);
-  if(o.live)app.run('_porState.ticks={"PO-182":1};');
-  app.run('allPOs='+JSON.stringify(o.empty?[]:pos)+';allPasses='+JSON.stringify(passes)+';_posLoadAt='+NOW+';_posLoadFailed='+JSON.stringify(o.failed?['pos']:[])+';');
-  app.run('phCanSee=function(){return true;};phLoadStage=function(){return Promise.resolve({ok:true});};phGet=function(s){return s==="marks"?{ok:true,rows:[{fbKey:"PO-140",marks:{hold:{reason:"waiting for rib"},priority:"urgent"}}]}:{ok:true,rows:[]};};');
-  if(o.acts)app.run('window.generatePOPdf=function(){};_porActOpen='+JSON.stringify(o.acts)+';');
-  if(o.group)app.run('_porState.group='+JSON.stringify(o.group)+';_porState.view="all";');
-  if(o.detail){
-    const ids=Array.isArray(o.detail)?o.detail:[o.detail];
-    return Promise.resolve(ids.map(function(id){app.run('viewingPO='+JSON.stringify(id)+';renderDetailPage();');return app.el('main-content').innerHTML;}).join('<hr>'));
-  }
-  let html=app.run('renderRegistry()');
-  if(o.failed){app.run('_posLoadFailed=[];allPOs=[];');html+='<hr>'+app.run('porRegistryHTML()');}
-  html=html.replace('<div id="por-pick">','<div id="por-pick" style="position:static">');   // sticky: here it would cover the row scrolled under it (the documented false hit)
-  return Promise.resolve(html);
+  if(o.many)for(let i=0;i<40;i++)pos.push(mk(300+i,{flow:2,currentStage:'qc',name:'Tee with a rather long name '+i,priority:i%9?'':'urgent',sheetVersion:1,cutAt:new Date(Date.now()-(i%20)*DAY).toISOString(),cutQty:{S:200+i},stages:{cutting:{done:true}}}));
+  passes.push({id:'GP-401',gpType:'garments',gpReason:'process',poId:'184',purpose:'Printing',dest:'Asghar Printing',date:new Date(Date.now()-5*DAY).toISOString().slice(0,10),ts:Date.now()-5*DAY,items:[{size:'S',units:20},{size:'M',units:41}],totalUnits:61,returnedQty:20,expectReturn:true,returnStatus:'Partial'});
+  const app=require('./prs-app').boot({pos:o.empty?[]:pos,passes:passes,failed:o.failed?['pos']:[],loadAt:o.failed?'null':undefined,width:1440});
+  app.run('phCanSee=function(){return true;};phLoadStage=function(){return Promise.resolve({ok:true});};phGet=function(s){return s==="marks"?{ok:true,rows:[{fbKey:"PO-184",marks:{hold:{reason:"waiting for rib"},priority:"urgent"}}]}:{ok:true,rows:[]};};');
+  app.home();if(o.go)o.go(app);
+  let html=app.html();
+  if(o.more){app.run('poMoreAfter(_prsPo())');html=html.replace(/(<div[^>]*id="por-detail"[^>]*>)[\s\S]*?(<\/div>)/,(x,a,b)=>a+app.el('por-detail').innerHTML+b);}
+  return Promise.resolve('<div id="prs" class="prs">'+html+'</div>');
 }
 // PO flow redesign, Phase 2 (flow:2 readers): the REAL js/shared.js + pos.js + po-print.js + por-core + po-registry + ph-core + po-flow over a hand fixture of
 // flow:2 POs (draft, over-a-week draft, in progress, in progress overdue + on hold, live, cancelled before it went live) and a legacy PO beside them.
@@ -906,7 +896,7 @@ function _poflApp(){
     mk(206,{flow:2,poStatus:'cancelled',cancelledReason:'wrong article'}),
     mk(301,{poStatus:'reserved'})
   ];
-  const app=loadApp({files:['js/shared.js','js/pos.js','js/po-print.js','js/por-core.js','js/po-registry.js','js/ph-core.js','js/po-flow.js'],currentPage:'po-registry',
+  const app=loadApp({files:['js/shared.js','js/pos.js','js/po-print.js','js/por-core.js','js/po-registry.js','js/ph-core.js','js/po-flow.js','js/ph-write.js','js/po-track.js'],currentPage:'po-registry',
     session:{u:'afnan',name:'Afnan',role:'owner',canPO:true}});
   app.run('session='+JSON.stringify({u:'afnan',name:'Afnan',role:'owner',canPO:true}));
   app.run('loadData=async function(){};');
@@ -920,14 +910,11 @@ function _poflFragment(kind){
   const need=(html,list,what)=>{list.forEach(function(re){if(!re.test(html))throw new Error('po flow fragment ('+what+'): the markup lacks '+re+' so it would measure nothing');});return html;};
   const app=_poflApp();
   if(kind==='rows'){
-    let html=app.run('renderRegistry()');
-    // the opened actions of a draft (entry item switched off WITH its reason) and of an in-progress PO, drawn under their own rows
-    const acts=['PO-201','PO-204'].map(function(id){return app.run('porActionsHTML(Object.assign(porFacts(allPOs.filter(function(p){return p.id==="'+id+'";})[0],porIndexCached({passes:[],marks:[],jobs:[]}),{now:Date.now()}),{}))');}).join('<hr>');
-    html+='<hr>'+acts+'<hr>'+app.run('(function(){_poRegTab="old";_porState.view="all";_porState.group="none";return renderRegistry();})()');
-    return Promise.resolve(need(html,[/>Draft</,/>Cutting</,/>Entry late</,/On hold: waiting for the trims/,/Cut, place not told/,/Cancelled/,/pofl-gated/,/Data entry screen not available yet/,/Waiting long/,/Waiting for cutting/,/por-mile/],'rows'));
+    const html=app.run('allPOs.map(porRowForPO).join("")');
+    return Promise.resolve(need(html,[/>Draft</,/>Cutting</,/>Entry late</,/On hold: waiting for the trims/,/After the cut/,/Cancelled/,/Waiting long/,/Waiting for cutting/],'rows'));
   }
   if(kind==='print'){
-    const out=['PO-201','PO-203','PO-205','PO-301'].map(function(id){app.run('viewingPO='+JSON.stringify(id)+';renderDetailPage();');return app.el('main-content').innerHTML;});
+    const out=['PO-201','PO-203','PO-205','PO-301'].map(function(id){return'<div class="prs"><div class="moreb">'+app.run('poMoreHTML(allPOs.find(p=>p.fbKey==='+JSON.stringify(id)+'))')+'</div></div>';});
     return Promise.resolve(need(out.join('<hr>'),[/pofl-banner/,/Draft — data entry not started/,/Data entry in progress/,/Printing opens when the data is complete and the PO is live\./,/pofl-jobcopies/,/<button[^>]*id="po-print-btn"[^>]*disabled/,/Print PO - after cut/,/Print PO \(before cut\)/,/Print all selected/],'print'));
   }
   throw new Error('unknown po flow fragment');
@@ -2997,14 +2984,18 @@ const FRAGMENTS={
   },
   // Recipe Embroidery Codes: the edit-form rows (code/candle/shade/position/
   // note, remove button) and the worker card's list, with long values.
-  // PO Registry (js/po-registry.js, RG3): the real body through the real js/pos.js renderRegistry() hand-over, over a hand fixture.
-  'po registry — Live: the chain, stuck, drafts waiting, one picked':()=>_porFragment({live:true}),
-  'po registry — the list (Active, long name, on hold, qty mismatch, no fabric)':()=>_porFragment({}),
-  'po registry — grouped by stage with a collapsed reserved group':()=>_porFragment({group:'stage'}),
-  'po registry — failed read and empty':()=>_porFragment({failed:true}),
-  'po registry — a row with its quick actions open (owner)':()=>_porFragment({acts:'PO-161'}),
-  'po registry — the detail timeline (stitching, damage, on hold, photos)':()=>_porFragment({detail:'PO-125'}),
-  'po registry — the detail on a reserved and a cancelled PO':()=>_porFragment({detail:['PO-161','PO-160']}),
+  // PO Registry (js/por-screens.js): every screen, with long names, a hold, a vendor, a full place, a kept word and an overtaken one.
+  'po registry — how many are stuck':()=>_porFragment({}),
+  'po registry — one place':()=>_porFragment({go:a=>a.act('place','cut')}),
+  'po registry — a full place, with filters':()=>_porFragment({many:true,go:a=>a.act('place','cut')}),
+  'po registry — dates chosen':()=>_porFragment({go:a=>{a.run('_prsRange({by:"cut",from:porDay(Date.now()-7*86400000)});prsDraw()');}}),
+  'po registry — one PO, a place picked, More open':()=>_porFragment({more:true,go:a=>{a.open('PO-182');a.act('to','printing');a.act('more');}}),
+  'po registry — one PO at a vendor, on hold':()=>_porFragment({go:a=>a.open('PO-184')}),
+  'po registry — words that wait, and one overtaken':()=>_porFragment({go:a=>{a.kept.set('groovy-pot-wait:afnan',JSON.stringify([{n:'1',id:'PO-182',to:'printing',day:'2026-10-14',seen:null,t:1},{n:'2',id:'PO-183',to:'qc',day:'2026-10-14',seen:null,t:1,bad:'Ammar already said Stitching, 14 Oct.'}]));a.run('_potWaitL=null;potSend=async()=>({});prsDraw()');}}),
+  'po registry — the old POs':()=>_porFragment({go:a=>a.act('old')}),
+  'po registry — an old PO, More open':()=>_porFragment({more:true,go:a=>{a.open('PO-125');a.act('more');}}),
+  'po registry — failed read':()=>_porFragment({failed:true}),
+  'po registry — no PO at all':()=>_porFragment({empty:true}),
   'po flow - registry rows: draft, in progress with Overdue and On hold chips, live':()=>_poflFragment('rows'),
   'po flow - gated print header and job-copy buttons':()=>_poflFragment('print'),
   'po create - New PO on a phone is a clear message':()=>_pocrFragment(),
