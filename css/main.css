@@ -6694,7 +6694,7 @@ body.ph-fullscreen.ph-rail-min .ph-tk-label{opacity:0;pointer-events:none;flex:0
 }
 /* WP10: the title must stay readable. On a narrow phone the role chip (Data entry & cutting) leaves the bar and the title keeps a floor. */
 .ph-tk-title{min-width:96px}
-@media (max-width:480px){.ph-tk-chip{display:none!important}.ph-tk-title{font-size:13px}}
+@media (max-width:480px){.ph-tk-chip{display:none!important}.ph-tk-title{font-size:13px}body:not(.ph-ur)>.ph-tk-bar .ph-tk-title{white-space:normal;line-height:1.25}}
 @media (max-width:600px){
   body.ph-fullscreen .ph-tk-bar{gap:6px;padding:0 8px}
   .ph-tk-toggle{display:none}

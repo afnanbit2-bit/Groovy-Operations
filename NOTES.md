@@ -1756,7 +1756,7 @@
 - Emulator on the live text: qc 185, qc-m3 64, gatepass 191, poflow 158 and 1 known failure (it looks for three key lists by their old shape).
 - Walk of the test copy: passes; run it alone (with other tests beside it three steps timed out once), and from a folder outside /mnt/project-files.
 
-# Release of Cutting: main 743394aa merged in (branch claude/project-thread-tx6ecx, 29 Dec 2026, sw v584)
+# Release of Cutting: main 743394aa merged in (branch claude/project-thread-tx6ecx, 29 Dec 2026, sw v585)
 ### Goal
 - Afnan's yes of 29 Dec ("make it live"). The merge to main is done by the main session.
 ### Decisions
@@ -1771,8 +1771,12 @@
 - ui-kit/src/screens/ProdOps.tsx still has the Overview and Calendar views, and dev/emulator/prodops-screen.js still walks them (Ammar's files, not changed): that script fails on this version until it is cut down.
 - Tests that load js/store.js or js/store-accounts.js need js/store-stock-core.js before them.
 ### Done
-- 349 suites, 49,658 checks, all green (on v584). Inventory layout 340. Layout: registry 72, production ops 190, entry 46, cutting 44, QC 114, gate pass 138, store accounts 44, PO flow 12, print 24, fabric and warehouse too.
+- 349 suites, 42,196 checks, all green (one run, Node 20, as on GitHub). Inventory layout 340. Layout: registry 72, production ops 190, entry 46, cutting 44, QC 114, gate pass 138, store accounts 44, PO flow 12, print 24, fabric and warehouse too.
 - Rules emulator on the live text (md5 fe2e393a...): qc 203, qc-m3 64, gatepass 191, ph 206, store-stock 15, store-hardening 141, writesafety 52; poflow 158 with the one known failure (long key names). The qa suite has one failure that compares two old rule files, not ours. Mustafa's outside bills wait for the patch request (49 checks pass with it).
 - Walk of the joined copy passed in both modes (one run stopped at a user change and passed when repeated). The kit was built and Monitor, Reports, Data health opened with the new look on.
+- CI of PR 274 (v585): (1) the Production Ops title was cut on a 390 px phone with a wider font than ours (runner: DejaVu Sans, 155 of 146 px); it now takes two lines (css/main.css). (2) tests/si-cache-signout.test.js lost a race of a 20 ms against a 60 ms timer on a stalled machine; it now runs the page's timers itself.
+### Gotchas (CI)
+- The runner has other fonts: run tests/smoke-layout.js with a FONTCONFIG_FILE that puts DejaVu Sans in place of Inter before a release.
+- `node tests/run.js NAME` runs every suite whose name CONTAINS it, so sums over single runs count some suites twice (49,658 was 42,196 checks).
 ### Next
 - Main session merges to main. Then Studio colours on Cutting.
