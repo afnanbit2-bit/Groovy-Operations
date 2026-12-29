@@ -789,6 +789,13 @@
 - Gotchas: no Google creds here -> rules draft built on rules-live-log LATEST md5 6cd1f06b, publisher must rebase; rules cannot verify recv (needs recvTotal counter).
 - Next: owner approves PR; then publisher sends /mnt/project-files/audit-qc/rules/qc-tightening.edits.json as a pinned patch AFTER v506 is live.
 
+## Worker requests (23 Dec 2026, Ammar's Claude, branch claude/worker-requests-build)
+- Workers send advance and loan requests (reason + optional wish); only owners and Mustafa decide amount, months, note. Mockup approved by Ammar ("Solid, build it").
+- Rules requests on main: 20261223-1300utc-ammar-worker-requests (default db), 20261223-1301utc-ammar-worker-requests-hrmdb. PORTAL PR MUST NOT MERGE BEFORE THE RULES ARE LIVE.
+- New: hrm-portal/src/logic/workerRequests.ts, styles/workerRequests.css, tests/rules-emulator-worker-requests.js. Removed: logic/loanOffer.ts, worker offer/cancel, adapter remove() (no portal delete exists any more).
+- loan_limits is still written by staff stores (employees/policy/loans) but no screen reads it now: removal is a separate follow-up.
+- 28 Dec merge of origin/main (loan terms edit PR 244, Mustafa's two-save, `loanMonths`): `loanMonths` kept in stores/loans.ts for Loans.vue; worker LoansSelf.vue stays the request-only screen (shows no total months). Live default rules are now 86e04865 (names shortened): edits-default.json old_text no longer matches, rules thread must re-patch.
+
 ## Support lookup cap fix (23 Dec 2026)
 - Late list pages the whole 45-day window (olkPageAll, 1000/page, ceilings 20000 orders / 20000 postex), cached per session with Refresh; CACHE_VERSION v511.
 

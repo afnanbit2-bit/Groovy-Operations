@@ -6,7 +6,6 @@ import { FakeAdapter } from '@/data/fakeAdapter'
 import { ScopedStore } from '@/data/scope'
 import type { Actor } from '@/data/types'
 import { loanLimitOf, LOAN_LIMIT_KEYS } from '@/logic/loanLimit'
-import { loanOffer, type LoanLimitDoc } from '@/logic/loanOffer'
 import { ppolLoanLimits, ppolLoanPlan, ppolPolicy } from '@/logic/ppol'
 import { syncLoanLimits, syncLoanLimitOf } from '@/stores/loanLimits'
 import { useEmployeesStore, type Emp, type FormInput } from '@/stores/employees'
@@ -98,13 +97,6 @@ describe('the worker figure equals what the staff loan dialog works out for that
       expect(ppolLoanPlan(p, staff.maxAmount, staff.maxMonths, P, ctx).problems.map((x: { code: string }) => x.code)).not.toContain('over-limit')
       expect(ppolLoanPlan(p, staff.maxAmount + 1, staff.maxMonths, P, ctx).problems.map((x: { code: string }) => x.code)).toContain('over-limit')
       expect(ppolLoanPlan(p, staff.maxAmount, staff.maxMonths + 1, P, ctx).problems.map((x: { code: string }) => x.code)).toContain('over-max-months')
-      // the worker sees that figure (lowered to a round figure, or when the cap cannot carry it); the figure and months it offers are accepted by the same staff plan
-      const offer = loanOffer({ limit: d as unknown as LoanLimitDoc, balance: 0, loans: [] })
-      if (offer) {
-        expect(offer.amount).toBeLessThanOrEqual(staff.maxAmount)
-        const last = offer.months[offer.months.length - 1]
-        expect(ppolLoanPlan(p, offer.amount, last, P, ctx).approvable).toBe(true)
-      }
     })
   }
 })
@@ -163,7 +155,7 @@ describe('writing: only when different, in bounded chunks, quiet, staff only', (
     expect(await syncLoanLimitOf(s, row('E1'), HAND, 'A')).toBe(true)
     expect(await syncLoanLimitOf(s, row('E1'), HAND, 'A')).toBe(false)
     expect(await syncLoanLimitOf(s, row('E2', { status: 'inactive' }), HAND, 'A')).toBe(false)
-    expect(f.calls.filter((c) => c.op === 'remove').length).toBe(0)
+    expect(f.calls.filter((c) => (c.op as string) === 'remove').length).toBe(0)
     expect(await f.get('loan_limits', 'E9')).toMatchObject({ keep: 1 })
   })
   it('a refusal is quiet for one person too, and a worker or the read-only account writes nothing', async () => {
@@ -225,13 +217,5 @@ describe('the triggers in the portal', () => {
     const pol = ppolPolicy((f.peek('hrm_policies', 'main') || {}) as Record<string, unknown>)
     const staff = ppolLoanLimits({ ...(f.peek('employees', 'EMP-0042') as Record<string, unknown>), _id: 'EMP-0042' }, pol)
     expect(written).toMatchObject({ maxAmount: staff.maxAmount, maxMonths: staff.maxMonths, cap: staff.cap })
-    await boot({ role: 'worker', path: '/loans', adapter: f })
-    await settle()
-    ;(document.querySelector('[data-testid=tab-apply]') as HTMLElement).click()
-    await settle()
-    const fig = document.querySelector('[data-testid=loan-offer]')!.textContent!
-    const o = loanOffer({ limit: written as unknown as LoanLimitDoc, balance: 0, loans: [] })!
-    expect(fig).toBe('Rs ' + o.amount.toLocaleString('en-US'))
-    expect(o.amount).toBeLessThanOrEqual(staff.maxAmount)
   })
 })

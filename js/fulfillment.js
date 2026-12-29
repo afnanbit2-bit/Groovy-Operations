@@ -392,7 +392,7 @@ window.showFulfillTab=function(tab){
   else if(tab==='accounts'&&_fulfillCanAccounts()){_fulfillSection='accounts';}
   else if(tab==='purchases'&&_fulfillCanPurchases()){_fulfillSection='purchases';}
   else if(tab==='returns'&&_fulfillCanReturns()){_fulfillSection='returns';}
-  else{_fulfillSection='reporting';_fulfillTab=(['entry','log'].includes(tab)||(tab==='settings'&&_fulfillCanSettings())?tab:'analytics');}
+  else{_fulfillSection='reporting';_fulfillTab=(['entry','log'].includes(tab)||(tab==='settings'&&_fulfillCanLookSettings())?tab:'analytics');}
   // No .then/.catch here: the render marks the nav itself (see
   // renderFulfillmentPage), and a render that THROWS must stay an unhandled
   // rejection — that is what js/diagnostics.js records. Catching it here made
@@ -405,9 +405,9 @@ window.showFulfillTab=function(tab){
 function _fulfillCanAccounts(){return typeof whsCanView==='function'&&whsCanView();}
 // The Purchases section (employee purchases, js/purchases.js — Phase D): Umair, Mustafa and the owners, by USERNAME (Arfat shares the
 // manager role and gets nothing). typeof-guarded, fails closed: a build without that file shows the page exactly as before.
-function _fulfillCanPurchases(){return typeof pbuyCanSee==='function'&&pbuyCanSee();}
+function _fulfillCanPurchases(){return typeof pbuyCanLook==='function'&&pbuyCanLook();}
 // The Returns section (courier returns received at the warehouse, js/warehouse-returns.js): Umair, Mustafa and the owners, by USERNAME. typeof-guarded, fails closed.
-function _fulfillCanReturns(){return typeof wrtCanSee==='function'&&wrtCanSee();}
+function _fulfillCanReturns(){return typeof wrtCanLook==='function'&&wrtCanLook();}
 // Every tab here is one page id ('fulfillment'), so showPage can only ever
 // light the first button. Light the one that matches what is on screen.
 function _fulfillMarkNav(){
@@ -467,6 +467,8 @@ let _fulfillEntryRev=null;     // settings rev captured when a NEW day's Record 
 let _fulfillEntryBase=null;    // {date,at}: the saved day the open form was drawn from (at = its updatedAt; null = nothing was saved yet)
 let _fulfillClash=null;        // {date,live,pdf}: somebody else saved this day while the form was open; the person has to choose
 
+/** View only (28 Dec 2026): the Settings tab OPENS for the QA harness (qaCanLook, js/shared.js); every save below still asks _fulfillCanSettings() and is refused. */
+function _fulfillCanLookSettings(){return _fulfillCanSettings()||(typeof qaCanLook==='function'&&qaCanLook());}
 function _fulfillCanSettings(){
   return typeof session!=='undefined'&&!!session&&typeof session.u==='string'&&FULFILL_SETTINGS_USERS.indexOf(session.u.trim().toLowerCase())>=0;
 }
@@ -688,7 +690,7 @@ function _fulfillTouch(){
   if(_fulfillSetNotice){_fulfillSetNotice=null;const e=document.getElementById('fs-notice');if(e)e.style.display='none';}
 }
 function _renderFulfillSettings(){
-  if(!_fulfillCanSettings())return '<div class="empty">Settings are restricted to owners and the operations manager.</div>';
+  if(!_fulfillCanLookSettings())return '<div class="empty">Settings are restricted to owners and the operations manager.</div>';
   const w=_fulfillSetStart();
   const cfgNow=_fulfillCfg();
   const notice=[];
@@ -1508,7 +1510,7 @@ window.fulfillSyncPostex=async function(){
 
 // ── Page shell + tab switch ──
 function _fulfillBody(){
-  if(_fulfillTab==='settings'&&!_fulfillCanSettings())_fulfillTab='analytics'; // fails closed
+  if(_fulfillTab==='settings'&&!_fulfillCanLookSettings())_fulfillTab='analytics'; // fails closed
   if(_fulfillKitHand&&_fulfillKitHand.tab!==_fulfillTab)_fulfillKitHand=null;   // a hand-off to today's screen lasts for that tab only
   // New look (kit, flag per user, off for everyone): Analytics, Record Day (view only) and Log. Settings and everything else stay today's.
   if((_fulfillTab==='analytics'||_fulfillTab==='entry'||_fulfillTab==='log')&&_fulfillKitOn(_fulfillTab)){setTimeout(_fulfillKitMount,0);return '<div id="fulfill-kit-host"></div>';}
@@ -1604,13 +1606,13 @@ function _renderFulfillmentPage(){
   }
 
   // ── Daily Reporting section (manual) ──
-  if(_fulfillTab==='settings'&&!_fulfillCanSettings())_fulfillTab='analytics'; // a stale tab never exposes the editor
+  if(_fulfillTab==='settings'&&!_fulfillCanLookSettings())_fulfillTab='analytics'; // a stale tab never exposes the editor
   const tab=(id,label)=>`<button class="tab-btn${_fulfillTab===id?' active':''}" onclick="window.switchFulfillTab('${id}')">${label}</button>`;
   return `${head('Daily reporting — dispatch &amp; returns recorded per day, analysed over time')}
     ${_fulfillSectionBar()}
     ${_fulfillMissedBanner()}
     <div class="tab-bar">
-      ${tab('analytics','Analytics')}${tab('entry','Record Day')}${tab('log','Log')}${_fulfillCanSettings()?tab('settings','Settings'):''}
+      ${tab('analytics','Analytics')}${tab('entry','Record Day')}${tab('log','Log')}${_fulfillCanLookSettings()?tab('settings','Settings'):''}
     </div>
     <div id="fulfill-body">${_fulfillBody()}</div>`;
 }
@@ -1653,7 +1655,7 @@ async function _fulfillDashboardInject(){
 }
 
 window.switchFulfillTab=function(tab){
-  if(tab==='settings'&&!_fulfillCanSettings())tab='analytics';
+  if(tab==='settings'&&!_fulfillCanLookSettings())tab='analytics';
   _fulfillTab=tab;
   if(_fulfillKitHand&&_fulfillKitHand.tab!==tab)_fulfillKitHand=null;
   const body=document.getElementById('fulfill-body');

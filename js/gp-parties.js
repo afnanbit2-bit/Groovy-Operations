@@ -36,6 +36,8 @@ let _gpp = {
 function _gppEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function _gppUser() { try { return (typeof session !== 'undefined' && session && session.u) ? String(session.u).trim().toLowerCase() : ''; } catch (e) { return ''; } }
 function gppCanEdit() { return typeof gpcCanEditParty === 'function' && gpcCanEditParty(_gppUser()); }
+/** View only (28 Dec 2026): the Settings panel OPENS for the QA harness (qaCanLook, js/shared.js); saving still asks gppCanSettings() and is refused. */
+function gppCanLookSettings() { return gppCanSettings() || (typeof qaCanLook === 'function' && qaCanLook()); }
 function gppCanSettings() { return typeof gpcCanEditSettings === 'function' && gpcCanEditSettings(_gppUser()); }
 function _gppOffline() { return typeof navigator !== 'undefined' && navigator.onLine === false; }
 function _gppToday() { try { return new Date(Date.now() + 5 * 3600000).toISOString().slice(0, 10); } catch (e) { return ''; } }   // PKT = UTC+5, no DST
@@ -200,7 +202,7 @@ function gppPaint() {
   const el = _gppHost(); if (!el) return;
   let h;
   try {
-    if (_gpp.view === 'settings' && gppCanSettings()) h = _gppSettingsHtml();
+    if (_gpp.view === 'settings' && gppCanLookSettings()) h = _gppSettingsHtml();
     else if (_gpp.view === 'form' && _gpp.form) h = _gppFormHtml();
     else if (_gpp.view === 'party') h = _gppPartyHtml();
     else h = _gppListHtml();
@@ -232,7 +234,7 @@ function _gppListHtml() {
   if (_gpp.filter === 'active') rows = rows.filter(e => e.active); else if (_gpp.filter === 'inactive') rows = rows.filter(e => !e.active);
   const chip = (id, label) => '<button type="button" class="gpp-chip' + (_gpp.filter === id ? ' on' : '') + '" aria-pressed="' + (_gpp.filter === id) + '" onclick="window.gppSetFilter(\'' + id + '\')">' + label + '</button>';
   let h = '<div class="gpp-head"><div><div class="gpp-title">Parties</div><div class="gpp-sub">Everyone passes go to. A party with no saved record is worked out from the passes\' destination text; nothing is changed on the passes.</div></div>'
-    + (gppCanSettings() ? '<button type="button" class="gpp-btn" onclick="window.gppOpenSettings()">Gate Pass settings</button>' : '') + '</div>'
+    + (gppCanLookSettings() ? '<button type="button" class="gpp-btn" onclick="window.gppOpenSettings()">Gate Pass settings</button>' : '') + '</div>'
     + _gppBanners()
     + '<div class="gpp-tools"><input id="gpp-search" type="search" class="gpp-input" placeholder="Find a party, alias, contact or process" value="' + _gppEsc(_gpp.q) + '" oninput="window.gppSearch(this.value)" aria-label="Find a party">'
     + '<div class="gpp-chips">' + chip('active', 'Active') + chip('inactive', 'Inactive') + chip('all', 'All')
@@ -392,7 +394,7 @@ window.gppOpen = function (key) {
 };
 window.gppBack = function () { _gpp.view = 'list'; _gpp.key = ''; _gpp.msg = ''; _gpp.errors = {}; gppPaint(); };
 window.gppOpenSettings = function () {
-  if (!gppCanSettings()) { if (typeof showToast === 'function') showToast('Only Mustafa, Afnan and Ammar can change Gate Pass settings.', true); return; }
+  if (!gppCanLookSettings()) { if (typeof showToast === 'function') showToast('Only Mustafa, Afnan and Ammar can change Gate Pass settings.', true); return; }
   _gpp.view = 'settings'; _gpp.sform = null; _gpp.errors = {}; _gpp.msg = ''; gppPaint();
 };
 window.gppSettingDefault = function (k) {
