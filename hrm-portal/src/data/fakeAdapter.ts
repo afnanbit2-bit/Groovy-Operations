@@ -4,7 +4,7 @@
 import { DeniedError, type DataAdapter, type QueryOpts, type RawDoc, type Tx, type Where } from './types'
 
 export interface FakeCall {
-  op: 'get' | 'query' | 'set' | 'add' | 'update' | 'remove' | 'transact'
+  op: 'get' | 'query' | 'set' | 'add' | 'update' | 'transact'
   collection: string
   id?: string
   where?: Where[]
@@ -82,12 +82,6 @@ export class FakeAdapter implements DataAdapter {
     const id = `fake-${collection}-${++this.seq}`
     this.col(collection).set(id, { ...data })
     return id
-  }
-
-  async remove(collection: string, id: string): Promise<void> {
-    this.calls.push({ op: 'remove', collection, id })
-    if (this.denyWrite.has(collection)) throw new DeniedError()
-    this.col(collection).delete(id)
   }
 
   async update(collection: string, id: string, patch: Record<string, unknown>): Promise<void> {
