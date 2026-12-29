@@ -49,6 +49,7 @@
 - M3: emulator runs locally: npm install firebase-tools@13 @firebase/rules-unit-testing firebase in a scratch dir, then EMU_DEPS=... firebase emulators:exec --only firestore --project demo-qc "node tests/rules-emulator-qc-m3.js"; kill the java emulator if a pipe closes early.
 
 ## Done
+- 29 Dec 2026: loan made from a worker request carries `fromRequestId` (loan_requests doc id); decideWish skips creating a second loan if one with that id exists (not rejected/removed). hrm-portal/src/stores/loans.ts, data/registry.ts (Loan field), tests/loans.requests.test.ts. Rules accept the extra key (no hasOnly on create/owner update; Mustafa hasOnly is on the diff). Note: repo firestore.hrm.rules loan_requests update only allows reject, so marking approved is refused until the worker-request rules are published.
 - QC Department phases 0-1: 756c65a; phase 2: 8a73790 (merge 7ebdcf9); phase 3: 8dba28e (merge 9af1fb9); phase 4: 5ee739c (merge 8235d43); phase 5: 207b9cb (merge 16a17ab).
 - Over-receiving for flow:2: 444160b.
 - M0 safe QC writers: a1a559f, merged 6c9fa25 (v431).
