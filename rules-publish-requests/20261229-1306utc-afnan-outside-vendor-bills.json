@@ -1,0 +1,31 @@
+{
+ "mode": "publish",
+ "who": "Afnan's Claude",
+ "what_changed": "Mustafa may enter bills and payments of vendors marked outside work",
+ "session": "afnan",
+ "expires_at": "2026-12-30T13:06:35Z",
+ "patch": {
+  "edits": [
+   {
+    "label": "who: Mustafa on his own bill or payment of a vendor marked outside work",
+    "old_text": "function acctControl() {\nlet r = rsd();",
+    "new_text": "function acctOutOwn(d) {\nreturn isMustafa()\n&& d.type in sp('purchase,payment') && d.by == 'mustafa'\n&& d.amount is number && d.amount > 0\n&& get(dp('acct_vendors', d.vendorId)).data.get('outside', false) == true;\n}\nfunction acctOutNew() {\nlet d = rqd();\nreturn acctOutOwn(d)\n&& d.status == 'posted' && nul(d, 'reviewedAt') && !('src' in d)\n&& dateStr(d.date) && d.month == d.date[0:7] && !acctClosed(d.month);\n}\nfunction acctControl() {\nlet r = rsd();"
+   },
+   {
+    "label": "void and stock stamps on his own",
+    "old_text": "return isStoreAccounts()\n&& keys.hasOnly(",
+    "new_text": "return (isStoreAccounts() || (!('edits' in keys) && acctOutOwn(r)))\n&& keys.hasOnly("
+   },
+   {
+    "label": "edit of his own",
+    "old_text": "return isStoreAccounts()\n&& r.by is string",
+    "new_text": "return (isStoreAccounts() || acctOutOwn(d))\n&& r.by is string"
+   },
+   {
+    "label": "create",
+    "old_text": "allow create: if isStoreAccounts()\n&& (rqg('src', '') != 'wh' || whConfValid(doc));",
+    "new_text": "allow create: if (isStoreAccounts()\n&& (rqg('src', '') != 'wh' || whConfValid(doc)))\n|| acctOutNew();"
+   }
+  ]
+ }
+}
