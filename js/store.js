@@ -1949,7 +1949,7 @@ function renderStoreSection(id){window.showPage('store-'+id);}
 // PO ISSUE REQUESTS · EDIT REQUESTS · SHORTFALLS · APPROVER INBOX
 // ══════════════════════════════════════════════════════════════════════
 const _EDIT_APPROVERS=['ammar','arfat','mustafa'];
-function _canApproveEdits(){return _EDIT_APPROVERS.includes(session&&session.u);}
+function _canApproveEdits(){return _EDIT_APPROVERS.includes(session&&session.u)||(typeof qaCanLook==='function'&&qaCanLook());}   // QA looks; its approve / edit saves are refused by the write guard
 function _findItem(code){return allItems.find(i=>i.code===code);}
 function _itemStockOf(code){const it=_findItem(code);return it?getBalance(it):0;}
 function _lineId(){return 'L'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}

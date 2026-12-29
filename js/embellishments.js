@@ -1147,7 +1147,7 @@ window._rdRemovePlacement=function(i){
 };
 
 function renderRecipeDraftPage(){
-  if(!isQCWorker()&&!canManageRecipes())return'<div class="empty">Not authorized.</div>';
+  if(!isQCWorker()&&!canManageRecipes()&&!qaCanLook())return'<div class="empty">Not authorized.</div>';
   const editing=viewingRecipe?allRecipes.find(r=>r._id===viewingRecipe):null;
   const isResubmit=!!(editing&&(editing.status==='revision'||editing.status==='pending_review'));
   const initialPlacements=(editing&&(editing.draftPlacements||[]).length)?editing.draftPlacements:[{}];
@@ -1349,7 +1349,7 @@ function _rdrCollectPayload(){
 
 function renderRecipeDraftReviewPage(){
   const m=document.getElementById('main-content'); if(!m)return;
-  if(!canManageRecipes()){m.innerHTML='<div class="empty">Not authorized.</div>';return;}
+  if(!canManageRecipes()&&!qaCanLook()){m.innerHTML='<div class="empty">Not authorized.</div>';return;}   // qaCanLook: QA opens it, its saves are refused
   const r=allRecipes.find(x=>x._id===viewingRecipe);
   if(!r){window.showPage('recipe-directory');return;}
   const pt=r.printing||{};
@@ -1603,7 +1603,7 @@ window.printBlankRecipeSheet=function(){
 
 // ── Recipe Create / Edit ───────────────────────────────────────────────
 function renderRecipeCreatePage(){
-  if(!canManageRecipes())return'<div class="empty">Not authorized to create recipes.</div>';
+  if(!canManageRecipes()&&!qaCanLook())return'<div class="empty">Not authorized to create recipes.</div>';   // QA opens the form; Save is refused
   const editing=viewingRecipe?allRecipes.find(r=>r._id===viewingRecipe):null;
   const e=editing||{};
   const pt=e.printing||{};

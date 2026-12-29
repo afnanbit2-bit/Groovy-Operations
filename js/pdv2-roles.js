@@ -20,7 +20,8 @@ const PDV2RL_TABS={
   manager:['overview','parcels','payments','statement','returns','ledger','costs','stock','restock'],
   babar:['overview','parcels','payments','statement','returns','ledger','costs','stock','restock'],
   accounts:['overview','parcels','payments','statement','ledger','costs'],
-  restock:['restock']
+  restock:['restock'],
+  qa:['overview','parcels','payments','statement','returns','ledger','costs','stock','restock','supplied']
 };
 // What each role may do. A capability a role lacks is simply absent: pdv2rlCan(x) is false by default (fails closed).
 const PDV2RL_CAN={
@@ -28,7 +29,8 @@ const PDV2RL_CAN={
   manager:['see','groovyShare','fullParcels','registryWrite','returnsWrite','settingsWrite','comment'],
   babar:['see','costDecide','comment'],
   accounts:['see','paymentAdd','comment'],
-  restock:['see']
+  restock:['see'],
+  qa:['see','groovyShare','fullParcels']   // the QA harness LOOKS at everything the owner sees and holds no write capability
 };
 function _pdv2rlSessionU(){return(typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'';}
 function _pdv2rlRow(u){
@@ -37,7 +39,12 @@ function _pdv2rlRow(u){
   return null;
 }
 // The role of a username (default: the signed-in session): owner | manager | babar | accounts | restock | none.
-function pdv2rlRole(u){const r=_pdv2rlRow(u);return r?r.role:'none';}
+function pdv2rlRole(u){
+  const r=_pdv2rlRow(u);
+  if(r)return r.role;
+  // QA (qaCanLook, js/shared.js) is NOT in PDV2RL_TABLE (that table is held equal to the rules' email lists): it gets the view-only 'qa' role for ITSELF.
+  return typeof qaCanLook==='function'&&qaCanLook()===true&&(u===undefined||u===_pdv2rlSessionU())?'qa':'none';
+}
 function pdv2rlCan(cap,u){
   const c=PDV2RL_CAN[pdv2rlRole(u)];
   return !!c&&c.indexOf(cap)>-1;
