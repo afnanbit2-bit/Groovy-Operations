@@ -1331,6 +1331,48 @@
 - Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
 
+# UI kit pilot rehearsal (27 Dec 2026, branch claude/kit-foundations-k7q2)
+
+## Goal
+- One view-only kit screen live for afnan, ammar, mustafa for 48 h. Now: Courier Analytics (`Courier:analytics`); Production Ops Overview (`ProdOps:overview`) is gone, Afnan removed it from Production Ops on 28 Dec. Plan: project library notes/pilot-release-plan.md.
+
+## Decisions
+- Flag is per screen: `KIT_PILOT_SCREENS` in js/kit-mount.js, key `Screen` or `Screen:view`, only read when a call site passes its key (today only ph-mod-classic.js). `KIT_PILOT_USERS` (all screens) stays empty.
+- No-deploy off-switch: Firestore doc `settings/kit_pilot` `{off:true}` (existing `settings` rule: signed-in read, owner write; no rule change). Unreadable in 4 s = old screen. Device switch: localStorage `grvy_kit_off='1'`. Counters in localStorage `grvy_kit_stats` (`kitStats()`), never sent.
+- Switch and manifest asked together; script added only after "on". `kitWarm()` prefetches the two hashed files for listed people only.
+
+## Files touched
+- js/kit-mount.js, js/ph-mod-classic.js (`_phkFlag(view)`), tests/kit-mount.test.js, tests/kit-prodops.test.js, ui-kit/README.md, sw.js v546, index.html (kit-mount ?v=...kit5).
+
+## Gotchas
+- dev/emulator/firebase.json (array form) makes firebase-tools 13.35.1 ignore the rules file: emulator runs OPEN_RULES. Use a single-object `firestore` with a path inside the config dir.
+- Playwright `context.route` switches the HTTP cache off: no warm-cache timing through the isolation helper.
+- Speed on a throttled phone (CPU 4x, Fast 3G): today 1.47 s, kit cached 1.65 s, kit first open 4.2 s. Pass mark "no slower" NOT met; next lever = per-screen chunks.
+- (fixed 27 Dec, see Update below) A hung kit script used to leave the content area empty up to KIT_LOAD_MS (11 s) before today's screen.
+
+## Next
+- Ammar approves screen, names, pass mark; Afnan applies netlify.toml kit line + headers + CI job; merge branch; release commit = one line in KIT_PILOT_SCREENS + sw.js bump.
+
+## Update 27 Dec (merge of PR 234, emulator rules, speed)
+- Merged origin/main e412ab8c (PR 234, Afloat POs removed, sw v537) into the branch (merge commit 9dd72d6a); index.html and sw.js conflicts resolved keeping both sides, sw.js CACHE_VERSION v547 (past both). The kit's Production Ops glue followed the removal: buttons say "Open QC Department" / "Open <PO> in QC Department" (ui-kit ProdOps.tsx), new action `openQcDept` in js/ph-mod-classic.js (showPage('qc-dept') when `qcdCan('tab:live')`), no reference to the Afloat tab is left in the kit.
+- dev/emulator now enforces the repo's real firestore.rules: firebase.json is ONE firestore object (an array of databases makes firebase-tools 13.35.1 ignore rules: open rules); start.js copies firestore.rules + indexes next to a temp config (rules path outside the config dir is refused), prints the md5; rules-proof.js proves enforcement; EMU_FS_PORT / EMU_AUTH_PORT move the ports for start.js, seed.js, serve.js (rewrites js/env.js ports in what it serves) and every test script. hrm-db is not emulated. All seven kit browser suites (956 steps) and the pilot rehearsal (38 steps) pass under the enforced rules.
+- Speed: per-screen ES chunks + modulepreload + kept manifest + early entry run were built and measured: no gain beyond noise (about 0.1 s) in the cached / warm-up rows; cold bytes -25%. Not kept (patch in the project notes folder). "No slower than today" is not reachable; suggested pass mark +0.25 s (Fast 3G) / +0.3 s (Slow 4G) with files cached.
+- Gotcha: after the fourth big emulator suite in a row the emulator can wedge (fetch HeadersTimeout, 409 on seed writes); restart it and re-run. `qc-dept-cut-actions.test.js` takes about 286 s of the 300 s limit.
+
+## Update 27 Dec (hung kit script: today's screen after 3 s)
+- js/kit-mount.js: new `KIT_FALLBACK_MS = 3000`. kitMount starts a timer; if the kit has not mounted when it fires, today's screen is drawn (once, via the call site's fallback) and the mount is marked "gave up". `KIT_LOAD_MS` (11 s) now only bounds the background script load. `KIT_SWITCH_MS` 4000 -> 2500 so an unreadable off-switch still ends first and keeps its own counter.
+- Late-kit rule: a kit that arrives after the 3 s fallback is ignored for that mount (no mount, no unmount, no second render, no flicker); counted as `late` (+ `lastLateMs`). The slow fallback itself is counted as `slowFallbacks` (not as `fallbacks`, which stays "errors"). The script stays in memory/cache, so the next mount (or a reload) uses the kit. The Production Ops wrapper stays on today's tabs for the rest of the visit after any fallback (`_phkDown`).
+- Fast mounts: the timer is cleared on success and on any failure; verified nothing happens at the 3 s mark.
+- Tests: tests/kit-mount.test.js section 3d (hung, slow-arrives-after-3s, fast, fails fast, left the page); rehearsal func.js 3.4 (hung, <= 3.6 s), 3.7 (slow, 0 DOM mutations after the late kit), 3.8 (fast unchanged), perf5.js (time-to-fallback on Fast 3G / Slow 4G). sw v548, kit-mount ?v=...kit6.
+
+
+## Update 28 Dec (pilot screen is now Courier Analytics, branch claude/kit-foundations-k7q2)
+- Decision (Afnan): Production Ops Overview, PO Queue, Today's Cutting, Calendar leave Production Ops, so `ProdOps:overview` is dropped. Replacement `Courier:analytics` (call site js/fulfillment.js passes 'Courier:'+tab). Runner-up `Courier:log`. Ammar approved a 48 h view-only pilot for ammar, afnan, mustafa; the code list stays `{}`, `KIT_PILOT_USERS` stays `[]`.
+- Release line (text only, not in the code): `const KIT_PILOT_SCREENS = {'Courier:analytics': ['afnan', 'ammar', 'mustafa']};`
+- Files: ui-kit/src/screens/courier-warm.ts (new, warm-up draws a made-up Analytics tab), courier/register.ts (warm entry), prodops-warm.ts and its registry entry deleted (no dead code), tests/kit-mount.test.js (keys), ui-kit/README.md, plans/ammar.md. sw.js v553 (past main v548 and branch v551; the rehearsal ran on the v552 build, merged main only changed other files).
+- Rehearsal and speed: project notes pilot-rehearsal-results.md, speed-round-4-courier.md. Hand-off links verified: Export Excel = fulfillExport, Record Day = _fulfillKitHandOff('entry'), Log Edit = fulfillEditDate.
+- Gotcha: tests/kit-bugs.test.js pins js/shared.js to commit cc9c459e; main's PO changes to shared.js make that one assertion fail (before this change too).
+- The kit ProdOps screen and its tests (tests/kit-prodops.test.js, dev/emulator/prodops-screen.js) are still in the kit; whether to remove them with the Overview is Ammar's call.
 ## PO Registry as a tracking hub (27 Dec 2026, branch claude/project-thread-bx5iv3, sw v562; the three screens of 28 Dec are NOT pushed, PR 239 not merged. CI compares with the last push: bump on every push that changes a served file)
 ### Goal
 - See in 5 seconds: how many POs are in the chain, in which mile, how many are stuck; find any PO by a part of its name.
@@ -1395,6 +1437,24 @@
 ### Gotchas
 - A draft takes no jump, so the upload of a PO that is still a draft can close an older open PO (as before, not changed).
 
+## Update 27 Dec, speed round 2 (kit Production Ops Overview, branch claude/kit-foundations-k7q2)
+### Goal
+- Close the gap to today's Overview on a 360px phone (CPU 4x, Fast 3G / Slow 4G, n=7 interleaved medians). Pass mark not restated here (Ammar's call).
+### Decisions
+- KEPT: early boot (js/kit-mount.js `kitWarm` -> `kitBoot`): after the two hashed files are cached and ONLY if the off-switch says "on", the stylesheet + script are added while idle, then `GRVYKit.warm()` (ui-kit/src/entry.tsx + src/screens/prodops-warm.ts, typed ProdVm) draws a made-up Overview off the page once. The switch answer is re-read every 15 s while the page is visible (`kitKeepFresh`, `kitSwitchOff(force)`; a failed re-read never replaces a good answer), so a mount waits for nothing.
+- Guarantee change to tell Ammar: "off" => script never added (same); but for a listed person the script now RUNS (nothing mounted) a few seconds after sign-in while the switch says on, instead of only when a screen opens.
+- NOT kept (measured, no gain beyond noise): below-the-fold deferral (useDeferredValue) of the QC / Health / buttons cards; stripping Tailwind's 69 global `@property` rules into scoped declarations; unminified build (same time as minified: parse is lazy, so bundle bytes do not matter warm); Overview-only bundle (-24% bytes, cold only, not worth losing the all-screens build).
+- Not tried: service-worker cache of /kit/ (the warm-up already puts the files in the HTTP cache; sw.js is untouched); HTTP header changes (text proposal in the project notes, netlify.toml untouched).
+### Files touched
+- js/kit-mount.js (kitLoad(gate, manifest), kitSwitchOff(force), kitKeepFresh, kitBoot), tests/kit-mount.test.js (3c rewritten, 113 assertions), ui-kit/src/entry.tsx (`warm`), ui-kit/src/screens/prodops-warm.ts (new), ui-kit/README.md, index.html (kit-mount ?v=kit7), sw.js v549 (merge of origin/main 9e31818a, v541, with the branch v548).
+### Numbers (ms to the six tiles; today / before / after; Fast 3G | Slow 4G)
+- Files cached, no early boot (old method): 1435|627 / 1629|801 / 1619|818 (unchanged: this row switches the warm-up off).
+- Warm-up done (about 10 s after sign-in): 1444|614 / 1582|823 / 1484|659 = gap +0.14|+0.21 s before, +0.04|+0.05 s after.
+- Cold, nothing cached: 1429|633 / 4098|2895 / 4102|2900 (unchanged).
+### Done (tests on the merged head, sw v549)
+- kit-*.test.js all pass (mount 113); rehearsal 41/41 original + 6 new = 47/47 (4.1-4.3 pinned `_kitWarmed`, 3.8 `mounts >= 1`, premise changed, see project notes speed-round-2.md); seven browser suites 956/956 (one first-screens flake "B2 Board name after reload" under parallel load, 202/202 alone); whole node suite 339/339 exit 0, 42,610 assertions, qc-dept-cut-actions 285.6 s of 300.
+### Next
+- Not reached: "no slower than today" (about 40 ms left, one React render of the final data plus a larger stylesheet). Cold first open still needs the 177 KB download.
 ## New PO and the suggestions are one screen (27 Dec 2026, branch claude/project-thread-gv9usw, sw v538)
 ### Goal
 - Afnan: two tabs "kills the whole purpose". New PO lands on the suggestions; a pick opens the form on the same screen with the list beside it.
