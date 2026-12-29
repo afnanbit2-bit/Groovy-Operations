@@ -1,8 +1,24 @@
-// The live Firestore rules for job_openings (published 20 Dec 2026: joKeys, joChOk, joChsOk, joShapeOk, joCreateOk, joMoveOk, joUpdateOk), as a function. The in-memory simulation (localhost
+// The Firestore rules for job_openings (live since 20 Dec 2026: joKeys, joChOk, joChsOk, joShapeOk, joCreateOk, joMoveOk, joUpdateOk; the both-owner approval step is a PROPOSED patch, rules/recruitment.rules.txt, not published), as a function. The in-memory simulation (localhost
 // ?devrole and the tests) runs every opening write through it, so a screen cannot pass here and then be refused by the real rules. Returns '' when the write is allowed, otherwise why not.
+import { APPR_LOGINS, approverSlot } from '@/logic/recruitment'
+import { useSession } from '@/auth/session'
 type Doc = Record<string, unknown>
+/** Who is writing: the rules decide by login (pbuyUser()). `slot` is the key of their answer (the login itself; in the localhost simulation the simulated owner answers as the first owner). */
+export interface RuleActor {
+  login: string
+  role: string
+  slot?: string
+}
 
-const KEYS = ['ref', 'title', 'dept', 'desig', 'reportsTo', 'location', 'employmentType', 'workplaceType', 'vacancies', 'shift', 'issueDate', 'closeDate', 'urgent', 'description', 'responsibilities', 'education', 'expMin', 'expMax', 'mustSkills', 'niceSkills', 'languages', 'machines', 'physical', 'docsNeeded', 'questions', 'salaryMin', 'salaryMax', 'payType', 'overtime', 'benefits', 'probationMonths', 'sources', 'reviewer', 'rounds', 'autoReject', 'status', 'posted', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'rev', 'channels', 'grade', 'notes', 'neededBy']
+/** The writer for the localhost simulation: the signed-in session (undefined before sign-in, which is the old unchecked behaviour of the two-argument call). */
+export function sessionActor(): RuleActor | undefined {
+  const s = useSession()
+  if (s.status.value !== 'signedIn') return undefined
+  const login = s.username.value || ''
+  return { login, role: s.isQa.value ? 'qa' : s.role.value, slot: approverSlot(login, s.isDev.value, s.role.value === 'owner') }
+}
+
+const KEYS = ['ref', 'title', 'dept', 'desig', 'reportsTo', 'location', 'employmentType', 'workplaceType', 'vacancies', 'shift', 'issueDate', 'closeDate', 'urgent', 'description', 'responsibilities', 'education', 'expMin', 'expMax', 'mustSkills', 'niceSkills', 'languages', 'machines', 'physical', 'docsNeeded', 'questions', 'salaryMin', 'salaryMax', 'payType', 'overtime', 'benefits', 'probationMonths', 'sources', 'reviewer', 'rounds', 'autoReject', 'status', 'posted', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'rev', 'channels', 'grade', 'notes', 'neededBy', 'apprState', 'appr', 'apprHist']
 const CH_KEYS = ['channel', 'name', 'postedOn', 'link', 'responses', 'postedBy', 'status', 'note']
 const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/
 const str = (v: unknown, lo: number, hi: number) => typeof v === 'string' && v.length >= lo && v.length <= hi
@@ -51,17 +67,53 @@ function shapeOk(d: Doc): string {
   return ''
 }
 const MOVES = /^(Draft>Open|Open>(On hold|Closed|Filled)|On hold>(Open|Closed|Filled)|Closed>(Open|Filled)|Filled>Open)$/
+const ASKED_AGAIN = ['title', 'dept', 'vacancies', 'grade', 'salaryMin', 'salaryMax', 'neededBy']
+const ANSWER_KEYS = ['appr', 'apprState', 'status', 'apprHist', 'updatedAt', 'rev']
 
-/** `existing` is the stored document (null for a create). */
-export function openingRuleCheck(existing: Doc | null, next: Doc): string {
+/** A write on a request that is waiting for approval: an owner's answer, the requester's withdrawal, or an edit by the requester or an owner. Mirrors joPend. */
+function pendingCheck(existing: Doc, next: Doc, who: RuleActor, changed: string[]): string {
+  const u = who.slot ?? who.login
+  const owner = who.role === 'owner'
+  const a = (next.appr ?? {}) as Record<string, Doc>
+  const oa = (existing.appr ?? {}) as Record<string, Doc>
+  const bothYes = Object.keys(a).length === 2 && APPR_LOGINS.every((l) => a[l]?.v === 'yes')
+  // an answer or a withdrawal touches only these keys, and the request is Open exactly when both said yes
+  if (changed.every((k) => ANSWER_KEYS.includes(k)) && (bothYes ? next.status === 'Open' && next.apprState === 'approved' : next.status === 'Draft' && next.apprState !== 'approved')) {
+    const differs = [...new Set([...Object.keys(a), ...Object.keys(oa)])].filter((k) => !eq(a[k], oa[k]))
+    if (owner && differs.every((k) => k === u) && u in a && (a[u].v === 'yes' || (typeof a[u].reason === 'string' && a[u].reason !== ''))) return ''
+    if (existing.createdBy === who.login && eq(a, oa) && next.apprState === 'declined') return ''
+  }
+  if ((existing.createdBy === who.login || owner) && next.apprState === 'pending' && next.status === 'Draft') {
+    const why = shapeOk(next)
+    if (why) return why
+    if (eq(a, changed.some((k) => ASKED_AGAIN.includes(k)) ? {} : oa)) return ''
+    return 'changing the role, department, openings, grade, salary or needed-by date must clear both answers, and nothing else may touch them'
+  }
+  return 'this change is not allowed on a request that is waiting for approval (changed: ' + changed.join(', ') + ')'
+}
+
+/** `existing` is the stored document (null for a create). `who` is the signed-in login and role; left out, the writer is taken to be an owner who is the creator (the old two-argument calls). */
+export function openingRuleCheck(existing: Doc | null, next: Doc, who?: RuleActor): string {
+  const w: RuleActor = who ?? { login: String(next.createdBy ?? ''), role: 'owner', slot: APPR_LOGINS[0] }
+  const owner = w.role === 'owner'
+  if (!owner && w.role !== 'manager') return 'owners and managers only'
   if (!existing) {
-    if (!['Draft', 'Open'].includes(String(next.status))) return 'a new request starts Draft or Open'
+    if (next.status !== 'Draft' || next.apprState !== 'pending') return 'a new request is a Draft that waits for approval'
     if (next.rev !== 1) return 'rev must be 1 on create'
+    if (next.createdBy !== w.login) return 'createdBy must be the signed-in login'
+    if (!next.appr || typeof next.appr !== 'object' || Array.isArray(next.appr)) return 'appr is not a map'
+    const a = next.appr as Record<string, Doc>
+    const u = w.slot ?? w.login
+    if (Object.keys(a).length && !(owner && eq(Object.keys(a), [u]) && a[u].v === 'yes')) return 'a new request starts with no answers, or only the filing owner\'s own yes'
     return shapeOk(next)
   }
   if (next.rev !== (existing.rev as number) + 1) return 'rev must go up by one'
   const changed = [...new Set([...Object.keys(existing), ...Object.keys(next)])].filter((k) => !eq(existing[k], next[k]))
   if (changed.some((k) => ['ref', 'createdBy', 'createdByName', 'createdAt'].includes(k))) return 'ref and creator cannot change'
+  const t = existing.apprState ?? 'approved'
+  if (t === 'pending') return pendingCheck(existing, next, w, changed)
+  if (t !== 'approved') return 'a declined request is closed'
+  if (!owner) return 'only owners can change a request that is not waiting for approval'
   if (existing.status !== next.status && !MOVES.test(existing.status + '>' + next.status)) return `status cannot go from ${existing.status} to ${next.status}`
   if (existing.status === 'Draft') return shapeOk(next)
   if (changed.some((k) => !['status', 'posted', 'updatedAt', 'rev', 'channels'].includes(k))) return 'only status, posted, updatedAt, rev and channels may change on a request that is not a draft (changed: ' + changed.join(', ') + ')'

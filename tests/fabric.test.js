@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────────────────
-   Cutting / Issue Registry — the cut-date filter (js/fabric.js)
+   Issue Registry — the cut-date filter (js/fabric.js)
 
    The registry is how Afnan answers "what got cut on the 14th", so the date
    filter has to agree with three things at once: the rows listed, the

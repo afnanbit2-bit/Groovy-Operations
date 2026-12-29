@@ -13,11 +13,14 @@ export const SIGNUP_ENDPOINT = '/.netlify/functions/signup-admin'
 
 export type SignupStatus = 'Pending' | 'Approved' | 'Rejected' | 'Activated' | 'Expired'
 export type SignupFlag = 'Ambiguous match' | 'Already has a login' | 'Name differs'
-export type SignupRole = 'Worker' | 'Supervisor' | 'Manager'
+// Lowercase = the value the server accepts (netlify/lib/signup-core.js ROLE_TEMPLATES). Keep the two lists identical.
+export type SignupRole = 'worker' | 'viewer' | 'store' | 'packing' | 'fulfillment'
 
 export const SIGNUP_STATUSES: SignupStatus[] = ['Pending', 'Approved', 'Rejected', 'Activated', 'Expired']
 export const SIGNUP_FLAGS: SignupFlag[] = ['Ambiguous match', 'Already has a login', 'Name differs']
-export const SIGNUP_ROLES: SignupRole[] = ['Worker', 'Supervisor', 'Manager']
+export const SIGNUP_ROLES: SignupRole[] = ['worker', 'viewer', 'store', 'packing', 'fulfillment']
+export const SIGNUP_ROLE_LABELS: Record<SignupRole, string> = { worker: 'Worker', viewer: 'Viewer', store: 'Store', packing: 'Packing', fulfillment: 'Fulfilment' }
+export const DEFAULT_SIGNUP_ROLE: SignupRole = 'worker'
 export const CODE_VALID_HOURS = 48
 export const MAX_WRONG_TRIES = 5
 /** Complete activation code, canonical form (auth-plan.md section 20): HR-dddd-cc. */
@@ -192,7 +195,7 @@ export function normalizeRequest(raw: unknown): SignupRequest {
   return {
     id: str(v.id), name: str(v.name), machineId: str(v.machineId), cnicLast6: str(v.cnicLast6), mobile: str(v.mobile),
     status, requested: dmy(v.requested ?? v.createdAt), candidates, flags, pick: pick < candidates.length ? pick : -1,
-    role: (SIGNUP_ROLES as string[]).includes(role) ? (role as SignupRole) : (SIGNUP_ROLES.find((x) => x.toLowerCase() === role.toLowerCase()) ?? ''),
+    role: SIGNUP_ROLES.find((x) => x === role.toLowerCase()) ?? '',
     username: str(v.username), decidedBy: str(v.decidedBy), decidedOn: dmy(v.decidedOn ?? v.decidedAt), rejectReason: str(v.rejectReason),
     wrongTries: Number(v.wrongTries) || (v.locked === true ? MAX_WRONG_TRIES : 0),
   }

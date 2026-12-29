@@ -18,7 +18,7 @@ const harness=require('./harness');
 const {suite,ROOT}=harness;
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 
-const FILES=['js/store.js','js/store-accounts.js'];
+const FILES=['js/store-stock-core.js','js/store.js','js/store-accounts.js'];
 const LS={getItem:()=>null,setItem(){},removeItem(){}};
 const OWNER={uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'};
 const RAEES={uid:'u9',u:'raees',name:'Raees',role:'store',email:'raees@groovy.op'};
@@ -1739,6 +1739,40 @@ module.exports=async function(){
       c.seed([E('purchase',{_id:'p3',vendorId:'A',vendorName:'A',source:'credit',amount:0,stockPosted:false,stockError:'x',lines:[{itemCode:'TH1',desc:'Thread',qty:20,unit:'cone',rate:100,total:2000}]})],[V('A')]);
       await c.run("window.acctRetryStock('p3')");
       s.eq('… and, told no, posts nothing',txWrites(c).length,0);
+      // the same Retry on an entry saved with fixed row ids (stockV 2) does not ask: it cannot post twice
+      const d=appF(RAEES,[],{confirm:()=>false});
+      d.run("allItems="+J([{code:'TH1',name:'Thread',unit:'cone',balance:0,sizeSpecific:false,_id:'TH1'}]));
+      d.seed([E('purchase',{_id:'p4',vendorId:'A',vendorName:'A',source:'credit',amount:0,stockPosted:false,stockV:2,lines:[{itemCode:'TH1',desc:'Thread',qty:20,unit:'cone',rate:100,total:2000}]})],[V('A')]);
+      await d.run("window.acctRetryStock('p4')");
+      s.eq('a purchase saved by this version is retried without asking, and posts once',txWrites(d).length,1);
+      s.ok('… under the id of its purchase, item and row number',/\/store_transactions\/acct-p4-TH1-0$/.test(commitWrites(d,/\/store_transactions\//)[0].update.name));
+      // the crash between the money and the stock: saved with stockPosted false, the page dies before the stock is posted
+      const g=appF(RAEES,[]);
+      g.run("allItems="+J([{code:'TH1',name:'Thread',unit:'cone',balance:20,sizeSpecific:false,_id:'TH1'}]));
+      g.seed([],[V('A')]);
+      g.el('f-vendor').value='A';g.el('f-date').value=TODAY;g.el('f-source').value='credit';
+      g.run("_acctFormLines="+J([{itemCode:'TH1',desc:'Thread',qty:'5',unit:'cone',rate:'10'}])+";_acctStockSync=async()=>{}");
+      await g.run('window.acctSubmitPurchase()');
+      const saved=g.run('JSON.parse(JSON.stringify(acctEntries[0]))');
+      s.eq('the money is saved and says its stock is not in yet, with the fixed-id mark',J([saved.stockPosted,saved.stockV,txWrites(g).length]),J([false,2,0]));
+      s.eq('a moment later that is just in flight: no alert',g.run('_acctAlerts([])').includes('stock was not posted'),false);
+      const later=Object.assign({},saved,{ts:Date.now()-10*60000,_id:'p5'});
+      const h=appF(RAEES,[]);   // the page after a reload
+      h.run("allItems="+J([{code:'TH1',name:'Thread',unit:'cone',balance:20,sizeSpecific:false,_id:'TH1'}]));
+      h.seed([later],[V('A')]);
+      s.ok('minutes later it is an alert',h.run('_acctAlerts([])').includes('stock was not posted'));
+      await h.run("window.acctRetryStock('p5')");
+      s.eq('Retry picks it up: posted once',txWrites(h).length,1);
+      s.eq('… and the entry is marked posted',h.run("_acctById('p5').stockPosted"),true);
+      // another device already posted it between our read and our write: the refusal makes us read the log again, and nothing is posted twice
+      const rows=[];const k=appF(RAEES,rows);
+      k.run("allItems="+J([{code:'TH1',name:'Thread',unit:'cone',balance:0,sizeSpecific:false,_id:'TH1'}]));
+      k.seed([E('purchase',{_id:'p1',vendorId:'A',vendorName:'A',source:'credit',amount:0,stockPosted:false,stockV:2,lines:[{itemCode:'TH1',desc:'Thread',qty:20,unit:'cone',rate:100,total:2000}]})],[V('A')]);
+      k.ctx.__other=()=>rows.push({_id:'acct-p1-TH1-0',itemCode:'TH1',qty:20,acctEntryId:'p1'});
+      k.run("var __c=0;const __f=fetch;fetch=async(u,i)=>{if(!/:commit$/.test(String(u)))return __f(u,i);__c++;__other();return{ok:false,status:409,json:async()=>({error:{status:'FAILED_PRECONDITION'}})};};_acctFreshItem=async()=>({code:'TH1',name:'Thread',unit:'cone',sizeSpecific:false,balance:0,_at:'t1'})");
+      await k.run("window.acctRetryStock('p1')");
+      s.eq('a purchase the other device posted meanwhile is not posted again',k.run('__c'),1);
+      s.eq('… and the entry ends posted',k.run("_acctById('p1').stockPosted"),true);
     }
     {
       // a sized line whose post FAILED is not locked as "already in inventory"

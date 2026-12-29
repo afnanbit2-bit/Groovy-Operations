@@ -62,7 +62,7 @@ async function addNote() {
 // ---- Add Candidate
 const nf = reactive({ name: '', opening: '', phone: '', source: 'Walk-in', expected: '', cnic: '' })
 const nerr = ref('')
-const openOnes = computed(() => rs.openings.filter((o) => o.status === 'Open'))
+const openOnes = computed(() => rs.openings.filter(R.isOpenVacancy))
 function startAdd() {
   Object.assign(nf, { name: '', opening: openOnes.value[0]?._id || '', phone: '', source: 'Walk-in', expected: '', cnic: '' })
   nerr.value = ''

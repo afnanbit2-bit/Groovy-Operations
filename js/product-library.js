@@ -70,7 +70,7 @@ const _PLIB_MUST=['style','color','fabric','design'];   // the tags that must be
 // The chain of seasons when settings/product_seasons is not saved yet. Each ends the day before the next one starts.
 const _PLIB_SEASONS=[{id:'spring',name:'Spring',start:'02-01'},{id:'summer',name:'Summer',start:'05-01'},{id:'autumn',name:'Autumn',start:'09-01'},{id:'winter',name:'Winter',start:'11-01'}];
 const _PLIB_OLDMARK={winter:'Winter',summer:'Summer',all:'All season'};   // inventory_article_meta.season, shown until a product has its new seasons
-const _PLIB_WORK=[['printing','Printing','Asghar Printing',3],['embroidery','Embroidery','Nisa Embroidery',3],['dye','Garment dye','Febknit',4]];   // key, name, usual vendor, days it adds
+const _PLIB_WORK=[['printing','Printing','Asghar Printing',3],['embroidery','Embroidery','Nisa Embroidery',3],['sublimation','Sublimation','Aqib Sublimation',3],['dye','Garment dye','Febknit',4]];   // key, name, usual vendor, days it adds
 const _PLIB_SHOW=[['use','In use'],['miss','Missing details'],['wait','Not approved'],['draft','Not saved yet'],['shop','Only on Shopify'],['app','Not on Shopify'],['nocode','No code yet'],['two','Code used for two products'],['old','Retired'],['every','Everything']];
 const _PLIB_SIZES=['XXXS','XXS','XS','S','M','L','XL','2XL','3XL','4XL'];
 const _PLIB_PARTS={art:'products',shop:'the Shopify copy',season:'the old season marks',sea:'the season list',tg:'the tag list',trims:'trims',stock:'Shopify pieces',sold:'sales'};
@@ -83,7 +83,8 @@ let _plibRun=null,_plibRan=0,_plibCopy=null,_plibM=null,_plibMKey=[];
 
 /* ── small helpers ── */
 function plibCanEdit(){return typeof session!=='undefined'&&!!session&&_PLIB_USERS.includes(session.u);}
-function plibCanSee(){return plibCanEdit()||typeof session!=='undefined'&&!!session&&_PLIB_TRIMMERS.includes(session.u);}
+function plibCanTrim(){return plibCanEdit()||typeof session!=='undefined'&&!!session&&_PLIB_TRIMMERS.includes(session.u);}
+function plibCanSee(){return plibCanTrim()||(typeof qaCanLook==='function'&&qaCanLook());}   // the test login looks only (shared check, js/shared.js); plibCanTrim keeps every change with the people who may make it
 const _plibOwner=()=>!!session&&(session.u==='afnan'||session.u==='ammar');   // they change the lists and load tags
 const _plibEsc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const _plibNum=n=>n==null?'Not known':Number(n).toLocaleString('en-US');
@@ -227,7 +228,7 @@ const plibApproved=a=>!!(a&&a.approved);   // is this article record approved, s
 function _plibFromPO(mine,pos){
   const po=mine[0];
   if(!po)return{other:pos.length?pos[0]:null};
-  const j=po.jobCopies,e=po.embellishment,has=j?{printing:j.printing,embroidery:j.embroidery,dye:j.washing}:{},unsure=!!(e&&e.required)&&!has.printing&&!has.embroidery,work={};
+  const j=po.jobCopies,e=po.embellishment,has=j?{printing:j.printing,embroidery:j.embroidery,sublimation:!!(po.work&&po.work.sublimation),dye:j.washing}:{},unsure=!!(e&&e.required)&&!has.printing&&!has.embroidery&&!has.sublimation,work={};   // sublimation has no job copy: New PO saves it in work
   _PLIB_WORK.forEach(([k,,vendor])=>{if(has[k])work[k]={vendor};});   // an old PO's washing copy is garment dye
   return{id:po.id||po.fbKey,fab:String(po.fabric||'').trim(),unsure,work:(j||e)&&!unsure?work:null};
 }
@@ -247,7 +248,8 @@ function _plibModel(){
     const [g,k]=_plibKind(code,type,s&&s.waist),stock=!D.stock?null:free?(free.some(v=>v in D.stock.rest)?free.reduce((o,v)=>o+(D.stock.rest[v]||0),0):null):D.stock.by[code]||null;
     const it={id,code,name,real:[...real,...was],two:code&&names.some(n=>!is(n[1]))?names:null,a,s,group:a&&a.group||g,kind:a&&a.kind||k,style:a&&a.style||'',tags:a&&a.tags||{},family:a&&a.family||'',seasons:D.art?a&&a.seasons||[]:null,old:D.season&&D.season[code]||'',
       ret:!!a&&a.active===false,img:a&&a.images&&a.images[0]||s&&s.img||'',work:a&&a.work||null,sold:D.sold&&D.sold[code]?D.sold[code].n:null,colour:a&&a.colour||(D.sold&&D.sold[code]?D.sold[code].colour:''),pos:byCode[code]||[]};
-    it.mine=it.pos.filter(p=>real.length&&(real.every(n=>_plibSame(p.name,n))||was.length&&real.every(is)&&is(p.name)));   // the POs of this product; another name under the code is never used
+    const ours=p=>p.sheetVersion>0||(title&&!is(title)?_plibSame(title,p.name):real.length>0&&is(p.name));   // New PO writes the code itself. An older PO has a typed name: it must be the name in Shopify, or without one the library's, and the names before a logged change count when the product still has them
+    it.mine=it.pos.filter(ours);it.others=it.pos.filter(p=>!ours(p));   // others: under this code with another name. Never counted, never learnt from
     it.po=code?_plibFromPO(it.mine.filter(p=>p.poType!=='sample'),it.pos.filter(p=>p.poType!=='sample')):{};   // a sample teaches nothing about fabric, vendors or sizes
     it.wait=!!code&&!!D.art&&!it.ret&&it.group!==_PLIB_OLD&&!plibApproved(a);
     it.fab=a&&a.fabricTypes&&a.fabricTypes.length?a.fabricTypes.join(', '):'';

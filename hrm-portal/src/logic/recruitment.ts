@@ -6,6 +6,7 @@
 // "Ending 482913"), there is no file upload and no outside service.
 import { fmtDate, fmtTime12 } from './format'
 import { gradeRank } from './shifts'
+import { USER_DEFS } from '@/auth/userDefs'
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Lists (the mock's)
@@ -44,7 +45,7 @@ export const CH_THEME: Record<string, string> = { Live: 'green', 'Not posted yet
 export const CAND_DOCS = ['CNIC copy', 'Experience letter', 'Photo', 'Educational certificate', 'CV', 'Degree', 'Bank details', 'Portfolio link']
 
 // Limits (the proposed rules enforce the same numbers).
-export const LIMITS = { title: 120, name: 80, note: 500, notes: 200, feedback: 1000, requestNotes: 1000, tags: 20, skill: 40, template: 40, step: 80, channels: 10, chName: 60, chLink: 300, chNote: 200, chBy: 60, maxResponses: 10000000 }
+export const LIMITS = { title: 120, name: 80, note: 500, notes: 200, feedback: 1000, requestNotes: 1000, tags: 20, skill: 40, template: 40, step: 80, channels: 10, chName: 60, chLink: 300, chNote: 200, chBy: 60, maxResponses: 10000000, reason: 200, hist: 20 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0')
 const trim = (s: unknown) => String(s == null ? '' : s).trim()
@@ -103,6 +104,20 @@ export function newForm(): JobForm {
   return { title: '', dept: '', vac: '1', grade: DEFAULT_GRADE, expMin: '0', expMax: '2', skills: [], salMin: '', salMax: '', needed: '', notes: '' }
 }
 
+export type ApprState = 'pending' | 'approved' | 'declined'
+export interface Answer {
+  v: 'yes' | 'no'
+  /** ISO time of the answer */
+  at: string
+  reason?: string
+}
+/** One answer per owner login (the key is the login: the rules take it from the signed-in user). */
+export type Appr = Record<string, Answer | undefined>
+export interface HistLine {
+  at: number
+  t: string
+}
+
 export interface OpeningDoc {
   ref: string
   title: string
@@ -153,6 +168,10 @@ export interface OpeningDoc {
   questions?: Array<{ t: string; type: string; must: boolean }>
   autoReject?: boolean
   reviewer?: string
+  /** Both-owner approval. A document WITHOUT `apprState` is an old one: it counts as approved and is never rewritten. */
+  apprState?: ApprState
+  appr?: Appr
+  apprHist?: HistLine[]
   /** The Firestore document id (added by the store, never stored). */
   _id?: string
 }
@@ -308,12 +327,116 @@ export const STATUS_MOVES: Record<string, OpeningStatus[]> = {
   Filled: ['Open'],
 }
 export function moveOpening(o: OpeningDoc, to: OpeningStatus, ctx: Ctx): { ok: true; data: OpeningDoc } | { ok: false; message: string } {
+  if (!isApproved(o)) return { ok: false, message: lockedWhy(o) }
   if (!(STATUS_MOVES[o.status] || []).includes(to)) return { ok: false, message: `A request that is ${o.status.toLowerCase()} cannot be set to ${to.toLowerCase()}.` }
   if (o.status === 'Draft' && to === 'Open') {
     const why = openBlocker(o)
     if (why) return { ok: false, message: why }
   }
   return { ok: true, data: { ...o, status: to, posted: o.posted || (to === 'Open' ? ctx.today : ''), updatedAt: ctx.now, rev: o.rev + 1 } }
+}
+
+type Change = { ok: true; data: OpeningDoc } | { ok: false; message: string }
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Approval: a new request needs a yes from BOTH owners before it is Open (apprState / appr / apprHist; rules: rules/recruitment.rules.txt)
+// ---------------------------------------------------------------------------------------------------------------------------
+/** The owners who answer, by login (from the user definitions, never typed here). The login is also the key of their answer on the document. */
+export const APPR_LOGINS: string[] = USER_DEFS.filter((u) => u.role === 'owner').map((u) => u.u)
+export const ownerNameOf = (login: string): string => USER_DEFS.find((u) => u.u === login)?.name || login
+/** Whose answer the signed-in person gives: their own login if they are one of the two owners; in the localhost simulation the simulated owner stands in for the first one; anyone else ''. */
+export const approverSlot = (username: string, simulated: boolean, ownerRole: boolean): string => (APPR_LOGINS.includes(username) ? username : simulated && ownerRole ? APPR_LOGINS[0] : '')
+
+export const apprStateOf = (o: Pick<OpeningDoc, 'apprState'>): ApprState => o.apprState ?? 'approved'
+/** An old document (no approval step): it counts as approved and is left exactly as it is. */
+export const isLegacy = (o: Pick<OpeningDoc, 'apprState'>): boolean => o.apprState === undefined
+export const isApproved = (o: Pick<OpeningDoc, 'apprState'>): boolean => apprStateOf(o) === 'approved'
+export const isPending = (o: Pick<OpeningDoc, 'apprState'>): boolean => o.apprState === 'pending'
+export const isDeclined = (o: Pick<OpeningDoc, 'apprState'>): boolean => o.apprState === 'declined'
+/** Counted as an open vacancy (candidates can be added): Open AND approved. A pending or declined request is a Draft and never counts. */
+export const isOpenVacancy = (o: Pick<OpeningDoc, 'status' | 'apprState'>): boolean => o.status === 'Open' && isApproved(o)
+export const apprOf = (o: Pick<OpeningDoc, 'appr'>): Appr => o.appr || {}
+export const yesCount = (o: Pick<OpeningDoc, 'appr'>): number => APPR_LOGINS.filter((l) => apprOf(o)[l]?.v === 'yes').length
+/** What the answers on file say: both yes is approved, any no is declined, otherwise still pending. */
+export const stateOfAppr = (a: Appr): ApprState => {
+  const v = APPR_LOGINS.map((l) => a[l]?.v)
+  return v.every((x) => x === 'yes') ? 'approved' : v.includes('no') ? 'declined' : 'pending'
+}
+const WITHDRAWN = 'Withdrawn by requester'
+/** Why a declined request was declined: the owner's reason, or the withdrawal. */
+export const declineReason = (o: OpeningDoc): string => {
+  const a = APPR_LOGINS.map((l) => apprOf(o)[l]).find((x) => x?.v === 'no')
+  return a ? a.reason || '' : WITHDRAWN
+}
+export const lockedWhy = (o: Pick<OpeningDoc, 'apprState'>): string => (isDeclined(o) ? 'This request was declined. It is closed: file a new request instead.' : 'This request is waiting for both owners to say yes.')
+
+export type Pill = { t: string; c: string }
+/** The status pill in the list: a pending or declined request is not open yet, whatever its stored status. */
+export const listPill = (o: OpeningDoc): Pill => (isPending(o) ? { t: 'Pending', c: 'gray' } : isDeclined(o) ? { t: 'Not open', c: 'gray' } : { t: o.status, c: OP_THEME[o.status] })
+/** The second pill in the list ('1 of 2', 'Declined'); none for an approved or old request. */
+export const apprPill = (o: OpeningDoc): Pill | null => (isPending(o) ? { t: `${yesCount(o)} of ${APPR_LOGINS.length}`, c: 'amber' } : isDeclined(o) ? { t: 'Declined', c: 'red' } : null)
+/** The pill beside the title on the detail page. */
+export const headPill = (o: OpeningDoc): Pill => (isPending(o) ? { t: 'Pending approval', c: 'gray' } : isDeclined(o) ? { t: 'Declined', c: 'red' } : { t: o.status, c: OP_THEME[o.status] })
+
+/** '27 Dec 2026, 3:10 pm' in Karachi time (UTC+5, no daylight saving); `year` false gives '27 Dec, 3:10 pm'. */
+export function stampText(ms: number, year = true): string {
+  const iso = new Date(ms + 5 * 3600000).toISOString()
+  const h = +iso.slice(11, 13)
+  const day = fmtDate(iso.slice(0, 10))
+  return `${year ? day : day.replace(/ \d{4}$/, '')}, ${h % 12 || 12}:${iso.slice(14, 16)} ${h >= 12 ? 'pm' : 'am'}`
+}
+const hist = (o: Pick<OpeningDoc, 'apprHist'>, t: string, ctx: Ctx): HistLine[] => [...(o.apprHist || []), { at: ctx.now, t }].slice(-LIMITS.hist)
+const yes = (ctx: Ctx): Answer => ({ v: 'yes', at: new Date(ctx.now).toISOString() })
+
+/** A new request: a Draft that waits for approval. An owner who files has said yes by filing (`slot` is their login); a manager's starts with no answers. */
+export function fileRequest(d: JobForm, ctx: Ctx, ref: string, slot: string): OpeningDoc {
+  const base = buildOpening(d, 'Draft', ctx, ref)
+  const lines: HistLine[] = [{ at: ctx.now, t: `${ctx.byName || ctx.by} sent it for approval.` }]
+  if (slot) lines.push({ at: ctx.now, t: `${ownerNameOf(slot)} said yes.` })
+  // `posted` is the filing day: the rules do not let an answer change it, and an Open request must have one
+  return { ...base, posted: ctx.today, apprState: 'pending', appr: slot ? { [slot]: yes(ctx) } : {}, apprHist: lines }
+}
+
+/** An owner's yes or no (`slot` is their login). The last yes opens the request in the same write; any no closes it for good. */
+export function answerRequest(o: OpeningDoc, slot: string, v: 'yes' | 'no', reason: string, ctx: Ctx): Change {
+  if (!APPR_LOGINS.includes(slot)) return { ok: false, message: 'Only the two owners can say yes or no to a hiring request.' }
+  if (!isPending(o)) return { ok: false, message: isLegacy(o) ? 'This request does not need approval.' : isDeclined(o) ? lockedWhy(o) : 'This request is already approved.' }
+  const why = trim(reason)
+  if (v === 'no' && !why) return { ok: false, message: 'Write the reason for declining.' }
+  if (why.length > LIMITS.reason) return { ok: false, message: `Keep the reason under ${LIMITS.reason} characters.` }
+  const cur = apprOf(o)
+  if (cur[slot]?.v === v) return { ok: false, message: `You have already said ${v}.` }
+  const appr: Appr = { ...cur, [slot]: v === 'yes' ? yes(ctx) : { v, at: new Date(ctx.now).toISOString(), reason: why } }
+  const st = stateOfAppr(appr)
+  const line = v === 'yes' ? `${ownerNameOf(slot)} said yes.${st === 'approved' ? ' The request is open.' : ''}` : `${ownerNameOf(slot)} said no: ${why}`
+  return { ok: true, data: { ...o, appr, apprState: st, status: st === 'approved' ? 'Open' : 'Draft', apprHist: hist(o, line, ctx), updatedAt: ctx.now, rev: o.rev + 1 } }
+}
+
+/** The person who filed it takes it back: closed like a decline, with no owner's no on it. */
+export function withdrawRequest(o: OpeningDoc, ctx: Ctx): Change {
+  if (!isPending(o)) return { ok: false, message: 'Only a request that is waiting for approval can be withdrawn.' }
+  return { ok: true, data: { ...o, apprState: 'declined', apprHist: hist(o, `${ctx.byName || ctx.by} withdrew the request.`, ctx), updatedAt: ctx.now, rev: o.rev + 1 } }
+}
+
+// The details whose change asks both owners again (the rules clear the answers on exactly these keys). Experience, skills, notes and channels do not.
+const ASKED_AGAIN: Array<[string, (o: OpeningDoc) => string]> = [
+  ['Role', (o) => o.title],
+  ['Department', (o) => o.dept || 'none'],
+  ['Openings', (o) => String(o.vacancies)],
+  ['Grade', (o) => gradeOf(o) || 'none'],
+  ['Salary range', (o) => salaryShort(o.salaryMin, o.salaryMax)],
+  ['Needed by', (o) => (neededOf(o) ? fmtDate(neededOf(o)) : 'none')],
+]
+/** The requester or an owner edits a request that is still waiting. Changing the role, department, openings, grade, salary or needed-by date clears both yeses (an owner editor is asked again too). */
+export function editRequest(o: OpeningDoc, d: JobForm, ctx: Ctx): Change {
+  if (!isPending(o)) return { ok: false, message: 'Only a request that is waiting for approval can be edited.' }
+  const built = buildOpening(d, 'Draft', ctx, o.ref, o)
+  const same = (Object.keys(built) as Array<keyof OpeningDoc>).every((k) => k === 'updatedAt' || k === 'rev' || JSON.stringify(built[k]) === JSON.stringify(o[k]))
+  if (same) return { ok: false, message: 'Nothing was changed.' }
+  const parts = ASKED_AGAIN.filter(([, f]) => f(built) !== f(o)).map(([l, f]) => `${l} from ${f(o)} to ${f(built)}`)
+  const clear = parts.length > 0
+  const line = clear ? `${ctx.byName || ctx.by} changed ${parts.join(', ')}.${yesCount(o) ? ' Both yeses cleared.' : ''}` : ''
+  return { ok: true, data: { ...built, apprState: 'pending', appr: clear ? {} : apprOf(o), apprHist: line ? hist(o, line, ctx) : o.apprHist || [] } }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -374,11 +497,10 @@ export const postedChips = (o: Pick<OpeningDoc, 'channels'>): Channel[] => chann
 export const totalResponses = (o: Pick<OpeningDoc, 'channels'>): number => channelsOf(o).reduce((a, c) => a + (c.responses || 0), 0)
 export const channelsInUse = (o: Pick<OpeningDoc, 'channels'>): number => postedChips(o).length
 
-type Change = { ok: true; data: OpeningDoc } | { ok: false; message: string }
 function stamp(o: OpeningDoc, channels: Channel[], ctx: Ctx): OpeningDoc {
   return { ...o, channels, updatedAt: ctx.now, rev: o.rev + 1 }
 }
-const channelGate = (o: OpeningDoc): string => (o.status === 'Draft' ? 'A draft cannot be posted anywhere yet. Mark it open first.' : '')
+const channelGate = (o: OpeningDoc): string => (!isApproved(o) ? 'Posting channels unlock when both owners have said yes.' : o.status === 'Draft' ? 'A draft cannot be posted anywhere yet. Mark it open first.' : '')
 export function addChannel(o: OpeningDoc, i: ChannelInput, ctx: Ctx): Change {
   const g = channelGate(o)
   if (g) return { ok: false, message: g }

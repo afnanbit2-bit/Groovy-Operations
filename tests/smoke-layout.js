@@ -66,7 +66,7 @@ function _acctFixture(){
   let seq=0;
   const E=(type,o)=>Object.assign({_id:'e'+(++seq),type,date:day(0),month:day(0).slice(0,7),ts:1000+seq,by:'raees',byName:'Raees',vendorId:null,vendorName:'',person:'',account:null,toAccount:null,source:null,floatId:null,amount:0,lines:[],category:'',ref:'',note:'',photo:null,status:'posted',needsReview:false,reviewFlags:[]},o||{});
   const V=(id,o)=>Object.assign({_id:id,name:id,kind:'goods',terms:{mode:'credit',creditDays:30,creditLimit:0,billDay:0,expectedAmount:0},meter:null,contact:{person:'',phone:'',address:''},supplies:[],notes:'',active:true,openingBalance:0},o||{});
-  const app=loadApp({files:['js/store.js','js/store-accounts.js'],currentPage:'acct-ledger',globals:{
+  const app=loadApp({files:['js/store-stock-core.js','js/store.js','js/store-accounts.js'],currentPage:'acct-ledger',globals:{
     allItems:[{code:'TH1',name:'Thread white 40/2',unit:'cone',balance:20,sizeSpecific:false,_id:'TH1'}],allTransactions:[],allTemplates:[],allRequests:[],allActivePOs:[],
     allStoreCategories:[],allPoIssueRequests:[],allPoEditRequests:[],allPoShortfalls:[],
     auth:{currentUser:{getIdToken:async()=>'tok'}},localStorage:LS,
@@ -363,9 +363,10 @@ async function _phclFragment(o){
   app.ctx.console={warn(){},log(){},error(){}};
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-ui.js'),'utf8'),app.ctx,{filename:'ph-ui.js'});
   const LONG='A Very Long Article Name That Must Wrap Onto Several Lines Instead Of Clipping Or Pushing The Row Sideways';
+  app.ctx.__registry=await _porFragment({});
   vm.runInContext(`
-    var _poRegTab='orders',_fabInvDrillKey=null;
-    function renderRegistry(){return '<div class="page-head"><div class="page-title">PO Registry</div><div class="page-sub">12 production orders</div></div><div class="gp-tabs"><button class="gp-tab active" onclick="void 0">Orders</button><button class="gp-tab" onclick="void 0">Cutting / Issue Registry</button></div><div><input placeholder="Search name, code, fabric" style="width:100%"><div class="empty">${LONG}</div></div>';}
+    var _fabInvDrillKey=null;
+    function renderRegistry(){return __registry;}
     function renderFabricPage(){return '<div class="page-head"><div class="page-title">Fabric Inventory</div></div><div class="gp-tabs"><button class="gp-tab active" onclick="void 0">Stock</button><button class="gp-tab" onclick="void 0">Fabric In</button><button class="gp-tab" onclick="void 0">Issue</button><button class="gp-tab" onclick="void 0">Issue Registry</button></div><div id="fab-tab-content"><div class="empty">${LONG}</div></div>';}
     window.switchFabTab=function(){};`,app.ctx,{filename:'fakes.js'});
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-mod-classic.js'),'utf8'),app.ctx,{filename:'ph-mod-classic.js'});
@@ -846,7 +847,7 @@ async function _phrFragment(o){
 }
 
 
-// PO Registry fragments (RG3/RG4): the REAL js/shared.js + js/pos.js + ph-core + por-core + po-registry, a hand fixture.
+// The three PO Registry screens with the real modules (tests/prs-app.js) over a hand fixture. o.go(app) brings the screen; o.many: a full place.
 function _porFragment(o){
   const DAY=86400000,NOW=Date.parse('2026-10-15T12:00:00+05:00');
   const mk=(n,over)=>Object.assign({fbKey:'PO-'+n,id:'PO-'+n,name:'Tee '+n,code:'GST'+n,fabric:'Single Jersey 180',createdBy:'Mustafa',ts:NOW-(n-100)*DAY,
@@ -863,22 +864,19 @@ function _porFragment(o){
     mk(170,{currentStage:'completed',stages:{qc:{done:true,doneAt:'2026-10-10T06:00:00.000Z'}}})
   ];
   const passes=[{id:'GP-312',gpType:'fabric',poId:'125',date:'2026-09-07',cutMaster:'Alam',totalWeight:40.1},{id:'GP-315',gpType:'fabric',poId:'152',date:'2026-10-13',cutMaster:'Hassan Ahmed Khan'}];
-  const app=loadApp({files:['js/shared.js','js/pos.js','js/ph-core.js','js/por-core.js','js/po-registry.js'],currentPage:'po-registry',
-    session:{u:'afnan',name:'Afnan',role:'owner',canPO:true}});
-  app.run('session='+JSON.stringify({u:'afnan',name:'Afnan',role:'owner',canPO:true}));
-  app.run('loadData=async function(){};');
-  app.run(fs.readFileSync(path.join(ROOT,'js/gatepass.js'),'utf8').match(/function _gpEsc\(s\)\{[^\n]*\}/)[0]);
-  app.run('allPOs='+JSON.stringify(o.empty?[]:pos)+';allPasses='+JSON.stringify(passes)+';_posLoadAt='+NOW+';_posLoadFailed='+JSON.stringify(o.failed?['pos']:[])+';');
-  app.run('phCanSee=function(){return true;};phLoadStage=function(){return Promise.resolve({ok:true});};phGet=function(s){return s==="marks"?{ok:true,rows:[{fbKey:"PO-140",marks:{hold:{reason:"waiting for rib"},priority:"urgent"}}]}:{ok:true,rows:[]};};');
-  if(o.acts)app.run('window.generatePOPdf=function(){};_porActOpen='+JSON.stringify(o.acts)+';');
-  if(o.group)app.run('_porState.group='+JSON.stringify(o.group)+';_porState.view="all";');
-  if(o.detail){
-    const ids=Array.isArray(o.detail)?o.detail:[o.detail];
-    return Promise.resolve(ids.map(function(id){app.run('viewingPO='+JSON.stringify(id)+';renderDetailPage();');return app.el('main-content').innerHTML;}).join('<hr>'));
-  }
-  let html=app.run('renderRegistry()');
-  if(o.failed){app.run('_posLoadFailed=[];allPOs=[];');html+='<hr>'+app.run('porRegistryHTML()');}
-  return Promise.resolve(html);
+  pos.push(
+    mk(181,{flow:2,poStatus:'reserved',currentStage:null,releasedAt:null,ts:Date.now()-9*DAY,createdAt:null,name:'Draft Tee With A Rather Long Article Name That Has To Wrap',priority:'urgent',sheetVersion:1,oversell:true,dueDate:'2026-10-01'}),
+    mk(182,{flow:2,currentStage:'qc',cutAt:new Date(Date.now()-6*DAY).toISOString(),cutQty:{S:20,M:41},stages:{cutting:{done:true}}}),
+    mk(183,{flow:2,currentStage:'qc',cutAt:new Date(Date.now()-9*DAY).toISOString(),cutQty:{S:20,M:41},stages:{cutting:{done:true}},moves:[{to:'dye',day:new Date(Date.now()-2*DAY).toISOString().slice(0,10),at:Date.now()-2*DAY,by:'ammar',byName:'Ammar'}]}),
+    mk(184,{flow:2,currentStage:'qc',cutAt:new Date(Date.now()-6*DAY).toISOString(),cutQty:{S:20,M:41},stages:{cutting:{done:true}},sheetVersion:1,jobs:[{kind:'printing',vendor:'Asghar Printing'}]}));
+  if(o.many)for(let i=0;i<40;i++)pos.push(mk(300+i,{flow:2,currentStage:'qc',name:'Tee with a rather long name '+i,priority:i%9?'':'urgent',sheetVersion:1,cutAt:new Date(Date.now()-(i%20)*DAY).toISOString(),cutQty:{S:200+i},stages:{cutting:{done:true}}}));
+  passes.push({id:'GP-401',gpType:'garments',gpReason:'process',poId:'184',purpose:'Printing',dest:'Asghar Printing',date:new Date(Date.now()-5*DAY).toISOString().slice(0,10),ts:Date.now()-5*DAY,items:[{size:'S',units:20},{size:'M',units:41}],totalUnits:61,returnedQty:20,expectReturn:true,returnStatus:'Partial'});
+  const app=require('./prs-app').boot({pos:o.empty?[]:pos,passes:passes,failed:o.failed?['pos']:[],loadAt:o.failed?'null':undefined,width:1440});
+  app.run('phCanSee=function(){return true;};phLoadStage=function(){return Promise.resolve({ok:true});};phGet=function(s){return s==="marks"?{ok:true,rows:[{fbKey:"PO-184",marks:{hold:{reason:"waiting for rib"},priority:"urgent"}}]}:{ok:true,rows:[]};};');
+  app.home();if(o.go)o.go(app);
+  let html=app.html();
+  if(o.more){app.run('poMoreAfter(_prsPo())');html=html.replace(/(<div[^>]*id="por-detail"[^>]*>)[\s\S]*?(<\/div>)/,(x,a,b)=>a+app.el('por-detail').innerHTML+b);}
+  return Promise.resolve('<div id="prs" class="prs">'+html+'</div>');
 }
 // PO flow redesign, Phase 2 (flow:2 readers): the REAL js/shared.js + pos.js + po-print.js + por-core + po-registry + ph-core + po-flow over a hand fixture of
 // flow:2 POs (draft, over-a-week draft, in progress, in progress overdue + on hold, live, cancelled before it went live) and a legacy PO beside them.
@@ -898,7 +896,7 @@ function _poflApp(){
     mk(206,{flow:2,poStatus:'cancelled',cancelledReason:'wrong article'}),
     mk(301,{poStatus:'reserved'})
   ];
-  const app=loadApp({files:['js/shared.js','js/pos.js','js/po-print.js','js/por-core.js','js/po-registry.js','js/ph-core.js','js/po-flow.js'],currentPage:'po-registry',
+  const app=loadApp({files:['js/shared.js','js/pos.js','js/po-print.js','js/por-core.js','js/po-registry.js','js/ph-core.js','js/po-flow.js','js/ph-write.js','js/po-track.js'],currentPage:'po-registry',
     session:{u:'afnan',name:'Afnan',role:'owner',canPO:true}});
   app.run('session='+JSON.stringify({u:'afnan',name:'Afnan',role:'owner',canPO:true}));
   app.run('loadData=async function(){};');
@@ -912,23 +910,19 @@ function _poflFragment(kind){
   const need=(html,list,what)=>{list.forEach(function(re){if(!re.test(html))throw new Error('po flow fragment ('+what+'): the markup lacks '+re+' so it would measure nothing');});return html;};
   const app=_poflApp();
   if(kind==='rows'){
-    app.run('_porState.view="all";_porState.group="stage";');
-    let html=app.run('renderRegistry()');
-    // the opened actions of a draft (entry item switched off WITH its reason) and of an in-progress PO, drawn under their own rows
-    const acts=['PO-201','PO-204'].map(function(id){return app.run('porActionsHTML(Object.assign(porFacts(allPOs.filter(function(p){return p.id==="'+id+'";})[0],porIndexCached({passes:[],marks:[],jobs:[]}),{now:Date.now()}),{}))');}).join('<hr>');
-    html+='<hr>'+acts+'<hr>'+app.run('(function(){_porState.view="stale_drafts";return renderRegistry();})()');
-    return Promise.resolve(need(html,[/>Draft</,/>In progress</,/data-flow-chip="Overdue"/,/data-flow-chip="On hold"/,/Live · (Bundling|Final QC)/,/Cancelled/,/pofl-gated/,/Data entry screen not available yet/,/Drafts waiting over a week/,/data entry not started/,/por-st-draft/,/por-st-inprog/],'rows'));
+    const html=app.run('allPOs.map(porRowForPO).join("")');
+    return Promise.resolve(need(html,[/>Draft</,/>Cutting</,/>Entry late</,/On hold: waiting for the trims/,/After the cut/,/Cancelled/,/Waiting long/,/Waiting for cutting/],'rows'));
   }
   if(kind==='print'){
-    const out=['PO-201','PO-203','PO-205','PO-301'].map(function(id){app.run('viewingPO='+JSON.stringify(id)+';renderDetailPage();');return app.el('main-content').innerHTML;});
+    const out=['PO-201','PO-203','PO-205','PO-301'].map(function(id){return'<div class="prs"><div class="moreb">'+app.run('poMoreHTML(allPOs.find(p=>p.fbKey==='+JSON.stringify(id)+'))')+'</div></div>';});
     return Promise.resolve(need(out.join('<hr>'),[/pofl-banner/,/Draft — data entry not started/,/Data entry in progress/,/Printing opens when the data is complete and the PO is live\./,/pofl-jobcopies/,/<button[^>]*id="po-print-btn"[^>]*disabled/,/Print PO - after cut/,/Print PO \(before cut\)/,/Print all selected/],'print'));
   }
   throw new Error('unknown po flow fragment');
 }
-// New PO on a phone: the message instead of the form. The REAL renderPOCreate (js/po-new.js) over the real poCanCreateNow; the device is stood in for by
+// New PO on a phone: the suggestions with a message instead of the form. The REAL renderPOCreate (js/po-new.js) over the real poCanCreateNow; the device is stood in for by
 // reassigning poFlowIsPc (the heuristic reads navigator). The form itself is walked and measured by tests/e2e/po-new.e2e.js.
 function _pocrFragment(){
-  const app=loadApp({files:['js/shared.js','js/ph-core.js','js/po-flow.js','js/po-work-core.js','js/po-new.js'],currentPage:'po-create',session:{u:'mustafa',name:'Mustafa',role:'manager',canPO:true}});
+  const app=loadApp({files:['js/shared.js','js/ph-core.js','js/po-flow.js','js/product-library.js','js/po-work-core.js','js/po-suggest.js','js/po-new.js'],currentPage:'po-create',session:{u:'mustafa',name:'Mustafa',role:'manager',canPO:true}});
   app.run('session='+JSON.stringify({u:'mustafa',name:'Mustafa',role:'manager',canPO:true})+';poFlowIsPc=function(){return false;};');
   const html=app.run('renderPOCreate()');
   [/Creating a PO needs a computer/,/Nothing can be saved from this screen on a phone or tablet/,/po-create-pc-note/].forEach(function(re){if(!re.test(html))throw new Error('po create fragment: the markup lacks '+re+' so it would measure nothing');});
@@ -1211,7 +1205,7 @@ const _PBUY_SESS={
 };
 function _pbuyApp(who){
   const LS={getItem:()=>null,setItem(){},removeItem(){}};
-  const app=loadApp({files:['js/store.js','js/store-accounts.js','js/fulfillment.js','js/purchases-core.js','js/purchases.js'],currentPage:'fulfillment',globals:{localStorage:LS,auth:{currentUser:null}}});
+  const app=loadApp({files:['js/store-stock-core.js','js/store.js','js/store-accounts.js','js/fulfillment.js','js/purchases-core.js','js/purchases.js'],currentPage:'fulfillment',globals:{localStorage:LS,auth:{currentUser:null}}});
   app.run('session='+_PBUY_SESS[who||'umair']);
   return app;
 }
@@ -2784,7 +2778,7 @@ const FRAGMENTS={
   // holds at 420px — so this runs at every width.
   'warehouse sales — the Accounts list, the new-sale form and a sale':()=>{
     const LS={getItem:()=>null,setItem(){},removeItem(){}};
-    const app=loadApp({files:['js/store.js','js/store-accounts.js','js/fulfillment.js','js/warehouse-sales.js'],currentPage:'fulfillment',globals:{localStorage:LS,auth:{currentUser:null}}});
+    const app=loadApp({files:['js/store-stock-core.js','js/store.js','js/store-accounts.js','js/fulfillment.js','js/warehouse-sales.js'],currentPage:'fulfillment',globals:{localStorage:LS,auth:{currentUser:null}}});
     const pad=n=>String(n).padStart(2,'0');
     const day=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());};
     const bill='https://res.cloudinary.com/deww4lpym/image/upload/v1/so0334.jpg';
@@ -2876,7 +2870,7 @@ const FRAGMENTS={
     const conf=(id,sale,amt,acc,o)=>Object.assign({_id:id,type:'cash_in',src:'wh',whSale:sale+'#0',whOrder:sale,date:day(2),month:day(2).slice(0,7),ts:1,by:'raees',byName:'Raees',person:'',account:acc,amount:amt,source:'Warehouse sale',category:'Warehouse sale',ref:sale,note:'',status:'posted',lines:[],reviewFlags:[]},o||{});
     const confs=[conf('whs_SO0340_0','SO0340',6980,'cash',{person:'Zainab',whSaleTotal:6980}),conf('whs_SO0310_0','SO0310',3490,'cash',{person:'Bilal',whSaleTotal:3490}),
       conf('whs_SO0345_0','SO0345',3490,'cash',{person:'Hamza Tariq',whSaleTotal:3490})];
-    const app=loadApp({files:['js/store.js','js/store-accounts.js','js/warehouse-sales.js','js/fulfillment.js'],currentPage:'acct-ledger',globals:{
+    const app=loadApp({files:['js/store-stock-core.js','js/store.js','js/store-accounts.js','js/warehouse-sales.js','js/fulfillment.js'],currentPage:'acct-ledger',globals:{
       allItems:[],allTransactions:[],allTemplates:[],allRequests:[],allActivePOs:[],allStoreCategories:[],allPoIssueRequests:[],allPoEditRequests:[],allPoShortfalls:[],
       auth:{currentUser:{getIdToken:async()=>'tok'}},localStorage:LS}});
     app.run("session={uid:'u-raees',u:'raees',name:'Raees',role:'store',email:'raees@groovy.op'}");
@@ -2944,7 +2938,7 @@ const FRAGMENTS={
     return Promise.resolve(review+vendor+modal(e.t,e.b,e.f)+modal(r.t,r.b,r.f));
   },
   'store — inventory category chips':()=>{
-    const app=loadApp({files:['js/store.js'],globals:{
+    const app=loadApp({files:['js/store-stock-core.js','js/store.js'],globals:{
       allItems:[],_invFilterCat:'all',_invSearchQ:'',_invSort:'category',
       _catLabel:k=>k.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase()),
       getStatus:()=>'ok',getBal:()=>0
@@ -2990,13 +2984,18 @@ const FRAGMENTS={
   },
   // Recipe Embroidery Codes: the edit-form rows (code/candle/shade/position/
   // note, remove button) and the worker card's list, with long values.
-  // PO Registry (js/po-registry.js, RG3): the real body through the real js/pos.js renderRegistry() hand-over, over a hand fixture.
-  'po registry — the list (Active, long name, on hold, qty mismatch, no fabric)':()=>_porFragment({}),
-  'po registry — grouped by stage with a collapsed reserved group':()=>_porFragment({group:'stage'}),
-  'po registry — failed read and empty':()=>_porFragment({failed:true}),
-  'po registry — a row with its quick actions open (owner)':()=>_porFragment({acts:'PO-161'}),
-  'po registry — the detail timeline (stitching, damage, on hold, photos)':()=>_porFragment({detail:'PO-125'}),
-  'po registry — the detail on a reserved and a cancelled PO':()=>_porFragment({detail:['PO-161','PO-160']}),
+  // PO Registry (js/por-screens.js): every screen, with long names, a hold, a vendor, a full place, a kept word and an overtaken one.
+  'po registry — how many are stuck':()=>_porFragment({}),
+  'po registry — one place':()=>_porFragment({go:a=>a.act('place','cut')}),
+  'po registry — a full place, with filters':()=>_porFragment({many:true,go:a=>a.act('place','cut')}),
+  'po registry — dates chosen':()=>_porFragment({go:a=>{a.run('_prsRange({by:"cut",from:porDay(Date.now()-7*86400000)});prsDraw()');}}),
+  'po registry — one PO, a place picked, More open':()=>_porFragment({more:true,go:a=>{a.open('PO-182');a.act('to','printing');a.act('more');}}),
+  'po registry — one PO at a vendor, on hold':()=>_porFragment({go:a=>a.open('PO-184')}),
+  'po registry — words that wait, and one overtaken':()=>_porFragment({go:a=>{a.kept.set('groovy-pot-wait:afnan',JSON.stringify([{n:'1',id:'PO-182',to:'printing',day:'2026-10-14',seen:null,t:1},{n:'2',id:'PO-183',to:'qc',day:'2026-10-14',seen:null,t:1,bad:'Ammar already said Stitching, 14 Oct.'}]));a.run('_potWaitL=null;potSend=async()=>({});prsDraw()');}}),
+  'po registry — the old POs':()=>_porFragment({go:a=>a.act('old')}),
+  'po registry — an old PO, More open':()=>_porFragment({more:true,go:a=>{a.open('PO-125');a.act('more');}}),
+  'po registry — failed read':()=>_porFragment({failed:true}),
+  'po registry — no PO at all':()=>_porFragment({empty:true}),
   'po flow - registry rows: draft, in progress with Overdue and On hold chips, live':()=>_poflFragment('rows'),
   'po flow - gated print header and job-copy buttons':()=>_poflFragment('print'),
   'po create - New PO on a phone is a clear message':()=>_pocrFragment(),
@@ -3744,7 +3743,7 @@ const FRAGMENTS={
   }])),
   // The Store: a PO whose trims differ by size, on the Issue Stock screen and on the request (js/store.js with js/trims.js).
   ...Object.fromEntries(['the issue screen','the request'].map(n=>['store trims by size — '+n,()=>{
-    const app=loadApp({files:['js/trims.js','js/store.js'],session:{u:'raees',name:'Raees',role:'store'},globals:{allItems:[{code:'NL4',name:'Sample tops label black with a long name',unit:'pcs',sizeSpecific:true,sizes:{S:3000,M:20,L:900,XL:12}},{code:'ZIP-60',name:'Sample zip',unit:'pcs',balance:40}],allTemplates:[],allPoEditRequests:[],allPoIssueRequests:[],allActivePOs:[],_issueViewingId:'R'}});
+    const app=loadApp({files:['js/trims.js','js/store-stock-core.js','js/store.js'],session:{u:'raees',name:'Raees',role:'store'},globals:{allItems:[{code:'NL4',name:'Sample tops label black with a long name',unit:'pcs',sizeSpecific:true,sizes:{S:3000,M:20,L:900,XL:12}},{code:'ZIP-60',name:'Sample zip',unit:'pcs',balance:40}],allTemplates:[],allPoEditRequests:[],allPoIssueRequests:[],allActivePOs:[],_issueViewingId:'R'}});
     app.run(`const __po={id:'PO-120',qty:200,sizes:{S:30,M:60,L:60,XL:40}},__t=[{itemCode:'NL4',itemName:'Sample tops label black with a long name',qtyPerPiece:1,bySize:{XL:{itemCode:'NL4',itemName:'x',qtyPerPiece:2}}},{itemCode:'ZIP-60',itemName:'Sample zip',qtyPerPiece:1}],__n=trimNeed(__t,__po);
       renderPoIssueBody(__po,{items:__t});allPoIssueRequests=[{id:'R',poId:'PO-120',poName:'Sample Orbit Tee',poQty:200,status:'pending',note:__n.note,snapshot:__n.lines.map((l,i)=>({...l,lineId:'L'+i,issued:0}))}]`);
     return Promise.resolve({widths:[1280,420],html:'<div id="main-content"><div class="card">'+(n==='the request'?app.run('renderPoIssuePickList()'):app.el('iss-po-body').innerHTML)+'</div></div>'});
@@ -5644,6 +5643,7 @@ function textOfOwn(el){
 // collapsible form in this app (the delay-reason textarea, the QC defect
 // rows) reported as zero-size invisible text. Walk up instead.
 function hiddenEl(el){
+  if(!el.checkVisibility())return true;   // inside a closed <details>: it has a box, nobody sees it
   for(let n=el;n&&n.id!=='main-content';n=n.parentElement){
     const s=getComputedStyle(n);
     if(s.display==='none'||s.visibility==='hidden')return true;
@@ -6106,7 +6106,7 @@ document.querySelectorAll('[data-fit]').forEach(e=>{const y=e.scrollHeight-e.cli
       }
       return res.end(`<!doctype html><html><head>
 <script>document.documentElement.setAttribute('data-theme',new URL(location).searchParams.get('t')||'light');<\/script>
-<link rel="stylesheet" href="/css/main.css"></head><body>
+<link rel="stylesheet" href="/css/main.css"><link rel="stylesheet" href="/css/workbench.css"></head><body>
 <div id="main-content" style="padding:18px 16px">${c.html}</div>
 <pre id="__out">running</pre>
 <script>${PROBE}<\/script></body></html>`);
