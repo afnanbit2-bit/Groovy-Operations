@@ -81,7 +81,10 @@ function brgCanBook(u) {
   const n = s && typeof s.u === 'string' ? s.u.trim().toLowerCase() : '';
   return !!n && BRG_USERS.indexOf(n) >= 0 && !(s && (s.qa === true || s.role === 'qa'));   // the QA account is owner-shaped but the server refuses it
 }
-const brgCanSee = () => brgCanBook();
+/* View only (29 Dec 2026): the QA test login LOOKS at every Bridge screen (qaCanLook, js/shared.js). brgCanBook stays the ONLY gate for booking, cancelling, labels, advice, charges, cities and the connection test. */
+const brgCanLook = () => brgCanBook() || (typeof qaCanLook === 'function' && qaCanLook() === true);
+const brgLookOnly = () => brgCanLook() && !brgCanBook();
+const brgCanSee = () => brgCanLook();
 
 function brgFmtRs(n) { const v = Math.round(Number(n) || 0); return 'Rs ' + String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 function brgStage(key) { return BRG_STAGES.find(s => s.key === key) || BRG_STAGES[BRG_STAGES.length - 1]; }
@@ -204,6 +207,7 @@ function brgModeBanner(mode) {
 
 /* ================== network ================== */
 async function _brgCall(fn, body) {
+  if (!brgCanBook()) return { ok: false, status: 0, code: 'look_only', data: {} };   // look only: no /.netlify/functions call is ever made for a login that may not book
   try {
     const u = typeof auth !== 'undefined' && auth ? auth.currentUser : null;
     if (!u) return { ok: false, status: 0, code: 'signed_out', data: {} };
@@ -222,6 +226,7 @@ const _brg = { info: null, infoAt: 0, infoBusy: null, cities: null, citiesBusy: 
 
 /* Mode and connection facts, cached 5 minutes. force = the Test connection button. Never rejects. */
 async function _brgLoadInfo(force) {
+  if (!brgCanBook()) return null;   // look only: the server is never asked
   if (!force && _brg.info && Date.now() - _brg.infoAt < BRG_INFO_TTL) return _brg.info;
   if (_brg.infoBusy) return _brg.infoBusy;
   _brg.infoBusy = (async () => { const r = await _brgCall('bridge-ping', {}); _brg.info = r; _brg.infoAt = Date.now(); _brg.infoBusy = null; return r; })();
@@ -354,7 +359,7 @@ const _brgP = { key: '', facts: null, olkStage: '', parcel: undefined, parcelErr
 
 /* Called while Order Lookup builds its result HTML. Returns the empty mount point (or '' when this person or order gets no panel). */
 function brgPanelHtml(r, a) {
-  if (!brgCanBook() || !r || r.kind !== 'ok' || !r.model) return '';
+  if (!brgCanLook() || !r || r.kind !== 'ok' || !r.model) return '';
   const facts = brgOrderFacts(r.model, r.bridgeDoc, r.lines);
   if (facts.cancelled || !facts.key) return '';
   if (_brgP.key !== facts.key) { Object.assign(_brgP, { key: facts.key, parcel: undefined, parcelErr: '', step: 'form', form: null, ack: false, busy: '', msg: null, cancelAsk: false, adviceAsk: '', notice: '', citiesFail: false }); }
@@ -374,7 +379,7 @@ async function brgPanelMount() {
   _brgPaintPanel();
   if (_brgNeedsForm()) { _brgP.cities = await _brgLoadCities(); _brgP.citiesFail = !_brgP.cities.length; if (_brgP.key === key) _brgPaintPanel(); }
 }
-const _brgNeedsForm = () => { const p = _brgP.parcel; return p !== undefined && (!p || p.stage === 'cancelled' || p.stage === 'failed') && !_brgP.parcelErr && _brgP.olkStage === 'Not booked'; };
+const _brgNeedsForm = () => { if (brgLookOnly()) return false; const p = _brgP.parcel; return p !== undefined && (!p || p.stage === 'cancelled' || p.stage === 'failed') && !_brgP.parcelErr && _brgP.olkStage === 'Not booked'; };
 
 function _brgForm() {
   if (_brgP.form) return _brgP.form;
@@ -442,27 +447,27 @@ function _brgHistoryHtml(p) {
   return '<ul class="brg-tl">' + li + '</ul>';
 }
 function _brgBookedHtml(p) {
-  const test = p.mode === 'test', canCancel = BRG_CANCELABLE.indexOf(p.stage) >= 0;
+  const look = brgLookOnly(), test = p.mode === 'test', canCancel = !look && BRG_CANCELABLE.indexOf(p.stage) >= 0;
   let h = '<div class="brg-sum"><div class="brg-sub">Tracking number</div><div class="brg-mono" id="brg-trk" style="font-size:20px;font-weight:700">' + _brgEsc(p.trackingNumber || 'None yet') + '</div>'
     + '<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">' + _brgChip(p.stage) + '<span class="brg-sub">COD ' + _brgEsc(brgFmtRs(p.cod)) + '</span><span class="brg-chip n">' + (test ? 'Test parcel' : 'Real parcel') + '</span></div>'
     + '<div class="brg-sub" style="margin-top:8px">' + (p.charges && isFinite(Number(p.charges.amount)) && p.charges.amount !== null ? 'Delivery charges ' + _brgEsc(brgFmtRs(p.charges.amount)) : 'Charges and invoices are in the Bridge portal.') + '</div></div>';
   if (_brgP.msg) h += _brgMsgHtml();
-  h += '<div class="brg-btns"><button class="brg-btn" data-brg="label"' + (_brgP.busy ? ' disabled' : '') + '>' + (_brgP.busy === 'label' ? 'Opening...' : 'Print label') + '</button>'
+  if (!look) h += '<div class="brg-btns"><button class="brg-btn" data-brg="label"' + (_brgP.busy ? ' disabled' : '') + '>' + (_brgP.busy === 'label' ? 'Opening...' : 'Print label') + '</button>'
     + (canCancel ? '<button class="brg-btn danger" data-brg="askCancel"' + (_brgP.busy ? ' disabled' : '') + '>Cancel parcel</button>' : '') + '</div>';
   if (_brgP.cancelAsk && canCancel) h += '<div class="brg-strip" role="alert"><span>Cancel this parcel? This cannot be undone.</span><button class="brg-btn danger" data-brg="yesCancel"' + (_brgP.busy ? ' disabled' : '') + '>' + (_brgP.busy === 'cancel' ? 'Cancelling...' : 'Yes, cancel') + '</button><button class="brg-btn" data-brg="noCancel">Keep it</button></div>';
-  if (BRG_ADVICE_STAGES.indexOf(p.stage) >= 0) {
+  if (!look && BRG_ADVICE_STAGES.indexOf(p.stage) >= 0) {
     h += '<div class="brg-title" style="margin-top:14px">Shipper advice</div><div class="brg-sub" style="margin-bottom:8px">Tell Bridge what to do with this parcel.</div>'
       + '<div class="brg-btns"><button class="brg-btn" data-brg="askAdvice" data-v="reattempt"' + (_brgP.busy ? ' disabled' : '') + '>Re-attempt</button><button class="brg-btn" data-brg="askAdvice" data-v="return"' + (_brgP.busy ? ' disabled' : '') + '>Return</button></div>';
     if (_brgP.adviceAsk) h += '<div class="brg-strip" role="alert"><span>' + (_brgP.adviceAsk === 'return' ? 'Send this parcel back? Bridge will return it to the warehouse.' : 'Ask Bridge to try delivering again?') + '</span><button class="brg-btn danger" data-brg="yesAdvice"' + (_brgP.busy ? ' disabled' : '') + '>' + (_brgP.busy === 'advise' ? 'Sending...' : 'Yes, send') + '</button><button class="brg-btn" data-brg="noAdvice">Not now</button></div>';
   }
-  h += '<div class="brg-sub" style="margin-top:10px">' + (canCancel ? 'Cancel works until the rider picks the parcel up. ' : 'This parcel can no longer be cancelled here. ') + 'One parcel per order, so booking again is blocked.</div>';
+  h += '<div class="brg-sub" style="margin-top:10px">' + (look ? 'Look only: this login cannot cancel, print labels or send advice. ' : canCancel ? 'Cancel works until the rider picks the parcel up. ' : 'This parcel can no longer be cancelled here. ') + 'One parcel per order, so booking again is blocked.</div>';
   h += '<div class="brg-title" style="margin-top:12px">History</div>' + _brgHistoryHtml(p);
   h += '<div class="brg-sub" style="margin-top:10px">Shipper advice list, complaints, COD settlement and invoices: ' + _brgPortalLink('Bridge portal') + '.</div>';
   return h;
 }
 function _brgCancelledHtml(p) {
   return '<div class="brg-sum"><div class="brg-sub">Tracking number</div><div class="brg-mono" id="brg-trk2" style="font-size:20px;font-weight:700;text-decoration:line-through">' + _brgEsc(p.trackingNumber) + '</div><div style="margin-top:8px"><span class="brg-chip n">Cancelled</span></div></div>'
-    + '<div class="brg-sub">Cancelled by ' + _brgEsc(brgWho(p.cancel && p.cancel.by)) + ', ' + _brgEsc(brgFmtWhen(p.cancel && p.cancel.at, Date.now(), { withToday: true })) + '. You can book this order again.</div>';
+    + '<div class="brg-sub">Cancelled by ' + _brgEsc(brgWho(p.cancel && p.cancel.by)) + ', ' + _brgEsc(brgFmtWhen(p.cancel && p.cancel.at, Date.now(), { withToday: true })) + '.' + (brgLookOnly() ? '' : ' You can book this order again.') + '</div>';
 }
 function _brgCheckHtml(p) {
   return '<div class="brg-err" role="alert"><b>Check the Bridge portal before doing anything else.</b> '
@@ -477,6 +482,16 @@ function _brgPaintPanel() {
   if (p === undefined) { el.innerHTML = '<div class="brg-card"><div class="brg-title">Book with Bridge</div><div class="brg-sub">Loading...</div></div>'; return; }
   // Not booked elsewhere? An order that another courier holds, with no Bridge record, gets no panel.
   if (!_brgP.parcelErr && !p && _brgP.olkStage !== 'Not booked') { el.innerHTML = ''; return; }
+  if (brgLookOnly()) {   // QA: parcel and status only, no form, no buttons that change anything
+    let lh = '<div class="brg-card"><div class="brg-title">Bridge parcel</div><div class="brg-note" role="status">Look only: this login can see the parcel but not book, cancel or print.</div>';
+    if (_brgP.parcelErr) lh += '<div class="brg-err" role="alert"><b>' + (_brgP.parcelErr === 'rules' ? 'Parcel records are not readable for this login.' : 'The Bridge parcel record could not be read.') + '</b></div>';
+    else if (p && p.stage === 'cancelled') lh += _brgCancelledHtml(p);
+    else if (p && (p.stage === 'check_needed' || p.stage === 'booking' || p.stage === 'cancelling')) lh += _brgCheckHtml(p);
+    else if (p && p.stage !== 'failed') lh += _brgBookedHtml(p);
+    else lh += '<div class="brg-sub">' + (p ? 'Last booking failed: ' + _brgEsc(p.message || 'Bridge refused it.') : 'No Bridge parcel for this order.') + '</div>';
+    el.innerHTML = lh + '</div>';
+    return;
+  }
   const mode = _brgMode();
   let h = '<div class="brg-card"><div class="brg-title">Book with Bridge</div>';
   if (_brgP.parcelErr === 'rules') h += '<div class="brg-err" role="alert"><b>Parcel records are not readable yet.</b> The read rule for <code>bridge_parcels</code> has not been published, so this screen cannot tell whether the order is already booked. Booking is switched off here until it is.</div>';
@@ -602,9 +617,9 @@ function _brgSectionBody() {
 
 /* ================== (c) the Bridge connection card ================== */
 /* Mount point for the Settings tab: an empty div plus a one-tick call to brgRenderConnectionCard once it is on the page. */
-function brgMountHtml() { return brgCanBook() ? '<div id="brg-conn-mount"></div>' : ''; }
+function brgMountHtml() { return brgCanLook() ? '<div id="brg-conn-mount"></div>' : ''; }
 function brgScheduleConnectionCard() {
-  if (!brgCanBook()) return;
+  if (!brgCanLook()) return;
   setTimeout(() => { const el = document.getElementById('brg-conn-mount'); if (el) brgRenderConnectionCard(el); }, 0);
 }
 function _brgConnHtml() {
@@ -617,6 +632,12 @@ function _brgConnHtml() {
   else if (v.status === 'standin') banner = { cls: 'standin', t: 'Stand-in mode', x: 'Booking makes test numbers only.' };
   else if (v.status === 'none') banner = { cls: 'standin', t: 'Not configured', x: 'The client ID or token is missing in Netlify. Live booking is blocked. Stand-in booking still works for practice.' };
   else banner = { cls: 'live', t: _brg.info ? 'Could not read the connection status' : 'Checking the connection', x: _brg.info ? (v.detail || 'bridge-ping did not answer. Try Test connection.') : 'One moment.' };
+  if (brgLookOnly()) {   // QA: nothing to ask the server, so only what the parcel records show
+    return '<div class="brg-card" id="brg-conn"><div class="brg-title">Bridge connection</div>'
+      + '<div class="brg-note" role="status">Look only: the connection is checked by the people who can book. This login does not call Bridge.</div>'
+      + '<div class="brg-kv first"><div class="k">Last sync</div><div class="v">' + _brgEsc(v.lastSync ? brgFmtWhen(v.lastSync, Date.now(), { withTime: true, withToday: true }) : (_brg.parcels ? 'No sync yet' : 'Not reported')) + '</div></div>'
+      + '<div class="brg-sub" style="margin-top:10px">What the connection does not cover (shipper advice list, complaints, COD settlement, invoices) is in the ' + _brgPortalLink('Bridge portal') + '.</div></div>';
+  }
   let h = '<div class="brg-card" id="brg-conn"><div class="brg-title">Bridge connection</div>'
     + '<div class="brg-mode ' + banner.cls + '" role="status"><span class="dot"></span><span class="t"><b>' + _brgEsc(banner.t) + '</b>' + _brgEsc(banner.x) + '</span></div>'
     + '<div class="brg-kv first"><div class="k">Status</div><div class="v"><span class="brg-chip ' + S[1] + '">' + S[0] + '</span></div></div>'
@@ -625,7 +646,7 @@ function _brgConnHtml() {
     + '<div class="brg-kv"><div class="k">Status sync writes</div><div class="v">' + chipOf(v.syncWrite) + '</div><div class="h">Read only. Set in Netlify as BRIDGE_SYNC_WRITE.</div></div>'
     + '<div class="brg-kv"><div class="k">Last sync</div><div class="v">' + _brgEsc(v.lastSync ? brgFmtWhen(v.lastSync, Date.now(), { withTime: true, withToday: true }) : (_brg.parcels ? 'No sync yet' : 'Not reported')) + '</div></div>'
     + '<div class="brg-kv"><div class="k">Last test</div><div class="v">' + _brgEsc(_brg.testAt ? brgFmtWhen(_brg.testAt, Date.now(), { withToday: true }) : 'Not run yet') + '</div></div>'
-    + '<div class="brg-btns" style="margin-top:6px"><button class="brg-btn" data-brg="testConn"' + (_brg.testBusy ? ' disabled' : '') + '>' + (_brg.testBusy ? 'Testing...' : 'Test connection') + '</button></div>'
+    + (brgLookOnly() ? '' : '<div class="brg-btns" style="margin-top:6px"><button class="brg-btn" data-brg="testConn"' + (_brg.testBusy ? ' disabled' : '') + '>' + (_brg.testBusy ? 'Testing...' : 'Test connection') + '</button></div>')
     + '<div class="brg-sub" id="brg-testout" style="margin-top:8px" role="status">' + _brgEsc(_brg.testOut) + '</div>'
     + '<div class="brg-sub" style="margin-top:10px">What the connection does not cover (shipper advice list, complaints, COD settlement, invoices) is in the ' + _brgPortalLink('Bridge portal') + '.</div></div>';
   return h;
@@ -633,7 +654,7 @@ function _brgConnHtml() {
 function _brgPaintConn() { if (_brg.cardEl && _brg.cardEl.isConnected !== false) _brg.cardEl.innerHTML = _brgConnHtml(); }
 /* One function, any container: the Settings page calls this with its mount point. */
 async function brgRenderConnectionCard(containerEl) {
-  if (!containerEl || !brgCanBook()) return;
+  if (!containerEl || !brgCanLook()) return;
   _brgCss();
   containerEl.classList.add('brg', 'brg-wrap');
   _brg.cardEl = containerEl;
@@ -669,6 +690,7 @@ function _brgOnClick(e) {
   const t = e.target && e.target.closest ? e.target.closest('[data-brg]') : null;
   if (!t || t.disabled) return;
   const act = t.getAttribute('data-brg'), v = t.getAttribute('data-v') || '';
+  if (brgLookOnly() && ['secRefresh', 'secFilter', 'reload'].indexOf(act) < 0) return;   // look only: nothing here books, cancels, prints, advises or tests
   const paint = () => _brgPaintPanel();
   if (act === 'toReview') {
     const built = brgBuildBook(_brgForm(), _brgP.facts);
@@ -698,5 +720,5 @@ if (typeof document !== 'undefined' && !_brg.wired) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { BRG_USERS, BRG_STAGES, BRG_PORTAL, brgCanBook, brgFmtRs, brgStage, brgFmtWhen, brgWho, brgOrderKey, brgOrderFacts, brgBuildBook, brgPingView, brgErrorText, brgSummary, brgFilterParcels, brgRows, brgModeBanner, BRG_MSG, BRG_CANCELABLE, BRG_ADVICE_STAGES };
+  module.exports = { BRG_USERS, BRG_STAGES, BRG_PORTAL, brgCanBook, brgCanLook, brgLookOnly, brgFmtRs, brgStage, brgFmtWhen, brgWho, brgOrderKey, brgOrderFacts, brgBuildBook, brgPingView, brgErrorText, brgSummary, brgFilterParcels, brgRows, brgModeBanner, BRG_MSG, BRG_CANCELABLE, BRG_ADVICE_STAGES };
 }

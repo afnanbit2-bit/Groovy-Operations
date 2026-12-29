@@ -153,6 +153,7 @@ module.exports=async function(){
   t('Gate Pass: Reports tab button is drawn',"gprTabButton().indexOf('gptab-reports')>-1",true);
   t('Gate Pass: Settings panel',"gppCanLookSettings()",true);
   t('Edit Inbox approvals',"_canApproveEdits()",true);
+  t('Bridge: screens (pill, order panel, connection card) open look-only',"brgCanLook()&&brgCanSee()&&brgLookOnly()",true);
   t('Production Ops',"phCanSee()",true);
   t('Project Denim (view-only role)',"pdv2rlRole()",'qa');
   t('New PO form',"poCanCreateNow()",true);
@@ -167,6 +168,7 @@ module.exports=async function(){
   t('may not edit Gate Pass settings',"gppCanSettings()",false);
   t('may not raise the Gate Pass digest',"gprCanSee('claude')",false);
   t('may not manage recipes',"canManageRecipes()",false);
+  t('may not book, cancel or print with Bridge',"brgCanBook()",false);
   t('Project Denim role has no write capability',"['registryWrite','returnsWrite','settingsWrite','paymentAdd','paymentVoid','costPropose','costDecide','intakeImport'].some(c=>pdv2rlCan(c))",false);
   t('Production Ops: asking about ANOTHER name is not widened',"phCanSee('somebody')",false);
   t('Project Denim: asking about ANOTHER name is not widened',"pdv2rlRole('somebody')",'none');
@@ -175,6 +177,7 @@ module.exports=async function(){
   t('a store login still has no Production Ops',"phCanSee()",false);
   t('a store login still has no New PO',"poCanCreateNow()",false);
   t('a store login still has no Gate Pass settings panel',"gppCanLookSettings()",false);
+  t('a store login still has no Bridge screens',"brgCanLook()",false);
   sessionAs('mustafa');
   t('Mustafa still creates a PO',"poCanCreateNow()",true);
 

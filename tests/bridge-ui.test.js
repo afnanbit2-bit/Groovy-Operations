@@ -23,6 +23,16 @@ module.exports = async function () {
   ['afnan', 'ammar', 'mustafa', 'umair', 'sami'].forEach(u => s.ok(u + ' sees Bridge', brg.brgCanBook(u)));
   ['faizan', 'haris', 'arfat', 'claude', '', null, undefined, 'AFNANX'].forEach(u => s.ok(String(u) + ' does not', !brg.brgCanBook(u === undefined ? 'zzz' : u)));
   s.ok('case and spaces are tolerated', brg.brgCanBook(' Mustafa '));
+  s.ok('QA is never a booker, even as a bare name or a qa session', !brg.brgCanBook('claude') && (() => { global.session = { u: 'afnan', qa: true }; try { return !brg.brgCanBook(); } finally { delete global.session; } })());
+  s.section('1b look-only (QA test login, 29 Dec 2026)');
+  {
+    const asQa = fn => { global.session = { u: 'claude', role: 'qa', qa: true }; global.qaCanLook = () => true; try { return fn(); } finally { delete global.session; delete global.qaCanLook; } };
+    const asUser = (u, fn) => { global.session = { u }; global.qaCanLook = () => false; try { return fn(); } finally { delete global.session; delete global.qaCanLook; } };
+    s.ok('QA: brgCanLook true, brgCanBook false, brgLookOnly true', asQa(() => brg.brgCanLook() === true && brg.brgCanBook() === false && brg.brgLookOnly() === true));
+    s.ok('a booker: brgCanLook true, brgLookOnly false', asUser('mustafa', () => brg.brgCanLook() === true && brg.brgLookOnly() === false));
+    s.ok('a store login: brgCanLook false', asUser('faizan', () => brg.brgCanLook() === false && brg.brgLookOnly() === false));
+    s.ok('no session and no qaCanLook: brgCanLook false', brg.brgCanLook() === false);
+  }
   s.eq('same people as BRIDGE_USERS on the server', JSON.stringify(brg.BRG_USERS.map(u => u + '@groovy.op')), JSON.stringify(core.BRIDGE_USERS));
 
   s.section('2 facts and form');
@@ -144,7 +154,10 @@ module.exports = async function () {
   s.ok('the portal link is the dashboard', brg.BRG_PORTAL === 'https://beta.bridgecourier.com/dashboard' && /rel="noopener noreferrer"/.test(src));
   s.ok('confirm step shows the COD amount and needs a tick', /The amount above is correct/.test(src) && /brg-codbig/.test(src));
   s.ok('no blue or green info banner classes', !/info-banner|alert-info|alert-success/.test(src));
+  s.ok('every visibility gate uses brgCanLook; booking paths keep brgCanBook', /const brgCanSee = \(\) => brgCanLook\(\)/.test(src) && /function brgPanelHtml\(r, a\) \{\n  if \(!brgCanLook\(\)/.test(src) && /function brgMountHtml\(\) \{ return brgCanLook\(\)/.test(src) && /if \(!containerEl \|\| !brgCanLook\(\)\) return;/.test(src));
+  s.ok('_brgCall refuses before any fetch unless brgCanBook (look only makes zero function calls)', /async function _brgCall\(fn, body\) \{\n  if \(!brgCanBook\(\)\) return/.test(src) && /async function _brgLoadInfo\(force\) \{\n  if \(!brgCanBook\(\)\) return null;/.test(src));
+  s.ok('the rule lets QA read bridge_parcels and nothing writes', /match \/bridge_parcels\/\{doc\} \{ allow read: if isQaRead\(\) \|\| \(signedIn\(\) && userEmail\(\) in \[[^\]]+\]\); allow write: if false; \}/.test(read('firestore.rules')));
   const ver = Number(/const CACHE_VERSION = 'v(\d+)'/.exec(sw)[1]);
-  s.ok('CACHE_VERSION bumped past origin/main (v541)', ver >= 542, 'v' + ver);
+  s.ok('CACHE_VERSION bumped past origin/main (v578)', ver >= 579, 'v' + ver);
   return s;
 };

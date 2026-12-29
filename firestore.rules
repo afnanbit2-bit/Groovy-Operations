@@ -433,8 +433,8 @@ service cloud.firestore {
     // clients read-only.
     match /postex_orders/{doc}        { allow read: if isQaRead() || (signedIn()); allow write: if false; }
     match /postex_sync_meta/{doc}     { allow read: if isQaRead() || (signedIn()); allow write: if false; }
-    // Bridge courier parcels (netlify/lib/bridge-core.js BRIDGE_USERS): read-only to the five Bridge users; every write is server-side (admin SDK). Published live 2026-12-29 (md5 fe2e393a).
-    match /bridge_parcels/{doc} { allow read: if signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','umair@groovy.op','sami@groovy.op']; allow write: if false; }
+    // Bridge courier parcels (netlify/lib/bridge-core.js BRIDGE_USERS): read-only to the five Bridge users; every write is server-side (admin SDK). The isQaRead() arm (test login looks, 29 Dec 2026) is NOT published yet; the signed-in arm was published 2026-12-29 (md5 fe2e393a).
+    match /bridge_parcels/{doc} { allow read: if isQaRead() || (signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','umair@groovy.op','sami@groovy.op']); allow write: if false; }
     // Support order lookup (Dec 2026): why an order is on hold. Doc id = the order name without the hash ("48213", "EX224118").
     // Read by everyone signed in (support sees it read-only); written by owners, Mustafa and Umair only. No delete.
     match /order_holds/{doc}          { allow read: if isQaRead() || (signedIn()); allow create, update: if isOwner() || isMustafa() || isFulfil(); }

@@ -351,6 +351,48 @@ async function walk(browser, w, theme) {
   await ctx.close();
 }
 
+async function qaWalk(browser, w, theme) {
+  TAG = 'qa-' + w + '-' + theme;
+  const { ctx, page, errs } = await openApp(browser, 'claude', theme, w);
+  const L = x => x + ' [' + TAG + ']';
+  const fnCalls = () => page.evaluate(() => window.__BRG.calls.length);
+  const noMutators = sel => page.evaluate(q => !document.querySelector(q + ' [data-brg=toReview],' + q + ' [data-brg=book],' + q + ' [data-brg=label],' + q + ' [data-brg=askCancel],' + q + ' [data-brg=askAdvice],' + q + ' [data-brg=testConn],' + q + ' [data-brg=rebook],' + q + ' #brg-city'), sel);
+  check(L('QA: brgCanBook false, brgCanLook true'), await page.evaluate(() => brgCanBook() === false && brgCanLook() === true));
+  // order panel, booked parcel (attempted: advice stage, cancel stage not)
+  await page.evaluate(() => window.showPage('order-lookup'));
+  await page.waitForSelector('.olk #olk-q', { timeout: 5000 });
+  await lookup(page, '6489', 'Not booked'); await page.waitForFunction(() => document.querySelector('#brg-panel') && document.querySelector('#brg-panel').innerText.indexOf('Tracking number') > -1);
+  let txt = await panelText(page);
+  check(L('QA order panel: parcel, tracking and status shown'), /Bridge parcel/i.test(txt) && /KHI1053586489/.test(txt) && /Attempted/i.test(txt), txt && txt.slice(0, 140));
+  check(L('QA order panel: Look only note, no book form, no cancel / label / advice buttons'), /Look only/.test(txt) && !/Book with Bridge/i.test(txt) && await noMutators('#brg-panel') && !(await page.$('#brg-panel [data-brg=yesCancel]')));
+  await shot(page, 'qa-order-booked'); await geometry(page, L('QA order panel'));
+  await lookup(page, '6482', 'Not booked');
+  txt = await panelText(page);
+  check(L('QA order panel: unbooked order says no parcel, no form'), /No Bridge parcel for this order/.test(txt) && await noMutators('#brg-panel'), txt);
+  await shot(page, 'qa-order-unbooked');
+  // Courier Performance: Bridge section
+  await page.evaluate(() => window.showFulfillTab('postex'));
+  await page.waitForSelector('#fulfill-body', { timeout: 4000 });
+  check(L('QA Courier Performance: Bridge pill is there'), await page.evaluate(() => [].slice.call(document.querySelectorAll('#main-content button')).some(x => /Bridge/.test(x.textContent))));
+  await page.evaluate(() => window.switchFulfillSection('bridge'));
+  await page.waitForSelector('#brg-sec .brg-tiles', { timeout: 4000 });
+  txt = await page.innerText('#brg-sec');
+  check(L('QA Bridge section: tiles and parcel rows drawn'), /Parcels/i.test(txt) && /Where parcels are/i.test(txt) && (await page.$$('#brg-sec tbody tr')).length >= 5, txt.slice(0, 100));
+  await shot(page, 'qa-section'); await geometry(page, L('QA Bridge section'));
+  // Settings card
+  await page.evaluate(() => window.showFulfillTab('settings'));
+  await page.waitForSelector('#brg-conn', { timeout: 4000 });
+  txt = await page.innerText('#brg-conn');
+  check(L('QA Settings card: Look only note, Last sync, no Test connection'), /Look only/.test(txt) && /Last sync/.test(txt) && !(await page.$('#brg-conn [data-brg=testConn]')) && !/Test connection/.test(txt), txt.slice(0, 120));
+  await shot(page, 'qa-settings'); await geometry(page, L('QA Settings card'));
+  // a forced click on a mutating control (if one were ever drawn) does nothing
+  await page.evaluate(() => { const b = document.createElement('button'); b.setAttribute('data-brg', 'testConn'); b.id = 'qa-probe-btn'; document.body.appendChild(b); b.click(); b.remove(); });
+  await page.waitForTimeout(300);
+  check(L('QA: zero /.netlify/functions calls for the whole walk'), (await fnCalls()) === 0, String(await fnCalls()));
+  check(L('QA: no console errors'), errs.length === 0, errs.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
 async function gating(browser) {
   TAG = 'gate';
   for (const u of ['mustafa', 'sami', 'umair', 'faizan', 'haris']) {
@@ -382,6 +424,7 @@ async function gating(browser) {
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const browser = await chromium.launch();
   await gating(browser);
+  for (const w of [1280, 360]) for (const theme of ['light', 'dark']) await qaWalk(browser, w, theme);
   for (const w of [1280, 360]) for (const theme of ['light', 'dark']) await walk(browser, w, theme);
   await browser.close(); server.close();
   const bad = results.filter(r => !r.ok);
