@@ -15,7 +15,7 @@
 const QCD_ALL_TABS=Object.freeze(['live','barcode','bstock','disposition','older']);
 const QCD_FULL=Object.freeze({tabs:QCD_ALL_TABS,receive:true,dispRecord:true});   // the ONE access shape: managers and the QC floor share it
 const QCD_VIEW=Object.freeze({tabs:QCD_ALL_TABS,receive:false,dispRecord:false});   // the QA harness: sees every tab, writes nothing
-const QCD_USERS=Object.freeze({afnan:QCD_FULL,ammar:QCD_FULL,mustafa:QCD_FULL,faizan:QCD_FULL,haris:QCD_FULL,claude:QCD_VIEW});
+const QCD_USERS=Object.freeze({afnan:QCD_FULL,ammar:QCD_FULL,mustafa:QCD_FULL,faizan:QCD_FULL,haris:QCD_FULL,shahmeer:QCD_FULL,claude:QCD_VIEW});
 const QCD_TAB_LABELS=Object.freeze({live:'Live POs',barcode:'Ready to Barcode',bstock:'B-Stock',disposition:'Disposition',older:'Older POs'});
 // the classic page each hosted tab paints (js/production.js _qcdSlot asks qcdHostsPage)
 const QCD_HOSTED=Object.freeze({barcode:'packing',older:'packing',bstock:'bstock',disposition:'qc-disposition'});
@@ -410,7 +410,7 @@ function qcdBack(){
 /* ── Phase 3 (16 Dec 2026): the RECEIVING screen and the CLOSE flow (#qc/PO-nnn) ──────────────────────────────────────────────────
    Every write is a Phase 1 writer (js/ph-qc-write.js): phQcStartReceiving, phQcAddLot (lots may carry bundles), phQcVoidLot, phQcClose,
    phQcReopen. This file decides nothing the core decides: the tolerance is phQcTolerance, the verdict and the phase come from
-   phQcReconcile; here they are only shown. WHO: receive / void / close-ready = qcdCan('receive') (owners, Mustafa, Faizan, Haris); close SHORT
+   phQcReconcile; here they are only shown. WHO: receive / void / close-ready = qcdCan('receive') (owners, Mustafa, Faizan, Haris, Shahmeer); close SHORT
    = a manager (phCanManage: afnan, ammar, mustafa); reopen = an owner (phIsOwner: afnan, ammar). Haris and any view-only account get a
    read-only screen with no button that writes. */
 const QCD_CLOSE_CAUSE_LABELS=Object.freeze({cutting_miscount:'Cutting miscount',lost_in_line:'Lost in the line',damaged_before_qc:'Damaged before QC',other:'Other'});

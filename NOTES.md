@@ -63,6 +63,9 @@
 - M3 MERGED TO MAIN 21 Dec 2026 (client + po_qc_entries rules block + index + qc-m3 tests, cache v495, on top of main 08d6339). po_qc_entries rules + firestore.indexes.json poId+at were already live/deployed 21 Dec (rules 09:38 UTC). Repo-only change, nothing to publish.
 
 - QC audit safe-fixes PR (branch claude/project-thread-krq7xu, sw v504): _qcLastBy shows PKT; rules-refusal texts say "rules publisher (Afnan's session)"; removed dead qcdDetailRetry/phmReset/_phqcWhen/_phGateOf/_qcdDlgRun kind/shared.js haris clause; M2 comments fixed; qc-dept-receiving "Faizan may close short" mutation retargeted.
+- QC rights change (Ammar, 27 Dec 2026, rules NOT published): ADDITIVE ONLY, nothing taken from anyone (Ammar, 28 Dec: "Don't overturn Afnan's own design"). shahmeer joins the QC floor (QCD_USERS, _PH_QC_USERS, rules isQcFloor + isQcWorker, isQCWorker list haris+shahmeer, phone bar). The floor (faizan, haris, shahmeer) KEEPS "Close PO as Ready" inside tolerance, on screen and in rules, as on main; close short stays a manager's, reopen an owner's. canApproveRepeatPP = main's list + shahmeer (haris keeps it). qcIncharge default and SLA owners (pp_approval, final_qc) stay 'haris' (a single stored name; choice reported to Ammar). Not built: Haris-records / Shahmeer-confirms step. Publish: the rules change is additive (isQcFloor, isQcWorker lists), so rules BEFORE the code.
+- The manager-only plain close of the first version of this branch (3ae018d) was reverted in a later commit; the repeat-button gating fix (4c192ed) stays: the buttons show only to canApproveRepeatPP users (haris, shahmeer, mustafa, owners, arfat), never to faizan.
+
 ## Next
 - M3 DECIDED (Afnan, go with recommendations): A server-bound stamp (not a second person), B own 24h + managers, D legacy gets no entries, E client at +-5 min, F receive + disp only.
 - M3 deferred: entry types transfer/box/rework/carton_out/close/start; separate LATER release tightening stock_transfers/bstock_items/bstock_cartons (+ change tests/qc-m2.test.js:59; confirm who else writes them; Arfat boxing); sat/server time; rules-emulator-qc.js has 8 stale Haris-refused failures since M2.
@@ -1330,6 +1333,26 @@
 ### Next
 - Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
+
+## Shahmeer sees what Haris sees (27 Dec 2026, branch claude/project-thread-j45zot, sw v580 after the 29 Dec merge of main v578; posMyStages kept in js/pos.js, the flow:2 PO page moved to main's version)
+### Goal
+- Sign-up account shahmeer (worker, stages []) gets Haris's QC reach, nothing outside QC.
+### Decisions
+- Recipe Directory link: `isQCWorker()` (haris, shahmeer) replaces the hard-coded haris test in js/shared.js (sidebar + More sheet).
+- Legacy "Go to stage" gate was `session.stages`: new `posMyStages()` (js/pos.js) = stages plus 'qc' for isQCWorker; used by js/pos.js PO detail, js/po-registry.js `_porStageActions`, My Work in js/embellishments.js.
+- Title: comes from USER_DEFS row, else ROLE_TEMPLATES (js/auth.js); no employee-record link. `_GV_SIGNUP_TITLES` ({shahmeer:'QC Manager'}) feeds `_gvDefFromAccount`; title only, no rights. Haris unchanged.
+### Files touched
+- js/shared.js, js/pos.js, js/po-registry.js, js/embellishments.js, js/auth.js, sw.js, tests/signup-account.test.js, tests/qc-shahmeer-parity.test.js.
+### Gotchas
+- Phone More sheet: a worker has none, so that parity check is null===null; the sidebar check is the real one.
+
+## Job notes row wraps at 360px (27 Dec 2026, sw v541)
+- js/embellishments.js notes row: `flex-wrap:wrap`, input `flex:1 1 160px;min-width:0`. Measured 360/1280, light/dark: no sideways scroll, Send inside the screen. Test: tests/job-notes-row-layout.test.js (source check). Shots: /mnt/project-files/qc-rights-test/shots2/.
+
+## Emulator close cases: the floor closes again, Shahmeer added (28 Dec 2026, tests only)
+- Ammar, 28 Dec: Afnan's design stands. tests/rules-emulator-ph.js and rules-emulator-qc.js are main's files plus SHAHMEER (PEOPLE, floor loops, his own end-to-end writer case, raw plain close allowed for him and Haris, close short and reopen refused for both). Floor close allowed (writer and raw rule); close_short manager-only and reopen owner-only unchanged.
+- One unrelated fix kept from the earlier commit: the stale-rev probe passes autoMerge:false (phQcAddLot auto-merge made it succeed).
+- ph-mod-classic.test.js: md5 401ea5e8... of the rules (shahmeer in isQcFloor and isQcWorker) added to the allow-list.
 
 # UI kit pilot rehearsal (27 Dec 2026, branch claude/kit-foundations-k7q2)
 

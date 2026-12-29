@@ -1195,10 +1195,10 @@ function buildNav(){
   if(!isWorker&&!isStore&&!phFloor)mainItems.push({id:'po-registry',label:'PO Registry'});
   if(isWorker||isViewer)mainItems.push({id:'my-work',label:'My Work'});
   // Garment QC disposition — owners/managers without the QC Department (Arfat); the department's people reach it through its tabs.
-  // Phase 4: people WITH the QC Department (afnan, ammar, mustafa, faizan, haris: all equal) reach Disposition / B-Stock through its tabs; Arfat (manager, no department) keeps both.
+  // Phase 4: people WITH the QC Department (afnan, ammar, mustafa, faizan, haris, shahmeer: all equal) reach Disposition / B-Stock through its tabs; Arfat (manager, no department) keeps both.
   const _qcdHas=typeof qcdCanSee==='function'&&qcdCanSee()===true;
   if(!_qcdHas&&om)mainItems.push({id:'qc-disposition',label:'QC Disposition'});
-  // QC Department (16 Dec 2026, phase 2; M2: faizan and haris have equal rights): afnan, ammar, mustafa, faizan, haris by USERNAME (qcdCanSee, js/qc-dept.js: typeof, fails closed). Arfat shares Mustafa's role and gets none.
+  // QC Department (16 Dec 2026, phase 2; M2: faizan and haris have equal rights): afnan, ammar, mustafa, faizan, haris, shahmeer by USERNAME (qcdCanSee, js/qc-dept.js: typeof, fails closed). Arfat shares Mustafa's role and gets none.
   if(typeof qcdCanSee==='function'&&qcdCanSee()===true)mainItems.push({id:'qc-dept',label:'QC Department'});
   // B-stock carton inventory — owners/managers view/manage.
   if(om&&!_qcdHas)mainItems.push({id:'bstock',label:'B-Stock'});
@@ -1228,8 +1228,8 @@ function buildNav(){
   // The old in-app pages (attendance, hrm-*) are untouched and still open by hash route / showPage; they just have no nav entry.
   // Printing module nav items (worker-aware; used for mobile bottom nav)
   const printItems=[];
-  if(om||session.u==='ammar'||session.u==='haris'||isPrintWorker())printItems.push({id:'recipe-directory',label:'Recipe Directory'});
-  if(om||['asghar','zohaib','waqas','haris'].includes(session.u))printItems.push({id:'printing-jobs',label:'Embellishment Jobs'});
+  if(om||session.u==='ammar'||isQCWorker()||isPrintWorker())printItems.push({id:'recipe-directory',label:'Recipe Directory'});
+  if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u))printItems.push({id:'printing-jobs',label:'Embellishment Jobs'});
   if(om)printItems.push({id:'observer-tower',label:'Observer Tower'});
   if(canManageRecipes()||isQCWorker()||qaCanLook())printItems.push({id:'color-library',label:'Color Library'});
 
@@ -1426,10 +1426,10 @@ function _renderMobNav(ctx){
     // Workers/viewers: 3-button nav. Haris (QC) gets a QC button in place of
     // Gate Pass so the garment-QC disposition page is reachable on mobile.
     cols=4;   // My Work · (QC|Gate Pass) · Me · HRM (19 Dec 2026)
-    const qcdNav=typeof qcdCanSee==='function'&&qcdCanSee()===true&&session&&session.u==='haris';   // QC Department (phase 2): a fourth button for Haris
+    const qcdNav=typeof qcdCanSee==='function'&&qcdCanSee()===true&&session&&(session.u==='haris'||session.u==='shahmeer');   // QC Department (phase 2): a fourth button for Haris
     html=_mobNavBtn('my-work','home','My Work',"window.showPage('my-work')")
         +(qcdNav?_mobNavBtn('qc-dept','list','QC Dept',"window.showPage('qc-dept')")   // Phase 4: one QC button (the department; Disposition is its tab)
-          :session&&session.u==='haris'
+          :session&&(session.u==='haris'||session.u==='shahmeer')
             ?_mobNavBtn('qc-disposition','list','QC',"window.showPage('qc-disposition')")
             :_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"))
         +_mobNavBtn('me','user','Me',"window.showPage('me')")
@@ -1617,8 +1617,8 @@ window.openMoreSheet=function(){
   if(typeof maNavItems==='function'&&maNavItems().length)items.push({iconName:'money',label:'Master Accounts ›',onClick:'window.openMaSheet()'});
   if(_salesTeamGroups().length)items.push({iconName:'people',label:'The Sales Team ›',onClick:'window.openSalesSheet()'});
   // Embellishments dept items (visible to owners/managers + relevant workers)
-  if(om||session.u==='ammar'||session.u==='haris'||(typeof isPrintWorker==='function'&&isPrintWorker()))items.push({iconName:'palette',label:'Recipe Directory',pageId:'recipe-directory'});
-  if(om||['asghar','zohaib','waqas','haris'].includes(session.u))items.push({iconName:'print',label:'Embellishment Jobs',pageId:'printing-jobs'});
+  if(om||session.u==='ammar'||(typeof isQCWorker==='function'&&isQCWorker())||(typeof isPrintWorker==='function'&&isPrintWorker()))items.push({iconName:'palette',label:'Recipe Directory',pageId:'recipe-directory'});
+  if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u))items.push({iconName:'print',label:'Embellishment Jobs',pageId:'printing-jobs'});
   if(om)items.push({iconName:'eye',label:'Observer Tower',pageId:'observer-tower'});
   if(typeof canManageRecipes==='function'&&(canManageRecipes()||qaCanLook()||(typeof isQCWorker==='function'&&isQCWorker())))items.push({iconName:'palette',label:'Color Library',pageId:'color-library'});
   // Store — opens a full sub-menu (Dashboard, Cash Ledger, Inventory, …)

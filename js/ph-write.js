@@ -856,10 +856,10 @@ function phQcMoveProblem(from,to,action,u){
   if(!who)return(from==='closed'?'This reconciliation is closed. Only an owner can reopen it.':'A QC reconciliation cannot go from '+(from||'nothing')+' to '+to+' ('+action+').');
   if(who==='owner'&&!phIsOwner(u))return'Only an owner (Afnan or Ammar) can do this.';
   if(who==='manager'&&!phCanManage(u))return'Only a manager (Afnan, Ammar or Mustafa) can do this.';
-  if(who==='ops'&&!phCanQcOps(u))return'QC receiving is for QC Ops (Faizan) and the managers.';
+  if(who==='ops'&&!phCanQcOps(u))return'QC receiving is for the QC floor (Faizan, Haris, Shahmeer) and the managers.';
   return null;
 }
-function _phQcwNeedOps(u){return phCanQcOps(u)?null:_phFail('forbidden','QC receiving is for QC Ops (Faizan) and the managers (Afnan, Ammar, Mustafa).');}
+function _phQcwNeedOps(u){return phCanQcOps(u)?null:_phFail('forbidden','QC receiving is for the QC floor (Faizan, Haris, Shahmeer) and the managers (Afnan, Ammar, Mustafa).');}
 // expectedRev: a whole number >= 0 (0 = "this PO has no reconciliation yet"); null when it is missing or not that.
 function _phQcwRev(x){return typeof x==='number'&&isFinite(x)&&Math.floor(x)===x&&x>=0?x:null;}
 function _phQcwModel(po){

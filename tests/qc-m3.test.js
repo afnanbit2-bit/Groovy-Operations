@@ -385,13 +385,13 @@ module.exports=async function(){
     const floor=/function isQcFloor\(\)\s*\{[^}]*userEmail\(\) in \[([^\]]*)\]/.exec(RULES)[1].split(',').map(x=>x.trim().replace(/'/g,'')).filter(Boolean);
     const mgr=/function isProdOpsManager\(\)\s*\{[^}]*userEmail\(\) in \[([^\]]*)\]/.exec(RULES)[1].split(',').map(x=>x.trim().replace(/'/g,'')).filter(Boolean);
     const ruleOps=floor.concat(mgr).map(e=>e.replace('@groovy.op','')).sort();
-    const names=['afnan','ammar','mustafa','faizan','haris','arfat','sami','raees','umair','kashif','claude'];
+    const names=['afnan','ammar','mustafa','faizan','haris','shahmeer','arfat','sami','raees','umair','kashif','claude'];
     const jsOps=names.filter(u=>f.app.run('phCanQcOps('+J(u)+')')===true).sort();
     s.eq('the JS list of who gets an entry (phCanQcOps) equals isQcOps() in the rules',J(jsOps),J(ruleOps));
     // the 24 h window and the 5 min window equal the rules
     s.ok('the JS windows equal the rules (24 h void, 5 min at)',/QCW_VOID_WINDOW_MS=86400000/.test(read(QCW))&&/QCW_AT_WINDOW_MS=300000/.test(read(QCW)));
     // QA / Arfat cannot create: isQcOps is the only gate
-    s.ok('Arfat and QA are not in isQcOps (floor = faizan, haris; managers = afnan, ammar, mustafa)',J(floor.sort())===J(['faizan@groovy.op','haris@groovy.op'])&&J(mgr.sort())===J(['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']));
+    s.ok('Arfat and QA are not in isQcOps (floor = faizan, haris, shahmeer; managers = afnan, ammar, mustafa)',J(floor.sort())===J(['faizan@groovy.op','haris@groovy.op','shahmeer@groovy.op'])&&J(mgr.sort())===J(['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']));
   }
 
   s.section('wiring: files, cache, index, backup, delete guard');

@@ -176,6 +176,12 @@ function poStatusOf(po){
 function poIsV2(po){return !!po&&po.flow===2;}
 // PURE. A flow:2 PO that is not live yet (no recorded cut, no committed entry): its cut is recorded ONLY through data entry
 // (js/po-entry.js poeMakeLive). Every classic cutting entry point refuses such a PO. A legacy PO (no flow key) is never one.
+// The legacy stages this user works: the sign-in's stage list, plus 'qc' for a QC person (isQCWorker, js/embellishments.js) whose account has no stage list.
+function posMyStages(){
+  const st=typeof session!=='undefined'&&session&&Array.isArray(session.stages)?session.stages.slice():[];
+  if(typeof isQCWorker==='function'&&isQCWorker()&&st.indexOf('qc')<0)st.push('qc');
+  return st;
+}
 function poFlow2NotLive(po){
   return !!po&&po.flow===2&&!(po.stages&&po.stages.cutting&&po.stages.cutting.done)&&!po.cutAt&&!(po.cutEntry&&po.cutEntry.committedAt);
 }
