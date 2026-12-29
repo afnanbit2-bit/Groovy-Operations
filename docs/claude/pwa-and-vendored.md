@@ -2,7 +2,7 @@
 
 ## PWA / offline caching
 
-The app is an installable PWA. No build step (one deploy-only shrink step, below), no framework — just
+The app is an installable PWA. No build step for the old pages (one deploy-only shrink step, below), no framework in `js/` — just
 `manifest.json`, `sw.js`, and a registration snippet in each HTML page.
 
 ### Bump `CACHE_VERSION` on every deploy that changes HTML/CSS/JS

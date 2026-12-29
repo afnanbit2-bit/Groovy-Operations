@@ -14,6 +14,8 @@ let _fabInvView='vendor';     // 'vendor' | 'fabric' — By Vendor is default
 let _fabInvCollapsed=new Set(); // vendor names currently collapsed
 let _fabInListPage=0;          // current page in Fabric In arrivals list (0-indexed)
 let _fabBusy=false;           // re-entrancy guard: blocks double-submit/dupes
+let _fabInAttempts={};         // submitFabricIn: what the entry on screen is (ssAttempt), until it is saved
+let _fabInPlanned={};          // attempt -> the fabric code (lot) that entry was given, so a retry reuses it
 
 // Animated busy overlay shown during any time-taking fabric write. The full-
 // screen overlay also blocks clicks, so a second tap can't fire the same save
@@ -143,7 +145,8 @@ window.fabSaveAlerts=async function(key){
 };
 
 // ── Stock tab ──
-function renderFabricInventory(){
+// renderFabricInventory (the wrapper, "New look" block at the end of this file) draws this page, or the kit host when the per-user flag is on.
+function _fabStockOldHtml(){
   if(_fabInvDrillKey){return _renderFabInvDrill(_fabInvDrillKey);}
   const agg=allFabricInventory.filter(s=>s);
   const totalKg=agg.filter(s=>_fabUnitNorm(s.unit)==='kg').reduce((a,s)=>a+(s.totalWeight||0),0);
@@ -785,11 +788,29 @@ window.submitFabricIn=async function(){
     // Checked FIRST: a list that cannot be trusted refuses before any lot or
     // number is touched.
     const floor=await _fabInFloorNow();
-    let lot=await _allocFabLot(baseCode);                // atomic + unique
-    let fabCode=`${baseCode}-${lot}`;
-    // Defensive: guarantee the code is unused even against loaded data.
-    let guard=0;
-    while(allFabricIn.some(f=>f.fabCode===fabCode)&&guard++<5){lot=await _allocFabLot(baseCode);fabCode=`${baseCode}-${lot}`;}
+    // The same entry pressed again (a lost answer, a slow save, a second press) is the SAME receipt: it keeps the lot it was given, so
+    // its roll codes are the same. If that receipt is already on file nothing is added again; if it is not, the inventory's own
+    // "this roll code is already used" check still refuses a second copy. A changed entry is a new receipt.
+    const intent={supplier,date,fabType,gsm,color,notes,rows};
+    const attempt=ssAttempt(_fabInAttempts,intent);
+    let fabCode=_fabInPlanned[attempt];
+    if(fabCode){
+      const hit=await getDocs(query(collection(db,'fabricin'),where('fabCode','==',fabCode)));
+      if(hit.docs.length){
+        const rec=hit.docs[0].data();
+        if(!allFabricIn.some(f=>f.id===rec.id))allFabricIn.unshift(rec);
+        delete _fabInPlanned[attempt];ssAttemptDone(_fabInAttempts,intent);
+        showToast(`${fabCode} was already saved ✓ Nothing was added again.`);
+        window.switchFabTab('fabricin');return;
+      }
+    }else{
+      let lot=await _allocFabLot(baseCode);              // atomic + unique
+      fabCode=`${baseCode}-${lot}`;
+      // Defensive: guarantee the code is unused even against loaded data.
+      let guard=0;
+      while(allFabricIn.some(f=>f.fabCode===fabCode)&&guard++<5){lot=await _allocFabLot(baseCode);fabCode=`${baseCode}-${lot}`;}
+      _fabInPlanned[attempt]=fabCode;
+    }
     const rolls=rows.map((r,i)=>{
       const rollCode=`${fabCode}-R${String(i+1).padStart(2,'0')}`;
       return{rollCode,rollNumber:rollCode,weight:r.weight,gsm:r.gsm,unit,qcPassed:r.qcPassed,qcBy:r.qcPassed?session.name:'',qcAt:r.qcPassed?Date.now():null};
@@ -808,6 +829,7 @@ window.submitFabricIn=async function(){
     const done=await _fabInvUpsert({fabType,gsm,color,unit,addRolls:rolls.map(r=>({rollCode:r.rollCode,weight:r.weight,gsm:r.gsm,unit:r.unit})),sourceCol:'fabricin',note:`Receipt from ${supplier}`,mintDoc:{field:'fabricin',collection:'fabricin',floor,idFor:_fabInIdFor,build:buildReceipt}});
     const payload=done.minted.record,fabId=done.minted.id;
     allFabricIn.unshift(payload);
+    delete _fabInPlanned[attempt];ssAttemptDone(_fabInAttempts,intent);
     await logActivity('Fabric In',`${fabId} (${fabCode}) — ${supplier} · ${fabType} ${gsm}gsm · ${color} · ${rolls.length} rolls · ${totalWeight} ${unit}`);
     showToast(`${fabCode} saved ✓ · added to inventory`);
     window.switchFabTab('fabricin');
@@ -3072,7 +3094,7 @@ function _fabLogDayLabel(ts){
   return d.toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short',year:'2-digit'});
 }
 
-function renderFabricReportsTab(){
+function _fabReportsOldHtml(){
   const{from,to,label}=_fabPeriodRange();
   const movs=allFabricMovements.filter(m=>m.ts>=from&&m.ts<=to).sort((a,b)=>b.ts-a.ts);
   const agg=arr=>arr.reduce((o,m)=>{o.count++;const u=_fabUnitNorm(m.unit);o.qty[u]=(o.qty[u]||0)+(m.qty||0);o.rolls+=(m.rollCodes||[]).length;return o;},{count:0,qty:{},rolls:0});
@@ -3156,7 +3178,7 @@ window.fabRptSetPeriod=function(p){_fabRptPeriod=p;const m=document.getElementBy
 window.fabRptSetDate=function(v){_fabRptDate=v;const m=document.getElementById('fab-tab-content');if(m)m.innerHTML=renderFabricReportsTab();};
 
 // ── Log tab — full, append-only, immutable audit of every fabric event ──
-function renderFabricLogTab(){
+function _fabLogOldHtml(){
   const q=_fabLogQ.toLowerCase();
   // Apply the SEARCH filter first so the action-chip counts reflect the search.
   let base=allFabricMovements.slice().sort((a,b)=>b.ts-a.ts);
@@ -3270,3 +3292,98 @@ window.fabPrintReport=function(){
   </body></html>`);
   w.document.close();
 };
+
+// ── New look (ui-kit/src/screens/FabricInventory.tsx): Fabric Stock, Reports and Log ───────────────────────────────────────────
+// Behind the per-user flag in js/kit-mount.js (kitEnabled(), off for everyone). Flag off, or the kit fails to load / throws: the three
+// _fab*OldHtml() functions above draw today's tabs, byte for byte. The page head and the tab bar stay today's (all eight tabs); only the CONTENT of
+// Stock, Reports and Log is the kit. The stock drill (a fabric's rolls, alert levels, correct / delete) stays today's page: "Open" calls
+// window.fabInvDrill, and its Back button brings the kit back. READ-ONLY: the model is the data this file already loaded; the kit's filters keep
+// their own state and only copy it into today's view variables (so Back from a drill lands on the same filters). Every action is the
+// function today's button calls (fabInvDrill, fabDrillJump, fabReprintRoll, fabExport*, fabPrintReport).
+function _fabKitOn(){return typeof kitEnabled==='function'&&kitEnabled();}
+function _fabKitErr(name){
+  const f=(typeof _posOptFailed!=='undefined'&&_posOptFailed||[]).find(x=>x.name===name)
+    ||((typeof _posLoadFailed!=='undefined'&&_posLoadFailed||[]).includes(name)?{name,err:null}:null);
+  if(!f)return null;
+  const err=f.err;
+  const why=err&&(err.code==='resource-exhausted'||/quota|exhausted/i.test(String(err.message||'')))
+    ?'The Firestore read quota or rate limit is exhausted. Check Firebase Console → Usage.'
+    :(err&&(err.code==='permission-denied'||String(err.message||'').indexOf('permissions')>-1))
+      ?'The read was refused. Check that the published firestore.rules match the repo.'
+      :'The read did not come back.';
+  return{why,message:(err&&err.message)||'unknown error'};
+}
+function _fabKitStocks(){
+  const rcpt=new Map();allFabricIn.forEach(x=>{if(!rcpt.has(x.id))rcpt.set(x.id,x);});
+  return allFabricInventory.filter(s=>s).map(s=>{
+    const lvl=_fabAlertLevel(s);
+    const partialRolls=(s.rolls||[]).filter(r=>r.partiallyConsumed&&(r.status||'in_stock')==='in_stock').length;
+    return{id:s._id,fabType:s.fabType||'',gsm:s.gsm||0,color:s.color||'',unit:s.unit||'kg',unitN:_fabUnitNorm(s.unit),
+      totalWeight:s.totalWeight||0,rollsCount:s.rollsCount||0,reservedWeight:s.reservedWeight||0,reservedCount:s.reservedCount||0,
+      level:lvl.label,t1:_fabAlertCfg(s).t1,partialRolls,partial:partialRolls>0,
+      rolls:(s.rolls||[]).filter(r=>['in_stock','reserved'].includes(r.status||'in_stock')).map(r=>({w:r.weight||0,sup:((rcpt.get(r.sourceFabId)||{}).supplier||'').trim()||'Unknown'}))};
+  });
+}
+function _fabKitMovs(){
+  const gpById={};(typeof allPasses!=='undefined'&&allPasses?allPasses:[]).forEach(g=>{gpById[g.id]=g;});
+  return allFabricMovements.map((m,n)=>({id:m._id||('m'+n),ts:m.ts,subtype:m.subtype||'',type:m.type||'',unit:m.unit||'',qty:m.qty||0,codes:m.rollCodes||[],by:m.by||'',note:m.note||'',
+    fabType:m.fabType||'',gsm:m.gsm||0,color:m.color||'',
+    partials:(m.partialRolls||[]).map(pr=>({rollCode:pr.rollCode,usedWeight:pr.usedWeight,weightAfter:pr.weightAfter,weightBefore:pr.weightBefore})),
+    po:m.subtype==='issue'?((gpById[m.sourceId]&&gpById[m.sourceId].poId)||_fabParsePO(m.note)||''):''}));
+}
+function _fabKitModel(view){
+  const loading=typeof _posLoadAt!=='undefined'&&_posLoadAt==null&&!allFabricInventory.length&&!allFabricMovements.length;
+  const needStocks=view==='stock'||view==='reports';
+  return{view,loading,readOnly:_fabReadOnly(),
+    stocks:needStocks?_fabKitStocks():[],movs:_fabKitMovs(),used:view==='reports'?_fabUsedByPO():[],
+    relabel:view==='stock'?_fabRelabelRolls().map(({stock,roll})=>({stockId:stock._id,rollCode:roll.rollCode||'',fabric:`${stock.fabType||''} ${stock.gsm||0}g ${stock.color||''}`,weight:roll.weight||0,was:roll.originalWeight||roll.weight||0,unit:roll.unit||stock.unit||'kg'})):[],
+    invError:_fabKitErr('fabric_inventory'),movError:_fabKitErr('fabric_movements'),rcptError:view==='stock'?_fabKitErr('fabricin'):null,
+    initial:{view:_fabInvView,filter:_fabInvFilter,cat:_fabInvCatFilter,q:_fabInvSearchQ,period:_fabRptPeriod,date:_fabRptDate,action:_fabLogAction,lq:_fabLogQ,today:_fabToday()},
+    now:Date.now()};
+}
+// The old tab drawn into the tab area (the fallback, and "Open today's ...").
+function _fabOldInto(view){
+  const m=document.getElementById('fab-tab-content');if(!m)return;
+  if(view==='stock')m.innerHTML=_fabStockOldHtml();
+  else if(view==='reports')m.innerHTML=_fabReportsOldHtml();
+  else m.innerHTML=_fabLogOldHtml();
+}
+// Retry = the same reads loadData makes for the fabric data, then the tab is drawn again.
+async function _fabKitReload(){
+  const names=['fabric_inventory','fabric_movements','fabricin'];
+  const failed=await _posRunLoads(_POS_LOADS.filter(j=>names.includes(j.name)));
+  _posOptFailed=(_posOptFailed||[]).filter(f=>!names.includes(f.name)).concat(failed.filter(f=>f.job.optional).map(f=>({name:f.job.name,err:f.err})));
+  _posLoadFailed=(_posLoadFailed||[]).filter(n=>!names.includes(n)).concat(failed.filter(f=>!f.job.optional).map(f=>f.job.name));
+  if(_posLoadAt==null)_posLoadAt=Date.now();
+}
+function _fabKitActions(view){
+  const redraw=()=>{const m=document.getElementById('fab-tab-content');if(m&&fabActiveTab===view)window.switchFabTab(view);};
+  return{
+    open:id=>window.fabInvDrill(id),
+    issue:id=>window.fabDrillJump('issue',id),
+    reprint:(id,code)=>window.fabReprintRoll(id,code),
+    exportStock:()=>window.fabExportStock(),exportMovements:()=>window.fabExportMovements(),exportUsed:()=>window.fabExportUsed(),printReport:()=>window.fabPrintReport(),
+    // copies the kit's choices into today's view variables only (so Back from a drill, or switching tabs, finds the same filters)
+    remember:st=>{
+      if(st.view!=null)_fabInvView=st.view==='fabric'?'fabric':'vendor';
+      if(st.filter!=null)_fabInvFilter=st.filter;
+      if(st.cat!=null)_fabInvCatFilter=st.cat;
+      if(st.q!=null)_fabInvSearchQ=String(st.q);
+      if(st.period!=null)_fabRptPeriod=st.period;
+      if(st.date!=null)_fabRptDate=st.date;
+      if(st.action!=null)_fabLogAction=st.action;
+      if(st.lq!=null)_fabLogQ=String(st.lq);
+    },
+    openOld:()=>{const h=document.getElementById('fab-kit-host');if(h)kitUnmount(h);_fabOldInto(view);},
+    retry:async()=>{await _fabKitReload();redraw();},
+  };
+}
+function _fabKitMount(view){
+  const host=document.getElementById('fab-kit-host');
+  if(!host||fabActiveTab!==view)return;
+  kitMount(host,'FabricInventory',{vm:_fabKitModel(view),actions:_fabKitActions(view)},()=>{if(host.isConnected!==false&&fabActiveTab===view)_fabOldInto(view);});
+}
+function _fabKitHost(view){setTimeout(()=>_fabKitMount(view),0);return'<div id="fab-kit-host"></div>';}
+function renderFabricInventory(){return(_fabKitOn()&&!_fabInvDrillKey)?_fabKitHost('stock'):_fabStockOldHtml();}
+function renderFabricReportsTab(){return _fabKitOn()?_fabKitHost('reports'):_fabReportsOldHtml();}
+function renderFabricLogTab(){return _fabKitOn()?_fabKitHost('log'):_fabLogOldHtml();}

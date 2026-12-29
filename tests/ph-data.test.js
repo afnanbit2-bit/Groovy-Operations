@@ -664,13 +664,13 @@ module.exports=async function(){
   {
     const a=loadApp({files:['js/auth.js','js/ph-core.js','js/ph-data.js','js/ph-write.js']});
     const L=n=>a.run(n).slice();
-    s.eq('the QC floor list is faizan and haris (M2, equal rights)',J(a.run('_PH_QC_USERS')),J(['faizan','haris']));
+    s.eq('the QC floor list is faizan, haris and shahmeer (equal rights)',J(a.run('_PH_QC_USERS')),J(['faizan','haris','shahmeer']));
     s.eq('rules isQcFloor() lists exactly _PH_QC_USERS (by <u>@groovy.op)',J(emails('isQcFloor').sort()),J(L('_PH_QC_USERS').sort()));
     s.ok('isQcFloor() is built on signedIn() (which excludes the QA account); isQcOps() is isQcFloor() || isProdOpsManager()',
       /function isQcFloor\(\)\s*\{\s*return signedIn\(\)/.test(RULES)&&/function isQcOps\(\)\s*\{\s*return isQcFloor\(\) \|\| isProdOpsManager\(\);\s*\}/.test(RULES));
     s.ok('faizan is a real account (faizan@groovy.op) and KEEPS role packing',a.run("USER_DEFS.some(d=>d.u==='faizan'&&d.email==='faizan@groovy.op'&&d.role==='packing')"));
     const who=u=>a.run('['+['phCanQc','phCanQcOps','phCanSee','phCanManage'].map(f=>f+'('+J(u)+')').join(',')+']');
-    for(const u of ['faizan','haris'])s.eq(u+': QC floor and QC ops (M2 equal rights), but NOT the Production Ops audience',J(who(u)),J([true,true,false,false]));
+    for(const u of ['faizan','haris','shahmeer'])s.eq(u+': QC floor and QC ops (M2 equal rights), but NOT the Production Ops audience',J(who(u)),J([true,true,false,false]));
     for(const u of ['afnan','ammar','mustafa'])s.eq(u+': QC ops (a manager), not the floor list',J(who(u)),J([false,true,true,true]));
     for(const u of ['uzaib','raees','umair','arfat','claude','','FAIZAN','faizan ',null])s.eq('not QC ops: '+J(u),J(who(u).slice(0,2)),J([false,false]));
     const recon=funcBody('phqcReconShapeOk'),lock=funcBody('phqcLockOk'),ov=funcBody('phqcOverrideOk'),lotc=funcBody('phqcLotCreateOk'),lotv=funcBody('phqcLotVoidOk');
@@ -716,6 +716,9 @@ module.exports=async function(){
       a.run('phQcMoveProblem("locked","closed","close","faizan")')===null&&!!a.run('phQcMoveProblem("locked","closed","close_short","faizan")')&&!!a.run('phQcMoveProblem("locked","locked","relock","faizan")')
       &&!!a.run('phQcMoveProblem("closed","reopened","reopen","faizan")')&&a.run('phQcMoveProblem("locked","closed","close_short","mustafa")')===null&&!!a.run('phQcMoveProblem("locked","locked","relock","mustafa")')
       &&a.run('phQcMoveProblem("locked","locked","relock","ammar")')===null&&!!a.run('phQcMoveProblem("locked","locked","lot","uzaib")'));
+    s.ok('phQcMoveProblem: haris and shahmeer are the floor like faizan: close (plain), lot and lock allowed; close_short, relock and reopen refused',
+      ['haris','shahmeer'].every(u=>a.run('phQcMoveProblem("locked","closed","close","'+u+'")')===null&&a.run('phQcMoveProblem("reopened","closed","close","'+u+'")')===null&&a.run('phQcMoveProblem("locked","locked","lot","'+u+'")')===null&&a.run('phQcMoveProblem("","locked","lock","'+u+'")')===null
+        &&!!a.run('phQcMoveProblem("locked","closed","close_short","'+u+'")')&&!!a.run('phQcMoveProblem("locked","locked","relock","'+u+'")')&&!!a.run('phQcMoveProblem("closed","reopened","reopen","'+u+'")')));
   }
 
   s.section('qc reconciliation: the lazy loader stages and the accessors (never "none" for "not read")');

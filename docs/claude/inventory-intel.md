@@ -176,7 +176,7 @@ Two sections of Inventory Intel, drawn by `js/stock-plan.js` (prefix `stkp`) fro
 - Tests: `tests/stock-plan-screens.test.js` (10 rules broken once), six `smoke-layout` fragments ("inventory intel — make next", "inventory intel — sell off"). Review page builder (outside the repo): `/tmp/review-src/build.js`.
 - **Not verified:** live data, a real phone, the real library copy on a device, how long the first plan takes on a phone.
 
-### The pieces to make are laid in a cutting ratio (28 Dec 2026, v576)
+### The pieces to make are laid in a cutting ratio (28 Dec 2026, v582)
 
 Owner: pieces are cut by ratio, 8 at most in one layer, quantity = ratio x layers, and every suggestion in the app follows it. The rule stands once, in New PO (`powFitOf` over `powFit`, js/po-work-core.js; po-flow.md, "Cutting ratio").
 
@@ -215,3 +215,6 @@ Every "what to make, how many, what is left" in the app is the plan of `stkPlanN
 - **Device.** Unsent costs and a half-typed box: `groovy-stkm.<user>.op.<id>` / `.draft`; sent when the database answers; `window.stkmOffDevice()` (called by sign-out in `js/auth.js`) tries to send, then removes them.
 - **File maker** (outside the repo): `/mnt/project-files/product-library/plan/web/make-cost-file.js` -> `load/shopify-costs.json`. Review page recipe: `/tmp/money-review.js`.
 - **Tests.** `tests/stock-money.test.js` (25 checks, 16 breaks), six `smoke-layout` fragments ("inventory intel — money"), the emulator file above.
+
+- **Article rollup failures (`shopify-article-rollup-background.js`).** A previous `state:'failed'` no longer forces a full rebuild (that re-read everything after a quota failure and failed again nightly); full is only for no status doc, a `ROLLUP_VERSION` change or a missing `coverage_from`. The rollup is the third source (`article_rollup`, status doc `shopify_rollup_meta/status`, 24 h) in `shopify-sync-watchdog-background.js`: same back-off/quota handling and the same `syncwd_<source>_<day>_<user>` bell rows; a missing status doc is skipped, never run.
+- **Article rollup reads are paged (`pagedGet` in `shopify-article-rollup-background.js`).** Line items, products, snapshots and prior year docs are read 500 docs per query (`startAfter(last doc)` on each query's own order, so no new index), sequentially, ~150 ms apart, under a per-run read budget (nightly 150,000 / full 400,000 docs); the same docs reach `buildRollup` in the same order as before. A quota error or a budget overrun throws before any write: state `failed`, `coverage_from` kept, no year/summary doc touched. `counts` now also carries `pages_read`, `docs_read_total`, `prior_docs_read`. Not run against live Firestore; the budgets are guesses, raise them in `READ_BUDGET` if a real full rebuild trips them.

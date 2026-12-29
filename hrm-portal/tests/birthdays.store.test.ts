@@ -48,7 +48,8 @@ describe('saving a date of birth', () => {
     const doc = w[0].data as { items: Array<Record<string, unknown>>; updatedAt: number; updatedBy: string }
     expect(Object.keys(doc).sort()).toEqual(['items', 'updatedAt', 'updatedBy'])
     expect(doc.items).toEqual([{ name: e.name, day: 14, month: 7, department: e.department || '' }])
-    const json = JSON.stringify(f.peek('hrm_public', 'birthdays'))
+    // Only the items are checked for the year: updatedAt is a millisecond timestamp whose digits can contain '1991' by chance (it did, on 28 Dec 2026).
+    const json = JSON.stringify((f.peek('hrm_public', 'birthdays') as { items: unknown }).items)
     expect(json).not.toContain('1991')
     expect(json).not.toContain(DOB)
   })

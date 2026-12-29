@@ -6,6 +6,8 @@
     "firebase-admin": "^13.4.0"
   },
   "scripts": {
+    "testcopy": "node tools/testcopy/start.mjs",
+    "testcopy:smoke": "node tools/testcopy/smoke.mjs",
     "emulators": "npx --yes firebase-tools@13 emulators:start --only auth,firestore --project demo-groovy-ops"
   }
 }

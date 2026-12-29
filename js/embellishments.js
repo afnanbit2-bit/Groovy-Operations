@@ -16,14 +16,14 @@ function _pu(){ return session&&session.u; }
 function canManageRecipes(){    return _pu()&&['ammar','afnan','arfat'].includes(session.u); }
 function canLockRecipe(){       return _pu()&&session.u==='ammar'; }
 function canApproveNewPP(){     return _pu()&&['ammar','afnan','arfat'].includes(session.u); }
-function canApproveRepeatPP(){  return _pu()&&['ammar','afnan','arfat','mustafa','haris'].includes(session.u); }
+function canApproveRepeatPP(){  return _pu()&&['ammar','afnan','arfat','mustafa','haris','shahmeer'].includes(session.u); }
 function canApproveUrgentBypass(){ return _pu()&&['ammar','afnan','arfat','mustafa'].includes(session.u); }
 function canApproveBilling(){   return _pu()&&['ammar','afnan','arfat','mustafa'].includes(session.u); }
 function isObserver(){          return session&&(session.role==='owner'||session.role==='manager'); }
 function isPrintWorker(){       return _pu()&&session.u==='asghar'; }
 function isBundleWorker(){      return _pu()&&session.u==='zohaib'; }
 function isStitchWorker(){      return _pu()&&session.u==='waqas'; }
-function isQCWorker(){          return _pu()&&session.u==='haris'; }
+function isQCWorker(){          return _pu()&&['haris','shahmeer'].includes(session.u); }
 function canSeePrinting(){      return session&&(isObserver()||isPrintWorker()||isBundleWorker()||isStitchWorker()||isQCWorker()||session.u==='ammar'); }
 function canViewQCReport(){     return session&&(isObserver()||isQCWorker()||session.u==='haris'); }
 
@@ -1147,7 +1147,7 @@ window._rdRemovePlacement=function(i){
 };
 
 function renderRecipeDraftPage(){
-  if(!isQCWorker()&&!canManageRecipes())return'<div class="empty">Not authorized.</div>';
+  if(!isQCWorker()&&!canManageRecipes()&&!qaCanLook())return'<div class="empty">Not authorized.</div>';
   const editing=viewingRecipe?allRecipes.find(r=>r._id===viewingRecipe):null;
   const isResubmit=!!(editing&&(editing.status==='revision'||editing.status==='pending_review'));
   const initialPlacements=(editing&&(editing.draftPlacements||[]).length)?editing.draftPlacements:[{}];
@@ -1349,7 +1349,7 @@ function _rdrCollectPayload(){
 
 function renderRecipeDraftReviewPage(){
   const m=document.getElementById('main-content'); if(!m)return;
-  if(!canManageRecipes()){m.innerHTML='<div class="empty">Not authorized.</div>';return;}
+  if(!canManageRecipes()&&!qaCanLook()){m.innerHTML='<div class="empty">Not authorized.</div>';return;}   // qaCanLook: QA opens it, its saves are refused
   const r=allRecipes.find(x=>x._id===viewingRecipe);
   if(!r){window.showPage('recipe-directory');return;}
   const pt=r.printing||{};
@@ -1603,7 +1603,7 @@ window.printBlankRecipeSheet=function(){
 
 // ── Recipe Create / Edit ───────────────────────────────────────────────
 function renderRecipeCreatePage(){
-  if(!canManageRecipes())return'<div class="empty">Not authorized to create recipes.</div>';
+  if(!canManageRecipes()&&!qaCanLook())return'<div class="empty">Not authorized to create recipes.</div>';   // QA opens the form; Save is refused
   const editing=viewingRecipe?allRecipes.find(r=>r._id===viewingRecipe):null;
   const e=editing||{};
   const pt=e.printing||{};
@@ -3122,7 +3122,7 @@ function renderPrintingJobDetailPage(){
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:var(--green)" onclick="window.approvePP('${j._id}')">✓ Approve PP</button>
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:#dc2626" onclick="window.rejectPP('${j._id}')">✗ Reject PP</button>
         </div>`:''}
-        ${j.currentStage==='pp_approval'&&j.ppMode==='repeat_article'&&isQCWorker()&&!canApproveNewPP()?`<div style="display:flex;gap:6px">
+        ${j.currentStage==='pp_approval'&&j.ppMode==='repeat_article'&&canApproveRepeatPP()&&!canApproveNewPP()?`<div style="display:flex;gap:6px">
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:var(--green)" onclick="window.approvePP('${j._id}')">✓ Approve PP (Repeat)</button>
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:#dc2626" onclick="window.rejectPP('${j._id}')">✗ Reject PP</button>
         </div>`:''}
@@ -3206,8 +3206,8 @@ function renderJobComms(j,notes){
         <div style="font-size:14px;margin-top:4px">${n.message||'—'}</div>
       </div>`).join(''):'<div style="font-size:13px;color:var(--muted)">No notes yet.</div>'}
     </div>
-    <div style="display:flex;gap:8px">
-      <input id="comm-msg-${j._id}" placeholder="Add note or ping…" style="flex:1;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;font-family:inherit;outline:none">
+    <div style="display:flex;flex-wrap:wrap;gap:8px">
+      <input id="comm-msg-${j._id}" placeholder="Add note or ping…" style="flex:1 1 160px;min-width:0;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;font-family:inherit;outline:none">
       <select id="comm-type-${j._id}" style="padding:9px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--surface);outline:none">
         <option value="text">Note</option><option value="ping">Ping</option>
       </select>
@@ -4500,7 +4500,7 @@ function renderMyWork(){
   return hrmHeader+_renderMyWorkInner();
 }
 function _renderMyWorkInner(){
-  const stages=session.stages||[];
+  const stages=posMyStages();
   const base='';
 
   // Asghar: printing jobs
@@ -4544,7 +4544,7 @@ function _renderMyWorkInner(){
       ${ppJobs.map(j=>`<div class="work-card">
         <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span class="po-num">${_embEsc(j.poNumber||'—')}</span><span style="font-size:11px;font-weight:700;color:var(--text);background:var(--soft);padding:2px 7px;border-radius:8px">AWAITING PP APPROVAL</span></div>
         <div style="font-size:15px;font-weight:600">${_embEsc(j.articleCode||'—')} — ${_embEsc(j.articleName||'—')}</div>
-        <div style="font-size:13px;color:var(--muted);margin-top:2px">${j.totalQty||'?'} pcs · ${j.ppMode==='repeat_article'?'Repeat Article (QC can approve)':'New Article (needs owner)'}</div>
+        <div style="font-size:13px;color:var(--muted);margin-top:2px">${j.totalQty||'?'} pcs · ${j.ppMode==='repeat_article'?(canApproveRepeatPP()?'Repeat Article (you can approve)':'Repeat Article (awaiting approver)'):'New Article (needs owner)'}</div>
         <button class="mark-done-btn" style="width:auto;padding:8px 16px;margin-top:8px" onclick="window.openPrintingJob('${_embEsc(j._id)}')">Review PP Sample</button>
       </div>`).join('')}
       ${qcJobs.map(j=>`<div class="work-card">
