@@ -940,6 +940,9 @@ real screen** — the sandbox cannot sign in [29 Sept: a headless QA session can
 - Purchase stock (`_acctStockCommit`) is saved only when the store item has not changed since it was read (`currentDocument.updateTime`), else it is read again, up to four times.
 - Bottles cannot be a minus in the consumables grid.
 
+## New-look Store Room reads (Dashboard, Inventory, Log), behind the per-user flag
+`js/store.js` "New look" block: `renderStoreDashboard()`, `renderInventory()`, `renderStoreLog()` return an empty `#store-kit-host` when `kitEnabled()` (js/kit-mount.js, `KIT_PILOT_USERS`, empty = nobody) and mount `ui-kit/src/screens/StoreRoom.tsx` one tick later; flag off or a kit failure draws today's pages from `_storeDashboardOldHtml()`, `_storeInventoryOldHtml()`, `_storeLogOldHtml()` (byte for byte, tested against the commit before the change). READ-ONLY: the model (`_storeKitModel`) is the data the page already loaded; stock level comes from `getStatus` / `getBalance`; filtering, sorting, parts and pages are `ui-kit/src/logic/store.js`. Buttons call today's functions (`showPage`, `showAddItemForm`, `editStoreItem`, `openPoIssueDetail`). Not built, open decision: Delete item and the Admin danger zone (full stock overwrite, reconstruct from the log); the kit points to today's page ("Open today's ..."). Tests: `tests/kit-store.test.js` (node), `dev/emulator/store-screen.js` (browser).
+
 ### Store stock core (`js/store-stock-core.js`, prefix `ss`, 28 Dec 2026)
 
 The decisions behind every change of Store stock, pure (no page, no database); `js/store.js` and `js/store-accounts.js` do the reads and writes.
