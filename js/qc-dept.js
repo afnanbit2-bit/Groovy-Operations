@@ -15,7 +15,7 @@
 const QCD_ALL_TABS=Object.freeze(['live','barcode','bstock','disposition','older']);
 const QCD_FULL=Object.freeze({tabs:QCD_ALL_TABS,receive:true,dispRecord:true});   // the ONE access shape: managers and the QC floor share it
 const QCD_VIEW=Object.freeze({tabs:QCD_ALL_TABS,receive:false,dispRecord:false});   // the QA harness: sees every tab, writes nothing
-const QCD_USERS=Object.freeze({afnan:QCD_FULL,ammar:QCD_FULL,mustafa:QCD_FULL,faizan:QCD_FULL,haris:QCD_FULL,claude:QCD_VIEW});
+const QCD_USERS=Object.freeze({afnan:QCD_FULL,ammar:QCD_FULL,mustafa:QCD_FULL,faizan:QCD_FULL,haris:QCD_FULL,shahmeer:QCD_FULL,claude:QCD_VIEW});
 const QCD_TAB_LABELS=Object.freeze({live:'Live POs',barcode:'Ready to Barcode',bstock:'B-Stock',disposition:'Disposition',older:'Older POs'});
 // the classic page each hosted tab paints (js/production.js _qcdSlot asks qcdHostsPage)
 const QCD_HOSTED=Object.freeze({barcode:'packing',older:'packing',bstock:'bstock',disposition:'qc-disposition'});
@@ -430,7 +430,7 @@ function qcdBack(){
 /* ── Phase 3 (16 Dec 2026): the RECEIVING screen and the CLOSE flow (#qc/PO-nnn) ──────────────────────────────────────────────────
    Every write is a Phase 1 writer (js/ph-qc-write.js): phQcStartReceiving, phQcAddLot (lots may carry bundles), phQcVoidLot, phQcClose,
    phQcReopen. This file decides nothing the core decides: the tolerance is phQcTolerance, the verdict and the phase come from
-   phQcReconcile; here they are only shown. WHO: receive / void / close-ready = qcdCan('receive') (owners, Mustafa, Faizan, Haris); close SHORT
+   phQcReconcile; here they are only shown. WHO: receive / void / close-ready = qcdCan('receive') (owners, Mustafa, Faizan, Haris, Shahmeer); close SHORT
    = a manager (phCanManage: afnan, ammar, mustafa); reopen = an owner (phIsOwner: afnan, ammar). Haris and any view-only account get a
    read-only screen with no button that writes. */
 const QCD_CLOSE_CAUSE_LABELS=Object.freeze({cutting_miscount:'Cutting miscount',lost_in_line:'Lost in the line',damaged_before_qc:'Damaged before QC',other:'Other'});
@@ -712,7 +712,7 @@ function _qcdPaintDetail(host){
 /* The outside work of the PO in the order it travels: every gate pass with its state, and the button for the pass that is due. */
 function _qcdVendorCard(po){
   const u=_qcdUser(),jobs=vgpJobs(po);if(!jobs.length)return null;
-  const known=typeof _gppPassState==='function'&&_gppPassState().ok,l=povPapers(po,allPasses,jobs.map(function(j){return j.kind;}).filter(function(k){return vgpCanMake(po,k);})).slice(1);
+  const known=typeof _gppPassState==='function'&&_gppPassState().ok,l=povPapers(po,allPasses,jobs.map(function(j){return j.kind;}).filter(function(k){return vgpSeesMake(po,k);})).slice(1);
   const card=_qcdEl('div','qcd-card qcd-vendors');card.appendChild(_qcdEl('div','qcd-lab qcd-lh','Work outside, in order'));
   if(!known){card.appendChild(_qcdEl('div','qcd-note',_gppPassState().why));return card;}
   l.forEach(function(x){
@@ -734,15 +734,16 @@ function _qcdBundleCard(d){
   const t=qcdBundleTable(b.rows,d.lots);
   if(!t.rows.length){card.appendChild(_qcdEl('div','qcd-note','No bundles are on file for this PO. Receive by size.'));}
   else{
-    const tb=_qcdEl('table','qcd-tbl');
+    const tb=_qcdEl('table','qcd-tbl qcd-btbl');
     const hd=_qcdEl('tr');['Bundle','Size','Expected','Received','Status',''].forEach(function(h){hd.appendChild(_qcdEl('th','',h));});
     const th=_qcdEl('thead');th.appendChild(hd);tb.appendChild(th);
     const tbody=_qcdEl('tbody');
     t.rows.forEach(function(r){
       const tr=_qcdEl('tr');tr.setAttribute('data-bundle',r.id);
-      tr.appendChild(_qcdEl('td','qcd-bid','#'+r.id));tr.appendChild(_qcdEl('td','',r.size));
-      tr.appendChild(_qcdEl('td','',r.exp));tr.appendChild(_qcdEl('td','',r.bySize&&!r.recv?'by size':r.recv));
-      const st=_qcdEl('td');const c=_qcdEl('span','qcd-chip qcd-t-'+r.status.tone);c.appendChild(_qcdEl('span','qcd-g',r.status.glyph));c.appendChild(document.createTextNode(' '+r.status.text));st.appendChild(c);tr.appendChild(st);
+      const cell=function(cls,txt,l){const c=_qcdEl('td',cls,txt);if(l)c.setAttribute('data-l',l);return c;};   // data-l: the phone layout prints it as a small label
+      tr.appendChild(cell('qcd-bid','#'+r.id));tr.appendChild(cell('qcd-bsz',r.size));
+      tr.appendChild(cell('qcd-bnum',r.exp,'Expected'));tr.appendChild(cell('qcd-bnum',r.bySize&&!r.recv?'by size':r.recv,'Received'));
+      const st=_qcdEl('td','qcd-bst');const c=_qcdEl('span','qcd-chip qcd-t-'+r.status.tone);c.appendChild(_qcdEl('span','qcd-g',r.status.glyph));c.appendChild(document.createTextNode(' '+r.status.text));st.appendChild(c);tr.appendChild(st);
       const ac=_qcdEl('td','qcd-tdact');
       if(canRecv&&!closed&&!r.status.done){const rb=_qcdEl('button','qcd-btn qcd-sm','Receive');rb.type='button';rb.addEventListener('click',function(){qcdSheetOpen(r.id);});ac.appendChild(rb);}
       tr.appendChild(ac);tbody.appendChild(tr);
@@ -804,7 +805,7 @@ function _qcdTotalCard(d){
 }
 // The button for the gate pass that is due (j: a job of vgpJobs), for a person who may make it; else null.
 function _qcdMakeBtn(po,j){
-  if(!j||!vgpCanMake(po,j.kind))return null;
+  if(!j||!vgpSeesMake(po,j.kind))return null;
   const b=_qcdEl('button','qcd-btn qcd-primary qcd-makepass','Make gate pass for '+j.vendor);b.type='button';b.setAttribute('data-qcd-act','makepass');
   b.addEventListener('click',function(){_qcdUi.dlg=null;window.vgpOpenMake(po.id||po.fbKey,{onDone:function(){_qcdRepaintDetail();}});});return b;
 }

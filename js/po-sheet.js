@@ -104,7 +104,7 @@ function povDone(po,passes){
 const _povDiff=n=>n>0?'+'+n:String(n);
 function _povPapersBox(po,state){
   const side=_poeE('aside','pov-side pov-papers'),line=(title,sub,btn)=>{const d=_poeE('div','pov-paperline'),t=_poeE('div','');t.appendChild(title);if(sub)t.appendChild(sub);d.appendChild(t);if(btn)d.appendChild(btn);side.appendChild(d);};
-  const passes=typeof allPasses!=='undefined'&&allPasses||[],kinds=vgpJobs(po).map(j=>j.kind).filter(k=>vgpCanMake(po,k)),l=povPapers(po,passes,kinds);
+  const passes=typeof allPasses!=='undefined'&&allPasses||[],kinds=vgpJobs(po).map(j=>j.kind).filter(k=>vgpSeesMake(po,k)),l=povPapers(po,passes,kinds);
   side.appendChild(_poeTE('h2','pov-h','pov.papers'));
   const all=_poeBtn('key pov-all','pov.print_all',()=>{all.disabled=true;povPrintAll(po,l).then(()=>{all.disabled=false;});},{disabled:state!=='ok'});all.id='poe-print-all';side.appendChild(all);
   line(_poeTE('b','','pov.final_po'),null,_poeBtn('','pov.print',()=>window.generatePOPdf(po.fbKey||po.id)));

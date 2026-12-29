@@ -50,8 +50,10 @@ const _PH_FLOOR_USERS=Object.freeze(['uzaib']);
 const _PH_USERS=Object.freeze(_PH_MANAGE_USERS.concat(_PH_FLOOR_USERS));
 function _phSessionU(){return(typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'';}
 function _phWho(u){return u===undefined?_phSessionU():(typeof u==='string'?u:'');}
-function phCanSee(u){return _PH_USERS.indexOf(_phWho(u))>-1;}
-function phCanManage(u){return _PH_MANAGE_USERS.indexOf(_phWho(u))>-1;}
+// QA (qaCanLook, js/shared.js) is on the audience for ITSELF only (u omitted, or its own username): it LOOKS at every tab; ph-write.js and the rules refuse its saves.
+function _phQaSelf(u){return typeof qaCanLook==='function'&&qaCanLook()===true&&(u===undefined||u===_phSessionU());}
+function phCanSee(u){return _PH_USERS.indexOf(_phWho(u))>-1||_phQaSelf(u);}
+function phCanManage(u){return _PH_MANAGE_USERS.indexOf(_phWho(u))>-1||_phQaSelf(u);}
 // May record a cutting-floor action: the whole audience (managers included).
 function phCanRecordFloor(u){return phCanSee(u);}
 // The two owners (rules: isOwner()). Only an owner flips the hard PC-only switch or marks a
@@ -59,14 +61,14 @@ function phCanRecordFloor(u){return phCanSee(u);}
 function phIsOwner(u){const w=_phWho(u);return w==='afnan'||w==='ammar';}
 function phCanSetPcOnly(u){return phIsOwner(u);}
 
-/* QC reconciliation (QC2, 15 Oct 2026). Faizan (login faizan) and, since M2, Haris are QC Ops: he keeps his `packing` ROLE and is granted this BY
+/* QC reconciliation (QC2, 15 Oct 2026). Faizan (login faizan) and, since M2, Haris and Shahmeer are QC Ops: he keeps his `packing` ROLE and is granted this BY
    USERNAME (the Sept 2026 grants shape), mirrored by firestore.rules isQcFloor() by email; tests/ph-data.test.js holds them equal.
      QC FLOOR  faizan   receives finished units at QC (lots), locks the cut, closes a PO that matches its cut within tolerance,
                         voids his OWN lot within 24 h. He is NOT in _PH_USERS: phCanSee is unchanged (Kashif and the managers),
                         so nothing here opens a Production Ops tab to him (the tab is a later work package).
      QC OPS    = QC FLOOR + the managers (rules isQcOps()): who may receive. Only a manager closes a PO OUTSIDE tolerance, and
                         only an owner replaces a cut snapshot or reopens a closed reconciliation (js/ph-qc-write.js). */
-const _PH_QC_USERS=Object.freeze(['faizan','haris']);   // M2: Haris and Faizan have equal QC rights (mirror: rules isQcFloor())
+const _PH_QC_USERS=Object.freeze(['faizan','haris','shahmeer']);   // M2: Haris and Faizan have equal QC rights (mirror: rules isQcFloor())
 function phCanQc(u){return _PH_QC_USERS.indexOf(_phWho(u))>-1;}
 function phCanQcOps(u){return phCanQc(u)||phCanManage(u);}
 

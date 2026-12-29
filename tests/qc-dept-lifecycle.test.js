@@ -24,7 +24,7 @@ const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js
 const T0=Date.UTC(2026,11,16,6,0,0);
 const P='PO-366';
 const PEOPLE={faizan:{u:'faizan',name:'Faizan'},afnan:{u:'afnan',name:'Afnan'},ammar:{u:'ammar',name:'Ammar'},mustafa:{u:'mustafa',name:'Mustafa'},
-  uzaib:{u:'uzaib',name:'Kashif'},arfat:{u:'arfat',name:'Arfat'},raees:{u:'raees',name:'Raees'},haris:{u:'haris',name:'Haris'}};
+  uzaib:{u:'uzaib',name:'Kashif'},arfat:{u:'arfat',name:'Arfat'},raees:{u:'raees',name:'Raees'},haris:{u:'haris',name:'Haris'},shahmeer:{u:'shahmeer',name:'Shahmeer'}};
 
 function makeFake(o){
   o=o||{};
@@ -239,6 +239,17 @@ async function checks(mut){
     const m2=mk({mut});seed(m2,{qty:30},30);await add(m2,'faizan',{S:15,M:15},0);
     const ex=await close(m2,'faizan',1);
     K('under 40 units, exactly matching: the floor closes it',ex.ok&&pos(m2).currentStage==='completed'); }
+  { // Shahmeer and Haris (the QC floor) close inside the tolerance like Faizan; close short and reopen stay with a manager / owner
+    for(const w of ['shahmeer','haris']){
+      const m=mk({mut});seed(m);m.store['bundles/B1']={bundleId:'B1',poId:P,size:'S',units:50,qcStatus:null};m.store['bundles/B2']={bundleId:'B2',poId:P,size:'M',units:50,qcStatus:null};
+      await add(m,'faizan',{S:49,M:49},0);
+      const c=await close(m,w,1);
+      K(w+' (QC floor) closes a flow:2 PO within the total tolerance: ok, closed by '+w,c.ok&&c.action==='close'&&m.store['po_qc_recon/'+P].status==='closed'&&m.store['po_qc_recon/'+P].closedBy===w);
+      const m2=mk({mut});seed(m2);await add(m2,'faizan',{S:30,M:30},0);
+      const f=await close(m2,w,1,{reason:'two pieces lost in the line',cause:'lost_in_line'});
+      K(w+' cannot close short: forbidden, nothing changes',f.ok===false&&f.code==='forbidden'&&m2.store['po_qc_recon/'+P].status==='locked');
+    }
+  }
   { const m=mk({mut});seed(m,{qty:50},50);await add(m,'faizan',{S:24,M:25},0);
     const c1=await close(m,'faizan',1);
     K('50 units, 49 received: within the one-piece tolerance, the floor closes it',c1.ok&&c1.action==='close');

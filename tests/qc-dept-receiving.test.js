@@ -24,6 +24,7 @@ const U={
   arfat:{uid:'u3',u:'arfat',name:'Arfat',role:'manager',email:'arfat@groovy.op'},
   faizan:{uid:'u4',u:'faizan',name:'Faizan',role:'packing',email:'faizan@groovy.op'},
   haris:{uid:'u5',u:'haris',name:'Haris',role:'worker',email:'haris@groovy.op'},
+  shahmeer:{uid:'u9',u:'shahmeer',name:'Shahmeer',role:'worker',email:'shahmeer@groovy.op'},
   uzaib:{uid:'u8',u:'uzaib',name:'Kashif',role:'viewer',email:'uzaib@groovy.op'}
 };
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -146,8 +147,8 @@ async function suiteBody(mut){
     const mm=(total,recv)=>m.R('(function(){const rc={ok:true,tolBasis:"total",phase:"receiving",verdict:{tolPct:2,total:{cut:'+total+',recv:'+recv+',allow:phQcTolerance('+total+').pieces,state:"short"}}};return qcdCloseMath(rc);})()');
     K('close math: 70 pcs -> tolerance 1, ready from 69; 30 pcs -> exact match, tolerance 0; 100 pcs -> 2',mm(70,69).allow===1&&mm(70,69).readyFrom===69&&mm(30,29).tol.exact===true&&mm(30,29).allow===0&&mm(100,94).allow===2);
     const pl=(phase,u)=>m.R('qcdClosePlan({ok:true,phase:"'+phase+'"},"'+u+'").kind');
-    K('close plan: ready -> faizan and owners close; short/receiving -> only afnan/ammar/mustafa, faizan is blocked; M2: haris is the same as faizan; arfat/uzaib none',
-      pl('ready','faizan')==='ready'&&pl('short','mustafa')==='short'&&pl('receiving','afnan')==='short'&&pl('short','faizan')==='blocked'&&pl('receiving','faizan')==='blocked'&&pl('ready','haris')==='ready'&&pl('short','haris')==='blocked'&&pl('ready','arfat')==='none'&&pl('ready','uzaib')==='none'&&pl('awaiting_qc','afnan')==='none'&&pl('closed','afnan')==='none'); });
+    K('close plan: ready -> faizan and owners close; short/receiving -> only afnan/ammar/mustafa, faizan is blocked; M2: haris and shahmeer are the same as faizan; arfat/uzaib none',
+      pl('ready','faizan')==='ready'&&pl('short','mustafa')==='short'&&pl('receiving','afnan')==='short'&&pl('short','faizan')==='blocked'&&pl('receiving','faizan')==='blocked'&&pl('ready','haris')==='ready'&&pl('short','haris')==='blocked'&&pl('ready','shahmeer')==='ready'&&pl('short','shahmeer')==='blocked'&&pl('receiving','shahmeer')==='blocked'&&pl('ready','arfat')==='none'&&pl('ready','uzaib')==='none'&&pl('awaiting_qc','afnan')==='none'&&pl('closed','afnan')==='none'); });
   /* 2. start receiving, idempotent */
   await SEC('section 2 (line 152)',async()=>{ const m=boot({mut,po:{qcStartedAt:undefined}});delete m.fk.store['pos/'+PO].qcStartedAt;
     await m.open();
@@ -249,6 +250,22 @@ async function suiteBody(mut){
     const closes=m.fk.log.writes.filter(w=>w.path==='po_qc_recon/'+PO&&w.data&&w.data.status==='closed');
     K('Faizan closes as Ready: ONE write (double press = one), recon closed, PO completed',closes.length===1&&m.recon().status==='closed'&&m.pos().currentStage==='completed'&&m.toasts.some(t=>/closed as Ready/.test(t.m)));
     K('after closing: no Receive / Close buttons for Faizan, no Reopen for him',!m.btn('Receive pieces')&&!m.btn('Close PO as Ready')&&!m.btn('Reopen')); });
+  /* 6b. Shahmeer (27 Dec 2026): the QC floor like Faizan and Haris. Receives, closes a ready PO as Ready end to end; close short stays a manager's. Ammar closes too. */
+  await SEC('section 6b (Shahmeer and Ammar plain close)',async()=>{ const m=boot({mut,user:'shahmeer'});await m.open();
+    K('Shahmeer sees the receive button on a started PO',!!m.btn('Receive pieces'));
+    await receive(m,'329',15);await receive(m,'330',19);await receive(m,'331',17);await receive(m,'332',18);
+    K('Shahmeer: the close plan is ready and the Close PO as Ready button is enabled',m.R('qcdClosePlan({ok:true,phase:"ready"},"shahmeer").kind')==='ready'&&!!m.btn('Close PO as Ready')&&m.btn('Close PO as Ready').disabled!==true);
+    await m.press('Close PO as Ready');
+    const b=m.btn('Close as Ready');m.click(b);await sleep(150);
+    K('Shahmeer closes as Ready: recon closed by shahmeer, PO completed',m.recon().status==='closed'&&m.recon().closedBy==='shahmeer'&&m.pos().currentStage==='completed'&&m.toasts.some(t=>/closed as Ready/.test(t.m)));
+    K('after closing: no Reopen for Shahmeer (an owner reopens)',!m.btn('Reopen'));
+    const a=boot({mut});await a.open();
+    await receive(a,'329',15);await receive(a,'330',19);await receive(a,'331',17);await receive(a,'332',18);
+    a.who('ammar');await a.open();
+    K('Ammar: the close plan is ready and the Close PO as Ready button is enabled',a.R('qcdClosePlan({ok:true,phase:"ready"},"ammar").kind')==='ready'&&!!a.btn('Close PO as Ready')&&a.btn('Close PO as Ready').disabled!==true);
+    await a.press('Close PO as Ready');
+    a.click(a.btn('Close as Ready'));await sleep(150);
+    K('Ammar closes as Ready: recon closed by ammar, PO completed',a.recon().status==='closed'&&a.recon().closedBy==='ammar'&&a.pos().currentStage==='completed'); });
   /* 6. close short: faizan blocked, manager reasons */
   await SEC('Faizan sees the disabled close-short button (close short)',async()=>{ const m=boot({mut,po:{qty:100,sizes:{M:50,L:50},cutQty:{M:50,L:50}}});
     m.fk.store['bundles/B329'].units=50;m.fk.store['bundles/B330'].units=50;m.fk.store['bundles/B330'].size='L';delete m.fk.store['bundles/B331'];delete m.fk.store['bundles/B332'];
@@ -326,7 +343,10 @@ async function suiteBody(mut){
     // M2: Haris has equal rights: his rows read Start receiving, like Faizan's
     const h=boot({mut,user:'haris'});h.ctx.location.hash='';h.ctx.document.getElementById('main-content').textContent='';h.ctx.qcdRenderPage(h.ctx.document.getElementById('main-content'));h.ctx.qcdSetTab('live');
     await settle(()=>/Not started|Open|Start receiving/.test(h.txt()),3000);await sleep(30);
-    K('M2: Haris rows read Start receiving (equal rights with Faizan)',!!h.btn('Start receiving')); });
+    K('M2: Haris rows read Start receiving (equal rights with Faizan)',!!h.btn('Start receiving'));
+    const sh=boot({mut,user:'shahmeer'});sh.ctx.location.hash='';sh.ctx.document.getElementById('main-content').textContent='';sh.ctx.qcdRenderPage(sh.ctx.document.getElementById('main-content'));sh.ctx.qcdSetTab('live');
+    await settle(()=>/Not started|Open|Start receiving/.test(sh.txt()),3000);await sleep(30);
+    K('Shahmeer rows read Start receiving (equal rights with Faizan and Haris)',!!sh.btn('Start receiving')); });
   await SEC('section 16 (line 284)',async()=>{ const fx=(m)=>{};
     const m=boot({mut,user:'faizan',seed:[fk=>{
       fk.store['po_qc_recon/'+PO]={fbKey:PO,poId:PO,status:'locked',rev:2,tolPct:2,tolBasis:'total',lotCount:1,voidCount:0,overrides:[],

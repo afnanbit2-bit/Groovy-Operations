@@ -11,7 +11,7 @@ import CodeDialog from '@/components/CodeDialog.vue'
 import ConfirmReasonDialogs from '@/components/ConfirmReasonDialogs.vue'
 import { useSession } from '@/auth/session'
 import { useSignupStore } from '@/stores/signup'
-import { MAX_WRONG_TRIES, SignupApiError, type ApprovalResult, type SignupRole } from '@/api/signup'
+import { DEFAULT_SIGNUP_ROLE, MAX_WRONG_TRIES, SIGNUP_ROLE_LABELS, SignupApiError, type ApprovalResult, type SignupRole } from '@/api/signup'
 import { useToast } from '@/composables'
 import LoaderLogo from '@/components/LoaderLogo.vue'
 
@@ -41,7 +41,7 @@ const pend = computed(() => r.value?.status === 'Pending')
 const rec = computed(() => (r.value && pick.value >= 0 ? r.value.candidates[pick.value] : null))
 const shown = computed(() => (r.value && !pend.value && r.value.pick >= 0 ? r.value.candidates[r.value.pick] : rec.value))
 const amb = computed(() => (r.value?.candidates.length || 0) > 1)
-const sugRole = computed<SignupRole>(() => (!shown.value ? 'Worker' : shown.value.grade >= 4 ? 'Manager' : shown.value.grade === 3 ? 'Supervisor' : 'Worker'))
+const sugRole = computed<SignupRole>(() => DEFAULT_SIGNUP_ROLE) // the server offers no grade-based roles; Worker is the default
 const hasLogin = computed(() => !!shown.value?.hasLogin)
 // Why the flag is on: the record that has the login (the chosen one, else the first that has one), in plain words, with a link to it in
 // Logins (the Policy Engine, owners only). A username that is only pre-filled is NOT a login and gets its own note.
@@ -174,8 +174,8 @@ function codeClosed() {
               <div class="kf"><label>Matched employee</label><span v-if="shown" data-testid="matched">{{ shown.employeeId }} {{ shown.name }}</span><span v-else class="muted">{{ amb && pend ? 'Pick a record in Match detail' : 'No active record has this machine ID and CNIC' }}</span></div>
               <div class="kf"><label for="m-d">Department</label><input id="m-d" class="inp kin" :value="shown?.department || ''" placeholder="None" disabled /></div>
               <div class="kf"><label for="m-g">Grade</label><input id="m-g" class="inp kin" :value="shown ? 'P' + shown.grade : ''" placeholder="None" disabled /></div>
-              <div class="kf"><label for="m-s">Suggested role</label><input id="m-s" class="inp kin" :value="shown ? sugRole : ''" placeholder="None" disabled /><span class="hnt">From department and grade.</span></div>
-              <div class="kf"><label for="m-r">Role</label><select id="m-r" class="inp kin" disabled><option>{{ r.role || sugRole }}</option></select><span v-if="owner && pend" class="hnt">The owner chooses the role and username in the Approve dialog.</span></div>
+              <div class="kf"><label for="m-s">Suggested role</label><input id="m-s" class="inp kin" :value="shown ? SIGNUP_ROLE_LABELS[sugRole] : ''" placeholder="None" disabled /><span class="hnt">The default role.</span></div>
+              <div class="kf"><label for="m-r">Role</label><select id="m-r" class="inp kin" disabled><option>{{ SIGNUP_ROLE_LABELS[r.role || sugRole] }}</option></select><span v-if="owner && pend" class="hnt">The owner chooses the role and username in the Approve dialog.</span></div>
               <div class="kf"><label>Status</label><div style="min-height: 32px; display: flex; align-items: center"><span class="pill se-dot" :class="THEME[r.status]">{{ r.status }}</span></div></div>
               <div class="kf"><span class="lab" style="font-size: 12px; color: var(--muted)">Login on file</span><span data-testid="login-on-file">{{ loginOnFile || 'None' }}</span></div>
             </div>

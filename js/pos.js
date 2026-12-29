@@ -42,6 +42,8 @@ const _POS_LOADS=[
 // Which hard reads failed on the last loadData() (null = never loaded) and when it finished. The PO Registry
 // (js/po-registry.js) reads them so a failed pos read draws an error card, never an empty list.
 let _posLoadFailed=null,_posLoadAt=null;
+// The OPTIONAL reads that failed on the last loadData() ({name,err}); the new-look Fabric screens (js/fabric.js) read it so a refused fabric read is an error, never an empty list.
+let _posOptFailed=null;
 function _posIsPermission(e){
   return !!e&&(e.code==='permission-denied'||String(e.message||'').indexOf('permissions')>-1);
 }
@@ -75,6 +77,7 @@ async function loadData(){
     }catch(e){console.warn('[loadData] token refresh failed:',e);}
   }
   _posLoadFailed=failed.filter(f=>!f.job.optional).map(f=>f.job.name);_posLoadAt=Date.now();
+  _posOptFailed=failed.filter(f=>f.job.optional).map(f=>({name:f.job.name,err:f.err}));
   // Whatever loaded is rendered either way — a dashboard showing six of
   // seven datasets beats a dashboard showing zeros.
   if(currentPage&&typeof renderPage==='function')renderPage(currentPage);
@@ -173,6 +176,12 @@ function poStatusOf(po){
 function poIsV2(po){return !!po&&po.flow===2;}
 // PURE. A flow:2 PO that is not live yet (no recorded cut, no committed entry): its cut is recorded ONLY through data entry
 // (js/po-entry.js poeMakeLive). Every classic cutting entry point refuses such a PO. A legacy PO (no flow key) is never one.
+// The legacy stages this user works: the sign-in's stage list, plus 'qc' for a QC person (isQCWorker, js/embellishments.js) whose account has no stage list.
+function posMyStages(){
+  const st=typeof session!=='undefined'&&session&&Array.isArray(session.stages)?session.stages.slice():[];
+  if(typeof isQCWorker==='function'&&isQCWorker()&&st.indexOf('qc')<0)st.push('qc');
+  return st;
+}
 function poFlow2NotLive(po){
   return !!po&&po.flow===2&&!(po.stages&&po.stages.cutting&&po.stages.cutting.done)&&!po.cutAt&&!(po.cutEntry&&po.cutEntry.committedAt);
 }

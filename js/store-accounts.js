@@ -143,7 +143,7 @@ function _canViewCash(){return _acctCanView();}
 // This is the app only: firestore.rules still let any signed-in login read acct_entries and acct_vendors.
 const ACCT_OUTSIDE_USERS=['afnan','ammar','mustafa'];
 const _ACCT_OUT_WAIT_MS=8000;     // the page waits this long for the gate passes that say who does outside work
-function _acctSeesOutside(){return !!session&&ACCT_OUTSIDE_USERS.includes(session.u);}
+function _acctSeesOutside(){return !!session&&ACCT_OUTSIDE_USERS.includes(session.u)||typeof qaCanLook==='function'&&qaCanLook();}   // the test login looks; its saves are refused
 // The usual four by name, whatever else is loaded: Asghar Printing, Nisa Embroidery / Al-Nisa, Aqib Sublimation, Febknit.
 const _ACCT_OUT_FIXED=/^(asghar$|asghar(ali)?print|nisa$|alnisa|nisaemb|aqib$|aqibsub|febknit)/;
 function _acctOutFixed(name){return _ACCT_OUT_FIXED.test(String(name||'').toLowerCase().replace(/[^a-z0-9]+/g,''));}
@@ -836,7 +836,7 @@ function _acctAlerts(floats){
   }
   for(const e of acctEntries){
     if(e.status==='pending'&&_acctCanEntry())items.push({k:'warn',t:`Cash in of ${_acctPKR(e.amount)} (${_acctViaText(e.via)}) recorded by ${_acctEsc(e.byName||e.by)} — <b>confirm you received it</b>`,go:`window.acctOpenEntry('${e._id}')`});
-    if(e.stockPosted===false&&e.status!=='void')items.push({k:'urgent',t:`Purchase ${_acctDateLabel(e.date)} ${_acctEsc(_acctVendorName(e))} — <b>stock was not posted to inventory</b>${e.stockError?' ('+_acctEsc(e.stockError)+')':''}`,go:`window.acctOpenEntry('${e._id}')`});
+    if(ssStockUnposted(e,Date.now()))items.push({k:'urgent',t:`Purchase ${_acctDateLabel(e.date)} ${_acctEsc(_acctVendorName(e))} — <b>stock was not posted to inventory</b>${e.stockError?' ('+_acctEsc(e.stockError)+')':''}`,go:`window.acctOpenEntry('${e._id}')`});
   }
   if(!items.length)return '';
   return `<div class="acct-alerts">${items.slice(0,8).map(i=>`<div class="acct-alert ${i.k}" onclick="${i.go}">${i.t}</div>`).join('')}${items.length>8?`<div class="acct-alert info">+${items.length-8} more</div>`:''}</div>`;
@@ -858,7 +858,7 @@ function _acctLedgerTable(rows,opening,closing){
   for(const r of shown){
     const e=r.e;const fx=r.fx;
     const cls=[e.status==='void'?'void':'',e.status==='pending'?'pending':'',e.needsReview&&!e.reviewedAt&&e.status!=='void'?'review':''].filter(Boolean).join(' ');
-    const flags=[e.photo?'<span title="Receipt attached">📎</span>':'',e.status==='pending'?'<span class="acct-chip warn">pending</span>':'',e.status==='void'?'<span class="acct-chip">void</span>':'',e.needsReview&&!e.reviewedAt&&e.status!=='void'?'<span class="acct-chip urgent">review</span>':'',e.stockPosted===false?'<span class="acct-chip urgent">stock!</span>':'',e.stockPosted===true?'<span class="acct-chip ok">stock ✓</span>':'',e.edits&&e.edits.length?`<span class="acct-chip" title="Edited ${e.edits.length} time${e.edits.length===1?'':'s'} — open it for the history">edited</span>`:''].filter(Boolean).join(' ');
+    const flags=[e.photo?'<span title="Receipt attached">📎</span>':'',e.status==='pending'?'<span class="acct-chip warn">pending</span>':'',e.status==='void'?'<span class="acct-chip">void</span>':'',e.needsReview&&!e.reviewedAt&&e.status!=='void'?'<span class="acct-chip urgent">review</span>':'',ssStockUnposted(e,Date.now())?'<span class="acct-chip urgent">stock!</span>':'',e.stockPosted===true?'<span class="acct-chip ok">stock ✓</span>':'',e.edits&&e.edits.length?`<span class="acct-chip" title="Edited ${e.edits.length} time${e.edits.length===1?'':'s'} — open it for the history">edited</span>`:''].filter(Boolean).join(' ');
     const type=`<span class="acct-type">${ACCT_TYPES[e.type]?ACCT_TYPES[e.type].label:e.type}</span>`;
     const who=_acctVendorName(e)||e.person||'';
     const cells=book
@@ -2022,7 +2022,7 @@ async function _acctStockSyncRun(entry,opts){
   // A retry that finds NOTHING in the log for a purchase that failed before:
   // an older version wrote the balance before the log row, so its failure
   // could leave the balance already raised. Ask rather than risk it twice.
-  if(opts.retry&&!rows.length&&(entry.lines||[]).some(l=>l&&l.itemCode)&&!(entry.stockTx||[]).length&&typeof confirm==='function'
+  if(opts.retry&&!rows.length&&ssRetryNeedsAsk(entry)&&(entry.lines||[]).some(l=>l&&l.itemCode)&&!(entry.stockTx||[]).length&&typeof confirm==='function'
     &&!confirm('The store log shows nothing from this purchase yet. If an item\'s balance already went up when it was first saved, cancel and check it on the Store side first — otherwise it will be counted twice. Post it now?'))return;
   const {plan,errors}=_acctStockPlan(entry,rows,allItems,opts.codes||null);
   const txIds=rows.map(r=>r._id).filter(Boolean);const low=[];
@@ -2056,7 +2056,8 @@ async function _acctStockSyncRun(entry,opts){
       by:_acctUser().byName,ts:Date.now(),qty:p.qty,unit,rate:p.rate,acctEntryId:entry._id};
     if(p.sizes)tx.sizes=p.sizes;
     if(p.correction)tx.correction=true;
-    const txId=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+    // The id is the purchase, the item and how many rows of it the log already has: two devices that read the same log plan the same id, so the second finds the first (the commit refuses an id that exists).
+    const txId=ssAcctRowId(entry._id,p.code,rows.filter(r=>r&&r.itemCode===p.code).length);
     try{
       await _acctStockCommit(p.item,updated,txId,tx,at);
       txIds.push(txId);
@@ -2064,7 +2065,16 @@ async function _acctStockSyncRun(entry,opts){
       if(typeof allTransactions!=='undefined'&&Array.isArray(allTransactions))allTransactions.unshift(Object.assign({},tx,{_id:txId}));
       if(p.qty>0&&typeof _checkShortfallsOnReceive==='function')_checkShortfallsOnReceive(p.code).catch(()=>{});
     }catch(e){
-      if(e.moved&&job.tries<4){errors.length=said;low.length=lows;queue.push({p,want:job.want,tries:job.tries+1});continue;}   // read it again and post on the stock there is now
+      if(e.moved&&job.tries<4){
+        errors.length=said;low.length=lows;
+        // Read the log again too: whoever moved the stock may have posted this very purchase, and posting the same gap on top of it would count it twice.
+        try{rows=await fsQueryWhere('store_transactions','acctEntryId',entry._id,500);}catch(_){errors.push(p.code+': could not read the inventory log — press Retry when back online');continue;}
+        txIds.length=0;rows.forEach(r=>{if(r._id)txIds.push(r._id);});
+        const again=_acctStockPlan(entry,rows,allItems,[p.code]);
+        if(again.plan.length)queue.push({p:again.plan[0],want:again.plan[0].qty,tries:job.tries+1});   // read the item again and post what is still missing
+        else again.errors.forEach(x=>errors.push(x));
+        continue;
+      }
       errors.push(p.code+': '+(e.message||e));
     }
   }
@@ -2671,6 +2681,8 @@ window.acctSubmitPurchase=async function(){
     const b=_acctBalances();if(amount>b[src]&&!confirm(`${_acctAccountLabel(src)} shows only ${_acctPKR(b[src])}. Record anyway?`))return;
   }
   if(ed)return _acctFinishEdit(ed,e);
+  // Saved as "stock not in yet" and turned true when it is: a crash between the money and the stock leaves a purchase that says so (Retry), not one that says nothing. stockV 2: its log rows have fixed ids, so a Retry cannot post twice.
+  if(lines.some(l=>l.itemCode)){e.stockPosted=false;e.stockV=2;}
   const btn=document.getElementById('f-submit');if(btn){btn.disabled=true;btn.textContent='Saving…';}
   const row=await _acctWrite(e);
   if(!row){if(btn){btn.disabled=false;btn.textContent='Record purchase';}return;}
@@ -2945,7 +2957,7 @@ window.acctOpenEntry=function(id){
       ${kv('Entered by',_acctEsc(e.byName||e.by)+' · '+new Date(e.ts||0).toLocaleString('en-PK'))}
       ${kv('Effect',ACCT_ACCOUNTS.map(a=>fx[a.key]?_acctEsc(a.short)+' '+_acctSigned(fx[a.key]):'').concat([fx.payable?'Owed to vendor '+_acctSigned(fx.payable):'',fx.floatUsed?'Float used '+_acctPKR(fx.floatUsed):'',fx.floatBack?'Float returned '+_acctPKR(fx.floatBack):'',fx.runnerPaid?'Owed to runner '+_acctSigned(-fx.runnerPaid):'']).filter(Boolean).join(' · '))}
       ${e.vendorBillAmount!=null?kv("Vendor's bill",_acctPKR(e.vendorBillAmount)+(Math.round(e.vendorBillAmount)===Math.round(e.amount)?' <span class="acct-chip ok">matches</span>':` <span class="acct-chip urgent">${_acctSigned(Math.round(e.vendorBillAmount)-Math.round(e.amount))} vs ours</span>`)):''}
-      ${e.stockPosted===true?kv('Inventory','<span class="acct-chip ok">stock posted ✓</span>'):(e.stockPosted===false?kv('Inventory',`<span class="acct-chip urgent">not posted</span> ${_acctEsc(e.stockError||'')} ${may?`<button class="btn-outline" style="padding:3px 8px;font-size:12px" onclick="window.acctRetryStock('${e._id}')">Retry</button>`:''}`):'')}
+      ${e.stockPosted===true?kv('Inventory','<span class="acct-chip ok">stock posted ✓</span>'):(ssStockUnposted(e,Date.now())?kv('Inventory',`<span class="acct-chip urgent">not posted</span> ${_acctEsc(e.stockError||'')} ${may?`<button class="btn-outline" style="padding:3px 8px;font-size:12px" onclick="window.acctRetryStock('${e._id}')">Retry</button>`:''}`):'')}
       ${e.status==='pending'?kv('Status','<span class="acct-chip warn">pending confirmation</span>'):''}
       ${e.status==='void'?kv('Status',`<span class="acct-chip">VOID</span> by ${_acctEsc(e.voidedBy)} · ${new Date(e.voidedAt||0).toLocaleString('en-PK')}<br>${_acctEsc(e.voidReason)}`):''}
       ${e.needsReview?kv('Review',e.reviewedAt?`cleared by ${_acctEsc(e.reviewedBy)}`:`<span class="acct-chip urgent">${(e.reviewFlags||[]).join(', ')}</span>`):''}

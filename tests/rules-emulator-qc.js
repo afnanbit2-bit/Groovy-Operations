@@ -21,7 +21,7 @@ const harness=require('./harness.js');
 const PEOPLE={
   afnan:{uid:'u-afnan',email:'afnan@groovy.op',u:'afnan',name:'Afnan'},ammar:{uid:'u-ammar',email:'ammar@groovy.op',u:'ammar',name:'Ammar'},
   mustafa:{uid:'u-mustafa',email:'mustafa@groovy.op',u:'mustafa',name:'Mustafa'},faizan:{uid:'u-faizan',email:'faizan@groovy.op',u:'faizan',name:'Faizan'},
-  haris:{uid:'u-haris',email:'haris@groovy.op',u:'haris',name:'Haris'},arfat:{uid:'u-arfat',email:'arfat@groovy.op',u:'arfat',name:'Arfat'},
+  haris:{uid:'u-haris',email:'haris@groovy.op',u:'haris',name:'Haris'},shahmeer:{uid:'u-shahmeer',email:'shahmeer@groovy.op',u:'shahmeer',name:'Shahmeer'},arfat:{uid:'u-arfat',email:'arfat@groovy.op',u:'arfat',name:'Arfat'},
   uzaib:{uid:'u-uzaib',email:'uzaib@groovy.op',u:'uzaib',name:'Kashif'},raees:{uid:'u-raees',email:'raees@groovy.op',u:'raees',name:'Raees'},
   umair:{uid:'u-umair',email:'umair@groovy.op',u:'umair',name:'Umair'},qa:{uid:'8TKOO3GKhBb0NSEEK15LFTIAshI2',email:'claude@groovy.op',u:'claude',name:'Claude QA'}
 };
@@ -100,7 +100,7 @@ async function main(){
   };
   console.log('the real writers, each allowed person: every commit accepted by the rules as that person');
   const byActor={};
-  for(const w of ['faizan','haris','afnan','ammar','mustafa']){   // haris = faizan since M2
+  for(const w of ['faizan','haris','shahmeer','afnan','ammar','mustafa']){   // haris = faizan since M2, shahmeer since 27 Dec 2026
     const sc=await scenario(PEOPLE[w],flow);byActor[w]=sc;
     await t(w+': the scenario ran clean through the writers (start, 4 receipts with bundles, a void, close ready) with '+sc.commits.length+' commits',async()=>{if(sc.bad.length)throw new Error(JSON.stringify(sc.bad.map(b=>b&&(b.error||b.code))));if(sc.commits.length<8)throw new Error('only '+sc.commits.length+' commits');});
     for(let i=0;i<sc.commits.length;i++){
@@ -133,7 +133,7 @@ async function main(){
     for(let i=0;i<n;i++)await t(w+': commit '+(i+1)+' accepted',async()=>{await assertSucceeds(run(sc.commits[i],PEOPLE[w],PEOPLE[w]));});
   }
   const closeIdx=2,reopenIdx=3;
-  for(const w of ['faizan','haris','arfat','uzaib'])   // haris stays refused: close SHORT is a manager step (isProdOpsManager), and haris is floor, like faizan
+  for(const w of ['faizan','haris','shahmeer','arfat','uzaib'])   // haris stays refused: close SHORT is a manager step (isProdOpsManager), and haris is floor, like faizan
     await t(w+' cannot close SHORT (the same commit, identity rewritten)',async()=>{await assertFails(run(shorts.afnan.commits[closeIdx],PEOPLE[w],PEOPLE.afnan));});
   await t('Mustafa cannot REOPEN (an owner step)',async()=>{await assertFails(run(shorts.afnan.commits[reopenIdx],PEOPLE.mustafa,PEOPLE.afnan));});
   await t('Faizan cannot REOPEN',async()=>{await assertFails(run(shorts.afnan.commits[reopenIdx],PEOPLE.faizan,PEOPLE.afnan));});
@@ -152,7 +152,7 @@ async function main(){
     return out.filter(r=>!r||r.ok!==true);
   });
   const ov1={};
-  for(const w of ['faizan','haris','mustafa','afnan']){
+  for(const w of ['faizan','haris','shahmeer','mustafa','afnan']){
     const sc=await mkOver(w,1,'');ov1[w]=sc;
     await t(w+': 71 of 70 ran clean through the writers',async()=>{if(sc.bad.length)throw new Error(JSON.stringify(sc.bad.map(b=>b&&(b.error||b.code))));});
     for(let i=0;i<sc.commits.length;i++)await t(w+': over-by-1 commit '+(i+1)+' accepted (the over lot is commit 5, the ready close commit 6)',async()=>{await assertSucceeds(run(sc.commits[i],PEOPLE[w],PEOPLE[w]));});
@@ -165,7 +165,7 @@ async function main(){
     await t(w+': 75 of 70 ran clean through the writers (a manager close with reason and cause)',async()=>{if(sc.bad.length)throw new Error(JSON.stringify(sc.bad.map(b=>b&&(b.error||b.code))));});
     for(let i=0;i<sc.commits.length;i++)await t(w+': over-by-5 commit '+(i+1)+' accepted (lot 5 is over the tolerance, commit 6 the over close)',async()=>{await assertSucceeds(run(sc.commits[i],PEOPLE[w],PEOPLE[w]));});
   }
-  for(const w of ['faizan','haris','arfat','uzaib'])
+  for(const w of ['faizan','haris','shahmeer','arfat','uzaib'])
     await t(w+' cannot close an over-beyond-tolerance PO (the same commit, identity rewritten)',async()=>{await assertFails(run(ov5.afnan.commits[5],PEOPLE[w],PEOPLE.afnan));});
   console.log('pieces lost at a vendor, and garment dye');
   // 200 cut. The verdict keeps the true cut and carries the loss beside it: that is the total these rules judge

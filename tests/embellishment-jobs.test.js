@@ -403,6 +403,25 @@ x.a.run('allPOs=[window.__po]');s.eq('and the embroidery of the same PO has its 
     x=await mk({priority:'urgent',embellishment:emb});s.eq('an older PO: as it always was',J([x.j.processType,x.j.priority,'processSet' in x.j]),J(['rubber','normal',false]));
   }catch(e){s.ok('the New PO block ran',false,e&&e.stack);}
 
+  s.section('QC people: Shahmeer is added alongside Haris (repeat print sample approval, QC reports); Haris keeps the QC in-charge default');
+  try{
+    const a=await app();
+    const as=(u,role)=>a.run('session='+J({uid:'u-'+u,u:u,name:u,role:role||'worker'}));
+    const can=u=>{as(u);return a.run('['+['canApproveRepeatPP','isQCWorker','canViewQCReport','canSeePrinting'].map(f=>f+'()').join(',')+'].map(Boolean)');};
+    s.eq('Shahmeer approves a repeat print sample, and is a QC worker',J(can('shahmeer')),J([true,true,true,true]));
+    s.eq('Haris still approves a repeat print sample and records QC reports',J(can('haris')),J([true,true,true,true]));
+    for(const u of ['ammar','afnan','arfat','mustafa']){as(u,u==='ammar'||u==='afnan'?'owner':'manager');s.ok(u+' still approves a repeat print sample',a.run('canApproveRepeatPP()')===true);}
+    s.eq('a printer approves nothing here',J(can('asghar')),J([false,false,false,true]));
+    // button gating on a repeat print sample awaiting approval follows canApproveRepeatPP
+    const btns=u=>{as(u,u==='mustafa'?'manager':'worker');a.run('allPrintingJobs=[{_id:"jr",currentStage:"pp_approval",ppMode:"repeat_article",ppApprovalStatus:"pending",poNumber:"P1",totalQty:10}];viewingPrintJob="jr";allQCReports=[];allPrintBilling=[];allCommNotes=[];allSLAEvents=[];allRecipes=[];window.__h="";window.__el={set innerHTML(v){window.__h=v;},get innerHTML(){return window.__h;}};window.__ge=document.getElementById;document.getElementById=()=>window.__el;');try{a.run('renderPrintingJobDetailPage()');}catch(e){return 'ERR '+e.message;}finally{a.run('document.getElementById=window.__ge');}return a.run('window.__h').includes('Approve PP (Repeat)');};
+    s.eq('Haris sees the Approve PP (Repeat) button',btns('haris'),true);
+    s.eq('Shahmeer sees the Approve PP (Repeat) button',btns('shahmeer'),true);
+    s.eq('Mustafa sees the Approve PP (Repeat) button',btns('mustafa'),true);
+    s.eq('Faizan (not an approver) sees no Approve PP (Repeat) button',btns('faizan'),false);
+    const x=await (async()=>{const b=await app();b.run('allRecipes=[]');b.run('window.__po='+J(po({flow:2,sheetVersion:1,priority:'high',embellishment:{required:true,articleCode:'GD007',articleName:'Live In Pants',processType:'embroidery',recipeStatus:'missing'}}))+';window.__gp='+J(gp()));await b.run('embOnFabricIssued(window.__po,window.__gp)');return jobs(b)[0]||{};})();
+    s.eq('a job made from a PO keeps Haris as QC in-charge (as on main)',x.qcIncharge,'haris');
+  }catch(e){s.ok('the QC people block ran',false,e&&e.stack);}
+
   return s;
 })());
 

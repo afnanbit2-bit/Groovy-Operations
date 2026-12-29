@@ -209,9 +209,11 @@ function vgpCanMake(po,kind){
   const u=typeof session!=='undefined'&&session?session.u:'';
   return VGP_MAKERS.includes(u)||typeof phCanQc==='function'&&phCanQc(u)||u==='uzaib'&&!!po&&(vgpFirst(po)||{}).kind===kind;
 }
+// The button and the form also open for the test login (qaCanLook, js/shared.js): it looks, vgpMake refuses it.
+function vgpSeesMake(po,kind){return vgpCanMake(po,kind)||typeof qaCanLook==='function'&&qaCanLook();}
 /* The open form. On the page of a pass: {passId}. In its own window (vgpOpenMake): {po,passes,onDone}. Both: {poId,job,q:{size:text},err,busy,tries:[ms]} */
 let _vgpF=null;
-function _vgpNow(p){const po=allPOs.find(x=>x&&x.id===p.poId),a=vgpAfter(p,po,allPasses);return a&&vgpCanMake(po,a.job.kind)?a:null;}
+function _vgpNow(p){const po=allPOs.find(x=>x&&x.id===p.poId),a=vgpAfter(p,po,allPasses);return a&&vgpSeesMake(po,a.job.kind)?a:null;}
 function _vgpDueF(){const f=_vgpF,p=f&&f.passId&&allPasses.find(x=>x&&x.id===f.passId);return!f?null:f.passId?p&&_vgpNow(p):vgpDue(f.po,f.job.kind,f.passes);}
 const _vgpShortNote=n=>`${n} ${n===1?'piece':'pieces'} of the cut ${n===1?'is':'are'} not on this pass.`;
 /* The line under the sizes; on the garment dye also what this one pass would leave out. */
@@ -283,7 +285,7 @@ if(typeof window!=='undefined'){
     if(po.currentStage==='completed')return no(poId+' is closed. Afnan or Ammar can reopen it in the QC Department, then the gate pass can be made.');
     if(!jobs.length)return no(poId+' has no outside work.');
     if(!Object.keys(_vgpCut(po)).length)return no(poId+' is not live yet. The gate pass is made when it goes live.');
-    const mine=jobs.map(j=>j.kind).filter(k=>vgpCanMake(po,k));if(!mine.length)return no('Only Afnan, Ammar, Mustafa and QC can make this gate pass.');
+    const mine=jobs.map(j=>j.kind).filter(k=>vgpSeesMake(po,k));if(!mine.length)return no('Only Afnan, Ammar, Mustafa and QC can make this gate pass.');
     const a=vgpDueNow(po,c.passes,mine.length===jobs.length?null:mine);
     if(!a)return no('Nothing can go out now. Every piece has its gate pass, or is not back yet.');
     _vgpF={po,passes:c.passes,poId,job:a.job,q:{},err:'',busy:false,tries:[],onDone:o&&o.onDone};_vgpPaint();

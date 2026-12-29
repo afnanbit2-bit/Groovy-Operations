@@ -66,7 +66,7 @@ function _acctFixture(){
   let seq=0;
   const E=(type,o)=>Object.assign({_id:'e'+(++seq),type,date:day(0),month:day(0).slice(0,7),ts:1000+seq,by:'raees',byName:'Raees',vendorId:null,vendorName:'',person:'',account:null,toAccount:null,source:null,floatId:null,amount:0,lines:[],category:'',ref:'',note:'',photo:null,status:'posted',needsReview:false,reviewFlags:[]},o||{});
   const V=(id,o)=>Object.assign({_id:id,name:id,kind:'goods',terms:{mode:'credit',creditDays:30,creditLimit:0,billDay:0,expectedAmount:0},meter:null,contact:{person:'',phone:'',address:''},supplies:[],notes:'',active:true,openingBalance:0},o||{});
-  const app=loadApp({files:['js/store.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/store-accounts.js'],currentPage:'acct-ledger',globals:{allPasses:[],allReturns:[],_posLoadFailed:[],
+  const app=loadApp({files:['js/store-stock-core.js','js/store.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/store-accounts.js'],currentPage:'acct-ledger',globals:{allPasses:[],allReturns:[],_posLoadFailed:[],
     allItems:[{code:'TH1',name:'Thread white 40/2',unit:'cone',balance:20,sizeSpecific:false,_id:'TH1'}],allTransactions:[],allTemplates:[],allRequests:[],allActivePOs:[],
     allStoreCategories:[],allPoIssueRequests:[],allPoEditRequests:[],allPoShortfalls:[],
     auth:{currentUser:{getIdToken:async()=>'tok'}},localStorage:LS,
@@ -1013,7 +1013,7 @@ const _PBUY_SESS={
 };
 function _pbuyApp(who){
   const LS={getItem:()=>null,setItem(){},removeItem(){}};
-  const app=loadApp({files:['js/store.js','js/store-accounts.js','js/fulfillment.js','js/purchases-core.js','js/purchases.js'],currentPage:'fulfillment',globals:{localStorage:LS,auth:{currentUser:null}}});
+  const app=loadApp({files:['js/store-stock-core.js','js/store.js','js/store-accounts.js','js/fulfillment.js','js/purchases-core.js','js/purchases.js'],currentPage:'fulfillment',globals:{localStorage:LS,auth:{currentUser:null}}});
   app.run('session='+_PBUY_SESS[who||'umair']);
   return app;
 }
@@ -2596,7 +2596,7 @@ const FRAGMENTS={
   // holds at 420px — so this runs at every width.
   'warehouse sales — the Accounts list, the new-sale form and a sale':()=>{
     const LS={getItem:()=>null,setItem(){},removeItem(){}};
-    const app=loadApp({files:['js/store.js','js/store-accounts.js','js/fulfillment.js','js/warehouse-sales.js'],currentPage:'fulfillment',globals:{localStorage:LS,auth:{currentUser:null}}});
+    const app=loadApp({files:['js/store-stock-core.js','js/store.js','js/store-accounts.js','js/fulfillment.js','js/warehouse-sales.js'],currentPage:'fulfillment',globals:{localStorage:LS,auth:{currentUser:null}}});
     const pad=n=>String(n).padStart(2,'0');
     const day=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());};
     const bill='https://res.cloudinary.com/deww4lpym/image/upload/v1/so0334.jpg';
@@ -2688,7 +2688,7 @@ const FRAGMENTS={
     const conf=(id,sale,amt,acc,o)=>Object.assign({_id:id,type:'cash_in',src:'wh',whSale:sale+'#0',whOrder:sale,date:day(2),month:day(2).slice(0,7),ts:1,by:'raees',byName:'Raees',person:'',account:acc,amount:amt,source:'Warehouse sale',category:'Warehouse sale',ref:sale,note:'',status:'posted',lines:[],reviewFlags:[]},o||{});
     const confs=[conf('whs_SO0340_0','SO0340',6980,'cash',{person:'Zainab',whSaleTotal:6980}),conf('whs_SO0310_0','SO0310',3490,'cash',{person:'Bilal',whSaleTotal:3490}),
       conf('whs_SO0345_0','SO0345',3490,'cash',{person:'Hamza Tariq',whSaleTotal:3490})];
-    const app=loadApp({files:['js/store.js','js/store-accounts.js','js/warehouse-sales.js','js/fulfillment.js'],currentPage:'acct-ledger',globals:{
+    const app=loadApp({files:['js/store-stock-core.js','js/store.js','js/store-accounts.js','js/warehouse-sales.js','js/fulfillment.js'],currentPage:'acct-ledger',globals:{
       allItems:[],allTransactions:[],allTemplates:[],allRequests:[],allActivePOs:[],allStoreCategories:[],allPoIssueRequests:[],allPoEditRequests:[],allPoShortfalls:[],
       auth:{currentUser:{getIdToken:async()=>'tok'}},localStorage:LS}});
     app.run("session={uid:'u-raees',u:'raees',name:'Raees',role:'store',email:'raees@groovy.op'}");
@@ -2777,7 +2777,7 @@ const FRAGMENTS={
     return Promise.resolve(review+vendor+modal(e.t,e.b,e.f)+modal(r.t,r.b,r.f));
   },
   'store — inventory category chips':()=>{
-    const app=loadApp({files:['js/store.js'],globals:{
+    const app=loadApp({files:['js/store-stock-core.js','js/store.js'],globals:{
       allItems:[],_invFilterCat:'all',_invSearchQ:'',_invSort:'category',
       _catLabel:k=>k.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase()),
       getStatus:()=>'ok',getBal:()=>0
@@ -3582,7 +3582,7 @@ const FRAGMENTS={
   }])),
   // The Store: a PO whose trims differ by size, on the Issue Stock screen and on the request (js/store.js with js/trims.js).
   ...Object.fromEntries(['the issue screen','the request'].map(n=>['store trims by size — '+n,()=>{
-    const app=loadApp({files:['js/trims.js','js/store.js'],session:{u:'raees',name:'Raees',role:'store'},globals:{allItems:[{code:'NL4',name:'Sample tops label black with a long name',unit:'pcs',sizeSpecific:true,sizes:{S:3000,M:20,L:900,XL:12}},{code:'ZIP-60',name:'Sample zip',unit:'pcs',balance:40}],allTemplates:[],allPoEditRequests:[],allPoIssueRequests:[],allActivePOs:[],_issueViewingId:'R'}});
+    const app=loadApp({files:['js/trims.js','js/store-stock-core.js','js/store.js'],session:{u:'raees',name:'Raees',role:'store'},globals:{allItems:[{code:'NL4',name:'Sample tops label black with a long name',unit:'pcs',sizeSpecific:true,sizes:{S:3000,M:20,L:900,XL:12}},{code:'ZIP-60',name:'Sample zip',unit:'pcs',balance:40}],allTemplates:[],allPoEditRequests:[],allPoIssueRequests:[],allActivePOs:[],_issueViewingId:'R'}});
     app.run(`const __po={id:'PO-120',qty:200,sizes:{S:30,M:60,L:60,XL:40}},__t=[{itemCode:'NL4',itemName:'Sample tops label black with a long name',qtyPerPiece:1,bySize:{XL:{itemCode:'NL4',itemName:'x',qtyPerPiece:2}}},{itemCode:'ZIP-60',itemName:'Sample zip',qtyPerPiece:1}],__n=trimNeed(__t,__po);
       renderPoIssueBody(__po,{items:__t});allPoIssueRequests=[{id:'R',poId:'PO-120',poName:'Sample Orbit Tee',poQty:200,status:'pending',note:__n.note,snapshot:__n.lines.map((l,i)=>({...l,lineId:'L'+i,issued:0}))}]`);
     return Promise.resolve({widths:[1280,420],html:'<div id="main-content"><div class="card">'+(n==='the request'?app.run('renderPoIssuePickList()'):app.el('iss-po-body').innerHTML)+'</div></div>'});

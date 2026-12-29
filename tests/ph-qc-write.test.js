@@ -22,7 +22,7 @@ const T0=Date.UTC(2026,9,15,6,0,0);            // 15 Oct 2026 11:00 PKT
 const CUT={S:20,M:40,L:40,XL:20};
 const P='PO-001';
 const PEOPLE={faizan:{u:'faizan',name:'Faizan'},afnan:{u:'afnan',name:'Afnan'},ammar:{u:'ammar',name:'Ammar'},mustafa:{u:'mustafa',name:'Mustafa'},
-  uzaib:{u:'uzaib',name:'Uzaib'},arfat:{u:'arfat',name:'Arfat'},raees:{u:'raees',name:'Raees'}};
+  uzaib:{u:'uzaib',name:'Uzaib'},arfat:{u:'arfat',name:'Arfat'},raees:{u:'raees',name:'Raees'},haris:{u:'haris',name:'Haris'},shahmeer:{u:'shahmeer',name:'Shahmeer'}};
 
 /* ── an in-memory Firestore: transactions buffer their writes and commit all-or-nothing; where('==') filters ── */
 function makeFake(o){
@@ -499,6 +499,26 @@ const SC={
     const b=await add(m2,'faizan',{S:20,M:37,L:40,XL:20},0);if(!b.ok)return false;
     const d=await m2.call('mustafa','phQcClose("'+P+'",'+A('mustafa',{expectedRev:1,reason:'three lost in line',cause:'lost_in_line'})+')');
     return c.ok&&c.action==='close'&&d.ok&&d.action==='close_short';
+  },
+  'plain close inside the tolerance: Faizan, Haris and Shahmeer (the QC floor) and Ammar, Afnan, Mustafa each close a ready PO with the writer; the floor still cannot close short or reopen':async(o)=>{
+    const ok=[];
+    for(const w of ['faizan','haris','shahmeer','ammar','afnan','mustafa']){
+      const m=mk(o);seedPo(m);seedBundles(m,['pass','pass','fail']);
+      await add(m,'faizan',{S:20,M:39,L:40,XL:20},0);
+      const c=await m.call(w,'phQcClose("'+P+'",'+A(w,{expectedRev:1})+')');
+      const d=m.store['po_qc_recon/'+P];
+      ok.push(c.ok===true&&c.action==='close'&&c.phase==='ready'&&d.status==='closed'&&d.closedBy===w);
+    }
+    const bad=[];
+    for(const w of ['haris','shahmeer']){
+      const m=mk(o);seedPo(m);
+      await add(m,'faizan',{S:20,M:38,L:40,XL:20},0);const n=m.log.writes.length;
+      const cs=await m.call(w,'phQcClose("'+P+'",'+A(w,{expectedRev:1,reason:'two lost here',cause:'lost_in_line'})+')');
+      m.store['po_qc_recon/'+P].status='closed';
+      const ro=await m.call(w,'phQcReopen("'+P+'",'+A(w,{expectedRev:1,reason:'recount asked'})+')');
+      bad.push(!cs.ok&&cs.code==='forbidden'&&!ro.ok&&ro.code==='forbidden'&&m.log.writes.length===n);
+    }
+    return ok.every(Boolean)&&bad.every(Boolean);
   }
 };
 

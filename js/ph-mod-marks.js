@@ -54,6 +54,15 @@ function phmkBadgesNode(poId){
   }
   return wrap;
 }
+// The marks of a PO as ONE plain sentence (English words; hold reason, text mark, comment count) for a title / aria-label. '' = no mark or marks not read.
+function phmkTextOf(poId){
+  if(typeof phMarkBadges!=='function')return'';
+  const m=_phmkMarks(poId);if(!m)return'';
+  const row=_phmkRow(poId),n=row&&typeof row.noteCount==='number'?row.noteCount:0;
+  const bits=phMarkBadges(m).map(function(b){return b.kind==='label'?b.text:phI18nT(b.key,null,'en')+(b.kind==='hold'&&b.text?' ('+b.text+')':'');});
+  if(n>0)bits.push(phI18nT(n===1?'marks.n_comment':'marks.n_comments',{n:n},'en'));
+  return bits.join(', ');
+}
 // Tint a tile / chip / row for a highlight and a hold, and add its badges. Returns true when anything was added.
 function phmkApply(node,poId){
   if(!node)return false;

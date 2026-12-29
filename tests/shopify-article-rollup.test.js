@@ -32,18 +32,29 @@ const clone=v=>JSON.parse(J(v));
 
 // ── a small in-memory Firestore with where(>=, ==) and batches ───────────
 function makeDb(docs){
-  const state={docs:docs||{},writes:[],batches:[],reads:0};
+  const state={docs:docs||{},writes:[],batches:[],reads:0,queries:0,perCol:{},maxPage:0,failOn:null};
   const guard=(d,p)=>{if(d===undefined)throw new Error('undefined in '+p);if(d&&typeof d==='object')for(const k of Object.keys(d))guard(d[k],p+'.'+k);};
   const ref=(col,id)=>({id,path:col+'/'+id,
     async get(){state.reads++;const d=state.docs[col+'/'+id];return{id,exists:!!d,data:()=>clone(d)};},
     async set(data){guard(data,col+'/'+id);state.docs[col+'/'+id]=clone(data);state.writes.push(col+'/'+id);}});
-  const query=(col,filters)=>({
-    where(f,op,v){return query(col,filters.concat([[f,op,v]]));},
+  // Real Firestore ordering: the range field first (when a >= filter is used), then document id.
+  // limit() / startAfter(snapshot) page through it; state.queries counts every get(), state.maxPage the largest page returned.
+  const query=(col,filters,lim,after)=>({
+    where(f,op,v){return query(col,filters.concat([[f,op,v]]),lim,after);},
+    limit(n){return query(col,filters,n,after);},
+    startAfter(snap){return query(col,filters,lim,snap);},
     async get(){
-      const out=Object.keys(state.docs).filter(k=>k.indexOf(col+'/')===0).map(k=>({id:k.slice(col.length+1),d:state.docs[k]}))
+      state.queries++;state.perCol[col]=(state.perCol[col]||0)+1;
+      if(state.failOn&&state.failOn(col,state.perCol[col]))throw new Error('8 RESOURCE_EXHAUSTED: Quota exceeded.');
+      const rng=filters.filter(f=>f[1]==='>=').map(f=>f[0])[0];
+      let out=Object.keys(state.docs).filter(k=>k.indexOf(col+'/')===0).map(k=>({id:k.slice(col.length+1),d:state.docs[k]}))
         .filter(x=>filters.every(([f,op,v])=>op==='>='?x.d[f]>=v:x.d[f]===v));
-      state.reads+=out.length;
-      const snaps=out.map(x=>({id:x.id,data:()=>clone(x.d)}));
+      const key=x=>(rng?String(x.d[rng])+'\u0000':'')+x.id;
+      out.sort((a,b)=>key(a)<key(b)?-1:key(a)>key(b)?1:0);
+      if(after){const ak=after._key;out=out.filter(x=>key(x)>ak);}
+      if(lim)out=out.slice(0,lim);
+      state.reads+=out.length;state.maxPage=Math.max(state.maxPage,out.length);
+      const snaps=out.map(x=>({id:x.id,_key:key(x),data:()=>clone(x.d)}));
       return{docs:snaps,size:snaps.length,forEach:cb=>snaps.forEach(cb)};
     }});
   const db={collection(col){const q=query(col,[]);return Object.assign(q,{doc:id=>ref(col,id)});},
@@ -243,6 +254,22 @@ module.exports=async function(){
   s.ok('the summary is identical',J(before['shopify_article_summary/all'])===J(D['shopify_article_summary/all']));
   s.eq('coverage_from is carried, not recomputed from the window',rep2.coverage_from,'2026-09-25');
 
+  s.section('a previous failure (quota) does not force a full rebuild: no death spiral');
+  {
+    const M='shopify_rollup_meta/status';
+    const good=clone(D[M]);
+    D[M]=Object.assign(clone(good),{state:'failed',error:'8 RESOURCE_EXHAUSTED: Quota exceeded.'});
+    const rf=await R.runRollup({db,nowMs:NOW});
+    s.eq('failed + valid coverage_from + current version: nightly, not upgraded',J([rf.mode,rf.upgraded_to_full,rf.state]),J(['nightly',false,'done']));
+    s.eq('coverage_from is kept',rf.coverage_from,good.coverage_from);
+    D[M]=Object.assign(clone(good),{state:'failed',error:'x',coverage_from:null});
+    const rn=await R.runRollup({db,nowMs:NOW});
+    s.eq('failed and no coverage_from: still a full rebuild',J([rn.mode,rn.upgraded_to_full]),J(['full',true]));
+    D[M]=Object.assign(clone(good),{state:'failed',error:'x',version:0});
+    const rv=await R.runRollup({db,nowMs:NOW});
+    s.eq('failed and an old version: still a full rebuild',J([rv.mode,rv.upgraded_to_full]),J(['full',true]));
+  }
+
   s.section('a status change inside the window is picked up, and only that article is rewritten');
   const lines2=clone(LINES);lines2[0].financial_status='refunded';           // GST001-S 2 units, 25 Sep
   Object.keys(D).filter(k=>/shopify_line_items/.test(k)).forEach(k=>delete D[k]);
@@ -341,6 +368,132 @@ module.exports=async function(){
       await call('POST','t_ammar','{}');
       s.eq('the runs: full by afnan, nightly by ammar',J(calls),J([{mode:'full',by:'afnan@groovy.op'},{mode:'nightly',by:'ammar@groovy.op'}]));
     }finally{core.runRollup=real;}
+  }
+
+  // ── paged reads: totals identical to the ORIGINAL unpaged implementation ──
+  s.section('paged reads give the same totals as the unpaged original');
+  {
+    const cp=require('child_process'),os=require('os');
+    const fnDir=path.join(ROOT,'netlify','functions');
+    const oldSrc=cp.execFileSync('git',['show','origin/claude/fix-article-rollup:netlify/functions/shopify-article-rollup-background.js'],{cwd:ROOT,maxBuffer:1<<26}).toString();
+    const oldPath=path.join(fnDir,'.rollup-frozen-'+process.pid+'.js');
+    fs.writeFileSync(oldPath,oldSrc);
+    let OLD;
+    try{OLD=require(oldPath);}finally{fs.unlinkSync(oldPath);}
+    s.ok('the frozen original has no pagedGet (it is the unpaged loader)',typeof OLD.runRollup==='function'&&OLD.pagedGet===undefined);
+    s.ok('the new module exports pagedGet and a read budget',typeof R.pagedGet==='function'&&R.READ_BUDGET.nightly>0&&R.READ_BUDGET.full>R.READ_BUDGET.nightly);
+
+    // deterministic generated data: n line items over 60 days, one snapshot a day
+    let seedN=12345;const rnd=m=>{seedN=(seedN*1103515245+12345)&0x7fffffff;return seedN%m;};
+    const SKUS=['GST001-S','GST001-M','GST001-L','GD007-28','GD007-30','GSW001-M','GHW001','GBIG001-M'];
+    const STAT=['paid','paid','paid','refunded','voided','partially_refunded'];
+    const genDay=k=>{const d=new Date(Date.UTC(2026,7,1+k));return d.toISOString().slice(0,10);};
+    const genLines=(n,from)=>{const o=[];for(let i=0;i<n;i++){const st=STAT[rnd(STAT.length)];o.push(L(genDay(from+rnd(60)),SKUS[rnd(SKUS.length)],1+rnd(4),500+rnd(3000),st,st==='partially_refunded'?{refunded_quantity:1}:{}));}return o;};
+    const genSnaps=()=>{const o=[];for(let k=0;k<60;k++){const items={};SKUS.forEach((sk,j)=>{items['i'+j]={sku:sk,available:rnd(40)};});const day=genDay(k);o.push({id:day,data:{date:day,variant_count:SKUS.length,snapshot_at:at(day,'22'),items}});}return o;};
+    const seedBig=(n)=>{seedN=12345;return seed(genLines(n,0),genSnaps(),PRODUCTS);};
+    const T=(docs)=>{const o={};for(const k of Object.keys(docs))if(/^shopify_article_(daily|summary)\//.test(k))o[k]=docs[k];return o;};
+    const NOWB=Date.UTC(2026,9,1,7,0,0);
+    const fast={sleep:async()=>{},pauseMs:0};
+
+    // old vs new, same data, one mode. Returns both states so the caller can look at reads.
+    const both=async(docs,runOpts,mkMeta)=>{
+      const a=makeDb(clone(docs)),b=makeDb(clone(docs));
+      const ra=await OLD.runRollup(Object.assign({db:a.db,nowMs:NOWB},runOpts.old||{}));
+      const rb=await R.runRollup(Object.assign({db:b.db,nowMs:NOWB},fast,runOpts.pg||{}));
+      return{a,b,ra,rb};
+    };
+    const same=(label,x)=>{
+      s.eq(label+': year docs and summary deep-equal the original',J(T(x.b.state.docs)),J(T(x.a.state.docs)));
+      s.eq(label+': same state, same article count',J([x.rb.state,x.rb.articles,x.rb.shadow]),J([x.ra.state,x.ra.articles,x.ra.shadow]));
+      s.eq(label+': same year docs written / unchanged / quality',J([x.rb.counts.year_docs_written,x.rb.counts.year_docs_unchanged,x.rb.quality]),J([x.ra.counts.year_docs_written,x.ra.counts.year_docs_unchanged,x.ra.quality]));
+    };
+
+    const N=137;                               // not a multiple of 7, 20 or 25
+    const docsBig=seedBig(N);
+    const nDocs=Object.keys(docsBig).length;
+    for(const ps of [7,1,25,500]){
+      const x=await both(docsBig,{pg:{pageSize:ps}});
+      same('full, page size '+ps,x);
+      s.ok('full, page size '+ps+': no query returned more than a page',x.b.state.maxPage<=ps);
+      s.eq('full, page size '+ps+': same docs read as the original (status-doc get aside)',x.rb.counts.docs_read_total,x.a.state.reads-1);   // -1: the original's one status-doc get
+    }
+    {
+      const x=await both(docsBig,{pg:{pageSize:7}});
+      s.ok('reads per run (full, '+nDocs+' docs): original 1 query per collection returned '+x.a.state.maxPage+' docs at once; paged '+x.b.state.queries+' queries of at most '+x.b.state.maxPage+' docs, '+x.b.state.reads+' docs total',x.a.state.queries<x.b.state.queries&&x.b.state.maxPage===7);
+      s.eq('same total docs read, old vs paged (meta reads aside)',x.b.state.reads,x.a.state.reads);
+    }
+    // page-multiple: 60 line items, 60 snapshots, 9 products -> page size 20 divides 60 exactly
+    {
+      const d=seedBig(60);
+      const x=await both(d,{pg:{pageSize:20}});
+      same('dataset exactly a page multiple (60 line items / 20)',x);
+      const x2=await both(d,{pg:{pageSize:60}});
+      same('dataset exactly one full page (60 / 60)',x2);
+      s.ok('an exact multiple costs one extra empty query, not a lost doc',x.b.state.perCol.shopify_line_items===4&&x.rb.counts.line_items_read===60);
+    }
+    // empty and tiny
+    {
+      const x=await both({},{pg:{pageSize:5}});
+      same('empty collections',x);
+      const one=await both(seed([LINES[0]],[],[]),{pg:{pageSize:5}});
+      same('one doc',one);
+      const one1=await both(seed([LINES[0]],[],[]),{pg:{pageSize:1}});
+      same('one doc, page size 1',one1);
+    }
+    // nightly: a full run first (so meta and year docs exist), then more orders arrive, then a nightly run on both
+    {
+      const first=makeDb(clone(docsBig));
+      await R.runRollup({db:first.db,nowMs:NOWB,...fast,pageSize:9});
+      const extra=genLines(80,20);extra.forEach((l,i)=>{first.state.docs['shopify_line_items/zz'+i]=l;});
+      const docs2=clone(first.state.docs);
+      const x=await both(docs2,{pg:{pageSize:7}});
+      same('nightly after a full run, page size 7',x);
+      s.eq('nightly mode on both',J([x.ra.mode,x.rb.mode]),J(['nightly','nightly']));
+      s.ok('nightly: the prior year docs were read in pages too',x.rb.counts.prior_docs_read>0&&x.b.state.maxPage<=7);
+      const x1=await both(docs2,{pg:{pageSize:1}});
+      same('nightly, page size 1',x1);
+    }
+    // quota error on page 3 of the line items: nothing is written, the failure is recorded, coverage_from survives
+    {
+      const base=makeDb(clone(docsBig));
+      await R.runRollup({db:base.db,nowMs:NOWB,...fast,pageSize:9});
+      const prevMeta=clone(base.state.docs['shopify_rollup_meta/status']);
+      const docs3=clone(base.state.docs);
+      for(let i=0;i<40;i++)docs3['shopify_line_items/qq'+i]=L(genDay(30+(i%25)),SKUS[i%SKUS.length],1,900);
+      const f=makeDb(clone(docs3));
+      f.state.failOn=(col,n)=>col==='shopify_line_items'&&n===3;
+      const rf=await R.runRollup({db:f.db,nowMs:NOWB,...fast,pageSize:10});
+      s.eq('a quota error on page 3 is recorded as failed',rf.state,'failed');
+      s.ok('with the quota text',/Quota exceeded/.test(rf.error||''));
+      s.eq('coverage_from is preserved',rf.coverage_from,prevMeta.coverage_from);
+      s.eq('no year doc and no summary written',J(f.state.writes.filter(w=>/article_(daily|summary)/.test(w))),'[]');
+      s.eq('the year docs and summary are byte-identical to before',J(T(f.state.docs)),J(T(docs3)));
+      s.eq('only the status doc was written',J([...new Set(f.state.writes)]),J(['shopify_rollup_meta/status']));
+      s.eq('status doc state failed',f.state.docs['shopify_rollup_meta/status'].state,'failed');
+      s.eq('it stopped after page 3 (no more line-item queries)',f.state.perCol.shopify_line_items,3);
+      // same, but the quota error comes on the prior-year-docs read (the last read)
+      const g=makeDb(clone(docs3));g.state.failOn=(col,n)=>col==='shopify_article_daily'&&n===2;
+      const rg=await R.runRollup({db:g.db,nowMs:NOWB,...fast,pageSize:2});
+      s.eq('a quota error while reading the prior year docs also writes nothing',J([rg.state,g.state.writes.filter(w=>/article_(daily|summary)/.test(w)).length]),J(['failed',0]));
+    }
+    // budget: hitting it fails loudly, never a truncated total
+    {
+      const b=makeDb(clone(docsBig));
+      const rb=await R.runRollup({db:b.db,nowMs:NOWB,...fast,pageSize:10,readBudget:50});
+      s.eq('a read budget overrun fails the run',rb.state,'failed');
+      s.ok('and says so',/read budget of 50 docs exceeded/.test(rb.error||''));
+      s.eq('nothing but the status doc written',J([...new Set(b.state.writes)]),J(['shopify_rollup_meta/status']));
+      const ok=makeDb(clone(docsBig));
+      const rok=await R.runRollup({db:ok.db,nowMs:NOWB,...fast,pageSize:10,readBudget:nDocs});
+      s.eq('a budget exactly equal to the docs read passes',rok.state,'done');
+    }
+    // pauses: one between pages, none after the last
+    {
+      const waits=[];const p=makeDb(clone(docsBig));
+      await R.runRollup({db:p.db,nowMs:NOWB,pageSize:50,pauseMs:123,sleep:async(m)=>{waits.push(m);}});
+      s.ok('a pause between pages, using the injected sleep',waits.length>0&&waits.every(m=>m===123));
+      s.eq('one pause per full page (137 line items and 60 snapshots at 50 a page = 2 + 1; 9 products = 0)',waits.length,3);
+    }
   }
   s.section('schedule and rules');
   {

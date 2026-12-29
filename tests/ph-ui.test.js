@@ -377,7 +377,7 @@ function SRC_NOCOMMENT(s){return s.replace(/\/\*[\s\S]*?\*\//g,'').replace(/(^|[
 /* ── wiring in the other files ── */
 async function wiring(s){
   const LS={getItem:()=>null,setItem(){},removeItem(){}};
-  const NAV_FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/ph-core.js','js/ph-data.js','js/ph-i18n.js'];
+  const NAV_FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/ph-core.js','js/ph-data.js','js/ph-i18n.js'];
   const load2=u=>{
     const a=harness.loadApp({files:NAV_FILES,currentPage:'dashboard',globals:{localStorage:LS}});
     a.run('session='+J(Object.assign({},u)));
@@ -395,7 +395,7 @@ async function wiring(s){
       try{b.ctx.window.openMoreSheet();more[d.u]=!!(items&&items.some(i=>i.pageId==='prod-ops'));}catch(e){more[d.u]='threw '+e.message;}
     }
   }
-  s.eq('the sidebar entry shows for exactly afnan, ammar, mustafa and uzaib (Faizan\'s "QC Ops" entry went with the Afloat POs tab, 26 Dec 2026)',J(Object.keys(see).filter(k=>see[k]===true).sort()),J(['afnan','ammar','mustafa','uzaib']));
+  s.eq('the sidebar entry shows for exactly afnan, ammar, mustafa and uzaib, plus claude the QA login that looks at everything (Faizan\'s "QC Ops" entry went with the Afloat POs tab, 26 Dec 2026)',J(Object.keys(see).filter(k=>see[k]===true).sort()),J(['afnan','ammar','claude','mustafa','uzaib']));   // claude = the QA login, which LOOKS at every page (qaCanLook, 28 Dec 2026)
   s.ok('buildNav() ran for every account without throwing',Object.keys(see).every(k=>typeof see[k]==='boolean'));
   s.eq('the owner/manager More sheet has it for afnan, ammar, mustafa and NOT arfat',J([more.afnan,more.ammar,more.mustafa,more.arfat]),J([true,true,true,false]));
   {
@@ -405,7 +405,7 @@ async function wiring(s){
   }
   {
     // fail closed: a data layer that did not parse hides every route
-    const b=harness.loadApp({files:['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js'],currentPage:'dashboard',globals:{localStorage:LS}});
+    const b=harness.loadApp({files:['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js'],currentPage:'dashboard',globals:{localStorage:LS}});
     b.run('session='+J(USERS.afnan));b.run('buildNav()');
     s.ok('without js/ph-data.js loaded, no route to Production Ops appears (typeof guard fails closed)',!/prod-ops/.test(b.el('sidebar').innerHTML||'')&&/Inventory Intel|Dashboard/.test(b.el('sidebar').innerHTML||''));
   }

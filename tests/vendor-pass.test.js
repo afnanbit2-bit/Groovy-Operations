@@ -299,7 +299,7 @@ module.exports=async function(){
 
   s.section('the vendor\'s own pages');
   {
-    const a=loadApp({files:['js/store.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/store-accounts.js'],session:{uid:'u',u:'afnan',name:'Afnan',role:'owner'},currentPage:'acct-vendor',globals:{allReturns:[],allPasses:[],_posLoadFailed:[],_gpEsc:x=>String(x)}});
+    const a=loadApp({files:['js/store-stock-core.js','js/store.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/store-accounts.js'],session:{uid:'u',u:'afnan',name:'Afnan',role:'owner'},currentPage:'acct-vendor',globals:{allReturns:[],allPasses:[],_posLoadFailed:[],_gpEsc:x=>String(x)}});
     a.ctx.allPasses.push(gp('GP-301','PO-120','Embroidery',{dest:'Nisa Embroidery',ts:2,date:'2026-12-14'}),gp('GP-290','PO-110','Embroidery',{dest:'NISA',ts:1,date:'2026-12-01',expectReturn:false}),gp('GP-300','PO-120','Printing',{dest:'Asghar Printing',ts:3}));
     a.ctx.allReturns.push({id:'RET-1',gpNum:'GP-301',returnedQty:40,qty:40,unit:'pcs',items:[{size:'S',qty:40}],ts:3});
     a.run("_gpp.parties=[{key:'nisa_embroidery',name:'Nisa Embroidery',aliases:['nisa']}]");
@@ -311,7 +311,7 @@ module.exports=async function(){
     s.ok('passes that did not load are said, never shown as none',!a.run("_acctVendorPasses({_id:'v1',name:'Nisa Embroidery'})").includes('No gate passes')&&a.run("_acctVendorPasses({_id:'v1',name:'Nisa Embroidery'})").includes('Could not read returns'));
     // the store login: loadData() never runs for it, so nobody else reads the passes
     const f=require('./gp-fs').makeFs();f.put('gatepasses/GP-301',a.ctx.allPasses[0]);
-    const b=loadApp({files:['js/store.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/gp-load.js','js/gp-nav.js','js/store-accounts.js'],session:{uid:'u',u:'raees',name:'Raees',role:'store'},currentPage:'acct-vendor',globals:Object.assign({},f.api,{allReturns:[],allPasses:[],allGPEditRequests:[],_posLoadFailed:null,_posLoadAt:null,_gpEsc:x=>String(x)})});
+    const b=loadApp({files:['js/store-stock-core.js','js/store.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/gp-load.js','js/gp-nav.js','js/store-accounts.js'],session:{uid:'u',u:'raees',name:'Raees',role:'store'},currentPage:'acct-vendor',globals:Object.assign({},f.api,{allReturns:[],allPasses:[],allGPEditRequests:[],_posLoadFailed:null,_posLoadAt:null,_gpEsc:x=>String(x)})});
     b.run("globalThis.__n=0;_acctRerender=function(){__n++;};_acctVendorId='v1'");
     const see=()=>b.run("_acctVendorPasses({_id:'v1',name:'Nisa Embroidery'})");
     s.ok('Raees: loading at first',see().includes('Loading gate passes'));

@@ -8,7 +8,7 @@ const q = (id: string) => document.querySelector(`[data-testid=${id}]`) as HTMLE
 
 async function open(availability: (u: string, id: string) => Promise<boolean>) {
   vi.useFakeTimers()
-  const w = mount(ApproveDialog, { attachTo: document.body, props: { name: 'Sara Khan', requestId: 'SR-1', suggested: 'Worker', availability } })
+  const w = mount(ApproveDialog, { attachTo: document.body, props: { name: 'Sara Khan', requestId: 'SR-1', suggested: 'worker', availability } })
   const inp = document.getElementById('se-un') as HTMLInputElement
   inp.value = 'sara.khan'
   inp.dispatchEvent(new Event('input'))
@@ -41,6 +41,18 @@ describe('ApproveDialog availability', () => {
   it('keeps Approve disabled while the check is in flight', async () => {
     const w = await open(() => new Promise<boolean>(() => {}))
     expect((q('approve-confirm') as HTMLButtonElement).disabled).toBe(true)
+    w.unmount()
+  })
+})
+
+describe('ApproveDialog roles', () => {
+  it('offers only the roles the server accepts, plain names, Worker default, sends the lowercase value', async () => {
+    const w = await open(() => Promise.resolve(true))
+    const sel = document.getElementById('se-arole') as HTMLSelectElement
+    expect([...sel.options].map((o) => [o.value, o.textContent])).toEqual([['worker', 'Worker'], ['viewer', 'Viewer'], ['store', 'Store'], ['packing', 'Packing'], ['fulfillment', 'Fulfilment']])
+    expect(sel.value).toBe('worker')
+    ;(q('approve-confirm') as HTMLButtonElement).click()
+    expect(w.emitted('approve')![0][0]).toEqual({ role: 'worker', username: 'sara.khan' })
     w.unmount()
   })
 })

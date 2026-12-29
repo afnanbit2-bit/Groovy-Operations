@@ -3,7 +3,7 @@
 'use strict';
 const harness=require('./harness');
 const {suite}=harness;
-const FILES=['js/store.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/vendor-pass.js','js/store-accounts.js'];
+const FILES=['js/store-stock-core.js','js/store.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/vendor-pass.js','js/store-accounts.js'];
 const J=JSON.stringify,pad=n=>String(n).padStart(2,'0'),D=new Date(),DAY=D.getFullYear()+'-'+pad(D.getMonth()+1)+'-'+pad(D.getDate()),MONTH=DAY.slice(0,7);
 const WHO={afnan:'owner',ammar:'owner',mustafa:'manager',arfat:'manager',raees:'store',other:'owner'};
 const V=(id,name,o)=>Object.assign({_id:id,name,kind:'goods',terms:{mode:'credit',creditDays:30},contact:{person:'Mr '+id,phone:'0300-'+id},supplies:['s-'+id],notes:'rate 77 '+id,active:true,openingBalance:9999},o||{});

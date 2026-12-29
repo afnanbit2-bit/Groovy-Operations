@@ -24,7 +24,7 @@ const J=v=>JSON.stringify(v);
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 const LS={getItem:()=>null,setItem(){},removeItem(){}};
 
-const FILES=['js/store.js','js/store-accounts.js','js/fulfillment.js','js/warehouse-sales.js'];
+const FILES=['js/store-stock-core.js','js/store.js','js/store-accounts.js','js/fulfillment.js','js/warehouse-sales.js'];
 const UMAIR={uid:'u-umair',u:'umair',name:'Umair',role:'fulfillment',email:'umair@groovy.op'};
 const AFNAN={uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'};
 const AMMAR={uid:'u-ammar',u:'ammar',name:'Ammar',role:'owner',email:'ammar@groovy.op'};
@@ -540,7 +540,7 @@ module.exports=async function(){
   }
   s.section('Umair’s nav: an Accounts item on the sidebar and a fourth phone button (plus Gate Pass, 12 Dec 2026)');
   {
-    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/fulfillment.js','js/warehouse-sales.js'];
+    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/fulfillment.js','js/warehouse-sales.js'];
     const nav=sess=>{
       const a=harness.loadApp({files:NAV,currentPage:'fulfillment',globals:{localStorage:LS}});
       a.run('session='+J(sess));a.run('buildNav()');
