@@ -49,6 +49,8 @@ function powFit(it,F,cap){
   const known=z.some(x=>x.make>0),f=known?Object.assign(powLay(want,{cap}),{want,from:'plan'}):powSplit(it.make,on,F&&F.last,cap);
   return f&&Object.assign(f,{est:known?est:[],raw:Math.round(known?_powAll(want):it.make)});
 }
+/* The same, as every list of suggestions shows it: New PO and Inventory Intel (js/stock-plan.js). A first PO stops at PON_CAP. null: not made here, ignored, or nothing to make. */
+const powFitOf=(it,F)=>it.made&&!it.ignored?powFit(it,F,F&&F.first?PON_CAP:0):null;
 /* When whole layers are more than 10% away from what is wanted, added up over the sizes: the sizes that are furthest off, in numbers. A PO that stops at its most pieces is compared with its share of them. */
 function powFitOff(f){
   if(!f.want)return'';
@@ -418,21 +420,20 @@ function ponSell(R,code,F,cap){   // F: ponFacts, or null; cap: the most pieces 
   v.dl=[['Selling',it.pace==null?'Not known':(Math.round(it.pace*10)/10).toFixed(1)+' a day'],['Stock',pc(it.stock)],['Already on order',it.p.pos===null?'Not known':it.onOrder>0?pc(it.onOrder):'None'],['Open drafts',!open?'Not known':dr.length?pc(dr.reduce((t,p)=>t+_ponNum(p.qty),0))+', not counted':'None'],['Making time',day(mk.days)+(mk.sure?'':', not sure')],
     ['Suggested',it.ignored?'Ignored in Inventory Intel':!it.made?'Not made here':fit?pc(fit.total):'None']];
   v.rows=z.map(x=>[x.z,x.q==null?'?':String(x.q),x.q!=null&&x.q<=0?'Out':x.lasts!=null?String(Math.round(x.lasts)):x.pace===0?'No sale':'?']);
-  if(fit)v.use={qty:fit.total,date:P.today,fit,small:!it.isPO&&!it.estCounts};
+  if(fit)v.use={qty:fit.total,date:P.today,fit,small:!it.isPO};
   return v;
 }
 
 /* ── the suggestions: the plan's "Make next", late ones first, small top-ups last ── */
 const POW_LEVELS=['late','soon','ok','next'],POW_TRAIN=12,POW_PRIO={late:'high'};   // Urgent is for overselling and samples
-const powSmall=r=>r.list==='small'&&!r.it.estCounts;                                         // a top-up under STK.minPO pieces: its own group, never late or soon
+const powSmall=r=>r.list==='small';                                         // a top-up under STK.minPO pieces: its own group, never late or soon
 const _POW_LISTS=['now','small','next'];                                    // the lists of "Make next" that can become a PO here. Bought-in products (order) and quantities that were never counted (empty) cannot. The plan has already left out what is ignored, retired, not made here, or has nothing to make
 /* P: the plan (stkPlanNow). fact(code) = {code, name, colour, img, open, oldies} of the library, or null; skip(code): true = never a PO (cap, retired, jeans).
    rows = to make, in order, with a rank; drafts = a draft was made already; none = nothing is counted. Quantities are the plan's own. The order inside a level is the plan's. */
-const _powFitOf=(it,F)=>powFit(it,F,F&&F.first?PON_CAP:0);
 function powSuggest(P,fact,skip){
   const rows=[],drafts=[],none=[],draftOf=F=>F?F.open.filter(p=>_powFlow(p)==='draft'):[];
   _POW_LISTS.forEach(list=>P.make[list].forEach(it=>{
-    const F=fact(it.code),d=draftOf(F),r={code:it.code,list,it,F,late:powLate(it),fit:_powFitOf(it,F)};
+    const F=fact(it.code),d=draftOf(F),r={code:it.code,list,it,F,late:powLate(it),fit:powFitOf(it,F)};
     if(d.length)drafts.push(Object.assign(r,{d}));else rows.push(r);
   }));
   const at=r=>powSmall(r)?POW_LEVELS.length:POW_LEVELS.indexOf(r.late.level),sort=l=>l.map((r,i)=>[r,i]).sort((a,b)=>at(a[0])-at(b[0])||a[1]-b[1]).map(x=>x[0]);
@@ -453,7 +454,7 @@ function powRowOf(G,P,F){
   const code=F.code,r=G&&[...G.rows,...G.drafts,...G.none].find(x=>(x.F?x.F.code:x.code)===code);if(r)return r;
   const d=F.open.filter(p=>_powFlow(p)==='draft'),x=d.length?{d}:{};if(!P)return Object.assign({code,F,m:{why:''}},x);
   const k=P.by.has(code)?code:code.replace(/-[TB]$/,''),it=P.by.get(k),m=P.missing.find(y=>y.code===k);
-  return Object.assign(it&&it.make!=null?{code,F,it,late:powLate(it),fit:it.made&&!it.ignored?_powFitOf(it,F):null}:{code,F,m:{why:it&&it.why0||m&&m.why||'It is not in the stock list from Shopify'}},x);
+  return Object.assign(it&&it.make!=null?{code,F,it,late:powLate(it),fit:powFitOf(it,F)}:{code,F,m:{why:it&&it.why0||m&&m.why||'It is not in the stock list from Shopify'}},x);
 }
 function powPrefill(r,day){   // what the form opens with: the pieces only when they are suggested now
   const code=r.F?r.F.code:r.code;
@@ -463,6 +464,6 @@ function powPrefill(r,day){   // what the form opens with: the pieces only when 
 const powPoSig=l=>(l||[]).map(p=>[p.fbKey||p.id,p.code,p.name,p.flow,p.poStatus,p.currentStage,p.qty,p.cutAt?1:0,p.entryStartedAt?1:0,p.releasedAt?1:0,p.sheetVersion,p.poType].join()).join(';');
 const powOld=(at,now)=>at!=null&&now-at>864e5;                              // stock numbers of more than 24 hours
 
-if(typeof module!=='undefined'&&module.exports)module.exports={PON_SZ,PON_WORK,PON_JOBS,ponWorkOf,ponJobs,PON_TEST,PON_CAP,PON_PRIO,PON_REASON,PON_NEXT,PON_NOTE,PON_NOTE_LINES,PON_BIG,POW_LAYER,powLay,powLayers,powRatioText,powSplit,powFit,powFitOff,powFitSay,ponBlank,ponLocked,ponSet,ponSizesOf,ponCount,ponLay,ponRefit,ponLoose,ponTotal,ponSaid,ponBig,
+if(typeof module!=='undefined'&&module.exports)module.exports={PON_SZ,PON_WORK,PON_JOBS,ponWorkOf,ponJobs,PON_TEST,PON_CAP,PON_PRIO,PON_REASON,PON_NEXT,PON_NOTE,PON_NOTE_LINES,PON_BIG,POW_LAYER,powLay,powLayers,powRatioText,powSplit,powFit,powFitOf,powFitOff,powFitSay,ponBlank,ponLocked,ponSet,ponSizesOf,ponCount,ponLay,ponRefit,ponLoose,ponTotal,ponSaid,ponBig,
   ponFacts,PON_ASKS,ponWith,ponLib,ponFrom,ponBase,ponSync,ponDyed,ponMades,ponFrozen,ponTold,ponPick,ponCapped,ponCheck,ponNoteLen,ponRest,ponWarn,
   ponFields,ponEmb,ponSame,ponOwns,ponDraft,PON_STARTED,PON_OTHER,ponFromPO,ponOwnItem,ponKept,ponSlim,ponPrinted,ponClash,ponMoved,ponUnseen,powSample,powSmall,ponChanges,ponRecipe,ponSell,POW_SOON,POW_LEVELS,POW_TRAIN,powLate,powSuggest,powShow,powNoWhy,powWhy,powRowOf,powPrefill,powPoSig,powOld};

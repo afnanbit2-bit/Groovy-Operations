@@ -1579,3 +1579,13 @@
 - js/po-work-core.js (`ponTotal`, `_ponShare`, `ponNoSize`, `ponAdd`, `ponAsks`, `ponSayLib`), js/po-new.js (`_ponChgHtml`, `_ponNoSizeSay`, `_ponInput`), css/workbench.css, tests/po-new.test.js, tests/e2e/po-new.e2e.js (part `rest`: low screen).
 
 - Checked: full run 40,638 pass; layout 2,052; axe nothing past baseline; New PO walks and test copy walk (238) pass. Not on live data, a real phone or paper.
+
+## Make next shows whole layers (28 Dec 2026, branch local/lay, sw v582)
+### Decisions
+- Every quantity to make in Inventory Intel is New PO's fitted one: `powFitOf` (js/po-work-core.js) through `stkpPcs` / `stkpSum` (js/stock-plan.js). `make` in js/stock-calc.js stays the raw count.
+- The 30-piece minimum is compared with count + estimate, before layers, in both screens (`isPO`); `estCounts` and the chip "Would join This season" are gone.
+- Careful count is laid too. Bought-in products stay raw. Ignored, retired and not made here show no pieces to make.
+### Files touched
+- js/stock-calc.js, js/stock-plan.js, js/stock-money.js, js/shopify.js, js/po-work-core.js, js/po-suggest.js, js/po-new.js; tests po-suggest, stock-calc, stock-plan-screens, stock-money, shopify-one-count, shopify-sizes; docs inventory-intel.md, po-flow.md.
+### Gotchas
+- js/stock-plan.js now needs po-flow, po-work-core and po-suggest at run time: a test that draws Inventory Intel with a plan loads them.
