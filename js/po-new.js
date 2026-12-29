@@ -708,7 +708,7 @@ function _ponSug(){
   const S=_ponS,F=_ponF(),v=F&&_ponSellNow(F.code,F),dr=F&&F.open.find(p=>_ponWord(p)==='a draft'),use=!dr&&v&&v.use,mute=t=>`<span class="wb-mute">${t}</span>`,cap=ponCapped(S,F);
   _ponPut('sug',S.type==='sample'?mute('Samples have no suggested quantity'):!F?mute('Pick a product for a suggestion'):dr?`<span><b>${_ponEsc(dr.id)}</b>, a draft of ${_ponEsc(dr.createdBy||'someone')}, has ${_ponNum(dr.qty)} pieces already.</span><button type="button" class="wb-press" id="pon-dr" data-po="${_ponEsc(dr.fbKey||dr.id)}">See it</button>`
     :cap?(use?`<button type="button" class="wb-press" data-do="use">Use these ${use.qty}</button>`:'')+'<span>Test run</span>'+PON_TEST.map(n=>`<button type="button" class="wb-press" data-n="${n}">${n}</button>`).join('')+mute(`${PON_CAP} at most ${S.reason==='new_drop'?'on a new drop':F.first?'on a first PO':'until the PO list is here'}`)
-    :use?`<button type="button" class="wb-press" data-do="use">Use these ${use.qty}</button>${mute(_ponEsc(powFitSay(use.fit).join('. '))+`.${use.small?` Fewer than ${STK.minPO}: small for a PO.`:''}`)}`:mute(v&&v.dl?v.make>0?'No suggestion for this product':'Enough for now, nothing to add':_ponSellR.wait?'The suggestion is loading':'No suggestion'));
+    :use?`<button type="button" class="wb-press" data-do="use">Use these ${use.qty}</button>${mute(_ponEsc(powFitSay(use.fit).join('. '))+`.${use.small?` Fewer than ${STK.minPO} counted: small for a PO.`:''}`)}`:mute(v&&v.dl?v.make>0?'No suggestion for this product':'Enough for now, nothing to add':_ponSellR.wait?'The suggestion is loading':'No suggestion'));
 }
 
 /* ── movement, dialogs ── */

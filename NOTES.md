@@ -1634,6 +1634,15 @@
 
 - Checked: full run 40,638 pass; layout 2,052; axe nothing past baseline; New PO walks and test copy walk (238) pass. Not on live data, a real phone or paper.
 
+## Make next shows whole layers (28 Dec 2026, branch local/lay, sw v582)
+### Decisions
+- Every quantity to make in Inventory Intel is New PO's fitted one: `powFitOf` (js/po-work-core.js) through `stkpPcs` / `stkpSum` (js/stock-plan.js). `make` in js/stock-calc.js stays the raw count.
+- The 30-piece minimum is compared with count + estimate, before layers, in both screens (`isPO`); `estCounts` and the chip "Would join This season" are gone.
+- Careful count is laid too. Bought-in products stay raw. Ignored, retired and not made here show no pieces to make.
+### Files touched
+- js/stock-calc.js, js/stock-plan.js, js/stock-money.js, js/shopify.js, js/po-work-core.js, js/po-suggest.js, js/po-new.js; tests po-suggest, stock-calc, stock-plan-screens, stock-money, shopify-one-count, shopify-sizes; docs inventory-intel.md, po-flow.md.
+### Gotchas
+- js/stock-plan.js now needs po-flow, po-work-core and po-suggest at run time: a test that draws Inventory Intel with a plan loads them.
 ---
 
 # Joined round: vendor passes, one-page final PO, QC and vendor losses (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v554)
@@ -1747,7 +1756,7 @@
 - Emulator on the live text: qc 185, qc-m3 64, gatepass 191, poflow 158 and 1 known failure (it looks for three key lists by their old shape).
 - Walk of the test copy: passes; run it alone (with other tests beside it three steps timed out once), and from a folder outside /mnt/project-files.
 
-# Release of Cutting: main bdbb74a7 merged in (branch claude/project-thread-tx6ecx, 29 Dec 2026, sw v583)
+# Release of Cutting: main 743394aa merged in (branch claude/project-thread-tx6ecx, 29 Dec 2026, sw v584)
 ### Goal
 - Afnan's yes of 29 Dec ("make it live"). The merge to main is done by the main session.
 ### Decisions
@@ -1756,13 +1765,13 @@
 - js/qc-dept.js bundle table: main's phone layout (`data-l`, `qcd-btbl`) with our "by size".
 - js/store-accounts.js: main's `ssStockUnposted` with our `may`.
 - The test login looks at the new screens too: `vgpSeesMake` (js/vendor-pass.js) opens the button and the form, `vgpCanMake` still refuses the pass; `_acctSeesOutside` opens the bills. Cut entry opens read-only for it.
-- Cache v583: v582 is used on an open branch of Ammar's side.
+- Cache v584: main took v582 meanwhile (743394aa, Make next in whole layers, merged in too; its Production Ops snapshot stays out with the Overview card).
 ### Gotchas
 - `phmkTextOf` (js/ph-mod-marks.js) is back: only the new look uses it. `_phmQcLack` lives inside `_phkQcOf` now.
 - ui-kit/src/screens/ProdOps.tsx still has the Overview and Calendar views, and dev/emulator/prodops-screen.js still walks them (Ammar's files, not changed): that script fails on this version until it is cut down.
 - Tests that load js/store.js or js/store-accounts.js need js/store-stock-core.js before them.
 ### Done
-- 349 suites, over 49,600 checks, all green. Layout: registry 72, production ops 190, entry 46, cutting 44, QC 114, gate pass 138, store accounts 44, PO flow 12, print 24, fabric and warehouse too.
+- 349 suites, 49,658 checks, all green (on v584). Inventory layout 340. Layout: registry 72, production ops 190, entry 46, cutting 44, QC 114, gate pass 138, store accounts 44, PO flow 12, print 24, fabric and warehouse too.
 - Rules emulator on the live text (md5 fe2e393a...): qc 203, qc-m3 64, gatepass 191, ph 206, store-stock 15, store-hardening 141, writesafety 52; poflow 158 with the one known failure (long key names). The qa suite has one failure that compares two old rule files, not ours. Mustafa's outside bills wait for the patch request (49 checks pass with it).
 - Walk of the joined copy passed in both modes (one run stopped at a user change and passed when repeated). The kit was built and Monitor, Reports, Data health opened with the new look on.
 ### Next
