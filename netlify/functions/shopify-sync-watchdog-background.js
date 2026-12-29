@@ -20,13 +20,16 @@
 // ── Defaults (all tunable here) ─────────────────────────────────
 const HOUR = 3600000;
 const MIN = 60000;
+// Each source loads its module with a LITERAL require inside load(): the Netlify bundler (esbuild) only ships
+// modules it can see in the source, so a variable path made it miss them ("Cannot find module" at run time).
+// load() is lazy, so a broken module cannot stop the watchdog at load time.
 const SOURCES = {
-  catalog_sync: { label: "Shopify catalog sync", intervalMs: 24 * HOUR, module: "./shopify-catalog-sync.js" },
-  inventory_sync: { label: "Shopify stock snapshot", intervalMs: 12 * HOUR, module: "./shopify-inventory-snapshot.js" },
+  catalog_sync: { label: "Shopify catalog sync", intervalMs: 24 * HOUR, load: () => require("./shopify-catalog-sync.js") },
+  inventory_sync: { label: "Shopify stock snapshot", intervalMs: 12 * HOUR, load: () => require("./shopify-inventory-snapshot.js") },
   // The article rollup keeps its status elsewhere, in its own vocabulary
   // (state/error/started_at); toSyncMeta maps it to the last_* fields below.
   // Its handler runs nightly (cheap) mode unless the doc has no coverage_from.
-  article_rollup: { label: "Article sales rollup", intervalMs: 24 * HOUR, module: "./shopify-article-rollup-background.js",
+  article_rollup: { label: "Article sales rollup", intervalMs: 24 * HOUR, load: () => require("./shopify-article-rollup-background.js"),
     path: ["shopify_rollup_meta", "status"], toSyncMeta: rollupToSyncMeta },
 };
 const STALE_FACTOR = 1.5;                    // retry when last success is older than 1.5 x interval
@@ -260,7 +263,7 @@ const handler = async function () {
     if (!admin.apps.length) admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
     const handlers = {};
     for (const k of Object.keys(SOURCES)) {
-      handlers[k] = (ev) => require(SOURCES[k].module).handler(ev);
+      handlers[k] = (ev) => SOURCES[k].load().handler(ev);
     }
     const out = await run(admin.firestore(), handlers, Date.now());
     return { statusCode: 200, body: JSON.stringify(out) };
