@@ -49,6 +49,8 @@ const PBUY_CREDIT_FIELDS=['creditOpen','creditSlipId','creditAppliedAt'];
 function _pbuySess(){return (typeof session!=='undefined'&&session)?session:null;}
 function _pbuyU(){const s=_pbuySess();return s&&typeof s.u==='string'?s.u:'';}
 function pbuyCanSee(){return _PBUY_USERS.indexOf(_pbuyU())>=0;}
+/** View only (28 Dec 2026): the QA harness LOOKS at Purchases (qaCanLook, js/shared.js); recording and voiding still ask pbuyCanSee() and are refused. */
+function pbuyCanLook(){return pbuyCanSee()||(typeof qaCanLook==='function'&&qaCanLook());}
 function pbuyCanVoid(){return _PBUY_VOID_USERS.indexOf(_pbuyU())>=0;}
 function pbuyCanErp(){return _PBUY_ERP_USERS.indexOf(_pbuyU())>=0;}
 function _pbuyIsOwner(){return _PBUY_VOID_USERS.indexOf(_pbuyU())>=0;}
@@ -849,7 +851,7 @@ function _pbuyInnerHTML(){
     +(t==='recent'?_pbuyRecentHTML():t==='erp'?_pbuyErpHTML():_pbuyRecordHTML())+'</div>';
 }
 function pbuySectionHTML(){
-  if(!pbuyCanSee())return '<div class="empty">Employee Purchases is for the warehouse manager, Mustafa and the owners.</div>';
+  if(!pbuyCanLook())return '<div class="empty">Employee Purchases is for the warehouse manager, Mustafa and the owners.</div>';
   _pbuyRegisterExt();
   _pbuyEnsure();
   return _pbuyInnerHTML();
@@ -858,7 +860,7 @@ function pbuySectionHTML(){
 // ── handlers ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 let _pbuySearchTimer=null;
 window.pbuyTab=function(t){
-  if(!pbuyCanSee())return;
+  if(!pbuyCanLook())return;
   _pbuy.tab=(t==='recent'||t==='erp')?t:'record';_pbuy.msg=null;_pbuy.voidId='';
   _pbuyEnsure();
   const b=document.getElementById('fulfill-body');if(b)b.innerHTML=_pbuyInnerHTML();

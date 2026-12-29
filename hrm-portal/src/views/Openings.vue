@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Hiring requests (approved mock hrm/hiring-request-mock, frames 1 to 5). The list shows each request with the places it is posted and the responses logged there; a row opens the detail
-// (?id= in the address, so Back and reload both work); New hiring request opens the compact form (owners only). The route (/openings) and the nav id stay `openings`.
+// (?id= in the address, so Back and reload both work); New hiring request opens the compact form (owners and managers). The route (/openings) and the nav id stay `openings`.
 // Recruitment is for owners and managers: a worker never gets here (nav, router) and this screen refuses them too. Writes need VITE_RECRUITMENT_WRITE and the live rules.
+// Owners and managers both file requests; a new request is Pending until both owners say yes (the list shows 'Pending' and '1 of 2', or 'Declined', and 'Locked' under Posted on).
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import HiringDetail from '@/components/HiringDetail.vue'
@@ -12,7 +13,6 @@ import PageActions from '@/components/PageActions.vue'
 import { useRecruitmentStore } from '@/stores/recruitment'
 import { useJobDraftStore } from '@/stores/jobDraft'
 import * as R from '@/logic/recruitment'
-import { fmtDate } from '@/logic/format'
 import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const rs = useRecruitmentStore()
@@ -21,7 +21,7 @@ const q = ref('')
 const posting = ref(false)
 const editId = ref('')
 const initial = ref<R.JobForm>(R.newForm())
-const canPost = computed(() => rs.isOwner && rs.writeOn)
+const canPost = computed(() => rs.isStaff && rs.writeOn)
 
 // Back from the Departments page (?dept=<new name> after creating, ?resume=1 without): the half-filled form comes back once. A draft with no such query is stale and dropped.
 const route = useRoute()
@@ -31,7 +31,7 @@ const drafts = useJobDraftStore()
   const back = typeof route.query.dept === 'string' || route.query.resume === '1'
   const dr = back ? drafts.take() : null
   if (!back) drafts.clear()
-  if (dr && rs.isOwner && rs.writeOn) {
+  if (dr && rs.isStaff && rs.writeOn) {
     initial.value = { ...R.newForm(), ...dr.form }
     if (typeof route.query.dept === 'string' && route.query.dept) initial.value.dept = route.query.dept
     editId.value = dr.editId
@@ -47,12 +47,7 @@ const list = computed(() => {
   return rs.openings.filter((o) => (!status.value || o.status === status.value) && (!t || (o.title + ' ' + o.dept).toLowerCase().includes(t)))
 })
 const candidates = (id: string | undefined) => rs.cands.filter((c) => c.opening === id).length
-const updated = (o: R.OpeningDoc) => {
-  const d = new Date(o.updatedAt + 5 * 3600000)
-  const iso = d.toISOString()
-  const h = d.getUTCHours()
-  return `${fmtDate(iso.slice(0, 10))}, ${h % 12 || 12}:${iso.slice(14, 16)} ${h >= 12 ? 'pm' : 'am'}`
-}
+const updated = (o: R.OpeningDoc) => R.stampText(o.updatedAt)
 const show = (id: string) => void router.push({ path: route.path, query: { id } })
 const toList = () => void router.push({ path: route.path, query: {} })
 
@@ -63,6 +58,12 @@ function start() {
 }
 function edit(o: R.OpeningDoc) {
   editId.value = o._id!
+  initial.value = R.formFromOpening(o)
+  posting.value = true
+}
+/** After a decline: the New form again, filled from the declined request (a new request, not an edit). */
+function refile(o: R.OpeningDoc) {
+  editId.value = ''
   initial.value = R.formFromOpening(o)
   posting.value = true
 }
@@ -79,7 +80,7 @@ function saved(id: string) {
   <div v-else-if="rs.status === 'idle' || rs.status === 'loading'" class="pgw" data-testid="openings"><LoaderLogo label="Loading hiring requests" /></div>
   <div v-else-if="rs.status === 'denied'" class="pgw" data-testid="openings"><NeedsRules title="Recruitment is not switched on on the server yet" text="The server refused the read: the recruitment collections (job_openings, job_applicants, interviews, onboarding_tasks) have no published rules yet, or this login is not allowed. Nothing was loaded or saved." flag="VITE_RECRUITMENT_WRITE" /></div>
   <div v-else-if="rs.status === 'error'" class="pgw" data-testid="openings"><div class="bn red" role="alert"><span>Could not load the hiring requests. Check your connection and try again.</span></div></div>
-  <HiringDetail v-else-if="openId" :id="openId" @back="toList" @edit="edit" />
+  <HiringDetail v-else-if="openId" :id="openId" @back="toList" @edit="edit" @refile="refile" />
   <div v-else class="pgw" data-testid="openings">
     <PageActions><button v-if="canPost" class="btn pri" type="button" data-testid="new-opening" @click="start"><Icon name="plus" :size="14" />New hiring request</button></PageActions>
     <div class="note-box">A hiring request is internal. It records exactly who we are looking for. Nothing here is shown to candidates; the ad is posted on other sites and tracked on the request.</div>
@@ -95,9 +96,10 @@ function saved(id: string) {
         <div class="c-r"><b>{{ o.title }}</b></div>
         <div class="c-d"><span class="hr-lbl">Department</span>{{ o.dept || 'Not set' }}</div>
         <div class="c-o hr-num"><span class="hr-lbl">Openings</span>{{ o.vacancies }}</div>
-        <div class="c-s"><span class="pill" :class="R.OP_THEME[o.status]" data-testid="row-status">{{ o.status }}</span></div>
+        <div class="c-s"><span class="pill" :class="R.listPill(o).c" data-testid="row-status">{{ R.listPill(o).t }}</span><div v-if="R.apprPill(o)" style="margin-top: 4px"><span class="pill" :class="R.apprPill(o)!.c" data-testid="row-appr">{{ R.apprPill(o)!.t }}</span></div></div>
         <div class="c-p"><span class="hr-lbl">Posted on</span>
-          <div v-if="R.postedChips(o).length" class="hr-chips" data-testid="row-chips"><span v-for="(c, i) in R.postedChips(o)" :key="i" class="hr-chip" :title="R.channelLabel(c)">{{ c.channel }}<i>{{ c.responses }}</i></span></div>
+          <span v-if="!R.isApproved(o)" class="pill gray" data-testid="row-locked">Locked</span>
+          <div v-else-if="R.postedChips(o).length" class="hr-chips" data-testid="row-chips"><span v-for="(c, i) in R.postedChips(o)" :key="i" class="hr-chip" :title="R.channelLabel(c)">{{ c.channel }}<i>{{ c.responses }}</i></span></div>
           <span v-else class="pill amber" data-testid="row-notposted">Not posted yet</span></div>
         <div class="c-c hr-num"><span class="hr-lbl">Candidates</span><span data-testid="row-cands">{{ candidates(o._id) }}</span></div>
         <div class="c-u"><span class="hr-lbl">Updated</span>{{ updated(o) }}</div>

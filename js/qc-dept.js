@@ -673,15 +673,16 @@ function _qcdBundleCard(d){
   const t=qcdBundleTable(b.rows,d.lots);
   if(!t.rows.length){card.appendChild(_qcdEl('div','qcd-note','No bundles are on file for this PO. Receive by size.'));}
   else{
-    const tb=_qcdEl('table','qcd-tbl');
+    const tb=_qcdEl('table','qcd-tbl qcd-btbl');
     const hd=_qcdEl('tr');['Bundle','Size','Expected','Received','Status',''].forEach(function(h){hd.appendChild(_qcdEl('th','',h));});
     const th=_qcdEl('thead');th.appendChild(hd);tb.appendChild(th);
     const tbody=_qcdEl('tbody');
     t.rows.forEach(function(r){
       const tr=_qcdEl('tr');tr.setAttribute('data-bundle',r.id);
-      tr.appendChild(_qcdEl('td','qcd-bid','#'+r.id));tr.appendChild(_qcdEl('td','',r.size));
-      tr.appendChild(_qcdEl('td','',r.exp));tr.appendChild(_qcdEl('td','',r.recv));
-      const st=_qcdEl('td');const c=_qcdEl('span','qcd-chip qcd-t-'+r.status.tone);c.appendChild(_qcdEl('span','qcd-g',r.status.glyph));c.appendChild(document.createTextNode(' '+r.status.text));st.appendChild(c);tr.appendChild(st);
+      const cell=function(cls,txt,l){const c=_qcdEl('td',cls,txt);if(l)c.setAttribute('data-l',l);return c;};   // data-l: the phone layout prints it as a small label
+      tr.appendChild(cell('qcd-bid','#'+r.id));tr.appendChild(cell('qcd-bsz',r.size));
+      tr.appendChild(cell('qcd-bnum',r.exp,'Expected'));tr.appendChild(cell('qcd-bnum',r.recv,'Received'));
+      const st=_qcdEl('td','qcd-bst');const c=_qcdEl('span','qcd-chip qcd-t-'+r.status.tone);c.appendChild(_qcdEl('span','qcd-g',r.status.glyph));c.appendChild(document.createTextNode(' '+r.status.text));st.appendChild(c);tr.appendChild(st);
       const ac=_qcdEl('td','qcd-tdact');
       if(canRecv&&!closed){const rb=_qcdEl('button','qcd-btn qcd-sm','Receive');rb.type='button';rb.addEventListener('click',function(){qcdSheetOpen(r.id);});ac.appendChild(rb);}
       tr.appendChild(ac);tbody.appendChild(tr);

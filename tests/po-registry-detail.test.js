@@ -8,7 +8,7 @@ const path=require('path');
 const {loadApp,suite,ROOT}=require('./harness');
 const J=v=>JSON.stringify(v);
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
-const SRC={shared:read('js/shared.js'),pos:read('js/pos.js'),ph:read('js/ph-core.js'),core:read('js/por-core.js'),reg:read('js/po-registry.js')};
+const SRC={shared:read('js/shared.js'),pos:read('js/pos.js'),ph:read('js/ph-core.js'),core:read('js/por-core.js'),reg:read('js/po-registry.js'),flow:read('js/po-flow.js'),write:read('js/ph-write.js'),track:read('js/po-track.js'),scr:read('js/por-screens.js')};
 const ESC_SRC=read('js/gatepass.js').match(/function _gpEsc\(s\)\{[^\n]*\}/)[0];
 const OWNER={uid:'u1',name:'Afnan',u:'afnan',role:'owner',canPO:true,stages:null};
 
@@ -26,14 +26,16 @@ async function open(o){
   const opt=o||{};
   const a=loadApp({files:[],currentPage:'po-detail',globals:{getDocs:opt.getDocs||(async()=>({docs:BUNDLES.map(b=>({data:()=>b}))}))}});
   const src=Object.assign({},SRC,opt.src||{});
-  a.run(src.shared);a.run(src.pos);a.run(src.ph);a.run(src.core);
-  if(!opt.noReg)a.run(src.reg);
+  ['shared','pos','ph','flow','core','reg','write','track','scr'].forEach(k=>a.run(src[k]));
+  a.run('document.body={classList:{toggle(){}}};');
   a.run('session='+J(opt.session||OWNER));a.run(ESC_SRC);
   a.run('loadData=async function(){};showToast=function(){};');
   a.run('allPOs='+J([Object.assign({},PO125,opt.po||{})])+';allPasses='+J(PASSES)+';_posLoadFailed=[];_posLoadAt=Date.now();viewingPO="PO-125";');
   if(opt.before)a.run(opt.before);
-  a.run('renderDetailPage()');
-  const first=a.el('main-content').innerHTML,loading=a.el('por-detail').innerHTML;
+  a.el('prs').parentElement=a.el('main-content');a.run('document.scrollingElement={scrollTop:0};getComputedStyle=()=>({overflowY:""});location={hash:""};history={state:null,pushState(){}};');
+  a.run('prsPick("PO-125");_prs.more=true;renderDetailPage()');
+  const first=a.el('prs').innerHTML;a.run('prsAfter()');
+  const loading=a.el('por-detail').innerHTML;
   await new Promise(r=>setTimeout(r,20));
   return{a,first,loading,after:a.el('por-detail').innerHTML};
 }
@@ -43,7 +45,7 @@ async function checks(o){
   const tl=(first.match(/<ol class="por-tl"[\s\S]*?<\/ol>/)||[''])[0];
   const labels=(tl.match(/<b>([^<]+)<\/b>/g)||[]).map(x=>x.replace(/<\/?b>/g,''));
   out['the timeline is in the real order']=J(labels)===J(['Created','Released','Fabric issued','Cut','Bundling','Stitching','Printing','Washing','Final QC','Completed']);
-  out['the header slots are kept']=/generatePOPdf|Print PO/.test(first)&&/Edit PO/.test(first)&&/Cancel PO/.test(first);
+  out['the header slots are kept, without Cancel: it is cut']=/generatePOPdf|Print PO/.test(first)&&/Edit PO/.test(first)&&!/Cancel PO/.test(first);
   out['the old cards are not drawn']=!/class="stage-item"/.test(first)&&!/Product images/.test(first);
   out['six sizes, 2XL included']=/<th scope="col">2XL<\/th>/.test(first);
   out['a pass spelt 125 is on the timeline']=/GP-312 · 7 Sep · Alam · 40.1 kg/.test(first);
@@ -61,12 +63,12 @@ module.exports=async function(){
   Object.keys(ck).forEach(k=>s.ok(k,ck[k]===true));
   {
     const {first,after,loading}=await open();
-    s.ok('the title says PO-125 once (not "PO PO-125")',/<div class="page-title">PO-125<\/div>/.test(first));
+    s.ok('the title says PO-125 once (not "PO PO-125")',/<p class="id"><b>PO-125<\/b>/.test(first)&&!/PO PO-125/.test(first));
     s.ok('cut 119 pcs, 4 bundles, inside the gate (119/120)',/9 Sep 2026 by Uzaib · 119 pcs · 4 bundles/.test(first)&&/inside the gate/.test(first));
     s.ok('bundling: 3 damaged (M 2, L 1) · 2.5%',/3 damaged \(M 2, L 1\) · 2.5%/.test(first));
     s.ok('before the read: "reading bundles…"',/reading bundles…/.test(loading));
     s.ok('Final QC: received 55 of 119',/received 55 of 119/.test(first));
-    s.ok('sizes: received S 20, M 35',/<th scope="row">Received<\/th><td>0<\/td><td>20<\/td><td>35<\/td><td>0<\/td><td>0<\/td><td>0<\/td><td class="por-tot">55<\/td>/.test(after),after.slice(after.indexOf('Received'),after.indexOf('Received')+120));
+    s.ok('sizes: QC received S 20, M 35',/<th scope="row">QC received<\/th><td>0<\/td><td>20<\/td><td>35<\/td><td>0<\/td><td>0<\/td><td>0<\/td><td class="por-tot">55<\/td>/.test(after),after.slice(after.indexOf('QC received'),after.indexOf('QC received')+120));
   }
   {
     const {after}=await open({getDocs:async()=>{throw Object.assign(new Error('Missing or insufficient permissions'),{code:'permission-denied'});}});
@@ -83,25 +85,22 @@ module.exports=async function(){
     s.ok('Waqas (stitching): Go to stage, no Force advance',/Go to stage/.test(w.first)&&!/Force advance/.test(w.first));
   }
   {
-    const {first}=await open({noReg:true});
-    s.ok('without js/po-registry.js the old body is drawn',/class="stage-item"/.test(first)&&!/por-detail/.test(first));
     const t=await open({src:{reg:SRC.reg+'\nporDetailBodyHTML=function(){throw new Error("x");};'}});
-    s.ok('a throwing body falls back to the old cards',/class="stage-item"/.test(t.first));
+    s.ok('a throwing body: said under More, the place and its buttons stay',/This part could not be drawn/.test(t.first)&&/Where is it now\?/.test(t.first));
   }
   {
     // the registry was never opened: the PO page reads the marks itself, once
     const h=await open({before:"globalThis.__asked=[];globalThis.__ok=false;phCanSee=()=>true;phLoadStage=async st=>{__asked.push(st);__ok=true;return{ok:true};};phGet=st=>__ok?{ok:true,rows:st==='marks'?[{fbKey:'PO-125',poId:'PO-125',marks:{hold:{reason:'late trims'}}}]:[]}:{ok:false};"});
-    s.ok('a hold shows although the registry was not opened first',/on hold: late trims/.test(h.after)&&!/po_marks: not read/.test(h.after),h.after.slice(h.after.indexOf('Marks'),h.after.indexOf('Marks')+80));
+    s.ok('a hold shows although the registry was not opened first',/On hold: late trims/.test(h.after)&&!/could not be read/.test(h.after),h.after.slice(h.after.indexOf('Marks'),h.after.indexOf('Marks')+80));
     s.eq('each list is read once',J(h.a.run('__asked')),J(['marks','jobs']));
   }
   s.section('deliberate reverts');
   const REV=[
     ['display STAGES order','the timeline is in the real order','reg',"items.push(_porTlItem(stateOf('printing'),'Printing',[_porStageBy(po,'printing')],_porStageActions(po,'printing')));\n","",
       "  const dmg=po.damageSummary&&","  items.push(_porTlItem(stateOf('printing'),'Printing',[_porStageBy(po,'printing')],_porStageActions(po,'printing')));\n  const dmg=po.damageSummary&&"],
-    ['the hand-over removed','the old cards are not drawn','pos',"  if(typeof porDetailBodyHTML==='function'){try{_porBody=porDetailBodyHTML(po);}","  if(false){try{_porBody=porDetailBodyHTML(po);}"],
     ['2XL dropped','six sizes, 2XL included','core',"const sizes=POR_SIZES.concat(extra);","const sizes=POR_SIZES.slice(0,5).concat(extra);"],
     ['porKey bypassed','a pass spelt 125 is on the timeline','core',"const k=porKey(_porPassPo(g));","const k=_porStr(_porPassPo(g));"],
-    ['porDetailAfter not called','after the bundles read: 4 bundles, 2 stitched','pos',"  if(_porBody!==null&&typeof porDetailAfter==='function')porDetailAfter(po);",""],
+    ['porDetailAfter not called','after the bundles read: 4 bundles, 2 stitched','scr',"poMoreAfter(po);}\n  if(potWaiting","}\n  if(potWaiting"],
     ['notes not escaped','notes are escaped','reg',"<b>Notes</b> <span>'+_porEsc(po.notes)+'</span>","<b>Notes</b> <span>'+po.notes+'</span>"],
     ['photos open above','photos are collapsed under the timeline','reg',"return'<details class=\"por-photos\"><summary>","return'<details open class=\"por-photos-x\"><summary>"],
     ['force advance on every stage','the current stage carries Force advance for a manager','reg',"  if(po.currentStage!==key)return'';\n",""]

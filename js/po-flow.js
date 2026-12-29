@@ -171,7 +171,7 @@ function poCanCreate(username) {
 }
 /** poCanCreate for the signed-in person (reads the page's `session`; false with none). */
 function poCanCreateNow() {
-  try { return typeof session !== 'undefined' && !!session && poCanCreate(session.u); } catch (e) { return false; }
+  try { return typeof session !== 'undefined' && !!session && (poCanCreate(session.u) || (typeof qaCanLook === 'function' && qaCanLook())); } catch (e) { return false; }   // QA: it LOOKS (the page opens); every save is refused by the write guard
 }
 /** PC-only entry: phIsPcOnly on this browser's user agent and width. Fails closed (no ph-core, no navigator = false). */
 function poFlowIsPc() {

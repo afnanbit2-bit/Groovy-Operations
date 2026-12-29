@@ -1214,7 +1214,7 @@ function buildNav(){
   if(!phFloor&&(om||session.canFabric))mainItems.push({id:'fabric-inventory',label:'Fabric Inventory'});
   if(om)mainItems.push({id:'fulfillment',label:'Courier Performance'});
   if(typeof olkCanSee==='function'&&olkCanSee())mainItems.push({id:'order-lookup',label:'Order Lookup'});   // Support order lookup (js/order-lookup.js, loads after this file: typeof, fails closed; flag OLK_PILOT_USERS)
-  if(om&&!(typeof isQaSession==='function'&&isQaSession()))mainItems.push({id:'bug-tracker',label:'🐛 Bug Tracker'});   // the rules refuse the QA harness bug_reports
+  if(om)mainItems.push({id:'bug-tracker',label:'🐛 Bug Tracker'});   // QA reads bug_reports (isQaRead); its Report Bug button is refused
   // Inventory Intel: owners + Mustafa (Sept 2026 grant, by username — he's
   // Ecom Manager; mirrors the other isMustafa()-style per-person grants, not
   // role-wide, so Arfat doesn't get it too).
@@ -1231,7 +1231,7 @@ function buildNav(){
   if(om||session.u==='ammar'||isQCWorker()||isPrintWorker())printItems.push({id:'recipe-directory',label:'Recipe Directory'});
   if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u))printItems.push({id:'printing-jobs',label:'Embellishment Jobs'});
   if(om)printItems.push({id:'observer-tower',label:'Observer Tower'});
-  if(canManageRecipes()||isQCWorker())printItems.push({id:'color-library',label:'Color Library'});
+  if(canManageRecipes()||isQCWorker()||qaCanLook())printItems.push({id:'color-library',label:'Color Library'});
 
   // Store: owners, managers and the store role. Workers and viewers never
   // (25 Sept 2026 — Uzaib, a viewer, was getting the whole section on
@@ -1620,11 +1620,11 @@ window.openMoreSheet=function(){
   if(om||session.u==='ammar'||(typeof isQCWorker==='function'&&isQCWorker())||(typeof isPrintWorker==='function'&&isPrintWorker()))items.push({iconName:'palette',label:'Recipe Directory',pageId:'recipe-directory'});
   if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u))items.push({iconName:'print',label:'Embellishment Jobs',pageId:'printing-jobs'});
   if(om)items.push({iconName:'eye',label:'Observer Tower',pageId:'observer-tower'});
-  if(typeof canManageRecipes==='function'&&(canManageRecipes()||(typeof isQCWorker==='function'&&isQCWorker())))items.push({iconName:'palette',label:'Color Library',pageId:'color-library'});
+  if(typeof canManageRecipes==='function'&&(canManageRecipes()||qaCanLook()||(typeof isQCWorker==='function'&&isQCWorker())))items.push({iconName:'palette',label:'Color Library',pageId:'color-library'});
   // Store — opens a full sub-menu (Dashboard, Cash Ledger, Inventory, …)
   items.push({iconName:'shop',label:'Store ›',onClick:'window.openStoreSubSheet()'});
   // Owner-only
-  if(om&&!(typeof isQaSession==='function'&&isQaSession()))items.push({iconName:'list',label:'Bug Tracker',pageId:'bug-tracker'});
+  if(om)items.push({iconName:'list',label:'Bug Tracker',pageId:'bug-tracker'});
   if(isOwner||session.u==='mustafa')items.push({iconName:'shop',label:'Inventory Intel',pageId:'shopify-intel'});
   if(isOwner)items.push({iconName:'activity',label:'Activity Log',pageId:'activity'});
   if(isOwner)items.push({iconName:'eye',label:'Monitor',pageId:'monitor'});
@@ -1733,14 +1733,9 @@ window.showPage=async function(id){
   // Designer (Saim): the board and the chrome pages, nothing else. Same
   // rewrite-the-id shape as the scopes above.
   if(session&&session.role==='designer'&&!String(id).startsWith('tb-')&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0)id='tb-dash';
-  // QA harness (17 Dec 2026, Ammar approved): it may SEE every page, so there is no allow-list any more -- only a
-  // short REFUSED list, the pages the rules would answer with an error: Master Accounts (ma-*, owner-only by
-  // username and refused to this account by design), the bug tracker (bug_reports is refused it) and the Notes
-  // pages (notes_pages has no isQaRead). Those land on the Board; the Creative Hub's ids land on Mood Boards.
-  if(typeof isQaSession==='function'&&isQaSession()){
-    if(String(id).startsWith('ma-')||id==='bug-tracker')id='tb-dash';
-    else if(id==='creative-hub'||id==='notes'||id==='note-detail')id='boards';
-  }
+  // QA harness (17 Dec 2026, Ammar approved; widened 28 Dec 2026): it may SEE every page (qaCanLook), so there is no allow-list.
+  // Master Accounts too (Ammar, 28 Dec 2026: the tester must see it), look only; its data needs the ma_* read rules for QA.
+  // Bug Tracker and Notes were closed here until their rules took isQaRead(); both open now.
   // CSR Team Lead: CSR_LEAD_PAGES (js/auth.js, which loads after this file —
   // hence typeof; an unparsed auth.js fails CLOSED to the dashboard).
   if(session&&session.role==='csr_lead'&&_CHROME_PAGES.indexOf(id)<0
@@ -1752,6 +1747,7 @@ window.showPage=async function(id){
   // (saved links, bug-tracker rows and notification actions keep working). typeof: fails closed to the standalone page.
   if(typeof qcdAliasTab==='function'){const _qt=qcdAliasTab(id);if(_qt&&qcdAliasPrepare(_qt))id='qc-dept';}
   if(id==='creative-hub')id='boards';
+  if(id==='po-registry'&&typeof prsHome==='function')prsHome();   // the menu opens it at its first screen; a refresh does not
   currentPage=id;
   document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));
   document.getElementById('nav-'+id)?.classList.add('on');
@@ -2746,6 +2742,10 @@ function _renderFixSessionsList(visible){
 // and only for a write somebody just asked for, never for the app's own start-up writes (_gvWriteAmbient).
 const _QA_WRITE_OK_ROOTS=['board_lists','board_items','mood_boards','hrm_notifications'];
 function _qaWritePathOk(path){return _QA_WRITE_OK_ROOTS.indexOf(String(path||'').split('/')[0])>-1;}
+/** THE look-only gate (28 Dec 2026). A page, tab or button whose audience is a list of usernames or a role calls this too, so the QA
+ *  harness (claude@groovy.op) OPENS it and reads what the rules let it read; it never opens a way to WRITE: the write guard below
+ *  and firestore.rules refuse every save. Never add 'claude' to a name list instead. tests/qa-look-everywhere.test.js fails a page that leaves it out. */
+function qaCanLook(){return typeof isQaSession==='function'&&isQaSession()===true;}
 function _qaRefPath(ref){try{return (ref&&ref.path)||'';}catch(_){return '';}}
 let _qaToastAt=0;
 function _qaReadOnlyNotice(){

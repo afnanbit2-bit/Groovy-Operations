@@ -259,7 +259,7 @@ function gpnPage() {
   _gpn.outMax = GPN_OUT_PAGE;
   // Landing is Out now (owner decision), every time the page is opened. A #gp= link opens the pass on top of it.
   try { gpActiveTab = 'out'; } catch (e) { }
-  const canSettings = (typeof gppCanSettings === 'function') && gppCanSettings();
+  const canSettings = (typeof gppCanLookSettings === 'function') && gppCanLookSettings();
   return '<div class="page-head"><div class="page-title">Gate Pass</div>'
     + '<div class="gpn-head-actions">' + _gpnBtn('plus', 'New pass', 'window.gpnNewPass()', { cls: 'gpn-primary', id: 'gpn-new-btn' })
     + (canSettings ? _gpnBtn('gear', 'Settings', 'window.gpnSettings()', { id: 'gpn-settings-btn' }) : '') + '</div>'

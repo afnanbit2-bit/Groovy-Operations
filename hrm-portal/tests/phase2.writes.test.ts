@@ -55,7 +55,7 @@ describe('a worker cannot write what must stay out of reach', () => {
     const { f, s } = mk(worker)
     const me = { id: 'EMP-1', name: 'Sara Ahmed', username: 'sara' }
     const att = buildAttRequest(me, { day: '2026-12-15', reason: 'Machine fault', fix: 'IN', time: '09:00', note: 'The gate machine was down.' }, '2026-12-17', 1)
-    const adv = buildAdvanceRequest(me, { amount: 5000, reason: 'Medical', plan: 1 }, 1)
+    const adv = buildAdvanceRequest(me, { wish: 5000, reason: 'Medical bill' }, 1)
     if ('error' in att || 'error' in adv) throw new Error('builder')
     await expect(s.createDoc('Attendance Request', { ...att.data, employeeId: 'EMP-2' })).rejects.toBeInstanceOf(ScopeError)
     await expect(s.createDoc('Attendance Request', { ...att.data, status: 'approved' })).rejects.toBeInstanceOf(ScopeError)

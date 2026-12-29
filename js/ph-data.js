@@ -52,8 +52,10 @@ const _PH_FLOOR_USERS=Object.freeze(['uzaib']);
 const _PH_USERS=Object.freeze(_PH_MANAGE_USERS.concat(_PH_FLOOR_USERS));
 function _phSessionU(){return(typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'';}
 function _phWho(u){return u===undefined?_phSessionU():(typeof u==='string'?u:'');}
-function phCanSee(u){return _PH_USERS.indexOf(_phWho(u))>-1;}
-function phCanManage(u){return _PH_MANAGE_USERS.indexOf(_phWho(u))>-1;}
+// QA (qaCanLook, js/shared.js) is on the audience for ITSELF only (u omitted, or its own username): it LOOKS at every tab; ph-write.js and the rules refuse its saves.
+function _phQaSelf(u){return typeof qaCanLook==='function'&&qaCanLook()===true&&(u===undefined||u===_phSessionU());}
+function phCanSee(u){return _PH_USERS.indexOf(_phWho(u))>-1||_phQaSelf(u);}
+function phCanManage(u){return _PH_MANAGE_USERS.indexOf(_phWho(u))>-1||_phQaSelf(u);}
 // May record a cutting-floor action: the whole audience (managers included).
 function phCanRecordFloor(u){return phCanSee(u);}
 // The two owners (rules: isOwner()). Only an owner flips the hard PC-only switch or marks a

@@ -365,7 +365,7 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
 
   for(const [mgr,me] of [['afnan',AFNAN],['ammar',AMMAR],['mustafa',MUSTAFA]])await t('New PO as '+mgr+': making a draft with every new field, changing it, and the store request are accepted',async()=>{
     const f=makeFs();
-    const a=loadApp({files:['js/ph-core.js','js/por-core.js','js/po-flow.js','js/ph-write.js','js/pos.js','js/trims.js','js/store.js','js/product-library.js','js/po-flow-create.js','js/po-work-core.js','js/po-new.js'],session:SESSION(mgr),globals:Object.assign({},f.api,{Date:FixedDate,allPOs:[],allPasses:[],allItems:[{code:'L1',balance:5}],allPoIssueRequests:[],printingDataLoaded:true,allRecipes:[],_lookupRate:()=>null,localStorage:{getItem:()=>null,setItem(){},removeItem(){}},loadData:async()=>{},console:{log(){},error(){},warn(){},info(){}}})});
+    const a=loadApp({files:['js/ph-core.js','js/por-core.js','js/po-flow.js','js/ph-write.js','js/pos.js','js/trims.js','js/store-stock-core.js','js/store.js','js/product-library.js','js/po-flow-create.js','js/po-work-core.js','js/po-new.js'],session:SESSION(mgr),globals:Object.assign({},f.api,{Date:FixedDate,allPOs:[],allPasses:[],allItems:[{code:'L1',balance:5}],allPoIssueRequests:[],printingDataLoaded:true,allRecipes:[],_lookupRate:()=>null,localStorage:{getItem:()=>null,setItem(){},removeItem(){}},loadData:async()=>{},console:{log(){},error(){},warn(){},info(){}}})});
     installMint(a);const sh=fs.readFileSync(path.join(REPO,'js/shared.js'),'utf8');a.run(/const STAGES=\[[\s\S]*?\n\];/.exec(sh)[0]+';const STAGE_KEYS=STAGES.map(s=>s.key);');
     f.put('counters/main',{pos:120});f.put('articles/GHD012',{code:'GHD012',name:'Black Hoodie',active:true,approved:{by:'afnan',at:'x'}});const pre={};for(const [k,v] of f.store)pre[k]=clone(v);
     const r=await a.run(`(async()=>{const F={code:'GHD012',name:'Black Hoodie',imgs:['https://res.cloudinary.com/x/f.jpg'],sizes:{on:['S','M'],other:[],known:true},chart:{img:'',rows:[{m:'Chest',v:{S:'20'}}]},trims:true,first:false};
@@ -375,6 +375,28 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
     await assertSucceeds(replayCommits(pre,cs,me));const s=await read('PO-121');if(s.sheetVersion!==2||s.qty!==40||s.oversell!==true||s.poStatus!=='reserved')throw new Error('stored wrong');
     if(mgr==='afnan')await refusedFor(pre,retarget(cs.slice(0,1),'afnan','arfat'),ARFAT,'arfat making this draft');});
 
+  console.log('"Where is it now?" (js/po-track.js potSave): the real commit, replayed against the rules');
+  for(const [mgr,me] of [['afnan',AFNAN],['ammar',AMMAR],['mustafa',MUSTAFA]])await t('potSave as '+mgr+': a cut new-style PO at qc, and a legacy PO; `moves` and the history rows: two words, sublimation, and one taken back',async()=>{
+    const DAY=86400000,f=makeFs(),iso=n=>new Date(Date.now()-n*DAY).toISOString();
+    const a=loadApp({files:['js/shared.js','js/ph-core.js','js/po-flow.js','js/ph-write.js','js/por-core.js','js/po-track.js','js/po-registry.js'],session:SESSION(mgr),globals:Object.assign({},f.api,{allPOs:[],allPasses:[],loadData:async()=>{},logActivity:async()=>{},console:{log(){},error(){},warn(){},info(){}}})});
+    a.run('session='+JSON.stringify(SESSION(mgr)));
+    f.put('pos/PO-120',Object.assign(draft('PO-120'),FIRST_SAVE(),{currentStage:'qc',stages:{cutting:{done:true}},cutAt:iso(5),cutQty:{S:50,M:50},liveAt:NOW,liveBy:'uzaib'}));f.put('pos/PO-020',legacy('PO-020'));
+    const pre={};for(const [k,v] of f.store)pre[k]=clone(v);
+    for(const id of ['PO-120','PO-020']){const day=iso(1).slice(0,10);need(await a.run('potSave("'+id+'","printing","'+day+'",null)'),'first');const at=f.store.get('pos/'+id).moves[0].at;need(await a.run('potSave("'+id+'","stitching",porDay(Date.now()),{at:'+at+',qc:null})'),'second');const w=()=>f.store.get('pos/'+id).moves.slice(-1)[0].at;
+      need(await a.run('potSave("'+id+'","sublimation",porDay(Date.now()),{at:'+w()+',qc:null})'),'third');need(await a.run('potUndo("'+id+'",'+w()+')'),'undo');}
+    const cs=f.st.commitsFull;if(cs.length!==8||cs.some(c=>c.length!==2))throw new Error('expected eight commits of two writes');
+    await assertSucceeds(replayCommits(pre,cs,me));
+    for(const id of ['PO-120','PO-020']){const s=await read(id);if(s.moves.length!==4||!s.moves[3].undo||s.currentStage!==pre['pos/'+id].currentStage)throw new Error('stored wrong');}
+    if(mgr==='afnan')for(const [n,w] of [['uzaib',UZAIB],['arfat',ARFAT],['qa',QA],['anon','anon']])await refusedFor(pre,retarget(cs,'afnan',n==='qa'||n==='anon'?'afnan':n),w,n+' saying where a PO is');});
+  console.log('Urgent, hold and notes on the PO (js/po-marks.js): the real commits, replayed against the rules');
+  for(const [mgr,me] of [['afnan',AFNAN],['ammar',AMMAR],['mustafa',MUSTAFA]])await t('as '+mgr+': urgent, hold with a reason, a note, off hold, normal',async()=>{
+    const f=makeFs(),a=loadApp({files:['js/shared.js','js/ph-core.js','js/ph-data.js','js/po-flow.js','js/ph-write.js','js/por-core.js','js/po-track.js','js/po-registry.js','js/po-marks.js'],session:SESSION(mgr),globals:Object.assign({},f.api,{allPOs:[],allPasses:[],loadData:async()=>{},logActivity:async()=>{},console:{log(){},error(){},warn(){},info(){}}})});
+    a.run('prsDraw=()=>{};');a.run('session='+JSON.stringify(SESSION(mgr)));f.put('pos/PO-120',draft('PO-120'));const pre={};for(const [k,v] of f.store)pre[k]=clone(v);
+    await a.run('phLoadStage("marks")');
+    for(const c of ['pomSave("PO-120",{priority:"urgent"})','pomSave("PO-120",{hold:{reason:"zips are late"}})','(_pomOf("PO-120").note="call the vendor",pomNote("PO-120"))','pomSave("PO-120",{hold:null})','pomSave("PO-120",{priority:"normal"})']){await a.run(c);if(a.run('_pomOf("PO-120").bad'))throw new Error(a.run('_pomOf("PO-120").msg'));}
+    const cs=f.st.commitsFull;if(cs.length!==5)throw new Error('expected five commits, got '+cs.length);
+    await assertSucceeds(replayCommits(pre,cs,me));
+    if(mgr==='afnan')for(const [n,w] of [['uzaib',UZAIB],['arfat',ARFAT],['qa',QA],['anon','anon']])await refusedFor(pre,retarget(cs,'afnan',n==='qa'||n==='anon'?'afnan':n),w,n+' marking a PO');});
   console.log('\n'+pass+' passed, '+fail+' failed');
   await env.cleanup();
   process.exit(fail?1:0);

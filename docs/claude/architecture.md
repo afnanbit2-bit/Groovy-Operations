@@ -26,7 +26,7 @@
                      design system" section below.
 /js/auth.js          USER_DEFS, doLogin/doLogout, showSetup/showLogin,
                      runSetup, startApp, renderUsers, permission helpers.
-/js/pos.js           loadData/loadBundles, PO create/registry/detail,
+/js/pos.js           loadData/loadBundles, PO create, "More" of a PO (screens: js/por-screens.js),
                      stage work (cutting/bundling/QC), generatePOPdf.
 /js/embellishments.js Ammar's track: recipes, Observer Tower, embellishment
                      jobs, color library, QC reports, billing,

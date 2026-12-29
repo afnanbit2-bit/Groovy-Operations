@@ -459,7 +459,7 @@ const _gpr = {
     return { from: _gprAddDays(today, -(n - 1)), to: today };
   }
 };
-function gprTabButton() { return gprCanSee(_gprUser()) ? '<button class="gp-tab" id="gptab-reports" onclick="window.switchGPTab(\'reports\')">Reports</button>' : ''; }
+function gprTabButton() { return (gprCanSee(_gprUser()) || (typeof qaCanLook === 'function' && qaCanLook())) ? '<button class="gp-tab" id="gptab-reports" onclick="window.switchGPTab(\'reports\')">Reports</button>' : ''; }
 function _gprHost() { return document.getElementById('gp-tab-content'); }
 function gprRenderTab(host) {
   if (host && host !== _gprHost()) { /* the pane the tab switcher gave us is used when it is the content host's child */ }
@@ -470,7 +470,7 @@ function _gprPaintInto(el) {
   if (!el) return;
   let h;
   try {
-    if (!gprCanSee(_gprUser())) h = '<div class="gpr-note">Reports are for Abbas, Mustafa, Afnan and Ammar.</div>';
+    if (!gprCanSee(_gprUser()) && !(typeof qaCanLook === 'function' && qaCanLook())) h = '<div class="gpr-note">Reports are for Abbas, Mustafa, Afnan and Ammar.</div>';
     else {
       const ready = _gprDataReady();
       if (!ready.ok) h = '<div class="gpr-alert" role="alert">' + _gprEsc(ready.why) + '</div>';
