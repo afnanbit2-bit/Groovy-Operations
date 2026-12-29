@@ -313,7 +313,7 @@ window.openStageWork=async function(fbKey,stage){
 };
 
 // ── PO Detail ──
-window.openPODetail=function(fbKey){if(typeof ponLeave==='function')ponLeave();viewingPO=fbKey;currentPage='po-detail';document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));renderDetailPage();window.scrollTo?.(0,0);};   // a PO opens at its top
+window.openPODetail=function(fbKey){if(typeof phOpenPO==='function'&&phOpenPO(fbKey))return;if(typeof ponLeave==='function')ponLeave();if(typeof poeClose==='function')poeClose();viewingPO=fbKey;currentPage='po-detail';document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));renderDetailPage();window.scrollTo?.(0,0);const m=document.getElementById('main-content');if(m)m.scrollTop=0;};   // a PO opens at its top; from Production Ops it stays there
 
 // Fabric currently RESERVED for a PO (rolls + weight), read from the live
 // fabric inventory. Used for the reserve-order coverage hint, and by Cancel / Delete PO.
@@ -382,7 +382,7 @@ window.releaseToProduction=async function(fbKey){
     await logActivity('PO released',`${po.id} released to production by ${session.name}`).catch(()=>{});
     showToast(`${po.id} released to production ✓`);
     await loadData();
-    if(currentPage==='po-detail')renderDetailPage();else if(currentPage==='po-registry')renderPage('po-registry');
+    _poRedraw();
   }catch(e){showToast('Error: '+e.message,true);}
 };
 
@@ -400,22 +400,16 @@ function _poJobCopyKinds(po){
   if(jc==null||typeof jc!=='object')return _PO_JOB_KINDS.map(k=>k.key);
   return _PO_JOB_KINDS.filter(k=>jc[k.key]===true).map(k=>k.key);
 }
+/* A new-style PO has the prints of its gate passes here once it is live (fabric, then each outside job), and of the job copies only the garment dye one, which has no pass. */
 function _poJobCopiesHTML(po){
-  const kinds=_poJobCopyKinds(po);
-  if(!kinds.length)return'';
-  const fb=String(po.fbKey||'').replace(/[^A-Za-z0-9_-]/g,'');
-  const _g=_poPrintGateOf(po);
-  if(!_g.ok){
-    // flow:2 and not live yet: the buttons are drawn OFF, with the reason as visible text (not only a tooltip)
-    const off=kinds.map(k=>{const d=_PO_JOB_KINDS.find(x=>x.key===k);return`<button class="btn-pdf" style="min-height:34px" data-jobcopy="${k}" disabled aria-disabled="true">⬇ ${_poDye(po,d.label)}</button>`;}).join('');
-    return`<div class="pofl-jobcopies"><span class="info-label" style="font-size:13px">Job copies</span>${off}<span class="pofl-why" data-print-gate="1">${_poCutEsc(_g.reason)}</span></div>`;
-  }
-  const btns=kinds.map(k=>{
-    const d=_PO_JOB_KINDS.find(x=>x.key===k);
-    return`<button class="btn-pdf" style="min-height:34px" data-jobcopy="${k}" onclick="window.poJobCopyPrint('${fb}','${k}')">⬇ ${_poDye(po,d.label)}</button>`;
-  }).join('');
-  const all=kinds.length>1?`<button class="btn-pdf" style="min-height:34px" data-jobcopy="all" onclick="window.poJobCopyPrintAll('${fb}')">⬇ Print all selected</button>`:'';
-  return`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px"><span class="info-label" style="font-size:13px">Job copies</span>${btns}${all}</div>`;
+  const v2=poIsV2(po);if(v2&&poFlow2NotLive(po))return'';
+  const kinds=_poJobCopyKinds(po).filter(k=>!v2||k==='washing'),fb=String(po.fbKey||'').replace(/[^A-Za-z0-9_-]/g,'');
+  const line=(label,btns)=>btns.length?`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px"><span class="info-label" style="font-size:13px">${label}</span>${btns.join('')}</div>`:'';
+  const btns=kinds.map(k=>`<button class="btn-pdf" style="min-height:34px" data-jobcopy="${k}" onclick="window.poJobCopyPrint('${fb}','${k}')">⬇ ${_poDye(po,_PO_JOB_KINDS.find(x=>x.key===k).label)}</button>`);
+  if(kinds.length>1)btns.push(`<button class="btn-pdf" style="min-height:34px" data-jobcopy="all" onclick="window.poJobCopyPrintAll('${fb}')">⬇ Print all selected</button>`);
+  const own=v2?povPapers(po,allPasses).filter(x=>x.pass):[],twice=x=>own.filter(y=>y.job&&y.job.kind===x.job.kind).length>1;   // two passes for one job: their numbers tell them apart
+  const passes=own.map(x=>`<button class="btn-pdf" style="min-height:34px" data-pass="${_poCutEsc(x.pass.id)}" onclick="window.generateGPPdf(this.dataset.pass)">⬇ ${x.job?_poCutEsc(x.job.label+' gate pass'+(twice(x)?' '+x.pass.id:'')+', '+x.pass.dest):'Fabric gate pass'}</button>`);
+  return line('Gate passes',passes)+line('Job copies',btns);
 }
 async function _poJobCopyRun(po,kind){
   const _g=_poPrintGateOf(po);   // PO flow redesign: a flow:2 PO is printed only once live (checked FIRST, before anything else)
@@ -439,6 +433,8 @@ window.poJobCopyPrintAll=async function(fbKey){
   for(const k of _poJobCopyKinds(po)){await _poJobCopyRun(po,k);}
 };
 
+// After a save: the PO or the registry again, in the page or inside Production Ops.
+function _poRedraw(){if(currentPage==='po-detail')renderDetailPage();else if(typeof prsDraw==='function')prsDraw();}
 function renderDetailPage(){
   const po=allPOs.find(p=>p.fbKey===viewingPO);
   if(!po){window.showPage('po-registry');return;}
@@ -474,15 +470,14 @@ function poMoreHTML(po){
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 12px">
       ${typeof window.poPrintButtonHTML==='function'?window.poPrintButtonHTML(po,_isCancelled):`<button class="btn-pdf" onclick="window.generatePOPdf('${po.fbKey}')">⬇ PDF</button>`}
       ${typeof ponOwns==='function'&&ponOwns(po)?ponButtons(po):_poCanEdit()?`<button class="btn-outline" style="font-size:13px" onclick="window.openPOEdit('${po.fbKey}')">Edit PO</button>`:''}
-      ${_poCanDelete()?`<button class="btn-outline" style="font-size:13px" onclick="window.deletePO('${po.fbKey}','${po.id}')">Delete PO</button>`:''}
-      ${_poCanCancel()&&!_isCancelled&&po.currentStage!=='completed'&&!_poCutDone(po)?`<button class="btn-outline" style="font-size:13px" onclick="window.cancelPO('${po.fbKey}','${po.id}')">Cancel PO</button>`:''}
+      ${_poCanDelete()&&!_poNoDelete(po)?`<button class="btn-outline" style="font-size:13px" onclick="window.deletePO('${po.fbKey}','${po.id}')">Delete PO</button>`:''}
+      ${_poCanCancel()&&!_isCancelled&&po.currentStage!=='completed'&&!_poCutBegun(po)?`<button class="btn-outline" style="font-size:13px" onclick="window.cancelPO('${po.fbKey}','${po.id}')">Cancel PO</button>`:''}
     </div>
   ${typeof window.poPrintInfoHTML==='function'?window.poPrintInfoHTML(po):''}
   ${_poJobCopiesHTML(po)}
   ${_reservedBanner}
-  ${_flowBanner}
+  ${_flowBanner}${_poCutSaved(po)&&!_isCancelled&&_poCanCancel()?`<div class="poe-note po-cutsaved">The cut is saved, so this PO cannot be cancelled. If it was typed by mistake, Kashif takes the rolls and pieces out in Cutting and saves.</div>`:''}
   ${_cancelledBanner}
-  ${typeof window.phPoInstructionsSlot==='function'?window.phPoInstructionsSlot(po):''}
   ${typeof window.phPoDetailCardSlot==='function'?window.phPoDetailCardSlot(po):''}
   ${typeof window.phPoQcCardSlot==='function'?window.phPoQcCardSlot(po):''}
   ${typeof ponOwns==='function'?ponLine(po):''}${porDetailBodyHTML(po)}`;
@@ -592,6 +587,7 @@ window.deletePO=async function(fbKey,poId){
   const po=(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).find(p=>p.fbKey===fbKey)||{id:poId,fbKey};
   // Look BEFORE anything is changed — not even the fabric restock below runs
   // for a PO that is about to be refused.
+  if(poIsV2(po)&&_poCutSaved(po)){showToast(_poCutWhy(po,poId).replace(/cancelled/g,'deleted'),true);return;}
   const res=await _poLinkedRecords(po);let trail=false;                      // trail: a draft of New PO with a store request nobody gave anything out for. It goes with the PO
   if(typeof ponTrail==='function')try{trail=await ponTrail(po);}catch(e){res.failed.push('po_issue_requests');}
   if(trail&&res.counts.trim===1){res.counts.trim=0;res.total--;}
@@ -602,7 +598,7 @@ window.deletePO=async function(fbKey,poId){
   if(res.total>0){
     const msg=`PO ${poId} cannot be deleted: it has ${_poLinkSummary(res)}. Deleting it would leave those records pointing at a PO that no longer exists. Nothing was changed.`;
     showToast(msg,true);
-    if(_poCanCancel()&&poStatusOf(po)!==_PO_CANCELLED&&!_poCutDone(po)&&await poAsk(`${msg}\n\nCancel PO ${poId} instead? It stays in the registry marked Cancelled and leaves the pipeline. Nothing is removed.`,{ok:'Cancel the PO',no:'Keep it'})){
+    if(_poCanCancel()&&poStatusOf(po)!==_PO_CANCELLED&&!_poCutBegun(po)&&await poAsk(`${msg}\n\nCancel PO ${poId} instead? It stays in the registry marked Cancelled and leaves the pipeline. Nothing is removed.`,{ok:'Cancel the PO',no:'Keep it'})){
       return window.cancelPO(fbKey,poId);
     }
     return;
@@ -718,6 +714,17 @@ function _poCanCancel(){return !!(session&&(session.role==='owner'||session.u===
 // Cut pieces typed in data entry count at once (cutEntry.sizes), before the PO is made live.
 const _poHasPieces=o=>!!o&&typeof o==='object'&&Object.keys(o).some(k=>Number(o[k])>0);
 const _poCutDone=po=>!!po&&!!(po.cutAt||po.cutEntry&&(po.cutEntry.committedAt||_poHasPieces(po.cutEntry.sizes))||po.stages&&po.stages.cutting&&po.stages.cutting.done||_poHasPieces(po.cutQty)||_poHasPieces(po.cutBySize));
+// Pieces or rolls that Kashif saved in data entry on a PO that is not live yet: the cutting has begun, also with rolls only. When he takes them out and saves, it can be cancelled again.
+function _poCutSaved(po){const e=po&&po.cutEntry;return!!e&&!e.committedAt&&((e.rolls||[]).length>0||_poHasPieces(e.sizes));}
+const _poCutBegun=po=>_poCutDone(po)||_poCutSaved(po);
+// Why a cut PO is not cancelled, and what to do instead.
+function _poCutWhy(po,id){
+  if(!_poCutSaved(po))return`${id} is already cut, so it cannot be cancelled. Nothing was changed.`;
+  const n=Object.values(po.cutEntry.sizes||{}).reduce((a,v)=>a+(Number(v)||0),0),r=(po.cutEntry.rolls||[]).length;
+  return`${id} cannot be cancelled: its cut is saved (${n} pieces, ${r} roll${r===1?'':'s'}). Finish it, short if needed. If it was typed by mistake, Kashif takes the rolls and pieces out in Cutting and saves; then it can be cancelled. Nothing was changed.`;
+}
+// A new-style PO with records that always stop a delete (deletePO): no button for it.
+const _poNoDelete=po=>poIsV2(po)&&(_poCutBegun(po)||_poOwnRecords(po)>0||_poLinkMemory('issue').some(p=>p&&p.poId===po.id));
 // Cancel a PO without removing anything. Only NEW fields are added, and the
 // two values it overwrites are kept beside them (cancelledFromStatus /
 // cancelledFromStage), so a cancel can always be read back and undone by
@@ -801,17 +808,17 @@ window.poPutRollsBack=async function(fbKey){
   if(!held.rolls||!await _poAskRollsUncut(held))return;
   const r=await _poReleaseHeld(po.id,held.codes);
   showToast(r.text,!r.ok);
-  if(currentPage==='po-detail')renderDetailPage();
+  _poRedraw();
 };
 window.cancelPO=async function(fbKey,poId){
   if(!_poCanCancel()){showToast('Not authorized.',true);return;}
   const po=(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
   const id=po.id||poId;
-  const st=poStatusOf(po),isCut=`${id} already has cut pieces, so it cannot be cancelled. Nothing was changed.`;
+  const st=poStatusOf(po);
   if(st===_PO_CANCELLED){showToast(`${id} is already cancelled.`,true);return;}
   if(st===PO_STATUS.COMPLETE||po.currentStage==='completed'){showToast(`${id} is completed and cannot be cancelled.`,true);return;}
-  if(_poCutDone(po)){showToast(isCut,true);return;}
+  if(_poCutBegun(po)){showToast(_poCutWhy(po,id),true);return;}
   const ans=await poAsk(`Why is ${id} being cancelled? (Required — it is kept on the PO.)`,{field:'text',label:'Reason',required:true,ok:'Cancel the PO',no:'Keep it',danger:true});
   const reason=String(ans&&ans.value||'').trim();
   if(!reason){showToast(`${id} was NOT cancelled: a reason is required. Nothing was changed.`,true);return;}
@@ -832,7 +839,7 @@ window.cancelPO=async function(fbKey,poId){
       const lst=poStatusOf(lv);
       if(lst===_PO_CANCELLED)return{blocked:'already'};
       if(lst===PO_STATUS.COMPLETE||lv.currentStage==='completed')return{blocked:'complete'};
-      if(_poCutDone(lv))return{blocked:'cut'};   // cut on another computer while the reason was typed
+      if(_poCutBegun(lv))return{blocked:'cut',why:_poCutWhy(lv,id)};   // cut on another computer while the reason was typed
       const patch={
         poStatus:_PO_CANCELLED,currentStage:null,
         cancelledAt:cancel.at,cancelledBy:cancel.by,cancelledReason:cancel.reason,
@@ -849,7 +856,7 @@ window.cancelPO=async function(fbKey,poId){
       return{jobs:jobs.map(j=>({id:j.id,patch:j.patch})),po:lv};
     });
     if(out.blocked){
-      showToast(out.blocked==='gone'?'PO not found.':out.blocked==='already'?`${id} is already cancelled.`:out.blocked==='cut'?isCut:`${id} is completed and cannot be cancelled.`,true);
+      showToast(out.blocked==='gone'?'PO not found.':out.blocked==='already'?`${id} is already cancelled.`:out.blocked==='cut'?out.why:`${id} is completed and cannot be cancelled.`,true);
       await loadData();
       return;
     }
@@ -865,7 +872,7 @@ window.cancelPO=async function(fbKey,poId){
     const untold=await told;
     showToast(`${id} cancelled ✓ — it stays in the registry.${jobsDone.length?` ${jobsDone.length} embellishment job${jobsDone.length===1?'':'s'} cancelled with it.`:''}${unchecked?' Its embellishment jobs could NOT be checked — look for open jobs on this PO in Embellishment Jobs.':''}${rolls?' '+rolls.text:''}${untold?' '+untold:''}`,unchecked||!!(rolls&&!rolls.ok)||!!untold);
     await loadData();
-    if(currentPage==='po-detail')renderDetailPage();else if(currentPage==='po-registry')renderPage('po-registry');
+    _poRedraw();
   }catch(e){showToast('Error: '+e.message,true);}
 };
 
@@ -1201,7 +1208,8 @@ window.poCutOverride=async function(fbKey,reasonArg){
   if(pre.state!=='ok'){showToast(`${po.id} is not waiting to be cut — there is nothing to approve.`,true);return;}
   let reason=reasonArg;
   if(reason===undefined){
-    const ans=await poAsk(`Approve a cut outside ${poCutPct(poCutGateNow())} of the ${po.qty||'?'} pcs ordered for ${po.id} (any quantity)?\n\nMustafa will be told.`,{field:'text',label:'Reason (required)',required:true,ok:'Approve'});
+    const cut=_poSumMap(po.cutEntry&&po.cutEntry.sizes);
+    const ans=await poAsk(`${cut?`${po.id}: ${cut} of ${po.qty||'?'} pieces are cut (${Math.round(cut/po.qty*100)}%). Approve this cut?`:`Approve a cut outside ${poCutPct(poCutGateNow())} of the ${po.qty||'?'} pcs ordered for ${po.id} (any quantity)?`}\n\nMustafa will be told.`,{field:'text',label:'Reason (required)',required:true,ok:'Approve'});
     if(ans===null)return;
     reason=ans.value;
   }
@@ -1231,6 +1239,9 @@ window.poCutOverride=async function(fbKey,reasonArg){
           priority:'high',actionRequired:false,actionUrl:'po-registry'
         });
       }
+      if(poIsV2(live))tx.set(doc(db,'hrm_notifications',nid+'_uzaib'),{   // Kashif waits for it: the bell opens his entry
+        id:nid+'_uzaib',type:'po_cut_override',source:'po_cutting',title:_poCutEsc(`Approved: ${po.id} can go live`),message:_poCutEsc(`${session.name} approved the cut of ${po.id}. Open it and make it live.`),
+        forUser:'uzaib',forRole:'',relatedTo:fbKey,createdAt:nowMs,readBy:[],priority:'high',actionRequired:true,actionUrl:'po-entry:'+po.id});
       return{ok:true};
     });
     if(out.already){showToast(`A variance is already approved on ${po.id} (by ${out.already.byName||out.already.by}).`);}
@@ -1240,7 +1251,7 @@ window.poCutOverride=async function(fbKey,reasonArg){
       showToast(`Cut variance approved on ${po.id} ✓${session.u!=='mustafa'?' — Mustafa has been told':''}`);
     }
     await loadData();
-    if(currentPage==='po-detail')renderDetailPage();
+    _poRedraw();
   }catch(e){showToast('Error: '+e.message+' (approving a variance needs a connection)',true);}
 };
 
@@ -1640,10 +1651,10 @@ window.markCuttingDone=async function(fbKey){
     // Tops up the embellishment job the fabric issue created with what was
     // ACTUALLY cut per size (and creates one if no issue ever did). Guarded —
     // no embellishments module, no change. See js/embellishments.js.
-    if(typeof embOnCuttingDone==='function')await embOnCuttingDone({...po,bundleIds:out.ids},{...actual}).catch(e=>console.warn('[pos] embellishment top-up failed:',e&&e.message));
-    showToast(fabricFail
+    const emb=typeof embOnCuttingDone==='function'?await embOnCuttingDone({...po,bundleIds:out.ids},{...actual}):null,embFail=emb&&emb.ok===false?' '+emb.error:'';
+    showToast((fabricFail
       ?`Cutting done ✓ — ${pend.length} bundles. Fabric was ${fabricFail.partial?'only PARTLY deducted':'NOT deducted'} (${fabricFail.error}) — deduct ${fabricFail.partial?'the skipped':'those'} rolls from Fabric Inventory by hand.`
-      :`Cutting done ✓ — ${pend.length} bundles${consumedFromInv?' · fabric deducted':''}`,!!fabricFail);await loadData();window.showPage('my-work');
+      :`Cutting done ✓ — ${pend.length} bundles${consumedFromInv?' · fabric deducted':''}`)+embFail,!!(fabricFail||embFail));await loadData();window.showPage('my-work');
   }catch(e){
     showToast(committed
       ?'Cutting was saved, but the screen could not refresh — reload the page. ('+e.message+')'

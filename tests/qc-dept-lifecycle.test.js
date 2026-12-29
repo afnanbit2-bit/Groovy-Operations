@@ -20,7 +20,7 @@ const {suite}=harness;
 const ROOT=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=JSON.stringify;
-const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js'];
+const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/vendor-pass.js'];
 const T0=Date.UTC(2026,11,16,6,0,0);
 const P='PO-366';
 const PEOPLE={faizan:{u:'faizan',name:'Faizan'},afnan:{u:'afnan',name:'Afnan'},ammar:{u:'ammar',name:'Ammar'},mustafa:{u:'mustafa',name:'Mustafa'},
@@ -99,6 +99,45 @@ async function checks(mut){
   K('phQcTolerance: under 40 units no tolerance at all (0, 1, 25, 39 are exact)',T.filter(t=>t[0]<40).every(t=>tol(t[0]).pieces===0&&tol(t[0]).exact===true));
   K('phQcTolerance: 40 and up is 2 % of the total, nearest piece, half up (40->1, 49->1, 50->1, 70->1, 74->1, 75->2, 100->2, 124->2, 125->3, 200->4)',T.filter(t=>t[0]>=40).every(t=>tol(t[0]).pieces===t[1]&&tol(t[0]).exact===false));
   K('phQcTolerance: junk (text, a fraction, negative, nothing) is exact, never a throw',[null,undefined,'x',-5,1.5,NaN].every(v=>{const r=base.run('phQcTolerance('+J(v===undefined?null:v)+')');return r.pieces===0&&r.exact===true;}));
+  // ── pieces at an outside vendor (js/vendor-pass.js), judged on the server's passes ──
+  { const m=mk({mut}),gp=x=>{m.store['gatepasses/GP-7']=Object.assign({id:'GP-7',poId:P,gpType:'garments',gpReason:'process',purpose:'Sublimation',dest:'Aqib',expectReturn:true,totalUnits:100,returnedQty:90},x);};
+    seed(m);gp();
+    const over=await add(m,'faizan',{S:50,M:41},0),r=await add(m,'faizan',{S:50,M:40},0),held=await close(m,'faizan',1);
+    K('vendor: 91 of the 90 that are back is refused and nothing is saved; 90 is received; the close is refused while 10 are out',!over.ok&&over.code==='at_vendor'&&/Only 90 more pieces/.test(over.error)&&r.ok&&r.rev===1&&!held.ok&&held.code==='at_vendor'&&/GP-7: 10 pieces are still at Aqib/.test(held.error));
+    gp({expectReturn:false,closedShort:true});
+    const no=await close(m,'faizan',1),c=await close(m,'mustafa',1),v=c.ok&&c.recon.closeVerdict;
+    K('vendor: 10 confirmed lost there, 90 received: QC is sent to a manager in words; a manager closes with no reason to type, the reason names the pass, the verdict keeps the cut 100, lost 10, expected 90',!no.ok&&/Afnan, Ammar or Mustafa/.test(no.error)&&c.ok&&v.total.cut===100&&v.total.lost===10&&v.total.expected===90&&v.total.diff===-10&&c.recon.cutLock.total===100&&/10 lost at Aqib, GP-7/.test(J(c.recon)));
+    const w=mk({mut});seed(w);w.store['gatepasses/GP-7']={id:'GP-7',poId:P,gpType:'garments',gpReason:'process',purpose:'Sublimation',dest:'Aqib',closedShort:true,expectReturn:false,totalUnits:100,returnedQty:98};
+    await add(w,'faizan',{S:50,M:48},0);const wc=await close(w,'faizan',1);
+    K('vendor: 2 lost of 100 is inside the tolerance: QC closes it plain, the cut stays 100 and the loss is written apart',wc.ok&&wc.recon.closeVerdict.total.cut===100&&wc.recon.closeVerdict.total.recv===98&&wc.recon.closeVerdict.total.lost===2);
+    // garment dye: QC counts once, the dye pass is made after it
+    const y=mk({mut}),dp=x=>{y.store['gatepasses/GP-8']=Object.assign({id:'GP-8',poId:P,gpType:'garments',gpReason:'process',purpose:'Garment dye',dest:'Febknit',expectReturn:true,totalUnits:100,returnedQty:0},x);};
+    seed(y,{work:{dye:true}});await add(y,'faizan',{S:50,M:50},0);const y1=await close(y,'faizan',1),y1m=await close(y,'mustafa',1);dp();const y2=await close(y,'faizan',1);dp({expectReturn:false,returnedQty:100});const y3=await close(y,'faizan',1);
+    K('garment dye: no close while its pass was never made (QC and manager alike), none while it is out; when it is back, QC closes with the count of the one receipt',!y1.ok&&/Make the gate pass for Febknit/.test(y1.error)&&!y1m.ok&&!y2.ok&&/GP-8: 100 pieces are still at Febknit/.test(y2.error)&&y3.ok&&y3.recon.closeVerdict.total.recv===100);
+    const z=mk({mut});seed(z,{work:{dye:true}});await add(z,'faizan',{S:50,M:50},0);const z1=await close(z,'faizan',1,{drop:['dye'],reason:'Dyed in October'}),z2=await close(z,'mustafa',1,{drop:['dye'],reason:'Dyed in October'});
+    K('garment dye: a manager may close without the pass, with a reason; QC may not',!z1.ok&&z2.ok&&/Dyed in October/.test(J(z.store)));
+    // an outside job that never got its gate pass (tester, 28 Dec: PO-413, PO-427)
+    const JB=[{kind:'printing',vendor:'Asghar Printing'},{kind:'embroidery',vendor:'Nisa Embroidery'}],back={expectReturn:false,returnedQty:100,purpose:'Printing',dest:'Asghar Printing'};
+    const e=mk({mut});seed(e,{jobs:JB});e.store['gatepasses/GP-9']=Object.assign({id:'GP-9',poId:P,gpType:'garments',gpReason:'process',totalUnits:100,items:[{size:'S',units:50},{size:'M',units:50}]},back);
+    await add(e,'faizan',{S:50,M:50},0);
+    const e1=await close(e,'faizan',1),e2=await close(e,'mustafa',1),e3=await close(e,'mustafa',1,{drop:['embroidery']}),e4=await close(e,'mustafa',1,{drop:['printing'],reason:'Customer took it plain'}),n0=J(e.store);
+    K('an outside job without a gate pass: QC and a manager are refused, the job and the next step are named, nothing is saved; a manager needs a reason and must have seen that job',[e1,e2,e4].every(x=>!x.ok&&x.code==='job_undone')&&/^Embroidery is not done\. Make the gate pass for Nisa Embroidery and record the return first\./.test(e1.error)&&!e3.ok&&/Write why Embroidery is not done/.test(e3.error)&&!/closed/.test(J(e.store['po_qc_recon/'+P].status))&&n0.indexOf('dropReason')<0);
+    const e5=await close(e,'mustafa',1,{drop:['embroidery'],reason:'Customer took it plain'}),rc=e.store['po_qc_recon/'+P];
+    K('a manager closes with the reason: it is on the close, on the PO, in the history, and the other two get a bell; no overrides row, so the live rules take it as a plain close',e5.ok&&rc.status==='closed'&&rc.closeVerdict.dropReason==='Customer took it plain'&&rc.closeVerdict.dropped[0].kind==='embroidery'&&!(rc.overrides||[]).length&&/closed without Embroidery: Customer took it plain/.test(J(pos(e)))&&hist(e).some(h=>h.type==='qc_closed'&&h.data.dropped==='Embroidery'&&h.reason==='Customer took it plain')&&Object.keys(e.store).filter(k=>k.startsWith('hrm_notifications/')).length===2);
+    const e6=await e.call('afnan','phQcReopen("'+P+'",'+A('afnan',{expectedRev:2,reason:'Embroidery is needed after all'})+')'),due=e.run('vgpDue('+J(pos(e))+',"embroidery",'+J([e.store['gatepasses/GP-9']])+')');
+    K('not a dead end: an owner reopens it, the PO is back at QC and the gate pass for the job can be made',e6.ok&&pos(e).currentStage==='qc'&&!!due&&due.max===100);
+    const h2=mk({mut});seed(h2,{jobs:JB});h2.store['gatepasses/GP-9']=Object.assign({},e.store['gatepasses/GP-9'],{expectReturn:true,returnedQty:0});
+    K('the next step is told while the job before is still out, and for both jobs when none was sent',/^Embroidery is not done\. Printing has to come back first\. Then make the gate pass for Nisa Embroidery/.test(h2.run('vgpUndoneWhy('+J(pos(h2))+','+J([h2.store['gatepasses/GP-9']])+')'))&&/^Printing and Embroidery are not done\. Make the gate pass for Asghar Printing/.test(h2.run('vgpUndoneWhy('+J(pos(h2))+',[])')));
+    // QC asks the managers: on the PO, once per count
+    const q=mk({mut});seed(q);await add(q,'faizan',{S:50,M:40},0);
+    const ask=(w,n)=>q.call(w,'phQcAsk("'+P+'",'+J(n)+','+A(w)+')'),q1=await ask('faizan',{recv:90,want:100}),q2=await ask('haris',{recv:90,want:100}),bells=()=>['afnan','ammar','mustafa','faizan'].map(u=>q.run('phQcAskBells('+J([pos(q)])+',"'+u+'")'));
+    const b1=bells();
+    K('QC asks once: the second press writes nothing; each manager gets one bell that opens the PO, QC none; no hrm_notifications row is written (the live rules refuse it from QC)',q1.ok&&!q1.already&&q2.ok&&q2.already&&pos(q).qcAsk.by==='faizan'&&b1.slice(0,3).every(l=>l.length===1&&l[0].actionUrl==='qc-dept:'+P&&/90 of 100/.test(l[0].message))&&b1[3].length===0&&!Object.keys(q.store).some(k=>k.startsWith('hrm_notifications/')));
+    q.run('session={u:"ammar",name:"Ammar",role:"owner"}');await q.run('phQcAskRead("'+P+'")');const b2=bells();const q0=await ask('arfat',{recv:90,want:100});
+    await add(q,'faizan',{M:5},1);const b3=bells(),q3=await ask('faizan',{recv:95,want:100});
+    K('one manager dismisses it for himself only; after another receipt the question is gone and can be asked again; a person outside QC cannot ask',b2.map(l=>l.length).join()==='1,0,1,0'&&!q0.ok&&b3.every(l=>!l.length)&&q3.ok&&!q3.already);
+    const o=mk({mut});o.store['pos/'+P]=f2({flow:undefined});delete o.store['pos/'+P].flow;o.store['gatepasses/GP-7']=Object.assign({},m.store['gatepasses/GP-7'],{expectReturn:true,closedShort:false});
+    K('vendor: an old-style PO never looks at the passes',(await add(o,'faizan',{S:50,M:50},0)).ok&&!o.log.queries.includes('gatepasses')); }
   // ── pure: the stage self-heal ──
   const stg=po=>base.run('phStageOf('+J(po)+')');
   K('phStageOf: a LIVE flow:2 PO still at bundling reads as qc (PO-366\'s shape)',stg(f2({currentStage:'bundling'}))==='qc');

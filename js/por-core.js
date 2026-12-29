@@ -388,9 +388,10 @@ const _POR_MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','
 /* ── the miles: where a PO is ────────────────────────────────────────────
    Printing, embroidery, sublimation, stitching and garment dye write nothing on a PO by themselves, and making a PO live puts its currentStage
    straight to 'qc'. So currentStage says nothing about the place after the cut. The place is what a PERSON said last (po.moves, js/po-track.js).
-   A gate pass to a vendor (printing, embroidery, sublimation) that names its PO (poId; the form on the Gate Pass page does not, only the automatic passes of js/vendor-pass.js will) is a record of the same weight: at that vendor since the pass day, until a
-   later word or QC. Fully back = "Back from X, place not told", never the next place. QC's own counts are the third: the first pieces COUNTED move the PO to QC (28 Dec 2026), and
+   A gate pass to a vendor (printing, embroidery, sublimation; js/vendor-pass.js) that names its PO (poId; one typed by hand on the Gate Pass page does not) is a record of the same weight: at that vendor since the pass day, until a
+   later word or QC. Fully back = "Back from X", never the next place. QC's own counts are the third: the first pieces COUNTED move the PO to QC (28 Dec 2026), and
    "QC has 5 of 146" is said with it. Pressing "Start receiving" moves nothing. A later word wins, until QC counts pieces after it. Nobody said and QC counted nothing = "After the cut".
+   Garment dye with a gate pass is ended by that pass coming back: then the pieces are at QC, and so they are after every job behind it. Late pieces QC counts meanwhile do not end it.
    docs/claude/po-flow.md. */
 const POR_MILES=Object.freeze([['draft','Draft'],['cutting','Cutting'],['cut','After the cut'],['either','Next job not known'],['printing','Printing'],
   ['embroidery','Embroidery'],['sublimation','Sublimation'],['stitching','Stitching'],['dye','Garment dye'],['qc','QC'],['done','Finished']].map(m=>Object.freeze({id:m[0],label:m[1]})));   // in chain order. 'either' is never a place, only a step to come
@@ -424,12 +425,14 @@ function porQc(po){
   Q.lastMs=Q.counts.length?Q.counts[Q.counts.length-1].ms:null;
   return Q;
 }
-// The job of a gate pass that took a PO's pieces to a vendor, or ''. "Sublimation print" is sublimation.
-const _POR_PASS_JOB=[['sublimation',/subl/i],['printing',/print/i],['embroidery',/emb/i]];
+// The job of a gate pass that took a PO's pieces to a vendor, or ''. The words are read as js/vendor-pass.js vgpKindOf reads them ("Sublimation print" is sublimation).
+const _POR_PASS_JOB=[['sublimation',/subl/i],['printing',/print/i],['embroidery',/emb/i],['dye',/\bdy(e|ing)/i]];
 function porJobOfPass(g){
   if(!_porObj(g)||!g.poId||g.gpType!=='garments'||g.gpReason!=='process')return'';
   const j=_POR_PASS_JOB.find(x=>x[1].test(_porStr(g.purpose)));return j?j[0]:'';
 }
+/* The new flow of a garment dye PO: stitching, QC counts, garment dye, QC again, then the jobs not marked after:'cut'. -> the kinds of those jobs, or null for any other PO. js/vendor-pass.js vgpJobs reads it the same way. */
+function _porLate(P){return porIsV2(P)&&_porObj(P.work)&&P.work.dye&&(Array.isArray(P.jobs)||P.sheetVersion>0)?(_porPoJobs(P)||POR_JOBS.filter(j=>P.work[j]).map(kind=>({kind}))).filter(j=>j.after!=='cut').map(j=>j.kind):null;}
 const _porPassOver=g=>g.expectReturn!==true&&!!(g.closedAt||g.closedShort||g.returnStatus==='Complete');   // all of it back, or closed short
 /* The passes of one stay at a vendor, added up: {dest, ids, sent, back, over, short, why, due}. short: pieces somebody closed as not coming back (the pass has no field for damage). */
 function porVendor(l){
@@ -439,14 +442,15 @@ function porVendor(l){
 }
 // What was recorded about the place after the cut, in the order it was RECORDED (`at`); `sinceMs` is the day it is about.
 function porEvents(po,qc,passes){
-  const P=_porObj(po)?po:{},Q=qc||porQc(P),out=[],back=porMs(P.qcReopenedAt);
+  const P=_porObj(po)?po:{},Q=qc||porQc(P),out=[],back=porMs(P.qcReopenedAt),late=_porLate(P);
   const ev=porWords(P).map(m=>({id:m.to,how:'move',at:porMs(m.at)||0,sinceMs:porMs(m.day)!==null?porMs(m.day):porMs(m.at),by:_porStr(m.byName||m.by)}));
   const gone=(passes||[]).filter(g=>!g.voided&&!g.cancelled&&!g.sale);           // a removed or cancelled pass counts nothing
+  const dyeOut=ms=>gone.some(g=>porJobOfPass(g)==='dye'&&(porMs(g.ts)||_porPassMs(g)||0)<=ms&&!(_porPassOver(g)&&(porMs(g.closedAt)||0)<=ms));   // Febknit had the lot at that moment
   gone.forEach(g=>{
     const id=porJobOfPass(g),ts=porMs(g.ts)||_porPassMs(g)||0;
     ev.push({id:id,how:'pass',at:ts,sinceMs:_porPassMs(g),by:'',pass:g});
     const end=porMs(g.closedAt);
-    if(_porPassOver(g)&&!gone.some(x=>x!==g&&porJobOfPass(x)===id&&!_porPassOver(x)))ev.push({id:'cut',how:'back',of:id,at:Math.max(ts,end||0)+1,sinceMs:end,by:''});
+    if(_porPassOver(g)&&!gone.some(x=>x!==g&&porJobOfPass(x)===id&&!_porPassOver(x)))ev.push({id:late&&(id==='dye'||late.indexOf(id)>=0)?'qc':'cut',how:'back',of:id,at:Math.max(ts,end||0)+1,sinceMs:end,by:''});
   });
   Q.counts.forEach(c=>ev.push({id:'qc',how:'qc',counted:true,at:c.ms||0,sinceMs:c.ms,by:c.by}));
   if(back!==null&&!Q.closed)ev.push({id:'qc',how:'qc',at:back,sinceMs:back,by:_porStr(P.qcReopenedBy)});   // QC closed it and opened it again: the pieces are there
@@ -456,7 +460,7 @@ function porEvents(po,qc,passes){
   }
   ev.sort((a,b)=>a.at-b.at).forEach(e=>{
     const l=out[out.length-1];
-    if(l&&l.id==='dye'&&!e.counted&&(e.how==='qc'||e.how==='pass'))return;            // a garment dye lot is ended by a word, or by pieces QC counts after it
+    if(l&&l.id==='dye'&&(e.how==='pass'&&e.id!=='dye'||e.how==='qc'&&(!e.counted||dyeOut(e.at))))return;   // a garment dye lot is ended by a word, by its own pass coming back, or, with no pass out, by pieces QC counts after it
     if(e.how!=='back'||(l&&l.id===e.of))out.push(e);                                  // back from a vendor says nothing once the PO is known to be elsewhere
   });
   return out;
@@ -479,7 +483,7 @@ function porVisits(f){
   if(f.stage==='cancelled')ev.push({id:'cancelled',how:'',sinceMs:f.cancelled.at,by:f.cancelled.by});
   ev.forEach(e=>{                                      // the same place again is the same visit and keeps its first day
     const l=out[out.length-1];
-    if(e.how==='back')out.push({id:'cut',sinceMs:e.sinceMs,by:'',how:'back',at:e.at,label:'Back from '+(l.out?porVendor(l.out).dest:porMileLabel(e.of)),out:l.out});
+    if(e.how==='back')out.push({id:e.id,sinceMs:e.sinceMs,by:'',how:'back',at:e.at,label:'Back from '+(l.out?porVendor(l.out).dest:porMileLabel(e.of)),out:l.out});
     else if(l.id!==e.id)out.push({id:e.id,sinceMs:e.sinceMs,by:e.by,how:e.how,at:e.at,out:e.pass?[e.pass]:undefined});
     else if(e.pass)l.out=(l.out||[]).concat(e.pass);
     else if(l.sinceMs===null)l.sinceMs=e.sinceMs;
@@ -518,8 +522,9 @@ function _porPoJobs(P){return Array.isArray(P.jobs)?P.jobs.filter((j,i,l)=>_porO
 function porDue(po,lib){
   const P=_porObj(po)?po:{},code=_porStr(P.code).trim().toUpperCase(),name=_porStr(P.name).trim();
   const J=porIsV2(P)?_porPoJobs(P):null;
-  if(J)return{jobs:J.map(j=>j.kind),dye:!!(_porObj(P.work)&&P.work.dye),how:'tick',why:'ticked on the PO',vendor:Object.fromEntries(J.map(j=>[j.kind,_porStr(j.vendor).trim()]))};
-  if(P.sheetVersion>0&&_porObj(P.work))return Object.assign(_porWorkJobs(P.work),{how:'tick',why:'ticked on the PO'});
+  const late=_porLate(P);                             // the jobs that wait for the garment dye
+  if(J)return{jobs:J.map(j=>j.kind),dye:!!(_porObj(P.work)&&P.work.dye),late:late,how:'tick',why:'ticked on the PO',vendor:Object.fromEntries(J.map(j=>[j.kind,_porStr(j.vendor).trim()]))};
+  if(P.sheetVersion>0&&_porObj(P.work))return Object.assign(_porWorkJobs(P.work),{late:late,how:'tick',why:'ticked on the PO'});
   if(!_porObj(lib))return{jobs:[],dye:false,how:'unknown',why:'the Product Library is not open on this device yet'};
   if(_porDueLib!==lib){_porDueLib=lib;_porDueMemo=new Map();}
   const key=code+'|'+name;if(_porDueMemo.has(key))return _porDueMemo.get(key);
@@ -548,7 +553,8 @@ function porNext(f){
   if(!f.live||k<0)return null;
   if(at==='dye')return{id:'qc',label:porMileLabel('qc'),sure:true,why:'to be counted again'};
   if(D.how==='unknown')return at==='qc'||at==='stitching'?null:{id:'',label:'not known',sure:true,why:D.why};
-  const id=k<_porAt('stitching')?D.jobs.find(j=>been.indexOf(j)<0)||'stitching':D.dye&&been.indexOf('dye')<0?'dye':at==='qc'?'':'qc';
+  const left=l=>l.find(j=>been.indexOf(j)<0),after=D.late?['dye'].concat(D.late):[];
+  const id=D.late?at==='qc'?left(after)||'':at==='stitching'||after.indexOf(at)>=0?'qc':left(D.jobs.filter(j=>after.indexOf(j)<0))||'stitching':k<_porAt('stitching')?D.jobs.find(j=>been.indexOf(j)<0)||'stitching':D.dye&&been.indexOf('dye')<0?'dye':at==='qc'?'':'qc';
   return id?{id:id,label:porMileLabel(id),sure:D.how==='tick',why:D.vendor&&D.vendor[id]||D.why}:null;
 }
 // The PO's own track: where it was, where it is, what comes. state: done | now | missed (passed, nobody told) | todo. sure:false = only worked out.
@@ -558,6 +564,7 @@ function porSteps(f,now){
   POR_JOBS.forEach(j=>{on[j]=D.jobs.indexOf(j)>=0;});
   const jobs=D.jobs.concat(POR_JOBS.filter(j=>D.jobs.indexOf(j)<0)),all=POR_MILES.map(m=>m.id).filter(id=>POR_JOBS.indexOf(id)<0);
   all.splice(all.indexOf('stitching'),0,...jobs);                                     // the vendor jobs in the order this PO travels
+  if(D.late)['dye'].concat(D.late).forEach(id=>{all.splice(all.indexOf(id),1);all.splice(all.indexOf('done'),0,id);});   // QC counts first, then the garment dye and the jobs after it
   const way=all.filter(id=>on[id]!==false),pos=id=>all.indexOf(id);
   const add=(id,state,v)=>out.push(Object.assign({id:id,label:porMileLabel(id),state:state,sure:!(guess&&(id==='dye'||POR_JOBS.indexOf(id)>=0)&&been.indexOf(id)<0)},v));
   let at=-1;
@@ -567,7 +574,7 @@ function porSteps(f,now){
     add(v.id,v===last&&!ended?'now':'done',{label:v.label||porMileLabel(v.id),out:v.how==='back'?undefined:v.out,sinceMs:v.sinceMs,by:v.by,how:v.how,days:v===last?(ended?null:f.days):_porMin0(porDaysBetween(v.sinceMs,end))});
     at=Math.max(at,k);
   });
-  if(!ended)way.forEach(id=>{if(pos(id)>(last.how==='back'?at:pos(last.id)))add(id,'todo');});
+  if(!ended)way.forEach(id=>{if(pos(id)>(D.late||last.how==='back'?at:pos(last.id)))add(id,'todo');});
   return out;
 }
 // The pieces of a PO: what was cut, else what was ordered.

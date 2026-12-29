@@ -1,9 +1,9 @@
 ---
 owner: Afnan (and his Claude sessions)
 updated: 2026-12-28
-now: New PO second version and the new PO Registry are live (28 Dec); Cutting with vendor gate passes is next (on a branch, not live)
+now: New PO second version and PO Registry are live (28 Dec); Cutting with vendor gate passes is ready to merge (Afnan's yes, 29 Dec)
 next: Studio colours on those screens; Vendors and Stitching, then QC, garment dye and the warehouse
-blocked: Afnan's yes to release Cutting; a few answers listed under Open
+blocked: a few answers listed under Open
 ---
 
 # Afnan: plan
@@ -15,11 +15,10 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - **Suggested POs and New PO, first version (Built, live).**
 - **New PO, second version (Built, live since 28 Dec).** Suggestions and New PO on one screen, quantities that follow the cutting ratio, any product accepted, missing details saved to the library.
 - **PO Registry as a tracking hub (Built, live since 28 Dec, pull request 239).** Three full-width screens: what is stuck, one place, one PO. A look-only check with the real POs is still to be done.
-- **Cutting and vendor gate passes (Built on a branch, not live).** Being corrected after a test with 50 sample POs. Waiting for Afnan's yes.
+- **Cutting and vendor gate passes (Built, merging).** Released on Afnan's yes of 29 Dec. PO Queue, Today's Cutting, Calendar and Overview leave Production Ops with it.
 - **New stock sync (Built, runs beside the old one).** No team screen uses it yet. It is being compared with the shop until 2 January.
 
 ## Next
-- Release Cutting with vendor gate passes, after Afnan's yes.
 - Change New PO, PO Registry and Cutting from slate to Studio colours (see Proposed for when).
 - Vendors tab and a Stitching screen.
 - QC, garment dye, B-stock and warehouse logic.
@@ -65,12 +64,13 @@ None at the moment.
 - Production under one roof (New PO, PO Registry, Product Library and vendor management in Production Ops, each tab full screen): Afnan asked for it on 28 Dec and closed the topic the same day without approving the build.
 - The order of outside jobs when a PO has more than one, and who makes the second gate pass.
 - How bundles going out and coming back are counted: Afnan wants this worked out better (28 Dec).
+- Studio colours or slate on Cutting: it goes out in slate and changes to Studio afterwards (see Proposed).
 - Who publishes database rules: not settled between the owners.
 - Who enters stitching's counts.
 
 ## Claims (28 Dec 2026)
 - New PO and PO Registry are released; their claims are finished.
-- **Cutting and vendor gate passes** (`claude/project-thread-tx6ecx`, not yet approved for release): `index.html` and `sw.js` at the moment of the merge, `css/main.css`, `css/workbench.css`, `js/auth.js`, `js/embellishments.js`, `js/fabric.js`, `js/gatepass.js`, `js/gp-*.js`, `js/hrm.js`, `js/ph-*.js`, `js/po-*.js`, `js/por-*.js`, `js/pos.js`, `js/print-engine.js`, `js/qc-dept.js`, `js/qc-shared.js`, `js/shared.js`, `js/shopify.js`, `js/store-accounts.js`, `js/scan-box.js`, `js/vendor-pass.js`. Whoever merges second brings the two together.
+- **Cutting and vendor gate passes** (`claude/project-thread-tx6ecx`, approved by Afnan on 29 Dec; the claim ends with the merge): `index.html` and `sw.js` at the moment of the merge, `css/main.css`, `css/workbench.css`, `js/auth.js`, `js/embellishments.js`, `js/fabric.js`, `js/gatepass.js`, `js/gp-*.js`, `js/hrm.js`, `js/ph-*.js`, `js/po-*.js`, `js/por-*.js`, `js/pos.js`, `js/print-engine.js`, `js/qc-dept.js`, `js/qc-shared.js`, `js/shared.js`, `js/shopify.js`, `js/store-accounts.js`, `js/scan-box.js`, `js/vendor-pass.js`. Whoever merges second brings the two together.
 - No claim on `netlify.toml`, `CLAUDE.md`, `.github/workflows/*`, `firestore.rules` or `package.json`.
 
 ## Asks and answers

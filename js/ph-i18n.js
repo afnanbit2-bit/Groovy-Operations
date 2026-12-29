@@ -1,7 +1,7 @@
 /* ─────────────────────────────────────────────────────────────────────────
    Production Ops — Urdu / English strings and helpers (13 Oct 2026).
 
-   NOT WIRED YET: no screen calls this file. It is a table plus pure helpers for a later wave.
+   English for everybody; the Urdu / English switch is per device and stays where somebody set it.
    Urdu is shown ON SCREEN only (the browser shapes it with the self-hosted Jameel Noori Nastaleeq
    @font-face). It must NEVER be routed to a PDF (jsPDF cannot draw it: see CLAUDE.md "Print design
    system > Fonts"). Nothing here builds HTML from a string: DOM nodes use createElement/textContent.
@@ -12,12 +12,11 @@
    Public API (the only globals besides PH_I18N_*):
      phI18nT(key,params,lang)   string, never throws, falls back en then the key
      phI18nPair(key,params)     {ur,en}
-     phI18nGetLang(username) / phI18nSetLang(lang) / phI18nOnChange(fn) / phI18nLangFor(username)
+     phI18nLangFor() / phI18nSetLang(lang) / phI18nOnChange(fn)
      phI18nNode(doc,key,params,opts)   Urdu-first block, or just English
-     phI18nToggleNode(doc,username)    the Urdu / English switch
+     phI18nToggleNode(doc)    the Urdu / English switch
    ───────────────────────────────────────────────────────────────────────── */
 
-const PH_I18N_URDU_FIRST_USERS=['uzaib'];
 const PH_I18N_LANG_KEY='groovy-ph-lang';
 const PH_I18N_LANGS=['ur-first','en'];
 
@@ -35,30 +34,15 @@ function _phI18nAdd(k,en,ur,review){PH_I18N_STR[k]=review?{en:en,ur:ur,review:tr
   A('shell.menu_show','Show menu','مینو دکھائیں');
   A('shell.rail_label','Production Ops sections','پروڈکشن آپس کے حصے');
   A('shell.view_only','View only','صرف دیکھ سکتے ہیں');
-  A('shell.tab_overview','Overview','خلاصہ');
-  A('shell.tab_queue','PO Queue','پی او قطار');
-  A('shell.tab_cutting',"Today's Cutting",'آج کی کٹنگ');
+  A('shell.tab_cutting','Cutting','کٹنگ');
   A('shell.tab_registry','PO Registry','پی او رجسٹری',true);
   A('shell.tab_fabric','Fabric Inventory','کپڑے کا اسٹاک',true);
   A('classic.snapshot_note','This list is a snapshot until you press Refresh.','یہ فہرست تازہ کرنے تک پرانی رہتی ہے۔',true);
   A('shell.retry','Retry','دوبارہ کوشش');
   A('shell.refresh','Refresh','تازہ کریں');
   A('shell.refreshing','Refreshing…','تازہ ہو رہا ہے…');
-  A('shell.saving','Saving…','محفوظ ہو رہا ہے…');
   A('shell.loading','Loading Production Ops data','ڈیٹا آ رہا ہے');
   A('shell.loading_short','Loading','لوڈ ہو رہا ہے');
-  A('shell.loading_pos','Loading the POs','پی اوز لوڈ ہو رہے ہیں');
-  A('shell.chip_loaded','✓ Loaded','✓ لوڈ ہو گیا');
-  A('shell.chip_failed','✕ FAILED','✕ ناکام');
-  A('shell.chip_loading','… Loading','… لوڈ ہو رہا ہے');
-  A('shell.not_loaded_yet','not loaded yet','ابھی لوڈ نہیں ہوا');
-  A('shell.read_failed','read failed','پڑھنے میں ناکامی');
-  A('shell.unavailable','unavailable — {collection}','دستیاب نہیں — {collection}');
-  A('shell.saved','saved','محفوظ ہے');
-  A('shell.none_saved_defaults','none saved yet - defaults apply','ابھی کچھ محفوظ نہیں - ڈیفالٹ لگے ہیں');
-  A('shell.record_one','{n} record','{n} ریکارڈ');
-  A('shell.record_many','{n} records','{n} ریکارڈ');
-  A('shell.data_read_open','Data read on open','کھولتے وقت پڑھا گیا ڈیٹا');
   A('shell.could_not_read_one','Could not read {n} collection','{n} کلیکشن نہیں پڑھ سکے');
   A('shell.could_not_read_many','Could not read {n} collections','{n} کلیکشنز نہیں پڑھ سکے');
   A('shell.not_shown_as_zero','Nothing below is shown as zero for a collection that failed: it reads "not loaded".','جو کلیکشن ناکام ہوئی اس کا کوئی نمبر زیرو نہیں دکھایا جاتا: وہاں "لوڈ نہیں ہوا" لکھا ہے۔');
@@ -70,12 +54,6 @@ function _phI18nAdd(k,en,ur,review){PH_I18N_STR[k]=review?{en:en,ur:ur,review:tr
   A('shell.tab_failed','This tab could not be drawn','یہ ٹیب کھل نہیں سکا');
   A('shell.tab_empty','This tab drew nothing.','اس ٹیب میں کچھ نہیں آیا۔');
   A('shell.data_layer_missing','js/ph-data.js did not load - refresh the page.','ڈیٹا فائل لوڈ نہیں ہوئی - پیج ریفریش کریں۔');
-  A('shell.tabs_you_can_open','Tabs you can open','جو ٹیب آپ کھول سکتے ہیں');
-  A('shell.you_are_here','you are here','آپ یہاں ہیں');
-  A('shell.placeholder_until_built','placeholder until built','ابھی بنا نہیں');
-  A('shell.overview_blurb','Production Ops shell. The modules arrive tab by tab; this page shows what the data layer has read.','پروڈکشن آپس کا ڈھانچہ۔ ٹیب ایک ایک کر کے آئیں گے؛ یہ پیج دکھاتا ہے کہ ڈیٹا کیا پڑھا گیا۔',true);
-  A('shell.readonly_note',"Your account can see Overview, PO Queue and Today's Cutting. Overview is view-only: PO drafts are entered in PO Queue and the cut is recorded in Today's Cutting.",'آپ خلاصہ، پی او قطار اور آج کی کٹنگ دیکھ سکتے ہیں۔ خلاصہ صرف دیکھنے کے لیے ہے: پی او ڈرافٹ پی او قطار میں لکھے جاتے ہیں اور کٹ آج کی کٹنگ میں درج ہوتی ہے۔',true);
-  A('shell.open_monitor','Open the Monitor','مانیٹر کھولیں');
 
   /* ── generic read failures (pos / cut jobs) ───────────────────── */
   A('err.refused','{col}: could not be read - the signed-in account is refused. Retry; if it persists, check the published firestore.rules.','{col}: پڑھا نہیں جا سکا - اس اکاؤنٹ کو اجازت نہیں۔ دوبارہ کوشش کریں؛ پھر بھی نہ ہو تو rules چیک کروائیں۔',true);
@@ -85,79 +63,20 @@ function _phI18nAdd(k,en,ur,review){PH_I18N_STR[k]=review?{en:en,ur:ur,review:tr
   A('err.failed','{col}: read failed ({why})','{col}: پڑھنے میں ناکامی ({why})');
   A('err.not_loaded','{col}: not loaded.','{col}: لوڈ نہیں ہوا۔');
 
-  /* ── PO Queue board ───────────────────────────────────────────── */
-  A('queue.blurb_mgr','Every released PO as a tile, by stage. Plan a cut day and master; owners and Mustafa can force a PO forward past cutting.','ہر ریلیز پی او اپنے مرحلے کے مطابق ایک ٹائل میں۔ کٹنگ کا دن اور ماسٹر طے کریں؛ اونرز اور مصطفیٰ پی او کو کٹنگ سے آگے بھیج سکتے ہیں۔',true);
-  A('queue.blurb_floor','The board is for looking: your account cannot plan or move a PO.','بورڈ صرف دیکھنے کے لیے ہے: آپ پی او کا پلان یا مرحلہ نہیں بدل سکتے۔');
-  A('queue.lane_cutting','Cutting','کٹنگ');
-  A('queue.lane_bundling','Bundling','بنڈلنگ');
-  A('queue.lane_stitching','Stitching','سلائی');
-  A('queue.lane_printing','Printing','پرنٹنگ');
-  A('queue.lane_washing','Washing','واشنگ');
-  A('queue.lane_qc','Final QC','فائنل کیو سی');
-  A('queue.lane_completed','Completed','مکمل');
-  A('queue.lane_unknown','Stage not recognised','مرحلہ پہچانا نہیں گیا');
-  A('queue.could_not_read','Could not read the POs','پی اوز پڑھ نہیں سکے');
-  A('queue.could_not_refresh','Could not refresh the POs','پی اوز تازہ نہیں ہو سکے');
-  A('queue.only_newest','Only the newest {n} POs were read; older ones are not on the board.','صرف تازہ ترین {n} پی او پڑھے گئے؛ پرانے بورڈ پر نہیں ہیں۔');
-  A('queue.jobs_not_loaded','Cut plans (po_cut_jobs) are not loaded, so planned days and masters are not shown and plans cannot be changed. Use Retry in the banner above.','کٹ پلان (po_cut_jobs) لوڈ نہیں ہوئے، اس لیے پلان کا دن اور ماسٹر نظر نہیں آ رہے اور پلان بدلا نہیں جا سکتا۔ اوپر والے بینر میں دوبارہ کوشش دبائیں۔',true);
-  A('queue.masters_not_loaded','Cutting masters are not loaded, so a master cannot be picked.','کٹنگ ماسٹرز لوڈ نہیں ہوئے، اس لیے ماسٹر چنا نہیں جا سکتا۔');
-  A('queue.settings_not_loaded','Settings are not loaded: delay thresholds and capacity use the built-in defaults.','سیٹنگز لوڈ نہیں ہوئیں: تاخیر کی حد اور گنجائش ڈیفالٹ ہیں۔');
-  A('queue.explain','Cutting moves on when the cut is recorded on the cutting screen; the other stages are completed by their own queues. Force-advance is an owner override and asks first. Delay is judged for POs at cutting; age since "created" is shown but never counted as a delay.','کٹنگ تب آگے جاتی ہے جب کٹنگ اسکرین پر کٹ درج ہو؛ باقی مرحلے اپنی اپنی قطار میں مکمل ہوتے ہیں۔ زبردستی آگے بھیجنا اونر کا اختیار ہے اور پہلے پوچھتا ہے۔ تاخیر صرف کٹنگ والے پی اوز کی گنی جاتی ہے؛ "بنے ہوئے" کے دن دکھائے جاتے ہیں مگر تاخیر نہیں گنے جاتے۔',true);
-  A('queue.no_pos_read','No POs read','کوئی پی او نہیں پڑھا گیا');
-  A('queue.afloat_tip','Units afloat: the issued pieces of released POs still at cutting','افلوٹ: وہ جاری شدہ پیس جن کے پی او ابھی کٹنگ پر ہیں',true);
-  A('queue.in_production_tip','Released POs from cutting to final QC','کٹنگ سے فائنل کیو سی تک ریلیز پی او');
-  A('queue.reserved_n','Reserved {n}','ریزرو {n}');
-  A('queue.completed_n','Completed {n}','مکمل {n}');
-  A('queue.cancelled_hidden','Cancelled {n} (hidden)','کینسل {n} (چھپے ہوئے)');
-  A('queue.unrecognised_n','Unrecognised stage {n}','نامعلوم مرحلہ {n}');
-  A('queue.without_qty','{n} without a quantity','{n} بغیر مقدار کے');
-  A('queue.filter_label','Filter the board','بورڈ کو فلٹر کریں');
-  A('queue.all_seasons','All seasons','تمام سیزن');
-  A('queue.no_season','No season','سیزن نہیں');
-  A('queue.all_masters','All masters','تمام ماسٹرز');
-  A('queue.unassigned_plans_not_loaded','Unassigned (plans not loaded)','کسی کو نہیں دیا (پلان لوڈ نہیں)');
-  A('queue.search_placeholder','Article code or name','آرٹیکل کوڈ یا نام');
-  A('queue.search_label','Search article code or name','آرٹیکل کوڈ یا نام تلاش کریں');
-  A('queue.delayed_only','Delayed only','صرف لیٹ');
-  A('queue.no_pos','No POs','کوئی پی او نہیں');
-  A('queue.no_pos_msg','The POs were read and there are none (cancelled POs are not shown).','پی اوز پڑھے گئے اور کوئی نہیں ہے (کینسل پی او نہیں دکھائے جاتے)۔');
-  A('queue.no_match','No POs match the filters.','فلٹر سے کوئی پی او نہیں ملا۔');
-  A('queue.nothing_here','Nothing here.','یہاں کچھ نہیں۔');
-  A('queue.show_more','Show {n} more','{n} اور دکھائیں');
-  A('queue.afloat_mark','Issued pieces not yet cut: units afloat','جاری شدہ پیس جو ابھی کٹے نہیں: افلوٹ',true);
-  A('queue.season_guessed','Guessed from the planned day, not stored on the PO','پلان کے دن سے اندازہ، پی او پر درج نہیں');
-  A('queue.season_stored','Season stored on the PO','سیزن پی او پر درج ہے');
-  A('queue.season_none','No season stored and no day to guess from','نہ سیزن درج ہے نہ اندازے کو دن');
-  A('queue.no_article_code','(no article code)','(آرٹیکل کوڈ نہیں)');
-  A('queue.qty_unknown','quantity unknown','مقدار معلوم نہیں');
-  A('queue.pcs','{n} pcs','{n} عدد');
-  A('queue.pcs_cut','{n} pcs (cut)','{n} عدد (کٹے ہوئے)');
-  A('queue.plan_not_loaded','Plan: not loaded','پلان: لوڈ نہیں ہوا');
-  A('queue.cut_on','Cut {day}','کٹنگ {day}');
-  A('queue.no_cut_day','No cut day','کٹنگ کا دن نہیں');
-  A('queue.no_master','no master','ماسٹر نہیں');
-  A('queue.not_planned','Not planned','پلان نہیں ہوا');
-  A('queue.open','Open {po}','{po} کھولیں');
-  A('queue.change_plan','Change plan','پلان بدلیں');
-  A('queue.plan_cut','Plan cut','کٹنگ پلان');
-  A('queue.plan_cut_of','Plan the cut of {po}','{po} کی کٹنگ کا پلان');
-  A('queue.plan_title','Plan the cut · {po}','کٹنگ پلان · {po}');
-  A('queue.plan_day','Planned cut day (leave empty for none)','کٹنگ کا دن (نہ ہو تو خالی چھوڑیں)');
-  A('queue.master','Cutting master','کٹنگ ماسٹر');
-  A('queue.no_master_opt','— No master —','— کوئی ماسٹر نہیں —');
-  A('queue.master_current','{name} (current, not in the active list)','{name} (موجودہ، فعال فہرست میں نہیں)');
-  A('queue.masters_unreadable','Cutting masters could not be read, so the master cannot be changed now.','کٹنگ ماسٹرز پڑھے نہیں گئے، اس لیے ابھی ماسٹر بدلا نہیں جا سکتا۔');
-  A('queue.save_plan','Save plan','پلان محفوظ کریں');
-  A('queue.nothing_changed','Nothing changed.','کچھ نہیں بدلا۔');
-  A('queue.plan_saved','Plan saved for {po}','{po} کا پلان محفوظ ہو گیا');
-  A('queue.plan_not_saved','Could not save the plan.','پلان محفوظ نہیں ہو سکا۔');
-  A('queue.bad_day','The cut day must be a real day, YYYY-MM-DD.','کٹنگ کا دن اصلی تاریخ ہو، YYYY-MM-DD۔');
-  A('queue.master_not_in_registry','That cutting master is not in the registry.','یہ کٹنگ ماسٹر رجسٹر میں نہیں ہے۔');
-  A('queue.planning_managers','Planning is for the Production Ops managers (Afnan, Ammar, Mustafa).','پلان بنانا پروڈکشن آپس کے منیجرز (عفنان، عمار، مصطفیٰ) کا کام ہے۔',true);
-  A('queue.writers_missing','The Production Ops writers did not load - refresh the page.','محفوظ کرنے والی فائل لوڈ نہیں ہوئی - پیج ریفریش کریں۔');
-  A('queue.not_po_id','Not a PO id: {id}','یہ پی او نمبر نہیں: {id}');
+  /* ── stages and counts ───────────────────────────────────────── */
+  A('ov.lane_cutting','Cutting','کٹنگ');
+  A('ov.lane_bundling','Bundling','بنڈلنگ');
+  A('ov.lane_stitching','Stitching','سلائی');
+  A('ov.lane_printing','Printing','پرنٹنگ');
+  A('ov.lane_washing','Washing','واشنگ');
+  A('ov.lane_washdye','Washing, garment dye','واشنگ، گارمنٹ ڈائی');
+  A('ov.lane_qc','Final QC','فائنل کیو سی');
+  A('ov.lane_completed','Completed','مکمل');
+  A('ov.no_season','No season','سیزن نہیں');
+  A('ov.pcs','{n} pcs','{n} عدد');
+  A('ov.open_po','Open {po}','{po} کھولیں');
 
-  /* ── PO Drafts ────────────────────────────────────────────────── */
+  /* ── the instructions tab ────────────────────────────────────── */
   A('instr.placeholder','Article code or name, for example GST073','آرٹیکل کوڈ یا نام، مثلاً GST073',true);
   A('instr.label','Article code','آرٹیکل کوڈ',true);
   A('instr.hint','Type a code or a name and pick the article, or type any code and press Open. Opens the saved instructions, or starts new ones for a code that has none.','کوڈ یا نام لکھ کر آرٹیکل چنیں، یا کوئی بھی کوڈ لکھ کر "کھولیں" دبائیں۔ محفوظ ہدایات کھلتی ہیں، یا جس کوڈ کی ہدایات نہیں اس کی نئی شروع ہوتی ہیں۔',true);
@@ -167,126 +86,8 @@ function _phI18nAdd(k,en,ur,review){PH_I18N_STR[k]=review?{en:en,ur:ur,review:tr
   A('instr.custom_failed','Products added in the New PO form could not be loaded, so they are missing from this list.','نئے پی او فارم میں شامل کی گئی مصنوعات لوڈ نہیں ہو سکیں، اس لیے فہرست میں نہیں ہیں۔',true);
   A('instr.matches','Matching articles','مماثل آرٹیکل',true);
 
-  /* ── Today's Cutting ──────────────────────────────────────────── */
-  A('cut.blurb_floor','Data entry (PC), roll check and Mark complete','ڈیٹا انٹری (پی سی)، رول چیک اور "مکمل" کرنا');
-  A('cut.date_unreadable','The date could not be read.','تاریخ پڑھی نہیں جا سکی۔');
-  A('cut.jobs_failed','The cutting jobs could not be read','کٹنگ جابز پڑھی نہیں جا سکیں');
-  A('cut.jobs_not_loaded','po_cut_jobs: not loaded yet.','po_cut_jobs: ابھی لوڈ نہیں ہوا۔');
-  A('cut.no_list_until_ok','Nothing is shown as zero: until the read works there is no list.','زیرو نہیں دکھایا جاتا: جب تک ڈیٹا نہ پڑھا جائے فہرست نہیں ہے۔');
-  A('cut.list_cut_limit','The list of cut jobs is cut at its limit, so some older jobs may be missing.','کٹ جابز کی فہرست حد پر کٹ گئی، اس لیے کچھ پرانی جابز غائب ہو سکتی ہیں۔');
-  A('cut.todays_jobs',"Today's jobs",'آج کی جابز');
-  A('cut.none_today','No cut jobs are planned for today.','آج کے لیے کوئی کٹ جاب پلان نہیں۔');
-  A('cut.overdue_open','Overdue - still open','لیٹ - ابھی کھلی');
-  A('cut.none_overdue','Nothing overdue.','کچھ لیٹ نہیں۔');
-  A('cut.show_all_overdue','Show all {n} overdue','سب {n} لیٹ دکھائیں');
-  A('cut.job_card','Cut job {po}','کٹ جاب {po}');
-  A('cut.open_overdue','Open overdue job {po}','لیٹ جاب {po} کھولیں');
-  A('cut.day_late','{n} day late','{n} دن لیٹ');
-  A('cut.days_late','{n} days late','{n} دن لیٹ');
-  A('cut.chip_complete','✓ Complete','✓ مکمل');
-  A('cut.chip_recorded','✓ Cut recorded','✓ کٹ درج ہو گئی');
-  A('cut.chip_override','Override approved','استثنا منظور');
-  A('cut.f_planned_fabric','Planned fabric','کپڑا (پلان)');
-  A('cut.not_recorded_on_job','not recorded on the job','جاب پر درج نہیں');
-  A('cut.reading_issue','Reading the fabric issue…','کپڑے کا اجرا پڑھا جا رہا ہے…');
-  A('cut.no_issue_yet','No fabric issue was found for this PO yet.','اس پی او کے لیے ابھی کپڑے کا اجرا نہیں ملا۔');
-  A('cut.weight_not_recorded',' · weight not recorded',' · وزن درج نہیں');
-  A('cut.units_differ',' · units differ (kg and m)',' · اکائیاں مختلف ہیں (کلو اور میٹر)');
-  A('cut.reading_po','Reading the PO…','پی او پڑھا جا رہا ہے…');
-  A('cut.try_again','Try again','دوبارہ کوشش');
-  A('cut.article_not_named','Article not named','آرٹیکل کا نام نہیں');
-  A('cut.qty_not_recorded','quantity not recorded','مقدار درج نہیں');
-  A('cut.no_master_assigned','No master assigned','ماسٹر مقرر نہیں');
-  A('cut.planned_cut','Planned cut','طے شدہ کٹنگ');
-  A('cut.no_day_set','no day set','دن طے نہیں');
-  A('cut.roll_check','Roll check','رول چیک');
-  A('cut.no_check_saved','No roll check saved yet.','ابھی کوئی رول چیک محفوظ نہیں۔');
-  A('cut.saved_mismatch','✗ MISMATCH flagged','✗ فرق کی نشاندہی');
-  A('cut.saved_match','✓ Matches the issue','✓ اجرا سے مطابقت ہے');
-  A('cut.roll_missing_one','roll missing','رول غائب');
-  A('cut.roll_missing_many','rolls missing','رول غائب');
-  A('cut.roll_extra_one','extra roll','فالتو رول');
-  A('cut.roll_extra_many','extra rolls','فالتو رول');
-  A('cut.weight_outside','weight outside the limit','وزن حد سے باہر');
-  A('cut.no_issue_no_rolls','No fabric issue was found for this PO, so there are no rolls to check.','اس پی او کا اجرا نہیں ملا، اس لیے چیک کرنے کو رول نہیں۔');
-  A('cut.no_permission_check','This account cannot record a roll check.','یہ اکاؤنٹ رول چیک درج نہیں کر سکتا۔');
-  A('cut.how_check','How to check the rolls','رول کیسے چیک کریں');
-  A('cut.mode_scan','Scan rolls','رول اسکین کریں');
-  A('cut.mode_count','Count only','صرف گنتی');
-  A('cut.scan_placeholder','Scan or type a roll code','رول کوڈ اسکین کریں یا لکھیں');
-  A('cut.scan_label','Roll code, then Enter','رول کوڈ لکھ کر Enter دبائیں');
-  A('cut.rolls_counted','Rolls counted','گنے ہوئے رول');
-  A('cut.present_tap_undo','{code} present, tap to undo','{code} موجود، واپس کرنے کو دبائیں');
-  A('cut.not_seen_tap','{code} not seen, tap to mark present','{code} نظر نہیں آیا، موجود لگانے کو دبائیں');
-  A('cut.present','✓ Present','✓ موجود');
-  A('cut.not_seen','Not seen yet','ابھی نظر نہیں آیا');
-  A('cut.not_on_issue','✗ Not on this issue','✗ اس اجرا میں نہیں');
-  A('cut.remove','Remove {code}','{code} ہٹائیں');
-  A('cut.match_line','✓ Matches the issue.','✓ اجرا سے مطابقت ہے۔');
-  A('cut.not_saved_yet','Not saved yet.','ابھی محفوظ نہیں۔');
-  A('cut.save_check','Save roll check','رول چیک محفوظ کریں');
-  A('cut.also_saves_flagged','This also saves the roll check, flagged as a mismatch.','یہ رول چیک بھی محفوظ کرے گا، فرق کے نشان کے ساتھ۔');
-  A('cut.also_saves','This also saves the roll check.','یہ رول چیک بھی محفوظ کرے گا۔');
-  A('cut.confirm_complete','Mark this job complete?','یہ جاب مکمل کریں؟');
-  A('cut.yes_complete','Yes, mark complete','ہاں، مکمل کریں');
-  A('cut.mark_complete','Mark complete','مکمل کریں');
-  A('cut.reload_latest','Reload the latest','تازہ ترین دوبارہ لوڈ کریں');
-  A('cut.check_qty_show','Check a cut quantity (preview)','کٹ مقدار چیک کریں (نمونہ)');
-  A('cut.check_qty_hide','Hide cut-quantity check','کٹ مقدار کی جانچ چھپائیں');
-  A('cut.check_qty_note','A preview of the cutting-done rule. Nothing is saved and nothing is recorded.','کٹنگ مکمل کرنے کے اصول کا نمونہ۔ کچھ محفوظ یا درج نہیں ہوتا۔');
-  A('cut.gate_approved','✓ An owner or Mustafa already approved a variance for this PO (any quantity).','✓ اونر یا مصطفیٰ اس پی او کا فرق پہلے منظور کر چکے ہیں (کوئی بھی مقدار)۔');
-  A('cut.gate_no_order','The ordered quantity is not recorded, so the gate cannot be shown.','آرڈر کی مقدار درج نہیں، اس لیے حد نہیں دکھائی جا سکتی۔');
-  A('cut.total_cut','Total cut','کل کٹے');
-  A('cut.job_gone','{po}: this cut job is no longer in the list - refresh.','{po}: یہ کٹ جاب فہرست میں نہیں رہی - ریفریش کریں۔');
-  A('cut.record_cut','Record the cut','کٹ درج کریں');
-  A('cut.record_cut_tip','Opens the existing cutting screen (bundles, cut by size and the gate).','موجودہ کٹنگ اسکرین کھولتا ہے (بنڈل، سائز کے مطابق کٹ اور حد)۔');
-  A('cut.record_managers','Recording the cut is for the managers.','کٹ درج کرنا منیجرز کا کام ہے۔');
-  A('cut.po_not_loaded_open','Open {po} from PO Registry to record the cut - the PO list is not loaded here.','کٹ درج کرنے کے لیے {po} کو پی او رجسٹری سے کھولیں - یہاں پی او فہرست لوڈ نہیں۔');
-  A('cut.could_not_open','Could not open the cutting screen ({why})','کٹنگ اسکرین نہیں کھل سکی ({why})');
-  A('cut.err_issue_not_loaded','The fabric issue is not loaded, so a roll cannot be checked yet.','کپڑے کا اجرا لوڈ نہیں، اس لیے رول ابھی چیک نہیں ہو سکتا۔');
-  A('cut.roll_already','{code} was already scanned - counted once.','{code} پہلے اسکین ہو چکا - ایک بار گنا گیا۔');
-  A('cut.roll_on_issue','{code} is on the issue - present.','{code} اجرا میں ہے - موجود۔');
-  A('cut.roll_already_extra','{code} is already noted as not on this issue.','{code} پہلے ہی "اس اجرا میں نہیں" لکھا ہے۔');
-  A('cut.roll_extra_noted','{code} is NOT on this PO\'s fabric issue - noted as extra.','{code} اس پی او کے اجرا میں نہیں ہے - فالتو لکھ لیا۔');
-  A('cut.save_running','A save is already running.','محفوظ کرنا پہلے سے چل رہا ہے۔');
-  A('cut.job_not_loaded','The cut job is not loaded.','کٹ جاب لوڈ نہیں۔');
-  A('cut.writer_missing','js/ph-write.js did not load.','محفوظ کرنے والی فائل لوڈ نہیں ہوئی۔');
-  A('cut.could_not_save','Could not save.','محفوظ نہیں ہو سکا۔');
-  A('cut.err_only_open_check','Only an open cut job can take a roll check.','صرف کھلی جاب پر رول چیک ہو سکتا ہے۔');
-  A('cut.err_check_not_ready','The roll check is not ready: {why}','رول چیک تیار نہیں: {why}');
-  A('cut.err_scan_first','Scan or tick at least one roll first (or use Count only).','پہلے کم از کم ایک رول اسکین یا ٹک کریں (یا "صرف گنتی" استعمال کریں)۔');
-  A('cut.saved_flagged','Saved - FLAGGED: {what}','محفوظ - نشان لگا: {what}');
-  A('cut.saved_ok','Saved - all rolls match the issue.','محفوظ - سب رول اجرا سے ملتے ہیں۔');
-  A('cut.err_no_complete','This account cannot mark a cut job complete.','یہ اکاؤنٹ کٹ جاب مکمل نہیں کر سکتا۔');
-  A('cut.err_only_open_complete','Only an open cut job can be marked complete.','صرف کھلی جاب مکمل ہو سکتی ہے۔');
-  A('cut.err_fix_check','Fix the roll check first: {why}','پہلے رول چیک ٹھیک کریں: {why}');
-  A('cut.marked_flagged','Marked complete - roll check saved FLAGGED: {what}','مکمل ہو گئی - رول چیک نشان کے ساتھ محفوظ: {what}');
-  A('cut.marked_matched','Marked complete - roll check saved, all rolls match.','مکمل ہو گئی - رول چیک محفوظ، سب رول ملتے ہیں۔');
-  A('cut.marked_plain','Marked complete.','مکمل ہو گئی۔');
-  A('cut.err_enter_count','enter how many rolls were counted (a whole number, zero or more)','لکھیں کتنے رول گنے (پورا نمبر، صفر یا زیادہ)');
-  A('cut.err_weight_number','the weight must be a number above zero, or left empty','وزن صفر سے زیادہ نمبر ہو، یا خالی چھوڑیں');
-  A('cut.err_units_mixed','the issue mixes kg and m, so a weight cannot be compared','اجرا میں کلو اور میٹر ملے ہیں، اس لیے وزن کا موازنہ نہیں ہو سکتا');
-  A('cut.err_issued_weight','the issued weight is not recorded','جاری شدہ وزن درج نہیں');
-  A('cut.err_no_rolls','no rolls are recorded as issued for this PO','اس پی او کے لیے کوئی رول جاری درج نہیں');
-  A('cut.read_refused','{col}: could not be read - you may not have access to it, or the rules need republishing.','{col}: پڑھا نہیں جا سکا - شاید آپ کو اجازت نہیں، یا rules دوبارہ لگانے ہیں۔',true);
-  A('cut.offline_answer','answered from the offline copy','پرانی کاپی سے جواب ملا');
-
-  /* ── Overview tiles (monitor, overview part) ──────────────────── */
-  A('ov.restock_title','Restock suggestions','ری اسٹاک کی تجاویز',true);
-  A('ov.restock_asof','As of {day}, from this device\'s Inventory Intel. Not live.','{day} تک، اس ڈیوائس کے انوینٹری انٹیل سے۔ تازہ نہیں۔',true);
-  A('ov.restock_older','This is older than today.','یہ آج سے پرانا ہے۔',true);
-  A('ov.restock_none_yet','No restock list has been computed on this device. Open Inventory Intel to compute it.','اس ڈیوائس پر ابھی ری اسٹاک فہرست نہیں بنی۔ بنانے کے لیے انوینٹری انٹیل کھولیں۔',true);
-  A('ov.restock_unreadable','The saved restock list could not be read on this device. Open Inventory Intel to compute it again.','محفوظ ری اسٹاک فہرست اس ڈیوائس پر پڑھی نہیں جا سکی۔ دوبارہ بنانے کے لیے انوینٹری انٹیل کھولیں۔',true);
-  A('ov.restock_empty','When it was last computed, nothing needed a restock.','آخری بار حساب کے وقت کسی چیز کو ری اسٹاک کی ضرورت نہیں تھی۔',true);
-  A('ov.restock_row','{code} {name} — make {make}','{code} {name} — {make} عدد بنائیں',true);
-  A('ov.restock_wait_season','Restock count not ready: products without a season: {n}.','ری اسٹاک کا حساب تیار نہیں: بغیر سیزن کے پروڈکٹس: {n}۔',true);
-  A('ov.restock_wait','Restock count not ready. Open Inventory Intel to see why.','ری اسٹاک کا حساب تیار نہیں۔ وجہ دیکھنے کے لیے انوینٹری انٹیل کھولیں۔',true);
-  A('ov.restock_blind','Empty and selling, season missing: {n}','خالی ہیں اور بک رہے تھے، سیزن درج نہیں: {n}',true);
-  A('ov.restock_more','{n} articles in all; the top {shown} are listed.','کل {n} آرٹیکل ہیں؛ اوپر کے {shown} درج ہیں۔',true);
-  A('ov.restock_open','Open Inventory Intel','انوینٹری انٹیل کھولیں',true);
-  A('ov.blurb','Where production stands right now. Every number opens the list of POs behind it.','پروڈکشن ابھی کہاں کھڑی ہے۔ ہر نمبر دبانے سے اس کے پیچھے والے پی اوز کی فہرست کھلتی ہے۔');
+  /* ── Monitor tiles ───────────────────────────────────────────── */
   A('ov.refreshing_suffix',' · refreshing…',' · تازہ ہو رہا ہے…');
-  A('ov.purchase_orders','Purchase orders','پی اوز');
   A('ov.pos_failed','Could not read the purchase orders','پی اوز پڑھ نہیں سکے');
   A('ov.pos_failed_note','Every figure that needs the POs reads "unavailable — pos" below; none is shown as zero.','جس نمبر کو پی اوز چاہییں وہاں نیچے "دستیاب نہیں — pos" لکھا ہے؛ کوئی نمبر زیرو نہیں دکھایا گیا۔');
   A('ov.t_pipeline','POs in pipeline','پائپ لائن میں پی او');
@@ -374,14 +175,6 @@ function phI18nT(key,params,lang){
 }
 function phI18nPair(key,params){return{ur:phI18nT(key,params,'ur'),en:phI18nT(key,params,'en')};}
 
-function _phI18nDefaultFor(username){
-  return PH_I18N_URDU_FIRST_USERS.indexOf(String(username||''))>-1?'ur-first':'en';
-}
-function _phI18nCurrentUser(){
-  try{return(typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'';}catch(e){return '';}
-}
-// The stored per-device preference when valid, else this session's choice, else the default for this person.
-function phI18nGetLang(username){return phI18nLangFor(username);}
 const _phI18nListeners=[];
 function phI18nOnChange(fn){
   if(typeof fn!=='function')return function(){};
@@ -397,16 +190,15 @@ function phI18nSetLang(lang){
   _phI18nListeners.slice().forEach(function(fn){try{fn(lang);}catch(e){}});
   return true;
 }
-// Used by the screens: the stored choice, else this session's choice when storage is blocked, else the default.
-function phI18nLangFor(username){
-  const u=username===undefined?_phI18nCurrentUser():username;
+// Used by the screens: the stored choice, else this session's choice when storage is blocked, else English.
+function phI18nLangFor(){
   try{
     const st=_phI18nStore();
     const v=st?st.getItem(PH_I18N_LANG_KEY):null;
     if(_phI18nLangOk(v))return v;
   }catch(e){}
   if(_phI18nLangOk(_phI18nMem))return _phI18nMem;
-  return _phI18nDefaultFor(u);
+  return'en';
 }
 
 function _phI18nSpan(doc,cls,lang,dir,text){
@@ -418,7 +210,7 @@ function _phI18nSpan(doc,cls,lang,dir,text){
 // opts: {lang:'ur-first'|'en', tag:'span'|'div'|'p'...}. Urdu-first = Urdu block above a small English line.
 function phI18nNode(doc,key,params,opts){
   const o=opts||{};
-  const lang=_phI18nLangOk(o.lang)?o.lang:phI18nLangFor(o.username);
+  const lang=_phI18nLangOk(o.lang)?o.lang:phI18nLangFor();
   const pair=phI18nPair(key,params);
   if(lang!=='ur-first'){
     return _phI18nSpan(doc,'phi-en-only','en','ltr',pair.en);
@@ -434,8 +226,8 @@ function phI18nNode(doc,key,params,opts){
 }
 
 // Two-button switch: اردو | English. Calls phI18nSetLang; the screens repaint through phI18nOnChange.
-function phI18nToggleNode(doc,username){
-  const cur=phI18nLangFor(username);
+function phI18nToggleNode(doc){
+  const cur=phI18nLangFor();
   const g=doc.createElement('div');
   g.className='phi-switch';
   g.setAttribute('role','group');
@@ -464,7 +256,7 @@ function phI18nToggleNode(doc,username){
 
 /* ── WP4 wiring helpers (14 Oct 2026) — section 4a ──────────────────────────
    A DESCRIPTOR is what a screen passes where it used to pass an English literal:
-     phI18nD('queue.save_plan')  /  phI18nD('queue.plan_saved',{po:id})
+     phI18nD('cutting.open')  /  phI18nD('cutting.none',{q:text})
    Its toString() IS the English text with the tokens filled, so any code that was never taught about
    descriptors (a toast, a confirm, a title attribute, a concatenation) prints exactly what it printed before.
    A builder that IS taught (phEl, _phdEl) calls phI18nSet(node,x): in English the node holds that text directly
@@ -510,7 +302,7 @@ function phI18nErr(text){
     if(!_phI18nErrRe){
       _phI18nErrRe=[];
       Object.keys(PH_I18N_STR).forEach(function(k){
-        if(k.indexOf('err.')!==0&&k.indexOf('cut.read_')!==0&&k.indexOf('queue.read_')!==0)return;
+        if(k.indexOf('err.')!==0)return;
         const names=[];
         const src=PH_I18N_STR[k].en.replace(/[.*+?^$()|[\]\\]/g,'\\$&').replace(/\{([A-Za-z_]\w*)\}/g,function(m,n){names.push(n);return '(.+?)';});
         _phI18nErrRe.push({k:k,names:names,re:new RegExp('^'+src+'$')});
@@ -561,97 +353,17 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
    Urdu below was written by Claude; every row here is review:true. */
 (function(){
   const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
-  A('queue.no_pos_msg_new','The POs were read and there are no new-style POs to monitor yet (cancelled POs are not shown).','پی اوز پڑھے گئے اور نگرانی کے لیے ابھی کوئی نئے طرز کا پی او نہیں ہے (کینسل پی او نہیں دکھائے جاتے)۔');
-  A('queue.no_new_pos','No new-style POs yet','ابھی کوئی نئے طرز کا پی او نہیں');
-  A('legacy.line','{n} older POs are not monitored here (they pre-date the data-entry system). Open the PO Registry to see them.','{n} پرانے پی او یہاں مانیٹر نہیں ہوتے (یہ ڈیٹا انٹری سسٹم سے پہلے کے ہیں)۔ انہیں دیکھنے کے لیے پی او رجسٹری کھولیں۔');
-  A('legacy.line_one','1 older PO is not monitored here (it pre-dates the data-entry system). Open the PO Registry to see it.','1 پرانا پی او یہاں مانیٹر نہیں ہوتا (یہ ڈیٹا انٹری سسٹم سے پہلے کا ہے)۔ اسے دیکھنے کے لیے پی او رجسٹری کھولیں۔');
-  A('legacy.btn','Open the PO Registry','پی او رجسٹری کھولیں');
   A('shell.review_chip','اردو زیرِ نظرثانی','اردو زیرِ نظرثانی');
   A('shell.review_dismiss','Dismiss this notice','یہ نوٹس بند کریں');
   A('shell.review_note','Urdu wording not yet checked by an Urdu speaker','اردو الفاظ کو ابھی کسی اردو دان نے نہیں دیکھا');
   A('shell.chip_floor','Data entry & cutting','ڈیٹا انٹری اور کٹنگ');
-  A('shell.chip_floor_tip','This account enters PO drafts and checks fabric on Today\'s Cutting. The cut itself is recorded on the PO page (the classic cutting screen). Planning, Calendar and settings are for the managers.','یہ اکاؤنٹ پی او ڈرافٹ لکھتا ہے اور آج کی کٹنگ میں کپڑا چیک کرتا ہے۔ کٹ خود پی او کے صفحے (پرانی کٹنگ اسکرین) پر درج ہوتا ہے۔ پلاننگ، کیلنڈر اور سیٹنگز منیجرز کے لیے ہیں۔',true);
+  A('shell.chip_floor_tip','This account enters the cut and makes the PO live. The other tabs are for the managers.','یہ اکاؤنٹ کٹنگ درج کر کے پی او لائیو کرتا ہے۔ باقی ٹیب منیجرز کے لیے ہیں۔');
   A('shell.chip_view_tip','This account can only look.','یہ اکاؤنٹ صرف دیکھ سکتا ہے۔');
-  A('shell.ph_queue_blurb','The queue of PO drafts and issued POs, by season, as tiles.','پی او ڈرافٹ اور جاری شدہ پی اوز کی قطار، سیزن کے مطابق ٹائلوں میں۔');
-  A('shell.ph_cutting_blurb','The cutting floor: open cut jobs, the checklist, actual cut by size.','کٹنگ فلور: کھلے کٹ جابز، چیک لسٹ، سائز کے مطابق اصل کٹ۔');
 })();
 
 /* ── WP4: keys for the strings the screens build (Urdu written by Claude, NOT read by an Urdu speaker: every row is review:true) ── */
 (function(){
   const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
-  A('cut.bar_text','{today} planned today · {overdue} overdue','{today} آج کے لیے · {overdue} تاخیر سے');
-  A('cut.bar_text_undated','{today} planned today · {overdue} overdue · {undated} with no planned day','{today} آج کے لیے · {overdue} تاخیر سے · {undated} بغیر طے شدہ دن کے');
-  A('cut.btn_add','Add','شامل کریں');
-  A('cut.btn_cancel','Cancel','منسوخ');
-  A('cut.btn_open','Open','کھولیں');
-  A('cut.btn_remove','Remove','ہٹائیں');
-  A('cut.cand_aria','Use fabric issue {id} for {po}','{po} کے لیے فیبرک ایشو {id} استعمال کریں');
-  A('cut.cand_blank','blank','خالی');
-  A('cut.cand_nodate','no date','تاریخ نہیں');
-  A('cut.cand_nofabric','fabric not named','کپڑے کا نام نہیں');
-  A('cut.cand_noroll','rolls not recorded','رولز درج نہیں');
-  A('cut.cand_noweight','weight not recorded','وزن درج نہیں');
-  A('cut.cand_poField','PO field: {v}','پی او خانہ: {v}');
-  A('cut.chip_open','Open','کھلی');
-  A('cut.closed_all','Close','بند کریں');
-  A('cut.codes_line','{label}: {codes}','{label}: {codes}');
-  A('cut.codes_line_more','{label}: {codes} (+{n} more)','{label}: {codes} (+{n} مزید)');
-  A('cut.confirm_complete_will','Mark this job complete? {will}','کیا یہ جاب مکمل کریں؟ {will}');
-  A('cut.could_not_save_why2','Could not save ({why}).','محفوظ نہیں ہو سکا ({why})۔');
-  A('cut.cut_so_far_n','Cut so far: {n} pcs','اب تک کٹ: {n} عدد');
-  A('cut.cut_so_far_of','Cut so far: {n} pcs of {ord} ordered','اب تک کٹ: {ord} آرڈر میں سے {n} عدد');
-  A('cut.f_master','Cutting master','کٹنگ ماسٹر');
-  A('cut.f_note','Note','نوٹ');
-  A('cut.f_ordered','Ordered','آرڈر');
-  A('cut.f_sizes','Sizes','سائز');
-  A('cut.find_h','Find the fabric issue','فیبرک ایشو تلاش کریں');
-  A('cut.find_none','No fabric issue is waiting without a PO, so there is nothing to pick. It may not have been issued yet.','کوئی فیبرک ایشو بغیر پی او کے نہیں پڑا، اس لیے چننے کو کچھ نہیں۔ شاید ابھی جاری نہیں ہوا۔');
-  A('cut.find_pick','These fabric issues point at no real PO. Tap the one that belongs here. It is remembered for this visit only; nothing is saved to the pass or the job.','یہ فیبرک ایشوز کسی اصل پی او کی طرف اشارہ نہیں کرتے۔ جو یہاں کا ہے اس پر ٹیپ کریں۔ یہ صرف اس وزٹ کے لیے یاد رہتا ہے؛ پاس یا جاب میں کچھ محفوظ نہیں ہوتا۔');
-  A('cut.flag_weight_over','weight {d} {u} over the issued {i} {u} (limit {t})','وزن جاری شدہ {i} {u} سے {d} {u} زیادہ (حد {t})');
-  A('cut.flag_weight_under','weight {d} {u} under the issued {i} {u} (limit {t})','وزن جاری شدہ {i} {u} سے {d} {u} کم (حد {t})');
-  A('cut.gate_enter_allowed','Enter the pieces cut to see the gate ({min}–{max} pcs allowed).','حد دیکھنے کے لیے کٹے ہوئے پیس لکھیں ({min}–{max} عدد کی اجازت)۔');
-  A('cut.gate_enter_dot','Enter the pieces cut to see the gate.','حد دیکھنے کے لیے کٹے ہوئے پیس لکھیں۔');
-  A('cut.gate_inside2','✓ Inside the gate: {min}–{max} pcs ({lo}–{hi}% of {ord}).','✓ حد کے اندر: {min}–{max} عدد ({ord} کا {lo}–{hi}%)۔');
-  A('cut.gate_outside2','✗ Outside the gate ({min}–{max} pcs, {lo}–{hi}%). Recording this needs an owner or Mustafa to approve the variance first.','✗ حد سے باہر ({min}–{max} عدد، {lo}–{hi}%)۔ اسے درج کرنے سے پہلے اونر یا مصطفیٰ کی منظوری چاہیے۔');
-  A('cut.group_line','{rolls}{wt}','{rolls}{wt}');
-  A('cut.group_line_wt','{rolls} · {w} {u}','{rolls} · {w} {u}');
-  A('cut.includes_picked','Includes {n} you picked for this PO. The pick is remembered on this device for this visit only.','اس میں {n} شامل ہیں جو آپ نے اس پی او کے لیے چنے۔ یہ انتخاب صرف اس ڈیوائس پر اس وزٹ کے لیے یاد رہتا ہے۔');
-  A('cut.issued_summary','Issued to the PO · {rolls} in all{wt}{mixed}','پی او کو جاری · کل {rolls}{wt}{mixed}');
-  A('cut.job_closed2','This job is {status} - the roll check is closed.','یہ جاب {status} ہے - رول چیک بند ہے۔');
-  A('cut.join_dot','{a} · {b}','{a} · {b}');
-  A('cut.join_semi','{a}; {b}','{a}؛ {b}');
-  A('cut.lbl_missing','Missing','غائب');
-  A('cut.lbl_not_on_issue','Not on the issue','ایشو میں نہیں');
-  A('cut.mismatch_saved','✗ MISMATCH: {what}. It is saved flagged, never blocked.','✗ فرق: {what}۔ نشان لگا کر محفوظ ہو جاتا ہے، روکا نہیں جاتا۔');
-  A('cut.missing_codes','Missing: {what}','غائب: {what}');
-  A('cut.n_w','{n} {w}','{n} {w}');
-  A('cut.not_checked_yet2','Not checked yet. Scan the rolls or enter a count; a mismatch is only shown once you have.','ابھی چیک نہیں ہوا۔ رول اسکین کریں یا تعداد لکھیں؛ فرق تبھی دکھے گا جب آپ چیک کر لیں۔');
-  A('cut.planned_for_line','Planned for {day}. Check the rolls against what was issued, then mark the job complete.','{day} کے لیے طے۔ رولز کو جاری شدہ سے ملائیں، پھر جاب مکمل کریں۔');
-  A('cut.read_po_missing','{po} was not found in the PO list.','{po} پی او فہرست میں نہیں ملا۔');
-  A('cut.read_timeout','{col}: the read did not finish in time - check the connection and retry.','{col}: پڑھنا وقت پر مکمل نہیں ہوا - انٹرنیٹ چیک کریں اور دوبارہ کوشش کریں۔');
-  A('cut.reading_issues','Reading the fabric issues…','فیبرک ایشوز پڑھے جا رہے ہیں…');
-  A('cut.record_already_x','The cut is already recorded (the PO is at {stage}).','کٹ پہلے ہی درج ہے (پی او {stage} پر ہے)۔');
-  A('cut.roll_noton_many','rolls not on the issue','رولز ایشو میں نہیں');
-  A('cut.roll_noton_one','roll not on the issue','رول ایشو میں نہیں');
-  A('cut.rolls_verified_of','{v} of {t} rolls verified','{t} میں سے {v} رول تصدیق شدہ');
-  A('cut.saved_check_of','Saved roll check: {v} of {t} verified','محفوظ رول چیک: {t} میں سے {v} تصدیق شدہ');
-  A('cut.saved_check_of_bits','Saved roll check: {v} of {t} verified · {bits}','محفوظ رول چیک: {t} میں سے {v} تصدیق شدہ · {bits}');
-  A('cut.size_only','Size {s}','سائز {s}');
-  A('cut.size_ordered_x','Size {s} (ordered {n})','سائز {s} (آرڈر {n})');
-  A('cut.to_do','To do: {what}.','کرنے کا کام: {what}۔');
-  A('cut.w_fi_many','fabric issues','فیبرک ایشوز');
-  A('cut.w_fi_one','fabric issue','فیبرک ایشو');
-  A('cut.w_job_many','jobs','جابز');
-  A('cut.w_job_one','job','جاب');
-  A('cut.w_openjob_many','open jobs','کھلی جابز');
-  A('cut.w_openjob_one','open job','کھلی جاب');
-  A('cut.w_roll_many','rolls','رولز');
-  A('cut.w_roll_one','roll','رول');
-  A('cut.weighed_total2','Weighed total of the rolls ({unit}) - optional','رولز کا تولا ہوا کل وزن ({unit}) - اختیاری');
-  A('cut.weight_counted2','Weight counted ({unit}) - optional','گنا ہوا وزن ({unit}) - اختیاری');
-  A('cut.weight_not_compared_dot','Weight not compared: {why}.','وزن کا موازنہ نہیں ہوا: {why}۔');
-  A('cut.weight_within2','Weight {a} {u} is within {tol} of the issued {b}.','وزن {a} {u} جاری شدہ {b} کے {tol} کے اندر ہے۔');
-  A('cut.whole_only_x','Whole numbers only: {v}','صرف پوری گنتی: {v}');
   A('err.read_failed_dot','{col}: read failed ({why}).','{col}: پڑھنے میں ناکامی ({why})۔');
   A('ov.attention_no_start2','{po} with no start date cannot be judged (see Stuck POs).','{po} بغیر آغاز کی تاریخ کے جانچے نہیں جا سکتے (رکے ہوئے پی اوز دیکھیں)۔');
   A('ov.attn_cap2','Delayed (past the {n}-day target{def} or its planned cut day), stuck, and cuts outside the gate with no owner override on record. A PO can be on the list for more than one reason.','لیٹ ({n} دن کے ہدف{def} یا طے شدہ کٹنگ کے دن سے آگے)، رکے ہوئے، اور وہ کٹ جو حد سے باہر ہیں اور اونر کی منظوری درج نہیں۔ ایک پی او ایک سے زیادہ وجہ سے فہرست میں آ سکتا ہے۔');
@@ -694,8 +406,6 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('ov.show_pos_foot','Show the {po} ›','{po} دکھائیں ›');
   A('ov.since_issue','first fabric issue','پہلا فیبرک ایشو');
   A('ov.since_release','release','ریلیز');
-  A('ov.sources_failed','Data sources - something failed to read','ڈیٹا کے ذرائع - کچھ پڑھا نہیں جا سکا');
-  A('ov.sources_ok','Data sources','ڈیٹا کے ذرائع');
   A('ov.stage_colon','stage: {v}','مرحلہ: {v}');
   A('ov.stage_n','{s} {n}','{s} {n}');
   A('ov.stage_reserved','Reserved','ریزرو');
@@ -711,35 +421,12 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('ov.tile_aria','{label}: {value}. Show the {po} behind this number.','{label}: {value}۔ اس عدد کے پیچھے {po} دکھائیں۔');
   A('ov.unavailable_needs_x','This figure needs {names}, which could not be read.','اس عدد کے لیے {names} چاہیے، جو پڑھا نہیں جا سکا۔');
   A('ov.unavailable_x','unavailable — {names}','دستیاب نہیں — {names}');
-  A('queue.afloat_word','Afloat','افلوٹ');
-  A('queue.aria_pipeline','Pipeline','پائپ لائن');
-  A('queue.btn_open','Open','کھولیں');
-  A('queue.cancel','Cancel','منسوخ');
-  A('queue.chip_afloat','Afloat {pos} {w} · {units} pcs','افلوٹ {pos} {w} · {units} عدد');
-  A('queue.chip_inprod','In production {pos} · {units} pcs','پروڈکشن میں {pos} · {units} عدد');
-  A('queue.could_not_save_why','Could not save the plan ({why}).','پلان محفوظ نہیں ہو سکا ({why})۔');
-  A('queue.count_all','{n} {w}','{n} {w}');
-  A('queue.count_of','{shown} of {total} POs','{total} میں سے {shown} پی اوز');
-  A('queue.err_plus_reread','{err} The plans were re-read: close this and open it again.','{err} پلان دوبارہ پڑھ لیے گئے ہیں: اسے بند کر کے دوبارہ کھولیں۔');
-  A('queue.err_plus_showing','{err} Showing the POs read at {time} (Pakistan time).','{err} {time} (پاکستانی وقت) پر پڑھے گئے پی اوز دکھائے جا رہے ہیں۔');
-  A('queue.f_master','Master','ماسٹر');
-  A('queue.f_search','Search','تلاش');
-  A('queue.f_season','Season','سیزن');
-  A('queue.plan_line','{day} · {master}','{day} · {master}');
-  A('queue.plan_locked','Plan locked','پلان بند ہے');
-  A('queue.plan_overridden','This plan is overridden - only an owner (Afnan or Ammar) can change it.','یہ پلان اووررائیڈ ہے - صرف اونر (عفنان یا عمار) بدل سکتا ہے۔');
-  A('queue.read_perm_denied','{col}: could not be read - permission denied. Check the firestore.rules block for pos and that the published rules match the repo, then retry.','{col}: پڑھا نہیں جا سکا - اجازت نہیں۔ pos کے لیے firestore.rules کا بلاک اور شائع شدہ rules چیک کریں، پھر دوبارہ کوشش کریں۔');
-  A('queue.unassigned','Unassigned','غیر مقرر');
-  A('queue.w_po_many','POs','پی اوز');
-  A('queue.w_po_one','PO','پی او');
+  A('err.perm_denied','{col}: could not be read - permission denied. Check the firestore.rules block for pos and that the published rules match the repo, then retry.','{col}: پڑھا نہیں جا سکا - اجازت نہیں۔ pos کے لیے firestore.rules کا بلاک اور شائع شدہ rules چیک کریں، پھر دوبارہ کوشش کریں۔');
 })();
 
 /* ── Manager marks and comments on a PO (WP2, 18 Oct 2026). Urdu written by Claude; every row is review:true. ── */
 (function(){
   const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
-  A('marks.btn','Marks','نشان');
-  A('marks.btn_aria','Marks and comments for {po}','{po} کے نشان اور تبصرے');
-  A('marks.panel_title','Marks and comments · {po}','نشان اور تبصرے · {po}');
   A('marks.b_hold','On hold','روکا ہوا');
   A('marks.b_urgent','Urgent','ارجنٹ');
   A('marks.b_high','High priority','اہم ترجیح');
@@ -749,63 +436,29 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('marks.hl_blue','Blue highlight','نیلا نشان');
   A('marks.hl_purple','Purple highlight','جامنی نشان');
   A('marks.hl_teal','Teal highlight','فیروزی نشان');
-  A('marks.col_none','None','کوئی نہیں');
-  A('marks.col_amber','Amber','زرد');
-  A('marks.col_red','Red','سرخ');
-  A('marks.col_green','Green','سبز');
-  A('marks.col_blue','Blue','نیلا');
-  A('marks.col_purple','Purple','جامنی');
-  A('marks.col_teal','Teal','فیروزی');
-  A('marks.priority','Priority','ترجیح');
-  A('marks.pri_normal','Normal','عام');
-  A('marks.pri_high','High','اہم');
-  A('marks.pri_urgent','Urgent','ارجنٹ');
-  A('marks.hold','Hold','روکیں');
-  A('marks.hold_on','Put this PO on hold','اس پی او کو روک دیں');
-  A('marks.hold_reason','Why is it on hold?','کیوں روکا ہے؟');
   A('marks.hold_reason_is','On hold: {why}','روکا ہوا: {why}');
-  A('marks.highlight','Highlight','نشان کا رنگ');
-  A('marks.label','Text mark','تحریری نشان');
-  A('marks.label_ph','Short note on the tile, e.g. rush for the drop','ٹائل پر مختصر نوٹ، مثلاً ڈراپ کے لیے جلدی');
-  A('marks.save','Save marks','نشان محفوظ کریں');
-  A('marks.clear','Clear all marks','سب نشان ہٹائیں');
-  A('marks.saved','Marks saved.','نشان محفوظ ہو گئے۔');
-  A('marks.cleared','Marks cleared.','نشان ہٹ گئے۔');
   A('marks.comments','Comments','تبصرے');
-  A('marks.comment_ph','Write a comment (managers only)','تبصرہ لکھیں (صرف منیجرز)');
-  A('marks.comment_add','Add comment','تبصرہ شامل کریں');
-  A('marks.comment_added','Comment added.','تبصرہ شامل ہو گیا۔');
   A('marks.comments_none','No comments yet.','ابھی کوئی تبصرہ نہیں۔');
   A('marks.comments_loading','Loading comments…','تبصرے آ رہے ہیں…');
   A('marks.comments_failed','Comments could not be read: {why}','تبصرے نہیں پڑھ سکے: {why}');
-  A('marks.thread_show','Show all {n} comments','تمام {n} تبصرے دکھائیں',true);
-  A('marks.thread_hide','Hide comments','تبصرے چھپائیں',true);
   A('marks.comments_load','Show comments','تبصرے دکھائیں');
   A('marks.n_comments','{n} comments','{n} تبصرے');
   A('marks.n_comment','{n} comment','{n} تبصرہ');
   A('marks.last_comment','Last comment · {who}: {text}','آخری تبصرہ · {who}: {text}');
   A('marks.unavailable','Marks unavailable: {why}','نشان دستیاب نہیں: {why}');
-  A('marks.unread_cannot_edit','The marks could not be read, so they cannot be edited safely. Reload and try again.','نشان پڑھے نہیں جا سکے، اس لیے انہیں محفوظ طور پر بدلا نہیں جا سکتا۔ دوبارہ لوڈ کریں۔');
-  A('marks.not_managers','Only the managers (Afnan, Ammar, Mustafa) can place marks.','صرف منیجرز (عفنان، عمار، مصطفیٰ) نشان لگا سکتے ہیں۔');
-  A('marks.fail','Could not save: {why}','محفوظ نہیں ہو سکا: {why}');
-  A('marks.hold_note','A hold is a note for everyone. It does not change delay or stuck counts.','روکنا سب کے لیے ایک نوٹ ہے۔ اس سے تاخیر یا اٹکے ہوئے کی گنتی نہیں بدلتی۔');
-  /* ── WP3c: the instruction card in Today's Cutting (Urdu wording unreviewed) ── */
-  A('cut.instr_title','Product instructions','پروڈکٹ ہدایات',true);
-  A('cut.instr_none','No saved instructions for this product.','اس پروڈکٹ کی کوئی محفوظ ہدایات نہیں۔',true);
-  A('cut.instr_unread','Instructions unavailable: {why}','ہدایات دستیاب نہیں: {why}',true);
-  A('cut.instr_placement','Placement','جگہ',true);
-  A('cut.instr_pantone','Pantone colours','پینٹون رنگ',true);
-  A('cut.instr_embroidery','Embroidery','کڑھائی',true);
-  A('cut.instr_notes','Notes','نوٹس',true);
-  A('cut.instr_rev','Instructions revision {n} (as issued on this PO)','ہدایات ریویژن {n} (اس پی او کے اجراء کے وقت)',true);
-  A('cut.instr_malformed','The saved instructions on this PO are malformed (the "instructions" field is not a map), so they cannot be shown.','اس پی او پر محفوظ ہدایات خراب ہیں ("instructions" فیلڈ درست نہیں)، اس لیے دکھائی نہیں جا سکتیں۔',true);
+  /* the product instructions card of a PO */
+  A('instr.title','Product instructions','پروڈکٹ ہدایات',true);
+  A('instr.none','No saved instructions for this product.','اس پروڈکٹ کی کوئی محفوظ ہدایات نہیں۔',true);
+  A('instr.placement','Placement','جگہ',true);
+  A('instr.pantone','Pantone colours','پینٹون رنگ',true);
+  A('instr.embroidery','Embroidery','کڑھائی',true);
+  A('instr.notes','Notes','نوٹس',true);
+  A('instr.rev','Instructions revision {n} (as issued on this PO)','ہدایات ریویژن {n} (اس پی او کے اجراء کے وقت)',true);
+  A('instr.malformed','The saved instructions on this PO are malformed (the "instructions" field is not a map), so they cannot be shown.','اس پی او پر محفوظ ہدایات خراب ہیں ("instructions" فیلڈ درست نہیں)، اس لیے دکھائی نہیں جا سکتیں۔',true);
 })();
 /* ── WP10: keys for the UI-fix round (Urdu written by Claude, NOT read by an Urdu speaker: every row is review:true) ── */
 (function(){
   const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
-  A('ov.floor_blurb','Today\'s cutting at a glance. The jobs themselves are on Today\'s Cutting.','آج کی کٹنگ ایک نظر میں۔ جابز خود "آج کی کٹنگ" میں ہیں۔');
-  A('ov.floor_open','Open Today\'s Cutting','آج کی کٹنگ کھولیں');
-  A('ov.floor_overdue_note','Some jobs are overdue. Open Today\'s Cutting to see them.','کچھ جابز تاخیر سے ہیں۔ دیکھنے کے لیے "آج کی کٹنگ" کھولیں۔');
   A('ov.hold_age_today','marked today','آج نشان لگایا گیا');
   A('ov.hold_age_day','marked 1 day ago','1 دن پہلے نشان لگایا گیا');
   A('ov.hold_age_days','marked {n} days ago','{n} دن پہلے نشان لگایا گیا');
@@ -817,12 +470,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('ov.t_on_hold','On hold ({n})','روکے ہوئے ({n})');
   A('ov.t_marked','Marked urgent or high ({n})','ارجنٹ یا ہائی نشان زد ({n})');
   A('ov.group_more','+{n} more - open Monitor to see them all','+{n} مزید - سب دیکھنے کے لیے مانیٹر کھولیں');
-  A('cut.search_ph','Search PO, article or master','پی او، آرٹیکل یا ماسٹر تلاش کریں');
-  A('cut.search_label','Search today\'s and overdue jobs by PO number, article or master','پی او نمبر، آرٹیکل یا ماسٹر سے آج کی اور تاخیر والی جابز تلاش کریں');
-  A('cut.search_count','{n} of {total} jobs match','{total} میں سے {n} جابز ملیں');
-  A('cut.search_clear','Clear','صاف کریں');
-  A('cut.search_none','No job matches the search.','کوئی جاب تلاش سے نہیں ملتی۔');
-  A('cut.instr_refresh','Refresh instructions…','ہدایات تازہ کریں…');
+  A('instr.refresh','Refresh instructions…','ہدایات تازہ کریں…');
 })();
 /* ── QC5 (15 Oct 2026): the words the QC reconciliation model and the QC Department share (js/qc-shared.js, js/qc-dept.js; the Afloat POs tab that
    first used them was removed 26 Dec 2026). English-first for Faizan (the switch is in the bar for everyone). The Urdu was written by Claude and has NOT been read by an Urdu speaker: every row is review:true. ── */
@@ -898,6 +546,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('afloat.pc_st_reopened','Reopened — QC is receiving again.','دوبارہ کھولا گیا — کیو سی دوبارہ وصول کر رہا ہے۔');
   A('afloat.pc_st_closed','Closed {when}.','{when} کو بند ہوا۔');
   A('afloat.pc_st_none','No reconciliation record yet.','ابھی ملان کا ریکارڈ نہیں۔');
+  A('afloat.pc_lost','Cut {cut}. Lost at a vendor {lost}. Expected {want}.','کٹے {cut}۔ وینڈر پر ضائع {lost}۔ متوقع {want}۔');
   A('afloat.pc_nocut','No cut is recorded for this PO yet.','اس پی او کی کٹنگ ابھی درج نہیں۔');
   A('afloat.pc_capped','Only the first {n} lots were read.','صرف پہلی {n} لاٹس پڑھی گئیں۔');
   A('afloat.pc_readonly','Read-only. Lots are received and the PO is closed in the QC Department.','صرف دیکھنے کے لیے۔ لاٹس کیو سی ڈیپارٹمنٹ میں وصول اور بند ہوتی ہیں۔');
@@ -965,9 +614,6 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
    by an Urdu speaker: every row is review:true. ── */
 (function(){
   const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
-  A('cut.open_entry','Open data entry (PC)','ڈیٹا انٹری کھولیں (پی سی)');
-  A('cut.entry_unavailable','Data entry screen not available yet','ڈیٹا انٹری اسکرین ابھی دستیاب نہیں');
-  A('cut.err_flow2_complete','The cut of this PO is recorded through data entry, not here. Nothing was saved.','اس پی او کی کٹنگ ڈیٹا انٹری سے درج ہوتی ہے، یہاں سے نہیں۔ کچھ محفوظ نہیں ہوا۔');
   A('ov.t_not_started','Not started (drafts / reserved)','شروع نہیں ہوئے (ڈرافٹ / ریزرو)');
   A('ov.t_not_started_sub','drafts waiting for data entry, and reserve orders not released','ڈیٹا انٹری کے منتظر ڈرافٹ اور ریلیز نہ ہوئے ریزرو پی او');
 })();
@@ -978,28 +624,31 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
   A('poe.add','Add','شامل کریں');
   A('poe.add_selected','Add the ticked rolls','نشان زدہ رولز شامل کریں');
-  A('poe.approve_variance','Approve cut variance','کٹنگ کی کمی بیشی منظور کریں');
+  A('poe.approve_variance','Approve this cut quantity','کٹنگ کی کمی بیشی منظور کریں');
   A('poe.ask_variance','Ask a manager to approve this cut','منیجر سے اس کٹنگ کی منظوری مانگیں');
   A('poe.back','← PO page','← پی او پیج');
   A('poe.back_edit','Back to editing','واپس ترمیم پر');
-  A('poe.band_live','LIVE - ENTERED IN THE SYSTEM','لائیو - سسٹم میں درج');
-  A('poe.band_progress','IN PROGRESS - NOT FOR THE FACTORY','جاری - فیکٹری کے لیے نہیں');
   A('poe.c_hold','On hold','ہولڈ پر');
   A('poe.c_overdue','Overdue','تاخیر');
   A('poe.chk_bad','Not a bundle list','بنڈل فہرست درست نہیں');
-  A('poe.chk_mismatch','Does not match: {a} ≠ {b}','نہیں ملتا: {a} ≠ {b}');
   A('poe.chk_need_pieces','Type the pieces first','پہلے پیس لکھیں');
   A('poe.chk_need_split','Bundles needed','بنڈل درکار');
   A('poe.chk_none','—','—');
-  A('poe.chk_ok','OK {a} = {b} ({n})','ٹھیک {a} = {b} ({n})');
+  A('poe.chk_left','{a} of {b} in bundles, {d} left','{b} میں سے {a} بنڈلوں میں، {d} باقی');
+  A('poe.chk_ok','{a} of {b} in bundles ({n})','{b} میں سے {a} بنڈلوں میں ({n})');
+  A('poe.chk_over','{a} in bundles, {d} more than were cut','{a} بنڈلوں میں، کٹے ہوئے سے {d} زیادہ');
   A('poe.confirm_make','Make it live','لائیو کریں');
+  A('poe.odd_weight','{g} g a piece. Is that right?','فی پیس {g} گرام۔ کیا یہ درست ہے؟');
+  A('poe.odd_avg','Earlier cuts of this article used about {g} g a piece. Check the weight used ({kg} kg) and the pieces ({n}).','اس آرٹیکل کی پہلی کٹنگ میں فی پیس تقریباً {g} گرام لگا۔ استعمال شدہ وزن ({kg} کلو) اور پیس ({n}) دیکھ لیں۔');
+  A('poe.odd_first','Check the weight used ({kg} kg) and the pieces ({n}).','استعمال شدہ وزن ({kg} کلو) اور پیس ({n}) دیکھ لیں۔');
+  A('poe.odd_yes','Yes, it is right. Make it live','جی ہاں، درست ہے۔ لائیو کریں');
   A('poe.confirm_text','Yes, make {po} live. This cannot be undone.','جی ہاں، {po} کو لائیو کریں۔ یہ واپس نہیں ہو سکتا۔');
   A('poe.cut_aria','Pieces cut, size {size}','کٹے ہوئے پیس، سائز {size}');
   A('poe.cut_head','ACTUAL CUT - RECORDED IN THE SYSTEM BY {by}','اصل کٹنگ - {by} نے سسٹم میں درج کی');
   A('poe.done','done','مکمل');
   A('poe.due','Due {when}','آخری وقت {when}');
   A('poe.fabric_used','FABRIC USED','استعمال شدہ کپڑا');
-  A('poe.g_bundles','Bundles split','بنڈل تقسیم');
+  A('poe.g_bundles','Bundles','بنڈل');
   A('poe.g_fabric','Fabric','کپڑا');
   A('poe.g_master','Cutting master','کٹنگ ماسٹر');
   A('poe.g_pieces','Pieces','پیس');
@@ -1007,6 +656,9 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.g_weight','Weight used','استعمال شدہ وزن');
   A('poe.gate_in','{pct}% of the order, inside {min}-{max}.','آرڈر کا {pct}%، حد {min}-{max} کے اندر۔');
   A('poe.gate_open','A manager approved any quantity for this PO.','منیجر نے اس پی او کے لیے کوئی بھی مقدار منظور کی ہے۔');
+  A('poe.part',"{a} of {b} cut, {n} to go. Add the next day's cut, or ask for approval to finish short.",'{b} میں سے {a} کٹ گئے، {n} باقی۔ اگلے دن کی کٹنگ شامل کریں، یا کم پر ختم کرنے کی منظوری مانگیں۔');
+  A('poe.togo','{n} to go','{n} باقی');
+  A('poe.ask_short','Ask for approval to finish short','کم پر ختم کرنے کی منظوری مانگیں');
   A('poe.gate_out','{pct}% of the order: outside {min}-{max}. A manager must approve a variance.','آرڈر کا {pct}%: حد {min}-{max} سے باہر۔ منیجر کی منظوری ضروری ہے۔');
   A('poe.guide','Guide','رہنما');
   A('poe.k_article','Article name','آرٹیکل کا نام');
@@ -1028,20 +680,28 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.k_sizes','Sizes','سائز');
   A('poe.k_weight','Total weight','کل وزن');
   A('poe.live_help','Opens a summary first. Nothing goes live yet.','پہلے خلاصہ کھلے گا۔ ابھی کچھ لائیو نہیں ہوتا۔');
-  A('poe.live_note','This PO is live. Gate pass {gp}.','یہ پی او لائیو ہے۔ گیٹ پاس {gp}۔');
+  A('poe.job_printing','Printing','پرنٹنگ');
+  A('poe.job_embroidery','Embroidery','کڑھائی');
+  A('poe.job_sublimation','Sublimation','سبلیمیشن');
+  A('poe.job_dye','Garment dye','گارمنٹ ڈائی');
+  A('poe.job_dye_after','{vendor} ({job}): after stitching. QC makes the gate pass.','{vendor} ({job}): سلائی کے بعد۔ گیٹ پاس کیو سی بنائے گا۔');
+  A('poe.job_after_dye','{vendor} ({job}): after the garment dye.','{vendor} ({job}): گارمنٹ ڈائی کے بعد۔');
+  A('poe.job_will','A gate pass for {vendor} ({job}) will be made.','{vendor} ({job}) کے لیے گیٹ پاس بنے گا۔');
+  A('poe.job_next','{vendor} ({job}): next, after these come back.','{vendor} ({job}): اگلا، جب یہ مال واپس آ جائے۔');
+  A('poe.m_scan_po','{po} is a PO sheet, not a roll. Scan the label on the roll.','{po} پی او کا کاغذ ہے، رول نہیں۔ رول کا لیبل اسکین کریں۔');
   A('poe.m_changed','{by} changed {po} after you opened it. It is version {v} now, {n} pieces. Nothing was saved, and what you typed is still here. Print the new sheet, check the sizes, then press Save again.','آپ کے کھولنے کے بعد {by} نے {po} بدل دیا۔ اب یہ ورژن {v} ہے، {n} پیس۔ کچھ محفوظ نہیں ہوا، اور جو آپ نے لکھا وہ یہیں ہے۔ نئی شیٹ پرنٹ کریں، سائز دیکھیں، پھر دوبارہ محفوظ کریں۔');
-  A('poe.m_dropped','Bundles for {sizes} were not saved: they do not add up to the pieces cut.','{sizes} کے بنڈل محفوظ نہیں ہوئے: وہ کٹے ہوئے پیس کے برابر نہیں۔');
+  A('poe.m_dropped','The bundles for {sizes} do not add up to the pieces cut yet. Save leaves them out until they do.','{sizes} کے بنڈل ابھی کٹے ہوئے پیس کے برابر نہیں۔ برابر ہونے تک وہ محفوظ نہیں ہوتے۔');
   A('poe.m_going_live','Making it live...','لائیو ہو رہا ہے...');
   A('poe.m_live','Live. Gate pass {gp}. The bundles are made.','لائیو ہو گیا۔ گیٹ پاس {gp}۔ بنڈل بن گئے۔');
   A('poe.m_saved','Saved. The rolls are held for this PO.','محفوظ ہوا۔ رولز اس پی او کے لیے روکے گئے۔');
-  A('poe.m_saved_dropped','Saved. Bundles for {sizes} were left out: they do not add up.','محفوظ ہوا۔ {sizes} کے بنڈل چھوڑ دیے گئے: وہ برابر نہیں۔');
+  A('poe.m_saved_norolls','Saved. No roll is held for this PO.','محفوظ ہوا۔ اس پی او کے لیے کوئی رول نہیں روکا گیا۔');
+  A('poe.m_saved_dropped','Saved, but not the bundles for {sizes}: they do not add up yet.','محفوظ ہوا، مگر {sizes} کے بنڈل نہیں: وہ ابھی برابر نہیں۔');
   A('poe.m_saving','Saving...','محفوظ ہو رہا ہے...');
   A('poe.m_scan_dup','Roll {code} is already on the list.','رول {code} پہلے سے فہرست میں ہے۔');
   A('poe.m_scan_ambig','{code} matches {n} rolls once spaces and dashes are ignored. Type the full roll code.','{code} خالی جگہ اور ڈیش نظر انداز کرنے پر {n} رولز سے ملتا ہے۔ پورا رول کوڈ لکھیں۔');
   A('poe.m_scan_none','No roll {code} in stock.','اسٹاک میں رول {code} نہیں۔');
   A('poe.m_scan_ok','Roll {code} added.','رول {code} شامل ہوا۔');
   A('poe.m_scan_unavail','Roll {code} is not available (issued or held for another PO).','رول {code} دستیاب نہیں (جاری ہو چکا یا دوسرے پی او کے لیے روکا ہوا)۔');
-  A('poe.m_split_need','Type the pieces cut for that size and a bundle size above 0 first.','پہلے اس سائز کے کٹے پیس اور 0 سے زیادہ بنڈل سائز لکھیں۔');
   A('poe.m_variance_sent','The managers were told.','منیجرز کو بتا دیا گیا۔');
   A('poe.make_live','Data complete: make PO live','ڈیٹا مکمل: پی او لائیو کریں');
   A('poe.master','CUTTING MASTER','کٹنگ ماسٹر');
@@ -1055,10 +715,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.p_urgent','Urgent','فوری');
   A('poe.print_sheet','Print sheet','شیٹ پرنٹ کریں');
   A('poe.w_dye','Garment dye','گارمنٹ ڈائی');
-  A('poe.w_embroidery','Embroidery','کڑھائی');
   A('poe.w_none','None','کوئی نہیں');
-  A('poe.w_printing','Printing','پرنٹنگ');
-  A('poe.w_sublimation','Sublimation','سبلیمیشن');
   A('poe.pick_fabric','...or pick from stock','...یا اسٹاک سے چنیں');
   A('poe.pick_none','Choose a fabric','کپڑا چنیں');
   A('poe.pieces_by_size','PIECES CUT BY SIZE','سائز کے مطابق کٹے پیس');
@@ -1080,9 +737,9 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.scan_label','Scan a roll code, then press Enter','رول کوڈ اسکین کریں، پھر Enter دبائیں');
   A('poe.scan_ph','Roll code','رول کوڈ');
   A('poe.split_aria','Bundles, size {size}','بنڈل، سائز {size}');
-  A('poe.split_by','Split','تقسیم');
-  A('poe.split_by_label','Bundle size for "Split"','"تقسیم" کے لیے بنڈل سائز');
-  A('poe.stations','Floor sections (printed blank, filled by pen)','فلور سیکشن (خالی چھپتے ہیں، قلم سے بھرتے ہیں)');
+  A('poe.last_off','Remove last','آخری ہٹائیں');
+  A('poe.last_off_aria','Remove the last bundle of size {size}','سائز {size} کا آخری بنڈل ہٹائیں');
+  A('poe.split_hint','Bundles: type the pieces in each one. Enter starts the next bundle.','بنڈل: ہر بنڈل کے پیس لکھیں۔ Enter سے اگلا بنڈل شروع ہوتا ہے۔');
   A('poe.sum_bundles','Bundles','بنڈل');
   A('poe.sum_master','Cutting master','کٹنگ ماسٹر');
   A('poe.sum_pieces','Total pieces','کل پیس');
@@ -1092,7 +749,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.t_cut','Cut','کٹے');
   A('poe.t_ordered','Ordered','آرڈر');
   A('poe.t_used','Fabric used','استعمال شدہ کپڑا');
-  A('poe.th_bundles','Bundles (e.g. 9-8-6)','بنڈل (مثلاً 9-8-6)');
+  A('poe.th_bundles','Pieces in each bundle','ہر بنڈل کے پیس');
   A('poe.th_check','Sum check','جمع کی جانچ');
   A('poe.th_code','Roll code','رول کوڈ');
   A('poe.th_cut','Pieces cut','کٹے پیس');
@@ -1113,59 +770,104 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.yes_live','Yes, make it live','جی ہاں، لائیو کریں');
 })();
 
-// PO flow Phase 4: the old Issue-as-PO route is off; a PO is created from New PO (PC). Urdu written by Claude, not read by an Urdu speaker.
+/* ── Cutting, the sheet of a PO and the finished PO (js/ph-mod-cutting.js, js/po-sheet.js, js/po-entry.js). The Urdu was written by Claude and has NOT
+   been read by an Urdu speaker: every row is review:true. ── */
 (function(){
   const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
-})();
-
-/* ── Kashif's data-entry list (WP11, 16 Dec 2026): flow:2 POs waiting for data entry on Overview, Today's Cutting and the PO Queue.
-   The Urdu below was written by Claude and has NOT been read by an Urdu speaker: every row is review:true. ── */
-(function(){
-  const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
-  A('entry.title','Waiting for data entry','ڈیٹا انٹری کے منتظر');
-  A('entry.line','{po} waiting for data entry · {overdue} overdue','{po} ڈیٹا انٹری کے منتظر · {overdue} تاخیر سے');
-  A('entry.none','No POs are waiting for data entry.','کوئی پی او ڈیٹا انٹری کے منتظر نہیں۔');
-  A('entry.s_draft','Draft','ڈرافٹ');
-  A('entry.s_progress','In progress','جاری');
-  A('entry.sample','Sample','سیمپل');
-  A('entry.overdue','Overdue','تاخیر سے');
-  A('entry.due','Due {when}','مقررہ وقت {when}');
-  A('entry.due_unknown','Due time not known','مقررہ وقت معلوم نہیں');
-  A('entry.age','{n} d old','{n} دن پرانا');
-  A('entry.hold','On hold: {why}','روکا ہوا: {why}');
-  A('entry.hold_nowhy','On hold','روکا ہوا');
-  A('entry.hold_help','You can keep entering data. It cannot go live until a manager lifts the hold.','آپ ڈیٹا بھرتے رہ سکتے ہیں۔ جب تک مینیجر روک نہ ہٹائے یہ لائیو نہیں ہو سکتا۔');
-  A('entry.pc_only','Data entry needs a computer (PC).','ڈیٹا انٹری کے لیے کمپیوٹر (پی سی) چاہیے۔');
-  A('entry.view','View data entry','ڈیٹا انٹری دیکھیں');
-  A('entry.unread','Fabric issues could not be read, so this PO is shown as a draft.','کپڑے کے اجرا نہیں پڑھے جا سکے، اس لیے یہ پی او ڈرافٹ دکھایا گیا ہے۔');
-  A('entry.marks_unread','Manager holds could not be read, so a hold would not show here.','مینیجر کی روک نہیں پڑھی جا سکی، اس لیے کوئی روک یہاں نہیں دکھے گی۔');
-  A('entry.stale','Waiting over a week','ایک ہفتے سے زیادہ سے منتظر');
-  A('entry.loading','Loading the POs waiting for data entry…','ڈیٹا انٹری کے منتظر پی او لوڈ ہو رہے ہیں…');
-  A('entry.error','Could not read the POs: {why}','پی او نہیں پڑھے جا سکے: {why}');
-  A('entry.more','+{n} more. Open the PO Queue to see them all.','+{n} مزید۔ سب دیکھنے کے لیے پی او قطار کھولیں۔');
-  A('entry.open_queue','Open the PO Queue','پی او قطار کھولیں');
-  A('entry.not_loaded','That PO is not loaded. Press Refresh and try again.','یہ پی او لوڈ نہیں ہے۔ تازہ کریں اور دوبارہ کوشش کریں۔');
-  A('entry.open_aria','Open data entry for {po}','{po} کی ڈیٹا انٹری کھولیں');
-  A('entry.n_hold','{n} on hold','{n} روکے ہوئے');
-  A('queue.step_draft','Draft','ڈرافٹ',true);
-  A('queue.step_draft_sub','Created, waiting for data entry','بن گیا، ڈیٹا انٹری کا انتظار',true);
-  A('queue.step_inprogress','In progress','جاری',true);
-  A('queue.step_inprogress_sub','Data entry under way','ڈیٹا انٹری جاری ہے',true);
-  A('queue.step_live','Live','لائیو',true);
-  A('queue.step_live_sub','Made live, QC not started','لائیو ہو گیا، کیو سی شروع نہیں',true);
-  A('queue.step_qc','QC','کیو سی',true);
-  A('queue.step_qc_sub','Receiving started','وصولی شروع ہو گئی',true);
-  A('queue.step_done','Done','مکمل',true);
-  A('queue.step_done_sub','All units received, last 7 days','تمام یونٹ وصول، پچھلے 7 دن',true);
-  A('queue.lifecycle_aria','Lifecycle of new-style POs','نئے طرز کے پی او کا لائف سائیکل',true);
-  A('queue.done_older','{n} POs closed more than {d} days ago are not shown here.','{n} پی او {d} دن سے پہلے بند ہوئے، یہاں نہیں دکھائے گئے۔',true);
-  A('queue.dur_h','{n} h','{n} گھنٹے',true);
-  A('queue.dur_d','{n} d','{n} دن',true);
-  A('queue.f_draft_age','Draft {d}','ڈرافٹ {d}',true);
-  A('queue.f_rolls_held','Rolls held','رول ہولڈ',true);
-  A('queue.f_sizes_entered','Sizes entered','سائز درج',true);
-  A('queue.f_waiting_qc','Waiting QC {d}','کیو سی کا انتظار {d}',true);
-  A('queue.f_qc_since','In QC since {day}','کیو سی میں {day} سے',true);
-  A('queue.f_closed','Closed {day}','بند {day}',true);
-  A('queue.entry_n','Data entry {n}','ڈیٹا انٹری {n}');
+  A('cutting.scan_ph','Scan a PO, or type its number, article or name','پی او اسکین کریں، یا نمبر، آرٹیکل یا نام لکھیں');
+  A('cutting.refresh','Refresh','تازہ کریں');
+  A('cutting.todo','To cut · {n}','کاٹنے ہیں · {n}');
+  A('cutting.todo_none','Nothing is waiting to be cut.','کاٹنے کے لیے کچھ نہیں۔');
+  A('cutting.cut','Cut · {n}','کٹ چکے · {n}');
+  A('cutting.cut_none','Nothing has been cut yet.','ابھی کچھ نہیں کٹا۔');
+  A('cutting.no_match','Nothing here fits what is typed.','لکھے ہوئے سے کچھ نہیں ملتا۔');
+  A('cutting.older','Show older','پرانے دکھائیں');
+  A('cutting.pieces','pieces','پیس');
+  A('cutting.waiting','Waiting','انتظار میں');
+  A('cutting.started','Started','شروع ہو چکا');
+  A('cutting.started_n','Started, {a} of {b}','شروع، {b} میں سے {a}');
+  A('cutting.late_n','Late, {a} of {b}','تاخیر، {b} میں سے {a}');
+  A('cutting.late','Late','تاخیر');
+  A('cutting.hold','On hold: {why}','روکا ہوا: {why}');
+  A('cutting.cut_on','Cut {day}','کٹا {day}');
+  A('cutting.open','Open','کھولیں');
+  A('cutting.sheet','Open sheet','شیٹ کھولیں');
+  A('cutting.many','{n} POs fit. Type a little more, or pick one below.','{n} پی او ملتے ہیں۔ کچھ اور لکھیں، یا نیچے سے چنیں۔');
+  A('cutting.none','No PO fits {q}.','{q} سے کوئی پی او نہیں ملا۔');
+  A('cutting.offline','{po} is not on this screen and could not be read. Check the internet, then scan again.','{po} اس اسکرین پر نہیں اور پڑھا نہیں جا سکا۔ انٹرنیٹ دیکھیں، پھر دوبارہ اسکین کریں۔');
+  A('cutting.old','{po} was made the old way. Its cut is on the PO page.','{po} پرانے طریقے سے بنا تھا۔ اس کی کٹنگ پی او پیج پر ہے۔');
+  A('cutting.open_page','Open the PO page','پی او پیج کھولیں');
+  A('cutting.st_cancelled','{po} is cancelled.','{po} منسوخ ہے۔');
+  A('cutting.st_other','{po} cannot be cut from here.','{po} یہاں سے نہیں کاٹا جا سکتا۔');
+  A('cutting.no_refresh','The new list could not be read. This is the list from before.','نئی فہرست پڑھی نہیں جا سکی۔ یہ پہلے والی فہرست ہے۔');
+  A('cutting.loading','Loading the POs...','پی اوز لوڈ ہو رہے ہیں...');
+  A('cutting.no_pos','The POs could not be read. Reload the page.','پی اوز پڑھے نہیں جا سکے۔ صفحہ دوبارہ کھولیں۔');
+  A('poe.back_list','← All POs','← تمام پی او');
+  A('poe.start','Start entering the cut','کٹنگ درج کرنا شروع کریں');
+  A('poe.continue','Continue','جاری رکھیں');
+  A('poe.see_entry','See the entry','اندراج دیکھیں');
+  A('poe.see_sheet','See the sheet','شیٹ دیکھیں');
+  A('poe.show_newest','Show the newest','تازہ ترین دکھائیں');
+  A('poe.m_newer','Somebody saved this PO after you opened it.','آپ کے کھولنے کے بعد کسی نے یہ پی او محفوظ کیا۔');
+  A('poe.m_keep_old','This computer still has numbers typed on {when} that were never saved. The PO was saved again after that.','اس کمپیوٹر پر {when} کو لکھے ہوئے نمبر ہیں جو محفوظ نہیں ہوئے تھے۔ اس کے بعد پی او دوبارہ محفوظ ہو چکا ہے۔');
+  A('poe.keep_use','Use the typed numbers','لکھے ہوئے نمبر استعمال کریں');
+  A('poe.keep_drop','Throw them away','انہیں ہٹا دیں');
+  A('poe.m_kept','These numbers were typed on {when} and are not saved yet. Press Save.','یہ نمبر {when} کو لکھے گئے تھے اور ابھی محفوظ نہیں۔ محفوظ کریں دبائیں۔');
+  A('poe.m_old_copy','The newest copy could not be read. Check the internet before you save.','تازہ ترین کاپی پڑھی نہیں جا سکی۔ محفوظ کرنے سے پہلے انٹرنیٹ دیکھیں۔');
+  A('poe.m_gone','This PO is no longer there.','یہ پی او اب موجود نہیں۔');
+  A('poe.m_saved_more','Saved. What you typed while it was saving is not saved yet: press Save again.','محفوظ ہوا۔ محفوظ ہوتے وقت جو لکھا وہ ابھی محفوظ نہیں: دوبارہ محفوظ کریں دبائیں۔');
+  A('poe.late_activity','The PO is live. Only its line in the activity list was not written.','پی او لائیو ہے۔ صرف سرگرمی کی فہرست میں اس کی لائن نہیں لکھی گئی۔');
+  A('poe.late_embellishment','The PO is live, but the embellishment board was not told. Tell the printing side. ({why})','پی او لائیو ہے، مگر ایمبیلشمنٹ بورڈ کو نہیں بتایا گیا۔ پرنٹنگ والوں کو بتائیں۔ ({why})');
+  A('poe.late_vendor','The PO is live, but the date the vendor should bring it back was not noted.','پی او لائیو ہے، مگر وینڈر کی واپسی کی تاریخ درج نہیں ہوئی۔');
+  A('poe.late_passes','The PO is live. Its gate passes could not be read: press Refresh.','پی او لائیو ہے۔ اس کے گیٹ پاس پڑھے نہیں جا سکے: تازہ کریں دبائیں۔');
+  A('poe.job_at','{job} · {vendor}','{job} · {vendor}');
+  A('poe.odd_fabric','Not the fabric of this PO','اس پی او کا کپڑا نہیں');
+  A('poe.odd_colour','Not the colour of this PO','اس پی او کا رنگ نہیں');
+  A('poe.k_master','Cutting master','کٹنگ ماسٹر');
+  A('pov.drawing','Drawing the sheet...','شیٹ بن رہی ہے...');
+  A('pov.no_draw','The sheet could not be drawn here. These are its facts. Print sheet still works.','شیٹ یہاں نہیں بن سکی۔ یہ اس کی معلومات ہیں۔ شیٹ پرنٹ اب بھی کام کرتا ہے۔');
+  A('pov.no_sheet','This PO was made before sheets had versions. These are its facts.','یہ پی او شیٹ کے ورژن سے پہلے بنا تھا۔ یہ اس کی معلومات ہیں۔');
+  A('pov.print_never','This sheet has not been printed yet.','یہ شیٹ ابھی پرنٹ نہیں ہوئی۔');
+  A('pov.print_old','The PO changed after the last print ({when}, {by}). The paper on the floor is old: print the sheet again.','آخری پرنٹ ({when}، {by}) کے بعد پی او بدل گیا۔ فلور پر کاغذ پرانا ہے: شیٹ دوبارہ پرنٹ کریں۔');
+  A('pov.print_ok','Printed {when} by {by}. The paper is up to date.','{when} کو {by} نے پرنٹ کی۔ کاغذ تازہ ہے۔');
+  A('pov.cut_on','Cut on','کٹنگ کی تاریخ');
+  A('pov.by','Entered by','درج کرنے والا');
+  A('pov.th_diff','Difference','فرق');
+  A('pov.n_bundles','{n} bundles','{n} بنڈل');
+  A('pov.each','{n} a piece','{n} فی پیس');
+  A('pov.no_rolls','No rolls were written on this PO.','اس پی او پر کوئی رول درج نہیں۔');
+  A('pov.papers','Papers','کاغذات');
+  A('pov.print','Print','پرنٹ کریں');
+  A('pov.final_po','Final PO','حتمی پی او');
+  A('pov.fabric_pass','Fabric gate pass','کپڑے کا گیٹ پاس');
+  A('pov.job_pass','{job} gate pass · {vendor}','{job} گیٹ پاس · {vendor}');
+  A('pov.reading','Reading...','پڑھا جا رہا ہے...');
+  A('pov.not_read','Could not be read','پڑھا نہیں جا سکا');
+  A('pov.passes_failed','The gate passes could not be read.','گیٹ پاس پڑھے نہیں جا سکے۔');
+  A('pov.after','After these come back from {vendor}','جب یہ {vendor} سے واپس آئیں');
+  A('pov.dye_next','Next: garment dye, after stitching','اگلا: گارمنٹ ڈائی، سلائی کے بعد');
+  A('pov.dye_ready','QC received {n} pieces and they can go','کیو سی کو {n} پیس مل گئے اور جا سکتے ہیں');
+  A('pov.not_made','Not made yet','ابھی نہیں بنا');
+  A('pov.ask_qc','Ready to go. QC or a manager makes this pass.','جانے کے لیے تیار۔ یہ پاس کیو سی یا منیجر بناتے ہیں۔');
+  A('pov.more','{n} more pieces came back and can go','مزید {n} پیس واپس آ گئے اور جا سکتے ہیں');
+  A('pov.back','{n} pieces came back and can go','{n} پیس واپس آ گئے اور جا سکتے ہیں');
+  A('pov.print_all','Print all in one PDF','سب ایک پی ڈی ایف میں پرنٹ کریں');
+  A('pov.you','You','آپ');
+  A('pov.old_v','{who} printed version {a}. It is now version {v}. Print again.','{who} نے ورژن {a} پرنٹ کیا تھا۔ اب ورژن {v} ہے۔ دوبارہ پرنٹ کریں۔');
+  A('pov.old_qty','{who} printed version {a}. It is now version {v}: {p} to {n} pieces. Print again.','{who} نے ورژن {a} پرنٹ کیا تھا۔ اب ورژن {v} ہے: {p} کی جگہ {n} پیس۔ دوبارہ پرنٹ کریں۔');
+  A('pov.odd','Roll {code}: {why}','رول {code}: {why}');
+  A('pov.by_day','CUT DAY BY DAY','روزانہ کی کٹنگ');
+  A('cutting.typed','Typed, not saved','لکھا ہوا، محفوظ نہیں');
+  A('poe.day','Day','دن');
+  A('poe.day_by','By','از');
+  A('poe.day_add',"Add today's cut",'آج کی کٹنگ شامل کریں');
+  A('poe.day_remove','Remove the cut of {day}','{day} کی کٹنگ ہٹائیں');
+  A('poe.roll_1','1 roll','1 رول');
+  A('poe.roll_n','{n} rolls','{n} رولز');
+  A('poe.pct','{pct}% of the order','آرڈر کا {pct}%');
+  A('poe.pct_range','{pct}% of the order ({min}-{max} allowed)','آرڈر کا {pct}% ({min}-{max} تک اجازت)');
+  A('poe.use_bad','Type a weight above 0','0 سے زیادہ وزن لکھیں');
+  A('poe.use_big','The roll has only {w} {unit}','رول میں صرف {w} {unit} ہے');
+  A('poe.var_n','{a} of {b} pieces are cut ({pct}%)','{b} میں سے {a} پیس کٹے ({pct}%)');
+  A('pov.make','Make gate pass','گیٹ پاس بنائیں');
 })();

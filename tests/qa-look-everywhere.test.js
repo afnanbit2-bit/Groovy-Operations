@@ -158,6 +158,9 @@ module.exports=async function(){
   t('Production Ops',"phCanSee()",true);
   t('Project Denim (view-only role)',"pdv2rlRole()",'qa');
   t('New PO form',"poCanCreateNow()",true);
+  t('Production Ops: every tab a manager has, the Cutting tab first',"phTabsFor()[0].id==='cutting'&&phTabsFor().map(x=>x.id).join()===phTabsFor('afnan').map(x=>x.id).join()",true);
+  t('Vendor gate pass: the button and the form',"vgpSeesMake({flow:2,id:'PO-1'},'dye')",true);
+  t('Store Accounts: bills of outside work vendors',"_acctSeesOutside()",true);
   s.ok('Color Library is in the QA sidebar',(navIds.claude||[]).includes('color-library'));
   s.ok('Bug Tracker is in the QA sidebar',(navIds.claude||[]).includes('bug-tracker'));
 
@@ -169,6 +172,9 @@ module.exports=async function(){
   t('may not edit Gate Pass settings',"gppCanSettings()",false);
   t('may not raise the Gate Pass digest',"gprCanSee('claude')",false);
   t('may not manage recipes',"canManageRecipes()",false);
+  t('may not enter a cut or make a PO live',"poeCanEnter('claude')",false);
+  t('may not make a vendor gate pass',"vgpCanMake({flow:2,id:'PO-1'},'dye')",false);
+  t('QC receiving is not opened by name',"phCanQc('claude')",false);
   t('Project Denim role has no write capability',"['registryWrite','returnsWrite','settingsWrite','paymentAdd','paymentVoid','costPropose','costDecide','intakeImport'].some(c=>pdv2rlCan(c))",false);
   t('Production Ops: asking about ANOTHER name is not widened',"phCanSee('somebody')",false);
   t('Project Denim: asking about ANOTHER name is not widened',"pdv2rlRole('somebody')",'none');

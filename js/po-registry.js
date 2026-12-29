@@ -134,7 +134,7 @@ function _porSay(f){
     if(f.fabric.state==='unread')return'Fabric: the gate passes could not be read';
     return f.fabric.state==='none'?'No fabric given yet':'Fabric given '+d+(f.fabric.master?' to '+f.fabric.master:'')+', cut not entered';
   }
-  if(m.how==='back')return m.label+(d?' '+d:'')+', '+_porVendorText(f)+tail(['Nobody has said where it went',_porQcText(f)]);
+  if(m.how==='back')return m.label+(d?' '+d:'')+', '+_porVendorText(f)+tail([m.id==='cut'?'Nobody has said where it went':'At QC, to be counted again',_porQcText(f)]);
   if(m.id==='cut')return'Cut'+(d?' on '+d:'')+'. Nobody has said where it went'+tail([_porQcText(f)]);
   if(m.id==='qc'){
     const Q=f.qc,open=Q.rec>0?_porOpenText(f):'';

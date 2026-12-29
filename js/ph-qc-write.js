@@ -57,7 +57,9 @@ function phQcVerdictSnap(rc){
   const sizes={};
   if(v&&Array.isArray(v.order))v.order.forEach(function(k){const s=v.sizes[k];sizes[k]={cut:s.cut,recv:s.recv,diff:s.diff,allow:s.allow,state:s.state};});
   const t=v&&v.total?{cut:v.total.cut,recv:v.total.recv,diff:v.total.diff,allow:v.total.allow,state:v.total.state}:null;
-  const snap={state:v?v.state:null,phase:rc?rc.phase:null,total:t,sizes:sizes};
+  if(t&&v.total.lost)Object.assign(t,{lost:v.total.lost,expected:v.total.expected});
+  // short only because of the loss: for the rules that is a close outside the tolerance
+  const snap=rc&&rc.lossClose?{state:'short',phase:'short',total:t,sizes:sizes}:{state:v?v.state:null,phase:rc?rc.phase:null,total:t,sizes:sizes};
   if(v&&v.tolBasis==='total'){snap.tolBasis='total';snap.tolPct=typeof v.tolPct==='number'?v.tolPct:PHQC_TOL_PCT;}   // QC Department Phase 1: the rules want it on a total-basis close
   return snap;
 }
@@ -130,7 +132,7 @@ function phQcClosePosPatch(po,rc,ctx,cls){
   const add={qcReconClosedAt:now,qcReconClosedBy:ctx.u};
   if(phStageOf(po)==='completed'||!cls||cls.write!==true)return add;
   const t=rc.verdict.total;
-  const note='QC received '+t.recv+' of '+t.cut+' ('+(rc.phase==='ready'?(rc.verdict.state==='exact'?'exact':rc.verdict.state==='over'?'over inside the allowance':(rc.tolBasis==='total'?'within the total tolerance of '+(rc.verdict.total.allow)+' pcs':'within '+PHQC_TOL_PCT+' %')):'closed by a manager: '+rc.phase)+')'
+  const note='QC received '+t.recv+' of '+t.cut+' ('+(t.lost?t.lost+' lost at a vendor, ':'')+(rc.lossClose?'closed by a manager':rc.phase==='ready'?(rc.verdict.state==='exact'?'exact':rc.verdict.state==='over'?'over inside the allowance':(rc.tolBasis==='total'?'within the total tolerance of '+(rc.verdict.total.allow)+' pcs':'within '+PHQC_TOL_PCT+' %')):'closed by a manager: '+rc.phase)+')'
     +(cls.failed>0?'; '+cls.failed+' bundle'+(cls.failed===1?'':'s')+' failed QC':'');
   const p={currentStage:'completed'};
   p['stages.qc.done']=true;p['stages.qc.doneAt']=new Date(now).toISOString();p['stages.qc.doneBy']=ctx.name||ctx.u;p['stages.qc.notes']=note;
@@ -247,6 +249,7 @@ async function _phQcwAddLotOnce(poId,input,opts){
         const pr=phQcLotProblem(lock.sizes,recv.sizes,inp.sizes,tb==='total'?{model:model,tolBasis:'total',tolPct:r&&typeof r.tolPct==='number'?r.tolPct:undefined}:{model:model});
         if(pr)throw _phRefuse('refused',pr);
         const ls=phQcLotSizes(inp.sizes,model);if(ls.error)throw _phRefuse('refused',ls.error);
+        if(po.flow===2){const away=vgpQcWhy(Object.assign({},po,{id:poId}),await vgpTxPasses(tx,poId),ls.total,recv.total);if(away)throw _phRefuse('at_vendor',away);}   // pieces still at a vendor cannot be received
         const seq=(r?r.lotCount:0)+1;
         const lot=phQcBuildLot(poId,seq,ls.sizes,ls.total,ctx,{day:day,note:inp.note,src:'qc',bundles:bc.bundles});
         if(lot.error)throw _phRefuse('invalid',lot.error);
@@ -420,19 +423,33 @@ async function phQcClose(poId,opts){
         if(r.rev!==er)throw _phRefuse('stale','The QC reconciliation of '+poId+' was changed by someone else (revision '+r.rev+'). Reload it.',{rev:r.rev});
         const lc=_phQcwLotsCheck(lr.rows,r);if(lc)throw _phRefuse('stale',lc);
         if(!_phQcwStageOk(po))throw _phRefuse('refused','PO '+poId+' is at '+phStageOf(po)+'; a PO is closed at QC from stitching on.');
-        const rc=phQcReconcile(po,r,lr.rows);
+        // pieces still at a vendor stop the close, pieces lost there are not expected: judged on the passes as the server has them in this transaction
+        let lost=0,lostWhy='',drop=[];
+        if(po.flow===2){
+          const l=await vgpTxPasses(tx,poId),away=vgpQcWhy(po,l,null);if(away)throw _phRefuse('at_vendor',away);
+          // an outside job without a gate pass: only a manager closes the PO, and says why that job is dropped (o.drop = the jobs that person saw)
+          drop=vgpUndone(po,l);const seen=Array.isArray(o.drop)?o.drop:[];
+          if(drop.length&&!(phCanManage(a.u)&&drop.every(function(j){return seen.indexOf(j.kind)>-1;})))throw _phRefuse('job_undone',vgpUndoneWhy(po,l)+' If it is not needed, Afnan, Ammar or Mustafa can close the PO with a reason.');
+          lost=vgpOutside(po,l).lost;lostWhy=vgpLostText(po,l);
+        }
+        const rc=phQcReconcile(po,r,lr.rows,{lost:lost});
         if(!rc.ok)throw _phRefuse('refused','The reconciliation of '+poId+' cannot be judged: '+rc.why+'.');
         let action;
-        if(rc.phase==='ready'){action='close';}
+        if(rc.lossClose){   // everything that can come is in, but the rules count the lost pieces as missing
+          action='close_short';
+          if(!phCanManage(a.u))throw _phRefuse('forbidden',lostWhy+'. The rest is in. Afnan, Ammar or Mustafa closes this PO.');
+        }else if(rc.phase==='ready'){action='close';}
         else if(rc.phase==='receiving'||rc.phase==='short'){
           action='close_short';
           if(!phCanManage(a.u))throw _phRefuse('forbidden',rc.phase==='short'?'PO '+poId+' is outside the tolerance, short or over (2 % of the total, none under 40 units on a new-style PO; 2 % per size on an older one). Only a manager (Afnan, Ammar or Mustafa) can close it, with a reason.':'PO '+poId+' has not received its cut yet. Only a manager (Afnan, Ammar or Mustafa) can close it now, with a reason.');
         }else if(rc.phase==='awaiting_qc')throw _phRefuse('refused','Nothing has been received at QC on '+poId+' yet, so it cannot be closed.');
         else throw _phRefuse('refused','PO '+poId+' cannot be closed now ('+rc.phase+').');
-        const reason=_phStr(o.reason,500);
+        const reason=_phStr(o.reason,500)||(rc.lossClose?lostWhy:''),cause=o.cause||(rc.lossClose?'other':'');
+        const without=vgpNames(drop);
+        if(without&&reason.length<PHQC_REASON_MIN)throw _phRefuse('invalid','Write why '+without+' is not done, '+PHQC_REASON_MIN+' characters or more.');
         if(action==='close_short'){
           if(reason.length<PHQC_REASON_MIN)throw _phRefuse('invalid','A reason of at least '+PHQC_REASON_MIN+' characters is needed to close a PO outside the tolerance.');
-          if(PHQC_CLOSE_CAUSES.indexOf(o.cause)<0)throw _phRefuse('invalid','Choose a cause: '+PHQC_CLOSE_CAUSES.join(', ')+'.');
+          if(PHQC_CLOSE_CAUSES.indexOf(cause)<0)throw _phRefuse('invalid','Choose a cause: '+PHQC_CLOSE_CAUSES.join(', ')+'.');
           if((Array.isArray(r.overrides)?r.overrides.length:0)>=PHQC_OVERRIDES_MAX)throw _phRefuse('refused','This reconciliation has '+PHQC_OVERRIDES_MAX+' overrides already; no more can be recorded.');
         }
         const mv=phQcMoveProblem(r.status,'closed',action,a.u);if(mv)throw _phRefuse('forbidden',mv);
@@ -446,15 +463,18 @@ async function phQcClose(poId,opts){
         }
         const snap=phQcVerdictSnap(rc);
         {const vp=phQcCloseVerdictProblem(rc,snap,action,lr.rows);if(vp)throw _phRefuse('refused',vp);}
+        if(without)Object.assign(snap,{dropped:drop.map(function(j){return{kind:j.kind,label:j.label,vendor:j.vendor};}),dropReason:reason});   // kept with the close
         const patch={status:'closed',closedAt:now,closedBy:a.u,closedByName:_phStr(a.name||a.u,60),closeVerdict:snap,rev:r.rev+1,updatedAt:now,updatedBy:a.u,updatedByName:_phStr(a.name||a.u,60)};
-        if(action==='close_short')patch.overrides=(Array.isArray(r.overrides)?r.overrides:[]).concat([phQcBuildOverride('close_short',reason,ctx,{cause:o.cause})]);
+        if(action==='close_short')patch.overrides=(Array.isArray(r.overrides)?r.overrides:[]).concat([phQcBuildOverride('close_short',reason,ctx,{cause:cause})]);
         const pp=phQcClosePosPatch(po,rc,ctx,cls);
+        if(without&&pp['stages.qc.notes'])pp['stages.qc.notes']+='; closed without '+without+': '+reason;
         const classic={written:cls.write===true&&'currentStage' in pp,why:cls.why};
         const h=phBuildHistoryRow({type:action==='close'?'qc_closed':'qc_closed_short',from:r.status,to:'closed',reason:reason,
-          data:{state:snap.state,phase:snap.phase,cut:snap.total.cut,recv:snap.total.recv,diff:snap.total.diff,override:action==='close_short',cause:action==='close_short'?o.cause:'',
+          data:{state:snap.state,phase:snap.phase,cut:snap.total.cut,recv:snap.total.recv,diff:snap.total.diff,override:action==='close_short',cause:action==='close_short'?cause:'',dropped:without,
             classicWritten:classic.written,classicWhy:_phStr(classic.why,120)}},ctx);
         if(h.error)throw _phRefuse('invalid',h.error);
-        const bells=action==='close_short'?phQcBellRows('close',poId,'Closed outside 2 %: '+poId,(a.name||a.u)+' closed '+poId+' at QC with '+snap.total.recv+' of '+snap.total.cut+' received ('+rc.phase+', '+o.cause+'). Reason: '+reason,ctx):[];
+        const bells=action==='close_short'?phQcBellRows('close',poId,'Closed outside 2 %: '+poId,(a.name||a.u)+' closed '+poId+' at QC with '+snap.total.recv+' of '+snap.total.cut+' received ('+snap.phase+', '+cause+'). Reason: '+reason,ctx)
+          :without?phQcBellRows('close',poId,'Closed without '+without+': '+poId,(a.name||a.u)+' closed '+poId+' at QC with '+snap.total.recv+' of '+snap.total.cut+' received. Reason: '+reason,ctx):[];
         tx.update(rref,patch);
         tx.update(pref,pp);
         tx.set(doc(db,'pos',poId,'history',h.id),h.data);
@@ -468,6 +488,47 @@ async function phQcClose(poId,opts){
       return{ok:true,id:poId,rev:out.recon.rev,action:out.action,phase:out.phase,verdict:out.verdict,recon:out.recon,posPatch:out.posPatch,classic:out.classic,told:out.bells,historyId:out.historyId};
     });
   }catch(e){return _phFromError(e);}
+}
+
+/* QC cannot close a PO that is short or over, so it asks the three managers. The live rules refuse a bell row (hrm_notifications) from the QC logins, so the question is kept on the PO itself:
+   po.qcAsk {at,by,byName,recv,want,readBy}, and the managers' bell is drawn from it (phQcAskBells, used by js/hrm.js). It holds for the count it was asked about: after another receipt it is
+   gone, and it can be asked again. One transaction, so two people cannot ask twice. n: {recv,want} as on the screen. */
+const _phQcwAskRecv=function(po){return(Array.isArray(po.packingReceipts)?po.packingReceipts:[]).reduce(function(a,e){return a+(e&&Number(e.qty)||0);},0);};
+function phQcAsked(po){const q=po&&po.flow===2&&po.currentStage!=='completed'&&po.poStatus!=='cancelled'?po.qcAsk:null;return _phIsObj(q)&&q.recv===_phQcwAskRecv(po)&&!(po.qcReopenedAt>q.at)?q:null;}
+async function phQcAsk(poId,n,opts){
+  const o=opts||{},a=_phActor(o),no=_phQcwNeedOps(a.u);if(no)return no;
+  if(!PH_PO_ID_RE.test(String(poId)))return _phFail('invalid','Not a PO id: '+poId);
+  if(_phOffline())return _phFail('offline','No connection. Nobody was asked.');
+  try{
+    return await _phSilent(false,async function(){
+      const pref=doc(db,'pos',poId);let q=null,already=false;
+      await runTransaction(db,async function(tx){
+        const ps=await tx.get(pref),po=ps&&ps.exists()?ps.data():null;
+        if(!po||po.flow!==2)throw _phRefuse('missing','PO '+poId+' does not exist.');
+        if(po.currentStage==='completed')throw _phRefuse('refused','PO '+poId+' is closed already.');
+        const old=phQcAsked(po);already=!!old;if(old){q=old;return;}
+        if(_phQcwAskRecv(po)!==n.recv)throw _phRefuse('stale','Somebody received more pieces of '+poId+'. Look at the count again.');
+        q={at:_phNowOf(o),by:a.u,byName:_phStr(a.name||a.u,60),recv:n.recv,want:n.want,readBy:[]};
+        tx.update(pref,{qcAsk:q});
+      });
+      _phQcwPatchPo(poId,{qcAsk:q});
+      if(!already)_phLog('QC asked to close',poId+' - '+q.recv+' of '+q.want);
+      return{ok:true,already:already,ask:q};
+    });
+  }catch(e){return _phFromError(e);}
+}
+// The bell of a manager: one notice for every open question he did not dismiss. The shape is that of an hrm_notifications row.
+function phQcAskBells(pos,u){
+  return PHQC_BELL_MANAGERS.indexOf(u)<0?[]:(pos||[]).filter(function(p){const q=phQcAsked(p);return q&&(q.readBy||[]).indexOf(u)<0;}).map(function(p){
+    const q=p.qcAsk,id=p.id||p.fbKey,d=q.want-q.recv;
+    return{_id:'qcask:'+id,type:'po_qc_ask',title:id+': QC asks you to close it',message:q.byName+' received '+q.recv+' of '+q.want+' pieces of '+(p.name||p.code||id)+', '+Math.abs(d)+(d>0?' short':' over')+'. Close it with a reason, or tell QC what to do.',
+      forUser:u,createdAt:q.at,readBy:[],priority:'high',actionUrl:'qc-dept:'+id};
+  });
+}
+async function phQcAskRead(poId){
+  const u=_phActor({}).u,pref=doc(db,'pos',poId);let q=null;
+  await runTransaction(db,async function(tx){const s=await tx.get(pref);q=s&&s.exists()&&s.data().qcAsk||null;if(q&&(q.readBy||[]).indexOf(u)<0){q=Object.assign({},q,{readBy:(q.readBy||[]).concat(u)});tx.update(pref,{qcAsk:q});}});
+  if(q)_phQcwPatchPo(poId,{qcAsk:q});
 }
 
 /* An OWNER replaces the cut snapshot from the PO's recorded cut (a hand correction happened after the lock). Allowed ONLY when the

@@ -711,7 +711,7 @@ module.exports=async function(){
     s.ok('data reaches HTML only through _ppeEsc (no raw ${r.name} / ${e.name})',!/\$\{\s*(r|e|x|emp)\.name/.test(code));
     const css=fs.readFileSync(path.join(ROOT,'css/main.css'),'utf8');
     const blk=(css.match(/\/\* payroll-phase-c START \*\/[\s\S]*?\/\* payroll-phase-c END \*\//)||[''])[0];
-    s.ok('the shared CSS block exists once, before the Production Ops queue block, with its end marker on its own line',countOf(css,/\/\* payroll-phase-c START \*\//g)===1&&css.indexOf('/* payroll-phase-c END */')<css.indexOf('/* ph-mod-queue START */')&&/\n\/\* payroll-phase-c END \*\/\n/.test(css));
+    s.ok('the shared CSS block exists once, before the Production Ops queue block, with its end marker on its own line',countOf(css,/\/\* payroll-phase-c START \*\//g)===1&&css.indexOf('/* payroll-phase-c END */')<css.indexOf('/* ph-mod-monitor START */')&&/\n\/\* payroll-phase-c END \*\/\n/.test(css));
     s.ok('the block holds no literal colour (hex or rgb)',!/#[0-9a-fA-F]{3,8}\b/.test(blk.replace(/\/\*[\s\S]*?\*\//g,''))&&!/rgba?\(/.test(blk));
     const used=[...new Set((src.match(/class="([^"]*)"/g)||[]).join(' ').match(/ppe-[\w-]+/g)||[])];
     const missing=used.filter(c=>!new RegExp('\\.'+c.replace(/[-]/g,'\\-')+'(?![\\w-])').test(blk));

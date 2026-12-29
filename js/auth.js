@@ -555,7 +555,7 @@ async function startApp(){
     showPage(typeof qcdCanSee==='function'&&qcdCanSee()===true?'qc-dept':'packing');   // QC Department phase 4 (packing stays an alias)
   }else{
     loadData();
-    showPage(boardHome||(session.role==='worker'?'my-work':'dashboard'));
+    showPage(boardHome||(session.role==='worker'||(typeof poeCanEnter==='function'&&poeCanEnter(session.u))?'my-work':'dashboard'));   // Kashif: showPage turns his 'my-work' into the Cutting tab
   }
   _oldPatternLink();
 }

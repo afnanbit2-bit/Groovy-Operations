@@ -5755,7 +5755,7 @@ function _siNaBadge(){
 // Both show the shared count's list "make now" in its own order (js/stock-calc.js): nothing is worked out here and nothing is read here. For the three who plan (_siPlanCan).
 // The bell row is written when one of them opens Today with everything loaded; every other page only shows the stored row (hrm_notifications) and reads nothing more than before.
 const _SI_RESTOCK_USERS=Object.freeze(['afnan','ammar','mustafa']); // held equal to _PH_MANAGE_USERS and _PLIB_USERS by a test
-const _SI_RESTOCK_TOP=5,_SI_RESTOCK_SNAP_KEY='groovy-si-restock-last',_SI_RESTOCK_DAY_KEY='groovy-si-restock-day';
+const _SI_RESTOCK_TOP=5,_SI_RESTOCK_DAY_KEY='groovy-si-restock-day';
 let _siRestockRan=false,_siRestockWait=false;   // wait: due, but the open POs are not known yet
 // The hours the data is old, only when a source is past its own stale line (snapshot 26 h, orders 8 h); null when nothing is stale.
 function _siRestockStaleH(){
@@ -5774,21 +5774,13 @@ function _siRestockState(){
   const b=_siPlanBrief();
   return b.plan?{state:'ok',b,rows:b.plan.make.now,T:b.plan.T,blind:b.plan.blind,staleH:_siRestockStaleH()}:{state:b.pending?'loading':'off',b,rows:[]};
 }
-function _siRestockSnapshot(st){ // per-device record of what was computed (as-of day, never claimed fresh), for the card in Production Ops; localStorage only
-  if(st.state!=='ok')return;
-  try{
-    const cut=(l,f)=>l.slice(0,_SI_RESTOCK_TOP).map(f),s=JSON.stringify({day:_siPktDate(0),n:st.rows.length,pcs:stkpSum(st.rows).pcs,wait:st.b.ready?'':st.b.why,noSeason:st.T.noSeason,blindN:st.blind.length,
-      rows:cut(st.rows,r=>({code:r.code,label:r.name,make:stkpPcs(r).n})),blind:cut(st.blind,x=>({code:x.code,label:x.name,sizes:x.out.map(z=>z.z)}))});
-    if(localStorage.getItem(_SI_RESTOCK_SNAP_KEY)!==s)localStorage.setItem(_SI_RESTOCK_SNAP_KEY,s);
-  }catch(_){}
-}
 function _siRestockRowHtml(it){
   const lost=it.lostDay>0&&!_siMoneyHidden()?`, losing up to ${_siPKR(Math.round(it.lostDay))} a day`:'';
   return`<li><a href="#inventory/make/now/p/${encodeURIComponent(it.code)}"><b>${_siEsc(it.code)}</b> ${_siEsc(it.name)}</a><strong>${_siNaPcs(stkpPcs(it).n)}</strong><small>${_siEsc((stkpMakeSizes(it)||'by size not known')+lost+(it.onOrder>0?', '+it.onOrder+' on open POs taken off':''))}</small></li>`;
 }
 function _siRestockCardHtml(){
   if(!_siPlanCan())return'';
-  const st=_siRestockState(),{b,rows,T}=st;_siRestockSnapshot(st);
+  const st=_siRestockState(),{b,rows,T}=st;
   if(!_siRestockRan&&typeof setTimeout==='function')setTimeout(()=>{_siRestockRaise();},0); // never blocks the paint; never throws
   let body='';
   if(st.state==='needs-full')body=`<div class="sub">${_siFullNeedsCell()}</div>`;

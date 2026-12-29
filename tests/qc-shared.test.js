@@ -41,15 +41,15 @@ module.exports=async function(){
   s.section('audience: Faizan and Haris have no Production Ops tab and land in the QC Department; the managers and Kashif keep theirs');
   {
     const tabs=(u)=>JSON.parse(K.load({session:K.USERS[u]}).R('JSON.stringify(phTabsFor().map(t=>t.id))'));
-    for(const u of ['afnan','ammar','mustafa']){const t=tabs(u);s.ok(u+': no afloat tab, Overview first, PO Queue second',t.indexOf('afloat')<0&&t[0]==='overview'&&t[1]==='queue');}
-    s.eq('uzaib (Kashif): Overview, PO Queue, Today\'s Cutting, as before',J(tabs('uzaib')),J(['overview','queue','cutting']));
+    for(const u of ['afnan','ammar','mustafa']){const t=tabs(u);s.ok(u+': no afloat tab, Cutting first',t.indexOf('afloat')<0&&t[0]==='cutting');}
+    s.eq('uzaib (Kashif): Cutting (PO Registry and Fabric Inventory come from js/ph-mod-classic.js)',J(tabs('uzaib')),J(['cutting']));
     for(const u of ['faizan','haris']){
       const F=K.load({session:Object.assign({},K.USERS.faizan,{u:u})});
       s.ok(u+' (QC floor): no tab, no default tab, off the Production Ops list (phCanSee false, phCanQc still true)',F.R('phTabsFor().length')===0&&F.R('phDefaultTab()')===null&&F.R('phCanSee()')===false&&F.R('phCanQc()')===true);
       s.eq(u+': the chip is the plain "View only" one (the "QC receiving" chip went with the tab)',F.R('phChipFor().text'),'View only');
-      s.ok(u+': phGoTab refuses every tab',['overview','queue','cutting','monitor','afloat'].every(t=>F.R('phGoTab('+J(t)+')')===false));
+      s.ok(u+': phGoTab refuses every tab',['cutting','monitor','afloat'].every(t=>F.R('phGoTab('+J(t)+')')===false));
     }
-    s.ok('the tab id `afloat` is not registered, so an old #prodops/afloat link falls to the person\'s default tab',K.load({session:K.USERS.afnan}).R('PH_TABS.some(t=>t.id==="afloat")')===false&&K.load({session:K.USERS.afnan}).R('phResolveTab("afloat").id')==='overview'&&K.load({session:K.USERS.uzaib}).R('phResolveTab("afloat").id')==='cutting');
+    s.ok('the tab id `afloat` is not registered, so an old #prodops/afloat link falls to the person\'s default tab',K.load({session:K.USERS.afnan}).R('PH_TABS.some(t=>t.id==="afloat")')===false&&K.load({session:K.USERS.afnan}).R('phResolveTab("afloat").id')==='cutting'&&K.load({session:K.USERS.uzaib}).R('phResolveTab("afloat").id')==='cutting');
     s.ok('the phase-4 "QC Ops" chip strings are gone',K.load({session:K.USERS.afnan}).R('phI18nHas("shell.chip_qc")')===false);
     const land=async(u,dept)=>{
       const F=K.load({session:K.USERS[u]});
@@ -252,10 +252,10 @@ module.exports=async function(){
     s.ok('images are set through the src PROPERTY only (never setAttribute("src")) in the QC code',!/setAttribute\('src'/.test(shared+confirms));
     const keys=[...new Set([...SRC.matchAll(/phI18n[DT]\('(afloat\.[a-z_]*[a-z])'/g)].map(m=>m[1]).concat([...SRC.matchAll(/key:'(afloat\.[a-z_]+)'/g)].map(m=>m[1])).concat(read('js/qc-dept.js').match(/phI18n[DT]\('afloat\.[a-z_]*[a-z]'/g).map(x=>x.slice(9,-1))))];
     s.ok('every afloat.* key the QC code uses has an English + Urdu row marked review:true ('+keys.length+' keys)',keys.length>=60&&keys.every(k=>T.R('phI18nHas('+J(k)+')')===true&&T.R('PH_I18N_STR['+J(k)+'].review')===true&&T.R('PH_I18N_STR['+J(k)+'].ur.length>0')===true),keys.filter(k=>T.R('phI18nHas('+J(k)+')')!==true).join(','));
-    s.ok('Faizan is NOT Urdu-first (English-first, the switch is in the bar for everyone)',T.R('PH_I18N_URDU_FIRST_USERS.indexOf("faizan")')===-1);
+    s.ok('English first, the switch is in the bar for everyone',T.R('phI18nLangFor()')==='en');
     const CSS=read('css/main.css');
     const blk=(()=>{const a=CSS.indexOf('/* qc-shared START */'),b=CSS.indexOf('/* qc-shared END */');return a>0&&b>a?CSS.slice(a,b):'';})();
-    s.ok('one delimited stylesheet block, before the trailing run of ph-mod-* blocks (which stays last)',!!blk&&CSS.indexOf('/* qc-shared START */')<CSS.indexOf('/* ph-mod-queue START */'));
+    s.ok('one delimited stylesheet block, before the trailing run of ph-mod-* blocks (which stays last)',!!blk&&CSS.indexOf('/* qc-shared START */')<CSS.indexOf('/* ph-mod-monitor START */'));
     s.ok('… tokens only: no literal colour',!/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/.test(blk.replace(/\/\*[\s\S]*?\*\//g,'')));
     s.ok('… every selector is .phaf- (or an @media)',blk.replace(/\/\*[\s\S]*?\*\//g,'').split('}').map(x=>x.split('{')[0].trim()).filter(Boolean).every(sel=>/^@media/.test(sel)||sel.split(',').every(p=>/\.phaf-/.test(p))));
     const JS=['js/qc-shared.js','js/qc-confirms.js','js/qc-dept.js'].map(read).join('\n');

@@ -15,12 +15,11 @@ async function checks(si,sp){
   const a=await X(),R=a.R,plan=R('stkPlanNow()'),it=plan.by.get('GH901'),k=plan.by.get('GH902');
   const codes=plan.make.now.map(i=>i.code),pcs=i=>{a.A.ctx.__i=i;return R('stkpPcs(__i)');},all=R('stkpSum(stkPlanNow().make.now).pcs'),IT=pcs(it),K=pcs(k);
   // ── the same number in every place ──
-  const card=R('_siRestockCardHtml()'),snap=JSON.parse(a.ls['groovy-si-restock-last']),bell=R('_siRestockPlan(_siRestockState(),"'+DAY+'")');
+  const card=R('_siRestockCardHtml()'),bell=R('_siRestockPlan(_siRestockState(),"'+DAY+'")');
   const rows=R('_siComputeSkuTable()'),skus=c=>rows.filter(r=>r.sku.startsWith(c+'-'));
   o['card: the first five of Make next in its order, with its pieces']=J([...card.matchAll(/make\/now\/p\/(\w+)"/g)].map(m=>m[1]))===J(codes.slice(0,5))&&plan.make.now.slice(0,5).every(i=>card.includes(pcs(i).n+' pieces'))&&card.includes('See all '+codes.length+' in Make next');
   o['card: the one that loses most a day stands first and says what it loses']=codes[0]==='GH901'&&/losing up to PKR [\d,]+ a day/.test(card);
   o['bell: the same count and pieces, three people, one id a day, and it opens Make next']=bell.length===3&&bell[0].title.startsWith('Restock: '+codes.length+' products, '+all+' pieces')&&bell[0].message.includes('GH902 ')===codes.slice(0,5).includes('GH902')&&bell[0].message.includes('make '+IT.n+' ('+Object.entries(IT.sizes).map(x=>x.join(' ')).join(', ')+')')&&bell[0].id==='restock_'+DAY+'_afnan'&&SI.includes("actionUrl:'#inventory/make/now'");
-  o['Production Ops: the saved list has the same numbers']=snap.n===codes.length&&snap.pcs===all&&J(snap.rows.map(r=>r.make))===J(plan.make.now.slice(0,5).map(i=>pcs(i).n))&&snap.wait==='';
   o['SKU Table: Suggested of every size is the pieces of that size, and its days left the same pace']=['GH901','GH902','GT901'].every(c=>plan.by.get(c).sizes.every(z=>{const r=skus(c).find(x=>x.size===z.z);return r.make===(pcs(plan.by.get(c)).sizes[z.z]||(z.make==null?null:0))&&(!(z.q>0&&z.pace>0)||r.daysLeft===Math.round(z.lasts));}));
   o['SKU Table: a product with no season has days left when it sells, never a suggested number']=skus('GP902').every(r=>r.make===null);
   o['an ignored product has no number to make in the SKU Table or on its page, as it is in no list']=plan.by.get('GP901').ignored&&skus('GP901').every(r=>r.make===null)&&!/To make: /.test(R('_siAxSizesCardHtml(_siAxIndex().map.get("GP901"))'));
@@ -49,12 +48,12 @@ async function checks(si,sp){
   o['an old-style PO is in no quantity, and its chip says so']=p2.by.get('GT901').make===plan.by.get('GT901').make&&b.R('_siPoChipHtml("GT901")').includes('1 old PO, 500 pcs, not counted');
   // ── not ready: seasons are not in the library yet ──
   const strip='for(const c in _plibD.art)if(c!=="GT901"){delete _plibD.art[c].seasons;}_plibD=Object.assign({},_plibD);_plibM=null;_stkdMemo=null;_siNaMemo=null;';
-  const n=await X({session:P});n.R(strip);const nb=n.R('_siPlanBrief()'),nc=n.R('_siRestockCardHtml()'),np=n.R('_siRestockPlan(_siRestockState(),"'+DAY+'")'),ns=JSON.parse(n.ls['groovy-si-restock-last']);
+  const n=await X({session:P});n.R(strip);const nb=n.R('_siPlanBrief()'),nc=n.R('_siRestockCardHtml()'),np=n.R('_siRestockPlan(_siRestockState(),"'+DAY+'")');
   o['not ready: more than half without a season, so the card says so with the number and the link, never "nothing to make"']=nb.ready===false&&/Restock count not ready: 6 products have no season yet\./.test(txt(nc))&&/href="#library"/.test(nc)&&!/Nothing to make/.test(nc);
   o['not ready: what is empty and was selling is still listed, with its sizes and pace and no quantity']=/Empty and selling, season missing/.test(nc)&&/GH901/.test(nc)&&/S is empty, sells [\d.]+ a day/.test(nc)&&!/GH901[^<]*<\/a><strong>/.test(nc)&&!/GH902/.test(nc);
   o['not ready: what is counted stands under "Counted so far"']=/Counted so far/.test(nc)&&/GT901/.test(nc);
   o['not ready: the bell row says it too, to all three, under its own id so that the real row can still come']=np.length===3&&np[1].id==='restock_'+DAY+'_wait_ammar'&&np[0].title==='Restock count not ready: 6 products have no season yet'&&/GH901/.test(np[0].message)&&np[0].priority==='high';
-  o['not ready: Production Ops, the tile, Needs Attention and the SKU Table say it as well']=ns.wait==='6 products have no season yet'&&ns.noSeason===6&&ns.blind[0].code==='GH901'&&/not ready/.test(txt(n.R('_siNaSectionHtml()')))&&/not ready/.test(txt(n.R('_siSkuTableSection(_siComputeSkuTable())')))&&/Not counted yet|counted so far/.test(n.R('_siOverviewAttnTiles()'));
+  o['not ready: the tile, Needs Attention and the SKU Table say it as well']=/not ready/.test(txt(n.R('_siNaSectionHtml()')))&&/not ready/.test(txt(n.R('_siSkuTableSection(_siComputeSkuTable())')))&&/Not counted yet|counted so far/.test(n.R('_siOverviewAttnTiles()'));
   o['not ready: an article without a season says so and gives no pieces']=/Empty and selling, season missing/.test(n.R('_siAxActionOf(_siAxIndex().map.get("GH901")).label'))&&n.R('_siComputeSkuTable()').filter(r=>r.sku.startsWith('GH902')).every(r=>r.make===null&&r.daysLeft>0);
   // ── not ready for a reason on this device ──
   const d=await X({session:P,lib:false,fail:true}),dc=d.R('_siRestockCardHtml()'),dp=d.R('_siRestockPlan(_siRestockState(),"'+DAY+'")');

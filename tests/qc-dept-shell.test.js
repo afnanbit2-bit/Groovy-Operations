@@ -61,6 +61,7 @@ function loadPage(user,opts){
   // the afloat module's own helpers the picture chain asks for (not under test)
   vm.runInContext(read('js/qc-shared.js'),ctx,{filename:'qc-shared.js'});
   vm.runInContext(read('js/qc-confirms.js'),ctx,{filename:'qc-confirms.js'});
+  vm.runInContext(read('js/vendor-pass.js'),ctx,{filename:'vendor-pass.js'});
   vm.runInContext(opts.src||read('js/qc-dept.js'),ctx,{filename:'qc-dept.js'});
   ctx.window.showPage=function(id){ctx.currentPage=id;return Promise.resolve();};
   if(opts.start)ctx.phQcStartReceiving=async function(id){calls.start.push(id);return opts.start(id);};

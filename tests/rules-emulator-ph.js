@@ -77,7 +77,7 @@ async function t(name,fn){
   // realm), so every payload is passed through a realm-neutral clone on its way to the SDK.
   const clone=x=>x===undefined?x:JSON.parse(JSON.stringify(x));
   const wrapTx=tx=>{const w={get:r=>tx.get(r),set:(r,d,o)=>{o===undefined?tx.set(r,clone(d)):tx.set(r,clone(d),o);return w;},update:(r,d)=>{tx.update(r,clone(d));return w;},delete:r=>{tx.delete(r);return w;}};return w;};
-  const app=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js'],globals:{
+  const app=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/vendor-pass.js'],globals:{
     doc,collection,query,orderBy,limit,where,getDoc,getDocs,deleteDoc,writeBatch,
     setDoc:(r,d,o)=>o===undefined?setDoc(r,clone(d)):setDoc(r,clone(d),o),
     updateDoc:(r,d)=>updateDoc(r,clone(d)),
@@ -487,14 +487,14 @@ async function t(name,fn){
   /* ═══ the loaders against the real rules ═══ */
   console.log('the loaders, against the real rules');
   await t('phLoadAll reads every stage as Raees (signed in, not in the audience) and as QA; nothing fails',async()=>{await reset();await seedPo();
-    await seed('po_drafts/'+DID,draftDoc(AFNAN));await seed('cutting_masters/CM-001',{id:'CM-001',name:'A',nameKey:'a',active:true});
+    await seed('cutting_masters/CM-001',{id:'CM-001',name:'A',nameKey:'a',active:true});
     for(const w of [RAEES,QA]){await call(w,'phResetData()');const r=await call(w,'phLoadAll({force:true})');if(!r.ok)throw new Error(w.u+': '+JSON.stringify(r.failed));
-      const g=await call(w,'phGet("drafts")');if(!g.ok||g.rows.length!==1)throw new Error('drafts not read');}});
+      const g=await call(w,'phGet("masters")');if(!g.ok||g.rows.length!==1)throw new Error('masters not read');}});
   await t('signed-out: phLoadAll never rejects and NAMES every refused collection; no stage reads as empty',async()=>{await reset();
     const app2=asApp(UZAIB);app2.ctx.db=as('anon');await app2.run('phResetData()');
     const r=await app2.run('(async()=>await phLoadAll({force:true}))()');
-    if(r.ok||r.failed.length!==7)throw new Error('expected 7 failures, got '+JSON.stringify(r.failed.map(f=>f.name)));
-    const g=await app2.run('phGet("drafts")');if(g.ok||g.rows!==null)throw new Error('a refused read looked like an empty list');
+    if(r.ok||r.failed.length!==6)throw new Error('expected 6 failures, got '+JSON.stringify(r.failed.map(f=>f.name)));
+    const g=await app2.run('phGet("masters")');if(g.ok||g.rows!==null)throw new Error('a refused read looked like an empty list');
     if(!r.failed.every(f=>/republish firestore\.rules/.test(f.text)&&f.text.indexOf(f.name)===0))throw new Error('failures not named: '+r.failed.map(f=>f.text).join(' | '));});
 
   /* ═══ 14 Oct 2026 open items: the new writes against the UNCHANGED rules ═══ */
