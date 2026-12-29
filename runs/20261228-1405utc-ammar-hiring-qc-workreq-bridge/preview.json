@@ -1,0 +1,33 @@
+{
+  "tool": "rules-publish",
+  "requestDigest": "7ee786336191b262c3f387448a140f59edd7d16e7543f6c0d0155d860f94d483",
+  "requestId": "20261228-1405utc-ammar-hiring-qc-workreq-bridge",
+  "kind": "patch",
+  "liveMd5": "86e04865d26b11e24a8a4e8e26fed361",
+  "liveSource": "log-branch",
+  "liveNote": "NOT fetched now: the copy on branch rules-live-log, last seen live at 2026-12-28T08:53:38.534Z",
+  "resultMd5": "fe2e393aeebdf59b4bf81cce4387a39f",
+  "resultBytes": 127174,
+  "nodes": {
+    "live": 17134,
+    "result": 17541
+  },
+  "compiledBytes": {
+    "live": 230295,
+    "result": 235459
+  },
+  "diff": {
+    "added": 1120,
+    "removed": 1080
+  },
+  "blocks": {
+    "added": [
+      "/databases/{*}/documents/bridge_parcels/{*}",
+      "/databases/{*}/documents/loan_requests/{*}"
+    ],
+    "waived": []
+  },
+  "pin": "fe2e393aeebdf59b4bf81cce4387a39f",
+  "computedAt": "2026-12-28T15:33:53.796Z",
+  "expiresAt": "2026-12-29T14:03:49Z"
+}

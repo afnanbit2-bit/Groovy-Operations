@@ -1,0 +1,183 @@
+{
+  "tool": "rules-publish",
+  "version": 2,
+  "mode": "publish",
+  "phase": "release",
+  "project": "groovy-gatepass",
+  "database": "(default)",
+  "status": "published",
+  "stop": null,
+  "exit": 0,
+  "startedAt": "2026-12-29T06:35:31.897Z",
+  "request": {
+    "id": "20261228-1405utc-ammar-hiring-qc-workreq-bridge",
+    "source": "rules-publish-requests/20261228-1405utc-ammar-hiring-qc-workreq-bridge.json @ 0ffa5f800cf3be5a0925259ffd6d0b592342823c"
+  },
+  "who": "Ammar's Claude",
+  "what": "Hiring: both owners approve a request; Shahmeer gets Haris's QC rights; workers can send advance and loan requests (wish only); Bridge parcels read. Goes out with PRs 243, 210, 249",
+  "warnings": [
+    "[W] 2110:27 Ternary operator result if condition is true has a different type than if condition is false."
+  ],
+  "steps": [
+    "authenticated as rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+    "live: md5 86e04865d26b11e24a8a4e8e26fed361, 124,494 B, projects/groovy-gatepass/rulesets/df5ab52b-2acd-4403-a920-b56aa296b657, released 2026-12-28T08:53:37.948540Z, published by Ammar's Claude",
+    "rollback copy saved: ROLLBACK-live-20261229-0635utc-86e04865.rules",
+    "live is the shortened text of the readable copy READABLE-86e04865d26b11e24a8a4e8e26fed361.rules: the patch is applied to the readable text and the result shortened again",
+    "edits applied: #4 at line 447, #7 at line 754, #6 at line 758, #5 at line 2004, #1 at line 2971, #2 at line 3019, #3 at line 3033",
+    "transform shortnames: 143,513 B -> 127,174 B, 329 function names (live is shortened: kept so)",
+    "result: md5 fe2e393aeebdf59b4bf81cce4387a39f, 127,174 B",
+    "match blocks: live 173, result 175, added 2, missing 0, waived 0",
+    "compiled size (calculated): live 230,295 B, result 235,459 B compiled against the 256,000 B cap",
+    "AST nodes: live 17,134, result 17,541, ceiling 19,300",
+    "live is the text of the preview; result equals the previewed md5 fe2e393aeebdf59b4bf81cce4387a39f",
+    "compile test: no errors",
+    "ruleset created: projects/groovy-gatepass/rulesets/ce885412-3b57-485e-802a-8cc0d41af60a",
+    "release updated -> projects/groovy-gatepass/rulesets/ce885412-3b57-485e-802a-8cc0d41af60a",
+    "verified: live md5 fe2e393aeebdf59b4bf81cce4387a39f equals the deployed md5",
+    "no foreign ruleset was created since the base text was released"
+  ],
+  "kind": "patch",
+  "pin": "fe2e393aeebdf59b4bf81cce4387a39f",
+  "expectedLiveMd5": null,
+  "expiresAt": "2026-12-29T14:03:49Z",
+  "lock": {
+    "session": "ammar",
+    "locks": [
+      {
+        "who": "Afnan's Claude",
+        "owner": "afnan",
+        "since": "2026-12-22T09:07:00.000Z",
+        "ageMin": 9929,
+        "fresh": false,
+        "mine": false
+      }
+    ],
+    "blocking": []
+  },
+  "serviceAccount": "rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+  "live": {
+    "md5": "86e04865d26b11e24a8a4e8e26fed361",
+    "bytes": 124494,
+    "rulesetName": "projects/groovy-gatepass/rulesets/df5ab52b-2acd-4403-a920-b56aa296b657",
+    "updateTime": "2026-12-28T08:53:37.948540Z",
+    "file": "ROLLBACK-live-20261229-0635utc-86e04865.rules",
+    "source": "api",
+    "note": "Google, fetched by this run",
+    "publishedBy": "Ammar's Claude",
+    "nodes": 17134,
+    "compiledBytes": 230295
+  },
+  "maxNodes": 19300,
+  "readableMd5": "f2532f9b3b8479b81c6ef8397e5db5dc",
+  "patch": {
+    "edits": [
+      {
+        "index": 4,
+        "label": "QC: Shahmeer worker",
+        "line": 447,
+        "removedBytes": 80,
+        "addedBytes": 104
+      },
+      {
+        "index": 7,
+        "label": "Bridge courier parcels read rule",
+        "line": 754,
+        "removedBytes": 47,
+        "addedBytes": 220
+      },
+      {
+        "index": 6,
+        "label": "worker requests advance and loan",
+        "line": 758,
+        "removedBytes": 106,
+        "addedBytes": 1765
+      },
+      {
+        "index": 5,
+        "label": "QC: Shahmeer floor",
+        "line": 2004,
+        "removedBytes": 87,
+        "addedBytes": 109
+      },
+      {
+        "index": 1,
+        "label": "hiring: joKeys",
+        "line": 2971,
+        "removedBytes": 438,
+        "addedBytes": 462
+      },
+      {
+        "index": 2,
+        "label": "hiring: joCreateOk joUpdateOk joOM joPend",
+        "line": 3019,
+        "removedBytes": 646,
+        "addedBytes": 1667
+      },
+      {
+        "index": 3,
+        "label": "hiring: job_openings create/update gate",
+        "line": 3033,
+        "removedBytes": 99,
+        "addedBytes": 93
+      }
+    ],
+    "transforms": [
+      {
+        "name": "shortnames",
+        "bytesBefore": 143513,
+        "bytesAfter": 127174,
+        "functions": 329,
+        "sticky": true
+      }
+    ],
+    "equivalence": null
+  },
+  "candidate": {
+    "md5": "fe2e393aeebdf59b4bf81cce4387a39f",
+    "bytes": 127174,
+    "source": "patch applied to live 86e04865d26b11e24a8a4e8e26fed361",
+    "compiledBytes": 235459,
+    "nodes": 17541
+  },
+  "blocks": {
+    "liveCount": 173,
+    "candCount": 175,
+    "missing": [],
+    "waived": [],
+    "added": [
+      "/databases/{*}/documents/bridge_parcels/{*}",
+      "/databases/{*}/documents/loan_requests/{*}"
+    ],
+    "balanced": true,
+    "liveDepth": 0,
+    "candDepth": 0
+  },
+  "maxCompiled": 256000,
+  "diff": {
+    "added": 1120,
+    "removed": 1080
+  },
+  "preview": {
+    "resultMd5": "fe2e393aeebdf59b4bf81cce4387a39f",
+    "liveMd5": "86e04865d26b11e24a8a4e8e26fed361",
+    "computedAt": "2026-12-28T15:33:53.796Z",
+    "liveMoved": false,
+    "sameResult": true
+  },
+  "attempts": 1,
+  "compile": {
+    "issues": 1,
+    "errors": []
+  },
+  "createdRuleset": "projects/groovy-gatepass/rulesets/ce885412-3b57-485e-802a-8cc0d41af60a",
+  "released": {
+    "md5": "fe2e393aeebdf59b4bf81cce4387a39f",
+    "bytes": 127174,
+    "rulesetName": "projects/groovy-gatepass/rulesets/ce885412-3b57-485e-802a-8cc0d41af60a",
+    "updateTime": "2026-12-29T06:35:42.131351Z"
+  },
+  "foreignRulesets": [],
+  "ledgerRow": "| 2026-12-29 06:35:42 | Ammar's Claude | fe2e393aeebdf59b4bf81cce4387a39f | 127,174 | Hiring: both owners approve a request; Shahmeer gets Haris's QC rights; workers can send advance and loan requests (wish only); Bridge parcels read. Goes out with PRs 243, 210, 249 (patch on live 86e04865) | ROLLBACK-live-20261229-0635utc-86e04865.rules |",
+  "message": "Published fe2e393aeebdf59b4bf81cce4387a39f (127,174 B) at 2026-12-29T06:35:42.131351Z. Rollback file: ROLLBACK-live-20261229-0635utc-86e04865.rules.",
+  "endedAt": "2026-12-29T06:35:42.613Z"
+}

@@ -1,8 +1,8 @@
 {
-  "md5": "86e04865d26b11e24a8a4e8e26fed361",
-  "bytes": 124494,
-  "rulesetName": "projects/groovy-gatepass/rulesets/df5ab52b-2acd-4403-a920-b56aa296b657",
-  "releasedAt": "2026-12-28T08:53:37.948540Z",
-  "seenAt": "2026-12-28T08:53:38.534Z",
-  "request": "20261228-0900utc-ammar-shortnames"
+  "md5": "fe2e393aeebdf59b4bf81cce4387a39f",
+  "bytes": 127174,
+  "rulesetName": "projects/groovy-gatepass/rulesets/ce885412-3b57-485e-802a-8cc0d41af60a",
+  "releasedAt": "2026-12-29T06:35:42.131351Z",
+  "seenAt": "2026-12-29T06:35:42.613Z",
+  "request": "20261228-1405utc-ammar-hiring-qc-workreq-bridge"
 }
