@@ -46,7 +46,9 @@ const GATE_PROBES={
   'po-edit':'_poCanEdit()',
   'notes':'typeof renderNotesPage==="function"',            // no identity gate: it loads the visible notes (notes_pages rule has isQaRead)
   'boards-all':'typeof renderBoardsGallery==="function"',    // no identity gate: lists the boards QA may read
-  'po-detail':'typeof renderDetailPage==="function"'         // no identity gate: it draws the PO opened from the registry (empty without one)
+  'po-detail':'typeof renderDetailPage==="function"',        // no identity gate: it draws the PO opened from the registry (empty without one)
+  'bug-tracker':'typeof renderBugTrackerPage==="function"',  // the QA login gets the new-look page (kit host, drawn by the kit script in a browser, empty here); today's page is its fallback
+  'users':'typeof _usersKitModel==="function"&&typeof _usersOldHtml==="function"'  // same: the new-look host, with today's page one function away
 };
 const CLOSED_TEXT=/not authori[sz]ed|access restricted|is restricted|are restricted|restricted to|owners only|not for your account|module did not load|is for (afnan|owners|the )|for now/i;
 
