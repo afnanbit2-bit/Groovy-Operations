@@ -134,6 +134,31 @@ function laterExpected(full,w){
     if(['mustafa','arfat','umair','uzaib','raees','emp-a'].indexOf(u)>-1)return{old:_LT_ALLOK,new:'ok,ok,no,no,no'};
   }
   if(full==='/returns/{doc}'&&['afnan','ammar','mustafa','arfat','umair','uzaib','raees','emp-a'].indexOf(u)>-1)return{old:_LT_ALLOK,new:'ok,ok,no,no,no'};
+  // Collections added to the rules after 9bc7e78 / 7957054 (nothing there before = default deny, so old is all-refused). Expected per the current rules, derived by reading each
+  // rule (get, list, a junk create, update {zzz:1}, delete). Every persona is asserted, including the ones that stay fully refused; QA only ever reads.
+  const _NC_RD=_LT_RD,_NC_NO=_LT_NONE,_NC_OWN_DEL='ok,ok,no,no,ok';
+  const _SIGNED=['afnan','ammar','mustafa','arfat','umair','uzaib','raees','emp-a'];
+  const _grp=(names,v)=>names.reduce((m,n)=>{m[n]=v;return m;},{});
+  const _DENIM=Object.assign({},_grp(['afnan','ammar','mustafa','claude'],_NC_RD));
+  const _HRM_OM_READ=Object.assign(_grp(['mustafa','arfat','claude'],_NC_RD),_grp(['afnan','ammar'],_NC_OWN_DEL));
+  const _NEWC={
+    '/attendance_corrections/{id}':_HRM_OM_READ,
+    '/employee_exits/{id}':_HRM_OM_READ,
+    '/leave_requests/{id}':_HRM_OM_READ,
+    '/overtime_approvals/{id}':_HRM_OM_READ,
+    '/attendance_requests/{id}':_grp(['afnan','ammar','mustafa','arfat','claude'],_NC_RD),
+    '/leave_adjustments/{id}':_grp(['afnan','ammar','mustafa','arfat','claude'],_NC_RD),
+    '/hrm_policy_public/{doc}':_grp(_SIGNED.concat(['claude']),_NC_RD),
+    '/hrm_public/{doc}':Object.assign(_grp(_SIGNED.concat(['claude']),_NC_RD),_grp(['afnan','ammar','mustafa','arfat'],_LT_ALLOK)),
+    '/ma_std_base/{id}':_grp(['afnan','ammar'],_NC_RD),
+    '/ma_std_costs/{id}':_grp(['afnan','ammar'],_NC_RD),
+    '/order_holds/{doc}':Object.assign(_grp(_SIGNED.concat(['claude']),_NC_RD),_grp(['afnan','ammar','mustafa','umair'],'ok,ok,ok,ok,no')),
+    '/po_qc_entries/{id}':_grp(_SIGNED.concat(['claude']),_NC_RD),
+    '/user_accounts/{uid}':{claude:_NC_RD}
+  };
+  ['/project_denim_chat/{mid}','/project_denim_cost_proposals/{pid}','/project_denim_cost_proposals/{pid}/events/{ev}','/project_denim_intake/{iid}','/project_denim_ledger/{lid}',
+   '/project_denim_payments/{pid}','/project_denim_stock/{sid}','/project_denim_threads/{tk}','/project_denim_threads/{tk}/messages/{mid}'].forEach(k=>{_NEWC[k]=_DENIM;});
+  if(_NEWC[full])return{old:_NC_NO,new:_NEWC[full][u]||_NC_NO};
   return null;
 }
 const OWNERS=[AFNAN,AMMAR],MANAGERS=[MUSTAFA,ARFAT];
@@ -897,7 +922,9 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       const intended=coll==='employees'&&(w===MUSTAFA||w===ARFAT);                    // delete narrowed to owners
       const frozen=coll==='payslips'&&id==='s2'&&(w===AFNAN||w===AMMAR||w===MUSTAFA);  // Phase B: a PAID ordinary slip is no longer updatable
       if(intended){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,ok,ok,no')diffs.push(coll+' '+label(w)+' (intended change): old['+o+'] new['+n+']');}
-      else if(frozen){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,ok,no,ok')diffs.push(coll+'/'+id+' '+label(w)+' (Phase B intended change): old['+o+'] new['+n+']');}
+      else if(frozen){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,ok,no,no')diffs.push(coll+'/'+id+' '+label(w)+' (Phase B intended change: a paid ordinary slip is neither updated nor deleted): old['+o+'] new['+n+']');}
+      // s1 starts as a draft; the update cell turns it paid, so the delete cell that follows meets a PAID ordinary slip (refused per current rules, as asserted in the delete tests above).
+      else if(coll==='payslips'&&id==='s1'&&(w===AFNAN||w===AMMAR||w===MUSTAFA)){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,ok,ok,no')diffs.push(coll+'/'+id+' '+label(w)+' (Phase B: delete after the paid update): old['+o+'] new['+n+']');}
       else if(o!==n)diffs.push(coll+'/'+id+' as '+label(w)+': old['+o+'] new['+n+']');
     }
     await t('zero unintended differences across '+nCells+' (persona × path × operation) cells for employees and ordinary payslips (the intended changes: employees delete, paid ordinary payslip update, Umair\'s get / list of both - Phase D, and the 17 Dec read narrowing for a worker, Uzaib and Raees)',async()=>{if(diffs.length)throw new Error(diffs.length+' differ: '+diffs.join(' ;; '));});
@@ -1848,7 +1875,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       }}
     await t('D: zero unintended differences across '+nD+' (persona × path × operation) cells over '+leafPaths.length+' rule paths: only employee_purchases (new), Umair\'s employees + payslips reads (narrowed), every non-owner / non-manager / non-QA persona\'s employees + payslips reads (narrowed to own, 17 Dec 2026), Mustafa\'s staff_directory read (widened) and the LATER intended changes listed in laterExpected (pos, Gate Pass Publish B, new collections) differ',async()=>{
       if(!leafPaths.some(l=>l.full==='/employee_purchases/{id}'))throw new Error('the parser did not find employee_purchases');
-      if(diffsD.length)throw new Error(diffsD.length+' differ: '+diffsD.slice(0,6).join(' ;; '));});
+      if(diffsD.length)throw new Error(diffsD.length+' differ: '+diffsD.slice(0,process.env.D_ALLDIFFS?1e6:6).join(' ;; '));});
     await t('D: the Phase C rules had no employee_purchases block (default deny to everyone, owners included) and let Umair read employees and payslips',async()=>{
       await envD.clearFirestore();await envD.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),'employees/e1'),EMP());await setDoc(doc(c.firestore(),'payslips/s1'),SLIP('s1'));await setDoc(doc(c.firestore(),'employee_purchases/p1'),{a:1});});
       await assertFails(getDoc(doc(dbD(envD,'old2',AFNAN),'employee_purchases','p1')));
@@ -2200,6 +2227,8 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
         const app=harnessE.loadApp({files:['js/hrm.js'],session:SESS[who],currentPage:'fulfillment',globals});
         ['js/payroll-core.js','js/payroll-individual.js','js/payroll-policy.js','js/piece-core.js','js/piece-rates.js','js/purchases-core.js','js/purchases.js','js/policy-engine-c.js']
           .forEach(f=>require('vm').runInContext(fs.readFileSync(path.join(REPO,f),'utf8'),app.ctx,{filename:path.basename(f)}));
+        // js/payroll-individual.js ships the piece rate engine switched OFF (PIND_PIECE_ENGINE_ON=false); these replays exercise its writers, so the switch is turned on in this test context only.
+        require('vm').runInContext('PIND_PIECE_ENGINE_ON=true',app.ctx,{filename:'piece-engine-switch'});
         return{app,db,F:app.ctx};
       };
       const gp=(id,over)=>Object.assign({gpType:'fabric',cutMaster:'Master B',cutQty:120,plannedQty:120,date:'2026-12-01',articleCode:'GD016',poId:'PO-101',ts:1796000000000},over||{});
@@ -2328,7 +2357,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       }}
     await t('E: zero unintended differences across '+nE+' (persona × path × operation) cells over '+lp.length+' rule paths: only pay_rates and piece_paid (new), the managers\' owner-key writes on employees (Mustafa, Arfat) and payslips (Mustafa) and the LATER intended changes listed in laterExpected differ',async()=>{
       if(!lp.some(l=>l.full==='/pay_rates/{id}')||!lp.some(l=>l.full==='/piece_paid/{gpId}'))throw new Error('the parser did not find the new collections');
-      if(diffsE.length)throw new Error(diffsE.length+' differ: '+diffsE.slice(0,6).join(' ;; '));});
+      if(diffsE.length)throw new Error(diffsE.length+' differ: '+diffsE.slice(0,process.env.D_ALLDIFFS?1e6:6).join(' ;; '));});
     await t('E: the Phase D rules had no pay_rates / piece_paid block (default deny to everyone, owners included) and let Mustafa write the owner-only employee and payslip keys',async()=>{
       await envE.clearFirestore();await envE.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),'employees/e1'),EMP());await setDoc(doc(c.firestore(),'payslips/s1'),SLIP('s1'));await setDoc(doc(c.firestore(),'pay_rates/r1'),{a:1});await setDoc(doc(c.firestore(),'piece_paid/g1'),{a:1});});
       await assertFails(getDoc(doc(dbE(envE,'old2',AFNAN),'pay_rates','r1')));await assertFails(getDoc(doc(dbE(envE,'old2',AFNAN),'piece_paid','g1')));
