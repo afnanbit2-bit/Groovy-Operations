@@ -1,0 +1,908 @@
+-   18 function aH(v, hi) { return v is list && v.size() <= hi; }
++   19 function aI(v, hi) { return v is list && v.size() <= hi; }
+-   20 function ae() {
++   21 function ad() {
+-   29 function G() { return request.auth != null && !ae() && !aW(); }
++   30 function G() { return request.auth != null && !ad() && !aW(); }
+-   41 function H() { return ae() && request.method in ['get', 'list']; }
++   42 function H() { return ad() && request.method in ['get', 'list']; }
+-   66 function ce() { return G() && O() == 'uzaib@groovy.op'; }
++   67 function cf() { return G() && O() == 'uzaib@groovy.op'; }
+-   74 function e4(listId) {
++   75 function e5(listId) {
+-   85 function cQ(d, r) { return d.get('qa', false) == r.get('qa', false); }
++   86 function cR(d, r) { return d.get('qa', false) == r.get('qa', false); }
+-   90 function cP(itemId) {
++   91 function cQ(itemId) {
+-   95 function e5() {
++   96 function e6() {
+-  110 function aF() { return G() && al().get('email', '') == 'umair@groovy.op'; }
++  111 function aG() { return G() && al().get('email', '') == 'umair@groovy.op'; }
+-  114 function eO() { return j('cutEntry,entryStartedAt,entryStartedBy'); }
+-  115 function cJ() { return j('currentStage,stages,cutQty,cutBySize,cutBy,cutAt,cutDate,bundleIds,totalWeight,avgPerUnit,totalRoll,fabricConsumed,fabricConsumeFailed,cutMaster,liveAt,liveBy'); }
+-  116 function eU() { return j('currentStage,cutEntry,entryStartedAt,entryStartedBy,releasedAt,cutAt,cutQty,cutBySize,cutBy,cutDate,bundleIds,cutMaster,liveAt,liveBy,qcStartedAt,qcStartedBy,qcReopenedAt,qcReopenedBy,qcReconClosedAt,qcReconClosedBy'); }
+-  117 function eV() { return j('qcStartedAt,qcStartedBy,qcReopenedAt,qcReopenedBy,qcReconClosedAt,qcReconClosedBy'); }
++  118 function eP() { return j('cutEntry,entryStartedAt,entryStartedBy'); }
++  118 function cK() { return j('currentStage,stages,cutQty,cutBySize,cutBy,cutAt,cutDate,bundleIds,totalWeight,avgPerUnit,totalRoll,fabricConsumed,fabricConsumeFailed,cutMaster,liveAt,liveBy'); }
++  118 function eV() { return j('currentStage,cutEntry,entryStartedAt,entryStartedBy,releasedAt,cutAt,cutQty,cutBySize,cutBy,cutDate,bundleIds,cutMaster,liveAt,liveBy,qcStartedAt,qcStartedBy,qcReopenedAt,qcReopenedBy,qcReconClosedAt,qcReconClosedBy'); }
++  118 function eW() { return j('qcStartedAt,qcStartedBy,qcReopenedAt,qcReopenedBy,qcReconClosedAt,qcReconClosedBy'); }
+-  120 function eQ() { return C('flow', null) == I('flow', null); }
+-  121 function eN(d, id) {
++  122 function eR() { return C('flow', null) == I('flow', null); }
++  122 function eO(d, id) {
+-  127 && !d.keys().hasAny(eU());
++  128 && !d.keys().hasAny(eV());
+-  129 function eP() {
++  130 function eQ() {
+-  146 function eT() {
++  147 function eU() {
+-  157 && ao().hasOnly(cJ().concat(j('cutEntry,cutOverride')))
++  158 && ao().hasOnly(cK().concat(j('cutEntry,cutOverride')))
+-  161 function eS() {
++  162 function eT() {
+-  176 function eR() {
++  177 function eS() {
+-  178 && !ao().hasAny(eO())
++  179 && !ao().hasAny(eP())
+-  181 || (!ao().hasAny(cJ()) && !ao().hasAny(j('poStatus,releasedAt')) && !ao().hasAny(eV()))
++  182 || (!ao().hasAny(cK()) && !ao().hasAny(j('poStatus,releasedAt')) && !ao().hasAny(eW()))
+-  187 function ad(v) { return aN(v); }
++  188 function ae(v) { return aN(v); }
+-  189 function cz(d) {
++  190 function cA(d) {
+-  203 || (R() && eN(i(), doc)));
+-  204 allow update: if eQ()
+-  205 && (eR()
+-  206 || (bH() && (eP() || eT() || eS() || (ao().hasOnly(['printLog']) && ao().hasAll(['printLog'])))));
++  207 || (R() && eO(i(), doc)));
++  207 allow update: if eR()
++  207 && (eS()
++  207 || (bH() && (eQ() || eU() || eT() || (ao().hasOnly(['printLog']) && ao().hasAll(['printLog'])))));
+-  218 && cz(i())
++  219 && cA(i())
+-  225 allow create: if G() && db(i(), doc);
+-  226 allow update: if de(doc);
+-  227 allow delete: if dc();
++  228 allow create: if G() && dc(i(), doc);
++  228 allow update: if df(doc);
++  228 allow delete: if dd();
+-  231 allow create: if G() && di(i(), doc);
+-  232 allow update: if dl();
++  233 allow create: if G() && dj(i(), doc);
++  233 allow update: if dm();
+-  252 allow create: if G() && df(i(), doc);
+-  253 allow update: if dg();
++  254 allow create: if G() && dg(i(), doc);
++  254 allow update: if dh();
+-  260 function c4() {
++  261 function c5() {
+-  276 allow update: if G() && doc == 'main' && c4();
++  277 allow update: if G() && doc == 'main' && c5();
+-  281 allow create, update: if S() || aF();
++  282 allow create, update: if S() || aG();
+-  290 match /order_holds/{doc}          { allow read: if D(); allow create, update: if B() || Q() || aF(); }
+-  291 match /bstock_items/{doc}         { allow read: if D(); allow write: if aG() || aX(); }
+-  292 match /bstock_cartons/{doc}       { allow read: if D(); allow write: if aG() || aX(); }
+-  293 match /stock_transfers/{doc}      { allow read: if D(); allow write: if aG() || aX(); }
++  294 match /order_holds/{doc}          { allow read: if D(); allow create, update: if B() || Q() || aG(); }
++  294 match /bstock_items/{doc}         { allow read: if D(); allow write: if aH() || aX(); }
++  294 match /bstock_cartons/{doc}       { allow read: if D(); allow write: if aH() || aX(); }
++  294 match /stock_transfers/{doc}      { allow read: if D(); allow write: if aH() || aX(); }
+-  316 function cU() {
++  317 function cV() {
+-  329 function cW() {
++  330 function cX() {
+-  333 function cV() {
++  334 function cW() {
+-  355 function e6(id) {
++  356 function e7(id) {
+-  372 && (C('src', '') != 'wh' || e6(doc));
+-  373 allow update: if a2() || cU() || cW() || cV();
++  374 && (C('src', '') != 'wh' || e7(doc));
++  374 allow update: if a2() || cV() || cX() || cW();
+-  385 function cR(d, orderNo) {
++  386 function cS(d, orderNo) {
+-  407 && cR(i(), orderNo);
++  408 && cS(i(), orderNo);
+-  417 && cR(i(), orderNo)
++  418 && cS(i(), orderNo)
+-  448 function cZ() {
++  449 function c0() {
+-  462 allow update: if S() || (br() && cZ());
++  463 allow update: if S() || (br() && c0());
+-  474 function c5(l) {
++  475 function c6(l) {
+-  482 function c6(l) {
++  483 function c7(l) {
+-  493 && c5(n.ladder)
+-  494 && c6(n.ladder);
++  495 && c6(n.ladder)
++  495 && c7(n.ladder);
+-  498 allow create, update: if B() && doc == 'leave' && dE(i());
++  499 allow create, update: if B() && doc == 'leave' && dF(i());
+-  500 function dE(d) {
++  501 function dF(d) {
+-  507 && aH(d.leaveHolidays, 60)
++  508 && aI(d.leaveHolidays, 60)
+-  519 function cI() {
++  520 function cJ() {
+-  522 function c7() { return av().lower(); }
+-  523 function aI(d) { return d.get('username', '') is string && d.get('username', '').lower().trim() == c7(); }
+-  524 function c9() {
++  525 function c8() { return av().lower(); }
++  525 function aF(d) { return d.get('username', '') is string && d.get('username', '').lower().trim() == c8(); }
++  525 function da() {
+-  527 function da() {
++  528 function db() {
+-  529 || !(aI(z()) || aI(i()))
+-  530 || !N(i(), z()).hasAny(c9());
++  531 || !(aF(z()) || aF(i()))
++  531 || !N(i(), z()).hasAny(da());
+-  532 function c8(id) {
++  533 function c9(id) {
+-  534 && ( aI(z()) || al().get('empId', '') == id );
++  535 && ( aF(z()) || al().get('empId', '') == id );
+-  537 allow read:   if ah() || c8(doc);
++  538 allow read:   if ah() || c9(doc);
+-  539 && (B() || (!i().keys().hasAny(cI()) && !aI(i())));
++  540 && (B() || (!i().keys().hasAny(cJ()) && !aF(i())));
+-  541 && (B() || !N(i(), z()).hasAny(cI()))
+-  542 && da();
++  543 && (B() || !N(i(), z()).hasAny(cJ()))
++  543 && db();
+-  550 function eY(id) {
++  551 function eZ(id) {
+-  560 function eL(d, old) {
++  561 function eM(d, old) {
+-  567 || aI(get(E('employees', e)).data) );
++  568 || aF(get(E('employees', e)).data) );
+-  569 function cL(d) { let x = d.get('deductionDetail', {}); return x is map ? x.get('capOverride', null) : null; }
+-  570 function cK(old) {
+-  571 let v = cL(i());
++  572 function cM(d) { let x = d.get('deductionDetail', {}); return x is map ? x.get('capOverride', null) : null; }
++  572 function cL(old) {
++  572 let v = cM(i());
+-  579 && (!bj(i()) || (B() && eY(doc)))
++  580 && (!bj(i()) || (B() && eZ(doc)))
+-  581 && cK(null);
++  582 && cL(null);
+-  585 && eL(i(), z())
+-  586 && cK(cL(z()));
++  587 && eM(i(), z())
++  587 && cL(cM(z()));
+-  591 function e1(id) {
++  592 function e2(id) {
+-  605 allow read: if H() || B() || Q() || aF();
++  606 allow read: if H() || B() || Q() || aG();
+-  608 && e1(empId);
++  609 && e2(empId);
+-  614 function cu(ahead) {
++  615 function cv(ahead) {
+-  622 function en(s) {
++  623 function eo(s) {
+-  624 && bB(s) <= cu(300000)               // not in the future (5 minutes of clock slack)
+-  625 && bB(s) >= cu(0) - 604800000;       // at most 7 days back
++  626 && bB(s) <= cv(300000)               // not in the future (5 minutes of clock slack)
++  626 && bB(s) >= cv(0) - 604800000;       // at most 7 days back
+-  627 function el(id) {
++  628 function em(id) {
+-  648 && en(d.date)
++  649 && eo(d.date)
+-  657 function eq() {
++  658 function er() {
+-  669 function ek() {
++  670 function el() {
+-  681 function em() {
++  682 function en() {
+-  692 function ep() {
++  693 function eq() {
+-  694 return (aF() || B())
++  695 return (aG() || B())
+-  700 function eo() {
++  701 function ep() {
+-  702 return (aF() || B())
++  703 return (aG() || B())
+-  708 allow read:   if H() || B() || Q() || aF();
+-  709 allow create: if (B() || Q() || aF()) && el(id);
+-  710 allow update: if eo() || eq() || ek() || em() || ep();
++  711 allow read:   if H() || B() || Q() || aG();
++  711 allow create: if (B() || Q() || aG()) && em(id);
++  711 allow update: if ep() || er() || el() || en() || eq();
+-  712 function eW() {
++  713 function eX() {
+-  726 function eX() {
++  727 function eY() {
+-  737 allow create: if B() && eW();
+-  738 allow update: if eX();
++  739 allow create: if B() && eX();
++  739 allow update: if eY();
+-  740 function eM(gpId) {
++  741 function eN(gpId) {
+-  752 allow create: if (B() || Q()) && eM(gpId);
++  753 allow create: if (B() || Q()) && eN(gpId);
+-  761 allow create: if an() || e7();
++  762 allow create: if an() || e8();
+-  764 function cS(e) { return e is string && e.size() > 0 && G() && (al().get('empId', '') == e || aI(get(E('employees', e)).data)); }
+-  765 function e7() {
++  766 function cT(e) { return e is string && e.size() > 0 && G() && (al().get('empId', '') == e || aF(get(E('employees', e)).data)); }
++  766 function e8() {
+-  770 && n.requestedBy == X() && aq(n.requestedAt) && cS(n.employeeId);
++  771 && n.requestedBy == X() && aq(n.requestedAt) && cT(n.employeeId);
+-  772 function e9(id) {
++  773 function fa(id) {
+-  776 && n.requestedBy == X() && aq(n.requestedAt) && cS(n.employeeId)
++  777 && n.requestedBy == X() && aq(n.requestedAt) && cT(n.employeeId)
+-  779 function e8() {
++  780 function e9() {
+-  788 allow create: if e9(id);
+-  789 allow update: if (B() || Q()) && e8();
++  790 allow create: if fa(id);
++  790 allow update: if (B() || Q()) && e9();
+-  805 function d0() {
++  806 function d1() {
+-  813 function d2() {
++  814 function d3() {
+-  824 function d1() {
++  825 function d2() {
+-  834 || (!aI(get(E('employees', d.employeeId)).data) && ((d.status == 'pending' && n.status == 'active' && n.approvedAt is int && n.approvedByU == X() && n.get('editedBy', '') != X()
++  835 || (!aF(get(E('employees', d.employeeId)).data) && ((d.status == 'pending' && n.status == 'active' && n.approvedAt is int && n.approvedByU == X() && n.get('editedBy', '') != X()
+-  844 allow create: if d0();
+-  845 allow update: if d2() || d1();
++  846 allow create: if d1();
++  846 allow update: if d3() || d2();
+-  853 function dF(d, id) {
++  854 function dG(d, id) {
+-  857 && ad(d.date)
++  858 && ae(d.date)
+-  867 allow create: if ap() && dF(i(), id);
++  868 allow create: if ap() && dG(i(), id);
+-  870 function dH(d) {
++  871 function dI(d) {
+-  875 function b9(d, id) {
++  876 function ca(d, id) {
+-  878 && ad(d.date)
++  879 && ae(d.date)
+-  882 && dH(d)
++  883 && dI(d)
+-  887 function dG(d, id) {
++  888 function dH(d, id) {
+-  889 && b9(d, id)
++  890 && ca(d, id)
+-  892 function dI(d, r, id) {
++  893 function dJ(d, r, id) {
+-  896 && b9(d, id)
++  897 && ca(d, id)
+-  905 allow create: if ap() && dG(i(), id);
+-  906 allow update: if ap() && dI(i(), z(), id);
++  907 allow create: if ap() && dH(i(), id);
++  907 allow update: if ap() && dJ(i(), z(), id);
+-  918 function dq(d) {
++  919 function dr(d) {
+-  920 return aH(d.ops, 2)
++  921 return aI(d.ops, 2)
+-  931 && ad(d.date)
++  932 && ae(d.date)
+-  935 && dq(d)
++  936 && dr(d)
+-  942 function dn(d, id) {
++  943 function dq(d, id) {
+-  948 function dr(d, r, id) {
++  949 function du(d, r, id) {
+-  962 allow create: if ap() && dn(i(), id);
+-  963 allow update: if ap() && dr(i(), z(), id);
++  964 allow create: if ap() && dq(i(), id);
++  964 allow update: if ap() && du(i(), z(), id);
+-  971 && ad(d.from) && ad(d.to) && d.from <= d.to
++  972 && ae(d.from) && ae(d.to) && d.from <= d.to
+-  987 function dC(d) {
++  988 function b7(d) {
+-  996 function dD(d, r) {
++  997 function dE(d, r) {
+- 1017 allow create: if ap() && dB(i(), id);
+- 1018 function dB(d, id) {
++ 1019 allow create: if ap() && dC(i(), id);
++ 1019 function dC(d, id) {
+- 1020 && A(d.employeeId, 1, 64) && ad(d.date) && id == d.employeeId + '_' + d.date
++ 1021 && A(d.employeeId, 1, 64) && ae(d.date) && id == d.employeeId + '_' + d.date
+- 1030 allow create: if ap() && dC(i());
+- 1031 allow update: if ap() && dD(i(), z());
++ 1032 allow create: if (ap() && b7(i())) || dD(i());
++ 1032 function dD(d) {
++ 1032 return !ad() && b7(d) && d.onBehalf == false && d.type != 'unpaid'
++ 1032 && F(d.employeeUsername) && aF(get(E('employees', d.employeeId)).data);
++ 1032 }
++ 1032 allow update: if ap() && dE(i(), z());
+- 1041 function dv(it, k) {
++ 1042 function dw(it, k) {
+- 1059 return n == o || (dv(n, k) && (n.done ? (F(n.by) && math.abs(n.at - request.time.toMillis()) <= 300000) : true));
++ 1060 return n == o || (dw(n, k) && (n.done ? (F(n.by) && math.abs(n.at - request.time.toMillis()) <= 300000) : true));
+- 1066 && ad(d.noticeGivenDate) && ad(d.lastWorkingDay) && d.noticeGivenDate <= d.lastWorkingDay
++ 1067 && ae(d.noticeGivenDate) && ae(d.lastWorkingDay) && d.noticeGivenDate <= d.lastWorkingDay
+- 1080 function du(d, id) {
++ 1081 function dv(d, id) {
+- 1090 function dz(n) {
++ 1091 function dA(n) {
+- 1098 function dx(n, o) {
++ 1099 function dy(n, o) {
+- 1105 function dy(d, r) {
++ 1106 function dz(d, r) {
+- 1108 && ((r.settlement.size() == 0 || r.settlement.state == 'prepared') && dz(d.settlement)
+- 1109 || dx(d.settlement, r.settlement)));
++ 1110 && ((r.settlement.size() == 0 || r.settlement.state == 'prepared') && dA(d.settlement)
++ 1110 || dy(d.settlement, r.settlement)));
+- 1115 function dw(a, b) {
++ 1116 function dx(a, b) {
+- 1124 function dA(d, r, id) {
++ 1125 function dB(d, r, id) {
+- 1129 && dw(r.status, d.status)
++ 1130 && dx(r.status, d.status)
+- 1139 && (r.status == 'void' ? d.settlement.size() == 0 : (d.settlement == r.settlement || dy(d, r)))
++ 1140 && (r.status == 'void' ? d.settlement.size() == 0 : (d.settlement == r.settlement || dz(d, r)))
+- 1149 allow create: if ap() && du(i(), id);
+- 1150 allow update: if ap() && dA(i(), z(), id);
++ 1151 allow create: if ap() && dv(i(), id);
++ 1151 allow update: if ap() && dB(i(), z(), id);
+- 1156 function b8() {
+- 1157 return G() && (S() || ai() || aQ() || aB() || aY() || aF() || ce());
++ 1158 function b9() {
++ 1158 return G() && (S() || ai() || aQ() || aB() || aY() || aG() || cf());
+- 1159 function b7(d) {
++ 1160 function b8(d) {
+- 1168 allow read:   if H() || B() || (G() && b7(z()));
+- 1169 allow create: if B() || Q() || b8() || (ae() && bI(i()));
++ 1170 allow read:   if H() || B() || (G() && b8(z()));
++ 1170 allow create: if B() || Q() || b9() || (ad() && bI(i()));
+- 1171 || (G() && b7(z())
++ 1172 || (G() && b8(z())
+- 1173 || (b8() && !N(i(), z()).hasAny(j('forUser,forRole,readBy')))
+- 1174 || (ae() && bI(z()) && bI(i()));
++ 1175 || (b9() && !N(i(), z()).hasAny(j('forUser,forRole,readBy')))
++ 1175 || (ad() && bI(z()) && bI(i()));
+- 1210 function c1(b) {
++ 1211 function c2(b) {
+- 1213 function c0(b) {
++ 1214 function c1(b) {
+- 1222 return b.visibility=='shared' || b.ownerUid==J() || c1(b) || B();
++ 1223 return b.visibility=='shared' || b.ownerUid==J() || c2(b) || B();
+- 1224 function c2() {
++ 1225 function c3() {
+- 1231 || (ae() && bc(i()));
++ 1232 || (ad() && bc(i()));
+- 1234 || c2()))
+- 1235 || (ae() && bc(z()) && bc(i()));
++ 1236 || c3()))
++ 1236 || (ad() && bc(z()) && bc(i()));
+- 1237 || (ae() && bc(z()));
++ 1238 || (ad() && bc(z()));
+- 1242 function bk() { return ae() && bc(a8()); }
++ 1243 function bk() { return ad() && bc(a8()); }
+- 1247 return bp() || (G() && c0(a8()));
++ 1248 return bp() || (G() && c1(a8()));
+- 1275 allow read: if D() || cb();
++ 1276 allow read: if D() || cc();
+- 1295 return aF()
++ 1296 return aG()
+- 1300 function cy(d, id) {
++ 1301 function cz(d, id) {
+- 1306 && V(d.receivedAt) && ad(d.receivedDay)
++ 1307 && V(d.receivedAt) && ae(d.receivedDay)
+- 1309 && aH(d.lines, 40)
++ 1310 && aI(d.lines, 40)
+- 1311 && aH(d.productIds, 40)
++ 1312 && aI(d.productIds, 40)
+- 1322 && cy(i(), trackingNumber)
++ 1323 && cz(i(), trackingNumber)
+- 1335 && cy(i(), trackingNumber)
++ 1336 && cz(i(), trackingNumber)
+- 1355 function cT(d, id) {
++ 1356 function cU(d, id) {
+- 1362 && V(d.receivedAt) && ad(d.receivedDay)
++ 1363 && V(d.receivedAt) && ae(d.receivedDay)
+- 1376 && cT(i(), trackingNumber)
++ 1377 && cU(i(), trackingNumber)
+- 1389 && cT(i(), trackingNumber)
++ 1390 && cU(i(), trackingNumber)
+- 1427 function ca() { return aW() && O() == 'accounts@baberenterprises.biz'; }
+- 1428 function dK() { return aW() && O() == 'ahmed@baberenterprises.biz'; }
+- 1429 function aP() { return aK() || aO() || ca(); }
+- 1430 function cb() { return aP() || dK(); }
++ 1431 function cb() { return aW() && O() == 'accounts@baberenterprises.biz'; }
++ 1431 function dL() { return aW() && O() == 'ahmed@baberenterprises.biz'; }
++ 1431 function aP() { return aK() || aO() || cb(); }
++ 1431 function cc() { return aP() || dL(); }
+- 1436 function cx(k, v) { return v is number && v >= 0 && v <= (k in j('taxCod,taxOnline,babarPct') ? 100 : (k == 'manufacturing' ? 100000 : 10000)); }
++ 1437 function cy(k, v) { return v is number && v >= 0 && v <= (k in j('taxCod,taxOnline,babarPct') ? 100 : (k == 'manufacturing' ? 100000 : 10000)); }
+- 1439 allow create: if (aA() || ca())
++ 1440 allow create: if (aA() || cb())
+- 1443 && ad(i().paidOn)
++ 1444 && ae(i().paidOn)
+- 1467 && cx(i().key, i().proposedAmount)
+- 1468 && cx(i().key, i().fromAmount)
+- 1469 && ad(i().effectiveFrom)
++ 1470 && cy(i().key, i().proposedAmount)
++ 1470 && cy(i().key, i().fromAmount)
++ 1470 && ae(i().effectiveFrom)
+- 1524 function cv(d) {
++ 1525 function cw(d) {
+- 1537 function cw(d, tk) {
++ 1538 function cx(d, tk) {
+- 1549 && cw(i(), tk)
++ 1550 && cx(i(), tk)
+- 1553 && cw(i(), tk)
++ 1554 && cx(i(), tk)
+- 1559 && cv(i())
++ 1560 && cw(i())
+- 1569 && cv(i())
++ 1570 && cw(i())
+- 1577 allow read: if H() || cb();
++ 1578 allow read: if H() || cc();
+- 1597 function dJ() {
++ 1598 function dK() {
+- 1600 function ac() { return B() || dJ(); }
+- 1601 function cd() {
++ 1602 function ac() { return B() || dK(); }
++ 1602 function ce() {
+- 1604 function dL() {
++ 1605 function dM() {
+- 1610 function c3(h) {
++ 1611 function c4(h) {
+- 1618 && getAfter(c3(i().ig_handle)).data.creatorId == id;
++ 1619 && getAfter(c4(i().ig_handle)).data.creatorId == id;
+- 1638 && cd()
++ 1639 && ce()
+- 1676 || (cd()
++ 1677 || (ce()
+- 1706 allow write: if dL();
++ 1707 allow write: if dM();
+- 1775 allow update: if (an() || ce())
++ 1776 allow update: if (an() || cf())
+- 1804 allow update: if aQ() && er(z(), i());
++ 1805 allow update: if aQ() && es(z(), i());
+- 1806 function er(r, d) {
++ 1807 function es(r, d) {
+- 1832 && es(d)));
++ 1833 && et(d)));
+- 1834 function es(d) {
++ 1835 function et(d) {
+- 1851 && cA(i());
+- 1852 allow update: if aQ() && et(z(), i());
++ 1853 && cB(i());
++ 1853 allow update: if aQ() && eu(z(), i());
+- 1854 function cA(d) {
+- 1855 return (Y(d, 'plannedCutDate') || ad(d.plannedCutDate))
++ 1856 function cB(d) {
++ 1856 return (Y(d, 'plannedCutDate') || ae(d.plannedCutDate))
+- 1862 function et(r, d) {
++ 1863 function eu(r, d) {
+- 1869 && ew(rs, ds)
+- 1870 && eu(k, d, rs, ds)
++ 1871 && ex(rs, ds)
++ 1871 && ew(k, d, rs, ds)
+- 1874 && cA(d);
++ 1875 && cB(d);
+- 1876 function ew(rs, ds) {
++ 1877 function ex(rs, ds) {
+- 1881 function eu(k, d, rs, ds) {
++ 1882 function ew(k, d, rs, ds) {
+- 1897 && cC(i())
++ 1898 && cD(i())
+- 1903 && cC(i())
++ 1904 && cD(i())
+- 1906 function cC(d) {
++ 1907 function cD(d) {
+- 1918 && cE(i())
++ 1919 && cF(i())
+- 1924 && cE(i())
++ 1925 && cF(i())
+- 1927 function cE(d) {
++ 1928 function cF(d) {
+- 1980 function ex(m) {
++ 1981 function ey(m) {
+- 1987 function cB(d) {
+- 1988 return ex(d.get('marks', null))
++ 1989 function cC(d) {
++ 1989 return ey(d.get('marks', null))
+- 2005 && cB(i())
++ 2006 && cC(i())
+- 2017 && cB(i());
++ 2018 && cC(i());
+- 2034 function cf() { return aj(['faizan@groovy.op', 'haris@groovy.op', 'shahmeer@groovy.op']); }
+- 2035 function aG() { return cf() || R(); }
++ 2036 function cg() { return aj(['faizan@groovy.op', 'haris@groovy.op', 'shahmeer@groovy.op']); }
++ 2036 function aH() { return cg() || R(); }
+- 2037 function cF(l, id) {
++ 2038 function cG(l, id) {
+- 2046 function eD(o, kind) {
++ 2047 function eE(o, kind) {
+- 2057 && eD(d.overrides[r.overrides.size()], kind);
++ 2058 && eE(d.overrides[r.overrides.size()], kind);
+- 2059 function eF(d, id) {
++ 2060 function eG(d, id) {
+- 2074 && cH(d);
++ 2075 && cI(d);
+- 2076 function cH(d) {
++ 2077 function cI(d) {
+- 2080 function eE(d, id) {
+- 2081 return id.matches('^PO-[0-9]{3,}$') && eF(d, id)
++ 2082 function eF(d, id) {
++ 2082 return id.matches('^PO-[0-9]{3,}$') && eG(d, id)
+- 2089 && cF(d.cutLock, id)
++ 2090 && cG(d.cutLock, id)
+- 2092 function eB(d, r, k) {
++ 2093 function eC(d, r, k) {
+- 2099 function eK(d, r, k) {
++ 2100 function eL(d, r, k) {
+- 2103 function eH(d, r, k, id) {
++ 2104 function eI(d, r, k, id) {
+- 2105 && cF(d.cutLock, id) && d.cutLock.source == 'relock' && d.cutLock.sizes != r.cutLock.sizes
++ 2106 && cG(d.cutLock, id) && d.cutLock.source == 'relock' && d.cutLock.sizes != r.cutLock.sizes
+- 2108 function eJ(t, r, plain) {
++ 2109 function eK(t, r, plain) {
+- 2113 function ez(d, r, k) {
++ 2114 function eA(d, r, k) {
+- 2117 && (r.get('tolBasis', 'size') != 'total' || (d.closeVerdict.get('tolBasis', '') == 'total' && eJ(d.closeVerdict.get('total', null), r, !k.hasAny(['overrides']))))
++ 2118 && (r.get('tolBasis', 'size') != 'total' || (d.closeVerdict.get('tolBasis', '') == 'total' && eK(d.closeVerdict.get('total', null), r, !k.hasAny(['overrides']))))
+- 2123 function eI(d, r, k) {
++ 2124 function eJ(d, r, k) {
+- 2128 function eG(d, r, id) {
++ 2129 function eH(d, r, id) {
+- 2130 return ak(d, r) && cH(d)
+- 2131 && (r.status == 'closed' ? eI(d, r, k)
++ 2132 return ak(d, r) && cI(d)
++ 2132 && (r.status == 'closed' ? eJ(d, r, k)
+- 2133 : d.status == 'closed' ? ez(d, r, k)
++ 2134 : d.status == 'closed' ? eA(d, r, k)
+- 2135 : k.hasAny(['voidCount']) ? eK(d, r, k)
+- 2136 : k.hasAny(['cutLock']) ? eH(d, r, k, id)
+- 2137 : eB(d, r, k));
++ 2138 : k.hasAny(['voidCount']) ? eL(d, r, k)
++ 2138 : k.hasAny(['cutLock']) ? eI(d, r, k, id)
++ 2138 : eC(d, r, k));
+- 2141 allow create: if aG() && eE(i(), id);
+- 2142 allow update: if aG() && eG(i(), z(), id);
++ 2143 allow create: if aH() && eF(i(), id);
++ 2143 allow update: if aH() && eH(i(), z(), id);
+- 2144 function cG(row, poId) {
++ 2145 function cH(row, poId) {
+- 2148 function eA(d, row) {
++ 2149 function eB(d, row) {
+- 2152 && (!('bundles' in d) || (aH(d.bundles, 60)))
+- 2153 && cG(row, d.poId)
++ 2154 && (!('bundles' in d) || (aI(d.bundles, 60)))
++ 2154 && cH(row, d.poId)
+- 2157 && ad(d.day) && A(d.note, 0, 200)
++ 2158 && ae(d.day) && A(d.note, 0, 200)
+- 2167 function eC(d, r) {
++ 2168 function eD(d, r) {
+- 2179 allow create: if aG() && eA(i(), row);
+- 2180 allow update: if aG() && eC(i(), z());
++ 2181 allow create: if aH() && eB(i(), row);
++ 2181 allow update: if aH() && eD(i(), z());
+- 2182 function cM(v) { return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 300000; }
+- 2183 function eZ(d, id) {
++ 2184 function cN(v) { return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 300000; }
++ 2184 function e0(d, id) {
+- 2192 && cM(d.at)
+- 2193 && ad(d.day) && d.month is string && d.month.matches('^[0-9]{4}-[0-9]{2}$')
++ 2194 && cN(d.at)
++ 2194 && ae(d.day) && d.month is string && d.month.matches('^[0-9]{4}-[0-9]{2}$')
+- 2203 && d.lotId is string && cG(d.lotId, d.poId) && id == d.poId + '-R' + d.lotId.replace(d.poId, ''))
++ 2204 && d.lotId is string && cH(d.lotId, d.poId) && id == d.poId + '-R' + d.lotId.replace(d.poId, ''))
+- 2212 function e0(d, r) {
++ 2213 function e1(d, r) {
+- 2215 && F(d.get('voidedBy', '')) && cM(d.get('voidedAt', null))
++ 2216 && F(d.get('voidedBy', '')) && cN(d.get('voidedAt', null))
+- 2221 allow create: if aG() && eZ(i(), id);
+- 2222 allow update: if aG() && e0(i(), z());
++ 2223 allow create: if aH() && e0(i(), id);
++ 2223 allow update: if aH() && e1(i(), z());
+- 2225 allow create: if cf()
++ 2226 allow create: if cg()
+- 2232 && cz(i())
++ 2233 && cA(i())
+- 2239 && cD(i())
++ 2240 && cE(i())
+- 2251 && cD(i())
++ 2252 && cE(i())
+- 2262 function ey(l) {
+- 2263 return aH(l, 6)
++ 2264 function ez(l) {
++ 2264 return aI(l, 6)
+- 2271 function cD(d) {
++ 2272 function cE(d) {
+- 2274 && (!('skipDays' in d) || (aH(d.skipDays, 5000)))
+- 2275 && (!('offWeekdays' in d) || ey(d.offWeekdays))
++ 2276 && (!('skipDays' in d) || (aI(d.skipDays, 5000)))
++ 2276 && (!('offWeekdays' in d) || ez(d.offWeekdays))
+- 2295 && ( ae()
++ 2296 && ( ad()
+- 2301 && cQ(i(), z())
+- 2302 && ( !ae()
++ 2303 && cR(i(), z())
++ 2303 && ( !ad()
+- 2308 && ( !ae() || I('qa', false) == true );
++ 2309 && ( !ad() || I('qa', false) == true );
+- 2316 && ( ae()
++ 2317 && ( ad()
+- 2324 || e4(I('listId', null))
++ 2325 || e5(I('listId', null))
+- 2326 && e5()
+- 2327 && cQ(i(), z())
+- 2328 && ( !ae()
++ 2329 && e6()
++ 2329 && cR(i(), z())
++ 2329 && ( !ad()
+- 2339 && ( !ae()
++ 2340 && ( !ad()
+- 2343 allow read:   if H() || (ai() && cP(id));
++ 2344 allow read:   if H() || (ai() && cQ(id));
+- 2345 && ( !ae() || bm(id) );
++ 2346 && ( !ad() || bm(id) );
+- 2347 && ( !ae() || bm(id) );
++ 2348 && ( !ad() || bm(id) );
+- 2349 && ( !ae() || bm(id) );
++ 2350 && ( !ad() || bm(id) );
+- 2352 allow read:   if H() || (ai() && cP(id));
++ 2353 allow read:   if H() || (ai() && cQ(id));
+- 2354 && ( !ae() || bm(id) );
++ 2355 && ( !ad() || bm(id) );
+- 2361 function co(d) { return d is string && d.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'); }
+- 2362 function ed(d) {
++ 2363 function cp(d) { return d is string && d.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'); }
++ 2363 function ee(d) {
+- 2369 function ec(d) { let p = d.split('-'); return p[0] + '-' + p[1]; }
+- 2370 function ea(d) {
++ 2371 function ed(d) { let p = d.split('-'); return p[0] + '-' + p[1]; }
++ 2371 function eb(d) {
+- 2375 function cq(d) {
+- 2376 return co(d.date)
+- 2377 && d.quarter == ed(d.date)
+- 2378 && d.month == ec(d.date)
+- 2379 && d.fy == ea(d.date);
++ 2380 function cr(d) {
++ 2380 return cp(d.date)
++ 2380 && d.quarter == ee(d.date)
++ 2380 && d.month == ed(d.date)
++ 2380 && d.fy == eb(d.date);
+- 2381 function cp() { return {'1010': 'raees', '1011': 'afnan', '1012': 'ammar', '1040': 'umair'}; }
++ 2382 function cq() { return {'1010': 'raees', '1011': 'afnan', '1012': 'ammar', '1040': 'umair'}; }
+- 2384 let h = cp();
++ 2385 let h = cq();
+- 2388 function ei(d) {
++ 2389 function ej(d) {
+- 2394 function ej(o, n, k) {
++ 2395 function ek(o, n, k) {
+- 2399 function cm(d) {
++ 2400 function co(d) {
+- 2409 function cr(dt, d) {
++ 2410 function cs(dt, d) {
+- 2416 ? eh(d)
++ 2417 ? ei(d)
+- 2418 ? d7(d)
++ 2419 ? d8(d)
+- 2422 function d8() { return j('postex,tcs,bluex,bykea'); }
+- 2423 function eh(d) {
++ 2424 function d9() { return j('postex,tcs,bluex,bykea'); }
++ 2424 function ei(d) {
+- 2428 function d7(d) {
++ 2429 function d8(d) {
+- 2433 && d.get('courier', null) in d8()
++ 2434 && d.get('courier', null) in d9()
+- 2439 let h = cp();
++ 2440 let h = cq();
+- 2443 function d3(d) {
++ 2444 function d4(d) {
+- 2449 function d5(o, n, k) {
++ 2450 function d6(o, n, k) {
+- 2454 function eg(docId) {
++ 2455 function eh(docId) {
+- 2462 function d9() {
++ 2463 function ea() {
+- 2497 function d6(docId) {
++ 2498 function d7(docId) {
+- 2517 function d4(docId) {
++ 2518 function d5(docId) {
+- 2523 function eb() {
++ 2524 function ec() {
+- 2526 return co(g) ? g : '2026-10-01';
++ 2527 return cp(g) ? g : '2026-10-01';
+- 2538 && (dt == 'transfer' ? ei(d) : (dt == 'collection' ? d3(d) : !d.keys().hasAny(j('confirmBy,confirmPaper'))))
+- 2539 && (dt != 'count' || cm(d))
+- 2540 && cr(dt, d)
+- 2541 && cq(d)
++ 2542 && (dt == 'transfer' ? ej(d) : (dt == 'collection' ? d4(d) : !d.keys().hasAny(j('confirmBy,confirmPaper'))))
++ 2542 && (dt != 'count' || co(d))
++ 2542 && cs(dt, d)
++ 2542 && cr(d)
+- 2571 && (dt != 'transfer' || ej(o, n, k))
+- 2572 && (dt != 'collection' || d5(o, n, k))
++ 2573 && (dt != 'transfer' || ek(o, n, k))
++ 2573 && (dt != 'collection' || d6(o, n, k))
+- 2574 && (dt != 'count' || (cm(n) && (!k.hasAny(['bookBalance']) || k.hasAny(j('date,counted')))))
+- 2575 && cr(dt, n)
+- 2576 && (!k.hasAny(['historical']) || n.historical == (n.date < eb()))
+- 2577 && cq(n)
++ 2578 && (dt != 'count' || (co(n) && (!k.hasAny(['bookBalance']) || k.hasAny(j('date,counted')))))
++ 2578 && cs(dt, n)
++ 2578 && (!k.hasAny(['historical']) || n.historical == (n.date < ec()))
++ 2578 && cr(n)
+- 2590 function cl() {
++ 2591 function cm() {
+- 2609 function ef() {
++ 2610 function eg() {
+- 2619 function ee(q) {
++ 2620 function ef(q) {
+- 2647 function cO(id, old) {
++ 2648 function cP(id, old) {
+- 2662 allow create: if cO(id, []);
+- 2663 allow update: if cO(id, z().v);
++ 2664 allow create: if cP(id, []);
++ 2664 allow update: if cP(id, z().v);
+- 2680 || a7() || cl() || aZ();
++ 2681 || a7() || cm() || aZ();
+- 2690 allow create: if eg(docId);
++ 2691 allow create: if eh(docId);
+- 2694 : (I('derived', false) == true && (aZ() || d9()));
++ 2695 : (I('derived', false) == true && (aZ() || ea()));
+- 2699 && d4(docId);
++ 2700 && d5(docId);
+- 2701 || a7() || cl() || aZ();
++ 2702 || a7() || cm() || aZ();
+- 2705 allow create, update: if d6(docId);
++ 2706 allow create, update: if d7(docId);
+- 2715 allow update: if ef() || ee(q);
++ 2716 allow update: if eg() || ef(q);
+- 2734 function cc() { return B() || Q(); }
++ 2735 function cd() { return B() || Q(); }
+- 2740 && aH(d.aliases, 20)
++ 2741 && aI(d.aliases, 20)
+- 2744 && aH(d.processTypes, 12)
++ 2745 && aI(d.processTypes, 12)
+- 2788 allow create: if cc() && doc == 'main' && bY(i()) && i().rev == 1;
+- 2789 allow update: if cc() && doc == 'main' && bY(i())
++ 2790 allow create: if cd() && doc == 'main' && bY(i()) && i().rev == 1;
++ 2790 allow update: if cd() && doc == 'main' && bY(i())
+- 2795 function dd() {
++ 2796 function de() {
+- 2803 function db(d, id) {
++ 2804 function dc(d, id) {
+- 2813 && ad(d.date)
++ 2814 && ae(d.date)
+- 2829 function dj() {
++ 2830 function dl() {
+- 2833 function dm(passId, n) {
+- 2834 let rp = E('returns', dj());
++ 2835 function dn(passId, n) {
++ 2835 let rp = E('returns', dl());
+- 2840 function de(id) {
++ 2841 function df(id) {
+- 2846 && aff.hasOnly(dd())
++ 2847 && aff.hasOnly(de())
+- 2853 && n.returnedQty is number && dm(id, n))
++ 2854 && n.returnedQty is number && dn(id, n))
+- 2869 function dc() {
++ 2870 function dd() {
+- 2872 function di(d, id) {
++ 2873 function dj(d, id) {
+- 2887 function dl() {
++ 2888 function dm() {
+- 2896 function dh(o) {
++ 2897 function di(o) {
+- 2899 function df(d, id) {
++ 2900 function dg(d, id) {
+- 2913 function dg() {
++ 2914 function dh() {
+- 2919 && ((dh(o) && bg()) || B());
++ 2920 && ((di(o) && bg()) || B());
+- 2931 function cX(d) {
++ 2932 function cY(d) {
+- 2940 function cY(o, n) {
++ 2941 function cZ(o, n) {
+- 2947 allow create: if an() && cX(i());
+- 2948 allow update: if an() && cY(z(), i());
++ 2949 allow create: if an() && cY(i());
++ 2949 allow update: if an() && cZ(z(), i());
+- 2960 function dY() {
++ 2961 function dZ() {
+- 2965 || (aX() && al().get('empId', '') != '' && dY() in ['P4', 'P5']);
++ 2966 || (aX() && al().get('empId', '') != '' && dZ() in ['P4', 'P5']);
+- 2967 function dX(d) {
++ 2968 function dY(d) {
+- 2984 function dZ(o, n) {
++ 2985 function d0(o, n) {
+- 2995 allow create: if bu() && dX(i());
+- 2996 allow update: if bu() && dZ(z(), i());
++ 2997 allow create: if bu() && dY(i());
++ 2997 allow update: if bu() && d0(z(), i());
+- 3000 function dS() {
++ 3001 function dT() {
+- 3008 function dQ(l) {
++ 3009 function dR(l) {
+- 3012 function dV(a,b) { return (a == null||M(a,0,10000000))&&(b == null||M(b,0,10000000)&&(a == null||b == 0||b >= a)); }
++ 3013 function dW(a,b) { return (a == null||M(a,0,10000000))&&(b == null||M(b,0,10000000)&&(a == null||b == 0||b >= a)); }
+- 3014 return U(d,dS())&&d.get('channels',[]) == []
++ 3015 return U(d,dT())&&d.get('channels',[]) == []
+- 3037 &&dV(d.get('salaryMin',0),d.get('salaryMax',0))
++ 3038 &&dW(d.get('salaryMin',0),d.get('salaryMax',0))
+- 3049 function ck() { return O() in j('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,arfat@groovy.op'); }
+- 3050 function dR(d) {
++ 3051 function cl() { return O() in j('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,arfat@groovy.op'); }
++ 3051 function dS(d) {
+- 3054 function dT(o,n) {
++ 3055 function dU(o,n) {
+- 3057 function dU(o,n,u) {
++ 3058 function dV(o,n,u) {
+- 3065 function dW(o,n) {
++ 3066 function dX(o,n) {
+- 3069 &&(t == 'pending' ? dU(o,n,u) : t == 'approved'&&u in ['ammar','afnan']&&dT(o,n)&&(o.status == 'Draft' ? bt(n) : N(n,o).hasOnly(j('status,posted,updatedAt,rev,channels'))&&n.posted.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')&&n.updatedAt is int&&dQ(n.get('channels',[]))));
++ 3070 &&(t == 'pending' ? dV(o,n,u) : t == 'approved'&&u in ['ammar','afnan']&&dU(o,n)&&(o.status == 'Draft' ? bt(n) : N(n,o).hasOnly(j('status,posted,updatedAt,rev,channels'))&&n.posted.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')&&n.updatedAt is int&&dR(n.get('channels',[]))));
+- 3073 allow create: if ck()&&dR(i());
+- 3074 allow update: if ck()&&dW(z(),i());
++ 3075 allow create: if cl()&&dS(i());
++ 3075 allow update: if cl()&&dX(z(),i());
+- 3076 function ci() {
++ 3077 function cj() {
+- 3079 function cj(d) {
+- 3080 return U(d, ci()) && T(d, ci())
++ 3081 function ck(d) {
++ 3081 return U(d, cj()) && T(d, cj())
+- 3096 function dO(d) {
+- 3097 return cj(d) && d.rev == 1 && d.stage == 'Applied' && d.notes.size() == 1 && d.createdBy == X()
++ 3098 function dP(d) {
++ 3098 return ck(d) && d.rev == 1 && d.stage == 'Applied' && d.notes.size() == 1 && d.createdBy == X()
+- 3100 function dP(o, n) {
+- 3101 return cj(n) && ak(n, o)
++ 3102 function dQ(o, n) {
++ 3102 return ck(n) && ak(n, o)
+- 3108 allow create: if S() && dO(i());
+- 3109 allow update: if S() && dP(z(), i());
++ 3110 allow create: if S() && dP(i());
++ 3110 allow update: if S() && dQ(z(), i());
+- 3111 function cg() {
++ 3112 function ch() {
+- 3114 function ch(d) {
+- 3115 return U(d, cg()) && T(d, cg())
++ 3116 function ci(d) {
++ 3116 return U(d, ch()) && T(d, ch())
+- 3132 function dM(d) {
+- 3133 return ch(d) && d.rev == 1 && d.status == 'Scheduled' && d.createdBy == X();
++ 3134 function dN(d) {
++ 3134 return ci(d) && d.rev == 1 && d.status == 'Scheduled' && d.createdBy == X();
+- 3135 function dN(o, n) {
+- 3136 return ch(n) && ak(n, o) && n.status == 'Done'
++ 3137 function dO(o, n) {
++ 3137 return ci(n) && ak(n, o) && n.status == 'Done'
+- 3142 allow create: if S() && dM(i());
+- 3143 allow update: if S() && dN(z(), i());
++ 3144 allow create: if S() && dN(i());
++ 3144 allow update: if S() && dO(z(), i());
+- 3145 function cs(id, d) {
++ 3146 function ct(id, d) {
+- 3155 function ct(d) {
++ 3156 function cu(d) {
+- 3164 allow create: if (id == 'template' && B() && ct(i()) && i().rev == 1)
+- 3165 || (id != 'template' && S() && cs(id, i()) && i().rev == 1 && i().startedBy == X());
+- 3166 allow update: if (id == 'template' && B() && ct(i()) && ak(i(), z()))
+- 3167 || (id != 'template' && S() && cs(id, i()) && ak(i(), z())
++ 3168 allow create: if (id == 'template' && B() && cu(i()) && i().rev == 1)
++ 3168 || (id != 'template' && S() && ct(id, i()) && i().rev == 1 && i().startedBy == X());
++ 3168 allow update: if (id == 'template' && B() && cu(i()) && ak(i(), z()))
++ 3168 || (id != 'template' && S() && ct(id, i()) && ak(i(), z())
+- 3171 function cN() {
++ 3172 function cO() {
+- 3174 function e2(d) {
+- 3175 return U(d, cN().concat(j('scope,customStart,customEnd,customLunch'))) && T(d, cN())
++ 3176 function e3(d) {
++ 3176 return U(d, cO().concat(j('scope,customStart,customEnd,customLunch'))) && T(d, cO())
+- 3184 : ad(d.fromDate) && ad(d.toDate) && d.toDate >= d.fromDate)
++ 3185 : ae(d.fromDate) && ae(d.toDate) && d.toDate >= d.fromDate)
+- 3192 function e3(o, n) {
++ 3193 function e4(o, n) {
+- 3204 allow create: if ap() && e2(i());
+- 3205 allow update: if ap() && e3(z(), i());
++ 3206 allow create: if ap() && e3(i());
++ 3206 allow update: if ap() && e4(z(), i());
+- 3211 && F(i().employeeUsername) && (al().get('empId', '') == i().employeeId || aI(get(E('employees', i().employeeId)).data))
+- 3212 && ad(i().day) && i().reason in j('Machine fault,Forgot to punch,On duty outside') && i().fix in j('IN,OUT,Whole day')
++ 3213 && F(i().employeeUsername) && (al().get('empId', '') == i().employeeId || aF(get(E('employees', i().employeeId)).data))
++ 3213 && ae(i().day) && i().reason in j('Machine fault,Forgot to punch,On duty outside') && i().fix in j('IN,OUT,Whole day')

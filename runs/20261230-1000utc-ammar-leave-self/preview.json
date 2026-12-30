@@ -1,0 +1,30 @@
+{
+  "tool": "rules-publish",
+  "requestDigest": "b8f32362fd0760fd4ad1c307a6c2322ce42a5882d133b0ccb4152e0a32eba782",
+  "requestId": "20261230-1000utc-ammar-leave-self",
+  "kind": "patch",
+  "liveMd5": "1129fa236be95724cd27d66ae613403a",
+  "liveSource": "log-branch",
+  "liveNote": "NOT fetched now: the copy on branch rules-live-log, last seen live at 2026-12-30T04:44:37.432Z",
+  "resultMd5": "cad25057338452588cfb6ba0402ce547",
+  "resultBytes": 127611,
+  "nodes": {
+    "live": 17601,
+    "result": 17629
+  },
+  "compiledBytes": {
+    "live": 236093,
+    "result": 236440
+  },
+  "diff": {
+    "added": 456,
+    "removed": 452
+  },
+  "blocks": {
+    "added": [],
+    "waived": []
+  },
+  "pin": null,
+  "computedAt": "2026-12-30T10:56:02.843Z",
+  "expiresAt": "2026-12-31T10:00:00Z"
+}

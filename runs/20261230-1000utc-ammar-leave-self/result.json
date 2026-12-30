@@ -1,0 +1,138 @@
+{
+  "tool": "rules-publish",
+  "version": 2,
+  "mode": "publish",
+  "phase": "release",
+  "project": "groovy-gatepass",
+  "database": "(default)",
+  "status": "published",
+  "stop": null,
+  "exit": 0,
+  "startedAt": "2026-12-30T11:04:46.997Z",
+  "request": {
+    "id": "20261230-1000utc-ammar-leave-self",
+    "source": "rules-publish-requests/20261230-1000utc-ammar-leave-self.json @ 33628af91e8d06d5c2ac3825db6578d3a0123760"
+  },
+  "who": "Ammar's Claude",
+  "what": "Workers can send their own leave request, pending only; HR decides as before",
+  "warnings": [
+    "[W] 2114:27 Ternary operator result if condition is true has a different type than if condition is false."
+  ],
+  "steps": [
+    "authenticated as rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+    "live: md5 1129fa236be95724cd27d66ae613403a, 127,440 B, projects/groovy-gatepass/rulesets/aca2aa54-0efd-4adf-a1d5-7bcc31cd980b, released 2026-12-30T04:44:37.043124Z, published by Ammar's Claude",
+    "rollback copy saved: ROLLBACK-live-20261230-1104utc-1129fa23.rules",
+    "live is the shortened text of the readable copy READABLE-1129fa236be95724cd27d66ae613403a.rules: the patch is applied to the readable text and the result shortened again",
+    "edits applied: #1 at line 1030",
+    "transform shortnames: 144,271 B -> 127,611 B, 330 function names (live is shortened: kept so)",
+    "result: md5 cad25057338452588cfb6ba0402ce547, 127,611 B",
+    "match blocks: live 175, result 175, added 0, missing 0, waived 0",
+    "compiled size (calculated): live 236,093 B, result 236,440 B compiled against the 256,000 B cap",
+    "AST nodes: live 17,601, result 17,629, ceiling 19,300",
+    "live is the text of the preview; result equals the previewed md5 cad25057338452588cfb6ba0402ce547",
+    "compile test: no errors",
+    "ruleset created: projects/groovy-gatepass/rulesets/1cd80c13-8482-4cbd-9ca0-d37dbcc7de92",
+    "release updated -> projects/groovy-gatepass/rulesets/1cd80c13-8482-4cbd-9ca0-d37dbcc7de92",
+    "verified: live md5 cad25057338452588cfb6ba0402ce547 equals the deployed md5",
+    "no foreign ruleset was created since the base text was released"
+  ],
+  "kind": "patch",
+  "pin": null,
+  "expectedLiveMd5": null,
+  "expiresAt": "2026-12-31T10:00:00Z",
+  "lock": {
+    "session": "ammar",
+    "locks": [
+      {
+        "who": "Afnan's Claude",
+        "owner": "afnan",
+        "since": "2026-12-22T09:07:00.000Z",
+        "ageMin": 11638,
+        "fresh": false,
+        "mine": false
+      }
+    ],
+    "blocking": []
+  },
+  "serviceAccount": "rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+  "live": {
+    "md5": "1129fa236be95724cd27d66ae613403a",
+    "bytes": 127440,
+    "rulesetName": "projects/groovy-gatepass/rulesets/aca2aa54-0efd-4adf-a1d5-7bcc31cd980b",
+    "updateTime": "2026-12-30T04:44:37.043124Z",
+    "file": "ROLLBACK-live-20261230-1104utc-1129fa23.rules",
+    "source": "api",
+    "note": "Google, fetched by this run",
+    "publishedBy": "Ammar's Claude",
+    "nodes": 17601,
+    "compiledBytes": 236093
+  },
+  "maxNodes": 19300,
+  "readableMd5": "aa0675b3de9f6c49557d0b0af0af0fde",
+  "patch": {
+    "edits": [
+      {
+        "index": 1,
+        "label": "worker sends own leave request - pending only",
+        "line": 1030,
+        "removedBytes": 57,
+        "addedBytes": 275
+      }
+    ],
+    "transforms": [
+      {
+        "name": "shortnames",
+        "bytesBefore": 144271,
+        "bytesAfter": 127611,
+        "functions": 330,
+        "sticky": true
+      }
+    ],
+    "equivalence": null
+  },
+  "candidate": {
+    "md5": "cad25057338452588cfb6ba0402ce547",
+    "bytes": 127611,
+    "source": "patch applied to live 1129fa236be95724cd27d66ae613403a",
+    "compiledBytes": 236440,
+    "nodes": 17629
+  },
+  "blocks": {
+    "liveCount": 175,
+    "candCount": 175,
+    "missing": [],
+    "waived": [],
+    "added": [],
+    "balanced": true,
+    "liveDepth": 0,
+    "candDepth": 0
+  },
+  "maxCompiled": 256000,
+  "diff": {
+    "added": 456,
+    "removed": 452
+  },
+  "preview": {
+    "resultMd5": "cad25057338452588cfb6ba0402ce547",
+    "liveMd5": "1129fa236be95724cd27d66ae613403a",
+    "computedAt": "2026-12-30T10:56:02.843Z",
+    "liveMoved": false,
+    "sameResult": true
+  },
+  "attempts": 1,
+  "compile": {
+    "issues": 1,
+    "errors": []
+  },
+  "createdRuleset": "projects/groovy-gatepass/rulesets/1cd80c13-8482-4cbd-9ca0-d37dbcc7de92",
+  "released": {
+    "md5": "cad25057338452588cfb6ba0402ce547",
+    "bytes": 127611,
+    "rulesetName": "projects/groovy-gatepass/rulesets/1cd80c13-8482-4cbd-9ca0-d37dbcc7de92",
+    "updateTime": "2026-12-30T11:04:57.056345Z"
+  },
+  "foreignRulesets": [],
+  "ledgerRow": "| 2026-12-30 11:04:57 | Ammar's Claude | cad25057338452588cfb6ba0402ce547 | 127,611 | Workers can send their own leave request, pending only; HR decides as before (patch on live 1129fa23) | ROLLBACK-live-20261230-1104utc-1129fa23.rules |",
+  "message": "Published cad25057338452588cfb6ba0402ce547 (127,611 B) at 2026-12-30T11:04:57.056345Z. Rollback file: ROLLBACK-live-20261230-1104utc-1129fa23.rules.",
+  "endedAt": "2026-12-30T11:04:57.849Z"
+}
