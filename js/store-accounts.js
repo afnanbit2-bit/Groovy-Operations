@@ -1439,7 +1439,7 @@ window.acctVendorToggleActive=async function(id){
 
 /* ── CONSUMABLES (daily meter logs) ── */
 window.acctOpenConsumable=function(vendorId,month){if(_acctOutRefuse(vendorId))return;_acctConsVendor=vendorId||_acctConsVendor;_acctConsMonth=month||_acctConsMonth||_acctThisMonth();window.showPage('acct-consumables');};
-function _acctConsumablesPage(){
+function _acctConsumablesOldHtml(){
   const vendors=acctVendors.filter(v=>v.kind==='consumable'&&v.active!==false);
   if(!vendors.length)return `<div class="card"><div class="empty" style="padding:32px">No daily-consumable vendors yet.<br><span style="font-size:13px">Create a vendor and answer <b>“Daily consumable”</b> to the “what do they supply” question — the wizard then asks whether it is counted (bottles) or weighed (gas, kg) and at what rate.</span>${_acctCanEntry()?`<div style="margin-top:12px"><button class="btn-primary" style="width:auto;margin:0;padding:9px 14px" onclick="window.acctVendorWizard(null,'consumable')">+ New consumable vendor</button></div>`:''}</div></div>`;
   if(!_acctConsVendor||!vendors.some(v=>v._id===_acctConsVendor))_acctConsVendor=vendors[0]._id;
@@ -1464,6 +1464,7 @@ function _acctConsumablesPage(){
   return h;
 }
 function _acctConsAfterRender(){
+  if(document.getElementById('acct-kit-host'))return _acctKitConsStart();
   const v=_acctVendor(_acctConsVendor);if(!v)return;
   const month=_acctConsMonth;
   _acctMeterLogs(v._id,month).then(logs=>{
@@ -1539,26 +1540,28 @@ window.acctConsSave=async function(vendorId,date){
     if(grid){const tf=grid.querySelector('tfoot');if(tf){const tmp=document.createElement('div');tmp.innerHTML=_acctConsGrid(v,_acctMonthOf(date),logs);const nf=tmp.querySelector('tfoot');if(nf)tf.innerHTML=nf.innerHTML;const row=grid.querySelector(`.acct-cons-in[data-date="${date}"]`);const nrow=tmp.querySelector(`.acct-cons-in[data-date="${date}"]`);if(row&&nrow){const tr=row.closest('tr'),ntr=nrow.closest('tr');if(tr&&ntr){const cells=tr.querySelectorAll('td'),ncells=ntr.querySelectorAll('td');cells.forEach((c,ix)=>{if(!c.querySelector('input')&&ncells[ix])c.innerHTML=ncells[ix].innerHTML;});}}}}
   }catch(e){showToast('Could not save the day: '+e.message,true);}
 };
-window.acctConsGenerate=async function(vendorId,month){
+// ui (the new look only): {no(text) shows a refusal beside the form, ask(info) opens the kit's window and resolves true or false}. Without it: today's toasts and confirm.
+window.acctConsGenerate=async function(vendorId,month,ui){
   const v=_acctVendor(vendorId);if(!v)return;
+  const no=t=>ui?ui.no(t):showToast(t,true);
   const m=v.meter||{};
   const logs=await _acctMeterLogs(vendorId,month,true);
   const tot=logs.reduce((s,l)=>s+_acctConsNet(m,l),0);
   const amt=logs.reduce((s,l)=>s+Math.round(_acctConsNet(m,l)*(l.rate!=null?l.rate:(m.rate||0))),0);
   const key=vendorId+'_'+month;
-  if(acctEntries.some(e=>e.meterKey===key&&e.status!=='void')){showToast('A bill for this month already exists.',true);return;}
-  if(!amt){showToast('Nothing to bill — the log is empty.',true);return;}
-  if(!confirm(`Generate ${_acctMonthLabel(month)} bill for ${v.name}?\n\n${tot} ${m.unit}${m.type==='weighed'?'':'s'} × ${_acctRatePKR(m.rate)} = ${_acctPKR(amt)}\n\nIt goes on their account as a credit purchase; pay it from the vendor page.`))return;
+  if(acctEntries.some(e=>e.meterKey===key&&e.status!=='void')){no('A bill for this month already exists.');return;}
+  if(!amt){no('Nothing to bill — the log is empty.');return;}
+  if(!(ui?await ui.ask({kind:'bill',month:_acctMonthLabel(month),vendor:v.name,amount:amt,sum:`${tot} ${m.unit}${m.type==='weighed'?'':'s'} × ${_acctRatePKR(m.rate)}`}):confirm(`Generate ${_acctMonthLabel(month)} bill for ${v.name}?\n\n${tot} ${m.unit}${m.type==='weighed'?'':'s'} × ${_acctRatePKR(m.rate)} = ${_acctPKR(amt)}\n\nIt goes on their account as a credit purchase; pay it from the vendor page.`)))return;
   const days=logs.filter(l=>l.qty!=null).length;
   const entry=Object.assign(_acctBase('purchase'),{vendorId,vendorName:v.name,source:'credit',account:null,amount:amt,date:month+'-'+_acctPad(Math.min(_acctDaysInMonth(month),parseInt(_acctToday().slice(8))||28)),month:month>_acctThisMonth()?month:(month===_acctThisMonth()?month:month),lines:[{itemCode:'',desc:`${v.name} · ${_acctMonthLabel(month)} · ${days} day${days===1?'':'s'} logged`,qty:tot,unit:m.unit,rate:m.rate||0,total:amt}],category:'Utilities',ref:'',note:'Generated from the daily log',meterKey:key,vendorBillAmount:null});
   entry.date=month===_acctThisMonth()?_acctToday():month+'-'+_acctPad(_acctDaysInMonth(month));entry.month=_acctMonthOf(entry.date);
-  if(_acctMonthClosed(entry.month)){showToast('That month is closed — the bill would land in a closed month.',true);return;}
+  if(_acctMonthClosed(entry.month)){no('That month is closed — the bill would land in a closed month.');return;}
   const row=await _acctWrite(entry);
   if(row){showToast('Bill generated ✓ — now enter the vendor\'s own bill amount to compare');_acctRerender();}
 };
-window.acctConsCompare=async function(entryId){
+window.acctConsCompare=async function(entryId,typed){
   const e=_acctById(entryId);if(!e)return;
-  const v=prompt(`Amount on ${_acctVendorName(e)}'s own bill (₨)? Ours is ${_acctPKR(e.amount)}.`,e.vendorBillAmount!=null?String(e.vendorBillAmount):'');
+  const v=typed!==undefined?typed:prompt(`Amount on ${_acctVendorName(e)}'s own bill (₨)? Ours is ${_acctPKR(e.amount)}.`,e.vendorBillAmount!=null?String(e.vendorBillAmount):'');
   if(v==null)return;
   const n=parseInt(String(v).replace(/[^0-9]/g,''));if(isNaN(n)){showToast('Enter a number.',true);return;}
   const ok=await _acctPatch(entryId,{vendorBillAmount:n});
@@ -1605,7 +1608,7 @@ window.acctConsPdf=async function(vendorId,month){
 };
 
 /* ── REVIEW & CLOSE (owners) ── */
-function _acctReviewPage(){
+function _acctReviewOldHtml(){
   if(!_acctCanAdmin())return '<div class="card"><div class="empty">Owners only.</div></div>';
   const s=_acctSettings();
   const queue=acctEntries.filter(e=>e.needsReview&&!e.reviewedAt&&e.status!=='void');
@@ -1660,13 +1663,15 @@ function _acctReviewPage(){
     </div>
     <button class="btn-outline" style="margin-top:10px" onclick="window.acctSaveSettings()">Save settings</button>
   </div>`;
-  h+=`<div class="card">
+  return h+_acctLegacyCard();
+}
+function _acctLegacyCard(){
+  return `<div class="card">
     <div class="card-title">Legacy cash ledger</div>
     <div style="font-size:13px;color:var(--muted);line-height:1.5">Entries from the old Cash Ledger (<code>store_cash_ledger</code>) are not shown here. Import them once as ledger entries — safe to run again, rows already imported are skipped. SadaPay / EasyPaisa rows are mapped to Cash with a note.</div>
     <button class="btn-outline" style="margin-top:10px" onclick="window.acctImportLegacy()">Import legacy entries</button>
     <div id="acct-import-log" style="font-size:13px;margin-top:8px"></div>
   </div>`;
-  return h;
 }
 // What each bank's statement says at month end, from the close form. A blank
 // field means "matches the book" — no adjustment. Pure over its inputs.
@@ -1710,30 +1715,31 @@ function _acctWhBlockText(last){
   const t=_acctWhTotals(open);
   return `${open.length} warehouse payment${open.length===1?' is':'s are'} not yet confirmed (${_acctPKR(t.all)}) — confirm ${open.length===1?'it':'them'} in From the warehouse first, or the drawer count and the later confirmation would both add ${open.length===1?'it':'them'}.`;
 }
-window.acctCloseMonth=async function(month){
+window.acctCloseMonth=async function(month,ui){   // ui: see acctConsGenerate
   if(!_acctCanAdmin())return;
-  if(!_acctSeesOutside()){showToast('Afnan or Ammar closes the month: this login does not see every bill.',true);return;}
+  const no=t=>ui?ui.no(t):showToast(t,true);
+  if(!_acctSeesOutside()){no('Afnan or Ammar closes the month: this login does not see every bill.');return;}
   const counted=parseInt(document.getElementById('acct-close-counted')?.value);
   const note=(document.getElementById('acct-close-note')?.value||'').trim();
-  if(isNaN(counted)||counted<0){showToast('Enter the counted cash.',true);return;}
-  if(_acctMonthClosed(month)){showToast('Already closed.',true);return;}
-  if(acctEntries.some(e=>e.status==='pending'&&e.month<=month)){showToast('Confirm or void the pending cash-in entries first.',true);return;}
+  if(isNaN(counted)||counted<0){no('Enter the counted cash.');return;}
+  if(_acctMonthClosed(month)){no('Already closed.');return;}
+  if(acctEntries.some(e=>e.status==='pending'&&e.month<=month)){no('Confirm or void the pending cash-in entries first.');return;}
   // The books as they are NOW: this page can be hours old, and an entry it does not hold would be left out of the closing balance for good.
   await loadAccountsData(true);
-  if(_acctLoadErr){showToast('Store Accounts could not be read, so the month was not closed. Check the connection and try again.',true);return;}
-  if(_acctMonthClosed(month)){showToast('Already closed.',true);_acctRerender();return;}
-  if(acctEntries.some(e=>e.status==='pending'&&e.month<=month)){showToast('Confirm or void the pending cash-in entries first.',true);_acctRerender();return;}
+  if(_acctLoadErr){no('Store Accounts could not be read, so the month was not closed. Check the connection and try again.');return;}
+  if(_acctMonthClosed(month)){no('Already closed.');_acctRerender();return;}
+  if(acctEntries.some(e=>e.status==='pending'&&e.month<=month)){no('Confirm or void the pending cash-in entries first.');_acctRerender();return;}
   const last=month+'-'+_acctDaysInMonth(month);
   const whBlock=await _acctWhCloseBlock(last);
-  if(whBlock){showToast(whBlock,true);return;}
+  if(whBlock){no(whBlock);return;}
   const b=_acctBalances(last);
   const variance=counted-b.cash;
   const banks=_acctCloseBankCounts(b,k=>document.getElementById('acct-close-bank-'+k)?.value);
   const badBank=ACCT_BANKS.find(a=>isNaN(banks[a.key].variance));
-  if(badBank){showToast(`Enter ${badBank.short}'s statement balance as a number, or leave it blank.`,true);return;}
+  if(badBank){no(`Enter ${badBank.short}'s statement balance as a number, or leave it blank.`);return;}
   const bankVar=ACCT_BANKS.filter(a=>banks[a.key].variance!==0);
-  if((variance!==0||bankVar.length)&&!note){showToast('A variance needs a note.',true);return;}
-  if(!confirm(`Close ${_acctMonthLabel(month)}?\n\nCash book ${_acctPKR(b.cash)} · counted ${_acctPKR(counted)}${variance?' · variance '+_acctSigned(variance):''}\n${ACCT_BANKS.map(a=>`${a.short} ${_acctPKR(b[a.key])}${banks[a.key].variance?' · statement '+_acctPKR(banks[a.key].counted)+' · variance '+_acctSigned(banks[a.key].variance):''}`).join('\n')}\nPayables ${_acctPKR(Object.values(b.payables).reduce((s,v)=>s+Math.max(0,v),0))}\n\nNo entry can be added to or voided in this month afterwards.`))return;
+  if((variance!==0||bankVar.length)&&!note){no('A variance needs a note.');return;}
+  if(!(ui?await ui.ask({kind:'close',month:_acctMonthLabel(month),book:b.cash,counted,variance,banks:ACCT_BANKS.map(a=>({name:a.short,book:b[a.key],counted:banks[a.key].counted,variance:banks[a.key].variance})),payables:Object.values(b.payables).reduce((s,v)=>s+Math.max(0,v),0)}):confirm(`Close ${_acctMonthLabel(month)}?\n\nCash book ${_acctPKR(b.cash)} · counted ${_acctPKR(counted)}${variance?' · variance '+_acctSigned(variance):''}\n${ACCT_BANKS.map(a=>`${a.short} ${_acctPKR(b[a.key])}${banks[a.key].variance?' · statement '+_acctPKR(banks[a.key].counted)+' · variance '+_acctSigned(banks[a.key].variance):''}`).join('\n')}\nPayables ${_acctPKR(Object.values(b.payables).reduce((s,v)=>s+Math.max(0,v),0))}\n\nNo entry can be added to or voided in this month afterwards.`)))return;
   _acctBusy=true;
   try{
     if(variance!==0){
@@ -1757,7 +1763,7 @@ window.acctCloseMonth=async function(month){
     acctEntries=acctEntries.filter(e=>e.month>month);
     _acctLog('Accounts month closed',month+(variance?' · variance '+_acctSigned(variance):''));
     showToast(_acctMonthLabel(month)+' closed ✓');
-  }catch(e){showToast('Close failed: '+e.message,true);}
+  }catch(e){no('Close failed: '+e.message);}
   _acctBusy=false;_acctRerender();
 };
 window.acctSaveSettings=async function(){
@@ -1797,6 +1803,141 @@ window.acctReview=async function(id){
   catch(err){showToast('Not cleared: '+(err.message||err),true);return;}
   Object.assign(e,patch);showToast('Cleared ✓');_acctRerender();
 };
+
+/* ── New look: Consumables and Review & close (flags StoreConsumables, StoreReview; off = the pages above, byte for byte) ──
+   View only. The figures come from the functions the old pages use (_acctConsPdfData, _acctBalances, _acctCloseBankCounts, _acctCloseBlockers) and every
+   button calls the old window.acct* function. Those read their form by element, so what is typed in the kit is put in hidden inputs first.
+   What must outlive a redraw of the page (the typed close form, a refusal, an open window) lives here, not in React. */
+let _acctKitForm={page:'',draft:{},say:'',ask:null,busy:false,logs:null,err:'',notSaved:{}};
+function _acctKitFormPage(name,bridge,after){
+  const h=document.getElementById('acct-kit-host');
+  if(_acctKitForm.page!==name||!h||!h.getAttribute||h.getAttribute('data-kit')!==name){   // arrived from another page, not redrawn in place
+    if(_acctKitForm.ask)_acctKitForm.ask.done(false);
+    _acctKitForm={page:name,draft:{},say:'',ask:null,busy:false,logs:null,err:'',notSaved:{}};
+  }
+  return `<div id="acct-kit-host" data-kit="${name}"></div><div id="acct-kit-bridge" hidden>${bridge||''}</div>${after||''}`;
+}
+function _acctKitFormOld(oldFn){   // the old page in place of the kit: the hidden inputs go first, they carry the same ids
+  const h=document.getElementById('acct-kit-host'),br=document.getElementById('acct-kit-bridge');
+  if(br)br.innerHTML='';
+  if(h&&h.isConnected!==false){h.id='acct-old-host';h.innerHTML=oldFn();}
+}
+function _acctKitFormMount(){
+  const name=_acctKitForm.page,cons=name==='StoreConsumables',host=document.getElementById('acct-kit-host');
+  if(!host||host.getAttribute('data-kit')!==name)return;
+  const old=()=>{_acctKitFormOld(cons?_acctConsumablesOldHtml:_acctReviewOldCards);if(cons)_acctConsAfterRender();};
+  kitMount(host,name,{vm:cons?_acctKitConsModel():_acctKitReviewModel(),actions:cons?_acctKitConsActions():_acctKitReviewActions()},old,name);
+}
+// Runs an old function with a refusal shown on the page and its confirm as a kit window. sig() is read when the window opens and when it is answered:
+// the page can be left while a window is open (a browser confirm could not), and an answer about figures that have moved is not a yes.
+async function _acctKitRun(sig,fn){
+  if(_acctKitForm.busy)return;
+  const st=_acctKitForm;st.busy=true;st.say='';_acctKitFormMount();
+  const ui={
+    no:t=>{st.say=t;},
+    ask:info=>{const was=sig();return new Promise(res=>{st.ask={info,done:yes=>{st.ask=null;const moved=yes&&sig()!==was;if(moved)st.say='The figures changed while the window was open, so nothing was saved. Look again.';res(yes&&!moved);}};_acctKitFormMount();});},
+  };
+  try{await fn(ui);}catch(e){st.say='Not saved: '+(e.message||e);}
+  st.busy=false;if(_acctKitForm===st)_acctKitFormMount();
+}
+function _acctKitAnswer(yes){const a=_acctKitForm.ask;if(a){a.done(!!yes);_acctKitFormMount();}}
+
+function _acctConsumablesPage(){
+  if(!_acctKitOn('StoreConsumables')||!acctVendors.some(v=>v.kind==='consumable'&&v.active!==false))return _acctConsumablesOldHtml();
+  _acctConsumablesOldHtml();   // settles which vendor and month are open, as today
+  return _acctKitFormPage('StoreConsumables');
+}
+function _acctKitConsStart(){
+  const st=_acctKitForm,vendor=_acctConsVendor,month=_acctConsMonth,at=vendor+'|'+month;
+  if(st.at!==at){if(st.ask)st.ask.done(false);st.at=at;st.logs=null;st.say='';st.notSaved={};}
+  st.err='';_acctKitFormMount();
+  return _acctMeterLogs(vendor,month).then(logs=>{if(_acctKitForm===st&&st.at===at){st.logs=logs;_acctKitFormMount();}})
+    .catch(e=>{if(_acctKitForm===st&&st.at===at){st.err=String(e.message||e);_acctKitFormMount();}});
+}
+function _acctKitConsModel(){
+  const st=_acctKitForm,v=_acctVendor(_acctConsVendor),month=_acctConsMonth,m=v.meter||{type:'count',unit:'unit',rate:0},weighed=m.type==='weighed';
+  const logs=st.logs||[],d=_acctConsPdfData(v,month,logs),by={};for(const l of logs)by[l.date]=l;
+  const bill=acctEntries.find(e=>e.meterKey===v._id+'_'+month&&e.status!=='void'),closed=_acctMonthClosed(month),can=_acctCanEntry()&&!closed;
+  return{
+    vendors:acctVendors.filter(x=>x.kind==='consumable'&&x.active!==false).map(x=>({id:x._id,name:x.name||''})),vendorId:v._id,name:v.name||'',
+    weighed,unit:m.unit||'unit',units:(m.unit||'unit')+(weighed?'':'s'),rate:_acctRatePKR(m.rate),month,monthLabel:_acctMonthLabel(month),
+    prev:_acctMonthAdd(month,-1),next:month>=_acctThisMonth()?'':_acctMonthAdd(month,1),closed,can,loading:!st.logs&&!st.err,err:st.err,busy:st.busy,
+    rows:d.rows.map(r=>{const l=by[r.date]||{};const s=x=>x==null?'':String(x);return{date:r.date,day:r.day,wd:r.weekday,today:r.date===_acctToday(),qty:s(l.qty),residual:s(l.residual),note:l.note||'',
+      net:l.qty!=null?r.net:null,amount:l.qty!=null?r.amount:null,by:l.byName||'',bad:!!st.notSaved[r.date]};}),
+    total:d.totalQty,amount:d.totalAmount,logged:logs.length>0,
+    bill:bill?{id:bill._id,amount:bill.amount,date:_acctDateLabel(bill.date),vendor:bill.vendorBillAmount!=null?bill.vendorBillAmount:null,diff:d.bill?d.bill.variance:0}:null,canCompare:_acctCanEntry(),
+    say:st.say,ask:st.ask?st.ask.info:null,
+  };
+}
+function _acctKitConsActions(){
+  const v=_acctConsVendor,month=_acctConsMonth,st=_acctKitForm;
+  return{
+    open:(vendor,mo)=>window.acctOpenConsumable(vendor||null,mo||undefined),retry:()=>_acctKitConsStart(),
+    save:async(date,x)=>{
+      const br=document.getElementById('acct-kit-bridge');if(!br)return false;
+      br.innerHTML=['qty','residual','note'].map(f=>`<input class="acct-cons-in" data-date="${date}" data-f="${f}" value="${_acctEsc(x[f])}">`).join('');
+      const p=window.acctConsSave(v,date);br.innerHTML='';await p;   // the old function reads the inputs before it first waits
+      const l=(_acctMeterCache[v+'|'+_acctMonthOf(date)]||[]).find(q=>q._id===v+'_'+date)||{};
+      const same=(a,b)=>(a===''||a==null?null:Number(a))===(b==null?null:b),weighed=((_acctVendor(v)||{}).meter||{}).type==='weighed';
+      const ok=same(x.qty,l.qty)&&(!weighed||same(x.residual,l.residual))&&(x.note||'')===(l.note||'');
+      if(ok)delete st.notSaved[date];else st.notSaved[date]=true;
+      if(_acctKitForm===st&&st.at===v+'|'+month){st.logs=_acctMeterCache[v+'|'+month]||st.logs;_acctKitFormMount();}
+      return ok;
+    },
+    generate:()=>_acctKitRun(()=>JSON.stringify([_acctMonthClosed(month),acctEntries.some(e=>e.meterKey===v+'_'+month&&e.status!=='void'),(_acctMeterCache[v+'|'+month]||[]).map(l=>[l._id,l.qty,l.residual])]),ui=>window.acctConsGenerate(v,month,ui)),
+    answer:_acctKitAnswer,openBill:id=>window.acctOpenEntry(id),pdf:()=>window.acctConsPdf(v,month),
+    compare:async(id,text)=>{const n=parseInt(String(text).replace(/[^0-9]/g,''));if(isNaN(n))return 'Enter a number.';
+      await window.acctConsCompare(id,String(text));const e=_acctById(id);return e&&e.vendorBillAmount===n?'':'It was not saved. Try again.';},
+  };
+}
+
+function _acctReviewOldCards(){const h=_acctReviewOldHtml(),l=_acctLegacyCard();return h.endsWith(l)?h.slice(0,-l.length):h;}   // the legacy card is already under the host
+function _acctReviewPage(){
+  if(!_acctKitOn('StoreReview')||!_acctCanAdmin())return _acctReviewOldHtml();
+  setTimeout(_acctKitFormMount,0);
+  const page=_acctKitFormPage('StoreReview','','<div style="height:16px"></div>'+_acctLegacyCard()),d=_acctKitForm.draft;
+  const ids=['acct-close-counted','acct-close-note'].concat(ACCT_BANKS.map(a=>'acct-close-bank-'+a.key));
+  return page.replace('<div id="acct-kit-bridge" hidden></div>',()=>`<div id="acct-kit-bridge" hidden>${ids.map(id=>`<input id="${id}" value="${_acctEsc(d[id]||'')}">`).join('')}<div id="acct-kit-set"></div></div>`);
+}
+function _acctKitCloseState(){   // what the typed form means now: the difference chips and the list of what is left, by the old page's own functions
+  const month=_acctMonthAdd(_acctThisMonth(),-1),val=id=>{const e=document.getElementById(id);return e?e.value:'';};
+  const b=_acctBalances(month+'-31'),last=_acctDateLabel(month+'-'+_acctPad(_acctDaysInMonth(month))),c=parseInt(val('acct-close-counted')),diffs=[];
+  const line=(name,d)=>({ok:false,label:`${name} ${d>0?'surplus':'short'} ${_acctPKR(Math.abs(d))}`,text:`An adjustment entry of ${_acctSigned(d)} will be posted on ${last}, with your note as the reason.`});
+  if(!isNaN(c))diffs.push(c===b.cash?{ok:true,label:'Counted cash matches the book',text:''}:line('Cash',c-b.cash));
+  const bk=_acctCloseBankCounts(b,k=>val('acct-close-bank-'+k));
+  for(const a of ACCT_BANKS){const r=bk[a.key];if(r.entered&&!isNaN(r.variance)&&r.variance!==0)diffs.push(line(a.short,r.variance));}
+  return{diffs,left:typeof _acctCloseBlockers==='function'&&typeof _acctViewCloseRead==='function'?_acctCloseBlockers(month,_acctViewCloseRead(month)):[]};
+}
+function _acctKitReviewModel(){
+  const s=_acctSettings(),st=_acctKitForm,month=_acctMonthAdd(_acctThisMonth(),-1),cl=_acctLastClose(),b=_acctBalances(month+'-31'),wh=_acctWh();
+  const whn=wh&&wh.ready&&!wh.err&&(wh.pending.length||wh.orphans.length||wh.changed.length);
+  return{
+    queue:acctEntries.filter(e=>e.needsReview&&!e.reviewedAt&&e.status!=='void').map(e=>{const f=e.reviewFlags||[],ed=f.includes('edited')&&e.edits&&e.edits.length?e.edits[e.edits.length-1]:null;
+      return{id:e._id,date:_acctDateLabel(e.date),part:_acctParticulars(e),who:_acctVendorName(e)||e.person||'',amount:e.amount,flags:f,why:ed?`${ed.byName||''}: “${ed.reason||''}”`:'',by:e.byName||e.by||''};}),
+    limit:s.approvalLimit?_acctPKR(s.approvalLimit):'off',receipt:_acctPKR(s.receiptRequiredAbove),
+    pending:acctEntries.filter(e=>e.status==='pending').map(e=>({id:e._id,text:`${_acctDateLabel(e.date)} · ${_acctPKR(e.amount)} into ${_acctAccountLabel(e.account)} by ${e.byName||e.by||''}`})),
+    warehouse:whn?{pending:wh.pending.length,sum:_acctPKR(_acctWhTotals(wh.pending).all),orphans:wh.orphans.length,changed:wh.changed.length}:null,
+    close:{label:_acctMonthLabel(month),closed:_acctMonthClosed(month),lastDay:month+'-'+_acctDaysInMonth(month),cash:b.cash,banks:ACCT_BANKS.map(a=>({key:a.key,name:a.short,book:b[a.key]})),
+      last:cl?{label:_acctMonthLabel(cl.month),by:cl.closedByName||cl.closedBy||'',book:cl.cashBook,counted:cl.cashCounted,variance:cl.variance||0}:null,
+      months:acctCloses.slice().reverse().map(c=>c.month),draft:Object.assign({},st.draft),state:_acctKitCloseState(),say:st.say,busy:st.busy},
+    admin:_acctIsSuper()?{reopen:cl?_acctMonthLabel(cl.month):''}:null,
+    settings:{limit:String(s.approvalLimit||0),receipt:String(s.receiptRequiredAbove||0),warn:String(s.floatWarnDays),red:String(s.floatRedDays),cats:(s.categories||[]).join(', '),runners:(s.runners||[]).join(', '),days:_ACCT_WEEKDAYS.map((n,i)=>({n,on:_acctPayDays().includes(i)}))},
+    ask:st.ask?st.ask.info:null,
+  };
+}
+function _acctKitReviewActions(){
+  const month=_acctMonthAdd(_acctThisMonth(),-1),st=_acctKitForm;
+  return{
+    type:(id,v)=>{const e=document.getElementById(id);if(e)e.value=v;st.draft[id]=v;st.say='';return _acctKitCloseState();},
+    close:()=>_acctKitRun(()=>JSON.stringify([_acctBalances(month+'-31'),_acctMonthClosed(month),acctEntries.filter(e=>e.status==='pending'&&e.month<=month).length]),ui=>window.acctCloseMonth(month,ui)),
+    answer:_acctKitAnswer,openEntry:id=>window.acctOpenEntry(id),clear:id=>window.acctReview(id),warehouse:()=>window.acctWarehouse(),
+    reopen:()=>{const c=_acctLastClose();if(c)window.acctAdminReopen(c.month);},reset:()=>window.acctAdminResetPrompt(),
+    saveSettings:x=>{const br=document.getElementById('acct-kit-set');if(!br)return Promise.resolve();
+      br.innerHTML=[['limit',x.limit],['receipt',x.receipt],['warn',x.warn],['red',x.red],['cats',x.cats],['runners',x.runners]].map(([k,v])=>`<input id="acct-s-${k}" value="${_acctEsc(v)}">`).join('')
+        +x.days.map((d,i)=>`<input type="checkbox" id="acct-s-pd-${i}"${d.on?' checked':''}>`).join('');
+      const p=window.acctSaveSettings();br.innerHTML='';return p;},   // read before the old function first waits
+  };
+}
 
 /* ════════════════════ FROM THE WAREHOUSE (26 Sept 2026) ════════════════════ */
 // Umair's warehouse sales (js/warehouse-sales.js) that put money in hand —

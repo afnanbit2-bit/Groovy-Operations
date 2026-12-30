@@ -711,7 +711,7 @@ function _whsKitModel(){
   const me=_whsSession()||{};
   return{denied:!whsCanView(),isOwner:_whsIsOwner(),isSuper:_whsIsSuper(),canEntry:whsCanEntry(),today:whsToday(),sales:whSales,
     conf:{loaded:whsConfLoaded,err:_whsConfErr?{code:_whsConfErr.code||'',message:_whsConfErr.message||''}:null,confs:whsConfirmations},
-    loadErr:_whsLoadErr,truncated:_whsTruncated,cap:_WHS_LOAD_CAP,pageSize:_WHS_PAGE,
+    loadErr:_whsLoadErr,truncated:_whsTruncated,cap:_WHS_LOAD_CAP*_WHS_MAX_PAGES,pageSize:_WHS_PAGE,
     me:{uid:_whsUid(),name:String(me.name||''),u:String(me.u||'')},maxUploadMb:WHS_MAX_UPLOAD_MB};
 }
 // Every write below goes through the function today's button calls. Those read the old window's fields, so a hidden copy of the fields
