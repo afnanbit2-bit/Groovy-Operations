@@ -16,6 +16,7 @@ import { staffLabel } from '@/logic/staffLabel'
 import { useSession } from '@/auth/session'
 import { printPayslip } from '@/components/printPayslip'
 import { whyOff } from '@/data/offReasons'
+import { payNoCheckReason, payUnchecked } from '@/stores/payrollWriter'
 import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const props = defineProps<{ slipId: string; empId?: string; periodStart?: string }>()
@@ -130,7 +131,7 @@ const state = computed(() => (s.value ? slipState(s.value) : 'draft'))
 const err = ref('')
 const notes = ref<string[]>([])
 const paying = ref(false)
-const form = ref({ paidOn: ps.today, by: '' })
+const form = ref({ paidOn: ps.today, by: '', why: '' })
 const piece = computed(() => s.value?.payType === 'piece')
 const lines = computed<Array<Record<string, any>>>(() => (Array.isArray(s.value?.pieceLines) ? (s.value!.pieceLines as Array<Record<string, any>>) : []))
 const applied = computed(() => {
@@ -189,11 +190,25 @@ async function approve() {
   }
   return act(ps.approve(curId.value, Number(s.value?.rev) || 0))
 }
+// ---- the second check (Afnan or Ammar look at an approved slip before it can be paid) ----
+/** An approved slip with no valid check (not checked, or the net moved since): Mustafa may still pay it, but only with a typed reason, which is kept on the slip. */
+const unchecked = computed(() => state.value === 'approved' && payUnchecked(s.value))
+const whyOk = computed(() => !!payNoCheckReason(form.value.why))
+const paidNoCheck = computed(() => state.value === 'paid' && s.value?.paidWithoutCheck === true && isStaff.value && ps.canView)
+const checked = computed(() => state.value === 'approved' && !!s.value?.checkedBy)
+/** Why the Check slip button is off: only Afnan or Ammar, and never the person who approved the slip. */
+const checkWhy = computed(() => (!ps.canCheck || (s.value?.approvedBy && s.value.approvedBy === ps.me) ? 'Someone else must check this.' : ''))
+/** A draft whose last history entry says the check was cleared (the slip was changed or unapproved after a check). */
+const clearedCheck = computed(() => {
+  const h = s.value?.manualAdjustments
+  return state.value === 'draft' && Array.isArray(h) && h.length > 0 && h.some((x: Record<string, any>) => x && x.reason === 'check cleared')
+})
+const check = () => act(ps.check(curId.value, Number(s.value?.rev) || 0, Number(s.value?.netPayable)))
 const unapprove = () => act(ps.unapprove(curId.value, Number(s.value?.rev) || 0))
-const pay = () => act(ps.pay(curId.value, { paidOn: form.value.paidOn, handedOverBy: form.value.by }))
+const pay = () => act(ps.pay(curId.value, { paidOn: form.value.paidOn, handedOverBy: form.value.by, ...(unchecked.value ? { paidWithoutCheckReason: form.value.why } : {}) }))
 function startPay() {
   err.value = ''
-  form.value = { paidOn: ps.today, by: '' }
+  form.value = { paidOn: ps.today, by: '', why: '' }
   paying.value = true
 }
 </script>
@@ -203,14 +218,16 @@ function startPay() {
     <div class="sc-slip" data-testid="slip-detail">
       <div class="sc-sh">
         <span class="sc-kick">{{ s.employeeName }}</span>
-        <h2>{{ s.periodLabel }} <span class="pill" :class="chip.theme" data-testid="slip-state">{{ chip.label }}</span></h2>
+        <h2>{{ s.periodLabel }} <span class="pill" :class="chip.theme" data-testid="slip-state">{{ chip.label }}</span><template v-if="isStaff && ps.canView"><span v-if="checked" class="ck-tag" data-testid="check-tag">Checked by {{ s.checkedByName || s.checkedBy }}</span><span v-else-if="state === 'approved'" class="ck-tag wait" data-testid="check-tag">Waiting for check</span><span v-else-if="clearedCheck" class="ck-tag wait" data-testid="check-tag">Earlier check cleared</span></template><span v-if="paidNoCheck" class="ck-tag wait" data-testid="nocheck-tag">Paid without check</span></h2>
         <div class="sc-meta">
           <span><small>Pay day</small>{{ s.payDay ? whenText(s.payDay) : '-' }}</span>
           <span><small>Pay type</small>{{ piece ? 'Piece rate' : 'Fixed salary' }}</span>
           <span><small>Grade</small>{{ s.paygrade || '-' }}</span>
           <span><small>Department</small>{{ s.department || '-' }}</span>
           <span v-if="s.approvedByName"><small>Approved by</small>{{ staffLabel(s.approvedByName, isStaff) }}<template v-if="s.approvedAt">, {{ stamp(s.approvedAt) }}</template></span>
+          <span v-if="isStaff && ps.canView && checked"><small>Checked by</small>{{ staffLabel(s.checkedByName || s.checkedBy, isStaff) }}<template v-if="s.checkedAt">, {{ stamp(s.checkedAt) }}</template></span>
           <span v-if="state === 'paid' || state === 'paidout'"><small>Paid</small>{{ s.paidOn ? whenText(s.paidOn) : '-' }}<template v-if="s.paidBy">, by {{ staffLabel(s.paidBy, isStaff) }}</template></span>
+          <span v-if="paidNoCheck" data-testid="nocheck-meta"><small>Paid without check</small>{{ s.paidWithoutCheckReason }}<template v-if="s.paidWithoutCheckByName">, by {{ staffLabel(s.paidWithoutCheckByName, isStaff) }}</template><template v-if="s.paidWithoutCheckAt">, {{ stamp(s.paidWithoutCheckAt) }}</template></span>
           <span v-if="s.handedOverBy"><small>Handed over by</small>{{ staffLabel(s.handedOverBy, isStaff) }}</span>
         </div>
       </div>
@@ -261,6 +278,7 @@ function startPay() {
         <p v-if="loanDirty && !loanMsg" class="muted" style="margin: 0; font-size: 12.5px" data-testid="loan-unsaved">Not saved yet: Save draft, Recalculate or Approve keeps {{ loanStr.trim() === '' ? 'none entered' : fmtPKR(loanTaken) }}.</p>
         <div v-if="loanMsg" class="bn red" role="alert" data-testid="loan-error"><span>{{ loanMsg }}</span></div>
       </section>
+      <p v-if="isStaff && ps.canView && state === 'approved'" class="muted" style="margin: 0; font-size: 12.5px" role="status" data-testid="check-note"><span v-if="checked">Checked against net pay {{ pkr(Number(s.checkedNet)) }}. If any figure changes, the check is cleared.</span><span v-else>Waiting for a check. Afnan or Ammar should check these figures before this slip is paid.<template v-if="s.approvedByName"> Prepared by {{ staffLabel(s.approvedByName, isStaff) }}.</template></span></p>
       <div v-if="attWarn" class="bn amber" role="status" data-testid="att-warning"><span>{{ attWarn }}</span></div>
       <div v-if="notes.length" class="bn amber" role="status" data-testid="pay-notes"><span>{{ notes.join(' ') }}</span></div>
       <div v-if="err" class="bn red" role="alert" data-testid="slip-error"><span>{{ err }}</span></div>
@@ -268,20 +286,26 @@ function startPay() {
         <div v-if="loanVar && !(loanTaken > 0)" class="bn amber" style="grid-column: 1 / -1" role="status" data-testid="pay-loan-none"><span>No loan installment was entered: nothing will be taken from the loan.</span></div>
         <div class="kf"><label for="pf-on">Paid on</label><input id="pf-on" v-model="form.paidOn" class="inp kin" type="date" :max="ps.today" /></div>
         <div class="kf"><label for="pf-by">Handed over by</label><input id="pf-by" v-model="form.by" class="inp kin" type="text" maxlength="60" placeholder="Name" /></div>
-        <div class="krow" style="grid-column: 1 / -1"><button class="btn pri" type="button" data-act="paynow" :disabled="ps.busy || off" :title="offTip" @click="pay">Pay now</button><button class="btn" type="button" data-act="paycancel" @click="paying = false">Cancel</button></div>
+        <div v-if="unchecked" class="bn amber" style="grid-column: 1 / -1" role="status" data-testid="nocheck-note"><span>This slip has not been checked by Afnan or Ammar.</span></div>
+        <div v-if="unchecked" class="kf" style="grid-column: 1 / -1"><label for="pf-why">Reason for paying without a check</label><textarea id="pf-why" v-model="form.why" class="inp" maxlength="200" rows="2" placeholder="Why is it paid now?" data-testid="nocheck-reason"></textarea></div>
+        <div class="krow" style="grid-column: 1 / -1"><button class="btn pri" type="button" data-act="paynow" :disabled="ps.busy || off || (unchecked && !whyOk)" :title="offTip" @click="pay">Pay now</button><button class="btn" type="button" data-act="paycancel" @click="paying = false">Cancel</button></div>
       </div>
       <DraftBar v-if="ps.canView && (state === 'draft' || state === 'approved')" :slip-id="curId" :emp-id="String(s.employeeId)" :period-start="String(s.periodStart)" :input="slipInput" :blocked-why="capBlocked" @approve="approve" @saved="savedAs" @refresh="loadPreview" />
     </div>
     <template #footer>
-      <template v-if="ps.canView">
-        <template v-if="state === 'approved'">
-          <button class="btn" type="button" data-act="unapprove" :disabled="ps.busy || off" :title="offTip" @click="unapprove">Unapprove</button>
-          <button class="btn pri" type="button" data-act="markpaid" :disabled="ps.busy || off || paying" :title="offTip" @click="startPay">Mark paid</button>
+      <div class="pf-grp">
+        <template v-if="ps.canView">
+          <template v-if="state === 'approved'">
+            <button class="btn" type="button" data-act="unapprove" :disabled="ps.busy || off" :title="offTip" @click="unapprove">Unapprove</button>
+            <button class="btn pri" type="button" data-act="markpaid" :disabled="ps.busy || off || paying" :title="offTip" @click="startPay">Mark paid</button>
+          </template>
         </template>
-      </template>
-      <button class="btn out" type="button" :disabled="printing" title="Opens the print dialog; choose Save as PDF" data-testid="slip-pdf" @click="downloadPdf">Download PDF</button>
-      <span style="flex: 1"></span>
-      <button class="btn pri" type="button" data-close @click="emit('close')">Close</button>
+      </div>
+      <div class="pf-grp pf-end">
+        <button class="btn out" type="button" :disabled="printing" title="Opens the print dialog; choose Save as PDF" data-testid="slip-pdf" @click="downloadPdf">Download PDF</button>
+        <button v-if="ps.canView && state === 'approved' && !checked" class="btn out" type="button" data-act="check" :disabled="ps.busy || off || !!checkWhy" :title="checkWhy || offTip" @click="check">Check slip</button>
+        <button class="btn pri" type="button" data-close @click="emit('close')">Close</button>
+      </div>
     </template>
   </Dialog>
   <Dialog v-else title="Payslip" @close="emit('close')">
