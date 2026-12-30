@@ -37,14 +37,31 @@ module.exports=function(){
   run(`gvBtnDone(__btn)`);
   s.eq('restored',run(`__btn.innerHTML`),'Save');
 
-  s.section('busy overlay: never traps the user');
+  s.section('busy overlay: opt-in escape, never for a save');
   const shj=fs.readFileSync(path.join(ROOT,'js/shared.js'),'utf8');
   s.ok('overlay carries a dismiss button',/class="gv-esc" onclick="gvLoaderDismiss\(\)"/.test(shj));
-  s.ok('dismiss appears after a few seconds (4s timer adds .esc)',/_gvEscTimer=setTimeout\(\(\)=>\{[^}]*classList\.add\('esc'\)[^}]*\},4000\)/.test(shj));
+  s.ok('the 4s timer adds .esc only when every loader opted in',/_gvEscTimer=setTimeout\(\(\)=>\{if\(_gvEscOk\)[^}]*classList\.add\('esc'\)[^}]*\},4000\)/.test(shj));
   s.ok('hiding removes .esc and clears the timer',/clearTimeout\(_gvEscTimer\);document\.getElementById\('gv-overlay'\)\?\.classList\.remove\('on','esc'\)/.test(shj));
-  s.eq('dismiss force-hides (count to 0)',run(`_gvBufCount=3;gvLoaderDismiss();_gvBufCount`),0);
   s.ok('withLoader hides in a finally',/async function withLoader[\s\S]*?finally\{hideLoader\(\);\}/.test(shj));
   s.ok('css shows the button only with .esc',/#gv-overlay\.esc \.gv-esc\{display:block\}/.test(fs.readFileSync(path.join(ROOT,'css/main.css'),'utf8')));
+  s.ok('the automatic Saving… overlay passes no escape option',/showLoader\('Saving…'\)/.test(shj));
+  s.ok('the library loader opts in (read-only, a repeat tap is harmless)',/\},'Preparing the file…',\{escape:true\}\)/.test(shj));
+  // Behaviour: capture the timers showLoader sets and fire the 4s one by hand.
+  const esc=(call)=>run(`(function(){
+    const fired=[];const _st=setTimeout;
+    setTimeout=(f,ms)=>{fired.push([f,ms]);return fired.length;};
+    try{hideLoader(true);${call};fired.filter(x=>x[1]===4000).forEach(x=>x[0]());
+      return document.getElementById('gv-overlay').classList.contains('esc');}
+    finally{setTimeout=_st;hideLoader(true);}
+  })()`);
+  s.eq('default load (a save): no escape after 4s',esc(`showLoader('Saving…')`),false);
+  s.eq('opted-in load: escape after 4s',esc(`showLoader('Loading',{escape:true})`),true);
+  s.eq('an opted-in load stacked on a save: no escape',esc(`showLoader('Saving…');showLoader('Loading',{escape:true})`),false);
+  s.eq('a save stacked on an opted-in load: no escape',esc(`showLoader('Loading',{escape:true});showLoader('Saving…')`),false);
+  s.eq('dismiss force-hides (count to 0)',run(`_gvBufCount=3;gvLoaderDismiss();_gvBufCount`),0);
+  const closed=run(`(function(){let done=false;const p=withLoader(async()=>{await 0;done=true;return 7;},'x',{escape:true});gvLoaderDismiss();const hidden=!document.getElementById('gv-overlay').classList.contains('on');return {hidden,p,get done(){return done;}};})()`);
+  s.ok('dismiss hides the overlay at once',closed.hidden===true);
+  s.ok('closing never cancels the work: the load still runs to its result',closed.p instanceof Promise||typeof closed.p.then==='function');
 
   s.section('shipping');
   const sw=fs.readFileSync(path.join(ROOT,'sw.js'),'utf8');

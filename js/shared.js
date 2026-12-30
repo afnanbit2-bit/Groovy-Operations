@@ -641,7 +641,7 @@ _gvUpdStart();
 //  Auto-wired to every Firestore op in __bootApp so any slow action shows
 //  feedback with NO per-callsite changes; also exposed for explicit use.
 // ════════════════════════════════════════════════════════════════════════
-let _gvBufCount=0,_gvBufTimer=null,_gvEscTimer=null,_gvOpCount=0,_gvBarTimer=null;
+let _gvBufCount=0,_gvBufTimer=null,_gvEscTimer=null,_gvEscOk=false,_gvOpCount=0,_gvBarTimer=null;
 // The G wing loader as HTML: the bare animated WebP plus a visually hidden label (role=status) for screen readers.
 // px = rendered width (the WebP is 480x300, 8:5); inline=true sizes by HEIGHT instead, for beside-a-label use.
 function gvLoaderHtml(px,srLabel,inline){
@@ -661,22 +661,25 @@ function _gvEnsureNodes(){
     document.body.appendChild(o);
   }
 }
-// Blocking buffer overlay (ref-counted; 25s safety auto-clear). After 4s a "tap to close" button appears so a slow or failed
-// write can never trap the user; closing only hides the overlay, it does not cancel the write.
+// Blocking buffer overlay (ref-counted; 25s safety auto-clear). OPT-IN escape: showLoader(label,{escape:true}) / withLoader(fn,label,{escape:true})
+// shows a "tap to close" button after 4s. Only for loads where a repeat tap is harmless (libraries, reads, navigation). The default has NO
+// escape and so do the automatic "Saving…" overlays of every Firestore write: closing the overlay would free the Save button while the write
+// still runs, and a second tap could save money, stock or a number twice. The escape is offered only while every loader on screen opted in.
+// Closing only hides the overlay, it never cancels the work.
 function gvLoaderDismiss(){hideLoader(true);}
-function showLoader(label){
-  _gvEnsureNodes();_gvBufCount++;
+function showLoader(label,opts){
+  _gvEnsureNodes();_gvBufCount++;_gvEscOk=(_gvBufCount>1?_gvEscOk:true)&&!!(opts&&opts.escape);
   const l=document.getElementById('gv-buffer-lbl');if(l)l.textContent=label||'Working…';  // hidden label only: the logo is shown bare
   document.getElementById('gv-overlay')?.classList.add('on');
   clearTimeout(_gvBufTimer);_gvBufTimer=setTimeout(()=>{_gvBufCount=0;clearTimeout(_gvEscTimer);document.getElementById('gv-overlay')?.classList.remove('on','esc');},25000);
-  clearTimeout(_gvEscTimer);_gvEscTimer=setTimeout(()=>{document.getElementById('gv-overlay')?.classList.add('esc');},4000);
+  clearTimeout(_gvEscTimer);_gvEscTimer=setTimeout(()=>{if(_gvEscOk)document.getElementById('gv-overlay')?.classList.add('esc');},4000);
 }
 function hideLoader(force){
   _gvBufCount=force?0:Math.max(0,_gvBufCount-1);
   if(_gvBufCount<=0){_gvBufCount=0;clearTimeout(_gvBufTimer);clearTimeout(_gvEscTimer);document.getElementById('gv-overlay')?.classList.remove('on','esc');}
 }
-async function withLoader(fn,label){
-  showLoader(label);
+async function withLoader(fn,label,opts){
+  showLoader(label,opts);
   try{return await(typeof fn==='function'?fn():fn);}
   finally{hideLoader();}
 }
@@ -702,7 +705,7 @@ function gvLib(name){
       }
       throw new Error('A part of the app did not load. Check the internet and try again.');
     }finally{clearTimeout(slow);delete _gvLibLoading[name];}
-  },'Preparing the file…');
+  },'Preparing the file…',{escape:true});
 }
 // Non-blocking top progress bar (ref-counted).
 function _gvProgStart(){
