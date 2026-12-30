@@ -20,7 +20,7 @@ function aN(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
 function ae() {
 return request.auth != null
 && (al().get('email', '') == 'claude@groovy.op'
-|| I() == '8TKOO3GKhBb0NSEEK15LFTIAshI2');
+|| J() == '8TKOO3GKhBb0NSEEK15LFTIAshI2');
 }
 function aW() {
 return request.auth != null
@@ -29,16 +29,16 @@ return request.auth != null
 function G() { return request.auth != null && !ae() && !aW(); }
 function aT() { return request.auth != null; }
 function P(v, hi) { return v is string && v.size() <= hi; }
-function L(v, lo, hi) { return v is int && v >= lo && v <= hi; }
+function M(v, lo, hi) { return v is int && v >= lo && v <= hi; }
 function aS(v, lo, hi) { return v is number && v >= lo && v <= hi; }
-function K(m, l) { return m.keys().hasOnly(l) && m.keys().hasAll(l); }
+function L(m, l) { return m.keys().hasOnly(l) && m.keys().hasAll(l); }
 function W(l) { return aa(i(), z(), l); }
-function D() { return J() || G(); }
-function ah() { return J() || S(); }
-function aM() { return J() || aP(); }
-function I() { return request.auth.uid; }
+function D() { return H() || G(); }
+function ah() { return H() || S(); }
+function aM() { return H() || aP(); }
+function J() { return request.auth.uid; }
 function E(c, id) { return /databases/$(database)/documents/$(c)/$(id); }
-function J() { return ae() && request.method in ['get', 'list']; }
+function H() { return ae() && request.method in ['get', 'list']; }
 function i() { return request.resource.data; }
 function z() { return resource.data; }
 function al() { return request.auth.token; }
@@ -49,7 +49,7 @@ function ba() { return F(C('createdBy', '')) && F(C('updatedBy', '')) && ax('cre
 function bE() { return F(C('updatedBy', '')) && ax('updatedAt'); }
 function N(a, b) { return a.diff(b).affectedKeys(); }
 function C(k, dflt) { return i().get(k, dflt); }
-function H(k, dflt) { return z().get(k, dflt); }
+function I(k, dflt) { return z().get(k, dflt); }
 function ag(v, n) { return math.abs(v - request.time.toMillis()) <= n; }
 function O() { return al().email; }
 function B() {
@@ -74,23 +74,23 @@ return aj(j('ammar@groovy.op,afnan@groovy.op'));
 function e4(listId) {
 return listId is string
 && exists(E('board_lists', listId))
-&& get(E('board_lists', listId)).data.adminUid == I();
+&& get(E('board_lists', listId)).data.adminUid == J();
 }
 function bJ(listId) {
 return listId is string
 && exists(E('board_lists', listId))
-&& get(E('board_lists', listId)).data.adminUid == I()
+&& get(E('board_lists', listId)).data.adminUid == J()
 && get(E('board_lists', listId)).data.get('qa', false) == true;
 }
 function cQ(d, r) { return d.get('qa', false) == r.get('qa', false); }
 function bm(itemId) {
 return exists(E('board_items', itemId))
-&& get(E('board_items', itemId)).data.ownerUid == I();
+&& get(E('board_items', itemId)).data.ownerUid == J();
 }
 function cP(itemId) {
 return exists(E('board_items', itemId))
 && ( get(E('board_items', itemId)).data.visibility == 'shared'
-|| get(E('board_items', itemId)).data.ownerUid == I() );
+|| get(E('board_items', itemId)).data.ownerUid == J() );
 }
 function e5() {
 let r = z();
@@ -98,11 +98,11 @@ let d = i();
 let wasLocked = r.get('locked', false) == true;
 return aJ()
 || ( wasLocked
-&& ( I() == r.get('lockedBy', '')
+&& ( J() == r.get('lockedBy', '')
 || !N(d, r).hasAny(j('date,dueAt,locked,lockedBy')) ) )
 || ( !wasLocked
 && ( d.get('locked', false) != true
-|| d.get('lockedBy', null) == I() ) );
+|| d.get('lockedBy', null) == J() ) );
 }
 function aB() { return B() || (G() && O() == 'raees@groovy.op'); }
 function a2() { return aj(j('afnan@groovy.op,ammar@groovy.op')); }
@@ -117,7 +117,7 @@ function eU() { return j('currentStage,cutEntry,entryStartedAt,entryStartedBy,re
 function eV() { return j('qcStartedAt,qcStartedBy,qcReopenedAt,qcReopenedBy,qcReconClosedAt,qcReconClosedBy'); }
 function ao() { return N(i(), z()); }
 function bi(d) { return d.get('cutEntry', {}).get('committedAt', null) != null || d.get('cutAt', null) != null; }
-function eQ() { return C('flow', null) == H('flow', null); }
+function eQ() { return C('flow', null) == I('flow', null); }
 function eN(d, id) {
 return d.get('flow', null) == 2
 && d.get('poStatus', '') == 'reserved'
@@ -127,28 +127,28 @@ return d.get('flow', null) == 2
 && !d.keys().hasAny(eU());
 }
 function eP() {
-return H('flow', null) == 2
+return I('flow', null) == 2
 && !bi(z()) && !bi(i())
 && ao().hasOnly(j('cutEntry,entryStartedAt,entryStartedBy,poStatus,currentStage,releasedAt'))
 && C('cutEntry', null) is map
-&& i().cutEntry.get('rev', null) == H('cutEntry', {}).get('rev', 0) + 1
+&& i().cutEntry.get('rev', null) == I('cutEntry', {}).get('rev', 0) + 1
 && i().cutEntry.get('updatedBy', '') == 'uzaib'
 && !i().cutEntry.keys().hasAny(j('committedAt,committedBy,passId,committedRev'))
 && (!ao().hasAny(j('entryStartedAt,entryStartedBy'))
-|| (H('entryStartedAt', null) == null
+|| (I('entryStartedAt', null) == null
 && ax('entryStartedAt')
 && C('entryStartedBy', '') == 'uzaib'))
 && (!ao().hasAny(j('poStatus,currentStage'))
-|| (H('poStatus', '') == 'reserved' && H('currentStage', null) == null
+|| (I('poStatus', '') == 'reserved' && I('currentStage', null) == null
 && C('poStatus', '') == 'in_production'
 && C('currentStage', '') == 'cutting'));
 }
 function eT() {
-return H('flow', null) == 2
+return I('flow', null) == 2
 && !bi(z())
-&& H('poStatus', '') == 'in_production'
-&& H('currentStage', '') == 'cutting'
-&& H('entryStartedAt', null) != null
+&& I('poStatus', '') == 'in_production'
+&& I('currentStage', '') == 'cutting'
+&& I('entryStartedAt', null) != null
 && C('cutEntry', {}).get('committedAt', null) is number
 && C('cutEntry', {}).get('committedBy', '') == 'uzaib'
 && C('liveBy', '') == 'uzaib'
@@ -156,27 +156,27 @@ return H('flow', null) == 2
 && C('currentStage', '') == 'qc'
 && ao().hasOnly(cJ().concat(j('cutEntry,cutOverride')))
 && aa(i().cutEntry, z().cutEntry, j('committedAt,committedBy,passId,committedRev'))
-&& C('stages', {}).diff(H('stages', {})).affectedKeys().hasOnly(['cutting']);
+&& C('stages', {}).diff(I('stages', {})).affectedKeys().hasOnly(['cutting']);
 }
 function eS() {
-return H('flow', null) == null
-&& H('currentStage', '') == 'cutting'
-&& H('poStatus', '') in ['', 'in_production']
-&& H('cutAt', null) == null
-&& H('stages', {}).get('cutting', {}).get('done', false) != true
+return I('flow', null) == null
+&& I('currentStage', '') == 'cutting'
+&& I('poStatus', '') in ['', 'in_production']
+&& I('cutAt', null) == null
+&& I('stages', {}).get('cutting', {}).get('done', false) != true
 && C('currentStage', '') == 'bundling'
 && ao().hasOnly(j('currentStage,cutQty,cutBySize,cutBy,cutAt,cutDate,bundleIds,totalWeight,avgPerUnit,stages,totalRoll,fabricConsumed,fabricConsumeFailed,cutOverride'))
 && ao().hasAll(j('currentStage,cutQty,cutBySize,cutAt,bundleIds,stages'))
-&& C('stages', {}).diff(H('stages', {})).affectedKeys().hasOnly(['cutting'])
+&& C('stages', {}).diff(I('stages', {})).affectedKeys().hasOnly(['cutting'])
 && C('stages', {}).get('cutting', {}).get('done', false) == true
-&& C('stages', {}).get('cutting', {}).diff(H('stages', {}).get('cutting', {})).affectedKeys().hasOnly(j('done,doneAt,doneBy'))
+&& C('stages', {}).get('cutting', {}).diff(I('stages', {}).get('cutting', {})).affectedKeys().hasOnly(j('done,doneAt,doneBy'))
 && (!ao().hasAny(['cutOverride'])
-|| C('cutOverride', {}).diff(H('cutOverride', {})).affectedKeys().hasOnly(j('usedAt,actualTotal,pct')));
+|| C('cutOverride', {}).diff(I('cutOverride', {})).affectedKeys().hasOnly(j('usedAt,actualTotal,pct')));
 }
 function eR() {
 return G() && !bH()
 && !ao().hasAny(eO())
-&& (H('flow', null) != 2
+&& (I('flow', null) != 2
 || bi(z())
 || (!ao().hasAny(cJ()) && !ao().hasAny(j('poStatus,releasedAt')) && !ao().hasAny(eV()))
 || (R() && C('poStatus', '') == 'cancelled'
@@ -385,7 +385,7 @@ match /acct_closes/{doc}      { allow read: if D(); allow create: if B(); allow 
 function cR(d, orderNo) {
 return d.orderNo == orderNo
 && d.status == 'active'
-&& d.createdBy == I()
+&& d.createdBy == J()
 && d.createdByU is string && d.createdByU + '@groovy.op' == O()
 && d.customerName is string && d.customerName.size() > 0
 && d.customerPhone is string && d.customerPhone.size() > 0
@@ -401,7 +401,7 @@ return d.orderNo == orderNo
 && (d.terms == 'paid' || d.dueDate is string);
 }
 match /wh_sales/{orderNo} {
-allow read: if J() || (aY() || aB());
+allow read: if H() || (aY() || aB());
 allow create: if aY()
 && orderNo.matches('^[A-Z0-9][A-Z0-9._-]{1,39}$')
 && cR(i(), orderNo);
@@ -416,12 +416,12 @@ allow update: if (aY()
 && z().status == 'void'
 && cR(i(), orderNo)
 && i().priorVoids is list
-&& i().priorVoids.size() == H('priorVoids', []).size() + 1)
+&& i().priorVoids.size() == I('priorVoids', []).size() + 1)
 || (aY()
 && z().status == 'active' && i().status == 'active'
 && z().terms == 'later'
 && W(j('collectedAt,collectedBy,collectedByName,collectedVia,collectedDate'))
-&& ((H('collectedAt', null) == null
+&& ((I('collectedAt', null) == null
 && ax('collectedAt')
 && i().collectedVia in j('cash,bank')
 && i().collectedDate is string
@@ -429,7 +429,7 @@ allow update: if (aY()
 && i().collectedDate >= z().date
 && i().collectedBy is string
 && i().collectedBy + '@groovy.op' == O())
-|| (H('collectedAt', null) != null
+|| (I('collectedAt', null) != null
 && ar('collectedAt')
 && ar('collectedBy')
 && ar('collectedVia')
@@ -466,18 +466,18 @@ match /sla_events/{doc}           { allow read: if D(); allow write: if G(); }
 match /communication_notes/{doc}  { allow read: if D(); allow write: if G(); }
 match /color_library/{doc}        { allow read: if D(); allow write: if G(); }
 match /hrm_policies/{doc} {
-allow read:   if J() || (S());
+allow read:   if H() || (S());
 allow create: if S();
 allow update: if B();
 allow delete: if B();
 }
 function c5(l) {
-return l is map && K(l, j('P1,P2,P3,P4,P5'))
-&& L(l.P1, 0, 100)
-&& L(l.P2, 0, 100)
-&& L(l.P3, 0, 100)
-&& L(l.P4, 0, 100)
-&& L(l.P5, 0, 100);
+return l is map && L(l, j('P1,P2,P3,P4,P5'))
+&& M(l.P1, 0, 100)
+&& M(l.P2, 0, 100)
+&& M(l.P3, 0, 100)
+&& M(l.P4, 0, 100)
+&& M(l.P5, 0, 100);
 }
 function c6(l) {
 let pl = getAfter(/databases/$(database)/documents/hrm_policies/main).data.get('discountLadder', {});
@@ -487,7 +487,7 @@ return l.P1 == pl.get('P1', 10) && l.P2 == pl.get('P2', 15) && l.P3 == pl.get('P
 function bS() {
 let n = i();
 return B()
-&& K(n, j('ladder,updatedAt,updatedBy'))
+&& L(n, j('ladder,updatedAt,updatedBy'))
 && n.updatedAt is int
 && n.updatedBy == av()
 && c5(n.ladder)
@@ -501,9 +501,9 @@ function dE(d) {
 return U(d, j('leaveActive,leaveFrom,leaveYearStart,leaveDaysAnnual,leaveDaysCasual,leaveDaysSick,leaveHalfDayValue,leaveHalfDayMonthlyCap,leaveAutoDeduct,leaveAnnualAfterMonths,leaveHolidays,updatedAt'))
 && T(d, j('leaveActive,leaveFrom,leaveYearStart,leaveDaysAnnual,leaveDaysCasual,leaveDaysSick,leaveHalfDayValue,leaveHalfDayMonthlyCap,leaveAutoDeduct,leaveHolidays,updatedAt'))
 && d.leaveActive is bool && P(d.leaveFrom, 10) && A(d.leaveYearStart, 5, 5)
-&& L(d.leaveDaysAnnual, 0, 366) && L(d.leaveDaysCasual, 0, 366) && L(d.leaveDaysSick, 0, 366)
-&& d.leaveHalfDayValue in [0.5, 1] && L(d.leaveHalfDayMonthlyCap, 0, 31) && d.leaveAutoDeduct is bool
-&& L(d.get('leaveAnnualAfterMonths', 0), 0, 36)
+&& M(d.leaveDaysAnnual, 0, 366) && M(d.leaveDaysCasual, 0, 366) && M(d.leaveDaysSick, 0, 366)
+&& d.leaveHalfDayValue in [0.5, 1] && M(d.leaveHalfDayMonthlyCap, 0, 31) && d.leaveAutoDeduct is bool
+&& M(d.get('leaveAnnualAfterMonths', 0), 0, 36)
 && aH(d.leaveHolidays, 60)
 && d.updatedAt is int;
 }
@@ -513,7 +513,7 @@ allow create: if doc == 'current' && bS();
 allow update: if doc == 'current' && bS();
 }
 match /increment_logs/{doc} {
-allow read:  if J() || (S());
+allow read:  if H() || (S());
 allow write: if B();   // only owners record increments
 }
 function cI() {
@@ -543,7 +543,7 @@ allow update: if S()
 allow delete: if B();
 }
 match /payroll_runs/{doc} {
-allow read:  if J() || (S());
+allow read:  if H() || (S());
 allow write: if B();
 }
 function bj(d) { return d.get('paidExternally', false) == true; }
@@ -561,7 +561,7 @@ function eL(d, old) {
 return B() || d.get('pieceAdjustment', null) == old.get('pieceAdjustment', null);
 }
 function bb() {
-let e = H('employeeId', '');
+let e = I('employeeId', '');
 return G() && e is string && e.size() > 0
 && ( al().get('empId', '') == e
 || aI(get(E('employees', e)).data) );
@@ -581,17 +581,17 @@ allow create: if (B() || Q())
 && cK(null);
 allow update: if (B() || Q())
 && !bj(z()) && !bj(i())
-&& H('status','draft') != 'paid'
+&& I('status','draft') != 'paid'
 && eL(i(), z())
 && cK(cL(z()));
 allow delete: if (B() || Q())
 && (!bj(z()) || B())
-&& H('status','draft') != 'paid';
+&& I('status','draft') != 'paid';
 }
 function e1(id) {
 let d = i();
 let e = get(E('employees', id)).data;
-return K(d, j('employeeId,name,department,designation,grade,active,updatedAt,updatedBy'))
+return L(d, j('employeeId,name,department,designation,grade,active,updatedAt,updatedBy'))
 && d.employeeId == id
 && d.name == e.get('name', '')
 && d.department == e.get('department', '')
@@ -602,7 +602,7 @@ return K(d, j('employeeId,name,department,designation,grade,active,updatedAt,upd
 && d.updatedBy == av();
 }
 match /staff_directory/{empId} {
-allow read: if J() || B() || Q() || aF();
+allow read: if H() || B() || Q() || aF();
 allow create, update: if S()
 && empId.matches('^[A-Za-z0-9_-]{1,64}$')
 && e1(empId);
@@ -630,7 +630,7 @@ let sd = get(E('staff_directory', d.employeeId)).data;
 let pr = get(E('shopify_products', d.variantId)).data;
 let ld = get(/databases/$(database)/documents/hrm_discounts/current).data.ladder;
 return id.matches('^EP-[0-9]{8}-[A-Za-z0-9]{8}$')
-&& K(d, j('employeeId,employeeName,grade,discountPct,variantId,sku,productTitle,color,size,articleName,qty,unitPrice,listTotal,discount,finalPrice,date,createdAt,enteredBy,enteredByName,status,billedOnPayslip,billedAt,erpStockDone,stockAtEntry,snapshotDay,stockWarn,note'))
+&& L(d, j('employeeId,employeeName,grade,discountPct,variantId,sku,productTitle,color,size,articleName,qty,unitPrice,listTotal,discount,finalPrice,date,createdAt,enteredBy,enteredByName,status,billedOnPayslip,billedAt,erpStockDone,stockAtEntry,snapshotDay,stockWarn,note'))
 && d.status == 'recorded' && d.billedOnPayslip == '' && d.billedAt == null && d.erpStockDone == false
 && d.employeeId is string && d.employeeId.matches('^[A-Za-z0-9_-]{1,64}$')
 && sd.active == true && d.employeeName == sd.name && d.grade == sd.grade
@@ -641,7 +641,7 @@ return id.matches('^EP-[0-9]{8}-[A-Za-z0-9]{8}$')
 && d.color == pr.get('color', '') && d.size == pr.get('size', '')
 && pr.price is number && pr.price > 0 && math.floor(pr.price) == pr.price
 && d.unitPrice is int && d.unitPrice == math.floor(pr.price)
-&& L(d.qty, 1, 50)
+&& M(d.qty, 1, 50)
 && d.listTotal is int && d.listTotal == d.unitPrice * d.qty
 && d.discount is int && d.discount == math.floor((d.listTotal * d.discountPct + 50) / 100)
 && d.finalPrice is int && d.finalPrice == d.listTotal - d.discount
@@ -705,17 +705,17 @@ return (aF() || B())
 && n.erpDoneBy == X() && aq(n.erpDoneAt);
 }
 match /employee_purchases/{id} {
-allow read:   if J() || B() || Q() || aF();
+allow read:   if H() || B() || Q() || aF();
 allow create: if (B() || Q() || aF()) && el(id);
 allow update: if eo() || eq() || ek() || em() || ep();
 }
 function eW() {
 let d = i();
-return K(d, j('operation,articleCode,unit,ratePaisa,effectiveFrom,createdAt,createdBy,createdByName,note,status'))
+return L(d, j('operation,articleCode,unit,ratePaisa,effectiveFrom,createdAt,createdBy,createdByName,note,status'))
 && d.operation == 'cutting' && d.status == 'active'
 && d.articleCode is string && (d.articleCode == '' || d.articleCode.matches('^[A-Z0-9-]{2,20}$'))
 && d.unit in j('piece,dozen')
-&& L(d.ratePaisa, 1, 10000000)
+&& M(d.ratePaisa, 1, 10000000)
 && aN(d.effectiveFrom)
 && bB(d.effectiveFrom) > 0
 && aq(d.createdAt)
@@ -726,32 +726,32 @@ return K(d, j('operation,articleCode,unit,ratePaisa,effectiveFrom,createdAt,crea
 function eX() {
 let n = i();
 return B()
-&& H('status', '') == 'active' && n.status == 'void'
+&& I('status', '') == 'active' && n.status == 'void'
 && aa(n, z(), j('status,voidReason,voidedBy,voidedAt'))
 && N(n, z()).hasAll(j('status,voidReason,voidedBy,voidedAt'))
 && A(n.voidReason, 1, 300)
 && n.voidedBy == X() && aq(n.voidedAt);
 }
 match /pay_rates/{id} {
-allow read:   if J() || B() || Q();
+allow read:   if H() || B() || Q();
 allow create: if B() && eW();
 allow update: if eX();
 }
 function eM(gpId) {
 let d = i();
-return K(d, j('gpId,slipId,employeeId,qty,paidAt,by'))
+return L(d, j('gpId,slipId,employeeId,qty,paidAt,by'))
 && d.gpId == gpId
 && A(d.slipId, 1, 200)
 && A(d.employeeId, 1, 200)
-&& L(d.qty, 0, 1000000)
+&& M(d.qty, 0, 1000000)
 && aq(d.paidAt)
 && d.by == X();
 }
 match /piece_paid/{gpId} {
-allow read:   if J() || B() || Q();
+allow read:   if H() || B() || Q();
 allow create: if (B() || Q()) && eM(gpId);
 }
-match /bridge_parcels/{doc} { allow read: if aj(j('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,umair@groovy.op,sami@groovy.op')); allow write: if false; }
+match /bridge_parcels/{doc} { allow read: if H() || aj(j('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,umair@groovy.op,sami@groovy.op')); allow write: if false; }
 match /hrm_public/{doc} {
 allow read: if D();
 allow write: if S();
@@ -764,15 +764,15 @@ allow update, delete: if an();
 function cS(e) { return e is string && e.size() > 0 && G() && (al().get('empId', '') == e || aI(get(E('employees', e)).data)); }
 function e7() {
 let n = i();
-return K(n, ['employeeId','employeeName','reason','wishAmount','amount','monthDeductionPlan','requestedBy','requestedAt','status'])
+return L(n, ['employeeId','employeeName','reason','wishAmount','amount','monthDeductionPlan','requestedBy','requestedAt','status'])
 && n.status == 'pending' && n.amount == 0 && n.monthDeductionPlan == 1
-&& L(n.wishAmount, 0, 1000000) && A(n.reason, 5, 300) && A(n.employeeName, 0, 80)
+&& M(n.wishAmount, 0, 1000000) && A(n.reason, 5, 300) && A(n.employeeName, 0, 80)
 && n.requestedBy == X() && aq(n.requestedAt) && cS(n.employeeId);
 }
 function e9(id) {
 let n = i();
-return K(n, ['employeeId','employeeName','reason','wishAmount','requestedBy','requestedAt','status'])
-&& n.status == 'pending' && L(n.wishAmount, 0, 100000000) && A(n.reason, 5, 300) && A(n.employeeName, 0, 80)
+return L(n, ['employeeId','employeeName','reason','wishAmount','requestedBy','requestedAt','status'])
+&& n.status == 'pending' && M(n.wishAmount, 0, 100000000) && A(n.reason, 5, 300) && A(n.employeeName, 0, 80)
 && n.requestedBy == X() && aq(n.requestedAt) && cS(n.employeeId)
 && id == n.employeeId + '_' + string(n.requestedAt);
 }
@@ -781,7 +781,7 @@ let n = i();
 return z().status == 'pending' && n.status in ['approved','declined']
 && W(['status','decidedBy','decidedAt','decisionNote','approvedAmount','approvedMonths'])
 && n.decidedBy == X() && aq(n.decidedAt) && A(n.get('decisionNote', ''), 0, 300)
-&& (n.status == 'declined' ? !('approvedAmount' in n) : L(n.approvedAmount, 1, 100000000) && L(n.approvedMonths, 1, 60));
+&& (n.status == 'declined' ? !('approvedAmount' in n) : M(n.approvedAmount, 1, 100000000) && M(n.approvedMonths, 1, 60));
 }
 match /loan_requests/{id} {
 allow read: if ah() || bb();
@@ -792,7 +792,7 @@ allow delete: if B() || Q();
 function bv(n) {
 return n.employeeId is string && n.employeeId.size() > 0
 && n.calcInstallment is int && n.calcInstallment > 0
-&& L(n.calcMonths, 1, 60)
+&& M(n.calcMonths, 1, 60)
 && n.gradeAtApproval in j('P1,P2,P3,P4,P5')
 && n.principal is int && n.principal > 0
 && n.interestAmount is int && n.interestAmount >= 0
@@ -846,12 +846,12 @@ allow update: if d2() || d1();
 allow delete: if B();
 }
 match /policy_change_log/{doc} {
-allow read:  if J() || (S());
+allow read:  if H() || (S());
 allow write: if B();   // only owners log changes
 }
 function ap() { return aj(j('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op')); }
 function dF(d, id) {
-return K(d, j('employeeId,employeeName,date,kind,reason,by,byName,at'))
+return L(d, j('employeeId,employeeName,date,kind,reason,by,byName,at'))
 && A(d.employeeId, 1, 64)
 && A(d.employeeName, 0, 80)
 && ad(d.date)
@@ -868,7 +868,7 @@ allow create: if ap() && dF(i(), id);
 allow delete: if B();
 }
 function dH(d) {
-return L(d.computedMinutes, 1, 1440)
+return M(d.computedMinutes, 1, 1440)
 && d.approvedMinutes is int && d.approvedMinutes >= 0 && d.approvedMinutes <= d.computedMinutes
 && (d.status == 'approved' || d.approvedMinutes == 0);
 }
@@ -885,13 +885,13 @@ return A(d.employeeId, 1, 64)
 && d.at is number && ag(d.at, 300000);
 }
 function dG(d, id) {
-return K(d, j('employeeId,employeeName,date,kind,status,computedMinutes,approvedMinutes,by,byName,at,edits'))
+return L(d, j('employeeId,employeeName,date,kind,status,computedMinutes,approvedMinutes,by,byName,at,edits'))
 && b9(d, id)
 && d.edits is list && d.edits.size() == 0;
 }
 function dI(d, r, id) {
 let n = r.edits.size();
-return K(d, j('employeeId,employeeName,date,kind,status,computedMinutes,approvedMinutes,by,byName,at,edits'))
+return L(d, j('employeeId,employeeName,date,kind,status,computedMinutes,approvedMinutes,by,byName,at,edits'))
 && aa(d, r, j('status,approvedMinutes,by,byName,at,edits'))
 && b9(d, id)
 && n <= 19
@@ -909,7 +909,7 @@ allow delete: if B();
 function b1(t) { return t is string && t.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'); }
 function b0(o, act) {
 return o is map
-&& K(o, j('action,from,time,punchType'))
+&& L(o, j('action,from,time,punchType'))
 && o.action == act
 && b1(o.time)
 && o.punchType in j('in,out')
@@ -940,14 +940,14 @@ return A(d.employeeId, 1, 64)
 && d.at is number && ag(d.at, 300000);
 }
 function dn(d, id) {
-return K(d, j('employeeId,employeeName,date,type,ops,dayStatus,reason,status,by,byName,at,edits'))
+return L(d, j('employeeId,employeeName,date,type,ops,dayStatus,reason,status,by,byName,at,edits'))
 && bZ(d, id)
 && d.status == 'active'
 && d.edits is list && d.edits.size() == 0;
 }
 function dr(d, r, id) {
 let n = r.edits.size();
-return K(d, j('employeeId,employeeName,date,type,ops,dayStatus,reason,status,by,byName,at,edits'))
+return L(d, j('employeeId,employeeName,date,type,ops,dayStatus,reason,status,by,byName,at,edits'))
 && aa(d, r, j('type,ops,dayStatus,reason,status,by,byName,at,edits'))
 && bZ(d, id)
 && n <= 18
@@ -985,7 +985,7 @@ return A(d.employeeId, 1, 64)
 && d.rev is number && d.edits is list;
 }
 function dC(d) {
-return K(d, j('employeeId,employeeName,employeeUsername,type,from,to,halfDay,days,dates,reason,status,requestedBy,requestedByName,onBehalf,createdAt,decidedBy,decidedByName,decidedAt,note,rev,edits'))
+return L(d, j('employeeId,employeeName,employeeUsername,type,from,to,halfDay,days,dates,reason,status,requestedBy,requestedByName,onBehalf,createdAt,decidedBy,decidedByName,decidedAt,note,rev,edits'))
 && b6(d)
 && F(d.requestedBy)
 && d.status == 'pending'
@@ -995,7 +995,7 @@ return K(d, j('employeeId,employeeName,employeeUsername,type,from,to,halfDay,day
 }
 function dD(d, r) {
 let n = r.edits.size();
-return K(d, j('employeeId,employeeName,employeeUsername,type,from,to,halfDay,days,dates,reason,status,requestedBy,requestedByName,onBehalf,createdAt,decidedBy,decidedByName,decidedAt,note,rev,edits'))
+return L(d, j('employeeId,employeeName,employeeUsername,type,from,to,halfDay,days,dates,reason,status,requestedBy,requestedByName,onBehalf,createdAt,decidedBy,decidedByName,decidedAt,note,rev,edits'))
 && aa(d, r, j('status,decidedBy,decidedByName,decidedAt,note,rev,edits'))
 && b6(d)
 && ((r.status == 'pending' && am(d, j('approved,rejected,cancelled'))) || (r.status == 'approved' && d.status == 'cancelled'))
@@ -1013,10 +1013,10 @@ return K(d, j('employeeId,employeeName,employeeUsername,type,from,to,halfDay,day
 }
 match /leave_adjustments/{id} {
 allow read: if ah()
-|| (G() && H('employeeUsername', '') != '' && (z().employeeUsername + '@groovy.op') == O());
+|| (G() && I('employeeUsername', '') != '' && (z().employeeUsername + '@groovy.op') == O());
 allow create: if ap() && dB(i(), id);
 function dB(d, id) {
-return K(d, j('employeeId,employeeName,employeeUsername,date,type,days,reason,by,byName,createdAt'))
+return L(d, j('employeeId,employeeName,employeeUsername,date,type,days,reason,by,byName,createdAt'))
 && A(d.employeeId, 1, 64) && ad(d.date) && id == d.employeeId + '_' + d.date
 && P(d.employeeName, 80) && P(d.employeeUsername, 64) && d.type in j('annual,casual')
 && d.days is number && d.days > 0 && d.days <= 1
@@ -1026,20 +1026,20 @@ return K(d, j('employeeId,employeeName,employeeUsername,date,type,days,reason,by
 }
 match /leave_requests/{id} {
 allow read:   if ah()
-|| (G() && H('employeeUsername', '') != '' && (z().employeeUsername + '@groovy.op') == O());
+|| (G() && I('employeeUsername', '') != '' && (z().employeeUsername + '@groovy.op') == O());
 allow create: if ap() && dC(i());
 allow update: if ap() && dD(i(), z());
 allow delete: if B();
 }
 function b2(a) {
-return a is map && K(a, j('at,by,byName,action,note'))
+return a is map && L(a, j('at,by,byName,action,note'))
 && F(a.by) && a.byName is string && a.byName.size() <= 60
 && a.at is number && math.abs(a.at - request.time.toMillis()) <= 300000
 && a.action is string && a.action.size() >= 1 && a.action.size() <= 40
 && a.note is string && a.note.size() <= 300;
 }
 function dv(it, k) {
-return it is map && K(it, j('key,label,done,by,byName,at,note'))
+return it is map && L(it, j('key,label,done,by,byName,at,note'))
 && it.key == k && it.label is string && it.label.size() <= 60
 && it.done is bool && it.by is string && it.byName is string && it.byName.size() <= 60 && it.at is number
 && it.note is string && it.note.size() <= 200
@@ -1078,7 +1078,7 @@ return d.employeeId is string && d.employeeId == id && d.employeeId.size() >= 1 
 && d.audit is list && d.audit.size() >= 1 && d.audit.size() <= 80;
 }
 function du(d, id) {
-return K(d, j('employeeId,employeeName,employeeUsername,type,noticeGivenDate,lastWorkingDay,reason,noticeNote,status,checklist,settlement,voidReason,createdBy,createdByName,createdAt,updatedAt,rev,audit'))
+return L(d, j('employeeId,employeeName,employeeUsername,type,noticeGivenDate,lastWorkingDay,reason,noticeNote,status,checklist,settlement,voidReason,createdBy,createdByName,createdAt,updatedAt,rev,audit'))
 && b3(d, id)
 && d.checklist == b4()
 && d.status == 'draft' && d.settlement.size() == 0
@@ -1088,7 +1088,7 @@ return K(d, j('employeeId,employeeName,employeeUsername,type,noticeGivenDate,las
 && d.rev == 1 && d.audit.size() == 1 && b2(d.audit[0]);
 }
 function dz(n) {
-return n is map && K(n, j('state,net,figures,warnings,input,policy,preparedBy,preparedByName,preparedAt,approvedBy,approvedByName,approvedAt'))
+return n is map && L(n, j('state,net,figures,warnings,input,policy,preparedBy,preparedByName,preparedAt,approvedBy,approvedByName,approvedAt'))
 && n.state == 'prepared' && n.net is number && n.net >= 0 && n.net == math.floor(n.net)
 && n.figures is map && n.warnings is list && n.input is map && n.policy is map
 && F(n.preparedBy) && n.preparedByName is string && n.preparedByName.size() <= 60
@@ -1123,7 +1123,7 @@ return (a == b && a in j('draft,notice,clearance'))
 }
 function dA(d, r, id) {
 let n = r.audit.size();
-return K(d, j('employeeId,employeeName,employeeUsername,type,noticeGivenDate,lastWorkingDay,reason,noticeNote,status,checklist,settlement,voidReason,createdBy,createdByName,createdAt,updatedAt,rev,audit'))
+return L(d, j('employeeId,employeeName,employeeUsername,type,noticeGivenDate,lastWorkingDay,reason,noticeNote,status,checklist,settlement,voidReason,createdBy,createdByName,createdAt,updatedAt,rev,audit'))
 && N(d, r).hasOnly(j('type,noticeGivenDate,lastWorkingDay,reason,noticeNote,status,voidReason,checklist,settlement,updatedAt,rev,audit'))
 && b3(d, id)
 && dw(r.status, d.status)
@@ -1165,7 +1165,7 @@ return d.get('forUser', '') == X()
 || (d.get('forRole', '') == 'store' && (aB() || al().get('role', '') == 'store'));
 }
 match /hrm_notifications/{doc} {
-allow read:   if J() || B() || (G() && b7(z()));
+allow read:   if H() || B() || (G() && b7(z()));
 allow create: if B() || Q() || b8() || (ae() && bI(i()));
 allow update: if B()
 || (G() && b7(z())
@@ -1178,29 +1178,29 @@ match /bug_reports/{doc} {
 allow read: if D(); allow write: if G();
 }
 match /notes_pages/{doc} {
-allow read:   if J() || (G() && (z().visibility=='shared' || z().ownerUid==I()));
-allow create: if G() && i().ownerUid==I();
-allow update, delete: if G() && (z().ownerUid==I() || B());
+allow read:   if H() || (G() && (z().visibility=='shared' || z().ownerUid==J()));
+allow create: if G() && i().ownerUid==J();
+allow update, delete: if G() && (z().ownerUid==J() || B());
 }
 match /user_profiles/{uid} {
-allow read:   if J() || (aT() && !aW());
-allow create: if aT() && uid == I()
-&& i().uid == I();
+allow read:   if H() || (aT() && !aW());
+allow create: if aT() && uid == J()
+&& i().uid == J();
 allow update: if aT()
 && i().uid == uid
 && (
-uid == I()
+uid == J()
 || (
 (B() || Q())
-&& i().username == H('username','')
+&& i().username == I('username','')
 && !(Q()
-&& H('username','') in j('afnan,ammar'))
+&& I('username','') in j('afnan,ammar'))
 )
 );
 allow delete: if B();
 }
 match /user_accounts/{uid} {
-allow read: if J() || B() || Q() || (G() && I() == uid);
+allow read: if H() || B() || Q() || (G() && J() == uid);
 allow update: if B()
 && W(['fingerprintAllowed'])
 && i().fingerprintAllowed is bool;
@@ -1213,27 +1213,27 @@ return bo(b) && !be(b, 'sharedView') && !be(b, 'sharedComment');
 function c0(b) {
 return bo(b) && be(b, 'sharedComment') && !be(b, 'sharedView');
 }
-function bR(b) { return b.visibility=='shared' || b.ownerUid==I() || bo(b); }
+function bR(b) { return b.visibility=='shared' || b.ownerUid==J() || bo(b); }
 function bc(b) {
-return b.visibility == 'personal' && b.ownerUid == I()
+return b.visibility == 'personal' && b.ownerUid == J()
 && b.get('sharedWith', []).size() == 0;
 }
 function bQ(b) {
-return b.visibility=='shared' || b.ownerUid==I() || c1(b) || B();
+return b.visibility=='shared' || b.ownerUid==J() || c1(b) || B();
 }
 function c2() {
 return !N(i(), z())
 .hasAny(['sharedWith', 'sharedView', 'sharedComment', 'ownerUid']);
 }
 match /mood_boards/{doc} {
-allow read:   if J() || (aT() && bR(z()));
-allow create: if (G() && i().ownerUid==I())
+allow read:   if H() || (aT() && bR(z()));
+allow create: if (G() && i().ownerUid==J())
 || (ae() && bc(i()));
 allow update: if (G() && bQ(z())
-&& (z().ownerUid==I() || B()
+&& (z().ownerUid==J() || B()
 || c2()))
 || (ae() && bc(z()) && bc(i()));
-allow delete: if (G() && (z().ownerUid==I() || B()))
+allow delete: if (G() && (z().ownerUid==J() || B()))
 || (ae() && bc(z()));
 function a8() {
 return get(E('mood_boards', doc)).data;
@@ -1247,28 +1247,28 @@ function bP() {
 return bp() || (G() && c0(a8()));
 }
 match /presence/{uid} {
-allow read:  if J() || (a0());
-allow write: if uid==I()
+allow read:  if H() || (a0());
+allow write: if uid==J()
 && ((G() && a0()) || bk());
 }
 match /comments/{cdoc} {
-allow read:   if J() || (a0());
-allow create: if bP() && i().byUid==I();
+allow read:   if H() || (a0());
+allow create: if bP() && i().byUid==J();
 allow update: if bp();
-allow delete: if (G() && (z().byUid==I() || B()))
-|| (bk() && z().byUid==I());
+allow delete: if (G() && (z().byUid==J() || B()))
+|| (bk() && z().byUid==J());
 }
 match /trash/{tdoc} {
-allow read:   if J() || (a0());
-allow create: if bp() && i().byUid==I();
-allow delete: if (G() && (z().byUid==I()
-|| a8().ownerUid==I()
+allow read:   if H() || (a0());
+allow create: if bp() && i().byUid==J();
+allow delete: if (G() && (z().byUid==J()
+|| a8().ownerUid==J()
 || B()))
 || bk();
 }
 match /activity/{adoc} {
-allow read:   if J() || (a0());
-allow create: if bP() && i().byUid==I();
+allow read:   if H() || (a0());
+allow create: if bP() && i().byUid==J();
 }
 }
 match /project_denim_products/{pid} {
@@ -1336,12 +1336,12 @@ allow update: if (aK() || bK(trackingNumber)) && (
 && ak(i(), z())
 && i().priorVoids is list
 && i().priorVoids.size() <= 20
-&& i().priorVoids.size() == H('priorVoids', []).size() + 1 ) );
+&& i().priorVoids.size() == I('priorVoids', []).size() + 1 ) );
 match /events/{ev} {
 allow read: if D() || aO();
 allow create: if (aK() || bK(trackingNumber))
 && ev.matches('^[0-9]{13}-[a-z0-9]{4}$')
-&& K(i(), j('type,at,by,byName,cn,data'))
+&& L(i(), j('type,at,by,byName,cn,data'))
 && i().type in j('received,received_again,void')
 && V(i().at)
 && F(i().by)
@@ -1370,7 +1370,7 @@ return id.matches('^[A-Z0-9-]{6,40}$')
 && d.rev is int;
 }
 match /courier_returns/{trackingNumber} {
-allow read: if J() || a3();
+allow read: if H() || a3();
 allow create: if a3()
 && Z(j('trackingNumber,orderRef,city,status,receivedAt,receivedDay,receivedBy,receivedByName,method,condition,denim,unmatched,statusMismatch,note,snap,rev'))
 && cT(i(), trackingNumber)
@@ -1390,12 +1390,12 @@ allow update: if a3() && (
 && ak(i(), z())
 && i().priorVoids is list
 && i().priorVoids.size() <= 20
-&& i().priorVoids.size() == H('priorVoids', []).size() + 1 ) );
+&& i().priorVoids.size() == I('priorVoids', []).size() + 1 ) );
 match /events/{ev} {
-allow read: if J() || a3();
+allow read: if H() || a3();
 allow create: if a3()
 && ev.matches('^[0-9]{13}-[a-z0-9]{4}$')
-&& K(i(), j('type,at,by,byName,cn,data'))
+&& L(i(), j('type,at,by,byName,cn,data'))
 && i().type in j('received,received_again,void')
 && V(i().at)
 && F(i().by)
@@ -1410,7 +1410,7 @@ match /project_denim_settings/{sid} {
 allow read: if D() || aP();
 allow create, update: if aK()
 && sid == 'main'
-&& K(i(), j('manufacturing,trims,rto,marketing,polybag,taxCod,taxOnline,babarPct,updatedAt,updatedBy'))
+&& L(i(), j('manufacturing,trims,rto,marketing,polybag,taxCod,taxOnline,babarPct,updatedAt,updatedBy'))
 && aL(i().manufacturing, 0, 100000)
 && aL(i().trims, 0, 10000)
 && aL(i().rto, 0, 10000)
@@ -1438,8 +1438,8 @@ match /project_denim_payments/{pid} {
 allow read: if aM();
 allow create: if (aA() || ca())
 && pid.matches('^[0-9]{13}-[a-z0-9]{4}$')
-&& K(i(), j('amount,paidOn,method,reference,note,by,byName,at,status'))
-&& L(i().amount, 1, 100000000)
+&& L(i(), j('amount,paidOn,method,reference,note,by,byName,at,status'))
+&& M(i().amount, 1, 100000000)
 && ad(i().paidOn)
 && i().method in j('bank,cash,other')
 && P(i().reference, 60)
@@ -1462,7 +1462,7 @@ match /project_denim_cost_proposals/{pid} {
 allow read: if aM();
 allow create: if aA()
 && pid.matches('^[0-9]{13}-[a-z0-9]{4}$')
-&& K(i(), j('key,proposedAmount,fromAmount,effectiveFrom,reason,proposedBy,proposedByName,at,status'))
+&& L(i(), j('key,proposedAmount,fromAmount,effectiveFrom,reason,proposedBy,proposedByName,at,status'))
 && i().key in j('manufacturing,trims,rto,marketing,polybag,taxCod,taxOnline,babarPct')
 && cx(i().key, i().proposedAmount)
 && cx(i().key, i().fromAmount)
@@ -1485,7 +1485,7 @@ match /events/{ev} {
 allow read: if aM();
 allow create: if (aA() || aO())
 && ev.matches('^[0-9]{13}-[a-z0-9]{4}$')
-&& K(i(), j('type,at,by,byName,pid,text'))
+&& L(i(), j('type,at,by,byName,pid,text'))
 && i().type in j('proposed,approved,rejected,withdrawn,comment')
 && (i().type in j('proposed,withdrawn') ? aA() : (i().type in j('approved,rejected') ? aO() : true))
 && V(i().at)
@@ -1500,8 +1500,8 @@ match /project_denim_intake/{iid} {
 allow read: if aM();
 allow create: if aA()
 && iid.matches('^[0-9]{13}-[a-z0-9]{4}$')
-&& K(i(), j('qty,rowCount,fileName,hash,dupOf,rows,by,byName,at,status'))
-&& L(i().qty, 1, 150000000)
+&& L(i(), j('qty,rowCount,fileName,hash,dupOf,rows,by,byName,at,status'))
+&& M(i().qty, 1, 150000000)
 && i().rows is list && i().rows.size() >= 1 && i().rows.size() <= 1500
 && i().rowCount is int && i().rowCount == i().rows.size()
 && P(i().fileName, 120)
@@ -1522,7 +1522,7 @@ allow update: if aA()
 && aD(i().voidReason) && i().voidReason.size() >= 3;
 }
 function cv(d) {
-return K(d, j('kind,text,by,byName,role,at,ref'))
+return L(d, j('kind,text,by,byName,role,at,ref'))
 && d.kind in j('msg,hide')
 && ay(d.by)
 && P(d.byName, 60)
@@ -1535,9 +1535,9 @@ return K(d, j('kind,text,by,byName,role,at,ref'))
 : (aA() && d.text.size() <= 200 && d.ref.matches('^[0-9]{13}-[a-z0-9]{4}$')));
 }
 function cw(d, tk) {
-return K(d, j('type,count,lastAt,lastBy,lastByName'))
+return L(d, j('type,count,lastAt,lastBy,lastByName'))
 && d.type == tk.split('_')[0]
-&& L(d.count, 1, 100000)
+&& M(d.count, 1, 100000)
 && V(d.lastAt)
 && ay(d.lastBy)
 && P(d.lastByName, 60);
@@ -1574,7 +1574,7 @@ match /project_denim_ledger/{lid} {
 allow read: if aM();
 }
 match /project_denim_stock/{sid} {
-allow read: if J() || cb();
+allow read: if H() || cb();
 }
 match /shopify_products/{doc} {
 allow read:  if D();
@@ -1611,7 +1611,7 @@ function c3(h) {
 return E('creator_handles', h);
 }
 match /creators/{id} {
-allow read: if J() || (ac());
+allow read: if H() || (ac());
 allow create, update: if ac()
 && i().ig_handle is string
 && i().status in j('active,do_not_use,blacklisted')
@@ -1619,7 +1619,7 @@ allow create, update: if ac()
 allow delete: if ac();
 }
 match /creator_handles/{handle} {
-allow read: if J() || (ac());
+allow read: if H() || (ac());
 allow create: if ac()
 && i().handle == handle
 && i().creatorId is string;
@@ -1628,7 +1628,7 @@ allow delete: if ac()
 || getAfter(E('creators', z().creatorId)).data.ig_handle != handle);
 }
 match /dispatches/{id} {
-allow read: if J() || (ac());
+allow read: if H() || (ac());
 allow create: if ac()
 && i().creator_id is string
 && exists(E('creators', i().creator_id))
@@ -1643,21 +1643,21 @@ allow create: if ac()
 allow update: if ac()
 && i().type == z().type
 && i().creator_id == z().creator_id
-&& C('paid_pr_request_id', null) == H('paid_pr_request_id', null)
-&& C('has_discount_code', false) == H('has_discount_code', false)
-&& C('discount_code_id', null) == H('discount_code_id', null)
-&& C('code_lock_at', null) == H('code_lock_at', null)
+&& C('paid_pr_request_id', null) == I('paid_pr_request_id', null)
+&& C('has_discount_code', false) == I('has_discount_code', false)
+&& C('discount_code_id', null) == I('discount_code_id', null)
+&& C('code_lock_at', null) == I('code_lock_at', null)
 && i().status in ['','confirmed','in_transit','shipped','content_received','on_hold_stock'];
 allow delete: if ac()
 && z().type == 'organic'
-&& H('has_discount_code', false) == false
-&& H('discount_code_id', null) == null;
+&& I('has_discount_code', false) == false
+&& I('discount_code_id', null) == null;
 }
 match /paid_pr_requests/{id} {
-allow read: if J() || (ac());
+allow read: if H() || (ac());
 allow create: if ac()
 && i().status == 'pending'
-&& i().requested_by_user_id == I()
+&& i().requested_by_user_id == J()
 && i().creator_id is string
 && (i().creator_id == ''
 || exists(E('creators', i().creator_id)))
@@ -1676,7 +1676,7 @@ allow update: if
 || (cd()
 && z().status == 'pending'
 && i().status in j('approved,rejected')
-&& i().decided_by_user_id == I()
+&& i().decided_by_user_id == J()
 && N(i(), z())
 .hasOnly(j('status,decided_by_user_id,decided_at,rejection_reason,dispatch_id,updated_at'))
 && ((i().status == 'approved'
@@ -1692,17 +1692,17 @@ allow update: if
 .hasOnly(j('payment_status,payment_method,payment_reference,payment_date,payment_logged_by_user_id,payment_logged_at,updated_at')));
 allow delete: if z().status == 'pending'
 && (B()
-|| (ac() && z().requested_by_user_id == I()));
+|| (ac() && z().requested_by_user_id == J()));
 }
 match /discount_codes/{id} {
-allow read: if J() || (ac());
+allow read: if H() || (ac());
 }
 match /marketing_settings/{doc} {
-allow read: if J() || (ac());
+allow read: if H() || (ac());
 allow write: if ac();
 }
 match /scoring_config/{doc} {
-allow read: if J() || (ac());
+allow read: if H() || (ac());
 allow write: if dL();
 }
 match /tac_categories/{prefix} {
@@ -1920,7 +1920,7 @@ allow create: if R()
 allow update: if R()
 && N(i(), z())
 .hasOnly(j('unit,grossPerPiece,tolerancePct,sizes,sizeModel,reason,rev,updatedAt,updatedBy'))
-&& C('rev', 0) == H('rev', 0) + 1
+&& C('rev', 0) == I('rev', 0) + 1
 && cE(i())
 && bE();
 }
@@ -1943,7 +1943,7 @@ allow create: if R()
 allow update: if R()
 && N(i(), z())
 .hasOnly(j('placements,pantones,embroidery,notes,reason,rev,updatedAt,updatedBy'))
-&& C('rev', 0) == H('rev', 0) + 1
+&& C('rev', 0) == I('rev', 0) + 1
 && bC(i())
 && C('reason', '') is string
 && C('reason', '').size() >= 1
@@ -2009,10 +2009,10 @@ allow create: if R()
 allow update: if R()
 && N(i(), z())
 .hasOnly(j('marks,rev,noteCount,lastNote,lastNoteBy,lastNoteAt,updatedAt,updatedBy,updatedByName'))
-&& C('rev', 0) == H('rev', 0) + 1
-&& (C('noteCount', -1) == H('noteCount', 0)
-|| C('noteCount', -1) == H('noteCount', 0) + 1)
-&& (C('lastNoteAt', 0) == H('lastNoteAt', 0)
+&& C('rev', 0) == I('rev', 0) + 1
+&& (C('noteCount', -1) == I('noteCount', 0)
+|| C('noteCount', -1) == I('noteCount', 0) + 1)
+&& (C('lastNoteAt', 0) == I('lastNoteAt', 0)
 || a9(C('lastNoteAt', 0)))
 && cB(i());
 match /notes/{row} {
@@ -2035,7 +2035,7 @@ function cf() { return aj(['faizan@groovy.op', 'haris@groovy.op', 'shahmeer@groo
 function aG() { return cf() || R(); }
 function bG(m) { return m is map && m.keys().size() >= 1 && m.keys().size() <= 12; }
 function cF(l, id) {
-return l is map && K(l, j('sizes,total,cutAt,cutBy,lockedAt,lockedBy,source'))
+return l is map && L(l, j('sizes,total,cutAt,cutBy,lockedAt,lockedBy,source'))
 && bG(l.sizes) && l.total is int && l.total > 0
 && A(l.cutAt, 0, 40) && A(l.cutBy, 0, 60)
 && F(l.lockedBy) && V(l.lockedAt)
@@ -2065,7 +2065,7 @@ return U(d, j('poId,status,rev,cutLock,lotCount,voidCount,lastLotAt,overrides,le
 && (!('tolBasis' in d) || d.tolBasis != 'total' || get(E('pos', id)).data.get('flow', null) == 2)
 && d.poId == id
 && d.rev is int
-&& L(d.lotCount, 0, 100000)
+&& M(d.lotCount, 0, 100000)
 && d.voidCount is int
 && d.lastLotAt is number
 && d.overrides is list && d.legacyIds is list
@@ -2187,12 +2187,12 @@ return U(d, j('poId,type,status,flow,by,byName,byUid,at,day,month,dev,total,code
 && d.type in j('receive,disp')
 && id.matches('^' + d.poId + '-' + (d.type == 'receive' ? 'R' : 'D') + '-[0-9]{13}-[A-Za-z0-9]{4}$')
 && d.status == 'live' && d.flow == 2
-&& F(d.by) && d.byUid == I()
+&& F(d.by) && d.byUid == J()
 && P(d.byName, 60)
 && cM(d.at)
 && ad(d.day) && d.month is string && d.month.matches('^[0-9]{4}-[0-9]{2}$')
 && P(d.dev, 60)
-&& L(d.total, 1, 100000)
+&& M(d.total, 1, 100000)
 && (!('code' in d) || (P(d.code, 60)))
 && (!('article' in d) || (P(d.article, 120)))
 && (!('cutMaster' in d) || (P(d.cutMaster, 60)))
@@ -2249,13 +2249,13 @@ allow create: if R() && (
 allow update: if R() && (
 (doc == 'main'
 && cD(i())
-&& C('rev', 0) == H('rev', 0) + 1
-&& (C('pcOnlyHard', false) == H('pcOnlyHard', false) || B()))
+&& C('rev', 0) == I('rev', 0) + 1
+&& (C('pcOnlyHard', false) == I('pcOnlyHard', false) || B()))
 || (doc == 'counters'
 && Z(j('cutting_masters,updatedAt,updatedBy'))
 && C('cutting_masters', 0) is number
-&& C('cutting_masters', 0) > H('cutting_masters', 0)
-&& C('cutting_masters', 0) <= H('cutting_masters', 0) + 50
+&& C('cutting_masters', 0) > I('cutting_masters', 0)
+&& C('cutting_masters', 0) <= I('cutting_masters', 0) + 50
 && ax('updatedAt')
 && F(C('updatedBy', ''))));
 }
@@ -2283,78 +2283,78 @@ return U(d, j('dailyCapacity,skipDays,offWeekdays,delayTargetDays,stuckDays,gros
 && F(d.get('updatedBy', ''));
 }
 match /board_config/{doc} {
-allow read:  if J() || (ai());
+allow read:  if H() || (ai());
 allow write: if aJ();
 }
 match /board_lists/{id} {
-allow read: if J() || (ai()
-&& ( (z().kind == 'shared' && I() in z().memberUids)
-|| I() == z().adminUid ));
+allow read: if H() || (ai()
+&& ( (z().kind == 'shared' && J() in z().memberUids)
+|| J() == z().adminUid ));
 allow create: if ai()
-&& i().adminUid == I()
+&& i().adminUid == J()
 && ( ae()
 ? ( C('qa', false) == true
-&& C('memberUids', []) == [I()] )
+&& C('memberUids', []) == [J()] )
 : C('qa', false) != true );
 allow update: if ai()
-&& (I() == z().adminUid || aJ())
+&& (J() == z().adminUid || aJ())
 && cQ(i(), z())
 && ( !ae()
-|| ( H('qa', false) == true
-&& i().adminUid == I()
-&& C('memberUids', []) == [I()] ) );
+|| ( I('qa', false) == true
+&& i().adminUid == J()
+&& C('memberUids', []) == [J()] ) );
 allow delete: if ai()
-&& (I() == z().adminUid || aJ())
-&& ( !ae() || H('qa', false) == true );
+&& (J() == z().adminUid || aJ())
+&& ( !ae() || I('qa', false) == true );
 }
 match /board_items/{id} {
-allow read: if J() || (ai()
-&& (z().visibility == 'shared' || I() == z().ownerUid));
+allow read: if H() || (ai()
+&& (z().visibility == 'shared' || J() == z().ownerUid));
 allow create: if ai()
-&& i().ownerUid == I()
-&& I() in i().assigneeUids
+&& i().ownerUid == J()
+&& J() in i().assigneeUids
 && ( ae()
 ? ( C('qa', false) == true
-&& i().assigneeUids == [I()]
+&& i().assigneeUids == [J()]
 && bJ(C('listId', null)) )
 : C('qa', false) != true );
 allow update: if ai()
-&& ( I() in z().assigneeUids
-|| I() == z().ownerUid
-|| e4(H('listId', null))
+&& ( J() in z().assigneeUids
+|| J() == z().ownerUid
+|| e4(I('listId', null))
 || aJ() )
 && e5()
 && cQ(i(), z())
 && ( !ae()
-|| ( z().ownerUid == I()
-&& H('qa', false) == true
-&& i().ownerUid == I()
-&& i().assigneeUids == [I()]
+|| ( z().ownerUid == J()
+&& I('qa', false) == true
+&& i().ownerUid == J()
+&& i().assigneeUids == [J()]
 && bJ(C('listId', null)) ) );
 allow delete: if ai()
-&& (I() == z().ownerUid || aJ())
-&& ( H('locked', false) != true
-|| I() == H('lockedBy', '')
+&& (J() == z().ownerUid || aJ())
+&& ( I('locked', false) != true
+|| J() == I('lockedBy', '')
 || aJ() )
 && ( !ae()
-|| ( H('qa', false) == true
-&& bJ(H('listId', null)) ) );
+|| ( I('qa', false) == true
+&& bJ(I('listId', null)) ) );
 match /comments/{c} {
-allow read:   if J() || (ai() && cP(id));
-allow create: if ai() && i().authorUid == I()
+allow read:   if H() || (ai() && cP(id));
+allow create: if ai() && i().authorUid == J()
 && ( !ae() || bm(id) );
-allow update: if ai() && z().authorUid == I()
+allow update: if ai() && z().authorUid == J()
 && ( !ae() || bm(id) );
-allow delete: if ai() && (z().authorUid == I() || aJ())
+allow delete: if ai() && (z().authorUid == J() || aJ())
 && ( !ae() || bm(id) );
 }
 match /activity/{a} {
-allow read:   if J() || (ai() && cP(id));
-allow create: if ai() && i().byUid == I()
+allow read:   if H() || (ai() && cP(id));
+allow create: if ai() && i().byUid == J()
 && ( !ae() || bm(id) );
 }
 }
-function M() {
+function K() {
 return aj(j('afnan@groovy.op,ammar@groovy.op'));
 }
 function af() { return al().email.split('@')[0]; }
@@ -2464,7 +2464,7 @@ let o = z();
 let n = i();
 let x = n.get('dispute', null);
 let h = o.get('disputes', []);
-return M()
+return K()
 && o.get('derived', false) == true
 && o.status != 'void'
 && aa(n, o, j('dispute,disputes'))
@@ -2497,8 +2497,8 @@ return M()
 function d6(docId) {
 let n = i();
 let c = n.get('collection', null);
-let was = resource == null ? null : H('collection', null);
-return M()
+let was = resource == null ? null : I('collection', null);
+return K()
 && U(n, j('doc,collection,at,by,releasedAt'))
 && n.get('doc', null) == docId
 && n.get('by', null) == af()
@@ -2527,7 +2527,7 @@ return co(g) ? g : '2026-10-01';
 }
 function a5(dt, docId, statuses) {
 let d = i();
-return M()
+return K()
 && d.by == af()
 && d.dt == dt
 && d.status in statuses
@@ -2547,7 +2547,7 @@ let n = i();
 let derived = j('rev,edits,month,quarter,fy,historical,difference,bookBalance,flags,reviewedAt,reviewedBy');
 let figures = j('date,amount,tax,party,account,holder,from,to,owner,lines,counted,net');
 let k = N(n, o);
-return M()
+return K()
 && o.status != 'void'
 && n.status == o.status
 && n.dt == o.dt && n.no == o.no && n.by == o.by && n.ts == o.ts
@@ -2580,7 +2580,7 @@ return M()
 function a7() {
 let o = z();
 let n = i();
-return M()
+return K()
 && o.status != 'void' && n.status == 'void'
 && n.voidedBy == af()
 && bx(n.voidReason)
@@ -2590,7 +2590,7 @@ return M()
 function cl() {
 let o = z();
 let n = i();
-return M()
+return K()
 && o.status == 'pending' && n.status == 'posted'
 && aa(n, o, j('status,confirmedBy,confirmedAt,confirmedFor,confirmVia'))
 && n.confirmedBy == af()
@@ -2601,7 +2601,7 @@ return M()
 }
 function aZ() {
 let n = i();
-return M()
+return K()
 && aa(n, z(), j('reviewedAt,reviewedBy'))
 && n.reviewedBy == af()
 && !aR(z().quarter);
@@ -2609,7 +2609,7 @@ return M()
 function ef() {
 let o = z();
 let n = i();
-return M()
+return K()
 && Y(o, 'reopenedAt')
 && aa(n, o, j('reopenedAt,reopenedBy,reopenReason'))
 && n.reopenedAt != null
@@ -2620,7 +2620,7 @@ function ee(q) {
 let o = z();
 let n = i();
 let a = E('ma_audit', n.relockAudit);
-return M()
+return K()
 && !(o.get('locked', false) == true && Y(o, 'reopenedAt'))
 && aa(n, o, j('locked,reopenedAt,reopenedBy,reopenReason,closedBy,closedAt,relockAudit,reopens'))
 && n.quarter == q
@@ -2636,18 +2636,18 @@ return M()
 && getAfter(a).data.target.dt == 'close'
 && getAfter(a).data.target.id == q;
 }
-match /ma_accounts/{id}    { allow read, create, update: if M(); }
-match /ma_sv_accounts/{id} { allow read, create, update: if M(); }
-match /ma_parties/{id}     { allow read, create, update: if M(); }
-match /ma_items/{id}       { allow read, create, update: if M(); }
-match /ma_settings/{id}    { allow read, create, update: if M(); }
-match /ma_commitments/{id} { allow read, create, update: if M(); }
-match /ma_counters/{id}    { allow read, create, update: if M(); }
-match /ma_feedback/{id}    { allow read, create, update: if M(); }
+match /ma_accounts/{id}    { allow read: if H() || K(); allow create, update: if K(); }
+match /ma_sv_accounts/{id} { allow read: if H() || K(); allow create, update: if K(); }
+match /ma_parties/{id}     { allow read: if H() || K(); allow create, update: if K(); }
+match /ma_items/{id}       { allow read: if H() || K(); allow create, update: if K(); }
+match /ma_settings/{id}    { allow read: if H() || K(); allow create, update: if K(); }
+match /ma_commitments/{id} { allow read: if H() || K(); allow create, update: if K(); }
+match /ma_counters/{id}    { allow read: if H() || K(); allow create, update: if K(); }
+match /ma_feedback/{id}    { allow read: if H() || K(); allow create, update: if K(); }
 function cO(id, old) {
 let d = i();
 let e = d.v[d.v.size() - 1];
-return M()
+return K()
 && U(d, j('k,leg,n,v'))
 && d.leg in j('fab,sti,prn,emb,trm,dye,pkg,tot,del,rtn,run,ads,tgt')
 && id == d.k + '~' + d.leg
@@ -2658,55 +2658,55 @@ return M()
 && (e.val == null || e.val is map || (e.val is number && e.val >= 0));
 }
 match /ma_std_costs/{id} {
-allow read: if M();
+allow read: if H() || K();
 allow create: if cO(id, []);
 allow update: if cO(id, z().v);
 }
 match /ma_std_base/{id} {
-allow read: if M();
-allow create, update: if M() && id == 'shopify'
+allow read: if H() || K();
+allow create, update: if K() && id == 'shopify'
 && Z(j('type,v,made,from,to,shop,p,n,by,at')) && i().by == af();
 }
 match /ma_journal/{docId} {
-allow read:   if M();
+allow read:   if H() || K();
 allow create: if a5('journal', docId, ['posted']);
 allow update: if a6('journal', j('date,holder,account,payee,amount,tax,costCentre,labelKind,channel,po,article,commitmentId,commitmentPeriod,owner,lines,note,tags,attachments'))
 || a7() || aZ();
 }
 match /ma_transfer/{docId} {
-allow read:   if M();
+allow read:   if H() || K();
 allow create: if a5('transfer', docId, j('posted,pending'));
 allow update: if a6('transfer', j('date,from,to,amount,note,attachments'))
 || a7() || cl() || aZ();
 }
 match /ma_counts/{docId} {
-allow read:   if M();
+allow read:   if H() || K();
 allow create: if a5('count', docId, ['posted']);
 allow update: if a6('count', j('date,counted,amount,note,attachments'))
 || a7() || aZ();
 }
 match /ma_cpr/{docId} {
-allow read:   if M();
+allow read:   if H() || K();
 allow create: if eg(docId);
-allow update: if H('derived', null) == false
+allow update: if I('derived', null) == false
 ? (a6('cpr', j('date,ref,lines,amount,net,grossCod,fees,taxes,tax,parcels,note,tags,attachments'))
 || a7() || aZ())
-: (H('derived', false) == true && (aZ() || d9()));
+: (I('derived', false) == true && (aZ() || d9()));
 }
 match /ma_collection/{docId} {
-allow read:   if M();
+allow read:   if H() || K();
 allow create: if a5('collection', docId, j('posted,pending')) && docId.matches('^CL-[0-9]{2}-[0-9]{4,}$')
 && d4(docId);
 allow update: if a6('collection', j('date,holder,amount,collectedBy,note,tags,attachments'))
 || a7() || cl() || aZ();
 }
 match /ma_claims/{docId} {
-allow read: if M();
+allow read: if H() || K();
 allow create, update: if d6(docId);
 }
 match /ma_closes/{q} {
-allow read: if M();
-allow create: if M()
+allow read: if H() || K();
+allow create: if K()
 && q.matches('^[0-9]{4}-Q[1-4]$')
 && i().quarter == q
 && i().locked == true
@@ -2715,26 +2715,26 @@ allow create: if M()
 allow update: if ef() || ee(q);
 }
 match /ma_audit/{id} {
-allow read: if M();
-allow create: if M()
+allow read: if H() || K();
+allow create: if K()
 && i().by == af()
 && i().at is number
 && math.abs(i().at - request.time.toMillis()) <= 300000;
 }
 match /ma_backups/{id} {
-allow read: if M();
+allow read: if H() || K();
 }
 match /ma_runs/{id} {
-allow read: if M();
+allow read: if H() || K();
 }
 match /ma_shares/{token} {
-allow read: if M();
+allow read: if H() || K();
 }
 function bg() { return aj(j('abbas@groovy.op,mustafa@groovy.op,afnan@groovy.op,ammar@groovy.op')); }
 function cc() { return B() || Q(); }
 function bq(v) { return v is number && v > 0 && math.floor(v) == v && ag(v, 300000); }
 function bW(d, id) {
-return K(d, j('key,name,aliases,contact,phone,address,processTypes,notes,expectedBackDays,active,createdBy,createdAt,updatedBy,updatedAt,rev'))
+return L(d, j('key,name,aliases,contact,phone,address,processTypes,notes,expectedBackDays,active,createdBy,createdAt,updatedBy,updatedAt,rev'))
 && d.key == id
 && A(d.name, 1, 80)
 && aH(d.aliases, 20)
@@ -2743,7 +2743,7 @@ return K(d, j('key,name,aliases,contact,phone,address,processTypes,notes,expecte
 && A(d.address, 0, 200)
 && aH(d.processTypes, 12)
 && A(d.notes, 0, 500)
-&& (d.expectedBackDays == null || (L(d.expectedBackDays, 1, 365)))
+&& (d.expectedBackDays == null || (M(d.expectedBackDays, 1, 365)))
 && d.active is bool
 && F(d.updatedBy) && bq(d.updatedAt)
 && d.rev is int;
@@ -2767,9 +2767,9 @@ return U(d, j('expectedBackDays,backdateDays,pdfOnePageLines,units,purposes,reas
 && d.schema == 1
 && d.rev is int && d.rev >= 1
 && bq(d.updatedAt) && F(d.updatedBy)
-&& (!('expectedBackDays' in d) || (L(d.expectedBackDays, 1, 365)))
-&& (!('backdateDays' in d) || (L(d.backdateDays, 0, 365)))
-&& (!('pdfOnePageLines' in d) || (L(d.pdfOnePageLines, 1, 50)))
+&& (!('expectedBackDays' in d) || (M(d.expectedBackDays, 1, 365)))
+&& (!('backdateDays' in d) || (M(d.backdateDays, 0, 365)))
+&& (!('pdfOnePageLines' in d) || (M(d.pdfOnePageLines, 1, 50)))
 && (!('units' in d) || (d.units is list && au(d.units, 1, 8)))
 && (!('purposes' in d) || (d.purposes is list && au(d.purposes, 1, 20)))
 && (!('reasonLabels' in d) || (d.reasonLabels is map && d.reasonLabels.keys().size() == 4))
@@ -2867,7 +2867,7 @@ return n.id == o.id && (
 );
 }
 function dc() {
-return B() || (Q() && H('gpType', '') == 'fabric' && !('gpReason' in z()));
+return B() || (Q() && I('gpType', '') == 'fabric' && !('gpReason' in z()));
 }
 function di(d, id) {
 let pp = E('gatepasses', d.gpNum);
@@ -2929,7 +2929,7 @@ return A(d.title, 1, 120)
 && d.expired is bool;
 }
 function cX(d) {
-return K(d, j('title,body,audience,pinned,important,postedBy,postedByName,createdAt,expiresOn,expired,rev'))
+return L(d, j('title,body,audience,pinned,important,postedBy,postedByName,createdAt,expiresOn,expired,rev'))
 && bM(d)
 && d.postedBy == av()
 && A(d.postedByName, 0, 60)
@@ -2943,7 +2943,7 @@ return aa(n, o, j('title,body,audience,pinned,important,expiresOn,expired,rev'))
 && ak(n, o);
 }
 match /announcements/{id} {
-allow read: if J() || bN();
+allow read: if H() || bN();
 allow create: if an() && cX(i());
 allow update: if an() && cY(z(), i());
 }
@@ -2951,7 +2951,7 @@ match /announcement_reads/{rid} {
 allow read: if ah()
 || (bL() && z().username == av());
 allow create: if bN()
-&& K(i(), j('announcementId,username,readAt'))
+&& L(i(), j('announcementId,username,readAt'))
 && i().announcementId is string && i().announcementId.size() >= 1
 && i().username == av()
 && i().readAt is int
@@ -2965,7 +2965,7 @@ return B()
 || (aX() && al().get('empId', '') != '' && dY() in ['P4', 'P5']);
 }
 function dX(d) {
-return K(d, j('employeeId,employeeName,machineId,department,type,details,loggedBy,loggedByName,via,sentTo,status,createdAt,seenAt,doneAt,rev,history'))
+return L(d, j('employeeId,employeeName,machineId,department,type,details,loggedBy,loggedByName,via,sentTo,status,createdAt,seenAt,doneAt,rev,history'))
 && A(d.employeeId, 1, 64)
 && A(d.employeeName, 1, 80)
 && d.machineId is string && d.machineId.size() == 4
@@ -2991,7 +2991,7 @@ return aa(n, o, j('status,seenAt,doneAt,rev,history'))
 || (o.status == 'Done' && n.status == 'Open'));
 }
 match /kiosk_requests/{id} {
-allow read: if J() || bu();
+allow read: if H() || bu();
 allow create: if bu() && dX(i());
 allow update: if bu() && dZ(z(), i());
 }
@@ -3009,7 +3009,7 @@ function dQ(l) {
 return l is list&&l.size() <= 10&&(l.size() < 1||aC(l[0])&&(l.size() < 2||aC(l[1])&&(l.size() < 3||aC(l[2])&&(l.size() < 4||aC(l[3])&&(l.size() < 5||aC(l[4])
 &&(l.size() < 6||aC(l[5])&&(l.size() < 7||aC(l[6])&&(l.size() < 8||aC(l[7])&&(l.size() < 9||aC(l[8])&&(l.size() < 10||aC(l[9])))))))))));
 }
-function dV(a,b) { return (a == null||L(a,0,10000000))&&(b == null||L(b,0,10000000)&&(a == null||b == 0||b >= a)); }
+function dV(a,b) { return (a == null||M(a,0,10000000))&&(b == null||M(b,0,10000000)&&(a == null||b == 0||b >= a)); }
 function bt(d) {
 return U(d,dS())&&d.get('channels',[]) == []
 &&A(d.ref,4,12)
@@ -3020,11 +3020,11 @@ return U(d,dS())&&d.get('channels',[]) == []
 &&d.location in j('Karachi factory,Office,Remote')
 &&d.employmentType in j('Full time,Part time,Contract,Piece rate')
 &&d.workplaceType == 'On site'
-&&L(d.vacancies,1,999)
+&&M(d.vacancies,1,999)
 &&A(d.shift,0,60)
 &&bl(d.issueDate)&&bl(d.closeDate)
 &&(d.issueDate.size() == 0||d.closeDate.size() == 0||d.closeDate >= d.issueDate)
-&&L(d.get('grade',1),1,5)&&A(d.get('notes',''),0,1000)&&bl(d.get('neededBy',''))
+&&M(d.get('grade',1),1,5)&&A(d.get('notes',''),0,1000)&&bl(d.get('neededBy',''))
 &&(d.get('neededBy','').size() == 0||d.issueDate.size() == 0||d.get('neededBy','') >= d.issueDate)
 &&d.urgent is bool
 &&A(d.description,0,4000)
@@ -3069,7 +3069,7 @@ return n.rev == o.rev + 1
 &&(t == 'pending' ? dU(o,n,u) : t == 'approved'&&u in ['ammar','afnan']&&dT(o,n)&&(o.status == 'Draft' ? bt(n) : N(n,o).hasOnly(j('status,posted,updatedAt,rev,channels'))&&n.posted.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')&&n.updatedAt is int&&dQ(n.get('channels',[]))));
 }
 match /job_openings/{id} {
-allow read: if J()||S();
+allow read: if H()||S();
 allow create: if ck()&&dR(i());
 allow update: if ck()&&dW(z(),i());
 }
@@ -3086,7 +3086,7 @@ return U(d, ci()) && T(d, ci())
 && d.source in j('Walk-in,Referral,Rozee,LinkedIn,Instagram')
 && A(d.phone, 0, 20)
 && d.cnicLast6 is string && (d.cnicLast6.size() == 0 || d.cnicLast6.matches('^[0-9]{6}$'))
-&& L(d.expectedSalary, 0, 10000000)
+&& M(d.expectedSalary, 0, 10000000)
 && d.applied is string && d.applied.size() == 10
 && aE(d.docs, 8)
 && d.notes is list && au(d.notes, 1, 200)
@@ -3121,7 +3121,7 @@ return U(d, cg()) && T(d, cg())
 && d.mode in j('In person,Phone')
 && aN(d.date) && d.time is string && d.time.matches('^[0-9]{2}:[0-9]{2}$')
 && am(d, j('Scheduled,Done'))
-&& L(d.rating, 0, 5)
+&& M(d.rating, 0, 5)
 && d.recommendation in ['','Hire','No hire']
 && A(d.feedback, 0, 1000)
 && A(d.createdBy, 0, 64)
@@ -3143,7 +3143,7 @@ allow create: if S() && dM(i());
 allow update: if S() && dN(z(), i());
 }
 function cs(id, d) {
-return K(d, j('kind,employee,employeeName,designation,joined,items,startedBy,startedAt,updatedAt,rev'))
+return L(d, j('kind,employee,employeeName,designation,joined,items,startedBy,startedAt,updatedAt,rev'))
 && d.kind == 'hire' && d.employee == id
 && A(d.employeeName, 1, 80)
 && A(d.designation, 0, 80)
@@ -3153,7 +3153,7 @@ return K(d, j('kind,employee,employeeName,designation,joined,items,startedBy,sta
 && d.startedAt is int && d.updatedAt is int && d.rev is int;
 }
 function ct(d) {
-return K(d, j('kind,items,updatedBy,updatedAt,rev'))
+return L(d, j('kind,items,updatedBy,updatedAt,rev'))
 && d.kind == 'template'
 && d.items is list && au(d.items, 1, 40)
 && A(d.updatedBy, 0, 64)

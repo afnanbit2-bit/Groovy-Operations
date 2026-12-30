@@ -1,0 +1,285 @@
+{
+  "tool": "rules-publish",
+  "version": 2,
+  "mode": "publish",
+  "phase": "release",
+  "project": "groovy-gatepass",
+  "database": "(default)",
+  "status": "published",
+  "stop": null,
+  "exit": 0,
+  "startedAt": "2026-12-30T04:44:28.465Z",
+  "request": {
+    "id": "20261230-0330utc-ammar-qa-reads",
+    "source": "rules-publish-requests/20261230-0330utc-ammar-qa-reads.json @ 5c1ddee95f70e8ac020776e78ad75260d1a00b11"
+  },
+  "who": "Ammar's Claude",
+  "what": "Test login may read (look only) the 21 Master Accounts collections and bridge_parcels; writes unchanged",
+  "warnings": [
+    "[W] 2110:27 Ternary operator result if condition is true has a different type than if condition is false."
+  ],
+  "steps": [
+    "authenticated as rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+    "live: md5 fe2e393aeebdf59b4bf81cce4387a39f, 127,174 B, projects/groovy-gatepass/rulesets/ce885412-3b57-485e-802a-8cc0d41af60a, released 2026-12-29T06:35:42.131351Z, published by Ammar's Claude",
+    "rollback copy saved: ROLLBACK-live-20261230-0444utc-fe2e393a.rules",
+    "live is the shortened text of the readable copy READABLE-fe2e393aeebdf59b4bf81cce4387a39f.rules: the patch is applied to the readable text and the result shortened again",
+    "edits applied: #22 at line 754, #1 at line 2639, #2 at line 2640, #3 at line 2641, #4 at line 2642, #5 at line 2643, #6 at line 2644, #7 at line 2645, #8 at line 2646, #9 at line 2660, #10 at line 2665, #11 at line 2670, #12 at line 2676, #13 at line 2682, #14 at line 2688, #15 at line 2696, #16 at line 2703, #17 at line 2707, #18 at line 2717, #19 at line 2724, #20 at line 2727, #21 at line 2730",
+    "transform shortnames: 144,053 B -> 127,440 B, 329 function names (live is shortened: kept so)",
+    "result: md5 1129fa236be95724cd27d66ae613403a, 127,440 B",
+    "match blocks: live 175, result 175, added 0, missing 0, waived 0",
+    "compiled size (calculated): live 235,459 B, result 236,093 B compiled against the 256,000 B cap",
+    "AST nodes: live 17,541, result 17,601, ceiling 19,300",
+    "live is the text of the preview; result equals the previewed md5 1129fa236be95724cd27d66ae613403a",
+    "compile test: no errors",
+    "ruleset created: projects/groovy-gatepass/rulesets/aca2aa54-0efd-4adf-a1d5-7bcc31cd980b",
+    "release updated -> projects/groovy-gatepass/rulesets/aca2aa54-0efd-4adf-a1d5-7bcc31cd980b",
+    "verified: live md5 1129fa236be95724cd27d66ae613403a equals the deployed md5",
+    "no foreign ruleset was created since the base text was released"
+  ],
+  "kind": "patch",
+  "pin": null,
+  "expectedLiveMd5": null,
+  "expiresAt": "2026-12-31T03:07:58Z",
+  "lock": {
+    "session": "ammar",
+    "locks": [
+      {
+        "who": "Afnan's Claude",
+        "owner": "afnan",
+        "since": "2026-12-22T09:07:00.000Z",
+        "ageMin": 11257,
+        "fresh": false,
+        "mine": false
+      }
+    ],
+    "blocking": []
+  },
+  "serviceAccount": "rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+  "live": {
+    "md5": "fe2e393aeebdf59b4bf81cce4387a39f",
+    "bytes": 127174,
+    "rulesetName": "projects/groovy-gatepass/rulesets/ce885412-3b57-485e-802a-8cc0d41af60a",
+    "updateTime": "2026-12-29T06:35:42.131351Z",
+    "file": "ROLLBACK-live-20261230-0444utc-fe2e393a.rules",
+    "source": "api",
+    "note": "Google, fetched by this run",
+    "publishedBy": "Ammar's Claude",
+    "nodes": 17541,
+    "compiledBytes": 235459
+  },
+  "maxNodes": 19300,
+  "readableMd5": "bb686c95c94f90daac7506d9346ce481",
+  "patch": {
+    "edits": [
+      {
+        "index": 22,
+        "label": "QA read bridge_parcels",
+        "line": 754,
+        "removedBytes": 117,
+        "addedBytes": 131
+      },
+      {
+        "index": 1,
+        "label": "QA read ma_accounts",
+        "line": 2639,
+        "removedBytes": 81,
+        "addedBytes": 124
+      },
+      {
+        "index": 2,
+        "label": "QA read ma_sv_accounts",
+        "line": 2640,
+        "removedBytes": 81,
+        "addedBytes": 124
+      },
+      {
+        "index": 3,
+        "label": "QA read ma_parties",
+        "line": 2641,
+        "removedBytes": 81,
+        "addedBytes": 124
+      },
+      {
+        "index": 4,
+        "label": "QA read ma_items",
+        "line": 2642,
+        "removedBytes": 81,
+        "addedBytes": 124
+      },
+      {
+        "index": 5,
+        "label": "QA read ma_settings",
+        "line": 2643,
+        "removedBytes": 81,
+        "addedBytes": 124
+      },
+      {
+        "index": 6,
+        "label": "QA read ma_commitments",
+        "line": 2644,
+        "removedBytes": 81,
+        "addedBytes": 124
+      },
+      {
+        "index": 7,
+        "label": "QA read ma_counters",
+        "line": 2645,
+        "removedBytes": 81,
+        "addedBytes": 124
+      },
+      {
+        "index": 8,
+        "label": "QA read ma_feedback",
+        "line": 2646,
+        "removedBytes": 81,
+        "addedBytes": 124
+      },
+      {
+        "index": 9,
+        "label": "QA read ma_std_costs",
+        "line": 2660,
+        "removedBytes": 61,
+        "addedBytes": 75
+      },
+      {
+        "index": 10,
+        "label": "QA read ma_std_base",
+        "line": 2665,
+        "removedBytes": 60,
+        "addedBytes": 74
+      },
+      {
+        "index": 11,
+        "label": "QA read ma_journal",
+        "line": 2670,
+        "removedBytes": 64,
+        "addedBytes": 78
+      },
+      {
+        "index": 12,
+        "label": "QA read ma_transfer",
+        "line": 2676,
+        "removedBytes": 65,
+        "addedBytes": 79
+      },
+      {
+        "index": 13,
+        "label": "QA read ma_counts",
+        "line": 2682,
+        "removedBytes": 63,
+        "addedBytes": 77
+      },
+      {
+        "index": 14,
+        "label": "QA read ma_cpr",
+        "line": 2688,
+        "removedBytes": 60,
+        "addedBytes": 74
+      },
+      {
+        "index": 15,
+        "label": "QA read ma_collection",
+        "line": 2696,
+        "removedBytes": 67,
+        "addedBytes": 81
+      },
+      {
+        "index": 16,
+        "label": "QA read ma_claims",
+        "line": 2703,
+        "removedBytes": 61,
+        "addedBytes": 75
+      },
+      {
+        "index": 17,
+        "label": "QA read ma_closes",
+        "line": 2707,
+        "removedBytes": 57,
+        "addedBytes": 71
+      },
+      {
+        "index": 18,
+        "label": "QA read ma_audit",
+        "line": 2717,
+        "removedBytes": 57,
+        "addedBytes": 71
+      },
+      {
+        "index": 19,
+        "label": "QA read ma_backups",
+        "line": 2724,
+        "removedBytes": 59,
+        "addedBytes": 73
+      },
+      {
+        "index": 20,
+        "label": "QA read ma_runs",
+        "line": 2727,
+        "removedBytes": 56,
+        "addedBytes": 70
+      },
+      {
+        "index": 21,
+        "label": "QA read ma_shares",
+        "line": 2730,
+        "removedBytes": 61,
+        "addedBytes": 75
+      }
+    ],
+    "transforms": [
+      {
+        "name": "shortnames",
+        "bytesBefore": 144053,
+        "bytesAfter": 127440,
+        "functions": 329,
+        "sticky": true
+      }
+    ],
+    "equivalence": null
+  },
+  "candidate": {
+    "md5": "1129fa236be95724cd27d66ae613403a",
+    "bytes": 127440,
+    "source": "patch applied to live fe2e393aeebdf59b4bf81cce4387a39f",
+    "compiledBytes": 236093,
+    "nodes": 17601
+  },
+  "blocks": {
+    "liveCount": 175,
+    "candCount": 175,
+    "missing": [],
+    "waived": [],
+    "added": [],
+    "balanced": true,
+    "liveDepth": 0,
+    "candDepth": 0
+  },
+  "maxCompiled": 256000,
+  "diff": {
+    "added": 261,
+    "removed": 261
+  },
+  "preview": {
+    "resultMd5": "1129fa236be95724cd27d66ae613403a",
+    "liveMd5": "fe2e393aeebdf59b4bf81cce4387a39f",
+    "computedAt": "2026-12-30T03:09:42.196Z",
+    "liveMoved": false,
+    "sameResult": true
+  },
+  "attempts": 1,
+  "compile": {
+    "issues": 1,
+    "errors": []
+  },
+  "createdRuleset": "projects/groovy-gatepass/rulesets/aca2aa54-0efd-4adf-a1d5-7bcc31cd980b",
+  "released": {
+    "md5": "1129fa236be95724cd27d66ae613403a",
+    "bytes": 127440,
+    "rulesetName": "projects/groovy-gatepass/rulesets/aca2aa54-0efd-4adf-a1d5-7bcc31cd980b",
+    "updateTime": "2026-12-30T04:44:37.043124Z"
+  },
+  "foreignRulesets": [],
+  "ledgerRow": "| 2026-12-30 04:44:37 | Ammar's Claude | 1129fa236be95724cd27d66ae613403a | 127,440 | Test login may read (look only) the 21 Master Accounts collections and bridge_parcels; writes unchanged (patch on live fe2e393a) | ROLLBACK-live-20261230-0444utc-fe2e393a.rules |",
+  "message": "Published 1129fa236be95724cd27d66ae613403a (127,440 B) at 2026-12-30T04:44:37.043124Z. Rollback file: ROLLBACK-live-20261230-0444utc-fe2e393a.rules.",
+  "endedAt": "2026-12-30T04:44:37.432Z"
+}

@@ -1,0 +1,522 @@
+-   23 || I() == '8TKOO3GKhBb0NSEEK15LFTIAshI2');
++   24 || J() == '8TKOO3GKhBb0NSEEK15LFTIAshI2');
+-   32 function L(v, lo, hi) { return v is int && v >= lo && v <= hi; }
++   33 function M(v, lo, hi) { return v is int && v >= lo && v <= hi; }
+-   34 function K(m, l) { return m.keys().hasOnly(l) && m.keys().hasAll(l); }
++   35 function L(m, l) { return m.keys().hasOnly(l) && m.keys().hasAll(l); }
+-   36 function D() { return J() || G(); }
+-   37 function ah() { return J() || S(); }
+-   38 function aM() { return J() || aP(); }
+-   39 function I() { return request.auth.uid; }
++   40 function D() { return H() || G(); }
++   40 function ah() { return H() || S(); }
++   40 function aM() { return H() || aP(); }
++   40 function J() { return request.auth.uid; }
+-   41 function J() { return ae() && request.method in ['get', 'list']; }
++   42 function H() { return ae() && request.method in ['get', 'list']; }
+-   52 function H(k, dflt) { return z().get(k, dflt); }
++   53 function I(k, dflt) { return z().get(k, dflt); }
+-   77 && get(E('board_lists', listId)).data.adminUid == I();
++   78 && get(E('board_lists', listId)).data.adminUid == J();
+-   82 && get(E('board_lists', listId)).data.adminUid == I()
++   83 && get(E('board_lists', listId)).data.adminUid == J()
+-   88 && get(E('board_items', itemId)).data.ownerUid == I();
++   89 && get(E('board_items', itemId)).data.ownerUid == J();
+-   93 || get(E('board_items', itemId)).data.ownerUid == I() );
++   94 || get(E('board_items', itemId)).data.ownerUid == J() );
+-  101 && ( I() == r.get('lockedBy', '')
++  102 && ( J() == r.get('lockedBy', '')
+-  105 || d.get('lockedBy', null) == I() ) );
++  106 || d.get('lockedBy', null) == J() ) );
+-  120 function eQ() { return C('flow', null) == H('flow', null); }
++  121 function eQ() { return C('flow', null) == I('flow', null); }
+-  130 return H('flow', null) == 2
++  131 return I('flow', null) == 2
+-  134 && i().cutEntry.get('rev', null) == H('cutEntry', {}).get('rev', 0) + 1
++  135 && i().cutEntry.get('rev', null) == I('cutEntry', {}).get('rev', 0) + 1
+-  138 || (H('entryStartedAt', null) == null
++  139 || (I('entryStartedAt', null) == null
+-  142 || (H('poStatus', '') == 'reserved' && H('currentStage', null) == null
++  143 || (I('poStatus', '') == 'reserved' && I('currentStage', null) == null
+-  147 return H('flow', null) == 2
++  148 return I('flow', null) == 2
+-  149 && H('poStatus', '') == 'in_production'
+-  150 && H('currentStage', '') == 'cutting'
+-  151 && H('entryStartedAt', null) != null
++  152 && I('poStatus', '') == 'in_production'
++  152 && I('currentStage', '') == 'cutting'
++  152 && I('entryStartedAt', null) != null
+-  159 && C('stages', {}).diff(H('stages', {})).affectedKeys().hasOnly(['cutting']);
++  160 && C('stages', {}).diff(I('stages', {})).affectedKeys().hasOnly(['cutting']);
+-  162 return H('flow', null) == null
+-  163 && H('currentStage', '') == 'cutting'
+-  164 && H('poStatus', '') in ['', 'in_production']
+-  165 && H('cutAt', null) == null
+-  166 && H('stages', {}).get('cutting', {}).get('done', false) != true
++  167 return I('flow', null) == null
++  167 && I('currentStage', '') == 'cutting'
++  167 && I('poStatus', '') in ['', 'in_production']
++  167 && I('cutAt', null) == null
++  167 && I('stages', {}).get('cutting', {}).get('done', false) != true
+-  170 && C('stages', {}).diff(H('stages', {})).affectedKeys().hasOnly(['cutting'])
++  171 && C('stages', {}).diff(I('stages', {})).affectedKeys().hasOnly(['cutting'])
+-  172 && C('stages', {}).get('cutting', {}).diff(H('stages', {}).get('cutting', {})).affectedKeys().hasOnly(j('done,doneAt,doneBy'))
++  173 && C('stages', {}).get('cutting', {}).diff(I('stages', {}).get('cutting', {})).affectedKeys().hasOnly(j('done,doneAt,doneBy'))
+-  174 || C('cutOverride', {}).diff(H('cutOverride', {})).affectedKeys().hasOnly(j('usedAt,actualTotal,pct')));
++  175 || C('cutOverride', {}).diff(I('cutOverride', {})).affectedKeys().hasOnly(j('usedAt,actualTotal,pct')));
+-  179 && (H('flow', null) != 2
++  180 && (I('flow', null) != 2
+-  388 && d.createdBy == I()
++  389 && d.createdBy == J()
+-  404 allow read: if J() || (aY() || aB());
++  405 allow read: if H() || (aY() || aB());
+-  419 && i().priorVoids.size() == H('priorVoids', []).size() + 1)
++  420 && i().priorVoids.size() == I('priorVoids', []).size() + 1)
+-  424 && ((H('collectedAt', null) == null
++  425 && ((I('collectedAt', null) == null
+-  432 || (H('collectedAt', null) != null
++  433 || (I('collectedAt', null) != null
+-  469 allow read:   if J() || (S());
++  470 allow read:   if H() || (S());
+-  475 return l is map && K(l, j('P1,P2,P3,P4,P5'))
+-  476 && L(l.P1, 0, 100)
+-  477 && L(l.P2, 0, 100)
+-  478 && L(l.P3, 0, 100)
+-  479 && L(l.P4, 0, 100)
+-  480 && L(l.P5, 0, 100);
++  481 return l is map && L(l, j('P1,P2,P3,P4,P5'))
++  481 && M(l.P1, 0, 100)
++  481 && M(l.P2, 0, 100)
++  481 && M(l.P3, 0, 100)
++  481 && M(l.P4, 0, 100)
++  481 && M(l.P5, 0, 100);
+-  490 && K(n, j('ladder,updatedAt,updatedBy'))
++  491 && L(n, j('ladder,updatedAt,updatedBy'))
+-  504 && L(d.leaveDaysAnnual, 0, 366) && L(d.leaveDaysCasual, 0, 366) && L(d.leaveDaysSick, 0, 366)
+-  505 && d.leaveHalfDayValue in [0.5, 1] && L(d.leaveHalfDayMonthlyCap, 0, 31) && d.leaveAutoDeduct is bool
+-  506 && L(d.get('leaveAnnualAfterMonths', 0), 0, 36)
++  507 && M(d.leaveDaysAnnual, 0, 366) && M(d.leaveDaysCasual, 0, 366) && M(d.leaveDaysSick, 0, 366)
++  507 && d.leaveHalfDayValue in [0.5, 1] && M(d.leaveHalfDayMonthlyCap, 0, 31) && d.leaveAutoDeduct is bool
++  507 && M(d.get('leaveAnnualAfterMonths', 0), 0, 36)
+-  516 allow read:  if J() || (S());
++  517 allow read:  if H() || (S());
+-  546 allow read:  if J() || (S());
++  547 allow read:  if H() || (S());
+-  564 let e = H('employeeId', '');
++  565 let e = I('employeeId', '');
+-  584 && H('status','draft') != 'paid'
++  585 && I('status','draft') != 'paid'
+-  589 && H('status','draft') != 'paid';
++  590 && I('status','draft') != 'paid';
+-  594 return K(d, j('employeeId,name,department,designation,grade,active,updatedAt,updatedBy'))
++  595 return L(d, j('employeeId,name,department,designation,grade,active,updatedAt,updatedBy'))
+-  605 allow read: if J() || B() || Q() || aF();
++  606 allow read: if H() || B() || Q() || aF();
+-  633 && K(d, j('employeeId,employeeName,grade,discountPct,variantId,sku,productTitle,color,size,articleName,qty,unitPrice,listTotal,discount,finalPrice,date,createdAt,enteredBy,enteredByName,status,billedOnPayslip,billedAt,erpStockDone,stockAtEntry,snapshotDay,stockWarn,note'))
++  634 && L(d, j('employeeId,employeeName,grade,discountPct,variantId,sku,productTitle,color,size,articleName,qty,unitPrice,listTotal,discount,finalPrice,date,createdAt,enteredBy,enteredByName,status,billedOnPayslip,billedAt,erpStockDone,stockAtEntry,snapshotDay,stockWarn,note'))
+-  644 && L(d.qty, 1, 50)
++  645 && M(d.qty, 1, 50)
+-  708 allow read:   if J() || B() || Q() || aF();
++  709 allow read:   if H() || B() || Q() || aF();
+-  714 return K(d, j('operation,articleCode,unit,ratePaisa,effectiveFrom,createdAt,createdBy,createdByName,note,status'))
++  715 return L(d, j('operation,articleCode,unit,ratePaisa,effectiveFrom,createdAt,createdBy,createdByName,note,status'))
+-  718 && L(d.ratePaisa, 1, 10000000)
++  719 && M(d.ratePaisa, 1, 10000000)
+-  729 && H('status', '') == 'active' && n.status == 'void'
++  730 && I('status', '') == 'active' && n.status == 'void'
+-  736 allow read:   if J() || B() || Q();
++  737 allow read:   if H() || B() || Q();
+-  742 return K(d, j('gpId,slipId,employeeId,qty,paidAt,by'))
++  743 return L(d, j('gpId,slipId,employeeId,qty,paidAt,by'))
+-  746 && L(d.qty, 0, 1000000)
++  747 && M(d.qty, 0, 1000000)
+-  751 allow read:   if J() || B() || Q();
++  752 allow read:   if H() || B() || Q();
+-  754 match /bridge_parcels/{doc} { allow read: if aj(j('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,umair@groovy.op,sami@groovy.op')); allow write: if false; }
++  755 match /bridge_parcels/{doc} { allow read: if H() || aj(j('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,umair@groovy.op,sami@groovy.op')); allow write: if false; }
+-  767 return K(n, ['employeeId','employeeName','reason','wishAmount','amount','monthDeductionPlan','requestedBy','requestedAt','status'])
++  768 return L(n, ['employeeId','employeeName','reason','wishAmount','amount','monthDeductionPlan','requestedBy','requestedAt','status'])
+-  769 && L(n.wishAmount, 0, 1000000) && A(n.reason, 5, 300) && A(n.employeeName, 0, 80)
++  770 && M(n.wishAmount, 0, 1000000) && A(n.reason, 5, 300) && A(n.employeeName, 0, 80)
+-  774 return K(n, ['employeeId','employeeName','reason','wishAmount','requestedBy','requestedAt','status'])
+-  775 && n.status == 'pending' && L(n.wishAmount, 0, 100000000) && A(n.reason, 5, 300) && A(n.employeeName, 0, 80)
++  776 return L(n, ['employeeId','employeeName','reason','wishAmount','requestedBy','requestedAt','status'])
++  776 && n.status == 'pending' && M(n.wishAmount, 0, 100000000) && A(n.reason, 5, 300) && A(n.employeeName, 0, 80)
+-  784 && (n.status == 'declined' ? !('approvedAmount' in n) : L(n.approvedAmount, 1, 100000000) && L(n.approvedMonths, 1, 60));
++  785 && (n.status == 'declined' ? !('approvedAmount' in n) : M(n.approvedAmount, 1, 100000000) && M(n.approvedMonths, 1, 60));
+-  795 && L(n.calcMonths, 1, 60)
++  796 && M(n.calcMonths, 1, 60)
+-  849 allow read:  if J() || (S());
++  850 allow read:  if H() || (S());
+-  854 return K(d, j('employeeId,employeeName,date,kind,reason,by,byName,at'))
++  855 return L(d, j('employeeId,employeeName,date,kind,reason,by,byName,at'))
+-  871 return L(d.computedMinutes, 1, 1440)
++  872 return M(d.computedMinutes, 1, 1440)
+-  888 return K(d, j('employeeId,employeeName,date,kind,status,computedMinutes,approvedMinutes,by,byName,at,edits'))
++  889 return L(d, j('employeeId,employeeName,date,kind,status,computedMinutes,approvedMinutes,by,byName,at,edits'))
+-  894 return K(d, j('employeeId,employeeName,date,kind,status,computedMinutes,approvedMinutes,by,byName,at,edits'))
++  895 return L(d, j('employeeId,employeeName,date,kind,status,computedMinutes,approvedMinutes,by,byName,at,edits'))
+-  912 && K(o, j('action,from,time,punchType'))
++  913 && L(o, j('action,from,time,punchType'))
+-  943 return K(d, j('employeeId,employeeName,date,type,ops,dayStatus,reason,status,by,byName,at,edits'))
++  944 return L(d, j('employeeId,employeeName,date,type,ops,dayStatus,reason,status,by,byName,at,edits'))
+-  950 return K(d, j('employeeId,employeeName,date,type,ops,dayStatus,reason,status,by,byName,at,edits'))
++  951 return L(d, j('employeeId,employeeName,date,type,ops,dayStatus,reason,status,by,byName,at,edits'))
+-  988 return K(d, j('employeeId,employeeName,employeeUsername,type,from,to,halfDay,days,dates,reason,status,requestedBy,requestedByName,onBehalf,createdAt,decidedBy,decidedByName,decidedAt,note,rev,edits'))
++  989 return L(d, j('employeeId,employeeName,employeeUsername,type,from,to,halfDay,days,dates,reason,status,requestedBy,requestedByName,onBehalf,createdAt,decidedBy,decidedByName,decidedAt,note,rev,edits'))
+-  998 return K(d, j('employeeId,employeeName,employeeUsername,type,from,to,halfDay,days,dates,reason,status,requestedBy,requestedByName,onBehalf,createdAt,decidedBy,decidedByName,decidedAt,note,rev,edits'))
++  999 return L(d, j('employeeId,employeeName,employeeUsername,type,from,to,halfDay,days,dates,reason,status,requestedBy,requestedByName,onBehalf,createdAt,decidedBy,decidedByName,decidedAt,note,rev,edits'))
+- 1016 || (G() && H('employeeUsername', '') != '' && (z().employeeUsername + '@groovy.op') == O());
++ 1017 || (G() && I('employeeUsername', '') != '' && (z().employeeUsername + '@groovy.op') == O());
+- 1019 return K(d, j('employeeId,employeeName,employeeUsername,date,type,days,reason,by,byName,createdAt'))
++ 1020 return L(d, j('employeeId,employeeName,employeeUsername,date,type,days,reason,by,byName,createdAt'))
+- 1029 || (G() && H('employeeUsername', '') != '' && (z().employeeUsername + '@groovy.op') == O());
++ 1030 || (G() && I('employeeUsername', '') != '' && (z().employeeUsername + '@groovy.op') == O());
+- 1035 return a is map && K(a, j('at,by,byName,action,note'))
++ 1036 return a is map && L(a, j('at,by,byName,action,note'))
+- 1042 return it is map && K(it, j('key,label,done,by,byName,at,note'))
++ 1043 return it is map && L(it, j('key,label,done,by,byName,at,note'))
+- 1081 return K(d, j('employeeId,employeeName,employeeUsername,type,noticeGivenDate,lastWorkingDay,reason,noticeNote,status,checklist,settlement,voidReason,createdBy,createdByName,createdAt,updatedAt,rev,audit'))
++ 1082 return L(d, j('employeeId,employeeName,employeeUsername,type,noticeGivenDate,lastWorkingDay,reason,noticeNote,status,checklist,settlement,voidReason,createdBy,createdByName,createdAt,updatedAt,rev,audit'))
+- 1091 return n is map && K(n, j('state,net,figures,warnings,input,policy,preparedBy,preparedByName,preparedAt,approvedBy,approvedByName,approvedAt'))
++ 1092 return n is map && L(n, j('state,net,figures,warnings,input,policy,preparedBy,preparedByName,preparedAt,approvedBy,approvedByName,approvedAt'))
+- 1126 return K(d, j('employeeId,employeeName,employeeUsername,type,noticeGivenDate,lastWorkingDay,reason,noticeNote,status,checklist,settlement,voidReason,createdBy,createdByName,createdAt,updatedAt,rev,audit'))
++ 1127 return L(d, j('employeeId,employeeName,employeeUsername,type,noticeGivenDate,lastWorkingDay,reason,noticeNote,status,checklist,settlement,voidReason,createdBy,createdByName,createdAt,updatedAt,rev,audit'))
+- 1168 allow read:   if J() || B() || (G() && b7(z()));
++ 1169 allow read:   if H() || B() || (G() && b7(z()));
+- 1181 allow read:   if J() || (G() && (z().visibility=='shared' || z().ownerUid==I()));
+- 1182 allow create: if G() && i().ownerUid==I();
+- 1183 allow update, delete: if G() && (z().ownerUid==I() || B());
++ 1184 allow read:   if H() || (G() && (z().visibility=='shared' || z().ownerUid==J()));
++ 1184 allow create: if G() && i().ownerUid==J();
++ 1184 allow update, delete: if G() && (z().ownerUid==J() || B());
+- 1186 allow read:   if J() || (aT() && !aW());
+- 1187 allow create: if aT() && uid == I()
+- 1188 && i().uid == I();
++ 1189 allow read:   if H() || (aT() && !aW());
++ 1189 allow create: if aT() && uid == J()
++ 1189 && i().uid == J();
+- 1192 uid == I()
++ 1193 uid == J()
+- 1195 && i().username == H('username','')
++ 1196 && i().username == I('username','')
+- 1197 && H('username','') in j('afnan,ammar'))
++ 1198 && I('username','') in j('afnan,ammar'))
+- 1203 allow read: if J() || B() || Q() || (G() && I() == uid);
++ 1204 allow read: if H() || B() || Q() || (G() && J() == uid);
+- 1216 function bR(b) { return b.visibility=='shared' || b.ownerUid==I() || bo(b); }
++ 1217 function bR(b) { return b.visibility=='shared' || b.ownerUid==J() || bo(b); }
+- 1218 return b.visibility == 'personal' && b.ownerUid == I()
++ 1219 return b.visibility == 'personal' && b.ownerUid == J()
+- 1222 return b.visibility=='shared' || b.ownerUid==I() || c1(b) || B();
++ 1223 return b.visibility=='shared' || b.ownerUid==J() || c1(b) || B();
+- 1229 allow read:   if J() || (aT() && bR(z()));
+- 1230 allow create: if (G() && i().ownerUid==I())
++ 1231 allow read:   if H() || (aT() && bR(z()));
++ 1231 allow create: if (G() && i().ownerUid==J())
+- 1233 && (z().ownerUid==I() || B()
++ 1234 && (z().ownerUid==J() || B()
+- 1236 allow delete: if (G() && (z().ownerUid==I() || B()))
++ 1237 allow delete: if (G() && (z().ownerUid==J() || B()))
+- 1250 allow read:  if J() || (a0());
+- 1251 allow write: if uid==I()
++ 1252 allow read:  if H() || (a0());
++ 1252 allow write: if uid==J()
+- 1255 allow read:   if J() || (a0());
+- 1256 allow create: if bP() && i().byUid==I();
++ 1257 allow read:   if H() || (a0());
++ 1257 allow create: if bP() && i().byUid==J();
+- 1258 allow delete: if (G() && (z().byUid==I() || B()))
+- 1259 || (bk() && z().byUid==I());
++ 1260 allow delete: if (G() && (z().byUid==J() || B()))
++ 1260 || (bk() && z().byUid==J());
+- 1262 allow read:   if J() || (a0());
+- 1263 allow create: if bp() && i().byUid==I();
+- 1264 allow delete: if (G() && (z().byUid==I()
+- 1265 || a8().ownerUid==I()
++ 1266 allow read:   if H() || (a0());
++ 1266 allow create: if bp() && i().byUid==J();
++ 1266 allow delete: if (G() && (z().byUid==J()
++ 1266 || a8().ownerUid==J()
+- 1270 allow read:   if J() || (a0());
+- 1271 allow create: if bP() && i().byUid==I();
++ 1272 allow read:   if H() || (a0());
++ 1272 allow create: if bP() && i().byUid==J();
+- 1339 && i().priorVoids.size() == H('priorVoids', []).size() + 1 ) );
++ 1340 && i().priorVoids.size() == I('priorVoids', []).size() + 1 ) );
+- 1344 && K(i(), j('type,at,by,byName,cn,data'))
++ 1345 && L(i(), j('type,at,by,byName,cn,data'))
+- 1373 allow read: if J() || a3();
++ 1374 allow read: if H() || a3();
+- 1393 && i().priorVoids.size() == H('priorVoids', []).size() + 1 ) );
++ 1394 && i().priorVoids.size() == I('priorVoids', []).size() + 1 ) );
+- 1395 allow read: if J() || a3();
++ 1396 allow read: if H() || a3();
+- 1398 && K(i(), j('type,at,by,byName,cn,data'))
++ 1399 && L(i(), j('type,at,by,byName,cn,data'))
+- 1413 && K(i(), j('manufacturing,trims,rto,marketing,polybag,taxCod,taxOnline,babarPct,updatedAt,updatedBy'))
++ 1414 && L(i(), j('manufacturing,trims,rto,marketing,polybag,taxCod,taxOnline,babarPct,updatedAt,updatedBy'))
+- 1441 && K(i(), j('amount,paidOn,method,reference,note,by,byName,at,status'))
+- 1442 && L(i().amount, 1, 100000000)
++ 1443 && L(i(), j('amount,paidOn,method,reference,note,by,byName,at,status'))
++ 1443 && M(i().amount, 1, 100000000)
+- 1465 && K(i(), j('key,proposedAmount,fromAmount,effectiveFrom,reason,proposedBy,proposedByName,at,status'))
++ 1466 && L(i(), j('key,proposedAmount,fromAmount,effectiveFrom,reason,proposedBy,proposedByName,at,status'))
+- 1488 && K(i(), j('type,at,by,byName,pid,text'))
++ 1489 && L(i(), j('type,at,by,byName,pid,text'))
+- 1503 && K(i(), j('qty,rowCount,fileName,hash,dupOf,rows,by,byName,at,status'))
+- 1504 && L(i().qty, 1, 150000000)
++ 1505 && L(i(), j('qty,rowCount,fileName,hash,dupOf,rows,by,byName,at,status'))
++ 1505 && M(i().qty, 1, 150000000)
+- 1525 return K(d, j('kind,text,by,byName,role,at,ref'))
++ 1526 return L(d, j('kind,text,by,byName,role,at,ref'))
+- 1538 return K(d, j('type,count,lastAt,lastBy,lastByName'))
++ 1539 return L(d, j('type,count,lastAt,lastBy,lastByName'))
+- 1540 && L(d.count, 1, 100000)
++ 1541 && M(d.count, 1, 100000)
+- 1577 allow read: if J() || cb();
++ 1578 allow read: if H() || cb();
+- 1614 allow read: if J() || (ac());
++ 1615 allow read: if H() || (ac());
+- 1622 allow read: if J() || (ac());
++ 1623 allow read: if H() || (ac());
+- 1631 allow read: if J() || (ac());
++ 1632 allow read: if H() || (ac());
+- 1646 && C('paid_pr_request_id', null) == H('paid_pr_request_id', null)
+- 1647 && C('has_discount_code', false) == H('has_discount_code', false)
+- 1648 && C('discount_code_id', null) == H('discount_code_id', null)
+- 1649 && C('code_lock_at', null) == H('code_lock_at', null)
++ 1650 && C('paid_pr_request_id', null) == I('paid_pr_request_id', null)
++ 1650 && C('has_discount_code', false) == I('has_discount_code', false)
++ 1650 && C('discount_code_id', null) == I('discount_code_id', null)
++ 1650 && C('code_lock_at', null) == I('code_lock_at', null)
+- 1653 && H('has_discount_code', false) == false
+- 1654 && H('discount_code_id', null) == null;
++ 1655 && I('has_discount_code', false) == false
++ 1655 && I('discount_code_id', null) == null;
+- 1657 allow read: if J() || (ac());
++ 1658 allow read: if H() || (ac());
+- 1660 && i().requested_by_user_id == I()
++ 1661 && i().requested_by_user_id == J()
+- 1679 && i().decided_by_user_id == I()
++ 1680 && i().decided_by_user_id == J()
+- 1695 || (ac() && z().requested_by_user_id == I()));
++ 1696 || (ac() && z().requested_by_user_id == J()));
+- 1698 allow read: if J() || (ac());
++ 1699 allow read: if H() || (ac());
+- 1701 allow read: if J() || (ac());
++ 1702 allow read: if H() || (ac());
+- 1705 allow read: if J() || (ac());
++ 1706 allow read: if H() || (ac());
+- 1923 && C('rev', 0) == H('rev', 0) + 1
++ 1924 && C('rev', 0) == I('rev', 0) + 1
+- 1946 && C('rev', 0) == H('rev', 0) + 1
++ 1947 && C('rev', 0) == I('rev', 0) + 1
+- 2012 && C('rev', 0) == H('rev', 0) + 1
+- 2013 && (C('noteCount', -1) == H('noteCount', 0)
+- 2014 || C('noteCount', -1) == H('noteCount', 0) + 1)
+- 2015 && (C('lastNoteAt', 0) == H('lastNoteAt', 0)
++ 2016 && C('rev', 0) == I('rev', 0) + 1
++ 2016 && (C('noteCount', -1) == I('noteCount', 0)
++ 2016 || C('noteCount', -1) == I('noteCount', 0) + 1)
++ 2016 && (C('lastNoteAt', 0) == I('lastNoteAt', 0)
+- 2038 return l is map && K(l, j('sizes,total,cutAt,cutBy,lockedAt,lockedBy,source'))
++ 2039 return l is map && L(l, j('sizes,total,cutAt,cutBy,lockedAt,lockedBy,source'))
+- 2068 && L(d.lotCount, 0, 100000)
++ 2069 && M(d.lotCount, 0, 100000)
+- 2190 && F(d.by) && d.byUid == I()
++ 2191 && F(d.by) && d.byUid == J()
+- 2195 && L(d.total, 1, 100000)
++ 2196 && M(d.total, 1, 100000)
+- 2252 && C('rev', 0) == H('rev', 0) + 1
+- 2253 && (C('pcOnlyHard', false) == H('pcOnlyHard', false) || B()))
++ 2254 && C('rev', 0) == I('rev', 0) + 1
++ 2254 && (C('pcOnlyHard', false) == I('pcOnlyHard', false) || B()))
+- 2257 && C('cutting_masters', 0) > H('cutting_masters', 0)
+- 2258 && C('cutting_masters', 0) <= H('cutting_masters', 0) + 50
++ 2259 && C('cutting_masters', 0) > I('cutting_masters', 0)
++ 2259 && C('cutting_masters', 0) <= I('cutting_masters', 0) + 50
+- 2286 allow read:  if J() || (ai());
++ 2287 allow read:  if H() || (ai());
+- 2290 allow read: if J() || (ai()
+- 2291 && ( (z().kind == 'shared' && I() in z().memberUids)
+- 2292 || I() == z().adminUid ));
++ 2293 allow read: if H() || (ai()
++ 2293 && ( (z().kind == 'shared' && J() in z().memberUids)
++ 2293 || J() == z().adminUid ));
+- 2294 && i().adminUid == I()
++ 2295 && i().adminUid == J()
+- 2297 && C('memberUids', []) == [I()] )
++ 2298 && C('memberUids', []) == [J()] )
+- 2300 && (I() == z().adminUid || aJ())
++ 2301 && (J() == z().adminUid || aJ())
+- 2303 || ( H('qa', false) == true
+- 2304 && i().adminUid == I()
+- 2305 && C('memberUids', []) == [I()] ) );
++ 2306 || ( I('qa', false) == true
++ 2306 && i().adminUid == J()
++ 2306 && C('memberUids', []) == [J()] ) );
+- 2307 && (I() == z().adminUid || aJ())
+- 2308 && ( !ae() || H('qa', false) == true );
++ 2309 && (J() == z().adminUid || aJ())
++ 2309 && ( !ae() || I('qa', false) == true );
+- 2311 allow read: if J() || (ai()
+- 2312 && (z().visibility == 'shared' || I() == z().ownerUid));
++ 2313 allow read: if H() || (ai()
++ 2313 && (z().visibility == 'shared' || J() == z().ownerUid));
+- 2314 && i().ownerUid == I()
+- 2315 && I() in i().assigneeUids
++ 2316 && i().ownerUid == J()
++ 2316 && J() in i().assigneeUids
+- 2318 && i().assigneeUids == [I()]
++ 2319 && i().assigneeUids == [J()]
+- 2322 && ( I() in z().assigneeUids
+- 2323 || I() == z().ownerUid
+- 2324 || e4(H('listId', null))
++ 2325 && ( J() in z().assigneeUids
++ 2325 || J() == z().ownerUid
++ 2325 || e4(I('listId', null))
+- 2329 || ( z().ownerUid == I()
+- 2330 && H('qa', false) == true
+- 2331 && i().ownerUid == I()
+- 2332 && i().assigneeUids == [I()]
++ 2333 || ( z().ownerUid == J()
++ 2333 && I('qa', false) == true
++ 2333 && i().ownerUid == J()
++ 2333 && i().assigneeUids == [J()]
+- 2335 && (I() == z().ownerUid || aJ())
+- 2336 && ( H('locked', false) != true
+- 2337 || I() == H('lockedBy', '')
++ 2338 && (J() == z().ownerUid || aJ())
++ 2338 && ( I('locked', false) != true
++ 2338 || J() == I('lockedBy', '')
+- 2340 || ( H('qa', false) == true
+- 2341 && bJ(H('listId', null)) ) );
++ 2342 || ( I('qa', false) == true
++ 2342 && bJ(I('listId', null)) ) );
+- 2343 allow read:   if J() || (ai() && cP(id));
+- 2344 allow create: if ai() && i().authorUid == I()
++ 2345 allow read:   if H() || (ai() && cP(id));
++ 2345 allow create: if ai() && i().authorUid == J()
+- 2346 allow update: if ai() && z().authorUid == I()
++ 2347 allow update: if ai() && z().authorUid == J()
+- 2348 allow delete: if ai() && (z().authorUid == I() || aJ())
++ 2349 allow delete: if ai() && (z().authorUid == J() || aJ())
+- 2352 allow read:   if J() || (ai() && cP(id));
+- 2353 allow create: if ai() && i().byUid == I()
++ 2354 allow read:   if H() || (ai() && cP(id));
++ 2354 allow create: if ai() && i().byUid == J()
+- 2357 function M() {
++ 2358 function K() {
+- 2467 return M()
++ 2468 return K()
+- 2500 let was = resource == null ? null : H('collection', null);
+- 2501 return M()
++ 2502 let was = resource == null ? null : I('collection', null);
++ 2502 return K()
+- 2530 return M()
++ 2531 return K()
+- 2550 return M()
++ 2551 return K()
+- 2583 return M()
++ 2584 return K()
+- 2593 return M()
++ 2594 return K()
+- 2604 return M()
++ 2605 return K()
+- 2612 return M()
++ 2613 return K()
+- 2623 return M()
++ 2624 return K()
+- 2639 match /ma_accounts/{id}    { allow read, create, update: if M(); }
+- 2640 match /ma_sv_accounts/{id} { allow read, create, update: if M(); }
+- 2641 match /ma_parties/{id}     { allow read, create, update: if M(); }
+- 2642 match /ma_items/{id}       { allow read, create, update: if M(); }
+- 2643 match /ma_settings/{id}    { allow read, create, update: if M(); }
+- 2644 match /ma_commitments/{id} { allow read, create, update: if M(); }
+- 2645 match /ma_counters/{id}    { allow read, create, update: if M(); }
+- 2646 match /ma_feedback/{id}    { allow read, create, update: if M(); }
++ 2647 match /ma_accounts/{id}    { allow read: if H() || K(); allow create, update: if K(); }
++ 2647 match /ma_sv_accounts/{id} { allow read: if H() || K(); allow create, update: if K(); }
++ 2647 match /ma_parties/{id}     { allow read: if H() || K(); allow create, update: if K(); }
++ 2647 match /ma_items/{id}       { allow read: if H() || K(); allow create, update: if K(); }
++ 2647 match /ma_settings/{id}    { allow read: if H() || K(); allow create, update: if K(); }
++ 2647 match /ma_commitments/{id} { allow read: if H() || K(); allow create, update: if K(); }
++ 2647 match /ma_counters/{id}    { allow read: if H() || K(); allow create, update: if K(); }
++ 2647 match /ma_feedback/{id}    { allow read: if H() || K(); allow create, update: if K(); }
+- 2650 return M()
++ 2651 return K()
+- 2661 allow read: if M();
++ 2662 allow read: if H() || K();
+- 2666 allow read: if M();
+- 2667 allow create, update: if M() && id == 'shopify'
++ 2668 allow read: if H() || K();
++ 2668 allow create, update: if K() && id == 'shopify'
+- 2671 allow read:   if M();
++ 2672 allow read:   if H() || K();
+- 2677 allow read:   if M();
++ 2678 allow read:   if H() || K();
+- 2683 allow read:   if M();
++ 2684 allow read:   if H() || K();
+- 2689 allow read:   if M();
++ 2690 allow read:   if H() || K();
+- 2691 allow update: if H('derived', null) == false
++ 2692 allow update: if I('derived', null) == false
+- 2694 : (H('derived', false) == true && (aZ() || d9()));
++ 2695 : (I('derived', false) == true && (aZ() || d9()));
+- 2697 allow read:   if M();
++ 2698 allow read:   if H() || K();
+- 2704 allow read: if M();
++ 2705 allow read: if H() || K();
+- 2708 allow read: if M();
+- 2709 allow create: if M()
++ 2710 allow read: if H() || K();
++ 2710 allow create: if K()
+- 2718 allow read: if M();
+- 2719 allow create: if M()
++ 2720 allow read: if H() || K();
++ 2720 allow create: if K()
+- 2725 allow read: if M();
++ 2726 allow read: if H() || K();
+- 2728 allow read: if M();
++ 2729 allow read: if H() || K();
+- 2731 allow read: if M();
++ 2732 allow read: if H() || K();
+- 2737 return K(d, j('key,name,aliases,contact,phone,address,processTypes,notes,expectedBackDays,active,createdBy,createdAt,updatedBy,updatedAt,rev'))
++ 2738 return L(d, j('key,name,aliases,contact,phone,address,processTypes,notes,expectedBackDays,active,createdBy,createdAt,updatedBy,updatedAt,rev'))
+- 2746 && (d.expectedBackDays == null || (L(d.expectedBackDays, 1, 365)))
++ 2747 && (d.expectedBackDays == null || (M(d.expectedBackDays, 1, 365)))
+- 2770 && (!('expectedBackDays' in d) || (L(d.expectedBackDays, 1, 365)))
+- 2771 && (!('backdateDays' in d) || (L(d.backdateDays, 0, 365)))
+- 2772 && (!('pdfOnePageLines' in d) || (L(d.pdfOnePageLines, 1, 50)))
++ 2773 && (!('expectedBackDays' in d) || (M(d.expectedBackDays, 1, 365)))
++ 2773 && (!('backdateDays' in d) || (M(d.backdateDays, 0, 365)))
++ 2773 && (!('pdfOnePageLines' in d) || (M(d.pdfOnePageLines, 1, 50)))
+- 2870 return B() || (Q() && H('gpType', '') == 'fabric' && !('gpReason' in z()));
++ 2871 return B() || (Q() && I('gpType', '') == 'fabric' && !('gpReason' in z()));
+- 2932 return K(d, j('title,body,audience,pinned,important,postedBy,postedByName,createdAt,expiresOn,expired,rev'))
++ 2933 return L(d, j('title,body,audience,pinned,important,postedBy,postedByName,createdAt,expiresOn,expired,rev'))
+- 2946 allow read: if J() || bN();
++ 2947 allow read: if H() || bN();
+- 2954 && K(i(), j('announcementId,username,readAt'))
++ 2955 && L(i(), j('announcementId,username,readAt'))
+- 2968 return K(d, j('employeeId,employeeName,machineId,department,type,details,loggedBy,loggedByName,via,sentTo,status,createdAt,seenAt,doneAt,rev,history'))
++ 2969 return L(d, j('employeeId,employeeName,machineId,department,type,details,loggedBy,loggedByName,via,sentTo,status,createdAt,seenAt,doneAt,rev,history'))
+- 2994 allow read: if J() || bu();
++ 2995 allow read: if H() || bu();
+- 3012 function dV(a,b) { return (a == null||L(a,0,10000000))&&(b == null||L(b,0,10000000)&&(a == null||b == 0||b >= a)); }
++ 3013 function dV(a,b) { return (a == null||M(a,0,10000000))&&(b == null||M(b,0,10000000)&&(a == null||b == 0||b >= a)); }
+- 3023 &&L(d.vacancies,1,999)
++ 3024 &&M(d.vacancies,1,999)
+- 3027 &&L(d.get('grade',1),1,5)&&A(d.get('notes',''),0,1000)&&bl(d.get('neededBy',''))
++ 3028 &&M(d.get('grade',1),1,5)&&A(d.get('notes',''),0,1000)&&bl(d.get('neededBy',''))
+- 3072 allow read: if J()||S();
++ 3073 allow read: if H()||S();
+- 3089 && L(d.expectedSalary, 0, 10000000)
++ 3090 && M(d.expectedSalary, 0, 10000000)
+- 3124 && L(d.rating, 0, 5)
++ 3125 && M(d.rating, 0, 5)
+- 3146 return K(d, j('kind,employee,employeeName,designation,joined,items,startedBy,startedAt,updatedAt,rev'))
++ 3147 return L(d, j('kind,employee,employeeName,designation,joined,items,startedBy,startedAt,updatedAt,rev'))
+- 3156 return K(d, j('kind,items,updatedBy,updatedAt,rev'))
++ 3157 return L(d, j('kind,items,updatedBy,updatedAt,rev'))
