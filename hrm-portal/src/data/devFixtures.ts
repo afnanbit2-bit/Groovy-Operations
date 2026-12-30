@@ -2,7 +2,7 @@
 // is ever shipped as data: the module is only used when `session.dev` is true, which `devSimulationAllowed` limits to localhost.
 // `?devhier=none` removes every reportsTo so the "Hierarchy not set up yet" state can be shown.
 import { FakeAdapter } from './fakeAdapter'
-import { openingRuleCheck } from './openingRules'
+import { openingRuleCheck, sessionActor } from './openingRules'
 import * as R from '@/logic/recruitment'
 import { shiftMirrorOf } from '@/logic/shiftMirror'
 import { loanLimitOf } from '@/logic/loanLimit'
@@ -96,8 +96,8 @@ function devDeductLater(): boolean {
   }
 }
 /**
- * `?devloan=` (localhost simulation only, read once when the in-memory data is built) shapes the worker's loan_limits: `none` = no document yet, `notok` = ok:false, `denied` = the rules refuse the read,
- * `pending` = a request is already waiting, `rejected` = HR did not approve the last request, `active` = the worker has a running loan. Otherwise the figures are the staff ppolLoanLimits of the fixture people.
+ * `?devloan=` (localhost simulation only, read once when the in-memory data is built) shapes the worker's loan requests: `denied` = the rules refuse the read, `pending` = a request is already
+ * with HR, `rejected` = HR did not approve the last request, `approved` = HR approved it, `active` = the worker has a running loan. Otherwise the worker has sent none.
  */
 export function devLoan(): string {
   try {
@@ -237,27 +237,27 @@ export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; 
   fx.hrm_policies.main = { ...(fx.hrm_policies.main as Record<string, unknown>), ...p6.policy }
   // the copy a worker reads for their own Attendance (hrm_public/shifts), as a policy save leaves it. `?devmirror=off` leaves it out: a worker's days then show hours only.
   if (!devMirrorOff()) pub.shifts = shiftMirrorOf(fx.hrm_policies.main as Record<string, unknown>, Date.now() - 86400000, 'Afnan')
-  // what each person may borrow (loan_limits/{employee id}), as an owner's policy save or opening Loans leaves it
+  // what each person may borrow (loan_limits/{employee id}), as an owner's policy save or opening Loans leaves it (staff side only: workers never read it)
   const limits: Record<string, Record<string, unknown>> = {}
   const lp = devLoan()
-  if (lp !== 'none')
-    for (const [id, e] of Object.entries(employees)) {
-      const d = loanLimitOf({ ...e, _id: id }, fx.hrm_policies.main as Record<string, unknown>, Date.now() - 86400000, 'Afnan')
-      if (d && e.status !== 'inactive') limits[id] = lp === 'notok' && id === 'EMP-0042' ? { ...d, ok: false, maxAmount: 0, maxMonths: 0, cap: 0 } : d
-    }
-  const reqs: Record<string, Record<string, unknown>> = {}
-  if ((lp === 'pending' || lp === 'rejected') && limits['EMP-0042']) {
-    const L0 = limits['EMP-0042']
-    const principal = Math.min(30000, Number(L0.maxAmount))
-    reqs['EMP-0042'] = { id: 'req-EMP-0042', employeeId: 'EMP-0042', employeeName: 'Sara Ahmed', reason: 'School fees for the new term.', startMonth: '', endMonth: '', paidVia: '', paidOn: '', notes: '', approvedBy: '', approvedAt: null, override: null, status: lp === 'rejected' ? 'rejected' : 'pending', remainingBalance: principal, paymentHistory: [], eligibility: { ok: true, reasons: [] },
-      requestedBy: 'dev-worker', requestedByName: 'Sara Ahmed', requestedAt: Date.now() - 3600000, createdVia: 'policy', calcInstallment: Math.ceil(principal / 6), calcMonths: 6, gradeAtApproval: L0.grade, principal, interestAmount: 0, totalAmount: principal, monthlyDeduction: Math.ceil(principal / 6), totalMonths: 6, basisAmount: L0.basisAmount, basisKind: L0.basisKind,
-      ...(lp === 'rejected' ? { rejectedBy: 'afnan', rejectedAt: Date.now() - 1800000, rejectReason: 'Please ask again next month.' } : {}) }
+  for (const [id, e] of Object.entries(employees)) {
+    const d = loanLimitOf({ ...e, _id: id }, fx.hrm_policies.main as Record<string, unknown>, Date.now() - 86400000, 'Afnan')
+    if (d && e.status !== 'inactive') limits[id] = d
   }
+  // worker loan requests (loan_requests/{employee id}_{requestedAt}): a reason and a wish; HR's decision adds the amount, the months and a note
+  const reqs: Record<string, Record<string, unknown>> = {}
+  const at0 = Date.now() - 3600000
+  const wish = (id: string, name: string, login: string, reason: string, wishAmount: number, at: number, over: Record<string, unknown> = {}) => (reqs[`${id}_${at}`] = { employeeId: id, employeeName: name, reason, wishAmount, requestedBy: login, requestedAt: at, status: 'pending', ...over })
+  if (lp === 'pending') wish('EMP-0042', 'Sara Ahmed', 'dev-worker', 'School fees for the new term.', 30000, at0)
+  if (lp === 'rejected') wish('EMP-0042', 'Sara Ahmed', 'dev-worker', 'School fees for the new term.', 30000, at0, { status: 'declined', decidedBy: 'mustafa', decidedAt: at0 + 1800000, decisionNote: 'Please ask again next month.' })
+  if (lp === 'approved') wish('EMP-0042', 'Sara Ahmed', 'dev-worker', 'School fees for the new term.', 30000, at0, { status: 'approved', decidedBy: 'mustafa', decidedAt: at0 + 1800000, decisionNote: 'Approved for 6 months.', approvedAmount: 24000, approvedMonths: 6 })
   if (lp === 'active') Object.assign(employees['EMP-0042'], { loanBalance: 12000, loanMonthlyDeduction: 3000 })
+  // another worker's waiting request: what HR sees in "Requests from workers"
+  wish('EMP-0043', employees['EMP-0043'] ? String((employees['EMP-0043'] as Record<string, unknown>).name || 'Another worker') : 'Another worker', 'dev-other', 'Roof repair at home.', 40000, at0 - 86400000)
   const fake = new FakeAdapter({ loan_limits: limits, loan_requests: reqs, employees, user_profiles: profiles, hrm_public: { ...pub, ...(cd ? { birthdays: cd.birthdays } : {}) }, ...p2, ...(cd ? { leave_requests: { ...p2.leave_requests, ...cd.leave_requests } } : {}), ...fx, ...phase5Fixtures(), advance_requests: { ...p2.advance_requests, ...p6.advance_requests, ...(cd ? cd.advance_requests : {}) }, payslips: { ...p2.payslips, ...phase7Slips(employees), ...(opts.floor ? floorOtSlip() : {}) }, loans: { ...p6.loans, ...(cd ? cd.loans : {}) }, employee_exits: p6.employee_exits, pay_rates: p6.pay_rates, ...(opts.p6 ? { user_accounts: p6.user_accounts } : {}), increment_logs: p6.increment_logs })
-  if (lp === 'denied') fake.denyRead.add('loan_limits')
+  if (lp === 'denied') fake.denyRead.add('loan_requests')
   // the same shape rules the live Firestore rules apply to job_openings: a screen cannot pass here and be refused there
-  fake.writeRules.set('job_openings', openingRuleCheck)
+  fake.writeRules.set('job_openings', (e, n) => openingRuleCheck(e, n, sessionActor()))
   return fake
 }
 
@@ -441,6 +441,16 @@ function phase5Fixtures(): Record<string, Record<string, Record<string, unknown>
   const ctx = (n: number): R.Ctx => ({ now: at(n), today: day(n), by: 'dev-owner', byName: 'Imran Sheikh' })
   const form = (o: Partial<R.JobForm>): R.JobForm => ({ ...R.newForm(), ...o })
   const opening = (id: string, ref: string, status: R.OpeningStatus, ago: number, o: Partial<R.JobForm>, extra: Partial<R.OpeningDoc> = {}) => [id, { ...R.buildOpening(form(o), status, ctx(-ago), ref), ...extra } as unknown as Record<string, unknown>] as const
+  /** A request that went through approval: filed by Mustafa, `yes` owner said yes at filing time, `no` (login -> reason) said no a little later (that closes it). */
+  const request = (id: string, ref: string, ago: number, o: Partial<R.JobForm>, yesBy: string, no: Record<string, string> = {}) => {
+    const c = { ...ctx(-ago), by: 'mustafa', byName: 'Mustafa' }
+    const doc = R.fileRequest(form(o), c, ref, yesBy)
+    for (const [l, why] of Object.entries(no)) {
+      const m = R.answerRequest(doc, l, 'no', why, { ...c, now: c.now + 1800000 })
+      if (m.ok) Object.assign(doc, m.data)
+    }
+    return [id, doc as unknown as Record<string, unknown>] as const
+  }
   /** A channel row, built by the same logic the Add channel dialog uses. */
   const ch = (channel: string, ago: number, link: string, responses: number, by: string, status: R.ChannelStatus = 'Live', name = '', note = ''): R.Channel =>
     R.buildChannel({ channel, name, postedOn: day(-ago), link, responses: String(responses), status, note }, by, day(0))
@@ -479,6 +489,9 @@ function phase5Fixtures(): Record<string, Record<string, Record<string, unknown>
       legacy(opening('op5', 'OP-005', 'Closed', 66, plain('Cleaner', 'Cleaning', '1', '25000', '27000', 'Daily cleaning of the stitching and cutting floors.'), old({ closeDate: day(-40), issueDate: day(-66), description: 'Daily cleaning of the stitching and cutting floors.', sources: ['Walk-in'], rounds: ['HR screen'], reviewer: '' }))),
       opening('op6', 'OP-006', 'Filled', 30, plain('QC Inspector', 'Quality Check', '1', '45000', '55000', 'Final inspection before dispatch.', { grade: 'Grade 4', expMin: '3', expMax: '6', skills: ['AQL inspection'] }), { channels: [ch('LinkedIn', 28, 'https://www.linkedin.com/jobs/view/0000021', 12, 'Afnan'), ch('Rozee', 28, 'https://www.rozee.pk/job/0000022', 7, 'Afnan')] }),
       opening('op7', 'OP-007', 'Open', 2, plain('Embroidery Operator', 'Embroidery', '2', '36000', '46000', 'Run the embroidery heads on the new line.', { grade: 'Grade 3', expMin: '1', expMax: '3', skills: ['Embroidery handling'], needed: day(20) })),
+      // Both-owner approval (the dev owner answers as the first owner, afnan): one waiting for him (Ammar already said yes, filed by Mustafa), one that was declined.
+      request('op8', 'OP-008', 1, plain('Stitching Helper', 'Stitching', '2', '30000', '38000', 'Replacing two leavers on line 2.', { grade: 'Grade 2', skills: ['Machine stitching'], needed: day(18) }), 'ammar'),
+      request('op9', 'OP-009', 4, plain('Packing Assistant', 'Fulfilment', '1', '27000', '30000', 'Extra hand for the weekend dispatch.', { grade: 'Grade 1' }), 'ammar', { afnan: 'Headcount is full until March.' }),
     ),
     job_applicants: o(
       cand('ca1', 'CA-001', 'Hassan Raza', 'op1', 'Screening', 'Walk-in', '0312-4455012', '482913', 38000, 5, ['CNIC copy', 'Experience letter'], [[5, 'Walked in with a friend of Hira Siddiqui. Has 3 years on overlock.'], [2, 'Phone screen done. Can join in 10 days.']]),

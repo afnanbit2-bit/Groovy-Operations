@@ -5,21 +5,21 @@
 
    1. THE SOURCES. One shared, cached, never-rejecting read of `pos` and `gatepasses` (the classic app's own
       lists, allPOs / allPasses, when they hold anything; else one bounded read of our own). Monitor (the
-      stuck basis), Today's Cutting (find the fabric issue) and Masters (the master log) ask it, so a
+      stuck basis) and Masters (the master log) ask it, so a
       refused read is NAMED ("unavailable - gatepasses") and is never an empty list.
 
    2. THE PO KEY. 71 of the 208 real fabric gate passes store poId as bare digits ('125'), not 'PO-125'.
       Every match of a pass to a PO in Production Ops goes through ph-core's phPoKey().
 
    3. THE DATA-HEALTH MODEL AND SCREEN: seven checks over what the books hold today, each with a count and a
-      drill list (phhBuildModel is pure; the screen is a section of the Monitor tab and a card on Overview).
+      drill list (phhBuildModel is pure; the screen is a section of the Monitor tab).
         1 cutting_no_pass .... POs at cutting with no fabric gate pass
         2 digits_only ........ POs matched to their passes only by the bare-digits spelling
         3 orphan_passes ...... fabric passes pointing at no real PO ('Sample', '538' when no PO-538 exists, blank)
         4 reserved_issued .... reserved POs that already have fabric issued
         5 qty_mismatch ....... POs whose quantity is not the sum of their sizes
         6 pass_no_master ..... fabric passes with no cutting master
-        7 jobs_no_fabric ..... open cut jobs with no fabric link (no pass, none picked this session)
+        7 jobs_no_fabric ..... open cut jobs with no fabric link (no pass)
         8 released_unreadable  (PO Registry RG2) POs whose releasedAt is stored but cannot be read as a moment; the note says how
                                many are stored as text (the legacy ISO string) and how many as a number (born released, WP13)
         9 bundles_no_cut ..... (PO Registry RG2, managers only) bundles whose PO carries no recorded cut, or whose PO does not
@@ -28,8 +28,7 @@
       A check whose inputs did not load says "unavailable - <collection>"; it never prints 0.
 
    QC OPS (16 Oct 2026): three more checks, for managers, over the QC reconciliation (po_qc_recon) and its lots (po_qc_lots).
-   Both are LAZY stages of js/ph-data.js: phhEnsure(force,{qc:true}) reads them (the health screen asks only for a manager;
-   Kashif's Overview card never pays for them). A refused, offline-copy or CUT-AT-ITS-LIMIT read makes the checks that need
+   Both are LAZY stages of js/ph-data.js: phhEnsure(force,{qc:true}) reads them (the health screen asks only for a manager). A refused, offline-copy or CUT-AT-ITS-LIMIT read makes the checks that need
    it "unavailable - <collection>", never 0.
         8 qc_cut_drift ............. a reconciliation whose locked cut differs from what the PO now says it cut
         9 qc_two_ledgers ........... the old Packing records and the QC lots both hold units for a PO, or the pos.packingReceipts
@@ -41,27 +40,21 @@
    GO-LIVE DAY (phhQcLiveDay): the PKT day of the OLDEST po_qc_recon.createdAt; only when no reconciliation exists is the
    named constant PHH_QC_LIVE_DAY_FALLBACK used. A data fact beats a date written before the deploy.
 
-   FIND-THE-ISSUE: phhCandidates() ranks the orphan fabric passes for one PO (date near its release, then the
-   fabric name). The pick is kept IN MEMORY for the session (phhPick). It is NOT written to po_cut_jobs: the
-   published rules for that collection allow no `fabricPassIds` field (phJobShapeOk / the create and update
-   field lists), and a rules change is out of this file's scope. gatepasses is never written.
-
    Globals are phh / _phh / PHH_ prefixed (classic scripts share one lexical scope).
    ───────────────────────────────────────────────────────────────────────── */
 
 const PHH_READ_TIMEOUT_MS=20000;
 const PHH_LIMITS=Object.freeze({pos:2000,gatepasses:4000,bundles:4000});
 const PHH_LIST_SHOW=25;
-const PHH_CAND_MAX=8;
 const PHH_QC_LIVE_DAY_FALLBACK='2026-10-16';   // used ONLY while no po_qc_recon exists (phhQcLiveDay)
 const PHH_CHECKS=Object.freeze([
-  {id:'cutting_no_pass',label:'POs at cutting with no fabric issue',need:['pos','gatepasses'],hint:'The cutting screen cannot show or check rolls for these.'},
+  {id:'cutting_no_pass',label:'POs at cutting with no fabric issue',need:['pos','gatepasses'],hint:'No fabric gate pass names these POs.'},
   {id:'digits_only',label:'POs matched to their fabric issue only by the digit spelling',need:['pos','gatepasses'],hint:'The pass stores the PO as 125 instead of PO-125. It is matched, but the spelling should be fixed at the source.'},
   {id:'orphan_passes',label:'Fabric issues pointing at no real PO',need:['pos','gatepasses'],hint:'The PO on the pass is blank, free text (Sample) or a number with no PO.'},
   {id:'reserved_issued',label:'Reserved POs that already have fabric issued',need:['pos','gatepasses'],hint:'Fabric left the store for a PO that was never released.'},
   {id:'qty_mismatch',label:'POs where the quantity is not the sum of the sizes',need:['pos'],hint:'qty and sizes disagree.'},
   {id:'pass_no_master',label:'Fabric issues with no cutting master',need:['gatepasses'],hint:'Reports and the master log cannot credit these cuts.'},
-  {id:'jobs_no_fabric',label:'Open cut jobs with no fabric link',need:['po_cut_jobs','gatepasses'],hint:'The roll check has nothing to check against.'},
+  {id:'jobs_no_fabric',label:'Open cut jobs with no fabric link',need:['po_cut_jobs','gatepasses'],hint:'An old cutting job with no fabric gate pass.'},
   {id:'released_unreadable',label:'POs whose release date cannot be read',need:['pos'],hint:'releasedAt is stored but is not a date or a time. The PO cannot be dated from its release.'},
   {id:'bundles_no_cut',mgr:true,label:'Bundles whose PO carries no recorded cut',need:['pos','bundles'],hint:'Bundles exist for a PO that has no cut recorded on it, or for a PO that does not exist. The PO may have been overwritten or deleted after it was cut.'},
   {id:'qc_cut_drift',qc:true,label:'QC: the locked cut no longer matches the PO',need:['pos','po_qc_recon'],hint:'The cut QC locked differs from the cut now recorded on the PO. QC keeps holding the locked figure; an owner decides whether to replace it.'},
@@ -144,7 +137,7 @@ function _phhLedgers(po,lots,rc){
   });
   return{legacyUnits:legacyUnits,mirror:mirror,live:live,lotRows:lots.length};
 }
-// The model. inp: {pos, passes, jobs, picks:{poKey:[passId]}} (each null/absent = not loaded).
+// The model. inp: {pos, passes, jobs} (each null/absent = not loaded).
 // QC inputs: recon / lots (lists, or null = not read), reconTruncated / lotsTruncated (a list cut at its limit is NOT complete),
 // qc:false leaves the three QC checks out altogether (a non-manager never reads them).
 function phhBuildModel(inp){
@@ -165,8 +158,7 @@ function phhBuildModel(inp){
     if(n==='bundles'&&Array.isArray(I.bundles)&&I.bundlesTruncated===true)return'bundles (list cut at its limit, not complete)';
     return n;
   };
-  const picks=_phhObj(I.picks)?I.picks:{};
-  const M={legacy:phLegacyCount(I0.pos),avail:avail,checks:[],total:0,anyUnavailable:false,counts:{pos:posOk?I.pos.length:null,fabricPasses:passOk?I.passes.filter(_phhIsFabric).length:null},qc:null};
+  const M={avail:avail,checks:[],total:0,anyUnavailable:false,counts:{pos:posOk?I.pos.length:null,fabricPasses:passOk?I.passes.filter(_phhIsFabric).length:null},qc:null};
   if(qcOn){const lv=phhQcLiveDay(reconOk?I.recon:null);M.qc={liveDay:lv.day,liveSource:lv.source,beforeQcOps:0,undated:0};}
   const pidx=passOk?phhPassIndex(I.passes):null;
   const allKeys=new Set(),live=[],cutKeys=new Set();
@@ -223,7 +215,6 @@ function phhBuildModel(inp){
         const id=phStr(j.fbKey!=null?j.fbKey:j.poId).trim(),k=phPoKey(id);
         if(k===null||legacyKeys.has(k))return;
         if(pidx.byPo.has(k))return;
-        if(Array.isArray(picks[k])&&picks[k].length)return;
         r.items.push({kind:'po',id:id,fbKey:id,text:'open cut job'+(phStr(j.plannedCutDate)?' planned '+j.plannedCutDate:'')+' · no fabric issue'});
       });
     }else if(c.id==='released_unreadable'){
@@ -317,46 +308,11 @@ function phhBuildModel(inp){
   M.byId=res;
   return M;
 }
-// Candidate passes for one PO: fabric passes that point at no real PO, best first.
-// po: the PO document; allPos/passes: the loaded lists. -> [{id, gp, score, why[], ms}] (max PHH_CAND_MAX)
-function phhCandidates(po,allPos,passes,opts){
-  const o=_phhObj(opts)?opts:{},max=o.max||PHH_CAND_MAX;
-  if(!_phhObj(po)||!Array.isArray(passes)||!Array.isArray(allPos))return[];
-  const keys=new Set();
-  allPos.forEach(function(p){const k=phPoKey(_phhPoId(p));if(k!==null)keys.add(k);});
-  const rel=phMs(po.releasedAt)!==null?phMs(po.releasedAt):(phMs(po.ts));
-  const names=[po.fabric,po.fabricCode].concat(Array.isArray(po.fabrics)?po.fabrics.map(function(f){return _phhObj(f)?f.fabType:'';}):[]).concat(Array.isArray(po.fabrics)?po.fabrics.map(function(f){return _phhObj(f)?f.color:'';}):[])
-    .map(function(x){return phStr(x).toLowerCase();}).join(' ');
-  const words=names.split(/[^a-z0-9]+/).filter(function(w){return w.length>=3;});
-  const out=[];
-  passes.forEach(function(g){
-    if(!_phhIsFabric(g))return;
-    const k=phPoKey(_phhPassPoRaw(g));
-    if(k!==null&&keys.has(k))return;                       // it belongs to a real PO
-    const ms=_phhPassMs(g);
-    let score=0;const why=[];
-    if(rel!==null&&ms!==null){
-      const days=Math.abs(ms-rel)/86400000;
-      if(days<=3){score+=3;why.push('issued within 3 days of the PO');}
-      else if(days<=10){score+=2;why.push('issued within 10 days of the PO');}
-      else if(days<=30){score+=1;why.push('issued within 30 days of the PO');}
-    }
-    const hay=(phStr(g.fabricType)+' '+phStr(g.article)+' '+phStr(g.fabricColor)+' '+phStr(g.spec)).toLowerCase();
-    const hit=words.filter(function(w){return hay.indexOf(w)>-1;});
-    if(hit.length){score+=Math.min(3,hit.length);why.push('fabric matches: '+hit.slice(0,3).join(', '));}
-    const ac=phStr(po.code).trim().toUpperCase();
-    if(ac&&phStr(g.articleCode).trim().toUpperCase()===ac){score+=3;why.push('same article code '+ac);}
-    out.push({id:_phhPassId(g),gp:g,score:score,why:why,ms:ms,date:phStr(g.date),sort:ms===null?0:ms});
-  });
-  out.sort(function(a,b){return(b.score-a.score)||(b.sort-a.sort);});
-  return out.slice(0,max);
-}
 
 /* ═══ THE SOURCES (read-only, cached, never rejects) ════════════════════ */
 function _phhFresh(){return{state:'idle',rows:null,text:'',truncated:false,from:null,at:null};}
 let _phhSrc={pos:_phhFresh(),gatepasses:_phhFresh()};
 let _phhP=null;
-let _phhPicks={};          // poKey -> [passId]  (this session only; see the header)
 let _phhVer=0;
 function _phhApp(col){
   try{
@@ -454,46 +410,13 @@ function _phhEnsureBase(force){
 function phhSources(){return _phhSrc;}
 function phhReset(){_phhSrc={pos:_phhFresh(),gatepasses:_phhFresh()};_phhP=null;_phhQcWanted=false;_phhQcTried=false;_phhQcState='idle';_phhBun=null;_phhBunP=null;_phhVer++;}
 function phhRows(col){const s=_phhSrc[col];return s&&s.state==='ok'?s.rows:null;}
-// The fabric passes of one PO from what is loaded (every spelling of the number), or null when gatepasses did not load.
-function phhPassesOf(poId){
-  const rows=phhRows('gatepasses'),k=phPoKey(poId);
-  if(!rows||k===null)return rows?[]:null;
-  return rows.filter(function(g){return _phhIsFabric(g)&&phPoKey(_phhPassPoRaw(g))===k;});
-}
-// session picks (find-the-issue)
-function phhPick(poId,passId){
-  const k=phPoKey(poId);
-  if(k===null||!passId)return false;
-  const l=_phhPicks[k]||(_phhPicks[k]=[]);
-  if(l.indexOf(String(passId))<0)l.push(String(passId));
-  _phhVer++;
-  return true;
-}
-function phhUnpick(poId,passId){
-  const k=phPoKey(poId);
-  if(k===null||!_phhPicks[k])return false;
-  _phhPicks[k]=_phhPicks[k].filter(function(x){return x!==String(passId);});
-  if(!_phhPicks[k].length)delete _phhPicks[k];
-  _phhVer++;
-  return true;
-}
-function phhPicked(poId){const k=phPoKey(poId);return k!==null&&_phhPicks[k]?_phhPicks[k].slice():[];}
-function phhPicksAll(){return _phhPicks;}
-// Candidates for a PO from what is loaded; {state:'loading'|'error'|'ok', rows, text}
-function phhCandidatesFor(po){
-  const S=_phhSrc;
-  if(S.pos.state==='idle'||S.gatepasses.state==='idle'||S.pos.state==='loading'||S.gatepasses.state==='loading')return{state:'loading',rows:null,text:''};
-  const bad=['pos','gatepasses'].filter(function(n){return S[n].state!=='ok';});
-  if(bad.length)return{state:'error',rows:null,text:bad.map(function(n){return S[n].text||(n+': not loaded');}).join(' ')};
-  return{state:'ok',rows:phhCandidates(po,S.pos.rows,S.gatepasses.rows),text:''};
-}
 // poKey -> ms of each PO's first fabric issue from the loaded gate passes, or null when they did not load.
 function phhFirstIssueNow(){const r=phhRows('gatepasses');return r?phhFirstIssueMap(r):null;}
 function phhModel(ctx){
   const gj=ctx&&ctx.get?ctx.get('jobs'):null;
   const qc=!(ctx&&ctx.canManage===false)&&typeof phGet==='function';      // only a manager is shown the QC checks
   const rc=qc?phGet('recon'):null,lo=qc?phGet('lots'):null;
-  return phhBuildModel({pos:phhRows('pos'),passes:phhRows('gatepasses'),jobs:gj&&gj.ok?gj.rows:null,picks:_phhPicks,
+  return phhBuildModel({pos:phhRows('pos'),passes:phhRows('gatepasses'),jobs:gj&&gj.ok?gj.rows:null,
     bundles:qc&&_phhBun&&_phhBun.state==='ok'?_phhBun.rows:null,bundlesTruncated:!!(qc&&_phhBun&&_phhBun.truncated),
     qc:qc,recon:rc&&rc.ok?rc.rows:null,lots:lo&&lo.ok?lo.rows:null,reconTruncated:!!(rc&&rc.ok&&rc.truncated),lotsTruncated:!!(lo&&lo.ok&&lo.truncated)});
 }
@@ -516,9 +439,7 @@ function phhOpenPass(id){
   return true;
 }
 function _phhOpenPo(fbKey){
-  if(typeof phqOpenPO==='function')return phqOpenPO(fbKey);
-  if(typeof window!=='undefined'&&typeof window.openPODetail==='function'){try{if(typeof _phTkLeave==='function')_phTkLeave();}catch(e){}window.openPODetail(fbKey);return true;}
-  return false;
+  return phmOpenPO(fbKey);
 }
 function _phhItemEl(it){
   const li=phEl('li','phh-item');
@@ -601,26 +522,4 @@ function phhSection(ctx){
   foot.appendChild(_phhBtn('ph-btn phh-reload','Read again',function(){phhEnsure(true,{qc:_phhIsManager(ctx)}).then(function(){try{ctx.repaint();}catch(e){}});ctx.repaint();}));
   sec.appendChild(foot);
   return sec;
-}
-// The Overview tile: one number and a way in.
-function phhOverviewCard(ctx){
-  const E=phEl,card=E('section','ph-card phh-tile');
-  card.setAttribute('data-tile','health');
-  card.appendChild(E('h3','ph-card-title','Data health'));
-  _phhKick(ctx);
-  if(_phhLoading()){card.appendChild(E('p','phh-note','Reading purchase orders and fabric issues…'));return card;}
-  const bad=['pos','gatepasses'].filter(function(n){return _phhSrc[n].state!=='ok';});
-  if(bad.length){
-    const p=E('p','phh-err','unavailable - '+bad.join(', '));p.setAttribute('role','alert');card.appendChild(p);
-    return card;
-  }
-  const M=phhModel(ctx);
-  const withCount=M.checks.filter(function(c){return c.state==='ok'&&c.count>0;});
-  card.appendChild(E('div','phh-big',String(M.total)));
-  card.appendChild(E('p','phh-note',M.total?M.total+' records need a look across '+withCount.length+(withCount.length===1?' check':' checks')+(M.anyUnavailable?' (some checks could not run)':'')+'.':'No problems found by the checks that could run'+(M.anyUnavailable?' (some could not run)':'')+'.'));
-  const ul=E('ul','phh-mini');
-  withCount.slice(0,4).forEach(function(c){ul.appendChild(E('li','phh-mini-i',c.count+' · '+c.label));});
-  card.appendChild(ul);
-  if(ctx.canManage&&typeof phGoTab==='function')card.appendChild(_phhBtn('ph-btn phh-go','Open the checks',function(){phGoTab('monitor');}));
-  return card;
 }

@@ -1,7 +1,7 @@
 /* ─────────────────────────────────────────────────────────────────────────
-   js/ph-mod-monitor.js — Production Ops: the MONITOR and OVERVIEW tabs (12 Oct 2026).
+   js/ph-mod-monitor.js — Production Ops: the MONITOR tab (12 Oct 2026).
 
-   Registers the 'monitor' and 'overview' tabs of the shell (js/ph-ui.js phRegisterTab). READ-ONLY: this file calls no Firestore write API and
+   Registers the 'monitor' tab of the shell (js/ph-ui.js phRegisterTab). READ-ONLY: this file calls no Firestore write API and
    no ph-write.js function (a test scans the source and records every write). The only read of its own is `pos` (phmLoadPos), because
    js/ph-data.js loads the Production Ops collections and not the PO documents; the other inputs (po_cut_jobs, ph_settings) come from the
    shell's data layer through ctx.get().
@@ -31,12 +31,11 @@ const PHM_CAP_DAYS=14;                       // the load window, today + 13
 const PHM_MAX_POS=1000;                      // one bounded read of `pos`; a list that hit it says so
 const PHM_READ_TIMEOUT_MS=20000;
 const PHM_STALE_MS=5*60*1000;                // a cached read older than this is read again when a tab opens
-const PHM_STAGE_LABEL=Object.freeze({reserved:phI18nD('ov.stage_reserved'),cutting:phI18nD('queue.lane_cutting'),bundling:phI18nD('queue.lane_bundling'),stitching:phI18nD('queue.lane_stitching'),printing:phI18nD('queue.lane_printing'),washing:phI18nD('queue.lane_washing'),qc:phI18nD('queue.lane_qc'),completed:phI18nD('queue.lane_completed'),unknown:phI18nD('ov.stage_unknown')});
+const PHM_STAGE_LABEL=Object.freeze({reserved:phI18nD('ov.stage_reserved'),cutting:phI18nD('ov.lane_cutting'),bundling:phI18nD('ov.lane_bundling'),stitching:phI18nD('ov.lane_stitching'),printing:phI18nD('ov.lane_printing'),washing:phI18nD('ov.lane_washing'),qc:phI18nD('ov.lane_qc'),completed:phI18nD('ov.lane_completed'),unknown:phI18nD('ov.stage_unknown')});
 const PHM_MONTHS=Object.freeze(['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']);
 const PHM_RANGES=Object.freeze([['today','Today'],['week','This week'],['month','This month'],['all','All time'],['custom','Custom']]);
 const PHM_KIND_LABEL=Object.freeze({stuck:phI18nD('ov.reason_stuck'),delayed:phI18nD('ov.reason_delayed'),overgate:phI18nD('ov.reason_gate')});
 const PHM_KIND_RANK=Object.freeze({stuck:3,overgate:2,delayed:1});
-const PHM_OVERVIEW_TILES=Object.freeze(['pipeline','afloat','inProduction','reserved','stuck','attention']);
 const PHM_NOW_TILES=Object.freeze(['pipeline','afloat','inProduction','reserved','stuck','capacity','queueDelay']);
 const PHM_RANGE_TILES=Object.freeze(['seasons','avgIssue','avgCut','leadTime','cutGap']);
 /* QC reconciliation touch points (QC8). The plan (§6.8/§7.4) fixes WHAT is shown, not the day counts, so these two are stated defaults, not facts:
@@ -49,7 +48,7 @@ const PHM_QC_LIST_LIMIT=5;                    // rows per QC group on the Monito
 const PHM_QC_NEED=Object.freeze({ready:['pos','po_qc_recon','po_qc_lots'],short:['pos','po_qc_recon','po_qc_lots'],receiving:['pos','po_qc_recon','po_qc_lots'],
   idle:['pos','po_qc_recon','po_qc_lots'],drift:['pos','po_qc_recon','po_qc_lots'],closedShort:['po_qc_recon'],voided:['po_qc_lots']});
 const PHM_QC_KEYS=Object.freeze(['ready','short','receiving','idle','drift','closedShort','voided']);
-const PHM_QC_ATTENTION=Object.freeze(['short','drift','idle','closedShort','voided']);   // ready and receiving are normal flow: on the Overview card only
+const PHM_QC_ATTENTION=Object.freeze(['short','drift','idle','closedShort','voided']);   // ready and receiving are normal flow
 const PHM_QC_LABEL=Object.freeze({ready:'● Ready to close',short:'✗ Short beyond tolerance',receiving:'◐ Receiving',idle:'◷ No new lot for '+PHM_QC_IDLE_DAYS+'+ days',
   drift:'△ Cut changed after lock',closedShort:'✗ Closed with a shortfall (last '+PHM_QC_RECENT_DAYS+' days)',voided:'↺ Lots voided (last '+PHM_QC_RECENT_DAYS+' days)'});
 const PHM_QC_TONE=Object.freeze({short:'stuck',drift:'stuck',closedShort:'stuck',idle:'delayed',voided:'delayed'});   // reuses the stuck (red) / delayed (amber) chip colours
@@ -82,7 +81,12 @@ function _phmTitle(ep){
   const code=phStr(ep.code!=null?ep.code:ep.articleCode).trim(),name=phStr(ep.name).trim();
   return[code,name].filter(Boolean).join(' · ')||'(no name)';
 }
-function _phmStageLabel(st){return PHM_STAGE_LABEL[st]||phStr(st)||'—';}
+/* rows: the POs, or their rows ({dye}), that are in the stage. Washing of a PO of the New PO form is its garment dye. */
+function _phmStageLabel(st,rows){
+  const l=st==='washing'&&rows||[],n=l.filter(_phmDye).length;if(n)return phI18nD(n===l.length?'poe.w_dye':'ov.lane_washdye');
+  return PHM_STAGE_LABEL[st]||phStr(st)||'—';
+}
+function _phmDye(p){return p.dye===true||p.flow===2&&p.sheetVersion>0;}
 
 /* ── date range ────────────────────────────────────────────────────────── */
 // -> {from,to,label,bad,error}. from/to are inclusive PKT days; `all` has neither.
@@ -132,7 +136,7 @@ function _phmDef(sv,k){return sv.isDefault[k]?' (default)':'';}
 /* ── rows (one per PO behind a number) ─────────────────────────────────── */
 function _phmRow(ep,detail,extra){
   const u=phPoUnits(ep);
-  return Object.assign({id:ep.id,fbKey:phStr(ep.fbKey).trim()||ep.id,title:_phmTitle(ep),stage:phStageOf(ep),units:u.units,basis:u.basis,detail:detail||''},extra||{});
+  return Object.assign({id:ep.id,fbKey:phStr(ep.fbKey).trim()||ep.id,title:_phmTitle(ep),stage:phStageOf(ep),units:u.units,basis:u.basis,detail:detail||''},phStageOf(ep)==='washing'&&_phmDye(ep)?{dye:true}:null,extra||{});
 }
 function _phmByIdRows(list,fn){return list.map(function(ep){return _phmRow(ep,fn?fn(ep):'');});}
 function _phmSumUnits(rows){let t=0,k=0;rows.forEach(function(r){if(typeof r.units==='number'&&isFinite(r.units)){t+=r.units;k++;}});return{total:t,known:k,unknown:rows.length-k};}
@@ -155,16 +159,15 @@ function _phmFinish(t){   // a number and the list behind it must agree; if they
 // -> {now,today,range,settings,tiles:{id:tile},attention:{items,rows,count,…},quality,members,rep}
 function phmBuildModel(inp){
   const I0=_phmObj(inp)?inp:{};
-  // Production Ops monitors new-style POs only (flow 2): everything below sees only those; the older ones are counted for the honest line
+  // Production Ops monitors new-style POs only (flow 2): everything below sees only those
   const I=Object.assign({},I0,{pos:phMonitoredRows(I0.pos)});
-  const legacyN=phLegacyCount(I0.pos);
   const now=typeof I.now==='number'&&isFinite(I.now)?I.now:Date.now();
   const today=phDay(now);
   const rg={from:_phmObj(I.range)&&I.range.from?I.range.from:null,to:_phmObj(I.range)&&I.range.to?I.range.to:null};
   const posOk=Array.isArray(I.pos),jobsOk=Array.isArray(I.jobs);
   const sv=_phmSettingsView(_phmObj(I.settingsRaw)?I.settingsRaw:null,I.errors&&I.errors.ph_settings);
   const S=sv.S,rawS=sv.known?I.settingsRaw:{};
-  const M={legacy:legacyN,now:now,today:today,range:rg,settings:sv,tiles:{},attention:{items:[],rows:[],count:0,unavailable:null,note:''},quality:{cancelled:0,unknown:0,junk:0,truncated:!!I.truncated,jobsTruncated:!!I.jobsTruncated},members:null,rep:null,avail:{pos:posOk,po_cut_jobs:jobsOk,ph_settings:sv.known}};
+  const M={now:now,today:today,range:rg,settings:sv,tiles:{},attention:{items:[],rows:[],count:0,unavailable:null,note:''},quality:{cancelled:0,unknown:0,junk:0,truncated:!!I.truncated,jobsTruncated:!!I.jobsTruncated},members:null,rep:null,avail:{pos:posOk,po_cut_jobs:jobsOk,ph_settings:sv.known}};
   {   // QC reconciliation (QC8): its own model, so a PO read that failed makes the QC lines say so and nothing else moves
     const qi=_phmObj(I.qc)?I.qc:{};
     M.qc=phmQcBuild({now:now,pos:posOk?I.pos:null,recon:qi.recon,lots:qi.lots,loading:qi.loading,errors:qi.errors,truncated:Object.assign({pos:!!I.truncated},_phmObj(qi.truncated)?qi.truncated:{})});
@@ -193,10 +196,10 @@ function phmBuildModel(inp){
 
   /* pipeline / afloat / in production / reserved */
   {
-    const cnt=_phmJoinD(PH_REAL_STAGE_ORDER.map(function(s){return phI18nD('ov.stage_n',{s:_phmStageLabel(s),n:at(s).length});}),'ov.join_dot');
+    const cnt=_phmJoinD(PH_REAL_STAGE_ORDER.map(function(s){return phI18nD('ov.stage_n',{s:_phmStageLabel(s,at(s)),n:at(s).length});}),'ov.join_dot');
     const t=_phmT('pipeline',phI18nD('ov.t_pipeline'),'now','ok',{value:_phmN(pl.state==='ok'?pl.inProduction.pos:0),sub:cnt,
       cap:phI18nD('ov.t_pipeline_cap'),count:pl.state==='ok'?pl.inProduction.pos:0,
-      rows:_phmByIdRows(inProdList,function(e){return phI18nD('ov.at_stage',{stage:_phmStageLabel(stageOf(e))});})});
+      rows:_phmByIdRows(inProdList,function(e){return phI18nD('ov.at_stage',{stage:_phmStageLabel(stageOf(e),[e])});})});
     const unk=at('unknown');
     if(unk.length)t.links.push({label:phI18nD('ov.unrecognised_link',{po:_phmPoD(unk.length,'po')}),count:unk.length,rows:_phmByIdRows(unk,function(e){return phI18nD('ov.stage_colon',{v:phStr(e.currentStage).trim()||phStr(e.poStatus).trim()||'—'});})});
     M.tiles.pipeline=_phmFinish(t);
@@ -228,7 +231,7 @@ function phmBuildModel(inp){
   const items=[],noStart=[],unjudged=[];
   const fiMap=_phmObj(I.firstIssueById)?I.firstIssueById:null,basis={issue:0,release:0,passesOk:!!I.passesOk};
   inProdList.forEach(function(ep){
-    const st=stageOf(ep),sl=_phmStageLabel(st);
+    const st=stageOf(ep),sl=_phmStageLabel(st,[ep]);
     let l=null,since='';
     if(st==='cutting'){
       // start: the FIRST fabric-issue gate pass when there is one (matched through phPoKey, so '125' and 'PO-125' agree), else the release date
@@ -296,7 +299,7 @@ function phmBuildModel(inp){
     const stuckRows=attRows.filter(function(r){return r.kind==='stuck';});
     const t=_phmT('stuck',phI18nD('ov.t_stuck'),'now','ok',{value:_phmN(nStuck),sub:phI18nD(sv.isDefault.stuckDays?'ov.stuck_sub_def':'ov.t_stuck_sub',{n:S.stuckDays}),
       cap:basis.passesOk?phI18nD('ov.stuck_cap_ok',{a:_phmPoD(basis.issue,'po'),b:_phmPoD(basis.release,'po')}):phI18nD('ov.stuck_cap_nopass'),count:nStuck,rows:stuckRows});
-    if(noStart.length)t.links.push({label:phI18nD('ov.nostart_link',{po:_phmPoD(noStart.length,'openpo')}),count:noStart.length,rows:_phmByIdRows(noStart,function(e){return phI18nD('ov.r_at_no_date',{stage:_phmStageLabel(stageOf(e))});})});
+    if(noStart.length)t.links.push({label:phI18nD('ov.nostart_link',{po:_phmPoD(noStart.length,'openpo')}),count:noStart.length,rows:_phmByIdRows(noStart,function(e){return phI18nD('ov.r_at_no_date',{stage:_phmStageLabel(stageOf(e),[e])});})});
     M.tiles.stuck=_phmFinish(t);
   }
   {
@@ -384,7 +387,7 @@ function phmBuildModel(inp){
     else{
       const t=_phmT('seasons','Season split','range','ok',{value:_phmPlural(total,'PO'),sub:'issued'+rangeWord+', by season',
         cap:'A season stored on the PO is used. Otherwise it is guessed from the dates and marked guessed: a winter garment is cut in the summer, so the date alone can mislabel it.',count:total,
-        rows:_phmByIdRows(mem.issued,function(e){const s=phSeasonOf(e);return'issued '+startTxt(e)+' · '+(s.key?phSeasonLabel(s.key):phI18nD('queue.no_season'))+(s.guess?' (guessed)':s.key?' (stored)':'');})});
+        rows:_phmByIdRows(mem.issued,function(e){const s=phSeasonOf(e);return'issued '+startTxt(e)+' · '+(s.key?phSeasonLabel(s.key):phI18nD('ov.no_season'))+(s.guess?' (guessed)':s.key?' (stored)':'');})});
       rep.seasons.forEach(function(s){t.lines.push({text:s.label+' · '+_phmPlural(s.pos,'PO')+' · '+(s.units?_phmN(s.units)+' pcs':phI18nD('ov.no_qty'))+(s.noUnits&&s.units?' (+'+s.noUnits+' with none)':''),flag:s.guessed?(s.guessed===s.pos?'all guessed':s.guessed+' guessed'):''});});
       M.tiles.seasons=_phmFinish(t);
     }
@@ -468,7 +471,7 @@ function _phmQcCause(c){return phStr(c).replace(/_/g,' ');}
 function _phmQcStill(v){
   const gaps=v.order.map(function(k){return{k:k,n:-v.sizes[k].diff};}).filter(function(g){return g.n>0;}).sort(function(a,b){return b.n-a.n;});
   if(!gaps.length)return'';
-  return gaps.slice(0,3).map(function(g){return g.n+' '+g.k;}).join(', ')+(gaps.length>3?', …':'')+' still expected';
+  return gaps.slice(0,3).map(function(g){return g.n+' '+g.k;}).join(', ')+(gaps.length>3?', …':'')+(v.total.lost?' missing, '+v.total.lost+' of them lost at a vendor':' still expected');
 }
 // Why a short PO is short: every size beyond its allowance, then the total if that is short too
 function _phmQcShortWords(v){
@@ -489,6 +492,7 @@ function _phmQcOverBy(v){
 }
 function _phmQcReadyWords(v){
   const pct=typeof PHQC_TOL_PCT==='number'?PHQC_TOL_PCT:2;
+  if(v.total.lost)return v.total.lost+' lost at a vendor, the rest is in';
   if(v.state==='exact')return'exact';
   if(v.state==='over')return _phmQcOverBy(v)+' over, inside the '+pct+' % allowance';
   return(v.total.diff<0?(-v.total.diff)+' short, ':'')+'inside the '+pct+' % allowance';
@@ -524,7 +528,7 @@ function phmQcBuild(inp){
       if(!key)return;
       const rc=rcBy[key]||null;
       if(st==='completed'&&!rc)return;                       // the classic flow completed it and QC never reconciled it: not this card's business
-      const rec=phQcReconcile(p,rc,lotsBy[key]||[],{reconRead:true});
+      const rec=phQcReconcile(p,rc,lotsBy[key]||[],{reconRead:true,lost:vgpLost(p)});
       if(!rec.ok){Q.notJudged.push(Object.assign(_phmRow(epOf(p,id),'Not judged: '+phStr(rec.why)),{key:key}));return;}
       const group=phQcGroup({stage:st,phase:rec.phase});
       if(group===null)return;
@@ -671,8 +675,7 @@ function phmLoadPos(force){
 }
 
 /* ── open a PO's detail page from a row (managers only) ────────────────── */
-// openPODetail (js/pos.js) bypasses page scoping and sets currentPage itself, so the takeover comes down first (the same
-// order ph-mod-queue's phqOpenPO uses). Managers only: Kashif's Overview rows are plain text, and this refuses him too.
+// Managers only. openPODetail (js/pos.js) opens it in this tab (phOpenPO, js/ph-ui.js).
 function phmCanOpenPO(u){
   const w=u!==undefined?(typeof u==='string'?u:''):((typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'');
   return typeof phCanManage==='function'&&phCanManage(w)===true&&typeof window!=='undefined'&&!!window&&typeof window.openPODetail==='function';
@@ -681,12 +684,11 @@ function phmOpenPO(fbKey){
   const k=phStr(fbKey).trim();
   if(!phmCanOpenPO()||!/^[A-Za-z0-9_-]{1,60}$/.test(k))return false;
   phmCloseDrawer(false);
-  try{if(typeof _phTkLeave==='function')_phTkLeave();}catch(e){}
   window.openPODetail(k);
   return true;
 }
 function _phmOpenBtn(r){
-  const b=phEl('button','ph-btn phm-open',phI18nD('queue.open',{po:r.id}));
+  const b=phEl('button','ph-btn phm-open',phI18nD('ov.open_po',{po:r.id}));
   b.setAttribute('type','button');b.setAttribute('data-act','open-po');b.setAttribute('data-po',r.fbKey||r.id);
   b.setAttribute('aria-label',phI18nAttr(phI18nD('ov.open_detail_aria',{po:r.id})));
   b.addEventListener('click',function(){phmOpenPO(r.fbKey||r.id);});
@@ -747,8 +749,8 @@ function phmOpenDrawer(host,spec,opener){
     const top=E('div','phm-row-top');
     top.appendChild(E('span','phm-row-id',r.id));
     if(r.kindLabel)top.appendChild(E('span','ph-chip phm-kind phm-kind-'+r.kind,r.kindLabel));
-    top.appendChild(E('span','ph-chip phm-stage',_phmStageLabel(r.stage)));
-    top.appendChild(E('span','phm-row-units',r.units===null||r.units===undefined?phI18nD('ov.no_qty'):phI18nD('queue.pcs',{n:_phmN(r.units)})));
+    top.appendChild(E('span','ph-chip phm-stage',_phmStageLabel(r.stage,[r])));
+    top.appendChild(E('span','phm-row-units',r.units===null||r.units===undefined?phI18nD('ov.no_qty'):phI18nD('ov.pcs',{n:_phmN(r.units)})));
     li.appendChild(top);
     li.appendChild(E('div','phm-row-title',r.title));
     if(r.detail)li.appendChild(E('div','phm-row-detail',r.detail));
@@ -794,7 +796,7 @@ function _phmTileEl(t,host){
   }
   if(t.cap)main.appendChild(E('div','phm-tile-cap',t.cap));
   if(clickable)main.appendChild(E('div','phm-tile-foot',phI18nD('ov.show_pos_foot',{po:_phmPoD(t.rows.length,'po')})));
-  if(clickable)main.addEventListener('click',function(){phmOpenDrawer(host,{title:t.label,rows:t.rows,note:t.cap,sum:t.sum,sumLabel:t.sumLabel,openable:t.id==='attention'},main);});
+  if(clickable)main.addEventListener('click',function(){phmOpenDrawer(host,{title:t.label,rows:t.rows,note:t.cap,sum:t.sum,sumLabel:t.sumLabel},main);});
   box.appendChild(main);
   t.links.forEach(function(l){
     const b=E('button','phm-sublink',phI18nD('ov.sublink',{label:l.label}));b.setAttribute('type','button');
@@ -824,7 +826,7 @@ function _phmAttentionCard(M,host,opts){
     const top=E('div','phm-row-top');
     top.appendChild(E('span','ph-chip phm-kind phm-kind-'+r.kind,r.kindLabel));
     top.appendChild(E('span','phm-row-id',r.id));
-    top.appendChild(E('span','ph-chip phm-stage',_phmStageLabel(r.stage)));
+    top.appendChild(E('span','ph-chip phm-stage',_phmStageLabel(r.stage,[r])));
     li.appendChild(top);
     li.appendChild(E('div','phm-row-title',r.title));
     li.appendChild(E('div','phm-row-detail',r.detail));
@@ -857,14 +859,7 @@ function _phmAttentionCard(M,host,opts){
   if(M.attention.noStart)card.appendChild(E('p','phm-note-soft',phI18nD('ov.attention_no_start2',{po:_phmPoD(M.attention.noStart,'openpo')})));
   return card;
 }
-/* ── QC reconciliation: the Monitor's Needs attention groups and the Overview card (QC8) ── */
-// "unavailable — po_qc_lots" for a list whose inputs failed, "reading QC receipts…" while they are still being read; '' when the list was read.
-function _phmQcLack(Q,k){
-  const miss=Q.unavail[k];
-  if(!miss||!miss.length)return'';
-  const failed=miss.filter(function(n){return Q.failed.indexOf(n)>-1;});
-  return failed.length?'unavailable — '+failed.join(', '):'reading QC receipts…';
-}
+/* ── QC reconciliation: the Monitor's Needs attention groups (QC8) ── */
 // Lines under a QC block that a reader must not miss: what could not be read, what was cut off by a read limit, what could not be judged.
 function _phmQcNotes(Q,host){
   const E=phEl,out=[];
@@ -881,7 +876,7 @@ function _phmQcAttRow(r,k){
   const top=E('div','phm-row-top');
   top.appendChild(E('span','ph-chip phm-kind phm-kind-'+PHM_QC_TONE[k],PHM_QC_LABEL[k]));
   top.appendChild(E('span','phm-row-id',r.id));
-  top.appendChild(E('span','ph-chip phm-stage',_phmStageLabel(r.stage)));
+  top.appendChild(E('span','ph-chip phm-stage',_phmStageLabel(r.stage,[r])));
   li.appendChild(top);
   li.appendChild(E('div','phm-row-title',r.title));
   li.appendChild(E('div','phm-row-detail',r.detail));
@@ -915,64 +910,6 @@ function _phmQcAttention(card,Q,host){
     card.appendChild(E('p','phm-note-soft'+(failed.length?' phm-bad':''),'QC reconciliation: '+lacking.map(function(k){return PHM_QC_LABEL[k].replace(/^\S+\s/,'');}).join(', ')+' — '+(failed.length?'unavailable — '+failed.join(', '):'reading QC receipts…')+'.'));
   }
   _phmQcNotes(Q,host).forEach(function(n){card.appendChild(n);});
-}
-// The Overview card (managers): the counts, each one opening the list of POs behind it. A real zero reads 0; a list that was not read never does.
-function _phmQcCard(M,host,ctx){
-  const E=phEl,Q=M.qc,card=E('section','ph-card phm-qc');
-  card.setAttribute('data-card','qc');
-  card.appendChild(E('h3','ph-card-title','QC reconciliation'));
-  card.appendChild(E('p','ph-note','Units QC has received against each PO\'s final cut, within '+(typeof PHQC_TOL_PCT==='number'?PHQC_TOL_PCT:2)+' %. A PO can appear on more than one line.'));
-  const ul=E('ul','phm-att-list');
-  PHM_QC_KEYS.forEach(function(k){
-    const li=E('li','phm-row');li.setAttribute('data-qc-line',k);
-    const top=E('div','phm-row-top');
-    top.appendChild(E('span','phm-row-id',PHM_QC_LABEL[k]));
-    const n=Q.counts[k];
-    if(n===null){
-      top.appendChild(E('span','ph-chip ph-chip-bad',_phmQcLack(Q,k)));
-    }else{
-      const cls=n===0?'ph-chip ph-chip-wait':(PHM_QC_TONE[k]?'ph-chip phm-kind phm-kind-'+PHM_QC_TONE[k]:(k==='ready'?'ph-chip ph-chip-ok':'ph-chip ph-chip-wait'));
-      let txt=String(n);
-      if(k==='voided'&&n>0)txt=n+(n===1?' PO · ':' POs · ')+Q.lotsVoided+(Q.lotsVoided===1?' lot':' lots');
-      top.appendChild(E('span',cls,txt));
-      if(n>0){
-        const b=E('button','ph-btn phm-open','Show the POs');b.setAttribute('type','button');b.setAttribute('data-act','qc-list');b.setAttribute('data-list',k);
-        b.setAttribute('aria-label','Show the POs: '+PHM_QC_LABEL[k].replace(/^\S+\s/,''));
-        b.addEventListener('click',function(){phmOpenDrawer(host,{title:'QC reconciliation: '+PHM_QC_LABEL[k].replace(/^\S+\s/,''),rows:Q.lists[k],note:'',openQc:true},b);});
-        top.appendChild(b);
-      }
-    }
-    li.appendChild(top);
-    ul.appendChild(li);
-  });
-  card.appendChild(ul);
-  _phmQcNotes(Q,host).forEach(function(n){card.appendChild(n);});
-  const act=E('div','phm-actions');
-  if(Q.failed.some(function(n){return n!=='pos';}))act.appendChild(_phmBtn('ph-btn','Retry the QC reads',function(){   // re-read only what failed (a stage that was read keeps its data)
-    ['recon','lots'].forEach(function(s){if(typeof phLoadFailed==='function'&&phLoadFailed(s))phLoadStage(s,{force:true}).then(function(){try{if(_phmCurrent(ctx))ctx.repaint();}catch(e){}});});
-    if(_phmPos.state==='error')_phmEnsure(ctx,true);
-    ctx.repaint();
-  },{'data-act':'qc-retry'}));
-  if(typeof qcdCan==='function'&&qcdCan('tab:live')===true&&typeof window!=='undefined'&&typeof window.showPage==='function')act.appendChild(_phmBtn('ph-btn','Open QC Department',function(){window.showPage('qc-dept');},{'data-act':'open-qcd'}));
-  card.appendChild(act);
-  return card;
-}
-function _phmStageLine(row){   // the shell's per-collection status line, same classes
-  const E=phEl,li=E('li','ph-line');
-  li.appendChild(E('span','ph-line-name',row.label));
-  li.appendChild(E('code','ph-code',row.name));
-  let chip,txt;
-  if(row.state==='ok'){
-    chip=E('span','ph-chip ph-chip-ok',phI18nD('shell.chip_loaded'));
-    txt=row.doc?(row.n?phI18nD('shell.saved'):phI18nD('shell.none_saved_defaults')):phI18nD(row.n===1?'shell.record_one':'shell.record_many',{n:row.n});
-  }else if(row.state==='error'){chip=E('span','ph-chip ph-chip-bad',phI18nD('shell.chip_failed'));txt=row.text?phI18nErr(row.text):phI18nD('shell.read_failed');}
-  else{chip=E('span','ph-chip ph-chip-wait',phI18nD('shell.chip_loading'));txt=phI18nD('shell.not_loaded_yet');}
-  li.appendChild(chip);li.appendChild(E('span','ph-line-txt',txt));
-  return li;
-}
-function _phmPosLine(){
-  const p=_phmPos;
-  return _phmStageLine({label:phI18nD('ov.purchase_orders'),name:'pos',state:p.state==='ok'?'ok':(p.state==='error'?'error':'wait'),n:p.rows?p.rows.length:0,truncated:p.truncated,doc:false,text:p.errText});
 }
 // The QC stages (po_qc_recon, po_qc_lots) are LAZY in the data layer: the shell's first load does not read them, _phmQcEnsure does, for managers only.
 function _phmQcInputs(ctx){
@@ -1033,138 +970,6 @@ function _phmFooterNote(M,ctx){
   return c;
 }
 
-/* ── Overview ──────────────────────────────────────────────────────────── */
-// The per-collection status lines. Collapsed under a small disclosure while everything read fine; OPEN (and marked)
-// when anything failed, so a failed collection is never hidden behind a click.
-function _phmSourcesCard(ctx){
-  const E=phEl,strip=E('ul','ph-lines');
-  (ctx.status.stages||[]).forEach(function(r){strip.appendChild(_phmStageLine(r));});
-  if(!(ctx.status.stages||[]).length)(ctx.status.failed||[]).forEach(function(f){strip.appendChild(_phmStageLine({label:f.label,name:f.name,state:'error',text:f.text}));});
-  let qcFailed=false;
-  if(ctx.canManage&&typeof phLoadState==='function'&&typeof PH_COLLECTIONS!=='undefined'){   // QC8: the two lazy QC stages, as two more rows (managers only)
-    ['recon','lots'].forEach(function(s){
-      const col=PH_COLLECTIONS[s],x=phLoadState(s);
-      if(!col||!x)return;
-      if(x.state==='error')qcFailed=true;
-      strip.appendChild(_phmStageLine({label:col.label,name:col.col,state:x.state==='ok'?'ok':(x.state==='error'?'error':'wait'),n:x.n||0,doc:false,text:x.state==='error'&&typeof phErrText==='function'?phErrText(s,x.err):''}));
-    });
-  }
-  strip.appendChild(_phmPosLine());
-  const failed=(ctx.status.failed||[]).length>0||(ctx.status.stages||[]).some(function(r){return r&&r.state==='error';})||_phmPos.state==='error'||qcFailed;
-  const d=E('details','ph-card phm-sources'+(failed?' phm-sources-bad':''));
-  d.setAttribute('data-sources',failed?'failed':'ok');
-  if(failed)d.setAttribute('open','');
-  d.appendChild(E('summary','phm-sources-sum',phI18nD(failed?'ov.sources_failed':'ov.sources_ok')));
-  d.appendChild(strip);
-  return d;
-}
-// WP10: the cutting floor's Overview is SHORT - today's jobs and the overdue ones, and one button to Today's Cutting. He lands on that tab; this
-// page is only the summary behind it. It reads only the cut-job stage the shell already loaded (no pos read, no counts of stages he cannot open).
-function _phmFloorOverview(host,ctx){
-  const E=phEl;
-  host.appendChild(_phmHead(ctx,phI18nD('shell.tab_overview'),phI18nD('ov.floor_blurb')));
-  const chip=typeof phChipFor==='function'?phChipFor(ctx.user):null;
-  if(chip&&chip.show){   // the top-bar chip is hidden on a phone: its words live here instead
-    const c=E('p','phm-floor-role',null);
-    c.appendChild(E('span','ph-chip ph-chip-view',chip.key?phI18nD(chip.key):chip.text));
-    host.appendChild(c);
-  }
-  // WP11: the flow:2 POs waiting for data entry come first (he enters their data); today's cutting jobs are the line below
-  if(typeof phkEntrySection==='function'){const es=phkEntrySection(ctx,{limit:5});if(es)host.appendChild(es);}
-  const jobs=ctx.get('jobs');
-  const card=E('section','ph-card phm-floor');
-  if(!jobs||!jobs.ok){
-    card.classList.add('ph-card-err');card.setAttribute('role','alert');
-    card.appendChild(E('h3','ph-card-title',phI18nD('cut.jobs_failed')));
-    card.appendChild(E('p','ph-note',(jobs&&jobs.text)?phI18nErr(jobs.text):phI18nD('cut.jobs_not_loaded')));
-  }else{
-    const today=typeof phkToday==='function'?phkToday():phDay(Date.now());
-    const sp=typeof phkSplitJobs==='function'?phkSplitJobs(jobs.rows,today,typeof _phkPoDataOf==='function'?_phkPoDataOf:null):{today:[],overdue:[]};
-    const w=function(n,one,many){return phI18nD('cut.n_w',{n:n,w:phI18nD(n===1?one:many)});};
-    const line=E('p','phm-floor-line',phI18nD('cut.bar_text',{today:w(sp.today.length,'cut.w_job_one','cut.w_job_many'),overdue:sp.overdue.length}));
-    line.setAttribute('data-floor-line','1');
-    card.appendChild(line);
-    if(sp.overdue.length)card.appendChild(E('p','phm-floor-late',phI18nD('ov.floor_overdue_note')));
-  }
-  const go=E('button','ph-btn ph-btn-primary phm-floor-go',phI18nD('ov.floor_open'));
-  go.setAttribute('type','button');
-  go.addEventListener('click',function(){if(typeof phGoTab==='function')phGoTab('cutting');});
-  card.appendChild(go);
-  host.appendChild(card);
-  // the Data health card stays on his Overview (an earlier owner decision: he sees the total, never the "Open the checks" button)
-  if(typeof phhOverviewCard==='function'){try{host.appendChild(phhOverviewCard(ctx));}catch(e){}}
-}
-function _phmRenderOverview(host,ctx){
-  const E=phEl;
-  if(!ctx.canManage)return _phmFloorOverview(host,ctx);
-  _phmEnsure(ctx,false);
-  host.appendChild(_phmHead(ctx,phI18nD('shell.tab_overview'),phI18nD('ov.blurb')));
-  if(_phmPos.state==='idle'||_phmPos.state==='loading'){host.appendChild(_phmSkeleton());host.appendChild(_phmSourcesCard(ctx));return;}
-  const M=phmBuildModel(_phmInputs(ctx,{}));
-  if(_phmPos.state==='error')host.appendChild(_phmPosError(ctx));
-  {const ln=phLegacyNote(M.legacy);if(ln)host.appendChild(ln);}   // the older POs are not monitored: one honest line
-  host.appendChild(_phmTilesEl(PHM_OVERVIEW_TILES,M,host));
-  host.appendChild(_phmAttentionCard(M,host,{limit:5}));
-  if(typeof phkEntryCompact==='function'&&_phmPos.state==='ok'){const ec=phkEntryCompact(ctx,_phmPos.rows);if(ec)host.appendChild(ec);}   // WP11: read-only count + link; uses this tab's own read of pos (no second read)
-  host.appendChild(_phmQcCard(M,host,ctx));
-  if(typeof phhOverviewCard==='function'){try{host.appendChild(phhOverviewCard(ctx));}catch(e){}}
-  host.appendChild(phmRestockCard());
-  const foot=phEl('div','phm-actions');
-  if(ctx.canManage)foot.appendChild(_phmBtn('ph-btn',phI18nD('shell.open_monitor'),function(){if(typeof phGoTab==='function')phGoTab('monitor');}));
-  foot.appendChild(_phmBtn('ph-btn',phI18nD('shell.refresh'),function(){phmCloseDrawer(false);_phmEnsure(ctx,true);ctx.repaint();Promise.resolve(ctx.reload()).then(function(){try{if(_phmCurrent(ctx))ctx.repaint();}catch(e){}});}));
-  host.appendChild(foot);
-  host.appendChild(_phmFooterNote(M,ctx));
-  host.appendChild(_phmSourcesCard(ctx));
-  if(ctx.readOnly)host.appendChild(phEl('p','ph-note',phI18nD('shell.readonly_note')));
-}
-/* ── Restock card (WP3): reads the per-device snapshot Inventory Intel wrote (groovy-si-restock-last). No Firestore read. ──
-   It says "as of <day>, from this device", never claims fresh, and an unread / missing / malformed snapshot is never an empty list. */
-const PHM_RESTOCK_KEY='groovy-si-restock-last';
-function phmRestockRead(){
-  let raw=null;
-  try{raw=localStorage.getItem(PHM_RESTOCK_KEY);}catch(e){return{state:'unreadable'};}
-  if(raw==null||raw==='')return{state:'none'};
-  let r=null;
-  try{r=JSON.parse(raw);}catch(e){return{state:'unreadable'};}
-  if(!r||typeof r!=='object'||Array.isArray(r)||typeof r.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(r.day)||typeof r.n!=='number'||!isFinite(r.n)||!Array.isArray(r.rows))return{state:'unreadable'};
-  const rows=r.rows.filter(function(x){return x&&typeof x.code==='string'&&typeof x.make==='number';}).slice(0,5);
-  if(r.n>0&&!rows.length)return{state:'unreadable'};   // also a list from before the shared count
-  const blind=(Array.isArray(r.blind)?r.blind:[]).filter(function(x){return x&&typeof x.code==='string'&&Array.isArray(x.sizes);}).slice(0,5);
-  return{state:r.n>0?'ok':'empty',day:r.day,n:r.n,rows:rows,wait:r.wait?String(r.wait):'',noSeason:Number(r.noSeason)||0,blind:blind,blindN:Number(r.blindN)||blind.length};
-}
-function phmRestockCard(){
-  const E=phEl,card=E('section','ph-card phm-rs');card.setAttribute('data-card','restock');
-  card.appendChild(E('h3','ph-card-title',phI18nD('ov.restock_title')));
-  const R=phmRestockRead();
-  if(R.state==='none'||R.state==='unreadable'){
-    const p=E('p','ph-note',phI18nD(R.state==='none'?'ov.restock_none_yet':'ov.restock_unreadable'));
-    if(R.state==='unreadable')p.setAttribute('role','alert');
-    card.appendChild(p);
-  }else{
-    if(R.wait)card.appendChild(E('p','ph-note',phI18nD(R.noSeason?'ov.restock_wait_season':'ov.restock_wait',{n:R.noSeason}))).setAttribute('role','alert');
-    if(R.blind.length){
-      card.appendChild(E('p','ph-note',phI18nD('ov.restock_blind',{n:R.blindN})));
-      const bl=E('ul','phm-rs-list');R.blind.forEach(function(x){bl.appendChild(E('li','phm-rs-row',x.code+' '+(typeof x.label==='string'?x.label:'')+' — '+x.sizes.join(', ')));});card.appendChild(bl);
-    }
-    if(R.state==='empty'){if(!R.wait)card.appendChild(E('p','ph-note',phI18nD('ov.restock_empty')));}
-    else{
-      const ul=E('ul','phm-rs-list');
-      R.rows.forEach(function(x){ul.appendChild(E('li','phm-rs-row',phI18nD('ov.restock_row',{code:x.code,name:typeof x.label==='string'?x.label:'',make:x.make})));});
-      card.appendChild(ul);
-      if(R.n>R.rows.length)card.appendChild(E('p','phm-rs-asof',phI18nD('ov.restock_more',{n:R.n,shown:R.rows.length})));
-    }
-    card.appendChild(E('p','phm-rs-asof',phI18nD('ov.restock_asof',{day:R.day})));
-    let today=null;try{today=phDay(Date.now());}catch(e){today=null;}
-    if(today&&R.day<today)card.appendChild(E('p','phm-rs-old',phI18nD('ov.restock_older')));
-  }
-  const b=_phmBtn('ph-btn phm-rs-go',phI18nD('ov.restock_open'),function(){
-    try{if(typeof _phTkLeave==='function')_phTkLeave();}catch(e){}
-    if(typeof showPage==='function')showPage('shopify-intel');
-  });
-  b.setAttribute('data-act','open-intel');
-  card.appendChild(b);
-  return card;
-}
 function _phmSkeleton(){
   if(typeof _phUiSkeleton==='function')return _phUiSkeleton();
   const w=phEl('div','ph-skelwrap');w.setAttribute('aria-busy','true');w.setAttribute('role','status');w.setAttribute('aria-label',phI18nAttr(phI18nD('shell.loading_short')));return w;
@@ -1224,7 +1029,7 @@ function _phmStageBars(M){
   const ul=E('ul','phm-bars');
   counts.forEach(function(c){
     const li=E('li','phm-bar-row');
-    li.appendChild(E('span','phm-bar-label',_phmStageLabel(c[0])));
+    li.appendChild(E('span','phm-bar-label',_phmStageLabel(c[0],t.rows.filter(function(r){return r.stage===c[0];}))));
     const track=E('span','phm-bar-track');const fill=E('span','phm-bar-fill');fill.style.width=Math.round(c[1]/max*100)+'%';track.appendChild(fill);
     li.appendChild(track);li.appendChild(E('span','phm-bar-n',String(c[1])));
     ul.appendChild(li);
@@ -1256,7 +1061,6 @@ function _phmRenderMonitor(host,ctx){
 
 /* ── registration (replaces the shell's placeholders; roles are the shell's) ── */
 if(typeof phRegisterTab==='function'){
-  phRegisterTab('overview',{render:_phmRenderOverview});
   phRegisterTab('monitor',{render:_phmRenderMonitor});
 }
 if(typeof phAddEscapeGuard==='function')phAddEscapeGuard(_phmEscape);

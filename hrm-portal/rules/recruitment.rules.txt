@@ -8,7 +8,8 @@
     // Who: OWNERS (afnan, ammar) and MANAGERS (mustafa, arfat), decided by e-mail like the rest of the file (isOM). A worker, an unapproved
     // sign-in, an anonymous caller and QA (read only) get nothing or read-only. Candidate personal data (phone, last six CNIC digits, notes)
     // is therefore never readable by a worker.
-    //   job_openings     read isOM. create, update isOwner (Post a job, Put on hold, Close, Reopen).
+    //   job_openings     read isOM. create: owners AND managers, always a Draft that waits for approval (apprState 'pending'). update: owners for an approved or old request (Put on hold, Close, Reopen,
+    //                    channels); an owner's own yes or no on a pending one; the requester or an owner editing or withdrawing a pending one. See the approval note below.
     //   job_applicants   read, create, update isOM. Update touches only stage, stageAt, notes, docs, updatedAt, rev; notes are append only.
     //   interviews       read, create, update isOM. Update is the feedback only.
     //   onboarding_tasks read, create, update isOM; the joining checklist template (document id `template`) is owner only.
@@ -28,7 +29,7 @@
     function joKeys() {
       return ['ref','title','dept','desig','reportsTo','location','employmentType','workplaceType','vacancies','shift','issueDate','closeDate','urgent','description',
         'responsibilities','education','expMin','expMax','mustSkills','niceSkills','languages','machines','physical','docsNeeded','questions','salaryMin','salaryMax',
-        'payType','overtime','benefits','probationMonths','sources','reviewer','rounds','autoReject','status','posted','createdBy','createdByName','createdAt','updatedAt','rev','channels','grade','notes','neededBy'];
+        'payType','overtime','benefits','probationMonths','sources','reviewer','rounds','autoReject','status','posted','createdBy','createdByName','createdAt','updatedAt','rev','channels','grade','notes','neededBy','apprState','appr','apprHist'];
     }
     function joChOk(c) {
       return c.keys().hasOnly(['channel','name','postedOn','link','responses','postedBy','status','note'])
@@ -79,23 +80,42 @@
         // a request that is not a draft is complete: a department and a posted date (the salary is optional: absent, null or 0 saves)
         && (d.status == 'Draft' || (d.dept.size() >= 1 && d.posted != ''));
     }
+    // ---- both-owner approval (PROPOSED, not published). A new request is a Draft with apprState 'pending'. `appr` holds one answer per owner LOGIN ({v:'yes'|'no', at, reason?}); an owner can only
+    // write the slot named after their own login (pbuyUser), so a slot key can only ever be 'ammar' or 'afnan'. Both yes => apprState 'approved' and status 'Open' in the same write; otherwise the request stays a
+    // Draft, 'pending' or 'declined' (any no, closed for good; a no carries a reason). Documents without apprState are old ones: they behave exactly as before (owners only) and can never join the approval step.
+    // While pending, the requester or an owner may edit; changing title, dept, vacancies, grade, salaryMin, salaryMax or neededBy must clear `appr` (both owners are asked again), and nothing else may touch it.
+    // `u in ['ammar','afnan']` is isOwner() written out: the real file is close to Firestore's 1,000-expression budget on a create, so firestore.hrm.rules also uses joOM() (the isOM() e-mail test) in the match block. The requester may withdraw (apprState 'declined', answers untouched). `posted` is the filing day. Not enforced here, only by the app: the reason length (1 to 200), the answer's time and `apprHist` (at most 20 lines).
     function joCreateOk(d) {
-      return joShapeOk(d) && d.rev == 1 && d.status in ['Draft','Open'] && d.createdBy == rcEmail();
+      let u = rcEmail();
+      return joShapeOk(d) && d.rev == 1 && d.status == 'Draft' && d.apprState == 'pending' && d.createdBy == u
+        && (d.appr == {} || u in ['ammar','afnan'] && d.appr.keys() == [u] && d.appr[u].v == 'yes');
     }
     function joMoveOk(o, n) {
       return o.status == n.status || (o.status + '>' + n.status).matches('^(Draft>Open|Open>(On hold|Closed|Filled)|On hold>(Open|Closed|Filled)|Closed>(Open|Filled)|Filled>Open)$');
     }
+    function joPend(o, n, u) {
+      let k = n.diff(o).affectedKeys(); let a = n.appr;
+      let y = a.size() == 2 && a.ammar.v == 'yes' && a.afnan.v == 'yes';
+      return k.hasOnly(['appr','apprState','status','apprHist','updatedAt','rev']) && (y ? n.status == 'Open' && n.apprState == 'approved' : n.status == 'Draft' && n.apprState != 'approved') && (
+        // an owner's yes or no, in their own slot only (a no needs a reason)
+        u in ['ammar','afnan'] && a.diff(o.appr).affectedKeys().hasOnly([u]) && (a[u].v == 'yes' || a[u].get('reason','') != '')
+        // the requester withdraws
+        || o.createdBy == u && a == o.appr && n.apprState == 'declined')
+        // an edit by the requester or an owner: a change to a main detail clears the answers, anything else leaves them
+        || (o.createdBy == u || u in ['ammar','afnan']) && joShapeOk(n) && n.apprState == 'pending' && n.status == 'Draft'
+          && a == (k.hasAny(['title','dept','vacancies','grade','salaryMin','salaryMax','neededBy']) ? {} : o.appr);
+    }
     function joUpdateOk(o, n) {
+      let t = o.get('apprState','approved'); let u = rcEmail();
       return n.rev == o.rev + 1
         && !n.diff(o).affectedKeys().hasAny(['ref','createdBy','createdByName','createdAt'])
-        && joMoveOk(o, n)
-        // only a draft can be edited (whole shape); an opened request changes status, posted, channels and the stamps and nothing else
-        && (o.status == 'Draft' ? joShapeOk(n) : n.diff(o).affectedKeys().hasOnly(['status','posted','updatedAt','rev','channels']) && n.posted.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && n.updatedAt is int && joChsOk(n.get('channels',[])));
+        // an old or approved request: owners only; only a draft can be edited (whole shape); an opened request changes status, posted, channels and the stamps and nothing else. A declined one is closed.
+        && (t == 'pending' ? joPend(o, n, u) : t == 'approved' && u in ['ammar','afnan'] && joMoveOk(o, n) && (o.status == 'Draft' ? joShapeOk(n) : n.diff(o).affectedKeys().hasOnly(['status','posted','updatedAt','rev','channels']) && n.posted.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && n.updatedAt is int && joChsOk(n.get('channels',[]))));
     }
     match /job_openings/{id} {
       allow read: if isQaRead() || isOM();
-      allow create: if isOwner() && joCreateOk(request.resource.data);
-      allow update: if isOwner() && joUpdateOk(resource.data, request.resource.data);
+      allow create: if isOM() && joCreateOk(request.resource.data);
+      allow update: if isOM() && joUpdateOk(resource.data, request.resource.data);
       allow delete: if false;
     }
 

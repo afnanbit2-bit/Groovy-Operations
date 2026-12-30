@@ -19,10 +19,10 @@ const HOSTILE='<img src=x onerror=alert(1)>';
 const U=(u,role)=>({uid:'x-'+u,u,name:u[0].toUpperCase()+u.slice(1),role:role||(u==='afnan'||u==='ammar'?'owner':u==='abbas'?'worker':'manager'),email:u+'@groovy.op'});
 const pkt=n=>new Date(Date.now()+5*3600000+n*86400000).toISOString().slice(0,10);
 const P=(id,dest,ago,o)=>Object.assign({id,dest,date:pkt(-ago),gpType:'garments',gpReason:'process',expectReturn:true,totalUnits:100,ts:Date.now()-ago*86400000,article:'Art '+id,spec:'s',name:'Abbas',issuer:'Abbas',items:[{size:'M',bundles:[50,50],bundleCount:2,units:100}]},o||{});
-const FILES=['js/gp-core.js','js/gatepass.js','js/gp-parties.js','js/gp-edit.js','js/gp-load.js','js/gp-nav.js'];
+const FILES=['js/gp-core.js','js/gatepass.js','js/gp-parties.js','js/gp-edit.js','js/gp-load.js','js/gp-nav.js','js/vendor-pass.js'];
 function mk(user,passes,o){
   o=o||{};
-  return loadApp({files:FILES,currentPage:'gatepass',session:user||U('abbas'),globals:Object.assign({db:{},allPasses:passes||[],allReturns:o.returns||[],allGPEditRequests:[],allFabricIn:[],allFabricInventory:[],allFabricMovements:[],gpActiveTab:'outward',gpPage:1,gpRowIdx:0,_posLoadFailed:o.failed===undefined?[]:o.failed},o.globals||{})});
+  return loadApp({files:FILES,currentPage:'gatepass',session:user||U('abbas'),globals:Object.assign({db:{},allPOs:[],allPasses:passes||[],allReturns:o.returns||[],allGPEditRequests:[],allFabricIn:[],allFabricInventory:[],allFabricMovements:[],gpActiveTab:'outward',gpPage:1,gpRowIdx:0,_posLoadFailed:o.failed===undefined?[]:o.failed},o.globals||{})});
 }
 const BASE=()=>[
   P('GP-101','Mill A',40,{expectedBack:pkt(-33)}),               // overdue 33 d
@@ -80,6 +80,8 @@ module.exports=async function(){
     s.eq('the party chip filters the list',J(a.run('gpnOutFilter(gpnOutList(),{party:_gpn.outParty}).map(r=>r.p.id)')),J(['GP-101','GP-102']));
     a.run('window.gpnOutSet("party","mill_a")');
     a.run('window.gpnOutSet("overdue","")');
+    const kinds=mk(U('abbas'),[P('GP-1','Aqib Sublimation',3,{poId:'PO-1',purpose:'Sublimation print'}),P('GP-2','Febknit',2,{poId:'PO-2',purpose:'Garment dye'}),P('GP-3','Asghar Printing',1,{poId:'PO-3',purpose:'Printing'}),P('GP-4','Aqib Sublimation',1,{purpose:'Sublimation'})]);
+    s.eq('Out now has a filter for sublimation and one for the garment dye',J(kinds.run('gpnOutList().map(r=>r.p.id+":"+r.process).sort()')),J(['GP-1:sublimation','GP-2:dyeing','GP-3:printing','GP-4:sublimation']));
     s.eq('Overdue only filter',J(a.run('gpnOutFilter(gpnOutList(),{overdueOnly:_gpn.outOverdue}).map(r=>r.p.id)')),J(['GP-101']));
     a.run('window.gpnOutSet("all","")');
     const html=a.run('gpnOutBodyHtml()');
@@ -390,7 +392,7 @@ module.exports=async function(){
     a.run('_gpRenderOutstandingList=function(){};window.gpPickReturn("GP-102")');
     const h=a.el('gp-ret-form-card').innerHTML;
     s.ok('All back button with the outstanding amount',/All back \(75 pcs\)/.test(h)&&/q\.value=75/.test(h));
-    s.ok('the quantity input has a real label and a decimal keypad',/<label for="ret2-qty">/.test(h)&&/inputmode="decimal"/.test(h));
+    s.ok('the quantity input has a real label, and takes whole pieces only',/<label for="ret2-qty">/.test(h)&&/step="1" inputmode="numeric"/.test(h));
   }
 
   s.section('hooks and the files: plumbing, no Urdu, no emoji, no dialogs, no literal colour, labelled controls');

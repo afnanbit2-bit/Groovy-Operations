@@ -163,12 +163,13 @@ module.exports=async function(){
     b.run('renderPage=function(id){globalThis.__got=id;}');
     ['tb-dash','tb-calendar','tb-lists','tb-inbox','profile','boards','boards-all','board-canvas']
       .forEach(id=>s.eq('QA reaches '+id,go(b,id),id));
-    ['creative-hub','notes','note-detail']
-      .forEach(id=>s.eq('the Creative Hub\'s '+id+' lands QA on Mood Boards',go(b,id),'boards'));
+    s.eq('the Creative Hub lands QA on Mood Boards',go(b,'creative-hub'),'boards');
+    ['notes','note-detail','bug-tracker']   // 28 Dec 2026: notes_pages and bug_reports have isQaRead, so these open (qaCanLook)
+      .forEach(id=>s.eq('QA reaches '+id+' (read-only)',go(b,id),id));
     ['dashboard','po-registry','gatepass','users','library','fabric-inventory','attendance','hrm-employees','hrm-payroll','hrm-advances','hrm-loans','hrm-policy']
       .forEach(id=>s.eq('QA may now SEE '+id+' (17 Dec 2026)',go(b,id),id));
-    ['bug-tracker','ma-overview','ma-money','ma-in']
-      .forEach(id=>s.eq('QA is still sent to the Board from '+id+' (the rules refuse it)',go(b,id),'tb-dash'));
+    ['ma-overview','ma-money','ma-in']
+      .forEach(id=>s.eq('QA is no longer sent to the Board from '+id+' (it opens to look, 28 Dec 2026)',go(b,id),id));
 
     const n=loadApp({files:NAV_FILES,currentPage:'tb-dash'});
     n.run('session='+J(QA));
@@ -179,7 +180,7 @@ module.exports=async function(){
     s.ok('and carries Milanote',ids.indexOf('creative-hub')>-1||ids.indexOf('boards')>-1);
     // 19 Dec 2026 (d025cae): the HRM sub-pages left the main app; every non-partner user gets ONE "HRM" item that opens the portal.
     s.ok('and the single HRM item that opens the portal (not the old in-app HRM pages)',/id="nav-hrm-link"[^>]*onclick="window\.openHRMPortal\(\)"/.test(sb)&&['attendance','hrm-employees','hrm-payroll','hrm-advances','hrm-loans','hrm-policy'].every(id=>ids.indexOf(id)<0));
-    s.ok('but never the bug tracker or Master Accounts',ids.indexOf('bug-tracker')<0&&!ids.some(id=>id.startsWith('ma-'))&&!/Master Accounts/.test(sb));
+    s.ok('and the Bug Tracker (read-only), but never Master Accounts',ids.indexOf('bug-tracker')>-1&&!ids.some(id=>id.startsWith('ma-'))&&!/Master Accounts/.test(sb));
   }
 
   s.section('the QA harness: two worlds on one Board');

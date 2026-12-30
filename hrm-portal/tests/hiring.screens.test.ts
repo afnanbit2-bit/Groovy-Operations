@@ -49,7 +49,7 @@ afterEach(() => {
 })
 const rows = () => qa('[data-testid="openings-table"] [data-row]')
 const rowOf = (title: string) => rows().find((r) => r.querySelector('b')!.textContent === title)!
-const idOf = (f: ReturnType<typeof devFixtureAdapter>, ref: string) => ['op1', 'op2', 'op3', 'op4', 'op5', 'op6', 'op7'].find((i) => (f.peek('job_openings', i) as { ref: string }).ref === ref)!
+const idOf = (f: ReturnType<typeof devFixtureAdapter>, ref: string) => ['op1', 'op2', 'op3', 'op4', 'op5', 'op6', 'op7', 'op8', 'op9'].find((i) => (f.peek('job_openings', i) as { ref: string }).ref === ref)!
 const chRows = () => qa('[data-testid="ch-row"]')
 async function openDetail(title: string) {
   await click(rowOf(title))
@@ -66,6 +66,13 @@ async function addChannel(over: { kind?: string; name?: string; date?: string; r
   if (over.note !== undefined) await type('[data-testid="ch-note"]', over.note)
   await click('[data-testid="ch-save"]')
 }
+/** The other owner opens the request (in a fresh boot over the same stored data) and says yes: it is Open from then on. */
+async function approveAs(f: ReturnType<typeof devFixtureAdapter>, id: string, user: string) {
+  await boot({ role: 'owner', user, path: '/openings?id=' + id, adapter: f })
+  await settle()
+  await click('[data-testid="appr-yes"]')
+  expect(txt('[data-testid="hr-status"]')).toBe('Open')
+}
 async function back() {
   await click('[data-testid="hr-back"]')
   expect(q('[data-testid="openings-table"]')).toBeTruthy()
@@ -78,7 +85,7 @@ describe('the list (mock frame 1)', () => {
     expect(txt('[data-testid="page-title"]')).toBe('Hiring requests')
     expect(txt('[data-testid="new-opening"]')).toBe('New hiring request')
     expect(txt('.hr-lh')).toBe('Role Department Openings Status Posted on Candidates Updated')
-    expect(rows()).toHaveLength(7)
+    expect(rows()).toHaveLength(9)
     expect(qa('[data-stat]')).toHaveLength(0)
     const packer = rowOf('Packer')
     expect(words(packer.querySelector('.c-d'))).toContain('Fulfilment')
@@ -97,6 +104,19 @@ describe('the list (mock frame 1)', () => {
     expect(old.querySelector('.c-o')!.textContent).toContain('4')
     expect(rowOf('Cleaner').querySelector('[data-testid="row-status"]')!.textContent).toBe('Closed')
     expect(rowOf('QC Inspector').querySelector('[data-testid="row-status"]')!.textContent).toBe('Filled')
+    // a request that waits for approval, and one that was declined: no 'Open', an approval pill, and Posted on is locked
+    const wait = rowOf('Stitching Helper')
+    expect(wait.querySelector('[data-testid="row-status"]')!.textContent).toBe('Pending')
+    expect(wait.querySelector('[data-testid="row-appr"]')!.textContent).toBe('1 of 2')
+    expect(wait.querySelector('[data-testid="row-locked"]')!.textContent).toBe('Locked')
+    expect(wait.querySelector('[data-testid="row-notposted"]')).toBeNull()
+    const dec = rowOf('Packing Assistant')
+    expect(dec.querySelector('[data-testid="row-status"]')!.textContent).toBe('Not open')
+    expect(dec.querySelector('[data-testid="row-appr"]')!.textContent).toBe('Declined')
+    expect(dec.querySelector('[data-testid="row-locked"]')).toBeTruthy()
+    // an old Open request shows no approval pill and no Locked
+    expect(packer.querySelector('[data-testid="row-appr"]')).toBeNull()
+    expect(packer.querySelector('[data-testid="row-locked"]')).toBeNull()
     expect(errors).toEqual([])
   })
   it('status filter has Filled; search finds a role or a department', async () => {
@@ -109,15 +129,15 @@ describe('the list (mock frame 1)', () => {
     expect(txt('[data-testid="hr-count"]')).toBe('1 request')
     await type(sel, '')
     await type('[data-testid="hr-search"]', 'fulfil')
-    expect(rows().map((r) => r.querySelector('b')!.textContent)).toEqual(['Packer'])
+    expect(rows().map((r) => r.querySelector('b')!.textContent)).toEqual(['Packing Assistant', 'Packer'])
     await type('[data-testid="hr-search"]', 'zzz')
     expect(q('[data-testid="hr-none"]')!.textContent).toContain('No hiring requests match.')
   })
-  it('manager: reads the list, no New hiring request button', async () => {
+  it('manager: reads the list and can file a new request (managers file, only owners approve)', async () => {
     await boot({ role: 'manager', path: '/openings', adapter: devFixtureAdapter() })
     await settle()
-    expect(rows()).toHaveLength(7)
-    expect(q('[data-testid="new-opening"]')).toBeNull()
+    expect(rows()).toHaveLength(9)
+    expect(txt('[data-testid="new-opening"]')).toBe('New hiring request')
   })
   it('the nav says Hiring requests and the route is still /openings', async () => {
     const { router } = await boot({ role: 'owner', path: '/openings', adapter: devFixtureAdapter() })
@@ -134,7 +154,8 @@ describe('the form (mock frame 2) and creating a request', () => {
     await settle()
     await click('[data-testid="new-opening"]')
     const t = txt('[data-testid="hr-form"]')
-    for (const label of ['New hiring request', 'Internal only', 'Role title*', 'Department*', 'Openings*', 'Grade / level', 'Experience', 'Skills wanted', 'Salary range, monthly (optional)', 'Needed by', 'Notes', 'Not shown to candidates', 'Save hiring request', 'Cancel']) expect(t, label).toContain(label)
+    for (const label of ['New hiring request', 'Internal only', 'Role title*', 'Department*', 'Openings*', 'Grade / level', 'Experience', 'Skills wanted', 'Salary range, monthly (optional)', 'Needed by', 'Notes', 'Not shown to candidates', 'Send for approval', 'It opens only after both owners say yes. If you are an owner, your own yes is recorded when you send it.', 'Cancel']) expect(t, label).toContain(label)
+    expect(t).not.toContain('Save hiring request')
     expect([...(q('#hr-grade') as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5'])
     expect((q('#hr-grade') as HTMLSelectElement).value).toBe('Grade 3')
     expect([...(q('#hr-dept') as HTMLSelectElement).options].at(-1)!.textContent).toBe('+ Create new department')
@@ -183,27 +204,34 @@ describe('the form (mock frame 2) and creating a request', () => {
     await click('[data-testid="hr-save"]')
     expect(q('[data-testid="hr-detail"]')).toBeTruthy()
     expect(txt('[data-testid="hr-title"]')).toBe('Store Keeper')
-    expect(txt('[data-testid="hr-status"]')).toBe('Open')
+    expect(txt('[data-testid="hr-status"]')).toBe('Pending approval')
     const facts = txt('[data-testid="hr-facts"]')
     for (const x of ['Store Room', 'Grade 4', '1 to 3 years', 'Stock counts', 'PKR 35,000 to PKR 42,000', '5 Jan 2027', 'Replacing Ali, internal only.']) expect(facts, x).toContain(x)
-    expect(txt('[data-testid="hr-no-channels"]')).toContain('Not posted anywhere yet.')
+    expect(txt('[data-testid="hr-locked"]')).toBe('Posting channels unlock when both owners have said yes.')
+    expect(q('[data-testid="add-channel"]')).toBeNull()
+    expect(q('[data-testid="hr-ad"]')).toBeNull()
+    // the filing owner's own yes is on it, the other owner has not answered
+    expect(txt('[data-testid="appr-state-afnan"]')).toBe('Yes')
+    expect(txt('[data-testid="appr-state-ammar"]')).toBe('Waiting')
+    expect(q('[data-testid="appr-yes"]')).toBeNull()
     // stored with no channels and none of the old keys
     const stored = f.peek('job_openings', String(router.currentRoute.value.query.id)) as Record<string, unknown>
-    expect(stored).toMatchObject({ title: 'Store Keeper', grade: 4, notes: 'Replacing Ali, internal only.', neededBy: '2027-01-05', physical: '', description: '', closeDate: '', status: 'Open', rev: 1, ref: 'OP-008' })
+    expect(stored).toMatchObject({ title: 'Store Keeper', grade: 4, notes: 'Replacing Ali, internal only.', neededBy: '2027-01-05', physical: '', description: '', closeDate: '', status: 'Draft', apprState: 'pending', rev: 1, ref: 'OP-010' })
     for (const k of ['channels', 'sources', 'rounds', 'questions', 'autoReject', 'reviewer']) expect(Object.keys(stored), k).not.toContain(k)
     await back()
-    expect(rows()).toHaveLength(8)
+    expect(rows()).toHaveLength(10)
     const r = rowOf('Store Keeper')
-    expect(r.querySelector('[data-testid="row-status"]')!.textContent).toBe('Open')
-    expect(r.querySelector('[data-testid="row-notposted"]')).toBeTruthy()
+    expect(r.querySelector('[data-testid="row-status"]')!.textContent).toBe('Pending')
+    expect(r.querySelector('[data-testid="row-appr"]')!.textContent).toBe('1 of 2')
+    expect(r.querySelector('[data-testid="row-locked"]')).toBeTruthy()
     // a fresh boot over the same stored data shows the same
     await boot({ role: 'owner', path: '/openings', adapter: f })
     await settle()
-    expect(rows()).toHaveLength(8)
+    expect(rows()).toHaveLength(10)
     expect(rowOf('Store Keeper').querySelector('.c-d')!.textContent).toContain('Store Room')
     expect(errors).toEqual([])
   })
-  it('a blank salary saves an OPEN request; a channel added at once shows on the detail and the list chip with no reload', async () => {
+  it('a blank salary is sent for approval; once the other owner says yes it is Open and a channel added at once shows on the detail and the list chip with no reload', async () => {
     const f = devFixtureAdapter()
     const { router } = await boot({ role: 'owner', path: '/openings', adapter: f })
     await settle()
@@ -212,14 +240,17 @@ describe('the form (mock frame 2) and creating a request', () => {
     await type('#hr-dept', 'Fulfilment')
     expect(txt('[data-testid="hr-form"]')).not.toContain('saved as a draft')
     await click('[data-testid="hr-save"]')
-    expect(txt('[data-testid="hr-status"]')).toBe('Open')
+    expect(txt('[data-testid="hr-status"]')).toBe('Pending approval')
     expect(q('[data-testid="hr-draft-note"]')).toBeNull()
-    expect(q('[data-testid="add-channel"]')!.hasAttribute('disabled')).toBe(false)
+    expect(q('[data-testid="add-channel"]')).toBeNull()
     const id = String(router.currentRoute.value.query.id)
-    expect(f.peek('job_openings', id)).toMatchObject({ status: 'Open', rev: 1, salaryMin: 0, salaryMax: 0 })
+    expect(f.peek('job_openings', id)).toMatchObject({ status: 'Draft', apprState: 'pending', rev: 1, salaryMin: 0, salaryMax: 0 })
+    await approveAs(f, id, 'ammar')
+    expect(f.peek('job_openings', id)).toMatchObject({ status: 'Open', apprState: 'approved', rev: 2 })
+    expect(q('[data-testid="add-channel"]')!.hasAttribute('disabled')).toBe(false)
     await addChannel({ kind: 'LinkedIn', date: '2026-12-19', resp: '4', link: 'https://www.linkedin.com/jobs/view/5' })
     expect(chRows().map((r) => r.dataset.ch)).toEqual(['LinkedIn'])
-    expect(f.peek('job_openings', id)).toMatchObject({ rev: 2, channels: [{ channel: 'LinkedIn', responses: 4 }] })
+    expect(f.peek('job_openings', id)).toMatchObject({ rev: 3, channels: [{ channel: 'LinkedIn', responses: 4 }] })
     await back()
     expect([...rowOf('Driver').querySelectorAll('.hr-chip')].map((c) => c.textContent)).toEqual(['LinkedIn4'])
   })
@@ -588,6 +619,7 @@ describe('Copy ad text (mock frame 3)', () => {
     await type('#hr-title', 'Driver')
     await type('#hr-dept', 'Fulfilment')
     await click('[data-testid="hr-save"]')
+    await approveAs(f, String(router.currentRoute.value.query.id), 'ammar')
     expect(q('[data-testid="ad-salary"]')!.hasAttribute('disabled')).toBe(true)
     expect(txt('[data-testid="ad-text"]')).not.toContain('Salary')
   })
@@ -597,7 +629,7 @@ describe('read-only login and the rules', () => {
   it('the read-only QA login sees everything and no write control', async () => {
     await boot({ role: 'qa', path: '/openings', adapter: devFixtureAdapter() })
     await settle()
-    expect(rows()).toHaveLength(7)
+    expect(rows()).toHaveLength(9)
     expect(q('[data-testid="new-opening"]')).toBeNull()
     await openDetail('Packer')
     expect(q('[data-testid="add-channel"]')).toBeNull()

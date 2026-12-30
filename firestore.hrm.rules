@@ -633,7 +633,7 @@ function rcStrs(l,n) { return l is list&&l.size() <= n; }
 function joKeys() {
 return ['ref','title','dept','desig','reportsTo','location','employmentType','workplaceType','vacancies','shift','issueDate','closeDate','urgent','description',
 'responsibilities','education','expMin','expMax','mustSkills','niceSkills','languages','machines','physical','docsNeeded','questions','salaryMin','salaryMax',
-'payType','overtime','benefits','probationMonths','sources','reviewer','rounds','autoReject','status','posted','createdBy','createdByName','createdAt','updatedAt','rev','channels','grade','notes','neededBy'];
+'payType','overtime','benefits','probationMonths','sources','reviewer','rounds','autoReject','status','posted','createdBy','createdByName','createdAt','updatedAt','rev','channels','grade','notes','neededBy','apprState','appr','apprHist'];
 }
 function joChOk(c) {
 return c.keys().hasOnly(['channel','name','postedOn','link','responses','postedBy','status','note'])
@@ -681,17 +681,27 @@ return kOnly(d,joKeys())&&d.get('channels',[]) == []
 &&d.createdAt is int&&d.updatedAt is int&&d.rev is int
 &&(d.status == 'Draft'||(d.dept.size() >= 1&&d.posted != ''));
 }
+function joOM() { return userEmail() in ['afnan@groovy.op', 'ammar@groovy.op', 'mustafa@groovy.op', 'arfat@groovy.op']; }
 function joCreateOk(d) {
-return joShapeOk(d)&&d.rev == 1&&d.status in ['Draft','Open']&&d.createdBy == pbuyUser();
+let u = pbuyUser();
+return joShapeOk(d)&&d.rev == 1&&d.status == 'Draft'&&d.apprState == 'pending'&&d.createdBy == u&&(d.appr == {}||u in ['ammar','afnan']&&kOnly(d.appr,[u])&&d.appr[u].v == 'yes');
 }
 function joMoveOk(o,n) {
 return o.status == n.status||(o.status + '>' + n.status).matches('^(Draft>Open|Open>(On hold|Closed|Filled)|On hold>(Open|Closed|Filled)|Closed>(Open|Filled)|Filled>Open)$');
 }
+function joPend(o,n,u) {
+let k = dk(n,o);let a = n.appr;
+let y = a.size() == 2&&a.ammar.v == 'yes'&&a.afnan.v == 'yes';
+return k.hasOnly(['appr', 'apprState', 'status', 'apprHist', 'updatedAt', 'rev'])&&(y ? n.status == 'Open'&&n.apprState == 'approved' : n.status == 'Draft'&&n.apprState != 'approved')&&(
+u in ['ammar','afnan']&&dk(a,o.appr).hasOnly([u])&&(a[u].v == 'yes'||a[u].get('reason','') != '')
+||o.createdBy == u&&a == o.appr&&n.apprState == 'declined')
+||(o.createdBy == u||u in ['ammar','afnan'])&&joShapeOk(n)&&n.apprState == 'pending'&&n.status == 'Draft'&&a == (k.hasAny(['title', 'dept', 'vacancies', 'grade', 'salaryMin', 'salaryMax', 'neededBy']) ? {} : o.appr);
+}
 function joUpdateOk(o,n) {
+let t = o.get('apprState','approved');let u = pbuyUser();
 return n.rev == o.rev + 1
-&&!dk(n,o).hasAny(['ref','createdBy','createdByName','createdAt'])
-&&joMoveOk(o,n)
-&&(o.status == 'Draft' ? joShapeOk(n) : dk(n,o).hasOnly(['status','posted','updatedAt','rev','channels'])&&n.posted.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')&&n.updatedAt is int&&joChsOk(n.get('channels',[])));
+&&!dk(n,o).hasAny(['ref', 'createdBy', 'createdByName', 'createdAt'])
+&&(t == 'pending' ? joPend(o,n,u) : t == 'approved'&&u in ['ammar','afnan']&&joMoveOk(o,n)&&(o.status == 'Draft' ? joShapeOk(n) : dk(n,o).hasOnly(['status', 'posted', 'updatedAt', 'rev', 'channels'])&&n.posted.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')&&n.updatedAt is int&&joChsOk(n.get('channels',[]))));
 }
 function jaKeys() {
 return ['ref','fullName','opening','stage','stageAt','source','phone','cnicLast6','expectedSalary','applied','docs','notes','createdBy','createdAt','updatedAt','rev'];
@@ -981,8 +991,8 @@ allow update: if krStaff() && krMoveOk(rsd(), rqd());
 }
 match /job_openings/{id} {
 allow read: if isQaRead()||isOM();
-allow create: if isOwner()&&joCreateOk(rqd());
-allow update: if isOwner()&&joUpdateOk(rsd(),rqd());
+allow create: if joOM()&&joCreateOk(rqd());
+allow update: if joOM()&&joUpdateOk(rsd(),rqd());
 }
 match /job_applicants/{id} {
 allow read: if qom();

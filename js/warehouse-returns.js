@@ -33,6 +33,8 @@ const WRT_AUTO_KEY='groovy-wrt-auto';
 const WRT_STALE_MS=5*60000; // a revisit of the section after this long re-reads the lists (a visit within it does not)
 
 function _wrtU(){return(typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'';}
+/** View only (28 Dec 2026): the QA harness LOOKS at Returns (qaCanLook, js/shared.js); every write below still asks wrtCanSee() and is refused. */
+function wrtCanLook(){return wrtCanSee()||(typeof qaCanLook==='function'&&qaCanLook());}
 function wrtCanSee(u){return _WRT_USERS.indexOf(u===undefined?_wrtU():(typeof u==='string'?u:''))>-1;}
 function _wrtHavePd(){return typeof pdReceiptBuild==='function'&&typeof pdMatchCtx==='function'&&typeof pdBuildParcels==='function'&&typeof pdGroupCatalog==='function';}
 
@@ -183,7 +185,7 @@ function _wrtChunk(a,n){const o=[];for(let i=0;i<a.length;i+=n)o.push(a.slice(i,
 /* ── loaders (none can reject) ────────────────────────────────────────── */
 // The Project Denim matcher context: the registry (17 small documents) + the variants of those products (one `in` query, product_id is a number).
 function wrtLoadDenim(){
-  if(!wrtCanSee()||!_wrtHavePd())return Promise.resolve();
+  if(!wrtCanLook()||!_wrtHavePd())return Promise.resolve();
   if(_wrt.den.state==='loading'&&_wrt.denP)return _wrt.denP; // one read in flight, shared by everything that needs it
   _wrt.den={state:'loading',ctx:null,err:''};
   const p=_wrtLoadDenimRun().then(()=>{if(_wrt.denP===p)_wrt.denP=null;});
@@ -235,7 +237,7 @@ async function _wrtLoadReceiptsFor(cns){
 }
 // The awaiting list: PostEx records whose statusCategory is 'returned', newest booked first. all=true is the explicit no-index read.
 async function wrtLoadAwaiting(all){
-  if(!wrtCanSee())return;
+  if(!wrtCanLook())return;
   _wrt.aw={state:'loading',rows:[],err:'',at:0,limited:false,all:!!all};_wrtPaint();
   try{
     const P=collection(db,'postex_orders');
@@ -253,7 +255,7 @@ async function wrtLoadAwaiting(all){
   _wrtPaint();
 }
 async function wrtLoadReceived(){
-  if(!wrtCanSee())return;
+  if(!wrtCanLook())return;
   _wrt.rl={state:'loading',rows:[],err:''};_wrtPaint();
   try{
     const snap=await _wrtRace(_wrtRetry(()=>getDocs(query(collection(db,WRT_COLLECTION),orderBy('receivedAt','desc'),limit(WRT_RECV_LIMIT)))),WRT_READ_MS*2);
@@ -270,7 +272,7 @@ async function wrtLoadReceived(){
 function wrtReload(){_wrt.den.state='idle';_wrt.cMap={};_wrt.dMap={};wrtEnsure(true);}
 // The Denim registry loads FIRST (its context tells the awaiting list which rows carry Babar SKUs); the two lists then load side by side. Never rejects.
 async function wrtEnsure(force){
-  if(!wrtCanSee())return;
+  if(!wrtCanLook())return;
   try{
     // everything starts at once: the registry (needed by the first scan, not by the lists), the received list and the awaiting list
     const denP=_wrtHavePd()&&(force||_wrt.den.state==='idle')?wrtLoadDenim():null;
@@ -463,7 +465,7 @@ async function _wrtPrepare(rs,px,cn,method,have){
   }
 }
 function wrtPickRow(cn){
-  if(!wrtCanSee())return;cn=wrtCnNorm(cn);
+  if(!wrtCanLook())return;cn=wrtCnNorm(cn);
   const r=_wrt.aw.rows.filter(x=>x.cn===cn)[0];
   if(!r)return;
   return wrtScan(cn);
@@ -618,12 +620,12 @@ function _wrtAlert(title,body,retry,label){
   return a;
 }
 function wrtSectionHTML(){
-  if(!wrtCanSee())return'<div class="empty">Returns is for the warehouse manager, Mustafa and the owners.</div>';
+  if(!wrtCanLook())return'<div class="empty">Returns is for the warehouse manager, Mustafa and the owners.</div>';
   if(typeof Promise!=='undefined')Promise.resolve().then(()=>wrtMount());
   return'<div id="wrt-root" class="wrt"></div>';
 }
 function wrtMount(){
-  if(!wrtCanSee())return;
+  if(!wrtCanLook())return;
   _wrt.auto=_wrtAuto();_wrt.focus=true;_wrt.zones=null;
   _wrtPaint();
   wrtEnsure(false); // the Denim registry and both lists start reading now, before the first scan, side by side

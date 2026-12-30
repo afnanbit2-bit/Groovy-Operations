@@ -381,7 +381,7 @@ async function checks(src){
     o['the PO list shows article, stage, master, cut day, cut pieces and season']=!!panel&&/GST073/.test(R.text(panel))&&/completed/.test(R.text(panel))&&/2026-10-05/.test(R.text(panel))&&/Winter 2026\/27/.test(R.text(panel));
     const open=R.dom.all(panel||R.panel(),n=>n.tagName==='BUTTON'&&n.getAttribute('data-fb')==='PO-002')[0];
     if(open)R.dom.click(open);
-    o['"Open PO" leaves Production Ops first (phExit) and then opens that PO in the classic detail page']=R.calls.exit===1&&J(R.calls.open)===J(['PO-002']);
+    o['"Open PO" opens that PO and does not leave Production Ops']=R.calls.exit===0&&J(R.calls.open)===J(['PO-002']);
     R.dom.click(R.dom.byClass(R.cards()[2],'phr-row-tr')[0]);
     o['clicking the same row again closes the panel']=R.dom.byClass(R.cards()[2],'phr-pos').length===0;
     const btn=R.dom.byClass(R.cards()[2],'phr-pobtn')[0];
@@ -446,7 +446,7 @@ async function checks(src){
   // ── audience ──
   {
     const U=load({src:src,session:USERS.uzaib});
-    o['audience: Uzaib\'s tab list has no Reports and he cannot go to it']=U.R('phTabsFor().map(t=>t.id).join()')==='overview,queue,cutting'&&U.R('phGoTab("reports")')===false;
+    o['audience: Uzaib\'s tab list has no Reports and he cannot go to it']=U.R('phTabsFor().map(t=>t.id).join()')==='cutting'&&U.R('phGoTab("reports")')===false;
     const Rz=load({src:src,session:USERS.raees});
     o['audience: Raees has no tabs at all']=Rz.R('phTabsFor().length')===0;
     const M=load({src:src,session:USERS.mustafa});
@@ -591,7 +591,7 @@ module.exports=async function(){
   await brk('a stored name written with a tag-parsing helper',"td.textContent=_phrCellText(col,v);","td.innerHTML=_phrCellText(col,v);",[K('XSS: the source never parses')[0]]);
   await brk('a write sneaks in',"function phrReload(){","function phrReload(){ setDoc(doc(db,'pos','x'),{});",[K('read-only: the source names no Firestore write API')[0]]);
   await brk('a ph-write function is called',"function phrReset"+"Filters(){","function phrReset"+"Filters(){ phSaveStandard('X',{});",[K('read-only: the source calls no ph-write')[0]]);
-  await brk('Open PO does not leave the takeover',"try{if(typeof phExit==='function')phExit();}catch(e){}","",[K('"Open PO" leaves')[0]]);
+  await brk('Open PO leaves the takeover',"  try{window.openPODetail(fb);","  phExit();try{window.openPODetail(fb);",[K('"Open PO" opens')[0]]);
   await brk('a row click does not open its POs',"tr.addEventListener('click',function(){phrSelect(sec.id,r.key);});","",[K('clicking a row opens')[0]]);
   await brk('bars are not HTML (an svg)',"const track=phEl('div','phr-bar');","const track=phEl('svg','phr-bar');",[K('charts are HTML bars')[0]]);
   await brk('tables are not wrapped for scrolling',"const wrap=phEl('div','phr-scroll');wrap.setAttribute('tabindex','0');wrap.setAttribute('role','region');wrap.setAttribute('aria-label',sec.title+' table');","const wrap=phEl('div','phr-nowrap');wrap.setAttribute('tabindex','0');",[K('every table scrolls INSIDE')[0]]);

@@ -46,7 +46,7 @@ function prsFind(model,q){
 }
 
 /* ── the state ── */
-const _prsClean=()=>({view:'floor',place:'',list:[],i:0,from:'floor',chip:'',page:0,range:null,tops:{}});
+const _prsClean=()=>({view:'floor',place:'',list:[],i:0,from:'floor',chip:'',page:0,range:null,tops:{},out:null});   // out(): what Close does when Production Ops opened the PO in one of its tabs
 const _prsNoPick=()=>({pick:'',day:'',ask:false,err:'',more:false,q:'',dates:false});
 let _prs=Object.assign(_prsClean(),_prsNoPick()),_prsBusy=false,_prsSeen=null,_prsMore=null;
 const _prsRoot=()=>document.getElementById('prs');
@@ -162,6 +162,7 @@ function _prsOldHTML(D){
 function _prsWhere(f){
   const m=f.mile,d=_porMsDay(m.sinceMs),since=d?', since '+d:'',who=f.vendor&&m.how==='pass'&&f.vendor.dest||(PRS_ASK[m.id]||{}).who;
   if(!f.live||m.id==='unknown')return _porSay(f);
+  if(m.how==='back'&&m.id==='qc')return`at QC, back from ${f.vendor.dest||'the vendor'}${since}. QC has to count it again`;
   if(m.how==='back')return`back from ${f.vendor.dest||'the vendor'}${since}. Nobody said where it went`;
   if(m.id==='cut')return`since the cut${d?' on '+d:''}. Nobody said where it went`;
   return(m.id==='draft'?'in Draft':'at '+m.label+(who?', '+who:''))+since;
@@ -238,8 +239,8 @@ function prsDraw(){
   if(m2){if(more&&_prsMore===po){m2.replaceWith(more);_porDetailRepaint();}else{_prsMore=po;poMoreAfter(po);}}   // what other modules put there stays, until the PO itself changes
   const n=id&&document.getElementById(id);if(n){n.focus({preventScroll:true});if(at&&n.setSelectionRange)n.setSelectionRange(at[0],at[1]);}
 }
-// js/pos.js renderDetailPage: the PO screen in the page. Whoever calls it changed the PO, perhaps in place (a note added), so More is drawn fresh.
-function prsShow(fb){prsPick(fb);_prsMore=null;if(_prsInPage())prsDraw();else document.getElementById('main-content').innerHTML=prsHTML();}
+// js/pos.js renderDetailPage: the PO screen, where it is already (also inside Production Ops), else in the page. Whoever calls it changed the PO, perhaps in place (a note added), so More is drawn fresh.
+function prsShow(fb){prsPick(fb);_prsMore=null;if(_prsRoot())prsDraw();else document.getElementById('main-content').innerHTML=prsHTML();}
 
 /* ── going from screen to screen ── */
 const _prsDepth=()=>{const d=v=>v==='floor'?0:1;return _prs.view==='po'?1+d(_prs.from):d(_prs.view);};
@@ -253,7 +254,8 @@ function _prsGo(view,o){
   prsDraw();_porScroller().scrollTop=0;
 }
 function _prsUp(back){
-  const S=_prs,fb=S.view==='po'?S.list[S.i]:'';
+  const S=_prs,fb=S.view==='po'?S.list[S.i]:'',out=S.view==='po'&&S.out;
+  if(out){prsHome();out();if(!back&&_prsHist())history.back();return;}
   Object.assign(S,_prsNoPick(),{view:S.view==='po'?S.from:'floor'});_prsSync();
   prsDraw();_porScroller().scrollTop=S.tops[S.view]||0;
   const o=fb&&document.getElementById('prs-o-'+fb);if(o)o.focus({preventScroll:true});
@@ -349,7 +351,7 @@ if(typeof document!=='undefined'&&document.addEventListener){
       const r=prsFind(porBuild(),_prs.q.trim()||'-'),one=r.live.length===1?r.live[0]:!r.live.length&&r.old.length===1?r.old[0]:null;if(one)prsGoTo(one.fb);return;
     }
     if(e.key!=='Escape'||!_prsRoot()||!(document.body.classList.contains('prs-menu')||_prs.dates||_prs.q))return;
-    _prsMenu(false);if(_prs.dates||_prs.q){_prs.dates=false;_prs.q='';prsDraw();}
+    e.preventDefault();_prsMenu(false);if(_prs.dates||_prs.q){_prs.dates=false;_prs.q='';prsDraw();}
   });
   // Back on the phone: one screen up. An open menu or date box is closed first.
   window.addEventListener('popstate',()=>{
