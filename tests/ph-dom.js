@@ -28,7 +28,6 @@ function install(ctx,opts){
         if(c.parentNode)c.parentNode.removeChild(c);
         c.parentNode=this;this.children.push(c);return c;
       },
-      insertBefore(c,at){this.appendChild(c);const l=this.children;l.pop();l.splice(l.indexOf(at),0,c);return c;},
       removeChild(c){const i=this.children.indexOf(c);if(i<0)throw new Error('not a child');this.children.splice(i,1);c.parentNode=null;return c;},
       setAttribute(k,v){this._attrs[k]=String(v);if(k==='id')this.id=String(v);if(k==='class')this.className=String(v);},
       getAttribute(k){if(k==='id'&&this.id)return this.id;if(k==='class')return this.className||null;return Object.prototype.hasOwnProperty.call(this._attrs,k)?this._attrs[k]:null;},
