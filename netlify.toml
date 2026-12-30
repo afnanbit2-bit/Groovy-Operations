@@ -69,6 +69,11 @@
 [functions."postex-reconcile-background"]
   schedule = "0 4 * * *"
 
+# Every 30 minutes - Bridge courier (oyeah.pk) status poll (no webhooks). Background function. DRY unless BRIDGE_SYNC_WRITE=live
+# (a counts-only summary goes to the function log). See netlify/lib/bridge-core.js, docs/claude/bridge-courier.md.
+[functions."bridge-sync-background"]
+  schedule = "*/30 * * * *"
+
 # Every 6 hours (:50, after the 4-hourly PostEx and order syncs) - Project Denim partner-safe projection (project_denim_ledger + project_denim_stock; netlify/lib/denim-ledger-core.js).
 # Background function (15-min budget). DRY unless DENIM_LEDGER_WRITE=1 (nothing is written, a counts-only report goes to shopify_sync_meta/denim_ledger). The owners' on-demand twin is denim-ledger-sync-now-background.
 [functions."denim-ledger-sync-background"]
