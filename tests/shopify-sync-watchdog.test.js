@@ -91,7 +91,20 @@ module.exports=async function(){
   s.section('the contract is exported');
   s.ok('decideRetry, backoffMs and run are functions',typeof D==='function'&&typeof B==='function'&&typeof run==='function');
   s.eq('three sources: the two syncs and the article rollup',J(Object.keys(W.SOURCES)),J(['catalog_sync','inventory_sync','article_rollup']));
-  s.eq('the rollup source: 24 h, own module, own status doc',J([W.SOURCES.article_rollup.intervalMs,W.SOURCES.article_rollup.module,W.SOURCES.article_rollup.path]),J([24*HOUR,'./shopify-article-rollup-background.js',['shopify_rollup_meta','status']]));
+  s.eq('the rollup source: 24 h, own status doc',J([W.SOURCES.article_rollup.intervalMs,W.SOURCES.article_rollup.path]),J([24*HOUR,['shopify_rollup_meta','status']]));
+  s.section('every source loads its module with a literal require (bundler-visible)');
+  for(const k of Object.keys(W.SOURCES)){
+    // load() itself needs firebase-admin etc. (not always installed where tests run): prove the literal path resolves
+    // against the function's own directory and that the file exports a handler.
+    const lit=typeof W.SOURCES[k].load==='function'?(W.SOURCES[k].load.toString().match(/require\((["'])(\.\/[^"']+)\1\)/)||[])[2]:null;
+    let file=null;try{file=lit?require.resolve(path.join(path.dirname(FILE),lit)):null;}catch(e){}
+    s.ok(k+': load() has a literal require that resolves and exports a handler',!!file&&/\bexports\.handler\s*=|\bhandler\b[^\n]*=\s*(async|function|\()/.test(fs.readFileSync(file,'utf8')),String(lit));
+  }
+  {
+    const src=fs.readFileSync(FILE,'utf8');
+    const bad=(src.match(/\brequire\(\s*[^)\s'"]/g)||[]);
+    s.eq('the watchdog has no require() with a non-literal argument',J(bad),J([]));
+  }
   s.eq('catalog interval 24 h',W.SOURCES.catalog_sync.intervalMs,24*HOUR);
   s.eq('stock snapshot interval 12 h',W.SOURCES.inventory_sync.intervalMs,12*HOUR);
   s.eq('daily cap is 8',C.MAX_ATTEMPTS_PER_DAY,8);
