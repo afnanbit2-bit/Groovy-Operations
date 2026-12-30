@@ -3394,7 +3394,7 @@ function _pdsHead(doc, d) {
   const urgent = d.priority === 'urgent', high = d.priority === 'high', c = [0, 0, 0], fill = urgent && !d.mono;   // mono: the final sheet, for a black and white printer, has no filled band
   if (fill) { doc.setFillColor(200, 16, 46); doc.rect(L, y, W, 34, 'F'); } else { doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(urgent ? 4 : high ? 2.4 : 1.2); doc.rect(L, y, W, 34, 'S'); }
   _setFont(doc, PRINT_FONTS.display, 'bold', 19, fill ? PRINT_COLORS.white : K);
-  doc.text((urgent ? 'URGENT' : high ? 'HIGH PRIORITY' : 'NORMAL PRIORITY') + (d.sample ? ' SAMPLE' : '') + (d.hold ? ', ON HOLD' : ''), L + 12, y + 24);
+  doc.text([(urgent ? 'URGENT' : high ? 'HIGH PRIORITY' : d.priority === '' ? '' : 'NORMAL PRIORITY') + (d.sample ? ' SAMPLE' : ''), d.hold ? 'ON HOLD' : ''].filter(Boolean).join(', '), L + 12, y + 24);   // '': a PO that was never given one
   doc.text(String(d.state || 'DRAFT'), R - 12, y + 24, { align: 'right' });
   y += 34;
   // number and barcode
@@ -3419,7 +3419,7 @@ function _renderPoDraft(doc, d) {
   if (d.changed) { y += 17; _setFont(doc, B, 'bold', 11.5, K); doc.text(_psClipLine(doc, 'Version ' + d.version + ' changed: ' + _pdsText(doc, d.changed).replace(/\n/g, ' '), W), L, y - 1); y += 5; line(y); }
   // the front picture, and beside it the back when the PO has one
   const top = y + 12, two = !!d.backImage, bw1 = two ? 128 : 176, pw = two ? bw1 * 2 + 8 : bw1, X0 = L + pw + 18, W0 = R - X0;
-  const rows = [['Code', d.code], ['Fabric type', d.fabric], [d.colourName || 'Colour', d.colour]].concat(d.finished ? [['Finished colour', d.finished]] : [], d.second ? [['Second fabric', d.second]] : [], d.roll ? [['Fabric or roll', d.roll]] : [], d.work, d.due ? [['Due date', d.due]] : []);
+  const rows = [['Code', d.code], ['Fabric type', d.fabric]].concat(d.colour || d.version ? [[d.colourName || 'Colour', d.colour]] : [], d.finished ? [['Finished colour', d.finished]] : [], d.second ? [['Second fabric', d.second]] : [], d.roll ? [['Fabric or roll', d.roll]] : [], d.work, d.due ? [['Due date', d.due]] : []);
   const name = _pdsFit(doc, _pdsText(doc, d.name) || String(d.code || ''), W0, 66, [21, 18, 15, 13, 11], 'bold'), rowsAt = top + 9 + name.lines.length * name.lead;
   // The note goes before the measures: rows that would push it under a size the floor can read (10.5 pt for PON_NOTE characters, js/po-work-core.js) are left out and counted below the table.
   // Before a measure is left out, the picture gives up height, as far as the lines beside it can still be read.
@@ -3467,7 +3467,7 @@ function _renderPoDraft(doc, d) {
   y += 17; _setFont(doc, B, 'bold', 15, K); doc.text((d.layers ? d.layers + (d.layers === 1 ? ' layer x ' : ' layers x ') + d.ratio.reduce(function (a, b) { return a + Number(b); }, 0) + ' = ' : 'Total ') + d.total + ' pieces', R, y, { align: 'right' });
   _setFont(doc, B, 'normal', 10, PRINT_COLORS.greyAccent);
   const cut = (d.chart || []).length - chart.length, ci = d.__chartImg && d.__chartImg.dataUrl ? d.__chartImg : null;
-  doc.text(chart.length ? 'Measures: the size chart of the website.' + (cut > 0 ? ' ' + cut + ' more in the app.' : '') : ci ? 'Size chart of the website: below.' : d.chartImg ? (d.__photosLater ? 'The size chart is a picture that is loading.' : 'The size chart is a picture that did not load. See it in the app.') : 'No size chart in the Product Library.', L, y);
+  doc.text(chart.length ? 'Measures: the size chart of the website.' + (cut > 0 ? ' ' + cut + ' more in the app.' : '') : ci ? 'Size chart of the website: below.' : d.chartImg ? (d.__photosLater ? 'The size chart is a picture that is loading.' : 'The size chart is a picture that did not load. See it in the app.') : d.chartUnread ? 'The size chart could not be read. Print again.' : 'No size chart in the Product Library.', L, y);
   y += 12;
   // notes, and beside them the chart when it is a picture
   let nw = W;

@@ -9,13 +9,29 @@ function ponSheetWork(po,jobs){
   if(!jobs.length)return[['Extra work',_ponWorkText([],po.work).join(', ')||'None']];
   return[...l.map((t,i)=>[i?'Then':'Extra work',t]),...dye?[['After stitching','Garment dye']]:[],...late.map(j=>['After the dye',say(j)])];
 }
+/* The lines only such a PO has: [label, text]. What it does not hold is left out, except the extra work: embellishment.required was also set when the form knew nothing, so that is said and never read as a job. */
+function _ponOldLines(po){
+  const e=po.embellishment||{},jc=po.jobCopies||{},tick=['embroidery','printing','washing'].filter(k=>jc[k]===true).map(k=>k[0].toUpperCase()+k.slice(1)),recipe=e.required&&e.processType?(PROCESS_TYPES[e.processType]||{}).label||e.processType:'';
+  const parts=(po.bundlingParts||[]).filter(p=>p&&p.name&&!(p.name==='Full Garment'&&!p.notes&&(p.dest||'Warehouse')==='Warehouse')).map(p=>p.name+(p.notes?' ('+p.notes+')':'')+(p.dest&&p.dest!=='Warehouse'?' to '+p.dest:'')).join(', ');
+  const r=String(po.ratio||'').split(':').map(_ponNum),z=PON_SZ.map(k=>_ponNum(po.sizes&&po.sizes[k])),k=r.findIndex(v=>v>0),ratio=r.length===PON_SZ.length&&k>=0?_ponRatioOf(po)+(r.every((v,i)=>v*z[k]===z[i]*r[k])?'':', rounded'):'';   // the old form rounded it: 40 and 60 became 1:2
+  const made=[po.createdBy,/^\d{4}-\d\d-\d\d$/.test(po.createdAt||'')?po.createdAt.split('-').reverse().join('/'):''].filter(Boolean).join(', ');
+  const work=po.work&&_ponWorkText([],po.work).length?ponSheetWork(po,po.jobs||[]):[['Extra work',tick.join(', ')||recipe||(e.required===false?'None':'Not written on this PO')],...tick.length&&recipe&&!tick.includes(recipe)?[['Recipe',recipe]]:[]];
+  return[['Fabric code',po.fabricCode],['Pattern',_poPattern(po)],...work,['Parts',parts],['Size ratio',ratio],['Supply store',po.store],['Made by',made]].filter(x=>x[1]);
+}
 /* What one PO sheet prints. Pure: every value comes from the PO. o: {now, by, bars, state, mark, markOk}; mark: the managers' marks, markOk false: they were not read (poPrintMarkNow, js/po-print.js) */
 function ponSheet(po,o){
-  const on=PON_SZ.filter(z=>_ponNum(po.sizes&&po.sizes[z])),jobs=po.jobs||[],day=s=>/^\d{4}-\d\d-\d\d$/.test(s||'')?s.split('-').reverse().join('/'):'',c=po.sizeChart,dye=!!(po.work&&po.work.dye),r=String(po.ratio||'').split(':'),short=ms=>_poPktDay(ms).split('-').reverse().slice(0,2).join('/'),mk=poPrintMarkNow(po,o.mark,o.markOk!==false);
+  const on=PON_SZ.filter(z=>_ponNum(po.sizes&&po.sizes[z])),jobs=po.jobs||[],day=s=>/^\d{4}-\d\d-\d\d$/.test(s||'')?s.split('-').reverse().join('/'):'',c=po.sizeChart,dye=!!(po.work&&po.work.dye),r=String(po.ratio||'').split(':'),short=ms=>_poPktDay(ms).split('-').reverse().slice(0,2).join('/'),mk=poPrintMarkNow(po,o.mark,o.markOk!==false);if(!(po.sheetVersion>0)&&!po.priority&&mk.priority==='normal')mk.priority='';   // nobody gave it one
   const more=(po.addNotes||[]).map(n=>`Added ${short(n.at)} by ${n.byName}: ${n.text}`);
   return{id:po.id,documentNumber:po.id,barcode:o.bars||null,priority:mk.priority,hold:mk.hold,sample:po.poType==='sample',state:o.state,name:po.name,code:po.code,fabric:po.fabric,colour:po.colour,colourName:dye&&po.finishedColour?'Colour before dyeing':'Colour',finished:dye?po.finishedColour||'':'',second:_ponTwo(po),roll:po.poType==='sample'?po.sampleRoll||'':'',
-    work:ponSheetWork(po,jobs),due:day(po.dueDate),sizes:on.map(z=>[z,_ponNum(po.sizes[z])]),ratio:po.layers>0&&r.length===PON_SZ.length?on.map(z=>r[PON_SZ.indexOf(z)]):null,layers:po.layers||0,total:_ponNum(po.qty),chart:c?(c.rows||[]).map(r=>[r.m,on.map(z=>r.v&&r.v[z]||'')]):[],chartImg:c&&!(c.rows||[]).length?c.img||'':'',
-    notes:[mk.said,po.notes||'',...more].filter(Boolean).join('\n'),version:po.sheetVersion||1,changed:po.sheetVersion>1?po.sheetChange||'':'',printed:day(_poPktDay(o.now)),by:o.by||'',productImage:po.imgFront||'',backImage:po.imgBack||''};
+    work:po.sheetVersion>0?ponSheetWork(po,jobs):_ponOldLines(po),due:day(po.dueDate),sizes:on.map(z=>[z,_ponNum(po.sizes[z])]),ratio:po.layers>0&&r.length===PON_SZ.length?on.map(z=>r[PON_SZ.indexOf(z)]):null,layers:po.layers||0,total:_ponNum(po.qty),chart:c?(c.rows||[]).map(r=>[r.m,on.map(z=>r.v&&r.v[z]||'')]):[],chartImg:c&&!(c.rows||[]).length?c.img||'':'',
+    notes:[mk.said,po.notes||'',...more].filter(Boolean).join('\n'),version:po.sheetVersion||0,chartUnread:!!o.chartUnread,changed:po.sheetVersion>1?po.sheetChange||'':'',printed:day(_poPktDay(o.now)),by:o.by||'',productImage:po.imgFront||'',backImage:po.imgBack||''};
+}
+
+/* The sheet of a PO that is still to be cut, with the size chart: a PO of this form has its own copy, an older one shows the chart its product has in the Product Library now. */
+async function ponSheetNow(po,o){
+  if(ponOwns(po))return ponSheet(po,{...o,state:ponDraft(po)?'DRAFT':'CUTTING'});
+  const a=await Promise.race([_plibDoc('articles',String(po.code||'').trim().toUpperCase()||'-'),new Promise(r=>setTimeout(r,4000,'no'))]).catch(()=>'no');
+  return ponSheet(Object.assign({},po,{sizeChart:a&&a.sizeChart||null}),{...o,state:poeStageOf(po)==='draft'?'DRAFT':'CUTTING',chartUnread:a==='no'});
 }
 
 /* ── writing ── */
@@ -937,7 +953,7 @@ function _ponDoneDraw(){
   _ponPut('dn',lib+(n.filter(Boolean).length?`<p>${n.filter(Boolean).map(_ponEsc).join(' ')}</p>`:'')+(D.again?'<p class="wb-note warn"><b>Print the sheet again.</b> The one on paper is an older version.</p>':'')
     +(D.fail.length?`<p class="wb-note bad">The PO is saved, but ${_ponEsc(D.fail.map(j=>j[1]).join(' and '))} could not be told. <button type="button" class="wb-link" data-do="tell">Try again</button></p>`:''));
 }
-/* Print the A4 sheet of a draft, from the PO as the server has it now, and note it on the PO. true when the PDF was made. */
+/* Print the A4 sheet of a draft, from the PO as the server has it now, and note it on the PO (never on a PO of the old form). true when the PDF was made. */
 async function ponPrint(key){
   let po=null;const no=t=>{showToast(t,true);return false;};
   try{if(_ponOff())throw new Error('no connection');po=await _ponLive(key);}catch(e){return no('No connection. The sheet is only printed from the newest version of the PO, so nothing was printed.');}
@@ -946,10 +962,11 @@ async function ponPrint(key){
   const at=poFlowState(po,{passes:[]}).state;
   if(at==='live')return no(`${po.id} is live already, so this sheet is not used any more. Print the PO from its own page.`);
   if(at==='cancelled')return no(`${po.id} is cancelled.`);
-  if(!ponOwns(po)||!['draft','in_progress'].includes(at))return no('This sheet is only for a PO that is not cut yet.');
+  if(!ponOldToCut(po)&&(!ponOwns(po)||!['draft','in_progress'].includes(at)))return no('This sheet is only for a PO that is not cut yet.');
   const mk=await poPrintReadMark(po);
-  try{if(await window.printDocument({type:'po-draft',filename:po.id+'-v'+po.sheetVersion+'.pdf',data:ponSheet(po,{now:Date.now(),by:session.name,bars:_bscBars(po.id),state:ponDraft(po)?'DRAFT':'CUTTING',mark:mk.mark,markOk:mk.ok})})===false)return false;}   // no PDF was made, and the print engine said why: not a print
+  try{if(await window.printDocument({type:'po-draft',filename:po.id+(ponOwns(po)?'-v'+po.sheetVersion:'')+'.pdf',data:await ponSheetNow(po,{now:Date.now(),by:session.name,bars:_bscBars(po.id),mark:mk.mark,markOk:mk.ok})})===false)return false;}   // no PDF was made, and the print engine said why: not a print
   catch(e){showToast('The sheet could not be made. '+(e&&e.message||''),true);return false;}
+  if(!ponOwns(po))return true;
   const bad=await poPrintRecord(Object.assign(po,{fbKey:po.fbKey||po.id}),'draft');
   if(bad)showToast('The sheet was made, but the print could not be noted: '+bad,true);
   return true;
