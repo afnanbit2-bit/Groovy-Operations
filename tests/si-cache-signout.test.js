@@ -34,6 +34,11 @@ const {suite,ROOT}=harness;
 const J=v=>JSON.stringify(v);
 const SRC=fs.readFileSync(path.join(ROOT,'js/auth.js'),'utf8');
 const tick=ms=>new Promise(r=>setTimeout(r,ms||0));
+// Waits for the event itself, however slow the machine is; false only when it has not come after 5 s.
+const until=async f=>{for(const t=Date.now();!f();await tick(5))if(Date.now()-t>5000)return false;return true;};
+/* What the page asked for "later" while it loaded, run now. No clock is involved: with a real 20 ms timer and a 60 ms wait beside it, the wait can come
+   first when the machine stalls: Node runs all due 60 ms timers together, and an earlier tab here left some (the focus timers of js/auth.js). setImmediate = every promise step after it is done. */
+const later=()=>{const q=[];return{setTimeout:(fn,ms)=>q.push({fn,ms}),run:async()=>{q.splice(0).forEach(x=>x.fn());await new Promise(r=>setImmediate(r));}};};
 const within=(p,ms)=>Promise.race([Promise.resolve(p),tick(ms||1500).then(()=>'TIMEOUT')]);
 function memLS(init){
   const m=Object.assign({},init||{});
@@ -114,11 +119,11 @@ async function scenarios(src){
   {const t=tab(src,{si:'ok',globals:{}});t.app.ctx.window.siCache={};await within(t.app.run('window.doLogout()'));
    r['S2 siCache without clear(): plain sign-out']=J(t.calls)===J(['signOut','reload']);}
   // pending flag retried at the next load
-  {const LS=memLS({'groovy-si-clear-pending':'1'});const calls=[];
-   const t=tab(src,{si:'ok',ls:LS,calls});await tick(60);
+  {const LS=memLS({'groovy-si-clear-pending':'1'}),calls=[],L=later();
+   tab(src,{si:'ok',ls:LS,calls,globals:{setTimeout:L.setTimeout}});await L.run();
    r['S2 a pending clear is retried at the next load']=count(calls,'siClear')===1;
    r['S2 …and the flag is dropped once it worked']=LS.getItem('groovy-si-clear-pending')===null;}
-  {const LS=memLS({});const calls=[];tab(src,{si:'ok',ls:LS,calls});await tick(60);
+  {const calls=[],L=later();tab(src,{si:'ok',ls:memLS({}),calls,globals:{setTimeout:L.setTimeout}});await L.run();
    r['S2 no pending flag: nothing is cleared at load']=count(calls,'siClear')===0;}
   // S3
   {const t=tab(src,{si:'ok'});
@@ -150,7 +155,7 @@ async function scenarios(src){
    r['S5 …forgets `u` (a cold start) and the session']=t.SS.getItem('u')===null&&t.app.run('session')===null;}
   {const t=heard('u-afnan',{si:'reject'});await tick(30);
    r['S5 other tab with a failing clear still goes to the login']=J(t.calls)===J(['siClear','signOut','reload'])&&t.LS.getItem('groovy-si-clear-pending')==='1';}
-  {const t=heard('u-afnan',{si:'hang'});await tick(80);
+  {const t=heard('u-afnan',{si:'hang'});await until(()=>t.calls.includes('reload'));
    r['S5 other tab with a hanging clear still goes to the login']=J(t.calls)===J(['siClear','signOut','reload']);}
   {const t=heard('u-afnan',{si:null});await tick(30);
    r['S5 other tab with no siCache still goes to the login']=J(t.calls)===J(['signOut','reload']);}

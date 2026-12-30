@@ -28,7 +28,7 @@ const GOOD={sizes:{S:'50',M:'50'},split:{S:[25,25],M:[30,20]},master:'Alam',roll
 function boot(o){
   o=o||{};
   const f=makeFs();
-  const files=['js/ph-core.js','js/po-flow.js','js/ph-write.js','js/gatepass.js','js/gp-edit.js','js/fabric.js','js/pos.js','js/po-entry.js'];
+  const files=['js/ph-core.js','js/po-flow.js','js/ph-write.js','js/gatepass.js','js/gp-edit.js','js/vendor-pass.js','js/scan-box.js','js/fabric.js','js/pos.js','js/po-entry.js'];
   const calls={emb:[],act:[],toasts:[]};
   const a=loadApp({files:files,session:o.session||KASHIF,globals:Object.assign({},f.api,{Date:FixedDate,
     _gpEsc:s=>String(s==null?'':s),allPasses:[],allFabricInventory:[],allFabricMovements:[],allReturns:[],allGPEditRequests:[],allFabricIn:[],allPOs:[],
@@ -78,7 +78,9 @@ module.exports=async function(){
     const st=await call(d,'poeSaveEntry','PO-120',{input:{master:'Alam'},expectedRev:1});
     s.ok('a stale revision is refused and nothing changes',!st.ok&&st.code==='stale'&&d.f.store.get('pos/PO-120').cutEntry.rev===2);
     const e=await save(d,{},2);
-    s.ok('an empty entry is refused (nothing to save)',!e.ok&&e.code==='invalid');
+    s.ok('saved data can be cleared: an empty entry is saved over it',e.ok&&e.rev===3&&!d.f.store.get('pos/PO-120').cutEntry.master);
+    const e2=await save(d,{},3);
+    s.ok('an empty entry is refused when nothing is saved either',!e2.ok&&e2.code==='invalid'&&/nothing to save/.test(e2.error));
   }
 
   s.section('save: rolls are held for the PO (strict), released when taken off');
@@ -98,6 +100,7 @@ module.exports=async function(){
     s.ok('the removed roll is free again, the added one is held',rollOf(d,K1,'A2').status==='in_stock'&&rollOf(d,K1,'A2').reservedPO===undefined&&rollOf(d,K1,'A3').status==='reserved'&&rollOf(d,K1,'A3').reservedPO==='PO-120');
     s.eq('the PO lists the new rolls',d.f.store.get('pos/PO-120').cutEntry.rolls.map(x=>x.rollCode).join(','),'A1,A3,B1');
     const r3=await save(d,{master:'Alam',sizes:{S:'50',M:'50'}},2);
+    s.ok('while pieces or rolls are saved the PO counts as cut; a row of zeros does not',d.a.run('_poCutBegun')(d.f.store.get('pos/PO-120'))&&d.a.run('_poCutBegun')({cutEntry:{sizes:{},rolls:[{rollCode:'A1'}]}})&&!d.a.run('_poCutBegun')({flow:2,cutEntry:{sizes:{S:0},rolls:[],master:'Alam'}}));
     s.ok('taking every roll off releases them all, with the PO write',r3.ok&&['A1','B1','A3'].every(c=>rollOf(d,c==='B1'?K2:K1,c).status==='in_stock')&&d.f.store.get('pos/PO-120').cutEntry.rolls.length===0);
   }
 
@@ -209,7 +212,9 @@ module.exports=async function(){
     s.ok('the embellishment chain is topped up after the commit and an activity row written',d.calls.emb.join()==='issued:GP-301,cut'&&d.calls.act.some(a=>a.act==='PO made live'));
     s.ok('the PO is live to every reader (poFlowState)',d.a.run("poFlowState(allPOs.find(p=>p.id==='PO-120'),{passes:[],now:Date.now(),settings:null,onHold:false}).state")==='live');
     const again=await live(d,1);
-    s.ok('pressing it again: refused (already live), no second pass',!again.ok&&again.code==='live'&&!d.f.store.has('gatepasses/GP-302'));
+    s.ok('pressing it again after a lost answer: told it is live, with the same pass; no second pass is made',again.ok===true&&again.gpId==='GP-301'&&!d.f.store.has('gatepasses/GP-302'));
+    const other=await live(d,2);
+    s.ok('from another revision it is refused: already live',!other.ok&&other.code==='live');
     const sv2=await save(d,{master:'X'},1);
     s.ok('and a live PO takes no more data',!sv2.ok&&sv2.code==='live');
   }
@@ -293,7 +298,7 @@ module.exports=async function(){
     const d=boot();await save(d,GOOD,0);
     const [a,b]=await Promise.all([live(d,1),live(d,1)]);
     const oks=[a,b].filter(x=>x.ok).length;
-    s.eq('exactly one of two simultaneous presses wins',oks,1);
+    s.ok('two simultaneous presses: both hear about the same one pass',oks===2&&a.gpId===b.gpId);
     s.ok('one gate pass, one set of bundles, one counter move',d.f.keys('gatepasses/').length===1&&d.f.keys('bundles/').length===4&&d.f.store.get('counters/main').gatepasses===301);
     const e=boot();
     const [x,y]=await Promise.all([save(e,GOOD,0),save(e,GOOD,0)]);

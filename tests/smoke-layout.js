@@ -66,7 +66,7 @@ function _acctFixture(){
   let seq=0;
   const E=(type,o)=>Object.assign({_id:'e'+(++seq),type,date:day(0),month:day(0).slice(0,7),ts:1000+seq,by:'raees',byName:'Raees',vendorId:null,vendorName:'',person:'',account:null,toAccount:null,source:null,floatId:null,amount:0,lines:[],category:'',ref:'',note:'',photo:null,status:'posted',needsReview:false,reviewFlags:[]},o||{});
   const V=(id,o)=>Object.assign({_id:id,name:id,kind:'goods',terms:{mode:'credit',creditDays:30,creditLimit:0,billDay:0,expectedAmount:0},meter:null,contact:{person:'',phone:'',address:''},supplies:[],notes:'',active:true,openingBalance:0},o||{});
-  const app=loadApp({files:['js/store-stock-core.js','js/store.js','js/store-accounts.js'],currentPage:'acct-ledger',globals:{
+  const app=loadApp({files:['js/store-stock-core.js','js/store.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/store-accounts.js'],currentPage:'acct-ledger',globals:{allPasses:[],allReturns:[],_posLoadFailed:[],
     allItems:[{code:'TH1',name:'Thread white 40/2',unit:'cone',balance:20,sizeSpecific:false,_id:'TH1'}],allTransactions:[],allTemplates:[],allRequests:[],allActivePOs:[],
     allStoreCategories:[],allPoIssueRequests:[],allPoEditRequests:[],allPoShortfalls:[],
     auth:{currentUser:{getIdToken:async()=>'tok'}},localStorage:LS,
@@ -315,7 +315,7 @@ async function _phFragment(o){
   o=o||{};
   const vm=require('vm'),domkit=require('./ph-dom');
   const bad=()=>Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});
-  const DATA={po_drafts:[{id:'DRAFT-1'},{id:'DRAFT-2'}],po_cut_jobs:[],cutting_masters:[{id:'CM-001',name:'Hassan'},{id:'CM-002',name:'Alam With A Very Long Name That Must Wrap Onto Several Lines Instead Of Clipping'}],ph_standards:[{id:'GST073'}],'ph_settings/main':{capacity:1}};
+  const DATA={po_cut_jobs:[],cutting_masters:[{id:'CM-001',name:'Hassan'},{id:'CM-002',name:'Alam With A Very Long Name That Must Wrap Onto Several Lines Instead Of Clipping'}],ph_standards:[{id:'GST073'}],'ph_settings/main':{capacity:1}};
   const rows=p=>(DATA[p]||[]).map(r=>({id:r.id,data:()=>{const c=Object.assign({},r);delete c.id;return c;}}));
   const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-i18n.js'],currentPage:'prod-ops',session:o.floor?{uid:'u-uzaib',u:'uzaib',name:'Uzaib',role:'viewer'}:{uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'},globals:{
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
@@ -325,10 +325,12 @@ async function _phFragment(o){
   const dom=domkit.install(app.ctx);
   app.ctx.console={warn(){},log(){},error(){}};
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-ui.js'),'utf8'),app.ctx,{filename:'ph-ui.js'});
+  // each tab is drawn by its own file: here a stand-in card, the shell is what is measured
+  app.run("PH_TABS.forEach(function(t){phRegisterTab(t.id,{render:function(h){h.appendChild(phEl('section','ph-card',null,[phEl('h3','ph-card-title',t.label),_phUiBtn('ph-btn','A button of the tab',function(){})]));}});})");
   if(o.ur)app.run("phI18nSetLang('ur-first')");
   app.ctx.currentPage='prod-ops';
   app.ctx.phRenderPage('prod-ops');
-  if(o.tab)app.run('_phUiTab='+JSON.stringify(o.tab));
+  app.run('_phUiTab='+JSON.stringify(o.tab||'masters'));
   app.run('_phTkOnPage()');
   await app.run('phUiLoad()');
   if(o.min)app.run('phToggleRail()');
@@ -385,181 +387,16 @@ async function _phclFragment(o){
   if(inner)html=html.replace('<div class="ph-cl-body"></div>','<div class="ph-cl-body">'+inner.innerHTML+'</div>');
   return{html:'<button class="btn-sm" onclick="void 0">First control in the content</button>'+html+chrome+script};
 }
-// Production Ops ▸ PO Queue (12 Oct 2026): the REAL js/ph-ui.js + js/ph-mod-queue.js (+ pos.js for the Force-advance gate) over tests/ph-dom.js's
-// small DOM, with ~14 POs (a hostile-ish long name, an overdue plan, a capacity-late plan, a guessed season, a long master name), serialised to
-// markup. Variants: manager board (reserved lane opened), the cutting floor's READ-ONLY board, the Plan dialog (rendered flat), a refused pos read,
-// and refused plans/masters. Every control must be reachable, every badge / chip must read on its ground, nothing may overflow sideways.
-async function _phqFragment(o){
-  o=o||{};
-  const vm=require('vm'),domkit=require('./ph-dom');
-  const NOW=Date.UTC(2026,9,12,5,0,0),DAYMS=86400000;
-  class FixedDate extends Date{constructor(...a){if(a.length===0)super(NOW);else super(...a);}static now(){return NOW;}}
-  const bad=()=>Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});
-  const st={};['cutting','bundling','stitching','printing','washing','qc'].forEach(k=>{st[k]={done:false,doneAt:null,doneBy:null};});
-  const mk=(id,x)=>[ 'pos/'+id,Object.assign({id:id,flow:2,name:'Effortless Tee',code:'GST073',qty:300,sizes:{S:100,M:200},poStatus:'in_production',currentStage:'cutting',stages:JSON.parse(JSON.stringify(st)),ts:NOW-30*DAYMS,createdAt:'2026-09-12',entryStartedAt:NOW-DAYMS,releasedAt:NOW-DAYMS},x||{})];
-  const bundled=JSON.parse(JSON.stringify(st));bundled.cutting={done:true,doneAt:new Date(NOW-4*DAYMS).toISOString(),doneBy:'Uzaib'};
-  const closed=JSON.parse(JSON.stringify(bundled));closed.qc={done:true,doneAt:new Date(NOW-3*DAYMS).toISOString(),doneBy:'Faizan'};   // QC Department phase 4: the board is the five-step lifecycle
-  const LONG='A Very Long Article Name That Must Wrap Onto Several Lines Instead Of Clipping Or Pushing The Tile Sideways';
-  const DATA=Object.fromEntries([
-    mk('PO-101'),mk('PO-102',{code:'GD007',name:'Live In Pants',qty:200,ts:NOW-20*DAYMS}),
-    mk('PO-103',{code:'GHW001',name:LONG,qty:6000,season:'winter',seasonYear:2026,ts:NOW-10*DAYMS}),
-    mk('PO-104',{currentStage:'qc',stages:bundled,cutAt:new Date(NOW-4*DAYMS).toISOString(),cutQty:{S:100,M:195},ts:NOW-25*DAYMS}),
-    mk('PO-105',{code:'GD009',name:'Baggy Denim',currentStage:'qc',stages:bundled,cutAt:new Date(NOW-4*DAYMS).toISOString(),cutQty:{S:100,M:200},qcStartedAt:NOW-2*DAYMS,ts:NOW-40*DAYMS}),
-    mk('PO-106',{code:'GST100',name:'Draft Tee',poStatus:'reserved',currentStage:undefined,entryStartedAt:undefined,releasedAt:undefined,ts:NOW-2*DAYMS}),
-    mk('PO-107',{code:'GST101',name:'Cancelled Tee',poStatus:'cancelled',currentStage:null}),
-    mk('PO-108',{code:'GST102',name:'Done Tee',poStatus:'complete',currentStage:'completed',stages:closed,cutAt:new Date(NOW-6*DAYMS).toISOString(),cutQty:{S:100,M:200},qcStartedAt:NOW-5*DAYMS,ts:NOW-90*DAYMS}),
-    mk('PO-109',{code:'GX<b>1-VERYLONGCODEWITHOUTANYBREAKSATALLTOPROVEWRAPPING',name:'<img src=x onerror=alert(1)> '+LONG,qty:50,ts:NOW-1*DAYMS}),
-    mk('PO-110',{code:'GZZ',name:'Odd Stage',currentStage:'zzz'}),
-    mk('PO-111',{code:'GST200',name:'Live Tee',currentStage:'qc',stages:bundled,cutAt:new Date(NOW-2*DAYMS).toISOString(),cutQty:{S:100,M:200},ts:NOW-33*DAYMS}),
-    mk('PO-112',{code:'GST201',name:'Overdue Entry Tee',entryStartedAt:NOW-10*DAYMS,ts:NOW-35*DAYMS}),
-    mk('PO-113',{code:'GST202',name:'Draft Two',poStatus:'reserved',currentStage:undefined,entryStartedAt:undefined,releasedAt:undefined,ts:NOW-9*DAYMS}),
-    mk('PO-114',{code:'GST203',name:'Planned Tee',ts:NOW-5*DAYMS}),
-    ['po_cut_jobs/PO-102',{poId:'PO-102',status:'open',rev:1,plannedCutDate:'2026-10-09',masterId:'CM-001',masterName:'Hassan'}],
-    ['po_cut_jobs/PO-103',{poId:'PO-103',status:o.locked?'overridden':'open',rev:3,plannedCutDate:'2026-10-20',masterId:'CM-002',masterName:'Alam With A Very Long Name That Must Wrap Onto Several Lines Instead Of Clipping'}],
-    ['po_cut_jobs/PO-114',{poId:'PO-114',status:'open',rev:1,plannedCutDate:'2027-01-05',masterId:null,masterName:''}],
-    ['cutting_masters/CM-001',{id:'CM-001',name:'Hassan',nameKey:'hassan',kind:'inhouse',active:true}],
-    ['cutting_masters/CM-002',{id:'CM-002',name:'Alam With A Very Long Name That Must Wrap Onto Several Lines Instead Of Clipping',nameKey:'alam',kind:'inhouse',active:true}],
-    ['ph_settings/main',{dailyCapacity:400}]
-  ]);
-  const colOf=p=>p.split('/').slice(0,-1).join('/');
-  const snap=p=>({id:p.split('/').pop(),exists:()=>p in DATA,data:()=>JSON.parse(JSON.stringify(DATA[p])),metadata:{fromCache:false}});
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/po-flow.js','js/pos.js'],currentPage:'prod-ops',
-    session:o.floor?{uid:'u-uzaib',u:'uzaib',name:'Uzaib',role:'viewer',email:'uzaib@groovy.op'}:(o.locked?{uid:'u-mustafa',u:'mustafa',name:'Mustafa',role:'manager',email:'mustafa@groovy.op'}:{uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}),
-    globals:{Date:FixedDate,allPOs:[],allPasses:[],allReturns:[],allFabricIn:[],allGPEditRequests:[],allFabricMovements:[],allFabricInventory:[],currentBundles:[],viewingPO:null,
-      localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
-      collection:(db,...p)=>({path:p.join('/')}),doc:(db,...p)=>({path:p.join('/')}),query:c=>c,orderBy:()=>({}),limit:()=>({}),
-      getDocs:async q=>{
-        if(o.failPos&&q.path==='pos')throw bad();
-        if(o.failPlans&&(q.path==='po_cut_jobs'||q.path==='cutting_masters'))throw bad();
-        return{docs:Object.keys(DATA).filter(p=>colOf(p)===q.path).sort().map(snap),metadata:{fromCache:false}};
-      },
-      getDoc:async r=>snap(r.path)}});
-  app.ctx.allPOs=Object.keys(DATA).filter(p=>/^pos\/[^/]+$/.test(p)).map(p=>Object.assign({},DATA[p],{fbKey:p.slice(4)}));
-  const dom=domkit.install(app.ctx);
-  app.ctx.console={warn(){},log(){},error(){}};
-  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-ui.js'),'utf8'),app.ctx,{filename:'ph-ui.js'});
-  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-mod-queue.js'),'utf8'),app.ctx,{filename:'ph-mod-queue.js'});
-  app.ctx.window.openPODetail=function(){};   // the Open button is drawn for managers only when the app has this function
-  app.ctx.currentPage='prod-ops';
-  app.run('_phUiTab="queue"');
-  app.ctx.phRenderPage('prod-ops');
-  await app.run('phUiLoad()');
-  await new Promise(r=>setTimeout(r,80));
-  const canvas=dom.byClass(dom.main,'ph-canvas')[0];
-  if(!o.failPos){const lanes=dom.all(canvas,n=>n.getAttribute&&String(n.className).split(/\s+/).indexOf('phq-lane')>=0).map(n=>n.getAttribute('data-lane')).join();if(!/^draft,inprogress,live,qc,done/.test(lanes)||!dom.all(canvas,n=>/\bphq-lane-sub\b/.test(n.className)).length)throw new Error('the five-step lifecycle board is not on the page ('+lanes+'), so this fragment would measure nothing');}   // QC Department phase 4
-  let extra='';
-  if(o.dialog){
-    const btn=dom.all(dom.main,n=>n.tagName==='BUTTON'&&/Plan cut|Change plan/.test(n.textContent))[0];
-    if(btn)dom.click(btn);
-    const dlg=dom.all(dom.body,n=>/\bphq-ov\b/.test(n.className))[0];
-    if(dlg){extra='<div style="position:relative;height:520px"><div class="phq-ov" style="position:absolute">'+domkit.toHtml(dlg.children[0])+'</div></div>';dlg.parentNode.removeChild(dlg);}
-  }
-  return{html:'<button class="btn-sm" onclick="void 0">First control in the content</button>'+domkit.toHtml(canvas)+extra};
-}
-// Production Ops ▸ Calendar (12 Oct 2026): the REAL js/ph-mod-calendar.js over tests/ph-mod-calendar.test.js's scenario (Monday 12 Oct, capacity 400,
-// Sundays off, 16 Oct a skip day: an over-full day, a spilling chip, a done / overridden / already-cut locked chip, a hostile article name, a
-// reserved PO that must NOT be in the tray), serialised to markup. Variants: month, week, a day with SIX chips, the phone week list, the Move menu
-// (its scrim laid in the flow so it does not cover everything), and the failure card. Every control must be reachable, the over-capacity text
-// and the tags must read on their grounds, and no chip text may be crushed.
-async function _phCalFragment(o){
-  o=o||{};
-  const domkit=require('./ph-dom');
-  const T=require('./ph-mod-calendar.test.js').load(fs.readFileSync(path.join(ROOT,'js/ph-mod-calendar.js'),'utf8'),{phone:!!o.phone,fail:o.fail?{po_cut_jobs:1}:undefined,mutate:o.six?(st=>{
-    ['PO-211','PO-212','PO-213','PO-214'].forEach((id,i)=>{
-      st['pos/'+id]={id,name:i===0?'A Very Long Article Name That Has To Be Clipped Inside The Chip Instead Of Pushing The Cell Wider':'Article '+i,code:'GX'+i,qty:40+i,poStatus:'in_production',currentStage:'cutting'};
-      st['po_cut_jobs/'+id]={poId:id,status:'open',rev:1,plannedCutDate:'2026-10-14',masterName:i===1?'A Master With A Long Name Indeed':'Alam',createdAt:1,createdBy:'afnan',updatedAt:1,updatedBy:'afnan'};
-    });
-  }):undefined});
-  await T.open('calendar');
-  if(o.week){T.R('_phcView="week"');T.R('_phUiPaintPanel()');}
-  if(o.dialog){T.dom.click(T.chip('PO-103'));}
-  const canvas=T.dom.byClass(T.dom.main,'ph-canvas')[0];
-  let html=domkit.toHtml(canvas);
-  if(o.dialog)html='<style>.phc-dialog-back{position:static;display:block;padding:0}.phc-dialog-back::before{display:none}</style>'+html;
-  const out={html:html};
-  if(o.widths)out.widths=o.widths;
-  return out;
-}
-// Production Ops > Today's Cutting (12 Oct 2026): the REAL js/ph-mod-cutting.js inside the REAL shell (js/ph-ui.js), serialised to markup.
-// Variants: a manager (Record the cut, scan state with a mismatch, the gate preview open, an overdue card expanded), the cutting floor (Uzaib),
-// count-only mode, and the failure states (a refused PO read, a refused fabric-issue read with a long error). Long names must wrap, every
-// control must be reachable (48px buttons, roll rows), the mismatch / ok boxes must read, nothing may sit over the content's first row.
-async function _phkFragment(o){
-  o=o||{};
-  const vm=require('vm'),domkit=require('./ph-dom');
-  const bad=()=>Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});
-  const DATA={};
-  const rows=(p,q)=>{let r=DATA[p]||[];((q&&q.w)||[]).forEach(w=>{r=r.filter(x=>x[w[0]]===w[2]);});return r.map(x=>({id:x.id,data:()=>{const c=Object.assign({},x);delete c.id;return c;}}));};
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'],currentPage:'prod-ops',session:o.floor?{uid:'u-uzaib',u:'uzaib',name:'Uzaib',role:'viewer'}:{uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'},globals:{
-    localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
-    allPOs:[{fbKey:'PO-001',currentStage:'cutting'}],
-    collection:(db,...p)=>({path:p.join('/')}),doc:(db,...p)=>({path:p.join('/')}),query:(c,...cs)=>({path:c.path,w:cs.filter(x=>x&&x.w).map(x=>x.w)}),where:(f,op,v)=>({w:[f,op,v]}),orderBy:()=>({}),limit:()=>({}),
-    getDocs:async q=>{
-      if(o.fail&&q.path==='gatepasses'&&(q.w||[]).some(w=>w[2]==='PO-002'))throw new Error('gatepasses read failed: '+'a long reason that has to wrap inside the card and never push the page sideways '.repeat(3));
-      return{docs:rows(q.path,q),metadata:{fromCache:false}};},
-    getDoc:async r=>{
-      if(o.fail&&r.path==='pos/PO-001')throw bad();
-      const d=DATA[r.path];return{exists:()=>!!d,data:()=>Object.assign({},d),metadata:{fromCache:false}};}}});
-  const dom=domkit.install(app.ctx);
-  app.ctx.console={warn(){},log(){},error(){}};
-  const today=app.run('phDay(Date.now())'),old=app.run('phDayAdd(phDay(Date.now()),-6)');
-  const job=(id,x)=>Object.assign({id,poId:id,status:'open',rev:2,plannedCutDate:today,masterId:'CM-001',masterName:'Hassan',plannedFabric:{qty:310.4,unit:'kg',note:''},rollsChecklist:null,note:'',createdAt:1,createdBy:'afnan',createdByName:'Afnan',updatedAt:1,updatedBy:'afnan'},x||{});
-  const codes=[];for(let i=1;i<=9;i++)codes.push('JER-180-BLK-000'+i);
-  DATA.po_drafts=[];DATA.cutting_masters=[{id:'CM-001',name:'Hassan'}];DATA.ph_standards=[];DATA['ph_settings/main']={};
-  DATA.po_cut_jobs=[job('PO-001',{masterName:'Hassan With A Long Master Name That Must Wrap Onto Several Lines Instead Of Clipping',note:'Start with the black, keep the navy rolls apart. A long note that must wrap inside the card too.'}),
-    job('PO-002',{status:'complete',rollsChecklist:{total:60,verified:10,short:1,missing:50,extra:2,missingCodes:Array.from({length:45},(_,i)=>'JER-180-BLK-0'+(100+i)),extraCodes:['STRAY-ROLL-WITH-A-LONG-CODE-0099-ABCDEFGH','X-2']}}),
-    job('PO-003',{plannedCutDate:old}),job('PO-004',{plannedCutDate:old}),job('PO-005',{plannedCutDate:app.run('phDayAdd(phDay(Date.now()),-2)')})];
-  DATA['pos/PO-001']={id:'PO-001',name:'Superman Full Sleeves Tee With A Very Long Article Name That Has To Wrap Properly',code:'GST073',qty:240,sizes:{XS:20,S:40,M:80,L:60,XL:30,'2XL':10},currentStage:'cutting',instructionsRev:4,
-    instructions:{placements:[{en:'Left chest, 8 cm below the shoulder seam, centred on the pocket line and never over the seam allowance',ur:'بائیں سینہ، کندھے کی سلائی سے آٹھ سینٹی میٹر نیچے',side:'Front'},{en:'Back neck',ur:'',side:'Back'}],
-      pantones:[{system:'C',code:'485',name:'Bright Red With A Long Colour Name',hex:'#DA291C',use:'logo outline'},{system:'TCX',code:'19-1664',name:'True Red',hex:'#BE2D3B',use:''},{system:'C',code:'1795',name:'Light on white',hex:'#FFFFFF',use:''}],
-      embroidery:[{code:'EMB-12',candle:'C-204',shade:'Navy 3 (thread book page 4, second row from the left)',position:'Left chest',note:'4 cm tall, satin stitch'}],
-      notes:{en:'Match the approved sample. Keep the thread tension loose on the fleece panels and check the first piece before the full run.',ur:'منظور شدہ نمونے کے مطابق بنائیں۔'}}};
-  DATA['pos/PO-002']={id:'PO-002',name:'Core Tee',code:'GCT002',qty:120,sizes:{M:60,L:60},currentStage:'cutting'};
-  DATA['pos/PO-003']={id:'PO-003',name:'Late Hoodie',code:'GHD011',qty:100,sizes:{M:50,L:50},currentStage:'cutting'};
-  DATA['pos/PO-004']={id:'PO-004',name:'Denim Jort',code:'GJO001',qty:90,sizes:{'30':45,'32':45},currentStage:'cutting'};
-  DATA['pos/PO-005']={id:'PO-005',name:'Trouser',code:'GTR001',qty:60,sizes:{M:30,L:30},currentStage:'cutting'};
-  DATA.gatepasses=[
-    {id:'GP-0101',gpType:'fabric',poId:'PO-001',dest:'Factory',fabricUnit:'kg',fabricQty:310.4,rollCodes:codes,
-      fabrics:[{fabType:'Single Jersey Combed Cotton',gsm:180,color:'Black With A Long Colour Name',unit:'kg',rollCodes:codes.slice(0,6),rollsCount:6,weight:200.4},
-               {fabType:'Fleece',gsm:260,color:'Navy',unit:'kg',rollCodes:codes.slice(6),rollsCount:3,weight:105}],
-      ribType:'Rib',ribGsm:220,ribColor:'Black',ribRollCodes:['RIB-BLK-0001'],ribWeight:5},
-    {id:'GP-0102',gpType:'fabric',poId:'PO-002',dest:'Factory',fabricUnit:'kg',fabricQty:50,rollCodes:['K-1','K-2'],fabrics:[{fabType:'Rib',gsm:200,color:'Navy',unit:'kg',rollCodes:['K-1','K-2'],weight:50}]},
-    {id:'GP-0103',gpType:'fabric',poId:'PO-003',dest:'Factory',fabricUnit:'kg',fabricQty:30,rollCodes:['Q-1','Q-2'],fabrics:[{fabType:'Rib',gsm:200,color:'Navy',unit:'kg',rollCodes:['Q-1','Q-2'],weight:30}]}];
-  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-ui.js'),'utf8'),app.ctx,{filename:'ph-ui.js'});
-  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-mod-cutting.js'),'utf8'),app.ctx,{filename:'ph-mod-cutting.js'});
-  app.ctx.currentPage='prod-ops';
-  app.ctx.phRenderPage('prod-ops');
-  app.run('_phUiTab="cutting"');
-  app.run('_phTkOnPage()');
-  await app.run('phUiLoad()');
-  app.run('_phUiPaintData();_phTkSync()');
-  app.run('_phkOpen["PO-003"]=true;_phkCtx.repaint()');
-  await app.run('Promise.all(["PO-001","PO-002","PO-003","PO-004","PO-005"].map(function(i){return phkLoadPO(i,false);}))');
-  if(!o.fail){
-    if(o.tally){app.run('phkSetMode("PO-001","tally");phkSetTally("PO-001","tallyRolls","8");phkSetTally("PO-001","tallyWeight","301")');}
-    else{
-      codes.slice(0,6).forEach(c=>app.run('phkScan("PO-001",'+JSON.stringify(c)+')'));
-      app.run('phkScan("PO-001","RIB-BLK-0001");phkScan("PO-001","STRAY-ROLL-WITH-A-LONG-CODE-0099");phkScan("PO-001","JER-180-BLK-0001");phkSetTally("PO-001","weighed","318")');
-    }
-    app.run('phkWork("PO-001").previewOpen=true;phkWork("PO-001").cut={S:"30",M:"70",L:"50",XL:"20"};_phkRepaintCard("PO-001")');
-    app.run('phkWork("PO-003").mode="scan";phkScan("PO-003","Q-1")');
-  }
-  const canvas=dom.byClass(dom.main,'ph-canvas')[0];
-  const chrome=domkit.toHtml(dom.find('ph-tk-bar'))+domkit.toHtml(dom.find('ph-tk-rail'));
-  const script='<script>(function(){var b=document.body,m=document.getElementById("main-content");b.classList.add("ph-fullscreen");'
-    +'document.documentElement.classList.add("ph-fullscreen");m.classList.add("ph-takeover");m.style.padding="";m.style.overflow="visible";})();<\/script>';
-  return{html:'<button class="btn-sm" onclick="void 0">First control in the content</button>'+domkit.toHtml(canvas)+chrome+script};
-}
-// WP7: the read-only instruction card on the PO DETAIL page (js/ph-mod-cutting.js phPoDetailCardSlot/Fill), real card builder over tests/ph-dom.js.
+// WP7: the read-only instruction card on the PO DETAIL page (js/ph-issue.js phPoDetailCardSlot/Fill), real card builder over tests/ph-dom.js.
 // Variants: a full snapshot (long strings, swatches), none saved, malformed. Card sits in a plain page column, as in renderDetailPage.
 async function _phDetailCardFragment(o){
   o=o||{};
   const vm=require('vm'),domkit=require('./ph-dom');
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'],currentPage:'dashboard',session:{uid:'u-umair',u:'umair',name:'Umair',role:'worker'},globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/vendor-pass.js'],currentPage:'dashboard',session:{uid:'u-umair',u:'umair',name:'Umair',role:'worker'},globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
   const dom=domkit.install(app.ctx);
   app.ctx.console={warn(){},log(){},error(){}};
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-ui.js'),'utf8'),app.ctx,{filename:'ph-ui.js'});
-  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-mod-cutting.js'),'utf8'),app.ctx,{filename:'ph-mod-cutting.js'});
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-issue.js'),'utf8'),app.ctx,{filename:'ph-issue.js'});
   const mk=()=>{const h=dom.mk('div');h.id='ph-detail-instr';dom.body.appendChild(h);return h;};
   const full={placements:[{en:'Left chest, 8 cm below the shoulder seam, centred on the pocket line and never over the seam allowance',ur:'بائیں سینہ، کندھے کی سلائی سے آٹھ سینٹی میٹر نیچے',side:'Front'}],
     pantones:[{system:'C',code:'485',name:'Bright Red With A Long Colour Name',hex:'#DA291C',use:'logo outline'},{system:'TCX',code:'19-1664',name:'True Red',hex:'#BE2D3B',use:''},{system:'C',code:'1795',name:'Light on white',hex:'#FFFFFF',use:''}],
@@ -591,53 +428,31 @@ async function _phPoQcCardFragment(o){
   const host=T.ctx.document.getElementById('ph-detail-qc');
   return{html:'<div style="max-width:720px;padding:12px"><div class="card-title">Product</div>'+domkit.toHtml(host)+'</div>'};
 }
-// WP11 (16 Dec 2026): the flow:2 POs waiting for DATA ENTRY - Kashif's Overview, Today's Cutting, a manager's compact line and the PO Queue's
-// "Data entry" lane. The REAL modules over tests/ph-dom.js, the queue's state set directly (no Firestore). Rows: an overdue in-progress PO with a long
-// name, a held draft with a long reason, a fresh one, and an old draft. `phone` makes the buttons disabled with the note visible text.
-async function _phEntryFragment(o){
-  o=o||{};
-  const vm=require('vm'),domkit=require('./ph-dom');
-  const NOW=Date.now(),HOUR=3600000,DAY=86400000;
-  const stg=()=>{const x={};['cutting','bundling','stitching','printing','washing','qc'].forEach(k=>{x[k]={done:false,doneAt:null,doneBy:null};});return x;};
-  const base=(id,x)=>Object.assign({id:id,fbKey:id,name:'Tee '+id,code:'GST0'+id.slice(-2),qty:120,sizes:{S:120},stages:stg(),ts:NOW-2*DAY,createdAt:'2026-12-14'},x||{});
-  const LONG='Superman Full Sleeves Tee With A Very Long Article Name That Has To Wrap Properly Inside The Card';
-  const pos=[base('PO-202',{flow:2,name:LONG,poStatus:'in_production',currentStage:'cutting',entryStartedAt:NOW-10*DAY,releasedAt:NOW-10*DAY}),
-    base('PO-204',{flow:2,poStatus:'reserved',ts:NOW-DAY}),base('PO-203',{flow:2,poStatus:'in_production',currentStage:'cutting',entryStartedAt:NOW-HOUR,releasedAt:NOW-HOUR}),
-    base('PO-201',{flow:2,poStatus:'reserved',ts:NOW-12*DAY}),base('PO-101',{poStatus:'reserved'})];
-  const U=o.manager?{uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'}:{uid:'u-uzaib',u:'uzaib',name:'Uzaib',role:'viewer'};
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/po-flow.js','js/ph-i18n.js'],currentPage:'prod-ops',session:U,globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}},allPOs:[]}});
-  const dom=domkit.install(app.ctx);app.ctx.console={warn(){},log(){},error(){}};
-  ['ph-ui','ph-mod-queue','ph-mod-marks','ph-mod-cutting','ph-mod-monitor'].forEach(f=>vm.runInContext(fs.readFileSync(path.join(ROOT,'js/'+f+'.js'),'utf8'),app.ctx,{filename:f+'.js'}));
-  app.ctx.__pos=pos;
-  app.run("_phqPos={state:'ok',rows:__pos,at:Date.now(),err:null,truncated:false,stale:false}");
-  app.run("phMarksState=function(){return{ok:true,failed:false,state:'ok',text:null,truncated:false};};phMarkOf=function(id){return id==='PO-204'?{fbKey:id,marks:{hold:{reason:'Waiting for the trim to arrive from the vendor, expected after the weekend, do not make live before that'}},updatedAt:Date.now()}:null;};phPoOnHold=function(id){return id==='PO-204';};");
-  app.run('poFlowIsPc=function(){return '+(o.phone?'false':'true')+';}');
-  app.ctx.__c={canManage:!!o.manager,readOnly:!o.manager,user:U.u,get:s=>s==='jobs'?{ok:true,rows:[],truncated:false}:{ok:true,rows:[]},el:app.ctx.phEl,clear:app.ctx.phClear,status:{stages:[],failed:[]},tab:{id:'overview'},repaint(){},reload(){return Promise.resolve();}};
-  const host=dom.mk('div');app.ctx.__h=host;
-  if(o.view==='cutting')app.run('phkRenderTab(__h,__c)');
-  else if(o.view==='queue'){
-    app.run("_phqBoardEl=__h;_phqCountEl=null;phqCanPlan=function(){return "+(o.manager?'true':'false')+";};_phqPaintBoard(phqModel(__pos,[],{now:Date.now(),settings:{},jobsLoaded:true}),__c,"+(o.manager?'true':'false')+",true)");
-  }else{
-    app.run("_phmPos={state:'ok',rows:__pos,at:Date.now(),err:null,errText:'',truncated:false,p:null,refreshing:false}");
-    app.run('_phmRenderOverview(__h,__c)');
-  }
-  if(!dom.all(host,n=>n.getAttribute&&(n.getAttribute('data-entry-section')==='1'||n.getAttribute('data-entry-compact')==='1'||n.getAttribute('data-lane')==='inprogress'||n.getAttribute('data-lane')==='draft')).length)throw new Error('the data-entry markup is not on the page, so this fragment would measure nothing');
-  return'<div class="ph-canvas" style="max-width:1100px">'+domkit.toHtml(host)+'</div>';
+// The Cutting tab (js/ph-mod-cutting.js) over the data-entry kit: a long name, a hold with a long reason, urgent, late, two long outside vendors, a started one, a finished one, and a line under the box.
+async function _phkFragment(o){
+  const K=require('./po-entry-ui-kit'),domkit=require('./ph-dom'),DAY=86400000,LONG='Superman Full Sleeves Tee With A Very Long Article Name That Has To Wrap Properly Inside The Row';
+  const d=await K.boot({who:o.who,ua:o.phone?K.PHONE:undefined,width:o.phone?390:1400,po:null,extra:['js/ph-mod-cutting.js'],marks:{poId:'PO-120',rev:1,marks:{hold:{reason:'Waiting for the trim to arrive from the vendor, expected after the weekend'}}}});
+  const rows=[K.po2({id:'PO-120',name:LONG}),K.po2({id:'PO-121',priority:'urgent',colour:'Bottle Green',jobs:[{kind:'printing',vendor:'A Very Long Outside Vendor Name (Private) Limited, Industrial Estate'},{kind:'sublimation',vendor:'Aqib Sublimation'}]}),
+    K.po2({id:'PO-122',poStatus:'in_production',currentStage:'cutting',entryStartedAt:K.NOW-10*DAY,cutEntry:{rev:1,sizes:{S:10}}}),K.po2({id:'PO-119',poStatus:'in_production',currentStage:'qc',cutAt:new Date(K.NOW-DAY).toISOString(),liveAt:K.NOW-DAY,cutQty:{S:50,M:50}})];
+  rows.forEach(p=>d.a.ctx.allPOs.push(Object.assign({fbKey:p.id},p)));
+  d.a.run("_plibImg=u=>u||'';_posLoadAt=Date.now();_posLoadFailed=[];phkRender(document.getElementById('main-content'))");await new Promise(x=>setTimeout(x,20));
+  d.a.run("_phk.msg={key:'cutting.old',p:{po:'PO-012'},old:'PO-012'};_phkPaint()");
+  const html=domkit.toHtml(d.host());
+  [/phk-hold/,/phk-late/,/wb-tag urg/,/wb-tag line/,/Aqib Sublimation/,/PO-119/,/made the old way/].forEach(rx=>{if(!rx.test(html))throw new Error('cutting fragment: the markup lacks '+rx);});
+  return{html:'<button class="btn-sm" onclick="void 0">First control in the content</button><div class="ph-panel">'+html+'</div>',widths:o.widths};
 }
-// Production Ops ▸ Monitor and Overview (12 Oct 2026): the REAL js/ph-ui.js + js/ph-mod-monitor.js over tests/ph-dom.js's small DOM, with the
+// Production Ops ▸ Monitor (12 Oct 2026): the REAL js/ph-ui.js + js/ph-mod-monitor.js over tests/ph-dom.js's small DOM, with the
 // shared fifteen-PO fixture (tests/ph-mod-monitor-fixture.js, clock pinned to Mon 12 Oct 2026), then SERIALISED to markup. Variants: the Monitor
 // tab with every tile / the range bar / the stage bars / the attention list / the settings card; the same with po_cut_jobs refused and the range
-// set to Today (so the `unavailable —` and `no data yet` tiles are measured); the Overview as a manager and as Uzaib (view only); and the list
+// set to Today (so the `unavailable —` and `no data yet` tiles are measured); and the list
 // drawer open (flattened with a style override, because a fixed overlay would read every control under it as covered: the documented false hit).
 async function _phmFragment(o){
   o=o||{};
   const vm=require('vm'),domkit=require('./ph-dom'),fx=require('./ph-mod-monitor-fixture');
   const bad=()=>Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});
   const DATA=fx.dbData();
-  // Production Ops monitors new-style POs only (flow 2): the fixture rows are marked flow 2 so the fragments keep measuring real tiles and lists;
-  // o.legacy adds three older POs (no flow key) that must appear ONLY in the "not monitored" line
+  // Production Ops monitors new-style POs only (flow 2): the fixture rows are marked flow 2 so the fragments keep measuring real tiles and lists
   DATA.pos=DATA.pos.map(p=>Object.assign({flow:2},p));
-  if(o.legacy)DATA.pos=DATA.pos.concat([1,2,3].map(i=>({id:'PO-9'+i+'0',name:'Older PO '+i,code:'GOLD'+i,qty:100,poStatus:'in_production',currentStage:'cutting',ts:1})));
   DATA.pos=DATA.pos.map(p=>p.id==='PO-103'?Object.assign(p,{name:'A very long article name that has to wrap onto several lines instead of clipping or pushing the page sideways at any width at all'}):p);
   // two fabric passes for the Data health section (14 Oct 2026): one that points at no PO (free text), one with a master
   DATA.gatepasses=[{id:'GP-9001',gpType:'fabric',poId:'Sample',date:'2026-10-01',fabricType:'Jersey Heavy',fabricQty:33.9,fabricUnit:'kg',rollCodes:['R-1'],ts:2},{id:'GP-9002',gpType:'fabric',poId:'101',date:'2026-10-02',cutMaster:'Hassan',ts:1}];
@@ -651,8 +466,8 @@ async function _phmFragment(o){
     DATA.po_qc_lots=[];
   }
   const rows=p=>(DATA[p]||[]).map(r=>({id:r.id,data:()=>Object.assign({},r)}));
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-i18n.js'],currentPage:'prod-ops',session:o.floor?{uid:'u-uzaib',u:'uzaib',name:'Uzaib',role:'viewer'}:{uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'},globals:{
-    localStorage:{getItem:k=>(k==='groovy-si-restock-last'&&o.restock!==undefined)?o.restock:null,setItem(){},removeItem(){}},
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-i18n.js','js/vendor-pass.js'],currentPage:'prod-ops',session:o.floor?{uid:'u-uzaib',u:'uzaib',name:'Uzaib',role:'viewer'}:{uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'},globals:{
+    localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
     collection:(db,...p)=>({path:p.join('/')}),doc:(db,...p)=>({path:p.join('/')}),query:c=>c,orderBy:()=>({}),limit:()=>({}),
     getDocs:async q=>{if(o.jobsFail&&q.path==='po_cut_jobs')throw bad();return{docs:rows(q.path),metadata:{fromCache:false}};},
     getDoc:async r=>({exists:()=>!!DATA[r.path],data:()=>Object.assign({},DATA[r.path]),metadata:{fromCache:false}})}});
@@ -679,11 +494,10 @@ async function _phmFragment(o){
     dom.click(tile.children[0]);
   }
   const canvas=dom.byClass(dom.main,'ph-canvas')[0];
-  if(o.needLegacyLine&&!/3 older POs are not monitored here/.test(domkit.toHtml(canvas)))throw new Error('fragment: the older-POs line is not on the Overview');
   const chrome=domkit.toHtml(dom.find('ph-tk-bar'))+domkit.toHtml(dom.find('ph-tk-rail'));
   const script='<script>(function(){var b=document.body,m=document.getElementById("main-content");b.classList.add("ph-fullscreen");'
     +'document.documentElement.classList.add("ph-fullscreen");m.classList.add("ph-takeover");m.style.padding="";m.style.overflow="visible";})();<\/script>';
-  const flat=o.drawer?'<style>.phm-drawer-wrap{position:static!important;display:block!important;height:auto!important}.phm-scrim{display:none!important}.phm-drawer{height:auto!important;width:100%!important;max-width:520px;overflow:visible!important}.phm-drawer-head{position:static!important}</style>':(o.tab==='overview'?'<style>@media (max-width:600px){body.ph-fullscreen .ph-tk-rail{position:static!important;height:auto!important;width:auto!important}}</style>':'');
+  const flat=o.drawer?'<style>.phm-drawer-wrap{position:static!important;display:block!important;height:auto!important}.phm-scrim{display:none!important}.phm-drawer{height:auto!important;width:100%!important;max-width:520px;overflow:visible!important}.phm-drawer-head{position:static!important}</style>':'';
   return{html:'<button class="btn-sm" onclick="void 0">First control in the content</button>'+flat+domkit.toHtml(canvas)+chrome+script};
 }
 // Production Ops admin tabs (12 Oct 2026): the REAL tab renders (js/ph-mod-admin.js) over the real core/data/write layers and an in-memory Firestore,
@@ -695,7 +509,7 @@ async function _phAdminPanel(o){
   const S=Object.assign({},o.store||{});
   const keysUnder=pre=>Object.keys(S).filter(k=>k.indexOf(pre+'/')===0&&k.slice(pre.length+1).indexOf('/')===-1).sort();
   const U=o.user==='mustafa'?{uid:'u-mustafa',u:'mustafa',name:'Mustafa',role:'manager'}:{uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'};
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'],currentPage:'prod-ops',session:U,globals:Object.assign({
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/vendor-pass.js'],currentPage:'prod-ops',session:U,globals:Object.assign({
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
     navigator:{onLine:true},auth:{currentUser:{getIdToken:async()=>{}}},
     collection:(db,...p)=>({path:p.join('/')}),doc:(db,...p)=>({path:p.join('/')}),query:c=>c,orderBy:()=>({}),limit:()=>({}),
@@ -709,8 +523,8 @@ async function _phAdminPanel(o){
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-mod-instructions.js'),'utf8'),app.ctx,{filename:'ph-mod-instructions.js'});
   app.ctx.currentPage='prod-ops';
   app.ctx.phRenderPage('prod-ops');
-  await app.run('phUiLoad()');
   app.run('_phUiTab='+JSON.stringify(o.tab));
+  await app.run('phUiLoad()');
   if(o.setup)app.run(o.setup);
   app.run('_phUiPaintPanel()');
   const root=dom.find('ph-panel');
@@ -723,7 +537,7 @@ async function _phAdminPanel(o){
   });
   return'<div class="ph-canvas">'+domkit.toHtml(root)+'</div>';
 }
-// Production Ops ▸ manager marks (WP2, 18 Oct 2026): the REAL js/ph-mod-marks.js badges, the cutting-card summary and the manager panel over
+// Production Ops ▸ manager marks (WP2, 18 Oct 2026): the REAL js/ph-mod-marks.js badges, the summary, the comments and the manager panel over
 // tests/ph-dom.js's DOM and an in-memory marks list, serialised for the probe. Every highlight colour, a hold, both priorities, a text mark and a
 // comment count appear, so contrast and overflow are measured for each (colour AND glyph AND word).
 async function _phMarksFragment(o){
@@ -735,7 +549,7 @@ async function _phMarksFragment(o){
   S['po_marks/PO-111']={poId:'PO-111',rev:1,marks:{},noteCount:1,lastNote:'Only a comment',lastNoteBy:'Afnan',lastNoteAt:1};
   const U=o.floor?{uid:'u-uzaib',u:'uzaib',name:'Uzaib',role:'viewer'}:{uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'};
   const keysUnder=pre=>Object.keys(S).filter(k=>k.indexOf(pre+'/')===0&&k.slice(pre.length+1).indexOf('/')===-1).sort();
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'],currentPage:'prod-ops',session:U,globals:{
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/vendor-pass.js'],currentPage:'prod-ops',session:U,globals:{
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}},navigator:{onLine:true},auth:{currentUser:{getIdToken:async()=>{}}},
     collection:(db,...p)=>({path:p.join('/')}),doc:(db,...p)=>({path:p.join('/')}),query:c=>c,orderBy:()=>({}),limit:()=>({}),
     getDocs:async q=>({docs:keysUnder(q.path).map(k=>({id:k.split('/').pop(),data:()=>Object.assign({},S[k])})),metadata:{fromCache:false}}),
@@ -747,29 +561,21 @@ async function _phMarksFragment(o){
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-mod-marks.js'),'utf8'),app.ctx,{filename:'ph-mod-marks.js'});
   await app.run('phLoadStage("marks")');
   const wrap=dom.mk('div');wrap.className='ph-canvas';
-  const ul=dom.mk('ul');ul.className='phq-tiles';
+  const ul=dom.mk('ul');
   const ids=['PO-101','PO-102','PO-103','PO-104','PO-105','PO-106','PO-110','PO-111'];
   ids.forEach(id=>{
-    const li=dom.mk('li');li.className='phq-tile phq-lvl-none';
-    const top=dom.mk('div');top.className='phq-t-top';const po=dom.mk('span');po.className='phq-po';po.textContent=id;top.appendChild(po);li.appendChild(top);
+    const li=dom.mk('li');li.className='phm-att-row';
+    const top=dom.mk('div');const po=dom.mk('b');po.textContent=id;top.appendChild(po);li.appendChild(top);
     app.run('phmkApply')(li,id);
     ul.appendChild(li);
   });
   wrap.appendChild(ul);
-  const card=dom.mk('section');card.className='phk-card';
+  const card=dom.mk('section');card.className='ph-card';
   const sum=app.run('phmkSummaryNode("PO-110")');if(sum)card.appendChild(sum);
   wrap.appendChild(card);
-  const cal=dom.mk('button');cal.className='phc-chip';cal.setAttribute('type','button');
-  const ct=dom.mk('span');ct.className='phc-chip-po';ct.textContent='PO-110';cal.appendChild(ct);
-  app.run('phmkApply')(cal,'PO-110',{compact:true});wrap.appendChild(cal);
   if(!o.floor){
-    const tile=dom.mk('li');tile.className='phq-tile phq-lvl-none';
-    const tt=dom.mk('span');tt.className='phq-po';tt.textContent='PO-110';tile.appendChild(tt);
-    const ctl=app.run('phmkTileControls("PO-110",{repaint(){}},true)');if(ctl)tile.appendChild(ctl);
-    app.run('phmkTogglePanel("PO-110",{repaint(){}})');
     app.run('_phmkNotes["PO-110"]={state:"ok",rows:[{byName:"Mustafa",by:"mustafa",at:1790000000000,text:"Second comment from a manager"},{byName:"Afnan",by:"afnan",at:1789999000000,text:"First comment"}],text:""}');
-    const pn=app.run('phmkTilePanel("PO-110",{repaint(){}},true)');if(pn)tile.appendChild(pn);
-    const ul2=dom.mk('ul');ul2.className='phq-tiles';ul2.appendChild(tile);wrap.appendChild(ul2);
+    wrap.appendChild(app.run('phmkThreadNode("PO-110")'));
   }
   dom.walk(wrap,n=>{
     if(n.tagName==='INPUT'){if(n.value!==undefined&&n.value!=='')n.setAttribute('value',n.value);if(n.checked)n.setAttribute('checked','');}
@@ -781,10 +587,11 @@ async function _phMarksFragment(o){
 // PO flow Phase 3: the data-entry screen (js/po-entry.js) in its states, over the REAL module, an in-memory Firestore and tests/ph-dom.js.
 async function _poEntryFragment(o){
   const K=require('./po-entry-ui-kit'),domkit=require('./ph-dom');
-  const d=await K.boot({who:o.who,ua:o.phone?K.PHONE:undefined,width:o.phone?390:1400,entry:o.entry,live:o.live,marks:o.marks});
+  const d=await K.boot({who:o.who,ua:o.phone?K.PHONE:undefined,width:o.phone?390:1400,entry:o.entry,live:o.live,marks:o.marks,po:o.po?K.po2(o.po):o.jobs?K.po2({jobs:o.jobs}):undefined});
+  if(o.jobs&&o.live)d.a.ctx.allPasses.push(JSON.parse(JSON.stringify(d.f.store.get('gatepasses/GP-302'))));
   if(o.overdue){d.f.store.get('pos/PO-120').entryStartedAt=K.NOW-5*86400000;d.pushPo();}
   if(o.marks)await d.a.run("phLoadStage('marks')");
-  d.open();
+  d.open(o.view);if(o.live)await new Promise(x=>setTimeout(x,20));
   const type=(id,v)=>{const n=d.dom.find(id);if(n){n.value=v;n.oninput&&n.oninput();}};
   if(o.type)Object.keys(o.type).forEach(k=>type(k,o.type[k]));
   if(o.summary){const b=d.dom.all(d.host(),n=>n.tagName==='BUTTON'&&/Data complete: make PO live/.test(n.textContent))[0];if(b&&!b.disabled)b.onclick();const c=d.dom.all(d.host(),n=>n.tagName==='BUTTON'&&/^Make it live$/.test(n.textContent))[0];if(o.summary===2&&c)c.onclick();}
@@ -914,8 +721,9 @@ function _poflFragment(kind){
     return Promise.resolve(need(html,[/>Draft</,/>Cutting</,/>Entry late</,/On hold: waiting for the trims/,/After the cut/,/Cancelled/,/Waiting long/,/Waiting for cutting/],'rows'));
   }
   if(kind==='print'){
+    app.run("povPapers=()=>[{pass:{id:'GP-1'}},{job:{label:'Embroidery'},pass:{id:'GP-2',dest:'Nisa Embroidery'}}];if(typeof allPasses==='undefined')allPasses=[];");
     const out=['PO-201','PO-203','PO-205','PO-301'].map(function(id){return'<div class="prs"><div class="moreb">'+app.run('poMoreHTML(allPOs.find(p=>p.fbKey==='+JSON.stringify(id)+'))')+'</div></div>';});
-    return Promise.resolve(need(out.join('<hr>'),[/pofl-banner/,/Draft — data entry not started/,/Data entry in progress/,/Printing opens when the data is complete and the PO is live\./,/pofl-jobcopies/,/<button[^>]*id="po-print-btn"[^>]*disabled/,/Print PO - after cut/,/Print PO \(before cut\)/,/Print all selected/],'print'));
+    return Promise.resolve(need(out.join('<hr>'),[/pofl-banner/,/Draft — data entry not started/,/Data entry in progress/,/Printing opens when the data is complete and the PO is live\./,/<button[^>]*id="po-print-btn"[^>]*disabled/,/Print PO - after cut/,/Print PO \(before cut\)/,/Print all selected/],'print'));
   }
   throw new Error('unknown po flow fragment');
 }
@@ -1481,7 +1289,7 @@ async function _qcdFragment(o){
   F.pos.find(p=>p.id==='PO-368').name='<img src=x onerror=alert(1)> Sand Linen Shirt';
   const st=fx.makeStore(F);
   const U={faizan:{uid:'u-f',u:'faizan',name:'Faizan',role:'packing'},haris:{uid:'u-h',u:'haris',name:'Haris',role:'worker'},afnan:{uid:'u-a',u:'afnan',name:'Afnan',role:'owner'}}[o.user||'faizan'];
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'],currentPage:'qc-dept',session:U,globals:Object.assign({},st.api,{
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/vendor-pass.js'],currentPage:'qc-dept',session:U,globals:Object.assign({},st.api,{
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}},history:{replaceState(){}},auth:{currentUser:{getIdToken:async()=>{}}},
     USER_DEFS:[{u:'faizan',name:'Faizan'},{u:'afnan',name:'Afnan'}],showToast(){}})});
   const dom=domkit.install(app.ctx);
@@ -1557,7 +1365,7 @@ async function _qcdRcvFragment(o){
   const api=Object.assign({},st.api);
   const g0=api.getDocs;
   api.getDocs=async q=>q.path==='bundles'?{docs:rows.map(r=>({id:r.fbKey,data:()=>JSON.parse(JSON.stringify(r))})),metadata:{fromCache:false}}:g0(q);
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/ph-i18n.js'],currentPage:'qc-dept',session:U,globals:Object.assign({},api,{
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/ph-i18n.js','js/vendor-pass.js'],currentPage:'qc-dept',session:U,globals:Object.assign({},api,{
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}},history:{replaceState(){}},location:{hash:'#qc/'+poId,pathname:'/',search:''},auth:{currentUser:{getIdToken:async()=>{}}},
     USER_DEFS:[{u:'faizan',name:'Faizan'},{u:'afnan',name:'Afnan'}],showToast(){}})});
   const dom=domkit.install(app.ctx);
@@ -1645,7 +1453,7 @@ function _gpnFragment(kind){
   passes.find(p=>p.id==='GP-109').log=[{at:Date.now()-3*86400000,by:'abbas',byName:'Abbas',act:'edit',note:'fixed the spec',changes:[{f:'spec',from:'wash 3',to:'wash 4'}]}];
   passes.find(p=>p.id==='GP-109').weirdStoredField={a:1,b:'x'};
   const who=kind==='detail-uzaib'?{uid:'u2',u:'uzaib',name:'Uzaib',role:'worker'}:{uid:'u0',u:'abbas',name:'Abbas',role:'worker'};
-  const app=loadApp({files:['js/gp-core.js','js/gatepass.js','js/gp-parties.js','js/gp-edit.js','js/gp-load.js','js/gp-nav.js'],currentPage:'gatepass',session:who,globals:{db:{},allPasses:passes,allReturns:returns,allGPEditRequests:[],allFabricIn:[],allFabricInventory:[],allFabricMovements:[],gpActiveTab:'out',gpPage:1,gpRowIdx:0,_posLoadFailed:[]}});
+  const app=loadApp({files:['js/gp-core.js','js/gatepass.js','js/gp-parties.js','js/gp-edit.js','js/gp-load.js','js/gp-nav.js','js/vendor-pass.js'],currentPage:'gatepass',session:kind==='vendor-next'?{uid:'u9',u:'mustafa',name:'Mustafa',role:'manager'}:who,globals:{db:{},allPOs:[],allPasses:passes,allReturns:returns,allGPEditRequests:[],allFabricIn:[],allFabricInventory:[],allFabricMovements:[],gpActiveTab:'out',gpPage:1,gpRowIdx:0,_posLoadFailed:[]}});
   const flat=h=>h.replace(/<div class="gpn-drawer"/,'<div class="gpn-drawer" style="position:static;width:auto;max-height:none;box-shadow:none;border:1px solid var(--border);border-radius:12px"');
   let html='';
   if(kind==='page'){
@@ -1664,6 +1472,13 @@ function _gpnFragment(kind){
     const one=id=>{const p=passes.find(x=>x.id===id);return '<div class="gpn-drawer" style="position:static"><div class="gpn-d-head"><div class="gpn-d-headtxt"><div class="gpn-d-title">'+p.id+'</div><div class="gpn-d-sub">'+(p.article||'').replace(/</g,'&lt;')+'</div></div><button type="button" class="gpn-iconbtn" aria-label="Close details" title="Close details">'+app.run('gpnIcon("close",20)')+'</button></div><div class="gpn-d-body">'+app.run('gpnDetailBodyHtml(allPasses.find(p=>p.id==='+JSON.stringify(id)+'))')+'</div><div class="gpn-d-foot">'+app.run('gpnDetailFootHtml(allPasses.find(p=>p.id==='+JSON.stringify(id)+'))')+'</div></div>';};
     html=flat(['GP-109','GP-104','GP-108','GP-105','GP-106','GP-107'].map(one).join('<div style="height:14px"></div>')).replace(/<div class="gpn-drawer" style="position:static"/g,'<div class="gpn-drawer" style="position:static;width:auto;max-height:none;box-shadow:none;border:1px solid var(--border);border-radius:12px"');
     ['Other recorded fields','weirdStoredField','Returns','History','Print PDF','Removed (void)','R-77, R-78','Sewing machine','first lot'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the gate pass nav fragment ("'+kind+'") lacks "'+x+'"');});
+  }else if(kind==='vendor-next'){
+    const sizes=['XS','S','M','L','XL','2XL'].map(s=>({size:s,bundles:[20],bundleCount:1,units:20}));
+    app.run('allPasses.push('+JSON.stringify(P('GP-120','Nisa Embroidery',9,{poId:'PO-130',purpose:'Embroidery',expectReturn:false,returnedQty:120,items:sizes}))+');allPOs=[{id:"PO-130",flow:2,jobs:[{kind:"embroidery",vendor:"Nisa Embroidery"},{kind:"sublimation",vendor:'+JSON.stringify(LONG)+'}]}]');
+    const p='vgpNextHtml(allPasses.find(p=>p.id==="GP-120"))',offer=app.run(p);
+    app.run("_vgpF={passId:'GP-120',job:null,q:{S:'25'},err:'Not saved: no connection.',busy:false}");
+    html=[offer,app.run(p)].map(h=>'<div class="gpn-drawer" style="position:static;width:auto;max-height:none">'+h+'</div>').join('<div style="height:14px"></div>');
+    ['Make gate pass for','120 pieces came back','only 20 can go','vgp-q5'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the gate pass nav fragment ("vendor-next") lacks "'+x+'"');});
   }else if(kind==='form'){
     app.run("window.switchGPTab('outward')");
     const f=app.run('renderOutward()');
@@ -1696,14 +1511,14 @@ const FRAGMENTS={
   'qc department — the Receive sheet (desktop inline, phone bottom sheet)':()=>_qcdRcvFragment({user:'faizan',sheet:'330',need:['Receive pieces','Save receipt','Pieces received']}),
   'qc data check — panel: tiles, suspected losses with a long hostile name, could-not-check list':()=>_qcdcFragment({}),
   'qc data check — a failed read is named and says nothing was compared':()=>_qcdcFragment({fail:true}),
-  'qc department — close dialog A: ready within tolerance':()=>_qcdRcvFragment({user:'faizan',dlg:true,need:['Close PO-366 as Ready','Tolerance (rounded to nearest, half up)','Close as Ready']}),
+  'qc department — close dialog A: ready within tolerance':()=>_qcdRcvFragment({user:'faizan',dlg:true,need:['Close PO-366 as Ready','Allowed difference','Close as Ready']}),
   'qc department — close dialog B: short, owner or Mustafa with a reason':()=>_qcdRcvFragment({user:'mustafa',po:'PO-367',dlg:true,msg:'Enter a reason of at least 5 characters.',need:['Reason (required)','Close short','Only owners (Afnan, Ammar) and Mustafa can close short']}),
-  'qc department — close dialog B as Faizan: disabled, ask an owner or Mustafa':()=>_qcdRcvFragment({user:'faizan',po:'PO-367',dlg:true,need:['Close short: ask an owner or Mustafa']}),
+  'qc department — close dialog B as Faizan: he asks the managers':()=>_qcdRcvFragment({user:'faizan',po:'PO-367',dlg:true,need:['Ask Afnan, Ammar and Mustafa to close it short']}),
   'qc department — over-received PO (124 of 120): Over by chips on the total, the size and the bundle row, owner closes':()=>_qcdRcvFragment({user:'mustafa',po:'PO-367',over:true,need:['Over by 4 pcs, beyond the tolerance (limit 2)','Over by 10 pcs','Close PO over','Size S: over by 30 pcs']}),
   'qc department — Receive sheet warning: Over by on the bundle, the size and the PO total':()=>_qcdRcvFragment({user:'faizan',po:'PO-367',over:true,sheet:'401',pcs:'5',need:['Over by 15 pcs on bundle #401','on the PO total','This is a warning: the receipt can still be saved.']}),
   'qc department — close dialog: over beyond the tolerance, owner or Mustafa with a reason':()=>_qcdRcvFragment({user:'mustafa',po:'PO-367',over:true,dlg:true,need:['Close PO-367 over','Over by','Only owners (Afnan, Ammar) and Mustafa can close a PO that is over beyond the tolerance.','Close over']}),
-  'qc department — close dialog: over as Faizan is disabled, ask an owner or Mustafa':()=>_qcdRcvFragment({user:'faizan',po:'PO-367',over:true,dlg:true,need:['Close over: ask an owner or Mustafa']}),
-  'qc department — close dialog C: under 40 units, exact match needed':()=>_qcdRcvFragment({user:'faizan',po:'PO-372',under40:true,dlg:true,need:['under 40 units: exact match','Close as Ready (not allowed)']}),
+  'qc department — close dialog: over as Faizan, he asks the managers':()=>_qcdRcvFragment({user:'faizan',po:'PO-367',over:true,dlg:true,need:['Ask Afnan, Ammar and Mustafa to close it over']}),
+  'qc department — close dialog C: under 40 units, exact match needed':()=>_qcdRcvFragment({user:'faizan',po:'PO-372',under40:true,dlg:true,need:['under 40 units: exact match','Ask Afnan, Ammar and Mustafa to close it short']}),
   'gate pass parties — the directory (derived, saved, inactive, customer, overdue, a hostile and a very long name)':()=>_gppFragment('list'),
   'gate pass parties — a failed read is named (and the derived list stays)':()=>_gppFragment('error'),
   'gate pass parties — a party with no saved record (set up offered)':()=>_gppFragment('party-derived'),
@@ -1717,6 +1532,7 @@ const FRAGMENTS={
   'gate pass nav — find results (party, not tracked, nothing found)':()=>_gpnFragment('find'),
   'gate pass nav — the pass detail (garments with returns and log, fabric, item, void, long party, hostile) as Abbas':()=>_gpnFragment('detail'),
   'gate pass nav — the pass detail as Uzaib (request buttons only)':()=>_gpnFragment('detail-uzaib'),
+  'gate pass nav — the next vendor\'s pass: the offer and the open form (six sizes, a very long vendor, an error)':()=>_gpnFragment('vendor-next'),
   'gate pass nav — the New pass form (done panel, party hints, unit, transport open, sticky submit)':()=>_gpnFragment('form'),
   'gate pass nav — All passes with removable filter chips':()=>_gpnFragment('registry'),
   // Courier Performance > Settings (js/fulfillment.js): both lists with an active, an archived, a brand-new and a long-named row, and the
@@ -2728,7 +2544,9 @@ const FRAGMENTS={
     app.run("currentPage='acct-ledger';_acctView='cash';_acctPeriod={preset:'all'}");
     const ledger=app.run("_acctPageHead('acct-ledger')+_acctLedgerPage()");
     app.run("_acctVendorId='thread';_acctVendorTab='aging';currentPage='acct-vendor'");
-    const vendor=app.run("_acctVendorPage()");
+    const vp=(id,x)=>Object.assign({id,gpType:'garments',gpReason:'process',purpose:'Embroidery',dest:app.run("_acctVendor('thread').name"),poId:'PO-120',date:'2026-12-18',ts:1,expectReturn:true,totalUnits:480,items:['XS','S','M','L','XL','2XL'].map(s=>({size:s,bundles:[80],bundleCount:1,units:80}))},x||{});
+    app.ctx.allPasses.push(vp('GP-302'),vp('GP-290',{voided:{at:1}}));app.run('_gpp.parties=[]');
+    const vendor=app.run("_acctVendorPage()");if(!/Gate passes \(2\)/.test(vendor))throw new Error('the vendor page lacks its gate passes');
     // the Runners and Categories cards on the Vendors tab, and a page of each
     const cards=app.run("_acctRunnersCard()+_acctCategoriesCard()");
     const pages=app.run("(()=>{_acctCategoryId=_acctCategoryStats()[0].name;_acctRunnerId=_acctRunners()[0];return _acctCategoryPage()+_acctRunnerPage();})()");
@@ -2920,6 +2738,27 @@ const FRAGMENTS={
     const modal=(c,w)=>'<div class="acct-modal" style="position:static;max-width:'+(w||640)+'px;margin-top:14px;max-height:none"><div class="acct-modal-head"><span>'+c.t+'</span><button class="acct-x">×</button></div><div class="acct-modal-body">'+c.b+'</div><div class="acct-modal-foot">'+c.f+'</div></div>';
     return Promise.resolve(modal({t:pc.t,b:pc.b.replace('<div id="acct-lines"></div>','<div id="acct-lines">'+lines+'</div>'),f:pc.f},720)+modal(pay)+modal(det,620)+modal(locked,620));
   },
+  'store accounts — outside work vendors as Raees, and the mark in the profile':()=>{
+    const {app,seed}=_acctFixture();
+    seed(app);
+    const vp=n=>({id:'GP-'+n,gpType:'garments',gpReason:'process',purpose:'Printing',dest:'Asghar Printing',poId:'PO-120',date:'2026-12-18',ts:n,expectReturn:true,totalUnits:480,items:['XS','S','M','L','XL','2XL'].map(s=>({size:s,bundles:[80],bundleCount:1,units:80}))});
+    app.ctx.allPasses.push(vp(302),vp(290));
+    app.run("session.u='raees';session.role='store';_gpp.parties=[];acctVendors.push({_id:'asg',name:'Asghar Printing',kind:'service',terms:{mode:'credit',creditDays:15},contact:{person:'Asghar Ali',phone:'0300-1234567',address:'Korangi Industrial Area, Karachi'},supplies:[],active:true});_acctHideOutside();currentPage='acct-vendors'");
+    const list=app.run("_acctOutNote()+_acctVendorsPage()");
+    const page=app.run("_acctVendorId='asg';currentPage='acct-vendor';_acctVendorPage()");if(!/Gate passes \(2\)/.test(page)||/Balance owed/.test(page))throw new Error('the outside vendor page is not name, contact and gate passes');
+    app.run("session.u='afnan';session.role='owner';_acctModal=function(t,b,f){window.__cap={t,b,f};};window.acctVendorWizard('thread');_acctWizard.step=1;_acctWizardRender()");
+    const c=JSON.parse(app.run("JSON.stringify(window.__cap)"));if(!/wz-outside/.test(c.b))throw new Error('the profile lacks the outside work question');
+    return Promise.resolve({widths:[1900,1280],html:list+page+'<div class="acct-modal" style="position:static;max-width:600px"><div class="acct-modal-head"><span>'+c.t+'</span></div><div class="acct-modal-body">'+c.b+'</div><div class="acct-modal-foot">'+c.f+'</div></div>'});
+  },
+  'store accounts — Mustafa on an outside work vendor: his page, the note without the mark, both forms':()=>{
+    const {app,seed}=_acctFixture();
+    seed(app);
+    app.run("session.u='mustafa';session.role='manager';_gpp.parties=[];for(const [id,name,o] of [['asg','Asghar Printing',true],['aqib','Aqib Sublimation and Heat Transfer Works']])acctVendors.push({_id:id,name,kind:'service',terms:{mode:'credit',creditDays:15},contact:{person:'Asghar Ali',phone:'0300-1234567'},supplies:[],active:true,outside:o});_acctModal=function(t,b,f){window.__cap={t,b,f};}");
+    const page=id=>app.run(`_acctVendorId='${id}';currentPage='acct-vendor';_acctPageHead('acct-vendor')+_acctVendorPage()`).split('<div class="card" style="padding:0')[0];   // the statement table is in the fragments above
+    const form=t=>{app.run(`window.acctForm('${t}',{vendorId:'asg'})`);const c=JSON.parse(app.run('JSON.stringify(window.__cap)'));return '<div class="acct-modal" style="position:static;max-width:720px;margin-top:14px;max-height:none"><div class="acct-modal-head"><span>'+c.t+'</span></div><div class="acct-modal-body">'+c.b+'</div><div class="acct-modal-foot">'+c.f+'</div></div>';};
+    const html=page('asg')+page('aqib')+form('purchase')+form('payment');if(!/Record purchase/.test(html)||!/once Afnan or Ammar/.test(html)||!/Only outside work vendors/.test(html))throw new Error('a part is missing');
+    return Promise.resolve(html);
+  },
   'store accounts — admin tools, edit and reset':()=>{
     const {app,seed}=_acctFixture();
     seed(app);
@@ -2941,7 +2780,7 @@ const FRAGMENTS={
     const app=loadApp({files:['js/store-stock-core.js','js/store.js'],globals:{
       allItems:[],_invFilterCat:'all',_invSearchQ:'',_invSort:'category',
       _catLabel:k=>k.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase()),
-      getStatus:()=>'ok',getBal:()=>0
+      getBal:()=>0
     }});
     // Only the chip row is under test; renderInventory pulls in far more.
     const html=app.run(`(()=>{
@@ -4357,44 +4196,36 @@ const FRAGMENTS={
   // items, the failure banner (a permission refusal and a long error text) and the Overview lines. Every control must be reachable, the chips
   // and rail ink must read on their grounds, nothing may sit over the content's first row. The probe walks #main-content only, so the chrome
   // is placed inside it and laid out as the fixed elements it is; the last variant moves it to <body> as the app does.
-  'production ops — shell: rail, top bar, banner and Overview':()=>_phFragment({fail:true}),
-  'production ops — shell in Urdu-first (Kashif: Overview, two-line bar and dock, language box, review notice)':()=>_phFragment({floor:true,tab:'overview',ur:true}),
+  'production ops — shell: rail, top bar, and banner':()=>_phFragment({fail:true}),
+  'production ops — shell in Urdu-first (Kashif: two-line bar and dock, language box, review notice)':()=>_phFragment({floor:true,tab:'cutting',ur:true}),
   'production ops — shell in Urdu-first with failed reads (an owner who switched the language on)':()=>_phFragment({fail:true,ur:true}),
-  'production ops — shell in Urdu-first, content clear of the taller bar and dock':()=>_phFragment({floor:true,inBody:true,tab:'overview',ur:true}),
+  'production ops — shell in Urdu-first, content clear of the taller bar and dock':()=>_phFragment({floor:true,inBody:true,tab:'cutting',ur:true}),
   // WP10: on a 390px phone the top-bar title must not be crushed (it was 24px wide with the role chip beside it); the chip leaves the bar under 481px.
   'production ops — phone top bar keeps a readable title (Kashif, Urdu-first, 390px)':()=>_phFragment({floor:true,inBody:true,tab:'cutting',ur:true,widths:[390],heights:[844],titleMin:true}),
-  'production ops — phone top bar keeps a readable title (Kashif, English, 390px)':()=>_phFragment({floor:true,inBody:true,tab:'overview',widths:[390],heights:[844],titleMin:true}),
+  'production ops — phone top bar keeps a readable title (Kashif, English, 390px)':()=>_phFragment({floor:true,inBody:true,tab:'cutting',widths:[390],heights:[844],titleMin:true}),
   'production ops — shell collapsed':()=>_phFragment({fail:true,min:true}),
   'production ops — shell for the cutting floor (view only)':()=>_phFragment({floor:true,tab:'cutting'}),
   'production ops — shell content clear of the bar and rail':()=>_phFragment({fail:true,inBody:true,tab:'masters'}),
-  // Production Ops ▸ PO Queue (12 Oct 2026): see _phqFragment.
+  'production ops — cutting: the two lists and a line under the box (Kashif)':()=>_phkFragment({}),
+  'production ops — cutting: a manager, who does not type the cut':()=>_phkFragment({who:'mustafa'}),
+  'production ops — cutting on a phone':()=>_phkFragment({phone:true,widths:[420]}),
   'production ops — marks and comments (manager: badges, summary, panel open)':()=>_phMarksFragment({}),
-  'po entry — in progress on a PC: rolls, sizes, a mismatch, outside the gate':()=>_poEntryFragment({entry:{master:'Alam',sizes:{S:'20',M:'20'},rolls:[{rollCode:'A1',invKey:'jersey__220gsm__black',weight:20,useWeight:20,unit:'kg'},{rollCode:'A2',invKey:'jersey__220gsm__black',weight:30,useWeight:25.5,unit:'kg'}]},type:{'poe-split-S':'10-9'},widths:[1900,1280],need:[/poe-cutq/,/poe-guide/,/poe-pill-bad/,/poe-gate-bad/]}),
-  'po entry — complete but outside the gate: the ask-a-manager button':()=>_poEntryFragment({entry:{master:'Alam',sizes:{S:'20',M:'20'},split:{S:[20],M:[20]},rolls:[{rollCode:'A1',invKey:'jersey__220gsm__black',weight:20,useWeight:20,unit:'kg'}]},widths:[1900,1280],need:[/poe-gate-bad/,/Ask a manager to approve this cut/,/poe-done/]}),
-  'po entry — ready: summary open, and the second confirm':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,summary:2,widths:[1900,1280],need:[/Summary: check before going live/,/cannot be undone/,/poe-done/,/poe-gate-ok/]}),
+  'po entry — in progress on a PC: rolls, sizes, a mismatch, a part cut':()=>_poEntryFragment({entry:{master:'Alam',sizes:{S:'20',M:'20'},rolls:[{rollCode:'A1',invKey:'jersey__220gsm__black',weight:20,useWeight:20,unit:'kg'},{rollCode:'A2',invKey:'jersey__220gsm__black',weight:30,useWeight:25.5,unit:'kg'}]},type:{'poe-split-S':'11 8 4','poe-split-M':'13 '},widths:[1900,1280],need:[/poe-cutq/,/poe-guide/,/3 more than were cut/,/13 of 20 in bundles, 7 left/,/poe-gate-part/]}),
+  'po entry — a part cut: how many to go, and finishing short':()=>_poEntryFragment({entry:{master:'Alam',sizes:{S:'20',M:'20'},split:{S:[20],M:[20]},rolls:[{rollCode:'A1',invKey:'jersey__220gsm__black',weight:20,useWeight:20,unit:'kg'}]},widths:[1900,1280],need:[/60 to go/,/Ask for approval to finish short/,/poe-done/]}),
+  'po entry — too many pieces: outside the gate, the ask-a-manager button':()=>_poEntryFragment({entry:{master:'Alam',sizes:{S:'80',M:'80'},split:{S:[80],M:[80]},rolls:[{rollCode:'A1',invKey:'jersey__220gsm__black',weight:20,useWeight:20,unit:'kg'}]},widths:[1900,1280],need:[/poe-gate-bad/,/Ask a manager to approve this cut/]}),
+  'po entry — ready: summary open, and the second confirm':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,summary:2,widths:[1900,1280],need:[/Summary: check before going live/,/cannot be undone/]}),
   'po entry — overdue and on hold (a manager\'s hold, read in words)':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,overdue:true,marks:{marks:{hold:{reason:'Waiting for the rib to arrive'}}},widths:[1900,1280],need:[/poe-chip-over/,/poe-chip-hold/,/A manager has put this PO on hold/]}),
-  'po entry — live: read-only for everyone':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,live:true,need:[/poe-chip-live/,/This PO is live/,/25-25/]}),
-  'po entry — a phone: read-only, not hidden':()=>_poEntryFragment({phone:true,entry:require('./po-entry-ui-kit').GOOD,widths:[420],need:[/On a phone this PO is read-only/,/poe-guide/,/GROOVY/]}),
+  'po entry — a draft of the old form: its sheet and its buttons':()=>_poEntryFragment({view:'sheet',need:[/pov-paper/,/Print sheet/,/Start entering the cut/]}),
+  'po entry — a cancelled PO of the old form: its facts':()=>_poEntryFragment({view:'sheet',po:{poStatus:'cancelled'},need:[/pov-plain/]}),
+  'po entry — live: read-only for everyone':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,live:true,need:[/poe-chip-live/,/Final PO/,/25-25/]}),
+  'po entry — outside work, before live: which gate pass will be made (a very long vendor name)':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,jobs:[{kind:'printing',vendor:'A Very Long Outside Vendor Name (Private) Limited, Industrial Estate'},{kind:'sublimation',vendor:'Aqib Sublimation'}],need:[/will be made/,/next, after these come back/]}),
+  'po entry — outside work, live: the pass with its print button':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,live:true,jobs:[{kind:'printing',vendor:'A Very Long Outside Vendor Name (Private) Limited, Industrial Estate'},{kind:'sublimation',vendor:'Aqib Sublimation'}],need:[/GP-302 · 100 pcs/,/After these come back/,/Final PO/]}),
+  'po entry — a phone: read-only, not hidden':()=>_poEntryFragment({phone:true,entry:require('./po-entry-ui-kit').GOOD,widths:[420],need:[/On a phone this PO is read-only/,/poe-guide/,/Black Hoodie/]}),
   'production ops — marks and comments (the cutting floor, read-only)':()=>_phMarksFragment({floor:true}),
   'production ops — hosted PO Registry (the cutting floor)':()=>_phclFragment({tab:'registry'}),
   'production ops — hosted Fabric Inventory (the cutting floor)':()=>_phclFragment({tab:'fabric'}),
-  'production ops — po queue':()=>_phqFragment({}),
-  'production ops — po queue for the cutting floor (read-only board)':()=>_phqFragment({floor:true}),
-  'production ops — po queue plan dialog':()=>_phqFragment({dialog:true}),
-  'production ops — po queue a locked (overridden) plan for a manager who is not an owner':()=>_phqFragment({locked:true}),
-  'production ops — po queue failed reads':()=>_phqFragment({failPlans:true}).then(a=>_phqFragment({failPos:true}).then(b=>({html:a.html+b.html}))),
   // Production Ops PO Drafts (12 Oct 2026): the list and an editable, incomplete form on a PC (long hostile-ish article name, the live completeness panel,
   // the print-ready summary, the disabled Issue control, search results), then the same module off a PC (the soft banner, a read-only form) and a ready draft.
-  'production ops — calendar':()=>_phCalFragment({}),
-  'production ops — calendar week':()=>_phCalFragment({week:true}),
-  'production ops — calendar a day with six chips':()=>_phCalFragment({six:true}),
-  'production ops — calendar phone week list':()=>_phCalFragment({phone:true,six:true,widths:[420]}),
-  'production ops — calendar Move menu':()=>_phCalFragment({dialog:true,widths:[1280,420]}),
-  'production ops — calendar jobs unreadable':()=>_phCalFragment({fail:true}),
-  "production ops — todays cutting (manager: scan, mismatch, preview, overdue)":()=>_phkFragment({}),
-  "production ops — todays cutting (count only)":()=>_phkFragment({tally:true}),
-  "production ops — todays cutting (the cutting floor, view only)":()=>_phkFragment({floor:true}),
-  "production ops — todays cutting (refused reads)":()=>_phkFragment({fail:true}),
   "production ops — po detail instruction card":()=>_phDetailCardFragment({}),
   "production ops — po detail instruction card (none saved)":()=>_phDetailCardFragment({none:true}),
   "production ops — po detail instruction card (malformed)":()=>_phDetailCardFragment({bad:true}),
@@ -4402,19 +4233,9 @@ const FRAGMENTS={
   "production ops — po detail QC reconciliation card (failed read)":()=>_phPoQcCardFragment({fail:true}),
   'production ops — monitor':()=>_phmFragment({tab:'monitor'}),
   'production ops — monitor: unavailable and no-data states':()=>_phmFragment({tab:'monitor',jobsFail:true,range:'today'}),
-  'production ops — overview: the "older POs are not monitored" line':()=>_phmFragment({tab:'overview',legacy:true,needLegacyLine:true}),
-  'production ops — overview: restock card':()=>_phmFragment({tab:'overview',restock:JSON.stringify({day:'2026-10-13',n:9,critical:3,rows:[{code:'GST073',label:'Effortless Tee With A Very Long Article Name That Has To Wrap — Deep Blue Colourway',lo:528,hi:888,band:'critical'},{code:'GD007',label:'Denim',lo:24,hi:60,band:'act'},{code:'GHZ012',label:'Hoodie',lo:12,hi:36,band:'act'}]})}),
-  'production ops — data entry list: Kashif\'s Overview':()=>_phEntryFragment({view:'overview'}),
-  'production ops — data entry list: Kashif\'s Overview on a phone (buttons disabled, note shown)':()=>_phEntryFragment({view:'overview',phone:true}),
-  'production ops — data entry list: Today\'s Cutting':()=>_phEntryFragment({view:'cutting'}),
-  'production ops — data entry list: manager Overview (compact line)':()=>_phEntryFragment({view:'overview',manager:true}),
-  'production ops — data entry list: PO Queue lane':()=>_phEntryFragment({view:'queue',manager:true}),
-  'production ops — overview: restock card, unreadable':()=>_phmFragment({tab:'overview',restock:'{broken'}),
   'production ops — monitor: the list drawer':()=>_phmFragment({tab:'monitor',drawer:'stuck'}),
   'production ops — monitor: data health with the drill lists open':()=>_phmFragment({tab:'monitor',health:true}),
   'production ops — monitor: data health, the QC checks with closed-short and drift lists open':()=>_phmFragment({tab:'monitor',health:true,qc:true}),
-  'production ops — overview':()=>_phmFragment({tab:'overview'}),
-  'production ops — overview for the cutting floor (view only)':()=>_phmFragment({tab:'overview',floor:true}),
   'production ops — reports':()=>_phrFragment({open:true,long:true}),
   'production ops — reports, no data and unavailable':()=>_phrFragment({nocut:true,fail:true}),
   'production ops — reports, pos unavailable':()=>_phrFragment({posfail:true}),
@@ -4441,7 +4262,7 @@ const FRAGMENTS={
       'cutting_masters/CM-001':{id:'CM-001',name:'Hassan',nameKey:'hassan',active:true,aliases:[]}};
     const arts=[{code:'GST073',name:'Effortless Tee With A Rather Long Descriptive Name That Must Wrap Inside Its Row',brand:'groovy',active:true},{code:'GD007',name:'Straight Denim',brand:'groovy',active:true},{code:'GHW001',name:'Classic Cap',brand:'groovy'},{code:'GP123',name:'Graphic Tee',brand:'groovy',active:true}];
     const g={plibArticles:()=>({state:'ok',list:arts,old:true}),plibArticlesLoad:async()=>{}};
-    const edit=await _phAdminPanel({tab:'standards',store,globals:g,user:'mustafa',setup:"_phaS.edit='GD007';_phaS.form=_phaStdBlank('GD007','Straight Denim',phStandardFor('GD007'));_phaS.form.reason='re-weighed on the table';_phaFlash={tab:'standards',kind:'bad',text:'The standard of GD007 was changed by someone else (revision 7, yours was 5). Reload it.',stale:true}"});
+    const edit=await _phAdminPanel({tab:'standards',store,globals:g,user:'mustafa',setup:"_phaS.edit='GD007';_phaS.form=_phaStdBlank('GD007','Straight Denim',phGet('standards').rows.find(function(x){return x.code==='GD007';}));_phaS.form.reason='re-weighed on the table';_phaFlash={tab:'standards',kind:'bad',text:'The standard of GD007 was changed by someone else (revision 7, yours was 5). Reload it.',stale:true}"});
     const fresh=await _phAdminPanel({tab:'standards',store,globals:g,setup:"_phaS.edit='GP123';_phaS.form=_phaStdBlank('GP123','Graphic Tee',null);_phaS.form.model='alpha';_phaS.form.sizes={XS:'0.28',S:'0.30',XL:'0.36'};_phaFlash={tab:'standards',kind:'ok',text:'Saved the standard of GD007 (revision 6).'}"});
     const noreg=await _phAdminPanel({tab:'standards',store,globals:{plibArticles:()=>({state:'failed',list:null}),plibArticlesLoad:async()=>{}},setup:"_phaS.q=''"});
     const nostd=await _phAdminPanel({tab:'standards',store:{},fail:['ph_standards'],globals:g});

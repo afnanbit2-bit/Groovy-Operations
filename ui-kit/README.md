@@ -1,6 +1,6 @@
 # ui-kit: the GRVY kit (React + shadcn base-nova + Tailwind v4 on the Studio tokens)
 
-Screens so far: **Profile**, **Activity** (the owner's Activity Log), **Users**, **Monitor**, **Order Lookup** the **Store Room** reads (Dashboard, Inventory, Log; `src/screens/StoreRoom.tsx`, logic `src/logic/store.js`, test `tests/kit-store.test.js`), all behind the per-user flag in `js/kit-mount.js` (`KIT_PILOT_USERS`, empty = nobody). Everything else is the old app. Also **Hub** (phase 0, a chat with made-up messages, flag `HUB_PILOT_USERS` in `js/hub.js` on top of `KIT_PILOT_USERS`).
+Screens so far: **Profile**, **Activity** (the owner's Activity Log), **Users**, **Monitor**, **Order Lookup** and the **Store Room** reads (Dashboard, Inventory, Log; `src/screens/StoreRoom.tsx`, logic `src/logic/store.js`, test `tests/kit-store.test.js`), all behind the per-user flag in `js/kit-mount.js` (`KIT_PILOT_USERS`, empty = nobody). Everything else is the old app.
 Plan: master plan I1 to I4, N3, N4 step 0 (project library, not in this repo).
 
 ```bash
@@ -13,7 +13,7 @@ npm run typecheck && npm run lint
 - **One classic script** exposes the global `GRVYKit` (`mount(host, screen, props, onError)`, `unmount(host)`, `screens`, `version`).
   Only `js/kit-mount.js` (in the main app) calls it, and only for users in `KIT_PILOT_USERS` (every screen) or in `KIT_PILOT_SCREENS` (one screen, or one view as
   `'Courier:analytics'`; only a call site that passes its key to `kitEnabled(key)` reads it, today Courier Performance in js/fulfillment.js and Production Ops). Both empty = nobody.
-  LIVE since the 28 Dec 2026 release (Ammar's yes): `KIT_PILOT_SCREENS = {'Courier:analytics': ['afnan','ammar','mustafa','claude']}` (claude = the look-only test login); every other kit screen stays off. Off switch: Firestore `settings/kit_pilot` with `off: true`, or `localStorage grvy_kit_off = '1'` on one device, or empty that list and deploy. Production Ops Overview was the first choice; Afnan took it out of Production Ops (28 Dec 2026).
+  LIVE since the 28 Dec 2026 release (Ammar's yes): `KIT_PILOT_SCREENS = {'Courier:analytics': ['afnan','ammar','mustafa']}`; the look-only test login (qaCanLook, on main since 261) sees every kit screen for itself; everyone else sees only Courier Analytics if listed. Off switch: Firestore `settings/kit_pilot` with `off: true`, or `localStorage grvy_kit_off = '1'` on one device, or empty that list and deploy. Production Ops Overview was the first choice; Afnan took it out of Production Ops (28 Dec 2026).
   **QA look-only login** (`claude@groovy.op`, 28 Dec 2026): `kitEnabled()` and `kitListed()` also say yes when `qaCanLook()` (js/shared.js, branch `claude/qa-look-everywhere`) is true, guarded by `typeof qaCanLook === 'function'`, so it does nothing until that function is on `main`. It sees every kit screen, for itself only; `grvy_kit_off`, `settings/kit_pilot` `off:true` and the fallback still win; kit buttons call today's functions, so saves are refused as today. Tests: `tests/kit-mount.test.js` section 1b.
 - **Off-switch without a deploy.** An owner creates the document `settings/kit_pilot` with `off: true` (Firebase Console; the `settings` collection is already
   readable by every signed-in user and writable by owners only, so there is no new rule and no new write path): every kit screen then draws the old screen on its

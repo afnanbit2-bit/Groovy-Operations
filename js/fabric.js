@@ -2785,10 +2785,11 @@ window.fabIssueUseFull=function(code){
 //   {po, articleName, articleCode, dest, date, groups:[{key,stock,rolls,weight,..}], primary (groups[0].stock),
 //    rollCodes, fabUnit, fabQty, partialUse, partialRolls, fabrics, ribStock, ribCodes, ribData, sizeBreakdown,
 //    cutQty, totalBundles, avgConsumption, consumptionUnit, cutMaster,
-//    txReads, txWrites}   // optional passthrough to _fabInvUpsert: extra LIVE reads / writes in the same commit
+//    txReads, txWrites,   // optional passthrough to _fabInvUpsert: extra LIVE reads / writes in the same commit
+//    mintCount}           // optional: gate pass numbers to take (default 1); txWrites then writes the documents of mint.more itself
 // Returns {gpId, payload, article}. Errors propagate unchanged (the engine's fabric/rolls-unavailable etc.).
 async function fabIssueCommit(input){
-  const{po,articleName,articleCode,dest,date,groups,primary,rollCodes,fabUnit,fabQty,partialUse,partialRolls,fabrics,ribStock,ribCodes,ribData,sizeBreakdown,cutQty,totalBundles,avgConsumption,consumptionUnit,cutMaster,txReads,txWrites,requireReservedFor}=input;
+  const{po,articleName,articleCode,dest,date,groups,primary,rollCodes,fabUnit,fabQty,partialUse,partialRolls,fabrics,ribStock,ribCodes,ribData,sizeBreakdown,cutQty,totalBundles,avgConsumption,consumptionUnit,cutMaster,txReads,txWrites,requireReservedFor,mintCount}=input;
   const article=fabrics.length>1?fabrics.map(f=>`${f.fabType} ${f.gsm||0}gsm ${f.color}`).join(' + '):`${primary.fabType} ${primary.gsm||0}gsm ${primary.color}`;
   // The gate pass IS the fabric-issue registry record. Top-level fabric* keep
   // the PRIMARY (first) fabric for back-compat; fabricQty/fabricUsed are the
@@ -2818,7 +2819,7 @@ async function fabIssueCommit(input){
   // used to come from getNextId('gatepasses') first, which burned a number on
   // every refused issue.
   const floor=await _gpFloorNow();
-  const done=await _fabInvUpsert({...mainBucket,moreBuckets,sourceCol:'gatepasses',mintDoc:{field:'gatepasses',collection:'gatepasses',floor,idFor:_gpIdFor,build:buildPass},txReads,txWrites});
+  const done=await _fabInvUpsert({...mainBucket,moreBuckets,sourceCol:'gatepasses',mintDoc:{field:'gatepasses',collection:'gatepasses',floor,count:mintCount,idFor:_gpIdFor,build:buildPass},txReads,txWrites});
   const gpId=done.minted.id,payload=done.minted.record;
   return{gpId,payload,article};
 }
@@ -2881,11 +2882,13 @@ window.submitFabricIssue=async function(){
     // which PO, which fabric, which article and the planned cut per size. It
     // does nothing for a PO with no embellishment, and a failure here must
     // never undo an issue that already landed. See js/embellishments.js.
+    let embFail='';
     if(typeof embOnFabricIssued==='function'){
       const _poDoc=(typeof allPOs!=='undefined'&&allPOs||[]).find(p=>p.id===po);
-      if(_poDoc)await embOnFabricIssued(_poDoc,payload).catch(e=>console.warn('embOnFabricIssued failed:',e));
+      const _emb=_poDoc?await embOnFabricIssued(_poDoc,payload).catch(e=>({ok:false,error:String(e&&e.message||e)})):null;
+      if(_emb&&_emb.ok===false)embFail=' · '+_emb.error;
     }
-    showToast(`${gpId} issued ✓ · ${rollCodes.length} rolls${ribCodes.length?` + ${ribCodes.length} rib`:''}`);
+    showToast(`${gpId} issued ✓ · ${rollCodes.length} rolls${ribCodes.length?` + ${ribCodes.length} rib`:''}${embFail}`,!!embFail);
     _fabIssueRolls=[];_fabIssueKey=null;_fabIssueSizes=[{size:'',bundles:''}];_fabRibRolls=[];_fabRibKey=null;
     _fabBusyEnd();   // drop the overlay before the (slower) refresh so the UI never stays blocked
     if(typeof loadData==='function')await loadData();

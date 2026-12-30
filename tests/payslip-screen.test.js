@@ -86,7 +86,7 @@ function mkApp(o){
     hrmS4DataLoaded:true,_loanFilter:'all',_advTab:'all',_icon:()=>'',auth:{currentUser:null},
     confirm:()=>{throw new Error('the screen must not use a native dialog');},prompt:()=>{throw new Error('the screen must not use a native dialog');}
   },o.globals||{});
-  const app=loadApp({files:['js/hrm.js','js/payroll-core.js'],session:o.session||OWNER,currentPage:o.page||'dashboard',globals});
+  const app=loadApp({files:['js/hrm.js','js/payroll-core.js'],session:o.session||OWNER,currentPage:o.page||'dashboard',globals,payCheckGate:!!o.payCheckGate});
   if(o.real)vm.runInContext(fs.readFileSync(path.join(ROOT,'js','payroll-individual.js'),'utf8'),app.ctx,{filename:'payroll-individual.js'});
   vm.runInContext(fs.readFileSync(SRC,'utf8'),app.ctx,{filename:'payslip-screen.js'});
   const dom=domkit.install(app.ctx);
@@ -197,7 +197,7 @@ module.exports=async function(){
     s.eq('options: approve true, expectedRev 0 (nothing was stored), the payslip\'s own cycle, and the figures that were on screen (net 17500)',
       J(Object.assign({},c.opts,{seen:undefined}))+'|'+(c.opts.seen&&c.opts.seen.netPayable)+'|'+(c.opts.seen&&c.opts.seen.manualDeduction),J({approve:true,expectedRev:0,cycle:'monthly'})+'|17500|2000');
     s.eq('the screen is redrawn from the stored payslip: chip Approved',x.text('ps-status'),'Approved');
-    s.eq('approved: Unapprove and Mark paid, no Save / Approve / Recalculate',x.acts().join(),'unapprove,markpaid,print,close');
+    s.eq('approved: Unapprove, Check slip and Mark paid, no Save / Approve / Recalculate',x.acts().join(),'unapprove,check,markpaid,print,close');
     s.ok('the approver is named',/Approved by Owner One/.test(x.all()));
     s.eq('the stored net is shown',x.text('ps-net'),x.money(17500));
     s.ok('inputs are gone once approved',x.byId('pslip-unpaid-days')===null&&x.byId('pslip-other-amount')===null);
@@ -454,6 +454,56 @@ module.exports=async function(){
     y.F.allEmployees[0].loanBalance=7000;
     await y.open({slipId:ap._id,employeeId:'e1'});
     s.ok('approved + stale: warns (Unapprove first) and offers no Recalculate',/Balances changed since this payslip was made. Unapprove it, then Recalculate\./.test(y.text('ps-stale')||'')&&y.acts().indexOf('recalc')<0);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  // ═════════════════════ 7b. THE SECOND CHECK ═════════════════════
+  s.section('second check: Check slip and Mark paid on an approved payslip (the gate switched ON)');
+  try{
+    const MGR={uid:'u3',name:'Manager One',u:'mustafa',role:'manager',email:'mustafa@groovy.op'};
+    // approved by mustafa, looked at by afnan (OWNER): Check slip is on, Mark paid is off until it is checked
+    const x=mkApp({policy:IGNORED,real:true,payCheckGate:true});
+    const sl=stored(x,'e1',NOV,{},'approved',null,{approvedBy:'mustafa',approvedByName:'Manager One',createdVia:'individual'});
+    await x.open({slipId:sl._id,employeeId:'e1'});
+    s.eq('buttons: unapprove, check, markpaid, print, close',x.acts().join(),'unapprove,check,markpaid,print,close');
+    s.eq('Check slip on, Mark paid ON (CHANGED: it was off; now a reason opens the way) with its hint',[x.btn('check').disabled,x.btn('markpaid').disabled,x.btn('markpaid').title].join('|'),'false|false|Not checked: a reason is needed to pay it anyway');
+    s.eq('the screen says it is waiting',x.text('ps-check-info'),'Waiting for check');
+    await x.click('check');
+    s.eq('after Check slip: checked by the owner, the check button is gone, Mark paid is on',[x.text('ps-check-info').indexOf('Checked by Owner One')===0,x.acts().indexOf('check')<0,x.btn('markpaid').disabled].join(),'true,true,false');
+    s.eq('the database holds the check',[x.db.get('payslips/'+sl._id).checkedBy,x.db.get('payslips/'+sl._id).checkedNet].join(),'afnan,'+sl.netPayable);
+    // Mustafa sees Check slip greyed with the reason
+    const y=mkApp({policy:IGNORED,real:true,payCheckGate:true,session:MGR});
+    const sy=stored(y,'e1',NOV,{},'approved',null,{approvedBy:'mustafa',approvedByName:'Manager One',createdVia:'individual'});
+    await y.open({slipId:sy._id,employeeId:'e1'});
+    s.eq('Mustafa: Check slip off ("Someone else must check this."), Mark paid ON (CHANGED: was off)',[y.btn('check').disabled,y.btn('check').title,y.btn('markpaid').disabled].join('|'),'true|Someone else must check this.|false');
+    // Mustafa opens the pay form on the unchecked slip: amber notice, a required reason, Confirm off until it is typed
+    await y.click('markpaid');
+    s.ok('the form shows the amber notice and the reason field',y.text('pslip-nocheck-note')==='This slip has not been checked by Afnan or Ammar.'&&/pslip-warn/.test(y.byId('pslip-nocheck-note').className)&&!!y.byId('pslip-nocheck-reason'));
+    s.eq('Confirm is off with no reason',y.btn('paid-confirm').disabled,true);
+    await y.type('pslip-nocheck-reason','abc');
+    s.eq('Confirm stays off for 3 characters',y.btn('paid-confirm').disabled,true);
+    await y.type('pslip-nocheck-reason','  both owners are away  ');
+    s.eq('Confirm is on once a real reason is typed',y.btn('paid-confirm').disabled,false);
+    y.byId('pslip-paid-on').value=TODAY;y.byId('pslip-handed-by').value='Cashier One';
+    await y.click('paid-confirm');
+    const dy=y.db.get('payslips/'+sy._id);
+    s.eq('paid with the reason: flagged on the slip (real writers)',[dy.status,dy.paidWithoutCheck,dy.paidWithoutCheckReason,dy.paidWithoutCheckBy].join('|'),'paid|true|both owners are away|mustafa');
+    s.ok('the paid slip shows the amber "Paid without check" tag with reason, who and when',/Paid without check/.test(y.text('ps-nocheck')||'')&&/both owners are away/.test(y.text('ps-nocheck')||'')&&/by Manager One/.test(y.text('ps-nocheck')||''),y.text('ps-nocheck'));
+    // a checked slip's form has no notice and no reason field
+    const x2=mkApp({policy:IGNORED,real:true,payCheckGate:true,session:MGR});
+    const s2=stored(x2,'e1',NOV,{},'approved',null,{approvedBy:'mustafa',approvedByName:'Manager One',createdVia:'individual',checkedBy:'afnan',checkedByName:'Owner One',checkedAt:2000,checkedNet:stored(mkApp({policy:IGNORED}),'e1',NOV,{},'approved').netPayable});
+    await x2.open({slipId:s2._id,employeeId:'e1'});
+    await x2.click('markpaid');
+    s.ok('checked slip: no notice, no reason field, Confirm on',!x2.byId('pslip-nocheck-note')&&!x2.byId('pslip-nocheck-reason')&&x2.btn('paid-confirm').disabled===false);
+    // a user who may not manage payslips never sees the tag on a slip paid without a check
+    const w=mkApp({policy:IGNORED,real:true,payCheckGate:true,session:{uid:'u9',name:'Worker One',u:'worker1',role:'worker',email:'w@groovy.op'}});
+    const sw=stored(w,'e1',NOV,{},'paid',null,{paidOn:'2026-11-30',paidBy:'Manager One',paidWithoutCheck:true,paidWithoutCheckReason:'secret reason',paidWithoutCheckBy:'mustafa',paidWithoutCheckByName:'Manager One',paidWithoutCheckAt:5000});
+    await w.open({slipId:sw._id,employeeId:'e1'});
+    s.ok('a person who cannot manage payslips: no "Paid without check" line, the reason is not on the screen',!w.byId('ps-nocheck')&&!/secret reason/.test(w.all()));
+    // the approver (afnan) cannot check his own approval
+    const z=mkApp({policy:IGNORED,real:true,payCheckGate:true});
+    const sz=stored(z,'e1',NOV,{},'approved',null,{createdVia:'individual'});
+    await z.open({slipId:sz._id,employeeId:'e1'});
+    s.eq('afnan approved it himself: Check slip off with the reason',[z.btn('check').disabled,z.btn('check').title].join('|'),'true|Someone else must check this.');
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   // ═════════════════════ 8. FAILED ATTENDANCE, REFUSALS, BUSY ═════════════════════

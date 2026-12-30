@@ -66,7 +66,7 @@ function checks(X){
 async function screen(o){   // the real screen; the page is the harness's stand-in
   const b=app(Object.assign({hist:'ok'},o));await b.ready();
   b.R('var _posLoadAt=1,_posLoadFailed=[];window.runTransaction=function(){};');
-  ['po-flow.js','po-work-core.js','po-new.js','po-suggest.js'].forEach(f=>vm.runInContext(SRC(f),b.A.ctx,{filename:f}));
+  vm.runInContext(SRC('po-new.js'),b.A.ctx,{filename:'po-new.js'});
   b.R('poFlowIsPc=()=>'+(o&&o.phone?'false':'true')+';_siPoState="idle";');
   if(o&&o.pos)b.R('allPOs='+J(o.pos)+';_plibM=null');
   b.r=await b.R('ponSellLoad()');b.g=()=>b.R('powSuggest(_ponSellR.plan,_spoFact,_spoSkip)');
@@ -91,14 +91,27 @@ module.exports=async function(){
 
   s.section('the same as "Make next" on the same data');
   let b=await screen();s.ok('the numbers are there',b.r.st==='ok',J([b.r.st,b.r.why]));
-  const next=b.R('stkpState().plan'),rows=k=>b.R('_stkpRows(stkpState().plan,"make","'+k+'").map(i=>i.code+":"+i.make)'),mine=k=>b.g().rows.filter(r=>r.list===k).map(r=>r.code+':'+r.it.make);
+  const next=b.R('stkpState().plan'),rows=k=>b.R('_stkpRows(stkpState().plan,"make","'+k+'").map(i=>i.code+":"+stkpPcs(i).n+":"+JSON.stringify(stkpPcs(i).sizes))'),mine=k=>b.g().rows.filter(r=>r.list===k).map(r=>r.code+':'+r.fit.total+':'+J(r.fit.sizes));
   s.ok('it is the same plan',next===b.r.plan);let n=0;
   for(const k of ['now','small','next']){n+=rows(k).length;s.eq('the products and pieces of "'+k+'"',J(mine(k).sort()),J(rows(k).sort()));}s.ok('and there were some',n>1,n);
-  const html=b.html();s.ok('"Make next" draws the same pieces',b.g().rows.filter(r=>r.list==='now').every(r=>html.includes('>'+r.it.make.toLocaleString('en-US')+' piece')));
+  const html=b.html();s.ok('"Make next" draws the same pieces',b.g().rows.filter(r=>r.list==='now').every(r=>html.includes('>'+r.fit.total.toLocaleString('en-US')+' piece')));
+  {const G=b.g(),all=G.rows,L=r=>{b.A.ctx.__r=r;return b.R('({p:stkpPcs(__r.it),pre:powPrefill(__r,"2026-12-25"),slim:_stkpRow(_ponSellR.plan,__r.it,"make",__r.list)})');};
+   s.ok('what the form opens with is what the row of "Make next" says, by size, in all, and as ratio x layers',all.length>1&&all.every(r=>{const x=L(r),f=x.p.fit;return x.pre.qty===x.p.n&&J(x.pre.sizes)===J(x.p.sizes)&&Object.keys(f.ratio).every(z=>f.ratio[z]*f.layers===x.p.sizes[z])&&x.slim.includes(b.R('powRatioText(stkpPcs(__r.it).fit.ratio)')+', '+f.layers+' layer');}));
+   s.eq('the headline adds up the same pieces',b.R('stkpSum(_ponSellR.plan.make.now).pcs'),all.filter(r=>r.list==='now').reduce((n,r)=>n+r.fit.total,0));}
   s.ok('a name is never markup',!/<img src=x/.test(b.rowsHtml())&&/&#60;img src=x/.test(b.rowsHtml()));
   s.ok('no season: with a way to the library',b.g().noSeason>=1&&/No season yet/.test(b.rowsHtml()));
   s.ok('money is the selling price only, as "Make next" shows it',!/cost|margin|profit/i.test(b.rowsHtml()));
   {const g=b.g(),all=[...g.rows,...g.drafts,...g.none].filter(r=>r.F&&r.F.code&&!r.F.retired&&r.F.miss.length);s.ok('a product with missing details says how many',all.length>0&&all.length===(b.rowsHtml().match(/\d+ details? missing</g)||[]).length,all.length+' '+(b.rowsHtml().match(/\d+ details? missing/g)||[]).length);s.ok('no word of approving is left',!/approve/i.test(b.rowsHtml()));}
+
+  s.section('a first PO, an estimate, too small');
+  {const c=await screen({pos:[]});c.R('_posLoadAt=1;_plibM=null;var __mk=(q,x)=>{const it=stkPlan([{id:"GH902",code:"GH902",name:"n",cat:"Winter tops",sub:"Hoodies",seasons:["winter"],seasonOk:true,price:1000,launched:"2024-01-01",salesFrom:"2024-01-01",months:{},ord:0,rtd:0,lastSale:"2026-12-24",work:{},pos:[],sizes:q}],"2026-12-25").items[0];return Object.assign(it,x);}');
+   const z=(k,q,sold,x)=>Object.assign({z:k,q,on:30,sold,all:sold},x),P=(q,x)=>{c.A.ctx.__q=q;c.A.ctx.__x=x||{};return c.R('(()=>{const it=__mk(__q,__x),p=stkpPcs(it);return{it,p,say:stkpMakeSay(it),same:powRowOf(null,{by:new Map([["GH902",it]]),missing:[]},_spoFact("GH902")).fit};})()');};
+   let r=P([z('S',0,300),z('M',0,600)]);s.ok('a first PO stops at 150 in both, and "Make next" says why',r.p.n===150&&r.p.cap===150&&r.same.total===150&&/150 at most, because it is its first PO/.test(r.say)&&r.p.care<=150,J([r.p,r.say]));
+   r=P([z('S',0,30),z('M',0,60)]);r.it.sizes.push({z:'L',q:0,empty:true,estMake:40,make:null,care:null});c.A.ctx.__i=Object.assign({},r.it);const e=c.R('stkpPcs(__i)');
+   s.ok('a size that was empty all month is laid too, named as an estimate',e.sizes.L>0&&e.fit.est.join()==='L'&&e.fit.raw===r.it.make+40&&e.care<=e.n,J(e));
+   r=P([z('S',0,6),z('M',0,6)]);s.ok('too small: a top-up, compared with the count and not with the laid pieces',r.it.isSmall&&!r.it.isPO&&r.p.n>0&&r.same.total===r.p.n,J(r.p));
+   r=P([z('M',0,60)],{ignored:true});s.ok('ignored: no pieces in either',r.p.n===null&&r.same===null);
+   r=P([z('M',0,60)],{made:false,buy:true});s.ok('bought in: the count as it is, no ratio',r.p.n===r.it.make&&r.p.fit===null&&r.same===null);}
 
   s.section('a PO is made');
   {const c=b.g().rows[0],reads=b.reads(),pre=b.R('_spoKey()');b.R('allPOs.unshift('+J({id:'PO-50',fbKey:'PO-50',code:c.code,name:c.F.name,qty:40,flow:2,poStatus:'reserved',stages:{},ts:Date.parse('2026-12-25'),createdAt:'2026-12-25'})+')');

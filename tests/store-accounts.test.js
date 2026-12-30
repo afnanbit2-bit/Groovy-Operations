@@ -18,7 +18,7 @@ const harness=require('./harness');
 const {suite,ROOT}=harness;
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 
-const FILES=['js/store-stock-core.js','js/store.js','js/store-accounts.js'];
+const FILES=['js/store-stock-core.js','js/store.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/store-accounts.js'];
 const LS={getItem:()=>null,setItem(){},removeItem(){}};
 const OWNER={uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'};
 const RAEES={uid:'u9',u:'raees',name:'Raees',role:'store',email:'raees@groovy.op'};
@@ -1450,6 +1450,63 @@ module.exports=async function(){
       const t2=c2.text.map(t=>t.t);
       s.ok('a counted vendor has no delivered/returned columns and says there is no bill yet',t2.includes('Received')&&!t2.some(t=>/Returned|Delivered/.test(t))&&t2.some(t=>/No bill generated/.test(t))&&t2.some(t=>/51 bottles/.test(t)));
     }
+  }
+
+  s.section('two doors: a purchase after a Receive, and a bought new item');
+  {
+    const {makeFs}=require('./gp-fs');
+    const ITEM={_id:'HT01',code:'HT01',name:'Hangtag',unit:'pcs',sizeSpecific:false,balance:120};
+    const form=async(tx,line)=>{
+      const F=makeFs(),holder={};
+      const a=app({session:RAEES,globals:Object.assign({},F.api,{fetch:async(url,init)=>{holder.a.state.fetches.push({url:String(url),init:init||{}});
+        const m=/\/store_items\/([^?:]+)$/.exec(String(url));
+        if(m&&!(init&&init.method)){const it=JSON.parse(holder.a.run('JSON.stringify(allItems)')).find(x=>x.code===decodeURIComponent(m[1]));delete it._id;return{ok:true,status:200,json:async()=>({name:'x/store_items/'+m[1],fields:holder.a.run(`toFsFields(${J(it)})`)})};}
+        return{ok:true,status:200,json:async()=>/:runQuery$/.test(String(url))?[]:({documents:[]})};}})});holder.a=a;
+      a.run(`allItems=[${J(ITEM)}];allTransactions=${J(tx)}`);a.seed([],[V('A')]);a.run("window.acctForm('purchase',{vendorId:'A'})");
+      a.el('f-vendor').value='A';a.el('f-hasv').value='yes';a.el('f-kind').value='stock';a.el('f-date').value=TODAY;a.el('f-source').value='credit';a.el('f-cat').value='Store purchase';
+      if(line)a.run(`_acctFormLines=[Object.assign(_acctNewLine(),${J(line)})]`);
+      a.F=F;return a;
+    };
+    const got={_id:'r1',type:'received',itemCode:'HT01',itemName:'Hangtag',qty:120,unit:'pcs',ts:Date.now()-864e5,date:TODAY,noBill:'return'};
+    const L={itemCode:'HT01',desc:'Hangtag',qty:'120',unit:'pcs',rate:'2'};
+    let a=await form([got],L);await a.run('window.acctSubmitPurchase()');
+    s.eq('the same goods Receive added: asked first, no money and no stock saved',J([a.run('acctEntries.length'),txWrites(a).length]),'[0,0]');
+    const w=()=>a.el('acct-twin').innerHTML;
+    s.ok('the warning names Receive, the reason it had and what happens',/already added by Receive/.test(w())&&/no bill: Return from a customer or unit/.test(w())&&/would add the stock again/.test(w()),w());
+    s.ok('the save button works again after the check',a.el('f-submit').disabled===false&&a.el('f-submit').textContent==='Record purchase');
+    await a.run("window.storeTwinAct('same')");s.eq('Same delivery: nothing is saved',J([a.run('acctEntries.length'),w()]),'[0,""]');
+    await a.run('window.acctSubmitPurchase()');await a.run("window.storeTwinAct('ask')");a.el('twin-reason').value='A second lot, billed';await a.run("window.storeTwinAct('add')");
+    s.eq('Add anyway: the purchase is recorded once with its reason',J([a.run('acctEntries.length'),a.run('acctEntries[0].twinReason'),a.run('acctEntries[0].amount')]),J([1,'A second lot, billed',240]));
+    s.eq('and its stock is posted by the same road as before',J(txWrites(a).map(f=>[f.itemCode.stringValue,f.qty.integerValue||f.qty.doubleValue])),J([['HT01','120']]));
+    a=await form([got],Object.assign({},L,{qty:'119'}));await a.run('window.acctSubmitPurchase()');
+    s.eq('another quantity: not asked, saved at once, no reason on it',J([a.run('acctEntries.length'),a.run("'twinReason' in acctEntries[0]")]),'[1,false]');
+
+    // the same purchase typed again in the same screen
+    const E1={_id:'p9',type:'purchase',status:'posted',date:TODAY,ts:Date.now()-36e5,vendorId:'A',vendorName:'A',source:'credit',amount:240,lines:[{itemCode:'HT01',desc:'Hangtag',qty:120,unit:'pcs',rate:2,total:240}]};
+    const again=async(tx,entry)=>{a=await form(tx,L);a.run(`acctEntries.push(${J(entry)})`);await a.run('window.acctSubmitPurchase()');};
+    await again([Object.assign({},got,{noBill:undefined,acctEntryId:'p9'})],E1);
+    s.eq('the same purchase again: asked first, nothing saved',a.run('acctEntries.length'),1);
+    s.ok('it says a purchase, and that the money would be there twice too; no tip about recording only the money',/already added by a purchase/.test(w())&&/the stock and the money again/.test(w())&&!/Tip:/.test(w()),w());
+    await a.run("window.storeTwinAct('ask')");a.el('twin-reason').value='Second bill, same day';await a.run("window.storeTwinAct('add')");s.eq('it never blocks: with a reason it is recorded',a.run('acctEntries.length'),2);
+    await again([],E1);s.ok('an earlier purchase whose stock is not in the log yet counts too',a.run('acctEntries.length')===1&&/already added by a purchase/.test(w()));
+    await again([],Object.assign({},E1,{status:'void'}));s.eq('a voided one does not',a.run('acctEntries.length'),2);
+
+    // a bought new item, from the purchase itself
+    a=await form([Object.assign({},got,{itemCode:'ZP09'})],null);
+    s.ok('the form offers + New item',/acctNewItem\(\)/.test(a.bodyHtml('acct-modal')||''));
+    a.el('rcvn-cat').value='zipper';a.el('rcvn-code').value='zp09';a.el('rcvn-name').value='Zipper 9 inch';a.el('rcvn-unit').value='pcs';a.el('rcvn-thresh').value='50';a.el('rcvn-img-status').value='ready';a.el('rcvn-sized').checked=false;
+    a.run('window.acctNewItemAdd()');
+    s.eq('it becomes a line of the purchase, taking the empty one',J(a.run('_acctFormLines.map(l=>[l.itemCode,l.desc,l.unit])')),J([['ZP09','Zipper 9 inch','pcs']]));
+    s.ok('nothing is in the store yet',!a.F.store.has('store_items/ZP09'));
+    a.run("window.acctNewItemAdd()");s.eq('the same code twice on one purchase is refused',a.run('_acctFormLines.length'),1);
+    a.run("_acctFormLines[0].qty='120';_acctFormLines[0].rate='5'");await a.run('window.acctSubmitPurchase()');
+    const made=a.F.store.get('store_items/ZP09');
+    s.eq('a new item is never asked about; it is created empty',J([a.run('acctEntries.length'),made&&made.balance,made&&made.name,made&&made.lowStockThreshold]),J([1,0,'Zipper 9 inch',50]));
+    s.eq('and the purchase posts the quantity',J(txWrites(a).map(f=>[f.itemCode.stringValue,f.qty.integerValue])),J([['ZP09','120']]));
+    a=await form([],null);a.F.put('store_items/ZP09',{code:'ZP09',name:'Someone else made it',balance:7,createdAt:1,createdBy:'x'});
+    a.el('rcvn-cat').value='zipper';a.el('rcvn-code').value='ZP09';a.el('rcvn-name').value='Zipper 9 inch';a.el('rcvn-unit').value='pcs';a.el('rcvn-img-status').value='ready';a.run('window.acctNewItemAdd()');
+    a.run("_acctFormLines[0].qty='120';_acctFormLines[0].rate='5'");await a.run('window.acctSubmitPurchase()');
+    s.eq('a code somebody else took meanwhile: nothing is recorded and their item is untouched',J([a.run('acctEntries.length'),a.F.store.get('store_items/ZP09').balance]),'[0,7]');
   }
 
   s.section('Raees edits his own entries (26 Sept 2026 — "he needs edit rights")');

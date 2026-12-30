@@ -61,6 +61,7 @@ function loadPage(user,opts){
   // the afloat module's own helpers the picture chain asks for (not under test)
   vm.runInContext(read('js/qc-shared.js'),ctx,{filename:'qc-shared.js'});
   vm.runInContext(read('js/qc-confirms.js'),ctx,{filename:'qc-confirms.js'});
+  vm.runInContext(read('js/vendor-pass.js'),ctx,{filename:'vendor-pass.js'});
   vm.runInContext(opts.src||read('js/qc-dept.js'),ctx,{filename:'qc-dept.js'});
   ctx.window.showPage=function(id){ctx.currentPage=id;return Promise.resolve();};
   if(opts.start)ctx.phQcStartReceiving=async function(id){calls.start.push(id);return opts.start(id);};
@@ -79,6 +80,7 @@ const U={
   arfat:{uid:'u3',u:'arfat',name:'Arfat',role:'manager',email:'arfat@groovy.op'},
   faizan:{uid:'u4',u:'faizan',name:'Faizan',role:'packing',email:'faizan@groovy.op'},
   haris:{uid:'u5',u:'haris',name:'Haris',role:'worker',email:'haris@groovy.op'},
+  shahmeer:{uid:'u9',u:'shahmeer',name:'Shahmeer',role:'worker',email:'shahmeer@groovy.op'},
   raees:{uid:'u6',u:'raees',name:'Raees',role:'store',email:'raees@groovy.op'}
 };
 
@@ -92,7 +94,7 @@ module.exports=async function(){
     const acc=u=>J(b.run('qcdAccess('+J(u)+')'));
     s.eq('afnan: all five tabs, receives, records disposition',b.run('JSON.stringify(qcdAccess("afnan"))'),J({tabs:['live','barcode','bstock','disposition','older'],receive:true,dispRecord:true}));
     s.ok('ammar and mustafa are the same as afnan',['ammar','mustafa'].every(u=>b.run('JSON.stringify(qcdAccess("'+u+'"))')===b.run('JSON.stringify(qcdAccess("afnan"))')));
-    s.ok('M2: faizan and haris have EQUAL rights: five tabs, receive, record disposition',['faizan','haris'].every(u=>b.run('qcdCan("receive","'+u+'")')===true&&b.run('qcdCan("disposition-record","'+u+'")')===true&&b.run('JSON.stringify(qcdAccess("'+u+'"))')===b.run('JSON.stringify(qcdAccess("afnan"))')));
+    s.ok('M2: faizan, haris and shahmeer have EQUAL rights: five tabs, receive, record disposition',['faizan','haris','shahmeer'].every(u=>b.run('qcdCan("receive","'+u+'")')===true&&b.run('qcdCan("disposition-record","'+u+'")')===true&&b.run('JSON.stringify(qcdAccess("'+u+'"))')===b.run('JSON.stringify(qcdAccess("afnan"))')));
     const none=['arfat','raees','umair','uzaib','sami','daniyal','abbas','','constructor','__proto__','toString','AFNAN '];
     s.ok('nobody else: '+none.join(', '),none.every(u=>b.run('qcdAccess('+J(u)+')')===null&&b.run('qcdCan("receive",'+J(u)+')')===false&&b.run('qcdCanSee('+J(u)+')')===false));
     s.ok('a username is matched case-insensitively and trimmed only through the session (not a role): role owner without the name is refused',
@@ -254,6 +256,11 @@ module.exports=async function(){
     await settle(()=>h.byClass('qcd-row').length>0);
     const labels=h.dom.all(h.dom.body,n=>n.tagName==='BUTTON').map(n=>n.textContent);
     s.ok('haris: seven rows and Start receiving buttons, no view-only note',h.byClass('qcd-row').length===7&&labels.some(t=>/Start receiving/.test(t))&&!/View only/.test(h.text(h.ctx.document.getElementById('qcd-host'))));
+    const sm=loadPage(U.shahmeer,{start:async()=>({ok:true})});
+    await sm.render();sm.R('qcdSetTab("live")');
+    await settle(()=>sm.byClass('qcd-row').length>0);
+    const slabels=sm.dom.all(sm.dom.body,n=>n.tagName==='BUTTON').map(n=>n.textContent);
+    s.ok('shahmeer: seven rows, Start receiving buttons and Close PO on a ready PO, no view-only note',sm.byClass('qcd-row').length===7&&slabels.some(t=>/Start receiving/.test(t))&&btnText(sm,'PO-366')==='Close PO'&&!/View only/.test(sm.text(sm.ctx.document.getElementById('qcd-host'))));
     const ap=loadPage(U.arfat,{start:async()=>({ok:true})});
     const r=await ap.R('qcdStart("PO-368")');
     s.ok('and the start function itself refuses Arfat: forbidden, writer never called',r&&r.code==='forbidden'&&ap.calls.start.length===0);
@@ -388,6 +395,14 @@ module.exports=async function(){
       b.run('session='+J(Object.assign({uid:'u-arfat'},u)));b.run('buildNav()');
       s.ok('break "owner sidebar item not behind qcdCanSee" shows Arfat the item',/nav-qc-dept/.test(b.el('sidebar').innerHTML||''));
     }
+  }
+  s.section('B-Stock pills: opening the tab resets to Unassigned, the active pill is marked');
+  {
+    const q=read('js/qc-dept.js'),pr=read('js/production.js'),css=read('css/main.css');
+    s.ok('qcdSetTab resets B-Stock to Unassigned when it opens',/function qcdSetTab[\s\S]*?id==='bstock'&&typeof window\.bstockTab==='function'\)window\.bstockTab\('unassigned',true\)/.test(q));
+    s.ok('bstockTab has a quiet mode that only sets the tab',/window\.bstockTab=function\(tab,quiet\)\{_bstockTab=tab;if\(quiet\)return;/.test(pr));
+    s.ok('both pills carry aria-pressed',/gp-tab\$\{_bstockTab==='unassigned'[^\n]*aria-pressed="\$\{_bstockTab==='unassigned'\}"/.test(pr)&&/gp-tab\$\{_bstockTab==='cartons'[^\n]*aria-pressed="\$\{_bstockTab==='cartons'\}"/.test(pr));
+    s.ok('the active pill has a stronger style, with tokens only',/\.gp-tab\[aria-pressed="true"\]\.active\{font-weight:700;box-shadow:inset 0 0 0 2px var\(--dark\)\}/.test(css));
   }
   return s;
 };

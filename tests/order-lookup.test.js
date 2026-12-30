@@ -89,7 +89,7 @@ module.exports = async function () {
   s.eq('hold key for ex224118', olk.olkHoldKey('ex224118'), 'EX224118');
 
   s.section('4 PostEx stages');
-  const pxs = x => olk.olkPostexStage(x);
+  const pxs = x => olk.olkStageOfPostex(x);
   s.eq('pending = Not booked', pxs({ statusCategory: 'pending', status: 'Unbooked' }), 'Not booked');
   s.eq('in_transit, booking, no pickup date = Booked', pxs({ statusCategory: 'in_transit', status: 'Booked', transactionDate: '2026-12-22T10:00:00' }), 'Booked');
   s.eq('a pickup date = Picked up', pxs({ statusCategory: 'in_transit', status: 'Booked', transactionDate: '2026-12-22T10:00:00', orderPickupDate: '2026-12-23T10:00:00' }), 'Picked up');
@@ -97,12 +97,16 @@ module.exports = async function () {
   s.eq('En-Route = In transit', pxs({ statusCategory: 'in_transit', status: 'En-Route', orderPickupDate: 'x' }), 'In transit');
   s.eq('Out For Delivery', pxs({ statusCategory: 'in_transit', status: 'Out For Delivery', orderPickupDate: 'x' }), 'Out for delivery');
   // live PostEx statuses (7,991 documents, 45 days): Transferred, In Stock, Attempted, Under Verification, Delivery En-Route are all in_transit WITH a pickup date
-  ['Transferred', 'In Stock', 'Attempted', 'Under Verification', 'Delivery En-Route'].forEach(st => s.eq('#223822 style: in_transit "' + st + '" with a pickup date = In transit', pxs({ statusCategory: 'in_transit', status: st, orderPickupDate: '2026-12-21T20:43:00.000+0500', dispatched: true }), 'In transit'));
+  ['Transferred', 'In Stock', 'Attempted', 'Under Verification'].forEach(st => s.eq('#223822 style: in_transit "' + st + '" with a pickup date = In transit', pxs({ statusCategory: 'in_transit', status: st, orderPickupDate: '2026-12-21T20:43:00.000+0500', dispatched: true }), 'In transit'));
+  // 28 Dec 2026: "Delivery En-Route" is PostEx's live out-for-delivery status (docs/claude/parcel-stage.md); it now reads Out for delivery, as it does on the PostEx tab. Was "In transit".
+  s.eq('"Delivery En-Route" with a pickup date = Out for delivery', pxs({ statusCategory: 'in_transit', status: 'Delivery En-Route', orderPickupDate: '2026-12-21T20:43:00.000+0500', dispatched: true }), 'Out for delivery');
   s.eq('"Picked" with a pickup date stays Picked up', pxs({ statusCategory: 'in_transit', status: 'Picked', orderPickupDate: '2026-12-21T20:43:00.000+0500' }), 'Picked up');
   s.eq('an unknown in_transit status after pickup = In transit, not Picked up', pxs({ statusCategory: 'in_transit', status: 'Some New Status', orderPickupDate: 'x' }), 'In transit');
   s.eq('Unbooked / pending = Not booked', pxs({ statusCategory: 'pending', status: 'Unbooked', transactionDate: '2026-12-23T15:21:01.000+0500' }), 'Not booked');
   s.eq('delivered', pxs({ statusCategory: 'delivered', status: 'Delivered' }), 'Delivered');
   s.eq('returned', pxs({ statusCategory: 'returned', status: 'Returned' }), 'Returned');
+  s.eq('Return In-Transit = On the way back (not Returned)', pxs({ statusCategory: 'returned', status: 'Return In-Transit' }), 'On the way back');
+  s.eq('On the way back parcel steps end with that step, not Returned', olk.olkPostexParcel('B1', { orderRefNumber: '#1', trackingNumber: 'B1', statusCategory: 'returned', status: 'Return In-Transit', transactionDate: '2026-12-01T10:00:00' }).steps.map(t => t.label).join(','), 'Booked,Picked up,In transit,Out for delivery,Delivered,On the way back');
   s.eq('cancelled', pxs({ statusCategory: 'cancelled', status: 'Cancelled' }), 'Cancelled');
   const px1 = olk.olkPostexParcel('PX1', { orderRefNumber: '#48213_1', trackingNumber: 'PX1', statusCategory: 'in_transit', status: 'Booked', transactionDate: '2026-12-22T14:05:00', orderPickupDate: '2026-12-23T10:40:00', orderDetail: 'GRV-TEE x2' });
   s.eq('picked-up parcel: step times come from the dates', px1.steps.map(t => t.label + ':' + t.text).join('|'),
@@ -198,6 +202,10 @@ module.exports = async function () {
   s.eq('delivered + in transit = In transit (still open)', olk.olkOrderStage(mdl({}), [P('Delivered'), P('In transit')]), 'In transit');
   s.eq('all delivered = Delivered', olk.olkOrderStage(mdl({}), [P('Delivered'), P('Delivered')]), 'Delivered');
   s.eq('delivered + returned = Returned', olk.olkOrderStage(mdl({}), [P('Delivered'), P('Returned')]), 'Returned');
+  // On the way back is neither Delivered nor Returned: the box is not here yet, so it wins over both when nothing else is open
+  s.eq('delivered + on the way back = On the way back', olk.olkOrderStage(mdl({}), [P('Delivered'), P('On the way back')]), 'On the way back');
+  s.eq('returned + on the way back = On the way back', olk.olkOrderStage(mdl({}), [P('Returned'), P('On the way back')]), 'On the way back');
+  s.eq('in transit + on the way back = In transit (open parcel decides)', olk.olkOrderStage(mdl({}), [P('In transit'), P('On the way back')]), 'In transit');
   s.eq('cancelled order beats parcels', olk.olkOrderStage(mdl({ cancelled_at: '2026-12-21T17:30:00+05:00' }), [P('Booked')]), 'Cancelled');
   s.eq('no parcels = Not booked', olk.olkOrderStage(mdl({}), []), 'Not booked');
   const split = olk.olkAssemble(mdl({ order_number: 48213, name: '#48213' }), [
@@ -213,13 +221,16 @@ module.exports = async function () {
   const exL = mk(224118, '2026-12-19T15:00:00+05:00', { name: 'EX224118', exchange_of: '#48071', tags: ['Exchange_order'], fulfillments: [] });
   const done = mk(48102, '2026-12-17T12:30:00+05:00', {}, [{ id: 'D', x: { orderRefNumber: '#48102', trackingNumber: 'D', statusCategory: 'delivered', status: 'Delivered', orderDeliveryDate: '2026-12-19T16:20:00' } }]);
   const ret = mk(48076, '2026-12-14T10:00:00+05:00', {}, [{ id: 'R', x: { orderRefNumber: '#48076', trackingNumber: 'R', statusCategory: 'returned', status: 'Returned' } }]);
+  const back = mk(48077, '2026-12-14T10:00:00+05:00', {}, [{ id: 'B', x: { orderRefNumber: '#48077', trackingNumber: 'B', statusCategory: 'returned', status: 'Return In-Transit' } }]);
   const can = mk(48229, '2026-12-14T12:15:00+05:00', { cancelled_at: '2026-12-14T17:30:00+05:00' });
   const fresh = mk(48263, '2026-12-23T08:15:00+05:00', {});
   const dueToday = mk(48250, '2026-12-22T10:00:00+05:00', {});   // due Wed 23: today is not yet late
-  const rows = olk.olkLateRows([fresh, can, ret, done, exL, lateB, dueToday, lateA]);
+  const rows = olk.olkLateRows([fresh, can, ret, back, done, exL, lateB, dueToday, lateA]);
   s.eq('only open and past due, oldest first, EX included', rows.map(a => a.order.name).join(','), '#48007,#48044,EX224118');
   s.eq('Delivered is not listed', rows.some(a => a.order.name === '#48102'), false);
   s.eq('Returned is not listed', rows.some(a => a.order.name === '#48076'), false);
+  s.eq('On the way back is not listed (closed for lateness, as Returned was)', rows.some(a => a.order.name === '#48077'), false);
+  s.eq('On the way back order stage', back.stage, 'On the way back');
   s.eq('Cancelled is not listed', rows.some(a => a.order.name === '#48229'), false);
   s.eq('due today is not late yet', dueToday.late, false);
   s.eq('days late counts calendar days', lateA.daysLate, 7);   // placed Tue 15 10:20, due Wed 16 -> 23 Dec is 7 days after
@@ -282,7 +293,7 @@ module.exports = async function () {
   s.eq('neither', olk.olkSyncMs(null, null), null);
 
   s.section('10 flag, navigation, no extra reads when off');
-  const FILES = ['js/shared.js', 'js/auth.js', 'js/embellishments.js', 'js/hrm.js', 'js/store-stock-core.js','js/store.js', 'js/store-accounts.js', 'js/purchases-core.js', 'js/purchases.js', 'js/warehouse-returns.js', 'js/order-lookup.js'];
+  const FILES = ['js/shared.js', 'js/auth.js', 'js/embellishments.js', 'js/hrm.js', 'js/store-stock-core.js','js/store.js', 'js/store-accounts.js', 'js/purchases-core.js', 'js/purchases.js', 'js/warehouse-returns.js', 'js/parcel-stage.js', 'js/order-lookup.js'];
   const LS = { getItem: () => null, setItem() {}, removeItem() {} };
   const boot = (u, pilot, extra) => {
     const a = loadApp(Object.assign({ files: (extra && extra.noOlk) ? FILES.slice(0, -1) : FILES, currentPage: 'dashboard', globals: Object.assign({ localStorage: LS }, (extra && extra.globals) || {}) }, {}));

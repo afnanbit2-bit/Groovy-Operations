@@ -250,6 +250,25 @@ function _hrmFmtPKR(n){return'PKR '+(Number(n)||0).toLocaleString('en-PK');}
 function _canViewPayroll(){ return session&&(['afnan','ammar','mustafa'].includes(session.u)||(typeof isQaSession==='function'&&isQaSession())); }   // QA harness: view only (17 Dec 2026)
 function _canProcessPayroll(){ return session&&['afnan','ammar'].includes(session.u); }
 function _canManagePayslips(){ return session&&['afnan','ammar','mustafa'].includes(session.u); }
+// Second check on a payslip (January payroll, Ammar's rule): Mustafa prepares and clears, Afnan or Ammar checks in between.
+// ONE place says who may check (the portal mirrors it in stores/payrollWriter.ts, PayEnv.canCheck). A status GATE only: no money is touched.
+function _canCheckPayslips(sess){ const u=sess===undefined?session:sess; return !!u&&['afnan','ammar'].includes(u.u); }
+// Is this APPROVED payslip without a valid check? (no check, or the net moved since the checker saw it). A draft, paid or legacy slip is never judged.
+function _payUnchecked(slip){
+  return !!slip&&slip.status==='approved'&&(!slip.checkedBy||Number(slip.checkedNet)!==Number(slip.netPayable));
+}
+// The reason typed to pay an unchecked slip: trimmed, 5 to 200 characters, else null.
+function _payNoCheckReason(raw){
+  const r=typeof raw==='string'?raw.trim():'';
+  return(r.length>=5&&r.length<=200)?r:null;
+}
+// Why an APPROVED payslip may not be paid yet (null = fine). A slip with a valid check pays as always. A slip WITHOUT one pays only when the
+// call carries a reason (5 to 200 characters) AND the payer may manage payslips (Mustafa, Afnan, Ammar): the owner check stays the normal route.
+function _payCheckGate(slip,reason){
+  if(!_payUnchecked(slip))return null;
+  if(_payNoCheckReason(reason)&&_canManagePayslips())return null;
+  return{code:'not-checked',message:'Not checked. Add a reason to pay it anyway.',short:'not checked yet'};
+}
 // Session 4 — Advances / Loans / Policy: same view tier as Payroll.
 // Advance approve/reject/mark-paid is _canApproveAdvances (afnan, ammar,
 // mustafa — Afnan's explicit grant, Dec 2026; by username, so Arfat, who
@@ -3497,6 +3516,7 @@ async function _payMarkPaidTx(slipId,opts){
   // may be paid (the individual flow); paidOn = the day the money was handed over (a real YYYY-MM-DD, validated by the caller;
   // default today in Pakistan); handedOverBy = who handed it over (written on the payslip only when given).
   if(opts.requireApproved&&mem.status!=='approved')throw _payMarkErr('not-approved','This payslip is not approved yet. Approve it first.');
+  {const g=_payCheckGate(mem,opts.paidWithoutCheckReason);if(g)throw _payMarkErr(g.code,g.message,g.short);}   // second check: an approved payslip is paid once checked, or with a typed reason (also re-judged inside the transaction below)
   // A payslip made one person at a time (createdVia 'individual') is paid only once approved, by whichever path asks (the old
   // "Mark Paid" button, the console, the deprecated batch): the lifecycle must not have a side door (Phase B review B6). A slip
   // with no createdVia (older payslips, batch runs, outside payments) behaves exactly as before.
@@ -3546,6 +3566,7 @@ async function _payMarkPaidTx(slipId,opts){
     if(live.status==='paid')throw _payMarkErr('already-paid','Already paid.');
     if(opts.requireApproved&&live.status!=='approved')throw _payMarkErr('not-approved','This payslip is not approved (any more). Reload the page.');
     if(live.createdVia==='individual'&&live.status!=='approved'&&live.paidExternally!==true)throw _payMarkErr('not-approved','This payslip is not approved (any more). Reload the page.');
+    {const g=_payCheckGate(live,opts.paidWithoutCheckReason);if(g)throw _payMarkErr(g.code,g.message,g.short);}
     if(live.employeeId!==empId)throw _payMarkErr('invalid','This payslip belongs to another employee now. Reload the page.');
     if(opts.skipVariable&&live.loanVariable)throw _payMarkErr('variable','loan installment not entered');
     const eSnap=await tx.get(empRef);
@@ -3619,6 +3640,12 @@ async function _payMarkPaidTx(slipId,opts){
       appliedAdvances:aa.parts.map(p=>({requestId:p.doc._id,amount:p.amount})),
       applied:{at:now,by:session.u,advance,loan}};
     if(handedOverBy!==null)slipPatch.handedOverBy=handedOverBy;
+    // Paid with no valid check (reason typed, judged on the LIVE slip): the slip says so, with who, when and why, and the history gets a line
+    if(_payUnchecked(live)){
+      slipPatch.paidWithoutCheck=true;slipPatch.paidWithoutCheckReason=_payNoCheckReason(opts.paidWithoutCheckReason);
+      slipPatch.paidWithoutCheckBy=session.u;slipPatch.paidWithoutCheckByName=session.name;slipPatch.paidWithoutCheckAt=now;
+      slipPatch.manualAdjustments=(Array.isArray(live.manualAdjustments)?live.manualAdjustments:[]).concat([{by:session.name,at:now,reason:'paid without check',changes:{}}]);
+    }
     // ── then write ──
     tx.update(slipRef,slipPatch);
     let empPatch=null;
@@ -4523,7 +4550,8 @@ async function _hrmNotify(payload){
 
 function _myHRMNotifs(){
   if(!session)return[];
-  return allHRMNotifs.filter(n=>{
+  const asks=typeof phQcAskBells==='function'&&typeof allPOs!=='undefined'?phQcAskBells(allPOs,session.u):[];   // QC's questions stand on their POs
+  return asks.concat(allHRMNotifs).filter(n=>{
     if((n.readBy||[]).includes(session.u))return false;
     if(n.forUser&&n.forUser===session.u)return true;
     if(n.forRole==='all')return true;
@@ -4537,6 +4565,7 @@ function _myHRMNotifs(){
 }
 
 window.hrmDismissNotif=async function(id){
+  if(String(id).startsWith('qcask:')){try{await phQcAskRead(id.slice(6));_renderHRMNotifBadge();_renderHRMNotifPanel();}catch(e){showToast('Dismiss failed: '+e.message,true);}return;}
   const n=allHRMNotifs.find(x=>x._id===id);if(!n)return;
   try{
     // The list as the server has it NOW, plus me: writing this page's own copy brought the notice back for whoever dismissed it first.

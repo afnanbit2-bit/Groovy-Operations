@@ -73,6 +73,8 @@ const ROLE_TEMPLATES={
   packing:    {label:'Packing',    title:'Packing',    canPO:false,canFabric:false,stages:[]},
   fulfillment:{label:'Fulfilment', title:'Fulfilment', canPO:false,canFabric:false,stages:[]}
 };
+// Display title only (never a right) for sign-up accounts that have a stated job title; every other sign-up shows its role template's title.
+const _GV_SIGNUP_TITLES=Object.freeze({shahmeer:'QC Manager'});
 // Same rule as signup-core usernameError (3 to 20 of a-z 0-9 . _), so a typed
 // name can never carry an @ or anything else into the sign-in address.
 function _gvSignupUsernameOk(u){return typeof u==='string'&&/^[a-z0-9._]{3,20}$/.test(u);}
@@ -94,7 +96,7 @@ function _gvDefFromAccount(acct,fbUser,claims){
   const t=ROLE_TEMPLATES[role];
   const name=String(fbUser.displayName||acct.displayName||u).trim().slice(0,60)||u;
   const empId=acct.employeeId!=null?String(acct.employeeId):(claims&&claims.empId!=null?String(claims.empId):'');
-  return{u,email,name,role,title:t.title,canPO:t.canPO,canFabric:t.canFabric,stages:t.stages.slice(),
+  return{u,email,name,role,title:Object.prototype.hasOwnProperty.call(_GV_SIGNUP_TITLES,u)?_GV_SIGNUP_TITLES[u]:t.title,canPO:t.canPO,canFabric:t.canFabric,stages:t.stages.slice(),
     employeeId:empId,empId:empId,k40:acct.k40Id!=null?String(acct.k40Id):(claims&&claims.k40!=null?String(claims.k40):''),signup:true};
 }
 // Reads the person's OWN user_accounts doc (rules: own read only). Any
@@ -483,8 +485,8 @@ async function startApp(){
   sessionStorage.setItem('u',session.u);
   try{window.__gvSignOutStarted=false;}catch(_){}   // a fresh sign-in: saving the copy is allowed again
   _authSiOwnerCheck(session.uid);   // a different account than last time on this device: its saved Inventory Intel copy goes
-  try{if(window.aaInit)window.aaInit();}catch(_){}
-  try{if(typeof window.hubpushOnOpen==='function')window.hubpushOnOpen();}catch(_){}   // Hub alerts: stale registration of someone else cleared, seenAt refreshed (once a day); never awaited   // owner act-as: the amber banner while the token says so (js/actas.js); never awaited
+  try{if(window.aaInit)window.aaInit();}catch(_){}   // owner act-as: the amber banner while the token says so (js/actas.js); never awaited
+  try{if(typeof window.hubpushOnOpen==='function')window.hubpushOnOpen();}catch(_){}   // Hub alerts: stale registration of someone else cleared, seenAt refreshed (once a day); never awaited
   // Whatever name and photo this person chose on their Profile.
   //
   // NEVER AWAIT THIS. It was awaited when Profiles shipped, so that
@@ -555,7 +557,7 @@ async function startApp(){
     showPage(typeof qcdCanSee==='function'&&qcdCanSee()===true?'qc-dept':'packing');   // QC Department phase 4 (packing stays an alias)
   }else{
     loadData();
-    showPage(boardHome||(session.role==='worker'?'my-work':'dashboard'));
+    showPage(boardHome||(session.role==='worker'||(typeof poeCanEnter==='function'&&poeCanEnter(session.u))?'my-work':'dashboard'));   // Kashif: showPage turns his 'my-work' into the Cutting tab
   }
   _oldPatternLink();
 }
