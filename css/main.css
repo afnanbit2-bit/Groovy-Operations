@@ -8745,11 +8745,12 @@ textarea.qcd-in{min-height:84px;resize:vertical}
 .qdy-big{font-size:18px;font-weight:700}
 .qdy-okay{color:var(--success-soft-foreground);font-weight:600}
 .qdy-acts{display:flex;flex-wrap:wrap;gap:8px}
-.qdy-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px}
-.qdy-steps li{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;font-size:13px;line-height:1.25;color:var(--muted-foreground);min-width:0;overflow-wrap:anywhere}
+.qdy-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:2px}
+.qdy-steps li{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;font-size:13px;line-height:1.25;color:var(--muted-foreground);min-width:0;overflow-wrap:normal}
 .qdy-steps i{font-style:normal;font-weight:700;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--border);background:var(--card)}
 .qdy-steps .done i{background:var(--success);border-color:var(--success);color:var(--success-foreground)}
 .qdy-steps .now{color:var(--foreground);font-weight:700}
+.qdy-steps .now span{white-space:normal;margin-inline:-4px}
 .qdy-steps .now i{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground)}
 .qdy-scroll{overflow-x:auto;min-width:0}
 .qdy-t{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
