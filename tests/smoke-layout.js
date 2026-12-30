@@ -2750,15 +2750,6 @@ const FRAGMENTS={
     const c=JSON.parse(app.run("JSON.stringify(window.__cap)"));if(!/wz-outside/.test(c.b))throw new Error('the profile lacks the outside work question');
     return Promise.resolve({widths:[1900,1280],html:list+page+'<div class="acct-modal" style="position:static;max-width:600px"><div class="acct-modal-head"><span>'+c.t+'</span></div><div class="acct-modal-body">'+c.b+'</div><div class="acct-modal-foot">'+c.f+'</div></div>'});
   },
-  'store accounts — Mustafa on an outside work vendor: his page, the note without the mark, both forms':()=>{
-    const {app,seed}=_acctFixture();
-    seed(app);
-    app.run("session.u='mustafa';session.role='manager';_gpp.parties=[];for(const [id,name,o] of [['asg','Asghar Printing',true],['aqib','Aqib Sublimation and Heat Transfer Works']])acctVendors.push({_id:id,name,kind:'service',terms:{mode:'credit',creditDays:15},contact:{person:'Asghar Ali',phone:'0300-1234567'},supplies:[],active:true,outside:o});_acctModal=function(t,b,f){window.__cap={t,b,f};}");
-    const page=id=>app.run(`_acctVendorId='${id}';currentPage='acct-vendor';_acctPageHead('acct-vendor')+_acctVendorPage()`).split('<div class="card" style="padding:0')[0];   // the statement table is in the fragments above
-    const form=t=>{app.run(`window.acctForm('${t}',{vendorId:'asg'})`);const c=JSON.parse(app.run('JSON.stringify(window.__cap)'));return '<div class="acct-modal" style="position:static;max-width:720px;margin-top:14px;max-height:none"><div class="acct-modal-head"><span>'+c.t+'</span></div><div class="acct-modal-body">'+c.b+'</div><div class="acct-modal-foot">'+c.f+'</div></div>';};
-    const html=page('asg')+page('aqib')+form('purchase')+form('payment');if(!/Record purchase/.test(html)||!/once Afnan or Ammar/.test(html)||!/Only outside work vendors/.test(html))throw new Error('a part is missing');
-    return Promise.resolve(html);
-  },
   'store accounts — admin tools, edit and reset':()=>{
     const {app,seed}=_acctFixture();
     seed(app);

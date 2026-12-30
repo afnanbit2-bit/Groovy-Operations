@@ -17,6 +17,7 @@ module.exports=async function(){
     'PO-78-printing':bill('PO-78-printing',{status:'void',voidReason:'Wrong PO',voidedBy:'afnan',voidedAt:now}),
     'VP-1':pay('VP-1'),'VP-2':pay('VP-2',{by:'afnan',amount:300}),
     'VP-3':pay('VP-3',{amount:400,ts:now-9*86400000}),
+    'VA-1':row('VA-1',{kind:'adjust',bill:'PO-1404-printing',po:'PO-1404',job:'printing',amount:-600,note:'Ten spoiled'}),
     'OPEN-asg':row('OPEN-asg',{kind:'opening',by:'afnan',amount:-700})};
   const seed={ma_vendor_book:book,ma_parties:{
     asg:{id:'asg',kind:'vendor',code:'ASG',name:'Asghar Printing',active:true,desk:true,deskFrom:'2026-12-01',vendor:{roles:[],tax:{regime:'none'}}},
@@ -38,18 +39,18 @@ module.exports=async function(){
   {
     const {app}=mk();await app.run('maLoad()');
     const bal=code=>app.run(`(()=>{const c=_maCtx();const r=maTrialBalance(c.lines,c.idx,{book:'groovy'}).rows.find(x=>x.code==='${code}');return r?r.dr-r.cr:0;})()`);
-    eq('job work cost; dyeing on its own account',[bal('5030'),bal('5050')],[5000,900]);
-    eq('what we owe: bills less payments less what was paid too much before',bal('2010'),-(5900-2700-700));
+    eq('job work cost; dyeing on its own account',[bal('5030'),bal('5050')],[4400,900]);
+    eq('what we owe: bills less payments less what was paid too much before',bal('2010'),-(5900-600-2700-700));
     eq('the holder paid',bal('1011'),-2700);
     eq('the opening stands against opening balances',bal('3090'),-700);
     eq('debits equal credits',app.run("(()=>{const c=_maCtx();const t=maTrialBalance(c.lines,c.idx,{book:'groovy'});return [t.balanced,t.dr===t.cr];})()"),[true,true]);
     eq('one waiting for a price is not a document; a void one posts nothing',app.run("(()=>{const c=_maCtx();return [c.docs.some(d=>d.id==='PO-77-printing'),c.lines.some(l=>l.doc&&l.doc.id==='PO-78-printing')];})()"),[false,false]);
-    eq('the balance with one vendor',app.run("(()=>{const c=_maCtx();return c.lines.filter(l=>l.party==='asg'&&l.account==='2010').reduce((n,l)=>n+l.cr-l.dr,0);})()"),5000-2700-700);
+    eq('the balance with one vendor',app.run("(()=>{const c=_maCtx();return c.lines.filter(l=>l.party==='asg'&&l.account==='2010').reduce((n,l)=>n+l.cr-l.dr,0);})()"),5000-600-2700-700);
     eq('out this month counts the payments',app.run('_maMonthFlows(_maCtx())'),{inM:0,outM:2700});
     app.run("maRenderPage('ma-ledger')");
     s.ok('the ledger can be narrowed to them',app.el('main-content').innerHTML.includes('Vendor bills and payments'));
     const sheets=clone(app.run("maBooksSheets({cols:{ma_vendor_book:maData.vendorbook.map(d=>({id:d.id,data:d}))},failed:[],at:0})"));
-    s.ok('Download the books has their postings and rows',sheets.find(x=>x.name==='ma_vendor_book').rows.length===9&&sheets.find(x=>x.name==='Trial balance').rows.some(r=>r[1]==='Debits equal credits.'),J(sheets.map(x=>x.name)));
+    s.ok('Download the books has their postings and rows',sheets.find(x=>x.name==='ma_vendor_book').rows.length===10&&sheets.find(x=>x.name==='Trial balance').rows.some(r=>r[1]==='Debits equal credits.'),J(sheets.map(x=>x.name)));
   }
 
   s.section('Today shows what Mustafa paid');
@@ -67,6 +68,7 @@ module.exports=async function(){
     const {app}=mk();await app.run('maLoad()');
     const rail=id=>{app.run(`_maRail={kind:'doc',dt:'vendor',id:'${id}'}`);return app.run('_maRailHTML()');};
     const b=rail('PO-1404-printing'),p=rail('VP-1');
+    s.ok('an adjustment is named, with its reason',/Vendor adjustment/.test(text(rail('VA-1')))&&/Ten spoiled/.test(text(rail('VA-1'))),text(rail('VA-1')).slice(0,500));
     s.ok('no Edit, Void, Mark reviewed or file picker',![b,p].some(h=>/maEditDoc|maVoidDoc|maReviewDoc|ma-att-file/.test(h)));
     s.ok('the history says from what to what',/rate: ₨40 → ₨50/.test(text(b)),text(b).slice(0,900));
     s.ok('a void one says why and who',/Void — Wrong PO · Afnan/.test(text(rail('PO-78-printing'))));
@@ -102,21 +104,16 @@ module.exports=async function(){
     ['ma-overview','ma-parties','ma-ledger'].forEach(p=>{app.run(`maRenderPage('${p}')`);s.ok('no “party” or “parties” on '+p,!/\bpart(y|ies)\b/i.test(text(app.el('main-content').innerHTML)));});
     app.run("window.maPartyForm('asg')");
     const f=app.bodyHtml('ma-modal-back');
-    s.ok('the form has the vendor-account mark and its first day',/id="ma-f-desk" checked/.test(f)&&/id="ma-f-deskFrom"[^>]*value="2026-12-01"|value="2026-12-01"[^>]*id="ma-f-deskFrom"/.test(f));
+    s.ok('the form does not offer the vendor account: only the set-up step marks one',!/ma-f-desk/.test(f));
     const fill=x=>Object.keys(x).forEach(k=>{const e=app.el('ma-f-'+k);if(typeof x[k]==='boolean')e.checked=x[k];else e.value=x[k];});
-    const form={pkind:'vendor',name:'Asghar Printing',code:'ASG',costCentre:app.run('_maCtx().s.defaultCostCentre'),active:true,regime:'none',desk:true,deskFrom:''};
+    const form={pkind:'vendor',name:'Asghar Printing',code:'ASG',costCentre:app.run('_maCtx().s.defaultCostCentre'),active:true,regime:'none',pnotes:'New number'};
+    fill(Object.assign({},form,{pkind:'customer'}));
+    await app.run('window.maSaveForm()');
+    eq('one with a vendor account stays a vendor',batches.length,0);
     fill(form);
     await app.run('window.maSaveForm()');
-    eq('the mark without a first day is refused',batches.length,0);
-    fill({deskFrom:'2026-12-15'});
-    await app.run('window.maSaveForm()');
     const w=(batches[0]||[]).find(x=>x.col==='ma_parties');
-    eq('saved on the vendor',w&&[w.data.desk,w.data.deskFrom],[true,'2026-12-15']);
-    app.run("window.maPartyForm('asg')");
-    fill(Object.assign({},form,{desk:false}));
-    await app.run('window.maSaveForm()');
-    const w2=(batches[1]||[]).find(x=>x.col==='ma_parties');
-    eq('taken off again: both fields go',w2&&['desk','deskFrom'].filter(k=>k in w2.data),[]);
+    eq('an edit here leaves the mark alone',w&&[w.data.desk,w.data.deskFrom,w.data.notes],[true,'2026-12-01','New number']);
   }
   return s;
 };

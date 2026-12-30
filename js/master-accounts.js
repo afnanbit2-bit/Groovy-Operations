@@ -3377,8 +3377,6 @@ window.maPartyForm=function(id,kind){
       <div class="ma-grid2">${_maFld('regime','Usual tax',_maSel('regime',['none','sales','services'].map(k=>_maOpt(k,MA_TAX_LABELS[k],vd.tax&&vd.tax.regime||'none')).join(''),''))}
       ${_maFld('wht','Withholding %',_maIn('wht',vd.tax&&vd.tax.withholdingPct,{num:true,ph:'none'}))}</div>
       ${p?'':_maTermsFields(t)}
-      <div class="ma-grid2"><label class="ma-field"><span class="ma-lbl">Vendor account</span><label class="ma-chk"><input type="checkbox" id="ma-f-desk"${v.desk===true?' checked':''}> Mustafa keeps it with us; its POs come in by themselves</label></label>
-      ${_maFld('deskFrom','First PO day that counts',_maIn('deskFrom',v.deskFrom,{type:'date'}),'older work goes in the opening balance')}</div>
     </div>
     ${_maFld('pnotes','Notes',`<textarea class="ma-in" id="ma-f-pnotes" rows="2">${_maE(v.notes||'')}</textarea>`)}`;
   _maModal(p?'Edit '+p.name:v.kind==='vendor'?'New vendor':'New account',body,`<button class="ma-btn" onclick="window.maCloseModal()">Cancel</button><button class="ma-btn primary" id="ma-f-save" onclick="window.maSaveForm()">${p?'Save':'Add'}</button>`);
@@ -3420,10 +3418,9 @@ async function _maSaveParty(){
     vd.tax={regime:_maVal('ma-f-regime')||'none'};if(w!==null)vd.tax.withholdingPct=w;
     if(!before){vd.terms=Object.assign(_maTermsRead(),{from:c.today});vd.termsHistory=[];vd.rateCard=[];}
     p.vendor=vd;
-    if(_maChecked('ma-f-desk',p.desk===true)){p.desk=true;p.deskFrom=_maVal('ma-f-deskFrom');}else{delete p.desk;delete p.deskFrom;}
-  }else{delete p.desk;delete p.deskFrom;}
+  }
   const iss=maPartyIssues(p,{parties:maData.parties,settings:c.s});
-  const res={refuses:iss.filter(i=>i.level==='refuse').map(i=>Object.assign({},i,{field:['name','code','costCentre','deskFrom'].indexOf(i.field)>=0?i.field:null})),flags:iss.filter(i=>i.level==='flag')};
+  const res={refuses:iss.filter(i=>i.level==='refuse').map(i=>Object.assign({},i,{field:['name','code','costCentre'].indexOf(i.field)>=0?i.field:null})),flags:iss.filter(i=>i.level==='flag')};
   res.ok=!res.refuses.length;
   _maShowIssues(res);
   if(!res.ok)return;

@@ -917,9 +917,9 @@ function maPost(doc,idx,settings){
   }else if(doc.dt==='collection'){
     _maPostCollection(doc,push,s);
   }else if(doc.dt==='vendor'){
-    // A minus opening is money we had paid too much: push turns it around.
+    // A minus (an opening: we had paid too much; an adjustment: taken off) is turned around by push.
     const a=doc.amount||0;
-    if(doc.kind==='bill'){push(doc.job==='dye'?'5050':'5030',a,0);push('2010',0,a);}
+    if(doc.kind==='bill'||doc.kind==='adjust'){push(doc.job==='dye'?'5050':'5030',a,0);push('2010',0,a);}
     else if(doc.kind==='payment'){push('2010',a,0);push(doc.holder,0,a);}
     else if(doc.kind==='opening'){push('3090',a,0);push('2010',0,a);}
   }
@@ -1261,6 +1261,7 @@ function maPartyIssues(p,ctx){
     if(tx&&tx.withholdingPct!==undefined&&tx.withholdingPct!==null&&!(Number.isFinite(tx.withholdingPct)&&tx.withholdingPct>=0&&tx.withholdingPct<=100))bad('party.wht','Withholding is 0 to 100%.','tax');
   }
   // A vendor account counts POs from a named day: older work is in its opening balance.
+  if(p&&p.desk===true&&p.kind!=='vendor')bad('party.desk','It has a vendor account, so it stays a vendor.','kind');
   if(p&&p.desk===true&&!maIsDay(p.deskFrom))bad('party.deskFrom','Say the first PO day that counts in this vendor’s account.','deskFrom');
   if(p&&p.courier&&p.courier.cycle&&MA_COURIER_CYCLES.indexOf(p.courier.cycle)<0)bad('party.cycle','Unknown courier cycle.','cycle');
   // A party kept on a cost centre removed from Settings since may keep it
@@ -2075,7 +2076,7 @@ function maDocTitle(doc,idx){
     return c+' CPR '+(doc.ref||doc.no||'');
   }
   if(doc.dt==='collection')return 'Collection · '+(MA_COURIERS[doc.courier]||{name:doc.courier||'courier'}).name;
-  if(doc.dt==='vendor')return doc.kind==='bill'?'Vendor bill · '+(doc.job==='dye'?'garment dye':doc.job):doc.kind==='payment'?'Vendor payment':'Vendor opening balance';
+  if(doc.dt==='vendor')return doc.kind==='bill'||doc.kind==='adjust'?(doc.kind==='bill'?'Vendor bill · ':'Vendor adjustment · ')+(doc.job==='dye'?'garment dye':doc.job):doc.kind==='payment'?'Vendor payment':'Vendor opening balance';
   return doc.dt;
 }
 function maDocText(doc,idx,partyName){

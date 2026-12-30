@@ -14,7 +14,7 @@ console.log(`live ${L.md5(live)}: ${size(live)} B compiled, with the vendor book
 if(process.argv.includes('--size'))return;
 
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
-const {initializeTestEnvironment}=dep('@firebase/rules-unit-testing'),{doc,setDoc,updateDoc,getDoc,getDocs,deleteDoc,collection,query,where}=dep('firebase/firestore');
+const {initializeTestEnvironment}=dep('@firebase/rules-unit-testing'),{doc,setDoc,updateDoc,getDoc,getDocs,deleteDoc,collection,query,where,runTransaction}=dep('firebase/firestore');
 const core=require('./harness.js').loadApp({files:['js/ma-core.js','js/vendor-pass.js','js/vendor-accounts-core.js']}),J=JSON.stringify;
 const V=(fn,...a)=>JSON.parse(core.run(`JSON.stringify(${fn}(${a.map(x=>J(x)).join(',')}))`));   // through JSON: a harness object belongs to another realm
 
@@ -73,7 +73,7 @@ const V=(fn,...a)=>JSON.parse(core.run(`JSON.stringify(${fn}(${a.map(x=>J(x)).jo
 
   console.log('payments');
   for(const [name,o] of [['from the store drawer',{holder:'1010'}],['from the TCS wallet',{holder:'1060'}],['minus',{amount:-5}],['part of a rupee',{amount:5.5}],['pending',{status:'pending'}],['for a bill that is not there',{bill:'PO-9-printing'}],['for a bill of another vendor',{party:'febknit',bill:bill.id}],
-    ['more than that bill',{bill:bill.id,amount:10621}],['proof given at once',{attachments:[{publicId:'x'}]}],['a locked quarter',Object.assign({date:lockedDay},V('maPeriodLabels',lockedDay))]]){const w=pay('mustafa');await t('payment refused: '+name,false,raw(M,w.id,Object.assign(w.data,o)));}
+    ['proof given at once',{attachments:[{publicId:'x'}]}],['a locked quarter',Object.assign({date:lockedDay},V('maPeriodLabels',lockedDay))]]){const w=pay('mustafa');await t('payment refused: '+name,false,raw(M,w.id,Object.assign(w.data,o)));}
   const w1=pay('mustafa'),w2=Object.assign(pay('mustafa'));w2.data.bill=bill.id;w2.data.amount=10620;
   await t('Mustafa pays, it counts at once',true,put(M,w1));
   await t('Mustafa pays that one bill',true,put(M,w2));
@@ -89,6 +89,33 @@ const V=(fn,...a)=>JSON.parse(core.run(`JSON.stringify(${fn}(${a.map(x=>J(x)).jo
   const pr2=V('vacProof',pr.data,Object.assign(att('ammar'),{publicId:'ma/'+'b'.repeat(64)}));
   await t('a second proof, by Ammar',true,put(AM,pr2));
   await t('proof on a bill',false,()=>updateDoc(ref(M,bill.id),{attachments:pr.data.attachments}));
+
+  console.log('adjustments');
+  const ln=async()=>V('vacLines',{pos:cut,parties,book:[await got(bill.id)]})[0],adj=async(u,amount)=>V('vacAdjust',{line:await ln(),amount,note:'Ten spoiled'},me(u)),a1=await adj('mustafa','-500');
+  for(const [name,o] of [['0',{amount:0}],['half a rupee',{amount:-1.5}],['more off than the bill',{amount:-10621}],['no reason',{note:' '}],['no such bill',{bill:'PO-9-printing'}],['a payment as its bill',{bill:w1.id}],['another vendor',{party:'febknit'}],['another PO',{po:'PO-9'}],['as Afnan',{by:'afnan'}],['born void',{status:'void'}],['a holder',{holder:'1011'}]])
+    await t('adjustment refused: '+name,false,raw(M,a1.id,Object.assign({},a1.data,o)));
+  await t('Raees adjusts a bill',false,raw(as('raees'),a1.id,Object.assign({},a1.data,{by:'raees'})));
+  await t('Mustafa takes 500 off',true,put(M,a1));
+  await t('… and changes it afterwards',false,()=>updateDoc(ref(M,a1.id),{amount:-400}));
+  const a2=await adj('ammar','700');await t('Ammar adds 700',true,put(AM,a2));
+  await t('Mustafa cancels it, with a reason',true,put(M,V('vacVoid',a2.data,'Agreed otherwise',me('mustafa'),[await got(bill.id),a1.data,a2.data])));
+
+  console.log('set up, and the store vendor');
+  const sv=(f,id)=>doc(f,'acct_vendors',id);
+  await env.withSecurityRulesDisabled(async x=>{await setDoc(sv(x.firestore(),'s1'),{name:'Aqib Prints',kind:'service'});await setDoc(sv(x.firestore(),'s2'),{name:'Thread',kind:'goods'});});
+  const plan={pos:[{id:'PO-9',flow:2,createdAt:day,jobs:[{kind:'sublimation',vendor:'Aqib'}]}],parties:[],book:[],docs:[],stores:[{id:'s1',name:'Aqib Prints',moved:null,balance:300}],today:day};
+  const su=u=>V('vacSetup',{row:V('vacSetupPlan',plan).find(r=>r.job==='sublimation'),party:'new',day,opening:300,stores:['s1']},Object.assign(me(u),{byName:u}),plan);
+  const all=(f,l)=>()=>runTransaction(f,async tx=>{l.forEach(w=>w.merge?tx.set(doc(f,w.col,w.id),w.data,{merge:true}):tx.set(doc(f,w.col,w.id),w.data));});
+  const s1=su('afnan');if(s1.error)throw new Error(s1.error);
+  await t('Mustafa sets a vendor up',false,all(M,s1.writes));
+  await t('the opening alone, before the vendor is marked',false,all(A,s1.writes.filter(w=>w.col==='ma_vendor_book')));
+  await t('Afnan sets a vendor up, all in one save',true,all(A,s1.writes));
+  const R=as('raees');
+  await t('Raees changes a store vendor',true,()=>setDoc(sv(R,'s2'),{name:'Thread house',kind:'goods'}));
+  await t('Raees marks one as moved',false,()=>updateDoc(sv(R,'s2'),{moved:{day,at:now(),by:'raees'}}));
+  await t('Raees makes one already moved',false,()=>setDoc(sv(R,'s3'),{name:'X',moved:{day,at:now(),by:'raees'}}));
+  await t('Raees\'s old page saves over a moved one',false,()=>setDoc(sv(R,'s1'),{name:'Aqib Prints',kind:'service'}));
+  await t('an owner\'s old page too',false,()=>setDoc(sv(A,'s1'),{name:'Aqib Prints',kind:'service'}));
 
   console.log('by hand, opening, void');
   const o={parties,book:[],pos:[]},hand=V('vacAddPo',{po:'po 1390',job:'dye',party:'febknit',articleName:'Hoodie',pieces:'60'},me('mustafa'),o);
@@ -109,14 +136,14 @@ const V=(fn,...a)=>JSON.parse(core.run(`JSON.stringify(${fn}(${a.map(x=>J(x)).jo
   await t('Mustafa voids the opening',false,raw(M,op.id,vd(await got(op.id),'mustafa','x')));
   await t('void without a reason',false,raw(M,w1.id,vd(pr2.data,'mustafa','')));
   await t('void that also changes the amount',false,raw(M,w1.id,Object.assign(vd(pr2.data,'mustafa','x'),{amount:1})));
-  await t('Mustafa voids his own payment',true,put(M,V('vacVoid',pr2.data,'Typed twice',me('mustafa'))));
+  await t('Mustafa voids his own payment',true,put(M,V('vacVoid',pr2.data,'Typed twice',me('mustafa'),[])));
   await t('proof on a void payment',false,put(M,{id:w1.id,data:Object.assign({},await got(w1.id),{attachments:pr2.data.attachments.concat(att('mustafa'))})}));
-  await t('Mustafa voids the bill',true,put(M,V('vacVoid',await got(bill.id),'Wrong vendor',me('mustafa'))));
+  await t('Mustafa voids the bill',true,put(M,V('vacVoid',await got(bill.id),'Wrong vendor',me('mustafa'),[])));
   const back=V('vacEdit',await got(bill.id),{party:'febknit'},me('mustafa'),'It was Febknit');
   await t('a void bill entered again keeps its void in the history',back.data.edits[2].before.voidReason==='Wrong vendor',put(M,back));
   await t('delete, by Mustafa',false,()=>deleteDoc(ref(M,bill.id)));await t('delete, by Afnan',false,()=>deleteDoc(ref(A,bill.id)));
   const old=Object.assign({},b,{no:'PO-300-embroidery',po:'PO-300',date:lockedDay},V('maPeriodLabels',lockedDay));await seed(old);
   await t('a bill in a locked quarter is moved out of it',false,put(A,V('vacEdit',old,{date:day},me('afnan'),'x')));
-  await t('a bill in a locked quarter is voided',false,put(A,V('vacVoid',old,'x',me('afnan'))));
+  await t('a bill in a locked quarter is voided',false,put(A,V('vacVoid',old,'x',me('afnan'),[])));
   console.log(bad?`${bad} of ${n} NOT as expected`:`all ${n} as expected`);await env.cleanup();process.exit(bad?1:0);
 })().catch(e=>{console.log(e);process.exit(1);});
