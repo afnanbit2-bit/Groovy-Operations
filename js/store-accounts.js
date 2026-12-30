@@ -745,7 +745,7 @@ function _acctTile(label,value,opts){
 }
 
 /* ── LEDGER ── */
-function _acctLedgerPage(){
+function _acctLedgerOldHtml(){
   const b=_acctBalances();
   const floats=_acctOpenFloats();
   const floatSum=floats.reduce((s,f)=>s+f.left,0);
@@ -784,7 +784,7 @@ function _acctLedgerPage(){
 // The ledger's tabs: All entries, one BOOK per money account (Cash book,
 // MCB book, GROOVY MCB book, UBL book — read off ACCT_ACCOUNTS), Payables.
 function _acctViews(){return [['all','All entries']].concat(ACCT_ACCOUNTS.map(a=>[a.key,a.short+' book']),[['payables','Payables']]);}
-function _acctAlerts(floats){
+function _acctAlertItems(floats){
   const s=_acctSettings();const today=_acctToday();const mo=_acctThisMonth();
   const items=[];
   // Pay day: what is owed across every vendor, so the drawer can be planned.
@@ -838,6 +838,10 @@ function _acctAlerts(floats){
     if(e.status==='pending'&&_acctCanEntry())items.push({k:'warn',t:`Cash in of ${_acctPKR(e.amount)} (${_acctViaText(e.via)}) recorded by ${_acctEsc(e.byName||e.by)} — <b>confirm you received it</b>`,go:`window.acctOpenEntry('${e._id}')`});
     if(ssStockUnposted(e,Date.now()))items.push({k:'urgent',t:`Purchase ${_acctDateLabel(e.date)} ${_acctEsc(_acctVendorName(e))} — <b>stock was not posted to inventory</b>${e.stockError?' ('+_acctEsc(e.stockError)+')':''}`,go:`window.acctOpenEntry('${e._id}')`});
   }
+  return items;
+}
+function _acctAlerts(floats){
+  const items=_acctAlertItems(floats);
   if(!items.length)return '';
   return `<div class="acct-alerts">${items.slice(0,8).map(i=>`<div class="acct-alert ${i.k}" onclick="${i.go}">${i.t}</div>`).join('')}${items.length>8?`<div class="acct-alert info">+${items.length-8} more</div>`:''}</div>`;
 }
@@ -885,6 +889,65 @@ function _acctLedgerTable(rows,opening,closing){
   h+=`</table></div>`;
   if(pages>1)h+=`<div class="acct-pager"><button class="btn-outline" ${_acctPage===0?'disabled':''} onclick="window.acctPageNav(${_acctPage-1})">← Newer</button><span>Page ${_acctPage+1} / ${pages}</span><button class="btn-outline" ${_acctPage>=pages-1?'disabled':''} onclick="window.acctPageNav(${_acctPage+1})">Older →</button></div>`;
   return h;
+}
+// ── New look (ui-kit/src/screens/accounts/StoreLedger.tsx): the ledger page body (tiles, alerts, book tabs, filters, table) ─────────────
+// Behind the per-user flag in js/kit-mount.js (kitEnabled('StoreLedger'), off for everyone). Flag off, or the kit fails to load or throws:
+// _acctLedgerOldHtml() draws today's page, byte for byte. VIEW ONLY: every number comes from the functions the old page uses (_acctBalances,
+// _acctRows, _acctAlertItems ...), the page state (book, period, filters, page) stays in this file's own variables, and every button calls the
+// function today's button calls, so a reload keeps the chosen book, period and filters. The page head (tabs, + New entry) stays the old one.
+let _acctKitFocusQ=false;
+function _acctKitOn(key){return typeof kitEnabled==='function'&&kitEnabled(key);}
+function _acctKitSegs(html){   // '<b>x</b> y' (built with _acctEsc) to [{b:true,t:'x'},{t:' y'}]: plain data, no markup crosses to React
+  const un=s=>String(s).replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&');
+  const out=[];String(html).split(/(<b>|<\/b>)/).reduce((bold,part)=>{if(part==='<b>')return true;if(part==='</b>')return false;if(part)out.push(bold?{b:true,t:un(part)}:{t:un(part)});return bold;},false);
+  return out;
+}
+function _acctKitLedgerModel(){
+  const b=_acctBalances(),floats=_acctOpenFloats(),floatSum=floats.reduce((s,f)=>s+f.left,0),runnerOwed=_acctTotalRunnerOwed(),payables=_acctTotalPayables();
+  const overdue=acctVendors.reduce((s,v)=>s+_acctVendorAging(v._id).overdue,0);
+  const {rows,opening,closing}=_acctRows();
+  const book=_acctIsMoney(_acctView)||_acctView==='payables';
+  const total=rows.length,pages=Math.max(1,Math.ceil(total/ACCT_PAGE_SIZE));
+  if(_acctPage>=pages)_acctPage=pages-1;
+  const shown=rows.slice().reverse().slice(_acctPage*ACCT_PAGE_SIZE,(_acctPage+1)*ACCT_PAGE_SIZE);
+  const live=rows.filter(r=>r.e.status!=='void');
+  const sums=live.reduce((s,r)=>{for(const a of ACCT_ACCOUNTS)s[a.key]+=r.fx[a.key];s.pay+=r.fx.payable;return s;},Object.assign(_acctZeroAccounts(),{pay:0}));
+  const alerts=_acctAlertItems(floats);
+  const q=_acctKitFocusQ;_acctKitFocusQ=false;
+  return{
+    tiles:ACCT_ACCOUNTS.map(a=>({key:a.key,label:a.label,value:b[a.key],danger:b[a.key]<0}))
+      .concat([{key:'payables',label:'Owed to vendors',value:payables,danger:overdue>0,sub:(overdue>0?_acctPKR(overdue)+' overdue':(payables?'nothing overdue':''))}])
+      .concat([{key:'runners',label:'With runners',value:floatSum,danger:floats.some(f=>_acctDaysBetween(f.date,_acctToday())>_acctSettings().floatRedDays),sub:(floats.length?floats.length+' open float'+(floats.length>1?'s':''):'no open floats')+(runnerOwed?' · owed to runners '+_acctPKR(runnerOwed):'')}]),
+    alerts:alerts.slice(0,8).map(i=>({k:i.k,segs:_acctKitSegs(i.t),go:i.go})),moreAlerts:Math.max(0,alerts.length-8),
+    views:_acctViews().map(v=>({key:v[0],label:v[1]})),view:_acctView,book,payablesView:_acctView==='payables',
+    accounts:ACCT_ACCOUNTS.map(a=>({key:a.key,short:a.short})),
+    period:{preset:_acctPeriod.preset,from:_acctPeriod.from||'',to:_acctPeriod.to||'',label:_acctPeriodLabel()},
+    types:Object.entries(ACCT_TYPES).filter(t=>t[0]!=='opening').map(t=>({key:t[0],label:t[1].label})),
+    vendors:acctVendors.slice().sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(v=>({id:v._id,name:v.name||''})),
+    filter:{type:_acctFilter.type||'',vendor:_acctFilter.vendor||'',q:_acctFilter.q||''},focusQ:q,
+    rows:shown.map(r=>{const e=r.e;return{id:e._id,date:_acctDateLabel(e.date),type:ACCT_TYPES[e.type]?ACCT_TYPES[e.type].label:e.type,particulars:_acctParticulars(e),who:_acctVendorName(e)||e.person||'',ref:e.ref||'',source:_acctSourceLabel(e),
+      inn:r.inn,out:r.out,bal:r.bal!=null&&e.status!=='void'?r.bal:null,fx:Object.assign({},r.fx),amount:e.amount,void:e.status==='void',pending:e.status==='pending',
+      review:!!(e.needsReview&&!e.reviewedAt&&e.status!=='void'),stockBad:!!ssStockUnposted(e,Date.now()),stockOk:e.stockPosted===true,photo:!!e.photo,edits:e.edits&&e.edits.length?e.edits.length:0};}),
+    opening,closing,total,tin:live.reduce((s,r)=>s+r.inn,0),tout:live.reduce((s,r)=>s+r.out,0),sums,
+    page:_acctPage,pages,periodLabel:_acctPeriodLabel(),filtered:!!(_acctFilter.q||_acctFilter.type||_acctFilter.vendor)};
+}
+function _acctKitLedgerActions(){
+  return{
+    setView:v=>window.acctSetView(v),setPeriod:p=>window.acctSetPeriod(p),setRange:(k,v)=>window.acctSetRange(k,v),setFilter:(k,v)=>window.acctSetFilter(k,v),
+    search:v=>{_acctKitFocusQ=true;window.acctSearch(v);},pageNav:n=>window.acctPageNav(n),open:id=>window.acctOpenEntry(id),exportXlsx:()=>window.acctExportPrompt(),
+    alertGo:go=>{const d=document.createElement('div');d.setAttribute('onclick',go);d.click();},   // the old alert's own click string, run the way the old page runs it
+    openOld:()=>{const h=document.getElementById('acct-kit-host');if(h&&typeof kitUnmount==='function')kitUnmount(h);if(h)h.innerHTML=_acctLedgerOldHtml();},
+  };
+}
+function _acctLedgerKitMount(){
+  const host=document.getElementById('acct-kit-host');
+  if(!host)return;
+  kitMount(host,'StoreLedger',{vm:_acctKitLedgerModel(),actions:_acctKitLedgerActions()},()=>{if(host.isConnected!==false)host.innerHTML=_acctLedgerOldHtml();},'StoreLedger');
+}
+function _acctLedgerPage(){
+  if(!_acctKitOn('StoreLedger'))return _acctLedgerOldHtml();
+  setTimeout(_acctLedgerKitMount,0);
+  return '<div id="acct-kit-host"></div>';
 }
 window.acctSetView=function(v){_acctView=v;_acctPage=0;_acctRerender();};
 window.acctSetPeriod=function(p){_acctPeriod.preset=p;_acctPage=0;if(p==='custom'&&!_acctPeriod.from){_acctPeriod.from=_acctThisMonth()+'-01';_acctPeriod.to=_acctToday();}_acctRerender();};
