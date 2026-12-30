@@ -501,6 +501,7 @@ const SNAP_CKPT_EVERY_PAGES = 4;             // = 32 snapshots
 const PRIOR_PAGE_SIZE = 10;                  // a year doc holds thousands of numbers: few at a time, and only the plain data is kept
 const CKPT_CHUNK_BYTES = 400 * 1024;         // one checkpoint doc stays far under the 1 MiB limit
 const CKPT_MAX_AGE_DAYS = 14;                // a full rebuild's checkpoint older than this starts over
+const STALL_MS = 150 * 1000;                 // one page read with no answer for this long is a hung read: the run records where and stops (a hang looks exactly like a silent death)
 const QUOTA_BACKOFF_MS = 60 * 60 * 1000;     // after a quota error: no automatic run before this has passed
 // Automatic runs (schedule, watchdog) that started and never succeeded are counted in status.auto_attempts, BEFORE any reading, so a
 // run that is killed counts too. After MAX_AUTO_ATTEMPTS in a row, one automatic run per CAPPED_GAP_MS; an owner's button (force) always runs.
@@ -523,11 +524,17 @@ const PAGE_SIZE = 500;
 const PAGE_PAUSE_MS = 150;
 const READ_BUDGET = { nightly: 150000, full: 400000 };
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function withStall(promise, ms, what) {
+  if (!ms) return promise;
+  let t;
+  const stall = new Promise((_, rej) => { t = setTimeout(() => rej(new Error('stalled: no answer after ' + Math.round(ms / 1000) + ' s ' + what)), ms); });
+  return Promise.race([promise, stall]).finally(() => clearTimeout(t));
+}
 async function pagedEach(query, rd, label, o) {
   let last = (o && o.after) || null;
   const ps = (o && o.pageSize) || rd.pageSize;   // a heavy collection asks for smaller pages
   for (;;) {
-    const page = await (last ? query.limit(ps).startAfter(last) : query.limit(ps)).get();
+    const page = await withStall((last ? query.limit(ps).startAfter(last) : query.limit(ps)).get(), rd.stallMs, 'reading ' + label + ' page ' + (rd.pages + 1) + ' (' + rd.reads + ' docs read in this run)');
     const docs = page.docs || [];
     rd.pages++;
     rd.reads += docs.length;
@@ -646,7 +653,7 @@ async function runRollup(opts) {
   let windowFrom = mode === 'full' ? '0000-01-01' : dayStr(dayNum(today) - (TRAILING_DAYS - 1));
   let readFrom = mode === 'full' ? windowFrom : dayStr(dayNum(windowFrom) - BUFFER_DAYS);
   const base = { version: ROLLUP_VERSION, mode, upgraded_to_full: upgraded, triggered_by: opts.triggeredBy || 'schedule', started_at: nowIso, window: { from: mode === 'full' ? null : windowFrom, to: today } };
-  const rd = { pageSize: opts.pageSize || PAGE_SIZE, pauseMs: opts.pauseMs === undefined ? PAGE_PAUSE_MS : opts.pauseMs, sleep: opts.sleep || realSleep, budget: opts.readBudget || READ_BUDGET[mode], reads: 0, pages: 0 };
+  const rd = { pageSize: opts.pageSize || PAGE_SIZE, pauseMs: opts.pauseMs === undefined ? PAGE_PAUSE_MS : opts.pauseMs, sleep: opts.sleep || realSleep, budget: opts.readBudget || READ_BUDGET[mode], reads: 0, pages: 0, stallMs: opts.stallMs === undefined ? STALL_MS : opts.stallMs };
 
   // the status doc as this run keeps it; every write sends the whole thing
   const status = Object.assign({}, prev || {}, base, { state: 'running', heartbeat_at: iso(t0), resumed: !!ck, auto_attempts: opts.force ? attempts : attempts + 1 });
@@ -761,8 +768,9 @@ async function runRollup(opts) {
       const liQ = mode === 'full' ? db.collection('shopify_line_items') : db.collection('shopify_line_items').where('order_created_at', '>=', readFrom);
       const r = await pagedEach(liQ, rd, 'shopify_line_items', {
         after: liAfter,
-        onPage: (docs) => accLineItems(st.acc, docs.map((d) => d.data()), P.prodBySku, shadow),
-        afterPage: async (id) => { st.liCursor = id; await beat(CKPT_EVERY_PAGES); },
+        // once a fatal handler has fired nothing more is folded and the cursor stays put, so the checkpoint it writes always matches its cursor
+        onPage: (docs) => { if (!aborted) accLineItems(st.acc, docs.map((d) => d.data()), P.prodBySku, shadow); },
+        afterPage: async (id) => { if (aborted) return; st.liCursor = id; await beat(CKPT_EVERY_PAGES); },
         stop: expired
       });
       if (!r.done) return await stopHere();
@@ -774,8 +782,8 @@ async function runRollup(opts) {
       const r = await pagedEach(snapQ, rd, 'shopify_inventory_snapshots', {
         after: snapAfter,
         pageSize: Math.min(rd.pageSize, SNAP_PAGE_SIZE),
-        onPage: (docs) => { for (const d of docs) st.recs.push(snapRecord({ id: d.id, data: d.data() }, P.prodBySku)); },
-        afterPage: async (id) => { st.snapCursor = id; await beat(SNAP_CKPT_EVERY_PAGES); },
+        onPage: (docs) => { if (aborted) return; for (const d of docs) st.recs.push(snapRecord({ id: d.id, data: d.data() }, P.prodBySku)); },
+        afterPage: async (id) => { if (aborted) return; st.snapCursor = id; await beat(SNAP_CKPT_EVERY_PAGES); },
         stop: expired
       });
       if (!r.done) return await stopHere();

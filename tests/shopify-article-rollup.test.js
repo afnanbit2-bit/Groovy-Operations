@@ -49,6 +49,7 @@ function makeDb(docs){
     async get(){
       op('query '+col);state.queries++;state.perCol[col]=(state.perCol[col]||0)+1;
       if(state.failOn&&state.failOn(col,state.perCol[col]))throw new Error('8 RESOURCE_EXHAUSTED: Quota exceeded.');
+      if(state.hangOn&&state.hangOn(col,state.perCol[col]))await new Promise(()=>{});
       const rng=filters.filter(f=>f[1]==='>=').map(f=>f[0])[0];
       let out=Object.keys(state.docs).filter(k=>k.indexOf(col+'/')===0).map(k=>({id:k.slice(col.length+1),d:state.docs[k]}))
         .filter(x=>filters.every(([f,op,v])=>op==='>='?x.d[f]>=v:x.d[f]===v));
@@ -823,6 +824,19 @@ module.exports=async function(){
         }
         const p=makeDb(clone(docsBig)),clk=mkClk();const {log}=await drive(p,clk,{pageSize:10,deadlineMs:2*STEP,log:()=>{}});
         s.ok('planned stops at the deadline are not failures: '+log.length+' slices ran to the end',log.length>R.MAX_AUTO_ATTEMPTS+1&&log[log.length-1]==='done');
+      }
+      // (k) a hung read is a recorded failure, not a silent death: the run stops saying where, keeps its checkpoint, and the next run resumes to the same bytes
+      {
+        const b=makeDb(clone(docsBig)),clk=mkClk();
+        b.state.hangOn=(col,n)=>col==='shopify_line_items'&&n===6;
+        const r=await R.runRollup({db:b.db,nowMs:NOWB,clock:()=>clk.t,sleep:async()=>{clk.t+=STEP;},pauseMs:0,pageSize:10,stallMs:40,log:()=>{}});
+        const st=b.state.docs['shopify_rollup_meta/status'];
+        s.ok('state failed with a "stalled" text naming the collection and page',r.state==='failed'&&st.state==='failed'&&/stalled: no answer after .* reading shopify_line_items page \d+/.test(st.error));
+        s.ok('what was read is kept as a checkpoint',!!st.checkpoint&&ckptDocs(b.state).length>=1);
+        const {a,ra}=await ref(docsBig);
+        b.state.hangOn=null;clk.t+=60000;
+        const {r:r2}=await drive(b,clk,{pageSize:10,log:()=>{}});
+        sameAsOld('after a stalled read',{a,ra,b},r2);
       }
       // the watchdog's reading of these states
       {
