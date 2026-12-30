@@ -66,6 +66,7 @@ function _phkRow(r){
   const po=r.po,li=phEl('li','phk-row'+(r.urgent?' urgent':'')),pic=phEl('span','wb-pic phk-pic'),src=_plibImg(po.imgFront,160),live=r.at!==undefined,kept=!live&&poeKept(po);
   if(src){const i=document.createElement('img');i.src=src;i.alt='';i.loading='lazy';pic.appendChild(i);}
   const no=phEl('button','phk-no',po.id),open=()=>phkOpen(po.id,live?'':'sheet');no.setAttribute('type','button');no.addEventListener('click',open);
+  const head=phEl('span','phk-head',null,[no]);if(['draft','in_progress'].includes(poeStageOf(po)))head.appendChild(phEl('span','wb-tag line',phI18nD('poe.s_draft')));   // a draft until it is made live, also when a part is cut
   const tags=phEl('span','phk-tags');
   if(r.urgent)tags.appendChild(phEl('span','wb-tag urg',phI18nD('poe.p_urgent')));else if(r.high)tags.appendChild(phEl('span','wb-tag',phI18nD('poe.p_high')));
   const jobs=vgpJobs(po).map(j=>phEl('span','',phI18nD('poe.job_at',{job:phI18nD('poe.job_'+j.kind),vendor:j.vendor})));
@@ -78,7 +79,7 @@ function _phkRow(r){
     if(r.hold)state.appendChild(phEl('span','phk-hold',phI18nD('cutting.hold',{why:r.hold.reason||'—'})));
   }
   const cell=(cls,kids)=>phEl('span','phk-c '+cls,null,kids),pcs=live?povCut(po).cut:Number(po.qty)||0;
-  [pic,cell('phk-id',[no,tags]),cell('phk-name',[phEl('b','',po.name||'—'),phEl('span','wb-mute',[po.code,po.colour].filter(Boolean).join(' · '))]),cell('phk-pcs',[phEl('b','',String(pcs)),phEl('span','wb-mute',phI18nD('cutting.pieces'))]),
+  [pic,cell('phk-id',[head,tags]),cell('phk-name',[phEl('b','',po.name||'—'),phEl('span','wb-mute',[po.code,po.colour].filter(Boolean).join(' · '))]),cell('phk-pcs',[phEl('b','',String(pcs)),phEl('span','wb-mute',phI18nD('cutting.pieces'))]),
     cell('phk-jobs',jobs),state,
     live?_phkBtn('','cutting.open',open):(r.started||kept)&&poeCanEnter(session.u)?_phkBtn('key','poe.continue',()=>phkOpen(po.id,'entry')):_phkBtn(r.started?'':'key','cutting.sheet',open)].forEach(n=>li.appendChild(n));
   return li;

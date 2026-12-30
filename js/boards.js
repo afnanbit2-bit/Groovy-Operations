@@ -13420,10 +13420,6 @@ document.addEventListener('pointerup',()=>{
 document.addEventListener('pointercancel',()=>{_boardsGestureActive=false;});
 
 // ── Presence strip ──
-function _boardsInitials(name){
-  const p=String(name||'').trim().split(/\s+/);
-  return((p[0]||'?')[0]+(p.length>1?p[p.length-1][0]:'')).toUpperCase();
-}
 function _boardsRenderPresence(){
   const host=document.getElementById('board-peers');
   if(!host)return;

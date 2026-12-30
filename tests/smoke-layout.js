@@ -438,7 +438,7 @@ async function _phkFragment(o){
   d.a.run("_plibImg=u=>u||'';_posLoadAt=Date.now();_posLoadFailed=[];phkRender(document.getElementById('main-content'))");await new Promise(x=>setTimeout(x,20));
   d.a.run("_phk.msg={key:'cutting.old',p:{po:'PO-012'},old:'PO-012'};_phkPaint()");
   const html=domkit.toHtml(d.host());
-  [/phk-hold/,/phk-late/,/wb-tag urg/,/Aqib Sublimation/,/PO-119/,/made the old way/].forEach(rx=>{if(!rx.test(html))throw new Error('cutting fragment: the markup lacks '+rx);});
+  [/phk-hold/,/phk-late/,/wb-tag urg/,/wb-tag line/,/Aqib Sublimation/,/PO-119/,/made the old way/].forEach(rx=>{if(!rx.test(html))throw new Error('cutting fragment: the markup lacks '+rx);});
   return{html:'<button class="btn-sm" onclick="void 0">First control in the content</button><div class="ph-panel">'+html+'</div>',widths:o.widths};
 }
 // Production Ops ▸ Monitor (12 Oct 2026): the REAL js/ph-ui.js + js/ph-mod-monitor.js over tests/ph-dom.js's small DOM, with the

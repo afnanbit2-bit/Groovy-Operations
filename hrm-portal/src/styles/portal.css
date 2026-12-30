@@ -86,6 +86,9 @@ html[data-theme="dark"] #gbtip{background:#26262b}
 .btn.dng{background:var(--dng-bg);color:var(--dng-fg)}
 .btn[disabled]{opacity:.5;cursor:not-allowed}
 /* table */
+/* a table that keeps its full width on a desktop and drops its .hs columns on a phone, so the key columns fit without a sideways scroll */
+.kt-narrow{min-width:640px}
+@media (max-width:640px){.kt-narrow{min-width:0}.kt-narrow .hs{display:none}.kt-narrow td.wr{min-width:110px;padding-top:6px;padding-bottom:6px}}
 .tw{overflow-x:auto;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
 table.kt{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .kt th,.kt td{padding:0 12px;height:38px;border-bottom:1px solid var(--border);white-space:nowrap;text-align:left;background:var(--surface)}
@@ -129,6 +132,11 @@ table.kt{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .mh b{flex:1;font-size:14.5px;font-weight:600;min-width:0}
 .mb{padding:14px;overflow:auto;min-height:0}
 .mf{display:flex;justify-content:flex-end;gap:8px;padding:12px 14px;border-top:1px solid var(--border);flex-wrap:wrap}
+/* Payslip dialog footer: the Unapprove + Mark paid on the left, Download PDF + Check slip + Close on the right. Five buttons fit one row in the 520px dialog (1280 screens); on a 360px phone the right group drops to its own row, right-aligned: two clean rows, no button wraps alone, nothing cut off. */
+.mf:has(>.pf-grp){justify-content:space-between;row-gap:8px}
+.pf-grp{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.pf-grp.pf-end{margin-left:auto;justify-content:flex-end}
+.pf-grp .btn{white-space:nowrap}
 .dscrim{position:absolute;inset:0;background:var(--scrim);display:flex;justify-content:flex-end}
 .sdrawer{background:var(--surface);color:var(--text);border-left:1px solid var(--border);box-shadow:var(--pop-shadow);width:min(440px,100%);height:100%;display:flex;flex-direction:column;animation:drin .18s ease-out}
 @keyframes drin{from{transform:translateX(24px);opacity:.4}to{transform:none;opacity:1}}
@@ -262,6 +270,16 @@ select.inp.kin{padding-right:6px}
   .ed-sws{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 .pill.violet{background:var(--v-bg);color:var(--v-fg)}
+/* second check on a payslip: an outlined tag beside the Approved pill, never a pill colour (green means Paid) */
+.ck-tag{display:inline-flex;align-items:center;height:20px;padding:0 8px;margin-left:6px;border-radius:6px;font-size:12px;font-weight:500;white-space:nowrap;background:transparent;border:1px solid var(--b-fg);color:var(--b-fg)}
+.ck-tag.wait{border-style:dashed;border-color:var(--a-fg);color:var(--a-fg)}
+.chip-f{height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--b-bd,var(--border));background:transparent;color:inherit;font:inherit;font-size:13px;font-weight:500;cursor:pointer}
+.chip-f.on{border-color:var(--a-fg);color:var(--a-fg);background:var(--a-bg)}
+.nc-row{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:4px}
+.nc-t{margin-left:0}
+.nc-why{display:block;max-width:230px;white-space:normal;overflow-wrap:anywhere}
+.nc-ask{margin-top:10px}
+.nc-ask-b{display:flex;flex-direction:column;gap:8px;width:100%}
 
 /* My Team fills the whole content area; the chart is absolutely positioned inside it (mock: .orgvp.full) */
 .fillpage{position:absolute;inset:0}
