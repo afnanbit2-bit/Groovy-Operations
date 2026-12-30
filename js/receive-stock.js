@@ -28,8 +28,9 @@ function _whrRead(){let raw=null;try{raw=localStorage.getItem(WHR_KEY+session.u)
 /* ── the page ── */
 function whrSectionHTML(){
   if(!whrCanLook())return'<div class="empty">Receive stock is for the warehouse and the owners.</div>';
-  Promise.resolve().then(whrMount);
-  return'<div id="whr" class="whr"></div>';
+  const cmp=typeof whrCanCompare==='function'&&whrCanCompare(),on=cmp&&_whr.view==='cmp';
+  Promise.resolve().then(on?whrCompareMount:whrMount);
+  return(cmp?whrTabsHTML(on):'')+`<div id="${on?'whr-cmp':'whr'}" class="whr"></div>`;
 }
 function whrMount(){
   const root=_whr$('whr');if(!root||!whrCanLook())return;

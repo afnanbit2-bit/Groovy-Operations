@@ -7769,6 +7769,19 @@ html[data-theme=dark] .whr{--w-card:oklch(0.205 0 0);--w-foreground:oklch(0.95 0
   .whr-ln .whr-how{grid-row:2;grid-column:3;text-align:right}.whr .whr-acts .whr-btn{flex:1;padding:0 8px;white-space:nowrap}}
 /* On a phone the app's bug button would sit on Save or on a + : it is left out on this one page. */
 @media(max-width:899px){body:has(#whr) #bug-report-fab{display:none!important}}
+.whr.whr-tabs{display:block;margin-bottom:12px;padding-bottom:0}
+.whr-tabs .whr-seg{margin:0;max-width:26rem}
+#whr-cmp{grid-template-columns:minmax(0,1fr)}
+.whr-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.whr-tiles .whr-card{display:grid;gap:4px}
+.whr-cr{display:grid;grid-template-columns:minmax(0,2fr) 60px 80px 80px 110px minmax(0,1.4fr);gap:4px 12px;align-items:start;border-top:1px solid var(--w-border);padding:10px 0;margin-top:10px;font-variant-numeric:tabular-nums}
+.whr-cr+.whr-cr{margin-top:0}
+.whr-cr>div>.whr-how,.whr-ca>b{display:block}
+.whr-ca{overflow-wrap:anywhere}
+.whr-cd b{border-radius:6px;padding:1px 8px;margin-left:-8px}
+.whr-cr.short .whr-cd b{background:var(--w-destructive-soft);color:var(--w-destructive-soft-foreground)}
+.whr-cr.over .whr-cd b{background:var(--w-warning-soft);color:var(--w-warning-soft-foreground)}
+@media (max-width:759px){#whr-cmp .whr-r{flex-wrap:wrap}.whr-tiles{gap:8px}.whr-tiles .whr-card{padding:10px}.whr-tiles .whr-big{font-size:26px}.whr-cr{grid-template-columns:repeat(3,minmax(0,1fr))}.whr-ca,.whr-cd,.whr-cp{grid-column:1/-1}.whr-cn{align-self:end}}
 /* receive-stock END */
 
 /* payroll-phase-b START */

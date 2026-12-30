@@ -117,4 +117,24 @@ function whrAfterEarlier(d,texts){
   });
   return{rest,less};
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={WHR_COUNTERS,WHR_MAX_LINES,WHR_MAX_QTY,WHR_ASK_OVER,WHR_DOUBLE_MS,whrNew,whrRestore,whrLine,whrQty,whrTotal,whrTyped,whrFind,whrIsDouble,whrTouch,whrScan,whrUndo,whrTypedFor,whrMustAsk,whrNum,whrSetTotal,whrTake,whrBack,whrGroups,whrProblem,whrTexts,whrParse,whrDoc,whrEdit,whrAfterEarlier};
+
+/* ── booked by Packing against received (js/receive-compare.js) ── */
+const _whrKeyA=a=>String(a==null?'':a).replace(/\s+/g,'').toUpperCase(),_whrKeyZ=z=>{const s=String(z==null?'':z).trim().toUpperCase();return s==='XXL'?'2XL':s;};   // the PO and the barcode table spell these two ways
+/** Open bookings, one per article and size. moves: the transfer documents. pos: the POs, for a transfer that is only written there. */
+function whrBooked(moves,pos){
+  const out=[],have=new Set(),add=(a,items,po,ts)=>(Array.isArray(items)?items:[]).forEach(e=>{const q=Number(e&&e.qty);if(_whrKeyA(a)&&q>0)out.push({a:_whrKeyA(a),z:_whrKeyZ(e.size),q,po:String(po||''),at:Date.parse(ts||e.ts)||0});});
+  moves.forEach(m=>{have.add(m.id);if(m.status==='booked')add(m.productCode,m.items,m.poId,m.ts);});
+  pos.forEach(p=>add(p.code,(Array.isArray(p.stockTransfers)?p.stockTransfers:[]).filter(e=>e&&!have.has(e.transferId)),p.id));
+  return out;
+}
+/** One row per article and size that was booked or received. exp null = no booking, so nothing to compare with. po = the oldest open booking: a guess, never saved.
+    k: short, over, none (not booked), same. Differences first, the largest first. */
+function whrCompare(booked,receipts){
+  const by=new Map(),row=(a,z)=>{const k=a+'|'+z;if(!by.has(k))by.set(k,{a,z,exp:null,got:0,po:'',at:Infinity});return by.get(k);};
+  booked.forEach(b=>{const r=row(b.a,b.z);r.exp=(r.exp||0)+b.q;if(b.at<r.at){r.at=b.at;r.po=b.po;}});
+  receipts.forEach(x=>whrParse(x.lines).forEach(l=>{row(_whrKeyA(l.a),_whrKeyZ(l.z)).got+=l.s+l.t;}));
+  const rank={short:0,over:1,none:2,same:3},text=(x,y)=>x<y?-1:x>y?1:0;
+  return[...by.values()].map(r=>{const d=r.exp===null?0:r.got-r.exp;return{a:r.a,z:r.z,exp:r.exp,got:r.got,d,k:r.exp===null?'none':d<0?'short':d>0?'over':'same',po:r.po};})
+    .sort((x,y)=>rank[x.k]-rank[y.k]||Math.abs(y.d)-Math.abs(x.d)||text(x.a,y.a)||text(x.z,y.z));
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={whrBooked,whrCompare,WHR_COUNTERS,WHR_MAX_LINES,WHR_MAX_QTY,WHR_ASK_OVER,WHR_DOUBLE_MS,whrNew,whrRestore,whrLine,whrQty,whrTotal,whrTyped,whrFind,whrIsDouble,whrTouch,whrScan,whrUndo,whrTypedFor,whrMustAsk,whrNum,whrSetTotal,whrTake,whrBack,whrGroups,whrProblem,whrTexts,whrParse,whrDoc,whrEdit,whrAfterEarlier};
