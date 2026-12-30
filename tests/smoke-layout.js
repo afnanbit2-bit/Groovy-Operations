@@ -1430,11 +1430,11 @@ function _bscFragment(){
   const cartons=[{_id:'CTN-012',id:'CTN-012',no:12,status:'open'},{_id:'CTN-011',id:'CTN-011',no:11,status:'transferred',transferredAt:'2026-12-16T10:00:00.000Z',transferBy:'Faizan'},{_id:'CTN-010',id:'CTN-010',no:10,status:'open'}];
   const L=(i,c,po,code,size,qty,by)=>({_id:'i'+i,cartonId:c,poId:po,poName:'Tee',productCode:code,article:code,size,qty,assignedBy:by});
   const items=[L(1,'CTN-012','PO-398','GBH398','L',6,'Faizan'),L(2,'CTN-012','PO-398','GBH398','XL',2,'Haris'),L(3,'CTN-012','PO-401',LONG,'M',10,'Faizan'),L(4,'CTN-011','PO-300','<img src=x onerror=alert(1)>','S',4,'Haris')];
-  const app=loadApp({files:['js/gatepass.js','js/production.js'],currentPage:'qc-disposition',session:{uid:'u1',u:'faizan',name:'Faizan',role:'packing'},globals:{db:{},isPacking:()=>true}});
+  const app=loadApp({files:['js/gatepass.js','js/production.js','js/qc-bstock.js'],currentPage:'qc-disposition',session:{uid:'u1',u:'faizan',name:'Faizan',role:'packing'},globals:{db:{},isPacking:()=>true}});
   app.run('allBstockCartons='+JSON.stringify(cartons)+';allBstockItems='+JSON.stringify(items)+';1');
-  const html=app.run('_bstockCartonsHTML()');
-  ['bsc-boxno','CTN-012','CTN-011','CTN-010','Print PDF (box CTN-012)','Print PDF (box CTN-011)','bstockPrintCarton(\'CTN-010\')','Transferred','Empty carton'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the b-stock carton fragment does not contain "'+x+'", so it would measure the wrong page');});
-  return '<div id="bstock-tab-content">'+html+'</div>';
+  const html=app.run("qcbCartonsHTML('open')+qcbCartonsHTML('sent')");
+  ['bsc-boxno','CTN-012','CTN-011','CTN-010','Print PDF (box CTN-012)','Print PDF (box CTN-011)','bstockPrintCarton(\'CTN-010\')','Sent out','This box is empty'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the b-stock carton fragment does not contain "'+x+'", so it would measure the wrong page');});
+  return '<div class="grvy-studio qcb"><div id="bstock-tab-content">'+html+'</div></div>';
 }
 
 // Gate Pass Stage 7 (js/gp-nav.js): the REAL renderers over the real modules, fake names (one hostile, one very long).
