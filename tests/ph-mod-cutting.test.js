@@ -36,6 +36,13 @@ module.exports=async function(){
     const d=await screen([draft('PO-130',{jobs:[{kind:'printing',vendor:'Ali Prints'}],colour:'Black'}),draft('PO-131',{poStatus:'in_production',currentStage:'cutting',entryStartedAt:Date.UTC(2026,11,14,8),cutEntry:{rev:1,sizes:{S:10}}}),live('PO-120',T)]);
     const row=id=>d.dom.all(d.host(),n=>n.tagName==='LI'&&n.textContent.includes(id))[0].textContent;
     s.ok('number, article, colour, pieces, the outside job with its vendor, the state and one action',/Black Hoodie/.test(row('PO-130'))&&/GHD012 · Black/.test(row('PO-130'))&&/100/.test(row('PO-130'))&&/Printing · Ali Prints/.test(row('PO-130'))&&/Waiting/.test(row('PO-130'))&&/Open sheet/.test(row('PO-130')),row('PO-130'));
+    const tag=(k,id)=>k.dom.all(k.host(),n=>n.className==='phk-head'&&n.textContent.includes(id)).map(n=>n.textContent)[0];
+    s.eq('a draft and a partly cut draft say Draft PO beside the number, a PO made live does not',J(['PO-130','PO-131','PO-120'].map(id=>tag(d,id))),J(['PO-130Draft PO','PO-131Draft PO','PO-120']));
+    const o=await screen([draft('PO-012',{flow:undefined}),draft('PO-140',{poStatus:'cancelled'})]);
+    s.ok('an old-style PO and a cancelled one have no row and no tag',!/Draft PO/.test(o.txt()),o.txt());
+    d.a.run("Object.assign(allPOs.find(p=>p.id==='PO-130'),{poStatus:'in_production',currentStage:'qc',cutAt:'2026-12-16T09:00:00.000Z',cutQty:{S:40}});_phkPaint()");
+    s.eq('made live: the tag is gone',tag(d,'PO-130'),'PO-130');
+    d.a.run("Object.assign(allPOs.find(p=>p.id==='PO-130'),{poStatus:'reserved',currentStage:null,cutAt:null,cutQty:null});_phkPaint()");
     s.ok('a started one offers Continue',/Continue/.test(row('PO-131')),row('PO-131'));
     s.ok('a cut one shows the pieces that were cut and the day',/81/.test(row('PO-120'))&&/10 Dec/.test(row('PO-120')),row('PO-120'));
     s.ok('the POs are the ones in memory: only the marks and the settings are read',d.f.st.reads.length<=2&&d.f.st.reads.every(k=>/po_marks|ph_settings/.test(k)),d.f.st.reads.join());
@@ -73,6 +80,7 @@ module.exports=async function(){
   {
     const d=await screen([draft('PO-130')]);
     d.dom.click(d.btn('Open sheet')[0]);await tick();
+    s.ok('the open sheet says Draft PO too',d.dom.all(d.host(),n=>/poe-chip-draft/.test(n.className)&&n.textContent==='Draft PO').length===1);
     s.ok('the row opens the PO in the same place, on its sheet',/Start entering the cut/.test(d.txt())&&!d.dom.find('phk-scan'));
     d.a.run("_poeGo('entry')");const c=d.dom.find('poe-cut-S');c.value='7';c.oninput();
     d.draw();

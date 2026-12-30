@@ -91,7 +91,7 @@ function mkApp(o){
     hrmS4DataLoaded:true,_loanFilter:'all',_advTab:'all',
     _icon:()=>'',auth:{currentUser:null}
   },o.globals||{});
-  const app=loadApp({files:['js/hrm.js','js/payroll-core.js'],session:o.session||OWNER,currentPage:o.page||'hrm-payroll',globals});
+  const app=loadApp({files:['js/hrm.js','js/payroll-core.js'],session:o.session||OWNER,currentPage:o.page||'hrm-payroll',globals,payCheckGate:!!o.payCheckGate});
   require('vm').runInContext(fs.readFileSync(SRC,'utf8'),app.ctx,{filename:'payroll-individual.js'});
   const x={app,db,rt,rec,F:app.ctx,run:c=>app.run(c),w:n=>app.ctx.window[n]};
   if(o.dom){x.kit=domkit.install(app.ctx);}
@@ -878,10 +878,12 @@ module.exports=async function(){
     code.split('\n').forEach(l=>{let m=/^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/.exec(l)||/^(?:const|let|var)\s+([A-Za-z_$][\w$]*)/.exec(l);if(m)names.push(m[1]);});
     const bad=names.filter(n=>!/^(?:_?pind|PIND_|_PIND)/.test(n));
     s.ok('every top-level name starts with pind / _pind / PIND ('+names.length+' names)',names.length>20&&bad.length===0,bad.join());
-    s.ok('every write goes through a transaction (3 runTransaction calls: save, approve, unapprove; the payment is hrm.js\'s)',(code.match(/runTransaction\(/g)||[]).length===3);
+    s.ok('every write goes through a transaction (4 runTransaction calls: save, approve, check, unapprove; the payment is hrm.js\'s)',(code.match(/runTransaction\(/g)||[]).length===4);
     s.ok('the cross-file hooks are typeof-guarded (pslipOpen, logActivity, showToast)',/typeof pslipOpen==='function'/.test(code)&&/typeof logActivity==='function'/.test(code)&&/typeof showToast==='function'/.test(code));
     s.ok('no innerHTML except the strip (data goes in with textContent)',(code.match(/innerHTML/g)||[]).length===1&&/h\.innerHTML=pindStripHTML\(\)/.test(code));
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   return s;
 };
+// the app builder and fixtures, for tests/payroll-check.test.js (the second check on a payslip)
+module.exports.helpers={mkApp,WORLD,EMP,FN,SLP,SID1,OWNER,MANAGER,ARFAT,POLICY,NOW,as,settle};

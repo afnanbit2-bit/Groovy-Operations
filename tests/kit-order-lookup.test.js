@@ -13,10 +13,10 @@ const { loadApp, suite } = require('./harness');
 const ROOT = path.join(__dirname, '..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const olk = require(path.join(ROOT, 'js', 'order-lookup.js'));
-const parcelStage = require(path.join(ROOT, 'js', 'parcel-stage.js'));
+const ps = require(path.join(ROOT, 'js', 'parcel-stage.js'));
 const J = JSON.stringify;
 const LS = { getItem: () => null, setItem() {}, removeItem() {} };
-const FILES = ['js/shared.js', 'js/auth.js', 'js/embellishments.js', 'js/hrm.js', 'js/store.js', 'js/store-accounts.js', 'js/purchases-core.js', 'js/purchases.js', 'js/warehouse-returns.js', 'js/order-lookup.js'];
+const FILES = ['js/parcel-stage.js', 'js/shared.js', 'js/auth.js', 'js/embellishments.js', 'js/hrm.js', 'js/store.js', 'js/store-accounts.js', 'js/purchases-core.js', 'js/purchases.js', 'js/warehouse-returns.js', 'js/order-lookup.js'];
 
 const pkt = (d, h, m) => Date.UTC(2026, 11, d, h - 5, m || 0, 0);
 const NOW = pkt(23, 9, 0);   // the one fixed day: Wed 23 Dec 2026, 09:00 PKT
@@ -159,14 +159,11 @@ module.exports = async function () {
     { status: 'Booked', statusCategory: 'in_transit', transactionDate: '2026-12-01' }, { status: 'Out For Delivery', statusCategory: 'in_transit', orderPickupDate: '2026-12-01' },
     { status: 'Return In-Transit', statusCategory: 'returned' }, { status: 'Weird New Status', statusCategory: 'in_transit', orderPickupDate: '2026-12-01' }, { status: 'Booked' },
   ];
-  const dis = [];
-  TABLE.forEach(x => { const a = olk.olkPostexStage(x), b = parcelStage.toOrderLookup(parcelStage.stage(x)); if (a !== b) dis.push(x.status + (x.statusCategory ? '/' + x.statusCategory : '') + ': today "' + a + '", parcelStage "' + b + '"'); });
-  const liveDis = TABLE.slice(0, 10).filter(x => olk.olkPostexStage(x) !== parcelStage.toOrderLookup(parcelStage.stage(x))).map(x => x.status);
-  s.eq('of the 10 statuses seen live, parcelStage agrees with olkPostexStage on all but "Delivery En-Route" (20 live documents)', liveDis.join(), 'Delivery En-Route');
-  s.eq('the whole table: the disagreements, pinned (a change in either function shows here)', dis.join(' | '),
-    'Delivery En-Route/in_transit: today "In transit", parcelStage "Out for delivery" | Booked: today "Not booked", parcelStage "Booked"');
-  s.ok('the new screen does NOT use parcelStage (the stage comes from olkPostexStage through the model): none of it is imported', !/parcel-stage|parcelStage/.test(read('ui-kit/src/screens/OrderLookup.tsx')) && !/parcelStage/.test(read('js/order-lookup.js')));
-  s.ok('parcelStage and olkPostexStage disagree on at least "Delivery En-Route" (decision already listed in PST_DISAGREEMENTS), so it is not swapped in', dis.some(d => /^Delivery En-Route/.test(d)));
+  // 28-30 Dec 2026: olkPostexStage was deleted; Order Lookup's stage now comes from js/parcel-stage.js (PR 264). Every row maps to one of the nine labels.
+  const OKL = ['Not booked', 'Booked', 'Picked up', 'In transit', 'Out for delivery', 'Delivered', 'On the way back', 'Returned', 'Cancelled'];
+  s.ok('every table row gets one of the nine labels through order lookup', TABLE.every(x => OKL.includes(olk.olkStageOfPostex(x))));
+  s.eq('Delivery En-Route reads Out for delivery, Return In-Transit reads On the way back', olk.olkStageOfPostex(TABLE[6]) + ' | ' + olk.olkStageOfPostex(TABLE.find(x => x.status === 'Return In-Transit')), 'Out for delivery | On the way back');
+  s.ok('the new kit screen takes its stage from the model, not by importing the stage module', !/parcel-stage|parcelStage/.test(read('ui-kit/src/screens/OrderLookup.tsx')));
 
   s.section('6 flag off: today\'s page, byte for byte against the committed file');
   { // the file as committed before this change (HEAD of the parent commit that has no PART 4): render each tab with both and compare the whole HTML

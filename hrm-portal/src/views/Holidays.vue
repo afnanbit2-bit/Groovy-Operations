@@ -53,7 +53,8 @@ async function suggest() {
   }
 }
 function addRow() {
-  if (!draft.value) draft.value = { year: year.value, rows: [], err: '' }
+  // Start from the saved list of this year (as Suggest does), never empty: an empty draft would remove every saved holiday on Save.
+  if (!draft.value) draft.value = H.startDraft(year.value, hs.list, [])
   draft.value.rows.push(H.blankRow())
 }
 function edit(id: string, f: (r: H.DraftRow) => H.DraftRow) {
@@ -189,14 +190,14 @@ const cells = computed(() => {
       </section>
 
       <template v-if="view === 'list'">
-        <div v-if="rows.length" class="tw"><table class="kt" data-testid="holiday-table" style="min-width: 640px"><thead><tr><th scope="col">Date</th><th scope="col">Day</th><th scope="col">Holiday</th><th scope="col">Type</th><th scope="col">Source</th><th scope="col">When</th></tr></thead><tbody>
+        <div v-if="rows.length" class="tw"><table data-testid="holiday-table" class="kt kt-narrow"><thead><tr><th scope="col">Date</th><th scope="col">Day</th><th scope="col">Holiday</th><th scope="col" class="hs">Type</th><th scope="col" class="hs">Source</th><th scope="col" class="hs">When</th></tr></thead><tbody>
           <tr v-for="h in rows" :key="h.date" :data-date="h.date">
             <td>{{ fmtDate(h.date) }}</td>
             <td>{{ H.dayName(h.date) }}{{ H.isSunday(h.date) ? ' (Sunday off anyway)' : '' }}</td>
-            <td>{{ h.name }}</td>
-            <td><span class="pill" :class="H.isMoonName(h.name) ? 'amber' : 'gray'">{{ H.isMoonName(h.name) ? 'Moon sighting' : 'Fixed date' }}</span></td>
-            <td><span class="pill green" data-source>Confirmed by HR</span></td>
-            <td>{{ H.whenLabel(h.date, hs.today) }}</td>
+            <td class="wr">{{ h.name }}</td>
+            <td class="hs"><span class="pill" :class="H.isMoonName(h.name) ? 'amber' : 'gray'">{{ H.isMoonName(h.name) ? 'Moon sighting' : 'Fixed date' }}</span></td>
+            <td class="hs"><span class="pill green" data-source>Confirmed by HR</span></td>
+            <td class="hs">{{ H.whenLabel(h.date, hs.today) }}</td>
           </tr>
         </tbody></table></div>
         <section v-else class="kcard"><div class="kcb"><div class="emp"><b>No holidays for {{ year }} yet</b><p>{{ canEdit ? 'Press "Suggest holidays for ' + year + '" to propose the public holidays. You confirm the moon dates before anything is saved.' : (hs.shared ? 'HR has not set them yet.' : 'HR has not shared the list yet.') }}</p></div></div></section>
@@ -216,7 +217,7 @@ const cells = computed(() => {
 
     <Dialog v-if="askReason" title="Change the public holidays?" @close="askReason = false">
       <p style="margin: 0 0 10px; font-size: 13px" data-testid="summary">{{ plan && plan.ok ? plan.summary : '' }}.</p>
-      <p style="margin: 0 0 10px; font-size: 13px">This will notify all employees. Write why.</p>
+      <p style="margin: 0 0 10px; font-size: 13px" data-testid="notify-note">Saving adds a notice to the Notifications list of every employee, with this summary and your reason. Write why.</p>
       <div class="kform" style="grid-template-columns: 1fr"><div class="kf"><label for="hol-reason">Reason</label><textarea id="hol-reason" v-model="reason" class="inp ta" rows="3" maxlength="300" /></div></div>
       <div v-if="err" class="se-err" role="alert" data-testid="save-error">{{ err }}</div>
       <template #footer><button class="btn out" type="button" data-close @click="askReason = false">Back</button><button class="btn pri" type="button" :disabled="busy" data-testid="save-ok" :title="whyOff({ off: !hs.writeOn })" @click="confirmSave">Save holidays</button></template>

@@ -729,7 +729,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.roll_unknown','Not in stock','اسٹاک میں نہیں');
   A('poe.roll_will_hold','Held when saved','محفوظ کرنے پر روکا جائے گا');
   A('poe.s_cancelled','Cancelled','منسوخ');
-  A('poe.s_draft','Draft','ڈرافٹ');
+  A('poe.s_draft','Draft PO','ڈرافٹ پی او');
   A('poe.s_live','Live','لائیو');
   A('poe.s_progress','In progress','جاری');
   A('poe.save','Save','محفوظ کریں');
@@ -847,6 +847,8 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('pov.after','After these come back from {vendor}','جب یہ {vendor} سے واپس آئیں');
   A('pov.dye_next','Next: garment dye, after stitching','اگلا: گارمنٹ ڈائی، سلائی کے بعد');
   A('pov.dye_ready','QC received {n} pieces and they can go','کیو سی کو {n} پیس مل گئے اور جا سکتے ہیں');
+  A('pov.before_out','Sent before, not back yet{pass}','پہلے بھیجا گیا، ابھی واپس نہیں آیا{pass}');
+  A('pov.before_back','Sent before, back{pass}','پہلے بھیجا گیا، واپس آ گیا{pass}');
   A('pov.not_made','Not made yet','ابھی نہیں بنا');
   A('pov.ask_qc','Ready to go. QC or a manager makes this pass.','جانے کے لیے تیار۔ یہ پاس کیو سی یا منیجر بناتے ہیں۔');
   A('pov.more','{n} more pieces came back and can go','مزید {n} پیس واپس آ گئے اور جا سکتے ہیں');

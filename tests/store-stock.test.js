@@ -28,7 +28,7 @@ const PO=x=>Object.assign({id:'PO-1',name:'Tee',code:'GP001',qty:20,sizes:{S:5,M
 
 module.exports=async function(){
   const s=suite('store-stock'),eq=(a,b,m)=>s.eq(m,J(a),J(b)),ok=(c,m,d)=>s.ok(m,c,d);
-  const receive=async(A,code,v,twice)=>{A.el('rcv-item').value=code;Object.entries(v).forEach(([k,x])=>{A.el(k).value=x;});A.ctx.document.querySelectorAll=q=>/rcv-qty/.test(q)?Object.values(v).map(value=>({value})):[];const p=A.run('submitReceive()');if(twice)await A.run('submitReceive()');await p;};
+  const receive=async(A,code,v,twice)=>{A.el('rcv-item').value=code;A.el('rcv-nobill').value='return';Object.entries(v).forEach(([k,x])=>{A.el(k).value=x;});A.ctx.document.querySelectorAll=q=>/rcv-qty/.test(q)?Object.values(v).map(value=>({value})):[];const p=A.run('submitReceive()');if(twice)await A.run('submitReceive()');await p;};
   const manual=async(A,lines)=>{A.el('iss-po-ref').value='PO-1';A.ctx.__l=lines;A.run('_miLines=__l');await A.run('submitIssueManual()');};
 
   s.section('Receive');
@@ -36,7 +36,7 @@ module.exports=async function(){
   await receive(a,'HT01',{'rcv-flat':'100'},true);eq([F.stock('HT01'),F.moves()],[200,[['received','HT01',100]]],'a double press counts once and is logged once');
   await receive(b,'HT01',{'rcv-flat':'50'});eq([F.stock('HT01'),F.moves().length],[250,2],'a page opened before the first receipt adds to the stock there is now');
   await receive(b,'HT01',{'rcv-flat':'-50'});eq([F.stock('HT01'),F.moves().length],[250,2],'less than 0 is refused');ok(/less than 0/.test(b.last()),'and it says so',b.last());
-  F=world({'store_items/DS':HT(2.5,{code:'DS',unit:'kg'})});a=page(F);await receive(a,'DS',{'rcv-flat':'1.25'});eq([F.stock('DS'),a.run('getBalance(allItems[0])')],[3.75,3.75],'2.5 kg and 1.25 kg are 3.75 kg, also on the screen');
+  F=world({'store_items/DS':HT(2.5,{code:'DS',unit:'kg'})});a=page(F);await receive(a,'DS',{'rcv-flat':'1.25'});eq([F.stock('DS'),a.run('gvdBalance(allItems[0])')],[3.75,3.75],'2.5 kg and 1.25 kg are 3.75 kg, also on the screen');
   F=world({'store_items/NL3':NL({S:1.5,M:4})});a=page(F);await receive(a,'NL3',{'rcv-S':'2','rcv-M':''});eq(F.stock('NL3'),{S:3.5,M:4},'a size keeps its decimals');
 
   eq(a.run("_parseSizesInput('S:2.5 M:4')"),{S:2.5,M:4},'and the item form keeps them too');
@@ -60,7 +60,7 @@ module.exports=async function(){
   await manual(b,[{itemCode:'NL3',sizeQtys:{S:'5'}},{itemCode:'DS',qty:'2.25'}]);eq([F.stock('NL3'),F.stock('DS'),F.moves().length],[{S:15,M:30},8.25,4],'sizes and decimals');
   a.ctx.allItems.find(i=>i.code==='HT01').balance=100;await manual(a,[{itemCode:'NL3',sizeQtys:{S:'5'}},{itemCode:'HT01',qty:'60'}]);
   eq([F.stock('HT01'),F.stock('NL3'),F.moves().length],[10,{S:15,M:30},4],'more than there is now: nothing at all is issued');ok(/only 10 left now/.test(a.last()),'and it says how many are left',a.last());
-  eq(a.run("getBalance(_findItem('HT01'))"),10,'the page then knows the real stock');
+  eq(a.run("gvdBalance(_findItem('HT01'))"),10,'the page then knows the real stock');
   F.st.failCommit='net';await manual(b,[{itemCode:'HT01',qty:'5'}]);eq([F.stock('HT01'),F.moves().length],[10,4],'a failed save leaves neither the stock nor a movement changed');
 
   s.section("A PO's issue request");

@@ -83,6 +83,8 @@ function poPrintFinal(po, bundles, passes, known, o) {
   const wait = { qc: 'After stitching', dye: 'After garment dye' };
   const jobs = [].concat.apply([], vgpJobs(po).map(function (j) {
     const l = vgpPassesOf(po, j.kind, passes);
+    const b = l.length ? null : vgpBefore(po, j.kind, passes);
+    if (b) return [[j.label, j.vendor, b.pass || 'No number', 'Before the app', b.was === 'back' ? 'Back' : 'Not back yet']];
     if (!l.length) return [[j.label, j.vendor, known ? 'Not made yet' : 'Not known', known ? wait[j.at] || '' : 'The passes did not load', '']];
     return l.map(function (p, i) {
       const sent = n(p.totalUnits), back = n(p.returnedQty);

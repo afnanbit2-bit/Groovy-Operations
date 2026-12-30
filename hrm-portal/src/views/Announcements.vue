@@ -81,7 +81,7 @@ async function gotIt(id: string | undefined) {
                   <span class="pill blue">{{ audienceKind(n.audience, a.departments) }}</span><span v-if="isExpired(n, a.today)" class="pill gray">Expired</span>
                 </div>
                 <p class="ag-b">{{ n.body }}</p>
-                <div class="ag-meta">Posted by {{ n.postedByName }}, {{ stamp(n.createdAt) }}. {{ isExpired(n, a.today) ? 'Expired' : 'Expires' }} {{ whenText(n.expiresOn) }}.</div>
+                <div class="ag-meta">Posted{{ n.postedByName ? ' by ' + n.postedByName : '' }}{{ n.createdAt ? ', ' + stamp(n.createdAt) : '' }}.{{ n.expiresOn ? ' ' + (isExpired(n, a.today) ? 'Expired' : 'Expires') + ' ' + whenText(n.expiresOn) + '.' : '' }}</div>
                 <div v-if="!a.poster" class="ag-seen">
                   <span v-if="a.hasRead(n._id)" class="pill green" data-testid="read-yes">You have read this</span>
                   <template v-else><span class="pill amber">Not read yet</span><button class="btn out sm" type="button" data-testid="got-it" @click="gotIt(n._id)">Got it</button></template>

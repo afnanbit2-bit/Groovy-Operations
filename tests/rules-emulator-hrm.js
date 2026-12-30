@@ -195,6 +195,26 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   const ID='e1';
   const seedEmp=(over,id)=>seed('employees/'+(id||ID),EMP(over));
 
+  /* ═══ the second check on payslips (January payroll; drafted rule psChkOk, NOT yet published) ═══
+     The app now has Mustafa prepare, Afnan or Ammar CHECK (checkedBy / checkedNet / checkedAt), Mustafa pay. The drafted rule makes that binding: to turn a slip
+     paid, checkedBy must be afnan or ammar, not the approvedBy, and checkedNet == netPayable, and a checkedBy is only writable by that owner for himself.
+     This suite runs against today's rules AND the patched draft (RULES_FILE=<patched copy>), so EVERY place that marks a slip paid first performs the check
+     (chk / ckState below: a real update, as the right owner, through the rules under test) and then pays; no existing assertion is weakened.
+     28 Dec 2026: the patched draft ALSO lets an owner or Mustafa pay an unchecked slip by the reason route (paidWithoutCheck + reason + own name): part 8 'reason route'.
+     CHECK_RULE=on|off states which ruleset you expect; the suite detects it itself and fails a test if the two disagree. */
+  const CHK_WANT=String(process.env.CHECK_RULE||'').toLowerCase();
+  let CHK_ENF=false;
+  await reset();await seed('payslips/chk-probe',{employeeId:'e1',status:'approved',approvedBy:'mustafa',netPayable:1000,grossSalary:1000,totalDeductions:0});
+  try{await assertSucceeds(updateDoc(doc(as(MUSTAFA),'payslips','chk-probe'),{status:'paid'}));CHK_ENF=false;}catch(e){CHK_ENF=true;}
+  await reset();
+  console.log('second-check rule (psChkOk) detected in the rules under test: '+(CHK_ENF?'ENFORCED (an unchecked slip cannot be paid)':'NOT present (today\'s rules)'));
+  const chkOwner=d=>String(d&&d.approvedBy||'').toLowerCase()==='afnan'?AMMAR:AFNAN;   // the checker is never the approver
+  const chk=async(p,by)=>{const d=await read(p);if(!d)throw new Error('chk: no slip '+p);const w=by||chkOwner(d);
+    await assertSucceeds(updateDoc(doc(as(w),...p.split('/')),{checkedBy:w.u,checkedByName:w.u,checkedAt:Date.now(),checkedNet:d.netPayable===undefined?null:d.netPayable}));};
+  // a start state (as a map path -> doc) in which the listed slips have been checked by the right owner through the rules; returns the state as stored
+  const ckState=async(pre,keys)=>{await reset();for(const k of Object.keys(pre))await seed(k,pre[k]);for(const k of keys)await chk(k);
+    const out={};for(const k of Object.keys(pre))out[k]=await read(k);return out;};
+
   /* ═══ 1 · staff_directory ═══ */
   console.log('1 · staff_directory — who may read');
   for(const w of [AFNAN,AMMAR,UMAIR,MUSTAFA])   // Phase D (Dec 2026): Mustafa reads the directory too (decision D5)
@@ -336,7 +356,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   console.log('3 · payslips — ordinary slips behave exactly as before');
   for(const w of [AFNAN,AMMAR,MUSTAFA])
     await t(w.u+' creates, updates and (while unpaid) deletes an ORDINARY payslip; once paid it can no longer be deleted',async()=>{await reset();await assertSucceeds(setDoc(doc(as(w),'payslips','s1'),SLIP('s1')));await assertSucceeds(updateDoc(doc(as(w),'payslips','s1'),{status:'approved'}));await assertSucceeds(deleteDoc(doc(as(w),'payslips','s1')));
-      await assertSucceeds(setDoc(doc(as(w),'payslips','s2'),SLIP('s2')));await assertSucceeds(updateDoc(doc(as(w),'payslips','s2'),{status:'paid',paidVia:'cash'}));await assertFails(deleteDoc(doc(as(w),'payslips','s2')));if(!await read('payslips/s2'))throw new Error('paid slip was deleted');});
+      await assertSucceeds(setDoc(doc(as(w),'payslips','s2'),SLIP('s2')));await chk('payslips/s2');await assertSucceeds(updateDoc(doc(as(w),'payslips','s2'),{status:'paid',paidVia:'cash'}));await assertFails(deleteDoc(doc(as(w),'payslips','s2')));if(!await read('payslips/s2'))throw new Error('paid slip was deleted');});
   for(const w of [ARFAT,UMAIR,UZAIB,RAEES,WORKER,'anon'])
     await t((w.u||'signed-out')+' cannot create, update or delete an ordinary payslip',async()=>{await reset();await seed('payslips/s1',SLIP('s1'));
       await assertFails(setDoc(doc(as(w),'payslips','s2'),SLIP('s2')));await assertFails(updateDoc(doc(as(w),'payslips','s1'),{status:'paid'}));await assertFails(deleteDoc(doc(as(w),'payslips','s1')));});
@@ -351,7 +371,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     await assertFails(setDoc(doc(as(QA),'payslips','s9'),SLIP('s9')));await assertFails(updateDoc(doc(as(QA),'payslips','s1'),{status:'paid'}));await assertFails(deleteDoc(doc(as(QA),'payslips','s1')));});
   await t('paidExternally:false and a non-boolean paidExternally are ORDINARY slips (today\'s behaviour), allowed to Mustafa',async()=>{await reset();
     await assertSucceeds(setDoc(doc(as(MUSTAFA),'payslips','s1'),SLIP('s1',{paidExternally:false})));await assertSucceeds(setDoc(doc(as(MUSTAFA),'payslips','s2'),SLIP('s2',{paidExternally:'true'})));
-    await assertSucceeds(updateDoc(doc(as(MUSTAFA),'payslips','s1'),{status:'paid'}));});
+    await chk('payslips/s1');await assertSucceeds(updateDoc(doc(as(MUSTAFA),'payslips','s1'),{status:'paid'}));});
 
   console.log('3 · payslips — creating an earlier-payment (paidExternally) slip');
   await t('an owner creates a valid externally paid slip (the full documented shape)',async()=>{await reset();for(const w of OWNERS){await assertSucceeds(setDoc(doc(as(w),'payslips','x_'+w.u),EXT('x_'+w.u,w.u)));}
@@ -420,7 +440,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     await t(w.u+': draft -> approved (updateDoc) then approved -> paid (updateDoc) are both allowed',async()=>{await reset();await seed('payslips/i1',INDIV('i1'));
       await assertSucceeds(updateDoc(doc(as(w),'payslips','i1'),APPROVED({approvedBy:w.u})));
       if((await read('payslips/i1')).status!=='approved')throw new Error('not approved');
-      await assertSucceeds(updateDoc(doc(as(w),'payslips','i1'),PAID({paidBy:w.u})));
+      await chk('payslips/i1');await assertSucceeds(updateDoc(doc(as(w),'payslips','i1'),PAID({paidBy:w.u})));
       const d=await read('payslips/i1');if(d.status!=='paid'||d.handedOverBy!=='Employee B'||d.paidOn!=='2026-12-15')throw new Error('not paid');});
     await t(w.u+': a draft is re-saved as a draft (rev + 1) and an approved slip is un-approved back to draft',async()=>{await reset();await seed('payslips/i1',INDIV('i1'));
       await assertSucceeds(updateDoc(doc(as(w),'payslips','i1'),{rev:2,otherDeductions:300,updatedAt:1790000050000}));
@@ -429,7 +449,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       if((await read('payslips/i1')).status!=='draft')throw new Error('not back to draft');});
     await t(w.u+': a draft goes to paid in ONE update (the existing "mark paid" path) and in one runTransaction (read then set-merge)',async()=>{await reset();
       await seed('payslips/i1',INDIV('i1'));await seed('payslips/i2',INDIV('i2'));
-      await assertSucceeds(updateDoc(doc(as(w),'payslips','i1'),PAID({paidBy:w.u})));
+      await chk('payslips/i1');await chk('payslips/i2');await assertSucceeds(updateDoc(doc(as(w),'payslips','i1'),PAID({paidBy:w.u})));
       const db=as(w);await assertSucceeds(runTransaction(db,async tx=>{const ref=doc(db,'payslips','i2');const sn=await tx.get(ref);if(sn.data().status==='paid')throw new Error('already');tx.update(ref,PAID({paidBy:w.u}));}));});
     await t(w.u+': an UPDATE of a PAID ordinary slip is REFUSED (a note, the net, the status, the handed-over name) and nothing changes',async()=>{await reset();
       await seed('payslips/i1',INDIV('i1',Object.assign(APPROVED(),PAID())));const before=JSON.stringify(await read('payslips/i1'));
@@ -453,7 +473,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   }
   await t('an ordinary slip with NO status field is treated as a draft (get default): update allowed; once it is paid it is frozen',async()=>{await reset();
     const d=SLIP('s1');delete d.status;await seed('payslips/s1',d);
-    await assertSucceeds(updateDoc(doc(as(MUSTAFA),'payslips','s1'),{status:'paid'}));await assertFails(updateDoc(doc(as(MUSTAFA),'payslips','s1'),{notes:'x'}));});
+    await chk('payslips/s1');await assertSucceeds(updateDoc(doc(as(MUSTAFA),'payslips','s1'),{status:'paid'}));await assertFails(updateDoc(doc(as(MUSTAFA),'payslips','s1'),{notes:'x'}));});
   await t('a status that is not exactly "paid" (e.g. "Paid", "processed", "approved") is NOT frozen — only the literal paid slip is',async()=>{await reset();
     for(const st of ['Paid','processed','approved','draft']){await seed('payslips/s1',SLIP('s1',{status:st}));await assertSucceeds(updateDoc(doc(as(AFNAN),'payslips','s1'),{notes:'n-'+st}));}});
   for(const w of [ARFAT,UMAIR,UZAIB,RAEES,WORKER,'anon'])
@@ -882,7 +902,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       r.push(await ok(()=>deleteDoc(doc(db(),coll,id))));
       return r.join(',');
     }
-    const paths=[['employees','e1',()=>EMP(),{phone:'x'}],['payslips','s1',id=>SLIP(id),{status:'paid'}],
+    const paths=[['employees','e1',()=>EMP(),{phone:'x'}],['payslips','s1',id=>SLIP(id,{checkedBy:'ammar',checkedNet:30000}),{status:'paid'}],
       ['payslips','s2',id=>SLIP(id,{status:'paid',paidVia:'cash',paidExternally:false}),{notes:'n'}]];
     let nCells=0;const diffs=[];
     for(const [coll,id,mk,upd] of paths)for(const w of personas){
@@ -897,7 +917,10 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       const intended=coll==='employees'&&(w===MUSTAFA||w===ARFAT);                    // delete narrowed to owners
       const frozen=coll==='payslips'&&id==='s2'&&(w===AFNAN||w===AMMAR||w===MUSTAFA);  // Phase B: a PAID ordinary slip is no longer updatable
       if(intended){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,ok,ok,no')diffs.push(coll+' '+label(w)+' (intended change): old['+o+'] new['+n+']');}
-      else if(frozen){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,ok,no,ok')diffs.push(coll+'/'+id+' '+label(w)+' (Phase B intended change): old['+o+'] new['+n+']');}
+      // Dec 2026 (rules comment "a PAID slip is never deleted", asserted by the delete tests in part 3 above): a paid slip cannot be deleted either, so s2's delete cell is 'no' too
+      else if(frozen){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,ok,no,no')diffs.push(coll+'/'+id+' '+label(w)+' (Phase B intended change): old['+o+'] new['+n+']');}
+      // s1's cells run in order: the update turns the slip paid, so the delete that follows is refused by the new rules (a paid slip is never deleted) and allowed by the old
+      else if(coll==='payslips'&&id==='s1'&&(w===AFNAN||w===AMMAR||w===MUSTAFA)){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,ok,ok,no')diffs.push(coll+'/'+id+' '+label(w)+' (update pays it, then a paid slip cannot be deleted): old['+o+'] new['+n+']');}
       else if(o!==n)diffs.push(coll+'/'+id+' as '+label(w)+': old['+o+'] new['+n+']');
     }
     await t('zero unintended differences across '+nCells+' (persona × path × operation) cells for employees and ordinary payslips (the intended changes: employees delete, paid ordinary payslip update, Umair\'s get / list of both - Phase D, and the 17 Dec read narrowing for a worker, Uzaib and Raees)',async()=>{if(diffs.length)throw new Error(diffs.length+' differ: '+diffs.join(' ;; '));});
@@ -1049,11 +1072,12 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
         designation:'Tester',department:'Ops',paygrade:'P1',basicSalary:13000,monthlyBasic:26000,workingDays:26,presentDays:10,lateDays:0,lateAbsentEquivalent:0,effectiveAbsentDays:0,actualAbsentDays:0,
         dailyRate:1000,absentDeduction:0,grossSalary:13000,advanceDeduction:0,loanDeduction:loan,loanVariable:false,purchasingDeduction:0,otherDeductions:0,totalDeductions:loan,netPayable:13000-loan,
         status:'draft',paidVia:'',paidOn:'',paidBy:'',notes:'',manualAdjustments:[]});
-      const pre=Object.assign(seedBase(),{
+      const pre0=Object.assign(seedBase(),{
         'employees/e1':CEMP('e1','Employee A',{payCycle:'fortnightly',basicSalary:26000,loanBalance:6000,loanMonthlyDeduction:3000}),
         'loans/L1':{id:'L1',employeeId:'e1',employeeName:'Employee A',totalAmount:6000,monthlyDeduction:3000,startMonth:'2026-10',endMonth:'2026-11',totalMonths:2,status:'active',remainingBalance:6000,paymentHistory:[],approvedAt:100,approvedBy:'Owner',reason:'',notes:''},
         'payslips/fortnightly_2026-11-16_e1':SLP('fortnightly_2026-11-16_e1','e1','2026-11-16','2026-11-30',3000),
         'payslips/fortnightly_2026-12-01_e1':SLP('fortnightly_2026-12-01_e1','e1','2026-12-01','2026-12-15',3000)});
+      const pre=await ckState(pre0,['payslips/fortnightly_2026-11-16_e1','payslips/fortnightly_2026-12-01_e1']);   // both slips checked by an owner before they are paid
       for(const who of [S_MUSTAFA,S_AFNAN]){
         const x=mkC(pre,who);
         await x.F._payMarkPaidTx('fortnightly_2026-11-16_e1');
@@ -1397,7 +1421,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     await dSeedP(P1,UMAIR,BILLED({finalPrice:0,discount:2990,discountPct:100}));
     await assertSucceeds(upd(AFNAN,P1,voidP(AFNAN,'billed',{creditAmount:0,creditOpen:false})));});
   await t('D: a zero credit is inert: it can never be applied onto a payslip (creditAmount must be > 0)',async()=>{await dWorld();
-    await seed('payslips/PS-Z',SLIP('PS-Z',{status:'approved',creditIds:[P1],purchaseIds:[],periodEnd:'2026-11-30'}));
+    await seed('payslips/PS-Z',SLIP('PS-Z',{status:'approved',creditIds:[P1],purchaseIds:[],periodEnd:'2026-11-30',checkedBy:'ammar',checkedNet:30000}));
     await dSeedP(P1,UMAIR,Object.assign(voidP(AFNAN,'billed',{creditAmount:0,creditOpen:true}),{finalPrice:0,billedOnPayslip:'x',billedAt:1}));
     const db=as(AFNAN),b=writeBatch(db);b.update(doc(db,'payslips','PS-Z'),{status:'paid'});b.update(doc(db,'employee_purchases',P1),{creditOpen:false,creditSlipId:'PS-Z',creditAppliedAt:Date.now()});
     await assertFails(b.commit());});
@@ -1434,7 +1458,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   async function billWorld(o){o=o||{};await dWorld();await seed('employees/e2',EMP({paygrade:'P2',username:'emp-b'}));
     await dSeedP(PA,UMAIR,{date:'2026-11-10'});await dSeedP(PB2,UMAIR,{date:'2026-11-20'});
     const sl=SLIPD('PS1',o.slip);Object.keys(sl).forEach(k=>{if(sl[k]===undefined)delete sl[k];});
-    await seed('payslips/PS1',sl);
+    await seed('payslips/PS1',sl);if(sl.status!=='paid')await chk('payslips/PS1');      // the owner's check, before the payment commits that follow
     await dSeedP(PC,UMAIR,VOIDBILLED());}
   // one commit, as _payMarkPaidTx makes it: the payslip turns paid, and the listed purchases are billed
   async function payCommit(w,ops,viaTx){
@@ -1585,7 +1609,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     await t('D: '+w.u+' creates, approves and pays a payslip that carries the Phase D fields; a PAID slip is then frozen (Phase B), exactly as for any slip',async()=>{await dWorld();
       await assertSucceeds(setDoc(doc(as(w),'payslips','PS9'),SLIPD2('PS9')));
       await assertSucceeds(updateDoc(doc(as(w),'payslips','PS9'),{status:'approved',purchaseIds:[PA]}));
-      await assertSucceeds(updateDoc(doc(as(w),'payslips','PS9'),{status:'paid',paidOn:pktDay(0)}));
+      await chk('payslips/PS9');await assertSucceeds(updateDoc(doc(as(w),'payslips','PS9'),{status:'paid',paidOn:pktDay(0)}));
       await assertFails(updateDoc(doc(as(w),'payslips','PS9'),{purchaseIds:[],purchaseRefund:0}));
       await assertFails(updateDoc(doc(as(w),'payslips','PS9'),{purchaseRefund:9}));});
   for(const w of [ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
@@ -1603,7 +1627,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     await reset();await seed('employees/e1',D_EMP());
     const ids=[],cids=[];for(let i=0;i<n;i++)ids.push('EP-20261101-B'+String(i).padStart(7,'0'));for(let i=0;i<m;i++)cids.push('EP-20261101-C'+String(i).padStart(7,'0'));
     await env.withSecurityRulesDisabled(async c=>{const d=c.firestore(),b=writeBatch(d);
-      b.set(doc(d,'payslips','PSB'),SLIPD('PSB',{purchaseIds:ids,creditIds:cids}));
+      b.set(doc(d,'payslips','PSB'),SLIPD('PSB',{purchaseIds:ids,creditIds:cids,checkedBy:'ammar',checkedNet:30000}));   // bulk budget probe: the check is seeded (it measures reads/writes of the pay commit, not the check)
       ids.forEach(id=>b.set(doc(d,'employee_purchases',id),dRec(UMAIR,{date:'2026-11-10'})));
       cids.forEach(id=>b.set(doc(d,'employee_purchases',id),dRec(UMAIR,VOIDBILLED({date:'2026-11-10'}))));
       await b.commit();});
@@ -1636,7 +1660,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     await reset();await seed('employees/e1',D_EMP());
     await env.withSecurityRulesDisabled(async c=>{const d=c.firestore(),b=writeBatch(d);
       for(let i=0;i<n;i++){const pid='EP-20261101-D'+String(i).padStart(7,'0'),sid='PSD'+i;
-        b.set(doc(d,'payslips',sid),SLIPD(sid,{purchaseIds:[pid]}));b.set(doc(d,'employee_purchases',pid),dRec(UMAIR,{date:'2026-11-10'}));}
+        b.set(doc(d,'payslips',sid),SLIPD(sid,{purchaseIds:[pid],checkedBy:'ammar',checkedNet:30000}));b.set(doc(d,'employee_purchases',pid),dRec(UMAIR,{date:'2026-11-10'}));}
       await b.commit();});
     const ops=[];for(let i=0;i<n;i++){ops.push(op('payslips/PSD'+i,PAIDP()));ops.push(op('employee_purchases/EP-20261101-D'+String(i).padStart(7,'0'),billP('PSD'+i)));}
     try{await payCommit(AFNAN,ops,false);return true;}catch(e){return false;}}
@@ -1678,6 +1702,12 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     const only=(allowed)=>ALL.filter(w=>!allowed.includes(w));
     const lbl=(l,pr)=>Promise.resolve(pr).then(v=>v,e=>{throw new Error(l+': '+String(e&&e.message||e).split('\n')[0]);});
     const sameSet=(pre,ch,allowed,tag)=>(async()=>{for(const w of allowed)await lbl(tag+' as '+nm(w),assertSucceeds(rp(pre,ch,w)));for(const w of only(allowed))await lbl(tag+' denied '+nm(w),assertFails(rp(pre,ch,w)));})();
+    // the second check, written by the APP (pindCheck, as the owner who did not approve), replayed through the rules as that owner; returns the checked state
+    const dCheck=async(spec,id)=>{const ap=spec['payslips/'+id]&&spec['payslips/'+id].approvedBy,w=chkOwner({approvedBy:ap});
+      const xc=dMk(spec,w.u);const r=await xc.F.pindCheck(id,{});if(!r.ok)throw new Error('check as '+w.u+': '+r.code+' '+(r.message||''));
+      const st=stOf(xc.db),ch=dfOf(spec,st);await lbl('check as '+w.u,assertSucceeds(rp(spec,ch,w)));
+      if(CHK_ENF){for(const w2 of [AFNAN,AMMAR,MUSTAFA].filter(x=>x!==w))await lbl('the check written as '+w2.u+' is refused',assertFails(rp(spec,ch,w2)));}
+      return st;};
     const PRODD=D_PROD();
     const SPEC0=()=>({'employees/e1':{name:'Employee A',username:'emp-a',designation:'Tester',department:'Ops',paygrade:'P2',basicSalary:26000,status:'active',payCycle:'monthly',joinDate:'2025-01-01',
         advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,k40UserId:''},
@@ -1734,7 +1764,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       const sd=slipCh.data;if(!Array.isArray(sd.purchaseIds)||sd.purchaseIds[0]!==PX||!sd.deductionDetail.purchases||sd.deductionDetail.purchases.itemsTotal!==2541)throw new Error('the payslip lacks the Phase D fields '+JSON.stringify(sd.purchaseIds));
       await sameSet(pre,ch1,PAYERS,'save');
       const a1=await x.F.pindApprove('monthly_2026-10-01_e1',{expectedRev:sd.rev});if(!a1.ok)throw new Error('approve: '+a1.code+' '+a1.message);
-      const st2=stOf(x.db);const ch2=dfOf(st1,st2);await sameSet(st1,ch2,PAYERS,'approve');
+      const st2a=stOf(x.db);const ch2=dfOf(st1,st2a);await sameSet(st1,ch2,PAYERS,'approve');const st2=await dCheck(st2a,'monthly_2026-10-01_e1');   // second check (the other owner) before any payment
       for(const who of ['afnan','mustafa']){
         const xp=dMk(st2,who);const p1=await xp.F.pindMarkPaid('monthly_2026-10-01_e1',{paidOn:pktDay(0),handedOverBy:'Cashier One'});if(!p1.ok)throw new Error('pay as '+who+': '+p1.code+' '+p1.message);
         const ch3=dfOf(st2,stOf(xp.db));const bill=ch3.find(c=>c.path==='employee_purchases/'+PX);
@@ -1761,7 +1791,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       if(!nslip||nslip.creditIds[0]!==PX||nslip.purchaseRefund!==2541)throw new Error('the November slip does not carry the credit: '+JSON.stringify([nslip&&nslip.creditIds,nslip&&nslip.purchaseRefund]));
       await sameSet(st4,chn,PAYERS,'save Nov');
       const a2=await xn.F.pindApprove('monthly_2026-11-01_e1',{expectedRev:nslip.rev});if(!a2.ok)throw new Error('approve Nov: '+a2.code+' '+a2.message);
-      const st6=stOf(xn.db);
+      const st6a=stOf(xn.db);const st6=await dCheck(st6a,'monthly_2026-11-01_e1');
       for(const who of ['mustafa','afnan']){
         const xp=dMk(st6,who);const p2=await xp.F.pindMarkPaid('monthly_2026-11-01_e1',{paidOn:pktDay(0),handedOverBy:'Cashier One'});if(!p2.ok)throw new Error('pay Nov as '+who+': '+p2.code+' '+p2.message);
         const ch6=dfOf(st6,stOf(xp.db));const cr=ch6.find(c=>c.path==='employee_purchases/'+PX);
@@ -1776,7 +1806,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       const x=dMk(pre,'afnan');const s1=await x.F.pindSaveSlip('e1','2026-10-01',{},{cycle:'monthly'});if(!s1.ok)throw new Error(s1.code);
       // a second slip (November) is saved BEFORE October is paid: both itemise the purchase (date <= each period end)
       const s2=await x.F.pindSaveSlip('e1','2026-11-01',{},{cycle:'monthly'});if(!s2.ok)throw new Error('save Nov: '+s2.code+' '+s2.message);
-      const both=stOf(x.db);if(!both['payslips/monthly_2026-11-01_e1'].purchaseIds.includes(PX)||!both['payslips/monthly_2026-10-01_e1'].purchaseIds.includes(PX))throw new Error('the two slips do not both list the purchase');
+      const bothRaw=stOf(x.db);const both=await ckState(bothRaw,['payslips/monthly_2026-11-01_e1','payslips/monthly_2026-10-01_e1']);if(!both['payslips/monthly_2026-11-01_e1'].purchaseIds.includes(PX)||!both['payslips/monthly_2026-10-01_e1'].purchaseIds.includes(PX))throw new Error('the two slips do not both list the purchase');
       // raw: bill the purchase onto October (paid in the same commit) and then onto November in a SECOND commit
       const octPaid=Object.assign({},both['payslips/monthly_2026-10-01_e1'],{status:'paid'});
       const second=[{op:'update',path:'payslips/monthly_2026-11-01_e1',data:{status:'paid'}},{op:'update',path:'employee_purchases/'+PX,data:billP('monthly_2026-11-01_e1')}];
@@ -2037,10 +2067,10 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     await assertSucceeds(updateDoc(doc(db,'payslips','w2'),{pieceGross:31000,grossSalary:29500,piecePassIds:['GP-101','GP-102','GP-103'],rev:2}));
     await assertSucceeds(setDoc(doc(db,'payslips','w2'),PSLIP('w2',{pieceAdjustment:ADJ(),pieceGross:32000,grossSalary:30500,status:'approved'})));          // re-sent equal
     await assertSucceeds(setDoc(doc(db,'payslips','w2'),PSLIP('w2',{pieceAdjustment:{at:1790000400000,byName:'Owner One',by:'afnan',reason:'two rejected pieces',amount:-1500},status:'approved',rev:3})));  // key order is not a change
-    await assertSucceeds(runTransaction(db,async tx=>{const s=await tx.get(doc(db,'payslips','w2'));if(s.data().status==='paid')throw new Error('no');tx.update(doc(db,'payslips','w2'),PAID({paidBy:'MUSTAFA'}));}));
+    await chk('payslips/w2');await assertSucceeds(runTransaction(db,async tx=>{const s=await tx.get(doc(db,'payslips','w2'));if(s.data().status==='paid')throw new Error('no');tx.update(doc(db,'payslips','w2'),PAID({paidBy:'MUSTAFA'}));}));
     const live=await read('payslips/w2');if(live.status!=='paid'||live.pieceAdjustment.amount!==-1500)throw new Error('unexpected '+JSON.stringify(live));});
   await t('E: a non-piece slip is untouched by the rule: Mustafa and owners save, approve and pay exactly as before (no pieceAdjustment key at all)',async()=>{await reset();await seed('payslips/f1',SLIP('f1'));
-    await assertSucceeds(updateDoc(doc(as(MUSTAFA),'payslips','f1'),{status:'approved',rev:2}));await assertSucceeds(updateDoc(doc(as(AFNAN),'payslips','f1'),PAID()));await assertSucceeds(setDoc(doc(as(MUSTAFA),'payslips','f2'),SLIP('f2')));});
+    await assertSucceeds(updateDoc(doc(as(MUSTAFA),'payslips','f1'),{status:'approved',rev:2}));await chk('payslips/f1');await assertSucceeds(updateDoc(doc(as(AFNAN),'payslips','f1'),PAID()));await assertSucceeds(setDoc(doc(as(MUSTAFA),'payslips','f2'),SLIP('f2')));});
   await t('E: a PAID piece slip is frozen for everyone, the owner\'s adjustment included (Phase B), and an external slip carries no adjustment change',async()=>{await reset();await seed('payslips/w3',PSLIP('w3',{status:'paid',pieceAdjustment:ADJ()}));
     for(const w of [AFNAN,AMMAR,MUSTAFA])await assertFails(updateDoc(doc(as(w),'payslips','w3'),{pieceAdjustment:ADJ({amount:-1})}));
     await assertSucceeds(setDoc(doc(as(AFNAN),'payslips','x1'),EXT('x1','afnan')));});
@@ -2061,7 +2091,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     return runTransaction(db,async tx=>{await tx.get(doc(db,'payslips',slip));for(const g of ids)await tx.get(doc(db,'piece_paid',g));ops((r,d,k)=>k==='update'?tx.update(r,d):tx.set(r,d));});
   }
   const seedPaidWorld=async(n,extra)=>{await reset();await seed('employees/e1',PEMP());await seed('payslips/weekly_2026-12-07_e1',PSLIP('weekly_2026-12-07_e1',{id:'weekly_2026-12-07_e1',status:'approved',piecePassIds:passIds(n),rev:2}));
-    for(const [p,d] of Object.entries(extra||{}))await seed(p,d);};
+    for(const [p,d] of Object.entries(extra||{}))await seed(p,d);await chk('payslips/weekly_2026-12-07_e1');};
   for(const w of [AFNAN,AMMAR,MUSTAFA])
     for(const viaTx of [false,true])
       await t('E: '+w.u+' pays a piece slip with 12 passes and creates the 12 locks in one '+(viaTx?'transaction':'batch'),async()=>{await seedPaidWorld(12);await assertSucceeds(paidCommit(w,12,viaTx));
@@ -2200,8 +2230,15 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
         const app=harnessE.loadApp({files:['js/hrm.js'],session:SESS[who],currentPage:'fulfillment',globals});
         ['js/payroll-core.js','js/payroll-individual.js','js/payroll-policy.js','js/piece-core.js','js/piece-rates.js','js/purchases-core.js','js/purchases.js','js/policy-engine-c.js']
           .forEach(f=>require('vm').runInContext(fs.readFileSync(path.join(REPO,f),'utf8'),app.ctx,{filename:path.basename(f)}));
+        require('vm').runInContext('PIND_PIECE_ENGINE_ON=true;',app.ctx);   // js/payroll-individual.js ships the piece engine OFF; these tests exercise it ON (as tests/payroll-phasee.test.js does)
         return{app,db,F:app.ctx};
       };
+      // the second check written by the app (pindCheck as the owner who did not approve), replayed through the rules as that owner; returns the checked state
+      const eCheck=async(spec,id)=>{const ap=spec['payslips/'+id]&&spec['payslips/'+id].approvedBy,w=chkOwner({approvedBy:ap});
+        const xc=mkF(spec,w.u);const r=await xc.F.pindCheck(id,{});if(!r.ok)throw new Error('check as '+w.u+': '+r.code+' '+(r.message||r.error||''));
+        const st=stE(xc.db),ch=dfE(spec,st);await lblE('check as '+w.u,assertSucceeds(rpE(spec,ch,w)));
+        if(CHK_ENF){for(const w2 of [AFNAN,AMMAR,MUSTAFA].filter(x=>x!==w))await lblE('the check written as '+w2.u+' is refused',assertFails(rpE(spec,ch,w2)));}
+        return st;};
       const gp=(id,over)=>Object.assign({gpType:'fabric',cutMaster:'Master B',cutQty:120,plannedQty:120,date:'2026-12-01',articleCode:'GD016',poId:'PO-101',ts:1796000000000},over||{});
       const PSPEC=(extra)=>Object.assign({'employees/e1':eEmp({cutMasterAlias:'Master B',onPayroll:true}),'hrm_policies/main':cle(POLE),'pay_rates/r1':RATE_DOC({articleCode:'',unit:'piece',ratePaisa:250,effectiveFrom:'2026-11-01',createdAt:1790000000000}),
         'gatepasses/GP-301':gp('GP-301'),'gatepasses/GP-302':gp('GP-302',{cutQty:80,plannedQty:80,date:'2026-12-03',poId:'PO-102'}),'gatepasses/GP-303':gp('GP-303',{cutQty:60,plannedQty:60,date:'2026-12-04',cutMaster:'Master Z'})},extra||{});
@@ -2240,7 +2277,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
         const pre=PSPEC();const x0=mkF(pre,'afnan');const s0=await x0.F.pindSaveSlip('e1','2026-11-30',{},{cycle:'weekly'});if(!s0.ok)throw new Error('save '+s0.code+' '+(s0.message||s0.error));
         const st1=stE(x0.db);const rev=st1['payslips/'+WID].rev;
         const a=await x0.F.pindApprove(WID,{expectedRev:rev});if(!a.ok)throw new Error('approve '+a.code+' '+(a.message||a.error));
-        const st2=stE(x0.db);await sameE(st1,dfE(st1,st2),[AFNAN,AMMAR,MUSTAFA],'approve');
+        const st2a=stE(x0.db);await sameE(st1,dfE(st1,st2a),[AFNAN,AMMAR,MUSTAFA],'approve');const st2=await eCheck(st2a,WID);   // second check before any payment
         for(const who of ['afnan','mustafa']){
           const xp=mkF(st2,who);const p=await xp.F.pindMarkPaid(WID,{paidOn:pktDay(0),handedOverBy:'Cashier One'});if(!p.ok)throw new Error('pay as '+who+': '+p.code+' '+(p.message||p.error));
           const ch=dfE(st2,stE(xp.db));const locks=ch.filter(c=>c.path.indexOf('piece_paid/')===0);
@@ -2260,7 +2297,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       await t('E: app writer E3: a paid piece slip carrying the owner\'s adjustment, paid by Mustafa: the paid commit is accepted (the adjustment is not touched by the payment)',async()=>{
         const pre=PSPEC();const x0=mkF(pre,'afnan');const s0=await x0.F.pindSaveSlip('e1','2026-11-30',{pieceAdjustment:{amount:-100,reason:'two pieces rejected'}},{cycle:'weekly'});if(!s0.ok)throw new Error(s0.code+' '+(s0.message||s0.error));
         const st1=stE(x0.db);const a=await x0.F.pindApprove(WID,{expectedRev:st1['payslips/'+WID].rev});if(!a.ok)throw new Error(a.code+' '+(a.message||a.error));
-        const st2=stE(x0.db);const xp=mkF(st2,'mustafa');const p=await xp.F.pindMarkPaid(WID,{paidOn:pktDay(0),handedOverBy:'Cashier One'});if(!p.ok)throw new Error(p.code+' '+(p.message||p.error));
+        const st2a=stE(x0.db);const st2=await eCheck(st2a,WID);const xp=mkF(st2,'mustafa');const p=await xp.F.pindMarkPaid(WID,{paidOn:pktDay(0),handedOverBy:'Cashier One'});if(!p.ok)throw new Error(p.code+' '+(p.message||p.error));
         const ch=dfE(st2,stE(xp.db));await sameE(st2,ch,[MUSTAFA],'paid commit with an owner adjustment on the slip');
         await lblE('the same commit by an owner (by = that owner)',assertSucceeds(rpE(st2,ch.map(c=>c.path.indexOf('piece_paid/')===0?Object.assign({},c,{data:Object.assign({},c.data,{by:'afnan'})}):c),AFNAN)));});
     }
@@ -2335,6 +2372,93 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       await assertSucceeds(updateDoc(doc(dbE(envE,'old2',MUSTAFA),'employees','e1'),{cutMasterAlias:'Master B',referenceIncome:1}));
       await assertSucceeds(updateDoc(doc(dbE(envE,'old2',MUSTAFA),'payslips','s1'),{pieceAdjustment:{amount:-1,reason:'x',by:'mustafa'}}));});
     await envE.cleanup();
+  }
+
+  /* ═══ 8 · payslips — the second check (drafted rule psChkOk): what must hold on EVERY ruleset, and what only the patched ruleset enforces ═══ */
+  console.log('8 · payslips — the second check: '+(CHK_ENF?'rule PRESENT, enforcement proven':'rule NOT present (today\'s rules): only what holds on both rulesets is proven, the open gap is recorded'));
+  const S8=(o)=>{const d=Object.assign({employeeId:'e1',status:'approved',approvedBy:'mustafa',netPayable:1000,grossSalary:1000,totalDeductions:0},o||{});Object.keys(d).forEach(k=>{if(d[k]===undefined)delete d[k];});return d;};
+  const C8=(o)=>S8(Object.assign({checkedBy:'afnan',checkedNet:1000},o||{}));
+  const PAY8={status:'paid',paidOn:'2026-08-05',paidBy:'X'};
+  const U8=(w,id,d)=>updateDoc(doc(as(w),'payslips',id),d);
+  await t('8: the ruleset under test is the one CHECK_RULE says (on = patched draft, off = today\'s), when it is set',async()=>{
+    if(CHK_WANT==='on'&&!CHK_ENF)throw new Error('CHECK_RULE=on but an unchecked slip can be paid: these are not the patched rules');
+    if(CHK_WANT==='off'&&CHK_ENF)throw new Error('CHECK_RULE=off but the check rule is present');});
+  // ── holds on both rulesets (today's and the patched draft)
+  await t('8: afnan and ammar each check a slip Mustafa approved, as themselves, with the net as stored; the app\'s own fields (name, time) go with it',async()=>{
+    for(const w of [AFNAN,AMMAR]){await reset();await seed('payslips/s',S8());await assertSucceeds(U8(w,'s',{checkedBy:w.u,checkedByName:w.u,checkedAt:Date.now(),checkedNet:1000,rev:2}));const d=await read('payslips/s');if(d.checkedBy!==w.u)throw new Error('not stored');}});
+  await t('8: Mustafa pays a CHECKED slip (checker is not the approver, net unchanged); an owner pays a slip the other owner checked',async()=>{
+    await reset();await seed('payslips/s',C8());await assertSucceeds(U8(MUSTAFA,'s',PAY8));
+    await reset();await seed('payslips/s',C8({approvedBy:'afnan',checkedBy:'ammar'}));await assertSucceeds(U8(AFNAN,'s',PAY8));});
+  await t('8: Unapprove (back to draft, check cleared) works for Mustafa and for owners; a checked slip is still editable in other fields while the check fields are untouched',async()=>{
+    for(const w of [MUSTAFA,AFNAN,AMMAR]){await reset();await seed('payslips/s',C8());await assertSucceeds(U8(w,'s',{status:'draft',approvedBy:null,checkedBy:null,checkedNet:null}));}
+    await reset();await seed('payslips/s',C8());await assertSucceeds(U8(MUSTAFA,'s',{rev:5,updatedBy:'mustafa'}));});
+  await t('8: Arfat, a worker, Umair and a signed-out client cannot write a check or pay a slip (as before)',async()=>{
+    for(const w of [ARFAT,UMAIR,WORKER,'anon']){await reset();await seed('payslips/s',S8());await assertFails(U8(w,'s',{checkedBy:'afnan',checkedNet:1000}));await assertFails(U8(w,'s',PAY8));}});
+  await t('8: an already PAID slip is never updated, with or without a check (existing rule)',async()=>{
+    await reset();await seed('payslips/s',C8({status:'paid'}));for(const w of [AFNAN,AMMAR,MUSTAFA])await assertFails(U8(w,'s',{rev:9}));});
+  await t('8: an externally paid (paidExternally) slip: an owner still creates it, nobody updates it (no check involved)',async()=>{
+    await reset();const X=EXT('x8','afnan');await assertSucceeds(setDoc(doc(as(AFNAN),'payslips','x8'),X));await assertFails(U8(AFNAN,'x8',{rev:2}));});
+  await t('8: ordinary draft and approve saves are not touched by the check (draft -> approved -> edited, by Mustafa)',async()=>{
+    await reset();await seed('payslips/s',S8({status:'draft',approvedBy:undefined}));await assertSucceeds(U8(MUSTAFA,'s',{status:'approved',approvedBy:'mustafa'}));await assertSucceeds(U8(MUSTAFA,'s',{netPayable:1100}));});
+  if(CHK_ENF){
+    // ── only the patched draft enforces these
+    await t('8: ENFORCED: Mark paid on an UNCHECKED approved slip is refused for Mustafa and for both owners',async()=>{
+      for(const w of [MUSTAFA,AFNAN,AMMAR]){await reset();await seed('payslips/s',S8());await assertFails(U8(w,'s',PAY8));}});
+    await t('8: ENFORCED: an unchecked DRAFT cannot go straight to paid either, and a pay batch / transaction with an unchecked slip is refused',async()=>{
+      await reset();await seed('payslips/s',S8({status:'draft',approvedBy:undefined}));await assertFails(U8(MUSTAFA,'s',PAY8));
+      const db=as(MUSTAFA);await assertFails(runTransaction(db,async tx=>{await tx.get(doc(db,'payslips','s'));tx.update(doc(db,'payslips','s'),PAY8);}));
+      const b=writeBatch(db);b.update(doc(db,'payslips','s'),PAY8);await assertFails(b.commit());
+      const s=await read('payslips/s');if(s.status!=='draft')throw new Error('moved to '+s.status);});
+    await t('8: ENFORCED: Mustafa cannot forge a check (checkedBy afnan or ammar), alone or in the same write as the payment',async()=>{
+      for(const by of ['afnan','ammar']){await reset();await seed('payslips/s',S8());await assertFails(U8(MUSTAFA,'s',{checkedBy:by,checkedNet:1000}));await assertFails(U8(MUSTAFA,'s',Object.assign({checkedBy:by,checkedNet:1000},PAY8)));}});
+    await t('8: ENFORCED: an owner cannot write the OTHER owner\'s name as the checker (afnan as ammar, ammar as afnan)',async()=>{
+      await reset();await seed('payslips/s',S8());await assertFails(U8(AFNAN,'s',{checkedBy:'ammar',checkedNet:1000}));await assertFails(U8(AMMAR,'s',{checkedBy:'afnan',checkedNet:1000}));});
+    await t('8: ENFORCED: afnan cannot check a slip he approved (ammar can); nor rewrite approvedBy and check in the same write',async()=>{
+      await reset();await seed('payslips/s',S8({approvedBy:'afnan'}));await assertFails(U8(AFNAN,'s',{checkedBy:'afnan',checkedNet:1000}));
+      await assertFails(U8(AFNAN,'s',{approvedBy:'mustafa',checkedBy:'afnan',checkedNet:1000}));await assertSucceeds(U8(AMMAR,'s',{checkedBy:'ammar',checkedNet:1000}));});
+    await t('8: ENFORCED: a slip whose checkedBy equals its approvedBy, or whose checkedBy is not an owner, cannot be paid (seeded as if written by old code)',async()=>{
+      await reset();await seed('payslips/s',C8({approvedBy:'afnan'}));await assertFails(U8(MUSTAFA,'s',PAY8));
+      await reset();await seed('payslips/s',C8({checkedBy:'mustafa'}));await assertFails(U8(MUSTAFA,'s',PAY8));await assertFails(U8(MUSTAFA,'s',Object.assign({checkedBy:''},PAY8)));});
+    await t('8: ENFORCED: once the net moves after the check (netPayable or checkedNet changed) the slip cannot be paid',async()=>{
+      await reset();await seed('payslips/s',C8());await assertFails(U8(MUSTAFA,'s',Object.assign({netPayable:1200},PAY8)));await assertFails(U8(MUSTAFA,'s',Object.assign({checkedNet:1200},PAY8)));});
+    await t('8: ENFORCED: a checked slip\'s checkedBy / checkedNet cannot be altered or cleared while it stays approved, by anyone',async()=>{
+      await reset();await seed('payslips/s',C8());
+      for(const w of [MUSTAFA,AFNAN,AMMAR]){await assertFails(U8(w,'s',{checkedNet:999}));await assertFails(U8(w,'s',{checkedBy:'ammar'}));await assertFails(U8(w,'s',{checkedBy:null,checkedNet:null}));}
+      await assertFails(U8(MUSTAFA,'s',Object.assign({checkedBy:null,checkedNet:null},PAY8)));});
+    await t('8: ENFORCED: a checkedNet with no checkedBy cannot be written on a draft',async()=>{
+      await reset();await seed('payslips/s',S8({status:'draft',approvedBy:undefined}));await assertFails(U8(AFNAN,'s',{checkedNet:1000}));});
+    // ── 28 Dec 2026: the reason route. Paying an UNCHECKED slip is allowed ONLY with paidWithoutCheck == true, a non-empty string reason and paidWithoutCheckBy == the writer's own name.
+    // (The assertions above stay as they were: they all pay with NO flag, so they are still refused. The enclosing allow update already limits writers to owners and Mustafa.)
+    const NC8=w=>Object.assign({paidWithoutCheck:true,paidWithoutCheckReason:'Owners away on pay day',paidWithoutCheckBy:w&&w.u},PAY8);
+    await t('8: ENFORCED (reason route): Mustafa, Afnan and Ammar pay an UNCHECKED slip with the flag, a reason and their own name',async()=>{
+      for(const w of [MUSTAFA,AFNAN,AMMAR]){await reset();await seed('payslips/s',S8());await assertSucceeds(U8(w,'s',NC8(w)));const d=await read('payslips/s');if(d.status!=='paid'||d.paidWithoutCheckBy!==w.u)throw new Error('not stored');}});
+    await t('8: ENFORCED (reason route): the flag with no reason, an empty reason, a non-string reason, a false or non-boolean flag is refused',async()=>{
+      await reset();await seed('payslips/s',S8());
+      await assertFails(U8(MUSTAFA,'s',Object.assign({paidWithoutCheck:true,paidWithoutCheckBy:'mustafa'},PAY8)));
+      for(const bad of ['',12345,null])await assertFails(U8(MUSTAFA,'s',Object.assign({},NC8(MUSTAFA),{paidWithoutCheckReason:bad})));
+      for(const bad of [false,'true',1])await assertFails(U8(MUSTAFA,'s',Object.assign({},NC8(MUSTAFA),{paidWithoutCheck:bad})));
+      await assertFails(U8(MUSTAFA,'s',Object.assign({paidWithoutCheckReason:'Owners away',paidWithoutCheckBy:'mustafa'},PAY8)));});
+    await t('8: ENFORCED (reason route): paidWithoutCheckBy must be the writer (nobody writes another person\'s name), and none at all is refused',async()=>{
+      await reset();await seed('payslips/s',S8());
+      await assertFails(U8(MUSTAFA,'s',NC8(AFNAN)));await assertFails(U8(AFNAN,'s',NC8(MUSTAFA)));await assertFails(U8(AMMAR,'s',NC8(AFNAN)));
+      await assertFails(U8(MUSTAFA,'s',Object.assign({paidWithoutCheck:true,paidWithoutCheckReason:'Owners away'},PAY8)));});
+    await t('8: ENFORCED (reason route): Arfat, Umair, a worker and a signed-out client still cannot pay, flag or not',async()=>{
+      for(const w of [ARFAT,UMAIR,WORKER,'anon']){await reset();await seed('payslips/s',S8());await assertFails(U8(w,'s',NC8(w==='anon'?{u:'anon'}:w)));}});
+    await t('8: ENFORCED (reason route): a check whose net moved pays only through the reason route; a VALID check still pays with no flag',async()=>{
+      await reset();await seed('payslips/s',C8());await assertFails(U8(MUSTAFA,'s',Object.assign({netPayable:1200},PAY8)));await assertSucceeds(U8(MUSTAFA,'s',Object.assign({netPayable:1200},NC8(MUSTAFA))));
+      await reset();await seed('payslips/s',C8());await assertSucceeds(U8(MUSTAFA,'s',PAY8));});
+    await t('8: ENFORCED (reason route): it cannot forge or alter a check (checkedBy of another name, altered or cleared checkedNet)',async()=>{
+      await reset();await seed('payslips/s',S8());
+      await assertFails(U8(MUSTAFA,'s',Object.assign({checkedBy:'afnan',checkedNet:1000},NC8(MUSTAFA))));await assertFails(U8(AFNAN,'s',Object.assign({checkedBy:'ammar',checkedNet:1000},NC8(AFNAN))));
+      await reset();await seed('payslips/s',C8());
+      await assertFails(U8(MUSTAFA,'s',Object.assign({checkedNet:999},NC8(MUSTAFA))));await assertFails(U8(MUSTAFA,'s',Object.assign({checkedBy:null,checkedNet:null},NC8(MUSTAFA))));});
+    await t('8: ENFORCED (reason route): once paid without a check the slip is closed like any paid slip; the flag on a non-paid write grants nothing',async()=>{
+      await reset();await seed('payslips/s',S8());await assertSucceeds(U8(MUSTAFA,'s',NC8(MUSTAFA)));for(const w of [AFNAN,MUSTAFA])await assertFails(U8(w,'s',{rev:9}));
+      await reset();await seed('payslips/s',S8());await assertSucceeds(U8(MUSTAFA,'s',{paidWithoutCheck:true,rev:2}));await assertFails(U8(MUSTAFA,'s',PAY8));});
+  } else {
+    await t('8: RECORDED LIMIT (today\'s rules, rule not yet published): an UNCHECKED approved slip CAN be paid by Mustafa; the check gate is in the app only',async()=>{
+      await reset();await seed('payslips/s',S8());await assertSucceeds(U8(MUSTAFA,'s',PAY8));
+      console.log('       recorded: until the psChkOk rule is published, a hand-made write can pay an unchecked slip; the app refuses it, the rules do not');});
   }
 
   await env.cleanup();

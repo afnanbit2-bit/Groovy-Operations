@@ -97,7 +97,8 @@ const _WHS_PAGE=40;
 // The ledger read is capped. Past it the oldest sales — the pay-later bills
 // most likely to be overdue — drop out of every total, so reaching the cap
 // is SAID on screen rather than silently under-counted.
-const _WHS_LOAD_CAP=1000;
+const _WHS_LOAD_CAP=1000;   // one read; older sales come in further reads of this size, up to _WHS_MAX_PAGES
+const _WHS_MAX_PAGES=10;
 const _WHS_CATALOG_STALE_MS=30*3600000;
 // The Shopify SKU grammar (shopify-catalog-sync.js ARTICLE_SKU_RE): article
 // code, then an optional size — GP092-M → GP092.
@@ -570,9 +571,23 @@ function loadWhSales(force){
   if(_whsLoading)return _whsLoading;
   _whsLoading=(async()=>{
     try{
-      const snap=await getDocs(query(collection(db,'wh_sales'),orderBy('createdAt','desc'),limit(_WHS_LOAD_CAP)));
-      whSales=snap.docs.map(d=>Object.assign({},d.data(),{_id:d.id}));
-      _whsTruncated=snap.docs.length>=_WHS_LOAD_CAP;
+      // Every sale, newest first, in reads of _WHS_LOAD_CAP: the next read starts at the oldest createdAt seen (startAfter is not bridged to
+      // window). Same-millisecond ties at a page edge are caught by the id set; a page that adds nothing new ends the loop.
+      const col=collection(db,'wh_sales'),seen=new Map();
+      let cursor=null,more=true,pages=0,full=false;
+      while(more&&pages<_WHS_MAX_PAGES){
+        const q=cursor===null?query(col,orderBy('createdAt','desc'),limit(_WHS_LOAD_CAP)):query(col,where('createdAt','<=',cursor),orderBy('createdAt','desc'),limit(_WHS_LOAD_CAP));
+        const snap=await getDocs(q);
+        const before=seen.size;
+        snap.docs.forEach(d=>seen.set(d.id,Object.assign({},d.data(),{_id:d.id})));
+        pages++;
+        full=snap.docs.length>=_WHS_LOAD_CAP;
+        const last=snap.docs.length?_whsMs(snap.docs[snap.docs.length-1].data().createdAt):0;
+        more=full&&seen.size>before&&!!last;
+        cursor=last;
+      }
+      whSales=[...seen.values()];
+      _whsTruncated=full;   // the last read was still full: page limit reached, or no way to go further back
       _whsSort();
       _whsLoadErr=null;
     }catch(e){
@@ -663,7 +678,7 @@ function _whsSectionOldHtml(){
   if(sum.reviewCount&&_whsIsOwner())alerts.push(`<div class="acct-alert warn" onclick="window.whsSetFilter('review')">${sum.reviewCount} sale${sum.reviewCount===1?'':'s'} to review — a price that differs from the catalog, or an article that is not in it.</div>`);
   return `<div id="whs-root">
     ${_whsLoadErr?_whsErrorCard():''}
-    ${_whsTruncated?`<div class="acct-alert warn" style="cursor:default;margin-bottom:12px">Only the newest ${_WHS_LOAD_CAP.toLocaleString('en-US')} sales are loaded. Anything older is left out of the totals, the overdue count, the list and the export below.</div>`:''}
+    ${_whsTruncated?`<div class="acct-alert warn" style="cursor:default;margin-bottom:12px">Only the newest ${(_WHS_LOAD_CAP*_WHS_MAX_PAGES).toLocaleString('en-US')} sales are loaded. Anything older is left out of the totals, the overdue count, the list and the export below.</div>`:''}
     <div class="acct-tiles">
       ${_whsTile('Today',_whsRs(sum.todayTotal),sum.todayCount+' sale'+(sum.todayCount===1?'':'s'))}
       ${_whsTile('This month',_whsRs(sum.monthTotal),sum.monthCount+' sale'+(sum.monthCount===1?'':'s'))}

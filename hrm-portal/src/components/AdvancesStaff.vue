@@ -94,7 +94,7 @@ const doClear = () => run(as.clearActive(text.value, word.value, shown.value))
   <div class="pgw" data-testid="advances-staff">
     <PageActions>
       <button v-if="as.canClear && as.activeTotal > 0" class="btn out" type="button" data-testid="clear-open" :title="whyOff({ off: !as.writeOn })" style="color: var(--r-fg)" @click="open('clear')">Clear active advances</button>
-      <button v-if="as.status === 'ready'" class="btn pri" type="button" data-testid="new-advance" :title="whyOff({ off: !as.writeOn })" @click="open('new')">+ New Advance Request</button>
+      <button v-if="as.status === 'ready' && as.canApprove" class="btn pri" type="button" data-testid="new-advance" :title="whyOff({ off: !as.writeOn })" @click="open('new')">+ New Advance Request</button>
     </PageActions>
     <LoaderLogo v-if="as.status === 'idle' || as.status === 'loading'" label="Loading advances" />
     <NeedsRules v-else-if="as.status === 'denied'" title="This login cannot read advances" text="The rules let owners and managers read advance requests. Ask an owner to check your access." />
@@ -116,7 +116,7 @@ const doClear = () => run(as.clearActive(text.value, word.value, shown.value))
           <div v-else><span class="muted" style="font-size: 12.5px">{{ a.status === 'rejected' ? 'Asked for: ' : 'Approved: ' }}</span><span class="amt">{{ pkr(a.status === 'rejected' ? advAsked(a) : a.amount) }}</span><span v-if="a.status === 'approved' || a.status === 'paid'" class="muted" style="font-size: 12.5px"> ({{ pkr(a.remainingBalance ?? a.amount) }} still to repay)</span></div>
           <p>{{ a.reason }}<b v-if="a.rejectionReason"> Rejected: {{ a.rejectionReason }}</b></p>
           <div class="f">
-            <span class="muted" style="font-size: 12.5px">Requested by {{ a.requestedBy }}, {{ ago(a.requestedAt) }}</span>
+            <span class="muted" style="font-size: 12.5px">Requested{{ a.requestedBy ? ' by ' + a.requestedBy : '' }}{{ a.requestedAt ? ', ' + ago(a.requestedAt) : '' }}</span>
             <span class="muted" style="font-size: 12.5px">Repayment: {{ planText(a.monthDeductionPlan) }}</span>
             <span v-if="a.editedByName" class="muted" style="font-size: 12.5px" data-testid="adv-edited">Edited by {{ a.editedByName }}</span>
             <span style="flex: 1" />

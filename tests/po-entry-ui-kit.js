@@ -29,7 +29,7 @@ const GOOD={sizes:{S:'50',M:'50'},split:{S:[25,25],M:[30,20]},master:'Alam',roll
 async function boot(o){
   o=o||{};
   const f=makeFs(),store=o.store||{};
-  const files=['js/ph-core.js','js/po-flow.js','js/ph-data.js','js/ph-write.js','js/gatepass.js','js/gp-edit.js','js/vendor-pass.js','js/scan-box.js','js/fabric.js','js/pos.js','js/ph-i18n.js','js/ph-ui.js','js/ph-mod-marks.js','js/po-work-core.js','js/po-new.js','js/po-entry.js','js/po-sheet.js'].concat(o.extra||[]);
+  const files=['js/ph-core.js','js/po-flow.js','js/ph-data.js','js/ph-write.js','js/gatepass.js','js/gp-edit.js','js/vendor-pass.js','js/scan-box.js','js/fabric.js','js/pos.js','js/po-print.js','js/ph-i18n.js','js/ph-ui.js','js/ph-mod-marks.js','js/po-work-core.js','js/po-new.js','js/po-entry.js','js/po-sheet.js'].concat(o.extra||[]);
   const who=USERS[o.who||'kashif'];
   const a=loadApp({files:files,session:who,currentPage:'dashboard',globals:Object.assign({},f.api,{Date:FixedDate,
     _gpEsc:s=>String(s==null?'':s),allPasses:[],allFabricInventory:[],allFabricMovements:[],allReturns:[],allGPEditRequests:[],allFabricIn:[],allPOs:[],
@@ -39,6 +39,7 @@ async function boot(o){
     console:{log(){},error(){},warn(){},info(){}},logActivity:async()=>{},embOnFabricIssued:async()=>{},embOnCuttingDone:async()=>{},confirm:()=>true})});
   a.ctx.window.innerWidth=o.width||1400;
   installMint(a);
+  a.run("window.printDocument=async()=>({svg:''});if(typeof _bscBars==='undefined')_bscBars=()=>null;if(typeof _plibDoc==='undefined')_plibDoc=async()=>null;");   // the drawing of the sheet has its own suites
   const sh=fs.readFileSync(path.join(ROOT,'js/shared.js'),'utf8');
   a.run(/const STAGES=\[[\s\S]*?\n\];/.exec(sh)[0]+';const STAGE_KEYS=STAGES.map(s=>s.key);');
   const dom=domkit.install(a.ctx);

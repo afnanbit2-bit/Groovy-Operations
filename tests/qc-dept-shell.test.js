@@ -396,5 +396,13 @@ module.exports=async function(){
       s.ok('break "owner sidebar item not behind qcdCanSee" shows Arfat the item',/nav-qc-dept/.test(b.el('sidebar').innerHTML||''));
     }
   }
+  s.section('B-Stock pills: opening the tab resets to Unassigned, the active pill is marked');
+  {
+    const q=read('js/qc-dept.js'),pr=read('js/production.js'),css=read('css/main.css');
+    s.ok('qcdSetTab resets B-Stock to Unassigned when it opens',/function qcdSetTab[\s\S]*?id==='bstock'&&typeof window\.bstockTab==='function'\)window\.bstockTab\('unassigned',true\)/.test(q));
+    s.ok('bstockTab has a quiet mode that only sets the tab',/window\.bstockTab=function\(tab,quiet\)\{_bstockTab=tab;if\(quiet\)return;/.test(pr));
+    s.ok('both pills carry aria-pressed',/gp-tab\$\{_bstockTab==='unassigned'[^\n]*aria-pressed="\$\{_bstockTab==='unassigned'\}"/.test(pr)&&/gp-tab\$\{_bstockTab==='cartons'[^\n]*aria-pressed="\$\{_bstockTab==='cartons'\}"/.test(pr));
+    s.ok('the active pill has a stronger style, with tokens only',/\.gp-tab\[aria-pressed="true"\]\.active\{font-weight:700;box-shadow:inset 0 0 0 2px var\(--dark\)\}/.test(css));
+  }
   return s;
 };
