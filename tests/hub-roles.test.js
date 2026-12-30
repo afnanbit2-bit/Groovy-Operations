@@ -51,8 +51,13 @@ module.exports=async function(){
     s.ok(label+(ok?' reaches hub':' cannot open hub'),open===ok,'landed on '+got);
   });
 
-  s.section('2 not on the pilot list: Hub is off for every role (the page itself then shows "not available")');
-  ROLES.forEach(([label,sess])=>{
+  s.section('2 not on the pilot list: Hub is off for every role (the page itself then shows "not available"); the test login looks without being listed');
+  { const q=ROLES.find(r=>r[1].qa)[1],a=boot(q,false);
+    s.ok('the pilot list is empty as shipped',a.run('HUB_PILOT_USERS.length')===0);
+    s.ok('the test login opens Hub through the shared look-only check, with no name in the list',a.run('hubCanSee()')===true&&go(a,'hub')==='hub');
+    s.ok('and cannot write there',a.run('hubLookOnly(session)')===true);
+    a.run('qaCanLook=function(){return false;}');s.ok('the shared check is what lets it in: without it, off',a.run('hubCanSee()')===false); }
+  ROLES.filter(r=>!r[1].qa).forEach(([label,sess])=>{
     const a=boot(sess,false);
     s.ok(label+' (not listed): Hub is off (hubCanSee false)',a.run('hubCanSee()')===false);
     s.ok(label+' (not listed): not offered in the navigation',!/showPage\('hub'\)/.test((a.run('buildNav()'),String(a.el('sidebar').innerHTML))));
@@ -78,11 +83,12 @@ module.exports=async function(){
   s.section('4 navigation: sidebar entry for each role that reaches hub');
   ROLES.forEach(([label,sess,ok])=>{
     for(const listed of [true,false]){
+      const on=ok&&(listed||!!sess.qa);
       const a=boot(sess,listed);
       a.run('buildNav()');
       const side=String(a.el('sidebar').innerHTML);
       const has=/showPage\('hub'\)/.test(side);
-      s.ok(label+(listed?' (listed)':' (not listed)')+(ok&&listed?' has a Hub sidebar entry':' has no Hub sidebar entry'),has===(ok&&listed));
+      s.ok(label+(listed?' (listed)':' (not listed)')+(on?' has a Hub sidebar entry':' has no Hub sidebar entry'),has===on);
     }
   });
 
@@ -122,7 +128,7 @@ module.exports=async function(){
     s.ok('every other role is not read only',ROLES.filter(r=>!r[1].qa).every(r=>ro(r[1])===false));
     s.ok('no session is not read only (false, not an error)',a.run('hubReadOnly(null)')===false&&a.run('hubReadOnly(undefined)')===false);
     s.ok('qa:"true" (a string) does not count',ro({u:'x',role:'owner',qa:'true'})===false);
-    s.ok('hub.js passes readOnly to the screen',/readOnly:\s*hubReadOnly\(me\)/.test(require('fs').readFileSync(require('path').join(__dirname,'..','js','hub.js'),'utf8')));
+    s.ok('hub.js passes readOnly to the screen',/readOnly:\s*hubLookOnly\(me\)/.test(require('fs').readFileSync(require('path').join(__dirname,'..','js','hub.js'),'utf8')));
   }
   return s.done?s.done():s;
 };

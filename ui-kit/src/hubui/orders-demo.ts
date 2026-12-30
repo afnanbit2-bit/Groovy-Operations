@@ -34,6 +34,7 @@ const ORDERS = [
   base(48045, at(24, 10, 0), ['Gift card sleeve']),
   base(48030, at(24, 10, 0), ['Navy hoodie', 'Grey tee'], { ...paid, ...ship('Leopards', 'in_transit') }),
   base(48012, at(24, 9, 0), ['Olive jacket'], ship('TCS', 'in_transit')),
+  base(48060, at(24, 11, 0), ['Black tee'], ship('Bridge', 'in_transit')),   // Bridge: Shopify's word is not trusted, so no stage is shown
   base(48410, at(27, 12, 0), ['Black hoodie'], bank),
   base(48411, at(27, 15, 0), ['Grey tee'], bank),
 ]
@@ -50,7 +51,7 @@ const CHAT: Record<string, [string, string][]> = {
 export function sampleOrders(me: string): OrdersSource {
   let holds = { ...HOLDS }
   const hubs = new Map<string, ReturnType<typeof createMemoryHub>>()   // one tiny in-memory "server" per order, so a chat survives closing the sheet
-  const data = (): OrdersData => ({ orders: ORDERS, postex: POSTEX, holds, holidays: [], stamps: { orderSyncMs: SAMPLE_NOW - 201 * 60000, postexMs: SAMPLE_NOW - 216 * 60000 }, now: SAMPLE_NOW })
+  const data = (): OrdersData => ({ orders: ORDERS, postex: POSTEX, holds, holidays: [], stamps: { orderSyncMs: SAMPLE_NOW - 201 * 60000, postexMs: SAMPLE_NOW - 216 * 60000 }, now: SAMPLE_NOW, older: { n: 12, atLeast: true } })
   return {
     load: () => Promise.resolve(data()),
     saveHold: (b) => { holds = { ...holds, [b.id]: b.doc }; return Promise.resolve(true) },

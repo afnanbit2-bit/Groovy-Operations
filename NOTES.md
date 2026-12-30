@@ -2196,3 +2196,19 @@ Rollback: empty `HUB_PILOT_USERS` (one line) hides Hub for everyone; data stays 
 - Afnan, 30 Dec: "remove update older pos tab now as its done" (the list read 0 ready, 27 done or left as they are).
 - Gone: js/older-pos.js, its test, its lines in index.html, sw.js and js/ph-mod-cutting.js. Kept: js/po-outside.js, `jobsBefore`, the sheets of older POs. tests/po-outside.test.js holds the shapes the panel wrote.
 - Gotcha: the panel hid itself when none of the 27 lacked its outside work. If it was still on the page with 0 ready and 0 to choose, a PO was left whose product code was not the one on the list (hypothesis, the live records were not read). Look: PO Registry, More, "Outside work: not written".
+
+## Hub: main merged in, and the changes Sales asked for before a pilot (30 Dec 2026, branch claude/project-thread-2p5jc8, sw v606)
+### Goal
+- Bring PR 270 up to main, still off. Then: Booked must not read as gone, Bridge has no stage, a first day for the board, the expected date on the card.
+### Decisions
+- Merge, no rebase. Files the Hub never touched are main's own. The hub-shell css sits above `ph-mod-monitor` now (main has no `ph-mod-queue` any more).
+- Test login: `hubEnabled()` lets it in through `qaCanLook()`, no name in `HUB_PILOT_USERS`. `hubLookOnly` stops writing. On the real site it sees the sample orders and sample chat.
+- "With the courier" counts and lists only parcels the courier has (`row.moving`: Picked up or later). Under it two groups: "Booked, not picked up yet" and "Bridge, status not tracked here".
+- Bridge: a stage from Shopify's words is never shown (`row.tracked` false). Delivered or returned still takes the order off the board. No read of `bridge_parcels` (needs a rule; ask the owners).
+- Headline: "due today, not booked yet" (was "not yet out": a booked parcel is not out either, and it is not in that number).
+- First day of the board: `settings/hub_today` `{from:'YYYY-MM-DD'}`, else the 1st of the previous month (`hubFromDay`). Owners write it in the Firebase console, there is no screen for it. The `settings` rules already let owners write and signed-in people read; the sync reads it and copies it into the summary.
+- Older open orders: a count only (`older` in the summary), read once a day from `shopify_orders` where `fulfillments == []`. It always says "at least": the store does not hold every old order.
+### Gotchas
+- `fulfillment_status` on a stored order is written once by the order sync and never refreshed: do not count with it.
+- An order booked on Bridge that never got a Shopify fulfilment still reads "Waiting to go out". This data cannot show it.
+- LIVE ON MERGE even with Hub off: the 4-hourly refresh and the PostEx sync write `order_lookup_summary/today`, and `shopify_orders` gets `payment_gateway_names` and `main_item`.

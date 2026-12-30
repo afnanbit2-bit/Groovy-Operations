@@ -104,9 +104,9 @@ async function run(w, vp, h, theme) {
     const g = (await page.textContent('[data-testid=hub-greeting]')).trim(); const p = await page.evaluate(() => ({ t: document.querySelector('[data-testid=hub-presence]').textContent.trim(), faces: document.querySelectorAll('[data-testid=hub-presence] .-space-x-1\\.5 > span').length }));
     expect(g === 'Good afternoon, Afnan' && /6 here now/.test(p.t) && p.faces === 6, JSON.stringify({ g, p })); return g + ' | ' + p.t;
   });
-  await step('Today (sample orders, owner): the headline is the dark block, "N orders due today, not yet out." and "M are waiting on a customer.", no suggestion label, no remove button', async () => {
+  await step('Today (sample orders, owner): the headline is the dark block, "N orders due today, not booked yet." and "M are waiting on a customer.", no suggestion label, no remove button', async () => {
     const r = await page.evaluate(() => { const e = document.querySelector('[data-testid=hub-headline]'); return { h1: e.querySelector('[data-testid=hub-h1]').textContent, h2: e.querySelector('[data-testid=hub-h2]').textContent, date: e.querySelector('p').textContent, accent: getComputedStyle(e.querySelector('.hub-a-on-dark')).color, bg: getComputedStyle(e).backgroundColor, all: document.querySelector('[data-testid=hub-today]').textContent }; });
-    expect(r.h1 === '3 orders due today, not yet out.' && r.h2 === '2 are waiting on a customer.' && r.date === 'Mon 28 Dec, 15:41 Karachi' && !/uggest|Remove/i.test(r.all), JSON.stringify(r)); return r.h1 + ' ' + r.h2 + ' | ' + r.accent + ' on ' + r.bg;
+    expect(r.h1 === '3 orders due today, not booked yet.' && r.h2 === '2 are waiting on a customer.' && r.date === 'Mon 28 Dec, 15:41 Karachi' && !/uggest|Remove/i.test(r.all), JSON.stringify(r)); return r.h1 + ' ' + r.h2 + ' | ' + r.accent + ' on ' + r.bg;
   });
   await step('Today: the sample is labelled, the refresh note is said once, no old-tool line, one quiet packing note', async () => {
     const r = await page.evaluate(() => { const t = document.querySelector('[data-testid=hub-today]').textContent; return { tag: (document.querySelector('[data-testid=hub-sample-tag]') || {}).textContent, refresh: (t.match(/Refreshes about every 4 hours/g) || []).length, tu: /Trade Unleashed/.test(t), pack: /Packing steps arrive when a live packing feed exists\./.test(t) }; });
@@ -116,9 +116,12 @@ async function run(w, vp, h, theme) {
     const t = await tops(); const keys = ['hub-greeting', 'hub-headline', 'hub-cols', 'hub-wins', 'hub-needs'];
     expect(keys.every((k, i) => i === 0 || t[k] > t[keys[i - 1]]) && t['hub-cards'] >= t['hub-needs'], JSON.stringify(t)); return JSON.stringify(t);
   });
-  await step('Today: three columns (Waiting to go out 7, On hold 3, With the courier 4) with their counts, "Updated 12:20" / "Updated 12:05", due-today orders first with a yellow chip', async () => {
+  await step('Today: three columns (Waiting to go out 7, On hold 3, With the courier 3, and under it 1 booked and 1 with Bridge) with their counts, "Updated 12:20" / "Updated 12:05", due-today orders first with a yellow chip', async () => {
     const r = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid=hub-cols] > section')).map(c => ({ k: c.dataset.testid, title: c.querySelector('h4').textContent, n: c.querySelector('[data-testid=hub-col-count]').textContent, upd: c.querySelector('[data-testid=hub-col-updated]').textContent.trim(), order: Array.from(c.querySelectorAll('[data-order]')).map(o => o.dataset.order), chips: Array.from(c.querySelectorAll('[data-order]')).map(o => (o.querySelector('[data-status]') || {}).textContent || ''), art: c.querySelectorAll('svg[role=img]').length })));
-    expect(r.map(x => x.title).join('|') === 'Waiting to go out|On hold|With the courier' && r.map(x => x.n).join() === '7,3,4', JSON.stringify(r));
+    expect(r.map(x => x.title).join('|') === 'Waiting to go out|On hold|With the courier' && r.map(x => x.n).join() === '7,3,3', JSON.stringify(r));
+    const g = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid=hub-col-courier] [data-testid=hub-group-toggle]')).map(e => e.innerText.replace(/\s+/g, ' ')));
+    expect(g.join('|') === 'Booked, not picked up yet 1|Bridge, status not tracked here 1', JSON.stringify(g));
+    const old = await page.textContent('[data-testid=hub-older]'); expect(old === 'At least 12 older orders are still open in Shopify. They are not in these columns.', old);
     expect(r.map(x => x.upd).join('|') === 'Updated 12:20|Updated 12:20|Updated 12:05', JSON.stringify(r.map(x => x.upd)));
     const w = r[0]; expect(w.order.slice(0, 3).join() === '48213,48190,48133' && w.chips.slice(0, 3).join() === 'Due today,Due today,Past ideal time', JSON.stringify(w));
     expect(r[1].order[0] === '48151' && r[1].chips[0] === 'Due today', JSON.stringify(r[1])); expect(r.every(x => x.art >= x.order.length), 'tiles missing');

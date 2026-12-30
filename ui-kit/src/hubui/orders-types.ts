@@ -14,6 +14,8 @@ export type OrdersData = {
   notice?: string          // calm text when the summary is missing or older than 12 hours ("Order data is out of date. ...")
   generatedAt?: number | null
   trimmed?: number
+  from?: string            // the board's first day (settings/hub_today), else the 1st of the previous month
+  older?: { n: number; atLeast?: boolean } | null   // open orders placed before it: a count, never the orders
 }
 export type OrdersLoad = { summary: Record<string, unknown> | null; overlay: Record<string, Hold>; now: number }
 export type Line = { title: string; sku: string; qty: number }

@@ -1,6 +1,6 @@
 /* Hub Today's summary record: order_lookup_summary/today, written by the sync (netlify/lib/hub-summary.js) and read by the screen with ONE read.
    Proves, with an in-memory Firestore that COUNTS READS (a document returned = 1, an empty query = 1): the generated CommonJS copy of the board logic is not stale; the summary read
-   back through hubBoard gives exactly the rows the full 45-day windows give (fixture: 800 open orders among about 5,000); size per order and at 800 orders; reads per sync run (first
+   back through hubBoard gives exactly the rows the whole period give (fixture: 800 open orders among about 5,000); size per order and at 800 orders; reads per sync run (first
    build, then a 4-hour step); idempotent; safe on failure (a failed write never fails the sync); no customer field; the byte cap trims the courier column oldest first; the reader's
    missing / stale / overlay rules. Made-up orders only. NOT proven: real Firestore sizes and read bills, real Shopify or PostEx documents. */
 'use strict';
@@ -23,7 +23,7 @@ function makeDb(state) {
       if (state.failQueries) throw new Error('UNAVAILABLE: boom');
       state.queries++;
       let rows = Array.from(col(c), ([id, d]) => ({ id, d }));
-      for (const [f, op, v] of filters) rows = rows.filter(({ d }) => op === '==' ? d[f] === v : op === '>=' ? typeof d[f] === typeof v && d[f] >= v : op === '>' ? typeof d[f] === typeof v && d[f] > v : op === 'in' ? v.indexOf(d[f]) > -1 : false);
+      for (const [f, op, v] of filters) rows = rows.filter(({ d }) => op === '==' ? (Array.isArray(v) ? J(d[f]) === J(v) : d[f] === v) : op === '>=' ? typeof d[f] === typeof v && d[f] >= v : op === '>' ? typeof d[f] === typeof v && d[f] > v : op === 'in' ? v.indexOf(d[f]) > -1 : false);
       if (order) rows.sort((a, b) => (a.d[order[0]] < b.d[order[0]] ? -1 : a.d[order[0]] > b.d[order[0]] ? 1 : 0) * (order[1] === 'desc' ? -1 : 1));
       if (lim) rows = rows.slice(0, lim);
       state.reads += Math.max(1, rows.length);
@@ -92,7 +92,7 @@ module.exports = async function () {
   s.section('2 first build (no previous summary): reads, size');
   const doc1 = JSON.parse(J(state.docs.order_lookup_summary.get('today')));
   s.eq('mode and open count', J([r1.mode, r1.open]), J(['rebuild', 800]));
-  s.ok('reads for the first build: ' + r1.reads + ' (counted by the fake: ' + state.reads + '); the 45-day window would read about ' + (world.shop.size + world.px.size), r1.reads === state.reads && r1.reads < 9000);
+  s.ok('reads for the first build: ' + r1.reads + ' (counted by the fake: ' + state.reads + '); the whole period would read about ' + (world.shop.size + world.px.size), r1.reads === state.reads && r1.reads < 9000);
   const bytes = O.hubBytes(doc1);
   s.ok('summary size at 800 open orders: ' + bytes + ' B (' + Math.round(bytes / 800) + ' B per order incl. parcels, holds, holidays); limit 1,048,576, our cap 700,000', bytes < 600000 && bytes === r1.bytes);
   s.ok('one document written, to order_lookup_summary/today', J(state.sets) === J(['order_lookup_summary/today']));
@@ -124,7 +124,7 @@ module.exports = async function () {
     a.rows.forEach((r) => { if (r.main) r.main.title = r.main.title.slice(0, 40); });   // the one intended difference: the summary keeps the title cut to 40 (kind, tone and line count are equal)
     s.eq('the same rows, field for field (' + a.rows.length + ' rows)', J(b.rows), J(a.rows));
     for (const v of ['all', 'sami', 'umair']) { const x = O.hubToday(a, v), y = O.hubToday(b, v); s.eq('view ' + v + ': headline and column counts agree', J([x.h1, x.h2, x.cols.map((c) => c.count), x.bank.n]), J([y.h1, y.h2, y.cols.map((c) => c.count), y.bank.n])); }
-    s.ok('Bridge parcels keep their courier name and stage', b.rows.filter((r) => r.courier === 'Bridge' && r.ship === 'In transit').length === 150);
+    s.ok('Bridge parcels keep their courier name and get no stage (nobody tracks them for us)', b.rows.filter((r) => r.courier === 'Bridge' && !r.tracked && r.ship === '').length === 150);
     s.eq('the summary says the holds it knows', Object.keys(doc1.holds).length, 60);
     // later time: the due day moves with the READER's clock, not the writer's
     const later = O.hubBoard(O.hubSummaryToData(doc1, {}, NOW + 2 * DAY)), laterFull = O.hubBoard(Object.assign({}, full, { now: NOW + 2 * DAY }));
@@ -134,7 +134,7 @@ module.exports = async function () {
   s.section('4 no customer data in the document');
   { const keys = new Set(); const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') Object.keys(v).forEach((k) => { if (!/^\d+$/.test(k)) keys.add(k); walk(v[k]); }); };
     const top = Object.assign({}, doc1, { orders: doc1.orders, postex: doc1.postex, holds: {} }); walk(top);
-    const allowed = new Set('version generatedAt orders postex holds holidays stamps counts id d x order_number name created_at financial_status payment_gateway_names main_item k t line_item_count fulfillments confirmed status shipment_status tracking_company tracking_number tracking_url events orderRefNumber statusCategory trackingNumber transactionDate orderPickupDate orderSyncMs postexMs open trimmed'.split(' '));
+    const allowed = new Set('version generatedAt orders postex holds holidays stamps counts id d x order_number name created_at financial_status payment_gateway_names main_item k t line_item_count fulfillments confirmed status shipment_status tracking_company tracking_number tracking_url events orderRefNumber statusCategory trackingNumber transactionDate orderPickupDate orderSyncMs postexMs open trimmed from older n atLeast ms'.split(' '));
     const extra = Array.from(keys).filter((k) => !allowed.has(k));
     s.eq('every field name is on the allowed list (no name, phone, address, email, note, tags, urls)', J(extra), '[]');
     s.ok('no tracking URL address is stored, only a marker', !/https?:/.test(J(doc1))); }
@@ -149,10 +149,38 @@ module.exports = async function () {
     } finally { console.log = log; console.error = err; }
     s.eq('mode', r2.mode, 'incremental');
     s.eq('open: 800 + 35 new - 30 cancelled', r2.open, 805);
-    s.ok('reads per run: ' + r2.reads + ' (limit 4,000; the whole 45-day window would read about ' + (world.shop.size + world.px.size) + ')', r2.reads < 4000 && r2.reads + r3.reads === state.reads);
+    s.ok('reads per run: ' + r2.reads + ' (limit 4,000; the whole period would read about ' + (world.shop.size + world.px.size) + ')', r2.reads < 4000 && r2.reads + r3.reads === state.reads);
     s.eq('running the same step twice writes the same document (idempotent)', J(second), J(first));
     s.ok('a second run in the same minute reads the same: ' + r3.reads, r3.reads < 4000 && Math.abs(r3.reads - r2.reads) < 50);
     console.log('    [numbers] steady-state reads per run=' + r2.reads + ' (' + q2 + ' queries), second identical run=' + r3.reads + ', open=' + r2.open + ', bytes=' + r2.bytes); }
+
+  s.section('5b the first day and the older orders: a daily count, nothing else about them');
+  { const st = { docs: {} }; load(st); st.docs.shopify_orders = new Map(); st.docs.postex_orders = new Map(); st.docs.order_holds = new Map();
+    const put = (n, created, extra) => st.docs.shopify_orders.set(String(900000 + n), Object.assign({ order_number: n, name: '#' + n, created_at: iso(created), financial_status: 'pending', cancelled_at: null, tags: [], exchange_of: '', fulfillments: [], fulfil_open: false, payment_gateway_names: ['Cash on Delivery (COD)'] }, extra || {}));
+    const OLD = pkt(20, 10, 0, 10);
+    put(1001, OLD); put(1002, OLD, { financial_status: 'paid' });                                  // the two that count
+    put(1003, OLD, { cancelled_at: iso(OLD + DAY) }); put(1004, OLD, { financial_status: 'refunded' }); put(1005, OLD, { name: 'EX1005' });
+    put(1006, OLD); st.docs.postex_orders.set('X6', { orderRefNumber: '#1006', status: 'Booked', statusCategory: 'in_transit', transactionDate: '2026-10-21T10:00:00', trackingNumber: 'X6' });          // booked
+    put(1007, OLD, { name: '' }); st.docs.postex_orders.set('X7', { orderRefNumber: 'EX1007_1', status: 'Unbooked', statusCategory: 'pending', trackingNumber: 'X7' });                                       // a nameless exchange
+    put(1008, OLD, { fulfillments: undefined });                                                    // stored before the field existed: not found, so the count says "at least"
+    put(1010, NOW - 25 * DAY);                                                                      // inside the period, older than the 14 days a rebuild reads
+    put(1011, NOW - DAY);
+    const d = makeDb(st); const get = () => st.docs.order_lookup_summary.get('today');
+    console.log = () => {}; console.error = () => {};
+    let a, b2, c, e, again;
+    try { await W.writeTodaySummary({ db: d, now: NOW }); a = JSON.parse(J(get()));
+      put(1012, OLD); st.reads = 0; await W.writeTodaySummary({ db: d, now: NOW + 4 * HOUR }); b2 = JSON.parse(J(get()));
+      again = b2; for (let h = 8; h <= 24; h += 4) { await W.writeTodaySummary({ db: d, now: NOW + h * HOUR }); again = JSON.parse(J(get())); } c = again;
+      (st.docs.settings = new Map()).set('hub_today', { from: '2026-12-20' }); await W.writeTodaySummary({ db: d, now: NOW + 25 * HOUR }); e = JSON.parse(J(get()));
+    } finally { console.log = log; console.error = err; }
+    s.eq('the default first day is stored', a.from, '2026-11-01');
+    s.eq('counted: open, not booked, not cancelled, not refunded, not an exchange; always "at least"', J([a.older.n, a.older.atLeast]), J([2, true]));
+    s.eq('the document holds the count only: none of the older orders is in it', J(a.orders.map((o) => o.d.name).sort()), J(['#1010', '#1011']));
+    s.eq('an unbooked order from 25 days ago is on the board even after a rebuild', a.orders.some((o) => o.d.name === '#1010'), true);
+    s.eq('four hours later the count is carried, not read again', J([b2.older.n, b2.older.ms]), J([2, NOW]));
+    s.eq('a day later it is counted again', J([c.older.n, c.older.ms]), J([3, NOW + 24 * HOUR]));
+    s.eq('the owners move the first day: the board and the count follow at once', J([e.from, e.orders.map((o) => o.d.name), e.older.n]), J(['2026-12-20', ['#1011'], 4]));
+    s.eq('the screen reads both back', J([O.hubSummaryToData(e, {}, NOW + 25 * HOUR).from, O.hubToday(O.hubBoard(O.hubSummaryToData(e, {}, NOW + 25 * HOUR)), 'all').olderText]), J(['2026-12-20', 'At least 4 older orders are still open in Shopify. They are not in these columns.'])); }
 
   s.section('6 failure never throws out of the sync');
   { const st = { docs: {} }; load(st); const d2 = makeDb(st);

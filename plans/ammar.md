@@ -1,6 +1,6 @@
 ---
 owner: Ammar (and his Claude sessions)
-updated: 2026-12-28
+updated: 2026-12-30
 now: New-look screens, test copy of the database, roles table, loan approval, Store stock, order sync, one data layer, PO and product logic: all on branches, nothing live; QC rights, payroll check, Hub, role dashboard built, not live
 next: One view-only screen for three people for 48 hours (screen to be chosen, Overview is gone); review of the PO and product work together with Afnan
 blocked: Afnan's review of HRM code; room in the database rules; Ammar's go for the release; choice of the pilot screen
@@ -16,7 +16,7 @@ Kept up to date by Ammar's Claude. Marks: **Decided** (by whom, when), **Positio
 - **QC rights (Built on a branch, not live).** The new QC head gets the same rights as the existing QC floor. Nothing in Afnan's QC design changes.
 - **January payroll second check (Built on a branch, not live).** Afnan checks a slip (Ammar is the backup); this is the normal route, not a lock, because Mustafa can mark a slip paid as well (Ammar, 28 Dec). The branch as built still blocks Mark paid until checked; it changes before the pull request opens (Proposed).
 - **Both-owner approval for hiring (Built on a branch, not live).**
-- **Hub (Built on a branch, not live).** Office team chat and a Today page, on made-up data.
+- **Hub (Built on a branch, not live).** Office team chat and a Today page, on made-up data. Pull request 270, brought up to main on 30 Dec. Booked parcels no longer read as gone, Bridge shows no stage, and older open orders are counted. Before a pilot: publish two rules, then switch it to live data (each needs Ammar's yes).
 - **Role dashboard (Built on a branch, not live).** Each role sees its own view; built, waiting for Afnan's review because it touches HRM code.
 - **Nightly stock report and small fixes (Built on branches, not merged).**
 - **Started 28 Dec, each in its own thread, all on branches, nothing live:** a full test copy of the app and database (emulator only), the roles table and server checks for loan approval, Store stock logic, order sync, one shared data layer, PO and product logic (Product Library, Suggested POs, New PO, PO Registry), printing with pricing, a courier connection, and rebuilt factory, store, accounts, sales and HR pages.

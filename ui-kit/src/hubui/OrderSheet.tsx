@@ -18,7 +18,7 @@ import type { Hold, Line, OrdersSource } from './orders-types'
 
 type Row = {
   key: string; name: string; id: string; col: string; due: string; reason: string | null; expected: string; note: string; by: string; pay: string; payText: string
-  confirmed: boolean; items: { title: string }[]; courier: string; ship: string; dueLabel: string; bookedMs: number | null
+  confirmed: boolean; items: { title: string }[]; courier: string; ship: string; tracked: boolean; moving: boolean; dueLabel: string; bookedMs: number | null
 }
 type G = { kind: Kind; tone: string; title?: string }
 

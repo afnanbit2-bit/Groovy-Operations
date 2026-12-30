@@ -35,7 +35,7 @@ module.exports = async function () {
     s.eq('the two implementations agree on ' + table.length + ' instants (' + (bad ? first : 'Dec 2026, Feb/Mar/Aug 2027, with and without extra holidays') + ')', bad, 0);
     let bad2 = 0; table.forEach((ms) => { if (O.hubDueOf(ms).ymd !== olk.olkDueOf(ms).ymd) bad2++; });
     s.eq('and with no holiday list at all (fixed holidays only)', bad2, 0);
-    s.eq('constants: cutoff 14:00 = OLK_CUTOFF_MIN, window 45 days, fixed holidays the same', J([O.HUB_CUTOFF_MIN, O.HUB_WINDOW_DAYS, O.HUB_FIXED_HOLIDAYS]), J([840, 45, olk.OLK_FIXED_HOLIDAYS])); }
+    s.eq('constants: cutoff 14:00 = OLK_CUTOFF_MIN, fixed holidays the same', J([O.HUB_CUTOFF_MIN, O.HUB_FIXED_HOLIDAYS]), J([840, olk.OLK_FIXED_HOLIDAYS])); }
 
   s.section('2 the due day by hand (Sunday, holiday, cut-off)');
   { const d = (day, h, m, hol, mon, yr) => O.hubDueOf(pkt(day, h, m, mon, yr), hol).ymd;
@@ -65,13 +65,13 @@ module.exports = async function () {
       ord(48323, iso(26, 11, 0), { name: 'EX48323' }),                                                               // exchange by name
       ord(48324, iso(26, 11, 0), { tags: ['VIP', 'Exchange_order'] }),                                               // exchange by tag
       ord(48325, iso(26, 11, 0), { exchange_of: '#48102' }),                                                         // exchange by field
-      ord(40001, iso(1, 11, 0, 11)),                                                                                 // older than 45 days
+      ord(40001, iso(31, 11, 0, 10)),                                                                                // placed before the 1st of last month
     ];
     const b = board(orders);
     s.eq('Waiting to go out', J(names(b.rows.filter((r) => r.col === 'wait')).sort()), J(['#48177', '#48190', '#48213', '#48300', '#48301', '#48312']));
     s.eq('Bank deposit pending (pending AND authorized) is not in any column, it is the bank list', J(names(b.rows.filter((r) => r.col === 'bank')).sort()), J(['#48310', '#48311']));
     s.eq('a PAID order of a bank gateway is ready to ship', colOf(b, '#48312'), 'wait');
-    s.ok('refunded, voided, cancelled, the three exchanges and the 46-day-old order are nowhere', ['#48320', '#48321', '#48322', '#48323', '#48324', '#48325', '#40001'].every((x) => colOf(b, x) === undefined));
+    s.ok('refunded, voided, cancelled, the three exchanges and the order from before the first day are nowhere', ['#48320', '#48321', '#48322', '#48323', '#48324', '#48325', '#40001'].every((x) => colOf(b, x) === undefined));
     s.eq('a missing gateway on a pending order is COD', J(b.rows.filter((r) => r.name === '#48300' || r.name === '#48301').map((r) => r.pay)), J(['cod', 'cod']));
     s.eq('diagnostic: documents without the gateway field are counted (NOTES only, never the UI)', b.diag.gatewayMissing, 1);
     s.eq('wait rows are COD for pending', b.rows.filter((r) => r.name === '#48213')[0].payText, 'Pay on delivery');
@@ -102,13 +102,14 @@ module.exports = async function () {
     s.eq('hold reason, date, who and when come from the hold document', J(b.rows.filter((r) => r.name === '#48088').map((r) => [r.reason, r.expected, r.by])), J([['Waiting stock', '2026-12-29', 'umair']]));
     s.eq('a booked PostEx parcel moves the order to the courier column (also #48072: not held here, but booked)', J(names(b.rows.filter((r) => r.col === 'courier')).sort()), J(['#47955', '#48012', '#48072']));
     s.eq('courier and stage of a PostEx parcel', J(b.rows.filter((r) => r.name === '#47955').map((r) => [r.courier, r.ship])), J([['PostEx', 'In transit']]));
-    s.eq('a Bridge fulfilment is a parcel too', J(b.rows.filter((r) => r.name === '#48012').map((r) => [r.courier, r.ship])), J([['Bridge', 'In transit']]));
+    s.eq('a Bridge fulfilment is a parcel too, but Shopify saying "in transit" is not shown as its stage', J(b.rows.filter((r) => r.name === '#48012').map((r) => [r.courier, r.ship, r.tracked, r.moving])), J([['Bridge', '', false, false]]));
     s.ok('a delivered order is gone from every column', colOf(b, '#48061') === undefined);
     s.eq('an Unbooked label is not a parcel: still waiting', colOf(b, '#48045'), 'wait');
     s.eq('a cancelled parcel is not a parcel: still waiting', colOf(b, '#48011'), 'wait');
     s.ok('a booked order never shows a due chip', b.rows.filter((r) => r.col === 'courier').every((r) => r.due === 'none'));
     const t = O.hubToday(b, 'all');
-    s.eq('counts', J(t.cols.map((c) => c.count)), J([2, 2, 3])); }
+    s.eq('counts: only the picked-up parcel is "With the courier"', J(t.cols.map((c) => c.count)), J([2, 2, 1]));
+    s.eq('the booked one and the Bridge one have their own groups there', J(t.cols[2].groups.map((g) => [g.title, g.count, names(g.rows)])), J([['Booked, not picked up yet', 1, ['#48072']], ['Bridge, status not tracked here', 1, ['#48012']]])); }
 
   s.section('6 the stage rule agrees with js/order-lookup.js olkAssemble on a table');
   { const cases = [
@@ -148,14 +149,14 @@ module.exports = async function () {
     s.eq('Fri 25 Dec (a holiday) 10:00: the next working day is Saturday 26 (Saturday works)', w.filter((r) => r.name === '#50006')[0].dueYmd, '2026-12-26');
     const b2 = board(orders, { holidays: ['2026-12-28'] });
     s.eq('a holiday Monday moves the due day: #50003 is no longer due today', b2.rows.filter((r) => r.name === '#50003')[0].due, 'none');
-    s.eq('headline counts those due today', O.hubToday(b, 'all').h1, '1 order due today, not yet out.'); }
+    s.eq('headline counts those due today', O.hubToday(b, 'all').h1, '1 order due today, not booked yet.'); }
 
   s.section('8 headline wording per view');
   { const orders = [ord(48190, iso(26, 11, 0), { financial_status: 'paid' }), ord(48213, iso(26, 10, 0)), ord(48151, iso(26, 10, 0)), ord(48133, iso(23, 10, 0)), ord(48177, iso(28, 9, 0))];
     const holds = { '48151': { order: '48151', reason: 'Address or confirmation', setBy: 'sami', setAt: NOW - 1000 } };
     const b = board(orders, { holds });
     const a = O.hubToday(b, 'all'), sm = O.hubToday(b, 'sami'), um = O.hubToday(b, 'umair');
-    s.eq('everything h1', a.h1, '3 orders due today, not yet out.');
+    s.eq('everything h1', a.h1, '3 orders due today, not booked yet.');
     s.eq('everything h2 (waiting on a customer among them)', a.h2, '1 is waiting on a customer.');
     s.eq('sami h1', sm.h1, '1 order is waiting on a customer.');
     s.eq('sami h2', sm.h2, '1 of them is due today.');
@@ -169,13 +170,13 @@ module.exports = async function () {
     s.eq('everything has the three columns', J(a.cols.map((c) => c.title)), J(['Waiting to go out', 'On hold', 'With the courier']));
     // singular / plural
     const one = O.hubToday(board([ord(48190, iso(26, 11, 0))]), 'all');
-    s.eq('one order: singular', one.h1, '1 order due today, not yet out.');
+    s.eq('one order: singular', one.h1, '1 order due today, not booked yet.');
     s.eq('nobody waiting on a customer: no second line at all (never a "none" clause)', one.h2, ''); }
 
   s.section('9 zero states are calm');
   { const b = board([]);
     const a = O.hubToday(b, 'all'), sm = O.hubToday(b, 'sami'), um = O.hubToday(b, 'umair');
-    s.eq('everything: nothing due', J([a.h1, a.h2]), J(['Nothing due today is waiting.', 'Nice.']));
+    s.eq('everything: nothing due', J([a.h1, a.h2]), J(['Nothing due today is waiting to be booked.', 'Nice.']));
     s.eq('sami: nothing waiting', J([sm.h1, sm.h2]), J(['Nothing is waiting on a customer.', 'Nice.']));
     s.eq('umair: nothing to leave', J([um.h1, um.h2]), J(['Nothing has to leave today.', 'Nice.']));
     s.eq('no bank line when there is none', a.bank.text, '');
@@ -225,7 +226,7 @@ module.exports = async function () {
     s.eq('due today', O.hubDueLine(r('#48213')), 'Due today (ideal handover is today)');
     s.eq('past ideal time', O.hubDueLine(r('#48133')), 'Past ideal time (ideal handover was Mon 28 Dec)'.replace('Mon 28 Dec', r('#48133').dueLabel));
     s.eq('later', O.hubDueLine(r('#48177')), 'Ideal handover ' + r('#48177').dueLabel);
-    s.eq('courier line', O.hubShipLine(r('#47955')).replace(/, booked.*/, ''), 'PostEx · Booked');
+    s.eq('courier line', O.hubShipLine(r('#47955')).replace(/, booked.*/, ''), 'PostEx · Booked, not picked up yet');
     s.eq('not booked line', O.hubShipLine(r('#48213')), 'Not booked with a courier yet');
     s.eq('hold line: date and note', O.hubHoldLine({ expected: '2026-12-29', note: 'stock lands' }), 'expected Tue 29 Dec, stock lands');
     s.eq('the no-reason text', O.HUB_NO_REASON, 'No reason added yet. Umair or Mustafa can add one.');
@@ -267,6 +268,46 @@ module.exports = async function () {
     s.ok('the file reads no global (window, document, localStorage, firebase, session)', !/\b(window|document|localStorage|firebase|session)\b/.test(src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')));
     s.ok('no phone-like number or e-mail in the file', !/\b0?3\d{2}[- ]?\d{7}\b/.test(src) && !/[\w.]+@[\w.]+\.\w+/.test(src)); }
 
+  s.section('13c Booked is not gone, Bridge is not tracked');
+  { const ship = (co, st, extra) => ({ fulfillments: [Object.assign({ id: co, status: 'success', tracking_company: co, tracking_number: 'T' + co, shipment_status: st, events: [] }, extra || {})] });
+    const words = ['confirmed', 'label_printed', 'label_purchased'];
+    const orders = words.map((w, i) => ord(70000 + i, iso(24, 10, 0), ship('Leopards', w)))
+      .concat([ord(70010, iso(24, 10, 0), ship('Leopards', 'carrier_picked_up')), ord(70011, iso(24, 10, 0), ship('Leopards', 'in_transit')), ord(70012, iso(24, 10, 0), ship('Leopards', 'out_for_delivery'))])
+      .concat(['confirmed', 'in_transit', 'out_for_delivery', ''].map((w, i) => ord(70020 + i, iso(24, 10, 0), ship('Bridge', w))))
+      .concat([ord(70030, iso(24, 10, 0), ship('', 'in_transit', { tracking_url: 'https://bridgecourier.example/x' })), ord(70031, iso(24, 10, 0), ship('Bridge', 'delivered')),
+        ord(70040, iso(24, 10, 0)), ord(70041, iso(24, 10, 0)), ord(70042, iso(24, 10, 0), ship('Bridge', 'in_transit'))]);
+    const b = board(orders, { postex: [px('B1', '#70040', 'Booked', 'in_transit'), px('B2', '#70041', 'Booked', 'in_transit'), px('B3', '#70041_1', 'Transferred', 'in_transit', { orderPickupDate: '2026-12-25T15:00:00' }), px('B4', '#70042', 'Transferred', 'in_transit', { orderPickupDate: '2026-12-25T15:00:00' })] });
+    const r = (n) => b.rows.filter((x) => x.name === '#' + n)[0];
+    const gone = /handed over|picked up(?! yet)|in transit|out for delivery|with the courier|\bleft\b|\bgone\b/i;
+    const says = (x) => [O.hubDueLine(x), O.hubShipLine(x), O.hubShipShort(x)].join(' | ').replace(/not picked up yet/g, '');
+    s.ok('every Shopify word for a label only, and a PostEx parcel with no pickup, is Booked and never moving', [70000, 70001, 70002, 70040].every((n) => r(n).ship === 'Booked' && !r(n).moving && r(n).tracked));
+    s.ok('picked up, in transit and out for delivery are moving', [70010, 70011, 70012].every((n) => r(n).moving && O.hubDueLine(r(n)) === 'Handed over'));
+    s.eq('Booked in the sheet', O.hubDueLine(r(70040)), 'Booked, waiting for the courier to collect it');
+    s.eq('two parcels, one still only booked: the least advanced one speaks for the order', J([r(70041).ship, r(70041).moving]), J(['Booked', false]));
+    s.ok('Bridge never gets a stage from Shopify words, by name or by link', [70020, 70021, 70022, 70023, 70030].every((n) => !r(n).tracked && !r(n).moving && O.hubShipShort(r(n)) === 'Bridge, status not tracked here'));
+    s.ok('a Bridge parcel next to a picked-up PostEx parcel: the order is not shown as gone', !r(70042).moving && r(70042).courier === 'Bridge');
+    s.ok('an order Shopify calls delivered leaves the board, Bridge too', r(70031) === undefined);
+    s.eq('nothing said about a booked or a Bridge order can be read as "it left"', J(b.rows.filter((x) => !x.moving).map(says).filter((t) => gone.test(t))), '[]');
+    ['all', 'umair'].forEach((v) => { const c = O.hubToday(b, v).cols[2]; s.eq(v + ': the column counts moving parcels only and the groups hold the rest', J([c.count, c.rows.every((x) => x.moving), c.groups.map((g) => g.count)]), J([3, true, [5, 6]])); });
+    s.eq('Sami: the rest line names them apart', O.hubToday(b, 'sami').restNote, 'The other 14 orders: 0 waiting to go out, 0 on hold for stock or production, 5 booked but not picked up yet, 6 with Bridge (status not tracked here), 3 with the courier. Umair has these.');
+    s.eq('no booked and no Bridge parcels: no empty groups', J(O.hubToday(board([]), 'all').cols[2].groups), '[]');
+    s.eq('a hold with a date says it on the card', O.hubExpected({ expected: '2026-12-29' }), 'expected Tue 29 Dec'); s.eq('a hold without one adds nothing', O.hubExpected({ expected: '' }), ''); }
+
+  s.section('13d the first day of the board and the older orders');
+  { s.eq('default: the 1st of the previous month', O.hubFromDay(undefined, NOW), '2026-11-01');
+    s.eq('in January it goes back to December of the year before', O.hubFromDay('', pkt(1, 0, 5, 1, 2027)), '2026-12-01');
+    s.eq('the month is the Pakistan month (23:30 UTC on 30 Nov is already December)', O.hubFromDay('', Date.UTC(2026, 10, 30, 23, 30)), '2026-11-01');
+    s.eq('a real day in the setting wins', O.hubFromDay('2026-12-10', NOW), '2026-12-10');
+    s.eq('a day that does not exist, a future day and rubbish fall back', J(['2026-11-31', '2027-01-05', '10 Dec', 5, null].map((x) => O.hubFromDay(x, NOW))), J(Array(5).fill('2026-11-01')));
+    const list = [ord(71001, iso(9, 23, 59)), ord(71002, iso(10, 0, 0)), ord(71003, iso(28, 9, 0))];
+    s.eq('the board starts at midnight of that day, Pakistan time', J(names(board(list, { from: '2026-12-10' }).rows).sort()), J(['#71002', '#71003']));
+    s.eq('the sync asks the same question', J(list.map((x) => O.hubMayBeOpen(x.id, x.d, NOW, '2026-12-10'))), J([false, true, true]));
+    const line = (older) => O.hubToday(board([], { older }), 'all').olderText;
+    s.eq('the quiet line', line({ n: 34 }), '34 older orders are still open in Shopify. They are not in these columns.');
+    s.eq('when the store may not hold them all', line({ n: 34, atLeast: true }), 'At least 34 older orders are still open in Shopify. They are not in these columns.');
+    s.eq('one', line({ n: 1 }), '1 older order is still open in Shopify. It is not in these columns.');
+    s.eq('none, or not known: no line', J([line({ n: 0, atLeast: true }), line(null)]), J(['', ''])); }
+
   s.section('15b headlines: no "none" clauses; the tab count is the headline count; the same for Sami');
   { const words = /\bnone\b|\bno one\b/i;
     const mk = (n, w) => { const orders = []; for (let i = 0; i < n; i++) orders.push(ord(60000 + i, iso(26, 10, 0))); for (let i = 0; i < w; i++) orders.push(ord(61000 + i, iso(28, 9, 0))); return orders; };
@@ -287,9 +328,9 @@ module.exports = async function () {
     const b = board(mk(2, 3), { holds: holdsOf(1) }); const um = O.hubToday(b, 'umair'), sm = O.hubToday(b, 'sami'), al = O.hubToday(b, 'all');
     s.eq('Umair with 1 order due today, 1 waiting on a customer, 3 not due today', J([um.h1, um.h2, um.cols[0].count, um.cols[0].more.count]), J(['1 order has to leave today.', '1 more is due today but waiting on a customer.', 1, 3]));
     s.eq('Sami: first line and tab are the same number (1) and the second line only when something is due today', J([sm.h1, sm.h2, sm.cols[0].count]), J(['1 order is waiting on a customer.', '1 of them is due today.', 1]));
-    s.eq('Everything: second line only when somebody is waiting on a customer', J([al.h1, al.h2]), J(['2 orders due today, not yet out.', '1 is waiting on a customer.']));
+    s.eq('Everything: second line only when somebody is waiting on a customer', J([al.h1, al.h2]), J(['2 orders due today, not booked yet.', '1 is waiting on a customer.']));
     const calm = O.hubToday(board(mk(1, 0)), 'all'); s.eq('nothing waiting on a customer: the second line is left out', calm.h2, '');
-    s.eq('nothing due: "Nothing due today is waiting. Nice."', J([O.hubToday(board(mk(0, 2)), 'all').h1, O.hubToday(board(mk(0, 2)), 'all').h2]), J(['Nothing due today is waiting.', 'Nice.'])); }
+    s.eq('nothing due: "Nothing due today is waiting to be booked. Nice."', J([O.hubToday(board(mk(0, 2)), 'all').h1, O.hubToday(board(mk(0, 2)), 'all').h2]), J(['Nothing due today is waiting to be booked.', 'Nice.'])); }
 
   s.section('15 the adapter refuses a hold from anyone who may not write one');
   { const A = require(path.join(ROOT, 'js/hub-orders-data.js'));

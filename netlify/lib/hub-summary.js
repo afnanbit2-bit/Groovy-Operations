@@ -8,10 +8,13 @@
  *   shopify_orders created since the previous summary minus 12 h (a day-string range on created_at, the same string range js/order-lookup.js uses)
  *   shopify_orders by id for the carried ids not already read (getAll, one read each)
  *   postex_orders by orderRefNumber in [..30 refs..] for every order that could still be open (6 refs per order)
+ *   settings/hub_today (the owners' first day for the board; see core.hubFromDay)
+ *   ONCE A DAY: shopify_orders whose stored fulfillments list is empty (single-field equality, at most LIMITS.unbooked, oldest document ids first). Those on or after the first day
+ *   join the board (a rebuild alone would miss the ones older than 14 days); those before it are only COUNTED (`older`), a number and nothing else.
+ *   `older` always says "at least": the order sync only loads new orders, so older ones may never have been stored, and orders stored before the fulfillments field existed are not found.
  *   order_holds, the 300 newest; hrm_policy_public/leave (holidays); the two sync stamps
  * With no usable previous summary (missing, wrong version, older than 24 h) it rebuilds from the last 14 days of orders instead of the carried ids (about 2,700 orders).
- * It never scans the 45-day window (about 8,800 orders + 8,000 parcels). Orders older than 14 days that are neither courier-open nor carried from a previous summary are not found
- * by a rebuild: a documented limit.
+ * It never scans the whole period (thousands of orders and parcels).
  *
  * SAFE: safeWriteTodaySummary never throws; a failure is logged and the sync's own result is untouched. A build that would replace a summary of 50+ orders with none is refused.
  * The rules (hubBoard, slimming, the byte cap) are netlify/lib/hub-orders-core.js, generated from ui-kit/src/logic/hub-orders.js: one definition for the sync and the screen. */
@@ -23,7 +26,8 @@ const DOC = core.HUB_SUMMARY_DOC;
 const CARRY_MAX_MS = 24 * 3600000;       // a previous summary older than this is not trusted: rebuild
 const OVERLAP_MS = 12 * 3600000;         // orders created this long before the previous summary are read again (the order sync lags its orders by up to 4 h)
 const REBUILD_DAYS = 14;
-const LIMITS = { fulfilOpen: 1500, recent: 6000, carry: 1500, holds: 300 };
+const LIMITS = { fulfilOpen: 1500, recent: 6000, carry: 1500, holds: 300, unbooked: 1500 };
+const OLDER_EVERY_MS = 24 * 3600000;     // the once-a-day read above
 const IN_MAX = 30;                       // Firestore's limit on the values of one `in`
 const GETALL_CHUNK = 300;
 const PKT_MS = 5 * 3600000;
@@ -53,6 +57,10 @@ async function writeTodaySummary(opts) {
   const prevGen = prevRaw ? ms(prevRaw.generatedAt) : null;
   const prev = prevRaw && prevRaw.version === core.HUB_SUMMARY_VERSION && Array.isArray(prevRaw.orders) && prevGen != null && now - prevGen <= CARRY_MAX_MS ? prevRaw : null;
 
+  const setting = await one(core.HUB_SETTING[0], core.HUB_SETTING[1]);
+  const from = core.hubFromDay(setting && setting.from, now);
+  const fromMs = ms(from);
+
   // 2 candidate orders
   const orders = new Map();
   const addAll = (rows) => rows.forEach((r) => { if (!orders.has(r.id)) orders.set(r.id, r.data); });
@@ -68,21 +76,41 @@ async function writeTodaySummary(opts) {
       snaps.forEach((s) => { if (s && s.exists) orders.set(s.id, s.data() || {}); });
     }
   }
+  let older = prev && prev.from === from && prev.older && now - Number(prev.older.ms) < OLDER_EVERY_MS ? prev.older : null;
+  const old = [];
+  if (!older) {
+    (await q(db.collection("shopify_orders").where("fulfillments", "==", []).limit(LIMITS.unbooked))).forEach((r) => {
+      const o = core.hubOrderModel(r.id, r.data);
+      if (o.createdMs == null) return;
+      if (o.createdMs >= fromMs) { if (!orders.has(r.id)) orders.set(r.id, r.data); return; }
+      if (o.cancelledMs == null && !o.isEx && o.financial !== "voided" && o.financial !== "refunded") old.push(o);
+    });
+  }
   const orderList = [];
   const open = [];
-  orders.forEach((d, id) => { orderList.push({ id, d }); if (core.hubMayBeOpen(id, d, now)) open.push({ id, d }); });
+  orders.forEach((d, id) => { orderList.push({ id, d }); if (core.hubMayBeOpen(id, d, now, from)) open.push({ id, d }); });
 
   // 3 their parcels, by reference
   const refToOrder = [];
   const seenRef = new Set();
   open.forEach((it) => { const o = core.hubOrderModel(it.id, it.d); core.hubPostexRefs(o.name, o.number).forEach((r) => { if (!seenRef.has(r)) { seenRef.add(r); refToOrder.push(r); } }); });
-  const batches = [];
-  for (let i = 0; i < refToOrder.length; i += IN_MAX) batches.push(refToOrder.slice(i, i + IN_MAX));
-  const parcels = new Map();
-  await pool(batches, 6, async (refs) => {
-    const rows = await q(db.collection("postex_orders").where("orderRefNumber", "in", refs));
-    rows.forEach((r) => parcels.set(r.id, r.data));
-  });
+  const readParcels = async (all) => {
+    const batches = [], out = new Map();
+    for (let i = 0; i < all.length; i += IN_MAX) batches.push(all.slice(i, i + IN_MAX));
+    await pool(batches, 6, async (refs) => {
+      const rows = await q(db.collection("postex_orders").where("orderRefNumber", "in", refs));
+      rows.forEach((r) => out.set(r.id, r.data));
+    });
+    return out;
+  };
+  const parcels = await readParcels(refToOrder);
+  if (!older) {
+    // an old order with a live parcel, or with an exchange's parcel, is not an unbooked order
+    const oldPx = await readParcels(Array.from(new Set(old.flatMap((o) => core.hubPostexRefs(o.name, o.number)))));
+    const taken = new Set();
+    oldPx.forEach((x, id) => { if (core.hubParcels(null, [{ id, x }]).length || /^ex/i.test(String(x.orderRefNumber || ""))) taken.add(String(x.orderRefNumber || "").trim().replace(/_\d{1,2}$/, "")); });
+    older = { n: old.filter((o) => !core.hubPostexRefs(o.name, o.number).some((r) => taken.has(r))).length, atLeast: true, ms: now };
+  }
 
   // 4 holds, holidays, stamps
   const holds = {};
@@ -96,7 +124,7 @@ async function writeTodaySummary(opts) {
     postex: Array.from(parcels, ([id, x]) => ({ id, x })),
     holds,
     holidays: leave && Array.isArray(leave.leaveHolidays) ? leave.leaveHolidays : [],
-    now,
+    now, from, older,
     stamps: { orderSyncMs: shMeta ? ms(shMeta.last_success_at) : null, postexMs: pxMeta ? ms(pxMeta.lastSuccessAt) : null },
   });
   if (prev && prev.orders.length >= 50 && !built.doc.orders.length) throw new Error("refused: the new summary has no orders while the previous one had " + prev.orders.length);

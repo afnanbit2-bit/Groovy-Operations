@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
   HUB_LOAD_ERROR, HUB_PACKING_NOTE, HUB_REASON_LABEL, HUB_REFRESH_NOTE, HUB_VIEWS, HUB_VIEW_LABEL,
-  hubBoard, hubCanHold, hubCanSwitch, hubDateLabel, hubDefaultView, hubSummaryToData, hubToday,
+  hubBoard, hubCanHold, hubCanSwitch, hubDateLabel, hubDefaultView, hubExpected, hubShipShort, hubSummaryToData, hubToday,
 } from '@/logic/hub-orders.js'
 import { gv } from './art'
 import { HubPill } from './parts'
@@ -20,7 +20,7 @@ const PAGE = 20   // cards drawn per column before "Show N more": the courier co
 const CINFO: Record<string, { icon: typeof BoxesIcon; g: string; sub: string }> = {
   wait: { icon: BoxesIcon, g: 'ops', sub: 'Not yet booked with a courier' },
   hold: { icon: PauseCircleIcon, g: 'own', sub: 'Orders with a reason attached' },
-  courier: { icon: TruckIcon, g: 'perf', sub: 'Booked or on the way' },
+  courier: { icon: TruckIcon, g: 'perf', sub: 'Picked up or on the way' },
   cust: { icon: PauseCircleIcon, g: 'own', sub: 'Address, confirmation' },
 }
 const SHORT: Record<string, string> = { 'Waiting to go out': 'Waiting', 'With the courier': 'Courier', 'Waiting on a customer': 'Customer', 'Has to leave': 'To leave' }
@@ -34,7 +34,7 @@ function DueChip({ r }: { r: Row }) {
 
 function Card({ r, can, onOpen }: { r: Row; can: boolean; onOpen: () => void }) {
   const noReason = r.col === 'hold' && !r.reason
-  const sub = r.col === 'courier' ? `${r.courier} · ${r.ship}` : r.col === 'hold' ? (r.reason ? HUB_REASON_LABEL[r.reason as keyof typeof HUB_REASON_LABEL] : 'No reason added yet') : `${r.payText}${r.confirmed === false ? ' · Not confirmed yet' : ''}`
+  const sub = r.col === 'courier' ? hubShipShort(r) : r.col === 'hold' ? [r.reason ? HUB_REASON_LABEL[r.reason as keyof typeof HUB_REASON_LABEL] : 'No reason added yet', hubExpected(r)].filter(Boolean).join(', ') : `${r.payText}${r.confirmed === false ? ' · Not confirmed yet' : ''}`
   return (
     <div data-order={r.key} data-col={r.col} className="rounded-xl bg-card p-2.5 ring-1 ring-foreground/10 transition hover:ring-foreground/30 focus-within:ring-foreground/30">
       <button type="button" onClick={onOpen} aria-label={`Open order ${r.name}`} className="flex w-full items-center gap-2.5 rounded-lg text-start focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
@@ -44,7 +44,7 @@ function Card({ r, can, onOpen }: { r: Row; can: boolean; onOpen: () => void }) 
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-sm font-medium">{r.name}</span><DueChip r={r} /></span>
-          <span className="mt-0.5 block truncate text-xs text-muted-foreground">{sub}</span>
+          <span className={`mt-0.5 block text-xs text-muted-foreground ${r.col === 'hold' ? '' : 'truncate'}`}>{sub}</span>
         </span>
         <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </button>
@@ -63,12 +63,26 @@ function MoreRows({ rows, can, open }: { rows: Row[]; can: boolean; open: (r: Ro
   )
 }
 
+type Group = { title: string; count: number; rows: Row[] }
+/** A second list inside a column, closed until it is pressed, with its own count. */
+function RowGroup({ g, can, open }: { g: Group; can: boolean; open: (r: Row) => void }) {
+  const [on, setOn] = useState(false)
+  return (
+    <div data-testid="hub-col-group" className="mt-1 flex flex-col gap-2">
+      <button type="button" aria-expanded={on} onClick={() => setOn((v) => !v)} data-testid="hub-group-toggle" className="flex min-h-9 items-center justify-between gap-2 rounded-xl bg-card/60 px-3 text-start text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-black/20">
+        <span className="flex items-center gap-1.5"><ChevronRightIcon aria-hidden className={`size-4 shrink-0 ${on ? 'rotate-90' : ''}`} />{g.title}</span><span data-testid="hub-group-count" className="tabular-nums text-xs text-muted-foreground">{g.count}</span>
+      </button>
+      {on ? <MoreRows rows={g.rows} can={can} open={open} /> : null}
+    </div>
+  )
+}
+
 function Column({ c, active, can, open }: { c: Col; active: boolean; can: boolean; open: (r: Row) => void }) {
   const info = CINFO[c.k] ?? CINFO.wait
   const I = info.icon
   const [shown, setShown] = useState(PAGE)
-  const [moreOpen, setMoreOpen] = useState(false)
-  const more = (c as Col & { more?: { title: string; count: number; rows: Row[] } }).more
+  const { more, groups } = c as Col & { more?: Group; groups?: Group[] }
+  const lists = [...(more && more.count ? [more] : []), ...(groups ?? [])]
   const sub = c.sub || info.sub
   return (
     <section aria-label={c.title} data-testid={`hub-col-${c.k}`} data-active={active ? '1' : '0'} style={gv(info.g)} className={`${active ? 'flex' : 'hidden'} min-w-0 flex-col gap-2 rounded-2xl p-2.5 gtint md:flex`}>
@@ -79,14 +93,7 @@ function Column({ c, active, can, open }: { c: Col; active: boolean; can: boolea
       </header>
       {c.rows.length ? c.rows.slice(0, shown).map((r: Row) => <Card key={r.key} r={r} can={can} onOpen={() => open(r)} />) : <div className="rounded-xl bg-card/60 p-3 text-xs dark:bg-black/20">Nothing here right now</div>}
       {c.rows.length > shown ? <Button variant="ghost" size="sm" className="self-start" data-testid="hub-col-more" onClick={() => setShown((n) => n + PAGE)}>Show {Math.min(PAGE, c.rows.length - shown)} more of {c.rows.length - shown}</Button> : null}
-      {more && more.count ? (
-        <div data-testid="hub-col-group" className="mt-1 flex flex-col gap-2">
-          <button type="button" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)} data-testid="hub-group-toggle" className="flex min-h-9 items-center justify-between rounded-xl bg-card/60 px-3 text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-black/20">
-            <span>{more.title}</span><span data-testid="hub-group-count" className="tabular-nums text-xs text-muted-foreground">{more.count}</span>
-          </button>
-          {moreOpen ? <MoreRows rows={more.rows} can={can} open={open} /> : null}
-        </div>
-      ) : null}
+      {lists.map((g) => <RowGroup key={g.title} g={g} can={can} open={open} />)}
     </section>
   )
 }
@@ -157,6 +164,7 @@ export default function OrdersBoard({ me, role, readOnly, source, sample, say }:
             <div data-testid="hub-cols" className={`grid gap-3 ${t.cols.length > 1 ? 'md:grid-cols-3' : ''}`}>
               {t.cols.map((c) => <Column key={`${view}-${c.k}`} c={c} active={t.cols.length === 1 || segOn === c.k} can={can} open={(r) => setOpenKey(r.key)} />)}
             </div>
+            {t.olderText ? <p data-testid="hub-older" className="text-xs text-muted-foreground">{t.olderText}</p> : null}
             {t.restNote ? <p data-testid="hub-rest" className="rounded-2xl bg-muted/60 p-3 text-sm text-muted-foreground">{t.restNote}</p> : null}
             {t.bank.n ? <button type="button" data-testid="hub-bank" onClick={() => setBankOpen(true)} className="w-fit rounded text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">{t.bank.text}</button> : null}
           </>

@@ -5,7 +5,7 @@
 // the holidays, the clock and the freshness stamps. Output = the three columns, the headline, the per-person views and the quiet bank-payment line.
 //
 // SOURCES OF EACH RULE (copied from js/order-lookup.js on purpose, the kit may not read the old app's globals; tests/kit-hub-orders.test.js loads both and
-// makes them agree on a table): the due day (olkDueOf, OLK_CUTOFF_MIN, OLK_FIXED_HOLIDAYS), the window (OLK_LATE_DAYS), the order model and the exchange test
+// makes them agree on a table): the due day (olkDueOf, OLK_CUTOFF_MIN, OLK_FIXED_HOLIDAYS), the order model and the exchange test
 // (olkOrderModel isEx), the PostEx stage (olkPostexStage, olkIsUnbooked), the Shopify fulfilment stage (olkShipStage, olkCourierOf), what counts as a live parcel
 // (olkParcels), the order stage (olkOrderStage), the exchange rename from a PostEx ref (olkNameFromParcels), the hold key and the hold document (olkHoldKey, olkHoldBuild).
 // Tone: targets are "ideal", never deadlines; no blaming words (BLAME_WORDS in hub-today.js is checked against everything this file says); no red state exists.
@@ -13,7 +13,7 @@
 const HUB_DAY_MS = 86400000
 const HUB_PKT_MS = 5 * 3600000               // Pakistan time, UTC+5, no daylight saving
 const HUB_CUTOFF_MIN = 14 * 60                // 14:00: at or after = the later due day
-const HUB_WINDOW_DAYS = 45                    // OLK_LATE_DAYS
+const HUB_SETTING = ['settings', 'hub_today']   // { from: 'YYYY-MM-DD' }: the board starts at orders placed on this day. Missing or not a real past date = hubFromDay's default
 const HUB_FIXED_HOLIDAYS = ['2026-12-25', '2027-02-05', '2027-03-23', '2027-05-01', '2027-08-14', '2027-12-25']   // OLK_FIXED_HOLIDAYS
 const HUB_REASONS = ['Waiting stock', 'In production', 'Address or confirmation', 'Other']   // the STORED values (OLK_REASONS); the screen says "Waiting for stock"
 const HUB_REASON_LABEL = { 'Waiting stock': 'Waiting for stock', 'In production': 'In production', 'Address or confirmation': 'Address or confirmation', 'Other': 'Other' }
@@ -61,6 +61,15 @@ const hubDateLabel = (ms) => fmtStamp(ms) + ' Karachi'
 /** 'HH:MM' on the Pakistan clock. */
 const hubClock = (ms) => { const p = hubPkt(ms); return pad(p.h) + ':' + pad(p.mi) }
 const fmtStamp = (ms) => { const p = hubPkt(ms); return fmtDay(p.dayMs) + ', ' + pad(p.h) + ':' + pad(p.mi) }
+
+/** The first day the board looks at ('YYYY-MM-DD'): the owners' setting when it is a real day up to today, else the 1st of the previous month (Pakistan clock). */
+function hubFromDay(setting, now) {
+  const t = hubPkt(Number(now) || Date.now())
+  const s = String(setting || ''), ms = dayMsOf(s)
+  if (ms != null && ymdOf(ms) === s && ms <= t.dayMs) return s
+  return ymdOf(Date.UTC(t.y, t.m - 2, 1))
+}
+const fromMs = (setting, now) => dayMsOf(hubFromDay(setting, now)) - HUB_PKT_MS
 
 function holSet(list) {
   const out = new Set()
@@ -133,7 +142,8 @@ function shopifyParcel(f) {
   const take = (stage) => { if (!stage || stage === 'Cancelled') return; if (RANK[stage] > RANK[best] || (stage === 'Returned' && best !== 'Returned')) best = stage }
   ;(Array.isArray(f.events) ? f.events : []).forEach((e) => take(shipStage(e && e.status)))
   take(shipStage(f.shipment_status))
-  return { source: 'shopify', courier: courierOf(f) || 'Courier', stage: best, bookedMs: hubMs(f.created_at) }
+  const courier = courierOf(f) || 'Courier'
+  return { source: 'shopify', courier, stage: best, bookedMs: hubMs(f.created_at), untracked: courier === 'Bridge' }   // Bridge: Shopify's word is all we have, and it does not follow the parcel
 }
 /** The live parcels of an order (olkParcels): cancelled and unbooked PostEx documents and cancelled or empty Shopify fulfilments are not parcels. */
 function hubParcels(order, px) {
@@ -211,14 +221,16 @@ const HUB_PAY_LABEL = { cod: 'Pay on delivery', online: 'Paid online', pending: 
 
 const closedFinancial = (f) => f === 'voided' || f === 'refunded'
 
-/** The whole board from raw documents. input = { orders:[{id,d}], postex:[{id,x}], holds:{key:doc}, holidays:[], now:ms, stamps:{orderSyncMs, postexMs} }.
- *  Returns rows (every order that belongs on the page) and the counts that never reach the UI. */
+const shownRank = (p) => (p.untracked ? RANK.Booked + 0.5 : RANK[p.stage])   // an untracked parcel is never taken as further along than Booked
+
+/** The whole board from raw documents. input = { orders:[{id,d}], postex:[{id,x}], holds:{key:doc}, holidays:[], now:ms, stamps:{orderSyncMs, postexMs},
+ *  from:'YYYY-MM-DD' (the setting), older:{n, atLeast} }. Returns rows (every order that belongs on the page) and the counts that never reach the UI. */
 function hubBoard(input) {
   const now = Number(input && input.now) || Date.now()
   const holds = (input && input.holds) || {}
   const holidays = (input && input.holidays) || []
   const t0 = hubPkt(now)
-  const cutoffMs = t0.dayMs - HUB_WINDOW_DAYS * HUB_DAY_MS - HUB_PKT_MS
+  const cutoffMs = fromMs(input && input.from, now)
   const byRef = new Map()
   ;((input && input.postex) || []).forEach((it) => {
     const k = baseRef(it && it.x && it.x.orderRefNumber); if (!k) return
@@ -247,13 +259,14 @@ function hubBoard(input) {
     const r = {
       key, id: o.id, name: o.name, items: o.items, main: o.main, lineCount: o.lineCount, number: o.number, createdMs: o.createdMs, pay, payText: HUB_PAY_LABEL[pay], confirmed: o.confirmed,
       due: due.ymd === t0.ymd ? 'today' : due.ymd < t0.ymd ? 'past' : 'none', dueYmd: due.ymd, dueLabel: due.label,
-      reason: null, expected: '', note: '', by: '', holdMs: null, col: 'wait', courier: '', ship: '', bookedMs: null, stage,
+      reason: null, expected: '', note: '', by: '', holdMs: null, col: 'wait', courier: '', ship: '', bookedMs: null, stage, tracked: true, moving: false,
     }
     if (stage !== 'Not booked') {
       r.col = 'courier'
       const open = parcels.filter((p) => p.stage !== 'Delivered' && p.stage !== 'Returned')
-      const p = open.slice().sort((a, b) => RANK[a.stage] - RANK[b.stage])[0] || parcels[0]
-      r.courier = p.courier; r.ship = p.stage; r.bookedMs = p.bookedMs
+      const p = open.slice().sort((a, b) => shownRank(a) - shownRank(b))[0] || parcels[0]
+      r.courier = p.courier; r.ship = p.untracked ? '' : p.stage; r.bookedMs = p.bookedMs; r.tracked = !p.untracked
+      r.moving = r.tracked && p.stage !== 'Booked'   // the courier HAS it: picked up or later. Booked only means a label exists
       r.due = 'none'
     } else {
       if (!o.courierKnown) diag.courierUnknown++
@@ -266,7 +279,7 @@ function hubBoard(input) {
     rows.push(r)
   })
   rows.sort((a, b) => rank(a) - rank(b) || a.createdMs - b.createdMs || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-  return { rows, diag, now, stamps: (input && input.stamps) || {}, todayYmd: t0.ymd }
+  return { rows, diag, now, stamps: (input && input.stamps) || {}, todayYmd: t0.ymd, older: (input && input.older) || null }
 }
 
 /** Does the order wait on a customer (an address-or-confirmation hold, or no confirmation)? Orders already with the courier never do. */
@@ -299,16 +312,21 @@ const hubCanSwitch = (me) => HUB_OWNERS.indexOf(String(me || '').toLowerCase()) 
 /** May this person add or change a hold reason? Owners, Mustafa, Umair; never the read-only (QA) login. */
 const hubCanHold = (me, readOnly) => !readOnly && (HUB_OWNERS.indexOf(String(me || '').toLowerCase()) > -1 || HUB_HOLD_USERS.indexOf(String(me || '').toLowerCase()) > -1)
 
-/** The page for one view. board = hubBoard(...). Returns { view, h1, h2 ('' = no second line), cols:[{k,title,sub,count,updated,rows,more?:{title,count,rows}}], restNote, bank:{n,rows,text}, flow:[...] }. */
+/** The page for one view. board = hubBoard(...). Returns { view, h1, h2 ('' = no second line), cols:[{k,title,sub,count,updated,rows,more?:{title,count,rows},groups?:[{title,count,rows}]}], restNote, bank:{n,rows,text}, flow:[...] }. */
 function hubToday(board, view) {
   const rows = board.rows
   const st = board.stamps
   const v = HUB_VIEWS.indexOf(view) > -1 ? view : 'all'
-  const wait = rows.filter((r) => r.col === 'wait'), hold = rows.filter((r) => r.col === 'hold'), courier = rows.filter((r) => r.col === 'courier'), bank = rows.filter((r) => r.col === 'bank')
+  const wait = rows.filter((r) => r.col === 'wait'), hold = rows.filter((r) => r.col === 'hold'), moving = rows.filter((r) => r.moving), booked = rows.filter((r) => r.col === 'courier' && r.tracked && !r.moving), untracked = rows.filter((r) => r.col === 'courier' && !r.tracked), bank = rows.filter((r) => r.col === 'bank')
   const due = rows.filter(outToday)
   const cust = rows.filter(hubNeedsCustomer)
   const custToday = cust.filter((r) => r.due === 'today')
   const ordersUpd = hubUpdated(hubStampMs(st, 'orders')), courierUpd = hubUpdated(hubStampMs(st, 'courier'))
+  // Only parcels the courier has are counted as "With the courier". Booked ones and Bridge (which nobody tracks for us) sit in their own groups under it.
+  const courierCol = {
+    k: 'courier', title: 'With the courier', sub: '', count: moving.length, updated: courierUpd, rows: moving,
+    groups: [{ title: 'Booked, not picked up yet', count: booked.length, rows: booked }, { title: 'Bridge, status not tracked here', count: untracked.length, rows: untracked }].filter((g) => g.count),
+  }
   let h1, h2, cols, restNote = ''
   if (v === 'sami') {
     // The tab count and the headline's first line are the same number: every order waiting on a customer.
@@ -317,7 +335,7 @@ function hubToday(board, view) {
     cols = [{ k: 'cust', title: 'Waiting on a customer', sub: 'Address, confirmation', count: cust.length, updated: ordersUpd, rows: cust }]
     const rest = rows.filter((r) => !hubNeedsCustomer(r))
     const restWait = wait.filter((r) => !hubNeedsCustomer(r)).length, restHold = hold.filter((r) => !hubNeedsCustomer(r)).length
-    restNote = `The other ${rest.length} orders: ${restWait} waiting to go out, ${restHold} on hold for stock or production, ${courier.length} with the courier. Umair has these.`
+    restNote = `The other ${rest.length} orders: ${restWait} waiting to go out, ${restHold} on hold for stock or production, ${booked.length ? booked.length + ' booked but not picked up yet, ' : ''}${untracked.length ? untracked.length + ' with Bridge (status not tracked here), ' : ''}${moving.length} with the courier. Umair has these.`
   } else if (v === 'umair') {
     // "Has to leave" = Waiting-to-go-out orders whose ideal handover is today and that are not waiting on a customer. The headline's first line and the tab count are
     // that SAME number. The rest of the unbooked list stays inside the column as a second group, "Not due today", with its own count.
@@ -330,32 +348,43 @@ function hubToday(board, view) {
     cols = [
       { k: 'wait', title: 'Has to leave', sub: 'Due today first', count: leave.length, updated: ordersUpd, rows: leave, more: { title: 'Not due today', count: notToday.length, rows: notToday } },
       { k: 'hold', title: 'On hold', sub: 'Stock or production', count: hold.filter((r) => !hubNeedsCustomer(r)).length, updated: ordersUpd, rows: hold.filter((r) => !hubNeedsCustomer(r)) },
-      { k: 'courier', title: 'With the courier', sub: '', count: courier.length, updated: courierUpd, rows: courier },
+      courierCol,
     ]
   } else {
-    h1 = due.length ? n(due.length, 'order', 'orders') + ' due today, not yet out.' : 'Nothing due today is waiting.'
+    h1 = due.length ? n(due.length, 'order', 'orders') + ' due today, not booked yet.' : 'Nothing due today is waiting to be booked.'
     h2 = !due.length ? 'Nice.' : custToday.length ? `${custToday.length} ${custToday.length === 1 ? 'is' : 'are'} waiting on a customer.` : ''
     cols = [
       { k: 'wait', title: 'Waiting to go out', sub: '', count: wait.length, updated: ordersUpd, rows: wait },
       { k: 'hold', title: 'On hold', sub: '', count: hold.length, updated: ordersUpd, rows: hold },
-      { k: 'courier', title: 'With the courier', sub: '', count: courier.length, updated: courierUpd, rows: courier },
+      courierCol,
     ]
   }
-  return { view: v, h1, h2, cols, restNote, bank: { n: bank.length, rows: bank, text: bank.length ? n(bank.length, 'order is', 'orders are') + ' waiting for a bank payment' : '' }, total: rows.length }
+  return { view: v, h1, h2, cols, restNote, bank: { n: bank.length, rows: bank, text: bank.length ? n(bank.length, 'order is', 'orders are') + ' waiting for a bank payment' : '' }, olderText: hubOlderText(board.older), total: rows.length }
+}
+
+/** The quiet line for open orders placed before the board's first day; '' when there are none. */
+function hubOlderText(older) {
+  const k = Number(older && older.n) || 0
+  if (k <= 0) return ''
+  return `${older.atLeast ? 'At least ' : ''}${n(k, 'older order is', 'older orders are')} still open in Shopify. ${k === 1 && !older.atLeast ? 'It is' : 'They are'} not in these columns.`
 }
 
 /** What an order's sheet says in plain words. */
 function hubDueLine(r) {
-  if (r.col === 'courier') return 'Handed over'
+  if (r.col === 'courier') return !r.tracked ? 'Booked with Bridge. Its status is not tracked here.' : r.moving ? 'Handed over' : 'Booked, waiting for the courier to collect it'
   if (r.col === 'bank') return `Ideal handover ${r.dueLabel}, once the payment is in`
   if (r.due === 'today') return 'Due today (ideal handover is today)'
   if (r.due === 'past') return `Past ideal time (ideal handover was ${r.dueLabel})`
   return `Ideal handover ${r.dueLabel}`
 }
-const hubShipLine = (r) => (r.col === 'courier' ? `${r.courier} · ${r.ship}${r.bookedMs != null ? ', booked ' + fmtStamp(r.bookedMs) : ''}` : 'Not booked with a courier yet')
+/** The courier and the stage in a few words. Booked never reads as gone, and Bridge never gets a stage we do not know. */
+const hubShipShort = (r) => (!r.tracked ? `${r.courier}, status not tracked here` : `${r.courier} · ${r.moving ? r.ship : 'Booked, not picked up yet'}`)
+const hubShipLine = (r) => (r.col === 'courier' ? hubShipShort(r) + (r.bookedMs != null ? `, booked ${fmtStamp(r.bookedMs)}` : '') : 'Not booked with a courier yet')
+/** 'expected Tue 29 Dec' for a hold with a date, else ''. */
+const hubExpected = (r) => { if (!r.expected) return ''; const t = dayMsOf(r.expected); return 'expected ' + (t == null ? r.expected : fmtDay(t)) }
 const hubHoldLine = (r) => {
   const bits = []
-  if (r.expected) { const t = dayMsOf(r.expected); bits.push('expected ' + (t == null ? r.expected : fmtDay(t))) }
+  if (r.expected) bits.push(hubExpected(r))
   if (r.note) bits.push(r.note)
   return bits.join(', ')
 }
@@ -444,11 +473,11 @@ const slimPostex = (x) => {
   return out
 }
 
-/** Cheap pre-filter for the sync: could this shopify_orders document be a row of the board? False for orders outside the window, cancelled, voided or refunded, and the exchanges that
+/** Cheap pre-filter for the sync: could this shopify_orders document be a row of the board? False for orders before the board's first day, cancelled, voided or refunded, and the exchanges that
  *  say so themselves (name, tag, exchange_of). A nameless exchange is only known from its parcel: hubBoard drops it later. Saves PostEx look-ups. */
-function hubMayBeOpen(id, d, now) {
+function hubMayBeOpen(id, d, now, from) {
   const o = hubOrderModel(id, d)
-  const cutoffMs = hubPkt(Number(now) || Date.now()).dayMs - HUB_WINDOW_DAYS * HUB_DAY_MS - HUB_PKT_MS
+  const cutoffMs = fromMs(from, now)
   return o.createdMs != null && o.createdMs >= cutoffMs && o.cancelledMs == null && !closedFinancial(o.financial) && !o.isEx
 }
 /** The PostEx references an order can carry (#N, EXN and the split parcels _1, _2): the sync asks for exactly these. */
@@ -497,6 +526,7 @@ function hubSummaryBuild(input, opts) {
       holidays: ((input && input.holidays) || []).map((x) => (typeof x === 'string' ? x : x && x.date)).filter((x) => typeof x === 'string').slice(0, 80),
       stamps: { orderSyncMs: stampsIn.orderSyncMs == null ? null : Number(stampsIn.orderSyncMs), postexMs: stampsIn.postexMs == null ? null : Number(stampsIn.postexMs) },
       counts: { open: rows.length, trimmed },
+      from: hubFromDay(input && input.from, board.now), older: (input && input.older) || null,
     }
   }
   let doc = build(kept, 0), bytes = hubBytes(doc)
@@ -531,7 +561,8 @@ function hubSummaryToData(sum, overlay, now) {
     stamps: { orderSyncMs: sum.stamps && sum.stamps.orderSyncMs != null ? Number(sum.stamps.orderSyncMs) : null, postexMs: sum.stamps && sum.stamps.postexMs != null ? Number(sum.stamps.postexMs) : null },
     now: t, generatedAt: gen, notice: stale ? (gen == null ? HUB_SUMMARY_MISSING : hubSummaryStaleText(gen)) : '',
     trimmed: sum.counts && sum.counts.trimmed ? Number(sum.counts.trimmed) : 0,
+    from: sum.from, older: sum.older || null,
   }
 }
 
-module.exports = { HUB_DAY_MS, HUB_PKT_MS, HUB_CUTOFF_MIN, HUB_WINDOW_DAYS, HUB_FIXED_HOLIDAYS, HUB_REASONS, HUB_REASON_LABEL, HUB_HOLD_USERS, HUB_OWNERS, HUB_REFRESH_NOTE, HUB_NO_REASON, HUB_LOAD_ERROR, HUB_PACKING_NOTE, HUB_UPDATED_UNKNOWN, hubMs, hubPkt, hubDateLabel, hubClock, hubDueOf, hubHoldKey, hubPostexStage, hubParcels, hubOrderStage, hubOrderModel, hubPayment, HUB_PAY_LABEL, hubBoard, hubNeedsCustomer, hubUpdated, hubStampMs, HUB_VIEWS, HUB_VIEW_LABEL, hubDefaultView, hubCanSwitch, hubCanHold, hubToday, hubDueLine, hubShipLine, hubHoldLine, hubHoldBuild, hubGarmentKind, HUB_KIND_CODE, hubKindFromCode, hubGarment, hubMainItem, hubMainItemCompact, HUB_SUMMARY_COLLECTION, HUB_SUMMARY_DOC, HUB_SUMMARY_VERSION, HUB_SUMMARY_STALE_MS, HUB_SUMMARY_MAX_BYTES, HUB_OVERLAY_LIMIT, HUB_SUMMARY_MISSING, hubSummaryStaleText, hubBytes, hubMayBeOpen, hubPostexRefs, hubSummaryBuild, hubSummaryToData };
+module.exports = { HUB_DAY_MS, HUB_PKT_MS, HUB_CUTOFF_MIN, HUB_SETTING, HUB_FIXED_HOLIDAYS, HUB_REASONS, HUB_REASON_LABEL, HUB_HOLD_USERS, HUB_OWNERS, HUB_REFRESH_NOTE, HUB_NO_REASON, HUB_LOAD_ERROR, HUB_PACKING_NOTE, HUB_UPDATED_UNKNOWN, hubMs, hubPkt, hubDateLabel, hubClock, hubFromDay, hubDueOf, hubHoldKey, hubPostexStage, hubParcels, hubOrderStage, hubOrderModel, hubPayment, HUB_PAY_LABEL, hubBoard, hubNeedsCustomer, hubUpdated, hubStampMs, HUB_VIEWS, HUB_VIEW_LABEL, hubDefaultView, hubCanSwitch, hubCanHold, hubToday, hubOlderText, hubDueLine, hubShipShort, hubShipLine, hubExpected, hubHoldLine, hubHoldBuild, hubGarmentKind, HUB_KIND_CODE, hubKindFromCode, hubGarment, hubMainItem, hubMainItemCompact, HUB_SUMMARY_COLLECTION, HUB_SUMMARY_DOC, HUB_SUMMARY_VERSION, HUB_SUMMARY_STALE_MS, HUB_SUMMARY_MAX_BYTES, HUB_OVERLAY_LIMIT, HUB_SUMMARY_MISSING, hubSummaryStaleText, hubBytes, hubMayBeOpen, hubPostexRefs, hubSummaryBuild, hubSummaryToData };
