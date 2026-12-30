@@ -23,8 +23,9 @@ type Actions = { act: (name: string, v?: string) => void; field: (name: string, 
 
 export default function BridgeBooking({ vm, actions: a }: { vm: Vm; actions: Actions }) {
   if (vm.view === 'none') return null
+  // Order Lookup styles bare inputs and buttons inside its page (.olk input:focus ...): the panel keeps the kit's own look
   return (
-    <Card size="sm" data-testid="kit-brg-panel" data-view={vm.view} className="mt-3 text-foreground">
+    <Card size="sm" data-testid="kit-brg-panel" data-view={vm.view} className="mt-3 text-foreground [&_button]:outline-none! [&_input]:outline-none!">
       <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><Truck aria-hidden className="size-5" />{vm.look ? 'Bridge parcel' : 'Book with Bridge'}</CardTitle></CardHeader>
       <CardContent className="flex flex-col gap-4 text-[15px]"><Inner key={vm.order} vm={vm} a={a} /></CardContent>
     </Card>
@@ -107,7 +108,7 @@ function BookForm({ vm, f, a }: { vm: Vm; f: Form; a: Actions }) {
             : !cities.length ? <p className="flex min-h-11 items-center text-muted-foreground" role="status">Loading cities...</p> : (
               <Popover open={pick} onOpenChange={setPick}>
                 <PopoverTrigger render={<Button variant="outline" className="h-11 justify-between text-base font-normal" aria-labelledby="kb-city-l kb-city" data-testid="city" />}><span id="kb-city" className={'truncate ' + (v.cityName ? '' : 'text-muted-foreground')}>{v.cityName || 'Pick a city'}</span><ChevronsUpDown aria-hidden className="opacity-50" /></PopoverTrigger>
-                <PopoverContent align="start" className="w-(--anchor-width) min-w-64 p-0"><Command filter={cityMatch}><CommandInput placeholder="Type to find a city" /><CommandList><CommandEmpty>No city found.</CommandEmpty><CommandGroup>
+                <PopoverContent align="start" className="w-(--anchor-width) min-w-64 p-0"><Command filter={cityMatch}><CommandInput className="h-9 min-h-9! w-auto! min-w-0 flex-1 rounded-none! border-0! bg-transparent! p-0! px-2! outline-none!" placeholder="Type to find a city" /><CommandList><CommandEmpty>No city found.</CommandEmpty><CommandGroup>
                   {cities.map(c => <CommandItem key={c.id} value={c.name + '|' + c.id} className="min-h-11 text-[15px]" data-checked={c.id === v.cityId} onSelect={() => { setV(o => ({ ...o, cityId: c.id, cityName: c.name })); a.field('city', c.id); setPick(false) }}>{c.name}</CommandItem>)}
                 </CommandGroup></CommandList></Command></PopoverContent>
               </Popover>)}</div>
