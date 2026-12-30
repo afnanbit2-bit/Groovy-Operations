@@ -181,8 +181,8 @@ module.exports = async function () {
     o['Data health: the data is plain (no i18n descriptor anywhere)'] = plain(v);
     o['Data health: a check with a count lists exactly that many items'] = v.health.checks.every(c => c.state !== 'ok' || c.items.length === c.count);
     o['Health is the Monitor tab: going there from Reports opens it, and the rail and title say Health with the kit on, Monitor with it off'] = (await (async () => {
-      await K.go('reports'); const lab = () => K.eval('PH_TABS.filter(t=>t.id==="monitor")[0].label'); const on = lab(); K.last().actions.goTab('health'); await settle(80);
-      const view = K.vm().view; K.flag = false; const off = lab(); K.flag = true; return view === 'health' && on === 'Health' && off === 'Monitor' && T.eval('PH_TABS.filter(t=>t.id==="monitor")[0].label') === 'Monitor'; })());
+      await K.go('reports'); const lab = () => K.eval('PH_TABS.filter(t=>t.id==="monitor").map(t=>t.label+t.short)[0]'); const on = lab(); K.last().actions.goTab('health'); await settle(80);
+      const view = K.vm().view; K.flag = false; const off = lab(); K.flag = true; return view === 'health' && on === 'HealthHe' && off === 'MonitorMo' && T.eval('PH_TABS.filter(t=>t.id==="monitor")[0].label') === 'Monitor'; })());
     // the order: a fixed rule, not the count alone
     const ALL = K.eval('PHH_CHECKS.map(c=>c.id)'), inGroups = Object.keys(L.CHECK_GROUP);
     o['Health: every check of the app has its place in the worst-first rule, and no other id has one'] = Array.from(ALL).sort().join() === inGroups.slice().sort().join() && ALL.length === 13;

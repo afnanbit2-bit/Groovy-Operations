@@ -1920,3 +1920,7 @@
 ## Returns scan on the kit (task 08, 30 Dec 2026)
 - Off for everyone except the look-only test login, which cannot save. To switch on: names under `'ReturnsScan'` in `KIT_PILOT_SCREENS`. Details: docs/claude/warehouse-fulfilment.md.
 - To try on a real scanner before switching on: a fast scan while the cursor is in the note box, and two boxes scanned quickly one after the other.
+
+## Production Ops Reports and Health on the kit (task 12, 30 Dec 2026)
+- Off for everyone except the look-only test login. To switch on: names under `ProdOps` in `KIT_PILOT_SCREENS`. Details: docs/claude/production-ops.md.
+- Open: rewrite dev/emulator/prodops-screen.js for the two views (it was already behind since v584).
