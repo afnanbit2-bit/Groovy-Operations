@@ -265,7 +265,7 @@ async function body(env) {
   const fs = require('fs');
   const dir = path.join(__dirname, '..', 'netlify', 'functions');
   const takesToken = fs.readdirSync(dir).filter(f => f.endsWith('.js') && /idToken|verifyIdToken|verifyOwner/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
-  const GUARDED = ['act-as.js', 'passkey.js', 'admin-reset-password.js', 'admin-rename-display.js', 'admin-seed-profiles.js', 'signup-admin.js', 'hrm-session.js'];
+  const GUARDED = ['act-as.js', 'passkey.js', 'admin-reset-password.js', 'admin-rename-display.js', 'admin-seed-profiles.js', 'signup-admin.js', 'hrm-session.js', 'cmd-loan-approve.js'];
   // Owner-only by an exact email list (an acting token carries the TARGET's email, never an owner's) and not about credentials.
   const OWNER_EMAIL_ONLY = ['board-seed.js', 'denim-ledger-redact.js', 'denim-ledger-sync-now-background.js', 'instagram-business-discovery.js', 'link-preview.js',
     'marketing-discounts.js', 'shopify-catalog-now-background.js', 'postex-reconcile-now-background.js', 'shopify-order-backfill.js', 'shopify-order-refresh-now-background.js', 'shopify-sync-repair-background.js',
