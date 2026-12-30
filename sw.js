@@ -83,6 +83,7 @@ const PRECACHE_URLS = [
   '/js/fabric.js',
   '/js/piece-weekly.js',
   '/js/production.js',
+  '/js/qc-bstock.js',
   '/js/si-cache.js',
   '/js/shopify.js',
   '/js/fulfillment.js',

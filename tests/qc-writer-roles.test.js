@@ -5,8 +5,8 @@
 
    What this drives (the REAL files): every account of USER_DEFS (js/auth.js; the QA login `claude` is tested apart, it is refused by the View-only guard first) through each writer, with a PO id that does not exist, so an account
    that gets PAST the role guard reaches "PO not found" and one that does not gets the role toast; no database call is made either way (the stand-in
-   throws on any read or write). It also pins the six people to what the screens already draw (the Box / Transfer buttons use isPacking ||
-   owner/manager) so a screen and its writer cannot drift apart, and holds Arfat's access exactly as before. What it does NOT prove: the Firestore
+   throws on any read or write). It also pins the six people to what the screens draw (the Box / Send out buttons, _qcbMayBox in
+   js/qc-bstock.js) so a screen and its writer cannot drift apart, and holds Arfat's access exactly as before. What it does NOT prove: the Firestore
    rules (a draft only, see docs), a real browser. Each "break" mutates production.js and requires its named check to FAIL. */
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm');
@@ -86,13 +86,11 @@ module.exports=async function(){
     s.ok('a worker called "constructor" is nobody',hasha.refusedByRole);
   }
 
-  s.section('the screens and the writers agree: the Box / Transfer buttons are drawn for isPacking || owner/manager, a subset of the six');
+  s.section('the screens and the writers agree: the Box / Send out buttons are drawn for exactly the six');
   {
-    const src=read('js/production.js');
-    s.ok('the carton-out and box buttons are still gated by isPacking() or owner/manager',/const canTransfer=!_qcQaView\(\)&&\(isPacking\(\)\|\|\['owner','manager'\]\.includes\(session\.role\)\)/.test(src)&&/const canAssign=!_qcQaView\(\)&&\(isPacking\(\)\|\|\['owner','manager'\]\.includes\(session\.role\)\)/.test(src));
-    const ui=defs.filter(d=>d.role==='owner'||d.role==='manager'||d.role==='packing').map(d=>d.u).sort();
-    s.ok('everyone the screens draw those buttons for is in the allowed six ('+ui.join(',')+')',ui.every(u=>ALLOWED.indexOf(u)>-1));
-    s.eq('the only allowed person the buttons do not cover is Haris (a QC Department recorder)',J(ALLOWED.filter(u=>ui.indexOf(u)<0)),J(['haris']));
+    const may=u=>{const c=load(u,{});vm.runInContext(read('js/qc-bstock.js'),c.a.ctx,{filename:'js/qc-bstock.js'});return c.a.run('_qcbMayBox()')===true;};
+    s.eq('the Box / Send out buttons are drawn for exactly the six the writers let through (Haris too)',J(defs.filter(may).map(d=>d.u).sort()),J(ALLOWED.slice().sort()));
+    s.ok('the test login sees no Box / Send out button',!may({u:'claude',role:'owner',qa:true,name:'Claude (QA)',email:'claude@groovy.op'}));
   }
 
   s.section('breaks: each guard reverted once, a named check must fail');
