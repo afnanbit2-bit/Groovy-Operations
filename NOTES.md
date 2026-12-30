@@ -1790,3 +1790,15 @@
 - `node tests/run.js NAME` runs every suite whose name CONTAINS it, so sums over single runs count some suites twice (49,658 was 42,196 checks).
 ### Next
 - Main session merges to main. Then Studio colours on Cutting.
+
+# Article rollup: the memory crash (30 Dec 2026, branch claude/rollup-survives-early-death, PR 281)
+### Decisions
+- Cause proven, not guessed: out of memory while encoding one commit of 400 year docs (docs/claude/inventory-intel.md). Commits are bounded by values, not documents.
+- Retry cap in the rollup itself, so the schedule and the watchdog share it.
+### Files touched
+- netlify/functions/shopify-article-rollup-background.js, shopify-sync-watchdog-background.js, their two suites, tests/article-rollup-emulator.js (by hand, needs the emulator).
+### Gotchas
+- The Firestore emulator refuses requests over 4 MB; the OLD code's 11 MB commit needs a proxy that splits it, or its retries blur the result.
+- On a Windows checkout with CRLF many suites that match source text fail; run them on Linux or with LF.
+### Next
+- After the merge: start one run with the owners' button, then read shopify_rollup_meta/status (state done, memory).

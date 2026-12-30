@@ -463,7 +463,26 @@ function shadowCompare(lineItems, from, to, docsByCode, covN) {
 }
 
 // ── the run ─────────────────────────────────────────────────────
-const BATCH = 400;
+// The Firestore client turns every number in a document into an object of its own while it encodes a commit. 400 year docs
+// (one per article, ~7,000 numbers each) in ONE commit needed over 900 MB and killed the run at the 1024 MB limit of a Netlify
+// function (30 Dec 2026, reproduced: tests/article-rollup-emulator.js). So a commit is bounded by the VALUES in it, not by documents.
+const BATCH_DOCS = 400;
+const BATCH_VALUES = 100000;
+function countValues(v) {
+  if (v === null || typeof v !== 'object') return 1;
+  let n = 1; for (const x of Array.isArray(v) ? v : Object.values(v)) n += countValues(x); return n;
+}
+// writes: [[collection, id, data], ...] -> the same rows, same order, in batches. A row over the limit goes alone.
+function splitWrites(writes, maxValues) {
+  const out = []; let cur = [], size = 0;
+  for (const w of writes) {
+    const n = countValues(w[2]);
+    if (cur.length && (size + n > maxValues || cur.length >= BATCH_DOCS)) { out.push(cur); cur = []; size = 0; }
+    cur.push(w); size += n;
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
 
 // ── limits of one invocation ────────────────────────────────────
 // A Netlify background function is killed after 15 minutes without running any
@@ -479,9 +498,14 @@ const CKPT_EVERY_MS = 3 * 60 * 1000;         // also save progress this often wh
 const CKPT_EVERY_PAGES = 10;                 // checkpoint by WORK DONE: every 10 pages (5,000 line items), so a kill loses seconds, not minutes
 const SNAP_PAGE_SIZE = 8;                    // a snapshot doc is ~280 KB (thousands of variants): never 500 of them in memory at once
 const SNAP_CKPT_EVERY_PAGES = 4;             // = 32 snapshots
+const PRIOR_PAGE_SIZE = 10;                  // a year doc holds thousands of numbers: few at a time, and only the plain data is kept
 const CKPT_CHUNK_BYTES = 400 * 1024;         // one checkpoint doc stays far under the 1 MiB limit
 const CKPT_MAX_AGE_DAYS = 14;                // a full rebuild's checkpoint older than this starts over
 const QUOTA_BACKOFF_MS = 60 * 60 * 1000;     // after a quota error: no automatic run before this has passed
+// Automatic runs (schedule, watchdog) that started and never succeeded are counted in status.auto_attempts, BEFORE any reading, so a
+// run that is killed counts too. After MAX_AUTO_ATTEMPTS in a row, one automatic run per CAPPED_GAP_MS; an owner's button (force) always runs.
+const MAX_AUTO_ATTEMPTS = 3;
+const CAPPED_GAP_MS = 20 * 60 * 60 * 1000;   // under 24 h, so the nightly schedule still gets its one try a day
 
 // ── paged reads ─────────────────────────────────────────────────
 // One huge .get() is a burst of tens of thousands of reads in a few seconds; the
@@ -573,6 +597,9 @@ function ckptRestore(pieces, readFrom) {
   return { acc, recs };
 }
 
+// where a run stopped, for status.last_failure_step: 'writes, memory 300 MB, peak 420 MB'
+const stepText = (p) => (p && p.phase ? p.phase + (p.memory ? ', memory ' + p.memory.rss_mb + ' MB, peak ' + p.memory.peak_rss_mb + ' MB' : '') : 'not recorded');
+
 async function runRollup(opts) {
   const db = opts.db;
   const clock = opts.clock || Date.now;
@@ -595,11 +622,15 @@ async function runRollup(opts) {
     if (!isNaN(hb) && t0 - hb < STALE_RUNNING_MS) return { state: 'skipped', reason: 'another run is in progress (heartbeat ' + hbIso + ')' };
     const why = 'timed out: previous run did not finish (no heartbeat since ' + (hbIso || 'it started; none recorded') + ')';
     // The failure is recorded so the watchdog alerts; coverage_from, finished_at, last_success_at and the checkpoint stay.
-    prev = Object.assign({}, prev, { state: 'failed', error: why, last_failure_at: iso(t0), last_failure_error: why });
+    prev = Object.assign({}, prev, { state: 'failed', error: why, last_failure_at: iso(t0), last_failure_error: why, last_failure_step: stepText(prev.progress) });
     try { await metaRef.set(prev); } catch (e) { /* the run goes on; the next one records it again */ }
   }
   // 2. after a quota error: wait out the back-off (an owner's button passes force)
   if (!opts.force && prev && prev.retry_after && Date.parse(prev.retry_after) > t0) return { state: 'skipped', reason: 'backing off after a quota error until ' + prev.retry_after };
+
+  // 2b. the retry cap
+  const attempts = (prev && prev.auto_attempts) || 0, lastStart = prev && prev.started_at ? Date.parse(prev.started_at) : NaN;
+  if (!opts.force && attempts >= MAX_AUTO_ATTEMPTS && t0 - lastStart < CAPPED_GAP_MS) return { state: 'skipped', reason: 'retry cap: ' + attempts + ' automatic runs in a row without a success; the next one may start at ' + iso(lastStart + CAPPED_GAP_MS) };
 
   let mode = opts.mode === 'full' ? 'full' : 'nightly', upgraded = false;
   // A previous 'failed' state alone never forces a full rebuild: after a quota failure that would re-read everything and fail again every night.
@@ -618,15 +649,17 @@ async function runRollup(opts) {
   const rd = { pageSize: opts.pageSize || PAGE_SIZE, pauseMs: opts.pauseMs === undefined ? PAGE_PAUSE_MS : opts.pauseMs, sleep: opts.sleep || realSleep, budget: opts.readBudget || READ_BUDGET[mode], reads: 0, pages: 0 };
 
   // the status doc as this run keeps it; every write sends the whole thing
-  const status = Object.assign({}, prev || {}, base, { state: 'running', heartbeat_at: iso(t0), resumed: !!ck });
+  const status = Object.assign({}, prev || {}, base, { state: 'running', heartbeat_at: iso(t0), resumed: !!ck, auto_attempts: opts.force ? attempts : attempts + 1 });
   delete status.error; delete status.partial_reason; delete status.stopped_at; delete status.retry_after;
   if (prev && prev.state === 'failed' && prev.error && !prev.last_failure_at) { status.last_failure_at = prev.finished_at || nowIso; status.last_failure_error = prev.error; }
   let st = null, lastBeat = t0, lastCkpt = t0, lastCkptPages = 0, aborted = false, fatalP = null, phase = 'products', genNo = (prev && prev.checkpoint && prev.checkpoint.gen) || 0;
   const carried = ck ? { reads: ck.reads || 0, pages: ck.pages || 0, runs: ck.runs || 1 } : { reads: 0, pages: 0, runs: 0 };
-  const progress = () => ({ phase, run: carried.runs + 1, pages_read: carried.pages + rd.pages, docs_read_total: carried.reads + rd.reads, line_items_read: st ? st.acc.q.rows_read : 0, snapshots_read: st ? st.recs.length : 0 });
+  const mb = (b) => Math.round(b / 1048576);
+  const memory = () => { const m = process.memoryUsage(); return { rss_mb: mb(m.rss), heap_mb: mb(m.heapUsed), peak_rss_mb: Math.max(mb(m.rss), mb(process.resourceUsage().maxRSS * 1024)) }; };
+  const progress = () => ({ phase, memory: memory(), run: carried.runs + 1, pages_read: carried.pages + rd.pages, docs_read_total: carried.reads + rd.reads, line_items_read: st ? st.acc.q.rows_read : 0, snapshots_read: st ? st.recs.length : 0 });
 
   // writes st to chunk docs, then the manifest (inside the status doc), then drops the older generation
-  const heapMb = () => Math.round(process.memoryUsage().heapUsed / 1048576);
+  const heapMb = () => mb(process.memoryUsage().heapUsed);
   const commitCheckpoint = async () => {
     const gen = ++genNo;
     const pieces = ckptPieces(st, chunkBytes);
@@ -647,6 +680,13 @@ async function runRollup(opts) {
     lastBeat = now; status.heartbeat_at = iso(now); status.progress = progress();
     await metaRef.set(status);
   };
+  // Every step is on the status doc BEFORE it starts: a kill for memory runs no code at all, so this is what says where it died.
+  const enter = async (name) => {
+    phase = name;
+    if (aborted) return;
+    lastBeat = clock(); status.heartbeat_at = iso(lastBeat); status.progress = progress();
+    await metaRef.set(status);
+  };
   const expired = () => aborted || clock() - t0 >= deadlineMs;
 
   // A write that fails is tried once more; a failure record must not itself be lost to one hiccup.
@@ -655,7 +695,7 @@ async function runRollup(opts) {
     return false;
   };
   const markFailed = (msg, quota) => {
-    const failed = Object.assign(status, { state: 'failed', error: msg, finished_at: nowIso, last_failure_at: iso(clock()), last_failure_error: msg, retry_after: quota ? iso(clock() + QUOTA_BACKOFF_MS) : null, progress: progress() });
+    const failed = Object.assign(status, { state: 'failed', error: msg, finished_at: nowIso, last_failure_at: iso(clock()), last_failure_error: msg, last_failure_step: stepText(progress()), retry_after: quota ? iso(clock() + QUOTA_BACKOFF_MS) : null, progress: progress() });
     delete failed.partial_reason;
     if (!quota) delete failed.retry_after;
     return failed;
@@ -679,6 +719,7 @@ async function runRollup(opts) {
   proc.on('unhandledRejection', hRej); proc.on('uncaughtException', hExc);
 
   try {
+    status.progress = progress();
     await metaRef.set(status);
 
     // products first (the line items and snapshots need them to read sizes); sequential on purpose: no parallel burst across collections
@@ -689,7 +730,8 @@ async function runRollup(opts) {
     const P = prepProducts(productRows);
 
     // restore the aggregates of the earlier slices, if any
-    st = { acc: newAcc(mode === 'full' ? '' : readFrom), recs: [], liDone: false, liCursor: null, snapDone: false, snapCursor: null };
+    // (st itself is set only once this is over: an error in here must not save an empty checkpoint over the good one)
+    const work = { acc: newAcc(mode === 'full' ? '' : readFrom), recs: [], liDone: false, liCursor: null, snapDone: false, snapCursor: null };
     let liAfter = null, snapAfter = null;
     if (ck) {
       const pieces = [];
@@ -700,20 +742,22 @@ async function runRollup(opts) {
         if ((ck.li_cursor && !liAfter) || (ck.snap_cursor && !snapAfter)) pieces.length = 0;   // the doc the cursor points at is gone
       }
       if (pieces.length === ck.chunks) {
-        Object.assign(st, ckptRestore(pieces, mode === 'full' ? '' : readFrom), { liDone: ck.li_done, liCursor: ck.li_cursor, snapDone: ck.snap_done, snapCursor: ck.snap_cursor });
+        Object.assign(work, ckptRestore(pieces, mode === 'full' ? '' : readFrom), { liDone: ck.li_done, liCursor: ck.li_cursor, snapDone: ck.snap_done, snapCursor: ck.snap_cursor });
       } else { ck = null; carried.reads = carried.pages = carried.runs = 0; status.resumed = false; }   // a checkpoint that cannot be read whole is dropped, never half used
     }
+    st = work;
 
     const stopHere = async () => {
       if (aborted) return status;   // a fatal handler already recorded the failure
-      Object.assign(status, { state: 'partial', partial_reason: 'deadline', stopped_at: iso(clock()), heartbeat_at: iso(clock()) });
+      Object.assign(status, { state: 'partial', partial_reason: 'deadline', auto_attempts: 0,   // a planned stop is progress, not a failed try
+        stopped_at: iso(clock()), heartbeat_at: iso(clock()) });
       await commitCheckpoint();
       return status;
     };
 
     const shadow = { from: mode === 'full' ? '' : windowFrom, to: today, floor: mode === 'full' ? -Infinity : dayNum(prev.coverage_from) };
     if (!st.liDone) {
-      phase = 'line_items';
+      await enter('line_items');
       const liQ = mode === 'full' ? db.collection('shopify_line_items') : db.collection('shopify_line_items').where('order_created_at', '>=', readFrom);
       const r = await pagedEach(liQ, rd, 'shopify_line_items', {
         after: liAfter,
@@ -725,7 +769,7 @@ async function runRollup(opts) {
       st.liDone = true; st.liCursor = null;
     }
     if (!st.snapDone) {
-      phase = 'snapshots';
+      await enter('snapshots');
       const snapQ = mode === 'full' ? db.collection('shopify_inventory_snapshots') : db.collection('shopify_inventory_snapshots').where('date', '>=', readFrom);
       const r = await pagedEach(snapQ, rd, 'shopify_inventory_snapshots', {
         after: snapAfter,
@@ -737,6 +781,9 @@ async function runRollup(opts) {
       if (!r.done) return await stopHere();
       st.snapDone = true; st.snapCursor = null;
     }
+    if (aborted) return status;
+    phase = 'reads_done';
+    if (ckptPages > 0 && rd.pages > lastCkptPages) { lastCkptPages = rd.pages; lastCkpt = lastBeat = clock(); status.heartbeat_at = iso(lastBeat); await commitCheckpoint(); }   // a death in the build or the writes repeats no read
 
     if (mode === 'full') {
       // a full rebuild starts on the first day any data exists
@@ -748,21 +795,24 @@ async function runRollup(opts) {
     }
     let prior = new Map();
     if (mode !== 'full') {
-      phase = 'prior_docs';
+      await enter('prior_docs');
       const minYear = Math.min(+windowFrom.slice(0, 4), +dayStr(dayNum(today) - SUMMARY_DAYS).slice(0, 4));
-      const dS = await pagedGet(db.collection(COL.daily).where('year', '>=', minYear), rd, COL.daily);
-      dS.forEach((d) => prior.set(d.id, d.data()));
+      await pagedEach(db.collection(COL.daily).where('year', '>=', minYear), rd, COL.daily, { pageSize: Math.min(rd.pageSize, PRIOR_PAGE_SIZE), onPage: (docs) => { for (const d of docs) prior.set(d.id, d.data()); } });
     }
-    phase = 'build';
+    await enter('build');
     const out = finalizeRollup({ today, readFrom, windowFrom, coverageFrom: mode === 'full' ? null : prev.coverage_from, prior, limits: opts.limits }, P, st.acc, st.recs, st.acc.exp);
 
     const writes = [];
     for (const id of out.changed) writes.push([COL.daily, id, out.docs.get(id)]);
     if (out.summaryOk) writes.push([COL.summary, 'all', out.summary]);
-    for (let i = 0; i < writes.length; i += BATCH) {
+    // Year docs first, the summary last. A run that dies here leaves its checkpoint, and the next one writes the same docs again.
+    await enter('writes');
+    for (const part of splitWrites(writes, opts.batchValues || BATCH_VALUES)) {
+      if (aborted) return status;
       const b = db.batch();
-      for (const [c, id, data] of writes.slice(i, i + BATCH)) b.set(db.collection(c).doc(id), data);
+      for (const [c, id, data] of part) b.set(db.collection(c).doc(id), data);
       await b.commit();
+      if (clock() - lastBeat >= heartbeatMs) await enter('writes');
     }
     const state = out.errors.length ? 'partial' : (out.shadow.mismatches ? 'mismatch' : 'done');
     const report = Object.assign({}, base, {
@@ -770,10 +820,10 @@ async function runRollup(opts) {
       coverage_from: out.coverageFrom, articles: out.articles,
       counts: { line_items_read: st.acc.q.rows_read, products_read: productsRead, snapshots_read: st.recs.length, prior_docs_read: prior.size, pages_read: carried.pages + rd.pages, docs_read_total: carried.reads + rd.reads, year_docs_written: out.changed.size, year_docs_unchanged: out.unchanged.size, summary_written: out.summaryOk },
       sizes: { summary_bytes: out.summaryBytes, max_year_doc_bytes: out.maxYearDocBytes },
-      quality: out.quality, shadow: out.shadow, errors: out.errors, heartbeat_at: iso(clock()), runs: carried.runs + 1, resumed: status.resumed
+      quality: out.quality, shadow: out.shadow, errors: out.errors, heartbeat_at: iso(clock()), runs: carried.runs + 1, resumed: status.resumed, auto_attempts: state === 'partial' ? status.auto_attempts : 0, memory: memory()
     });
     // a 'partial' (summary refused, not a deadline) keeps its failure history until a real success
-    if (state === 'partial' && prev && prev.last_failure_at) { report.last_failure_at = prev.last_failure_at; report.last_failure_error = prev.last_failure_error; }
+    if (state === 'partial' && prev && prev.last_failure_at) { report.last_failure_at = prev.last_failure_at; report.last_failure_error = prev.last_failure_error; if (prev.last_failure_step) report.last_failure_step = prev.last_failure_step; }
     await metaRef.set(report);
     if (status.checkpoint) await dropCheckpoint(status.checkpoint);   // the work is in the year docs now
     return report;
@@ -784,10 +834,11 @@ async function runRollup(opts) {
     const failed = markFailed(msg, quota);
     console.error('[article-rollup] failed: ' + msg + ' heapUsed ' + heapMb() + ' MB');
     try {
-      // the aggregates read so far are kept, so the next run carries on instead of starting from nothing
-      if (st) await commitCheckpoint(); else await writeStatus(failed);
+      await writeStatus(failed);   // the record first (tried twice), in case the checkpoint is what kills the run
+      // then the aggregates read so far, so the next run carries on instead of starting from nothing
+      if (st && (!status.checkpoint || rd.pages > lastCkptPages)) await commitCheckpoint();
     } catch (_) {
-      await writeStatus(failed);   // retried once inside; the log has it if that fails too
+      await writeStatus(failed);
     }
     return failed;
   } finally {
@@ -833,6 +884,10 @@ exports.DEADLINE_MS = DEADLINE_MS;
 exports.STALE_RUNNING_MS = STALE_RUNNING_MS;
 exports.PAGE_SIZE = PAGE_SIZE;
 exports.READ_BUDGET = READ_BUDGET;
+exports.BATCH_VALUES = BATCH_VALUES;
+exports.countValues = countValues;
+exports.MAX_AUTO_ATTEMPTS = MAX_AUTO_ATTEMPTS;
+exports.CAPPED_GAP_MS = CAPPED_GAP_MS;
 
 const { modern } = require("../lib/fn-modern.js");
 exports.default = modern(exports, handler);

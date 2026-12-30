@@ -456,6 +456,23 @@ module.exports=async function(){
     s.eq('writes only watchdog doc (handlers write their own meta directly in this fake)',st.writes.filter(p=>p.indexOf('hrm_notifications/')===0).length,0);
   }
 
+  s.section('run(): a retry that kills the whole function still counts (out of memory runs no code after the handler)');
+  {
+    const {db,st}=makeDb();
+    st.docs[META+'catalog_sync']=okMeta(NOW-3*HOUR);
+    st.docs[META+'inventory_sync']=okMeta(NOW-3*HOUR);
+    const at=ms=>new Date(ms).toISOString(),RM='shopify_rollup_meta/status';
+    st.docs[RM]={state:'failed',error:'x',started_at:at(NOW-26*HOUR),last_success_at:at(NOW-60*HOUR),coverage_from:'2025-01-01'};
+    let during=null;
+    await run(db,{article_rollup:async()=>{during=JSON.parse(J(st.docs[META+'watchdog']||{}));}},NOW);
+    const w=(during&&during.article_rollup)||{};
+    s.eq('the attempt, the day count and the back-off are on the watchdog doc BEFORE the handler runs',J([w.attempts,w.dayAttempts,w.lastAttemptAt,w.nextAttemptAt>NOW]),J([1,1,NOW,true]));
+    s.eq('and are not counted twice when the handler returns',J([st.docs[META+'watchdog'].article_rollup.attempts,st.docs[META+'watchdog'].article_rollup.dayAttempts]),J([1,1]));
+    const m=W.SOURCES.article_rollup.toSyncMeta,run1=hb=>({state:'running',started_at:at(NOW-HOUR),heartbeat_at:at(hb),last_success_at:at(NOW-25*HOUR),progress:{phase:'writes'}});
+    s.eq('a run with no heartbeat for over 20 minutes is an error for the watchdog, with its last step',J([m(run1(NOW-21*MIN),NOW).last_status,/writes/.test(m(run1(NOW-21*MIN),NOW).last_error)]),J(['error',true]));
+    s.eq('one with a fresh heartbeat is not',m(run1(NOW-5*MIN),NOW).last_status,'running');
+  }
+
   s.section('run(): the article rollup as a third source (quota failure -> one bell row per user per day)');
   {
     const RM='shopify_rollup_meta/status';

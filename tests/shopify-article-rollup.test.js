@@ -31,13 +31,15 @@ const J=v=>JSON.stringify(v);
 const clone=v=>JSON.parse(J(v));
 
 // ── a small in-memory Firestore with where(>=, ==) and batches ───────────
+const leaves=v=>v===null||typeof v!=='object'?1:Object.keys(v).reduce((n,k)=>n+leaves(v[k]),1);   // values in a doc: what a commit costs in memory
 function makeDb(docs){
-  const state={docs:docs||{},writes:[],batches:[],reads:0,queries:0,perCol:{},maxPage:0,failOn:null,deletes:[],statusLog:[]};
+  const state={docs:docs||{},writes:[],batches:[],batchLog:[],pageBy:{},onOp:null,reads:0,queries:0,perCol:{},maxPage:0,failOn:null,deletes:[],statusLog:[]};
   const guard=(d,p)=>{if(d===undefined)throw new Error('undefined in '+p);if(d&&typeof d==='object')for(const k of Object.keys(d))guard(d[k],p+'.'+k);};
+  const op=(what)=>{if(state.onOp)state.onOp(what);};   // called before every query, write, delete and batch
   const ref=(col,id)=>({id,path:col+'/'+id,
     async get(){state.reads++;const d=state.docs[col+'/'+id];return{id,exists:!!d,data:()=>clone(d)};},
-    async set(data){guard(data,col+'/'+id);state.docs[col+'/'+id]=clone(data);state.writes.push(col+'/'+id);if(col+'/'+id==='shopify_rollup_meta/status')state.statusLog.push(clone(data));},
-    async delete(){delete state.docs[col+'/'+id];state.deletes.push(col+'/'+id);}});
+    async set(data){guard(data,col+'/'+id);op('set '+col+'/'+id);state.docs[col+'/'+id]=clone(data);state.writes.push(col+'/'+id);if(col+'/'+id==='shopify_rollup_meta/status')state.statusLog.push(clone(data));},
+    async delete(){op('delete '+col+'/'+id);delete state.docs[col+'/'+id];state.deletes.push(col+'/'+id);}});
   // Real Firestore ordering: the range field first (when a >= filter is used), then document id.
   // limit() / startAfter(snapshot) page through it; state.queries counts every get(), state.maxPage the largest page returned.
   const query=(col,filters,lim,after)=>({
@@ -45,7 +47,7 @@ function makeDb(docs){
     limit(n){return query(col,filters,n,after);},
     startAfter(snap){return query(col,filters,lim,snap);},
     async get(){
-      state.queries++;state.perCol[col]=(state.perCol[col]||0)+1;
+      op('query '+col);state.queries++;state.perCol[col]=(state.perCol[col]||0)+1;
       if(state.failOn&&state.failOn(col,state.perCol[col]))throw new Error('8 RESOURCE_EXHAUSTED: Quota exceeded.');
       const rng=filters.filter(f=>f[1]==='>=').map(f=>f[0])[0];
       let out=Object.keys(state.docs).filter(k=>k.indexOf(col+'/')===0).map(k=>({id:k.slice(col.length+1),d:state.docs[k]}))
@@ -54,12 +56,12 @@ function makeDb(docs){
       out.sort((a,b)=>key(a)<key(b)?-1:key(a)>key(b)?1:0);
       if(after){const ak=key({id:after.id,d:after.data()});out=out.filter(x=>key(x)>ak);}
       if(lim)out=out.slice(0,lim);
-      state.reads+=out.length;state.maxPage=Math.max(state.maxPage,out.length);
+      state.reads+=out.length;state.maxPage=Math.max(state.maxPage,out.length);state.pageBy[col]=Math.max(state.pageBy[col]||0,out.length);
       const snaps=out.map(x=>({id:x.id,_key:key(x),data:()=>{const o=clone(x.d);if(state.onData)state.onData(col,o);return o;}}));
       return{docs:snaps,size:snaps.length,forEach:cb=>snaps.forEach(cb)};
     }});
   const db={collection(col){const q=query(col,[]);return Object.assign(q,{doc:id=>ref(col,id)});},
-    batch(){const ops=[];return{set(r,d){ops.push([r,d]);},async commit(){state.batches.push(ops.length);for(const [r,d] of ops)await r.set(d);}};}};
+    batch(){const ops=[];return{set(r,d){ops.push([r,d]);},async commit(){op('commit');state.batches.push(ops.length);state.batchLog.push(ops.map(([r,d])=>({path:r.path,values:leaves(d)})));for(const [r,d] of ops)await r.set(d);}};}};
   return{db,state};
 }
 
@@ -345,6 +347,15 @@ module.exports=async function(){
     s.ok('every year doc is far under the 700 KB guard (<150 KB)',maxY<150*1024);
     s.ok('the summary is under 900 KB and under 1 MiB (measured '+(sumB/1024).toFixed(0)+' KB)',sumB<900*1024&&sumB<1048576);
     s.eq('shadow agrees over 69k rows',repS.shadow.mismatches,0);
+    // the 30 Dec 2026 crash: every year doc in ONE commit needs over 900 MB in the real client (tests/article-rollup-emulator.js)
+    const per=big.state.batchLog.map(b=>b.reduce((n,x)=>n+x.values,0)),all=per.reduce((x,y)=>x+y,0);
+    s.ok('no commit holds more than 100,000 values ('+per.length+' commits, largest '+Math.max(...per)+', '+all+' in all)',all>1000000&&Math.max(...per)<=100000);
+    const order=[].concat(...big.state.batchLog).map(x=>x.path);
+    s.eq('every doc is written once, the summary last',J([order.length,new Set(order).size,order[order.length-1]]),J([367,367,'shopify_article_summary/all']));
+    const nightly=makeDb(clone(big.state.docs));
+    await R.runRollup({db:nightly.db,nowMs:Date.UTC(2026,9,1,7,0,0),sleep:async()=>{},pauseMs:0,log:()=>{}});
+    s.ok('the next night rewrites every year doc too, in bounded commits',nightly.state.batches.reduce((x,y)=>x+y,0)===367&&nightly.state.batchLog.every(b=>b.reduce((n,x)=>n+x.values,0)<=100000));
+    s.ok('and reads the stored year docs at most 10 at a time',nightly.state.pageBy.shopify_article_daily<=10);
   }
 
   // ── the wrapper, the schedule, the rules ─────────────────────
@@ -739,6 +750,79 @@ module.exports=async function(){
         s.ok('the probe ran (a GC was forced mid-run)',!!alive&&alive.liTotal>=N&&alive.snTotal>=40);
         s.eq('no line-item doc object is still referenced after its page was folded ('+(alive&&alive.li)+' of '+(alive&&alive.liTotal)+')',alive&&alive.li,0);
         s.ok('at most the page being read is alive among the snapshots ('+(alive&&alive.sn)+' of '+(alive&&alive.snTotal)+', page size 8)',alive&&alive.sn<=8);
+      }
+      // (j) a SIGKILL (out of memory) runs no code: the database simply stays as it was at that instant. Frozen before EVERY
+      // query, write, delete and commit in turn, then a new run 25 minutes later: same bytes, nothing counted twice.
+      for(const kind of ['full','nightly']){
+        let start=docsBig;
+        if(kind==='nightly'){const first=makeDb(clone(docsBig));await R.runRollup({db:first.db,nowMs:NOWB,...fast,pageSize:9,log:()=>{}});genLines(80,20).forEach((l,i)=>{first.state.docs['shopify_line_items/zz'+i]=l;});start=clone(first.state.docs);}
+        const {a,ra}=await ref(start);
+        const o={pageSize:10,ckptEveryPages:3,batchValues:4000,log:()=>{}};
+        const frozen=[];const p=makeDb(clone(start));p.state.onOp=what=>frozen.push([what,clone(p.state.docs)]);
+        await R.runRollup(Object.assign({db:p.db,nowMs:NOWB,clock:()=>NOWB,...fast},o));
+        let bad='',reread=0;const seen=new Set();
+        for(const [what,docs] of frozen){
+          const clk={t:NOWB+25*60000},b=makeDb(docs);
+          const st0=docs['shopify_rollup_meta/status'],wasRunning=!!st0&&st0.state==='running';
+          const {r}=await drive(b,clk,o);
+          seen.add(what.split(' ')[0]);
+          if(J(T(b.state.docs))!==J(T(a.state.docs))||J(r.shadow)!==J(ra.shadow)||(wasRunning&&J(r.quality)!==J(ra.quality))||ckptDocs(b.state).some(k=>st0&&st0.checkpoint&&k.indexOf('ckpt_'+st0.checkpoint.gen+'_')>0)){bad='killed before: '+what;break;}
+          if(what==='commit'&&b.state.perCol.shopify_line_items)reread++;
+        }
+        s.ok(kind+': killed before each of '+frozen.length+' operations in turn ('+[...seen].join(', ')+') and restarted: identical year docs, summary, shadow and quality'+(bad?' ('+bad+')':''),!bad&&frozen.length>40&&seen.has('commit'));
+        s.eq(kind+': a kill during the writes re-reads no line item',reread,0);
+      }
+      // (k) what a killed run leaves behind says where it died; the next run records it
+      {
+        const phases=[];const b=makeDb(clone(docsBig));
+        b.state.onOp=what=>{const st=b.state.docs['shopify_rollup_meta/status'];phases.push([what,st&&st.progress&&st.progress.phase]);};
+        await R.runRollup({db:b.db,nowMs:NOWB,...fast,pageSize:10,log:()=>{}});
+        const on=re=>[...new Set(phases.filter(x=>re.test(x[0])).map(x=>x[1]))];
+        s.eq('the status names the step BEFORE it starts: products / line items / snapshots / writes',J([on(/query shopify_products/),on(/query shopify_line_items/),on(/query shopify_inventory/),on(/^commit/)]),J([['products'],['line_items'],['snapshots'],['writes']]));
+        const c=makeDb(clone(docsBig));let dead=null;c.state.onOp=what=>{if(what==='commit'&&!dead)dead=clone(c.state.docs);};
+        await R.runRollup({db:c.db,nowMs:NOWB,clock:()=>NOWB,...fast,pageSize:10,log:()=>{}});
+        const d=makeDb(dead);await R.runRollup({db:d.db,nowMs:NOWB+25*60000,clock:()=>NOWB+25*60000,...fast,pageSize:10,log:()=>{}});
+        const rec=d.state.statusLog.find(x=>x.state==='failed')||{};
+        s.ok('the killed run is recorded as failed with its last step and memory ('+rec.last_failure_step+')',/^writes, memory \d+ MB, peak \d+ MB$/.test(rec.last_failure_step||''));
+        s.eq('and an old status without a recorded step says so',J([await (async()=>{const o=makeDb(clone(docsBig));o.state.docs['shopify_rollup_meta/status']={version:1,state:'running',started_at:iso(NOWB-3600000)};await R.runRollup({db:o.db,nowMs:NOWB,clock:()=>NOWB,...fast,pageSize:10,log:()=>{}});return o.state.statusLog[0].last_failure_step;})()]),J(['not recorded']));
+        const e=makeDb(clone(docsBig));e.state.onOp=what=>{if(what==='commit')throw new Error('3 INVALID_ARGUMENT: made up');};
+        const re=await R.runRollup({db:e.db,nowMs:NOWB,...fast,pageSize:10,log:()=>{}});const se=e.state.docs['shopify_rollup_meta/status'];
+        s.ok('an error while writing is recorded as failed: text, step and memory in the status doc',re.state==='failed'&&se.state==='failed'&&/INVALID_ARGUMENT/.test(se.error)&&/^writes, memory \d+ MB/.test(se.last_failure_step)&&se.progress.phase==='writes'&&se.progress.memory.rss_mb>0&&se.progress.memory.heap_mb>0&&se.progress.memory.peak_rss_mb>=se.progress.memory.rss_mb);
+        s.ok('a successful run reports its memory too',b.state.docs['shopify_rollup_meta/status'].memory.peak_rss_mb>0);
+      }
+      // (l) an error while the checkpoint is being restored must not replace it with an empty one
+      {
+        const b=makeDb(clone(docsBig));
+        await R.runRollup({db:b.db,nowMs:NOWB,clock:(()=>{let t=NOWB;return()=>t+=100;})(),...fast,pageSize:10,deadlineMs:1500,log:()=>{}});
+        const M='shopify_rollup_meta/status',ck=clone(b.state.docs[M].checkpoint);
+        const origColl=b.db.collection;b.db.collection=c=>{const q=origColl(c),d=q.doc;q.doc=id=>{const r=d(id);if(/^ckpt_/.test(id))r.get=async()=>{throw new Error('read hiccup');};return r;};return q;};
+        const r=await R.runRollup({db:b.db,nowMs:NOWB,...fast,pageSize:10,log:()=>{}});
+        s.ok('the restore failed and is recorded',r.state==='failed'&&/read hiccup/.test(r.error));
+        s.eq('the good checkpoint is still the one on the status doc',J(b.state.docs[M].checkpoint),J(ck));
+      }
+      // (m) the retry cap: hourly automatic tries of a run that keeps dying
+      {
+        const M='shopify_rollup_meta/status';
+        for(const how of ['killed','error']){
+          let docs=clone(docsBig),ran=[],line=0;const H=3600000;
+          const go=async(t,x)=>{const b=makeDb(docs);let dead=null;b.state.onOp=what=>{if(what==='commit'){if(how==='error')throw new Error('made up');if(!dead)dead=clone(b.state.docs);}};
+            const r=await R.runRollup(Object.assign({db:b.db,nowMs:t,clock:()=>t,...fast,pageSize:10,log:()=>{}},x||{}));docs=dead||clone(b.state.docs);line+=b.state.perCol.shopify_line_items||0;return r;};
+          for(let h=0;h<24;h++){const r=await go(NOWB+h*H);if(r.state!=='skipped')ran.push(h);}
+          s.eq(how+': 24 hourly tries: three run, then one more 20 h after the last',J(ran),J([0,1,2,22]));
+          s.ok(how+': the line items were read once, not at every try ('+line+' queries)',line<=15);
+          const st=docs[M];
+          s.ok(how+': the status stays readable: '+st.state+', attempts '+st.auto_attempts,st.auto_attempts===4);
+          s.ok(how+': a skipped try says why',/retry cap/.test((await go(NOWB+24*H)).reason));
+          const b=makeDb(docs);const r=await R.runRollup({db:b.db,nowMs:NOWB+24*H,clock:()=>NOWB+24*H,force:true,...fast,pageSize:10,log:()=>{}});
+          s.eq(how+': an owner\'s button ignores the cap, and a success clears the count',J([r.state,b.state.docs[M].auto_attempts]),J(['done',0]));
+        }
+        {
+          const b=makeDb(clone(docsBig));const st=[];
+          for(let h=0;h<6;h++)st.push((await R.runRollup({db:b.db,nowMs:NOWB+h*3600000,clock:()=>NOWB+h*3600000,...fast,limits:{summary:100},log:()=>{}})).state);
+          s.eq('a run that ends without its summary (too big) is capped too',J(st),J(['partial','partial','partial','skipped','skipped','skipped']));
+        }
+        const p=makeDb(clone(docsBig)),clk=mkClk();const {log}=await drive(p,clk,{pageSize:10,deadlineMs:2*STEP,log:()=>{}});
+        s.ok('planned stops at the deadline are not failures: '+log.length+' slices ran to the end',log.length>R.MAX_AUTO_ATTEMPTS+1&&log[log.length-1]==='done');
       }
       // the watchdog's reading of these states
       {
