@@ -1924,3 +1924,8 @@
 ## Production Ops Reports and Health on the kit (task 12, 30 Dec 2026)
 - Off for everyone except the look-only test login. To switch on: names under `ProdOps` in `KIT_PILOT_SCREENS`. Details: docs/claude/production-ops.md.
 - Open: rewrite dev/emulator/prodops-screen.js for the two views (it was already behind since v584).
+
+## Kit action parts on three places (task 06, 30 Dec 2026)
+- Off for everyone except the look-only test login. Keys in `KIT_PILOT_SCREENS`: `HoldConfirm` (Delete PO, js/pos.js `poAskHold`), `BillDrop` (bill of a warehouse sale). The save button comes with `ReturnsScan`.
+- The parts live in the private kit repo first (`HoldToConfirmButton`, `SaveButton`, `DropZone`) and are copied to ui-kit/src/components. Change them there, then copy.
+- Hold is for what cannot be undone. Something that can be put back keeps a plain question.
