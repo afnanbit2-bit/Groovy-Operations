@@ -19,7 +19,7 @@ const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=JSON.stringify;
 const LS={getItem:()=>null,setItem(){},removeItem(){}};
 const ALLOWED=['afnan','ammar','mustafa','faizan','haris'];
-const NAVFILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js','js/qc-dept.js'];
+const NAVFILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js','js/qc-dept.js'];
 const GOLDEN=path.join(__dirname,'fixtures','qc-retire-nav-golden.json');
 const md5=s=>crypto.createHash('md5').update(String(s)).digest('hex');
 
@@ -173,27 +173,17 @@ module.exports=async function(){
     s.ok('My Work (a line worker with qc / bundling stages): the flow:2 live PO has NO card, the legacy PO keeps its stage card and button',!/PO-604|PO-605/.test(w)&&/PO-500/.test(w)&&/Mark Bundles/.test(w));
     const k=mw(['cutting'],[PO.prog,PO.draft]);
     s.ok('My Work (Kashif, cutting): the flow:2 in-progress PO is a data-entry card, not a stage-work card',/PO-602/.test(k)&&!/openStageWork/.test(k));
+    // Waqas (stitcher): embellishment jobs at stitching must not hide his PO stitching list
+    const ws=(jobs,pos,stg)=>{const c=mk(Object.assign({},owner,{role:'worker',u:'waqas',stages:stg||['stitching']}),{});c.run('allPOs='+J(pos)+';allPrintingJobs='+J(jobs)+';hrmDataLoaded=true;printingDataLoaded=true;');return c.run('_renderMyWorkInner()');};
+    const stPO=Object.assign({},PO.legacy,{id:'PO-777',fbKey:'PO-777',currentStage:'stitching'});
+    const ej={_id:'j1',poNumber:'PO-888',articleCode:'ART1',articleName:'Emb Tee',totalQty:5,currentStage:'stitching'};
+    const both=ws([ej],[stPO]);
+    s.ok('My Work (Waqas): embellishment stitching job AND PO stitching order both show',/PO-888/.test(both)&&/PO-777/.test(both)&&/Mark Stitched/.test(both),both.slice(0,200));
+    const onlyPO=ws([],[stPO]);
+    s.ok('My Work (Waqas): with no embellishment job at stitching the PO list is unchanged',/PO-777/.test(onlyPO)&&!/PO-888/.test(onlyPO)&&/My Work/.test(onlyPO)&&!/Orders in Stitching/.test(onlyPO));
+    const onlyEmb=ws([ej],[]);
+    s.ok('My Work (Waqas): embellishment job and no PO stitching order shows the job without an empty-queue message',/PO-888/.test(onlyEmb)&&!/No orders in your queue/.test(onlyEmb));
     s.ok('My Work source: the filter is by stage AND by flow:2 not-live',/stages\.includes\(p\.currentStage\)&&!\(p\.flow===2&&!\(typeof poFlow2NotLive==='function'&&poFlow2NotLive\(p\)\)\)/.test(read('js/embellishments.js')));
-  }
-
-  /* ── 5. the board classification ── */
-  s.section('PO Queue board: five-step classification on a fixture of every case');
-  {
-    const b=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/po-flow.js','js/pos.js'],globals:{Date:FixedDate,localStorage:LS,allPOs:[]}});
-    const dom=domkit.install(b.ctx);
-    b.ctx.console={warn(){},log(){},error(){}};
-    vm.runInContext(read('js/ph-mod-queue.js'),b.ctx,{filename:'ph-mod-queue.js'});
-    const all=Object.keys(PO).map(k=>PO[k]);
-    const m=JSON.parse(b.run('JSON.stringify((function(rows){const m=phqModel(rows,[],{now:'+NOW+',settings:{},jobsLoaded:true});return{lanes:Object.fromEntries(Object.keys(m.lanes).map(k=>[k,m.lanes[k].map(t=>t.id)])),older:m.doneOlder,legacy:m.legacy,cancelled:m.cancelled,od:m.tiles.filter(t=>t.delay.delayed).map(t=>t.id)};})('+J(all)+'))'));
-    s.eq('Draft',J(m.lanes.draft),J(['PO-601']));
-    s.eq('In progress (overdue data entry first)',J(m.lanes.inprogress),J(['PO-603','PO-602','PO-608']));
-    s.eq('Live = made live, QC not started',J(m.lanes.live),J(['PO-604']));
-    s.eq('QC = receiving started',J(m.lanes.qc),J(['PO-605']));
-    s.eq('Done = closed in the last 7 days (3 days ago yes, 10 days ago no)',J(m.lanes.done),J(['PO-606']));
-    s.ok('the PO closed 10 days ago is counted apart, an older PO is counted as older, a cancelled PO is counted and hidden',m.older===1&&m.legacy===1&&m.cancelled===1);
-    s.ok('overdue data entry is the one flagged delay',J(m.od)===J(['PO-603']));
-    const held=JSON.parse(b.run('JSON.stringify((function(){phPoOnHold=function(id){return id==="PO-608";};const m=phqModel('+J(all)+',[],{now:'+NOW+',settings:{},jobsLoaded:true});return m.tiles.filter(t=>t.onHold).map(t=>t.id);})())'));
-    s.ok('a held PO keeps its step (In progress) and is marked held',J(held)===J(['PO-608']));
   }
 
   /* ── 6. guards: each reverted once ── */

@@ -160,6 +160,14 @@ module.exports=async function(){
     const src=read('js/por-screens.js'),acts=new Set([...src.matchAll(/_prsBtn\('(\w+)'/g)].map(m=>m[1])),a=boot({});
     s.ok('every button has something to do, and nothing is left without a button',[...acts].every(x=>a.run('typeof _PRS_DO['+J(x)+']')==='function')&&a.run('Object.keys(_PRS_DO)').every(x=>acts.has(x)||new RegExp("pick\\('"+x+"'").test(src)),J([...acts]));
   }
+  s.section('a PO that Production Ops opened in one of its tabs');
+  {
+    const a=boot({pos:[{id:'PO-7',fbKey:'PO-7',name:'Tee',qty:5,ts:Date.now(),flow:2,poStatus:'reserved'}]});
+    a.run('globalThis.__out=0;');a.open('PO-7');a.run('_prs.out=()=>{__out++;};_prsUp(true)');
+    s.ok('Close goes back to the tab, not to the first screen of the registry, and only once',a.run('__out')===1&&a.run('_prs.view')==='floor'&&a.run('_prs.out')===null);
+    a.ctx.document.getElementById('prs').parentElement=a.el('box');a.run('currentPage="prod-ops"');a.open('PO-7');a.run('renderDetailPage=()=>{throw new Error("the page");};_poRedraw()');
+    s.ok('after a save it is drawn again where it stands',/PO-7/.test(a.html())&&a.run('currentPage')==='prod-ops');
+  }
   s.section('each guard undone once: a named check fails');
   for(const b of [
     ['the first line: how many are stuck, how many pieces','por-screens',"f.stuck==='stuck'","!!f.stuck"],

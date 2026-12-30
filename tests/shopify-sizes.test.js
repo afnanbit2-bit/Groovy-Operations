@@ -54,10 +54,11 @@ function checks(src){
   o['the readout names the under-stocked and the over-stocked sizes with their shares']=calc.readout==='S, M and XXL carry 78% of sales but only 10% of stock; L and XL are 90% of stock and 22% of sales.';
   // ── the card on the article page ──
   R('_siAxClassify=function(){return{cls:"solid",label:"Solid",rule:"",near:""};}');
-  R('__of=_siPlanOf;__no=_siPlanBrief();_siPlanOf=()=>({b:__no,it:{make:36,care:12,why:[{t:"x"}],sizes:[{z:"S",pace:1,lasts:14,make:12},{z:"M",pace:1,lasts:35/3,make:24},{z:"L",pace:1,lasts:560,make:0},{z:"XL",pace:0,lasts:null,make:0},{z:stkSizeName("XXL"),pace:1,lasts:0,make:null}],days:{cover:49},making:{days:21,sure:true},isPO:true,live:true,left:0,empty:[],stock:78,pace:1}})');
+  ['po-flow.js','po-work-core.js','stock-plan.js'].forEach(f=>vm.runInContext(fs.readFileSync(path.join(__dirname,'../js',f),'utf8'),a.ctx,{filename:f}));R('_spoFact=()=>null');
+  R('__of=_siPlanOf;__no=_siPlanBrief();_siPlanOf=()=>({b:__no,it:{made:true,make:36,care:12,why:[{t:"x"}],sizes:[{z:"S",pace:1,lasts:14,make:12},{z:"M",pace:1,lasts:35/3,make:24},{z:"L",pace:1,lasts:560,make:0},{z:"XL",pace:0,lasts:null,make:0},{z:stkSizeName("XXL"),pace:1,lasts:0,make:null}],days:{cover:49},making:{days:21,sure:true},isPO:true,live:true,left:0,empty:[],stock:78,pace:1}})');
   const html=R('_siAxSizesCardHtml(_siAxIndex().map.get("GZ"))');
   o['card: title, readout, the table with all five sizes and status words']=/<div class="card-title">Sizes<\/div>/.test(html)&&/class="si-sz-read"[^>]*>S, M and XXL carry 78%/.test(html)&&['Out and selling','Thin','Fine','Over-stocked vs demand','No sales'].every(w=>html.indexOf('</i>'+w+'</span>')>-1)&&(html.match(/<tr><td class="si-sz-h"><b>/g)||[]).length===5;
-  o['card: what to make is the shared count, in all and for each size that needs it']=/To make: 36 pieces/.test(html)&&/<b>S<\/b> 12<\/span>/.test(html)&&/<b>M<\/b> 24<\/span>/.test(html)&&!/<b>L<\/b> 0/.test(html)&&/Careful count 12\. Counted for 49 days with a making time of 21 days/.test(html);
+  o['card: what to make is the shared count, in all and for each size that needs it']=/To make: 36 pieces/.test(html)&&/<b>S<\/b> 12<\/span>/.test(html)&&/<b>M<\/b> 24<\/span>/.test(html)&&!/<b>L<\/b> 0/.test(html)&&/1:2, 12 layers\. Careful count 12\. Counted for 49 days with a making time of 21 days/.test(html);
   o['card: bars are HTML boxes and carry no svg, viewBox or text element']=!/<svg|viewBox|<text/.test(html);
   o['card: no colour literal in the markup']=!/#[0-9a-fA-F]{3,6}\b/.test(html.replace(/&#\d+;/g,''));
   const page=R('(()=>{_siPlanOf=__of;_siAxModeSel="search";_siAxSel="GZ";return _siAxSearchBody();})()');
@@ -121,7 +122,7 @@ module.exports=async function(){
   brk('readout gap threshold raised','gapShare:0.10','gapShare:0.50',['the readout names the under-stocked and the over-stocked sizes with their shares']);
   brk('rows not in size order',"sort((x,y)=>_siSortCmpSize(x.size,y.size));\n  const sc=","sort((x,y)=>String(x.size)<String(y.size)?-1:1);\n  const sc=",['ordering: garment sizes (XL before 2XL), then waist numerically (28, 30, 34), then Unknown last']);
   brk('size label not escaped','<td class="si-sz-h"><b>${_siEsc(r.size)}</b></td>','<td class="si-sz-h"><b>${r.size}</b></td>',['a size label is escaped everywhere (no raw tag reaches the page)']);
-  brk('a size that needs nothing is listed','it.sizes.filter(z=>z.make>0)','it.sizes',['card: what to make is the shared count, in all and for each size that needs it']);
+  brk('a size that needs nothing is listed','Object.entries(L.sizes)','it.sizes.map(z=>[z.z,z.make])',['card: what to make is the shared count, in all and for each size that needs it']);
   brk('card not on the page','  ${_siAxSizesCardHtml(a)}\n','',['article page: the Sizes card sits after Stock vs sales and before Sales over time']);
   console.log('\n  breaks run: '+nb);
   return s;

@@ -29,7 +29,7 @@
 const KIT_PILOT_USERS = [];   // sign-in names for EVERY kit screen. Empty = off for everyone. Keep it empty for a one-screen pilot: use KIT_PILOT_SCREENS.
 /* One screen at a time: key = a screen name or 'Screen:view' (e.g. 'Courier:analytics'), value = the sign-in names it is on for. Empty = off for everyone.
    Only a call site that passes its key to kitEnabled(key) consults this map; a call site that passes nothing sees KIT_PILOT_USERS only. */
-const KIT_PILOT_SCREENS = {};
+const KIT_PILOT_SCREENS = {'Courier:analytics': ['afnan', 'ammar', 'mustafa']};
 const KIT_LOAD_MS = 11000;      // how long the script may keep loading in the background (a retry is allowed after that)
 /* How long a screen waits for the kit before today's screen is drawn. If the kit arrives AFTER this, it is ignored for that mount: today's screen stays
    (no swap, no second render) and the arrival is counted as 'late'. The next mount finds the kit already in memory and uses it. */

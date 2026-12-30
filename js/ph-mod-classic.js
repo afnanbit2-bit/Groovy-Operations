@@ -10,8 +10,8 @@
    of renderRegistry() / renderFabricPage() (existing code that escapes its own data). No literal, ctx value or
    stored text is ever interpolated here; everything else is built with createElement/textContent through the shell's phEl.
 
-   Direct navigation: openPODetail() sets currentPage and paints the detail page without showPage(), so the takeover (which only
-   follows showPage) would stay up over it. One capture-phase click listener on the hosted wrapper asks the shell to re-check the
+   Direct navigation: a page that is painted without showPage() would have the takeover (which only follows showPage) stay up over it.
+   A PO stays inside (phOpenPO, js/ph-ui.js; the PO Registry draws into its own box). One capture-phase click listener on the hosted wrapper asks the shell to re-check the
    page after the click, so ANY direct navigation releases the takeover.
    ───────────────────────────────────────────────────────────────────────── */
 
@@ -76,7 +76,7 @@ function _phclPaintBody(body,page,ctx){
   paint();
 }
 
-// A direct navigation out of the hosted page (e.g. a PO row -> openPODetail, which skips showPage) must release the takeover.
+// A direct navigation out of the hosted page (one that skips showPage) must release the takeover.
 function _phclWire(wrap){
   wrap.addEventListener('click',function(){
     setTimeout(function(){
@@ -115,15 +115,14 @@ function _phclRender(id){
   });
 })();
 
-/* ── New look (ui-kit/src/screens/ProdOps.tsx): Overview, Monitor, Calendar, Reports and Data health ─────────────────────────────────
+/* ── New look (ui-kit/src/screens/ProdOps.tsx): Monitor, Reports and Data health ─────────────────────────────────
    Behind the per-user flag in js/kit-mount.js (kitEnabled(), off for everyone). Flag off, Urdu-first on, not a manager, or the kit fails to load /
    throws: today's tab draws, untouched (the wrappers below call the very render function each tab registered). This block lives in this file because
    it is loaded after every other ph-mod-*.js and no open change touches it; it edits NO other ph file. READ-ONLY: every number is read from the
-   model today's tab builds (phmBuildModel, phcBuildModel, phrBuild, phhBuildModel) on the same inputs; the kit's filters call the setters today's
-   buttons call (the range, the report filters, the calendar month / week); Open PO, Open in QC Department, the exports and Refresh are today's functions.
-   Moving or planning a job (a write) stays today's Calendar: "Move or plan jobs" draws it. Planning, Today's Cutting, PO Queue, Masters, Standards,
-   Settings, Instructions and the floor user's Overview are not part of this and stay as they are.
-   "Data health" is today's Monitor section as a view of its own inside the Monitor tab (the kit's strip and the Monitor / Overview cards open it);
+   model today's tab builds (phmBuildModel, phrBuild, phhBuildModel) on the same inputs; the kit's filters call the setters today's
+   buttons call (the range, the report filters); Open PO, Open in QC Department, the exports and Refresh are today's functions.
+   Cutting, Masters, Standards, Settings and Instructions are not part of this and stay as they are.
+   "Data health" is today's Monitor section as a view of its own inside the Monitor tab (the kit's strip and the Monitor card open it);
    no tab is added to the rail. */
 let _phkDown=false;            // the kit failed to load or threw once in this page: today's tabs for the rest of the visit
 const _phkHosts={};            // view -> its host element (kept between repaints so the kit updates in place and keeps its own choices)
@@ -134,9 +133,8 @@ function _phkFlag(view){
 function _phkOn(ctx,view){return _phkFlag(view)&&!!ctx&&ctx.canManage===true;}
 function _phkRowOf(r){
   const k=r.fbKey||r.id;
-  let mark='';try{if(typeof phmkTextOf==='function')mark=phmkTextOf(k);}catch(e){mark='';}
   return{id:_phkS(r.id),fbKey:_phkS(k),title:_phkS(r.title),stage:_phkS(_phmStageLabel(r.stage)),stageKey:_phkS(r.stage),units:typeof r.units==='number'&&isFinite(r.units)?r.units:null,
-    detail:_phkS(r.detail),kind:r.kind||'',kindLabel:_phkS(r.kindLabel||''),mark:mark};
+    detail:_phkS(r.detail),kind:r.kind||'',kindLabel:_phkS(r.kindLabel||''),mark:typeof phmkTextOf==='function'?phmkTextOf(k):''};
 }
 function _phkTileOf(t){
   return{id:t.id,label:_phkS(t.label),scope:t.scope,state:t.state,value:_phkS(t.value),sub:_phkS(t.sub),cap:_phkS(t.cap),count:t.count,over:!!t.over,warn:_phkS(t.warn),
@@ -152,7 +150,11 @@ function _phkAttentionOf(M){
 }
 function _phkQcOf(M,ctx){
   const Q=M.qc,plain=function(k){return PHM_QC_LABEL[k].replace(/^\S+\s/,'');};
-  const lack=function(k){return Q.counts[k]===null?_phmQcLack(Q,k):'';};
+  const lack=function(k){   // why a count is missing: its source could not be read, or is still being read
+    const miss=Q.unavail[k];if(Q.counts[k]!==null||!miss||!miss.length)return'';
+    const failed=miss.filter(function(n){return Q.failed.indexOf(n)>-1;});
+    return failed.length?'unavailable — '+failed.join(', '):'reading QC receipts…';
+  };
   const notes=[];
   const failed=Q.failed.map(function(n){return Q.errors[n]?Q.errors[n]:n+': could not be read.';});
   if(failed.length)notes.push({bad:true,text:failed.join(' ')});
@@ -165,26 +167,6 @@ function _phkQcOf(M,ctx){
       return{key:k,label:plain(k),count:Q.counts[k],lack:lack(k),attention:PHM_QC_ATTENTION.indexOf(k)>-1,rows:(Q.lists[k]||[]).map(_phkRowOf)};
     })};
 }
-function _phkSourcesOf(ctx){
-  const lines=[];
-  const add=function(r){
-    lines.push({label:_phkS(r.label),name:r.name,state:r.state,text:r.state==='ok'?_phkS(r.doc?(r.n?phI18nD('shell.saved'):phI18nD('shell.none_saved_defaults')):phI18nD(r.n===1?'shell.record_one':'shell.record_many',{n:r.n})):(r.state==='error'?(r.text?_phkS(phI18nErr(r.text)):_phkS(phI18nD('shell.read_failed'))):_phkS(phI18nD('shell.not_loaded_yet')))});
-  };
-  (ctx.status.stages||[]).forEach(add);
-  if(!(ctx.status.stages||[]).length)(ctx.status.failed||[]).forEach(function(f){add({label:f.label,name:f.name,state:'error',text:f.text});});
-  let qcFailed=false;
-  if(ctx.canManage&&typeof phLoadState==='function'&&typeof PH_COLLECTIONS!=='undefined'){
-    ['recon','lots'].forEach(function(s){
-      const col=PH_COLLECTIONS[s],x=phLoadState(s);
-      if(!col||!x)return;
-      if(x.state==='error')qcFailed=true;
-      add({label:col.label,name:col.col,state:x.state==='ok'?'ok':(x.state==='error'?'error':'wait'),n:x.n||0,doc:false,text:x.state==='error'&&typeof phErrText==='function'?phErrText(s,x.err):''});
-    });
-  }
-  add({label:phI18nD('ov.purchase_orders'),name:'pos',state:_phmPos.state==='ok'?'ok':(_phmPos.state==='error'?'error':'wait'),n:_phmPos.rows?_phmPos.rows.length:0,doc:false,text:_phmPos.errText});
-  const failed=(ctx.status.failed||[]).length>0||(ctx.status.stages||[]).some(function(r){return r&&r.state==='error';})||_phmPos.state==='error'||qcFailed;
-  return{failed:failed,title:_phkS(phI18nD(failed?'ov.sources_failed':'ov.sources_ok')),lines:lines};
-}
 function _phkQualityOf(M){
   const bits=[];
   if(M.quality.cancelled)bits.push(phI18nD('ov.q_cancelled2',{po:phI18nD(M.quality.cancelled===1?'ov.q_cancelled_po_one':'ov.q_cancelled_po_many',{n:_phmN(M.quality.cancelled)})}));
@@ -194,7 +176,7 @@ function _phkQualityOf(M){
   if(M.quality.jobsTruncated)bits.push(phI18nD('ov.q_jobs_trunc'));
   return bits.length?_phkS(phI18nD('ov.quality2',{bits:_phmJoinD(bits,'ov.join_dot')})):'';
 }
-// Data health: the same model and notes today's Monitor section and Overview card use. `loading` = still reading; `bad` = a source could not be read.
+// Data health: the same model and notes today's Monitor section uses. `loading` = still reading; `bad` = a source could not be read.
 function _phkHealthOf(ctx){
   _phhKick(ctx);
   if(_phhLoading())return{loading:true,bad:[],notes:[],checks:[],total:0,anyUnavailable:false};
@@ -224,7 +206,7 @@ function _phkHealthOf(ctx){
     })};
 }
 function _phkBase(view,ctx){
-  const tabs=[['overview','Overview'],['monitor','Monitor'],['calendar','Calendar'],['reports','Reports'],['health','Data health']];
+  const tabs=[['monitor','Monitor'],['reports','Reports'],['health','Data health']];
   let hc=null;
   try{if(typeof _phhSrc!=='undefined'&&_phhSrc.pos.state==='ok'&&_phhSrc.gatepasses.state==='ok'&&!_phhLoading()){const H=phhModel(ctx);hc=H.total;}}catch(e){hc=null;}
   return{view:view,viewChip:true,   // the kit screens are read-only for everyone (the approved mockups say so); writes stay in today's tabs
@@ -232,22 +214,6 @@ function _phkBase(view,ctx){
     tabs:tabs.map(function(t){return{id:t[0],label:t[1]};}),healthCount:hc,loading:false,error:null,canOpenPO:phmCanOpenPO(),canOpenQc:phmQcCanOpen()};
 }
 function _phkPosErr(){return{title:_phkS(phI18nD('ov.pos_failed')),text:_phmPos.errText?_phkS(phI18nErr(_phmPos.errText)):_phkS(phI18nD('ov.pos_read_failed')),note:_phkS(phI18nD('ov.pos_failed_note'))};}
-function _phkOverviewVm(ctx){
-  _phmEnsure(ctx,false);
-  const vm=_phkBase('overview',ctx);
-  vm.title=_phkS(phI18nD('shell.tab_overview'));vm.blurb=_phkS(phI18nD('ov.blurb'));
-  if(_phmPos.state==='idle'||_phmPos.state==='loading'){vm.loading=true;vm.sources=_phkSourcesOf(ctx);return vm;}
-  const M=phmBuildModel(_phmInputs(ctx,{}));
-  vm.posError=_phmPos.state==='error'?_phkPosErr():null;
-  vm.legacy=typeof M.legacy==='number'&&M.legacy>0?{n:M.legacy,text:_phkS(M.legacy===1?phI18nD('legacy.line_one'):phI18nD('legacy.line',{n:M.legacy})),btn:_phkS(phI18nD('legacy.btn'))}:null;
-  vm.tiles=PHM_OVERVIEW_TILES.filter(function(id){return M.tiles[id];}).map(function(id){return _phkTileOf(M.tiles[id]);});
-  vm.attention=_phkAttentionOf(M);
-  vm.qc=_phkQcOf(M,ctx);
-  vm.health=_phkHealthOf(ctx);
-  vm.quality=_phkQualityOf(M);
-  vm.sources=_phkSourcesOf(ctx);
-  return vm;
-}
 function _phkMonitorVm(ctx){
   _phmEnsure(ctx,false);
   const vm=_phkBase('monitor',ctx);
@@ -273,34 +239,6 @@ function _phkMonitorVm(ctx){
     ['Weekly off days',S.offWeekdays.length?S.offWeekdays.map(function(d){return['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d];}).join(', '):'none'+def('offWeekdays')]]
     .map(function(p){return{k:p[0],v:_phkS(p[1])};});
   vm.quality=_phkQualityOf(M);
-  return vm;
-}
-function _phkCalendarVm(ctx){
-  _phcCtx=ctx;                       // today's helpers (_phcRepaint, _phcIsOwner) read the tab's ctx
-  const vm=_phkBase('calendar',ctx);
-  vm.title='Calendar';vm.blurb='Planned cut dates by day against the daily capacity and the skip days.';
-  const jg=ctx.get('jobs');
-  if(!jg||!jg.ok){vm.error={title:'The calendar cannot be drawn',text:(jg&&jg.text)||'po_cut_jobs could not be read.',note:'An empty calendar would look like "nothing is planned", so nothing is drawn until the cutting jobs are read.'};return vm;}
-  const info=phSettingsInfo();
-  const S=info.settings,capKnown=info.known&&!info.failed;
-  const today=_phcToday();
-  const phone=_phcIsPhone();
-  const view=phone?'week':_phcView;
-  if(!_phcAnchor)_phcAnchor=today;
-  const pos=_phcPosList();
-  const model=phcBuildModel({isOwner:_phcIsOwner(),jobs:jg.rows,pos:pos||[],S:S,capKnown:capKnown,today:today});
-  const range=phcRange(view,_phcAnchor);
-  const chipOf=function(c){return{poId:c.poId,article:c.article||(c.po?'':'(PO not loaded)'),code:c.code||'',units:c.units===undefined?null:c.units,master:c.master||'',status:c.status||'',lock:c.lock||'',spill:c.spill||'',workday:c.workday!==false,finished:!!c.finished,
-    poCode:c.po&&c.po.code?String(c.po.code):'',poName:c.po&&c.po.name?String(c.po.name):'',jobMaster:c.job&&c.job.masterName?String(c.job.masterName):'',requested:c.requested?phcDayLabel(c.requested):'',mark:typeof phmkTextOf==='function'?phmkTextOf(c.poId):''};};
-  vm.calendar={view:view,phone:phone,label:range.label,month:range.month,today:today,todayLabel:phcDayLabel(today,true),capKnown:capKnown,
-    capNote:capKnown?'':((phGet('settings').text||'ph_settings could not be read.')+' Jobs are shown, but their load is not compared with a capacity.'),
-    truncated:!!jg.truncated,cancelled:model.cancelled,posLoaded:!!(pos&&pos.length),
-    days:range.days.map(function(d){
-      const i=phcDayInfo(model,S,d);
-      return{day:d,label:phcDayLabel(d,view==='week'),full:phcDayLabel(d,true),out:view==='month'&&!!range.month&&d.slice(0,7)!==range.month,work:i.work,why:i.why||'',planned:i.planned,cap:i.cap,over:i.over,overBy:i.overBy,unknown:i.unknown,chips:i.chips.map(chipOf)};
-    }),
-    todayChips:model.todayChips.map(chipOf),tray:model.tray.map(chipOf),trayTotal:model.tray.length,
-    weekdays:PH_CAL_GRID_WD.slice()};
   return vm;
 }
 function _phkReportsVm(ctx){
@@ -355,31 +293,23 @@ function _phkActions(ctx){
     openQc:function(k){return phmQcOpen(k);},
     openQcDept:function(){if(typeof qcdCan==='function'&&qcdCan('tab:live')===true&&typeof window!=='undefined'&&typeof window.showPage==='function'){window.showPage('qc-dept');return true;}return false;},
     openPass:function(id){return phhOpenPass(id);},
-    openLegacy:function(){try{if(typeof _phTkLeave==='function')_phTkLeave();}catch(e){}if(typeof showPage==='function')showPage('po-registry');},
     refresh:refresh,
     retryPos:function(){_phmEnsure(ctx,true);repaint();},
     retryQc:function(){['recon','lots'].forEach(function(s){if(typeof phLoadFailed==='function'&&phLoadFailed(s))phLoadStage(s,{force:true}).then(function(){try{if(_phmCurrent(ctx))ctx.repaint();}catch(e){}});});if(_phmPos.state==='error')_phmEnsure(ctx,true);repaint();},
     setRange:function(p){_phmRange.preset=p;_phmRange.error='';repaint();},
     applyRange:function(f,t){_phmRange.from=f||'';_phmRange.to=t||'';repaint();},
     healthReload:function(){phhEnsure(true,{qc:_phhIsManager(ctx)}).then(function(){repaint();});repaint();},
-    calNav:function(d){_phcNav(d);},
-    calView:function(v){_phcView=v==='week'?'week':'month';repaint();},
-    calWeek:function(day){_phcView='week';_phcAnchor=day;repaint();},
-    calReload:function(){return typeof loadData==='function'?loadData():null;},
-    calRetry:function(){ctx.reload();},
-    openOld:function(){const v=ctx.tab&&ctx.tab.id;const h=_phkHosts[v];if(h)kitUnmount(h);_phkOld[v]=true;repaint();},
     rptMode:function(m){phrSetMode(m);},rptStep:function(d){phrStep(d);},rptFilter:function(k,v){phrSetFilter(k,v);},rptReset:function(){phrResetFilters();},
     rptReload:function(){phrReload();},rptRetry:function(){phrRetrySources();},rptSelect:function(s,k){phrSelect(s,k);},rptOpenPo:function(fb){phrOpenPo(fb);},
     rptXlsx:function(){return phrExportXlsx(_phrModelFor(ctx));},rptPdf:function(){return phrExportPdf(_phrModelFor(ctx));},rptWa:function(){return phrSharePdf(_phrModelFor(ctx));}
   };
 }
 let _phkSub='',_phkSubKeep=false;   // 'health' = the Monitor tab shows the Data health view (today's Monitor section, as a view of its own)
-const _phkOld={};   // view -> true while "Move or plan jobs" shows today's Calendar (reset when another kit tab is drawn)
 let _phkLastView='';
 function _phkWrap(view,oldRender,build){
   return function(host,ctx){
-    if(_phkLastView!==view){_phkOld[view]=false;_phkLastView=view;if(_phkSubKeep)_phkSubKeep=false;else _phkSub='';}
-    if(!_phkOn(ctx,view)||_phkOld[view]===true)return oldRender(host,ctx);
+    if(_phkLastView!==view){_phkLastView=view;if(_phkSubKeep)_phkSubKeep=false;else _phkSub='';}
+    if(!_phkOn(ctx,view))return oldRender(host,ctx);
     let h=_phkHosts[view];
     if(!h){h=document.createElement('div');h.setAttribute('data-ph-kit',view);if(view==='reports')h.id='phr-root';_phkHosts[view]=h;}
     ctx.clear(host);host.appendChild(h);
@@ -399,11 +329,10 @@ function _phkWrap(view,oldRender,build){
   const old={};
   PH_TABS.forEach(function(t){old[t.id]=t.render;});
   // a tab is wrapped only when the module that owns it has registered (its render is that module's function): a missing module stays missing
-  const wraps={overview:['_phmRenderOverview',_phkOverviewVm],monitor:['_phmRenderMonitor',function(ctx){return _phkSub==='health'?_phkHealthVm(ctx):_phkMonitorVm(ctx);}],
-    calendar:['phcRender',_phkCalendarVm],reports:['phrRender',_phkReportsVm]};
+  const wraps={monitor:['_phmRenderMonitor',function(ctx){return _phkSub==='health'?_phkHealthVm(ctx):_phkMonitorVm(ctx);}],
+    reports:['phrRender',_phkReportsVm]};
   Object.keys(wraps).forEach(function(id){
     if(typeof old[id]!=='function'||old[id].name!==wraps[id][0])return;
-    // the floor user's Overview (not a manager) is today's short page: _phkOn is false for him, so the wrapper hands straight over
     phRegisterTab(id,{render:_phkWrap(id,old[id],wraps[id][1])});
   });
 })();

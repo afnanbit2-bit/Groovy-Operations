@@ -540,7 +540,7 @@ module.exports=async function(){
   s.section('the CPR tab shows the receipt\'s own date');
   {
     const {loadApp}=require('./harness');
-    const a=loadApp({files:['js/fulfillment.js'],currentPage:'fulfillment'});
+    const a=loadApp({files:['js/parcel-stage.js','js/fulfillment.js'],currentPage:'fulfillment'});
     const dates=orders=>{
       a.run('postexOrders='+J(orders)+';1');
       return a.run('_postexCPRs().cprs.map(c=>[c.cpr,c.date])');

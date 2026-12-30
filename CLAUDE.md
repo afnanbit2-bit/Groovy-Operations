@@ -49,10 +49,6 @@ Every factual claim must trace to a tool result, a file, or a command run in thi
 5. "I don't know" / "I can't check that from here" are correct answers.
 A silently skipped Netlify deploy looks exactly like a stale cache; the deploy list is the human's to read.
 
-## Where this file and the project rules disagree (Ammar, 28 Dec 2026)
-
-For the kit build the project rules win; this file is brought in line by a PR that Ammar and Afnan approve. Settled so far: frameworks (above). Still open, not decided: pull requests, delegating to sub agents, rules publishing, notes, contributors. Until each is decided and edited here, the text in this file stands for it.
-
 ## Hard constraints
 
 - No data loss: never rewrite, migrate or delete existing production data (old POs, passes, payslips, etc.). Legacy documents (e.g. POs without `flow`) keep their old behaviour; golden tests guard this.
@@ -64,7 +60,7 @@ Vanilla-JS multi-file SPA, no build step (repo and local run; at deploy only, `s
 
 **First exception to "no framework": the HRM portal in `hrm-portal/`** (Vue 3, Vite, TypeScript, Pinia, Tailwind 3, frappe-ui 1.3.0 for visual components only), built into `/hrm/` on the same Netlify site. The old main-app pages stay plain JS with no build step, and no framework goes into `js/`. Any further framework or library in the portal needs Ammar's approval. `sw.js` ignores `/hrm/` and never precaches it; portal source never goes under `js/`. K40 sync (`attendance-sync/`) is never touched by portal work. Details: docs/claude/architecture.md, "HRM portal", and `hrm-portal/README.md`.
 
-**Second exception (Ammar said yes, 28 Dec 2026; Afnan's confirmation is pending on the PR): React with the UI kit in `ui-kit/`** (React, Vite, Tailwind 4, shadcn base-nova), built at deploy into `/kit/` and loaded as one script by `js/kit-mount.js`. New screens, and old screens as they are moved, may be built with it, each behind a per-user flag: flag off shows the old screen, and the old screen is deleted after its retire date (no dead code). Rules and calculations stay in plain `.js` modules that `node tests/run.js` runs; React files are view only. Kit changes: `ui-kit/README.md`. Plan (project library, not in this repo): master plan I1 to I3 and K1 to K2.
+**Second exception (Ammar said yes, 28 Dec 2026; Afnan agrees to PR 245, plans/afnan.md): React with the UI kit in `ui-kit/`** (React, Vite, Tailwind 4, shadcn base-nova), built at deploy into `/kit/` and loaded as one script by `js/kit-mount.js`. New screens, and old screens as they are moved, may be built with it, each behind a per-user flag: flag off shows the old screen, and the old screen is deleted after its retire date (no dead code). Rules and calculations stay in plain `.js` modules that `node tests/run.js` runs; React files are view only. Kit changes: `ui-kit/README.md`. Plan (project library, not in this repo): master plan I1 to I3 and K1 to K2.
 
 ## Operational musts
 
@@ -80,6 +76,7 @@ Vanilla-JS multi-file SPA, no build step (repo and local run; at deploy only, `s
   4. Additive rules go out BEFORE the code, tightening AFTER. Afterwards re-fetch, verify the md5, add a ledger row, update the repo `firestore.rules` and `NOTES.md`, and tell the owner.
 - The Stop hook complains about untracked `.claude/worktrees`; leave that directory alone.
 - Never create a pull request unless asked.
+- **The test login opens every page, look-only.** The test login (see docs/claude/qa-access.md) must be able to open every page, tab and role list, because nothing can be tested otherwise. A PR that adds a page, a tab or a role list lets the test login in, look-only, in the same PR, through the one shared look-only check once it is on main, and never by adding the name to each list by hand. Saving and approving stay refused for it. A test that fails when a new page leaves the test login out is being added by the app-wide bug test.
 - End commit messages with the attribution trailers given in the session system-reminder; do not add a model identifier elsewhere.
 - Never use a bare `git stash` (shared worktrees); commit or use a named branch instead.
 
@@ -122,6 +119,7 @@ A slimmed code graph of this repo is committed at `code-map/graph.json` (code st
 | Gate Pass (all phases) | docs/claude/gate-pass.md | js/gatepass.js, gp-*.js |
 | Support order lookup (late list, holds, PKT due dates) | docs/claude/support-lookup.md | js/order-lookup.js, shopify-fulfil.js, order_holds |
 | Warehouse returns, courier settings, WhatsApp share | docs/claude/warehouse-fulfilment.md | js/warehouse-returns.js, js/fulfillment.js |
+| Bridge courier (oyeah.pk): booking, cancel, label, sync | docs/claude/bridge-courier.md | netlify/lib/bridge-core.js, bridge-* functions, bridge_parcels |
 | Login, fingerprint lock, phone sweep | docs/claude/login-and-phone.md | js/auth.js login, passkeys, phone UI |
 | QA account / debug access | docs/claude/qa-access.md | claude@groovy.op, QA rules |
 | Rules PUBLISH protocol + live ledger (both sessions) | docs/claude/rules-publish-protocol.md | before ANY `firestore.rules` publish |

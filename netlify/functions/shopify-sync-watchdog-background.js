@@ -20,9 +20,18 @@
 // ── Defaults (all tunable here) ─────────────────────────────────
 const HOUR = 3600000;
 const MIN = 60000;
+// Each source loads its module with a LITERAL require inside load(): the Netlify bundler (esbuild) only ships
+// modules it can see in the source, so a variable path made it miss them ("Cannot find module" at run time).
+// load() is lazy, so a broken module cannot stop the watchdog at load time.
 const SOURCES = {
-  catalog_sync: { label: "Shopify catalog sync", intervalMs: 24 * HOUR, module: "./shopify-catalog-sync.js" },
-  inventory_sync: { label: "Shopify stock snapshot", intervalMs: 12 * HOUR, module: "./shopify-inventory-snapshot.js" },
+  catalog_sync: { label: "Shopify catalog sync", intervalMs: 24 * HOUR, load: () => require("./shopify-catalog-sync.js") },
+  inventory_sync: { label: "Shopify stock snapshot", intervalMs: 12 * HOUR, load: () => require("./shopify-inventory-snapshot.js") },
+  // The article rollup keeps its status elsewhere, in its own vocabulary
+  // (state/error/started_at); toSyncMeta maps it to the last_* fields below.
+  // Its handler runs nightly (cheap) mode unless the doc has no coverage_from.
+  article_rollup: { label: "Article sales rollup", intervalMs: 24 * HOUR, load: () => require("./shopify-article-rollup-background.js"),
+    path: ["shopify_rollup_meta", "status"], toSyncMeta: rollupToSyncMeta,
+    countFirst: true },   // it has run out of memory in this very process: count the attempt before the call
 };
 const STALE_FACTOR = 1.5;                    // retry when last success is older than 1.5 x interval
 const MIN_GAP_AFTER_RUN_MS = 10 * MIN;       // never while a run started in the last 10 min
@@ -32,6 +41,7 @@ const BACKOFF_CAP_MS = 6 * HOUR;
 const MAX_ATTEMPTS_PER_DAY = 8;              // per source, per UTC day
 const ALERT_AFTER_MS = 48 * HOUR;            // no success for 48 h ...
 const ALERT_AFTER_FAILED_RETRIES = 3;        // ... or 3 consecutive failed watchdog retries
+const ROLLUP_DEAD_MS = 20 * MIN;             // a 'running' rollup with no heartbeat for this long was killed (STALE_RUNNING_MS there)
 const RUN_BUDGET_MS = 10 * 60 * 1000;       // total handler time per run (background function: 15-min limit, headroom kept)
 const ALERT_USERS = ["afnan", "ammar"];
 const WATCHDOG_PATH = ["shopify_sync_meta", "watchdog"];
@@ -49,6 +59,30 @@ function toMs(v) {
   return null;
 }
 const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+// shopify_rollup_meta/status -> the shape decideRetry reads. A doc that does not
+// exist yet maps to null: a rollup that never ran is not "failed", and a retry
+// would be a full rebuild.
+function rollupToSyncMeta(d, now) {
+  if (!d || !d.state) return null;
+  // Killed (out of memory, a crash): no code ran to say so, the doc just stays 'running'.
+  const beat = d.state === "running" ? toMs(d.heartbeat_at || d.started_at) : null;
+  if (now != null && beat != null && now - beat >= ROLLUP_DEAD_MS) {
+    d = Object.assign({}, d, { state: "failed", error: "the run was killed: no heartbeat since " + new Date(beat).toISOString() + (d.progress && d.progress.phase ? ", last step " + d.progress.phase : "") });
+  }
+  // 'partial' (stopped at the deadline, or finished with a refused doc) is not an error and is only stale
+  // after 24 h. A run that was recorded as dead and then resumed shows 'running' / 'partial' again, but the
+  // failure stays an error until a run succeeds (last_failure_at is newer than last_success_at).
+  const failedNow = d.state === "failed";
+  const carried = !failedNow && (d.state === "running" || d.state === "partial") && !!d.last_failure_at &&
+    (!d.last_success_at || String(d.last_failure_at) > String(d.last_success_at));
+  return {
+    last_status: failedNow || carried ? "error" : (d.state === "done" || d.state === "mismatch" ? "success" : d.state),
+    last_error: failedNow ? (d.error || "") : (carried ? (d.last_failure_error || "") : ""),
+    last_success_at: d.last_success_at || null,
+    last_run_at: d.started_at || null,
+  };
+}
 
 function isQuotaError(meta) {
   const s = String((meta && (meta.last_error || "")) + " " + (meta && (meta.last_error_reason || ""))).toLowerCase();
@@ -126,9 +160,14 @@ function withTimeout(promise, ms) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(t));
 }
 
-async function readMeta(db, id) {
-  const s = await db.collection("shopify_sync_meta").doc(id).get();
-  return s.exists ? s.data() || {} : {};
+// Returns {} for a missing doc (as before); null only for a source whose
+// toSyncMeta says there is nothing to judge yet.
+async function readMeta(db, id, now) {
+  const cfg = SOURCES[id] || {};
+  const path = cfg.path || ["shopify_sync_meta", id];
+  const s = await db.collection(path[0]).doc(path[1]).get();
+  const data = s.exists ? s.data() || {} : {};
+  return cfg.toSyncMeta ? cfg.toSyncMeta(s.exists ? data : null, now) : data;
 }
 
 function alertText(source, meta, now) {
@@ -177,7 +216,8 @@ async function run(db, handlers, now, opts) {
     const res = { action: "none" };
     out[source] = res;
     try {
-      const meta = await readMeta(db, source);
+      const meta = await readMeta(db, source, now);
+      if (meta === null) { res.reason = "no status recorded yet"; continue; }
       let watch = Object.assign({}, wd[source] || {});
       // A success newer than our last attempt resets the counters.
       const lastOk = toMs(meta.last_success_at);
@@ -199,16 +239,24 @@ async function run(db, handlers, now, opts) {
       if (left < 3000) { res.action = "wait"; res.reason = "no time budget left in this run"; continue; }
 
       const quota = isQuotaError(meta);
-      let thrown = null;
-      try { await withTimeout(Promise.resolve(handlers[source]({ triggeredBy: "shopify-sync-watchdog" })), left); }
-      catch (e) { thrown = e; }
-      const after = await readMeta(db, source);
-      const ok = after.last_status === "success" && (toMs(after.last_success_at) || 0) >= (lastOk || 0) && !thrown;
-      const attempts = ok ? 0 : (watch.attempts | 0) + 1;
       const day = utcDay(now);
       const dayAttempts = (watch.dayKey === day ? (watch.dayAttempts | 0) : 0) + 1;
+      // countFirst: the handlers run in this process, and one that runs out of memory takes the watchdog with it. Recorded only
+      // afterwards, such an attempt was never counted and the back-off and the daily cap never applied.
+      const tried = {
+        attempts: (watch.attempts | 0) + 1, consecutiveFailures: (watch.consecutiveFailures | 0) + 1,
+        lastAttemptAt: now, dayKey: day, dayAttempts, nextAttemptAt: now + backoffMs(watch.attempts | 0, quota),
+        lastResult: "started, did not finish",
+      };
+      if (SOURCES[source].countFirst) { wd[source] = tried; await wdRef.set({ [source]: tried }, { merge: true }); }
+      let thrown = null;
+      try { await withTimeout(Promise.resolve(handlers[source]({ triggeredBy: "shopify-sync-watchdog", budgetMs: Math.max(0, left - 30000) })), left); }
+      catch (e) { thrown = e; }
+      const after = (await readMeta(db, source)) || {};
+      const ok = after.last_status === "success" && (toMs(after.last_success_at) || 0) >= (lastOk || 0) && !thrown;
+      const attempts = ok ? 0 : tried.attempts;
       const next = {
-        attempts, consecutiveFailures: ok ? 0 : (watch.consecutiveFailures | 0) + 1,
+        attempts, consecutiveFailures: ok ? 0 : tried.consecutiveFailures,
         lastAttemptAt: now, dayKey: day, dayAttempts,
         nextAttemptAt: ok ? null : now + backoffMs(attempts - 1, quota || isQuotaError(after)),
         lastResult: ok ? "success" : (thrown ? "threw: " + String(thrown.message || thrown).slice(0, 120) : "failed: " + String(after.last_error || "unknown").slice(0, 120)),
@@ -236,7 +284,7 @@ const handler = async function () {
     if (!admin.apps.length) admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
     const handlers = {};
     for (const k of Object.keys(SOURCES)) {
-      handlers[k] = (ev) => require(SOURCES[k].module).handler(ev);
+      handlers[k] = (ev) => SOURCES[k].load().handler(ev);
     }
     const out = await run(admin.firestore(), handlers, Date.now());
     return { statusCode: 200, body: JSON.stringify(out) };

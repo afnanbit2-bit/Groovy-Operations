@@ -83,7 +83,8 @@ let _plibRun=null,_plibRan=0,_plibCopy=null,_plibM=null,_plibMKey=[];
 
 /* ── small helpers ── */
 function plibCanEdit(){return typeof session!=='undefined'&&!!session&&_PLIB_USERS.includes(session.u);}
-function plibCanSee(){return plibCanEdit()||typeof session!=='undefined'&&!!session&&_PLIB_TRIMMERS.includes(session.u);}
+function plibCanTrim(){return plibCanEdit()||typeof session!=='undefined'&&!!session&&_PLIB_TRIMMERS.includes(session.u);}
+function plibCanSee(){return plibCanTrim()||(typeof qaCanLook==='function'&&qaCanLook());}   // the test login looks only (shared check, js/shared.js); plibCanTrim keeps every change with the people who may make it
 const _plibOwner=()=>!!session&&(session.u==='afnan'||session.u==='ammar');   // they change the lists and load tags
 const _plibEsc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const _plibNum=n=>n==null?'Not known':Number(n).toLocaleString('en-US');

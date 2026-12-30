@@ -29,10 +29,14 @@ afterEach(() => {
 const live = () => vi.stubEnv('VITE_RECRUITMENT_WRITE', 'live')
 const form = (o: Partial<R.JobForm> = {}): R.JobForm => ({ ...R.newForm(), title: 'Store Keeper', dept: 'Store Room', vac: '1', grade: 'Grade 2', salMin: '35000', salMax: '42000', skills: ['Stock counts'], ...o })
 
-// A draft can only be left over from before (the form now always saves open), so the tests put one in the store the way the old form did.
+// A draft with no approval step can only be left over from before (the form now sends every new request for approval), so the tests put one in the store the way the old form did.
 async function seedDraft(o: Partial<R.JobForm> = { salMin: '', salMax: '' }): Promise<string> {
   const doc = R.buildOpening(form(o), 'Draft', { now: Date.parse('2026-12-18T10:00:00+05:00'), today: '2026-12-18', by: 'afnan', byName: 'Afnan' }, 'OP-008')
+  // the rules no longer let anyone create a Draft that is outside the approval step, so it is put in the way a pre-approval document was: straight into the store
+  const rule = f.writeRules.get('job_openings')
+  f.writeRules.delete('job_openings')
   await f.set('job_openings', 'dr1', doc as unknown as Record<string, unknown>, { merge: false })
+  f.writeRules.set('job_openings', rule!)
   f.calls.length = 0
   return 'dr1'
 }
@@ -43,7 +47,7 @@ describe('reads', () => {
     const st = useRecruitmentStore()
     await st.load()
     expect(st.status).toBe('ready')
-    expect([st.openings.length, st.cands.length, st.ivs.length, st.lists.length]).toEqual([7, 8, 7, 4])
+    expect([st.openings.length, st.cands.length, st.ivs.length, st.lists.length]).toEqual([9, 8, 7, 4])
     expect(st.openings[0]._id).toBeTruthy()
     expect(st.seniors).toEqual(['Bilal Khan', 'Hira Siddiqui', 'Imran Sheikh', 'Sara Ahmed'])
     expect(st.departments).toContain('Stitching')
@@ -57,10 +61,12 @@ describe('reads', () => {
     await st.load()
     for (const o of st.openings) {
       const { _id, ...doc } = o
-      expect(openingRuleCheck({ ...doc, rev: doc.rev - 1 }, doc as Record<string, unknown>), _id).toBe('')
+      // a declined request is closed for good, so its rule answer is the refusal; every other one (old, open, pending) is accepted
+      expect(openingRuleCheck({ ...doc, rev: doc.rev - 1 }, doc as Record<string, unknown>), _id).toBe(R.isDeclined(doc) ? 'a declined request is closed' : '')
     }
     expect(st.openings.filter((o) => o.sources !== undefined).map((o) => o.ref).sort()).toEqual(['OP-001', 'OP-005'])
-    expect(st.openings.map((o) => o.status).sort()).toEqual(['Closed', 'Filled', 'On hold', 'Open', 'Open', 'Open', 'Open'])
+    expect(st.openings.map((o) => o.status).sort()).toEqual(['Closed', 'Draft', 'Draft', 'Filled', 'On hold', 'Open', 'Open', 'Open', 'Open'])
+    // the two requests that went through approval are Drafts (one waiting 1 of 2, one declined); the old ones have no approval step
     expect(R.postedChips(st.openings.find((o) => o.ref === 'OP-004')!).map((c) => c.channel)).toEqual(['LinkedIn', 'Rozee', 'Facebook group', 'Other'])
   })
   it('a manager reads too', async () => {
@@ -128,22 +134,24 @@ describe('flag OFF (a real build): every write is refused and nothing leaves the
 })
 
 describe('flag ON: the writes', () => {
-  it('owner creates a hiring request: one document, the stored shape, next reference, no channels, no old-wizard keys', async () => {
+  it('owner files a hiring request: one document, a Draft waiting for approval with the owner\'s own yes, next reference, no channels, no old-wizard keys', async () => {
     live()
     sign('owner', 'afnan')
     const st = useRecruitmentStore()
     await st.load()
     const r = await st.saveRequest(form({ notes: 'Replacing Ali.', needed: '2027-01-05' }))
-    expect(r).toMatchObject({ ok: true, status: 'Open' })
+    expect(r).toMatchObject({ ok: true, status: 'Draft' })
     const w = W(f)
     expect(w).toHaveLength(1)
     expect(w[0].collection).toBe('job_openings')
-    expect(w[0].data).toMatchObject({ ref: 'OP-008', title: 'Store Keeper', dept: 'Store Room', status: 'Open', salaryMin: 35000, salaryMax: 42000, vacancies: 1, rev: 1, createdBy: 'afnan', physical: '', description: '', closeDate: '', grade: 2, notes: 'Replacing Ali.', neededBy: '2027-01-05', mustSkills: ['Stock counts'] })
+    expect(w[0].data).toMatchObject({ ref: 'OP-010', title: 'Store Keeper', dept: 'Store Room', status: 'Draft', posted: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), apprState: 'pending', salaryMin: 35000, salaryMax: 42000, vacancies: 1, rev: 1, createdBy: 'afnan', physical: '', description: '', closeDate: '', grade: 2, notes: 'Replacing Ali.', neededBy: '2027-01-05', mustSkills: ['Stock counts'] })
+    expect((w[0].data!.appr as R.Appr).afnan).toMatchObject({ v: 'yes' })
+    expect(Object.keys(w[0].data!.appr as object)).toEqual(['afnan'])
     for (const k of ['_id', 'channels', 'sources', 'rounds', 'questions', 'autoReject', 'reviewer']) expect(Object.keys(w[0].data!), k).not.toContain(k)
     expect(st.openings[0]._id).toBe(r.id)
-    expect(st.openings[0].status).toBe('Open')
+    expect(st.openings[0]).toMatchObject({ status: 'Draft', apprState: 'pending' })
   })
-  it('an invalid form writes nothing; a blank salary saves an OPEN request the live rules accept', async () => {
+  it('an invalid form writes nothing; a blank salary is sent for approval and the rules accept it', async () => {
     live()
     sign('owner', 'afnan')
     const st = useRecruitmentStore()
@@ -152,13 +160,12 @@ describe('flag ON: the writes', () => {
     expect(await st.saveRequest(form({ salMax: '' }))).toMatchObject({ ok: false })
     expect(W(f)).toEqual([])
     const d = await st.saveRequest(form({ salMin: '', salMax: '' }))
-    expect(d).toMatchObject({ ok: true, status: 'Open', message: 'Hiring request saved. It is open and in the list.' })
-    expect(W(f)[0].data).toMatchObject({ status: 'Open', salaryMin: 0, salaryMax: 0 })
-    expect(W(f)[0].data!.posted).not.toBe('')
-    expect(openingRuleCheck(null, W(f)[0].data as Record<string, unknown>)).toBe('')
+    expect(d).toMatchObject({ ok: true, status: 'Draft', message: 'Sent for approval. Your yes is recorded; the other owner decides next.' })
+    expect(W(f)[0].data).toMatchObject({ status: 'Draft', salaryMin: 0, salaryMax: 0 })
+    expect(openingRuleCheck(null, W(f)[0].data as Record<string, unknown>, { login: 'afnan', role: 'owner', slot: 'afnan' })).toBe('')
     expect(await st.saveRequest(form({ salMin: '50000', salMax: '40000' }))).toMatchObject({ ok: false, message: 'Fix the highlighted fields.' })
   })
-  it('a draft is saved, edited and opened as the SAME document (rev counts up, ref kept)', async () => {
+  it('a draft left over from before approval is saved, edited and opened as the SAME document (rev counts up, ref kept)', async () => {
     live()
     sign('owner', 'afnan')
     const did = await seedDraft()
@@ -172,15 +179,14 @@ describe('flag ON: the writes', () => {
     expect(w[0]).toMatchObject({ op: 'set', collection: 'job_openings', id: d.id })
     expect(w[0].data).toMatchObject({ ref: 'OP-008', status: 'Open', rev: 2, salaryMin: 35000 })
     // an open request cannot be re-edited as a draft
-    expect((await st.saveRequest(form({ title: 'Changed' }), d.id)).message).toMatch(/Only a draft/)
+    expect((await st.saveRequest(form({ title: 'Changed' }), d.id)).message).toMatch(/Only a request that is waiting for approval/)
     expect(st.openings.filter((o) => o._id === d.id)).toHaveLength(1)
   })
-  it('only OWNERS make or change requests: a manager is refused, a manager can still do candidates', async () => {
+  it('only OWNERS change a request that is open: a manager is refused (but may file one, see the approval tests), a manager can still do candidates', async () => {
     live()
     sign('manager', 'mustafa')
     const st = useRecruitmentStore()
     await st.load()
-    expect(await st.saveRequest(form())).toMatchObject({ ok: false, message: 'Only owners can make hiring requests.' })
     expect(await st.moveOpening(st.openings[0]._id!, 'On hold')).toMatchObject({ ok: false, message: 'Only owners can change a hiring request.' })
     const op = st.openings.find((o) => o.status === 'Open' && R.channelsOf(o).length)!
     expect(await st.addChannel(op._id!, R.newChannelInput('2026-12-20'), op.rev)).toMatchObject({ ok: false, message: 'Only owners can change where a request is posted.' })
@@ -373,33 +379,47 @@ describe('where it is posted: channels (the live rules are enforced by the simul
     return st
   }
   const rawOpening = (id: string) => f.peek('job_openings', id) as Record<string, unknown>
+  /** A new request that has both yeses (afnan files, ammar approves), so it is Open: returns afnan's store again with it loaded. */
+  async function openRequest(st: ReturnType<typeof useRecruitmentStore>, o: Partial<R.JobForm> = {}) {
+    const r = await st.saveRequest(form(o))
+    sign('owner', 'ammar')
+    const other = useRecruitmentStore()
+    await other.load()
+    expect((await other.approve(r.id!, other.openingOf(r.id!)!.rev)).ok).toBe(true)
+    sign('owner', 'afnan')
+    const back = useRecruitmentStore()
+    await back.load()
+    return { st: back, id: r.id! }
+  }
 
-  it('a request is created with no channels, then channels are added by updates (create with channels is refused by the rules)', async () => {
-    const st = await setup()
-    const r = await st.saveRequest(form())
-    expect(R.channelsOf(st.openingOf(r.id!)!)).toEqual([])
-    expect(rawOpening(r.id!).channels).toBeUndefined()
+  it('a request is created with no channels, then (once both owners said yes) channels are added by updates (create with channels is refused by the rules)', async () => {
+    const st0 = await setup()
+    const r0 = await st0.saveRequest(form())
+    expect(R.channelsOf(st0.openingOf(r0.id!)!)).toEqual([])
+    expect(rawOpening(r0.id!).channels).toBeUndefined()
+    // while it waits for the second yes, channels are locked
+    expect(await st0.addChannel(r0.id!, ch(), st0.openingOf(r0.id!)!.rev)).toMatchObject({ ok: false, message: 'Posting channels unlock when both owners have said yes.' })
+    const { st, id } = await openRequest(st0)
+    const r = { id }
     const o = st.openingOf(r.id!)!
     expect(await st.addChannel(r.id!, ch(), o.rev)).toMatchObject({ ok: true, message: 'Channel added.' })
-    expect(rawOpening(r.id!)).toMatchObject({ rev: 2, channels: [{ channel: 'LinkedIn', responses: 4, postedBy: 'Real afnan', status: 'Live', name: '' }] })
+    expect(rawOpening(r.id!)).toMatchObject({ rev: 3, channels: [{ channel: 'LinkedIn', responses: 4, postedBy: 'Real afnan', status: 'Live', name: '' }] })
     // the rules themselves refuse channels on a create
-    await expect(f.add('job_openings', { ...(rawOpening(r.id!)), rev: 1, status: 'Open' })).rejects.toThrow(/channels must be empty/)
+    await expect(f.add('job_openings', { ...(rawOpening(r.id!)), rev: 1, status: 'Draft', apprState: 'pending', appr: {} })).rejects.toThrow(/channels must be empty/)
   })
   it('add, edit and remove write the whole document with rev + 1 and the screen state matches what was written', async () => {
-    const st = await setup()
-    const r = await st.saveRequest(form())
-    const id = r.id!
+    const { st, id } = await openRequest(await setup())
     await st.addChannel(id, ch(), st.openingOf(id)!.rev)
     await st.addChannel(id, ch({ channel: 'Other', name: 'WhatsApp broadcast', link: '', responses: '3', status: 'Closed' }), st.openingOf(id)!.rev)
     expect(st.openingOf(id)!.channels!.map((c) => c.channel)).toEqual(['LinkedIn', 'Other'])
-    expect(st.openingOf(id)!.rev).toBe(3)
+    expect(st.openingOf(id)!.rev).toBe(4)
     expect(await st.editChannel(id, 0, ch({ responses: '11' }), st.openingOf(id)!.rev)).toMatchObject({ ok: true, message: 'Channel saved.' })
     expect(R.totalResponses(st.openingOf(id)!)).toBe(14)
     expect(await st.removeChannel(id, 1, st.openingOf(id)!.rev)).toMatchObject({ ok: true, message: 'Channel removed.' })
-    expect(st.openingOf(id)).toMatchObject({ rev: 5, channels: [{ channel: 'LinkedIn', responses: 11 }] })
-    expect(rawOpening(id)).toMatchObject({ rev: 5, channels: [{ channel: 'LinkedIn', responses: 11 }] })
+    expect(st.openingOf(id)).toMatchObject({ rev: 6, channels: [{ channel: 'LinkedIn', responses: 11 }] })
+    expect(rawOpening(id)).toMatchObject({ rev: 6, channels: [{ channel: 'LinkedIn', responses: 11 }] })
     const writes = W(f).filter((w) => w.id === id)
-    expect(writes.map((w) => (w.data as { rev: number }).rev)).toEqual([1, 2, 3, 4, 5])
+    expect(writes.map((w) => (w.data as { rev: number }).rev)).toEqual([1, 2, 3, 4, 5, 6])
   })
   it('a legacy request keeps every old key when a channel is added', async () => {
     const st = await setup()
@@ -441,8 +461,8 @@ describe('where it is posted: channels (the live rules are enforced by the simul
     expect(st.openingOf(o._id!)!.rev).toBe(o.rev + 1)
   })
   it('the 11th channel is refused with nothing written; a draft cannot be posted anywhere', async () => {
-    const st = await setup()
-    const r = await st.saveRequest(form())
+    const { st, id } = await openRequest(await setup())
+    const r = { id }
     for (let i = 0; i < 10; i++) expect((await st.addChannel(r.id!, ch({ channel: 'Facebook group' }), st.openingOf(r.id!)!.rev)).ok).toBe(true)
     const n = W(f).length
     const r11 = await st.addChannel(r.id!, ch(), st.openingOf(r.id!)!.rev)
@@ -486,8 +506,10 @@ describe('where it is posted: channels (the live rules are enforced by the simul
   })
   it('Filled and Closed requests are not offered to Candidates: only Open ones can take an applicant', async () => {
     const st = await setup()
-    const open = st.openings.filter((o) => o.status === 'Open').map((o) => o.ref).sort()
+    const open = st.openings.filter(R.isOpenVacancy).map((o) => o.ref).sort()
     expect(open).toEqual(['OP-001', 'OP-002', 'OP-004', 'OP-007'])
+    // a request waiting for approval, or declined, is a Draft and takes no applicant either
+    for (const ref of ['OP-008', 'OP-009']) expect((await st.addCandidate({ name: 'Zainab Iqbal', opening: st.openings.find((o) => o.ref === ref)!._id!, phone: '', source: 'Walk-in', expected: '', cnicLast6: '' })).message).toMatch(/open hiring requests/)
     const filled = st.openings.find((o) => o.status === 'Filled')!
     expect((await st.addCandidate({ name: 'Zainab Iqbal', opening: filled._id!, phone: '', source: 'Walk-in', expected: '', cnicLast6: '' })).message).toMatch(/open hiring requests/)
   })

@@ -51,7 +51,7 @@ function makeDom(state){
       isContentEditable:true,children:[],childNodes:[],
       classList:{
         _s:new Set(),
-        add(c){this._s.add(c);},remove(c){this._s.delete(c);},
+        add(...c){c.forEach(x=>this._s.add(x));},remove(...c){c.forEach(x=>this._s.delete(x));},
         toggle(c,v){if(v===undefined)v=!this._s.has(c);v?this._s.add(c):this._s.delete(c);return v;},
         contains(c){return this._s.has(c);}
       },
@@ -193,7 +193,7 @@ function loadApp(opts){
     // test that reaches any batching path needs it to exist. Deferred like
     // the real thing rather than run inline: a synchronous callback would
     // re-enter the render in the middle of the call being tested.
-    requestAnimationFrame:fn=>setTimeout(fn,0),cancelAnimationFrame:id=>clearTimeout(id),
+    requestAnimationFrame:fn=>setTimeout(fn,0),cancelAnimationFrame:id=>clearTimeout(id),performance:globalThis.performance,
     Date,Math,JSON,Set,Map,Object,Array,String,Number,Promise,URL,URLSearchParams,RegExp,Error,isNaN,parseInt,parseFloat,
     Event:class{constructor(t){this.type=t;}},
     DOMParser:makeDomParser(),
@@ -294,10 +294,18 @@ function loadApp(opts){
   ctx.globalThis=ctx;
   vm.createContext(ctx);
 
-  (opts.files||[]).forEach(f=>{
+  // js/gvd-core.js loads before js/store.js and js/product-library-trims.js on the page (index.html); a suite that lists either gets it first.
+  const files=(opts.files||[]).slice();
+  if(!files.includes('js/gvd-core.js')){const at=files.findIndex(f=>f==='js/store.js'||f==='js/product-library-trims.js');if(at>=0)files.splice(at,0,'js/gvd-core.js');}
+  files.forEach(f=>{
     const p=path.join(ROOT,f);
     vm.runInContext(fs.readFileSync(p,'utf8'),ctx,{filename:path.basename(p)});
   });
+
+  // Second check on payslips (js/hrm.js _payCheckGate): the payroll suites written before it approve a payslip and pay it straight away to test
+  // money paths. Their sandbox switches the gate OFF here; tests/payroll-check.test.js asks for it with `payCheckGate:true` and tests it for real.
+  // (switched off = nothing is judged unchecked either, so no paidWithoutCheck flag is ever written in those suites)
+  if(!opts.payCheckGate&&typeof ctx._payCheckGate==='function'){ctx._payCheckGate=()=>null;if(typeof ctx._payUnchecked==='function')ctx._payUnchecked=()=>false;}
 
   // js/pos.js's own dialog (poAsk, 16 Dec 2026) replaced window.confirm / window.prompt on the PO flows. A node context has no real
   // dialog, so here poAsk is routed to the SAME two stubs those flows used to call (recorded in state.confirms / state.prompts,

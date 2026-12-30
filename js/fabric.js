@@ -14,6 +14,8 @@ let _fabInvView='vendor';     // 'vendor' | 'fabric' — By Vendor is default
 let _fabInvCollapsed=new Set(); // vendor names currently collapsed
 let _fabInListPage=0;          // current page in Fabric In arrivals list (0-indexed)
 let _fabBusy=false;           // re-entrancy guard: blocks double-submit/dupes
+let _fabInAttempts={};         // submitFabricIn: what the entry on screen is (ssAttempt), until it is saved
+let _fabInPlanned={};          // attempt -> the fabric code (lot) that entry was given, so a retry reuses it
 
 // Animated busy overlay shown during any time-taking fabric write. The full-
 // screen overlay also blocks clicks, so a second tap can't fire the same save
@@ -786,11 +788,29 @@ window.submitFabricIn=async function(){
     // Checked FIRST: a list that cannot be trusted refuses before any lot or
     // number is touched.
     const floor=await _fabInFloorNow();
-    let lot=await _allocFabLot(baseCode);                // atomic + unique
-    let fabCode=`${baseCode}-${lot}`;
-    // Defensive: guarantee the code is unused even against loaded data.
-    let guard=0;
-    while(allFabricIn.some(f=>f.fabCode===fabCode)&&guard++<5){lot=await _allocFabLot(baseCode);fabCode=`${baseCode}-${lot}`;}
+    // The same entry pressed again (a lost answer, a slow save, a second press) is the SAME receipt: it keeps the lot it was given, so
+    // its roll codes are the same. If that receipt is already on file nothing is added again; if it is not, the inventory's own
+    // "this roll code is already used" check still refuses a second copy. A changed entry is a new receipt.
+    const intent={supplier,date,fabType,gsm,color,notes,rows};
+    const attempt=ssAttempt(_fabInAttempts,intent);
+    let fabCode=_fabInPlanned[attempt];
+    if(fabCode){
+      const hit=await getDocs(query(collection(db,'fabricin'),where('fabCode','==',fabCode)));
+      if(hit.docs.length){
+        const rec=hit.docs[0].data();
+        if(!allFabricIn.some(f=>f.id===rec.id))allFabricIn.unshift(rec);
+        delete _fabInPlanned[attempt];ssAttemptDone(_fabInAttempts,intent);
+        showToast(`${fabCode} was already saved ✓ Nothing was added again.`);
+        window.switchFabTab('fabricin');return;
+      }
+    }else{
+      let lot=await _allocFabLot(baseCode);              // atomic + unique
+      fabCode=`${baseCode}-${lot}`;
+      // Defensive: guarantee the code is unused even against loaded data.
+      let guard=0;
+      while(allFabricIn.some(f=>f.fabCode===fabCode)&&guard++<5){lot=await _allocFabLot(baseCode);fabCode=`${baseCode}-${lot}`;}
+      _fabInPlanned[attempt]=fabCode;
+    }
     const rolls=rows.map((r,i)=>{
       const rollCode=`${fabCode}-R${String(i+1).padStart(2,'0')}`;
       return{rollCode,rollNumber:rollCode,weight:r.weight,gsm:r.gsm,unit,qcPassed:r.qcPassed,qcBy:r.qcPassed?session.name:'',qcAt:r.qcPassed?Date.now():null};
@@ -809,6 +829,7 @@ window.submitFabricIn=async function(){
     const done=await _fabInvUpsert({fabType,gsm,color,unit,addRolls:rolls.map(r=>({rollCode:r.rollCode,weight:r.weight,gsm:r.gsm,unit:r.unit})),sourceCol:'fabricin',note:`Receipt from ${supplier}`,mintDoc:{field:'fabricin',collection:'fabricin',floor,idFor:_fabInIdFor,build:buildReceipt}});
     const payload=done.minted.record,fabId=done.minted.id;
     allFabricIn.unshift(payload);
+    delete _fabInPlanned[attempt];ssAttemptDone(_fabInAttempts,intent);
     await logActivity('Fabric In',`${fabId} (${fabCode}) — ${supplier} · ${fabType} ${gsm}gsm · ${color} · ${rolls.length} rolls · ${totalWeight} ${unit}`);
     showToast(`${fabCode} saved ✓ · added to inventory`);
     window.switchFabTab('fabricin');
@@ -2764,10 +2785,11 @@ window.fabIssueUseFull=function(code){
 //   {po, articleName, articleCode, dest, date, groups:[{key,stock,rolls,weight,..}], primary (groups[0].stock),
 //    rollCodes, fabUnit, fabQty, partialUse, partialRolls, fabrics, ribStock, ribCodes, ribData, sizeBreakdown,
 //    cutQty, totalBundles, avgConsumption, consumptionUnit, cutMaster,
-//    txReads, txWrites}   // optional passthrough to _fabInvUpsert: extra LIVE reads / writes in the same commit
+//    txReads, txWrites,   // optional passthrough to _fabInvUpsert: extra LIVE reads / writes in the same commit
+//    mintCount}           // optional: gate pass numbers to take (default 1); txWrites then writes the documents of mint.more itself
 // Returns {gpId, payload, article}. Errors propagate unchanged (the engine's fabric/rolls-unavailable etc.).
 async function fabIssueCommit(input){
-  const{po,articleName,articleCode,dest,date,groups,primary,rollCodes,fabUnit,fabQty,partialUse,partialRolls,fabrics,ribStock,ribCodes,ribData,sizeBreakdown,cutQty,totalBundles,avgConsumption,consumptionUnit,cutMaster,txReads,txWrites,requireReservedFor}=input;
+  const{po,articleName,articleCode,dest,date,groups,primary,rollCodes,fabUnit,fabQty,partialUse,partialRolls,fabrics,ribStock,ribCodes,ribData,sizeBreakdown,cutQty,totalBundles,avgConsumption,consumptionUnit,cutMaster,txReads,txWrites,requireReservedFor,mintCount}=input;
   const article=fabrics.length>1?fabrics.map(f=>`${f.fabType} ${f.gsm||0}gsm ${f.color}`).join(' + '):`${primary.fabType} ${primary.gsm||0}gsm ${primary.color}`;
   // The gate pass IS the fabric-issue registry record. Top-level fabric* keep
   // the PRIMARY (first) fabric for back-compat; fabricQty/fabricUsed are the
@@ -2797,7 +2819,7 @@ async function fabIssueCommit(input){
   // used to come from getNextId('gatepasses') first, which burned a number on
   // every refused issue.
   const floor=await _gpFloorNow();
-  const done=await _fabInvUpsert({...mainBucket,moreBuckets,sourceCol:'gatepasses',mintDoc:{field:'gatepasses',collection:'gatepasses',floor,idFor:_gpIdFor,build:buildPass},txReads,txWrites});
+  const done=await _fabInvUpsert({...mainBucket,moreBuckets,sourceCol:'gatepasses',mintDoc:{field:'gatepasses',collection:'gatepasses',floor,count:mintCount,idFor:_gpIdFor,build:buildPass},txReads,txWrites});
   const gpId=done.minted.id,payload=done.minted.record;
   return{gpId,payload,article};
 }
@@ -2860,11 +2882,13 @@ window.submitFabricIssue=async function(){
     // which PO, which fabric, which article and the planned cut per size. It
     // does nothing for a PO with no embellishment, and a failure here must
     // never undo an issue that already landed. See js/embellishments.js.
+    let embFail='';
     if(typeof embOnFabricIssued==='function'){
       const _poDoc=(typeof allPOs!=='undefined'&&allPOs||[]).find(p=>p.id===po);
-      if(_poDoc)await embOnFabricIssued(_poDoc,payload).catch(e=>console.warn('embOnFabricIssued failed:',e));
+      const _emb=_poDoc?await embOnFabricIssued(_poDoc,payload).catch(e=>({ok:false,error:String(e&&e.message||e)})):null;
+      if(_emb&&_emb.ok===false)embFail=' · '+_emb.error;
     }
-    showToast(`${gpId} issued ✓ · ${rollCodes.length} rolls${ribCodes.length?` + ${ribCodes.length} rib`:''}`);
+    showToast(`${gpId} issued ✓ · ${rollCodes.length} rolls${ribCodes.length?` + ${ribCodes.length} rib`:''}${embFail}`,!!embFail);
     _fabIssueRolls=[];_fabIssueKey=null;_fabIssueSizes=[{size:'',bundles:''}];_fabRibRolls=[];_fabRibKey=null;
     _fabBusyEnd();   // drop the overlay before the (slower) refresh so the UI never stays blocked
     if(typeof loadData==='function')await loadData();

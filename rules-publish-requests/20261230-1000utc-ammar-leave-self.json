@@ -1,0 +1,19 @@
+{
+ "mode": "publish",
+ "who": "Ammar's Claude",
+ "what_changed": "Workers can send their own leave request, pending only; HR decides as before",
+ "session": "ammar",
+ "expires_at": "2026-12-31T10:00:00Z",
+ "patch": {
+  "edits": [
+   {
+    "old_text": "allow create: if isHrmExcuser() && hleaveCreateOk(rqd());",
+    "new_text": "allow create: if (isHrmExcuser() && hleaveCreateOk(rqd())) || hleaveSelfOk(rqd());\nfunction hleaveSelfOk(d) {\nreturn !isQa() && hleaveCreateOk(d) && d.onBehalf == false && d.type != 'unpaid'\n&& phBy(d.employeeUsername) && empIsMine(get(dp('employees', d.employeeId)).data);\n}",
+    "label": "worker sends own leave request - pending only"
+   }
+  ],
+  "transform": [
+   "shortnames"
+  ]
+ }
+}

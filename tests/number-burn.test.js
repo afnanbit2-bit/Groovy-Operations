@@ -122,7 +122,7 @@ const snap=a=>J(a.fs.dump());
 /* ═══ the four flows, each set up and driven the way a person does ═══════ */
 
 // ── Fabric In ───────────────────────────────────────────────────────────
-const FAB_FILES=['js/gatepass.js','js/fabric.js'];
+const FAB_FILES=['js/store-stock-core.js','js/gatepass.js','js/fabric.js'];
 function fabApp(opts){
   const a=boot(FAB_FILES,opts);
   a.el('fab-supplier').value='Gul Enterprises';a.el('fab-date').value='2026-10-11';a.el('fab-type').value='Jersey Heavy';
@@ -496,6 +496,41 @@ module.exports=async function(){
     const made=await a.run('createWithNextId({field:"returns",collection:"returns",idFor:n=>"RET-"+n,build:(n,id)=>({id,n})})');
     s.eq('id, number and record',J(made),J({n:12,id:'RET-12',record:{id:'RET-12',n:12}}));
     s.eq('counter moved',counterOf(a).returns,12);
+  }
+  /* ═══ 7 — Fabric In: the same entry pressed again lands ONCE (S1, Dec 2026) ═══ */
+  s.section('7 — Fabric In: a lost answer, a second press, then a retry never count the fabric twice');
+  {
+    const rollsOf=a=>a.fs.keys('fabric_inventory/').reduce((n,k)=>n+(a.fs.store.get(k).rolls||[]).length,0);
+    const wtOf=a=>a.fs.keys('fabric_inventory/').reduce((n,k)=>n+(a.fs.store.get(k).rolls||[]).reduce((m,r)=>m+r.weight,0),0);
+    // the receipt committed, the answer never came back (the stand-in applies the transaction, then throws)
+    const lostAnswer=a=>{const real=a.ctx.runTransaction;let armed=true;a.ctx.runTransaction=async(d,fn)=>{await real(d,fn);if(armed&&a.fs.keys('fabricin/').length){armed=false;throw new Error('Failed to get document because the client is offline.');}};};
+    {
+      const a=fabApp();lostAnswer(a);
+      await fabGo(a);
+      s.ok('first press: lands but the answer is lost, so it says Error',/^Error/.test(lastToast(a)),lastToast(a));
+      s.eq('first press: the receipt is on file once',a.fs.keys('fabricin/').length,1);
+      const lot=counterOf(a);
+      await fabGo(a);
+      s.eq('retry: still ONE receipt',a.fs.keys('fabricin/').length,1);
+      s.eq('retry: still 2 rolls and 30.5 kg in inventory',J([rollsOf(a),wtOf(a)]),J([2,30.5]));
+      s.ok('retry: told it was already saved',/already saved/.test(lastToast(a)),lastToast(a));
+      s.eq('retry: no new lot spent',counterOf(a).fablot_blkjer220,lot.fablot_blkjer220);
+    }
+    {
+      // a retry after an answer that never came AND the receipt did not land: it saves, with the SAME lot
+      const a=fabApp();a.fs.st.failCommit='Failed to get document because the client is offline.';
+      await fabGo(a);
+      s.ok('refused first: nothing on file',/^Error/.test(lastToast(a))&&a.fs.keys('fabricin/').length===0,lastToast(a));
+      const burnt=counterOf(a).fablot_blkjer220;
+      await fabGo(a);
+      s.eq('retry saves one receipt',J([a.fs.keys('fabricin/').length,rollsOf(a)]),J([1,2]));
+      s.eq('retry reused the lot of the first press (no second lot spent)',counterOf(a).fablot_blkjer220,burnt);
+    }
+    {
+      // a CHANGED entry is a new receipt (the person meant something else)
+      const a=fabApp();await fabGo(a);a.el('fab-notes').value='second lot';await fabGo(a);
+      s.eq('a changed entry is a second receipt',J([a.fs.keys('fabricin/').length,rollsOf(a)]),J([2,4]));
+    }
   }
   return s;
 };

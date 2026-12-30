@@ -92,7 +92,7 @@ module.exports = async function () {
   s.section('5 flags');
   const km = require(path.join(ROOT, 'js/kit-mount.js'));
   s.eq('KIT_PILOT_USERS is empty', JSON.stringify(km.KIT_PILOT_USERS), '[]');
-  s.eq('KIT_PILOT_SCREENS is empty', JSON.stringify(km.KIT_PILOT_SCREENS), '{}');
+  s.eq('KIT_PILOT_SCREENS is only Courier Analytics, for four named logins', JSON.stringify(km.KIT_PILOT_SCREENS), JSON.stringify({'Courier:analytics': ['afnan', 'ammar', 'mustafa']}));
   s.ok('no group file touches the flags', G.every(g => !/KIT_PILOT|kitEnabled/.test(g.src)));
   return s;
 };

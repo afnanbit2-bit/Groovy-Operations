@@ -545,7 +545,7 @@ module.exports=async function(){
 
   // ── cancelled POs must not look active anywhere else ──────────────────
   const wide=(session)=>{
-    const a=loadApp({files:['js/shared.js','js/auth.js','js/pos.js','js/fabric.js','js/embellishments.js','js/activity.js'],currentPage:'dashboard',
+    const a=loadApp({files:['js/shared.js','js/auth.js','js/pos.js','js/por-core.js','js/fabric.js','js/embellishments.js','js/activity.js'],currentPage:'dashboard',
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     a.run('session='+J(session||{uid:'u1',u:'afnan',name:'Afnan',role:'owner',stages:[]}));
     a.run(ESC_SRC);

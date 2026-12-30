@@ -4,7 +4,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import Dialog from './Dialog.vue'
 import { checkUsername } from '@/logic/username'
-import { SIGNUP_ROLES, type SignupRole } from '@/api/signup'
+import { SIGNUP_ROLES, SIGNUP_ROLE_LABELS, type SignupRole } from '@/api/signup'
 
 const props = defineProps<{ name: string; requestId: string; suggested: SignupRole; availability: (u: string, id: string) => Promise<boolean>; busy?: boolean; error?: string }>()
 const emit = defineEmits<{ (e: 'close'): void; (e: 'approve', v: { role: SignupRole; username: string }): void }>()
@@ -47,8 +47,8 @@ function go() {
     <div class="kform" style="grid-template-columns: 1fr">
       <div class="kf">
         <label for="se-arole">Role</label>
-        <select id="se-arole" v-model="role" class="inp kin"><option v-for="r in SIGNUP_ROLES" :key="r" :value="r">{{ r }}</option></select>
-        <span class="hnt">Suggested from department and grade: {{ suggested }}.</span>
+        <select id="se-arole" v-model="role" class="inp kin"><option v-for="r in SIGNUP_ROLES" :key="r" :value="r">{{ SIGNUP_ROLE_LABELS[r] }}</option></select>
+        <span class="hnt">Default: {{ SIGNUP_ROLE_LABELS[suggested] }}. An owner raises access separately.</span>
       </div>
       <div class="kf">
         <label for="se-un">Username</label>

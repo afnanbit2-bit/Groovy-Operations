@@ -5,7 +5,7 @@
 //    (not written yet, rules not published, unreadable) = the state is `unknown` and the worker is told to ask. The portal never guesses it is on.
 //  - leave rules v2: what an absence with no request comes off (Annual, then Casual) is DERIVED here from the person's absences (the attendance feed), their requests and the reversals
 //    (leave_adjustments) by logic/leave.ts allocate: the same function payroll uses. Nothing about it is stored except a reversal.
-//  - worker write: buildSelf -> createDoc, only when the `selfService` flag is on (today's rules refuse it).
+//  - worker write: buildSelf -> createDoc, only when the `selfService` flag is on (rules: hleaveSelfOk, own record, pending only; no edit or withdraw).
 //  - approver write: hleaveDecide's checks in the same order, then ONE whole-document write the rules judge (rev + 1, history appended).
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
@@ -78,7 +78,7 @@ export const useLeaveStore = defineStore('leave', () => {
     // 1. the switch
     try {
       if (!isStaff.value) {
-        // a worker: the copy only (never hrm_policies, which the rules refuse). The holiday list is not in it, so rawPolicy stays empty (a worker's own request would not skip a public holiday: flagged in the PR, selfService is off today).
+        // a worker: the copy only (never hrm_policies, which the rules refuse). The public holidays come from the copy too (copyHolidays), so rawPolicy stays empty.
         const copy = leaveMirrorRead(await s.get<Record<string, unknown>>('Policy Public', LEAVE_MIRROR_DOC))
         rawPolicy.value = {}
         policy.value = L.leavePolicy(copy || {})
@@ -254,7 +254,7 @@ export const useLeaveStore = defineStore('leave', () => {
     try {
       const newId = await store.value.createDoc('Leave Application', b.data as unknown as Record<string, unknown>)
       rows.value = [{ ...b.data, _id: newId } as L.LeaveRow, ...rows.value]
-      return { ok: true, message: 'Request sent. It now waits for approval.' }
+      return { ok: true, message: 'Sent to HR. It is pending until HR decides.' }
     } catch (e) {
       return fail(isDenied(e) ? 'Could not save. You do not have permission for this change. Tell HR.' : 'Not saved: ' + ((e as Error).message || 'try again'))
     }

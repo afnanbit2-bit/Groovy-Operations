@@ -1,13 +1,11 @@
 /* ─────────────────────────────────────────────────────────────────────────
    js/ph-data.js — Production Ops (`ph`), the DATA LAYER, reads (12 Oct 2026)
 
-   NO UI. Nothing in the app calls anything here yet; it is the audience, the
-   collection list and the loaders the screens will use. It reads only the
+   NO UI. It is the audience, the collection list and the loaders the screens use. It reads only the
    NEW collections below and never writes (js/ph-write.js writes).
 
    The new collections (all need the firestore.rules block added with this
    change; until it is republished every read here is DENIED and says so):
-     po_drafts        PC-entry drafts of a PO, before a PO number exists
      po_cut_jobs      the planned cut job of one PO (id = the PO id)
      cutting_masters  the registry of cutting masters
      ph_standards     the gross standard of one article (id = article code)
@@ -18,7 +16,7 @@
    Rules every loader here keeps (CLAUDE.md "Loading must never hang"):
      - NEVER REJECTS. A failed read is recorded by collection name; it is never
        an empty list. A stage that failed (or was never read) reports
-       `rows:null`, so "0 drafts" can only mean the collection was read and is
+       `rows:null`, so "0 masters" can only mean the collection was read and is
        empty. phGet(stage) is the honest accessor; _phData[stage] is raw.
      - Bounded: every list is read with limit(); a list that hit its limit says
        `truncated` rather than pretending to be the whole collection. The pos
@@ -52,8 +50,10 @@ const _PH_FLOOR_USERS=Object.freeze(['uzaib']);
 const _PH_USERS=Object.freeze(_PH_MANAGE_USERS.concat(_PH_FLOOR_USERS));
 function _phSessionU(){return(typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'';}
 function _phWho(u){return u===undefined?_phSessionU():(typeof u==='string'?u:'');}
-function phCanSee(u){return _PH_USERS.indexOf(_phWho(u))>-1;}
-function phCanManage(u){return _PH_MANAGE_USERS.indexOf(_phWho(u))>-1;}
+// QA (qaCanLook, js/shared.js) is on the audience for ITSELF only (u omitted, or its own username): it LOOKS at every tab; ph-write.js and the rules refuse its saves.
+function _phQaSelf(u){return typeof qaCanLook==='function'&&qaCanLook()===true&&(u===undefined||u===_phSessionU());}
+function phCanSee(u){return _PH_USERS.indexOf(_phWho(u))>-1||_phQaSelf(u);}
+function phCanManage(u){return _PH_MANAGE_USERS.indexOf(_phWho(u))>-1||_phQaSelf(u);}
 // May record a cutting-floor action: the whole audience (managers included).
 function phCanRecordFloor(u){return phCanSee(u);}
 // The two owners (rules: isOwner()). Only an owner flips the hard PC-only switch or marks a
@@ -61,34 +61,33 @@ function phCanRecordFloor(u){return phCanSee(u);}
 function phIsOwner(u){const w=_phWho(u);return w==='afnan'||w==='ammar';}
 function phCanSetPcOnly(u){return phIsOwner(u);}
 
-/* QC reconciliation (QC2, 15 Oct 2026). Faizan (login faizan) and, since M2, Haris are QC Ops: he keeps his `packing` ROLE and is granted this BY
+/* QC reconciliation (QC2, 15 Oct 2026). Faizan (login faizan) and, since M2, Haris and Shahmeer are QC Ops: he keeps his `packing` ROLE and is granted this BY
    USERNAME (the Sept 2026 grants shape), mirrored by firestore.rules isQcFloor() by email; tests/ph-data.test.js holds them equal.
      QC FLOOR  faizan   receives finished units at QC (lots), locks the cut, closes a PO that matches its cut within tolerance,
                         voids his OWN lot within 24 h. He is NOT in _PH_USERS: phCanSee is unchanged (Kashif and the managers),
                         so nothing here opens a Production Ops tab to him (the tab is a later work package).
      QC OPS    = QC FLOOR + the managers (rules isQcOps()): who may receive. Only a manager closes a PO OUTSIDE tolerance, and
                         only an owner replaces a cut snapshot or reopens a closed reconciliation (js/ph-qc-write.js). */
-const _PH_QC_USERS=Object.freeze(['faizan','haris']);   // M2: Haris and Faizan have equal QC rights (mirror: rules isQcFloor())
+const _PH_QC_USERS=Object.freeze(['faizan','haris','shahmeer']);   // M2: Haris and Faizan have equal QC rights (mirror: rules isQcFloor())
 function phCanQc(u){return _PH_QC_USERS.indexOf(_phWho(u))>-1;}
 function phCanQcOps(u){return phCanQc(u)||phCanManage(u);}
 
 /* ── The collections and their bounds ─────────────────────────────────── */
 const PH_COLLECTIONS=Object.freeze({
-  drafts:   Object.freeze({col:'po_drafts',      label:'PO drafts',              order:'updatedAt',limit:300}),
   jobs:     Object.freeze({col:'po_cut_jobs',    label:'Cutting jobs',           order:'createdAt',limit:500}),
   masters:  Object.freeze({col:'cutting_masters',label:'Cutting masters',        order:null,       limit:500}),
   standards:Object.freeze({col:'ph_standards',   label:'Consumption standards',  order:null,       limit:1500}),
   settings: Object.freeze({col:'ph_settings',    label:'Production Ops settings',doc:'main'}),
   instructions:Object.freeze({col:'ph_article_instructions',label:'Product instructions',order:null,limit:1500}),
   marks:    Object.freeze({col:'po_marks',     label:'PO marks',               order:'updatedAt',limit:1500}),
-  // QC reconciliation (QC2). LAZY: not in PH_STAGE_IDS, so the shell's phLoadAll() reads none of them (Kashif pays nothing);
+  // QC reconciliation (QC2). LAZY: not in PH_STAGE_IDS, so a bare phLoadAll() reads none of them;
   // a QC screen asks phLoadAll({only:PH_QC_STAGE_IDS}) or phLoadStage('recon') itself.
   recon:    Object.freeze({col:'po_qc_recon',  label:'QC reconciliations',     order:'updatedAt',limit:1500}),
   lots:     Object.freeze({col:'po_qc_lots',   label:'QC lots received',       order:'at',       limit:3000}),
   shopimg:  Object.freeze({col:'shopify_articles',label:'Product pictures (Shopify)',order:null,  limit:1500})
 });
-// The stages phLoadAll() reads by default (the shell's first load). Unchanged by QC2.
-const PH_STAGE_IDS=Object.freeze(['drafts','jobs','masters','standards','settings','instructions','marks']);
+// The stages phLoadAll() reads when it is not told which (each tab of js/ph-ui.js names its own).
+const PH_STAGE_IDS=Object.freeze(['jobs','masters','standards','settings','instructions','marks']);
 // The QC stages, loaded only when asked (phLoadStage / phLoadAll({only:...})).
 const PH_QC_STAGE_IDS=Object.freeze(['recon','lots','shopimg']);
 const PH_ALL_STAGE_IDS=Object.freeze(PH_STAGE_IDS.concat(PH_QC_STAGE_IDS));
@@ -100,7 +99,7 @@ const PH_HISTORY_LIMIT=50;
 const PH_HISTORY_MAX=200;
 
 /* ── State ─────────────────────────────────────────────────────────────── */
-let _phData={drafts:null,jobs:null,masters:null,standards:null,settings:null,instructions:null,marks:null,recon:null,lots:null,shopimg:null};
+let _phData={jobs:null,masters:null,standards:null,settings:null,instructions:null,marks:null,recon:null,lots:null,shopimg:null};
 let _phLoad={};                 // stage -> {state:'idle'|'ok'|'error',at,n,truncated,err}
 let _phInflight={};             // stage -> Promise (concurrent calls coalesce)
 let _phHistCache={};            // poId -> {at,rows,truncated}
@@ -234,7 +233,7 @@ function phGet(stageId){
   return{ok:false,state:s.state,rows:null,err:s.err,text:s.err?phErrText(stageId,s.err):null};
 }
 function phResetData(){
-  _phData={drafts:null,jobs:null,masters:null,standards:null,settings:null,instructions:null,marks:null,recon:null,lots:null,shopimg:null};
+  _phData={jobs:null,masters:null,standards:null,settings:null,instructions:null,marks:null,recon:null,lots:null,shopimg:null};
   _phLoad={};PH_ALL_STAGE_IDS.forEach(function(s){_phLoad[s]=_phStageFresh();});
   _phInflight={};_phHistCache={};
 }
@@ -263,24 +262,11 @@ function phMasterList(){
   const g=phGet('masters');
   return g.ok?g.rows.slice().sort(function(a,b){return a.fbKey<b.fbKey?-1:a.fbKey>b.fbKey?1:0;}):null;
 }
-function phStandardFor(code){
-  const g=phGet('standards');
-  if(!g.ok)return null;
-  const k=String(code==null?'':code).trim().toUpperCase();
-  for(let i=0;i<g.rows.length;i++)if(g.rows[i].fbKey===k)return g.rows[i];
-  return null;
-}
 function phInstructionsFor(code){
   const g=phGet('instructions');
   if(!g.ok)return null;
   const k=String(code==null?'':code).trim().toUpperCase();
   for(let i=0;i<g.rows.length;i++)if(g.rows[i].fbKey===k)return g.rows[i];
-  return null;
-}
-function phJobFor(poId){
-  const g=phGet('jobs');
-  if(!g.ok)return null;
-  for(let i=0;i<g.rows.length;i++)if(g.rows[i].fbKey===poId)return g.rows[i];
   return null;
 }
 

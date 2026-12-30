@@ -68,6 +68,7 @@ function gpeFacts(p) {
 const GPE_WHY_ISSUE = 'This is a fabric issue to a PO. Its article, date, cutting master, fabric and rolls are changed on the Fabric page (Edit there), not here.';
 const GPE_WHY_FABRIC = 'Fabric weight, length and rolls cannot be changed here: the stock was already taken for these rolls. To change them, remove this pass and issue a new one.';
 const GPE_WHY_SALE = 'This is a sale already posted to Store Accounts, so its quantity, customer and date are fixed. Void the Store Accounts entry and remove this pass to start again.';
+const GPE_WHY_JOB = 'This is the job of the PO, and the next vendor depends on it. If the job is wrong, remove this pass and make it again. The vendor (Destination) can be changed.';
 function gpeEditSpec(p) {
   const f = gpeFacts(p);
   let fields = ['article', 'spec', 'dest', 'date', 'time', 'name', 'purpose', 'notes'];
@@ -78,6 +79,10 @@ function gpeEditSpec(p) {
     fields = ['purpose', 'notes'];
     qty = { ok: false, why: GPE_WHY_ISSUE };
   } else {
+    if (f.kind === 'garments' && p.gpReason === 'process' && p.poId) {   // the job of a PO pass (js/vendor-pass.js finds it by its purpose)
+      locked.push({ f: 'purpose', why: GPE_WHY_JOB });
+      fields = fields.filter(k => k !== 'purpose');
+    }
     if (f.kind === 'fabric') qty = { ok: false, why: GPE_WHY_FABRIC };
     if (f.sale) {
       ['dest', 'date'].forEach(k => locked.push({ f: k, why: GPE_WHY_SALE }));
@@ -187,6 +192,8 @@ function gpePlanEdit(live, input, ctx) {
     const before = Array.isArray(live.items) ? live.items : [];
     if (JSON.stringify(rows) !== JSON.stringify(before.map(x => { const n = gpeNormGarmRow(x); return n.row || x; }))) {
       qtyBlocked();
+      const tooMany = ctx.chain && typeof vgpEditBlock === 'function' ? vgpEditBlock(live, rows, ctx.chain.po, ctx.chain.passes) : '';
+      if (tooMany) throw E('too-many', tooMany + ' Nothing was saved.');
       patch.items = rows;
       patch.totalUnits = _gpeR2(rows.reduce((s, r) => s + (r.units || 0), 0));
       if (rows.every(r => Array.isArray(r.bundles))) patch.totalBundles = rows.reduce((s, r) => s + (r.bundleCount || 0), 0);
@@ -214,7 +221,8 @@ function gpePlanEdit(live, input, ctx) {
   const entry = { at: now, by: who.u, byName: who.name, action: 'edit', reason, changes: changes.map(c => ({ f: c.f, from: logText(c.from), to: logText(c.to) })) };
   if (ctx.viaRequest) entry.viaRequest = ctx.viaRequest;
   const log = (Array.isArray(live.log) ? live.log : []).concat([entry]).slice(-GPE_LOG_MAX);
-  const full = Object.assign({}, patch, { updatedAt: now, updatedBy: who.name, rev: (parseInt(live.rev, 10) || 0) + 1, log });
+  const party = patch.dest !== undefined && live.partyId && typeof gpnPartyIdFor === 'function' ? { partyId: gpnPartyIdFor(patch.dest) } : {};   // the party page goes by this key, so it follows the name
+  const full = Object.assign({}, patch, party, { updatedAt: now, updatedBy: who.name, rev: (parseInt(live.rev, 10) || 0) + 1, log });
   return { patch: full, fieldsPatch: patch, changes, entry };
 }
 
@@ -277,7 +285,7 @@ function _gpeFail(e, fallback) {
   // a message that already says what did or did not happen (a multi-lot restock that got part way) is kept as it is
   return { ok: false, code: 'failed', error: /Nothing was saved|retrying is safe/.test(m) ? m : (fallback || 'Not saved') + ': ' + m + '. Nothing was saved.' };
 }
-async function _gpeReadFresh(gpId) { return _gpReadLiveReturns(gpId); }   // server read of the pass and its returns (throws coded errors)
+async function _gpeReadFresh(gpId, chain) { return _gpReadLiveReturns(gpId, chain); }   // server read of the pass and its returns (throws coded errors)
 function _gpeLiveReturnCount(returns) { return (returns || []).filter(r => r && !(typeof _gpRetIsVoid === 'function' ? _gpRetIsVoid(r) : r.voided)).length; }
 
 // The Store Accounts entry of a sale: {state:'none'|'live'|'void'|'unread', id}. Read from the SERVER.
@@ -308,6 +316,7 @@ async function _gpeCommitPass(gpId, patch, fresh, extra) {
       const rd = (rs && typeof rs.exists === 'function' && rs.exists()) ? rs.data() : null;
       if (!rd || rd.status !== 'pending') throw _gpeErr('request-gone', 'This request is no longer pending. Nothing was saved.');
     }
+    if (patch.items && fresh.chain && !await vgpChainSame(tx, fresh.chain)) throw _gpeErr('moved', 'Another gate pass of this PO was made or changed while this was being saved.');
     tx.update(ref, patch);
     if (extra && extra.reqRef) tx.update(extra.reqRef, extra.reqPatch);
   });
@@ -324,13 +333,13 @@ async function gpeEdit(gpId, input, opt) {
   const who = _gpeWho();
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const fresh = await _gpeReadFresh(gpId);
+      const fresh = await _gpeReadFresh(gpId, !!(input && input.items));
       if (!fresh.pass) throw _gpeErr('missing', gpId + ' is no longer on file. Nothing was saved. Reload the page.');
       const base = (input && input.baseRev != null) ? (parseInt(input.baseRev, 10) || 0) : null;
       if (base != null && (parseInt(fresh.pass.rev, 10) || 0) !== base)
         throw _gpeErr('stale', gpId + ' was changed by someone else since you opened it. Close this and open it again. Nothing was saved.');
       const hasReturns = _gpeLiveReturnCount(fresh.returns) > 0;
-      const plan = gpePlanEdit(Object.assign({ id: gpId }, fresh.pass), input, { now: Date.now(), who, hasReturns, viaRequest: opt.viaRequest ? opt.viaRequest.id : null });
+      const plan = gpePlanEdit(Object.assign({ id: gpId }, fresh.pass), input, { now: Date.now(), who, hasReturns, chain: fresh.chain, viaRequest: opt.viaRequest ? opt.viaRequest.id : null });
       try {
         await _gpeCommitPass(gpId, plan.patch, fresh, opt.viaRequest ? { reqRef: doc(db, 'gatepass_edit_requests', opt.viaRequest.id), reqPatch: opt.reqPatch } : null);
         _gpeApplyPatch(gpId, plan.patch);
@@ -501,7 +510,7 @@ async function gpeRequest(kind, gpId, input) {
     if (reason.length < GPE_REASON_MIN) throw _gpeErr('reason', 'Write the reason (at least ' + GPE_REASON_MIN + ' characters).');
     const pend = await _gpePendingServer(gpId);
     if (pend) throw _gpeErr('pending', 'A request is already waiting for ' + gpId + ' (' + (pend.requestedByName || pend.requestedBy || 'someone') + '). Wait for the decision.');
-    const fresh = await _gpeReadFresh(gpId);
+    const fresh = await _gpeReadFresh(gpId, kind === 'edit' && !!input.items);
     if (!fresh.pass) throw _gpeErr('missing', gpId + ' is no longer on file. Nothing was sent.');
     if (fresh.pass.voided) throw _gpeErr('void', gpId + ' was already removed. Nothing was sent.');
     const live = Object.assign({ id: gpId }, fresh.pass);
@@ -510,7 +519,7 @@ async function gpeRequest(kind, gpId, input) {
     if (kind === 'edit') {
       const base = input.baseRev != null ? (parseInt(input.baseRev, 10) || 0) : null;
       if (base != null && (parseInt(live.rev, 10) || 0) !== base) throw _gpeErr('stale', gpId + ' was changed since you opened it. Open it again. Nothing was sent.');
-      const plan = gpePlanEdit(live, input, { now: Date.now(), who, hasReturns: _gpeLiveReturnCount(fresh.returns) > 0 });
+      const plan = gpePlanEdit(live, input, { now: Date.now(), who, hasReturns: _gpeLiveReturnCount(fresh.returns) > 0, chain: fresh.chain });
       const proposed = {}, current = {};
       Object.keys(plan.fieldsPatch).forEach(k => { proposed[k] = plan.fieldsPatch[k]; current[k] = live[k] == null ? '' : live[k]; });
       payload = { id: ref.id, v: 3, ts: Date.now(), type: 'gp', action: 'edit', kind: 'edit', targetId: gpId, targetRev: parseInt(live.rev, 10) || 0, proposedData: proposed, currentData: current, summary: plan.changes.map(c => (GPE_FIELD_LABEL[c.f] || c.f)).join(', ') };
@@ -695,7 +704,8 @@ function gpeEditHtml(p, mode) {
     else if (!spec.issue) { const lk = spec.locked.find(x => x.f === k); if (lk) h += '<div class="gpe-wide">' + _gpeLockedRow(labelOf(k), val(k), lk.why) + '</div>'; }
   });
   if (spec.expectedBack) h += _gpeField('gpe-f-expectedBack', 'Expected back', val('expectedBack'), { type: 'date' });
-  h += _gpeField('gpe-f-purpose', 'Purpose', val('purpose'), { max: GPE_LIMITS.purpose, wide: true });
+  const pl = spec.locked.find(x => x.f === 'purpose');
+  h += pl ? '<div class="gpe-wide">' + _gpeLockedRow('Purpose', val('purpose'), pl.why) + '</div>' : _gpeField('gpe-f-purpose', 'Purpose', val('purpose'), { max: GPE_LIMITS.purpose, wide: true });
   h += _gpeField('gpe-f-notes', 'Notes (printed as Remarks)', val('notes'), { max: GPE_LIMITS.notes, wide: true });
   h += '</div>';
   h += gpeQtyHtml(p, spec);
