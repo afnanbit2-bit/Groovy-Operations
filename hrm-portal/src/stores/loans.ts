@@ -30,7 +30,7 @@ export interface LoanRow { _id: string; employeeId: string; employeeName?: strin
   gradeAtApproval?: string; monthlyDeduction?: number; totalMonths?: number; startMonth?: string; endMonth?: string; approvedAt?: number | null; requestedBy?: string; requestedByName?: string; requestedAt?: number; requestNote?: string
   paymentHistory?: Array<{ month?: string; amount?: number; deducted?: number; remaining?: number; remainingBalance?: number; date?: string }>; eligibility?: { ok: boolean; reasons: Array<{ code: string; text: string }> }; override?: { reason: string; byName: string } | null
   rejectReason?: string; removeReason?: string; notes?: string; editedByName?: string; removedFromStatus?: string; createdVia?: string; completedAt?: number }
-type ApproveInput = { loanId?: string; employeeId?: string; amount?: unknown; months?: unknown; reason?: string; expect?: Record<string, unknown> | null; override?: string }
+type ApproveInput = { loanId?: string; employeeId?: string; amount?: unknown; months?: unknown; reason?: string; expect?: Record<string, unknown> | null; override?: string; fromRequestId?: string }
 /** The loan's total months as shown everywhere: the calculated months (an owner's terms edit changes these), else the old totalMonths. */
 export const loanMonths = (l: { calcMonths?: unknown; totalMonths?: unknown }) => Number(l.calcMonths) || Number(l.totalMonths) || 0
 export const isCalculated = (l: LoanRow) => !L.ppolIsLegacy(l)
@@ -165,8 +165,26 @@ export const useLoansStore = defineStore('loans', () => {
     const months = Number(input.months)
     const d = loanDecisionPatch({ approve: true, amount, months, note: input.note }, who.u.value, Date.now())
     if ('error' in d) return fail(d.error)
-    const base = { employeeId: w.employeeId, amount, months, reason: w.reason }
+    const base = { employeeId: w.employeeId, amount, months, reason: w.reason, fromRequestId: id }
     let made: Done
+    // Already approved once (a second tap, a second HR person, a retry after a failed mark): never lend twice. Read fresh, then only mark the request.
+    let dup: LoanRow | undefined
+    try {
+      dup = (await otherLoans(w.employeeId)).find((l) => (l as unknown as { fromRequestId?: string }).fromRequestId === id && l.status !== 'rejected' && l.status !== 'removed')
+    } catch (e) {
+      return refused(e, 'Not approved')
+    }
+    if (dup) {
+      busy.value = true
+      try {
+        await markWish(id, d.patch)
+      } catch (e) {
+        return fail("A loan for this request already exists, but the request could not be marked approved" + (isDenied(e) ? ' (no permission for this change)' : '') + '. Nothing new was lent.')
+      } finally {
+        busy.value = false
+      }
+      return ok('A loan for this request already exists, so no second loan was made. The request is marked approved.')
+    }
     if (isOwner.value) {
       const p = preview(w.employeeId, amount, months)?.plan
       made = await approve({ ...base, expect: p ? { installment: p.installment, total: p.total, months: p.months, grade: p.grade } : null, override: input.override || '' })
@@ -210,7 +228,7 @@ export const useLoansStore = defineStore('loans', () => {
     return store.value.listRaw<LoanRow>('Loan', { employeeId: empId }, { fresh: true })
   }
 
-  async function request(input: { employeeId: string; amount: unknown; months: unknown; reason?: string; note?: string }): Promise<Done & { plan?: unknown; id?: string }> {
+  async function request(input: { employeeId: string; amount: unknown; months: unknown; reason?: string; note?: string; fromRequestId?: string }): Promise<Done & { plan?: unknown; id?: string }> {
     const g = guard(false)
     if (g) return g
     const empId = String(input.employeeId || '')
@@ -232,6 +250,7 @@ export const useLoansStore = defineStore('loans', () => {
       if (plan.reasons.length && !note) return fail('This person is not eligible: ' + plan.reasons.map((r: { text: string }) => r.text).join(' ') + ' Write a note for the owner who decides.')
       const id = autoId()
       const data = L.plnRequestDoc(id, live, plan, { reason, note }, who.actor.value, Date.now())
+      if (input.fromRequestId) (data as Record<string, unknown>).fromRequestId = input.fromRequestId // from a worker's request only; direct loans never carry it
       await store.value.transactStaff(async (tx) => {
         const e = await tx.get('Employee Record', empId)
         if (!e) throw new Error('This employee no longer exists. Reload the page.')
@@ -326,7 +345,7 @@ export const useLoansStore = defineStore('loans', () => {
         const { approval, empPatch } = L.plnApprovalPatch(d, emp2, todayKarachi(), who.actor.value, now)
         let loanDoc: Record<string, unknown>
         if (direct) {
-          loanDoc = { id: loanId, employeeId: empId, employeeName: emp2.name || '', reason: L.plnClean(o.reason), paidVia: '', paidOn: '', remainingBalance: d.plan.total, paymentHistory: [], notes: '', requestedBy: who.u.value, requestedByName: who.name.value, requestedAt: now, createdVia: 'policy', ...approval }
+          loanDoc = { id: loanId, employeeId: empId, employeeName: emp2.name || '', reason: L.plnClean(o.reason), paidVia: '', paidOn: '', remainingBalance: d.plan.total, paymentHistory: [], notes: '', requestedBy: who.u.value, requestedByName: who.name.value, requestedAt: now, createdVia: 'policy', ...(o.fromRequestId ? { fromRequestId: o.fromRequestId } : {}), ...approval }
           tx.set('Loan', loanId, loanDoc)
         } else {
           tx.update('Loan', loanId, approval)

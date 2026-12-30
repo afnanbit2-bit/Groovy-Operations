@@ -168,7 +168,7 @@ function _suggestNextCode(prefix){
 }
 
 // ── Helpers ──
-function renderInventory(){
+function _storeInventoryOldHtml(){
   const lowStock=allItems.filter(i=>getStatus(i)!=='green');
   const cats=_allCats();
   const catCounts={};
@@ -261,15 +261,15 @@ window._invImgPreview=function(url,code){
   lb.innerHTML=`<div style="max-width:90vw;max-height:85vh;display:flex;flex-direction:column;align-items:center;gap:8px"><img src="${url}" style="max-width:100%;max-height:80vh;object-fit:contain;border-radius:8px;background:var(--surface)"><div style="color:var(--on-dark);font-size:13px">${code||''}</div></div>`;
   document.body.appendChild(lb);
 };
-window.invSetCat=function(c){_invFilterCat=c;const m=document.getElementById('main-content');if(m)m.innerHTML=renderInventory();};
+window.invSetCat=function(c){_invFilterCat=c;const m=document.getElementById('main-content');if(m)m.innerHTML=_storeInventoryOldHtml();};
 window.invSetSearch=function(v){
   _invSearchQ=v||'';
   clearTimeout(window._invSearchTo);
   window._invSearchTo=setTimeout(()=>{
-    const m=document.getElementById('main-content');if(m){m.innerHTML=renderInventory();const i=document.getElementById('inv-search');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}}
+    const m=document.getElementById('main-content');if(m){m.innerHTML=_storeInventoryOldHtml();const i=document.getElementById('inv-search');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}}
   },180);
 };
-window.invSetSort=function(v){_invSort=v;const m=document.getElementById('main-content');if(m)m.innerHTML=renderInventory();};
+window.invSetSort=function(v){_invSort=v;const m=document.getElementById('main-content');if(m)m.innerHTML=_storeInventoryOldHtml();};
 
 function renderStoreReceive(){
   _rcvNewMode=false;
@@ -1260,7 +1260,7 @@ async function deleteTemplate(id){
   }catch(e){showToast('Error: '+e.message,true);}
 }
 
-function renderStoreLog(){
+function _storeLogOldHtml(){
   const err=_storeLoadFailed('store_transactions');
   return`<div class="page-head"><div class="page-title">Log</div><div class="page-sub">${err?'could not be loaded':allTransactions.length+' movements'}</div></div>
   <div class="card">
@@ -1307,7 +1307,7 @@ window.ilRetryLoad=async function(){
   if(body)body.innerHTML=gvLoaderSection('Loading');
   await loadStoreTransactions('full',true);
   const m=document.getElementById('main-content');
-  if(m&&currentPage==='store-log'){m.innerHTML=renderStoreLog();refreshIssueLog();}
+  if(m&&currentPage==='store-log'){m.innerHTML=_storeLogOldHtml();refreshIssueLog();}
 };
 function refreshIssueLog(){
   const loadErr=_storeLoadFailed('store_transactions');
@@ -1359,7 +1359,7 @@ function refreshIssueLog(){
   }
 }
 
-function renderStoreDashboard(){
+function _storeDashboardOldHtml(){
   const lowStock=allItems.filter(i=>getStatus(i)!=='green');
   const pendingPirs=allPoIssueRequests.filter(_pirOpen);
   const recent=allTransactions.slice(0,10);
@@ -1776,6 +1776,66 @@ async function fsQueryOrdered(col,orderField,limit=100,page=500){
   }
   return out;
 }
+// ── New look (ui-kit/src/screens/StoreRoom.tsx): Store Dashboard, Inventory and Log ──────────────────────────────────────────
+// Behind the per-user flag in js/kit-mount.js (kitEnabled(), off for everyone). Flag off, or the kit fails to load / throws: the three
+// _store*OldHtml() functions above draw today's pages, byte for byte. js/shared.js sets the string with innerHTML, so with the flag on the
+// render function returns an empty host and mounts the kit one tick later. READ-ONLY: the model is the data this file already loaded;
+// every action is the function today's button calls (showPage, showAddItemForm, editStoreItem, openPoIssueDetail, ilRetryLoad's reload).
+function _storeKitOn(){return typeof kitEnabled==='function'&&kitEnabled();}
+function _storeKitErr(col){
+  const err=_storeLoadFailed(col);if(!err)return null;
+  const why=err&&err.quota
+    ?'The Firestore read quota or rate limit is exhausted. Check Firebase Console → Usage.'
+    :_storeIsPermission(err)
+      ?'The read was refused. Check that the published firestore.rules match the repo.'
+      :'The read did not come back.';
+  return{why,message:(err&&err.message)||'unknown error'};
+}
+function _storeKitItem(i){return{code:i.code||'',name:i.name||'',category:i.category||'',unit:i.unit||'',balance:getBalance(i),min:_thresholdOf(i),level:getStatus(i),sizes:i.sizeSpecific?formatSizes(i):'',imageUrl:i.imageUrl||'',createdAt:i.createdAt||0};}
+function _storeKitTx(t,n){return{id:t.id||t._id||('tx'+n),type:t.type||'',qty:t.qty,unit:t.unit||'',itemCode:t.itemCode||'',itemName:t.itemName||'',size:t.size||'',poRef:t.poRef||t.poId||'',supplier:t.supplier||'',issuedTo:t.issuedTo||'',purpose:t.purpose||'',notes:t.notes||'',date:t.date||'',by:t.by||''};}
+function _storeKitModel(view){
+  const cats=_allCats();
+  return{view,userName:(session&&session.name)||'',isSuper:view==='dashboard'&&_storeIsSuper(),
+    items:allItems.map(_storeKitItem),itemsError:_storeKitErr('store_items'),
+    cats:cats.map(c=>({key:c,label:_catLabel(c)})),catError:(_storeLoadFailed('store_categories')&&(_storeLoadFailed('store_categories').message||'unknown error'))||'',
+    pirs:view==='dashboard'?allPoIssueRequests.filter(_pirOpen).map(r=>({id:r.id,poId:r.poId||'',poName:r.poName||'',poQty:r.poQty||0,remaining:(r.snapshot||[]).filter(l=>l.issued<l.required).length})):[],
+    txs:view==='inventory'?[]:allTransactions.slice(0,view==='dashboard'?10:_STORE_TXN_FULL).map((t,n)=>_storeKitTx(t,n)),
+    txError:view==='inventory'?null:_storeKitErr('store_transactions')};
+}
+// The old page for a view, drawn into the main area (the fallback, and "Open today's ...").
+function _storeOldInto(view){
+  const m=document.getElementById('main-content');if(!m)return;
+  if(view==='dashboard')m.innerHTML=_storeDashboardOldHtml();
+  else if(view==='inventory')m.innerHTML=_storeInventoryOldHtml();
+  else{m.innerHTML=_storeLogOldHtml();refreshIssueLog();}
+}
+function _storeKitActions(view){
+  const page='store-'+view;
+  return{
+    go:p=>window.showPage(p),
+    addItem:()=>window.showAddItemForm(),
+    edit:code=>window.editStoreItem(code),
+    preview:(url,code)=>window._invImgPreview(url,code),
+    issuePo:id=>window.openPoIssueDetail(id),
+    openOld:()=>{const h=document.getElementById('store-kit-host');if(h)kitUnmount(h);_storeOldInto(view);},
+    // Retry = the same reads today's Retry makes, then the page is drawn again.
+    retry:async()=>{
+      if(view==='log')await loadStoreTransactions('full',true);
+      else{if(view==='dashboard'&&_storeLoadFailed('store_transactions')&&!_storeLoadFailed('store_items'))await loadStoreTransactions('recent',true);else await loadStoreData();}
+      if(currentPage===page)window.showPage(page);
+    },
+  };
+}
+function _storeKitMount(view){
+  const host=document.getElementById('store-kit-host');
+  if(!host||currentPage!=='store-'+view)return;
+  kitMount(host,'StoreRoom',{vm:_storeKitModel(view),actions:_storeKitActions(view)},()=>{if(host.isConnected!==false&&currentPage==='store-'+view)_storeOldInto(view);});
+}
+function _storeKitHost(view){setTimeout(()=>_storeKitMount(view),0);return'<div id="store-kit-host"></div>';}
+function renderStoreDashboard(){return _storeKitOn()?_storeKitHost('dashboard'):_storeDashboardOldHtml();}
+function renderInventory(){return _storeKitOn()?_storeKitHost('inventory'):_storeInventoryOldHtml();}
+function renderStoreLog(){return _storeKitOn()?_storeKitHost('log'):_storeLogOldHtml();}
+
 // ── Store utilities ──
 function getBalance(item){
   if(item.sizeSpecific)return _storeNum(Object.values(item.sizes||{}).reduce((s,v)=>s+_storeNum(v),0));

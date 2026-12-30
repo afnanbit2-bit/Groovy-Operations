@@ -46,7 +46,9 @@ const GATE_PROBES={
   'po-edit':'_poCanEdit()',
   'notes':'typeof renderNotesPage==="function"',            // no identity gate: it loads the visible notes (notes_pages rule has isQaRead)
   'boards-all':'typeof renderBoardsGallery==="function"',    // no identity gate: lists the boards QA may read
-  'po-detail':'typeof renderDetailPage==="function"'         // no identity gate: it draws the PO opened from the registry (empty without one)
+  'po-detail':'typeof renderDetailPage==="function"',        // no identity gate: it draws the PO opened from the registry (empty without one)
+  'bug-tracker':'typeof renderBugTrackerPage==="function"',  // the QA login gets the new-look page (kit host, drawn by the kit script in a browser, empty here); today's page is its fallback
+  'users':'typeof _usersKitModel==="function"&&typeof _usersOldHtml==="function"'  // same: the new-look host, with today's page one function away
 };
 const CLOSED_TEXT=/not authori[sz]ed|access restricted|is restricted|are restricted|restricted to|owners only|not for your account|module did not load|is for (afnan|owners|the )|for now/i;
 
@@ -157,6 +159,9 @@ module.exports=async function(){
   t('Production Ops',"phCanSee()",true);
   t('Project Denim (view-only role)',"pdv2rlRole()",'qa');
   t('New PO form',"poCanCreateNow()",true);
+  t('Production Ops: every tab a manager has, the Cutting tab first',"phTabsFor()[0].id==='cutting'&&phTabsFor().map(x=>x.id).join()===phTabsFor('afnan').map(x=>x.id).join()",true);
+  t('Vendor gate pass: the button and the form',"vgpSeesMake({flow:2,id:'PO-1'},'dye')",true);
+  t('Store Accounts: bills of outside work vendors',"_acctSeesOutside()",true);
   s.ok('Color Library is in the QA sidebar',(navIds.claude||[]).includes('color-library'));
   s.ok('Bug Tracker is in the QA sidebar',(navIds.claude||[]).includes('bug-tracker'));
 
@@ -169,6 +174,9 @@ module.exports=async function(){
   t('may not raise the Gate Pass digest',"gprCanSee('claude')",false);
   t('may not manage recipes',"canManageRecipes()",false);
   t('may not book, cancel or print with Bridge',"brgCanBook()",false);
+  t('may not enter a cut or make a PO live',"poeCanEnter('claude')",false);
+  t('may not make a vendor gate pass',"vgpCanMake({flow:2,id:'PO-1'},'dye')",false);
+  t('QC receiving is not opened by name',"phCanQc('claude')",false);
   t('Project Denim role has no write capability',"['registryWrite','returnsWrite','settingsWrite','paymentAdd','paymentVoid','costPropose','costDecide','intakeImport'].some(c=>pdv2rlCan(c))",false);
   t('Production Ops: asking about ANOTHER name is not widened',"phCanSee('somebody')",false);
   t('Project Denim: asking about ANOTHER name is not widened',"pdv2rlRole('somebody')",'none');

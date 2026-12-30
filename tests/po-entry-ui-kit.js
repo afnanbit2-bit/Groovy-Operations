@@ -28,13 +28,13 @@ const GOOD={sizes:{S:'50',M:'50'},split:{S:[25,25],M:[30,20]},master:'Alam',roll
 /** o: {who:'kashif'|'mustafa'|..., ua, width, po (document overrides, or null), entry (input to pre-save through the REAL writer), marks, live:true (make it live first)} */
 async function boot(o){
   o=o||{};
-  const f=makeFs();
-  const files=['js/ph-core.js','js/po-flow.js','js/ph-data.js','js/ph-write.js','js/gatepass.js','js/gp-edit.js','js/fabric.js','js/pos.js','js/ph-i18n.js','js/po-entry.js'];
+  const f=makeFs(),store=o.store||{};
+  const files=['js/ph-core.js','js/po-flow.js','js/ph-data.js','js/ph-write.js','js/gatepass.js','js/gp-edit.js','js/vendor-pass.js','js/scan-box.js','js/fabric.js','js/pos.js','js/ph-i18n.js','js/ph-ui.js','js/ph-mod-marks.js','js/po-work-core.js','js/po-new.js','js/po-entry.js','js/po-sheet.js'].concat(o.extra||[]);
   const who=USERS[o.who||'kashif'];
   const a=loadApp({files:files,session:who,currentPage:'dashboard',globals:Object.assign({},f.api,{Date:FixedDate,
     _gpEsc:s=>String(s==null?'':s),allPasses:[],allFabricInventory:[],allFabricMovements:[],allReturns:[],allGPEditRequests:[],allFabricIn:[],allPOs:[],
     viewingPO:null,_fabInvDrillKey:null,_fabInvFilter:'all',_fabInvCatFilter:'',_fabInvSearchQ:'',loadData:async()=>{},
-    localStorage:{getItem:()=>null,setItem(){},removeItem(){}},history:{replaceState(){},pushState(){}},
+    localStorage:{getItem:k=>k in store?store[k]:null,setItem(k,v){store[k]=String(v);},removeItem(k){delete store[k];}},history:{replaceState(){},pushState(){}},
     navigator:{onLine:true,userAgent:o.ua||DESKTOP},
     console:{log(){},error(){},warn(){},info(){}},logActivity:async()=>{},embOnFabricIssued:async()=>{},embOnCuttingDone:async()=>{},confirm:()=>true})});
   a.ctx.window.innerWidth=o.width||1400;
@@ -59,7 +59,7 @@ async function boot(o){
     if(o.live){const l=await a.run("poeMakeLive('PO-120',{expectedRev:1})");if(!l.ok)throw new Error('kit: make-live failed '+JSON.stringify(l));}
     a.ctx.session=k;pushPo();
   }
-  return{a:a,f:f,dom:dom,open:()=>a.run("poeOpen('PO-120')"),host:()=>dom.find('main-content'),pushPo:pushPo};
+  return{a:a,f:f,dom:dom,store:store,open:view=>a.run("poeOpen('PO-120',"+JSON.stringify({view:view||'entry'})+")"),host:()=>dom.find('main-content'),pushPo:pushPo};
 }
 function inputs(dom,root){return dom.all(root,n=>n.tagName==='INPUT'||n.tagName==='SELECT');}
 module.exports={boot,po2,GOOD,K1,K2,USERS,DESKTOP,PHONE,NOW,inputs};

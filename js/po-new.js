@@ -5,17 +5,17 @@
    stkPlanNow (js/stock-plan-data.js): nothing is counted here. Document fields, dialogs, notices: docs/claude/po-flow.md, "New PO". */
 /* The lines of the extra work on the sheet: [label, text], the vendor jobs in the order the pieces travel. A PO from before `jobs` has one line. */
 function ponSheetWork(po,jobs){
-  const l=jobs.map(j=>`${PON_WORK.find(w=>w[0]===j.kind)[1]}: ${j.vendor}`),dye=po.work&&po.work.dye;
-  if(!l.length)return[['Extra work',_ponWorkText([],po.work).join(', ')||'None']];
-  return[...l.map((t,i)=>[i?'Then':'Extra work',t]),...dye?[['After stitching','Garment dye']]:[]];
+  const say=j=>`${PON_WORK.find(w=>w[0]===j.kind)[1]}: ${j.vendor}`,dye=po.work&&po.work.dye,late=dye?jobs.filter(j=>j.after!=='cut'):[],l=jobs.filter(j=>!late.includes(j)).map(say);   // a job of a garment dye PO waits for the dye, unless it is marked for the cut
+  if(!jobs.length)return[['Extra work',_ponWorkText([],po.work).join(', ')||'None']];
+  return[...l.map((t,i)=>[i?'Then':'Extra work',t]),...dye?[['After stitching','Garment dye']]:[],...late.map(j=>['After the dye',say(j)])];
 }
-/* What one PO sheet prints. Pure: every value comes from the PO. o: {now, by, bars, state} */
+/* What one PO sheet prints. Pure: every value comes from the PO. o: {now, by, bars, state, mark, markOk}; mark: the managers' marks, markOk false: they were not read (poPrintMarkNow, js/po-print.js) */
 function ponSheet(po,o){
-  const on=PON_SZ.filter(z=>_ponNum(po.sizes&&po.sizes[z])),jobs=po.jobs||[],day=s=>/^\d{4}-\d\d-\d\d$/.test(s||'')?s.split('-').reverse().join('/'):'',c=po.sizeChart,dye=!!(po.work&&po.work.dye),r=String(po.ratio||'').split(':'),short=ms=>_poPktDay(ms).split('-').reverse().slice(0,2).join('/');
+  const on=PON_SZ.filter(z=>_ponNum(po.sizes&&po.sizes[z])),jobs=po.jobs||[],day=s=>/^\d{4}-\d\d-\d\d$/.test(s||'')?s.split('-').reverse().join('/'):'',c=po.sizeChart,dye=!!(po.work&&po.work.dye),r=String(po.ratio||'').split(':'),short=ms=>_poPktDay(ms).split('-').reverse().slice(0,2).join('/'),mk=poPrintMarkNow(po,o.mark,o.markOk!==false);
   const more=(po.addNotes||[]).map(n=>`Added ${short(n.at)} by ${n.byName}: ${n.text}`);
-  return{id:po.id,documentNumber:po.id,barcode:o.bars||null,priority:po.priority||'normal',sample:po.poType==='sample',state:o.state,name:po.name,code:po.code,fabric:po.fabric,colour:po.colour,colourName:dye&&po.finishedColour?'Colour before dyeing':'Colour',finished:dye?po.finishedColour||'':'',second:_ponTwo(po),roll:po.poType==='sample'?po.sampleRoll||'':'',
+  return{id:po.id,documentNumber:po.id,barcode:o.bars||null,priority:mk.priority,hold:mk.hold,sample:po.poType==='sample',state:o.state,name:po.name,code:po.code,fabric:po.fabric,colour:po.colour,colourName:dye&&po.finishedColour?'Colour before dyeing':'Colour',finished:dye?po.finishedColour||'':'',second:_ponTwo(po),roll:po.poType==='sample'?po.sampleRoll||'':'',
     work:ponSheetWork(po,jobs),due:day(po.dueDate),sizes:on.map(z=>[z,_ponNum(po.sizes[z])]),ratio:po.layers>0&&r.length===PON_SZ.length?on.map(z=>r[PON_SZ.indexOf(z)]):null,layers:po.layers||0,total:_ponNum(po.qty),chart:c?(c.rows||[]).map(r=>[r.m,on.map(z=>r.v&&r.v[z]||'')]):[],chartImg:c&&!(c.rows||[]).length?_plibImg(c.img,1000):'',
-    notes:[po.notes||'',...more].filter(Boolean).join('\n'),version:po.sheetVersion||1,changed:po.sheetVersion>1?po.sheetChange||'':'',printed:day(_poPktDay(o.now)),by:o.by||'',productImage:_plibImg(po.imgFront,700),backImage:_plibImg(po.imgBack,700)};
+    notes:[mk.said,po.notes||'',...more].filter(Boolean).join('\n'),version:po.sheetVersion||1,changed:po.sheetVersion>1?po.sheetChange||'':'',printed:day(_poPktDay(o.now)),by:o.by||'',productImage:_plibImg(po.imgFront,700),backImage:_plibImg(po.imgBack,700)};
 }
 
 /* ── writing ── */
@@ -97,7 +97,7 @@ async function ponSaveEdit(S,F,o){
       if(was.sheetVersion!==ver&&!again)throw Object.assign(_ponStop(PON_OTHER),{po:was});
       if(again&&ponSame(was,f)){out={was:old,po:was,list:ponChanges(old,was)};return;}         // the answer of the first try was lost: it is saved
       if(was.code!==f.code)await _ponArticle(tx,f.code);
-      const now=Date.now(),list=ponChanges(was,f),ch=Object.assign({},f,{sheetVersion:was.sheetVersion+1,sheetChange:list.join(', ').slice(0,300),editTry:S.tryId,editedBy:session.name,editedAt:new Date(now).toISOString()});
+      const now=Date.now(),list=ponChanges(was,f),ch=Object.assign({},f,{sheetVersion:was.sheetVersion+1,sheetChange:list.join(', ').slice(0,300),sheetWas:(was.sheetWas||[]).concat({v:was.sheetVersion,qty:was.qty,till:now}).slice(-30),editTry:S.tryId,editedBy:session.name,editedAt:new Date(now).toISOString()});
       const h=phBuildHistoryRow({type:'po_edited',from:'version '+was.sheetVersion,to:'version '+ch.sheetVersion,data:{changes:list.join(', ').slice(0,900)}},{u:session.u,name:session.name,now});
       if(h.error)throw new Error(h.error);
       S.before=old;_ponKeep();
@@ -708,7 +708,7 @@ function _ponSug(){
   const S=_ponS,F=_ponF(),v=F&&_ponSellNow(F.code,F),dr=F&&F.open.find(p=>_ponWord(p)==='a draft'),use=!dr&&v&&v.use,mute=t=>`<span class="wb-mute">${t}</span>`,cap=ponCapped(S,F);
   _ponPut('sug',S.type==='sample'?mute('Samples have no suggested quantity'):!F?mute('Pick a product for a suggestion'):dr?`<span><b>${_ponEsc(dr.id)}</b>, a draft of ${_ponEsc(dr.createdBy||'someone')}, has ${_ponNum(dr.qty)} pieces already.</span><button type="button" class="wb-press" id="pon-dr" data-po="${_ponEsc(dr.fbKey||dr.id)}">See it</button>`
     :cap?(use?`<button type="button" class="wb-press" data-do="use">Use these ${use.qty}</button>`:'')+'<span>Test run</span>'+PON_TEST.map(n=>`<button type="button" class="wb-press" data-n="${n}">${n}</button>`).join('')+mute(`${PON_CAP} at most ${S.reason==='new_drop'?'on a new drop':F.first?'on a first PO':'until the PO list is here'}`)
-    :use?`<button type="button" class="wb-press" data-do="use">Use these ${use.qty}</button>${mute(_ponEsc(powFitSay(use.fit).join('. '))+`.${use.small?` Fewer than ${STK.minPO}: small for a PO.`:''}`)}`:mute(v&&v.dl?v.make>0?'No suggestion for this product':'Enough for now, nothing to add':_ponSellR.wait?'The suggestion is loading':'No suggestion'));
+    :use?`<button type="button" class="wb-press" data-do="use">Use these ${use.qty}</button>${mute(_ponEsc(powFitSay(use.fit).join('. '))+`.${use.small?` Fewer than ${STK.minPO} counted: small for a PO.`:''}`)}`:mute(v&&v.dl?v.make>0?'No suggestion for this product':'Enough for now, nothing to add':_ponSellR.wait?'The suggestion is loading':'No suggestion'));
 }
 
 /* ── movement, dialogs ── */
@@ -947,7 +947,8 @@ async function ponPrint(key){
   if(at==='live')return no(`${po.id} is live already, so this sheet is not used any more. Print the PO from its own page.`);
   if(at==='cancelled')return no(`${po.id} is cancelled.`);
   if(!ponOwns(po)||!['draft','in_progress'].includes(at))return no('This sheet is only for a PO that is not cut yet.');
-  try{if(await window.printDocument({type:'po-draft',filename:po.id+'-v'+po.sheetVersion+'.pdf',data:ponSheet(po,{now:Date.now(),by:session.name,bars:_bscBars(po.id),state:ponDraft(po)?'DRAFT':'CUTTING'})})===false)return false;}   // no PDF was made, and the print engine said why: not a print
+  const mk=await poPrintReadMark(po);
+  try{if(await window.printDocument({type:'po-draft',filename:po.id+'-v'+po.sheetVersion+'.pdf',data:ponSheet(po,{now:Date.now(),by:session.name,bars:_bscBars(po.id),state:ponDraft(po)?'DRAFT':'CUTTING',mark:mk.mark,markOk:mk.ok})})===false)return false;}   // no PDF was made, and the print engine said why: not a print
   catch(e){showToast('The sheet could not be made. '+(e&&e.message||''),true);return false;}
   const bad=await poPrintRecord(Object.assign(po,{fbKey:po.fbKey||po.id}),'draft');
   if(bad)showToast('The sheet was made, but the print could not be noted: '+bad,true);

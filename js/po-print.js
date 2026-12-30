@@ -12,6 +12,7 @@
      that lists bundleIds) the print STILL carries the recorded cut (po.cutQty per size and total), the
      bundle list is left out and the actual-cut block says "Bundles unavailable"; the PO page says so too.
      The ordered values are never printed as if they were the cut. Never blank.
+     A new-style PO (flow:2) gets its own one-page sheet, data.final (poPrintFinal below, drawn by _renderPoFinal in js/print-engine.js).
    - no cut yet: still available, labelled "before cut"; the page is marked ORDERED QUANTITIES.
    - every print is recorded in an additive field on the pos document, po.printLog =
      [{at,by,byName,stage:'before-cut'|'after-cut'|'draft'}] (draft: the A4 sheet for cutting, js/po-new.js), appended inside a transaction. NO firestore.rules
@@ -51,49 +52,60 @@ window.poPrintGate = function (po) {
   return { ok: false, reason: PO_PRINT_GATE_REASON };
 };
 
-/* Printed PO for LIVE new-style (flow:2) POs. Pure. Everything comes from the PO document: nothing is invented, a missing value stays ''
-   (the engine prints a visible dash). Returns {cut:{...extras}, fabricCode, fabricCodeDerived}; only ever called for po.flow === 2.
-   Fabric code: when the PO's own fabricCode is empty, it is derived ONLY from the recorded roll codes, which the app builds as
-   <fabric code>-R<nn> with a fabric code of the form <base>-<lot digits> (js/fabric.js, receipt and re-lot paths); every roll must match
-   that form, otherwise nothing is derived. */
-function _poPrintNum2(n) { return Math.round(Number(n) * 100) / 100; }
-window.poPrintFlow2Extras = function (po) {
-  const ce = po && po.cutEntry && typeof po.cutEntry === 'object' ? po.cutEntry : {};
-  const rolls = (Array.isArray(ce.rolls) ? ce.rolls : []).filter(function (r) { return r && typeof r === 'object' && r.rollCode; })
-    .map(function (r) { return { code: String(r.rollCode), w: Number(r.useWeight != null && r.useWeight !== '' ? r.useWeight : r.weight), unit: r.unit ? String(r.unit) : '' }; });
-  const rollUnits = rolls.map(function (r) { return r.unit; }).filter(Boolean);
-  let unit = ce.unit ? String(ce.unit) : '';
-  if (!unit && rollUnits.length && rollUnits.every(function (u) { return u === rollUnits[0]; })) unit = rollUnits[0];
-  const fc = po && po.fabricConsumed && typeof po.fabricConsumed === 'object' ? po.fabricConsumed : null;
-  let qty = fc && Number(fc.qty) > 0 ? Number(fc.qty) : (Number(po && po.totalWeight) > 0 ? Number(po.totalWeight) : 0);
-  if (!(qty > 0)) { const sum = rolls.reduce(function (a, r) { return a + (isFinite(r.w) ? r.w : 0); }, 0); if (sum > 0) qty = sum; }
-  const rollsKnown = rolls.filter(function (r) { return isFinite(r.w) && r.w > 0; });
-  let day = po && typeof po.cutDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(po.cutDate) ? po.cutDate : '';
-  if (!day && po && po.cutAt) { const t = Date.parse(po.cutAt); if (isFinite(t)) day = new Date(t + 5 * 3600000).toISOString().slice(0, 10); }
-  let derived = '';
-  if (!(po && po.fabricCode) && rolls.length) {
-    const lots = [];
-    let ok = true;
-    rolls.forEach(function (r) { const m = /^(.+-\d+)-R\d+$/i.exec(r.code); if (!m) ok = false; else if (lots.indexOf(m[1]) < 0) lots.push(m[1]); });
-    if (ok && lots.length && lots.length <= 2) derived = lots.join(', ');
-  }
-  const qtxt = qty > 0 ? String(_poPrintNum2(qty)) : '';
-  const suffix = qty > 0 && unit ? ' ' + unit : '';
+/* The final sheet of a LIVE new-style (flow:2) PO: everything js/print-engine.js _renderPoFinal draws, in words. Pure: nothing is invented, a missing value says so.
+   bundles: [{no,size,units}] or null (not read); they leave here in the order of the sizes, then of their numbers. units null: not recorded. passes: the gate passes in memory; known: they did load.
+   o: {now, by, bars, mark, markOk}; mark: the managers' marks of the PO (po_marks: priority, hold), markOk: they were read. */
+function poPrintFinal(po, bundles, passes, known, o) {
+  const n = function (v) { return Number(v) || 0; }, pcs = function (v) { return v + (v === 1 ? ' piece' : ' pieces'); }, two = function (v) { return Math.round(v * 100) / 100; };
+  const day = function (s) { return /^\d{4}-\d\d-\d\d$/.test(s || '') ? s.split('-').reverse().join('/') : ''; };
+  const ce = po.cutEntry && typeof po.cutEntry === 'object' ? po.cutEntry : {}, ord = po.sizes || {}, cut = po.cutQty || {}, bl = bundles || [], live = (passes || []).filter(function (p) { return p && !p.voided && !p.cancelled; });
+  // sizes: everything that was ordered or cut
+  const names = PON_SZ.concat(Object.keys(ord), Object.keys(cut)).filter(function (z, i, a) { return a.indexOf(z) === i && (n(ord[z]) > 0 || n(cut[z]) > 0); });
+  const sizes = names.map(function (z) {
+    return { k: z, ordered: n(ord[z]), cut: n(cut[z]) };
+  });
+  const sum = function (k) { return sizes.reduce(function (a, s) { return a + s[k]; }, 0); }, ordered = n(po.qty) || sum('ordered'), total = sum('cut'), diff = total - ordered;
+  const at = function (z) { const i = names.indexOf(z); return i < 0 ? names.length : i; }, none = names.filter(function (z) { return n(cut[z]) > 0 && !bl.some(function (b) { return b.size === z; }); });
+  const list = bl.map(function (b, i) { return { no: b.no != null ? b.no : 'No number', size: b.size || 'No size', units: b.units == null || b.units === '' ? null : n(b.units), i: i }; })
+    .sort(function (a, b) { return at(a.size) - at(b.size) || (a.size < b.size ? -1 : a.size > b.size ? 1 : 0) || (Number(a.no) || 0) - (Number(b.no) || 0) || a.i - b.i; }).map(function (b) { return { no: b.no, size: b.size, units: b.units }; });
+  const uncounted = list.filter(function (b) { return b.units === null; }).length;
+  const now = poPrintMarkNow(po, o.mark, !!o.markOk), said = now.said;
+  // the fabric that was used
+  const rolls = (Array.isArray(ce.rolls) ? ce.rolls : []).filter(function (r) { return r && r.rollCode; }), use = function (r) { return n(r.useWeight != null && r.useWeight !== '' ? r.useWeight : r.weight); };
+  const units = rolls.map(function (r) { return r.unit; }).filter(function (u, i, a) { return u && a.indexOf(u) === i; }), unit = ce.unit || (units.length === 1 ? units[0] : '');
+  const qty = n(po.fabricConsumed && po.fabricConsumed.qty) || n(po.totalWeight) || rolls.reduce(function (a, r) { return a + use(r); }, 0), fp = ce.passId ? live.find(function (p) { return p.id === ce.passId; }) : null;
+  const used = !fp ? [] : (Array.isArray(fp.fabrics) && fp.fabrics.length ? fp.fabrics : [{ fabType: fp.fabricType, gsm: fp.fabricGsm, color: fp.fabricColor }]).filter(function (f) { return f && f.fabType; });
+  const words = function (f) { return [f.fabType, n(f.gsm) ? f.gsm + 'gsm' : '', f.color].filter(Boolean).join(' '); };
+  const odd = used.map(function (f) { return [f, poeRollOdd(po, f)]; }).filter(function (x) { return x[1]; });
+  const fabricLine = (qty > 0 ? two(qty) + (unit ? ' ' + unit : '') + ' used' : 'Weight not recorded') + (rolls.length ? ' from ' + rolls.length + (rolls.length === 1 ? ' roll' : ' rolls') : '')
+    + (po.avgPerUnit ? ', ' + po.avgPerUnit + ' for one piece' : '') + '. Gate pass: ' + (ce.passId || 'none') + '.' + (used.length ? ' ' + used.map(words).join(', ') + '.' : '');
+  // outside work: every gate pass of every job
+  const wait = { qc: 'After stitching', dye: 'After garment dye' };
+  const jobs = [].concat.apply([], vgpJobs(po).map(function (j) {
+    const l = vgpPassesOf(po, j.kind, passes);
+    if (!l.length) return [[j.label, j.vendor, known ? 'Not made yet' : 'Not known', known ? wait[j.at] || '' : 'The passes did not load', '']];
+    return l.map(function (p, i) {
+      const sent = n(p.totalUnits), back = n(p.returnedQty);
+      return [i ? '' : j.label, p.dest || j.vendor, p.id, pcs(sent) + ', ' + day(p.date), p.closedShort ? 'Closed short, ' + back + ' of ' + sent + vgpShortText(p, ' (', ')')
+        : back >= sent ? 'All ' + sent + ' back' : (back ? back + ' of ' + sent + ' back' : 'Not back yet') + (p.expectReturn && p.expectedBack ? ', due ' + day(p.expectedBack).slice(0, 5) : '')];
+    });
+  }));
+  const dye = !!(po.work && po.work.dye), pkt = function (ms) { return day(_poPktDay(ms)); }, cutDay = day(po.cutDate) || (Date.parse(po.cutAt) ? pkt(Date.parse(po.cutAt)) : '');
   return {
-    fabricCode: derived, fabricCodeDerived: !!derived,
-    cut: {
-      flow2: true,
-      master: String((po && (po.cutMaster || ce.master)) || ''),
-      cutDay: day, gpId: String(ce.passId || ''),
-      ordered: po && po.qty != null && po.qty !== '' && isFinite(Number(po.qty)) ? Number(po.qty) : null,
-      weightText: qtxt ? qtxt + suffix : '',
-      fabricUsed: qtxt ? qtxt + suffix + (rolls.length ? ' (' + rolls.length + ' roll' + (rolls.length === 1 ? '' : 's') + ')' : '') : '',
-      rolls: rolls.map(function (r) { return { code: r.code, w: isFinite(r.w) ? _poPrintNum2(r.w) : null }; }),
-      rollTotal: rollsKnown.length === rolls.length && rolls.length ? _poPrintNum2(rolls.reduce(function (a, r) { return a + r.w; }, 0)) : null,
-      unit: unit
-    }
+    id: po.id, documentNumber: po.id, barcode: o.bars || null, priority: now.priority, hold: now.hold, sample: po.poType === 'sample', state: 'FINAL', name: po.name, code: po.code,
+    facts: [['Code', po.code], ['Fabric', po.fabric], [dye ? 'Colour before dyeing' : 'Fabric colour', po.colour]].concat(po.finishedColour ? [['Finished colour', po.finishedColour]] : [], _ponTwo(po) ? [['Second fabric', _ponTwo(po)]] : [],
+      [['Cut by', po.cutMaster || ce.master], ['Cut on', cutDay]], day(po.dueDate) ? [['Due', day(po.dueDate)]] : []),
+    sizes: sizes, ordered: ordered, cut: total, diff: diff ? pcs(Math.abs(diff)) + (diff < 0 ? ' less' : ' more') + ' than planned' : '',
+    bundles: bundles ? list : null,
+    bundleNote: !bundles ? 'Bundles unavailable. See them in the app' : !bl.length ? 'No bundles recorded' : bl.length + (bl.length === 1 ? ' bundle, ' : ' bundles, ') + (uncounted ? 'pieces not recorded for ' + uncounted : pcs(list.reduce(function (a, b) { return a + b.units; }, 0))) + (none.length ? '. No bundles recorded for ' + none.join(', ') : ''),
+    fabricLine: fabricLine, rolls: rolls.map(function (r) { return [r.rollCode, use(r) ? two(use(r)) + (r.unit || unit ? ' ' + (r.unit || unit) : '') : '']; }),
+    days: (ce.days || []).length > 1 ? 'Cut on ' + ce.days.map(function (x) { return day(_poPktDay(x.at)).slice(0, 5) + ': ' + Object.values(poeDaySum([x])).reduce(function (a, b) { return a + b; }, 0); }).join(', ') : '',
+    odd: odd.length ? odd.map(function (x) { return 'Not the ' + (x[1] === 'fabric' ? 'fabric' : 'colour') + ' of this PO: used ' + words(x[0]) + ', ordered ' + [po.fabric, po.colour].filter(Boolean).join(' ') + '.'; }).join(' ')
+      : ce.passId && !fp && !known ? 'The gate passes did not load, so the fabric used was not compared with the PO.' : '',
+    jobs: jobs,
+    notes: [said, po.notes || ''].concat((po.addNotes || []).map(function (x) { return 'Added by ' + x.byName + ': ' + x.text; })).filter(Boolean).join('\n'), issuedBy: po.createdBy || '', printed: pkt(o.now), by: o.by || ''
   };
-};
+}
 
 window.poPrintButtonHTML = function (po, cancelled) {
   const k = _poPrintEsc(po.fbKey);
@@ -119,7 +131,7 @@ window.poPrintInfoHTML = function (po) {
     parts.push('Not printed yet.');
   }
   let warn = '';
-  if (st.unread) warn += '<div style="color:var(--accent-warning);margin-top:4px">The bundles could not be read (' + _poPrintEsc(st.unread) + '), so the print has no bundle list (the actual-cut block says "Bundles unavailable"). The quantities printed are the cut recorded on the PO. Try again when you are online.</div>';
+  if (st.unread) warn += '<div style="color:var(--accent-warning);margin-top:4px">The bundles could not be read (' + _poPrintEsc(st.unread) + '), so the print has no bundle list (it says "Bundles unavailable"). The quantities printed are the cut recorded on the PO. Try again when you are online.</div>';
   if (st.logFail) warn += '<div style="color:var(--accent-warning);margin-top:4px">The print was NOT recorded (' + _poPrintEsc(st.logFail) + '). The PDF itself was made.</div>';
   return '<div id="po-print-info" style="font-size:13px;color:var(--muted);margin-bottom:10px">' + parts.join('') + warn + '</div>';
 };
@@ -164,6 +176,30 @@ async function poPrintRecord(po, stage) {
   finally { if (typeof window._gvSilentSaveStop === 'function') window._gvSilentSaveStop(); }
 }
 
+/* What a paper says of the managers' marks, on the cutting sheet and the final one: {priority, hold, said}. The priority is the one of the PO or the mark set on it later,
+   whichever is more urgent (the same rule as the Cutting list, phkLists). ok: the marks were read; false says so on the paper. */
+function poPrintMarkNow(po, mark, ok) {
+  const m = mark || {};
+  return {
+    priority: ['urgent', 'high'].find(function (p) { return po.priority === p || m.priority === p; }) || 'normal', hold: !!m.hold,
+    said: m.hold ? 'On hold: ' + (m.hold.reason || 'no reason written') : ok ? '' : 'The marks of the managers did not load: see in the app if the priority changed or the PO is on hold.'
+  };
+}
+/* The managers' marks of the PO as they are now: one read; without an answer what this page read before. {ok, mark}. Never rejects. */
+async function poPrintReadMark(po) {
+  try {
+    const s = await getDoc(doc(db, 'po_marks', po.id));
+    if (!(s.metadata && s.metadata.fromCache)) return { ok: true, mark: s.exists() && s.data().marks || null };
+  } catch (e) { /* below */ }
+  const m = phMarkOf(po.id);
+  return { ok: phMarksState().ok, mark: m && m.marks || null };
+}
+/* poPrintFinal with what is known now, for both ways to print: this file, and "Print all" (js/po-sheet.js). rb: the answer of poPrintReadBundles. */
+async function poPrintFinalNow(po, rb) {
+  const mk = await poPrintReadMark(po);
+  return poPrintFinal(po, rb.ok ? rb.list : null, allPasses, _gppPassState().ok, { now: Date.now(), by: session.name, bars: _bscBars(po.id), mark: mk.mark, markOk: mk.ok });
+}
+
 window.poPrintRun = async function (po, data) {
   const gate = window.poPrintGate(po);   // the gate FIRST: before any read, any print, any print-log write
   if (!gate.ok) { if (typeof showToast === 'function') showToast(gate.reason, true); return; }
@@ -178,11 +214,7 @@ window.poPrintRun = async function (po, data) {
       sizes: Object.assign({}, po.cutQty), bundles: rb.ok ? rb.list : null, bundlesUnavailable: !rb.ok, by: po.cutBy || '',
       fabricUsed: fc && Number(fc.qty) > 0 ? String(Math.round(Number(fc.qty) * 100) / 100) + (Array.isArray(fc.rollCodes) && fc.rollCodes.length ? ' (' + fc.rollCodes.length + ' rolls)' : '') : ''
     };
-    if (po.flow === 2) {
-      const x = window.poPrintFlow2Extras(po);
-      Object.assign(d.cut, x.cut);
-      if (x.fabricCode) { d.fabricCode = x.fabricCode; d.fabricCodeDerived = true; }
-    }
+    if (po.flow === 2) d.final = await poPrintFinalNow(po, rb);
     stage = 'after-cut';
     if (!rb.ok) st.unread = rb.error;
   } else { d.qtyBasis = 'ordered'; }

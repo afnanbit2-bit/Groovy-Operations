@@ -93,7 +93,7 @@ function gpcPartyOf(pass, parties, aliases) {
 
 // ── settings ───────────────────────────────────────────────────────────────
 const GPC_SETTINGS_SCHEMA = 1;
-const GPC_PROCESS_DEFAULT = ['dyeing', 'embroidery', 'washing', 'stitching', 'finishing', 'knitting', 'printing', 'repair', 'other'];
+const GPC_PROCESS_DEFAULT = ['dyeing', 'embroidery', 'washing', 'stitching', 'finishing', 'knitting', 'printing', 'sublimation', 'repair', 'other'];
 const GPC_REASON_KEYS = ['process', 'return_vendor', 'sale', 'other'];
 const GPC_REASON_DEFAULT = { process: 'For process', return_vendor: 'Return to vendor', sale: 'Sale', other: 'Other' };
 const GPC_SETTINGS_DEFAULTS = {

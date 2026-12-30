@@ -134,7 +134,7 @@ function _porSay(f){
     if(f.fabric.state==='unread')return'Fabric: the gate passes could not be read';
     return f.fabric.state==='none'?'No fabric given yet':'Fabric given '+d+(f.fabric.master?' to '+f.fabric.master:'')+', cut not entered';
   }
-  if(m.how==='back')return m.label+(d?' '+d:'')+', '+_porVendorText(f)+tail(['Nobody has said where it went',_porQcText(f)]);
+  if(m.how==='back')return m.label+(d?' '+d:'')+', '+_porVendorText(f)+tail([m.id==='cut'?'Nobody has said where it went':'At QC, to be counted again',_porQcText(f)]);
   if(m.id==='cut')return'Cut'+(d?' on '+d:'')+'. Nobody has said where it went'+tail([_porQcText(f)]);
   if(m.id==='qc'){
     const Q=f.qc,open=Q.rec>0?_porOpenText(f):'';
@@ -281,8 +281,7 @@ function _porTlItem(state,label,lines,actions){
 function _porStageActions(po,key){
   if(po.currentStage!==key)return'';
   const fb=String(po.fbKey||'').replace(/[^A-Za-z0-9_-]/g,'');
-  const st=typeof session!=='undefined'&&session&&Array.isArray(session.stages)?session.stages:[];
-  const canUpdate=st.indexOf(key)>=0;
+  const canUpdate=posMyStages().indexOf(key)>=0;
   const mgr=['owner','manager'].indexOf(_porRole())>=0;
   let a='';
   if(canUpdate)a+='<button type="button" class="mark-done-btn por-act" onclick="window.openStageWork(\''+fb+'\',\''+key+'\')">Go to stage</button>';

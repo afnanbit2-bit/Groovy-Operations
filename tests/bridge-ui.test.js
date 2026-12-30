@@ -158,6 +158,6 @@ module.exports = async function () {
   s.ok('_brgCall refuses before any fetch unless brgCanBook (look only makes zero function calls)', /async function _brgCall\(fn, body\) \{\n  if \(!brgCanBook\(\)\) return/.test(src) && /async function _brgLoadInfo\(force\) \{\n  if \(!brgCanBook\(\)\) return null;/.test(src));
   s.ok('the rule lets QA read bridge_parcels and nothing writes', /match \/bridge_parcels\/\{doc\} \{ allow read: if isQaRead\(\) \|\| \(signedIn\(\) && userEmail\(\) in \[[^\]]+\]\); allow write: if false; \}/.test(read('firestore.rules')));
   const ver = Number(/const CACHE_VERSION = 'v(\d+)'/.exec(sw)[1]);
-  s.ok('CACHE_VERSION bumped past origin/main (v578)', ver >= 579, 'v' + ver);
+  s.ok('CACHE_VERSION bumped past origin/main (v585)', ver >= 586, 'v' + ver);
   return s;
 };

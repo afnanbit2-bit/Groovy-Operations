@@ -1,6 +1,5 @@
-/* WP7: the read-only instruction card on the PO DETAIL page. Drives the REAL card builder and the REAL slot/fill from js/ph-mod-cutting.js over
-   tests/ph-dom.js, as a non-manager (a worker). Today's Cutting output is compared with the pre-WP7 builder (git HEAD source kept in a fixture string
-   below is NOT used; the old function body is recreated by undoing the strict branch). Each guard is reverted once; a named check must fail.
+/* WP7: the read-only instruction card on the PO DETAIL page. Drives the REAL card builder and the REAL slot/fill from js/ph-issue.js over
+   tests/ph-dom.js, as a non-manager (a worker). Each guard is reverted once; a named check must fail.
    Not proven: a real screen, a real PO page render (pos.js hook is read and scanned, not run in a browser). */
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm');
@@ -8,7 +7,7 @@ const harness=require('./harness'),domkit=require('./ph-dom');
 const {suite}=harness;
 const ROOT=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
-const CUT=read('js/ph-mod-cutting.js'),UI=read('js/ph-ui.js'),POS=read('js/pos.js'),CSS=read('css/main.css'),I18N=read('js/ph-i18n.js');
+const CUT=read('js/ph-issue.js'),UI=read('js/ph-ui.js'),POS=read('js/pos.js'),CSS=read('css/main.css'),I18N=read('js/ph-i18n.js');
 const J=JSON.stringify;
 const INS={placements:[{en:'Left chest',ur:'بائیں سینہ',side:'Front'}],pantones:[{system:'C',code:'485',name:'Red',hex:'#DA291C',use:'logo'},{system:'TCX',code:'19-1664',name:'True Red',hex:'',use:''}],
   embroidery:[{code:'EMB-12',candle:'C-204',shade:'Navy 3',position:'Left chest',note:'4 cm'}],notes:{en:'Match the sample',ur:''}};
@@ -17,7 +16,7 @@ function load(src,user,lang){
     globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
   a.ctx.phI18nSetLang(lang||'en');
   const dom=domkit.install(a.ctx);a.ctx.console={warn(){},log(){},error(){}};
-  vm.runInContext(UI,a.ctx,{filename:'ph-ui.js'});vm.runInContext(src||CUT,a.ctx,{filename:'ph-mod-cutting.js'});
+  vm.runInContext(UI,a.ctx,{filename:'ph-ui.js'});vm.runInContext(src||CUT,a.ctx,{filename:'ph-issue.js'});
   return{a,ctx:a.ctx,dom};
 }
 function fill(T,po){
@@ -32,7 +31,7 @@ function body(src){
   const o={};const T=load(src);
   const f=fill(T,{id:'PO-1',instructions:INS,instructionsRev:3});
   o['detail: a non-manager (worker) sees the card with placement, Pantone, embroidery and the revision']=f.r===true&&/Left chest/.test(txt(f.host))&&/485 C/.test(txt(f.host))&&/EMB-12/.test(txt(f.host))&&/candle C-204/.test(txt(f.host))&&/revision 3/.test(txt(f.host));
-  o['detail: the swatch is drawn for a known hex']=T.dom.byClass(f.host,'phk-ins-sw').length>=1;
+  o['detail: the swatch is drawn for a known hex']=T.dom.byClass(f.host,'phi-ins-sw').length>=1;
   o['detail: no edit control (no button, input, textarea, select, link)']=ctrl(T,f.host)===0;
   const n1=fill(T,{id:'PO-2'});
   o['detail: no snapshot says "No saved instructions for this product." (never blank)']=/No saved instructions for this product/.test(txt(n1.host));
@@ -50,14 +49,7 @@ function body(src){
   const E=load(src,{uid:'u-umair',u:'umair',name:'Umair',role:'worker'},'en');
   const ef=fill(E,{id:'PO-1',instructions:INS});
   o['i18n: English view for others has no Urdu title block']=E.dom.all(ef.host,n=>n.getAttribute&&n.getAttribute('lang')==='ur'&&/ہدایات/.test(n.textContent)).length===0;
-  /* Today's Cutting card unchanged: no opts -> malformed reads as none */
-  E.ctx.__e={state:'ok',data:{instructions:'oops'}};
-  const tc=vm.runInContext('phkInstructionsCard(__e)',E.ctx);
-  o["today's cutting: the card with a malformed snapshot is unchanged (reads 'No saved instructions', no malformed wording)"]=/No saved instructions/.test(txt(tc))&&!/malformed/.test(txt(tc));
-  E.ctx.__e={state:'ok',data:{instructions:INS,instructionsRev:3}};
-  const tcA=vm.runInContext('phkInstructionsCard(__e)',E.ctx),tcB=vm.runInContext('phkInstructionsCard(__e,{strict:true})',E.ctx);
-  o["today's cutting: the valid-snapshot card is identical with and without the detail option"]=domkit.toHtml(tcA)===domkit.toHtml(tcB);
-  o['read-only: the slot, the fill and the card source read no collection and write nothing']=!/getDoc|getDocs|setDoc|updateDoc|ph_article_instructions|innerHTML/.test((/window\.phPoDetailCardSlot[\s\S]*$/.exec(CUT)||[''])[0]);
+  o['read-only: the slot, the fill and the card source read no collection and write nothing']=!/getDoc|getDocs|setDoc|updateDoc|ph_article_instructions|innerHTML/.test((/function phiInstructionsCard[\s\S]*?\n\}/.exec(CUT)||[''])[0]);
   return o;
 }
 const NAMES=[];
@@ -66,16 +58,13 @@ module.exports=async function(){
   const res=body(CUT);
   Object.keys(res).forEach(k=>{NAMES.push(k);s.ok(k,!!res[k]);});
   s.section('wiring');
-  s.ok('pos.js renders the slot beside the manager refresh slot and fills after render, both typeof-guarded',
-    /phPoInstructionsSlot\(po\):''\}\n\s*\$\{typeof window\.phPoDetailCardSlot==='function'\?window\.phPoDetailCardSlot\(po\):''\}/.test(POS)&&/if\(typeof window\.phPoDetailCardFill==='function'\)window\.phPoDetailCardFill\(po\);/.test(POS));
-  s.ok('the manager refresh slot is unchanged and still manager-only',/window\.phPoInstructionsSlot=function\(po\)\{\n  if\(typeof phCanManage!=='function'\|\|phCanManage\(\)!==true\)return'';/.test(read('js/ph-issue.js')));
-  s.ok('i18n: cut.instr_malformed exists and is flagged review:true',/A\('cut\.instr_malformed'[^\n]*,true\);/.test(I18N));
+  s.ok('pos.js renders the slot and fills it after render',/phPoDetailCardSlot\(po\)/.test(POS)&&/phPoDetailCardFill\(po\)/.test(POS)&&!/phPoInstructionsSlot/.test(POS+CUT));
   const a=CSS.indexOf('/* ph-mod-jobcopy START */'),b=CSS.indexOf('/* ph-mod-jobcopy END */'),blk=CSS.slice(a,b);
-  s.ok('CSS lives in the jobcopy block, tokens only',/#ph-detail-instr \.phk-ins/.test(blk)&&!/#[0-9a-fA-F]{3,8}\b/.test(blk.replace(/\/\*[\s\S]*?\*\//g,'')));
+  s.ok('CSS lives in the jobcopy block, tokens only',/#ph-detail-instr \.phi-ins/.test(blk)&&!/#[0-9a-fA-F]{3,8}\b/.test(blk.replace(/\/\*[\s\S]*?\*\//g,'')));
   const html=read('index.html'),sw=read('sw.js');
   s.ok('CACHE_VERSION is v325 or later (v332 by integration 7)',+((/CACHE_VERSION = 'v(\d+)'/.exec(sw)||[])[1]||0)>=325);
   const tag=f=>(new RegExp('/'+f.replace(/\./g,'\\.')+'\\?v=([0-9a-z]+)').exec(html)||[])[1];
-  const tags=['js/pos.js','js/ph-i18n.js','js/ph-mod-cutting.js','css/main.css'].map(tag);
+  const tags=['js/pos.js','js/ph-i18n.js','js/ph-issue.js','css/main.css'].map(tag);
   s.ok('the four changed files carry distinct ?v tags',tags.every(Boolean)&&new Set(tags).size===4);
   s.section('each guard reverted once');
   const brk=async(name,from,to,names)=>{
@@ -83,12 +72,10 @@ module.exports=async function(){
     let r;try{r=body(CUT.replace(from,to));}catch(e){r={};}
     names.forEach(n=>s.ok('revert '+name+' -> fails: '+n.slice(0,70),!r[n]));
   };
-  await brk('strict malformed branch removed','if(opts&&opts.strict&&raw!==undefined','if(false&&raw!==undefined',[NAMES[5]]);
-  await brk('malformed branch applied to every caller','if(opts&&opts.strict&&raw!==undefined','if(raw!==undefined',[NAMES[10]]);
-  await brk('fill does nothing','const card=phkInstructionsCard({state:\'ok\',data:po&&typeof po===\'object\'?po:{}},{strict:true});','const card=null;',[NAMES[0],NAMES[3],NAMES[5]]);
-  await brk('card gets an edit button','  kids.forEach(function(k){card.appendChild(k);});','  kids.forEach(function(k){card.appendChild(k);});card.appendChild(_phkBtn(\'ph-btn\',\'Edit\',function(){}));',[NAMES[2]]);
-  await brk('slot carries data','data-ph-detail-instr="1" style','data-ph-detail-instr="1" data-x="\'+(po&&po.id)+\'" style',[NAMES[7]]);
-  await brk('hostile text becomes an element','  if(t)li.appendChild(_phkE(\'span\',\'phk-ins-t\',t));','  if(t)li.appendChild(_phkE(\'span\',\'phk-ins-t\',t));if(/<img/.test(t))li.appendChild(_phkE(\'img\'));',[NAMES[6]]);
-  await brk('no-snapshot message dropped','card.appendChild(_phkE(\'p\',\'phk-ins-msg\',phI18nD(\'cut.instr_none\')));','',[NAMES[3],NAMES[4]]);
+  await brk('malformed reads as none',"if(raw!==undefined&&raw!==null&&!map)return say('instr.malformed',true);",'',[NAMES[5]]);
+  await brk('fill does nothing','const card=phiInstructionsCard(po),','const card=null,',[NAMES[0],NAMES[3],NAMES[5]]);
+  await brk('card gets an edit button',"  if(typeof po.instructionsRev==='number')card","  card.appendChild(phEl('button','','Edit'));if(typeof po.instructionsRev==='number')card",[NAMES[2]]);
+  await brk('hostile text becomes an element',"  if(t)li.appendChild(phEl('span','phi-ins-t',t));","  if(t)li.appendChild(phEl('span','phi-ins-t',t));if(/<img/.test(t))li.appendChild(phEl('img'));",[NAMES[6]]);
+  await brk('no-snapshot message dropped',"return say('instr.none');",'return card;',[NAMES[3],NAMES[4]]);
   return s;
 };

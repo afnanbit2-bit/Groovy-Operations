@@ -21,10 +21,11 @@ const harness=require('./harness.js');
 const PEOPLE={
   afnan:{uid:'u-afnan',email:'afnan@groovy.op',u:'afnan',name:'Afnan'},ammar:{uid:'u-ammar',email:'ammar@groovy.op',u:'ammar',name:'Ammar'},
   mustafa:{uid:'u-mustafa',email:'mustafa@groovy.op',u:'mustafa',name:'Mustafa'},faizan:{uid:'u-faizan',email:'faizan@groovy.op',u:'faizan',name:'Faizan'},
-  haris:{uid:'u-haris',email:'haris@groovy.op',u:'haris',name:'Haris'},arfat:{uid:'u-arfat',email:'arfat@groovy.op',u:'arfat',name:'Arfat'},
+  haris:{uid:'u-haris',email:'haris@groovy.op',u:'haris',name:'Haris'},shahmeer:{uid:'u-shahmeer',email:'shahmeer@groovy.op',u:'shahmeer',name:'Shahmeer'},arfat:{uid:'u-arfat',email:'arfat@groovy.op',u:'arfat',name:'Arfat'},
   uzaib:{uid:'u-uzaib',email:'uzaib@groovy.op',u:'uzaib',name:'Kashif'},raees:{uid:'u-raees',email:'raees@groovy.op',u:'raees',name:'Raees'},
   umair:{uid:'u-umair',email:'umair@groovy.op',u:'umair',name:'Umair'},qa:{uid:'8TKOO3GKhBb0NSEEK15LFTIAshI2',email:'claude@groovy.op',u:'claude',name:'Claude QA'}
 };
+const QC5=['faizan','haris','afnan','ammar','mustafa'];
 let pass=0,fail=0;
 async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}catch(e){fail++;console.log('  FAIL '+name+'\n       '+String(e&&e.message||e).split('\n')[0]);}}
 const clone=x=>x===undefined?x:JSON.parse(JSON.stringify(x));
@@ -61,7 +62,7 @@ function seedPo(fk,total){
   return cut;
 }
 async function main(){
-  const env=await initializeTestEnvironment({projectId:'demo-qc',firestore:{rules:fs.readFileSync(path.join(REPO,'firestore.rules'),'utf8'),
+  const env=await initializeTestEnvironment({projectId:'demo-qc',firestore:{rules:fs.readFileSync(process.env.RULES_FILE||path.join(REPO,'firestore.rules'),'utf8'),
     host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTORE_EMULATOR_HOST.split(':')[0]:'127.0.0.1',port:process.env.FIRESTORE_EMULATOR_HOST?Number(process.env.FIRESTORE_EMULATOR_HOST.split(':')[1]):8080}});
   const as=w=>w==='anon'?env.unauthenticatedContext().firestore():env.authenticatedContext(w.uid,{email:w.email}).firestore();
   const seedAll=async state=>{await env.clearFirestore();await env.withSecurityRulesDisabled(async c=>{const d=c.firestore();for(const p of Object.keys(state))await setDoc(doc(d,...p.split('/')),state[p]);});};
@@ -78,7 +79,7 @@ async function main(){
   async function scenario(actor,fn,total){
     const fk=mkFake();seedPo(fk,total||70);
     [['329','M',15],['330','M',19],['331','L',18],['332','L',18]].forEach(b=>{fk.store['bundles/B'+b[0]]={bundleId:'B'+b[0],bundleNumber:+b[0],poId:PO,size:b[1],units:b[2]};});
-    const app=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js'],session:{uid:actor.uid,u:actor.u,name:actor.name,email:actor.email,role:'owner'},globals:Object.assign({},fk.api,{navigator:{onLine:true},auth:{currentUser:null},console:{warn(){},log(){},error(){}}})});
+    const app=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/vendor-pass.js'],session:{uid:actor.uid,u:actor.u,name:actor.name,email:actor.email,role:'owner'},globals:Object.assign({},fk.api,{navigator:{onLine:true},auth:{currentUser:null},console:{warn(){},log(){},error(){}}})});
     const call=async e=>{app.ctx.session={uid:actor.uid,u:actor.u,name:actor.name,email:actor.email,role:'owner'};return app.run('(async()=>{return await '+e+';})()');};
     const bad=await fn(call,fk);
     return{fk,commits:fk.commits,bad};
@@ -99,7 +100,7 @@ async function main(){
   };
   console.log('the real writers, each allowed person: every commit accepted by the rules as that person');
   const byActor={};
-  for(const w of ['faizan','haris','afnan','ammar','mustafa']){   // haris = faizan since M2
+  for(const w of ['faizan','haris','shahmeer','afnan','ammar','mustafa']){   // haris = faizan since M2, shahmeer since 27 Dec 2026
     const sc=await scenario(PEOPLE[w],flow);byActor[w]=sc;
     await t(w+': the scenario ran clean through the writers (start, 4 receipts with bundles, a void, close ready) with '+sc.commits.length+' commits',async()=>{if(sc.bad.length)throw new Error(JSON.stringify(sc.bad.map(b=>b&&(b.error||b.code))));if(sc.commits.length<8)throw new Error('only '+sc.commits.length+' commits');});
     for(let i=0;i<sc.commits.length;i++){
@@ -132,7 +133,7 @@ async function main(){
     for(let i=0;i<n;i++)await t(w+': commit '+(i+1)+' accepted',async()=>{await assertSucceeds(run(sc.commits[i],PEOPLE[w],PEOPLE[w]));});
   }
   const closeIdx=2,reopenIdx=3;
-  for(const w of ['faizan','haris','arfat','uzaib'])   // haris stays refused: close SHORT is a manager step (isProdOpsManager), and haris is floor, like faizan
+  for(const w of ['faizan','haris','shahmeer','arfat','uzaib'])   // haris stays refused: close SHORT is a manager step (isProdOpsManager), and haris is floor, like faizan
     await t(w+' cannot close SHORT (the same commit, identity rewritten)',async()=>{await assertFails(run(shorts.afnan.commits[closeIdx],PEOPLE[w],PEOPLE.afnan));});
   await t('Mustafa cannot REOPEN (an owner step)',async()=>{await assertFails(run(shorts.afnan.commits[reopenIdx],PEOPLE.mustafa,PEOPLE.afnan));});
   await t('Faizan cannot REOPEN',async()=>{await assertFails(run(shorts.afnan.commits[reopenIdx],PEOPLE.faizan,PEOPLE.afnan));});
@@ -151,7 +152,7 @@ async function main(){
     return out.filter(r=>!r||r.ok!==true);
   });
   const ov1={};
-  for(const w of ['faizan','haris','mustafa','afnan']){
+  for(const w of ['faizan','haris','shahmeer','mustafa','afnan']){
     const sc=await mkOver(w,1,'');ov1[w]=sc;
     await t(w+': 71 of 70 ran clean through the writers',async()=>{if(sc.bad.length)throw new Error(JSON.stringify(sc.bad.map(b=>b&&(b.error||b.code))));});
     for(let i=0;i<sc.commits.length;i++)await t(w+': over-by-1 commit '+(i+1)+' accepted (the over lot is commit 5, the ready close commit 6)',async()=>{await assertSucceeds(run(sc.commits[i],PEOPLE[w],PEOPLE[w]));});
@@ -164,8 +165,44 @@ async function main(){
     await t(w+': 75 of 70 ran clean through the writers (a manager close with reason and cause)',async()=>{if(sc.bad.length)throw new Error(JSON.stringify(sc.bad.map(b=>b&&(b.error||b.code))));});
     for(let i=0;i<sc.commits.length;i++)await t(w+': over-by-5 commit '+(i+1)+' accepted (lot 5 is over the tolerance, commit 6 the over close)',async()=>{await assertSucceeds(run(sc.commits[i],PEOPLE[w],PEOPLE[w]));});
   }
-  for(const w of ['faizan','haris','arfat','uzaib'])
+  for(const w of ['faizan','haris','shahmeer','arfat','uzaib'])
     await t(w+' cannot close an over-beyond-tolerance PO (the same commit, identity rewritten)',async()=>{await assertFails(run(ov5.afnan.commits[5],PEOPLE[w],PEOPLE.afnan));});
+  console.log('pieces lost at a vendor, and garment dye');
+  // 200 cut. The verdict keeps the true cut and carries the loss beside it: that is the total these rules judge
+  const mkLost=async(w,lost,ask)=>scenario(PEOPLE[w],async(call,fk)=>{
+    Object.assign(fk.store['pos/'+PO],{qty:200,sizes:{M:100,L:100},cutQty:{M:100,L:100},cutBySize:{M:100,L:100}},ask&&ask.dye?{work:{dye:true}}:{});
+    if(lost)fk.store['gatepasses/GP-1274']={id:'GP-1274',poId:PO,gpType:'garments',gpReason:'process',purpose:'Printing',dest:'Asghar Printing',closedShort:true,expectReturn:false,totalUnits:200,returnedQty:200-lost};
+    return[await call('phQcAddLot("'+PO+'",{sizes:{M:100,L:'+(100-lost)+'}},{expectedRev:0})'),await call('phQcClose("'+PO+'",{expectedRev:1'+(ask&&ask.x||'')+'})')].filter(r=>!r||r.ok!==true);
+  });
+  for(const w of QC5){
+    const sc=await mkLost(w,3);
+    await t(w+': 3 of 200 lost at the printer, inside the tolerance: received and closed plain, by the writers and by the rules',async()=>{if(sc.bad.length||sc.commits.length!==2)throw new Error(JSON.stringify(sc.bad));for(const c of sc.commits)await assertSucceeds(run(c,PEOPLE[w],PEOPLE[w]));
+      const v=sc.commits[1].writes.find(x=>x.path==='po_qc_recon/'+PO).data.closeVerdict.total;if(v.cut!==200||v.lost!==3||v.expected!==197)throw new Error(JSON.stringify(v));});
+  }
+  const L10={};
+  for(const w of ['mustafa','afnan','ammar']){
+    const sc=L10[w]=await mkLost(w,10);
+    await t(w+': 10 of 200 lost: a manager closes, the reason is written by itself, the rules accept it',async()=>{if(sc.bad.length)throw new Error(JSON.stringify(sc.bad));for(const c of sc.commits)await assertSucceeds(run(c,PEOPLE[w],PEOPLE[w]));
+      const o=sc.commits[1].writes.find(x=>x.path==='po_qc_recon/'+PO).data.overrides[0];if(o.reason!=='10 lost at Asghar Printing, GP-1274'||o.cause!=='other')throw new Error(JSON.stringify(o));});
+  }
+  for(const w of ['faizan','haris']){
+    const sc=await mkLost(w,10);
+    await t(w+': 10 of 200 lost: the writer sends him to a manager, and the rules refuse the same close',async()=>{if(sc.bad.length!==1||sc.bad[0].code!=='forbidden'||!/10 lost at Asghar Printing, GP-1274/.test(sc.bad[0].error))throw new Error(JSON.stringify(sc.bad));await assertFails(run(L10.afnan.commits[1],PEOPLE[w],PEOPLE.afnan));});
+  }
+  for(const w of ['mustafa','afnan']){
+    const sc=await mkLost(w,0,{dye:true,x:',drop:["dye"],reason:"dyed at Febknit before the passes"'});
+    await t(w+': a garment dye PO closed without its pass, with a reason',async()=>{if(sc.bad.length)throw new Error(JSON.stringify(sc.bad));for(const c of sc.commits)await assertSucceeds(run(c,PEOPLE[w],PEOPLE[w]));});
+  }
+  console.log('QC asks the managers to close (po.qcAsk)');
+  for(const w of ['faizan','haris']){
+    const sc=await scenario(PEOPLE[w],async(call,fk)=>{
+      const l=await call('phQcAddLot("'+PO+'",{sizes:{M:30}},{expectedRev:0})'),q=await call('phQcAsk("'+PO+'",{recv:30,want:70})'),again=await call('phQcAsk("'+PO+'",{recv:30,want:70})');
+      return[l,q,again].filter(r=>!r||r.ok!==true).concat(again.already?[]:['asked twice']);
+    });
+    await t(w+': the question is one commit on the PO, accepted; the second press adds none',async()=>{if(sc.bad.length||sc.commits.filter(c=>c.writes.length).length!==2)throw new Error(JSON.stringify(sc.bad)+sc.commits.length);await assertSucceeds(run(sc.commits[1],PEOPLE[w],PEOPLE[w]));});
+    if(w==='faizan')await t('a manager dismisses it for himself',async()=>{const c=sc.commits[1],po=clone(c.pre['pos/'+PO]),q=c.writes[0].data.qcAsk;po.qcAsk=q;
+      await assertSucceeds(run({pre:Object.assign({},c.pre,{['pos/'+PO]:po}),writes:[{op:'update',path:'pos/'+PO,data:{qcAsk:Object.assign({},q,{readBy:['ammar']})}}]},PEOPLE.ammar,PEOPLE.ammar));});
+  }
   await env.cleanup();
   console.log('\n'+pass+' passed, '+fail+' failed');
   process.exit(fail?1:0);

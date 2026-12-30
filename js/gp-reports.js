@@ -282,7 +282,8 @@ function gprDigestPlan(model, day, deciders) {
   }));
 }
 function _gprDataReady() {
-  const failed = (typeof _posLoadFailed !== 'undefined') ? _posLoadFailed : null;
+  const st = typeof gplPassState === 'function' ? gplPassState() : null;
+  const failed = st ? (st.state === 'loading' ? null : st.names) : (typeof _posLoadFailed !== 'undefined') ? _posLoadFailed : null;
   if (failed === null || failed === undefined) return { ok: false, why: 'Gate passes are still loading. Open this tab again in a moment.', loading: true };
   const bad = failed.filter(n => n === 'gatepasses' || n === 'returns');
   if (bad.length) return { ok: false, why: 'Could not read ' + bad.join(' and ') + '. No figure is shown until it loads: nothing here is a zero. Press Refresh above.', failed: bad };

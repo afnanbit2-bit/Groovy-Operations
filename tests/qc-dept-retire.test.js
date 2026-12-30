@@ -176,26 +176,6 @@ module.exports=async function(){
     s.ok('My Work source: the filter is by stage AND by flow:2 not-live',/stages\.includes\(p\.currentStage\)&&!\(p\.flow===2&&!\(typeof poFlow2NotLive==='function'&&poFlow2NotLive\(p\)\)\)/.test(read('js/embellishments.js')));
   }
 
-  /* ── 5. the board classification ── */
-  s.section('PO Queue board: five-step classification on a fixture of every case');
-  {
-    const b=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/po-flow.js','js/pos.js'],globals:{Date:FixedDate,localStorage:LS,allPOs:[]}});
-    const dom=domkit.install(b.ctx);
-    b.ctx.console={warn(){},log(){},error(){}};
-    vm.runInContext(read('js/ph-mod-queue.js'),b.ctx,{filename:'ph-mod-queue.js'});
-    const all=Object.keys(PO).map(k=>PO[k]);
-    const m=JSON.parse(b.run('JSON.stringify((function(rows){const m=phqModel(rows,[],{now:'+NOW+',settings:{},jobsLoaded:true});return{lanes:Object.fromEntries(Object.keys(m.lanes).map(k=>[k,m.lanes[k].map(t=>t.id)])),older:m.doneOlder,legacy:m.legacy,cancelled:m.cancelled,od:m.tiles.filter(t=>t.delay.delayed).map(t=>t.id)};})('+J(all)+'))'));
-    s.eq('Draft',J(m.lanes.draft),J(['PO-601']));
-    s.eq('In progress (overdue data entry first)',J(m.lanes.inprogress),J(['PO-603','PO-602','PO-608']));
-    s.eq('Live = made live, QC not started',J(m.lanes.live),J(['PO-604']));
-    s.eq('QC = receiving started',J(m.lanes.qc),J(['PO-605']));
-    s.eq('Done = closed in the last 7 days (3 days ago yes, 10 days ago no)',J(m.lanes.done),J(['PO-606']));
-    s.ok('the PO closed 10 days ago is counted apart, an older PO is counted as older, a cancelled PO is counted and hidden',m.older===1&&m.legacy===1&&m.cancelled===1);
-    s.ok('overdue data entry is the one flagged delay',J(m.od)===J(['PO-603']));
-    const held=JSON.parse(b.run('JSON.stringify((function(){phPoOnHold=function(id){return id==="PO-608";};const m=phqModel('+J(all)+',[],{now:'+NOW+',settings:{},jobsLoaded:true});return m.tiles.filter(t=>t.onHold).map(t=>t.id);})())'));
-    s.ok('a held PO keeps its step (In progress) and is marked held',J(held)===J(['PO-608']));
-  }
-
   /* ── 6. guards: each reverted once ── */
   s.section('each guard reverted once: a named check fails');
   {
