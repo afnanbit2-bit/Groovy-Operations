@@ -2780,7 +2780,7 @@ const FRAGMENTS={
     const app=loadApp({files:['js/store-stock-core.js','js/store.js'],globals:{
       allItems:[],_invFilterCat:'all',_invSearchQ:'',_invSort:'category',
       _catLabel:k=>k.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase()),
-      getStatus:()=>'ok',getBal:()=>0
+      getBal:()=>0
     }});
     // Only the chip row is under test; renderInventory pulls in far more.
     const html=app.run(`(()=>{
