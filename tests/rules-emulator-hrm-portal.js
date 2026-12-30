@@ -887,9 +887,12 @@ function splice(base,snippets){
     await reset();await seed('employees/e1',{name:'x',username:'x',advanceBalance:0});
     {const db=as(QA);await assertFails(runTransaction(db,async tx=>{tx.update(doc(db,'employees','e1'),{advanceBalance:5});}));}
   });
-  await t('QA: the Master Accounts family stays refused (ma_*, owner-only by design)',async()=>{
+  await t('QA: the Master Accounts family is look-only (ma_*: get and list allowed, every write refused)',async()=>{
     await reset();await seed('ma_accounts/m1',{name:'x'});
-    await assertFails(rd(QA,'ma_accounts/m1'));await assertFails(getDocs(collection(as(QA),'ma_accounts')));
+    await assertSucceeds(rd(QA,'ma_accounts/m1'));await assertSucceeds(getDocs(collection(as(QA),'ma_accounts')));
+    await assertFails(setDoc(doc(as(QA),'ma_accounts','m2'),{name:'y'}));
+    await assertFails(updateDoc(doc(as(QA),'ma_accounts','m1'),{name:'y'}));
+    await assertFails(deleteDoc(doc(as(QA),'ma_accounts','m1')));
     await assertSucceeds(rd(AFNAN,'ma_accounts/m1'));
   });
   await t('QA: every proposed rules file starts each read rule with isQaRead()',async()=>{
