@@ -648,6 +648,7 @@ html.aa-on .topbar{top:30px}
 .gp-tabs{display:flex;gap:2px;background:var(--border);padding:3px;border-radius:10px;margin-bottom:14px}
 .gp-tab{flex:1;padding:9px 10px;background:transparent;border:none;border-radius:8px;font-size:14px;font-weight:500;cursor:pointer;font-family:inherit;color:var(--muted);transition:all .15s;white-space:nowrap}
 .gp-tab.active{background:var(--surface);color:var(--dark);font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.1)}
+.gp-tab[aria-pressed="true"].active{font-weight:700;box-shadow:inset 0 0 0 2px var(--dark)}
 /* ── Cash Ledger action bar — desktop-aware positioning ── */
 .cash-action-bar{position:fixed;bottom:0;left:var(--sidebar);right:0;z-index:115;padding:10px 20px;background:var(--surface);backdrop-filter:blur(10px);border-top:1px solid var(--border);display:flex;gap:8px;align-items:center;box-shadow:0 -2px 16px rgba(0,0,0,.07)}
 /* ── Returns badges ── */
@@ -838,6 +839,8 @@ html.aa-on .topbar{top:30px}
 @keyframes gv-barslide{0%{transform:translateX(-120%)}100%{transform:translateX(330%)}}
 #gv-overlay{position:fixed;inset:0;z-index:100001;display:flex;align-items:center;justify-content:center;background:rgba(20,20,22,.34);opacity:0;pointer-events:none;transition:opacity .16s}
 #gv-overlay.on{opacity:1;pointer-events:auto}
+#gv-overlay .gv-esc{display:none;position:absolute;left:50%;bottom:12%;transform:translateX(-50%);padding:10px 18px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--dark);font:inherit;cursor:pointer}
+#gv-overlay.esc .gv-esc{display:block}
 /* The animated G wing logo is the app loader. It is always BARE: no box, card, pill or backing colour
    behind it, and no visible text under it (the label is visually hidden for screen readers). Only the
    full-screen dim of the blocking overlay sits behind it. */
