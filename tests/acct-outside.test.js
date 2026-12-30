@@ -140,7 +140,8 @@ module.exports=async function(){
   s.eq('… nothing went out',a.writes(),'[]');
   a.run("_acctWizard={step:0,data:{name:'x',terms:{mode:''},meter:{},contact:{}}};document.getElementById=i=>i==='wz-name'?{value:'FEB knit'}:null;1");await a.run('window.acctWzNav(1)');s.ok('… nor make it a second time',/Accounts > Vendors/.test(a.toast())&&a.run('_acctWizard.step')===0);
   // the month close: the same document, to the last field
-  const shut=async x=>{x.run(`confirm=t=>{ASK=t;return true;};var ASK='';document.getElementById=i=>({'acct-close-counted':{value:'71000'},'acct-close-note':{value:'counted'},'acct-close-bank-mcb':{value:'59000'}})[i]||null;_acctWhCloseBlock=async()=>null;Date.now=()=>1.8e12;1`);x.writes();await x.run(`window.acctCloseMonth('${PREV}')`);const w=JSON.parse(x.writes());return{ask:x.run('ASK'),w,toast:x.toast()};};
+  const now=Date.now;   // the app here shares this clock with every later suite: it is put back
+  const shut=async x=>{try{x.run(`confirm=t=>{ASK=t;return true;};var ASK='';document.getElementById=i=>({'acct-close-counted':{value:'71000'},'acct-close-note':{value:'counted'},'acct-close-bank-mcb':{value:'59000'}})[i]||null;_acctWhCloseBlock=async()=>null;Date.now=()=>1.8e12;1`);x.writes();await x.run(`window.acctCloseMonth('${PREV}')`);const w=JSON.parse(x.writes());return{ask:x.run('ASK'),w,toast:x.toast()};}finally{Date.now=now;}};
   const canon=v=>J(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(i=>[i,x[i]])):x);   // a map has no order
   const [b4,af]=await pair('afnan'),q4=await shut(b4),qa=await shut(af),doc4=q4.w.find(x=>x[0]==='acct_closes');
   s.ok('a month can be closed after the move',!!doc4&&qa.w.length===q4.w.length,qa.toast);s.eq('… with the same question',qa.ask,q4.ask);
