@@ -53,7 +53,8 @@ async function suggest() {
   }
 }
 function addRow() {
-  if (!draft.value) draft.value = { year: year.value, rows: [], err: '' }
+  // Start from the saved list of this year (as Suggest does), never empty: an empty draft would remove every saved holiday on Save.
+  if (!draft.value) draft.value = H.startDraft(year.value, hs.list, [])
   draft.value.rows.push(H.blankRow())
 }
 function edit(id: string, f: (r: H.DraftRow) => H.DraftRow) {
@@ -216,7 +217,7 @@ const cells = computed(() => {
 
     <Dialog v-if="askReason" title="Change the public holidays?" @close="askReason = false">
       <p style="margin: 0 0 10px; font-size: 13px" data-testid="summary">{{ plan && plan.ok ? plan.summary : '' }}.</p>
-      <p style="margin: 0 0 10px; font-size: 13px">This will notify all employees. Write why.</p>
+      <p style="margin: 0 0 10px; font-size: 13px" data-testid="notify-note">Saving adds a notice to the Notifications list of every employee, with this summary and your reason. Write why.</p>
       <div class="kform" style="grid-template-columns: 1fr"><div class="kf"><label for="hol-reason">Reason</label><textarea id="hol-reason" v-model="reason" class="inp ta" rows="3" maxlength="300" /></div></div>
       <div v-if="err" class="se-err" role="alert" data-testid="save-error">{{ err }}</div>
       <template #footer><button class="btn out" type="button" data-close @click="askReason = false">Back</button><button class="btn pri" type="button" :disabled="busy" data-testid="save-ok" :title="whyOff({ off: !hs.writeOn })" @click="confirmSave">Save holidays</button></template>
