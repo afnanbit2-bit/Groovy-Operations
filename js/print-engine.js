@@ -170,7 +170,7 @@ const _PRINT_URDU_DEFAULTS = {
    type is A4 portrait exactly as before. `data.page` / `data.orientation`
    still win when given. */
 const _PRINT_PAGE_DEFAULTS = {
-  'bstock-carton': { w: 420, h: 595 },   // A5 portrait, drawn by _renderBstockCarton
+  'bstock-carton': { w: 595.28, h: 841.89 },   // A4 portrait; named here because _renderBstockCarton draws its own layout and footer
   'ma-receipt': { w: 420, h: 595 },
   'ma-voucher': { w: 420, h: 595 },
   'ma-collection': { w: 420, h: 595 }
@@ -3714,19 +3714,19 @@ function _drawQrMatrix(doc, matrix, x, y, size) {
   }
 }
 
-/* ── B-stock carton — A5 packing list with the BOX NUMBER (QC M0.7) ─────────
-   ONE carton, A5 portrait (a custom page: it draws its own layout and footer; English only, no
+/* ── B-stock carton — A4 packing list with the BOX NUMBER ───────────────────
+   ONE carton, A4 portrait, black on white: no grey, no fill but the codes (it draws its own layout and footer; English only, no
    Urdu, no bilingual component). The caller (js/production.js bstockPrintCarton -> bstockCartonPdfData) computes every
    figure and builds the QR matrix and the Code 128 bars; the engine formats and draws, and names no library.
    data = { id:'CTN-012', status:'open'|'transferred'|'void', transferredOn, transferBy, destination,
             printedAt, printedBy, boxedBy:[names], firstBoxed, lastChange, lineCount, totalPieces, rev,
-            rows:[{po, code, name, size, qty}] (one per PO x article x size, already summed and sorted),
+            rows:[{po, code, name, size, qty, faults:'Hole 3, Stain 2'}] (one per PO x article x size, already summed and sorted),
             sizeSummary:[{size, qty}], qr:bool[][], barcode:[1|0...], barcodeText, deviceCopy:bool }
-   One page up to BSC_ONE_PAGE_ROWS (14) rows; more rows continue on further pages with the table head repeated,
-   "Page n of N" on every page, and the TOTAL, size strip and signature lines on the LAST page only. A cell too long
-   for its column is cut with an ellipsis (never wrapped, never overflowing). */
-const BSC_ONE_PAGE_ROWS = 14, BSC_ROW_H = 16, BSC_M = 28;
-const BSC_COLS = [{ k: 'po', t: 'PO', w: 58 }, { k: 'art', t: 'ARTICLE', w: 200 }, { k: 'size', t: 'SIZE', w: 50, c: 1 }, { k: 'qty', t: 'QTY', w: 56, c: 1 }];
+   Up to BSC_ONE_PAGE_ROWS (17) one-line rows are one page. More rows, or rows with long faults, go on to further pages with the
+   table head repeated, "Page n of N" on every page, and the TOTAL, size strip and signature lines on the LAST page only. An article
+   takes two lines at most, then an ellipsis; the faults are never cut (they are what the buyer reads), the row grows. */
+const BSC_ONE_PAGE_ROWS = 17, BSC_ROW_H = 18, BSC_LINE_H = 11.5, BSC_M = 36, BSC_TOP1 = 362, BSC_TOPN = 94, BSC_TAIL_TOP = 676, BSC_BOTTOM = 786;
+const BSC_COLS = [{ k: 'po', t: 'PO', w: 62 }, { k: 'art', t: 'ARTICLE', w: 190 }, { k: 'size', t: 'SIZE', w: 44, c: 1 }, { k: 'qty', t: 'QTY', w: 44, c: 1 }, { k: 'faults', t: 'FAULTS', w: 183 }];
 function _bscStr(v) { return v == null ? '' : String(v); }
 function _bscFit(doc, text, w) {
   let s = _bscStr(text);
@@ -3734,184 +3734,187 @@ function _bscFit(doc, text, w) {
   while (s && doc.getTextWidth(s + '…') > w) s = s.slice(0, -1);
   return s + '…';
 }
+/* words into lines no wider than w; a word longer than a line is broken; past max lines the last one ends in an ellipsis */
+function _bscWrap(doc, text, w, max) {
+  const lines = [];
+  let cur = '';
+  _bscStr(text).split(/\s+/).filter(Boolean).forEach(word => {
+    if (cur && doc.getTextWidth(cur + ' ' + word) <= w) { cur += ' ' + word; return; }
+    if (cur) lines.push(cur);
+    cur = word;
+    while (doc.getTextWidth(cur) > w && cur.length > 1) {
+      let k = cur.length - 1;
+      while (k > 1 && doc.getTextWidth(cur.slice(0, k)) > w) k--;
+      lines.push(cur.slice(0, k)); cur = cur.slice(k);
+    }
+  });
+  if (cur) lines.push(cur);
+  if (max && lines.length > max) return lines.slice(0, max - 1).concat([_bscFit(doc, lines.slice(max - 1).join(' '), w)]);
+  return lines.length ? lines : [''];
+}
 function _bscStatus(d) {
   const st = _bscStr(d.status).toLowerCase();
   if (st === 'transferred') return { word: 'TRANSFERRED', sub: d.transferredOn ? _bscStr(d.transferredOn) : 'sealed and sent', text: 'Transferred' + (d.transferredOn ? ' ' + d.transferredOn : '') };
   if (st === 'void') return { word: 'VOID', sub: 'carton cancelled', text: 'Void' };
   return { word: 'OPEN', sub: 'contents may change', text: 'Open (not sent)' };
 }
-function _bscRowPlan(n) {
-  /* page rows: top of the rows on page 1 / a continuation, and how many rows each can take with and without the tail */
-  const top1 = 250, topN = 76, tailTop = 474, noTailBottom = 560;
-  const cap = (top, bottom) => Math.max(1, Math.floor((bottom - top) / BSC_ROW_H));
-  const pages = [];
-  let left = n, first = true;
+/* rows (with their heights) -> pages [{top, from, to, last}] */
+function _bscRowPlan(hs) {
+  const pages = [], fits = (from, room) => { let k = from, h = 0; while (k < hs.length && h + hs[k] <= room + 0.01) h += hs[k++]; return k; };
+  let from = 0;
   while (true) {
-    const top = first ? top1 : topN;
-    const withTail = cap(top, tailTop), noTail = cap(top, noTailBottom);
-    if (left <= withTail) { pages.push({ top, rows: left, last: true }); break; }
-    let take = Math.min(noTail, left);
-    if (take === left) take = Math.max(1, left - 3);   // never leave the totals alone on a page of their own
-    pages.push({ top, rows: take, last: false });
-    left -= take; first = false;
+    const top = pages.length ? BSC_TOPN : BSC_TOP1;
+    if (fits(from, BSC_TAIL_TOP - top) >= hs.length) { pages.push({ top, from, to: hs.length, last: true }); return pages; }
+    let to = Math.max(from + 1, fits(from, BSC_BOTTOM - top));
+    if (to >= hs.length) to = Math.max(from + 1, hs.length - 3);   // never leave the totals alone on a page of their own
+    if (to >= hs.length) { pages.push({ top, from, to: hs.length, last: false }, { top: BSC_TOPN, from: hs.length, to: hs.length, last: true }); return pages; }   // one row as tall as the page
+    pages.push({ top, from, to, last: false });
+    from = to;
   }
-  return pages;
 }
-function _bscHead(doc, d, W, M, cont, pageNo, pageCount) {
-  const ink = PRINT_COLORS.black, grey = PRINT_COLORS.greyAccent;
+function _bscHead(doc, d, W, M, cont) {
+  const ink = PRINT_COLORS.black;
   _setFont(doc, PRINT_FONTS.display, 'bold', cont ? 16 : 22, ink);
-  const bk = _pc(PRINT_COLORS.black);
-  doc.setDrawColor(bk[0], bk[1], bk[2]); doc.setLineWidth(0.8);
+  doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.8);
   doc.text('GROOVY', M, M + (cont ? 12 : 17), { renderingMode: 'fillThenStroke' });
   if (cont) {
-    _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 11, ink);
+    _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 12, ink);
     doc.text(_bscStr(d.id) + ' — continued', W - M, M + 11, { align: 'right' });
   } else {
-    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, grey);
+    _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 9, ink);
     doc.text('B-STOCK CARTON', W - M, M + 8, { align: 'right' });
     doc.text('PACKING LIST', W - M, M + 19, { align: 'right' });
   }
-  doc.setDrawColor(bk[0], bk[1], bk[2]); doc.setLineWidth(1.4);
+  doc.setLineWidth(1.4);
   const ly = M + (cont ? 20 : 26);
   doc.line(M, ly, W - M, ly);
 }
 function _bscTableHead(doc, M, y) {
   const w = BSC_COLS.reduce((a, c) => a + c.w, 0);
-  const sh = _pc(PRINT_COLORS.greyShade), ln = _pc('#262626');
-  doc.setFillColor(sh[0], sh[1], sh[2]); doc.rect(M, y, w, BSC_ROW_H - 2, 'F');
-  doc.setDrawColor(ln[0], ln[1], ln[2]); doc.setLineWidth(0.7); doc.rect(M, y, w, BSC_ROW_H - 2, 'S');
-  _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 7.5, PRINT_COLORS.text);
+  doc.setDrawColor(0, 0, 0); doc.setLineWidth(1.2); doc.rect(M, y, w, BSC_ROW_H, 'S');
+  _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 8.5, PRINT_COLORS.black);
   let x = M;
-  BSC_COLS.forEach(c => { doc.text(c.t, c.c ? x + c.w / 2 : x + 5, y + 9.2, c.c ? { align: 'center' } : undefined); x += c.w; });
-  return y + BSC_ROW_H - 2;
+  BSC_COLS.forEach(c => { doc.text(c.t, c.c ? x + c.w / 2 : x + 5, y + 12, c.c ? { align: 'center' } : undefined); x += c.w; });
 }
-function _bscRow(doc, M, y, r) {
-  const w = BSC_COLS.reduce((a, c) => a + c.w, 0);
-  const ln = _pc('#262626');
-  doc.setDrawColor(ln[0], ln[1], ln[2]); doc.setLineWidth(0.5);
-  doc.rect(M, y, w, BSC_ROW_H, 'S');
-  let x = M;
-  BSC_COLS.slice(0, -1).forEach(c => { x += c.w; doc.line(x, y, x, y + BSC_ROW_H); });
-  const art = [r.code, r.name].filter(Boolean).join(' · ');
-  x = M;
-  _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 8.5, PRINT_COLORS.text);
-  doc.text(_bscFit(doc, r.po, BSC_COLS[0].w - 8), x + 5, y + 11); x += BSC_COLS[0].w;
-  _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8.5, PRINT_COLORS.text);
-  doc.text(_bscFit(doc, art, BSC_COLS[1].w - 10), x + 5, y + 11); x += BSC_COLS[1].w;
-  _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 8.5, PRINT_COLORS.text);
-  doc.text(_bscFit(doc, r.size, BSC_COLS[2].w - 6), x + BSC_COLS[2].w / 2, y + 11, { align: 'center' }); x += BSC_COLS[2].w;
-  _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8.5, PRINT_COLORS.text);
-  doc.text(_bscFit(doc, r.qty, BSC_COLS[3].w - 6), x + BSC_COLS[3].w / 2, y + 11, { align: 'center' });
+/* the lines of one row's cells, and its height */
+function _bscCells(doc, r) {
+  _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 9.5, PRINT_COLORS.black);
+  const art = _bscWrap(doc, [r.code, r.name].filter(Boolean).join(' · '), BSC_COLS[1].w - 10, 2), faults = _bscWrap(doc, r.faults || '—', BSC_COLS[4].w - 10);
+  return { r, art, faults, h: BSC_ROW_H + (Math.max(art.length, faults.length) - 1) * BSC_LINE_H };
+}
+function _bscRow(doc, M, y, c) {
+  const w = BSC_COLS.reduce((a, k) => a + k.w, 0), r = c.r;
+  doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.5);
+  doc.rect(M, y, w, c.h, 'S');
+  const at = []; let x = M;
+  BSC_COLS.forEach((k, i) => { at.push(x); if (i) doc.line(x, y, x, y + c.h); x += k.w; });
+  _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 9.5, PRINT_COLORS.black);
+  doc.text(_bscFit(doc, r.po, BSC_COLS[0].w - 8), at[0] + 5, y + 12.5);
+  doc.text(_bscFit(doc, r.size, BSC_COLS[2].w - 6), at[2] + BSC_COLS[2].w / 2, y + 12.5, { align: 'center' });
+  doc.text(_bscFit(doc, r.qty, BSC_COLS[3].w - 6), at[3] + BSC_COLS[3].w / 2, y + 12.5, { align: 'center' });
+  _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 9.5, PRINT_COLORS.black);
+  c.art.forEach((t, i) => doc.text(t, at[1] + 5, y + 12.5 + i * BSC_LINE_H));
+  c.faults.forEach((t, i) => doc.text(t, at[4] + 5, y + 12.5 + i * BSC_LINE_H));
 }
 function _renderBstockCarton(doc, data) {
   const d = data || {};
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
-  const M = BSC_M, TW = W - 2 * M;
-  const rows = Array.isArray(d.rows) ? d.rows : [];
-  const plan = _bscRowPlan(rows.length || 1);
-  const N = plan.length;
-  const grey = PRINT_COLORS.greyAccent, ink = PRINT_COLORS.text, black = PRINT_COLORS.black;
-  const ln = _pc('#262626');
-  const st = _bscStatus(d);
-  let idx = 0;
+  const M = BSC_M, TW = W - 2 * M, ink = PRINT_COLORS.black, tw = BSC_COLS.reduce((a, c) => a + c.w, 0);
+  const cells = (Array.isArray(d.rows) ? d.rows : []).map(r => _bscCells(doc, r));
+  const plan = _bscRowPlan(cells.length ? cells.map(c => c.h) : [BSC_ROW_H]);
+  const N = plan.length, st = _bscStatus(d);
   plan.forEach((pg, pi) => {
     if (pi > 0) doc.addPage();
     const cont = pi > 0;
-    _bscHead(doc, d, W, M, cont, pi + 1, N);
-    let y;
+    _bscHead(doc, d, W, M, cont);
+    doc.setDrawColor(0, 0, 0);
     if (!cont) {
+      /* what the box is, for whoever sells it */
+      doc.setLineWidth(2.4); doc.rect(M, M + 36, TW, 44, 'S');
+      _setFont(doc, PRINT_FONTS.display, 'bold', 28, ink);
+      doc.text('Sell as B grade', W / 2, M + 68, { align: 'center' });
       /* BOX NUMBER, very large */
-      _setFont(doc, PRINT_FONTS.display, 'bold', 42, black);
-      const bk = _pc(PRINT_COLORS.black); doc.setDrawColor(bk[0], bk[1], bk[2]); doc.setLineWidth(1.1);
-      doc.text(_bscFit(doc, d.id, TW - 120), M, M + 66, { renderingMode: 'fillThenStroke' });
-      _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8.5, grey);
-      doc.text('Box number', M, M + 79);
-      /* status stamp: a ruled box with the WORD in it (never colour alone) */
-      const sw = 104, sh = 34, sx = W - M - sw, sy = M + 40;
-      doc.setDrawColor(ln[0], ln[1], ln[2]); doc.setLineWidth(1.6); doc.rect(sx, sy, sw, sh, 'S');
-      _setFont(doc, PRINT_FONTS.display, 'bold', 15, black);
-      doc.text(_bscFit(doc, st.word, sw - 10), sx + sw / 2, sy + 16, { align: 'center' });
-      _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 7.5, ink);
-      doc.text(_bscFit(doc, st.sub, sw - 10), sx + sw / 2, sy + 28, { align: 'center' });
+      _setFont(doc, PRINT_FONTS.display, 'bold', 60, ink);
+      doc.setLineWidth(1.3);
+      doc.text(_bscFit(doc, d.id, TW - 150), M, M + 136, { renderingMode: 'fillThenStroke' });
+      _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 9, ink);
+      doc.text('Box number', M, M + 150);
+      /* status stamp: a ruled box with the WORD in it */
+      const sw = 128, sh = 40, sx = W - M - sw, sy = M + 96;
+      doc.setLineWidth(1.6); doc.rect(sx, sy, sw, sh, 'S');
+      _setFont(doc, PRINT_FONTS.display, 'bold', 16, ink);
+      doc.text(_bscFit(doc, st.word, sw - 10), sx + sw / 2, sy + 18, { align: 'center' });
+      _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 9, ink);
+      doc.text(_bscFit(doc, st.sub, sw - 10), sx + sw / 2, sy + 32, { align: 'center' });
       /* codes row: barcode left, QR right (drawn only when the caller handed them over) */
-      const cy = M + 88;
-      const bars = Array.isArray(d.barcode) && d.barcode.length ? d.barcode : null;
-      const QRS = 46, hasQr = Array.isArray(d.qr) && d.qr.length > 0;
+      const cy = M + 164, QRS = 62;
+      const bars = Array.isArray(d.barcode) && d.barcode.length ? d.barcode : null, hasQr = Array.isArray(d.qr) && d.qr.length > 0;
       if (bars) {
-        const quiet = 10, n = bars.length;
-        const avail = TW - (hasQr ? QRS + 12 : 0) - quiet * 2;
-        let X = 1.2; if (n * X > avail) X = Math.max(0.8, avail / n);
-        const bx = M + quiet, by = cy + 2;
+        const quiet = 14, n = bars.length, avail = TW - (hasQr ? QRS + 12 : 0) - quiet * 2, X = Math.min(1.5, Math.max(0.8, avail / n));
+        const bx = M + quiet;
         doc.setFillColor(0, 0, 0);
         let i = 0;
         while (i < n) {
           if (!bars[i]) { i++; continue; }
           let j = i; while (j < n && bars[j]) j++;
-          doc.rect(bx + i * X, by, (j - i) * X, 28, 'F');
+          doc.rect(bx + i * X, cy, (j - i) * X, 38, 'F');
           i = j;
         }
-        if (d.barcodeText) { _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, ink); doc.text(_bscStr(d.barcodeText), bx + (n * X) / 2, by + 38, { align: 'center' }); }
+        if (d.barcodeText) { _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 9, ink); doc.text(_bscStr(d.barcodeText), bx + (n * X) / 2, cy + 50, { align: 'center' }); }
       }
-      if (hasQr) _drawQrMatrix(doc, d.qr, W - M - QRS, cy - 2, QRS);
+      if (hasQr) _drawQrMatrix(doc, d.qr, W - M - QRS, cy - 4, QRS);
       /* facts grid, two columns, two rows */
-      const gy = M + 138, gh = 26, cw = TW / 2;
-      doc.setDrawColor(ln[0], ln[1], ln[2]); doc.setLineWidth(0.8);
+      const gy = M + 228, gh = 28, cw = TW / 2;
+      doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.8);
       doc.rect(M, gy, TW, gh * 2, 'S'); doc.line(M + cw, gy, M + cw, gy + gh * 2); doc.line(M, gy + gh, M + TW, gy + gh);
       const boxed = Array.isArray(d.boxedBy) ? d.boxedBy.filter(Boolean).join(', ') : _bscStr(d.boxedBy);
       const facts = [
         ['DATE PRINTED', d.printedAt ? String(d.printedAt).split(' ').slice(0, 3).join(' ') : ''],
         ['STATUS', st.text],
         ['BOXED BY', boxed || '—'],
-        ['CONTENTS', (d.lineCount != null ? d.lineCount : rows.length) + ' lines · ' + (d.totalPieces != null ? d.totalPieces : 0) + ' pcs' + (d.rev ? ' · rev ' + d.rev : '')]
+        ['CONTENTS', (d.lineCount != null ? d.lineCount : cells.length) + ' lines · ' + (d.totalPieces != null ? d.totalPieces : 0) + ' pcs' + (d.rev ? ' · rev ' + d.rev : '')]
       ];
       facts.forEach((f, k) => {
         const fx = M + (k % 2) * cw + 8, fy = gy + Math.floor(k / 2) * gh;
-        _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 6.5, grey); doc.text(f[0], fx, fy + 9);
-        _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 9.5, black); doc.text(_bscFit(doc, f[1] || '—', cw - 16), fx, fy + 20);
+        _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 7.5, ink); doc.text(f[0], fx, fy + 10);
+        _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 10.5, ink); doc.text(_bscFit(doc, f[1] || '—', cw - 16), fx, fy + 22);
       });
-      _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 7.5, black);
-      doc.text('PRODUCTS IN THIS CARTON', M, gy + gh * 2 + 12);
-      y = _bscTableHead(doc, M, 234);
-    } else {
-      y = _bscTableHead(doc, M, 60);
+      _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 9, ink);
+      doc.text('PRODUCTS IN THIS CARTON', M, gy + gh * 2 + 15);
     }
-    /* rows of this page */
+    _bscTableHead(doc, M, pg.top - BSC_ROW_H);
     let ry = pg.top;
-    if (!rows.length) {
-      _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8.5, grey);
-      doc.text('Empty carton: nothing is boxed in it.', M + 5, ry + 11);
+    if (!cells.length) {
+      _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 9.5, ink);
+      doc.text('Empty carton: nothing is boxed in it.', M + 5, ry + 12.5);
       ry += BSC_ROW_H;
     }
-    for (let k = 0; k < pg.rows && idx < rows.length; k++, idx++) { _bscRow(doc, M, ry, rows[idx]); ry += BSC_ROW_H; }
+    for (let k = pg.from; k < pg.to && k < cells.length; k++) { _bscRow(doc, M, ry, cells[k]); ry += cells[k].h; }
     if (pg.last) {
-      /* TOTAL (the only red), size strip, signatures */
-      const tw = BSC_COLS.reduce((a, c) => a + c.w, 0);
-      const ty = ry + 6, rd = _pc(PRINT_COLORS.red);
-      doc.setDrawColor(rd[0], rd[1], rd[2]); doc.setLineWidth(1.3); doc.rect(M, ty, tw, 20, 'S');
-      doc.line(M + tw - BSC_COLS[3].w, ty, M + tw - BSC_COLS[3].w, ty + 20);
-      _setFont(doc, PRINT_FONTS.display, 'bold', 10.5, black);
-      doc.text('TOTAL PIECES', M + 6, ty + 14);
-      doc.text(_bscFit(doc, d.totalPieces != null ? d.totalPieces : 0, BSC_COLS[3].w - 6), M + tw - BSC_COLS[3].w / 2, ty + 14, { align: 'center' });
-      const sy = ty + 26;
-      const ss = Array.isArray(d.sizeSummary) ? d.sizeSummary : [];
-      doc.setDrawColor(ln[0], ln[1], ln[2]); doc.setLineWidth(0.7); doc.rect(M, sy, tw, 18, 'S');
-      _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 8.5, black);
-      doc.text(_bscFit(doc, 'By size:  ' + (ss.map(s => s.size + ' ' + s.qty).join('  ·  ') || '—'), tw - 12), M + 6, sy + 12);
-      const gy2 = 546;
-      doc.setDrawColor(ln[0], ln[1], ln[2]); doc.setLineWidth(0.8);
-      const half = (TW - 20) / 2;
+      const ty = ry + 6;
+      doc.setDrawColor(0, 0, 0); doc.setLineWidth(1.6); doc.rect(M, ty, tw, 22, 'S');
+      const qx = M + BSC_COLS[0].w + BSC_COLS[1].w + BSC_COLS[2].w;
+      _setFont(doc, PRINT_FONTS.display, 'bold', 12, ink);
+      doc.text('TOTAL PIECES', M + 6, ty + 15);
+      doc.text(_bscFit(doc, d.totalPieces != null ? d.totalPieces : 0, BSC_COLS[3].w), qx + BSC_COLS[3].w / 2, ty + 15, { align: 'center' });
+      const sy = ty + 28, ss = Array.isArray(d.sizeSummary) ? d.sizeSummary : [];
+      doc.setLineWidth(0.7); doc.rect(M, sy, tw, 20, 'S');
+      _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 9.5, ink);
+      doc.text(_bscFit(doc, 'By size:  ' + (ss.map(s => s.size + ' ' + s.qty).join('  ·  ') || '—'), tw - 12), M + 6, sy + 13.5);
+      const gy2 = 766, half = (TW - 20) / 2;
+      doc.setLineWidth(0.8);
       doc.line(M, gy2, M + half, gy2); doc.line(M + half + 20, gy2, M + TW, gy2);
-      _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, grey);
-      doc.text('Packed / sealed by', M, gy2 + 10); doc.text('Received by', M + half + 20, gy2 + 10);
+      _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 9, ink);
+      doc.text('Packed / sealed by', M, gy2 + 12); doc.text('Received by', M + half + 20, gy2 + 12);
     }
     /* footer: every page */
     const fy = H - M + 6;
-    doc.setDrawColor(204, 204, 204); doc.setLineWidth(0.5); doc.line(M, fy - 10, W - M, fy - 10);
-    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 6.5, grey);
+    doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.4); doc.line(M, fy - 11, W - M, fy - 11);
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 7.5, ink);
     doc.text('GROOVY · B-Stock Carton · Internal Use Only', M, fy);
     const right = ['Printed ' + _bscStr(d.printedAt) + (d.printedBy ? ' by ' + d.printedBy : ''), 'page ' + (pi + 1) + ' of ' + N].join(' · ');
-    doc.text(_bscFit(doc, right, TW - 190), W - M, fy, { align: 'right' });
-    if (d.deviceCopy && !cont) { _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 6.5, black); doc.text('Printed from the device copy: may be out of date.', M, fy + 9); }
+    doc.text(_bscFit(doc, right, TW - 210), W - M, fy, { align: 'right' });
+    if (d.deviceCopy && !cont) doc.text('Printed from the device copy: may be out of date.', M, fy + 10);
   });
 }
 

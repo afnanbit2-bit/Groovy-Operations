@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on every deploy that changes a precached file; the
  * activate handler deletes every cache from a prior version.
  */
-const CACHE_VERSION = 'v598';
+const CACHE_VERSION = 'v599';
 const STATIC_CACHE = `groovy-ops-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `groovy-ops-runtime-${CACHE_VERSION}`;
 // Deliberately NOT version-scoped: a Cloudinary delivery URL is immutable
@@ -31,6 +31,7 @@ const PRECACHE_URLS = [
   '/pantone-importer.html',
   '/manifest.json',
   '/css/main.css',
+  '/css/grvy-studio.css',
   '/css/workbench.css',
   '/assets/data/pantone-tcx.json',
   '/js/diagnostics.js',
@@ -81,6 +82,7 @@ const PRECACHE_URLS = [
   '/js/fabric.js',
   '/js/piece-weekly.js',
   '/js/production.js',
+  '/js/qc-bstock.js',
   '/js/si-cache.js',
   '/js/shopify.js',
   '/js/fulfillment.js',

@@ -441,10 +441,11 @@ window.bookTransfer=async function(fbKey){
 // are rework buckets that later resolve to Barcode (fixed) or B-stock (fails).
 // Two terminal pools per size: barcode-ready (= passed + rework→barcode) and
 // bstock (= bstock + rework→bstock). See PO_PRODUCTION_FLOW_PLAN.md §4.5.
+// The stored kind stays 'washing'; people read "Cleaning", because washing is what they call garment dye.
 const QC_BUCKETS=[
   {key:'passed',    label:'QC Passed', color:'#16a34a'},
   {key:'rafu',      label:'Rafu',      color:'#d97706'},
-  {key:'washing',   label:'Washing',   color:'#0891b2'},
+  {key:'washing',   label:'Cleaning',  color:'#0891b2'},
   {key:'alteration',label:'Alteration',color:'#7c3aed'},
   {key:'bstock',    label:'B-stock',   color:'#dc2626'},
 ];
@@ -572,8 +573,9 @@ function _renderQCDetail(po){
     <td style="padding:8px;text-align:center;color:var(--accent-urgent);font-weight:600">${bs[sz]||0}</td>
   </tr>`).join('');
   // Disposition form (selected size)
-  const pendSizes=PO_FLOW_SIZES.filter(sz=>(pend[sz]||0)>0);
-  if(_qcSize&&!pendSizes.includes(_qcSize))_qcSize='';
+  const f2=po.flow===2;   // a new-style PO: fault labels and repair rounds (js/qc-bstock.js); an old one keeps the forms below
+  const pendSizes=f2?[]:PO_FLOW_SIZES.filter(sz=>(pend[sz]||0)>0);
+  if(!f2&&_qcSize&&!pendSizes.includes(_qcSize))_qcSize='';
   if(!_qcSize&&pendSizes.length)_qcSize=pendSizes[0];
   const dispPend=_qcSize?(pend[_qcSize]||0):0;
   const dispForm=!_qcCanRecord()?_QC_VIEW_ONLY:pendSizes.length?`
@@ -595,7 +597,7 @@ function _renderQCDetail(po){
       <button class="mark-done-btn" id="qc-record-btn" style="width:auto;padding:9px 18px" onclick="window.qcRecord('${po.fbKey}')">Record disposition ✓</button>
     </div>`:'<div class="empty" style="padding:12px;text-align:center">All received pieces have been QC-dispositioned.</div>';
   // Rework-resolution form
-  const rwSizes=PO_FLOW_SIZES.filter(sz=>(rw[sz]||0)>0);
+  const rwSizes=f2?[]:PO_FLOW_SIZES.filter(sz=>(rw[sz]||0)>0);
   if(_qcRwSize&&!rwSizes.includes(_qcRwSize))_qcRwSize='';
   if(!_qcRwSize&&rwSizes.length)_qcRwSize=rwSizes[0];
   const rwPend=_qcRwSize?(rw[_qcRwSize]||0):0;
@@ -625,8 +627,8 @@ function _renderQCDetail(po){
       </tr></thead><tbody>${recRows}</tbody>
     </table></div>
   </div>
-  <div class="card"><div class="card-title">Disposition <span style="font-weight:400;color:var(--muted);font-size:12px">split pending pieces — total can't exceed pending</span></div>${dispForm}</div>
-  <div class="card"><div class="card-title">Resolve rework <span style="font-weight:400;color:var(--muted);font-size:12px">rafu / washing / alteration → fixed or B-stock</span></div>${rwForm}</div>
+${f2?`<div class="grvy-studio qcb">${qcbSortCard(po,pend)}${qcbRepairCard(po)}</div>`:`<div class="card"><div class="card-title">Disposition <span style="font-weight:400;color:var(--muted);font-size:12px">split pending pieces — total can't exceed pending</span></div>${dispForm}</div>
+  <div class="card"><div class="card-title">Resolve rework <span style="font-weight:400;color:var(--muted);font-size:12px">rafu / cleaning / alteration → fixed or B-stock</span></div>${rwForm}</div>`}
   <div style="height:80px"></div>`;
 }
 
@@ -658,6 +660,8 @@ window.qcRecord=async function(fbKey){
   const entries=[];let sum=0;
   QC_BUCKETS.forEach(b=>{const q=parseInt(document.getElementById('qc-in-'+b.key)?.value)||0;if(q>0){entries.push({kind:b.key,qty:q});sum+=q;}});
   if(!sum){showToast('Enter at least one quantity.',true);return;}
+  const faults=po.flow===2&&typeof qcbSortTake==='function'?qcbSortTake(fbKey,size,entries):{};   // {bucket:[{f,n}]}: additive key `faults` on a new-style PO's rows
+  if(faults.error){showToast(faults.error,true);return;}
   if(_qcOfflineRefused())return;
   const bkey='disp:'+fbKey+':'+size;if(!_qcBusyStart(bkey))return;
   const btn=document.getElementById('qc-record-btn');if(btn){btn.disabled=true;btn.textContent='Saving…';}
@@ -677,7 +681,7 @@ window.qcRecord=async function(fbKey){
       const pend=qcPendingBySize(live)[size]||0;
       if(sum>pend)throw _qcRefusal(`Only ${pend} pcs of size ${size} are waiting for QC now (you entered ${sum}).${_qcLastBy(live.qcDispositions)} Your numbers are kept: change them and save again.`);
       const stamp=_qcRowStamp(live,now);
-      const newEntries=entries.map(e=>Object.assign({id:dispId+'-'+e.kind,dispId,size,kind:e.kind,qty:e.qty,ts,by:session.name},stamp));
+      const newEntries=entries.map(e=>Object.assign({id:dispId+'-'+e.kind,dispId,size,kind:e.kind,qty:e.qty,ts,by:session.name},stamp,live.flow===2&&faults[e.kind]?{faults:faults[e.kind]}:{}));
       merged=(Array.isArray(live.qcDispositions)?live.qcDispositions:[]).concat(newEntries);
       const patch={qcDispositions:merged};
       if(eref){
@@ -690,6 +694,7 @@ window.qcRecord=async function(fbKey){
       tx.update(poRef,patch);
     });
     if(already){showToast('Already saved: this disposition was recorded.');{const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}return;}
+    if(po.flow===2&&typeof qcbSortDone==='function')qcbSortDone(fbKey,size);
     _qcPatchPo(fbKey,entryCount===null?{qcDispositions:merged}:{qcDispositions:merged,qcEntryCount:entryCount});
     await logActivity('QC disposition',`${po.id} ${size} — ${entries.map(e=>e.kind+'×'+e.qty).join(', ')} by ${session.name}`).catch(()=>{});
     showToast(`Disposition recorded ✓ — ${sum} pcs`);
@@ -737,6 +742,8 @@ function _qcReworkRows(groups,from,fixed,failed,entryId,size,ts,by,stamp){
 // opts (optional, for scripts and tests; the screen passes none): {size, from:'rafu'|'washing'|'alteration', fixed, failed, qty, opId}.
 // With fixed and/or failed one entry can carry both destinations; `from` limits it to one bucket; `opId` makes a repeated press find
 // the first save ("already saved") instead of resolving more pieces.
+// A new-style PO's screen (js/qc-bstock.js) names ONE group and the repair the pieces come back from: {src, round:1|2, fixed, failed, again, faults:[{f,n}]}.
+// `again` = sent for the second repair: an entry in pos.qcLog, no row here. -> true when it is saved.
 window.qcResolveRework=async function(fbKey,dest,opts){
   opts=opts||{};
   if(!_qcCanRecord()){showToast('View only — your account cannot record QC.',true);return;}
@@ -746,36 +753,48 @@ window.qcResolveRework=async function(fbKey,dest,opts){
   let fixed=0,failed=0;
   if(opts.fixed!==undefined||opts.failed!==undefined){fixed=Math.max(0,parseInt(opts.fixed)||0);failed=Math.max(0,parseInt(opts.failed)||0);}
   else{const q=parseInt(opts.qty!=null?opts.qty:document.getElementById('qc-rw-qty')?.value)||0;if(dest==='barcode')fixed=q;else failed=q;}
-  const qty=fixed+failed;
-  if(qty<=0){showToast('Enter a quantity.',true);return;}
+  const qty=fixed+failed,again=opts.src?Math.max(0,parseInt(opts.again)||0):0;
+  if(qty+again<=0){showToast('Enter a quantity.',true);return;}
   const from=opts.from&&_QC_RW_BUCKETS.indexOf(opts.from)>-1?opts.from:'';
-  if(opts.from&&!from){showToast('Pick rafu, washing or alteration.',true);return;}
+  if(opts.from&&!from){showToast('Pick rafu, cleaning or alteration.',true);return;}
   if(_qcOfflineRefused())return;
-  const bkey='rework:'+fbKey+':'+size+':'+(opts.opId||(from+'/'+fixed+'/'+failed));if(!_qcBusyStart(bkey))return;   // a second press of the SAME entry while it saves does nothing
+  const bkey='rework:'+fbKey+':'+size+':'+(opts.opId||((opts.src||from)+'/'+(opts.round||1)+'/'+fixed+'/'+failed+'/'+again));if(!_qcBusyStart(bkey))return;   // a second press of the SAME entry while it saves does nothing
   try{
     const poRef=doc(db,'pos',fbKey),now=Date.now(),ts=new Date(now).toISOString();
     const entryId=opts.opId||('RWR-'+now+'-'+_qcRand4());
-    let merged=null,already=false;
+    let merged=null,already=false,log=null;
     await _qcTx(async tx=>{
-      merged=null;already=false;
+      merged=null;already=false;log=null;
       const live=await _qcLivePo(tx,poRef,po.id);
       const have=Array.isArray(live.qcDispositions)?live.qcDispositions:[];
-      if(opts.opId&&have.some(e=>e&&e.dispId===opts.opId)){already=true;return;}
+      const logNow=Array.isArray(live.qcLog)?live.qcLog:[];
+      if(opts.opId&&(have.some(e=>e&&e.dispId===opts.opId)||logNow.some(e=>e&&e.id===opts.opId))){already=true;return;}
+      if(opts.src){
+        const b=qcbBackBuild(live,{src:opts.src,round:opts.round,size,fixed,failed,again,faults:opts.faults,entryId,ts,by:session.name,u:session.u,now,stamp:_qcRowStamp(live,now)});
+        if(b.error)throw _qcRefusal(b.error);
+        const patch={};
+        if(b.rows.length)patch.qcDispositions=merged=have.concat(b.rows);
+        if(b.log)patch.qcLog=log=logNow.concat([b.log]);
+        tx.update(poRef,patch);
+        return;
+      }
       const groups=_qcReworkGroups(live,size);
       const bucketOpen=from?groups.filter(g=>g.from===from).reduce((a,g)=>a+g.openTagged,0):groups.reduce((a,g)=>a+g.open,0);
       const avail=Math.min(bucketOpen,qcInReworkBySize(live)[size]||0);
-      if(qty>avail)throw _qcRefusal(`Only ${avail} pcs of size ${size}${from?' ('+from+')':''} are in rework now (you entered ${qty}).${_qcLastBy(live.qcDispositions)}`);
+      if(qty>avail)throw _qcRefusal(`Only ${avail} pcs of size ${size}${from?' ('+(from==='washing'?'cleaning':from)+')':''} are in rework now (you entered ${qty}).${_qcLastBy(live.qcDispositions)}`);
       const rows=_qcReworkRows(groups,from,fixed,failed,entryId,size,ts,session.name,_qcRowStamp(live,now));
       if(rows.reduce((a,r)=>a+r.qty,0)!==qty)throw _qcRefusal(`Only part of those ${qty} pcs of size ${size} can be traced to a rework batch. Nothing was saved. Reload and try again.`);
       merged=have.concat(rows);
       tx.update(poRef,{qcDispositions:merged});
     });
-    if(already){showToast('Already saved: that rework entry was recorded a moment ago. Nothing was added twice.');return;}
-    _qcPatchPo(fbKey,{qcDispositions:merged});
+    if(already){showToast('Already saved: that rework entry was recorded a moment ago. Nothing was added twice.');return true;}
+    _qcPatchPo(fbKey,Object.assign({},merged?{qcDispositions:merged}:{},log?{qcLog:log}:{}));
     const detail=fixed&&failed?`fixed ${fixed}, failed ${failed}${from?' ('+from+')':''}`:`${qty} → ${fixed?'barcode':'bstock'}`;
-    await logActivity('QC rework resolved',`${po.id} ${size} — ${detail} by ${session.name}`).catch(()=>{});
-    showToast(fixed&&failed?`${fixed} ${size} fixed, ${failed} failed → B-stock ✓`:`${qty} ${size} resolved → ${fixed?'Barcode':'B-stock'} ✓`);
+    if(qty)await logActivity('QC rework resolved',`${po.id} ${size} — ${detail} by ${session.name}`).catch(()=>{});
+    if(again)await logActivity('QC repair again',`${po.id} ${size}×${again} by ${session.name}`).catch(()=>{});
+    showToast(opts.src?`${size}: ${[fixed&&fixed+' fixed',failed&&failed+' to B-stock',again&&again+' out for repair again'].filter(Boolean).join(', ')} ✓`:fixed&&failed?`${fixed} ${size} fixed, ${failed} failed → B-stock ✓`:`${qty} ${size} resolved → ${fixed?'Barcode':'B-stock'} ✓`);
     {const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}
+    return true;
   }catch(e){_qcFailToast(e);}
   finally{_qcBusyEnd(bkey);}
 };
@@ -800,84 +819,10 @@ async function loadBstockData(){
     _bstockLoaded=true;
   }catch(e){console.warn('[production] bstock load failed',e);}
 }
-function bstockAssignedBySize(po){
-  const out={};
-  (allBstockItems||[]).forEach(it=>{if(it.poId===po.id&&it.size)out[it.size]=(out[it.size]||0)+(Number(it.qty)||0);});
-  return out;
-}
-function bstockUnassignedBySize(po){
-  const gen=qcBstockBySize(po),asn=bstockAssignedBySize(po),out={};
-  PO_FLOW_SIZES.forEach(sz=>{const v=Math.max(0,(gen[sz]||0)-(asn[sz]||0));if(v)out[sz]=v;});
-  return out;
-}
-function _bstockOpenPOs(){
-  return (typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).filter(p=>_mapTotal(bstockUnassignedBySize(p))>0);
-}
+// The tab is drawn by js/qc-bstock.js: 'unassigned' (to box) | 'cartons' (open boxes) | 'sent' | 'old' (the old stock check).
+function renderBstock(){return qcbRender();}
 
-function renderBstock(){
-  const openCartons=allBstockCartons.filter(c=>c.status!=='transferred');
-  const totalPcs=allBstockItems.reduce((a,it)=>a+(Number(it.qty)||0),0);
-  const unas=_bstockOpenPOs().reduce((a,p)=>a+_mapTotal(bstockUnassignedBySize(p)),0);
-  return`<div class="page-head"><div class="page-title">B-Stock Inventory</div><div class="page-sub">${totalPcs} pcs boxed · ${allBstockCartons.length} carton${allBstockCartons.length!==1?'s':''} · ${unas} unassigned</div></div>
-  <div class="gp-tabs">
-    <button class="gp-tab${_bstockTab==='unassigned'?' active':''}" aria-pressed="${_bstockTab==='unassigned'}" onclick="window.bstockTab('unassigned')">Unassigned${unas?` (${unas})`:''}</button>
-    <button class="gp-tab${_bstockTab==='cartons'?' active':''}" aria-pressed="${_bstockTab==='cartons'}" onclick="window.bstockTab('cartons')">Cartons${openCartons.length?` (${openCartons.length})`:''}</button>
-  </div>
-  <div id="bstock-tab-content">${_bstockTab==='cartons'?_bstockCartonsHTML():_bstockUnassignedHTML()}</div>
-  <div style="height:80px"></div>`;
-}
-function _bstockCartonOptions(){
-  const open=allBstockCartons.filter(c=>c.status!=='transferred').sort((a,b)=>(b.no||0)-(a.no||0));
-  return`<option value="">Carton…</option>${open.map(c=>`<option value="${_gpEsc(c._id)}">${_gpEsc(c.id)}</option>`).join('')}<option value="__new__">+ New carton</option>`;
-}
-function _bstockUnassignedHTML(){
-  const pos=_bstockOpenPOs();
-  if(!pos.length)return'<div class="empty" style="padding:28px;text-align:center">No unassigned B-stock. Pieces marked B-stock at QC appear here to box.</div>';
-  const canAssign=!_qcQaView()&&(isPacking()||['owner','manager'].includes(session.role));
-  return pos.map(po=>{
-    const un=bstockUnassignedBySize(po);
-    const rows=PO_FLOW_SIZES.filter(sz=>(un[sz]||0)>0).map(sz=>`<tr style="border-bottom:1px solid var(--border)">
-      <td style="padding:8px;font-weight:700">${sz}</td>
-      <td style="padding:8px;text-align:center;color:var(--accent-urgent);font-weight:700">${un[sz]}</td>
-      ${canAssign?`<td style="padding:8px;text-align:right">
-        <div style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
-          <input id="bs-qty-${po.fbKey}-${sz}" type="number" min="1" max="${un[sz]}" placeholder="qty" style="width:64px;padding:6px;border:1px solid var(--border);border-radius:6px;font-size:14px;text-align:center;font-family:inherit">
-          <select id="bs-carton-${po.fbKey}-${sz}" style="padding:6px;border:1px solid var(--border);border-radius:6px;font-size:14px;font-family:inherit">${_bstockCartonOptions()}</select>
-          <button class="btn-outline" style="width:auto;padding:6px 12px;margin:0" onclick="window.bstockAssign('${po.fbKey}','${sz}')">Box</button>
-        </div></td>`:'<td></td>'}
-    </tr>`).join('');
-    return`<div class="card"><div class="card-title">${po.id} <span style="font-weight:400;color:var(--muted);font-size:13px">${_gpEsc(po.name||'')} · ${_gpEsc(po.code||'')}</span></div>
-      <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px">
-        <thead><tr style="background:var(--surface-2)"><th style="padding:8px;text-align:left;font-size:12px;text-transform:uppercase;color:var(--muted)">Size</th><th style="padding:8px;text-align:center;font-size:12px;text-transform:uppercase;color:var(--muted)">Unassigned</th><th></th></tr></thead>
-        <tbody>${rows}</tbody></table></div>
-    </div>`;
-  }).join('');
-}
-function _bstockCartonsHTML(){
-  if(!allBstockCartons.length)return'<div class="empty" style="padding:28px;text-align:center">No cartons yet. Box some B-stock from the Unassigned tab.</div>';
-  const canTransfer=!_qcQaView()&&(isPacking()||['owner','manager'].includes(session.role));
-  const cartons=allBstockCartons.slice().sort((a,b)=>(b.no||0)-(a.no||0));
-  return cartons.map(c=>{
-    const items=allBstockItems.filter(it=>it.cartonId===c._id);
-    const tot=items.reduce((a,it)=>a+(Number(it.qty)||0),0);
-    const transferred=c.status==='transferred';
-    return`<div class="card" style="${transferred?'opacity:.75':''}">
-      <div class="card-title" style="display:flex;justify-content:space-between;align-items:center">
-        <span class="bsc-box"><span class="bsc-boxlabel">Box</span> <span class="bsc-boxno">${_gpEsc(c.id)}</span> <span style="font-weight:400;color:var(--muted);font-size:13px">${tot} pcs · ${items.length} line${items.length!==1?'s':''}</span></span>
-        <span style="font-size:12px;font-weight:700;padding:3px 9px;border-radius:6px;background:${transferred?'#f0f0f0':'#dcfce7'};color:${transferred?'var(--muted)':'#16a34a'}">${transferred?'Transferred':'Open'}</span>
-      </div>
-      <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13.5px">
-        <thead><tr style="background:var(--surface-2)"><th style="padding:7px;text-align:left;font-size:11px;text-transform:uppercase;color:var(--muted)">PO</th><th style="padding:7px;text-align:left;font-size:11px;text-transform:uppercase;color:var(--muted)">Article</th><th style="padding:7px;text-align:center;font-size:11px;text-transform:uppercase;color:var(--muted)">Size</th><th style="padding:7px;text-align:center;font-size:11px;text-transform:uppercase;color:var(--muted)">Qty</th><th style="padding:7px;text-align:left;font-size:11px;text-transform:uppercase;color:var(--muted)">By</th></tr></thead>
-        <tbody>${items.map(it=>`<tr style="border-bottom:1px solid var(--border)"><td style="padding:7px;font-weight:600">${_gpEsc(it.poId||'')}</td><td style="padding:7px">${_gpEsc(it.productCode||it.article||'')}</td><td style="padding:7px;text-align:center;font-weight:700">${_gpEsc(it.size||'')}</td><td style="padding:7px;text-align:center;color:var(--accent-urgent);font-weight:700">${it.qty||0}</td><td style="padding:7px;color:var(--muted)">${_gpEsc(it.assignedBy||'')}</td></tr>`).join('')||'<tr><td colspan="5" style="padding:10px;text-align:center;color:var(--muted)">Empty carton</td></tr>'}</tbody>
-      </table></div>
-      <button class="mark-done-btn bsc-print-btn" style="width:auto;padding:8px 16px;margin-top:10px;margin-right:8px" onclick="window.bstockPrintCarton('${_gpEsc(c._id)}')">Print PDF (box ${_gpEsc(c.id)})</button>
-      ${(!transferred&&canTransfer&&items.length)?`<button class="mark-done-btn" style="width:auto;padding:8px 16px;margin-top:10px" onclick="window.bstockTransferCarton('${_gpEsc(c._id)}')">Transfer carton out →</button>`:''}
-    </div>`;
-  }).join('');
-}
-
-
-// ── QC M0.7: the carton sheet (A5 packing list with the BOX NUMBER) ────────────────────────────────────────────────────────
+// ── QC M0.7: the carton sheet (A4 packing list with the BOX NUMBER, the faults and "Sell as B grade") ────────────────────────────────────────────────────────
 // bstockCartonPdfData is PURE: the carton and its lines in, everything the print engine draws out (the engine computes nothing).
 // A line that is voided or has no positive quantity is left out; lines of one PO x article x size are summed (it is a packing list,
 // not the audit log). Sizes sort XS..2XL, then waist numbers, then anything else.
@@ -921,13 +866,14 @@ function bstockCartonPdfData(carton,items,opts){
   const rows=[],byKey={},bySize={},names=[];
   let total=0;
   live.forEach(it=>{
-    const q=Math.floor(Number(it.qty)),po=String(it.poId||''),code=String(it.productCode||it.article||''),size=String(it.size==null?'':it.size);
+    const q=Math.floor(Number(it.qty)),po=it.src==='old'?'Old stock':String(it.poId||''),code=String(it.productCode||it.article||''),size=String(it.size==null?'':it.size);
     const k=po+'\u0001'+code+'\u0001'+size;
-    if(!byKey[k]){byKey[k]={po,code,name:String(it.poName||''),size,qty:0};rows.push(byKey[k]);}
-    byKey[k].qty+=q;total+=q;bySize[size]=(bySize[size]||0)+q;
+    if(!byKey[k]){byKey[k]={po,code,name:String(it.poName||''),size,qty:0,faults:[]};rows.push(byKey[k]);}
+    byKey[k].faults.push([it.faults,1]);byKey[k].qty+=q;total+=q;bySize[size]=(bySize[size]||0)+q;
     if(it.assignedBy&&names.indexOf(String(it.assignedBy))<0)names.push(String(it.assignedBy));
   });
   rows.sort((a,b)=>(a.po<b.po?-1:a.po>b.po?1:0)||(a.code<b.code?-1:a.code>b.code?1:0)||_bscCmpSize(a.size,b.size));
+  rows.forEach(r=>{r.faults=qcbFaultsText(_qcbFaultSum(r.faults));});   // 'Hole 3, Stain 2'
   const sizeSummary=Object.keys(bySize).sort(_bscCmpSize).map(sz=>({size:sz,qty:bySize[sz]}));
   const status=c.voided?'void':(c.status==='transferred'?'transferred':'open');
   const boxedBy=names.length>3?names.slice(0,3).concat(['+ '+(names.length-3)]):names;
@@ -996,6 +942,8 @@ window.bstockAssign=async function(fbKey,size){
   const cartonSel=document.getElementById(`bs-carton-${fbKey}-${size}`)?.value||'';
   if(qty<=0){showToast('Enter a quantity.',true);return;}
   if(!cartonSel){showToast('Choose or create a carton.',true);return;}
+  const flt=po.flow===2&&typeof qcbBoxTake==='function'?qcbBoxTake(po,size,qty):{faults:[]};   // additive key `faults` on a new-style PO's line
+  if(flt.error){showToast(flt.error,true);return;}
   if(_qcOfflineRefused())return;
   const bkey='box:'+fbKey+':'+size;if(!_qcBusyStart(bkey))return;
   try{
@@ -1010,7 +958,7 @@ window.bstockAssign=async function(fbKey,size){
       if(qty>unas)throw _qcRefusal(`Only ${unas} pcs of size ${size} are waiting to be boxed now (you entered ${qty}). Someone else may have just boxed some; nothing was saved.`);
       const next=Object.assign({},boxed);next[size]=(next[size]||0)+qty;return next;
     };
-    const itemRec=(live,cid)=>Object.assign({id:itemId,poId:po.id,poName:po.name||'',productCode:po.code||'',article:po.code||'',size,qty,cartonId:cid,cartonNo:cid,assignedBy:session.name,assignedAt:stampIso,transferred:false,ts:now},_qcRowStamp(live,now));
+    const itemRec=(live,cid)=>Object.assign({id:itemId,poId:po.id,poName:po.name||'',productCode:po.code||'',article:po.code||'',size,qty,cartonId:cid,cartonNo:cid,assignedBy:session.name,assignedAt:stampIso,transferred:false,ts:now},_qcRowStamp(live,now),live.flow===2&&flt.faults.length?{faults:flt.faults}:{});
     let cartonId=cartonSel,boxedNext=null,itemDoc=null,cartonDoc=null,cartonCount=null;
     if(cartonSel==='__new__'){
       // The CTN number is minted INSIDE the transaction that writes the carton AND the first item boxed into it (createWithNextId).
@@ -1050,6 +998,7 @@ window.bstockAssign=async function(fbKey,size){
     if(Array.isArray(allBstockItems)&&!allBstockItems.some(x=>x&&x._id===itemId))allBstockItems.push(Object.assign({},itemDoc,{_id:itemId}));
     if(cartonDoc&&Array.isArray(allBstockCartons)){if(!allBstockCartons.some(x=>x&&x._id===cartonDoc._id))allBstockCartons.push(cartonDoc);}
     else if(Array.isArray(allBstockCartons)){const c=allBstockCartons.find(x=>x._id===cartonId);if(c)c.itemCount=cartonCount;}
+    if(typeof qcbBoxDone==='function')qcbBoxDone(fbKey,size,cartonId);
     await logActivity('B-stock boxed',`${po.id} ${size}×${qty} → ${cartonId} by ${session.name}`).catch(()=>{});
     showToast(`${qty} ${size} → ${cartonId} ✓`);
     const m=_qcdSlot('bstock');if(m)m.innerHTML=renderBstock();
@@ -1083,7 +1032,7 @@ window.bstockTransferCarton=async function(cartonId){
       const live=[];
       for(const it of lines){
         const is=await tx.get(doc(db,'bstock_items',it._id));
-        if(is&&typeof is.exists==='function'&&is.exists()){const d=is.data()||{};if(!d.transferred)live.push(it._id);}
+        if(is&&typeof is.exists==='function'&&is.exists()){const d=is.data()||{};if(!d.transferred&&!d.voided)live.push(it._id);}
       }
       if(typeof c.itemCount==='number'&&c.itemCount!==lines.length)throw _qcRefusal(`${cartonId} changed while you were looking at it (${c.itemCount} lines now, you saw ${lines.length}). Reload and try again. Nothing was changed.`);
       tx.update(cRef,{status:'transferred',transferredAt:iso,transferBy:session.name});
