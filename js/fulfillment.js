@@ -392,6 +392,7 @@ window.showFulfillTab=function(tab){
   else if(tab==='accounts'&&_fulfillCanAccounts()){_fulfillSection='accounts';}
   else if(tab==='purchases'&&_fulfillCanPurchases()){_fulfillSection='purchases';}
   else if(tab==='returns'&&_fulfillCanReturns()){_fulfillSection='returns';}
+  else if(tab==='receive'&&_fulfillCanReceive()){_fulfillSection='receive';}
   else{_fulfillSection='reporting';_fulfillTab=(['entry','log'].includes(tab)||(tab==='settings'&&_fulfillCanLookSettings())?tab:'analytics');}
   // No .then/.catch here: the render marks the nav itself (see
   // renderFulfillmentPage), and a render that THROWS must stay an unhandled
@@ -408,12 +409,15 @@ function _fulfillCanAccounts(){return typeof whsCanView==='function'&&whsCanView
 function _fulfillCanPurchases(){return typeof pbuyCanLook==='function'&&pbuyCanLook();}
 // The Returns section (courier returns received at the warehouse, js/warehouse-returns.js): Umair, Mustafa and the owners, by USERNAME. typeof-guarded, fails closed.
 function _fulfillCanReturns(){return typeof wrtCanLook==='function'&&wrtCanLook();}
+// The Receive stock section (js/receive-stock.js): the names in WHR_PILOT_USERS. typeof-guarded, fails closed.
+function _fulfillCanReceive(){return typeof whrCanLook==='function'&&whrCanLook();}
 // Every tab here is one page id ('fulfillment'), so showPage can only ever
 // light the first button. Light the one that matches what is on screen.
 function _fulfillMarkNav(){
   const key=_fulfillSection==='accounts'?'fulfillment-accounts'
     :_fulfillSection==='purchases'?'fulfillment-purchases'
     :_fulfillSection==='returns'?'fulfillment-returns'
+    :_fulfillSection==='receive'?'fulfillment-receive'
     :_fulfillSection==='reporting'&&_fulfillTab==='entry'?'fulfillment-entry'
     :_fulfillSection==='reporting'&&_fulfillTab==='log'?'fulfillment-log':'fulfillment';
   const btn=document.querySelector(`#mob-nav [data-mob-id="${key}"]`);
@@ -421,11 +425,11 @@ function _fulfillMarkNav(){
     document.querySelectorAll('#mob-nav .mob-nav-btn').forEach(b=>b.classList.remove('active'));
     btn.classList.add('active');
   }
-  const acc=document.getElementById('nav-fulfillment-accounts'),cp=document.getElementById('nav-fulfillment'),pur=document.getElementById('nav-fulfillment-purchases'),ret=document.getElementById('nav-fulfillment-returns');
+  const acc=document.getElementById('nav-fulfillment-accounts'),cp=document.getElementById('nav-fulfillment'),pur=document.getElementById('nav-fulfillment-purchases'),ret=document.getElementById('nav-fulfillment-returns'),rec=document.getElementById('nav-fulfillment-receive');
   const on=(el,v)=>{if(el)el.classList.toggle('on',v);};
-  on(cp,key!=='fulfillment-accounts'&&key!=='fulfillment-purchases'&&key!=='fulfillment-returns');on(acc,key==='fulfillment-accounts');on(pur,key==='fulfillment-purchases');on(ret,key==='fulfillment-returns');
+  on(cp,key!=='fulfillment-accounts'&&key!=='fulfillment-purchases'&&key!=='fulfillment-returns'&&key!=='fulfillment-receive');on(rec,key==='fulfillment-receive');on(acc,key==='fulfillment-accounts');on(pur,key==='fulfillment-purchases');on(ret,key==='fulfillment-returns');
   // On a phone the Log and Returns tabs live behind More (the five-button bar), so light More while one is on screen.
-  if(!btn&&(key==='fulfillment-log'||key==='fulfillment-returns')){const more=document.querySelector('#mob-nav [data-mob-id="more"]');if(more){document.querySelectorAll('#mob-nav .mob-nav-btn').forEach(b=>b.classList.remove('active'));more.classList.add('active');}}
+  if(!btn&&(key==='fulfillment-log'||key==='fulfillment-returns'||key==='fulfillment-receive')){const more=document.querySelector('#mob-nav [data-mob-id="more"]');if(more){document.querySelectorAll('#mob-nav .mob-nav-btn').forEach(b=>b.classList.remove('active'));more.classList.add('active');}}
 }
 
 // ── Data loading ──
@@ -1551,7 +1555,7 @@ function _fulfillSectionBar(){
   // flex-wrap: three segments (with Accounts) are wider than a 390px phone,
   // and an unwrapped pill pushed the last one off the screen.
   return `<div style="display:inline-flex;flex-wrap:wrap;max-width:100%;gap:3px;background:var(--soft);border-radius:12px;padding:4px;margin-bottom:16px">
-      ${seg('reporting','📋','Daily Reporting')}${seg('postex','⚡','PostEx')}${typeof brgCanSee==='function'&&brgCanSee()?seg('bridge','🌉','Bridge'):''}${_fulfillCanAccounts()?seg('accounts','🧾','Accounts'):''}${_fulfillCanPurchases()?seg('purchases','🛍','Purchases'):''}${_fulfillCanReturns()?seg('returns','↩','Returns'):''}
+      ${seg('reporting','📋','Daily Reporting')}${seg('postex','⚡','PostEx')}${typeof brgCanSee==='function'&&brgCanSee()?seg('bridge','🌉','Bridge'):''}${_fulfillCanAccounts()?seg('accounts','🧾','Accounts'):''}${_fulfillCanPurchases()?seg('purchases','🛍','Purchases'):''}${_fulfillCanReturns()?seg('returns','↩','Returns'):''}${_fulfillCanReceive()?seg('receive','📦','Receive stock'):''}
     </div>`;
 }
 
@@ -1587,6 +1591,14 @@ function _renderFulfillmentPage(){
       return `${head('Returns from the courier — scan each box PostEx sent back to record that it reached the warehouse','Returns')}
         ${_fulfillSectionBar()}
         <div id="fulfill-body">${wrtSectionHTML()}</div>`;
+    _fulfillSection='reporting';
+  }
+  // ── Receive stock section (finished stock counted as it arrives: js/receive-stock.js) ──
+  if(_fulfillSection==='receive'){
+    if(_fulfillCanReceive()&&typeof whrSectionHTML==='function')
+      return `${head('Scan every piece. Typing is only for big stacks and missing tags.','Receive stock')}
+        ${_fulfillSectionBar()}
+        <div id="fulfill-body">${whrSectionHTML()}</div>`;
     _fulfillSection='reporting';
   }
   // ── Purchases section (employee purchases — js/purchases.js) ──
@@ -1629,7 +1641,7 @@ function _renderFulfillmentPage(){
 
 // Switch the primary section and re-render the whole page.
 window.switchFulfillSection=function(sec){
-  _fulfillSection=(sec==='postex'?'postex':sec==='bridge'&&typeof brgCanSee==='function'&&brgCanSee()?'bridge':sec==='accounts'&&_fulfillCanAccounts()?'accounts':sec==='purchases'&&_fulfillCanPurchases()?'purchases':sec==='returns'&&_fulfillCanReturns()?'returns':'reporting');
+  _fulfillSection=(sec==='postex'?'postex':sec==='bridge'&&typeof brgCanSee==='function'&&brgCanSee()?'bridge':sec==='accounts'&&_fulfillCanAccounts()?'accounts':sec==='purchases'&&_fulfillCanPurchases()?'purchases':sec==='returns'&&_fulfillCanReturns()?'returns':sec==='receive'&&_fulfillCanReceive()?'receive':'reporting');
   const m=document.getElementById('main-content');
   if(m)m.innerHTML=renderFulfillmentPage();
   _fulfillMarkNav();

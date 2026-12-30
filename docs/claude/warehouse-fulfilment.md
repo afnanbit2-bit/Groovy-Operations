@@ -72,9 +72,20 @@ Owner (via Afnan): the Returns scan was slow ("after one scan it waits"), should
 ## New look (kit, per-user flag, read-only)
 `js/fulfillment.js` (block "NEW LOOK" at the end) mounts kit screens `CourierReports` (Analytics, Record Day view, Log; `ui-kit/src/screens/CourierReports.tsx`) and `Postex` (Overview, Return rate; `Postex.tsx`) through `kitMount`. Logic is in `ui-kit/src/logic/courier.js`. The kit never saves: Record Day is a view with an "Edit this day" hand-off to today's form (`_fulfillKitHand`, with a Back link); the extra Analytics charts, Settings, and the PostEx Pipeline, COD and CPR tabs stay today's (no mockup). `_fulfillReadErr` makes a refused read an error with Retry, not "no days". Flag off: today's HTML, byte for byte (`tests/kit-courier.test.js`). Return-rate colours use `RateChip` (High >= 15, Watch >= 8), a metric scale separate from status colours. Tests: `dev/emulator/courier-screen.js`, `postex-screen.js`.
 
-## Receiving finished stock: `warehouse_receipts` (rules only, 30 Dec 2026)
+## Receiving finished stock: `warehouse_receipts` (30 Dec 2026)
 - One document per Save. Who may save: the login umair and the owners (`isFulfil()`, `isOwner()`), no new list. Read: the same people and the test login. Nobody deletes.
 - Fields: `uid`, `byName`, `at` (server time), `countedBy` (Umair or Fawad), `lines`, `total`, `note`, `poRef` (hint, optional), `edits`.
 - `lines` is a list of texts, "article|size|scanned|typed". Rules cannot loop over a list, but they can join it and test the whole text once, so every line is checked: up to 200 lines, whole numbers up to 9999, never both 0. The rules cannot add the lines up: a screen adds them itself and does not trust `total`.
 - The id is made on the device before the first Save. A second send of the same receipt is an update, so it is refused.
 - Only an owner corrects, and each correction adds one entry to `edits` with the reason and the old values. Test: tests/rules-emulator-receipts.js.
+
+### The Receive stock screen (off: `WHR_PILOT_USERS` in js/receive-stock.js is empty)
+- A section of the fulfilment page: `#whr`, `showFulfillTab('receive')`. js/receive-core.js counts (pure), js/receive-stock.js is the page. It needs the `warehouse_receipts` rules live first.
+- It writes only `warehouse_receipts`. Bookings, POs, Inventory Intel, Shopify and Trade Unleashed are not touched.
+- Barcodes: `plibBars()` (js/product-library.js) hands over the Product Library's own table. Do not write a second lookup. It reads `articles` and `shopify_articles`, which any login may read, and works from the copy on the device when there is no signal.
+- A scan never lands in another box: `scbCatch` (js/scan-box.js) takes it out again. It knows a scan by its speed (keys under 40 ms apart), so a slow Bluetooth scanner is the thing to try first.
+- The same code within 300 ms is one read. Every piece of a size has the same barcode, so the app cannot tell when one piece is scanned twice.
+- The draft (`groovy-whr-draft-<login>`) holds the receipt's id. A save is a transaction that looks for that id first: when an earlier try did arrive, only what was counted after it stays, under a new id (`whrAfterEarlier`).
+- What is taken off stays in `draft.gone`, so each removal can be undone, also after more scans. A typed total below the scanned count asks first.
+- An owner corrects a receipt in the same page, with a reason. The old numbers stay in `edits`.
+- The page never adds up a stock figure. The owners' page (expected against received) is not built yet.
