@@ -1,5 +1,5 @@
 /* po-outside.js: the outside work of a PO of the older New PO form (flow 2, no sheetVersion). That form did not ask for it as today's does, so Afnan, Ammar or Mustafa say it here: which jobs,
-   in which order, at which vendor, or none. Prefix pwo. Opened from PO Registry, More, and from the sheet in Cutting; js/older-pos.js uses the same writer.
+   in which order, at which vendor, or none. Prefix pwo. Opened from PO Registry, More, and from the sheet in Cutting.
    It writes what New PO writes about extra work and nothing else: jobs, work, jobCopies, embellishment.required. A job of a cut PO that left before the app made its pass is noted in
    jobsBefore (read by vgpBefore, js/vendor-pass.js). The fields as they were are kept in the history row. docs/claude/po-flow.md, "Outside work of an older PO". */
 const PWO_FIELDS=['jobs','work','jobCopies','embellishment','jobsBefore'];
@@ -52,7 +52,7 @@ function pwoWhy(po,w,passes){
 }
 
 /* ── writing ── */
-/* One PO, in one transaction, judged on the server's copy. o: {seen: pwoSeen of the PO on the screen, type and word of the history row, check(po) -> why not}.
+/* One PO, in one transaction, judged on the server's copy. o: {seen: pwoSeen of the PO on the screen}.
    {ok, po, same} (same: it says this already) or {ok:false, error, code: 'changed'|'no'|'lost'}. Never throws. */
 async function pwoSave(id,w,o){
   o=o||{};const no=(error,code)=>({ok:false,error:error+' Nothing was saved.',code:code||'no'}),stop=(t,c)=>{throw Object.assign(new Error(t),{pwo:c||'no'});};
@@ -65,12 +65,11 @@ async function pwoSave(id,w,o){
     await runTransaction(db,async tx=>{
       out=null;const ref=doc(db,'pos',id),s=await tx.get(ref),po=s.exists()?s.data():null;if(!po)stop('This PO is not there any more.');
       if(says(po)){out={po,same:true};return;}
-      const why0=o.check&&o.check(po);if(why0)stop(why0);
       if(o.seen!==undefined&&pwoSeen(po)!==o.seen)stop(id+' was changed by somebody else a moment ago.','changed');
       const passes=pwoAt(po)==='uncut'?[]:await vgpTxPasses(tx,id,{jobsBefore:w.before}),why=pwoWhy(po,w,passes);if(why)stop(why);
       // (nothing of a PO that is not cut can be at a vendor, so it does not wait for the gate passes)
       const now=Date.now(),f=pwoFields(po,w,now,session.u),was=Object.fromEntries(PWO_FIELDS.map(k=>[k,po[k]===undefined?null:po[k]]));
-      const h=phBuildHistoryRow({type:o.type||'po_outside_work',from:pwoKnown(po)?pwoText(pwoOf(po)):'not written',to:pwoText(w),reason:o.word||'',data:{was,set:f}},{u:session.u,name:session.name,now});
+      const h=phBuildHistoryRow({type:'po_outside_work',from:pwoKnown(po)?pwoText(pwoOf(po)):'not written',to:pwoText(w),data:{was,set:f}},{u:session.u,name:session.name,now});
       if(h.error)stop(h.error);
       tx.update(ref,f);tx.set(doc(db,'pos',id,'history',h.id),h.data);
       const e=Object.assign({},po.embellishment,{required:f['embellishment.required']});out={po:Object.assign({},po,f,{embellishment:e})};delete out.po['embellishment.required'];
@@ -89,11 +88,10 @@ async function pwoSave(id,w,o){
 let _pwoF=null;   // {id, po, passes, w, sel (order of the ticks), vendor:{}, before:{}, err, busy, done}
 const _PWO_IN='border:1px solid var(--border);min-height:38px;font-size:15px;padding:4px 8px;margin-top:4px;border-radius:8px';
 const _PWO_WAS=[['','Not sent yet'],['out','Sent, not back'],['back','Sent and back']];
-/* The three choices and the number of the hand-typed pass. on: name of the window handler, called (key, 'was'|'pass', value). */
-function pwoWasHtml(key,b,on,off){
-  const E=_gpEsc,d=off?' disabled':'';b=b||{};
-  return`<select style="${_PWO_IN}" aria-label="Is it sent?" onchange="window.${on}('${E(key)}','was',this.value)"${d}>${b.was===undefined?'<option value="?" selected>Choose</option>':''}${_PWO_WAS.map(x=>`<option value="${x[0]}"${b.was===x[0]?' selected':''}>${x[1]}</option>`).join('')}</select>`
-    +(b.was?` <input type="text" aria-label="Gate pass number" placeholder="GP number, if any" value="${E(b.pass||'')}" oninput="window.${on}('${E(key)}','pass',this.value)" style="width:150px;${_PWO_IN}"${d}>`:'');
+/* The three choices and the number of the hand-typed pass. */
+function _pwoWasHtml(k,b){
+  return`<select style="${_PWO_IN}" aria-label="Is it sent?" onchange="window.pwoBefore('${k}','was',this.value)">${_PWO_WAS.map(x=>`<option value="${x[0]}"${b.was===x[0]?' selected':''}>${x[1]}</option>`).join('')}</select>`
+    +(b.was?` <input type="text" aria-label="Gate pass number" placeholder="GP number, if any" value="${_gpEsc(b.pass||'')}" oninput="window.pwoBefore('${k}','pass',this.value)" style="width:150px;${_PWO_IN}">`:'');
 }
 function _pwoWant(){
   const f=_pwoF,b=Object.fromEntries(Object.entries(f.before).filter(([k,x])=>x&&x.was&&f.sel.includes(k)));
@@ -104,7 +102,7 @@ function _pwoPaint(){
   const rows=PON_WORK.map(([k,label])=>{
     const on=f.sel.includes(k),p=vgpPassOf(f.po,k,f.passes);
     return`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--border)"><label style="display:flex;gap:8px;align-items:center;min-width:130px"><input type="checkbox"${on?' checked':''}${p&&on?' disabled':''} onchange="window.pwoTick('${k}',this.checked)">${label}</label>`
-      +(on?(k==='dye'?'<span>Febknit</span>':`<input type="text" aria-label="Vendor of ${label}" value="${E(f.vendor[k])}" oninput="window.pwoVendor('${k}',this.value)" style="width:170px;${_PWO_IN}"${p?' disabled':''}>`)+(p?`<span class="sub">${E(p.id)} is made</span>`:cut?pwoWasHtml(k,f.before[k]||{was:''},'pwoBefore'):''):'')+'</div>';
+      +(on?(k==='dye'?'<span>Febknit</span>':`<input type="text" aria-label="Vendor of ${label}" value="${E(f.vendor[k])}" oninput="window.pwoVendor('${k}',this.value)" style="width:170px;${_PWO_IN}"${p?' disabled':''}>`)+(p?`<span class="sub">${E(p.id)} is made</span>`:cut?_pwoWasHtml(k,f.before[k]||{was:''}):''):'')+'</div>';
   }).join('');
   _gpRetModalShell('Outside work of '+E(f.id),E(f.po.name||''),`<div style="margin-top:8px">${rows}<p id="pwo-say" style="margin:12px 0">${E(_pwoSay())}</p>${f.err?`<div class="gpn-alert" role="alert">${E(f.err)}</div>`:''}
     <div class="gpn-d-btns"><button type="button" class="gpn-btn gpn-primary" onclick="window.pwoGo()"${f.busy||look?' disabled':''}><span>${f.busy?'Saving…':f.sel.length?'Save':'Save: no outside work'}</span></button><button type="button" class="gpn-btn" onclick="window._gpCloseRetModal()"><span>Cancel</span></button></div></div>`);
