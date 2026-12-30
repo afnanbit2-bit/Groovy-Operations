@@ -306,7 +306,7 @@ function _phkActions(ctx){
     retryQc:function(){['recon','lots'].forEach(function(s){if(typeof phLoadFailed==='function'&&phLoadFailed(s))phLoadStage(s,{force:true}).then(function(){try{if(_phmCurrent(ctx))ctx.repaint();}catch(e){}});});if(_phmPos.state==='error')_phmEnsure(ctx,true);repaint();},
     setRange:function(p){_phmRange.preset=p;_phmRange.error='';repaint();},
     applyRange:function(f,t){_phmRange.from=f||'';_phmRange.to=t||'';repaint();},
-    healthReload:function(){phhEnsure(true,{qc:_phhIsManager(ctx)}).then(function(){repaint();});repaint();},
+    healthReload:function(){phhEnsure(true,{qc:_phhIsManager(ctx)}).then(function(){repaint();});refresh();},   // the whole page: the checks and the figures under them, so the two never tell a different story
     rptMode:function(m){phrSetMode(m);},rptStep:function(d){phrStep(d);},rptFilter:function(k,v){phrSetFilter(k,v);},rptReset:function(){phrResetFilters();},
     rptReload:function(){phrReload();},rptRetry:function(){phrRetrySources();},rptSelect:function(s,k){phrSelect(s,k);},rptOpenPo:function(fb){phrOpenPo(fb);},
     rptXlsx:function(){return phrExportXlsx(_phrModelFor(ctx));},rptPdf:function(){return phrExportPdf(_phrModelFor(ctx));},rptWa:function(){return phrSharePdf(_phrModelFor(ctx));}
@@ -343,8 +343,10 @@ function _phkWrap(view,oldRender,build){
   // the rail and the page title say Health while the kit draws the Monitor tab, and Monitor in every other case
   const mt=PH_TABS.filter(function(t){return t.id==='monitor';})[0];
   if(mt){
-    let own=mt.label;
-    Object.defineProperty(mt,'label',{configurable:true,enumerable:true,set:function(v){own=v;},
-      get:function(){try{return _phkFlag('monitor')&&typeof _phUiCanManage==='function'&&_phUiCanManage()===true?'Health':own;}catch(e){return own;}}});
+    const on=function(){try{return _phkFlag('monitor')&&typeof _phUiCanManage==='function'&&_phUiCanManage()===true;}catch(e){return false;}};
+    [['label','Health'],['short','He']].forEach(function(k){
+      let own=mt[k[0]];
+      Object.defineProperty(mt,k[0],{configurable:true,enumerable:true,set:function(v){own=v;},get:function(){return on()?k[1]:own;}});
+    });
   }
 })();
