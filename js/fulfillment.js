@@ -717,7 +717,7 @@ function _renderFulfillSettings(){
 }
 function _fulfillSetRerender(){
   const b=document.getElementById('fulfill-body');
-  if(b&&_fulfillTab==='settings')b.innerHTML=_renderFulfillSettings();
+  if(b&&_fulfillTab==='settings')b.innerHTML=_fulfillBody();   // = _renderFulfillSettings(), plus the way back when the new look handed over to this form
 }
 function _fulfillSetFind(list,id){const w=_fulfillSetStart();const l=w[list==='returns'?'returns':'dispatched'];return {l,i:l.findIndex(r=>r.id===id)};}
 window.fulfillSetInput=function(list,id,field,el){
@@ -1020,8 +1020,9 @@ function _renderPostexTab(){
       <div style="height:8px;background:var(--soft);border-radius:6px;overflow:hidden">
         <div id="postex-progress-fill" style="height:100%;width:${Math.max(6,_postexProgressPct)}%;background:var(--dark);border-radius:6px;transition:width .25s ease"></div>
       </div></div>`;
-  // New look (kit, flag per user): Overview and Return rate, including their error and empty states. The loading bar above, the Pipeline, COD and CPR views stay today's.
+  // New look (kit, flag per user): Overview and Return rate, including their error and empty states. The loading bar above stays today's.
   if((_postexTab==='overview'||_postexTab==='cohort')&&_postexKitOn()){setTimeout(_postexKitMount,0);return '<div id="postex-kit-host"></div>';}
+  if(_postexMoreOn(_postexTab)){setTimeout(_postexMoreMount,0);return '<div id="postex-kit-host"></div>';}   // Pipeline, COD, CPR: one flag each
   return _postexOldTab();
 }
 function _postexOldTab(){
@@ -1426,6 +1427,7 @@ window.fulfillFetchCPR=async function(){
   _postexCprFetching=true;
   const el=document.getElementById('postex-subbody');
   if(el&&_postexTab==='cpr')el.innerHTML=_renderPostexCPR();
+  else _postexMoreRepaint();   // new look on screen: show "Fetching..."
   showToast('CPR fetch started — a small batch runs in the background (~1 min).');
   try{await fetch('/.netlify/functions/postex-payments-background?limit=300');}catch(e){/* background 202 */}
   setTimeout(async()=>{
@@ -1503,8 +1505,9 @@ window.fulfillSyncPostex=async function(){
 function _fulfillBody(){
   if(_fulfillTab==='settings'&&!_fulfillCanLookSettings())_fulfillTab='analytics'; // fails closed
   if(_fulfillKitHand&&_fulfillKitHand.tab!==_fulfillTab)_fulfillKitHand=null;   // a hand-off to today's screen lasts for that tab only
-  // New look (kit, flag per user, off for everyone): Analytics, Record Day (view only) and Log. Settings and everything else stay today's.
+  // New look (kit, flag per user, off for everyone): Analytics, Record Day (view only) and Log.
   if((_fulfillTab==='analytics'||_fulfillTab==='entry'||_fulfillTab==='log')&&_fulfillKitOn(_fulfillTab)){setTimeout(_fulfillKitMount,0);return '<div id="fulfill-kit-host"></div>';}
+  if(_fulfillTab==='settings'&&_fulfillKitOn('settings')){setTimeout(_fulfillSetKitMount,0);return '<div id="fulfill-kit-host"></div>';}   // Settings, new look: VIEW ONLY, every change is made on today's form
   return _fulfillOldBody();
 }
 function _fulfillOldBody(){
@@ -2383,7 +2386,7 @@ window.fulfillShareWa=async function(date){
 
 // ══════════════════════════════════════════════════════════════════════
 //  NEW LOOK (kit screens CourierReports and Postex; flag per user, off for everyone)
-//  Daily reporting: Analytics, Record Day (VIEW ONLY) and Log. PostEx: Overview and Return rate. Settings, Pipeline, COD and CPR stay today's.
+//  Daily reporting: Analytics, Record Day (VIEW ONLY) and Log. PostEx: Overview, Return rate, Pipeline, COD and Cash payment receipts. Settings (VIEW ONLY).
 //  READ ONLY: the screens are handed numbers computed here with the SAME helpers the old tabs use (_sumFulfill, _fulfillWeekly, _postexOverview,
 //  _postexCohorts ...), nothing new is read or written. Every button is today's function. Saving a day stays on today's Record Day:
 //  "Record or edit this day" hands over to it (_fulfillKitHand) with a "Back to the new look" link. A kit failure draws the old body.
@@ -2532,4 +2535,114 @@ function _postexKitMount(){
   const host=document.getElementById('postex-kit-host');
   if(!host)return;
   kitMount(host,'Postex',{vm:_postexKitModel(),actions:_postexKitActions},()=>{if(host.isConnected!==false)host.innerHTML=_postexOldTab();},'Courier:postex');
+}
+
+// ── PostEx: Pipeline, COD and Cash payment receipts, new look ──
+// Flag keys 'Postex:pipeline', 'Postex:cod', 'Postex:receipts' (js/kit-mount.js; off for everyone). Totals come from today's own helpers (_postexPipeline,
+// _postexCOD, _postexCPRs) and every parcel's stage and colour from psStage / psTone, so the old and the new screens can never show different counts.
+const _POSTEX_MORE={pipeline:['Postex:pipeline','PostexPipeline'],cod:['Postex:cod','PostexCod'],cpr:['Postex:receipts','PostexReceipts']};
+function _postexMoreOn(tab){const d=Object.prototype.hasOwnProperty.call(_POSTEX_MORE,tab)?_POSTEX_MORE[tab]:null;return !!d&&typeof kitEnabled==='function'&&kitEnabled(d[0])&&_canViewFulfillment();}
+const _pxDay=v=>{const s=String(v||'').slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(s)?s:'';};
+const _pxGap=(from,to)=>from&&to&&from<=to?_fulfillDaysBetween(from,to)-1:null;   // whole days between two dates; null = unknown
+// One plain row per parcel, built once per data load and only when a list is opened. `owed` is the parcel's share of today's "Outstanding from PostEx":
+// (what it earned after charges) - (what PostEx released), with exactly the kinds _postexCOD adds up, so the rows sum to that figure.
+let _postexRowsMemo=null;
+function _postexKitRows(){
+  if(_postexRowsMemo&&_postexRowsMemo.src===postexOrders)return _postexRowsMemo.rows;
+  const today=_fulfillToday();
+  const rows=postexOrders.map((o,i)=>{
+    const k=psStage(o),st=psStageInfo(k),cod=Number(o.cod||0),del=st.kind==='delivered',rto=st.kind==='rto',flight=PS_FLIGHT_KINDS.includes(st.kind);
+    const fee=del?Number(o.transactionFee||0)+Number(o.transactionTax||0):rto?Number(o.reversalFee||0)+Number(o.reversalTax||0):0;
+    const released=Number(o.upfrontPayment||0),booked=_pxDay(o.transactionDate),moved=_pxDay(o.orderPickupDate)||booked,done=_pxDay(o.orderDeliveryDate);
+    return {id:String(o.trackingNumber||'')+'#'+i,trk:String(o.trackingNumber||''),ref:String(o.orderRefNumber||''),city:String(o.cityName||''),raw:String(o.status||''),stage:k,label:_postexLabel(st),kind:st.kind,tone:psTone(k),flight,
+      cod,fee,released,owed:(del?cod:0)-fee-released,cpr:String(o.cprNumber_1||o.cprNumber_2||''),settled:o.settle===true,shipFee:Number(o.transactionFee||0)+Number(o.transactionTax||0),
+      booked,bookedText:_postexCprDate(booked),pickupText:_postexCprDate(_pxDay(o.orderPickupDate)),doneText:_postexCprDate(done),
+      days:flight?_pxGap(moved,today):null,sinceDone:del?_pxGap(done||moved,today):null};
+  });
+  _postexRowsMemo={src:postexOrders,rows};
+  return rows;
+}
+function _postexMorePipe(){
+  const {counts,cod}=_postexPipeline(),total=postexOrders.length;
+  const flightKeys=PS_STAGES.filter(x=>PS_FLIGHT_KINDS.includes(x.kind)).map(x=>x.key),sum=(o,keys)=>keys.reduce((a,k)=>a+o[k],0);
+  const raw={};
+  for(const o of postexOrders){const k=o.status||'(blank)';const e=raw[k]||(raw[k]={n:0,stages:{}});e.n++;e.stages[psStage(o)]=1;}
+  return {total,inFlight:sum(counts,flightKeys),codFlight:sum(cod,flightKeys),delivered:counts.delivered,returned:counts.returned,back:counts.out_for_return,cancelled:counts.cancelled,
+    stages:PS_STAGES.map(x=>({key:x.key,label:_postexLabel(x),n:counts[x.key],cod:cod[x.key],flight:PS_FLIGHT_KINDS.includes(x.kind),tone:psTone(x.key)})),
+    raw:Object.entries(raw).sort((a,b)=>b[1].n-a[1].n).map(([k,e])=>({status:k,labels:Object.keys(e.stages).map(sk=>_postexLabel(psStageInfo(sk))),unknown:!!e.stages.unknown,n:e.n})),mode:_postexPipeMode==='flight'?'flight':'all'};
+}
+function _postexMoreReceipts(){
+  const {cprs,withCpr,eligible}=_postexCPRs();
+  // Cleared = PostEx marked every shipment on the receipt as settled (the parcel's own `settle` field, which today's code already counts). Open = not all yet.
+  return {withCpr,eligible,pct:eligible?Math.round(100*withCpr/eligible):0,fetching:_postexCprFetching,list:cprs.map(c=>({cpr:String(c.cpr),day:_pxDay(c.date),date:_postexCprDate(c.date),n:c.n,delivered:c.delivered,returned:c.returned,gross:c.gross,net:c.net,settled:c.settled}))};
+}
+function _postexMoreModel(tab){
+  const wrote=postexMeta&&(postexMeta.written||postexMeta.fetched)||0;
+  const m={tab,error:_postexError||'',parcels:postexOrders.length,syncedAgo:postexMeta&&postexMeta.lastRun?_postexAgo(postexMeta.lastRun):'never',syncing:_postexSyncing,wrote,page:25};
+  if(m.error||!m.parcels)return m;
+  if(tab==='pipeline')m.pipe=_postexMorePipe();
+  else if(tab==='cod')m.cod=_postexCOD();
+  else m.receipts=_postexMoreReceipts();
+  return m;
+}
+function _fulfillKitCopy(text){
+  const ok=()=>showToast('Copied '+text),no=()=>showToast('Could not copy. Select the number and copy it by hand.',true);
+  try{navigator.clipboard.writeText(text).then(ok,no);}catch(e){no();}
+}
+const _postexMoreActions={
+  sync:()=>window.fulfillSyncPostex(),
+  retry:()=>window.fulfillRetryPostex(),
+  tab:t=>window.switchPostexTab(t),
+  rows:()=>_postexKitRows(),
+  fetchCpr:()=>window.fulfillFetchCPR(),
+  copy:t=>_fulfillKitCopy(t),
+  remember:st=>{if(st&&st.mode)_postexPipeMode=(st.mode==='flight'?'flight':'all');}
+};
+function _postexMoreMount(){
+  const host=document.getElementById('postex-kit-host'),d=_POSTEX_MORE[_postexTab];
+  if(!host||!d)return;
+  kitMount(host,d[1],{vm:_postexMoreModel(_postexTab),actions:_postexMoreActions},()=>{if(host.isConnected!==false){if(typeof kitUnmount==='function')kitUnmount(host);host.innerHTML=_postexOldTab();}},d[0]);
+}
+function _postexMoreRepaint(){if(_postexMoreOn(_postexTab)&&document.getElementById('postex-kit-host'))_postexMoreMount();}
+
+// ── Courier Settings, new look: VIEW ONLY ──
+// Flag key 'Courier:settings'. The rows, notices and preview are read from today's own normalised settings (_fulfillCfg); every change hands over to today's
+// form, which owns the save, its checks and its guards. "Used on N days" is counted from the reports this page has already read: no new read.
+function _fulfillSetUsage(){
+  if(_fulfillReadErr||!fulfillReportsLoaded)return null;
+  const al=_fulfillCfg().aliases,key=r=>fulfillKey(fulfillResolve(al,'brand',r.brand))+'|'+fulfillKey(fulfillResolve(al,'courier',r.courier)),out={dispatched:_fulfillNM(),returns:_fulfillNM(),days:fulfillReports.length};
+  for(const rep of fulfillReports)for(const l of ['dispatched','returns']){
+    const seen=new Set();
+    (Array.isArray(rep[l])?rep[l]:[]).forEach(r=>{if(r&&Number(r.shipments)>0)seen.add(key(r));});
+    seen.forEach(k=>{const e=out[l][k]||(out[l][k]={n:0,last:''});e.n++;if(rep.date>e.last)e.last=rep.date;});
+  }
+  out.of=(l,r)=>{const e=out[l][key(r)];return {used:e?e.n:0,last:e?_fulfillFmtDate(e.last):''};};
+  return out;
+}
+function _fulfillSetKitModel(){
+  const cfg=_fulfillCfg(),u=_fulfillSetUsage(),notices=[];
+  if(_fulfillSettings.error)notices.push('The saved rows could not be read ('+_fulfillSettings.error+'), so the built-in rows are shown.');
+  ['dispatched','returns'].forEach(l=>{const nm=l==='returns'?'Returns':'Dispatched';
+    if(cfg.repaired[l])notices.push(nm+' rows: the stored list was missing, damaged or had no active row, so the built-in rows are used.');
+    else if(cfg.dropped[l])notices.push(nm+' rows: '+cfg.dropped[l]+' damaged stored row(s) were ignored. The rest are shown.');});
+  const rows=l=>cfg[l].map((r,i)=>Object.assign({id:r.id,list:l,pos:i+1,brand:r.brand,courier:r.courier,active:r.active!==false},u?u.of(l,r):{used:null,last:''}));
+  const al=cfg.aliases,renames=[];
+  ['brand','courier'].forEach(k=>Object.keys(al[k]).forEach(n=>renames.push({kind:k,from:n,to:fulfillResolve(al,k,n)})));
+  const by=_fulfillSettings.doc||{};
+  return {canEdit:_fulfillCanSettings(),readError:_fulfillSettings.error||'',notices,dirty:_fulfillSetDirty(),skipped:(_fulfillSetNotice||[]).map(fulfillSkippedMessage),
+    dispatched:rows('dispatched'),returns:rows('returns'),usageDays:u?u.days:null,renames,builtIn:!!cfg.fromDefaults,savedText:by.updatedAt?'Last saved '+_postexAgo(by.updatedAt)+(by.updatedBy?' by '+by.updatedBy:''):'',extras:typeof brgCanSee==='function'&&brgCanSee()};
+}
+const _fulfillSetKitActions={
+  openForm:rowId=>{   // today's Settings form; with a row id it is brought into view
+    _fulfillKitHandOff('settings');
+    if(rowId)setTimeout(()=>{const e=[...document.querySelectorAll('.fs-row')].find(x=>x.getAttribute('data-row')===rowId);if(e){e.scrollIntoView({block:'center'});const f=e.querySelector('input:not([disabled])');if(f)f.focus();}},0);
+  },
+  addRow:(list,afterId)=>{_fulfillKitHandOff('settings');window.fulfillSetAdd(list,afterId);},   // adds the empty row on today's form; nothing is saved until its Save changes
+  mountExtras:host=>{if(host&&typeof window.brgRenderBridgeCard==='function')window.brgRenderBridgeCard(host);},
+  unmountExtras:host=>{if(host&&typeof kitUnmount==='function')setTimeout(()=>{if(!host.isConnected)kitUnmount(host);},0);}   // not inside React's own commit
+};
+function _fulfillSetKitMount(){
+  const host=document.getElementById('fulfill-kit-host');
+  if(!host||_fulfillTab!=='settings')return;
+  kitMount(host,'CourierSettings',{vm:_fulfillSetKitModel(),actions:_fulfillSetKitActions},()=>{if(host.isConnected!==false){if(typeof kitUnmount==='function')kitUnmount(host);host.innerHTML=_fulfillOldBody();}},'Courier:settings');
 }
