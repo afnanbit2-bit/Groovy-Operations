@@ -2455,7 +2455,7 @@ function _acctPurchaseForm(pre){
   // (ACCT_VENDOR_CATS), and the chips let either answer be changed.
   const hasV=_acctOutOnly()||(pre.hasVendor!=null?!!pre.hasVendor:(v?true:_acctCatHasVendor(cat)));
   const payees=_acctPayees();
-  const body=`<div class="form-grid">
+  const body=`<div oninput="window.storeTwinClear&&window.storeTwinClear()"><div class="form-grid">
     <div class="field" style="grid-column:1/-1${_acctOutOnly()?';display:none':''}"><label>Does it have a vendor? *</label><div class="acct-chips" id="f-hasv-chips"><button type="button" class="acct-chipbtn${hasV?' on':''}" data-v="yes" onclick="window.acctPurchaseHasVendor(true)">Yes — a vendor account<small>store purchase, a regular supplier</small></button><button type="button" class="acct-chipbtn${hasV?'':' on'}" data-v="no" onclick="window.acctPurchaseHasVendor(false)">No — just a bill<small>repairs, wages, fuel, stationery…</small></button><input type="hidden" id="f-hasv" value="${hasV?'yes':'no'}"></div></div>
     <div class="field" style="grid-column:1/-1${hasV?'':';display:none'}" id="f-vendor-wrap"><label>Vendor *</label><select id="f-vendor" onchange="window.acctPurchaseVendorChanged(this.value)">${_acctVendorOptions(pre.vendorId)}</select><div id="f-vendor-hint" style="font-size:13px;color:var(--muted);margin-top:4px">${v?_acctEsc(_acctTermsLabel(v))+(_acctVendorBalance(v._id)?' · owed '+_acctPKR(_acctVendorBalance(v._id)):''):''}</div>${_acctOutFormHint()}</div>
     <div class="field" style="grid-column:1/-1${hasV?';display:none':''}" id="f-payee-wrap"><label>Paid to *</label><input id="f-payee" list="acct-payees" placeholder="Who was paid — e.g. Ali electrician, PSO pump" value="${_acctEsc(pre.payee||'')}"><datalist id="acct-payees">${payees.map(n=>`<option value="${_acctEsc(n)}">`).join('')}</datalist><div style="font-size:13px;color:var(--muted);margin-top:4px">No vendor account — nothing goes on credit, and the bill photo is <b>required above ${_acctPKR(ACCT_NOVENDOR_PHOTO_ABOVE)}</b>.</div></div>
@@ -2471,16 +2471,17 @@ function _acctPurchaseForm(pre){
     <div class="field" style="align-self:end;font-size:13px;color:var(--muted)">Nothing goes into inventory — this is money spent on work or a service.</div>
   </div>
   <div id="acct-stock-wrap" style="${kind==='stock'?'':'display:none'}">
-  <div class="acct-lines-head"><span>Lines · pick a store item to post it into inventory, or type a description</span><button type="button" class="btn-outline" style="padding:4px 10px;font-size:12px" onclick="window.acctLineAdd()">+ Line</button></div>
+  <div class="acct-lines-head"><span>Lines · pick a store item to post it into inventory, or type a description</span><span style="display:flex;gap:6px;flex-shrink:0">${typeof _renderRcvNewForm==='function'&&!_acctOutOnly()&&!ed?'<button type="button" class="btn-outline" style="padding:4px 10px;font-size:12px" onclick="window.acctNewItem()">+ New item</button>':''}<button type="button" class="btn-outline" style="padding:4px 10px;font-size:12px" onclick="window.acctLineAdd()">+ Line</button></span></div>
   <datalist id="acct-items-dl">${(typeof allItems!=='undefined'?allItems:[]).map(i=>`<option value="${_acctEsc(i.code)}">${_acctEsc(i.name)}${i.unit?' ('+_acctEsc(i.unit)+')':''}</option>`).join('')}</datalist>
   <div id="acct-lines"></div>
+  <div id="acct-newitem"></div>
   </div>
   <div class="acct-total"><span>Total</span><b id="f-total">₨0</b></div>
   <div class="form-grid" style="margin-top:12px">
     <div class="field" style="grid-column:1/-1"><label>Paid via *</label>${_acctAccountChips('f-source',defSource,srcExtra)}</div>
     <div class="field" style="grid-column:1/-1" id="f-src-hint" style="font-size:13px"></div>
     <div class="field" style="grid-column:1/-1"><label>Receipt / bill photo <span id="f-photo-req" style="font-weight:400"></span></label>${_acctPhotoField('f-photo','Attach the bill')}</div>
-  </div>`;
+  </div></div><div id="acct-twin"></div>`;
   _acctModal(ed?'Edit · Purchase':'Record purchase',(ed?_acctEditBanner(ed):'')+body,`<button class="btn-outline" onclick="${ed?`window.acctOpenEntry('${ed._id}')`:'window.acctModalClose()'}">Cancel</button><button class="btn-primary" style="width:auto;margin:0;padding:10px 18px" id="f-submit" onclick="window.acctSubmitPurchase()">${ed?'Save changes':'Record purchase'}</button>`,{sticky:true,width:720,edit:!!ed});
   // The chip builder paints a balance only for a money account; credit and float chips have no balance key.
   if(_acctFormLines.length)_acctLinesRender();else window.acctLineAdd();
@@ -2556,15 +2557,33 @@ window.acctLineAdd=function(){
   const n=_acctFormLines.length-1;setTimeout(()=>document.getElementById('l-item-'+n)?.focus(),20);
 };
 window.acctLineRemove=function(i){if(_acctFormLines[i]&&_acctFormLines[i].locked)return;_acctFormLines.splice(i,1);if(!_acctFormLines.length)_acctFormLines.push(_acctNewLine());_acctLinesRender();};
+// A bought item the store does not have yet: the small form of the Receive page, without a quantity. The item is created when the purchase is saved,
+// with no stock; the purchase's own posting then adds it, so a new item and an old one take the same road.
+window.acctNewItem=function(){
+  const box=document.getElementById('acct-newitem');if(!box)return;
+  box.innerHTML=_renderRcvNewForm()+`<div style="display:flex;gap:8px;margin:8px 0 4px"><button type="button" class="btn-outline" onclick="window.acctNewItemClose()">Cancel new item</button><button type="button" class="btn-primary" style="width:auto;margin:0;padding:10px 14px" onclick="window.acctNewItemAdd()">Add to this purchase</button></div>`;
+  if(box.scrollIntoView)box.scrollIntoView({block:'nearest'});
+};
+window.acctNewItemClose=function(){const box=document.getElementById('acct-newitem');if(box)box.innerHTML='';};
+window.acctNewItemAdd=function(){
+  let item;try{item=_rcvNewItemFields();}catch(e){showToast(e.message||String(e),true);return;}
+  if(_acctFormLines.some(l=>l.itemCode===item.code)){showToast('Code '+item.code+' is already on this purchase.',true);return;}
+  const l=Object.assign(_acctNewLine(),{itemCode:item.code,desc:item.name,unit:item.unit,qty:'',sizeSpecific:item.sizeSpecific,newItem:item,hint:'New item. It is added to Inventory when you save this purchase.'});
+  if(item.sizeSpecific)l.sizes=Object.fromEntries(Object.keys(item.sizes).map(z=>[z,'']));
+  const blank=_acctFormLines.findIndex(x=>!x.itemCode&&!(x.desc||'').trim()&&!Number(x.rate));
+  if(blank>=0)_acctFormLines[blank]=l;else _acctFormLines.push(l);
+  window.acctNewItemClose();_acctLinesRender();
+  const n=_acctFormLines.indexOf(l);setTimeout(()=>document.getElementById('l-qty-'+n)?.focus(),20);
+};
 // One line of the purchase form. Pure (no DOM), so the layout probe can
 // render the REAL row — it used to hand-roll a copy with a shorter
 // placeholder than the one shipped, and measured that instead.
 function _acctLineHTML(l,i){
   return `<div class="acct-line" id="l-row-${i}">
-    <input id="l-item-${i}" class="li" list="acct-items-dl" placeholder="Item code" value="${_acctEsc(l.itemCode)}" onchange="window.acctLineItem(${i},this.value)" title="Store item code — leave blank for anything that is not a store item"${l.locked?' readonly':''}>
+    <input id="l-item-${i}" class="li" list="acct-items-dl" placeholder="Item code" value="${_acctEsc(l.itemCode)}" onchange="window.acctLineItem(${i},this.value)" title="Store item code — leave blank for anything that is not a store item"${l.locked||l.newItem?' readonly':''}>
     <input id="l-desc-${i}" class="ld" placeholder="What was bought — e.g. paint job for studio" value="${_acctEsc(l.desc)}" oninput="window.acctLineSet(${i},'desc',this.value)">
     <input id="l-qty-${i}" class="ln" type="number" inputmode="decimal" min="0" step="any" placeholder="Qty" value="${_acctEsc(l.qty)}" oninput="window.acctLineSet(${i},'qty',this.value)" ${l.sizeSpecific||l.locked?'readonly title="Sum of the sizes below"':''}>
-    <input id="l-unit-${i}" class="lu" placeholder="unit" value="${_acctEsc(l.unit)}" oninput="window.acctLineSet(${i},'unit',this.value)">
+    <input id="l-unit-${i}" class="lu" placeholder="unit" value="${_acctEsc(l.unit)}" oninput="window.acctLineSet(${i},'unit',this.value)"${l.newItem?' readonly':''}>
     <input id="l-rate-${i}" class="ln" type="number" inputmode="decimal" min="0" step="any" placeholder="Rate ₨" value="${_acctEsc(l.rate)}" oninput="window.acctLineSet(${i},'rate',this.value)">
     <span class="lt" id="l-tot-${i}">${_acctPKR((Number(l.qty)||0)*(Number(l.rate)||0))}</span>
     ${l.locked?'<span class="acct-x" aria-hidden="true"></span>':`<button type="button" class="acct-x" onclick="window.acctLineRemove(${i})" title="Remove line">×</button>`}
@@ -2618,7 +2637,13 @@ function _acctFormTotal(){
   return _acctFormLines.reduce((s,l)=>s+Math.round((Number(l.qty)||0)*(Number(l.rate)||0)),0);
 }
 function _acctTotalPaint(){const t=document.getElementById('f-total');if(t)t.textContent=_acctPKR(_acctFormTotal());}
-window.acctSubmitPurchase=async function(){
+// Purchases on the books whose goods are not in the stock log (yet), in the shape of its rows.
+function _acctUnposted(rows){
+  const inLog=new Set(rows.map(r=>r.acctEntryId+'|'+r.itemCode));
+  return acctEntries.filter(e=>e.type==='purchase'&&e.status!=='void').flatMap(e=>ssTwinCands(e.lines).filter(c=>!inLog.has(e._id+'|'+c.itemCode))
+    .map(c=>({type:'received',itemCode:c.itemCode,qty:c.qty,ts:e.ts,date:e.date,supplier:_acctVendorName(e),acctEntryId:e._id})));
+}
+window.acctSubmitPurchase=async function(ok){
   const g=id=>{const el=document.getElementById(id);return el?el.value:'';};
   const ed=_acctEditId?_acctById(_acctEditId):null;
   if(_acctEditId&&(!ed||ed.type!=='purchase')){showToast('That entry is no longer open for editing — close and try again.',true);return;}
@@ -2667,6 +2692,23 @@ window.acctSubmitPurchase=async function(){
   // No vendor: the bill IS the record, so above the threshold it must be attached.
   if(!v&&amount>ACCT_NOVENDOR_PHOTO_ABOVE&&!e.photo){showToast(`Attach the bill photo — it is required above ${_acctPKR(ACCT_NOVENDOR_PHOTO_ABOVE)} when there is no vendor.`,true);return;}
   if(src==='credit'&&!v){showToast('Nothing can go on credit without a vendor — pay it from Cash, a bank or a float.',true);return;}
+  const btn=document.getElementById('f-submit'),busy=t=>{if(btn){btn.disabled=!!t;btn.textContent=t||'Record purchase';}};
+  // Did this already come in, by Receive or by an earlier purchase (one whose stock is not posted yet counts too)? Asked once, before any other question; a new item has nothing to match, and an edit posts only a difference.
+  const fresh=new Set(_acctFormLines.filter(l=>l.newItem).map(l=>l.itemCode)),stock=lines.filter(l=>l.itemCode&&!fresh.has(l.itemCode));
+  let unread=false;
+  if(!ed&&stock.length&&typeof _storeRecentIn==='function'){
+    const sig=ssTwinSig(stock);
+    if(ok&&ok.sig===sig)e.twinReason=ok.reason;
+    else{
+      if(btn&&btn.disabled)return;
+      busy('Checking…');
+      let seen;try{seen=await _storeRecentIn();}finally{busy('');}
+      if(btn&&btn.isConnected===false)return;   // the form was closed meanwhile: nothing is saved
+      unread=!seen.read;
+      const hits=ssTwins(seen.rows.concat(_acctUnposted(seen.rows)),stock,Date.now());
+      if(hits.length){_storeTwinShow({box:'acct-twin',actions:()=>document.querySelector('#acct-modal .acct-modal-foot'),hits,door:'purchase',go:reason=>window.acctSubmitPurchase({reason,sig})});return;}
+    }
+  }
   if(src==='credit'){e.source='credit';e.account=null;
     const lim=v.terms&&parseInt(v.terms.creditLimit)||0;
     if(lim&&_acctVendorBalance(v._id)+amount>lim&&!confirm(`This takes ${v.name}'s balance to ${_acctPKR(_acctVendorBalance(v._id)+amount)}, over the ${_acctPKR(lim)} credit limit. Record anyway?`))return;
@@ -2683,12 +2725,14 @@ window.acctSubmitPurchase=async function(){
   if(ed)return _acctFinishEdit(ed,e);
   // Saved as "stock not in yet" and turned true when it is: a crash between the money and the stock leaves a purchase that says so (Retry), not one that says nothing. stockV 2: its log rows have fixed ids, so a Retry cannot post twice.
   if(lines.some(l=>l.itemCode)){e.stockPosted=false;e.stockV=2;}
-  const btn=document.getElementById('f-submit');if(btn){btn.disabled=true;btn.textContent='Saving…';}
+  busy('Saving…');
+  try{for(const l of _acctFormLines)if(l.newItem&&lines.some(x=>x.itemCode===l.itemCode)){await _storeAddEmptyItem(l.newItem);delete l.newItem;}}
+  catch(x){busy('');showToast('The new item was not saved, so nothing was recorded. '+(x.message||x),true);return;}
   const row=await _acctWrite(e);
-  if(!row){if(btn){btn.disabled=false;btn.textContent='Record purchase';}return;}
+  if(!row){busy('');return;}
   delete window._acctPhoto['f-photo'];
   window.acctModalClose();
-  showToast(`${_acctPKR(amount)} recorded ✓`+(lines.some(l=>l.itemCode)?' · posting stock…':''));
+  showToast(`${_acctPKR(amount)} recorded ✓`+(lines.some(l=>l.itemCode)?' · posting stock…':'')+(unread?_STORE_UNCHECKED:''));
   _acctRerender();
   if(lines.some(l=>l.itemCode)){await _acctStockSync(row,{fresh:true});_acctRerender();if(row.stockPosted)showToast('Stock posted into inventory ✓');}
 };
@@ -2953,7 +2997,7 @@ window.acctOpenEntry=function(id){
       ${kv('Vendor',e.vendorId&&_acctVendorName(e)?`<a class="acct-link" onclick="window.acctModalClose();window.acctOpenVendor('${e.vendorId}')">${_acctEsc(_acctVendorName(e))}</a>`:'')}${kv('Paid to',!e.vendorId&&e.payee?_acctEsc(e.payee)+' <span class="acct-chip">no vendor account</span>':'')}${kv('Person',e.type==='runner_pay'||e.type==='float_out'||e.type==='float_in'?`<a class="acct-link" onclick="window.acctModalClose();window.acctOpenRunner(this.textContent)">${_acctEsc(e.person)}</a>`:_acctEsc(e.person))}
       ${kv('Source / account',_acctEsc(_acctSourceLabel(e)))}${e.toAccount?kv('To',_acctAccountLabel(e.toAccount)):''}
       ${e.src==='wh'?kv('From the warehouse',`Sale ${_acctEsc(e.whOrder||e.ref)} · bill ${_acctPKR(e.whSaleTotal)}${e.whKind==='collected'?' · pay-later bill collected':' · paid at the counter'}${e.whSaleDate?' · '+_acctEsc(_acctDateLabel(e.whSaleDate)):''}${Math.round(e.whSaleTotal||0)!==Math.round(e.amount||0)?` <span class="acct-chip urgent">received ${_acctSigned(Math.round(e.amount||0)-Math.round(e.whSaleTotal||0))} vs the bill</span>`:''}`):''}
-      ${kv('Ref',_acctEsc(e.ref))}${kv('Category',e.category?`<a class="acct-link" onclick="window.acctModalClose();window.acctOpenCategory(this.textContent)">${_acctEsc(e.category)}</a>`:'')}${kv('Note',_acctEsc(e.note))}
+      ${kv('Ref',_acctEsc(e.ref))}${kv('Category',e.category?`<a class="acct-link" onclick="window.acctModalClose();window.acctOpenCategory(this.textContent)">${_acctEsc(e.category)}</a>`:'')}${kv('Note',_acctEsc(e.note))}${kv('Added anyway',_acctEsc(e.twinReason))}
       ${kv('Entered by',_acctEsc(e.byName||e.by)+' · '+new Date(e.ts||0).toLocaleString('en-PK'))}
       ${kv('Effect',ACCT_ACCOUNTS.map(a=>fx[a.key]?_acctEsc(a.short)+' '+_acctSigned(fx[a.key]):'').concat([fx.payable?'Owed to vendor '+_acctSigned(fx.payable):'',fx.floatUsed?'Float used '+_acctPKR(fx.floatUsed):'',fx.floatBack?'Float returned '+_acctPKR(fx.floatBack):'',fx.runnerPaid?'Owed to runner '+_acctSigned(-fx.runnerPaid):'']).filter(Boolean).join(' · '))}
       ${e.vendorBillAmount!=null?kv("Vendor's bill",_acctPKR(e.vendorBillAmount)+(Math.round(e.vendorBillAmount)===Math.round(e.amount)?' <span class="acct-chip ok">matches</span>':` <span class="acct-chip urgent">${_acctSigned(Math.round(e.vendorBillAmount)-Math.round(e.amount))} vs ours</span>`)):''}
