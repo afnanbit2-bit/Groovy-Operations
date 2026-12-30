@@ -381,6 +381,16 @@ module.exports=async function(){
   s.section('the receiving screen, the writers and the close flow (real js over an in-memory Firestore)');
   const base=await suiteBody(null);
   Object.keys(base).forEach(k=>s.ok(k,base[k]));
+  s.section('what Stitching sent (js/stitch-core.js): one line, it blocks nothing');
+  {
+    const out=(x)=>Object.assign({id:'a',what:'out',lot:'sew',sizes:{M:30},bad:{M:3},day:'2026-12-16',at:NOW,by:'waqas'},x);
+    const m=boot({po:{stitch:[out()]}});for(const f of ['js/por-core.js','js/stitch-core.js'])vm.runInContext(read(f),m.ctx,{filename:f});
+    await m.open();
+    s.ok('it is said, with the damaged ones',/Stitchingsent 33 pieces, 3 of them damaged/.test(m.txt()),m.txt().slice(0,400));
+    let to='';m.ctx.phsGo=id=>{to=id;};await m.press('See in Stitching');s.eq('and leads to the PO in Stitching',to,PO);
+    s.ok('receiving is as open as before',!!m.btn('Receive pieces')&&!!m.btn('Start receiving'));
+    const n=boot({});await n.open();s.ok('nothing written there: no line and no button',!/Stitching/.test(n.txt()));
+  }
   if(process.env.QCR_BASE_ONLY)return s;
   s.section('every important guard reverted once: a named check must fail');
   for(const mu of MUTS){

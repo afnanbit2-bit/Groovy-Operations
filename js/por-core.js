@@ -459,6 +459,7 @@ function porEvents(po,qc,passes){
     if(b.was==='back')ev.push({id:qcFirst?'qc':'cut',how:'back',of:k,at:said,sinceMs:b.p?porMs(b.p.closedAt):null,by:''});
   });
   Q.counts.forEach(c=>ev.push({id:'qc',how:'qc',counted:true,at:c.ms||0,sinceMs:c.ms,by:c.by}));
+  if(typeof stcStands==='function')stcStands(P).filter(e=>e.what==='in').forEach(e=>ev.push({id:'stitching',how:'stitch',lot:e.lot,at:porMs(e.at)||0,sinceMs:porMs(e.day),by:_porStr(e.byName||e.by)}));   // received at the machines (js/stitch-core.js)
   if(back!==null&&!Q.closed)ev.push({id:'qc',how:'qc',at:back,sinceMs:back,by:_porStr(P.qcReopenedBy)});   // QC closed it and opened it again: the pieces are there
   if(porStageOf(P)==='completed'&&!(Q.closed&&Q.open)){           // closed by QC AND nothing open there: finished. A new-style PO with pieces open stays where it is
     const st=_porObj(P.stages)&&_porObj(P.stages.qc)?porMs(P.stages.qc.doneAt):null,ms=Q.closed?Math.max(Q.closedMs||0,st||0,_porLastOut(P))||null:st!==null?st:Q.closedMs;
@@ -466,7 +467,7 @@ function porEvents(po,qc,passes){
   }
   ev.sort((a,b)=>a.at-b.at).forEach(e=>{
     const l=out[out.length-1];
-    if(l&&l.id==='dye'&&(e.how==='pass'&&e.id!=='dye'||e.how==='qc'&&(!e.counted||dyeOut(e.at))))return;   // a garment dye lot is ended by a word, by its own pass coming back, or, with no pass out, by pieces QC counts after it
+    if(l&&l.id==='dye'&&(e.how==='pass'&&e.id!=='dye'||e.how==='stitch'&&(e.lot==='sew'||dyeOut(e.at))||e.how==='qc'&&(!e.counted||dyeOut(e.at))))return;   // a garment dye lot is ended by a word, by its own pass coming back, or, with no pass out, by pieces QC counts or labels are received for after it
     if(e.how!=='back'||(l&&l.id===e.of))out.push(e);                                  // back from a vendor says nothing once the PO is known to be elsewhere
   });
   return out;
@@ -596,6 +597,7 @@ function porFull(po,idx,o){
   f.age=porAge(f,O.now);f.delay=porDelay(f,O);f.needs=porNeeds(f,O);
   f.held=!!f.mark.hold;f.priority=f.mark.priority||fl.priority||'';
   f.qc=porQc(f.po);f.visits=porVisits(f);
+  f.stitch=f.flow&&typeof stcState==='function'&&f.po.stitch?stcLots(f.po).map(l=>stcState(f.po,l,typeof allPasses==='undefined'?[]:allPasses)).filter(s=>s.started):[];
   const v=f.visits[f.visits.length-1],d=v.sinceMs===null||O.now==null?null:porDaysBetween(v.sinceMs,O.now);
   f.mile=Object.assign({label:porMileLabel(v.id)},v);
   f.days=d===null||d<0?null:d;                         // a day after today (a clock behind) gives no number, never a wrong one
