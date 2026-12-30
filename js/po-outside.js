@@ -6,6 +6,7 @@ const PWO_FIELDS=['jobs','work','jobCopies','embellishment','jobsBefore'];
 
 /* ── rules (pure) ── */
 const pwoIs=po=>!!po&&po.flow===2&&!(po.sheetVersion>0);                      // only these; a PO of today's form is changed with Edit PO
+const pwoMay=()=>poCanCreateNow();                                              // Afnan, Ammar, Mustafa; the test login looks
 const pwoKnown=po=>Array.isArray(po.jobs);                                     // somebody said it already, jobs or none
 /* Where it is for this question: 'cancelled' | 'closed' | 'cut' | 'uncut'. */
 const pwoAt=po=>po.poStatus==='cancelled'?'cancelled':po.currentStage==='completed'||po.poStatus==='complete'?'closed':po.liveAt||po.cutAt?'cut':'uncut';

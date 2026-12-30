@@ -57,7 +57,7 @@ function opuRow(id,po,x,pick){
 
 /* ── on the page ── */
 let _opu={st:'',po:{},x:{},pick:{},said:{},err:'',busy:false,at:0,box:null};
-const _opuSee=()=>typeof poCanCreateNow==='function'&&poCanCreateNow()&&allPOs.some(p=>OPU_IDS.includes(p.id)&&opuOpen(p));
+const _opuSee=()=>pwoMay()&&allPOs.some(p=>OPU_IDS.includes(p.id)&&opuOpen(p));
 const _opuRows=()=>OPU_IDS.slice().reverse().map(id=>opuRow(id,_opu.po[id]||null,_opu.x[id]||null,_opu.pick[id]));
 /* The 27 POs as the server has them, and for the cut ones with a job: the passes since the cut, and what the printing screens hold. */
 async function opuRead(){

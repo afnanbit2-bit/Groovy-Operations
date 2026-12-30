@@ -470,7 +470,7 @@ function poMoreHTML(po){
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 12px">
       ${typeof window.poPrintButtonHTML==='function'?window.poPrintButtonHTML(po,_isCancelled):`<button class="btn-pdf" onclick="window.generatePOPdf('${po.fbKey}')">⬇ PDF</button>`}
       ${typeof ponOwns==='function'&&ponOwns(po)?ponButtons(po):_poCanEdit()?`<button class="btn-outline" style="font-size:13px" onclick="window.openPOEdit('${po.fbKey}')">Edit PO</button>`:''}
-      ${typeof pwoIs==='function'&&pwoIs(po)&&!_isCancelled&&po.currentStage!=='completed'&&poCanCreateNow()?`<button class="btn-outline" style="font-size:13px" onclick="window.pwoFromRegistry('${po.fbKey}')">Outside work: ${_gpEsc(pwoKnown(po)?pwoText(pwoOf(po)):'not written')}</button>`:''}
+      ${typeof pwoIs==='function'&&pwoIs(po)&&!_isCancelled&&po.currentStage!=='completed'&&pwoMay()?`<button class="btn-outline" style="font-size:13px" onclick="window.pwoFromRegistry('${po.fbKey}')">Outside work: ${_gpEsc(pwoKnown(po)?pwoText(pwoOf(po)):'not written')}</button>`:''}
       ${_poCanDelete()&&!_poNoDelete(po)?`<button class="btn-outline" style="font-size:13px" onclick="window.deletePO('${po.fbKey}','${po.id}')">Delete PO</button>`:''}
       ${_poCanCancel()&&!_isCancelled&&po.currentStage!=='completed'&&!_poCutBegun(po)?`<button class="btn-outline" style="font-size:13px" onclick="window.cancelPO('${po.fbKey}','${po.id}')">Cancel PO</button>`:''}
     </div>

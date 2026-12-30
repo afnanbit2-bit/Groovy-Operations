@@ -66,7 +66,7 @@ function povSheet(po){
   else wrap.appendChild(_povPlain(po,'pov.no_sheet'));
   if(own){const p=povPrinted(po);if(p.state!=='old')say('','pov.print_'+p.state,{when:_poeFmtDue(p.at),by:p.by});}
   if(poeCanEnter(_poeUser())&&!_poeIsPc())say('warn','poe.ro_phone');
-  if(sheet&&!own&&poCanCreateNow()){   // Afnan, Ammar and Mustafa: a PO of the older form did not ask for it
+  if(sheet&&!own&&typeof pwoMay==='function'&&pwoMay()){   // Afnan, Ammar and Mustafa: a PO of the older form did not ask for it
     const p=_poeE('p','wb-note'+(pwoKnown(po)?'':' warn'),'Outside work: '+(pwoKnown(po)?pwoText(pwoOf(po)):'not written on this PO')+' '),b=_poeE('button','wb-btn wb-press',pwoKnown(po)?'Change':'Write it');b.type='button';b.id='pov-work';
     b.onclick=()=>window.pwoOpen(po.id,{onDone:()=>{if(_poe.active)_poeRender();}});p.appendChild(b);side.appendChild(p);
   }
