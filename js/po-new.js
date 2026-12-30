@@ -14,8 +14,8 @@ function ponSheet(po,o){
   const on=PON_SZ.filter(z=>_ponNum(po.sizes&&po.sizes[z])),jobs=po.jobs||[],day=s=>/^\d{4}-\d\d-\d\d$/.test(s||'')?s.split('-').reverse().join('/'):'',c=po.sizeChart,dye=!!(po.work&&po.work.dye),r=String(po.ratio||'').split(':'),short=ms=>_poPktDay(ms).split('-').reverse().slice(0,2).join('/'),mk=poPrintMarkNow(po,o.mark,o.markOk!==false);
   const more=(po.addNotes||[]).map(n=>`Added ${short(n.at)} by ${n.byName}: ${n.text}`);
   return{id:po.id,documentNumber:po.id,barcode:o.bars||null,priority:mk.priority,hold:mk.hold,sample:po.poType==='sample',state:o.state,name:po.name,code:po.code,fabric:po.fabric,colour:po.colour,colourName:dye&&po.finishedColour?'Colour before dyeing':'Colour',finished:dye?po.finishedColour||'':'',second:_ponTwo(po),roll:po.poType==='sample'?po.sampleRoll||'':'',
-    work:ponSheetWork(po,jobs),due:day(po.dueDate),sizes:on.map(z=>[z,_ponNum(po.sizes[z])]),ratio:po.layers>0&&r.length===PON_SZ.length?on.map(z=>r[PON_SZ.indexOf(z)]):null,layers:po.layers||0,total:_ponNum(po.qty),chart:c?(c.rows||[]).map(r=>[r.m,on.map(z=>r.v&&r.v[z]||'')]):[],chartImg:c&&!(c.rows||[]).length?_plibImg(c.img,1000):'',
-    notes:[mk.said,po.notes||'',...more].filter(Boolean).join('\n'),version:po.sheetVersion||1,changed:po.sheetVersion>1?po.sheetChange||'':'',printed:day(_poPktDay(o.now)),by:o.by||'',productImage:_plibImg(po.imgFront,700),backImage:_plibImg(po.imgBack,700)};
+    work:ponSheetWork(po,jobs),due:day(po.dueDate),sizes:on.map(z=>[z,_ponNum(po.sizes[z])]),ratio:po.layers>0&&r.length===PON_SZ.length?on.map(z=>r[PON_SZ.indexOf(z)]):null,layers:po.layers||0,total:_ponNum(po.qty),chart:c?(c.rows||[]).map(r=>[r.m,on.map(z=>r.v&&r.v[z]||'')]):[],chartImg:c&&!(c.rows||[]).length?c.img||'':'',
+    notes:[mk.said,po.notes||'',...more].filter(Boolean).join('\n'),version:po.sheetVersion||1,changed:po.sheetVersion>1?po.sheetChange||'':'',printed:day(_poPktDay(o.now)),by:o.by||'',productImage:po.imgFront||'',backImage:po.imgBack||''};
 }
 
 /* ── writing ── */
