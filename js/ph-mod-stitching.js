@@ -1,7 +1,7 @@
 /* ph-mod-stitching.js: Stitching, the second tab of Production Ops: what came to the machines, what is being sewn, what went to QC. Prefix: phs.
    phsRender(host) draws the whole screen. The rules are in js/stitch-core.js, the saves in js/stitch-save.js, the look in css/stitching.css. The lists come from allPOs and allPasses in memory;
    Refresh reads the open POs, their gate passes and the marks again. Who writes: phCanStitch (js/ph-data.js); QC and the test login only look. docs/claude/po-flow.md, "Stitching". */
-const _phs={host:null,q:'',tab:'sew',open:null,lot:'sew',period:'today',from:'',to:'',busy:false,saving:false,msg:null,ask:null,undo:null,stop:false,top:0,asked:false};
+const _phs={host:null,q:'',tab:'sew',open:null,lot:'sew',period:'today',from:'',to:'',busy:false,saving:false,msg:null,ask:null,undo:null,stop:false,top:0,asked:false,turn:0,auto:true};
 const PHS_TABS=['sew','labels','repairs','output'],PHS_PERIODS=['today','week','month','dates'];
 
 /* ── small parts ── */
@@ -20,7 +20,7 @@ const _phsStill=lot=>lot==='labels'?'still_here':'sewing';                      
 function _phsName(po){return phEl('span','phs-name',null,[phEl('b','',po.name||'—'),phEl('span','phs-mute',[po.code,po.colour].filter(Boolean).join(' · '))]);}
 const _phsNo=po=>{const b=phEl('button','phs-no',po.id);b.setAttribute('type','button');b.addEventListener('click',()=>phsOpen(po.id));return b;};
 /* Where the rest is, in words: at a vendor, not sent yet. */
-const _phsWait=w=>_phsD(w.left===null?'at_vendor':w.left?'left_at':'not_sent',{n:w.left,vendor:w.vendor,job:_phsJob(w.kind)});
+const _phsWait=w=>_phsD(w.left===null?'at_vendor':w.left?'left_at':w.n?'part_not_sent':'not_sent',{n:w.left||w.n,vendor:w.vendor,job:_phsJob(w.kind)});
 function _phsTags(r){
   const t=[],s=r.s;
   if(s.stop)t.push(_phsTag('bad',_phsD('stopped',{why:stcWhyText(s.stop.why)})));
@@ -40,13 +40,26 @@ function phsOpen(id,lot){
   const m=_phsScroll(),po=allPOs.find(p=>p.id===id);if(!po)return;
   if(!_phs.open)_phs.top=m?m.scrollTop:0;
   if(!(history.state&&history.state.phs))history.pushState({phs:1},'');               // the browser's Back comes back to the lists, it does not leave the app
-  Object.assign(_phs,{open:id,lot:lot||stcLotNow(stcView(po),allPasses),msg:null,ask:null,undo:null,stop:false,q:''});
+  Object.assign(_phs,{open:id,auto:!lot,lot:lot||stcLotNow(stcView(po),allPasses),msg:null,ask:null,undo:null,stop:false,q:''});
   phsRender(_phs.host);if(m)m.scrollTop=0;
+  _phsFresh(po);
+}
+/* The open PO and its gate passes as the server has them now. The PO is on the screen already, from memory; no answer: it stays so. */
+async function _phsFresh(po){
+  const turn=++_phs.turn,id=po.fbKey||po.id,sign=()=>JSON.stringify([_phsPo(),allPasses.filter(g=>g.poId===po.id)]),was=sign();
+  try{
+    const now=await _ponLive(id),held=allPOs.find(p=>(p.fbKey||p.id)===id);
+    if(!now||!held||stcLog(held).every(e=>stcLog(now).some(x=>x.id===e.id)))_ponHold(now,id);        // a save of this page that was quicker than this read stays
+    await stcPassesNow(now);
+  }catch(e){}
+  if(turn!==_phs.turn||_phs.open!==po.id||sign()===was)return;
+  const p=_phsPo();if(p&&_phs.auto&&!Object.keys(stcTyped(p.id,_phs.lot)).length)_phs.lot=stcLotNow(p,allPasses);
+  _phsPaint();
 }
 function _phsLists(){Object.assign(_phs,{open:null,msg:null,ask:null});phsRender(_phs.host);const m=_phsScroll();if(m)m.scrollTop=_phs.top;}
 function _phsBack(){_phsLists();if(history.state&&history.state.phs)history.back();}
 /* From another page (QC receiving): this PO in Stitching. */
-function phsGo(id){_phs.open=id;_phs.lot='sew';window.showPage(PH_PAGE_ID);phGoTab('stitching');}
+function phsGo(id){_phs.open=id;_phs.lot='sew';window.showPage(PH_PAGE_ID);phGoTab('stitching');const po=allPOs.find(p=>p.id===id);if(po)_phsFresh(po);}
 /* What the scanner or a hand put in the box: a PO number opens that PO, anything else opens the only PO of the list it fits. */
 async function phsFind(){
   const q=scbNormalise(_phs.q),id=phPoKey(q),say=(key,p,old)=>{_phs.msg={kind:'warn',text:phI18nD(key,p),old};_phsPaint();};
@@ -56,10 +69,12 @@ async function phsFind(){
     return all.length===1?phsOpen(all[0].po.id):say(all.length?'cutting.many':'cutting.none',{n:all.length,q});
   }
   let po=allPOs.find(p=>p.id===id);
-  if(!po){                                                                            // made after this page loaded, or never
-    try{po=await _ponLive(id);}catch(e){return say('cutting.offline',{po:id});}
-    if(!po)return say('cutting.none',{q:id});
-    _ponHold(po);
+  if(!po||po.flow===2&&stcWhyNot(po)){                                                // not here, or not right when this page loaded: the server knows
+    const turn=++_phs.turn;let now;
+    try{now=await _ponLive(id);}catch(e){if(!po)return say('cutting.offline',{po:id});now=po;}
+    if(turn!==_phs.turn)return;                                                       // the next PO was scanned meanwhile
+    if(!now)return say('cutting.none',{q:id});
+    if(now!==po)_ponHold(po=now);
   }
   const no=stcWhyNot(po);
   if(no)return say(no,{po:id},po.flow!==2?po.fbKey:null);
@@ -120,24 +135,23 @@ function _phsOutput(box){
 }
 
 /* ── one PO ── */
-/* One save of the screen. rows: the typed rows that are done with it. */
-async function _phsSave(x,rows){
+/* One save of the screen. The typed numbers of a refused one come back to the boxes (js/stitch-save.js). */
+async function _phsSave(x){
   if(_phs.saving)return;
-  const id=_phs.open,lot=_phs.lot,po=_phsPo();
+  const id=_phs.open,po=_phsPo();
   Object.assign(_phs,{saving:true,msg:null,ask:null});_phsPaint();
   const r=await stcTell(po.fbKey||id,x);_phs.saving=false;
-  if(r.ok)(rows||[]).forEach(k=>stcType(id,lot,k,null));
   if(_phs.open===id){
-    if(r.ok)Object.assign(_phs,{undo:null,stop:false,msg:r.kept?{kind:'warn',text:_phsD('kept')}:{kind:'ok',text:_phsD('saved')}});
-    else if(r.code==='ask')_phs.ask={x,rows,text:phI18nD(r.key,r.p)};
-    else _phs.msg={kind:'bad',text:r.key?phI18nD(r.key,r.p):r.error};
+    if(r.ok)Object.assign(_phs,{undo:null,stop:false,msg:r.kept?{kind:'warn',text:phI18nD(r.why)}:{kind:'ok',text:_phsD('saved')}});
+    else if(r.code==='ask')_phs.ask={x,text:phI18nD(r.key,r.p)};
+    else if(r.code!=='failed')_phs.msg={kind:'bad',text:r.key?phI18nD(r.key,r.p):r.error};
   }
   _phsPaint();
 }
 /* A row of boxes, one for each size. q: what they show. Enter goes to the next box of the panel, then to its button. */
 function _phsBoxes(row,sizes,q,label,after){
   return phEl('div','phs-boxes',null,sizes.map(z=>{
-    const i=phEl('input','phs-in n');Object.assign(i,{id:'phs-'+row+'-'+z,type:'text',autocomplete:'off',value:q[z]===undefined?'':String(q[z])});i.setAttribute('inputmode','numeric');
+    const i=phEl('input','phs-in n');Object.assign(i,{id:'phs-'+row+'-'+z,type:'text',autocomplete:'off',value:q[z]===undefined?'':String(q[z])});i.disabled=_phs.saving;i.setAttribute('inputmode','numeric');
     i.setAttribute('aria-label',phI18nAttr(phI18nD('stc.box',{what:_phsD(label),size:z})));
     i.oninput=()=>{q[z]=i.value;i.classList.toggle('wrong',!stcRead({v:i.value}));stcType(_phs.open,_phs.lot,row,q);after();};
     i.onkeydown=ev=>{
@@ -151,8 +165,9 @@ function _phsReceive(po,s,sizes){
   const typed=stcTyped(po.id,s.lot).in,fill=stcFill(s),q=Object.assign({},typed||fill),left=Math.max(0,s.come.n-s.rec);
   const go=_phsBtn('go'+(s.started?'':' key'),'receive_n',()=>{
     const m=stcRead(q);if(!m){_phs.msg={kind:'bad',text:_phsD('no_number')};_phsPaint();return;}
-    _phsSave({what:'in',lot:s.lot,sizes:m},['in']);
+    _phsSave({what:'in',lot:s.lot,sizes:m});
   }),sum=()=>{const m=stcRead(q);phI18nSet(go,_phsD('receive_n',{n:m?stcSum(m):'?'}));go.disabled=_phs.saving||!!m&&!stcSum(m);};
+  go.id='phs-go-in';                                                              // a new drawing gives it the focus back
   const p=phEl('section','phs-panel',null,[phEl('h2','',_phsD('received')),
     phEl('p','phs-mute',!left?_phsD(s.come.n?'all_received':'none_came'):_phsD(s.come.sure?'fill_yes':'fill_no',{n:left})),_phsBoxes('in',sizes,q,'received',sum),go]);
   sum();return p;
@@ -163,8 +178,9 @@ function _phsFinish(po,s,sizes){
   const typed=stcTyped(po.id,s.lot),q=Object.assign({},typed.out),b=Object.assign({},typed.bad),on=sizes.filter(z=>(s.in[z]||0)>(s.out[z]||0)+(s.bad[z]||0)||q[z]||b[z]);
   const go=_phsBtn('go key','finish_n',()=>{
     const m=stcRead(q),d=stcRead(b);if(!m||!d){_phs.msg={kind:'bad',text:_phsD('no_number')};_phsPaint();return;}
-    _phsSave({what:'out',lot:s.lot,sizes:m,bad:d},['out','bad']);
+    _phsSave({what:'out',lot:s.lot,sizes:m,bad:d});
   }),sum=()=>{const m=stcRead(q),d=stcRead(b);phI18nSet(go,_phsD('finish_n',{n:m&&d?stcSum(m)+stcSum(d):'?'}));go.disabled=_phs.saving||!!m&&!!d&&!(stcSum(m)+stcSum(d));};
+  go.id='phs-go-out';
   [phEl('p','phs-mute',_phsD('finish_note',{n:s.sewing})),phEl('h3','',_phsD('good')),_phsBoxes('out',on,q,'finished',sum),phEl('h3','',_phsD('bad_row')),_phsBoxes('bad',on,b,'damaged',sum),go].forEach(n=>p.appendChild(n));
   sum();return p;
 }
@@ -197,7 +213,7 @@ function _phsOne(box,po){
   box.appendChild(phEl('div','phs-head',null,[_phsPic(po),phEl('div','',null,[phEl('h1','',po.id),_phsName(po),phEl('span','phs-tags',null,_phsTags(r).concat(extra)),s.list==='done'?null:phEl('span','phs-mute',_phsSince(s.sinceMs))]),
     phEl('div','phs-acts',null,[_phsBtn('','back',_phsBack),_phsBtn('','print',()=>window.generatePOPdf(po.fbKey||po.id)),
       can&&(s.stop||s.list!=='done')?s.stop?_phsBtn('key','go_on',()=>_phsSave({what:'go',lot:s.lot})):_phsBtn('','stop',()=>{_phs.stop=!_phs.stop;_phsPaint();}):null])]));
-  if(dye)box.appendChild(phEl('div','phs-bar phs-lots',null,stcLots(po).map(l=>_phsToggle(_phs.lot===l,_phsD('lot_'+l),()=>{Object.assign(_phs,{lot:l,ask:null,undo:null,stop:false,msg:null});_phsPaint();}))));
+  if(dye)box.appendChild(phEl('div','phs-bar phs-lots',null,stcLots(po).map(l=>_phsToggle(_phs.lot===l,_phsD('lot_'+l),()=>{Object.assign(_phs,{lot:l,auto:false,ask:null,undo:null,stop:false,msg:null});_phsPaint();}))));
   if(_phs.stop&&can)box.appendChild(_phsStop(s));
   // the numbers: a row for each count and a column for each size; on a phone it stands the other way round (css/stitching.css)
   const grid=phEl('div','phs-grid');grid.setAttribute('role','table');grid.setAttribute('style','--n:'+(sizes.length+1)+';--r:'+(sizes.length+2));
@@ -217,7 +233,7 @@ function _phsWaits(said){
   if(n){const p=_phsNote('warn',_phsD('waiting_n',{n}));p.appendChild(_phsBtn('','send_now',stcSend));said.appendChild(p);}
   l.filter(x=>x.bad).forEach(x=>{
     const w=stcSay(x.entry),b=x.bad,p=_phsNote('bad',_phsD('refused',{po:x.id,what:phI18nD(w.key,w.p)}));
-    [phEl('span','',b.key?phI18nD(b.key,b.p):b.error),_phsBtn('','again',()=>stcAgain(x.entry.id)),_phsBtn('quiet','forget',()=>{stcDrop(x.entry.id);_phsPaint();})].forEach(c=>p.appendChild(c));
+    [phEl('span','',b.key?phI18nD(b.key,b.p):b.error),_phsBtn('','again',()=>stcAgain(x.entry.id)),_phsBtn('quiet','forget',()=>stcForget(x.entry.id))].forEach(c=>p.appendChild(c));
     said.appendChild(p);
   });
 }
@@ -233,10 +249,11 @@ function _phsPaint(){
   _phsWaits(said);
   if(_phs.msg){const p=said.appendChild(_phsNote(_phs.msg.kind,_phs.msg.text));if(_phs.msg.old){const old=_phs.msg.old,b=phEl('button','phs-btn',phI18nD('cutting.open_page'));b.addEventListener('click',()=>window.openPODetail(old));p.appendChild(b);}}
   if(_phs.ask){
-    const a=_phs.ask,p=_phsNote('warn',a.text);p.appendChild(_phsBtn('key','yes_save',()=>_phsSave(Object.assign({},a.x,{extra:true}),a.rows)));p.appendChild(_phsBtn('quiet','no_check',()=>{_phs.ask=null;_phsPaint();}));
+    const a=_phs.ask,p=_phsNote('warn',a.text);p.appendChild(_phsBtn('key','yes_save',()=>_phsSave(Object.assign({},a.x,{extra:true}))));p.appendChild(_phsBtn('quiet','no_check',()=>{_phs.ask=null;_phsPaint();}));
     said.appendChild(p);
   }
   const po=_phs.open&&_phsPo();
+  if(_posLoadAt===null&&po&&stcBlind(po))said.appendChild(_phsNote('warn',_phsD('passes_wait')));
   if(po)_phsOne(box,po);
   else{
     const pos=_phsPos(),o={q:_phs.q,passes:allPasses,mark:_phsMark},L={sew:stcRows(pos,'sew',o),labels:stcRows(pos,'labels',o),repairs:stcRepairs(pos,_phs.q)},n={sew:L.sew.here.length,labels:L.labels.here.length,repairs:L.repairs.length};
@@ -244,7 +261,7 @@ function _phsPaint(){
     if(_phs.tab==='repairs')_phsRepairs(box,L.repairs);else if(_phs.tab==='output')_phsOutput(box);else _phsList(box,L[_phs.tab]);
   }
   const el=was&&document.getElementById(was.id);
-  if(el){el.value=was.v;el.focus();if(was.a!==null&&el.setSelectionRange)el.setSelectionRange(was.a,was.b);}
+  if(el){if(!/^phs-(in|out|bad)-/.test(el.id))el.value=was.v;el.focus();if(was.a!==null&&el.setSelectionRange)el.setSelectionRange(was.a,was.b);}
 }
 /* js/stitch-save.js calls this when what waited was sent. */
 function phsSent(){_phsPaint();}

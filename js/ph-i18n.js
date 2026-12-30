@@ -917,6 +917,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('stc.qc_counted','QC counted {n}','کیو سی نے {n} گنے');
   A('stc.at_vendor','Not back yet: {job}, {vendor}','ابھی واپس نہیں آیا: {job}، {vendor}');
   A('stc.left_at','{n} still at {vendor} ({job})','{n} ابھی {vendor} کے پاس ({job})');
+  A('stc.part_not_sent','{n} not sent yet: {job}, {vendor}','{n} ابھی نہیں بھیجے: {job}، {vendor}');
   A('stc.not_sent','Not sent yet: {job}, {vendor}','ابھی نہیں بھیجا: {job}، {vendor}');
   A('stc.receive','Receive','وصول کریں');
   A('stc.open','Open','کھولیں');
@@ -961,6 +962,9 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('stc.waits','Not sent yet','ابھی نہیں بھیجا');
   A('stc.saved','Saved.','محفوظ ہو گیا۔');
   A('stc.kept','No internet. It waits on this device and is not saved yet. It is sent when the internet is back.','انٹرنیٹ نہیں ہے۔ یہ اسی فون یا کمپیوٹر پر ہے، ابھی محفوظ نہیں ہوا۔ انٹرنیٹ آنے پر خود چلا جائے گا۔');
+  A('stc.kept_passes','The gate passes are not read yet, so this is not saved yet. It waits on this device and is sent when they are read.','گیٹ پاس ابھی پڑھے نہیں گئے، اس لیے یہ ابھی محفوظ نہیں ہوا۔ یہ اسی فون یا کمپیوٹر پر ہے اور گیٹ پاس پڑھے جانے پر خود چلا جائے گا۔');
+  A('stc.passes_wait','The gate passes are still being read. What came back from outside may be missing here.','گیٹ پاس ابھی پڑھے جا رہے ہیں۔ باہر سے واپس آیا مال یہاں کم نظر آ سکتا ہے۔');
+  A('stc.first','An entry of this PO was not saved. First decide about that one: save it again or forget it.','اس پی او کا ایک اندراج محفوظ نہیں ہوا۔ پہلے اس کا فیصلہ کریں: دوبارہ محفوظ کریں یا چھوڑ دیں۔');
   A('stc.waiting_n','Not saved yet, waiting on this device: {n}','ابھی محفوظ نہیں، اسی فون یا کمپیوٹر پر ہے: {n}');
   A('stc.send_now','Send now','ابھی بھیجیں');
   A('stc.refused','{po} was not saved. {what}','{po} محفوظ نہیں ہوا۔ {what}');

@@ -1893,6 +1893,7 @@
 ### Gotchas
 - Registry: from QC's first count the PO is at QC; a later `sew` receipt does not take it back, a `labels` receipt does (owner, 30 Dec).
 - A vendor return has a total, no sizes: the boxes stay empty then.
+- Review, 30 Dec: entries are queued before the first try; other server errors than a lost connection show their reason and hold back only their PO; receipts wait while gate passes are unread; a scan reads its PO and passes again; pieces between two vendors keep the PO open; a wrong batch can be taken back when QC is ahead.
 - The old My Work page of the stitching login stays for old-style POs.
 ### Next
 - Afnan and Ammar look at the test copy (project files, stitching/test-copy); then PR, merge with main (cache number above both), live check with a real scanner.

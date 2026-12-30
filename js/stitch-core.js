@@ -11,19 +11,21 @@ function stcStands(po){const l=stcLog(po),gone=new Set(l.map(e=>e.undo).filter(B
 const stcHasDye=po=>vgpJobs(po).some(j=>j.kind==='dye');
 
 /* What came to the machines: {n, sizes, sure, ms, wait, lost, also}. n: pieces that can be received. sizes: for each size at most; sure: they are the real sizes (a vendor's return has a total, no sizes).
-   wait: where the rest is, [{kind,vendor,left}], left null: not known, 0: the job has not begun. also: jobs after the garment dye that are still to do (labels only; any order). */
+   wait: where the rest is, [{kind,vendor,left,n}], left null: not known, 0: the job has not begun, or n pieces that came before it did not go to it yet. also: jobs after the garment dye that are still to do (labels only; any order). */
 function stcCome(po,lot,passes){
   const jobs=vgpJobs(po),sizesOf=m=>Object.fromEntries(Object.entries(m).map(([z,x])=>[z,x.units]));
   const plain=(m,ms)=>{const sizes=sizesOf(m);return{n:stcSum(sizes),sizes,sure:true,ms,wait:[],lost:0,also:[]};};
   const left=p=>Math.max(0,(Number(p.totalUnits)||0)-(Number(p.returnedQty)||0));
   // chain: the jobs up to the one whose return is counted
   const back=chain=>{
-    const job=chain[chain.length-1],own=vgpPassesOf(po,job.kind,passes),sizes=sizesOf(_vgpSizes(own)),n=_vgpBack(own),wait=[];
+    const job=chain[chain.length-1],own=vgpPassesOf(po,job.kind,passes),sizes=sizesOf(_vgpSizes(own)),n=_vgpBack(own),wait=[];let had=lot==='sew'?_vgpCutSum(po):null;   // had: pieces that can go to this job, null: not known. The garment dye has one pass for the whole PO, nothing goes after it
     for(const j of chain){
       const was=vgpBefore(po,j.kind,passes),l=vgpPassesOf(po,j.kind,passes),at={kind:j.kind,vendor:j.vendor};
-      if(was){if(was.was==='out')wait.push(Object.assign(at,{left:null}));continue;}
+      if(was){if(was.was==='out'){wait.push(Object.assign(at,{left:null}));had=null;}continue;}
       if(!l.length){wait.push(Object.assign(at,{left:0}));break;}
       const open=l.filter(p=>p.expectReturn).reduce((a,p)=>a+left(p),0);if(open)wait.push(Object.assign(at,{vendor:l[l.length-1].dest||j.vendor,left:open}));
+      const stay=had===null?0:had-_vgpSent(l);if(stay>0)wait.push({kind:j.kind,vendor:j.vendor,left:0,n:stay});      // still in the factory; what a vendor lost is not in had
+      had=_vgpBack(l);
     }
     const one=Object.keys(sizes).length===1,out=vgpOutside(po,passes);
     return{n,sizes:one?{[Object.keys(sizes)[0]]:n}:sizes,sure:one||n===_vgpSent(own),ms:own.reduce((m,p)=>Math.max(m,Number(p.closedAt)||Number(p.ts)||0),0)||null,wait,lost:job.kind==='dye'?own.filter(p=>p.closedShort).reduce((a,p)=>a+left(p),0):out.lost,also:[]};
@@ -100,9 +102,9 @@ function stcJudge(po,e,passes){
   if(e.what==='undo'){
     const x=stcStands(po).find(y=>y.id===e.undo&&(y.what==='in'||y.what==='out'));if(!x)return no('stc.no_undo');
     if(!e.why)return no('stc.no_why');
-    const s=stcState(po,x.lot,passes),got=Math.max(0,porQc(po).rec),left=s.fin+s.dam-stcSum(x.sizes)-stcSum(x.bad);
+    const s=stcState(po,x.lot,passes),got=Math.max(0,porQc(po).rec),now=s.fin+s.dam,left=now-stcSum(x.sizes)-stcSum(x.bad);
     if(x.what==='in'){const z=Object.keys(x.sizes||{}).find(k=>(s.in[k]||0)-x.sizes[k]<(s.out[k]||0)+(s.bad[k]||0));return z?no('stc.no_undo_in',{size:z}):null;}
-    return x.lot==='sew'&&left<got?no('stc.no_undo_out',{n:got}):null;
+    return x.lot==='sew'&&now>=got&&left<got?no('stc.no_undo_out',{n:got}):null;
   }
   if(!stcLots(po).includes(e.lot))return no('stc.no_labels',{po:po.id});
   if(e.what==='go')return null;

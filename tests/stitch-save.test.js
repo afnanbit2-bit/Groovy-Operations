@@ -2,7 +2,7 @@
    somebody else in between, no internet, a lost answer, who may save. Never the live rules. */
 'use strict';
 const {suite}=require('./harness');
-const {kit,live,ev,J}=require('./stitch-kit');
+const {kit,live,pass,back,ev,J}=require('./stitch-kit');
 
 module.exports=async function(){
   const s=suite('stitch-save');
@@ -63,7 +63,7 @@ module.exports=async function(){
     s.eq('somebody else wrote it meanwhile: it is not saved, and stays with its reason',J([log(d).length,w.length,w[0].bad.key]),'[1,1,"stc.stale"]');
     s.eq('a refused one is not counted',d.st(d.call('stcView',d.a.run('allPOs[0]'))).rec,120);
     await d.later('stcAgain',w[0].entry.id);
-    s.eq('said again: now it is more than came, so it asks',J([log(d).length,d.call('stcWaiting')[0].ask,d.call('stcWaiting')[0].bad.key]),'[1,true,"stc.ask_more"]');
+    s.eq('said again: now it is more than came, so it asks',J([log(d).length,d.call('stcWaiting')[0].bad.code==='ask',d.call('stcWaiting')[0].bad.key]),'[1,true,"stc.ask_more"]');
     await d.later('stcAgain',w[0].entry.id);
     s.eq('and with that yes it is saved',J([log(d).length,log(d)[1].extra,d.call('stcWaiting').length]),'[2,true,0]');
   }
@@ -75,6 +75,49 @@ module.exports=async function(){
   {
     const d=await kit([live('PO-120')]);d.call('stcType','PO-120','sew','in',{S:'12'});
     s.eq('typed numbers stay on the device, until they are saved',J([d.call('stcTyped','PO-120','sew'),(d.call('stcType','PO-120','sew','in',null),d.call('stcTyped','PO-120','sew'))]),'[{"in":{"S":"12"}},{}]');
+  }
+
+  s.section('the answer never comes, and the page is opened again');
+  {
+    const store={},P=live('PO-120',{stitch:[ev('in','sew',{S:60,M:60},{id:'i1'})]}),OUT={what:'out',lot:'sew',sizes:{S:20},bad:{}};
+    const d=await kit([P],{store});d.call('stcType','PO-120','sew','out',{S:'20'});d.a.ctx.__real=d.f.api.runTransaction;d.a.run('runTransaction=async(...x)=>{await __real(...x);return new Promise(()=>{});}');
+    d.later('stcTell','PO-120',OUT);await new Promise(r=>setTimeout(r,30));
+    s.eq('it is on the server, and still on this device',J([log(d).length,d.call('stcWaiting').map(x=>x.entry.sizes)]),'[2,[{"S":20}]]');
+    const e=await kit([d.f.store.get('pos/PO-120')],{store});
+    s.eq('opened again: the boxes do not offer it a second time',J(e.call('stcTyped','PO-120','sew')),'{}');
+    await e.later('stcSend');s.eq('counted once, nothing waits',J([log(e).length,e.st(e.f.store.get('pos/PO-120')).fin,e.call('stcWaiting').length]),'[2,20,0]');
+    const n=await kit([live('PO-120')],{store:{}});n.call('stcType','PO-120','sew','in',{S:'9'});n.f.st.rejectPaths=['pos/PO-120'];await n.later('stcTell','PO-120',{what:'in',lot:'sew',sizes:{S:9}});
+    s.eq('a refusal brings the typed numbers back',J([n.call('stcTyped','PO-120','sew'),n.call('stcWaiting').length]),'[{"in":{"S":"9"}},0]');
+  }
+
+  s.section('gate passes that are not read, or old');
+  {
+    const PR={jobs:[{kind:'printing',vendor:'Asghar Printing'}]},G=pass('G1','PO-120','Printing',back());
+    for(const how of['_posLoadAt=null;_posLoadFailed=null',"_posLoadFailed=['gatepasses']"]){
+      const d=await kit([live('PO-120',PR),live('PO-121')]);d.a.run(how);
+      const r=await d.later('stcTell','PO-120',IN),o=await d.later('stcTell','PO-121',IN);
+      s.eq(how+': it waits, is not judged, and it says why; a PO that never went out is saved',J([r.kept,r.why,log(d).length,d.call('stcWaiting').map(x=>[x.id,!!x.bad]),o.ok&&!o.kept,log(d,'PO-121').length]),'[true,"stc.kept_passes",0,[["PO-120",false]],true,1]');
+      d.a.ctx.__g=[G];d.a.run('allPasses=__g;_posLoadAt=Date.now();_posLoadFailed=[]');await d.later('stcSend');
+      s.eq('read: it is saved, nothing was asked',J([log(d).length,d.call('stcWaiting').length]),'[1,0]');
+    }
+    const d=await kit([live('PO-120',PR)],{passes:[pass('G1','PO-120','Printing')]});d.f.put('gatepasses/G1',G);
+    const r=await d.later('stcTell','PO-120',IN);s.eq('it came back after this page was loaded: read again, not asked',J([r.ok,r.code||'',log(d).length]),'[true,"",1]');
+    const h=await kit([live('PO-120',{jobs:PR.jobs,jobsBefore:{printing:{was:'out',pass:'H1',at:1}}})],{passes:[pass('H1','','Printing')]});h.f.put('gatepasses/H1',pass('H1','','Printing',back()));
+    s.eq('a pass typed by hand too',(await h.later('stcTell','PO-120',IN)).ok,true);
+  }
+
+  s.section('a server error is no lost connection');
+  {
+    const store={},d=await kit([live('PO-120'),live('PO-121')],{store}),real=d.f.api.runTransaction;
+    d.f.st.offline=true;await d.later('stcTell','PO-120',IN);await d.later('stcTell','PO-120',{what:'out',lot:'sew',sizes:{S:10},bad:{}});await d.later('stcTell','PO-121',IN);d.f.st.offline=false;
+    let first=true;d.a.ctx.runTransaction=async(db,fn)=>{if(first){first=false;throw Object.assign(new Error('Request contains an invalid argument'),{code:'invalid-argument'});}return real(db,fn);};
+    await d.later('stcSend');const w=d.call('stcWaiting');
+    s.eq('its reason stays with it, the other PO goes, the next entry of the same PO waits behind it',J([log(d,'PO-121').length,log(d).length,w.map(x=>[x.id,x.entry.what,x.bad?/invalid argument/.test(x.bad.error):null])]),'[1,0,[["PO-120","in",true],["PO-120","out",null]]]');
+    s.eq('neither is counted, and nothing new is written on that PO before somebody decides',J([d.st(d.call('stcView',d.a.run('allPOs[0]'))).rec,(await d.later('stcTell','PO-120',{what:'stop',lot:'sew',why:'x'})).key]),'[0,"stc.first"]');
+    await d.later('stcAgain',w[0].entry.id);s.eq('again: both go, in order',J([log(d).map(e=>e.what),d.call('stcWaiting').length]),'[["in","out"],0]');
+    first=true;const r=await d.later('stcTell','PO-121',{what:'out',lot:'sew',sizes:{S:5},bad:{}});
+    s.eq('straight away: the reason, and it stays with the same id, so again is safe',J([r.ok,r.code,/invalid argument/.test(r.error),d.call('stcWaiting').length]),'[false,"failed",true,1]');
+    await d.later('stcForget',d.call('stcWaiting')[0].entry.id);s.eq('or forgotten',J([d.call('stcWaiting').length,log(d,'PO-121').length]),'[0,1]');
   }
 
   s.section('who');

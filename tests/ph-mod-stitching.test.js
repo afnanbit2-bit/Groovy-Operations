@@ -53,6 +53,22 @@ module.exports=async function(){
     d.f.put('pos/PO-140',live('PO-140'));s.eq('a PO made after this page loaded is read',await d.go('PO-140'),'PO-140');
   }
 
+  s.section('a scan reads that PO and its gate passes again');
+  {
+    const d=await screen([live('PO-132',PR),live('PO-130')],{passes:[pass('G1','PO-132','Printing')]});d.f.put('gatepasses/G1',pass('G1','PO-132','Printing',back()));
+    d.f.st.reads.length=0;await d.go('PO-132');await tick();
+    s.ok('what came back since is there',d.dom.find('phs-in-S').value==='60'&&/120 sent here/.test(d.txt()),d.txt());
+    s.eq('one PO and its passes, nothing else',J(d.f.st.reads),'["getDoc pos/PO-132","getDocs gatepasses where"]');
+    const e=live('PO-130',{stitch:[ev('in','sew',{S:20},{byName:'Mustafa'})]});d.f.put('pos/PO-130',e);
+    d.a.ctx.__live=d.f.api.getDoc;d.a.run('var __let;getDoc=async r=>{await new Promise(x=>{__let=x;});return __live(r);}');await d.go('PO-130');
+    s.ok('shown at once from memory',d.a.run('_phs.open')==='PO-130'&&d.dom.find('phs-in-S').value==='60');
+    d.type('phs-in-S','33');d.a.run('__let()');await tick();
+    s.ok('the answer comes: the new numbers, and the typed ones stay',/Received 20: S 20/.test(d.txt())&&d.dom.find('phs-in-S').value==='33',d.txt());
+    const q=await screen([live('PO-130',{cutAt:null,cutEntry:null})]);q.f.put('pos/PO-130',live('PO-130'));
+    s.eq('a draft in memory that was cut meanwhile opens',await q.go('PO-130'),'PO-130');
+    const o=await screen([live('PO-130')]);o.f.st.offline=true;s.eq('no internet: from memory',await o.go('PO-130'),'PO-130');
+  }
+
   s.section('one PO: received, finished, stopped, taken back');
   {
     const d=await screen([live('PO-130')]);await d.go('PO-130');
@@ -84,6 +100,13 @@ module.exports=async function(){
     const d=await screen([live('PO-130')]);await d.go('PO-130');d.f.st.offline=true;await d.press('Received: 120');
     s.ok('it says that it is not saved yet, and where it waits',/not saved yet/i.test(d.said())&&/Not sent yet/.test(d.txt())&&!/Saved\./.test(d.said())&&!d.log('PO-130').length,d.said());
     d.f.st.offline=false;await d.press('Send now');s.ok('sent by hand: the notice goes',d.log('PO-130').length===1&&!/waiting on this device/.test(d.said()),d.said());
+  }
+
+  {
+    const d=await screen([live('PO-132',PR)]);d.a.run("_posLoadFailed=['gatepasses']");await d.go('PO-132');d.type('phs-in-S','60');await d.press('Received: 60');
+    s.ok('gate passes unread: it waits and says so, not "no internet"',/gate passes are not read yet/.test(d.said())&&!/No internet/.test(d.said())&&!d.log('PO-132').length&&d.call('stcWaiting').length===1,d.said());
+    const e=await screen([live('PO-130')]);await e.go('PO-130');e.a.run("runTransaction=async()=>{throw Object.assign(new Error('Quota exceeded'),{code:'resource-exhausted'});}");await e.press('Received: 120');
+    s.ok('a server error: its reason, once, with Save it again',/PO-130 was not saved/.test(e.said())&&e.said().split('Quota exceeded').length===2&&!/No internet/.test(e.said())&&e.btn('Save it again').length===1,e.said());
   }
 
   s.section('who, and text that is no HTML');

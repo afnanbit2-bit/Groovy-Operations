@@ -30,6 +30,15 @@ module.exports=async function(){
   s.eq('said to be back, a job before it has a pass: that one counts',nums(live('PO-4',{jobs:TWO,jobsBefore:{printing:{was:'back',at:T}}}),'sew',[pass('G1','PO-4','Embroidery',back(110))]),'110 0 0 0 0 0 here');
   s.eq('said to be out: nothing came',nums(live('PO-4',{jobs:PR,jobsBefore:{printing:{was:'out',at:T}}})),'0 0 0 0 0 0 coming');
 
+  {
+    const T2=(n,x)=>[pass('E','PO-3','Embroidery',Object.assign({dest:'Nisa Embroidery'},back())),pass('P','PO-3','Printing',Object.assign(back(n),{totalUnits:n,closedShort:false,items:[{size:'S',units:n/2},{size:'M',units:n/2}]},x))];
+    const X=Object.assign({},W,{stitch:[ev('in','sew',{S:50,M:50}),ev('out','sew',{S:50,M:50})]}),x=st(X,'sew',T2(100));
+    s.eq('20 pieces lie between two vendors: said, and the PO is not done',J([x.come.wait.map(w=>[w.kind,w.left,w.n]),x.list]),'[[["printing",0,20]],"here"]');
+    s.eq('all of it went on: done',J((y=>[y.come.wait,y.list])(st(Object.assign({},W,{stitch:[ev('in','sew',{S:60,M:60}),ev('out','sew',{S:60,M:60})]}),'sew',T2(120)))),'[[],"done"]');
+    s.eq('the first vendor got less than the cut',J(st(V,'sew',[pass('P','PO-2','Printing',{totalUnits:90,returnedQty:90,expectReturn:false})]).come.wait.map(w=>[w.kind,w.n])),'[["printing",30]]');
+    s.eq('lost at the first vendor: nobody waits for those',J(st(W,'sew',[pass('E','PO-3','Embroidery',back(100)),pass('P','PO-3','Printing',Object.assign(back(),{totalUnits:100,returnedQty:100}))]).come.wait),'[]');
+  }
+
   s.section('part deliveries, more than came, short, damaged');
   const got=(...l)=>live('PO-5',{stitch:l});
   s.eq('a part received: the rest is short at once',nums(got(ev('in','sew',{S:60}))),'120 60 0 0 60 60 here');
@@ -94,6 +103,7 @@ module.exports=async function(){
   const undone=Object.assign({},R,{stitch:R.stitch.concat(ev('undo','sew',null,{undo:'o1',why:'x'}))});
   s.eq('taken back: it counts no more, and then the receipt can go too; not twice',J([nums(undone),judge(undone,{what:'undo',undo:'i1',why:'x'}),judge(undone,{what:'undo',undo:'o1',why:'x'})]),'["120 20 0 0 20 100 here","ok","refused stc.no_undo"]');
   s.eq('not below what QC counted',J([5,0].map(n=>judge(Object.assign({},R,n?qc(n):{}),{what:'undo',undo:'o1',why:'x'}))),'["refused stc.no_undo_out","ok"]');
+  s.eq('QC is ahead of the finished pieces already: a wrong batch can go',judge(Object.assign({},R,qc(8)),{what:'undo',undo:'o1',why:'x'}),'ok');
   s.eq('a stop, and an entry that does not exist',J([judge(stopped,{what:'undo',undo:stopped.stitch[0].id,why:'x'}),judge(R,{what:'undo',undo:'nope',why:'x'})]),'["refused stc.no_undo","refused stc.no_undo"]');
   s.eq('400 entries are the end',judge(live('PO-1',{stitch:Array.from({length:400},()=>ev('go','sew'))}),{what:'go'}),'refused stc.no_full');
 
