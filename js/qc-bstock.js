@@ -519,6 +519,7 @@ function qcbSortCard(po,pend){
   if(_qcSize&&sizes.indexOf(_qcSize)<0)_qcSize='';
   if(!_qcSize&&sizes.length)_qcSize=sizes[0];
   const open=_qcLost(po).open;let h='<section class="qcb-card"><h2>Sort the pieces</h2>'+(open&&sizes.length?'<p class="qcb-dim">'+qcPendingTotal(po)+' to sort in all. The sizes below still hold '+open+' that are lost, because nobody wrote their size.</p>':'');
+  if(sizes.length&&qcfIsDye(po)&&!sizes.some(s=>qcfPassRoom(po,s)))h+='<p class="qcb-warnline">'+_qcbIcon(_QCB_I.clock)+'<span>Garment dye PO: pieces can pass only after they are counted again after the dye. Repair and B-stock can be saved now.</span></p>';
   if(!sizes.length)h+='<p class="qcb-dim">Every piece that came is sorted.</p>';
   else if(!may)h+='<p class="qcb-dim">Waiting: '+sizes.map(s=>s+' '+pend[s]).join(', ')+'. You can look, but not save here.</p>';
   else{

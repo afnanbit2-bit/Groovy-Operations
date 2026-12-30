@@ -529,7 +529,7 @@ function _qcListCard(p){
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="po-num">${p.id}</span><span style="font-size:12px;color:var(--muted)">${_gpEsc(p.code||'')}</span></div>
       <div class="po-name">${_gpEsc(p.name||'—')}</div>
       <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">
-        ${pend?`<span style="font-size:12px;font-weight:700;color:var(--accent-warning);background:var(--accent-warning-soft);padding:2px 8px;border-radius:6px">${pend} to QC</span>`:''}
+        ${pend?`<span style="font-size:12px;font-weight:700;color:var(--accent-warning);background:var(--accent-warning-soft);padding:2px 8px;border-radius:6px">${pend} ${qcfIsDye(p)&&!PO_FLOW_SIZES.some(s=>qcfPassRoom(p,s)>0)?'cannot pass yet (garment dye)':'to QC'}</span>`:''}
         ${rw?`<span style="font-size:12px;font-weight:700;color:var(--cat-chat);background:var(--soft);padding:2px 8px;border-radius:6px">${rw} in rework</span>`:''}
       </div>
     </div>

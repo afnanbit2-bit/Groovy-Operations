@@ -145,6 +145,9 @@ function qcdRowOf(t){
   const w=isClosed||!r.ok?null:_qcdOutside(po,recv);
   if(w&&(w.free<=0||(w.open?group==='ready'||group==='short':group!=='receiving'))){group='out';chip={tone:'wait',glyph:'→',text:w.text};}   // nothing can be received or closed now
   else if(w)chip=Object.assign({},chip,{text:w.text+'. '+chip.text});
+  // a garment dye PO is ready to close only after the count that follows the dye; until then its row says where the lot is, in the words of the Garment dye tab
+  const dye=isClosed||!r.ok||group==='receiving'||group==='toReceive'||w&&w.open||typeof qcfDye!=='function'||typeof _gppPassState!=='function'||!_gppPassState().ok?null:qcfDye(po,allPasses,Date.now());
+  if(dye&&(dye.step<=5||qcfUndone(po,allPasses).length)){group='out';chip={tone:'wait',glyph:'→',text:'Garment dye: '+dye.say.charAt(0).toLowerCase()+dye.say.slice(1)};}
   let src='';
   try{src=typeof phqcImage==='function'?(phqcImage(po).src||''):'';}catch(e){src='';}
   return{id:t.id,key:t.key,code:t.code,name:t.name,cut:cut,recv:recv,pct:typeof r.progressPct==='number'?r.progressPct:(cut>0?Math.min(100,Math.floor(recv*100/cut)):0),
@@ -540,7 +543,7 @@ function qcdCloseMath(rc){
    whose pass can be made now. lost: "3 lost at Asghar Printing, GP-1274". Nothing is said while the passes are not loaded: the save judges them on the server. */
 function qcdGate(po){
   if(typeof _gppPassState!=='function'||!_gppPassState().ok)return{};
-  const l=vgpUndone(po,allPasses);
+  const l=vgpNotDone(po,allPasses);
   return{away:vgpQcWhy(po,allPasses,null),undone:l,why:vgpUndoneWhy(po,allPasses),due:l[0]&&vgpDue(po,l[0].kind,allPasses)?l[0]:null,lost:vgpLostText(po,allPasses)};
 }
 // What the close button does for this person on this PO: {kind:'none'|'ready'|'lost'|'short'|'blocked', why, drop}. drop: the names of outside jobs that are not done; a manager closes with a reason. g: qcdGate
@@ -1051,7 +1054,7 @@ function _qcdDlgEl(d){
     // an outside job that is not done, and the reason a manager gives for dropping it
     const gateLines=function(){
       if(!plan.drop)return;
-      dl.appendChild(_qcdEl('p','qcd-note',gate.why+' Close it now only if this work is not needed, or was done without a gate pass.'));
+      dl.appendChild(_qcdEl('p','qcd-note',gate.why+(gate.undone[0].kind==='after'?' Close it now only if this count will not be made.':' Close it now only if this work is not needed, or was done without a gate pass.')));
       if(plan.kind==='ready')dl.appendChild(field('Why is '+plan.drop+' not needed? (required)','For example: the customer took it plain','reason',true));
       const mk=_qcdMakeBtn(d.po,gate.due);if(mk)acts.appendChild(mk);
     };

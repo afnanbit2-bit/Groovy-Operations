@@ -164,6 +164,8 @@ function qcfDye(po,passes,now){
   D.routes=qcfEntries(po,'route');D.jobs=V.vgpJobs(po).filter(j=>j.at==='dye').map(j=>({kind:j.kind,label:j.label,vendor:j.vendor,passes:V.vgpPassesOf(po,j.kind,all),before:V.vgpBefore(po,j.kind,all)}));
   D.after=L.filter(e=>e.what==='after').reduce((o,e)=>_qcfAdd(o,e.sizes),{});D.afterN=_qcfSum(D.after);
   D.home=before&&before.was==='back'?Object.assign({},got):_qcfAdd(Object.assign({},D.good),D.bad);D.homeN=_qcfSum(D.home);   // what is back in the factory, by size
+  D.next=D.jobs.reduce((l,j)=>l.concat(j.passes.filter(p=>p.expectReturn===true).map(p=>({dest:p.dest||j.vendor,n:Math.max(0,_qcfN(p.totalUnits)-_qcfN(p.returnedQty))}))),[]).filter(x=>x.n>0);D.nextN=D.next.reduce((a,x)=>a+x.n,0);   // out with a later job
+  D.here=Math.max(0,D.homeN-Math.max(D.afterN,D.nextN));   // in the factory and not counted again yet
   D.afterMax=_qcfPos(_qcfAdd(Object.assign({},D.home),D.after,-1));D.expect=before&&before.was==='back'?D.gotN:D.goodN;D.afterLeft=Math.max(0,D.expect-D.afterN);
   const used=new Set(qcfEntries(po,'after').reduce((a,e)=>a.concat(_qcfIds(e)),[]));D.labels=qcfSent(po,'labels').map(b=>Object.assign({linked:used.has(b.id)},b));
   D.ready={};['passed','rework_to_barcode'].forEach(k=>_qcfAdd(D.ready,sorted[k]));D.readyN=_qcfSum(D.ready);
@@ -174,6 +176,11 @@ function qcfDye(po,passes,now){
   D.say=_qcfSay(D);
   return D;
 }
+/* What is still to do at QC after the garment dye before the PO may be closed: the count after the last work. Closing before it would take the PO off the Garment dye tab with pieces that can never pass.
+   Same shape as an outside job, so a manager drops it with a reason in the same way (js/vendor-pass.js vgpNotDone). */
+const _qcfUncounted=(po,passes)=>{const d=qcfDye(po,passes,0);return d&&(d.pass||d.before)&&(d.unseen>0||d.expect>0&&d.afterLeft>0)?d:null;};
+const qcfUndone=(po,passes)=>_qcfUncounted(po,passes)?[{kind:'after',label:'count after the garment dye',vendor:'',at:'dye'}]:[];
+function qcfUndoneWhy(po,passes){const d=_qcfUncounted(po,passes);return!d?'':d.unseen>0?`${_qcfPcs(d.unseen)} came back from the garment dye and are not counted by QC yet. Count them in QC Department, Garment dye.`:`Only ${d.afterN} of ${_qcfPcs(d.expect)} are counted again after the garment dye. Pieces pass only after that count (QC Department, Garment dye).`;}
 function _qcfSay(D){   // where it is, in one line
   const t=[];
   if(D.step===1)return D.po.poStatus==='reserved'||!D.po.poStatus?'Draft. Nothing is cut yet':'Being cut';
@@ -188,7 +195,7 @@ function _qcfSay(D){   // where it is, in one line
   if(D.step===6)return D.before?'At '+D.vendor+', sent before this app made the gate pass':`${_qcfPcs(D.sent)} at ${D.vendor}, day ${D.outDays+1}${D.late==='late'?'. Late':D.late?'. More than '+QCF_DYE_DAYS+' days':''}`;
   if(D.step===7){if(D.back||D.seen)t.push(`${D.back} of ${D.sent} back`);if(D.out)t.push(D.out+' still at '+D.vendor);if(D.unseen>0)t.push(D.unseen+' not counted here yet');if(D.shadeN)t.push(D.shadeN+' sent back for the shade');if(D.badN)t.push(D.badN+' damaged');if(D.late==='late')t.push('late');return t.join(', ')||D.lost+' did not come back';}
   if(D.step===8)return _qcfPcs(D.expect)+' back. Say where they go next';
-  if(D.step===9)return`${D.afterN} of ${D.expect} counted after the last work`;
+  if(D.step===9)return`${D.afterN} of ${D.expect} counted after the last work${D.next.map(x=>', '+x.n+' at '+x.dest).join('')}`;
   return`${_qcfPcs(D.afterN)} can be sorted, ${D.readyN} passed`;
 }
 /* Pieces that are missing at QC and not settled: not found in a batch QC counted, or left out of a garment dye lot. A closed PO is settled. */
@@ -267,6 +274,7 @@ function qcfCheck(po,e,passes,now,o){
   if(e.what==='after'){
     if(!_qcfWhole(e.sizes)||!_qcfSum(e.sizes))return'Write the pieces you counted.';
     const twice=_qcfIds(e).find(id=>d.labels.some(b=>b.id===id&&b.linked));if(twice)return'Somebody counted this batch already.';
+    if(_qcfSum(e.sizes)>d.here)return d.next.map(x=>_qcfPcs(x.n)+' are still at '+x.dest).join(', ')+'. '+(d.here?`Only ${d.here} are here to count.`:'Count them when they are back.');
     return over(e.sizes,d.afterMax,(k,c)=>c?`Size ${k}: only ${c} are back from the dye and not counted again yet.`:`Size ${k}: every piece that came back is counted already.`);
   }
   return'Unknown entry.';
@@ -388,4 +396,4 @@ function qcfLotLog(po,batch,lotId,sizes,now){
   if(no)throw _phRefuse('refused',no);
   return list.concat(_qcfClean(e,now));
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={QCF_STEPS,QCF_WAIT_DAYS,QCF_DYE_DAYS,QCF_DYE_LATE,QCF_ROUNDS,QCF_WHATS,qcfSizes,qcfEntries,qcfSent,qcfReceived,qcfBatches,qcfHandover,qcfRepairs,qcfIsDye,qcfPassRoom,qcfPassStop,qcfDye,qcfShort,qcfFewer,qcfCheck,qcfSheet,qcfLost,qcfLostText,qcfLotStop};
+if(typeof module!=='undefined'&&module.exports)module.exports={QCF_STEPS,QCF_WAIT_DAYS,QCF_DYE_DAYS,QCF_DYE_LATE,QCF_ROUNDS,QCF_WHATS,qcfSizes,qcfEntries,qcfSent,qcfReceived,qcfBatches,qcfHandover,qcfRepairs,qcfIsDye,qcfPassRoom,qcfPassStop,qcfDye,qcfShort,qcfFewer,qcfCheck,qcfSheet,qcfLost,qcfLostText,qcfLotStop,qcfUndone,qcfUndoneWhy};

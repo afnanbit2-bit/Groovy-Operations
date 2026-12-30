@@ -42,7 +42,7 @@ function _qdyChips(d){
   if(d.wait.over)c.push(_qdyChip('wait','Can go forward'));
   if(d.late)c.push(_qdyChip(d.late==='late'?'bad':'wait',d.late==='late'?'Late at '+d.vendor:'Due from '+d.vendor));
   if(d.miss)c.push(_qdyChip('bad',d.miss.qty+' reported missing'));
-  if(!c.length)c.push(d.step===10?_qdyChip('ok','Can be sorted'):d.step===5?_qdyChip('ok',d.full?'Lot full':'Lot complete'):_qdyChip(d.step<3?'info':'wait',QCF_STEPS[d.step-1]));
+  if(!c.length)c.push(d.step===10?_qdyChip('ok','Can be sorted'):d.step===5?_qdyChip('ok',d.full?'Lot full':'Lot complete'):d.step===9&&d.next.length&&!d.here?_qdyChip('info','At '+d.next[0].dest):_qdyChip(d.step<3?'info':'wait',QCF_STEPS[d.step-1]));
   return c;
 }
 
@@ -138,7 +138,7 @@ function _qdyActs(d){
     if(!d.miss)add('Report missing',()=>qdyOpenForm('miss',{qty:String(d.out)}),{act:'miss'});
     if(_qcdIsManager())add('Close the pass short',()=>qdyOpenForm('close',{damaged:'',missing:String(d.out)}),{act:'close',main:!!d.miss});
   }
-  if(d.homeN&&_qdyTot(d.afterMax)&&(d.routes.length||d.afterN)){const lb=d.labels.filter(b=>!b.linked);add(lb.length?'Count what stitching sent':'Count again',()=>qdyOpenForm('after',lb.length?Object.fromEntries(Object.entries(lb.reduce((o,b)=>{Object.keys(b.all).forEach(k=>{o[k]=(o[k]||0)+b.all[k];});return o;},{})).map(e=>['n-'+e[0],String(e[1])])):{},{stitchIds:lb.map(b=>b.id),key:lb.map(b=>b.id).join()}),{act:'after',main:!d.out});}
+  if(d.here&&_qdyTot(d.afterMax)&&(d.routes.length||d.afterN)){const lb=d.labels.filter(b=>!b.linked);add(lb.length?'Count what stitching sent':'Count again',()=>qdyOpenForm('after',lb.length?Object.fromEntries(Object.entries(lb.reduce((o,b)=>{Object.keys(b.all).forEach(k=>{o[k]=(o[k]||0)+b.all[k];});return o;},{})).map(e=>['n-'+e[0],String(e[1])])):{},{stitchIds:lb.map(b=>b.id),key:lb.map(b=>b.id).join()}),{act:'after',main:!d.out});}
   if(d.afterN>d.readyN&&qcdCan('disposition-record'))add('Sort the pieces',()=>{qcdSetTab('disposition');window.qcOpen(po.fbKey||po.id);},{act:'sort',main:d.step===10});
   return a;
 }

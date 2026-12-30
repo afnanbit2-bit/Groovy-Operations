@@ -98,12 +98,14 @@ function vgpQcWhy(po,passes,add,recv){
 }
 /* The outside jobs of a PO that have no gate pass (never made, removed or cancelled), in order. While there is one, only a manager closes the PO, with a reason. */
 const vgpUndone=(po,passes)=>vgpJobs(po).filter(j=>!vgpPassOf(po,j.kind,passes)&&!vgpBefore(po,j.kind,passes));
+// What a close would leave undone: outside jobs without a pass, and the count after the garment dye (js/qc-flow.js). Asked by the close button and inside its save.
+const vgpNotDone=(po,passes)=>vgpUndone(po,passes).concat(typeof qcfUndone==='function'?qcfUndone(po,passes):[]);
 const vgpNames=l=>l.map(j=>j.label).join(' and ');
 /* Which job is not done and what to do next, or ''. */
 function vgpUndoneWhy(po,passes){
-  const l=vgpUndone(po,passes),j=l[0],jobs=vgpJobs(po);if(!j)return'';
-  const prev=jobs[jobs.findIndex(x=>x.kind===j.kind)-1],can=vgpDue(po,j.kind,passes),wait=can?'':j.kind==='dye'?'QC receives the pieces first. Then ':prev?`${prev.label} has to come back first. Then `:'';
-  return`${l.length>1?vgpNames(l)+' are':(j.kind==='dye'?'The garment dye':j.label)+' is'} not done. ${wait?wait+'make':'Make'} the gate pass for ${j.vendor}${wait?', and record its return.':' and record the return first.'}`;
+  const l=vgpUndone(po,passes),j=l[0],jobs=vgpJobs(po);if(!j)return typeof qcfUndoneWhy==='function'?qcfUndoneWhy(po,passes):'';
+  const prev=jobs[jobs.findIndex(x=>x.kind===j.kind)-1],can=vgpDue(po,j.kind,passes),lot=can&&j.kind==='dye'?_vgpLotStop(po,passes):'',wait=can?'':j.kind==='dye'?'QC receives the pieces first. Then ':prev?`${prev.label} has to come back first. Then `:'';
+  return`${l.length>1?vgpNames(l)+' are':(j.kind==='dye'?'The garment dye':j.label)+' is'} not done. ${lot||`${wait?wait+'make':'Make'} the gate pass for ${j.vendor}${wait?', and record its return.':' and record the return first.'}`}`;
 }
 const _vgpCutSum=po=>Object.values(po.cutQty||{}).reduce((a,v)=>a+(Number(v)||0),0);
 // Pieces of a new-style PO confirmed lost at its vendors before QC counted, by the passes in memory: QC does not expect them any more.
@@ -333,4 +335,4 @@ if(typeof window!=='undefined'){
   };
   if(typeof gplWrapWrites==='function')gplWrapWrites();
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={VGP_JOBS,vgpBefore,vgpBeforeText,vgpCameBack,vgpJobs,vgpKindOf,vgpPassesOf,vgpPassOf,vgpNext,vgpPassFields,vgpDue,vgpDueNow,vgpAfter,vgpRows,vgpReturnBlock,vgpEditBlock,vgpSplit,vgpShort,vgpShortText,vgpOutside,vgpQcWhy,vgpFirst,vgpUndone,vgpNames,vgpUndoneWhy,vgpLostText};
+if(typeof module!=='undefined'&&module.exports)module.exports={VGP_JOBS,vgpBefore,vgpBeforeText,vgpCameBack,vgpJobs,vgpKindOf,vgpPassesOf,vgpPassOf,vgpNext,vgpPassFields,vgpDue,vgpDueNow,vgpAfter,vgpRows,vgpReturnBlock,vgpEditBlock,vgpSplit,vgpShort,vgpShortText,vgpOutside,vgpQcWhy,vgpFirst,vgpUndone,vgpNotDone,vgpNames,vgpUndoneWhy,vgpLostText};

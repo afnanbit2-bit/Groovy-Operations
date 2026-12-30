@@ -92,6 +92,10 @@ module.exports=async function(){
     await step('the rest, but 2 M',await h.back({passId:gp,good:{S:9,M:4}}),{'dye.out':2});
     await refuse('a return on the pass cannot be undone in the log alone',h.save({what:'undo',undo:id,why:'try it'}),/recorded as back/);
     await step('a manager closes the pass short',await m.go('window.gpCloseShort('+J(gp)+',"lost there",{damaged:"",missing:"2"})'),{'lost.n':2,'lost.sizes':{M:2},'dye.out':0});
+    const shut=(who,o)=>who.go('phQcClose('+J(PO)+','+J(Object.assign({expectedRev:(c.S.get('po_qc_recon/'+PO)||{}).rev},o||{}))+')');await c.sync();
+    if(!print)await refuse('QC cannot close the PO before the count after the dye',shut(h),/counted again after the garment dye.*reason/);
+    s.ok(name+': nor a manager who was not told',(await shut(m,{reason:'not needed'})).code==='job_undone');
+    s.eq(name+': the list says where it is, not "ready to close"',J(h.app.run('(()=>{_gppPassState=()=>({ok:true});const p=allPOs.find(x=>x.id==='+J(PO)+');const r=qcdRowOf({id:p.id,po:p,stage:"qc",group:"ready",lots:[],rec:{ok:true,phase:"ready",cut:{total:40},recv:{total:39},verdict:{total:{state:"within",diff:-1}}}});return[r.group,r.chip.text];})()')),J(['out','Garment dye: 35 pieces back. Say where they go next']));
     await step('to stitching for the labels',await h.save({what:'route',to:'labels'}));
     await step('stitching receives the good ones',await st('in','labels',{S:19,M:16}));
     await step('and sends them',await st('out','labels',{S:19,M:16}));const lb=c.last();
@@ -99,6 +103,7 @@ module.exports=async function(){
     await refuse('stitching cannot take that batch back',st('undo','labels',null,{undo:lb,why:'wrong'}),/QC has already counted/);
     if(print){
       await step('then to the printer',await c.makePass(h,'printing',{S:'19',M:'16'}));const pr=c.passes().find(x=>/print/i.test(x.purpose));
+      await refuse('a count while they are all at the printer',h.save({what:'after',sizes:{M:2}}),/still at/);
       await step('34 come back',await P.mustafa.go('_gpReturnOp("record",'+J(pr.id)+',{qty:34,date:"2026-12-17",notes:""})').then(x=>x.ok?x:x));
       await step('one is lost there: its size is not known, and not guessed',await m.go('window.gpCloseShort('+J(pr.id)+',"lost there",{damaged:"",missing:"1"})'),{'lost.n':3,'lost.sizes':{M:2},'lost.open':1});
       await refuse('the one that is lost cannot be sorted',(async()=>{await h.dispose(PO,'M',{passed:16,bstock:1});await h.sync();return h.dispose(PO,'S',{passed:18});})(),/Only 17 pcs/);

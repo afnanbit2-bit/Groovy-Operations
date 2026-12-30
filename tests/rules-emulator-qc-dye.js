@@ -24,7 +24,8 @@ let ok=0,bad=0;const t=(n,v,d)=>{v?ok++:bad++;console.log((v?'  ok   ':'  FAIL '
   await go('repaired, joins the lot',()=>h.save({what:'mended',src:g.id,size:'S',qty:1}));await go('second repair',()=>f.save({what:'again',src:g.id,size:'S',qty:1}));
   await go('lot complete',()=>h.save({what:'lotdone',have:h.dye().haveN,want:200,why:'one is lost'}));
   const p=await go('gate pass to the dyer',()=>h.makePass({S:'79',M:'79',L:'40'})),id=p.pass.id;
-  await go('late piece, asked by QC',()=>h.go('qcfAddLate('+J(PO)+',allPasses[0],{S:1},"Repaired late",qcfNewId())'));await go('late piece by a manager',()=>m.go('qcfAddLate('+J(PO)+',allPasses[0],{S:1},"Repaired late",qcfNewId())'));
+  await go('late piece, asked by QC',()=>h.go('qcfAddLate('+J(PO)+',allPasses[0],{S:1},"Repaired late",qcfNewId())'));m.app.ctx.__rq=S.colKeys('gatepass_edit_requests').map(k=>S.get(k));m.app.run('allGPEditRequests=__rq;');
+  await go('late piece approved by a manager: pass, request and line in one save',()=>m.go('gpeApprove(allGPEditRequests[0].id)'));
   await go('back, part, with a wrong shade and a damaged one',()=>h.back({passId:id,good:{S:70,M:60},bad:{M:1},shade:{L:5},faults:[{f:'Hole',n:1}]}));
   await go('only a wrong shade',()=>f.back({passId:id,shade:{L:1}}));await go('next work',()=>h.save({what:'route',to:'labels'}));await go('counted again',()=>f.save({what:'after',sizes:{S:70}}));
   await go('passed after the dye',()=>h.dispose(PO,'S',{passed:60}));await go('the rest back',()=>h.back({passId:id,good:{S:10,M:17,L:39}}));await go('missing',()=>h.save({what:'miss',passId:id,qty:2}));

@@ -8768,6 +8768,7 @@ textarea.qcd-in{min-height:84px;resize:vertical}
 .qdy-line{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border)}
 .qdy-line>div:first-child{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;flex:1 1 220px}
 .qdy-off .qdy-lt{text-decoration:line-through;color:var(--muted-foreground)}
+.qdy-scan[hidden]{display:none!important}
 .qdy-scan{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .qdy-scan .qdy-in{flex:0 1 420px;font-size:16px}
 .qcd-sheet.grvy-studio{background:var(--card);color:var(--foreground)}

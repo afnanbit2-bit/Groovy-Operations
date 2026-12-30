@@ -429,7 +429,7 @@ async function phQcClose(poId,opts){
         if(po.flow===2){
           const l=await vgpTxPasses(tx,poId,po),away=vgpQcWhy(po,l,null);if(away)throw _phRefuse('at_vendor',away);
           // an outside job without a gate pass: only a manager closes the PO, and says why that job is dropped (o.drop = the jobs that person saw)
-          drop=vgpUndone(po,l);const seen=Array.isArray(o.drop)?o.drop:[];
+          drop=vgpNotDone(po,l);const seen=Array.isArray(o.drop)?o.drop:[];
           if(drop.length&&!(phCanManage(a.u)&&drop.every(function(j){return seen.indexOf(j.kind)>-1;})))throw _phRefuse('job_undone',vgpUndoneWhy(po,l)+' If it is not needed, Afnan, Ammar or Mustafa can close the PO with a reason.');
           lost=vgpOutside(po,l).lost;lostWhy=vgpLostText(po,l);
         }
