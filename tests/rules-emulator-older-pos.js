@@ -20,6 +20,12 @@ const P=u=>({uid:u==='claude'?'8TKOO3GKhBb0NSEEK15LFTIAshI2':'u-'+u,email:u+'@gr
     await t(`${u}: ${kind}, ${n}`,async()=>{const x=await writes(u,kind,W[n]);await env.clearFirestore();await seed('pos/PO-120',x.po);await assertSucceeds(send(u,x.l));});
   }
   for(const u of['uzaib','claude'])await t(u+' is refused',async()=>{const x=await writes('mustafa','cut',W.printing);await env.clearFirestore();await seed('pos/PO-120',x.po);await assertFails(send(u,x.l));});
+  for(const n of['printing','embroidery'])await t('Kashif makes an updated PO live: its '+n+' pass is made in the same save',async()=>{
+    const d=await K.boot({who:'mustafa',po:K.po2({jobCopies:{},embellishment:{required:true,recipeId:null}}),extra:['js/po-outside.js']});d.a.run('Date.now=()=>'+Date.now());d.a.ctx.__w=W[n];d.a.ctx.__in=K.GOOD;
+    let r=await d.a.run("pwoSave('PO-120',__w,{})");if(!r.ok)throw new Error(r.error);d.a.ctx.session=K.USERS.kashif;const step=async c=>{const before=d.f.dump(),k=d.f.st.commitsFull.length;r=await d.a.run(c);if(!r.ok)throw new Error(r.error);await env.clearFirestore();for(const[p,x]of Object.entries(before))await seed(p,x);for(const l of d.f.st.commitsFull.slice(k))await assertSucceeds(send('uzaib',l));return d.f.st.commitsFull.slice(k).flat();};
+    await step("poeSaveEntry('PO-120',{input:__in,expectedRev:0})");const l=await step("poeMakeLive('PO-120',{expectedRev:1})"),p=l.find(x=>/^gatepasses\//.test(x.path)&&x.data.gpType==='garments');
+    if(!p||p.data.dest!==W[n].jobs[0].vendor||p.data.totalUnits!==100)throw new Error('no vendor pass');
+  });
   await seed('counters/main',{gatepasses:9});await seed('gatepasses/GP-9',{id:'GP-9',ts:9});await seed('printing_jobs/J',{poNumber:'PO-120'});await seed('printing_billing/B',{poNumber:'PO-120'});
   for(const u of['afnan','ammar','mustafa','claude'])await t(u+' reads what the panel reads',async()=>{const db=as(u);await assertSucceeds(getDoc(doc(db,'counters','main')));await assertSucceeds(getDocs(query(collection(db,'gatepasses'),where('ts','>=',1))));for(const c of['printing_jobs','printing_billing'])await assertSucceeds(getDocs(query(collection(db,c),where('poNumber','==','PO-120'))));});
   console.log(`\n${ok} passed, ${bad} failed`);await env.cleanup();process.exit(bad?1:0);

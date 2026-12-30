@@ -66,6 +66,11 @@ module.exports=async function(){
   d.f.st.rejectPaths.length=0;await d.read();await d.go();s.ok('read again and pressed again: the rest, no second history row',Array.isArray(d.doc(375).jobs)&&d.hist(372).length===1&&d.row(381).state==='ask');
   d=await boot();const e=await boot({still:true});await Promise.all([d.go(),d.run("pwoSave('PO-372',opuWant('PO-372'),{})")]);s.eq('two people at once: written once',d.hist(372).length,1);
   d=await boot();d.f.st.offline=true;await d.read();s.ok('offline: it says so, nothing can be pressed',/could not be read/.test(d.txt())&&d.dom.find('opu-go').disabled);d.f.st.offline=false;await d.read();s.ok('and back',!d.dom.find('opu-go').disabled);
+  const six=[...PRINT,...EMB],real=c=>d.run("__g=getDocs;getDocs=c=>"+c);
+  d=await boot({still:true});real("new Promise(()=>{})");await d.draw();s.ok('gate passes that do not answer: the uncut ones are ready, the cut ones with a job wait',six.every(n=>d.row(n).state==='ok')&&d.row(377).state==='ask'&&/Reading the gate passes/.test(d.txt()),d.txt().slice(0,300));
+  await d.run("(async()=>{const l=_opuRows().filter(r=>r.state==='ok'&&pwoAt(r.po)==='uncut');for(const r of l)await pwoSave(r.id,r.want,{seen:pwoSeen(r.po)});})()");s.ok('and they are written',six.concat(NONE).every(n=>Array.isArray(d.doc(n).jobs)));
+  d=await boot({still:true});real("Promise.reject(new Error('gone'))");await d.draw();await d.go();s.ok('gate passes that cannot be read: one press writes the six uncut ones with a job, though cut ones are open',six.every(n=>d.doc(n).jobs.length===1)&&!d.doc(377).jobs&&/The gate passes were not read/.test(d.txt()));
+  d=await boot();d.f.st.offline=true;await d.read();d.f.st.offline=false;await d.read();
   d.a.ctx.navigator.onLine=false;await d.go();s.ok('offline during the press: nothing written, all said',!d.f.st.commits.length&&/0 updated/.test(d.txt()));
   d=await boot({who:'kashif'});s.ok('Kashif does not see it',!d.panel()&&!d.f.st.reads.some(x=>/getDoc pos/.test(x)));
   d=await boot({still:true});d.a.ctx.qaCanLook=()=>true;await d.draw();s.ok('the test login sees it and cannot press',d.panel()&&d.dom.find('opu-go').disabled);

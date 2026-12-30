@@ -67,7 +67,8 @@ async function pwoSave(id,w,o){
       if(says(po)){out={po,same:true};return;}
       const why0=o.check&&o.check(po);if(why0)stop(why0);
       if(o.seen!==undefined&&pwoSeen(po)!==o.seen)stop(id+' was changed by somebody else a moment ago.','changed');
-      const passes=await vgpTxPasses(tx,id,{jobsBefore:w.before}),why=pwoWhy(po,w,passes);if(why)stop(why);
+      const passes=pwoAt(po)==='uncut'?[]:await vgpTxPasses(tx,id,{jobsBefore:w.before}),why=pwoWhy(po,w,passes);if(why)stop(why);
+      // (nothing of a PO that is not cut can be at a vendor, so it does not wait for the gate passes)
       const now=Date.now(),f=pwoFields(po,w,now,session.u),was=Object.fromEntries(PWO_FIELDS.map(k=>[k,po[k]===undefined?null:po[k]]));
       const h=phBuildHistoryRow({type:o.type||'po_outside_work',from:pwoKnown(po)?pwoText(pwoOf(po)):'not written',to:pwoText(w),reason:o.word||'',data:{was,set:f}},{u:session.u,name:session.name,now});
       if(h.error)stop(h.error);

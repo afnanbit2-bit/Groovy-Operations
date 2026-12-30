@@ -43,7 +43,7 @@ function opuRow(id,po,x,pick){
   if(says.length)facts.push(`The PO itself says ${says.join(' and ')}.`);
   const clash=says.length&&!(pick&&pick.sure);
   if(!j||at==='uncut')return row(clash?'ask':'ok','',{want:opuWant(id),facts,ask:clash?'sure':''});
-  if(!x)return row('ask','The gate passes were not read. Press Read again.',{facts});
+  if(!x)return row('ask',_opu.wait?'Reading the gate passes…':'The gate passes were not read. Press Read again.',{facts});
   const g=opuPasses(po,x.passes),line=p=>[p.id,p.date?p.date.split('-').reverse().join('/'):'','to '+(p.dest||'?'),p.purpose,(Number(p.totalUnits)||0)+' pcs',_opuBack(p)?'back':'not back',[p.article,p.notes].filter(Boolean).join(', ').slice(0,90)].filter(Boolean).join(' · ');
   g.list.slice(0,6).forEach(p=>facts.push(line(p)));if(g.list.length>6)facts.push(`and ${g.list.length-6} more passes to ${j[2]}`);
   x.jobs.forEach(e=>facts.push(`Job on the ${j[0]==='embroidery'?'embroidery':'printing'} screens: ${e.processType||e.jobType||''}, ${String(e.currentStage||e.status||'').replace(/_/g,' ')}${e.cancelled?', cancelled':''}`));
@@ -62,19 +62,21 @@ const _opuRows=()=>OPU_IDS.slice().reverse().map(id=>opuRow(id,_opu.po[id]||null
 /* The 27 POs as the server has them, and for the cut ones with a job: the passes since the cut, and what the printing screens hold. */
 async function opuRead(){
   if(_opu.busy||_opu.st==='reading')return;
-  Object.assign(_opu,{st:'reading',err:'',po:{},x:{}});_opuPaint();
+  const run=_opu.run=(_opu.run||0)+1;Object.assign(_opu,{st:'reading',err:'',po:{},x:{},wait:false});_opuPaint();
   const old=s=>{if(s.metadata&&s.metadata.fromCache)throw new Error('no connection');return s;};
   try{
     await Promise.all(OPU_IDS.map(async id=>{const s=old(await getDoc(doc(db,'pos',id)));if(s.exists())_opu.po[id]=Object.assign({},s.data(),{id});const h=allPOs.find(p=>p.id===id);if(h)Object.assign(h,s.data());}));   // what somebody else wrote meanwhile counts too
+    _opu.st='ok';_opu.wait=true;_opuPaint();                                     // the POs that need no gate pass can be written from here on
+  }catch(e){console.warn('[older POs]',e);_opu.st='bad';_opu.err='The POs could not be read. Check the connection and press Read again. Nothing was changed.';_opuPaint();return;}
+  try{
     const l=OPU_IDS.filter(id=>_opu.po[id]&&opuOpen(_opu.po[id])&&_opuJob(id)&&pwoAt(_opu.po[id])==='cut');
     if(l.length){
       const from=Math.min(...l.map(id=>Date.parse((_opu.po[id].cutDate||'2026-12-01')+'T00:00:00+05:00'))),rows=async(c,...w)=>old(await getDocs(query(collection(db,c),...w))).docs.map(d=>d.data());
       const passes=await rows('gatepasses',where('ts','>=',from));
-      await Promise.all(l.map(async id=>{const[jobs,bills]=await Promise.all([rows('printing_jobs',where('poNumber','==',id)),rows('printing_billing',where('poNumber','==',id))]);_opu.x[id]={passes,jobs,bills};}));
+      await Promise.all(l.map(async id=>{const[jobs,bills]=await Promise.all([rows('printing_jobs',where('poNumber','==',id)),rows('printing_billing',where('poNumber','==',id))]);if(run===_opu.run)_opu.x[id]={passes,jobs,bills};}));
     }
-    _opu.st='ok';
-  }catch(e){console.warn('[older POs]',e);_opu.st='bad';_opu.err='The POs could not be read. Check the connection and press Read again. Nothing was changed.';}
-  _opuPaint();
+  }catch(e){console.warn('[older POs] passes',e);}
+  if(run===_opu.run){_opu.wait=false;_opuPaint();}
 }
 /* Every PO that is clear, one after the other. One that fails does not stop the others. */
 async function opuGo(){
