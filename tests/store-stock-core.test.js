@@ -65,6 +65,18 @@ module.exports=async function(){
   eq(core.ssLikelyTwin([row({acctEntryId:'E1'})],{itemCode:'HT01',qty:100,ts:1e9+10*864e5}),null,'ten days later is not a twin');
   eq(core.ssLikelyTwin([row({acctEntryId:'E1',correction:true})],{itemCode:'HT01',qty:100,ts:1e9}),null,'a correction row is never a twin');
 
+  const net=x=>core.ssNetReceived(x).map(r=>r.qty);
+  eq(net([row({acctEntryId:'E1'}),row({acctEntryId:'E1',qty:-100,correction:true})]),[],'a voided purchase added nothing, so it is nobody\'s twin');
+  eq(net([row({acctEntryId:'E1'}),row({acctEntryId:'E1',qty:20,correction:true}),row({qty:7})]).sort(),[120,7],'a corrected purchase counts as what it added in the end; a Receive counts as it is');
+  const tw=(rows,lines,door,now)=>core.ssTwins(rows,lines,door,now||1e9+864e5).map(h=>[h.itemCode,h.qty]);
+  eq(tw([row({acctEntryId:'E1'})],[{itemCode:'HT01',qty:100}],'receive'),[['HT01',100]],'Receive after a purchase: asked');
+  eq(tw([row()],[{itemCode:'HT01',qty:100}],'purchase'),[['HT01',100]],'a purchase after a Receive: asked');
+  eq([tw([row()],[{itemCode:'HT01',qty:100}],'receive'),tw([row({acctEntryId:'E1'})],[{itemCode:'HT01',qty:100}],'purchase')],[[],[]],'the same door twice is never asked');
+  eq(tw([row()],[{itemCode:'HT01',qty:60},{itemCode:'HT01',qty:40},{itemCode:'',qty:100}],'purchase'),[['HT01',100]],'two lines of one item are added up; a line with no item is not looked at');
+  eq([tw([row()],[{itemCode:'HT01',qty:100}],'purchase',1e9+3*864e5).length,tw([row()],[{itemCode:'HT01',qty:100}],'purchase',1e9+3*864e5+1).length],[1,0],'three days, and not a moment more');
+  eq(core.ssTwinSig([{itemCode:'B',qty:1},{itemCode:'A',qty:2}])===core.ssTwinSig([{itemCode:'A',qty:2},{itemCode:'B',qty:1}])&&core.ssTwinSig([{itemCode:'A',qty:2}])!==core.ssTwinSig([{itemCode:'A',qty:3}]),true,'an answer is about these items and quantities only');
+  eq(core.SS_NO_BILL.map(x=>x[0]),['return','transfer','sample','opening','other'],'the five reasons for no bill');
+
   s.section('stuck purchase');
   eq(core.ssStockUnposted({stockPosted:false,ts:1000},1000+5000),false,'a purchase saved a moment ago and not posted yet is just in flight');
   eq(core.ssStockUnposted({stockPosted:false,ts:1000},1000+300000),true,'the same, minutes later with no word: stuck');
@@ -73,7 +85,7 @@ module.exports=async function(){
   eq([core.ssRetryNeedsAsk({stockV:2}),core.ssRetryNeedsAsk({})],[false,true],'only an entry from before keyed rows asks before a Retry');
 
   s.section('Receive: the real handler');
-  const receive=async(A,code,v)=>{A.el('rcv-item').value=code;Object.entries(v).forEach(([k,x])=>{A.el(k).value=x;});A.ctx.document.querySelectorAll=q=>/rcv-qty/.test(q)?Object.values(v).map(value=>({value})):[];await A.run('submitReceive()');};
+  const receive=async(A,code,v)=>{A.el('rcv-item').value=code;A.el('rcv-nobill').value='return';Object.entries(v).forEach(([k,x])=>{A.el(k).value=x;});A.ctx.document.querySelectorAll=q=>/rcv-qty/.test(q)?Object.values(v).map(value=>({value})):[];await A.run('submitReceive()');};
   // A commit that lands but whose answer is lost: the person sees an error and presses again.
   const lostAnswer=fs=>{const real=fs.api.runTransaction;let armed=true;return async(d,fn)=>{await real(d,fn);if(armed){armed=false;throw new Error('network lost');}};};
   let F=world({'store_items/HT01':HT(100)}),a=page(F);
@@ -91,6 +103,35 @@ module.exports=async function(){
   await receive(a,'HT01',{'rcv-flat':'10'});eq([F.stock('HT01'),F.moves().length],[100,0],'a page that shows pcs cannot add to an item now counted in packets');ok(/counted in packets/.test(a.last()),'and it says so',a.last());
   F=world({'store_items/NL3':NL({S:5,M:5})});a=page(F);F.store.get('store_items/NL3').sizeSpecific=false;F.store.get('store_items/NL3').balance=10;
   await receive(a,'NL3',{'rcv-S':'2'});eq(F.moves().length,0,'a sized item that became flat meanwhile takes nothing');
+
+  s.section('Receive: no bill, and the other door');
+  // the log as the server has it: the REST query answers from the in-memory database
+  const logOf=fs=>async(url,init)=>({ok:true,status:200,statusText:'OK',json:async()=>/:runQuery$/.test(String(url))?fs.keys('store_transactions/').map(k=>({document:{name:'projects/p/databases/(default)/documents/'+k,fields:fs.toF(fs.store.get(k))}})):({documents:[]})});
+  const open=(w,over)=>{const fs=world(w);const A=page(fs,'raees',{fetch:(u,i)=>logOf(fs)(u,i)});fs.toF=o=>{A.ctx.__o=o;return A.run('toFsFields(__o)');};return[fs,A];};
+  const buy=x=>Object.assign({type:'received',itemCode:'HT01',itemName:'Hangtag',qty:120,unit:'pcs',ts:Date.now()-864e5,date:'2026-12-26',supplier:'Demo Trims',acctEntryId:'E1'},x);
+  const shown=A=>A.el('rcv-twin').innerHTML;
+  [F,a]=open({'store_items/HT01':HT(100)});a.el('rcv-item').value='HT01';a.el('rcv-nobill').value='';a.el('rcv-flat').value='5';
+  await a.run('submitReceive()');eq(F.stock('HT01'),100,'no reason picked: nothing is saved');ok(/why there is no bill/.test(a.last()),'and it says so',a.last());
+  a.el('rcv-nobill').value='other';await a.run('submitReceive()');eq(F.stock('HT01'),100,'Other with empty Notes: nothing is saved');
+  a.el('rcv-notes').value='found on a shelf';await a.run('submitReceive()');eq([F.stock('HT01'),F.store.get(F.keys('store_transactions/')[0]).noBill],[105,'other'],'the reason is kept on the movement');
+  [F,a]=open({'store_items/HT01':HT(220),'store_transactions/acct-E1':buy()});
+  await receive(a,'HT01',{'rcv-flat':'120'});eq([F.stock('HT01'),F.moves().length],[220,1],'the same goods a purchase added: asked first, nothing saved');
+  ok(/already added by a purchase on 26 Dec 2026/.test(shown(a))&&/120 pcs, from Demo Trims/.test(shown(a)),'the warning names the purchase, the day and the quantity',shown(a));
+  ok(shown(a).indexOf("Same delivery, don't add")<shown(a).indexOf('Different delivery, add anyway')&&/id="twin-same" class="btn-primary"/.test(shown(a)),'the first and main button adds nothing');
+  await a.run("window.storeTwinAct('same')");eq([F.stock('HT01'),F.moves().length,shown(a)],[220,1,''],'Same delivery: nothing is saved and the warning goes');
+  await receive(a,'HT01',{'rcv-flat':'120'});await a.run("window.storeTwinAct('ask')");a.el('twin-reason').value='  ab ';await a.run("window.storeTwinAct('add')");
+  eq(F.moves().length,1,'Add anyway without a real reason: refused');
+  a.el('twin-reason').value='Second lot came later';await a.run("window.storeTwinAct('add')");
+  eq([F.stock('HT01'),F.moves().length],[340,2],'with a reason it is added, once');
+  eq(F.keys('store_transactions/').map(k=>F.store.get(k)).filter(m=>!m.acctEntryId).map(m=>[m.twinReason,m.noBill]),[['Second lot came later','return']],'and the reason stays on the movement');
+  await receive(a,'HT01',{'rcv-flat':'120'});await a.run("window.storeTwinAct('ask')");a.el('twin-reason').value='Another lot';a.el('rcv-flat').value='121';await a.run("window.storeTwinAct('add')");
+  eq(F.keys('store_transactions/').map(k=>F.store.get(k)).filter(m=>m.qty===121).map(m=>m.twinReason),[undefined],'a quantity changed after the warning is judged again, and the old reason is not put on it');
+  [F,a]=open({'store_items/NL3':NL({S:50,M:46}),'store_transactions/acct-E2':buy({itemCode:'NL3',qty:96})});
+  await receive(a,'NL3',{'rcv-S':'90','rcv-M':'6'});eq(F.moves().length,1,'a sized item is compared by its total: another split still asks');ok(/same total quantity/.test(shown(a)),'and says total',shown(a));
+  [F,a]=open({'store_items/HT01':HT(100),'store_transactions/x1':buy({acctEntryId:undefined})});
+  await receive(a,'HT01',{'rcv-flat':'120'});eq(F.stock('HT01'),220,'the same door twice is not asked about');
+  F=world({'store_items/HT01':HT(100)});a=page(F);await receive(a,'HT01',{'rcv-flat':'5'});
+  eq(F.stock('HT01'),105,'the log cannot be read: it never blocks');ok(/received.*could not read the stock log/.test(a.last()),'but it says the check did not run',a.last());
 
   s.section('Issue to a PO: the real handler');
   const against=async(A,po)=>{A.ctx.__a=[Object.assign(po||PO(),{_id:'PO-1'}),{items:[{itemCode:'HT01',itemName:'x',qtyPerPiece:1}]}];A.run('_poIssueData={po:__a[0],tpl:__a[1]}');A.el('iss-chk-HT01').checked=true;await A.run('submitPoIssue()');};
