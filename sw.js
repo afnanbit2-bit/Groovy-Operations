@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on every deploy that changes a precached file; the
  * activate handler deletes every cache from a prior version.
  */
-const CACHE_VERSION = 'v577';
+const CACHE_VERSION = 'v585';
 const STATIC_CACHE = `groovy-ops-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `groovy-ops-runtime-${CACHE_VERSION}`;
 // Deliberately NOT version-scoped: a Cloudinary delivery URL is immutable
@@ -76,6 +76,8 @@ const PRECACHE_URLS = [
   '/js/gp-nav.js',
   '/js/gp-reports.js',
   '/js/gp-extras.js',
+  '/js/vendor-pass.js',
+  '/js/scan-box.js',
   '/js/fabric.js',
   '/js/piece-weekly.js',
   '/js/production.js',
@@ -120,8 +122,6 @@ const PRECACHE_URLS = [
   '/js/ph-i18n.js',
   '/js/ph-ui.js',
   '/js/ph-mod-health.js',
-  '/js/ph-mod-queue.js',
-  '/js/ph-mod-calendar.js',
   '/js/ph-mod-cutting.js',
   '/js/ph-mod-monitor.js',
   '/js/ph-mod-reports.js',
@@ -129,6 +129,7 @@ const PRECACHE_URLS = [
   '/js/ph-mod-instructions.js',
   '/js/ph-mod-marks.js',
   '/js/po-entry.js',
+  '/js/po-sheet.js',
   '/js/po-flow-create.js',
   '/js/ph-mod-classic.js',
   '/js/qc-shared.js',
@@ -138,6 +139,7 @@ const PRECACHE_URLS = [
   '/js/qc-write.js',
   '/js/qc-datacheck.js',
   '/js/order-lookup.js',
+  '/js/parcel-stage.js',
   '/js/pdv2-roles.js',
   '/js/pdv2-partner.js',
   '/js/pdv2-ui.js',
@@ -165,6 +167,7 @@ const PRECACHE_URLS = [
   '/js/po-work-core.js',
   '/js/po-new.js',
   '/js/po-suggest.js',
+  '/js/kit-mount.js',
   '/assets/icons/icon-192.png',
   '/assets/icons/icon-512.png',
   '/assets/icons/icon-maskable-v3-512.png',
@@ -223,6 +226,12 @@ function isPrivateCloudinary(url) {
 // any of it: cache-first on /hrm/ would keep an old portal index alive after a deploy. It is not precached.
 function isHrmPortal(url) {
   return url.origin === self.location.origin && (url.pathname === '/hrm' || url.pathname.startsWith('/hrm/'));
+}
+
+// The UI kit (ui-kit/, built into /kit/, loaded on demand by js/kit-mount.js): hashed files plus a manifest that must always be fresh.
+// Straight to the network and never stored here; offline the kit does not load and the page shows the old screen. Not precached.
+function isUiKit(url) {
+  return url.origin === self.location.origin && (url.pathname === '/kit' || url.pathname.startsWith('/kit/'));
 }
 
 // The owners' stock page (stock/) has its own small worker, /stock/sw.js, and keeps its own files.
@@ -409,6 +418,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (url.origin === self.location.origin && url.pathname === '/version.json') return; // the deploy marker: always the network, never cached (js/shared.js, silent version swap)
   if (isHrmPortal(url)) return; // the HRM portal at /hrm/: straight to the network, never cached here
+  if (isUiKit(url)) return; // the UI kit at /kit/: the same
   if (isStockPage(url)) return; // the stock page at /stock/: the same
   if (isBypassed(url)) return; // never intercept Firebase/Firestore/Cloudinary
 

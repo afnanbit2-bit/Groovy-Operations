@@ -87,13 +87,19 @@ function run(C){
     'an old-style PO with a vendor pass is live':[C.porFull(old({currentStage:'cutting',releasedAt:null}),C.porIndex({passes:[gp(24,{poId:old({}).id})]}),{now:NOW}).live,true],
     'the vendor is found by the search':[C.porMatches(pf([gp(24)]),'vendor a'),true],
     /* the jobs New PO saves */
-    'jobs: in the order they travel, with the vendor, no "?"':[(()=>{const o={jobs:[{kind:'sublimation',vendor:'Vendor S'},{kind:'printing',vendor:'Vendor P'}],work:{printing:true,sublimation:true,dye:true}},f=full(cut(o)),g=full(cut(Object.assign({moves:[move('sublimation',25,at(25))]},o)));
-      return[f.next.label,f.next.sure,f.next.why,g.next.label,C.porSteps(g,NOW).map(x=>x.id+':'+x.state).join(' ')].join('|');})(),'Sublimation|true|Vendor S|Printing|draft:done cutting:done cut:done sublimation:now printing:todo stitching:todo dye:todo qc:todo done:todo'],
+    'jobs: in the order they travel, with the vendor, no "?"':[(()=>{const o={jobs:[{kind:'sublimation',vendor:'Vendor S',after:'cut'},{kind:'printing',vendor:'Vendor P',after:'cut'}],work:{printing:true,sublimation:true,dye:true}},f=full(cut(o)),g=full(cut(Object.assign({moves:[move('sublimation',25,at(25))]},o)));
+      return[f.next.label,f.next.sure,f.next.why,g.next.label,C.porSteps(g,NOW).map(x=>x.id+':'+x.state).join(' ')].join('|');})(),'Sublimation|true|Vendor S|Printing|draft:done cutting:done cut:done sublimation:now printing:todo stitching:todo qc:todo dye:todo done:todo'],
+    'garment dye PO: stitching, QC, garment dye, QC, then the jobs with no mark':[(()=>{const o=m=>Object.assign({jobs:[{kind:'printing',vendor:'Vendor P'}],work:{printing:true,dye:true}},m),l=[gp(20,{purpose:'Garment dye',dest:'Febknit'})],back=[Object.assign({},l[0],OVER)],rec={packingReceipts:[got(18,146)]},nxt=f=>f.mile.id+'>'+(f.next?f.next.id:'');
+      const F=(m,p)=>C.porFull(cut(o(m)),C.porIndex({passes:p||[]}),{now:NOW}),b=F(rec,back);
+      return[nxt(F({})),nxt(F({moves:[move('stitching',17,at(17))]})),nxt(F(rec)),nxt(F(rec,l)),nxt(b),b.place,nxt(F(rec,back.concat(gp(27,{purpose:'Printing'})))),C.porSteps(b,NOW).map(x=>x.id+':'+x.state).join(' ')].join('|');})(),
+      'cut>stitching|stitching>qc|qc>dye|dye>qc|qc>printing|Back from Febknit|printing>qc|draft:done cutting:done cut:done stitching:missed qc:done dye:done qc:now printing:todo done:todo'],
     'jobs empty: straight to stitching, a fact; it wins over old ticks':[nx(cut({jobs:[],sheetVersion:1,work:{printing:true}})),'Stitching tick'],
     /* the next job */
     'ticks: a fact, in the order printing, embroidery, sublimation':[[nx(draft({sheetVersion:1,work:{printing:true,embroidery:true,sublimation:true}})),nx(cut({sheetVersion:1,work:{printing:true,embroidery:true,sublimation:true},moves:[move('printing',25,at(25))]})),nx(cut({sheetVersion:1,work:{printing:true,embroidery:true,sublimation:true},moves:[move('printing',25,at(25)),move('embroidery',26,at(26))]}))].join('|'),'Printing tick|Embroidery tick|Sublimation tick'],
     'ticks with nothing ticked: straight to stitching':[nx(cut({sheetVersion:2,work:{}})),'Stitching tick'],
     'tags: with "?"':[nx(cut()),'Printing? tags'],
+    'late pieces QC counts while Febknit has the lot do not end the dye; its pass coming back does':[(()=>{const l=gp(20,{purpose:'Garment dye',dest:'Febknit'}),po=cut({work:{dye:true},jobs:[],packingReceipts:[got(18,100),got(22,46)]}),g=p=>say(po,{passes:p});
+      return[g([l]),g([Object.assign({},l,OVER)]),g([Object.assign({},l,{returnedQty:140,closedShort:true,expectReturn:false,closedAt:at(26)})])].join('|');})(),'dye 7  live|qc 1  live|qc 1  live'],
     'after stitching: garment dye when the tag says so':[nx(cut({moves:[move('printing',20,at(20)),move('stitching',26,at(26))]})),'Garment dye? tags'],
     'approved extra work comes before the tags; not approved, it does not count':[[nx(cut({code:'GX1',name:'Extra'})),nx(cut({code:'GX2',name:'Extra'}))].join('|'),'Embroidery? extra|Stitching? tags'],
     'two other colours that say the same':[nx(cut({code:'GH3',name:'Classic Hoodie | Teal'})),'Stitching? colours'],
@@ -144,7 +150,7 @@ module.exports=async function(){
     ['the first pieces QC counts: at QC from that day, also when it is a part',"Q.counts.forEach(c=>ev.push(","Q.counts.slice(1).forEach(c=>ev.push("],
     ['the first receipt voided: the day is the first one that stands',"&&gone.indexOf(e.receiptId)<0",""],
     ['a minus with no name of a receipt, and nothing left: QC has nothing',"Q.counts=Q.rec>0?","Q.counts=true?"],
-    ['garment dye comes back: QC counts pieces after the word, it is at QC again',"&&!e.counted&&(e.how","&&(e.how"],
+    ['garment dye comes back: QC counts pieces after the word, it is at QC again',"(!e.counted||dyeOut(e.at))","true"],
     ['the code decides the article: the shop\'s name, and the PO\'s own where it is really another one',"low.indexOf(x.slice(0,-1))>=0","false"],
     ['a code nobody knows: said only when both lists are read, never for a product of the library or a sample',"&&!a&&!s}","}"],
     ['search finds both names',"f.po&&f.po.name,",""],
@@ -152,7 +158,8 @@ module.exports=async function(){
     ['all back: not at the vendor any more, place not told, next job kept',"if(_porPassOver(g)&&","if(false&&"],
     ['a cancelled, a removed and a sale pass count nothing',"!g.voided&&!g.cancelled&&!g.sale","true"],
     ['a later word wins, and a return after it says nothing',"if(e.how!=='back'||(l&&l.id===e.of))",""],
-    ['a pass does not end garment dye',"||e.how==='pass'",""],
+    ['a pass does not end garment dye',"e.how==='pass'&&e.id!=='dye'||",""],
+    ['late pieces QC counts while Febknit has the lot do not end the dye; its pass coming back does',"||dyeOut(e.at)",""],
     ['all back within the tolerance, 2 fewer: never called missing',"l.filter(g=>g.closedShort&&_porPassOver(g))","l"],
     ['jobs: in the order they travel, with the vendor, no "?"',"if(J)return{","if(0)return{"],
     ['a word said after QC wins, also when it is about an earlier day',"ev.sort((a,b)=>a.at-b.at)","ev.sort((a,b)=>a.sinceMs-b.sinceMs)"],

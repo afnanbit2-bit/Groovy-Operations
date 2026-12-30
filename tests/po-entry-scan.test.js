@@ -13,14 +13,15 @@ module.exports=async function(){
     d.T=T;
     d.a.ctx.setTimeout=function(fn,ms){const id=++T.id;T.timers.push({id,fn,at:T.now+ms});return id;};
     d.a.ctx.clearTimeout=function(id){T.timers=T.timers.filter(t=>t.id!==id);};
-    d.a.ctx.__clock=()=>T.now;
-    d.a.run('_poeNow=function(){return __clock();}');
+    d.a.ctx.performance={now:()=>T.now};
     d.advance=function(ms){T.now+=ms;const due=T.timers.filter(t=>t.at<=T.now).sort((x,y)=>x.at-y.at);T.timers=T.timers.filter(t=>t.at>T.now);due.forEach(t=>t.fn());};
     d.box=()=>d.dom.find('poe-scan');
     d.rolls=()=>d.dom.all(d.host(),n=>n.tagName==='TR').filter(n=>/Held when saved/.test(n.textContent)).length;
     d.msg=()=>d.dom.find('poe-rail').textContent;
     // type char by char at a given gap; the box is re-found each time (a render replaces it)
-    d.keys=function(str,gap){for(const ch of str){d.advance(gap);const b=d.box();b.value=(b.value||'')+ch;b.oninput();}};
+    d.keys=function(str,gap){for(const ch of str){d.advance(gap);const b=d.box();b.onkeydown({key:ch,timeStamp:T.now});b.value=(b.value||'')+ch;b.oninput();}};
+    // the page was busy: the keys were pressed `gap` apart, but are handled `late` apart
+    d.queued=function(str,gap,late){let at=T.now+=1000;for(const ch of str){at+=gap;T.now+=late;const b=d.box();b.onkeydown({key:ch,timeStamp:at});b.value=(b.value||'')+ch;b.oninput();}};
     d.press=function(key){const b=d.box();let prevented=false;b.onkeydown({key:key,preventDefault(){prevented=true;}});return prevented;};
     d.setAll=function(v){d.advance(500);const b=d.box();b.value=v;b.oninput();};
     d.a.ctx.allFabricInventory.find(b=>b._id===K.K2).rolls.push({rollCode:'R2001',weight:9,unit:'kg',status:'in_stock'},{rollCode:'R2002',weight:9,unit:'kg',status:'in_stock'});
@@ -85,7 +86,7 @@ module.exports=async function(){
   {
     const d=await screen();
     const norm=d.a.run.bind(d.a);
-    const N=v=>{d.a.ctx.__v=v;return d.a.run('poeScanNormalise(__v)');};
+    const N=v=>{d.a.ctx.__v=v;return d.a.run('scbNormalise(__v)');};
     s.eq('control chars and CR/LF stripped',N('A1\r\n'),'A1');
     s.eq('NUL, TAB, DEL, zero-width and BOM stripped',N('\u0000\tA​1\u007F﻿'),'A1');
     s.eq('surrounding spaces trimmed',N('   A1   '),'A1');
@@ -129,6 +130,16 @@ module.exports=async function(){
     d.setAll('X9');d.press('Enter');
     s.ok('an unavailable roll is refused as today',d.rolls()===4&&/not available/.test(d.msg()));
     s.ok('the box is empty after every scan',d.box().value==='');
+  }
+
+  s.section('a busy page: the time a key was pressed counts, not the time it is handled');
+  {
+    const d=await screen();
+    d.queued('R2001',5,60);d.advance(200);
+    s.ok('a scan handled slowly still goes on the list',d.rolls()===1&&d.box().value==='',d.box().value);
+    const e=await screen();
+    e.queued('R2001',200,1);e.advance(5000);
+    s.ok('slow typing handled all at once does not',e.rolls()===0&&e.box().value==='R2001');
   }
 
   s.section('focus');

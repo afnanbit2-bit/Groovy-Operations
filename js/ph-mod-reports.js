@@ -172,11 +172,10 @@ function phrBuild(inp){
   const P0=I.pos||{state:'idle'},G=I.passes||{state:'idle'};
   // new-style POs (flow 2) only; the older ones are counted for the honest line
   const P=Object.assign({},P0,{rows:phMonitoredRows(P0.rows)});
-  const legacyN=P0.state==='ok'?phLegacyCount(P0.rows):null;
   const stdOk=!!(I.standards&&I.standards.ok),mstOk=!!(I.masters&&I.masters.ok),setOk=!!(I.settings&&I.settings.ok);
   const m={filters:F,range:range,badRange:F.range.bad,rangeText:_phrRangeText(F),today:today,
     srcState:{pos:P.state||'idle',gatepasses:G.state||'idle',ph_standards:stdOk?'ok':'error',cutting_masters:mstOk?'ok':'error',ph_settings:setOk?'ok':'error'},
-    legacy:legacyN,notices:[],sections:[],counts:{},report:null,members:Object.create(null),poIndex:Object.create(null),masterNames:Object.create(null),
+    notices:[],sections:[],counts:{},report:null,members:Object.create(null),poIndex:Object.create(null),masterNames:Object.create(null),
     exportable:false,loading:false};
   const notice=function(level,text){m.notices.push({level:level,text:text});};
   if(P.state==='loading'||P.state==='idle'||G.state==='loading'||G.state==='idle'){m.loading=true;}
@@ -682,10 +681,9 @@ function phrRetrySources(){
   const p=_phrEnsure(true,bad);_phrRepaint();
   return p.then(function(){_phrRepaint();return true;});
 }
-// Click-through: leave the Production Ops takeover first (it never strands), then open the PO in the classic detail page.
+// Click-through: openPODetail (js/pos.js) opens it in this tab.
 function phrOpenPo(fb){
   if(typeof window==='undefined'||typeof window.openPODetail!=='function'){_phrToast('The PO page is not available here.',true);return false;}
-  try{if(typeof phExit==='function')phExit();}catch(e){}
   try{window.openPODetail(fb);return true;}catch(e){_phrToast('Could not open the PO.',true);return false;}
 }
 

@@ -282,7 +282,8 @@ function gprDigestPlan(model, day, deciders) {
   }));
 }
 function _gprDataReady() {
-  const failed = (typeof _posLoadFailed !== 'undefined') ? _posLoadFailed : null;
+  const st = typeof gplPassState === 'function' ? gplPassState() : null;
+  const failed = st ? (st.state === 'loading' ? null : st.names) : (typeof _posLoadFailed !== 'undefined') ? _posLoadFailed : null;
   if (failed === null || failed === undefined) return { ok: false, why: 'Gate passes are still loading. Open this tab again in a moment.', loading: true };
   const bad = failed.filter(n => n === 'gatepasses' || n === 'returns');
   if (bad.length) return { ok: false, why: 'Could not read ' + bad.join(' and ') + '. No figure is shown until it loads: nothing here is a zero. Press Refresh above.', failed: bad };
@@ -459,7 +460,7 @@ const _gpr = {
     return { from: _gprAddDays(today, -(n - 1)), to: today };
   }
 };
-function gprTabButton() { return gprCanSee(_gprUser()) ? '<button class="gp-tab" id="gptab-reports" onclick="window.switchGPTab(\'reports\')">Reports</button>' : ''; }
+function gprTabButton() { return (gprCanSee(_gprUser()) || (typeof qaCanLook === 'function' && qaCanLook())) ? '<button class="gp-tab" id="gptab-reports" onclick="window.switchGPTab(\'reports\')">Reports</button>' : ''; }
 function _gprHost() { return document.getElementById('gp-tab-content'); }
 function gprRenderTab(host) {
   if (host && host !== _gprHost()) { /* the pane the tab switcher gave us is used when it is the content host's child */ }
@@ -470,7 +471,7 @@ function _gprPaintInto(el) {
   if (!el) return;
   let h;
   try {
-    if (!gprCanSee(_gprUser())) h = '<div class="gpr-note">Reports are for Abbas, Mustafa, Afnan and Ammar.</div>';
+    if (!gprCanSee(_gprUser()) && !(typeof qaCanLook === 'function' && qaCanLook())) h = '<div class="gpr-note">Reports are for Abbas, Mustafa, Afnan and Ammar.</div>';
     else {
       const ready = _gprDataReady();
       if (!ready.ok) h = '<div class="gpr-alert" role="alert">' + _gprEsc(ready.why) + '</div>';
