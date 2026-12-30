@@ -907,6 +907,7 @@ before: `function hleaveCommonOk(d) {`
     // ── leave_requests/{auto id} (Leave management, Dec 2026, js/hrm-leave.js) ──
     // One document per leave request. Entered and decided by afnan, ammar, mustafa (isHrmExcuser(), by EMAIL, never by role); one approver is enough, and nobody can
     // approve their OWN request (the employee's username, stored on the request AND read from the employees document, must differ from the approver).
+    // A worker may also CREATE their own (hleaveSelfOk, Dec 2026): the same shape, onBehalf false, their own username AND their own employees record, never the test login; no update, withdraw or delete.
     // CREATE: a fixed shape with status 'pending', rev 1, no decision yet and an empty history; `days` must equal dates.size() (or 0.5 for a half day, which is one day);
     // dates = the counted days (the app drops Sundays and public holidays), at most 60. UPDATE: only status, decidedBy, decidedByName, decidedAt, note, rev and edits
     // may change; the move must be pending -> approved | rejected | cancelled or approved -> cancelled (rejected and cancelled are final); the OLD decision state is
