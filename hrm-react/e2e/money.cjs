@@ -2,7 +2,7 @@
 // node e2e/money.cjs [flows|sweep] ; shots go to /mnt/project-files/hrm-react/shots/ ; JSON lines + a summary; exit 1 on any failure.
 const { chromium } = require('playwright')
 const BASE = process.env.BASE || 'http://localhost:5173'
-const SHOTS = '/mnt/project-files/hrm-react/shots/'
+const SHOTS = process.env.SHOTS || '/mnt/project-files/hrm-react/shots/'
 const VPS = { 360: { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, 1280: { viewport: { width: 1280, height: 800 } } }
 const results = []
 const rec = (area, name, ok, info) => { results.push({ area, name, ok, info }); console.log(JSON.stringify({ area, name, ok, info })) }
@@ -65,21 +65,22 @@ async function flows(browser) {
     const tag = `${vp}-${theme}`
     await block('advances', 'worker-' + tag, browser, 'worker', vp, theme, async (page, bad) => {
       await go(page, '/advances'); await check(page, bad, 'advances', `worker open ${tag}`, { noPerm: true }); await shot(page, `money-advances-worker-${tag}`)
-      await page.fill('#adv-amt', '6500'); await page.fill('#adv-why', 'Rent for this month')
+      await page.fill('[data-testid=adv-reason]', 'Rent for this month'); await page.fill('[data-testid=adv-wish]', '6,500')
       await timed(bad, 'send advance', async () => { await clickIn(page, '[data-testid=adv-send]'); await page.waitForFunction(() => /6,500/.test(document.querySelector('main').innerText)) })
-      rec('advances', `worker request sent and listed ${tag}`, /Pending/.test(await text(page)), '')
+      rec('advances', `worker request sent and listed ${tag}`, /Sent/.test(await text(page, '[data-testid=adv-status]')), '')
       await check(page, bad, 'advances', `worker after send ${tag}`)
     })
     await block('advances', 'owner-' + tag, browser, 'owner', vp, theme, async (page, bad) => {
       await go(page, '/advances'); await check(page, bad, 'advances', `owner open ${tag}`, { noPerm: true }); await shot(page, `money-advances-owner-${tag}`)
       rec('advances', `first tab not cut off ${tag}`, await tabStripOk(page), '')
       const before = await text(page, '[data-testid=stats]')
-      await clickIn(page, '[data-act=approve]'); await page.selectOption('[data-testid=approve-plan]', '3'); await shot(page, `money-advances-approve-${tag}`)
-      await timed(bad, 'approve advance', async () => { await clickIn(page, '[data-testid=approve-go]'); await page.waitForSelector('[data-testid=dialog]', { state: 'detached' }) })
+      await page.locator('[data-testid^=dec-amount-]').first().fill('3,000'); await clickIn(page, '[data-decide] [data-n="3"]'); await shot(page, `money-advances-approve-${tag}`)
+      await timed(bad, 'approve advance', async () => { await clickIn(page, '[data-act=approve]'); await page.waitForTimeout(500) })
       rec('advances', `approve moves a request out of Pending ${tag}`, (await text(page, '[data-testid=stats]')) !== before, '')
-      await clickIn(page, '[data-act=reject]'); await clickIn(page, '[data-testid=reject-go]')
-      rec('advances', `reject without a reason is refused ${tag}`, /reason/i.test(await text(page, '[data-testid=dlg-error]')), '')
-      await page.fill('#adv-rj', 'Not this month'); await timed(bad, 'reject advance', async () => { await clickIn(page, '[data-testid=reject-go]'); await page.waitForSelector('[data-testid=dialog]', { state: 'detached' }) })
+      if (!(await page.$('[data-act=reject]'))) await clickIn(page, '[data-act=decide]')
+      await clickIn(page, '[data-act=reject]'); await clickIn(page, '[data-act=reject]')
+      rec('advances', `decline without a note is refused ${tag}`, /note is needed/i.test(await text(page, '[data-testid=dec-error]')), '')
+      await page.locator('[data-testid^=dec-note-]').first().fill('Not this month'); await timed(bad, 'reject advance', async () => { await clickIn(page, '[data-act=reject]'); if (await page.$('[data-act=reject]:has-text("Confirm")')) await clickIn(page, '[data-act=reject]'); await page.waitForTimeout(500) })
       await clickIn(page, '[data-tab=approved]'); await timed(bad, 'mark paid', async () => { await clickIn(page, '[data-act=paid]'); await page.waitForTimeout(300) })
       await clickIn(page, '[data-tab=paid]'); rec('advances', `mark paid lands in Paid ${tag}`, (await page.$$('[data-adv]')).length >= 2, '')
       await clickIn(page, '[data-testid=new-advance]'); await page.fill('#na-amt', '3000'); await page.fill('#na-why', 'Walk test'); await shot(page, `money-advances-new-${tag}`)
@@ -116,14 +117,13 @@ async function flows(browser) {
     await block('loans', 'worker-' + tag, browser, 'worker', vp, theme, async (page, bad) => {
       await go(page, '/loans'); await check(page, bad, 'loans', `worker open ${tag}`, { noPerm: true }); await shot(page, `money-loans-worker-${tag}`)
       rec('loans', `worker sees no limits ${tag}`, !(await page.$('[data-testid=limits]')) && !/Grade limits|Longest term/.test(await text(page)), '')
-      await clickIn(page, '[data-testid=tab-apply]'); await settle(page)
+      await clickIn(page, '[data-testid=tab-ask]'); await settle(page)
       if (await page.$('[data-testid=loan-apply]')) {
-        await page.fill('[data-testid=loan-reason]', 'Medical expense'); await shot(page, `money-loans-apply-${tag}`)
+        await page.fill('[data-testid=loan-reason]', 'Medical expense'); await page.fill('[data-testid=loan-wish]', '20,000'); await shot(page, `money-loans-apply-${tag}`)
         await timed(bad, 'loan request', async () => { await clickIn(page, '[data-testid=loan-send]'); await page.waitForSelector('[data-testid=loan-pending]') })
-        rec('loans', `worker request waits for HR ${tag}`, /HR will review it/.test(await text(page)), '')
+        rec('loans', `worker request waits for HR ${tag}`, /Your request is with HR/.test(await text(page)), '')
         await check(page, bad, 'loans', `worker pending ${tag}`)
-        await clickIn(page, '[data-testid=loan-cancel]'); await page.waitForSelector('[data-testid=loan-apply]')
-      } else rec('loans', `worker apply tab shows a state ${tag}`, !!(await page.$('[data-testid=loan-none],[data-testid=loan-pending]')), '')
+      } else rec('loans', `worker apply tab shows a state ${tag}`, !!(await page.$('[data-testid=loan-pending]')), '')
     })
     await block('rates', 'owner-' + tag, browser, 'owner', vp, theme, async (page, bad) => {
       await go(page, '/piece-rates'); await check(page, bad, 'rates', `owner open ${tag}`, { noPerm: true }); await shot(page, `money-rates-owner-${tag}`)
@@ -150,7 +150,7 @@ async function flows(browser) {
       await timed(bad, 'save draft with override', async () => { await clickIn(page, '[data-act=d-save]'); await page.waitForTimeout(400) })
       rec('payroll', `override reason saved with the payslip ${tag}`, /Cap overridden by owner: Owner decision/.test(await text(page, '[data-testid=slip-detail]')) || /Overridden/.test(await text(page, '[data-testid=cap-flag]')), '')
       await timed(bad, 'approve capped slip', async () => { await page.waitForFunction(() => !document.querySelector('[data-act=approve]')?.disabled, null, { timeout: 4000 }); await clickIn(page, '[data-act=approve]'); await page.waitForFunction(() => /Approved/.test(document.querySelector('[data-testid=slip-state]')?.textContent || '')) })
-      await timed(bad, 'mark paid', async () => { await clickIn(page, '[data-act=markpaid]'); await page.fill('#pf-by', 'Cashier'); await shot(page, `money-slip-pay-${tag}`); await clickIn(page, '[data-act=paynow]'); await page.waitForFunction(() => /Paid/.test(document.querySelector('[data-testid=slip-state]')?.textContent || '')) })
+      await timed(bad, 'mark paid', async () => { await clickIn(page, '[data-act=markpaid]'); await page.fill('#pf-by', 'Cashier'); await page.fill('[data-testid=nocheck-reason]', 'Paid before the holiday'); await shot(page, `money-slip-pay-${tag}`); await clickIn(page, '[data-act=paynow]'); await page.waitForFunction(() => /Paid/.test(document.querySelector('[data-testid=slip-state]')?.textContent || '')) })
       await clickIn(page, '[data-testid=slip-pdf]'); await page.waitForTimeout(500)
       rec('payroll', `payslip print opens the print dialog ${tag}`, (await page.evaluate(() => document.querySelector('[data-testid=payslip-print-frame]') !== null || window.__prints >= 0)), '')
       await clickIn(page, '[data-testid=dialog] [data-close].btn, [data-testid=dialog] button:has-text("Close")').catch(async () => { await page.keyboard.press('Escape') })
@@ -161,8 +161,38 @@ async function flows(browser) {
       if (await draftBtn.count()) { await draftBtn.locator('xpath=ancestor::*[@data-due][1]').locator('[data-act=open]').click(); await page.waitForSelector('[data-testid=slip-detail]'); await shot(page, `money-slip-draft-${tag}`); await page.keyboard.press('Escape') }
       // bulk pay
       await clickIn(page, '[data-testid=select-approved]'); const n = await text(page, '[data-testid=pay-selected]')
-      if (!/\(0\)/.test(n)) { await clickIn(page, '[data-testid=pay-selected]'); await shot(page, `money-bulk-pay-${tag}`); await timed(bad, 'pay selected', async () => { await clickIn(page, '[data-testid=bulk-go]'); await page.waitForTimeout(600) }); await page.keyboard.press('Escape') }
+      if (!/\(0\)/.test(n)) { await clickIn(page, '[data-testid=pay-selected]'); await page.getByLabel('Handed over by').fill('Cashier'); await clickIn(page, '[data-testid=bulk-go]'); await shot(page, `money-bulk-pay-${tag}`); await timed(bad, 'pay selected', async () => { if (await page.$('[data-testid=bulk-ask]')) { await page.fill('[data-testid=bulk-ask-reason]', 'Paid before the holiday'); await clickIn(page, '[data-testid=bulk-ask-yes]') } await page.waitForTimeout(600) }); await page.keyboard.press('Escape') }
       await check(page, bad, 'payroll', `owner after flow ${tag}`)
+    })
+    await block('payroll', 'check-' + tag, browser, 'owner', vp, theme, async (page, bad) => {
+      await go(page, '/payroll'); await clickIn(page, '[data-testid=select-approved]'); await shot(page, `money-check-due-${tag}`)
+      rec('payroll', `Due names who checked and what waits ${tag}`, /Checked by Ammar/.test(await text(page)) && /Waiting for check/.test(await text(page)), '')
+      await clickIn(page, '[data-due="EMP-0043"] [data-act=open]'); await page.waitForSelector('[data-testid=slip-detail]'); await shot(page, `money-check-slip-${tag}`)
+      await timed(bad, 'check slip', async () => { await clickIn(page, '[data-act=check]'); await page.waitForFunction(() => /Checked by/.test(document.querySelector('[data-testid=check-tag]')?.textContent || '')) })
+      await shot(page, `money-check-done-${tag}`)
+      await clickIn(page, '[data-act=unapprove]'); await page.waitForTimeout(400)
+      rec('payroll', `unapprove clears the check ${tag}`, /Earlier check cleared/.test(await text(page, '[data-testid=check-tag]')), '')
+      await check(page, bad, 'payroll', `check flow ${tag}`)
+    })
+    await block('payroll', 'nocheck-' + tag, browser, 'manager', vp, theme, async (page, bad) => {
+      await go(page, '/payroll'); await clickIn(page, '[data-due="EMP-0043"] [data-act=open]'); await page.waitForSelector('[data-testid=slip-detail]')
+      rec('payroll', `the approver cannot check ${tag}`, await page.locator('[data-act=check]').isDisabled(), '')
+      await clickIn(page, '[data-act=markpaid]'); await page.fill('#pf-by', 'Cashier')
+      rec('payroll', `Pay now waits for a reason ${tag}`, await page.locator('[data-act=paynow]').isDisabled(), '')
+      await page.fill('[data-testid=nocheck-reason]', 'Paid before the holiday'); await clickIn(page, '[data-act=paynow]'); await page.waitForSelector('[data-testid=nocheck-meta]'); await shot(page, `money-nocheck-paid-${tag}`)
+      await page.keyboard.press('Escape'); await clickIn(page, '[data-tab=history]'); await clickIn(page, '[data-testid=nocheck-filter]'); await shot(page, `money-nocheck-history-${tag}`)
+      rec('payroll', `History shows the one paid without a check, with the reason ${tag}`, /Paid before the holiday/.test(await text(page)), '')
+      await check(page, bad, 'payroll', `paid without a check ${tag}`)
+    })
+    await block('loans', 'decide-' + tag, browser, 'manager', vp, theme, async (page, bad) => {
+      await go(page, '/loans'); await page.waitForSelector('[data-testid=wish-strip]'); await shot(page, `money-loans-wishes-${tag}`)
+      await clickIn(page, '[data-testid=wish-strip] [data-act=decide]'); await page.fill('[data-testid=decide-amount]', '12,000'); await clickIn(page, '[data-testid=dialog] [data-n="4"]'); await shot(page, `money-loans-decide-${tag}`)
+      rec('loans', `the plan is worked out while typing ${tag}`, /3,000 for 4 months/.test(await text(page, '[data-testid=decide-preview]')), '')
+      await check(page, bad, 'loans', `decide dialog ${tag}`)
+      await clickIn(page, '[data-testid=decide-decline]'); await clickIn(page, '[data-testid=decide-decline]')
+      rec('loans', `decline needs a note ${tag}`, /note is needed/i.test(await text(page, '[data-testid=dlg-error]')), '')
+      await page.fill('[data-testid=decide-note]', 'Please ask next month'); await timed(bad, 'decline request', async () => { await clickIn(page, '[data-testid=decide-decline]'); await page.waitForTimeout(400); if (await page.$('[data-testid=decide-decline]')) await clickIn(page, '[data-testid=decide-decline]'); await page.waitForSelector('[data-testid=dialog]', { state: 'detached' }) })
+      rec('loans', `an answered request leaves the strip ${tag}`, !(await page.$('[data-testid=wish-strip]')), '')
     })
     await block('payroll', 'manager-' + tag, browser, 'manager', vp, theme, async (page, bad) => {
       await go(page, '/payroll?devcap=1'); await check(page, bad, 'payroll', `manager due ${tag}`, { noPerm: true })

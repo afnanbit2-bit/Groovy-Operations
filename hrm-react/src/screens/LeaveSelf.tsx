@@ -121,7 +121,7 @@ export function LeaveSelf() {
 
             {lv.state === 'on' ? (
               <Card className="gap-3 p-4" data-testid="ask-leave"><div id="ask-leave" ref={formCard} tabIndex={-1} className="flex flex-col gap-3 outline-none">
-                <H3>Ask for leave</H3><Hint>HR will approve it.</Hint>
+                <H3>Ask for leave</H3><Hint>Your request goes to HR, who approve or decline it. Once sent, only HR can change it.</Hint>
                 {refused ? <Note warn role="alert" data-testid="send-refused"><Icon name="alert" size={16} /><span>{REFUSED_TEXT.leave}</span></Note>
                   : <LeaveForm empId={empId} empName={ownName || sessionName} submit={send} tip={whyOff({ off: !selfOn })} />}
               </div></Card>

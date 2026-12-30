@@ -142,37 +142,84 @@ describe('Loans: worker (HR copy, request only)', () => {
     const ls = useLoansStore()
     for (const l of ls.myRows) expect(document.querySelector(`[data-loan="${l._id}"]`)!.textContent).toContain('Rs ' + Math.round(ls.left(l)).toLocaleString('en-US'))
   })
-  it('Apply: one offered figure, months chips, the cut per month equals ls.monthlyCut; Send calls ls.requestMine({months, reason})', async () => {
-    await open('worker')
-    fireEvent.click(screen.getByTestId('tab-apply'))
-    await waitFor(() => expect(screen.queryByTestId('loan-apply') || screen.queryByTestId('loan-none') || screen.queryByTestId('loan-pending')).not.toBeNull())
+  it('Ask for a loan: a reason and a wish, never an amount to choose; the saved request carries exactly the 7 keys the rules accept; then the form closes', async () => {
+    const { adapter } = await open('worker')
+    fireEvent.click(screen.getByTestId('tab-ask'))
     const ls = useLoansStore()
-    const apply = screen.queryByTestId('loan-apply') as HTMLElement
-    expect(apply).not.toBeNull()
-    expect(ls.offer).toBeTruthy()
-    const spy = vi.spyOn(ls, 'requestMine')
-    const m = Number((document.querySelector('[data-m][aria-pressed=true]') as HTMLElement).getAttribute('data-m'))
-    expect(screen.getByTestId('loan-preview').textContent).toContain('Rs ' + Math.round(ls.monthlyCut(m) as number).toLocaleString('en-US'))
-    expect(screen.getByTestId('loan-send')).toBeDisabled()
-    fireEvent.change(screen.getByTestId('loan-reason'), { target: { value: 'Medical expense' } })
+    const spy = vi.spyOn(ls, 'sendRequest')
+    expect(document.querySelector('[data-n]')).toBeNull()
     fireEvent.click(screen.getByTestId('loan-send'))
-    await waitFor(() => expect(spy).toHaveBeenCalledWith({ months: m, reason: 'Medical expense' }))
-    await waitFor(() => expect(screen.getByTestId('loan-pending')).toBeInTheDocument())
-    expect(screen.getByTestId('loan-pending')).toHaveTextContent('HR will review it')
-    const cancel = vi.spyOn(ls, 'cancelMine')
-    fireEvent.click(screen.getByTestId('loan-cancel'))
-    await waitFor(() => expect(cancel).toHaveBeenCalled())
+    expect(await screen.findByTestId('loan-reason-err')).toHaveTextContent('at least 5 characters')
+    fireEvent.change(screen.getByLabelText('Why do you need it?'), { target: { value: 'Medical expense' } })
+    fireEvent.change(screen.getByLabelText('Amount you have in mind (optional)'), { target: { value: '40,000' } })
+    fireEvent.click(screen.getByTestId('loan-send'))
+    await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ reason: 'Medical expense', wish: '40,000' }))
+    expect(await screen.findByTestId('loan-pending')).toHaveTextContent('Your request is with HR')
+    expect(screen.queryByTestId('loan-send')).toBeNull()
+    const doc = adapter.peek('loan_requests', ls.waitingMine!._id)!
+    expect(Object.keys(doc).filter((k) => k !== 'id').sort()).toEqual(['employeeId', 'employeeName', 'reason', 'requestedAt', 'requestedBy', 'status', 'wishAmount'])
+    expect(document.body.textContent).not.toMatch(/most this grade|eligible|limit/i)
   })
-  it('a person who cannot borrow sees "No loan available right now" with no reason', async () => {
-    cleanup()
-    sessionStorage.clear()
-    window.history.pushState({}, '', '/loans?devloan=notok')
-    mountScreen(<Loans />, { role: 'worker', adapter: devFixtureAdapter({ p6: true }), path: '/loans' })
-    await ready()
-    fireEvent.click(screen.getByTestId('tab-apply'))
-    await waitFor(() => expect(screen.getByTestId('loan-none')).toHaveTextContent('No loan available right now'))
-    expect(screen.getByTestId('loan-none').textContent).toBe('No loan available right now')
-    window.history.pushState({}, '', '/')
+  const seen = async (state: string) => {
+    sessionStorage.clear(); window.history.pushState({}, '', '/loans?devloan=' + state)
+    try { await open('worker') } finally { window.history.pushState({}, '', '/') }
+  }
+  it('a refused read, a declined request and an approved one each show the calm card', async () => {
+    await seen('denied')
+    expect(screen.getByTestId('loans-self')).toBeInTheDocument()
+    await seen('rejected')
+    fireEvent.click(screen.getByTestId('tab-ask'))
+    expect(screen.getByTestId('req-status')).toHaveTextContent('Not approved')
+    expect(document.body.textContent).toContain('Please ask again next month.')
+    expect(document.body.textContent).not.toMatch(/mustafa/i)
+    await seen('approved')
+    fireEvent.click(screen.getByTestId('tab-ask'))
+    expect(document.querySelector('[data-req]')).toHaveTextContent('Rs 24,000 approved')
+    expect(document.querySelector('[data-req]')).toHaveTextContent('Rs 4,000 a month for 6 months')
+  })
+})
+
+describe('Loans: requests from workers (owners and the payroll approver decide)', () => {
+  const openDecide = async (role: Role) => {
+    const r = await open(role)
+    const strip = await screen.findByTestId('wish-strip')
+    fireEvent.click(strip.querySelector('[data-act=decide]') as HTMLElement)
+    return { ...r, id: useLoansStore().wishes[0]._id }
+  }
+  it('the strip lists what is waiting; the dialog plan equals ls.preview; approving makes one loan and answers the request', async () => {
+    const { id } = await openDecide('owner')
+    const ls = useLoansStore()
+    const w = ls.wishRows.find((r) => r._id === id)!
+    expect((screen.getByTestId('decide-amount') as HTMLInputElement).value).toBe(String(w.wishAmount))
+    fireEvent.change(screen.getByTestId('decide-amount'), { target: { value: '12,000' } })
+    fireEvent.click(document.querySelector('[data-n="4"]') as HTMLElement)
+    const p = ls.preview(w.employeeId, '12000', 4)!.plan
+    expect(screen.getByTestId('decide-preview')).toHaveTextContent('Rs 3,000 for 4 months')
+    if (p.total != null) expect(screen.getByTestId('decide-preview')).toHaveTextContent('Rs ' + p.total.toLocaleString('en-US'))
+    if (p.reasons.length) { expect(screen.getByTestId('decide-go')).toBeDisabled(); fireEvent.change(screen.getByTestId('decide-override'), { target: { value: 'Owner decision' } }) }
+    expect(p.problems.map((x: { text: string }) => x.text)).toEqual([])
+    const n = ls.rows.length
+    fireEvent.click(screen.getByTestId('decide-go'))
+    await waitFor(() => expect(ls.wishRows.find((r) => r._id === id)).toMatchObject({ status: 'approved', approvedAmount: 12000, approvedMonths: 4 }), { timeout: 5000 })
+    expect(ls.rows.length).toBe(n + 1)
+    await waitFor(() => expect(screen.queryByTestId('dialog')).toBeNull())
+    expect(screen.queryByTestId('wish-strip')).toBeNull()
+  })
+  it('declining needs a note; no loan is made', async () => {
+    const { id } = await openDecide('manager')
+    const ls = useLoansStore()
+    const n = ls.rows.length
+    fireEvent.click(screen.getByTestId('decide-decline'))
+    fireEvent.click(screen.getByTestId('decide-decline'))
+    await waitFor(() => expect(screen.getByTestId('dlg-error')).toHaveTextContent('A note is needed when declining'))
+    fireEvent.change(screen.getByTestId('decide-note'), { target: { value: 'Please ask next month' } })
+    fireEvent.click(screen.getByTestId('decide-decline'))
+    await waitFor(() => expect(ls.wishRows.find((r) => r._id === id)).toMatchObject({ status: 'declined', decisionNote: 'Please ask next month' }))
+    expect(ls.rows.length).toBe(n)
+  })
+  it('read-only QA sees no strip', async () => {
+    await open('qa')
+    expect(screen.queryByTestId('wish-strip')).toBeNull()
   })
 })
 

@@ -18,7 +18,7 @@ import { Announcements } from '~/screens/Announcements'
 import { Notifications } from '~/screens/Notifications'
 import { KioskRequests } from '~/screens/KioskRequests'
 import { ScheduleDialog } from '~/screens/ScheduleDialog'
-import { mountScreen, type Role } from './helpers'
+import { dropDocs, mountScreen, type Role } from './helpers'
 
 afterEach(() => vi.restoreAllMocks())
 const ready = () => waitFor(() => expect(screen.queryByTestId('loader-logo')).toBeNull(), { timeout: 4000 })
@@ -107,7 +107,7 @@ describe('AttRequests', () => {
   })
   it('empty queue says so', async () => {
     const a = devFixtureAdapter({ floor: true })
-    for (const id of ['ar1', 'ar2', 'ar3']) await a.remove('attendance_requests', id)
+    dropDocs(a, 'attendance_requests', ['ar1', 'ar2', 'ar3'])
     await open(<AttRequests />, 'owner', '/att-requests', a)
     expect(screen.getByText('No requests')).toBeInTheDocument()
   })
@@ -172,7 +172,7 @@ describe('ShiftRequests', () => {
   })
   it('empty and denied states', async () => {
     const a = devFixtureAdapter({ floor: true })
-    for (const id of ['sq1', 'sq2', 'sq3', 'sq4']) await a.remove('shift_requests', id)
+    dropDocs(a, 'shift_requests', ['sq1', 'sq2', 'sq3', 'sq4'])
     await open(<ShiftRequests />, 'owner', '/shift-requests', a)
     expect(screen.getByTestId('sr-empty')).toHaveTextContent('Nothing is waiting')
     fireEvent.click(screen.getByRole('tab', { name: /All requests/ }))
@@ -266,7 +266,7 @@ describe('Notifications', () => {
     await open(<Notifications />, 'qa', '/notifications')
     expect(document.querySelectorAll('[data-act=read]').length).toBe(0)
     const a = devFixtureAdapter({ floor: true })
-    for (const id of ['nt1', 'nt2']) await a.remove('hrm_notifications', id)
+    dropDocs(a, 'hrm_notifications', ['nt1', 'nt2'])
     await open(<Notifications />, 'worker', '/notifications', a)
     expect(screen.getByText('You are all caught up')).toBeInTheDocument()
     const d = devFixtureAdapter({ floor: true }); d.denyRead.add('hrm_notifications')

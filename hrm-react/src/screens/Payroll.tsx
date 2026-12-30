@@ -8,9 +8,11 @@ import { whenText } from '@hrm/logic/dates'
 import { CYCLES, CYCLE_LABEL, RUN_CHIP, STATE_CHIP, registerCsv, registerRows, registerTotals, slipState } from '@hrm/logic/payroll'
 import { pkr } from '@hrm/logic/payslip'
 import { usePayrollStore } from '@hrm/stores/payroll'
+import { payNoCheckReason, payUnchecked } from '@hrm/stores/payrollWriter'
 import { Button } from '@kit/components/ui/button'
 import { Card } from '@kit/components/ui/card'
 import { Input } from '@kit/components/ui/input'
+import { Textarea } from '@kit/components/ui/textarea'
 import { Banner } from '~/ui/Banner'
 import { Dialog } from '~/ui/Dialog'
 import { Empty, NeedsRules } from '~/ui/Empty'
@@ -22,15 +24,19 @@ import { Pill } from '~/ui/Pill'
 import { PAvatar } from '~/ui/people'
 import { toast } from '~/ui/toast'
 import { PayslipDialog } from './money/PayslipDialog'
-import { Stat, TabStrip, studioTone } from './money/parts'
+import { CheckTag, Stat, TabStrip, studioTone } from './money/parts'
 
 type Tab = 'due' | 'staff' | 'runs' | 'history' | 'sheet'
 const TABS: Array<[Tab, string]> = [['due', 'Due'], ['staff', 'All staff'], ['runs', 'Runs'], ['history', 'History'], ['sheet', 'Period sheet']]
 const chipOf = (st: string) => (st === 'none' ? STATE_CHIP.none : STATE_CHIP[st as keyof typeof STATE_CHIP])
 const right = 'text-right'
+type Results = { results: Array<{ id: string; r: { ok: boolean; message: string; code?: string } }> }
+/** Paid with a typed reason instead of the second check. */
+const noCheck = (s: Record<string, any>) => s.paidWithoutCheck === true && s.status === 'paid'
+const noCheckWhy = (s: Record<string, any>) => `${s.paidWithoutCheckReason}, by ${s.paidWithoutCheckByName || s.paidWithoutCheckBy}${s.paidWithoutCheckAt ? `, ${whenText(new Date(Number(s.paidWithoutCheckAt)).toISOString().slice(0, 10))}` : ''}`
 
 export function Payroll() {
-  const ps = useLive(usePayrollStore, (s) => [s.status, s.slips, s.busy, s.today, s.writeOn, s.canView, s.legacyRunsFailed, s.due, s.runs, s.strip, s.staff])
+  const ps = useLive(usePayrollStore, (s) => [s.status, s.slips, s.busy, s.today, s.writeOn, s.canView, s.legacyRunsFailed, s.due, s.runs, s.strip, s.staff, s.canCheck])
   const [qs, setQs] = useSearchParams()
   const phone = useIsPhone()
   const pieceOn = usePortalFeature('pieceRates')
@@ -41,7 +47,10 @@ export function Payroll() {
   const [bulk, setBulk] = useState(false)
   const [bulkForm, setBulkForm] = useState({ paidOn: ps.today, by: '' })
   const [bulkMsg, setBulkMsg] = useState<{ ok: boolean; text: string } | null>(null)
-  const [hf, setHf] = useState({ person: '', cycle: '', status: '' })
+  /** The confirm step of a bulk pay that holds unchecked slips: one shared reason for all of them. */
+  const [bulkAsk, setBulkAsk] = useState(false)
+  const [bulkWhy, setBulkWhy] = useState('')
+  const [hf, setHf] = useState({ person: '', cycle: '', status: '', nocheck: false })
   const [limit, setLimit] = useState(20)
   const [sheetCycle, setSheetCycle] = useState('')
   const [sheetRun, setSheetRun] = useState(qs.get('run') || '')
@@ -49,8 +58,13 @@ export function Payroll() {
   const changeTab = (t: Tab) => { setTab(t); const n = new URLSearchParams(qs); n.set('tab', t); setQs(n, { replace: true }) }
 
   const dueSel = ps.due.filter((r) => r.slip && selected[r.slip._id])
-  const history = useMemo(() => ps.slips.filter((s) => (!hf.person || String(s.employeeName || '').toLowerCase().includes(hf.person.toLowerCase())) && (!hf.cycle || s.cycle === hf.cycle) && (!hf.status || slipState(s) === hf.status))
+  const history = useMemo(() => ps.slips.filter((s) => (!hf.person || String(s.employeeName || '').toLowerCase().includes(hf.person.toLowerCase())) && (!hf.cycle || s.cycle === hf.cycle) && (!hf.status || slipState(s) === hf.status) && (!hf.nocheck || noCheck(s)))
     .sort((a, b) => (String(a.periodEnd) < String(b.periodEnd) ? 1 : String(a.periodEnd) > String(b.periodEnd) ? -1 : String(a.employeeName).localeCompare(String(b.employeeName)))), [ps.slips, hf])
+  const bulkAppr = dueSel.filter((r) => r.state === 'approved')
+  const bulkUn = bulkAppr.filter((r) => payUnchecked(r.slip)).length
+  /** Approved ticked rows that still need the second check. */
+  const checkSel = bulkAppr.filter((r) => !r.slip!.checkedBy)
+  const noCheckCount = ps.slips.filter(noCheck).length
   const cycleRuns = ps.runs.filter((r) => r.cycle === sheetCycle)
   const run = cycleRuns.find((r) => r.key === sheetRun) || cycleRuns[0] || null
   const regRows = run ? registerRows(ps.slipsOfRun(run.key)) : []
@@ -61,14 +75,28 @@ export function Payroll() {
   function openRun(key: string) { const r = ps.runs.find((x) => x.key === key); if (!r) return; setSheetCycle(r.cycle); setSheetRun(key); changeTab('sheet') }
   function openDue(r: (typeof ps.due)[number]) { if (r.slip) setOpenId(r.slip._id); else setOpenNew({ empId: r.empId, periodStart: r.periodStart }) }
   function selectApproved() { const m: Record<string, boolean> = {}; for (const r of ps.due) if (r.slip && r.state === 'approved') m[r.slip._id] = true; setSelected(m) }
-  async function payBulk() {
-    const ids = dueSel.filter((r) => r.state === 'approved').map((r) => r.slip!._id)
-    const res = (await ps.paySelected(ids, { paidOn: bulkForm.paidOn, handedOverBy: bulkForm.by })) as unknown as { results: Array<{ id: string; r: { ok: boolean; message: string } }> }
+  /** After a bulk run: untick the rows that went through; skipped rows stay ticked so the person sees what is left. */
+  const untickDone = (results: Results['results']) => setSelected((old) => { const m = { ...old }; for (const x of results) if (x.r.ok) delete m[x.id]; return m })
+  const nameOf = (id: string) => ps.byId(id)?.employeeName || id
+  async function checkBulk() {
+    const { results } = (await ps.checkSelected(checkSel.map((r) => r.slip!._id))) as unknown as Results
+    const bad = results.filter((x) => !x.r.ok)
+    toast(`${results.length - bad.length} checked.${bad.length ? ` ${bad.length} skipped: ${bad.map((b) => `${nameOf(b.id)} (${b.r.message})`).join('; ')}` : ''}`)
+    untickDone(results)
+  }
+  /** `reason` = pay the unchecked ones too and flag them; `onlyChecked` = leave the unchecked ones out (they stay ticked). */
+  async function payBulk(reason = '', onlyChecked = false) {
+    setBulkAsk(false)
+    const ids = bulkAppr.filter((r) => !onlyChecked || !payUnchecked(r.slip)).map((r) => r.slip!._id)
+    const res = (await ps.paySelected(ids, { paidOn: bulkForm.paidOn, handedOverBy: bulkForm.by, ...(reason ? { paidWithoutCheckReason: reason } : {}) })) as unknown as Results
     const okN = res.results.filter((x) => x.r.ok).length
     const bad = res.results.filter((x) => !x.r.ok)
-    setBulkMsg({ ok: !bad.length, text: `${okN} paid.${bad.length ? ' ' + bad.map((b) => `${ps.byId(b.id)?.employeeName || b.id}: ${b.r.message}`).join(' ') : ''}` })
-    if (!bad.length) { setBulk(false); toast(`${okN} payslip${okN === 1 ? '' : 's'} marked paid`) }
-    setSelected({})
+    const skipped = bad.filter((b) => b.r.code === 'not-checked').length
+    if (skipped) toast(`${skipped} skipped: not checked yet`)
+    const left = onlyChecked ? bulkUn : 0
+    setBulkMsg({ ok: !bad.length, text: `${okN} paid.${left ? ` ${left} not checked, left ticked.` : ''}${bad.length ? ' ' + bad.map((b) => `${nameOf(b.id)}: ${b.r.message}`).join(' ') : ''}` })
+    if (!bad.length && !left) { setBulk(false); toast(`${okN} payslip${okN === 1 ? '' : 's'} marked paid`) }
+    untickDone(res.results)
   }
   function exportCsv() {
     const blob = new Blob([registerCsv(regRows)], { type: 'text/csv;charset=utf-8' })
@@ -102,13 +130,13 @@ export function Payroll() {
           {tab === 'due' ? (
             <>
               <div className="flex flex-wrap items-center gap-2"><b>{ps.due.length} {ps.due.length === 1 ? 'person has' : 'people have'} pay due.</b><span className="flex-1" />
-                {ps.writeOn ? <><Button size="sm" variant="outline" data-testid="select-approved" onClick={selectApproved}>Select approved</Button><Button size="sm" data-testid="pay-selected" disabled={!dueSel.length} onClick={() => { setBulkMsg(null); setBulkForm({ paidOn: ps.today, by: '' }); setBulk(true) }}>Pay selected ({dueSel.length})</Button></> : null}</div>
+                {ps.writeOn ? <><Button size="sm" variant="outline" data-testid="select-approved" onClick={selectApproved}>Select approved</Button>{ps.canCheck ? <Button size="sm" variant="outline" data-testid="check-selected" disabled={!checkSel.length || ps.busy} onClick={() => void checkBulk()}>Check selected ({checkSel.length})</Button> : null}<Button size="sm" data-testid="pay-selected" disabled={!dueSel.length} onClick={() => { setBulkMsg(null); setBulkAsk(false); setBulkForm({ paidOn: ps.today, by: '' }); setBulk(true) }}>Pay selected ({dueSel.length})</Button></> : null}</div>
               {!ps.due.length ? <Card><Empty title="Nobody has pay due.">Every payslip up to today is paid.</Empty></Card> : phone ? (
                 <div className="flex flex-col gap-2">
                   {ps.due.map((r) => (
                     <Card key={r.empId + r.periodStart} data-due={r.empId} className="gap-2 p-3">
                       <div className="flex items-center gap-2">{ps.writeOn && r.slip ? <input type="checkbox" className="size-5" aria-label={`Select ${r.name}`} checked={!!selected[r.slip._id]} onChange={(e) => setSelected({ ...selected, [r.slip!._id]: e.target.checked })} /> : null}<Who name={r.name} dept={r.department} /><span className="flex-1" /><Pill tone={studioTone(chipOf(r.state).theme)}>{chipOf(r.state).label}</Pill></div>
-                      <div className="text-sm text-muted-foreground">{CYCLE_LABEL(r.cycle)}, {r.label}</div>
+                      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">{CYCLE_LABEL(r.cycle)}, {r.label} {r.slip && r.state === 'approved' ? <CheckTag ok={!!r.slip.checkedBy} tid="ck-tag">{r.slip.checkedBy ? `Checked by ${r.slip.checkedByName || r.slip.checkedBy}` : 'Waiting for check'}</CheckTag> : null}</div>
                       <div className="flex items-center justify-between gap-2 text-sm"><span>{r.payDay ? whenText(r.payDay) : '-'}{r.days > 0 ? <span className="ml-1.5 text-destructive">overdue {r.days} {r.days === 1 ? 'day' : 'days'}</span> : null}</span><Button size="sm" variant="outline" data-act="open" onClick={() => openDue(r)}>Open</Button></div>
                     </Card>
                   ))}
@@ -122,7 +150,7 @@ export function Payroll() {
                         {ps.writeOn ? <td className={td}>{r.slip ? <input type="checkbox" className="size-4" aria-label={`Select ${r.name}`} checked={!!selected[r.slip._id]} onChange={(e) => setSelected({ ...selected, [r.slip!._id]: e.target.checked })} /> : null}</td> : null}
                         <td className={td}><Who name={r.name} dept={r.department} /></td><td className={td}>{CYCLE_LABEL(r.cycle)}</td><td className={td}>{r.label}</td>
                         <td className={td}>{r.payDay ? whenText(r.payDay) : '-'}{r.days > 0 ? <span className="ml-1.5 text-destructive">overdue {r.days} {r.days === 1 ? 'day' : 'days'}</span> : null}</td>
-                        <td className={td}><Pill tone={studioTone(chipOf(r.state).theme)}>{chipOf(r.state).label}</Pill></td>
+                        <td className={td}><span className="flex flex-wrap items-center gap-1.5"><Pill tone={studioTone(chipOf(r.state).theme)}>{chipOf(r.state).label}</Pill>{r.slip && r.state === 'approved' ? <CheckTag ok={!!r.slip.checkedBy} tid="ck-tag">{r.slip.checkedBy ? `Checked by ${r.slip.checkedByName || r.slip.checkedBy}` : 'Waiting for check'}</CheckTag> : null}</span></td>
                         <td className={td + ' ' + right}><Button size="sm" variant="outline" data-act="open" onClick={() => openDue(r)}>Open</Button></td>
                       </tr>
                     ))}
@@ -200,6 +228,7 @@ export function Payroll() {
                 <Field id="hf-p" label="Person" className="min-w-40"><Input id="hf-p" type="text" placeholder="Name" value={hf.person} onChange={(e) => { setHf({ ...hf, person: e.target.value }); setLimit(20) }} /></Field>
                 <Field id="hf-c" label="Cycle" className="min-w-32"><NativeSelect id="hf-c" className="h-9" value={hf.cycle} onChange={(e) => { setHf({ ...hf, cycle: e.target.value }); setLimit(20) }}><option value="">All</option>{CYCLES.map((c) => <option key={c} value={c}>{CYCLE_LABEL(c)}</option>)}</NativeSelect></Field>
                 <Field id="hf-s" label="Status" className="min-w-32"><NativeSelect id="hf-s" className="h-9" value={hf.status} onChange={(e) => { setHf({ ...hf, status: e.target.value }); setLimit(20) }}><option value="">All</option><option value="draft">Draft</option><option value="approved">Approved</option><option value="paid">Paid</option><option value="paidout">Paid outside the app</option></NativeSelect></Field>
+                <Button variant={hf.nocheck ? 'default' : 'outline'} aria-pressed={hf.nocheck} data-testid="nocheck-filter" onClick={() => { setHf({ ...hf, nocheck: !hf.nocheck }); setLimit(20) }}>Paid without a check ({noCheckCount})</Button>
               </div>
               {!history.length ? <Card><Empty title="No payslips match.">Try clearing a filter.</Empty></Card> : phone ? (
                 <div className="flex flex-col gap-2">
@@ -207,6 +236,7 @@ export function Payroll() {
                     <button key={s._id} type="button" data-slip={s._id} className="flex flex-col gap-1.5 rounded-xl border bg-card p-3 text-left text-sm" onClick={() => setOpenId(s._id)}>
                       <span className="flex items-center justify-between gap-2"><b>{s.employeeName}</b><Pill tone={studioTone(STATE_CHIP[slipState(s)].theme)}>{STATE_CHIP[slipState(s)].label}</Pill></span>
                       <span className="text-muted-foreground">{s.periodLabel}, {CYCLE_LABEL(s.cycle)}{s.paidOn ? `, paid ${whenText(s.paidOn)}` : ''}</span>
+                      {noCheck(s) ? <span className="flex flex-wrap items-center gap-1.5"><CheckTag tid="nocheck-row-tag">Paid without check</CheckTag><small className="text-muted-foreground [overflow-wrap:anywhere]" data-testid="nocheck-row-why">{noCheckWhy(s)}</small></span> : null}
                       <span className="grid grid-cols-3 gap-2"><span><small className="block text-muted-foreground">Gross</small>{pkr(s.grossSalary || 0)}</span><span><small className="block text-muted-foreground">Deductions</small>{pkr(s.totalDeductions || 0)}</span><span><small className="block text-muted-foreground">Net</small><b>{pkr(s.netPayable || 0)}</b></span></span>
                     </button>
                   ))}
@@ -217,7 +247,7 @@ export function Payroll() {
                   <tbody>
                     {history.slice(0, limit).map((s) => (
                       <tr key={s._id} tabIndex={0} data-slip={s._id} className={tr + ' cursor-pointer hover:bg-muted/50'} onClick={() => setOpenId(s._id)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setOpenId(s._id) } }}>
-                        <td className={td}><b>{s.employeeName}</b></td><td className={td}>{s.periodLabel}</td><td className={td}>{CYCLE_LABEL(s.cycle)}</td>
+                        <td className={td}><b>{s.employeeName}</b>{noCheck(s) ? <span className="mt-1 flex max-w-72 flex-wrap items-center gap-1.5"><CheckTag tid="nocheck-row-tag">Paid without check</CheckTag><small className="text-muted-foreground [overflow-wrap:anywhere]" data-testid="nocheck-row-why">{noCheckWhy(s)}</small></span> : null}</td><td className={td}>{s.periodLabel}</td><td className={td}>{CYCLE_LABEL(s.cycle)}</td>
                         <td className={td}><Pill tone={studioTone(STATE_CHIP[slipState(s)].theme)}>{STATE_CHIP[slipState(s)].label}</Pill></td>
                         <td className={td}>{s.paidOn ? whenText(s.paidOn) : '-'}</td><td className={td}>{s.paidBy || '-'}</td>
                         <td className={td + ' ' + right}>{pkr(s.grossSalary || 0)}</td><td className={td + ' ' + right}>{pkr(s.totalDeductions || 0)}</td><td className={td + ' ' + right}><b>{pkr(s.netPayable || 0)}</b></td>
@@ -267,9 +297,19 @@ export function Payroll() {
 
       {openId || openNew ? <PayslipDialog key={openId || openNew?.empId} slipId={openId} empId={openNew?.empId} periodStart={openNew?.periodStart} onClose={() => { setOpenId(''); setOpenNew(null) }} /> : null}
       {bulk ? (
-        <Dialog title="Pay selected" onClose={() => setBulk(false)} footer={<><Button variant="outline" onClick={() => setBulk(false)}>Cancel</Button><Button data-testid="bulk-go" disabled={ps.busy || !dueSel.some((r) => r.state === 'approved')} onClick={() => void payBulk()}>Pay now</Button></>}>
-          <p className="mb-2.5 text-sm">{dueSel.filter((r) => r.state === 'approved').length} approved payslip{dueSel.filter((r) => r.state === 'approved').length === 1 ? '' : 's'} will be paid.{dueSel.some((r) => r.state !== 'approved') ? ` ${dueSel.filter((r) => r.state !== 'approved').length} not approved yet and will be skipped.` : ''}</p>
+        <Dialog title="Pay selected" onClose={() => setBulk(false)} footer={bulkAsk ? (
+          <>
+            <Button variant="outline" data-testid="bulk-ask-back" onClick={() => setBulkAsk(false)}>Back</Button>
+            {bulkAppr.length > bulkUn ? <Button variant="outline" data-testid="bulk-ask-only" disabled={ps.busy} onClick={() => void payBulk('', true)}>Pay only the checked ones</Button> : null}
+            <Button data-testid="bulk-ask-yes" disabled={ps.busy || !payNoCheckReason(bulkWhy)} onClick={() => void payBulk(payNoCheckReason(bulkWhy) || '')}>Pay them anyway</Button>
+          </>
+        ) : <><Button variant="outline" onClick={() => setBulk(false)}>Cancel</Button><Button data-testid="bulk-go" disabled={ps.busy || !bulkAppr.length} onClick={() => { if (bulkUn) { setBulkWhy(''); setBulkAsk(true) } else void payBulk() }}>Pay now</Button></>}>
+          <p className="mb-2.5 text-sm">{bulkAppr.length} approved payslip{bulkAppr.length === 1 ? '' : 's'} will be paid.{dueSel.some((r) => r.state !== 'approved') ? ` ${dueSel.filter((r) => r.state !== 'approved').length} not approved yet and will be skipped.` : ''}</p>
           <div className="grid gap-3 sm:grid-cols-2"><Field id="bp-on" label="Paid on"><Input id="bp-on" type="date" max={ps.today} value={bulkForm.paidOn} onChange={(e) => setBulkForm({ ...bulkForm, paidOn: e.target.value })} /></Field><Field id="bp-by" label="Handed over by"><Input id="bp-by" type="text" maxLength={60} placeholder="Name" value={bulkForm.by} onChange={(e) => setBulkForm({ ...bulkForm, by: e.target.value })} /></Field></div>
+          {bulkAsk ? (
+            <Banner tone="amber" role="alert" className="mt-3" data-testid="bulk-ask"><div className="flex min-w-0 flex-1 flex-col gap-2 text-foreground"><b data-testid="bulk-ask-text">{bulkUn} of {bulkAppr.length} are not checked. Pay them anyway?</b>
+              <Field id="bp-why" label="Reason for paying without a check"><Textarea id="bp-why" rows={2} maxLength={200} placeholder="Why are these paid now?" data-testid="bulk-ask-reason" value={bulkWhy} onChange={(e) => setBulkWhy(e.target.value)} /></Field></div></Banner>
+          ) : null}
           {bulkMsg ? <Banner tone={bulkMsg.ok ? 'gray' : 'red'} role="status" className="mt-3" data-testid="bulk-msg"><span>{bulkMsg.text}</span></Banner> : null}
         </Dialog>
       ) : null}

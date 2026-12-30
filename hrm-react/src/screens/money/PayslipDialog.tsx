@@ -10,6 +10,7 @@ import { attendanceWarning, fmtPKR, loanIsVariable, loanTypedInput, loanTypedTex
 import { pkr, slipCapNote, slipView, type SlipRecord } from '@hrm/logic/payslip'
 import { staffLabel } from '@hrm/logic/staffLabel'
 import { usePayrollStore } from '@hrm/stores/payroll'
+import { payNoCheckReason, payUnchecked } from '@hrm/stores/payrollWriter'
 import { Button } from '@kit/components/ui/button'
 import { Input } from '@kit/components/ui/input'
 import { Textarea } from '@kit/components/ui/textarea'
@@ -24,13 +25,13 @@ import { useLive } from '~/ui/hooks'
 import { toast } from '~/ui/toast'
 import { session } from '~/shell/session'
 import { DraftBar } from './DraftBar'
-import { Kick, KV, Muted, studioTone } from './parts'
+import { CheckTag, Kick, KV, Muted, studioTone } from './parts'
 
 type Row = Record<string, any>
 type Done = { ok: boolean; message: string; notes?: string[]; settled?: Promise<Done> }
 
 export function PayslipDialog({ slipId, empId, periodStart, onClose }: { slipId: string; empId?: string; periodStart?: string; onClose: () => void }) {
-  const ps = useLive(usePayrollStore, (s) => [s.slips, s.busy, s.writeOn, s.canProcess, s.canView, s.today, s.empRows])
+  const ps = useLive(usePayrollStore, (s) => [s.slips, s.busy, s.writeOn, s.canProcess, s.canView, s.today, s.empRows, s.canCheck, s.me])
   const role = useVue(session.role)
   const isStaff = role !== 'worker' // a worker sees HR, never the approver's name
   const [curId, setCurId] = useState(slipId)
@@ -114,7 +115,7 @@ export function PayslipDialog({ slipId, empId, periodStart, onClose }: { slipId:
   const [err, setErr] = useState('')
   const [notes, setNotes] = useState<string[]>([])
   const [paying, setPaying] = useState(false)
-  const [form, setForm] = useState({ paidOn: ps.today, by: '' })
+  const [form, setForm] = useState({ paidOn: ps.today, by: '', why: '' })
   async function downloadPdf() {
     if (!rec || printing) return
     setPrinting(true)
@@ -123,6 +124,15 @@ export function PayslipDialog({ slipId, empId, periodStart, onClose }: { slipId:
   const chip = unsaved ? { label: 'Not saved yet', theme: 'gray' } : s ? STATE_CHIP[slipState(s)] : STATE_CHIP.draft
   const attWarn = attendanceWarning(s)
   const state = s ? slipState(s) : 'draft'
+  // ---- the second check (Afnan or Ammar look at an approved slip before it can be paid) ----
+  const staffView = isStaff && ps.canView
+  const checked = state === 'approved' && !!s?.checkedBy
+  /** Approved with no valid check (not checked, or the net moved since): it can still be paid, but only with a typed reason, which is kept on the slip. */
+  const unchecked = state === 'approved' && payUnchecked(s)
+  const paidNoCheck = state === 'paid' && s?.paidWithoutCheck === true && staffView
+  /** Why Check slip is off: only Afnan or Ammar, and never the person who approved the slip. */
+  const checkWhy = !ps.canCheck || (s?.approvedBy && s.approvedBy === ps.me) ? 'Someone else must check this.' : ''
+  const clearedCheck = state === 'draft' && Array.isArray(s?.manualAdjustments) && s.manualAdjustments.some((x: Row) => x?.reason === 'check cleared')
   const piece = s?.payType === 'piece'
   const lines: Row[] = Array.isArray(s?.pieceLines) ? s!.pieceLines : []
   const a = s?.applied
@@ -185,24 +195,29 @@ export function PayslipDialog({ slipId, empId, periodStart, onClose }: { slipId:
       {ps.canView && state === 'approved' ? (
         <>
           <Button variant="outline" data-act="unapprove" disabled={ps.busy || off} title={offTip} onClick={() => void act(ps.unapprove(curId, Number(s.rev) || 0))}>Unapprove</Button>
-          <Button data-act="markpaid" disabled={ps.busy || off || paying} title={offTip} onClick={() => { setErr(''); setForm({ paidOn: ps.today, by: '' }); setPaying(true) }}>Mark paid</Button>
+          <Button data-act="markpaid" disabled={ps.busy || off || paying} title={offTip} onClick={() => { setErr(''); setForm({ paidOn: ps.today, by: '', why: '' }); setPaying(true) }}>Mark paid</Button>
         </>
       ) : null}
       <Button variant="outline" disabled={printing} title="Opens the print dialog; choose Save as PDF" data-testid="slip-pdf" onClick={() => void downloadPdf()}>Download PDF</Button>
       <span className="flex-1" />
+      {ps.canView && state === 'approved' && !checked ? <Button variant="outline" data-act="check" disabled={ps.busy || off || !!checkWhy} title={checkWhy || offTip} onClick={() => void act(ps.check(curId, Number(s.rev) || 0, Number(s.netPayable)))}>Check slip</Button> : null}
       <Button data-close onClick={onClose}>Close</Button>
     </>}>
       <div className="flex flex-col gap-3" data-testid="slip-detail">
         <div className="flex flex-col gap-1.5">
           <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{s.employeeName}</span>
-          <h2 className="m-0 flex flex-wrap items-center gap-2 text-lg font-semibold">{s.periodLabel} <Pill tone={studioTone(chip.theme)} data-testid="slip-state">{chip.label}</Pill></h2>
+          <h2 className="m-0 flex flex-wrap items-center gap-2 text-lg font-semibold">{s.periodLabel} <Pill tone={studioTone(chip.theme)} data-testid="slip-state">{chip.label}</Pill>
+            {!staffView ? null : checked ? <CheckTag ok tid="check-tag">Checked by {s.checkedByName || s.checkedBy}</CheckTag> : state === 'approved' ? <CheckTag tid="check-tag">Waiting for check</CheckTag> : clearedCheck ? <CheckTag tid="check-tag">Earlier check cleared</CheckTag> : null}
+            {paidNoCheck ? <CheckTag tid="nocheck-tag">Paid without check</CheckTag> : null}</h2>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             <KV k="Pay day"><span>{s.payDay ? whenText(s.payDay) : '-'}</span></KV>
             <KV k="Pay type"><span>{piece ? 'Piece rate' : 'Fixed salary'}</span></KV>
             <KV k="Grade"><span>{s.paygrade || '-'}</span></KV>
             <KV k="Department"><span>{s.department || '-'}</span></KV>
             {s.approvedByName ? <KV k="Approved by"><span>{staffLabel(s.approvedByName, isStaff)}{s.approvedAt ? `, ${stamp(s.approvedAt)}` : ''}</span></KV> : null}
+            {staffView && checked ? <KV k="Checked by"><span>{staffLabel(s.checkedByName || s.checkedBy, isStaff)}{s.checkedAt ? `, ${stamp(s.checkedAt)}` : ''}</span></KV> : null}
             {state === 'paid' || state === 'paidout' ? <KV k="Paid"><span>{s.paidOn ? whenText(s.paidOn) : '-'}{s.paidBy ? `, by ${staffLabel(s.paidBy, isStaff)}` : ''}</span></KV> : null}
+            {paidNoCheck ? <KV k="Paid without check"><span className="[overflow-wrap:anywhere]" data-testid="nocheck-meta">{s.paidWithoutCheckReason}{s.paidWithoutCheckByName ? `, by ${staffLabel(s.paidWithoutCheckByName, isStaff)}` : ''}{s.paidWithoutCheckAt ? `, ${stamp(s.paidWithoutCheckAt)}` : ''}</span></KV> : null}
             {s.handedOverBy ? <KV k="Handed over by"><span>{staffLabel(s.handedOverBy, isStaff)}</span></KV> : null}
           </div>
         </div>
@@ -259,6 +274,7 @@ export function PayslipDialog({ slipId, empId, periodStart, onClose }: { slipId:
             {loanMsg ? <Banner tone="red" data-testid="loan-error"><span>{loanMsg}</span></Banner> : null}
           </section>
         ) : null}
+        {staffView && state === 'approved' ? <Muted className="text-[12.5px]" role="status" data-testid="check-note">{checked ? `Checked against net pay ${pkr(Number(s.checkedNet))}. If any figure changes, the check is cleared.` : `Waiting for a check. Afnan or Ammar should check these figures before this slip is paid.${s.approvedByName ? ` Prepared by ${staffLabel(s.approvedByName, isStaff)}.` : ''}`}</Muted> : null}
         {attWarn ? <Banner tone="amber" role="status" data-testid="att-warning"><span>{attWarn}</span></Banner> : null}
         {notes.length ? <Banner tone="amber" role="status" data-testid="pay-notes"><span>{notes.join(' ')}</span></Banner> : null}
         {err ? <Banner tone="red" data-testid="slip-error"><span>{err}</span></Banner> : null}
@@ -267,7 +283,9 @@ export function PayslipDialog({ slipId, empId, periodStart, onClose }: { slipId:
             {loanVar && !(loanTaken > 0) ? <Banner tone="amber" role="status" className="sm:col-span-2" data-testid="pay-loan-none"><span>No loan installment was entered: nothing will be taken from the loan.</span></Banner> : null}
             <Field id="pf-on" label="Paid on"><Input id="pf-on" type="date" max={ps.today} value={form.paidOn} onChange={(e) => setForm({ ...form, paidOn: e.target.value })} /></Field>
             <Field id="pf-by" label="Handed over by"><Input id="pf-by" type="text" maxLength={60} placeholder="Name" value={form.by} onChange={(e) => setForm({ ...form, by: e.target.value })} /></Field>
-            <div className="flex gap-2 sm:col-span-2"><Button data-act="paynow" disabled={ps.busy || off} title={offTip} onClick={() => void act(ps.pay(curId, { paidOn: form.paidOn, handedOverBy: form.by }))}>Pay now</Button><Button variant="outline" data-act="paycancel" onClick={() => setPaying(false)}>Cancel</Button></div>
+            {unchecked ? <Banner tone="amber" role="status" className="sm:col-span-2" data-testid="nocheck-note"><span>This slip has not been checked by Afnan or Ammar.</span></Banner> : null}
+            {unchecked ? <Field id="pf-why" label="Reason for paying without a check" className="sm:col-span-2"><Textarea id="pf-why" rows={2} maxLength={200} placeholder="Why is it paid now?" data-testid="nocheck-reason" value={form.why} onChange={(e) => setForm({ ...form, why: e.target.value })} /></Field> : null}
+            <div className="flex gap-2 sm:col-span-2"><Button data-act="paynow" disabled={ps.busy || off || (unchecked && !payNoCheckReason(form.why))} title={offTip} onClick={() => void act(ps.pay(curId, { paidOn: form.paidOn, handedOverBy: form.by, ...(unchecked ? { paidWithoutCheckReason: form.why } : {}) }))}>Pay now</Button><Button variant="outline" data-act="paycancel" onClick={() => setPaying(false)}>Cancel</Button></div>
           </div>
         ) : null}
         {ps.canView && (state === 'draft' || state === 'approved') ? <DraftBar slipId={curId} empId={String(s.employeeId)} periodStart={String(s.periodStart)} input={slipInput} blockedWhy={capBlocked} onApprove={() => void approve()} onSaved={savedAs} onRefresh={() => void loadPreview()} /> : null}

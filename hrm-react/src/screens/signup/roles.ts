@@ -1,12 +1,6 @@
-// The roles netlify/functions/signup-admin.js accepts on approve: the keys of ROLE_TEMPLATES in netlify/lib/signup-core.js (worker, viewer, store, packing, fulfillment), default worker.
-// The server rejects anything else ("That role cannot be given here."), so the dialog offers exactly these, with the server's labels. The server wants the lowercase key.
-// (The portal's SignupRole type still says Worker/Supervisor/Manager until PR 263 lands; the key is cast where it is sent.)
-export const APPROVE_ROLES = [
-  { value: 'worker', label: 'Worker' },
-  { value: 'viewer', label: 'Viewer' },
-  { value: 'store', label: 'Store' },
-  { value: 'packing', label: 'Packing' },
-  { value: 'fulfillment', label: 'Fulfilment' },
-] as const
-export type ApproveRole = (typeof APPROVE_ROLES)[number]['value']
-export const DEFAULT_APPROVE_ROLE: ApproveRole = 'worker'
+// The roles netlify/functions/signup-admin.js accepts on approve. The list, the labels and the default are the portal's own (hrm-portal/src/api/signup.ts), kept there once.
+import { DEFAULT_SIGNUP_ROLE, SIGNUP_ROLES, SIGNUP_ROLE_LABELS, type SignupRole } from '@hrm/api/signup'
+
+export const APPROVE_ROLES = SIGNUP_ROLES.map((value) => ({ value, label: SIGNUP_ROLE_LABELS[value] }))
+export type ApproveRole = SignupRole
+export const DEFAULT_APPROVE_ROLE: ApproveRole = DEFAULT_SIGNUP_ROLE

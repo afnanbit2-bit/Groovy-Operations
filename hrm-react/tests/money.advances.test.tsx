@@ -4,6 +4,7 @@ import { devFixtureAdapter } from '@hrm/data/devFixtures'
 import { useAdvancesStore } from '@hrm/stores/advances'
 import { useRequestsStore } from '@hrm/stores/requests'
 import { pkr } from '@hrm/logic/payslip'
+import { advAsked, rupees } from '@hrm/logic/workerRequests'
 import { Advances } from '~/screens/Advances'
 import { mountScreen, type Role } from './helpers'
 
@@ -32,32 +33,49 @@ describe('Advances: staff', () => {
     expect(strip.className).not.toContain('justify-center')
     for (const t of strip.querySelectorAll('[role=tab]')) expect(t.className).toContain('shrink-0')
   })
-  it('Approve opens the dialog and calls as.approve(id, via, plan) with the chosen plan', async () => {
+  it('a request with a wish is open for a decision; Approve sends the amount, the months, the way it is paid and the note', async () => {
     await open('owner')
     const as = useAdvancesStore()
     const spy = vi.spyOn(as, 'approve')
-    const card = document.querySelector('[data-adv]') as HTMLElement
-    const id = card.getAttribute('data-adv')!
-    fireEvent.click(card.querySelector('[data-act=approve]') as HTMLElement)
-    fireEvent.change(screen.getByTestId('approve-plan'), { target: { value: '3' } })
-    fireEvent.click(screen.getByTestId('approve-go'))
-    await waitFor(() => expect(spy).toHaveBeenCalledWith(id, 'cash', 3))
-    await waitFor(() => expect(screen.queryByTestId('dialog')).toBeNull())
-    expect(as.rows.find((r) => r._id === id)!.status).toBe('approved')
+    const a = as.rows.find((r) => r.status === 'pending' && advAsked(r) > 0)!
+    const panel = document.querySelector(`[data-decide="${a._id}"]`) as HTMLElement
+    expect(document.querySelector(`[data-adv="${a._id}"]`)).toHaveTextContent('Asked for (a wish): ' + rupees(advAsked(a)))
+    expect((within(panel).getByLabelText('Amount to approve') as HTMLInputElement).value).toBe(String(advAsked(a)))
+    fireEvent.change(within(panel).getByLabelText('Amount to approve'), { target: { value: '3,000' } })
+    fireEvent.click(panel.querySelector('[data-n="3"]') as HTMLElement)
+    expect(within(panel).getByTestId('dec-preview')).toHaveTextContent('Rs 1,000 for 3 months')
+    fireEvent.change(within(panel).getByLabelText('Note for the worker (optional when approving)'), { target: { value: 'Collect it today' } })
+    fireEvent.click(panel.querySelector('[data-act=approve]') as HTMLElement)
+    await waitFor(() => expect(spy).toHaveBeenCalledWith(a._id, 'cash', 3, { amount: '3,000', note: 'Collect it today' }))
+    await waitFor(() => expect(as.rows.find((r) => r._id === a._id)).toMatchObject({ status: 'approved', amount: 3000, hrNote: 'Collect it today' }))
   })
-  it('Reject needs a reason (the store says so), then calls as.reject(id, reason)', async () => {
+  it('Decline takes two taps and a note, then calls as.reject(id, note)', async () => {
     await open('owner')
     const as = useAdvancesStore()
     const spy = vi.spyOn(as, 'reject')
-    const card = document.querySelector('[data-adv]') as HTMLElement
-    const id = card.getAttribute('data-adv')!
-    fireEvent.click(card.querySelector('[data-act=reject]') as HTMLElement)
-    fireEvent.click(screen.getByTestId('reject-go'))
-    await waitFor(() => expect(screen.getByTestId('dlg-error').textContent).toMatch(/reason/i))
-    fireEvent.change(screen.getByLabelText('Reason*'), { target: { value: 'Not this month' } })
-    fireEvent.click(screen.getByTestId('reject-go'))
-    await waitFor(() => expect(spy).toHaveBeenLastCalledWith(id, 'Not this month'))
-    await waitFor(() => expect(as.rows.find((r) => r._id === id)!.status).toBe('rejected'))
+    const a = as.rows.find((r) => r.status === 'pending' && advAsked(r) > 0)!
+    const no = () => fireEvent.click(document.querySelector(`[data-decide="${a._id}"] [data-act=reject]`) as HTMLElement)
+    no()
+    expect(document.querySelector(`[data-decide="${a._id}"] [data-act=reject]`)).toHaveTextContent('Confirm decline')
+    no()
+    await waitFor(() => expect(screen.getByTestId('dec-error')).toHaveTextContent('A note is needed when declining'))
+    expect(spy).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('Why is it not approved? (needed)'), { target: { value: 'Not this month' } })
+    no()
+    await waitFor(() => expect(spy).toHaveBeenLastCalledWith(a._id, 'Not this month'))
+    await waitFor(() => expect(as.rows.find((r) => r._id === a._id)!.status).toBe('rejected'))
+  })
+  it('a request with no wish starts closed; Decide opens it, Hide closes it', async () => {
+    const adapter = devFixtureAdapter({ p6: true })
+    await adapter.set('advance_requests', 'nowish', { employeeId: 'EMP-0043', employeeName: 'Bilal', reason: 'Medicine for home', wishAmount: 0, amount: 0, monthDeductionPlan: 1, requestedBy: 'dev-other', requestedAt: Date.now(), status: 'pending' }, { merge: false })
+    cleanup(); mountScreen(<Advances />, { role: 'owner', adapter, path: '/advances' }); await ready()
+    const card = document.querySelector('[data-adv=nowish]') as HTMLElement
+    expect(card).toHaveTextContent('No amount given')
+    expect(card.querySelector('[data-decide]')).toBeNull()
+    fireEvent.click(within(card).getByRole('button', { name: 'Decide' }))
+    expect(card.querySelector('[data-decide]')).not.toBeNull()
+    fireEvent.click(within(card).getByRole('button', { name: 'Hide' }))
+    expect(card.querySelector('[data-decide]')).toBeNull()
   })
   it('Mark Paid on an approved request calls as.markPaid(id)', async () => {
     await open('owner')
@@ -103,24 +121,36 @@ describe('Advances: staff', () => {
 })
 
 describe('Advances: worker', () => {
-  it('shows the form and own requests; no names, no staff controls', async () => {
+  it('asks for a reason and an optional wish only; no amount to set, no names, no staff controls', async () => {
     await open('worker')
     expect(screen.getByTestId('advances')).toBeInTheDocument()
-    expect(screen.getByLabelText('Amount (PKR)')).toBeInTheDocument()
+    expect(screen.getByLabelText('Why do you need it?')).toBeInTheDocument()
+    expect(screen.getByLabelText('Amount you have in mind (optional)')).toBeInTheDocument()
+    expect(document.body.textContent).toContain('HR decides the amount')
     expect(screen.queryByTestId('new-advance')).toBeNull()
     expect(document.querySelector('[data-act=approve]')).toBeNull()
   })
-  it('Send request calls rq.sendAdvance({amount (number), reason}, selfOn); a refusal shows its message', async () => {
-    await open('worker')
+  it('Send calls rq.sendAdvance({reason, wish}, selfOn); a short reason and a bad wish are said at their own box; the saved request carries exactly the 9 keys the rules accept', async () => {
+    const { adapter } = await open('worker')
     const rq = useRequestsStore()
     const spy = vi.spyOn(rq, 'sendAdvance')
     fireEvent.click(screen.getByTestId('adv-send'))
-    await waitFor(() => expect(spy).toHaveBeenCalledWith({ amount: NaN, reason: '' }, true))
-    await waitFor(() => expect(screen.getByTestId('adv-msg').textContent).not.toBe(''))
-    fireEvent.change(screen.getByLabelText('Amount (PKR)'), { target: { value: '5000' } })
-    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'School fees for the term' } })
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ reason: '', wish: '' }, true))
+    expect(await screen.findByTestId('adv-reason-err')).toHaveTextContent('at least 5 characters')
+    fireEvent.change(screen.getByLabelText('Why do you need it?'), { target: { value: 'School fees for the term' } })
+    fireEvent.change(screen.getByLabelText('Amount you have in mind (optional)'), { target: { value: '5k' } })
     fireEvent.click(screen.getByTestId('adv-send'))
-    await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ amount: 5000, reason: 'School fees for the term' }, true))
+    expect(await screen.findByTestId('adv-wish-err')).toHaveTextContent('whole rupees')
+    fireEvent.change(screen.getByLabelText('Amount you have in mind (optional)'), { target: { value: '5,000' } })
+    fireEvent.click(screen.getByTestId('adv-send'))
+    expect(await screen.findByTestId('adv-sent')).toHaveTextContent('Request sent to HR')
+    const id = rq.adv[0]._id!
+    const doc = adapter.peek('advance_requests', id)!
+    expect(Object.keys(doc).filter((k) => k !== 'id').sort()).toEqual(['amount', 'employeeId', 'employeeName', 'monthDeductionPlan', 'reason', 'requestedAt', 'requestedBy', 'status', 'wishAmount'])
+    expect(doc).toMatchObject({ amount: 0, wishAmount: 5000, status: 'pending' })
+    expect(document.querySelector(`[data-adv="${id}"]`)).toHaveTextContent('Asked for Rs 5,000')
+    expect(within(document.querySelector(`[data-adv="${id}"]`) as HTMLElement).getByTestId('adv-status')).toHaveTextContent('Sent')
+    expect(screen.getByTestId('adv-already')).toBeInTheDocument()
   })
   it('a rules-denied read is a calm card, never a broken page', async () => {
     cleanup()
@@ -128,6 +158,6 @@ describe('Advances: worker', () => {
     await ready()
     const rq = useRequestsStore()
     rq.advStatus = 'denied'
-    await waitFor(() => expect(within(screen.getByTestId('adv-denied')).getByText(/cannot be shown here yet/)).toBeInTheDocument())
+    await waitFor(() => expect(within(screen.getByTestId('adv-denied')).getByText(/cannot be shown right now/)).toBeInTheDocument())
   })
 })

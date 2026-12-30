@@ -1,4 +1,5 @@
 // Hiring request detail (components/HiringDetail.vue): the request, "Where it is posted" with one row per channel, then the plain text ad to copy.
+// A request that is not approved yet shows its Approval card (HiringApproval.tsx) and stays locked: no status change, no channels, no ad text, until both owners have said yes.
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, Lock, Pencil, Plus, X } from 'lucide-react'
 import { useRecruitmentStore } from '@hrm/stores/recruitment'
@@ -12,11 +13,12 @@ import { NativeSelect } from '~/ui/NativeSelect'
 import { toast } from '~/ui/toast'
 import { useAll } from '~/ui/live'
 import { ChannelDialog } from './ChannelDialog'
-import { ChPill, Cell, OpPill } from './parts'
+import { HiringApproval } from './HiringApproval'
+import { ChPill, Cell } from './parts'
 
 const GRID = 'md:grid md:grid-cols-[1.4fr_.8fr_1.4fr_.6fr_.9fr_.8fr_auto] md:items-center md:gap-3'
 
-export function HiringDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; onEdit: (o: R.OpeningDoc) => void }) {
+export function HiringDetail({ id, onBack, onEdit, onRefile }: { id: string; onBack: () => void; onEdit: (o: R.OpeningDoc) => void; onRefile: (o: R.OpeningDoc) => void }) {
   const rs = useAll(useRecruitmentStore)
   const o = rs.openingOf(id)
   const canChange = rs.isOwner && rs.writeOn
@@ -76,22 +78,25 @@ export function HiringDetail({ id, onBack, onEdit }: { id: string; onBack: () =>
   }
 
   if (!o) return <div className="mx-auto max-w-5xl text-sm text-muted-foreground" data-testid="hr-missing">That hiring request is not here. <Button size="sm" variant="outline" onClick={onBack}>Back to hiring requests</Button></div>
+  const approved = R.isApproved(o)
+  const head = R.headPill(o)
+  const legacyDraft = R.isLegacy(o) && o.status === 'Draft'
   const fact = (label: React.ReactNode, v: string, cls = '') => <div className={cls}><small className="block text-xs text-muted-foreground">{label}</small><span className="text-sm">{v}</span></div>
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-3" data-testid="hr-detail">
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="outline" data-testid="hr-back" onClick={onBack}>Back</Button>
         <h2 className="m-0 text-lg font-semibold" data-testid="hr-title">{o.title}</h2>
-        <OpPill s={o.status} data-testid="hr-status" />
+        <Pill tone={head.c} data-testid="hr-status">{head.t}</Pill>
         <span className="flex-1" />
-        {canChange && moves.length ? (
+        {!approved ? <NativeSelect aria-label="Status" data-testid="hr-move" className="w-auto" disabled><option>Status: {head.t}</option></NativeSelect> : canChange && moves.length ? (
           <NativeSelect aria-label="Status" data-testid="hr-move" className="w-auto" value={o.status} disabled={saving} onChange={(e) => void onStatus(e)}>
             <option value={o.status}>Status: {o.status}</option>{moves.map((m) => <option key={m} value={m}>{moveLabel(m)}</option>)}
           </NativeSelect>
         ) : null}
-        {canChange && o.status === 'Draft' ? <Button size="sm" variant="outline" data-testid="edit-draft" onClick={() => onEdit(o)}>Edit draft</Button> : null}
+        {canChange && legacyDraft ? <Button size="sm" variant="outline" data-testid="edit-draft" onClick={() => onEdit(o)}>Edit draft</Button> : null}
       </div>
-      {o.status === 'Draft' ? <div className="rounded-lg border bg-muted px-3 py-2 text-sm" data-testid="hr-draft-note">This request is a draft. {R.openBlocker(o) || 'It is ready: mark it open to start tracking where it is posted.'}</div> : null}
+      {legacyDraft ? <div className="rounded-lg border bg-muted px-3 py-2 text-sm" data-testid="hr-draft-note">This request is a draft. {R.openBlocker(o) || 'It is ready: mark it open to start tracking where it is posted.'}</div> : null}
       <Card><CardContent>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="hr-facts">
           {fact('Department', o.dept || 'Not set')}
@@ -105,7 +110,14 @@ export function HiringDetail({ id, onBack, onEdit }: { id: string; onBack: () =>
         </div>
       </CardContent></Card>
 
-      <Card className="gap-0 overflow-hidden py-0" data-testid="hr-channels">
+      <HiringApproval o={o} onEdit={onEdit} onRefile={onRefile} />
+      {!approved ? (
+        <Card data-testid="hr-channels">
+          <CardHeader className="flex flex-row items-center justify-between"><CardTitle>Where it is posted</CardTitle><Pill tone="gray">Locked</Pill></CardHeader>
+          <CardContent><p className="m-0 text-sm text-muted-foreground" data-testid="hr-locked">Posting channels unlock when both owners have said yes.</p></CardContent>
+        </Card>
+      ) : null}
+      {approved ? <Card className="gap-0 overflow-hidden py-0" data-testid="hr-channels">
         <CardHeader className="flex flex-row items-center justify-between border-b py-3"><CardTitle>Where it is posted</CardTitle>
           {canChange ? <Button size="sm" data-testid="add-channel" disabled={addDisabled} onClick={openAdd}><Plus />Add channel</Button> : null}
         </CardHeader>
@@ -136,9 +148,9 @@ export function HiringDetail({ id, onBack, onEdit }: { id: string; onBack: () =>
               <div className="flex flex-wrap justify-between gap-2 px-4 py-3 text-sm" data-testid="ch-total"><span>{R.channelsInUse(o)} of {rows.length} {rows.length === 1 ? 'channel' : 'channels'} in use</span><span><b>{R.totalResponses(o)}</b> responses so far, {candidates} {candidates === 1 ? 'candidate' : 'candidates'}</span></div>
             </div>
           )}
-      </Card>
+      </Card> : null}
 
-      <Card data-testid="hr-ad">
+      {approved ? <Card data-testid="hr-ad">
         <CardHeader className="flex flex-row items-center justify-between"><CardTitle>Copy ad text</CardTitle><Pill tone="gray">Plain text</Pill></CardHeader>
         <CardContent className="flex flex-col gap-2.5">
           <pre className="m-0 max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-lg border bg-muted/40 p-3 text-sm" data-testid="ad-text">{ad}</pre>
@@ -149,7 +161,7 @@ export function HiringDetail({ id, onBack, onEdit }: { id: string; onBack: () =>
           {copied === 'no' ? <div role="alert" data-testid="copy-failed" className="text-sm text-destructive">This browser did not allow copying. Select the text above and copy it by hand.</div> : null}
           <p className="m-0 text-xs text-muted-foreground">Built from this request. Paste it into LinkedIn, Rozee, groups or WhatsApp, then add your own contact line. Salary stays off unless you switch it on. Notes are never included.</p>
         </CardContent>
-      </Card>
+      </Card> : null}
       {dlg ? <ChannelDialog id={id} index={dlg.index} seenRev={dlg.seenRev} onClose={() => setDlg(null)} /> : null}
     </div>
   )

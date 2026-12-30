@@ -1,4 +1,4 @@
-// New hiring request (components/HiringRequestForm.vue): one compact page, owners only. "+ Create new department" keeps the answers (sessionStorage via the job-draft store)
+// New hiring request (components/HiringRequestForm.vue): one compact page for owners and managers. Saving sends it for approval: it opens when both owners say yes. "+ Create new department" keeps the answers (sessionStorage via the job-draft store)
 // and opens Departments with its Create dialog ready, then comes back here with the new department selected.
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -29,6 +29,9 @@ export function HiringRequestForm({ initial, editId, onExit, onSaved }: { initia
   const [busy, setBusy] = useState(false)
   const [skillIn, setSkillIn] = useState('')
   const set = (p: Partial<R.JobForm>, ...clear: string[]) => { setD((x) => ({ ...x, ...p })); if (clear.length) setErr((e) => { const n = { ...e }; clear.forEach((k) => delete n[k]); return n }) }
+  const editing = editId ? rs.openingOf(editId) : undefined
+  /** A draft left over from before approval existed saves open, as it always did; every other save goes to the owners. */
+  const legacyDraft = !!editing && R.isLegacy(editing)
   const deptOptions = d.dept && !rs.departments.includes(d.dept) ? [...rs.departments, d.dept] : rs.departments
   const salLine = R.num(d.salMin) && R.num(d.salMax) ? R.salaryText(d.salMin, d.salMax) : ''
   const bad = (k: string) => (err[k] ? true : undefined)
@@ -68,7 +71,7 @@ export function HiringRequestForm({ initial, editId, onExit, onSaved }: { initia
       <div><Button variant="ghost" size="sm" data-testid="hr-exit" onClick={onExit}>Back to hiring requests</Button></div>
       <form noValidate onSubmit={(e) => { e.preventDefault(); void save() }}>
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between"><CardTitle>{editId ? 'Edit draft' : 'New hiring request'}</CardTitle><Pill tone="gray">Internal only</Pill></CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between"><CardTitle>{legacyDraft ? 'Edit draft' : editId ? 'Edit request' : 'New hiring request'}</CardTitle><Pill tone="gray">Internal only</Pill></CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field id="hr-title" label="Role title*" className="sm:col-span-2" error={err.title}><Input id="hr-title" maxLength={120} aria-invalid={bad('title')} placeholder="For example, Machine Operator, Stitching" value={d.title} onChange={(e) => set({ title: e.target.value }, 'title')} /></Field>
@@ -104,7 +107,8 @@ export function HiringRequestForm({ initial, editId, onExit, onSaved }: { initia
           </CardContent>
         </Card>
       </form>
-      <div className="flex items-center gap-2"><Button variant="outline" data-testid="hr-cancel" onClick={onExit}>Cancel</Button><span className="flex-1" /><Button data-testid="hr-save" disabled={busy} onClick={() => void save()}>Save hiring request</Button></div>
+      {!legacyDraft ? <p className="m-0 text-xs text-muted-foreground" data-testid="hr-approval-hint">{editId ? 'Changing the role, department, openings, grade, salary or needed-by date asks both owners again.' : 'It opens only after both owners say yes. If you are an owner, your own yes is recorded when you send it.'}</p> : null}
+      <div className="flex items-center gap-2"><Button variant="outline" data-testid="hr-cancel" onClick={onExit}>Cancel</Button><span className="flex-1" /><Button data-testid="hr-save" disabled={busy} onClick={() => void save()}>{legacyDraft ? 'Save hiring request' : editId ? 'Save changes' : 'Send for approval'}</Button></div>
     </div>
   )
 }

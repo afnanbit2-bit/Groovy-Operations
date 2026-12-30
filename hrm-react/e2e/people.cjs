@@ -130,6 +130,11 @@ async function flows(browser) {
       await check(page, bad, 'openings', `owner list ${tag}`); await shot(page, `openings-owner-${tag}`)
       const row = await page.$('[data-testid=openings-table] a, [data-testid=openings-table] [role=link], [data-testid=openings-table] button')
       if (row) { await row.click(); await page.waitForTimeout(500); await check(page, bad, 'openings', `owner detail ${tag}`); await shot(page, `openings-detail-owner-${tag}`) }
+      await go(page, '/openings'); await settle(page); await page.click('[data-testid=new-opening]'); await wait(page, '[data-testid=hr-approval-hint]'); await shot(page, `openings-form-${tag}`)
+      await page.getByLabel('Role title*').fill('Line helper'); await page.getByLabel('Department*').selectOption({ index: 1 }).catch(() => page.getByLabel('Department*').fill('Production')); await page.getByLabel('Openings*').fill('2')
+      await page.click('[data-testid=hr-save]'); await wait(page, '[data-testid=hr-approval]'); await page.waitForTimeout(300); await shot(page, `openings-approval-${tag}`)
+      rec('openings', `a new request waits for the other owner, the rest is locked ${tag}`, !!(await page.$('[data-testid=hr-locked]')) && !(await page.$('[data-testid=add-channel]')), '')
+      await check(page, bad, 'openings', `owner approval ${tag}`)
     })
     await block('policy', tag, browser, 'owner', vp, theme, async (page, bad) => {
       await go(page, '/policy'); await settle(page)

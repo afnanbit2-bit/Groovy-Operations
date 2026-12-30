@@ -30,7 +30,7 @@ describe('safety', () => {
   it('the emulator sign-in file is reachable only behind __TESTCOPY__ and a localhost check, and a build with the switch throws', () => {
     const files = walk(resolve(__dirname, '../src')).filter((f) => /\.(ts|tsx)$/.test(f))
     const users = files.filter((f) => /testcopy\/TestcopyGate/.test(readFileSync(f, 'utf8')) && !f.includes('TestcopyGate.tsx'))
-    expect(users.map((f) => f.split('/').pop())).toEqual(['main.tsx'])
+    expect(users.map((f) => f.split(/[\\/]/).pop())).toEqual(['main.tsx'])
     const main = readFileSync(resolve(__dirname, '../src/main.tsx'), 'utf8')
     expect(main).toMatch(/if \(__TESTCOPY__\) \{\s*if \(!\['localhost', '127\.0\.0\.1', '\[::1\]'\]\.includes\(location\.hostname\)\)/)
     const plugin = readFileSync(resolve(__dirname, '../tools/testcopy-plugin.ts'), 'utf8')

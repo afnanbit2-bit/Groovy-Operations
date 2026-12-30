@@ -3,7 +3,7 @@
 const { chromium } = require('playwright')
 const fs = require('fs')
 const BASE = process.env.BASE || 'http://localhost:5173'
-const SHOTS = '/mnt/project-files/hrm-react/shots/'
+const SHOTS = process.env.SHOTS || '/mnt/project-files/hrm-react/shots/'
 const VPS = { 360: { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, 1280: { viewport: { width: 1280, height: 800 } } }
 const results = []
 const rec = (area, name, ok, info) => { results.push({ area, name, ok, info }); console.log(JSON.stringify({ area, name, ok, info })) }

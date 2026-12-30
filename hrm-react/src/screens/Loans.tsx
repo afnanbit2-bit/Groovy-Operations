@@ -1,5 +1,5 @@
 // Loans (views/Loans.vue), same layout, wording, flows and role gating. Staff: four tiles, six tabs, a card per loan (Approve / Reject / Pause / Resume / Edit / Remove / payment history), New Loan with the
-// calculated plan and the months slider, and the grade limits table. A worker gets LoansSelf (request only, never amount or terms, never limits). The limits and every rule are the portal's own
+// calculated plan and the months slider, the requests workers sent with their Decide dialog (money/DecideLoan.tsx), and the grade limits table. A worker gets LoansSelf (a reason and a wish, never limits). The limits and every rule are the portal's own
 // (logic/ppol.ts, logic/loans.ts, stores/loans.ts): owners and the payroll approver start a loan and edit its terms; only owners reject, remove, override eligibility and approve on the spot.
 import { useEffect, useMemo, useState } from 'react'
 import { whyOff } from '@hrm/data/offReasons'
@@ -24,13 +24,14 @@ import { GradeBadge, PAvatar } from '~/ui/people'
 import { useLive } from '~/ui/hooks'
 import { toast } from '~/ui/toast'
 import { useVue } from '~/bridge'
+import { DecideLoan, WishStrip } from './money/DecideLoan'
 import { LoanMonthsSlider } from './money/LoanMonthsSlider'
 import { LoansSelf } from './money/LoansSelf'
 import { ErrLine, KV, Kick, Muted, Stat, StatGrid, TabStrip } from './money/parts'
 
 type Done = { ok: boolean; message: string }
 type Tab = 'active' | 'pending' | 'completed' | 'paused' | 'removed' | 'all'
-type Dlg = '' | 'new' | 'edit' | 'reject' | 'remove' | 'approve'
+type Dlg = '' | 'new' | 'edit' | 'reject' | 'remove' | 'approve' | 'decide'
 // Studio colours: green active, yellow pending, grey completed / paused / removed, red rejected (Vue draws paused violet).
 const THEME: Record<string, [string, string]> = { active: ['Active', 'green'], pending: ['Pending', 'amber'], completed: ['Completed', 'gray'], paused: ['Paused', 'gray'], rejected: ['Rejected', 'red'], removed: ['Removed', 'gray'] }
 const TABS: Array<[Tab, string]> = [['active', 'Active'], ['pending', 'Pending'], ['completed', 'Completed'], ['paused', 'Paused'], ['removed', 'Removed'], ['all', 'All']]
@@ -43,7 +44,7 @@ export function Loans() {
 }
 
 function LoansStaff() {
-  const ls = useLive(useLoansStore, (s) => [s.status, s.rows, s.busy, s.pendingIds, s.writeOn, s.canRequest, s.isOwner, s.pol, s.today, s.active, s.outstanding, s.clearedYtd, s.completingThisMonth])
+  const ls = useLive(useLoansStore, (s) => [s.status, s.rows, s.busy, s.pendingIds, s.writeOn, s.canRequest, s.isOwner, s.pol, s.today, s.active, s.outstanding, s.clearedYtd, s.completingThisMonth, s.canDecide])
   const es = useLive(useEmployeesStore, (s) => [s.rows])
   const [tab, setTab] = useState<Tab>('active')
   const [dlg, setDlg] = useState<Dlg>('')
@@ -52,7 +53,7 @@ function LoansStaff() {
   const [err, setErr] = useState('')
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [nf, setNf] = useState(EMPTY_FORM)
-  useEffect(() => { void ls.load() }, [ls])
+  useEffect(() => { void ls.load().then(() => { if (ls.canDecide) void ls.loadWishes() }) }, [ls])
 
   const count = (s: string) => ls.rows.filter((l) => l.status === s).length
   const list = ls.rows.filter((l) => (tab === 'all' ? l.status !== 'removed' : l.status === tab))
@@ -112,6 +113,7 @@ function LoansStaff() {
             <Stat label="Cleared YTD" value={pkr(ls.clearedYtd)} sub="Paid in full this year" />
             <Stat label="Completing This Month" value={ls.completingThisMonth} sub="Last installment this month" />
           </StatGrid>
+          <WishStrip onDecide={(w) => { setTarget(w._id); setDlg('decide') }} />
           <TabStrip label="Loan status" value={tab} onChange={setTab} tabs={TABS.map(([id, label]) => ({ id, label, count: id === 'all' ? ls.rows.filter((l) => l.status !== 'removed').length : count(id) }))} />
           <div className="flex flex-col gap-3" data-testid="loan-list">
             {list.map((l) => (
@@ -205,6 +207,7 @@ function LoansStaff() {
           <ErrLine tid="dlg-error">{err}</ErrLine>
         </Dialog>
       ) : null}
+      {dlg === 'decide' ? <DecideLoan id={target} onClose={() => setDlg('')} /> : null}
       {dlg === 'approve' ? (
         <Dialog title="Approve loan" onClose={() => setDlg('')} footer={<><Button variant="outline" data-close onClick={() => setDlg('')}>Close</Button>{!approveFinal ? <Button data-testid="approve-override-go" disabled={ls.busy || !text.trim()} onClick={() => void run(ls.approve({ loanId: target, override: text }))}>Approve with this reason</Button> : null}</>}>
           <p className="mb-2 text-sm text-muted-foreground">{cur?.employeeName}</p>

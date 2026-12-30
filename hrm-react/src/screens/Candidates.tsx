@@ -44,7 +44,7 @@ export function Candidates() {
   const opName = (id: string) => rs.openingOf(id)?.title || 'Opening removed'
   const canWrite = rs.isStaff && rs.writeOn
   const byWho = (c: R.CandidateDoc) => { const o = rs.openingOf(c.opening); return o ? o.ref + ', ' + (o.dept || 'Not set') : 'Opening removed' }
-  const openOnes = rs.openings.filter((o) => o.status === 'Open')
+  const openOnes = rs.openings.filter(R.isOpenVacancy)
   const open = (c: R.CandidateDoc) => { setSelId(c._id!); setMenu(false); setNote('') }
 
   async function move(to: string) {

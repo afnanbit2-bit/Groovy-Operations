@@ -1,9 +1,8 @@
 // Small shared pieces for the hiring screens: a labelled plain list row cell, the "mark" for money, and the status pill with the logic module's theme.
 import type { ReactNode } from 'react'
 import { Pill } from '~/ui/Pill'
-import { OP_THEME, CH_THEME, STAGE_THEME } from '@hrm/logic/recruitment'
+import { CH_THEME, STAGE_THEME } from '@hrm/logic/recruitment'
 
-export const OpPill = ({ s, ...r }: { s: string } & React.HTMLAttributes<HTMLSpanElement>) => <Pill tone={OP_THEME[s]} {...r}>{s}</Pill>
 export const ChPill = ({ s }: { s: string }) => <Pill tone={CH_THEME[s]}>{s}</Pill>
 export const StagePill = ({ s, ...r }: { s: string } & React.HTMLAttributes<HTMLSpanElement>) => <Pill tone={STAGE_THEME[s]} {...r}>{s}</Pill>
 /** A cell that shows its own caption on a phone (the Vue rows do the same with .hr-lbl). */

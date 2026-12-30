@@ -80,7 +80,7 @@ export function SignupRequest() {
   async function doApprove(v: { role: ApproveRole; username: string }) {
     if (!r || !rec) return
     setBusy(true); setErr('')
-    try { setIssued(await s.approve({ id: r.id, employeeId: rec.employeeId, role: v.role as unknown as SignupRole, username: v.username })); setDlg('') } catch (e) { setErr(message(e)) } finally { setBusy(false) }
+    try { setIssued(await s.approve({ id: r.id, employeeId: rec.employeeId, role: v.role, username: v.username })); setDlg('') } catch (e) { setErr(message(e)) } finally { setBusy(false) }
   }
   async function doReject(reason: string) {
     if (!r) return

@@ -3,6 +3,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Card } from '@kit/components/ui/card'
 import { cn } from '@kit/lib/utils'
+import { Pill } from '~/ui/Pill'
 import { segmentTabClass } from '@kit/components/ui/toggle-button'
 
 /** The portal's `.kstat`: label, big value, one line of small text. */
@@ -45,6 +46,8 @@ export const Muted = ({ children, className, ...r }: { children: ReactNode; clas
 export const Kick = ({ children }: { children: ReactNode }) => <span className="text-[11px] font-bold tracking-widest text-muted-foreground uppercase">{children}</span>
 /** A label over a value (the portal's `.sc-g2 small`). */
 export const KV = ({ k, children }: { k: string; children: ReactNode }) => <span className="flex min-w-0 flex-col text-sm"><small className="text-xs text-muted-foreground">{k}</small>{children}</span>
+/** The second check on a payslip: green once checked, yellow while it waits or when a slip was paid without one. */
+export const CheckTag = ({ ok, tid, children }: { ok?: boolean; tid?: string; children: ReactNode }) => <Pill tone={ok ? 'green' : 'amber'} data-testid={tid}>{children}</Pill>
 export const THEME_DANGER = 'text-destructive'
 /** The portal's own chip themes mapped to the Studio rule: Approved (blue in Vue) and Processed read green, "Paid outside the app" (violet) and old/off read grey. */
 export const studioTone = (t: string) => (t === 'blue' ? 'green' : t === 'violet' ? 'gray' : t)

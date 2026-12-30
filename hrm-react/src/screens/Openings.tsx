@@ -1,12 +1,11 @@
 // Hiring requests (views/Openings.vue): the list with the places each request is posted and the responses logged there; a row opens the detail (?id= in the address, so Back and reload
-// both work); New hiring request opens the compact form (owners only). Recruitment is for owners and managers; a worker never gets here and this screen refuses them too.
+// both work); New hiring request opens the compact form (owners and managers). A new request is Pending until both owners say yes; until then nothing is posted. Recruitment is for owners and managers; a worker never gets here and this screen refuses them too.
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Plus } from 'lucide-react'
 import { useRecruitmentStore } from '@hrm/stores/recruitment'
 import { useJobDraftStore } from '@hrm/stores/jobDraft'
 import * as R from '@hrm/logic/recruitment'
-import { fmtDate } from '@hrm/logic/format'
 import { Button } from '@kit/components/ui/button'
 import { Card } from '@kit/components/ui/card'
 import { Input } from '@kit/components/ui/input'
@@ -20,15 +19,9 @@ import { useAll } from '~/ui/live'
 import { useStore } from '~/bridge'
 import { HiringDetail } from './hiring/HiringDetail'
 import { HiringRequestForm } from './hiring/HiringRequestForm'
-import { Cell, OpPill } from './hiring/parts'
+import { Cell } from './hiring/parts'
 
 const GRID = 'md:grid md:grid-cols-[1.4fr_1fr_.6fr_.8fr_1.6fr_.7fr_1.2fr] md:items-center md:gap-3'
-const updated = (o: R.OpeningDoc) => {
-  const d = new Date(o.updatedAt + 5 * 3600000)
-  const iso = d.toISOString()
-  const h = d.getUTCHours()
-  return `${fmtDate(iso.slice(0, 10))}, ${h % 12 || 12}:${iso.slice(14, 16)} ${h >= 12 ? 'pm' : 'am'}`
-}
 
 export function Openings() {
   const rs = useAll(useRecruitmentStore)
@@ -36,12 +29,12 @@ export function Openings() {
   const [params, setParams] = useSearchParams()
   const [status, setStatus] = useState('')
   const [q, setQ] = useState('')
-  const canPost = rs.isOwner && rs.writeOn
+  const canPost = rs.isStaff && rs.writeOn
   // Back from Departments (?dept=<new name> after creating, ?resume=1 without): the half-filled form comes back once. A draft with no such query is stale and dropped.
   const [seed] = useState(() => {
     const back = params.get('dept') !== null || params.get('resume') === '1'
     const dr = back ? drafts.peek() : null
-    if (dr && rs.isOwner && rs.writeOn) {
+    if (dr && rs.isStaff && rs.writeOn) {
       const initial = { ...R.newForm(), ...dr.form }
       const dept = params.get('dept')
       if (dept) initial.dept = dept
@@ -67,6 +60,8 @@ export function Openings() {
   const toList = () => setParams({})
   const start = () => { setEditId(''); setInitial(R.newForm()); setPosting(true) }
   const edit = (o: R.OpeningDoc) => { setEditId(o._id!); setInitial(R.formFromOpening(o)); setPosting(true) }
+  /** After a decline: the New form again, filled from the declined request (a new request, not an edit). */
+  const refile = (o: R.OpeningDoc) => { setEditId(''); setInitial(R.formFromOpening(o)); setPosting(true) }
   const saved = (id: string) => { setPosting(false); setEditId(''); show(id) }
 
   if (!rs.isStaff) return <div className="mx-auto max-w-5xl" data-testid="recruit-denied"><NeedsRules title="Owners and managers only." text="This screen is for owners and managers. Ask one of them if you need something here." /></div>
@@ -74,7 +69,7 @@ export function Openings() {
   if (rs.status === 'idle' || rs.status === 'loading') return <div className="mx-auto max-w-5xl" data-testid="openings"><Loading label="Loading hiring requests" /></div>
   if (rs.status === 'denied') return <div className="mx-auto max-w-5xl" data-testid="openings"><NeedsRules title="Recruitment is not switched on on the server yet" text="The server refused the read: the recruitment collections (job_openings, job_applicants, interviews, onboarding_tasks) have no published rules yet, or this login is not allowed. Nothing was loaded or saved." flag="VITE_RECRUITMENT_WRITE" /></div>
   if (rs.status === 'error') return <div className="mx-auto max-w-5xl" data-testid="openings"><Banner tone="red">Could not load the hiring requests. Check your connection and try again.</Banner></div>
-  if (openId) return <HiringDetail id={openId} onBack={toList} onEdit={edit} />
+  if (openId) return <HiringDetail id={openId} onBack={toList} onEdit={edit} onRefile={refile} />
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-3" data-testid="openings">
       <PageActions>{canPost ? <Button size="sm" data-testid="new-opening" onClick={start}><Plus />New hiring request</Button> : null}</PageActions>
@@ -92,12 +87,12 @@ export function Openings() {
             <div className="min-w-0"><b>{o.title}</b></div>
             <Cell label="Department">{o.dept || 'Not set'}</Cell>
             <Cell label="Openings" className="md:text-right">{o.vacancies}</Cell>
-            <div><OpPill s={o.status} data-testid="row-status" /></div>
+            <div className="flex flex-wrap items-center gap-1"><Pill tone={R.listPill(o).c} data-testid="row-status">{R.listPill(o).t}</Pill>{R.apprPill(o) ? <Pill tone={R.apprPill(o)!.c} data-testid="row-appr">{R.apprPill(o)!.t}</Pill> : null}</div>
             <Cell label="Posted on">
-              {R.postedChips(o).length ? <div className="flex flex-wrap gap-1" data-testid="row-chips">{R.postedChips(o).map((c, i) => <span key={i} title={R.channelLabel(c)} className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs">{c.channel}<i className="not-italic font-semibold">{c.responses}</i></span>)}</div> : <Pill tone="amber" data-testid="row-notposted">Not posted yet</Pill>}
+              {!R.isApproved(o) ? <Pill tone="gray" data-testid="row-locked">Locked</Pill> : R.postedChips(o).length ? <div className="flex flex-wrap gap-1" data-testid="row-chips">{R.postedChips(o).map((c, i) => <span key={i} title={R.channelLabel(c)} className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs">{c.channel}<i className="not-italic font-semibold">{c.responses}</i></span>)}</div> : <Pill tone="amber" data-testid="row-notposted">Not posted yet</Pill>}
             </Cell>
             <Cell label="Candidates" className="md:text-right"><span data-testid="row-cands">{candidates(o._id)}</span></Cell>
-            <Cell label="Updated">{updated(o)}</Cell>
+            <Cell label="Updated">{R.stampText(o.updatedAt)}</Cell>
           </div>
         ))}
       </Card>

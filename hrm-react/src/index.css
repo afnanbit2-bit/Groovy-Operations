@@ -4,6 +4,9 @@
 @source "../../ui-kit/src";
 @source ".";
 
+/* Tailwind writes --radius-md on :root, but the kit sets --radius on .grvy-kit, so on :root it works out to nothing and small buttons and selects get square corners. Work it out again where --radius exists. */
+.grvy-kit { --radius-md: calc(var(--radius) * 0.8); }
+
 html, body, #root { margin: 0; min-height: 100%; }
 
 /* Loan months slider thumb (money screens): the track is drawn by the zones behind it. */

@@ -34,7 +34,7 @@ function atAlias(): Plugin {
       if (source.startsWith('@kit/')) return firstFile(path.join(kitSrc, source.slice(5)))
       if (!source.startsWith('@/')) return null
       const rel = source.slice(2)
-      const imp = (importer || '').split('?')[0]
+      const imp = path.normalize((importer || '').split('?')[0]) // Vite hands over forward slashes on Windows too
       const roots = imp.startsWith(portalSrc + path.sep) ? [portalSrc, kitSrc] : imp.startsWith(kitSrc + path.sep) ? [kitSrc, portalSrc] : [kitSrc, portalSrc]
       for (const r of roots) {
         const f = firstFile(path.join(r, rel))

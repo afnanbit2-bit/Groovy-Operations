@@ -39,4 +39,6 @@ export function mountScreen(ui: ReactElement, o: Boot) {
   )
   return { adapter, ...view }
 }
+/** Take seeded documents out of the simulation (the adapter itself has no delete: the portal never deletes). */
+export const dropDocs = (a: FakeAdapter, collection: string, ids: string[]) => { const m = (a as unknown as { store: Map<string, Map<string, unknown>> }).store.get(collection); for (const id of ids) if (!m?.delete(id)) throw new Error(`no ${collection}/${id} in the fixtures`) }
 export const settle = (ms = 30) => new Promise<void>((r) => setTimeout(r, ms))

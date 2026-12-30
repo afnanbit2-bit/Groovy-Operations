@@ -6,8 +6,8 @@ import { useVue } from '~/bridge'
 import { session } from '~/shell/session'
 
 export type RefusedKind = 'leave' | 'advance' | 'loan'
-/** The portal stores say "you do not have permission for this change. Tell HR." for a rules refusal (isDenied). */
-export const isPermissionRefusal = (message: string): boolean => /do not have permission/i.test(message)
+/** What the portal stores say for a rules refusal (isDenied): leave says "you do not have permission", advances and loans say "HR has not switched requests on for your login yet". */
+export const isPermissionRefusal = (message: string): boolean => /do not have permission|not switched requests on/i.test(message)
 
 export function useSendRefused(kind: RefusedKind): [boolean, (r: { ok: boolean; message: string }) => void] {
   const user = useVue(session.username)
