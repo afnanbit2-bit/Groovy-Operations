@@ -1857,3 +1857,25 @@
 - Ruled out: no picture on the PO (the New PO form of 18 Dec, `poCreateSubmit`, refused a draft without an uploaded front picture); the service worker (keeps only readable pictures); a CSP (there is none); the new final PO (same loader and same address as 6b1b2724; that version left the picture out silently).
 - Fix, js/print-engine.js: `_loadImgDataURL` (small version by `_plibImg`, CORS fetch, again with cache 'reload', then the original, 8 s in all), `_prPhotos` (pictures side by side; on `po`, `po-draft` and `*-job` the product's own picture when the PO's fails or is not here after 3 s), `_prProductPic` (articles/{code}, then shopify_articles/{code}; a code with two Shopify products gives none), `_prNoPic` (the words in the box). `ponSheet` hands over the stored addresses, the engine sizes them.
 - Nothing is written to a PO. Test: tests/po-print-picture.test.js.
+
+# The full sheet for POs of the old New PO form (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v593)
+- Afnan, 30 Dec: a PO "made before sheets had versions" gets the same sheet as a new one, "but for these po only": those still to be cut.
+- Rule: `ponOldToCut` (js/po-work-core.js): flow 2, no sheetVersion, draft or cut in part. Cut, cancelled and old-style POs are as before (a cancelled one keeps the facts in words, `pov.no_sheet`).
+- `ponSheetNow` (js/po-new.js) gives the data for screen (js/po-sheet.js) and print (`ponPrint`); the size chart is the product's in the Product Library now. `_ponOldLines`: fabric code, pattern, extra work (ticked job copies, or a locked recipe), recipe, parts, size ratio, supply store, made by.
+- `embellishment.required` was also set when the old form knew nothing: such a PO says "Extra work: Not written on this PO", never "None" and never a job.
+- Nothing is written to these POs: no version, and the print is not noted on them.
+- No place on the sheet: recipe tier and rate (money), recipe status, totalRoll. Test: tests/po-old-sheet.test.js.
+
+# Outside work of the older POs (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v597)
+### Decisions (Afnan, 30 Dec)
+- No outside job: 372 374 375, and the cut ones 365 366 367 368 370 373 376 382 386 387. Printing: 378 379 381, cut 369 371 377 380 383 384. Embroidery: 388 389 391 (413 has it already), cut 385. Garment dye: cut 390.
+- "can you update the pos as well with the detail i provided so they can be updated to the newer form": done by an owner's own press in the app, panel "Update older POs" on top of Cutting (js/older-pos.js).
+### How
+- js/po-outside.js (stays): the general window and the one writer `pwoSave`. js/older-pos.js (for once): the list with the answers, what the live record and the gate passes say, one button.
+- Written: jobs, work, jobCopies, embellishment.required; for a job sent before the app made passes also jobsBefore. No sheetVersion (it would claim a priority, a version and a missing size chart). Backup: the history row of the PO, `data.was`.
+- Live rules (md5 1129fa23) accept it for afnan, ammar, mustafa and refuse Kashif and the test login: tests/rules-emulator-older-pos.js, 48 checks. No rules change.
+### Gotchas
+- Printing jobs that the app made by itself for POs with no outside work (embellishment.required was true) stay on the printing screens: cancel them there.
+- "Edit PO" of these POs is still the old edit page.
+### Next
+- WHEN ALL 27 ARE DONE (the panel is gone by itself): delete js/older-pos.js, its lines in index.html and sw.js, the `opuDraw` line in js/ph-mod-cutting.js, tests/older-pos.test.js, tests/rules-emulator-older-pos.js.
