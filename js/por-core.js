@@ -452,6 +452,12 @@ function porEvents(po,qc,passes){
     const end=porMs(g.closedAt);
     if(_porPassOver(g)&&!gone.some(x=>x!==g&&porJobOfPass(x)===id&&!_porPassOver(x)))ev.push({id:late&&(id==='dye'||late.indexOf(id)>=0)?'qc':'cut',how:'back',of:id,at:Math.max(ts,end||0)+1,sinceMs:end,by:''});
   });
+  // A job of an older PO that went out before the app made its pass (js/vendor-pass.js vgpBefore): after the cut, or, for the garment dye, when it was said. Its day is known only from the pass it names.
+  if(typeof vgpBefore==='function')Object.keys(_porObj(P.jobsBefore)?P.jobsBefore:{}).forEach(k=>{
+    const b=vgpBefore(P,k,typeof allPasses==='undefined'?[]:allPasses),said=b&&porMs(b.at)||0,qcFirst=k==='dye'||late&&late.indexOf(k)>=0;if(!b)return;
+    ev.push({id:k,how:'before',at:qcFirst?said-1:(porMs(P.liveAt)||porMs(P.cutAt)||0)+1,sinceMs:b.p?_porPassMs(b.p):null,by:''});
+    if(b.was==='back')ev.push({id:qcFirst?'qc':'cut',how:'back',of:k,at:said,sinceMs:b.p?porMs(b.p.closedAt):null,by:''});
+  });
   Q.counts.forEach(c=>ev.push({id:'qc',how:'qc',counted:true,at:c.ms||0,sinceMs:c.ms,by:c.by}));
   if(back!==null&&!Q.closed)ev.push({id:'qc',how:'qc',at:back,sinceMs:back,by:_porStr(P.qcReopenedBy)});   // QC closed it and opened it again: the pieces are there
   if(porStageOf(P)==='completed'&&!(Q.closed&&Q.open)){           // closed by QC AND nothing open there: finished. A new-style PO with pieces open stays where it is

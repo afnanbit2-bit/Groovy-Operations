@@ -1816,3 +1816,17 @@
 - `embellishment.required` was also set when the old form knew nothing: such a PO says "Extra work: Not written on this PO", never "None" and never a job.
 - Nothing is written to these POs: no version, and the print is not noted on them.
 - No place on the sheet: recipe tier and rate (money), recipe status, totalRoll. Test: tests/po-old-sheet.test.js.
+
+# Outside work of the older POs (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v594)
+### Decisions (Afnan, 30 Dec)
+- No outside job: 372 374 375, and the cut ones 365 366 367 368 370 373 376 382 386 387. Printing: 378 379 381, cut 369 371 377 380 383 384. Embroidery: 388 389 391 (413 has it already), cut 385. Garment dye: cut 390.
+- "can you update the pos as well with the detail i provided so they can be updated to the newer form": done by an owner's own press in the app, panel "Update older POs" on top of Cutting (js/older-pos.js).
+### How
+- js/po-outside.js (stays): the general window and the one writer `pwoSave`. js/older-pos.js (for once): the list with the answers, what the live record and the gate passes say, one button.
+- Written: jobs, work, jobCopies, embellishment.required; for a job sent before the app made passes also jobsBefore. No sheetVersion (it would claim a priority, a version and a missing size chart). Backup: the history row of the PO, `data.was`.
+- Live rules (md5 1129fa23) accept it for afnan, ammar, mustafa and refuse Kashif and the test login: tests/rules-emulator-older-pos.js, 48 checks. No rules change.
+### Gotchas
+- Printing jobs that the app made by itself for POs with no outside work (embellishment.required was true) stay on the printing screens: cancel them there.
+- "Edit PO" of these POs is still the old edit page.
+### Next
+- WHEN ALL 27 ARE DONE (the panel is gone by itself): delete js/older-pos.js, its lines in index.html and sw.js, the `opuDraw` line in js/ph-mod-cutting.js, tests/older-pos.test.js, tests/rules-emulator-older-pos.js.

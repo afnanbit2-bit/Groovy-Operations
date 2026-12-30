@@ -88,6 +88,7 @@ function _phkRow(r){
 function _phkPaint(){
   const box=document.getElementById('phk-lists');if(!box)return;
   const ref=document.getElementById('phk-refresh'),said=document.getElementById('phk-said'),l=phkLists(allPOs,_phkNow()),note=phmkNoteNode();
+  if(typeof opuDraw==='function')opuDraw(box);   // js/older-pos.js, for once: this line goes with that file
   phClear(box);phClear(said);
   if(ref){ref.disabled=_phk.busy;phI18nSet(ref,phI18nD(_phk.busy?'shell.refreshing':'cutting.refresh'));}
   if(_phk.msg){
