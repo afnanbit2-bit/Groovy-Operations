@@ -1880,3 +1880,8 @@
 - "Edit PO" of these POs is still the old edit page.
 ### Next
 - WHEN ALL 27 ARE DONE (the panel is gone by itself): delete js/older-pos.js, its lines in index.html and sw.js, the `opuDraw` line in js/ph-mod-cutting.js, tests/older-pos.test.js, tests/rules-emulator-older-pos.js.
+
+# Store Accounts: totals, month-close list, entry from the vendor's page (branch claude/acct-view-improvements, 30 Dec 2026, sw v600: main has v599)
+- View only, switched off (`ACCT_VIEW_USERS` in js/acct-view.js is empty). Built in the plain pages because PR 279 is not merged.
+- The runner's page already has Settle and Give float with the name filled in, so it only gets totals.
+- Test: tests/acct-view.test.js.
