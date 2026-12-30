@@ -679,6 +679,7 @@ function _qcdPaintDetail(host){
   fact('Cutting master / date',[po.cutMaster||(po.cutEntry&&po.cutEntry.master)||'',_qcdDay(po.cutDate)].filter(Boolean).join(' · ')||'not recorded');
   fact('Gate pass',(po.cutEntry&&po.cutEntry.passId)||'not recorded');
   const out=vgpOutside(po,typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[]);
+  const sent=po.stitch?stcSentWords(po):'';if(sent)fact('Stitching',sent);
   if(out.open.length)fact('At a vendor',vgpOutText(out));
   const few=typeof qcfFewer==='function'&&_qcdIsManager()?qcfFewer(po,typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[]):null;
   if(few)fact('⚠ Fewer passed than on Shopify',few.passed+' of '+few.ordered+', '+few.fewer+' too few');
@@ -698,6 +699,7 @@ function _qcdPaintDetail(host){
     const ro=_qcdEl('button','qcd-btn','Reopen');ro.type='button';ro.setAttribute('data-qcd-act','reopen');
     ro.addEventListener('click',function(){qcdDlgOpen({kind:'reopen'});});bar.appendChild(ro);
   }
+  if(sent&&phSeesStitch()){const st=_qcdEl('button','qcd-btn','See in Stitching');st.type='button';st.addEventListener('click',function(){phsGo(id);});bar.appendChild(st);}
   const ct=_qcdTile(id);   // read once per paint: the model row the three cut actions and their notes judge
   _qcdCutBar(bar,id,ct);
   head.appendChild(bar);

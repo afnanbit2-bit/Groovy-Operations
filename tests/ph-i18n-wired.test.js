@@ -12,9 +12,9 @@ const domkit=require('./ph-dom');
 const {suite}=harness;
 const ROOT=path.join(__dirname,'..');
 const rd=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
-const SRC={i18n:rd('js/ph-i18n.js'),ui:rd('js/ph-ui.js'),entry:rd('js/po-entry.js'),sheet:rd('js/po-sheet.js'),cutting:rd('js/ph-mod-cutting.js'),monitor:rd('js/ph-mod-monitor.js')};
-const WIRED=['ui','entry','sheet','cutting','monitor'];
-const FILE={ui:'js/ph-ui.js',entry:'js/po-entry.js',sheet:'js/po-sheet.js',cutting:'js/ph-mod-cutting.js',monitor:'js/ph-mod-monitor.js'};
+const SRC={i18n:rd('js/ph-i18n.js'),ui:rd('js/ph-ui.js'),entry:rd('js/po-entry.js'),sheet:rd('js/po-sheet.js'),cutting:rd('js/ph-mod-cutting.js'),stitching:rd('js/ph-mod-stitching.js'),monitor:rd('js/ph-mod-monitor.js')};
+const WIRED=['ui','entry','sheet','cutting','stitching','monitor'];
+const FILE={ui:'js/ph-ui.js',entry:'js/po-entry.js',sheet:'js/po-sheet.js',cutting:'js/ph-mod-cutting.js',stitching:'js/ph-mod-stitching.js',monitor:'js/ph-mod-monitor.js'};
 const stripC=t=>t.replace(/\/\*[\s\S]*?\*\//g,'').replace(/(^|[^:\\'"`])\/\/[^\n]*/g,'$1');
 
 function boot(src,o){
@@ -37,7 +37,7 @@ function checks(S){
   const used=new Set(),missing=[];
   WIRED.forEach(w=>{
     const code=stripC(S[w]);
-    for(const m of code.matchAll(/'((?:shell|cutting|poe|pov|ov|err)\.[a-z0-9_]+)'(?!\s*\+)/g))used.add(m[1]);
+    for(const m of code.matchAll(/'((?:shell|cutting|stc|poe|pov|ov|err)\.[a-z0-9_]+)'(?!\s*\+)/g))used.add(m[1]);
   });
   used.forEach(k=>{if(!T[k])missing.push(k);});
   o['keys: at least 250 distinct keys are named by the wired screens']=used.size>=250;

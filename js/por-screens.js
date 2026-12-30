@@ -71,7 +71,7 @@ const _prsDays=n=>n===null?'Day not known':n===0?'Today':_porCount(n,'day');
 const _prsIcon=(d,n)=>`<svg aria-hidden="true" width="${n||20}" height="${n||20}" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
 const _PRS_L='M11 3L5 9l6 6',_PRS_R='M7 3l6 6-6 6';
 const _prsBtn=(act,v,cls,inner,x)=>`<button type="button" class="${cls}" data-do="${act}"${v===null?'':` data-v="${_porEsc(v)}"`}${x||''}>${inner}</button>`;
-const _prsCap=f=>{const Q=f.qc,q=_porQcOf(f),dye=_porDyeText(f).split(':')[0];return(Q.rec>0&&(Q.cut===null||Q.rec<Q.cut||/ short$/.test(q))?q:_porCount(porPieces(f),'piece'))+(dye?'. '+dye:'');};
+const _prsCap=f=>{const Q=f.qc,q=_porQcOf(f),dye=_porDyeText(f).split(':')[0];return(Q.rec>0&&(Q.cut===null||Q.rec<Q.cut||/ short$/.test(q))?q:f.mile.id==='stitching'&&f.stitch.length?_porStitchText(f):_porCount(porPieces(f),'piece'))+(dye?'. '+dye:'');};
 function _prsTile(f,key,small){
   return _prsBtn('open',f.fb,'prs-tile',`${porImageHTML(f.po,'tile')}<span class="cap"><b>${_porEsc(f.id)}</b><${small?'span':'b class="d"'}>${_prsDays(f.days)}</${small?'span':'b'}></span>`
     +(small?'':`<span class="nm">${_porEsc(f.name)}</span><span class="pc">${_porEsc(_prsCap(f))}</span>${f.priority==='urgent'?'<span class="u">Urgent</span>':''}`),
@@ -202,7 +202,7 @@ function _prsPoHTML(){
     ${_prsWaitHTML()}
     <div><p class="id"><b>${E(f.id)}</b> <span>${E(f.code)}</span> <b class="bad">${E(tags)}</b></p><h1>${E(f.name||'No name')}</h1>${art.written?`<p class="mute">Written on the PO as: ${E(art.written)}</p>`:''}${f.live&&art.missing?`<p class="amb">${E(f.code)} is not in Shopify. Check the code.</p>`:''}</div>
     <div><p class="big ${f.live?f.stuck==='stuck'?'bad':f.stuck?'amb':'':''}">${f.live?_prsDays(f.days):_prsOldWord(f)}</p><p class="where">${E(_prsWhere(f))}</p>${f.vendor?`<p class="mute">${E(_porVendorText(f))}</p>`:''}</div>
-    <dl>${fact('Ask',f.held?'Nobody, it is on hold':f.stuck&&A?`${A.ask}: ${_prsQ(A,'it')}`:'Nothing to ask yet')}${fact('Next',_prsNextText(f))}${fact('Pieces',f.cut!==null?`${_porNum(f.cut)} cut of ${_porNum(f.ordered)}${Q.rec>0?'. '+_porQcOf(f):''}`:_porNum(f.ordered)+' ordered, no cut entered')}${_porDyeText(f)?fact('Garment dye',_porDyeText(f).replace('Garment dye, s','S')):''}</dl>
+    <dl>${fact('Ask',f.held?'Nobody, it is on hold':f.stuck&&A?`${A.ask}: ${_prsQ(A,'it')}`:'Nothing to ask yet')}${fact('Next',_prsNextText(f))}${fact('Pieces',f.cut!==null?`${_porNum(f.cut)} cut of ${_porNum(f.ordered)}${f.stitch.length?'. '+_porStitchText(f):''}${Q.rec>0?'. '+_porQcOf(f):''}`:_porNum(f.ordered)+' ordered, no cut entered')}${_porDyeText(f)?fact('Garment dye',_porDyeText(f).replace('Garment dye, s','S')):''}</dl>
     ${_prsMovesHTML(f)}${enter?`<div>${_prsBtn('entry',po.fbKey,'prs-key','Open data entry (PC)')}</div>`:''}
     <div class="end"><p class="mute">${trail?'Before this: '+E(trail):''}</p>${_prsBtn('more',null,'prs-a','More',` aria-expanded="${S.more}"`)}</div>
     ${S.more?`<div class="moreb">${_prsMoreHTML(po)}</div>`:''}</div></main>`;

@@ -12,6 +12,8 @@ class FixedDate extends Date{constructor(...a){if(a.length===0)super(NOW);else s
 const USERS={
   kashif:{uid:'u9',u:'uzaib',name:'Kashif',role:'viewer',email:'uzaib@groovy.op',stages:null},
   mustafa:{uid:'u1',u:'mustafa',name:'Mustafa',role:'manager',email:'mustafa@groovy.op',stages:null},
+  waqas:{uid:'u12',u:'waqas',name:'Waqas',role:'worker',email:'waqas@groovy.op',stages:['stitching']},
+  faizan:{uid:'u7',u:'faizan',name:'Faizan',role:'viewer',email:'faizan@groovy.op',stages:null},
   arfat:{uid:'u3',u:'arfat',name:'Arfat',role:'manager',email:'arfat@groovy.op',stages:null}
 };
 const DESKTOP='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36';
@@ -34,7 +36,7 @@ async function boot(o){
   const a=loadApp({files:files,session:who,currentPage:'dashboard',globals:Object.assign({},f.api,{Date:FixedDate,
     _gpEsc:s=>String(s==null?'':s),allPasses:[],allFabricInventory:[],allFabricMovements:[],allReturns:[],allGPEditRequests:[],allFabricIn:[],allPOs:[],
     viewingPO:null,_fabInvDrillKey:null,_fabInvFilter:'all',_fabInvCatFilter:'',_fabInvSearchQ:'',loadData:async()=>{},
-    localStorage:{getItem:k=>k in store?store[k]:null,setItem(k,v){store[k]=String(v);},removeItem(k){delete store[k];}},history:{replaceState(){},pushState(){}},
+    localStorage:{getItem:k=>k in store?store[k]:null,setItem(k,v){store[k]=String(v);},removeItem(k){delete store[k];}},history:{replaceState(){},pushState(){},back(){}},
     navigator:{onLine:true,userAgent:o.ua||DESKTOP},
     console:{log(){},error(){},warn(){},info(){}},logActivity:async()=>{},embOnFabricIssued:async()=>{},embOnCuttingDone:async()=>{},confirm:()=>true})});
   a.ctx.window.innerWidth=o.width||1400;

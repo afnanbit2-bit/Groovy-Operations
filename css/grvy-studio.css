@@ -1,5 +1,5 @@
 /* GRVY Studio tokens for plain JavaScript screens (plans/design.md). Linked from index.html: a screen gets them by putting class "grvy-studio" on its
-   container (first: the QC Department's Garment dye and B-stock tabs). Every selector starts with .grvy-studio, so nothing outside is touched.
+   container (Stitching, and the QC Department's Garment dye and B-stock). Every selector starts with .grvy-studio, so nothing outside is touched.
    Values are copied unchanged from the kit's tokens.css (the single source, private repo grvy-ui-kit); only the selectors differ.
    Theme: the legacy app owns html[data-theme="dark"]; light is the default. Status: green = cleared, yellow = pending or due,
    red = uncleared, always with an icon and a word. To change a value, change it in the kit first, then copy it here. */
