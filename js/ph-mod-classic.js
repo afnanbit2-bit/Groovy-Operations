@@ -115,15 +115,15 @@ function _phclRender(id){
   });
 })();
 
-/* ── New look (ui-kit/src/screens/ProdOps.tsx): Monitor, Reports and Data health ─────────────────────────────────
+/* ── New look (ui-kit/src/screens/ProdOps.tsx): Reports and Health ──────────────────────────────────────────────
    Behind the per-user flag in js/kit-mount.js (kitEnabled(), off for everyone). Flag off, Urdu-first on, not a manager, or the kit fails to load /
    throws: today's tab draws, untouched (the wrappers below call the very render function each tab registered). This block lives in this file because
    it is loaded after every other ph-mod-*.js and no open change touches it; it edits NO other ph file. READ-ONLY: every number is read from the
    model today's tab builds (phmBuildModel, phrBuild, phhBuildModel) on the same inputs; the kit's filters call the setters today's
    buttons call (the range, the report filters); Open PO, Open in QC Department, the exports and Refresh are today's functions.
    Cutting, Masters, Standards, Settings and Instructions are not part of this and stay as they are.
-   "Data health" is today's Monitor section as a view of its own inside the Monitor tab (the kit's strip and the Monitor card open it);
-   no tab is added to the rail. */
+   Two views (Ammar, 30 Dec 2026): Reports, and Health, which is the Monitor tab: today's checks first, then today's Monitor figures. No tab is added to
+   the rail; while the kit draws it, the Monitor tab is called Health there (its id stays 'monitor'). */
 let _phkDown=false;            // the kit failed to load or threw once in this page: today's tabs for the rest of the visit
 const _phkHosts={};            // view -> its host element (kept between repaints so the kit updates in place and keeps its own choices)
 function _phkS(x){return typeof phI18nStr==='function'?phI18nStr(x,'en'):String(x==null?'':x);}
@@ -176,6 +176,19 @@ function _phkQualityOf(M){
   if(M.quality.jobsTruncated)bits.push(phI18nD('ov.q_jobs_trunc'));
   return bits.length?_phkS(phI18nD('ov.quality2',{bits:_phmJoinD(bits,'ov.join_dot')})):'';
 }
+function _phkNeedOf(id){const c=PHH_CHECKS.filter(function(x){return x.id===id;})[0];return c?c.need:[];}
+// When the lists behind a check were read: the OLDEST of them. '' = not known (a list the app had already loaded carries no read time).
+function _phkReadText(ctx,names){
+  const ats=names.map(function(n){
+    if(n==='pos'||n==='gatepasses')return _phhSrc[n].from==='app'?null:_phhSrc[n].at;
+    if(n==='bundles')return _phhBun?_phhBun.at:null;
+    const st={po_cut_jobs:'jobs',po_qc_recon:'recon',po_qc_lots:'lots'}[n],g=st&&typeof phGet==='function'?phGet(st):null;
+    return g&&g.ok?g.at:null;
+  });
+  if(!ats.length||ats.some(function(a){return typeof a!=='number'||!isFinite(a);}))return'';
+  const old=Math.min.apply(null,ats),day=phDay(old);
+  return _phmTime(old)+(day===phDay(Date.now())?'':', '+day);
+}
 // Data health: the same model and notes today's Monitor section uses. `loading` = still reading; `bad` = a source could not be read.
 function _phkHealthOf(ctx){
   _phhKick(ctx);
@@ -195,29 +208,35 @@ function _phkHealthOf(ctx){
     if(_phhBun&&_phhBun.state==='error')notes.push({bad:true,text:_phhBun.text});
     else if(_phhBun&&_phhBun.truncated)notes.push({bad:false,text:'bundles: the list was cut at '+PHH_LIMITS.bundles+' records, so the bundle check cannot run.'});
   }
-  const bad=['pos','gatepasses'].filter(function(n){return _phhSrc[n].state!=='ok';});
-  if(bad.length)return{loading:false,bad:bad,notes:notes,checks:[],total:0,anyUnavailable:true};
+  const bad=['pos','gatepasses'].filter(function(n){return _phhSrc[n].state!=='ok';});   // the checks that need one say so themselves (today's model)
   const H=phhModel(ctx);
-  return{loading:false,bad:[],notes:notes,total:H.total,anyUnavailable:!!H.anyUnavailable,
+  return{loading:false,bad:bad,notes:notes,total:H.total,anyUnavailable:!!H.anyUnavailable,read:_phkReadText(ctx,['pos','gatepasses']),
     checks:H.checks.map(function(c){
       return{id:c.id,label:_phkS(c.label),hint:_phkS(c.hint),note:c.note&&c.state==='ok'?_phkS(c.note):'',state:c.state,count:c.state==='ok'?c.count:null,
-        unavailable:c.state==='unavailable'?c.unavailable.slice():[],
+        unavailable:c.state==='unavailable'?c.unavailable.slice():[],read:_phkReadText(ctx,_phkNeedOf(c.id)),
         items:c.state==='ok'?c.items.map(function(it){return{id:_phkS(it.id),text:_phkS(it.text),kind:it.kind,fbKey:it.fbKey||it.id};}):[]};
     })};
 }
 function _phkBase(view,ctx){
-  const tabs=[['monitor','Monitor'],['reports','Reports'],['health','Data health']];
-  let hc=null;
-  try{if(typeof _phhSrc!=='undefined'&&_phhSrc.pos.state==='ok'&&_phhSrc.gatepasses.state==='ok'&&!_phhLoading()){const H=phhModel(ctx);hc=H.total;}}catch(e){hc=null;}
-  return{view:view,viewChip:true,   // the kit screens are read-only for everyone (the approved mockups say so); writes stay in today's tabs
-    
+  const tabs=[['reports','Reports'],['health','Health']];
+  let hc=null;   // how many checks found something; null = not known yet
+  try{if(typeof _phhSrc!=='undefined'&&_phhSrc.pos.state==='ok'&&_phhSrc.gatepasses.state==='ok'&&!_phhLoading())hc=phhModel(ctx).checks.filter(function(c){return c.state==='ok'&&c.count>0;}).length;}catch(e){hc=null;}
+  return{view:view,
     tabs:tabs.map(function(t){return{id:t[0],label:t[1]};}),healthCount:hc,loading:false,error:null,canOpenPO:phmCanOpenPO(),canOpenQc:phmQcCanOpen()};
 }
 function _phkPosErr(){return{title:_phkS(phI18nD('ov.pos_failed')),text:_phmPos.errText?_phkS(phI18nErr(_phmPos.errText)):_phkS(phI18nD('ov.pos_read_failed')),note:_phkS(phI18nD('ov.pos_failed_note'))};}
-function _phkMonitorVm(ctx){
+// On hold = the held rows of today's Needs attention. Marks that were not read = unavailable, never 0.
+function _phkHoldTile(M){
+  const st=typeof phMarksState==='function'?phMarksState():{ok:false},t={id:'hold',label:'On hold',scope:'now',state:'ok',value:'',sub:'',cap:'POs a manager put on hold. They are left out of Stuck.',count:0,over:false,warn:'',lines:[],sum:null,sumLabel:'',rows:[],links:[]};
+  if(M.attention.unavailable||!st.ok)return Object.assign(t,{state:'unavailable',value:'unavailable',sub:M.attention.unavailable?M.attention.unavailable.join(', '):'the hold marks were not read'});
+  t.rows=(M.attention.held||[]).map(_phkRowOf);t.count=t.rows.length;t.value=_phmN(t.count);
+  return t;
+}
+// Health: today's checks, then today's Monitor figures. The two are read apart, so each has its own loading state.
+function _phkHealthVm(ctx){
   _phmEnsure(ctx,false);
-  const vm=_phkBase('monitor',ctx);
-  vm.title='Monitor';vm.blurb='Pipeline, units afloat, delays and what needs attention. Every number opens the list of POs behind it, so each figure can be checked.';
+  const vm=_phkBase('health',ctx);
+  vm.health=_phkHealthOf(ctx);
   if(_phmPos.state==='idle'||_phmPos.state==='loading'){vm.loading=true;return vm;}
   const rgv=phmRangeFor(_phmRange.preset,{from:_phmRange.from,to:_phmRange.to},phDay(Date.now()));
   const M=phmBuildModel(_phmInputs(ctx,rgv.bad?{from:'invalid',to:'invalid'}:{from:rgv.from,to:rgv.to}));
@@ -230,9 +249,9 @@ function _phkMonitorVm(ctx){
   const pt=M.tiles.pipeline;
   vm.stages=!pt||pt.state==='unavailable'?null:PH_REAL_STAGE_ORDER.map(function(s){return{key:s,label:_phkS(_phmStageLabel(s)),n:pt.rows.filter(function(r){return r.stage===s;}).length};});
   vm.stagesNote=!pt||pt.state==='unavailable'?_phkS(pt?pt.value:'unavailable — pos'):'';
+  vm.hold=_phkHoldTile(M);
   vm.attention=_phkAttentionOf(M);
   vm.qc=_phkQcOf(M,ctx);
-  vm.health=_phkHealthOf(ctx);
   const sv=M.settings,S=sv.S,def=function(k){return sv.isDefault[k]?' (default)':'';};
   vm.settings=[['Source',sv.source],['Daily capacity',_phmN(S.dailyCapacity)+' pcs a day'+def('dailyCapacity')],['Delay target',S.delayTargetDays+' days, issue to cut'+def('delayTargetDays')],
     ['Stuck after',S.stuckDays+' days at one stage'+def('stuckDays')],['Cut gate',S.cutGate[0]+'–'+S.cutGate[1]+'% of the ordered quantity'+def('cutGate')],
@@ -244,7 +263,6 @@ function _phkMonitorVm(ctx){
 function _phkReportsVm(ctx){
   _phrCtx=ctx;
   const vm=_phkBase('reports',ctx);
-  vm.title='Reports';vm.blurb='Cutting by day, week and master; consumption against the standard; season, lead time and delay. Read-only - nothing here changes a PO.';
   const ensure=_phrEnsure(false);
   if(_phrSrc.pos.state==='loading'||_phrSrc.gatepasses.state==='loading'||_phrSrc.pos.state==='idle'||_phrSrc.gatepasses.state==='idle'){
     vm.loading=true;ensure.then(function(){_phrRepaint();});return vm;
@@ -273,22 +291,12 @@ function _phkReportsVm(ctx){
   vm.model=model;
   return vm;
 }
-function _phkHealthVm(ctx){
-  const vm=_phkBase('health',ctx);
-  vm.title='Data health';vm.blurb='Checks over the purchase orders, fabric issues, cut jobs and bundles, and over QC receiving. Each count opens the list behind it. Nothing here is changed or written.';
-  vm.health=_phkHealthOf(ctx);
-  return vm;
-}
 // Every action is the function today's button calls (or a setter of the state today's tab keeps), then today's repaint.
 function _phkActions(ctx){
   const repaint=function(){try{ctx.repaint();}catch(e){}};
   const refresh=function(){phmCloseDrawer(false);_phmEnsure(ctx,true);ctx.repaint();Promise.resolve(ctx.reload()).then(function(){try{if(_phmCurrent(ctx))ctx.repaint();}catch(e){}});};
   return{
-    goTab:function(id){
-      if(id==='health'){_phkSub='health';_phkSubKeep=true;if(typeof _phUiTab!=='undefined'&&_phUiTab==='monitor'){_phkSubKeep=false;repaint();return true;}return typeof phGoTab==='function'?phGoTab('monitor'):false;}
-      _phkSub='';_phkSubKeep=false;
-      return typeof phGoTab==='function'?phGoTab(id):false;
-    },
+    goTab:function(id){return typeof phGoTab==='function'?phGoTab(id==='health'?'monitor':id):false;},   // Health is the Monitor tab
     openPO:function(k){return phmOpenPO(k);},
     openQc:function(k){return phmQcOpen(k);},
     openQcDept:function(){if(typeof qcdCan==='function'&&qcdCan('tab:live')===true&&typeof window!=='undefined'&&typeof window.showPage==='function'){window.showPage('qc-dept');return true;}return false;},
@@ -304,11 +312,8 @@ function _phkActions(ctx){
     rptXlsx:function(){return phrExportXlsx(_phrModelFor(ctx));},rptPdf:function(){return phrExportPdf(_phrModelFor(ctx));},rptWa:function(){return phrSharePdf(_phrModelFor(ctx));}
   };
 }
-let _phkSub='',_phkSubKeep=false;   // 'health' = the Monitor tab shows the Data health view (today's Monitor section, as a view of its own)
-let _phkLastView='';
 function _phkWrap(view,oldRender,build){
   return function(host,ctx){
-    if(_phkLastView!==view){_phkLastView=view;if(_phkSubKeep)_phkSubKeep=false;else _phkSub='';}
     if(!_phkOn(ctx,view))return oldRender(host,ctx);
     let h=_phkHosts[view];
     if(!h){h=document.createElement('div');h.setAttribute('data-ph-kit',view);if(view==='reports')h.id='phr-root';_phkHosts[view]=h;}
@@ -329,10 +334,17 @@ function _phkWrap(view,oldRender,build){
   const old={};
   PH_TABS.forEach(function(t){old[t.id]=t.render;});
   // a tab is wrapped only when the module that owns it has registered (its render is that module's function): a missing module stays missing
-  const wraps={monitor:['_phmRenderMonitor',function(ctx){return _phkSub==='health'?_phkHealthVm(ctx):_phkMonitorVm(ctx);}],
+  const wraps={monitor:['_phmRenderMonitor',_phkHealthVm],
     reports:['phrRender',_phkReportsVm]};
   Object.keys(wraps).forEach(function(id){
     if(typeof old[id]!=='function'||old[id].name!==wraps[id][0])return;
     phRegisterTab(id,{render:_phkWrap(id,old[id],wraps[id][1])});
   });
+  // the rail and the page title say Health while the kit draws the Monitor tab, and Monitor in every other case
+  const mt=PH_TABS.filter(function(t){return t.id==='monitor';})[0];
+  if(mt){
+    let own=mt.label;
+    Object.defineProperty(mt,'label',{configurable:true,enumerable:true,set:function(v){own=v;},
+      get:function(){try{return _phkFlag('monitor')&&typeof _phUiCanManage==='function'&&_phUiCanManage()===true?'Health':own;}catch(e){return own;}}});
+  }
 })();
