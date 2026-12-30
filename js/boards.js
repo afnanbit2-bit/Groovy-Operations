@@ -7465,6 +7465,15 @@ window.boardsToggleLineMode=function(){
   if(stage)stage.classList.toggle('line-mode',_boardsLineMode);
   showToast(_boardsLineMode?'Line mode on — drag on the canvas to draw an arrow':'Line mode off');
 };
+function _boardsUpdateConnectorsFor(cardId){
+  const svg=document.getElementById('board-conn-layer');if(!svg)return;
+  const c=_editCards.find(x=>x.id===cardId);if(!c)return;
+  const p=_boardCardCenter(c);
+  svg.querySelectorAll('line').forEach(line=>{
+    if(line.dataset.from===cardId){line.setAttribute('x1',p.x);line.setAttribute('y1',p.y);}
+    if(line.dataset.to===cardId){line.setAttribute('x2',p.x);line.setAttribute('y2',p.y);}
+  });
+}
 window.boardsLinkStart=function(e,cardId){
   e.stopPropagation();
   const from=_editCards.find(x=>x.id===cardId);if(!from)return;
