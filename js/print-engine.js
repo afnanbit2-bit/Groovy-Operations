@@ -927,13 +927,13 @@ function _renderStockTransfer(doc, data) {
     issuedBy: by
   });
   const titleY = doc.__groovyY, sub = (data.poId || '') + (data.poName ? ('  —  ' + data.poName) : '');
-  _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.body, PRINT_COLORS.greyAccent);
+  const coded = Array.isArray(data.barcode);if (coded) _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.body, PRINT_COLORS.greyAccent);   // the width is measured in this type
   _renderTitleBlock(doc, {
     title: 'STOCK TRANSFER',
-    subtitle: Array.isArray(data.barcode) ? _psClipLine(doc, sub, W - 240) : sub,   // clear of the barcode
+    subtitle: coded ? _psClipLine(doc, sub, W - 240) : sub,   // clear of the barcode
     startY: doc.__groovyY
   });
-  if (Array.isArray(data.barcode)) {   // the PO number: the warehouse scans it to open this batch (js/wh-receive.js)
+  if (coded) {   // the PO number: the warehouse scans it to open this batch (js/wh-receive.js)
     const mid = _peBars(doc, data.barcode, L + W, titleY + 4, 34);
     _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 10, PRINT_COLORS.text); doc.text(String(data.poId || ''), mid, titleY + 50, { align: 'center' });
     doc.__groovyY = Math.max(doc.__groovyY, titleY + 54);
