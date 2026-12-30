@@ -980,6 +980,101 @@ function _acctVendorsPage(){
   setTimeout(_acctVendorsKitMount,0);
   return '<div id="acct-kit-host"></div>'+_acctCategoriesCard();
 }
+
+// ── Kit pages: Runner, Category, Vendor (flags StoreRunner, StoreCategory, StoreVendor; off = the old HTML above, byte for byte) ──
+// View only: each model reads what its old page reads; every button calls the old window.acct* function.
+function _acctKitEntryRow(e,third){
+  return{id:e._id,date:_acctDateLabel(e.date),type:ACCT_TYPES[e.type]?ACCT_TYPES[e.type].label:e.type,part:_acctParticulars(e),cat:e.category||'',who:third,source:_acctSourceLabel(e),amount:Math.round(e.amount||0),out:e.type==='float_out'||e.type==='runner_pay'};
+}
+function _acctKitHostMount(name,model,actions,oldFn){
+  const host=document.getElementById('acct-kit-host');
+  if(!host)return;
+  kitMount(host,name,{vm:model(),actions:actions()},()=>{if(host.isConnected!==false)host.innerHTML=oldFn();},name);
+}
+function _acctKitRunnerModel(){
+  const name=_acctRunners().find(r=>_acctRunnerKey(r)===_acctRunnerKey(_acctRunnerId))||'';
+  if(!name)return{kind:'runner',found:false};
+  const rows=_acctRunnerEntries(name).sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.ts||0)-(a.ts||0));
+  const st=_acctRunnerStats().find(r=>r.name===name)||{given:0,spent:0,back:0,openLeft:0,owed:0};
+  const cl=_acctLastClose();
+  return{kind:'runner',found:true,name,since:cl?_acctMonthLabel(cl.month):'',canEntry:_acctCanEntry(),owed:st.owed,
+    tiles:[{l:'Floats given',v:st.given},{l:'Spent on bills',v:st.spent},{l:'Change back',v:st.back},{l:'Still to account for',v:st.openLeft,danger:st.openLeft>0},
+      {l:'Owed to runner',v:st.owed,danger:st.owed>0,sub:st.owed>0?'spent over the float, settle it':'nothing over the float'}],
+    rows:rows.map(e=>_acctKitEntryRow(e,_acctVendorName(e)))};
+}
+function _acctKitRunnerActions(){
+  return{back:()=>window.acctGo('acct-vendors'),open:id=>window.acctOpenEntry(id),
+    settle:n=>window.acctForm('runner_pay',{person:n}),give:n=>window.acctForm('float_out',{person:n}),
+    openOld:()=>{const h=document.getElementById('acct-kit-host');if(h&&typeof kitUnmount==='function')kitUnmount(h);if(h)h.innerHTML=_acctRunnerOldHtml();}};
+}
+function _acctRunnerPage(){
+  if(!_acctKitOn('StoreRunner'))return _acctRunnerOldHtml();
+  setTimeout(()=>_acctKitHostMount('StoreRunner',_acctKitRunnerModel,_acctKitRunnerActions,_acctRunnerOldHtml),0);
+  return '<div id="acct-kit-host"></div>';
+}
+function _acctKitCategoryModel(){
+  const name=_acctCategories().find(c=>_acctCategoryKey(c)===_acctCategoryKey(_acctCategoryId))||_acctCategoryId;
+  const rows=_acctCategoryEntries(name);
+  if(!name||(!rows.length&&!_acctCategories().some(c=>_acctCategoryKey(c)===_acctCategoryKey(name))))return{kind:'category',found:false};
+  rows.sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.ts||0)-(a.ts||0));
+  const spent=rows.filter(e=>e.type==='purchase').reduce((s,e)=>s+Math.round(e.amount||0),0);
+  const floats=rows.filter(e=>e.type==='float_out').reduce((s,e)=>s+Math.round(e.amount||0),0);
+  const cl=_acctLastClose();
+  return{kind:'category',found:true,name,since:cl?_acctMonthLabel(cl.month):'',canEntry:false,owed:0,
+    tiles:[{l:'Spent on purchases',v:spent},{l:'Floats given',v:floats},{l:'Entries',v:rows.length,count:true}],
+    rows:rows.map(e=>_acctKitEntryRow(e,_acctVendorName(e)||e.person||'')),total:spent+floats};
+}
+function _acctKitCategoryActions(){
+  return{back:()=>window.acctGo('acct-vendors'),open:id=>window.acctOpenEntry(id),settle:()=>{},give:()=>{},
+    openOld:()=>{const h=document.getElementById('acct-kit-host');if(h&&typeof kitUnmount==='function')kitUnmount(h);if(h)h.innerHTML=_acctCategoryOldHtml();}};
+}
+function _acctCategoryPage(){
+  if(!_acctKitOn('StoreCategory'))return _acctCategoryOldHtml();
+  setTimeout(()=>_acctKitHostMount('StoreCategory',_acctKitCategoryModel,_acctKitCategoryActions,_acctCategoryOldHtml),0);
+  return '<div id="acct-kit-host"></div>';
+}
+function _acctKitVendorModel(v){
+  const ag=_acctVendorAging(v._id),bal=_acctVendorBalance(v._id);
+  const kind=(ACCT_VENDOR_KINDS.find(k=>k.key===v.kind)||{}).label||v.kind;
+  const outOk=_acctCanEntry()||(_acctOutOnly()&&_acctOutMarked(v._id));
+  const m={found:true,id:v._id,name:v.name,inactive:v.active===false,outsideWork:!!_acctOutVendor(v),kind,terms:_acctTermsLabel(v),
+    meter:v.kind==='consumable'&&v.meter?(v.meter.type==='weighed'?'weighed':'counted')+' in '+v.meter.unit+' @ '+_acctRatePKR(v.meter.rate):'',
+    nextPay:bal>0?(_acctIsPayDay(_acctToday())?'today':_ACCT_WEEKDAYS[_acctWeekdayOf(_acctNextPayDay(_acctToday()))]+' '+_acctDateLabel(_acctNextPayDay(_acctToday()))):'',
+    contact:v.contact||{},supplies:v.supplies||[],notes:v.notes||'',bal,overdue:ag.overdue||0,oldest:ag.oldest?_acctDateLabel(ag.oldest):'',
+    can:{record:!!outOk,edit:_acctCanEntry(),daily:v.kind==='consumable',toggle:_acctCanAdmin(),del:_acctIsSuper()},
+    outNote:_acctOutOnly()&&_acctOutVendor(v)&&!_acctOutMarked(v._id),tab:_acctVendorTab,range:{from:_acctVendorRange.from||'',to:_acctVendorRange.to||''}};
+  if(_acctVendorTab==='statement'){
+    const from=_acctVendorRange.from||'0000-00-00',to=_acctVendorRange.to||'9999-99-99';
+    const list=acctEntries.filter(e=>e.vendorId===v._id&&e.date>=from&&e.date<=to).slice().reverse();
+    let b=from>'0000-00-00'?Math.round(_acctBalances(_acctAddDays(from,-1)).payables[v._id]||0):(_acctLastClose()?Math.round((_acctLastClose().payables||{})[v._id]||0):0);
+    const opening=b;
+    const rows=list.map(e=>{const fx=_acctEffect(e);if(e.status!=='void')b+=fx.payable;return{e,fx,b};});
+    m.statement={opening,closing:b,ranged:from>'0000-00-00',rows:rows.slice().reverse().map(r=>{const e=r.e,fx=r.fx,paidNow=e.type==='purchase'&&e.source!=='credit';
+      return{id:e._id,date:_acctDateLabel(e.date),part:_acctParticulars(e),paidNow,ref:e.ref||'',via:_acctSourceLabel(e),purchase:fx.payable>0?fx.payable:0,payment:fx.payable<0?-fx.payable:0,paidAmt:paidNow?Math.round(e.amount||0):0,bal:e.status==='void'?null:r.b,photo:!!e.photo,void:e.status==='void'};})};
+  }else if(_acctVendorTab==='rates'){
+    m.rates=_acctRateCard(v._id).map(c=>({desc:c.desc,code:c.itemCode,unit:c.unit,rate:_acctRatePKR(c.rate),min:_acctRatePKR(c.min),max:_acctRatePKR(c.max),n:c.n,qty:c.qty,date:_acctDateLabel(c.date),
+      trend:c.n>1&&c.min!==c.max?(c.rate>=c.max?'highest':c.rate<=c.min?'lowest':''):''}));
+  }else{
+    const today=_acctToday();
+    m.aging={advance:ag.advance||0,creditDays:ag.creditDays||0,unpaid:ag.unpaid.map(it=>{const age=_acctDaysBetween(it.date,today);const over=ag.creditDays>0&&age>ag.creditDays;
+      return{id:it.id&&it.id!=='__close'?it.id:'',date:_acctDateLabel(it.date),label:it.label,amount:it.amount,open:it.open,age,over,due:ag.creditDays>0?(over?'overdue '+(age-ag.creditDays)+'d':_acctDateLabel(_acctAddDays(it.date,ag.creditDays))):'',};})};
+  }
+  return m;
+}
+function _acctKitVendorActions(id){
+  return{back:()=>window.acctGo('acct-vendors'),open:e=>window.acctOpenEntry(e),tab:t=>window.acctVendorTab(t),range:(k,x)=>window.acctVendorRange(k,x),
+    record:()=>window.acctForm('purchase',{vendorId:id}),pay:()=>window.acctForm('payment',{vendorId:id}),edit:()=>window.acctVendorWizard(id),
+    daily:()=>window.acctOpenConsumable(id),excel:()=>window.acctExportVendor(id,_acctVendorRange.from,_acctVendorRange.to),
+    toggle:()=>window.acctVendorToggleActive(id),del:()=>window.acctVendorDelete(id),
+    openOld:()=>{const h=document.getElementById('acct-kit-host');if(h&&typeof kitUnmount==='function')kitUnmount(h);if(h)h.innerHTML=_acctVendorFallback();}};
+}
+function _acctVendorFallback(){const x=document.getElementById('acct-kit-passes');if(x)x.remove();return _acctVendorOldHtml();}
+function _acctVendorPage(){
+  const v=_acctVendor(_acctVendorId);
+  if(!_acctKitOn('StoreVendor')||!v||_acctOutside.find(x=>x._id===_acctVendorId))return _acctVendorOldHtml();
+  setTimeout(()=>_acctKitHostMount('StoreVendor',()=>_acctKitVendorModel(v),()=>_acctKitVendorActions(v._id),_acctVendorFallback),0);
+  return '<div id="acct-kit-host"></div><div id="acct-kit-passes">'+_acctVendorPasses(v)+'</div>';
+}
 window.acctSetView=function(v){_acctView=v;_acctPage=0;_acctRerender();};
 window.acctSetPeriod=function(p){_acctPeriod.preset=p;_acctPage=0;if(p==='custom'&&!_acctPeriod.from){_acctPeriod.from=_acctThisMonth()+'-01';_acctPeriod.to=_acctToday();}_acctRerender();};
 window.acctSetRange=function(k,v){_acctPeriod[k]=v;_acctPage=0;_acctRerender();};
@@ -1090,7 +1185,7 @@ window.acctOpenRunner=function(name){
   name=String(name||'').trim();if(!name)return;
   _acctRunnerId=name;_acctPage=0;window.showPage('acct-runner');
 };
-function _acctRunnerPage(){
+function _acctRunnerOldHtml(){
   const name=_acctRunners().find(r=>_acctRunnerKey(r)===_acctRunnerKey(_acctRunnerId))||'';
   if(!name)return `<div class="card"><div class="empty">Runner not found. <button class="btn-outline" onclick="window.acctGo('acct-vendors')">Back to vendors</button></div></div>`;
   const rows=_acctRunnerEntries(name).sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.ts||0)-(a.ts||0));
@@ -1185,7 +1280,7 @@ window.acctCategoryNew=function(){
   showToast(`Category "${name}" added.`);
   _acctRerender();
 };
-function _acctCategoryPage(){
+function _acctCategoryOldHtml(){
   const name=_acctCategories().find(c=>_acctCategoryKey(c)===_acctCategoryKey(_acctCategoryId))||_acctCategoryId;
   const rows=_acctCategoryEntries(name);
   if(!name||(!rows.length&&!_acctCategories().some(c=>_acctCategoryKey(c)===_acctCategoryKey(name))))return `<div class="card"><div class="empty">Category not found. <button class="btn-outline" onclick="window.acctGo('acct-vendors')">Back to vendors</button></div></div>`;
@@ -1222,7 +1317,7 @@ function _acctCategoryPage(){
   return h;
 }
 window.acctOpenVendor=function(id){_acctVendorId=id;_acctVendorTab='statement';_acctVendorRange={from:'',to:''};window.showPage('acct-vendor');};
-function _acctVendorPage(){
+function _acctVendorOldHtml(){
   const v=_acctVendor(_acctVendorId),out=_acctOutside.find(x=>x._id===_acctVendorId);
   if(out)return `<div class="card">
     <button class="btn-outline" style="padding:4px 10px;font-size:12px;margin-bottom:8px" onclick="window.acctGo('acct-vendors')">← Vendors</button>
