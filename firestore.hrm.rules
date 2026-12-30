@@ -958,7 +958,11 @@ return kEq(d, ['employeeId','employeeName','employeeUsername','date','type','day
 match /leave_requests/{id} {
 allow read:   if qom()
 || (signedIn() && rsg('employeeUsername', '') != '' && (rsd().employeeUsername + '@groovy.op') == userEmail());
-allow create: if isHrmExcuser() && hleaveCreateOk(rqd());
+allow create: if (isHrmExcuser() && hleaveCreateOk(rqd())) || hleaveSelfOk(rqd());
+function hleaveSelfOk(d) {
+return !isQa() && hleaveCreateOk(d) && d.onBehalf == false && d.type != 'unpaid'
+&& phBy(d.employeeUsername) && empIsMine(get(dp('employees', d.employeeId)).data);
+}
 allow update: if isHrmExcuser() && hleaveUpdateOk(rqd(), rsd());
 allow delete: if isOwner();
 }
