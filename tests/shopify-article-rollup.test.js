@@ -838,6 +838,37 @@ module.exports=async function(){
         const {r:r2}=await drive(b,clk,{pageSize:10,log:()=>{}});
         sameAsOld('after a stalled read',{a,ra,b},r2);
       }
+      // (n) a fatal error while a page is loading, above all the LAST page: the saved totals, the position and the "all read" flags
+      // must describe the same moment, or the resumed run skips that page (its line items are missing from the totals) or adds one twice
+      {
+        const {EventEmitter}=require('events');
+        const {a,ra}=await ref(docsBig);
+        const count=makeDb(clone(docsBig));await R.runRollup({db:count.db,nowMs:NOWB,...fast,pageSize:10,log:()=>{}});
+        const pagesOf={shopify_line_items:count.state.perCol.shopify_line_items,shopify_inventory_snapshots:count.state.perCol.shopify_inventory_snapshots};
+        s.ok('the last page of both collections is a part-filled one (line items '+N%10+' of 10, snapshots '+60%8+' of 8)',N%10>0&&60%8>0&&pagesOf.shopify_line_items===Math.ceil(N/10)&&pagesOf.shopify_inventory_snapshots===Math.ceil(60/8));
+        // slow: how many turns of the event loop each write takes, so that the checkpoint is being written while the page arrives, or after
+        const crash=async(col,page,slow,late)=>{
+          const b=makeDb(clone(docsBig)),clk=mkClk(),proc=new EventEmitter();proc.exit=()=>{};
+          const orig=b.db.collection;
+          b.db.collection=c=>{const q=orig(c),d=q.doc;q.doc=id=>{const r=d(id),set=r.set;r.set=async x=>{const copy=clone(x);for(let i=0;i<slow;i++)await new Promise(z=>setImmediate(z));return set(copy);};return r;};return q;};
+          b.state.failOn=(c,n)=>{if(c===col&&n===page){const go=()=>proc.emit('uncaughtException',new Error('stray error'));if(late)setImmediate(go);else go();}return false;};
+          const r=await R.runRollup({db:b.db,nowMs:NOWB,clock:()=>clk.t,sleep:()=>new Promise(z=>setImmediate(z)),pauseMs:0,pageSize:10,ckptChunkBytes:3000,proc,exitOnFatal:true,log:()=>{}});
+          const saved=clone(b.state.docs['shopify_rollup_meta/status']);
+          b.state.failOn=null;b.db.collection=orig;clk.t+=60000;
+          const {r:r2}=await drive(b,clk,{pageSize:10,log:()=>{}});
+          return{r,saved,b,r2,same:J(T(b.state.docs))===J(T(a.state.docs))&&J(r2.shadow)===J(ra.shadow)&&J(r2.quality)===J(ra.quality)};
+        };
+        for(const [col,name] of [['shopify_line_items','line items'],['shopify_inventory_snapshots','snapshots']]){
+          const x=await crash(col,pagesOf[col],0,false);
+          s.eq('a fatal error while the last page of '+name+' loads is recorded',x.saved.state,'failed');
+          s.eq('last page of '+name+': the checkpoint does not say "all read" for a page it does not hold',J(col==='shopify_line_items'?x.saved.checkpoint.li_done:x.saved.checkpoint.snap_done),J(false));
+          s.eq('last page of '+name+': the resumed run counts every row',J([x.r2.counts.line_items_read,x.r2.counts.snapshots_read]),J([N,60]));
+          sameAsOld('fatal error on the last page of '+name+', resumed',{a,ra,b:x.b},x.r2);
+          let bad='',tries=0;
+          for(let p=1;p<=pagesOf[col];p++)for(const slow of [0,1,3])for(const late of [false,true]){tries++;if(!bad&&!(await crash(col,p,slow,late)).same)bad='page '+p+', writes '+slow+' turns, '+(late?'just after':'before')+' the read';}
+          s.ok(name+': the same at every page, with fast and slow writes ('+tries+' crashes): identical totals after the resume'+(bad?' ('+bad+')':''),!bad);
+        }
+      }
       // the watchdog's reading of these states
       {
         const W=require('../netlify/functions/shopify-sync-watchdog-background.js');

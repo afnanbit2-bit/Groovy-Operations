@@ -517,7 +517,7 @@ const CAPPED_GAP_MS = 20 * 60 * 60 * 1000;   // under 24 h, so the nightly sched
 // single get(), so the build sees identical input. startAfter(snapshot) on an
 // unchanged query shape needs no new index. A budget overrun THROWS: totals are
 // never computed from a truncated read.
-// o: {after: snapshot to start after, onPage(docs), afterPage(lastId), stop()}.
+// o: {after: snapshot to start after, onPage(docs, isLastPage), afterPage(), stop()}.
 // Resolves {done:true} when the collection is read to its end, or
 // {done:false, cursor} when stop() asked to halt after a page.
 const PAGE_SIZE = 500;
@@ -539,10 +539,10 @@ async function pagedEach(query, rd, label, o) {
     rd.pages++;
     rd.reads += docs.length;
     if (rd.reads > rd.budget) throw new Error('read budget of ' + rd.budget + ' docs exceeded while reading ' + label + ' - run stopped, nothing written');
-    if (o && o.onPage) o.onPage(docs);   // folds the page into the aggregates; the docs are not kept
+    if (o && o.onPage) o.onPage(docs, docs.length < ps);   // folds the page into the aggregates; the docs are not kept. true = the last page
     if (docs.length < ps) return { done: true };
     last = docs[docs.length - 1];
-    if (o && o.afterPage) await o.afterPage(last.id);
+    if (o && o.afterPage) await o.afterPage();
     if (o && o.stop && o.stop()) return { done: false, cursor: last.id };
     await rd.sleep(rd.pauseMs);
   }
@@ -669,10 +669,14 @@ async function runRollup(opts) {
   const heapMb = () => mb(process.memoryUsage().heapUsed);
   const commitCheckpoint = async () => {
     const gen = ++genNo;
+    // The totals, the positions and the "all read" flags are taken in ONE step, with no await between them: pages go on arriving while
+    // the chunks are written, and a manifest that is newer than its chunks makes the next run skip a page.
+    if (st.folding) return;   // a page that threw half way is in the totals but not in the position: the older checkpoint is the good one
+    const at = { li_done: st.liDone, li_cursor: st.liCursor, snap_done: st.snapDone, snap_cursor: st.snapCursor, reads: carried.reads + rd.reads, pages: carried.pages + rd.pages };
     const pieces = ckptPieces(st, chunkBytes);
     for (let i = 0; i < pieces.length; i++) await db.collection(COL.meta).doc(ckptId(gen, i)).set({ gen, i, json: pieces[i] });
     const old = status.checkpoint;
-    status.checkpoint = { version: ROLLUP_VERSION, mode, today, gen, chunks: pieces.length, li_done: st.liDone, li_cursor: st.liCursor, snap_done: st.snapDone, snap_cursor: st.snapCursor, reads: carried.reads + rd.reads, pages: carried.pages + rd.pages, runs: carried.runs + 1, saved_at: iso(clock()) };
+    status.checkpoint = { version: ROLLUP_VERSION, mode, today, gen, chunks: pieces.length, ...at, runs: carried.runs + 1, saved_at: iso(clock()) };
     status.progress = progress();
     await metaRef.set(status);
     (opts.log || console.log)('[article-rollup] checkpoint gen ' + gen + ' (' + pieces.length + ' chunks) phase ' + phase + ' pages ' + (carried.pages + rd.pages) + ' docs ' + (carried.reads + rd.reads) + ' heapUsed ' + heapMb() + ' MB');
@@ -762,19 +766,27 @@ async function runRollup(opts) {
       return status;
     };
 
+    // One page into the totals: the rows, the position after it and, on the last page, the "all read" flag change together or not at all.
+    // Once a fatal handler has fired nothing changes any more, so what it saves holds exactly the pages it says it holds.
+    const foldPage = (docs, isLast, add, cursorKey, doneKey) => {
+      if (aborted) return;
+      const rows = docs.map((d) => ({ id: d.id, data: d.data() }));
+      st.folding = true;
+      add(rows);
+      if (isLast) { st[doneKey] = true; st[cursorKey] = null; } else st[cursorKey] = docs[docs.length - 1].id;
+      st.folding = false;
+    };
     const shadow = { from: mode === 'full' ? '' : windowFrom, to: today, floor: mode === 'full' ? -Infinity : dayNum(prev.coverage_from) };
     if (!st.liDone) {
       await enter('line_items');
       const liQ = mode === 'full' ? db.collection('shopify_line_items') : db.collection('shopify_line_items').where('order_created_at', '>=', readFrom);
       const r = await pagedEach(liQ, rd, 'shopify_line_items', {
         after: liAfter,
-        // once a fatal handler has fired nothing more is folded and the cursor stays put, so the checkpoint it writes always matches its cursor
-        onPage: (docs) => { if (!aborted) accLineItems(st.acc, docs.map((d) => d.data()), P.prodBySku, shadow); },
-        afterPage: async (id) => { if (aborted) return; st.liCursor = id; await beat(CKPT_EVERY_PAGES); },
+        onPage: (docs, isLast) => foldPage(docs, isLast, (rows) => accLineItems(st.acc, rows.map((x) => x.data), P.prodBySku, shadow), 'liCursor', 'liDone'),
+        afterPage: async () => { if (!aborted) await beat(CKPT_EVERY_PAGES); },
         stop: expired
       });
-      if (!r.done) return await stopHere();
-      st.liDone = true; st.liCursor = null;
+      if (aborted || !r.done) return await stopHere();
     }
     if (!st.snapDone) {
       await enter('snapshots');
@@ -782,12 +794,11 @@ async function runRollup(opts) {
       const r = await pagedEach(snapQ, rd, 'shopify_inventory_snapshots', {
         after: snapAfter,
         pageSize: Math.min(rd.pageSize, SNAP_PAGE_SIZE),
-        onPage: (docs) => { if (aborted) return; for (const d of docs) st.recs.push(snapRecord({ id: d.id, data: d.data() }, P.prodBySku)); },
-        afterPage: async (id) => { if (aborted) return; st.snapCursor = id; await beat(SNAP_CKPT_EVERY_PAGES); },
+        onPage: (docs, isLast) => foldPage(docs, isLast, (rows) => { for (const x of rows) st.recs.push(snapRecord(x, P.prodBySku)); }, 'snapCursor', 'snapDone'),
+        afterPage: async () => { if (!aborted) await beat(SNAP_CKPT_EVERY_PAGES); },
         stop: expired
       });
-      if (!r.done) return await stopHere();
-      st.snapDone = true; st.snapCursor = null;
+      if (aborted || !r.done) return await stopHere();
     }
     if (aborted) return status;
     phase = 'reads_done';
