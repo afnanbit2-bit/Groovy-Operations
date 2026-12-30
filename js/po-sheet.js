@@ -1,5 +1,5 @@
 /* po-sheet.js: the two views around data entry (js/po-entry.js draws them, _poe.view): the sheet of a PO that is not cut yet, exactly as it prints, and the finished PO with
-   every paper of it, to look at and to print again. Prefix pov. Nothing here writes; printing the sheet is ponPrint (js/po-new.js), which notes the print on the PO.
+   every paper of it, to look at and to print again. Prefix pov. Nothing here writes (the outside work of an older PO: js/po-outside.js); printing the sheet is ponPrint (js/po-new.js), which notes the print on the PO.
    The sheet is the print engine's own drawing (printDocument, deliver 'svg'), so the screen and the paper cannot differ. */
 
 /* ── rules (pure) ── */
@@ -16,7 +16,7 @@ function povCut(po){
   const rows=POE_SIZES.filter(z=>n(own[z])||n(cut[z])).map(z=>({z,ordered:n(own[z]),cut:n(cut[z]),bundles:e.split&&e.split[z]||[]})),sum=k=>rows.reduce((a,r)=>a+r[k],0);
   return{rows,ordered:sum('ordered'),cut:sum('cut'),bundles:rows.reduce((a,r)=>a+r.bundles.length,0)};
 }
-/* The gate passes of a finished PO: [{pass} for the fabric, then for each outside job {job,pass} for every pass it has, {job,due,mine} for what can go out now, or {job,after} while it waits (after null: for the stitching)].
+/* The gate passes of a finished PO: [{pass} for the fabric, then for each outside job {job,pass} for every pass it has, {job,before} for a job done before the app made passes, {job,due,mine} for what can go out now, or {job,after} while it waits (after null: for the stitching)].
    kinds: the jobs this person may make a pass for. */
 function povPapers(po,passes,kinds){
   const id=po.cutEntry&&po.cutEntry.passId,jobs=vgpJobs(po),own=(passes||[]).filter(p=>p&&p.poId===po.id&&!p.voided&&!p.cancelled&&p.gpType==='fabric');
@@ -25,6 +25,7 @@ function povPapers(po,passes,kinds){
     const l=vgpPassesOf(po,job.kind,passes),mine=!!due&&due.job.kind===job.kind,now=mine?due:vgpDue(po,job.kind,passes);
     l.forEach(pass=>out.push({job,pass}));
     if(now)out.push({job,due:now,mine});
+    else if(!l.length&&vgpBefore(po,job.kind,passes))out.push({job,before:vgpBefore(po,job.kind,passes)});
     else if(!l.length)out.push({job,after:jobs[i-1]||null});
   });
   return out;
@@ -33,14 +34,16 @@ function povPapers(po,passes,kinds){
 /* ── on the page ── */
 let _pov={key:'',svg:''};   // the drawing of the open sheet: first without its pictures, then with them
 const _povMark=po=>{const m=phMarkOf(po.id);return{mark:m&&m.marks||null,markOk:phMarksState().ok};};   // as Production Ops read them
-function _povKey(po){const k=_povMark(po),n=poPrintMarkNow(po,k.mark,k.markOk);return[po.id,po.sheetVersion,po.editedAt,(po.addNotes||[]).length,poeStageOf(po),n.priority,n.said].join('|');}
+function _povKey(po){const k=_povMark(po),n=poPrintMarkNow(po,k.mark,k.markOk);return[po.id,po.sheetVersion,po.editedAt,JSON.stringify([po.jobs,po.work]),(po.addNotes||[]).length,poeStageOf(po),n.priority,n.said].join('|');}
 async function _povDraw(po){
   const key=_povKey(po),put=()=>{const b=document.getElementById('pov-paper');if(b&&b.getAttribute('data-key')===key)b.innerHTML=_pov.svg;};   // the engine's own markup, every stored text escaped in it
   if(_pov.key===key){put();return;}
   _pov={key,svg:''};
+  let data=null;
   for(const photos of[false,true]){
     try{
-      const r=await window.printDocument({type:'po-draft',deliver:'svg',photos,data:ponSheet(po,{now:Date.now(),by:session.name,bars:_bscBars(po.id),state:ponDraft(po)?'DRAFT':'CUTTING',..._povMark(po)})});
+      data=data||await ponSheetNow(po,{now:Date.now(),by:session.name,bars:_bscBars(po.id),..._povMark(po)});
+      const r=await window.printDocument({type:'po-draft',deliver:'svg',photos,data:{...data}});
       if(_pov.key!==key)return;
       _pov.svg=r.svg;put();
     }catch(e){
@@ -51,18 +54,22 @@ async function _povDraw(po){
   }
   if(/could not|did not load/.test(_pov.svg))_pov.key='';   // a picture is missing: ask again the next time it is opened
 }
-/* A PO without a sheet of its own (made before sheets had versions), or a sheet that could not be drawn: its facts in words. */
+/* A PO of the old form that is not to be cut any more (cancelled), or a sheet that could not be drawn: its facts in words. */
 function _povPlain(po,why){
   const d=_poeE('div','poe-doc pov-plain');d.appendChild(_poeTE('p','wb-note',why));d.appendChild(_poeInfoGrid(po,_poeWorkingCheck()));
   const n=_poeNotes(po);if(n)d.appendChild(n);
   return d;
 }
 function povSheet(po){
-  const wrap=_poeE('div','pov'),side=_poeE('aside','pov-side'),own=ponOwns(po),say=(cls,key,p)=>side.appendChild(_poeTE('p','wb-note '+cls,key,p));
-  if(own){const b=_poeE('div','pov-paper');b.id='pov-paper';b.setAttribute('data-key',_povKey(po));b.appendChild(_poeTE('p','wb-mute','pov.drawing'));wrap.appendChild(b);setTimeout(()=>_povDraw(po),0);}
+  const wrap=_poeE('div','pov'),side=_poeE('aside','pov-side'),own=ponOwns(po),sheet=own||ponOldToCut(po),say=(cls,key,p)=>side.appendChild(_poeTE('p','wb-note '+cls,key,p));
+  if(sheet){const b=_poeE('div','pov-paper');b.id='pov-paper';b.setAttribute('data-key',_povKey(po));b.appendChild(_poeTE('p','wb-mute','pov.drawing'));wrap.appendChild(b);setTimeout(()=>_povDraw(po),0);}
   else wrap.appendChild(_povPlain(po,'pov.no_sheet'));
   if(own){const p=povPrinted(po);if(p.state!=='old')say('','pov.print_'+p.state,{when:_poeFmtDue(p.at),by:p.by});}
   if(poeCanEnter(_poeUser())&&!_poeIsPc())say('warn','poe.ro_phone');
+  if(sheet&&!own&&typeof pwoMay==='function'&&pwoMay()){   // Afnan, Ammar and Mustafa: a PO of the older form did not ask for it
+    const p=_poeE('p','wb-note'+(pwoKnown(po)?'':' warn'),'Outside work: '+(pwoKnown(po)?pwoText(pwoOf(po)):'not written on this PO')+' '),b=_poeE('button','wb-btn wb-press',pwoKnown(po)?'Change':'Write it');b.type='button';b.id='pov-work';
+    b.onclick=()=>window.pwoOpen(po.id,{onDone:()=>{if(_poe.active)_poeRender();}});p.appendChild(b);side.appendChild(p);
+  }
   const m=_poeMarks(po.id);if(m)side.appendChild(m);
   if(side.firstChild)wrap.appendChild(side);
   return wrap;
@@ -112,6 +119,7 @@ function _povPapersBox(po,state){
   l.forEach(x=>{
     const p=x.pass,title=x.job?_poeTE('b','','pov.job_pass',{job:_poeD('poe.job_'+x.job.kind),vendor:p?p.dest:x.job.vendor}):_poeTE('b','','pov.fabric_pass');
     if(p)return line(title,_poeE('span','wb-mute',[p.id,p.totalUnits?p.totalUnits+' pcs':'',typeof gpnStatus==='function'?gpnStatus(p).label:''].filter(Boolean).join(' · ')),_poeBtn('','pov.print',()=>window.generateGPPdf(p.id)));
+    if(x.before)return line(title,_poeTE('span','wb-mute','pov.before_'+x.before.was,{pass:x.before.pass?' · '+x.before.pass:''}));
     if(state!=='ok')return line(title,_poeTE('span','wb-mute',state==='error'?'pov.not_read':'pov.reading'));
     if(!x.due)return line(title,_poeTE('span','wb-mute',x.job&&x.job.kind==='dye'?'pov.dye_next':x.after?'pov.after':'pov.not_made',{vendor:x.after&&x.after.vendor}));
     if(!x.mine)return line(title,_poeTE('span','wb-mute','pov.ask_qc'));

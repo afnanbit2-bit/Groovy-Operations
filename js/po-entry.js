@@ -756,7 +756,7 @@ function _poeFlowState(){
 function _poePrintSheet(b){b.disabled=true;return ponPrint(_poe.active).then(function(){b.disabled=false;_poeTakeMem();_poeRender();});}
 /* The one bar of the three views: Back, the PO, its state, and what can be done next. */
 function _poeBar(po,st,fs){
-  const bar=_poeE('div','poe-bar'),on=st==='draft'||st==='in_progress',sheet=typeof ponOwns==='function'&&ponOwns(po)&&on;
+  const bar=_poeE('div','poe-bar'),on=st==='draft'||st==='in_progress',sheet=on&&(ponOwns(po)||ponOldToCut(po));
   bar.appendChild(_poeBtn('poe-back',_poe.back?'poe.back_list':'poe.back',function(){_poeBack();}));
   bar.appendChild(_poeE('h1','poe-title',po.id+(po.name?' · '+po.name:'')));
   const chips=_poeE('span','poe-chips');
