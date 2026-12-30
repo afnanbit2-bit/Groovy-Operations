@@ -202,6 +202,7 @@ module.exports = async function () {
     else {
       const render = (src) => {
         const w = boot({ page: 'store-log', files: [] });
+        w.app.run(read('js/gvd-core.js'));   // js/gvd-core.js loads before js/store.js on the page
         w.app.run(src);
         const out = {};
         out.dash = w.app.run('renderStoreDashboard()'); out.inv = w.app.run('renderInventory()');

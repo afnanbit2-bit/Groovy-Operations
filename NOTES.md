@@ -49,6 +49,9 @@
 - M3: emulator runs locally: npm install firebase-tools@13 @firebase/rules-unit-testing firebase in a scratch dir, then EMU_DEPS=... firebase emulators:exec --only firestore --project demo-qc "node tests/rules-emulator-qc-m3.js"; kill the java emulator if a pipe closes early.
 
 ## Done
+- 28 Dec 2026 branch claude/parcelstage-step1 (1b): fulfillment.js Overview/Pipeline/cohort/daily/COD/CPR all count by psStage (no statusCategory left); Returned = stage returned only, new 'On the way back' (out_for_return); olkIsUnbooked = psStage unbooked; sw v549 (claude/gvd-store-step2 also says v549: bump to 550 when rebasing).
+- 28 Dec 2026 (same branch): order-lookup has a ninth label 'On the way back' (psStage out_for_return); Return In-Transit no longer reads Returned; closed for the late list like Returned; order with Delivered/Returned + On the way back parcels shows On the way back. Docs: support-lookup.md, parcel-stage.md.
+- 28 Dec 2026 branch claude/parcelstage-step1: PostEx tab (js/fulfillment.js) + js/order-lookup.js moved onto psStage; olkPostexStage, _POSTEX_PIPELINE, _postexStageFor, psToOlkLabel, psToPipelineKey deleted; parcel-stage.js now loads before fulfillment.js; sw v548. Real PostEx read in docs/claude/parcel-stage.md. Project Denim untouched (pdPxBucket copy stays).
 - 29 Dec 2026: loan made from a worker request carries `fromRequestId` (loan_requests doc id); decideWish skips creating a second loan if one with that id exists (not rejected/removed). hrm-portal/src/stores/loans.ts, data/registry.ts (Loan field), tests/loans.requests.test.ts. Rules accept the extra key (no hasOnly on create/owner update; Mustafa hasOnly is on the diff). Note: repo firestore.hrm.rules loan_requests update only allows reject, so marking approved is refused until the worker-request rules are published.
 - QC Department phases 0-1: 756c65a; phase 2: 8a73790 (merge 7ebdcf9); phase 3: 8dba28e (merge 9af1fb9); phase 4: 5ee739c (merge 8235d43); phase 5: 207b9cb (merge 16a17ab).
 - Over-receiving for flow:2: 444160b.
@@ -1820,6 +1823,7 @@
 - `node tests/run.js NAME` runs every suite whose name CONTAINS it, so sums over single runs count some suites twice (49,658 was 42,196 checks).
 ### Next
 - Main session merges to main. Then Studio colours on Cutting.
+- 30 Dec 2026 branch claude/gvd-store-step2-v2 (from parcelstage-step1): store.js getBalance/_thresholdOf/getStatus deleted, callers use gvdBalance/gvdThresholdOf/gvdStockStatus (js/gvd-core.js loads first); product-library-trims stock line uses gvdBalance. Redone on current store.js after the kit refactor.
 
 # Article rollup: the memory crash (30 Dec 2026, branch claude/rollup-survives-early-death, PR 281)
 ### Decisions
@@ -1877,7 +1881,7 @@
 ### Next
 - Nothing: the panel is removed (below).
 
-# The panel "Update older POs" is removed (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v599)
+# The panel "Update older POs" is removed (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v600)
 - Afnan, 30 Dec: "remove update older pos tab now as its done" (the list read 0 ready, 27 done or left as they are).
 - Gone: js/older-pos.js, its test, its lines in index.html, sw.js and js/ph-mod-cutting.js. Kept: js/po-outside.js, `jobsBefore`, the sheets of older POs. tests/po-outside.test.js holds the shapes the panel wrote.
 - Gotcha: the panel hid itself when none of the 27 lacked its outside work. If it was still on the page with 0 ready and 0 to choose, a PO was left whose product code was not the one on the list (hypothesis, the live records were not read). Look: PO Registry, More, "Outside work: not written".
