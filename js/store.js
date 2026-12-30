@@ -169,7 +169,7 @@ function _suggestNextCode(prefix){
 
 // ── Helpers ──
 function _storeInventoryOldHtml(){
-  const lowStock=allItems.filter(i=>getStatus(i)!=='green');
+  const lowStock=allItems.filter(i=>gvdStockStatus(i)!=='green');
   const cats=_allCats();
   const catCounts={};
   for(const c of cats)catCounts[c]=0;
@@ -191,7 +191,7 @@ function _storeInventoryOldHtml(){
   if(lowStock.length){
     h+=`<div class="card" style="border-left:3px solid #dc2626;margin-bottom:16px">
       <div class="card-title">⚠ Low / Out of Stock (${lowStock.length} items)</div>
-      ${lowStock.map(i=>`<div class="info-row"><span><strong>${i.code}</strong> — ${i.name}</span><span class="badge badge-${getStatus(i)}">${getBalance(i)} ${i.unit}</span></div>`).join('')}
+      ${lowStock.map(i=>`<div class="info-row"><span><strong>${i.code}</strong> — ${i.name}</span><span class="badge badge-${gvdStockStatus(i)}">${gvdBalance(i)} ${i.unit}</span></div>`).join('')}
     </div>`;
   }
   const chip=(key,label,count,active)=>`<button onclick="window.invSetCat('${key}')" style="padding:6px 12px;border:1px solid ${active?'var(--dark)':'var(--border)'};border-radius:999px;background:${active?'var(--dark)':'var(--surface)'};color:${active?'var(--on-dark)':'var(--text)'};font-size:13px;cursor:pointer;font-family:inherit;font-weight:${active?'600':'500'}">${label}${count!=null?` <span style="opacity:.7;font-weight:400">${count}</span>`:''}</button>`;
@@ -216,9 +216,9 @@ function _storeInventoryOldHtml(){
   if(_invSearchQ){const q=_invSearchQ.toLowerCase();list=list.filter(i=>(i.code||'').toLowerCase().includes(q)||(i.name||'').toLowerCase().includes(q));}
   if(_invSort==='az')list.sort((a,b)=>(a.name||'').localeCompare(b.name||''));
   else if(_invSort==='za')list.sort((a,b)=>(b.name||'').localeCompare(a.name||''));
-  else if(_invSort==='low')list.sort((a,b)=>getBalance(a)-getBalance(b));
+  else if(_invSort==='low')list.sort((a,b)=>gvdBalance(a)-gvdBalance(b));
   else if(_invSort==='recent')list.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
-  const cardHTML=(item)=>{const s=getStatus(item),b=getBalance(item);const img=item.imageUrl?`<div onclick="window._invImgPreview('${item.imageUrl}','${(item.code||'').replace(/'/g,'')}')" style="width:42px;height:42px;border-radius:6px;background:url('${item.imageUrl}') center/cover no-repeat,#fafafa;border:1px solid var(--border);flex-shrink:0;cursor:zoom-in"></div>`:'';return`<div class="item-card status-${s}">
+  const cardHTML=(item)=>{const s=gvdStockStatus(item),b=gvdBalance(item);const img=item.imageUrl?`<div onclick="window._invImgPreview('${item.imageUrl}','${(item.code||'').replace(/'/g,'')}')" style="width:42px;height:42px;border-radius:6px;background:url('${item.imageUrl}') center/cover no-repeat,#fafafa;border:1px solid var(--border);flex-shrink:0;cursor:zoom-in"></div>`:'';return`<div class="item-card status-${s}">
     <div style="display:flex;gap:8px;align-items:flex-start">
       ${img}
       <div style="min-width:0;flex:1">
@@ -467,7 +467,7 @@ function onRcvItemChange(){
         <input type="number" min="0" placeholder="0" id="rcv-${safeId(sz)}">
         <div class="stk">Stk: ${item.sizes[sz]||0}</div></div>`).join('')}</div></div>`;
   }else{
-    wrap.innerHTML=`<div class="field"><label>Qty received (${item.unit}) · Current stock: ${getBalance(item)}</label>
+    wrap.innerHTML=`<div class="field"><label>Qty received (${item.unit}) · Current stock: ${gvdBalance(item)}</label>
       <input type="number" id="rcv-flat" min="0" placeholder="0"></div>`;
   }
 }
@@ -777,7 +777,7 @@ function _miRowCells(l,idx){
     // Size-specific label: show total stock, and one qty box per size so a
     // single row issues e.g. S=10 M=20 — each logged as its own sized movement.
     const szKeys=Object.keys(item.sizes||{});
-    const total=getBalance(item);
+    const total=gvdBalance(item);
     stockCell=`<span style="color:${total>0?G:R}">${total}</span>`;
     qtyCell=`<div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end">${szKeys.map(sz=>{
       const av=_storeNum(item.sizes[sz]);
@@ -787,7 +787,7 @@ function _miRowCells(l,idx){
         <input type="number" min="0" value="${v}" placeholder="0" ${av>0?'':'disabled'} style="width:50px;padding:4px;border:1px solid ${av>0?'var(--border)':'#eee'};border-radius:6px;font-size:13px;text-align:center" onchange="window._miChangeSizeQty(${idx},'${sz}',this.value)"></div>`;
     }).join('')}</div>`;
   }else{
-    const stock=item?getBalance(item):0;
+    const stock=item?gvdBalance(item):0;
     stockCell=item?`<span style="color:${stock>0?G:R}">${stock}</span>`:'—';
     qtyCell=`<input type="number" min="1" value="${l.qty!=null?l.qty:''}" placeholder="0" style="width:80px;padding:5px;border:1px solid var(--border);border-radius:6px;font-size:13px" onchange="window._miChangeQty(${idx},this.value)">`;
   }
@@ -964,7 +964,7 @@ function renderPoIssueBody(po,tpl){
     const item=allItems.find(i=>i.code===req.itemCode);
     if(!item){if(req.bySize)rows+=`<div class="issue-row"><div><strong>${_ilEsc(req.itemCode)}</strong> is not in the Store any more. Need: ${req.required}${_trimSizeNote(req.bySize)}</div></div>`;continue;}
     const needed=req.required,take=trimTake(item,req);
-    const bal=getBalance(item);const ok=take?take.full:bal>=needed;
+    const bal=gvdBalance(item);const ok=take?take.full:bal>=needed;
     rows+=`<div class="issue-row">
       <div style="flex:1;min-width:0"><div><strong>${item.code}</strong> — ${item.name}</div>
         <div style="font-size:12px;color:var(--muted)">Need: ${needed} ${item.unit}${_trimSizeNote(req.bySize)} · Stock: <span class="${ok?'stock-ok':'stock-low'}">${take?formatSizes(item):bal}</span></div></div>
@@ -1037,7 +1037,7 @@ async function submitPoIssue(){
       for(const req of toIssue){
         const item=live.items[req.itemCode];if(!item)continue;
         const needed=req.required,take=trimTake(item,req);
-        if(take?!take.full:getBalance(item)<needed)throw new Error(item.code+' has too few now. Open the PO again. Nothing was issued.');
+        if(take?!take.full:gvdBalance(item)<needed)throw new Error(item.code+' has too few now. Open the PO again. Nothing was issued.');
         if(take)item.sizes=take.sizes;
         else if(item.sizeSpecific)item.sizes=_trimSizeDeduction(item,needed,live.po||po).sizes;
         else item.balance=_storeNum(_storeNum(item.balance)-needed);
@@ -1128,7 +1128,7 @@ async function submitIssueManual(){
     }else{
       const qty=_storeNum(l.qty);
       if(!(qty>0)){showToast(`Row ${i+1}: quantity must be > 0.`,true);return;}
-      if(qty>getBalance(it)){showToast(`Row ${i+1}: insufficient stock for ${l.itemCode} (have ${getBalance(it)}).`,true);return;}
+      if(qty>gvdBalance(it)){showToast(`Row ${i+1}: insufficient stock for ${l.itemCode} (have ${gvdBalance(it)}).`,true);return;}
       plan.push({item:it,flatQty:qty});
     }
   }
@@ -1468,7 +1468,7 @@ function refreshIssueLog(){
 }
 
 function _storeDashboardOldHtml(){
-  const lowStock=allItems.filter(i=>getStatus(i)!=='green');
+  const lowStock=allItems.filter(i=>gvdStockStatus(i)!=='green');
   const pendingPirs=allPoIssueRequests.filter(_pirOpen);
   const recent=allTransactions.slice(0,10);
   return`<div class="page-head"><div class="page-title">Store Dashboard</div><div class="page-sub">Welcome, ${session.name}</div></div>
@@ -1488,7 +1488,7 @@ function _storeDashboardOldHtml(){
     <div class="card-title">⚠ Low / Out of Stock (${lowStock.length})</div>
     ${lowStock.slice(0,10).map(i=>`<div class="info-row">
       <span><strong>${i.code}</strong> — ${i.name}</span>
-      <span class="badge badge-${getStatus(i)}">${getBalance(i)} ${i.unit}</span>
+      <span class="badge badge-${gvdStockStatus(i)}">${gvdBalance(i)} ${i.unit}</span>
     </div>`).join('')}
     ${lowStock.length>10?`<div style="font-size:12px;color:var(--muted);padding-top:6px">+${lowStock.length-10} more items below threshold</div>`:''}
   </div>`:'<div class="alert-banner alert-green">All items are in stock ✓</div>'}
@@ -1610,8 +1610,8 @@ window.reconstructStockPreview=async function(){
   const rows=[];
   for(const cur of allItems){
     const r=recon.get(cur.code);
-    const curBal=getBalance(cur);
-    const reconBal=r?getBalance(r):null;
+    const curBal=gvdBalance(cur);
+    const reconBal=r?gvdBalance(r):null;
     const delta=reconBal===null?null:reconBal-curBal;
     rows.push({code:cur.code,name:cur.name,unit:cur.unit||'pcs',current:curBal,reconstructed:reconBal,delta,sized:!!cur.sizeSpecific,curSizes:cur.sizes||null,reconSizes:r?.sizes||null,inSeed:!!INITIAL_ITEMS.find(s=>s.code===cur.code)});
   }
@@ -1899,7 +1899,7 @@ function _storeKitErr(col){
       :'The read did not come back.';
   return{why,message:(err&&err.message)||'unknown error'};
 }
-function _storeKitItem(i){return{code:i.code||'',name:i.name||'',category:i.category||'',unit:i.unit||'',balance:getBalance(i),min:_thresholdOf(i),level:getStatus(i),sizes:i.sizeSpecific?formatSizes(i):'',imageUrl:i.imageUrl||'',createdAt:i.createdAt||0};}
+function _storeKitItem(i){return{code:i.code||'',name:i.name||'',category:i.category||'',unit:i.unit||'',balance:gvdBalance(i),min:gvdThresholdOf(i),level:gvdStockStatus(i),sizes:i.sizeSpecific?formatSizes(i):'',imageUrl:i.imageUrl||'',createdAt:i.createdAt||0};}
 function _storeKitTx(t,n){return{id:t.id||t._id||('tx'+n),type:t.type||'',qty:t.qty,unit:t.unit||'',itemCode:t.itemCode||'',itemName:t.itemName||'',size:t.size||'',poRef:t.poRef||t.poId||'',supplier:t.supplier||'',issuedTo:t.issuedTo||'',purpose:t.purpose||'',notes:t.notes||'',date:t.date||'',by:t.by||''};}
 function _storeKitModel(view){
   const cats=_allCats();
@@ -1945,27 +1945,12 @@ function renderInventory(){return _storeKitOn()?_storeKitHost('inventory'):_stor
 function renderStoreLog(){return _storeKitOn()?_storeKitHost('log'):_storeLogOldHtml();}
 
 // ── Store utilities ──
-function getBalance(item){
-  if(item.sizeSpecific)return _storeNum(Object.values(item.sizes||{}).reduce((s,v)=>s+_storeNum(v),0));
-  return _storeNum(item.balance);
-}
 // Parse a low-stock threshold from raw input, preserving an explicit 0
 // (0 = "never flag as low"). Blank / invalid falls back to the default.
 const _STORE_DEFAULT_LOW=200;   // the one low-stock default: form, parse fallback and status
 function _parseThreshold(v,dflt){
   const t=parseInt(v,10);
   return(Number.isFinite(t)&&t>=0)?t:(dflt==null?_STORE_DEFAULT_LOW:dflt);
-}
-// Effective threshold for an item — honours an explicit 0, only defaults
-// to _STORE_DEFAULT_LOW when no threshold has been set at all.
-function _thresholdOf(item){
-  return(item&&item.lowStockThreshold!=null)?item.lowStockThreshold:_STORE_DEFAULT_LOW;
-}
-function getStatus(item){
-  const b=getBalance(item);
-  if(b<=0)return'red';
-  if(b<_thresholdOf(item))return'amber';
-  return'green';
 }
 function formatSizes(item){return Object.entries(item.sizes||{}).map(([k,v])=>`${k}: ${v}`).join(' · ');}
 function todayStr(){return new Date().toISOString().split('T')[0];}
@@ -2119,7 +2104,7 @@ function renderStoreSection(id){window.showPage('store-'+id);}
 const _EDIT_APPROVERS=['ammar','arfat','mustafa'];
 function _canApproveEdits(){return _EDIT_APPROVERS.includes(session&&session.u)||(typeof qaCanLook==='function'&&qaCanLook());}   // QA looks; its approve / edit saves are refused by the write guard
 function _findItem(code){return allItems.find(i=>i.code===code);}
-function _itemStockOf(code){const it=_findItem(code);return it?getBalance(it):0;}
+function _itemStockOf(code){const it=_findItem(code);return it?gvdBalance(it):0;}
 function _lineId(){return 'L'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
 function _pirLineHasOpenEdit(reqId,lineId){return allPoEditRequests.some(r=>r.issueRequestId===reqId&&r.lineId===lineId&&r.status==='pending');}
 // Is there still something to issue? Read from the lines, not from the saved status: a line added after everything was issued left the status at "fully_issued".
@@ -2196,7 +2181,7 @@ function renderPoIssuePickList(){
     ${(req.snapshot||[]).map(l=>{
       const item=_findItem(l.itemCode);
       const take=trimTake(item,l);   // by size: only what the right boxes hold
-      const stock=take?take.qty:item?getBalance(item):0;
+      const stock=take?take.qty:item?gvdBalance(item):0;
       const willIssue=Math.min(l.required-l.issued,stock);
       const short=Math.max(0,(l.required-l.issued)-stock);
       const frozen=_pirLineHasOpenEdit(req.id,l.lineId);
@@ -2235,7 +2220,7 @@ window.submitPoBatchIssue=async function(reqId){
         const moves=[],short=[],open=(l,n)=>short.push({poId:req.poId,issueRequestId:reqId,lineId:l.lineId,itemCode:l.itemCode,itemName:l.itemName,shortfall:n,createdAt:Date.now(),status:'open'});
         for(const l of toIssue){
           const item=live.items[l.itemCode];if(!item)continue;
-          const take=trimTake(item,l),stock=take?take.qty:getBalance(item);
+          const take=trimTake(item,l),stock=take?take.qty:gvdBalance(item);
           const qty=Math.min(l.required-l.issued,stock);
           if(qty<=0){open(l,l.required-l.issued);continue;}
           if(take)item.sizes=take.sizes;
@@ -2258,7 +2243,7 @@ async function _checkShortfallsOnReceive(itemCode){
   const open=allPoShortfalls.filter(sf=>sf.itemCode===itemCode&&sf.status==='open');
   if(!open.length)return;
   const item=_findItem(itemCode);if(!item)return;
-  const stock=getBalance(item);
+  const stock=gvdBalance(item);
   // A record is written at every short issue and none is ever closed: each line counts once, with what its request still needs now.
   const byPO={};
   for(const sf of open){
@@ -2707,7 +2692,7 @@ function _storeItemEdited(live,snap,form){
   const moved=what=>new Error(`the stock of ${what} changed while this was open. Close it, open it again, and type the new count.`);
   const num=v=>v==null?null:_storeNum(v),a=snap.sizes||{},b=form.sizes||{},now=live.sizes||{};
   if(form.sizeSpecific!==!!snap.sizeSpecific){
-    if(!!live.sizeSpecific!==!!snap.sizeSpecific||_storeNum(getBalance(live))!==_storeNum(getBalance(snap)))throw moved(snap.code);
+    if(!!live.sizeSpecific!==!!snap.sizeSpecific||_storeNum(gvdBalance(live))!==_storeNum(gvdBalance(snap)))throw moved(snap.code);
     out.sizeSpecific=form.sizeSpecific;
     if(form.sizeSpecific){out.sizes=b;delete out.balance;}else{out.balance=form.balance;delete out.sizes;}
   }else if(!!live.sizeSpecific!==form.sizeSpecific)return out;   // somebody else switched it: this person did not touch the stock
@@ -2948,7 +2933,7 @@ function renderStoreAnalytics(){
 
   // Items never issued (in stock, never had an outbound entry)
   const issuedCodes=new Set(issued.map(t=>t.itemCode));
-  const neverIssued=allItems.filter(i=>!issuedCodes.has(i.code)&&getBalance(i)>0);
+  const neverIssued=allItems.filter(i=>!issuedCodes.has(i.code)&&gvdBalance(i)>0);
 
   const kpi=(label,val,sub,color='var(--dark)')=>`<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px;text-align:center">
     <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px">${label}</div>
