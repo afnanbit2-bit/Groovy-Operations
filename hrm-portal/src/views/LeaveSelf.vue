@@ -2,7 +2,7 @@
 // Leave requests by workers (mock leave-self). A worker: balances, "Ask for leave" and "Your requests". An owner or manager: the queue of
 // requests workers sent themselves, with a link to Approvals.
 //  - Leave not switched on: "not switched on yet", nothing is written. A worker reads the owner-written copy of the leave rules (hrm_policy_public/leave); without it the days left are not shown ("ask Mustafa").
-//  - Sending needs the `selfService` flag AND rules that let a worker create leave_requests (today's rules do not): see DECISIONS.md.
+//  - Sending needs the `selfService` flag and the rule hleaveSelfOk (firestore.rules): own record, pending only. A worker cannot change or withdraw a sent request, so no such button is offered.
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import LeaveForm from '@/components/LeaveForm.vue'
@@ -103,7 +103,7 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
 
         <div v-if="lv.state === 'on'" id="ask-leave" ref="formCard" class="la-card" tabindex="-1">
           <h3>Ask for leave</h3>
-          <p class="la-hint">HR will approve it.</p>
+          <p class="la-hint">Your request goes to HR, who approve or decline it. Once sent, only HR can change it.</p>
           <LeaveForm :emp-id="empId" :emp-name="ownName || session.name.value" :submit="send" :tip="whyOff({ off: !selfOn })" />
         </div>
 

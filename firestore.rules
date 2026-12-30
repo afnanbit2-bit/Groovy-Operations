@@ -1238,7 +1238,12 @@ service cloud.firestore {
     match /leave_requests/{id} {
       allow read:   if isQaRead() || isOM()
                     || (signedIn() && resource.data.get('employeeUsername', '') != '' && (resource.data.employeeUsername + '@groovy.op') == userEmail());
-      allow create: if isHrmExcuser() && hleaveCreateOk(request.resource.data);
+      // A worker sends their OWN request (hleaveSelfOk): the same full shape with every decision field blank, because HR's decision (hleaveUpdateOk) needs those keys. No update or delete for them.
+      allow create: if (isHrmExcuser() && hleaveCreateOk(request.resource.data)) || hleaveSelfOk(request.resource.data);
+      function hleaveSelfOk(d) {
+        return !isQa() && hleaveCreateOk(d) && d.onBehalf == false && d.type != 'unpaid'
+          && phBy(d.employeeUsername) && empIsMine(get(/databases/$(database)/documents/employees/$(d.employeeId)).data);
+      }
       allow update: if isHrmExcuser() && hleaveUpdateOk(request.resource.data, resource.data);
       allow delete: if isOwner();
       function hleaveCreateOk(d) {

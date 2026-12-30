@@ -670,8 +670,8 @@ export function buildLeave(emp: EmpLike, input: LeaveInput, by: string, byName: 
 
 /**
  * The worker's OWN request (leave-self in the mock): the same document as buildLeave, validated by the same function, with
- * requestedBy = the worker's own login name and onBehalf = false. The portal sends it only when `selfService` is on; today's rules
- * refuse it (leave_requests create is isHrmExcuser() only), see DECISIONS.md.
+ * requestedBy = the worker's own login name and onBehalf = false. The portal sends it only when `selfService` is on; the rule
+ * hleaveSelfOk accepts it for the person's own employee record only. The decision fields go blank because HR's decision needs those keys.
  */
 export function buildSelf(emp: EmpLike, input: LeaveInput, byName: string, at: number, ctx: ValidateCtx = {}): BuildResult {
   const v = validateLeave(input, { ...ctx, emp })
