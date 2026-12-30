@@ -1279,6 +1279,15 @@ async function _wrtFragment(o){
   return o.widths?{html,widths:o.widths}:{html};
 }
 
+// From QC (Dec 2026, js/wh-receive.js): the REAL screen over the in-memory Firestore of its own test, as Umair. The four lists, a count, the recount, one PO.
+async function _whiFragment(go,need){
+  const d=await require('./wh-receive.test.js').boot({u:'umair'}),domkit=require('./ph-dom');await go(d);
+  const all=[];(function w(n){if(n.nodeType!==1)return;all.push(n);n.children.forEach(w);})(d.host);
+  all.forEach(n=>{if(n.tagName==='INPUT'){if(n.value)n.setAttribute('value',n.value);}if(n.disabled)n.setAttribute('disabled','');});
+  const html=domkit.toHtml(d.host);need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the From QC fragment does not contain "'+x+'", so it would measure the wrong page');});
+  return{html:'<link rel="stylesheet" href="/css/grvy-studio.css"><link rel="stylesheet" href="/css/wh-receive.css"><div class="topbar"></div>'+html,widths:[1920,1280,768,360]};
+}
+
 // QC Department phase 2 (js/qc-dept.js): the REAL page over the real core / loaders and an in-memory Firestore, serialised for the probe.
 async function _qcdFragment(o){
   o=o||{};
@@ -1550,6 +1559,11 @@ const FRAGMENTS={
     return Promise.resolve('<div id="fulfill-body">'+html+'</div>');
   },
   'b-stock cartons — the box number in each card header and the Print PDF button (open, transferred, empty, hostile and very long names)':()=>_bscFragment(),
+  'from QC — to receive':()=>_whiFragment(async()=>{},['Waiting (4)','Urgent','days waiting']),
+  'from QC — two batches, a count that is not as sent':()=>_whiFragment(async d=>{await d.scan('STN-103');d.type('M','8');await d.press('Save');},['Count M once more','whi-twice','Why is it different?','Pieces by size']),
+  'from QC — a wrong piece, one barcode on two sizes':()=>_whiFragment(async d=>{await d.scan('STN-101');await d.scan('89009');await d.scan('GT9-S');},['is on 2 sizes','is not a piece of GT1']),
+  'from QC — received, take back':()=>_whiFragment(async d=>{await d.tell('PO-501',{what:'in',stn:'STN-101',sent:{S:5,M:10},sizes:{S:5,M:9},first:{S:5,M:8},why:'One is dirty',scanned:3,typed:11});await d.scan('PO-501');await d.press('Take back');},['What was written','Take it back','is finished']),
+  'from QC — received list, differences, for TU':()=>_whiFragment(async d=>{await d.tell('PO-501',{what:'in',stn:'STN-101',sent:{S:5,M:10},sizes:{S:5,M:9},first:{S:5,M:8},scanned:3,typed:11});d.run('_whi.view="got";_whiPaint()');const b=d.el('whi-body'),k=b.children.slice();for(const v of['diff','tu']){d.run('_whi.view="'+v+'";_whiPaint()');k.push(...b.children.slice());}k.forEach(x=>b.appendChild(x));},['1 batch, 14 pieces','Second count','Add in TU']),
   'warehouse returns — awaiting list, scan box and tiles':()=>_wrtFragment({}),
   'warehouse returns — an ordinary parcel ready on the fast path':()=>_wrtFragment({ready:true}),
   'warehouse returns — received banner (scan the next box)':()=>_wrtFragment({saved:true}),
@@ -5553,7 +5567,13 @@ function lum(c){
 // The colour a piece of text really sits on: the ancestors' backgrounds composited, nearest first, until one is opaque. A translucent fill (a
 // 12% grey tint behind a segmented control) is NOT the grey itself: reading its RGB and ignoring its alpha reported 1.2:1 for 14px text on a
 // near-white pill.
+let _okCx=null;
 function rgbaOf(c){
+  // the Studio colours are oklch(L C H): the browser turns them into red, green, blue by painting one point
+  if(/^oklch/.test(String(c))){
+    if(!_okCx){const n=document.createElement('canvas');n.width=n.height=1;_okCx=n.getContext('2d',{willReadFrequently:true});}
+    _okCx.clearRect(0,0,1,1);_okCx.fillStyle=c;_okCx.fillRect(0,0,1,1);const d=_okCx.getImageData(0,0,1,1).data;return[d[0],d[1],d[2],d[3]/255];
+  }
   const m=String(c).match(/[\\d.]+/g);
   if(!m||m.length<3)return null;
   // color-mix() computes to color(srgb 0.97 0.72 0.42 / 0.15): channels 0-1, not 0-255

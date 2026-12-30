@@ -1166,10 +1166,13 @@ function buildNav(){
     const pur=typeof pbuyCanSee==='function'&&pbuyCanSee();
     // Returns (courier returns received at the warehouse, js/warehouse-returns.js): another SECTION of the same page, typeof-guarded, fails closed.
     const ret=typeof wrtCanSee==='function'&&wrtCanSee();
+    // From QC (pieces QC sent, js/wh-receive.js): another SECTION, typeof-guarded, fails closed.
+    const rec=typeof whiCanSee==='function'&&whiCanSee();
     if(sb)sb.innerHTML=`<div class="nav-item on" id="nav-fulfillment" onclick="window.showFulfillTab('analytics')">Courier Performance</div>`
       +(acc?`<div class="nav-item" id="nav-fulfillment-accounts" onclick="window.showFulfillTab('accounts')">Accounts</div>`:'')
       +(pur?`<div class="nav-item" id="nav-fulfillment-purchases" onclick="window.showFulfillTab('purchases')">Purchases</div>`:'')
       +(ret?`<div class="nav-item" id="nav-fulfillment-returns" onclick="window.showFulfillTab('returns')">Returns</div>`:'')
+      +(rec?`<div class="nav-item" id="nav-fulfillment-receive" onclick="window.showFulfillTab('receive')">From QC</div>`:'')
       +`<div class="nav-item" id="nav-shopify-intel" onclick="window.showPage('shopify-intel')">Inventory</div>`
       +(typeof olkCanSee==='function'&&olkCanSee()?`<div class="nav-item" id="nav-order-lookup" onclick="window.showPage('order-lookup')">Order Lookup</div>`:'')
       +(_canSeeGatePass()?_gpNavItemHTML():'');
@@ -1551,7 +1554,8 @@ window.openCsrMoreSheet=function(){
 // Umair's phone More sheet (Phase D): Log (a tab of the fulfilment page) and Inventory Intel (units only for this role).
 window.openFulfillMoreSheet=function(){
   const items=[];
-  // Returns (js/warehouse-returns.js) sits first: it is the daily scan job, and the five-button phone bar has no room for a sixth entry.
+  // From QC (js/wh-receive.js) and Returns (js/warehouse-returns.js) sit first: they are the daily scan jobs, and the five-button phone bar has no room for a sixth entry.
+  if(typeof whiCanSee==='function'&&whiCanSee())items.push({iconName:'box',label:'From QC',onClick:"window.showFulfillTab('receive');window.closeMobSheet()"});
   if(typeof wrtCanSee==='function'&&wrtCanSee())items.push({iconName:'box',label:'Returns',onClick:"window.showFulfillTab('returns');window.closeMobSheet()"});
   items.push({iconName:'list',label:'Log',onClick:"window.showFulfillTab('log');window.closeMobSheet()"});
   items.push({iconName:'shop',label:'Inventory',pageId:'shopify-intel'});

@@ -1,0 +1,145 @@
+/* js/wh-receive.js: the warehouse screen "From QC" and its saves, against an in-memory Firestore with optimistic transactions (tests/po-entry-fs.js) and a small real DOM (tests/ph-dom.js),
+   with the app's own js files. Made-up POs. The rules and the sums are in tests/wh-core.test.js. Logic only: no layout, no real Firestore; the live rules are not run here. */
+'use strict';
+const fs=require('fs'),path=require('path');
+const {loadApp,suite,ROOT}=require('./harness'),{makeFs,clone}=require('./po-entry-fs'),domkit=require('./ph-dom');
+const J=JSON.stringify,read=f=>fs.readFileSync(path.join(ROOT,f),'utf8'),tick=n=>new Promise(r=>setTimeout(r,n||0));
+const FILES=['js/shared.js','js/auth.js','js/ph-core.js','js/ph-data.js','js/por-core.js','js/wh-core.js','js/po-registry.js','js/production.js','js/po-flow.js','js/ph-write.js','js/po-new.js','js/product-library.js','js/scan-box.js','js/ph-i18n.js','js/ph-ui.js','js/wh-receive.js'];
+const HOUR=3600000,NOW=Date.now(),iso=h=>new Date(NOW-h*HOUR).toISOString();   // hours ago
+const stn=(n,h,m)=>Object.keys(m).map(z=>({id:'STN-'+n+'-'+z,transferId:'STN-'+n,size:z,qty:m[z],ts:iso(h),by:'Faizan'}));
+const po=(id,o)=>Object.assign({id:id,name:'Tee <img src=x onerror=alert(1)> '+id,code:'GT1',flow:2,ts:NOW-900*HOUR,qty:15,sizes:{S:5,M:10},poStatus:'complete',currentStage:'completed',qcReconClosedAt:NOW-20*HOUR,entryStartedAt:NOW-800*HOUR,cutAt:iso(700),cutQty:{S:5,M:10},stages:{cutting:{done:true}},
+  packingReceipts:[{receiptId:'r',size:'S',qty:5,ts:iso(90)},{receiptId:'r',size:'M',qty:10,ts:iso(90)}],qcDispositions:[{size:'S',kind:'passed',qty:5,ts:iso(80)},{size:'M',kind:'passed',qty:10,ts:iso(80)}],oversell:false,notes:'keep me'},o);
+const DOCS={'pos/PO-501':po('PO-501',{stockTransfers:stn(101,48,{S:5,M:10})}),
+  'pos/k-502':po('PO-502',{code:'GT2',stockTransfers:stn(102,40,{S:5}).concat(stn(103,30,{M:10}))}),                                       // its document has another name than its number
+  'pos/PO-503':po('PO-503',{priority:'urgent',stockTransfers:stn(104,5,{S:5,M:10})}),
+  'shopify_articles/GT1':{variants:{S:[{barcode:'89001'}],M:[{barcode:'89002'},{barcode:'89009'}],L:[{barcode:'89009'}]}},'articles/GT1':{bars:{M:'77002'}}};
+[101,102,103,104].forEach(n=>{DOCS['stock_transfers/STN-'+n]={id:'STN-'+n,poId:n===101?'PO-501':n===104?'PO-503':'PO-502',ts:iso({101:48,102:40,103:30,104:5}[n])};});
+DOCS['stock_transfers/STN-50']={id:'STN-50',poId:'PO-400',ts:iso(24*95)};DOCS['pos/PO-400']=po('PO-400');
+
+async function boot(o){
+  const opt=o||{},f=opt.fs||makeFs(),kept=opt.kept||new Map(),nav=opt.nav||{onLine:true},u=opt.u||'umair';
+  if(!opt.fs)Object.keys(DOCS).forEach(k=>f.put(k,DOCS[k]));
+  const a=loadApp({files:[],currentPage:'fulfillment',globals:Object.assign({},f.api,{logActivity:async()=>{},localStorage:{getItem:k=>kept.has(k)?kept.get(k):null,setItem:(k,v)=>{if(opt.full)throw new Error('full');kept.set(k,v);},removeItem:k=>kept.delete(k)},navigator:nav,console:{log(){},warn(){},error(){}}})});
+  a.run('location={hash:"",search:""};history={state:null,n:0,pushState(s){this.state=s;this.n++;},back(){this.b=(this.b||0)+1;},replaceState(){}};getComputedStyle=()=>({overflowY:""});matchMedia=()=>({matches:false,addEventListener(){}});');
+  const dom=domkit.install(a.ctx);a.ctx.document.scrollingElement={scrollTop:0};a.ctx.document.querySelectorAll=()=>[];
+  const mk=a.ctx.document.createElement;a.ctx.document.createElement=t=>{const n=mk(t);n.scrollIntoView=()=>{};n.select=()=>{};n.setCustomValidity=()=>{};return n;};
+  FILES.forEach(x=>{let t=opt.src&&opt.src[x]||read(x);if(x==='js/wh-core.js')t=t.replace(/const WHI_FROM='[^']+'/,"const WHI_FROM='"+new Date(NOW-60*24*HOUR).toISOString().slice(0,10)+"'");a.run(t);});
+  const who=x=>a.run('session='+J({u:x,name:x[0].toUpperCase()+x.slice(1),role:{umair:'fulfillment',claude:'qa',mustafa:'manager',afnan:'owner'}[x]||'packing',qa:x==='claude'}));who(u);
+  a.ctx.__pos=Object.keys(DOCS).filter(k=>/^pos/.test(k)).map(k=>Object.assign({fbKey:k.slice(4)},clone(f.store.get(k))));a.run('allPOs='+(opt.door==='ops'?'__pos':'[]')+';_posLoadAt='+(opt.door==='ops'?1:null)+';_posLoadFailed=null;');
+  const host=mk('div');host.id='host';dom.main.appendChild(host);a.ctx.__host=host;a.run('whiRender(__host,'+J(opt.door||'page')+')');await tick(15);
+  const d={a,f,kept,nav,who,host,run:c=>a.run(c),text:()=>host.textContent,el:id=>dom.find(id),btn:t=>dom.all(host,n=>n.tagName==='BUTTON'&&n.textContent.indexOf(t)>=0),doc:k=>clone(f.store.get('pos/'+k)),
+    press:async(t,i)=>{const b=d.btn(t)[i||0];if(!b)throw new Error('no button '+t);dom.click(b);await tick(15);},scan:async(c,at)=>{a.ctx.__c=c;const p=a.run('whiTake(__c,'+(at===undefined?1e6+(boot.n=(boot.n||0)+1)*1000:at)+')');await p;await tick(5);},
+    type:(z,v)=>{const i=d.el('whi-n-'+z);i.value=v;i.oninput();},val:z=>(d.el('whi-n-'+z)||{}).value,html:()=>domkit.toHtml(host),tell:(fb,e)=>a.run('_whiTell(_whiPo('+J(fb)+'),'+J(e)+')'),wait:()=>JSON.parse(a.run('JSON.stringify(whiWaiting())'))};
+  return d;
+}
+const IN=(n,m,x)=>Object.assign({what:'in',stn:'STN-'+n,sent:m,sizes:m,scanned:0,typed:1},x);
+
+const mine=d=>[...d.kept.keys()].filter(k=>/^groovy-whi-/.test(k));
+async function checks(src){
+  const out={},R=(k,v)=>{out[k]=v===true;};
+  {const d=await boot({src}),t=d.text();
+    R('Umair: reads the papers of 90 days, then only their POs',/Waiting \(4\)/.test(t)&&!d.f.st.reads.some(r=>/PO-400/.test(r))&&d.f.st.reads.filter(r=>r==='getDocs stock_transfers where').length===1&&!d.f.st.reads.includes('getDocs pos'));
+    R('Urgent first, then the oldest',J((t.match(/STN-\d+/g)||[]).slice(0,4))===J(['STN-104','STN-101','STN-102','STN-103']));
+    R('a hostile name is text',d.html().indexOf('<img src=x')<0&&/&lt;img src=x/.test(d.html()));}
+  {const d=await boot({src}),before=d.doc('PO-501');await d.scan('PO-501');
+    R('the PO barcode opens its one open batch, the boxes start empty',/Count STN-101/.test(d.text())&&d.val('S')===''&&d.val('M')==='');
+    await d.scan('89001');await d.scan('77002');await d.scan('GT1-M');
+    R('a piece counts on its size, from either record or as CODE-SIZE',d.val('S')==='1'&&d.val('M')==='2');
+    R('only the two product records are read, once',d.f.st.reads.filter(r=>/articles\//.test(r)).length===2);
+    await d.scan('89001',5e8);await d.scan('89001',5e8+200);await d.scan('89001',5e8+700);
+    R('the same code within 0.3 s counts once',d.val('S')==='3');
+    await d.scan('GT2-S');await d.scan('123');
+    R('a piece of another article: refused, nothing counted',/123 is not a piece of GT1/.test(d.text())&&d.val('S')==='3'&&d.val('M')==='2');
+    await d.scan('89009');R('one barcode on two sizes: asked, and Save waits',/is on 2 sizes/.test(d.text())&&d.val('M')==='2');
+    await d.press('Save');R('one barcode on two sizes: asked, and Save waits',out['one barcode on two sizes: asked, and Save waits']&&/First say which size/.test(d.text()));
+    await d.press('L');R('the size he says is counted, also one that was not sent',d.val('L')==='1');
+    d.type('L','');d.type('S','5');d.type('M','10');await d.press('Save: 15');
+    const p=d.doc('PO-501'),rest=clone(p);delete rest.whIn;
+    R('saved: one entry in one transaction, nothing else on the PO changes, no other record',p.whIn.length===1&&J(rest)===J(before)&&J(d.f.st.commits)===J([['update:pos/PO-501']])&&d.f.st.plain.length===0);
+    R('the entry: as counted, by whom, when',(e=>e.what==='in'&&e.stn==='STN-101'&&J(e.sizes)===J({S:5,M:10})&&!e.first&&e.by==='umair'&&e.typed===15&&typeof e.at==='number')(p.whIn[0]));
+    R('the last batch: finished by itself, with the sums',/PO-501 is finished: cut 15, sent 15, received 15\./.test(d.text())&&/Waiting \(3\)/.test(d.text()));}
+  {const d=await boot({src});await d.scan('STN-103');R('an STN number opens its batch, though two wait and the document has another name',/You count STN-103/.test(d.text())&&/Count STN-103/.test(d.text()));
+    await d.press('Save');R('an empty count is not saved',/Count the pieces first/.test(d.text()));
+    d.type('M','8');await d.press('Save');
+    R('not as sent: nothing is saved, the size is emptied and counted once more',d.f.st.commits.length===0&&d.val('M')===''&&/Count M once more/.test(d.text()));
+    await d.press('Save');R('and it must be counted',/Count M once more. Write 0/.test(d.text())&&d.f.st.commits.length===0);
+    const e2=await boot({src,fs:d.f,kept:d.kept});await e2.scan('STN-103');R('a reload keeps the count and the recount',/Count M once more/.test(e2.text()));
+    e2.type('M','9');const w=e2.el('whi-reason');w.value='one is dirty';w.oninput();await e2.press('Save');const e=e2.doc('k-502').whIn[0];
+    R('the second count is saved, the first beside it, with the reason',e.sizes.M===9&&e.first.M===8&&e.why==='one is dirty'&&/Not as sent: M -1/.test(e2.text()));
+    e2.run('_whi.view="diff";_whiPaint()');R('Differences: sent, first, second count',/M10891?-1|M1089-1/.test(e2.text().replace(/\s/g,'')));}
+  {const d=await boot({src});await d.scan('PO-502');R('two open batches: he picks',/2 batches wait\. Which paper/.test(d.text())&&!d.el('whi-save'));
+    await d.press('STN-102');R('and then counts that one',/Count STN-102/.test(d.text())&&d.val('M')===undefined);}
+  {const d=await boot({src}),two=await boot({src,fs:d.f,u:'mustafa',door:'ops'});await d.scan('STN-101');await two.scan('STN-101');[d,two].forEach(x=>{x.type('S','5');x.type('M','10');});
+    await two.press('Save');await d.press('Save');
+    R('two devices, the same paper: received once, the second is told by whom',d.doc('PO-501').whIn.length===1&&/Not saved\. Mustafa received STN-101 already: 15 pieces/.test(d.text()));}
+  {const d=await boot({src});d.f.st.beforeCommit=()=>{const p=d.doc('PO-501');p.whIn=[Object.assign(IN(101,{S:5,M:10}),{id:'other',at:NOW,by:'afnan',byName:'Afnan'})];d.f.put('pos/PO-501',p);};
+    const r=await d.tell('PO-501',IN(101,{S:5,M:10}));R('two at the same second: one receipt stays',r.code==='stale'&&d.doc('PO-501').whIn.length===1&&d.doc('PO-501').whIn[0].by==='afnan');}
+  {const d=await boot({src}),e=IN(101,{S:5,M:10},{id:'one'});await d.tell('PO-501',e);const r=await d.tell('PO-501',e);R('sent twice (the answer was lost): saved once, and said saved',r.ok===true&&d.doc('PO-501').whIn.length===1);}
+  {const d=await boot({src});await d.scan('STN-101');d.type('S','5');d.type('M','10');d.nav.onLine=false;d.f.st.offline=true;await d.press('Save');
+    R('no internet: kept on the device, never called saved',/is not saved yet/.test(d.text())&&!/ is saved/.test(d.text())&&d.wait().length===1&&!d.doc('PO-501').whIn);const list=d.text();await d.scan('STN-101');
+    R('and the batch cannot be counted a second time meanwhile',/Not saved yet, waits/.test(list)&&d.run('_whi.open')==='PO-501'&&d.run('_whiNow()')===null&&!d.el('whi-save'));
+    const id=d.wait()[0].e.id;d.nav.onLine=true;d.f.st.offline=false;const b=await boot({src,fs:d.f,kept:d.kept});await tick(20);
+    R('back, also after a reload: sent once with the same id, and it leaves the list',b.wait().length===0&&b.doc('PO-501').whIn.length===1&&b.doc('PO-501').whIn[0].id===id);
+    R('another person on the device has his own list',(b.who('mustafa'),b.wait().length===0)&&mine(d).length>0&&mine(d).every(k=>/:umair$/.test(k)));}
+  {const d=await boot({src});await d.scan('STN-101');d.type('S','5');d.type('M','9');d.nav.onLine=false;d.f.st.offline=true;await d.press('Save');d.type('M','9');await d.press('Save');
+    const p=d.doc('PO-501');p.stockTransfers=stn(101,48,{S:5,M:9});d.f.put('pos/PO-501',p);d.nav.onLine=true;d.f.st.offline=false;await d.run('whiSend()');await tick(10);
+    R('QC changed the paper meanwhile: not saved, said, the entry stays',/QC changed STN-101/.test(d.text())&&d.wait().length===1&&!!d.wait()[0].bad&&!d.doc('PO-501').whIn);
+    await d.press('Look again');R('Look again puts the count back into the boxes',d.val('M')==='9'&&d.val('S')==='5'&&d.wait().length===0);}
+  {const d=await boot({src,full:true});await d.scan('STN-101');d.type('S','5');R('a device that keeps nothing: said, the count goes on',/cannot keep the count/.test(d.run('_whi.msg.text'))&&d.run('whiTotal(_whiCount("PO-501","STN-101"))')===5);
+    d.type('M','10');d.nav.onLine=false;await d.press('Save');R('and with no internet it says that it is not kept',/Leave this page open/.test(d.text()));}
+  {const d=await boot({src}),e=IN(101,{S:5,M:10},{id:'one'});await d.tell('PO-501',e);await d.scan('PO-501');await d.press('Take back');await d.press('Take it back');
+    R('take back asks why',/Write why/.test(d.text())&&d.doc('PO-501').whIn.length===1);
+    const i=d.el('whi-why');i.value='wrong bag';i.oninput();await d.press('Take it back');const l=d.doc('PO-501').whIn;
+    R('taken back: a second entry, the first is not touched, it waits again',l.length===2&&l[0].id==='one'&&l[1].what==='undo'&&l[1].undo==='one'&&l[1].why==='wrong bag'&&/Count STN-101/.test((await d.scan('PO-501'),d.text())));}
+  {const d=await boot({src,u:'mustafa',door:'ops'});R('Production Ops uses the POs in memory, it reads nothing by itself',/Waiting \(4\)/.test(d.text())&&d.f.st.reads.length===0);
+    await d.tell('PO-501',IN(101,{S:5,M:10}));d.run('_whi.view="tu";_whiPaint()');await d.press('Done in TU');
+    R('Done in TU: an entry with these pieces, and it leaves the list',(e=>e.what==='tu'&&J(e.sizes)===J({S:5,M:10}))(d.doc('PO-501').whIn[1])&&/Nothing to correct in TU/.test(d.text()));}
+  {const d=await boot({src});await d.tell('PO-501',IN(101,{S:5,M:10}));d.run('_whi.view="tu";_whiPaint()');const r=await d.tell('PO-501',{what:'tu',sizes:{S:5,M:10}});
+    R('Umair sees For TU, he cannot mark it',/Add in TU/.test(d.text())&&!d.btn('Done in TU').length&&r.code==='forbidden');}
+  {const d=await boot({src,u:'claude',door:'ops'});await d.scan('STN-101');const r=await d.tell('PO-501',IN(101,{S:5,M:10}));await d.scan('GT1-S');
+    R('the test login sees everything and saves nothing',/waits to be counted/.test(d.text())&&!d.el('whi-save')&&r.code==='forbidden'&&d.f.st.tx===0&&!mine(d).length);
+    const seen=[];for(const u of ['umair','afnan','ammar','mustafa','claude','faizan','uzaib','waqas','raees']){d.who(u);seen.push(u+':'+(d.run('whiCanSee()')?1:0)+(d.run('whiCanSave()')?1:0)+(d.run('phTabsFor?phTabsFor().some(t=>t.id==="warehouse"):false')?1:0));}
+    R('who sees, who saves, who has the tab',seen.join()==='umair:110,afnan:111,ammar:111,mustafa:111,claude:101,faizan:000,uzaib:000,waqas:000,raees:000');}
+  {const d=await boot({src,u:'faizan'});R('anybody else: no entry, nothing is read',/for the warehouse/.test(d.text())&&d.f.st.reads.length===0);}
+  {const d=await boot({src});d.f.st.offline=true;await d.scan('STN-999');R('a paper that is not in the list and no internet: said, not "not on file"',/No internet, and STN-999/.test(d.text()));d.f.st.offline=false;await d.scan('STN-999');R('a paper nobody knows: loud',/STN-999 is not on file/.test(d.text()));
+    await d.scan('GT1-S');R('a piece with no batch open: first the PO',/First scan the PO/.test(d.text()));}
+  return out;
+}
+module.exports=async function(){
+  const s=suite('wh-receive');
+  s.section('the screen and the saves');
+  const R=await checks();Object.keys(R).forEach(k=>s.ok(k,R[k]));
+  s.section('wiring');
+  {
+    const IX=read('index.html'),SW=read('sw.js'),T=read('js/wh-receive.js');
+    ['js/wh-core.js','js/wh-receive.js','css/wh-receive.css','css/grvy-studio.css'].forEach(f=>s.ok(f+' loaded once, precached once',IX.split('/'+f+'?v=').length===2&&SW.split("'/"+f+"'").length===2));
+    s.ok('the rules come after por-core, the screen after what it uses',['ph-ui','ph-write','scan-box','wh-core'].every(f=>IX.indexOf('/js/'+f+'.js')<IX.indexOf('/js/wh-receive.js'))&&IX.indexOf('/js/por-core.js')<IX.indexOf('/js/wh-core.js'));
+    s.ok('one write in the file, only whIn',(T.match(/tx\.(update|set|delete)\(/g)||[]).length===1&&/tx\.update\(ref,\{whIn:r\.list\}\)/.test(T)&&!/updateDoc|setDoc|addDoc|deleteDoc|innerHTML/.test(T));
+    s.ok('the catcher leaves the scan box alone',/phk\|poe\|whi/.test(read('js/scan-box.js')));
+    s.ok('the paper carries the barcode of the PO',/type:'stock-transfer',data:\{[^}]*barcode:_bscBars\(po\.id\)/.test(read('js/production.js')));
+    const css=read('css/wh-receive.css').replace(/url\([^)]*\)/g,'').replace(/\/\*[\s\S]*?\*\//g,'');
+    s.ok('colours only from the Studio variables',!/#[0-9a-f]{3,8}\b(?![^{]*\{)|rgba?\(|oklch\(|hsl/i.test(css.replace(/#(main-content|whi-scan)/g,'')));
+  }
+  s.section('each guard undone once: a named check fails');
+  for(const b of [
+    ['the same code within 0.3 s counts once',"if(code===_whi.lastCode&&at-_whi.lastAt<_WHI_TWICE_MS)return _whi.line;",""],
+    ['a piece of another article: refused, nothing counted',"if(!l.length)return B.missing","if(!l.length)return _whiOne(po,now.b,'S')||B.missing"],
+    ['one barcode on two sizes: asked, and Save waits',"if(_whi.ask.length)_whiSay","if(false)_whiSay"],
+    ['sent twice (the answer was lost): saved once, and said saved',"if(r.same)return;","if(r.same)throw _phRefuse('refused','x');"],
+    ['no internet: kept on the device, never called saved',"The count is kept on this device and is not saved yet.","The count is saved."],
+    ['and the batch cannot be counted a second time meanwhile',"b&&!_whiWaitIn(b.stn)?","b?"],
+    ['back, also after a reload: sent once with the same id, and it leaves the list',"sent++;_whiDrop(x.n);","sent++;"],
+    ['QC changed the paper meanwhile: not saved, said, the entry stays',"Object.assign({},y,{bad:r.error})","null"],
+    ['saved: one entry in one transaction, nothing else on the PO changes, no other record',"{whIn:r.list}","{whIn:r.list,currentStage:'done'}"],
+    ['the test login sees everything and saves nothing',"if(!whiMay(a.u,e.what==='tu'?'tu':'in'))return","if(false)return"],
+    ['another person on the device has his own list',"'groovy-whi-'+k+':'+_phActor().u","'groovy-whi-'+k"],
+    ['an STN number opens its batch, though two wait and the document has another name',"if(!po){const s=await getDocs","if(false){const s=await getDocs"]
+  ]){
+    const T=read('js/wh-receive.js');
+    if(T.indexOf(b[1])<0){s.ok('"'+b[0]+'": the source line is there',false);continue;}
+    let r;try{r=await checks({'js/wh-receive.js':T.split(b[1]).join(b[2])});}catch(e){r={};}
+    s.ok('undone, "'+b[0]+'" fails',r[b[0]]!==true);
+  }
+  return s;
+};
+module.exports.boot=boot;   // tests/smoke-layout.js draws the screen with it
