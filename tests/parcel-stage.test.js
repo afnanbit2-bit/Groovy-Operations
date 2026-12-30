@@ -184,6 +184,13 @@ module.exports=async function(){
   s.ok('a return status beats a delivered category',PS.psStage({status:'Return',statusCategory:'delivered'})==='returned');
   s.ok('Undelivered is not delivered',PS.psStage({status:'Undelivered',statusCategory:'in_transit'})==='attempted');
 
+  s.section('psTone: cleared / uncleared / pending');
+  const T=require(path.join(ROOT,'js/parcel-stage.js'));
+  s.ok('delivered is cleared',T.psTone('delivered')==='cleared');
+  s.ok('returned and out_for_return are uncleared',T.psTone('returned')==='uncleared'&&T.psTone('out_for_return')==='uncleared');
+  s.ok('moving stages are pending',['unbooked','booked','picked_up','in_transit','out_for_delivery','attempted'].every(k=>T.psTone(k)==='pending'));
+  s.ok('cancelled and unknown have no tone',T.psTone('cancelled')===null&&T.psTone('unknown')===null&&T.psTone(null)===null);
+
   s.section('the module is pure');
   const src=require('fs').readFileSync(path.join(ROOT,'js/parcel-stage.js'),'utf8');
   s.ok('no DOM, Firebase or window reference',!/\b(document|window|firebase|getDocs?|localStorage)\b/.test(src.replace(/\/\*[\s\S]*?\*\//g,'')));

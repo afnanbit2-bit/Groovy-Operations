@@ -176,12 +176,24 @@ Two sections of Inventory Intel, drawn by `js/stock-plan.js` (prefix `stkp`) fro
 - Tests: `tests/stock-plan-screens.test.js` (10 rules broken once), six `smoke-layout` fragments ("inventory intel — make next", "inventory intel — sell off"). Review page builder (outside the repo): `/tmp/review-src/build.js`.
 - **Not verified:** live data, a real phone, the real library copy on a device, how long the first plan takes on a phone.
 
+### The pieces to make are laid in a cutting ratio (28 Dec 2026, v582)
+
+Owner: pieces are cut by ratio, 8 at most in one layer, quantity = ratio x layers, and every suggestion in the app follows it. The rule stands once, in New PO (`powFitOf` over `powFit`, js/po-work-core.js; po-flow.md, "Cutting ratio").
+
+- **One door for the screens:** `stkpPcs(it)` in js/stock-plan.js gives `{n, sizes, care, fit, cap}`, with the same facts as New PO's list (`_spoFact`, js/po-suggest.js). `stkpSum(list)` adds a list up. Never show `it.make` or `z.make` as a quantity to make: `make` in js/stock-calc.js is the raw count and stays so. No database read was added.
+- **Who uses it:** rows, headlines, product page and "Most pieces" of Make next; Restock card, its bell row and the copy for Production Ops; Needs Attention; SKU Table and its CSV; article page; Money (put in, brings back, profit).
+- **Smallest PO (30):** compared with the count PLUS the estimate of sizes that were empty all month, before whole layers (`isPO` in js/stock-calc.js). Same in New PO. So a laid PO can be a little under 30, and a top-up a little over. An estimate alone (nothing else to make) is no PO.
+- **First PO of a product:** 150 at most, as in New PO; the product page says so. While the PO list is not loaded this is not known, so nothing is capped, in both.
+- **Careful count:** laid by the same rule, never above the pieces to make. The estimate of an empty size is not slowed down in it.
+- **Still raw, on purpose:** "Counted" and "Careful count" by size on the product page (that is the comparison), the estimate itself, bought-in products (ordered, not cut), and `plan.T` of the calculator, which no screen shows as pieces to make. Ignored, retired and not made here: no pieces to make.
+- Tests: `tests/po-suggest.test.js` (New PO and Make next on the same data: same sizes, totals, ratio; cap, estimate, too small).
+
 ### One count everywhere (26 Dec 2026, step 3, v531)
 
 Every "what to make, how many, what is left" in the app is the plan of `stkPlanNow()`. Screens ask through three functions in `js/shopify.js`: `_siPlanBrief()` (the lists, totals, and `ready` with `why`), `_siPlanOf(code)` (one product: `it` counted, `no` = not counted and why), `_siPlanRepaint()` (a part of the count landed).
 
 - **Restock card (Today) and bell:** the list "make now" in its own order, most lost a day first. For the three who plan (`_siPlanCan`).
-- **SKU Table:** Suggested = the shared pieces per size, days left from the shared pace; first sold, last sold and new drops came here from Advanced. No Reorder Pt.
+- **SKU Table:** Suggested = the laid pieces per size (`stkpPcs`), days left from the shared pace; first sold, last sold and new drops came here from Advanced. No Reorder Pt.
 - **Needs Attention:** signals only (`docs/UNITS_METRICS.md`, 3b), and two tiles to Make next and Sell off. People without those sections get the lists there as plain text with the same numbers and no link.
 - **Article page:** verdict, making time, next batch and pieces by size from the count. An ignored product shows no number to make. Compare and Portfolio keep their own cover measure (a description, not advice).
 - **Not ready** (`stkpBrief`): no library copy, no stock history or today's stock missing, or more than half of the products (ignored ones left out) without a season. Card, bell and tiles say "Restock count not ready: ..." with the way to mend it, never an empty list. A product with no season that is empty and was selling is listed as "Empty and selling, season missing" with sizes and pace, no quantity.
@@ -203,3 +215,6 @@ Every "what to make, how many, what is left" in the app is the plan of `stkPlanN
 - **Device.** Unsent costs and a half-typed box: `groovy-stkm.<user>.op.<id>` / `.draft`; sent when the database answers; `window.stkmOffDevice()` (called by sign-out in `js/auth.js`) tries to send, then removes them.
 - **File maker** (outside the repo): `/mnt/project-files/product-library/plan/web/make-cost-file.js` -> `load/shopify-costs.json`. Review page recipe: `/tmp/money-review.js`.
 - **Tests.** `tests/stock-money.test.js` (25 checks, 16 breaks), six `smoke-layout` fragments ("inventory intel — money"), the emulator file above.
+
+- **Article rollup failures (`shopify-article-rollup-background.js`).** A previous `state:'failed'` no longer forces a full rebuild (that re-read everything after a quota failure and failed again nightly); full is only for no status doc, a `ROLLUP_VERSION` change or a missing `coverage_from`. The rollup is the third source (`article_rollup`, status doc `shopify_rollup_meta/status`, 24 h) in `shopify-sync-watchdog-background.js`: same back-off/quota handling and the same `syncwd_<source>_<day>_<user>` bell rows; a missing status doc is skipped, never run.
+- **Article rollup reads are paged (`pagedGet` in `shopify-article-rollup-background.js`).** Line items, products, snapshots and prior year docs are read 500 docs per query (`startAfter(last doc)` on each query's own order, so no new index), sequentially, ~150 ms apart, under a per-run read budget (nightly 150,000 / full 400,000 docs); the same docs reach `buildRollup` in the same order as before. A quota error or a budget overrun throws before any write: state `failed`, `coverage_from` kept, no year/summary doc touched. `counts` now also carries `pages_read`, `docs_read_total`, `prior_docs_read`. Not run against live Firestore; the budgets are guesses, raise them in `READ_BUDGET` if a real full rebuild trips them.

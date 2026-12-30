@@ -180,10 +180,11 @@ describe('Attendance requests and advances', () => {
   it('worker can send an advance request (pending, own id) with the flag on; owners get the approvals screen, no writes on load', async () => {
     const f = devFixtureAdapter()
     await boot({ role: 'worker', path: '/advances', adapter: f })
-    await setv('#adv-amt', '5000')
+    await setv('#adv-amt', '5,000')
     await setv('#adv-why', 'Medical bill')
     await click('[data-testid=adv-send]')
-    expect(W(f)[0].data).toMatchObject({ employeeId: 'EMP-0042', status: 'pending', amount: 5000, requestedBy: 'dev-worker' })
+    expect(W(f)[0].data).toMatchObject({ employeeId: 'EMP-0042', status: 'pending', amount: 0, wishAmount: 5000, monthDeductionPlan: 1, requestedBy: 'dev-worker' })
+    expect(q('[data-testid=adv-sent]')!.textContent).toContain('Request sent to HR')
     const g = devFixtureAdapter()
     await boot({ role: 'owner', path: '/advances', adapter: g })
     expect(q('[data-testid=advances-staff]')).not.toBeNull()

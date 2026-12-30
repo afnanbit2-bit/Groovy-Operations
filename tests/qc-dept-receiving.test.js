@@ -3,7 +3,7 @@
    (writes buffered and applied on commit, every read and write recorded), with ph-dom.js as the document.
    Held: Start receiving (idempotent stamp); Receive with and without a bundle (lot, recon, pos mirror, stamp); the per-bundle table;
    Void (reason, stays on file); the three close dialogs (ready within tolerance, short by an owner/Mustafa only, exact match under 40);
-   Faizan sees a disabled "ask an owner or Mustafa"; Haris / view-only / Arfat / Kashif get nothing that writes; Reopen owners only;
+   Faizan asks the managers with one press; Haris / view-only / Arfat / Kashif get nothing that writes; Reopen owners only;
    offline refused; double press = one write; failed reads named; a legacy PO is never shown or written.
    Each important guard is reverted once in a scratch copy of the source and a named check must FAIL (the break must land).
    NOT proved here: the rules (tests/rules-emulator-qc.js runs the same commits through the real emulator), geometry (smoke-layout), real Firestore. */
@@ -16,7 +16,7 @@ const ROOT=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=JSON.stringify;
 const NOW=Date.UTC(2026,11,16,7,0,0);
-const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/ph-i18n.js','js/qc-shared.js','js/qc-confirms.js','js/qc-dept.js'];
+const FILES=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/ph-i18n.js','js/qc-shared.js','js/qc-confirms.js','js/vendor-pass.js','js/qc-dept.js'];
 const U={
   afnan:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'},
   ammar:{uid:'u7',u:'ammar',name:'Ammar',role:'owner',email:'ammar@groovy.op'},
@@ -24,6 +24,7 @@ const U={
   arfat:{uid:'u3',u:'arfat',name:'Arfat',role:'manager',email:'arfat@groovy.op'},
   faizan:{uid:'u4',u:'faizan',name:'Faizan',role:'packing',email:'faizan@groovy.op'},
   haris:{uid:'u5',u:'haris',name:'Haris',role:'worker',email:'haris@groovy.op'},
+  shahmeer:{uid:'u9',u:'shahmeer',name:'Shahmeer',role:'worker',email:'shahmeer@groovy.op'},
   uzaib:{uid:'u8',u:'uzaib',name:'Kashif',role:'viewer',email:'uzaib@groovy.op'}
 };
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -140,14 +141,14 @@ async function suiteBody(mut){
   /* 1. pure helpers */
   await SEC('section 1 (line 141)',async()=>{ const m=boot({mut});
     const t=m.R('qcdBundleTable('+J([{bundleNumber:329,size:'M',units:15},{bundleNumber:331,size:'L',units:18},{bundleNumber:330,size:'M',units:19}])+','+J([
-      {status:'live',total:15,bundles:[{id:'329',qty:15}]},{status:'live',total:17,bundles:[{id:'331',qty:17}]},{status:'void',total:19,bundles:[{id:'330',qty:19}]},{status:'live',total:4,sizes:{M:4}}])+')');
+      {status:'live',total:15,sizes:{M:15},bundles:[{id:'329',qty:15}]},{status:'live',total:17,sizes:{L:17},bundles:[{id:'331',qty:17}]},{status:'void',total:19,bundles:[{id:'330',qty:19}]},{status:'live',total:4,sizes:{M:4}}])+')');
     K('bundle table: sorted by bundle number; received per bundle from LIVE lots only (a void lot counts nothing)',t.rows.map(r=>r.id).join()==='329,330,331'&&t.rows[0].recv===15&&t.rows[1].recv===0&&t.rows[2].recv===17);
-    K('bundle table: status words (Received / Not received yet / 1 short) and a lot with no bundle list is "loose"',t.rows[0].status.text==='Received'&&t.rows[1].status.text==='Not received yet'&&t.rows[2].status.text==='1 short'&&t.loose===4);
+    K('bundle table: status words (Received / 1 short), a lot with no bundle list is "loose" and its size says how much is in',t.rows[0].status.text==='Received'&&t.rows[1].status.text==='Size M: 19 of 34 in'&&t.rows[2].status.text==='1 short'&&t.loose===4);
     const mm=(total,recv)=>m.R('(function(){const rc={ok:true,tolBasis:"total",phase:"receiving",verdict:{tolPct:2,total:{cut:'+total+',recv:'+recv+',allow:phQcTolerance('+total+').pieces,state:"short"}}};return qcdCloseMath(rc);})()');
     K('close math: 70 pcs -> tolerance 1, ready from 69; 30 pcs -> exact match, tolerance 0; 100 pcs -> 2',mm(70,69).allow===1&&mm(70,69).readyFrom===69&&mm(30,29).tol.exact===true&&mm(30,29).allow===0&&mm(100,94).allow===2);
     const pl=(phase,u)=>m.R('qcdClosePlan({ok:true,phase:"'+phase+'"},"'+u+'").kind');
-    K('close plan: ready -> faizan and owners close; short/receiving -> only afnan/ammar/mustafa, faizan is blocked; M2: haris is the same as faizan; arfat/uzaib none',
-      pl('ready','faizan')==='ready'&&pl('short','mustafa')==='short'&&pl('receiving','afnan')==='short'&&pl('short','faizan')==='blocked'&&pl('receiving','faizan')==='blocked'&&pl('ready','haris')==='ready'&&pl('short','haris')==='blocked'&&pl('ready','arfat')==='none'&&pl('ready','uzaib')==='none'&&pl('awaiting_qc','afnan')==='none'&&pl('closed','afnan')==='none'); });
+    K('close plan: ready -> faizan and owners close; short/receiving -> only afnan/ammar/mustafa, faizan is blocked; M2: haris and shahmeer are the same as faizan; arfat/uzaib none',
+      pl('ready','faizan')==='ready'&&pl('short','mustafa')==='short'&&pl('receiving','afnan')==='short'&&pl('short','faizan')==='blocked'&&pl('receiving','faizan')==='blocked'&&pl('ready','haris')==='ready'&&pl('short','haris')==='blocked'&&pl('ready','shahmeer')==='ready'&&pl('short','shahmeer')==='blocked'&&pl('receiving','shahmeer')==='blocked'&&pl('ready','arfat')==='none'&&pl('ready','uzaib')==='none'&&pl('awaiting_qc','afnan')==='none'&&pl('closed','afnan')==='none'); });
   /* 2. start receiving, idempotent */
   await SEC('section 2 (line 152)',async()=>{ const m=boot({mut,po:{qcStartedAt:undefined}});delete m.fk.store['pos/'+PO].qcStartedAt;
     await m.open();
@@ -157,6 +158,50 @@ async function suiteBody(mut){
     K('Start receiving stamps qcStartedAt/By once (two quick presses = one write) and the screen shows the stamp',stamps.length===1&&typeof m.pos().qcStartedAt==='number'&&m.pos().qcStartedBy==='faizan'&&/Start receiving \(done/.test(m.txt()));
     const r2=await m.R('phQcStartReceiving("'+PO+'")');
     K('a second start is a no-op answered already:true',r2.ok===true&&r2.already===true&&m.fk.log.writes.filter(w=>w.path==='pos/'+PO&&w.data&&w.data.qcStartedAt).length===1); });
+  /* 2b. pieces at an outside vendor (js/vendor-pass.js) */
+  await SEC('section 2b',async()=>{ const m=boot({mut,user:'mustafa'}),P=x=>{m.fk.store['gatepasses/GP-1286']=Object.assign({id:'GP-1286',poId:PO,gpType:'garments',gpReason:'process',purpose:'Sublimation',dest:'Aqib Sublimation',expectReturn:true,totalUnits:70},x||{});};
+    P();await m.open();
+    await receive(m,'329',15);
+    K('receiving pieces that are all at the vendor is refused with the pass, the count and the vendor; nothing is saved',m.lots().length===0&&/GP-1286: 70 pieces are still at Aqib Sublimation\. No more pieces can be received now/.test(m.txt()));
+    P({returnedQty:15});await m.press('Save receipt');await sleep(60);
+    K('the pieces that came back can be received',m.lots().length===1&&m.lots()[0].total===15);
+    await m.press('Close PO short');m.setIn('qcd-dlg-reason','the vendor lost them');m.setIn('qcd-dlg-cause','other');
+    m.click(m.byId('qcd-dlg-go'));await sleep(120);
+    K('closing is refused while the pass is open',/GP-1286: 55 pieces are still at Aqib Sublimation\. Record their return, or close the gate pass short, first/.test(m.txt())&&m.recon().phase!=='closed');
+    P({returnedQty:67,expectReturn:false,closedShort:true});m.ctx.allPasses=[m.fk.store['gatepasses/GP-1286']];await m.open();
+    K('pieces lost at the vendor: cut, lost and expected each have a row, and the count is out of what is expected',/Cut\s*70 pcs\s*Lost at a vendor\s*3 pcs\s*Expected\s*67 pcs/.test(m.txt())&&/15 of 67 received/.test(m.txt())); });
+  /* 2c. an outside job without its gate pass, the list, the question to the managers */
+  await SEC('section 2c',async()=>{
+    const GP=(id,purpose,dest,o)=>Object.assign({id:id,ts:NOW-DAY,poId:PO,gpType:'garments',gpReason:'process',purpose:purpose,dest:dest,expectReturn:true,totalUnits:70,returnedQty:0,items:[{size:'M',units:34},{size:'L',units:36}]},o||{});
+    const jobs=[{kind:'printing',vendor:'Asghar Printing'},{kind:'embroidery',vendor:'Nisa Embroidery'}];
+    const go=async(user,po,passes,rec)=>{const m=boot({mut,user:user,po:Object.assign({jobs:jobs},po||{}),globals:{_gppPassState:()=>({ok:true}),povPapers:()=>[],gpnStatus:()=>({label:''})},seed:[fk=>{passes.forEach(p=>{fk.store['gatepasses/'+p.id]=p;});}]});m.ctx.allPasses=passes;
+      if(rec){await m.open();for(const[z,n]of rec){await m.press('Receive pieces');m.setIn('qcd-rs-bundle','');m.setIn('qcd-rs-size',z);m.setIn('qcd-rs-pcs',String(n));await m.press('Save receipt');await sleep(60);}}return m;};
+    const back=GP('GP-1','Printing','Asghar Printing',{expectReturn:false,returnedQty:70});
+    const list=async m=>{m.ctx.location.hash='';m.R('_qcd.detail="";');m.ctx.document.getElementById('main-content').textContent='';m.ctx.qcdRenderPage(m.ctx.document.getElementById('main-content'));await settle(()=>/PO-366/.test(m.txt()),2000);await sleep(30);return m.txt();};
+    let m=await go('faizan',null,[back],[['M',34],['L',36]]);
+    K('embroidery never sent: QC sees the job, the next step and the button for the gate pass; Close is off',/Embroidery is not done\. Make the gate pass for Nisa Embroidery/.test(m.txt())&&!!m.btn('Make gate pass for Nisa Embroidery')&&m.btn('Close PO').disabled===true&&!/can close as Ready/.test(m.txt()));
+    K('bundle rows after receiving by size say so, never "Not received yet"',!/Not received yet/.test(m.txt())&&(m.txt().match(/Size M is all in/g)||[]).length===2&&(m.txt().match(/Size L is all in/g)||[]).length===2);
+    let l=await list(m);
+    K('the list says where the pieces are: embroidery due, no Close button on the row',/Outside work first/.test(l)&&/Embroidery at Nisa Embroidery: make the gate pass/.test(l)&&!m.btn('Close PO')&&!/Ready to close/.test(l));
+    m=await go('mustafa',null,[back],[['M',34],['L',36]]);
+    await m.press('Close without Embroidery');m.click(m.byId('qcd-dlg-go'));await sleep(60);
+    const asked=/at least 5 characters/.test(m.txt())&&m.recon().status!=='closed';
+    m.setIn('qcd-dlg-reason','Customer took it plain');m.click(m.byId('qcd-dlg-go'));await sleep(150);
+    K('a manager closes without the job only with a reason, and the closed PO shows it and how to come back',asked&&m.recon().status==='closed'&&/Closed without Embroidery: Customer took it plain \(Mustafa\)/.test(m.txt())&&/reopens the PO/.test(m.txt()));
+    m=await go('faizan',null,[GP('GP-1','Printing','Asghar Printing',{returnedQty:10})]);l=await list(m);
+    K('the list says where the pieces are: 60 at the printer, 10 back can be received',/At Asghar Printing: 60\. Not started/.test(l)&&!!m.btn('Start receiving'));
+    K('the search finds a PO by the vendor that has it',m.R('qcdMatches(_qcd.rows[0],"asghar")')===true&&m.R('qcdMatches(_qcd.rows[0],"febknit")')===false);
+    m=await go('faizan',null,[GP('GP-1','Printing','Asghar Printing')]);l=await list(m);
+    K('the list says where the pieces are: all out, so nothing to start',/At Asghar Printing: 70/.test(l)&&!/Not started/.test(l)&&!m.btn('Start receiving')&&!!m.btn('Open'));
+    m=await go('faizan',{jobs:[],work:{dye:{vendor:'Febknit'}}},[GP('GP-2','Garment dye','Febknit')]);
+    m.fk.store['pos/'+PO].packingReceipts=[];delete m.fk.store['gatepasses/GP-2'];m.ctx.allPasses=[];await m.open();for(const[z,n]of[['M',34],['L',36]]){await m.press('Receive pieces');m.setIn('qcd-rs-bundle','');m.setIn('qcd-rs-size',z);m.setIn('qcd-rs-pcs',String(n));await m.press('Save receipt');await sleep(60);}
+    m.ctx.allPasses=[GP('GP-2','Garment dye','Febknit')];l=await list(m);
+    K('the list says where the pieces are: at the dye after QC counted them, not ready to close',/At Febknit: 70/.test(l)&&!/Exact match/.test(l)&&!m.btn('Close PO'));
+    m=await go('faizan',{jobs:[]},[],[['M',30]]);
+    K('half a size typed by size: the row says how much of the size is in',/Size M: 30 of 34 in/.test(m.txt()));
+    await m.press('Close PO');const b=m.btn('Ask Afnan, Ammar and Mustafa to close it short');m.click(b);m.click(b);await sleep(120);
+    K('the question to the managers is written once and the screen says it was sent, by whom',m.pos().qcAsk&&m.pos().qcAsk.recv===30&&m.fk.log.writes.filter(w=>w.data&&w.data.qcAsk).length===1&&/were asked on 16 Dec .* by Faizan/.test(m.txt()));
+    await m.press('Close PO');K('asked again: no button, only that it was sent',!m.btn('Ask Afnan, Ammar and Mustafa to close it short')&&/were asked on/.test(m.txt())); });
   /* 3. receiving */
   await SEC('section 3 (line 161)',async()=>{ const m=boot({mut});
     await m.open();
@@ -200,18 +245,34 @@ async function suiteBody(mut){
     await receive(m,'329',15);await receive(m,'330',19);await receive(m,'331',17);await receive(m,'332',18);
     K('69 of 70: chips say within tolerance, per-size gap L flagged "does not block"',/69 of 70 received/.test(m.txt())&&/Within tolerance: can close as Ready/.test(m.txt())&&/Size L: 35 of 36 \(flagged, does not block\)/.test(m.txt()));
     await m.press('Close PO as Ready');
-    K('close dialog A shows the math (70 pcs, 2% of 70 = 1.4, tolerance 1 pc, received 69, missing 1) and Close as Ready',/Close PO-366 as Ready/.test(m.txt())&&/1\.4/.test(m.txt())&&/Tolerance \(rounded to nearest, half up\)/.test(m.txt())&&!!m.btn('Close as Ready'));
+    K('close dialog A shows the math (70 pcs, 2% of 70 = 1.4, tolerance 1 pc, received 69, missing 1) and Close as Ready',/Close PO-366 as Ready/.test(m.txt())&&/1\.4/.test(m.txt())&&/Allowed difference/.test(m.txt())&&!!m.btn('Close as Ready'));
     const b=m.btn('Close as Ready');m.click(b);m.click(b);await sleep(150);
     const closes=m.fk.log.writes.filter(w=>w.path==='po_qc_recon/'+PO&&w.data&&w.data.status==='closed');
     K('Faizan closes as Ready: ONE write (double press = one), recon closed, PO completed',closes.length===1&&m.recon().status==='closed'&&m.pos().currentStage==='completed'&&m.toasts.some(t=>/closed as Ready/.test(t.m)));
     K('after closing: no Receive / Close buttons for Faizan, no Reopen for him',!m.btn('Receive pieces')&&!m.btn('Close PO as Ready')&&!m.btn('Reopen')); });
+  /* 6b. Shahmeer (27 Dec 2026): the QC floor like Faizan and Haris. Receives, closes a ready PO as Ready end to end; close short stays a manager's. Ammar closes too. */
+  await SEC('section 6b (Shahmeer and Ammar plain close)',async()=>{ const m=boot({mut,user:'shahmeer'});await m.open();
+    K('Shahmeer sees the receive button on a started PO',!!m.btn('Receive pieces'));
+    await receive(m,'329',15);await receive(m,'330',19);await receive(m,'331',17);await receive(m,'332',18);
+    K('Shahmeer: the close plan is ready and the Close PO as Ready button is enabled',m.R('qcdClosePlan({ok:true,phase:"ready"},"shahmeer").kind')==='ready'&&!!m.btn('Close PO as Ready')&&m.btn('Close PO as Ready').disabled!==true);
+    await m.press('Close PO as Ready');
+    const b=m.btn('Close as Ready');m.click(b);await sleep(150);
+    K('Shahmeer closes as Ready: recon closed by shahmeer, PO completed',m.recon().status==='closed'&&m.recon().closedBy==='shahmeer'&&m.pos().currentStage==='completed'&&m.toasts.some(t=>/closed as Ready/.test(t.m)));
+    K('after closing: no Reopen for Shahmeer (an owner reopens)',!m.btn('Reopen'));
+    const a=boot({mut});await a.open();
+    await receive(a,'329',15);await receive(a,'330',19);await receive(a,'331',17);await receive(a,'332',18);
+    a.who('ammar');await a.open();
+    K('Ammar: the close plan is ready and the Close PO as Ready button is enabled',a.R('qcdClosePlan({ok:true,phase:"ready"},"ammar").kind')==='ready'&&!!a.btn('Close PO as Ready')&&a.btn('Close PO as Ready').disabled!==true);
+    await a.press('Close PO as Ready');
+    a.click(a.btn('Close as Ready'));await sleep(150);
+    K('Ammar closes as Ready: recon closed by ammar, PO completed',a.recon().status==='closed'&&a.recon().closedBy==='ammar'&&a.pos().currentStage==='completed'); });
   /* 6. close short: faizan blocked, manager reasons */
   await SEC('Faizan sees the disabled close-short button (close short)',async()=>{ const m=boot({mut,po:{qty:100,sizes:{M:50,L:50},cutQty:{M:50,L:50}}});
     m.fk.store['bundles/B329'].units=50;m.fk.store['bundles/B330'].units=50;m.fk.store['bundles/B330'].size='L';delete m.fk.store['bundles/B331'];delete m.fk.store['bundles/B332'];
     await m.open();await receive(m,'329',50);await receive(m,'330',44);
     K('94 of 100 is below tolerance (limit 2): the chip says so',/Below tolerance: short by 6 \(limit 2\)/.test(m.txt()));
     await m.press('Close PO');
-    K('Faizan sees the disabled "Close short: ask an owner or Mustafa" and no reason box',!!m.btn('Close short: ask an owner or Mustafa')&&m.btn('Close short: ask an owner or Mustafa').disabled===true&&!m.byId('qcd-dlg-reason'));
+    K('Faizan sees "Ask the managers to close it short" and no reason box',!!m.btn('Ask Afnan, Ammar and Mustafa to close it short')&&!m.byId('qcd-dlg-reason'));
     const r=await m.R('phQcClose("'+PO+'",{expectedRev:'+m.recon().rev+'})');
     K('and the writer refuses Faizan too (forbidden, nothing written)',r.ok===false&&r.code==='forbidden'&&m.recon().status!=='closed');
     m.who('mustafa');await m.open();await m.press('Close PO short');
@@ -228,7 +289,7 @@ async function suiteBody(mut){
     await m.open();await receive(m,'329',15);await receive(m,'330',14);
     K('under 40: the screen says exact match needed, 1 piece missing, no tolerance',/Exact match needed: 1 piece missing/.test(m.txt())&&/under 40 units: exact match/.test(m.txt()));
     await m.press('Close PO');
-    K('Faizan: dialog C with the disabled "Close as Ready (not allowed)"; nothing closes',!!m.btn('Close as Ready (not allowed)')&&m.btn('Close as Ready (not allowed)').disabled===true&&!m.btn('Close as Ready'));
+    K('Faizan: dialog C has no way to close it, only to ask the managers',!!m.btn('Ask Afnan, Ammar and Mustafa to close it short')&&!m.btn('Close as Ready'));
     await m.press('Back');
     await receive(m,'330',1);
     K('after the last piece (30 of 30) the PO is exact and Close as Ready is offered',/30 of 30 received/.test(m.txt())&&/Exact match: can close as Ready/.test(m.txt()));
@@ -282,7 +343,10 @@ async function suiteBody(mut){
     // M2: Haris has equal rights: his rows read Start receiving, like Faizan's
     const h=boot({mut,user:'haris'});h.ctx.location.hash='';h.ctx.document.getElementById('main-content').textContent='';h.ctx.qcdRenderPage(h.ctx.document.getElementById('main-content'));h.ctx.qcdSetTab('live');
     await settle(()=>/Not started|Open|Start receiving/.test(h.txt()),3000);await sleep(30);
-    K('M2: Haris rows read Start receiving (equal rights with Faizan)',!!h.btn('Start receiving')); });
+    K('M2: Haris rows read Start receiving (equal rights with Faizan)',!!h.btn('Start receiving'));
+    const sh=boot({mut,user:'shahmeer'});sh.ctx.location.hash='';sh.ctx.document.getElementById('main-content').textContent='';sh.ctx.qcdRenderPage(sh.ctx.document.getElementById('main-content'));sh.ctx.qcdSetTab('live');
+    await settle(()=>/Not started|Open|Start receiving/.test(sh.txt()),3000);await sleep(30);
+    K('Shahmeer rows read Start receiving (equal rights with Faizan and Haris)',!!sh.btn('Start receiving')); });
   await SEC('section 16 (line 284)',async()=>{ const fx=(m)=>{};
     const m=boot({mut,user:'faizan',seed:[fk=>{
       fk.store['po_qc_recon/'+PO]={fbKey:PO,poId:PO,status:'locked',rev:2,tolPct:2,tolBasis:'total',lotCount:1,voidCount:0,overrides:[],
@@ -300,7 +364,8 @@ async function suiteBody(mut){
 const DAY2=86400000;
 const MUTS=[
   ['void button hidden/allowed for anyone (no ownership/window check)','js/qc-dept.js',[["l.status!=='live')return false;\n  if(_qcdIsManager())return true;","l.status!=='live')return false;\n  if(true)return true;"]],'void ownership'],
-  ['Faizan may close short (plan always short)','js/qc-dept.js',[["return mgr?{kind:'short',why:''}:{kind:'blocked',why:ov?'Close over: ask an owner or Mustafa':'Close short: ask an owner or Mustafa'};","return {kind:'short',why:''};"]],'Faizan sees the disabled'],
+  ['Faizan may close short (plan always short)','js/qc-dept.js',[["return mgr?{kind:'short',why:'',drop:drop}:{kind:'blocked',","return true?{kind:'short',why:'',drop:drop}:{kind:'blocked',"]],'close plan: ready'],
+  ['the list ignores the passes','js/qc-dept.js',[["const w=isClosed||!r.ok?null:_qcdOutside(po,recv);","const w=null;"]],'the list says where the pieces are'],
   ['reopen shown to managers, not only owners','js/qc-dept.js',[["if(_qcdIsOwner()&&closed){","if(_qcdIsManager()&&closed){"]],'Mustafa never sees Reopen'],
   ['double press not guarded on the close dialog','js/qc-dept.js',[["if(_qcd.busy[key])return{ok:false,code:'busy'};\n  const setMsg=function(t){if(D)","const setMsg0=0;\n  const setMsg=function(t){if(D)"]],'ONE write'],
   ['receive without validating pieces','js/qc-dept.js',[["if(!/^\\d+$/.test(String(S.pcs).trim())||!(n>=1)||n>100000){","if(false){"]],'0 pieces refused on the sheet itself'],

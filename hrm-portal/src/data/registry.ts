@@ -42,8 +42,8 @@ export interface DoctypeDef {
    */
   create?: { keys: string[]; ownerField?: string; ownerUsername?: string; requestedBy?: string; initial?: Record<string, unknown>; staffOnly?: boolean }
   /**
-   * A worker's ONE document whose id IS their employee id (loan_requests/{employeeId}): `createOwnDoc` writes it (keys whitelisted, `requestedBy` = their login name, `initial` values held) and
-   * `deleteOwnDoc` removes it. Workers have no update. Staff never use these.
+   * A worker's own document under the id `{employeeId}_{requestedAt}` (loan_requests): `createOwnDoc` writes it (keys whitelisted, `requestedBy` = their login name, `initial` values held).
+   * Workers have no update and no delete. Staff never use this.
    */
   ownIdDoc?: { keys: string[]; requestedBy: string; initial: Record<string, unknown> }
   /** Whole-document `set` by an owner/manager (a decision builds the full document the rules judge). Workers never. */
@@ -186,14 +186,15 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     scope: 'own',
     own: { kind: 'field', field: 'employeeId' },
     fields: {
-      employee: 'employeeId', employee_name: 'employeeName', amount: 'amount', reason: 'reason', requested_by: 'requestedBy', requested_at: 'requestedAt', status: 'status',
+      employee: 'employeeId', employee_name: 'employeeName', amount: 'amount', wish_amount: 'wishAmount', hr_note: 'hrNote', reason: 'reason', requested_by: 'requestedBy', requested_at: 'requestedAt', status: 'status',
       approved_by: 'approvedBy', approved_at: 'approvedAt', rejection_reason: 'rejectionReason', notes: 'notes', repayment_months: 'monthDeductionPlan', remaining_balance: 'remainingBalance', repaid_at: 'repaidAt',
       paid_via: 'paidVia', paid_on: 'paidOn', paid_by: 'paidBy', edited_at: 'editedAt', edited_by: 'editedBy', edited_by_name: 'editedByName',
     },
     create: {
-      keys: ['id', 'employeeId', 'employeeName', 'amount', 'reason', 'requestedBy', 'requestedAt', 'status', 'approvedBy', 'approvedAt', 'rejectionReason', 'paidVia', 'paidOn', 'paidBy', 'notes', 'monthDeductionPlan', 'remainingBalance'],
+      // a worker's request: exactly the 9 keys firestore.rules wrqAdvOk accepts (amount is the DECIDED figure and starts 0; the worker only gives a reason and a wish)
+      keys: ['employeeId', 'employeeName', 'reason', 'wishAmount', 'amount', 'monthDeductionPlan', 'requestedBy', 'requestedAt', 'status'],
       ownerField: 'employeeId', requestedBy: 'requestedBy',
-      initial: { status: 'pending', approvedBy: '', approvedAt: 0, rejectionReason: '', paidVia: '', paidOn: '', paidBy: '' },
+      initial: { status: 'pending', amount: 0, monthDeductionPlan: 1 },
     },
     // Phase 6: the approval queue. A new request by staff is a whole document (setStaff with an auto id from addStaff); approve, reject and mark paid are single-key patches.
     staffAdd: true,
@@ -347,6 +348,17 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     fields: identity(['items', 'updatedAt', 'updatedBy']),
     staffSet: true,
   },
+  // hrm_public/org: leads {department: employeeId} and seats [{id,title,department,reportsTo,office,state}] are the edited source (ids and titles only); `nodes` is the derived worker copy (logic/hierarchy.ts buildOrgCopy:
+  // id, name, title, department, reportsTo, office, lead; no pay, grade, CNIC or phone). Written only by stores/org.ts (owner or manager session). Today the existing hrm_public rule applies (read signedIn, write owner or manager);
+  // owner-only write plus a shape check is a later, separate rules change (rules-for-org-tree.md).
+  'Public Org': {
+    doctype: 'Public Org',
+    collection: 'hrm_public',
+    scope: 'all',
+    own: null,
+    fields: identity(['nodes', 'leads', 'seats', 'updatedAt', 'updatedBy']),
+    staffSet: true,
+  },
   // Phase 3 (all four: owner/manager read only; the portal writes them exactly as the main app does, behind the write flags in config/flags.ts).
   // attendance_corrections/{empId}_{date}: js/hrm-corrections.js. Rules: read isOM, create/update afnan/ammar/mustafa, never delete.
   'Attendance Correction': {
@@ -407,7 +419,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     scope: 'own',
     own: null,
     fields: Object.fromEntries(
-      ['ref', 'title', 'dept', 'desig', 'reportsTo', 'location', 'employmentType', 'workplaceType', 'vacancies', 'shift', 'issueDate', 'closeDate', 'urgent', 'description', 'responsibilities', 'education', 'expMin', 'expMax', 'mustSkills', 'niceSkills', 'languages', 'machines', 'physical', 'docsNeeded', 'questions', 'salaryMin', 'salaryMax', 'payType', 'overtime', 'benefits', 'probationMonths', 'sources', 'reviewer', 'rounds', 'autoReject', 'status', 'posted', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'rev', 'channels', 'grade', 'notes', 'neededBy'].map((k) => [k, k]),
+      ['ref', 'title', 'dept', 'desig', 'reportsTo', 'location', 'employmentType', 'workplaceType', 'vacancies', 'shift', 'issueDate', 'closeDate', 'urgent', 'description', 'responsibilities', 'education', 'expMin', 'expMax', 'mustSkills', 'niceSkills', 'languages', 'machines', 'physical', 'docsNeeded', 'questions', 'salaryMin', 'salaryMax', 'payType', 'overtime', 'benefits', 'probationMonths', 'sources', 'reviewer', 'rounds', 'autoReject', 'status', 'posted', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'rev', 'channels', 'grade', 'notes', 'neededBy', 'apprState', 'appr', 'apprHist'].map((k) => [k, k]),
     ),
     staffSet: true,
     staffAdd: true,
@@ -456,9 +468,9 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     collection: 'employees',
     scope: 'own',
     own: { kind: 'docId', fallbackField: 'username' },
-    fields: identity(['id', 'name', 'username', 'designation', 'department', 'basicSalary', 'joinDate', 'k40UserId', 'shiftStart', 'shiftEnd', 'phone', 'cnic', 'bankAccount', 'status', 'address', 'notes', 'updatedAt', 'createdBy', 'createdAt', 'payCycle', 'payType', 'onPayroll', 'paygrade', 'paygradeBasis', 'paygradeFrom', 'paygradeSetAt', 'paygradeSetBy', 'loanMonthlyDeduction', 'purchasingDeduction', 'advanceBalance', 'loanBalance', 'advanceClears', 'reportsTo', 'deactivatedReason', 'deactivatedAt', 'exitDate', 'cutMasterAlias', 'dateOfBirth', 'referenceIncome', 'referenceIncomeBasis', 'referenceIncomeWeeks', 'referenceIncomeFromSlips', 'referenceIncomeSetAt', 'referenceIncomeSetBy', 'referenceIncomeNote']),
+    fields: identity(['id', 'name', 'username', 'designation', 'department', 'basicSalary', 'joinDate', 'k40UserId', 'shiftStart', 'shiftEnd', 'phone', 'cnic', 'bankAccount', 'status', 'address', 'notes', 'updatedAt', 'createdBy', 'createdAt', 'payCycle', 'payType', 'onPayroll', 'paygrade', 'paygradeBasis', 'paygradeFrom', 'paygradeSetAt', 'paygradeSetBy', 'loanMonthlyDeduction', 'purchasingDeduction', 'advanceBalance', 'loanBalance', 'advanceClears', 'reportsTo', 'office', 'deactivatedReason', 'deactivatedAt', 'exitDate', 'cutMasterAlias', 'dateOfBirth', 'referenceIncome', 'referenceIncomeBasis', 'referenceIncomeWeeks', 'referenceIncomeFromSlips', 'referenceIncomeSetAt', 'referenceIncomeSetBy', 'referenceIncomeNote']),
     staffAdd: true,
-    staffUpdate: ['name', 'username', 'designation', 'department', 'basicSalary', 'joinDate', 'k40UserId', 'shiftStart', 'shiftEnd', 'phone', 'cnic', 'bankAccount', 'status', 'address', 'notes', 'updatedAt', 'payCycle', 'payType', 'onPayroll', 'paygrade', 'paygradeBasis', 'paygradeFrom', 'paygradeSetAt', 'paygradeSetBy', 'loanMonthlyDeduction', 'advanceBalance', 'advanceClears', 'deactivatedReason', 'deactivatedAt', 'exitDate', 'cutMasterAlias', 'dateOfBirth'],
+    staffUpdate: ['name', 'username', 'designation', 'department', 'basicSalary', 'joinDate', 'k40UserId', 'shiftStart', 'shiftEnd', 'phone', 'cnic', 'bankAccount', 'status', 'address', 'notes', 'updatedAt', 'payCycle', 'payType', 'onPayroll', 'paygrade', 'paygradeBasis', 'paygradeFrom', 'paygradeSetAt', 'paygradeSetBy', 'loanMonthlyDeduction', 'advanceBalance', 'advanceClears', 'deactivatedReason', 'deactivatedAt', 'exitDate', 'cutMasterAlias', 'dateOfBirth', 'reportsTo', 'office'],
     staffTx: true,
   },
   // increment_logs: read only here (a salary increment is recorded in the main app; rules: read isOM, write owners).
@@ -475,7 +487,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     collection: 'loans',
     scope: 'own',
     own: { kind: 'field', field: 'employeeId' },
-    fields: identity(['id', 'employeeId', 'employeeName', 'startMonth', 'endMonth', 'reason', 'approvedBy', 'approvedByU', 'approvedAt', 'status', 'paidVia', 'paidOn', 'remainingBalance', 'paymentHistory', 'notes', 'eligibility', 'override', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia', 'requestNote', 'termsHistory', 'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind', 'policySnapshot', 'rejectedBy', 'rejectedByName', 'rejectedAt', 'rejectReason', 'removedAt', 'removedBy', 'removedByName', 'removeReason', 'removedFromStatus', 'removedEmployeeEffect', 'installmentSetBy', 'installmentSetByName', 'installmentSetAt', 'installmentSuggested', 'completedAt', 'loanType', 'amount', 'installment', 'editedAt', 'editedBy', 'editedByName']),
+    fields: identity(['id', 'fromRequestId', 'employeeId', 'employeeName', 'startMonth', 'endMonth', 'reason', 'approvedBy', 'approvedByU', 'approvedAt', 'status', 'paidVia', 'paidOn', 'remainingBalance', 'paymentHistory', 'notes', 'eligibility', 'override', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia', 'requestNote', 'termsHistory', 'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind', 'policySnapshot', 'rejectedBy', 'rejectedByName', 'rejectedAt', 'rejectReason', 'removedAt', 'removedBy', 'removedByName', 'removeReason', 'removedFromStatus', 'removedEmployeeEffect', 'installmentSetBy', 'installmentSetByName', 'installmentSetAt', 'installmentSuggested', 'completedAt', 'loanType', 'amount', 'installment', 'editedAt', 'editedBy', 'editedByName']),
     staffAdd: true,
     staffUpdate: ['status'],
     staffTx: true,
@@ -490,20 +502,20 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     fields: identity(['employeeId', 'grade', 'ok', 'maxAmount', 'maxMonths', 'cap', 'interestPct', 'basisAmount', 'basisKind', 'updatedAt', 'updatedBy']),
     staffSet: true,
   },
-  // loan_requests/{employeeId}: a worker's ONE loan request (the doc id is their employee id). The worker creates and may delete it, never update it; HR approves or rejects. Nothing a worker writes lands in `loans`.
+  // loan_requests/{employeeId}_{requestedAt}: a worker's loan request (23 Dec 2026): a reason and a wish, nothing else. The worker creates it (7 keys, status pending), never updates or deletes it. Owners and
+  // Mustafa decide: a patch of status, decidedBy, decidedAt, decisionNote and (approved) approvedAmount + approvedMonths. Nothing a worker writes lands in `loans`.
   'Loan Request': {
     doctype: 'Loan Request',
     collection: 'loan_requests',
     scope: 'own',
-    own: { kind: 'docId', fallbackField: 'requestedBy' },
-    fields: identity(['id', 'employeeId', 'employeeName', 'requestNote', 'reason', 'startMonth', 'endMonth', 'paidVia', 'paidOn', 'notes', 'approvedBy', 'approvedAt', 'override', 'status', 'remainingBalance', 'paymentHistory', 'eligibility', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia',
-      'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind', 'rejectedBy', 'rejectedAt', 'rejectReason']),
+    own: { kind: 'field', field: 'employeeId' },
+    fields: identity(['employeeId', 'employeeName', 'reason', 'wishAmount', 'requestedBy', 'requestedAt', 'status', 'decidedBy', 'decidedAt', 'decisionNote', 'approvedAmount', 'approvedMonths']),
     ownIdDoc: {
-      keys: ['id', 'requestNote', 'employeeId', 'employeeName', 'startMonth', 'endMonth', 'reason', 'approvedBy', 'approvedAt', 'status', 'paidVia', 'paidOn', 'remainingBalance', 'paymentHistory', 'notes', 'eligibility', 'override', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia',
-        'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind'],
+      keys: ['employeeId', 'employeeName', 'reason', 'wishAmount', 'requestedBy', 'requestedAt', 'status'],
       requestedBy: 'requestedBy',
-      initial: { status: 'pending', approvedBy: '', approvedAt: null, override: null, paymentHistory: [], createdVia: 'policy' },
+      initial: { status: 'pending' },
     },
+    staffUpdate: ['status', 'decidedBy', 'decidedAt', 'decisionNote', 'approvedAmount', 'approvedMonths'],
   },
   // employee_exits/{employeeId}: js/hrm-exit.js. Rules: read isOM, create/update afnan/ammar/mustafa.
   'Employee Exit': {

@@ -309,32 +309,6 @@ function phWorkdayNext(day,cal){
   const n=_phNextWorkNum(_phCalSets(phSettings(cal)),phDayNum(d));
   return n===null?null:phDayFromNum(n);
 }
-// WP10: the first working day on or after `from` that still has ROOM for `units` pieces (planned load + units <= daily capacity), looking up to
-// `horizon` (default 120) days ahead. An empty day always counts (a PO bigger than a whole day's capacity still needs a day). `load` is a function
-// day -> pieces already planned, or a plain {day:pieces} map; a day it cannot answer counts as empty. units unknown/0 = just the first working day.
-// If no day within the horizon has room, the first working day is returned (a plan is never left without a default). null only for a bad `from`.
-function phNextDayWithRoom(o){
-  const x=o&&typeof o==='object'?o:{};
-  const from=phDay(x.from);if(from===null)return null;
-  const S=phSettings(x.settings||{});
-  const cap=S.dailyCapacity;
-  const u=phWhole(x.units);
-  const horizon=Math.max(1,phWhole(x.horizon)||120);
-  const loadOf=function(d){
-    let l=0;
-    try{l=typeof x.load==='function'?x.load(d):(x.load&&typeof x.load==='object'?x.load[d]:0);}catch(e){l=0;}
-    return typeof l==='number'&&isFinite(l)&&l>0?l:0;
-  };
-  let first=null;
-  for(let i=0;i<horizon;i++){
-    const d=phDayAdd(from,i);if(d===null)break;
-    if(!phIsWorkday(d,x.settings||{}))continue;
-    if(first===null)first=d;
-    const l=loadOf(d);
-    if(u===null||u<=0||typeof cap!=='number'||!(cap>0)||l===0||l+u<=cap)return d;
-  }
-  return first;
-}
 // Signed working days from a to b: b after a counts the working days d with a < d <= b;
 // b before a is the negative of the days with b < d <= a. Additive: wd(a,c) = wd(a,b) + wd(b,c).
 function phWorkdaysBetween(a,b,cal){
@@ -894,13 +868,6 @@ function phPoUnits(po){
 // them are noise. ONE predicate; every Production Ops model filters its PO list through phMonitoredRows at its entry point.
 function phIsMonitored(po){return !!po&&typeof po==='object'&&po.flow===2;}
 function phMonitoredRows(rows){return Array.isArray(rows)?rows.filter(phIsMonitored):rows;}
-// older POs that are NOT monitored and not cancelled (the number the honest line shows). Null when the list is not an array (never 0 for an unread list).
-function phLegacyCount(rows){
-  if(!Array.isArray(rows))return null;
-  let n=0;
-  rows.forEach(function(p){if(p&&typeof p==='object'&&!phIsMonitored(p)&&p.poStatus!=='cancelled')n++;});
-  return n;
-}
 // Counts and pieces per stage. Cancelled POs are left out of every figure and only counted
 // (`cancelled`); `unknown` is the POs in a stage we do not recognise, and total = the sum of the
 // stage counts + unknown (always). Two figures of pieces in flight, not to be confused:
@@ -1430,7 +1397,7 @@ function phMarkBadges(marks){
 }
 
 /* A PO is ON HOLD when its po_marks row carries a hold. A hold is a note: it takes the PO out of the stuck and delay-attention
-   counts (Monitor, PO Queue) and nothing else (planning and issuing are not blocked). Pure. */
+   counts (Monitor) and nothing else (planning and issuing are not blocked). Pure. */
 function phMarkOnHold(row){
   const m=row&&typeof row==='object'&&row.marks&&typeof row.marks==='object'?row.marks:null;
   return !!(m&&m.hold&&typeof m.hold==='object');
@@ -1591,8 +1558,16 @@ function phQcVerdict(cut,recv,opts){
     _phQcSet(out.sizes,k,row);out.order.push(k);
     if(row.state!=='exact'&&row.state!=='within')out.flagged.push({size:k,state:row.state});
   });
+  // total basis only: pieces confirmed lost at an outside vendor (o.lost, a gate pass closed short) are not expected any more. cut, diff and allow stay those of the TRUE cut (the rules check them
+  // against the locked cut); the loss is told apart: lost, expected (cut less lost), from (the fewest pieces that are enough). Between from and the cut nothing is missing.
+  const lost=totalBasis&&Number.isInteger(o.lost)&&o.lost>0?Math.min(o.lost,c.total):0,want=c.total-lost;
   const tAllow=totalBasis?phQcTolerance(c.total,pct).pieces:phQcAllowance(c.total,pct);
   out.total={cut:c.total,recv:r.total,diff:r.total-c.total,allow:tAllow,state:_phQcState(c.total,r.total,tAllow,overAllowed)};
+  if(lost){
+    const from=want-phQcTolerance(want,pct).pieces;
+    Object.assign(out.total,{lost:lost,expected:want,from:from});
+    if(r.total<=c.total)out.total.state=r.total===want?'exact':r.total>=from?'within':'short';
+  }
   // total basis: the PO is judged on its total alone; the sizes above stay in `sizes` and `flagged` (information, never the verdict)
   out.state=totalBasis?out.total.state:_phQcWorst(out.order.map(function(k){return out.sizes[k].state;}).concat([out.total.state]));
   if(totalBasis){out.tolBasis='total';out.tolPct=pct;}
@@ -1729,7 +1704,7 @@ function phQcReconcile(po,recon,lots,opts){
   // A flow:2 PO with NO recon yet is previewed on the total (that is what its first lot will create).
   const basis=o.tolBasis==='total'||o.tolBasis==='size'?o.tolBasis:(rc?(rc.tolBasis==='total'?'total':'size'):(po.flow===2?'total':'size'));
   const bpct=o.tolPct!==undefined?o.tolPct:(rc&&typeof rc.tolPct==='number'?rc.tolPct:undefined);
-  const verdict=phQcVerdict(exp.sizes,recv.sizes,{model:model,overAllowed:o.overAllowed,tolPct:bpct,tolBasis:basis});
+  const verdict=phQcVerdict(exp.sizes,recv.sizes,{model:model,overAllowed:o.overAllowed,tolPct:bpct,tolBasis:basis,lost:o.lost});
   if(!verdict.ok)return fail(verdict.why,Object.assign(base,{issues:verdict.issues,recv:recv,cut:exp}));
   let phase;
   if(status==='closed')phase='closed';
@@ -1737,9 +1712,11 @@ function phQcReconcile(po,recon,lots,opts){
   else if(verdict.total.state==='short')phase='receiving';
   else if(verdict.state==='exact'||verdict.state==='within'||verdict.state==='over')phase='ready';
   else phase='short';
-  const pct=exp.total>0?Math.min(100,Math.floor(recv.total*100/exp.total)):null;
+  const want=exp.total-(verdict.total.lost||0),pct=want>0?Math.min(100,Math.floor(recv.total*100/want)):null;
+  // Everything that can come is in, but the rules let the floor close only inside the tolerance of the whole cut: a manager closes it, the loss is the reason.
+  const lossClose=phase==='ready'&&!!verdict.total.lost&&Math.abs(verdict.total.diff)>verdict.total.allow;
   return Object.assign({ok:true,why:'',cut:exp,recv:recv,verdict:verdict,tolBasis:basis,
-    canClose:{floor:phase==='ready',manager:phase==='ready'||phase==='short'||phase==='receiving'},phase:phase,progressPct:pct,issues:[]},base);
+    canClose:{floor:phase==='ready'&&!lossClose,manager:phase==='ready'||phase==='short'||phase==='receiving'},lossClose:lossClose,phase:phase,progressPct:pct,issues:[]},base);
 }
 // Which group of the Afloat list a PO sits in. rec = {stage, phase} (a phQcReconcile result carries both).
 // 'closed' (phase closed) | 'ready' (phase ready / short, from the stitching stage on) | 'cutting' (stage cutting) |
@@ -1759,11 +1736,11 @@ function phQcGroup(rec){
 }
 
 if(typeof module!=='undefined'&&module.exports){
-  module.exports={phIsMonitored,phMonitoredRows,phLegacyCount,phMarkOnHold,PH_VERSION,PH_TZ_OFFSET_MIN,PH_UNITS,PH_SEASON_VALUES,PH_WINTER_MONTHS,PH_SUMMER_MONTHS,PH_SIZE_MODELS,
+  module.exports={phIsMonitored,phMonitoredRows,phMarkOnHold,PH_VERSION,PH_TZ_OFFSET_MIN,PH_UNITS,PH_SEASON_VALUES,PH_WINTER_MONTHS,PH_SUMMER_MONTHS,PH_SIZE_MODELS,
     PH_WAIST_CODE_PREFIXES,PH_FREE_KEY,PH_REAL_STAGE_ORDER,PH_STAGES,PH_CUT_GATE_PCT,PH_PC_MIN_WIDTH,PH_MASTER_NAME_MAX,
     PH_MAX_HORIZON_DAYS,PH_DEFAULT_SETTINGS,
     phStr,phNum,phWhole,phRound,phUnit,phNorm,phIsDay,phMs,phDay,phDayNum,phDayFromNum,phDayAdd,phDaysBetween,phWeekday,
-    phWeekStart,phSettings,phIsWorkday,phWorkdayNext,phNextDayWithRoom,phWorkdaysBetween,
+    phWeekStart,phSettings,phIsWorkday,phWorkdayNext,phWorkdaysBetween,
     phSeasonKey,phSeasonOfDay,phSeasonOf,phSeasonLabel,
     phSizeKey,phSizeModel,phValidateSizes,phSizesTotal,
     phGrossActual,phStandard,phExpectedGross,phGrossVariance,

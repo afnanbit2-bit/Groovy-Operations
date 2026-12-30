@@ -36,35 +36,31 @@ function checks(src){
   o['table: Urdu uses Western digits only']=keys.every(k=>!/[٠-٩۰-۹]/.test(T[k].ur));
   o['table: every ur contains Arabic-script letters (a pure join like "{a} · {b}" has no words in en either, so it has none in ur)']=keys.every(k=>/[؀-ۿ]/.test(T[k].ur)||!/[A-Za-z]/.test(T[k].en.replace(/\{[A-Za-z_]\w*\}/g,'')));
   o['table: review flags are booleans true only']=keys.every(k=>T[k].review===undefined||T[k].review===true);
-  o['table: the three rail names exist in both languages']=['shell.tab_overview','shell.tab_queue','shell.tab_cutting'].every(k=>T[k]&&T[k].ur&&T[k].en);
+  o['table: the rail names exist in both languages']=['shell.tab_cutting','shell.tab_registry','shell.tab_fabric'].every(k=>T[k]&&T[k].ur&&T[k].en);
 
   // T()
-  o['T: fills params in en and ur']=a.R("phI18nT('queue.plan_saved',{po:'PO-9'},'en')")==='Plan saved for PO-9'&&/PO-9/.test(a.R("phI18nT('queue.plan_saved',{po:'PO-9'},'ur')"));
+  o['T: fills params in en and ur']=a.R("phI18nT('cutting.st_cancelled',{po:'PO-9'},'en')")==='PO-9 is cancelled.'&&/PO-9/.test(a.R("phI18nT('cutting.st_cancelled',{po:'PO-9'},'ur')"));
   o['T: ur-first reads as ur']=a.R("phI18nT('shell.retry',null,'ur-first')")===T['shell.retry'].ur;
   o['T: default language is en']=a.R("phI18nT('shell.retry')")==='Retry';
   o['T: unknown key returns the key']=a.R("phI18nT('no.such.key',{a:1},'ur')")==='no.such.key';
   o['T: missing ur falls back to en']=a.R("(function(){PH_I18N_STR['t.x']={en:'Hello {n}'};return phI18nT('t.x',{n:2},'ur');})()")==='Hello 2';
-  o['T: missing param leaves the token, never throws']=a.R("phI18nT('queue.plan_saved',{},'en')")==='Plan saved for {po}';
-  o['T: hostile inputs never throw']=(()=>{try{return a.R("[phI18nT(null),phI18nT(undefined,undefined,undefined),phI18nT('shell.retry',5,'zz'),phI18nT('constructor'),phI18nT('__proto__',{}),phI18nT('queue.plan_saved',{po:{toString(){throw new Error('x')}}},'en')].length")===6;}catch(e){return false;}})();
-  o['T: a param value containing a token is not re-expanded']=a.R("phI18nT('queue.plan_saved',{po:'{po}{x}'},'en')")==='Plan saved for {po}{x}';
+  o['T: missing param leaves the token, never throws']=a.R("phI18nT('cutting.st_cancelled',{},'en')")==='{po} is cancelled.';
+  o['T: hostile inputs never throw']=(()=>{try{return a.R("[phI18nT(null),phI18nT(undefined,undefined,undefined),phI18nT('shell.retry',5,'zz'),phI18nT('constructor'),phI18nT('__proto__',{}),phI18nT('cutting.st_cancelled',{po:{toString(){throw new Error('x')}}},'en')].length")===6;}catch(e){return false;}})();
+  o['T: a param value containing a token is not re-expanded']=a.R("phI18nT('cutting.st_cancelled',{po:'{po}{x}'},'en')")==='{po}{x} is cancelled.';
   o['Pair: both languages']=(p=>p.en==='Retry'&&p.ur===T['shell.retry'].ur)(a.R("phI18nPair('shell.retry')"));
 
   // language rules
-  o['lang: uzaib defaults to ur-first']=a.R("phI18nLangFor('uzaib')")==='ur-first'&&a.R("phI18nGetLang('uzaib')")==='ur-first';
-  o['lang: everyone else defaults to en']=['afnan','ammar','mustafa','raees','','x'].every(u=>a.R("phI18nLangFor("+J(u)+")")==='en'&&a.R("phI18nGetLang("+J(u)+")")==='en');
-  o['lang: the urdu-first list is exactly uzaib']=J(a.R('PH_I18N_URDU_FIRST_USERS'))===J(['uzaib']);
+  o['lang: English for everybody']=['uzaib','afnan','ammar','mustafa','raees',''].every(u=>boot(src,{session:{u}}).R('phI18nLangFor()')==='en');
   const b=boot(src);
   b.R("phI18nSetLang('en')");
-  o['lang: a stored preference beats the default (uzaib -> en)']=b.R("phI18nLangFor('uzaib')")==='en'&&b.store['groovy-ph-lang']==='en';
   b.R("phI18nSetLang('ur-first')");
-  o['lang: a stored preference beats the default (afnan -> ur-first)']=b.R("phI18nLangFor('afnan')")==='ur-first'&&b.R("phI18nGetLang('afnan')")==='ur-first';
-  o['lang: a value already in storage (another tab, an earlier visit) wins over the default']=(()=>{const c=boot(src);c.store['groovy-ph-lang']='en';const d=boot(src);d.store['groovy-ph-lang']='ur-first';return c.R("phI18nLangFor('uzaib')")==='en'&&d.R("phI18nGetLang('afnan')")==='ur-first';})();
+  o['lang: a stored preference beats the default (Urdu)']=b.R("phI18nLangFor()")==='ur-first'&&b.R("phI18nLangFor()")==='ur-first';
+  o['lang: a value already in storage (another tab, an earlier visit) wins over the default']=(()=>{const c=boot(src);c.store['groovy-ph-lang']='en';const d=boot(src);d.store['groovy-ph-lang']='ur-first';return c.R("phI18nLangFor()")==='en'&&d.R("phI18nLangFor()")==='ur-first';})();
   o['lang: an invalid setLang is refused and stores nothing']=(()=>{const c=boot(src);return c.R("phI18nSetLang('fr')")===false&&c.store['groovy-ph-lang']===undefined;})();
-  o['lang: a garbage stored value is ignored']=(()=>{const c=boot(src);c.store['groovy-ph-lang']='klingon';return c.R("phI18nLangFor('uzaib')")==='ur-first'&&c.R("phI18nLangFor('afnan')")==='en';})();
-  o['lang: storage blocked -> default, no throw']=(()=>{const c=boot(src,{blocked:true});try{return c.R("phI18nLangFor('uzaib')")==='ur-first'&&c.R("phI18nLangFor('afnan')")==='en';}catch(e){return false;}})();
-  o['lang: storage blocked -> setLang still works for the session and does not throw']=(()=>{const c=boot(src,{blocked:true});try{c.R("phI18nSetLang('en')");return c.R("phI18nLangFor('uzaib')")==='en';}catch(e){return false;}})();
-  o['lang: no localStorage object at all -> default']=(()=>{const c=boot(src,{noLS:true});try{c.R("phI18nSetLang('ur-first')");return c.R("phI18nLangFor('afnan')")==='ur-first';}catch(e){return false;}})();
-  o['lang: with no argument it uses the signed-in session']=(()=>{const c=boot(src,{session:{u:'uzaib'}});return c.R('phI18nLangFor()')==='ur-first';})();
+  o['lang: a garbage stored value is ignored']=(()=>{const c=boot(src);c.store['groovy-ph-lang']='klingon';return c.R("phI18nLangFor()")==='en';})();
+  o['lang: storage blocked -> default, no throw']=(()=>{const c=boot(src,{blocked:true});try{return c.R("phI18nLangFor()")==='en';}catch(e){return false;}})();
+  o['lang: storage blocked -> setLang still works for the session and does not throw']=(()=>{const c=boot(src,{blocked:true});try{c.R("phI18nSetLang('ur-first')");return c.R("phI18nLangFor()")==='ur-first';}catch(e){return false;}})();
+  o['lang: no localStorage object at all -> default']=(()=>{const c=boot(src,{noLS:true});try{c.R("phI18nSetLang('ur-first')");return c.R("phI18nLangFor()")==='ur-first';}catch(e){return false;}})();
   o['change: the callback fires once per change with the language']=(()=>{
     const c=boot(src);c.R("globalThis.__n=[];phI18nOnChange(function(l){__n.push(l);})");c.R("phI18nSetLang('en')");
     return J(c.R('__n'))===J(['en']);})();
@@ -75,36 +71,32 @@ function checks(src){
 
   // nodes
   const D=a.doc;
-  const urNode=a.R("phI18nNode(document,'queue.plan_saved',{po:'PO-9'},{lang:'ur-first'})");
+  const urNode=a.R("phI18nNode(document,'cutting.st_cancelled',{po:'PO-9'},{lang:'ur-first'})");
   const kids=urNode.children;
   o['node: ur-first is a block of Urdu span then English span']=kids.length===2&&kids[0].className==='phi-ur'&&kids[1].className==='phi-en'&&urNode.className==='phi-pair';
   o['node: ur span has lang=ur dir=rtl, en span lang=en dir=ltr']=kids[0].getAttribute('lang')==='ur'&&kids[0].getAttribute('dir')==='rtl'&&kids[1].getAttribute('lang')==='en'&&kids[1].getAttribute('dir')==='ltr';
-  o['node: texts are the filled strings']=kids[1].textContent==='Plan saved for PO-9'&&/PO-9/.test(kids[0].textContent);
-  const enNode=a.R("phI18nNode(document,'queue.plan_saved',{po:'PO-9'},{lang:'en'})");
-  o['node: en is a single English span with no Urdu']=enNode.children.length===0&&enNode.textContent==='Plan saved for PO-9'&&enNode.getAttribute('lang')==='en';
-  o['node: the default follows the person (uzaib ur-first, afnan en)']=(()=>{
-    const u=boot(src,{session:{u:'uzaib'}}),f=boot(src,{session:{u:'afnan'}});
-    return u.R("phI18nNode(document,'shell.retry').children.length")===2&&f.R("phI18nNode(document,'shell.retry').children.length")===0;})();
+  o['node: texts are the filled strings']=kids[1].textContent==='PO-9 is cancelled.'&&/PO-9/.test(kids[0].textContent);
+  const enNode=a.R("phI18nNode(document,'cutting.st_cancelled',{po:'PO-9'},{lang:'en'})");
+  o['node: en is a single English span with no Urdu']=enNode.children.length===0&&enNode.textContent==='PO-9 is cancelled.'&&enNode.getAttribute('lang')==='en';
+  o['node: without a language of its own it follows the switch']=(()=>{const c=boot(src),en=c.R("phI18nNode(document,'shell.retry')").className;c.R("phI18nSetLang('ur-first')");return en==='phi-en-only'&&c.R("phI18nNode(document,'shell.retry')").children.length===2;})();
   o['node: opts.tag picks the wrapper element']=a.R("phI18nNode(document,'shell.retry',null,{lang:'ur-first',tag:'div'}).tagName")==='DIV';
   const evil='<img src=x onerror=alert(1)>"&';
-  const hn=a.R("phI18nNode(document,'queue.plan_saved',{po:"+J(evil)+"},{lang:'ur-first'})");
-  o['XSS: a hostile param is only ever text content']=hn.children[1].textContent==='Plan saved for '+evil&&hn.children[1].children.length===0&&hn.children[0].children.length===0&&!/onerror=alert/.test(domkit.toHtml(hn).replace(/&lt;img src=x onerror=alert\(1\)&gt;/g,''));
+  const hn=a.R("phI18nNode(document,'cutting.st_cancelled',{po:"+J(evil)+"},{lang:'ur-first'})");
+  o['XSS: a hostile param is only ever text content']=hn.children[1].textContent===evil+' is cancelled.'&&hn.children[1].children.length===0&&hn.children[0].children.length===0&&!/onerror=alert/.test(domkit.toHtml(hn).replace(/&lt;img src=x onerror=alert\(1\)&gt;/g,''));
   o['XSS: toHtml shows the hostile string escaped']=domkit.toHtml(hn).indexOf('<img')<0;
 
   // toggle
-  const tg=a.R("phI18nToggleNode(document,'uzaib')");
+  const tg=a.R("phI18nToggleNode(document)");
   const bt=tg.children;
   o['toggle: a group with two buttons, اردو then English']=tg.getAttribute('role')==='group'&&bt.length===2&&bt[0].textContent==='اردو'&&bt[1].textContent==='English'&&bt.every?true:false;
   o['toggle: bilingual aria-label']=/Language/.test(tg.getAttribute('aria-label'))&&/زبان/.test(tg.getAttribute('aria-label'));
   o['toggle: buttons are type=button with lang/dir and aria-pressed']=bt.every(x=>x.getAttribute('type')==='button'&&x.getAttribute('aria-pressed')!==null&&x.getAttribute('lang')&&x.getAttribute('dir'));
-  o['toggle: uzaib starts with Urdu pressed']=bt[0].getAttribute('aria-pressed')==='true'&&bt[1].getAttribute('aria-pressed')==='false';
-  o['toggle: afnan starts with English pressed']=(()=>{const t=a.R("phI18nToggleNode(document,'afnan')");return t.children[1].getAttribute('aria-pressed')==='true'&&t.children[0].getAttribute('aria-pressed')==='false';})();
+  o['toggle: English is pressed at first']=(()=>{const t=a.R("phI18nToggleNode(document)");return t.children[1].getAttribute('aria-pressed')==='true'&&t.children[0].getAttribute('aria-pressed')==='false';})();
   o['toggle: clicking sets the language, updates aria-pressed and fires the callback once']=(()=>{
     const c=boot(src);c.R("globalThis.__n=0;phI18nOnChange(function(){__n++;})");
-    const t=c.R("phI18nToggleNode(document,'afnan')");c.dom.click(t.children[0]);
-    return c.R("phI18nLangFor('afnan')")==='ur-first'&&t.children[0].getAttribute('aria-pressed')==='true'&&t.children[1].getAttribute('aria-pressed')==='false'&&c.R('__n')===1;})();
-  o['toggle: works with storage blocked']=(()=>{const c=boot(src,{blocked:true});const t=c.R("phI18nToggleNode(document,'afnan')");try{c.dom.click(t.children[0]);return c.R("phI18nLangFor('afnan')")==='ur-first';}catch(e){return false;}})();
-  o['toggle: a hostile username is not put in the markup']=!/onerror/.test(domkit.toHtml(a.R("phI18nToggleNode(document,"+J(evil)+")")));
+    const t=c.R("phI18nToggleNode(document)");c.dom.click(t.children[0]);
+    return c.R("phI18nLangFor()")==='ur-first'&&t.children[0].getAttribute('aria-pressed')==='true'&&t.children[1].getAttribute('aria-pressed')==='false'&&c.R('__n')===1;})();
+  o['toggle: works with storage blocked']=(()=>{const c=boot(src,{blocked:true});const t=c.R("phI18nToggleNode(document)");try{c.dom.click(t.children[0]);return c.R("phI18nLangFor()")==='ur-first';}catch(e){return false;}})();
 
   // source scans
   const code=src.replace(/\/\*[\s\S]*?\*\//g,'').replace(/(^|[^:\\'"`])\/\/[^\n]*/g,'$1');
@@ -139,7 +131,7 @@ module.exports=async function(){
   brk('fallback to key removed',"if(!e)return _phI18nStr(key);","if(!e)return '';",['T: unknown key returns the key']);
   brk('fallback to en removed',"const raw=(want==='ur'&&e.ur)?e.ur:(e.en||_phI18nStr(key));","const raw=e[want];",['T: missing ur falls back to en']);
   brk('T can throw',"}catch(x){return _phI18nStr(key);}\n}\nfunction phI18nPair","}catch(x){throw x;}\n}\nfunction phI18nPair",['T: hostile inputs never throw']);
-  brk('uzaib list widened',"['uzaib']","['uzaib','afnan']",['lang: everyone else defaults to en','lang: the urdu-first list is exactly uzaib']);
+  brk('Urdu first again',"  return'en';\n","  return'ur-first';\n",['lang: English for everybody']);
   brk('stored preference ignored',"if(_phI18nLangOk(v))return v;\n  }catch(e){}\n  if(_phI18nLangOk(_phI18nMem))","if(false)return v;\n  }catch(e){}\n  if(_phI18nLangOk(_phI18nMem))",['lang: a value already in storage (another tab, an earlier visit) wins over the default']);
   brk('storage errors not caught on read',"}catch(e){}\n  if(_phI18nLangOk(_phI18nMem))return _phI18nMem;","}finally{}\n  if(_phI18nLangOk(_phI18nMem))return _phI18nMem;",['lang: storage blocked -> default, no throw']);
   brk('storage errors not caught on write',"try{const st=_phI18nStore();if(st)st.setItem(PH_I18N_LANG_KEY,lang);}catch(e){}","{const st=_phI18nStore();if(st)st.setItem(PH_I18N_LANG_KEY,lang);}",['lang: storage blocked -> setLang still works for the session and does not throw']);
@@ -150,13 +142,13 @@ module.exports=async function(){
   brk('node uses innerHTML',"s.textContent=text;","s.innerHTML=text;",['source: no innerHTML / outerHTML / insertAdjacentHTML / document.write / DOMParser']);
   brk('Urdu line dropped',"wrap.appendChild(_phI18nSpan(doc,'phi-ur','ur','rtl',pair.ur));","",['node: ur-first is a block of Urdu span then English span']);
   brk('rtl dropped',"_phI18nSpan(doc,'phi-ur','ur','rtl',pair.ur)","_phI18nSpan(doc,'phi-ur','ur','ltr',pair.ur)",['node: ur span has lang=ur dir=rtl, en span lang=en dir=ltr']);
-  brk('node ignores the person',"const lang=_phI18nLangOk(o.lang)?o.lang:phI18nLangFor(o.username);","const lang=_phI18nLangOk(o.lang)?o.lang:'en';",['node: the default follows the person (uzaib ur-first, afnan en)']);
+  brk('node ignores the switch',"const lang=_phI18nLangOk(o.lang)?o.lang:phI18nLangFor();","const lang=_phI18nLangOk(o.lang)?o.lang:'en';",['node: without a language of its own it follows the switch']);
   brk('toggle aria-pressed dropped',"b.setAttribute('aria-pressed',cur===d[0]?'true':'false');","",['toggle: buttons are type=button with lang/dir and aria-pressed']);
   brk('toggle label not bilingual',"'Language / زبان'","'Language'",['toggle: bilingual aria-label']);
   brk('toggle click does not store',"phI18nSetLang(d[0]);\n      const kids","const kids",['toggle: clicking sets the language, updates aria-pressed and fires the callback once']);
   brk('Urdu token dropped from one string',"'{po} کھولیں'","'کھولیں'",['table: every {token} of en is in ur, and the reverse']);
   brk('an empty Urdu string',"A('shell.retry','Retry','دوبارہ کوشش');","A('shell.retry','Retry','');",['table: every key has non-empty ur and en']);
-  brk('Eastern digits in Urdu',"A('queue.plan_saved','Plan saved for {po}','{po} کا پلان محفوظ ہو گیا');","A('queue.plan_saved','Plan saved for {po}','٣ {po} کا پلان محفوظ ہو گیا');",['table: Urdu uses Western digits only']);
+  brk('Eastern digits in Urdu',"A('cutting.st_cancelled','{po} is cancelled.','{po} منسوخ ہے۔');","A('cutting.st_cancelled','{po} is cancelled.','٣ {po} منسوخ ہے۔');",['table: Urdu uses Western digits only']);
   brk('a jsPDF reference',"const PH_I18N_LANGS=","const _phI18nX=typeof jsPDF;const PH_I18N_LANGS=",['source: no PDF / jsPDF reference (Urdu must never reach a PDF)']);
   s.ok('breaks run: '+n,n>=20);
   return s;

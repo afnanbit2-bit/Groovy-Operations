@@ -69,7 +69,7 @@ module.exports=async function(){
   s.section('QA sees every page; its writes are refused');
   {
     const J2=v=>JSON.stringify(v);
-    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/marketing.js','js/theboard.js','js/hrm-leave.js','js/hrm-exit.js','js/master-accounts.js'];
+    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/marketing.js','js/theboard.js','js/hrm-leave.js','js/hrm-exit.js','js/master-accounts.js'];
     const a=harness.loadApp({files:NAV,currentPage:'tb-dash'});
     const def=a.run("USER_DEFS.find(x=>x.u==='claude')");
     s.eq('USER_DEFS keeps role qa (the rules and the Board key off it)',def.role,'qa');
@@ -90,16 +90,16 @@ module.exports=async function(){
     for(const id of ['tb-dash','gatepass','fulfillment','activity'])
       s.ok('the sidebar offers '+id,ids.indexOf(id)>-1);
     s.ok('QA sees the single HRM link to the portal (18 Dec 2026: the HRM sub-links are gone from the nav)',/id="nav-hrm-link" onclick="window\.openHRMPortal\(\)"/.test(sb)&&!ids.some(i=>i==='attendance'||i.startsWith('hrm-')));
-    s.ok('no bug tracker in the sidebar',ids.indexOf('bug-tracker')<0);
-    s.ok('no Master Accounts in the sidebar (afnan/ammar by username only)',!/Master Accounts/.test(sb)&&!ids.some(i=>i.startsWith('ma-')));
+    s.ok('the Bug Tracker is in the sidebar (28 Dec 2026: bug_reports has isQaRead; its Report Bug button stays hidden)',ids.indexOf('bug-tracker')>-1);
+    s.ok('Master Accounts shows in the sidebar for the test login, to look (28 Dec 2026)',/Master Accounts/.test(sb)||ids.some(i=>i.startsWith('ma-')));
     a.run('renderPage=function(id){globalThis.__got=id;}');
     const go=id=>{a.run('globalThis.__got=null');a.run('window.showPage('+J2(id)+')');return a.run('__got');};
-    for(const id of ['dashboard','attendance','hrm-payroll','hrm-policy','po-registry'])s.eq('showPage('+id+') is allowed',go(id),id);
-    for(const id of ['ma-overview','ma-out','ma-in','bug-tracker'])s.eq('showPage('+id+') is refused to the Board',go(id),'tb-dash');
+    for(const id of ['dashboard','attendance','hrm-payroll','hrm-policy','po-registry','bug-tracker','notes','note-detail'])s.eq('showPage('+id+') is allowed',go(id),id);
+    for(const id of ['ma-overview','ma-out','ma-in'])s.eq('showPage('+id+') is no longer refused to the test login (28 Dec 2026)',go(id),id);
     s.ok('payroll is viewable',a.run('_canViewPayroll()')===true&&a.run('_canViewHRMOps()')===true);
     s.ok('but nothing that WRITES opens: processing payroll, approving, policy edit stay named people',a.run('_canProcessPayroll()')!==true&&a.run('_canApproveHRMOps()')!==true&&a.run('_canEditPolicy()')!==true&&a.run('_canApproveAdvances()')!==true&&a.run('_canManageLoans()')!==true&&a.run('_canManagePayslips()')!==true);
     s.ok('a real non-HRM manager still cannot view payroll',(()=>{const c=harness.loadApp({files:NAV});c.run('session={u:"arfat",role:"manager"}');return c.run('_canViewPayroll()')!==true;})());
-    s.ok('and Master Accounts refuses it',a.run('maCanSee()')!==true);
+    s.ok('and Master Accounts opens for it, to look (28 Dec 2026)',a.run('maCanSee()')===true);
   }
 
   s.section('the write guard (js/shared.js _gvInstallQaWriteGuard)');

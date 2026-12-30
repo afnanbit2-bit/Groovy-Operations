@@ -275,13 +275,13 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
   const SESSION=u=>({uid:'u-'+u,u:u,name:u[0].toUpperCase()+u.slice(1),role:u==='afnan'||u==='ammar'?'owner':(u==='uzaib'?'viewer':'manager'),email:u+'@groovy.op',stages:null,canPO:['afnan','ammar','mustafa'].indexOf(u)>-1});
   const K1='jersey__220gsm__black',K2='twill__300gsm__navy';
   const rollOf=(c,w)=>({rollCode:c,weight:w,gsm:220,unit:'kg',status:'in_stock',sourceFabId:'FAB-001'});
-  const GOODE={sizes:{S:'50',M:'50'},split:{S:[25,25],M:[30,20]},master:'Alam',rolls:[{rollCode:'A1',invKey:K1,weight:20,useWeight:20,unit:'kg'},{rollCode:'A2',invKey:K1,weight:30,useWeight:25.5,unit:'kg'},{rollCode:'B1',invKey:K2,weight:40,useWeight:40,unit:'kg'}]};
+  const GOODE={sizes:{S:'50',M:'50'},days:[{at:1,by:'uzaib',sizes:{S:'50'}},{at:2,by:'uzaib',sizes:{M:'50'}}],split:{S:[25,25],M:[30,20]},master:'Alam',rolls:[{rollCode:'A1',invKey:K1,weight:20,useWeight:20,unit:'kg'},{rollCode:'A2',invKey:K1,weight:30,useWeight:25.5,unit:'kg'},{rollCode:'B1',invKey:K2,weight:40,useWeight:40,unit:'kg'}]};
   const ST6B=ST6;
   const po2=(o)=>{const stages={};ST6B.forEach(k=>stages[k]={done:false,doneAt:null,doneBy:null,dueDate:'',notes:''});
     return Object.assign({id:'PO-120',name:'Black Hoodie',code:'GHD012',qty:100,sizes:{S:50,M:50},fabric:'Fleece',poStatus:'reserved',stages,flow:2,createdBy:'Afnan',ts:NOWR-86400000},o||{});};
-  const bootE=(user)=>{
+  const bootE=(user,po)=>{
     const f=makeFs();
-    const a=loadApp({files:['js/ph-core.js','js/po-flow.js','js/ph-write.js','js/gatepass.js','js/gp-edit.js','js/fabric.js','js/pos.js','js/po-entry.js'],session:SESSION(user||'uzaib'),globals:Object.assign({},f.api,{Date:FixedDate,
+    const a=loadApp({files:['js/ph-core.js','js/po-flow.js','js/ph-write.js','js/gatepass.js','js/gp-edit.js','js/vendor-pass.js','js/scan-box.js','js/fabric.js','js/pos.js','js/po-entry.js'],session:SESSION(user||'uzaib'),globals:Object.assign({},f.api,{Date:FixedDate,
       _gpEsc:s=>String(s==null?'':s),allPasses:[],allFabricInventory:[],allFabricMovements:[],allReturns:[],allGPEditRequests:[],allFabricIn:[],allPOs:[],currentPage:'',viewingPO:null,_fabInvDrillKey:null,_fabInvFilter:'all',_fabInvCatFilter:'',_fabInvSearchQ:'',loadData:async()=>{},
       console:{log(){},error(){},warn(){},info(){}},logActivity:async()=>{},embOnFabricIssued:async()=>{},embOnCuttingDone:async()=>{},confirm:()=>true})});
     installMint(a);
@@ -290,7 +290,7 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
     const seedInv=(rolls,key,b)=>{const d=Object.assign({key:key,rolls:JSON.parse(JSON.stringify(rolls)),totalWeight:0,lastMovementAt:1},b);f.put('fabric_inventory/'+key,d);a.ctx.allFabricInventory.push(Object.assign(JSON.parse(JSON.stringify(d)),{_id:key}));};
     seedInv([rollOf('A1',20),rollOf('A2',30),rollOf('A3',10)],K1,{fabType:'Jersey',gsm:220,color:'Black',unit:'kg'});
     seedInv([rollOf('B1',40),rollOf('B2',12)],K2,{fabType:'Twill',gsm:300,color:'Navy',unit:'kg'});
-    const p=po2();f.put('pos/'+p.id,p);a.ctx.allPOs.push(Object.assign(JSON.parse(JSON.stringify(p)),{fbKey:p.id}));
+    const p=po2(po);f.put('pos/'+p.id,p);a.ctx.allPOs.push(Object.assign(JSON.parse(JSON.stringify(p)),{fbKey:p.id}));
     f.put('counters/main',{pos:120,gatepasses:300,bundles:40});
     return{a:a,f:f};
   };
@@ -327,7 +327,7 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
     for(const [n,w] of [['Afnan',AFNAN],['Mustafa',MUSTAFA],['Arfat',ARFAT],['Raees',RAEES],['Umair',UMAIR],['QA',QA],['signed-out','anon']]){
       const to=n==='QA'||n==='signed-out'?'uzaib':n.toLowerCase();
       await refusedFor(pre,retarget(d.f.st.commitsFull,'uzaib',to),w,n+' replaying Kashif\'s save');}});
-  const liveReady=async()=>{const d=bootE();need(await callE(d,'poeSaveEntry','PO-120',{input:GOODE,expectedRev:0}),'save');const pre=dumpPre(d);const n0=d.f.st.commitsFull.length;
+  const liveReady=async po=>{const d=bootE(null,po);need(await callE(d,'poeSaveEntry','PO-120',{input:GOODE,expectedRev:0}),'save');const pre=dumpPre(d);const n0=d.f.st.commitsFull.length;
     need(await callE(d,'poeMakeLive','PO-120',{expectedRev:1}),'live');return{d:d,pre:pre,commits:d.f.st.commitsFull.slice(n0)};};
   await t('poeMakeLive: the ONE commit (gate pass, counters, both inventory buckets, movements, bundles, the PO, the history row) is accepted for Kashif',async()=>{
     const {pre,commits}=await liveReady();if(commits.length!==1)throw new Error('make-live is not one commit: '+commits.length);
@@ -337,6 +337,39 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
     await seedAll(pre);const ok=await batchRaw(UZAIB,clone(commits[0])).then(()=>null,e=>String(e&&e.message||e).split('\n')[0]);
     if(ok)throw new Error('the make-live batch was refused as Kashif: '+ok+' | docs: '+paths);
     const s=await read('PO-120');if(s.currentStage!=='qc'||s.cutEntry.committedAt==null||s.stages.cutting.done!==true||s.flow!==2)throw new Error('stored wrong');});
+  await t('poeMakeLive with outside work: the same ONE commit with the vendor gate pass in it (two numbers) is accepted for Kashif, and refused whole when that pass is bad',async()=>{
+    const {pre,commits,d}=await liveReady({jobs:[{kind:'printing',vendor:'Asghar Printing'},{kind:'sublimation',vendor:'Aqib Sublimation'}]});
+    const v=commits[0].find(w=>w.path==='gatepasses/GP-302');if(commits.length!==1||!v)throw new Error('no vendor pass in the commit');
+    await assertSucceeds(replayCommits(pre,commits,UZAIB));
+    const s=await env.withSecurityRulesDisabled(async c=>{globalThis.__vp=(await getDoc(doc(c.firestore(),'gatepasses','GP-302'))).data();}).then(()=>globalThis.__vp);if(s.dest!=='Asghar Printing'||s.poId!=='PO-120'||s.totalUnits!==100)throw new Error('stored wrong');
+    const bad=clone(commits);bad[0].find(w=>w.path==='gatepasses/GP-302').data.cost=5;await refusedFor(pre,bad,UZAIB,'a vendor pass with a cost');
+    // the next vendor, from the pass that came back, by the real writer: QC and the three managers
+    for(const [u,w] of [['faizan',P('faizan')],['haris',P('haris')],['afnan',AFNAN],['ammar',AMMAR],['mustafa',MUSTAFA]]){
+      const back=Object.assign(clone(d.f.store.get('gatepasses/GP-302')),{returnedQty:100,returnStatus:'Complete',expectReturn:false});
+      const e=await liveReady({jobs:[{kind:'printing',vendor:'Asghar Printing'},{kind:'sublimation',vendor:'Aqib Sublimation'}]});e.d.f.put('gatepasses/GP-302',back);
+      e.d.a.ctx.session=SESSION(u);e.d.a.run("_gpFloorNow=async()=>0;gplAfterIssue=()=>true;phCanQc=x=>['faizan','haris'].includes(x);");
+      const p2=dumpPre(e.d),n=e.d.f.st.commitsFull.length,r=await e.d.a.run("vgpMake('PO-120',{kind:'sublimation',vendor:'Aqib Sublimation'},{S:'40'})");need(r,'next as '+u);
+      await assertSucceeds(replayCommits(p2,e.d.f.st.commitsFull.slice(n),w)).catch(x=>{throw new Error('next vendor as '+u+': '+x.message);});
+      // the 10 that stayed follow on a further pass of the same job
+      const p3=dumpPre(e.d),n3=e.d.f.st.commitsFull.length,r3=await e.d.a.run("vgpMake('PO-120',{kind:'sublimation',vendor:'Aqib Sublimation'},{})");need(r3,'late pieces as '+u);if(r3.pass.totalUnits!==10)throw new Error('late pieces: '+r3.pass.totalUnits);
+      await assertSucceeds(replayCommits(p3,e.d.f.st.commitsFull.slice(n3),w)).catch(x=>{throw new Error('late pieces as '+u+': '+x.message);});}});
+  await t('garment dye: no pass at going live; QC and the three managers make the one for Febknit from what QC received, with a shortfall noted',async()=>{
+    for(const [u,w] of [['faizan',P('faizan')],['haris',P('haris')],['afnan',AFNAN],['ammar',AMMAR],['mustafa',MUSTAFA]]){
+      const e=await liveReady({work:{dye:true},jobs:[]});if(e.commits[0].some(x=>x.path==='gatepasses/GP-302'))throw new Error('a vendor pass at going live');
+      const p=clone(e.d.f.store.get('pos/PO-120'));p.packingReceipts=Object.entries(p.cutQty).filter(x=>x[1]>0).map(([size,n],i)=>({size,qty:i?n:n-3,by:'Faizan',ts:Date.now()}));e.d.f.put('pos/PO-120',p);
+      e.d.a.ctx.session=SESSION(u);e.d.a.run("_gpFloorNow=async()=>0;gplAfterIssue=()=>true;phCanQc=x=>['faizan','haris'].includes(x);");const pre=dumpPre(e.d),n=e.d.f.st.commitsFull.length,r=await e.d.a.run("vgpMake('PO-120',{kind:'dye',vendor:'Febknit'},{})");need(r,'dye as '+u);if(!r.pass.notes||r.pass.dest!=='Febknit')throw new Error(JSON.stringify(r.pass));
+      await assertSucceeds(replayCommits(pre,e.d.f.st.commitsFull.slice(n),w)).catch(x=>{throw new Error('dye as '+u+': '+x.message);});
+    }});
+  await t('vgpMake: Kashif makes the first vendor\'s pass again after it was removed; a manager changes the vendor (dest + partyId)',async()=>{
+    const {d}=await liveReady({jobs:[{kind:'printing',vendor:'Asghar Printing'}]});
+    d.f.put('gatepasses/GP-302',Object.assign(clone(d.f.store.get('gatepasses/GP-302')),{voided:{at:1,by:'afnan',byName:'Afnan',reason:'wrong'},partyId:'asghar_printing'}));
+    d.a.ctx.session=SESSION('uzaib');d.a.run("_gpFloorNow=async()=>0;gplAfterIssue=()=>true;");
+    const p2=dumpPre(d),n=d.f.st.commitsFull.length,r=await d.a.run("vgpMake('PO-120',{kind:'printing',vendor:'Asghar Printing'},{})");need(r,'first job again');
+    await assertSucceeds(replayCommits(p2,d.f.st.commitsFull.slice(n),UZAIB));
+    d.f.put('gatepasses/GP-303',Object.assign(clone(d.f.store.get('gatepasses/GP-303')),{partyId:'asghar_printing'}));
+    d.a.ctx.session=SESSION('mustafa');d.a.run("gpnPartyIdFor=()=>'';");
+    const p3=dumpPre(d),n3=d.f.st.commitsFull.length;need(await d.a.run("gpeEdit('GP-303',{reason:'plan changed',fields:{dest:'Other Printing'}})"),'new vendor');
+    await assertSucceeds(replayCommits(p3,d.f.st.commitsFull.slice(n3),MUSTAFA));});
   await t('poeMakeLive: the same batch is refused for every other person (managers included)',async()=>{
     const {pre,commits}=await liveReady();
     for(const [n,w] of [['afnan',AFNAN],['mustafa',MUSTAFA],['arfat',ARFAT],['raees',RAEES],['umair',UMAIR],['qa',QA],['anon','anon']]){
@@ -365,7 +398,7 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
 
   for(const [mgr,me] of [['afnan',AFNAN],['ammar',AMMAR],['mustafa',MUSTAFA]])await t('New PO as '+mgr+': making a draft with every new field, changing it, and the store request are accepted',async()=>{
     const f=makeFs();
-    const a=loadApp({files:['js/ph-core.js','js/por-core.js','js/po-flow.js','js/ph-write.js','js/pos.js','js/trims.js','js/store.js','js/product-library.js','js/po-flow-create.js','js/po-work-core.js','js/po-new.js'],session:SESSION(mgr),globals:Object.assign({},f.api,{Date:FixedDate,allPOs:[],allPasses:[],allItems:[{code:'L1',balance:5}],allPoIssueRequests:[],printingDataLoaded:true,allRecipes:[],_lookupRate:()=>null,localStorage:{getItem:()=>null,setItem(){},removeItem(){}},loadData:async()=>{},console:{log(){},error(){},warn(){},info(){}}})});
+    const a=loadApp({files:['js/ph-core.js','js/por-core.js','js/po-flow.js','js/ph-write.js','js/pos.js','js/trims.js','js/store-stock-core.js','js/store.js','js/product-library.js','js/po-flow-create.js','js/po-work-core.js','js/po-new.js'],session:SESSION(mgr),globals:Object.assign({},f.api,{Date:FixedDate,allPOs:[],allPasses:[],allItems:[{code:'L1',balance:5}],allPoIssueRequests:[],printingDataLoaded:true,allRecipes:[],_lookupRate:()=>null,localStorage:{getItem:()=>null,setItem(){},removeItem(){}},loadData:async()=>{},console:{log(){},error(){},warn(){},info(){}}})});
     installMint(a);const sh=fs.readFileSync(path.join(REPO,'js/shared.js'),'utf8');a.run(/const STAGES=\[[\s\S]*?\n\];/.exec(sh)[0]+';const STAGE_KEYS=STAGES.map(s=>s.key);');
     f.put('counters/main',{pos:120});f.put('articles/GHD012',{code:'GHD012',name:'Black Hoodie',active:true,approved:{by:'afnan',at:'x'}});const pre={};for(const [k,v] of f.store)pre[k]=clone(v);
     const r=await a.run(`(async()=>{const F={code:'GHD012',name:'Black Hoodie',imgs:['https://res.cloudinary.com/x/f.jpg'],sizes:{on:['S','M'],other:[],known:true},chart:{img:'',rows:[{m:'Chest',v:{S:'20'}}]},trims:true,first:false};
@@ -375,6 +408,28 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
     await assertSucceeds(replayCommits(pre,cs,me));const s=await read('PO-121');if(s.sheetVersion!==2||s.qty!==40||s.oversell!==true||s.poStatus!=='reserved')throw new Error('stored wrong');
     if(mgr==='afnan')await refusedFor(pre,retarget(cs.slice(0,1),'afnan','arfat'),ARFAT,'arfat making this draft');});
 
+  console.log('"Where is it now?" (js/po-track.js potSave): the real commit, replayed against the rules');
+  for(const [mgr,me] of [['afnan',AFNAN],['ammar',AMMAR],['mustafa',MUSTAFA]])await t('potSave as '+mgr+': a cut new-style PO at qc, and a legacy PO; `moves` and the history rows: two words, sublimation, and one taken back',async()=>{
+    const DAY=86400000,f=makeFs(),iso=n=>new Date(Date.now()-n*DAY).toISOString();
+    const a=loadApp({files:['js/shared.js','js/ph-core.js','js/po-flow.js','js/ph-write.js','js/por-core.js','js/po-track.js','js/po-registry.js'],session:SESSION(mgr),globals:Object.assign({},f.api,{allPOs:[],allPasses:[],loadData:async()=>{},logActivity:async()=>{},console:{log(){},error(){},warn(){},info(){}}})});
+    a.run('session='+JSON.stringify(SESSION(mgr)));
+    f.put('pos/PO-120',Object.assign(draft('PO-120'),FIRST_SAVE(),{currentStage:'qc',stages:{cutting:{done:true}},cutAt:iso(5),cutQty:{S:50,M:50},liveAt:NOW,liveBy:'uzaib'}));f.put('pos/PO-020',legacy('PO-020'));
+    const pre={};for(const [k,v] of f.store)pre[k]=clone(v);
+    for(const id of ['PO-120','PO-020']){const day=iso(1).slice(0,10);need(await a.run('potSave("'+id+'","printing","'+day+'",null)'),'first');const at=f.store.get('pos/'+id).moves[0].at;need(await a.run('potSave("'+id+'","stitching",porDay(Date.now()),{at:'+at+',qc:null})'),'second');const w=()=>f.store.get('pos/'+id).moves.slice(-1)[0].at;
+      need(await a.run('potSave("'+id+'","sublimation",porDay(Date.now()),{at:'+w()+',qc:null})'),'third');need(await a.run('potUndo("'+id+'",'+w()+')'),'undo');}
+    const cs=f.st.commitsFull;if(cs.length!==8||cs.some(c=>c.length!==2))throw new Error('expected eight commits of two writes');
+    await assertSucceeds(replayCommits(pre,cs,me));
+    for(const id of ['PO-120','PO-020']){const s=await read(id);if(s.moves.length!==4||!s.moves[3].undo||s.currentStage!==pre['pos/'+id].currentStage)throw new Error('stored wrong');}
+    if(mgr==='afnan')for(const [n,w] of [['uzaib',UZAIB],['arfat',ARFAT],['qa',QA],['anon','anon']])await refusedFor(pre,retarget(cs,'afnan',n==='qa'||n==='anon'?'afnan':n),w,n+' saying where a PO is');});
+  console.log('Urgent, hold and notes on the PO (js/po-marks.js): the real commits, replayed against the rules');
+  for(const [mgr,me] of [['afnan',AFNAN],['ammar',AMMAR],['mustafa',MUSTAFA]])await t('as '+mgr+': urgent, hold with a reason, a note, off hold, normal',async()=>{
+    const f=makeFs(),a=loadApp({files:['js/shared.js','js/ph-core.js','js/ph-data.js','js/po-flow.js','js/ph-write.js','js/por-core.js','js/po-track.js','js/po-registry.js','js/po-marks.js'],session:SESSION(mgr),globals:Object.assign({},f.api,{allPOs:[],allPasses:[],loadData:async()=>{},logActivity:async()=>{},console:{log(){},error(){},warn(){},info(){}}})});
+    a.run('prsDraw=()=>{};');a.run('session='+JSON.stringify(SESSION(mgr)));f.put('pos/PO-120',draft('PO-120'));const pre={};for(const [k,v] of f.store)pre[k]=clone(v);
+    await a.run('phLoadStage("marks")');
+    for(const c of ['pomSave("PO-120",{priority:"urgent"})','pomSave("PO-120",{hold:{reason:"zips are late"}})','(_pomOf("PO-120").note="call the vendor",pomNote("PO-120"))','pomSave("PO-120",{hold:null})','pomSave("PO-120",{priority:"normal"})']){await a.run(c);if(a.run('_pomOf("PO-120").bad'))throw new Error(a.run('_pomOf("PO-120").msg'));}
+    const cs=f.st.commitsFull;if(cs.length!==5)throw new Error('expected five commits, got '+cs.length);
+    await assertSucceeds(replayCommits(pre,cs,me));
+    if(mgr==='afnan')for(const [n,w] of [['uzaib',UZAIB],['arfat',ARFAT],['qa',QA],['anon','anon']])await refusedFor(pre,retarget(cs,'afnan',n==='qa'||n==='anon'?'afnan':n),w,n+' marking a PO');});
   console.log('\n'+pass+' passed, '+fail+' failed');
   await env.cleanup();
   process.exit(fail?1:0);

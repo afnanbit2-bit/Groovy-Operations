@@ -26,7 +26,7 @@ One place that shows every product. Page id `library`, only afnan, ammar and mus
 name, colour, hex '#rrggbb', group 'Tops', kind 'T-shirts', style 'Round neck', active true|false
 seasons      ['winter','spring']            ids from the season list; all of them = all year
 fabricTypes  ['Jersey 220']
-work         {printing:{vendor}, embroidery:{vendor}, dye:{vendor}}   absent = never answered, {} = no extra work
+work         {printing:{vendor}, embroidery:{vendor}, sublimation:{vendor}, dye:{vendor}}   absent = never answered, {} = no extra work
 images       ['https://...']                 the first is the picture, before Shopify's
 sizeChart    {img:'' or url, rows:[{m:'Chest', v:{S:'20', M:'21'}}]} or null
 sizes        ['S','M']                       the sizes made now
@@ -83,7 +83,7 @@ updatedAt    ISO text, updatedBy 'afnan'
 - A code used for two products asks before its first save, and cannot be ticked in "To approve".
 - Approving needs every important detail. It saves the suggestions shown. The approval goes when a save removes the fabric type, the answer on extra work or a vendor; no other save takes it away. An old tick in "To approve" does not count for a product with typed changes. New PO takes its products from here (docs/claude/po-flow.md, "New PO").
 - A making time outside 1 to 365 days, or a fabric weight outside 50 to 1500 gsm, is not saved and says why; it is never changed.
-- Making time: `leadDays`, else the average of the last 3 finished flow:2 POs of this product (`releasedAt` to `stages.qc.doneAt`, both written by the flow itself), else 10 days + 3 printing + 3 embroidery + 4 garment dye. Fewer than 3 finished: the rule. With no answer on extra work the tags (Printed, Embroidered or Patches, Garment dye) say what to add, as New PO and Inventory Intel do. Inventory Intel uses the same number (v531).
+- Making time: `leadDays`, else the average of the last 3 finished flow:2 POs of this product (`releasedAt` to `stages.qc.doneAt`, both written by the flow itself), else 10 days + 3 printing + 3 embroidery + 3 sublimation + 4 garment dye (`_PLIB_WORK`). The tag "Sublimation" under "How it is decorated" counts as the sublimation job when extra work has no answer; with "Printed" and no other way of printing it is that one job, not two (`plibPrintTags`, also used by js/stock-plan-data.js). Fewer than 3 finished: the rule. With no answer on extra work the tags (Printed, Embroidered or Patches, Garment dye) say what to add, as New PO and Inventory Intel do. Inventory Intel uses the same number (v531).
 - The product page is made of `data-p` parts; `_plibPut` redraws only a part that changed. Typing never redraws; `_plibEdit` marks the part so the next draw takes the typed text.
 
 **New product and codes**
@@ -144,6 +144,7 @@ One record in `trim_templates` for each product code, shared with the Store and 
 - A list whose `productName` is another product (`it.trimsOther`) is shown with that name and changed only after a yes.
 - A line needs a store item, an amount and a price. A size with another item needs its price too. The price comes filled in with the last one typed for that item.
 - Raees changes trims and nothing else. The code refuses the rest (`_plibWrite`), and so do the rules: `articles`, `tac_categories` and `settings` are not his to write.
+- The Claude test login (`claude`, role qa) opens the Product Library to look, through the shared `qaCanLook()` check (`plibCanSee`); `plibCanEdit` and `plibCanTrim` stay false for it, so every write is refused in the code, and the rules refuse QA writes. No rules change was needed: `articles`, `shopify_articles`, `trim_templates`, `products` all carry `isQaRead()`.
 
 **What a PO needs (`trimNeed(items, po)` in js/trims.js, pure)**
 - Lines without `bySize`: amount x quantity, rounded up, one answer for each line, as before. tests/trims.test.js runs the store functions from before (tests/fixtures/store-before-trim-sizes.js) beside the present ones.

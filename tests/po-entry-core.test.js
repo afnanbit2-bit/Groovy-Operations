@@ -42,6 +42,12 @@ module.exports=async function(){
     s.eq('an empty entry misses all six',none.missing.join(),'fabric,weight,pieces,sizes,bundles,master');
     const noSplit=E.poeCheck(po,E.poeEntryClean({sizes:{S:'50',M:'50'},split:{S:[50]},master:'A',rolls:[R('A1','k',5)]}).entry,{});
     s.eq('a size with pieces but no bundles keeps "bundles" missing',noSplit.missing.join(),'bundles');
+    const odd=(kg,pos)=>E.poeOddWeight({id:'PO-9',code:'GST1'},E.poeCheck(po,E.poeEntryClean({sizes:{S:'100'},rolls:[R('A1','k',kg)]}).entry,{}).totals,pos);
+    const old=(o)=>Object.assign({id:'PO-1',code:'gst1',flow:2,cutQty:{S:50,M:50},cutEntry:{committedAt:1,unit:'kg'},fabricConsumed:{qty:30}},o);
+    s.ok('weight for one piece, no earlier cut: 24 g and 1,501 g are asked about, 80 g to 1500 g are not',J(odd(2.4,[]))===J({g:24,avg:0})&&odd(150.1,[]).g===1501&&!odd(8,[])&&!odd(150,[]));
+    s.ok('with an earlier cut of the article (300 g): below half and above double are asked, the edges are not',J(odd(14.9,[old()]))===J({g:149,avg:300})&&odd(60.1,[old()]).avg===300&&!odd(15,[old()])&&!odd(60,[old()]));
+    s.ok('another article, a cancelled PO, metres, an unlikely earlier cut, and the PO itself do not count as earlier',[old({code:'X'}),old({poStatus:'cancelled'}),old({cutEntry:{committedAt:1,unit:'m'}}),old({fabricConsumed:{qty:2}}),old({id:'PO-9'})].every(p=>odd(60.1,[p])===null));
+    s.ok('an old-style PO counts only when its weight says kg',odd(60.1,[old({flow:undefined,fabricConsumed:null,totalWeight:'30 KG'})]).avg===300&&odd(60.1,[old({flow:undefined,fabricConsumed:null,totalWeight:'30'})])===null);
     const oneSize=E.poeCheck(po,E.poeEntryClean({sizes:{S:'50'},split:{S:[50]},master:'A',rolls:[R('A1','k',5)]}).entry,{});
     s.ok('an ordered size with no figure (not even 0) keeps "sizes" missing and names it',oneSize.missing.join()==='sizes'&&J(oneSize.fields.sizes.missing)===J(['M']));
     const zero=E.poeCheck(po,E.poeEntryClean({sizes:{S:'50',M:'0'},split:{S:[50]},master:'A',rolls:[R('A1','k',5)]}).entry,{});

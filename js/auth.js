@@ -73,6 +73,8 @@ const ROLE_TEMPLATES={
   packing:    {label:'Packing',    title:'Packing',    canPO:false,canFabric:false,stages:[]},
   fulfillment:{label:'Fulfilment', title:'Fulfilment', canPO:false,canFabric:false,stages:[]}
 };
+// Display title only (never a right) for sign-up accounts that have a stated job title; every other sign-up shows its role template's title.
+const _GV_SIGNUP_TITLES=Object.freeze({shahmeer:'QC Manager'});
 // Same rule as signup-core usernameError (3 to 20 of a-z 0-9 . _), so a typed
 // name can never carry an @ or anything else into the sign-in address.
 function _gvSignupUsernameOk(u){return typeof u==='string'&&/^[a-z0-9._]{3,20}$/.test(u);}
@@ -94,7 +96,7 @@ function _gvDefFromAccount(acct,fbUser,claims){
   const t=ROLE_TEMPLATES[role];
   const name=String(fbUser.displayName||acct.displayName||u).trim().slice(0,60)||u;
   const empId=acct.employeeId!=null?String(acct.employeeId):(claims&&claims.empId!=null?String(claims.empId):'');
-  return{u,email,name,role,title:t.title,canPO:t.canPO,canFabric:t.canFabric,stages:t.stages.slice(),
+  return{u,email,name,role,title:Object.prototype.hasOwnProperty.call(_GV_SIGNUP_TITLES,u)?_GV_SIGNUP_TITLES[u]:t.title,canPO:t.canPO,canFabric:t.canFabric,stages:t.stages.slice(),
     employeeId:empId,empId:empId,k40:acct.k40Id!=null?String(acct.k40Id):(claims&&claims.k40!=null?String(claims.k40):''),signup:true};
 }
 // Reads the person's OWN user_accounts doc (rules: own read only). Any
@@ -553,7 +555,7 @@ async function startApp(){
     showPage(typeof qcdCanSee==='function'&&qcdCanSee()===true?'qc-dept':'packing');   // QC Department phase 4 (packing stays an alias)
   }else{
     loadData();
-    showPage(boardHome||(session.role==='worker'?'my-work':'dashboard'));
+    showPage(boardHome||(session.role==='worker'||(typeof poeCanEnter==='function'&&poeCanEnter(session.u))?'my-work':'dashboard'));   // Kashif: showPage turns his 'my-work' into the Cutting tab
   }
   _oldPatternLink();
 }
@@ -567,6 +569,30 @@ const _ROLE_LABELS={owner:'Owner',manager:'Manager',store:'Store',worker:'Worker
 function _roleLabel(r){return _ROLE_LABELS[r]||String(r||'').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());}
 function renderUsers(){
   if(session.role!=='owner')return'<div class="empty">Owners only.</div>';
+  // New look (ui-kit/src/screens/Users.tsx), behind the per-user flag in js/kit-mount.js: the owner gate above has already passed.
+  // shared.js sets this string with innerHTML, so the mount waits one tick for the host to be in the page. Flag off (everyone today)
+  // or the kit fails: _usersOldHtml() is drawn, byte for byte today's page.
+  if(typeof kitEnabled==='function'&&kitEnabled()){setTimeout(_usersKitMount,0);return'<div id="users-kit-host"></div>';}
+  return _usersOldHtml();
+}
+function _usersKitModel(){
+  return{
+    rows:USER_DEFS.map(u=>({u:u.u,name:u.name,title:u.title,role:u.role,roleLabel:_roleLabel(u.role),canPO:!!u.canPO,initial:String(u.name||'?').charAt(0).toUpperCase()})),
+    stages:STAGES.map(s=>({label:s.label,owner:s.owner})),
+    backup:typeof pbUsersEntry==='function'&&pbUsersEntry()!=='',
+  };
+}
+// Every action is the function the old buttons call (same checks, same server call); nothing new is written from the kit screen.
+const _usersKitActions={
+  resetPassword:u=>window.openOwnerResetModal(u),
+  backup:()=>window.pbOpen(),
+};
+function _usersKitMount(){
+  const host=document.getElementById('users-kit-host');
+  if(!host||session.role!=='owner')return;
+  kitMount(host,'Users',{vm:_usersKitModel(),actions:_usersKitActions},()=>{if(host.isConnected!==false)host.innerHTML=_usersOldHtml();});
+}
+function _usersOldHtml(){
   return`<div class="page-head"><div class="page-title">Users</div><div class="page-sub">${USER_DEFS.length} accounts · Role-based access</div></div>
   <div class="card"><div class="card-title">User accounts</div>
     ${USER_DEFS.map(u=>`<div class="user-row">
@@ -725,9 +751,16 @@ window.authForcedSignOut=async function(){
 // client-side gate because the function re-checks server-side regardless.
 function _genPassword(){
   const chars='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%';
-  const bytes=new Uint32Array(12);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes,b=>chars[b%chars.length]).join('');
+  // Draw again until today's new-password policy accepts it: a plain draw is all letters about 1 time in 20, which the
+  // Set password check then refuses ("Use at least 3 of ..."). Bounded so a broken random source cannot loop forever.
+  let pw='';
+  for(let i=0;i<50;i++){
+    const bytes=new Uint32Array(12);
+    crypto.getRandomValues(bytes);
+    pw=Array.from(bytes,b=>chars[b%chars.length]).join('');
+    if(window.authCheckNewPassword(pw,{})===null)break;
+  }
+  return pw;
 }
 window.openOwnerResetModal=function(username){
   if(window.aaBlock&&window.aaBlock())return;

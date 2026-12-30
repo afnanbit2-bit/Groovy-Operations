@@ -409,6 +409,36 @@ function shadowCompare(lineItems, from, to, docsByCode, covN) {
 
 // ── the run ─────────────────────────────────────────────────────
 const BATCH = 400;
+
+// ── paged reads ─────────────────────────────────────────────────
+// One huge .get() is a burst of tens of thousands of reads in a few seconds; the
+// nightly run failed with "Quota exceeded". Every read now goes through pagedGet:
+// pages of PAGE_SIZE docs, startAfter(last doc snapshot) on the query's own
+// implicit order (the range field, then document id), a short pause between pages,
+// and one read budget for the whole run. Same docs, same order as the old single
+// get(), so buildRollup sees identical input. startAfter(snapshot) on an unchanged
+// query shape needs no new index. A budget overrun THROWS: totals are never
+// computed from a truncated read.
+const PAGE_SIZE = 500;
+const PAGE_PAUSE_MS = 150;
+const READ_BUDGET = { nightly: 150000, full: 400000 };
+const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function pagedGet(query, rd, label) {
+  const out = [];
+  let last = null;
+  for (;;) {
+    const page = await (last ? query.limit(rd.pageSize).startAfter(last) : query.limit(rd.pageSize)).get();
+    const docs = page.docs || [];
+    rd.pages++;
+    rd.reads += docs.length;
+    if (rd.reads > rd.budget) throw new Error('read budget of ' + rd.budget + ' docs exceeded while reading ' + label + ' - run stopped, nothing written');
+    for (const d of docs) out.push(d);
+    if (docs.length < rd.pageSize) return out;
+    last = docs[docs.length - 1];
+    await rd.sleep(rd.pauseMs);
+  }
+}
+
 async function runRollup(opts) {
   const db = opts.db, nowMs = opts.nowMs || Date.now();
   const today = pktDay(nowMs), nowIso = new Date(nowMs).toISOString();
@@ -416,7 +446,8 @@ async function runRollup(opts) {
   let prev = null;
   try { const s = await metaRef.get(); prev = s.exists ? s.data() : null; } catch (e) { prev = null; }
   let mode = opts.mode === 'full' ? 'full' : 'nightly', upgraded = false;
-  if (mode === 'nightly' && (!prev || prev.version !== ROLLUP_VERSION || prev.state === 'failed' || !prev.coverage_from)) { mode = 'full'; upgraded = true; }
+  // A previous 'failed' state alone never forces a full rebuild: after a quota failure that would re-read everything and fail again every night.
+  if (mode === 'nightly' && (!prev || prev.version !== ROLLUP_VERSION || !prev.coverage_from)) { mode = 'full'; upgraded = true; }
   let windowFrom = mode === 'full' ? '0000-01-01' : dayStr(dayNum(today) - (TRAILING_DAYS - 1));
   let readFrom = mode === 'full' ? windowFrom : dayStr(dayNum(windowFrom) - BUFFER_DAYS);
   const base = { version: ROLLUP_VERSION, mode, upgraded_to_full: upgraded, triggered_by: opts.triggeredBy || 'schedule', started_at: nowIso, window: { from: mode === 'full' ? null : windowFrom, to: today } };
@@ -425,7 +456,11 @@ async function runRollup(opts) {
 
     const snapQ = mode === 'full' ? db.collection('shopify_inventory_snapshots') : db.collection('shopify_inventory_snapshots').where('date', '>=', readFrom);
     const liQ = mode === 'full' ? db.collection('shopify_line_items') : db.collection('shopify_line_items').where('order_created_at', '>=', readFrom);
-    const [liS, prS, snS] = await Promise.all([liQ.get(), db.collection('shopify_products').get(), snapQ.get()]);
+    const rd = { pageSize: opts.pageSize || PAGE_SIZE, pauseMs: opts.pauseMs === undefined ? PAGE_PAUSE_MS : opts.pauseMs, sleep: opts.sleep || realSleep, budget: opts.readBudget || READ_BUDGET[mode], reads: 0, pages: 0 };
+    // sequential on purpose: no parallel burst across the three collections
+    const liS = await pagedGet(liQ, rd, 'shopify_line_items');
+    const prS = await pagedGet(db.collection('shopify_products'), rd, 'shopify_products');
+    const snS = await pagedGet(snapQ, rd, 'shopify_inventory_snapshots');
     const lineItems = [], products = [], snapshots = [];
     liS.forEach((d) => lineItems.push(d.data()));
     prS.forEach((d) => products.push(d.data()));
@@ -442,7 +477,7 @@ async function runRollup(opts) {
     let prior = new Map();
     if (mode !== 'full') {
       const minYear = Math.min(+windowFrom.slice(0, 4), +dayStr(dayNum(today) - SUMMARY_DAYS).slice(0, 4));
-      const dS = await db.collection(COL.daily).where('year', '>=', minYear).get();
+      const dS = await pagedGet(db.collection(COL.daily).where('year', '>=', minYear), rd, COL.daily);
       dS.forEach((d) => prior.set(d.id, d.data()));
     }
     const out = buildRollup({ lineItems, products, snapshots, today, readFrom, windowFrom, coverageFrom: mode === 'full' ? null : prev.coverage_from, prior, limits: opts.limits });
@@ -459,7 +494,7 @@ async function runRollup(opts) {
     const report = Object.assign({}, base, {
       state, finished_at: nowIso, last_success_at: state === 'done' || state === 'mismatch' ? nowIso : (prev && prev.last_success_at) || null,
       coverage_from: out.coverageFrom, articles: out.articles,
-      counts: { line_items_read: lineItems.length, products_read: products.length, snapshots_read: snapshots.length, year_docs_written: out.changed.size, year_docs_unchanged: out.unchanged.size, summary_written: out.summaryOk },
+      counts: { line_items_read: lineItems.length, products_read: products.length, snapshots_read: snapshots.length, prior_docs_read: prior.size, pages_read: rd.pages, docs_read_total: rd.reads, year_docs_written: out.changed.size, year_docs_unchanged: out.unchanged.size, summary_written: out.summaryOk },
       sizes: { summary_bytes: out.summaryBytes, max_year_doc_bytes: out.maxYearDocBytes },
       quality: out.quality, shadow: out.shadow, errors: out.errors
     });
@@ -501,6 +536,9 @@ exports.sizeFor = sizeFor;
 exports.effectiveDay = effectiveDay;
 exports.ROLLUP_VERSION = ROLLUP_VERSION;
 exports.COL = COL;
+exports.pagedGet = pagedGet;
+exports.PAGE_SIZE = PAGE_SIZE;
+exports.READ_BUDGET = READ_BUDGET;
 
 const { modern } = require("../lib/fn-modern.js");
 exports.default = modern(exports, handler);

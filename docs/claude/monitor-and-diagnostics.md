@@ -124,6 +124,16 @@ it from a hypothesis risks breaking real saves everywhere. If it recurs,
 get the browser console output from the moment it happens before touching
 this code.
 
+**New-look Monitor (Dec 2026, behind the per-user flag, off for everyone).**
+`loadMonitor()` still does the fetch, the timeout and the error + Retry. With `kitEnabled()` it then
+mounts the kit screen (`ui-kit/src/screens/Monitor.tsx`) into `#monitor-kit-host`, handing it
+`_monitorKitModel()` (the same fetched rows, each with category / watched flag / role tier decided by this file's
+own `_monitorCategorize` / `_monitorIsWatched` / `_monitorRoleTier`). Range, grouping and counts are
+`ui-kit/src/logic/monitor.js` (plain JS, node-tested). Read-only: no new write path. Flag off, or the kit
+fails: `_renderMonitorPage()` draws today's page, unchanged, and the `window.monitor*` handlers stay for it.
+`tests/kit-monitor.test.js` pins that the kit's numbers equal the old page's (every preset, overview and every
+drilldown); `dev/emulator/monitor-screen.js` is the browser test.
+
 ## Diagnostics — never a blank screen (Sept 2026)
 
 **Written after a real incident.** Profiles shipped with

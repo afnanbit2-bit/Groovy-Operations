@@ -170,7 +170,7 @@ async function checks(src){
   {
     const T=mk('afnan');
     o['the three tabs are registered with this file\'s render']=['masters','standards','settings'].every(id=>T.R('PH_TABS.filter(t=>t.id==='+J(id)+')[0].render.name')==={masters:'_phaRenderMasters',standards:'_phaRenderStandards',settings:'_phaRenderSettings'}[id]);
-    o['the tab order and the other six tabs are untouched']=T.R('PH_TABS.map(t=>t.id).join()')==='overview,queue,calendar,cutting,monitor,reports,masters,standards,settings'&&T.R('PH_TABS.filter(t=>/_phaRender/.test(t.render.name)).length')===3;
+    o['the tab order']=T.R('PH_TABS.map(t=>t.id).join()')==='cutting,monitor,reports,masters,standards,settings'&&T.R('PH_TABS.filter(t=>/_phaRender/.test((t.render||{}).name)).length')===3;
     for(const u of ['afnan','ammar','mustafa']){T.as(USERS[u]);o['tabs: '+u+' sees Masters, Standards and Settings']=T.R('phTabsFor().filter(t=>["masters","standards","settings"].indexOf(t.id)>-1).length')===3;}
     T.as(USERS.uzaib);
     o['tabs: uzaib sees none of the three']=T.R('phTabsFor().filter(t=>["masters","standards","settings"].indexOf(t.id)>-1).length')===0;
@@ -181,7 +181,7 @@ async function checks(src){
     let hits=0;U.ctx.__spy=()=>{hits++;};
     ['masters','standards','settings'].forEach(id=>U.R('(function(){var t=PH_TABS.filter(function(x){return x.id==='+J(id)+'})[0];var o=t.render;t.render=function(h,c){__spy();return o(h,c);};})()'));
     ['masters','standards','settings'].forEach(id=>{U.R('_phUiTab='+J(id));U.R('_phUiPaintPanel()');});
-    o['uzaib: a forced tab id never calls a render of the three (he gets his default, which since WP10 is Today\'s Cutting)']=hits===0&&/Today's Cutting/.test(U.text(U.panel()));
+    o['uzaib: a forced tab id never calls a render of the three (he gets his default, Cutting)']=hits===0&&U.R('_phUiTab')==='cutting';
     // defence in depth: a render handed a non-manager ctx refuses and draws no control
     const T=mk('afnan');await T.open('masters');
     for(const [name,fn] of [['masters','_phaRenderMasters'],['standards','_phaRenderStandards'],['settings','_phaRenderSettings']]){
