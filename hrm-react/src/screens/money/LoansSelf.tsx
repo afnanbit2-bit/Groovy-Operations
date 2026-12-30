@@ -9,6 +9,7 @@ import { Button } from '@kit/components/ui/button'
 import { Card } from '@kit/components/ui/card'
 import { Textarea } from '@kit/components/ui/textarea'
 import { cn } from '@kit/lib/utils'
+import { REFUSED_TEXT, useSendRefused } from '~/lib/sendRefused'
 import { Banner } from '~/ui/Banner'
 import { Empty, NeedsRules } from '~/ui/Empty'
 import { Field } from '~/ui/Field'
@@ -30,6 +31,7 @@ export function LoansSelf() {
   const [err, setErr] = useState('')
   const [sent, setSent] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  const [refused, noteRefusal] = useSendRefused('loan')
   useEffect(() => { void Promise.all([ls.loadMine(), ls.loadOffer()]) }, [ls])
 
   const offer = ls.offer
@@ -51,6 +53,7 @@ export function LoansSelf() {
     setErr(''); setSending(true)
     const r = await ls.requestMine({ months, reason })
     setSending(false)
+    noteRefusal(r)
     if (r.ok) { setSent(true); setReason('') } else setErr(r.message)
   }
   async function cancel() {
@@ -114,6 +117,7 @@ export function LoansSelf() {
         ) : (
           <Card aria-label="Apply for loan" data-testid="loan-apply" className="p-4">
             <form className="flex flex-col gap-3.5" onSubmit={send}>
+              {refused ? <Banner tone="amber" role="alert" data-testid="send-refused"><span>{REFUSED_TEXT.loan}</span></Banner> : null}
               {notApproved ? <Banner tone="amber" data-testid="loan-not-approved"><span><b>Your last request was not approved.</b>{notApproved.rejectReason ? ' ' + notApproved.rejectReason : ''}</span></Banner> : null}
               <div><Kick>You can ask for</Kick><div className="text-[26px] leading-tight font-semibold tabular-nums" data-testid="loan-offer">{rs(offer.amount)}</div></div>
               <div className="flex flex-col gap-1.5">
@@ -129,7 +133,7 @@ export function LoansSelf() {
               {cut != null ? <div className="rounded-lg bg-muted p-3 text-sm" aria-live="polite" data-testid="loan-preview"><b>{rs(cut)}</b> comes off your pay each month for {months} {months === 1 ? 'month' : 'months'}.</div> : null}
               <Field id="ls-why" label="Reason"><Textarea id="ls-why" rows={3} maxLength={PLN_REASON_MAX} placeholder={`A short reason (at least ${REASON_MIN} characters)`} data-testid="loan-reason" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
               <ErrLine tid="loan-err">{err}</ErrLine>
-              <div className="flex flex-wrap items-center justify-between gap-2.5"><span className="min-w-0 flex-1 text-xs text-muted-foreground" data-testid="loan-need">{ready ? '' : `Write a short reason (at least ${REASON_MIN} characters).`}</span><Button type="submit" disabled={!ready || sending} data-testid="loan-send">Send request</Button></div>
+              <div className="flex flex-wrap items-center justify-between gap-2.5"><span className="min-w-0 flex-1 text-xs text-muted-foreground" data-testid="loan-need">{ready ? '' : `Write a short reason (at least ${REASON_MIN} characters).`}</span><Button type="submit" disabled={!ready || sending || refused} data-testid="loan-send">Send request</Button></div>
             </form>
           </Card>
         )}

@@ -24,7 +24,11 @@ export function PolicyLog() {
         : ps.status === 'error' ? <Banner tone="red">Could not load the log. Check your connection and try again.</Banner>
         : (
           <Card><CardContent>
-            <div className="overflow-x-auto"><Table className="min-w-[640px]" data-testid="log-table">
+            <ul className="m-0 flex list-none flex-col gap-3 p-0 sm:hidden" data-testid="log-cards">
+              {ps.log.map((l) => <li key={l._id} className="flex flex-col gap-0.5 border-b pb-3 text-sm last:border-b-0"><b>{l.policyKey}</b><span className="text-xs text-muted-foreground">{karachiWhen(l.changedAt, true)}</span><span className="break-words">{logChange(l)}</span><span className="break-words text-muted-foreground">{l.reason}</span></li>)}
+              {!ps.log.length ? <li className="text-sm text-muted-foreground">No changes yet.</li> : null}
+            </ul>
+            <div className="overflow-x-auto max-sm:hidden"><Table className="min-w-[640px]" data-testid="log-table">
               <TableHeader><TableRow><TableHead>When</TableHead><TableHead>Policy</TableHead><TableHead>Change</TableHead><TableHead>Reason</TableHead><TableHead>By</TableHead><TableHead className="text-right">People</TableHead></TableRow></TableHeader>
               <TableBody>
                 {ps.log.map((l) => <TableRow key={l._id}><TableCell>{karachiWhen(l.changedAt, true)}</TableCell><TableCell>{l.policyKey}</TableCell><TableCell className="max-w-[26rem] whitespace-normal break-words">{logChange(l)}</TableCell><TableCell className="max-w-[16rem] whitespace-normal break-words">{l.reason}</TableCell><TableCell>{l.changedBy}</TableCell><TableCell className="text-right">{l.affectedEmployees}</TableCell></TableRow>)}

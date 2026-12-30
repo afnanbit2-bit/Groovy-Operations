@@ -15,6 +15,7 @@ import { Button } from '@kit/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@kit/components/ui/card'
 import { cn } from '@kit/lib/utils'
 import { useVue } from '~/bridge'
+import { REFUSED_TEXT, useSendRefused } from '~/lib/sendRefused'
 import { session } from '~/shell/session'
 import { Banner } from '~/ui/Banner'
 import { Empty, NeedsRules } from '~/ui/Empty'
@@ -68,7 +69,8 @@ export function LeaveSelf() {
   const reversedN = events.filter((e) => e.reversed).length
   const upcoming = lv.state === 'upcoming'
   const queue = lv.rows.filter((r) => !r.onBehalf && r.status === 'pending')
-  const send = (i: LeaveInput) => lv.submitSelf(i, selfOn)
+  const [refused, noteRefusal] = useSendRefused('leave')
+  const send = async (i: LeaveInput) => { const r = await lv.submitSelf(i, selfOn); noteRefusal(r); return r }
   const toForm = () => formCard.current?.scrollIntoView?.({ block: 'start' })
   const tileTone = (t: (typeof PAID_TYPES)[number]) => (known && bal[t].allowance != null ? ((bal[t].remaining ?? 0) <= 0 ? 'border-destructive/50' : (bal[t].remaining ?? 0) <= 1 ? 'border-warning/60' : '') : '')
 
@@ -120,7 +122,8 @@ export function LeaveSelf() {
             {lv.state === 'on' ? (
               <Card className="gap-3 p-4" data-testid="ask-leave"><div id="ask-leave" ref={formCard} tabIndex={-1} className="flex flex-col gap-3 outline-none">
                 <H3>Ask for leave</H3><Hint>HR will approve it.</Hint>
-                <LeaveForm empId={empId} empName={ownName || sessionName} submit={send} tip={whyOff({ off: !selfOn })} />
+                {refused ? <Note warn role="alert" data-testid="send-refused"><Icon name="alert" size={16} /><span>{REFUSED_TEXT.leave}</span></Note>
+                  : <LeaveForm empId={empId} empName={ownName || sessionName} submit={send} tip={whyOff({ off: !selfOn })} />}
               </div></Card>
             ) : null}
 

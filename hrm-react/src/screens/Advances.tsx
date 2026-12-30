@@ -26,6 +26,7 @@ import { Pill } from '~/ui/Pill'
 import { PAvatar } from '~/ui/people'
 import { useFeature, useLive } from '~/ui/hooks'
 import { toast } from '~/ui/toast'
+import { REFUSED_TEXT, useSendRefused } from '~/lib/sendRefused'
 import { useVue } from '~/bridge'
 import { session } from '~/shell/session'
 import { ErrLine, Muted, Stat, StatGrid, TabStrip } from './money/parts'
@@ -46,6 +47,7 @@ function AdvancesWorker() {
   const [f, setF] = useState({ amount: '', reason: '' })
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
+  const [refused, noteRefusal] = useSendRefused('advance')
   useEffect(() => { void rq.loadAdv(selfOn) }, [rq, selfOn])
   async function send(e: React.FormEvent) {
     e.preventDefault()
@@ -53,6 +55,7 @@ function AdvancesWorker() {
     setBusy(true)
     const r = await rq.sendAdvance({ amount: f.amount === '' ? NaN : Number(f.amount), reason: f.reason }, selfOn)
     setBusy(false)
+    noteRefusal(r)
     if (r.ok) { toast(r.message); setF({ amount: '', reason: '' }) } else setMsg(r.message)
   }
   return (
@@ -61,11 +64,12 @@ function AdvancesWorker() {
       <div className="grid items-start gap-6 [grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))]">
         <Card className="gap-3 p-4">
           <b className="text-sm">Ask for an advance</b>
+          {refused ? <Banner tone="amber" data-testid="send-refused"><span>{REFUSED_TEXT.advance}</span></Banner> : null}
           <form className="flex flex-col gap-3" onSubmit={send}>
             <Field id="adv-amt" label="Amount (PKR)"><Input id="adv-amt" type="number" min={1} inputMode="numeric" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
             <Field id="adv-why" label="Reason"><Textarea id="adv-why" rows={3} maxLength={ADVANCE_REASON_MAX} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
-            <ErrLine tid="adv-msg">{msg}</ErrLine>
-            <div><Button type="submit" disabled={busy} data-testid="adv-send">Send request</Button></div>
+            <ErrLine tid="adv-msg">{refused ? '' : msg}</ErrLine>
+            <div><Button type="submit" disabled={busy || refused} data-testid="adv-send">Send request</Button></div>
           </form>
         </Card>
         <div className="flex flex-col gap-3">
@@ -135,7 +139,7 @@ function AdvancesStaff() {
     <div className="mx-auto flex max-w-5xl flex-col gap-4" data-testid="advances-staff">
       <PageActions>
         {as.canClear && as.activeTotal > 0 ? <Button variant="outline" className="text-destructive" data-testid="clear-open" title={offTip} onClick={() => open('clear')}>Clear active advances</Button> : null}
-        {as.status === 'ready' ? <Button data-testid="new-advance" title={offTip} onClick={() => open('new')}>+ New Advance Request</Button> : null}
+        {as.status === 'ready' && as.canApprove ? <Button data-testid="new-advance" title={offTip} onClick={() => open('new')}>+ New Advance Request</Button> : null}
       </PageActions>
       {as.status === 'idle' || as.status === 'loading' ? <Loading label="Loading advances" /> : as.status === 'denied' ? (
         <NeedsRules title="This login cannot read advances" text="The rules let owners and managers read advance requests. Ask an owner to check your access." />

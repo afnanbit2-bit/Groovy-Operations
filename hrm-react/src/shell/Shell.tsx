@@ -15,6 +15,9 @@ import { NavIcon } from './NavIcon'
 import { session } from './session'
 import { Toaster } from '~/ui/toast'
 
+/** Pages whose server answers only an owner (signup-admin 403s a manager); the portal's nav lists them for managers too, so they would open to an error. */
+const OWNER_ONLY_NAV = ['signup-requests']
+
 const navIdForPath = (path: string): string | undefined => {
   const hit = ROUTES.find((r) => r.path === path) ?? ROUTES.find((r) => r.path.includes(':') && path.startsWith(r.path.split(':')[0]))
   return hit?.navId
@@ -22,7 +25,7 @@ const navIdForPath = (path: string): string | undefined => {
 
 function SidebarContent({ role, wsId, onWs, onNavigate, currentNav }: { role: PortalRole; wsId: string; onWs: (id: string) => void; onNavigate: () => void; currentNav?: string }) {
   const spaces = useMemo(() => visibleWorkspaces(role), [role])
-  const groups = useMemo(() => groupsFor(wsId, role), [wsId, role])
+  const groups = useMemo(() => groupsFor(wsId, role).map((g) => ({ ...g, items: g.items.filter((i) => !OWNER_ONLY_NAV.includes(i.id) || role === 'owner') })).filter((g) => g.items.length), [wsId, role])
   return (
     <div className="flex h-full flex-col gap-3 overflow-y-auto p-3">
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Workspace">

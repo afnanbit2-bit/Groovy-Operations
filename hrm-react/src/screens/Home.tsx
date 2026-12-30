@@ -19,6 +19,8 @@ import { upcoming } from '@hrm/logic/birthdays'
 import { useBirthdaysStore } from '@hrm/stores/birthdays'
 import { useReportsStore, type Run } from '@hrm/stores/reports'
 import { useMeStore } from '@hrm/stores/me'
+import { usePersonNamesStore } from '@hrm/stores/personNames'
+import { greetName } from '~/lib/greet'
 import { useLeaveStore } from '@hrm/stores/leave'
 import { useEmployeesStore } from '@hrm/stores/employees'
 import { useRequestsStore } from '@hrm/stores/requests'
@@ -172,6 +174,7 @@ export function Home() {
   const role = useVue(session.role)
   const isQa = useVue(session.isQa)
   const name = useVue(session.name)
+  const [ownName, setOwnName] = useState('') // the name on the employee record; the session name is the login name for an account without a display name
   const staff = role !== 'worker'
   const annOn = useFeature('announcements'); const selfOn = useFeature('selfService'); const kioskOn = useFeature('kiosk')
   const me = useStore(useMeStore); const lv = useStore(useLeaveStore); const emps = useStore(useEmployeesStore); const rq = useStore(useRequestsStore)
@@ -221,6 +224,7 @@ export function Home() {
     // me.load() is shared: this waits for the one load, then the grade is known and the kiosk count can be decided.
     void me.load().then(async () => { if (kioskOn && kioskAllowed(role, me.grade)) await k.load() })
     void lv.myEmpId().then((id) => alive.current && setMyEmp(id || ''))
+    void usePersonNamesStore().ownName().then((n) => alive.current && setOwnName(n))
     if (staff) {
       void (async () => {
         await reportsStore.init()
@@ -234,7 +238,7 @@ export function Home() {
   }, [])
 
   const kioskOk = kioskOn && kioskAllowed(role, grade)
-  const first = (name || '').split(' ')[0] || 'there'
+  const first = greetName(ownName, name) // never a login name such as imran.t
   const h = +new Date(Date.now() + 5 * 3600000).toISOString().slice(11, 13)
   const greet = `Good ${h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}, ${first}`
   const sub = designation || (role === 'owner' ? 'Owner' : role === 'manager' ? 'Manager' : 'Team member')

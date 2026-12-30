@@ -91,7 +91,7 @@ export function KioskRequests() {
       </PageActions>
       {!on ? <NeedsRules title="Kiosk requests are not switched on yet" text="This screen stores its requests in a new collection (kiosk_requests) whose rules still have to be published. Until then it reads and writes nothing." flag="VITE_KIOSK_REQUESTS" />
         : k.status === 'loading' || k.status === 'idle' ? <Loading label="Loading kiosk requests" />
-        : k.status === 'denied' ? <NeedsRules title="Kiosk requests are not switched on on the server yet" text="The server refused the read: the kiosk_requests rules are not published (or this login is not allowed). Nothing was loaded or saved." flag="VITE_KIOSK_REQUESTS" />
+        : k.status === 'denied' ? <NeedsRules title="This login cannot open kiosk requests" text={role === 'owner' ? 'The server refused the read. The kiosk_requests rules may not be published yet. Nothing was loaded or saved.' : 'The server only lets owners, and managers whose login is linked to an employee record at grade P4 or P5, read kiosk requests. This login is not on that list. Nothing was loaded or saved. Ask an owner.'} />
         : k.status === 'error' ? <Banner tone="red">Could not load kiosk requests. Check your connection and try again.</Banner>
         : (
           <>

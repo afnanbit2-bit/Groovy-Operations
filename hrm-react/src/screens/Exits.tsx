@@ -33,6 +33,8 @@ type Dlg = '' | 'start' | 'edit' | 'move' | 'tick' | 'close'
 const PILL: Record<string, string> = { draft: 'gray', notice: 'amber', clearance: 'blue', settled: 'green', closed: 'gray', void: 'red' }
 const dt = (d?: string) => (d ? fmtDate(d) : '-')
 const next = (r: ExitRow) => ((X.HEXIT_NEXT as Record<string, string[]>)[r.status] || [])
+/** A row saved with its key as the label ("loans", "idcard") shows the portal's own wording for that key. */
+const checkLabel = (c: { key: string; label: string }) => (!c.label || c.label === c.key ? X.HEXIT_CHECK.find((h) => h.key === c.key)?.label || c.key : c.label)
 const doneCount = (r: ExitRow) => (r.checklist || []).filter((c) => c.done).length
 const showPanel = (r: ExitRow) => r.status === 'clearance' || typeof (r.settlement?.figures as { pendingSalary?: unknown } | undefined)?.pendingSalary === 'number'
 const settle = (r: ExitRow) => r.settlement?.state || 'not prepared'
@@ -115,7 +117,7 @@ export function Exits() {
                       <div data-testid="checklist">
                         {r.checklist.map((c) => (
                           <div key={c.key} data-item={c.key} className={cn('flex items-center justify-between gap-2 border-b py-1.5 text-sm', c.done && 'text-muted-foreground')}>
-                            <label className="flex items-center gap-2"><input type="checkbox" checked={c.done} disabled={xs.busy || !xs.pol.active} title={whyOff({ off: !xs.writeOn })} aria-label={c.label} onChange={(e) => askTick(r, c.key, e.target.checked)} /> {c.label}</label>
+                            <label className="flex items-center gap-2"><input type="checkbox" checked={c.done} disabled={xs.busy || !xs.pol.active} title={whyOff({ off: !xs.writeOn })} aria-label={checkLabel(c)} onChange={(e) => askTick(r, c.key, e.target.checked)} /> {checkLabel(c)}</label>
                             <span className="text-xs text-muted-foreground">{c.done ? 'Cleared by ' + c.byName : 'Open'}</span>
                           </div>
                         ))}

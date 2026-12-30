@@ -76,7 +76,8 @@ export function Holidays() {
       setBusy(false)
     }
   }
-  const addRow = () => setDraft((d) => ({ ...(d ?? { year, rows: [], err: '' }), rows: [...(d?.rows ?? []), H.blankRow()] }))
+  // A new draft starts from the saved list of this year (like Suggest does), never empty: an empty draft would remove every saved holiday on Save.
+  const addRow = () => setDraft((d) => { const base = d ?? H.startDraft(year, list, []); return { ...base, rows: [...base.rows, H.blankRow()] } })
   function edit(id: string, f: (r: H.DraftRow) => H.DraftRow) {
     setDraft((d) => (d ? { ...d, rows: d.rows.map((r) => (r.id === id ? f(r) : r)) } : d))
     setErr('')
@@ -183,7 +184,17 @@ export function Holidays() {
 
             {view === 'list' ? (
               rows.length ? (
-                <Card><CardContent className="px-0">
+                <>
+                <ul className="m-0 flex list-none flex-col gap-2 p-0 sm:hidden" data-testid="holiday-cards" aria-label={`Holidays ${year}`}>
+                  {rows.map((h) => (
+                    <li key={h.date} data-card-date={h.date}><Card className="gap-1.5 p-3">
+                      <b className="text-sm">{h.name}</b>
+                      <span className="text-sm text-muted-foreground">{fmtDate(h.date)}, {H.dayName(h.date)}{H.isSunday(h.date) ? ' (Sunday off anyway)' : ''}</span>
+                      <span className="flex flex-wrap items-center gap-1.5"><Pill tone={H.isMoonName(h.name) ? 'amber' : 'gray'}>{H.isMoonName(h.name) ? 'Moon sighting' : 'Fixed date'}</Pill><span className="text-xs text-muted-foreground">{H.whenLabel(h.date, today)}</span></span>
+                    </Card></li>
+                  ))}
+                </ul>
+                <Card className="max-sm:hidden"><CardContent className="px-0">
                   <Table data-testid="holiday-table" className="min-w-[640px]">
                     <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Day</TableHead><TableHead>Holiday</TableHead><TableHead>Type</TableHead><TableHead>Source</TableHead><TableHead>When</TableHead></TableRow></TableHeader>
                     <TableBody>
@@ -200,6 +211,7 @@ export function Holidays() {
                     </TableBody>
                   </Table>
                 </CardContent></Card>
+                </>
               ) : (
                 <Card><CardContent><Empty title={`No holidays for ${year} yet`}>{canEdit ? `Press "Suggest holidays for ${year}" to propose the public holidays. You confirm the moon dates before anything is saved.` : shared ? 'HR has not set them yet.' : 'HR has not shared the list yet.'}</Empty></CardContent></Card>
               )
@@ -230,7 +242,7 @@ export function Holidays() {
           <Button disabled={busy} data-testid="save-ok" title={whyOff({ off: !writeOn })} onClick={() => void confirmSave()}>Save holidays</Button>
         </>}>
           <p className="mb-2 text-sm" data-testid="summary">{plan && plan.ok ? plan.summary : ''}.</p>
-          <p className="mb-2 text-sm">This will notify all employees. Write why.</p>
+          <p className="mb-2 text-sm" data-testid="notify-note">Saving adds a notice to the Notifications list of every employee, with this summary and your reason. Write why.</p>
           <Field id="hol-reason" label="Reason"><Textarea id="hol-reason" rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
           {err ? <div role="alert" data-testid="save-error" className="mt-2 text-sm text-destructive">{err}</div> : null}
         </Dialog>

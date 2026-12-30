@@ -73,7 +73,7 @@ export function Announcements() {
                               <Pill tone="blue">{audienceKind(n.audience, a.departments)}</Pill>{exp ? <Pill tone="gray">Expired</Pill> : null}
                             </div>
                             <p className="m-0 whitespace-pre-wrap text-sm">{n.body}</p>
-                            <div className="text-xs text-muted-foreground">Posted by {n.postedByName}, {stamp(n.createdAt)}. {exp ? 'Expired' : 'Expires'} {whenText(n.expiresOn)}.</div>
+                            <div className="text-xs text-muted-foreground">{n.postedByName ? 'Posted by ' + n.postedByName + (n.createdAt ? ', ' + stamp(n.createdAt) : '') : 'Posted' + (n.createdAt ? ' ' + stamp(n.createdAt) : '')}.{n.expiresOn ? ` ${exp ? 'Expired' : 'Expires'} ${whenText(n.expiresOn)}.` : ''}</div>
                             {!a.poster ? (
                               <div className="flex flex-wrap items-center gap-2">
                                 {a.hasRead(n._id) ? <Pill tone="green" data-testid="read-yes">You have read this</Pill>

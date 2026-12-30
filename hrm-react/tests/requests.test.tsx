@@ -321,7 +321,7 @@ describe('KioskRequests', () => {
     expect(document.querySelectorAll('[data-row]').length).toBeGreaterThan(0)
     const d = devFixtureAdapter({ floor: true }); d.denyRead.add('kiosk_requests')
     await open(<KioskRequests />, 'owner', '/kiosk-requests', d)
-    expect(screen.getByTestId('needs-rules')).toHaveTextContent('Kiosk requests are not switched on on the server yet')
+    expect(screen.getByTestId('needs-rules')).toHaveTextContent('This login cannot open kiosk requests')
     const e = devFixtureAdapter({ floor: true }); e.query = async () => { throw new Error('offline') }
     await open(<KioskRequests />, 'owner', '/kiosk-requests', e)
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load kiosk requests')

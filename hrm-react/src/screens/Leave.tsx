@@ -122,7 +122,7 @@ export function Leave() {
             {!confirmText ? <Button disabled={busy} data-testid="decision-ok" onClick={() => void go(false)}>{busy ? 'Working…' : VERB[dec.action]}</Button>
               : <Button disabled={busy} data-testid="decision-confirm" onClick={() => void go(true)}>{busy ? 'Working…' : 'Yes, continue'}</Button>}</>}>
           <div className="flex flex-col gap-3">
-            <Field id="lv-note" label={`Note (${NOTE_MIN} to ${NOTE_MAX} characters)`}><Textarea id="lv-note" rows={3} maxLength={NOTE_MAX} placeholder="Why" data-testid="decision-note" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+            <Field id="lv-note" label={dec.action === 'approve' ? `Note (optional, up to ${NOTE_MAX} characters)` : `Note (${NOTE_MIN} to ${NOTE_MAX} characters)`}><Textarea id="lv-note" rows={3} maxLength={NOTE_MAX} placeholder="Why" data-testid="decision-note" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
             {confirmText ? <Banner tone="amber" data-testid="slip-confirm">{confirmText}</Banner> : null}
             {err ? <div role="alert" data-testid="decision-error" className="text-sm text-destructive">{err}</div> : null}
             {busy ? <Banner tone="gray" data-testid="decision-working">{lv.autoStatus === 'loading' ? 'Checking the attendance days first (leave that comes off automatically). This can take a few seconds. Nothing is saved until it finishes.' : 'Saving…'}</Banner> : null}

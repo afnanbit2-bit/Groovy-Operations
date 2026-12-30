@@ -22,7 +22,7 @@ const open = async (role: Parameters<typeof mountScreen>[1]['role'], fixtures: P
 describe('Home: owner and manager', () => {
   it.each(['owner', 'manager', 'qa'] as const)('%s sees the six KPI cards, announcements, three report tiles, decisions and quickies', async (role) => {
     await open(role)
-    expect(screen.getByTestId('home-greeting')).toHaveTextContent(/^Good (morning|afternoon|evening), Dev$/)
+    expect(screen.getByTestId('home-greeting')).toHaveTextContent(/^Good (morning|afternoon|evening), (Dev|[A-Z][a-z]+)$/)
     expect(within(screen.getByTestId('kpis')).getAllByText(/People|Leave waiting|Attendance requests|Kiosk open|Staff IN today|Out today/)).toHaveLength(6)
     await waitFor(() => expect(within(screen.getByTestId('home-reports')).getAllByRole('button', { name: /^Open / }).length).toBe(3))
     expect(screen.getByTestId('home-decisions')).toBeInTheDocument()

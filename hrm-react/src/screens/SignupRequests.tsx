@@ -33,7 +33,7 @@ export function SignupRequests() {
   const [adding, setAdding] = useState(false)
   const [addErr, setAddErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const blocked = role === 'worker'
+  const blocked = role !== 'owner' // the sign-up server (signup-admin) answers 403 to everyone but an owner
   useEffect(() => { if (!blocked) void s.load(true) }, []) // eslint-disable-line react-hooks/exhaustive-deps; every visit reads the list again (a new request may have come in)
   const count = (k: string) => (k === 'All' ? s.requests.length : s.requests.filter((r) => r.status === k).length)
   async function add(v: AddRequestInput) {
@@ -42,7 +42,7 @@ export function SignupRequests() {
     catch (e) { setAddErr(e instanceof SignupApiError ? e.message : 'Could not add the request.') }
     finally { setBusy(false) }
   }
-  if (blocked) return <div className="mx-auto max-w-5xl" data-testid="signup-blocked"><Card><CardContent><div className="flex flex-col items-center gap-1 px-4 py-6 text-center"><Lock className="size-5 text-muted-foreground" aria-hidden /><b className="text-sm">Owners and managers only.</b><p className="m-0 text-sm text-muted-foreground">This screen is for owners and managers. Ask one of them if you need something here.</p></div></CardContent></Card></div>
+  if (blocked) return <div className="mx-auto max-w-5xl" data-testid="signup-blocked"><Card><CardContent><div className="flex flex-col items-center gap-1 px-4 py-6 text-center"><Lock className="size-5 text-muted-foreground" aria-hidden /><b className="text-sm">Owners only.</b><p className="m-0 text-sm text-muted-foreground">Only an owner can see and decide sign-up requests. Ask an owner if you need something here.</p></div></CardContent></Card></div>
   const open = (id: string) => navigate('/signup-request/' + id)
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-3" data-testid="signup-requests">

@@ -118,7 +118,7 @@ describe('Holidays: draft editor and save (owner)', () => {
     const store = useHolidaysStore()
     const save = vi.spyOn(store, 'save')
     fireEvent.click(screen.getByTestId('add-holiday'))
-    const row = screen.getByTestId('draft').querySelector('[data-row]') as HTMLElement
+    const row = [...screen.getByTestId('draft').querySelectorAll('[data-row]')].pop() as HTMLElement // the new blank row is the last one
     fireEvent.change(within(row).getByLabelText('Holiday name'), { target: { value: 'Test Day' } })
     fireEvent.click(screen.getByTestId('save'))
     expect(screen.getByTestId('draft-error')).toHaveTextContent('pick a date.') // planSave's own message, first error
@@ -140,6 +140,32 @@ describe('Holidays: draft editor and save (owner)', () => {
     expect(screen.getByTestId('toast')).toHaveTextContent(/Holidays saved/)
   })
 
+  it('REGRESSION (role pass bug 1): Add holiday starts from the saved list, so Save keeps every other holiday of the year and the confirm text says what it does', async () => {
+    const { adapter } = await open('owner')
+    const store = useHolidaysStore()
+    const year = store.list[0].date.slice(0, 4)
+    const before = store.list.filter((h) => h.date.slice(0, 4) === year)
+    expect(before.length).toBeGreaterThan(1)
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(year) }))
+    fireEvent.click(screen.getByTestId('add-holiday'))
+    const rows = [...screen.getByTestId('draft').querySelectorAll('[data-row]')]
+    expect(rows).toHaveLength(before.length + 1) // every saved row plus the blank one
+    const row = rows[rows.length - 1] as HTMLElement
+    fireEvent.change(within(row).getByLabelText('Holiday name'), { target: { value: 'One new day' } })
+    fireEvent.change(within(row).getByLabelText(/Date for/), { target: { value: year + '-12-31' } })
+    fireEvent.click(screen.getByTestId('save'))
+    const dlg = await screen.findByTestId('dialog')
+    expect(within(dlg).getByTestId('summary').textContent).not.toMatch(/removed/)
+    expect(within(dlg).getByTestId('summary')).toHaveTextContent('added')
+    expect(within(dlg).getByTestId('notify-note').textContent).toMatch(/Notifications list of every employee/)
+    fireEvent.change(within(dlg).getByLabelText('Reason'), { target: { value: 'One more day' } })
+    fireEvent.click(within(dlg).getByTestId('save-ok'))
+    await waitFor(() => expect(screen.queryByTestId('dialog')).toBeNull())
+    const stored = H.storedList((await adapter.get('hrm_policies', 'main'))!)
+    for (const h of before) expect(stored).toContainEqual(h)
+    expect(stored).toContainEqual({ date: year + '-12-31', name: 'One new day' })
+  })
+
   it('Discard drops the draft without a write; an unchanged draft says "No change."', async () => {
     const { adapter } = await open('owner')
     fireEvent.click(screen.getByTestId('add-holiday'))
@@ -151,12 +177,12 @@ describe('Holidays: draft editor and save (owner)', () => {
   it('rename flags a hand-added moon-named row; Remove drops a row', async () => {
     await open('owner')
     fireEvent.click(screen.getByTestId('add-holiday'))
-    const row = () => screen.getByTestId('draft').querySelector('[data-row]') as HTMLElement
+    const row = () => [...screen.getByTestId('draft').querySelectorAll('[data-row]')].pop() as HTMLElement
     fireEvent.change(within(row()).getByLabelText('Holiday name'), { target: { value: 'Eid ul Fitr' } })
     expect(row().getAttribute('data-moon')).toBe('1')
     expect(within(row()).getByText('Moon date confirmed')).toBeInTheDocument() // a hand-added row starts confirmed (blankRow)
     fireEvent.click(within(row()).getByRole('button', { name: /Remove/ }))
-    expect(screen.getByText('No rows')).toBeInTheDocument()
+    expect(screen.queryByText('Eid ul Fitr', { selector: 'input' })).toBeNull()
   })
 
   it('the read-only QA account never gets the editor, and the store refuses its writes', async () => {
