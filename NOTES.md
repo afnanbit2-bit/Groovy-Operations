@@ -1802,7 +1802,7 @@
 ### Gotchas
 - Not changed: in Urdu the text of the Urgent tag has poor contrast (the Urdu text colour wins over the tag's), older than this change.
 
-# The picture of a PO on paper (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v590: main took v589 for the warehouse sales fix)
+# The picture of a PO on paper (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v591: main has v590, PR 278)
 - Problem: the live final PO of PO-376 printed "No picture here. See the app.".
 - Why (tried in Chromium): prints asked for the ORIGINAL file, once, 8 s, no reason kept. An original that is slow (36 MB on a 10 Mbit line), HEIC, gone, or kept in the browser by a screen without the right to read it prints nothing, though the Cutting screen shows its small version. NOT known: which of these PO-376 has (its address is on the live document only).
 - Ruled out: no picture on the PO (the New PO form of 18 Dec, `poCreateSubmit`, refused a draft without an uploaded front picture); the service worker (keeps only readable pictures); a CSP (there is none); the new final PO (same loader and same address as 6b1b2724; that version left the picture out silently).
