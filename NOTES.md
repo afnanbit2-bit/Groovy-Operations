@@ -1912,3 +1912,8 @@
 - Afnan, 30 Dec: "remove update older pos tab now as its done" (the list read 0 ready, 27 done or left as they are).
 - Gone: js/older-pos.js, its test, its lines in index.html, sw.js and js/ph-mod-cutting.js. Kept: js/po-outside.js, `jobsBefore`, the sheets of older POs. tests/po-outside.test.js holds the shapes the panel wrote.
 - Gotcha: the panel hid itself when none of the 27 lacked its outside work. If it was still on the page with 0 ready and 0 to choose, a PO was left whose product code was not the one on the list (hypothesis, the live records were not read). Look: PO Registry, More, "Outside work: not written".
+
+# Store Accounts: totals, month-close list, entry from the vendor's page (branch claude/acct-view-improvements, 30 Dec 2026, sw v600: main has v599)
+- View only, switched off (`ACCT_VIEW_USERS` in js/acct-view.js is empty). Built in the plain pages because PR 279 is not merged.
+- The runner's page already has Settle and Give float with the name filled in, so it only gets totals.
+- Test: tests/acct-view.test.js.

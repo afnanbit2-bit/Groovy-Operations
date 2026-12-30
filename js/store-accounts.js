@@ -705,6 +705,8 @@ function acctRenderPage(id,m){
   m.innerHTML=h;
   if(id==='acct-consumables')_acctConsAfterRender();
 }
+// js/acct-view.js (view only, off by default). Off or not loaded = every page below is unchanged.
+function _acctV(){return typeof acctViewOn==='function'&&acctViewOn();}
 function _acctRerender(){const m=document.getElementById('main-content');if(m&&String(currentPage).startsWith('acct-'))acctRenderPage(currentPage,m);}
 function _acctLoadErrorCard(){
   const e=_acctLoadErr;
@@ -888,7 +890,7 @@ function _acctLedgerTable(rows,opening,closing){
   }
   h+=`</table></div>`;
   if(pages>1)h+=`<div class="acct-pager"><button class="btn-outline" ${_acctPage===0?'disabled':''} onclick="window.acctPageNav(${_acctPage-1})">← Newer</button><span>Page ${_acctPage+1} / ${pages}</span><button class="btn-outline" ${_acctPage>=pages-1?'disabled':''} onclick="window.acctPageNav(${_acctPage+1})">Older →</button></div>`;
-  return h;
+  return _acctV()?_acctViewTotals(h,rows.map(r=>r.e),acctEntries.filter(e=>_acctInView(e,_acctView)).length,{kind:_acctView==='payables'?'vendor':'',key:_acctIsMoney(_acctView)?_acctView:'',pages}):h;
 }
 // ── New look (ui-kit/src/screens/accounts/StoreLedger.tsx): the ledger page body (tiles, alerts, book tabs, filters, table) ─────────────
 // Behind the per-user flag in js/kit-mount.js (kitEnabled('StoreLedger'), off for everyone). Flag off, or the kit fails to load or throws:
@@ -1208,12 +1210,12 @@ function _acctRunnerOldHtml(){
       ${_acctTile('Owed to runner',st.owed,{danger:st.owed>0,sub:st.owed>0?'spent over the float — settle it':'nothing over the float'})}
     </div>
   </div>`;
-  h+=`<div class="card" style="padding:0;overflow:hidden"><div class="acct-table-wrap"><table class="acct-table">
+  let tb=`<div class="acct-table-wrap"><table class="acct-table">
     <thead><tr><th>Date</th><th>Particulars</th><th>Category</th><th>Vendor</th><th class="num">Amount</th></tr></thead><tbody>`;
-  if(!rows.length)h+=`<tr><td colspan="5" class="empty" style="padding:28px">No floats given to ${_acctEsc(name)} yet.</td></tr>`;
+  if(!rows.length)tb+=`<tr><td colspan="5" class="empty" style="padding:28px">No floats given to ${_acctEsc(name)} yet.</td></tr>`;
   for(const e of rows){
     const type=`<span class="acct-type">${_acctEsc(ACCT_TYPES[e.type]?ACCT_TYPES[e.type].label:e.type)}</span>`;
-    h+=`<tr onclick="window.acctOpenEntry('${e._id}')">
+    tb+=`<tr onclick="window.acctOpenEntry('${e._id}')">
       <td class="date">${_acctDateLabel(e.date)}</td>
       <td class="part">${type} ${_acctEsc(_acctParticulars(e))}</td>
       <td>${_acctEsc(e.category||'')}</td>
@@ -1221,7 +1223,8 @@ function _acctRunnerOldHtml(){
       <td class="num ${e.type==='float_out'||e.type==='runner_pay'?'out':''}">${_acctPKR(e.amount)}</td>
     </tr>`;
   }
-  h+=`</tbody></table></div></div>`;
+  tb+=`</tbody></table></div>`;
+  h+=`<div class="card" style="padding:0;overflow:hidden">${_acctV()?_acctViewTotals(tb,rows,rows.length):tb}</div>`;
   return h;
 }
 
@@ -1299,12 +1302,12 @@ function _acctCategoryOldHtml(){
       ${_acctTile('Entries',rows.length)}
     </div>
   </div>`;
-  h+=`<div class="card" style="padding:0;overflow:hidden"><div class="acct-table-wrap"><table class="acct-table">
+  let tb=`<div class="acct-table-wrap"><table class="acct-table">
     <thead><tr><th>Date</th><th>Particulars</th><th>Vendor / person</th><th>Source</th><th class="num">Amount</th></tr></thead><tbody>`;
-  if(!rows.length)h+=`<tr><td colspan="5" class="empty" style="padding:28px">Nothing recorded under this category yet. A purchase's Category, or a float's, puts it here.</td></tr>`;
+  if(!rows.length)tb+=`<tr><td colspan="5" class="empty" style="padding:28px">Nothing recorded under this category yet. A purchase's Category, or a float's, puts it here.</td></tr>`;
   for(const e of rows){
     const type=`<span class="acct-type">${_acctEsc(ACCT_TYPES[e.type]?ACCT_TYPES[e.type].label:e.type)}</span>`;
-    h+=`<tr onclick="window.acctOpenEntry('${e._id}')">
+    tb+=`<tr onclick="window.acctOpenEntry('${e._id}')">
       <td class="date">${_acctDateLabel(e.date)}</td>
       <td class="part">${type} ${_acctEsc(_acctParticulars(e))}</td>
       <td>${_acctEsc(_acctVendorName(e)||e.person||'')}</td>
@@ -1312,8 +1315,9 @@ function _acctCategoryOldHtml(){
       <td class="num">${_acctPKR(e.amount)}</td>
     </tr>`;
   }
-  if(rows.length)h+=`<tr class="tot"><td colspan="4">Total</td><td class="num"><b>${_acctPKR(spent+floats)}</b></td></tr>`;
-  h+=`</tbody></table></div></div>`;
+  if(rows.length)tb+=`<tr class="tot"><td colspan="4">Total</td><td class="num"><b>${_acctPKR(spent+floats)}</b></td></tr>`;
+  tb+=`</tbody></table></div>`;
+  h+=`<div class="card" style="padding:0;overflow:hidden">${_acctV()?_acctViewTotals(tb,rows,rows.length):tb}</div>`;
   return h;
 }
 window.acctOpenVendor=function(id){_acctVendorId=id;_acctVendorTab='statement';_acctVendorRange={from:'',to:''};window.showPage('acct-vendor');};
@@ -1343,8 +1347,8 @@ function _acctVendorOldHtml(){
       </div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
-      ${_acctCanEntry()||(_acctOutOnly()&&_acctOutMarked(v._id))?`<button class="btn-primary" style="width:auto;margin:0;padding:9px 14px" onclick="window.acctForm('purchase',{vendorId:'${v._id}'})">Record purchase</button>
-      ${bal>0?`<button class="btn-outline" onclick="window.acctForm('payment',{vendorId:'${v._id}'})">Pay ${_acctPKR(bal)}</button>`:`<button class="btn-outline" onclick="window.acctForm('payment',{vendorId:'${v._id}'})">Pay vendor</button>`}
+      ${_acctCanEntry()||(_acctOutOnly()&&_acctOutMarked(v._id))?`${_acctV()?_acctViewVendorButtons(v,bal):`<button class="btn-primary" style="width:auto;margin:0;padding:9px 14px" onclick="window.acctForm('purchase',{vendorId:'${v._id}'})">Record purchase</button>
+      ${bal>0?`<button class="btn-outline" onclick="window.acctForm('payment',{vendorId:'${v._id}'})">Pay ${_acctPKR(bal)}</button>`:`<button class="btn-outline" onclick="window.acctForm('payment',{vendorId:'${v._id}'})">Pay vendor</button>`}`}
       ${_acctCanEntry()?`<button class="btn-outline" onclick="window.acctVendorWizard('${v._id}')">Edit profile</button>`:''}`:''}
       ${v.kind==='consumable'?`<button class="btn-outline" onclick="window.acctOpenConsumable('${v._id}')">Daily log</button>`:''}
       <button class="btn-outline" onclick="window.acctExportVendor('${v._id}',_acctVendorRange.from,_acctVendorRange.to)">⬇ Excel</button>
@@ -1353,7 +1357,7 @@ function _acctVendorOldHtml(){
     </div>${_acctOutOnly()&&_acctOutVendor(v)&&!_acctOutMarked(v._id)?`<div class="acct-outnote" style="margin:10px 0 0">You can record bills and payments here once Afnan or Ammar sets "Outside work" to Yes in this profile.</div>`:''}
   </div>`;
   const tabs=[['statement','Statement'],['rates','Rate card'],['aging','Unpaid bills']];
-  h+=`<div class="card" style="padding:0;overflow:hidden">
+  h+=`<div class="card"${_acctV()?' id="acct-v-list"':''} style="padding:0;overflow:hidden">
     <div class="acct-toolbar">
       <div class="gp-tabs" style="margin:0;max-width:360px;flex:1 1 240px">${tabs.map(t=>`<button class="gp-tab${_acctVendorTab===t[0]?' active':''}" onclick="window.acctVendorTab('${t[0]}')">${t[1]}</button>`).join('')}</div>
       ${_acctVendorTab==='statement'?`<input type="date" class="acct-sel" value="${_acctEsc(_acctVendorRange.from)}" onchange="window.acctVendorRange('from',this.value)"><input type="date" class="acct-sel" value="${_acctEsc(_acctVendorRange.to)}" onchange="window.acctVendorRange('to',this.value)">`:''}
@@ -1400,7 +1404,7 @@ function _acctVendorStatement(v){
       <td class="num bal">${e.status==='void'?'':_acctPKR(r.bal)}</td><td class="flags">${e.photo?'📎':''}${e.status==='void'?'<span class="acct-chip">void</span>':''}</td></tr>`;
   }
   h+=`</tbody><tfoot><tr class="tot"><td colspan="6">Closing balance</td><td class="num bal">${_acctPKR(bal)}</td><td></td></tr></tfoot></table></div>`;
-  return h;
+  return _acctV()?_acctViewTotals(h,list,acctEntries.filter(e=>e.vendorId===v._id).length,{kind:'vendor'}):h;
 }
 function _acctVendorRates(v){
   const card=_acctRateCard(v._id);
@@ -1422,7 +1426,7 @@ function _acctVendorAgingTable(v,ag){
     h+=`<tr${it.id&&it.id!=='__close'?` onclick="window.acctOpenEntry('${it.id}')"`:''}><td class="date">${_acctDateLabel(it.date)}</td><td class="part">${_acctEsc(it.label)}</td><td class="num">${_acctPKR(it.amount)}</td><td class="num out">${_acctPKR(it.open)}</td><td class="num ${over?'out':''}">${age}d</td><td>${ag.creditDays>0?(over?`<span class="acct-chip urgent">overdue ${age-ag.creditDays}d</span>`:_acctDateLabel(_acctAddDays(it.date,ag.creditDays))):'—'}</td></tr>`;
   }
   h+=`</tbody></table></div>`;
-  return h;
+  return _acctV()?_acctViewUnpaid(h,ag):h;
 }
 window.acctVendorToggleActive=async function(id){
   const v=_acctVendor(id);if(!v)return;
@@ -1614,23 +1618,23 @@ function _acctReviewPage(){
     <div class="card-title">Needs review · ${queue.length}</div>
     ${queue.length?`<div class="acct-table-wrap"><table class="acct-table"><thead><tr><th>Date</th><th>Particulars</th><th>Vendor / person</th><th class="num">Amount</th><th>Why</th><th>By</th><th></th></tr></thead><tbody>${queue.map(e=>`<tr onclick="window.acctOpenEntry('${e._id}')"><td class="date">${_acctDateLabel(e.date)}</td><td class="part">${_acctEsc(_acctParticulars(e))}</td><td>${_acctEsc(_acctVendorName(e)||e.person||'')}</td><td class="num">${_acctPKR(e.amount)}</td><td>${(e.reviewFlags||[]).map(f=>`<span class="acct-chip urgent">${_acctEsc(f)}</span>`).join(' ')}${(e.reviewFlags||[]).includes('edited')&&e.edits&&e.edits.length?`<div class="acct-hist-why">${_acctEsc(e.edits[e.edits.length-1].byName||'')}: “${_acctEsc(e.edits[e.edits.length-1].reason||'')}”</div>`:''}</td><td>${_acctEsc(e.byName||e.by)}</td><td class="flags"><button class="btn-outline" style="padding:4px 10px;font-size:12px" onclick="event.stopPropagation();window.acctReview('${e._id}')">Clear</button></td></tr>`).join('')}</tbody></table></div>`:`<div class="empty" style="padding:18px">Nothing waiting. Entries above the approval limit (${s.approvalLimit?_acctPKR(s.approvalLimit):'off'}) or without a receipt above ${_acctPKR(s.receiptRequiredAbove)} land here.</div>`}
   </div>`;
-  if(pending.length)h+=`<div class="card"><div class="card-title">Cash in awaiting Raees's confirmation · ${pending.length}</div>${pending.map(e=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);font-size:14px"><span>${_acctDateLabel(e.date)} · ${_acctPKR(e.amount)} into ${_acctAccountLabel(e.account)} by ${_acctEsc(e.byName||e.by)}</span><button class="btn-outline" style="padding:4px 10px;font-size:12px" onclick="window.acctOpenEntry('${e._id}')">Open</button></div>`).join('')}</div>`;
+  if(pending.length)h+=`<div class="card"${_acctV()?' id="acct-cv-pending" tabindex="-1"':''}><div class="card-title">Cash in awaiting Raees's confirmation · ${pending.length}</div>${pending.map(e=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);font-size:14px"><span>${_acctDateLabel(e.date)} · ${_acctPKR(e.amount)} into ${_acctAccountLabel(e.account)} by ${_acctEsc(e.byName||e.by)}</span><button class="btn-outline" style="padding:4px 10px;font-size:12px" onclick="window.acctOpenEntry('${e._id}')">Open</button></div>`).join('')}</div>`;
   const whq=_acctWh();
   if(whq&&whq.ready&&!whq.err&&(whq.pending.length||whq.orphans.length||whq.changed.length)){const t=_acctWhTotals(whq.pending);h+=`<div class="card"><div class="card-title">From the warehouse</div><div style="font-size:14px;line-height:1.6">${whq.pending.length?`<b>${whq.pending.length}</b> payment${whq.pending.length===1?'':'s'} (${_acctPKR(t.all)}) not yet confirmed as received — they are not in the books, and a month cannot be closed while any dated in it is waiting.`:''}${whq.orphans.length?`<div style="color:var(--accent-urgent)"><b>${whq.orphans.length}</b> received payment${whq.orphans.length===1?'':'s'} whose sale was voided or un-collected afterwards.</div>`:''}${whq.changed.length?`<div><b>${whq.changed.length}</b> bill${whq.changed.length===1?'':'s'} changed after the money was received.</div>`:''}</div><button class="btn-outline" style="margin-top:8px" onclick="window.acctWarehouse()">Open</button></div>`;}
   h+=`<div class="card">
     <div class="card-title">Month close</div>
     ${lastClose?`<div style="font-size:13px;color:var(--muted);margin-bottom:10px">Last closed: <b>${_acctMonthLabel(lastClose.month)}</b> by ${_acctEsc(lastClose.closedByName||lastClose.closedBy||'')} · cash book ${_acctPKR(lastClose.cashBook)} / counted ${_acctPKR(lastClose.cashCounted)}${lastClose.variance?` · variance ${_acctPKR(lastClose.variance)}`:' · no variance'}</div>`:`<div style="font-size:13px;color:var(--muted);margin-bottom:10px">No month has been closed yet. Closing a month freezes it (no new entries, no voids) and stores a checkpoint so the ledger never has to replay from day one.</div>`}
-    ${_acctMonthClosed(closable)?`<div class="empty" style="padding:12px">${_acctMonthLabel(closable)} is already closed. The current month can be closed once it ends.</div>`:`
+    ${_acctMonthClosed(closable)?`<div class="empty" style="padding:12px">${_acctMonthLabel(closable)} is already closed. The current month can be closed once it ends.</div>`:`${_acctV()?_acctViewCloseBox(closable):''}
     <div class="form-grid">
       <div class="field"><label>Month to close</label><input value="${_acctMonthLabel(closable)}" readonly></div>
       <div class="field"><label>Cash book balance at ${closable}-${_acctDaysInMonth(closable)}</label><input value="${_acctPKR(b.cash)}" readonly></div>
       <div class="field"><label>Cash actually counted (₨) *</label><input id="acct-close-counted" type="number" inputmode="numeric" min="0" placeholder="0" oninput="window.acctClosePreview(${b.cash})"></div>
       ${ACCT_BANKS.map(a=>`<div class="field"><label>${_acctEsc(a.short)} balance (book)</label><input value="${_acctPKR(b[a.key])}" readonly></div>
       <div class="field"><label>${_acctEsc(a.short)} statement balance (₨) — blank = matches</label><input id="acct-close-bank-${a.key}" type="number" inputmode="numeric" placeholder="${Math.round(b[a.key])}" oninput="window.acctClosePreview(${b.cash})"></div>`).join('')}
-      <div class="field" style="grid-column:1/-1"><label>Note (required if there is a variance)</label><input id="acct-close-note" placeholder="e.g. ₨200 short — torn note replaced"></div>
+      <div class="field" style="grid-column:1/-1"><label>Note (required if there is a variance)</label><input id="acct-close-note"${_acctV()?' oninput="window.acctViewPaint()"':''} placeholder="e.g. ₨200 short — torn note replaced"></div>
     </div>
     <div id="acct-close-prev" style="font-size:13px;margin:8px 0;min-height:18px;color:var(--muted)"></div>
-    <button class="btn-primary" style="width:auto;padding:10px 16px" onclick="window.acctCloseMonth('${closable}')">Close ${_acctMonthLabel(closable)}</button>`}
+    <button class="btn-primary" style="width:auto;padding:10px 16px" onclick="window.${_acctV()?'acctViewClose':'acctCloseMonth'}('${closable}')">Close ${_acctMonthLabel(closable)}</button>`}
     ${acctCloses.length?`<div style="margin-top:14px;font-size:13px"><b>Closed months:</b> ${acctCloses.slice().reverse().map(c=>`<span class="acct-chip ok">${c.month}</span>`).join(' ')}</div>`:''}
   </div>`;
   if(_acctIsSuper()){
@@ -1683,6 +1687,7 @@ window.acctClosePreview=function(book){
   const bk=_acctCloseBankCounts(_acctBalances(_acctMonthAdd(_acctThisMonth(),-1)+'-31'),k=>document.getElementById('acct-close-bank-'+k)?.value);
   for(const a of ACCT_BANKS){const r=bk[a.key];if(r.entered&&!isNaN(r.variance)&&r.variance!==0)parts.push(`<span style="color:var(--accent-urgent);font-weight:700">${_acctEsc(a.short)} ${r.variance>0?'surplus':'short'} ${_acctPKR(Math.abs(r.variance))}</span> — an adjustment of ${_acctSigned(r.variance)} on ${_acctEsc(a.short)}.`);}
   el.innerHTML=parts.join('<br>');
+  if(_acctV())window.acctViewPaint();
 };
 // Warehouse money the month took in and Raees has not confirmed would be
 // counted TWICE by a close: once in the counted drawer (the count variance
@@ -1693,6 +1698,10 @@ window.acctClosePreview=function(book){
 async function _acctWhCloseBlock(last){
   if(!_acctWhOn()||!_acctCanEntry())return null;
   await Promise.all([loadWhSales(true),whsLoadConfirmations(true)]);
+  return _acctWhBlockText(last);
+}
+// The same answer from what is in memory, for the list on Review & close (js/acct-view.js).
+function _acctWhBlockText(last){
   const wh=_acctWh();
   if(!wh||!wh.ready)return 'Warehouse sales are still loading — try the close again in a moment.';
   if(wh.err)return `Warehouse sales could not be read (${wh.err.col}) — a month cannot be closed without checking nothing from the warehouse is waiting.`;
