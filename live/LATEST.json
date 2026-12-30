@@ -1,8 +1,8 @@
 {
-  "md5": "cad25057338452588cfb6ba0402ce547",
-  "bytes": 127611,
-  "rulesetName": "projects/groovy-gatepass/rulesets/1cd80c13-8482-4cbd-9ca0-d37dbcc7de92",
-  "releasedAt": "2026-12-30T11:04:57.056345Z",
-  "seenAt": "2026-12-30T11:04:57.849Z",
-  "request": "20261230-1000utc-ammar-leave-self"
+  "md5": "5f3314377209081eac83a4de7fcba67a",
+  "bytes": 128029,
+  "rulesetName": "projects/groovy-gatepass/rulesets/2514867d-44b4-4a2f-8129-b24e13fafaad",
+  "releasedAt": "2026-12-30T12:20:03.629851Z",
+  "seenAt": "2026-12-30T12:20:04.135Z",
+  "request": "20261229-1306utc-afnan-outside-vendor-bills"
 }

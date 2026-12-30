@@ -1,0 +1,159 @@
+{
+  "tool": "rules-publish",
+  "version": 2,
+  "mode": "publish",
+  "phase": "release",
+  "project": "groovy-gatepass",
+  "database": "(default)",
+  "status": "published",
+  "stop": null,
+  "exit": 0,
+  "startedAt": "2026-12-30T12:19:49.108Z",
+  "request": {
+    "id": "20261229-1306utc-afnan-outside-vendor-bills",
+    "source": "rules-publish-requests/20261229-1306utc-afnan-outside-vendor-bills.json @ 6b1b2724f062be4deba9111b4058cccc13154af7"
+  },
+  "who": "Afnan's Claude",
+  "what": "Mustafa may enter bills and payments of vendors marked outside work",
+  "warnings": [
+    "LIVE MOVED after the preview: it was fe2e393aeebdf59b4bf81cce4387a39f, it is cad25057338452588cfb6ba0402ce547 (released 2026-12-30T11:04:57.056345Z, published by Ammar's Claude). The approved patch was applied to the newer text: every anchor matched exactly once and every check passed again. Result 5f3314377209081eac83a4de7fcba67a (the preview showed 9a22f74acca20983ad3c0f81395ddaf4).",
+    "[W] 2127:27 Ternary operator result if condition is true has a different type than if condition is false."
+  ],
+  "steps": [
+    "authenticated as rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+    "live: md5 cad25057338452588cfb6ba0402ce547, 127,611 B, projects/groovy-gatepass/rulesets/1cd80c13-8482-4cbd-9ca0-d37dbcc7de92, released 2026-12-30T11:04:57.056345Z, published by Ammar's Claude",
+    "rollback copy saved: ROLLBACK-live-20261230-1219utc-cad25057.rules",
+    "live is the shortened text of the readable copy READABLE-cad25057338452588cfb6ba0402ce547.rules: the patch is applied to the readable text and the result shortened again",
+    "edits applied: #1 at line 316, #2 at line 320, #3 at line 337, #4 at line 371",
+    "transform shortnames: 144,764 B -> 128,029 B, 332 function names (live is shortened: kept so)",
+    "result: md5 5f3314377209081eac83a4de7fcba67a, 128,029 B",
+    "match blocks: live 175, result 175, added 0, missing 0, waived 0",
+    "compiled size (calculated): live 236,440 B, result 237,347 B compiled against the 256,000 B cap",
+    "AST nodes: live 17,629, result 17,706, ceiling 19,300",
+    "compile test: no errors",
+    "ruleset created: projects/groovy-gatepass/rulesets/2514867d-44b4-4a2f-8129-b24e13fafaad",
+    "release updated -> projects/groovy-gatepass/rulesets/2514867d-44b4-4a2f-8129-b24e13fafaad",
+    "verified: live md5 5f3314377209081eac83a4de7fcba67a equals the deployed md5",
+    "no foreign ruleset was created since the base text was released"
+  ],
+  "kind": "patch",
+  "pin": null,
+  "expectedLiveMd5": null,
+  "expiresAt": "2026-12-30T13:06:35Z",
+  "lock": {
+    "session": "afnan",
+    "locks": [
+      {
+        "who": "Afnan's Claude",
+        "owner": "afnan",
+        "since": "2026-12-22T09:07:00.000Z",
+        "ageMin": 11713,
+        "fresh": false,
+        "mine": true
+      }
+    ],
+    "blocking": []
+  },
+  "serviceAccount": "rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+  "live": {
+    "md5": "cad25057338452588cfb6ba0402ce547",
+    "bytes": 127611,
+    "rulesetName": "projects/groovy-gatepass/rulesets/1cd80c13-8482-4cbd-9ca0-d37dbcc7de92",
+    "updateTime": "2026-12-30T11:04:57.056345Z",
+    "file": "ROLLBACK-live-20261230-1219utc-cad25057.rules",
+    "source": "api",
+    "note": "Google, fetched by this run",
+    "publishedBy": "Ammar's Claude",
+    "nodes": 17629,
+    "compiledBytes": 236440
+  },
+  "maxNodes": 19300,
+  "readableMd5": "f3d088d5b3549a494d841cc6deb86083",
+  "patch": {
+    "edits": [
+      {
+        "index": 1,
+        "label": "who: Mustafa on his own bill or payment of a vendor marked outside work",
+        "line": 316,
+        "removedBytes": 39,
+        "addedBytes": 452
+      },
+      {
+        "index": 2,
+        "label": "void and stock stamps on his own",
+        "line": 320,
+        "removedBytes": 41,
+        "addedBytes": 84
+      },
+      {
+        "index": 3,
+        "label": "edit of his own",
+        "line": 337,
+        "removedBytes": 42,
+        "addedBytes": 61
+      },
+      {
+        "index": 4,
+        "label": "create",
+        "line": 371,
+        "removedBytes": 83,
+        "addedBytes": 101
+      }
+    ],
+    "transforms": [
+      {
+        "name": "shortnames",
+        "bytesBefore": 144764,
+        "bytesAfter": 128029,
+        "functions": 332,
+        "sticky": true
+      }
+    ],
+    "equivalence": null
+  },
+  "candidate": {
+    "md5": "5f3314377209081eac83a4de7fcba67a",
+    "bytes": 128029,
+    "source": "patch applied to live cad25057338452588cfb6ba0402ce547",
+    "compiledBytes": 237347,
+    "nodes": 17706
+  },
+  "blocks": {
+    "liveCount": 175,
+    "candCount": 175,
+    "missing": [],
+    "waived": [],
+    "added": [],
+    "balanced": true,
+    "liveDepth": 0,
+    "candDepth": 0
+  },
+  "maxCompiled": 256000,
+  "diff": {
+    "added": 706,
+    "removed": 693
+  },
+  "preview": {
+    "resultMd5": "9a22f74acca20983ad3c0f81395ddaf4",
+    "liveMd5": "fe2e393aeebdf59b4bf81cce4387a39f",
+    "computedAt": "2026-12-29T13:09:50.724Z",
+    "liveMoved": true,
+    "sameResult": false
+  },
+  "attempts": 1,
+  "compile": {
+    "issues": 1,
+    "errors": []
+  },
+  "createdRuleset": "projects/groovy-gatepass/rulesets/2514867d-44b4-4a2f-8129-b24e13fafaad",
+  "released": {
+    "md5": "5f3314377209081eac83a4de7fcba67a",
+    "bytes": 128029,
+    "rulesetName": "projects/groovy-gatepass/rulesets/2514867d-44b4-4a2f-8129-b24e13fafaad",
+    "updateTime": "2026-12-30T12:20:03.629851Z"
+  },
+  "foreignRulesets": [],
+  "ledgerRow": "| 2026-12-30 12:20:03 | Afnan's Claude | 5f3314377209081eac83a4de7fcba67a | 128,029 | Mustafa may enter bills and payments of vendors marked outside work (patch on live cad25057, live moved after the preview (was fe2e393a, previewed result 9a22f74a)) | ROLLBACK-live-20261230-1219utc-cad25057.rules |",
+  "message": "Published 5f3314377209081eac83a4de7fcba67a (128,029 B) at 2026-12-30T12:20:03.629851Z. Rollback file: ROLLBACK-live-20261230-1219utc-cad25057.rules.",
+  "endedAt": "2026-12-30T12:20:04.135Z"
+}

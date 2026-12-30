@@ -1,0 +1,30 @@
+{
+  "tool": "rules-publish",
+  "requestDigest": "73b3acceb08f3303b9a07d7ec5dc2322b479e1a7101a735ba5510aa272feb322",
+  "requestId": "20261229-1306utc-afnan-outside-vendor-bills",
+  "kind": "patch",
+  "liveMd5": "fe2e393aeebdf59b4bf81cce4387a39f",
+  "liveSource": "log-branch",
+  "liveNote": "NOT fetched now: the copy on branch rules-live-log, last seen live at 2026-12-29T06:35:42.613Z",
+  "resultMd5": "9a22f74acca20983ad3c0f81395ddaf4",
+  "resultBytes": 127592,
+  "nodes": {
+    "live": 17541,
+    "result": 17618
+  },
+  "compiledBytes": {
+    "live": 235459,
+    "result": 236366
+  },
+  "diff": {
+    "added": 708,
+    "removed": 695
+  },
+  "blocks": {
+    "added": [],
+    "waived": []
+  },
+  "pin": null,
+  "computedAt": "2026-12-29T13:09:50.724Z",
+  "expiresAt": "2026-12-30T13:06:35Z"
+}
