@@ -70,7 +70,7 @@ function RowGroup({ g, can, open }: { g: Group; can: boolean; open: (r: Row) => 
   return (
     <div data-testid="hub-col-group" className="mt-1 flex flex-col gap-2">
       <button type="button" aria-expanded={on} onClick={() => setOn((v) => !v)} data-testid="hub-group-toggle" className="flex min-h-9 items-center justify-between gap-2 rounded-xl bg-card/60 px-3 text-start text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-black/20">
-        <span className="flex items-center gap-1.5"><ChevronRightIcon aria-hidden className={`size-4 shrink-0 ${on ? 'rotate-90' : ''}`} />{g.title}</span><span data-testid="hub-group-count" className="tabular-nums text-xs text-muted-foreground">{g.count}</span>
+        <span className="flex items-center gap-1.5"><ChevronRightIcon aria-hidden className={`size-4 shrink-0 ${on ? 'rotate-90' : ''}`} />{g.title}</span>{' '}<span data-testid="hub-group-count" className="tabular-nums text-xs text-muted-foreground">{g.count}</span>
       </button>
       {on ? <MoreRows rows={g.rows} can={can} open={open} /> : null}
     </div>

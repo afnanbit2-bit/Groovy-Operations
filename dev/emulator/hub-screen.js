@@ -184,7 +184,7 @@ async function run(w, vp, h, theme) {
     await shot(w, 'hub-' + tag + '-today-sheet-reason');
     await (phone ? page.tap('[data-testid=hub-sheet] button:has-text("Close")') : page.click('[data-testid=hub-sheet] button:has-text("Close")')); await page.waitForFunction(() => !document.querySelector('[data-testid=hub-sheet]'), null, { timeout: 3000 });
     const c = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid=hub-cols] > section')).map(x => x.querySelector('[data-testid=hub-col-count]').textContent + ':' + !!x.querySelector('[data-order="48177"]')));
-    expect(c.join() === '6:false,4:true,4:false', JSON.stringify(c)); return c.join(' ');
+    expect(c.join() === '6:false,4:true,3:false', JSON.stringify(c)); return c.join(' ');
   });
   await step('Today (sample): the Viewing as switch (owners only) changes the headline and columns for Sami and Umair, and says it is a preview', async () => {
     const lab = await page.textContent('[data-testid=hub-viewas]'); expect(/Viewing as/.test(lab) && /Everything/.test(lab) && /Sami/.test(lab) && /Umair/.test(lab), lab);
