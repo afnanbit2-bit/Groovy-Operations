@@ -315,3 +315,5 @@ The second tab of Production Ops. A PO comes into "To sew" by itself, from its c
 - Who: `phCanStitch` (stitching login and managers) writes; `phSeesStitch` adds the QC logins and the test login, who only look. The stitching login has Production Ops with this tab only. QC opens it from "See in Stitching" on a PO in the QC Department.
 - PO Registry: a receipt puts the PO at Stitching from that day (`porEvents`); a finished batch does not move it. From QC's first count the PO is at QC, and a later receipt for sewing (part deliveries) does not take it back; a `labels` receipt after the garment dye does. The words "Stitched x of y" stay. QC receiving says what Stitching sent; it blocks nothing. Repairs (rafu, alteration) are read from `qcDispositions`, never written.
 - Tests: `tests/stitch-core.test.js`, `tests/stitch-save.test.js`, `tests/ph-mod-stitching.test.js` (kit: `tests/stitch-kit.js`), and sections in `tests/po-track.test.js` and `tests/qc-dept-receiving.test.js`.
+
+- Stitching cannot take back a batch that QC counted (30 Dec 2026, not merged): QC's `qcLog` entry `batch` names the stitching entries.
