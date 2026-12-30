@@ -13,7 +13,9 @@ const { loadApp, suite } = require('./harness');
 const ROOT = path.join(__dirname, '..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const olk = require(path.join(ROOT, 'js', 'order-lookup.js'));
-const parcelStage = require(path.join(ROOT, 'js', 'parcel-stage.js'));
+const ps = require(path.join(ROOT, 'js', 'parcel-stage.js'));
+const _PS_TO_OLK = { unbooked: 'Not booked', booked: 'Booked', picked_up: 'Picked up', at_warehouse: 'In transit', in_transit: 'In transit', out_for_delivery: 'Out for delivery', attempted: 'In transit', delivered: 'Delivered', out_for_return: 'Returned', returned: 'Returned', cancelled: 'Cancelled', unknown: 'Not booked' };
+const parcelStage = { stage: ps.psStage, toOrderLookup: st => _PS_TO_OLK[st] };   // 30 Dec 2026: the module is now js/parcel-stage.js psStage (one module, PR 259)
 const J = JSON.stringify;
 const LS = { getItem: () => null, setItem() {}, removeItem() {} };
 const FILES = ['js/shared.js', 'js/auth.js', 'js/embellishments.js', 'js/hrm.js', 'js/store.js', 'js/store-accounts.js', 'js/purchases-core.js', 'js/purchases.js', 'js/warehouse-returns.js', 'js/order-lookup.js'];
