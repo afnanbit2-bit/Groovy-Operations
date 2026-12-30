@@ -94,6 +94,7 @@ do not call jsPDF directly for new print features.**
   and `_previewError` renders a readable failure page instead of a
   blank/closed tab. Remaining variant builders reuse the components below.
 - **Final PO of a new-style PO** (`data.final`, `_renderPoFinal`; tickets v559, 28 Dec 2026): always one A4 page, black and white, bundles as dashed tickets fitted by `_poTicketFit`; ranges past the limit say "each" only when the bundles are really equal. A part is measured by drawing it on `Object.create(doc)` whose drawing calls do nothing. Rules and limits: docs/claude/po-flow.md, "The final PO sheet".
+- **Pictures** (30 Dec 2026): hand the stored address to the engine; `_loadImgDataURL` asks for the 900 px version (`_plibImg`) with CORS, again past every kept copy, then the original, 8 s in all. `_prPhotos` loads them side by side. On PO papers (`po`, `po-draft`, `*-job`) the product's own picture (`articles`, then `shopify_articles`, exactly this code, never a code two Shopify products share) is printed when the PO's fails or takes over 3 s. An empty box says "This PO has no picture." or "The picture could not be loaded. Print again."; the old-style PO leaves the box out, as before.
 - **`embroidery-job` (2 Oct 2026, step 1 of 3 job copies; printing and washing
   are NOT built).** `_renderEmbroideryJob`: its own single A4 page, OUTSIDE the
   PO's two-page limit, `minimal` Urdu, English only. Typed: big PO number top
