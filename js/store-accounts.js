@@ -707,6 +707,8 @@ function acctRenderPage(id,m){
 }
 // js/acct-view.js (view only, off by default). Off or not loaded = every page below is unchanged.
 function _acctV(){return typeof acctViewOn==='function'&&acctViewOn();}
+// js/acct-save.js (clear many, duplicate warning; off by default). Off or not loaded = nothing below changes.
+function _acctS(){return typeof acctSaveOn==='function'&&acctSaveOn();}
 function _acctRerender(){const m=document.getElementById('main-content');if(m&&String(currentPage).startsWith('acct-'))acctRenderPage(currentPage,m);}
 function _acctLoadErrorCard(){
   const e=_acctLoadErr;
@@ -1427,7 +1429,7 @@ function _acctReviewPage(){
   const b=_acctBalances(closable+'-31');
   let h=`<div class="card">
     <div class="card-title">Needs review · ${queue.length}</div>
-    ${queue.length?`<div class="acct-table-wrap"><table class="acct-table"><thead><tr><th>Date</th><th>Particulars</th><th>Vendor / person</th><th class="num">Amount</th><th>Why</th><th>By</th><th></th></tr></thead><tbody>${queue.map(e=>`<tr onclick="window.acctOpenEntry('${e._id}')"><td class="date">${_acctDateLabel(e.date)}</td><td class="part">${_acctEsc(_acctParticulars(e))}</td><td>${_acctEsc(_acctVendorName(e)||e.person||'')}</td><td class="num">${_acctPKR(e.amount)}</td><td>${(e.reviewFlags||[]).map(f=>`<span class="acct-chip urgent">${_acctEsc(f)}</span>`).join(' ')}${(e.reviewFlags||[]).includes('edited')&&e.edits&&e.edits.length?`<div class="acct-hist-why">${_acctEsc(e.edits[e.edits.length-1].byName||'')}: “${_acctEsc(e.edits[e.edits.length-1].reason||'')}”</div>`:''}</td><td>${_acctEsc(e.byName||e.by)}</td><td class="flags"><button class="btn-outline" style="padding:4px 10px;font-size:12px" onclick="event.stopPropagation();window.acctReview('${e._id}')">Clear</button></td></tr>`).join('')}</tbody></table></div>`:`<div class="empty" style="padding:18px">Nothing waiting. Entries above the approval limit (${s.approvalLimit?_acctPKR(s.approvalLimit):'off'}) or without a receipt above ${_acctPKR(s.receiptRequiredAbove)} land here.</div>`}
+    ${queue.length?`${_acctS()?_acctPickBar():''}<div class="acct-table-wrap"><table class="acct-table"><thead><tr>${_acctS()?'<th></th>':''}<th>Date</th><th>Particulars</th><th>Vendor / person</th><th class="num">Amount</th><th>Why</th><th>By</th><th></th></tr></thead><tbody>${queue.map(e=>`<tr onclick="window.acctOpenEntry('${e._id}')">${_acctS()?_acctPickBox(e):''}<td class="date">${_acctDateLabel(e.date)}</td><td class="part">${_acctEsc(_acctParticulars(e))}</td><td>${_acctEsc(_acctVendorName(e)||e.person||'')}</td><td class="num">${_acctPKR(e.amount)}</td><td>${(e.reviewFlags||[]).map(f=>`<span class="acct-chip urgent">${_acctEsc(f)}</span>`).join(' ')}${(e.reviewFlags||[]).includes('edited')&&e.edits&&e.edits.length?`<div class="acct-hist-why">${_acctEsc(e.edits[e.edits.length-1].byName||'')}: “${_acctEsc(e.edits[e.edits.length-1].reason||'')}”</div>`:''}${_acctS()?_acctPickChip(e):''}</td><td>${_acctEsc(e.byName||e.by)}</td><td class="flags"><button class="btn-outline" style="padding:4px 10px;font-size:12px" onclick="event.stopPropagation();window.acctReview('${e._id}')">Clear</button></td></tr>`).join('')}</tbody></table></div>`:`<div class="empty" style="padding:18px">Nothing waiting. Entries above the approval limit (${s.approvalLimit?_acctPKR(s.approvalLimit):'off'}) or without a receipt above ${_acctPKR(s.receiptRequiredAbove)} land here.</div>`}
   </div>`;
   if(pending.length)h+=`<div class="card"${_acctV()?' id="acct-cv-pending" tabindex="-1"':''}><div class="card-title">Cash in awaiting Raees's confirmation · ${pending.length}</div>${pending.map(e=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);font-size:14px"><span>${_acctDateLabel(e.date)} · ${_acctPKR(e.amount)} into ${_acctAccountLabel(e.account)} by ${_acctEsc(e.byName||e.by)}</span><button class="btn-outline" style="padding:4px 10px;font-size:12px" onclick="window.acctOpenEntry('${e._id}')">Open</button></div>`).join('')}</div>`;
   const whq=_acctWh();
@@ -1588,25 +1590,34 @@ window.acctSaveSettings=async function(){
 // and the write is not caught. An updateTime precondition would close it, but
 // the emulator refuses a precondition on an UNCHANGED entry, and that could
 // not be checked against live Firestore — a Clear that always fails is worse.
-window.acctReview=async function(id){
-  if(!_acctCanAdmin())return;
-  const e=_acctById(id);if(!e){showToast('Entry not found.',true);return;}
+// The one clear path, for one entry or many: read it again, compare, write two fields. Says nothing on the screen. {r:'ok'|'changed'|'gone'|'unread'|'failed'}
+async function _acctClearOne(id){
+  if(!_acctCanAdmin())return {r:'failed',why:'Owners only'};
+  const e=_acctById(id);if(!e)return {r:'gone'};
   let doc;
   try{
     const tok=await getStoreToken();
     const raw=await _fsJson('acct_entries',await fetch(`${_FS_BASE}/acct_entries/${encodeURIComponent(id)}`,{headers:{Authorization:`Bearer ${tok}`}}));
     doc=fromFsDoc(raw);
-  }catch(err){showToast('Could not re-read the entry before clearing it: '+(err.message||err),true);return;}
+  }catch(err){return {r:'unread',why:err.message||String(err)};}
   const sig=x=>JSON.stringify([(x.edits||[]).length,x.editedAt||null,Math.round(x.amount||0),x.status,x.date,x.vendorId||null,x.account||null]);
   if(!doc.type||sig(doc)!==sig(e)){
     if(doc.type){for(const k of Object.keys(e))if(k!=='_id'&&!(k in doc))delete e[k];Object.assign(e,doc,{_id:id});_acctSort(acctEntries);}
-    showToast('This entry changed after the page loaded — here it is as it stands now. Look again before clearing it.',true);
-    _acctRerender();return;
+    return {r:'changed'};
   }
   const patch={reviewedAt:Date.now(),reviewedBy:_acctUser().by};
   try{await _acctFsMask('acct_entries',id,patch,Object.keys(patch));}
-  catch(err){showToast('Not cleared: '+(err.message||err),true);return;}
-  Object.assign(e,patch);showToast('Cleared ✓');_acctRerender();
+  catch(err){return {r:'failed',why:err.message||String(err)};}
+  Object.assign(e,patch);return {r:'ok'};
+}
+window.acctReview=async function(id){
+  if(!_acctCanAdmin())return;
+  const x=await _acctClearOne(id);
+  if(x.r==='gone'){showToast('Entry not found.',true);return;}
+  if(x.r==='unread'){showToast('Could not re-read the entry before clearing it: '+x.why,true);return;}
+  if(x.r==='failed'){showToast('Not cleared: '+x.why,true);return;}
+  showToast(x.r==='ok'?'Cleared ✓':'This entry changed after the page loaded — here it is as it stands now. Look again before clearing it.',x.r!=='ok');
+  _acctRerender();
 };
 
 /* ════════════════════ FROM THE WAREHOUSE (26 Sept 2026) ════════════════════ */
@@ -1853,6 +1864,7 @@ async function _acctWrite(entry,quiet){
   if(_acctMonthClosed(entry.month)){showToast(_acctMonthLabel(entry.month)+' is closed — pick a date after the close.',true);return null;}
   if(entry.date>_acctToday()){showToast('The date cannot be in the future.',true);return null;}
   entry.reviewFlags=_acctReviewFlags(entry);entry.needsReview=entry.reviewFlags.length>0&&!entry.reviewedAt;
+  if(!quiet&&_acctS()&&!await _acctDupCheck(entry))return null;
   const wasBusy=_acctBusy;_acctBusy=true;
   try{
     // An earlier month may have been closed since this page loaded; an entry put into it would count nowhere.
@@ -2925,6 +2937,7 @@ async function _acctSaveEdit(old,next){
   // Raees's edit always goes to the owners. An owner's own edit does not flag
   // itself, but does not clear an 'edited' flag still waiting for review.
   if(!sup||((old.reviewFlags||[]).includes('edited')&&!old.reviewedAt))flags.push('edited');
+  if((old.reviewFlags||[]).includes('possible duplicate')&&!old.reviewedAt)flags.push('possible duplicate');   // an edit does not clear it for the owners
   const edit={at:Date.now(),by:u.by,byName:u.byName,reason:reason.slice(0,200),fields:ch.fields,before:ch.before,after:ch.after};
   const meta={edits:(old.edits||[]).concat([edit]),editedAt:edit.at,editedBy:u.by,reviewFlags:flags,needsReview:flags.length>0&&!old.reviewedAt};
   const data=Object.assign({},ch.patch,meta);
@@ -3006,7 +3019,7 @@ window.acctOpenEntry=function(id){
       ${kv('Vendor',e.vendorId&&_acctVendorName(e)?`<a class="acct-link" onclick="window.acctModalClose();window.acctOpenVendor('${e.vendorId}')">${_acctEsc(_acctVendorName(e))}</a>`:'')}${kv('Paid to',!e.vendorId&&e.payee?_acctEsc(e.payee)+' <span class="acct-chip">no vendor account</span>':'')}${kv('Person',e.type==='runner_pay'||e.type==='float_out'||e.type==='float_in'?`<a class="acct-link" onclick="window.acctModalClose();window.acctOpenRunner(this.textContent)">${_acctEsc(e.person)}</a>`:_acctEsc(e.person))}
       ${kv('Source / account',_acctEsc(_acctSourceLabel(e)))}${e.toAccount?kv('To',_acctAccountLabel(e.toAccount)):''}
       ${e.src==='wh'?kv('From the warehouse',`Sale ${_acctEsc(e.whOrder||e.ref)} · bill ${_acctPKR(e.whSaleTotal)}${e.whKind==='collected'?' · pay-later bill collected':' · paid at the counter'}${e.whSaleDate?' · '+_acctEsc(_acctDateLabel(e.whSaleDate)):''}${Math.round(e.whSaleTotal||0)!==Math.round(e.amount||0)?` <span class="acct-chip urgent">received ${_acctSigned(Math.round(e.amount||0)-Math.round(e.whSaleTotal||0))} vs the bill</span>`:''}`):''}
-      ${kv('Ref',_acctEsc(e.ref))}${kv('Category',e.category?`<a class="acct-link" onclick="window.acctModalClose();window.acctOpenCategory(this.textContent)">${_acctEsc(e.category)}</a>`:'')}${kv('Note',_acctEsc(e.note))}${kv('Added anyway',_acctEsc(e.twinReason))}
+      ${kv('Ref',_acctEsc(e.ref))}${kv('Category',e.category?`<a class="acct-link" onclick="window.acctModalClose();window.acctOpenCategory(this.textContent)">${_acctEsc(e.category)}</a>`:'')}${kv('Note',_acctEsc(e.note))}${kv('Added anyway',_acctEsc(e.twinReason))}${kv('A different bill',_acctEsc(e.dupNote))}
       ${kv('Entered by',_acctEsc(e.byName||e.by)+' · '+new Date(e.ts||0).toLocaleString('en-PK'))}
       ${kv('Effect',ACCT_ACCOUNTS.map(a=>fx[a.key]?_acctEsc(a.short)+' '+_acctSigned(fx[a.key]):'').concat([fx.payable?'Owed to vendor '+_acctSigned(fx.payable):'',fx.floatUsed?'Float used '+_acctPKR(fx.floatUsed):'',fx.floatBack?'Float returned '+_acctPKR(fx.floatBack):'',fx.runnerPaid?'Owed to runner '+_acctSigned(-fx.runnerPaid):'']).filter(Boolean).join(' · '))}
       ${e.vendorBillAmount!=null?kv("Vendor's bill",_acctPKR(e.vendorBillAmount)+(Math.round(e.vendorBillAmount)===Math.round(e.amount)?' <span class="acct-chip ok">matches</span>':` <span class="acct-chip urgent">${_acctSigned(Math.round(e.vendorBillAmount)-Math.round(e.amount))} vs ours</span>`)):''}

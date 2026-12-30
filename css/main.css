@@ -3703,6 +3703,26 @@ input.acct-sel{flex:1 1 160px}
 .acct-cv li div span{display:block;font-size:13px;color:var(--muted);line-height:1.45}
 .acct-cv li button{min-height:44px}
 @media(max-width:600px){.acct-sum dl{margin:0;width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}.acct-sum-n{flex-basis:100%}.acct-cv li{grid-template-columns:84px minmax(0,1fr)}.acct-cv li button{grid-column:1/-1;width:100%}}
+/* Store Accounts, js/acct-save.js: clear many, and the same bill twice */
+.acct-pick{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:8px 12px;margin-bottom:10px;min-height:60px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);font-size:14px;color:var(--text)}
+.acct-pick .all{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:600;cursor:pointer}
+.acct-pick input,.acct-table .pick input{width:20px;height:20px;margin:0;accent-color:var(--dark)}
+.acct-pick>span{flex:1 1 200px}
+.acct-pick button{width:auto;margin:0;padding:10px 16px;min-height:44px}
+.acct-table .pick{padding:0;width:44px}
+.acct-table .pick label{display:grid;place-items:center;width:44px;min-height:44px;cursor:pointer}
+.acct-pick-end{padding:10px 12px;margin-bottom:10px;border-radius:10px;background:var(--surface-2);font-size:14px}
+.acct-pick-end ul{margin:6px 0 0;padding-left:18px}
+.acct-pick-list>div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--border);font-size:14px}
+.acct-pick-list b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.acct-pick-list small{display:block;font-size:12.5px;color:var(--muted)}
+.acct-pick-list .tot{border-bottom:0}
+.acct-dup-s{font-size:12.5px;color:var(--muted);margin:6px 0 0}
+#acct-dup{z-index:2210}
+#acct-dup .acct-modal-body button{width:100%;min-height:44px;margin:12px 0 0}
+#acct-dup label{display:block;margin-top:16px;font-size:13px;font-weight:600}
+#acct-dup input{width:100%;box-sizing:border-box;margin-top:4px;min-height:44px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit}
+.acct-dup-hit{display:grid;gap:6px;justify-items:start;padding:12px;border-radius:10px;background:var(--surface-2);font-size:14px}
 .acct-pager{display:flex;justify-content:center;align-items:center;gap:12px;padding:10px;font-size:13px;color:var(--muted)}
 .acct-table.cons input{width:84px;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:14px;background:var(--surface);color:var(--text);text-align:right;font-family:inherit}
 .acct-table.cons input.note{width:160px;text-align:left}
