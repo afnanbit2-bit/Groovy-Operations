@@ -150,8 +150,8 @@ function laterExpected(full,w){
     '/leave_adjustments/{id}':_grp(['afnan','ammar','mustafa','arfat','claude'],_NC_RD),
     '/hrm_policy_public/{doc}':_grp(_SIGNED.concat(['claude']),_NC_RD),
     '/hrm_public/{doc}':Object.assign(_grp(_SIGNED.concat(['claude']),_NC_RD),_grp(['afnan','ammar','mustafa','arfat'],_LT_ALLOK)),
-    '/ma_std_base/{id}':_grp(['afnan','ammar'],_NC_RD),
-    '/ma_std_costs/{id}':_grp(['afnan','ammar'],_NC_RD),
+    '/ma_std_base/{id}':_grp(['afnan','ammar','claude'],_NC_RD),
+    '/ma_std_costs/{id}':_grp(['afnan','ammar','claude'],_NC_RD),
     '/order_holds/{doc}':Object.assign(_grp(_SIGNED.concat(['claude']),_NC_RD),_grp(['afnan','ammar','mustafa','umair'],'ok,ok,ok,ok,no')),
     '/po_qc_entries/{id}':_grp(_SIGNED.concat(['claude']),_NC_RD),
     '/user_accounts/{uid}':{claude:_NC_RD}
