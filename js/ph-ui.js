@@ -47,9 +47,11 @@ function _phUiUser(u){
 }
 // js/ph-data.js loads before this file; every use still goes through typeof so a data layer that
 // failed to parse FAILS CLOSED (nobody is on the audience) instead of throwing.
-// The takeover's AUDIENCE is the Production Ops list (phCanSee: the managers and Kashif). The QC floor (Faizan, Haris) is not on it:
-// their QC work is the QC Department (js/qc-dept.js), and phRenderPage sends them there if they open this page (the Afloat POs tab was removed, 26 Dec 2026).
-function _phUiCanSee(u){return typeof phCanSee==='function'&&phCanSee(_phUiUser(u))===true;}
+// The takeover's AUDIENCE is the Production Ops list (phCanSee: the managers and Kashif), and whoever sees Stitching (phSeesStitch: the stitching login, and QC to look).
+// Those get that one tab. QC comes to it from the QC Department, which stays their page.
+function _phUiOnList(u){return typeof phCanSee==='function'&&phCanSee(_phUiUser(u))===true;}
+function _phUiSeesStitch(u){return typeof phSeesStitch==='function'&&phSeesStitch(_phUiUser(u))===true;}
+function _phUiCanSee(u){return _phUiOnList(u)||_phUiSeesStitch(u);}
 function _phUiCanManage(u){return typeof phCanManage==='function'&&phCanManage(_phUiUser(u))===true;}
 // The top-bar chip. Managers see none (hidden). The cutting floor (Kashif) is NOT view-only: he enters PO
 // drafts and records cuts, so the chip says what his account does; it still cannot plan or change settings.
@@ -57,18 +59,19 @@ const PH_CHIP_FLOOR='Data entry & cutting';   // chip text; its Urdu pair is she
 const PH_CHIP_FLOOR_TITLE='This account enters the cut and makes the PO live. The other tabs are for the managers.';
 function phChipFor(u){
   const w=_phUiUser(u);
-  if(_phUiCanManage(w))return{show:false,text:'',title:''};
+  if(_phUiCanManage(w)||typeof phCanStitch==='function'&&phCanStitch(w)===true)return{show:false,text:'',title:''};
   if(typeof phCanRecordFloor==='function'&&phCanRecordFloor(w)===true)return{show:true,text:PH_CHIP_FLOOR,title:PH_CHIP_FLOOR_TITLE,key:'shell.chip_floor',tkey:'shell.chip_floor_tip'};
   return{show:true,text:'View only',title:'This account can only look.',key:'shell.view_only',tkey:'shell.chip_view_tip'};
 }
-const PH_ROLE_ALL=function(u){return _phUiCanSee(u);};   // the Production Ops list (managers + the cutting floor), NOT the QC floor
+const PH_ROLE_ALL=function(u){return _phUiOnList(u);};   // the Production Ops list (managers + the cutting floor), NOT the QC floor or the stitching login
 const PH_ROLE_MANAGE=function(u){return _phUiCanManage(u);}; // afnan, ammar, mustafa
 
 /* ── the tab registry: ONE constant ────────────────────────────────────── */
 // {id, label, short (rail monogram), stages, render(host,ctx), roles(username)}. Cutting is first, so it is where everybody lands. The cutting floor
-// (Uzaib / Kashif) sees Cutting, PO Registry and Fabric Inventory; the rest are the managers'. Order is the rail's order.
+// (Uzaib / Kashif) sees Cutting, PO Registry and Fabric Inventory; Stitching is for its own login, the managers and QC; the rest are the managers'. Order is the rail's order.
 const PH_TABS=[
   {id:'cutting',  label:'Cutting',  lkey:'shell.tab_cutting',short:'Cu',roles:PH_ROLE_ALL,stages:[]},
+  {id:'stitching',label:'Stitching',lkey:'shell.tab_stitching',short:'Sw',roles:_phUiSeesStitch,stages:[]},
   {id:'monitor',  label:'Monitor',  short:'Mo',roles:PH_ROLE_MANAGE,stages:['jobs','settings','marks']},
   {id:'reports',  label:'Reports',  short:'Re',roles:PH_ROLE_MANAGE,stages:['standards','masters','settings']},
   {id:'masters',  label:'Masters',  short:'Ma',roles:PH_ROLE_MANAGE,stages:['masters','standards','jobs','settings']},
@@ -91,7 +94,7 @@ function _phUiTabAllowed(t,u){
   try{return typeof t.roles==='function'?t.roles(_phUiUser(u))===true:_phUiCanManage(u);}catch(e){return false;}
 }
 function phTabsFor(u){return PH_TABS.filter(function(t){return _phUiTabAllowed(t,u);});}
-// The first tab this person may open: Cutting for everybody on the audience.
+// The first tab this person may open: Cutting, or Stitching for those who have only that.
 function phDefaultTab(u){return phTabsFor(u)[0]||null;}
 // The tab to show for an id: that tab when this person may have it, else their default. null = no tabs at all.
 function phResolveTab(id,u){
@@ -249,12 +252,6 @@ function phRenderPage(id){
   phClear(m);
   if(!_phUiCanSee()){
     m.appendChild(phEl('div','empty',phI18nD('shell.restricted')));
-    // The QC floor (Faizan, Haris) has no Production Ops tab any more: a saved link or an old bookmark lands them in the QC Department.
-    // Deferred, so the showPage that is drawing this page finishes first; fails closed (no department, no redirect).
-    try{
-      if(typeof qcdCanSee==='function'&&qcdCanSee()===true&&typeof window!=='undefined'&&typeof window.showPage==='function')
-        setTimeout(function(){if(typeof currentPage!=='undefined'&&currentPage===PH_PAGE_ID)window.showPage('qc-dept');},0);
-    }catch(e){}
     return;
   }
   const canvas=phEl('div','ph-canvas');
@@ -440,7 +437,7 @@ function phToggleRail(){
 }
 function phExit(){   // never strands: the takeover comes down FIRST, then the navigation is attempted
   _phTkLeave();
-  try{if(typeof window.showPage==='function')window.showPage('dashboard');}catch(e){console.warn('[prod-ops] exit navigation failed:',e);}
+  try{if(typeof window.showPage==='function')window.showPage(_phUiOnList()?'dashboard':phCanStitch()?'my-work':'qc-dept');}catch(e){console.warn('[prod-ops] exit navigation failed:',e);}
 }
 function _phTkParseHash(){
   const m=PH_HASH.exec(String(typeof location!=='undefined'?location.hash||'':''));

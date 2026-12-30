@@ -510,7 +510,7 @@ async function checks(src,opts){
     o['qc audience: Kashif cannot jump (phmQcOpen refuses him) and cannot reach the Monitor']=U.R('phmQcOpen("PO-204")')===false&&U.R('phGoTab("monitor")')===false&&U.qcdLog.length===0;
     const Fz=load(src,{session:USERS.faizan,data:qcfx.dbData()});
     await Fz.show('prod-ops');await settle(100);
-    o['qc audience: Faizan\'s tab list is empty - he has no Monitor, so he gets none of this']=Fz.R('JSON.stringify(phTabsFor("faizan").map(t=>t.id))')==='[]'&&Fz.R('phGoTab("cutting")')===false&&Fz.R('phGoTab("monitor")')===false;
+    o['qc audience: Faizan\'s tab list is Stitching only (to look) - he has no Monitor, so he gets none of this']=Fz.R('JSON.stringify(phTabsFor("faizan").map(t=>t.id))')==='["stitching"]'&&Fz.R('phGoTab("cutting")')===false&&Fz.R('phGoTab("monitor")')===false;
     o['qc audience: Faizan\'s takeover draws no QC card, no Monitor tile and reads nothing from this file (no pos, no QC collection)']=Fz.dom.all(Fz.panel()||Fz.dom.body,n=>n.getAttribute&&(n.getAttribute('data-card')==='qc'||n.getAttribute('data-tile'))).length===0&&!Fz.fk.reads.pos&&!Fz.fk.reads.po_qc_recon&&!Fz.fk.reads.po_qc_lots;
     o['qc audience: phmQcOpen refuses Faizan too (the jump is a manager\'s from the Monitor; his page is the QC Department)']=Fz.R('phmQcOpen("PO-204")')===false&&Fz.qcdLog.length===0;
     const Rs=load(src,{session:USERS.raees,data:qcfx.dbData()});
