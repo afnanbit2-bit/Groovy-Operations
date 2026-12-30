@@ -16,14 +16,14 @@ function _pu(){ return session&&session.u; }
 function canManageRecipes(){    return _pu()&&['ammar','afnan','arfat'].includes(session.u); }
 function canLockRecipe(){       return _pu()&&session.u==='ammar'; }
 function canApproveNewPP(){     return _pu()&&['ammar','afnan','arfat'].includes(session.u); }
-function canApproveRepeatPP(){  return _pu()&&['ammar','afnan','arfat','mustafa','haris'].includes(session.u); }
+function canApproveRepeatPP(){  return _pu()&&['ammar','afnan','arfat','mustafa','haris','shahmeer'].includes(session.u); }
 function canApproveUrgentBypass(){ return _pu()&&['ammar','afnan','arfat','mustafa'].includes(session.u); }
 function canApproveBilling(){   return _pu()&&['ammar','afnan','arfat','mustafa'].includes(session.u); }
 function isObserver(){          return session&&(session.role==='owner'||session.role==='manager'); }
 function isPrintWorker(){       return _pu()&&session.u==='asghar'; }
 function isBundleWorker(){      return _pu()&&session.u==='zohaib'; }
 function isStitchWorker(){      return _pu()&&session.u==='waqas'; }
-function isQCWorker(){          return _pu()&&session.u==='haris'; }
+function isQCWorker(){          return _pu()&&['haris','shahmeer'].includes(session.u); }
 function canSeePrinting(){      return session&&(isObserver()||isPrintWorker()||isBundleWorker()||isStitchWorker()||isQCWorker()||session.u==='ammar'); }
 function canViewQCReport(){     return session&&(isObserver()||isQCWorker()||session.u==='haris'); }
 
@@ -256,13 +256,14 @@ const DEFECT_CATS=[
 // ── Data loader ───────────────────────────────────────────────────────
 async function loadPrintingData(){
   if(printingDataLoaded)return;
+  const none={docs:[]},money=canSeePrinting();   // bills and withheld money only for the people of the printing screens; anybody else (a recipe on a PO) never downloads them
   try{
     const[recSnap,jobSnap,qcSnap,bilSnap,slaSnap,comSnap,clrSnap]=await Promise.all([
       getDocs(query(collection(db,'article_recipes'),orderBy('createdAt','desc'))).catch(()=>({docs:[]})),
       getDocs(query(collection(db,'printing_jobs'),orderBy('createdAt','desc'))).catch(()=>({docs:[]})),
       getDocs(query(collection(db,'qc_reports'),orderBy('createdAt','desc'))).catch(()=>({docs:[]})),
-      getDocs(query(collection(db,'printing_billing'),orderBy('createdAt','desc'))).catch(()=>({docs:[]})),
-      getDocs(query(collection(db,'sla_events'),orderBy('startAt','desc'))).catch(()=>({docs:[]})),
+      money?getDocs(query(collection(db,'printing_billing'),orderBy('createdAt','desc'))).catch(()=>none):none,
+      money?getDocs(query(collection(db,'sla_events'),orderBy('startAt','desc'))).catch(()=>none):none,
       getDocs(query(collection(db,'communication_notes'),orderBy('createdAt','desc'))).catch(()=>({docs:[]})),
       getDocs(query(collection(db,'color_library'),orderBy('createdAt','desc'))).catch(()=>({docs:[]}))
     ]);
@@ -314,15 +315,16 @@ function _embRecipeWarning(j){
   const r=_embJobRecipe(j);
   return !r?'Recipe missing — PP blocked':r.status!=='locked'?'Recipe not locked yet':'';
 }
-// Kinds of work (printing / embroidery / sublimation) the recipe asks for that no job of this PO covers.
+// Kinds of work (printing / embroidery / sublimation) the recipe or the PO itself (po.jobs, New PO) asks for that no job of this PO covers.
+const _embPoKinds=j=>{const p=allPOs.find(x=>x.id===j.poNumber);return(p&&Array.isArray(p.jobs)?p.jobs:[]).map(x=>x.kind);};
 function _embMissingKinds(j){
-  const r=_embJobRecipe(j); if(!r)return[];
+  const r=_embJobRecipe(j);
   const have=allPrintingJobs.filter(x=>x.poNumber===j.poNumber).map(inferJobType);
-  return[...new Set((r.printing?.processTypes||[]).map(p=>inferJobType({processType:p})))].filter(k=>!have.includes(k));
+  return[...new Set([..._embPoKinds(j),...(r?.printing?.processTypes||[]).map(p=>inferJobType({processType:p}))])].filter(k=>!have.includes(k));
 }
 function _embMissingKindsHTML(j){
   const k=_embMissingKinds(j); if(!k.length||j.currentStage==='closed')return'';
-  return`<div style="font-size:11px;color:var(--amber);margin-top:4px;font-weight:600">⚠ This recipe also needs: ${k.map(x=>JOB_TYPES[x].label).join(', ')}. No job for it yet.</div>`;
+  return`<div style="font-size:11px;color:var(--amber);margin-top:4px;font-weight:600">⚠ ${k.some(x=>_embPoKinds(j).includes(x))?'This PO':'This recipe'} also needs: ${k.map(x=>JOB_TYPES[x].label).join(', ')}. No job for it yet.</div>`;
 }
 function prntId(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
 function nowIso(){ return new Date().toISOString(); }
@@ -1146,7 +1148,7 @@ window._rdRemovePlacement=function(i){
 };
 
 function renderRecipeDraftPage(){
-  if(!isQCWorker()&&!canManageRecipes())return'<div class="empty">Not authorized.</div>';
+  if(!isQCWorker()&&!canManageRecipes()&&!qaCanLook())return'<div class="empty">Not authorized.</div>';
   const editing=viewingRecipe?allRecipes.find(r=>r._id===viewingRecipe):null;
   const isResubmit=!!(editing&&(editing.status==='revision'||editing.status==='pending_review'));
   const initialPlacements=(editing&&(editing.draftPlacements||[]).length)?editing.draftPlacements:[{}];
@@ -1348,7 +1350,7 @@ function _rdrCollectPayload(){
 
 function renderRecipeDraftReviewPage(){
   const m=document.getElementById('main-content'); if(!m)return;
-  if(!canManageRecipes()){m.innerHTML='<div class="empty">Not authorized.</div>';return;}
+  if(!canManageRecipes()&&!qaCanLook()){m.innerHTML='<div class="empty">Not authorized.</div>';return;}   // qaCanLook: QA opens it, its saves are refused
   const r=allRecipes.find(x=>x._id===viewingRecipe);
   if(!r){window.showPage('recipe-directory');return;}
   const pt=r.printing||{};
@@ -1602,7 +1604,7 @@ window.printBlankRecipeSheet=function(){
 
 // ── Recipe Create / Edit ───────────────────────────────────────────────
 function renderRecipeCreatePage(){
-  if(!canManageRecipes())return'<div class="empty">Not authorized to create recipes.</div>';
+  if(!canManageRecipes()&&!qaCanLook())return'<div class="empty">Not authorized to create recipes.</div>';   // QA opens the form; Save is refused
   const editing=viewingRecipe?allRecipes.find(r=>r._id===viewingRecipe):null;
   const e=editing||{};
   const pt=e.printing||{};
@@ -2672,6 +2674,7 @@ function _embDisplaySizes(actual,planned){
 /* Fabric issued for a PO. Creates the job, or tops up the one this PO
    already has — a PO can be issued fabric more than once (a second colour, a
    top-up run) and those are one job whose planned quantity adds up. */
+/* Both resolve null when the PO needs no job, else {ok,jobs,error}: ok false = a job could not be written, and error says why. They never reject. */
 async function embOnFabricIssued(po,gp){
   return _embUpsertJob(po,{issue:_embFabricFromIssue(gp),plannedSizes:_embSizesFromIssue(gp&&gp.sizeBreakdown)});
 }
@@ -2682,16 +2685,47 @@ async function embOnCuttingDone(po,actualSizes){
   return _embUpsertJob(po,{actualSizes:{...(actualSizes||{})}});
 }
 
+// The outside jobs that have a job on the embellishment screens: garment dye has only its gate pass.
+const _embOutside=po=>typeof vgpJobs==='function'?vgpJobs(po).filter(j=>j.kind!=='dye'):[];
 async function _embUpsertJob(po,patch){
   // A plain garment reaches the printing floor never: no job, no noise.
-  if(!po||!po.embellishment||!po.embellishment.required)return null;
-  if(!printingDataLoaded)await loadPrintingData().catch(()=>{});
-  // A cancelled PO gets no new job and its cancelled job is not topped up or
-  // re-created (the app's copy of the PO may be stale on a second device).
-  if(po.poStatus==='cancelled'||allCancelledPrintingJobs.some(j=>j.poNumber===po.id))return null;
-  // A PO can also have jobs made by hand for a second kind of work: the cut belongs to the one the system made.
-  const existing=allPrintingJobs.find(j=>j.poNumber===po.id&&/^System/.test(j.createdBy||''))||allPrintingJobs.find(j=>j.poNumber===po.id);
-  return existing?_embTopUpJob(existing,patch):_embCreateJob(po,patch);
+  const outside=po?_embOutside(po):[];   // a PO of the new flow: each outside job with its vendor (js/vendor-pass.js)
+  if(!po||!outside.length&&!(po.embellishment&&po.embellishment.required))return null;
+  if(po.poStatus==='cancelled')return null;
+  const out={ok:true,jobs:[],error:''};
+  try{
+    // The people of the printing screens have, or get, all jobs and recipes. Anybody else (Kashif makes a PO live) reads the jobs of this PO only.
+    if(canSeePrinting()&&!printingDataLoaded)await loadPrintingData();
+    if(outside.length||!canSeePrinting())await _embReadJobsOf(po.id);
+    if(!outside.length&&!canSeePrinting())await _embReadRecipeOf(po);   // the one job of an older PO takes its print, rate and lock from the recipe
+    // A cancelled PO gets no new job and its cancelled job is not topped up or
+    // re-created (the app's copy of the PO may be stale on a second device).
+    if(allCancelledPrintingJobs.some(j=>j.poNumber===po.id))return null;
+  }catch(e){return{ok:false,jobs:[],error:'The embellishment jobs or the recipe of '+po.id+' could not be read: '+(e&&e.message||e)};}
+  // A PO can also have jobs made by hand: the cut belongs to the one the system made. In the new flow each kind of outside work has its own job.
+  for(const k of outside.length?outside:[null]){
+    const same=allPrintingJobs.filter(j=>j.poNumber===po.id&&(!k||inferJobType(j)===k.kind)),had=same.find(j=>/^System/.test(j.createdBy||''))||same[0];
+    try{out.jobs.push(await(had?_embTopUpJob(had,patch):_embCreateJob(po,patch,k)));}
+    catch(e){out.ok=false;out.error+=(out.error?' ':'')+(k?k.label+': ':'')+'the embellishment job of '+po.id+' was not saved ('+(e&&e.message||e)+').';console.warn('[emb] job of',po.id,e);}
+  }
+  return out;
+}
+// The recipe of one PO from the server, into the list of the page: by its id, and every one of its article.
+async function _embReadRecipeOf(po){
+  const emb=po.embellishment||{},code=String(emb.articleCode||po.code||'').trim(),put=d=>{const r={...d.data(),_id:d.id},i=allRecipes.findIndex(x=>x._id===d.id);if(i>=0)allRecipes[i]=r;else allRecipes.push(r);};
+  const one=emb.recipeId?await getDoc(doc(db,'article_recipes',emb.recipeId)):null,own=code?await getDocs(query(collection(db,'article_recipes'),where('articleCode','in',[...new Set([code,code.toUpperCase(),code.toLowerCase()])]))):null;
+  if([one,own].some(x=>x&&x.metadata&&x.metadata.fromCache))throw new Error('no connection');
+  if(one&&one.exists())put(one);if(own)own.docs.forEach(put);
+}
+// The jobs of one PO from the server, into the lists of the page.
+async function _embReadJobsOf(poId){
+  const s=await getDocs(query(collection(db,'printing_jobs'),where('poNumber','==',poId)));
+  if(s.metadata&&s.metadata.fromCache)throw new Error('no connection');
+  s.docs.forEach(d=>{
+    const j={...d.data(),_id:d.id},list=j.cancelled===true?allCancelledPrintingJobs:allPrintingJobs,i=list.findIndex(x=>x._id===d.id);
+    if(i>=0)Object.assign(list[i],j);else list.unshift(j);
+    if(j.cancelled===true)allPrintingJobs=allPrintingJobs.filter(x=>x._id!==d.id);
+  });
 }
 
 /* Called by cancelPO once the cancel has landed: moves the jobs it cancelled
@@ -2732,24 +2766,28 @@ async function _embTopUpJob(job,patch){
   // is provenance, and must never move a job already in bulk printing.
   if(notes.length)upd.stageHistory=(job.stageHistory||[]).concat(
     notes.map(note=>({stage:job.currentStage||'po_received',by:'System',at:now,note})));
-  try{
-    await updateDoc(doc(db,'printing_jobs',job._id),upd);
-    Object.assign(job,upd);
-    return job;
-  }catch(e){console.warn('_embTopUpJob failed:',e);return null;}
+  await updateDoc(doc(db,'printing_jobs',job._id),upd);
+  Object.assign(job,upd);
+  return job;
 }
 
-async function _embCreateJob(po,patch){
-  const emb=po.embellishment;
+/* job: the outside job of a PO of the new flow ({kind,vendor} of vgpJobs); null = the one job of an older PO. */
+async function _embCreateJob(po,patch,job){
+  const emb=po.embellishment||{};
   const recipe=_embJobRecipe({recipeId:emb.recipeId,articleCode:emb.articleCode||po.code});
-  const processType=emb.processType||(recipe?.printing?.processTypes||[])[0]||'rubber';
+  const all=recipe?.printing?.processTypes||[],asked=emb.processType,isPrint=t=>!!t&&t!=='embroidery'&&t!=='sublimation';
+  const processType=!job?asked||all[0]||'rubber':job.kind!=='printing'?job.kind:isPrint(asked)?asked:all.find(isPrint)||'rubber';
   const dept=PROCESS_TYPES[processType]?.dept==='external'?('external_'+processType):'inhouse_printing';
-  // A PO of the New PO form (sheetVersion) passes its priority on; an older PO always gave a normal job. Embroidery ticked alone (emb.processType) with a
+  // A PO of the New PO form (sheetVersion) passes its priority on; an older PO always gave a normal job. Embroidery or sublimation ticked alone (emb.processType) with a
   // recipe that only prints: that print's rate and tier are not this job's, and approving the recipe does not turn it into a print (processSet).
   const own=po.sheetVersion>0,priority=own&&SLA_HOURS[po.priority]?po.priority:'normal';
-  const types=recipe?.printing?.processTypes||[],only=own&&emb.processType==='embroidery',rate=only&&!types.includes('embroidery')?null:recipe?.printing;
+  const outside=!isPrint(processType),only=outside&&(job?true:own&&asked===processType);
+  // One recipe has ONE rate. In a PO with more jobs it belongs to the print, else to the first job (as ponEmb, js/po-work-core.js); the others get theirs by hand (rateByHand, embSetRate).
+  const kinds=job?_embOutside(po).map(x=>x.kind):[],second=!!job&&job.kind!==(kinds.includes('printing')?'printing':kinds[0]);
+  const rate=second||only&&!all.includes(processType)?null:recipe?.printing,given=second?{}:emb,recipeIs=recipe?recipe.status:canSeePrinting()||emb.recipeStatus==='missing'?'':emb.recipeStatus||'';
+  const skipPP=only&&processType==='sublimation',first=skipPP?'bulk_printing':'po_received';   // sublimation has no PP step, as in a job made by hand
   const now=nowIso();
-  const id=prntId();
+  const id=job?po.id+'-'+job.kind:prntId();   // a fixed id: two phones can never make the same job twice
   const plannedSizes=patch.plannedSizes||{};
   const actualSizes=patch.actualSizes||null;
   // The ORDERED sizes are the last resort only — a job sized off what was
@@ -2761,34 +2799,39 @@ async function _embCreateJob(po,patch){
     articleCode:emb.articleCode||po.code,
     articleName:emb.articleName||po.name,
     recipeId:recipe?._id||emb.recipeId||null,
-    processType,departmentType:dept,...(only?{processSet:true}:{}),vendorName:null,
+    ...(job?{jobType:job.kind}:{}),processType,departmentType:dept,...(only?{processSet:true}:{}),...(second?{rateByHand:true}:{}),vendorName:job?job.vendor:null,
     totalQty:disp.totalQty,sizeBreakdown:disp.sizeBreakdown,bundleDetails:'',
     plannedSizes,plannedTotal:_embSizesTotal(plannedSizes),
     actualSizes:actualSizes||null,actualTotal:actualSizes?_embSizesTotal(actualSizes):0,
     fabricIssues:patch.issue?[patch.issue]:[],
     cutMaster:(patch.issue&&patch.issue.cutMaster)||'',
-    complexityTier:rate?.complexityTier||emb.complexityTier||1,
-    ratePerPiece:rate?.ratePerPiece||emb.ratePerPiece||0,
-    priority,currentStage:'po_received',status:'active',
+    complexityTier:rate?.complexityTier||given.complexityTier||1,
+    ratePerPiece:rate?.ratePerPiece||given.ratePerPiece||0,
+    priority,currentStage:first,status:'active',
     assignedTo:'asghar',qcIncharge:'haris',
     createdBy:'System (auto-PO)',createdAt:now,updatedAt:now,
-    ppRequired:true,ppMode:recipe?.status==='locked'?'repeat_article':'new_article',
-    ppAttempts:[],ppApprovalStatus:'pending',
-    ppApprovedBy:null,ppApprovedAt:null,
-    bulkStartedAt:null,bulkCompletedAt:null,finalQcStatus:null,
-    recipeWarning:!recipe?'Recipe missing — PP blocked':recipe.status!=='locked'?'Recipe not locked yet':'',
+    ppRequired:!skipPP,ppMode:recipeIs==='locked'?'repeat_article':'new_article',
+    ppAttempts:[],ppApprovalStatus:skipPP?'approved':'pending',
+    ppApprovedBy:skipPP?'System':null,ppApprovedAt:skipPP?now:null,
+    bulkStartedAt:skipPP?now:null,bulkCompletedAt:null,finalQcStatus:null,
+    recipeWarning:!recipeIs?'Recipe missing — PP blocked':recipeIs!=='locked'?'Recipe not locked yet':'',
     handoff:{forwardedToBundlingBy:null,forwardedToBundlingAt:null,acceptedByZohaibAt:null,forwardedToStitchingBy:null,forwardedToStitchingAt:null,acceptedByWaqasAt:null,stitchingForwardedToQcAt:null},
-    stageHistory:[{stage:'po_received',by:'System',at:now,
+    stageHistory:[{stage:first,by:'System',at:now,
       note:patch.issue?`Auto-created when fabric was issued for PO ${po.id}${patch.issue.gpId?` (${patch.issue.gpId})`:''}`
                       :`Auto-created when PO ${po.id} cutting completed`}]
   };
+  const ref=doc(db,'printing_jobs',id),made={...jobPayload,_id:id};
+  let had=null;
+  if(job)await runTransaction(db,async tx=>{const s=await tx.get(ref);had=s.exists()?s.data():null;if(!had)tx.set(ref,jobPayload);});
+  else await setDoc(ref,jobPayload);
+  if(had&&had.cancelled===true)return{...had,_id:id};
+  allPrintingJobs.unshift(had?{...had,_id:id}:made);
+  if(had)return _embTopUpJob(allPrintingJobs[0],patch);   // made by somebody else meanwhile, or by this try when its answer got lost
   try{
-    await setDoc(doc(db,'printing_jobs',id),jobPayload);
-    allPrintingJobs.unshift({...jobPayload,_id:id});
     await addSLAEvent(id,po.id,'pp_sample',priority,'asghar',calcDue('pp_sample',priority));
-    await logActivity('Embellishment job created',`${po.id} — ${jobPayload.articleCode} (auto from ${patch.issue?'fabric issue':'PO'})`);
-    return {...jobPayload,_id:id};
-  }catch(e){console.warn('_embCreateJob failed:',e);return null;}
+    await logActivity('Embellishment job created',`${po.id} — ${jobPayload.articleCode}${job?' '+job.label+' at '+job.vendor:''} (auto from ${patch.issue?'fabric issue':'PO'})`);
+  }catch(e){console.warn('[emb] job log:',e);}   // the job itself is saved
+  return allPrintingJobs[0];
 }
 
 // ── Job list card (manager/QC view) ──────────────────────────────────
@@ -2797,28 +2840,28 @@ function jobListCardHTML(j){
   const recipe=_embJobRecipe(j);
   const jt=inferJobType(j);
   const isOutsourced=(jt==='embroidery'||jt==='sublimation');
-  return`<div class="job-card sla-${sl}" onclick="window.openPrintingJob('${j._id}')">
+  return`<div class="job-card sla-${sl}" onclick="window.openPrintingJob('${_embEsc(j._id)}')">
     <div style="display:flex;gap:10px;align-items:flex-start">
       <div style="width:48px;height:60px;flex-shrink:0;background:var(--soft);border-radius:6px;overflow:hidden;display:flex;align-items:center;justify-content:center">
-        ${recipe?.images?.frontUrl?`<img src="${recipe.images.frontUrl}" style="width:100%;height:100%;object-fit:cover">`:'<span style="font-size:11px;color:var(--muted);text-align:center;padding:2px">No img</span>'}
+        ${recipe?.images?.frontUrl?`<img src="${_embEsc(recipe.images.frontUrl)}" style="width:100%;height:100%;object-fit:cover">`:'<span style="font-size:11px;color:var(--muted);text-align:center;padding:2px">No img</span>'}
       </div>
       <div style="flex:1;min-width:0">
         <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:3px">
-          <span style="font-size:12px;font-weight:700;color:var(--red)">${j.poNumber||'—'}</span>
-          <span style="font-size:11px;font-weight:700;padding:2px 6px;border-radius:8px;${_embPriorityChipStyle(j.priority)}">${(j.priority||'normal').toUpperCase()}</span>
+          <span style="font-size:12px;font-weight:700;color:var(--red)">${_embEsc(j.poNumber||'—')}</span>
+          <span style="font-size:11px;font-weight:700;padding:2px 6px;border-radius:8px;${_embPriorityChipStyle(j.priority)}">${_embEsc((j.priority||'normal').toUpperCase())}</span>
           ${tierBadge(j.complexityTier||1)}
           <span style="font-size:11px;font-weight:600;padding:2px 6px;border-radius:8px;background:var(--soft);color:var(--dark)">${JOB_TYPES[jt].icon} ${jt}</span>
         </div>
-        <div style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px">${j.articleCode||'—'} — ${j.articleName||'—'}</div>
-        <div style="font-size:12px;color:var(--muted);margin-bottom:4px">${processBadge(j.processType)} · ${j.totalQty||'?'} pcs · ${j.assignedTo||'—'}</div>
+        <div style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px">${_embEsc(j.articleCode||'—')} — ${_embEsc(j.articleName||'—')}</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:4px">${processBadge(j.processType)} · ${_embEsc(j.totalQty||'?')} pcs · ${_embEsc(j.vendorName||j.assignedTo||'—')}</div>
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px">
-          <span style="font-size:12px;font-weight:700;padding:3px 8px;border-radius:8px;background:var(--soft);color:var(--dark)">${JOB_STAGE_LABELS[j.currentStage]||j.currentStage}</span>
+          <span style="font-size:12px;font-weight:700;padding:3px 8px;border-radius:8px;background:var(--soft);color:var(--dark)">${JOB_STAGE_LABELS[j.currentStage]||_embEsc(j.currentStage)}</span>
           ${j.slaCurrentDue?`<span class="sla-chip ${slaChipClass(sl)}">${remainLabel(j.slaCurrentDue)}</span>`:'<span style="font-size:12px;color:var(--muted)">No SLA</span>'}
         </div>
         ${_embRecipeWarning(j)?`<div style="font-size:11px;color:var(--amber);margin-top:4px;font-weight:600">⚠ ${_embRecipeWarning(j)}</div>`:''}
         ${_embMissingKindsHTML(j)}
         ${j.ppApprovalStatus==='rejected'?`<div style="font-size:11px;color:#dc2626;margin-top:3px;font-weight:700">✗ PP Rejected — new sample required</div>`:''}
-        ${isOutsourced?`<button class="btn-outline" style="width:auto;padding:5px 10px;font-size:12px;margin-top:6px" onclick="event.stopPropagation();window.generateJobSheetPDF('${j._id}')">📄 Print Job Sheet</button>`:''}
+        ${isOutsourced?`<button class="btn-outline" style="width:auto;padding:5px 10px;font-size:12px;margin-top:6px" onclick="event.stopPropagation();window.generateJobSheetPDF('${_embEsc(j._id)}')">📄 Print Job Sheet</button>`:''}
       </div>
     </div>
   </div>`;
@@ -3120,7 +3163,7 @@ function renderPrintingJobDetailPage(){
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:var(--green)" onclick="window.approvePP('${j._id}')">✓ Approve PP</button>
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:#dc2626" onclick="window.rejectPP('${j._id}')">✗ Reject PP</button>
         </div>`:''}
-        ${j.currentStage==='pp_approval'&&j.ppMode==='repeat_article'&&isQCWorker()&&!canApproveNewPP()?`<div style="display:flex;gap:6px">
+        ${j.currentStage==='pp_approval'&&j.ppMode==='repeat_article'&&canApproveRepeatPP()&&!canApproveNewPP()?`<div style="display:flex;gap:6px">
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:var(--green)" onclick="window.approvePP('${j._id}')">✓ Approve PP (Repeat)</button>
           <button class="btn-primary" style="width:auto;padding:8px 14px;background:#dc2626" onclick="window.rejectPP('${j._id}')">✗ Reject PP</button>
         </div>`:''}
@@ -3137,8 +3180,8 @@ function renderPrintingJobDetailPage(){
       <div class="info-row"><span class="info-label">PP Mode</span><span>${j.ppMode==='new_article'?'New Article (high approval)':'Repeat Article (QC approval ok)'}</span></div>
       <div class="info-row"><span class="info-label">Assigned</span><span>${j.assignedTo||'—'}</span></div>
       <div class="info-row"><span class="info-label">Total Qty</span><span style="font-weight:700">${j.totalQty||'?'} pcs</span></div>
-      <div class="info-row"><span class="info-label">Rate</span><span>Rs. ${j.ratePerPiece||'—'}/pc</span></div>
-      ${j.vendorName?`<div class="info-row"><span class="info-label">Vendor</span><span>${j.vendorName}</span></div>`:''}
+      <div class="info-row"><span class="info-label">Rate</span><span>Rs. ${j.ratePerPiece||'—'}/pc${_embCanSetRate(j)?` <button class="btn-outline" style="width:auto;padding:4px 10px;font-size:12px" onclick="window.embSetRate('${j._id}')">Set rate</button>`:''}</span></div>
+      ${j.vendorName?`<div class="info-row"><span class="info-label">Vendor</span><span>${_embEsc(j.vendorName)}</span></div>`:''}
       ${j.bulkStartedAt?`<div class="info-row"><span class="info-label">Print Started</span><span>${tsLabel2(j.bulkStartedAt)}</span></div>`:''}
       ${j.bulkCompletedAt?`<div class="info-row"><span class="info-label">Print Done</span><span>${tsLabel2(j.bulkCompletedAt)}</span></div>`:''}
     </div>
@@ -3204,8 +3247,8 @@ function renderJobComms(j,notes){
         <div style="font-size:14px;margin-top:4px">${n.message||'—'}</div>
       </div>`).join(''):'<div style="font-size:13px;color:var(--muted)">No notes yet.</div>'}
     </div>
-    <div style="display:flex;gap:8px">
-      <input id="comm-msg-${j._id}" placeholder="Add note or ping…" style="flex:1;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;font-family:inherit;outline:none">
+    <div style="display:flex;flex-wrap:wrap;gap:8px">
+      <input id="comm-msg-${j._id}" placeholder="Add note or ping…" style="flex:1 1 160px;min-width:0;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;font-family:inherit;outline:none">
       <select id="comm-type-${j._id}" style="padding:9px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--surface);outline:none">
         <option value="text">Note</option><option value="ping">Ping</option>
       </select>
@@ -3262,16 +3305,31 @@ async function _embFreshRecipes(j){
 // takes the recipe's rate, tier and process; one made by hand keeps what was typed. ppMode (who may approve) stays.
 function _embRecipePatch(j,r){
   const pt=r.printing||{},auto=/^System/.test(j.createdBy||''),upd={recipeId:r._id,recipeWarning:''};
-  if(j.processSet&&!(pt.processTypes||[]).includes(j.processType))return upd;   // the PO asked for this work: a print recipe gives it no rate and no other process
+  if(j.rateByHand||j.processSet&&!(pt.processTypes||[]).includes(j.processType))return upd;   // the PO asked for this work: a print recipe gives it no rate and no other process
+  const like=(pt.processTypes||[]).find(t=>inferJobType({processType:t})===inferJobType(j));
+  if(auto&&j.jobType&&!like)return upd;   // the print of a PO, and a recipe without a print
   if(pt.ratePerPiece&&(auto||!j.ratePerPiece))upd.ratePerPiece=pt.ratePerPiece;
   if(auto&&pt.complexityTier)upd.complexityTier=pt.complexityTier;
   const types=pt.processTypes||[];
   if(auto&&types.length&&!types.includes(j.processType)){
-    upd.processType=types[0];
-    upd.departmentType=PROCESS_TYPES[types[0]]?.dept==='external'?('external_'+types[0]):'inhouse_printing';
+    const t=like||types[0];
+    upd.processType=t;
+    upd.departmentType=PROCESS_TYPES[t]?.dept==='external'?('external_'+t):'inhouse_printing';
   }
   return upd;
 }
+// The rate of a second outside job of a PO is not in the recipe (rateByHand): written here, until its bill is made.
+const _embCanSetRate=j=>j.rateByHand===true&&['afnan','ammar','mustafa'].includes(session.u)&&!allPrintBilling.some(b=>b.printingJobId===j._id);
+window.embSetRate=async function(jobId){
+  const j=allPrintingJobs.find(x=>x._id===jobId);if(!j||!_embCanSetRate(j))return;
+  const t=prompt(`Rate for one piece in Rs. (${j.vendorName||JOB_TYPES[inferJobType(j)].label}):`,j.ratePerPiece||'');if(t===null)return;
+  const n=Number(String(t).trim());if(!String(t).trim()||!(n>0)){showToast('Write a rate above 0.',true);return;}
+  try{
+    await updateDoc(doc(db,'printing_jobs',jobId),{ratePerPiece:n,updatedAt:nowIso()});
+    j.ratePerPiece=n;await logActivity('Embellishment rate set',`${j.poNumber} — ${j.vendorName||''}`);
+    showToast('Rate saved ✓');renderPrintingJobDetailPage();
+  }catch(e){showToast('Not saved: '+e.message,true);}
+};
 window.approvePP=async function(jobId){
   const j=allPrintingJobs.find(x=>x._id===jobId); if(!j)return;
   if(j.ppMode==='new_article'&&!canApproveNewPP()){showToast('New article PP requires Ammar/Afnan/Arfat approval.',true);return;}
@@ -4498,7 +4556,7 @@ function renderMyWork(){
   return hrmHeader+_renderMyWorkInner();
 }
 function _renderMyWorkInner(){
-  const stages=session.stages||[];
+  const stages=posMyStages();
   const base='';
 
   // Asghar: printing jobs
@@ -4542,7 +4600,7 @@ function _renderMyWorkInner(){
       ${ppJobs.map(j=>`<div class="work-card">
         <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span class="po-num">${_embEsc(j.poNumber||'—')}</span><span style="font-size:11px;font-weight:700;color:var(--text);background:var(--soft);padding:2px 7px;border-radius:8px">AWAITING PP APPROVAL</span></div>
         <div style="font-size:15px;font-weight:600">${_embEsc(j.articleCode||'—')} — ${_embEsc(j.articleName||'—')}</div>
-        <div style="font-size:13px;color:var(--muted);margin-top:2px">${j.totalQty||'?'} pcs · ${j.ppMode==='repeat_article'?'Repeat Article (QC can approve)':'New Article (needs owner)'}</div>
+        <div style="font-size:13px;color:var(--muted);margin-top:2px">${j.totalQty||'?'} pcs · ${j.ppMode==='repeat_article'?(canApproveRepeatPP()?'Repeat Article (you can approve)':'Repeat Article (awaiting approver)'):'New Article (needs owner)'}</div>
         <button class="mark-done-btn" style="width:auto;padding:8px 16px;margin-top:8px" onclick="window.openPrintingJob('${_embEsc(j._id)}')">Review PP Sample</button>
       </div>`).join('')}
       ${qcJobs.map(j=>`<div class="work-card">
@@ -4566,7 +4624,7 @@ function _renderMyWorkInner(){
         </div>
         <div style="flex:1">
           <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px"><span class="po-num">${_embEsc(p.id)}</span>
-            <span class="stage-badge" style="background:var(--soft);color:var(--text)">${_embEsc(STAGES.find(s=>s.key===p.currentStage)?.label||p.currentStage)}</span></div>
+            <span class="stage-badge" style="background:var(--soft);color:var(--text)">${_embEsc(porDye(p,STAGES.find(s=>s.key===p.currentStage)?.label||p.currentStage))}</span></div>
           <div style="font-size:16px;font-weight:700;margin-bottom:3px">${_embEsc(p.name||'—')}</div>
           <div style="font-size:13px;color:var(--muted)">${p.qty||'?'} pcs · ${_embEsc(p.fabric||'')}</div>
           <button class="mark-done-btn" style="background:${p.currentStage==='cutting'||p.currentStage==='bundling'||p.currentStage==='stitching'||p.currentStage==='qc'?'var(--dark)':'var(--green)'}" onclick="${typeof poFlow2NotLive==='function'&&poFlow2NotLive(p)&&typeof window.poeOpen==='function'?`window.poeOpen('${p.fbKey}')`:`window.openStageWork('${p.fbKey}','${p.currentStage}')`}">${typeof poFlow2NotLive==='function'&&poFlow2NotLive(p)?'Open data entry (PC)':(stageLabel[p.currentStage]||'Mark Done')}</button>

@@ -212,6 +212,13 @@ module.exports=async function(){
     s.eq('a Booked parcel with category pending is live (the stage says booked)',ps4.live.length,1);
   }
 
+  s.section('psTone: cleared / uncleared / pending');
+  const T=require(path.join(ROOT,'js/parcel-stage.js'));
+  s.ok('delivered is cleared',T.psTone('delivered')==='cleared');
+  s.ok('returned and out_for_return are uncleared',T.psTone('returned')==='uncleared'&&T.psTone('out_for_return')==='uncleared');
+  s.ok('moving stages are pending',['unbooked','booked','picked_up','in_transit','out_for_delivery','attempted'].every(k=>T.psTone(k)==='pending'));
+  s.ok('cancelled and unknown have no tone',T.psTone('cancelled')===null&&T.psTone('unknown')===null&&T.psTone(null)===null);
+
   s.section('the module is pure');
   const src=require('fs').readFileSync(path.join(ROOT,'js/parcel-stage.js'),'utf8');
   s.ok('no DOM, Firebase or window reference',!/\b(document|window|firebase|getDocs?|localStorage)\b/.test(src.replace(/\/\*[\s\S]*?\*\//g,'')));

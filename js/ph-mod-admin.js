@@ -752,7 +752,7 @@ function _phaRenderStandards(host,ctx){
 /* ═══ 3. SETTINGS ══════════════════════════════════════════════════════════ */
 
 const PHA_NUM_FIELDS=Object.freeze([
-  {k:'dailyCapacity',label:'Daily cutting capacity (pieces)',hint:'Pieces a day the calendar plans against.'},
+  {k:'dailyCapacity',label:'Daily cutting capacity (pieces)',hint:'Pieces the cutting floor can cut in a day.'},
   {k:'delayTargetDays',label:'Delay target (working days)',hint:'From issue to cut done.'},
   {k:'stuckDays',label:'Stuck after (days)',hint:'A PO older than this is called stuck. Must be above the delay target.'},
   {k:'grossOverTolPct',label:'Gross over tolerance (%)',hint:'Consumption above the standard by more than this is flagged.'},
@@ -809,7 +809,7 @@ function phaSettingsPatch(form,current){
 }
 function _phaRenderSettings(host,ctx){
   if(!_phaGuard(host,ctx,'Settings'))return;
-  host.appendChild(_phaHead('Settings','Capacity, calendar and limits for Production Ops. Saved as one document; a stale save is refused.',ctx));
+  host.appendChild(_phaHead('Settings','Capacity, working days and limits for Production Ops. Saved as one document; a stale save is refused.',ctx));
   const fl=_phaFlashNode('settings',ctx);if(fl)host.appendChild(fl);
   const gs=ctx.get('settings');
   if(!gs.ok){host.appendChild(_phaFailCard(ctx,'settings','Production Ops settings could not be read'));return;}
@@ -868,8 +868,7 @@ function _phaRenderSettings(host,ctx){
   gate.appendChild(gg);
   gate.appendChild(status('cutGate','70 to 130'));
   host.appendChild(gate);
-  // calendar
-  const cal=_phaCard('Calendar',[]);
+  const cal=_phaCard('Working days',[]);
   cal.appendChild(phEl('h4','pha-sub-title','Weekdays off'));
   const off=phEl('div','pha-days');
   PHA_WD_LONG.forEach(function(name,d){

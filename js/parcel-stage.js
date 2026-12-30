@@ -73,4 +73,16 @@ function psToPdBucket(raw){
   return Object.prototype.hasOwnProperty.call(_PS_PD_MAP,k)?_PS_PD_MAP[k]:'unmapped';
 }
 
-if(typeof module!=='undefined'&&module.exports)module.exports={PS_STAGES,PS_KINDS,PS_FLIGHT_KINDS,psStage,psStageInfo,psIsFinalKind,psToPdBucket};
+/* Status colour for a stage (the kit's cleared / uncleared / pending): delivered is cleared (green), a parcel coming back or back is
+   uncleared (red), anything still moving or not yet booked is pending (yellow); cancelled and unknown carry no status colour (null).
+   Carried over from the earlier parcel-stage.js that PR 245 added to main; one module now answers both questions. */
+function psTone(stage){
+  const k=_psKey(stage);
+  if(k==='delivered')return'cleared';
+  if(k==='out_for_return'||k==='returned')return'uncleared';
+  if(k==='cancelled'||k==='unknown'||!k)return null;
+  return'pending';
+}
+function _psKey(v){return v&&typeof v==='object'?v.key:v;}
+
+if(typeof module!=='undefined'&&module.exports)module.exports={PS_STAGES,PS_KINDS,PS_FLIGHT_KINDS,psStage,psStageInfo,psIsFinalKind,psToPdBucket,psTone};

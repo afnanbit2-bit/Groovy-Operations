@@ -9,7 +9,7 @@ const J=JSON.stringify;
 // One page: its own copy of the lists, taken from the database when it "opens".
 function page(fs,user){
   const all=c=>fs.keys(c+'/').map(k=>Object.assign(clone(fs.store.get(k)),{_id:k.split('/')[1]}));
-  const A=loadApp({files:['js/trims.js','js/store.js'],session:{u:user||'raees',name:user||'raees',role:'store'},globals:Object.assign({},fs.api,{
+  const A=loadApp({files:['js/store-stock-core.js','js/trims.js','js/store.js'],session:{u:user||'raees',name:user||'raees',role:'store'},globals:Object.assign({},fs.api,{
     allItems:all('store_items'),allTransactions:[],allTemplates:[],allRequests:[],allActivePOs:[],allPOs:all('pos').map(p=>Object.assign(p,{fbKey:p._id})),allStoreCategories:[],
     allPoIssueRequests:all('po_issue_requests'),allPoEditRequests:all('po_edit_requests'),allPoShortfalls:[],_rcvNewMode:false,
     auth:{currentUser:{getIdToken:async()=>'tok'}},currentPage:'store',

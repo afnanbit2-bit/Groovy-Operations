@@ -23,7 +23,7 @@ const loadApp=o=>harness.loadApp(Object.assign({},o,{globals:Object.assign({loca
 const J=v=>JSON.stringify(v);
 // buildNav() reads helpers from each of these (payroll gates, recipe gates,
 // the edit inbox, the Accounts gate), so the real nav needs all of them.
-const NAV_FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js'];
+const NAV_FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js'];
 
 module.exports=async function(){
   const s=suite('store-access');
@@ -50,7 +50,7 @@ module.exports=async function(){
 
   s.section('the Store danger zone — Afnan and Ammar by username');
   {
-    const a=loadApp({files:['js/store.js']});
+    const a=loadApp({files:['js/store-stock-core.js','js/store.js']});
     const as=u=>{a.run('session='+J(u));return a.run('_storeIsSuper()');};
     s.eq('afnan holds it',as({u:'afnan',role:'owner'}),true);
     s.eq('ammar holds it',as({u:'ammar',role:'owner'}),true);
@@ -60,7 +60,7 @@ module.exports=async function(){
     s.eq('the list is exactly the two',a.run('JSON.stringify(_STORE_SUPER_USERS)'),'["afnan","ammar"]');
     const src=fs.readFileSync(path.join(__dirname,'..','js/store.js'),'utf8');
     s.eq('no Store gate still names one username',(src.match(/session\.u\s*[!=]==\s*'afnan'/g)||[]).length,0);
-    s.eq('all four danger-zone gates read the helper',(src.match(/_storeIsSuper\(\)/g)||[]).length-1,4);
+    s.eq('all four danger-zone gates (+ the kit model read-only isSuper flag, which only points to the old page) read the helper',(src.match(/_storeIsSuper\(\)/g)||[]).length-1,5);
   }
 
   s.section("Faizan's account: role packing, title 'QC Ops \u00b7 Packing', no password, nav unchanged");

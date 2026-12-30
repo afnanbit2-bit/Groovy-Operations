@@ -10,7 +10,7 @@ const POS=(o)=>Object.assign({id:'PO-1',name:'Orbit Tee',code:'GP001',qty:100},o
 function app(o){
   o=o||{};
   const T=o.tpl||{},writes=[],tx=[],box={};
-  const A=loadApp({files:['js/trims.js','js/store.js',...(o.old?['tests/fixtures/store-before-trim-sizes.js']:[]),...(o.files||[])],session:o.session||{u:'afnan',name:'Afnan',role:'owner'},globals:{
+  const A=loadApp({files:['js/store-stock-core.js','js/trims.js','js/store.js',...(o.old?['tests/fixtures/store-before-trim-sizes.js']:[]),...(o.files||[])],session:o.session||{u:'afnan',name:'Afnan',role:'owner'},globals:{
     allItems:clone(o.items||[]),allTransactions:[],allTemplates:Object.entries(clone(T)).map(([k,v])=>Object.assign(v,{_id:k})),allRequests:[],allActivePOs:clone(o.pos||[]),allStoreCategories:[],allPoIssueRequests:clone(o.reqs||[]),allPoEditRequests:clone(o.edits||[]),allPoShortfalls:[],_issueViewingId:'PIR-PO-1',
     auth:{currentUser:{getIdToken:async()=>'tok'}},currentPage:'store',poAsk:async()=>true,confirm:m=>{box.asked=(box.asked||[]).concat(m);return box.no?false:true;},
     fetch:async(url,init)=>{const w=init&&init.method&&init.method!=='GET'&&init.method!=='POST';if(w)writes.push({m:init.method,url:decodeURIComponent(String(url).split('/documents/')[1]||'').split('?')[0],body:init.body?JSON.parse(init.body):null});

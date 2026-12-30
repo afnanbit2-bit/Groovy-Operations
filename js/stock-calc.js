@@ -3,7 +3,7 @@
    Prefix: stk. Rules and result shape: docs/claude/inventory-intel.md, "Stock calculator". Something that is not known is null, never 0. */
 const STK={
   // decided by the owner
-  sell:45,safety:15,baseDays:10,printDays:3,embDays:3,dyeDays:4,   // days: selling, safety, making (plus printing, embroidery or patches, garment dye)
+  sell:45,safety:15,baseDays:10,printDays:3,embDays:3,subDays:3,dyeDays:4,   // days: selling, safety, making (plus printing, embroidery or patches, garment dye)
   inStock:30,                                                     // the pace of a size is counted over its last 30 days in stock
   dead:60,                                                        // days in season without a sale
   sizes:['XS','S','M','L','XL','2XL'],                            // the only sizes made here
@@ -48,13 +48,13 @@ function stkDays(se,cal,making){
   if(r.ends)for(let i=r.run+1;i<r.run+366;i++)if(on(i)){r.again=i;break;}
   return r;
 }
-/* Days to make it. typed (on the product) wins, then avg (its last 3 finished POs), then the rule. work = {print,emb,dye}, or null when it is not known. */
+/* Days to make it. typed (on the product) wins, then avg (its last 3 finished POs), then the rule. work = {print,emb,sub,dye}, or null when it is not known. */
 function stkMaking(p){
   const w=p.work||{},buy=p.cat===STK.buy;
   if(p.typedDays>0)return{days:p.typedDays,from:'Typed on the product',sure:true};
   if(buy)return{days:STK.baseDays,from:"The supplier's time is not known",sure:false};   // whatever its tags say: the supplier does the print and the dye
   if(p.avgDays>0)return{days:p.avgDays,from:'Last 3 finished POs',sure:true};
-  return{days:STK.baseDays+(w.print?STK.printDays:0)+(w.emb?STK.embDays:0)+(w.dye?STK.dyeDays:0),from:p.work?'The rule':'The rule, print and dye not known',sure:!!p.work&&!p.workSug};
+  return{days:STK.baseDays+(w.print?STK.printDays:0)+(w.emb?STK.embDays:0)+(w.sub?STK.subDays:0)+(w.dye?STK.dyeDays:0),from:p.work?'The rule':'The rule, print and dye not known',sure:!!p.work&&!p.workSug};
 }
 /* The first month whose records are whole: la = the month it was launched (counted from then), sf = the first full month of the order records. */
 function _stkFrom(p){
@@ -167,7 +167,7 @@ function _stkBare(p,share){
 function _stkEstimate(items){
   const kin=new Map();items.forEach(i=>{if(i.mode==='sizes'){const k=i.cat+'>'+i.sub;kin.set(k,[...kin.get(k)||[],i]);}});
   items.forEach(it=>{
-    it.empty=it.sizes.filter(z=>z.empty&&!z.off);it.est=it.empty.length?0:null;it.estNo=0;it.estCounts=false;if(!it.empty.length)return;
+    it.empty=it.sizes.filter(z=>z.empty&&!z.off);it.est=it.empty.length?0:null;it.estNo=0;if(!it.empty.length)return;
     const inS=it.sizes.filter(z=>z.pace!=null),own=_stkSum(inS,z=>z.pace),names=inS.map(z=>z.z),m=Math.min(it.making.days,it.days.sell);
     it.empty.forEach(e=>{
       let a=0,b=0,n=0;
@@ -176,7 +176,6 @@ function _stkEstimate(items){
       e.est=own*a/b;e.estMake=Math.max(0,stkMake(0,e.est,[{q:Math.max(0,e.po-Math.max(0,-e.q)),in:m}],it.days.sell,it.making.days));it.est+=e.estMake;
     });
     if(it.estNo===it.empty.length)it.est=null;
-    it.estCounts=it.made&&it.make<STK.minPO&&it.make+(it.est||0)>=STK.minPO;                 // not a PO only because the empty size is not counted
   });
 }
 function _stkWhy(it,cal){
@@ -194,7 +193,7 @@ function _stkWhy(it,cal){
     if(p.launched&&cal.n0-_stkNum(p.launched)<90)add('new','On sale for less than 90 days, so its pace may still change');
     if(it.retHigh)add('returns',Math.round(p.rtd/p.ord*100)+'% comes back: check the size chart and the quality first');
   }
-  if(it.empty.length)add('estimate',_stkList(it.empty.map(z=>z.z))+(it.empty.length>1?' were':' was')+' empty all month: '+(it.est==null?'not known how many':'about '+it.est+' more'+(it.estNo?', the rest not known':'')));
+  if(it.empty.length)add('estimate',_stkList(it.empty.map(z=>z.z))+(it.empty.length>1?' were':' was')+' empty all month: '+(it.est==null?'not known how many':'an estimate of about '+it.est+(it.est===1?' piece':' pieces')+(it.estNo?', the rest not known':'')));
   if(it.left>0)add('left',it.left+(d.ends?' will be left when its season ends '+_stkText(cal.day(d.run)):' are more than six months of stock'));
   if(!p.seasonOk)add('season','Season suggested, not approved');
   if(!it.making.sure&&!it.buy)add('making',p.work?'Print and dye suggested, not approved':'Print and dye not known, '+it.making.days+' days counted');
@@ -216,23 +215,24 @@ function stkPlan(products,today,opts){
     it.idle=d.live&&it.stock>0?stkDead(p,cal):null;it.dead=it.idle!=null&&it.idle>=STK.dead;
     const from=_stkFrom(p),u=!d.live&&it.stock>0&&from?_stkLastRun(p,cal,d.wait,from):null;
     it.lastRun=u;it.restOver=u==null?null:Math.max(0,Math.round(it.stock-u*(1-(it.returns||0))));   // resting stock above what it sold in all of its last season
-    it.isPO=it.made&&it.make>=STK.minPO;it.isSmall=it.made&&d.live&&it.make>0&&it.make<STK.minPO;it.isOrder=it.buy&&d.live&&it.make>0;
+    it.isPO=it.made&&it.make>0&&it.make+(it.est||0)>=STK.minPO;it.isSmall=it.made&&d.live&&it.make>0&&!it.isPO;   // the smallest PO is compared with the count and its estimate, before it is laid in whole layers
+    it.isOrder=it.buy&&d.live&&it.make>0;
     it.why=_stkWhy(it,cal);
   });
   const L=items.filter(i=>!i.ignored),desc=(...f)=>(a,b)=>{for(const g of f){const x=(g(b)||0)-(g(a)||0);if(x)return x;}return a.code<b.code?-1:1;};
   const lost=i=>i.lostDay,back=i=>i.back,lv=i=>i.leftValue,ret=i=>i.retail;
   const make={now:L.filter(i=>i.isPO&&i.live).sort(desc(i=>!i.retHigh,lost,back)),next:L.filter(i=>i.isPO&&!i.live).sort(desc(back)),small:L.filter(i=>i.isSmall).sort(desc(lost,back)),
-    empty:L.filter(i=>i.made&&i.empty.length).sort(desc(i=>i.estCounts,i=>i.est,back)),order:L.filter(i=>i.isOrder).sort(desc(lost,back))};
+    empty:L.filter(i=>i.made&&i.empty.length).sort(desc(i=>i.est,back)),order:L.filter(i=>i.isOrder).sort(desc(lost,back))};
   const sell={end:L.filter(i=>i.left>0&&i.days.ends).sort(desc(lv)),long:L.filter(i=>i.left>0&&!i.days.ends).sort(desc(lv)),rest:L.filter(i=>!i.live&&i.stock>0).sort(desc(ret)),dead:L.filter(i=>i.dead).sort(desc(ret))};
   const bare=products.filter(p=>!ready.includes(p)).map(p=>_stkBare(p,share)),open=bare.filter(b=>!b.ignored),blind=open.filter(b=>b.out.length).sort(desc(lost,i=>i.pace));
   const missing=[...open,
     ...L.filter(i=>i.stock===null||i.pace===null).map(i=>({id:i.id,code:i.code,name:i.name,stock:i.stock,why:i.stock===null?'The stock is not known':i.why0,hint:''}))];
   // sums of a list: n products, pcs pieces, value at selling price; noPrice = how many of them have no price, so are not in the value; sug = pieces of products whose season nobody approved
   const sum=(l,f,g)=>({n:l.length,pcs:_stkSum(l,f),value:_stkSum(l,g),noPrice:l.filter(i=>i.price==null).length,sug:_stkSum(l.filter(i=>!i.p.seasonOk),f)});
-  const mk=i=>i.make,lf=i=>i.left,st=i=>i.stock,must=make.now.filter(i=>i.days.must),losing=L.filter(i=>i.lostDay>0);
-  const T={now:Object.assign(sum(make.now,mk,back),{care:_stkSum(make.now,i=>i.care),must:must.length,mustPcs:_stkSum(must,mk),mustCare:_stkSum(must,i=>i.care),retHigh:make.now.filter(i=>i.retHigh).length}),
+  const mk=i=>i.make,lf=i=>i.left,st=i=>i.stock,losing=L.filter(i=>i.lostDay>0);
+  const T={now:Object.assign(sum(make.now,mk,back),{must:make.now.filter(i=>i.days.must).length,retHigh:make.now.filter(i=>i.retHigh).length}),
     next:sum(make.next,mk,back),small:sum(make.small,mk,back),order:sum(make.order,mk,back),
-    empty:{n:make.empty.length,sizes:_stkSum(make.empty,i=>i.empty.length),pcs:_stkSum(make.empty,i=>i.est),unknown:_stkSum(make.empty,i=>i.estNo),more:make.empty.filter(i=>i.estCounts).length},
+    empty:{n:make.empty.length,sizes:_stkSum(make.empty,i=>i.empty.length),pcs:_stkSum(make.empty,i=>i.est),unknown:_stkSum(make.empty,i=>i.estNo)},
     end:sum(sell.end,lf,lv),long:sum(sell.long,lf,lv),rest:Object.assign(sum(sell.rest,st,ret),{over:_stkSum(sell.rest,i=>i.restOver)}),dead:sum(sell.dead,st,ret),
     losing:{n:losing.length,day:_stkSum(losing,lost),make:_stkSum(make.now,lost)},stock:sum(L.filter(i=>i.stock>0),st,ret),missing:missing.length,noSeason:open.length,ignored:products.filter(p=>p.ignored).length,all:products.length};
   const s=cal.seasons.find(x=>x.id===cal.at(0));

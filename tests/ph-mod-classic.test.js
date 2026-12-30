@@ -25,9 +25,8 @@ const mut=(t,a,b)=>{if(t.indexOf(a)<0)throw new Error('break target missing: '+a
 const FAKES=`
 var __calls={registry:0,fabric:0,loadData:0,switchFab:0,rel:0};
 var __html={registry:'<div id="fake-registry">REGISTRY</div>',fabric:'<div id="fake-fabric">FABRIC</div>'};
-var _poRegTab='orders';
 var _fabInvDrillKey='x';
-function renderRegistry(){__calls.registry++;return __html.registry+'['+_poRegTab+']';}
+function renderRegistry(){__calls.registry++;return __html.registry;}
 function renderFabricPage(){__calls.fabric++;return __html.fabric+'[drill:'+_fabInvDrillKey+']';}
 function loadData(){__calls.loadData++;return Promise.resolve();}
 window.switchFabTab=function(t){__calls.switchFab++;};
@@ -69,14 +68,14 @@ module.exports=async function(){
   const FLOOR=['registry','fabric'];
   {
     const U=mk('uzaib');
-    s.eq('uzaib: Overview, PO Queue, Today\'s Cutting then the two hosted pages',J(ids(U)),J(['overview','queue','cutting'].filter(x=>U.a.run('phTabsFor().some(t=>t.id==="'+x+'")')).concat(FLOOR)));
+    s.eq('uzaib: Cutting, then the two hosted pages',J(ids(U)),J(['cutting'].concat(FLOOR)));
     s.ok('uzaib: tab labels are PO Registry, Fabric Inventory',J(U.a.run('PH_TABS.filter(t=>'+J(FLOOR)+'.indexOf(t.id)>-1).map(t=>t.label)'))===J(['PO Registry','Fabric Inventory']));
     s.ok('every tab carries an Urdu-mode label key (lkey) and the key exists',U.a.run('PH_TABS.filter(t=>'+J(FLOOR)+'.indexOf(t.id)>-1).every(t=>typeof t.lkey==="string"&&phI18nT(t.lkey,null,"ur")!==t.lkey&&phI18nT(t.lkey,null,"ur").length>0)')===true);
     s.ok('uzaib may open them (phGoTab true)',FLOOR.every(t=>U.a.run('phGoTab('+J(t)+')')===true));
   }
   for(const u of ['afnan','ammar','mustafa']){
     const T=mk(u);
-    s.ok(u+': neither of the two (managers are unchanged)',FLOOR.every(t=>ids(T).indexOf(t)<0)&&ids(T).length>=9);
+    s.ok(u+': neither of the two (managers are unchanged)',FLOOR.every(t=>ids(T).indexOf(t)<0)&&ids(T).length>=6);
     s.ok(u+': phGoTab refuses them',FLOOR.every(t=>T.a.run('phGoTab('+J(t)+')')===false));
   }
   s.ok('raees (off the audience): no tabs at all',mk('raees').a.run('phTabsFor().length')===0);
@@ -86,7 +85,7 @@ module.exports=async function(){
   {
     const T=mk('uzaib');
     const r=show(T,'registry');
-    s.ok('registry: renderRegistry() ran once and its string is the body',calls(T).registry===1&&r.body.innerHTML==='<div id="fake-registry">REGISTRY</div>[orders]');
+    s.ok('registry: renderRegistry() ran once and its string is the body',calls(T).registry===1&&r.body.innerHTML==='<div id="fake-registry">REGISTRY</div>');
     s.ok('registry: a Refresh button and the snapshot note are in the bar',T.dom.all(r.host,n=>n.tagName==='BUTTON'&&/Refresh/.test(n.textContent)).length===1&&/snapshot until you press Refresh/.test(r.host.textContent));
     T.dom.click(T.dom.all(r.host,n=>n.tagName==='BUTTON'&&/Refresh/.test(n.textContent))[0]);await settle();
     s.ok('registry: Refresh re-reads the POs (loadData) and repaints',calls(T).loadData===1);
@@ -105,19 +104,16 @@ module.exports=async function(){
     return r.body.children.length===1&&r.body.textContent.indexOf(HOSTILE)>=0&&html.indexOf(HOSTILE)<0&&html.indexOf('&lt;img')>=0&&r.body.innerHTML===undefined;
   })());
 
-  s.section('hosting: releasing the takeover and the registry tab buttons');
+  s.section('hosting: releasing the takeover');
   {
     const T=mk('uzaib');
     const r=show(T,'registry');
-    const btn=T.dom.mk('button');btn.setAttribute('onclick',"window.switchPoRegTab('cutting')");btn.closest=()=>btn;r.body.appendChild(btn);
     T.a.run('currentPage="po-detail"');                                 // what openPODetail does, with no showPage
     T.dom.dispatch(r.wrap,'click',{target:T.dom.mk('div')});await settle(10);
     s.ok('a click that left the page (currentPage changed without showPage) asks the shell to release the takeover',calls(T).rel===1);
     T.a.run('currentPage="prod-ops"');
     T.dom.dispatch(r.wrap,'click',{target:T.dom.mk('div')});await settle(10);
     s.ok('a click that stays on Production Ops does not',calls(T).rel===1);
-    const e=T.dom.dispatch(r.wrap,'click',{target:btn,stopPropagation(){this.stopped=true;}});await settle(10);
-    s.ok('the registry\'s Orders/Cutting buttons repaint INSIDE the panel (not #main-content): tab set, renderer re-run, default prevented',T.a.run('_poRegTab')==='cutting'&&/\[cutting\]$/.test(r.body.innerHTML)&&e.defaultPrevented===true&&e.stopped===true&&calls(T).rel===1);
   }
   s.ok('direct navigation through the REAL shell hook: openPODetail-style change, then the real _phTkOnPage runs',(()=>{
     const T=mk('uzaib');   // restore the real shell hook for this check
@@ -127,7 +123,7 @@ module.exports=async function(){
 
   s.section('the sidebar and the Me page');
   {
-    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/ph-core.js','js/ph-data.js'];
+    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/ph-core.js','js/ph-data.js'];
     const LS={getItem:()=>null,setItem(){},removeItem(){}};
     const navFor=(user,files,srcPatch)=>{
       const a=harness.loadApp({files:files||NAV,currentPage:'dashboard',globals:{localStorage:LS}});
@@ -168,7 +164,7 @@ module.exports=async function(){
     T.a.run('(function(){const tab=PH_TABS.filter(t=>t.id==="registry")[0];globalThis.__tab=tab;globalThis.__ctx=Object.assign(_phUiCtx(tab),{user:'+J(HOSTILE)+',status:'+J(HOSTILE)+'});})()');
     T.a.run('__tab.render(document.getElementById("ph-panel"),__ctx)');
     const body=T.dom.byClass(host,'ph-cl-body')[0];
-    s.ok('hostile ctx text never reaches innerHTML (the body holds only the renderer\'s string)',body.innerHTML==='<div id="fake-registry">REGISTRY</div>[orders]'&&T.dom.all(host,n=>typeof n.innerHTML==='string'&&n.innerHTML.indexOf(HOSTILE)>=0).length===0);
+    s.ok('hostile ctx text never reaches innerHTML (the body holds only the renderer\'s string)',body.innerHTML==='<div id="fake-registry">REGISTRY</div>'&&T.dom.all(host,n=>typeof n.innerHTML==='string'&&n.innerHTML.indexOf(HOSTILE)>=0).length===0);
     const rules=fs.readFileSync(path.join(ROOT,'firestore.rules'));
     // merge 15 Oct 2026 (a deliberate expectation change): WP-15 changed no rules (its file f90f0137…); the QC3 branch it was merged into
     // added the po_qc_recon / po_qc_lots blocks (f77b525c…). Either is "this module touched no rules"; any third file still fails.
@@ -210,7 +206,8 @@ module.exports=async function(){
     // hrm_public block (22 Dec 2026): signed-in read, owner/manager write; the worker shift mirror, matches the live rule, nothing existing touched, same stripping, md5 1e8faf54... (added to the allow-list).
     // Support order lookup rules (order_holds: one new block, read any signed-in user, create/update owners, Mustafa, Umair; nothing existing touched), 23 Dec 2026, a deliberate change: same stripping, md5 8437e3e8... (added to the allow-list).
     // Money rules (ma_std_costs, ma_std_base: two new owners-only blocks after ma_feedback, live since 26 Dec 2026 as 756be312; nothing existing touched), 26 Dec 2026, a deliberate change: same stripping, md5 8f86b4ce... (added to the allow-list).
-    s.ok('firestore.rules is unchanged by this module (md5 is WP-15\'s f90f0137… or the QC3 merge\'s f77b525c…)',['8f86b4ce3fb9018bdf481c117cf28723','8437e3e843d5ba7c1a6fa600dfe9966b','1e8faf54b59c320523ebe2353608a32b','2552a839bdee95adf7f91a7a63f4cdcd','37bfb7f06070fa225b6ec1ef4bb1f897','54e1862fa0f2f774dc6c6e94784a1238','2edbd6df22383b39e86c66ebc4f9d838','74472dda1fbcbc28bf4d13c19183e8e2','8ce789bd27dcb54a20c8fda4ceb12e61','d0488bf913b526fbc1f4e5399e90db5c','3a1745c9bb9ad08e355d7ea0ac129dfd','6158c1a31e0eeab42c7f2c96ad1dc627','f90f0137f62a0e1bb16b859a722fbf34','f77b525c8345ca8553dfbf32b2d78550','fbd7db4fa55b79084392bbbe5aa9a7ab','e694392b4706b690a0ebac2471541843','4b503eb64fd095ff06384a85c12aa6eb','525020da58e384020f454baae5f00bb0','079077a5ed64045da0a5ad5a432cd864','854b05a31a3ba9c5c4d054e85da8970c','173a0af123215164ca7beaa39fcf2c39','9ea1a8c2df67ad617b5d04bae62ef1cb','91ec3f7835f01b78ef3a87080b49abee','7d12004c60d6eef1f89155bd327fe8ec','2ccc4f2b666c5afe495db3e11a9a8886','621b6fc79b5866de31df2a24f7bda563','0263c78c880cd1d45e2d5dc0910bbc5d','fe801e6a5b7fe90380492c6adb1e7f7d','b088f0b66eb4e888b5518c575d76aa12','657f526555dc8d54dfb85d20f643cc29','edf15023a9bc18a07f5664491ebdeb35','9c72f31444a5e7968785a724b87f4584','13755c9dffdddb920a9c3b33dac96d02','7e295ca426099dd462f1b491eddc1470','409e9021295a07b73dc310e55008689b','b2be155eab088df99d9bc5f99c7b4ec8','8951549437823fb2c5599fa55582b6d8','27dac4bd249f81c9daf5cfce1767b578','1e922666dc2a25705d014584027893af','3b01fb04b9c8fb4e6d666b2a0b4fbe17','b2c4971ccc0acfe0b265d5de22c92a40','674248e88da1827bc868d1a633871849','0dd8b501ad3da106094234a3f1de5379'].indexOf(crypto.createHash('md5').update(rules.toString().replace(/\n    \/\/ project_denim_settings\/main[\s\S]*?    \/\/ END project_denim_settings\n/,'').replace(/\n    \/\/ Project Denim \(Dec 2026\)[\s\S]*?function isProjectDenim\(\)[^\n]*\n/,'\n').replace(/    \/\/ project_denim_products\/\{shopifyProductId\}[\s\S]*?allow delete: if false;\n    \}\n\n/,'').replace(/    \/\/ project_denim_returns\/\{trackingNumber\}[\s\S]*?    \/\/ END project_denim_returns\n\n/,'').replace(/    \/\/ courier_returns\/\{trackingNumber\}[\s\S]*?    \/\/ END courier_returns\n\n/,'')).digest('hex'))>-1);
+    // QC rights change (shahmeer joins isQcFloor and isQcWorker; nothing else), 27 Dec 2026, a deliberate change: same stripping, md5 401ea5e8... (added to the allow-list).
+    s.ok('firestore.rules is unchanged by this module (md5 is WP-15\'s f90f0137… or the QC3 merge\'s f77b525c…)',['401ea5e80bdc0148fbe9e4a0101e21ee','8f86b4ce3fb9018bdf481c117cf28723','8437e3e843d5ba7c1a6fa600dfe9966b','1e8faf54b59c320523ebe2353608a32b','2552a839bdee95adf7f91a7a63f4cdcd','37bfb7f06070fa225b6ec1ef4bb1f897','54e1862fa0f2f774dc6c6e94784a1238','2edbd6df22383b39e86c66ebc4f9d838','74472dda1fbcbc28bf4d13c19183e8e2','8ce789bd27dcb54a20c8fda4ceb12e61','d0488bf913b526fbc1f4e5399e90db5c','3a1745c9bb9ad08e355d7ea0ac129dfd','6158c1a31e0eeab42c7f2c96ad1dc627','f90f0137f62a0e1bb16b859a722fbf34','f77b525c8345ca8553dfbf32b2d78550','fbd7db4fa55b79084392bbbe5aa9a7ab','e694392b4706b690a0ebac2471541843','4b503eb64fd095ff06384a85c12aa6eb','525020da58e384020f454baae5f00bb0','079077a5ed64045da0a5ad5a432cd864','854b05a31a3ba9c5c4d054e85da8970c','173a0af123215164ca7beaa39fcf2c39','9ea1a8c2df67ad617b5d04bae62ef1cb','91ec3f7835f01b78ef3a87080b49abee','7d12004c60d6eef1f89155bd327fe8ec','2ccc4f2b666c5afe495db3e11a9a8886','621b6fc79b5866de31df2a24f7bda563','0263c78c880cd1d45e2d5dc0910bbc5d','fe801e6a5b7fe90380492c6adb1e7f7d','b088f0b66eb4e888b5518c575d76aa12','657f526555dc8d54dfb85d20f643cc29','edf15023a9bc18a07f5664491ebdeb35','9c72f31444a5e7968785a724b87f4584','13755c9dffdddb920a9c3b33dac96d02','7e295ca426099dd462f1b491eddc1470','409e9021295a07b73dc310e55008689b','b2be155eab088df99d9bc5f99c7b4ec8','8951549437823fb2c5599fa55582b6d8','27dac4bd249f81c9daf5cfce1767b578','1e922666dc2a25705d014584027893af','3b01fb04b9c8fb4e6d666b2a0b4fbe17','b2c4971ccc0acfe0b265d5de22c92a40','674248e88da1827bc868d1a633871849','0dd8b501ad3da106094234a3f1de5379'].indexOf(crypto.createHash('md5').update(rules.toString().replace(/\n    \/\/ project_denim_settings\/main[\s\S]*?    \/\/ END project_denim_settings\n/,'').replace(/\n    \/\/ Project Denim \(Dec 2026\)[\s\S]*?function isProjectDenim\(\)[^\n]*\n/,'\n').replace(/    \/\/ project_denim_products\/\{shopifyProductId\}[\s\S]*?allow delete: if false;\n    \}\n\n/,'').replace(/    \/\/ project_denim_returns\/\{trackingNumber\}[\s\S]*?    \/\/ END project_denim_returns\n\n/,'').replace(/    \/\/ courier_returns\/\{trackingNumber\}[\s\S]*?    \/\/ END courier_returns\n\n/,'')).digest('hex'))>-1);
     s.ok('the stylesheet block is delimited, tokens only, every selector prefixed',(()=>{const css=read('css/main.css');const a=css.indexOf('/* ph-mod-classic START */'),b=css.indexOf('/* ph-mod-classic END */');if(a<0||b<a)return false;const blk=css.slice(a,b).replace(/\/\*[\s\S]*?\*\//g,'');return !/#[0-9a-fA-F]{3,6}\b/.test(blk)&&blk.split('{').slice(0,-1).every(x=>/\.ph-cl-|@media/.test(x));})());
   }
 
@@ -218,10 +215,9 @@ module.exports=async function(){
   const brk=(label,fn,expectLabel)=>{let r;try{r=fn();}catch(e){r=false;}s.ok('break "'+label+'" fails "'+expectLabel+'"',r===false);};
   brk('role predicate open to everyone',()=>{const T=mk('afnan',{srcOf:n=>n==='ph-mod-classic'?mut(read('js/ph-mod-classic.js'),'const PHCL_ROLE=function(u){return phclIsFloor(u);};','const PHCL_ROLE=function(u){return true;};'):read('js/'+n+'.js')});return FLOOR.every(t=>ids(T).indexOf(t)<0);},'afnan: neither of the two');
   brk('predicate fails open',()=>{const T=mk('uzaib',{srcOf:n=>n==='ph-mod-classic'?mut(read('js/ph-mod-classic.js'),"return typeof phCanSee==='function'&&typeof phCanManage==='function'&&phCanSee(u)===true&&phCanManage(u)!==true;","return typeof phCanSee!=='function'||(phCanSee(u)===true&&phCanManage(u)!==true);"):read('js/'+n+'.js')});T.a.run('phCanManage=undefined;phCanSee=undefined');return T.a.run('phclIsFloor("uzaib")')===false;},'a missing data layer fails CLOSED');
-  brk('release listener removed',()=>{const T=mk('uzaib',{srcOf:n=>n==='ph-mod-classic'?mut(read('js/ph-mod-classic.js'),"wrap.addEventListener('click',function(ev){","wrap.addEventListener('mouseover',function(ev){"):read('js/'+n+'.js')});const r=show(T,'registry');T.a.run('currentPage="po-detail"');T.dom.dispatch(r.wrap,'click',{target:T.dom.mk('div')});return true&&T.a.run('__calls.rel')===1;},'a click that left the page asks the shell to release');
-  brk('nav skip removed',()=>{const src=mut(read('js/shared.js'),"if(!isWorker&&!isStore&&!phFloor)mainItems.push({id:'po-registry'","if(!isWorker&&!isStore)mainItems.push({id:'po-registry'");const a=harness.loadApp({files:['js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/ph-core.js','js/ph-data.js'],currentPage:'dashboard',globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});vm.runInContext(src,a.ctx,{filename:'shared.js'});const d=JSON.parse(a.run('JSON.stringify(USER_DEFS)')).filter(x=>x.u==='uzaib')[0];a.run('session='+J(Object.assign({uid:'u-uzaib'},d)));a.run('buildNav()');return (a.el('sidebar').innerHTML||'').indexOf("showPage('po-registry')")<0;},'uzaib: the three are gone from the sidebar');
+  brk('release listener removed',()=>{const T=mk('uzaib',{srcOf:n=>n==='ph-mod-classic'?mut(read('js/ph-mod-classic.js'),"wrap.addEventListener('click',function(){","wrap.addEventListener('mouseover',function(){"):read('js/'+n+'.js')});const r=show(T,'registry');T.a.run('currentPage="po-detail"');T.dom.dispatch(r.wrap,'click',{target:T.dom.mk('div')});return true&&T.a.run('__calls.rel')===1;},'a click that left the page asks the shell to release');
+  brk('nav skip removed',()=>{const src=mut(read('js/shared.js'),"if(!isWorker&&!isStore&&!phFloor)mainItems.push({id:'po-registry'","if(!isWorker&&!isStore)mainItems.push({id:'po-registry'");const a=harness.loadApp({files:['js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/ph-core.js','js/ph-data.js'],currentPage:'dashboard',globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});vm.runInContext(src,a.ctx,{filename:'shared.js'});const d=JSON.parse(a.run('JSON.stringify(USER_DEFS)')).filter(x=>x.u==='uzaib')[0];a.run('session='+J(Object.assign({uid:'u-uzaib'},d)));a.run('buildNav()');return (a.el('sidebar').innerHTML||'').indexOf("showPage('po-registry')")<0;},'uzaib: the three are gone from the sidebar');
   brk('innerHTML fed from ctx text',()=>{const code=strip(mut(read('js/ph-mod-classic.js'),'body.innerHTML=rendererHtml;','body.innerHTML=rendererHtml+String(ctx.tab&&ctx.tab.label);'));return (code.match(/\.innerHTML\b/g)||[]).length===1&&/function _phclMount\(body,rendererHtml\)\{\s*body\.innerHTML=rendererHtml;\s*\}/.test(code);},'exactly ONE innerHTML assignment, inside _phclMount');
   brk('second innerHTML in the file',()=>{const code=strip(mut(read('js/ph-mod-classic.js'),"const note=ctx.el('span','ph-cl-note',phI18nD(PHCL_NOTE_KEY));","const note=ctx.el('span','ph-cl-note',phI18nD(PHCL_NOTE_KEY));note.innerHTML=String(ctx.user);"));return (code.match(/\.innerHTML\b/g)||[]).length===1;},'exactly ONE innerHTML assignment');
-  brk('registry tab buttons not intercepted',()=>{const T=mk('uzaib',{srcOf:n=>n==='ph-mod-classic'?mut(read('js/ph-mod-classic.js'),"if(t&&page===PHCL_PAGES.registry){","if(false){"):read('js/'+n+'.js')});const r=show(T,'registry');const btn=T.dom.mk('button');btn.setAttribute('onclick',"window.switchPoRegTab('cutting')");btn.closest=()=>btn;r.body.appendChild(btn);T.dom.dispatch(r.wrap,'click',{target:btn});return T.a.run('_poRegTab')==='cutting';},'the registry buttons repaint INSIDE the panel');
   return s;
 };

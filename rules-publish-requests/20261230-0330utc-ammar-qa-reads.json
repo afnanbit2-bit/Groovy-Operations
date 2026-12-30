@@ -1,0 +1,124 @@
+{
+ "mode": "publish",
+ "who": "Ammar's Claude",
+ "what_changed": "Test login may read (look only) the 21 Master Accounts collections and bridge_parcels; writes unchanged",
+ "session": "ammar",
+ "expires_at": "2026-12-31T03:07:58Z",
+ "patch": {
+  "edits": [
+   {
+    "old_text": "match /ma_accounts/{id}    { allow read, create, update: if isMasterAccounts(); }",
+    "new_text": "match /ma_accounts/{id}    { allow read: if isQaRead() || isMasterAccounts(); allow create, update: if isMasterAccounts(); }",
+    "label": "QA read ma_accounts"
+   },
+   {
+    "old_text": "match /ma_sv_accounts/{id} { allow read, create, update: if isMasterAccounts(); }",
+    "new_text": "match /ma_sv_accounts/{id} { allow read: if isQaRead() || isMasterAccounts(); allow create, update: if isMasterAccounts(); }",
+    "label": "QA read ma_sv_accounts"
+   },
+   {
+    "old_text": "match /ma_parties/{id}     { allow read, create, update: if isMasterAccounts(); }",
+    "new_text": "match /ma_parties/{id}     { allow read: if isQaRead() || isMasterAccounts(); allow create, update: if isMasterAccounts(); }",
+    "label": "QA read ma_parties"
+   },
+   {
+    "old_text": "match /ma_items/{id}       { allow read, create, update: if isMasterAccounts(); }",
+    "new_text": "match /ma_items/{id}       { allow read: if isQaRead() || isMasterAccounts(); allow create, update: if isMasterAccounts(); }",
+    "label": "QA read ma_items"
+   },
+   {
+    "old_text": "match /ma_settings/{id}    { allow read, create, update: if isMasterAccounts(); }",
+    "new_text": "match /ma_settings/{id}    { allow read: if isQaRead() || isMasterAccounts(); allow create, update: if isMasterAccounts(); }",
+    "label": "QA read ma_settings"
+   },
+   {
+    "old_text": "match /ma_commitments/{id} { allow read, create, update: if isMasterAccounts(); }",
+    "new_text": "match /ma_commitments/{id} { allow read: if isQaRead() || isMasterAccounts(); allow create, update: if isMasterAccounts(); }",
+    "label": "QA read ma_commitments"
+   },
+   {
+    "old_text": "match /ma_counters/{id}    { allow read, create, update: if isMasterAccounts(); }",
+    "new_text": "match /ma_counters/{id}    { allow read: if isQaRead() || isMasterAccounts(); allow create, update: if isMasterAccounts(); }",
+    "label": "QA read ma_counters"
+   },
+   {
+    "old_text": "match /ma_feedback/{id}    { allow read, create, update: if isMasterAccounts(); }",
+    "new_text": "match /ma_feedback/{id}    { allow read: if isQaRead() || isMasterAccounts(); allow create, update: if isMasterAccounts(); }",
+    "label": "QA read ma_feedback"
+   },
+   {
+    "old_text": "match /ma_std_costs/{id} {\nallow read: if isMasterAccounts();",
+    "new_text": "match /ma_std_costs/{id} {\nallow read: if isQaRead() || isMasterAccounts();",
+    "label": "QA read ma_std_costs"
+   },
+   {
+    "old_text": "match /ma_std_base/{id} {\nallow read: if isMasterAccounts();",
+    "new_text": "match /ma_std_base/{id} {\nallow read: if isQaRead() || isMasterAccounts();",
+    "label": "QA read ma_std_base"
+   },
+   {
+    "old_text": "match /ma_journal/{docId} {\nallow read:   if isMasterAccounts();",
+    "new_text": "match /ma_journal/{docId} {\nallow read:   if isQaRead() || isMasterAccounts();",
+    "label": "QA read ma_journal"
+   },
+   {
+    "old_text": "match /ma_transfer/{docId} {\nallow read:   if isMasterAccounts();",
+    "new_text": "match /ma_transfer/{docId} {\nallow read:   if isQaRead() || isMasterAccounts();",
+    "label": "QA read ma_transfer"
+   },
+   {
+    "old_text": "match /ma_counts/{docId} {\nallow read:   if isMasterAccounts();",
+    "new_text": "match /ma_counts/{docId} {\nallow read:   if isQaRead() || isMasterAccounts();",
+    "label": "QA read ma_counts"
+   },
+   {
+    "old_text": "match /ma_cpr/{docId} {\nallow read:   if isMasterAccounts();",
+    "new_text": "match /ma_cpr/{docId} {\nallow read:   if isQaRead() || isMasterAccounts();",
+    "label": "QA read ma_cpr"
+   },
+   {
+    "old_text": "match /ma_collection/{docId} {\nallow read:   if isMasterAccounts();",
+    "new_text": "match /ma_collection/{docId} {\nallow read:   if isQaRead() || isMasterAccounts();",
+    "label": "QA read ma_collection"
+   },
+   {
+    "old_text": "match /ma_claims/{docId} {\nallow read: if isMasterAccounts();",
+    "new_text": "match /ma_claims/{docId} {\nallow read: if isQaRead() || isMasterAccounts();",
+    "label": "QA read ma_claims"
+   },
+   {
+    "old_text": "match /ma_closes/{q} {\nallow read: if isMasterAccounts();",
+    "new_text": "match /ma_closes/{q} {\nallow read: if isQaRead() || isMasterAccounts();",
+    "label": "QA read ma_closes"
+   },
+   {
+    "old_text": "match /ma_audit/{id} {\nallow read: if isMasterAccounts();",
+    "new_text": "match /ma_audit/{id} {\nallow read: if isQaRead() || isMasterAccounts();",
+    "label": "QA read ma_audit"
+   },
+   {
+    "old_text": "match /ma_backups/{id} {\nallow read: if isMasterAccounts();",
+    "new_text": "match /ma_backups/{id} {\nallow read: if isQaRead() || isMasterAccounts();",
+    "label": "QA read ma_backups"
+   },
+   {
+    "old_text": "match /ma_runs/{id} {\nallow read: if isMasterAccounts();",
+    "new_text": "match /ma_runs/{id} {\nallow read: if isQaRead() || isMasterAccounts();",
+    "label": "QA read ma_runs"
+   },
+   {
+    "old_text": "match /ma_shares/{token} {\nallow read: if isMasterAccounts();",
+    "new_text": "match /ma_shares/{token} {\nallow read: if isQaRead() || isMasterAccounts();",
+    "label": "QA read ma_shares"
+   },
+   {
+    "old_text": "allow read: if signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,umair@groovy.op,sami@groovy.op'));",
+    "new_text": "allow read: if isQaRead() || signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,umair@groovy.op,sami@groovy.op'));",
+    "label": "QA read bridge_parcels"
+   }
+  ],
+  "transform": [
+   "shortnames"
+  ]
+ }
+}

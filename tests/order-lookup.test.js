@@ -293,7 +293,7 @@ module.exports = async function () {
   s.eq('neither', olk.olkSyncMs(null, null), null);
 
   s.section('10 flag, navigation, no extra reads when off');
-  const FILES = ['js/shared.js', 'js/auth.js', 'js/embellishments.js', 'js/hrm.js', 'js/store.js', 'js/store-accounts.js', 'js/purchases-core.js', 'js/purchases.js', 'js/warehouse-returns.js', 'js/parcel-stage.js', 'js/order-lookup.js'];
+  const FILES = ['js/shared.js', 'js/auth.js', 'js/embellishments.js', 'js/hrm.js', 'js/store-stock-core.js','js/store.js', 'js/store-accounts.js', 'js/purchases-core.js', 'js/purchases.js', 'js/warehouse-returns.js', 'js/parcel-stage.js', 'js/order-lookup.js'];
   const LS = { getItem: () => null, setItem() {}, removeItem() {} };
   const boot = (u, pilot, extra) => {
     const a = loadApp(Object.assign({ files: (extra && extra.noOlk) ? FILES.slice(0, -1) : FILES, currentPage: 'dashboard', globals: Object.assign({ localStorage: LS }, (extra && extra.globals) || {}) }, {}));

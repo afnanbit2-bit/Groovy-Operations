@@ -1465,7 +1465,8 @@ function _gpDetails(d, k) {
   add('Purpose', d.purpose);
   if (k.issue && Number(d.avgConsumption) > 0) add('Avg consumption', d.avgConsumption + ' ' + (_gpStr(d.consumptionUnit) || _gpStr(d.fabricUnit) || 'kg') + ' / pc');
   if (!k.issue && !k.sale && typeof d.expectReturn === 'boolean') {
-    add('Expected back', d.expectReturn ? ('Yes' + (_gpStr(d.expectedBack) ? ' — by ' + _gpFmtDate(d.expectedBack) : '')) : 'No (one way)');
+    // a pass that is fully back or closed short no longer waits, but its paper keeps the day it was given
+    add('Expected back', d.expectReturn || d.closedAt || d.closedShort ? ('Yes' + (_gpStr(d.expectedBack) ? ' — by ' + _gpFmtDate(d.expectedBack) : '')) : 'No (one way)');
   }
   return c;
 }
@@ -2610,7 +2611,6 @@ const _PO_DENSITIES = [
   { rowH: 18, hdrH: 22, gap: 6,  kvMin: 22, imgH: 190, remH: 15, signH: 24 },
   { rowH: 16, hdrH: 20, gap: 4,  kvMin: 20, imgH: 160, remH: 14, signH: 22 }
 ];
-const _PO_DENSITY_F2_TIGHT = { rowH: 14, hdrH: 18, gap: 3, kvMin: 18, imgH: 140, remH: 12, signH: 20 };
 
 /* Sizes row of the PO: each size with its quantity and ratio, e.g.
    S 100(1)  M 200(2). Returns null (print the plain sizes string) when the
@@ -2656,49 +2656,12 @@ function _poCutData(c) {
     sizeText: sizes.map(function (x) { return x.k + ' ' + x.q; }).join('   '),
     bundleLines: bundleLines,
     bundleNote: bl.length ? '' : (c.bundlesUnavailable ? 'Bundles unavailable - the bundle list could not be read. Quantities above are the cut recorded on the PO.' : 'No bundles on file for this cut.'),
-    fabricNote: c.fabricUsed ? 'Fabric used: ' + String(c.fabricUsed) : '',
-    f2: c.flow2 === true ? _poF2Data(c, bl, sizes) : null
+    fabricNote: c.fabricUsed ? 'Fabric used: ' + String(c.fabricUsed) : ''
   };
 }
-/* Printed PO for a LIVE new-style PO (only when data.cut.flow2 === true; anything else is drawn exactly as before).
-   Pure. Missing values stay '' / null and the renderer prints a visible dash for them, never an invented value. */
-const _PO_F2_SIZE_LABELS = { XXXS: 'XXX-Small', XXS: 'XX-Small', XS: 'X-Small', S: 'Small', M: 'Medium', L: 'Large', XL: 'X-Large', '2XL': '2X-Large' };
-function _poF2SizeLabel(k) { return _PO_F2_SIZE_LABELS[k] || String(k); }
-function _poF2Data(c, bl, sizes) {
-  const num = function (v) { const n = Number(v); return isFinite(n) ? n : null; };
-  const ordered = c.ordered == null || c.ordered === '' ? null : num(c.ordered);
-  const total = sizes.reduce(function (a, x) { return a + x.q; }, 0);
-  let variance = null;
-  if (ordered != null && ordered > 0) {
-    const d = total - ordered;
-    const pct = Math.round(d / ordered * 1000) / 10;
-    variance = { ordered: ordered, cut: total, delta: d, pct: pct, word: d === 0 ? 'EXACT' : (d < 0 ? 'UNDER' : 'OVER') };
-  }
-  const rolls = (Array.isArray(c.rolls) ? c.rolls : []).filter(function (r) { return r && r.code; }).map(function (r) { return { code: String(r.code), w: num(r.w) }; });
-  // bundles grouped by size, in bundle-number order; a size with no bundle on file keeps its cut quantity
-  const bySize = {};
-  bl.forEach(function (b) { const k = String(b.size == null ? '' : b.size).trim().toUpperCase(); (bySize[k] = bySize[k] || []).push({ no: b.no, units: num(b.units) }); });
-  const tableRows = sizes.map(function (x) {
-    const list = bySize[String(x.k).toUpperCase()] || [];
-    const sum = list.reduce(function (a, b) { return a + (b.units || 0); }, 0);
-    return { label: _poF2SizeLabel(x.k), parts: list.map(function (b) { return (b.units != null ? b.units : '?') + ' pcs (#' + b.no + ')'; }), total: list.length ? sum : x.q };
-  });
-  return {
-    master: String(c.master || ''), cutDay: String(c.cutDay || ''), gpId: String(c.gpId || ''),
-    variance: variance, weightText: String(c.weightText || ''), unit: String(c.unit || ''),
-    rolls: rolls, rollTotal: num(c.rollTotal), tableRows: bl.length ? tableRows : null,
-    tableTotal: tableRows.reduce(function (a, r) { return a + r.total; }, 0)
-  };
-}
-function _poF2DayText(d) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || ''));
-  if (!m) return '';
-  const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1];
-  return mon ? Number(m[3]) + ' ' + mon + ' ' + m[1] : '';
-}
-
 function _renderPO(doc, data) {
   data = data || {};
+  if (data.final) return _renderPoFinal(doc, data.final, data);   // a live new-style PO has its own one-page sheet
   const L = PRINT_LAYOUT.marginLeft;
   const W = PRINT_LAYOUT.contentWidth;
   const R = L + W;
@@ -2748,20 +2711,18 @@ function _renderPO(doc, data) {
     const imgW = 200, imgGap = 12;
     const gridW = im ? (W - imgW - imgGap) : W;
     const halfW = gridW / 2;
-    const f2 = cut && cut.f2 ? cut.f2 : null;
     const ratio = cut ? '' : (data.ratio || '');
     const cell = function (label, value, o) { return Object.assign({ label: label, value: value == null ? '' : String(value) }, o || {}); };
     const rows = [
       [cell(_PO_INFO_LABELS.poNumber, data.poNumber || data.id), cell(_PO_INFO_LABELS.issuedBy, data.issuedBy)],
       [cell(_PO_INFO_LABELS.pattern, data.pattern)],
       [cell(_PO_INFO_LABELS.articleName, data.articleName)],
-      [cell(_PO_INFO_LABELS.articleCode, data.articleCode), cell(_PO_INFO_LABELS.fabricCode, data.fabricCode, data.fabricCodeDerived === true && f2 ? { typed: true } : null)],
+      [cell(_PO_INFO_LABELS.articleCode, data.articleCode), cell(_PO_INFO_LABELS.fabricCode, data.fabricCode)],
       [cell(_PO_INFO_LABELS.fabricName, data.fabricName)],
       cut ? [cell(_PO_INFO_LABELS.sizesCut, cut.sizeText)] : [cell(_PO_INFO_LABELS.sizes, data.sizes, { sizesRatio: ratio })],
       [cell(cut ? _PO_INFO_LABELS.totalQtyCut : _PO_INFO_LABELS.totalQty, cut ? String(cut.total) : data.totalQty, { red: true, box: true }),
-        f2 ? cell('Variance', f2.variance ? 'Ordered ' + f2.variance.ordered + ' \u00b7 Cut ' + f2.variance.cut + '\n' + (f2.variance.delta > 0 ? '+' : '') + f2.variance.delta + ' (' + (f2.variance.pct > 0 ? '+' : '') + f2.variance.pct + '%) ' + f2.variance.word : '-', { red: true, box: true })
-           : cell(_PO_INFO_LABELS.ratio, ratio, { red: true, box: true })],
-      [cell(f2 ? 'Total Weight (fabric used)' : _PO_INFO_LABELS.totalWeight, f2 ? (f2.weightText || '-') : data.totalWeight, { red: true, box: true }), cell(_PO_INFO_LABELS.avgPerUnit, data.avgPerUnit, { red: true, box: true })]
+        cell(_PO_INFO_LABELS.ratio, ratio, { red: true, box: true })],
+      [cell(_PO_INFO_LABELS.totalWeight, data.totalWeight, { red: true, box: true }), cell(_PO_INFO_LABELS.avgPerUnit, data.avgPerUnit, { red: true, box: true })]
     ];
     // lay out every cell: wrapped label + value lines at the largest font that fits
     rows.forEach(function (row) {
@@ -2775,7 +2736,7 @@ function _renderPO(doc, data) {
         [9, 8, 7.5].forEach(function (f) {
           if (lines.length > 2) { fs = f; lines = wrap(c.value, valW, fs, c.red ? 'bold' : 'normal'); }
         });
-        c.segs = lines.map(function (t) { return [{ t: t, red: !!c.red, typed: !!c.typed }]; });
+        c.segs = lines.map(function (t) { return [{ t: t, red: !!c.red }]; });
         if (c.sizesRatio !== undefined) {
           const tk = _poSizeTokens(data.sizes, c.sizesRatio, data.totalQty);
           if (tk) {
@@ -2826,7 +2787,7 @@ function _renderPO(doc, data) {
             c.segs.forEach(function (line, i) {
               let tx = cx + c.labW + 4;
               line.forEach(function (sg) {
-                _setFont(doc, PRINT_FONTS.bodyRegular, (sg.red || sg.bold || sg.typed) ? 'bold' : 'normal', c.fs, sg.red ? PRINT_COLORS.red : (sg.typed ? _JOB_TYPED_INK : PRINT_COLORS.text));
+                _setFont(doc, PRINT_FONTS.bodyRegular, (sg.red || sg.bold) ? 'bold' : 'normal', c.fs, sg.red ? PRINT_COLORS.red : PRINT_COLORS.text);
                 doc.text(sg.t, tx, vt + c.fs * 0.9 + i * lh);
                 tx += doc.getTextWidth(sg.t);
               });
@@ -2851,109 +2812,7 @@ function _renderPO(doc, data) {
 
   // WP6: the recorded cut, typed (sizes, bundles, fabric used). Its own measured block, so the
   // two-page planner and the "a block is never split" rule apply to it like any other.
-  // flow:2 only: width-clipped text (never overflows its cell)
-  const fitTxt = function (t, w, fs, style) {
-    t = String(t == null ? '' : t);
-    _setFont(doc, PRINT_FONTS.bodyRegular, style || 'normal', fs, PRINT_COLORS.text);
-    if (doc.getTextWidth(t) <= w) return t;
-    while (t.length > 1 && doc.getTextWidth(t + '\u2026') > w) t = t.slice(0, -1);
-    return t + '\u2026';
-  };
-  const cutBlockF2 = function (d) {
-    const f2 = cut.f2;
-    const rolls = f2.rolls, hasRolls = rolls.length > 0;
-    const rollW = hasRolls ? Math.round(W * 0.46) : 0;
-    const leftW = hasRolls ? W - rollW - 12 : W - 12;
-    const lines = [];
-    cut.bundleLines.forEach(function (t) { wrap(t, leftW, 8, 'normal').forEach(function (ln) { lines.push(ln); }); });
-    const shown = lines.slice(0, 6);
-    const more = lines.length - shown.length;
-    if (more > 0) shown.push('+ ' + more + ' more line' + (more === 1 ? '' : 's') + ' of bundles (see the PO in the app)');
-    const extra = [];
-    if (cut.bundleNote) wrap(cut.bundleNote, leftW, 8, 'normal').forEach(function (ln) { extra.push(ln); });
-    if (cut.fabricNote) wrap(cut.fabricNote, leftW, 8, 'normal').forEach(function (ln) { extra.push(ln); });
-    const leftRows = shown.concat(extra);
-    const MAXR = 8, rr = rolls.slice(0, MAXR), hidden = rolls.length - rr.length;
-    const rh = 11.5;
-    const rollRows = hasRolls ? rr.length + 2 + (hidden > 0 ? 1 : 0) : 0;   // head + rolls + (more) + total
-    const bandH = 20, cellH = d.rowH + 4, stripH = 20;
-    const lowerH = Math.max(leftRows.length * 10.5, rollRows * rh);
-    const h = d.gap + bandH + cellH * 2 + 6 + stripH + 8 + lowerH + 6;
-    return {
-      h: h,
-      draw: function (y) {
-        let yy = y + d.gap;
-        fill(shadeL); redLine(LW);
-        doc.rect(L, yy, W, bandH, 'FD');
-        _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.subsectionTitle, PRINT_COLORS.text);
-        doc.text('ACTUAL CUT - RECORDED IN THE SYSTEM' + (cut.by ? ' BY ' + String(cut.by).toUpperCase() : ''), L + 8, yy + 14);
-        yy += bandH;
-        const n = cut.sizes.length + 1, cw = W / n;
-        cut.sizes.concat([{ k: 'TOTAL', q: cut.total }]).forEach(function (c, i) {
-          const x = L + i * cw, isT = c.k === 'TOTAL';
-          fill(shade); darkLine(LW_ROW);
-          doc.rect(x, yy, cw, cellH, 'FD');
-          doc.rect(x, yy + cellH, cw, cellH, 'S');
-          if (isT) { redLine(LW_BOX); doc.rect(x, yy, cw, cellH * 2, 'S'); }
-          _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 9, PRINT_COLORS.text);
-          doc.text(String(c.k), x + cw / 2, yy + cellH / 2 + 3, { align: 'center' });
-          doc.text(String(c.q), x + cw / 2, yy + cellH * 1.5 + 3, { align: 'center' });
-        });
-        yy += cellH * 2 + 6;
-        // info strip: cutting master | cut date | gate pass (typed values, a dash when the PO does not carry one)
-        const pairs = [['Cutting master', f2.master || '-', 0.38], ['Cut date', _poF2DayText(f2.cutDay) || '-', 0.34], ['Gate pass', f2.gpId || '-', 0.28]];
-        let sx = L;
-        pairs.forEach(function (pr) {
-          const pw = W * pr[2], labW = 66;
-          fill(shadeL); darkLine(LW_ROW);
-          doc.rect(sx, yy, labW, stripH, 'FD'); doc.rect(sx + labW, yy, pw - labW, stripH, 'S');
-          _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 8, PRINT_COLORS.text);
-          doc.text(fitTxt(pr[0], labW - 6, 8, 'bold'), sx + 4, yy + 13);
-          const v = fitTxt(pr[1], pw - labW - 10, 9.5, 'bold');
-          _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 9.5, pr[1] === '-' ? PRINT_COLORS.text : _JOB_TYPED_INK);
-          doc.text(v, sx + labW + 5, yy + 13);
-          sx += pw;
-        });
-        yy += stripH + 8;
-        _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, PRINT_COLORS.text);
-        leftRows.forEach(function (t, i) { doc.text(String(t), L + 4, yy + 8 + i * 10.5); });
-        if (hasRolls) {
-          const rx = L + W - rollW, c1 = rollW * 0.64;
-          let ry = yy;
-          const unit = f2.unit ? ' ' + f2.unit : '';
-          fill(shade); darkLine(LW_ROW);
-          doc.rect(rx, ry, c1, rh, 'FD'); doc.rect(rx + c1, ry, rollW - c1, rh, 'FD');
-          _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 8, PRINT_COLORS.text);
-          doc.text('Roll code', rx + 4, ry + 8.5); doc.text('Weight used', rx + c1 + 4, ry + 8.5);
-          ry += rh;
-          rr.forEach(function (r) {
-            darkLine(LW_ROW);
-            doc.rect(rx, ry, c1, rh, 'S'); doc.rect(rx + c1, ry, rollW - c1, rh, 'S');
-            const rc = fitTxt(r.code, c1 - 8, 8, 'bold');
-            _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 8, _JOB_TYPED_INK);
-            doc.text(rc, rx + 4, ry + 8.5);
-            doc.text(r.w != null ? r.w + unit : '-', rx + c1 + 4, ry + 8.5);
-            ry += rh;
-          });
-          if (hidden > 0) {
-            darkLine(LW_ROW);
-            doc.rect(rx, ry, rollW, rh, 'S');
-            const mt = fitTxt('+ ' + hidden + ' more roll' + (hidden === 1 ? '' : 's') + (f2.gpId ? ' (see gate pass ' + f2.gpId + ')' : ' (see the gate pass)'), rollW - 8, 8, 'normal');
-            _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, PRINT_COLORS.text);
-            doc.text(mt, rx + 4, ry + 8.5);
-            ry += rh;
-          }
-          darkLine(LW_ROW);
-          doc.rect(rx, ry, c1, rh, 'S'); doc.rect(rx + c1, ry, rollW - c1, rh, 'S');
-          _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 8, PRINT_COLORS.text);
-          doc.text('Total', rx + 4, ry + 8.5);
-          doc.text(f2.rollTotal != null ? f2.rollTotal + unit : '-', rx + c1 + 4, ry + 8.5);
-        }
-      }
-    };
-  };
   const cutBlock = function (d) {
-    if (cut.f2) return cutBlockF2(d);
     const lines = [];
     cut.bundleLines.forEach(function (t) { wrap(t, W - 12, 8, 'normal').forEach(function (ln) { lines.push(ln); }); });
     const shown = lines.slice(0, 6);
@@ -2999,14 +2858,7 @@ function _renderPO(doc, data) {
     const st = _PO_STATIONS[key];
     const bandH = 38;
     const rowsN = cols.rows || SIZE_ROWS.length;
-    // flow:2 pre-filled table: one row per size cut; a row grows (3 lines at most) to hold its bundle list
-    const fr = cols.f2fill ? cols.f2fill.rows.map(function (r) {
-      const txt = r.parts.length ? r.parts.join(', ') : '-';
-      let ls = wrap(txt, cols[1].w - 10, 9, 'bold');
-      if (ls.length > 3) { ls = ls.slice(0, 3); ls[2] = fitTxt(ls[2], cols[1].w - 52, 9, 'bold') + ' + more'; }
-      return { label: r.label, lines: ls, total: r.total, h: Math.max(d.rowH, ls.length * 10.5 + 7) };
-    }) : null;
-    const bodyH = d.hdrH + (fr ? fr.reduce(function (a, r) { return a + r.h; }, 0) : rowsN * d.rowH) + (d.rowH + 2);
+    const bodyH = d.hdrH + rowsN * d.rowH + (d.rowH + 2);
     let h = d.gap + bandH + 4 + bodyH;
     const ops = [];
     extras.forEach(function (x) {
@@ -3053,24 +2905,16 @@ function _renderPO(doc, data) {
         });
         yy += d.hdrH;
         const body = cols.rowLabels || [];
-        for (let r = 0; r < (fr ? fr.length : rowsN); r++) {
-          const rowH = fr ? fr[r].h : d.rowH;
+        for (let r = 0; r < rowsN; r++) {
+          const rowH = d.rowH;
           cx = L;
           cols.forEach(function (c, i) {
             if (cols.shadeFirst && i === 0) { fill(shadeL); doc.rect(cx, yy, c.w, rowH, 'F'); }
             darkLine(LW_ROW);
             doc.rect(cx, yy, c.w, rowH, 'S');
-            if (i === 0 && (fr ? fr[r].label : body[r])) {
+            if (i === 0 && body[r]) {
               _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
-              doc.text(String(fr ? fr[r].label : body[r]), cx + 5, yy + rowH / 2 + 3.5, { maxWidth: c.w - 8 });
-            }
-            if (fr && i === 1) {
-              _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 9, _JOB_TYPED_INK);
-              fr[r].lines.forEach(function (ln, k) { doc.text(ln, cx + 5, yy + 11 + k * 10.5); });
-            }
-            if (fr && i === 2) {
-              _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 9.5, _JOB_TYPED_INK);
-              doc.text(String(fr[r].total), cx + 5, yy + rowH / 2 + 3.5);
+              doc.text(String(body[r]), cx + 5, yy + rowH / 2 + 3.5, { maxWidth: c.w - 8 });
             }
             cx += c.w;
           });
@@ -3087,10 +2931,6 @@ function _renderPO(doc, data) {
         });
         _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.body, PRINT_COLORS.text);
         doc.text(_PO_STATION_WORDS.total, L + 5, yy + th / 2 + 4);
-        if (fr) {
-          _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 10, _JOB_TYPED_INK);
-          doc.text(String(cols.f2fill.total), L + cols[0].w + cols[1].w + 5, yy + th / 2 + 4);
-        }
         redLine(LW_BOX);
         doc.rect(L, yy, totalW, th, 'S');
         yy += th;
@@ -3141,15 +2981,9 @@ function _renderPO(doc, data) {
   const build = function (d) {
     const blocks = [infoBlock(d)];
     if (cut) blocks.push(cutBlock(d));
-    const f2t = cut && cut.f2 && cut.f2.tableRows ? cut.f2 : null;
-    const cutCols = cols3(), bunCols = cols3();
-    if (f2t) {
-      cutCols.f2fill = { rows: f2t.tableRows, total: f2t.tableTotal }; cutCols.rows = f2t.tableRows.length;
-      bunCols.rowLabels = f2t.tableRows.map(function (r) { return r.label; }); bunCols.rows = f2t.tableRows.length;
-    }
-    blocks.push(stationBlock('cutting', cutCols, [1, 2], ['sign'], d));
+    blocks.push(stationBlock('cutting', cols3(), [1, 2], ['sign'], d));
     blocks.push(stationBlock('qc', colsQc(), [1, 2, 3], ['remarks'], d));
-    blocks.push(stationBlock('bundling', bunCols, [1, 2], ['sign'], d));
+    blocks.push(stationBlock('bundling', cols3(), [1, 2], ['sign'], d));
     blocks.push(stationBlock('stitching', colsStitch(), [2, 3], ['sign', 'remarks'], d));
     blocks.push(stationBlock('washing', colsWash(), [1, 3], ['remarks', 'sign'], d));
     return blocks;
@@ -3165,11 +2999,8 @@ function _renderPO(doc, data) {
 
   // Plan: the most comfortable density whose page flow fits two pages.
   let plan = null, last = null;
-  // flow:2 live print only: its pre-filled tables can have up to eight rows, so one tighter density is allowed after the four
-  // legacy ones (a legacy page never sees it: its plan loop is exactly the four densities it always had)
-  const densities = cut && cut.f2 ? _PO_DENSITIES.concat([_PO_DENSITY_F2_TIGHT]) : _PO_DENSITIES;
-  for (let i = 0; i < densities.length; i++) {
-    last = build(densities[i]);
+  for (let i = 0; i < _PO_DENSITIES.length; i++) {
+    last = build(_PO_DENSITIES[i]);
     if (pagesFor(last) <= 2) { plan = last; break; }
   }
   if (!plan) {
@@ -3506,7 +3337,7 @@ function _renderWashingJob(doc, data) {
 
 /* ── The A4 sheet for cutting (type 'po-draft', js/po-new.js ponSheet) ──────
    ONE page, English, black on white, printed while a PO is not cut yet. It
-   never names a fabric roll, except the free text on a sample. What does not
+   never names a fabric roll, except the free text on a sample: "Rolls used" and the row "Cut" stay empty for the pen. What does not
    fit is made smaller first and then cut with a line that says so, so one long
    note, a long name, a missing chart or a picture that did not load still
    gives one page that can be read. The traveler ('po') is another document. */
@@ -3530,20 +3361,21 @@ function _pdsFit(doc, text, w, h, sizes, style, tail) {
   return r;
 }
 function _pdsDraw(doc, r, x, y) { r.lines.forEach(function (l, i) { doc.text(l, x, y + r.size + i * r.lead); }); return y + r.lines.length * r.lead; }
-function _renderPoDraft(doc, d) {
+/* The top of a PO sheet, the same on the cutting sheet and the final one: priority band, PO number, barcode. Gives the y below it. */
+function _pdsHead(doc, d) {
   const L = PRINT_LAYOUT.marginLeft, W = PRINT_LAYOUT.contentWidth, R = L + W, B = PRINT_FONTS.bodyRegular, K = PRINT_COLORS.black;
-  const line = function (y, w) { doc.setDrawColor(0, 0, 0); doc.setLineWidth(w || 0.8); doc.line(L, y, R, y); };
   let y = PRINT_LAYOUT.marginTop - 6;
   // priority band
-  const urgent = d.priority === 'urgent', high = d.priority === 'high', c = urgent ? [200, 16, 46] : [0, 0, 0];
-  if (urgent) { doc.setFillColor(200, 16, 46); doc.rect(L, y, W, 34, 'F'); } else { doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(high ? 2.4 : 1.2); doc.rect(L, y, W, 34, 'S'); }
-  _setFont(doc, PRINT_FONTS.display, 'bold', 19, urgent ? PRINT_COLORS.white : K);
-  doc.text((urgent ? 'URGENT' : high ? 'HIGH PRIORITY' : 'NORMAL PRIORITY') + (d.sample ? ' SAMPLE' : ''), L + 12, y + 24);
+  const urgent = d.priority === 'urgent', high = d.priority === 'high', c = [0, 0, 0], fill = urgent && !d.mono;   // mono: the final sheet, for a black and white printer, has no filled band
+  if (fill) { doc.setFillColor(200, 16, 46); doc.rect(L, y, W, 34, 'F'); } else { doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(urgent ? 4 : high ? 2.4 : 1.2); doc.rect(L, y, W, 34, 'S'); }
+  _setFont(doc, PRINT_FONTS.display, 'bold', 19, fill ? PRINT_COLORS.white : K);
+  doc.text((urgent ? 'URGENT' : high ? 'HIGH PRIORITY' : 'NORMAL PRIORITY') + (d.sample ? ' SAMPLE' : '') + (d.hold ? ', ON HOLD' : ''), L + 12, y + 24);
   doc.text(String(d.state || 'DRAFT'), R - 12, y + 24, { align: 'right' });
   y += 34;
   // number and barcode
-  _setFont(doc, B, 'normal', 11, PRINT_COLORS.greyAccent); doc.text('Production order', L, y + 22);
+  _setFont(doc, B, 'normal', 11, d.mono ? K : PRINT_COLORS.greyAccent); doc.text(_psClipLine(doc, 'Production order, printed ' + d.printed + (d.by ? ' by ' + _psLatin(d.by, 40) : ''), W - 250), L, y + 22);   // clear of the widest barcode (230)
   _setFont(doc, PRINT_FONTS.display, 'bold', 38, K); doc.text(String(d.id || ''), L, y + 58);
+  if (d.version) { const vx = L + doc.getTextWidth(String(d.id || '')) + 12; _setFont(doc, B, 'bold', 16, K); doc.text('Version ' + d.version, vx, y + 58); }   // the final sheet has none
   const bars = Array.isArray(d.barcode) ? d.barcode : null;
   if (bars) {
     const X = Math.min(1.7, 230 / bars.length), bx = R - bars.length * X;
@@ -3551,47 +3383,68 @@ function _renderPoDraft(doc, d) {
     for (let i = 0; i < bars.length;) { if (!bars[i]) { i++; continue; } let j = i; while (j < bars.length && bars[j]) j++; doc.rect(bx + i * X, y + 13, (j - i) * X, 38, 'F'); i = j; }
     _setFont(doc, B, 'normal', 10, K); doc.text(String(d.id), bx + bars.length * X / 2, y + 63, { align: 'center' });
   }
-  y += 74; line(y);
+  return y + 74;
+}
+function _renderPoDraft(doc, d) {
+  const L = PRINT_LAYOUT.marginLeft, W = PRINT_LAYOUT.contentWidth, R = L + W, B = PRINT_FONTS.bodyRegular, K = PRINT_COLORS.black;
+  const line = function (y, w) { doc.setDrawColor(0, 0, 0); doc.setLineWidth(w || 0.8); doc.line(L, y, R, y); };
+  let y = _pdsHead(doc, d); line(y);
   // picture and details
-  const top = y + 12, pw = 176, ph = 220, im = d.__productImg && d.__productImg.dataUrl ? d.__productImg : null;
-  let drawn = false;
-  if (im) try {
-    const s = Math.min(pw / im.w, ph / im.h), w = im.w * s, h = im.h * s;
-    doc.addImage(im.dataUrl, im.fmt || 'JPEG', L + (pw - w) / 2, top + (ph - h) / 2, w, h); drawn = true;
-  } catch (e) { drawn = false; }
-  if (!drawn) {
-    doc.setDrawColor(150, 150, 150); doc.setLineWidth(0.8); doc.rect(L, top, pw, ph, 'S');
-    _setFont(doc, B, 'normal', 11, PRINT_COLORS.greyAccent); doc.text(['The picture did not load.', 'See it in the app.'], L + pw / 2, top + ph / 2 - 4, { align: 'center' });
-  }
-  const X0 = L + pw + 18, W0 = R - X0;
-  let ty = _pdsDraw(doc, _pdsFit(doc, _pdsText(doc, d.name) || String(d.code || ''), W0, 66, [21, 18, 15, 13, 11], 'bold'), X0, top - 3) + 12;
-  const rows = [['Code', d.code], ['Fabric type', d.fabric], ['Colour', d.colour]].concat(d.roll ? [['Fabric or roll', d.roll]] : [], [['Extra work', d.work]], d.due ? [['Due date', d.due]] : []);
+  // what changed since the version before, on one line: the person who holds the older sheet looks for this
+  if (d.changed) { y += 17; _setFont(doc, B, 'bold', 11.5, K); doc.text(_psClipLine(doc, 'Version ' + d.version + ' changed: ' + _pdsText(doc, d.changed).replace(/\n/g, ' '), W), L, y - 1); y += 5; line(y); }
+  // the front picture, and beside it the back when the PO has one
+  const top = y + 12, two = !!d.backImage, bw1 = two ? 128 : 176, pw = two ? bw1 * 2 + 8 : bw1, X0 = L + pw + 18, W0 = R - X0;
+  const rows = [['Code', d.code], ['Fabric type', d.fabric], [d.colourName || 'Colour', d.colour]].concat(d.finished ? [['Finished colour', d.finished]] : [], d.second ? [['Second fabric', d.second]] : [], d.roll ? [['Fabric or roll', d.roll]] : [], d.work, d.due ? [['Due date', d.due]] : []);
+  const name = _pdsFit(doc, _pdsText(doc, d.name) || String(d.code || ''), W0, 66, [21, 18, 15, 13, 11], 'bold'), rowsAt = top + 9 + name.lines.length * name.lead;
+  // The note goes before the measures: rows that would push it under a size the floor can read (10.5 pt for PON_NOTE characters, js/po-work-core.js) are left out and counted below the table.
+  // Before a measure is left out, the picture gives up height, as far as the lines beside it can still be read.
+  const CUT = 28, ROLLS = 27, end = PRINT_LAYOUT.pageHeight - 54, note = _pdsText(doc, d.notes), all = Math.min(12, (d.chart || []).length); _setFont(doc, B, 'normal', 10.5, K);
+  const free = end - top - 24 - 22 - (d.ratio ? 24 : 0) - 36 - CUT - ROLLS - 29 - (note ? Math.min(190, doc.splitTextToSize(note, W - 16).length * 13.125 + 30) : 60);
+  const ph = Math.min(220, Math.max(free - all * 16, Math.min(220, rowsAt - top + rows.length * 15.5))), room = free - ph;
+  const pic = function (pi, x, side) {
+    const im = pi && pi.dataUrl ? pi : null, bh = two ? ph - 14 : ph;
+    let drawn = false, low = top + bh;
+    if (im) try {
+      const s = Math.min(bw1 / im.w, bh / im.h), w = im.w * s, h = im.h * s;
+      doc.addImage(im.dataUrl, im.fmt || 'JPEG', x + (bw1 - w) / 2, top + (two ? 0 : (bh - h) / 2), w, h); drawn = true; low = top + h;
+    } catch (e) { drawn = false; }
+    if (!drawn) {
+      doc.setDrawColor(150, 150, 150); doc.setLineWidth(0.8); doc.rect(x, top, bw1, bh, 'S');
+      _setFont(doc, B, 'normal', 10, PRINT_COLORS.greyAccent); doc.text(d.__photosLater ? 'The picture is loading.' : ['The picture did not load.', 'See it in the app.'], x + bw1 / 2, top + bh / 2 - 4, { align: 'center' });
+    }
+    if (two) { _setFont(doc, B, 'normal', 10, K); doc.text(side, x + bw1 / 2, low + 12, { align: 'center' }); }
+  };
+  pic(d.__productImg, L, 'Front'); if (two) pic(d.__backImg, L + bw1 + 8, 'Back');
+  _setFont(doc, B, 'bold', name.size, K); _pdsDraw(doc, name, X0, top - 3); let ty = rowsAt;
   const rh = Math.min(30, (top + ph - ty) / rows.length);
   rows.forEach(function (r) {
-    _setFont(doc, B, 'normal', 11, PRINT_COLORS.greyAccent); doc.text(r[0], X0, ty + 13);
-    _pdsDraw(doc, _pdsFit(doc, _pdsText(doc, r[1]) || 'Not given', W0 - 84, rh - 1, [14, 12, 10, 8.5], 'bold'), X0 + 84, ty);
+    const v = _pdsFit(doc, _pdsText(doc, r[1]) || 'Not given', W0 - 84, rh - 1, [14, 12, 10, 8.5], 'bold'); _pdsDraw(doc, v, X0 + 84, ty);
+    const lab = _pdsFit(doc, r[0], 80, rh - 1, [11, 9.5, 8.5, 8], 'normal'); _setFont(doc, B, 'normal', lab.size, PRINT_COLORS.greyAccent); _pdsDraw(doc, lab, X0, ty + (lab.lines.length > 1 ? 0 : v.size - lab.size));   // on the same line as the value
     ty += rh;
   });
   y = top + ph + 12; line(y); y += 12;
   // sizes, pieces, website size chart
-  const n = Math.max(1, d.sizes.length), h0 = 118, cw = (W - h0) / n, chart = (d.chart || []).slice(0, 12), ch = chart.length > 8 ? 17 : 21, y0 = y;
+  const ch = all > 8 || all * 21 > room ? 16 : 21;
+  const n = Math.max(1, d.sizes.length), h0 = 118, cw = (W - h0) / n, chart = (d.chart || []).slice(0, Math.max(0, Math.min(all, Math.floor(room / ch)))), y0 = y;
   const cell = function (t, i, yy, h, size, style) { _setFont(doc, B, style, size, K); while (size > 6 && doc.getTextWidth(String(t)) > cw - 4) { size -= 1; doc.setFontSize(size); } doc.text(String(t), L + h0 + cw * (i + 0.5), yy + h / 2 + size * 0.36, { align: 'center' }); };
   const head = function (t, yy, h, style) { _setFont(doc, B, style, 11, K); doc.text(_psClipLine(doc, _psLatin(t, 60) || '-', h0 - 10), L + 6, yy + h / 2 + 4); };
   doc.setFillColor(232, 232, 232); doc.rect(L, y, W, 22, 'F');
   head('Size', y, 22, 'bold'); d.sizes.forEach(function (s, i) { cell(s[0], i, y, 22, 14, 'bold'); }); y += 22;
   const ys = [y0, y];
-  head('Cut', y, 36, 'bold'); d.sizes.forEach(function (s, i) { cell(s[1], i, y, 36, 24, 'bold'); }); y += 36; ys.push(y);
+  if (d.ratio) { head('In one layer', y, 24, 'normal'); d.ratio.forEach(function (v, i) { cell(v, i, y, 24, 15, 'normal'); }); y += 24; ys.push(y); }
+  head('To cut', y, 36, 'bold'); d.sizes.forEach(function (s, i) { cell(s[1], i, y, 36, 24, 'bold'); }); y += 36; ys.push(y);
+  head('Cut', y, CUT, 'bold'); y += CUT; ys.push(y);   // empty: written in by hand, like the rolls
   chart.forEach(function (r) { head(r[0], y, ch, 'normal'); r[1].forEach(function (v, i) { cell(_psLatin(v, 12) || '-', i, y, ch, 11, 'normal'); }); y += ch; ys.push(y); });
+  const y1 = y; head('Rolls used', y, ROLLS, 'bold'); y += ROLLS; ys.push(y);
   doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.8);
   ys.forEach(function (v) { doc.line(L, v, R, v); });
-  [L].concat(d.sizes.map(function (s, i) { return L + h0 + cw * i; }), [R]).forEach(function (x) { doc.line(x, y0, x, y); });
-  y += 17; _setFont(doc, B, 'bold', 15, K); doc.text('Total ' + d.total + ' pieces', R, y, { align: 'right' });
+  [L].concat(d.sizes.map(function (s, i) { return L + h0 + cw * i; }), [R]).forEach(function (x, i) { doc.line(x, y0, x, i > 1 && i <= d.sizes.length ? y1 : y); });
+  y += 17; _setFont(doc, B, 'bold', 15, K); doc.text((d.layers ? d.layers + (d.layers === 1 ? ' layer x ' : ' layers x ') + d.ratio.reduce(function (a, b) { return a + Number(b); }, 0) + ' = ' : 'Total ') + d.total + ' pieces', R, y, { align: 'right' });
   _setFont(doc, B, 'normal', 10, PRINT_COLORS.greyAccent);
   const cut = (d.chart || []).length - chart.length, ci = d.__chartImg && d.__chartImg.dataUrl ? d.__chartImg : null;
-  doc.text(chart.length ? 'Measures: the size chart of the website.' + (cut > 0 ? ' ' + cut + ' more in the app.' : '') : ci ? 'Size chart of the website: below.' : d.chartImg ? 'The size chart is a picture that did not load. See it in the app.' : 'No size chart in the Product Library.', L, y);
+  doc.text(chart.length ? 'Measures: the size chart of the website.' + (cut > 0 ? ' ' + cut + ' more in the app.' : '') : ci ? 'Size chart of the website: below.' : d.chartImg ? (d.__photosLater ? 'The size chart is a picture that is loading.' : 'The size chart is a picture that did not load. See it in the app.') : 'No size chart in the Product Library.', L, y);
   y += 12;
   // notes, and beside them the chart when it is a picture
-  const end = PRINT_LAYOUT.pageHeight - 72;
   let nw = W;
   if (ci && end - y > 60) {
     const bw = W * 0.55, s = Math.min(bw / ci.w, (end - y) / ci.h);
@@ -3599,10 +3452,214 @@ function _renderPoDraft(doc, d) {
   }
   doc.setLineWidth(0.8); doc.rect(L, y, nw, end - y, 'S');
   _setFont(doc, B, 'bold', 11, K); doc.text('Notes', L + 8, y + 15);
-  const note = _pdsText(doc, d.notes);
   if (note) _pdsDraw(doc, _pdsFit(doc, note, nw - 16, end - y - 26, [14, 12, 10.5, 9, 8], 'normal', '… The rest of the note is on the PO in the app.'), L + 8, y + 19);
-  _setFont(doc, B, 'bold', 12, K); doc.text('Version ' + d.version, L, end + 17);
-  _setFont(doc, B, 'normal', 11, K); doc.text('Printed ' + d.printed + (d.by ? ' by ' + _psLatin(d.by, 40) : ''), R, end + 17, { align: 'right' });
+}
+
+/* ── The final PO sheet (type 'po' with data.final, js/po-print.js poPrintFinal) ──────
+   A live new-style PO, for the floor and a black and white printer: ALWAYS one A4 page, no filled areas, no line under 0.3 mm (0.9 pt).
+   Fabric rolls are a list with a roll sign; bundles are dashed tickets, so the two can not be taken for each other or for the sizes.
+   The page is laid out by measuring: everything but the tickets is measured first, the tickets get the room that is left (_poTicketFit). When their
+   numbers would go under PO_TICKET.min, the picture gives up room, then the note, then the spacing; after that, bundles in a row are written as "5019 to 5042": first only those with the same pieces ("12 each"), then all in a row with their pieces together ("431 pieces").
+   min 12 pt bold: its digits are 2.8 mm high, 16 minutes of arc at 60 cm (arm's length), the usual lower limit for reading. */
+const PO_TICKET = { min: 12, big: 16, max: 30, cols: 3, label: 50, gap: 4, groupGap: 4 };
+/* Pure. groups: how many tickets each size has; num, sub, subAll: the widest number and the widest second line (without and with the size in it) at 1 pt; w, h: the room.
+   Gives the layout with the largest number: {cols, rows, tw, th, size, sub, pad, grouped, height}, or null when that number would be under the limit.
+   Each ticket says its size as long as the number is `big`; under that, tickets stand in groups with the size written once, if that makes the number larger. */
+function _poTicketFit(q) {
+  const T = PO_TICKET, all = q.groups.reduce(function (a, n) { return a + n; }, 0);
+  if (!all) return null;
+  const best = function (mode) {   // '' each ticket says its size; 'side' the size stands beside its tickets; 'flow' the size takes the place of one ticket, and no row is left half empty
+    const grouped = !!mode, side = mode === 'side', w = q.w - (side ? T.label : 0), least = grouped ? 9 : 11, gaps = side ? (q.groups.length - 1) * T.groupGap : 0;
+    let r = null;
+    for (let cols = T.cols; cols <= Math.max(T.cols, all); cols++) {
+      const tw = (w - (cols - 1) * T.gap) / cols;
+      const rows = side ? q.groups.reduce(function (a, n) { return a + Math.ceil(n / cols); }, 0) : mode ? _poFlowCells(q.groups, cols).rows : Math.ceil(all / cols);
+      for (let size = T.max; size >= T.min && (!r || size > r.size); size -= 0.5) {
+        const sub = Math.min(16, Math.max(least, size * 0.6)), pad = Math.min(8, Math.max(4, size * 0.3));
+        const th = pad * 2 + size * 0.72 + pad * 0.9 + sub * 0.72, height = rows * th + (rows - 1) * T.gap + gaps;
+        if (height <= q.h && Math.max(q.num * size, (grouped ? q.sub : q.subAll) * sub) + pad * 2 <= tw) { r = { cols: cols, rows: rows, tw: tw, th: th, size: size, sub: sub, pad: pad, grouped: mode, height: height }; break; }
+      }
+      if (tw < q.num * T.min) break;
+    }
+    return r;
+  };
+  const one = q.ranges ? null : best('');
+  if (one && one.size >= T.big) return one;
+  const many = best('side');
+  return (!one || (many && many.size > one.size) ? many : one) || (q.flow === false ? null : best('flow'));
+}
+/* Pure. Where the sizes and tickets of the 'flow' layout stand: {rows, at: for each group [cell of its size, cell of its first ticket]}. A size never stands alone at the end of a row. */
+function _poFlowCells(groups, cols) {
+  let c = 0;
+  const at = groups.map(function (n) { if (c % cols === cols - 1) c++; const z = c; c += n + 1; return [z, z + 1]; });
+  return { rows: Math.ceil(c / cols), at: at };
+}
+/* Pure. Bundles of one size whose numbers follow each other as one: {no:'5019 to 5042', size, units, n:24, pcs, same}. Only those with the same pieces, or with `any` all of them;
+   units is the pieces of each and holds only while `same`, pcs is all of them together (null: the pieces of one are not recorded). */
+function _poBundleRanges(list, any) {
+  const out = [];
+  list.forEach(function (b) {
+    const l = out[out.length - 1], no = Number(b.no);
+    if (l && l.size === b.size && (any || l.units === b.units) && no === l.last + 1) { l.same = l.same && l.units === b.units; l.pcs = l.pcs === null || b.units === null ? null : l.pcs + b.units; l.last = no; l.n++; l.no = l.first + ' to ' + no; }
+    else out.push({ no: b.no, size: b.size, units: b.units, n: 1, pcs: b.units, same: true, first: b.no, last: b.no === null || b.no === '' ? NaN : no });
+  });
+  return out;
+}
+/* The tickets of one page: fitted into h points. list: bundles or ranges, already in the order of the sizes. null: does not fit. */
+function _poTickets(doc, list, h, ranges, flow) {
+  const groups = [], F = PRINT_FONTS.bodyRegular;
+  list.forEach(function (b) { const g = groups[groups.length - 1]; if (g && g.k === b.size) g.list.push(b); else groups.push({ k: b.size, list: [b] }); });
+  const sub = function (b) {   // pieces that are not recorded are left out, never made up
+    if (b.n > 1) return b.n + ' bundles' + (b.pcs === null ? '' : b.same ? ', ' + b.units + ' each' : ', ' + b.pcs + ' pieces');
+    return b.units === null ? '' : b.units + ' pcs';
+  };
+  const wide = function (f, style) { _setFont(doc, F, style, 10, PRINT_COLORS.black); return list.reduce(function (a, b) { return Math.max(a, doc.getTextWidth(f(b))); }, 0) / 10; };
+  const fit = _poTicketFit({ groups: groups.map(function (g) { return g.list.length; }), num: wide(function (b) { return String(b.no); }, 'bold'), sub: wide(sub, 'normal'), subAll: wide(function (b) { return b.size + '   ' + sub(b); }, 'bold'), w: PRINT_LAYOUT.contentWidth, h: h, ranges: ranges, flow: flow });
+  return fit && { fit: fit, groups: fit.grouped ? groups : [{ k: '', list: list }], sub: sub };
+}
+function _poTicketsDraw(doc, t, y) {
+  const L = PRINT_LAYOUT.marginLeft, F = PRINT_FONTS.bodyRegular, K = PRINT_COLORS.black, f = t.fit, T = PO_TICKET, side = f.grouped === 'side', x0 = L + (side ? T.label : 0);
+  const flow = f.grouped === 'flow' ? _poFlowCells(t.groups.map(function (g) { return g.list.length; }), f.cols) : null, cw = f.tw + T.gap, rh = f.th + T.gap;
+  t.groups.forEach(function (g, gi) {
+    const first = flow ? flow.at[gi][1] : 0;
+    if (f.grouped) {   // the size once, with its pieces
+      const zc = flow ? flow.at[gi][0] : 0, x = flow ? x0 + zc % f.cols * cw + f.tw / 2 : L, my = y + (flow ? Math.floor(zc / f.cols) * rh : 0) + f.th / 2, o = { align: flow ? 'center' : 'left' }, w = flow ? f.tw : T.label - 6;
+      _pdsFit(doc, g.k, w, 23, [18, 16, 14, 12, 10, 8], 'bold'); doc.text(_psClipLine(doc, g.k, w), x, my + 1, o);
+      const all = g.list.map(function (b) { return b.n ? b.pcs : b.units; }), sum = all.indexOf(null) >= 0 ? '' : all.reduce(function (a, v) { return a + v; }, 0) + ' pcs'; _pdsFit(doc, sum, w, 11.25, [9, 8, 7, 6], 'normal'); doc.text(sum, x, my + 11, o);
+    }
+    g.list.forEach(function (b, i) {
+      const c = first + i, x = x0 + c % f.cols * cw, ty = y + Math.floor(c / f.cols) * rh, cx = x + f.tw / 2, s = t.sub(b), by = ty + f.th - f.pad;
+      doc.setDrawColor(0, 0, 0); doc.setLineWidth(1); doc.setLineDashPattern([3, 2], 0); doc.roundedRect(x, ty, f.tw, f.th, 4, 4, 'S'); doc.setLineDashPattern([], 0);
+      _setFont(doc, F, 'bold', f.size, K); doc.text(String(b.no), cx, ty + f.pad + f.size * 0.72, { align: 'center' });
+      _setFont(doc, F, 'normal', f.sub, K);
+      if (f.grouped) { doc.text(s, cx, by, { align: 'center' }); return; }
+      const sw = doc.getTextWidth(s); _setFont(doc, F, 'bold', f.sub, K); const zw = doc.getTextWidth(b.size), gap = s ? f.sub * 0.6 : 0, sx = cx - (zw + gap + sw) / 2;
+      doc.text(b.size, sx, by); _setFont(doc, F, 'normal', f.sub, K); doc.text(s, sx + zw + gap, by);
+    });
+    if (side) y += Math.ceil(g.list.length / f.cols) * rh + (gi < t.groups.length - 1 ? T.groupGap : 0);
+  });
+  return side ? y - T.gap : y + f.rows * rh - T.gap;
+}
+/* The parts above and below the tickets. Each draws at y and gives the y below it; o: {ph: picture height, note: most height of the note, tight}. */
+function _poFinalTop(doc, d, data, o, y) {
+  const L = PRINT_LAYOUT.marginLeft, W = PRINT_LAYOUT.contentWidth, R = L + W, B = PRINT_FONTS.bodyRegular, K = PRINT_COLORS.black, gap = o.tight ? 5 : 9;
+  const text = function (t, style, size, most) {   // wraps; most: no more lines than this
+    _setFont(doc, B, style, size, K); let ls = doc.splitTextToSize(t, W);
+    if (ls.length > most) { ls = ls.slice(0, most); ls[most - 1] = _psClipLine(doc, ls[most - 1] + ' …', W); }
+    ls.forEach(function (l) { doc.text(l, L, y + size); y += size + 3; });
+  };
+  // picture and details: under 140 pt the details stand in two columns
+  const top = y + 9, ph = o.ph, bw = Math.round(ph * 0.8), im = data.__productImg && data.__productImg.dataUrl ? data.__productImg : null;
+  let drawn = false;
+  if (im) try { const s = Math.min(bw / im.w, ph / im.h), w = im.w * s, h = im.h * s; doc.addImage(im.dataUrl, im.fmt || 'JPEG', L + (bw - w) / 2, top + (ph - h) / 2, w, h); drawn = true; } catch (e) { drawn = false; }
+  if (!drawn) {
+    doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.9); doc.rect(L, top, bw, ph, 'S');
+    _setFont(doc, B, 'normal', 9, K); doc.text(['No picture here.', 'See the app.'], L + bw / 2, top + ph / 2 - 3, { align: 'center' });
+  }
+  const X0 = L + bw + 14, W0 = R - X0, two = ph < 140, lw = two ? 86 : 108, cw = two ? (W0 - 12) / 2 : W0;
+  const ty = _pdsDraw(doc, _pdsFit(doc, _pdsText(doc, d.name) || d.code, W0, two ? 28 : 46, [18, 15, 13, 11], 'bold'), X0, top - 3) + 4;
+  const n = two ? Math.ceil(d.facts.length / 2) : d.facts.length, rh = Math.min(20, (top + ph - ty) / n);
+  d.facts.forEach(function (f, i) {
+    const x = X0 + Math.floor(i / n) * (cw + 12), yy = ty + (i % n) * rh;
+    const v = _pdsFit(doc, _pdsText(doc, f[1]) || 'Not given', cw - lw - 4, rh, [12, 10.5, 9, 8, 7], 'bold'); _pdsDraw(doc, v, x + lw, yy);
+    const lab = _pdsFit(doc, f[0], lw - 4, rh, [10, 9, 8, 7], 'normal'); _pdsDraw(doc, lab, x, yy + (lab.lines.length > 1 ? 0 : v.size - lab.size));
+  });
+  y = top + ph + gap;
+  // sizes: planned and cut
+  const cols = d.sizes.concat([{ k: 'Total', ordered: d.ordered, cut: d.cut }]), h0 = 74, c = Math.min(100, (W - h0) / cols.length), x1 = L + h0 + c * cols.length, y0 = y;
+  [['Size', 'k', 13], ['Planned', 'ordered', 13], ['Cut', 'cut', 17]].forEach(function (r, i) {
+    const h = r[2] + (o.tight ? 4 : 8), mid = y + h / 2;
+    _setFont(doc, B, 'bold', 12, K); doc.text(r[0], L + 6, mid + 4.3);
+    cols.forEach(function (s, j) {
+      let size = r[2]; const t = String(s[r[1]]); _setFont(doc, B, i === 1 ? 'normal' : 'bold', size, K);
+      while (size > 7 && doc.getTextWidth(t) > c - 5) { size -= 1; doc.setFontSize(size); }
+      doc.text(t, L + h0 + c * (j + 0.5), mid + size * 0.36, { align: 'center' });
+    });
+    y += h; doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.9); doc.line(L, y, x1, y);
+  });
+  doc.line(L, y0, x1, y0); doc.line(L, y0, L, y);
+  cols.concat([0]).forEach(function (s, j) { doc.setLineWidth(j === cols.length - 1 ? 1.8 : 0.9); doc.line(L + h0 + c * j, y0, L + h0 + c * j, y); });
+  y += 2;
+  const under = [d.diff, d.days].filter(Boolean).join('. '); if (under) text(under, 'normal', 11, 2);
+  // fabric rolls: a roll sign, the number, the weight
+  y += gap; _setFont(doc, B, 'bold', 14, K); doc.text('Fabric rolls', L, y + 11);
+  const fx = L + doc.getTextWidth('Fabric rolls') + 12, fl = _pdsFit(doc, d.fabricLine, R - fx, 26, [11, 10, 9], 'normal'); _pdsDraw(doc, fl, fx, y + 11 - fl.size); y += Math.max(15, 11 - fl.size + fl.lines.length * fl.lead + 1);
+  const size = o.tight ? 11 : 12, rp = size + (o.tight ? 3 : 6);
+  _setFont(doc, B, 'bold', size, K); const cwid = d.rolls.reduce(function (a, r) { return Math.max(a, doc.getTextWidth(r[0])); }, 0);
+  _setFont(doc, B, 'normal', size, K); const wwid = d.rolls.reduce(function (a, r) { return Math.max(a, doc.getTextWidth(r[1])); }, 0);
+  const rc = Math.max(1, Math.min(3, Math.floor((W + 10) / (15 + cwid + 7 + wwid + 10)))), rw = W / rc, most = rc * 7, over = d.rolls.length - most, rolls = over > 0 ? d.rolls.slice(0, most - 1) : d.rolls;
+  y += 2;
+  rolls.forEach(function (r, i) {
+    const x = L + (i % rc) * rw, yy = y + Math.floor(i / rc) * rp, cy = yy + size * 0.64, code = String(r[0]);
+    doc.setDrawColor(0, 0, 0); doc.setLineWidth(1); doc.circle(x + 5.5, cy, 4.8, 'S'); doc.circle(x + 5.5, cy, 1.6, 'S');
+    _setFont(doc, B, 'bold', size, K); doc.text(_psClipLine(doc, code, rw - 22 - wwid - 6), x + 15, yy + size);
+    _setFont(doc, B, 'normal', size, K); doc.text(r[1], x + 15 + Math.min(cwid, rw - 28 - wwid) + 7, yy + size);
+  });
+  if (over > 0) doc.text('and ' + (over + 1) + ' more in the app', L + ((most - 1) % rc) * rw, y + 6 * rp + size);
+  y += Math.ceil(Math.min(most, d.rolls.length) / rc) * rp;
+  if (d.odd) { y += 2; text(d.odd, 'bold', 11, 3); }
+  // the heading of the bundles
+  y += gap; _setFont(doc, B, 'bold', 14, K); doc.text('Bundles', L, y + 11);
+  const bx = L + doc.getTextWidth('Bundles') + 12; _setFont(doc, B, 'normal', 11, K); doc.text(_psClipLine(doc, d.bundleNote + (o.ranges ? '. Numbers in a row' + (o.ranges === 'same' ? ' with the same count' : '') + ' are written as one' : ''), R - bx), bx, y + 11);
+  return y + 17;
+}
+function _poFinalLow(doc, d, o, y) {
+  const L = PRINT_LAYOUT.marginLeft, W = PRINT_LAYOUT.contentWidth, B = PRINT_FONTS.bodyRegular, K = PRINT_COLORS.black, gap = o.tight ? 5 : 9;
+  if (d.jobs.length) {
+    y += gap; _setFont(doc, B, 'bold', 14, K); doc.text('Outside work', L, y + 11); y += 16;
+    const cw = [78, 110, 76, 126, W - 390], most = 8, over = d.jobs.length - most;
+    const rows = [['Job', 'Vendor', 'Gate pass', 'Sent', 'Back']].concat(over > 0 ? d.jobs.slice(0, most - 1) : d.jobs);
+    rows.forEach(function (r, i) {
+      const cells = r.map(function (t, j) { return _pdsFit(doc, _pdsText(doc, t), cw[j] - 10, o.tight ? 25 : 27, [10.5, 9.5, 9, 8], !i || j === 0 || j === 2 ? 'bold' : 'normal'); });
+      const h = Math.max.apply(null, cells.map(function (c) { return c.lines.length * c.lead; })) + (o.tight ? 3 : 7); let x = L;
+      cells.forEach(function (c, j) {
+        doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.9); doc.rect(x, y, cw[j], h, 'S');
+        _setFont(doc, B, !i || j === 0 || j === 2 ? 'bold' : 'normal', c.size, K); _pdsDraw(doc, c, x + 5, y + (h - c.lines.length * c.lead) / 2 - c.size * 0.02); x += cw[j];
+      });
+      y += h;
+    });
+    if (over > 0) { _setFont(doc, B, 'normal', 10.5, K); doc.text('and ' + (over + 1) + ' more gate passes in the app', L, y + 12); y += 15; }
+  }
+  const note = _pdsText(doc, d.notes);
+  if (note) {   // one box; what does not fit is cut, and the last line says so
+    y += gap;
+    _setFont(doc, B, 'bold', 11, K); const nx = doc.getTextWidth('Notes') + 14, w = W - nx - 7, r = _pdsFit(doc, note, w, o.note, [12, 10.5, 9.5], 'normal'), more = ' … more in the app';
+    _setFont(doc, B, 'normal', r.size, K);
+    const full = doc.splitTextToSize(note, w), last = r.lines.length - 1;
+    if (full.length > r.lines.length) { let t = full[last]; while (t && doc.getTextWidth(t + more) > w) t = t.replace(/\s*\S+$/, ''); r.lines[last] = t + more; }
+    const h = r.lines.length * r.lead + 7;
+    doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.9); doc.rect(L, y, W, h, 'S');
+    _pdsDraw(doc, r, L + nx, y + 1.5); _setFont(doc, B, 'bold', 11, K); doc.text('Notes', L + 7, y + 1.5 + Math.max(11, r.size)); y += h;
+  }
+  return y;
+}
+function _renderPoFinal(doc, d, data) {
+  const L = PRINT_LAYOUT.marginLeft, B = PRINT_FONTS.bodyRegular, K = PRINT_COLORS.black, end = PRINT_LAYOUT.pageHeight - 72;
+  const y0 = _pdsHead(doc, Object.assign({ mono: true }, d));
+  doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.9); doc.line(L, y0, L + PRINT_LAYOUT.contentWidth, y0);
+  const dry = Object.create(doc); ['text', 'line', 'rect', 'roundedRect', 'circle', 'addImage'].forEach(function (k) { dry[k] = function () { return dry; }; });   // measures, draws nothing
+  // what gives way, in order: the picture (as far as 124 also to keep the numbers `big`), the note, the spacing
+  const steps = [160, 142, 124, 104, 84].map(function (ph) { return { ph: ph, note: 160 }; }).concat([100, 60, 32].map(function (n) { return { ph: 84, note: n }; }), [{ ph: 84, note: 32, tight: true }]);
+  const list = d.bundles || [], same = _poBundleRanges(list), row = _poBundleRanges(list, true);
+  let o = null, t = null, room = 0;
+  const attempt = function (l, ranges, least, flow) {
+    for (let i = 0; i < (least ? 3 : steps.length); i++) {
+      o = Object.assign({ ranges: l.length < list.length && ranges }, steps[i]); room = end - _poFinalTop(dry, d, data, o, y0) - _poFinalLow(dry, d, o, 0);
+      t = l.length ? _poTickets(dry, l, room, ranges, flow) : null;
+      if (t ? t.fit.size >= (least || 0) : !l.length && room >= 16) return true;
+    }
+    return false;
+  };
+  let left = 0;
+  if (!attempt(list, '', PO_TICKET.big) && !attempt(list, '') && !attempt(same, 'same', 0, false) && !attempt(same, 'same') && !attempt(row, 'row', 0, false) && !attempt(row, 'row')) {   // so many numbers that do not follow each other that not even the ranges fit: as many as fit, and the rest is named
+    let n = row.length; while (n > 1 && !(t = _poTickets(dry, row.slice(0, n), room - 15, true))) n--;
+    left = row.slice(t ? n : 0).reduce(function (a, b) { return a + b.n; }, 0);
+  }
+  let y = _poFinalTop(doc, d, data, o, y0);
+  if (t) y = _poTicketsDraw(doc, t, y);
+  if (left) { _setFont(doc, B, 'bold', 11, K); doc.text((t ? 'and ' : '') + left + (left === 1 ? ' more bundle is' : ' more bundles are') + ' in the app', L, y + 12); y += 15; }
+  _poFinalLow(doc, d, o, y);
+  if (d.issuedBy) { _setFont(doc, B, 'normal', 11, K); doc.text('Issued by ' + _psLatin(d.issuedBy, 40), L, end + 17); }
 }
 
 /* ── Custom page size ──────────────────────────────────────────────────────
@@ -4757,6 +4814,38 @@ function _renderMaCollection(doc, data) {
   _prMaSlipFooter(doc, data);
 }
 
+/* ── The same page on the screen (opts.deliver === 'svg') ──────────────────
+   Every draw call the renderer makes on the real jsPDF is also written as SVG, so the sheet on the screen and the printed one cannot differ.
+   It knows the calls of the A4 sheet for cutting (text, rect, line, addImage, one page). Aptos comes from the @font-face lines of css/main.css (the
+   same files the PDF embeds), without kerning, as jsPDF sets it. Gives back a function that returns the SVG. */
+function _svgRecord(doc) {
+  const out = [], st = { font: 'helvetica', style: 'normal', size: 16, ink: 'rgb(0,0,0)', fill: 'rgb(0,0,0)', draw: 'rgb(0,0,0)', w: 0.57 };
+  const n = function (v) { return Math.round(v * 100) / 100; }, esc = function (v) { return String(v).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  const rgb = function (a) { return 'rgb(' + a.join(',') + ')'; };
+  const family = {}; family[PRINT_FONTS.bodyRegular] = 'Aptos'; family[PRINT_FONTS.display] = "'Aptos Display'";
+  const on = function (name, f) { const real = doc[name]; doc[name] = function () { f.apply(null, arguments); return real.apply(doc, arguments); }; };
+  on('setFont', function (f, s) { st.font = f; st.style = s || 'normal'; });
+  on('setFontSize', function (v) { st.size = v; });
+  on('setTextColor', function (r, g, b) { st.ink = rgb([r, g, b]); });
+  on('setFillColor', function (r, g, b) { st.fill = rgb([r, g, b]); });
+  on('setDrawColor', function (r, g, b) { st.draw = rgb([r, g, b]); });
+  on('setLineWidth', function (v) { st.w = v; });
+  on('line', function (x1, y1, x2, y2) { out.push('<line x1="' + n(x1) + '" y1="' + n(y1) + '" x2="' + n(x2) + '" y2="' + n(y2) + '" stroke="' + st.draw + '" stroke-width="' + st.w + '"/>'); });
+  on('rect', function (x, y, w, h, mode) { out.push('<rect x="' + n(x) + '" y="' + n(y) + '" width="' + n(w) + '" height="' + n(h) + '" ' + (mode === 'F' ? 'fill="' + st.fill + '"' : 'fill="none" stroke="' + st.draw + '" stroke-width="' + st.w + '"') + '/>'); });
+  on('addImage', function (src, fmt, x, y, w, h) { out.push('<image href="' + esc(src) + '" x="' + n(x) + '" y="' + n(y) + '" width="' + n(w) + '" height="' + n(h) + '" preserveAspectRatio="none"/>'); });
+  on('text', function (t, x, y, o) {
+    const al = o && o.align;
+    (Array.isArray(t) ? t : [t]).forEach(function (l, i) {
+      out.push('<text x="' + n(x) + '" y="' + n(y + i * st.size * 1.15) + '" font-family="' + (family[st.font] || 'Helvetica,Arial,sans-serif') + '" font-size="' + st.size + '"' + (/bold/.test(st.style) ? ' font-weight="700"' : '')
+        + (/italic/.test(st.style) ? ' font-style="italic"' : '') + (al === 'center' ? ' text-anchor="middle"' : al === 'right' ? ' text-anchor="end"' : '') + ' fill="' + st.ink + '">' + esc(l) + '</text>');
+    });
+  });
+  return function () {
+    const p = doc.internal.pageSize, w = n(p.getWidth()), h = n(p.getHeight());
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" style="font-kerning:none;font-variant-ligatures:none"><rect width="' + w + '" height="' + h + '" fill="#fff"/>' + out.join('') + '</svg>';
+  };
+}
+
 /* ── PART 2 — Public API ───────────────────────────────────────────────────
    The ONLY global this engine exposes.
 
@@ -4766,12 +4855,16 @@ function _renderMaCollection(doc, data) {
    say what went wrong. It sits on `opts` beside type/data/filename because
    it is about where the PDF goes, not what is on it. Without it every call
    behaves exactly as it always has, and resolves false when no PDF was made
-   (the person has been told), so a caller never records a print that failed. */
+   (the person has been told), so a caller never records a print that failed.
+
+   opts.deliver === 'svg': the page as SVG text for the screen, {svg}; nothing
+   is opened or saved, and a failure REJECTS. opts.photos === false draws it
+   without waiting for the pictures (the sheet says that they are loading). */
 window.printDocument = async function (opts) {
   opts = opts || {};
   const type = opts.type || 'generic';
   const data = opts.data || {};
-  const toBlob = opts.deliver === 'blob';
+  const toSvg = opts.deliver === 'svg', toBlob = opts.deliver === 'blob' || toSvg;   // quiet: no tab, no download, a failure rejects
 
   const known = ['po', 'embroidery-job', 'printing-job', 'washing-job', 'embroidery-vendor', 'sublimation-vendor',
     'gate-pass', 'placement-sheet', 'qc-report', 'payslip',
@@ -4877,15 +4970,19 @@ window.printDocument = async function (opts) {
 
   // Preload the product photo (if any) into a data URL so the synchronous
   // renderer can embed it. Best-effort — a failed/blocked load just omits it.
-  if (data && data.productImage && !data.__productImg) {
+  if (opts.photos === false) data.__photosLater = true;
+  if (!data.__photosLater && data.productImage && !data.__productImg) {
     try { data.__productImg = await _loadImgDataURL(data.productImage); }
     catch (e) { data.__productImg = null; }
   }
-  if (type === 'po-draft' && data.chartImg) data.__chartImg = await _loadImgDataURL(data.chartImg);   // a size chart that is a picture
+  if (type === 'po-draft' && data.backImage && !data.__photosLater) data.__backImg = await _loadImgDataURL(data.backImage).catch(function () { return null; });
+  if (type === 'po-draft' && data.chartImg && !data.__photosLater) data.__chartImg = await _loadImgDataURL(data.chartImg);   // a size chart that is a picture
 
+  const svg = toSvg ? _svgRecord(doc) : null;
   try {
     render(doc, data);
     if (!customPage) _stampFooters(doc);
+    if (svg) return { svg: svg() };
   } catch (e) {
     console.error('[print-engine] render failed:', e);
     if (toBlob) throw e;
@@ -4945,4 +5042,44 @@ window.printDocument = async function (opts) {
   }
   if (url) setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
   if (typeof showToast === 'function') showToast('PDF generated ✓');
+};
+
+/* ── Several papers in one PDF (js/po-sheet.js, "Print all") ───────────────
+   window.printPapers({filename, items}): items() resolves [{type:'po'|'gate-pass', data}], after the tab is open (the click must open it). Each paper is drawn by
+   its own renderer, starts on a new page and counts its own pages in its footer. Resolves true, or false when no PDF was made (the person has been told). */
+window.printPapers = async function (o) {
+  const draw = { 'po': _renderPO, 'gate-pass': _renderGatePass };
+  let win = null, url = null;
+  try { win = window.open('', '_blank'); } catch (e) { /* blocked: the file is still saved */ }
+  _previewLoading(win, 'Papers');
+  try {
+    if (!window.jspdf) await gvLib('jspdf');
+    const items = await o.items(), doc = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4' });
+    doc.__groovyFonts = _registerFonts(doc, await _ensurePrintFonts(false));
+    const pages = doc.getNumberOfPages, turn = doc.setPage;
+    for (let i = 0; i < items.length; i++) {
+      const t = items[i].type, data = items[i].data;
+      if (i) doc.addPage();
+      const before = pages.call(doc) - 1;
+      doc.getNumberOfPages = function () { return pages.call(doc) - before; };   // a renderer sees its own pages only
+      doc.setPage = function (p) { return turn.call(doc, p + before); };
+      Object.assign(doc, { __groovyUrdu: false, __groovyUrduLevel: t === 'po' ? _PRINT_URDU_DEFAULTS.po : 'none', __groovyDocType: data.documentType || _PRINT_DOC_LABELS[t], __groovyY: PRINT_LAYOUT.marginTop });
+      if (data.productImage && !data.__productImg) data.__productImg = await _loadImgDataURL(data.productImage).catch(function () { return null; });
+      draw[t](doc, data);
+      _stampFooters(doc);
+    }
+    url = URL.createObjectURL(doc.output('blob'));
+  } catch (e) {
+    console.error('[print-engine] papers failed:', e);
+    _previewError(win, e.message);
+    if (typeof showToast === 'function') showToast('The papers could not be made: ' + (e && e.message || e), true);
+    return false;
+  }
+  if (win && !win.closed) win.location = url;
+  const a = document.createElement('a');
+  a.href = url; a.download = o.filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  if (typeof showToast === 'function') showToast('PDF generated ✓');
+  return true;
 };

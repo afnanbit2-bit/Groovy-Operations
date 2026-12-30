@@ -25,6 +25,7 @@
 const fs=require('fs');
 const path=require('path');
 const {loadApp,suite,ROOT}=require('./harness');
+const {moreOnly}=require('./prs-app');
 
 const FILES=['js/pos.js'];
 const FIXED=Date.UTC(2026,9,10,22,30,0);          // 10 Oct 2026 22:30 UTC = 11 Oct 03:30 PKT
@@ -877,7 +878,7 @@ module.exports=async function(){
     const render=async sess=>{
       const d=boot({session:sess,currentPage:'po-detail',viewingPO:'PO-001'});d.syncPOs();
       d.app.run("viewingPO='PO-001'");
-      d.app.run('renderDetailPage()');
+      moreOnly(d.app);d.app.run('renderDetailPage()');
       return d.app.el('main-content').innerHTML;
     };
     const o=await render(OWNER);

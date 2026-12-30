@@ -152,7 +152,7 @@ module.exports=async function(){
 
   s.section('who sees New PO: every USER_DEFS account through the real nav');
   {
-    const FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js','js/pos.js','js/ph-core.js','js/po-flow.js'];
+    const FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js','js/pos.js','js/ph-core.js','js/po-flow.js'];
     const LS={getItem:()=>null,setItem(){},removeItem(){}};
     const users=JSON.parse(loadApp({files:FILES,globals:{localStorage:LS}}).run('JSON.stringify(USER_DEFS)'));
     const CREATORS=['afnan','ammar','mustafa'];
@@ -168,7 +168,7 @@ module.exports=async function(){
       const re=/data-mob-id="more"[^>]*onclick="([^"]+)"/.exec(mob);
       let sheet=false;if(re){b.run(re[1]);sheet=/showPage\('po-create'\)/.test(b.el('mob-sheet-items').innerHTML||'');}
       const should=CREATORS.indexOf(u.u)>-1;
-      if(u.u==='claude'){s.ok('claude (the QA harness, owner-styled since 17 Dec 2026) sees the owner navigation and Edit/Delete PO buttons, and every write is refused by the rules and the guard (tests/qa-access.test.js); poCanCreateNow stays false',b.run('poCanCreateNow()')===false);continue;}
+      if(u.u==='claude'){s.ok('claude (the QA harness, owner-styled since 17 Dec 2026) sees the owner navigation and Edit/Delete PO buttons, and every write is refused by the rules and the guard (tests/qa-access.test.js); poCanCreateNow is true so the form OPENS (qaCanLook, 28 Dec 2026), but the pure creator check stays false, so the save is refused',b.run('poCanCreateNow()')===true&&b.run("poCanCreate('claude')")===false);continue;}
       s.ok(u.u+' ('+u.role+'): New PO in the sidebar and the phone More sheet iff a creator ('+should+')',should?(side&&(!re||sheet)):(!side&&!sheet),J({side,sheet,hasMore:!!re}));
       s.ok(u.u+': poCanCreateNow and the page agree',b.run('poCanCreateNow()')===should);
       const del=b.run('_poCanDelete()'),edit=b.run('_poCanEdit()');

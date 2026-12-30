@@ -50,6 +50,10 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
 
   const isStaff = computed(() => session.role.value !== 'worker')
   const isOwner = computed(() => session.role.value === 'owner')
+  /** The signed-in login (the key of a created-by and of an owner's answer). */
+  const me = computed(() => session.username.value || '')
+  /** The owner whose yes or no this person gives ('' for a manager, QA or anyone else). */
+  const mySlot = computed(() => (session.isQa.value ? '' : R.approverSlot(me.value, session.isDev.value, isOwner.value)))
   const writeOn = computed(() => featureOn('recruitmentWrite', { dev: session.isDev.value, readOnly: session.isQa.value }))
   /** `today` is re-read on every load, and the writes below call todayKarachi() at the moment they run, so a page left open across midnight never judges by yesterday */
   const dayTick = ref(0)
@@ -62,7 +66,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
   const candOf = (id: string) => cands.value.find((c) => c._id === id)
   const ctx = (): R.Ctx => {
     const now = Date.now()
-    return { now, today: todayKarachi(now), by: session.username.value || '', byName: session.name.value || '' }
+    return { now, today: todayKarachi(now), by: me.value, byName: session.name.value || '' }
   }
 
   async function load(force = false) {
@@ -134,39 +138,53 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
     return R.nextRef(prefix, [...held.map((x) => String(x.ref || '')), ...live.map((r) => String(storedRow<{ ref?: string }>(doctype, r).ref || ''))])
   }
 
-  // ---- hiring requests (owners)
-  /** Create a request, or save a draft again (`editId`). A new request is saved open (the salary is optional); editing a draft saves it open too. */
+  // ---- hiring requests. Owners and managers file them; a new one is a Draft that needs a yes from BOTH owners (apprState 'pending'), which opens it in the same write that records the second yes.
+  const NOT_FOUND = 'That request could not be found. Refresh the page.'
+  /** File a new request (owners and managers), or save the form again (`editId`): a pending request by its requester or an owner, a draft left over from before approval existed by an owner (it opens, as it always did). */
   async function saveRequest(form: R.JobForm, editId = ''): Promise<Done & { id?: string; status?: R.OpeningStatus }> {
-    const g = gate(true, 'make hiring requests')
+    const g = gate(false, '')
     if (g) return g
     if (Object.keys(R.validateAll(form)).length) return fail('Fix the highlighted fields.')
-    const as: R.OpeningStatus = 'Open'
     const c = ctx()
-    const said = 'Hiring request saved. It is open and in the list.'
     try {
       if (editId) {
         const prev = await fresh<R.OpeningDoc>('Job Opening', editId)
-        if (!prev) return fail('That request could not be found. Refresh the page.')
-        if (prev.status !== 'Draft') return fail('Only a draft can be edited. Use the status menu for a request that is open.')
-        const doc = R.buildOpening(form, as, c, prev.ref, prev)
+        if (!prev) return fail(NOT_FOUND)
+        if (R.isPending(prev)) {
+          if (!isOwner.value && prev.createdBy !== me.value) return fail('Only the person who filed this request, or an owner, can edit it.')
+          return await rewrite(editId, R.editRequest(prev, form, c), 'Saved.')
+        }
+        if (!R.isLegacy(prev) || prev.status !== 'Draft') return fail('Only a request that is waiting for approval can be edited. Use the status menu for a request that is open.')
+        const og = gate(true, 'save a draft')
+        if (og) return og
+        const doc = R.buildOpening(form, 'Open', c, prev.ref, prev)
         await store.value.setStaff('Job Opening', editId, doc as unknown as Record<string, unknown>)
         openings.value = put(openings.value, { ...doc, _id: editId })
-        return { ok: true, message: said, id: editId, status: as }
+        return { ok: true, message: 'Hiring request saved. It is open and in the list.', id: editId, status: 'Open' }
       }
       const ref = await mintRef('OP', 'Job Opening', openings.value)
       let made: R.OpeningDoc | null = null
-      const id = await store.value.addStaff('Job Opening', () => (made = R.buildOpening(form, as, c, ref)) as unknown as Record<string, unknown>)
+      const slot = isOwner.value ? mySlot.value : ''
+      if (isOwner.value && !slot) return fail('This login cannot send a request for approval.')
+      const id = await store.value.addStaff('Job Opening', () => (made = R.fileRequest(form, c, ref, slot)) as unknown as Record<string, unknown>)
       openings.value = put(openings.value, { ...(made as unknown as R.OpeningDoc), _id: id })
-      return { ok: true, message: said, id, status: as }
+      return { ok: true, message: slot ? 'Sent for approval. Your yes is recorded; the other owner decides next.' : 'Sent for approval. It opens when both owners say yes.', id, status: 'Draft' }
     } catch (e) {
       return refused(e)
     }
+  }
+  /** Write a built change of a request this page holds, and show it. */
+  async function rewrite(id: string, m: { ok: true; data: R.OpeningDoc } | { ok: false; message: string }, said: string): Promise<Done & { id?: string; status?: R.OpeningStatus }> {
+    if (!m.ok) return fail(m.message)
+    await store.value.setStaff('Job Opening', id, stripId(m.data))
+    openings.value = put(openings.value, { ...m.data, _id: id })
+    return { ok: true, message: said, id, status: m.data.status }
   }
   async function moveOpening(id: string, to: R.OpeningStatus): Promise<Done> {
     const g = gate(true, 'change a hiring request')
     if (g) return g
     const prev = openings.value.find((o) => o._id === id)
-    if (!prev) return fail('That request could not be found. Refresh the page.')
+    if (!prev) return fail(NOT_FOUND)
     const m = R.moveOpening(prev, to, ctx())
     if (!m.ok) return fail(m.message)
     const snap = prev
@@ -177,7 +195,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
       // the document is re-read INSIDE the background write (the whole document is rewritten: a note or edit someone else made meanwhile must survive); the screen has already moved
       write: async () => {
         const cur = await fresh<R.OpeningDoc>('Job Opening', id)
-        if (!cur) throw new Error('That request could not be found. Refresh the page.')
+        if (!cur) throw new Error(NOT_FOUND)
         const f = R.moveOpening(cur, to, ctx())
         if (!f.ok) throw new Error(f.message)
         await store.value.setStaff('Job Opening', id, stripId(f.data))
@@ -186,17 +204,15 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
     })
   }
 
-  // ---- where it is posted (owners). The rules refuse channels on a create or a draft save, so they are always added by an update of a request that exists.
-  // Each change re-reads the document, refuses if it moved on since the screen showed it (`seenRev`), then writes the whole document with rev + 1.
-  async function changeChannels(id: string, seenRev: number, build: (cur: R.OpeningDoc, c: R.Ctx) => { ok: true; data: R.OpeningDoc } | { ok: false; message: string }, said: string): Promise<Done & { conflict?: boolean }> {
-    const g = gate(true, 'change where a request is posted')
+  // ---- changes to one request. Each re-reads the document, refuses if it moved on since the screen showed it (`seenRev`), then writes the whole document with rev + 1.
+  async function changeRequest(id: string, seenRev: number, g: Done | null, build: (cur: R.OpeningDoc, c: R.Ctx) => { ok: true; data: R.OpeningDoc } | { ok: false; message: string }, said: string): Promise<Done & { conflict?: boolean }> {
     if (g) return g
-    if (!openingOf(id)) return fail('That request could not be found. Refresh the page.')
+    if (!openingOf(id)) return fail(NOT_FOUND)
     if (pendingIds.value.has(id)) return fail('Still saving the last change. Try again in a moment.')
     const reloaded = (why: string) => `${why} It has been reloaded: check it and try again.`
     try {
       const cur = await fresh<R.OpeningDoc>('Job Opening', id)
-      if (!cur) return fail('That request could not be found. Refresh the page.')
+      if (!cur) return fail(NOT_FOUND)
       if (cur.rev !== seenRev) {
         openings.value = put(openings.value, cur)
         return { ...fail(reloaded('Someone else changed this request while you were looking at it.')), conflict: true }
@@ -220,15 +236,26 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
       return refused(e)
     }
   }
-  const addChannel = (id: string, input: R.ChannelInput, seenRev: number) => changeChannels(id, seenRev, (cur, c) => R.addChannel(cur, input, c), 'Channel added.')
-  const editChannel = (id: string, index: number, input: R.ChannelInput, seenRev: number) => changeChannels(id, seenRev, (cur, c) => R.editChannel(cur, index, input, c), 'Channel saved.')
-  const removeChannel = (id: string, index: number, seenRev: number) => changeChannels(id, seenRev, (cur, c) => R.removeChannel(cur, index, c), 'Channel removed.')
+  // where it is posted (owners). The rules refuse channels on a create or a draft save, so they are always added by an update of a request that exists.
+  const channelsGate = () => gate(true, 'change where a request is posted')
+  const addChannel = (id: string, input: R.ChannelInput, seenRev: number) => changeRequest(id, seenRev, channelsGate(), (cur, c) => R.addChannel(cur, input, c), 'Channel added.')
+  const editChannel = (id: string, index: number, input: R.ChannelInput, seenRev: number) => changeRequest(id, seenRev, channelsGate(), (cur, c) => R.editChannel(cur, index, input, c), 'Channel saved.')
+  const removeChannel = (id: string, index: number, seenRev: number) => changeRequest(id, seenRev, channelsGate(), (cur, c) => R.removeChannel(cur, index, c), 'Channel removed.')
+  // approval: one of the two owners says yes or no; the filer takes a pending request back
+  function answerGate(): Done | null {
+    const g = gate(true, 'say yes or no to a hiring request')
+    if (g) return g
+    return mySlot.value ? null : fail('Only the two owners can say yes or no to a hiring request.')
+  }
+  const approve = (id: string, seenRev: number) => changeRequest(id, seenRev, answerGate(), (cur, c) => R.answerRequest(cur, mySlot.value, 'yes', '', c), 'Your yes is recorded.')
+  const decline = (id: string, seenRev: number, reason: string) => changeRequest(id, seenRev, answerGate(), (cur, c) => R.answerRequest(cur, mySlot.value, 'no', reason, c), 'Declined. The request is closed.')
+  const withdraw = (id: string, seenRev: number) => changeRequest(id, seenRev, gate(false, ''), (cur, c) => (cur.createdBy === me.value ? R.withdrawRequest(cur, c) : { ok: false, message: 'Only the person who filed this request can withdraw it.' }), 'Request withdrawn.')
 
   // ---- candidates (owners and managers)
   async function addCandidate(input: R.CandidateInput): Promise<Done & { id?: string }> {
     const g = gate(false, '')
     if (g) return g
-    const bad = R.validateCandidate(input, openings.value.filter((o) => o.status === 'Open').map((o) => o._id!))
+    const bad = R.validateCandidate(input, openings.value.filter(R.isOpenVacancy).map((o) => o._id!))
     if (bad) return fail(bad)
     const c = ctx()
     try {
@@ -394,7 +421,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
   const peopleWithoutList = computed(() => people.value.filter((p) => isActiveEmployee(p) && !lists.value.some((l) => l._id === p.id)).sort((a, b) => (a.joined < b.joined ? 1 : a.joined > b.joined ? -1 : a.name.localeCompare(b.name))))
 
   return {
-    status, openings, cands, ivs, lists, template, people, isStaff, isOwner, writeOn, today, templateItems, departments, seniors, peopleWithoutList,
-    pendingIds, openingOf, candOf, load, saveRequest, moveOpening, addChannel, editChannel, removeChannel, addCandidate, moveStage, addNote, schedule, submitFeedback, startOnboarding, toggle, saveTemplate, addStep, removeStep,
+    status, openings, cands, ivs, lists, template, people, isStaff, isOwner, me, mySlot, writeOn, today, templateItems, departments, seniors, peopleWithoutList,
+    pendingIds, openingOf, candOf, load, saveRequest, moveOpening, addChannel, editChannel, removeChannel, approve, decline, withdraw, addCandidate, moveStage, addNote, schedule, submitFeedback, startOnboarding, toggle, saveTemplate, addStep, removeStep,
   }
 })

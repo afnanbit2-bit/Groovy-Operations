@@ -23,6 +23,7 @@
 const fs=require('fs');
 const path=require('path');
 const {loadApp,suite,ROOT}=require('./harness');
+const {moreOnly}=require('./prs-app');
 
 const FILES=['js/shared.js','js/auth.js','js/pos.js','js/embellishments.js'];
 const J=v=>JSON.stringify(v);
@@ -92,11 +93,12 @@ const job=(id,poNumber,extra)=>Object.assign({poId:id,poNumber,articleCode:'GD00
 function mkApp(seed,opts){
   opts=opts||{};
   const db=fakeFirestore(seed);
-  const a=loadApp({files:opts.files||FILES,currentPage:'dashboard',globals:Object.assign({},db.globals,{
+  const a=loadApp({files:opts.files||FILES,currentPage:'dashboard',globals:Object.assign({},db.globals,{povPapers:()=>[],
     localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
     confirm:()=>true,
     prompt:()=>opts.prompt===undefined?'Buyer pulled the order':opts.prompt
   },opts.globals||{})});
+  moreOnly(a);
   a.run('session='+J(opts.session||OWNER));
   a.run(ESC_SRC);
   a.run('globalThis.__toasts=[];showToast=function(m,e){__toasts.push(String(m));};');
@@ -185,6 +187,47 @@ module.exports=async function(){
     s.ok('a PO completed meanwhile is not cancelled',b.db.log.commits.length===0&&/completed and cannot be cancelled/.test(b.toasts().join('|'))&&!b.db.get('printing_jobs/jA').cancelled,b.toasts().join('|'));
   }
 
+  s.section('a PO that is cut cannot be cancelled: old-style and new, judged on the live document');
+  for(const [what,x] of [['old-style, cutAt',{cutAt:'2026-10-01T06:00:00.000Z',currentStage:'stitching'}],['old-style, only the stage done',{currentStage:'bundling',stages:{cutting:{done:true}}}],['new, cutAt',{flow:2,currentStage:'qc',cutAt:'2026-10-01T06:00:00.000Z'}],['new, the cut entry is saved',{flow:2,cutEntry:{committedAt:1}}],['new, cut in part, not live yet',{flow:2,currentStage:'cutting',cutEntry:{rev:2,sizes:{S:0,M:12}}}]]){
+    const say=/^PO-010 (is already cut, so it cannot be cancelled|cannot be cancelled: its cut is saved \(12 pieces, 0 rolls\)).* Nothing was changed\.$/m,cut=po(10,x);
+    const a=mkApp(seedFor({'pos/PO-010':cut}));a.run('allPOs='+J([cut]));
+    a.run('globalThis.__asked=0;{const k=poAsk;poAsk=function(){__asked++;return k.apply(null,arguments);};}');
+    await a.run('window.cancelPO("PO-010","PO-010")');
+    s.ok(what+': refused before any question',a.run('__asked')===0&&say.test(a.toasts().join('|'))&&a.db.log.attempts===0,[a.toasts(),a.run('__asked')]);
+    const b=mkApp(seedFor({'pos/PO-010':cut}));load(b,10);          // this screen has not seen the cut
+    await b.run('window.cancelPO("PO-010","PO-010")');
+    s.ok(what+': cut on another computer meanwhile, refused in the write',b.db.log.commits.length===0&&say.test(b.toasts().join('|'))&&J(b.db.get('pos/PO-010'))===J(cut)&&!b.db.get('printing_jobs/jA').cancelled,b.toasts());
+    a.run('viewingPO="PO-010";renderDetailPage()');s.ok(what+': no Cancel button on its page',!/cancelPO\(/.test(a.el('main-content').innerHTML)&&/PO-010/.test(a.el('main-content').innerHTML));
+  }
+  // a cut that Kashif saved, on a PO that is not live yet (tester, 28 Dec: PO-450 and PO-452 were cancelled)
+  for(const [what,e,t] of [['pieces and a roll',{sizes:{S:30,M:20},rolls:[{rollCode:'TD06'}]},/50 pieces, 1 roll\)/],['only a roll',{sizes:{},rolls:[{rollCode:'TD06'}]},/0 pieces, 1 roll\)/]]){
+    const cut=po(10,{flow:2,poStatus:'in_production',currentStage:'cutting',cutEntry:Object.assign({rev:2},e)}),say=/cannot be cancelled: its cut is saved .* Kashif takes the rolls and pieces out in Cutting and saves; then it can be cancelled/;
+    const a=mkApp(seedFor({'pos/PO-010':cut}));a.run('allPOs='+J([cut]));await a.run('window.cancelPO("PO-010","PO-010")');
+    s.ok('saved cut, '+what+': refused, with what to do instead',say.test(a.toasts().join('|'))&&t.test(a.toasts().join('|'))&&a.db.log.attempts===0,a.toasts());
+    await a.run('window.deletePO("PO-010","PO-010")');s.ok('saved cut, '+what+': not deleted either',!!a.db.get('pos/PO-010')&&/cannot be deleted/.test(a.toasts().join('|')),a.toasts());
+    a.run('viewingPO="PO-010";renderDetailPage()');const h=a.el('main-content').innerHTML;
+    s.ok('saved cut, '+what+': no Cancel or Delete button, one line says why',!/cancelPO\(|deletePO\(/.test(h)&&/The cut is saved, so this PO cannot be cancelled/.test(h));
+    const b=mkApp(seedFor({'pos/PO-010':cut}));b.run('allPOs='+J([Object.assign({},cut,{cutEntry:null})]));await b.run('window.cancelPO("PO-010","PO-010")');
+    s.ok('saved cut, '+what+': saved meanwhile on Kashif\'s computer, refused in the write',b.db.log.commits.length===0&&say.test(b.toasts().join('|'))&&J(b.db.get('pos/PO-010'))===J(cut),b.toasts());
+  }
+  {
+    const open=po(10,{flow:2,poStatus:'in_production',currentStage:'cutting',cutEntry:{rev:3,sizes:{},rolls:[],master:''}}),a=mkApp(seedFor({'pos/PO-010':open}));a.run('allPOs='+J([open]));
+    a.run('viewingPO="PO-010";renderDetailPage()');const h=a.el('main-content').innerHTML;await a.run('window.cancelPO("PO-010","PO-010")');
+    s.ok('opened, or cleared again: the buttons are there and it cancels',/cancelPO\(/.test(h)&&/deletePO\(/.test(h)&&a.db.get('pos/PO-010').poStatus==='cancelled');
+    const lv=po(10,{flow:2,currentStage:'qc',cutAt:'2026-12-20T06:00:00.000Z'}),l=mkApp(seedFor({'pos/PO-010':lv}));l.run('allPOs='+J([lv])+';viewingPO="PO-010";renderDetailPage()');
+    const o=mkApp(seedFor({'pos/PO-010':po(10,{cutAt:'2026-10-01T06:00:00.000Z'})}));o.run('allPOs='+J([po(10,{cutAt:'2026-10-01T06:00:00.000Z'})])+';viewingPO="PO-010";renderDetailPage()');
+    s.ok('a live new-style PO has no Delete button; an old-style one is as before',!/deletePO\(/.test(l.el('main-content').innerHTML)&&/deletePO\(/.test(o.el('main-content').innerHTML));
+  }
+  {
+    const a=mkApp(seedFor());load(a,10);a.run('viewingPO="PO-010";renderDetailPage()');s.ok('a PO that is not cut keeps the button',/cancelPO\(/.test(a.el('main-content').innerHTML));
+    // Delete: refused for a cut in part, and Cancel is not offered instead. Nothing typed, or zeros: no cut.
+    const p=po(10,{flow:2,poStatus:'reserved',currentStage:null,cutEntry:{rev:1,sizes:{M:12}}}),e=mkApp({'pos/PO-010':p});e.run('allPOs='+J([p])+';globalThis.__ask=0;poAsk=async()=>{__ask++;return true;};');
+    await e.run('window.deletePO("PO-010","PO-010")');s.ok('a PO cut in part cannot be deleted either',e.run('__ask')===0&&/cannot be deleted/.test(e.toasts().join('|'))&&J(e.db.get('pos/PO-010'))===J(p),e.toasts());
+    s.eq('zeros and an empty entry are no cut',J([{sizes:{M:0}},{sizes:{}},{},null].map(x=>a.run('_poCutDone('+J({cutEntry:x})+')'))),'[false,false,false,false]');
+    const d=mkApp(seedFor({'pos/PO-010':po(10,{flow:2,poStatus:'reserved',currentStage:null})}));d.run('allPOs='+J([po(10,{flow:2,poStatus:'reserved',currentStage:null})]));
+    await d.run('window.cancelPO("PO-010","PO-010")');s.eq('a draft cancels as before',d.db.get('pos/PO-010').poStatus,'cancelled');
+  }
+
   s.section('a job the lookup missed is caught by the sweep right after the commit');
   {
     const a=mkApp(seedFor());load(a,10);
@@ -253,7 +296,7 @@ module.exports=async function(){
     // An ordinary PO is unaffected.
     a.run('window.__ok='+J(po(77,{embellishment:emb})));
     const r3=await a.run('embOnCuttingDone(window.__ok,{S:50})');
-    s.ok('a live PO still gets its job',!!r3&&r3.poNumber==='PO-077');
+    s.ok('a live PO still gets its job',!!r3&&r3.ok&&r3.jobs[0].poNumber==='PO-077');
   }
 
   /* ── The fabric rolls held for the PO: real js/gatepass.js engine + js/fabric.js fabReleaseForPO ── */
