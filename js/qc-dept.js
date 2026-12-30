@@ -298,6 +298,7 @@ function qcdPaintTabs(){
 function qcdSetTab(id){
   if(!qcdCan('tab:'+id))return false;
   _qcd.tab=id;_qcd.detail='';
+  if(id==='bstock'&&typeof window.bstockTab==='function')window.bstockTab('unassigned',true);  // opening B-Stock always starts on Unassigned, never on the sub-tab left last time
   _qcdSetHash('');
   if(typeof qclConflictClear==='function')qclConflictClear();
   qcdPaintTabs();qcdPaintBody();
