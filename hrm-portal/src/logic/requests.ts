@@ -148,7 +148,8 @@ export function buildAdvanceRequest(emp: { id: string; name: string; username: s
     data: { employeeId: emp.id, employeeName: emp.name.slice(0, 80), reason: r.value, wishAmount: w.value, amount: 0, monthDeductionPlan: 1, requestedBy: emp.username.toLowerCase(), requestedAt: at, status: 'pending' },
   }
 }
-export function planText(n: number): string {
+export function planText(n: number | null | undefined): string {
+  if (typeof n !== 'number' || !Number.isFinite(n) || n < 1) return 'not set'
   return n === 1 ? 'Full deduction next month' : `Split over ${n} months`
 }
 

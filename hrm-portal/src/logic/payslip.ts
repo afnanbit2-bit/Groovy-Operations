@@ -54,7 +54,9 @@ export function slipStatus(s: string | undefined) {
   return SLIP_STATUS[String(s || 'draft')] ?? { label: String(s || 'Draft'), theme: 'gray' }
 }
 export function slipPeriod(r: SlipRecord): string {
-  return r.period_label || (r.start_date && r.end_date ? `${r.start_date} to ${r.end_date}` : r.month || r.name)
+  // a start after the end is shown the right way round (display only; the record is not touched)
+  const [a, b] = r.start_date && r.end_date && r.start_date > r.end_date ? [r.end_date, r.start_date] : [r.start_date, r.end_date]
+  return r.period_label || (a && b ? `${a} to ${b}` : r.month || r.name)
 }
 /** Newest first by period end (or month), the order of the mock's list. */
 export function sortSlips(rows: SlipRecord[]): SlipRecord[] {
