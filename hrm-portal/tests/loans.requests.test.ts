@@ -406,4 +406,48 @@ describe('HR: requests from workers', () => {
     expect((await ls.declineWish(id, 'No')).ok).toBe(true)
     expect((await ls.decideWish(id, { amount: 1000, months: 3, note: '' })).ok).toBe(false)
   })
+  const wishId = (f: ReturnType<typeof devFixtureAdapter>) => [...stores(f).get('loan_requests')!.keys()][0]
+  const newLoans = (f: ReturnType<typeof devFixtureAdapter>, before: string[]) => [...stores(f).get('loans')!.entries()].filter(([i]) => !before.includes(i))
+  it('the loan made from a worker request carries fromRequestId (the loan_requests doc id), for an owner and for Mustafa', async () => {
+    const f = await asOwner()
+    const before = [...stores(f).get('loans')!.keys()]
+    const id = wishId(f)
+    const r = await useLoansStore().decideWish(id, { amount: 30000, months: 6, note: 'ok', override: 'Owner agreed' })
+    expect(r.ok).toBe(true)
+    const made = newLoans(f, before)
+    expect(made).toHaveLength(1)
+    expect(made[0][1]).toMatchObject({ employeeId: 'EMP-0043', status: 'active', fromRequestId: id })
+  })
+  it('Mustafa\'s pending loan carries fromRequestId too', async () => {
+    const f = await asMustafa()
+    const before = [...stores(f).get('loans')!.keys()]
+    const id = wishId(f)
+    expect((await useLoansStore().decideWish(id, { amount: 20000, months: 4, note: 'ok' })).ok).toBe(true)
+    expect(newLoans(f, before)[0][1]).toMatchObject({ status: 'pending', fromRequestId: id })
+  })
+  it('a second approval of the same request makes no second loan, it only marks the request approved', async () => {
+    const f = devFixtureAdapter({ p6: true })
+    f.denyWrite.add('loan_requests')
+    await asOwner(f)
+    const ls = useLoansStore()
+    const before = [...stores(f).get('loans')!.keys()]
+    const id = wishId(f)
+    const first = await ls.decideWish(id, { amount: 30000, months: 6, note: 'ok', override: 'Owner agreed' })
+    expect(first.ok).toBe(false) // the loan was made, the mark was refused
+    expect(newLoans(f, before)).toHaveLength(1)
+    f.denyWrite.delete('loan_requests')
+    const again = await ls.decideWish(id, { amount: 30000, months: 6, note: 'ok', override: 'Owner agreed' })
+    expect(again.ok).toBe(true)
+    expect(newLoans(f, before)).toHaveLength(1)
+    expect(stores(f).get('loan_requests')!.get(id)).toMatchObject({ status: 'approved', approvedAmount: 30000, approvedMonths: 6 })
+  })
+  it('a direct loan (no worker request) has no fromRequestId', async () => {
+    const f = await asOwner()
+    const before = [...stores(f).get('loans')!.keys()]
+    const r = await useLoansStore().approve({ employeeId: 'EMP-0043', amount: 30000, months: 6, reason: 'x', override: 'Owner agreed' })
+    expect(r.ok).toBe(true)
+    const made = newLoans(f, before)
+    expect(made).toHaveLength(1)
+    expect('fromRequestId' in made[0][1]).toBe(false)
+  })
 })
