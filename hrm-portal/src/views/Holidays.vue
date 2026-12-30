@@ -193,7 +193,7 @@ const cells = computed(() => {
           <tr v-for="h in rows" :key="h.date" :data-date="h.date">
             <td>{{ fmtDate(h.date) }}</td>
             <td>{{ H.dayName(h.date) }}{{ H.isSunday(h.date) ? ' (Sunday off anyway)' : '' }}</td>
-            <td>{{ h.name }}</td>
+            <td class="wr">{{ h.name }}</td>
             <td class="hs"><span class="pill" :class="H.isMoonName(h.name) ? 'amber' : 'gray'">{{ H.isMoonName(h.name) ? 'Moon sighting' : 'Fixed date' }}</span></td>
             <td class="hs"><span class="pill green" data-source>Confirmed by HR</span></td>
             <td class="hs">{{ H.whenLabel(h.date, hs.today) }}</td>

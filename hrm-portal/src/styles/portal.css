@@ -88,7 +88,7 @@ html[data-theme="dark"] #gbtip{background:#26262b}
 /* table */
 /* a table that keeps its full width on a desktop and drops its .hs columns on a phone, so the key columns fit without a sideways scroll */
 .kt-narrow{min-width:640px}
-@media (max-width:640px){.kt-narrow{min-width:0}.kt-narrow .hs{display:none}}
+@media (max-width:640px){.kt-narrow{min-width:0}.kt-narrow .hs{display:none}.kt-narrow td.wr{min-width:110px;padding-top:6px;padding-bottom:6px}}
 .tw{overflow-x:auto;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
 table.kt{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .kt th,.kt td{padding:0 12px;height:38px;border-bottom:1px solid var(--border);white-space:nowrap;text-align:left;background:var(--surface)}
